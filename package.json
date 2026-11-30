@@ -43,7 +43,7 @@
     "night": "node scripts/agent/run-night.mjs"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.8",
+    "@biomejs/biome": "^2.6.9",
     "@firebase/rules-unit-testing": "^5.0.2",
     "dotenv": "^17.4.2",
     "firebase": "^12.11.0",
