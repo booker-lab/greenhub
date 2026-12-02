@@ -332,6 +332,65 @@ describe('후기 사진·삭제·숨기기 HTTP 경계', () => {
     await waitUntil(() => uploadSlots().inFlight === 0);
   });
 
+  it.each([
+    ['파일 머리만 보낸 채', 'head'],
+    ['본문을 다 보낸 뒤', 'full'],
+  ])('쓴 사람 확인(Firestore 읽기) 중에 %s 연결을 끊어도 자리를 돌려준다', async (_label, mode) => {
+    // 가드가 비동기로 읽는 사이 소켓이 닫히면, 그 뒤에 붙는 close listener와 multer의 req 이벤트는
+    // 이미 지나간 이벤트라 불리지 않는다. 그래도 자리가 새면 재시작 전까지 그 사용자(또는 4명이면 전체)가
+    // 429로 막힌다(#907 검토에서 재현).
+    let releaseGuard: (() => void) | undefined;
+    reviews.assertCanAddPhotos.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseGuard = resolve;
+        }),
+    );
+    const head = Buffer.from(
+      `--${BOUNDARY}\r\nContent-Disposition: form-data; name="photos"; filename="a.jpg"\r\n` +
+        'Content-Type: image/jpeg\r\n\r\n',
+    );
+    const tail = Buffer.from(`\r\n--${BOUNDARY}--\r\n`);
+    const body = Buffer.concat([head, JPEG, tail]);
+    const { port } = app.getHttpServer().address() as AddressInfo;
+    const req = httpRequest({
+      host: '127.0.0.1',
+      port,
+      method: 'POST',
+      path: PHOTO_PATH,
+      headers: {
+        'content-type': `multipart/form-data; boundary=${BOUNDARY}`,
+        'content-length': String(body.length),
+        'x-test-role': 'consumer',
+        'x-test-user': 'consumer-d',
+      },
+    });
+    req.on('error', () => undefined);
+    if (mode === 'full') req.end(body);
+    else req.write(head);
+    await waitUntil(() => releaseGuard !== undefined);
+
+    req.destroy();
+    // 서버가 소켓 종료를 처리할 틈을 준 뒤 가드를 끝낸다.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    releaseGuard?.();
+    // 가드 다음에 도는 인터셉터가 자리를 잡았다가 돌려줄 시간을 준다.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    await waitUntil(() => uploadSlots().inFlight === 0);
+    expect(
+      app.get(ReviewPhotoUploadSlotsInterceptor, { strict: false }).perUser.inFlight('consumer-d'),
+    ).toBe(0);
+    expect(reviews.addReviewPhotos).not.toHaveBeenCalled();
+
+    // 같은 사용자가 다시 올리면 받는다(영구 429가 아니다).
+    const again = await post(PHOTO_PATH, 'consumer', 'consumer-d').attach('photos', JPEG, {
+      filename: 'a.jpg',
+      contentType: 'image/jpeg',
+    });
+    expect(again.status).toBe(200);
+  });
+
   it('본문을 올리다 연결이 끊긴 업로드도 자리를 돌려준다', async () => {
     // 끊긴 업로드는 multer의 'Request aborted' 오류로 끝나며 Nest가 오류 로그를 남긴다(기존 동작).
     const quiet = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);

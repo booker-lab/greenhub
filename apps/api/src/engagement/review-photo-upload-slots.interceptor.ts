@@ -1,6 +1,7 @@
 import {
   type CallHandler,
   type ExecutionContext,
+  HttpException,
   Injectable,
   type NestInterceptor,
 } from '@nestjs/common';
@@ -23,6 +24,32 @@ export const REVIEW_PHOTO_UPLOAD_CONCURRENCY = 4;
  * 보내는 업로드 4건으로 프로세스 전체 자리를 모두 붙잡아 다른 사용자의 업로드를 막을 수 있다.
  */
 export const REVIEW_PHOTO_UPLOAD_PER_USER_CONCURRENCY = 1;
+
+/**
+ * 본문을 다 받은 뒤 연결이 닫힌 요청의 자리를 늦게라도 돌려주는 시간(밀리초).
+ * 정상이면 핸들러가 이보다 훨씬 빨리 끝나 처리 흐름 끝(finalize)에서 반납된다. 처리 흐름이 끝나지 않는
+ * 예외 상황(닫힌 요청에 multer가 이벤트를 기다리는 경우 등)에서도 자리가 영구히 새지 않게 하는 마지막 안전장치다.
+ */
+export const REVIEW_PHOTO_UPLOAD_CLOSED_RELEASE_MS = 30_000;
+
+/** 클라이언트가 이미 끊은 요청에 쓰는 상태 코드(nginx 관례). 응답은 전달되지 않고 로그 구분용이다. */
+const CLIENT_CLOSED_REQUEST = 499;
+
+type UploadRequest = {
+  user?: { sub?: unknown };
+  complete?: boolean;
+  destroyed?: boolean;
+  socket?: { destroyed?: boolean } | null;
+};
+type UploadResponse = {
+  once(event: 'close', listener: () => void): unknown;
+  destroyed?: boolean;
+};
+
+/** 연결이 이미 닫혔는지. 닫힌 뒤에는 close 이벤트도 multer가 기다리는 req 이벤트도 다시 오지 않는다. */
+function connectionClosed(req: UploadRequest, res: UploadResponse): boolean {
+  return req.destroyed === true || res.destroyed === true || req.socket?.destroyed === true;
+}
 
 /** 대기열 없이 자리가 없으면 바로 거절하는 프로세스 안 동시 처리 카운터. */
 export class InFlightSlots {
@@ -85,11 +112,17 @@ export class PerKeyInFlightSlots {
  *
  * 사용자(sub)별로도 REVIEW_PHOTO_UPLOAD_PER_USER_CONCURRENCY건까지만 받아, 한 계정이 자리를 독점하지 못하게 한다.
  *
+ * 가드(쓴 사람 확인)는 Firestore를 비동기로 읽으므로, 그 사이 클라이언트가 끊으면 이 인터셉터가 돌 때
+ * 연결은 이미 닫혀 있다. 그런 요청은 close 이벤트도, multer가 기다리는 req 이벤트도 다시 오지 않아
+ * 처리 흐름이 영원히 끝나지 않는다. 그래서 자리를 잡기 전과 close listener를 단 직후에 연결 상태를 보고,
+ * 닫혔으면 자리를 잡지 않거나 바로 돌려주고 거절한다(499, 응답은 전달되지 않음).
+ *
  * 반납은 한 번만 한다.
  * - 처리 흐름이 끝날 때(finalize): 성공·오류, 그리고 multer가 연결 끊김을 오류로 끝낼 때. 기본 경로다.
- * - 본문을 다 받기 전(req.complete가 false)에 응답 연결이 닫힐 때: 처리 흐름이 끝나지 않는 예외
- *   상황에서도 자리가 새지 않게 하는 안전장치다. 본문을 다 받은 뒤에는 연결이 닫혀도 핸들러가 사진
- *   버퍼를 든 채 계속 처리하므로 반납하지 않는다(먼저 반납하면 메모리 상한을 우회할 수 있다).
+ * - 본문을 다 받기 전(req.complete가 false)에 응답 연결이 닫힐 때: 바로 반납한다.
+ * - 본문을 다 받은 뒤 연결이 닫힐 때: 핸들러가 사진 버퍼를 든 채 계속 처리하므로 곧바로 반납하지 않는다
+ *   (먼저 반납하면 끊고 다시 보내는 방식으로 메모리 상한을 우회할 수 있다). 대신
+ *   REVIEW_PHOTO_UPLOAD_CLOSED_RELEASE_MS 뒤에도 처리 흐름이 끝나지 않았으면 그때 반납한다.
  */
 @Injectable()
 export class ReviewPhotoUploadSlotsInterceptor implements NestInterceptor {
@@ -98,7 +131,10 @@ export class ReviewPhotoUploadSlotsInterceptor implements NestInterceptor {
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const http = context.switchToHttp();
-    const req = http.getRequest<{ user?: { sub?: unknown }; complete?: boolean }>();
+    const req = http.getRequest<UploadRequest>();
+    const res = http.getResponse<UploadResponse>();
+    // 가드가 도는 사이 이미 끊긴 요청은 자리를 잡지 않는다.
+    if (connectionClosed(req, res)) throw clientClosed();
     const sub = req.user?.sub;
     // ReviewPhotoOwnerGuard가 사용자 없는 요청을 먼저 거절하므로 여기서는 sub가 있다.
     const releaseUser =
@@ -110,17 +146,32 @@ export class ReviewPhotoUploadSlotsInterceptor implements NestInterceptor {
       throw new ThrottlerException(THROTTLE_ERROR_MESSAGE);
     }
     let released = false;
+    let closedTimer: NodeJS.Timeout | undefined;
     const release = () => {
       if (released) return;
       released = true;
+      if (closedTimer) clearTimeout(closedTimer);
       releaseSlot();
       releaseUser();
     };
-    http
-      .getResponse<{ once(event: 'close', listener: () => void): unknown }>()
-      .once('close', () => {
-        if (!req.complete) release();
-      });
+    res.once('close', () => {
+      if (!req.complete) {
+        release();
+        return;
+      }
+      if (released) return;
+      closedTimer = setTimeout(release, REVIEW_PHOTO_UPLOAD_CLOSED_RELEASE_MS);
+      closedTimer.unref?.();
+    });
+    // listener를 다는 사이에 닫혔을 수도 있다. 그러면 close 이벤트는 다시 오지 않는다.
+    if (connectionClosed(req, res)) {
+      release();
+      throw clientClosed();
+    }
     return next.handle().pipe(finalize(release));
   }
+}
+
+function clientClosed(): HttpException {
+  return new HttpException('요청 연결이 끊겼습니다.', CLIENT_CLOSED_REQUEST);
 }
