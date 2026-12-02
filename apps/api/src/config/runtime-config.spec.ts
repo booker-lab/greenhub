@@ -26,6 +26,7 @@ const validProductionConfig = {
   JWT_REFRESH_SECRET: 'refresh-secret-0123456789abcdef0123456789',
   PORTONE_V2_SECRET: 'portone-secret',
   PORTONE_WEBHOOK_SECRET: 'webhook-secret',
+  KAKAO_APP_ID: '1234567',
 };
 
 const validLocalRuntimeConfig = {
@@ -52,6 +53,7 @@ describe('API 런타임 구성 fail-closed 계약', () => {
     'PORTONE_WEBHOOK_SECRET',
     'FIREBASE_PROJECT_ID',
     'FIREBASE_STORAGE_BUCKET',
+    'KAKAO_APP_ID',
   ])('%s 누락은 운영 초기화를 거부한다', (key) => {
     const invalid = { ...validProductionConfig, [key]: '' };
 

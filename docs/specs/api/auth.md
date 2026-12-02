@@ -44,7 +44,7 @@ driver   → targetRole: driver
 
 NextAuth callback은 Kakao에서 받은 access token을 `POST /auth/kakao-login`으로 넘기고, NestJS API가 Kakao 사용자 정보 API를 통해 실제 계정을 검증한다. 클라이언트가 임의로 전달한 Kakao ID·email·name을 신뢰하지 않는다.
 
-`KAKAO_APP_ID`가 설정돼 있으면 API는 `/v1/user/access_token_info`의 `app_id`가 이 값과 같은지, 토큰 정보의 사용자 id가 사용자 정보와 같은지 확인하고, 다르거나 `app_id`가 없거나 조회가 실패하면 401로 거부한다. `KAKAO_APP_ID`가 없으면 `app_id` 비교 없이 로그인하며, 운영 runtime에서는 경고 로그만 한 번 남긴다(`apps/api/src/auth/kakao.client.ts`, `kakao.client.spec.ts` `토큰 발급 앱·사용자 확인`). Kakao API 호출에는 시간 상한이 있고, 넘기면 인증 실패로 끝난다.
+`KAKAO_APP_ID`는 운영 필수다(2026-12-02 사용자 결정, 야간 감사 AUTH-1). 운영 runtime은 값이 없으면 기동을 거부하고(`apps/api/src/config/runtime-config.ts` `PRODUCTION_REQUIRED_KEYS`), 그 검사를 우회해도 `KakaoClient`가 운영에서 값이 없으면 로그인을 401로 거부한다. API는 `/v1/user/access_token_info`의 `app_id`가 이 값과 같은지, 토큰 정보의 사용자 id가 사용자 정보와 같은지 확인하고, 다르거나 `app_id`가 없거나 조회가 실패하면 401로 거부한다. 운영 밖(로컬·스테이징)에서 값이 없으면 `app_id` 비교를 건너뛴다(`apps/api/src/auth/kakao.client.ts`). 값이 없으면 다른 카카오 앱에서 발급된 토큰으로 `kakaoId`가 같은 기존 계정에 로그인될 수 있어서다. 운영 설정 점검 workflow(`prod-config-check`)의 `kakao_app_id_set`이 Railway 운영 값을 확인한다. Kakao API 호출에는 시간 상한이 있고, 넘기면 인증 실패로 끝난다(`kakao.client.spec.ts` `토큰 발급 앱·사용자 확인`).
 
 소비자 앱은 카카오 로그인 실패를 모두 로그인 화면으로 돌려보낸다(`apps/consumer/src/auth.ts` `pages.error: '/login'`, 2026-11-26). 로그인 거부(`signIn` 콜백 false → `AccessDenied`: 액세스 토큰 없음·`POST /auth/kakao-login` 실패·소비자/관리자 아닌 역할)와 그 밖의 오류(`Configuration`)가 Auth.js 기본 영어 화면(`/api/auth/error`) 대신 `/login?error=<종류>`로 오고, 화면은 종류 이름을 보이지 않고 "카카오 로그인을 마치지 못했어요 … 고객센터" 안내를 띄운다(`lib/session-login.ts` `loginErrorMessage`). 판매자·기사 앱의 오류 화면 설정은 각 앱이 따로 정한다.
 
@@ -493,6 +493,7 @@ interface SavedAddress {
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-02 | `KAKAO_APP_ID`를 운영 필수로 바꾼다(운영 runtime 기동 거부 + 운영 `KakaoClient` 로그인 거부, `prod-config-check` `kakao_app_id_set`). 이전에는 운영에서도 값이 없으면 경고만 남기고 `app_id` 비교 없이 로그인했다(2026-12-02 사용자 결정, 야간 감사 AUTH-1) |
 | 2026-11-26 | 소비자 앱 로그인 오류를 `/login?error=`로 모으고 한국어 실패 안내를 띄운다(`pages.error: '/login'`, `loginErrorMessage`). 이전에는 로그인 거부·설정 오류가 Auth.js 기본 영어 화면으로 갔다(소비자 화면 검수) |
 | 2026-10-27 | 결제사(카카오페이) 연동 심사용 이메일 로그인: 운영 API `login`은 `emailLoginAllowedUntil`이 남은 계정만 통과(그 밖은 조회·bcrypt 비교 뒤 같은 403), 소비자 앱 Credentials provider를 모든 런타임에 등록하되 E2E 헤더 게이트는 테스트 게이트 런타임에서만, 로그인 폼은 `?method=email`에서 노출, 계정은 `ops-create-email-review-account.yml`로 생성 |
 | 2026-10-24 | 강제 재검증 결과가 `null`이고 세션 조회도 비어 있으면 세 앱이 `signOut`해 현재 탭도 로그인 화면으로 바꾼다(`recheckSessionAfterRejection`). `auth-session-lifecycle.spec.ts`에 현재 탭 `/login` 전환 확인 추가 |
