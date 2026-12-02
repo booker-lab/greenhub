@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { splitDeliveryAddress } from './address-parts.ts';
+import {
+  isPreAssignmentOrder,
+  PRE_ASSIGNMENT_NOTE,
+  splitDeliveryAddress,
+} from './address-parts.ts';
 
 test('기본 주소 뒤에 붙은 동·호수를 상세 주소로 나눈다', () => {
   assert.deepEqual(
@@ -30,4 +34,20 @@ test('기본 주소가 없거나 같거나 앞부분이 아니면 나누지 않�
 test('전체 주소가 비어 있으면 null', () => {
   assert.equal(splitDeliveryAddress('  ', '이천시'), null);
   assert.equal(splitDeliveryAddress(null, null), null);
+});
+
+// 2026-12-02 사용자 결정: 배정 전 주문은 API가 받는 분 이름·기본 주소를 싣지 않고 address에 동 단위 지역만 싣는다.
+test('배정 전 주문의 동 단위 지역은 나누지 않고 그대로 기본 줄에 쓴다', () => {
+  assert.deepEqual(splitDeliveryAddress('경기 이천시 증포동', undefined), {
+    base: '경기 이천시 증포동',
+    detail: null,
+  });
+});
+
+test('배정 전 여부는 assignedToMe가 false일 때만이고, 배정 여부가 없는 이전 응답은 단정하지 않는다', () => {
+  assert.equal(isPreAssignmentOrder({ assignedToMe: false }), true);
+  assert.equal(isPreAssignmentOrder({ assignedToMe: true }), false);
+  assert.equal(isPreAssignmentOrder({}), false);
+  assert.equal(isPreAssignmentOrder({ assignedToMe: 'false' }), false);
+  assert.equal(PRE_ASSIGNMENT_NOTE, '상세 주소·받는 분은 배정 후 공개');
 });
