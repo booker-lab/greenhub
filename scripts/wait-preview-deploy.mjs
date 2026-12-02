@@ -94,7 +94,10 @@ export const ENVIRONMENTS = PREVIEW_APPS;
 const APP_BY_NAME = new Map(PREVIEW_APPS.map((config) => [config.app, config]));
 const SHA_PATTERN = /^[0-9a-f]{40}$/;
 const DEPLOYMENT_ID_PATTERN = /^dpl_[A-Za-z0-9]+$/;
-const RETRYABLE_STATES = new Set(['BUILDING', 'QUEUED']);
+// 아직 끝나지 않은 Vercel 상태. 막 만든 배포는 몇 초 동안 INITIALIZING이라, 이것을 빼면 첫 조회에서
+// 재조회 없이 실패한다(2026-11-27·12-02 exact Preview run이 모두 이렇게 끝났고 배포는 1~2분 뒤 READY였다).
+// ERROR·CANCELED는 끝난 상태라 넣지 않는다.
+const RETRYABLE_STATES = new Set(['INITIALIZING', 'QUEUED', 'BUILDING']);
 
 const TIMEOUT_MS = Number(process.env.WAIT_TIMEOUT_MS) || 10 * 60 * 1000;
 const INTERVAL_MS = Number(process.env.WAIT_INTERVAL_MS) || 15 * 1000;
