@@ -655,7 +655,7 @@ export default function CheckoutForm({
             <div className="flex flex-col gap-2.5">
               <p
                 className="m-0 text-sm"
-                style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-primary-dark)' }}
+                style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-text)' }}
               >
                 {/* 고지는 손님에게 하는 약속이라 회차의 실제 도착 시각을 쓴다(2026-11-26 사용자 결정). 읽지 못할 때만 "화요일 오전 9시까지". */}
                 경기도 이천시 직접배송만 제공하며 {formatRoundDeliveryPromise(roundDeliveryEndAt)}

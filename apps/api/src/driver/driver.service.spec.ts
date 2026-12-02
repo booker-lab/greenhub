@@ -584,12 +584,13 @@ describe('DriverService 주문 노출 범위와 읽기 계약', () => {
     expect(detail).not.toHaveProperty('orderItems');
   });
 
+  // 본인 배정 주문 기준이다. 배정 전 주문은 전체·기본 주소를 싣지 않는다('배정 전 주문의 손님 정보').
   it('목록은 전체 주소를 싣는 행에만 지도 검색용 기본 주소를 함께 싣는다', async () => {
     const { service } = makeService({
       'orders/with-address': {
         status: 'PREPARING',
         deliveryMethod: 'direct',
-        driverId: null,
+        driverId: 'driver-1',
         address: '경기도 이천시 중리천로 1 101동 1001호',
         deliveryAddress: {
           address: '경기도 이천시 중리천로 1',
@@ -600,7 +601,7 @@ describe('DriverService 주문 노출 범위와 읽기 계약', () => {
       'orders/without-address': {
         status: 'PREPARING',
         deliveryMethod: 'direct',
-        driverId: null,
+        driverId: 'driver-1',
         deliveryAddress: { addressDetail: '101동 1001호', zipCode: '17379' },
       },
     });
@@ -1285,6 +1286,191 @@ describe('DriverService 주문 노출 범위와 읽기 계약', () => {
 
     await expect(service.getOrders('driver-1')).rejects.toThrow();
     await expect(service.getOrder('driver-1', 'order-1')).rejects.toThrow();
+  });
+});
+
+// 2026-12-02 사용자 결정(보안 점검 Q6): 배정 전에는 동 단위 주소만 보인다. 배정 전 주문(맡을 수 있는 주문)에는
+// 받는 분 이름·상세 주소·기본 주소(번지)·정밀 좌표를 싣지 않고, 본인 배정 주문은 지금과 같다.
+describe('DriverService 배정 전 주문의 손님 정보', () => {
+  const pilot = { storeId: 'pilot', schemaVersion: 2, roundId: 'round-valid' };
+  const customer = {
+    buyerName: '김그린',
+    address: '경기 이천시 증포동 403 새봄마을아파트 103동 1204호',
+    deliveryAddress: {
+      address: '경기 이천시 증포동 403',
+      addressDetail: '새봄마을아파트 103동 1204호',
+      zipCode: '17379',
+    },
+    lat: 37.283456,
+    lng: 127.448912,
+  };
+  const pilotRecords = (): Record<string, Data> => ({
+    'stores/pilot': { id: 'pilot', salesMode: 'round_direct' },
+    'saleRounds/round-valid': { id: 'round-valid', storeId: 'pilot' },
+    'orders/open': {
+      ...pilot,
+      ...customer,
+      status: 'PREPARING',
+      deliveryMethod: 'direct',
+      driverId: null,
+    },
+    'orders/open-without-coordinates': {
+      ...pilot,
+      ...customer,
+      lat: undefined,
+      lng: undefined,
+      status: 'PREPARING',
+      deliveryMethod: 'direct',
+    },
+    'orders/mine-preparing': {
+      ...pilot,
+      ...customer,
+      status: 'PREPARING',
+      deliveryMethod: 'direct',
+      driverId: 'driver-1',
+    },
+    'orders/mine-delivering': {
+      ...pilot,
+      ...customer,
+      status: 'DELIVERING',
+      deliveryMethod: 'direct',
+      driverId: 'driver-1',
+    },
+  });
+
+  it('목록·상세에서 배정 전 주문은 받는 분 이름·상세 주소를 빼고 동 단위 지역과 반올림한 좌표만 싣는다', async () => {
+    const { service } = makeService(pilotRecords());
+
+    const list = await service.getOrders('driver-1');
+    const views = [
+      list.find((order) => order.id === 'open'),
+      await service.getOrder('driver-1', 'open'),
+    ];
+    for (const view of views) {
+      expect(view).toMatchObject({
+        assignedToMe: false,
+        address: '경기 이천시 증포동',
+        lat: 37.28,
+        lng: 127.45,
+      });
+      expect(view).not.toHaveProperty('buyerName');
+      expect(view).not.toHaveProperty('deliveryAddress');
+      // 응답 어디에도 이름·번지·건물·동호수·우편번호·정밀 좌표가 남지 않는다.
+      expect(JSON.stringify(view)).not.toMatch(
+        /김그린|403|새봄|103동|1204호|17379|37\.283|127\.448/,
+      );
+    }
+
+    // 좌표가 없는 주문에는 좌표 칸 자체를 싣지 않는다.
+    for (const view of [
+      list.find((order) => order.id === 'open-without-coordinates'),
+      await service.getOrder('driver-1', 'open-without-coordinates'),
+    ]) {
+      expect(view).toMatchObject({ assignedToMe: false, address: '경기 이천시 증포동' });
+      expect(view).not.toHaveProperty('lat');
+      expect(view).not.toHaveProperty('lng');
+      expect(view).not.toHaveProperty('buyerName');
+    }
+  });
+
+  it('본인 배정 주문은 받는 분 이름·전체 주소·기본 주소·좌표를 지금처럼 싣는다', async () => {
+    const { service } = makeService(pilotRecords());
+
+    const list = await service.getOrders('driver-1');
+    for (const id of ['mine-preparing', 'mine-delivering']) {
+      const expected = {
+        assignedToMe: true,
+        buyerName: '김그린',
+        address: customer.address,
+        deliveryAddress: { address: '경기 이천시 증포동 403' },
+        lat: 37.283456,
+        lng: 127.448912,
+      };
+      expect(list.find((order) => order.id === id)).toMatchObject(expected);
+      await expect(service.getOrder('driver-1', id)).resolves.toMatchObject(expected);
+    }
+  });
+
+  it('지역은 기본 주소 앞의 행정구역 낱말(시도·시군구·읍면동)까지만 쓰고 도로명·번지·건물·동호수는 싣지 않는다', async () => {
+    const cases: Array<[string, Data, string | undefined]> = [
+      [
+        '도로명 주소는 시군구까지',
+        { deliveryAddress: { address: '경기 이천시 중리천로 115', addressDetail: '101동 1001호' } },
+        '경기 이천시',
+      ],
+      [
+        '지번 주소는 법정동까지',
+        { deliveryAddress: { address: '경기 이천시 증포동 403' } },
+        '경기 이천시 증포동',
+      ],
+      [
+        '구가 있는 시',
+        { deliveryAddress: { address: '경기 성남시 분당구 정자동 178-1' } },
+        '경기 성남시 분당구 정자동',
+      ],
+      [
+        '읍 도로명 주소',
+        { deliveryAddress: { address: '경기 이천시 부발읍 경충대로 2091' } },
+        '경기 이천시 부발읍',
+      ],
+      [
+        '리는 싣지 않는다',
+        { deliveryAddress: { address: '경기 이천시 마장면 오천리 123' } },
+        '경기 이천시 마장면',
+      ],
+      [
+        '법정동 N가',
+        { deliveryAddress: { address: '서울 중구 을지로2가 199-15' } },
+        '서울 중구 을지로2가',
+      ],
+      ['시군구가 없는 세종', { deliveryAddress: { address: '세종 한누리대로 2130' } }, '세종'],
+      [
+        '정식 시도 이름',
+        { deliveryAddress: { address: '서울특별시 강남구 테헤란로 152' } },
+        '서울특별시 강남구',
+      ],
+      [
+        '기본 주소가 없는 이전 주문은 합친 주소의 앞부분',
+        { address: '서울시 중구 세종대로 110 3층' },
+        '서울시 중구',
+      ],
+      [
+        '숫자가 든 건물 동은 받지 않는다',
+        { deliveryAddress: { address: '경기 이천시 101동 1203호' } },
+        '경기 이천시',
+      ],
+      [
+        '행정구역으로 시작하지 않는 직접 입력',
+        { deliveryAddress: { address: '증포동 403 새봄마을아파트' } },
+        undefined,
+      ],
+      [
+        '도로명으로 시작하는 직접 입력',
+        { deliveryAddress: { address: '중리천로 115 101동' } },
+        undefined,
+      ],
+      ['주소가 없는 주문', {}, undefined],
+    ];
+    const records: Record<string, Data> = {};
+    cases.forEach(([, fields], index) => {
+      records[`orders/case-${index}`] = {
+        status: 'PREPARING',
+        deliveryMethod: 'direct',
+        driverId: null,
+        buyerName: '김그린',
+        ...fields,
+      };
+    });
+    const { service } = makeService(records);
+
+    const list = await service.getOrders('driver-1');
+    for (const [index, [name, , expected]] of cases.entries()) {
+      const row = list.find((order) => order.id === `case-${index}`);
+      expect({ name, address: row?.['address'] }).toEqual({ name, address: expected });
+      expect(row).not.toHaveProperty('deliveryAddress');
+      expect(row).not.toHaveProperty('buyerName');
+      if (expected === undefined) expect(row).not.toHaveProperty('address');
+    }
   });
 });
 

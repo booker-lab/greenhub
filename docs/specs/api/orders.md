@@ -183,7 +183,7 @@ PATCH /stores/:storeId/orders/:orderId/hub-confirm
 
 - consumer: 자기 주문만
 - seller: 실제 store owner만 해당 store
-- driver: 배정된 활성 주문과 배정 전 `PREPARING` direct/hub discovery 주문을 API projection으로 조회
+- driver: 배정된 활성 주문과 배정 전 `PREPARING` direct/hub discovery 주문을 API projection으로 조회. 배정 전 주문은 아래 "배정 전 driver projection"의 필드만 받는다
 - admin: 운영 범위
 
 ### 주문 read 경계 — seller current / driver SEC-02 소비
@@ -198,6 +198,33 @@ PATCH /stores/:storeId/orders/:orderId/hub-confirm
 - Firestore Rules는 #402부터 `orders` 원문 직접 읽기·쓰기를 판매자·관리자·기사를 포함한 모든
   클라이언트에 거부하며(`tests/firestore/firestore-rules.test.mjs`), 주문 조회는 API 응답 투영만
   사용한다. 법률 문구가 원문 전체 접근을 정당화하지 않는다.
+
+### 배정 전 driver projection — `IMPLEMENTED` (2026-12-02 사용자 결정)
+
+2026-11-28 보안 점검(AUTHZ-6)의 추천 Q6를 사용자가 승인했다: "배정 전에는 동 단위 주소만 보이게 바꾼다."
+`GET /driver/orders`·`GET /driver/orders/:orderId`에서 요청 기사에게 배정되지 않은 주문(`assignedToMe: false`,
+곧 미배정 `PREPARING` discovery 주문)은 다음 필드만 받는다. 배정 판정은 연락처·요청사항과 같은
+`order.driverId === 요청 기사`이고, 필드는 `apps/api/src/orders/driver-order-read-model.ts`
+(`projectCustomerLocation`)만 정한다.
+
+| 필드 | 배정 전 | 본인 배정 |
+|---|---|---|
+| `buyerName` | 싣지 않음 | 그대로 |
+| `address` | 동 단위 지역(아래). 만들 수 없으면 싣지 않음 | 전체 주소(기본 주소 + 상세 주소) |
+| `deliveryAddress` | 싣지 않음 | `{ address }`(기본 주소) |
+| `lat`·`lng` | 소수 둘째 자리로 반올림(약 1.1km × 0.9km 칸), 값이 없으면 싣지 않음 | 그대로 |
+| `requestNote`·`buyerPhone`·`sellerPhone` | 싣지 않음(기존) | 단계별 기존 규칙 |
+| 상품·수량·수거 장소·배송일·`storeId`·재배송비 결제 상태 | 그대로 | 그대로 |
+
+- 동 단위 지역: 주문에는 구조화된 행정구역(시도·시군구·법정동) 칸이 없고, 배송지는 다음 우편번호 서비스의 기본 주소
+  (도로명 주소에는 동이 없다)나 직접 입력한 문자열 하나다. 그래서 기본 주소(`deliveryAddress.address`, 없으면 이전
+  주문의 `address`) 앞에서부터 시도 → 시군구(최대 2개) → 읍·면·동 또는 법정동 "N가"(최대 1개) 낱말만 받고, 처음
+  나오는 행정구역이 아닌 낱말(도로명·번지·건물·리)에서 멈춘다. 숫자가 든 낱말("101동")은 받지 않고, 시도·시군구로
+  시작하지 않으면 지역을 싣지 않는다. 그래서 도로명 주소는 "경기 이천시"처럼 시군구까지, 지번 주소는
+  "경기 이천시 증포동"처럼 동까지 보인다. 상세 주소(`addressDetail`)는 읽지 않는다.
+- 본인 배정 주문, 관리자·판매자 projection, driver의 `GET /orders/:orderId`(본인 배정 주문만 허용)는 바뀌지 않는다.
+- 기사 앱은 배정 전 주문의 받는 분 자리에 "상세 주소·받는 분은 배정 후 공개"를 쓴다(`apps/driver/src/lib/address-parts.ts`).
+- 회귀: `apps/api/src/driver/driver.service.spec.ts` "DriverService 배정 전 주문의 손님 정보".
 
 ### 상태 변경 authorization — `IMPLEMENTED / PROVEN`
 
@@ -478,6 +505,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-02 | §7 배정 전 driver projection 추가: 미배정 주문은 받는 분 이름·기본·상세 주소를 빼고 동 단위 지역과 반올림 좌표만 싣는다(사용자 결정, 보안 점검 AUTHZ-6·Q6) |
 | 2026-11-13 | §8E 종결 전 `PENDING` 재배송비 PortOne 확인(확인 못 하면 409), 회차 취소 시작 뒤 종결 409, GET `settlementMissing`과 판매자 "정산 다시 맞추기" |
 | 2026-11-13 | 고객 사유 종결(환불 없음) `CLOSED_UNDELIVERED` 상태와 `customer-fault-closure` endpoint 추가(§2·§8E) — 배포 전 법무 검토 필요 |
 | 2026-10-24 | 배송 후 환불·회차 취소: 재배송비 환불을 본 결제와 따로 확인하고 `PAID`로 남은 재배송비가 있으면 완료하지 않음, 판매자 판정 `RETRY_AVAILABLE` 추가(§8D) |

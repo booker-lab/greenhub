@@ -3,6 +3,18 @@
 // 화면은 상세 주소를 크게, 기본 주소를 작게 쓴다. 두 값이 맞지 않으면 나누지 않는다(지어내지 않는다).
 export type AddressParts = { base: string; detail: string | null };
 
+/** 배정 전 주문에서 받는 분 자리에 쓰는 안내. */
+export const PRE_ASSIGNMENT_NOTE = '상세 주소·받는 분은 배정 후 공개';
+
+/**
+ * 아직 아무도 맡지 않은(배정 전) 주문인지. API는 이 주문에 받는 분 이름·기본 주소·상세 주소를 싣지 않고
+ * address에 동 단위 지역만 싣는다(driver-order-read-model, 2026-12-02 사용자 결정). 배정 여부가 없는
+ * 이전 API 응답은 배정 전으로 단정하지 않는다.
+ */
+export function isPreAssignmentOrder(order: { assignedToMe?: unknown }): boolean {
+  return order.assignedToMe === false;
+}
+
 export function splitDeliveryAddress(
   full: string | null | undefined,
   base: string | null | undefined,
