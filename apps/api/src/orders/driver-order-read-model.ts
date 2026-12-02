@@ -1,6 +1,7 @@
 // Driver-facing order projection. Single owner for what a driver may see of an
 // order; both the driver endpoints and the generic order read reuse it so the
 // stage-based masking of customer contact data cannot diverge.
+// 배정 전 주문의 손님 이름·주소·좌표 최소화(동 단위)도 여기서만 정한다(projectCustomerLocation).
 
 export type DriverOrderView = 'list' | 'detail';
 // 주문 문서 밖에서 읽어 함께 싣는 값. 회차 배송 시작 시각은 노출 판정이 확인한 회차 문서에서,
@@ -39,18 +40,19 @@ export function projectDriverOrder(
     // 요청한 기사 본인에게 배정됐는지만 싣는다(배정된 기사 ID는 싣지 않는다).
     assignedToMe: isAssignedToRequester,
     deliveryMethod: order['deliveryMethod'],
-    buyerName: order['buyerName'],
-    address: order['address'] ?? deliveryAddressValue(order['deliveryAddress']),
+    ...projectCustomerLocation(order, isAssignedToRequester),
     hubName: order['hubName'],
     hubAddress: order['hubAddress'],
     productName: order['productName'],
     quantity: order['quantity'],
     preparedAt: order['preparedAt'],
     updatedAt: order['updatedAt'],
-    lat: order['lat'],
-    lng: order['lng'],
     redeliveryPayment: projectRedeliveryPayment(order['redeliveryPayment']),
   };
+  // 지도 검색용 기본 주소(동·호수 없는 deliveryAddress.address)도 번지까지 드러내므로 본인 배정 주문에만 싣는다.
+  const deliveryAddress = isAssignedToRequester
+    ? projectDeliveryAddress(order['deliveryAddress'])
+    : undefined;
 
   // 기사가 상품마다 챙길 개수를 보도록 상품 이름·수량만 싣는다(가격·상품 ID 등은 싣지 않는다).
   const items = projectItems(order['orderItems']);
@@ -74,7 +76,6 @@ export function projectDriverOrder(
 
   if (view === 'list') {
     // 지도 검색용 기본 주소(동·호수 없는 deliveryAddress.address)는 전체 주소를 이미 싣는 행에만 싣는다.
-    const deliveryAddress = projectDeliveryAddress(order['deliveryAddress']);
     if (deliveryAddress && projected['address'] != null) {
       projected['deliveryAddress'] = deliveryAddress;
     }
@@ -84,7 +85,6 @@ export function projectDriverOrder(
   projected['schemaVersion'] = order['schemaVersion'];
   projected['roundId'] = order['roundId'];
 
-  const deliveryAddress = projectDeliveryAddress(order['deliveryAddress']);
   if (deliveryAddress) projected['deliveryAddress'] = deliveryAddress;
 
   // 요청사항에는 받는 분 정보가 들어갈 수 있어 배정된 기사에게만 보인다.
@@ -120,6 +120,97 @@ export function projectDriverOrder(
   }
 
   return projected;
+}
+
+/**
+ * 손님 이름·배송지·좌표. 본인 배정 주문은 지금과 같이 그대로 싣는다.
+ * 배정 전 주문(아직 아무도 맡지 않은 수거 대기 주문)은 2026-12-02 사용자 결정("배정 전에는 동 단위 주소만
+ * 보이게")에 따라 받는 분 이름을 싣지 않고, 주소는 동 단위 지역(driverOrderDeliveryArea)으로, 좌표는 소수 둘째
+ * 자리로 줄여 싣는다. 값이 없으면 칸을 싣지 않는다.
+ */
+function projectCustomerLocation(
+  order: Record<string, any>,
+  isAssignedToRequester: boolean,
+): Record<string, unknown> {
+  if (isAssignedToRequester) {
+    return {
+      buyerName: order['buyerName'],
+      address: order['address'] ?? deliveryAddressValue(order['deliveryAddress']),
+      lat: order['lat'],
+      lng: order['lng'],
+    };
+  }
+  const location: Record<string, unknown> = {};
+  const area = driverOrderDeliveryArea(order);
+  if (area) location['address'] = area;
+  const lat = coarseCoordinate(order['lat']);
+  const lng = coarseCoordinate(order['lng']);
+  if (lat !== undefined) location['lat'] = lat;
+  if (lng !== undefined) location['lng'] = lng;
+  return location;
+}
+
+// 다음 우편번호 서비스·운영 자료에 나오는 시도 이름. 한 줄에 한 시도의 줄임·흔한·정식 표기를 둔다.
+const SIDO_NAMES: ReadonlySet<string> = new Set(
+  [
+    '서울 서울시 서울특별시',
+    '부산 부산시 부산광역시',
+    '대구 대구시 대구광역시',
+    '인천 인천시 인천광역시',
+    '광주 광주광역시',
+    '대전 대전시 대전광역시',
+    '울산 울산시 울산광역시',
+    '세종 세종시 세종특별자치시',
+    '경기 경기도',
+    '강원 강원도 강원특별자치도',
+    '충북 충청북도',
+    '충남 충청남도',
+    '전북 전라북도 전북특별자치도',
+    '전남 전라남도',
+    '경북 경상북도',
+    '경남 경상남도',
+    '제주 제주도 제주특별자치도',
+  ].flatMap((names) => names.split(' ')),
+);
+// 시·군·구(숫자 없는 한글 낱말). 구가 있는 시("성남시 분당구")는 두 낱말이다.
+const SIGUNGU_PATTERN = /^[가-힣]{1,10}(?:시|군|구)$/;
+// 읍·면·동(숫자 없는 한글 낱말)과 법정동 "N가"(예: 을지로2가). 숫자만 붙은 건물 동("101동")은 받지 않는다.
+const EUP_MYEON_DONG_PATTERN = /^(?:[가-힣]{1,10}(?:읍|면|동)|[가-힣]{1,10}\d{1,2}가)$/;
+const MAX_SIGUNGU_TOKENS = 2;
+
+/**
+ * 배정 전 주문에 싣는 동 단위 지역. 주문에는 구조화된 행정구역(시도·시군구·법정동) 칸이 없고, 배송지는 다음
+ * 우편번호 서비스의 기본 주소(도로명이면 "경기 이천시 중리천로 115"처럼 동이 없고, 지번이면 "경기 이천시 증포동
+ * 403")나 직접 입력한 문자열 하나뿐이다. 그래서 기본 주소 앞에서부터 시도 → 시군구(최대 2개) → 읍·면·동(최대 1개)
+ * 순서로 행정구역 낱말만 받고, 처음으로 행정구역이 아닌 낱말(도로명·번지·건물·리 등)을 만나면 멈춘다. 시도나 시군구로
+ * 시작하지 않으면 지역을 싣지 않는다(지어내지 않는다). 상세 주소(addressDetail)는 읽지 않는다.
+ * 기본 주소가 없는 이전 주문은 합친 주소(address)의 앞부분을 같은 규칙으로 읽는다.
+ */
+function driverOrderDeliveryArea(order: Record<string, any>): string | undefined {
+  const base =
+    nonEmptyTrimmed(deliveryAddressValue(order['deliveryAddress'])) ??
+    nonEmptyTrimmed(order['address']);
+  if (!base) return undefined;
+  const tokens = base.split(/\s+/);
+  const area: string[] = [];
+  let index = 0;
+  if (SIDO_NAMES.has(tokens[index])) area.push(tokens[index++]);
+  for (
+    let count = 0;
+    count < MAX_SIGUNGU_TOKENS && index < tokens.length && SIGUNGU_PATTERN.test(tokens[index]);
+    count++
+  ) {
+    area.push(tokens[index++]);
+  }
+  if (area.length === 0) return undefined;
+  if (index < tokens.length && EUP_MYEON_DONG_PATTERN.test(tokens[index])) area.push(tokens[index]);
+  return area.join(' ');
+}
+
+// 소수 둘째 자리(위도 약 1.1km·경도 약 0.9km 칸)로 반올림해 집이 아니라 동네 위치만 남긴다.
+function coarseCoordinate(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  return Math.round(value * 100) / 100;
 }
 
 function nonEmptyTrimmed(value: unknown): string | undefined {

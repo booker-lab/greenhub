@@ -13,7 +13,11 @@ import { TOAST_WARNING } from '@/components/app-toaster';
 import { text } from '@/components/look';
 import { PendingPhotoNotice } from '@/components/pending-photo-notice';
 import { Spinner } from '@/components/spinner';
-import { splitDeliveryAddress } from '@/lib/address-parts';
+import {
+  isPreAssignmentOrder,
+  PRE_ASSIGNMENT_NOTE,
+  splitDeliveryAddress,
+} from '@/lib/address-parts';
 import { apiFetch, apiRead } from '@/lib/api';
 import { isApiTimeoutError } from '@/lib/api-timeout';
 import { DRIVER_OPS_CONTACT } from '@/lib/ops-contact';
@@ -937,8 +941,11 @@ function OrderDetail({ orderId }: { orderId: string }) {
             ) : (
               <ItemLines lines={[orderItemsLabel(order.productName, order.quantity)]} />
             )}
+            {/* 배정 전 주문은 API가 받는 분 이름·상세 주소를 싣지 않고 동 단위 지역만 준다(2026-12-02 사용자 결정). */}
             <p className={text} style={mutedText}>
-              받는 분 {order.buyerName ?? '-'}
+              {isPreAssignmentOrder(order)
+                ? PRE_ASSIGNMENT_NOTE
+                : `받는 분 ${order.buyerName ?? '-'}`}
             </p>
           </div>
 
