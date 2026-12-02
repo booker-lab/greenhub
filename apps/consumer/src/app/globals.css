@@ -56,6 +56,12 @@
     font-size: var(--font-size-md);
     line-height: 1.55;
     color: var(--ui-ink);
+    /* 한국어 줄바꿈(design-standard §3, 2026-12-02): 낱말 단위로 줄을 바꾸고("합 / 니다." 방지),
+       마지막 줄이 짧게 남지 않게 한다. 한 낱말이 칸보다 길면 그때만 낱말 안에서 끊는다(가로 넘침 방지).
+       anywhere는 최소 폭을 한 글자로 줄여 좁은 줄의 금액·숫자가 중간에서 끊길 수 있어 break-word를 쓴다. */
+    word-break: keep-all;
+    overflow-wrap: break-word;
+    text-wrap: pretty;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }

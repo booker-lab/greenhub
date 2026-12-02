@@ -117,3 +117,23 @@ test('마감이 아닌 안내 상자는 노란 면을 쓰지 않는다', () => {
     assert.doesNotMatch(read(path), /--color-deadline-surface/, path);
   }
 });
+
+// 초록은 행동(버튼·담기·결제)과 지금 단계에만 쓴다(design-direction §3.1). 2026-12-02 검수에서
+// 상품 상세 소개 문장·배송 흐름 점·지난 정보 안내 면과 결제 필수 고지 첫 문장을 검정·연회색으로 바꿨다.
+test('행동이 아닌 글자·점·안내 상자에는 초록을 쓰지 않는다', () => {
+  const read = (path) => files.find((file) => file.path === path)?.source ?? '';
+  assert.doesNotMatch(read('app/products/[id]/_components/ProductInfo.tsx'), /--color-primary/);
+  const panel = read('app/products/[id]/_components/RoundPurchasePanel.tsx');
+  assert.match(
+    panel,
+    /background: closed \? 'var\(--color-text-disabled\)' : 'var\(--color-text\)'/,
+  );
+  const detail = read('app/products/[id]/ProductDetailClient.tsx');
+  assert.doesNotMatch(detail, /--color-primary-surface/);
+  const checkout = read('app/checkout/_components/CheckoutForm.tsx');
+  assert.doesNotMatch(
+    checkout,
+    /color: 'var\(--color-primary-dark\)'[^}]*\}\}\s*>\s*\{\/\* 고지는/,
+  );
+  assert.match(checkout, /color: 'var\(--color-text\)' \}\}\s*>\s*\{\/\* 고지는/);
+});
