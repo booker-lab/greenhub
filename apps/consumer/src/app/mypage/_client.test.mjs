@@ -47,6 +47,7 @@ const requireForTest = (specifier) => {
   if (
     specifier === '@/components/Button' ||
     specifier === '@greenhub/ui/components/status-dot' ||
+    specifier === '@greenhub/ui/components/alert' ||
     specifier === 'lucide-react' ||
     specifier === 'next-auth/react' ||
     specifier === 'next/navigation' ||
