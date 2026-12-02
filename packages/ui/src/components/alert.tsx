@@ -15,10 +15,11 @@ const alertVariants = cva(
     variants: {
       variant: {
         default: 'bg-ui-brand-light text-ui-brand-light-text',
-        destructive: 'bg-ui-red-light text-ui-red-light-text',
+        // 면은 디자인 토큰(design-standard §2)을 쓴다. Mantine 값(red-1 #ffe3e3·gray-1 #f1f3f5)은 밝음에서
+        // 토큰(#FDE8E6·#F1F3F2)과 조금 달랐다(2026-12-02). 어둠 값은 원래 같다. 글자색은 그대로다.
+        destructive: 'bg-[var(--color-danger-surface)] text-ui-red-light-text',
         warning: 'bg-status-warning text-status-warning-foreground',
-        // Mantine light gray(gray-1 면·gray-9 글자).
-        secondary: 'bg-ui-gray-1 text-ui-gray-9',
+        secondary: 'bg-[var(--color-surface-muted)] text-ui-gray-9',
       },
     },
     defaultVariants: {
