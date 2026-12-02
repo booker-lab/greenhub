@@ -117,3 +117,18 @@ test('layout·providers는 Mantine을 쓰지 않는다(CSS·ColorSchemeScript·M
     assert.ok(!source.includes('mantineHtmlProps'), name);
   }
 });
+
+// 한국어 줄바꿈(design-standard §3, 2026-12-02): 낱말 단위 + 짧은 끝 줄 방지 + 긴 낱말만 안에서 끊기.
+// base layer의 body에 둬서 화면이 whitespace-nowrap·break-all 같은 유틸리티로 덮을 수 있다.
+test('본문 글은 낱말 단위로 줄을 바꾸고 짧은 끝 줄을 피한다', () => {
+  const start = rules.indexOf('@layer base {');
+  const body = rules.slice(
+    rules.indexOf('body {', start),
+    rules.indexOf('}', rules.indexOf('body {', start)),
+  );
+  assert.match(body, /word-break: keep-all;/);
+  assert.match(body, /overflow-wrap: break-word;/);
+  assert.match(body, /text-wrap: pretty;/);
+  // anywhere는 최소 폭을 한 글자로 줄여 좁은 줄의 금액이 중간에서 끊긴다.
+  assert.doesNotMatch(rules, /overflow-wrap: anywhere/);
+});

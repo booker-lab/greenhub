@@ -1,6 +1,7 @@
 'use client';
 
 import type { Order, OrderStatus } from '@greenhub/shared';
+import { Alert, AlertDescription } from '@greenhub/ui/components/alert';
 import { StatusDot, type StatusDotTone } from '@greenhub/ui/components/status-dot';
 import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
@@ -261,10 +262,7 @@ export default function MyPageClient() {
     color: 'var(--color-text-secondary)',
     fontSize: 'var(--font-size-sm)',
   } as const;
-  const dangerTextStyle = {
-    color: 'var(--color-danger)',
-    fontSize: 'var(--font-size-sm)',
-  } as const;
+  const smallTextStyle = { fontSize: 'var(--font-size-sm)' } as const;
 
   return (
     <div className="mx-auto max-w-[720px] px-4 pt-5 pb-20">
@@ -313,10 +311,15 @@ export default function MyPageClient() {
           </p>
         )}
         {!loading && error && orders.length === 0 && (
+          // 알림·배송지 화면의 오류 안내와 같은 빨강 연한 면 상자와 말투다(2026-12-02).
           <div className="flex flex-col items-stretch justify-start gap-2.5 py-2.5">
-            <p className={TEXT} style={dangerTextStyle}>
-              주문 내역을 불러올 수 없습니다.
-            </p>
+            <Alert role="alert" variant="destructive">
+              <AlertDescription>
+                <p className={TEXT} style={smallTextStyle}>
+                  주문 내역을 불러오지 못했어요.
+                </p>
+              </AlertDescription>
+            </Alert>
             <Button
               type="button"
               {...DEFAULT_BUTTON_XS}
@@ -344,19 +347,23 @@ export default function MyPageClient() {
               </p>
             )}
             {error && (
-              <div className="flex flex-row flex-wrap items-center justify-between gap-4">
-                <p className={TEXT} style={dangerTextStyle}>
-                  최신 주문 내역을 불러오지 못했습니다.
-                </p>
-                <Button
-                  type="button"
-                  {...DEFAULT_BUTTON_XS}
-                  onClick={refetch}
-                  data-testid="orders-retry"
-                >
-                  다시 시도
-                </Button>
-              </div>
+              <Alert role="alert" variant="destructive">
+                <AlertDescription>
+                  <div className="flex flex-row flex-wrap items-center justify-between gap-3">
+                    <p className={TEXT} style={smallTextStyle}>
+                      최신 주문 내역을 불러오지 못했어요.
+                    </p>
+                    <Button
+                      type="button"
+                      {...DEFAULT_BUTTON_XS}
+                      onClick={refetch}
+                      data-testid="orders-retry"
+                    >
+                      다시 시도
+                    </Button>
+                  </div>
+                </AlertDescription>
+              </Alert>
             )}
             {orders.map((order) => (
               <OrderCard

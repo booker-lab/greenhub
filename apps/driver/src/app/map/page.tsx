@@ -5,6 +5,7 @@ import { signOut, useSession } from 'next-auth/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppButton } from '@/components/app-button';
 import { text, titleH4 } from '@/components/look';
+import { isPreAssignmentOrder, PRE_ASSIGNMENT_NOTE } from '@/lib/address-parts';
 import { apiRead } from '@/lib/api';
 import {
   buildDriverListScope,
@@ -387,7 +388,10 @@ export default function MapPage() {
                             color: 'var(--driver-text-muted)',
                           }}
                         >
-                          {order.buyerName || '–'}
+                          {/* 배정 전 주문은 받는 분 이름 대신 공개 시점을 쓴다(2026-12-02 사용자 결정). */}
+                          {isPreAssignmentOrder(order)
+                            ? PRE_ASSIGNMENT_NOTE
+                            : order.buyerName || '–'}
                         </p>
                       </div>
                       {mapLink && (
