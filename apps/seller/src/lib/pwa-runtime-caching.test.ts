@@ -98,11 +98,29 @@ async function dispatch(listener: Listener | undefined, extra: Record<string, un
   return pending.length;
 }
 
-describe('사용자 정의 워커(worker/index.js): 이전 "start-url" 캐시 정리', () => {
-  it('새 서비스워커 활성화 때 이전 버전이 남긴 "start-url" 캐시를 지운다', async () => {
+const STALE_CACHES = [
+  'start-url',
+  'pages',
+  'pages-rsc',
+  'pages-rsc-prefetch',
+  'apis',
+  'cross-origin',
+  'next-data',
+  'static-data-assets',
+];
+
+describe('사용자 정의 워커(worker/index.js): 이전 런타임 캐시 정리', () => {
+  it('새 서비스워커 활성화 때 이전 버전이 남긴 "start-url"과 2026-04 전 기본 규칙 캐시를 지운다', async () => {
     const { listeners, deleted } = await loadWorker();
     expect(await dispatch(listeners.get('activate'))).toBe(1);
-    expect(deleted).toEqual(['start-url']);
+    expect(deleted).toEqual(STALE_CACHES);
+  });
+
+  it('지우는 캐시 이름은 지금 런타임 규칙이 쓰는 캐시와 겹치지 않는다', () => {
+    const inUse = (pwaOptions.workboxOptions?.runtimeCaching ?? [])
+      .map((rule) => (rule as { options?: { cacheName?: string } }).options?.cacheName)
+      .filter((name): name is string => typeof name === 'string');
+    for (const name of STALE_CACHES) expect(inUse).not.toContain(name);
   });
 
   it('새로고침하지 않은 이전 화면이 다시 저장한 항목은 다음 페이지 이동 때 지우고, 다른 요청에서는 지우지 않는다', async () => {
@@ -115,6 +133,6 @@ describe('사용자 정의 워커(worker/index.js): 이전 "start-url" 캐시 �
 
     const navigation = { mode: 'navigate', url: `${APP_ORIGIN}/login` };
     expect(await dispatch(fetchListener, { request: navigation })).toBe(1);
-    expect(deleted).toEqual(['start-url']);
+    expect(deleted).toEqual(STALE_CACHES);
   });
 });

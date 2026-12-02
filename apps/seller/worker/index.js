@@ -4,7 +4,21 @@
 // 뒤에도 기기에 남고, 오프라인에서는 그대로 돌려줬다. 새 버전은 이 설정을 끄므로(next.config.ts)
 // 활성화 때 남은 캐시를 지운다. 새로고침하지 않은 이전 화면이 활성화 뒤 다시 저장한 항목은
 // 다음 페이지 이동(로그아웃 뒤 /login 이동 포함) 때 다시 지운다.
-const STALE_RUNTIME_CACHE_NAMES = ['start-url'];
+//
+// 2026-04-28(runtimeCaching 지정) 전 빌드는 next-pwa 기본 규칙으로 아래 캐시에도 같은 출처 문서·RSC 응답,
+// API 출처 GET 응답, 데이터 파일을 남겼다(2026-04-27 전에는 화면 이동 때 문서도 "pages"에 저장).
+// 지금 규칙은 이 이름들을 읽지도 만들지도 않아 만료 처리가 돌지 않으므로, 매장 공용 기기에 그때의
+// 주문·고객 정보가 남아 있을 수 있다. 같은 시점에 함께 지운다(소비자 앱 worker와 같은 방식).
+const STALE_RUNTIME_CACHE_NAMES = [
+  'start-url',
+  'pages',
+  'pages-rsc',
+  'pages-rsc-prefetch',
+  'apis',
+  'cross-origin',
+  'next-data',
+  'static-data-assets',
+];
 
 function deleteStaleRuntimeCaches() {
   return Promise.all(STALE_RUNTIME_CACHE_NAMES.map((cacheName) => self.caches.delete(cacheName)));
