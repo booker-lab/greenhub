@@ -5,6 +5,7 @@ import { NEVER, of, Subject, throwError } from 'rxjs';
 import {
   InFlightSlots,
   PerKeyInFlightSlots,
+  REVIEW_PHOTO_UPLOAD_CLOSED_RELEASE_MS,
   REVIEW_PHOTO_UPLOAD_CONCURRENCY,
   ReviewPhotoUploadSlotsInterceptor,
 } from './review-photo-upload-slots.interceptor';
@@ -13,7 +14,7 @@ let nextUser = 0;
 // 기본은 매번 다른 사용자다. 같은 사용자 시험은 request를 직접 넘긴다.
 function contextWith(
   response: EventEmitter,
-  request: { user?: { sub: string }; complete?: boolean } = {
+  request: { user?: { sub: string }; complete?: boolean; destroyed?: boolean } = {
     user: { sub: `user-${(nextUser += 1)}` },
   },
 ): ExecutionContext {
@@ -123,6 +124,68 @@ describe('후기 사진 업로드 동시 처리 상한', () => {
     handlerDone.complete();
     expect(interceptor.slots.inFlight).toBe(0);
     expect(interceptor.perUser.keys).toBe(0);
+  });
+
+  it('가드가 도는 사이 이미 끊긴 요청은 자리를 잡지 않고 처리 흐름도 시작하지 않는다', () => {
+    const interceptor = new ReviewPhotoUploadSlotsInterceptor();
+    const handle = jest.fn(() => of('never'));
+    expect(() =>
+      interceptor.intercept(
+        contextWith(new EventEmitter(), { user: { sub: 'user-a' }, destroyed: true }),
+        handlerOf(handle),
+      ),
+    ).toThrow(expect.objectContaining({ status: 499 }));
+    expect(handle).not.toHaveBeenCalled();
+    expect(interceptor.slots.inFlight).toBe(0);
+    expect(interceptor.perUser.keys).toBe(0);
+  });
+
+  it('본문을 다 받은 뒤 연결이 닫히고 처리 흐름이 끝나지 않으면 정해진 시간 뒤 자리를 돌려준다', () => {
+    jest.useFakeTimers();
+    try {
+      const interceptor = new ReviewPhotoUploadSlotsInterceptor();
+      const response = new EventEmitter();
+      interceptor
+        .intercept(
+          contextWith(response, { user: { sub: 'user-a' }, complete: true }),
+          handlerOf(() => NEVER),
+        )
+        .subscribe();
+      response.emit('close');
+
+      jest.advanceTimersByTime(REVIEW_PHOTO_UPLOAD_CLOSED_RELEASE_MS - 1);
+      expect(interceptor.slots.inFlight).toBe(1);
+      jest.advanceTimersByTime(1);
+      expect(interceptor.slots.inFlight).toBe(0);
+      expect(interceptor.perUser.keys).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('연결이 닫힌 뒤 처리 흐름이 먼저 끝나면 늦은 반납 타이머는 다시 빼지 않는다', () => {
+    jest.useFakeTimers();
+    try {
+      const interceptor = new ReviewPhotoUploadSlotsInterceptor();
+      const response = new EventEmitter();
+      const done = new Subject<string>();
+      interceptor
+        .intercept(
+          contextWith(response, { user: { sub: 'user-a' }, complete: true }),
+          handlerOf(() => done),
+        )
+        .subscribe();
+      response.emit('close');
+      done.complete();
+      expect(interceptor.slots.inFlight).toBe(0);
+
+      // 다른 요청이 자리를 잡은 뒤 타이머 시각이 와도 그 자리를 빼지 않는다.
+      interceptor.intercept(contextWith(new EventEmitter()), handlerOf(() => NEVER)).subscribe();
+      jest.advanceTimersByTime(REVIEW_PHOTO_UPLOAD_CLOSED_RELEASE_MS);
+      expect(interceptor.slots.inFlight).toBe(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('같은 사용자의 두 번째 동시 업로드는 429로 거절하고, 다른 사용자는 받는다', () => {
