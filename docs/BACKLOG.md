@@ -476,7 +476,10 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 
 ### KAKAO-APP-ID-REQUIRED
 - [ ] **2026-12-02 사용자 결정(Q4, 추천안대로)**: 운영에서 `KAKAO_APP_ID`를 필수로 한다(PR #916, 2026-11-28 야간 감사 AUTH-1). 값이 없으면 다른 카카오 앱에서 발급된 토큰으로 기존 계정에 로그인될 수 있다.
-  - 병합 전(사용자): Railway 운영 API와 Cloud Run 예비 서버에 값이 있는지 확인한다. 값이 없는 API는 운영에서 기동하지 않는다.
+  - **2026-12-02 사용자 확인: Railway 운영에 `KAKAO_APP_ID`가 없다.** 그래서 지금 운영은 카카오 토큰의 발급 앱을 비교하지 않고, #916은 이번 배포에 넣지 않는다.
+  - 사용자 작업(추천): 카카오 개발자 콘솔의 앱 ID(숫자)를 Railway 운영 API와 Cloud Run 예비 서버에 넣는다. 기존 코드도 값이 있으면 바로 비교하므로, 이것만으로 위험이 닫힌다.
+    - Railway 변수 변경은 `main` HEAD 재배포를 일으킨다(memory `다음 작업` 2번). 그래서 운영 배포 직후, `main` HEAD가 검증된 출시 SHA와 같을 때 넣는다.
+  - 값을 넣은 뒤 #916을 병합한다. 병합 뒤 `Prod config check`의 `kakao_app_id_set`으로 다시 확인한다.
   - 병합 뒤: `Prod config check`의 `kakao_app_id_set`으로 다시 확인한다.
 
 ### DRIVER-PREASSIGN-PII
