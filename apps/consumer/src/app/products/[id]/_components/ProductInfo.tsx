@@ -29,7 +29,8 @@ export default function ProductInfo({ product, variety, showSummary = true }: Pr
           style={{
             fontSize: 'var(--font-size-xl)',
             fontWeight: 'var(--fw-bold)',
-            color: 'var(--color-primary-dark)',
+            // 초록은 행동에만 쓴다(design-direction §3.1). 소개 문장은 검정이다(2026-12-02).
+            color: 'var(--color-text)',
             lineHeight: 1.3,
           }}
         >
