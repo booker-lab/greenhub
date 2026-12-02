@@ -342,6 +342,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 
 ### CI-REQUIRED-CHECK
 - [x] **2026-10-24 사용자 지정 완료**: `main` branch protection 필수 검사가 `verify`, `lint · typecheck`, `unit tests`, `Firebase rules (emulator)`, `build`(모두 GitHub Actions)다. 최신 main 반영 필수와 우회 금지는 그대로다. 이전 기록: **2026-10-09 결정: 지정한다.** `.github/workflows/ci.yml`이 GitHub에서 실제로 통과하는 것을 확인한 뒤 lint·unit·rules·build를 branch protection 필수 검사로 건다. 지정하면 에이전트 PR 자동 병합도 이 검사를 기다린다. 2026-10-09 CI 추가(#417) 뒤 PR마다 통과한다. 남은 일은 branch protection 필수 검사 지정(사용자)이다.
+- [ ] **2026-12-02 기록 충돌(사용자 확인)**: 이 항목은 필수 검사를 5개로 적지만, `.github/workflows/ci.yml`(`ci-ok` job 주석)과 `docs/specs/frontend/ui-stack-migration-plan.md` §8은 필수 검사가 `ci-ok` 하나라고 적는다. 에이전트 세션에서는 branch protection API가 403이라 확인하지 못했다. Settings → Branches → `main` 규칙의 필수 검사를 보고 이 항목을 고친다. 추천: `ci-ok` + `verify`. `ci-ok`가 `secret scan`·`script specs`·`UI 교체 동결`까지 묶으므로, 5개만 걸려 있으면 그 셋이 실패해도 병합이 막히지 않는다(2026-11-28 야간 감사 CI-2).
 
 ### STORE-COMMISSION-RATE-UNUSED
 - [x] **2026-10-21 결정 ②로 반영(2026-10-23 `951044f2` 운영 반영)**: 정산 생성이 같은 transaction에서 가게 `commissionRate`(0~1)를 쓰고, 없으면 `PLATFORM_FEE_RATE`(기본 5%)를 쓴다. 이미 만든 정산은 다시 계산하지 않는다. 어드민 판매자 탭은 % 단위로 받고 "다음 정산부터 적용"을 안내한다. 이전 기록: 어드민이 가게별 수수료(`stores.commissionRate`)를 저장하지만 정산 생성은 전역 `PLATFORM_FEE_RATE`만 쓴다(`apps/api/src/settlements/settlements.service.ts`). **2026-10-09 결정: 파일럿 동안 그대로 둔다**(가게가 하나). 어드민 판매자 목록에 "정산은 공통 수수료율" 안내만 표시한다. 가게가 늘면 다시 정한다.
@@ -465,6 +466,56 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 
 ### FIREBASE-TOOLS-15-STORAGE-RULES
 - [x] **2026-11-27 15.37.0으로 올림(#885 병합, 사용자 승인 "추천안대로")**: dependabot 묶음 PR #885가 `scripts/package.json`의 firebase-tools를 15.22.4 → 15.37.0으로 올렸다. main에 맞춘 CI(run `46028844353`) `Firebase rules (emulator)`가 규칙 시험 79/79를 통과했다(Storage 교차 판정 8건 포함, 2026-11-23 run `45089050129`도 79/79). 아래 15.23.0~15.35.0 실패는 로컬 컨테이너 기록이고, 15.37.0을 로컬에서 다시 재현하지는 않았다. 다음 운영 배포의 인덱스·규칙 배포가 15.37.0으로 처음 실행되므로, 그 배포 로그의 인덱스·규칙 단계를 확인한다. 이전 기록: **2026-11-22 zod 건 해결**: firebase-tools를 15.22.4(zod 4.6.7)로 올려 `pnpm audit` high를 0건으로 만들었다. 같은 컨테이너에서 버전을 나눠 시험하니 15.0.0~15.22.4는 규칙 시험 79/79를 통과하고 **15.23.0부터** Storage 규칙의 `firestore.get/exists` 교차 판정이 허용 경우까지 거절해 `tests/storage/storage-rules.test.mjs` 8건이 실패했다(15.24.0·15.25.0·15.35.0도 실패. IPv4 주소 고정·JAVA 옵션 제거로도 같음). 남은 일: 15.23.0 이후 회귀의 원인을 확인하거나 고쳐진 버전이 나오면 그때 올린다(그 전에는 15.22.x에 둔다). 이전 기록: 2026-11-21 `pnpm audit` high 1건이 남았다: `scripts>firebase-tools@14.11.1>zod@3.25.76`(GHSA-mrhx-c7xc-m3w5, 큰 컬렉션 검증 시 메모리 소진, 패치는 zod 4.6.6 이상만 있고 3.x 패치 없음). firebase-tools는 CI 규칙 시험과 운영 인덱스·규칙 배포에만 쓰고 앱 번들에 들어가지 않으며 저장소가 넘기는 입력만 검증한다. zod 4를 쓰는 firebase-tools 15.35.0으로 올리면 이 건이 닫히지만, 로컬 규칙 에뮬레이터 시험에서 Storage 규칙의 `firestore.get/exists` 교차 판정이 허용 경우까지 거절해 `tests/storage/storage-rules.test.mjs` 8건이 실패했다(14.11.1은 79/79 통과, 같은 컨테이너·Java 21). 원인을 확인하거나 이 회귀가 고쳐진 버전이 나오면 올린다. 같은 날 high였던 body-parser 1.20.8(GHSA-27r3-jxmh-p828)은 루트 `pnpm.overrides`의 `body-parser@<1.20.9` → `^1.20.9`로 닫았다(규칙 시험 79/79 통과).
+- [ ] **2026-11-28 로컬 실패 원인 추정(야간 감사, 클라우드 컨테이너에서 재현)**: firebase-tools `lib/apiv2.js`는 `HTTPS_PROXY`가 있으면 `NO_PROXY`를 무시하고 `undici.ProxyAgent`를 쓴다. 그래서 Storage 에뮬레이터의 Firestore 교차 조회(`127.0.0.1:8080`)가 프록시로 가서 막히고, `NOT_FOUND`로 처리돼 허용 경우까지 거부된다. 같은 프로세스에서 native fetch는 200, apiv2 Client는 프록시 응답 JSON 파싱 실패였다. 프록시가 없는 CI는 79/79다. 로컬에서 규칙 시험을 돌릴 때는 `HTTPS_PROXY`가 없는 셸에서 실행한다. 15.23.0부터라는 이전 관찰과 맞는지는 확인하지 않았다.
+
+### GITHUB-ENVIRONMENT-PROTECTION
+- [ ] **2026-12-02 사용자 결정(Q5, 추천안대로) — 사용자 작업**. 에이전트 세션은 Environment·branch protection API가 403이라 대신 바꿀 수 없다.
+  1. Settings → Environments → `production`·`round-direct-e2e` → Deployment branches and tags를 "Protected branches only"로 바꾼다. 지금은 브랜치에 올라온 workflow 파일 안의 실행자·ref 검사만 운영 비밀값(Firebase Admin, Railway·Vercel 토큰)을 지킨다(2026-11-28 야간 감사 CI-1). 두 환경을 쓰는 job은 모두 `workflow_dispatch` 전용이라 `main` 실행에는 영향이 없다. 다만 기능 브랜치에서 `probe-auth-runtime`을 dispatch하는 일은 막힌다.
+  2. `production` → Required reviewers에 `booker-lab`을 다시 켠다. 사람이 누르는 유일한 기술적 승인 단계이고, 배포마다 한 번 승인한다(CI-4).
+  3. 필수 검사를 확인한다(`CI-REQUIRED-CHECK`).
+
+### KAKAO-APP-ID-REQUIRED
+- [ ] **2026-12-02 사용자 결정(Q4, 추천안대로)**: 운영에서 `KAKAO_APP_ID`를 필수로 한다(PR #916, 2026-11-28 야간 감사 AUTH-1). 값이 없으면 다른 카카오 앱에서 발급된 토큰으로 기존 계정에 로그인될 수 있다.
+  - 병합 전(사용자): Railway 운영 API와 Cloud Run 예비 서버에 값이 있는지 확인한다. 값이 없는 API는 운영에서 기동하지 않는다.
+  - 병합 뒤: `Prod config check`의 `kakao_app_id_set`으로 다시 확인한다.
+
+### DRIVER-PREASSIGN-PII
+- [ ] **2026-12-02 사용자 결정(Q6, 추천안대로)**: 배정 전 주문은 기사에게 받는 분 이름·상세 주소를 숨기고 동 단위 지역과 반올림 좌표만 보인다(PR #919, 2026-11-28 야간 감사 AUTHZ-6).
+  - 도로명 주소는 시군구까지만 보인다. 동까지 보이려면 결제 때 우편번호의 `bname`을 저장해야 해서 보류했다(파일럿 기사 1명·이천시 한 곳). 기사가 2명 이상이 되면 다시 연다.
+
+### CSP-ENFORCE
+- [ ] **2026-12-02 사용자 결정(Q7, 추천안대로)**: 세 앱의 스크립트 CSP(nonce·`strict-dynamic`)는 지금 Report-Only다. 관리자가 쓰는 판매자 앱부터 강제로 바꾼다(2026-11-28 야간 감사 FE-2).
+  1. 2026-12-09까지: 판매자 앱 `/api/csp-report` 위반 보고(Vercel 함수 로그)를 확인한다.
+  2. 2026-12-16까지: 위반이 없거나 고친 뒤, 판매자 앱 proxy의 헤더 이름을 `Content-Security-Policy`로 바꾸는 PR을 낸다. 판정은 `next build && next start` 헤더 확인과 앱별 CSP 시험이다.
+  3. 그다음 기사 앱을 바꾼다. 소비자 앱 공개 화면(정적·ISR이라 nonce를 붙일 수 없음)은 따로 정한다.
+
+### NIGHT-AUDIT-20261128-FOLLOWUPS
+- [ ] **2026-11-28 야간 감사에서 고치지 않고 남긴 항목**(근거: 감사 보고서와 PR #900~#910·#916·#919 본문). 실제로 할 때 각각 별도 bounded task로 연다.
+  - MONEY-2(Medium): 로컬에서 먼저 취소된 주문에 늦게 결제가 되고 웹훅까지 유실되면 아무도 맞추지 않는다. 최근 `timeout`·`payment_failed` 취소 주문을 PortOne에 재조회하는 느린 수렴 작업이 필요하다(복합 색인·Scheduler).
+  - MONEY-4: 결제 확정 경로의 환불 POST에 Idempotency-Key가 없다. 지금은 재조회가 막고 있다.
+  - #904 후속:
+    - 재시도 환불이 성공해도 주문이 `PENDING` + `REFUND_FAILED`로 남고 원래 취소 사유가 덮인다.
+    - 재시도 횟수 상한이 없다.
+    - 실패가 `PAYMENT_LOOKUP_FAILED`로 분류된다.
+    - 배송 후 `REFUND_FAILED` 주문에 웹훅이 다시 오면 claim이 없을 때 재조회 없이 환불을 요청한다(PortOne이 재취소를 거절).
+  - #901 후속(미확인): Vercel 외부 발신이 IPv6 /64를 공유하면, 서버가 중계하는 경로(kakao-login·만료 토큰 `/auth/session`)의 IP 버킷이 한데 묶인다.
+  - AUTHZ-3·PERF-1~3:
+    - 익명 경로가 상한 없이 전체를 읽는다(공개 상품, 매장의 지난 회차 전부, 상품 후기 전부).
+    - 공개 쓰기(상품 요청)에 정기 파기가 없다.
+  - PERF-4: 이메일 로그인이 bcrypt(cost 12)를 항상 수행해, IP 16개 정도면 libuv 스레드풀이 찬다.
+  - PERF-5: 판매자 앱은 모든 화면에 Firebase Firestore·Auth SDK가 정적으로 실린다(약 150KB gz). 기사 앱처럼 동적 import로 바꾼다.
+  - CI-3: 비밀값을 쓰는 job은 재실행하면 실행자 검사(gate)를 건너뛴다. `e2e.yml`처럼 job 수준 `if`를 건다.
+  - CI-5·6·7:
+    - 동결 검사가 PR이 바꾼 `freeze-guard.mjs`를 실행한다.
+    - ops·조회 전용 점검에 운영 Admin 키를 쓴다.
+    - Dockerfile syntax 태그와 `packageManager` 해시가 고정돼 있지 않다.
+  - RULES-2: legacy 거점 사진이 만료 없는 토큰 URL로 유통된다.
+  - RULES-5: 규칙이 `sessionsRevokedAt`을 보지 않는다(로그아웃 뒤 최대 1시간).
+  - RULES-6: Storage 형식 허용이 클라이언트보다 넓다.
+  - FE-5(추정): 판매자 초대 가입 폼이 `form-action 'self'`에 막힐 수 있다.
+  - FE-6(추정): PortOne 결과를 `'code' in response`로 판정한다.
+  - #908 후속: API의 deprecated `GET /stores/:storeId/orders?phone=`을 제거한다.
+  - #907 후속: 배송 사진 업로드도 본문 전에 소유를 확인한다(기사 전용이라 노출은 작음).
 
 ---
 
