@@ -1,6 +1,5 @@
 'use client';
 
-import { Box, Stack, Text, UnstyledButton } from '@mantine/core';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { isAdminPath } from './AppShell';
@@ -13,72 +12,88 @@ export const SELLER_BOTTOM_NAV_ITEMS = [
   { href: '/settings', label: '설정', icon: SettingsIcon },
 ] as const;
 
+// 탭 경로 밖에 있지만 해당 탭에서 들어가는 화면. 정산 관리·거점 관리는 설정에서 들어간다.
+const BOTTOM_NAV_EXTRA_PATHS: Partial<Record<string, readonly string[]>> = {
+  '/settings': ['/settlements', '/hubs'],
+};
+
+function matchesPath(pathname: string, base: string) {
+  return pathname === base || pathname.startsWith(`${base}/`);
+}
+
 export function isBottomNavItemActive(pathname: string, href: string) {
-  return pathname === href || pathname.startsWith(`${href}/`);
+  return [href, ...(BOTTOM_NAV_EXTRA_PATHS[href] ?? [])].some((base) =>
+    matchesPath(pathname, base),
+  );
+}
+
+/** 로그인·온보딩·운영 초대 화면과 어드민 콘솔(자체 상단 탭)에서는 판매자 하단 탭을 숨긴다. */
+export function isBottomNavHidden(pathname: string) {
+  const hiddenPaths = ['/login', '/onboarding', '/invite'];
+  return hiddenPaths.some((p) => pathname.startsWith(p)) || isAdminPath(pathname);
 }
 
 export default function BottomNav() {
   const pathname = usePathname();
 
-  const hiddenPaths = ['/login', '/onboarding'];
-  if (hiddenPaths.some((p) => pathname.startsWith(p))) return null;
-  // 어드민 콘솔은 자체 상단 탭이 있어 판매자 하단 탭을 숨긴다
-  if (isAdminPath(pathname)) return null;
+  if (isBottomNavHidden(pathname)) return null;
 
+  // ① 외형 유지(UI 교체 P4): Mantine UnstyledButton(링크)·Stack(가운데·gap 2·높이 100%)·Text와 같은 값.
   return (
-    <Box
-      component="nav"
+    <nav
       style={{
         position: 'fixed',
         bottom: 0,
         left: 0,
         right: 0,
         zIndex: 50,
-        backgroundColor: 'var(--color-bg)',
-        boxShadow: '0 -2px 12px rgba(0,0,0,0.08)',
+        backgroundColor: 'var(--frame)',
+        boxShadow: 'var(--bar-shadow)',
         height: 'calc(64px + env(safe-area-inset-bottom))',
         paddingBottom: 'env(safe-area-inset-bottom)',
         display: 'flex',
         justifyContent: 'center',
       }}
     >
-      <Box style={{ maxWidth: 480, width: '100%', display: 'flex' }}>
+      <div style={{ maxWidth: 480, width: '100%', display: 'flex' }}>
         {SELLER_BOTTOM_NAV_ITEMS.map((tab) => {
           const isActive = isBottomNavItemActive(pathname, tab.href);
           const Icon = tab.icon;
 
           return (
-            <UnstyledButton
+            <Link
               key={tab.href}
-              component={Link}
               href={tab.href}
               aria-current={isActive ? 'page' : undefined}
+              className="cursor-pointer appearance-none border-0 bg-transparent p-0 text-start text-base text-inherit no-underline"
               style={{ flex: 1 }}
             >
-              <Stack align="center" justify="center" gap={2} h="100%">
+              <div className="flex h-full flex-col items-center justify-center gap-0.5">
                 <Icon active={isActive} />
-                <Text
+                <p
+                  className="m-0 p-0 font-normal"
                   style={{
                     fontSize: 'var(--font-size-sm)',
-                    fontWeight: 'var(--fw-medium)',
-                    color: isActive ? 'var(--color-primary-dark)' : 'var(--color-text-disabled)',
+                    // 안 고른 탭도 보조 글자(틀 위 4.8:1)라 초록(5.0:1)과 밝기가 거의 같다. 고른 탭은 색만이 아니라 굵기로도 구분한다.
+                    fontWeight: isActive ? 'var(--fw-bold)' : 'var(--fw-regular)',
+                    color: isActive ? 'var(--color-primary-dark)' : 'var(--color-text-secondary)',
                   }}
                 >
                   {tab.label}
-                </Text>
-              </Stack>
-            </UnstyledButton>
+                </p>
+              </div>
+            </Link>
           );
         })}
-      </Box>
-    </Box>
+      </div>
+    </nav>
   );
 }
 
 // ─── Icons (inline SVG) ──────────────────────────────────────────
 
 function OrderIcon({ active }: { active: boolean }) {
-  const c = active ? 'var(--color-primary)' : 'var(--color-text-disabled)';
+  const c = active ? 'var(--color-primary)' : 'var(--color-text-secondary)';
   const sw = active ? 2.2 : 2;
   return (
     <svg
@@ -100,7 +115,7 @@ function OrderIcon({ active }: { active: boolean }) {
 }
 
 function ProductIcon({ active }: { active: boolean }) {
-  const c = active ? 'var(--color-primary)' : 'var(--color-text-disabled)';
+  const c = active ? 'var(--color-primary)' : 'var(--color-text-secondary)';
   const sw = active ? 2.2 : 2;
   return (
     <svg
@@ -122,7 +137,7 @@ function ProductIcon({ active }: { active: boolean }) {
 }
 
 function SaleRoundIcon({ active }: { active: boolean }) {
-  const c = active ? 'var(--color-primary)' : 'var(--color-text-disabled)';
+  const c = active ? 'var(--color-primary)' : 'var(--color-text-secondary)';
   const sw = active ? 2.2 : 2;
   return (
     <svg
@@ -145,7 +160,7 @@ function SaleRoundIcon({ active }: { active: boolean }) {
 }
 
 function PrepIcon({ active }: { active: boolean }) {
-  const c = active ? 'var(--color-primary)' : 'var(--color-text-disabled)';
+  const c = active ? 'var(--color-primary)' : 'var(--color-text-secondary)';
   const sw = active ? 2.2 : 2;
   return (
     <svg
@@ -169,7 +184,7 @@ function PrepIcon({ active }: { active: boolean }) {
 }
 
 function SettingsIcon({ active }: { active: boolean }) {
-  const c = active ? 'var(--color-primary)' : 'var(--color-text-disabled)';
+  const c = active ? 'var(--color-primary)' : 'var(--color-text-secondary)';
   const sw = active ? 2.2 : 2;
   return (
     <svg

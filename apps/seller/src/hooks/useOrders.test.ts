@@ -45,7 +45,7 @@ describe('Seller 주문 recovery — auth prerequisite', () => {
 
   it('인증 오류 메시지는 useSaleRounds와 동일한 계약을 사용한다', () => {
     // apps/seller/src/hooks/useSaleRounds.ts의 동일 분기 메시지와 일치해야 한다.
-    expect(SELLER_ORDERS_AUTH_ERROR).toBe('셀러 스토어 인증 정보를 확인할 수 없습니다.');
+    expect(SELLER_ORDERS_AUTH_ERROR).toBe('판매자 가게 정보를 확인할 수 없습니다.');
   });
 });
 
@@ -314,7 +314,28 @@ describe('Seller 주문 목록 범위(전체 이력 대신 필요한 범위만)'
         archivedStatusCounts: { DELIVERED: 3, PICKED_UP: 1, REVIEWED: 2, CANCELLED: 4 },
       }),
     ).toEqual({ DONE: 6, CANCELLED: 4 });
+    // 고객 사유 종결(환불 없음)은 완료로 센다.
+    expect(
+      parseArchivedGroupCounts({
+        archivedStatusCounts: {
+          DELIVERED: 3,
+          PICKED_UP: 1,
+          REVIEWED: 2,
+          CANCELLED: 4,
+          CLOSED_UNDELIVERED: 2,
+        },
+      }),
+    ).toEqual({ DONE: 8, CANCELLED: 4 });
     for (const bad of [
+      {
+        archivedStatusCounts: {
+          DELIVERED: 1,
+          PICKED_UP: 0,
+          REVIEWED: 0,
+          CANCELLED: 0,
+          CLOSED_UNDELIVERED: '1',
+        },
+      },
       {},
       { archivedStatusCounts: { DELIVERED: 1, PICKED_UP: 0, REVIEWED: 0 } },
       { archivedStatusCounts: { DELIVERED: -1, PICKED_UP: 0, REVIEWED: 0, CANCELLED: 0 } },

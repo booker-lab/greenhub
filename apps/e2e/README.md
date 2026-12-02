@@ -2,7 +2,7 @@
 
 ## 회차 E2E 로컬 대상 모드
 
-원격 회차 E2E(`.github/workflows/e2e-round-direct.yml`, 회차 64건 + 세션 수명주기 12건)를 Vercel 배포 없이 로컬에서 같은 순서·인자로 돌린다. 대상 SHA를 깨끗한 임시 worktree에서 `next build && next start`로 띄운 세 앱을 검증하고, 데이터 대상은 원격과 같은 스테이징 API(`https://api-staging-94af.up.railway.app`)와 E2E Firebase 프로젝트(`greenhub-round-direct-e2e`)다.
+원격 회차 E2E(`.github/workflows/e2e-round-direct.yml`, 회차 66건 + 세션 수명주기 12건)를 Vercel 배포 없이 로컬에서 같은 순서·인자로 돌린다. 대상 SHA를 깨끗한 임시 worktree에서 `next build && next start`로 띄운 세 앱을 검증하고, 데이터 대상은 원격과 같은 스테이징 API(`https://api-staging-94af.up.railway.app`)와 E2E Firebase 프로젝트(`greenhub-round-direct-e2e`)다.
 
 | 앱 | 주소 |
 | --- | --- |
@@ -55,7 +55,7 @@ Windows(Git Bash·PowerShell)에서도 같다. 포트 3101~3103이 이미 쓰이
 3. 빌드 산출물(`.next/static`·`.next/server`)에서 `green-e4fe3`·`api-production-13e7`가 나오면 중단(seller·driver의 운영 차단 가드 리터럴만 예외), 스테이징 API가 인라인되지 않았어도 중단
 4. 앱별 `next start -H <호스트> -p <포트>` → `/login` 200 대기
 5. readiness(로컬 대상 모드) → chromium·mobile fixture seed/verify
-6. 64건 → 무건너뜀 판정 → 세션 수명주기 12건 → 무건너뜀 판정(워크플로와 같은 Playwright 인자)
+6. 66건 → 무건너뜀 판정 → 세션 수명주기 12건 → 무건너뜀 판정(워크플로와 같은 Playwright 인자)
 7. 성공·실패·중단 모두: fixture cleanup → 띄운 서버 종료 → 임시 worktree 제거. 정리 실패는 종료 코드 1과 함께 그대로 출력한다.
 
 결과(`result.json`, 비민감 요약 `evidence/`, 앱 로그 `logs/`, 실패 스크린샷 `test-results/`)는 마지막 줄에 출력되는 OS 임시 디렉터리의 `output/`에 남는다. 확인 후 직접 지운다.
@@ -105,3 +105,22 @@ cd apps/e2e && DRIVER_BASE=http://127.0.0.1:3203 pnpm exec playwright test tests
 ```
 
 원격 대상은 지금처럼 `DRIVER_SESSION_COOKIE`(세션 쿠키 JSON)를 주면 그 쿠키를 `DRIVER_BASE`의 도메인에 넣는다. 둘 다 없으면 인증 묶음을 건너뛴다.
+
+## 셀러 상품 실제 저장 spec
+
+`tests/seller-product-lifecycle.spec.ts`는 셀러 화면에서 상품을 사진 없이 실제로 등록하고, 목록에 보이는지 확인한 뒤, 가격을 바꿔 저장하고, 삭제한다(감사 S-01·S-02 회귀). 폼 렌더·단계 이동은 `tests/seller-product-create.spec.ts`가 그대로 맡는다.
+
+- 원격 Preview가 있어야 돈다. PR마다 돌리지 않고 release train의 일반 Preview E2E(`.github/workflows/e2e.yml`, chromium)에서 함께 돈다.
+- `TEST_SELLER_EMAIL`/`TEST_SELLER_PASSWORD`가 없으면 건너뛴다. `SELLER_BASE`가 운영 도메인(`greenlove.co.kr`·그 하위 도메인)이면 건너뛴다. 비워 두면 기본값이 운영이라 건너뛴다.
+- 등록 화면이 실제로 부르는 API 주소가 운영 API면 아무것도 만들지 않고 실패한다(판정은 `tests/_helpers/target-url.ts`, readiness 가드와 같은지 `target-url.test.mjs`가 고정).
+- 이름은 `E2E <실행 ID> <시도별 접미어> 장미`다. 실행 ID는 `ROUND_DIRECT_E2E_RUN_ID`(일반 Preview E2E는 `generic-<run_id>-<attempt>`), 없으면 `legacy-shared`.
+- 이 테스트가 등록 응답으로 받은 상품 ID만 기록하고, 화면 삭제가 확인되지 않은 상품은 afterEach가 같은 API로 지운다. 성공·단언 실패·예외·시간 초과 모두 같다. 정리에 실패하면 테스트가 실패한다. 기록하지 않은 상품은 지우지 않는다.
+
+로컬 `pnpm dev:local` 스택(셀러 `localhost:3002`, seed된 로컬 셀러)에 붙이는 절차는 아래와 같다. 아직 실행해 확인하지 않은 절차다. 로컬 런타임은 Credentials 헤더 게이트를 생략하지만 `loginViaCredentials`가 `E2E_TEST_SECRET` 값이 있어야 시작하므로 아무 값이나 넣는다.
+
+```bash
+pnpm dev:local                          # 다른 터미널에서 먼저 띄운다(scripts/dev/local/README.md)
+SELLER_BASE=http://localhost:3002 CONSUMER_BASE=http://localhost:3001 DRIVER_BASE=http://localhost:3003 \
+  TEST_SELLER_EMAIL=local-seller@greenhub.local TEST_SELLER_PASSWORD='LocalSeller01!' E2E_TEST_SECRET=local \
+  pnpm --filter e2e exec playwright test tests/seller-product-lifecycle.spec.ts --project=chromium --retries=0
+```

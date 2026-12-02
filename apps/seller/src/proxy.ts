@@ -1,12 +1,18 @@
 import { type NextFetchEvent, type NextRequest, NextResponse } from 'next/server';
+import type { Session } from 'next-auth';
 import { auth } from '@/auth';
 import { ADMIN_HOME_PATH, isAdminPath, isPureAdmin } from '@/lib/admin-landing';
 import { buildContentSecurityPolicy, createCspNonce } from '@/lib/content-security-policy';
+import { encodeInitialSession, INITIAL_SESSION_HEADER } from '@/lib/initial-session';
+import { safeCallbackPath } from '@/lib/login-callback';
 
 // 요청마다 nonce를 만들어 요청 헤더로 넘긴다. Next는 요청의 CSP 헤더에서 nonce를 읽어
 // 자기 스크립트에 붙이고, 루트 layout은 x-nonce를 읽어 인라인 스크립트에 붙인다.
 // 응답에는 같은 정책을 Report-Only로만 보낸다(차단하지 않고 /api/csp-report로 보고만 받는다).
-function continueWithCsp(request: NextRequest): NextResponse {
+// 판매자 세션을 확인한 보호 경로는 그 세션을 요청 헤더로 넘겨 루트 layout이 SessionProvider의
+// 첫 값으로 쓰게 한다(화면이 /api/auth/session을 한 번 더 기다리지 않는다). 브라우저가 보낸 같은
+// 이름의 헤더는 언제나 지운다.
+function continueWithCsp(request: NextRequest, session?: Session): NextResponse {
   const nonce = createCspNonce();
   const policy = buildContentSecurityPolicy({
     nonce,
@@ -16,6 +22,8 @@ function continueWithCsp(request: NextRequest): NextResponse {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-nonce', nonce);
   requestHeaders.set('Content-Security-Policy', policy);
+  requestHeaders.delete(INITIAL_SESSION_HEADER);
+  if (session) requestHeaders.set(INITIAL_SESSION_HEADER, encodeInitialSession(session));
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set('Content-Security-Policy-Report-Only', policy);
   return response;
@@ -34,8 +42,12 @@ const authGate = auth((request) => {
   const { pathname } = request.nextUrl;
 
   // 미로그인 → /login 리다이렉트. 세션 객체가 있어도 필수 필드(role)가 없으면 미로그인으로 본다.
+  // 열려던 경로는 callbackUrl로 넘겨 로그인 뒤 돌아오게 한다(첫 화면 '/'와 안전하지 않은 값은 넘기지 않는다).
   if (!session?.user?.role) {
-    return NextResponse.redirect(new URL('/login', request.url));
+    const loginUrl = new URL('/login', request.url);
+    const callback = safeCallbackPath(`${pathname}${request.nextUrl.search}`);
+    if (callback && callback !== '/') loginUrl.searchParams.set('callbackUrl', callback);
+    return NextResponse.redirect(loginUrl);
   }
 
   const isAdmin = session.user.role === 'admin';
@@ -59,16 +71,18 @@ const authGate = auth((request) => {
     return NextResponse.redirect(new URL(ADMIN_HOME_PATH, request.url));
   }
 
-  return continueWithCsp(request);
+  return continueWithCsp(request, session);
 });
 
 type AuthGateContext = Parameters<typeof authGate>[1];
 
-export function proxy(request: NextRequest, event: NextFetchEvent) {
+// auth.ts가 NextAuth 설정을 요청마다 만드는 함수로 넘기므로(로그아웃 시각 표시, withSignedOutMarker)
+// auth(콜백) 래퍼는 함수가 아니라 함수를 담은 Promise를 돌려준다(next-auth 지연 설정). 부를 때 기다린다.
+export async function proxy(request: NextRequest, event: NextFetchEvent) {
   // 로그인 화면처럼 검사 대상이 아닌 경로에서는 세션을 읽거나 갱신하지 않는다.
   if (!AUTH_GATED_PATH.test(request.nextUrl.pathname)) return continueWithCsp(request);
   // auth()는 두 번째 인자를 위 콜백에 그대로 넘길 뿐 쓰지 않는다.
-  return authGate(request, event as unknown as AuthGateContext);
+  return (await authGate)(request, event as unknown as AuthGateContext);
 }
 
 export const config = {

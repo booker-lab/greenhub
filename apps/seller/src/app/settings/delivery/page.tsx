@@ -1,12 +1,14 @@
 'use client';
 
-import { Button } from '@greenhub/ui/components/button';
 import { Switch } from '@greenhub/ui/components/switch';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useEffect, useState } from 'react';
+import { PageHeader } from '@/components/PageHeader';
+import { PageShell } from '@/components/PageShell';
 import { useResettableTimeout } from '@/hooks/useResettableTimeout';
 import { ApiError, apiJson } from '@/lib/api';
+import { Button } from '../../../components/Button';
 
 interface DeliveryConfig {
   directFee: number;
@@ -18,9 +20,9 @@ interface DeliveryConfig {
   weatherRestrictionActive: boolean;
 }
 
-// ① 외형 유지(UI 교체 P2b): Mantine Text(p, 여백 0)·Paper(sm 그림자, 안쪽 20) 값.
+// ① 외형 유지(UI 교체 P2b): Mantine Text(p, 여백 0)·Paper(안쪽 20; 그림자는 ② D2로 걷음) 값.
 const TEXT = 'm-0 p-0 text-base';
-const PAPER = 'block rounded-[16px] bg-white p-5 shadow-mantine-sm';
+const PAPER = 'block rounded-[16px] bg-card p-5';
 
 const DEFAULTS: DeliveryConfig = {
   directFee: 3000,
@@ -86,7 +88,7 @@ export default function DeliverySettingsPage() {
       <main
         style={{
           minHeight: '100vh',
-          backgroundColor: 'var(--color-surface-muted)',
+          backgroundColor: 'var(--frame)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -94,7 +96,7 @@ export default function DeliverySettingsPage() {
       >
         <p
           className={TEXT}
-          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
         >
           불러오는 중...
         </p>
@@ -103,44 +105,10 @@ export default function DeliverySettingsPage() {
   }
 
   return (
-    <main
-      style={{
-        minHeight: '100vh',
-        backgroundColor: 'var(--color-surface-muted)',
-        padding: '32px 16px',
-      }}
-    >
-      <div className="mx-auto max-w-[540px] px-4">
-        <div className="mb-5 flex flex-row flex-wrap items-center justify-start gap-3">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="size-7"
-            aria-label="뒤로"
-            onClick={() => router.back()}
-          >
-            <svg
-              className="size-5"
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <path d="M15 18l-6-6 6-6" />
-            </svg>
-          </Button>
-          <h2
-            className="m-0 leading-[1.35] font-extrabold"
-            style={{ fontSize: 'var(--font-size-xl)' }}
-          >
-            배송비 설정
-          </h2>
-        </div>
-
+    <PageShell>
+      {/* 머리는 다른 화면과 같은 부품을 쓴다. 뒤로는 이전 화면이다. */}
+      <PageHeader title="배송비 설정" onBack={() => router.back()} containerSize="xs" />
+      <div className="mx-auto max-w-[540px] px-4 pt-4 pb-8">
         <div className="flex flex-col gap-4">
           {/* 배송 방법별 기본 배송비 */}
           <div className={PAPER}>
@@ -148,8 +116,8 @@ export default function DeliverySettingsPage() {
               className={`${TEXT} mb-4`}
               style={{
                 fontSize: 'var(--font-size-sm)',
-                fontWeight: 'var(--fw-medium)',
-                color: 'var(--color-text-disabled)',
+                fontWeight: 'var(--fw-bold)',
+                color: 'var(--color-text-secondary)',
                 textTransform: 'uppercase',
                 letterSpacing: '0.05em',
               }}
@@ -166,7 +134,7 @@ export default function DeliverySettingsPage() {
               ).map(({ label, field }) => (
                 <div
                   key={field}
-                  className="flex flex-row flex-wrap items-center justify-between gap-4"
+                  className="flex flex-row flex-nowrap items-center justify-between gap-4"
                 >
                   <p
                     className={TEXT}
@@ -174,22 +142,26 @@ export default function DeliverySettingsPage() {
                       fontSize: 'var(--font-size-sm)',
                       color: 'var(--color-text-secondary)',
                       width: 80,
+                      flexShrink: 0,
                     }}
                   >
                     {label}
                   </p>
                   <div
-                    className="flex flex-row flex-wrap items-center justify-start gap-2.5"
+                    className="flex min-w-0 flex-row flex-nowrap items-center justify-start gap-2.5"
                     style={{ flex: 1 }}
                   >
                     <input
                       type="number"
                       min="0"
                       step="500"
+                      aria-label={`${label} 기본 배송비`}
                       value={config[field] as number}
                       onChange={(e) => handleNum(field, e.target.value)}
                       style={{
                         flex: 1,
+                        minWidth: 0,
+                        minHeight: 44,
                         padding: '8px 12px',
                         border: '1px solid var(--color-border)',
                         borderRadius: 12,
@@ -201,7 +173,7 @@ export default function DeliverySettingsPage() {
                       className={TEXT}
                       style={{
                         fontSize: 'var(--font-size-sm)',
-                        color: 'var(--color-text-disabled)',
+                        color: 'var(--color-text-secondary)',
                         flexShrink: 0,
                       }}
                     >
@@ -219,8 +191,8 @@ export default function DeliverySettingsPage() {
               className={`${TEXT} mb-4`}
               style={{
                 fontSize: 'var(--font-size-sm)',
-                fontWeight: 'var(--fw-medium)',
-                color: 'var(--color-text-disabled)',
+                fontWeight: 'var(--fw-bold)',
+                color: 'var(--color-text-secondary)',
                 textTransform: 'uppercase',
                 letterSpacing: '0.05em',
               }}
@@ -237,7 +209,7 @@ export default function DeliverySettingsPage() {
               ).map(({ label, field }) => (
                 <div
                   key={field}
-                  className="flex flex-row flex-wrap items-center justify-between gap-4"
+                  className="flex flex-row flex-nowrap items-center justify-between gap-4"
                 >
                   <p
                     className={TEXT}
@@ -245,22 +217,26 @@ export default function DeliverySettingsPage() {
                       fontSize: 'var(--font-size-sm)',
                       color: 'var(--color-text-secondary)',
                       width: 80,
+                      flexShrink: 0,
                     }}
                   >
                     {label}
                   </p>
                   <div
-                    className="flex flex-row flex-wrap items-center justify-start gap-2.5"
+                    className="flex min-w-0 flex-row flex-nowrap items-center justify-start gap-2.5"
                     style={{ flex: 1 }}
                   >
                     <input
                       type="number"
                       min="0"
                       step="1000"
+                      aria-label={`${label} 무료 배송 기준금액`}
                       value={config[field] as number}
                       onChange={(e) => handleNum(field, e.target.value)}
                       style={{
                         flex: 1,
+                        minWidth: 0,
+                        minHeight: 44,
                         padding: '8px 12px',
                         border: '1px solid var(--color-border)',
                         borderRadius: 12,
@@ -272,7 +248,7 @@ export default function DeliverySettingsPage() {
                       className={TEXT}
                       style={{
                         fontSize: 'var(--font-size-sm)',
-                        color: 'var(--color-text-disabled)',
+                        color: 'var(--color-text-secondary)',
                         flexShrink: 0,
                       }}
                     >
@@ -292,7 +268,7 @@ export default function DeliverySettingsPage() {
                   className={TEXT}
                   style={{
                     fontSize: 'var(--font-size-sm)',
-                    fontWeight: 'var(--fw-medium)',
+                    fontWeight: 'var(--fw-bold)',
                     color: 'var(--color-text)',
                   }}
                 >
@@ -300,21 +276,24 @@ export default function DeliverySettingsPage() {
                 </p>
                 <p
                   className={TEXT}
-                  style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+                  style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
                 >
                   악천후 시 배송 제한 활성화
                 </p>
               </div>
-              <Switch
-                aria-label="기상 제한 배송"
-                checked={config.weatherRestrictionActive}
-                onCheckedChange={(checked) =>
-                  setConfig((prev) => ({
-                    ...prev,
-                    weatherRestrictionActive: checked,
-                  }))
-                }
-              />
+              {/* biome-ignore lint/a11y/noLabelWithoutControl: Base UI Switch가 감싼 label 안에 숨은 checkbox를 그린다. 이름은 Switch의 aria-label이다. */}
+              <label className="-my-3 inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-end">
+                <Switch
+                  aria-label="기상 제한 배송"
+                  checked={config.weatherRestrictionActive}
+                  onCheckedChange={(checked) =>
+                    setConfig((prev) => ({
+                      ...prev,
+                      weatherRestrictionActive: checked,
+                    }))
+                  }
+                />
+              </label>
             </div>
           </div>
 
@@ -331,15 +310,15 @@ export default function DeliverySettingsPage() {
             onClick={handleSave}
             disabled={saving}
             size="md"
-            className="w-full"
+            className="h-11 w-full"
             style={{
-              backgroundColor: saved ? 'var(--color-status-info-text)' : 'var(--color-primary)',
+              backgroundColor: saved ? 'var(--color-status-info-text)' : 'var(--primary)',
             }}
           >
             {saving ? '저장 중...' : saved ? '저장 완료!' : '저장'}
           </Button>
         </div>
       </div>
-    </main>
+    </PageShell>
   );
 }

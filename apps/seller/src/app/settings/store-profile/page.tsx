@@ -2,26 +2,26 @@
 
 import type { StoreProfileExtras } from '@greenhub/shared';
 import { Checkbox } from '@greenhub/ui/components/checkbox';
-import { Field, FieldLabel } from '@greenhub/ui/components/field';
 import { Input } from '@greenhub/ui/components/input';
 import { Textarea } from '@greenhub/ui/components/textarea';
-import { notifications } from '@mantine/notifications';
 import { notFound } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useEffect, useId, useState } from 'react';
+import { notify } from '@/components/AppToaster';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { LoadingState } from '@/components/StateViews';
 import { apiJson } from '@/lib/api';
 import { isFeatureOn } from '@/lib/features';
 import { useTokenRef } from '@/lib/use-token-ref';
-import { LoadingButton } from '../_components/LoadingButton';
+import { LoadingButton } from '../../../components/Button';
+import { Field, FieldLabel } from '../../../components/Field';
 
-// ① 외형 유지(UI 교체 P4): Mantine Container size sm(최대 720px·좌우 md)·Paper(radius lg·shadow xs·p md)·
+// ① 외형 유지(UI 교체 P4): Mantine Container size sm(최대 720px·좌우 md)·Paper(radius lg·p md; 그림자는 ② D2로 걷음)·
 // Stack(gap sm)·Text(sm = 15px·줄 높이 1.45)·TextInput·Textarea(autosize, 라벨)·Checkbox green(green-6)과 같은 값.
 const TEXT = 'm-0 p-0 text-base';
 const TEXT_SM = 'm-0 p-0 text-sm';
-const PAPER = 'block rounded-[16px] bg-white p-4 shadow-mantine-xs';
+const PAPER = 'block rounded-[16px] bg-card p-4';
 const STACK = 'flex flex-col items-stretch justify-start gap-3';
 const GREEN = '#40c057';
 
@@ -85,7 +85,10 @@ function toForm(profile: StoreProfileExtras): FormState {
 
 function toBody(form: FormState): StoreProfileExtras | string {
   const sinceYear = form.sinceYear.trim() ? Number(form.sinceYear) : undefined;
-  if (sinceYear !== undefined && (!Number.isInteger(sinceYear) || sinceYear < 1950 || sinceYear > 2100)) {
+  if (
+    sinceYear !== undefined &&
+    (!Number.isInteger(sinceYear) || sinceYear < 1950 || sinceYear > 2100)
+  ) {
     return '운영 시작 연도를 확인해 주세요.';
   }
   const terms = form.guaranteeTerms
@@ -129,7 +132,8 @@ export default function StoreProfileSettingsPage() {
       .catch(() => setForm(toForm({})));
   }, [storeId, hasToken, tokenRef]);
 
-  const patch = (next: Partial<FormState>) => setForm((current) => (current ? { ...current, ...next } : current));
+  const patch = (next: Partial<FormState>) =>
+    setForm((current) => (current ? { ...current, ...next } : current));
 
   return (
     <PageShell>
@@ -142,7 +146,7 @@ export default function StoreProfileSettingsPage() {
             {store && (
               <div className={PAPER}>
                 <div className={STACK}>
-                  <p className={`${TEXT} font-bold`}>소비자에게 보이는 가게 소개</p>
+                  <p className={`${TEXT} font-bold`}>고객에게 보이는 가게 소개</p>
                   <LabeledInput
                     label="한 줄 소개"
                     maxLength={60}
@@ -170,7 +174,9 @@ export default function StoreProfileSettingsPage() {
                     inputMode="numeric"
                     maxLength={4}
                     value={form.sinceYear}
-                    onChange={(event) => patch({ sinceYear: event.currentTarget.value.replace(/[^0-9]/g, '') })}
+                    onChange={(event) =>
+                      patch({ sinceYear: event.currentTarget.value.replace(/[^0-9]/g, '') })
+                    }
                   />
                 </div>
               </div>
@@ -199,8 +205,8 @@ export default function StoreProfileSettingsPage() {
                     onChange={(event) => patch({ guaranteeTerms: event.currentTarget.value })}
                   />
                   <p className={TEXT_SM} style={{ color: 'var(--color-text-secondary)' }}>
-                    실제로 지킬 수 있는 약속만 써 주세요. 소비자 화면에 그대로 보여요. &quot;받은 날만 환불&quot;처럼
-                    기한을 줄이는 문구는 쓰지 마세요.
+                    실제로 지킬 수 있는 약속만 써 주세요. 고객 화면에 그대로 보여요. &quot;받은 날만
+                    환불&quot;처럼 기한을 줄이는 문구는 쓰지 마세요.
                   </p>
                 </div>
               </div>
@@ -210,7 +216,7 @@ export default function StoreProfileSettingsPage() {
               <div className={PAPER}>
                 <Checkbox
                   color={GREEN}
-                  label="남은 수량과 이번 회차 주문 수를 소비자에게 보여 줘요"
+                  label="남은 수량과 이번 회차 주문 수를 고객에게 보여 줘요"
                   checked={form.showDemandSignals}
                   onCheckedChange={(showDemandSignals) => patch({ showDemandSignals })}
                 />
@@ -223,6 +229,7 @@ export default function StoreProfileSettingsPage() {
               </p>
             )}
             <LoadingButton
+              measured
               size="md"
               loading={saving}
               onClick={async () => {
@@ -235,8 +242,11 @@ export default function StoreProfileSettingsPage() {
                 setSaving(true);
                 setError(null);
                 try {
-                  await apiJson(`/stores/${storeId}`, token, { method: 'PATCH', body: JSON.stringify(body) });
-                  notifications.show({ message: '저장했어요' });
+                  await apiJson(`/stores/${storeId}`, token, {
+                    method: 'PATCH',
+                    body: JSON.stringify(body),
+                  });
+                  notify({ message: '저장했어요' });
                 } catch (e) {
                   setError(e instanceof Error ? e.message : '저장하지 못했어요.');
                 } finally {

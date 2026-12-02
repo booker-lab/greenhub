@@ -2,8 +2,6 @@
 
 import type { SaleRound, SaleRoundSchedule, SaleRoundStatus } from '@greenhub/shared';
 import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
-import { Badge } from '@greenhub/ui/components/badge';
-import { Button } from '@greenhub/ui/components/button';
 import {
   Dialog,
   DialogBody,
@@ -11,58 +9,58 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@greenhub/ui/components/dialog';
-import { Field, FieldLabel } from '@greenhub/ui/components/field';
 import { Input } from '@greenhub/ui/components/input';
-import { Loader } from '@greenhub/ui/components/loader';
 import { Progress } from '@greenhub/ui/components/progress';
-import {
-  AlertTriangle,
-  CalendarDays,
-  ChevronRight,
-  Copy,
-  MapPin,
-  Plus,
-  RefreshCcw,
-} from 'lucide-react';
+import { StatusDot, type StatusDotTone } from '@greenhub/ui/components/status-dot';
+import { AlertTriangle, CalendarDays, ChevronRight, Plus, RefreshCcw } from 'lucide-react';
 import Link from 'next/link';
-import { type CSSProperties, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { EmptyState, LoadingState } from '@/components/StateViews';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
+import { Button, ButtonLink, LoadingButton } from '../../components/Button';
+import { Field, FieldLabel } from '../../components/Field';
 import { copyFormFieldChange } from './copy-form';
+import { RoundSalesModeNotice } from './RoundSalesModeNotice';
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
-// 상태 배지는 Mantine Badge light의 색(gray·yellow·brand·dark·red)과 같은 변형이다.
+// ② 상태는 배지 면 대신 점 + 글자(StatusDot, 2026-11-01 결정): 끝났거나 멈춘 상태(작성 중·배송 완료·취소)=회색,
+// 나머지 검정. 이전 Badge의 회색(secondary)·빨강(취소) 면을 주문 상태와 같은 규칙으로 옮겼다.
 const STATUS_META: Record<
   SaleRoundStatus,
   {
     label: string;
-    badge: 'secondary' | 'warning' | 'light' | 'light-dark' | 'destructive';
+    tone: StatusDotTone;
   }
 > = {
-  DRAFT: { label: '작성 중', badge: 'secondary' },
-  SCHEDULED: { label: '판매 예정', badge: 'warning' },
-  OPEN: { label: '판매 중', badge: 'light' },
-  CLOSED: { label: '주문 마감', badge: 'light-dark' },
-  COMPLETED: { label: '배송 완료', badge: 'secondary' },
-  CANCELLED: { label: '취소', badge: 'destructive' },
+  DRAFT: { label: '작성 중', tone: 'done' },
+  SCHEDULED: { label: '판매 예정', tone: 'default' },
+  OPEN: { label: '판매 중', tone: 'default' },
+  CLOSED: { label: '주문 마감', tone: 'default' },
+  COMPLETED: { label: '배송 완료', tone: 'done' },
+  CANCELLED: { label: '취소', tone: 'done' },
 };
 
 // ① 외형 유지(UI 교체 P4): Mantine Paper·Text·Group·Stack·SimpleGrid·Progress·Modal·TextInput과 같은 값을
-// Tailwind와 @greenhub/ui로 그린다. Text = p(16px·줄 높이 1.55·여백 0), Paper = 흰 바탕·모서리 16·그림자 xs,
+// Tailwind와 @greenhub/ui로 그린다. Text = p(16px·줄 높이 1.55·여백 0), Paper = 흰 바탕·모서리 16(그림자는 ② D2로 걷음),
 // Group = 가로 flex(줄바꿈, 가운데 정렬), Stack = 세로 flex(늘임), 간격 xs 10·sm 12·md 16px.
 const TEXT = 'm-0 p-0 text-base font-normal';
-const PAPER = 'block rounded-[16px] bg-white shadow-mantine-xs';
+const PAPER = 'block rounded-[16px] bg-card';
+// ② 행 단위 행동(회차 열기·이전 회차 복사)은 초록 면 대신 검정 밑줄 글자 버튼이고 누르는 높이는 44px다
+// (design-direction §5, 2026-11-19 화면 검수 1장 Q2-A). 초록은 화면의 주요 버튼(새 회차) 하나에만 남긴다.
+const ROW_ACTION =
+  'inline-flex min-h-11 cursor-pointer items-center gap-0.5 rounded-[6px] border-0 bg-transparent p-0 text-sm font-bold whitespace-nowrap text-foreground underline underline-offset-4 outline-none [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand';
+// 일정 이름–값 줄: 이름은 보조 글자, 값은 오른쪽 정렬·자리 맞춘 숫자다.
+const SCHEDULE_ROW = 'flex flex-row items-baseline justify-between gap-3';
+const SCHEDULE_TERM = 'shrink-0 text-sm text-muted-foreground';
+const SCHEDULE_VALUE = 'm-0 min-w-0 text-right text-sm tabular-nums';
 const ROW = 'flex flex-row flex-wrap items-center';
 const COLUMN = 'flex flex-col items-stretch justify-start';
-// Mantine Button loading(filled): 면색을 그대로 두고 글자를 숨긴 채, 흐린 흰 덮개 위 가운데에 흰 원(높이 ÷ 1.8)을 돌린다.
 // datetime 입력칸은 Mantine 입력칸 줄 높이(높이 - 2px = 34px)를 준다. text-sm 1.45로 두면 날짜 글자가 소수점만큼 어긋난다.
 const DATETIME_INPUT = 'leading-[34px]';
-const FILLED_LOADING =
-  "disabled:bg-primary disabled:text-white before:pointer-events-none before:absolute before:inset-[-1px] before:rounded-xl before:bg-white/15 before:blur-[12px] before:content-[''] [&_[data-slot=button-label]]:translate-y-full [&_[data-slot=button-label]]:opacity-0";
 
 const CLOSE_REASON_LABEL = {
   SCHEDULE_ENDED: '일정 마감',
@@ -168,18 +166,15 @@ function Metric({
           {ordered.toLocaleString()} / {limit.toLocaleString()}
         </p>
       </div>
-      <Progress
-        value={usage}
-        className="h-[5px] rounded-[32px]"
-        indicatorClassName={usage >= 100 ? 'bg-[#fa5252]' : undefined}
-      />
+      {/* 한도를 다 채워도 막대는 초록이다. 빨강은 배송 보류 같은 문제 상태에만 쓴다(design-standard §2). */}
+      <Progress value={usage} className="h-[5px] rounded-[32px]" />
       {reserved > 0 && (
         <p
           className={TEXT}
           style={{
             marginTop: 5,
             fontSize: 'var(--font-size-sm)',
-            color: 'var(--color-text-disabled)',
+            color: 'var(--color-text-secondary)',
           }}
         >
           결제 진행 중 {reserved.toLocaleString()} 추가 확보
@@ -201,53 +196,47 @@ function RoundCard({ round, onCopy }: { round: SaleRound; onCopy: (round: SaleRo
         <div className="flex flex-row flex-nowrap items-start justify-between gap-4">
           <div style={{ minWidth: 0 }}>
             <div className={`${ROW} mb-1 justify-start gap-2.5`}>
-              <Badge variant={status.badge}>{status.label}</Badge>
+              <StatusDot tone={status.tone}>{status.label}</StatusDot>
               {round.closeReason && (
-                <Badge variant="outline-gray">{CLOSE_REASON_LABEL[round.closeReason]}</Badge>
+                <StatusDot tone="done">{CLOSE_REASON_LABEL[round.closeReason]}</StatusDot>
               )}
             </div>
             <p className={`${TEXT} line-clamp-2`} style={{ fontWeight: 'var(--fw-bold)' }}>
               {round.name}
             </p>
           </div>
-          <div className="flex flex-col items-end justify-start gap-1.5" style={{ flexShrink: 0 }}>
-            <Button
-              render={<Link href={`/sale-rounds/${encodeURIComponent(round.id)}`} />}
-              nativeButton={false}
-              size="xs"
-              variant="light"
-            >
+          <div className="flex flex-col items-end justify-start gap-0" style={{ flexShrink: 0 }}>
+            <Link href={`/sale-rounds/${encodeURIComponent(round.id)}`} className={ROW_ACTION}>
               회차 열기
-              <ChevronRight className="size-3.5" data-icon="inline-end" />
-            </Button>
-            <Button size="xs" variant="secondary" onClick={() => onCopy(round)}>
-              <Copy className="size-3.5" data-icon="inline-start" />
+              <ChevronRight className="size-3.5" aria-hidden />
+            </Link>
+            <button type="button" className={ROW_ACTION} onClick={() => onCopy(round)}>
               이전 회차 복사
-            </Button>
+            </button>
           </div>
         </div>
 
-        <div className={`${COLUMN} gap-1.5`}>
-          <div className="flex flex-row flex-nowrap items-start justify-start gap-2.5">
-            <CalendarDays size={16} color="var(--color-text-disabled)" />
-            <p
-              className={TEXT}
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-            >
-              주문 {formatKstDate(round.schedule.orderOpenAt)} ~{' '}
+        {/* 일정은 이름–값 줄로 쓴다. 이 화면에서 먼저 읽혀야 하는 주문 마감만 검정 굵게 쓰고, 시각은 줄바꿈 없이 둔다. */}
+        <dl className="m-0 flex flex-col gap-1.5">
+          <div className={SCHEDULE_ROW}>
+            <dt className={SCHEDULE_TERM}>주문 시작</dt>
+            <dd className={`${SCHEDULE_VALUE} whitespace-nowrap`}>
+              {formatKstDate(round.schedule.orderOpenAt)}
+            </dd>
+          </div>
+          <div className={SCHEDULE_ROW}>
+            <dt className={SCHEDULE_TERM}>주문 마감</dt>
+            <dd className={`${SCHEDULE_VALUE} font-bold whitespace-nowrap text-foreground`}>
               {formatKstDate(round.schedule.orderCloseAt)}
-            </p>
+            </dd>
           </div>
-          <div className="flex flex-row flex-nowrap items-start justify-start gap-2.5">
-            <MapPin size={16} color="var(--color-text-disabled)" />
-            <p
-              className={TEXT}
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-            >
+          <div className={SCHEDULE_ROW}>
+            <dt className={SCHEDULE_TERM}>배송 지역</dt>
+            <dd className={`${SCHEDULE_VALUE} break-keep`}>
               {round.deliveryRegion.enabled ? round.deliveryRegion.label : '배송 지역 비활성'}
-            </p>
+            </dd>
           </div>
-        </div>
+        </dl>
 
         <div className="grid grid-cols-1 gap-4 min-[36em]:grid-cols-2">
           <Metric
@@ -268,9 +257,7 @@ function RoundCard({ round, onCopy }: { round: SaleRound; onCopy: (round: SaleRo
           className={`${ROW} justify-between gap-2.5 p-3`}
           style={{
             borderRadius: 12,
-            backgroundColor: requiresAttention
-              ? 'var(--color-danger-surface)'
-              : 'var(--color-surface-muted)',
+            backgroundColor: requiresAttention ? 'var(--color-danger-surface)' : 'var(--frame)',
           }}
         >
           <div>
@@ -278,7 +265,7 @@ function RoundCard({ round, onCopy }: { round: SaleRound; onCopy: (round: SaleRo
               className={TEXT}
               style={{
                 fontSize: 'var(--font-size-sm)',
-                fontWeight: 'var(--fw-medium)',
+                fontWeight: 'var(--fw-bold)',
                 color: requiresAttention ? 'var(--color-danger)' : 'var(--color-text-secondary)',
               }}
             >
@@ -298,14 +285,13 @@ function RoundCard({ round, onCopy }: { round: SaleRound; onCopy: (round: SaleRo
             )}
           </div>
           {requiresAttention && (
-            <Button
+            <ButtonLink
               render={<Link href="/orders?tab=ACTION_REQUIRED" />}
-              nativeButton={false}
               size="xs"
               variant="subtle-destructive"
             >
               확인 필요 주문
-            </Button>
+            </ButtonLink>
           )}
         </div>
       </div>
@@ -388,14 +374,9 @@ export default function SaleRoundsPage() {
         title="판매 회차"
         right={
           <div className="flex flex-row flex-nowrap items-center justify-start gap-2.5">
-            <Button
-              render={<Link href="/sale-rounds/new" />}
-              nativeButton={false}
-              size="xs"
-              variant="light"
-            >
-              <Plus className="size-3.5" data-icon="inline-start" />새 회차
-            </Button>
+            <ButtonLink render={<Link href="/sale-rounds/new" />} variant="light" className="h-11">
+              <Plus className="size-4" data-icon="inline-start" />새 회차
+            </ButtonLink>
             <Button
               size="icon-sm"
               variant="ghost"
@@ -412,6 +393,7 @@ export default function SaleRoundsPage() {
 
       <div className="mx-auto max-w-[720px] px-4 py-4">
         <div className={`${COLUMN} gap-3`}>
+          <RoundSalesModeNotice />
           {copySuccess && (
             <Alert role="alert" onClose={() => setCopySuccess(null)} closeButtonLabel="닫기">
               <AlertTitle>회차 복사 완료</AlertTitle>
@@ -420,17 +402,16 @@ export default function SaleRoundsPage() {
                   <p className={TEXT} style={{ fontSize: 'var(--font-size-sm)' }}>
                     {copySuccess.message}
                   </p>
-                  <Button
+                  <ButtonLink
                     render={
                       <Link href={`/sale-rounds/${encodeURIComponent(copySuccess.roundId)}`} />
                     }
-                    nativeButton={false}
                     size="xs"
                     variant="light"
                   >
                     복사한 회차 열어 일정·상품 확인하기
                     <ChevronRight className="size-3.5" data-icon="inline-end" />
-                  </Button>
+                  </ButtonLink>
                 </div>
               </AlertDescription>
             </Alert>
@@ -479,9 +460,9 @@ export default function SaleRoundsPage() {
               icon={<CalendarDays size={48} strokeWidth={1.5} />}
               text="아직 등록된 판매 회차가 없습니다"
               action={
-                <Button render={<Link href="/sale-rounds/new" />} nativeButton={false}>
+                <ButtonLink render={<Link href="/sale-rounds/new" />}>
                   <Plus className="size-4" data-icon="inline-start" />새 회차 만들기
-                </Button>
+                </ButtonLink>
               }
             />
           )}
@@ -560,27 +541,14 @@ export default function SaleRoundsPage() {
                   </Alert>
                 )}
                 <div className={`${ROW} justify-start gap-2.5`}>
-                  <Button
-                    className={`flex-1 ${copying ? FILLED_LOADING : ''}`}
+                  <LoadingButton
+                    measured
+                    className="flex-1"
                     onClick={() => void handleCopy()}
-                    disabled={copying}
-                    data-loading={copying || undefined}
+                    loading={copying}
                   >
-                    {copying && (
-                      <span
-                        aria-hidden
-                        className="absolute top-1/2 left-1/2 [transform:translate(-50%,calc(-50%+1px))] will-change-transform"
-                      >
-                        <Loader
-                          color="#ffffff"
-                          style={
-                            { '--loader-size': '20px', '--loader-border': '2.5px' } as CSSProperties
-                          }
-                        />
-                      </span>
-                    )}
                     회차 복사
-                  </Button>
+                  </LoadingButton>
                   <Button
                     className="flex-1"
                     variant="outline-gray"

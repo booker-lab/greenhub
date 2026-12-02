@@ -44,6 +44,32 @@ function loadPaymentMethodOptions(environment) {
   }
 }
 
+const readinessSource = await readFile(
+  new URL('../../../lib/payment-readiness.ts', import.meta.url),
+  'utf8',
+);
+const readinessModule = { exports: {} };
+new Function(
+  'module',
+  'exports',
+  ts.transpileModule(readinessSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText,
+)(readinessModule, readinessModule.exports);
+
+const checkoutAddressSource = await readFile(
+  new URL('../../../lib/checkout-address.ts', import.meta.url),
+  'utf8',
+);
+const checkoutAddressModule = { exports: {} };
+new Function(
+  'module',
+  'exports',
+  ts.transpileModule(checkoutAddressSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText,
+)(checkoutAddressModule, checkoutAddressModule.exports);
+
 const formModule = { exports: {} };
 const requireForTest = (specifier) => {
   if (specifier === 'react') {
@@ -64,12 +90,35 @@ const requireForTest = (specifier) => {
         item.roundPrice === item.price,
     };
   }
-  if (specifier === '@mantine/core') return {};
+  if (
+    specifier === '@greenhub/ui/components/alert' ||
+    specifier === '@/components/Button' ||
+    specifier === '@greenhub/ui/components/checkbox' ||
+    specifier === '@greenhub/ui/components/field' ||
+    specifier === '@greenhub/ui/components/input' ||
+    specifier === '@/components/LoadingButton' ||
+    specifier === '@greenhub/ui/components/textarea' ||
+    specifier === '@greenhub/ui/lib/utils' ||
+    specifier === '@/lib/touch-target'
+  ) {
+    return {};
+  }
   if (specifier === '@greenhub/shared') return { ORDER_REQUEST_NOTE_MAX_LENGTH: 200 };
   // 벤치마킹 비교 기능(선물하기) 칸은 이 테스트에서 그리지 않는다.
   if (specifier === '@/components/benchmark/GiftFields') return { default: () => null };
   if (specifier === '@/components/benchmark/PackageLabelFields') return { default: () => null };
   if (specifier === '@/lib/payment-method-options') return loadPaymentMethodOptions({});
+  if (specifier === '@/lib/payment-readiness') return readinessModule.exports;
+  if (specifier === '@/lib/checkout-address') return checkoutAddressModule.exports;
+  // 필수 고지의 배송 약속(회차 도착 시각). 값이 없으면 실제 모듈처럼 고정 문구를 돌려준다.
+  if (specifier === '@/lib/round-schedule-label') {
+    return {
+      formatRoundDeliveryPromise: (value) =>
+        typeof value === 'string'
+          ? `${value} 도착까지 문 앞 배송`
+          : '화요일 오전 9시까지 문 앞 배송',
+    };
+  }
   throw new Error(`예상하지 못한 결제 폼 모듈 요청: ${specifier}`);
 };
 new Function('require', 'module', 'exports', compiled)(
@@ -112,11 +161,14 @@ test('파일럿 회차 결제는 선택 마케팅 동의 UI와 주문 값을 사
 });
 
 test('회차 결제는 상품·가격·회차 변경 확인 전 차단하고 요약 변경 시 확인을 초기화한다', () => {
-  assert.match(formSource, /상품 정보가 변경/);
-  assert.match(formSource, /변경 내용을 확인/);
+  // 확인 체크는 늘 필수라 조건문 대신 필수임이 드러나는 문구를 쓴다(C-03).
+  assert.match(formSource, /주문 상품·수량·회차 가격을 확인했어요\(필수\)/);
+  assert.match(formSource, /체크해야 결제할 수 있어요/);
+  assert.match(formSource, /상품\s+정보가 바뀌면 체크가 풀려요/);
+  assert.doesNotMatch(formSource, /상품 정보가 변경되면/);
   assert.match(formSource, /setRoundDetailsConfirmed\(false\)/);
   assert.match(formSource, /confirmationKey/);
-  assert.match(pageSource, /상품·가격·회차 정보가 변경되어 결제할 수 없습니다/);
+  assert.match(pageSource, /상품·가격·회차 정보가 바뀌어 결제할 수 없어요/);
   assert.match(formSource, /effectiveCanPay\s*=\s*canPay\s*&&\s*\(!isRoundCheckout\s*\|\|/);
   assert.match(formSource, /disabled=\{!effectiveCanPay\}/);
 });
@@ -177,4 +229,82 @@ test('결제 버튼 문구는 고른 결제수단을 따른다', () => {
   assert.equal(paymentButtonLabel('card'), '카드로 결제하기');
   assert.match(formSource, /PAYMENT_METHOD_OPTIONS\.map/);
   assert.match(formSource, /paymentButtonLabel\(paymentMethod\)/);
+});
+
+test('결제 폼은 이탈 확인창을 직접 걸지 않는다(결제 단계별 경고는 결제 훅이 맡는다)', () => {
+  assert.doesNotMatch(formSource, /beforeunload/);
+});
+
+test('회차 결제 버튼이 꺼져 있으면 버튼 바로 위에 빠진 조건을 보인다', () => {
+  assert.match(formSource, /roundPayBlockers\(\{/);
+  assert.match(formSource, /detailsConfirmed: roundDetailsConfirmed/);
+  assert.match(
+    formSource,
+    /isRoundCheckout && roundPayReadiness && !effectiveCanPay && !isLoading/,
+  );
+  assert.match(formSource, /결제하려면 아래 내용을 확인해 주세요\./);
+  // 안내는 결제 버튼 바로 앞에 그리고 버튼이 안내를 가리킨다.
+  const blockers = formSource.indexOf('{payBlockers.length > 0 && (');
+  const button = formSource.indexOf('<LoadingButton');
+  assert.ok(blockers >= 0 && blockers < button);
+  assert.match(
+    formSource,
+    /aria-describedby=\{payBlockers\.length > 0 \? payBlockersId : undefined\}/,
+  );
+  assert.match(
+    pageSource,
+    /roundPayReadiness=\{\{ phoneValid: deliveryPhoneValid, giftReady, packageLabelReady \}\}/,
+  );
+});
+
+test('회차 마감 안내는 결제 버튼 바로 위에 두고 빠진 조건 목록을 대신한다(C-13)', () => {
+  assert.match(formSource, /closedNotice\?: ReactNode;/);
+  assert.match(
+    formSource,
+    /!closedNotice && isRoundCheckout && roundPayReadiness && !effectiveCanPay && !isLoading/,
+  );
+  const blockers = formSource.indexOf('{payBlockers.length > 0 && (');
+  const notice = formSource.indexOf('{closedNotice}');
+  const button = formSource.indexOf('<LoadingButton');
+  assert.ok(blockers >= 0 && blockers < notice && notice < button);
+});
+
+test('이천시 밖 주소 오류는 해요체로 보인다', () => {
+  assert.match(formSource, /'경기도 이천시 주소만 주문할 수 있어요\.'/);
+  assert.doesNotMatch(formSource, /주소만 주문할 수 있습니다/);
+});
+
+test('오류 안내 아래 다음 행동은 오류 상자 안에서 문구 뒤에만 보인다(C-02)', () => {
+  assert.match(formSource, /errorAction\?: ReactNode;/);
+  assert.match(
+    formSource,
+    /\{error && \([\s\S]*?<Alert\s+variant=\{error\.kind === 'canceled' \? 'secondary' : 'destructive'\}\s+role="alert"[\s\S]*?\{error\.message\}\s*<\/p>\s*\{errorAction\}\s*<\/AlertDescription>/,
+  );
+});
+
+test('주소 검색을 쓸 수 없거나 고객이 고르면 주소·우편번호를 직접 적게 연다(빠진 기능 1순위)', () => {
+  // 스크립트가 없으면 window.daum을 바로 부르지 않고 직접 입력으로 넘어간다.
+  assert.ok(formSource.includes('const Postcode = readPostcodeConstructor(window);'));
+  assert.ok(formSource.includes('startManualAddress(ADDRESS_SEARCH_UNAVAILABLE_MESSAGE);'));
+  assert.ok(!formSource.includes('new window.daum.Postcode'));
+  // 검색이 되더라도 고객이 직접 입력을 고를 수 있다.
+  assert.ok(formSource.includes('주소 검색이 안 되나요? 직접 입력하기'));
+  assert.ok(formSource.includes('readOnly={!manualAddress}'));
+  // 결제 가능·빠진 조건은 우편번호 없이 주소로 판단한다.
+  assert.ok(formSource.includes('hasAddress: hasDeliveryAddress(address),'));
+  assert.equal((pageSource.match(/hasDeliveryAddress\(address\) &&/g) ?? []).length, 3);
+  assert.ok(!pageSource.includes('!!address.zipCode'));
+});
+
+// 2026-11-26 사용자 결정: 필수 고지의 배송 약속은 회차의 실제 도착 시각으로 쓴다("화요일"은 읽지 못할 때만).
+test('회차 결제 필수 고지는 회차 도착 시각으로 배송 약속을 쓴다', () => {
+  assert.match(
+    formSource,
+    /직접배송만 제공하며 \{formatRoundDeliveryPromise\(roundDeliveryEndAt\)\}\s*합니다\./,
+  );
+  assert.doesNotMatch(formSource, /제공하며 화요일 오전 9시까지/);
+  assert.match(
+    pageSource,
+    /roundDeliveryEndAt=\{schedule\?\.round\.schedule\.deliveryEndAt \?\? null\}/,
+  );
 });

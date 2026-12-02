@@ -1,10 +1,10 @@
 'use client';
 
-import { Badge } from '@greenhub/ui/components/badge';
+import { StatusDot } from '@greenhub/ui/components/status-dot';
 import type { SettlementStatus, Summary } from '../_constants';
-import { STATUS_COLOR, STATUS_LABEL } from '../_constants';
+import { STATUS_LABEL } from '../_constants';
 import { toKRW } from '../_lib';
-import { LIGHT_BADGE } from './status-badge';
+import { settlementStatusTone } from './status-badge';
 
 interface DailySummaryTabProps {
   selectedDate: string;
@@ -30,21 +30,26 @@ export function DailySummaryTab({
   summaryLoading,
   summaryError,
 }: DailySummaryTabProps) {
+  // 0은 회색으로 쓴다(design-direction §3.5). 값이 있으면 지금 색 그대로다(건수·총 매출은 물려받은 색, 정산 예정은 검정).
+  const ZERO = 'var(--color-text-secondary)';
+  const valueColor = (n: number | undefined) => (n ? undefined : ZERO);
   return (
-    <div className="block rounded-[16px] bg-white p-5 shadow-mantine-xs">
+    <div className="block rounded-[16px] bg-card p-5">
       <div className={`${ROW} mb-4`}>
         <p
           className={TEXT}
-          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
         >
           {selectedDateLabel}
         </p>
         <input
           type="date"
+          aria-label="조회 날짜"
           value={selectedDate}
           max={today}
           onChange={(e) => setSelectedDate(e.target.value)}
           style={{
+            minHeight: 44,
             padding: '6px 10px',
             border: '1px solid var(--color-border)',
             borderRadius: 12,
@@ -56,7 +61,7 @@ export function DailySummaryTab({
       {summaryLoading ? (
         <p
           className={`${TEXT} py-4 text-center`}
-          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
         >
           불러오는 중...
         </p>
@@ -76,7 +81,10 @@ export function DailySummaryTab({
             >
               완료 건수
             </p>
-            <p className={TEXT} style={{ fontWeight: 'var(--fw-medium)' }}>
+            <p
+              className={TEXT}
+              style={{ fontWeight: 'var(--fw-bold)', color: valueColor(summary?.count) }}
+            >
               {summary?.count ?? 0}건
             </p>
           </div>
@@ -87,7 +95,10 @@ export function DailySummaryTab({
             >
               총 매출
             </p>
-            <p className={TEXT} style={{ fontWeight: 'var(--fw-medium)' }}>
+            <p
+              className={TEXT}
+              style={{ fontWeight: 'var(--fw-bold)', color: valueColor(summary?.totalAmount) }}
+            >
               {toKRW(summary?.totalAmount ?? 0)}
             </p>
           </div>
@@ -100,7 +111,7 @@ export function DailySummaryTab({
             </p>
             <p
               className={TEXT}
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
             >
               −{toKRW(summary?.totalPlatformFee ?? 0)}
             </p>
@@ -125,7 +136,8 @@ export function DailySummaryTab({
                 fontSize: 'var(--font-size-xl)',
                 fontWeight: 'var(--fw-extrabold)',
                 fontVariantNumeric: 'tabular-nums',
-                color: 'var(--color-primary-dark)',
+                // ② 요약 금액은 초록 대신 검정 굵은 글자(판매자 홈과 같은 규칙, 초록은 행동에만). 0이면 회색.
+                color: summary?.totalNetAmount ? 'var(--color-text)' : ZERO,
               }}
             >
               {toKRW(summary?.totalNetAmount ?? 0)}
@@ -139,13 +151,9 @@ export function DailySummaryTab({
               {(Object.entries(summary.byStatus) as [SettlementStatus, number][])
                 .filter(([, v]) => v > 0)
                 .map(([status, count]) => (
-                  <Badge
-                    key={status}
-                    variant={LIGHT_BADGE[STATUS_COLOR[status]] ?? 'secondary'}
-                    className="rounded-[32px]"
-                  >
+                  <StatusDot key={status} tone={settlementStatusTone(status)}>
                     {STATUS_LABEL[status]} {count}건
-                  </Badge>
+                  </StatusDot>
                 ))}
             </div>
           )}

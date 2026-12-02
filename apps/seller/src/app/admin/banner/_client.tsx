@@ -1,12 +1,12 @@
 'use client';
 
-import { Button } from '@greenhub/ui/components/button';
 import { Switch } from '@greenhub/ui/components/switch';
 import { useSession } from 'next-auth/react';
 import { useEffect, useRef, useState } from 'react';
 import { type AdminBanner, useAdminBanner } from '@/hooks/useAdmin';
 import { useResettableTimeout } from '@/hooks/useResettableTimeout';
 import { getFirebaseStorage } from '@/lib/firebase';
+import { Button } from '../../../components/Button';
 import {
   ImageReencodeError,
   imageFileRejection,
@@ -14,6 +14,7 @@ import {
   PRODUCT_IMAGE_ENCODE,
   reencodeImageToJpeg,
 } from '../../products/_components/image-reencode';
+import { AdminPageHeader } from '../_components/adminList';
 import { BannerCtaSection } from './_components/BannerCtaSection';
 import { BannerImageSection } from './_components/BannerImageSection';
 import { BannerTextSection } from './_components/BannerTextSection';
@@ -101,12 +102,12 @@ export default function AdminBannerClient() {
     // "저장 완료" 표시는 ok confirmed success에서만 설정된다.
   };
 
-  // ① 외형 유지(UI 교체 P2b): Mantine Text·Group·Title order 4(18px·800·줄 높이 1.45)·Paper·Stack·Switch(label)와 같은 값.
+  // ① 외형 유지(UI 교체 P2b): Mantine Text·Paper·Stack·Switch(label)와 같은 값. 머리는 어드민 공용 AdminPageHeader.
   if (loading) {
     return (
       <p
         className="m-0 p-0 py-20 text-center text-base"
-        style={{ color: 'var(--color-text-disabled)' }}
+        style={{ color: 'var(--color-text-secondary)' }}
       >
         불러오는 중...
       </p>
@@ -117,23 +118,21 @@ export default function AdminBannerClient() {
   if (error !== null) {
     return (
       <div>
-        <div className="mb-4 flex flex-row flex-wrap items-center justify-between gap-4">
-          <h4 className="m-0 text-[18px] leading-[1.45] font-extrabold">히어로 배너 관리</h4>
-        </div>
+        <AdminPageHeader title="배너" />
         <div
-          className="block rounded-[16px] bg-white shadow-mantine-xs"
+          className="block rounded-[16px] bg-card shadow-paper-xs"
           style={{ border: '1px solid var(--color-border)', overflow: 'hidden' }}
         >
           <div className="flex flex-col items-center gap-3 px-4 py-16">
             <p
               className="m-0 p-0 text-base"
-              style={{ fontWeight: 500, color: 'var(--color-text-secondary)' }}
+              style={{ fontWeight: 700, color: 'var(--color-text-secondary)' }}
             >
               배너 정보를 불러오지 못했습니다.
             </p>
             <p
               className="m-0 p-0 text-center text-base"
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
             >
               {error}
             </p>
@@ -148,29 +147,31 @@ export default function AdminBannerClient() {
 
   return (
     <div>
-      <div className="mb-4 flex flex-row flex-wrap items-center justify-between gap-4">
-        <h4 className="m-0 text-[18px] leading-[1.45] font-extrabold">히어로 배너 관리</h4>
-        {/* Mantine Switch label(오른쪽): 트랙 뒤 12px, 15px·줄 높이 20px 글자. */}
-        <div className="relative">
-          <div className="flex [-webkit-tap-highlight-color:transparent]">
-            <Switch
-              id="banner-active"
-              checked={form.isActive ?? true}
-              onCheckedChange={(checked) => setForm({ ...form, isActive: checked })}
-            />
-            <div className="order-2 inline-flex flex-col text-sm leading-[20px]">
-              <label htmlFor="banner-active" className="ps-3 text-inherit">
-                배너 활성화
-              </label>
+      {/* 머리: h1은 메뉴 이름과 같은 명사 하나("배너", 2026-11-19 사용자 결정). 노출 스위치는 머리 오른쪽 자리. */}
+      <AdminPageHeader
+        title="배너"
+        action={
+          <div className="relative">
+            <div className="flex [-webkit-tap-highlight-color:transparent]">
+              <Switch
+                id="banner-active"
+                checked={form.isActive ?? true}
+                onCheckedChange={(checked) => setForm({ ...form, isActive: checked })}
+              />
+              <div className="order-2 inline-flex flex-col text-sm leading-[20px]">
+                <label htmlFor="banner-active" className="ps-3 text-inherit">
+                  배너 활성화
+                </label>
+              </div>
             </div>
           </div>
-        </div>
-      </div>
+        }
+      />
 
       {banner === null && (
         <p
           className="m-0 mb-4 p-0 text-base"
-          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
         >
           현재 설정된 배너가 없습니다. 아래 양식으로 새 배너를 등록하세요.
         </p>
@@ -178,19 +179,19 @@ export default function AdminBannerClient() {
 
       {saveError !== null && (
         <div
-          className="mb-4 block rounded-[16px] bg-white p-4 shadow-mantine-xs"
+          className="mb-4 block rounded-[16px] bg-card p-4 shadow-paper-xs"
           style={{ border: '1px solid var(--color-danger)' }}
         >
           <div className="flex flex-col items-center gap-2.5">
             <p
               className="m-0 p-0 text-base"
-              style={{ fontWeight: 500, color: 'var(--color-danger)' }}
+              style={{ fontWeight: 700, color: 'var(--color-danger)' }}
             >
               배너 저장에 실패했습니다.
             </p>
             <p
               className="m-0 p-0 text-center text-base"
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
             >
               {saveError} 입력 내용은 그대로 보존되어 있으니 다시 시도해 주세요.
             </p>
@@ -224,14 +225,16 @@ export default function AdminBannerClient() {
         <BannerTextSection form={form} setForm={setForm} />
         <BannerCtaSection form={form} setForm={setForm} />
 
-        <Button
-          onClick={handleSave}
-          disabled={saving}
-          size="md"
-          style={{ backgroundColor: saved ? 'var(--color-primary-light)' : 'var(--color-primary)' }}
-        >
-          {saving ? '저장 중...' : saved ? '저장 완료!' : '저장하기'}
-        </Button>
+        {/* 다른 어드민 확정 버튼과 같은 모양: 모서리 8px·글자 폭·오른쪽, 손가락 폭(≤1100) 44px, 휴대폰은 폭 전체(2026-11-20 사용자 결정). */}
+        <div className="flex justify-end">
+          <Button
+            onClick={handleSave}
+            disabled={saving}
+            className="h-10 rounded-[8px] px-4 text-[15px] max-[1100px]:h-11 max-sm:w-full"
+          >
+            {saving ? '저장 중...' : saved ? '저장 완료!' : '저장하기'}
+          </Button>
+        </div>
       </div>
     </div>
   );

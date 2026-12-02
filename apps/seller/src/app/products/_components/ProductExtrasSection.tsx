@@ -3,21 +3,21 @@
 import {
   LIGHT_LABELS,
   LIGHT_LEVELS,
+  type OptionStock,
   PLACEMENT_LABELS,
   PLACEMENTS,
   PRODUCT_NOTICE_FIELDS,
   PRODUCT_OPTION_CHOICE_MAX,
   PRODUCT_OPTION_GROUP_MAX,
-  type OptionStock,
 } from '@greenhub/shared';
-import { Button, ButtonLabel } from '@greenhub/ui/components/button';
 import { Checkbox } from '@greenhub/ui/components/checkbox';
 import { Chip } from '@greenhub/ui/components/chip';
-import { Field, FieldLabel } from '@greenhub/ui/components/field';
 import { Input } from '@greenhub/ui/components/input';
 import { NativeSelect } from '@greenhub/ui/components/native-select';
 import { useId } from 'react';
 import { isFeatureOn } from '@/lib/features';
+import { Button, ButtonLabel } from '../../../components/Button';
+import { Field, FieldLabel } from '../../../components/Field';
 import { FieldCard } from './FormPrimitives';
 import {
   CARE_TEXT_MAX,
@@ -353,7 +353,7 @@ export function ProductExtrasSection({
         </FieldCard>
       )}
 
-      <FieldCard label="상품 정보 고시 (손님 상품 화면에 항상 보여요)">
+      <FieldCard label="상품 정보 고시 (고객 상품 화면에 항상 보여요)">
         <div className="flex flex-col gap-2.5">
           {PRODUCT_NOTICE_FIELDS.map((field) => (
             <LabeledInput

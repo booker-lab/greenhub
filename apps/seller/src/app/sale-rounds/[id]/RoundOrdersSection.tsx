@@ -2,13 +2,12 @@
 
 import type { SaleRound } from '@greenhub/shared';
 import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
-import { Button } from '@greenhub/ui/components/button';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmModal } from '@/components/ConfirmModal';
-import { useOrders } from '@/hooks/useOrders';
 import { requestOrderStatusChange } from '@/hooks/useOrderStatusUpdate';
+import { useOrders } from '@/hooks/useOrders';
 import {
   type BulkPrepareOutcome,
   buildRoundOrderStats,
@@ -20,6 +19,7 @@ import {
   runBulkPrepare,
   summarizeBulkPrepare,
 } from '@/lib/round-orders';
+import { Button } from '../../../components/Button';
 
 // ① 외형 유지(UI 교체 P4): Mantine Paper(lg·xs·md)·Stack(sm 12px)·Group·SimpleGrid(4칸·10px)·UnstyledButton·
 // Text·Alert·Button과 같은 값을 Tailwind와 @greenhub/ui로 그린다.
@@ -103,7 +103,7 @@ export function RoundOrdersSection({ round }: { round: Pick<SaleRound, 'id' | 's
   const showBulkButton = canBulkPrepare(round.status, targets.length);
 
   return (
-    <div className="block rounded-[16px] bg-white p-4 shadow-mantine-xs">
+    <div className="block rounded-[16px] bg-card p-4">
       <div className="flex flex-col items-stretch justify-start gap-3">
         <div className="flex flex-row flex-wrap items-baseline justify-between gap-4">
           <p
@@ -125,7 +125,7 @@ export function RoundOrdersSection({ round }: { round: Pick<SaleRound, 'id' | 's
         {loading && orders.length === 0 ? (
           <p
             className={TEXT}
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
           >
             주문을 불러오는 중…
           </p>
@@ -190,7 +190,9 @@ export function RoundOrdersSection({ round }: { round: Pick<SaleRound, 'id' | 's
                         fontSize: 'var(--font-size-lg)',
                         fontWeight: 'var(--fw-extrabold)',
                         fontVariantNumeric: 'tabular-nums',
-                        color: 'var(--color-text)',
+                        // 0은 회색으로 물러난다(design-direction §3.5).
+                        color:
+                          stat.count === 0 ? 'var(--color-text-secondary)' : 'var(--color-text)',
                       }}
                     >
                       {stat.count.toLocaleString()}건
@@ -213,7 +215,7 @@ export function RoundOrdersSection({ round }: { round: Pick<SaleRound, 'id' | 's
             {showBulkButton && (
               <div>
                 <Button
-                  className="w-full"
+                  className="h-11 w-full"
                   onClick={() => setConfirming(true)}
                   disabled={running || !storeId}
                 >
@@ -272,7 +274,7 @@ export function RoundOrdersSection({ round }: { round: Pick<SaleRound, 'id' | 's
       <ConfirmModal
         opened={confirming}
         title="모두 준비 시작"
-        message={`결제 완료 주문 ${targets.length.toLocaleString()}건을 한 건씩 준비 시작으로 바꿔요.\n주문마다 손님께 "상품 준비가 시작되었습니다" 알림톡이 한 번씩 가요.\n준비 시작한 주문은 기사 화면에 보여요.`}
+        message={`결제 완료 주문 ${targets.length.toLocaleString()}건을 한 건씩 준비 시작으로 바꿔요.\n주문마다 고객에게 "상품 준비가 시작되었습니다" 알림톡이 한 번씩 가요.\n준비 시작한 주문은 기사 화면에 보여요.`}
         confirmLabel={`${targets.length.toLocaleString()}건 준비 시작`}
         confirmColor="brand"
         onConfirm={startBulkPrepare}

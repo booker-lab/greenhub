@@ -1,13 +1,12 @@
 'use client';
 
 import type { Notification, NotificationTemplateCode } from '@greenhub/shared';
-import { Alert, Box, Button, Group, Stack, Text } from '@mantine/core';
+import { Alert, AlertDescription } from '@greenhub/ui/components/alert';
 import {
   AlarmClock,
   Bell,
   BellOff,
   CalendarClock,
-  ChevronLeft,
   CircleCheck,
   CirclePause,
   CircleX,
@@ -20,10 +19,15 @@ import {
   Truck,
   Users,
 } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useEffect } from 'react';
+import { Button } from '@/components/Button';
+import EmptyStateIcon from '@/components/EmptyStateIcon';
 import { useNotifications } from '@/hooks/useNotifications';
+import { MyPageBackButton } from '../_back-button';
+import { currentMyPageLoginUrl } from '../_login';
 
 const TEMPLATE_LABELS: Record<NotificationTemplateCode, string> = {
   ORDER_ACCEPTED: '결제 완료',
@@ -48,39 +52,50 @@ const TEMPLATE_LABELS: Record<NotificationTemplateCode, string> = {
   GROUP_DELIVERED: '공동구매 배송 완료',
 };
 
-type NoticeTone = 'success' | 'waiting' | 'danger';
+type NoticeTone = 'neutral' | 'waiting' | 'danger';
 
 const NOTICE_TONE: Record<NoticeTone, { background: string; color: string }> = {
-  success: { background: 'var(--color-primary-surface)', color: 'var(--color-primary-dark)' },
+  // ② 방향(design-standard §5): 초록은 행동에만, 노랑은 마감에만. 일반 알림은 연회색 원 + 검정 아이콘이다.
+  neutral: { background: 'var(--color-surface-muted)', color: 'var(--color-text)' },
   waiting: { background: 'var(--color-deadline-surface)', color: 'var(--color-deadline-text)' },
   danger: { background: 'var(--color-danger-surface)', color: 'var(--color-danger)' },
 };
 
 // 알림 종류별 선 아이콘과 색(디자인 기준: 이모지 대신 색 원 + 선 아이콘)
 const TEMPLATE_ICONS: Record<NotificationTemplateCode, { Icon: LucideIcon; tone: NoticeTone }> = {
-  ORDER_ACCEPTED: { Icon: CircleCheck, tone: 'success' },
-  ORDER_PREPARING: { Icon: Package, tone: 'success' },
-  ORDER_DELIVERING: { Icon: Truck, tone: 'success' },
+  ORDER_ACCEPTED: { Icon: CircleCheck, tone: 'neutral' },
+  ORDER_PREPARING: { Icon: Package, tone: 'neutral' },
+  ORDER_DELIVERING: { Icon: Truck, tone: 'neutral' },
   ORDER_DELIVERY_HELD: { Icon: CirclePause, tone: 'danger' },
   ORDER_REDELIVERY_PAYMENT_REQUESTED: { Icon: CreditCard, tone: 'danger' },
-  ORDER_REDELIVERY_SCHEDULED: { Icon: CalendarClock, tone: 'waiting' },
-  ORDER_HUB_ARRIVED: { Icon: MapPin, tone: 'success' },
-  ORDER_DELIVERED: { Icon: PackageCheck, tone: 'success' },
+  ORDER_REDELIVERY_SCHEDULED: { Icon: CalendarClock, tone: 'neutral' },
+  ORDER_HUB_ARRIVED: { Icon: MapPin, tone: 'neutral' },
+  ORDER_DELIVERED: { Icon: PackageCheck, tone: 'neutral' },
   ORDER_CANCELLED: { Icon: CircleX, tone: 'danger' },
-  ROUND_ORDER_CONFIRMED: { Icon: CircleCheck, tone: 'success' },
+  ROUND_ORDER_CONFIRMED: { Icon: CircleCheck, tone: 'neutral' },
   OPERATION_ISSUE_CREATED: { Icon: TriangleAlert, tone: 'danger' },
   CUSTOMER_NOTICE_FAILED: { Icon: BellOff, tone: 'danger' },
-  GROUP_JOINED: { Icon: Users, tone: 'success' },
+  GROUP_JOINED: { Icon: Users, tone: 'neutral' },
   GROUP_DEADLINE_SOON: { Icon: AlarmClock, tone: 'waiting' },
-  GROUP_CONFIRMED: { Icon: CircleCheck, tone: 'success' },
+  GROUP_CONFIRMED: { Icon: CircleCheck, tone: 'neutral' },
   GROUP_CANCELLED_LACK: { Icon: CircleX, tone: 'danger' },
   GROUP_CANCELLED_SELF: { Icon: CircleX, tone: 'danger' },
-  GROUP_PREPARING: { Icon: Package, tone: 'success' },
-  GROUP_DELIVERING: { Icon: Truck, tone: 'success' },
-  GROUP_DELIVERED: { Icon: PackageCheck, tone: 'success' },
+  GROUP_PREPARING: { Icon: Package, tone: 'neutral' },
+  GROUP_DELIVERING: { Icon: Truck, tone: 'neutral' },
+  GROUP_DELIVERED: { Icon: PackageCheck, tone: 'neutral' },
 };
 
-const DEFAULT_ICON = { Icon: Bell, tone: 'success' as NoticeTone };
+// ① 외형 유지(UI 교체 P5): Mantine Group(gap xs 10, wrap)·Stack·Text(p, 줄 높이 1.55, size xl은 20px·1.65)·
+// Alert light red(안쪽 16)·Button transparent(왼쪽 여백 0)·Button default xs(radius xl)와 같은 값.
+const TEXT = 'm-0 p-0 leading-[1.55]';
+const DEFAULT_BUTTON_XS = { variant: 'plain', size: 'xs' } as const;
+const DISABLED_TEXT_STYLE = {
+  color: 'var(--color-text-secondary)',
+  fontSize: 'var(--font-size-sm)',
+} as const;
+const SMALL_TEXT_STYLE = { fontSize: 'var(--font-size-sm)' } as const;
+
+const DEFAULT_ICON = { Icon: Bell, tone: 'neutral' as NoticeTone };
 
 function formatDate(iso: string | null): string {
   if (!iso) return '';
@@ -107,34 +122,26 @@ function NotificationItem({
   notification,
   isRead,
   onRead,
-  onOrderClick,
 }: {
   notification: Notification;
   isRead: boolean;
   onRead: () => void;
-  onOrderClick: () => void;
 }) {
   const label = TEMPLATE_LABELS[notification.templateCode] ?? notification.templateCode;
   const { Icon, tone } = TEMPLATE_ICONS[notification.templateCode] ?? DEFAULT_ICON;
   const productName = extractProductName(notification);
   const date = formatDate(notification.sentAt ?? notification.createdAt);
 
-  return (
-    <Box
-      onClick={() => {
-        onRead();
-        if (notification.orderId) onOrderClick();
-      }}
-      style={{
-        display: 'flex',
-        gap: 12,
-        padding: '14px 16px',
-        background: isRead ? 'var(--color-bg)' : 'var(--color-primary-surface)',
-        borderBottom: '1px solid var(--color-border)',
-        cursor: notification.orderId ? 'pointer' : 'default',
-      }}
-    >
-      <Box
+  const rowStyle = {
+    display: 'flex',
+    gap: 12,
+    padding: '14px 16px',
+    background: 'var(--color-bg)',
+    borderBottom: '1px solid var(--color-border)',
+  } as const;
+  const content = (
+    <>
+      <div
         style={{
           width: 36,
           height: 36,
@@ -148,61 +155,84 @@ function NotificationItem({
         aria-hidden
       >
         <Icon size={18} strokeWidth={2.2} />
-      </Box>
+      </div>
 
-      <Box style={{ flex: 1, minWidth: 0 }}>
-        <Group justify="space-between" gap="xs" align="flex-start">
-          <Text
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="flex flex-row flex-wrap items-start justify-between gap-2.5">
+          <p
+            className={TEXT}
             style={{
               fontSize: 'var(--font-size-sm)',
-              fontWeight: isRead ? 'var(--fw-medium)' : 'var(--fw-bold)',
+              fontWeight: isRead ? 'var(--fw-regular)' : 'var(--fw-bold)',
               color: 'var(--color-text)',
             }}
           >
             {label}
-          </Text>
-          <Text
+          </p>
+          <p
+            className={TEXT}
             style={{
               fontSize: 'var(--font-size-sm)',
-              color: 'var(--color-text-disabled)',
+              color: 'var(--color-text-secondary)',
               whiteSpace: 'nowrap',
               flexShrink: 0,
             }}
           >
             {date}
-          </Text>
-        </Group>
+          </p>
+        </div>
         {productName && (
-          <Text
+          <p
+            className={`${TEXT} mt-[3px]`}
             style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-            mt={3}
           >
             {productName}
-          </Text>
+          </p>
         )}
         {notification.orderId && (
-          <Text
+          <p
+            className={`${TEXT} mt-[3px]`}
             style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-primary-dark)' }}
-            mt={3}
           >
             주문 상세 보기 ›
-          </Text>
+          </p>
         )}
-      </Box>
+      </div>
 
       {!isRead && (
-        <Box
+        <div
           style={{
             width: 7,
             height: 7,
             borderRadius: '50%',
-            background: 'var(--color-primary)',
+            background: 'var(--color-text)',
             flexShrink: 0,
             marginTop: 6,
           }}
         />
       )}
-    </Box>
+    </>
+  );
+
+  // 주문이 있는 알림은 줄 전체가 주문 상세로 가는 링크다(키보드·화면 읽기로도 갈 수 있다). 누르면 읽음 처리도 한다.
+  if (notification.orderId) {
+    return (
+      <Link
+        href={`/mypage/orders/${notification.orderId}`}
+        onClick={onRead}
+        style={{ ...rowStyle, color: 'inherit', textDecoration: 'none' }}
+      >
+        {content}
+      </Link>
+    );
+  }
+  // 주문이 없는 알림은 갈 곳이 없어 링크가 아니다. 누르면 읽음 처리만 한다(읽음 처리의 키보드 경로는 위 "모두 읽음").
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: 이동이 없는 줄이라 역할을 주지 않는다. 읽음 처리는 "모두 읽음" 버튼으로도 한다.
+    // biome-ignore lint/a11y/useKeyWithClickEvents: 위와 같다.
+    <div onClick={onRead} style={rowStyle}>
+      {content}
+    </div>
   );
 }
 
@@ -221,19 +251,16 @@ export default function NotificationsClient() {
   }, [loading, error, notifications.length, markAllRead]);
 
   if (status === 'unauthenticated') {
-    router.replace('/login');
+    router.replace(currentMyPageLoginUrl());
     return null;
   }
 
   const unreadCount = notifications.filter((n) => !readIds.has(n.id)).length;
 
   return (
-    <Box style={{ maxWidth: 480, margin: '0 auto', paddingBottom: 80 }}>
-      <Group
-        px="md"
-        pt="lg"
-        pb="sm"
-        gap="xs"
+    <div style={{ maxWidth: 480, margin: '0 auto', paddingBottom: 80 }}>
+      <div
+        className="flex flex-row flex-wrap items-center justify-start gap-2.5 px-4 pt-5 pb-3"
         style={{
           position: 'sticky',
           top: 0,
@@ -242,97 +269,96 @@ export default function NotificationsClient() {
           borderBottom: '1px solid var(--color-border)',
         }}
       >
-        <Button
-          variant="transparent"
-          style={{ color: 'var(--color-text)' }}
-          pl={0}
-          onClick={() => router.back()}
+        <MyPageBackButton />
+        {/* 화면 제목은 제목 요소로 둔다(화면 읽기가 제목으로 잡는다). 모양은 그대로다. */}
+        <h1
+          className={TEXT}
+          style={{ fontWeight: 'var(--fw-bold)', fontSize: 'var(--font-size-lg)', flex: 1 }}
         >
-          <ChevronLeft size={20} />
-        </Button>
-        <Text style={{ fontWeight: 'var(--fw-bold)', fontSize: 'var(--font-size-lg)', flex: 1 }}>
           알림 내역
-        </Text>
+        </h1>
         {unreadCount > 0 && (
           <Button
-            variant="transparent"
+            type="button"
+            variant="ghost"
             size="xs"
+            className="hover:bg-transparent"
             style={{ color: 'var(--color-primary-dark)' }}
             onClick={markAllRead}
           >
             모두 읽음
           </Button>
         )}
-      </Group>
+      </div>
 
       {loading && notifications.length === 0 && (
-        <Text
-          ta="center"
-          style={{ color: 'var(--color-text-disabled)', fontSize: 'var(--font-size-sm)' }}
-          py={60}
-        >
+        <p className={`${TEXT} py-[60px] text-center`} style={DISABLED_TEXT_STYLE}>
           불러오는 중...
-        </Text>
+        </p>
       )}
 
       {!loading && error && notifications.length === 0 && (
-        <Stack gap="xs" p="md">
-          <Alert color="red" variant="light">
-            <Text style={{ fontSize: 'var(--font-size-sm)' }}>{error}</Text>
+        <div className="flex flex-col items-stretch justify-start gap-2.5 p-4">
+          <Alert role="alert" variant="destructive">
+            <AlertDescription>
+              <p className={TEXT} style={SMALL_TEXT_STYLE}>
+                {error}
+              </p>
+            </AlertDescription>
           </Alert>
           <Button
-            variant="default"
-            size="xs"
-            radius="xl"
+            type="button"
+            {...DEFAULT_BUTTON_XS}
             onClick={refetch}
             data-testid="notifications-retry"
           >
             다시 시도
           </Button>
-        </Stack>
+        </div>
       )}
 
       {!loading && !error && notifications.length === 0 && (
-        <Stack align="center" py={60} px="lg">
-          <Text size="xl">🔔</Text>
-          <Text style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}>
+        <div className="flex flex-col items-center justify-start gap-4 px-5 py-[60px]">
+          <EmptyStateIcon icon={Bell} />
+          <p
+            className={TEXT}
+            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
+          >
             알림 내역이 없습니다.
-          </Text>
-        </Stack>
+          </p>
+        </div>
       )}
 
       {notifications.length > 0 && (
-        <Box>
+        <div>
           {loading && (
-            <Text
-              ta="center"
-              style={{ color: 'var(--color-text-disabled)', fontSize: 'var(--font-size-sm)' }}
-              py="sm"
-            >
+            <p className={`${TEXT} py-3 text-center`} style={DISABLED_TEXT_STYLE}>
               업데이트 중...
-            </Text>
+            </p>
           )}
           {error && (
-            <Box p="md">
-              <Alert color="red" variant="light">
-                <Text style={{ fontSize: 'var(--font-size-sm)' }}>
-                  최신 알림을 불러오지 못했습니다. 이전 목록을 표시합니다.
-                </Text>
-                <Text style={{ fontSize: 'var(--font-size-sm)' }} mt={4}>
-                  {error}
-                </Text>
+            <div className="p-4">
+              <Alert role="alert" variant="destructive">
+                <AlertDescription>
+                  {/* 실패 안내는 훅이 만든 고객 문구 한 번만 보인다. */}
+                  <p className={TEXT} style={SMALL_TEXT_STYLE}>
+                    {error}
+                  </p>
+                  <p className={`${TEXT} mt-1`} style={SMALL_TEXT_STYLE}>
+                    이전 목록을 표시합니다.
+                  </p>
+                </AlertDescription>
               </Alert>
               <Button
-                variant="default"
-                size="xs"
-                radius="xl"
-                mt="xs"
+                type="button"
+                {...DEFAULT_BUTTON_XS}
+                className="mt-2.5"
                 onClick={refetch}
                 data-testid="notifications-retry"
               >
                 다시 시도
               </Button>
-            </Box>
+            </div>
           )}
           {notifications.map((n) => (
             <NotificationItem
@@ -340,11 +366,10 @@ export default function NotificationsClient() {
               notification={n}
               isRead={readIds.has(n.id)}
               onRead={() => markRead(n.id)}
-              onOrderClick={() => n.orderId && router.push(`/mypage/orders/${n.orderId}`)}
             />
           ))}
-        </Box>
+        </div>
       )}
-    </Box>
+    </div>
   );
 }

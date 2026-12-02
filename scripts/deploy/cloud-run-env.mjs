@@ -57,6 +57,10 @@ export const SECRET_KEYS = Object.freeze([
   },
   { key: 'GEMINI_API_KEY', hint: 'Railway 운영 변수(Gemini API 키)' },
   { key: 'OPS_TELEGRAM_BOT_TOKEN', hint: 'Railway 운영 변수(운영 알림 텔레그램 봇 토큰)' },
+  {
+    key: 'FLOWER_AUCTION_API_KEY',
+    hint: 'aT 화훼유통정보 서비스키(Railway에는 두지 않음, 접속 IP가 Cloud Run 고정 IP라 전환 때 직접 넣음). 비우면 경매 시세 수집을 건너뜀',
+  },
 ]);
 
 /** Cloud Run 일반 환경 변수. value가 있으면 고정값, 없으면 입력받는다. */
@@ -97,6 +101,16 @@ export const PLAIN_KEYS = Object.freeze([
   { key: 'SETTLEMENT_CONFIRM_DELAY_DAYS', hint: 'Railway 운영 변수', optional: true },
   { key: 'AI_DAILY_GENERATION_LIMIT', hint: 'Railway 운영 변수', optional: true },
   { key: 'GREENHUB_FEATURES', hint: 'Railway 운영 변수(기능 토글)', optional: true },
+  {
+    key: 'CUSTOMER_FAULT_CLOSURE_ENABLED',
+    hint: '고객 사유 종결 스위치. 비우면 꺼짐(true만 켬). 약관 개정 게시 뒤 운영 책임자만 켠다',
+    optional: true,
+  },
+  {
+    key: 'FLOWER_AUCTION_API_URL',
+    hint: 'aT 경락가격 요청 주소. 기본 주소를 쓰면 비움',
+    optional: true,
+  },
 ]);
 
 /** API 코드가 읽지만 Cloud Run 운영으로 옮기지 않는 이름과 이유. */
@@ -124,6 +138,8 @@ export const EXCLUDED_KEYS = Object.freeze({
   ROUND_DIRECT_E2E_SHARED_SECRET: '비운영 E2E 전용',
   ROUND_DIRECT_E2E_ALLOWED_FIREBASE_PROJECTS: '비운영 E2E 전용',
   ROUND_DIRECT_E2E_PORTONE_FIXTURES_JSON: '비운영 E2E 전용',
+  PORTONE_WEBHOOK_SECRET_TEST:
+    'LIVE 전환 전 임시(테스트 모드 웹훅 시크릿, 선택). Railway 운영에만 두고 Cloud Run 예비 서버로는 아직 옮기지 않음(예비 서버 전환 전에 필요하면 SECRET_KEYS로 옮긴다)',
 });
 
 const NAME_PATTERN = /^[A-Z][A-Z0-9_]{1,254}$/;

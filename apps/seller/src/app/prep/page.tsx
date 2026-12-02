@@ -2,7 +2,6 @@
 
 import type { SaleRound } from '@greenhub/shared';
 import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
-import { Button } from '@greenhub/ui/components/button';
 import { ChevronRight, RefreshCcw } from 'lucide-react';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
@@ -20,13 +19,14 @@ import { resolveStoreProductsView } from '@/hooks/useStoreProducts.recovery';
 import { apiJson } from '@/lib/api';
 import { aggregatePrep, type PrepLine } from '@/lib/prep';
 import { isPurchaseListRound } from '@/lib/round-purchase-list';
+import { Button } from '../../components/Button';
 
-// ① 외형 유지(UI 교체 P4): Mantine Container size sm(최대 720px, 좌우 16px)·Paper(radius lg = 16px, shadow xs)·
+// ① 외형 유지(UI 교체 P4): Mantine Container size sm(최대 720px, 좌우 16px)·Paper(radius lg = 16px; 그림자는 ② D2로 걷음)·
 // Group·Stack·Text(p, 여백 0, 줄 높이 1.55)·UnstyledButton·Alert light(제목 있음)와 같은 값.
 const TEXT = 'm-0 p-0 text-base font-normal';
 const UNSTYLED_BUTTON =
   'cursor-pointer appearance-none border-0 bg-transparent p-0 text-start text-base text-inherit no-underline [-webkit-tap-highlight-color:transparent] [touch-action:manipulation]';
-const PAPER = 'block rounded-[16px] bg-white p-4 shadow-mantine-xs';
+const PAPER = 'block rounded-[16px] bg-card p-4';
 
 function PrepRow({ line, index, accent }: { line: PrepLine; index: number; accent?: boolean }) {
   return (
@@ -43,7 +43,7 @@ function PrepRow({ line, index, accent }: { line: PrepLine; index: number; accen
           style={{
             fontSize: 'var(--font-size-sm)',
             color: 'var(--color-text)',
-            fontWeight: 'var(--fw-medium)',
+            fontWeight: 'var(--fw-bold)',
           }}
         >
           {line.productName}
@@ -51,7 +51,7 @@ function PrepRow({ line, index, accent }: { line: PrepLine; index: number; accen
         {line.selectionLabel && (
           <p
             className={TEXT}
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
           >
             ({line.selectionLabel})
           </p>
@@ -128,15 +128,25 @@ function RoundPurchaseSection({ rounds, loading }: { rounds: SaleRound[]; loadin
         <div key={round.id}>
           <RoundPurchaseListCard round={round} title={`${round.name} 구매 목록`} />
           <div className="mt-1 flex flex-row flex-wrap items-center justify-end gap-4">
-            <Link href={`/sale-rounds/${round.id}`} className={UNSTYLED_BUTTON}>
+            {/* 행 단위 행동은 검정 밑줄 글자 버튼이고 누르는 높이는 44px다(design-direction §5). */}
+            <Link
+              href={`/sale-rounds/${round.id}`}
+              className={`${UNSTYLED_BUTTON} inline-flex min-h-11 items-center`}
+            >
               <div className="flex flex-row flex-wrap items-center justify-start gap-0.5">
                 <p
                   className={TEXT}
-                  style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
+                  style={{
+                    fontSize: 'var(--font-size-sm)',
+                    fontWeight: 'var(--fw-bold)',
+                    color: 'var(--color-text)',
+                    textDecoration: 'underline',
+                    textUnderlineOffset: 4,
+                  }}
                 >
                   회차 보기
                 </p>
-                <ChevronRight size={14} color="var(--color-text-secondary)" />
+                <ChevronRight size={14} color="var(--color-text)" />
               </div>
             </Link>
           </div>
@@ -220,7 +230,8 @@ export default function PrepPage() {
                 <p className={TEXT} style={{ fontSize: 'var(--font-size-sm)' }}>
                   이전 상품 이름으로 표시합니다. 준비 수량 자체는 주문 기준으로 집계됩니다.
                 </p>
-                <Button size="xs" variant="light-warning" onClick={retryProducts}>
+                {/* ② "이전 정보" 재조회는 노란 면 대신 중립 외곽선(2026-11-01 결정: 노랑은 마감에만). */}
+                <Button size="xs" variant="outline-gray" onClick={retryProducts}>
                   <RefreshCcw className="size-3.5" data-icon="inline-start" />
                   상품 다시 조회
                 </Button>
@@ -239,7 +250,7 @@ export default function PrepPage() {
           (showsRoundPurchaseList ? (
             <p
               className={`${TEXT} py-4 text-center`}
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
             >
               회차 주문 외에는 오늘 준비할 물량이 없습니다
             </p>
@@ -271,7 +282,7 @@ export default function PrepPage() {
                     style={{
                       fontSize: 'var(--font-size-sm)',
                       color: 'var(--color-text-secondary)',
-                      fontWeight: 'var(--fw-medium)',
+                      fontWeight: 'var(--fw-bold)',
                     }}
                   >
                     {today.length}개 상품 · 총 {todayTotal}개
@@ -281,7 +292,8 @@ export default function PrepPage() {
             )}
 
             {delayed.length > 0 && (
-              <div className={PAPER} style={{ border: '1px solid var(--color-danger)' }}>
+              // ② 문제 상자는 빨강 1px 테두리 대신 빨강 연한 면(design-direction §3.1·§3.2, 주문 우선순위 상자와 같은 규칙).
+              <div className={PAPER} style={{ backgroundColor: 'var(--color-danger-surface)' }}>
                 <p
                   className={TEXT}
                   style={{
@@ -290,7 +302,7 @@ export default function PrepPage() {
                     color: 'var(--color-danger)',
                   }}
                 >
-                  🔴 발송 지연 (배송일 경과)
+                  발송 지연 (배송일 경과)
                 </p>
                 <div className="mt-3">
                   {delayed.map((line, i) => (
@@ -305,6 +317,7 @@ export default function PrepPage() {
                     alignItems: 'center',
                     justifyContent: 'flex-end',
                     gap: 2,
+                    minHeight: 'var(--touch-target)',
                     paddingTop: 10,
                     borderTop: '1px solid var(--color-border)',
                   }}

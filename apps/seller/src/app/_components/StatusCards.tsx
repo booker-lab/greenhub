@@ -1,7 +1,6 @@
 'use client';
 
 import type { Product } from '@greenhub/shared';
-import { Button } from '@greenhub/ui/components/button';
 import { ChevronRight, RefreshCcw } from 'lucide-react';
 import Link from 'next/link';
 import { Fragment } from 'react';
@@ -13,6 +12,7 @@ import {
   resolveDashboardSummaryAmountText,
   resolveDashboardSummaryView,
 } from '@/hooks/useDashboardSummary.recovery';
+import { Button } from '../../components/Button';
 
 // ① 외형 유지(UI 교체 P4): Mantine Text·Group·Stack·UnstyledButton·Button과 같은 값을 Tailwind로 그린다.
 // Group은 가로 flex(줄바꿈, 가운데 정렬), Stack은 세로 flex(늘임)이고 gap xs는 10px, lg는 20px이다.
@@ -46,7 +46,6 @@ export function OrderStatusCard({
       <div className="flex flex-row flex-nowrap items-start justify-start gap-0.5">
         {PIPELINE.map((step, i) => {
           const count = groupCounts[step.group];
-          const accent = step.group === 'ACTION_REQUIRED' && (count ?? 0) > 0;
           return (
             <Fragment key={step.group}>
               {i > 0 && (
@@ -64,7 +63,7 @@ export function OrderStatusCard({
                       fontSize: 'var(--font-size-2xl)',
                       fontWeight: 'var(--fw-bold)',
                       lineHeight: 1,
-                      color: accent ? 'var(--color-primary-dark)' : 'var(--color-text)',
+                      color: 'var(--color-text)',
                     }}
                   >
                     {count ?? '—'}
@@ -73,7 +72,7 @@ export function OrderStatusCard({
                     className={TEXT}
                     style={{
                       fontSize: 'var(--font-size-sm)',
-                      color: 'var(--color-text-disabled)',
+                      color: 'var(--color-text-secondary)',
                       textAlign: 'center',
                     }}
                   >
@@ -89,7 +88,7 @@ export function OrderStatusCard({
         className={TEXT}
         style={{
           fontSize: 'var(--font-size-sm)',
-          color: 'var(--color-text-disabled)',
+          color: 'var(--color-text-secondary)',
           marginTop: 10,
         }}
       >
@@ -116,7 +115,7 @@ export function SettlementCard({
   hasLoaded?: boolean;
   onRetry?: () => void;
 }) {
-  const effectiveHasLoaded = hasLoaded ?? (summary !== null);
+  const effectiveHasLoaded = hasLoaded ?? summary !== null;
   const view = resolveDashboardSummaryView({
     hasLoaded: effectiveHasLoaded,
     loading,
@@ -132,7 +131,7 @@ export function SettlementCard({
       <DashboardCard title="정산 현황" moreHref="/settlements">
         <p
           className={TEXT}
-          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
         >
           불러오는 중…
         </p>
@@ -156,7 +155,7 @@ export function SettlementCard({
               style={{
                 fontSize: 'var(--font-size-md)',
                 fontWeight: 'var(--fw-bold)',
-                color: 'var(--color-text-disabled)',
+                color: 'var(--color-text-secondary)',
               }}
             >
               —
@@ -165,7 +164,7 @@ export function SettlementCard({
           <p
             className={TEXT}
             role="alert"
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
           >
             {error ?? '정산 정보를 불러오지 못했습니다.'}
           </p>
@@ -195,7 +194,7 @@ export function SettlementCard({
           style={{
             fontSize: 'var(--font-size-md)',
             fontWeight: 'var(--fw-bold)',
-            color: 'var(--color-primary-dark)',
+            color: 'var(--color-text)',
           }}
         >
           {amountText}
@@ -206,12 +205,13 @@ export function SettlementCard({
           <p
             className={TEXT}
             role="alert"
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
           >
             최신 정보를 확인하지 못했습니다. 이전 정보입니다.
           </p>
+          {/* ② "이전 정보" 재조회는 노란 면 대신 중립 외곽선(2026-11-01 결정: 노랑은 마감에만). */}
           {onRetry && (
-            <Button size="xs" variant="light-warning" onClick={onRetry} className="self-start">
+            <Button size="xs" variant="outline-gray" onClick={onRetry} className="self-start">
               <RefreshCcw className="size-3.5" data-icon="inline-start" />
               다시 조회
             </Button>
@@ -244,7 +244,7 @@ export function ProductStatusCard({
       <DashboardCard title="상품 현황" moreHref="/products">
         <p
           className={TEXT}
-          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
         >
           불러오는 중…
         </p>
@@ -259,7 +259,7 @@ export function ProductStatusCard({
           <p
             className={TEXT}
             role="alert"
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
           >
             상품 정보를 불러오지 못했습니다.
           </p>
@@ -294,7 +294,7 @@ export function ProductStatusCard({
             {activeCount}
           </p>
         </div>
-        <p className={TEXT} style={{ color: 'var(--color-text-disabled)' }}>
+        <p className={TEXT} style={{ color: 'var(--color-text-secondary)' }}>
           ·
         </p>
         <div className="flex flex-row flex-wrap items-center justify-start gap-1.5">
@@ -309,7 +309,7 @@ export function ProductStatusCard({
             style={{
               fontSize: 'var(--font-size-md)',
               fontWeight: 'var(--fw-bold)',
-              color: inactiveCount > 0 ? 'var(--color-status-warning-text)' : 'var(--color-text)',
+              color: 'var(--color-text)',
             }}
           >
             {inactiveCount}
@@ -321,12 +321,13 @@ export function ProductStatusCard({
           <p
             className={TEXT}
             role="alert"
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
           >
             최신 정보를 확인하지 못했습니다. 이전 수치입니다.
           </p>
+          {/* ② "이전 정보" 재조회는 노란 면 대신 중립 외곽선(2026-11-01 결정: 노랑은 마감에만). */}
           {onRetry && (
-            <Button size="xs" variant="light-warning" onClick={onRetry} className="self-start">
+            <Button size="xs" variant="outline-gray" onClick={onRetry} className="self-start">
               <RefreshCcw className="size-3.5" data-icon="inline-start" />
               다시 조회
             </Button>

@@ -78,17 +78,17 @@ export default function ImageUpload({ storeId, images, onChange, onError }: Imag
   }
 
   return (
-    <div className="block rounded-[16px] bg-white p-4 shadow-mantine-xs">
+    <div className="block rounded-[16px] bg-card p-4">
       <p
         className={`${TEXT} mb-2.5`}
         style={{
           fontSize: 'var(--font-size-sm)',
-          fontWeight: 'var(--fw-medium)',
-          color: 'var(--color-text-disabled)',
+          fontWeight: 'var(--fw-bold)',
+          color: 'var(--color-text-secondary)',
         }}
       >
         사진{' '}
-        <span className={TEXT} style={{ color: 'var(--color-text-disabled)' }}>
+        <span className={TEXT} style={{ color: 'var(--color-text-secondary)' }}>
           ({images.length}/5 · 첫 번째가 대표 사진)
         </span>
       </p>
@@ -116,7 +116,7 @@ export default function ImageUpload({ storeId, images, onChange, onError }: Imag
                   position: 'absolute',
                   bottom: 4,
                   left: 4,
-                  backgroundColor: 'var(--color-primary)',
+                  backgroundColor: 'var(--primary)',
                   color: 'white',
                   fontSize: 'var(--font-size-xs)',
                   fontWeight: 700,
@@ -208,7 +208,7 @@ export default function ImageUpload({ storeId, images, onChange, onError }: Imag
               justifyContent: 'center',
               gap: 4,
               fontSize: 'var(--font-size-xs)',
-              color: 'var(--color-text-disabled)',
+              color: 'var(--color-text-secondary)',
               backgroundColor: 'transparent',
               cursor: uploading ? 'not-allowed' : 'pointer',
             }}

@@ -2,7 +2,6 @@
 
 import type { Product, SalesMode } from '@greenhub/shared';
 import { normalizeSalesMode } from '@greenhub/shared';
-import { Box, Stack, Text, UnstyledButton } from '@mantine/core';
 import { Home, LayoutGrid, ShoppingCart, User, Users } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -27,6 +26,11 @@ const LEGACY_TABS = [
   { href: '/cart', label: '장바구니', Icon: ShoppingCart, showBadge: true },
   { href: '/mypage', label: 'MY', Icon: User, showBadge: false },
 ] as const;
+
+// ① 외형 유지(UI 교체 P5): Mantine UnstyledButton(component=Link, 초점 링 mantine-focus-auto)·Stack(가운데, gap 2,
+// 높이 100%)·Text(p, 줄 높이 1.55)와 같은 값.
+const TAB_LINK =
+  'cursor-pointer appearance-none border-0 bg-transparent p-0 text-start text-[16px] text-inherit no-underline touch-manipulation [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid';
 
 const HIDDEN_PATHS = ['/checkout', '/order/success', '/products/'];
 
@@ -84,6 +88,27 @@ function useStoreMode(storeId: string | null, productsLoading: boolean): StoreMo
   return state;
 }
 
+/**
+ * 하단 내비게이션 탭 구성을 정할 판매 방식. 상품·판매 방식을 확인하는 동안이나 조회에 실패했을 때도
+ * 내비게이션을 숨기지 않고 운영 판매 방식인 회차 판매(round_direct) 탭을 보인다. legacy 탭은 판매 방식이
+ * legacy로 확인됐을 때만 보인다.
+ */
+export function resolveNavSalesMode(productsError: unknown, storeMode: StoreModeState): SalesMode {
+  if (productsError || storeMode.status !== 'ready') return 'round_direct';
+  return storeMode.salesMode;
+}
+
+/**
+ * 탭이 지금 화면인지 판정한다. 홈은 정확히 '/'일 때만, 나머지는 경로 앞부분이 같을 때 켠다.
+ * 운영(Vercel)에서 홈을 다시 만들 때(home-server.ts의 revalidate) Next가 경로를 '/index'로 넘겨,
+ * 미리 만든 홈 HTML에 '홈' 탭이 꺼진 채로 담겼다(2026-11-22 운영 HTML의 "c":["","index"]).
+ * 브라우저가 이어받을 때는 스타일 값 차이를 고치지 않으므로 여기서 '/index'도 홈으로 읽는다.
+ */
+export function isNavTabActive(tabHref: string, pathname: string): boolean {
+  if (tabHref === '/') return pathname === '/' || pathname === '/index';
+  return pathname.startsWith(tabHref);
+}
+
 // 숨기는 경로(결제·주문 완료·상품 상세)에서는 상품 목록·매장 프로필 조회가 필요 없으므로
 // 경로부터 판정하고, 보일 때만 조회하는 하위 컴포넌트를 마운트한다.
 export default function BottomNav() {
@@ -104,13 +129,11 @@ function VisibleBottomNav({ pathname }: { pathname: string }) {
   const storeId = useMemo(() => findSingleStoreId(products), [products]);
   const storeMode = useStoreMode(storeId, productsLoading);
 
-  if (productsError || storeMode.status !== 'ready') return null;
-
-  const tabs = storeMode.salesMode === 'round_direct' ? ROUND_DIRECT_TABS : LEGACY_TABS;
+  const salesMode = resolveNavSalesMode(productsError, storeMode);
+  const tabs = salesMode === 'round_direct' ? ROUND_DIRECT_TABS : LEGACY_TABS;
 
   return (
-    <Box
-      component="nav"
+    <nav
       style={{
         position: 'fixed',
         bottom: 0,
@@ -118,33 +141,31 @@ function VisibleBottomNav({ pathname }: { pathname: string }) {
         right: 0,
         zIndex: 100,
         backgroundColor: 'var(--color-bg)',
-        borderTop: 'var(--border)',
+        // 고정 바는 위쪽 1px 선 대신 옅은 그림자로 본문과 나눈다(design-direction.md §3.1).
+        boxShadow: 'var(--bar-shadow)',
         height: 'calc(64px + env(safe-area-inset-bottom))',
         paddingBottom: 'env(safe-area-inset-bottom)',
       }}
     >
-      <Box style={{ display: 'flex', maxWidth: 430, margin: '0 auto', height: '100%' }}>
+      <div style={{ display: 'flex', maxWidth: 430, margin: '0 auto', height: '100%' }}>
         {tabs.map((tab) => {
-          const isActive = tab.href === '/' ? pathname === '/' : pathname.startsWith(tab.href);
+          const isActive = isNavTabActive(tab.href, pathname);
           const { Icon } = tab;
 
           return (
-            <UnstyledButton key={tab.href} component={Link} href={tab.href} style={{ flex: 1 }}>
-              <Stack
-                align="center"
-                justify="center"
-                gap={2}
-                h="100%"
+            <Link key={tab.href} href={tab.href} className={TAB_LINK} style={{ flex: 1 }}>
+              <div
+                className="flex h-full flex-col items-center justify-center gap-0.5"
                 style={{ position: 'relative' }}
               >
-                <Box style={{ position: 'relative', display: 'inline-flex' }}>
+                <div style={{ position: 'relative', display: 'inline-flex' }}>
                   <Icon
                     size={24}
                     strokeWidth={isActive ? 2.2 : 1.8}
-                    color={isActive ? 'var(--color-primary)' : 'var(--color-text-secondary)'}
+                    color={isActive ? 'var(--color-text)' : 'var(--color-text-secondary)'}
                   />
                   {tab.showBadge && visibleItemCount > 0 && (
-                    <Box
+                    <div
                       style={{
                         position: 'absolute',
                         top: -6,
@@ -163,23 +184,24 @@ function VisibleBottomNav({ pathname }: { pathname: string }) {
                       }}
                     >
                       {visibleItemCount > 99 ? '99+' : visibleItemCount}
-                    </Box>
+                    </div>
                   )}
-                </Box>
-                <Text
+                </div>
+                <p
+                  className="m-0 p-0 leading-[1.55]"
                   style={{
                     fontSize: 'var(--font-size-sm)',
-                    fontWeight: isActive ? 'var(--fw-extrabold)' : 'var(--fw-medium)',
-                    color: isActive ? 'var(--color-primary-dark)' : 'var(--color-text-secondary)',
+                    fontWeight: isActive ? 'var(--fw-extrabold)' : 'var(--fw-regular)',
+                    color: isActive ? 'var(--color-text)' : 'var(--color-text-secondary)',
                   }}
                 >
                   {tab.label}
-                </Text>
-              </Stack>
-            </UnstyledButton>
+                </p>
+              </div>
+            </Link>
           );
         })}
-      </Box>
-    </Box>
+      </div>
+    </nav>
   );
 }

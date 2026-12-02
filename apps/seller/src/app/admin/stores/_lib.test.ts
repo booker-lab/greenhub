@@ -2,14 +2,21 @@ import { describe, expect, it } from 'vitest';
 import type { AdminStore } from '@/hooks/useAdmin';
 import {
   describeArchiveConfirm,
-  describeArchiveRecordsPrompt,
+  describeArchiveRecordsConfirm,
   describeCommissionSaved,
+  describeRestoreConfirm,
+  describeSalesModeConfirm,
+  describeSalesModeSaved,
   filterStores,
   formatRate,
   formatStoreContact,
   getAdminStoresReadState,
+  nextSalesMode,
   parseRate,
   rateToInput,
+  readStoreSalesMode,
+  SALES_MODE_LABEL,
+  salesModeActionLabel,
   storeIdConfirmPrefix,
 } from './_lib';
 
@@ -54,10 +61,10 @@ describe('parseRate (% 단위 입력 → 0~1 저장값)', () => {
 
 describe('수수료율 표시', () => {
   it('저장값을 % 숫자로 보이고 미설정은 기본 5%로 보인다', () => {
-    expect(formatRate(0.05)).toBe('5%');
-    expect(formatRate(0.075)).toBe('7.5%');
-    expect(formatRate(0)).toBe('0%');
-    expect(formatRate(undefined)).toBe('기본 5%');
+    expect(formatRate(0.05)).toEqual({ percent: '5%', isDefault: false });
+    expect(formatRate(0.075)).toEqual({ percent: '7.5%', isDefault: false });
+    expect(formatRate(0)).toEqual({ percent: '0%', isDefault: false });
+    expect(formatRate(undefined)).toEqual({ percent: '5%', isDefault: true });
   });
 
   it('편집칸 초기값은 % 숫자, 미설정이면 빈칸이다', () => {
@@ -90,9 +97,9 @@ function store(id: string) {
 
 describe('getAdminStoresReadState', () => {
   it('조회 중에는 LOADING을 반환한다', () => {
-    expect(
-      getAdminStoresReadState({ loading: true, error: null, stores: [], visible: [] }),
-    ).toBe('LOADING');
+    expect(getAdminStoresReadState({ loading: true, error: null, stores: [], visible: [] })).toBe(
+      'LOADING',
+    );
   });
 
   it('loading + error는 LOADING을 우선한다(재시도 중 error 잔존)', () => {
@@ -128,9 +135,9 @@ describe('getAdminStoresReadState', () => {
       }),
     ).toBe('FETCH_ERROR');
     // 성공 + 0건만 실제 0건이다.
-    expect(
-      getAdminStoresReadState({ loading: false, error: null, stores: [], visible: [] }),
-    ).toBe('EMPTY_UNFILTERED');
+    expect(getAdminStoresReadState({ loading: false, error: null, stores: [], visible: [] })).toBe(
+      'EMPTY_UNFILTERED',
+    );
   });
 
   it('read failure ≠ filtered empty', () => {
@@ -177,7 +184,7 @@ describe('getAdminStoresReadState', () => {
   });
 });
 
-describe('판매자 검색·연락처·치우기 안내', () => {
+describe('판매자 검색·연락처·정리하기 안내', () => {
   const stores = [
     { id: 's-1', name: '난플렉스', status: 'active', ceoName: '김대표', phone: '010-1234-5678' },
     { id: 's-2', name: '하늘정원', status: 'invited' },
@@ -196,24 +203,112 @@ describe('판매자 검색·연락처·치우기 안내', () => {
 
   it('대표자·연락처 한 줄, 둘 다 없으면 자리표시자', () => {
     expect(formatStoreContact(stores[0])).toBe('김대표 · 010-1234-5678');
-    expect(formatStoreContact(stores[1])).toBe('—');
+    expect(formatStoreContact(stores[1])).toBe('대표·연락처 미등록');
   });
 
-  it('치우기 확인창은 실제 동작(숨김·주문 차단·로그인 유지·기록 있으면 불가)을 알린다', () => {
-    const message = describeArchiveConfirm({ name: '난플렉스' });
-    expect(message).toContain('난플렉스 판매자를 치울까요?');
-    expect(message).toContain('손님 화면에서 가게와 상품이 숨고 새 주문을 받지 않습니다');
-    expect(message).toContain('계속 로그인할 수 있고');
-    expect(message).toContain('기록이 있는 판매자는 가게 ID 앞 8자리를 한 번 더 입력해야 치워집니다');
-    expect(message).not.toContain('보존됩니다');
+  it('정리하기 확인창은 실제 동작(숨김·주문 차단·로그인 유지·기록 있으면 ID 확인)을 알린다', () => {
+    const view = describeArchiveConfirm({
+      name: '난플렉스',
+      ceoName: '김대표',
+      phone: '010-1234-5678',
+      status: 'active',
+    });
+    expect(view.title).toBe('난플렉스 판매자 정리하기');
+    expect(view.lead).toContain('고객 화면에서 가게와 상품이 숨고 새 주문을 받지 않습니다');
+    expect(view.lead).toContain('계속 로그인할 수 있고');
+    expect(view.note).toContain(
+      '기록이 있는 판매자는 가게 ID 앞 8자리를 한 번 더 입력해야 정리됩니다',
+    );
+    expect(view.facts).toEqual([
+      { label: '상호', value: '난플렉스' },
+      { label: '대표 · 연락처', value: '김대표 · 010-1234-5678' },
+      { label: '상태', value: '운영 중' },
+    ]);
+    expect(view.confirmLabel).toBe('난플렉스 정리하기');
   });
 
-  it('기록 있는 판매자 입력창은 가게 ID 앞 8자리를 보여 준다(이름이 비어도 ID로 확인)', () => {
+  it('기록 있는 판매자 단계는 가게 ID 앞 8자리를 받는다(이름이 비어도 ID로 확인)', () => {
     const store = { id: '9b2cb652-ff77-46b9-a773-e1efa78fb763', name: '' };
     expect(storeIdConfirmPrefix(store.id)).toBe('9b2cb652');
-    const message = describeArchiveRecordsPrompt(store);
-    expect(message).toContain('(미설정) 판매자는 주문·정산 기록이 있습니다.');
-    expect(message).toContain('"9b2cb652"');
-    expect(message).toContain('기록은 그대로 남고');
+    const view = describeArchiveRecordsConfirm(store);
+    expect(view.prefix).toBe('9b2cb652');
+    expect(view.lead).toContain('(미설정) 판매자는 주문·정산 기록이 있습니다.');
+    expect(view.lead).toContain('기록은 그대로 남고');
+    expect(view.facts).toContainEqual({ label: '가게 ID', value: store.id });
+  });
+
+  it('복구 확인창은 다시 보이고 주문을 받는다고 알린다', () => {
+    const view = describeRestoreConfirm({ name: '난플렉스', status: 'archived' });
+    expect(view.title).toBe('난플렉스 판매자 복구');
+    expect(view.lead).toContain('고객 화면에 다시 보이고 새 주문을 받습니다');
+    expect(view.confirmLabel).toBe('난플렉스 복구');
+  });
+});
+
+describe('판매 방식 전환', () => {
+  const base: AdminStore = {
+    id: 's-1',
+    name: '디어 오키드',
+    status: 'active',
+    ceoName: '홍길동',
+    phone: '010-1234-5678',
+    createdAt: null,
+  };
+  const withMode = (salesMode: unknown) => ({ ...base, salesMode }) as AdminStore;
+
+  it('목록 응답의 salesMode를 읽고, 없거나 모르는 값은 예전 방식으로 본다', () => {
+    expect(readStoreSalesMode(withMode('round_direct'))).toBe('round_direct');
+    expect(readStoreSalesMode(withMode('legacy'))).toBe('legacy');
+    expect(readStoreSalesMode(base)).toBe('legacy');
+    expect(readStoreSalesMode(withMode(null))).toBe('legacy');
+    expect(readStoreSalesMode(withMode('ROUND_DIRECT'))).toBe('legacy');
+  });
+
+  it('전환 대상은 지금과 반대 방식이고 동작 이름이 그에 맞다', () => {
+    expect(nextSalesMode('legacy')).toBe('round_direct');
+    expect(nextSalesMode('round_direct')).toBe('legacy');
+    expect(salesModeActionLabel('round_direct')).toBe('회차 판매로 바꾸기');
+    expect(salesModeActionLabel('legacy')).toBe('예전 방식으로 바꾸기');
+    expect(SALES_MODE_LABEL).toEqual({ legacy: '예전 방식', round_direct: '회차 판매' });
+  });
+
+  it('예전 방식 가게 확인창은 회차가 고객에게 보인다고 알리고 막힘 안내는 없다', () => {
+    const view = describeSalesModeConfirm(base);
+    expect(view.target).toBe('round_direct');
+    expect(view.title).toBe('디어 오키드 회차 판매로 바꾸기');
+    expect(view.lead).toContain('회차 판매로 바꾸면 고객에게 회차가 보여요');
+    expect(view.facts).toEqual([
+      { label: '상호', value: '디어 오키드' },
+      { label: '지금 판매 방식', value: '예전 방식' },
+      { label: '바꿀 판매 방식', value: '회차 판매' },
+    ]);
+    expect(view.note).toBeUndefined();
+    expect(view.confirmLabel).toBe('회차 판매로 바꾸기');
+  });
+
+  it('회차 판매 가게 확인창은 회차가 숨겨진다고 알리고 끝나지 않은 회차가 있으면 막힌다고 안내한다', () => {
+    const view = describeSalesModeConfirm(withMode('round_direct'));
+    expect(view.target).toBe('legacy');
+    expect(view.title).toBe('디어 오키드 예전 방식으로 바꾸기');
+    expect(view.lead).toContain('예전 방식으로 바꾸면 회차가 고객에게서 숨겨져요');
+    expect(view.facts[1]).toEqual({ label: '지금 판매 방식', value: '회차 판매' });
+    expect(view.facts[2]).toEqual({ label: '바꿀 판매 방식', value: '예전 방식' });
+    expect(view.note).toContain('끝나지 않은 회차');
+    expect(view.confirmLabel).toBe('예전 방식으로 바꾸기');
+  });
+
+  it('이름 없는 가게도 대상을 표시한다', () => {
+    expect(describeSalesModeConfirm({ ...base, name: '  ' }).title).toBe(
+      '(미설정) 회차 판매로 바꾸기',
+    );
+  });
+
+  it('성공 안내는 바뀐 결과를 알린다', () => {
+    expect(describeSalesModeSaved('디어 오키드', 'round_direct')).toBe(
+      '디어 오키드 가게를 회차 판매로 바꿨어요. 고객에게 회차가 보여요.',
+    );
+    expect(describeSalesModeSaved('', 'legacy')).toBe(
+      '(미설정) 가게를 예전 방식으로 바꿨어요. 회차는 고객에게서 숨겨져요.',
+    );
   });
 });

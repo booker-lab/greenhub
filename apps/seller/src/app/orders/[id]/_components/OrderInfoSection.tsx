@@ -1,28 +1,17 @@
 'use client';
 
 import type { GroupProductConfig, Order } from '@greenhub/shared';
-import { Badge } from '@greenhub/ui/components/badge';
-import { DELIVERY_LABEL, STATUS_COLOR, STATUS_LABEL } from '../../_constants';
+import { StatusDot } from '@greenhub/ui/components/status-dot';
+import { DELIVERY_LABEL, STATUS_LABEL, STATUS_TONE } from '../../_constants';
 import { formatDeadlineCountdown, resolveOrderItemLines, toDate } from '../_lib';
 import { CustomerInfoSection } from './CustomerInfoSection';
 import { OrderBenchmarkSection } from './OrderBenchmarkSection';
 import { Row } from './OrderRow';
 
-// ① 외형 유지(UI 교체 P4): Mantine Paper(radius lg = 16px, shadow xs)·Group·Stack·Text(p, 여백 0, 줄 높이 1.55)와 같은 값.
+// ② 디자인 방향(D2·2026-11-01 결정): 카드는 그림자 없이 틀 위 흰 면, 상태는 점 + 글자(StatusDot).
+// 나머지(radius lg = 16px·Group·Stack·Text)는 ① 값을 유지한다.
 const TEXT = 'm-0 p-0 text-base font-normal';
-const PAPER = 'block rounded-[16px] bg-white shadow-mantine-xs';
-
-// Mantine Badge light color(STATUS_COLOR) → @greenhub/ui Badge 변형.
-const LIGHT_BADGE: Record<
-  string,
-  'light' | 'destructive' | 'warning' | 'light-dark' | 'secondary'
-> = {
-  brand: 'light',
-  red: 'destructive',
-  yellow: 'warning',
-  dark: 'light-dark',
-  gray: 'secondary',
-};
+const PAPER = 'block rounded-[16px] bg-card';
 
 interface OrderInfoSectionProps {
   order: Order;
@@ -37,9 +26,7 @@ export function OrderInfoSection({ order, productName, groupConfig }: OrderInfoS
     <>
       <div className={`${PAPER} p-4`}>
         <div className="mb-3 flex flex-row flex-wrap items-center justify-between gap-4">
-          <Badge variant={LIGHT_BADGE[STATUS_COLOR[order.status]]} className="rounded-[32px]">
-            {STATUS_LABEL[order.status]}
-          </Badge>
+          <StatusDot tone={STATUS_TONE[order.status]}>{STATUS_LABEL[order.status]}</StatusDot>
           <p
             className={TEXT}
             style={{
@@ -47,8 +34,8 @@ export function OrderInfoSection({ order, productName, groupConfig }: OrderInfoS
               color:
                 order.status === 'RECRUITING'
                   ? 'var(--color-status-warning-text)'
-                  : 'var(--color-text-disabled)',
-              fontWeight: order.status === 'RECRUITING' ? 'var(--fw-medium)' : undefined,
+                  : 'var(--color-text-secondary)',
+              fontWeight: order.status === 'RECRUITING' ? 'var(--fw-bold)' : undefined,
             }}
           >
             {order.status === 'RECRUITING' && groupConfig
@@ -66,7 +53,7 @@ export function OrderInfoSection({ order, productName, groupConfig }: OrderInfoS
         </p>
         <p
           className={`${TEXT} mt-0.5`}
-          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
         >
           {order.saleType === 'group' ? '공동구매' : '일반 판매'}
         </p>
@@ -76,7 +63,7 @@ export function OrderInfoSection({ order, productName, groupConfig }: OrderInfoS
         <p
           className={`${TEXT} mb-2.5`}
           style={{
-            fontWeight: 'var(--fw-medium)',
+            fontWeight: 'var(--fw-bold)',
             fontSize: 'var(--font-size-sm)',
             color: 'var(--color-text-secondary)',
           }}
@@ -98,7 +85,7 @@ export function OrderInfoSection({ order, productName, groupConfig }: OrderInfoS
                       minWidth: 0,
                       wordBreak: 'break-word',
                       fontSize: 'var(--font-size-sm)',
-                      fontWeight: 'var(--fw-medium)',
+                      fontWeight: 'var(--fw-bold)',
                       color: 'var(--color-text)',
                     }}
                   >
@@ -113,7 +100,7 @@ export function OrderInfoSection({ order, productName, groupConfig }: OrderInfoS
                         color: 'var(--color-text-secondary)',
                       }}
                     >
-                      ₩{line.subtotalAmount.toLocaleString()}
+                      {line.subtotalAmount.toLocaleString()}원
                     </p>
                   )}
                 </div>
@@ -128,11 +115,11 @@ export function OrderInfoSection({ order, productName, groupConfig }: OrderInfoS
           )}
           <Row
             label="상품 금액"
-            value={`₩${(order.totalAmount - order.deliveryFee).toLocaleString()}`}
+            value={`${(order.totalAmount - order.deliveryFee).toLocaleString()}원`}
           />
-          <Row label="배송비" value={`₩${order.deliveryFee.toLocaleString()}`} />
+          <Row label="배송비" value={`${order.deliveryFee.toLocaleString()}원`} />
           <div style={{ borderTop: '1px solid var(--color-border)', paddingTop: 8, marginTop: 4 }}>
-            <Row label="결제 금액" value={`₩${order.totalAmount.toLocaleString()}`} bold />
+            <Row label="결제 금액" value={`${order.totalAmount.toLocaleString()}원`} bold />
           </div>
         </div>
       </div>
@@ -144,7 +131,7 @@ export function OrderInfoSection({ order, productName, groupConfig }: OrderInfoS
           <p
             className={`${TEXT} mb-2.5`}
             style={{
-              fontWeight: 'var(--fw-medium)',
+              fontWeight: 'var(--fw-bold)',
               fontSize: 'var(--font-size-sm)',
               color: 'var(--color-text-secondary)',
             }}
@@ -174,7 +161,7 @@ export function OrderInfoSection({ order, productName, groupConfig }: OrderInfoS
         <p
           className={`${TEXT} mb-2.5`}
           style={{
-            fontWeight: 'var(--fw-medium)',
+            fontWeight: 'var(--fw-bold)',
             fontSize: 'var(--font-size-sm)',
             color: 'var(--color-text-secondary)',
           }}
@@ -202,14 +189,14 @@ export function OrderInfoSection({ order, productName, groupConfig }: OrderInfoS
           ) : (
             order.pickupCode && (
               <div
-                className="mt-2.5 block rounded-[8px] bg-white p-3 shadow-mantine-xs"
+                className="mt-2.5 block rounded-[8px] bg-card p-3"
                 style={{ backgroundColor: 'var(--color-primary-surface)', textAlign: 'center' }}
               >
                 <p
                   className={`${TEXT} mb-1`}
                   style={{
                     fontSize: 'var(--font-size-sm)',
-                    color: 'var(--color-text-disabled)',
+                    color: 'var(--color-text-secondary)',
                   }}
                 >
                   픽업 코드
@@ -245,13 +232,13 @@ export function OrderInfoSection({ order, productName, groupConfig }: OrderInfoS
 
       {order.status === 'CANCELLED' && order.cancelReason && (
         <div
-          className="block rounded-[16px] bg-white p-4"
+          className="block rounded-[16px] bg-card p-4"
           style={{ backgroundColor: 'var(--color-danger-surface)' }}
         >
           <p
             className={`${TEXT} mb-2.5`}
             style={{
-              fontWeight: 'var(--fw-medium)',
+              fontWeight: 'var(--fw-bold)',
               fontSize: 'var(--font-size-sm)',
               color: 'var(--color-danger)',
             }}

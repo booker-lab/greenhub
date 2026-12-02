@@ -1,19 +1,23 @@
 'use client';
 
-import { Button } from '@greenhub/ui/components/button';
-import { notifications } from '@mantine/notifications';
+import { todayKST } from '@greenhub/shared';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useCallback, useEffect, useState } from 'react';
-import { todayKST } from '@greenhub/shared';
+import { notify } from '@/components/AppToaster';
+import { PageHeader } from '@/components/PageHeader';
+import { PageShell } from '@/components/PageShell';
 import { ApiError, apiJson } from '@/lib/api';
+import { Button } from '../../../components/Button';
+import { currentMonthKST } from './_lib';
 
-// ① 외형 유지(UI 교체 P2b): Mantine Text(p, 여백 0)·Paper(sm 그림자)·UnstyledButton·SimpleGrid(7칸, 간격 16) 값.
+// ① 외형 유지(UI 교체 P2b): Mantine Text(p, 여백 0)·Paper(그림자는 ② D2로 걷음)·UnstyledButton·SimpleGrid(7칸, 간격 16) 값.
 const TEXT = 'm-0 p-0 text-base';
-const PAPER = 'block rounded-[16px] bg-white shadow-mantine-sm';
+const PAPER = 'block rounded-[16px] bg-card';
 const UNSTYLED_BUTTON =
   'cursor-pointer appearance-none border-0 bg-transparent p-0 text-start text-base text-inherit no-underline [-webkit-tap-highlight-color:transparent] [touch-action:manipulation]';
-const GRID7 = 'grid grid-cols-7 gap-4';
+// 날짜 칸이 열 폭을 다 써서 누르는 폭이 44px 이상이 되게 칸 사이 틈을 두지 않는다.
+const GRID7 = 'grid grid-cols-7';
 const BACK_ICON = (d: string) => (
   <svg
     className="size-5"
@@ -62,9 +66,10 @@ export default function DailyCapsPage() {
   const { data: session } = useSession();
   const router = useRouter();
 
-  const now = new Date();
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth());
+  // 처음 달은 오늘 칸(todayKST)과 같은 KST 기준이다(서버 UTC 지역 시간으로 정하면 매월 1일 00~09시에 hydration 오류).
+  const [initialMonth] = useState(currentMonthKST);
+  const [year, setYear] = useState(initialMonth.year);
+  const [month, setMonth] = useState(initialMonth.month);
 
   const [caps, setCaps] = useState<Record<string, DailyCap>>({});
   const [loading, setLoading] = useState(false);
@@ -132,7 +137,7 @@ export default function DailyCapsPage() {
       setCaps((prev) => ({ ...prev, [date]: { ...prev[date], date, totalCap } }));
       setEditing(null);
     } catch (e) {
-      notifications.show({
+      notify({
         color: 'red',
         title: '설정 저장 실패',
         message: e instanceof ApiError ? e.message : '일일 캡 저장에 실패했습니다',
@@ -150,37 +155,15 @@ export default function DailyCapsPage() {
   });
 
   return (
-    <main
-      style={{
-        minHeight: '100vh',
-        backgroundColor: 'var(--color-surface-muted)',
-        padding: '32px 16px',
-      }}
-    >
-      <div className="mx-auto max-w-[540px] px-4">
-        <div className="mb-5 flex flex-row flex-wrap items-center justify-start gap-3">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="size-7"
-            aria-label="뒤로"
-            onClick={() => router.back()}
-          >
-            {BACK_ICON('M15 18l-6-6 6-6')}
-          </Button>
-          <h2
-            className="m-0 leading-[1.35] font-extrabold"
-            style={{ fontSize: 'var(--font-size-xl)' }}
-          >
-            배송 슬롯 설정
-          </h2>
-        </div>
-
+    <PageShell>
+      {/* 머리는 다른 화면과 같은 부품을 쓴다. 뒤로는 이전 화면이다. */}
+      <PageHeader title="배송 슬롯 설정" onBack={() => router.back()} containerSize="xs" />
+      <div className="mx-auto max-w-[540px] px-4 pt-4 pb-8">
         <p
-          className={`${TEXT} mb-4`}
+          className={`${TEXT} mb-4 break-keep`}
           style={{
             fontSize: 'var(--font-size-sm)',
-            color: 'var(--color-text-disabled)',
+            color: 'var(--color-text-secondary)',
             lineHeight: 1.6,
           }}
         >
@@ -193,19 +176,19 @@ export default function DailyCapsPage() {
             <Button
               variant="ghost"
               size="icon-sm"
-              className="size-7"
+              className="size-11"
               aria-label="이전 달"
               onClick={prevMonth}
             >
               {BACK_ICON('M15 18l-6-6 6-6')}
             </Button>
-            <p className={TEXT} style={{ fontWeight: 'var(--fw-medium)' }}>
+            <p className={TEXT} style={{ fontWeight: 'var(--fw-bold)' }}>
               {monthLabel}
             </p>
             <Button
               variant="ghost"
               size="icon-sm"
-              className="size-7"
+              className="size-11"
               aria-label="다음 달"
               onClick={nextMonth}
             >
@@ -219,7 +202,7 @@ export default function DailyCapsPage() {
               <p
                 key={d}
                 className={`${TEXT} py-1 text-center`}
-                style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+                style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
               >
                 {d}
               </p>
@@ -231,7 +214,7 @@ export default function DailyCapsPage() {
             <div className="py-8" style={{ textAlign: 'center' }}>
               <p
                 className={TEXT}
-                style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+                style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
               >
                 불러오는 중...
               </p>
@@ -268,7 +251,7 @@ export default function DailyCapsPage() {
                         className={TEXT}
                         style={{
                           fontSize: 'var(--font-size-sm)',
-                          fontWeight: 'var(--fw-medium)',
+                          fontWeight: 'var(--fw-regular)',
                           color: isToday
                             ? 'var(--color-primary-dark)'
                             : 'var(--color-text-secondary)',
@@ -280,10 +263,10 @@ export default function DailyCapsPage() {
                         className={`${TEXT} mt-0.5`}
                         style={{
                           fontSize: 'var(--font-size-sm)',
-                          fontWeight: cap ? 'var(--fw-medium)' : undefined,
+                          fontWeight: cap ? 'var(--fw-bold)' : undefined,
                           color: cap
                             ? 'var(--color-status-info-text)'
-                            : 'var(--color-text-disabled)',
+                            : 'var(--color-text-secondary)',
                         }}
                       >
                         {cap ? cap.totalCap : '—'}
@@ -293,7 +276,7 @@ export default function DailyCapsPage() {
                           className={TEXT}
                           style={{
                             fontSize: 'var(--font-size-xs)',
-                            color: 'var(--color-text-disabled)',
+                            color: 'var(--color-text-secondary)',
                           }}
                         >
                           {cap.usedSlots}↑
@@ -314,13 +297,14 @@ export default function DailyCapsPage() {
               className={`${TEXT} mb-3`}
               style={{
                 fontSize: 'var(--font-size-sm)',
-                fontWeight: 'var(--fw-medium)',
+                fontWeight: 'var(--fw-bold)',
                 color: 'var(--color-text)',
               }}
             >
               {editing} 슬롯 설정
             </p>
-            <div className="flex flex-row flex-wrap items-center justify-start gap-3">
+            {/* 칸과 "개"를 한 줄에 둔다(칸이 카드 밖으로 넘치지 않게 minWidth 0). */}
+            <div className="flex flex-row flex-nowrap items-center justify-start gap-3">
               <input
                 type="number"
                 min="0"
@@ -328,6 +312,7 @@ export default function DailyCapsPage() {
                 onChange={(e) => setEditValue(e.target.value)}
                 style={{
                   flex: 1,
+                  minWidth: 0,
                   padding: '12px 16px',
                   border: '1px solid var(--color-border)',
                   borderRadius: 12,
@@ -337,26 +322,30 @@ export default function DailyCapsPage() {
               />
               <p
                 className={TEXT}
-                style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+                style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
               >
                 개
               </p>
             </div>
             <p
               className={`${TEXT} mt-1.5`}
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
             >
               0 = 해당일 배송 불가
             </p>
             <div className="mt-4 flex flex-row flex-wrap items-center justify-start gap-2.5">
-              <Button onClick={() => setEditing(null)} className="flex-1" variant="outline-gray">
+              <Button
+                onClick={() => setEditing(null)}
+                className="h-11 flex-1"
+                variant="outline-gray"
+              >
                 취소
               </Button>
               <Button
                 onClick={() => saveCap(editing)}
                 disabled={saving}
-                className="flex-1"
-                style={{ backgroundColor: 'var(--color-primary)' }}
+                className="h-11 flex-1"
+                style={{ backgroundColor: 'var(--primary)' }}
               >
                 {saving ? '저장 중...' : '저장'}
               </Button>
@@ -364,6 +353,6 @@ export default function DailyCapsPage() {
           </div>
         )}
       </div>
-    </main>
+    </PageShell>
   );
 }

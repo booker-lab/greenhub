@@ -43,8 +43,8 @@
     "night": "node scripts/agent/run-night.mjs"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.2",
-    "@firebase/rules-unit-testing": "^5.0.1",
+    "@biomejs/biome": "^2.6.8",
+    "@firebase/rules-unit-testing": "^5.0.2",
     "dotenv": "^17.4.2",
     "firebase": "^12.11.0",
     "typescript": "^5.5.0"
@@ -72,6 +72,7 @@
       "@google/genai>@modelcontextprotocol/sdk": "-",
       "express@5>qs": "^6.16.0",
       "express@5>body-parser": "^2.4.0",
+      "body-parser@<1.20.9": "^1.20.9",
       "@nestjs/platform-express>multer": "^2.5.0",
       "body-parser@2>qs": "^6.16.0",
       "superagent>qs": "^6.16.0",

@@ -1,11 +1,11 @@
 'use client';
 
 import type { Order } from '@greenhub/shared';
-import { Button } from '@greenhub/ui/components/button';
 import { isRoundOrder } from '@/lib/round-purchase-list';
+import { Button } from '../../../../components/Button';
 import { makePreparedAtOptions } from '../_lib';
 
-// ① 외형 유지(UI 교체 P4): Mantine Paper(radius lg = 16px, shadow xs, p md)·Group(gap xs = 10px)·
+// ① 외형 유지(UI 교체 P4): Mantine Paper(radius lg = 16px, p md; 그림자는 ② D2로 걷음)·Group(gap xs = 10px)·
 // Text(p, 여백 0, 줄 높이 1.55)와 같은 값. 안쪽 Text(span)는 바깥 크기를 물려받지 않고 16px로 돌아간다.
 const TEXT = 'm-0 p-0 text-base font-normal';
 const GROUP = 'flex flex-row flex-wrap items-center justify-start gap-2.5';
@@ -34,11 +34,11 @@ export function PrepareForm({
   const roundOrder = isRoundOrder(order);
 
   return (
-    <div className="block rounded-[16px] bg-white p-4 shadow-mantine-xs">
+    <div className="block rounded-[16px] bg-card p-4">
       <p
         className={`${TEXT} mb-3`}
         style={{
-          fontWeight: 'var(--fw-medium)',
+          fontWeight: 'var(--fw-bold)',
           fontSize: 'var(--font-size-sm)',
           color: 'var(--color-text-secondary)',
         }}
@@ -48,17 +48,17 @@ export function PrepareForm({
       {deliveryDate && (
         <p
           className={`${TEXT} mb-2.5`}
-          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
         >
           {roundOrder
             ? '배송일'
             : order.saleType === 'normal'
-              ? '소비자 희망 배송일'
+              ? '고객 희망 배송일'
               : '공동구매 배송 예정일'}
           :{' '}
           <span
             className={TEXT}
-            style={{ fontWeight: 'var(--fw-medium)', color: 'var(--color-text-secondary)' }}
+            style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-text-secondary)' }}
           >
             {new Date(deliveryDate).toLocaleDateString('ko-KR')}
           </span>
@@ -69,7 +69,7 @@ export function PrepareForm({
           className={`${TEXT} mb-3`}
           style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
         >
-          준비를 시작하면 손님께 알림톡이 가고, 기사 화면에 이 주문이 보여요.
+          준비를 시작하면 고객에게 알림톡이 가고, 기사 화면에 이 주문이 보여요.
         </p>
       ) : (
         <>
@@ -80,7 +80,7 @@ export function PrepareForm({
                 size="xs"
                 variant={preparedAt === opt.iso ? 'default' : 'outline-gray'}
                 onClick={() => setPreparedAt(preparedAt === opt.iso ? null : opt.iso)}
-                style={{ flex: 1, fontWeight: 'var(--fw-medium)' }}
+                style={{ flex: 1, fontWeight: 'var(--fw-bold)' }}
               >
                 {opt.label}
               </Button>
@@ -88,7 +88,7 @@ export function PrepareForm({
           </div>
           <p
             className={`${TEXT} mb-3`}
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
           >
             {preparedAt
               ? `선택됨: ${new Date(preparedAt).toLocaleString('ko-KR', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`
@@ -103,8 +103,8 @@ export function PrepareForm({
           size="md"
           className="flex-1"
           style={{
-            backgroundColor: 'var(--color-primary)',
-            fontWeight: 'var(--fw-medium)',
+            backgroundColor: 'var(--primary)',
+            fontWeight: 'var(--fw-bold)',
           }}
         >
           {actionLoading ? '처리 중...' : '준비 시작 확인'}

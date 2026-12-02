@@ -1,7 +1,6 @@
 'use client';
 
 import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
-import { Button, ButtonLabel } from '@greenhub/ui/components/button';
 import {
   Dialog,
   DialogBody,
@@ -13,14 +12,15 @@ import { Input } from '@greenhub/ui/components/input';
 import { Loader } from '@greenhub/ui/components/loader';
 import { Textarea } from '@greenhub/ui/components/textarea';
 import { useState } from 'react';
+import { Button, ButtonLabel } from '../../../components/Button';
 
 // ① 외형 유지(UI 교체 P2b): Mantine Paper(흰 바탕·모서리 16·그림자 xs·안쪽 16)·Text(p, 여백 0)·Group·Stack 값.
-const PAPER = 'block rounded-[16px] bg-white p-4 shadow-mantine-xs';
+const PAPER = 'block rounded-[16px] bg-card p-4';
 const TEXT = 'm-0 p-0 text-base font-normal';
 const LABEL_STYLE = {
   fontSize: 'var(--font-size-sm)',
-  fontWeight: 'var(--fw-medium)',
-  color: 'var(--color-text-disabled)',
+  fontWeight: 'var(--fw-bold)',
+  color: 'var(--color-text-secondary)',
 } as const;
 
 export interface ConflictWarning {
@@ -68,7 +68,7 @@ export default function AIPreviewPanel({
         <Loader size="md" />
         <p
           className={TEXT}
-          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
         >
           AI가 상세 페이지를 작성하는 중...
         </p>
@@ -117,6 +117,7 @@ export default function AIPreviewPanel({
           헤드라인 (AI 생성)
         </p>
         <Input
+          aria-label="헤드라인"
           value={headline}
           onChange={(e) => onHeadlineChange(e.target.value)}
           placeholder="AI가 생성한 마케팅 문구"
@@ -130,7 +131,7 @@ export default function AIPreviewPanel({
             color:
               headline.length > 15
                 ? 'var(--color-status-warning-text)'
-                : 'var(--color-text-disabled)',
+                : 'var(--color-text-secondary)',
           }}
         >
           {headline.length} / 15자 권장
@@ -142,6 +143,7 @@ export default function AIPreviewPanel({
           상세 설명 (AI 생성)
         </p>
         <Textarea
+          aria-label="상세 설명"
           value={description}
           onChange={(e) => onDescriptionChange(e.target.value)}
           placeholder="AI가 생성한 상세 설명"
@@ -161,7 +163,7 @@ export default function AIPreviewPanel({
 
       {/* Mantine Modal size xs = 320px. */}
       <Dialog open={confirmOpen} onOpenChange={(open) => !open && setConfirmOpen(false)}>
-        <DialogContent className="w-[320px]">
+        <DialogContent className="w-[320px] break-keep [overflow-wrap:anywhere]">
           <DialogHeader>
             <DialogTitle>다시 생성하기</DialogTitle>
           </DialogHeader>
@@ -173,7 +175,7 @@ export default function AIPreviewPanel({
               <Button variant="ghost" onClick={() => setConfirmOpen(false)}>
                 <ButtonLabel>취소</ButtonLabel>
               </Button>
-              <Button variant="destructive" onClick={handleRegenerate}>
+              <Button onClick={handleRegenerate}>
                 <ButtonLabel>새로 생성</ButtonLabel>
               </Button>
             </div>

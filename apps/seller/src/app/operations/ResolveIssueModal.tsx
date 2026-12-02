@@ -1,6 +1,5 @@
 'use client';
 
-import { Button } from '@greenhub/ui/components/button';
 import {
   Dialog,
   DialogBody,
@@ -10,8 +9,8 @@ import {
 } from '@greenhub/ui/components/dialog';
 import { Textarea } from '@greenhub/ui/components/textarea';
 import { useEffect, useState } from 'react';
-import { BUTTON_LOADING, ButtonLoader } from '@/app/orders/[id]/_components/ButtonLoading';
 import { ISSUE_LABELS } from '@/app/orders/[id]/operation-issues';
+import { Button, LoadingButton } from '../../components/Button';
 import {
   isValidManualResolveMemo,
   MANUAL_RESOLVE_MEMO_MAX_LENGTH,
@@ -72,12 +71,12 @@ export function ResolveIssueModal({ issue, onClose, onConfirm }: ResolveIssueMod
         <DialogBody>
           <div className="flex flex-col gap-3">
             {issue && (
-              <p className={TEXT} style={{ fontWeight: 'var(--fw-medium)' }}>
+              <p className={TEXT} style={{ fontWeight: 'var(--fw-bold)' }}>
                 {ISSUE_LABELS[issue.type]}
               </p>
             )}
             <p
-              className={TEXT}
+              className={`${TEXT} break-keep`}
               style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
             >
               어떻게 처리했는지 메모로 남겨 주세요. 닫으면 홈 "운영 확인"과 아침 요약에서 빠지고,
@@ -98,7 +97,7 @@ export function ResolveIssueModal({ issue, onClose, onConfirm }: ResolveIssueMod
               className={TEXT}
               style={{
                 fontSize: 'var(--font-size-sm)',
-                color: 'var(--color-text-disabled)',
+                color: 'var(--color-text-secondary)',
                 textAlign: 'right',
               }}
             >
@@ -114,22 +113,21 @@ export function ResolveIssueModal({ issue, onClose, onConfirm }: ResolveIssueMod
               </p>
             )}
             <div className="flex flex-row flex-wrap items-center justify-start gap-2.5">
-              <Button
+              <LoadingButton
+                measured
                 onClick={() => void handleConfirm()}
-                disabled={!valid || submitting}
-                data-loading={submitting || undefined}
-                aria-busy={submitting || undefined}
-                className={`flex-1 ${submitting ? BUTTON_LOADING.default : ''}`}
-                style={{ fontWeight: 'var(--fw-medium)' }}
+                loading={submitting}
+                disabled={!valid}
+                className="h-11 flex-1"
+                style={{ fontWeight: 'var(--fw-bold)' }}
               >
-                {submitting && <ButtonLoader variant="default" height={36} />}
                 해결로 닫기
-              </Button>
+              </LoadingButton>
               <Button
                 onClick={onClose}
                 disabled={submitting}
                 variant="outline-gray"
-                className="flex-1"
+                className="h-11 flex-1"
               >
                 취소
               </Button>

@@ -3,7 +3,7 @@ import { auth } from '@/auth';
 import { buildContentSecurityPolicy, createCspNonce } from '@/lib/content-security-policy';
 
 // 요청마다 nonce를 만들어 요청 헤더로 넘긴다. Next는 요청의 CSP 헤더에서 nonce를 읽어
-// 자기 스크립트에 붙이고, 루트 layout은 x-nonce를 읽어 인라인 스크립트에 붙인다.
+// 자기 스크립트에 붙인다(동적 렌더링 화면만 가능하다).
 // 응답에는 같은 정책을 Report-Only로만 보낸다(차단하지 않고 /api/csp-report로 보고만 받는다).
 function continueWithCsp(request: NextRequest): NextResponse {
   const nonce = createCspNonce();
@@ -66,11 +66,13 @@ const authGate = auth((request) => {
 
 type AuthGateContext = Parameters<typeof authGate>[1];
 
-export function proxy(request: NextRequest, event: NextFetchEvent) {
+// auth.ts가 NextAuth 설정을 요청마다 만드는 함수로 넘기므로(로그아웃 시각 표시, withSignedOutMarker)
+// auth(콜백) 래퍼는 함수가 아니라 함수를 담은 Promise를 돌려준다(next-auth 지연 설정). 부를 때 기다린다.
+export async function proxy(request: NextRequest, event: NextFetchEvent) {
   // 로그인 검사가 없는 경로에서는 세션을 읽거나 갱신하지 않는다.
   if (!isAuthGatedPath(request.nextUrl.pathname)) return continueWithCsp(request);
   // auth()는 두 번째 인자를 위 콜백에 그대로 넘길 뿐 쓰지 않는다.
-  return authGate(request, event as unknown as AuthGateContext);
+  return (await authGate)(request, event as unknown as AuthGateContext);
 }
 
 export const config = {
@@ -80,14 +82,8 @@ export const config = {
     '/cart',
     '/checkout/:path*',
     '/order/:path*',
-    // 그 밖의 페이지 문서에는 CSP nonce만 붙인다. API, Next 내부 경로, 확장자가 있는
-    // 정적 파일(sw.js·workbox-*.js·manifest.json·아이콘·글꼴 등)과 프리페치 요청은 제외한다.
-    {
-      source: '/((?!api/|_next/|.*\\.\\w+$).*)',
-      missing: [
-        { type: 'header', key: 'next-router-prefetch' },
-        { type: 'header', key: 'purpose', value: 'prefetch' },
-      ],
-    },
+    // 로그인 화면(동적 렌더링)에는 CSP nonce만 붙인다. 홈·상품·약관 등 공개 화면은 정적으로
+    // 만들어 CDN에서 바로 응답하므로 proxy를 거치지 않는다(nonce를 붙일 수 없어 Report-Only도 보내지 않는다).
+    '/login',
   ],
 };

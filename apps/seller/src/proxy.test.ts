@@ -19,13 +19,21 @@ vi.mock('@/auth', () => ({
 // vitest에는 '@/' 별칭 설정이 없어 같은 모듈로 잇는다.
 vi.mock('@/lib/content-security-policy', () => import('./lib/content-security-policy'));
 vi.mock('@/lib/admin-landing', () => import('./lib/admin-landing'));
+vi.mock('@/lib/initial-session', () => import('./lib/initial-session'));
+vi.mock('@/lib/login-callback', () => import('./lib/login-callback'));
 
 const { config, proxy } = await import('./proxy');
+const { decodeInitialSession, encodeInitialSession, INITIAL_SESSION_HEADER } = await import(
+  './lib/initial-session'
+);
 
 const event = {} as NextFetchEvent;
 
-async function run(path: string): Promise<Response> {
-  const response = await proxy(new NextRequest(`https://seller.example.test${path}`), event);
+async function run(path: string, headers?: Record<string, string>): Promise<Response> {
+  const response = await proxy(
+    new NextRequest(`https://seller.example.test${path}`, { headers }),
+    event,
+  );
   if (!response) throw new Error('proxy returned no response');
   return response;
 }
@@ -43,11 +51,33 @@ beforeEach(() => {
 });
 
 describe('판매자 proxy 로그인 검사', () => {
-  it('로그인하지 않은 사용자를 보호 경로에서 /login으로 보낸다', async () => {
+  it('로그인하지 않은 사용자를 보호 경로에서 돌아갈 경로와 함께 /login으로 보낸다', async () => {
     const response = await run('/orders?status=paid');
     expect(response.status).toBe(307);
-    expect(response.headers.get('location')).toBe('https://seller.example.test/login');
+    const location = new URL(response.headers.get('location') ?? '');
+    expect(location.origin).toBe('https://seller.example.test');
+    expect(location.pathname).toBe('/login');
+    expect(location.searchParams.get('callbackUrl')).toBe('/orders?status=paid');
     expect(state.authPaths).toEqual(['/orders']);
+  });
+
+  it('상세 경로·관리자 경로도 callbackUrl로 넘기고, 첫 화면은 넘기지 않는다', async () => {
+    expect((await run('/orders/abc')).headers.get('location')).toBe(
+      'https://seller.example.test/login?callbackUrl=%2Forders%2Fabc',
+    );
+    expect((await run('/admin/stores?page=2')).headers.get('location')).toBe(
+      'https://seller.example.test/login?callbackUrl=%2Fadmin%2Fstores%3Fpage%3D2',
+    );
+    expect((await run('/')).headers.get('location')).toBe('https://seller.example.test/login');
+  });
+
+  it('다른 사이트로 읽힐 수 있는 경로는 callbackUrl로 넘기지 않는다', async () => {
+    const response = await run('//evil.example/orders');
+    expect(response.status).toBe(307);
+    const location = new URL(response.headers.get('location') ?? '');
+    expect(location.origin).toBe('https://seller.example.test');
+    expect(location.pathname).toBe('/login');
+    expect(location.searchParams.get('callbackUrl')).toBeNull();
   });
 
   it('storeId 없는 판매자는 /onboarding으로, 순수 관리자의 /onboarding은 /admin/stores로 보낸다', async () => {
@@ -103,7 +133,9 @@ describe('판매자 proxy 로그인 검사', () => {
 
   it('초대 링크와 이름만 비슷한 경로는 그대로 로그인 검사를 한다', async () => {
     const response = await run('/invites');
-    expect(response.headers.get('location')).toBe('https://seller.example.test/login');
+    expect(response.headers.get('location')).toBe(
+      'https://seller.example.test/login?callbackUrl=%2Finvites',
+    );
     expect(state.authPaths).toEqual(['/invites']);
   });
 
@@ -112,6 +144,64 @@ describe('판매자 proxy 로그인 검사', () => {
     expect(response.headers.get('location')).toBeNull();
     expect(response.headers.get('x-middleware-next')).toBe('1');
     expect(state.authPaths).toEqual([]);
+  });
+});
+
+describe('판매자 proxy 첫 화면 세션 전달', () => {
+  const sellerSession = {
+    user: { name: '김판매', role: 'seller', storeId: 'store-1', accessToken: 'access-1' },
+    expires: '2099-01-01T00:00:00.000Z',
+  };
+  const forged = encodeInitialSession({
+    user: { role: 'admin', storeId: null, accessToken: 'forged' },
+    expires: '2099-01-01T00:00:00.000Z',
+  } as never);
+  const passedSession = (response: Response) =>
+    response.headers.get(`x-middleware-request-${INITIAL_SESSION_HEADER}`);
+
+  it('보호 경로에서 확인한 판매자 세션을 그대로 layout에 넘긴다(브라우저가 보낸 값은 덮어쓴다)', async () => {
+    state.session = sellerSession;
+    for (const path of ['/', '/orders', '/orders/order-1', '/settings', '/onboarding']) {
+      const response = await run(path, { [INITIAL_SESSION_HEADER]: forged });
+      expect(response.headers.get('location')).toBeNull();
+      expect(decodeInitialSession(passedSession(response))).toEqual(sellerSession);
+    }
+  });
+
+  it('관리자 경로를 여는 순수 관리자 세션도 넘긴다', async () => {
+    const adminSession = {
+      user: { role: 'admin', storeId: null, accessToken: 'access-2' },
+      expires: '2099-01-01T00:00:00.000Z',
+    };
+    state.session = adminSession as never;
+    const response = await run('/admin/stores', { [INITIAL_SESSION_HEADER]: forged });
+    expect(decodeInitialSession(passedSession(response))).toEqual(adminSession);
+  });
+
+  it('로그인·초대 화면에서는 세션을 넘기지 않고 브라우저가 보낸 같은 이름의 헤더도 지운다', async () => {
+    state.session = sellerSession;
+    for (const path of ['/login', '/invite/ABCDEF0123456789']) {
+      const response = await run(path, { [INITIAL_SESSION_HEADER]: forged });
+      expect(passedSession(response)).toBeNull();
+      expect(response.headers.get('x-middleware-override-headers')).not.toContain(
+        INITIAL_SESSION_HEADER,
+      );
+    }
+    expect(state.authPaths).toEqual([]);
+  });
+
+  it('로그인·온보딩·관리자 콘솔로 보내는 경우에는 세션을 넘기지 않는다', async () => {
+    const cases: Array<[typeof state.session, string]> = [
+      [null, '/orders'],
+      [{ user: { role: 'seller' } }, '/orders'],
+      [{ user: { role: 'admin' } }, '/orders'],
+    ];
+    for (const [session, path] of cases) {
+      state.session = session;
+      const response = await run(path, { [INITIAL_SESSION_HEADER]: forged });
+      expect(response.status).toBe(307);
+      expect(passedSession(response)).toBeNull();
+    }
   });
 });
 

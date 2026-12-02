@@ -1,17 +1,17 @@
 'use client';
 
 import { Autocomplete } from '@greenhub/ui/components/autocomplete';
-import { Button } from '@greenhub/ui/components/button';
-import { Field, FieldLabel } from '@greenhub/ui/components/field';
 import { Input } from '@greenhub/ui/components/input';
-import { notifications } from '@mantine/notifications';
 import { useSession } from 'next-auth/react';
 import { useEffect, useState } from 'react';
+import { notify } from '@/components/AppToaster';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { LoadingState } from '@/components/StateViews';
 import { apiJson } from '@/lib/api';
 import { useTokenRef } from '@/lib/use-token-ref';
+import { Button } from '../../../components/Button';
+import { Field, FieldLabel } from '../../../components/Field';
 import {
   ACCOUNT_HOLDER_MAX_LENGTH,
   ACCOUNT_NUMBER_MAX_LENGTH,
@@ -26,8 +26,8 @@ import {
 // 판매자 정산 계좌(결정 ⑤). 판매자 본인·관리자만 보고, 관리자가 정산 지급할 때 이 계좌로 보낸다.
 // 저장된 계좌번호는 끝 4자리 외를 가려 보이고, 바꿀 때는 번호를 처음부터 다시 입력한다.
 
-// ① 외형 유지(UI 교체 P2b): Mantine Paper(흰 바탕·모서리 16·그림자 xs·안쪽 16)와 Text(p, 여백 0) 값.
-const PAPER = 'block rounded-[16px] bg-white p-4 shadow-mantine-xs';
+// ① 외형 유지(UI 교체 P2b): Mantine Paper(흰 바탕·모서리 16·안쪽 16; 그림자는 ② D2로 걷음)와 Text(p, 여백 0) 값.
+const PAPER = 'block rounded-[16px] bg-card p-4';
 const TEXT = 'm-0 p-0 text-base';
 const TEXT_SM = 'm-0 p-0 text-sm';
 
@@ -85,7 +85,7 @@ export default function PayoutAccountSettingsPage() {
       const account = readMaskedPayoutAccount(response);
       setSaved(account);
       setForm((current) => ({ ...current, accountNumber: '' }));
-      notifications.show({ message: '정산 계좌를 저장했어요' });
+      notify({ message: '정산 계좌를 저장했어요' });
     } catch (e) {
       setError(e instanceof Error ? e.message : '저장하지 못했어요.');
     } finally {
@@ -95,7 +95,7 @@ export default function PayoutAccountSettingsPage() {
 
   return (
     <PageShell>
-      <PageHeader title="정산 계좌" />
+      <PageHeader title="정산 계좌" backHref="/settings" />
       <div className="mx-auto max-w-[720px] p-4">
         {!loaded ? (
           <LoadingState />
@@ -125,6 +125,7 @@ export default function PayoutAccountSettingsPage() {
                   <FieldLabel htmlFor="payout-bank">은행</FieldLabel>
                   <Autocomplete
                     id="payout-bank"
+                    className="h-11"
                     placeholder="예: 국민은행"
                     items={COMMON_BANKS}
                     maxLength={20}
@@ -136,6 +137,7 @@ export default function PayoutAccountSettingsPage() {
                   <FieldLabel htmlFor="payout-holder">예금주</FieldLabel>
                   <Input
                     id="payout-holder"
+                    className="h-11"
                     maxLength={ACCOUNT_HOLDER_MAX_LENGTH}
                     value={form.accountHolder}
                     onChange={(event) => patch({ accountHolder: event.currentTarget.value })}
@@ -145,6 +147,7 @@ export default function PayoutAccountSettingsPage() {
                   <FieldLabel htmlFor="payout-number">계좌번호</FieldLabel>
                   <Input
                     id="payout-number"
+                    className="h-11"
                     placeholder="숫자와 하이픈(-)만"
                     inputMode="numeric"
                     autoComplete="off"
@@ -155,7 +158,10 @@ export default function PayoutAccountSettingsPage() {
                     }
                   />
                 </Field>
-                <p className={TEXT_SM} style={{ color: 'var(--color-text-secondary)' }}>
+                <p
+                  className={`${TEXT_SM} break-keep`}
+                  style={{ color: 'var(--color-text-secondary)' }}
+                >
                   사업자 정보와 같은 명의의 계좌를 써 주세요. 계좌는 관리자만 정산 지급에 사용하고,
                   저장한 번호는 끝 4자리만 보여요.
                 </p>
@@ -164,7 +170,13 @@ export default function PayoutAccountSettingsPage() {
                     {error}
                   </p>
                 )}
-                <Button size="md" disabled={saving} aria-busy={saving} onClick={save}>
+                <Button
+                  size="md"
+                  className="h-11"
+                  disabled={saving}
+                  aria-busy={saving}
+                  onClick={save}
+                >
                   저장
                 </Button>
               </div>

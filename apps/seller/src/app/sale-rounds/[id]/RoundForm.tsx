@@ -2,20 +2,30 @@
 
 import type { Product } from '@greenhub/shared';
 import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
-import { Button } from '@greenhub/ui/components/button';
-import { Field, FieldLabel } from '@greenhub/ui/components/field';
 import { Input } from '@greenhub/ui/components/input';
-import { Loader } from '@greenhub/ui/components/loader';
 import { Save } from 'lucide-react';
-import { type CSSProperties, useEffect, useId, useMemo, useState } from 'react';
+import { useSession } from 'next-auth/react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useMarketSummaries } from '@/hooks/useMarketPrices';
 import type {
   CreateSaleRoundInput,
   SaleRoundItemInput,
   SellerSaleRound,
 } from '@/hooks/useSaleRounds';
+import { Button, LoadingButton } from '../../../components/Button';
+import { Field, FieldLabel } from '../../../components/Field';
+import {
+  isRoundDraftDirty,
+  parseRoundDraft,
+  ROUND_DRAFT_SAVE_DELAY_MS,
+  resolveRoundDraft,
+  roundDraftStorageKey,
+  serializeRoundDraft,
+} from './RoundForm.draft';
 import {
   parseKstDateTimeInput,
   readSafeHttpUrl,
+  roundEditLockNotice,
   toKstDateTimeInput,
   validateRoundFormInput,
 } from './RoundForm.logic';
@@ -28,14 +38,12 @@ import {
   LimitsSection,
   type NumericValue,
   ProductsSection,
+  READ_ONLY_INPUT,
   ScheduleSection,
 } from './RoundForm.sections';
 
 // ① 외형 유지(UI 교체 P4): Mantine Stack(md 16px)·Alert·TextInput·Button(md, 저장 중 loading)과 같은 값.
-// 저장 중은 Mantine Button loading처럼 면색을 그대로 두고 글자·아이콘을 숨긴 채, 흐린 흰 덮개 위 가운데에
-// 흰 원(높이 42 ÷ 1.8)을 돌린다.
-const SAVE_LOADING =
-  "disabled:bg-primary disabled:text-white before:pointer-events-none before:absolute before:inset-[-1px] before:rounded-xl before:bg-white/15 before:blur-[12px] before:content-[''] [&>svg]:translate-y-full [&>svg]:opacity-0 [&_[data-slot=button-label]]:translate-y-full [&_[data-slot=button-label]]:opacity-0";
+// 저장 중은 LoadingButton measured(글자·아이콘을 숨긴 Mantine Button loading 실측 모양)다.
 
 export interface RoundFormProductLink {
   productId: string;
@@ -55,6 +63,32 @@ export interface RoundFormProps {
   disabled?: boolean;
   /** 서버가 수정을 받지 않는 회차(판매 시작 뒤 등) — 내용만 보여 주고 저장 버튼을 숨긴다. */
   readOnly?: boolean;
+  /** 새 회차 화면 — 임시저장 키를 'new'로 쓰고 서버 updatedAt과 비교하지 않는다. */
+  isNew?: boolean;
+}
+
+/** 임시저장 복원 안내: 불러옴 / 서버 회차가 더 새로워 버림. */
+type DraftNotice = 'restored' | 'stale' | null;
+
+// localStorage는 사생활 보호 모드·저장 공간 부족 등으로 던질 수 있어 모두 감싼다.
+function readStoredDraft(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredDraft(key: string, value: string) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {}
+}
+
+function removeStoredDraft(key: string) {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {}
 }
 
 function createDraft(round: SellerSaleRound): FormDraft {
@@ -95,8 +129,14 @@ export function RoundForm({
   onSave,
   disabled = false,
   readOnly = false,
+  isNew = false,
 }: RoundFormProps) {
   const [draft, setDraft] = useState(() => createDraft(round));
+  // 입력이 바뀌었는지 비교할 기준(서버 값·새 회차 기본값).
+  const [baseline, setBaseline] = useState(() => createDraft(round));
+  const [draftNotice, setDraftNotice] = useState<DraftNotice>(null);
+  // 저장에 성공한 뒤 다시 고치기 전까지는 임시저장·이탈 경고를 쉰다.
+  const [draftSuspended, setDraftSuspended] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
   const nameId = useId();
@@ -105,24 +145,152 @@ export function RoundForm({
   const busy = disabled || submitting;
   // 읽기 전용이면 입력을 잠그되 당근 링크 복사는 그대로 쓸 수 있게 둔다.
   const locked = busy || readOnly;
+  // 읽기 전용 회차(판매 시작 뒤)는 임시저장을 쓰지도 복원하지도 않는다.
+  const draftEnabled = !readOnly;
+  const draftKey = roundDraftStorageKey(round.storeId, isNew ? null : round.id);
+  const baseUpdatedAt = isNew ? null : round.updatedAt;
+  const savingRef = useRef(false);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingWriteRef = useRef<(() => void) | null>(null);
+  // 마지막으로 저장(또는 복원)한 입력. 같은 입력을 다시 쓰지 않고, null이면 저장된 초안이 없다.
+  const lastStoredRef = useRef<string | null>(null);
+
+  const cancelPendingDraft = useCallback(() => {
+    if (saveTimerRef.current !== null) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    pendingWriteRef.current = null;
+  }, []);
+
+  const flushDraft = useCallback(() => {
+    const write = pendingWriteRef.current;
+    cancelPendingDraft();
+    write?.();
+  }, [cancelPendingDraft]);
 
   useEffect(() => {
-    setDraft(createDraft(round));
+    // 회차가 바뀌기 전에 미뤄 둔 임시저장을 먼저 써 두고 다시 읽는다.
+    flushDraft();
+    const next = createDraft(round);
+    let initial = next;
+    let notice: DraftNotice = null;
+    lastStoredRef.current = null;
+    // 저장 중 받은 새 회차는 저장 결과이므로 초안을 복원하지 않는다.
+    if (draftEnabled && !savingRef.current) {
+      const raw = readStoredDraft(draftKey);
+      const resolution = resolveRoundDraft({
+        stored: parseRoundDraft(raw),
+        roundUpdatedAt: baseUpdatedAt,
+        now: new Date(),
+      });
+      if (resolution.kind === 'restore' && isRoundDraftDirty(resolution.draft, next)) {
+        initial = resolution.draft;
+        notice = 'restored';
+        lastStoredRef.current = JSON.stringify(resolution.draft);
+      } else if (raw !== null) {
+        // 만료·형식 오류·서버가 더 새로운 초안·기본값과 같은 초안은 지운다.
+        removeStoredDraft(draftKey);
+        if (resolution.kind === 'stale') notice = 'stale';
+      }
+    }
+    setBaseline(next);
+    setDraft(initial);
+    setDraftNotice(notice);
+    setDraftSuspended(false);
     setValidationErrors([]);
     setSaveFeedback(null);
     setCopyFeedback(null);
-  }, [round]);
+  }, [round, draftEnabled, draftKey, baseUpdatedAt, flushDraft]);
+
+  const dirty = useMemo(() => isRoundDraftDirty(draft, baseline), [draft, baseline]);
+
+  // 입력이 멈추면 임시저장한다. 기준과 같아지면 저장된 초안을 지운다.
+  useEffect(() => {
+    if (!draftEnabled || submitting || draftSuspended) {
+      cancelPendingDraft();
+      return;
+    }
+    const serialized = JSON.stringify(draft);
+    if (dirty ? serialized === lastStoredRef.current : lastStoredRef.current === null) {
+      cancelPendingDraft();
+      return;
+    }
+    pendingWriteRef.current = () => {
+      if (dirty) {
+        writeStoredDraft(draftKey, serializeRoundDraft(draft, new Date(), baseUpdatedAt));
+        lastStoredRef.current = serialized;
+      } else {
+        removeStoredDraft(draftKey);
+        lastStoredRef.current = null;
+      }
+    };
+    if (saveTimerRef.current !== null) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(flushDraft, ROUND_DRAFT_SAVE_DELAY_MS);
+  }, [
+    draft,
+    dirty,
+    draftEnabled,
+    submitting,
+    draftSuspended,
+    draftKey,
+    baseUpdatedAt,
+    cancelPendingDraft,
+    flushDraft,
+  ]);
+
+  // 다른 메뉴로 이동(언마운트)하거나 탭을 닫기 직전에 미뤄 둔 임시저장을 바로 쓴다.
+  useEffect(() => {
+    window.addEventListener('pagehide', flushDraft);
+    return () => {
+      window.removeEventListener('pagehide', flushDraft);
+      flushDraft();
+    };
+  }, [flushDraft]);
+
+  // 저장하지 않은 변경이 있으면 브라우저 이탈(새로고침·탭 닫기)을 경고한다. 저장 중·저장 뒤에는 끈다.
+  const warnBeforeUnload = draftEnabled && dirty && !submitting && !draftSuspended;
+  useEffect(() => {
+    if (!warnBeforeUnload) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      flushDraft();
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [warnBeforeUnload, flushDraft]);
+
+  const discardDraft = () => {
+    cancelPendingDraft();
+    removeStoredDraft(draftKey);
+    lastStoredRef.current = null;
+    setDraft(baseline);
+    setDraftNotice(null);
+    setValidationErrors([]);
+    setSaveFeedback(null);
+  };
 
   const selectedProductIds = useMemo(
     () => new Set(draft.items.map((item) => item.productId)),
     [draft.items],
   );
+  // 경매 시세는 참고값이라 불러오지 못해도 양식은 그대로 쓴다.
+  const { data: session } = useSession();
+  const { summaries: marketSummaries } = useMarketSummaries(
+    round.storeId,
+    session?.user.accessToken,
+    [...selectedProductIds],
+  );
   const availableProducts = products.filter((product) => !selectedProductIds.has(product.id));
+  const productPrices = useMemo(
+    () => new Map(products.map((product) => [product.id, product.price])),
+    [products],
+  );
   const representativeUrl = readSafeHttpUrl(carrotLinks.representativeUrl);
 
   const changeDraft = <K extends keyof FormDraft>(key: K, value: FormDraft[K]) => {
     setDraft((current) => ({ ...current, [key]: value }));
     setSaveFeedback(null);
+    setDraftSuspended(false);
   };
 
   const addProduct = (product: Product) => {
@@ -231,8 +399,18 @@ export function RoundForm({
     }
 
     setSubmitting(true);
+    savingRef.current = true;
+    // 저장이 실패해도 입력이 남도록 미뤄 둔 임시저장을 먼저 쓴다.
+    flushDraft();
     try {
       await onSave(input);
+      if (draftEnabled) {
+        cancelPendingDraft();
+        removeStoredDraft(draftKey);
+        lastStoredRef.current = null;
+      }
+      setDraftSuspended(true);
+      setDraftNotice(null);
       setSaveFeedback({ kind: 'success', message: '검증된 회차 편집 내용을 저장했습니다.' });
     } catch (error) {
       setSaveFeedback({
@@ -240,6 +418,7 @@ export function RoundForm({
         message: error instanceof Error ? error.message : '회차를 저장하지 못했습니다.',
       });
     } finally {
+      savingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -256,8 +435,35 @@ export function RoundForm({
         {readOnly && (
           <Alert variant="secondary" role="status">
             <AlertTitle>고칠 수 없는 회차예요</AlertTitle>
-            <AlertDescription>
+            <AlertDescription className="break-keep">
               회차 내용은 판매 시작 전에만 고칠 수 있어요. 아래는 저장된 내용이에요.
+            </AlertDescription>
+          </Alert>
+        )}
+        {draftNotice === 'restored' && (
+          <Alert variant="secondary" role="status">
+            <AlertTitle>저장하지 않은 입력을 불러왔어요</AlertTitle>
+            <AlertDescription>
+              <div className="flex flex-col items-start justify-start gap-2.5">
+                <span>이 기기에 임시로 남아 있던 입력이에요. 회차 저장을 눌러야 반영돼요.</span>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="light"
+                  onClick={discardDraft}
+                  disabled={busy}
+                >
+                  버리기
+                </Button>
+              </div>
+            </AlertDescription>
+          </Alert>
+        )}
+        {draftNotice === 'stale' && (
+          <Alert variant="warning" role="status">
+            <AlertTitle>임시로 남은 입력을 버렸어요</AlertTitle>
+            <AlertDescription>
+              입력을 남긴 뒤에 회차가 다시 저장되어, 지금 저장된 내용을 보여 드려요.
             </AlertDescription>
           </Alert>
         )}
@@ -281,6 +487,7 @@ export function RoundForm({
               value={draft.name}
               onChange={(event) => changeDraft('name', event.currentTarget.value)}
               disabled={locked}
+              className={readOnly ? READ_ONLY_INPUT : undefined}
               required
             />
           </Field>
@@ -288,6 +495,7 @@ export function RoundForm({
         <ScheduleSection
           draft={draft}
           busy={locked}
+          readOnly={readOnly}
           onChange={(key, value) => changeDraft(key, value)}
         />
         <DeliveryRegionSection
@@ -300,12 +508,23 @@ export function RoundForm({
           maxDeliveryAddresses={draft.maxDeliveryAddresses}
           maxItemQuantity={draft.maxItemQuantity}
           busy={locked}
+          readOnly={readOnly}
           onChange={(key, value) => changeDraft(key, value)}
         />
+        {!readOnly && (
+          <Alert variant="secondary" role="status">
+            <AlertTitle>주문이 시작되면 고칠 수 없어요</AlertTitle>
+            <AlertDescription className="break-keep">
+              {roundEditLockNotice(draft.orderOpenAt)}
+            </AlertDescription>
+          </Alert>
+        )}
         <ProductsSection
           items={draft.items}
           availableProducts={availableProducts}
+          productPrices={productPrices}
           busy={locked}
+          readOnly={readOnly}
           onAdd={addProduct}
           onRemove={(key) =>
             changeDraft(
@@ -314,6 +533,7 @@ export function RoundForm({
             )
           }
           onUpdate={updateItem}
+          marketSummaries={marketSummaries}
         />
         <CarrotLinksSection
           items={draft.items}
@@ -337,32 +557,17 @@ export function RoundForm({
           </Alert>
         )}
         {!readOnly && (
-          <Button
+          <LoadingButton
+            measured
             type="submit"
             size="md"
+            className="h-11"
+            loading={submitting}
             disabled={busy}
-            data-loading={submitting || undefined}
-            className={submitting ? SAVE_LOADING : undefined}
           >
-            {submitting && (
-              <span
-                aria-hidden
-                className="absolute top-1/2 left-1/2 z-[1] [transform:translate(-50%,calc(-50%+1px))] will-change-transform"
-              >
-                <Loader
-                  color="#ffffff"
-                  style={
-                    {
-                      '--loader-size': 'calc(42px / 1.8)',
-                      '--loader-border': 'calc(42px / 1.8 / 8)',
-                    } as CSSProperties
-                  }
-                />
-              </span>
-            )}
             <Save className="size-[18px]" data-icon="inline-start" />
             회차 저장
-          </Button>
+          </LoadingButton>
         )}
       </div>
     </form>

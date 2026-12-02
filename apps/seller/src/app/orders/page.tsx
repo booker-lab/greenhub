@@ -2,8 +2,10 @@
 
 import type { SaleType } from '@greenhub/shared';
 import { useSession } from 'next-auth/react';
-import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { StartChecklistCard } from '@/app/_components/StartChecklistCard';
 import { useFirebaseReady } from '@/app/providers';
+import { notify } from '@/components/AppToaster';
 import { ConnectionStatus } from '@/components/ConnectionStatus';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
@@ -11,28 +13,34 @@ import { RoundDeadlineStrip } from '@/components/RoundDeadlineStrip';
 import { SegmentedTabs } from '@/components/SegmentedTabs';
 import { EmptyState, LoadingState } from '@/components/StateViews';
 import { useGroupConfigs } from '@/hooks/useGroupConfigs';
-import { useOrderPhoneSearch } from '@/hooks/useOrderPhoneSearch';
 import { useOrderArchive } from '@/hooks/useOrderArchive';
-import { ACTIVE_SELLER_ORDERS_QUERY, useOrders } from '@/hooks/useOrders';
+import { useOrderPhoneSearch } from '@/hooks/useOrderPhoneSearch';
+import {
+  ACTIVE_SELLER_ORDERS_QUERY,
+  SELLER_ORDERS_POLL_INTERVAL_MS,
+  useOrders,
+} from '@/hooks/useOrders';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
+import { useStartChecklist } from '@/hooks/useStartChecklist';
 import { useStoreSalesMode } from '@/hooks/useStoreSalesMode';
 import { pickDeadlineRound } from '@/lib/round-deadline';
 import { showsGroupBuyChoice } from '@/lib/sales-mode';
 import { DateSection } from './_components/DateSection';
 import { OrderSearchInput } from './_components/OrderSearchInput';
+import { RoundFilterSelect } from './_components/RoundFilterSelect';
 import { SaleTypeToggle } from './_components/SaleTypeToggle';
 import {
   DATE_PRESETS,
-  DEFAULT_DATE_PRESET,
   type DateRangePreset,
+  DEFAULT_DATE_PRESET,
   GROUP_TABS,
   getGroupHeaderMeta,
   IN_DELIVERY_SUBFILTERS,
   isArchiveTab,
   type OrderGroup,
 } from './_constants';
-import { readOrdersDeepLink } from './orders-deep-link';
 import { phoneSearchDigits } from './order-search';
+import { buildOrdersRoundFilterUrl, readOrdersDeepLink } from './orders-deep-link';
 import {
   buildOrdersScopedViewModel,
   deriveOrdersFetchInput,
@@ -40,47 +48,64 @@ import {
   mergeActiveAndArchivedOrders,
 } from './orders-view-model';
 
-// ① 외형 유지(UI 교체 P4): Mantine Container size sm(최대 720px, 좌우 16px)·Paper(radius lg = 16px, shadow xs)·
+// ① 외형 유지(UI 교체 P4): Mantine Container size sm(최대 720px, 좌우 16px)·Paper(radius lg = 16px)·
 // Group·Stack·SimpleGrid·Text(p, 여백 0, 줄 높이 1.55)·UnstyledButton과 같은 값.
 const TEXT = 'm-0 p-0 text-base';
 const UNSTYLED_BUTTON =
   'cursor-pointer appearance-none border-0 bg-transparent p-0 text-start text-base text-inherit no-underline [-webkit-tap-highlight-color:transparent] [touch-action:manipulation]';
 const CONTAINER = 'mx-auto max-w-[720px] px-4';
-const PAPER = 'block rounded-[16px] bg-white shadow-mantine-xs';
+const PAPER = 'block rounded-[16px] bg-card';
+// ② 디자인 방향(D2·§3.2): 카드는 그림자 없이 틀(--frame) 위 흰 면, 선택 칩은 초록 면 대신 검정 테두리·굵기.
+// 칩 띠(검색·날짜·보조 필터)는 틀과 같은 --frame이고 띠 사이 선을 긋지 않는다(D3).
+function chipStyle(selected: boolean, idleBackground: string) {
+  return {
+    padding: '6px 14px',
+    fontSize: 'var(--font-size-sm)',
+    borderRadius: 99,
+    border: `1px solid ${selected ? 'var(--color-text)' : 'transparent'}`,
+    backgroundColor: selected ? 'var(--color-bg)' : idleBackground,
+    color: selected ? 'var(--color-text)' : 'var(--color-text-secondary)',
+    fontWeight: selected ? 'var(--fw-bold)' : undefined,
+  } as const;
+}
 const GROUP = 'flex flex-row flex-wrap items-center justify-start';
 const GROUP_NOWRAP_BETWEEN = 'flex flex-row flex-nowrap items-center justify-between gap-2.5';
 
 function PriorityItem({
   label,
   count,
-  description,
   urgent,
   onClick,
 }: {
   label: string;
   count: number;
-  description: string;
   urgent: boolean;
   onClick: () => void;
 }) {
+  // 건수가 있으면 빨강, 0건이면 회색으로 물러난다(design-direction §3.5).
+  const countColor = urgent
+    ? 'var(--color-danger)'
+    : count === 0
+      ? 'var(--color-text-secondary)'
+      : 'var(--color-text)';
   return (
     <button
       type="button"
-      className={UNSTYLED_BUTTON}
+      className={`${UNSTYLED_BUTTON} min-h-11`}
       onClick={onClick}
       aria-label={`${label} ${count.toLocaleString()}건 확인`}
       style={{
         width: '100%',
-        padding: 14,
+        minWidth: 0,
+        padding: '0 12px',
         borderRadius: 12,
-        border: `1px solid ${urgent ? 'var(--color-danger)' : 'var(--color-border)'}`,
-        backgroundColor: urgent ? 'var(--color-danger-surface)' : 'var(--color-bg)',
+        backgroundColor: urgent ? 'var(--color-danger-surface)' : 'var(--frame)',
         textAlign: 'left',
       }}
     >
       <div className={GROUP_NOWRAP_BETWEEN}>
         <p
-          className={TEXT}
+          className={`${TEXT} whitespace-nowrap`}
           style={{
             fontSize: 'var(--font-size-sm)',
             fontWeight: 'var(--fw-bold)',
@@ -90,22 +115,17 @@ function PriorityItem({
           {label}
         </p>
         <p
-          className={TEXT}
+          className={`${TEXT} whitespace-nowrap`}
           style={{
-            fontSize: 'var(--font-size-xl)',
+            fontSize: 'var(--font-size-lg)',
             fontWeight: 'var(--fw-bold)',
-            color: urgent ? 'var(--color-danger)' : 'var(--color-text)',
+            fontVariantNumeric: 'tabular-nums',
+            color: countColor,
           }}
         >
           {count.toLocaleString()}건
         </p>
       </div>
-      <p
-        className={`${TEXT} mt-1`}
-        style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-      >
-        {description}
-      </p>
     </button>
   );
 }
@@ -114,7 +134,10 @@ export default function OrdersPage() {
   const { data: session } = useSession();
   const storeId = session?.user.storeId ?? null;
   const firebaseReady = useFirebaseReady();
-  const { rounds } = useSaleRounds();
+  const saleRounds = useSaleRounds();
+  const { rounds } = saleRounds;
+  // 새 가게 시작 체크리스트(상품·회차·정산 계좌). 회차 목록은 위 조회 결과를 나눠 쓴다.
+  const startChecklist = useStartChecklist(storeId, session?.user.accessToken, saleRounds);
   const deadlineRound = useMemo(() => pickDeadlineRound(rounds), [rounds]);
   const [saleType, setSaleType] = useState<SaleType>('normal');
   const salesMode = useStoreSalesMode(storeId, session?.user.accessToken);
@@ -130,9 +153,20 @@ export default function OrdersPage() {
   const [roundFilter, setRoundFilter] = useState<string | null>(null);
   // 모든 기간의 주문을 통째로 받지 않는다. 회차 필터가 있으면 그 회차 주문 전부(완료·취소 포함)를,
   // 없으면 진행 중 주문 전부를 받고, 끝난 주문(완료·취소)은 그 탭을 처음 열 때부터 50건씩 받는다.
+  // 화면을 열어 둔 동안 일정 간격으로 다시 읽고, 새로 생긴 처리 필요 주문을 잠깐 알린다(소리·브라우저 알림 없음).
+  const notifyNewActionRequired = useCallback((count: number) => {
+    notify({
+      title: '새 주문',
+      message: `새로 처리할 주문 ${count.toLocaleString()}건이 들어왔어요.`,
+    });
+  }, []);
   const base = useOrders(
     storeId,
     roundFilter ? { roundId: roundFilter } : ACTIVE_SELLER_ORDERS_QUERY,
+    {
+      pollIntervalMs: SELLER_ORDERS_POLL_INTERVAL_MS,
+      onNewActionRequiredOrders: notifyNewActionRequired,
+    },
   );
   const archiveView = !roundFilter && isArchiveTab(activeTab);
   const archive = useOrderArchive(storeId, archiveView);
@@ -162,10 +196,16 @@ export default function OrdersPage() {
     if (deepLink.roundId) setRoundFilter(deepLink.roundId);
   }, []);
 
-  const clearRoundFilter = () => {
-    setRoundFilter(null);
-    window.history.replaceState(null, '', window.location.pathname);
+  // 회차 선택·"모든 주문 보기"가 회차 필터와 주소(`?round=`)를 함께 바꾼다.
+  const changeRoundFilter = (roundId: string | null) => {
+    setRoundFilter(roundId);
+    window.history.replaceState(
+      null,
+      '',
+      buildOrdersRoundFilterUrl(window.location.pathname, roundId),
+    );
   };
+  const clearRoundFilter = () => changeRoundFilter(null);
 
   // 회차 필터(`?round=`)가 있으면 그 회차 주문만 이후 단계로 보낸다(뱃지·목록·우선순위 모두 같은 범위).
   const roundScopedOrders = useMemo(
@@ -272,8 +312,11 @@ export default function OrdersPage() {
                 fontSize: 'var(--font-size-sm)',
                 borderRadius: 99,
                 backgroundColor:
-                  loading || refreshing ? 'var(--color-surface-muted)' : 'var(--color-primary)',
-                color: loading || refreshing ? 'var(--color-text-disabled)' : 'var(--color-bg)',
+                  loading || refreshing ? 'var(--color-surface-muted)' : 'var(--primary)',
+                color:
+                  loading || refreshing
+                    ? 'var(--color-text-disabled)'
+                    : 'var(--primary-foreground)',
                 opacity: loading || refreshing ? 0.7 : 1,
                 cursor: loading || refreshing ? 'default' : 'pointer',
                 flexShrink: 0,
@@ -289,6 +332,13 @@ export default function OrdersPage() {
         showName
         href={deadlineRound ? `/sale-rounds/${deadlineRound.id}` : undefined}
       />
+
+      {/* 새 가게 시작 체크리스트 — 마감 띠 아래, 업무 우선순위 위. 모두 마치면 보이지 않는다. */}
+      {startChecklist.visible && (
+        <div className={`${CONTAINER} pt-4`}>
+          <StartChecklistCard checklist={startChecklist} />
+        </div>
+      )}
 
       {/* 회차 상세 "이 회차 주문"에서 들어오면 그 회차 주문만 보여 준다. */}
       {roundFilter && (
@@ -321,53 +371,23 @@ export default function OrdersPage() {
         </div>
       )}
 
+      {/* 업무 우선순위 — 첫 주문 행이 화면 높이 60% 안에서 시작하도록 제목·설명 없이 두 칸 한 줄로 둔다
+          (design-direction §5 휴대폰, 2026-11-20 화면 검수 2장 Q1-A). 같은 건수는 아래 상태 탭에도 있다. */}
       {!loading && (
         <div className={`${CONTAINER} pt-4`}>
-          <div className={`${PAPER} p-4`}>
-            <div className="mb-3 flex flex-row flex-wrap items-end justify-between gap-4">
-              <div>
-                <p
-                  className={TEXT}
-                  style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-text)' }}
-                >
-                  업무 우선순위
-                </p>
-                <p
-                  className={`${TEXT} mt-0.5`}
-                  style={{
-                    fontSize: 'var(--font-size-sm)',
-                    color: 'var(--color-text-secondary)',
-                  }}
-                >
-                  선택한 판매 유형의 확인할 주문입니다.
-                </p>
-              </div>
-              <p
-                className={TEXT}
-                style={{
-                  fontSize: 'var(--font-size-sm)',
-                  color: 'var(--color-text-disabled)',
-                }}
-              >
-                항목을 누르면 확인 필요 목록으로 이동
-              </p>
-            </div>
-            <div className="grid grid-cols-1 gap-2.5 min-[36em]:grid-cols-2">
-              <PriorityItem
-                label="배송 보류"
-                count={priorityCounts.deliveryHeld}
-                description="배송 일정과 고객 안내를 먼저 확인하세요."
-                urgent={priorityCounts.deliveryHeld > 0}
-                onClick={handleDeliveryHeldEntry}
-              />
-              <PriorityItem
-                label="확인 필요"
-                count={priorityCounts.actionRequired}
-                description="기존 처리 필요 주문 상태를 모아 봅니다."
-                urgent={priorityCounts.actionRequired > 0}
-                onClick={handleActionRequiredEntry}
-              />
-            </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <PriorityItem
+              label="배송 보류"
+              count={priorityCounts.deliveryHeld}
+              urgent={priorityCounts.deliveryHeld > 0}
+              onClick={handleDeliveryHeldEntry}
+            />
+            <PriorityItem
+              label="확인 필요"
+              count={priorityCounts.actionRequired}
+              urgent={priorityCounts.actionRequired > 0}
+              onClick={handleActionRequiredEntry}
+            />
           </div>
         </div>
       )}
@@ -383,16 +403,20 @@ export default function OrdersPage() {
         phoneSearchError={phoneSearch.error}
       />
 
+      {/* 회차 선택 — 받은 회차가 있거나 딥링크 회차가 있을 때 노출 */}
+      {(rounds.length > 0 || roundFilter) && (
+        <RoundFilterSelect rounds={rounds} value={roundFilter} onChange={changeRoundFilter} />
+      )}
+
       {/* 날짜 범위 필터 — 일반 토글에서만 노출 (공구는 1차 미노출) */}
       {saleType === 'normal' && (
-        <div
-          style={{
-            backgroundColor: 'var(--color-bg)',
-            borderBottom: '1px solid var(--color-border)',
-          }}
-        >
+        <div style={{ backgroundColor: 'var(--frame)' }}>
           <div className={`${CONTAINER} py-2.5`}>
-            <div className={`${GROUP} gap-2.5`}>
+            {/* 날짜 칩은 줄을 바꾸지 않고 자기 줄 안에서 옆으로 넘긴다(상태 탭과 같은 방식). */}
+            <div
+              className="flex flex-row flex-nowrap items-center justify-start gap-2.5"
+              style={{ overflowX: 'auto', scrollbarWidth: 'none' }}
+            >
               {DATE_PRESETS.map((p) => (
                 <button
                   type="button"
@@ -400,12 +424,9 @@ export default function OrdersPage() {
                   key={p.key}
                   onClick={() => setDatePreset(p.key)}
                   style={{
-                    padding: '6px 14px',
-                    fontSize: 'var(--font-size-sm)',
-                    borderRadius: 99,
-                    backgroundColor:
-                      datePreset === p.key ? 'var(--color-primary)' : 'var(--color-surface-muted)',
-                    color: datePreset === p.key ? 'var(--color-bg)' : 'var(--color-text-secondary)',
+                    ...chipStyle(datePreset === p.key, 'var(--color-surface-muted)'),
+                    flexShrink: 0,
+                    whiteSpace: 'nowrap',
                     transition: 'all 0.15s',
                   }}
                 >
@@ -428,7 +449,7 @@ export default function OrdersPage() {
                     color: 'var(--color-text)',
                   }}
                 />
-                <p className={TEXT} style={{ color: 'var(--color-text-disabled)' }}>
+                <p className={TEXT} style={{ color: 'var(--color-text-secondary)' }}>
                   ~
                 </p>
                 <input
@@ -478,14 +499,14 @@ export default function OrdersPage() {
         sticky
         layout="scroll"
         ariaLabel="주문 상태"
+        variant="underline"
       />
 
       {/* SubFilter — ACTION_REQUIRED 탭의 배송 보류 격리 / IN_DELIVERY 탭 선택 시에만 렌더링 */}
       {activeTab === 'ACTION_REQUIRED' && (
         <div
           style={{
-            backgroundColor: 'var(--color-surface-muted)',
-            borderBottom: '1px solid var(--color-border)',
+            backgroundColor: 'var(--frame)',
             padding: '6px 0',
           }}
         >
@@ -496,14 +517,7 @@ export default function OrdersPage() {
                 className={UNSTYLED_BUTTON}
                 onClick={() => setHeldOnly(false)}
                 aria-pressed={!heldOnly}
-                style={{
-                  padding: '6px 14px',
-                  fontSize: 'var(--font-size-sm)',
-                  borderRadius: 99,
-                  backgroundColor: !heldOnly ? 'var(--color-primary)' : 'transparent',
-                  color: !heldOnly ? 'var(--color-bg)' : 'var(--color-text-secondary)',
-                  transition: 'all 0.15s',
-                }}
+                style={{ ...chipStyle(!heldOnly, 'transparent'), transition: 'all 0.15s' }}
               >
                 전체
               </button>
@@ -512,14 +526,7 @@ export default function OrdersPage() {
                 className={UNSTYLED_BUTTON}
                 onClick={() => setHeldOnly(true)}
                 aria-pressed={heldOnly}
-                style={{
-                  padding: '6px 14px',
-                  fontSize: 'var(--font-size-sm)',
-                  borderRadius: 99,
-                  backgroundColor: heldOnly ? 'var(--color-primary)' : 'transparent',
-                  color: heldOnly ? 'var(--color-bg)' : 'var(--color-text-secondary)',
-                  transition: 'all 0.15s',
-                }}
+                style={{ ...chipStyle(heldOnly, 'transparent'), transition: 'all 0.15s' }}
               >
                 배송 보류
               </button>
@@ -530,8 +537,7 @@ export default function OrdersPage() {
       {activeTab === 'IN_DELIVERY' && (
         <div
           style={{
-            backgroundColor: 'var(--color-surface-muted)',
-            borderBottom: '1px solid var(--color-border)',
+            backgroundColor: 'var(--frame)',
             padding: '6px 0',
           }}
         >
@@ -544,11 +550,7 @@ export default function OrdersPage() {
                   key={sf.key}
                   onClick={() => setSubFilter(sf.key)}
                   style={{
-                    padding: '6px 14px',
-                    fontSize: 'var(--font-size-sm)',
-                    borderRadius: 99,
-                    backgroundColor: subFilter === sf.key ? 'var(--color-primary)' : 'transparent',
-                    color: subFilter === sf.key ? 'var(--color-bg)' : 'var(--color-text-secondary)',
+                    ...chipStyle(subFilter === sf.key, 'transparent'),
                     transition: 'all 0.15s',
                   }}
                 >
@@ -584,8 +586,8 @@ export default function OrdersPage() {
                     padding: '6px 14px',
                     fontSize: 'var(--font-size-sm)',
                     borderRadius: 99,
-                    backgroundColor: 'var(--color-primary)',
-                    color: 'var(--color-bg)',
+                    backgroundColor: 'var(--primary)',
+                    color: 'var(--primary-foreground)',
                     flexShrink: 0,
                   }}
                 >
@@ -607,8 +609,8 @@ export default function OrdersPage() {
                     padding: '6px 14px',
                     fontSize: 'var(--font-size-sm)',
                     borderRadius: 99,
-                    backgroundColor: 'var(--color-primary)',
-                    color: 'var(--color-bg)',
+                    backgroundColor: 'var(--primary)',
+                    color: 'var(--primary-foreground)',
                   }}
                 >
                   다시 시도
@@ -634,8 +636,8 @@ export default function OrdersPage() {
                     padding: '6px 14px',
                     fontSize: 'var(--font-size-sm)',
                     borderRadius: 99,
-                    backgroundColor: 'var(--color-primary)',
-                    color: 'var(--color-bg)',
+                    backgroundColor: 'var(--primary)',
+                    color: 'var(--primary-foreground)',
                     flexShrink: 0,
                   }}
                 >
@@ -668,8 +670,8 @@ export default function OrdersPage() {
                     padding: '6px 14px',
                     fontSize: 'var(--font-size-sm)',
                     borderRadius: 99,
-                    backgroundColor: 'var(--color-primary)',
-                    color: 'var(--color-bg)',
+                    backgroundColor: 'var(--primary)',
+                    color: 'var(--primary-foreground)',
                     flexShrink: 0,
                   }}
                 >
@@ -687,7 +689,7 @@ export default function OrdersPage() {
               <p
                 className={TEXT}
                 aria-live="polite"
-                style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+                style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
               >
                 공구 배송일 정보를 불러오는 중입니다…
               </p>

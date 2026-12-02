@@ -8,6 +8,7 @@ import {
   PreconditionFailedException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { normalizeSalesMode, type SaleRoundStatus } from '@greenhub/shared';
 import type * as admin from 'firebase-admin';
 import { isWithdrawnUser } from '../auth/account-withdrawal';
 import { normalizeEmail } from '../auth/email-identity';
@@ -16,7 +17,11 @@ import {
   assertInviteTokenFormat,
   inviteConflict,
 } from '../auth/invite-conflict';
-import { AuditService, type AdminAuditEntry } from '../common/audit/audit.service';
+import {
+  AuditService,
+  type AdminAuditEntry,
+} from '../common/audit/audit.service';
+import { toFirestoreData } from '../common/firestore/firestore-data';
 import { FirestoreService } from '../firestore/firestore.service';
 import { customerOrderLabel } from '../notifications/customer-order-label';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -53,6 +58,7 @@ import {
   QueryAdminDriversDto,
   SuspendUserDto,
   SetCommissionDto,
+  SetSalesModeDto,
   ForceRefundDto,
   UpsertBannerDto,
 } from './dto/admin.dto';
@@ -90,6 +96,30 @@ function storeIdConfirmPrefix(storeId: string): string {
   return storeId.slice(0, 8).toLowerCase();
 }
 
+// 예전 방식으로 바꾸는 것을 막는 회차 상태: 손님에게 보이면서 아직 완료·취소되지 않은 회차.
+// DRAFT는 손님에게 보이지 않고, COMPLETED·CANCELLED는 끝난 회차라 막지 않는다.
+export const SALES_MODE_BLOCKING_ROUND_STATUSES = [
+  'SCHEDULED',
+  'OPEN',
+  'CLOSED',
+] as const satisfies readonly SaleRoundStatus[];
+
+
+// 감사 기록 이름 붙이기: 대상 종류마다 이름을 읽을 문서와 칸. 배너는 하나뿐이라 이름이 없다.
+interface AuditNameSource {
+  collection: string;
+  field: string;
+}
+const AUDIT_ACTOR_NAME_SOURCE: AuditNameSource = { collection: 'users', field: 'name' };
+const AUDIT_TARGET_NAME_SOURCE: Record<string, AuditNameSource | undefined> = {
+  store: { collection: 'stores', field: 'name' },
+  user: { collection: 'users', field: 'name' },
+  driver: { collection: 'users', field: 'name' },
+  order: { collection: 'orders', field: 'orderNumber' },
+  settlement: { collection: 'settlements', field: 'orderNumber' },
+  partner_inquiry: { collection: 'partnerInquiries', field: 'farmName' },
+};
+
 type LegacyRefundClaimResult =
   | { kind: 'done' }
   | { kind: 'in_progress' }
@@ -119,8 +149,40 @@ export class AdminService {
     }
   }
 
-  getAuditLogs() {
-    return this.audit.listAdmin();
+  // 기록에는 ID만 남는다. 화면이 시스템 ID 대신 이름을 보이도록 읽을 때 지금 이름을 붙인다(2026-11-21).
+  // 처리한 관리자 → actorName, 대상 → targetName(판매자 이름·사람 이름·주문번호·농가 이름). 찾지 못하면 null이고
+  // 화면은 ID를 그대로 보인다. 이름 읽기가 실패해도 기록 목록은 그대로 돌려준다.
+  async getAuditLogs() {
+    const logs = await this.audit.listAdmin();
+    const nameOf = new Map<string, Promise<string | null>>();
+    const lookup = (source: AuditNameSource | undefined, id: unknown) => {
+      if (!source || typeof id !== 'string' || id.length === 0 || id.includes('/')) return null;
+      const path = `${source.collection}/${id}`;
+      if (!nameOf.has(path)) {
+        nameOf.set(
+          path,
+          this.firestore
+            .doc(path)
+            .get()
+            .then((snap) => {
+              const value = snap.exists ? snap.data()?.[source.field] : undefined;
+              return typeof value === 'string' && value.trim() ? value.trim() : null;
+            })
+            .catch(() => null),
+        );
+      }
+      return nameOf.get(path) ?? null;
+    };
+    return Promise.all(
+      logs.map(async (log) => ({
+        ...log,
+        actorName: await lookup(AUDIT_ACTOR_NAME_SOURCE, log['actorId']),
+        targetName: await lookup(
+          AUDIT_TARGET_NAME_SOURCE[String(log['targetType'])],
+          log['targetId'],
+        ),
+      })),
+    );
   }
 
   // ── Stores ──────────────────────────────────────────────────────
@@ -157,6 +219,54 @@ export class AdminService {
       after: { commissionRate: dto.rate },
     });
     return { storeId, commissionRate: dto.rate };
+  }
+
+  // 판매 방식 전환(예전 방식 legacy ↔ 회차 판매 round_direct). 공개 회차 API와 회차 주문은 round_direct 가게에서만 동작한다.
+  // 저장값이 없으면 legacy로 읽고(normalizeSalesMode), 같은 값이면 쓰지 않고 그대로 200을 돌려준다(기록도 남기지 않음).
+  // round_direct → legacy는 아직 끝나지 않은 회차(예정·판매 중·마감)가 있으면 409로 막는다. 손님에게서 진행 중 회차가 사라지지 않게 한다.
+  // 회차 확인과 변경을 한 트랜잭션에 넣어, 확인 직후 열린 회차나 다른 관리자의 전환과 엇갈리지 않게 한다.
+  // 치운(archived) 가게도 수수료율처럼 바꿀 수 있다(손님에게는 어차피 숨어 있고, 복구하면 바꾼 방식으로 돌아온다).
+  async setSalesMode(storeId: string, dto: SetSalesModeDto, actorId: string) {
+    const ref = this.firestore.doc(`stores/${storeId}`);
+    const target = dto.salesMode;
+    const { changed, previous } = await this.firestore.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) throw new NotFoundException('스토어를 찾을 수 없습니다.');
+      const stored = snap.data()?.['salesMode'];
+      const current = normalizeSalesMode(stored === 'round_direct' ? 'round_direct' : undefined);
+      if (current === target) return { changed: false, previous: stored ?? null };
+
+      if (current === 'round_direct') {
+        const activeRounds = await tx.get(
+          this.firestore
+            .collection('saleRounds')
+            .where('storeId', '==', storeId)
+            .where('status', 'in', [...SALES_MODE_BLOCKING_ROUND_STATUSES])
+            .limit(1),
+        );
+        if (!activeRounds.empty) {
+          throw new ConflictException(
+            '아직 끝나지 않은 회차(예정·판매 중·마감)가 있어 예전 방식으로 바꿀 수 없습니다. 회차를 완료하거나 취소한 뒤 다시 시도해 주세요.',
+          );
+        }
+      }
+
+      tx.update(ref, { salesMode: target, updatedAt: this.firestore.Timestamp.now() });
+      return { changed: true, previous: stored ?? null };
+    });
+
+    if (changed) {
+      await this.recordAdmin({
+        action: 'admin.store.sales_mode_changed',
+        actorId,
+        targetType: 'store',
+        targetId: storeId,
+        before: { salesMode: previous },
+        after: { salesMode: target },
+        reason: dto.reason ?? null,
+      });
+    }
+    return { storeId, salesMode: target, changed };
   }
 
   // 판매자 "치우기"(아카이브) — 영구 삭제 아님, status='archived' 표시.
@@ -934,8 +1044,10 @@ export class AdminService {
     const {
       updatedAt: _u,
       createdAt: _c,
-      ...fields
+      ...sent
     } = dto as UpsertBannerDto & Record<string, unknown>;
+    // 보내지 않은 칸(undefined)은 빼서 기존 값을 그대로 두고, 기록에도 바꾼 칸만 남겨요.
+    const fields = toFirestoreData(sent);
     const ref = this.firestore.doc('banners/main_hero');
     const previous = ((await ref.get()).data() ?? {}) as Record<string, unknown>;
     await ref.set({ ...fields, updatedAt: this.firestore.Timestamp.now() }, { merge: true });

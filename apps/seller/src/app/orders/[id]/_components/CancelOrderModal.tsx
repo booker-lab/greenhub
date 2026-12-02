@@ -1,6 +1,5 @@
 'use client';
 
-import { Button } from '@greenhub/ui/components/button';
 import {
   Dialog,
   DialogBody,
@@ -9,6 +8,7 @@ import {
   DialogTitle,
 } from '@greenhub/ui/components/dialog';
 import { Textarea } from '@greenhub/ui/components/textarea';
+import { Button } from '../../../../components/Button';
 
 interface CancelOrderModalProps {
   opened: boolean;
@@ -19,7 +19,7 @@ interface CancelOrderModalProps {
   onClose: () => void;
   onConfirm: () => void;
   title?: string;
-  /** 사유 안내 아래에 덧붙일 설명(예: 배송 보류 주문의 환불 범위) */
+  /** 사유 안내 아래에 덧붙일 설명(환불 금액·범위와 되돌릴 수 없음) */
   note?: string;
 }
 
@@ -35,7 +35,7 @@ export function CancelOrderModal({
   actionError,
   onClose,
   onConfirm,
-  title = '강제 취소',
+  title = '주문 취소',
   note,
 }: CancelOrderModalProps) {
   return (
@@ -45,7 +45,7 @@ export function CancelOrderModal({
         if (!open) onClose();
       }}
     >
-      <DialogContent align="top">
+      <DialogContent align="top" className="break-keep [overflow-wrap:anywhere]">
         <DialogHeader>
           <DialogTitle className="leading-[1.55] font-bold">{title}</DialogTitle>
         </DialogHeader>
@@ -53,14 +53,19 @@ export function CancelOrderModal({
           <div className="flex flex-col gap-3">
             <p
               className={TEXT}
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-disabled)' }}
+              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
             >
-              취소 사유를 입력하세요. 소비자에게 알림톡으로 전달됩니다.
+              취소 사유를 적어 주세요. 고객에게 알림톡으로 전해져요.
             </p>
+            {/* 환불 금액·되돌릴 수 없음은 확정 전에 꼭 읽어야 해서 사유 안내보다 진하게 쓴다. */}
             {note && (
               <p
                 className={TEXT}
-                style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
+                style={{
+                  fontSize: 'var(--font-size-sm)',
+                  color: 'var(--color-text)',
+                  fontWeight: 'var(--fw-bold)',
+                }}
               >
                 {note}
               </p>
@@ -92,9 +97,8 @@ export function CancelOrderModal({
               <Button
                 onClick={onConfirm}
                 disabled={actionLoading || cancelReason.trim().length < 5}
-                variant="destructive"
                 className="flex-1"
-                style={{ fontWeight: 'var(--fw-medium)' }}
+                style={{ fontWeight: 'var(--fw-bold)' }}
               >
                 {actionLoading ? '처리 중...' : '취소 확정'}
               </Button>

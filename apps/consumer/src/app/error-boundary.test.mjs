@@ -33,6 +33,9 @@ for (const { fileName, exportName } of boundaries) {
     assert.match(boundarySource, /PUBLIC_BUSINESS_INFO\.phoneHref/);
     assert.match(boundarySource, /PUBLIC_BUSINESS_INFO\.phone\}/);
     assert.doesNotMatch(boundarySource, /010-?4452-?2104/);
+    // 상담 시간은 전화번호와 다른 줄에 "상담 시간 …"으로 쓰고 괄호를 겹치지 않는다(2026-11-21 검수 #1).
+    assert.match(boundarySource, /상담 시간 \{supportHoursMain\}/);
+    assert.doesNotMatch(boundarySource, /\(\{PUBLIC_BUSINESS_INFO\.supportHours\}\)/);
   });
 
   test(`${fileName}: 오류 메시지·스택은 화면에 노출하지 않고 digest만 보여준다`, () => {
@@ -49,7 +52,7 @@ test('global-error.tsx: root layout을 대신하므로 html과 body를 직접 �
   const globalErrorSource = source('global-error.tsx');
   assert.match(globalErrorSource, /<html lang="ko">/);
   assert.match(globalErrorSource, /<body[\s>]/);
-  // root layout·Providers가 없는 상태라 Mantine·next/link에 기대지 않는다
+  // root layout·Providers가 없는 상태라 UI 라이브러리·next/link에 기대지 않는다
   assert.doesNotMatch(globalErrorSource, /@mantine\/core/);
   assert.doesNotMatch(globalErrorSource, /next\/link/);
 });
@@ -58,7 +61,7 @@ test('error.tsx: not-found 화면과 같은 디자인 토큰을 쓴다', () => {
   const errorSource = source('error.tsx');
   for (const token of [
     'var(--color-surface-muted)',
-    'var(--color-primary)',
+    'var(--primary)',
     'var(--touch-target)',
     'var(--font-size-lg)',
   ]) {

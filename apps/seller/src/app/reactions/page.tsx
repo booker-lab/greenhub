@@ -24,9 +24,9 @@ const TABS: Array<{ value: Tab; label: string; feature: Parameters<typeof isFeat
 ];
 
 // ① 외형 유지(UI 교체 P4): Mantine Container size sm(최대 720px, 좌우 16px)·Stack(gap sm = 12px)·
-// Paper(radius lg = 16px, shadow xs, p md)·Group·Text(p, 여백 0; size sm = 15px·1.45, 기본 16px·1.55)와 같은 값.
+// Paper(radius lg = 16px, p md; 그림자는 ② D2로 걷음)·Group·Text(p, 여백 0; size sm = 15px·1.45, 기본 16px·1.55)와 같은 값.
 const TEXT = 'm-0 p-0';
-const PAPER = 'block rounded-[16px] bg-white p-4 shadow-mantine-xs';
+const PAPER = 'block rounded-[16px] bg-card p-4';
 
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
@@ -98,10 +98,11 @@ export default function ReactionsPage() {
   return (
     <PageShell>
       <PageHeader title="고객 반응" />
-      <div className="mx-auto max-w-[720px] px-4 py-4">
+      <div className="mx-auto max-w-[720px] px-4 py-4 break-keep [overflow-wrap:anywhere]">
         <div className="flex flex-col gap-3">
           {tabs.length > 1 && (
             <SegmentedTabs<Tab>
+              variant="underline"
               value={tab}
               onChange={setTab}
               tabs={tabs.map(({ value, label }) => ({ key: value, label }))}
@@ -159,10 +160,8 @@ export default function ReactionsPage() {
                       <p className={`${TEXT} text-base font-bold`}>
                         {item.productName ?? '삭제된 상품'}
                       </p>
-                      <p
-                        className={`${TEXT} text-base font-extrabold`}
-                        style={{ color: 'var(--color-primary-dark)' }}
-                      >
+                      {/* 인원은 정보라 초록 대신 검정 굵은 글자다(초록은 누르는 곳에만). */}
+                      <p className={`${TEXT} shrink-0 text-base font-extrabold tabular-nums`}>
                         {item.count}명
                       </p>
                     </div>

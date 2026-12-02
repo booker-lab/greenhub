@@ -11,8 +11,10 @@ export const metadata: Metadata = {
 
 const EFFECTIVE_DATE = '2026년 11월 1일';
 
+// 섹션 제목 18/800(design-standard.md §3). 화면 제목(22/800)보다 한 단계 작다. 보관본(/terms/<시행일>)은 당시 모양 그대로 둔다.
 const headingStyle = {
-  fontSize: 'var(--font-size-xl)',
+  fontSize: 'var(--font-size-lg)',
+  fontWeight: 'var(--fw-extrabold)',
   letterSpacing: '-0.02em',
   lineHeight: 1.4,
   margin: '0 0 12px',
@@ -23,10 +25,19 @@ const listStyle = {
   paddingLeft: 22,
 } as const;
 
-function Section({ children, title }: { children: ReactNode; title: string }) {
+// 다른 화면에서 /terms#<id>로 바로 여는 조에만 id를 단다. 도착한 제목이 화면 맨 위에 붙거나
+// 홈 화면 앱의 상태 표시줄에 가리지 않게 본문 위쪽 여백(24px)만큼 띄운다.
+const anchoredHeadingStyle = {
+  ...headingStyle,
+  scrollMarginTop: 'calc(24px + env(safe-area-inset-top))',
+} as const;
+
+function Section({ children, id, title }: { children: ReactNode; id?: string; title: string }) {
   return (
     <section style={{ marginTop: 34 }}>
-      <h2 style={headingStyle}>{title}</h2>
+      <h2 id={id} style={id ? anchoredHeadingStyle : headingStyle}>
+        {title}
+      </h2>
       {children}
     </section>
   );
@@ -77,6 +88,10 @@ export default function TermsPage() {
           이번 개정은 결제 확인이 늦어 주문을 접수하지 못한 경우의 환불(제7조)을 추가로 알립니다.
           이번 개정 전 공개본의 시행일은 2026년 8월 30일이고, 그 전 공개본의 시행일은 2026년 8월
           19일입니다.
+        </p>
+        <p>
+          이전 약관은 <a href="/terms/2026-08-30">2026년 8월 30일 시행</a>,{' '}
+          <a href="/terms/2026-08-19">2026년 8월 19일 시행</a> 이용약관에서 확인할 수 있습니다.
         </p>
       </Section>
 
@@ -130,7 +145,7 @@ export default function TermsPage() {
         </p>
       </Section>
 
-      <Section title="제8조 소비자 취소와 환급">
+      <Section id="refund" title="제8조 소비자 취소와 환급">
         <p>
           소비자는 자신의 회차 주문을 해당 회차의 주문 마감 전이고 시스템이 허용하는 주문 상태일
           때 취소할 수 있습니다. 회차 마감 후, 배송이 진행된 후 또는 그 밖에 화면과 관계 법령이

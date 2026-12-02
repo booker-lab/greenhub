@@ -3,8 +3,14 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
+import {
+  CUSTOMER_FAULT_CLOSURE_ENABLED_ENV,
+  isLegalGatedFeatureEnabled,
+} from '../config/runtime-config';
 import { FirestoreService } from '../firestore/firestore.service';
 import { StorageService } from '../firestore/storage.service';
 import {
@@ -56,6 +62,8 @@ export class OrdersQueryService {
     private readonly firestore: FirestoreService,
     private readonly storage?: StorageService,
     private readonly driverScope: DriverOrderScopeService = new DriverOrderScopeService(firestore),
+    // 설정이 없으면(테스트에서 직접 만든 서비스 등) 고객 사유 종결 기능이 꺼진 것으로 본다.
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   async getOrder(storeId: string, orderId: string, requesterInput: OrderRequesterInput) {
@@ -94,6 +102,7 @@ export class OrdersQueryService {
       'DELIVERY_HELD',
       'CANCELLED',
       'REVIEWED',
+      'CLOSED_UNDELIVERED',
     ];
     const VALID_SALE_TYPES = ['normal', 'group'];
 
@@ -249,13 +258,23 @@ export class OrdersQueryService {
       const withPayment = await this.withRedeliveryPayment({ id: orderId, ...order });
       return projectDriverOrder(withPayment, requester.sub, 'detail');
     }
-    return this.withReadModel(orderId, order, requester);
+    const detail = await this.withReadModel(orderId, order, requester);
+    // 고객 사유 종결 기능 스위치. 손님 화면은 이 값이 true일 때만 종결 전 경고를 보인다(없으면 꺼짐).
+    const customerFaultClosureEnabled = isLegalGatedFeatureEnabled(
+      this.config,
+      CUSTOMER_FAULT_CLOSURE_ENABLED_ENV,
+    );
+    return requester.role === 'admin'
+      ? { ...detail, customerFaultClosureEnabled }
+      : { ...withoutInternalClosureFields(detail), customerFaultClosureEnabled };
   }
 
   async getMyOrders(requesterId: string) {
     const snap = await this.firestore.collection('orders').where('userId', '==', requesterId).get();
     return Promise.all(
-      snap.docs.map((d: any) => this.withRedeliveryPayment({ id: d.id, ...d.data() })),
+      snap.docs.map(async (d: any) =>
+        withoutInternalClosureFields(await this.withRedeliveryPayment({ id: d.id, ...d.data() })),
+      ),
     );
   }
 
@@ -406,4 +425,15 @@ export class OrdersQueryService {
     });
     return { ...privatePhotoOrder, deliveryPhotoUrl: signed.url };
   }
+}
+
+/**
+ * 손님 응답에서 고객 사유 종결의 내부 기록(판매자 연락 메모·처리자)을 뺀다.
+ * 종결 사유·보류 시각·재배송비·종결 시각만 남긴다.
+ */
+function withoutInternalClosureFields<T extends Record<string, any>>(order: T): T {
+  const closure = order['customerFaultClosure'];
+  if (!closure || typeof closure !== 'object') return order;
+  const { memo: _memo, actorId: _actorId, actorRole: _actorRole, ...visible } = closure;
+  return { ...order, customerFaultClosure: visible };
 }

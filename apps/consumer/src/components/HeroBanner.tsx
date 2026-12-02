@@ -1,5 +1,4 @@
 import Link from 'next/link';
-import { Box } from '@mantine/core';
 import ResilientImage from '@/components/ResilientImage';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 
@@ -40,25 +39,27 @@ export default async function HeroBanner() {
 
   return (
     // 글자와 사진을 나란히 놓는다. 사진을 글자 밑에 깔면 좁은 화면에서 제목·버튼이 사진 위로 겹친다.
-    <Box
-      mb="lg"
+    // ① 외형 유지(UI 교체 P5): Mantine Box(div, 아래 lg 20)와 같은 값.
+    // 면 색은 놓이는 자리가 --home-banner-surface로 바꿀 수 있다(회차 홈은 타일 아래 연회색, HomeProductList).
+    <div
+      className="mb-5"
       style={{
         display: 'flex',
         borderRadius: 'var(--radius)',
         overflow: 'hidden',
-        backgroundColor: 'var(--color-primary-surface)',
+        backgroundColor: 'var(--home-banner-surface, var(--color-primary-surface))',
         minHeight: 200,
       }}
     >
-      <Box style={{ flex: '1 1 0', minWidth: 0, padding: '24px 16px 24px 20px' }}>
+      <div style={{ flex: '1 1 0', minWidth: 0, padding: '24px 16px 24px 20px' }}>
         {banner.tagText && (
           <span
             style={{
               display: 'inline-block',
               fontSize: 'var(--font-size-sm)',
-              fontWeight: 'var(--fw-medium)',
+              fontWeight: 'var(--fw-bold)',
               color: 'var(--color-text-secondary)',
-              backgroundColor: 'rgba(255,255,255,0.7)',
+              backgroundColor: 'color-mix(in srgb, var(--background) 70%, transparent)',
               padding: '2px 10px',
               borderRadius: 'var(--radius-full)',
               marginBottom: 8,
@@ -108,8 +109,8 @@ export default async function HeroBanner() {
                 minHeight: 'var(--touch-target)',
                 padding: '0 20px',
                 borderRadius: 'var(--radius-full)',
-                backgroundColor: 'var(--color-primary)',
-                color: 'var(--color-bg)',
+                backgroundColor: 'var(--primary)',
+                color: 'var(--primary-foreground)',
                 fontSize: 'var(--font-size-sm)',
                 fontWeight: 'var(--fw-bold)',
                 textDecoration: 'none',
@@ -139,7 +140,7 @@ export default async function HeroBanner() {
             </Link>
           )}
         </div>
-      </Box>
+      </div>
 
       {banner.imageUrl && (
         <div style={{ position: 'relative', flex: '0 0 40%' }}>
@@ -153,6 +154,6 @@ export default async function HeroBanner() {
           />
         </div>
       )}
-    </Box>
+    </div>
   );
 }

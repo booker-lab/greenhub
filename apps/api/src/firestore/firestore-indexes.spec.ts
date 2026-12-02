@@ -105,6 +105,22 @@ const QUERY_CONTRACTS: QueryContract[] = [
     ],
   },
   {
+    id: 'pending-order-charges-by-created-at',
+    sourceFile: 'apps/api/src/payments/order-charge-payment.service.ts',
+    sourcePatterns: [
+      'private async runReconcilePendingCharges()',
+      ".collection('orderCharges')",
+      ".where('status', '==', 'PENDING')",
+      ".where('createdAt', '<'",
+    ],
+    collectionGroup: 'orderCharges',
+    queryScope: 'COLLECTION',
+    fields: [
+      { fieldPath: 'status', order: 'ASCENDING' },
+      { fieldPath: 'createdAt', order: 'ASCENDING' },
+    ],
+  },
+  {
     id: 'daily-caps-by-store-date',
     sourceFile: 'apps/api/src/products/products.service.ts',
     sourcePatterns: [
@@ -238,6 +254,25 @@ const QUERY_CONTRACTS: QueryContract[] = [
     fields: [
       { fieldPath: 'isProcessed', order: 'ASCENDING' },
       { fieldPath: 'recruitDeadline', order: 'ASCENDING' },
+    ],
+  },
+  {
+    // 기사 오늘 완료 수: 본인 배정 완료 계열 주문 중 오늘(서울) 바뀐 것만 읽는다.
+    id: 'driver-completed-orders-by-updated-at',
+    sourceFile: 'apps/api/src/driver/driver.service.ts',
+    sourcePatterns: [
+      'async getSummary(driverId: string)',
+      ".collection('orders')",
+      ".where('status', 'in', [...DRIVER_COMPLETED_ORDER_STATUSES])",
+      ".where('driverId', '==', driverId)",
+      ".where('updatedAt', '>=', this.firestore.Timestamp.fromDate(start))",
+    ],
+    collectionGroup: 'orders',
+    queryScope: 'COLLECTION',
+    fields: [
+      { fieldPath: 'status', order: 'ASCENDING' },
+      { fieldPath: 'driverId', order: 'ASCENDING' },
+      { fieldPath: 'updatedAt', order: 'ASCENDING' },
     ],
   },
   {
