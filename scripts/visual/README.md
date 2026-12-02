@@ -57,7 +57,7 @@ node scripts/visual/start.mjs driver --prod      # 운영 빌드(next build && n
   - Playwright `ignoreHTTPSErrors`는 쓰지 않는다. 서비스워커(PWA)가 대신 보내는 요청에는 걸리지 않아, 서비스워커가 붙은 화면에서 주문 조회가 TLS 오류로 실패한 채 찍혔다.
   - `127.0.0.2`는 Linux·Windows에서는 바로 쓰인다. macOS는 `sudo ifconfig lo0 alias 127.0.0.2`가 필요하다.
 - **서비스워커**: 운영과 같게 막지 않는다(막으면 앱의 등록 스크립트가 `navigator.serviceWorker`가 없어 오류를 낸다).
-- **셀러 Firestore 화면**: 셀러 앱은 `NODE_ENV=production`에서 로컬 Firebase 런타임(에뮬레이터)을 거절한다(`apps/seller/src/lib/firebase.ts`). 그래서 `--prod`에서는 에뮬레이터를 띄우지 않고, `firestore: true` 화면(홈·준비·회차 상세·새 회차·상품 목록·회차 취소 모달)은 정상 판정에서 빠진다(문제: "Firestore 에뮬레이터 없음"). 이 화면들은 dev 촬영으로 비교한다.
+- **셀러 Firestore 화면**: 셀러 앱은 `NODE_ENV=production`에서 로컬 Firebase 런타임(에뮬레이터)을 거절한다(`apps/seller/src/lib/firebase.ts`). 그래서 `--prod`에서는 에뮬레이터를 띄우지 않고, `firestore: true` 화면(홈·준비·상품 목록·새 회차, 회차 상세 상태별, 회차 취소·마감 모달)은 정상 판정에서 빠진다(문제: "Firestore 에뮬레이터 없음"). 이 화면들은 dev 촬영으로 비교한다.
 - 빌드 기록은 `next-build.log`, 서버 기록은 `next-start.log`. 빌드 산출물(`.next`)과 빌드가 고치는 파일(`next-env.d.ts`·앱 `AGENTS.md`, 셀러는 저장소에 들어 있는 `public/sw.js`도 다시 만든다)은 커밋하지 않는다. 끝나면 `git checkout apps/seller/public/sw.js`로 되돌린다.
 - **하네스 전용 로그인 화면**: 이메일 로그인 칸은 `E2E_TEST=true`일 때만 있어 운영 빌드에는 없다. 그 칸을 쓰는 `devLogin: true` 화면(소비자 `login-error`)은 `--prod`에서 steps를 건너뛰고 정상 판정에서 빠진다(문제: "하네스 전용 이메일 로그인 칸 없음"). 이 화면은 dev 촬영으로 비교한다.
 - 실측(2026-10-30, 같은 커밋 두 번): 기사 36장·소비자 66장·셀러 108장(Firestore 21장 제외) 정상 판정 통과. 비교 결과는 `docs/specs/frontend/ui-stack-migration-plan.md` P0.5에 적었다.
