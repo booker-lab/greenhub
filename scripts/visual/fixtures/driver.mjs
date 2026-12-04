@@ -164,11 +164,14 @@ const PICKUP_ORDERS = [
   ...ORDERS.map((o) =>
     o.status === 'PREPARING' ? { ...o, assignedToMe: true, ...PICKUP_STORE } : o,
   ),
+  // 맡을 수 있는(배정 전) 주문은 API처럼 받는 분 이름·기본 주소 없이 동 단위 지역만 싣는다(2026-12-02 사용자 결정).
   driverOrder('order-prep-3', {
     status: 'PREPARING',
-    buyerName: '조목단',
-    address: '경기도 이천시 관고동 이천로 1 행복아파트 201동 1502호',
-    deliveryAddress: { address: '경기도 이천시 관고동 이천로 1 행복아파트' },
+    buyerName: undefined,
+    address: '경기도 이천시 관고동',
+    deliveryAddress: undefined,
+    lat: undefined,
+    lng: undefined,
     productName: '서양란 호접 2대',
     quantity: 3,
     preparedAt: '2026-10-05T21:20:00.000Z',

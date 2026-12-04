@@ -18,13 +18,16 @@ import {
 // 회차 상품 도감 타일(design-direction.md §4.1, §8 D1). 홈·상품 탭이 함께 쓴다.
 // - 연회색 단색 타일 위 4:5 사진, 타일 밖 아래에 이름 → 가격(+ 남은 수량) → 도감 라벨.
 // - 7개마다(index % 7 === 0) 한 상품을 2칸 크기로 키운다. 높이는 한 행이라 사진은 8:5다(2칸 폭 × 5/8 = 1칸 폭 × 5/4).
+//   마지막 타일이 한 줄에 혼자 남아 옆 칸이 비면 그 타일도 2칸으로 키운다(2026-12-02 사용자 결정 "추천안대로").
 // - 타일마다 붙던 도착·판매 예정·판매 종료 태그는 없다. 품절과 열린 회차 안의 판매 종료 상품은 그리드에서 빼
 //   그리드 아래 한 줄 목록으로 모은다. 지난 회차는 회차 전체가 끝난 기록이라 그대로 그리드에 둔다.
 
 const FEATURE_EVERY = 7;
 
-export function isFeatureTile(index: number) {
-  return index % FEATURE_EVERY === 0;
+export function isFeatureTile(index: number, total?: number) {
+  if (index % FEATURE_EVERY === 0) return true;
+  // 대표 타일 뒤 1칸 타일이 홀수 개로 끝나면 마지막 타일이 혼자 남는다.
+  return total !== undefined && index === total - 1 && (index % FEATURE_EVERY) % 2 === 1;
 }
 
 /** 그리드에서 빼서 아래 한 줄로 모을 상품의 표시 이름. 그리드에 둘 상품이면 null. */
@@ -321,7 +324,7 @@ export default function RoundTileGrid({
               item={item}
               round={round}
               isPast={isPast}
-              feature={isFeatureTile(index)}
+              feature={isFeatureTile(index, gridItems.length)}
               ariaLabel={tileLabel?.(item)}
               onQuickAdd={onQuickAdd}
             />

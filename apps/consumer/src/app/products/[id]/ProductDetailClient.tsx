@@ -505,13 +505,16 @@ function RoundDirectProductDetail({
           <div
             className="mt-3 p-3"
             role="alert"
+            // 홈의 지난 정보 안내와 같은 연회색 면 + 검정 굵은 첫 줄이다(초록은 행동에만, 2026-12-02).
             style={{
-              background: 'var(--color-primary-surface)',
+              background: 'var(--color-surface-muted)',
               borderRadius: 'var(--radius)',
-              border: 'var(--border)',
             }}
           >
-            <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+            <p
+              className="m-0 text-sm"
+              style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-text)' }}
+            >
               {saleRounds.error ?? saleRoundsErrorMessage(null)}
             </p>
             <p className="m-0 mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
