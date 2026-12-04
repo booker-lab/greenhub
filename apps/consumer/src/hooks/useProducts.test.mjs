@@ -431,6 +431,18 @@ test('search 화면은 상품 조회 실패에 실제 동작하는 retry를 제�
   assert.match(searchSource, /다시 시도/);
 });
 
+test('search 화면은 h1이 있고, 결과 없음은 조회 실패와 겹치지 않으며 다음 행동 버튼을 늘 둔다', () => {
+  assert.match(searchSource, /<h1 className="sr-only">상품 검색<\/h1>/);
+  assert.match(searchSource, /!loading && !error && hasQuery && filtered\.length === 0/);
+  assert.match(searchSource, /에 맞는 상품이 없어요\./);
+  assert.doesNotMatch(searchSource, /검색 결과가 없습니다/);
+  // 상품 요청 상자(product-request 토글) 밖에 둔다: 토글이 꺼져도 둘러보기 버튼은 있다.
+  const browse = searchSource.indexOf('<ButtonLink render={<Link href="/category" />}');
+  const request = searchSource.indexOf("isFeatureOn('product-request') && (");
+  assert.ok(browse > 0 && request > browse);
+  assert.match(searchSource, /<ButtonLabel>상품 둘러보기<\/ButtonLabel>/);
+});
+
 test('category 화면은 scope 조회 실패에 실제 동작하는 retry를 제공한다', () => {
   assert.match(
     categorySource,

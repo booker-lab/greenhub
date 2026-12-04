@@ -2,10 +2,11 @@
 
 import { InputSection, inputClassName } from '@greenhub/ui/components/input';
 import { cn } from '@greenhub/ui/lib/utils';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Search, SearchX } from 'lucide-react';
-import { Button } from '@/components/Button';
+import { Button, ButtonLabel, ButtonLink } from '@/components/Button';
 import ProductRequestBox from '@/components/benchmark/ProductRequestBox';
 import EmptyStateIcon from '@/components/EmptyStateIcon';
 import ProductCard from '@/components/ProductCard';
@@ -99,6 +100,8 @@ function SearchView({ urlQuery }: { urlQuery: string }) {
 
   return (
     <div className="mx-auto max-w-[720px] px-4 pb-24">
+      {/* 화면 제목: 보이는 제목 자리는 검색창이 대신하므로 화면 읽기용으로만 둔다(다른 화면처럼 h1 하나). */}
+      <h1 className="sr-only">상품 검색</h1>
       {/* 검색창 */}
       <div
         className="px-4 pt-5 pb-3"
@@ -172,15 +175,23 @@ function SearchView({ urlQuery }: { urlQuery: string }) {
           </div>
         )}
 
-        {!loading && hasQuery && filtered.length === 0 && (
+        {/* 조회 실패 중에는 결과 없음을 함께 쓰지 않는다(위 오류 안내와 "다시 시도"만 보인다). */}
+        {!loading && !error && hasQuery && filtered.length === 0 && (
           <div className={EMPTY_STACK}>
             <EmptyStateIcon icon={SearchX} />
-            <p className={TEXT} style={DISABLED_TEXT_STYLE}>
+            <p className={`${TEXT} text-center`} style={DISABLED_TEXT_STYLE}>
               <span className={TEXT} style={QUERY_STYLE}>
                 "{query}"
               </span>
-              에 대한 검색 결과가 없습니다.
+              에 맞는 상품이 없어요.
+              <br />
+              다른 이름으로 찾아보거나 전체 상품을 둘러보세요.
             </p>
+            {/* 다음 행동: 기능 토글과 관계없이 늘 하나는 있다(상품 요청 상자는 product-request가 켜진 가게만).
+                흰 면·검정 글자 외곽선(design-standard §4): 상품 요청 상자의 초록 보내기 버튼과 겹치지 않는다. */}
+            <ButtonLink render={<Link href="/category" />} size="md" variant="plain">
+              <ButtonLabel>상품 둘러보기</ButtonLabel>
+            </ButtonLink>
             {isFeatureOn('product-request') && (
               <div className="mt-4 w-full">
                 <ProductRequestBox
