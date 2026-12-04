@@ -90,7 +90,7 @@ test('서버 오류는 이 화면이 만든 한국어 문구를, 알 수 없는 
     settingsErrorMessage(new Error('현재 마케팅 동의 상태를 불러오지 못했습니다.'), '기본'),
     '현재 마케팅 동의 상태를 불러오지 못했습니다.',
   );
-  assert.equal(settingsErrorMessage(null, '마케팅 동의 철회에 실패했습니다.'), '마케팅 동의 철회에 실패했습니다.');
+  assert.equal(settingsErrorMessage(null, '마케팅 동의를 철회하지 못했어요. 잠시 후 다시 시도해 주세요.'), '마케팅 동의를 철회하지 못했어요. 잠시 후 다시 시도해 주세요.');
   assert.equal(settingsErrorMessage(undefined, '현재 상태를 확인할 수 없습니다.'), '현재 상태를 확인할 수 없습니다.');
 });
 
@@ -174,7 +174,7 @@ test('철회 성공 응답의 두 채널 boolean과 요청 채널 false를 모�
 
     await assert.rejects(
       withdrawMarketingPreference('alimtalk', 'access-token', request),
-      /응답을 확인할 수 없습니다/,
+      /결과를 확인하지 못했어요/,
     );
   }
 });

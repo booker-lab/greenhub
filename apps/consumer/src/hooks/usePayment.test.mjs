@@ -1086,7 +1086,7 @@ test('결제 설정·연결 실패·주문 응답 손상은 원문 대신 해요
     await result.requestPayment();
     assert.equal(fetchCount, 0);
     assert.ok(noticeMessages(stateChanges).includes('지금은 결제를 시작할 수 없어요. 잠시 후 다시 시도해 주세요.'));
-    assert.ok(!noticeMessages(stateChanges).includes('결제 설정을 확인할 수 없습니다.'));
+    assert.ok(!noticeMessages(stateChanges).includes('결제 설정을 확인할 수 없어요.'));
   } finally {
     if (savedStoreId === undefined) delete process.env.NEXT_PUBLIC_PORTONE_STORE_ID;
     else process.env.NEXT_PUBLIC_PORTONE_STORE_ID = savedStoreId;

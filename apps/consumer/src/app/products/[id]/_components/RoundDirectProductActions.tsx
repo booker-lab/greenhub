@@ -133,7 +133,7 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
     try {
       sessionStorage.setItem('checkout_cart', JSON.stringify([checkoutItem]));
     } catch {
-      setCartError('결제 정보를 저장하지 못했습니다. 브라우저 저장소 설정을 확인해 주세요.');
+      setCartError('결제 정보를 저장하지 못했어요. 브라우저 저장소 설정을 확인해 주세요.');
       return;
     }
 
