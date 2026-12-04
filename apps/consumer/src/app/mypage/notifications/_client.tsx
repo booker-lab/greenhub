@@ -324,7 +324,7 @@ export default function NotificationsClient() {
             className={TEXT}
             style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
           >
-            알림 내역이 없습니다.
+            알림 내역이 없어요.
           </p>
         </div>
       )}
@@ -345,7 +345,7 @@ export default function NotificationsClient() {
                     {error}
                   </p>
                   <p className={`${TEXT} mt-1`} style={SMALL_TEXT_STYLE}>
-                    이전 목록을 표시합니다.
+                    이전 목록을 보여 드려요.
                   </p>
                 </AlertDescription>
               </Alert>

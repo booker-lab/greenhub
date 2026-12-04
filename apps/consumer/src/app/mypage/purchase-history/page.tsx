@@ -98,7 +98,7 @@ function PurchaseHistoryContent() {
             className={TEXT}
             style={{ color: 'var(--color-danger)', fontSize: 'var(--font-size-sm)' }}
           >
-            주문 내역을 불러오지 못했습니다.
+            주문 내역을 불러오지 못했어요.
           </p>
           <Button variant="plain" size="xs" className="font-bold" onClick={refetch}>
             다시 시도

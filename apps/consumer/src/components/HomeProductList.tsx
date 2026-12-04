@@ -149,7 +149,7 @@ function RoundItems({
     return (
       <div className={`${CENTER_STACK} py-8`}>
         <p className={TEXT_SM} style={DISABLED_COLOR}>
-          공개된 회차 상품이 없습니다.
+          공개된 회차 상품이 없어요.
         </p>
       </div>
     );
@@ -335,8 +335,8 @@ function RoundDirectHome({
           <div className={`${CENTER_STACK} py-10`}>
             <p className={TEXT_SM} style={DISABLED_COLOR}>
               {isEmpty
-                ? '준비된 판매 회차가 없습니다.'
-                : '현재 판매 중이거나 예정된 회차가 없습니다.'}
+                ? '준비된 판매 회차가 없어요.'
+                : '지금 판매 중이거나 예정된 회차가 없어요.'}
             </p>
           </div>
         )}
@@ -359,7 +359,7 @@ function RoundDirectHome({
         {pastRounds.length === 0 ? (
           <div className={`${CENTER_STACK} py-8`}>
             <p className={TEXT_SM} style={DISABLED_COLOR}>
-              아직 지난 회차가 없습니다.
+              아직 지난 회차가 없어요.
             </p>
           </div>
         ) : (
@@ -515,7 +515,7 @@ function LegacyHomeProductList({
           <div className={`${CENTER_STACK} py-12`}>
             <span style={{ fontSize: 'var(--font-size-xl)' }}>🌱</span>
             <p className={TEXT_SM} style={DISABLED_COLOR}>
-              등록된 상품이 없습니다.
+              등록된 상품이 없어요.
             </p>
           </div>
         )}

@@ -447,7 +447,7 @@ test('client retry는 실제 fetch lifecycle에 연결되고 상태 우선순위
   assert.match(clientSource, /!loading && error && notifications\.length === 0/);
   assert.match(clientSource, /!loading && !error && notifications\.length === 0/);
   assert.match(clientSource, /loading && notifications\.length === 0/);
-  assert.match(clientSource, /이전 목록을 표시합니다/);
+  assert.match(clientSource, /이전 목록을 보여 드려요/);
   // 같은 실패를 두 번 안내하지 않는다: 고정 실패 문장 없이 훅의 고객 문구만 쓴다.
   assert.doesNotMatch(clientSource, /최신 알림을 불러오지 못했습니다/);
   assert.doesNotMatch(clientSource, /다시 조회/);

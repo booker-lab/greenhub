@@ -34,7 +34,7 @@ export function readPortonePaymentConfiguration(
   const channelKey = readChannelKey(paymentMethod);
 
   if (!isNonEmptyString(portoneStoreId) || !isNonEmptyString(channelKey)) {
-    throw new Error('결제 설정을 확인할 수 없습니다.');
+    throw new Error('결제 설정을 확인할 수 없어요.');
   }
 
   return { portoneStoreId, channelKey, paymentMethod };

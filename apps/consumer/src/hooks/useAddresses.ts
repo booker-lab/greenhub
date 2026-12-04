@@ -84,7 +84,7 @@ export function useAddresses(): UseAddressesResult {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify(data),
       });
-      if (!res.ok) throw new Error('배송지 추가에 실패했습니다.');
+      if (!res.ok) throw new Error('배송지를 추가하지 못했어요. 잠시 후 다시 시도해 주세요.');
       setTick((t) => t + 1);
     },
     [token],
@@ -97,7 +97,7 @@ export function useAddresses(): UseAddressesResult {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify(data),
       });
-      if (!res.ok) throw new Error('배송지 수정에 실패했습니다.');
+      if (!res.ok) throw new Error('배송지를 수정하지 못했어요. 잠시 후 다시 시도해 주세요.');
       setTick((t) => t + 1);
     },
     [token],
@@ -109,7 +109,7 @@ export function useAddresses(): UseAddressesResult {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (!res.ok) throw new Error('배송지 삭제에 실패했습니다.');
+      if (!res.ok) throw new Error('배송지를 삭제하지 못했어요. 잠시 후 다시 시도해 주세요.');
       setTick((t) => t + 1);
     },
     [token],
@@ -121,7 +121,7 @@ export function useAddresses(): UseAddressesResult {
         method: 'PATCH',
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (!res.ok) throw new Error('기본 배송지 설정에 실패했습니다.');
+      if (!res.ok) throw new Error('기본 배송지로 바꾸지 못했어요. 잠시 후 다시 시도해 주세요.');
       setTick((t) => t + 1);
     },
     [token],
