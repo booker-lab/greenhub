@@ -463,3 +463,15 @@ test('배송지 화면은 조회 실패를 한 번만 안내하고 다시 받는
   assert.doesNotMatch(clientSource, /다시 조회/);
   assert.doesNotMatch(clientSource, /배송지 정보를 불러오지 못했습니다/);
 });
+
+test('배송지 빈 화면은 머리 그림과 해요체 안내를 두고, 카드의 우편번호에는 이름표가 있다', async () => {
+  const clientSource = await readFile(
+    new URL('../app/mypage/addresses/_client.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(clientSource, /<EmptyStateIcon icon=\{MapPin\} \/>/);
+  assert.match(clientSource, /등록된 배송지가 없어요/);
+  assert.match(clientSource, /배송지를 저장해 두면 결제할 때 주소가 미리 채워져요\./);
+  assert.doesNotMatch(clientSource, /등록된 배송지가 없습니다/);
+  assert.match(clientSource, /우편번호 \{addr\.zipCode\}/);
+});

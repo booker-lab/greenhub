@@ -16,11 +16,13 @@ import {
 import { FieldLabel } from '@greenhub/ui/components/field';
 import { Input } from '@greenhub/ui/components/input';
 import { cn } from '@greenhub/ui/lib/utils';
+import { MapPin } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useId, useState } from 'react';
 import { Button as UiButton } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import EmptyStateIcon from '@/components/EmptyStateIcon';
 import { LoadingButton } from '@/components/LoadingButton';
 import type { AddressFormData } from '@/hooks/useAddresses';
 import { useAddresses } from '@/hooks/useAddresses';
@@ -89,7 +91,8 @@ function AddressCard({
             className={`${TEXT} mt-0.5`}
             style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
           >
-            {addr.zipCode}
+            {/* 숫자만 두면 무엇인지 알기 어려워 이름표를 붙인다. */}
+            우편번호 {addr.zipCode}
           </p>
         </div>
       </div>
@@ -383,9 +386,22 @@ export default function AddressesClient() {
           불러오는 중...
         </p>
       ) : error && addresses.length === 0 ? null : addresses.length === 0 ? (
-        <p className={`${TEXT} py-12 text-center`} style={DISABLED_TEXT_STYLE}>
-          등록된 배송지가 없습니다.
-        </p>
+        // 빈 상태: 알림·검색 화면과 같은 머리 그림 + 해요체. 다음 행동은 바로 아래 "+ 배송지 추가" 버튼이다.
+        // 결제 화면은 기본 배송지(없으면 첫 배송지)를 미리 채운다(lib/checkout-prefill.ts).
+        <div className="flex flex-col items-center justify-start gap-2 px-5 pt-10 pb-8">
+          <div className="mb-2">
+            <EmptyStateIcon icon={MapPin} />
+          </div>
+          <p
+            className={`${TEXT} text-center`}
+            style={{ color: 'var(--color-text)', fontWeight: 'var(--fw-bold)' }}
+          >
+            등록된 배송지가 없어요
+          </p>
+          <p className={`${TEXT} text-center`} style={DISABLED_TEXT_STYLE}>
+            배송지를 저장해 두면 결제할 때 주소가 미리 채워져요.
+          </p>
+        </div>
       ) : (
         <div className="mb-5 flex flex-col items-stretch justify-start gap-3">
           {addresses.map((addr) => (
