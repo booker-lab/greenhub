@@ -137,7 +137,7 @@ function AddressFormModal({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!form.label.trim() || !form.address.trim() || !form.zipCode.trim()) {
-      setFieldError('이름, 주소, 우편번호는 필수입니다.');
+      setFieldError('이름, 주소, 우편번호를 입력해 주세요.');
       return;
     }
     setSaving(true);
@@ -146,7 +146,7 @@ function AddressFormModal({
       await onSave(form);
       onClose();
     } catch (e: unknown) {
-      setFieldError(e instanceof Error ? e.message : '저장 중 오류가 발생했습니다.');
+      setFieldError(e instanceof Error ? e.message : '저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
       setSaving(false);
     }
   }
@@ -312,7 +312,7 @@ export default function AddressesClient() {
     try {
       await deleteAddress(addr.id);
     } catch (e: unknown) {
-      setActionError(e instanceof Error ? e.message : '삭제 중 오류가 발생했습니다.');
+      setActionError(e instanceof Error ? e.message : '삭제하지 못했어요. 잠시 후 다시 시도해 주세요.');
     } finally {
       setDeleteDialog({ state: 'closed' });
     }
@@ -323,7 +323,7 @@ export default function AddressesClient() {
     try {
       await setDefaultAddress(id);
     } catch (e: unknown) {
-      setActionError(e instanceof Error ? e.message : '오류가 발생했습니다.');
+      setActionError(e instanceof Error ? e.message : '기본 배송지로 바꾸지 못했어요. 잠시 후 다시 시도해 주세요.');
     }
   }
 

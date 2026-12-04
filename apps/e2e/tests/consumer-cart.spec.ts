@@ -30,7 +30,7 @@ test.describe('Consumer — 장바구니 (비인증)', () => {
     await page.waitForLoadState('networkidle')
     if (features.isOn('guest-cart')) {
       await expect(page).toHaveURL(/\/cart$/)
-      await expect(page.getByText('장바구니가 비어있습니다.')).toBeVisible()
+      await expect(page.getByText('장바구니가 비어 있어요.')).toBeVisible()
       await expect(page.getByRole('link', { name: '쇼핑하러 가기' })).toBeVisible()
     } else {
       await expect(page).toHaveURL(/\/login\?callbackUrl=%2Fcart$/)
@@ -99,7 +99,7 @@ test.describe('Consumer — 장바구니 (인증)', () => {
     await page.evaluate(() => localStorage.removeItem('greenhub_cart'))
     await page.goto(`${BASE}/cart`)
     await page.waitForLoadState('networkidle')
-    await expect(page.getByText('장바구니가 비어있습니다.')).toBeVisible()
+    await expect(page.getByText('장바구니가 비어 있어요.')).toBeVisible()
     await expect(page.getByRole('link', { name: '쇼핑하러 가기' })).toBeVisible()
   })
 
