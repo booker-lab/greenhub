@@ -101,6 +101,21 @@ export class OrdersController {
     return this.ordersService.getOrders(storeId, user, query);
   }
 
+  /**
+   * 회차 포장 라벨 일괄 출력용 목록. 라벨 문구가 있는 유효 주문만 라벨에 필요한 칸으로 준다.
+   * `:orderId`보다 먼저 선언해야 'package-labels'가 주문 id로 잡히지 않는다.
+   */
+  @Get('package-labels')
+  @UseGuards(RolesGuard)
+  @Roles('seller', 'admin')
+  getRoundPackageLabels(
+    @Param('storeId') storeId: string,
+    @Query('roundId') roundId: unknown,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.ordersService.getRoundPackageLabels(storeId, roundId, user);
+  }
+
   /** 끝난 주문(완료·취소) 상태별 건수. `:orderId`보다 먼저 선언해야 'summary'가 주문 id로 잡히지 않는다. */
   @Get('summary')
   @UseGuards(RolesGuard)

@@ -163,6 +163,7 @@ POST  /stores/:storeId/orders/validate-cart
 POST  /stores/:storeId/orders
 GET   /stores/:storeId/orders
 GET   /stores/:storeId/orders/summary
+GET   /stores/:storeId/orders/package-labels?roundId=
 GET   /stores/:storeId/orders/:orderId
 PATCH /stores/:storeId/orders/:orderId/status
 PATCH /stores/:storeId/orders/:orderId/cancel
@@ -182,6 +183,7 @@ PATCH /stores/:storeId/orders/:orderId/hub-confirm
 - `scope`·`roundId`는 다른 조건(`status`·`saleType`·`userId`·`phone`)이나 서로와 함께 쓸 수 없고, `limit`·`cursor`는 `scope=archive`에서만 받는다(400).
 - 범위 없이 부르면 기존처럼 모든 기간의 주문 배열이다(이전 화면 호환).
 - `GET /stores/:storeId/orders/summary`: 끝난 주문 상태별 건수 `{ archivedStatusCounts: { DELIVERED, PICKED_UP, REVIEWED, CANCELLED } }`. 목록 없이 Firestore 집계(count)로 센다.
+- `GET /stores/:storeId/orders/package-labels?roundId=`(판매자·관리자): 회차 포장 라벨 일괄 출력용 행 배열(`RoundPackageLabelRow`, 주문번호 순). 포장 라벨 문구(`packageLabel`)가 있고 `PENDING`·`CANCELLED`·`CLOSED_UNDELIVERED`·취소 진행 중이 아닌 주문만 담고, 칸은 주문 id·주문번호·주문자 이름·선물 받는 분 이름·라벨 문구·상품(이름·수량·고른 옵션 이름)뿐이다(주소·전화 없음). `roundId`가 없거나 `[A-Za-z0-9_-]{1,128}`이 아니면 400. 판매자 회차 상세(판매 중·마감)의 "포장 라벨 CSV 내려받기"가 쓴다.
 - 모두 기존 `(storeId, status, createdAt DESC)`·`(storeId, status)` 색인과 단일 필드 색인으로 읽는다.
 
 ## 7. 권한 검증 상태
@@ -512,6 +514,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-05 | §6 회차 포장 라벨 목록 `GET /stores/:storeId/orders/package-labels?roundId=` 추가(판매자 회차 상세 CSV 내려받기, 라벨 문구가 있는 유효 주문만, 주소·전화 없음) |
 | 2026-12-02 | §7 배정 전 driver projection 추가: 미배정 주문은 받는 분 이름·기본·상세 주소를 빼고 동 단위 지역과 반올림 좌표만 싣는다(사용자 결정, 보안 점검 AUTHZ-6·Q6) |
 | 2026-11-13 | §8E 종결 전 `PENDING` 재배송비 PortOne 확인(확인 못 하면 409), 회차 취소 시작 뒤 종결 409, GET `settlementMissing`과 판매자 "정산 다시 맞추기" |
 | 2026-11-13 | 고객 사유 종결(환불 없음) `CLOSED_UNDELIVERED` 상태와 `customer-fault-closure` endpoint 추가(§2·§8E) — 배포 전 법무 검토 필요 |
