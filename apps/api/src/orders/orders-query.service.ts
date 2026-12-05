@@ -19,6 +19,7 @@ import {
   STORE_ORDER_ARCHIVED_STATUSES,
   STORE_ORDER_ID_PATTERN,
 } from './dto/query-orders.dto';
+import { legacyDeliveryPhotoPathForOrder } from './delivery-photo-url';
 import { projectDriverOrder } from './driver-order-read-model';
 import { DriverOrderScopeService } from './driver-order-scope.service';
 import { isOrderCancelledOrCancelling } from './order-cancellation-state';
@@ -376,7 +377,7 @@ export class OrdersQueryService {
     requester: OrderRequester,
   ) {
     const withPayment = await this.withRedeliveryPayment({ id: orderId, ...order });
-    return this.withDeliveryPhotoUrl(orderId, withPayment, requester);
+    return this.withDeliveryPhotoUrl(orderId, withPayment, requester, order['deliveryPhotoUrl']);
   }
 
   async withRedeliveryPayment(order: Record<string, any>) {
@@ -446,7 +447,13 @@ export class OrdersQueryService {
     throw new ForbiddenException('해당 주문을 조회할 권한이 없습니다.');
   }
 
-  private normalizeOrder(order: Record<string, any>): Record<string, any> {
+  /**
+   * 응답용 주문 모양. 저장된 배송 사진 주소(`deliveryPhotoUrl`)는 어떤 응답에도 그대로 싣지 않는다.
+   * 거점 주문은 기사 앱이 만든 만료 없는 다운로드 토큰 URL이 저장돼 있어(2026-11-28 야간 감사 RULES-2),
+   * 사진은 상세 조회에서만 {@link withDeliveryPhotoUrl}이 서명 URL로 새로 만든다.
+   */
+  private normalizeOrder(rawOrder: Record<string, any>): Record<string, any> {
+    const { deliveryPhotoUrl: _storedPhotoUrl, ...order } = rawOrder;
     if (Array.isArray(order['orderItems']) && order['orderItems'].length > 0) {
       return {
         ...order,
@@ -489,15 +496,16 @@ export class OrdersQueryService {
     orderId: string,
     order: Record<string, any>,
     requester: OrderRequester,
+    storedPhotoUrl: unknown,
   ) {
     const normalized = this.normalizeOrder(order);
     const isRoundDirect =
       order['schemaVersion'] === 2 &&
       typeof order['roundId'] === 'string' &&
       order['deliveryMethod'] === 'direct';
-    if (!isRoundDirect) return normalized;
+    if (!isRoundDirect) return this.withLegacyDeliveryPhotoUrl(orderId, normalized, storedPhotoUrl);
 
-    const { deliveryPhotoUrl: _storedUrl, ...privatePhotoOrder } = normalized;
+    const privatePhotoOrder = normalized;
     if (!['DELIVERED', 'REVIEWED'].includes(order['status'])) {
       return privatePhotoOrder;
     }
@@ -516,6 +524,23 @@ export class OrdersQueryService {
       requesterRole: requester.role,
     });
     return { ...privatePhotoOrder, deliveryPhotoUrl: signed.url };
+  }
+
+  /**
+   * 거점(legacy) 주문의 배송 사진. 손님 화면처럼 배송 완료·후기 작성 상태에서만, 저장된 URL이 이 주문의
+   * 거점 사진 경로일 때 그 경로의 서명 URL(15분)을 싣는다. 저장된 다운로드 토큰 URL은 내보내지 않고,
+   * 경로가 맞지 않거나 Storage가 없으면 사진 없이 돌려준다. 서명 실패는 우회하지 않고 그대로 실패한다.
+   */
+  private async withLegacyDeliveryPhotoUrl(
+    orderId: string,
+    normalized: Record<string, any>,
+    storedPhotoUrl: unknown,
+  ) {
+    if (!['DELIVERED', 'REVIEWED'].includes(normalized['status'])) return normalized;
+    const path = legacyDeliveryPhotoPathForOrder(storedPhotoUrl, orderId);
+    if (!path || !this.storage) return normalized;
+    const url = await this.storage.createLegacyDeliveryPhotoReadUrl(path);
+    return { ...normalized, deliveryPhotoUrl: url };
   }
 }
 
