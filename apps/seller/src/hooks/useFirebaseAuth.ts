@@ -1,14 +1,17 @@
 'use client';
 
-import {
-  signOut as firebaseSignOut,
-  onAuthStateChanged,
-  signInWithCustomToken,
-} from 'firebase/auth';
 import { useSession } from 'next-auth/react';
 import { useEffect, useRef, useState } from 'react';
-import { getFirebaseAuth } from '@/lib/firebase';
 import { getApiBaseUrl } from '@/lib/api-base-url';
+
+// Firebase(Auth·Firestore SDK, 약 150KB gz)는 루트 providers가 읽어도 모든 화면 첫 번들에 실리지 않게
+// 로그인할 때 불러온다(2026-11-28 야간 감사 PERF-5, 기사 앱 useFirebaseAuth와 같은 방식).
+// Firestore 구독 화면은 이 로그인이 끝났는지(firebaseReady)를 기다린다.
+async function loadFirebaseAuth() {
+  const [{ onAuthStateChanged, signInWithCustomToken, signOut }, { getFirebaseAuth }] =
+    await Promise.all([import('firebase/auth'), import('@/lib/firebase')]);
+  return { auth: getFirebaseAuth(), onAuthStateChanged, signInWithCustomToken, signOut };
+}
 
 /**
  * 백엔드 Custom Token으로 Firebase에 로그인한다. 도중에 취소되면(로그아웃·토큰 교체로 effect 정리)
@@ -44,10 +47,22 @@ export function useFirebaseAuth() {
   statusRef.current = status;
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(getFirebaseAuth(), (user) => {
-      setFirebaseReady(!!user);
-    });
-    return unsubscribe;
+    let unsubscribe: (() => void) | undefined;
+    let disposed = false;
+    loadFirebaseAuth()
+      .then(({ auth, onAuthStateChanged }) => {
+        if (disposed) return;
+        unsubscribe = onAuthStateChanged(auth, (user) => {
+          setFirebaseReady(!!user);
+        });
+      })
+      .catch((err: unknown) => {
+        console.error('[useFirebaseAuth]', err);
+      });
+    return () => {
+      disposed = true;
+      unsubscribe?.();
+    };
   }, []);
 
   useEffect(() => {
@@ -64,12 +79,17 @@ export function useFirebaseAuth() {
           if (!res.ok) throw new Error(`firebase-token fetch failed: ${res.status}`);
           return res.text();
         },
-        signIn: (token) => signInWithCustomToken(getFirebaseAuth(), token),
+        signIn: async (token) => {
+          const { auth, signInWithCustomToken } = await loadFirebaseAuth();
+          return signInWithCustomToken(auth, token);
+        },
         isCancelled: () => cancelled,
         // 로그인 도중 로그아웃됐으면 늦게 끝난 로그인을 되돌린다. 토큰 교체는 새 effect가 다시
         // 로그인하므로 그대로 둔다.
         onLateSignIn: () =>
-          statusRef.current === 'unauthenticated' ? firebaseSignOut(getFirebaseAuth()) : undefined,
+          statusRef.current === 'unauthenticated'
+            ? loadFirebaseAuth().then(({ auth, signOut }) => signOut(auth))
+            : undefined,
       }).catch((err) => {
         if (!cancelled) console.error('[useFirebaseAuth]', err);
       });
@@ -80,7 +100,9 @@ export function useFirebaseAuth() {
     }
 
     if (status === 'unauthenticated') {
-      firebaseSignOut(getFirebaseAuth()).catch(() => {});
+      loadFirebaseAuth()
+        .then(({ auth, signOut }) => signOut(auth))
+        .catch(() => {});
     }
   }, [status, session?.user.accessToken]);
 
