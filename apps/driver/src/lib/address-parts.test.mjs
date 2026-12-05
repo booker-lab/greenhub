@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   isPreAssignmentOrder,
+  PRE_ASSIGNMENT_HUB_NOTE,
   PRE_ASSIGNMENT_NOTE,
+  preAssignmentNote,
   splitDeliveryAddress,
 } from './address-parts.ts';
 
@@ -50,4 +52,16 @@ test('배정 전 여부는 assignedToMe가 false일 때만이고, 배정 여부�
   assert.equal(isPreAssignmentOrder({}), false);
   assert.equal(isPreAssignmentOrder({ assignedToMe: 'false' }), false);
   assert.equal(PRE_ASSIGNMENT_NOTE, '상세 주소·받는 분은 배정 후 공개');
+});
+
+test('거점 픽업의 배정 전 안내는 손님 주소가 없으니 받는 분만 가린다고 쓴다', () => {
+  assert.equal(PRE_ASSIGNMENT_HUB_NOTE, '받는 분은 배정 후 공개');
+  assert.equal(preAssignmentNote({ deliveryMethod: 'hub' }), PRE_ASSIGNMENT_HUB_NOTE);
+  for (const deliveryMethod of ['direct', 'parcel', undefined]) {
+    assert.equal(
+      preAssignmentNote({ deliveryMethod }),
+      PRE_ASSIGNMENT_NOTE,
+      String(deliveryMethod),
+    );
+  }
 });

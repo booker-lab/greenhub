@@ -88,10 +88,10 @@ test('주문 카드는 안정적인 test id와 배송 보류 상태 배지를 �
 });
 
 // 2026-12-02 사용자 결정(배정 전에는 동 단위 주소만): API는 배정 전 주문에 받는 분 이름을 싣지 않는다.
-// 목록 행·상세·지도 행은 그 자리에 빈 표시 대신 공개 시점 안내를 쓰고, 본인 배정 주문은 이름을 그대로 쓴다.
+// 목록 행·상세·지도 행은 그 자리에 빈 표시 대신 공개 시점 안내를 쓰고(거점 픽업은 받는 분만), 본인 배정 주문은 이름을 그대로 쓴다.
 test('배정 전 주문은 목록 행·상세·지도 행의 받는 분 자리에 공개 시점 안내를 쓴다', () => {
   for (const source of [cardSource, detailSource, mapSource]) {
-    assert.match(source, /isPreAssignmentOrder\(order\)\s*\?\s*PRE_ASSIGNMENT_NOTE/);
+    assert.match(source, /isPreAssignmentOrder\(order\)\s*\?\s*preAssignmentNote\(order\)/);
     assert.match(source, /order\.buyerName/);
   }
 });

@@ -13,11 +13,7 @@ import { TOAST_WARNING } from '@/components/app-toaster';
 import { text } from '@/components/look';
 import { PendingPhotoNotice } from '@/components/pending-photo-notice';
 import { Spinner } from '@/components/spinner';
-import {
-  isPreAssignmentOrder,
-  PRE_ASSIGNMENT_NOTE,
-  splitDeliveryAddress,
-} from '@/lib/address-parts';
+import { isPreAssignmentOrder, preAssignmentNote, splitDeliveryAddress } from '@/lib/address-parts';
 import { apiFetch, apiRead } from '@/lib/api';
 import { isApiTimeoutError } from '@/lib/api-timeout';
 import { DRIVER_OPS_CONTACT } from '@/lib/ops-contact';
@@ -683,6 +679,8 @@ function OrderDetail({ orderId }: { orderId: string }) {
     address: order.deliveryAddress?.address ?? order.address,
     hubName: order.hubName,
     hubAddress: order.hubAddress,
+    // 배정 전 주문은 줄인 주소라 직배송 지도 링크를 숨긴다(buildOrderMapLink).
+    assignedToMe: order.assignedToMe,
   });
   // 수거 대기 주문의 수거 장소(가게 이름·주소)와 가게 주소 지도 링크. 필드가 없으면 null이고 숨긴다.
   const pickup = readPickupPlace(order);
@@ -944,7 +942,7 @@ function OrderDetail({ orderId }: { orderId: string }) {
             {/* 배정 전 주문은 API가 받는 분 이름·상세 주소를 싣지 않고 동 단위 지역만 준다(2026-12-02 사용자 결정). */}
             <p className={text} style={mutedText}>
               {isPreAssignmentOrder(order)
-                ? PRE_ASSIGNMENT_NOTE
+                ? preAssignmentNote(order)
                 : `받는 분 ${order.buyerName ?? '-'}`}
             </p>
           </div>
