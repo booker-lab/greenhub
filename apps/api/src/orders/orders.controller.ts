@@ -177,6 +177,17 @@ export class OrdersController {
     );
   }
 
+  // 결제를 마치지 않은 회차 주문의 결제를 주문 상세에서 이어서 한다(주문자·결제 대기·예약 유효일 때만).
+  @Post(':orderId/payment-resume')
+  @HttpCode(HttpStatus.OK)
+  resumePayment(
+    @Param('storeId') storeId: string,
+    @Param('orderId') orderId: string,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.ordersService.resumeRoundOrderPayment(storeId, orderId, user.sub);
+  }
+
   @Post(':orderId/redelivery-fee')
   @HttpCode(HttpStatus.OK)
   createRedeliveryFee(
