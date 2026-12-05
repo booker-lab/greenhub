@@ -529,7 +529,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
     - 배송 후 `REFUND_FAILED` 주문에 웹훅이 다시 오면 claim이 없을 때 재조회 없이 환불을 요청한다(PortOne이 재취소를 거절).
   - #901 후속(미확인): Vercel 외부 발신이 IPv6 /64를 공유하면, 서버가 중계하는 경로(kakao-login·만료 토큰 `/auth/session`)의 IP 버킷이 한데 묶인다.
   - AUTHZ-3·PERF-1~3:
-    - 익명 경로가 상한 없이 전체를 읽는다(공개 상품, 매장의 지난 회차 전부, 상품 후기 전부).
+    - ~~익명 경로가 상한 없이 전체를 읽는다(공개 상품, 매장의 지난 회차 전부, 상품 후기 전부).~~ **2026-12-05 해결(사용자 결정 "추천안대로")**: 지난 회차는 최신 30개까지(`PUBLIC_PAST_ROUND_READ_LIMIT`), 상품 후기는 최신순 150개까지(`PUBLIC_REVIEW_READ_LIMIT`) 읽고 색인 2개를 더했다. 공개 상품 목록은 화면·sitemap이 전부를 써서 상한 대신 30초 응답 캐시로 바꿨다(`docs/specs/api/products.md` 공개 목록 응답 캐시).
     - 공개 쓰기(상품 요청)에 정기 파기가 없다.
   - PERF-4: 이메일 로그인이 bcrypt(cost 12)를 항상 수행해, IP 16개 정도면 libuv 스레드풀이 찬다.
   - PERF-5: 판매자 앱은 모든 화면에 Firebase Firestore·Auth SDK가 정적으로 실린다(약 150KB gz). 기사 앱처럼 동적 import로 바꾼다.

@@ -49,7 +49,7 @@ proof나 production deployment·activation·first live round를 의미하지 않
 - 필수 필드는 `roundId`, `productId`, 상품명·대표 이미지 스냅샷, 회차 가격, 회차별 판매 한도, 노출 순서, 예약·주문 수량이다.
 - 상품 원본 또는 다음 회차 가격이 바뀌어도 과거 주문 스냅샷과 환불 기준 금액은 바뀌지 않는다.
 - 공개 회차 상세는 결제 대기 예약(15분)과 주문 수량의 합이 회차별 판매 한도에 닿은 `ACTIVE` 상품을 `SOLD_OUT`으로 계산해 보여 주며 저장하지 않는다. 예약이 풀리면 다음 조회에서 다시 `ACTIVE`가 되고, 예약·주문 수량 자체는 공개하지 않는다. 주문·예약 검증은 이 표시와 별개로 서버가 다시 판정한다.
-- 공개 회차 목록 `GET /stores/:storeId/sale-rounds/public?include=items&past=N`은 판매 예정·판매 중 회차 전부와 최신 마감·완료 회차 N개(기본 3, 최대 10)를 상품까지 한 번에 준다. 회차별 내용은 공개 회차 상세와 같다. 옵션 없는 목록(상품 없는 요약 전부)과 상세 경로는 그대로 둔다. 소비자 앱은 지난 회차를 최신 2개만 보여 주고, 그 밖의 회차로 들어온 상품 링크는 상세 경로로 그 회차만 읽는다.
+- 공개 회차 목록 `GET /stores/:storeId/sale-rounds/public?include=items&past=N`은 판매 예정·판매 중 회차 전부와 최신 마감·완료 회차 N개(기본 3, 최대 10)를 상품까지 한 번에 준다. 공개 회차 경로(목록 두 가지와 상세의 직전 회차 판정)는 저장 상태 `SCHEDULED`·`OPEN` 회차를 모두 읽고, `CLOSED`·`COMPLETED` 회차는 `schedule.orderOpenAt`이 늦은 순으로 30개(`PUBLIC_PAST_ROUND_READ_LIMIT`)까지만 읽는다(색인 `saleRounds(storeId, status, schedule.orderOpenAt desc)`, 2026-11-28 야간 감사 AUTHZ-3·PERF). 옵션 없는 목록도 지난 회차는 최신 30개까지만 담는다. 상세의 직전 회차 판정은 그 회차보다 주문 시작이 이른 지난 회차만 읽으므로 오래된 회차에서도 직전 회차를 찾는다. 이 정렬·비교가 문자열 기준이라 회차 일정 시각은 저장 때 UTC ISO(`...Z`)로 맞춘다(`toUtcSchedule`). 회차별 내용은 공개 회차 상세와 같다. 옵션 없는 목록(상품 없는 요약 전부)과 상세 경로는 그대로 둔다. 소비자 앱은 지난 회차를 최신 2개만 보여 주고, 그 밖의 회차로 들어온 상품 링크는 상세 경로로 그 회차만 읽는다.
 
 ### `checkoutReservations`
 
