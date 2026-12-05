@@ -95,6 +95,24 @@ ADMIN_LOCAL_E2E=1 SELLER_BASE=http://localhost:3002 CONSUMER_BASE=http://localho
 
 카카오 로그인으로 초대를 받아 가입하는 흐름은 실제 카카오가 필요해 로컬 E2E로 열 수 없다. API HTTP 통합 테스트(`apps/api/src/admin/admin-invite-revoke.spec.ts`의 "카카오 초대 가입")와 셀러앱 단위 테스트(`src/proxy.test.ts`·`src/lib/seller-invite.test.ts`)가 덮는다.
 
+## 소비자 로컬 E2E(옵션 시트)
+
+소비자 옵션 시트를 `pnpm dev:local` 스택(실제 API `localhost:3000` + Firestore 에뮬레이터 + 소비자 `localhost:3001`)에서 검증한다. 운영·스테이징·원격 Preview에는 붙지 않는다(주소는 spec과 `tests/_helpers/admin-local.ts`에 고정, env로 바꿀 수 없음).
+
+```bash
+NEXT_PUBLIC_GREENHUB_FEATURES=all pnpm dev:local   # 옵션 시트(option-sheet)·비회원 장바구니(guest-cart)가 켜진 빌드여야 한다
+CONSUMER_LOCAL_E2E=1 SELLER_BASE=http://localhost:3002 CONSUMER_BASE=http://localhost:3001 DRIVER_BASE=http://localhost:3003 \
+  pnpm --filter e2e exec playwright test consumer-local- --project=chromium --project=mobile --workers=1 --retries=0
+```
+
+- `CONSUMER_LOCAL_E2E=1`이 없으면 `consumer-local-*.spec.ts`는 모두 건너뛴다(일반·회차 원격 E2E에서도 건너뜀). 켰는데 토글이 꺼진 빌드면 데이터를 만들기 전에 이유를 밝히고 실패한다.
+- spec이 전용 가게(`round_direct`)·옵션 재고 품목 2개·옵션 묶음 2개가 있는 상품·판매 중 회차를 에뮬레이터에 만들고 afterAll에서 그 문서만 지운다. 주문·결제는 하지 않는다.
+- 시드 상품에는 사진을 넣지 않는다. 개발 서버의 `next/image`는 허용하지 않은 호스트의 사진을 만나면 화면을 깨뜨린다.
+
+| spec | 확인하는 것 |
+| --- | --- |
+| `consumer-local-option-sheet` | 하단 바 장바구니 → 옵션 시트, 첫 선택지 미리 고름, 추가 금액 표기, 실제 `GET /products/:id/option-availability` 값으로 "N개 남음"·품절(고를 수 없음), 남은 수량까지만 수량 늘리기, 고른 옵션·수량·금액이 장바구니 화면과 저장값에 반영 |
+
 ## 기사 디자인 시스템 spec 로컬 실행
 
 `tests/driver-design-system.spec.ts`는 `DRIVER_BASE`가 루프백이면 인증 화면 묶음을 로컬 파일럿 로그인(아무 이메일·비밀번호)으로 연다. 쿠키가 필요 없고 건너뛰지 않는다. 로그인이 안 되면 실패한다.

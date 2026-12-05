@@ -1,0 +1,305 @@
+import { expect, type Locator, type Page, test } from '@playwright/test';
+import {
+  assertLocalRuntimeReady,
+  type DocData,
+  deleteDocs,
+  newRunId,
+  seedDocs,
+} from './_helpers/admin-local';
+import { readConsumerFeatures } from './_helpers/consumer-features';
+
+// 소비자 옵션 시트(option-sheet) — 실제 API + 에뮬레이터(pnpm dev:local)에서 이 spec 전용 가게·상품·회차로 본다.
+// 재고에 연결된 선택지의 남은 수량·품절은 실제 공개 조회(GET /products/:id/option-availability)가 준 값이다.
+// 주문·결제는 하지 않는다(장바구니에 담기는 것까지). 운영·스테이징·원격 Preview에는 붙지 않는다.
+//
+// 실행: 옵션 시트와 비회원 장바구니가 켜진 빌드여야 한다(NEXT_PUBLIC_GREENHUB_FEATURES=all pnpm dev:local).
+// 명령은 apps/e2e/README.md "소비자 로컬 E2E(옵션 시트)"에 있다. CONSUMER_LOCAL_E2E=1이 없으면 건너뛴다.
+const CONSUMER_LOCAL_BASE = 'http://localhost:3001';
+const REQUIRED_FEATURES = ['option-sheet', 'guest-cart'] as const;
+const SKIP_REASON =
+  'CONSUMER_LOCAL_E2E=1이 아니어서 건너뜀 — pnpm dev:local 스택에서만 실행한다(apps/e2e/README.md)';
+
+const ROUND_PRICE = 12_000;
+const POT_DELTA = 3_000;
+const TOPPER_DELTA = 1_000;
+// 재고 품목: 넣은 5개 중 결제 중 1·결제 완료 1 → 3개 남음. 넣은 2개가 모두 팔림 → 품절.
+const LOW_STOCK = { stockQuantity: 5, reservedQuantity: 1, orderedQuantity: 1, remaining: 3 };
+
+test.describe('소비자 로컬 — 옵션 시트', () => {
+  test.skip(process.env.CONSUMER_LOCAL_E2E !== '1', SKIP_REASON);
+
+  const created: string[] = [];
+  const fx = { productId: '', roundId: '', productName: '', choiceIds: { pot: '', topper: '' } };
+
+  test.beforeAll(async ({ browser }) => {
+    await assertLocalRuntimeReady();
+    // 토글이 꺼진 빌드에서는 시트가 열리지 않아 엉뚱한 실패가 난다. 데이터를 만들기 전에 이유를 밝히고 멈춘다.
+    const probe = await browser.newPage();
+    try {
+      const features = await readConsumerFeatures(probe, CONSUMER_LOCAL_BASE);
+      const missing = REQUIRED_FEATURES.filter((key) => !features.isOn(key));
+      if (missing.length > 0) {
+        throw new Error(
+          `소비자 로컬 빌드에 ${missing.join(', ')} 토글이 꺼져 있습니다 — NEXT_PUBLIC_GREENHUB_FEATURES=all pnpm dev:local로 띄우세요.`,
+        );
+      }
+    } finally {
+      await probe.close();
+    }
+
+    const runId = newRunId(test.info());
+    const prefix = `e2e-opt-${runId}`;
+    const storeId = `${prefix}-store`;
+    const sellerId = `${prefix}-seller`;
+    const lowStockId = `${prefix}-pot-low`;
+    const soldOutStockId = `${prefix}-pot-out`;
+    fx.productId = `${prefix}-product`;
+    fx.roundId = `${prefix}-round`;
+    fx.productName = `옵션 호접란 ${runId}`;
+    fx.choiceIds = { pot: `${prefix}-pot-print`, topper: `${prefix}-topper-congrats` };
+
+    const now = Date.now();
+    const day = 24 * 60 * 60 * 1000;
+    const iso = (offset: number) => new Date(now + offset).toISOString();
+    const stamps = { createdAt: iso(0), updatedAt: iso(0) };
+    const stock = (id: string, name: string, counts: DocData) => ({
+      path: `optionStocks/${id}`,
+      data: { storeId, name, ...counts, ...stamps },
+    });
+    const docs: Array<{ path: string; data: DocData }> = [
+      {
+        path: `stores/${storeId}`,
+        data: {
+          id: storeId,
+          ownerId: sellerId,
+          name: `옵션농원 ${runId}`,
+          salesMode: 'round_direct',
+          isActive: true,
+          status: 'ACTIVE',
+          ...stamps,
+        },
+      },
+      stock(lowStockId, '직접 출력 화분', {
+        stockQuantity: LOW_STOCK.stockQuantity,
+        reservedQuantity: LOW_STOCK.reservedQuantity,
+        orderedQuantity: LOW_STOCK.orderedQuantity,
+      }),
+      stock(soldOutStockId, '금빛 화분', {
+        stockQuantity: 2,
+        reservedQuantity: 0,
+        orderedQuantity: 2,
+      }),
+      {
+        path: `products/${fx.productId}`,
+        data: {
+          id: fx.productId,
+          storeId,
+          sellerId,
+          name: fx.productName,
+          price: ROUND_PRICE,
+          status: 'ACTIVE',
+          isActive: true,
+          stock: 300,
+          // 개발 서버의 next/image는 허용하지 않은 호스트의 사진을 만나면 화면을 깨뜨린다. 사진 없이 기본 그림으로 본다.
+          images: [],
+          thumbnailUrl: null,
+          options: [
+            {
+              id: `${prefix}-pot`,
+              name: '화분',
+              choices: [
+                { id: `${prefix}-pot-basic`, label: '기본 화분', priceDelta: 0 },
+                {
+                  id: fx.choiceIds.pot,
+                  label: '직접 출력 화분',
+                  priceDelta: POT_DELTA,
+                  stockId: lowStockId,
+                },
+                {
+                  id: `${prefix}-pot-gold`,
+                  label: '금빛 화분',
+                  priceDelta: 5_000,
+                  stockId: soldOutStockId,
+                },
+              ],
+            },
+            {
+              id: `${prefix}-topper`,
+              name: '축하 토퍼',
+              choices: [
+                { id: `${prefix}-topper-none`, label: '토퍼 없음', priceDelta: 0 },
+                { id: fx.choiceIds.topper, label: '축하합니다', priceDelta: TOPPER_DELTA },
+              ],
+            },
+          ],
+          ...stamps,
+        },
+      },
+      {
+        path: `saleRounds/${fx.roundId}`,
+        data: {
+          id: fx.roundId,
+          storeId,
+          name: `E2E 옵션 회차 ${runId}`,
+          status: 'OPEN',
+          closeReason: null,
+          cancellation: null,
+          schedule: {
+            orderOpenAt: iso(-day),
+            orderCloseAt: iso(day),
+            auctionAt: iso(day * 2),
+            deliveryStartAt: iso(day * 3),
+            deliveryEndAt: iso(day * 3 + 9 * 60 * 60 * 1000),
+            timezone: 'Asia/Seoul',
+          },
+          deliveryRegion: {
+            id: 'icheon',
+            label: '경기도 이천시',
+            province: '경기도',
+            city: '이천시',
+            enabled: true,
+          },
+          limits: { maxDeliveryAddresses: 100, maxItemQuantity: 300 },
+          counters: {
+            reservedDeliveryAddresses: 0,
+            reservedItemQuantity: 0,
+            orderedDeliveryAddresses: 0,
+            orderedItemQuantity: 0,
+            heldOrderCount: 0,
+          },
+          carrotLandingUrl: null,
+          cancelledAt: null,
+          completedAt: null,
+          ...stamps,
+        },
+      },
+      {
+        path: `saleRoundItems/${fx.roundId}-item-1`,
+        data: {
+          id: `${fx.roundId}-item-1`,
+          roundId: fx.roundId,
+          storeId,
+          productId: fx.productId,
+          productNameSnapshot: fx.productName,
+          productImageUrlSnapshot: null,
+          roundPrice: ROUND_PRICE,
+          saleLimitQuantity: 300,
+          displayOrder: 1,
+          reservedQuantity: 0,
+          orderedQuantity: 0,
+          status: 'ACTIVE',
+          ...stamps,
+        },
+      },
+    ];
+    created.push(...docs.map((doc) => doc.path));
+    await seedDocs(docs);
+  });
+
+  test.afterAll(async () => {
+    await deleteDocs(created);
+  });
+
+  const won = (amount: number) => `${amount.toLocaleString('ko-KR')}원`;
+  const choice = (sheet: Locator, groupName: string, label: string) =>
+    sheet.getByRole('group', { name: groupName }).getByRole('button', { name: label });
+
+  /** 상품 상세를 열고 하단 바의 장바구니를 눌러 옵션 시트를 연다. 남은 수량이 도착할 때까지 기다린다. */
+  async function openOptionSheet(page: Page): Promise<Locator> {
+    await page.goto(`${CONSUMER_LOCAL_BASE}/products/${fx.productId}?round=${fx.roundId}`, {
+      waitUntil: 'domcontentloaded',
+    });
+    await expect(page.getByRole('heading', { name: fx.productName })).toBeVisible({
+      timeout: 60_000,
+    });
+    const availability = page.waitForResponse(
+      (response) =>
+        response.url().endsWith(`/products/${fx.productId}/option-availability`) &&
+        response.request().method() === 'GET',
+    );
+    // 상단 바 장바구니 아이콘도 이름이 '장바구니'(aria-label)라, 글자가 '장바구니'인 하단 바 버튼으로 찾는다.
+    await page
+      .getByRole('button')
+      .filter({ hasText: /^장바구니$/ })
+      .click();
+    expect((await availability).status()).toBe(200);
+    const sheet = page.getByRole('dialog', { name: '옵션 고르기' });
+    await expect(sheet).toBeVisible();
+    return sheet;
+  }
+
+  test('추가 금액·남은 수량·품절을 보여 주고 첫 선택지를 미리 고른다', async ({ page }) => {
+    const sheet = await openOptionSheet(page);
+
+    const basic = choice(sheet, '화분', '기본 화분');
+    await expect(basic).toHaveAttribute('aria-pressed', 'true');
+    await expect(basic).toContainText('추가 금액 없음');
+    await expect(choice(sheet, '축하 토퍼', '토퍼 없음')).toHaveAttribute('aria-pressed', 'true');
+
+    const printed = choice(sheet, '화분', '직접 출력 화분');
+    await expect(printed).toBeEnabled();
+    await expect(printed).toContainText(`${LOW_STOCK.remaining}개 남음`);
+    await expect(printed).toContainText(`+${won(POT_DELTA)}`);
+
+    const gold = choice(sheet, '화분', '금빛 화분');
+    await expect(gold).toBeDisabled();
+    await expect(gold).toContainText('품절');
+
+    // 재고에 연결되지 않은 선택지에는 수량 안내가 붙지 않는다.
+    await expect(choice(sheet, '축하 토퍼', '축하합니다')).not.toContainText('남음');
+    await expect(sheet.getByText('화분: 기본 화분 · 축하 토퍼: 토퍼 없음')).toBeVisible();
+    await expect(sheet.getByText(won(ROUND_PRICE), { exact: true })).toBeVisible();
+  });
+
+  test('남은 수량보다 많이 담을 수 없다', async ({ page }) => {
+    const sheet = await openOptionSheet(page);
+    const printed = choice(sheet, '화분', '직접 출력 화분');
+    await printed.click();
+    await expect(printed).toHaveAttribute('aria-pressed', 'true');
+
+    const more = sheet.getByRole('button', { name: '수량 늘리기' });
+    for (let quantity = 1; quantity < LOW_STOCK.remaining; quantity += 1) await more.click();
+    await expect(more).toBeDisabled();
+    await expect(
+      sheet.getByText(won((ROUND_PRICE + POT_DELTA) * LOW_STOCK.remaining), { exact: true }),
+    ).toBeVisible();
+
+    // 수량 제한이 없는 선택지로 바꾸면 다시 늘릴 수 있다.
+    await choice(sheet, '화분', '기본 화분').click();
+    await expect(more).toBeEnabled();
+  });
+
+  test('고른 옵션과 수량이 장바구니에 담긴다', async ({ page }) => {
+    const sheet = await openOptionSheet(page);
+    await choice(sheet, '화분', '직접 출력 화분').click();
+    await choice(sheet, '축하 토퍼', '축하합니다').click();
+    await sheet.getByRole('button', { name: '수량 늘리기' }).click();
+
+    const unitPrice = ROUND_PRICE + POT_DELTA + TOPPER_DELTA;
+    const label = '화분: 직접 출력 화분 · 축하 토퍼: 축하합니다';
+    await expect(sheet.getByText(label)).toBeVisible();
+    await expect(sheet.getByText(won(unitPrice * 2), { exact: true })).toBeVisible();
+    await sheet.getByRole('button', { name: '장바구니 담기' }).click();
+
+    await expect(page).toHaveURL(/\/cart\/?$/);
+    // 사진과 이름이 둘 다 상품 링크라 이름 글자로 찾는다. 줄 금액은 옵션 추가 금액을 더한 단가 × 수량이다.
+    await expect(page.getByText(fx.productName, { exact: true })).toBeVisible();
+    await expect(page.getByText(`${label} (+${won(POT_DELTA + TOPPER_DELTA)})`)).toBeVisible();
+    await expect(page.getByText(won(unitPrice * 2), { exact: true }).first()).toBeVisible();
+
+    const stored = await page.evaluate(() => localStorage.getItem('greenhub_cart'));
+    const items = JSON.parse(stored ?? '[]') as Array<Record<string, unknown>>;
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      productId: fx.productId,
+      roundId: fx.roundId,
+      roundItemId: `${fx.roundId}-item-1`,
+      roundPrice: ROUND_PRICE,
+      price: unitPrice,
+      quantity: 2,
+      optionChoiceIds: [fx.choiceIds.pot, fx.choiceIds.topper],
+      optionLabel: label,
+      optionPriceDelta: POT_DELTA + TOPPER_DELTA,
+    });
+  });
+});
