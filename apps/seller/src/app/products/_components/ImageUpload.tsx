@@ -3,7 +3,7 @@
 import { Loader } from '@greenhub/ui/components/loader';
 import Image from 'next/image';
 import { useRef, useState } from 'react';
-import { getFirebaseStorage } from '@/lib/firebase';
+import { useFirebaseReady } from '@/app/providers';
 import {
   ImageReencodeError,
   imageFileRejection,
@@ -23,6 +23,8 @@ interface ImageUploadProps {
 }
 
 export default function ImageUpload({ storeId, images, onChange, onError }: ImageUploadProps) {
+  // Storage 업로드는 Firebase 로그인이 필요하다. 이 화면에 들어오면 Firebase를 불러와 로그인해 둔다(PERF-5).
+  useFirebaseReady();
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -44,7 +46,7 @@ export default function ImageUpload({ storeId, images, onChange, onError }: Imag
       // Storage SDK는 올릴 때만 불러온다.
       const [{ getDownloadURL, ref: storageRef, uploadBytes }, storage] = await Promise.all([
         import('firebase/storage'),
-        getFirebaseStorage(),
+        import('@/lib/firebase').then((m) => m.getFirebaseStorage()),
       ]);
       // 사진을 한 장씩 처리한다. 동시에 디코드하면 휴대폰에서 원본 비트맵이 한꺼번에 메모리에 올라간다.
       const urls: string[] = [];

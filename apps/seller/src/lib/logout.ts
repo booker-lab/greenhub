@@ -1,4 +1,5 @@
 import { signOut } from 'next-auth/react';
+import { loadFirebaseAuth, mayHaveFirebaseSession } from '@/lib/firebase-lazy';
 
 /**
  * 로그아웃: 이 탭의 Firebase 로그인 상태를 먼저 지운 뒤 NextAuth 세션을 끝낸다.
@@ -7,12 +8,11 @@ import { signOut } from 'next-auth/react';
  */
 export async function logout() {
   try {
-    // Firebase SDK는 로그아웃할 때만 불러온다(설정·관리자 화면 첫 번들에서 제외, PERF-5).
-    const [{ signOut: firebaseSignOut }, { getFirebaseAuth }] = await Promise.all([
-      import('firebase/auth'),
-      import('@/lib/firebase'),
-    ]);
-    await firebaseSignOut(getFirebaseAuth());
+    // 이 탭에서 Firebase에 로그인한 적이 없으면 SDK를 불러오지 않는다(PERF-5).
+    if (mayHaveFirebaseSession()) {
+      const { auth, signOut: firebaseSignOut } = await loadFirebaseAuth();
+      await firebaseSignOut(auth);
+    }
   } catch {
     // Firebase 정리에 실패해도 로그아웃은 계속한다. 다음 화면의 useFirebaseAuth가 다시 정리한다.
   }

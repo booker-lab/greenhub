@@ -1,17 +1,9 @@
 'use client';
 
 import { useSession } from 'next-auth/react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getApiBaseUrl } from '@/lib/api-base-url';
-
-// Firebase(Auth·Firestore SDK, 약 150KB gz)는 루트 providers가 읽어도 모든 화면 첫 번들에 실리지 않게
-// 로그인할 때 불러온다(2026-11-28 야간 감사 PERF-5, 기사 앱 useFirebaseAuth와 같은 방식).
-// Firestore 구독 화면은 이 로그인이 끝났는지(firebaseReady)를 기다린다.
-async function loadFirebaseAuth() {
-  const [{ onAuthStateChanged, signInWithCustomToken, signOut }, { getFirebaseAuth }] =
-    await Promise.all([import('firebase/auth'), import('@/lib/firebase')]);
-  return { auth: getFirebaseAuth(), onAuthStateChanged, signInWithCustomToken, signOut };
-}
+import { loadFirebaseAuth, mayHaveFirebaseSession } from '@/lib/firebase-lazy';
 
 /**
  * 백엔드 Custom Token으로 Firebase에 로그인한다. 도중에 취소되면(로그아웃·토큰 교체로 effect 정리)
@@ -36,17 +28,20 @@ export async function syncFirebaseSignIn(deps: {
 
 /**
  * NextAuth 세션과 Firebase Auth를 동기화.
- * 로그인 시 백엔드에서 Custom Token을 받아 Firebase에 sign-in,
- * 로그아웃 시 Firebase도 sign-out.
+ * Firebase를 쓰는 화면이 requestFirebase()를 부른 뒤부터, 로그인 시 백엔드에서 Custom Token을 받아
+ * Firebase에 sign-in하고 로그아웃 시 Firebase도 sign-out한다. 요청 전에는 SDK를 불러오지 않는다(PERF-5).
  * seller 앱 루트 레이아웃에서 한 번만 마운트.
  */
 export function useFirebaseAuth() {
   const { data: session, status } = useSession();
   const [firebaseReady, setFirebaseReady] = useState(false);
+  const [requested, setRequested] = useState(false);
+  const requestFirebase = useCallback(() => setRequested(true), []);
   const statusRef = useRef(status);
   statusRef.current = status;
 
   useEffect(() => {
+    if (!requested) return;
     let unsubscribe: (() => void) | undefined;
     let disposed = false;
     loadFirebaseAuth()
@@ -63,10 +58,10 @@ export function useFirebaseAuth() {
       disposed = true;
       unsubscribe?.();
     };
-  }, []);
+  }, [requested]);
 
   useEffect(() => {
-    if (status === 'authenticated' && session?.user.accessToken) {
+    if (requested && status === 'authenticated' && session?.user.accessToken) {
       const accessToken = session.user.accessToken;
       const controller = new AbortController();
       let cancelled = false;
@@ -99,12 +94,12 @@ export function useFirebaseAuth() {
       };
     }
 
-    if (status === 'unauthenticated') {
+    if (status === 'unauthenticated' && mayHaveFirebaseSession()) {
       loadFirebaseAuth()
         .then(({ auth, signOut }) => signOut(auth))
         .catch(() => {});
     }
-  }, [status, session?.user.accessToken]);
+  }, [requested, status, session?.user.accessToken]);
 
-  return { firebaseReady };
+  return { firebaseReady, requestFirebase };
 }
