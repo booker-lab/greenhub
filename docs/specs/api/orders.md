@@ -152,6 +152,7 @@ FSM 표만 근거로 Firestore 주문 상태를 직접 수정하지 않는다.
 - 주문 문서 ID는 가게·고객·결제 시도 ID로 정해진다. 같은 ID 재요청은 주문 내용 해시가 다르면 409로 거절한다(기존 계약).
 - 내용이 같아도 기존 주문을 돌려주는 것은 주문이 `PENDING`이고 그 예약(`checkoutReservations/{reservationId}`)이 `HELD`·만료 전일 때뿐이다. 그 밖(결제 실패·시간 초과로 취소, 예약 반환·만료, 결제 완료)은 409와 `code: CHECKOUT_ATTEMPT_ENDED`로 거절하고 아무것도 쓰지 않는다(`round-order-create.service.ts` `assertCheckoutAttemptReusable`). 끝난 주문을 돌려줘 그 주문에 결제가 승인되고 자동 환불되는 일을 막는다.
 - 소비자 앱은 결제창을 닫거나 취소해도 주문 내용이 같으면 같은 ID를 다시 보낸다(모바일 복귀를 위해 탭 `sessionStorage`에 둔다, `apps/consumer/src/lib/checkout-attempt.ts`). 그래서 시도마다 예약이 쌓여 같은 회차 활성 결제 예약 한도(3건)에 걸리지 않는다. `CHECKOUT_ATTEMPT_ENDED`를 받으면 새 ID로 한 번만 다시 주문한다. 2026-10-04 결정(재시도해도 이전 시도의 예약은 반환하지 않음)과 늦은 결제 재확보·자동 환불 흐름은 바꾸지 않는다.
+- 주문 상세 이어서 결제(2026-12-05, 빠진 기능 2순위): `POST /stores/:storeId/orders/:orderId/payment-resume`은 주문자만(아니면 403, 다른 가게·없는 주문·회차가 아닌 주문은 404) 위와 같은 조건(주문 `PENDING`·예약 `HELD`·만료 전)일 때 주문 생성과 같은 응답(`orderId`·`orderNumber`·`reservationId`·`portonePaymentParams`)을 돌려준다. 그 밖은 409 `CHECKOUT_ATTEMPT_ENDED`다. 읽기만 한다(`RoundOrderCreateService.resumePayment`). 소비자 주문 상세는 결제창을 열기 직전에 이 경로를 부르고, PortOne `paymentId`는 주문 ID다.
 - 직접 증거: `apps/api/src/orders/mvp-order-flow.spec.ts`(취소·예약 반환·만료 처리·만료 시각 경과 4경우 거절과 무변경, 살아 있는 예약은 기존 주문 반환), `apps/consumer/src/hooks/usePayment.test.mjs`(결제창 취소 뒤 같은 ID, 내용 변경 시 새 ID, 거절 뒤 새 ID로 1회 재주문, 모바일 복귀 뒤 같은 ID·완료 뒤 삭제).
 
 ## 6. 주요 API
@@ -167,6 +168,7 @@ GET   /stores/:storeId/orders/:orderId
 PATCH /stores/:storeId/orders/:orderId/status
 PATCH /stores/:storeId/orders/:orderId/cancel
 PATCH /stores/:storeId/orders/:orderId/delivery-hold
+POST  /stores/:storeId/orders/:orderId/payment-resume
 POST  /stores/:storeId/orders/:orderId/redelivery-fee
 PATCH /stores/:storeId/orders/:orderId/delivery-photo
 PATCH /stores/:storeId/orders/:orderId/review

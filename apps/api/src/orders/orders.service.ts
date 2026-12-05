@@ -18,6 +18,10 @@ export class OrdersService {
     return this.create.createOrder(storeId, userId, dto);
   }
 
+  resumeRoundOrderPayment(storeId: string, orderId: string, userId: string) {
+    return this.create.resumeRoundOrderPayment(storeId, orderId, userId);
+  }
+
   validateCart(storeId: string, userId: string, dto: CreateOrderDto) {
     return this.create.validateCart(storeId, userId, dto);
   }

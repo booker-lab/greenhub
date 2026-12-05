@@ -157,11 +157,16 @@ export function redeliveryPaymentRedirectPath(orderId: string): string {
   return `/mypage/orders/${encodeURIComponent(orderId)}`;
 }
 
+// 주문 상세에서 이어서 결제한 경우(빠진 기능 2순위) 실패 뒤 돌아갈 주문 상세 경로. 주문 ID는 문서 ID 형식만 받는다.
+const ORDER_DETAIL_RETRY_PATH = /^\/mypage\/orders\/[A-Za-z0-9_-]{1,128}$/;
+
 function isRetryPath(value: unknown): value is string {
   return (
     typeof value === 'string' &&
     value.length <= 2048 &&
-    (value === '/checkout' || value.startsWith('/checkout?')) &&
+    (value === '/checkout' ||
+      value.startsWith('/checkout?') ||
+      ORDER_DETAIL_RETRY_PATH.test(value)) &&
     !value.includes('\\')
   );
 }
