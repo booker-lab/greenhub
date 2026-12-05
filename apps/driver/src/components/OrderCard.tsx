@@ -2,7 +2,11 @@ import type { Order } from '@greenhub/shared';
 import { cn } from '@greenhub/ui/lib/utils';
 import Link from 'next/link';
 import { getRedeliveryPaymentPresentation } from '@/app/board/_lib/redelivery-payment';
-import { splitDeliveryAddress } from '@/lib/address-parts';
+import {
+  isPreAssignmentOrder,
+  PRE_ASSIGNMENT_NOTE,
+  splitDeliveryAddress,
+} from '@/lib/address-parts';
 import { formatDeliveryDayLabel } from '@/lib/delivery-day';
 import {
   type DriverOrderItem,
@@ -166,7 +170,9 @@ export default function OrderCard({
   // 한 줄에 이어 붙이면 390px에서 상품 뒤쪽과 수거 시각이 늘 잘려, 수거 시각은 줄어들지 않는 칸에 따로 둔다.
   const rowItemsText = orderItemsSummary(order.items) ?? itemsText;
   const pickupTimeText = tab === 'preparing' ? `수거 ${formatTime(order.preparedAt)}` : null;
-  const buyerLine = [methodText, order.buyerName || '–'].filter(Boolean).join(' · ');
+  // 배정 전 주문은 API가 받는 분 이름·상세 주소를 싣지 않고 주소 줄에 동 단위 지역만 준다(2026-12-02 사용자 결정).
+  const buyerText = isPreAssignmentOrder(order) ? PRE_ASSIGNMENT_NOTE : order.buyerName || '–';
+  const buyerLine = [methodText, buyerText].filter(Boolean).join(' · ');
 
   const rowBody = (
     <>

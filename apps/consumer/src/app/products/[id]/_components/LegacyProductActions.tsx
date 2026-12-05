@@ -123,7 +123,7 @@ export default function LegacyProductActions({ product }: Props) {
   const unavailableLabel = isGroupLoading
     ? '상품 확인 중'
     : isGroupReadError
-      ? '공동구매 정보를 불러오지 못했습니다'
+      ? '공동구매 정보를 불러오지 못했어요'
       : isExpired
         ? '모집 마감'
         : isFull
@@ -308,13 +308,13 @@ export default function LegacyProductActions({ product }: Props) {
               fontWeight: 'var(--fw-bold)',
             }}
           >
-            공동구매 정보를 불러오지 못했습니다
+            공동구매 정보를 불러오지 못했어요
           </p>
           <p
             className="m-0 mb-3 p-0 leading-[1.55] font-normal"
             style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
           >
-            네트워크 상태를 확인한 뒤 다시 시도해 주세요. 정보를 확인할 때까지 구매할 수 없습니다.
+            네트워크 상태를 확인한 뒤 다시 시도해 주세요. 정보를 확인할 때까지 구매할 수 없어요.
           </p>
           <Button
             variant="plain"

@@ -122,16 +122,16 @@ test.describe('Consumer 회차 직배송 인증 화면 계약', () => {
     await expect(page.getByText(/다른 회차 상품/)).toHaveCount(0);
   });
 
-  test('장바구니는 변경·마감 상품을 남겨 알리고 결제 대상에서 제외한다', async ({
+  test('장바구니는 변경·마감 상품을 남겨 알리고 결제 대상에서 뺀다', async ({
     page,
     roundDirect,
   }) => {
     await installRoundDirectCart(page, roundDirect, 'changed-and-closed');
     await page.goto(`${BASE}/cart`);
 
-    await expect(page.getByText(/가격이 변경/)).toBeVisible();
+    await expect(page.getByText(/가격이 바뀌었어요/)).toBeVisible();
     await expect(page.getByText(/판매가 마감/)).toBeVisible();
-    await expect(page.getByText(/결제 대상에서 제외/).first()).toBeVisible();
+    await expect(page.getByText(/결제 대상에서 빠(졌|져)요/).first()).toBeVisible();
   });
 
   test('결제는 여러 회차 상품을 한 주문 요약과 한 번의 결제로 표시한다', async ({ page }) => {

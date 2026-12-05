@@ -159,15 +159,11 @@ describe('KakaoClient', () => {
       expect(warnSpy).not.toHaveBeenCalled();
     });
 
-    it('운영에서 KAKAO_APP_ID가 없으면 경고를 한 번 남기고 로그인은 허용한다', async () => {
+    it('운영에서 KAKAO_APP_ID가 없으면 발급 앱을 확인할 수 없어 로그인을 거부한다', async () => {
       mockKakao({ id: 12345, app_id: 999 });
       const client = makeClient({ NODE_ENV: 'production', KAKAO_ADMIN_KEY: 'admin-key' });
 
-      await client.getUser('access-token');
-      await client.getUser('access-token');
-
-      expect(warnSpy).toHaveBeenCalledTimes(1);
-      expect(String(warnSpy.mock.calls[0]?.[0])).toContain('KAKAO_APP_ID');
+      await expect(client.getUser('access-token')).rejects.toBeInstanceOf(UnauthorizedException);
     });
   });
 

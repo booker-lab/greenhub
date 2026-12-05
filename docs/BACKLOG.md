@@ -5,6 +5,8 @@
 > 기준일: 2026-09-28 KST
 >
 > 현재 미완료·향후 작업만 관리한다. 완료 상세는 Git history, `docs/CRITICAL_LOGIC.md`, `docs/archive/`, 완료 PLAN·REPORT를 사용한다.
+>
+> 닫힌 역사 섹션(옛 P0 umbrella·이전 provider snapshot·이전 NEXT 체크리스트)의 추적 요약은 `docs/archive/BACKLOG_archive_20261107.md`에 있다.
 
 ## 우선순위 규칙
 
@@ -18,7 +20,7 @@
 
 ## PUBLIC READINESS DOCUMENTATION CONVERGENCE
 
-S2 → R1 Public Readiness의 accepted 종료 상태와 exact-source Preview 증거는 [현재 상태 SSOT](memory.md)에 기록한다. 이 Backlog는 그 종료 상태를 다시 열지 않으며, production release·activation과 혼동하지 않는다.
+S2 → R1 Public Readiness의 accepted 종료 상태와 exact-source Preview 증거는 [memory 아카이브](archive/memory_archive_20261128.md)에 역사 기록으로 있다. 이 Backlog는 그 종료 상태를 다시 열지 않으며, production release·activation과 혼동하지 않는다.
 
 - S2 Browser Readiness: `CLOSED`
 - exact-source Browser R3: `PASS` — 아래 source와 deployment는 역사적 Preview 증거다.
@@ -45,305 +47,9 @@ S2 → R1 Public Readiness의 accepted 종료 상태와 exact-source Preview 증
 | PR | documentation PR #69는 2026-09-05 `MERGED` |
 | published / merged | PR #70은 `MERGED`; 당시 live `main`은 `fe5e680fa58c8b3af5e508d07115bb8ab9df272a`(historical) |
 | Preview runtime proof | Auth.js 세션 런타임 `RUNTIME_PROVEN`(Preview); 출시 SHA 기준 재실행은 `PENDING` |
-| production deployment | `DONE` — 2026-09-28 출시 SHA `197f84a4`, 이후 갱신 이력과 현재 운영 SHA는 `memory.md` 5절 |
+| production deployment | `DONE` — 2026-09-28 출시 SHA `197f84a4`, 이후 갱신 이력과 현재 운영 SHA는 GitHub Release(Latest), Release 이전 이력은 `memory.md` 5절이 가리키는 아카이브 |
 | production activation | `DONE` — 2026-09-29 `salesMode=round_direct`, 첫 회차 `SCHEDULED` |
 | first live round | `NOT DONE` — 첫 회차 "12월 1일 배송 회차" 주문 11/22 10:00 자동 오픈(2026-10-28 LIVE 채널 부재로 11/1에서 미룸) |
-
----
-
-## HISTORICAL / CLOSED BY REL-STATE-01
-
-> 아래의 과거 P0/ACTIVE semantic scope와 상세 acceptance는 #63의 `A-N closed semantic work` 분류에 따라 현재 release blocker나 실행 가능한 ACTIVE task로 사용하지 않는다. 이 표시는 구현 완료, 검증 완료, remote publication, Preview proof, production deployment를 서로 추론하는 표기가 아니다. 역사적 finding과 보고서 경로는 Git history 및 관련 report에 보존한다.
-
-> 특히 과거의 `MARKETING-CONSENT-LIFECYCLE-CONSISTENCY`는 Pilot의 현재 정책인 `MARKETING_NOT_USED_IN_PILOT`을 다시 결정하는 근거가 아니다. `ORDER_CANCELLED` consumer self-cancel 알림도 이 Goal에서 정책을 결정하지 않는다.
-
-### 역사적 P0 — PAYMENT-FINALIZATION-PAID-GUARD
-
-`PaymentFinalizationService.finalizePaidOrder()`가 provider `status === 'PAID'`를 boundary 자체에서 강제하지 않는다.
-
-- [ ] finalization boundary 비`PAID` 차단
-- [ ] `PENDING|FAILED|CANCELLED` 직접 거부
-- [ ] `PAID` legacy/group/round 정상 회귀
-- [ ] 금액 불일치·reservation/race 회귀
-- [ ] 수정 SHA `main` 통합
-
-정본: `docs/specs/api/payments.md`.
-
-### 역사적 P0 — PAYMENT-WEBHOOK-SIGNATURE-COVERAGE
-
-PortOne webhook signature 구현은 존재하지만 금융 상태 변경 경계에 필요한 real-verifier cryptographic 양방향 회귀가 충분하지 않다.
-
-현재 직접 근거:
-
-- [x] production bootstrap은 `rawBody: true`
-- [x] controller는 raw body + `webhook-id` + `webhook-timestamp` + `webhook-signature`를 요구
-- [x] verifier는 `PORTONE_WEBHOOK_SECRET`, timestamp ±5분, HMAC SHA-256, timing-safe compare 사용
-- [x] missing signature/secret, stale timestamp 거부 테스트 존재
-- [x] HTTP E2E에서 webhook header 없는 요청 401
-- [x] 회차 E2E fixture는 controller webhook 경로를 실행하지만 `verifyWebhookSignature`는 mock
-
-판정:
-
-- webhook signature 구현은 `IMPLEMENTED`.
-- 현재 직접 증거는 `PARTIALLY VERIFIED`.
-- 금융 인증 경계이므로 P0 `COVERAGE GAP`으로 추적한다.
-- 구현 결함으로 단정하지 않는다.
-
-남음:
-
-- [ ] known secret/id/timestamp/raw body의 valid HMAC이 실제 `PortoneClient.verifyWebhookSignature()` 통과
-- [ ] 필수 header를 모두 채운 non-empty invalid HMAC 거부
-- [ ] 동일 signature에서 raw body 1 byte 변조 거부
-- [ ] webhook-id 변조 거부
-- [ ] signed timestamp 변조 및 허용창 경계 거부·허용 고정
-- [ ] actual controller + real verifier에서 invalid request가 `PaymentsService.handleWebhook()`에 도달하지 않음
-- [ ] invalid request의 주문/payment/orderCharge/capacity side effect 0
-- [ ] 기존 duplicate webhook 멱등 회귀 유지
-- [ ] 회귀 SHA `main` 통합
-
-정본: `docs/specs/api/payments.md`; 증거: `docs/reports/REPORT_payment_webhook_signature_coverage_20260824.md`.
-
-### 역사적 P0 — ORDER-REDELIVERY-PAID-RESUME-GATE
-
-운영 계약은 고객 책임 첫 배송 실패의 유료 재배송에 **`결제 전 재배송 금지`**를 요구한다. 2026-08-24 추가 감사에서 이 문제는 단순 driver resume guard 누락이 아니라 **결제 요청·hold 해소·배송 재개 상태머신 전체 불일치**임을 확인했다.
-
-현재 직접 근거:
-
-- [x] `OrderChargePaymentService`의 charge `PAID` 검증·금액/연결 검증·환불 멱등성은 직접 테스트됨
-- [x] driver `DELIVERY_HELD → DELIVERING` 전환은 charge `PAID`를 확인하지 않음
-- [x] driver UI는 `DELIVERY_HELD` 회차 주문에 charge 상태와 무관하게 `배송 재개` CTA 노출
-- [x] seller `DELIVERY_HELD → PREPARING`은 고객 책임+양수 재배송비 주문에서도 현재 테스트가 정상 성공으로 고정
-- [x] 위 seller 전환은 hold `resolvedAt` 기록 + `heldOrderCount` 감소
-- [x] 현재 notification map은 이 전환을 `ORDER_REDELIVERY_PAYMENT_REQUESTED` 발송 시점으로 사용
-- [x] 그러나 `OrderChargesService.createRedeliveryFeeCharge()`는 현재 order status가 `DELIVERY_HELD`여야 charge 생성 가능
-- [x] consumer `canPayRedeliveryFee`도 현재 status가 `DELIVERY_HELD`일 때만 true
-- [x] 따라서 `PREPARING`으로 옮긴 뒤 결제 요청 알림이 가면 소비자 charge 생성/UI가 사라짐
-- [x] 이후 `PREPARING → DELIVERING`에는 과거 paid-required hold의 미결제를 확인하는 durable guard가 없음
-
-판정:
-
-- charge 결제·환불 **하위 계약은 `VERIFIED`**.
-- 유료 재배송 **주문 상태머신 전체는 P0 `IMPLEMENTATION FINDING`**.
-- `DELIVERY_HELD → DELIVERING` 한 경로만 막아서는 `PREPARING` 우회가 남으므로 완료가 아니다.
-
-남음 — 불변식:
-
-- [ ] 고객 책임+양수 재배송비 hold의 `payment required`가 결제 완료 전 사라지지 않음
-- [ ] payment-request 알림 시점에도 consumer charge 생성/결제 UI·endpoint가 actionable
-- [ ] current hold↔charge를 `heldAt` 또는 동등 durable key로 연결
-- [ ] charge type/order/store/user 일치 + `PAID`일 때만 모든 실제 delivery-start 경로 허용
-- [ ] `PENDING|FAILED|REFUNDED|missing|mismatched`는 side effect 0 거부
-- [ ] `DELIVERY_HELD → DELIVERING`과 `DELIVERY_HELD → PREPARING → DELIVERING` 모두 동일 paid gate 적용
-- [ ] seller가 `PREPARING` 결제요청 구조를 유지한다면 durable payment-required marker와 consumer 결제 가능성을 상태 변경 뒤에도 보존; 아니면 결제 완료 전 hold를 해소하지 않는 구조로 변경
-- [ ] hold 해소·`heldOrderCount` 감소 시점을 payment completion/재개 정책과 명시적으로 일치
-- [ ] 판매자/시스템 책임·무료 재배송 정상 흐름 유지
-- [ ] seller/driver 동시 요청에서 hold 해소·counter 감소·scheduled 알림이 한 번만 수렴
-
-필수 회귀:
-
-- [ ] payment-request 알림 뒤 consumer payment CTA/endpoint 유지
-- [ ] charge 없음/PENDING/FAILED/REFUNDED direct resume 거부
-- [ ] 결제 전 seller `PREPARING` 전환을 정책대로 허용/거부 직접 고정
-- [ ] `PREPARING` 경유 미결제 `DELIVERING` 거부
-- [ ] `PAID` 뒤 한 번 정상 재개
-- [ ] 무료/판매자책임 재배송 정상 회귀
-- [ ] 변경 SHA `main` 통합
-
-정본: `docs/specs/api/orders.md`; 운영 근거: `docs/specs/ops/mvp-sales-round-runbook.md`.
-
-### 역사적 P0 — ADMIN-FORCE-REFUND-CONSISTENCY
-
-admin refund가 정상 cancellation의 추가 charge·capacity·held counter·settlement 후속효과를 우회한다.
-
-- [ ] admin 환불 허용 상태 fail-closed
-- [ ] 정상 cancellation orchestration 재사용 또는 동등 단일 orchestration
-- [ ] 본 결제+paid 추가 charge 중복 없는 환불
-- [ ] reservation/round/item/held counter 반환
-- [ ] pending/confirmed settlement 취소
-- [ ] paid settlement 별도 회계 조정/operation issue 정책
-- [ ] provider 성공/local 실패 재시도·동시 실행 수렴
-- [ ] 직접 회귀 후 `main` 통합
-
-정본: `docs/specs/api/admin.md`, `docs/specs/api/settlements.md`.
-
-### 역사적 P0 — ADMIN-PRIVILEGED-MUTATION-COVERAGE
-
-`AdminController` class-level `JwtAuthGuard + RolesGuard + @Roles('admin')`와 고위험 mutation 구현은 존재하지만 서버 authorization 및 admin settlement 지급 상태 전이의 직접 회귀가 충분하지 않다.
-
-현재 직접 근거:
-
-- [x] admin controller 전체에 JWT + admin role guard 구현
-- [x] `RolesGuard`는 request JWT role과 required metadata를 비교
-- [x] `AdminService.markAsPaid()`는 transaction에서 fresh settlement status를 재확인하고 `confirmed → paid`를 구현
-- [x] Playwright admin 테스트는 비로그인 UI redirect와 admin read smoke를 확인
-- [x] 현재 `apps/api/src/admin`에 전용 controller/service `*.spec.ts` 없음
-- [x] 확인한 API E2E에서 admin high-impact mutation의 direct role-denial coverage 없음
-
-판정:
-
-- admin guard 및 mutation 구현은 `IMPLEMENTED`.
-- privileged mutation authorization + settlement pay transition은 `UNVERIFIED`.
-- 권한·금전 상태 경계이므로 P0 `COVERAGE GAP`으로 둔다.
-
-남음:
-
-- [ ] 실제 HTTP admin mutation의 unauthenticated 401
-- [ ] consumer/seller/driver의 admin mutation 403
-- [ ] invalid role에서 service 호출·Firestore/payment side effect 0
-- [ ] admin 정상 요청은 service validation/허용 경계까지 도달
-- [ ] `markAsPaid`: missing settlement 거부
-- [ ] `markAsPaid`: `pending|cancelled|paid` 거부
-- [ ] `markAsPaid`: `confirmed → paid` 정상 성공 + timestamps
-- [ ] 동시 지급/race에서 transaction fresh-read 기준 한 번만 수렴
-- [ ] 실제 guard를 mock으로 우회하지 않는 controller/API integration 증거
-- [ ] 회귀 SHA `main` 통합
-
-`ADMIN-FORCE-REFUND-CONSISTENCY`의 lifecycle 구현 결함과는 별도다. force-refund 구현을 고쳤더라도 admin role boundary와 다른 privileged mutation coverage가 없으면 이 항목은 닫히지 않는다.
-
-정본: `docs/specs/api/admin.md`, `docs/specs/api/settlements.md`; 증거: `docs/reports/REPORT_auth_orders_admin_verification_audit_20260824.md`.
-
-### 역사적 P0 — SETTLEMENT-LIFECYCLE-COVERAGE
-
-settlement 생성·자동 확정·취소 transaction 구현은 존재하지만 core financial lifecycle의 직접 상태·race 회귀가 없다.
-
-현재 직접 근거:
-
-- [x] `createSettlement()`는 transaction에서 기존 문서를 재확인하고 pending settlement를 생성
-- [x] fee/net/completedStatus snapshot 구현
-- [x] `confirmDueSettlements()`는 due pending을 transaction fresh-read 후 confirmed로 전환
-- [x] `cancelSettlement()`는 pending/confirmed를 cancelled로 전환하고 cancelled 멱등·paid 역전 방지를 구현
-- [x] 회차 E2E fixture는 실제 `SettlementsService`를 주입
-- [x] 현재 `apps/api/src/settlements`에 core lifecycle 전용 `*.spec.ts` 없음
-- [x] 회차 전체 흐름 E2E는 settlement 생성·중복·confirm·cancel·paid 보존을 직접 assertion하지 않음
-
-판정:
-
-- core implementation = `IMPLEMENTED`.
-- 실제 service의 간접 통합 실행은 core 상태의 직접 검증으로 세지 않는다.
-- 핵심 금전 불변식 직접 증거가 없으므로 `UNVERIFIED`.
-- P0 `COVERAGE GAP`으로 추적한다.
-
-남음:
-
-- [ ] `createSettlement()` 1건 생성 + fee/net/status/completedStatus snapshot
-- [ ] `DELIVERED → REVIEWED`/동시 완료 호출에서 중복 생성·settledAt 덮어쓰기 없음
-- [ ] confirm cutoff 이전 pending 유지, due pending만 confirmed
-- [ ] confirm/cancel race에서 cancelled 미덮어쓰기
-- [ ] cancel missing no-op
-- [ ] pending/confirmed → cancelled
-- [ ] cancelled 멱등
-- [ ] paid → cancelled 역전 금지
-- [ ] 실제 회차 E2E에서 DELIVERED settlement 1건 + REVIEWED 중복 없음
-- [ ] 정상 cancellation에서 pending/confirmed settlement 수렴
-- [ ] 회귀 SHA `main` 통합
-
-admin `confirmed → paid` authorization/status 전이는 별도 `ADMIN-PRIVILEGED-MUTATION-COVERAGE`가 소유한다.
-
-정본: `docs/specs/api/settlements.md`; 증거: `docs/reports/REPORT_settlements_notifications_legal_ops_audit_20260824.md`.
-
-### 역사적 P0 — MARKETING-CONSENT-LIFECYCLE-CONSISTENCY
-
-round checkout 선택 마케팅 consent, user preference, 철회, retention evidence가 하나의 authoritative lifecycle로 수렴하지 않는다.
-
-현재 직접 근거:
-
-- [x] round checkout은 기본 해제 선택 마케팅 checkbox 제공
-- [x] 동의 시 order request에 `marketingConsent` 포함
-- [x] round order 생성은 order snapshot + `marketingConsentLogs` `CONSENT` record 저장
-- [x] MY 마케팅 설정은 `users.notificationPreferences`만 읽음
-- [x] checkout consent는 user preference를 동기화하지 않음
-- [x] Auth 신규 user는 `notificationPreferences` pair를 기본 초기화하지 않음
-- [x] MY “즉시 철회”는 user preference만 false로 갱신
-- [x] 철회 시 `MARKETING_CONSENT` withdrawal retention record 생성 경로 없음
-- [x] 정보성 ORDER_* 연락은 마케팅 동의와 별개라는 UI/notification 계약 존재
-- [x] 현재 실제 선택 마케팅 sender는 이번 감사에서 확인되지 않음
-
-판정:
-
-- consent 수집/설정 UI와 저장 구성은 존재한다.
-- 동의→현재 상태→철회→retention evidence가 불일치하므로 P0 `IMPLEMENTATION FINDING`.
-- 실제 마케팅 발송이 미운영이라는 이유로 consent lifecycle의 모순을 정상 계약으로 두지 않는다.
-
-완료 정책 — 둘 중 하나를 명시적으로 선택:
-
-- [ ] **미사용 정책**: MVP에서 실제 마케팅을 하지 않으면 consent 수집/설정 노출을 비활성화·제거하고 불필요한 저장을 중단
-- [ ] **유지 정책**: user-level authoritative SSOT + checkout 동기화 + 철회 evidence + sender gating을 구현
-
-공통 완료 조건:
-
-- [ ] 신규 user의 marketing 상태가 정의되고 MY 설정이 오류 없이 해석
-- [ ] checkout consent와 authoritative user 상태가 정책대로 일치
-- [ ] 채널별 철회가 다른 채널 상태를 보존
-- [ ] 철회 timestamp/policy/channel retention evidence 생성
-- [ ] 중복 철회 멱등
-- [ ] 실제 marketing sender가 존재한다면 opt-out 채널 발송 차단
-- [ ] ORDER_* 주문·결제·배송 정보성 연락은 marketing opt-out 때문에 차단되지 않음
-- [ ] legal current fact와 공개 출시 문구를 최종 정책에 맞춰 정합화
-- [ ] 회귀 SHA `main` 통합
-
-정본: `docs/specs/api/notifications.md`, `docs/specs/legal/README.md`, `docs/specs/mvp-sales-round-direct-delivery.md`; 증거: `docs/reports/REPORT_settlements_notifications_legal_ops_audit_20260824.md`.
-
-### 역사적 P0 — ORDER-DIRECT-READ-AUTHORIZATION-AND-MINIMIZATION
-
-> 2026-10-10: #402로 `orders`·`saleRounds`·`saleRoundItems` 원문 직접 읽기·쓰기를 모든 클라이언트에 거부한다(운영 반영). 세 앱 모두 이 원문을 직접 읽지 않는다.
-
-API authorization보다 seller/driver raw Firestore read 경계가 넓다.
-
-- [ ] 미배정 `PREPARING` direct/hub discovery 최소 대상·필드 정의
-- [ ] arbitrary/타-driver/완료 주문 raw read 차단
-- [ ] assigned driver·seller 최소 projection/DTO 또는 동등 분리
-- [ ] broad driver rule 제거
-- [ ] Rules + 앱 정상/거부 회귀
-- [ ] `main` 통합
-
-정본: `docs/specs/api/orders.md`.
-
-### 역사적 P0 — AUTH-DRIVER-APPROVAL-AND-SESSION-REVOCATION
-
-관리자 승인 전 driver 권한을 얻을 수 없는지와 stale session/claims 수렴을 하나의 umbrella로 추적한다. 현재 accepted source에는 approval-gate/current-user 하위 범위가 반영됐지만, 전체 P0를 닫지는 않는다.
-
-Accepted source에서 검증됨 (remote `main` publication pending):
-
-- [x] 신규 Kakao `targetRole: driver`가 `driverApproved: false`로 생성되고 자동 승인되지 않음
-- [x] 기존 `driverApproved === undefined` driver가 Kakao 로그인 중 자동 승인되지 않음
-- [x] 공개 `POST /auth/register` driver가 `driverApproved: false`로 생성되고 client approval 주입이 거부됨
-- [x] 공개 `POST /auth/login`이 false/missing approval driver에게 JWT/refresh token을 발급하지 않음
-- [x] 현재 user 기반 JWT strategy/Firebase custom-token approval·suspension 경계와 직접 register→login 회귀
-
-남음 — `AUTH-SESSION-CLAIM-REVOCATION` OPEN 및 통합 대기:
-
-- [ ] accepted source를 policy-compliant PR로 remote `main`에 통합
-- [ ] 과거 계정 migration을 로그인 side effect가 아닌 별도 감사 절차로 분리
-- [ ] refresh 시 authoritative user 상태 확인 및 stale role/store/approval claim 재발급 차단
-- [ ] suspension/role/store/approval revocation SLA와 access-token window 결정·구현
-- [ ] logout/rotation을 포함한 session lifecycle 회귀
-- [ ] `ORDER-DIRECT-READ-AUTHORIZATION-AND-MINIMIZATION`과 결합된 broad driver read/minimization 해결
-
-정본: `docs/specs/api/auth.md`; 증거: `docs/reports/REPORT_auth_orders_admin_verification_audit_20260824.md`.
-
-### 역사적 P0 — ORDER-MUTATION-AUTHORIZATION-COVERAGE
-
-상태 변경 ownership guard는 구현돼 있으나 핵심 거부 회귀가 부족하다.
-
-- [ ] 타-store seller status/delivery-hold 403
-- [ ] 비담당 driver assigned-order mutation 403
-- [ ] first-claim 외 미배정 driver mutation 거부
-- [ ] first claim 정확한 `driverId`
-- [ ] 거부 side effect 0
-- [ ] 필요한 admin 허용 범위 고정
-- [ ] `main` 통합
-
-정본: `docs/specs/api/orders.md`.
-
-### 역사적 P0 — DEPLOY-SAFETY-MAIN-PROTECTION
-
-repo-side production auto-deploy 차단과 GitHub main 보호를 완료했다. 2026-09-05 직접 재조회에서 `protected=true`, PR required, `Deployment safety guard / verify` strict required check, force push·branch delete 차단을 확인했다. Issue #32는 `CLOSED`다.
-
-- [x] Issue #32
-- [x] PR required
-- [x] `Deployment safety guard / verify` required
-- [x] force push·branch delete 차단
-- [x] 재조회에서 enforcement 확인
 
 ---
 
@@ -377,31 +83,10 @@ deployment·activation·live round·actual payment/notification을 주장하지 
 
 ## ACTIVE
 
-### BR-R3 — 증거 분류와 역사 승격 경계
-
-이번 정본화는 선택지 B를 적용한다. 역사 보고서 전체를 current branch에 복구하지 않고, 역사
-commit과 경로만 추적 가능한 `HISTORICAL_EVIDENCE`로 남긴다. 현재 판정과 acceptance의 정본은
-아래 `CURRENT_IMPLEMENTATION_EVIDENCE`와 이 Backlog의 두 finding이다.
-
-- `HISTORICAL_EVIDENCE`: `54af6edf44008848e586b1707d0f1fd13470a5f6`의
-  `docs/reports/REPORT_retention_operations_sale_round_audit_20260824.md`는 2026-08-24 당시의
-  감사 보고서다. 현재 branch에는 보고서 파일을 복구하지 않으며, 과거 결론을 현재 `VERIFIED`로
-  승격하지 않는다.
-- `CURRENT_IMPLEMENTATION_EVIDENCE`: 현재 source·직접 테스트·current spec·runbook을 다시
-  대조한 결과다. Sale Round atomicity/recovery는 #66의 직접 proof와 #70/#71 publication으로
-  `IMPLEMENTATION_PROVEN` / `PUBLISHED`가 되었으며, 남은 현재 공백은 retention과 operation
-  claim fencing의 두 finding으로 분리했다.
-- 위에서 유지된 직접 검증 항목은 `RESOLVED_NOT_PROMOTED`다. 이는 해당 base contract가 현재
-  증거로 유지된다는 뜻일 뿐, 이번 두 finding이 해결되었거나 release gate·production 승인이
-  되었다는 뜻이 아니다.
-- `CURRENT_UNRESOLVED_FINDING`: `RETENTION-DELETE-ISSUE-ROUTING`,
-  `OPERATION-ACTION-CLAIM-FENCING`만 이번 BR-R3의 current unresolved finding으로
-  canonicalize한다. Sale Round finding은 #66/#70/#71로 implementation proof와 publication이
-  완료되었지만, 이 사실이 exact-release runtime proof나 production 승인을 의미하지는 않는다.
-- `FUTURE_REENABLE_REQUIREMENT`: 역사 보고서의 marketing consent lifecycle 논점은 현재
-  `MARKETING_NOT_USED_IN_PILOT` controlled-pilot 정책을 변경하거나 새 finding으로 승격하지 않는다. 향후 marketing을 다시
-  활성화할 때에만 당시의 동의·철회·보관·법무·provider·release 증거를 현재 권위로 재검증하고,
-  별도 승인된 Task에서 범위를 확정한다.
+현재 ACTIVE 항목 없음. 직전 `BR-R3 — 증거 분류와 역사 승격 경계`는 두 current finding
+(`RETENTION-DELETE-ISSUE-ROUTING`, `OPERATION-ACTION-CLAIM-FENCING`)이 LATER에서 `RESOLVED`되어
+2026-11-07 종료했다. 추적 요약은 `docs/archive/BACKLOG_archive_20261107.md`, marketing 재활성화 조건은
+아래 DOC_DELTA `Pilot marketing contract`가 소유한다.
 
 ---
 
@@ -444,7 +129,7 @@ commit과 경로만 추적 가능한 `HISTORICAL_EVIDENCE`로 남긴다. 현재 
 
 상태: deployment `DONE`(2026-09-28) / activation `DONE`(2026-09-29) / live round·실제 결제 `NOT DONE`.
 
-- 운영 배포 이력과 현재 운영 SHA는 `memory.md` 5절이 소유한다.
+- 현재 운영 SHA와 배포 이력은 GitHub Release(Latest)가 소유한다. Release 이전(2026-09-28~10-24) 이력은 `memory.md` 5절이 가리키는 아카이브에 있다.
 - 남은 일: 파일럿 시작(2026-11-01)과 시작 직후 실제 결제·환불 1건 시험(아래 NEXT).
 - 운영 배포는 계속 exact release SHA와 별도 사용자 승인으로만 한다.
 
@@ -457,6 +142,13 @@ commit과 경로만 추적 가능한 `HISTORICAL_EVIDENCE`로 남긴다. 현재 
 - 결제 전(`PENDING`)·이미 취소된 주문은 제외하고, 사유는 고정 문구 `고객 요청`, 멱등 키 `round-consumer-cancel:<orderId>`를 사용한다.
 - 계약 정본: `docs/specs/api/notifications.md`. 직접 근거: `legacy-consumer-cancel-convergence.spec.ts` S9~S12.
 
+### ROLLBACK-PATH-AND-LEGACY-EXPOSURE
+
+상태: `RESOLVED` — 2026-11-10 롤백 dry-run 절차 정리 중 발견, 같은 날 사용자가 두 건을 결정했다. 계약 정본은 `docs/specs/ops/mvp-sales-round-runbook.md` §7.
+
+- [x] **비상 신규 주문 중단 수단**: **사용자 결정: `legacy` 전환 대신 회차 마감·취소로 멈춘다**(런북 §7.2). 판매 중 회차는 판매자 앱 "주문 마감"(`OPEN → CLOSED`, `closeReason=MANUAL`, 자동 재개 없음 — `apps/api/src/sale-rounds/sale-rounds.service.spec.ts`), 주문 시작 전 회차나 결제까지 되돌릴 때는 관리자 "회차 취소"(결제 주문 환불·`ORDER_CANCELLED`)를 쓴다. 이유: `legacy`면 회차 주문 생성은 거부되지만(`apps/api/src/orders/round-order-create.service.ts`) 소비자 상품 상세가 예전 구매 버튼을 보이고(`apps/consumer/src/app/products/[id]/ProductDetailClient.tsx`), 예전 흐름의 일반 E2E는 최근 100회 성공이 없다(`LEGACY-E2E-WORKFLOW-VARS`).
+- [x] **`legacy` 전환 경로**: **사용자 결정: 스크립트를 정본으로 한다**(`scripts/enable-dear-orchid-round-direct.mjs`, 런북 §7.4). `legacy` 전환은 비상 수단이 아니며 예전 구매 흐름 재검증과 별도 승인 뒤에만 한다. 관리자 화면 판매 방식 전환(`PATCH /admin/stores/:storeId/sales-mode`, `apps/api/src/admin/admin.service.ts` `setSalesMode`)은 `SCHEDULED`·`OPEN`·`CLOSED` 회차가 있으면 409로 거부하는 지금 동작 그대로 평상시 전환에만 쓴다(`apps/api/src/admin/admin-store-sales-mode.spec.ts`). 비상 우회는 만들지 않는다.
+
 ### CONSUMER-UX-AUDIT-FOLLOWUPS
 
 상태: `DECISION_REQUIRED` — 2026-11-07 소비자 UX 감사(#826 병합) 뒤 남은 사람 결정·확인. 자료: `docs/ux-audit/consumer/plan.md` 3·10·11절. C-28·재주문·우선순위는 결정됐고, C-01 실기기 확인과 그 결과에 따른 C-02 판단이 남았다.
@@ -464,7 +156,7 @@ commit과 경로만 추적 가능한 `HISTORICAL_EVIDENCE`로 남긴다. 현재 
 - [ ] C-01 실기기 확인(사용자, 운영 반영 뒤): Android Chrome·카카오톡 인앱에서 결제창 이동·취소·복귀(10절 체크리스트 A~H)
 - [x] C-28 배송 보류 안내: 2026-11-07 사용자 승인으로 10절 초안 확정·구현(사유 코드별 고정 문구, 직접 입력은 "담당자 메모", 미결제 안내). 11절
 - [x] 재주문(`reorder` 기능 토글) 켜기: 2026-11-07 사용자 승인으로 Vercel consumer Production 값에 추가. 2026-11-07 `4043c49` 운영 배포 뒤 운영 meta에 `reorder`가 있는 것을 확인했다
-- [x] 빠진 기능 우선순위: 2026-11-07 사용자 승인으로 확정(11절 표). 1순위 주소 직접 입력 대체 수단은 구현했다(plan.md 12절). 다음은 2순위(C-01 시나리오 H 결과를 본 뒤)
+- [x] 빠진 기능 우선순위: 2026-11-07 사용자 승인으로 확정(11절 표). 1순위 주소 직접 입력 대체 수단(plan.md 12절)과 4순위 주문 문의(카카오톡 상담·주문번호 복사, 13절)는 구현했다. 3순위 하자 접수는 2026-12-05 사용자 결정으로 카카오톡 사진 접수 안내 + 판매자 앱 배송 후 환불로 처리한다(13절). 2순위는 C-01 시나리오 H 결과를 본 뒤에 한다
 
 ## DOC_DELTA
 
@@ -474,7 +166,7 @@ commit과 경로만 추적 가능한 `HISTORICAL_EVIDENCE`로 남긴다. 현재 
 
 - Pilot 정책 `MARKETING_NOT_USED_IN_PILOT`: 회차 주문 API가 `marketingConsent`를 거부한다(`apps/api/src/orders/round-order-create.service.ts`, 회귀 `apps/api/src/orders/mvp-order-flow.spec.ts`). 결제 화면은 동의를 받지 않고 MY 마케팅 설정은 미운영 안내만 보인다.
 - 공개 `/privacy`·`/terms`(시행일 2026-08-30)와 `docs/specs/legal/README.md`, `docs/specs/mvp-sales-round-direct-delivery.md`, `docs/specs/api/notifications.md`가 같은 정책을 적는다.
-- 향후 marketing 활성화는 별도의 product·legal·provider·release authority와 현재 증거가 필요한 후속 판단이다.
+- 향후 marketing 활성화는 별도의 product·legal·provider·release authority와 현재 증거가 필요한 후속 판단이다. 그때 동의·철회·보관·법무·provider·release 증거를 현재 권위로 다시 검증하고 별도 승인된 Task에서 범위를 정한다. 2026-08-24 감사 보고서의 marketing consent 논점은 역사 근거일 뿐 현재 finding이 아니다(`docs/archive/BACKLOG_archive_20261107.md`).
 
 ## NEXT — 현재 residual 해소 후
 
@@ -494,6 +186,8 @@ commit과 경로만 추적 가능한 `HISTORICAL_EVIDENCE`로 남긴다. 현재 
 - [ ] **파일럿 전 필수: PortOne 실연동(LIVE) 채널** (`PORTONE-CHANNEL-CHECK`). **2026-10-28: 첫 회차를 21일 미뤄 "12월 1일 배송 회차"(주문 11/22 10:00~11/30 00:00, 경매 11/30 07:00, 배송 12/1)로 옮김(#671 `ops-reschedule-round.yml`). LIVE 채널이 그 전에 안 나오면 같은 도구로 다시 미룬다.** 2026-10-13 사용자 PortOne 콘솔 확인: 운영 상점에 LIVE 채널이 없고 테스트 채널("카카오페이_테스트")만 있다. 이대로 11/1 첫 회차가 열리면 실제 돈이 오가지 않는 테스트 결제로 주문이 확정된다. PG 심사에 기간이 걸리므로 11/1 기준으로 일찍 신청한다. 순서는 `PORTONE-CHANNEL-CHECK` 참조. **2026-10-15**: 카카오페이 가맹점 심사가 아직 "심사중"(8/31 신청)이라 11/1 전 LIVE 전환이 불확실하다. **결정 필요(제안 기한 10/27)**: 그때까지 LIVE 채널이 없으면 자동 오픈 전에 첫 회차 일정을 옮긴다.
 - [x] **파일럿 전 필수: 디어 오키드 매장 판매자 계정 연결** (`DEAR-ORCHID-STORE-OWNER-LINK`). 2026-10-15 사용자 승인으로 카카오 관리자 겸 판매자 계정에 연결(run `38757569432`).
 - [ ] 파일럿 시작 직후 실제 결제·환불 1건 시험
+- [ ] 첫 실회차 전 비상 신규 주문 중단 준비 확인 — 2026-11-10 사용자 결정으로 비상 중단은 `legacy` 전환이 아니라 회차 마감·취소다(PR #844를 다시 올린 #897, 런북 `docs/specs/ops/mvp-sales-round-runbook.md` §7.2). 판매자 앱 "주문 마감"을 누를 셀러 운영자와 "회차 취소"를 실행할 관리자 계정·승인자를 정하고 기록한다. 옛 출시 체크리스트 "최종 출시 판정·rollback dry-run"에서 옮김(`docs/archive/BACKLOG_archive_20261107.md`).
+- [ ] 첫 두 실회차 모니터링·Closeout — 위 `상태 구분`의 first live round가 `NOT DONE`이다. 옛 출시 체크리스트·`docs/plans/PLAN_mvp_round_direct_launch_blockers.md` Phase 4~7 마지막 단계에서 옮김.
 
 ### 법무·출시 후보 정합성
 
@@ -510,78 +204,6 @@ commit과 경로만 추적 가능한 `HISTORICAL_EVIDENCE`로 남긴다. 현재 
 - [x] `OPS-ALERT-NO-PII-TEST`: 2026-10-12 `apps/api/src/ops-alerts/ops-alert.spec.ts`에 고정. 알림 payload에 주문·결제 ID와 스냅샷의 이름·전화·주소가 없음을 확인하고, 운영 기록을 만드는 모든 호출의 `title`·`message`가 고정 문자열(또는 고정 문자열 두 개 중 하나를 고르는 조건식)인지 소스에서 검사한다.
 - [x] Pilot `MARKETING_NOT_USED_IN_PILOT` 정책과 공개 legal/source wording 정합화 — 2026-10-10 대조(위 DOC_DELTA)
 - [ ] exact release SHA와 필요한 release verification
-
----
-
-## HISTORICAL / PREVIOUS EXTERNAL SNAPSHOT
-
-### 역사적 P0 — ALIGO 회차 알림 템플릿 8종 최종 승인
-
-`ORDER_ACCEPTED`, `ORDER_PREPARING`, `ORDER_DELIVERING`, `ORDER_DELIVERY_HELD`, `ORDER_REDELIVERY_PAYMENT_REQUESTED`, `ORDER_REDELIVERY_SCHEDULED`, `ORDER_DELIVERED`, `ORDER_CANCELLED`.
-
-마지막 provider 확인: 8종 등록·심사 요청 완료, 전부 `검수중`, 실제 발송 0건. 재개 시 직접 재조회한다.
-
----
-
-## HISTORICAL / PREVIOUS NEXT CHECKLIST
-
-> 이 체크리스트는 이전 provider snapshot을 전제로 한 역사적 기록이다. 현재 provider metadata, production mapping, actual send authority를 입증하지 않으며 현재 NEXT 상태로 사용하지 않는다.
-
-### 역사적 P0 — 실제 알림 검증
-
-- [ ] 승인 `tpl_code` 8종 ↔ 내부 논리 코드 1:1
-- [ ] 별도 승인 후 격리 실제 알림톡
-- [ ] 별도 승인 후 SMS fallback
-
-### 역사적 P0 — 판매 활성화 legal 재정합화
-
-- [ ] 주문 성립·취소·환불·배송·재배송비·보류 실제 정책
-- [ ] 재배송 payment-required 상태머신과 결제 전 재개 금지 계약 반영
-- [ ] settlement 생성·확정·취소·지급 실제 정책/검증 결과 반영
-- [ ] PortOne/PG 개인정보 처리
-- [ ] ALIGO 전화번호·메시지 처리
-- [ ] marketing consent 유지/미사용 최종 정책 + 동의·철회·보관 실제 lifecycle 반영
-- [ ] order direct-read 최소화 뒤 seller/driver 접근 설명
-- [ ] 시행일·이전 버전
-- [ ] legal tests
-- [ ] release SHA 포함
-
-### 역사적 P0 — 출시 후보 검증·운영 준비
-
-> **2026-10-13 재대조**(`main` `bd159830`, 아래 항목 근거 spec 297건 통과): 위 각 절의 미체크 상자는 당시 기록이고, 현재 코드·직접 회귀 기준 판정은 다음과 같다. 출시 절차 상자(legal 포함 release SHA 이하)는 2026-09-28 출시(`197f84a4`)와 그 뒤 운영 배포로 끝난 역사 기록이다(`STALE_SPEC`, 현재 운영 SHA는 `docs/memory.md`).
->
-> - `PAYMENT-FINALIZATION-PAID-GUARD`·`PAYMENT-WEBHOOK-SIGNATURE-COVERAGE`·`ADMIN-FORCE-REFUND-CONSISTENCY`: `VERIFIED` — `docs/reports/REPORT_payments_auth_rules_reaudit_20261010.md`.
-> - `ORDER-REDELIVERY-PAID-RESUME-GATE`: `VERIFIED` — `orders/redelivery-resume-gate.spec.ts`, 레거시 판매자 경로는 `orders/legacy-redelivery-resume-gate.spec.ts`(#505, 48건). 재배송비는 schemaVersion 2에서만 생긴다(`LEGACY-ORDER-REDELIVERY-GAPS`).
-> - `ADMIN-PRIVILEGED-MUTATION-COVERAGE`: `VERIFIED` — `admin/admin-privileged-mutation.spec.ts`(실제 HTTP 401, consumer·seller·driver 403과 side effect 0, `markAsPaid` 상태 계약·동시 지급 race).
-> - `SETTLEMENT-LIFECYCLE-COVERAGE`: `VERIFIED` — `settlements/settlements-lifecycle.spec.ts`(생성 멱등·동시 완료 수렴·confirm 계약).
-> - `ORDER-MUTATION-AUTHORIZATION-COVERAGE`: `VERIFIED` — `orders/order-mutation-authorization.spec.ts`(정상 허용과 타 매장·비담당 기사 거부).
-> - `ORDER-DIRECT-READ-AUTHORIZATION-AND-MINIMIZATION`: `VERIFIED` — #402로 `orders` 원문 직접 읽기·쓰기를 모든 클라이언트에 거부(`tests/firestore/firestore-rules.test.mjs`, CI 에뮬레이터).
-> - `AUTH-DRIVER-APPROVAL-AND-SESSION-REVOCATION`: `VERIFIED` — 승인 게이트·refresh 권한 재조회·즉시 폐기(D2)·로그아웃/정지 `sessionsRevokedAt`(#474), `auth.service.spec.ts`·`strategies/jwt.strategy.spec.ts`. 로그아웃 런타임 확인은 `AUTH-LOGOUT-SERVER-REVOCATION`에 남는다.
-> - `MARKETING-CONSENT-LIFECYCLE-CONSISTENCY`: `STALE_SPEC` — Pilot 정책 `MARKETING_NOT_USED_IN_PILOT`(`docs/memory.md`).
-
-- [x] `PAYMENT-FINALIZATION-PAID-GUARD`
-- [x] `PAYMENT-WEBHOOK-SIGNATURE-COVERAGE`
-- [x] `ORDER-REDELIVERY-PAID-RESUME-GATE`
-- [x] `ADMIN-FORCE-REFUND-CONSISTENCY`
-- [x] `ADMIN-PRIVILEGED-MUTATION-COVERAGE`
-- [x] `SETTLEMENT-LIFECYCLE-COVERAGE`
-- [x] `MARKETING-CONSENT-LIFECYCLE-CONSISTENCY`
-- [x] `ORDER-DIRECT-READ-AUTHORIZATION-AND-MINIMIZATION`
-- [x] `AUTH-DRIVER-APPROVAL-AND-SESSION-REVOCATION`
-- [x] `ORDER-MUTATION-AUTHORIZATION-COVERAGE`
-- [x] Issue #32 — 2026-09-05 GitHub 보호 상태 직접 재확인
-- [ ] legal 포함 actual release SHA
-- [ ] exact SHA E2E 52 + cleanup
-- [ ] 운영 Firebase read-only 재조회
-- [ ] 승인 후 production ALIGO 설정
-- [ ] exact-SHA deployment 절차 + Task 3.1 별도 승인
-- [ ] 동일 SHA production + metadata 검증 + smoke
-- [ ] 첫 회차 SCHEDULED
-- [ ] 최종 출시 판정·rollback dry-run
-- [ ] 최종 승인 후 `salesMode: round_direct`
-- [ ] 초기 두 회차 모니터링·Closeout
-
-상세 dependency: `docs/plans/PLAN_mvp_round_direct_launch_blockers.md`.
 
 ---
 
@@ -716,10 +338,11 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 ### ROUND-PAYMENT-RETRY-DOUBLE-HOLD
 - [ ] 소비자가 결제창을 닫고 새 결제 시도 ID로 다시 결제하면(#328), 이전 시도의 `PENDING` 주문·`HELD` 예약이 결제 실패 웹훅 또는 15분 만료 정리(1분 주기)까지 최대 약 16분 동안 회차 배송지·수량·상품 한도를 함께 차지한다. **2026-10-04 결정: 파일럿 동안 유지한다.** 즉시 해제하려면 늦게 도착한 이전 결제(늦은 결제 재확보·자동 환불) 흐름까지 다시 맞춰야 해서 위험이 이득보다 크다. 주문 오픈 날 '한도 마감'이 비정상적으로 빨리 나오면 우선 대응한다.
 - 2026-10-10 결정: 이전 예약 유지는 그대로 두고, 같은 회차에서 고객 한 명이 동시에 가질 수 있는 만료 전 결제 예약을 3건으로 제한한다(4번째 시도는 409 안내). 구현: `OrderCapacityService` `MAX_ACTIVE_CHECKOUT_HOLDS_PER_USER_ROUND`. 2026-10-24 코드 대조: #546의 품목별 1인 상한도 만료 전 `HELD` 예약을 합산하므로, 재시도 수량이 상한에 걸리면 이전 예약이 만료(15분)될 때까지 409를 받을 수 있다.
-- 2026-11-07 소비자 UX 감사(C-02): 로컬(결제 실패 웹훅 없음)에서 결제창 취소·뒤로가기 3회 뒤 네 번째 결제가 막히는 것을 재현했다. #826에서 막힐 때 '최대 15분' 안내와 주문 내역 버튼만 넣었다. 같은 결제 시도 ID 재사용은 API가 취소된 주문에도 같은 응답을 돌려줘 '결제 승인 → 자동 환불'이 될 수 있어 하지 않았다. 남은 판단: 운영에서 결제창을 닫을 때 `Transaction.Failed`가 와서 예약이 바로 반환되는지 실기기로 확인한다(`docs/ux-audit/consumer/plan.md` 10절 시나리오 H). 오지 않으면 같은 절의 API 변경안을 검토한다.
+- 2026-11-07 소비자 UX 감사(C-02): 로컬(결제 실패 웹훅 없음)에서 결제창 취소·뒤로가기 3회 뒤 네 번째 결제가 막히는 것을 재현했다. #826에서 막힐 때 '최대 15분' 안내와 주문 내역 버튼만 넣었다. 같은 결제 시도 ID 재사용은 API가 취소된 주문에도 같은 응답을 돌려줘 '결제 승인 → 자동 환불'이 될 수 있어 하지 않았다. 남은 판단: 운영에서 결제창을 닫을 때 `Transaction.Failed`가 와서 예약이 바로 반환되는지 실기기로 확인한다(`docs/ux-audit/consumer/plan.md` 10절 시나리오 H). 오지 않으면 같은 절의 API 변경안을 검토한다. 2026-12-05 PortOne 공식 문서로는 결제창 취소 때 `Transaction.Failed`가 오는지 확인하지 못했다(plan.md 13절).
 
 ### CI-REQUIRED-CHECK
 - [x] **2026-10-24 사용자 지정 완료**: `main` branch protection 필수 검사가 `verify`, `lint · typecheck`, `unit tests`, `Firebase rules (emulator)`, `build`(모두 GitHub Actions)다. 최신 main 반영 필수와 우회 금지는 그대로다. 이전 기록: **2026-10-09 결정: 지정한다.** `.github/workflows/ci.yml`이 GitHub에서 실제로 통과하는 것을 확인한 뒤 lint·unit·rules·build를 branch protection 필수 검사로 건다. 지정하면 에이전트 PR 자동 병합도 이 검사를 기다린다. 2026-10-09 CI 추가(#417) 뒤 PR마다 통과한다. 남은 일은 branch protection 필수 검사 지정(사용자)이다.
+- [ ] **2026-12-02 기록 충돌(사용자 확인)**: 이 항목은 필수 검사를 5개로 적지만, `.github/workflows/ci.yml`(`ci-ok` job 주석)과 `docs/specs/frontend/ui-stack-migration-plan.md` §8은 필수 검사가 `ci-ok` 하나라고 적는다. 에이전트 세션에서는 branch protection API가 403이라 확인하지 못했다. Settings → Branches → `main` 규칙의 필수 검사를 보고 이 항목을 고친다. 추천: `ci-ok` + `verify`. `ci-ok`가 `secret scan`·`script specs`·`UI 교체 동결`까지 묶으므로, 5개만 걸려 있으면 그 셋이 실패해도 병합이 막히지 않는다(2026-11-28 야간 감사 CI-2).
 
 ### STORE-COMMISSION-RATE-UNUSED
 - [x] **2026-10-21 결정 ②로 반영(2026-10-23 `951044f2` 운영 반영)**: 정산 생성이 같은 transaction에서 가게 `commissionRate`(0~1)를 쓰고, 없으면 `PLATFORM_FEE_RATE`(기본 5%)를 쓴다. 이미 만든 정산은 다시 계산하지 않는다. 어드민 판매자 탭은 % 단위로 받고 "다음 정산부터 적용"을 안내한다. 이전 기록: 어드민이 가게별 수수료(`stores.commissionRate`)를 저장하지만 정산 생성은 전역 `PLATFORM_FEE_RATE`만 쓴다(`apps/api/src/settlements/settlements.service.ts`). **2026-10-09 결정: 파일럿 동안 그대로 둔다**(가게가 하나). 어드민 판매자 목록에 "정산은 공통 수수료율" 안내만 표시한다. 가게가 늘면 다시 정한다.
@@ -842,7 +465,66 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 - [ ] **2026-10-30 결정: 지금은 만들지 않는다. 첫 직원을 들일 때 다시 연다.** 현재 운영 관리자는 사용자 본인의 카카오 겸직 계정(관리자 + 디어 오키드 매장) 1개뿐이다. 앱 안에서 관리자 권한을 주거나 회수하는 방법이 없다. 회원가입은 `consumer`·`seller`·`driver`만 받고(`apps/api/src/auth/dto/register.dto.ts`), 관리자 "초대" 탭은 판매자 초대 전용이다. 운영 스크립트(`scripts/ops/`)에도 역할을 바꾸는 것이 없다. 남은 수단은 Firestore `users/{uid}.role` 직접 수정뿐이다. 이 경우 바꾼 뒤 재로그인이 필요하고(`JwtStrategy`가 요청마다 현재 role과 토큰 role을 비교), 누가 권한을 줬는지는 audit에 남지 않는다. `docs/specs/api/admin.md`는 이 방식을 현행 정식 절차로 쓰지 않는다고 적지만, 정식 절차는 아직 정의되지 않았다. 직원이 생기면 먼저 맡을 일을 정한다. (가) 전권 관리자가 필요하면 `lock-account.mjs`·`link-store-owner.mjs` 방식(check/apply 분리, audit 기록)의 관리자 권한 부여·회수 운영 스크립트를 만든다. (나) 조회·일부 기능만 필요하면 권한 분리를 설계한다. 지금 서버는 관리자 API 전체를 `@Roles('admin')` 하나로 막고 있으므로(`apps/api/src/admin/admin.controller.ts`) 엔드포인트별 권한으로 바꿔야 한다. 매장 일을 돕는 직원이면 관리자가 아니라 한 매장의 판매자 직원 여러 명 기능이 필요하다(계정당 매장 1개 구조는 `SUPPLIES-ALWAYS-ON-SALES` 2-B 참고).
 
 ### FIREBASE-TOOLS-15-STORAGE-RULES
-- [ ] **2026-11-22 zod 건 해결**: firebase-tools를 15.22.4(zod 4.6.7)로 올려 `pnpm audit` high를 0건으로 만들었다. 같은 컨테이너에서 버전을 나눠 시험하니 15.0.0~15.22.4는 규칙 시험 79/79를 통과하고 **15.23.0부터** Storage 규칙의 `firestore.get/exists` 교차 판정이 허용 경우까지 거절해 `tests/storage/storage-rules.test.mjs` 8건이 실패했다(15.24.0·15.25.0·15.35.0도 실패. IPv4 주소 고정·JAVA 옵션 제거로도 같음). 남은 일: 15.23.0 이후 회귀의 원인을 확인하거나 고쳐진 버전이 나오면 그때 올린다(그 전에는 15.22.x에 둔다). 이전 기록: 2026-11-21 `pnpm audit` high 1건이 남았다: `scripts>firebase-tools@14.11.1>zod@3.25.76`(GHSA-mrhx-c7xc-m3w5, 큰 컬렉션 검증 시 메모리 소진, 패치는 zod 4.6.6 이상만 있고 3.x 패치 없음). firebase-tools는 CI 규칙 시험과 운영 인덱스·규칙 배포에만 쓰고 앱 번들에 들어가지 않으며 저장소가 넘기는 입력만 검증한다. zod 4를 쓰는 firebase-tools 15.35.0으로 올리면 이 건이 닫히지만, 로컬 규칙 에뮬레이터 시험에서 Storage 규칙의 `firestore.get/exists` 교차 판정이 허용 경우까지 거절해 `tests/storage/storage-rules.test.mjs` 8건이 실패했다(14.11.1은 79/79 통과, 같은 컨테이너·Java 21). 원인을 확인하거나 이 회귀가 고쳐진 버전이 나오면 올린다. 같은 날 high였던 body-parser 1.20.8(GHSA-27r3-jxmh-p828)은 루트 `pnpm.overrides`의 `body-parser@<1.20.9` → `^1.20.9`로 닫았다(규칙 시험 79/79 통과).
+- [x] **2026-11-27 15.37.0으로 올림(#885 병합, 사용자 승인 "추천안대로")**: dependabot 묶음 PR #885가 `scripts/package.json`의 firebase-tools를 15.22.4 → 15.37.0으로 올렸다. main에 맞춘 CI(run `46028844353`) `Firebase rules (emulator)`가 규칙 시험 79/79를 통과했다(Storage 교차 판정 8건 포함, 2026-11-23 run `45089050129`도 79/79). 아래 15.23.0~15.35.0 실패는 로컬 컨테이너 기록이고, 15.37.0을 로컬에서 다시 재현하지는 않았다. 다음 운영 배포의 인덱스·규칙 배포가 15.37.0으로 처음 실행되므로, 그 배포 로그의 인덱스·규칙 단계를 확인한다. 이전 기록: **2026-11-22 zod 건 해결**: firebase-tools를 15.22.4(zod 4.6.7)로 올려 `pnpm audit` high를 0건으로 만들었다. 같은 컨테이너에서 버전을 나눠 시험하니 15.0.0~15.22.4는 규칙 시험 79/79를 통과하고 **15.23.0부터** Storage 규칙의 `firestore.get/exists` 교차 판정이 허용 경우까지 거절해 `tests/storage/storage-rules.test.mjs` 8건이 실패했다(15.24.0·15.25.0·15.35.0도 실패. IPv4 주소 고정·JAVA 옵션 제거로도 같음). 남은 일: 15.23.0 이후 회귀의 원인을 확인하거나 고쳐진 버전이 나오면 그때 올린다(그 전에는 15.22.x에 둔다). 이전 기록: 2026-11-21 `pnpm audit` high 1건이 남았다: `scripts>firebase-tools@14.11.1>zod@3.25.76`(GHSA-mrhx-c7xc-m3w5, 큰 컬렉션 검증 시 메모리 소진, 패치는 zod 4.6.6 이상만 있고 3.x 패치 없음). firebase-tools는 CI 규칙 시험과 운영 인덱스·규칙 배포에만 쓰고 앱 번들에 들어가지 않으며 저장소가 넘기는 입력만 검증한다. zod 4를 쓰는 firebase-tools 15.35.0으로 올리면 이 건이 닫히지만, 로컬 규칙 에뮬레이터 시험에서 Storage 규칙의 `firestore.get/exists` 교차 판정이 허용 경우까지 거절해 `tests/storage/storage-rules.test.mjs` 8건이 실패했다(14.11.1은 79/79 통과, 같은 컨테이너·Java 21). 원인을 확인하거나 이 회귀가 고쳐진 버전이 나오면 올린다. 같은 날 high였던 body-parser 1.20.8(GHSA-27r3-jxmh-p828)은 루트 `pnpm.overrides`의 `body-parser@<1.20.9` → `^1.20.9`로 닫았다(규칙 시험 79/79 통과).
+- [ ] **2026-11-28 로컬 실패 원인 추정(야간 감사, 클라우드 컨테이너에서 재현)**: firebase-tools `lib/apiv2.js`는 `HTTPS_PROXY`가 있으면 `NO_PROXY`를 무시하고 `undici.ProxyAgent`를 쓴다. 그래서 Storage 에뮬레이터의 Firestore 교차 조회(`127.0.0.1:8080`)가 프록시로 가서 막히고, `NOT_FOUND`로 처리돼 허용 경우까지 거부된다. 같은 프로세스에서 native fetch는 200, apiv2 Client는 프록시 응답 JSON 파싱 실패였다. 프록시가 없는 CI는 79/79다. 로컬에서 규칙 시험을 돌릴 때는 `HTTPS_PROXY`가 없는 셸에서 실행한다. 15.23.0부터라는 이전 관찰과 맞는지는 확인하지 않았다.
+
+### GITHUB-ENVIRONMENT-PROTECTION
+- [ ] **2026-12-02 사용자 결정(Q5, 추천안대로) — 사용자 작업**. 에이전트 세션은 Environment·branch protection API가 403이라 대신 바꿀 수 없다.
+  1. Settings → Environments → `production`·`round-direct-e2e` → Deployment branches and tags를 "Protected branches only"로 바꾼다. 지금은 브랜치에 올라온 workflow 파일 안의 실행자·ref 검사만 운영 비밀값(Firebase Admin, Railway·Vercel 토큰)을 지킨다(2026-11-28 야간 감사 CI-1). 두 환경을 쓰는 job은 모두 `workflow_dispatch` 전용이라 `main` 실행에는 영향이 없다. 다만 기능 브랜치에서 `probe-auth-runtime`을 dispatch하는 일은 막힌다.
+  2. `production` → Required reviewers에 `booker-lab`을 다시 켠다. 사람이 누르는 유일한 기술적 승인 단계이고, 배포마다 한 번 승인한다(CI-4).
+  3. 필수 검사를 확인한다(`CI-REQUIRED-CHECK`).
+
+### KAKAO-APP-ID-REQUIRED
+- [ ] **2026-12-02 사용자 결정(Q4, 추천안대로)**: 운영에서 `KAKAO_APP_ID`를 필수로 한다(PR #916, 2026-11-28 야간 감사 AUTH-1). 값이 없으면 다른 카카오 앱에서 발급된 토큰으로 기존 계정에 로그인될 수 있다.
+  - 2026-12-02에는 Railway 운영에 값이 없어 #916을 그 배포에서 뺐다.
+  - **2026-12-04 사용자가 Railway 운영 API에 카카오 콘솔 앱 ID를 넣었고, 재배포 뒤 소비자·판매자·기사 카카오 로그인을 확인했다(2026-12-05 보고).** 이제 운영은 토큰을 발급한 앱을 비교한다.
+  - #916을 병합했다. 운영 반영은 다음 릴리스 묶음에서 한다(원격 E2E 1회 원칙).
+    - 그 전에 Railway 변수를 바꾸면 `main` HEAD 재배포로 #916이 E2E 없이 함께 나간다(memory `다음 작업` 2번). 값이 있어 기동은 막히지 않는다.
+  - 남은 일
+    - **다음 운영 배포 전에** Cloud Run 예비 서버 `greenhub-api`에도 같은 값을 넣는다. #916이 든 SHA는 값 없는 운영 runtime 기동을 거부하므로, 넣지 않으면 운영 배포의 Cloud Run 예비 배포 단계가 실패한다(`continue-on-error`라 Railway 배포는 계속되지만 예비 서버는 이전 SHA에 남는다).
+    - 다음 운영 배포 뒤 `Prod config check`의 `kakao_app_id_set`을 확인한다.
+
+### DRIVER-PREASSIGN-PII
+- [ ] **2026-12-02 사용자 결정(Q6, 추천안대로)**: 배정 전 주문은 기사에게 받는 분 이름·상세 주소를 숨기고 동 단위 지역과 반올림 좌표만 보인다(PR #919, 2026-11-28 야간 감사 AUTHZ-6).
+  - 도로명 주소는 시군구까지만 보인다. 동까지 보이려면 결제 때 우편번호의 `bname`을 저장해야 해서 보류했다(파일럿 기사 1명·이천시 한 곳). 기사가 2명 이상이 되면 다시 연다.
+  - #919 리뷰 후속(2026-12-02, 사소함):
+    - 지역 추출이 낱말 모양만 보므로, 손님이 직접 입력한 이상한 주소에서는 사람·건물 이름이 동처럼 보일 수 있다(예: "이천시 홍길동 …"→"이천시 홍길동"). 우편번호 검색 결과로는 생기지 않는다. 근본 해결은 위의 `bname` 저장이다.
+    - 배정 전 주문의 지도 링크는 지역 단위로만 검색되니 숨기는 편이 낫다.
+    - 거점 픽업 주문 행의 "상세 주소·받는 분은 배정 후 공개" 문구가 어색하다.
+
+### CSP-ENFORCE
+- [ ] **2026-12-02 사용자 결정(Q7, 추천안대로)**: 세 앱의 스크립트 CSP(nonce·`strict-dynamic`)는 지금 Report-Only다. 관리자가 쓰는 판매자 앱부터 강제로 바꾼다(2026-11-28 야간 감사 FE-2).
+  1. 2026-12-09까지: 판매자 앱 `/api/csp-report` 위반 보고(Vercel 함수 로그)를 확인한다.
+  2. 2026-12-16까지: 위반이 없거나 고친 뒤, 판매자 앱 proxy의 헤더 이름을 `Content-Security-Policy`로 바꾸는 PR을 낸다. 판정은 `next build && next start` 헤더 확인과 앱별 CSP 시험이다.
+  3. 그다음 기사 앱을 바꾼다. 소비자 앱 공개 화면(정적·ISR이라 nonce를 붙일 수 없음)은 따로 정한다.
+
+### NIGHT-AUDIT-20261128-FOLLOWUPS
+- [ ] **2026-11-28 야간 감사에서 고치지 않고 남긴 항목**(근거: 감사 보고서와 PR #900~#910·#916·#919 본문). 실제로 할 때 각각 별도 bounded task로 연다.
+  - MONEY-2(Medium): 로컬에서 먼저 취소된 주문에 늦게 결제가 되고 웹훅까지 유실되면 아무도 맞추지 않는다. 최근 `timeout`·`payment_failed` 취소 주문을 PortOne에 재조회하는 느린 수렴 작업이 필요하다(복합 색인·Scheduler).
+  - MONEY-4: 결제 확정 경로의 환불 POST에 Idempotency-Key가 없다. 지금은 재조회가 막고 있다.
+  - #904 후속:
+    - 재시도 환불이 성공해도 주문이 `PENDING` + `REFUND_FAILED`로 남고 원래 취소 사유가 덮인다.
+    - 재시도 횟수 상한이 없다.
+    - 실패가 `PAYMENT_LOOKUP_FAILED`로 분류된다.
+    - 배송 후 `REFUND_FAILED` 주문에 웹훅이 다시 오면 claim이 없을 때 재조회 없이 환불을 요청한다(PortOne이 재취소를 거절).
+  - #901 후속(미확인): Vercel 외부 발신이 IPv6 /64를 공유하면, 서버가 중계하는 경로(kakao-login·만료 토큰 `/auth/session`)의 IP 버킷이 한데 묶인다.
+  - AUTHZ-3·PERF-1~3:
+    - 익명 경로가 상한 없이 전체를 읽는다(공개 상품, 매장의 지난 회차 전부, 상품 후기 전부).
+    - 공개 쓰기(상품 요청)에 정기 파기가 없다.
+  - PERF-4: 이메일 로그인이 bcrypt(cost 12)를 항상 수행해, IP 16개 정도면 libuv 스레드풀이 찬다.
+  - PERF-5: 판매자 앱은 모든 화면에 Firebase Firestore·Auth SDK가 정적으로 실린다(약 150KB gz). 기사 앱처럼 동적 import로 바꾼다.
+  - CI-3: 비밀값을 쓰는 job은 재실행하면 실행자 검사(gate)를 건너뛴다. `e2e.yml`처럼 job 수준 `if`를 건다.
+  - CI-5·6·7:
+    - 동결 검사가 PR이 바꾼 `freeze-guard.mjs`를 실행한다.
+    - ops·조회 전용 점검에 운영 Admin 키를 쓴다.
+    - Dockerfile syntax 태그와 `packageManager` 해시가 고정돼 있지 않다.
+  - RULES-2: legacy 거점 사진이 만료 없는 토큰 URL로 유통된다.
+  - RULES-5: 규칙이 `sessionsRevokedAt`을 보지 않는다(로그아웃 뒤 최대 1시간).
+  - RULES-6: Storage 형식 허용이 클라이언트보다 넓다.
+  - FE-5(추정): 판매자 초대 가입 폼이 `form-action 'self'`에 막힐 수 있다.
+  - FE-6(추정): PortOne 결과를 `'code' in response`로 판정한다.
+  - #908 후속: API의 deprecated `GET /stores/:storeId/orders?phone=`을 제거한다.
+  - #907 후속: 배송 사진 업로드도 본문 전에 소유를 확인한다(기사 전용이라 노출은 작음).
 
 ---
 

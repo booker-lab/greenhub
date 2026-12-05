@@ -194,7 +194,7 @@ test('여러 항목은 회차 전체 수량과 금액까지 함께 검증한 결
   );
 });
 
-test('서버 가격이 변경된 항목은 현재 가격을 알리되 결제 대상에서 제외한다', () => {
+test('서버 가격이 변경된 항목은 현재 가격을 알리되 결제 대상에서 뺀다', () => {
   const response = {
     ...matchingResponse,
     totalAmount: 50000,
@@ -204,7 +204,7 @@ test('서버 가격이 변경된 항목은 현재 가격을 알리되 결제 대
   assert.deepEqual(resolveRoundCartValidation(roundItem, response), {
     status: 'price_changed',
     currentUnitPrice: 25000,
-    reason: '가격이 변경되어 확인이 필요합니다.',
+    reason: '가격이 바뀌어 확인이 필요해요.',
   });
 });
 
@@ -227,15 +227,15 @@ test('회차 관계가 다르거나 응답이 손상되면 기존 항목을 구�
 test('마감·품절·구매 불가 서버 사유를 항목별 제외 사유로 정규화한다', () => {
   assert.deepEqual(resolveRoundCartValidation(roundItem, null, '주문 마감된 회차입니다.'), {
     status: 'unavailable',
-    reason: '판매가 마감되었습니다.',
+    reason: '판매가 마감됐어요.',
   });
   assert.deepEqual(resolveRoundCartValidation(roundItem, null, '회차 상품 수량이 마감되었습니다.'), {
     status: 'unavailable',
-    reason: '요청한 수량을 구매할 수 없습니다.',
+    reason: '요청한 수량을 구매할 수 없어요.',
   });
   assert.deepEqual(resolveRoundCartValidation(roundItem, null, '구매할 수 없는 회차 상품입니다.'), {
     status: 'unavailable',
-    reason: '판매가 마감되었습니다.',
+    reason: '판매가 마감됐어요.',
   });
 });
 
@@ -321,7 +321,7 @@ test('결제 대상은 같은 회차의 서버 검증 통과 항목만 포함하
     [cartItemKey(roundItem)]: { status: 'eligible', currentUnitPrice: 23000 },
     [cartItemKey(anotherRoundItem)]: {
       status: 'unavailable',
-      reason: '판매가 마감되었습니다.',
+      reason: '판매가 마감됐어요.',
     },
   };
   const legacyItem = {
@@ -339,9 +339,9 @@ test('화면은 기존 검증 API와 인증을 사용하고 제외 항목을 장
   assert.match(source, /\/orders\/validate-cart/);
   assert.match(source, /Authorization: `Bearer \$\{accessToken\}`/);
   assert.match(source, /isRoundCartItem/);
-  assert.match(source, /가격이 변경/);
+  assert.match(source, /가격이 바뀌었어요/);
   assert.match(source, /판매가 마감/);
-  assert.match(source, /결제 대상에서 제외/);
+  assert.match(source, /결제 대상에서 빠졌어요/);
   assert.match(source, /JSON\.stringify\(checkoutItems\)/);
   assert.doesNotMatch(source, /clearCart\(\).*validate/s);
 });
@@ -443,7 +443,7 @@ test('묶음 검증이 실패하면 상품별로 다시 확인해 안 되는 상
       [cartItemKey(roundItem)]: { status: 'eligible', currentUnitPrice: 23000 },
       [cartItemKey(secondRoundItem)]: {
         status: 'unavailable',
-        reason: '요청한 수량을 구매할 수 없습니다.',
+        reason: '요청한 수량을 구매할 수 없어요.',
       },
     });
   } finally {
@@ -461,7 +461,7 @@ test('상품이 1개면 실패해도 같은 요청을 다시 보내지 않는다
     );
     assert.equal(stub.requests.length, 1);
     assert.deepEqual(resolved, {
-      [cartItemKey(roundItem)]: { status: 'unavailable', reason: '판매가 마감되었습니다.' },
+      [cartItemKey(roundItem)]: { status: 'unavailable', reason: '판매가 마감됐어요.' },
     });
   } finally {
     stub.restore();
@@ -532,8 +532,8 @@ test('확인 요청이 실패한 상품이 있을 때만 "다시 확인"을 보�
   // 실패가 아니거나 다시 확인해도 바뀌지 않는 사유(마감·로그인 필요)면 버튼을 두지 않는다.
   for (const item of [
     { status: 'eligible', currentUnitPrice: 23000 },
-    { status: 'price_changed', currentUnitPrice: 25000, reason: '가격이 변경되어 확인이 필요합니다.' },
-    { status: 'unavailable', reason: '판매가 마감되었습니다.' },
+    { status: 'price_changed', currentUnitPrice: 25000, reason: '가격이 바뀌어 확인이 필요해요.' },
+    { status: 'unavailable', reason: '판매가 마감됐어요.' },
     { status: 'unavailable', reason: '로그인 후 구매 가능 여부를 확인해 주세요.' },
   ]) {
     assert.equal(validationRetryState({ status: 'ready', items: { [key]: item } }), 'hidden');

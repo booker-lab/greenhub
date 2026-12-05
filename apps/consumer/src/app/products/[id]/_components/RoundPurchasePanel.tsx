@@ -131,7 +131,7 @@ export default function RoundPurchasePanel({
         </p>
       </div>
       <p className="m-0 p-0 text-sm font-normal" style={{ color: 'var(--color-text-secondary)' }}>
-        이 회차 주문에 적용되는 결제 기준 가격입니다.
+        이 회차 주문에 적용되는 결제 기준 가격이에요.
       </p>
 
       <ol
@@ -153,7 +153,8 @@ export default function RoundPurchasePanel({
               <span
                 aria-hidden
                 style={{
-                  background: closed ? 'var(--color-text-disabled)' : 'var(--color-primary)',
+                  // 세 단계가 모두 앞으로 올 일이라 지금 단계가 없다. 점은 검정이다(초록은 행동·지금 단계에만, 2026-12-02).
+                  background: closed ? 'var(--color-text-disabled)' : 'var(--color-text)',
                   borderRadius: 'var(--radius-full)',
                   display: 'inline-block',
                   flexShrink: 0,
