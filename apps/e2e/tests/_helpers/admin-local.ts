@@ -175,15 +175,20 @@ export interface LocalAdmin {
 }
 
 /**
- * 이번 spec 전용 관리자를 에뮬레이터에 바로 만든다. 관리자 가입 경로는 제품에 없고, API 가입(POST /auth/register)은
+ * 이번 spec 전용 계정을 에뮬레이터에 바로 만든다. 관리자 가입 경로는 제품에 없고, API 가입(POST /auth/register)은
  * IP당 분당 10회 한도라 spec·프로젝트마다 가입하면 막힌다. 비밀번호 해시는 API와 같은 bcrypt로 만들고,
  * 로그인은 API 실경로(POST /auth/login)로 검증한다. 문서 모양은 AuthService.register와 같다.
  */
-export async function createLocalAdmin(runId: string): Promise<LocalAdmin> {
-  const id = `e2e-adm-${runId}-admin`;
-  const admin = {
-    id,
-    email: `e2e-admin-${runId}@greenhub.local`,
+async function createLocalUser(user: {
+  id: string;
+  email: string;
+  name: string;
+  role: 'admin' | 'seller';
+  storeId: string | null;
+}): Promise<LocalAdmin> {
+  const account = {
+    id: user.id,
+    email: user.email,
     // 로컬 에뮬레이터 전용 1회용 값(실행마다 새로 만든다).
     password: `Local-${randomUUID()}`,
   };
@@ -194,16 +199,16 @@ export async function createLocalAdmin(runId: string): Promise<LocalAdmin> {
   const now = new Date();
   await seedDocs([
     {
-      path: `users/${id}`,
+      path: `users/${user.id}`,
       data: {
-        id,
-        email: admin.email,
-        name: `E2E 관리자 ${runId}`,
+        id: user.id,
+        email: user.email,
+        name: user.name,
         phone: null,
-        role: 'admin',
-        storeId: null,
+        role: user.role,
+        storeId: user.storeId,
         providers: ['email'],
-        passwordHash: await bcrypt.hash(admin.password, 4),
+        passwordHash: await bcrypt.hash(account.password, 4),
         savedAddresses: [],
         fcmToken: null,
         createdAt: now,
@@ -211,10 +216,34 @@ export async function createLocalAdmin(runId: string): Promise<LocalAdmin> {
       },
     },
   ]);
-  return admin;
+  return account;
 }
 
-/** 관리자 계정과 그 관리자가 남긴 기록(관리자 작업 기록·로그인 기록·refresh 토큰)을 지운다. */
+export async function createLocalAdmin(runId: string): Promise<LocalAdmin> {
+  return createLocalUser({
+    id: `e2e-adm-${runId}-admin`,
+    email: `e2e-admin-${runId}@greenhub.local`,
+    name: `E2E 관리자 ${runId}`,
+    role: 'admin',
+    storeId: null,
+  });
+}
+
+/**
+ * 이번 spec 전용 판매자. 가게 문서(stores/{storeId}, ownerId = 이 판매자)는 spec이 따로 만든다.
+ * 로그인(loginLocalAdmin)과 정리(deleteLocalAdmin)는 관리자와 같은 함수를 쓴다.
+ */
+export async function createLocalSeller(runId: string, storeId: string): Promise<LocalAdmin> {
+  return createLocalUser({
+    id: `e2e-adm-${runId}-seller`,
+    email: `e2e-seller-${runId}@greenhub.local`,
+    name: `E2E 판매자 ${runId}`,
+    role: 'seller',
+    storeId,
+  });
+}
+
+/** 계정(관리자·판매자)과 그 계정이 남긴 기록(관리자 작업 기록·로그인 기록·refresh 토큰)을 지운다. */
 export async function deleteLocalAdmin(admin: LocalAdmin | null): Promise<void> {
   if (!admin) return;
   const owned = [
