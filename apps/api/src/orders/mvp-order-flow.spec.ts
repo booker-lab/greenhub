@@ -243,6 +243,60 @@ describe('MVP 회차 주문 흐름 계약', () => {
     ).toHaveLength(1);
   });
 
+  it.each([
+    ['주문이 결제 대기가 아니면(결제 실패로 취소됨)', { order: { status: 'CANCELLED' } }],
+    ['예약이 반환됐으면', { reservation: { status: 'RELEASED' } }],
+    ['예약이 만료 처리됐으면', { reservation: { status: 'EXPIRED' } }],
+    ['예약이 HELD여도 만료 시각이 지났으면', { reservation: { expiresAt: '2026-07-15T02:59:59.000+09:00' } }],
+  ])(
+    '같은 결제 시도 ID 재요청은 %s 기존 주문을 돌려주지 않고 CHECKOUT_ATTEMPT_ENDED로 거절한다(C-02)',
+    async (_label, change: { order?: RecordData; reservation?: RecordData }) => {
+      const { firestore, records } = makeFirestore(seedRoundRecords());
+      const capacity = new (require('./order-capacity.service').OrderCapacityService)(firestore);
+      const service = new RoundOrderCreateService(firestore as never, capacity, {
+        saveRecord: jest.fn().mockResolvedValue({}),
+      } as never);
+
+      const first = await service.create('store-round', 'user-1', roundOrderRequest());
+      const orderPath = `orders/${first.orderId as string}`;
+      const reservationPath = `checkoutReservations/${first.reservationId as string}`;
+      if (change.order) records.set(orderPath, { ...records.get(orderPath), ...change.order });
+      if (change.reservation) {
+        records.set(reservationPath, { ...records.get(reservationPath), ...change.reservation });
+      }
+      const before = new Map(records);
+
+      let error: unknown;
+      try {
+        await service.create('store-round', 'user-1', roundOrderRequest());
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(ConflictException);
+      expect((error as ConflictException).getResponse()).toMatchObject({
+        statusCode: 409,
+        code: 'CHECKOUT_ATTEMPT_ENDED',
+      });
+      // 거절은 읽기만 하고 주문·예약·회차 카운터를 바꾸지 않는다.
+      expect(records).toEqual(before);
+    },
+  );
+
+  it('같은 결제 시도 ID 재요청은 결제 대기·예약 HELD·만료 전이면 기존 주문을 그대로 돌려준다(C-02)', async () => {
+    const { firestore, records } = makeFirestore(seedRoundRecords());
+    const capacity = new (require('./order-capacity.service').OrderCapacityService)(firestore);
+    const service = new RoundOrderCreateService(firestore as never, capacity, {
+      saveRecord: jest.fn().mockResolvedValue({}),
+    } as never);
+
+    const first = await service.create('store-round', 'user-1', roundOrderRequest());
+    const reservation = records.get(`checkoutReservations/${first.reservationId as string}`);
+    expect(reservation?.['status']).toBe('HELD');
+    await expect(service.create('store-round', 'user-1', roundOrderRequest())).resolves.toEqual(
+      first,
+    );
+  });
+
   it('같은 결제 시도 ID에 다른 payload가 들어오면 충돌로 거부한다', async () => {
     const { firestore } = makeFirestore(seedRoundRecords());
     const capacity = new (require('./order-capacity.service').OrderCapacityService)(firestore);
