@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import ts from 'typescript';
+
+const source = await readFile(new URL('./checkout-attempt.ts', import.meta.url), 'utf8');
+const loaded = { exports: {} };
+new Function(
+  'module',
+  'exports',
+  ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText,
+)(loaded, loaded.exports);
+const {
+  CHECKOUT_ATTEMPT_MAX_AGE_MS,
+  CHECKOUT_ATTEMPT_STORAGE_KEY,
+  checkoutAttemptFingerprint,
+  clearCheckoutAttempt,
+  isCheckoutAttemptEndedRejection,
+  loadCheckoutAttemptId,
+  saveCheckoutAttempt,
+} = loaded.exports;
+
+function memoryStorage() {
+  const values = new Map();
+  return {
+    values,
+    getItem: (key) => (values.has(key) ? values.get(key) : null),
+    setItem: (key, value) => values.set(key, String(value)),
+    removeItem: (key) => values.delete(key),
+  };
+}
+
+const body = {
+  deliveryAddress: { address: '경기도 이천시 창전동', addressDetail: '101호', zipCode: '17369' },
+  deliveryPhone: '010-1234-5678',
+  roundId: 'round-1',
+  roundItems: [{ roundItemId: 'item-1', quantity: 1 }],
+  clientOrderRequestId: 'attempt-1',
+};
+
+test('지문은 결제 시도 ID와 키 순서를 무시하고 내용이 바뀌면 달라진다', () => {
+  const base = checkoutAttemptFingerprint('store-1', body);
+  assert.equal(base, checkoutAttemptFingerprint('store-1', { ...body, clientOrderRequestId: 'x' }));
+  const reordered = Object.fromEntries(Object.entries(body).reverse());
+  assert.equal(base, checkoutAttemptFingerprint('store-1', reordered));
+  assert.notEqual(base, checkoutAttemptFingerprint('store-2', body));
+  assert.notEqual(base, checkoutAttemptFingerprint('store-1', { ...body, requestNote: '문 앞' }));
+  assert.notEqual(
+    base,
+    checkoutAttemptFingerprint('store-1', {
+      ...body,
+      roundItems: [{ roundItemId: 'item-1', quantity: 2 }],
+    }),
+  );
+});
+
+test('같은 지문·30분 안의 기록만 결제 시도 ID로 돌려주고 지우면 사라진다', () => {
+  const storage = memoryStorage();
+  const fingerprint = checkoutAttemptFingerprint('store-1', body);
+  saveCheckoutAttempt(storage, { id: 'attempt-1', fingerprint, savedAt: 1_000 });
+  assert.ok(storage.values.has(CHECKOUT_ATTEMPT_STORAGE_KEY));
+  assert.equal(loadCheckoutAttemptId(storage, fingerprint, 2_000), 'attempt-1');
+  assert.equal(loadCheckoutAttemptId(storage, 'other', 2_000), null);
+  assert.equal(
+    loadCheckoutAttemptId(storage, fingerprint, 1_000 + CHECKOUT_ATTEMPT_MAX_AGE_MS + 1),
+    null,
+  );
+  // 시계가 거꾸로 가면(저장 시각보다 이른 지금) 믿지 않는다.
+  assert.equal(loadCheckoutAttemptId(storage, fingerprint, 500), null);
+  clearCheckoutAttempt(storage);
+  assert.equal(loadCheckoutAttemptId(storage, fingerprint, 2_000), null);
+});
+
+test('저장소가 없거나 깨졌거나 접근이 막혀도 던지지 않는다', () => {
+  assert.equal(loadCheckoutAttemptId(null, 'f', 0), null);
+  saveCheckoutAttempt(null, { id: 'a', fingerprint: 'f', savedAt: 0 });
+  clearCheckoutAttempt(null);
+  const broken = memoryStorage();
+  broken.setItem(CHECKOUT_ATTEMPT_STORAGE_KEY, '{not json');
+  assert.equal(loadCheckoutAttemptId(broken, 'f', 0), null);
+  const blocked = {
+    getItem() {
+      throw new Error('SecurityError');
+    },
+    setItem() {
+      throw new Error('QuotaExceededError');
+    },
+    removeItem() {
+      throw new Error('SecurityError');
+    },
+  };
+  assert.equal(loadCheckoutAttemptId(blocked, 'f', 0), null);
+  saveCheckoutAttempt(blocked, { id: 'a', fingerprint: 'f', savedAt: 0 });
+  clearCheckoutAttempt(blocked);
+});
+
+test('끝난 시도 거절은 409와 CHECKOUT_ATTEMPT_ENDED 코드가 함께일 때만이다', () => {
+  assert.equal(isCheckoutAttemptEndedRejection(409, { code: 'CHECKOUT_ATTEMPT_ENDED' }), true);
+  assert.equal(isCheckoutAttemptEndedRejection(400, { code: 'CHECKOUT_ATTEMPT_ENDED' }), false);
+  assert.equal(isCheckoutAttemptEndedRejection(409, { message: '이전 결제 시도' }), false);
+  assert.equal(isCheckoutAttemptEndedRejection(409, null), false);
+});
+
+test('앱과 API가 같은 코드 문자열을 쓴다', async () => {
+  const api = await readFile(
+    new URL('../../../api/src/orders/round-order-create.service.ts', import.meta.url),
+    'utf8',
+  );
+  assert.match(api, /export const CHECKOUT_ATTEMPT_ENDED_CODE = 'CHECKOUT_ATTEMPT_ENDED';/);
+  assert.match(source, /export const CHECKOUT_ATTEMPT_ENDED_CODE = 'CHECKOUT_ATTEMPT_ENDED';/);
+});

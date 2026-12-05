@@ -303,7 +303,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 - [ ] 2026-11-10 `ae4f6593` 원격 회차 E2E(run `42836237176`)에서 `seller-product-lifecycle`(#832·#839)이 chromium·mobile 모두 실패했다. 등록 API는 성공했지만 목록에서 카드를 찾지 못했다. 원인: 판매자 상품 목록은 브라우저가 Firestore `products`를 직접 구독하는데(`apps/seller/src/hooks/useStoreProducts.ts`), Vercel 판매자 프로젝트의 `NEXT_PUBLIC_FIREBASE_*`가 production·preview·development 공용 한 항목이라 브랜치 없는 exact Preview도 운영 Firebase를 본다. E2E는 staging API로 `greenhub-round-direct-e2e`에 저장한다. 로컬 러너는 앱을 E2E Firebase 설정으로 직접 빌드해 통과했다. 그래서 회차 E2E 실행 목록에서 다시 뺐다(66→64건). 테스트 파일은 남아 있다. 원격에서 돌리려면 판매자 Preview(브랜치 미지정)의 Firebase 설정을 E2E 프로젝트로 나누거나(외부 설정 변경, 승인 필요, 모든 판매자 Preview에 영향) 상품 목록을 API로 읽게 바꾼다. 둘 중 하나를 정한 뒤 다시 넣는다.
 
 ### EXACT-PREVIEW-WORKFLOW-CREDENTIALS
-- [ ] `create-exact-preview-deployment.yml`은 앱별 Vercel 토큰(`VERCEL_EXACT_PREVIEW_{CONSUMER,SELLER,DRIVER}_TOKEN`) 미등록으로 성공한 적이 없다. 현재 exact Preview는 로컬 Vercel CLI 권한으로 `preview-exact/<scope>/<sha>` ref를 사용해 만든다. 워크플로 경로로 옮길지 결정한다.
+- [x] **2026-12-05 해소(STALE_SPEC 정리)**: 워크플로 경로로 exact Preview를 만든다. 앱별 토큰은 등록돼 있었고, 실패 원인은 막 만든 배포의 `INITIALIZING`을 재조회하지 않던 대기 로직이었다(#923). `395d131c`(run `47479471403`·`47479499642`)와 `218e6f2f`(run `47480878233`·`47480880279`) 두 출시에서 consumer·seller(`app=both`)와 driver 실행이 모두 성공했고, `218e6f2f` Preview로 원격 회차 E2E(run `47481208232`)와 운영 배포(`prod-20261205-218e6f2f`)를 마쳤다. 이전 기록: `create-exact-preview-deployment.yml`은 앱별 Vercel 토큰(`VERCEL_EXACT_PREVIEW_{CONSUMER,SELLER,DRIVER}_TOKEN`) 미등록으로 성공한 적이 없다. 현재 exact Preview는 로컬 Vercel CLI 권한으로 `preview-exact/<scope>/<sha>` ref를 사용해 만든다. 워크플로 경로로 옮길지 결정한다.
 
 ### SELLER-SETTLEMENT-KST
 - [x] 셀러 정산 탭 정산일시가 timeZone 미지정 `toLocaleDateString`으로 표시되고, CSV는 UTC(`Z`) ISO로 기록되어 KST 자정 전후 정산이 전날로 읽힌다. 수정 PR #320(화면 Asia/Seoul 고정·CSV `+09:00`)과 어드민 정산 #316 병합, 2026-09-30 운영 반영(`389066c8`). 2026-09-28 발견.
@@ -338,7 +338,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 ### ROUND-PAYMENT-RETRY-DOUBLE-HOLD
 - [ ] 소비자가 결제창을 닫고 새 결제 시도 ID로 다시 결제하면(#328), 이전 시도의 `PENDING` 주문·`HELD` 예약이 결제 실패 웹훅 또는 15분 만료 정리(1분 주기)까지 최대 약 16분 동안 회차 배송지·수량·상품 한도를 함께 차지한다. **2026-10-04 결정: 파일럿 동안 유지한다.** 즉시 해제하려면 늦게 도착한 이전 결제(늦은 결제 재확보·자동 환불) 흐름까지 다시 맞춰야 해서 위험이 이득보다 크다. 주문 오픈 날 '한도 마감'이 비정상적으로 빨리 나오면 우선 대응한다.
 - 2026-10-10 결정: 이전 예약 유지는 그대로 두고, 같은 회차에서 고객 한 명이 동시에 가질 수 있는 만료 전 결제 예약을 3건으로 제한한다(4번째 시도는 409 안내). 구현: `OrderCapacityService` `MAX_ACTIVE_CHECKOUT_HOLDS_PER_USER_ROUND`. 2026-10-24 코드 대조: #546의 품목별 1인 상한도 만료 전 `HELD` 예약을 합산하므로, 재시도 수량이 상한에 걸리면 이전 예약이 만료(15분)될 때까지 409를 받을 수 있다.
-- 2026-11-07 소비자 UX 감사(C-02): 로컬(결제 실패 웹훅 없음)에서 결제창 취소·뒤로가기 3회 뒤 네 번째 결제가 막히는 것을 재현했다. #826에서 막힐 때 '최대 15분' 안내와 주문 내역 버튼만 넣었다. 같은 결제 시도 ID 재사용은 API가 취소된 주문에도 같은 응답을 돌려줘 '결제 승인 → 자동 환불'이 될 수 있어 하지 않았다. 남은 판단: 운영에서 결제창을 닫을 때 `Transaction.Failed`가 와서 예약이 바로 반환되는지 실기기로 확인한다(`docs/ux-audit/consumer/plan.md` 10절 시나리오 H). 오지 않으면 같은 절의 API 변경안을 검토한다. 2026-12-05 PortOne 공식 문서로는 결제창 취소 때 `Transaction.Failed`가 오는지 확인하지 못했다(plan.md 13절).
+- 2026-11-07 소비자 UX 감사(C-02): 로컬(결제 실패 웹훅 없음)에서 결제창 취소·뒤로가기 3회 뒤 네 번째 결제가 막히는 것을 재현했다. #826에서 막힐 때 '최대 15분' 안내와 주문 내역 버튼만 넣었다. 같은 결제 시도 ID 재사용은 API가 취소된 주문에도 같은 응답을 돌려줘 '결제 승인 → 자동 환불'이 될 수 있어 하지 않았다. 남은 판단: 운영에서 결제창을 닫을 때 `Transaction.Failed`가 와서 예약이 바로 반환되는지 실기기로 확인한다(`docs/ux-audit/consumer/plan.md` 10절 시나리오 H). 오지 않으면 같은 절의 API 변경안을 검토한다. 2026-12-05 PortOne 공식 문서로는 결제창 취소 때 `Transaction.Failed`가 오는지 확인하지 못했다(plan.md 13절). **2026-12-05 사용자 지시("C2 작업부터 진행해")로 실기기 확인을 기다리지 않고 10절 API 변경안을 구현했다**: 같은 결제 시도 ID 재요청은 주문 `PENDING`·예약 `HELD`·만료 전일 때만 기존 주문을 돌려주고 그 밖은 409 `CHECKOUT_ATTEMPT_ENDED`, 앱은 내용이 같으면 같은 ID를 탭에 두고 다시 쓰며 거절되면 새 ID로 1회 재주문한다(`docs/specs/api/orders.md` §5). 웹훅이 오든 안 오든 결제창 취소로 예약이 쌓이지 않는다.
 
 ### CI-REQUIRED-CHECK
 - [x] **2026-10-24 사용자 지정 완료**: `main` branch protection 필수 검사가 `verify`, `lint · typecheck`, `unit tests`, `Firebase rules (emulator)`, `build`(모두 GitHub Actions)다. 최신 main 반영 필수와 우회 금지는 그대로다. 이전 기록: **2026-10-09 결정: 지정한다.** `.github/workflows/ci.yml`이 GitHub에서 실제로 통과하는 것을 확인한 뒤 lint·unit·rules·build를 branch protection 필수 검사로 건다. 지정하면 에이전트 PR 자동 병합도 이 검사를 기다린다. 2026-10-09 CI 추가(#417) 뒤 PR마다 통과한다. 남은 일은 branch protection 필수 검사 지정(사용자)이다.
@@ -483,6 +483,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
   - 남은 일
     - **다음 운영 배포 전에** Cloud Run 예비 서버 `greenhub-api`에도 같은 값을 넣는다. #916이 든 SHA는 값 없는 운영 runtime 기동을 거부하므로, 넣지 않으면 운영 배포의 Cloud Run 예비 배포 단계가 실패한다(`continue-on-error`라 Railway 배포는 계속되지만 예비 서버는 이전 SHA에 남는다).
     - 다음 운영 배포 뒤 `Prod config check`의 `kakao_app_id_set`을 확인한다.
+  - **2026-12-05 `prod-20261205-218e6f2f`로 #916을 운영에 반영했다.** Railway 운영 API는 정상이다(`/health` `218e6f2f`, 배포 뒤 smoke 통과, 배포 run `47496336534`). Cloud Run 예비 서버는 새 revision `greenhub-api-00051-qwq`가 startup probe에서 실패해 이전 revision에 남았다(`continue-on-error`). `KAKAO_APP_ID`가 없어 기동을 거부한 것으로 본다(Cloud Run 로그는 확인 못 함). 2026-12-05 사용자 결정("추천안대로"): 사용자가 다음 운영 배포 전에 Cloud Run `greenhub-api`에 Railway와 같은 값을 넣는다. 넣고 나면 다음 배포가 예비 서버도 새 SHA로 맞춘다.
 
 ### DRIVER-PREASSIGN-PII
 - [ ] **2026-12-02 사용자 결정(Q6, 추천안대로)**: 배정 전 주문은 기사에게 받는 분 이름·상세 주소를 숨기고 동 단위 지역과 반올림 좌표만 보인다(PR #919, 2026-11-28 야간 감사 AUTHZ-6).
