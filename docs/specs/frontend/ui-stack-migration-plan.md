@@ -172,7 +172,7 @@ P1에서는 **값을 하나도 바꾸지 않고 이름만 대응**시킨다. 기
 2. **로컬 E2E가 실제로 돌았는지 판정한다** (`apps/e2e`)
    - 회차 spec은 이미 `pnpm test:e2e:local`이 루프백 운영 빌드로 돌리고 64건 무건너뜀을 판정한다(`scripts/round-direct-e2e-local.mjs`). 다만 데이터는 원격 스테이징 API이고, E2E Firebase 키(`.env.local-target`)가 있어야 돈다.
    - 회차 밖 spec은 `BASE`를 주지 않으면 운영 주소를 치고(`tests/_helpers/target-url.ts`), 자격 정보가 없거나 데이터에 따라 건너뛴다(`seller-banner.spec.ts`:29는 무조건 건너뜀). 앱 전체 "건너뜀 0"은 spec 작업이 커서 P0.5에서는 하지 않는다.
-   - 판매자·어드민 묶음: `node scripts/admin-local-e2e.mjs`가 `admin-local-*`를 dev:local(루프백 고정)에서 재시도 없이 돌리고, 실행 건수 20(spec 5개 × chromium·mobile)·실패 0·재시도 통과 0·건너뜀 0일 때만 통과시킨다. 대상 주소를 밖으로 바꾸면 실행하지 않는다. 다른 묶음은 그 앱 단계 전에 같은 방식으로 만든다. 기준을 맞추려고 판정을 완화하지 않는다(`AGENTS.md` §0-5).
+   - 판매자·어드민 묶음: `node scripts/admin-local-e2e.mjs`가 `admin-local-*`를 dev:local(루프백 고정)에서 재시도 없이 돌리고, 실행 건수 24(spec 6개 × chromium·mobile, 2026-12-06 옵션 재고 spec 추가 전에는 20)·실패 0·재시도 통과 0·건너뜀 0일 때만 통과시킨다. 대상 주소를 밖으로 바꾸면 실행하지 않는다. 다른 묶음은 그 앱 단계 전에 같은 방식으로 만든다. 기준을 맞추려고 판정을 완화하지 않는다(`AGENTS.md` §0-5).
    - 교체 PR은 `main`에서 같은 명령을 먼저 돌린 기준 결과와 비교한다.
 3. **동결을 도구로 막는다** (`scripts/release/freeze-guard.mjs`)
    - 상태 파일 `docs/release/ui-migration-freeze.json`에 구간(`open`·`pre-candidate`·`candidate`)과 후보 SHA를 적는다. 구간 전환은 이 파일을 바꾸는 커밋으로 한다. 날짜로 자동 전환하지 않는다(§8은 상태 기준이다).
