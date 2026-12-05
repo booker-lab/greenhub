@@ -8,6 +8,7 @@ import { OpsAlertService } from '../ops-alerts/ops-alert.service';
 import { PaymentsService } from '../payments/payments.service';
 import { AligoClient, normalizeAligoRecipientPhone, type ProviderOutcome } from './aligo.client';
 import type { ApiNotificationTemplateCode } from './notification-templates';
+import { textField } from '../common/text-field';
 
 export type NotificationTemplateCode = ApiNotificationTemplateCode;
 
@@ -200,7 +201,7 @@ export class NotificationsService {
           : outcome === 'UNKNOWN';
       const channel =
         ((raw as { channel?: unknown })['channel'] as string | null) ?? 'alimtalk';
-      const message = String((raw as { message?: unknown })['message'] ?? '');
+      const message = textField((raw as { message?: unknown })['message']);
       const alimtalkAttempts = Number((raw as { alimtalkAttempts?: unknown })['alimtalkAttempts'] ?? 0);
       const smsAttempts = Number((raw as { smsAttempts?: unknown })['smsAttempts'] ?? 0);
       const errorMessage =
@@ -334,7 +335,7 @@ export class NotificationsService {
       typeof (raw as { needsVerify?: unknown })['needsVerify'] === 'boolean'
         ? ((raw as { needsVerify?: boolean })['needsVerify'] as boolean)
         : outcome === 'UNKNOWN';
-    const message = String((raw as { message?: unknown })['message'] ?? '');
+    const message = textField((raw as { message?: unknown })['message']);
     const smsAttempts = Number((raw as { smsAttempts?: unknown })['smsAttempts'] ?? 1);
     const errorMessage =
       typeof (raw as { errorMessage?: unknown })['errorMessage'] === 'string'

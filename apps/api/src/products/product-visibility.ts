@@ -11,6 +11,7 @@
  * Seller owner/internal reads use the separate owner path and are NOT
  * filtered/projected here.
  */
+import { textField } from '../common/text-field';
 
 export interface PublicContent {
   headline: string;
@@ -79,7 +80,7 @@ export function toPublicGroupConfig(
   gc: Record<string, unknown>,
 ): PublicGroupConfig {
   return {
-    productId: String(gc['productId'] ?? ''),
+    productId: textField(gc['productId']),
     minQuantity: (gc['minQuantity'] as number) ?? 0,
     targetQuantity: (gc['targetQuantity'] as number) ?? 0,
     maxPerPerson: (gc['maxPerPerson'] as number) ?? 0,

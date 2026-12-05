@@ -1231,6 +1231,11 @@ describe('MVP 회차 주문 흐름 계약', () => {
     ['웹 주소 포함', '자세한 안내 https://example.test/refund'],
     ['짧은 링크 포함', '환불 신청 bit.ly/abc'],
     ['도메인 포함', '그린러브.kr 에서 확인'],
+    // 문자열로 바꾸면 빈 값이 되는 배열도 기본 사유로 받지 않는다.
+    ['빈 배열', []],
+    ['공백 문자열 배열', ['   ']],
+    ['숫자', 0],
+    ['객체', {}],
   ])('%s는 환불과 상태 저장 전에 거부한다', async (_name, reason) => {
     const { firestore, records } = makeFirestore(
       seedRoundRecords({
