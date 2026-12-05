@@ -1,11 +1,13 @@
-import { expect, type Locator, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, type Response, test } from '@playwright/test';
 import {
+  ADMIN_LOCAL_API_BASE,
   ADMIN_LOCAL_SELLER_BASE,
   assertLocalRuntimeReady,
   createLocalSeller,
   type DocData,
   deleteDocs,
   deleteLocalAdmin,
+  findDocPaths,
   type LocalAdmin,
   loginLocalAdmin,
   newRunId,
@@ -17,6 +19,7 @@ import { readConsumerFeatures } from './_helpers/consumer-features';
 // 소비자 옵션 시트(option-sheet) — 실제 API + 에뮬레이터(pnpm dev:local)에서 이 spec 전용 가게·상품·회차로 본다.
 // 재고에 연결된 선택지의 남은 수량·품절은 실제 공개 조회(GET /products/:id/option-availability)가 준 값이다.
 // 판매자가 상품 수정 화면에서 선택지에 재고를 연결하면 손님 옵션 시트에 남은 수량이 보이는 것까지 잇는다.
+// 새 상품 등록 화면에서 옵션 묶음을 만들고 재고를 연결해 등록하는 흐름도 본다(저장값·판매자 목록·공개 조회).
 // 주문·결제는 하지 않는다(장바구니에 담기는 것까지). 운영·스테이징·원격 Preview에는 붙지 않는다.
 //
 // 실행: 옵션 시트와 비회원 장바구니가 켜진 빌드여야 한다(NEXT_PUBLIC_GREENHUB_FEATURES=all pnpm dev:local).
@@ -45,6 +48,8 @@ test.describe('소비자 로컬 — 옵션 시트', () => {
     choiceIds: { pot: '', topper: '' },
     // 재고 연결 시험 전용 상품: 선택지가 아직 재고에 연결되지 않았다.
     link: { productId: '', productName: '', stockId: '' },
+    // 새 상품 등록 시험이 화면에서 만드는 상품 이름.
+    newProductName: '',
   };
 
   test.beforeAll(async ({ browser }) => {
@@ -80,6 +85,7 @@ test.describe('소비자 로컬 — 옵션 시트', () => {
       productName: `연결 호접란 ${runId}`,
       stockId: lowStockId,
     };
+    fx.newProductName = `등록 호접란 ${runId}`;
 
     const now = Date.now();
     const day = 24 * 60 * 60 * 1000;
@@ -279,7 +285,9 @@ test.describe('소비자 로컬 — 옵션 시트', () => {
   });
 
   test.afterAll(async () => {
-    await deleteDocs(created);
+    // 새 상품 등록 화면의 AI 미리보기 요청이 이 spec 판매자 이름으로 남긴 사용량 기록(aiUsage)도 함께 지운다.
+    const aiUsage = seller ? await findDocPaths('aiUsage', 'uid', seller.id) : [];
+    await deleteDocs([...created, ...aiUsage]);
     await deleteLocalAdmin(seller);
   });
 
@@ -461,5 +469,119 @@ test.describe('소비자 로컬 — 옵션 시트', () => {
     await expect(printed).toBeEnabled();
     await expect(printed).toContainText(`${LOW_STOCK.remaining}개 남음`);
     await expect(choice(sheet, '화분', '기본 화분')).not.toContainText('남음');
+  });
+
+  test('판매자가 새 상품을 등록하면서 선택지에 재고를 연결한다', async ({ page }) => {
+    // 4단계 AI 문구 생성이 끝나야(성공·실패 모두) 입력칸이 나온다.
+    test.setTimeout(180_000);
+    const productsUrl = `${ADMIN_LOCAL_API_BASE}/stores/${fx.storeId}/products`;
+    const isCreate = (response: Response) =>
+      response.request().method() === 'POST' && response.url() === productsUrl;
+
+    await loginLocalAdmin(page, seller as LocalAdmin);
+    // 이 화면이 만든 상품은 이 spec이 지운다. 등록 응답을 받는 즉시 정리 목록에 넣어, 뒤 단언이 실패해도 남지 않게 한다.
+    const recorded: Promise<void>[] = [];
+    page.on('response', (response) => {
+      if (!isCreate(response) || !response.ok()) return;
+      recorded.push(
+        response.json().then((body: { id?: unknown }) => {
+          if (typeof body?.id === 'string' && body.id) created.push(`products/${body.id}`);
+        }),
+      );
+    });
+
+    // 화면이 가게 정보를 불러온 뒤(클라이언트 코드가 돈 뒤)에 입력한다. 그 전에 넣은 값은 화면이 다시 그려지며 지워진다.
+    const profileLoaded = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        response.url().endsWith(`/stores/${fx.storeId}/public-profile`),
+      { timeout: 60_000 },
+    );
+    await page.goto(`${ADMIN_LOCAL_SELLER_BASE}/products/new`, { waitUntil: 'domcontentloaded' });
+    await profileLoaded;
+    const nameInput = page.getByPlaceholder('상품명');
+    await expect(nameInput).toBeVisible({ timeout: 60_000 });
+    const next = page.getByRole('button', { name: '다음', exact: true });
+    await nameInput.fill(fx.newProductName);
+    await expect(nameInput).toHaveValue(fx.newProductName);
+    await next.click();
+    await page.getByRole('button', { name: '레드', exact: true }).click();
+    await next.click();
+    await expect(page.getByPlaceholder(/직접 키운 호접란/)).toBeVisible();
+    await next.click();
+    const headline = page.getByPlaceholder('AI가 생성한 마케팅 문구');
+    await expect(headline).toBeVisible({ timeout: 90_000 });
+    await headline.fill('E2E 새 상품 재고 연결 확인용');
+    await page.getByPlaceholder('AI가 생성한 상세 설명').fill('E2E가 새 상품 등록을 확인합니다.');
+    await next.click();
+    await page.getByPlaceholder('가격').fill(String(ROUND_PRICE));
+
+    // 옵션 묶음 하나에 선택지 둘: 기본 화분(재고 없음), 직접 출력 화분(+3,000원, 재고 연결).
+    const addGroup = page.getByRole('button', { name: '+ 옵션 묶음 추가', exact: true });
+    await expect(
+      addGroup,
+      '판매자 로컬 빌드에 option-sheet 토글이 켜져 있어야 옵션 칸이 보입니다',
+    ).toBeVisible();
+    await addGroup.click();
+    await page.getByLabel('옵션 묶음 이름').fill('화분');
+    await page.getByRole('button', { name: '+ 선택지', exact: true }).click();
+    const choiceNames = page.getByLabel('선택지 이름');
+    await expect(choiceNames).toHaveCount(2);
+    await choiceNames.nth(0).fill('기본 화분');
+    await choiceNames.nth(1).fill('직접 출력 화분');
+    await page.getByLabel('추가 금액').nth(1).fill(String(POT_DELTA));
+    const printedSelect = page.getByLabel('재고 연결').nth(1);
+    await expect(printedSelect.locator(`option[value="${fx.link.stockId}"]`)).toHaveText(
+      `직접 출력 화분 (남은 ${LOW_STOCK.remaining}개)`,
+    );
+    await printedSelect.selectOption(fx.link.stockId);
+
+    const createResponse = page.waitForResponse(isCreate);
+    await page.getByRole('button', { name: '등록하기', exact: true }).click();
+    const createdResponse = await createResponse;
+    expect(
+      createdResponse.status(),
+      `상품 등록 응답: ${(await createdResponse.text().catch(() => '')).slice(0, 300)}`,
+    ).toBe(201);
+    await Promise.all(recorded);
+    const productId = ((await createdResponse.json()) as { id: string }).id;
+    expect(created, '등록 응답의 상품 ID가 정리 목록에 있어야 합니다').toContain(
+      `products/${productId}`,
+    );
+
+    // 저장값: 둘째 선택지만 재고를 가리킨다.
+    const saved = (await readDoc(`products/${productId}`)) as {
+      options: Array<{ choices: Array<{ id: string }> }>;
+    };
+    expect(saved).toMatchObject({
+      storeId: fx.storeId,
+      name: fx.newProductName,
+      options: [
+        {
+          name: '화분',
+          choices: [
+            { label: '기본 화분', priceDelta: 0 },
+            { label: '직접 출력 화분', priceDelta: POT_DELTA, stockId: fx.link.stockId },
+          ],
+        },
+      ],
+    });
+    const [plainChoice, printedChoice] = saved.options[0].choices;
+    expect(plainChoice).not.toHaveProperty('stockId');
+
+    // 목록(브라우저가 Firestore를 직접 구독)에 새 상품이 보인다.
+    await expect(page).toHaveURL(/\/products\/?$/, { timeout: 15_000 });
+    await expect(page.getByText(fx.newProductName, { exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    // 손님 화면이 쓰는 공개 조회가 연결된 선택지의 남은 수량만 돌려준다.
+    const availability = await page.request.get(
+      `${ADMIN_LOCAL_API_BASE}/products/${productId}/option-availability`,
+    );
+    expect(availability.status()).toBe(200);
+    expect(await availability.json()).toEqual({
+      choices: [{ choiceId: printedChoice.id, remainingQuantity: LOW_STOCK.remaining }],
+    });
   });
 });
