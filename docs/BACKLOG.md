@@ -498,15 +498,24 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
   1. 2026-12-09까지: 판매자 앱 `/api/csp-report` 위반 보고(Vercel 함수 로그)를 확인한다.
   2. 2026-12-16까지: 위반이 없거나 고친 뒤, 판매자 앱 proxy의 헤더 이름을 `Content-Security-Policy`로 바꾸는 PR을 낸다. 판정은 `next build && next start` 헤더 확인과 앱별 CSP 시험이다.
   3. 그다음 기사 앱을 바꾼다. 소비자 앱 공개 화면(정적·ISR이라 nonce를 붙일 수 없음)은 따로 정한다.
-  - **2026-12-05 1번 확인 결과: 강제 전환 보류(사용자 결정 "추천안대로").** 지금 강제로 바꾸면 판매자 앱의 모든 화면에서 Next 스크립트가 막힌다.
+  - **2026-12-05 1번 확인 결과**: 고치기 전에는 강제로 바꾸면 판매자 앱의 모든 화면에서 Next 스크립트가 막혔다.
     - 운영 `seller.greenlove.co.kr/login` 응답의 Report-Only 정책에는 `'nonce-…'`가 있는데, HTML의 `<script>` 27개 중 nonce가 붙은 것이 0개였다(x-vercel-cache MISS, 동적 렌더링).
     - 같은 SHA를 로컬 `next build --webpack && next start`(화면 확인 하네스 `--prod`)로 띄우면 27개 중 26개에 응답 헤더와 같은 nonce가 붙는다. 나머지 1개는 해시로 허용한 화면 모드 스크립트다.
     - 그래서 로컬 운영 빌드의 헤더·HTML 확인만으로는 판정이 안 된다(2번의 판정 방법 보완 필요).
     - 위반 보고: 11/20 이후 배포 17개에서 각각 50~104건(조회 도구 상위 묶음 기준). 거의 모두 `script-src-elem`(같은 출처 `/_next/static` 청크와 `inline`)이다. 화면을 한 번 열 때마다 수십 건씩 들어온다.
     - 그 밖의 위반: `img-src https://www.google.com`(`/admin/stores`), `frame-src https://green-e4fe3.firebaseapp.com`(`/orders`, Firebase Auth iframe).
-    - 원인 후보(미확인): Vercel에서 proxy가 `NextResponse.next({ request: { headers } })`로 넘긴 요청 헤더(`Content-Security-Policy`·`x-nonce`)가 페이지 렌더링 함수에 닿지 않는다.
-      - 같은 경로로 넘기는 `x-seller-initial-session`도 운영에서 닿지 않는지 함께 본다. 닿지 않으면 화면이 `/api/auth/session`을 다시 조회하는 이전 동작으로 돌아가 있을 뿐이라 겉으로는 드러나지 않는다.
-    - 다음: Preview 실험 배포(승인 필요)로 원인을 확인하고 고친다. Preview·운영 HTML에 nonce가 붙는 것을 확인한 뒤에만 강제 전환 PR을 낸다. 기사 앱도 같은 구조라 같은 확인이 필요하다.
+    - **원인 확인(2026-12-05 판매자 Preview `/csp-probe`, `dpl_FiC85qAWEcGjmCA9wZ1o2KL2zpwD`)**: Vercel은 응답 헤더를 렌더링 함수의 요청 헤더에도 덮어쓴다.
+      - 렌더링 함수가 받은 `content-security-policy`는 proxy가 넘긴 nonce 정책이 아니라 next.config가 모든 경로에 단 강제 CSP(script-src 없음)였다.
+      - Next는 요청의 `content-security-policy`에서만 nonce를 찾는다. 그 헤더가 있으면 Report-Only는 보지 않는다.
+      - `x-nonce`는 그대로 닿았다. 즉 이름이 같은 CSP 헤더만 덮어써진다.
+      - 소비자·기사 앱도 next.config 강제 CSP와 proxy nonce를 같이 쓰므로 같은 문제다.
+  - **2026-12-05 판매자 수정(사용자 결정 "원인과 함께 고쳐 강제 전환", 추천안대로)**:
+    - next.config의 강제 CSP는 문서가 아닌 경로(/api, /_next, 확장자 있는 파일)에만 건다. proxy는 문서 응답에 nonce 정책을 강제 `Content-Security-Policy`로 단다.
+    - frame-src에 Firebase Auth 인증 도메인을 더했다. `img-src www.google.com` 1건은 앱 코드에 없는 출처라 허용하지 않았다.
+    - 판정: 로컬 운영 빌드 주요 화면 7개에서 콘솔 오류·위반 보고 0건, 판매자 Preview `/login`의 `<script>` 전부에 응답 헤더와 같은 nonce가 붙음(`dpl_9EheN5QghMaTsMSLMf1JZWWomhUB`).
+    - 남은 일:
+      - 운영 배포 뒤 운영 HTML nonce와 `/api/csp-report` 위반 보고(Vercel 함수 로그)를 다시 본다.
+      - 기사 앱(3번)은 같은 방식으로 판매자 운영 확인 뒤에 한다. 소비자 앱 동적 화면도 같은 원인이라 함께 정한다.
 
 ### NIGHT-AUDIT-20261128-FOLLOWUPS
 - [ ] **2026-11-28 야간 감사에서 고치지 않고 남긴 항목**(근거: 감사 보고서와 PR #900~#910·#916·#919 본문). 실제로 할 때 각각 별도 bounded task로 연다.
