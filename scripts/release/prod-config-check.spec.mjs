@@ -27,6 +27,7 @@ const BASE_RAILWAY = {
   JWT_REFRESH_SECRET: REFRESH,
   PORTONE_STORE_ID: STORE,
   PORTONE_WEBHOOK_SECRET: WEBHOOK,
+  KAKAO_APP_ID: '1234567',
   FIREBASE_PRIVATE_KEY: OTHER_VAR_VALUE,
 };
 
@@ -212,6 +213,7 @@ test('값이 없으면 set FAIL, 파생 점검은 UNKNOWN', async () => {
   assert.equal(summary.checks.jwt_refresh_secret_min_32_bytes, null);
   assert.equal(summary.checks.portone_store_id_set, false);
   assert.equal(summary.checks.portone_webhook_secret_set, false);
+  assert.equal(summary.checks.kakao_app_id_set, false);
   assert.equal(summary.checks.consumer_portone_store_id_set, false);
   assert.equal(summary.checks.portone_store_id_matches_consumer, null);
   assert.equal(summary.ok, false);
@@ -358,6 +360,7 @@ test('readRailwayVariables는 점검 대상 키만 고른다', async () => {
   assert.deepEqual(Object.keys(picked).sort(), [
     'JWT_REFRESH_SECRET',
     'JWT_SECRET',
+    'KAKAO_APP_ID',
     'PORTONE_STORE_ID',
     'PORTONE_WEBHOOK_SECRET',
   ]);
