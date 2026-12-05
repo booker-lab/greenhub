@@ -62,7 +62,7 @@ jobs:
 
   read-revision:
     name: driver preview revision read (manual only)
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner }}
     needs: deterministic-spec
     runs-on: ubuntu-latest
     timeout-minutes: 15
