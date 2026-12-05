@@ -80,8 +80,7 @@ eslint "{src,apps,libs,test}/**/*.ts" --fix
 pnpm build
 pnpm lint
 pnpm typecheck
-pnpm test:firestore-rules
-pnpm test:storage-rules
+pnpm test:rules
 pnpm test:e2e
 pnpm load:smoke
 pnpm load:readiness
@@ -107,7 +106,7 @@ build, test, formatter가 생성한 파일은 의도한 소스 변경과 분리�
 - `tsc --noEmit`: consumer·seller·driver·e2e·shared, API는 `tsconfig.build.json`
 - 단위 테스트: API jest·API 통합(`test:e2e`), seller vitest, driver vitest + node:test, consumer node:test, shared vitest
 - `scripts/**` spec(파일 단위 직렬)
-- Firestore·Storage Rules: `firebase emulators:exec`(`demo-greenhub`, 직렬)
+- Firestore·Storage Rules: `node scripts/test-rules.mjs`(`pnpm test:rules`와 같음. `demo-greenhub` 에뮬레이터, 직렬). 프록시가 있는 셸에서도 같은 명령으로 통과한다
 - `pnpm build`(가짜 공개 설정값으로 Next 빌드)
 - TruffleHog(검증된 비밀값만)
 
