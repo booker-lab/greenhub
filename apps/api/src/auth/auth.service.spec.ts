@@ -12,6 +12,11 @@ import {
 import type { KakaoClient } from './kakao.client';
 import { emailIdentityKey } from './email-identity';
 import { hashRefreshToken, sealRotatedRefreshToken } from './refresh-token-store';
+import {
+  PASSWORD_HASH_BUSY_MESSAGE,
+  PASSWORD_HASH_MAX_CONCURRENCY,
+  PASSWORD_HASH_MAX_QUEUE,
+} from './password-hash-gate';
 
 jest.mock('firebase-admin', () => ({
   auth: jest.fn(),
@@ -948,6 +953,45 @@ describe('AuthService', () => {
       });
       expect(jwt.sign).not.toHaveBeenCalled();
       expect(refreshTokenRef.set).not.toHaveBeenCalled();
+    });
+
+    it('해시 계산 줄이 가득 차면 계정을 읽기 전에 429로 끝내고, 줄에 선 요청은 차례로 끝난다(PERF-4)', async () => {
+      const { firestore, service } = makeKakaoLoginService({});
+      const releases: Array<() => void> = [];
+      compare.mockImplementation(
+        () => new Promise<boolean>((resolve) => releases.push(() => resolve(false))),
+      );
+      try {
+        const inFlight = PASSWORD_HASH_MAX_CONCURRENCY + PASSWORD_HASH_MAX_QUEUE;
+        const pending = Array.from({ length: inFlight }, (_, i) =>
+          service.login({ email: `user${i}@example.com`, password }).catch((e: unknown) => e),
+        );
+        // 계정 조회(await) 뒤 줄에 서기까지 마이크로태스크가 돌게 한다.
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(releases).toHaveLength(PASSWORD_HASH_MAX_CONCURRENCY);
+        const lookupsBefore = (firestore.collection as jest.Mock).mock.calls.length;
+
+        await expect(service.login({ email: 'extra@example.com', password })).rejects.toMatchObject({
+          status: 429,
+          message: PASSWORD_HASH_BUSY_MESSAGE,
+        });
+        expect((firestore.collection as jest.Mock).mock.calls.length).toBe(lookupsBefore);
+
+        // 한 건이 끝날 때마다 다음 한 건만 bcrypt에 들어간다.
+        while (releases.length > 0) {
+          releases.shift()!();
+          await new Promise((resolve) => setImmediate(resolve));
+          expect(releases.length).toBeLessThanOrEqual(PASSWORD_HASH_MAX_CONCURRENCY);
+        }
+        const results = await Promise.all(pending);
+        expect(results).toHaveLength(inFlight);
+        for (const result of results) expect(result).toMatchObject(LOGIN_FAILED);
+        expect(compare).toHaveBeenCalledTimes(inFlight);
+      } finally {
+        compare.mockImplementation((data: string, hash: string) =>
+          jest.requireActual<typeof import('bcrypt')>('bcrypt').compare(data, hash),
+        );
+      }
     });
   });
 
