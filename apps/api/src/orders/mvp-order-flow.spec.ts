@@ -2,7 +2,12 @@ import { BadRequestException, ConflictException, ForbiddenException } from '@nes
 import { getAllowedTransitions, NOTIFICATION_MAP } from './orders.helpers';
 import { OrdersCreateService } from './orders-create.service';
 import { OrdersQueryService } from './orders-query.service';
-import { RoundOrderCreateService } from './round-order-create.service';
+import {
+  CHECKOUT_ATTEMPT_CLOSED,
+  CHECKOUT_ATTEMPT_CLOSED_MESSAGE,
+  isReusableCheckoutAttempt,
+  RoundOrderCreateService,
+} from './round-order-create.service';
 import { RoundOrderLifecycleService } from './round-order-lifecycle.service';
 import { createSettledOrdersLifecycle } from '../../test/helpers/settled-orders-lifecycle';
 import { OrderNoticeDispatcher } from './order-notice-dispatcher';
@@ -241,6 +246,94 @@ describe('MVP 회차 주문 흐름 계약', () => {
     expect(
       Array.from(records.keys()).filter((path) => path.startsWith('checkoutReservations/')),
     ).toHaveLength(1);
+  });
+
+  describe('결제창을 닫은 뒤 같은 결제 시도 ID로 다시 주문할 때(UX 감사 C-02)', () => {
+    async function createThenAlter(alter: (records: Map<string, RecordData>, orderPath: string) => void) {
+      const { firestore, records } = makeFirestore(seedRoundRecords());
+      const capacity = new (require('./order-capacity.service').OrderCapacityService)(firestore);
+      const service = new RoundOrderCreateService(firestore as never, capacity, {
+        saveRecord: jest.fn().mockResolvedValue({}),
+      } as never);
+      const first = await service.create('store-round', 'user-1', roundOrderRequest());
+      const orderPath = `orders/${String(first.orderId)}`;
+      alter(records, orderPath);
+      let error: unknown;
+      let second: unknown;
+      try {
+        second = await service.create('store-round', 'user-1', roundOrderRequest());
+      } catch (caught) {
+        error = caught;
+      }
+      const count = (prefix: string) =>
+        Array.from(records.keys()).filter((path) => path.startsWith(prefix)).length;
+      return { first, second, error, orders: count('orders/'), reservations: count('checkoutReservations/') };
+    }
+
+    function expectAttemptClosed(error: unknown) {
+      expect(error).toBeInstanceOf(ConflictException);
+      expect((error as ConflictException).getResponse()).toMatchObject({
+        statusCode: 409,
+        code: CHECKOUT_ATTEMPT_CLOSED,
+        message: CHECKOUT_ATTEMPT_CLOSED_MESSAGE,
+      });
+    }
+
+    it('예약이 만료 전 HELD인 결제 대기 주문은 같은 주문을 돌려주고 예약을 새로 잡지 않는다', async () => {
+      const result = await createThenAlter(() => {});
+      expect(result.error).toBeUndefined();
+      expect(result.second).toEqual(result.first);
+      expect(result.orders).toBe(1);
+      expect(result.reservations).toBe(1);
+    });
+
+    it('결제 실패 알림으로 취소된 주문이면 CHECKOUT_ATTEMPT_CLOSED로 거절하고 아무것도 만들지 않는다', async () => {
+      const result = await createThenAlter((records, orderPath) => {
+        records.set(orderPath, { ...records.get(orderPath), status: 'CANCELLED' });
+      });
+      expectAttemptClosed(result.error);
+      expect(result.orders).toBe(1);
+      expect(result.reservations).toBe(1);
+    });
+
+    it('결제 대기 주문이라도 예약이 만료됐으면 CHECKOUT_ATTEMPT_CLOSED로 거절한다', async () => {
+      const result = await createThenAlter((records, orderPath) => {
+        const reservationPath = `checkoutReservations/${String(records.get(orderPath)?.['reservationId'])}`;
+        records.set(reservationPath, {
+          ...records.get(reservationPath),
+          expiresAt: '2000-01-01T00:00:00.000Z',
+        });
+      });
+      expectAttemptClosed(result.error);
+    });
+
+    it('결제 대기 주문의 예약이 해제됐으면 CHECKOUT_ATTEMPT_CLOSED로 거절한다', async () => {
+      const result = await createThenAlter((records, orderPath) => {
+        const reservationPath = `checkoutReservations/${String(records.get(orderPath)?.['reservationId'])}`;
+        records.set(reservationPath, { ...records.get(reservationPath), status: 'RELEASED' });
+      });
+      expectAttemptClosed(result.error);
+    });
+
+    it('결제가 끝난 주문이면 CHECKOUT_ATTEMPT_CLOSED로 거절하고 이미 결제된 결제 ID를 다시 내주지 않는다', async () => {
+      const result = await createThenAlter((records, orderPath) => {
+        records.set(orderPath, { ...records.get(orderPath), status: 'ACCEPTED' });
+      });
+      expectAttemptClosed(result.error);
+      expect(result.orders).toBe(1);
+    });
+  });
+
+  it('isReusableCheckoutAttempt는 결제 대기·만료 전 HELD 예약만 다시 쓰게 한다', () => {
+    const now = Date.parse('2026-12-05T00:00:00.000Z');
+    const held = { status: 'HELD', expiresAt: '2026-12-05T00:10:00.000Z' };
+    expect(isReusableCheckoutAttempt({ status: 'PENDING' }, held, now)).toBe(true);
+    expect(isReusableCheckoutAttempt({ status: 'PENDING' }, { ...held, expiresAt: '2026-12-05T00:00:00.000Z' }, now)).toBe(false);
+    expect(isReusableCheckoutAttempt({ status: 'PENDING' }, { ...held, expiresAt: 'bad' }, now)).toBe(false);
+    expect(isReusableCheckoutAttempt({ status: 'PENDING' }, { ...held, status: 'EXPIRED' }, now)).toBe(false);
+    expect(isReusableCheckoutAttempt({ status: 'PENDING' }, null, now)).toBe(false);
+    expect(isReusableCheckoutAttempt({ status: 'CANCELLED' }, held, now)).toBe(false);
+    expect(isReusableCheckoutAttempt({ status: 'ACCEPTED' }, held, now)).toBe(false);
   });
 
   it('같은 결제 시도 ID에 다른 payload가 들어오면 충돌로 거부한다', async () => {

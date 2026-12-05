@@ -103,6 +103,18 @@ new Function(
   ).outputText,
 )(holdLimitModule, holdLimitModule.exports);
 
+// 결제 시도 다시 쓰기 규칙은 실제 checkout-attempt 모듈로 만든다(C-02).
+const checkoutAttemptModule = { exports: {} };
+new Function(
+  'module',
+  'exports',
+  ts.transpileModule(
+    await readFile(new URL('../lib/checkout-attempt.ts', import.meta.url), 'utf8'),
+    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
+  ).outputText,
+)(checkoutAttemptModule, checkoutAttemptModule.exports);
+const { CHECKOUT_ATTEMPT_STORAGE_KEY } = checkoutAttemptModule.exports;
+
 // 결제 오류 문구는 실제 checkout-messages 모듈(연결 실패 판정은 load-error-message)로 만든다.
 const loadErrorModule = { exports: {} };
 new Function(
@@ -211,6 +223,7 @@ function loadHook({ paymentResponses = [], onPayment } = {}) {
     if (specifier === '@/lib/checkout-round-closed') return roundClosedModule.exports;
     if (specifier === '@/lib/checkout-hold-limit') return holdLimitModule.exports;
     if (specifier === '@/lib/checkout-messages') return checkoutMessagesModule.exports;
+    if (specifier === '@/lib/checkout-attempt') return checkoutAttemptModule.exports;
     if (specifier === '@/lib/api-base-url') {
       return { getApiBaseUrl: () => process.env.NEXT_PUBLIC_API_URL };
     }
@@ -439,7 +452,7 @@ test('네트워크 오류 재시도에는 같은 clientOrderRequestId를 재사�
   assert.equal(paymentCalls.length, 1);
 });
 
-test('결제창 취소·실패(code 응답) 뒤 재시도는 새 clientOrderRequestId로 주문한다', async () => {
+test('회차 주문은 결제창 취소·실패(code 응답) 뒤 내용이 같으면 같은 clientOrderRequestId로 다시 주문한다(C-02)', async () => {
   const requestBodies = [];
   globalThis.fetch = async (_url, init) => {
     requestBodies.push(JSON.parse(init.body));
@@ -459,9 +472,59 @@ test('결제창 취소·실패(code 응답) 뒤 재시도는 새 clientOrderRequ
   await result.requestPayment();
 
   assert.equal(requestBodies.length, 2);
-  assert.notEqual(requestBodies[0].clientOrderRequestId, requestBodies[1].clientOrderRequestId);
+  // 새 ID로 주문하면 이전 시도의 결제 예약이 15분 남아 한도(3건)를 채운다. 같은 ID면 API가 같은 주문을 돌려준다.
+  assert.equal(requestBodies[0].clientOrderRequestId, requestBodies[1].clientOrderRequestId);
   assert.equal(paymentCalls.length, 2);
   assert.equal(stateChanges.at(-1), 'done');
+});
+
+test('API가 CHECKOUT_ATTEMPT_CLOSED로 거절하면 새 clientOrderRequestId로 한 번만 다시 주문해 결제를 이어 간다', async () => {
+  const requestBodies = [];
+  let call = 0;
+  globalThis.fetch = async (_url, init) => {
+    requestBodies.push(JSON.parse(init.body));
+    call += 1;
+    // 첫 결제는 성공 응답 → 결제창 취소, 두 번째(같은 ID)는 끝난 시도라 거절, 세 번째(새 ID)는 성공.
+    if (call === 2) {
+      return jsonResponse(
+        { statusCode: 409, code: 'CHECKOUT_ATTEMPT_CLOSED', message: '이전 결제 시도가 끝났어요.' },
+        false,
+        409,
+      );
+    }
+    return jsonResponse(successfulRoundResponse);
+  };
+  const { result, paymentCalls, stateChanges } = createRoundHook(undefined, {
+    paymentResponses: [{ code: 'FAILURE_TYPE_PG', message: '취소' }],
+  });
+
+  await result.requestPayment();
+  await result.requestPayment();
+
+  assert.equal(requestBodies.length, 3);
+  assert.equal(requestBodies[0].clientOrderRequestId, requestBodies[1].clientOrderRequestId);
+  assert.notEqual(requestBodies[1].clientOrderRequestId, requestBodies[2].clientOrderRequestId);
+  assert.equal(paymentCalls.length, 2);
+  assert.equal(stateChanges.at(-1), 'done');
+});
+
+test('새 ID로 다시 주문해도 또 거절되면 더 반복하지 않고 오류를 보인다', async () => {
+  const requestBodies = [];
+  globalThis.fetch = async (_url, init) => {
+    requestBodies.push(JSON.parse(init.body));
+    return jsonResponse(
+      { statusCode: 409, code: 'CHECKOUT_ATTEMPT_CLOSED', message: '이전 결제 시도가 끝났어요.' },
+      false,
+      409,
+    );
+  };
+  const { result, paymentCalls, stateChanges } = createRoundHook();
+
+  await result.requestPayment();
+
+  assert.equal(requestBodies.length, 2);
+  assert.equal(paymentCalls.length, 0);
+  assert.equal(stateChanges.at(-1), 'error');
 });
 
 test('서버가 4xx로 확정 거절하면 다음 시도는 새 clientOrderRequestId를 쓴다', async () => {
@@ -880,6 +943,34 @@ test('모바일 리다이렉트 뒤 실패·취소로 돌아와 다시 결제하
   }
 });
 
+test('모바일 리다이렉트 뒤 취소로 돌아와 내용 그대로 다시 결제하면 탭에 저장한 같은 clientOrderRequestId로 주문한다(C-02)', async () => {
+  const browser = installBrowser();
+  try {
+    const bodies = [];
+    globalThis.fetch = async (_url, init) => {
+      bodies.push(JSON.parse(init.body));
+      return jsonResponse(successfulRoundResponse);
+    };
+    const leaving = loadHook({ onPayment: leaveForRedirect });
+    void mountRoundPayment(leaving).requestPayment();
+    await settle();
+    assert.ok(browser.values.has(CHECKOUT_ATTEMPT_STORAGE_KEY));
+
+    const reloaded = loadHook({
+      onPayment: () => ({ transactionType: 'PAYMENT', txId: 'tx-2', paymentId: 'order-1' }),
+    });
+    await mountRoundPayment(reloaded).requestPayment();
+
+    assert.equal(bodies.length, 2);
+    assert.equal(bodies[0].clientOrderRequestId, bodies[1].clientOrderRequestId);
+    assert.equal(reloaded.stateChanges.at(-1), 'done');
+    // 결제가 끝나면 저장한 결제 시도를 지운다.
+    assert.ok(!browser.values.has(CHECKOUT_ATTEMPT_STORAGE_KEY));
+  } finally {
+    browser.restore();
+  }
+});
+
 test('모바일 리다이렉트 성공 쿼리는 서버 조회 대상 주문 ID와 결제한 회차 상품만 넘긴다', async () => {
   const browser = installBrowser();
   try {
@@ -972,7 +1063,7 @@ test('결제사 이동(paying)에서는 이탈 확인창을 띄우지 않고, �
   }
 });
 
-test('결제사 화면에서 뒤로 와 페이지가 복원되면 결제 전 상태로 돌아가 새 결제 시도로 다시 결제한다', async () => {
+test('결제사 화면에서 뒤로 와 페이지가 복원되면 결제 전 상태로 돌아가 같은 결제 시도로 다시 결제한다', async () => {
   const browser = installEventWindow();
   try {
     const bodies = [];
@@ -1012,7 +1103,8 @@ test('결제사 화면에서 뒤로 와 페이지가 복원되면 결제 전 상
     await result.requestPayment();
     assert.equal(loaded.paymentCalls.length, 2);
     assert.equal(bodies.length, 2);
-    assert.notEqual(bodies[0].clientOrderRequestId, bodies[1].clientOrderRequestId);
+    // 회차 주문은 탭에 저장한 결제 시도를 다시 쓴다(C-02). 끝난 시도면 API가 거절해 새 ID로 넘어간다.
+    assert.equal(bodies[0].clientOrderRequestId, bodies[1].clientOrderRequestId);
     assert.equal(loaded.stateChanges.at(-1), 'done');
 
     // 늦게 끝난 이전 결제창 결과는 화면 상태를 바꾸지 않는다.

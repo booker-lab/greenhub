@@ -26,6 +26,35 @@ import {
 } from './_lib/round-order-extras';
 import { assertStoreAcceptsOrders } from '../stores/store-availability';
 
+/**
+ * 같은 결제 시도 ID를 다시 쓸 수 없을 때(이전 시도가 취소됐거나 그 결제 예약이 끝났을 때) 409 응답에 싣는 코드.
+ * 소비자 앱은 이 코드를 받을 때만 새 결제 시도 ID로 한 번 다시 주문한다(UX 감사 C-02,
+ * docs/ux-audit/consumer/plan.md 10절 "API 변경안"). 이 코드를 보낸 요청은 주문·예약을 만들지 않는다.
+ */
+export const CHECKOUT_ATTEMPT_CLOSED = 'CHECKOUT_ATTEMPT_CLOSED';
+export const CHECKOUT_ATTEMPT_CLOSED_MESSAGE =
+  '이전 결제 시도가 끝나 같은 시도로 다시 결제할 수 없어요. 새 결제 시도로 다시 주문해 주세요.';
+
+/**
+ * 같은 결제 시도 ID로 들어온 재요청에 기존 주문을 그대로 돌려줘도 되는지.
+ * - 취소된 주문: 안 된다. 같은 결제 ID로 결제가 승인되면 기록 뒤 자동 환불돼 주문 없이 돈만 오간다.
+ * - 결제 대기 주문: 그 결제 예약이 HELD이고 만료 전일 때만 된다. 만료·해제된 예약으로 결제하면 늦은 결제
+ *   재확보에 실패할 때 자동 환불된다.
+ * - 결제가 끝난 주문: 안 된다. 기존 응답을 돌려주면 이미 결제된 결제 ID로 결제창이 다시 열려 실패만 반복된다.
+ *   소비자 앱은 결제창이 실패·취소를 알린 시도만 다시 쓰므로, 여기서 새 시도로 넘어가는 것은 고객이
+ *   다시 결제하기로 한 경우다.
+ */
+export function isReusableCheckoutAttempt(
+  order: Record<string, unknown>,
+  reservation: Record<string, unknown> | null,
+  nowMillis: number,
+): boolean {
+  if (order['status'] !== 'PENDING') return false;
+  if (!reservation || reservation['status'] !== 'HELD') return false;
+  const expiresAt = Date.parse(String(reservation['expiresAt'] ?? ''));
+  return Number.isFinite(expiresAt) && expiresAt > nowMillis;
+}
+
 @Injectable()
 export class RoundOrderCreateService {
   constructor(
@@ -68,6 +97,27 @@ export class RoundOrderCreateService {
         const existing = existingSnap.data() as Record<string, any>;
         if (existing['clientOrderPayloadHash'] !== payloadHash) {
           throw new ConflictException('같은 결제 시도 ID에 다른 주문 내용이 요청되었습니다.');
+        }
+        // 결제창을 닫은 뒤 같은 ID로 다시 결제하면 이전 예약을 그대로 쓴다(새 예약이 쌓이지 않는다).
+        // 다시 쓸 수 없는 시도면 명시적인 코드로 거절해 소비자 앱이 새 ID로 다시 주문하게 한다(C-02).
+        const reservationId =
+          typeof existing['reservationId'] === 'string' ? existing['reservationId'] : null;
+        const reservationSnap =
+          existing['status'] === 'PENDING' && reservationId
+            ? await tx.get(this.firestore.doc(`checkoutReservations/${reservationId}`))
+            : null;
+        const reservation = reservationSnap?.exists
+          ? (reservationSnap.data() as Record<string, unknown>)
+          : null;
+        // 예약 만료 시각과 같은 시계(Firestore Timestamp)로 비교한다(reserveCheckoutInTransaction의 expiresAt).
+        const nowMillis = this.toDate(this.firestore.Timestamp.now()).getTime();
+        if (!isReusableCheckoutAttempt(existing, reservation, nowMillis)) {
+          throw new ConflictException({
+            statusCode: 409,
+            message: CHECKOUT_ATTEMPT_CLOSED_MESSAGE,
+            error: 'Conflict',
+            code: CHECKOUT_ATTEMPT_CLOSED,
+          });
         }
         result = this.response(existing);
         return;
