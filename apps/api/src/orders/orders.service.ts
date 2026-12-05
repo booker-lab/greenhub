@@ -34,6 +34,10 @@ export class OrdersService {
     return this.query.getOrders(storeId, requester, query);
   }
 
+  getRoundPackageLabels(storeId: string, roundId: unknown, requester: JwtPayload) {
+    return this.query.getRoundPackageLabels(storeId, roundId, requester);
+  }
+
   getArchivedOrders(storeId: string, requester: JwtPayload, query: StoreOrdersQuery) {
     return this.query.getArchivedOrders(storeId, requester, query);
   }

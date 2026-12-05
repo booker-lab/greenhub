@@ -1171,6 +1171,31 @@ export const routes = [
         : { body: { orders: ARCHIVED_ORDERS, hasMore: true, nextCursor: 'visual-archive-2' } };
     },
   ],
+  // 회차 포장 라벨 CSV(회차 상세 "포장 라벨 CSV 내려받기"). 주문 상세 경로보다 먼저 둔다.
+  [
+    'GET',
+    /^\/stores\/[^/]+\/orders\/package-labels$/,
+    () => ({
+      body: [
+        {
+          orderId: 'order-round-gift',
+          orderNumber: '20261001-000011',
+          buyerName: '김민지',
+          recipientName: '박서연',
+          packageLabel: '김민지',
+          items: [{ productName: '만천홍', quantity: 1, options: [] }],
+        },
+        {
+          orderId: 'order-round-label',
+          orderNumber: '20261001-000012',
+          buyerName: '이준호',
+          recipientName: null,
+          packageLabel: '(주)그린로지스 대표이사 이준호',
+          items: [{ productName: '빅립', quantity: 2, options: ['화분: 백자'] }],
+        },
+      ],
+    }),
+  ],
   // 홈의 끝난 주문 건수(완료·취소 탭). 주문 상세 경로보다 먼저 둔다(summary를 주문 id로 읽지 않게).
   [
     'GET',

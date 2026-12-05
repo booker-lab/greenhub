@@ -5,6 +5,13 @@ export type AddressParts = { base: string; detail: string | null };
 
 /** 배정 전 주문에서 받는 분 자리에 쓰는 안내. */
 export const PRE_ASSIGNMENT_NOTE = '상세 주소·받는 분은 배정 후 공개';
+/** 거점 픽업은 손님 주소가 없어(거점 주소는 처음부터 공개) 받는 분만 가린다고 쓴다. */
+export const PRE_ASSIGNMENT_HUB_NOTE = '받는 분은 배정 후 공개';
+
+/** 배정 전 주문의 받는 분 자리 안내. 거점 픽업은 가리는 것이 받는 분뿐이다. */
+export function preAssignmentNote(order: { deliveryMethod?: unknown }): string {
+  return order.deliveryMethod === 'hub' ? PRE_ASSIGNMENT_HUB_NOTE : PRE_ASSIGNMENT_NOTE;
+}
 
 /**
  * 아직 아무도 맡지 않은(배정 전) 주문인지. API는 이 주문에 받는 분 이름·기본 주소·상세 주소를 싣지 않고

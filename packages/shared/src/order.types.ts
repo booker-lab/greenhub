@@ -211,3 +211,24 @@ export interface CreateOrderRequest {
   marketingConsent?: MarketingConsentInput
   acquisition?: OrderAcquisitionSnapshot
 }
+
+/**
+ * 회차 포장 라벨 일괄 출력용 행(판매자 전용, `GET /stores/:storeId/orders/package-labels?roundId=`).
+ * 포장 라벨 문구가 있고 결제가 끝난 유효 주문만 담는다. 라벨 인쇄에 필요한 칸만 싣는다(주소·전화 없음).
+ */
+export interface RoundPackageLabelRow {
+  orderId: string
+  orderNumber: string | null
+  /** 주문서의 주문자 이름(주문 때 계정 이름을 복사한 값) */
+  buyerName: string | null
+  /** 선물 주문의 받는 분 이름. 선물이 아니면 null */
+  recipientName: string | null
+  /** 포장 겉면 라벨 문구(PACKAGE_LABEL_MAX_LENGTH 이하) */
+  packageLabel: string
+  items: Array<{
+    productName: string
+    quantity: number
+    /** 고른 옵션 선택지 이름(예: "화분: 백자") */
+    options: string[]
+  }>
+}

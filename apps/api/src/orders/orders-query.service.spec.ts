@@ -870,3 +870,115 @@ describe('OrdersQueryService 주문 목록 범위 줄이기', () => {
     expect(calls).toHaveLength(0);
   });
 });
+
+describe('회차 포장 라벨 목록(getRoundPackageLabels)', () => {
+  const base = { storeId: 'store-1', roundId: 'round-1', buyerName: '김손님' };
+  const records: RecordMap = {
+    'stores/store-1': { ownerId: 'seller-1' },
+    'stores/store-2': { ownerId: 'seller-2' },
+    'orders/o-accepted': {
+      ...base,
+      orderNumber: '20261220-000002',
+      status: 'ACCEPTED',
+      packageLabel: '  (주)그린 대표 홍길동  ',
+      deliveryAddress: { address: '경기도 이천시 어딘가 1', addressDetail: '101동 1001호' },
+      deliveryPhone: '01012345678',
+      orderItems: [
+        {
+          productName: '빅립',
+          quantity: 1,
+          selectedOptions: [
+            { groupName: '화분', choiceLabel: '백자' },
+            { groupName: '', choiceLabel: '리본' },
+          ],
+        },
+      ],
+    },
+    'orders/o-gift': {
+      ...base,
+      orderNumber: '20261220-000001',
+      status: 'PREPARING',
+      packageLabel: '이몽룡',
+      gift: { recipientName: '성춘향', recipientPhone: '01099998888', senderName: '이몽룡' },
+      orderItems: [{ productName: '만천홍', quantity: 2 }],
+    },
+    'orders/o-no-label': { ...base, orderNumber: '20261220-000003', status: 'ACCEPTED' },
+    'orders/o-blank-label': {
+      ...base,
+      orderNumber: '20261220-000004',
+      status: 'ACCEPTED',
+      packageLabel: '   ',
+    },
+    'orders/o-pending': { ...base, status: 'PENDING', packageLabel: '결제 전' },
+    'orders/o-cancelled': { ...base, status: 'CANCELLED', packageLabel: '취소' },
+    'orders/o-closed': { ...base, status: 'CLOSED_UNDELIVERED', packageLabel: '미배송 종결' },
+    'orders/o-cancelling': {
+      ...base,
+      status: 'ACCEPTED',
+      packageLabel: '취소 진행 중',
+      cancellation: { status: 'REFUNDING' },
+    },
+    'orders/o-other-round': {
+      ...base,
+      roundId: 'round-2',
+      status: 'ACCEPTED',
+      packageLabel: '다른 회차',
+    },
+    'orders/o-other-store': {
+      ...base,
+      storeId: 'store-2',
+      status: 'ACCEPTED',
+      packageLabel: '다른 가게',
+    },
+  };
+
+  it('라벨 문구가 있는 유효 주문만 주문번호 순으로, 라벨에 필요한 칸만 돌려준다', async () => {
+    const service = new OrdersQueryService(makeFirestore(records) as never);
+
+    const rows = await service.getRoundPackageLabels(
+      'store-1',
+      'round-1',
+      requester('seller-1', 'seller'),
+    );
+
+    expect(rows).toEqual([
+      {
+        orderId: 'o-gift',
+        orderNumber: '20261220-000001',
+        buyerName: '김손님',
+        recipientName: '성춘향',
+        packageLabel: '이몽룡',
+        items: [{ productName: '만천홍', quantity: 2, options: [] }],
+      },
+      {
+        orderId: 'o-accepted',
+        orderNumber: '20261220-000002',
+        buyerName: '김손님',
+        recipientName: null,
+        packageLabel: '(주)그린 대표 홍길동',
+        items: [{ productName: '빅립', quantity: 1, options: ['화분: 백자', '리본'] }],
+      },
+    ]);
+    // 주소·전화·선물 받는 분 전화는 싣지 않는다.
+    expect(JSON.stringify(rows)).not.toMatch(/01012345678|01099998888|이천시|101동/);
+  });
+
+  it('다른 가게 판매자는 볼 수 없다', async () => {
+    const service = new OrdersQueryService(makeFirestore(records) as never);
+
+    await expect(
+      service.getRoundPackageLabels('store-1', 'round-1', requester('seller-2', 'seller')),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it.each([undefined, '', 'round/../x', ['round-1']])(
+    'roundId %p는 400으로 거절한다',
+    async (roundId) => {
+      const service = new OrdersQueryService(makeFirestore(records) as never);
+
+      await expect(
+        service.getRoundPackageLabels('store-1', roundId, requester('seller-1', 'seller')),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    },
+  );
+});
