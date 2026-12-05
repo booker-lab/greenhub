@@ -265,7 +265,7 @@ test('상품 이미지 기존 객체는 비소유 판매자·소비자·기사·
     const existing = objectRef(storage, 'products/store-1/public-product.jpg');
 
     await assertFails(existing.put(content(), { contentType: 'image/jpeg' }));
-    await assertFails(existing.updateMetadata({ contentType: 'image/png' }));
+    await assertFails(existing.updateMetadata({ contentType: 'image/jpeg' }));
     await assertFails(existing.delete());
   }
 });
@@ -288,10 +288,10 @@ test('상품 이미지는 공개 읽기를 유지하고 소유 판매자와 관�
     objectRef(publicStorage, 'products/store-1/public-product.jpg').getMetadata(),
   );
   await assertSucceeds(upload(seller, 'products/store-1/new-product.jpg', 'image/jpeg'));
-  await assertSucceeds(upload(admin, 'products/store-2/admin-product.webp', 'image/webp'));
+  await assertSucceeds(upload(admin, 'products/store-2/admin-product.jpg', 'image/jpeg'));
   await assertSucceeds(
     objectRef(seller, 'products/store-1/product-update.jpg').updateMetadata({
-      contentType: 'image/png',
+      contentType: 'image/jpeg',
     }),
   );
   await assertSucceeds(objectRef(seller, 'products/store-1/product-delete.jpg').delete());
@@ -323,7 +323,7 @@ test('상품 이미지 변경은 stores.ownerId가 현재 판매자와 일치해
   );
   await assertFails(
     objectRef(orphan, 'products/store-1/public-product.jpg').updateMetadata({
-      contentType: 'image/png',
+      contentType: 'image/jpeg',
     }),
   );
   await assertFails(objectRef(orphan, 'products/store-1/public-product.jpg').delete());
@@ -353,7 +353,7 @@ test('상품 이미지는 5MiB 이하의 실제 허용 contentType만 받고 중
   const seller = storageFor('seller-1', { role: 'seller', storeId: 'store-1' });
 
   await assertSucceeds(
-    upload(seller, 'products/store-1/extension-is-not-trusted.txt', 'image/png'),
+    upload(seller, 'products/store-1/extension-is-not-trusted.txt', 'image/jpeg'),
   );
   await assertFails(upload(seller, 'products/store-1/oversized.jpg', 'image/jpeg', FIVE_MIB + 1));
   await assertFails(upload(seller, 'products/store-1/vector.svg', 'image/svg+xml'));
@@ -368,14 +368,14 @@ test('배너 이미지는 공개 읽기를 유지하고 관리자만 생성·수
   await assertSucceeds(
     objectRef(publicStorage, 'banners/main_hero/public-banner.png').getMetadata(),
   );
-  await assertSucceeds(upload(admin, 'banners/main_hero/admin-banner.webp', 'image/webp'));
+  await assertSucceeds(upload(admin, 'banners/main_hero/admin-banner.jpg', 'image/jpeg'));
   await assertSucceeds(
     objectRef(admin, 'banners/main_hero/banner-update.png').updateMetadata({
       contentType: 'image/jpeg',
     }),
   );
   await assertSucceeds(objectRef(admin, 'banners/main_hero/banner-delete.png').delete());
-  await assertFails(upload(seller, 'banners/main_hero/seller-banner.png', 'image/png'));
+  await assertFails(upload(seller, 'banners/main_hero/seller-banner.jpg', 'image/jpeg'));
 });
 
 test('배너 이미지는 관리자가 아닌 모든 클라이언트의 생성·덮어쓰기·삭제를 거부한다', async () => {
@@ -384,9 +384,9 @@ test('배너 이미지는 관리자가 아닌 모든 클라이언트의 생성·
     const existing = objectRef(storage, 'banners/main_hero/public-banner.png');
 
     await assertFails(
-      upload(storage, `banners/main_hero/created-${encodeURIComponent(actor)}.png`, 'image/png'),
+      upload(storage, `banners/main_hero/created-${encodeURIComponent(actor)}.jpg`, 'image/jpeg'),
     );
-    await assertFails(existing.put(content(), { contentType: 'image/png' }));
+    await assertFails(existing.put(content(), { contentType: 'image/jpeg' }));
     await assertFails(existing.updateMetadata({ contentType: 'image/jpeg' }));
     await assertFails(existing.delete());
   }
@@ -395,9 +395,9 @@ test('배너 이미지는 관리자가 아닌 모든 클라이언트의 생성·
 test('배너 이미지는 5MiB 이하의 허용 contentType과 고정 경로만 받는다', async () => {
   const admin = storageFor('admin-1', { role: 'admin' });
 
-  await assertFails(upload(admin, 'banners/main_hero/oversized.png', 'image/png', FIVE_MIB + 1));
+  await assertFails(upload(admin, 'banners/main_hero/oversized.jpg', 'image/jpeg', FIVE_MIB + 1));
   await assertFails(upload(admin, 'banners/main_hero/vector.svg', 'image/svg+xml'));
-  await assertFails(upload(admin, 'banners/other/banner.png', 'image/png'));
+  await assertFails(upload(admin, 'banners/other/banner.jpg', 'image/jpeg'));
 });
 
 test('상점 로고는 공개 읽기를 유지하고 판매자 본인 이름의 객체만 변경한다', async () => {
@@ -408,7 +408,7 @@ test('상점 로고는 공개 읽기를 유지하고 판매자 본인 이름의 
   await assertSucceeds(upload(seller, 'logos/seller-1_1721433600010', 'image/jpeg'));
   await assertSucceeds(
     objectRef(seller, 'logos/seller-1_1721433600001').updateMetadata({
-      contentType: 'image/png',
+      contentType: 'image/jpeg',
     }),
   );
   await assertSucceeds(objectRef(seller, 'logos/seller-1_1721433600002').delete());
@@ -419,11 +419,11 @@ test('상점 로고는 잘못된 소유자·역할·크기·contentType·경로�
   const otherSeller = storageFor('seller-2', { role: 'seller', storeId: 'store-2' });
   const admin = storageFor('admin-1', { role: 'admin' });
 
-  await assertFails(upload(otherSeller, 'logos/seller-1_1721433600011', 'image/png'));
-  await assertFails(upload(admin, 'logos/admin-1_1721433600012', 'image/png'));
+  await assertFails(upload(otherSeller, 'logos/seller-1_1721433600011', 'image/jpeg'));
+  await assertFails(upload(admin, 'logos/admin-1_1721433600012', 'image/jpeg'));
   await assertFails(upload(seller, 'logos/seller-1_1721433600013', 'image/jpeg', TWO_MIB + 1));
   await assertFails(upload(seller, 'logos/seller-1_1721433600014', 'image/gif'));
-  await assertFails(upload(seller, 'logos/seller-1/not-flat.png', 'image/png'));
+  await assertFails(upload(seller, 'logos/seller-1/not-flat.jpg', 'image/jpeg'));
 });
 
 test('상점 로고 기존 객체는 다른 판매자·관리자·소비자·기사·익명이 덮어쓰거나 삭제할 수 없다', async () => {
@@ -431,15 +431,15 @@ test('상점 로고 기존 객체는 다른 판매자·관리자·소비자·기
     if (actor === '판매자') continue;
     const existing = objectRef(storage, 'logos/seller-1_1721433600000');
 
-    await assertFails(existing.put(content(), { contentType: 'image/png' }));
-    await assertFails(existing.updateMetadata({ contentType: 'image/png' }));
+    await assertFails(existing.put(content(), { contentType: 'image/jpeg' }));
+    await assertFails(existing.updateMetadata({ contentType: 'image/jpeg' }));
     await assertFails(existing.delete());
   }
   // 소유자 uid 형식이 맞아도 seller role이 아니면 본인 이름 로고를 만들 수 없다.
   await assertFails(
-    upload(storageFor('user-1', { role: 'consumer' }), 'logos/user-1_1721433600020', 'image/png'),
+    upload(storageFor('user-1', { role: 'consumer' }), 'logos/user-1_1721433600020', 'image/jpeg'),
   );
-  await assertFails(upload(storageFor(), 'logos/anonymous_1721433600021', 'image/png'));
+  await assertFails(upload(storageFor(), 'logos/anonymous_1721433600021', 'image/jpeg'));
 });
 
 test('legacy 거점 사진은 담당 기사에게만 단건 읽기와 평면 JPEG 생성을 허용한다', async () => {
@@ -596,8 +596,10 @@ test('Storage admin 권한은 현재 role과 suspension을 함께 검증한다',
   const roleChanged = storageFor('admin-role-lifecycle', { role: 'admin' });
   const suspended = storageFor('admin-suspended-lifecycle', { role: 'admin' });
 
-  await assertSucceeds(upload(roleChanged, 'banners/main_hero/lifecycle-role.png', 'image/png'));
-  await assertSucceeds(upload(suspended, 'banners/main_hero/lifecycle-suspended.png', 'image/png'));
+  await assertSucceeds(upload(roleChanged, 'banners/main_hero/lifecycle-role.jpg', 'image/jpeg'));
+  await assertSucceeds(
+    upload(suspended, 'banners/main_hero/lifecycle-suspended.jpg', 'image/jpeg'),
+  );
 
   await testEnvironment.withSecurityRulesDisabled(async (context) => {
     const database = context.firestore();
@@ -606,10 +608,10 @@ test('Storage admin 권한은 현재 role과 suspension을 함께 검증한다',
   });
 
   await assertFails(
-    upload(roleChanged, 'banners/main_hero/lifecycle-role-denied.png', 'image/png'),
+    upload(roleChanged, 'banners/main_hero/lifecycle-role-denied.jpg', 'image/jpeg'),
   );
   await assertFails(
-    upload(suspended, 'banners/main_hero/lifecycle-suspended-denied.png', 'image/png'),
+    upload(suspended, 'banners/main_hero/lifecycle-suspended-denied.jpg', 'image/jpeg'),
   );
 });
 
@@ -695,4 +697,37 @@ test('Storage 판매자 권한은 세션 폐기 시각 이전에 로그인한 �
       await deleteDoc(doc(database, 'stores', 'store-revoked'));
     });
   }
+});
+
+// RULES-6: 판매자 앱은 상품 사진·배너·로고를 브라우저에서 JPEG로 다시 인코딩해 image/jpeg로만 올린다
+// (apps/seller/src/app/products/_components/image-reencode.ts). 규칙도 같은 형식만 받아, 다시 인코딩을
+// 거치지 않은 PNG·WebP·GIF를 SDK로 직접 올리거나 형식만 바꿔 덮어쓰지 못하게 한다.
+test('상품 사진·배너·로고는 앱이 올리는 image/jpeg만 새로 받거나 형식을 바꿀 수 있다(RULES-6)', async () => {
+  const seller = storageFor('seller-1', { role: 'seller', storeId: 'store-1' });
+  const admin = storageFor('admin-1', { role: 'admin' });
+  const rejectedTypes = ['image/png', 'image/webp', 'image/gif'];
+
+  for (const [index, contentType] of rejectedTypes.entries()) {
+    const suffix = contentType.split('/')[1];
+    await assertFails(upload(seller, `products/store-1/rules6-${suffix}`, contentType));
+    await assertFails(upload(admin, `products/store-2/rules6-${suffix}`, contentType));
+    await assertFails(upload(admin, `banners/main_hero/rules6-${suffix}`, contentType));
+    await assertFails(upload(seller, `logos/seller-1_17214336001${index}`, contentType));
+    await assertFails(
+      objectRef(seller, 'products/store-1/public-product.jpg').updateMetadata({ contentType }),
+    );
+    await assertFails(
+      objectRef(admin, 'banners/main_hero/public-banner.png').updateMetadata({ contentType }),
+    );
+    await assertFails(
+      objectRef(seller, 'logos/seller-1_1721433600000').updateMetadata({ contentType }),
+    );
+  }
+
+  // 규칙을 좁히기 전에 올라간 다른 형식 객체는 지금처럼 공개로 읽힌다.
+  const publicStorage = storageFor();
+  await assertSucceeds(
+    objectRef(publicStorage, 'banners/main_hero/public-banner.png').getMetadata(),
+  );
+  await assertSucceeds(objectRef(publicStorage, 'logos/seller-1_1721433600000').getMetadata());
 });
