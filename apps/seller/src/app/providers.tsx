@@ -3,28 +3,42 @@
 import { recheckSessionAfterRejection, watchApiAuthorityRejections } from '@greenhub/shared';
 import type { Session } from 'next-auth';
 import { getSession, SessionProvider, signOut, useSession } from 'next-auth/react';
-import { createContext, useContext, useEffect, useRef } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef } from 'react';
 import { AppToaster } from '@/components/AppToaster';
 import { useFirebaseAuth } from '@/hooks/useFirebaseAuth';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 import { startSessionKeepAlive } from '@/lib/session-keepalive';
 
-const FirebaseReadyContext = createContext(false);
+const FirebaseReadyContext = createContext<{ ready: boolean; request: () => void }>({
+  ready: false,
+  request: () => {},
+});
+
+/**
+ * Firestore 구독·Storage 업로드를 쓰는 화면이 부른다. 처음 부르면 Firebase SDK를 불러와 로그인하고,
+ * 로그인이 끝났는지(ready)를 돌려준다. 부르지 않는 화면은 Firebase SDK를 받지 않는다(PERF-5).
+ */
 export function useFirebaseReady() {
-  return useContext(FirebaseReadyContext);
+  const { ready, request } = useContext(FirebaseReadyContext);
+  useEffect(() => {
+    request();
+  }, [request]);
+  return ready;
 }
 
 function TokenErrorGuard({ children }: { children: React.ReactNode }) {
   const { data: session } = useSession();
-  const { firebaseReady } = useFirebaseAuth();
+  const { firebaseReady, requestFirebase } = useFirebaseAuth();
+  const firebase = useMemo(
+    () => ({ ready: firebaseReady, request: requestFirebase }),
+    [firebaseReady, requestFirebase],
+  );
   useEffect(() => {
     if (session?.user?.tokenError) {
       signOut({ callbackUrl: '/login' });
     }
   }, [session?.user?.tokenError]);
-  return (
-    <FirebaseReadyContext.Provider value={firebaseReady}>{children}</FirebaseReadyContext.Provider>
-  );
+  return <FirebaseReadyContext.Provider value={firebase}>{children}</FirebaseReadyContext.Provider>;
 }
 
 // 주문·준비 화면을 켜 둔 동안 2분마다 세션을 다시 확인해 jwt callback이 API 토큰을 만료 전에
