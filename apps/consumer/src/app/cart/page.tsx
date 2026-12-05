@@ -67,9 +67,9 @@ function unavailableReason(message?: string) {
   }
   // 해결 방법이 없는데 내부 용어가 든 안내는 일반 문구로 바꾼다.
   if (INTERNAL_TERM.test(trimmed)) return UNVERIFIED_REASON;
-  if (/수량|한도|품절/.test(trimmed)) return '요청한 수량을 구매할 수 없습니다.';
-  if (/마감|현재 주문 가능한 회차|구매할 수 없는/.test(trimmed)) return '판매가 마감되었습니다.';
-  if (/찾을 수 없/.test(trimmed)) return '현재 구매할 수 없는 상품입니다.';
+  if (/수량|한도|품절/.test(trimmed)) return '요청한 수량을 구매할 수 없어요.';
+  if (/마감|현재 주문 가능한 회차|구매할 수 없는/.test(trimmed)) return '판매가 마감됐어요.';
+  if (/찾을 수 없/.test(trimmed)) return '지금 구매할 수 없는 상품이에요.';
   // 그 밖의 한국어 안내는 손님에게 보여 주려고 쓴 문장이라 그대로 보인다. 검증 기술 메시지(영문)나
   // 지나치게 긴 응답은 일반 문구로 바꾼다.
   if (HANGUL.test(trimmed) && trimmed.length <= MAX_SERVER_REASON_LENGTH) return trimmed;
@@ -146,7 +146,7 @@ function resolveRoundCartValidation(
     return {
       status: 'price_changed',
       currentUnitPrice: serverItem.unitPrice,
-      reason: '가격이 변경되어 확인이 필요합니다.',
+      reason: '가격이 바뀌어 확인이 필요해요.',
     };
   }
   return { status: 'eligible', currentUnitPrice: serverItem.unitPrice };
@@ -385,11 +385,11 @@ function RoundValidationNotice({ validation }: { validation: RoundCartValidation
     return (
       <div className="mt-1.5 flex flex-col gap-0.5" role="alert">
         <p className="m-0 p-0 text-sm font-normal" style={{ color: 'var(--color-danger)' }}>
-          가격이 변경되었습니다: 현재 회차 가격{' '}
+          가격이 바뀌었어요: 현재 회차 가격{' '}
           {validation.currentUnitPrice.toLocaleString('ko-KR')}원
         </p>
         <p className="m-0 p-0 text-sm font-normal" style={{ color: 'var(--color-danger)' }}>
-          결제 대상에서 제외되었습니다.
+          결제 대상에서 빠졌어요.
         </p>
       </div>
     );
@@ -400,7 +400,7 @@ function RoundValidationNotice({ validation }: { validation: RoundCartValidation
         {validation.reason}
       </p>
       <p className="m-0 p-0 text-sm font-normal" style={{ color: 'var(--color-danger)' }}>
-        결제 대상에서 제외되었습니다.
+        결제 대상에서 빠졌어요.
       </p>
     </div>
   );
@@ -481,7 +481,7 @@ export default function CartPage() {
             className="m-0 p-0 text-base font-normal"
             style={{ color: 'var(--color-text-secondary)' }}
           >
-            장바구니가 비어있습니다.
+            장바구니가 비어 있어요.
           </p>
           {/* 링크 의미(a)를 유지한다: Mantine Button component={Link}와 같은 모양 */}
           <ButtonLink render={<Link href="/" />} size="md">
@@ -802,8 +802,8 @@ export default function CartPage() {
             className="m-0 p-0 text-sm"
             style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-danger)' }}
           >
-            변경·마감·구매 불가 상품 {excludedCount}개는 장바구니에 남아 있으며 결제 대상에서
-            제외됩니다.
+            변경·마감·구매 불가 상품 {excludedCount}개는 장바구니에 남아 있고 결제 대상에서
+            빠져요.
           </p>
           {/* 확인 요청이 실패한 상품이 있으면 새로고침 없이 같은 확인을 다시 실행한다. */}
           {retryState !== 'hidden' && (

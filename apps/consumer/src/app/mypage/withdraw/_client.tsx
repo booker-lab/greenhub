@@ -101,7 +101,7 @@ export default function WithdrawClient() {
 
         <p className={TEXT} style={bodyTextStyle}>
           진행 중인 주문(결제 대기·준비·배송 중, 취소나 재배송비 결제 진행 중)이 있으면 그 주문이
-          끝난 뒤 탈퇴할 수 있습니다. 같은 카카오 계정으로 다시 가입하면 새 계정으로 시작합니다.
+          끝난 뒤 탈퇴할 수 있어요. 같은 카카오 계정으로 다시 가입하면 새 계정으로 시작해요.
         </p>
 
         <Checkbox

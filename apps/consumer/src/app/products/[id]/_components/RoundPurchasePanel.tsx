@@ -131,7 +131,7 @@ export default function RoundPurchasePanel({
         </p>
       </div>
       <p className="m-0 p-0 text-sm font-normal" style={{ color: 'var(--color-text-secondary)' }}>
-        이 회차 주문에 적용되는 결제 기준 가격입니다.
+        이 회차 주문에 적용되는 결제 기준 가격이에요.
       </p>
 
       <ol

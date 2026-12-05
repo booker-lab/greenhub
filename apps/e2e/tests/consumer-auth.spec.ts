@@ -48,7 +48,7 @@ test.describe('Consumer — 인증 플로우', () => {
     await page.getByRole('button', { name: '로그인' }).click()
 
     await expect(
-      page.getByText('이메일 또는 비밀번호가 올바르지 않습니다.')
+      page.getByText('이메일 또는 비밀번호가 맞지 않아요.')
     ).toBeVisible({ timeout: 10_000 })
   })
 
@@ -61,7 +61,7 @@ test.describe('Consumer — 인증 플로우', () => {
     if (features.isOn('guest-cart')) {
       // 켜짐: 로그인 없이 장바구니가 열린다(주문할 때만 로그인).
       await expect(page).toHaveURL(/\/cart$/)
-      await expect(page.getByText('장바구니가 비어있습니다.')).toBeVisible()
+      await expect(page.getByText('장바구니가 비어 있어요.')).toBeVisible()
       await expect(page.getByText('카카오로 시작하기')).toHaveCount(0)
     } else {
       await expect(page).toHaveURL(/\/login\?callbackUrl=%2Fcart$/)

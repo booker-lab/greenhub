@@ -662,6 +662,8 @@ export const scenarioRoutes = {
   'addresses-empty': [['GET', /^\/auth\/me$/, () => ({ body: { ...ME, savedAddresses: [] } })]],
   'addresses-error': [['GET', /^\/auth\/me$/, () => ({ status: 500, body: { message: '서버 오류' } })]],
   'notifications-empty': [['GET', /^\/notifications\/me$/, () => ({ body: { items: [] } })]],
+  // 검색 화면의 상품 조회 실패: 검색어가 있어도 오류 안내만 보이고 결과 없음이 겹치지 않는지 본다.
+  'products-error': [['GET', /^\/products$/, () => ({ status: 500, body: { message: '서버 오류' } })]],
   'notifications-error': [
     ['GET', /^\/notifications\/me$/, () => ({ status: 500, body: { message: '서버 오류' } })],
   ],
@@ -1166,6 +1168,24 @@ export const screens = [
     title: '검색 · 결과 "빅립"',
     path: '/search',
     auth: false,
+    steps: [{ fill: '빅립' }],
+  },
+  {
+    id: 'search-empty',
+    group: '찾기',
+    title: '검색 · 결과 없음',
+    path: '/search',
+    auth: false,
+    steps: [{ fill: '없는꽃이름' }],
+  },
+  {
+    id: 'search-error',
+    group: '찾기',
+    title: '검색 · 상품 조회 실패',
+    path: '/search',
+    auth: false,
+    scenario: 'products-error',
+    expectedErrors: ['status of 500 \\(Internal Server Error\\).*/products(\\?[^)]*)?\\)$'],
     steps: [{ fill: '빅립' }],
   },
   // 가게가 회차 직배송(round_direct)이면 공동구매 화면은 홈으로 보낸다(apps/consumer/src/app/groupbuy/page.tsx).

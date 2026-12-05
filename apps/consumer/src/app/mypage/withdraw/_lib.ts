@@ -1,8 +1,8 @@
 // 회원 탈퇴 요청(`DELETE /auth/me`)과 응답 해석. 화면과 테스트가 같은 규칙을 쓴다.
 
-export const WITHDRAW_FAILED_MESSAGE = '탈퇴하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
+export const WITHDRAW_FAILED_MESSAGE = '탈퇴하지 못했어요. 잠시 뒤 다시 시도해 주세요.';
 export const WITHDRAW_ACTIVE_ORDER_FALLBACK =
-  '진행 중인 주문이 있어 탈퇴할 수 없습니다. 배송이 끝나거나 주문을 취소한 뒤 다시 시도해 주세요.';
+  '진행 중인 주문이 있어 탈퇴할 수 없어요. 배송이 끝나거나 주문을 취소한 뒤 다시 시도해 주세요.';
 
 export type WithdrawResult = { ok: true } | { ok: false; message: string };
 
