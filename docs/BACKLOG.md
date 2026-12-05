@@ -515,8 +515,11 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
     - frame-src에 Firebase Auth 인증 도메인을 더했다. `img-src www.google.com` 1건은 앱 코드에 없는 출처라 허용하지 않았다.
     - 판정: 로컬 운영 빌드 주요 화면 7개에서 콘솔 오류·위반 보고 0건, 판매자 Preview `/login`의 `<script>` 전부에 응답 헤더와 같은 nonce가 붙음(`dpl_9EheN5QghMaTsMSLMf1JZWWomhUB`).
     - 남은 일:
-      - 운영 배포 뒤 운영 HTML nonce와 `/api/csp-report` 위반 보고(Vercel 함수 로그)를 다시 본다.
-      - 기사 앱(3번)은 같은 방식으로 판매자 운영 확인 뒤에 한다. 소비자 앱 동적 화면도 같은 원인이라 함께 정한다.
+      - ~~운영 배포 뒤 운영 HTML nonce와 `/api/csp-report` 위반 보고(Vercel 함수 로그)를 다시 본다.~~ 2026-12-05 확인: `prod-20261205-77bbf401`·`prod-20261206-4b1f8e45`에서 nonce 일치(해시 스크립트 1개 제외), 배포 뒤 위반 보고 0건(그 시간 판매자 함수 로그 자체가 없어 표본은 작다), 사용자 실사용 "문제 없어".
+      - ~~기사 앱(3번)은 같은 방식으로 판매자 운영 확인 뒤에 한다.~~ 2026-12-05 판매자 운영 반영(`prod-20261205-77bbf401`, nonce 22/23, 위반 0건)과 사용자 실사용 확인("문제 없어") 뒤 같은 방식으로 고쳤다.
+        - 기사 운영 위반 보고도 `script-src-elem`(nonce 누락)과 로그인 화면의 Firebase Auth iframe `frame-src`뿐이었다.
+        - 판정: 로컬 운영 빌드에서 `/login` 스크립트 24개 모두 응답 헤더와 같은 nonce, 주요 화면 10개(사진 촬영 포함) 콘솔 오류·위반 보고 0건. Preview 실험은 판매자에서 원인·해결을 확인해 생략했다.
+        - 남은 일: 운영 배포 뒤 운영 HTML nonce와 위반 보고를 다시 본다.
   - **2026-12-05 소비자 수정(#945, 사용자 결정 "관찰부터", 추천안대로)**: 운영 `greenlove.co.kr/login`도 `<script>` 21개 중 nonce 0개였다(같은 원인). 동적 화면 5곳(`/login`, `/cart`, `/mypage`·`/checkout`·`/order` 아래)은 nonce가 붙게만 고치고 Report-Only로 관찰한다. 결제 화면이 PortOne 스크립트·창을 써서 근거 없이 강제하지 않는다. 공개 화면(정적·ISR)은 nonce를 붙일 수 없어 범위 밖이다.
     - next.config 강제 CSP는 그 5곳을 뺀 경로에만 건다(`BASE_CSP_HEADER_SOURCE`). 관찰 동안 5곳의 `object-src`·`base-uri`는 Report-Only로만 보고, 다른 사이트 안에 넣는 것은 `X-Frame-Options`가 막는다.
     - 로컬 운영 빌드 `/login` nonce 21/21. 로컬은 Vercel 덮어쓰기를 재현하지 않으므로 운영 판정은 출시 뒤에 한다.
@@ -536,11 +539,11 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
     - 취소 주문 환불은 첫 요청부터 PortOne을 먼저 읽는다(배송 후 `REFUND_FAILED` 주문 포함).
   - #901 후속(미확인): Vercel 외부 발신이 IPv6 /64를 공유하면, 서버가 중계하는 경로(kakao-login·만료 토큰 `/auth/session`)의 IP 버킷이 한데 묶인다.
   - AUTHZ-3·PERF-1~3:
-    - 익명 경로가 상한 없이 전체를 읽는다(공개 상품, 매장의 지난 회차 전부, 상품 후기 전부).
+    - ~~익명 경로가 상한 없이 전체를 읽는다(공개 상품, 매장의 지난 회차 전부, 상품 후기 전부).~~ **2026-12-05 해결(사용자 결정 "추천안대로")**: 지난 회차는 최신 30개까지(`PUBLIC_PAST_ROUND_READ_LIMIT`), 상품 후기는 최신순 150개까지(`PUBLIC_REVIEW_READ_LIMIT`) 읽고 색인 2개를 더했다. 공개 상품 목록은 화면·sitemap이 전부를 써서 상한 대신 30초 응답 캐시로 바꿨다(`docs/specs/api/products.md` 공개 목록 응답 캐시).
     - 공개 쓰기(상품 요청)에 정기 파기가 없다.
   - PERF-4: 이메일 로그인이 bcrypt(cost 12)를 항상 수행해, IP 16개 정도면 libuv 스레드풀이 찬다.
-  - PERF-5: 판매자 앱은 모든 화면에 Firebase Firestore·Auth SDK가 정적으로 실린다(약 150KB gz). 기사 앱처럼 동적 import로 바꾼다.
-  - CI-3: 비밀값을 쓰는 job은 재실행하면 실행자 검사(gate)를 건너뛴다. `e2e.yml`처럼 job 수준 `if`를 건다.
+  - ~~PERF-5~~: 판매자 앱은 모든 화면에 Firebase Firestore·Auth SDK가 정적으로 실린다. **2026-12-05 해결(#939, 2026-12-06 운영 반영 `prod-20261206-4b1f8e45`)**: Firestore 구독·Storage 업로드 화면만 요청할 때 불러온다. 운영 빌드 측정(압축 전): 로그인·설정·회차 화면 약 1,168KB → 610KB.
+  - ~~CI-3~~: 비밀값을 쓰는 job은 재실행하면 실행자 검사(gate)를 건너뛴다. **2026-12-05 해결(#939)**: 실행자 정책이 있는 workflow의 비밀값 job 18개에 job 수준 `if`(actor·triggering_actor)를 걸고 `scripts/secret-job-gate.spec.mjs`로 지킨다.
   - CI-5·6·7:
     - 동결 검사가 PR이 바꾼 `freeze-guard.mjs`를 실행한다.
     - ops·조회 전용 점검에 운영 Admin 키를 쓴다.
@@ -548,9 +551,9 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
   - RULES-2: legacy 거점 사진이 만료 없는 토큰 URL로 유통된다.
   - RULES-5: 규칙이 `sessionsRevokedAt`을 보지 않는다(로그아웃 뒤 최대 1시간).
   - RULES-6: Storage 형식 허용이 클라이언트보다 넓다.
-  - FE-5(추정): 판매자 초대 가입 폼이 `form-action 'self'`에 막힐 수 있다.
-  - FE-6(추정): PortOne 결과를 `'code' in response`로 판정한다.
-  - #908 후속: API의 deprecated `GET /stores/:storeId/orders?phone=`을 제거한다.
+  - ~~FE-5(추정)~~: 판매자 초대 가입 폼이 `form-action 'self'`에 막힐 수 있다. **2026-12-06 재현 안 됨**: 운영 `/invite/<형식만 맞는 토큰>`에서 "카카오로 가입하기"를 누르면 서버 액션이 `x-action-redirect`로 카카오 주소를 돌려주고 브라우저가 일반 이동(GET)으로 연다. 폼 제출 이동이 아니라 `form-action`이 적용되지 않는다(위반 보고 0건). JS 없이 제출하면 Next가 서버 액션을 거절하지만(`origin` 불일치) CSP와 무관하다.
+  - FE-6(추정): PortOne 결과를 `'code' in response`로 판정한다. **2026-12-06 확인 불가**: SDK 타입(`@portone/browser-sdk` 0.1.14 `PaymentResponse`)은 `code?: string | undefined`라 성공 응답에 값이 `undefined`인 `code` 키가 있으면 실패로 판정된다. 실제 응답을 만드는 CDN 스크립트는 이 환경에서 받을 수 없어(egress 403) 성공 응답 모양을 확인하지 못했다. 값으로 판정(`code !== undefined`)하면 어느 쪽이든 맞다. 결제 흐름이라 사용자 결정 뒤 고친다.
+  - ~~#908 후속~~: API의 deprecated `GET /stores/:storeId/orders?phone=`을 제거한다. **2026-12-06 제거**: 이제 `?phone=`은 알 수 없는 쿼리로 400이다(전화 검색은 `POST …/orders/phone-search`만).
   - #907 후속: 배송 사진 업로드도 본문 전에 소유를 확인한다(기사 전용이라 노출은 작음).
 
 ---

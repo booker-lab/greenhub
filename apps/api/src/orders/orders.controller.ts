@@ -85,8 +85,7 @@ export class OrdersController {
     return this.ordersService.createOrder(storeId, user.sub, dto);
   }
 
-  // @deprecated query.phone(?phone=) 전화 검색: 판매자 앱은 POST phone-search를 쓴다.
-  // API와 판매자 앱이 따로 배포되는 동안 양방향 호환을 위해서만 남기며, 둘 다 배포된 뒤 제거한다.
+  // 전화 검색은 위 POST phone-search만 받는다. 예전 ?phone= 조회는 제거했다(#908 후속, 400).
   @Get()
   @UseGuards(RolesGuard)
   @Roles('seller', 'admin')

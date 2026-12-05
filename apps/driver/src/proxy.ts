@@ -12,9 +12,10 @@ import {
   resolveDriverReturnPath,
 } from '@/lib/login-redirect';
 
-// 요청마다 nonce를 만들어 요청 헤더로 넘긴다. Next는 요청의 CSP 헤더에서 nonce를 읽어
-// 자기 스크립트에 붙이고, 인라인 스크립트를 둘 때는 x-nonce를 읽어 붙인다.
-// 응답에는 같은 정책을 Report-Only로만 보낸다(차단하지 않고 /api/csp-report로 보고만 받는다).
+// 요청마다 nonce를 만들어 요청 헤더로 넘긴다. Next는 요청의 CSP 헤더에서 nonce를 읽어 자기 스크립트에 붙인다.
+// 응답에는 같은 정책을 강제(Content-Security-Policy)로 보낸다. 위반은 막고 /api/csp-report로도 보고된다.
+// Vercel은 응답 헤더를 렌더링 함수의 요청 헤더에도 덮어쓰므로, 문서 응답의 CSP는 반드시 이 nonce 정책이어야 한다
+// (next.config는 문서에 CSP를 걸지 않는다, 2026-12-05 BACKLOG CSP-ENFORCE).
 // 기사 세션을 확인한 보호 경로는 그 세션을 요청 헤더로 넘겨 루트 layout이 SessionProvider의
 // 첫 값으로 쓰게 한다(화면이 /api/auth/session을 한 번 더 기다리지 않는다). 브라우저가 보낸 같은
 // 이름의 헤더는 언제나 지운다.
@@ -24,6 +25,7 @@ function continueWithCsp(request: NextRequest, session?: Session): NextResponse 
     nonce,
     nodeEnv: process.env.NODE_ENV,
     apiUrl: process.env.NEXT_PUBLIC_API_URL,
+    firebaseAuthDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
   });
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-nonce', nonce);
@@ -31,7 +33,7 @@ function continueWithCsp(request: NextRequest, session?: Session): NextResponse 
   requestHeaders.delete(INITIAL_SESSION_HEADER);
   if (session) requestHeaders.set(INITIAL_SESSION_HEADER, encodeInitialSession(session));
   const response = NextResponse.next({ request: { headers: requestHeaders } });
-  response.headers.set('Content-Security-Policy-Report-Only', policy);
+  response.headers.set('Content-Security-Policy', policy);
   return response;
 }
 

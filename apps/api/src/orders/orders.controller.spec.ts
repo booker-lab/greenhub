@@ -178,21 +178,14 @@ describe('매장 주문 HTTP 입력 검증', () => {
       });
     });
 
-    it('이전 판매자 배포의 ?phone= 검색도 계속 받는다', async () => {
-      await http().get('/stores/store-1/orders?phone=01012345678').expect(200);
-      expect(ordersService.getOrders).toHaveBeenCalledWith('store-1', user, {
-        phone: '01012345678',
-      });
-    });
-
     it.each([
       ['알 수 없는 상태', '?status=SHIPPED'],
       ['소문자 상태', '?status=preparing'],
       ['빈 상태', '?status='],
       ['상태 중복', '?status=PREPARING&status=DELIVERING'],
       ['알 수 없는 판매 방식', '?saleType=direct'],
-      ['문자가 섞인 전화', '?phone=abc1234'],
-      ['너무 긴 전화', `?phone=${'1'.repeat(33)}`],
+      // 전화 검색은 POST phone-search만 받는다(#908 후속으로 URL 전화 검색 제거).
+      ['URL 전화 검색', '?phone=01012345678'],
       ['너무 긴 고객 id', `?userId=${'u'.repeat(129)}`],
       ['알 수 없는 쿼리', '?page=2'],
       ['알 수 없는 범위', '?scope=all'],
