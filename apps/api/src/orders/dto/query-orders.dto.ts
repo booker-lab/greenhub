@@ -94,15 +94,8 @@ export class QueryStoreOrdersDto {
   @Matches(STORE_ORDER_ID_PATTERN)
   cursor?: string;
 
-  /**
-   * @deprecated 전화 검색은 POST /stores/:storeId/orders/phone-search 본문으로 보낸다.
-   * API와 판매자 앱이 따로 배포되는 동안의 호환을 위해서만 남긴다.
-   */
-  @IsOptional()
-  @IsString()
-  @MaxLength(PHONE_SEARCH_MAX_LENGTH)
-  @Matches(PHONE_SEARCH_PATTERN)
-  phone?: string;
+  // 전화 검색은 POST /stores/:storeId/orders/phone-search 본문으로만 받는다(전화번호를 URL에 싣지 않는다).
+  // 예전 ?phone= 조회는 #908 판매자 앱 배포 뒤 제거했다. 알 수 없는 쿼리라 400이다.
 }
 
 /** POST /stores/:storeId/orders/phone-search 본문. 전화번호를 URL에 싣지 않기 위한 경로다. */
