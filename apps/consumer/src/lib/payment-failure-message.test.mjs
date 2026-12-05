@@ -15,6 +15,7 @@ const {
   PAYMENT_NOT_COMPLETED_MESSAGE,
   failedPaymentNotice,
   isPaymentCanceled,
+  isPaymentWindowFailure,
   paymentFailureMessage,
   paymentFailureNotice,
 } = failureModule.exports;
@@ -115,4 +116,17 @@ test('취소가 아닌 안내는 받은 문구 그대로 failed로 묶는다', (
   });
   // 문구가 취소 안내와 같아도 종류를 문구로 다시 가리지 않는다.
   assert.equal(failedPaymentNotice(PAYMENT_CANCELED_MESSAGE).kind, 'failed');
+});
+
+test('결제창 응답은 code 키가 아니라 값이 있을 때만 실패로 본다(FE-6)', () => {
+  // SDK 타입은 성공 응답에도 code를 선택 필드로 둔다. 키만 있고 값이 없으면 성공이다.
+  const success = { transactionType: 'PAYMENT', txId: 'tx-1', paymentId: 'p-1' };
+  assert.equal(isPaymentWindowFailure(success), false);
+  assert.equal(isPaymentWindowFailure({ ...success, code: undefined }), false);
+  assert.equal(isPaymentWindowFailure({ ...success, code: null }), false);
+  assert.equal(isPaymentWindowFailure(undefined), false);
+  assert.equal(isPaymentWindowFailure(null), false);
+  // 값이 있으면 빈 문자열이어도 실패다(성공으로 오인하지 않는다).
+  assert.equal(isPaymentWindowFailure({ code: 'FAILURE_TYPE_PG', message: '실패' }), true);
+  assert.equal(isPaymentWindowFailure({ code: '' }), true);
 });

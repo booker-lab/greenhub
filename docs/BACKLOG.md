@@ -525,6 +525,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
     - 로컬 운영 빌드 `/login` nonce 21/21. 로컬은 Vercel 덮어쓰기를 재현하지 않으므로 운영 판정은 출시 뒤에 한다.
     - 남은 일:
       - #945가 든 다음 운영 배포 뒤 운영 `/login`의 nonce 개수를 확인한다.
+        - 2026-12-05 사용자 결정(추천안대로): 다음 출시는 이 세션이 따로 돌리지 않고, 판매자 세션이 #943 병합 뒤 돌리는 출시에 맡긴다(원격 E2E 1회). #934(C-02)·#940·#942·#945가 그 출시에 함께 실린다. #943이 늦어지면 사용자가 말할 때 그 시점 `main`으로 따로 돌린다.
       - 그 배포 뒤 1주 동안 소비자 `/api/csp-report` 위반 보고(Vercel 함수 로그)를 모아, 동적 화면 강제 전환 여부를 사용자에게 추천안과 함께 묻는다. 결제 화면은 PortOne 출처(script·frame·connect)를 특히 본다.
       - 공개 화면의 스크립트 CSP(정적·ISR이라 nonce 불가: 해시 또는 그대로 둠)는 따로 정한다.
 
@@ -552,7 +553,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
   - RULES-5: 규칙이 `sessionsRevokedAt`을 보지 않는다(로그아웃 뒤 최대 1시간).
   - RULES-6: Storage 형식 허용이 클라이언트보다 넓다.
   - ~~FE-5(추정)~~: 판매자 초대 가입 폼이 `form-action 'self'`에 막힐 수 있다. **2026-12-06 재현 안 됨**: 운영 `/invite/<형식만 맞는 토큰>`에서 "카카오로 가입하기"를 누르면 서버 액션이 `x-action-redirect`로 카카오 주소를 돌려주고 브라우저가 일반 이동(GET)으로 연다. 폼 제출 이동이 아니라 `form-action`이 적용되지 않는다(위반 보고 0건). JS 없이 제출하면 Next가 서버 액션을 거절하지만(`origin` 불일치) CSP와 무관하다.
-  - FE-6(추정): PortOne 결과를 `'code' in response`로 판정한다. **2026-12-06 확인 불가**: SDK 타입(`@portone/browser-sdk` 0.1.14 `PaymentResponse`)은 `code?: string | undefined`라 성공 응답에 값이 `undefined`인 `code` 키가 있으면 실패로 판정된다. 실제 응답을 만드는 CDN 스크립트는 이 환경에서 받을 수 없어(egress 403) 성공 응답 모양을 확인하지 못했다. 값으로 판정(`code !== undefined`)하면 어느 쪽이든 맞다. 결제 흐름이라 사용자 결정 뒤 고친다.
+  - ~~FE-6~~: PortOne 결과를 `'code' in response`로 판정했다. SDK 타입(`@portone/browser-sdk` 0.1.14 `PaymentResponse`)은 `code?: string | undefined`라, 성공 응답에 값 없는 `code` 키가 있으면 실패로 판정됐다. CDN 스크립트를 받을 수 없어 실제 성공 응답 모양은 확인하지 못했다. **2026-12-06 해결(사용자 지시 "1번부터 진행해줘")**: 값으로 판정하는 `isPaymentWindowFailure()`(`apps/consumer/src/lib/payment-failure-message.ts`, `code`가 `undefined`·`null`이면 성공)로 다섯 곳(주문서·회차 결제 hook·주문 상세 이어서 결제·재배송비 결제)을 바꿨다. 리다이렉트 복귀 쿼리 판정(`code` 파라미터가 있으면 실패)은 그대로 둔다.
   - ~~#908 후속~~: API의 deprecated `GET /stores/:storeId/orders?phone=`을 제거한다. **2026-12-06 제거**: 이제 `?phone=`은 알 수 없는 쿼리로 400이다(전화 검색은 `POST …/orders/phone-search`만).
   - #907 후속: 배송 사진 업로드도 본문 전에 소유를 확인한다(기사 전용이라 노출은 작음).
 

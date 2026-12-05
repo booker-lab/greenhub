@@ -25,6 +25,7 @@ import {
   ROUND_ORDER_CLOSED_MESSAGE,
 } from '@/lib/checkout-round-closed';
 import {
+  isPaymentWindowFailure,
   type PaymentFailureKind,
   type PaymentFailureNotice,
   paymentFailureNotice,
@@ -443,7 +444,7 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
       }
       if (generation !== attemptGeneration.current) return;
 
-      if (response && 'code' in response) {
+      if (isPaymentWindowFailure(response)) {
         paymentWindowFailed = true;
         // PG 원문 코드("[PAY_PROCESS_CANCELED] …")는 화면에 쓰지 않고 고객 문구로 바꾼다.
         const notice = paymentFailureNotice(response);
