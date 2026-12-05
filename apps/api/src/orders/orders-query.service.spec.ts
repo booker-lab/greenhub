@@ -539,6 +539,81 @@ describe('OrdersQueryService 조회 권한', () => {
     expect(storage.createDeliveryPhotoReadUrl).not.toHaveBeenCalled();
   });
 
+  describe('거점(legacy) 주문 배송 사진(RULES-2)', () => {
+    const UNIT_BUCKET = 'greenhub-api-unit-test.appspot.com';
+    const tokenUrl = (orderId: string) =>
+      `https://firebasestorage.googleapis.com/v0/b/${UNIT_BUCKET}/o/${encodeURIComponent(
+        `deliveryPhotos/${orderId}_1760000000000.jpg`,
+      )}?alt=media&token=8df4ed49-2dab-4687-b13c-70094f5cf24e`;
+    const legacyRecords = (status: string, deliveryPhotoUrl: string): RecordMap => ({
+      ...records,
+      'orders/legacy-1': {
+        id: 'legacy-1',
+        storeId: 'store-1',
+        userId: 'consumer-1',
+        status,
+        deliveryPhotoUrl,
+        totalAmount: 10000,
+        quantity: 1,
+      },
+    });
+    const legacyStorage = () => ({
+      createDeliveryPhotoReadUrl: jest.fn(),
+      createLegacyDeliveryPhotoReadUrl: jest
+        .fn()
+        .mockResolvedValue('https://signed.example.invalid/legacy-1'),
+    });
+
+    it('배송 완료 상세는 저장된 토큰 URL 대신 그 경로의 서명 URL을 싣는다', async () => {
+      const storage = legacyStorage();
+      const service = new OrdersQueryService(
+        makeFirestore(legacyRecords('DELIVERED', tokenUrl('legacy-1'))) as never,
+        storage as never,
+      );
+
+      const detail = await service.getOrderById('legacy-1', requester('consumer-1', 'consumer'));
+
+      expect(detail).toMatchObject({ deliveryPhotoUrl: 'https://signed.example.invalid/legacy-1' });
+      expect(JSON.stringify(detail)).not.toContain('token=');
+      expect(storage.createLegacyDeliveryPhotoReadUrl).toHaveBeenCalledWith(
+        'deliveryPhotos/legacy-1_1760000000000.jpg',
+      );
+      expect(storage.createDeliveryPhotoReadUrl).not.toHaveBeenCalled();
+    });
+
+    it('내 주문 목록에는 저장된 사진 주소를 싣지 않는다', async () => {
+      const storage = legacyStorage();
+      const service = new OrdersQueryService(
+        makeFirestore(legacyRecords('DELIVERED', tokenUrl('legacy-1'))) as never,
+        storage as never,
+      );
+
+      const list = await service.getMyOrders('consumer-1');
+
+      const legacy = list.find((order: Record<string, unknown>) => order['id'] === 'legacy-1');
+      expect(legacy).toBeDefined();
+      expect(legacy).not.toHaveProperty('deliveryPhotoUrl');
+      expect(storage.createLegacyDeliveryPhotoReadUrl).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['배송 완료 전(거점 도착)', 'HUB_ARRIVED', tokenUrl('legacy-1')],
+      ['다른 주문의 사진', 'DELIVERED', tokenUrl('other-order')],
+      ['자사 bucket이 아닌 주소', 'DELIVERED', 'https://example.com/deliveryPhotos/legacy-1_1.jpg'],
+    ])('%s이면 사진 없이 돌려주고 서명 URL도 만들지 않는다', async (_label, status, storedUrl) => {
+      const storage = legacyStorage();
+      const service = new OrdersQueryService(
+        makeFirestore(legacyRecords(status, storedUrl)) as never,
+        storage as never,
+      );
+
+      const detail = await service.getOrderById('legacy-1', requester('consumer-1', 'consumer'));
+
+      expect(detail).not.toHaveProperty('deliveryPhotoUrl');
+      expect(storage.createLegacyDeliveryPhotoReadUrl).not.toHaveBeenCalled();
+    });
+  });
+
   it('서명 URL 생성 실패를 공개 URL이나 원본 경로로 우회하지 않는다', async () => {
     const completedRecords: RecordMap = {
       ...records,

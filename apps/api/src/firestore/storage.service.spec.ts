@@ -682,3 +682,32 @@ describe('후기 사진 Storage 계약', () => {
     expect(deleteFile).not.toHaveBeenCalled();
   });
 });
+
+describe('거점(legacy) 배송 사진 서명 URL', () => {
+  it('거점 사진 경로는 15분짜리 서명 URL만 만든다', async () => {
+    const { file, getSignedUrl, service } = makeService();
+    const now = new Date('2026-12-06T00:00:00.000Z');
+    await expect(
+      service.createLegacyDeliveryPhotoReadUrl('deliveryPhotos/order-1_1760000000000.jpg', now),
+    ).resolves.toBe('https://signed.example.invalid/redacted');
+    expect(file).toHaveBeenCalledWith('deliveryPhotos/order-1_1760000000000.jpg');
+    expect(getSignedUrl).toHaveBeenCalledWith({
+      version: 'v4',
+      action: 'read',
+      expires: new Date('2026-12-06T00:15:00.000Z'),
+    });
+  });
+
+  it.each([
+    'deliveryPhotos/order-1/photo-1.jpg',
+    'deliveryPhotos/../reviewPhotos/x_1.jpg',
+    'deliveryPhotos/order-1_1760000000000.png',
+    'reviewPhotos/order-1_1760000000000.jpg',
+  ])('거점 사진 경로가 아니면(%s) 서명 URL을 만들지 않는다', async (path) => {
+    const { getSignedUrl, service } = makeService();
+    await expect(service.createLegacyDeliveryPhotoReadUrl(path)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(getSignedUrl).not.toHaveBeenCalled();
+  });
+});
