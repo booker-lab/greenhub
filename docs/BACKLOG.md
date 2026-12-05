@@ -303,7 +303,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 - [ ] 2026-11-10 `ae4f6593` 원격 회차 E2E(run `42836237176`)에서 `seller-product-lifecycle`(#832·#839)이 chromium·mobile 모두 실패했다. 등록 API는 성공했지만 목록에서 카드를 찾지 못했다. 원인: 판매자 상품 목록은 브라우저가 Firestore `products`를 직접 구독하는데(`apps/seller/src/hooks/useStoreProducts.ts`), Vercel 판매자 프로젝트의 `NEXT_PUBLIC_FIREBASE_*`가 production·preview·development 공용 한 항목이라 브랜치 없는 exact Preview도 운영 Firebase를 본다. E2E는 staging API로 `greenhub-round-direct-e2e`에 저장한다. 로컬 러너는 앱을 E2E Firebase 설정으로 직접 빌드해 통과했다. 그래서 회차 E2E 실행 목록에서 다시 뺐다(66→64건). 테스트 파일은 남아 있다. 원격에서 돌리려면 판매자 Preview(브랜치 미지정)의 Firebase 설정을 E2E 프로젝트로 나누거나(외부 설정 변경, 승인 필요, 모든 판매자 Preview에 영향) 상품 목록을 API로 읽게 바꾼다. 둘 중 하나를 정한 뒤 다시 넣는다.
 
 ### EXACT-PREVIEW-WORKFLOW-CREDENTIALS
-- [ ] `create-exact-preview-deployment.yml`은 앱별 Vercel 토큰(`VERCEL_EXACT_PREVIEW_{CONSUMER,SELLER,DRIVER}_TOKEN`) 미등록으로 성공한 적이 없다. 현재 exact Preview는 로컬 Vercel CLI 권한으로 `preview-exact/<scope>/<sha>` ref를 사용해 만든다. 워크플로 경로로 옮길지 결정한다.
+- [x] **2026-12-05 해소(STALE_SPEC 정리)**: 워크플로 경로로 exact Preview를 만든다. 앱별 토큰은 등록돼 있었고, 실패 원인은 막 만든 배포의 `INITIALIZING`을 재조회하지 않던 대기 로직이었다(#923). `395d131c`(run `47479471403`·`47479499642`)와 `218e6f2f`(run `47480878233`·`47480880279`) 두 출시에서 consumer·seller(`app=both`)와 driver 실행이 모두 성공했고, `218e6f2f` Preview로 원격 회차 E2E(run `47481208232`)와 운영 배포(`prod-20261205-218e6f2f`)를 마쳤다. 이전 기록: `create-exact-preview-deployment.yml`은 앱별 Vercel 토큰(`VERCEL_EXACT_PREVIEW_{CONSUMER,SELLER,DRIVER}_TOKEN`) 미등록으로 성공한 적이 없다. 현재 exact Preview는 로컬 Vercel CLI 권한으로 `preview-exact/<scope>/<sha>` ref를 사용해 만든다. 워크플로 경로로 옮길지 결정한다.
 
 ### SELLER-SETTLEMENT-KST
 - [x] 셀러 정산 탭 정산일시가 timeZone 미지정 `toLocaleDateString`으로 표시되고, CSV는 UTC(`Z`) ISO로 기록되어 KST 자정 전후 정산이 전날로 읽힌다. 수정 PR #320(화면 Asia/Seoul 고정·CSV `+09:00`)과 어드민 정산 #316 병합, 2026-09-30 운영 반영(`389066c8`). 2026-09-28 발견.
@@ -483,6 +483,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
   - 남은 일
     - **다음 운영 배포 전에** Cloud Run 예비 서버 `greenhub-api`에도 같은 값을 넣는다. #916이 든 SHA는 값 없는 운영 runtime 기동을 거부하므로, 넣지 않으면 운영 배포의 Cloud Run 예비 배포 단계가 실패한다(`continue-on-error`라 Railway 배포는 계속되지만 예비 서버는 이전 SHA에 남는다).
     - 다음 운영 배포 뒤 `Prod config check`의 `kakao_app_id_set`을 확인한다.
+  - **2026-12-05 `prod-20261205-218e6f2f`로 #916을 운영에 반영했다.** Railway 운영 API는 정상이다(`/health` `218e6f2f`, 배포 뒤 smoke 통과, 배포 run `47496336534`). Cloud Run 예비 서버는 새 revision `greenhub-api-00051-qwq`가 startup probe에서 실패해 이전 revision에 남았다(`continue-on-error`). `KAKAO_APP_ID`가 없어 기동을 거부한 것으로 본다(Cloud Run 로그는 확인 못 함). 2026-12-05 사용자 결정("추천안대로"): 사용자가 다음 운영 배포 전에 Cloud Run `greenhub-api`에 Railway와 같은 값을 넣는다. 넣고 나면 다음 배포가 예비 서버도 새 SHA로 맞춘다.
 
 ### DRIVER-PREASSIGN-PII
 - [ ] **2026-12-02 사용자 결정(Q6, 추천안대로)**: 배정 전 주문은 기사에게 받는 분 이름·상세 주소를 숨기고 동 단위 지역과 반올림 좌표만 보인다(PR #919, 2026-11-28 야간 감사 AUTHZ-6).
@@ -500,8 +501,8 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 
 ### NIGHT-AUDIT-20261128-FOLLOWUPS
 - [ ] **2026-11-28 야간 감사에서 고치지 않고 남긴 항목**(근거: 감사 보고서와 PR #900~#910·#916·#919 본문). 실제로 할 때 각각 별도 bounded task로 연다.
-  - MONEY-2(Medium): 로컬에서 먼저 취소된 주문에 늦게 결제가 되고 웹훅까지 유실되면 아무도 맞추지 않는다. 최근 `timeout`·`payment_failed` 취소 주문을 PortOne에 재조회하는 느린 수렴 작업이 필요하다(복합 색인·Scheduler).
-  - MONEY-4: 결제 확정 경로의 환불 POST에 Idempotency-Key가 없다. 지금은 재조회가 막고 있다.
+  - MONEY-2(Medium): 로컬에서 먼저 취소된 주문에 늦게 결제가 되고 웹훅까지 유실되면 아무도 맞추지 않는다. → 2026-12-05 구현(`PaymentsService.reconcileCancelledOrderPayments`, 결제 명세 §8 `웹훅 밖 늦은 결제 수렴`). 운영 반영은 다음 배포 묶음이고, 배포 전 새 `orders` 복합 인덱스가 READY여야 한다(배포 workflow가 인덱스를 먼저 올린다). Cloud Run 전환 때는 Cloud Scheduler 작업 `payments-reconcile-cancelled-orders`를 만든다(절차서 R12).
+  - ~~MONEY-4~~: 결제 확정 경로의 환불 POST에 Idempotency-Key가 없다. **2026-12-05 해결(사용자 결정 "예")**: `finalizationRefund.providerKey`로 고정한 키를 첫 요청과 재요청에 함께 보낸다(`docs/specs/api/payments.md` 금액 불일치 절).
   - #904 후속:
     - 재시도 환불이 성공해도 주문이 `PENDING` + `REFUND_FAILED`로 남고 원래 취소 사유가 덮인다.
     - 재시도 횟수 상한이 없다.

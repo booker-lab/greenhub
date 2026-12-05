@@ -35,6 +35,36 @@ export const ORDER_PAYMENT_CHECK_MIN_INTERVAL_MS = 10_000;
 const ORDER_PAYMENT_CHECK_FIELD = 'paymentCheckRequestedAtMs';
 const ORDER_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
+// 늦은 결제 수렴(MONEY-2): 결제 시간 초과(timeout)·결제 실패 웹훅(payment_failed)으로 먼저 취소한 주문에
+// 그 뒤 결제가 완료되고 결제 완료 웹훅까지 빠지면 아무도 맞추지 않는다. 최근 취소 주문을 PortOne에 다시 물어
+// PAID면 웹훅과 같은 finalizePaidOrder로 넘긴다(timeout은 한도를 다시 잡아 확정하거나 자리가 없으면 환불,
+// payment_failed는 환불). PAID가 아니면 아무것도 바꾸지 않는다.
+export const LATE_PAYMENT_CANCEL_REASONS = ['timeout', 'payment_failed'] as const;
+// 취소 뒤 이 기간 안의 주문만 본다. 결제창에서 늦게 승인되는 경우는 분 단위라 넉넉하게 잡았다.
+const LATE_PAYMENT_LOOKBACK_MS = 72 * 60 * 60 * 1000;
+// 같은 주문을 다시 조회하는 간격 하한(여러 서버·겹친 실행에서도 트랜잭션 기록으로 지킨다).
+const LATE_PAYMENT_RECHECK_MS = 30 * 60 * 1000;
+const LATE_PAYMENT_BATCH_LIMIT = 50;
+const LATE_PAYMENT_CONCURRENCY = 4;
+const LATE_PAYMENT_CHECK_FIELD = 'latePaymentCheckedAtMs';
+// 결제 건이 없다는 PortOne 404. E2E 가짜 PortOne은 실행 범위 밖 결제에 E2E_PAYMENT_OUT_OF_SCOPE를 준다.
+const PAYMENT_ABSENT_404_TYPES = new Set(['PAYMENT_NOT_FOUND', 'E2E_PAYMENT_OUT_OF_SCOPE']);
+
+/**
+ * 취소 주문 늦은 결제 확인 결과.
+ * - skipped: 대상이 아니거나 방금 조회해 이번에는 조회하지 않았다.
+ * - not_paid: PortOne에 결제가 없거나 PAID가 아니라 아무것도 바꾸지 않았다.
+ * - lookup_failed: PortOne 조회가 실패·시간 초과돼 아무것도 바꾸지 않았다.
+ * - finalized: PortOne이 PAID라 기존 결제 확정 경로(확정 또는 환불)를 거쳤다.
+ * - finalize_failed: 확정 경로가 오류를 냈다(다음 간격에 다시 본다).
+ */
+export type CancelledOrderPaymentCheckResult =
+  | 'skipped'
+  | 'not_paid'
+  | 'lookup_failed'
+  | 'finalized'
+  | 'finalize_failed';
+
 /**
  * 손님 결제 확인 요청 결과.
  * - not_pending: 이미 확정·취소된 주문이라 PortOne을 조회하지 않았다.
@@ -65,6 +95,8 @@ export class PaymentsService {
 
   // 같은 프로세스 안에서 이전 cleanup 실행이 끝나기 전에 다음 실행이 겹치지 않게 막는다.
   private cleanupInFlight = false;
+  // 같은 프로세스 안에서 이전 늦은 결제 확인이 끝나기 전에 다음 실행이 겹치지 않게 막는다.
+  private latePaymentCheckInFlight = false;
 
   async handleWebhook(dto: PortoneWebhookDto) {
     const orderId = dto.data.paymentId;
@@ -279,6 +311,114 @@ export class PaymentsService {
     this.logger.log(`[PaymentsScheduler] PENDING 타임아웃 확인 ${snap.size}건`);
   }
 
+  @Cron(CronExpression.EVERY_10_MINUTES)
+  async reconcileCancelledOrderPayments() {
+    if (this.latePaymentCheckInFlight) {
+      this.logger.warn(
+        '[LatePaymentScheduler] 이전 늦은 결제 확인이 아직 진행 중이라 이번 실행을 건너뜁니다.',
+      );
+      return;
+    }
+    this.latePaymentCheckInFlight = true;
+    try {
+      await this.runReconcileCancelledOrderPayments();
+    } finally {
+      this.latePaymentCheckInFlight = false;
+    }
+  }
+
+  private async runReconcileCancelledOrderPayments() {
+    const nowMs = Date.now();
+    const since = new Date(nowMs - LATE_PAYMENT_LOOKBACK_MS);
+    const snap = await this.firestore
+      .collection('orders')
+      .where('status', '==', 'CANCELLED')
+      .where('cancelReason', 'in', [...LATE_PAYMENT_CANCEL_REASONS])
+      .where('updatedAt', '>=', this.firestore.Timestamp.fromDate(since))
+      .get();
+    if (snap.empty) return;
+
+    // 조회한 적 없는 주문부터, 그다음 오래전에 조회한 주문 순으로 상한만큼만 본다.
+    const due = snap.docs
+      .map((doc: any) => ({ id: String(doc.id), data: doc.data() as Record<string, any> }))
+      .filter(({ data }) => isLatePaymentCheckDue(data, nowMs))
+      .sort((a, b) => latePaymentCheckedAtMs(a.data) - latePaymentCheckedAtMs(b.data))
+      .slice(0, LATE_PAYMENT_BATCH_LIMIT);
+    if (due.length === 0) return;
+
+    const counts: Record<string, number> = {};
+    await runWithConcurrency(due, LATE_PAYMENT_CONCURRENCY, async ({ id }) => {
+      const result = await this.reconcileCancelledOrderPayment(id);
+      counts[result] = (counts[result] ?? 0) + 1;
+    });
+    this.logger.log(
+      `[LatePaymentScheduler] 취소 주문 늦은 결제 확인 ${due.length}건(대상 ${snap.size}건) ${Object.entries(
+        counts,
+      )
+        .map(([key, value]) => `${key}=${value}`)
+        .join(' ')}`,
+    );
+  }
+
+  /** 최근 취소 주문 한 건의 늦은 결제를 PortOne 조회로 수렴시킨다. 오류를 밖으로 던지지 않는다. */
+  async reconcileCancelledOrderPayment(orderId: string): Promise<CancelledOrderPaymentCheckResult> {
+    const orderRef = this.firestore.doc(`orders/${orderId}`);
+    // 대상 확인과 조회 시각 기록을 한 트랜잭션에서 해 겹친 실행·여러 서버가 같은 주문을 간격 안에
+    // 다시 조회하지 않게 한다. status·cancelReason·updatedAt은 건드리지 않는다(updatedAt은 조회 범위 기준).
+    const claimed: boolean = await this.firestore.runTransaction(async (tx) => {
+      const snap = await tx.get(orderRef);
+      if (!snap.exists) return false;
+      const nowMs = Date.now();
+      if (!isLatePaymentCheckDue(snap.data() as Record<string, any>, nowMs)) return false;
+      tx.update(orderRef, { [LATE_PAYMENT_CHECK_FIELD]: nowMs });
+      return true;
+    });
+    if (!claimed) return 'skipped';
+
+    let paymentData: Awaited<ReturnType<PortoneClient['getPayment']>>;
+    try {
+      paymentData = await this.portone.getPayment(orderId);
+    } catch (error) {
+      if (
+        error instanceof PortoneError &&
+        error.status === 404 &&
+        PAYMENT_ABSENT_404_TYPES.has(error.type)
+      ) {
+        return 'not_paid';
+      }
+      this.logLatePaymentError('결제 조회 보류', orderId, error);
+      return 'lookup_failed';
+    }
+    if (paymentData.status !== 'PAID') return 'not_paid';
+
+    try {
+      const outcome = await this.finalization.finalizePaidOrder(orderId, paymentData);
+      this.logger.warn(
+        `[LatePaymentScheduler] 취소 뒤 결제 확인 orderId=${orderId} reason=${String(
+          (outcome as { reason?: unknown })?.reason ??
+            (outcome as { status?: unknown })?.status ??
+            '-',
+        )}`,
+      );
+      return 'finalized';
+    } catch (error) {
+      this.logLatePaymentError('확정 보류', orderId, error);
+      return 'finalize_failed';
+    }
+  }
+
+  private logLatePaymentError(stage: string, orderId: string, error: unknown) {
+    if (error instanceof PortoneError) {
+      this.logger.error(
+        `[LatePaymentScheduler] ${stage} orderId=${orderId} status=${error.status} type=${error.type}`,
+      );
+      return;
+    }
+    const message =
+      error instanceof Error ? error.message.replace(/[\r\n\t]/g, ' ').slice(0, 300) : 'unknown';
+    this.logger.error(`[LatePaymentScheduler] ${stage} orderId=${orderId} error=${message}`);
+  }
+
   /**
    * 결제가 확정된(PENDING이 아닌) 주문에 결제사 쪽 취소·부분 취소·분쟁 웹훅이 오면
    * 운영 확인 기록을 남긴다. 주문·결제·정산 문서는 바꾸지 않는다(정산 보류 상태가 아직 없다).
@@ -387,6 +527,39 @@ export class PaymentsService {
 
 // 고정 개수 worker가 items를 순서대로 나눠 처리한다. 한 건이 실패해도 나머지는 끝까지 처리하고,
 // 모든 worker가 끝난 뒤 첫 오류를 다시 던진다(실행 중 겹침 방지 guard가 일찍 풀리지 않게).
+// 늦은 결제 확인 대상: 최근 timeout·payment_failed 취소 주문 중 환불·취소 처리가 이미 시작되지 않았고
+// 마지막 조회 뒤 간격 하한이 지난 주문.
+function isLatePaymentCheckDue(order: Record<string, any>, nowMs: number): boolean {
+  if (order['status'] !== 'CANCELLED') return false;
+  if (!(LATE_PAYMENT_CANCEL_REASONS as readonly string[]).includes(order['cancelReason'])) {
+    return false;
+  }
+  // 늦은 결제 환불·확정 환불·취소 환불 재시도는 각자의 경로가 소유한다.
+  if (order['latePaymentRefundedAt'] || order['finalizationRefund'] || order['cancellation']) {
+    return false;
+  }
+  const updatedAtMs = toMillis(order['updatedAt']);
+  if (updatedAtMs === null || nowMs - updatedAtMs > LATE_PAYMENT_LOOKBACK_MS) return false;
+  return nowMs - latePaymentCheckedAtMs(order) >= LATE_PAYMENT_RECHECK_MS;
+}
+
+function latePaymentCheckedAtMs(order: Record<string, any>): number {
+  const value = order[LATE_PAYMENT_CHECK_FIELD];
+  return typeof value === 'number' ? value : 0;
+}
+
+function toMillis(value: unknown): number | null {
+  if (value instanceof Date) return value.getTime();
+  if (value && typeof (value as { toMillis?: unknown }).toMillis === 'function') {
+    return (value as { toMillis(): number }).toMillis();
+  }
+  if (typeof value === 'string') {
+    const parsed = new Date(value).getTime();
+    return Number.isNaN(parsed) ? null : parsed;
+  }
+  return null;
+}
+
 async function runWithConcurrency<T>(
   items: readonly T[],
   limit: number,
