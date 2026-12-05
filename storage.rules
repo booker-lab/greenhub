@@ -13,9 +13,20 @@ service firebase.storage {
       return signedIn() && firestore.exists(currentUserPath());
     }
 
+    // Firestore rules의 sessionNotRevoked와 같은 기준: users.sessionsRevokedAt 이전에 로그인한
+    // Firebase ID 토큰(auth_time)을 거부한다. 형식을 알 수 없는 기록·auth_time 없는 토큰은 거부한다.
+    function sessionNotRevoked(user) {
+      let revokedAt = user.get('sessionsRevokedAt', null);
+      return revokedAt == null ||
+        (revokedAt is timestamp &&
+          request.auth.token.get('auth_time', null) is int &&
+          request.auth.token.auth_time * 1000 >= revokedAt.toMillis());
+    }
+
     function activeCurrentUser() {
       return currentUserExists() &&
-        firestore.get(currentUserPath()).data.get('suspended', false) != true;
+        firestore.get(currentUserPath()).data.get('suspended', false) != true &&
+        sessionNotRevoked(firestore.get(currentUserPath()).data);
     }
 
     function currentRole(role) {
