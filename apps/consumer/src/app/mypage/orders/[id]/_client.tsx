@@ -14,6 +14,7 @@ import { ConfirmDialog, type ConfirmDialogState } from '@/components/ConfirmDial
 import { LoadingButton } from '@/components/LoadingButton';
 import { useCart } from '@/hooks/useCart';
 import {
+  isDeliveryWatchStatus,
   ORDER_STATUS_POLL_INTERVAL_MS,
   ORDER_STATUS_POLL_MAX_MS,
   useOrderStatus,
@@ -30,6 +31,7 @@ import {
 import { deliveryHoldNotice, REDELIVERY_UNPAID_NOTICE } from '@/lib/order-delivery-hold-notice';
 import { orderCardHeadline, orderCardMethodLine } from '@/lib/order-card-line';
 import { formatOrderDeliveryDate } from '@/lib/order-delivery-date';
+import { orderDeliveryWatchNote } from '@/lib/order-delivery-watch';
 import {
   RESUME_PAYMENT_ENDED_MESSAGE,
   RESUME_PAYMENT_HINT,
@@ -41,6 +43,13 @@ import {
   ORDER_DETAIL_STALE_MESSAGE,
   orderDetailReadFailureMessage,
 } from '@/lib/order-detail-message';
+import {
+  canViewOrderReceipt,
+  ORDER_RECEIPT_FAILED_MESSAGE,
+  ORDER_RECEIPT_LABEL,
+  orderReceiptFailureMessage,
+  readOrderReceiptUrl,
+} from '@/lib/order-receipt';
 import { isPaymentPendingOrder, orderDetailPendingPaymentGuide } from '@/lib/order-pending-payment';
 import {
   customerRedeliveryPaymentReturn,
@@ -81,6 +90,7 @@ import {
   type PortonePaymentMethod,
   readPortonePaymentConfiguration,
 } from '@/lib/portone-config';
+import { DeliveryInfoEdit } from './_delivery-info-edit';
 import {
   type CommandOutcome,
   classifyCommandFailure,
@@ -311,12 +321,17 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         ? null
         : undefined;
   // 결제 확인 중(PENDING) 주문은 결제 완료 화면처럼 서버에 결제 확인을 요청한다.
-  const { order, loading, status, refetch } = useOrderStatus(orderId, accessToken, {
+  // 상품 준비·배송 중 주문은 화면을 열어 둔 동안 1분마다 다시 읽는다(빠진 기능 8순위).
+  const { order, loading, status, checkedAt, refetch } = useOrderStatus(orderId, accessToken, {
     checkPendingPayment: true,
+    watchDelivery: true,
   });
   const [cancelOutcome, setCancelOutcome] = useState<CommandOutcome>(IDLE_COMMAND_OUTCOME);
   // 문의하기의 주문번호 복사 결과 문구(빠진 기능 4순위).
   const [supportCopyMessage, setSupportCopyMessage] = useState<string | null>(null);
+  // 영수증 보기(빠진 기능 7순위): 조회 중 여부와 실패 문구.
+  const [receiptBusy, setReceiptBusy] = useState(false);
+  const [receiptMessage, setReceiptMessage] = useState<string | null>(null);
   // 취소 확인창: 닫힘 → 열림 → 처리 중(확정 뒤 요청·재확인이 끝날 때까지) 중 하나다.
   const [cancelDialog, setCancelDialog] = useState<ConfirmDialogState>('closed');
   const [reviewOutcome, setReviewOutcome] = useState<CommandOutcome>(IDLE_COMMAND_OUTCOME);
@@ -450,6 +465,41 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       setActionError(CANCEL_UNCERTAIN_MESSAGE);
     } finally {
       setCancelDialog('closed');
+    }
+  }
+
+  // 영수증 주소를 API에서 받아 새 창으로 연다. 팝업 차단을 피하려고 누른 즉시 빈 창을 먼저 열고,
+  // 창을 못 열면 이 탭에서 연다. 실패하면 빈 창을 닫고 문구를 보인다.
+  async function handleViewReceipt() {
+    if (!session?.user?.accessToken || !detail || receiptBusy) return;
+    setReceiptBusy(true);
+    setReceiptMessage(null);
+    const popup = typeof window === 'undefined' ? null : window.open('', '_blank');
+    try {
+      const response = await fetch(
+        `${API_URL}/payments/orders/${encodeURIComponent(detail.id)}/receipt`,
+        { headers: { Authorization: `Bearer ${session.user.accessToken}` } },
+      );
+      const body = await response.json().catch(() => null);
+      const receiptUrl = response.ok ? readOrderReceiptUrl(body) : null;
+      if (!receiptUrl) {
+        popup?.close();
+        setReceiptMessage(
+          response.ok ? ORDER_RECEIPT_FAILED_MESSAGE : orderReceiptFailureMessage(response.status, body),
+        );
+        return;
+      }
+      if (popup) {
+        popup.opener = null;
+        popup.location.href = receiptUrl;
+      } else {
+        window.location.assign(receiptUrl);
+      }
+    } catch {
+      popup?.close();
+      setReceiptMessage(ORDER_RECEIPT_FAILED_MESSAGE);
+    } finally {
+      setReceiptBusy(false);
     }
   }
 
@@ -1021,6 +1071,11 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const currentStep =
     detail.status === 'REVIEWED' ? steps.length : Math.max(0, steps.indexOf(detail.status));
   const paymentIsDone = detail.redeliveryPayment.paid;
+  const deliveryWatchNote = orderDeliveryWatchNote({
+    watching: isDeliveryWatchStatus(detail.status),
+    isStaleRead,
+    checkedAt,
+  });
   // 배송 보류 안내는 사유 코드별 고정 문구(C-28)로 보이고, 직접 적은 사유는 '담당자 메모'로 따로 보인다.
   const deliveryHoldCopy = detail.deliveryHold
     ? deliveryHoldNotice({
@@ -1212,6 +1267,30 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               {detail.totalAmount.toLocaleString('ko-KR')}원
             </p>
           </div>
+          {canViewOrderReceipt(detail.status) && (
+            <div className="flex flex-col items-end">
+              <button
+                type="button"
+                className="m-0 border-0 bg-transparent p-0 text-sm underline"
+                style={{ color: 'var(--color-text-secondary)', minHeight: 'var(--touch-target)' }}
+                onClick={() => void handleViewReceipt()}
+                disabled={receiptBusy}
+                aria-busy={receiptBusy || undefined}
+                data-testid="order-receipt"
+              >
+                {receiptBusy ? '영수증 여는 중...' : ORDER_RECEIPT_LABEL}
+              </button>
+              {receiptMessage && (
+                <p
+                  role="status"
+                  className="m-0 text-sm"
+                  style={{ color: 'var(--color-text-secondary)' }}
+                >
+                  {receiptMessage}
+                </p>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -1259,6 +1338,18 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               </p>
               <p className="m-0 text-sm">{deliveryDateText}</p>
             </div>
+          )}
+          {/* 주문 뒤 배송지 변경(빠진 기능 6순위): 서버가 마감 전이라고 할 때만 버튼이 보인다. */}
+          {detail.isRoundOrder && (
+            <DeliveryInfoEdit
+              apiUrl={API_URL}
+              order={order}
+              orderId={detail.id}
+              storeId={detail.storeId}
+              accessToken={session?.user?.accessToken}
+              isStaleRead={isStaleRead}
+              refetch={refetch}
+            />
           )}
         </div>
       </div>
@@ -1547,7 +1638,19 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               {pendingPaymentGuide.timelineNotice}
             </p>
           ) : (
-            <DeliverySteps active={currentStep} labels={steps.map(orderTimelineStepLabel)} />
+            <>
+              <DeliverySteps active={currentStep} labels={steps.map(orderTimelineStepLabel)} />
+              {deliveryWatchNote && (
+                <p
+                  className="m-0 mt-3 text-sm"
+                  style={{ color: 'var(--color-text-secondary)' }}
+                  data-testid="order-delivery-watch"
+                  aria-live="polite"
+                >
+                  {deliveryWatchNote}
+                </p>
+              )}
+            </>
           )}
         </div>
       )}

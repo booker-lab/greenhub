@@ -155,6 +155,15 @@ FSM 표만 근거로 Firestore 주문 상태를 직접 수정하지 않는다.
 - 주문 상세 이어서 결제(2026-12-05, 빠진 기능 2순위): `POST /stores/:storeId/orders/:orderId/payment-resume`은 주문자만(아니면 403, 다른 가게·없는 주문·회차가 아닌 주문은 404) 위와 같은 조건(주문 `PENDING`·예약 `HELD`·만료 전)일 때 주문 생성과 같은 응답(`orderId`·`orderNumber`·`reservationId`·`portonePaymentParams`)을 돌려준다. 그 밖은 409 `CHECKOUT_ATTEMPT_ENDED`다. 읽기만 한다(`RoundOrderCreateService.resumePayment`). 소비자 주문 상세는 결제창을 열기 직전에 이 경로를 부르고, PortOne `paymentId`는 주문 ID다.
 - 직접 증거: `apps/api/src/orders/mvp-order-flow.spec.ts`(취소·예약 반환·만료 처리·만료 시각 경과 4경우 거절과 무변경, 살아 있는 예약은 기존 주문 반환), `apps/consumer/src/hooks/usePayment.test.mjs`(결제창 취소 뒤 같은 ID, 내용 변경 시 새 ID, 거절 뒤 새 ID로 1회 재주문, 모바일 복귀 뒤 같은 ID·완료 뒤 삭제).
 
+회차 주문 뒤 배송지·연락처 변경(2026-12-05, 소비자 감사 빠진 기능 6순위):
+
+- `PATCH /stores/:storeId/orders/:orderId/delivery-info`(200). 본문은 `deliveryAddress`(`address`·`addressDetail`·`zipCode`, 주문 생성 `DeliveryAddressDto`와 같은 길이 상한·필수)·`deliveryPhone`(주문 생성과 같은 형식, 서비스가 휴대폰 번호만 받아 `010-1234-5678` 꼴로 맞춤)·`requestNote`(선택, 200자, 보내지 않으면 그대로·빈 값이면 지움)다.
+- 트랜잭션 안에서 주문과 회차를 다시 읽는다. 다른 가게·없는 주문·회차 주문이 아니면 404, 주문자가 아니면 403이다. 주문이 `ACCEPTED`(결제 완료, 판매자 준비 전)이고 취소가 진행 중이 아니며, 회차가 같은 가게·회차 취소 전·`orderCloseAt` 전이고 자동 상태 계산 결과가 `OPEN` 또는 한도 마감(`CLOSED`·`CAPACITY`)일 때만 바꾼다. 그 밖(판매자 준비 시작, 마감 시각 경과, 판매자 직접 마감 `MANUAL`, 회차 완료·취소)은 409 `code: DELIVERY_INFO_CHANGE_CLOSED`이고 아무것도 쓰지 않는다. 주소는 결제 예약과 같은 회차 배송 지역 확인(`assertRoundDeliveryCity`)을 거쳐 밖이면 400이다.
+- 주문의 `deliveryAddress`·합친 `address`·`deliveryPhone`·`requestNote`와 `deliveryInfoChangedAt`·`updatedAt`을 바꾼다. 선물 주문은 `gift.recipientPhone`도 같은 번호로 바꾼다. 변경 기록은 마지막 변경 시각만 남기고 이전 주소·연락처 사본은 남기지 않는다. 같은 값을 다시 보내면 쓰지 않는다.
+- 회차 한도는 주문마다 배송지 1건으로 세고 결제 예약은 결제 때 소비됐으므로, 주소를 바꿔도 한도·예약은 바뀌지 않는다. 판매자·기사 화면과 알림은 주문 문서를 그때 읽으므로 바뀐 값을 그대로 쓴다.
+- 응답은 `{ orderId, deliveryAddress, deliveryPhone, requestNote }`(저장된 값)다. 소비자 주문 조회(`GET /orders/:orderId`, 주문자)는 지금 바꿀 수 있는지를 `canChangeDeliveryInfo`로 함께 준다(같은 판정, 회차를 읽지 못하면 false). 소비자 주문 상세는 이 값이 true일 때만 "배송지 변경"을 보인다(`RoundOrderDeliveryInfoService`, `apps/consumer/src/lib/order-delivery-info.ts`).
+- 직접 증거: `apps/api/src/orders/round-order-delivery-info.spec.ts`(허용 변경, 403·404·주문 상태·회차 마감 6경우·회차 없음·지역 밖·휴대폰 아님 거절과 무변경, 같은 값 재요청 무변경, 본문 검증 400, 조회 `canChangeDeliveryInfo`).
+
 ## 6. 주요 API
 
 ```text
@@ -170,6 +179,7 @@ PATCH /stores/:storeId/orders/:orderId/status
 PATCH /stores/:storeId/orders/:orderId/cancel
 PATCH /stores/:storeId/orders/:orderId/delivery-hold
 POST  /stores/:storeId/orders/:orderId/payment-resume
+PATCH /stores/:storeId/orders/:orderId/delivery-info
 POST  /stores/:storeId/orders/:orderId/redelivery-fee
 PATCH /stores/:storeId/orders/:orderId/delivery-photo
 PATCH /stores/:storeId/orders/:orderId/review
@@ -516,6 +526,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-05 | §5·§6 주문 뒤 배송지·연락처 변경 `PATCH /stores/:storeId/orders/:orderId/delivery-info`와 주문 조회 `canChangeDeliveryInfo` 추가(결제 완료·준비 전·회차 마감 전만, 그 밖 409 `DELIVERY_INFO_CHANGE_CLOSED`) |
 | 2026-12-05 | §6 회차 포장 라벨 목록 `GET /stores/:storeId/orders/package-labels?roundId=` 추가(판매자 회차 상세 CSV 내려받기, 라벨 문구가 있는 유효 주문만, 주소·전화 없음) |
 | 2026-12-02 | §7 배정 전 driver projection 추가: 미배정 주문은 받는 분 이름·기본·상세 주소를 빼고 동 단위 지역과 반올림 좌표만 싣는다(사용자 결정, 보안 점검 AUTHZ-6·Q6) |
 | 2026-11-13 | §8E 종결 전 `PENDING` 재배송비 PortOne 확인(확인 못 하면 409), 회차 취소 시작 뒤 종결 409, GET `settlementMissing`과 판매자 "정산 다시 맞추기" |

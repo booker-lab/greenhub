@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { FirestoreService } from '../firestore/firestore.service';
@@ -34,6 +35,24 @@ const CLEANUP_CONCURRENCY = 4;
 export const ORDER_PAYMENT_CHECK_MIN_INTERVAL_MS = 10_000;
 const ORDER_PAYMENT_CHECK_FIELD = 'paymentCheckRequestedAtMs';
 const ORDER_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+
+// 주문 상세 "영수증 보기"(소비자 감사 빠진 기능 7순위, 2026-12-05). PortOne 결제의 PG사 영수증 주소를
+// 주문자에게만 준다. 처음 찾은 주소는 결제 기록(payments/{orderId}.receiptUrl)에 남겨 다시 묻지 않는다.
+export const RECEIPT_NOT_AVAILABLE_CODE = 'RECEIPT_NOT_AVAILABLE';
+export const RECEIPT_LOOKUP_FAILED_CODE = 'RECEIPT_LOOKUP_FAILED';
+const RECEIPT_URL_MAX_LENGTH = 2048;
+
+/** 영수증 주소로 쓸 수 있는 https 주소만 돌려준다. */
+export function readReceiptUrl(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length === 0 || value.length > RECEIPT_URL_MAX_LENGTH) {
+    return null;
+  }
+  try {
+    return new URL(value).protocol === 'https:' ? value : null;
+  } catch {
+    return null;
+  }
+}
 
 // 늦은 결제 수렴(MONEY-2): 결제 시간 초과(timeout)·결제 실패 웹훅(payment_failed)으로 먼저 취소한 주문에
 // 그 뒤 결제가 완료되고 결제 완료 웹훅까지 빠지면 아무도 맞추지 않는다. 최근 취소 주문을 PortOne에 다시 물어
@@ -191,6 +210,49 @@ export class PaymentsService {
     await this.finalization.finalizePaidOrder(orderId, paymentData);
     const latest = (await orderRef.get()).data() as Record<string, any> | undefined;
     return { status: String(latest?.['status'] ?? 'PENDING'), result: 'finalized' };
+  }
+
+  /**
+   * 주문 결제의 PG사 영수증 주소(주문자만). 결제 기록이 없으면 404, 다른 사람이면 403이다.
+   * PortOne이 주소를 주지 않으면 404 `RECEIPT_NOT_AVAILABLE`, 조회가 실패하면 503
+   * `RECEIPT_LOOKUP_FAILED`이고 결제 기록은 바꾸지 않는다.
+   */
+  async getOrderReceipt(orderId: string, requesterId: string): Promise<{ receiptUrl: string }> {
+    if (!ORDER_ID_PATTERN.test(orderId)) throw new NotFoundException('결제 내역을 찾을 수 없습니다.');
+    const paymentRef = this.firestore.doc(`payments/${orderId}`);
+    const snap = await paymentRef.get();
+    if (!snap.exists) throw new NotFoundException('결제 내역을 찾을 수 없습니다.');
+    const payment = snap.data() as Record<string, any>;
+    if (!requesterId || payment['userId'] !== requesterId) throw new ForbiddenException();
+
+    const stored = readReceiptUrl(payment['receiptUrl']);
+    if (stored) return { receiptUrl: stored };
+
+    let receiptUrl: string | null;
+    try {
+      const paymentData = await this.portone.getPayment(
+        String(payment['portonePaymentId'] ?? orderId),
+      );
+      receiptUrl = readReceiptUrl(paymentData.receiptUrl);
+    } catch (error) {
+      this.logReceiptLookupError(orderId, error);
+      throw new ServiceUnavailableException({
+        statusCode: 503,
+        message: '영수증을 불러오지 못했습니다.',
+        error: 'Service Unavailable',
+        code: RECEIPT_LOOKUP_FAILED_CODE,
+      });
+    }
+    if (!receiptUrl) {
+      throw new NotFoundException({
+        statusCode: 404,
+        message: '영수증을 찾을 수 없습니다.',
+        error: 'Not Found',
+        code: RECEIPT_NOT_AVAILABLE_CODE,
+      });
+    }
+    await paymentRef.update({ receiptUrl });
+    return { receiptUrl };
   }
 
   async getPayment(paymentId: string, requesterId: string) {
@@ -500,6 +562,14 @@ export class PaymentsService {
       this.logger.error(`[PaymentsWebhook] 되돌림 확인 결제 조회 실패 orderId=${orderId} ${label}`);
       return 'LOOKUP_FAILED';
     }
+  }
+
+  private logReceiptLookupError(orderId: string, error: unknown) {
+    const label =
+      error instanceof PortoneError
+        ? `status=${error.status} type=${error.type}`
+        : `networkError=${error instanceof Error ? error.message.replace(/[\r\n\t]/g, ' ').slice(0, 200) : 'unknown'}`;
+    this.logger.warn(`[PaymentReceipt] 영수증 조회 실패 orderId=${orderId} ${label}`);
   }
 
   private logPaymentCheckError(orderId: string, error: unknown) {
