@@ -1,6 +1,6 @@
 // 단위 테스트용 메모리 Firestore. 문서 경로 → 데이터 Map 하나로 doc/collection/트랜잭션을 흉내 낸다.
 // 실제 Firestore처럼 트랜잭션 안에서 쓰기를 시작한 뒤의 읽기를 거부한다.
-// where는 == 조건만 지원한다. 하위 컬렉션(a/b/c)은 정확한 경로로만 읽는다.
+// where는 == 조건만 지원한다(orderBy·limit은 지원). 하위 컬렉션(a/b/c)은 정확한 경로로만 읽는다.
 // 실제 firebase-admin(ignoreUndefinedProperties 기본 false)처럼 set/update/create에 들어온
 // undefined 값(최상위·중첩 객체·배열 원소)을 필드 경로와 함께 거부한다.
 
@@ -72,19 +72,45 @@ export function createMemoryFirestore(initial: Record<string, RecordData> = {}) 
   const collection = (name: string) => {
     const depth = name.split('/').length + 1;
     const filters: Array<[string, unknown]> = [];
+    let order: { field: string; direction: 'asc' | 'desc' } | null = null;
+    let maxDocs: number | null = null;
+    // orderBy 값 비교: Timestamp 흉내(toMillis)·숫자·문자열.
+    const sortKey = (value: unknown): number | string => {
+      if (value && typeof (value as { toMillis?: unknown }).toMillis === 'function') {
+        return (value as { toMillis: () => number }).toMillis();
+      }
+      return typeof value === 'number' ? value : String(value ?? '');
+    };
     const query = {
       where(field: string, _op: string, value: unknown) {
         filters.push([field, value]);
         return query;
       },
-      limit() {
+      orderBy(field: string, direction: 'asc' | 'desc' = 'asc') {
+        order = { field, direction };
+        return query;
+      },
+      limit(value?: number) {
+        if (typeof value === 'number') maxDocs = value;
         return query;
       },
       async get() {
-        const docs = Array.from(records.entries())
+        let entries = Array.from(records.entries())
           .filter(([path]) => path.startsWith(`${name}/`) && path.split('/').length === depth)
-          .filter(([, data]) => filters.every(([field, value]) => data[field] === value))
-          .map(([path, data]) => snap(lastSegment(path), data));
+          .filter(([, data]) => filters.every(([field, value]) => data[field] === value));
+        if (order) {
+          const { field, direction } = order;
+          entries = entries
+            .filter(([, data]) => data[field] !== undefined)
+            .sort(([, a], [, b]) => {
+              const left = sortKey(a[field]);
+              const right = sortKey(b[field]);
+              const compared = left < right ? -1 : left > right ? 1 : 0;
+              return direction === 'desc' ? -compared : compared;
+            });
+        }
+        if (maxDocs !== null) entries = entries.slice(0, maxDocs);
+        const docs = entries.map(([path, data]) => snap(lastSegment(path), data));
         return { docs, empty: docs.length === 0, size: docs.length };
       },
     };

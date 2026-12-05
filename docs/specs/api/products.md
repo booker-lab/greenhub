@@ -169,6 +169,16 @@ public 목록/상세는 `isActive === true` 상품만 노출하며 `testOnly ===
 
 이 경로는 다중 store 상품을 함께 반환할 수 있으므로 public summary에 `storeId`가 포함될 수 있다.
 
+### 공개 목록 응답 캐시
+
+두 공개 목록(`GET /stores/:storeId/products`, `GET /products`)은 같은 조건(범위, `category`, `saleType`, `sort`, 순서를 맞춘 `colors`)의 응답을 30초(`PUBLIC_PRODUCT_LIST_CACHE_MS`) 동안 API 프로세스 안에서 다시 쓴다(2026-11-28 야간 감사 AUTHZ-3·PERF). 목록은 홈·상품 탭·sitemap이 상품 전부를 쓰므로 읽기 개수를 자르지 않고, 로그인 없이 반복 호출해도 Firestore를 그만큼 읽지 않게 한 것이다.
+
+- 같은 프로세스의 상품 쓰기(등록·수정·판매 전환·삭제)는 캐시를 바로 비운다.
+- store-scoped 목록의 가게 공개 여부(치움 여부)는 캐시 밖에서 매번 확인한다. 치운 가게는 캐시가 남아 있어도 바로 404다.
+- 그 밖의 변경(전체 목록에서 치운 가게 빼기, 공동구매 모집 수량, 다른 프로세스의 쓰기)은 최대 30초 늦게 보인다.
+- 실패한 읽기는 캐시하지 않는다. 같은 조건의 동시 요청은 한 번만 읽는다. 캐시 항목이 200개를 넘으면 비운다.
+- 상세(`GET /products/:productId`, store-scoped 상세)는 캐시하지 않는다.
+
 ### Seller/Admin 쓰기
 
 ```text
@@ -280,6 +290,7 @@ legacy 주문의 기본 계산 helper는 현재 orders domain에 있다.
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-05 | 공개 목록 30초 응답 캐시와 쓰기 시 비우기, store-scoped 목록의 치운 가게 확인은 캐시 밖(야간 감사 AUTHZ-3·PERF) |
 | 2026-10-24 | 코드 대조: 치운 가게 상품·배송비 공개 조회 숨김과 판매자용 `delivery-config/owner` 경로(#593) 반영 |
 | 2026-08-23 | AI selection/content 필드, public API, 실제 색상 필터·정렬, ownership, legacy/회차 경계에 맞춰 전면 정합화 |
 | 2026-04-23 | legacy 공동구매 수량 기반 계약 반영 |
