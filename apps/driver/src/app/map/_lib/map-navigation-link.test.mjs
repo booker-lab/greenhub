@@ -183,3 +183,67 @@ test('지도 탭: 좌표 (0,0) 카카오맵 스킴과 경유지 조립이 제거
   // 목록 행 지도 링크도 stale(error)에서는 fail-closed로 숨긴다.
   assert.match(mapSource, /const mapLink = error \? null : buildOrderMapLink\(order\)/);
 });
+
+// 2026-12-02 사용자 결정(배정 전에는 동 단위 주소만): API는 배정 전 주문의 주소를 동 단위로, 좌표를 소수 둘째
+// 자리로 줄여 싣는다. 그 값으로 만든 길찾기·검색은 엉뚱한 곳을 가리키므로 직배송·택배는 링크를 숨긴다.
+test('배정 전 직배송·택배 주문은 줄인 주소·좌표로 지도 링크를 만들지 않는다', () => {
+  for (const deliveryMethod of ['direct', 'parcel', undefined]) {
+    assert.equal(
+      buildOrderMapLink({
+        deliveryMethod,
+        assignedToMe: false,
+        address: '경기 이천시 증포동',
+        lat: 37.28,
+        lng: 127.45,
+      }),
+      null,
+      String(deliveryMethod),
+    );
+  }
+});
+
+test('배정 전 거점 픽업은 공개된 거점 주소 검색만 쓰고 줄인 좌표로 길찾기를 만들지 않는다', () => {
+  assert.deepEqual(
+    buildOrderMapLink({
+      deliveryMethod: 'hub',
+      assignedToMe: false,
+      hubName: '증포 거점',
+      hubAddress: '경기 이천시 증포로 1',
+      lat: 37.28,
+      lng: 127.45,
+    }),
+    {
+      kind: 'search',
+      href: `https://map.kakao.com/link/search/${encodeURIComponent('경기 이천시 증포로 1')}`,
+    },
+  );
+});
+
+test('본인 배정 주문과 배정 여부가 없는 이전 응답은 지금처럼 길찾기·검색 링크를 만든다', () => {
+  for (const assignedToMe of [true, undefined]) {
+    assert.equal(
+      buildOrderMapLink({
+        assignedToMe,
+        address: '경기 이천시 증포로 1',
+        lat: 37.2801,
+        lng: 127.4512,
+      })?.kind,
+      'route',
+    );
+    assert.equal(
+      buildOrderMapLink({ assignedToMe, address: '경기 이천시 증포로 1' })?.kind,
+      'search',
+    );
+  }
+});
+
+test('주문 상세의 지도 링크는 배정 여부를 넘겨 배정 전 주문의 링크를 숨긴다', async () => {
+  const detailSource = await readFile(
+    new URL('../../board/[orderId]/page.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(
+    detailSource,
+    /buildOrderMapLink\(\{[\s\S]*?assignedToMe: order\.assignedToMe,[\s\S]*?\}\)/,
+  );
+});
