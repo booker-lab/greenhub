@@ -515,8 +515,11 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
     - frame-src에 Firebase Auth 인증 도메인을 더했다. `img-src www.google.com` 1건은 앱 코드에 없는 출처라 허용하지 않았다.
     - 판정: 로컬 운영 빌드 주요 화면 7개에서 콘솔 오류·위반 보고 0건, 판매자 Preview `/login`의 `<script>` 전부에 응답 헤더와 같은 nonce가 붙음(`dpl_9EheN5QghMaTsMSLMf1JZWWomhUB`).
     - 남은 일:
-      - 운영 배포 뒤 운영 HTML nonce와 `/api/csp-report` 위반 보고(Vercel 함수 로그)를 다시 본다.
-      - 기사 앱(3번)은 같은 방식으로 판매자 운영 확인 뒤에 한다. 소비자 앱 동적 화면도 같은 원인이라 함께 정한다.
+      - ~~운영 배포 뒤 운영 HTML nonce와 `/api/csp-report` 위반 보고(Vercel 함수 로그)를 다시 본다.~~ 2026-12-05 확인: `prod-20261205-77bbf401`·`prod-20261206-4b1f8e45`에서 nonce 일치(해시 스크립트 1개 제외), 배포 뒤 위반 보고 0건(그 시간 판매자 함수 로그 자체가 없어 표본은 작다), 사용자 실사용 "문제 없어".
+      - ~~기사 앱(3번)은 같은 방식으로 판매자 운영 확인 뒤에 한다.~~ 2026-12-05 판매자 운영 반영(`prod-20261205-77bbf401`, nonce 22/23, 위반 0건)과 사용자 실사용 확인("문제 없어") 뒤 같은 방식으로 고쳤다.
+        - 기사 운영 위반 보고도 `script-src-elem`(nonce 누락)과 로그인 화면의 Firebase Auth iframe `frame-src`뿐이었다.
+        - 판정: 로컬 운영 빌드에서 `/login` 스크립트 24개 모두 응답 헤더와 같은 nonce, 주요 화면 10개(사진 촬영 포함) 콘솔 오류·위반 보고 0건. Preview 실험은 판매자에서 원인·해결을 확인해 생략했다.
+        - 남은 일: 운영 배포 뒤 운영 HTML nonce와 위반 보고를 다시 본다.
   - **2026-12-05 소비자 수정(#945, 사용자 결정 "관찰부터", 추천안대로)**: 운영 `greenlove.co.kr/login`도 `<script>` 21개 중 nonce 0개였다(같은 원인). 동적 화면 5곳(`/login`, `/cart`, `/mypage`·`/checkout`·`/order` 아래)은 nonce가 붙게만 고치고 Report-Only로 관찰한다. 결제 화면이 PortOne 스크립트·창을 써서 근거 없이 강제하지 않는다. 공개 화면(정적·ISR)은 nonce를 붙일 수 없어 범위 밖이다.
     - next.config 강제 CSP는 그 5곳을 뺀 경로에만 건다(`BASE_CSP_HEADER_SOURCE`). 관찰 동안 5곳의 `object-src`·`base-uri`는 Report-Only로만 보고, 다른 사이트 안에 넣는 것은 `X-Frame-Options`가 막는다.
     - 로컬 운영 빌드 `/login` nonce 21/21. 로컬은 Vercel 덮어쓰기를 재현하지 않으므로 운영 판정은 출시 뒤에 한다.
