@@ -6,10 +6,10 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useEffect, useState } from 'react';
+import { useFirebaseReady } from '@/app/providers';
 import { notify } from '@/components/AppToaster';
 import { PageHeader } from '@/components/PageHeader';
 import { ApiError, apiJson } from '@/lib/api';
-import { getFirebaseStorage } from '@/lib/firebase';
 import { logout } from '@/lib/logout';
 import { confirmSessionStore } from '@/lib/onboarding-session';
 import { useTokenRef } from '@/lib/use-token-ref';
@@ -53,6 +53,8 @@ function TextField({
 export default function OnboardingPage() {
   const { data: session, update } = useSession();
   const router = useRouter();
+  // Storage 업로드는 Firebase 로그인이 필요하다. 이 화면에 들어오면 Firebase를 불러와 로그인해 둔다(PERF-5).
+  useFirebaseReady();
   const [loading, setLoading] = useState(false);
   const [logoUploading, setLogoUploading] = useState(false);
   const [logoPreview, setLogoPreview] = useState('');
@@ -124,7 +126,7 @@ export default function OnboardingPage() {
       // Storage SDK는 올릴 때만 불러온다.
       const [{ getDownloadURL, ref, uploadBytes }, storage] = await Promise.all([
         import('firebase/storage'),
-        getFirebaseStorage(),
+        import('@/lib/firebase').then((m) => m.getFirebaseStorage()),
       ]);
       const storageRef = ref(storage, `logos/${session?.user.id ?? 'unknown'}_${Date.now()}`);
       // canvas로 다시 그려 EXIF(촬영 위치 등)를 지운 JPEG만 올린다.

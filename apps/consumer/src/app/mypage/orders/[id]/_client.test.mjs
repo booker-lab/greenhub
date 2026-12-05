@@ -1411,7 +1411,8 @@ test('결제 확인 중 주문은 배송 현황 단계 대신 결제 안내와 �
   assert.ok(guideStart > 0);
   const guide = source.slice(guideStart, source.indexOf('</ButtonLink>', guideStart));
   assert.match(guide, /\{pendingPaymentGuide\.autoCancelNotice\}/);
-  assert.match(guide, /\{pendingPaymentGuide\.retryHint\}/);
+  // 회차 주문은 이어서 결제 안내, 그 밖은 장바구니 재주문 안내를 보인다(빠진 기능 2순위).
+  assert.match(guide, /\{detail\.isRoundOrder \? RESUME_PAYMENT_HINT : pendingPaymentGuide\.retryHint\}/);
   assert.match(guide, /render=\{<Link href=\{pendingPaymentGuide\.cartHref\} \/>\}/);
   assert.match(guide, /\{pendingPaymentGuide\.cartLabel\}/);
   // 안내는 주문 상품보다 먼저 보인다.
@@ -1432,6 +1433,32 @@ test('결제 확인 중 주문은 배송 현황 단계 대신 결제 안내와 �
   // 기존 주문 취소(PENDING·ACCEPTED)는 그대로 유지한다.
   assert.match(helperSource, /new Set<OrderStatus>\(\['PENDING', 'ACCEPTED'\]\)/);
   assert.match(source, /\{detail\.isRoundOrder \? '주문 취소' : '공동구매 참여 취소'\}/);
+});
+
+test('결제 대기 회차 주문은 주문 상세에서 결제 수단을 골라 이어서 결제하고, 결제창 직전에 API가 다시 확인한다(빠진 기능 2순위)', () => {
+  const guide = source.slice(source.indexOf('data-testid="order-pending-payment"'));
+  assert.match(guide, /data-testid="order-resume-payment"/);
+  assert.match(guide, /aria-label="이어서 결제할 결제 수단"/);
+  assert.match(guide, /onClick=\{handleResumePayment\}[\s\S]*\{RESUME_PAYMENT_LABEL\}/);
+  // 장바구니로 가기는 보조 행동으로 남긴다.
+  assert.ok(guide.indexOf('{RESUME_PAYMENT_LABEL}') < guide.indexOf('{pendingPaymentGuide.cartLabel}'));
+
+  const handler = source.slice(
+    source.indexOf('async function handleResumePayment'),
+    source.indexOf('async function handleRedeliveryPayment'),
+  );
+  // 결제창을 열기 전에 payment-resume으로 주문자·결제 대기·예약 유효를 확인한다.
+  assert.match(handler, /\/orders\/\$\{detail\.id\}\/payment-resume/);
+  assert.ok(handler.indexOf('payment-resume') < handler.indexOf('PortOne.requestPayment'));
+  // 끝난 주문 거절은 기간 지남 안내로, 금액·주문이 다르면 결제창을 열지 않는다.
+  assert.match(handler, /isCheckoutAttemptEndedRejection\(response\.status, body\)[\s\S]*RESUME_PAYMENT_ENDED_MESSAGE/);
+  assert.match(handler, /readResumePaymentResponse\(body, \{\s*orderId: detail\.id,\s*amount: detail\.totalAmount,?\s*\}\)/);
+  // 모바일은 결제 완료 화면으로 돌아와 그 화면이 장바구니를 정리하고, PC 성공은 여기서 정리한 뒤 완료 화면으로 간다.
+  assert.match(handler, /buildPaymentRedirectUrl\(browser\.origin, ORDER_PAYMENT_REDIRECT_PATH\)/);
+  assert.match(handler, /createPendingOrderPayment\(\{[\s\S]*roundItemIds,[\s\S]*clearCheckoutCart: false/);
+  assert.match(handler, /removeRoundItems\(roundItemIds\)[\s\S]*router\.replace\(`\/order\/success\?orderId=/);
+  // 결제창 취소·실패는 PG 원문 대신 고객 문구다.
+  assert.match(handler, /setResumeMessage\(paymentFailureMessage\(result\)\)/);
 });
 
 test('결제를 마치지 않은 주문의 취소 안내는 환불을 약속하지 않는다(UX 감사 C-06)', () => {

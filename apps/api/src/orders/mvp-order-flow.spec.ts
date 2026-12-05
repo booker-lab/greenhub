@@ -297,6 +297,59 @@ describe('MVP 회차 주문 흐름 계약', () => {
     );
   });
 
+  describe('주문 상세 이어서 결제(resumePayment, 빠진 기능 2순위)', () => {
+    async function setup() {
+      const { firestore, records } = makeFirestore(seedRoundRecords());
+      const capacity = new (require('./order-capacity.service').OrderCapacityService)(firestore);
+      const service = new RoundOrderCreateService(firestore as never, capacity, {
+        saveRecord: jest.fn().mockResolvedValue({}),
+      } as never);
+      const created = await service.create('store-round', 'user-1', roundOrderRequest());
+      return { service, records, created };
+    }
+
+    it('주문자·결제 대기·예약 유효면 주문 생성과 같은 결제 정보를 돌려주고 아무것도 쓰지 않는다', async () => {
+      const { service, records, created } = await setup();
+      const before = new Map(records);
+      await expect(
+        service.resumePayment('store-round', created.orderId as string, 'user-1'),
+      ).resolves.toEqual(created);
+      expect(records).toEqual(before);
+    });
+
+    it('다른 고객은 403, 다른 가게·없는 주문은 404다', async () => {
+      const { service, created } = await setup();
+      await expect(
+        service.resumePayment('store-round', created.orderId as string, 'user-2'),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(
+        service.resumePayment('other-store', created.orderId as string, 'user-1'),
+      ).rejects.toThrow('주문을 찾을 수 없습니다.');
+      await expect(service.resumePayment('store-round', 'missing', 'user-1')).rejects.toThrow(
+        '주문을 찾을 수 없습니다.',
+      );
+    });
+
+    it('주문이 취소됐거나 예약이 만료됐으면 CHECKOUT_ATTEMPT_ENDED로 거절한다', async () => {
+      const { service, records, created } = await setup();
+      const reservationPath = `checkoutReservations/${created.reservationId as string}`;
+      records.set(reservationPath, {
+        ...records.get(reservationPath),
+        expiresAt: '2026-07-15T02:00:00.000+09:00',
+      });
+      let error: unknown;
+      try {
+        await service.resumePayment('store-round', created.orderId as string, 'user-1');
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(ConflictException);
+      expect((error as ConflictException).getResponse()).toMatchObject({
+        code: 'CHECKOUT_ATTEMPT_ENDED',
+      });
+    });
+  });
+
   it('같은 결제 시도 ID에 다른 payload가 들어오면 충돌로 거부한다', async () => {
     const { firestore } = makeFirestore(seedRoundRecords());
     const capacity = new (require('./order-capacity.service').OrderCapacityService)(firestore);

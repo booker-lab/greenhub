@@ -87,6 +87,9 @@ jobs:
   create-review-round:
     name: 심사용 회차 확인·생성
     needs: gate
+    # 실행자 검사를 job 수준에도 건다. 실패한 job만 다시 실행하면 앞선 검사 job은 다시 돌지 않으므로(CI-3),
+    # 조건 밖에서는 비밀값을 읽는 이 job을 시작하지 않는다.
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:

@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   Optional,
@@ -190,6 +191,28 @@ export class RoundOrderCreateService {
       result = this.response(order);
     });
 
+    return result!;
+  }
+
+  /**
+   * 결제를 마치지 않은 회차 주문의 결제를 주문 상세에서 이어서 한다(빠진 기능 2순위, 2026-12-05).
+   * 주문자만, 주문이 결제 대기이고 예약이 HELD·만료 전일 때만 주문 생성과 같은 결제 정보를 돌려준다.
+   * 그 밖은 같은 결제 시도 재요청과 같은 409 `CHECKOUT_ATTEMPT_ENDED`다. 읽기만 한다.
+   */
+  async resumePayment(storeId: string, orderId: string, userId: string) {
+    let result: Record<string, unknown> | null = null;
+    await this.firestore.runTransaction(async (tx: any) => {
+      const orderSnap = await tx.get(this.firestore.doc(`orders/${orderId}`));
+      const order = orderSnap.exists ? (orderSnap.data() as Record<string, any>) : null;
+      if (!order || order['storeId'] !== storeId || typeof order['roundId'] !== 'string') {
+        throw new NotFoundException('주문을 찾을 수 없습니다.');
+      }
+      if (order['userId'] !== userId) {
+        throw new ForbiddenException('주문자만 결제를 이어서 할 수 있습니다.');
+      }
+      await this.assertCheckoutAttemptReusable(tx, order);
+      result = this.response(order);
+    });
     return result!;
   }
 
