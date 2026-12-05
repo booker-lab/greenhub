@@ -9,10 +9,12 @@ import { SaleRoundStateService } from './sale-round-state.service';
 import {
   PUBLIC_PAST_ROUND_DEFAULT_LIMIT,
   PUBLIC_PAST_ROUND_MAX_LIMIT,
+  PUBLIC_PAST_ROUND_READ_LIMIT,
   resolvePublicPastRoundLimit,
   SaleRoundsService,
   selectPreviousClosedRound,
   selectPublicFeedRounds,
+  toUtcSchedule,
 } from './sale-rounds.service';
 
 type Data = Record<string, any>;
@@ -117,22 +119,49 @@ describe('SaleRoundsService', () => {
     });
     const collection = (name: string) => {
       const filters: Array<[string, string, unknown]> = [];
+      const ordering: { field?: string; direction?: string; limit?: number } = {};
       collectionCalls.push({ name, filters });
+      // 점(.)으로 이은 필드 경로(schedule.orderOpenAt)도 읽는다.
+      const read = (data: Data, field: string) =>
+        field.split('.').reduce<any>((value, key) => value?.[key], data);
       const query = {
         where(field: string, op: string, value: unknown) {
           filters.push([field, op, value]);
           return query;
         },
+        orderBy(field: string, direction = 'asc') {
+          ordering.field = field;
+          ordering.direction = direction;
+          return query;
+        },
+        limit(count: number) {
+          ordering.limit = count;
+          return query;
+        },
         async get() {
-          const docs = Array.from(records.entries())
+          let docs = Array.from(records.entries())
             .filter(([path]) => path.startsWith(`${name}/`))
             .map(([path, data]) => ({ id: path.split('/')[1], data: () => data, ref: doc(path) }))
             .filter((snap) =>
               filters.every(([field, op, value]) => {
-                const actual = snap.data()[field];
-                return op === 'in' ? (value as unknown[]).includes(actual) : actual === value;
+                const actual = read(snap.data(), field);
+                if (op === 'in') return (value as unknown[]).includes(actual);
+                if (op === '<') return typeof actual === 'string' && actual < (value as string);
+                return actual === value;
               }),
             );
+          if (ordering.field) {
+            const field = ordering.field;
+            docs = docs
+              .filter((snap) => read(snap.data(), field) !== undefined)
+              .sort((a, b) => {
+                const left = String(read(a.data(), field));
+                const right = String(read(b.data(), field));
+                const order = left < right ? -1 : left > right ? 1 : 0;
+                return ordering.direction === 'desc' ? -order : order;
+              });
+          }
+          if (ordering.limit !== undefined) docs = docs.slice(0, ordering.limit);
           return { docs, empty: docs.length === 0, size: docs.length };
         },
       };
@@ -377,6 +406,37 @@ describe('SaleRoundsService', () => {
     expect(refresh).not.toHaveBeenCalled();
     expect(firestore.runTransaction).not.toHaveBeenCalled();
     expect(collectionCalls).toHaveLength(0);
+  });
+
+  it('회차 일정은 시차 표기와 상관없이 UTC ISO(Z)로 저장한다(공개 읽기가 문자열로 정렬·비교)', async () => {
+    expect(
+      toUtcSchedule({
+        orderOpenAt: '2026-07-13T09:00:00+09:00',
+        orderCloseAt: '2026-07-20T00:00:00.000Z',
+        timezone: 'Asia/Seoul',
+      }),
+    ).toEqual({
+      orderOpenAt: '2026-07-13T00:00:00.000Z',
+      orderCloseAt: '2026-07-20T00:00:00.000Z',
+      timezone: 'Asia/Seoul',
+    });
+
+    const { service, records } = makeService({}, makeRound({ status: 'DRAFT' }));
+    await (service as any).updateRound('store-1', 'round-1', 'seller-1', 'seller', {
+      schedule: {
+        orderOpenAt: '2026-07-13T09:00:00+09:00',
+        orderCloseAt: '2026-07-20T09:00:00+09:00',
+        auctionAt: '2026-07-20T18:00:00+09:00',
+        deliveryStartAt: '2026-07-21T09:00:00+09:00',
+        deliveryEndAt: '2026-07-21T18:00:00+09:00',
+        timezone: 'Asia/Seoul',
+      },
+    });
+    expect(records.get('saleRounds/round-1')?.['schedule']).toMatchObject({
+      orderOpenAt: '2026-07-13T00:00:00.000Z',
+      orderCloseAt: '2026-07-20T00:00:00.000Z',
+      timezone: 'Asia/Seoul',
+    });
   });
 
   it('seller update는 foreign-store item을 보존하고 matching item만 교체한다', async () => {
@@ -1682,12 +1742,24 @@ describe('SaleRoundsService', () => {
       // 직전 회차에 없는 상품은 더 오래된 회차 값으로 채우지 않는다.
       expect(byProduct['product-2']).not.toHaveProperty('previousRoundPrice');
       // 회차 목록 1회 + 지금 회차 상품 1회 + 직전 회차 상품 1회. 저장은 하지 않는다.
-      expect(collectionCalls.filter(({ name }) => name === 'saleRounds')).toHaveLength(1);
+      // 회차 목록은 주문 가능 회차 1회 + 지금 회차보다 주문 시작이 이른 지난 회차 1회(상한)만 읽는다.
+      expect(
+        collectionCalls.filter(({ name }) => name === 'saleRounds').map(({ filters }) => filters),
+      ).toEqual(
+        expect.arrayContaining([
+          [
+            ['storeId', '==', 'store-1'],
+            ['status', 'in', ['SCHEDULED', 'OPEN']],
+          ],
+          [
+            ['storeId', '==', 'store-1'],
+            ['status', 'in', ['CLOSED', 'COMPLETED']],
+            ['schedule.orderOpenAt', '<', '2026-07-13T00:00:00.000+09:00'],
+          ],
+        ]),
+      );
+      expect(collectionCalls.filter(({ name }) => name === 'saleRounds')).toHaveLength(2);
       expect(collectionCalls.filter(({ name }) => name === 'saleRoundItems')).toHaveLength(2);
-      expect(collectionCalls.find(({ name }) => name === 'saleRounds')?.filters).toEqual([
-        ['storeId', '==', 'store-1'],
-        ['status', 'in', ['SCHEDULED', 'OPEN', 'CLOSED', 'COMPLETED']],
-      ]);
       expect(writes).toHaveLength(0);
     });
 
@@ -1863,7 +1935,8 @@ describe('SaleRoundsService', () => {
       expect(feed.items[1]?.items[0]).toMatchObject({ previousRoundPrice: 12000 });
       const reads = itemReadRoundIds(collectionCalls);
       expect([...reads].sort()).toEqual(['past-1', 'round-1', 'round-next']);
-      expect(collectionCalls.filter((call) => call.name === 'saleRounds')).toHaveLength(1);
+      // 회차 목록은 한 번(주문 가능 회차 + 지난 회차 상한 읽기)만 읽고 직전 회차 판정에도 같이 쓴다.
+      expect(collectionCalls.filter((call) => call.name === 'saleRounds')).toHaveLength(2);
     });
 
     it('묶음 안의 회차가 서로의 직전 회차여도 상품을 다시 읽지 않는다', async () => {
@@ -1921,6 +1994,72 @@ describe('SaleRoundsService', () => {
       for (const bad of [String(PUBLIC_PAST_ROUND_MAX_LIMIT + 1), '-1', '1.5', 'a', '', ['1']]) {
         expect(() => resolvePublicPastRoundLimit(bad)).toThrow(BadRequestException);
       }
+    });
+
+    it('지난 회차는 주문 시작이 늦은 순으로 PUBLIC_PAST_ROUND_READ_LIMIT개까지만 읽고, 묶음 응답은 그대로다', async () => {
+      // 지난 회차 40개(매주 1개). 상한 밖 오래된 회차는 읽지 않는다.
+      const many: Record<string, Data> = {};
+      for (let week = 1; week <= 40; week += 1) {
+        const open = new Date(Date.UTC(2026, 6, 13) - week * 7 * 86_400_000).toISOString();
+        many[`saleRounds/old-${String(week).padStart(2, '0')}`] = closedRound(
+          `old-${String(week).padStart(2, '0')}`,
+          open,
+        );
+      }
+      const { service, collectionCalls } = makeService(many, makeRound({ status: 'OPEN' }));
+
+      const summaries = await service.listPublicRounds('store-1');
+      const summaryIds = summaries.items.map((round) => round.id);
+      expect(summaryIds).toContain('round-1');
+      expect(summaryIds.filter((id) => id.startsWith('old-'))).toHaveLength(
+        PUBLIC_PAST_ROUND_READ_LIMIT,
+      );
+      // 가장 최근 30주만 읽고, 그보다 오래된 회차는 읽지 않았다.
+      expect(summaryIds).toContain('old-01');
+      expect(summaryIds).toContain(`old-${PUBLIC_PAST_ROUND_READ_LIMIT}`);
+      expect(summaryIds).not.toContain(`old-${PUBLIC_PAST_ROUND_READ_LIMIT + 1}`);
+
+      const feed = await service.listPublicRoundsWithItems('store-1', PUBLIC_PAST_ROUND_MAX_LIMIT);
+      expect(feed.items.filter((round) => round.id.startsWith('old-')).map((r) => r.id)).toEqual(
+        Array.from({ length: PUBLIC_PAST_ROUND_MAX_LIMIT }, (_, i) =>
+          `old-${String(i + 1).padStart(2, '0')}`,
+        ),
+      );
+      const pastReads = collectionCalls.filter(
+        ({ name, filters }) =>
+          name === 'saleRounds' &&
+          filters.some(([field, , value]) => field === 'status' && JSON.stringify(value).includes('CLOSED')),
+      );
+      expect(pastReads.length).toBeGreaterThan(0);
+    });
+
+    it('오래된 지난 회차 상세도 직전 회차를 상한 밖에서 찾는다(주문 시작 이전 범위로 읽음)', async () => {
+      const many: Record<string, Data> = {};
+      for (let week = 1; week <= 40; week += 1) {
+        const id = `old-${String(week).padStart(2, '0')}`;
+        many[`saleRounds/${id}`] = closedRound(
+          id,
+          new Date(Date.UTC(2026, 6, 13) - week * 7 * 86_400_000).toISOString(),
+        );
+      }
+      // 35주 전 회차의 직전은 36주 전 회차(상한 30 밖)다.
+      many['saleRoundItems/old-36-a'] = makeItem({
+        id: 'old-36-a',
+        roundId: 'old-36',
+        productId: 'product-1',
+        roundPrice: 9000,
+      });
+      many['saleRoundItems/old-35-a'] = makeItem({
+        id: 'old-35-a',
+        roundId: 'old-35',
+        productId: 'product-1',
+        roundPrice: 10000,
+      });
+      const { service } = makeService(many);
+
+      const detail = await service.getPublicRound('store-1', 'old-35');
+
+      expect(detail.items[0]).toMatchObject({ productId: 'product-1', previousRoundPrice: 9000 });
     });
 
     it('selectPublicFeedRounds는 같은 시작 시각이면 id 순으로 고정한다', () => {
