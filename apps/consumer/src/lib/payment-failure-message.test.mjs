@@ -116,3 +116,30 @@ test('취소가 아닌 안내는 받은 문구 그대로 failed로 묶는다', (
   // 문구가 취소 안내와 같아도 종류를 문구로 다시 가리지 않는다.
   assert.equal(failedPaymentNotice(PAYMENT_CANCELED_MESSAGE).kind, 'failed');
 });
+
+test('결제창 응답은 code 키가 아니라 값으로 실패를 판정한다(FE-6)', () => {
+  const { isPaymentWindowFailure } = failureModule.exports;
+  // 성공: code 키가 없거나 값이 비어 있다.
+  for (const response of [
+    undefined,
+    null,
+    { transactionType: 'PAYMENT', paymentId: 'p1', txId: 't1' },
+    {
+      transactionType: 'PAYMENT',
+      paymentId: 'p1',
+      txId: 't1',
+      code: undefined,
+      message: undefined,
+    },
+    { paymentId: 'p1', code: null },
+  ]) {
+    assert.equal(isPaymentWindowFailure(response), false, JSON.stringify(response));
+  }
+  // 실패·취소: code 값이 있다.
+  for (const response of [
+    { code: 'FAILURE_TYPE_PG', message: '[PAY_PROCESS_CANCELED] 사용자가 결제를 취소하였습니다' },
+    { paymentId: 'p1', code: 'FAILURE_TYPE_PG', pgCode: 'CARD_DECLINED' },
+  ]) {
+    assert.equal(isPaymentWindowFailure(response), true, JSON.stringify(response));
+  }
+});

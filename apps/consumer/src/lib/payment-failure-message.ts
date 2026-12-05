@@ -16,6 +16,17 @@ export interface PaymentFailureInput {
   pgCode?: string | null;
 }
 
+/**
+ * PortOne 결제창 응답(PC Promise 결과)이 실패·취소인지. `'code' in response`처럼 키로 가르지 않고 값으로
+ * 판정한다. SDK 타입은 `code?: string | undefined`라 성공 응답에 값이 비어 있는 `code` 키가 있어도
+ * 실패로 보지 않아야 한다(2026-11-28 야간 감사 FE-6, 2026-12-06 사용자 결정).
+ */
+export function isPaymentWindowFailure<T extends PaymentFailureInput>(
+  response: T | null | undefined,
+): response is T & { code: string } {
+  return response != null && response.code != null;
+}
+
 // 고객이 결제창을 닫은 경우만 취소로 본다. code·pgCode의 취소 코드(PAY_PROCESS_CANCELED, USER_CANCEL 등),
 // 메시지 앞 대괄호 코드("[PAY_PROCESS_CANCELED] ..."), "사용자가 취소"·"결제를 취소" 문장이 그 신호다.
 // "취소된 카드입니다"·"거래 취소 불가"처럼 고객이 닫지 않은 PG 실패는 '취소'라는 글자가 있어도 취소로 보지 않는다.

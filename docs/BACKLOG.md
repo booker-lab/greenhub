@@ -552,7 +552,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
   - RULES-5: 규칙이 `sessionsRevokedAt`을 보지 않는다(로그아웃 뒤 최대 1시간).
   - RULES-6: Storage 형식 허용이 클라이언트보다 넓다.
   - ~~FE-5(추정)~~: 판매자 초대 가입 폼이 `form-action 'self'`에 막힐 수 있다. **2026-12-06 재현 안 됨**: 운영 `/invite/<형식만 맞는 토큰>`에서 "카카오로 가입하기"를 누르면 서버 액션이 `x-action-redirect`로 카카오 주소를 돌려주고 브라우저가 일반 이동(GET)으로 연다. 폼 제출 이동이 아니라 `form-action`이 적용되지 않는다(위반 보고 0건). JS 없이 제출하면 Next가 서버 액션을 거절하지만(`origin` 불일치) CSP와 무관하다.
-  - FE-6(추정): PortOne 결과를 `'code' in response`로 판정한다. **2026-12-06 확인 불가**: SDK 타입(`@portone/browser-sdk` 0.1.14 `PaymentResponse`)은 `code?: string | undefined`라 성공 응답에 값이 `undefined`인 `code` 키가 있으면 실패로 판정된다. 실제 응답을 만드는 CDN 스크립트는 이 환경에서 받을 수 없어(egress 403) 성공 응답 모양을 확인하지 못했다. 값으로 판정(`code !== undefined`)하면 어느 쪽이든 맞다. 결제 흐름이라 사용자 결정 뒤 고친다.
+  - ~~FE-6(추정): PortOne 결과를 `'code' in response`로 판정한다.~~ **2026-12-06 해결**(사용자 결정 "추천안대로"): 결제창 응답 4곳(`usePayment.ts`, `checkout/page.tsx`, `mypage/orders/[id]/_client.tsx` 2곳)을 `isPaymentWindowFailure`(`lib/payment-failure-message.ts`)로 모아 키가 아니라 값(`code != null`)으로 판정한다. SDK 타입(`@portone/browser-sdk` 0.1.14 `PaymentResponse`)은 `code?: string | undefined`라 성공 응답에 비어 있는 `code` 키가 있어도 성공으로 본다. 실제 성공 응답 모양은 CDN 스크립트를 받을 수 없어(egress 403) 확인하지 못했고, 값 판정은 어느 쪽이든 맞다.
   - ~~#908 후속~~: API의 deprecated `GET /stores/:storeId/orders?phone=`을 제거한다. **2026-12-06 제거**: 이제 `?phone=`은 알 수 없는 쿼리로 400이다(전화 검색은 `POST …/orders/phone-search`만).
   - #907 후속: 배송 사진 업로드도 본문 전에 소유를 확인한다(기사 전용이라 노출은 작음).
 
