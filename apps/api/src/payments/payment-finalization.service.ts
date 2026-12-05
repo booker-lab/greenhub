@@ -16,7 +16,11 @@ import {
 import { collectOptionStockLines } from '../orders/_lib/round-order-extras';
 import { isOrderCancellationInProgress } from '../orders/order-cancellation-state';
 import { RetentionService } from '../retention/retention.service';
-import { PortoneClient } from './portone.client';
+import {
+  createPortoneRefundIdempotencyKey,
+  isPortoneIdempotencyKeyShape,
+  PortoneClient,
+} from './portone.client';
 import { PaymentRefundService } from './payment-refund.service';
 import {
   isLegacyDailyCapacityEligible,
@@ -53,6 +57,13 @@ type FinalizationRefundMarker = {
   owner: typeof FINALIZATION_REFUND_OWNER;
   reason: FinalizationRefundReasonClass;
   status: FinalizationRefundMarkerStatus;
+  /**
+   * PortOne Idempotency-Key for this refund operation. Fixed at the first
+   * claim and reused by every UNKNOWN-recovery retry POST so the provider
+   * treats them as one operation (MONEY-4). Markers written before this
+   * field existed have none; their prior POST, if any, was unkeyed.
+   */
+  providerKey: string | null;
   claimedAt: unknown;
   expiresAt: number;
   updatedAt: unknown;
@@ -67,8 +78,8 @@ type FinalizeSettleDecision =
   | { kind: 'noop' };
 
 type FinalizationRefundClaimOutcome =
-  | { outcome: 'claimed_fresh'; token: string }
-  | { outcome: 'claimed_retry'; token: string }
+  | { outcome: 'claimed_fresh'; token: string; providerKey: string }
+  | { outcome: 'claimed_retry'; token: string; providerKey: string }
   | { outcome: 'already_handled' }
   | { outcome: 'order_missing' };
 
@@ -445,7 +456,12 @@ export class PaymentFinalizationService {
       if (reconciled !== 'proceed') return reconciled;
     }
     try {
-      await this.portone.refund(orderId, paymentData.amount.total, providerReason);
+      await this.portone.refund(
+        orderId,
+        paymentData.amount.total,
+        providerReason,
+        claim.providerKey,
+      );
     } catch (error) {
       // The provider result is UNKNOWN (timeout included): the cancel may or
       // may not have landed. Never blind-retry; persist the uncertainty and
@@ -514,39 +530,48 @@ export class PaymentFinalizationService {
         ) {
           return { outcome: 'already_handled' };
         }
+        // Fresh refund operation: fix the provider idempotency identity now,
+        // persisted with the claim before any provider call.
+        const providerKey = createPortoneRefundIdempotencyKey('finalization-refund');
         tx.update(orderRef, {
           finalizationRefund: {
             token,
             owner: FINALIZATION_REFUND_OWNER,
             reason,
             status: 'CLAIMED',
+            providerKey,
             claimedAt: now,
             expiresAt,
             updatedAt: now,
           },
           updatedAt: now,
         });
-        return { outcome: 'claimed_fresh', token };
+        return { outcome: 'claimed_fresh', token, providerKey };
       }
       if (marker.status === 'CLAIMED' && marker.expiresAt > Date.now()) {
         return { outcome: 'already_handled' };
       }
       // Expired CLAIMED or any UNKNOWN: a prior attempt may already have
       // reached the provider. Take over as uncertain so a getPayment
-      // readback is mandatory before any cancel POST.
+      // readback is mandatory before any cancel POST. The local token is
+      // reissued, but the provider idempotency identity is preserved so a
+      // retry POST is the same provider operation as the first POST.
+      const providerKey =
+        marker.providerKey ?? createPortoneRefundIdempotencyKey('finalization-refund');
       tx.update(orderRef, {
         finalizationRefund: {
           token,
           owner: FINALIZATION_REFUND_OWNER,
           reason,
           status: 'UNKNOWN',
+          providerKey,
           claimedAt: now,
           expiresAt,
           updatedAt: now,
         },
         updatedAt: now,
       });
-      return { outcome: 'claimed_retry', token };
+      return { outcome: 'claimed_retry', token, providerKey };
     });
   }
 
@@ -625,6 +650,7 @@ export class PaymentFinalizationService {
           owner: FINALIZATION_REFUND_OWNER,
           reason: marker.reason,
           status: 'REFUNDED',
+          providerKey: marker.providerKey,
           claimedAt: marker.claimedAt,
           expiresAt: marker.expiresAt,
           updatedAt: now,
@@ -654,6 +680,7 @@ export class PaymentFinalizationService {
           owner: FINALIZATION_REFUND_OWNER,
           reason,
           status: 'UNKNOWN',
+          providerKey: marker.providerKey,
           claimedAt: marker.claimedAt ?? now,
           expiresAt: Date.now() + FINALIZATION_REFUND_CLAIM_MS,
           updatedAt: now,
@@ -707,6 +734,9 @@ export class PaymentFinalizationService {
       owner: FINALIZATION_REFUND_OWNER,
       reason: marker['reason'],
       status: marker['status'],
+      providerKey: isPortoneIdempotencyKeyShape(marker['providerKey'])
+        ? marker['providerKey']
+        : null,
       claimedAt: marker['claimedAt'] ?? null,
       expiresAt: typeof marker['expiresAt'] === 'number' ? marker['expiresAt'] : 0,
       updatedAt: marker['updatedAt'] ?? null,
