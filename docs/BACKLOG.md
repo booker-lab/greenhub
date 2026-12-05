@@ -476,15 +476,15 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
   3. 필수 검사를 확인한다(`CI-REQUIRED-CHECK`).
 
 ### KAKAO-APP-ID-REQUIRED
-- [ ] **2026-12-02 사용자 결정(Q4, 추천안대로)**: 운영에서 `KAKAO_APP_ID`를 필수로 한다(PR #916, 2026-11-28 야간 감사 AUTH-1). 값이 없으면 다른 카카오 앱에서 발급된 토큰으로 기존 계정에 로그인될 수 있다.
+- [x] **2026-12-02 사용자 결정(Q4, 추천안대로)**: 운영에서 `KAKAO_APP_ID`를 필수로 한다(PR #916, 2026-11-28 야간 감사 AUTH-1). 값이 없으면 다른 카카오 앱에서 발급된 토큰으로 기존 계정에 로그인될 수 있다.
   - 2026-12-04 사용자가 Railway 운영 API에 카카오 콘솔 앱 ID를 넣었고, 소비자·판매자·기사 카카오 로그인을 확인했다(2026-12-05 보고). 2026-12-05 `prod-20261205-218e6f2f`부터 #916이 운영에 나갔다(Railway 정상, 배포 run `47496336534`).
   - **Cloud Run 예비 서버(2026-12-06 해소)**: #916 첫 배포의 리비전 `greenhub-api-00051-qwq`가 `운영 필수 구성이 누락되었습니다: KAKAO_APP_ID`로 종료했다(사용자 Cloud Shell로 Cloud Run 로그 확인). 트래픽 전환이 실패하며 서비스 트래픽 설정이 `00051-qwq` 100%로 남아, 뒤의 배포 네 번(`297ab42`·`f557787`·`77bbf40`·`4b1f8e4`)도 새 리비전은 만들었지만 모두 "`00051-qwq` 준비 안 됨"으로 실패했다. 사용자가 Cloud Run에 같은 값을 넣고(`00056-6jf`) 트래픽을 그 리비전으로 옮겼다. 예비 서버 `/health` commit `4b1f8e45`(운영 `prod-20261206-4b1f8e45`와 같음)를 확인했다. 배포 스크립트 쪽 원인은 `CLOUD-RUN-TRAFFIC-ROLLBACK`.
-  - 남은 일: 저장소 owner가 `Prod config check`를 실행해 `kakao_app_id_set`을 확인한다.
+  - 2026-12-06 `Prod config check`(run `47539424400`)에서 `kakao_app_id_set`을 포함한 설정 점검 15개가 모두 PASS였다. 완료.
 
 ### CLOUD-RUN-TRAFFIC-ROLLBACK
-- [ ] **2026-12-06 확인(사용자 Cloud Shell 리비전 목록·로그)**: `scripts/release/production-deploy.mjs`의 `deployCloudRun`은 트래픽 전환(`routeAllTraffic`)이 실패하면 이전 리비전으로 되돌리지 않는다(되돌림은 `/health` 확인 실패만 감싼다). 그래서 서비스 트래픽 설정이 실패한 리비전에 묶이고, 이후 `gcloud run deploy`가 매번 그 리비전 때문에 실패한다(`KAKAO-APP-ID-REQUIRED`의 예비 서버 사례). 실제 트래픽은 이전 리비전에 남아 서비스는 끊기지 않았다.
+- [x] **2026-12-06 확인(사용자 Cloud Shell 리비전 목록·로그)**: `scripts/release/production-deploy.mjs`의 `deployCloudRun`은 트래픽 전환(`routeAllTraffic`)이 실패하면 이전 리비전으로 되돌리지 않는다(되돌림은 `/health` 확인 실패만 감싼다). 그래서 서비스 트래픽 설정이 실패한 리비전에 묶이고, 이후 `gcloud run deploy`가 매번 그 리비전 때문에 실패한다(`KAKAO-APP-ID-REQUIRED`의 예비 서버 사례). 실제 트래픽은 이전 리비전에 남아 서비스는 끊기지 않았다.
   - 함수 설명의 "`--no-traffic` 새 리비전은 시작 검사를 통과해야 Ready" 전제도 이 서비스 설정에서는 맞지 않는다. 값 없이 만든 `00052`~`00055`가 컨테이너 로그 없이 Ready였고, `00051`은 트래픽을 받을 때 처음 떠서 실패했다.
-  - 고칠 방향(미착수): 트래픽 전환 실패 때도 `previous`로 되돌리고, 배포 전 서비스 트래픽 설정이 Ready가 아닌 리비전을 가리키면 먼저 알린다. `api_platform=cloudrun` 전환 뒤에는 운영 배포 경로가 되므로 그 전에 고친다.
+  - 2026-12-06 수정: 트래픽 전환이 실패하면 이전 리비전으로 되돌리고(되돌리기마저 실패하면 직접 확인하라고 알림), 배포 전 트래픽 설정이 실제 트래픽과 다른 리비전을 가리키면 배포하지 않고 맞출 명령을 알린다(`assertTrafficSettled`). 함수 설명의 Ready 전제도 고쳤다. 증거: `scripts/release/production-deploy.spec.mjs`.
 
 ### DRIVER-PREASSIGN-PII
 - [ ] **2026-12-02 사용자 결정(Q6, 추천안대로)**: 배정 전 주문은 기사에게 받는 분 이름·상세 주소를 숨기고 동 단위 지역과 반올림 좌표만 보인다(PR #919, 2026-11-28 야간 감사 AUTHZ-6).
@@ -525,6 +525,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
     - 로컬 운영 빌드 `/login` nonce 21/21. 로컬은 Vercel 덮어쓰기를 재현하지 않으므로 운영 판정은 출시 뒤에 한다.
     - 남은 일:
       - #945가 든 다음 운영 배포 뒤 운영 `/login`의 nonce 개수를 확인한다.
+        - 2026-12-05 사용자 결정(추천안대로): 다음 출시는 이 세션이 따로 돌리지 않고, 판매자 세션이 #943 병합 뒤 돌리는 출시에 맡긴다(원격 E2E 1회). #934(C-02)·#940·#942·#945가 그 출시에 함께 실린다. #943이 늦어지면 사용자가 말할 때 그 시점 `main`으로 따로 돌린다.
       - 그 배포 뒤 1주 동안 소비자 `/api/csp-report` 위반 보고(Vercel 함수 로그)를 모아, 동적 화면 강제 전환 여부를 사용자에게 추천안과 함께 묻는다. 결제 화면은 PortOne 출처(script·frame·connect)를 특히 본다.
       - 공개 화면의 스크립트 CSP(정적·ISR이라 nonce 불가: 해시 또는 그대로 둠)는 따로 정한다.
 
@@ -549,10 +550,10 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
     - ops·조회 전용 점검에 운영 Admin 키를 쓴다.
     - Dockerfile syntax 태그와 `packageManager` 해시가 고정돼 있지 않다.
   - RULES-2: legacy 거점 사진이 만료 없는 토큰 URL로 유통된다.
-  - RULES-5: 규칙이 `sessionsRevokedAt`을 보지 않는다(로그아웃 뒤 최대 1시간).
+  - ~~RULES-5~~: 규칙이 `sessionsRevokedAt`을 보지 않는다(로그아웃 뒤 최대 1시간). **2026-12-06 해결(사용자 지시 "3번 진행해줘")**: Firestore·Storage 규칙의 `activeCurrentUser()`가 토큰 `auth_time`이 폐기 시각보다 이르면 거부한다(인증 명세 §10). 운영 반영은 배포 workflow의 규칙 배포 단계다. 한 기기만 끊는 `sid` 로그아웃은 폐기 시각을 쓰지 않아 그 기기의 Firebase 토큰은 여전히 최대 1시간 남는다.
   - RULES-6: Storage 형식 허용이 클라이언트보다 넓다.
   - ~~FE-5(추정)~~: 판매자 초대 가입 폼이 `form-action 'self'`에 막힐 수 있다. **2026-12-06 재현 안 됨**: 운영 `/invite/<형식만 맞는 토큰>`에서 "카카오로 가입하기"를 누르면 서버 액션이 `x-action-redirect`로 카카오 주소를 돌려주고 브라우저가 일반 이동(GET)으로 연다. 폼 제출 이동이 아니라 `form-action`이 적용되지 않는다(위반 보고 0건). JS 없이 제출하면 Next가 서버 액션을 거절하지만(`origin` 불일치) CSP와 무관하다.
-  - FE-6(추정): PortOne 결과를 `'code' in response`로 판정한다. **2026-12-06 확인 불가**: SDK 타입(`@portone/browser-sdk` 0.1.14 `PaymentResponse`)은 `code?: string | undefined`라 성공 응답에 값이 `undefined`인 `code` 키가 있으면 실패로 판정된다. 실제 응답을 만드는 CDN 스크립트는 이 환경에서 받을 수 없어(egress 403) 성공 응답 모양을 확인하지 못했다. 값으로 판정(`code !== undefined`)하면 어느 쪽이든 맞다. 결제 흐름이라 사용자 결정 뒤 고친다.
+  - ~~FE-6~~: PortOne 결과를 `'code' in response`로 판정했다. SDK 타입(`@portone/browser-sdk` 0.1.14 `PaymentResponse`)은 `code?: string | undefined`라, 성공 응답에 값 없는 `code` 키가 있으면 실패로 판정됐다. CDN 스크립트를 받을 수 없어 실제 성공 응답 모양은 확인하지 못했다. **2026-12-06 해결(사용자 지시 "1번부터 진행해줘")**: 값으로 판정하는 `isPaymentWindowFailure()`(`apps/consumer/src/lib/payment-failure-message.ts`, `code`가 `undefined`·`null`이면 성공)로 다섯 곳(주문서·회차 결제 hook·주문 상세 이어서 결제·재배송비 결제)을 바꿨다. 리다이렉트 복귀 쿼리 판정(`code` 파라미터가 있으면 실패)은 그대로 둔다.
   - ~~#908 후속~~: API의 deprecated `GET /stores/:storeId/orders?phone=`을 제거한다. **2026-12-06 제거**: 이제 `?phone=`은 알 수 없는 쿼리로 400이다(전화 검색은 `POST …/orders/phone-search`만).
   - #907 후속: 배송 사진 업로드도 본문 전에 소유를 확인한다(기사 전용이라 노출은 작음).
 

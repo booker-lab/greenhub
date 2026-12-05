@@ -5,7 +5,7 @@ import {
   assertSucceeds,
   initializeTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { doc, updateDoc } from 'firebase/firestore';
+import { deleteDoc, doc, setDoc, Timestamp, updateDoc } from 'firebase/firestore';
 
 const PROJECT_ID = 'demo-greenhub';
 const BUCKET_URL = `gs://${PROJECT_ID}.appspot.com`;
@@ -649,4 +649,50 @@ test('Storage driver legacy 사진은 현재 승인·정지·role을 함께 검�
   await assertFails(
     objectRef(driver, 'deliveryPhotos/order-driver-lifecycle_1721433600000.jpg').getMetadata(),
   );
+});
+
+// RULES-5: Storage도 users.sessionsRevokedAt 이전에 로그인한 Firebase 토큰(auth_time)을 거부한다.
+// 테스트가 만든 사용자·매장 문서와 올린 객체는 성공·실패 모두 이 테스트가 지운다.
+test('Storage 판매자 권한은 세션 폐기 시각 이전에 로그인한 토큰을 거부한다(RULES-5)', async () => {
+  const revokedAtSeconds = 1_800_000_000;
+  const allowedPath = 'products/store-revoked/revocation-allowed.jpg';
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    const database = context.firestore();
+    await setDoc(doc(database, 'users', 'seller-revoked'), {
+      role: 'seller',
+      storeId: 'store-revoked',
+      suspended: false,
+      sessionsRevokedAt: Timestamp.fromMillis(revokedAtSeconds * 1000),
+    });
+    await setDoc(doc(database, 'stores', 'store-revoked'), { ownerId: 'seller-revoked' });
+  });
+  const sellerAt = (authTime) =>
+    storageFor('seller-revoked', {
+      role: 'seller',
+      storeId: 'store-revoked',
+      auth_time: authTime,
+    });
+  try {
+    await assertFails(
+      upload(
+        sellerAt(revokedAtSeconds - 1),
+        'products/store-revoked/revocation-denied.jpg',
+        'image/jpeg',
+      ),
+    );
+    await assertSucceeds(upload(sellerAt(revokedAtSeconds), allowedPath, 'image/jpeg'));
+  } finally {
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      await context
+        .storage(BUCKET_URL)
+        .ref(allowedPath)
+        .delete()
+        .catch((error) => {
+          if (error?.code !== 'storage/object-not-found') throw error;
+        });
+      const database = context.firestore();
+      await deleteDoc(doc(database, 'users', 'seller-revoked'));
+      await deleteDoc(doc(database, 'stores', 'store-revoked'));
+    });
+  }
 });
