@@ -553,7 +553,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
   - CI-5·6·7:
     - 동결 검사가 PR이 바꾼 `freeze-guard.mjs`를 실행한다.
     - ops·조회 전용 점검에 운영 Admin 키를 쓴다.
-    - Dockerfile syntax 태그와 `packageManager` 해시가 고정돼 있지 않다.
+    - ~~Dockerfile syntax 태그와 `packageManager` 해시가 고정돼 있지 않다.~~ **2026-12-06 해결(CI-7)**: `# syntax=docker/dockerfile:1.29@sha256:572ceb…`(당시 `:1`과 같은 다이제스트)로, `packageManager`는 `pnpm@10.32.1+sha512.…`(npm 레지스트리 integrity)로 고정했다. corepack이 맞는 해시는 받고 틀린 해시는 `Mismatch hashes`로 거부하는 것을 확인했다.
   - RULES-2: legacy 거점 사진이 만료 없는 토큰 URL로 유통된다.
   - ~~RULES-5~~: 규칙이 `sessionsRevokedAt`을 보지 않는다(로그아웃 뒤 최대 1시간). **2026-12-06 해결(사용자 지시 "3번 진행해줘")**: Firestore·Storage 규칙의 `activeCurrentUser()`가 토큰 `auth_time`이 폐기 시각보다 이르면 거부한다(인증 명세 §10). 운영 반영은 배포 workflow의 규칙 배포 단계다. 한 기기만 끊는 `sid` 로그아웃은 폐기 시각을 쓰지 않아 그 기기의 Firebase 토큰은 여전히 최대 1시간 남는다.
   - ~~RULES-6~~: Storage 형식 허용이 클라이언트보다 넓다. **2026-12-06 해결(사용자 지시 "RULES-6 진행해줘")**: 판매자 앱은 상품 사진·배너·로고를 JPEG로 다시 인코딩해 `image/jpeg`로만 올린다(`image-reencode.ts`). `storage.rules`의 `isProductImage`·`isLogoImage`도 `image/jpeg`만 받는다(PNG·WebP·GIF 거부). 이미 올라간 다른 형식 객체의 공개 읽기·삭제는 그대로다. 운영 반영은 배포 workflow의 규칙 배포 단계다. 증거: `tests/storage/storage-rules.test.mjs` RULES-6 테스트.
