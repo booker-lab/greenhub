@@ -83,6 +83,13 @@ type FinalizationRefundClaimOutcome =
   | { outcome: 'already_handled' }
   | { outcome: 'order_missing' };
 
+/** 취소 주문 결제 환불의 PortOne 사유: 주문 취소 사유, 없으면 취소 진행 기록의 사유. */
+function cancelledOrderRefundReason(order: Record<string, any>): string {
+  const cancellation = order['cancellation'] as Record<string, unknown> | null | undefined;
+  const reason = order['cancelReason'] ?? cancellation?.['reason'];
+  return typeof reason === 'string' && reason ? reason : '취소 후 확인된 결제 환불';
+}
+
 @Injectable()
 export class PaymentFinalizationService {
   private readonly logger = new Logger(PaymentFinalizationService.name);
@@ -282,22 +289,16 @@ export class PaymentFinalizationService {
       throw error;
     }
     if (decision.kind === 'refund_cancelled_order') {
+      const refundReason = cancelledOrderRefundReason(order);
       try {
-        await this.refunds.refundByOrderId(
-          orderId,
-          order['cancelReason'] ?? '취소 후 확인된 결제 환불',
-        );
+        // 재전송 웹훅·정리 작업이 같은 결제를 다시 부를 수 있고, 배송 후 환불·콘솔 수동 환불이 먼저
+        // 끝났을 수도 있다. 환불 요청 전에 PortOne 상태를 먼저 읽어 이미 취소된 결제에는 요청하지 않는다.
+        await this.refunds.refundByOrderId(orderId, refundReason, { verifyProviderFirst: true });
       } catch (error) {
-        await this.firestore.doc(`orders/${orderId}`).update({
-          cancellation: {
-            status: 'REFUND_FAILED',
-            reason: order['cancelReason'] ?? '취소 후 확인된 결제 환불',
-            updatedAt: this.firestore.Timestamp.now(),
-          },
-          updatedAt: this.firestore.Timestamp.now(),
-        });
+        await this.recordCancelledOrderRefundFailure(orderId, refundReason);
         throw error;
       }
+      await this.completeCancellationAfterRefund(orderId);
       return { ok: false, reason: 'cancelled_paid_refunded' };
     }
     if (decision.kind !== 'applied') return { ok: true, reason: 'already_processed' };
@@ -402,6 +403,107 @@ export class PaymentFinalizationService {
     } catch {
       // 발송 실패는 알림 서비스가 운영 이슈로 남긴다.
     }
+  }
+
+  /**
+   * 취소 주문 결제 환불이 실패했을 때 남기는 기록. 취소 소유자가 남긴 cancellation 값(사유·처리자 등)을
+   * 덮어쓰지 않고 상태만 REFUND_FAILED로 바꾼 뒤 자동 재시도 횟수를 센다. 이 경로가 처음 만든 기록이면
+   * owner를 FINALIZATION_REFUND_OWNER('payment-finalization')로 남겨 환불 성공 뒤 이 경로가 마무리할 수 있게 한다.
+   */
+  private async recordCancelledOrderRefundFailure(orderId: string, reason: string) {
+    const orderRef = this.firestore.doc(`orders/${orderId}`);
+    await this.firestore.runTransaction(async (tx) => {
+      const snap = await tx.get(orderRef);
+      if (!snap.exists) return;
+      const order = snap.data() as Record<string, any>;
+      const existing = (order['cancellation'] ?? null) as Record<string, any> | null;
+      const now = this.firestore.Timestamp.now();
+      const failures =
+        typeof existing?.['autoRefundFailures'] === 'number' ? existing['autoRefundFailures'] : 0;
+      // 취소 기록이 없거나 이미 끝난(COMPLETED) 취소에 생긴 환불 실패는 원래 소유자가 다시 보지 않으므로
+      // 이 경로가 소유한다. 진행 중인 취소는 원래 소유자를 그대로 둔다.
+      const ownedHere = !existing || existing['status'] === 'COMPLETED';
+      tx.update(orderRef, {
+        cancellation: {
+          ...existing,
+          ...(ownedHere ? { owner: FINALIZATION_REFUND_OWNER } : {}),
+          status: 'REFUND_FAILED',
+          reason: existing?.['reason'] ?? reason,
+          autoRefundFailures: failures + 1,
+          updatedAt: now,
+        },
+        updatedAt: now,
+      });
+    });
+  }
+
+  /**
+   * 취소 주문 결제 환불이 끝난 뒤 이 경로가 마무리할 수 있는 취소를 끝낸다. 결제가 실제로 환불됐을 때만
+   * (결제 문서 CANCELLED 또는 refundedAt) 움직인다.
+   * - 환불 실패로 멈춘(REFUND_FAILED) PENDING 주문: 결제 전 주문이라 정산·재배송비가 없다. 취소 소유자의 로컬 취소와 같은
+   *   방식으로 결제 예약(또는 legacy 일일 한도)을 돌려주고 CANCELLED·cancellation COMPLETED로 끝낸다.
+   *   원래 취소 사유는 그대로 둔다.
+   * - 이미 CANCELLED인 주문: 이 경로가 만든(owner 'payment-finalization') 진행 기록만 COMPLETED로 바꾼다.
+   *   다른 소유자의 진행 중 취소는 그 소유자가 정산 정리까지 마치므로 건드리지 않는다.
+   * 정산 정리·재배송비 환불이 필요한 결제 후 주문(ACCEPTED 등)은 취소 소유자 재시도가 맡는다.
+   */
+  private async completeCancellationAfterRefund(orderId: string) {
+    const orderRef = this.firestore.doc(`orders/${orderId}`);
+    const paymentRef = this.firestore.doc(`payments/${orderId}`);
+    await this.firestore.runTransaction(async (tx) => {
+      const orderSnap = await tx.get(orderRef);
+      if (!orderSnap.exists) return;
+      const order = orderSnap.data() as Record<string, any>;
+      const paymentSnap = await tx.get(paymentRef);
+      const payment = paymentSnap.exists ? (paymentSnap.data() as Record<string, any>) : null;
+      if (!payment || (payment['status'] !== 'CANCELLED' && !payment['refundedAt'])) return;
+      const existing = (order['cancellation'] ?? null) as Record<string, any> | null;
+      const now = this.firestore.Timestamp.now();
+      const nowIso = new Date(Date.now()).toISOString();
+
+      // 환불 실패로 멈춘(REFUND_FAILED) 취소만 마무리한다. 소유자가 진행 중인 취소(REFUNDING·LOCAL_*)는
+      // 그 소유자가 같은 트랜잭션 경계로 마무리한다.
+      if (order['status'] === 'PENDING' && existing?.['status'] === 'REFUND_FAILED') {
+        const reason = String(existing?.['reason'] ?? order['cancelReason'] ?? '취소 후 확인된 결제 환불');
+        if (order['schemaVersion'] === 2) {
+          if (order['reservationId']) {
+            await this.capacity.releaseForOrderCancellationInTransaction(tx, {
+              reservationId: order['reservationId'],
+              storeId: order['storeId'],
+              roundId: order['roundId'] ?? null,
+              decrementHeld: false,
+              now,
+            });
+          }
+        } else {
+          await releaseLegacyDailyCapacityInTransaction(this.firestore, tx, orderId, reason);
+        }
+        tx.update(orderRef, {
+          status: 'CANCELLED',
+          cancelReason: order['cancelReason'] ?? reason,
+          cancellation: {
+            ...existing,
+            status: 'COMPLETED',
+            reason,
+            completedAt: nowIso,
+            updatedAt: nowIso,
+          },
+          updatedAt: now,
+        });
+        return;
+      }
+
+      if (
+        order['status'] === 'CANCELLED' &&
+        existing?.['owner'] === FINALIZATION_REFUND_OWNER &&
+        isOrderCancellationInProgress(order)
+      ) {
+        tx.update(orderRef, {
+          cancellation: { ...existing, status: 'COMPLETED', completedAt: nowIso, updatedAt: nowIso },
+          updatedAt: now,
+        });
+      }
+    });
   }
 
   async cancelPendingOrder(orderId: string, reason: string) {

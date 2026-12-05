@@ -529,11 +529,11 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 - [ ] **2026-11-28 야간 감사에서 고치지 않고 남긴 항목**(근거: 감사 보고서와 PR #900~#910·#916·#919 본문). 실제로 할 때 각각 별도 bounded task로 연다.
   - MONEY-2(Medium): 로컬에서 먼저 취소된 주문에 늦게 결제가 되고 웹훅까지 유실되면 아무도 맞추지 않는다. → 2026-12-05 구현(`PaymentsService.reconcileCancelledOrderPayments`, 결제 명세 §8 `웹훅 밖 늦은 결제 수렴`). 운영 반영은 다음 배포 묶음이고, 배포 전 새 `orders` 복합 인덱스가 READY여야 한다(배포 workflow가 인덱스를 먼저 올린다). Cloud Run 전환 때는 Cloud Scheduler 작업 `payments-reconcile-cancelled-orders`를 만든다(절차서 R12).
   - ~~MONEY-4~~: 결제 확정 경로의 환불 POST에 Idempotency-Key가 없다. **2026-12-05 해결(사용자 결정 "예")**: `finalizationRefund.providerKey`로 고정한 키를 첫 요청과 재요청에 함께 보낸다(`docs/specs/api/payments.md` 금액 불일치 절).
-  - #904 후속:
-    - 재시도 환불이 성공해도 주문이 `PENDING` + `REFUND_FAILED`로 남고 원래 취소 사유가 덮인다.
-    - 재시도 횟수 상한이 없다.
-    - 실패가 `PAYMENT_LOOKUP_FAILED`로 분류된다.
-    - 배송 후 `REFUND_FAILED` 주문에 웹훅이 다시 오면 claim이 없을 때 재조회 없이 환불을 요청한다(PortOne이 재취소를 거절).
+  - ~~#904 후속~~: **2026-12-05 해결**(결제 명세 §5 취소 주문 환불, §7 정리 작업):
+    - 재시도 환불이 성공하면 `PENDING` + `REFUND_FAILED` 주문을 `CANCELLED`로 닫고, 원래 취소 사유를 지킨다.
+    - 정리 작업의 자동 재시도는 5회(`AUTO_REFUND_RETRY_LIMIT`)에서 멈춘다.
+    - finalization 실패를 `PAYMENT_LOOKUP_FAILED`로 기록하지 않는다.
+    - 취소 주문 환불은 첫 요청부터 PortOne을 먼저 읽는다(배송 후 `REFUND_FAILED` 주문 포함).
   - #901 후속(미확인): Vercel 외부 발신이 IPv6 /64를 공유하면, 서버가 중계하는 경로(kakao-login·만료 토큰 `/auth/session`)의 IP 버킷이 한데 묶인다.
   - AUTHZ-3·PERF-1~3:
     - ~~익명 경로가 상한 없이 전체를 읽는다(공개 상품, 매장의 지난 회차 전부, 상품 후기 전부).~~ **2026-12-05 해결(사용자 결정 "추천안대로")**: 지난 회차는 최신 30개까지(`PUBLIC_PAST_ROUND_READ_LIMIT`), 상품 후기는 최신순 150개까지(`PUBLIC_REVIEW_READ_LIMIT`) 읽고 색인 2개를 더했다. 공개 상품 목록은 화면·sitemap이 전부를 써서 상한 대신 30초 응답 캐시로 바꿨다(`docs/specs/api/products.md` 공개 목록 응답 캐시).
