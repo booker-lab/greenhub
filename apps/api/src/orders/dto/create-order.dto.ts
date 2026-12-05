@@ -38,8 +38,11 @@ export const ACQUISITION_TAG_MAX_LENGTH = 128;
 // 문서 ID로 경로를 만드는 식별자. '/'가 들어가면 Firestore 경로가 깨져 500이 나므로 형식으로 막는다.
 const DOCUMENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const DOCUMENT_ID_MESSAGE = '식별자 형식이 올바르지 않습니다.';
+// 배송 연락처 형식. 주문 뒤 배송지 변경(update-delivery-info.dto.ts)도 같은 규칙을 쓴다.
+export const DELIVERY_PHONE_PATTERN = /^[0-9+\-\s()]{8,20}$/;
+export const DELIVERY_PHONE_MESSAGE = 'deliveryPhone은 유효한 전화번호 형식이어야 합니다.';
 
-class DeliveryAddressDto {
+export class DeliveryAddressDto {
   @IsString()
   @MaxLength(DELIVERY_ADDRESS_MAX_LENGTH)
   address: string;
@@ -177,9 +180,7 @@ export class CreateOrderDto {
   deliveryAddress: DeliveryAddressDto;
 
   @IsString()
-  @Matches(/^[0-9+\-\s()]{8,20}$/, {
-    message: 'deliveryPhone은 유효한 전화번호 형식이어야 합니다.',
-  })
+  @Matches(DELIVERY_PHONE_PATTERN, { message: DELIVERY_PHONE_MESSAGE })
   deliveryPhone: string;
 
   // 회차 주문 요청사항(배송 요청 등). 일반 주문은 저장하지 않는다.

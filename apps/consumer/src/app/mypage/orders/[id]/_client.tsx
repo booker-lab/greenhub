@@ -90,6 +90,7 @@ import {
   type PortonePaymentMethod,
   readPortonePaymentConfiguration,
 } from '@/lib/portone-config';
+import { DeliveryInfoEdit } from './_delivery-info-edit';
 import {
   type CommandOutcome,
   classifyCommandFailure,
@@ -1337,6 +1338,18 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               </p>
               <p className="m-0 text-sm">{deliveryDateText}</p>
             </div>
+          )}
+          {/* 주문 뒤 배송지 변경(빠진 기능 6순위): 서버가 마감 전이라고 할 때만 버튼이 보인다. */}
+          {detail.isRoundOrder && (
+            <DeliveryInfoEdit
+              apiUrl={API_URL}
+              order={order}
+              orderId={detail.id}
+              storeId={detail.storeId}
+              accessToken={session?.user?.accessToken}
+              isStaleRead={isStaleRead}
+              refetch={refetch}
+            />
           )}
         </div>
       </div>
