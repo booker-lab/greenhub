@@ -172,6 +172,8 @@ PortOne payment.amount.total === orders.totalAmount
 
 환불 결과가 불명확(throw·시간 초과 포함)하면 소유 표시를 `UNKNOWN`으로 남기고 `FINALIZATION_REFUND_FAILED` 운영 이슈를 기록한다. 다음 시도는 PortOne 재조회로 상태를 확인한 뒤에만 다시 환불을 요청한다. 같은 소유 표시는 늦은 결제 환불(회차·legacy)에도 쓰인다.
 
+환불 요청은 소유 표시에 고정한 `Idempotency-Key`(`finalizationRefund.providerKey`, `ghr-finalization-refund-<uuid>`)와 함께 보낸다. 키는 처음 소유할 때 정하고, 불명확한 결과 뒤 재조회를 거친 재요청과 소유 인계(만료·`UNKNOWN`)에서도 같은 키를 그대로 쓴다. 이 필드가 생기기 전의 소유 표시처럼 키가 없거나 형식이 맞지 않으면 인계할 때 새 키를 정한다(그 이전 요청은 키 없이 나갔다). 본 결제 환불·재배송비 환불(`refundClaim.providerKey`)과 같은 규칙이다.
+
 클라이언트가 보낸 금액을 최종 검증값으로 사용하지 않는다.
 
 ### 정상 결제

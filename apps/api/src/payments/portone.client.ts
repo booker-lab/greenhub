@@ -33,7 +33,10 @@ export const PORTONE_TIMEOUT_ERROR_TYPE = 'PORTONE_TIMEOUT';
  * - Official shape: 16-256 ASCII string. No secret/PII, no raw user input
  *   (reason/payment payloads) inside the key.
  */
-export type PortoneRefundIdempotencyNamespace = 'payment-refund' | 'order-charge-refund';
+export type PortoneRefundIdempotencyNamespace =
+  | 'payment-refund'
+  | 'order-charge-refund'
+  | 'finalization-refund';
 
 const REFUND_IDEMPOTENCY_KEY_MIN_LENGTH = 16;
 const REFUND_IDEMPOTENCY_KEY_MAX_LENGTH = 256;
