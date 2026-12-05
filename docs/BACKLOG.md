@@ -517,16 +517,23 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
     - 남은 일:
       - 운영 배포 뒤 운영 HTML nonce와 `/api/csp-report` 위반 보고(Vercel 함수 로그)를 다시 본다.
       - 기사 앱(3번)은 같은 방식으로 판매자 운영 확인 뒤에 한다. 소비자 앱 동적 화면도 같은 원인이라 함께 정한다.
+  - **2026-12-05 소비자 수정(#945, 사용자 결정 "관찰부터", 추천안대로)**: 운영 `greenlove.co.kr/login`도 `<script>` 21개 중 nonce 0개였다(같은 원인). 동적 화면 5곳(`/login`, `/cart`, `/mypage`·`/checkout`·`/order` 아래)은 nonce가 붙게만 고치고 Report-Only로 관찰한다. 결제 화면이 PortOne 스크립트·창을 써서 근거 없이 강제하지 않는다. 공개 화면(정적·ISR)은 nonce를 붙일 수 없어 범위 밖이다.
+    - next.config 강제 CSP는 그 5곳을 뺀 경로에만 건다(`BASE_CSP_HEADER_SOURCE`). 관찰 동안 5곳의 `object-src`·`base-uri`는 Report-Only로만 보고, 다른 사이트 안에 넣는 것은 `X-Frame-Options`가 막는다.
+    - 로컬 운영 빌드 `/login` nonce 21/21. 로컬은 Vercel 덮어쓰기를 재현하지 않으므로 운영 판정은 출시 뒤에 한다.
+    - 남은 일:
+      - #945가 든 다음 운영 배포 뒤 운영 `/login`의 nonce 개수를 확인한다.
+      - 그 배포 뒤 1주 동안 소비자 `/api/csp-report` 위반 보고(Vercel 함수 로그)를 모아, 동적 화면 강제 전환 여부를 사용자에게 추천안과 함께 묻는다. 결제 화면은 PortOne 출처(script·frame·connect)를 특히 본다.
+      - 공개 화면의 스크립트 CSP(정적·ISR이라 nonce 불가: 해시 또는 그대로 둠)는 따로 정한다.
 
 ### NIGHT-AUDIT-20261128-FOLLOWUPS
 - [ ] **2026-11-28 야간 감사에서 고치지 않고 남긴 항목**(근거: 감사 보고서와 PR #900~#910·#916·#919 본문). 실제로 할 때 각각 별도 bounded task로 연다.
   - MONEY-2(Medium): 로컬에서 먼저 취소된 주문에 늦게 결제가 되고 웹훅까지 유실되면 아무도 맞추지 않는다. → 2026-12-05 구현(`PaymentsService.reconcileCancelledOrderPayments`, 결제 명세 §8 `웹훅 밖 늦은 결제 수렴`). 운영 반영은 다음 배포 묶음이고, 배포 전 새 `orders` 복합 인덱스가 READY여야 한다(배포 workflow가 인덱스를 먼저 올린다). Cloud Run 전환 때는 Cloud Scheduler 작업 `payments-reconcile-cancelled-orders`를 만든다(절차서 R12).
   - ~~MONEY-4~~: 결제 확정 경로의 환불 POST에 Idempotency-Key가 없다. **2026-12-05 해결(사용자 결정 "예")**: `finalizationRefund.providerKey`로 고정한 키를 첫 요청과 재요청에 함께 보낸다(`docs/specs/api/payments.md` 금액 불일치 절).
-  - #904 후속:
-    - 재시도 환불이 성공해도 주문이 `PENDING` + `REFUND_FAILED`로 남고 원래 취소 사유가 덮인다.
-    - 재시도 횟수 상한이 없다.
-    - 실패가 `PAYMENT_LOOKUP_FAILED`로 분류된다.
-    - 배송 후 `REFUND_FAILED` 주문에 웹훅이 다시 오면 claim이 없을 때 재조회 없이 환불을 요청한다(PortOne이 재취소를 거절).
+  - ~~#904 후속~~: **2026-12-05 해결**(결제 명세 §5 취소 주문 환불, §7 정리 작업):
+    - 재시도 환불이 성공하면 `PENDING` + `REFUND_FAILED` 주문을 `CANCELLED`로 닫고, 원래 취소 사유를 지킨다.
+    - 정리 작업의 자동 재시도는 5회(`AUTO_REFUND_RETRY_LIMIT`)에서 멈춘다.
+    - finalization 실패를 `PAYMENT_LOOKUP_FAILED`로 기록하지 않는다.
+    - 취소 주문 환불은 첫 요청부터 PortOne을 먼저 읽는다(배송 후 `REFUND_FAILED` 주문 포함).
   - #901 후속(미확인): Vercel 외부 발신이 IPv6 /64를 공유하면, 서버가 중계하는 경로(kakao-login·만료 토큰 `/auth/session`)의 IP 버킷이 한데 묶인다.
   - AUTHZ-3·PERF-1~3:
     - 익명 경로가 상한 없이 전체를 읽는다(공개 상품, 매장의 지난 회차 전부, 상품 후기 전부).

@@ -350,13 +350,12 @@ export class PaymentsService {
     if (snap.empty) return;
 
     await runWithConcurrency(snap.docs, CLEANUP_CONCURRENCY, async (doc) => {
+      // 취소 뒤 결제 환불이 자동 재시도 상한만큼 실패한 주문은 매분 다시 부르지 않는다.
+      // 환불 서비스가 남긴 AUTO_REFUND_FAILED 운영 기록과 취소 소유자·관리자 재시도가 맡는다.
+      if (hasExhaustedAutoRefundRetries(doc.data() as Record<string, any>)) return;
+      let paymentData: Awaited<ReturnType<PortoneClient['getPayment']>>;
       try {
-        const paymentData = await this.portone.getPayment(doc.id);
-        if (paymentData.status === 'PAID') {
-          await this.finalization.finalizePaidOrder(doc.id, paymentData);
-          return;
-        }
-        await this.finalization.cancelPendingOrder(doc.id, 'timeout');
+        paymentData = await this.portone.getPayment(doc.id);
       } catch (error) {
         if (
           error instanceof PortoneError &&
@@ -366,6 +365,23 @@ export class PaymentsService {
           await this.finalization.cancelPendingOrder(doc.id, 'timeout');
           return;
         }
+        await this.finalization.recordPaymentLookupFailure(doc.id, error);
+        this.logCleanupError(doc.id, error);
+        return;
+      }
+      if (paymentData.status === 'PAID') {
+        try {
+          await this.finalization.finalizePaidOrder(doc.id, paymentData);
+        } catch (error) {
+          // 결제 조회는 성공했다. 확정·환불 실패를 조회 실패(PAYMENT_LOOKUP_FAILED)로 남기지 않는다.
+          // 환불 실패는 환불 서비스가 AUTO_REFUND_FAILED로 이미 남긴다.
+          this.logCleanupFinalizeError(doc.id, error);
+        }
+        return;
+      }
+      try {
+        await this.finalization.cancelPendingOrder(doc.id, 'timeout');
+      } catch (error) {
         await this.finalization.recordPaymentLookupFailure(doc.id, error);
         this.logCleanupError(doc.id, error);
       }
@@ -580,6 +596,14 @@ export class PaymentsService {
     this.logger.warn(`[PaymentCheck] 손님 결제 확인 조회 보류 orderId=${orderId} ${label}`);
   }
 
+  private logCleanupFinalizeError(orderId: string, error: unknown) {
+    const detail =
+      error instanceof PortoneError
+        ? `status=${error.status} type=${error.type}`
+        : `error=${error instanceof Error ? error.message.replace(/[\r\n\t]/g, ' ').slice(0, 300) : 'unknown'}`;
+    this.logger.error(`[PaymentsScheduler] 결제 확정·환불 보류 orderId=${orderId} ${detail}`);
+  }
+
   private logCleanupError(orderId: string, error: unknown) {
     if (error instanceof PortoneError) {
       this.logger.error(
@@ -597,6 +621,18 @@ export class PaymentsService {
 
 // 고정 개수 worker가 items를 순서대로 나눠 처리한다. 한 건이 실패해도 나머지는 끝까지 처리하고,
 // 모든 worker가 끝난 뒤 첫 오류를 다시 던진다(실행 중 겹침 방지 guard가 일찍 풀리지 않게).
+// 취소 뒤 결제 환불의 자동 재시도 상한(정리 작업 기준). 웹훅·손님 결제 확인처럼 밖에서 오는 확정은 막지 않는다.
+export const AUTO_REFUND_RETRY_LIMIT = 5;
+
+function hasExhaustedAutoRefundRetries(order: Record<string, any>): boolean {
+  const cancellation = order['cancellation'] as Record<string, unknown> | null | undefined;
+  return (
+    cancellation?.['status'] === 'REFUND_FAILED' &&
+    typeof cancellation['autoRefundFailures'] === 'number' &&
+    cancellation['autoRefundFailures'] >= AUTO_REFUND_RETRY_LIMIT
+  );
+}
+
 // 늦은 결제 확인 대상: 최근 timeout·payment_failed 취소 주문 중 환불·취소 처리가 이미 시작되지 않았고
 // 마지막 조회 뒤 간격 하한이 지난 주문.
 function isLatePaymentCheckDue(order: Record<string, any>, nowMs: number): boolean {
