@@ -278,8 +278,9 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/freeze-base" "$BASE_SHA"
           node "$RUNNER_TEMP/freeze-base/scripts/release/freeze-guard.mjs" pr --base "$BASE_SHA" --head "$head_sha" --labels "$LABELS"
 
-  # 브랜치 보호 필수 검사는 이 job 하나만 등록한다. job 이름이 바뀌어도 필수 검사 목록을
-  # 다시 맞출 필요가 없고, 위 job 중 하나라도 실패·취소·건너뜀이면 실패한다.
+  # 이 workflow에서는 이 job 하나만 브랜치 보호 필수 검사로 등록한다(main 필수 검사는 이 `ci-ok`와
+  # deployment-safety.yml의 `verify` 둘, 2026-12-06 branches API로 확인). job 이름이 바뀌어도 필수 검사
+  # 목록을 다시 맞출 필요가 없고, 위 job 중 하나라도 실패·취소·건너뜀이면 실패한다.
   ci-ok:
     name: ci-ok
     if: always()
