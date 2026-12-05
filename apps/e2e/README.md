@@ -80,9 +80,9 @@ pnpm dev:local                          # 다른 터미널에서 먼저 띄운�
 ADMIN_LOCAL_E2E=1 SELLER_BASE=http://localhost:3002 CONSUMER_BASE=http://localhost:3001 DRIVER_BASE=http://localhost:3003   pnpm --filter e2e exec playwright test admin-local-
 ```
 
-- 묶음 판정 실행기: `node scripts/admin-local-e2e.mjs`(dev:local을 먼저 띄운다). 대상 주소를 루프백으로 고정하고 재시도를 끈 채 돌려, 실행 건수가 기대값(spec 5개 × chromium·mobile = 20)과 같고 실패·재시도 통과·건너뜀이 모두 0일 때만 통과한다. UI 교체 PR의 판매자·어드민 로컬 증거다(`docs/specs/frontend/ui-stack-migration-plan.md` P0.5). spec을 더하거나 빼면 실행기의 `EXPECTED_TESTS`를 같은 PR에서 고친다.
+- 묶음 판정 실행기: `node scripts/admin-local-e2e.mjs`(dev:local을 먼저 띄운다). 대상 주소를 루프백으로 고정하고 재시도를 끈 채 돌려, 실행 건수가 기대값(spec 6개 × chromium·mobile = 24)과 같고 실패·재시도 통과·건너뜀이 모두 0일 때만 통과한다. UI 교체 PR의 판매자·어드민 로컬 증거다(`docs/specs/frontend/ui-stack-migration-plan.md` P0.5). spec을 더하거나 빼면 실행기의 `EXPECTED_TESTS`를 같은 PR에서 고친다.
 - `ADMIN_LOCAL_E2E=1`이 없으면 `admin-local-*.spec.ts`는 모두 건너뛴다(일반·회차 원격 E2E에서도 건너뜀).
-- 각 spec이 전용 관리자(에뮬레이터에 직접 생성, 로그인은 API 실경로)와 시드 문서를 만들고, afterAll에서 그 문서와 그 관리자가 남긴 기록(`adminAuditLogs` 등)을 지운다. 다른 문서는 건드리지 않는다.
+- 각 spec이 전용 관리자(판매자 화면 spec은 전용 판매자. 에뮬레이터에 직접 생성, 로그인은 API 실경로)와 시드 문서를 만들고, afterAll에서 그 문서와 그 계정이 남긴 기록(`adminAuditLogs` 등)을 지운다. 다른 문서는 건드리지 않는다.
 - chromium(데스크톱 표)과 mobile(카드)을 함께 돈다. 실행마다 id·이름·전화번호가 달라 동시에 돌아도 섞이지 않는다.
 
 | spec | 확인하는 것 |
@@ -92,6 +92,7 @@ ADMIN_LOCAL_E2E=1 SELLER_BASE=http://localhost:3002 CONSUMER_BASE=http://localho
 | `admin-local-invite` | 발급 직후·발급 내역 복사 값이 `/invite/<토큰>` 링크, 내역의 발급 일시(KST) |
 | `admin-local-store-archive` | 기록 없는 가게 치우기 → 손님 공개 API(가게 소개·회차·상품) 404, 복구 → 200 |
 | `admin-local-contacts` | 기사 탭 전화(전화 걸기 링크)·가입일, 판매자 탭 대표자·연락처 |
+| `admin-local-option-stocks` | 판매자 설정 → 옵션 재고: 품목 추가(빈 이름은 안내), 새로 출력한 개수 더하기, 실제 남은 개수 맞추기가 화면과 `optionStocks` 저장값에 반영(결제 중·판매 수량은 그대로) |
 
 카카오 로그인으로 초대를 받아 가입하는 흐름은 실제 카카오가 필요해 로컬 E2E로 열 수 없다. API HTTP 통합 테스트(`apps/api/src/admin/admin-invite-revoke.spec.ts`의 "카카오 초대 가입")와 셀러앱 단위 테스트(`src/proxy.test.ts`·`src/lib/seller-invite.test.ts`)가 덮는다.
 
