@@ -364,7 +364,7 @@ describe('공개 후기 읽기 상한', () => {
     const original = firestore.collection.bind(firestore);
     const reviewQueries: Array<{ orderBy: jest.SpyInstance; limit: jest.SpyInstance }> = [];
     jest.spyOn(firestore, 'collection').mockImplementation((name: string) => {
-      const query = original(name) as any;
+      const query = original(name);
       if (name === 'reviews') {
         reviewQueries.push({ orderBy: jest.spyOn(query, 'orderBy'), limit: jest.spyOn(query, 'limit') });
       }
