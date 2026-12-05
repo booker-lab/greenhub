@@ -13,13 +13,21 @@ const securityHeaders = [
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
   { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
-  // 스크립트·스타일·연결 출처는 제한하지 않는 지시어만 둔다. 모바일 결제는 결제사로
-  // 폼을 제출하며 이동하므로 form-action은 두지 않는다.
-  {
-    key: 'Content-Security-Policy',
-    value: "object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
-  },
 ];
+
+// 강제 CSP. 스크립트·스타일·연결 출처는 제한하지 않는 지시어만 둔다. 모바일 결제는 결제사로
+// 폼을 제출하며 이동하므로 form-action은 두지 않는다.
+const baseCspHeader = {
+  key: 'Content-Security-Policy',
+  value: "object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
+};
+// 위 강제 CSP는 proxy가 nonce를 다는 동적 화면(src/proxy.ts matcher: /login, /cart, /mypage·/checkout·/order 아래)을
+// 뺀 모든 경로에 건다. Vercel은 응답 헤더를 렌더링 함수의 요청 헤더에도 덮어쓰는데, Next는 요청의
+// content-security-policy를 report-only보다 먼저 읽는다. 그래서 동적 화면에 이 헤더(script-src 없음)를 걸면 proxy가
+// 넘긴 nonce 정책이 가려져 스크립트에 nonce가 하나도 붙지 않았다(2026-12-05 운영 /login 21개 중 0개, BACKLOG CSP-ENFORCE).
+// 동적 화면은 nonce 정책을 Report-Only로 관찰한 뒤 강제로 바꾼다(2026-12-05 사용자 결정). 관찰 동안 그 화면의
+// object-src·base-uri는 Report-Only로만 보고, 다른 사이트 안에 넣는 것은 X-Frame-Options가 계속 막는다.
+export const BASE_CSP_HEADER_SOURCE = '/((?!(?:login|cart)$|(?:mypage|checkout|order)(?:/|$)).*)';
 
 // 이미지 최적화는 이 환경 Firebase 프로젝트의 Storage 버킷 이미지에만 허용한다.
 // 판매자 앱이 올린 상품 사진 URL은 두 버킷 별칭(appspot.com, firebasestorage.app) 중 하나를 쓴다.
@@ -42,7 +50,10 @@ function firebaseStorageImagePatterns() {
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   async headers() {
-    return [{ source: '/(.*)', headers: securityHeaders }];
+    return [
+      { source: '/(.*)', headers: securityHeaders },
+      { source: BASE_CSP_HEADER_SOURCE, headers: [baseCspHeader] },
+    ];
   },
   images: {
     remotePatterns: firebaseStorageImagePatterns(),
