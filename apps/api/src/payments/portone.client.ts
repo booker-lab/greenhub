@@ -8,6 +8,8 @@ interface PortonePaymentData {
   amount: { total: number };
   status: string;
   method?: { type: string };
+  /** PG사 결제 영수증 주소. PG사·결제 상태에 따라 없을 수 있다. */
+  receiptUrl?: string;
 }
 
 const WEBHOOK_TOLERANCE_SECONDS = 5 * 60;

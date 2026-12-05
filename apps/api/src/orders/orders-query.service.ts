@@ -23,6 +23,10 @@ import { projectDriverOrder } from './driver-order-read-model';
 import { DriverOrderScopeService } from './driver-order-scope.service';
 import { isOrderCancelledOrCancelling } from './order-cancellation-state';
 import {
+  isDeliveryInfoChangeableOrder,
+  isRoundOpenForDeliveryInfoChange,
+} from './round-order-delivery-info.service';
+import {
   isCurrentRedeliveryPaymentRequired,
   resolveRedeliveryPaymentActionability,
 } from './redelivery-resume-gate';
@@ -326,9 +330,35 @@ export class OrdersQueryService {
       this.config,
       CUSTOMER_FAULT_CLOSURE_ENABLED_ENV,
     );
-    return requester.role === 'admin'
-      ? { ...detail, customerFaultClosureEnabled }
-      : { ...withoutInternalClosureFields(detail), customerFaultClosureEnabled };
+    if (requester.role === 'admin') return { ...detail, customerFaultClosureEnabled };
+    // 주문 뒤 배송지 변경(빠진 기능 6순위). 손님 화면은 이 값이 true일 때만 "배송지 변경"을 보인다.
+    const canChangeDeliveryInfo = await this.canChangeDeliveryInfo(order, requester);
+    return {
+      ...withoutInternalClosureFields(detail),
+      customerFaultClosureEnabled,
+      canChangeDeliveryInfo,
+    };
+  }
+
+  /**
+   * 주문자 본인의 회차 주문을 지금 배송지 변경할 수 있는지(표시용). 변경 요청은 서비스가 트랜잭션에서 다시 판정한다.
+   * 회차를 읽지 못하면 버튼을 숨긴다(주문 상세 조회는 실패시키지 않는다).
+   */
+  private async canChangeDeliveryInfo(
+    order: Record<string, any>,
+    requester: OrderRequester,
+  ): Promise<boolean> {
+    if (order['userId'] !== requester.sub || !isDeliveryInfoChangeableOrder(order)) return false;
+    try {
+      const roundSnap = await this.firestore.doc(`saleRounds/${order['roundId']}`).get();
+      return isRoundOpenForDeliveryInfoChange(
+        roundSnap.exists ? roundSnap.data() : null,
+        order['storeId'],
+        Date.now(),
+      );
+    } catch {
+      return false;
+    }
   }
 
   async getMyOrders(requesterId: string) {

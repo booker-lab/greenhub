@@ -116,9 +116,9 @@ function installFakeBrowser({ hidden = false, orderStatus = 'PENDING' } = {}) {
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 // 대역 React에서 hook 본문을 한 번 실행한다(useEffect 본문은 effects에 모인다).
-function runOrderStatusEffectHost(hook, orderId, accessToken) {
+function runOrderStatusEffectHost(hook, orderId, accessToken, options) {
   const renderOnce = hook.useOrderStatus;
-  return renderOnce(orderId, accessToken);
+  return renderOnce(orderId, accessToken, options);
 }
 
 test('isDocumentHidden은 visibilityState가 hidden일 때만 true다', () => {
@@ -227,6 +227,107 @@ test('숨긴 동안 2분 창이 지나면 다시 보일 때 한 번만 조회하
     assert.equal(browser.fetchCalls.length, 2, '다시 보이면 최신 상태를 한 번 조회한다');
     assert.equal(browser.timers.size, 0, '2분 창이 지났으므로 이어 가지 않는다');
     assert.equal(state.pollingExpired, true);
+    cleanup();
+  } finally {
+    browser.restore();
+  }
+});
+
+test('배송 진행 자동 확인 대상은 상품 준비·배송 중이고 30분 창 안일 때만이다', () => {
+  const { hook } = loadHook();
+  assert.equal(hook.ORDER_DELIVERY_WATCH_INTERVAL_MS, 60_000);
+  assert.equal(hook.ORDER_DELIVERY_WATCH_MAX_MS, 30 * 60_000);
+  for (const status of ['PREPARING', 'DELIVERING']) {
+    assert.equal(hook.isDeliveryWatchStatus(status), true, status);
+    assert.equal(hook.shouldWatchDelivery(status, 0), true, status);
+    assert.equal(hook.shouldWatchDelivery(status, 30 * 60_000 - 1), true, status);
+    assert.equal(hook.shouldWatchDelivery(status, 30 * 60_000), false, status);
+    assert.equal(hook.shouldWatchDelivery(status, -1), false, status);
+    assert.equal(hook.shouldWatchDelivery(status, Number.NaN), false, status);
+  }
+  for (const status of [null, 'PENDING', 'ACCEPTED', 'DELIVERY_HELD', 'DELIVERED', 'CANCELLED']) {
+    assert.equal(hook.isDeliveryWatchStatus(status), false, String(status));
+    assert.equal(hook.shouldWatchDelivery(status, 0), false, String(status));
+  }
+});
+
+test('배송 진행 자동 확인을 켜면 배송 중 주문을 1분마다 다시 읽고, 숨기면 멈췄다가 다시 보이면 바로 읽는다', async () => {
+  const browser = installFakeBrowser({ orderStatus: 'DELIVERING' });
+  try {
+    const { hook, effects } = loadHook();
+    runOrderStatusEffectHost(hook, 'order-1', 'access-token', { watchDelivery: true });
+    const cleanup = effects[0]();
+    await flush();
+    assert.equal(browser.fetchCalls.length, 1);
+    assert.equal(browser.timers.size, 1);
+    assert.equal([...browser.timers.values()][0].ms, 60_000);
+
+    browser.tick();
+    await flush();
+    assert.equal(browser.fetchCalls.length, 2);
+    assert.equal(browser.timers.size, 1);
+
+    browser.setVisibility('hidden');
+    assert.equal(browser.timers.size, 0, '숨김 탭에서는 예약된 확인이 없다');
+    browser.setVisibility('visible');
+    await flush();
+    assert.equal(browser.fetchCalls.length, 3, '다시 보이면 바로 읽는다');
+    assert.equal(browser.timers.size, 1);
+
+    browser.current.orderStatus = 'DELIVERED';
+    browser.tick();
+    await flush();
+    assert.equal(browser.fetchCalls.length, 4);
+    assert.equal(browser.timers.size, 0, '배송 완료를 읽으면 멈춘다');
+    cleanup();
+    assert.equal(browser.timers.size, 0);
+  } finally {
+    browser.restore();
+  }
+});
+
+test('배송 진행 자동 확인은 30분 뒤 멈추고, 탭으로 돌아오면 바로 읽고 30분을 새로 연다', async () => {
+  const browser = installFakeBrowser({ orderStatus: 'PREPARING' });
+  try {
+    const { hook, effects } = loadHook();
+    runOrderStatusEffectHost(hook, 'order-1', 'access-token', { watchDelivery: true });
+    const cleanup = effects[0]();
+    await flush();
+    for (let i = 0; i < 29; i += 1) {
+      browser.tick();
+      await flush();
+    }
+    assert.equal(browser.fetchCalls.length, 30);
+    assert.equal(browser.timers.size, 1);
+    browser.tick();
+    await flush();
+    assert.equal(browser.fetchCalls.length, 31);
+    assert.equal(browser.timers.size, 0, '30분이 지나면 더 예약하지 않는다');
+
+    browser.setVisibility('hidden');
+    browser.setVisibility('visible');
+    await flush();
+    assert.equal(browser.fetchCalls.length, 32, '돌아오면 바로 읽는다');
+    assert.equal(browser.timers.size, 1, '30분 창을 새로 연다');
+    cleanup();
+  } finally {
+    browser.restore();
+  }
+});
+
+test('배송 진행 자동 확인을 켜지 않은 화면은 배송 중 주문도 한 번만 읽는다', async () => {
+  const browser = installFakeBrowser({ orderStatus: 'DELIVERING' });
+  try {
+    const { hook, effects } = loadHook();
+    runOrderStatusEffectHost(hook, 'order-1', 'access-token');
+    const cleanup = effects[0]();
+    await flush();
+    assert.equal(browser.fetchCalls.length, 1);
+    assert.equal(browser.timers.size, 0);
+    browser.setVisibility('hidden');
+    browser.setVisibility('visible');
+    await flush();
+    assert.equal(browser.fetchCalls.length, 1);
     cleanup();
   } finally {
     browser.restore();

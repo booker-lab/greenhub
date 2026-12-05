@@ -443,6 +443,24 @@ POST /payments/orders/:orderId/redelivery-charge/check
 - 모바일 리다이렉트로 성공 복귀한 뒤 서버 확인을 기다리는 동안(3초 다시 읽기, 2분 창)에는 창 시작 뒤 6·20·45초에 한 번씩 요청한다(최대 3번, 동시에 하나, `REDELIVERY_PAYMENT_CHECK_AFTER_MS`).
 - 응답 `status`가 `PENDING`·`NONE`이 아니면 바로 주문을 다시 읽는다. 실패는 화면에 따로 알리지 않고, 완료 판단은 여전히 주문 상세의 `redeliveryPayment.paid`만 본다. 문구·레이아웃은 바뀌지 않는다.
 
+### 손님 결제 영수증 조회
+
+```text
+GET /payments/orders/:orderId/receipt
+```
+
+주문 상세 "영수증 보기"가 부르는 경로다(소비자 UX 감사 빠진 기능 7순위, 2026-12-05). `JwtAuthGuard` 적용, 기본 요청 한도 적용. 구현: `PaymentsService.getOrderReceipt()`.
+
+- 권한: 본 결제 기록 `payments/{orderId}`의 `userId`가 요청자와 같을 때만 허용한다. 다른 사람은 `403`, 결제 기록이 없거나 `[A-Za-z0-9_-]{1,128}`이 아닌 주문 ID는 `404`. 거절 시 PortOne을 조회하지 않는다.
+- 결제 기록에 `receiptUrl`(길이 2048 이하 https 주소)이 있으면 그대로 돌려주고 PortOne을 조회하지 않는다.
+- 없으면 PortOne 결제 조회(`portonePaymentId`)의 `receiptUrl`을 읽는다. 쓸 수 있는 https 주소면 결제 기록에 `receiptUrl`만 더하고(`status`·`updatedAt`은 그대로) 돌려준다. 결제 상태는 보지 않아 환불된 결제도 PG사 영수증 주소를 준다.
+- PortOne이 주소를 주지 않거나 https가 아니면 `404` `code: RECEIPT_NOT_AVAILABLE`, PortOne 오류·시간 초과는 `503` `code: RECEIPT_LOOKUP_FAILED`(경고 로그 `[PaymentReceipt]`, 상태·유형만)이고 결제 기록을 바꾸지 않는다.
+- 재배송비(`order-charge-*`) 영수증은 이 경로 대상이 아니다.
+
+응답(`200`): `{ "receiptUrl": "https://..." }`.
+
+손님 화면(주문 상세 `mypage/orders/[id]`): 결제 대기·취소가 아닌 주문의 결제 금액 아래 "영수증 보기". 누르면 빈 새 창을 먼저 열고(팝업 차단 회피) 받은 주소로 옮긴다. 창을 못 열면 이 탭에서 연다. `RECEIPT_NOT_AVAILABLE`이면 고객센터 문의 안내, 그 밖의 실패는 다시 시도 안내를 보인다.
+
 범용 `POST /refund` 같은 public endpoint는 없다.
 
 ## 12. PortOne client 오류 처리
@@ -524,6 +542,7 @@ export interface Payment {
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-05 | 손님 결제 영수증 조회 `GET /payments/orders/:orderId/receipt` 추가 — 본 결제 기록의 주문자만, 기록에 남은 `receiptUrl`이 없을 때만 PortOne 조회, https 주소만 받아 결제 기록에 `receiptUrl` 저장, 없으면 `404 RECEIPT_NOT_AVAILABLE`, 조회 실패 `503 RECEIPT_LOOKUP_FAILED`. 주문 상세 "영수증 보기" |
 | 2026-11-28 | 결제 확정의 취소 진행 판정에 `REFUND_FAILED`를 더함(주문 쪽 정본 `isOrderCancellationInProgress()` 재사용) — 취소 후 환불이 실패한 주문에 같은 `PAID`가 다시 와도 `ACCEPTED`·접수 알림·`refundClaim` 삭제로 가지 않고 PortOne 재조회·같은 `providerKey`로 환불을 다시 시도. `PAID` 결제 기록은 환불 기록이 남은 결제 문서를 덮어쓰지 않고 중단 |
 | 2026-11-07 | 손님 재배송비 결제 확인 `POST /payments/orders/:orderId/redelivery-charge/check` 추가 — 주문 당사자만, 연결된 `PENDING` 청구만 PortOne 조회, 청구별 10초 간격 하한, `PAID`일 때만 기존 `finalizePaid()`로 확정하고 그 밖에는 변경 없음. 주문 상세가 PC 결제창 성공 직후 1번, 모바일 복귀 대기 중 6·20·45초에 요청 |
 | 2026-12-05 | 본 결제 웹훅 밖 늦은 결제 수렴 추가(§8) — 10분마다 72시간 안의 `timeout`·`payment_failed` 취소 주문을 PortOne에 조회해 `PAID`면 기존 `finalizePaidOrder()`로 넘김. 주문별 30분 간격, 실행당 50건·동시 4, `orders` `status`·`cancelReason`·`updatedAt` 인덱스, Cloud Scheduler 작업 `payments-reconcile-cancelled-orders` |
