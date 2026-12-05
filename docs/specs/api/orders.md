@@ -374,6 +374,8 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 회차 직배송 사진은 담당 기사가 서버 API로 비공개 Storage에 업로드하며 사진 연결 없이 직접배송 `DELIVERED` 완료를 허용하지 않는다. read URL은 주문 권한 검증 뒤 단기 signed URL로 발급한다.
 
+거점(legacy) 주문 사진은 기사 앱이 Firebase SDK로 `deliveryPhotos/<orderId>_<epochMs>.jpg`에 올리고 `getDownloadURL()` 결과(만료 없는 다운로드 토큰 URL)를 `deliveryPhotoUrl`로 저장한다. 조회 응답은 저장된 `deliveryPhotoUrl`을 어떤 경로(목록·상세)에도 그대로 싣지 않는다. 손님·관리자 상세에서 `DELIVERED`·`REVIEWED`이고 저장된 주소가 그 주문의 거점 사진 경로일 때만 그 경로의 15분 signed URL을 싣는다(2026-12-06, 야간 감사 RULES-2). 이미 내보낸 토큰 URL을 무효화하려면 객체의 다운로드 토큰 메타데이터를 지우는 운영 작업이 따로 필요하다.
+
 ## 10. 결제 연결
 
 본 결제 finalization·timeout·늦은 결제·환불 정본은 `docs/specs/api/payments.md`다.
@@ -526,6 +528,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-06 | 거점(legacy) 사진: 저장된 다운로드 토큰 URL을 응답에서 빼고 상세에서만 경로의 15분 signed URL을 싣는다(§9, 야간 감사 RULES-2) |
 | 2026-12-05 | §5·§6 주문 뒤 배송지·연락처 변경 `PATCH /stores/:storeId/orders/:orderId/delivery-info`와 주문 조회 `canChangeDeliveryInfo` 추가(결제 완료·준비 전·회차 마감 전만, 그 밖 409 `DELIVERY_INFO_CHANGE_CLOSED`) |
 | 2026-12-05 | §6 회차 포장 라벨 목록 `GET /stores/:storeId/orders/package-labels?roundId=` 추가(판매자 회차 상세 CSV 내려받기, 라벨 문구가 있는 유효 주문만, 주소·전화 없음) |
 | 2026-12-02 | §7 배정 전 driver projection 추가: 미배정 주문은 받는 분 이름·기본·상세 주소를 빼고 동 단위 지역과 반올림 좌표만 싣는다(사용자 결정, 보안 점검 AUTHZ-6·Q6) |
