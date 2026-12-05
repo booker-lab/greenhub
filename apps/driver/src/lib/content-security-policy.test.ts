@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildContentSecurityPolicy } from './content-security-policy';
+import { buildContentSecurityPolicy, firebaseAuthFrameOrigin } from './content-security-policy';
 
 function directives(policy: string): Map<string, string[]> {
   return new Map(
@@ -80,5 +80,37 @@ describe('기사 앱 CSP 정책', () => {
   it('위반 보고를 /api/csp-report로 보낸다', () => {
     expect(production.get('report-uri')).toEqual(['/api/csp-report']);
     expect(production.has('report-to')).toBe(false);
+  });
+});
+
+describe('기사 앱 CSP 프레임 출처', () => {
+  // 운영 로그인 화면에서 Firebase Auth 인증 iframe이 frame-src 위반으로 보고됐다(2026-12-05 BACKLOG CSP-ENFORCE).
+  it('Firebase 인증 도메인이 있으면 그 출처의 iframe만 허용한다', () => {
+    const withAuth = directives(
+      buildContentSecurityPolicy({
+        nonce: 'n',
+        nodeEnv: 'production',
+        apiUrl: 'https://api.example.test',
+        firebaseAuthDomain: 'green-e4fe3.firebaseapp.com',
+      }),
+    );
+    expect(withAuth.get('frame-src')).toEqual(['https://green-e4fe3.firebaseapp.com']);
+  });
+
+  it('호스트 이름 모양이 아닌 값은 넣지 않고 frame-src none을 유지한다', () => {
+    for (const value of [
+      undefined,
+      '',
+      '  ',
+      'https://evil.test',
+      'a b.test',
+      'localhost',
+      "x.test'; script-src *",
+    ]) {
+      expect(firebaseAuthFrameOrigin(value)).toBeNull();
+    }
+    expect(firebaseAuthFrameOrigin(' Green-E4FE3.firebaseapp.com ')).toBe(
+      'https://green-e4fe3.firebaseapp.com',
+    );
   });
 });
