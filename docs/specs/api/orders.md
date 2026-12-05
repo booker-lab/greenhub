@@ -374,6 +374,15 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 회차 직배송 사진은 담당 기사가 서버 API로 비공개 Storage에 업로드하며 사진 연결 없이 직접배송 `DELIVERED` 완료를 허용하지 않는다. read URL은 주문 권한 검증 뒤 단기 signed URL로 발급한다.
 
+업로드(`POST /stores/:storeId/orders/:orderId/delivery-photos`)는 multipart 본문(사진 최대 5MB)을 받기 전에 두 가드를 거친다.
+- 역할 가드: `driver`만 통과한다.
+- `DeliveryPhotoUploaderGuard`(`DeliveryPhotosService.assertCanUpload`): 다음 요청을 서비스와 같은 오류로 먼저 거절한다.
+  - 형식이 틀린 ID: 400
+  - 없는 주문·다른 매장 주문: 404
+  - 담당 기사가 아닌 요청: 403 `담당 기사만 배송 사진을 처리할 수 있습니다.`
+- 멱등 키는 본문에 있어 아직 모른다. 그래서 상태·보류·완료 뒤 재시도 판정과 최종 판정은 서비스가 다시 한다(2026-12-06, 후기 사진 #907과 같은 구조).
+- 직접 증거: `delivery-photos.controller.spec.ts`의 본문 일부만 보낸 HTTP 시험, `delivery-photos.service.spec.ts`의 `assertCanUpload` 블록.
+
 ## 10. 결제 연결
 
 본 결제 finalization·timeout·늦은 결제·환불 정본은 `docs/specs/api/payments.md`다.
@@ -526,6 +535,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-06 | §9 배송 사진 업로드가 multipart 본문을 받기 전에 담당 기사·주문을 확인한다(`DeliveryPhotoUploaderGuard`, #907 후속). 담당 기사가 아닌 요청·없는 주문의 사진 바이트를 메모리에 받지 않는다 |
 | 2026-12-05 | §5·§6 주문 뒤 배송지·연락처 변경 `PATCH /stores/:storeId/orders/:orderId/delivery-info`와 주문 조회 `canChangeDeliveryInfo` 추가(결제 완료·준비 전·회차 마감 전만, 그 밖 409 `DELIVERY_INFO_CHANGE_CLOSED`) |
 | 2026-12-05 | §6 회차 포장 라벨 목록 `GET /stores/:storeId/orders/package-labels?roundId=` 추가(판매자 회차 상세 CSV 내려받기, 라벨 문구가 있는 유효 주문만, 주소·전화 없음) |
 | 2026-12-02 | §7 배정 전 driver projection 추가: 미배정 주문은 받는 분 이름·기본·상세 주소를 빼고 동 단위 지역과 반올림 좌표만 싣는다(사용자 결정, 보안 점검 AUTHZ-6·Q6) |
