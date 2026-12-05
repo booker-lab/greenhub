@@ -136,10 +136,14 @@ cd apps/e2e && DRIVER_BASE=http://127.0.0.1:3203 pnpm exec playwright test tests
 - 이름은 `E2E <실행 ID> <시도별 접미어> 장미`다. 실행 ID는 `ROUND_DIRECT_E2E_RUN_ID`(일반 Preview E2E는 `generic-<run_id>-<attempt>`), 없으면 `legacy-shared`.
 - 이 테스트가 등록 응답으로 받은 상품 ID만 기록하고, 화면 삭제가 확인되지 않은 상품은 afterEach가 같은 API로 지운다. 성공·단언 실패·예외·시간 초과 모두 같다. 정리에 실패하면 테스트가 실패한다. 기록하지 않은 상품은 지우지 않는다.
 
-로컬 `pnpm dev:local` 스택(셀러 `localhost:3002`, seed된 로컬 셀러)에 붙이는 절차는 아래와 같다. 아직 실행해 확인하지 않은 절차다. 로컬 런타임은 Credentials 헤더 게이트를 생략하지만 `loginViaCredentials`가 `E2E_TEST_SECRET` 값이 있어야 시작하므로 아무 값이나 넣는다.
+로컬 `pnpm dev:local` 스택(셀러 `localhost:3002`, seed된 로컬 셀러)에 붙이는 절차는 아래와 같다. 2026-12-06 `3ae64739` 기준으로 실행해 chromium 1건 통과를 확인했다. 로컬 셀러는 스택이 만들어 주지 않고 시드 스크립트가 만든다. 시드를 건너뛰면 globalSetup의 셀러 로그인이 `UPSTREAM_CREDENTIAL_REJECTED`로 실패한다. 시드는 아래 로컬 전용 환경 변수가 모두 있어야 돈다(없으면 이유를 밝히고 거부). 로컬 런타임은 Credentials 헤더 게이트를 생략하지만 `loginViaCredentials`가 `E2E_TEST_SECRET` 값이 있어야 시작하므로 아무 값이나 넣는다. 만든 상품은 테스트가 지운다. 등록 4단계의 AI 미리보기 요청이 로컬 셀러의 그날 `aiUsage` 사용량 문서를 에뮬레이터에 남긴다.
 
 ```bash
 pnpm dev:local                          # 다른 터미널에서 먼저 띄운다(scripts/dev/local/README.md)
+GREENHUB_LOCAL_RUNTIME=true NODE_ENV=development GREENHUB_SCHEDULES_ENABLED=false \
+  FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
+  FIREBASE_PROJECT_ID=greenhub-local FIREBASE_STORAGE_BUCKET=greenhub-local.appspot.com \
+  node scripts/dev/local/seed-seller-orders.mjs --scenario=S-EMPTY   # 로컬 셀러·가게(local-store-01)를 만든다
 SELLER_BASE=http://localhost:3002 CONSUMER_BASE=http://localhost:3001 DRIVER_BASE=http://localhost:3003 \
   TEST_SELLER_EMAIL=local-seller@greenhub.local TEST_SELLER_PASSWORD='LocalSeller01!' E2E_TEST_SECRET=local \
   pnpm --filter e2e exec playwright test tests/seller-product-lifecycle.spec.ts --project=chromium --retries=0
