@@ -517,8 +517,6 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
     - 남은 일:
       - 운영 배포 뒤 운영 HTML nonce와 `/api/csp-report` 위반 보고(Vercel 함수 로그)를 다시 본다.
       - 기사 앱(3번)은 같은 방식으로 판매자 운영 확인 뒤에 한다. 소비자 앱 동적 화면도 같은 원인이라 함께 정한다.
-  - **2026-12-06 판매자 운영 확인(`prod-20261206-4b1f8e45`)**: 운영 `/login` 응답이 강제 `Content-Security-Policy`이고 `<script>` 23개 중 22개에 같은 nonce가 붙는다(나머지 1개는 해시로 허용한 화면 모드 스크립트). 브라우저로 `/login`·`/login/error`를 열어 위반·콘솔 오류 0건. 강제 전환이 운영에 나간 2026-12-05 14:30 UTC 뒤 `/api/csp-report` 위반 보고 0건(그 전 Report-Only는 화면을 열 때마다 수십 건). 로그인 뒤 화면은 운영 계정이 없어 직접 보지 못했다.
-  - **2026-12-06 기사 앱 강제 전환(3번, 사용자 "추천안대로")**: 판매자와 같은 원인이었다(운영 Report-Only 보고가 화면마다 `script-src-elem` 수십 건, `/login`의 `frame-src https://green-e4fe3.firebaseapp.com`). 판매자와 같은 방식으로 고쳤고, `form-action`은 계속 두지 않는다. 판정: 로컬 운영 빌드 `/login`·`/board`·`/map`·`/profile`·주문 상세 2개에서 강제 헤더, hash 스크립트 1개 외 모든 `<script>`에 nonce, 위반 0건. 남은 일: 운영 배포 뒤 운영 HTML nonce와 위반 보고 확인. 소비자 앱(동적 화면)은 따로 정한다.
 
 ### NIGHT-AUDIT-20261128-FOLLOWUPS
 - [ ] **2026-11-28 야간 감사에서 고치지 않고 남긴 항목**(근거: 감사 보고서와 PR #900~#910·#916·#919 본문). 실제로 할 때 각각 별도 bounded task로 연다.
