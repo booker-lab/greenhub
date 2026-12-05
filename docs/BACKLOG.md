@@ -205,7 +205,7 @@ deployment·activation·live round·actual payment/notification을 주장하지 
 - [x] **`LEGAL-REVISION-EFFECTIVE-DATE`**: 2026-10-12 `55ed02d9` 운영 배포로 개정판이 시행일(2026-11-01) 전에 게시됐다.
 - [x] `OPS-ALERT-NO-PII-TEST`: 2026-10-12 `apps/api/src/ops-alerts/ops-alert.spec.ts`에 고정. 알림 payload에 주문·결제 ID와 스냅샷의 이름·전화·주소가 없음을 확인하고, 운영 기록을 만드는 모든 호출의 `title`·`message`가 고정 문자열(또는 고정 문자열 두 개 중 하나를 고르는 조건식)인지 소스에서 검사한다.
 - [x] Pilot `MARKETING_NOT_USED_IN_PILOT` 정책과 공개 legal/source wording 정합화 — 2026-10-10 대조(위 DOC_DELTA)
-- [ ] exact release SHA와 필요한 release verification
+- [x] exact release SHA와 필요한 release verification — 개정판은 2026-10-12 `55ed02d9` 운영 배포로 게시됐다(위 `LEGAL-REVISION-EFFECTIVE-DATE`). 2026-12-06 운영 공개 화면(Release `prod-20261206-2b57184f`)을 읽어 `main`의 현재 판과 대조했다: `/terms` 시행일 2026년 11월 1일·제7조 늦은 결제 환불 문구, `/privacy` 시행일 2026년 11월 28일(그 뒤 개정판, `docs/specs/legal/README.md` `변경 이력`)·9절 개인정보 보호책임자·4절 카카오맵 길 안내 고지, 홈 footer 통신판매업 신고번호. 로그인 뒤 화면과 문서의 법적 적정성 판단은 이 확인의 범위가 아니다.
 
 ---
 
