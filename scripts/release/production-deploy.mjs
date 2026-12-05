@@ -265,13 +265,56 @@ async function routeAllTraffic(gcloud, target, revision) {
 }
 
 /**
+ * 트래픽 전환이나 전환 뒤 확인이 실패했을 때 이전 리비전으로 트래픽 설정을 되돌리고, 던질 오류를 돌려준다.
+ * 되돌릴 곳이 없으면(첫 배포) 원래 오류를 그대로 돌려준다. 되돌리기마저 실패하면 서비스 트래픽 설정이
+ * 실패한 리비전에 묶였을 수 있으니 직접 확인하라고 알린다.
+ */
+async function rollbackTraffic(gcloud, target, previous, error) {
+  if (!previous) return error;
+  const message = error instanceof Error ? error.message : String(error);
+  try {
+    await routeAllTraffic(gcloud, target, previous);
+  } catch (rollbackError) {
+    const rollbackMessage =
+      rollbackError instanceof Error ? rollbackError.message : String(rollbackError);
+    return new Error(
+      `${message} 이전 리비전 ${previous}(으)로 되돌리지도 못했습니다(${rollbackMessage}). 서비스 트래픽 설정을 직접 확인해야 합니다.`,
+    );
+  }
+  return new Error(`${message} 트래픽을 이전 리비전 ${previous}(으)로 되돌렸습니다.`);
+}
+
+/**
+ * 서비스 트래픽 설정(spec)이 실제 트래픽(status)과 다른 리비전을 100%로 가리키면, 앞선 트래픽 전환이
+ * 실패한 채 설정만 남은 상태다. 이대로 배포하면 gcloud가 그 리비전이 준비되지 않았다며 매번 실패하므로
+ * (2026-12-05 예비 서버 사례) 배포 전에 멈추고 실제 트래픽 리비전으로 설정을 맞추는 명령을 알린다.
+ */
+export function assertTrafficSettled(service, target) {
+  const desired =
+    (service?.spec?.traffic ?? []).find((entry) => entry?.percent === 100 && entry?.revisionName)
+      ?.revisionName ?? null;
+  const serving =
+    (service?.status?.traffic ?? []).find((entry) => entry?.percent === 100)?.revisionName ?? null;
+  if (!desired || !serving || desired === serving) return;
+  throw new Error(
+    `서비스 트래픽 설정은 ${desired}을(를) 가리키지만 실제 트래픽은 ${serving}에 있습니다. ` +
+      `앞선 트래픽 전환이 실패한 상태라 배포하지 않습니다. 실제 트래픽 리비전으로 설정을 맞춘 뒤 다시 실행하세요: ` +
+      `gcloud run services update-traffic ${target.service} --project=${target.project} --region=${target.region} --to-revisions=${serving}=100`,
+  );
+}
+
+/**
  * 지정 SHA 이미지를 운영 Cloud Run에 배포한다. 이미지는 workflow가 `<저장소>:<SHA>`로 먼저 올려 둔다.
  * 1. 태그가 가리키는 이미지 digest를 확인해 digest로 고정한다(태그가 나중에 바뀌어도 같은 이미지).
- * 2. 지금 트래픽을 받는 리비전을 기억해 둔다(되돌릴 곳).
- * 3. 새 리비전을 트래픽 없이 배포한다. 서비스의 시작 검사(`/health`, Firestore 한 건 읽기)를 통과해야
- *    Ready가 되고, 실패하면 배포 명령이 실패해 트래픽은 이전 리비전에 그대로 있다. GREENHUB_COMMIT_SHA는
- *    이 리비전에만 넣고, 다른 설정(대수·CPU 상시·비밀값·서비스 계정·네트워크)은 서비스 설정을 이어받는다.
+ * 2. 지금 트래픽을 받는 리비전을 기억해 둔다(되돌릴 곳). 트래픽 설정이 실제 트래픽과 다른 리비전을
+ *    가리키면(앞선 전환 실패) 배포하지 않는다(`assertTrafficSettled`).
+ * 3. 새 리비전을 트래픽 없이 배포한다. GREENHUB_COMMIT_SHA는 이 리비전에만 넣고, 다른 설정(대수·CPU 상시·
+ *    비밀값·서비스 계정·네트워크)은 서비스 설정을 이어받는다. 트래픽이 없는 리비전은 컨테이너를 띄우지 않고
+ *    Ready가 될 수 있다(2026-12-05 예비 서버: 기동을 거부하는 설정의 리비전도 Ready였다). 그래서 시작
+ *    실패는 4의 트래픽 전환 때 처음 드러날 수 있다.
  * 4. 새 리비전의 Ready 조건이 정해질 때까지 기다린 뒤(True면 계속, False면 실패) 트래픽 100%를 옮긴다.
+ *    전환이 실패하면 이전 리비전으로 되돌린다. 되돌리지 않으면 트래픽 설정이 실패한 리비전에 묶여 뒤의
+ *    배포가 모두 실패한다.
  * 5. 공개 주소의 `/health` commit이 SHA가 될 때까지 기다린다. 끝내 아니면 이전 리비전으로 되돌린다.
  * 새 리비전을 태그 주소로 먼저 확인하지 않는 것은, 전환 뒤 run.app 직접 접속을 막으면(부하분산기만 허용)
  * 태그 주소에 닿을 수 없기 때문이다.
@@ -306,6 +349,7 @@ export async function deployCloudRun({
   const before = await describeCloudRunService(gcloud, target);
   const previous =
     (before?.status?.traffic ?? []).find((entry) => entry?.percent === 100)?.revisionName ?? null;
+  assertTrafficSettled(before, target);
 
   await gcloud([
     'run',
@@ -334,7 +378,11 @@ export async function deployCloudRun({
     intervalMs,
   });
 
-  await routeAllTraffic(gcloud, target, revision);
+  try {
+    await routeAllTraffic(gcloud, target, revision);
+  } catch (error) {
+    throw await rollbackTraffic(gcloud, target, previous, error);
+  }
   try {
     await waitHealthCommit({
       sha,
@@ -345,11 +393,7 @@ export async function deployCloudRun({
       intervalMs,
     });
   } catch (error) {
-    if (!previous) throw error;
-    await routeAllTraffic(gcloud, target, previous);
-    throw new Error(
-      `${error instanceof Error ? error.message : String(error)} 트래픽을 이전 리비전 ${previous}(으)로 되돌렸습니다.`,
-    );
+    throw await rollbackTraffic(gcloud, target, previous, error);
   }
   return { service: target.service, revision, previous, image };
 }

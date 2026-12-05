@@ -476,15 +476,15 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
   3. 필수 검사를 확인한다(`CI-REQUIRED-CHECK`).
 
 ### KAKAO-APP-ID-REQUIRED
-- [ ] **2026-12-02 사용자 결정(Q4, 추천안대로)**: 운영에서 `KAKAO_APP_ID`를 필수로 한다(PR #916, 2026-11-28 야간 감사 AUTH-1). 값이 없으면 다른 카카오 앱에서 발급된 토큰으로 기존 계정에 로그인될 수 있다.
+- [x] **2026-12-02 사용자 결정(Q4, 추천안대로)**: 운영에서 `KAKAO_APP_ID`를 필수로 한다(PR #916, 2026-11-28 야간 감사 AUTH-1). 값이 없으면 다른 카카오 앱에서 발급된 토큰으로 기존 계정에 로그인될 수 있다.
   - 2026-12-04 사용자가 Railway 운영 API에 카카오 콘솔 앱 ID를 넣었고, 소비자·판매자·기사 카카오 로그인을 확인했다(2026-12-05 보고). 2026-12-05 `prod-20261205-218e6f2f`부터 #916이 운영에 나갔다(Railway 정상, 배포 run `47496336534`).
   - **Cloud Run 예비 서버(2026-12-06 해소)**: #916 첫 배포의 리비전 `greenhub-api-00051-qwq`가 `운영 필수 구성이 누락되었습니다: KAKAO_APP_ID`로 종료했다(사용자 Cloud Shell로 Cloud Run 로그 확인). 트래픽 전환이 실패하며 서비스 트래픽 설정이 `00051-qwq` 100%로 남아, 뒤의 배포 네 번(`297ab42`·`f557787`·`77bbf40`·`4b1f8e4`)도 새 리비전은 만들었지만 모두 "`00051-qwq` 준비 안 됨"으로 실패했다. 사용자가 Cloud Run에 같은 값을 넣고(`00056-6jf`) 트래픽을 그 리비전으로 옮겼다. 예비 서버 `/health` commit `4b1f8e45`(운영 `prod-20261206-4b1f8e45`와 같음)를 확인했다. 배포 스크립트 쪽 원인은 `CLOUD-RUN-TRAFFIC-ROLLBACK`.
-  - 남은 일: 저장소 owner가 `Prod config check`를 실행해 `kakao_app_id_set`을 확인한다.
+  - 2026-12-06 `Prod config check`(run `47539424400`)에서 `kakao_app_id_set`을 포함한 설정 점검 15개가 모두 PASS였다. 완료.
 
 ### CLOUD-RUN-TRAFFIC-ROLLBACK
-- [ ] **2026-12-06 확인(사용자 Cloud Shell 리비전 목록·로그)**: `scripts/release/production-deploy.mjs`의 `deployCloudRun`은 트래픽 전환(`routeAllTraffic`)이 실패하면 이전 리비전으로 되돌리지 않는다(되돌림은 `/health` 확인 실패만 감싼다). 그래서 서비스 트래픽 설정이 실패한 리비전에 묶이고, 이후 `gcloud run deploy`가 매번 그 리비전 때문에 실패한다(`KAKAO-APP-ID-REQUIRED`의 예비 서버 사례). 실제 트래픽은 이전 리비전에 남아 서비스는 끊기지 않았다.
+- [x] **2026-12-06 확인(사용자 Cloud Shell 리비전 목록·로그)**: `scripts/release/production-deploy.mjs`의 `deployCloudRun`은 트래픽 전환(`routeAllTraffic`)이 실패하면 이전 리비전으로 되돌리지 않는다(되돌림은 `/health` 확인 실패만 감싼다). 그래서 서비스 트래픽 설정이 실패한 리비전에 묶이고, 이후 `gcloud run deploy`가 매번 그 리비전 때문에 실패한다(`KAKAO-APP-ID-REQUIRED`의 예비 서버 사례). 실제 트래픽은 이전 리비전에 남아 서비스는 끊기지 않았다.
   - 함수 설명의 "`--no-traffic` 새 리비전은 시작 검사를 통과해야 Ready" 전제도 이 서비스 설정에서는 맞지 않는다. 값 없이 만든 `00052`~`00055`가 컨테이너 로그 없이 Ready였고, `00051`은 트래픽을 받을 때 처음 떠서 실패했다.
-  - 고칠 방향(미착수): 트래픽 전환 실패 때도 `previous`로 되돌리고, 배포 전 서비스 트래픽 설정이 Ready가 아닌 리비전을 가리키면 먼저 알린다. `api_platform=cloudrun` 전환 뒤에는 운영 배포 경로가 되므로 그 전에 고친다.
+  - 2026-12-06 수정: 트래픽 전환이 실패하면 이전 리비전으로 되돌리고(되돌리기마저 실패하면 직접 확인하라고 알림), 배포 전 트래픽 설정이 실제 트래픽과 다른 리비전을 가리키면 배포하지 않고 맞출 명령을 알린다(`assertTrafficSettled`). 함수 설명의 Ready 전제도 고쳤다. 증거: `scripts/release/production-deploy.spec.mjs`.
 
 ### DRIVER-PREASSIGN-PII
 - [ ] **2026-12-02 사용자 결정(Q6, 추천안대로)**: 배정 전 주문은 기사에게 받는 분 이름·상세 주소를 숨기고 동 단위 지역과 반올림 좌표만 보인다(PR #919, 2026-11-28 야간 감사 AUTHZ-6).
