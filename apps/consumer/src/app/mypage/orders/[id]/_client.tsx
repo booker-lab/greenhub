@@ -66,7 +66,7 @@ import {
   ORDER_DEFECT_NOTICE_BODY,
   ORDER_DEFECT_NOTICE_TITLE,
 } from '@/lib/order-support';
-import { paymentFailureMessage } from '@/lib/payment-failure-message';
+import { isPaymentWindowFailure, paymentFailureMessage } from '@/lib/payment-failure-message';
 import { PAYMENT_METHOD_OPTIONS } from '@/lib/payment-method-options';
 import { PUBLIC_BUSINESS_INFO } from '@/lib/publicBusinessInfo';
 import {
@@ -577,7 +577,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         ...buildPortonePayMethodRequest(configuration.paymentMethod, { name: session.user.name }),
         ...(redirectUrl ? { redirectUrl } : {}),
       });
-      if (result && 'code' in result) {
+      if (isPaymentWindowFailure(result)) {
         // PG 원문 코드·메시지는 쓰지 않고 고객 문구로 바꾼다. 주문은 결제 대기로 남아 다시 이어서 결제할 수 있다.
         setResumeMessage(paymentFailureMessage(result));
         return;
@@ -683,7 +683,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
           }),
           ...(redirectUrl ? { redirectUrl } : {}),
         });
-        if (result && 'code' in result) {
+        if (isPaymentWindowFailure(result)) {
           // PG 원문 코드·메시지는 화면에 쓰지 않고 고객 문구로 바꾼다.
           throw {
             kind: 'rejected',

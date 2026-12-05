@@ -435,6 +435,14 @@ interface SavedAddress {
 
 따라서 custom token 발급 시점의 claims는 JWT payload가 아니라 authoritative user 상태를 따른다. 이미 발급된 Firebase ID token은 만료(최대 1시간)까지 남으며, logout·refresh 재사용 감지 때 Firebase refresh token이 폐기된다(§6).
 
+다만 Firestore·Storage Rules는 `users/{uid}.sessionsRevokedAt`(§6, 모든 세션을 끊는 로그아웃·재사용 감지·관리자 정지가 기록)보다 먼저 로그인한 ID token을 만료 전이어도 거부한다(`firestore.rules`·`storage.rules`의 `sessionNotRevoked`, 2026-12-06 RULES-5).
+- 비교 대상은 토큰의 `auth_time`(초)이다. ID token을 갱신해도 로그인 시각은 그대로라, 폐기 전에 로그인한 세션은 갱신 토큰으로도 통과하지 못한다.
+- 같은 초에 새로 로그인한 토큰은 통과한다(`auth_time * 1000 >= sessionsRevokedAt`, API `JwtStrategy`의 `iat` 비교와 같은 기준).
+- 형식을 알 수 없는 기록이나 `auth_time` 없는 토큰은 거부한다.
+- 세 앱은 로그인·access token 교체마다 새 custom token으로 다시 로그인하므로, 폐기 뒤 다시 로그인한 사용자는 새 `auth_time`을 받는다.
+- 한 기기만 끊는 `sid` 로그아웃은 `sessionsRevokedAt`을 쓰지 않으므로, 그 기기의 Firebase ID token은 여전히 만료(최대 1시간)까지 남는다.
+- 직접 증거: `tests/firestore/firestore-rules.test.mjs`·`tests/storage/storage-rules.test.mjs`의 RULES-5 테스트.
+
 특히 Firestore Rules가 `role`/`storeId` claims를 데이터 접근의 근거로 사용하므로 auth claim lifecycle과 Rules authorization을 별개의 문제로 분리하지 않는다.
 
 이 endpoint의 존재 때문에 Firebase Rules를 공개 read/write로 완화하지 않는다. Firebase 접근 계약은 현재 Rules와 해당 frontend 사용처를 함께 확인한다.
@@ -496,6 +504,7 @@ interface SavedAddress {
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-06 | Firestore·Storage Rules가 `users.sessionsRevokedAt` 이전에 로그인한 Firebase ID token(`auth_time`)을 거부한다(RULES-5). 모든 세션을 끊는 로그아웃·재사용 감지·관리자 정지 뒤 남은 ID token의 직접 접근이 최대 1시간에서 즉시(다음 요청)로 줄어든다 |
 | 2026-12-05 | 이메일 `login`·`register`의 bcrypt 계산을 인스턴스당 동시 2개·대기 32개로 묶고, 대기 줄이 차면 `login`은 계정 조회 전에 429로 끝낸다. 공개 로그인을 여러 IP에서 동시에 두드리면 bcrypt가 libuv 스레드풀을 다 차지해 API 전체가 느려질 수 있었다(야간 감사 PERF-4) |
 | 2026-12-02 | `KAKAO_APP_ID`를 운영 필수로 바꾼다(운영 runtime 기동 거부 + 운영 `KakaoClient` 로그인 거부, `prod-config-check` `kakao_app_id_set`). 이전에는 운영에서도 값이 없으면 경고만 남기고 `app_id` 비교 없이 로그인했다(2026-12-02 사용자 결정, 야간 감사 AUTH-1) |
 | 2026-11-28 | 요청 한도의 클라이언트 IP 키를 IPv6 /64 단위로 묶는다. `ClientThrottlerGuard`가 getTracker를 덮어써 `@nestjs/throttler` 6.8의 기본 /64 묶음을 거치지 않아, IPv6 /64 하나로 요청마다 주소를 바꾸면 매번 새 버킷을 받을 수 있었다(야간 보안 감사 AUTHZ-2) |
