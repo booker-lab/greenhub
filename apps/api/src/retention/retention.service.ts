@@ -4,6 +4,7 @@ import { acquireJobLease, completeJobLease, seoulDailySlotKey } from '../common/
 import { FirestoreService } from '../firestore/firestore.service';
 import { StorageService } from '../firestore/storage.service';
 import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
+import { textField } from '../common/text-field';
 
 type RetentionPurpose = 'DELIVERY_PHOTO' | 'MARKETING_CONSENT' | 'LEGAL_ORDER' | 'LEGAL_DISPUTE';
 
@@ -476,8 +477,8 @@ export class RetentionService {
     );
 
     await this.issueWriter.createOrMergeIssue({
-      storeId: String(data['storeId'] ?? ''),
-      orderId: String(data['orderId'] ?? ''),
+      storeId: textField(data['storeId']),
+      orderId: textField(data['orderId']),
       type: 'RETENTION_DELETE_FAILED',
       severity: 'critical',
       title: '보관 객체 삭제 최종 실패',

@@ -8,6 +8,8 @@ describe('KakaoClient', () => {
   let warnSpy: jest.SpiedFunction<Logger['warn']>;
   const response = (ok: boolean, body: unknown) =>
     ({ ok, json: () => Promise.resolve(body) }) as Response;
+  // KakaoClient는 fetch에 주소를 문자열로 넘긴다.
+  const requestUrl = (input: Parameters<typeof fetch>[0]) => (typeof input === 'string' ? input : '');
 
   const makeClient = (values: Record<string, string> = {}) =>
     new KakaoClient({
@@ -25,7 +27,7 @@ describe('KakaoClient', () => {
   // /v2/user/me와 /v1/user/access_token_info를 URL로 구분해 응답한다.
   const mockKakao = (tokenInfo: unknown, user: unknown = userBody) =>
     fetchSpy.mockImplementation(async (input) =>
-      String(input).includes('/v1/user/access_token_info')
+      requestUrl(input).includes('/v1/user/access_token_info')
         ? response(true, tokenInfo)
         : response(true, user),
     );
@@ -140,7 +142,7 @@ describe('KakaoClient', () => {
 
     it('토큰 정보 조회가 실패하면 거부한다', async () => {
       fetchSpy.mockImplementation(async (input) =>
-        String(input).includes('/v1/user/access_token_info')
+        requestUrl(input).includes('/v1/user/access_token_info')
           ? response(false, {})
           : response(true, userBody),
       );
@@ -201,7 +203,7 @@ describe('KakaoClient', () => {
       expect(url).toBe('https://kapi.kakao.com/v1/user/unlink');
       expect(init).toMatchObject({ method: 'POST', signal: expect.any(AbortSignal) });
       expect((init?.headers as Record<string, string>).Authorization).toBe('KakaoAK admin-key');
-      expect(String(init?.body)).toBe('target_id_type=user_id&target_id=12345');
+      expect(init?.body).toBe('target_id_type=user_id&target_id=12345');
     });
 
     it('키가 없으면 호출하지 않고 not_configured를 돌려준다', async () => {

@@ -14,6 +14,7 @@ import { OrderChargePaymentService } from './order-charge-payment.service';
 import { PaymentFinalizationService } from './payment-finalization.service';
 import { PaymentRefundService } from './payment-refund.service';
 import { PortoneClient, PortoneError } from './portone.client';
+import { textField } from '../common/text-field';
 
 const REFUNDABLE_STATUSES = ['ACCEPTED', 'RECRUITING', 'CONFIRMED', 'PREPARING'];
 
@@ -472,10 +473,10 @@ export class PaymentsService {
     try {
       const outcome = await this.finalization.finalizePaidOrder(orderId, paymentData);
       this.logger.warn(
-        `[LatePaymentScheduler] 취소 뒤 결제 확인 orderId=${orderId} reason=${String(
+        `[LatePaymentScheduler] 취소 뒤 결제 확인 orderId=${orderId} reason=${textField(
           (outcome as { reason?: unknown })?.reason ??
-            (outcome as { status?: unknown })?.status ??
-            '-',
+            (outcome as { status?: unknown })?.status,
+          '-',
         )}`,
       );
       return 'finalized';
@@ -561,7 +562,7 @@ export class PaymentsService {
       { keepClosed: true },
     );
     this.logger.warn(
-      `[PaymentsWebhook] 결제사 되돌림 감지 orderId=${orderId} event=${dto.type} orderStatus=${orderStatus} providerStatus=${providerStatus} settlementStatus=${String(settlementStatus)}`,
+      `[PaymentsWebhook] 결제사 되돌림 감지 orderId=${orderId} event=${dto.type} orderStatus=${orderStatus} providerStatus=${providerStatus} settlementStatus=${textField(settlementStatus, 'null')}`,
     );
     return { ok: true, reason: 'provider_reversal_recorded' };
   }

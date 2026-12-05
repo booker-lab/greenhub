@@ -37,6 +37,7 @@ import {
   projectSellerOrder,
   SELLER_PHONE_SEARCH_MIN_DIGITS,
 } from './seller-order-read-model';
+import { textField } from '../common/text-field';
 
 type OrderRequester = Pick<JwtPayload, 'sub' | 'role'>;
 type OrderRequesterInput = OrderRequester | string;
@@ -136,8 +137,8 @@ export class OrdersQueryService {
                 .filter((option: Record<string, unknown>) => option && option['choiceLabel'])
                 .map((option: Record<string, unknown>) =>
                   option['groupName']
-                    ? `${String(option['groupName'])}: ${String(option['choiceLabel'])}`
-                    : String(option['choiceLabel']),
+                    ? `${textField(option['groupName'])}: ${textField(option['choiceLabel'])}`
+                    : textField(option['choiceLabel']),
                 )
             : [],
         })),
