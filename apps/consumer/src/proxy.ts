@@ -5,6 +5,8 @@ import { buildContentSecurityPolicy, createCspNonce } from '@/lib/content-securi
 // 요청마다 nonce를 만들어 요청 헤더로 넘긴다. Next는 요청의 CSP 헤더에서 nonce를 읽어
 // 자기 스크립트에 붙인다(동적 렌더링 화면만 가능하다).
 // 응답에는 같은 정책을 Report-Only로만 보낸다(차단하지 않고 /api/csp-report로 보고만 받는다).
+// Vercel은 응답 헤더를 렌더링 함수의 요청 헤더에도 덮어쓰므로, 이 경로들의 응답에는 강제 Content-Security-Policy를
+// 달지 않는다(next.config BASE_CSP_HEADER_SOURCE가 이 경로들을 뺀다). 달면 nonce 정책이 가려진다.
 function continueWithCsp(request: NextRequest): NextResponse {
   const nonce = createCspNonce();
   const policy = buildContentSecurityPolicy({
