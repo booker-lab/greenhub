@@ -12,6 +12,9 @@ const PRODUCTION_REQUIRED_KEYS = [
   'PORTONE_WEBHOOK_SECRET',
   'FIREBASE_PROJECT_ID',
   'FIREBASE_STORAGE_BUCKET',
+  // 카카오 토큰이 우리 앱에서 발급됐는지 확인하는 기준. 없으면 다른 카카오 앱에서 받은 토큰으로
+  // 기존 계정에 로그인될 수 있어 운영에서는 필수다(2026-12-02 사용자 결정, 야간 감사 AUTH-1).
+  'KAKAO_APP_ID',
 ] as const;
 
 const PRODUCTION_SECRET_KEYS = [
