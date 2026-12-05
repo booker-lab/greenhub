@@ -105,6 +105,24 @@ const QUERY_CONTRACTS: QueryContract[] = [
     ],
   },
   {
+    id: 'late-payment-cancelled-orders-by-updated-at',
+    sourceFile: 'apps/api/src/payments/payments.service.ts',
+    sourcePatterns: [
+      'private async runReconcileCancelledOrderPayments()',
+      ".collection('orders')",
+      ".where('status', '==', 'CANCELLED')",
+      ".where('cancelReason', 'in',",
+      ".where('updatedAt', '>='",
+    ],
+    collectionGroup: 'orders',
+    queryScope: 'COLLECTION',
+    fields: [
+      { fieldPath: 'status', order: 'ASCENDING' },
+      { fieldPath: 'cancelReason', order: 'ASCENDING' },
+      { fieldPath: 'updatedAt', order: 'ASCENDING' },
+    ],
+  },
+  {
     id: 'pending-order-charges-by-created-at',
     sourceFile: 'apps/api/src/payments/order-charge-payment.service.ts',
     sourcePatterns: [

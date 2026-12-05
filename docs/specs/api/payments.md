@@ -227,6 +227,16 @@ legacy 비택배 주문은 취소 시 daily cap을 반환하고, `schemaVersion:
 
 따라서 “timeout 뒤 webhook은 무조건 무시” 또는 “timeout 주문은 무조건 삭제”는 잘못된 구현 가정이다.
 
+### 웹훅 밖 늦은 결제 수렴(`reconcileCancelledOrderPayments`)
+
+위 늦은 결제 처리는 결제 완료 웹훅이나 손님 결제 확인 요청이 와야 시작된다. 주문이 `timeout`(15분 수렴)이나 `payment_failed`(결제 실패 웹훅)로 먼저 취소된 뒤 결제가 늦게 완료되고 웹훅까지 빠지면, 손님 돈은 빠져나갔는데 주문은 취소된 채 남는다(2026-11-28 야간 감사 MONEY-2). `PaymentsService.reconcileCancelledOrderPayments()`가 10분마다(`@Cron`, Cloud Run에서는 Cloud Scheduler 작업 `payments-reconcile-cancelled-orders`) 이 주문을 PortOne에 다시 묻는다.
+
+- 대상: `status == 'CANCELLED'`, `cancelReason`이 `timeout`·`payment_failed`, `updatedAt`이 72시간 안인 주문(`orders` `status`·`cancelReason`·`updatedAt` 복합 인덱스). `latePaymentRefundedAt`·`finalizationRefund`·`cancellation`이 있는 주문은 그 경로가 소유하므로 보지 않는다.
+- 주문별 조회 간격 하한 30분. 대상 확인과 조회 시각(`orders/{orderId}.latePaymentCheckedAtMs`, epoch ms) 기록을 한 트랜잭션에서 해 여러 서버·겹친 실행에서도 지킨다. `status`·`cancelReason`·`updatedAt`은 바꾸지 않는다.
+- 실행당 최대 50건(조회한 적 없는 주문부터), PortOne 동시 4건, 같은 프로세스에서 이전 실행이 끝나기 전의 다음 실행은 건너뛴다.
+- PortOne이 `PAID`면 웹훅과 같은 `finalizePaidOrder()`로 넘긴다. 확정 로직을 따로 두지 않는다. 그래서 `timeout`은 위 늦은 결제 처리(한도 재확보 → 확정, 실패 → 환불)를, `payment_failed`는 취소 주문 결제 환불(`cancelled_paid_refunded`)을 그대로 따른다. 웹훅과 겹쳐도 finalize 트랜잭션의 상태 확인으로 한 번만 반영된다.
+- `PAID`가 아니거나 `404`(`PAYMENT_NOT_FOUND`, E2E 가짜 PortOne의 `E2E_PAYMENT_OUT_OF_SCOPE`)면 아무것도 바꾸지 않는다. 그 밖의 조회 오류·시간 초과·확정 오류는 상태를 바꾸지 않고 `[LatePaymentScheduler]` 로그(상태·유형만)를 남긴 뒤 다음 간격에 다시 본다.
+
 ## 9. 환불
 
 외부에 범용 환불 endpoint를 노출하지 않는다. 주문 취소·운영 예외 등 승인된 서버 흐름이 내부 환불 service를 호출한다.
@@ -514,6 +524,7 @@ export interface Payment {
 |---|---|
 | 2026-11-28 | 결제 확정의 취소 진행 판정에 `REFUND_FAILED`를 더함(주문 쪽 정본 `isOrderCancellationInProgress()` 재사용) — 취소 후 환불이 실패한 주문에 같은 `PAID`가 다시 와도 `ACCEPTED`·접수 알림·`refundClaim` 삭제로 가지 않고 PortOne 재조회·같은 `providerKey`로 환불을 다시 시도. `PAID` 결제 기록은 환불 기록이 남은 결제 문서를 덮어쓰지 않고 중단 |
 | 2026-11-07 | 손님 재배송비 결제 확인 `POST /payments/orders/:orderId/redelivery-charge/check` 추가 — 주문 당사자만, 연결된 `PENDING` 청구만 PortOne 조회, 청구별 10초 간격 하한, `PAID`일 때만 기존 `finalizePaid()`로 확정하고 그 밖에는 변경 없음. 주문 상세가 PC 결제창 성공 직후 1번, 모바일 복귀 대기 중 6·20·45초에 요청 |
+| 2026-12-05 | 본 결제 웹훅 밖 늦은 결제 수렴 추가(§8) — 10분마다 72시간 안의 `timeout`·`payment_failed` 취소 주문을 PortOne에 조회해 `PAID`면 기존 `finalizePaidOrder()`로 넘김. 주문별 30분 간격, 실행당 50건·동시 4, `orders` `status`·`cancelReason`·`updatedAt` 인덱스, Cloud Scheduler 작업 `payments-reconcile-cancelled-orders` |
 | 2026-11-07 | 재배송비 웹훅 밖 수렴 추가 — 매분 15분 넘은 `PENDING` 청구를 PortOne에 조회해 `PAID`면 기존 `finalizePaid()`로 확정(필요 없는 결제는 기록 뒤 환불), 비`PAID`는 현재 보류에 필요하면 그대로 두고 다시 필요해질 수 없는 24시간 넘은 청구만 기존 `markFailed()`로 `FAILED`. 청구별 조회 간격 5분·1시간, 동시 4·실행당 50건, `orderCharges` `status`·`createdAt` 인덱스, Cloud Scheduler 작업 `payments-reconcile-pending-charges` |
 | 2026-11-06 | 손님 결제 확인 `POST /payments/orders/:orderId/check` 추가 — 주문 당사자만, `PENDING`일 때만 PortOne 조회, 주문별 10초 간격 하한, `PAID`일 때만 기존 `finalizePaidOrder()`로 확정하고 그 밖에는 변경·취소 없음. 결제 완료·주문 상세 화면이 `PENDING` 6·20·45초 뒤 요청 |
 | 2026-10-21 | 본 결제 환불에 `verifyProviderFirst` 선택(첫 요청 전 PortOne 재조회) 추가 — 배송 후 환불이 콘솔 수동 환불과 중복되지 않게 함 |
