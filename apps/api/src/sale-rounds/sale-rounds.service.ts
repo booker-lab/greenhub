@@ -21,6 +21,7 @@ import {
 } from './sale-round-state.contract';
 import { SaleRoundStateService } from './sale-round-state.service';
 import { isArchivedStore } from '../stores/store-availability';
+import { textField } from '../common/text-field';
 
 type RoundWithItems = SaleRound & { items: SaleRoundItem[] };
 
@@ -767,7 +768,10 @@ export class SaleRoundsService {
       return (value as { toDate: () => Date }).toDate().toISOString();
     }
     const date = new Date(value as string | number);
-    return Number.isNaN(date.getTime()) ? String(value) : date.toISOString();
+    if (!Number.isNaN(date.getTime())) return date.toISOString();
+    // 날짜로 읽을 수 없는 값이다. 원시값은 그대로 문자열로, 객체는 '[object Object]' 대신 고정 표시로 돌려준다.
+    // 어느 쪽이든 dateMillis는 NaN이 되어, 읽을 수 없는 시각이 0(가장 이른 시각)으로 취급되지 않는다.
+    return textField(value, 'invalid-date');
   }
   private dateMillis(value: unknown) {
     const normalized = this.toIsoOrNull(value);

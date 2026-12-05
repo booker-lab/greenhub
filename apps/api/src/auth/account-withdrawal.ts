@@ -3,6 +3,7 @@ import {
   isOrderCancellationInProgress,
 } from '../orders/order-cancellation-state';
 import { isCurrentRedeliveryPaymentRequired } from '../orders/redelivery-resume-gate';
+import { textField } from '../common/text-field';
 
 // 소비자 회원 탈퇴(`DELETE /auth/me`)의 판정 규칙. 서비스 코드와 테스트가 같은 목록을 쓴다.
 
@@ -57,7 +58,7 @@ export function isActiveCheckoutReservation(
   nowMillis: number,
 ): boolean {
   if (reservation['status'] !== 'HELD') return false;
-  const expiresAt = new Date(String(reservation['expiresAt'] ?? '')).getTime();
+  const expiresAt = new Date(textField(reservation['expiresAt'])).getTime();
   return !Number.isFinite(expiresAt) || expiresAt > nowMillis;
 }
 
