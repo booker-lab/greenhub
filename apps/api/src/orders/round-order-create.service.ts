@@ -26,6 +26,19 @@ import {
 } from './_lib/round-order-extras';
 import { assertStoreAcceptsOrders } from '../stores/store-availability';
 
+/**
+ * 같은 결제 시도 ID 재요청이 기존 주문을 더는 이어 쓸 수 없을 때의 409 코드(C-02, 2026-12-05).
+ *
+ * 앱은 결제창을 닫거나 취소해도 주문 내용이 같으면 같은 결제 시도 ID를 다시 보낸다(예약이 시도마다
+ * 쌓이지 않게). 기존 주문이 결제 대기(PENDING)이고 예약이 HELD·만료 전일 때만 그 주문을 돌려준다.
+ * 이미 취소·만료됐거나 결제가 끝난 주문을 돌려주면 그 주문에 결제가 승인돼 자동 환불되거나 같은 결제를
+ * 다시 시도하게 되므로, 이 코드로 거절하고 앱이 새 결제 시도 ID로 한 번 다시 주문한다.
+ * 소비자 앱 `apps/consumer/src/lib/checkout-attempt.ts`가 같은 문자열을 쓴다.
+ */
+export const CHECKOUT_ATTEMPT_ENDED_CODE = 'CHECKOUT_ATTEMPT_ENDED';
+export const CHECKOUT_ATTEMPT_ENDED_MESSAGE =
+  '이전 결제 시도가 끝나 새로 주문해야 합니다. 다시 결제해 주세요.';
+
 @Injectable()
 export class RoundOrderCreateService {
   constructor(
@@ -69,6 +82,7 @@ export class RoundOrderCreateService {
         if (existing['clientOrderPayloadHash'] !== payloadHash) {
           throw new ConflictException('같은 결제 시도 ID에 다른 주문 내용이 요청되었습니다.');
         }
+        await this.assertCheckoutAttemptReusable(tx, existing);
         result = this.response(existing);
         return;
       }
@@ -177,6 +191,36 @@ export class RoundOrderCreateService {
     });
 
     return result!;
+  }
+
+  /**
+   * 기존 주문을 이어 쓸 수 있는지 확인한다(C-02). 결제 대기 주문이고 예약이 HELD·만료 전이어야 한다.
+   * 읽기만 하므로 트랜잭션의 읽기 단계에서 부른다.
+   */
+  private async assertCheckoutAttemptReusable(tx: any, existing: Record<string, any>) {
+    const reservationId = existing['reservationId'];
+    let reusable = existing['status'] === 'PENDING' && typeof reservationId === 'string';
+    if (reusable) {
+      const reservationSnap = await tx.get(
+        this.firestore.doc(`checkoutReservations/${reservationId}`),
+      );
+      const reservation = reservationSnap.exists
+        ? (reservationSnap.data() as Record<string, any>)
+        : null;
+      const expiresAtMillis = Date.parse(String(reservation?.['expiresAt'] ?? ''));
+      reusable =
+        reservation?.['status'] === 'HELD' &&
+        Number.isFinite(expiresAtMillis) &&
+        expiresAtMillis > this.toDate(this.firestore.Timestamp.now()).getTime();
+    }
+    if (!reusable) {
+      throw new ConflictException({
+        statusCode: 409,
+        message: CHECKOUT_ATTEMPT_ENDED_MESSAGE,
+        error: 'Conflict',
+        code: CHECKOUT_ATTEMPT_ENDED_CODE,
+      });
+    }
   }
 
   private isGiftEnabled(): boolean {
