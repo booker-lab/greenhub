@@ -477,15 +477,14 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 
 ### KAKAO-APP-ID-REQUIRED
 - [ ] **2026-12-02 사용자 결정(Q4, 추천안대로)**: 운영에서 `KAKAO_APP_ID`를 필수로 한다(PR #916, 2026-11-28 야간 감사 AUTH-1). 값이 없으면 다른 카카오 앱에서 발급된 토큰으로 기존 계정에 로그인될 수 있다.
-  - 2026-12-02에는 Railway 운영에 값이 없어 #916을 그 배포에서 뺐다.
-  - **2026-12-04 사용자가 Railway 운영 API에 카카오 콘솔 앱 ID를 넣었고, 재배포 뒤 소비자·판매자·기사 카카오 로그인을 확인했다(2026-12-05 보고).** 이제 운영은 토큰을 발급한 앱을 비교한다.
-  - #916을 병합했다. 운영 반영은 다음 릴리스 묶음에서 한다(원격 E2E 1회 원칙).
-    - 그 전에 Railway 변수를 바꾸면 `main` HEAD 재배포로 #916이 E2E 없이 함께 나간다(memory `다음 작업` 2번). 값이 있어 기동은 막히지 않는다.
-  - 남은 일
-    - **다음 운영 배포 전에** Cloud Run 예비 서버 `greenhub-api`에도 같은 값을 넣는다. #916이 든 SHA는 값 없는 운영 runtime 기동을 거부하므로, 넣지 않으면 운영 배포의 Cloud Run 예비 배포 단계가 실패한다(`continue-on-error`라 Railway 배포는 계속되지만 예비 서버는 이전 SHA에 남는다).
-    - 다음 운영 배포 뒤 `Prod config check`의 `kakao_app_id_set`을 확인한다.
-  - **2026-12-05 `prod-20261205-218e6f2f`로 #916을 운영에 반영했다.** Railway 운영 API는 정상이다(`/health` `218e6f2f`, 배포 뒤 smoke 통과, 배포 run `47496336534`). Cloud Run 예비 서버는 새 revision `greenhub-api-00051-qwq`가 startup probe에서 실패해 이전 revision에 남았다(`continue-on-error`). `KAKAO_APP_ID`가 없어 기동을 거부한 것으로 본다(Cloud Run 로그는 확인 못 함). 2026-12-05 사용자 결정("추천안대로"): 사용자가 다음 운영 배포 전에 Cloud Run `greenhub-api`에 Railway와 같은 값을 넣는다. 넣고 나면 다음 배포가 예비 서버도 새 SHA로 맞춘다.
-  - **2026-12-05 원인 확인(배포 기록·코드 대조, Cloud Run 로그는 GCP 인증이 없어 보지 못함)**: 예비 서버는 `99d31cf`(리비전 00050)까지 정상이고, #916이 든 `218e6f2`부터 `297ab42`·`f557787` 세 배포 모두 시작 검사에서 실패했다. 그 사이 기동 설정 변경은 `PRODUCTION_REQUIRED_KEYS`에 `KAKAO_APP_ID`를 더한 것뿐이고(`NODE_ENV=production`이면 누락 시 기동 거부), 배포 workflow는 Cloud Run에 `GREENHUB_COMMIT_SHA`만 넣는다. 사용자 작업(2026-12-05 결정 "추천안대로"): `gcloud run services update greenhub-api --project=green-e4fe3 --region=asia-northeast3 --update-env-vars=KAKAO_APP_ID=<앱 ID>`로 넣고 다음 운영 배포로 예비 서버를 맞춘다. 같은 날 배포 workflow에 예비 서버 실패 알림 단계(경고·요약·Release 결과·텔레그램)를 더했다.
+  - 2026-12-04 사용자가 Railway 운영 API에 카카오 콘솔 앱 ID를 넣었고, 소비자·판매자·기사 카카오 로그인을 확인했다(2026-12-05 보고). 2026-12-05 `prod-20261205-218e6f2f`부터 #916이 운영에 나갔다(Railway 정상, 배포 run `47496336534`).
+  - **Cloud Run 예비 서버(2026-12-06 해소)**: #916 첫 배포의 리비전 `greenhub-api-00051-qwq`가 `운영 필수 구성이 누락되었습니다: KAKAO_APP_ID`로 종료했다(사용자 Cloud Shell로 Cloud Run 로그 확인). 트래픽 전환이 실패하며 서비스 트래픽 설정이 `00051-qwq` 100%로 남아, 뒤의 배포 네 번(`297ab42`·`f557787`·`77bbf40`·`4b1f8e4`)도 새 리비전은 만들었지만 모두 "`00051-qwq` 준비 안 됨"으로 실패했다. 사용자가 Cloud Run에 같은 값을 넣고(`00056-6jf`) 트래픽을 그 리비전으로 옮겼다. 예비 서버 `/health` commit `4b1f8e45`(운영 `prod-20261206-4b1f8e45`와 같음)를 확인했다. 배포 스크립트 쪽 원인은 `CLOUD-RUN-TRAFFIC-ROLLBACK`.
+  - 남은 일: 저장소 owner가 `Prod config check`를 실행해 `kakao_app_id_set`을 확인한다.
+
+### CLOUD-RUN-TRAFFIC-ROLLBACK
+- [ ] **2026-12-06 확인(사용자 Cloud Shell 리비전 목록·로그)**: `scripts/release/production-deploy.mjs`의 `deployCloudRun`은 트래픽 전환(`routeAllTraffic`)이 실패하면 이전 리비전으로 되돌리지 않는다(되돌림은 `/health` 확인 실패만 감싼다). 그래서 서비스 트래픽 설정이 실패한 리비전에 묶이고, 이후 `gcloud run deploy`가 매번 그 리비전 때문에 실패한다(`KAKAO-APP-ID-REQUIRED`의 예비 서버 사례). 실제 트래픽은 이전 리비전에 남아 서비스는 끊기지 않았다.
+  - 함수 설명의 "`--no-traffic` 새 리비전은 시작 검사를 통과해야 Ready" 전제도 이 서비스 설정에서는 맞지 않는다. 값 없이 만든 `00052`~`00055`가 컨테이너 로그 없이 Ready였고, `00051`은 트래픽을 받을 때 처음 떠서 실패했다.
+  - 고칠 방향(미착수): 트래픽 전환 실패 때도 `previous`로 되돌리고, 배포 전 서비스 트래픽 설정이 Ready가 아닌 리비전을 가리키면 먼저 알린다. `api_platform=cloudrun` 전환 뒤에는 운영 배포 경로가 되므로 그 전에 고친다.
 
 ### DRIVER-PREASSIGN-PII
 - [ ] **2026-12-02 사용자 결정(Q6, 추천안대로)**: 배정 전 주문은 기사에게 받는 분 이름·상세 주소를 숨기고 동 단위 지역과 반올림 좌표만 보인다(PR #919, 2026-11-28 야간 감사 AUTHZ-6).
