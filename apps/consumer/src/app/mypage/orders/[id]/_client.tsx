@@ -14,6 +14,7 @@ import { ConfirmDialog, type ConfirmDialogState } from '@/components/ConfirmDial
 import { LoadingButton } from '@/components/LoadingButton';
 import { useCart } from '@/hooks/useCart';
 import {
+  isDeliveryWatchStatus,
   ORDER_STATUS_POLL_INTERVAL_MS,
   ORDER_STATUS_POLL_MAX_MS,
   useOrderStatus,
@@ -30,6 +31,7 @@ import {
 import { deliveryHoldNotice, REDELIVERY_UNPAID_NOTICE } from '@/lib/order-delivery-hold-notice';
 import { orderCardHeadline, orderCardMethodLine } from '@/lib/order-card-line';
 import { formatOrderDeliveryDate } from '@/lib/order-delivery-date';
+import { orderDeliveryWatchNote } from '@/lib/order-delivery-watch';
 import {
   RESUME_PAYMENT_ENDED_MESSAGE,
   RESUME_PAYMENT_HINT,
@@ -311,8 +313,10 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         ? null
         : undefined;
   // 결제 확인 중(PENDING) 주문은 결제 완료 화면처럼 서버에 결제 확인을 요청한다.
-  const { order, loading, status, refetch } = useOrderStatus(orderId, accessToken, {
+  // 상품 준비·배송 중 주문은 화면을 열어 둔 동안 1분마다 다시 읽는다(빠진 기능 8순위).
+  const { order, loading, status, checkedAt, refetch } = useOrderStatus(orderId, accessToken, {
     checkPendingPayment: true,
+    watchDelivery: true,
   });
   const [cancelOutcome, setCancelOutcome] = useState<CommandOutcome>(IDLE_COMMAND_OUTCOME);
   // 문의하기의 주문번호 복사 결과 문구(빠진 기능 4순위).
@@ -1021,6 +1025,11 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const currentStep =
     detail.status === 'REVIEWED' ? steps.length : Math.max(0, steps.indexOf(detail.status));
   const paymentIsDone = detail.redeliveryPayment.paid;
+  const deliveryWatchNote = orderDeliveryWatchNote({
+    watching: isDeliveryWatchStatus(detail.status),
+    isStaleRead,
+    checkedAt,
+  });
   // 배송 보류 안내는 사유 코드별 고정 문구(C-28)로 보이고, 직접 적은 사유는 '담당자 메모'로 따로 보인다.
   const deliveryHoldCopy = detail.deliveryHold
     ? deliveryHoldNotice({
@@ -1547,7 +1556,19 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               {pendingPaymentGuide.timelineNotice}
             </p>
           ) : (
-            <DeliverySteps active={currentStep} labels={steps.map(orderTimelineStepLabel)} />
+            <>
+              <DeliverySteps active={currentStep} labels={steps.map(orderTimelineStepLabel)} />
+              {deliveryWatchNote && (
+                <p
+                  className="m-0 mt-3 text-sm"
+                  style={{ color: 'var(--color-text-secondary)' }}
+                  data-testid="order-delivery-watch"
+                  aria-live="polite"
+                >
+                  {deliveryWatchNote}
+                </p>
+              )}
+            </>
           )}
         </div>
       )}
