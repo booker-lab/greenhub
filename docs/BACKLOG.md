@@ -550,7 +550,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
   - #901 후속(미확인): Vercel 외부 발신이 IPv6 /64를 공유하면, 서버가 중계하는 경로(kakao-login·만료 토큰 `/auth/session`)의 IP 버킷이 한데 묶인다.
   - AUTHZ-3·PERF-1~3:
     - ~~익명 경로가 상한 없이 전체를 읽는다(공개 상품, 매장의 지난 회차 전부, 상품 후기 전부).~~ **2026-12-05 해결(사용자 결정 "추천안대로")**: 지난 회차는 최신 30개까지(`PUBLIC_PAST_ROUND_READ_LIMIT`), 상품 후기는 최신순 150개까지(`PUBLIC_REVIEW_READ_LIMIT`) 읽고 색인 2개를 더했다. 공개 상품 목록은 화면·sitemap이 전부를 써서 상한 대신 30초 응답 캐시로 바꿨다(`docs/specs/api/products.md` 공개 목록 응답 캐시).
-    - 공개 쓰기(상품 요청)에 정기 파기가 없다.
+    - ~~공개 쓰기(상품 요청)에 정기 파기가 없다.~~ **2026-12-06 해결**: 매일 03:00 보관 기한 정기 파기(`RetentionService.runScheduledPurge`)가 생성 180일 지난 `productRequests`를 450건씩 최대 20번 지운다(`PRODUCT_REQUEST_RETENTION_DAYS`). 판매자 화면은 최신 200개만 보이고 계절 상품이라 반년 지난 제안은 쓰지 않는다는 판단. 단일 필드 범위 조회라 새 복합 색인은 없다.
   - ~~PERF-4~~: 이메일 로그인이 bcrypt(cost 12)를 항상 수행해, IP 16개 정도면 libuv 스레드풀이 찬다. **2026-12-05 해결(사용자 결정 "추천안대로")**: bcrypt 계산을 인스턴스당 동시 2개·대기 32개로 묶고, 대기 줄이 차면 로그인은 계정 조회 전에 429로 끝낸다(`apps/api/src/auth/password-hash-gate.ts`, `docs/specs/api/auth.md` §7).
   - ~~PERF-5~~: 판매자 앱은 모든 화면에 Firebase Firestore·Auth SDK가 정적으로 실린다. **2026-12-05 해결(#939, 2026-12-06 운영 반영 `prod-20261206-4b1f8e45`)**: Firestore 구독·Storage 업로드 화면만 요청할 때 불러온다. 운영 빌드 측정(압축 전): 로그인·설정·회차 화면 약 1,168KB → 610KB.
   - ~~CI-3~~: 비밀값을 쓰는 job은 재실행하면 실행자 검사(gate)를 건너뛴다. **2026-12-05 해결(#939)**: 실행자 정책이 있는 workflow의 비밀값 job 18개에 job 수준 `if`(actor·triggering_actor)를 걸고 `scripts/secret-job-gate.spec.mjs`로 지킨다.

@@ -65,6 +65,12 @@ const STORAGE_DELETE_ATTEMPTS = 3;
 export const NOTIFICATION_RETENTION_DAYS = 90;
 /** 한 번의 정기 파기에서 지우는 알림 기록 상한. 남으면 다음 날 이어서 지운다. */
 const NOTIFICATION_PURGE_MAX_BATCHES = 20;
+/**
+ * 손님이 로그인 없이 남기는 찾는 상품 제안(`productRequests`, 상품 이름 60자만, 개인정보 없음) 보관 기간.
+ * 판매자 화면은 최신 200개만 보이고 계절 상품이라 반년 지난 제안은 쓰지 않는다. 공개 쓰기라 정리하지
+ * 않으면 끝없이 쌓이므로 생성 시각 기준으로 지운다(2026-11-28 야간 감사 AUTHZ-3·PERF 후속).
+ */
+export const PRODUCT_REQUEST_RETENTION_DAYS = 180;
 const SAFE_RECORD_ID_PATTERN = /^[A-Za-z0-9:_-]{1,160}$/;
 const SAFE_ERROR_TOKEN_PATTERN = /^[A-Za-z0-9_.-]{1,64}$/;
 const SAFE_ORDER_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
@@ -290,13 +296,24 @@ export class RetentionService {
    * 발송 중복 방지 기록(`notificationDeliveries`)은 전화·본문이 없어 지우지 않는다.
    */
   async purgeExpiredNotifications(input: { now: Date }): Promise<number> {
-    const cutoff = this.firestore.Timestamp.fromDate(
-      addUtcDays(input.now, -NOTIFICATION_RETENTION_DAYS),
-    );
+    return this.purgeByCreatedAt('notifications', NOTIFICATION_RETENTION_DAYS, input.now);
+  }
+
+  /**
+   * 생성된 지 180일이 지난 찾는 상품 제안을 지운다. 알림 기록과 같은 방식(450건씩 최대 20번)으로,
+   * 남은 것은 다음 정기 파기에서 이어서 지운다.
+   */
+  async purgeExpiredProductRequests(input: { now: Date }): Promise<number> {
+    return this.purgeByCreatedAt('productRequests', PRODUCT_REQUEST_RETENTION_DAYS, input.now);
+  }
+
+  /** `createdAt`이 보관 기간보다 오래된 문서를 450건씩 최대 20번 지운다(단일 필드 범위 조회라 복합 색인이 필요 없다). */
+  private async purgeByCreatedAt(collection: string, retentionDays: number, now: Date): Promise<number> {
+    const cutoff = this.firestore.Timestamp.fromDate(addUtcDays(now, -retentionDays));
     let deleted = 0;
     for (let round = 0; round < NOTIFICATION_PURGE_MAX_BATCHES; round += 1) {
       const query = this.firestore
-        .collection('notifications')
+        .collection(collection)
         .where('createdAt', '<=', cutoff) as unknown as NotificationPurgeQuery;
       const snapshot = await query.limit(RETENTION_BATCH_SIZE).get();
       if (snapshot.empty) break;
@@ -387,7 +404,8 @@ export class RetentionService {
     try {
       const records = await this.purgeExpiredRecords({ now });
       const notificationsDeletedCount = await this.purgeExpiredNotifications({ now });
-      const result = { ...records, notificationsDeletedCount };
+      const productRequestsDeletedCount = await this.purgeExpiredProductRequests({ now });
+      const result = { ...records, notificationsDeletedCount, productRequestsDeletedCount };
       // 무엇을 몇 건 지웠는지 남긴다(문서 내용·경로는 남기지 않는다).
       this.retentionLogger.log(`[RetentionScheduler] ${JSON.stringify(result)}`);
       await completeJobLease(this.firestore, acquired.lease, {
