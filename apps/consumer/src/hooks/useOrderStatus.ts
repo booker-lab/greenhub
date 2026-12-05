@@ -7,7 +7,8 @@ import { getApiBaseUrl } from '@/lib/api-base-url';
 // NOTE: Firebase SDK의 onSnapshot은 PWA Service Worker와 충돌하여 동작 불가.
 // Firestore REST API 대신 Railway API 폴링 방식으로 대체. 설계 결정: docs/CRITICAL_LOGIC.md [2026-03-27] 참조
 // 폴링은 결제 확인을 기다리는 PENDING 주문만 3초 간격으로 하고 2분이 지나면 멈춘다(IP당 API 요청 한도 보호).
-// 그 밖의 상태는 한 번 읽고 멈추며, 화면의 다시 확인(refetch)이 새로 읽고 2분 창을 다시 연다.
+// 그 밖의 상태는 한 번 읽고 멈추며(배송 진행 자동 확인을 켠 화면의 상품 준비·배송 중 주문은 아래 예외),
+// 화면의 다시 확인(refetch)이 새로 읽고 2분 창을 다시 연다.
 // 탭이 숨겨져 있으면 다음 확인을 미루고, 다시 보이면 바로 확인한 뒤 같은 2분 창 안에서 이어 간다.
 export const ORDER_STATUS_POLL_INTERVAL_MS = 3000;
 export const ORDER_STATUS_POLL_MAX_MS = 2 * 60 * 1000;
@@ -17,6 +18,13 @@ export const ORDER_STATUS_POLL_MAX_MS = 2 * 60 * 1000;
 // PortOne에 직접 물어 이미 결제됐으면 바로 확정한다. 한 폴링 창에서 최대 3번이고, 서로 10초 이상
 // 떨어져 서버의 주문별 조회 간격 하한(10초)에 걸리지 않는다.
 export const ORDER_PAYMENT_CHECK_AFTER_MS = [6_000, 20_000, 45_000] as const;
+
+// 배송 진행 자동 확인(watchDelivery, 소비자 감사 빠진 기능 8순위, 2026-12-05): 주문 상세를 열어 둔 채
+// 배송을 기다리면 새로고침해야 상태가 바뀌었다. 상품 준비·배송 중 주문은 탭이 보일 때 1분마다 다시 읽는다.
+// 요청 한도를 지키려고 한 번에 30분까지만 하고, 탭으로 돌아오거나 화면의 다시 확인을 누르면 30분을 새로 연다.
+export const ORDER_DELIVERY_WATCH_INTERVAL_MS = 60_000;
+export const ORDER_DELIVERY_WATCH_MAX_MS = 30 * 60_000;
+export const ORDER_DELIVERY_WATCH_STATUSES: readonly OrderStatus[] = ['PREPARING', 'DELIVERING'];
 
 /** 탭이 숨겨져 있으면 주문 상태 폴링을 쉰다(다시 보이면 바로 조회하고 이어 간다). */
 export function isDocumentHidden(
@@ -34,6 +42,19 @@ export function shouldPollOrderStatus(lastStatus: OrderStatus | null, elapsedMs:
     return false;
   }
   return lastStatus === null || lastStatus === 'PENDING';
+}
+
+/** 배송 진행 중이라 자동으로 다시 확인할 상태인지. */
+export function isDeliveryWatchStatus(lastStatus: OrderStatus | null): boolean {
+  return lastStatus !== null && ORDER_DELIVERY_WATCH_STATUSES.includes(lastStatus);
+}
+
+/** 배송 진행 자동 확인을 이어 갈지. elapsedMs는 이번 30분 창을 연 뒤 지난 시간이다. */
+export function shouldWatchDelivery(lastStatus: OrderStatus | null, elapsedMs: number): boolean {
+  if (!Number.isFinite(elapsedMs) || elapsedMs < 0 || elapsedMs >= ORDER_DELIVERY_WATCH_MAX_MS) {
+    return false;
+  }
+  return isDeliveryWatchStatus(lastStatus);
 }
 
 /** 결제 확인을 요청할 차례인지. checksMade는 이번 폴링 창에서 이미 보낸 결제 확인 수다. */
@@ -74,12 +95,16 @@ interface UseOrderStatusResult {
   status: OrderDetailReadStatus;
   /** PENDING 주문을 2분 동안 다시 확인했지만 아직 결제 확인 전이라 자동 확인을 멈췄다. */
   pollingExpired: boolean;
+  /** 마지막으로 주문을 읽은 시각(ms). 아직 못 읽었으면 null이다. */
+  checkedAt: number | null;
   refetch: () => Promise<Order | null | undefined>;
 }
 
 interface UseOrderStatusOptions {
   /** PENDING이 이어지면 서버에 결제 확인을 요청한다(결제 완료·주문 상세 화면). */
   checkPendingPayment?: boolean;
+  /** 상품 준비·배송 중이면 탭이 보일 때 1분마다 다시 읽는다(주문 상세 화면). */
+  watchDelivery?: boolean;
 }
 
 export function useOrderStatus(
@@ -88,11 +113,13 @@ export function useOrderStatus(
   options: UseOrderStatusOptions = {},
 ): UseOrderStatusResult {
   const checkPendingPayment = options.checkPendingPayment === true;
+  const watchDelivery = options.watchDelivery === true;
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<OrderDetailReadStatus>('loading');
   const [pollingExpired, setPollingExpired] = useState(false);
+  const [checkedAt, setCheckedAt] = useState<number | null>(null);
   const fetchOrderRef = useRef<(() => Promise<Order | null | undefined>) | null>(null);
   const refetch = useCallback(() => fetchOrderRef.current?.() ?? Promise.resolve(undefined), []);
 
@@ -120,6 +147,7 @@ export function useOrderStatus(
     let activeController: AbortController | null = null;
     let pollTimer: ReturnType<typeof setTimeout> | null = null;
     let pollStartedAt = Date.now();
+    let watchStartedAt = Date.now();
     let lastStatus: OrderStatus | null = null;
     // 숨김 탭이라 다음 확인을 미뤘다. 다시 보이면 바로 확인한다.
     let pollDeferredWhileHidden = false;
@@ -170,6 +198,14 @@ export function useOrderStatus(
           return;
         }
         pollTimer = setTimeout(() => void fetchOrder(), ORDER_STATUS_POLL_INTERVAL_MS);
+        return;
+      }
+      if (watchDelivery && shouldWatchDelivery(lastStatus, Date.now() - watchStartedAt)) {
+        if (isDocumentHidden()) {
+          pollDeferredWhileHidden = true;
+          return;
+        }
+        pollTimer = setTimeout(() => void fetchOrder(), ORDER_DELIVERY_WATCH_INTERVAL_MS);
         return;
       }
       if (lastStatus === 'PENDING') setPollingExpired(true);
@@ -224,6 +260,7 @@ export function useOrderStatus(
         setLoading(false);
         setError(null);
         setStatus('found');
+        setCheckedAt(Date.now());
         lastStatus = latestOrder.status;
         scheduleNextPoll();
         return latestOrder;
@@ -250,6 +287,7 @@ export function useOrderStatus(
     // 화면의 다시 확인: 바로 새로 읽고, 아직 PENDING이면 2분 동안 다시 자동 확인한다.
     function refetchOrder(): Promise<Order | null | undefined> {
       pollStartedAt = Date.now();
+      watchStartedAt = Date.now();
       paymentChecksMade = 0;
       setPollingExpired(false);
       return fetchOrder();
@@ -257,6 +295,7 @@ export function useOrderStatus(
 
     // 숨김 탭에서는 예약된 확인을 멈춘다. 다시 보이면 미뤄 둔 확인을 바로 하고 폴링을 이어 간다.
     // 폴링을 끝낸 주문(PENDING 아님·404·권한 오류·2분 경과)은 다시 보여도 새로 읽지 않는다.
+    // 배송 진행 자동 확인을 켠 화면은 상품 준비·배송 중 주문이면 다시 보일 때 바로 읽고 30분 창을 새로 연다.
     function handleVisibilityChange() {
       if (isDocumentHidden()) {
         if (!pollTimer) return;
@@ -264,7 +303,10 @@ export function useOrderStatus(
         pollDeferredWhileHidden = true;
         return;
       }
-      if (cancelled || !pollDeferredWhileHidden) return;
+      if (cancelled) return;
+      const resumeWatch = watchDelivery && isDeliveryWatchStatus(lastStatus);
+      if (!pollDeferredWhileHidden && !resumeWatch) return;
+      if (resumeWatch) watchStartedAt = Date.now();
       void fetchOrder();
     }
 
@@ -280,7 +322,7 @@ export function useOrderStatus(
       globalThis.document?.removeEventListener('visibilitychange', handleVisibilityChange);
       stopPolling();
     };
-  }, [orderId, accessToken, checkPendingPayment]);
+  }, [orderId, accessToken, checkPendingPayment, watchDelivery]);
 
-  return { order, loading, error, status, pollingExpired, refetch };
+  return { order, loading, error, status, pollingExpired, checkedAt, refetch };
 }

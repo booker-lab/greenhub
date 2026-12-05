@@ -19,6 +19,8 @@ import { OrdersQueryService } from './orders-query.service';
 import { PostDeliveryRefundController } from './post-delivery-refund.controller';
 import { PostDeliveryRefundService } from './post-delivery-refund.service';
 import { RoundOrderCreateService } from './round-order-create.service';
+import { RoundOrderDeliveryInfoController } from './round-order-delivery-info.controller';
+import { RoundOrderDeliveryInfoService } from './round-order-delivery-info.service';
 import { RoundOrderLifecycleService } from './round-order-lifecycle.service';
 import { DriverOrderScopeService } from './driver-order-scope.service';
 
@@ -37,6 +39,7 @@ import { DriverOrderScopeService } from './driver-order-scope.service';
     DeliveryPhotosController,
     PostDeliveryRefundController,
     CustomerFaultClosureController,
+    RoundOrderDeliveryInfoController,
   ],
   providers: [
     OrdersService,
@@ -51,6 +54,7 @@ import { DriverOrderScopeService } from './driver-order-scope.service';
     DeliveryPhotosService,
     PostDeliveryRefundService,
     CustomerFaultClosureService,
+    RoundOrderDeliveryInfoService,
   ],
   exports: [
     OrdersService,

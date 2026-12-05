@@ -1427,7 +1427,7 @@ test('결제 확인 중 주문은 배송 현황 단계 대신 결제 안내와 �
   );
   assert.match(
     timeline,
-    /\{pendingPaymentGuide \? \([\s\S]*\{pendingPaymentGuide\.timelineNotice\}[\s\S]*\) : \(\s+<DeliverySteps active=\{currentStep\} labels=\{steps\.map\(orderTimelineStepLabel\)\} \/>\s+\)\}/,
+    /\{pendingPaymentGuide \? \([\s\S]*\{pendingPaymentGuide\.timelineNotice\}[\s\S]*\) : \(\s+<>\s+<DeliverySteps active=\{currentStep\} labels=\{steps\.map\(orderTimelineStepLabel\)\} \/>[\s\S]*?<\/>\s+\)\}/,
   );
 
   // 기존 주문 취소(PENDING·ACCEPTED)는 그대로 유지한다.
@@ -1500,4 +1500,28 @@ test('배송 보류·취소 주문 상세는 지난 배송 예정일 줄을 보�
     source,
     /\{deliveryDateText && !isCancelled && detail\.status !== 'DELIVERY_HELD' && \(/,
   );
+});
+
+test('주문 상세는 상품 준비·배송 중 주문을 자동으로 다시 확인하고 단계 아래에 안내한다(빠진 기능 8순위)', () => {
+  assert.match(
+    source,
+    /useOrderStatus\(orderId, accessToken, \{[\s\S]*?watchDelivery: true,[\s\S]*?\}\)/,
+  );
+  assert.match(
+    source,
+    /orderDeliveryWatchNote\(\{\s*watching: isDeliveryWatchStatus\(detail\.status\),\s*isStaleRead,\s*checkedAt,\s*\}\)/,
+  );
+  assert.match(source, /data-testid="order-delivery-watch"/);
+  assert.match(
+    hookSource,
+    /ORDER_DELIVERY_WATCH_STATUSES: readonly OrderStatus\[\] = \['PREPARING', 'DELIVERING'\]/,
+  );
+});
+
+test('결제 금액 아래 영수증 보기는 결제가 끝난 주문에만 있고 API 주소를 새 창으로 연다(빠진 기능 7순위)', () => {
+  assert.match(source, /\{canViewOrderReceipt\(detail\.status\) && \(/);
+  assert.match(source, /`\$\{API_URL\}\/payments\/orders\/\$\{encodeURIComponent\(detail\.id\)\}\/receipt`/);
+  assert.match(source, /const receiptUrl = response\.ok \? readOrderReceiptUrl\(body\) : null;/);
+  assert.match(source, /popup\.opener = null;/);
+  assert.match(source, /data-testid="order-receipt"/);
 });
