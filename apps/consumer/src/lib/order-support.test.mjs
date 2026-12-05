@@ -13,6 +13,8 @@ new Function(
   }).outputText,
 )(loaded, loaded.exports);
 const {
+  ORDER_DEFECT_NOTICE_BODY,
+  ORDER_DEFECT_NOTICE_TITLE,
   ORDER_NUMBER_COPIED_MESSAGE,
   ORDER_NUMBER_COPY_FAILED_MESSAGE,
   copyOrderNumber,
@@ -54,5 +56,23 @@ test('복사할 수 없거나 브라우저가 거절하면 던지지 않고 직�
       '1',
     ),
     ORDER_NUMBER_COPY_FAILED_MESSAGE,
+  );
+});
+
+test('하자 반품 안내는 결제·상품 화면 법정 고지와 같은 기간을 쓰고 카카오톡 사진 접수를 안내한다', async () => {
+  assert.equal(ORDER_DEFECT_NOTICE_TITLE, '상품에 문제가 있나요?');
+  assert.match(
+    ORDER_DEFECT_NOTICE_BODY,
+    /받은 날부터 3개월\(그 사실을 안 날부터 30일\) 이내에 판매자 부담으로 교환·반품/,
+  );
+  assert.match(ORDER_DEFECT_NOTICE_BODY, /상품 사진과 주문번호를 카카오톡으로/);
+  // 결제 화면 고지와 기간 문구가 어긋나지 않는다.
+  const checkout = await readFile(
+    new URL('../app/checkout/_components/CheckoutForm.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(
+    checkout.replace(/\s+/g, ' '),
+    /받은 날부터 3개월\(그 사실을 안 날부터 30일\) 이내에 판매자 부담으로 교환·반품/,
   );
 });

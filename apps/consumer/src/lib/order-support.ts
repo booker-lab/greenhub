@@ -37,3 +37,9 @@ export async function copyOrderNumber(
     return ORDER_NUMBER_COPY_FAILED_MESSAGE;
   }
 }
+
+// 배송 완료 주문의 하자 반품 안내(빠진 기능 3순위, 2026-12-05 사용자 결정 "추천안대로": 앱 안 신청 화면 대신
+// 카카오톡 사진 접수 + 판매자 앱 기존 배송 후 환불로 처리). 기간 문구는 결제·상품 화면 법정 고지와 같다.
+export const ORDER_DEFECT_NOTICE_TITLE = '상품에 문제가 있나요?';
+export const ORDER_DEFECT_NOTICE_BODY =
+  '상품 불량·오배송·배송 중 파손은 받은 날부터 3개월(그 사실을 안 날부터 30일) 이내에 판매자 부담으로 교환·반품할 수 있어요. 상품 사진과 주문번호를 카카오톡으로 보내 주세요.';

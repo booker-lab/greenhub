@@ -1249,7 +1249,7 @@ test('주문 상세 하단에 주문번호와 함께 고객센터 전화 문의�
 
 test('문의하기에 카카오톡 채널 상담과 주문번호 복사를 둔다(빠진 기능 4순위)', () => {
   const support = source.slice(source.indexOf('data-testid="order-support"'));
-  assert.match(source, /import \{ copyOrderNumber, kakaoChannelChatUrl \} from '@\/lib\/order-support'/);
+  assert.match(source, /import \{\s*copyOrderNumber,\s*kakaoChannelChatUrl,[\s\S]*?\} from '@\/lib\/order-support'/);
   assert.match(support, /href=\{kakaoChannelChatUrl\(PUBLIC_BUSINESS_INFO\.kakaoChannel\.url\)\}/);
   assert.match(support, /target="_blank"[\s\S]*rel="noopener noreferrer"/);
   assert.match(support, />\s*카카오톡으로 문의하기\s*</);
@@ -1259,6 +1259,16 @@ test('문의하기에 카카오톡 채널 상담과 주문번호 복사를 둔�
   assert.ok(support.indexOf('카카오톡으로 문의하기') < support.indexOf('전화로 문의하기'));
   // 채널 주소를 화면 코드에 직접 적지 않는다.
   assert.doesNotMatch(source, /pf\.kakao\.com/);
+});
+
+test('배송 완료 주문의 문의하기에 하자 반품을 카카오톡 사진 접수로 안내한다(빠진 기능 3순위)', () => {
+  const support = source.slice(source.indexOf('data-testid="order-support"'));
+  assert.match(source, /import \{ type OrderStatus, POST_DELIVERY_REFUNDABLE_STATUSES \} from '@greenhub\/shared'/);
+  assert.match(support, /POST_DELIVERY_REFUNDABLE_STATUSES\.includes\(detail\.status\) && \(/);
+  assert.match(support, /data-testid="order-defect-notice"/);
+  assert.match(support, /\{ORDER_DEFECT_NOTICE_TITLE\}[\s\S]*\{ORDER_DEFECT_NOTICE_BODY\}/);
+  // 안내는 카카오톡 상담 버튼보다 위에 둔다.
+  assert.ok(support.indexOf('order-defect-notice') < support.indexOf('카카오톡으로 문의하기'));
 });
 
 test('구매 확정·재배송비 흐름 문구는 내부 표현 대신 고객 문구로 말한다', () => {

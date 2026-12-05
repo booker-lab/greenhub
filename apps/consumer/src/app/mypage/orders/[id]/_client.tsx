@@ -1,6 +1,6 @@
 'use client';
 
-import type { OrderStatus } from '@greenhub/shared';
+import { type OrderStatus, POST_DELIVERY_REFUNDABLE_STATUSES } from '@greenhub/shared';
 import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
 import { StatusDot, type StatusDotTone } from '@greenhub/ui/components/status-dot';
 import { ChevronLeft } from 'lucide-react';
@@ -42,7 +42,12 @@ import {
   redeliveryPaymentUnexpectedFailure,
 } from '@/lib/order-redelivery-message';
 import { ORDER_STATUS_LABELS as STATUS_LABELS, orderTimelineStepLabel } from '@/lib/order-status';
-import { copyOrderNumber, kakaoChannelChatUrl } from '@/lib/order-support';
+import {
+  copyOrderNumber,
+  kakaoChannelChatUrl,
+  ORDER_DEFECT_NOTICE_BODY,
+  ORDER_DEFECT_NOTICE_TITLE,
+} from '@/lib/order-support';
 import { PAYMENT_METHOD_OPTIONS } from '@/lib/payment-method-options';
 import { PUBLIC_BUSINESS_INFO } from '@/lib/publicBusinessInfo';
 import {
@@ -1415,6 +1420,20 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         <p className="m-0 text-base" style={{ fontWeight: 'var(--fw-extrabold)' }}>
           문의하기
         </p>
+        {/* 배송 완료 주문은 하자 반품을 카카오톡 사진 접수로 안내한다(빠진 기능 3순위, 2026-12-05 결정). */}
+        {POST_DELIVERY_REFUNDABLE_STATUSES.includes(detail.status) && (
+          <div className="mt-2" data-testid="order-defect-notice">
+            <p className="m-0 text-sm" style={{ fontWeight: 'var(--fw-bold)' }}>
+              {ORDER_DEFECT_NOTICE_TITLE}
+            </p>
+            <p
+              className="m-0 mt-0.5 text-sm break-keep"
+              style={{ color: 'var(--color-text-secondary)' }}
+            >
+              {ORDER_DEFECT_NOTICE_BODY}
+            </p>
+          </div>
+        )}
         <p className="m-0 mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
           문의하실 때 아래 주문번호를 알려 주세요.
         </p>
