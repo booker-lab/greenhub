@@ -7,10 +7,11 @@ import type { RoundPackageLabelRow } from '@greenhub/shared';
 
 export const PACKAGE_LABEL_CSV_HEADER = ['주문번호', '주문자', '받는 분', '상품', '포장 라벨 문구'];
 
-const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+// 엑셀이 수식으로 읽는 첫 글자(=, +, -, @, 탭, CR).
+const FORMULA_FIRST_CHARS = new Set(['=', '+', '-', '@', '\t', '\r']);
 
 export function escapeCsvCell(value: string): string {
-  const safe = FORMULA_PREFIX.test(value) ? `'${value}` : value;
+  const safe = FORMULA_FIRST_CHARS.has(value.charAt(0)) ? `'${value}` : value;
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
@@ -37,10 +38,14 @@ export function buildPackageLabelCsv(rows: RoundPackageLabelRow[]): string {
   return `﻿${lines.join('\r\n')}\r\n`;
 }
 
+// Windows 파일 이름에 쓸 수 없는 글자. 제어 문자(코드 0x20 미만)도 뺀다.
+const FILE_NAME_FORBIDDEN = new Set(['\\', '/', ':', '*', '?', '"', '<', '>', '|']);
+
 /** 파일 이름에 쓸 수 없는 글자를 빼고 회차 이름을 붙인다(예: 포장라벨_12월 29일 배송 회차.csv). */
 export function packageLabelCsvFileName(roundName: string): string {
-  const safe = roundName
-    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '')
+  const safe = Array.from(roundName)
+    .filter((char) => char.charCodeAt(0) >= 0x20 && !FILE_NAME_FORBIDDEN.has(char))
+    .join('')
     .trim()
     .slice(0, 60);
   return `포장라벨_${safe || '회차'}.csv`;
