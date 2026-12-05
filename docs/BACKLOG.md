@@ -2,7 +2,7 @@
 
 # Greenhub Backlog
 
-> 기준일: 2026-09-28 KST
+> 기준일: 2026-12-06 KST — `상태 구분` 표와 `NEXT` `외부·권한 gate`를 현재 사실과 다시 대조한 날이다. 다른 항목은 항목에 적힌 날짜가 기준이다.
 >
 > 현재 미완료·향후 작업만 관리한다. 완료 상세는 Git history, `docs/CRITICAL_LOGIC.md`, `docs/archive/`, 완료 PLAN·REPORT를 사용한다.
 >
@@ -41,15 +41,15 @@ S2 → R1 Public Readiness의 accepted 종료 상태와 exact-source Preview 증
 | 주장 | 현재 판정 |
 |---|---|
 | implementation | `SALE-ROUND-STATE-ATOMICITY-AND-RECOVERY`는 `IMPLEMENTATION_PROVEN`; #66이 race/recovery proof를 accepted함 |
-| verification | Sale Round proof `PROVEN`; 2026-09-28 exact Preview 원격 E2E 52 + 세션 12 통과(`PRE_RELEASE_PROVEN`), 출시 SHA 재실행은 `PENDING` |
+| verification | Sale Round proof `PROVEN`; 2026-09-28 exact Preview 원격 E2E 52 + 세션 12 통과(`PRE_RELEASE_PROVEN`), 같은 날 출시 SHA `197f84a4` 재실행도 통과(run `36372493414`). 이후 운영 배포는 배포할 SHA의 회차 E2E run을 확인한 뒤 한다(`memory.md` `다음 작업` 3) |
 | prior candidate | PR #69의 기존 accepted candidate는 `9c921684a26597cb57887b6049288f1143b017c8` |
 | updated candidate | PR #69의 후속 candidate는 remote-addressable 상태로 갱신하며, 정확한 head SHA는 Issue #75 TASK_RECORD에 기록 |
 | PR | documentation PR #69는 2026-09-05 `MERGED` |
 | published / merged | PR #70은 `MERGED`; 당시 live `main`은 `fe5e680fa58c8b3af5e508d07115bb8ab9df272a`(historical) |
-| Preview runtime proof | Auth.js 세션 런타임 `RUNTIME_PROVEN`(Preview); 출시 SHA 기준 재실행은 `PENDING` |
+| Preview runtime proof | Auth.js 세션 런타임 `RUNTIME_PROVEN`(Preview); 출시 SHA `197f84a4` 재실행 통과(run `36372493414`, 세션 12건 포함) |
 | production deployment | `DONE` — 2026-09-28 출시 SHA `197f84a4`, 이후 갱신 이력과 현재 운영 SHA는 GitHub Release(Latest), Release 이전 이력은 `memory.md` 5절이 가리키는 아카이브 |
 | production activation | `DONE` — 2026-09-29 `salesMode=round_direct`, 첫 회차 `SCHEDULED` |
-| first live round | `NOT DONE` — 첫 회차 "12월 1일 배송 회차" 주문 11/22 10:00 자동 오픈(2026-10-28 LIVE 채널 부재로 11/1에서 미룸) |
+| first live round | `NOT DONE` — 첫 회차는 지금 "1월 12일 배송 회차"이고 주문은 2027-01-03(일) 10:00 자동 오픈 예정이다(LIVE 결제 채널이 없어 11/1 오픈에서 여러 번 미룸. 현재 일정과 이동 이력은 `memory.md` `제품 현재 상태`가 소유) |
 
 ---
 
@@ -121,7 +121,8 @@ deployment·activation·live round·actual payment/notification을 주장하지 
 - provider 템플릿: 2026-09-28 콘솔에서 UK_5691~5698 코드·이름·승인완료·본문·변수 일치 확인.
 - production mapping: Railway production 변수 저장값은 8종 모두 올바르고, 2026-09-28 출시 배포로 운영 API에 반영됐다.
 - 2026-09-28 완료: 운영 송신 IP(Fixie 고정 IP)의 ALIGO 등록 확인, 운영 컨테이너 API 기준 템플릿 대조 일치, 격리 실제 알림톡 도착.
-- 남은 gate: SMS fallback 실발송 — 사업자 발신번호 승인 뒤 `ALIGO_SENDER_PHONE` 교체와 재시험(아래 NEXT).
+- 2026-10-08 완료: 운영 `ALIGO_SENDER_PHONE`을 승인된 사업자 번호로 바꾸고 격리 알림톡·문자 실수신 확인(아래 NEXT, 상세는 `memory.md` `ALIGO 상태`).
+- 남은 gate: 알림톡 실패 뒤 문자로 넘어가는 자동 fallback의 운영 재현. 지금은 코드 회귀 테스트만 있고, 실제 발송이라 별도 승인이 있어야 한다(아래 NEXT).
 
 ## AUTHORITY_PENDING
 
@@ -130,7 +131,7 @@ deployment·activation·live round·actual payment/notification을 주장하지 
 상태: deployment `DONE`(2026-09-28) / activation `DONE`(2026-09-29) / live round·실제 결제 `NOT DONE`.
 
 - 현재 운영 SHA와 배포 이력은 GitHub Release(Latest)가 소유한다. Release 이전(2026-09-28~10-24) 이력은 `memory.md` 5절이 가리키는 아카이브에 있다.
-- 남은 일: 파일럿 시작(2026-11-01)과 시작 직후 실제 결제·환불 1건 시험(아래 NEXT).
+- 남은 일: 파일럿 시작(첫 회차 주문 오픈, 지금은 2027-01-03 예정 — 일정은 `memory.md` `제품 현재 상태`가 소유)과 시작 직후 실제 결제·환불 1건 시험(아래 NEXT).
 - 운영 배포는 계속 exact release SHA와 별도 사용자 승인으로만 한다.
 
 ## PRODUCT_POLICY_DECISION_REQUIRED
@@ -183,8 +184,8 @@ deployment·activation·live round·actual payment/notification을 주장하지 
 - [x] production deployment — 2026-09-28 `197f84a4` (API·프런트 3개·규칙)
 - [x] activation — 2026-09-29 `salesMode` `round_direct` 전환, 첫 회차 `SCHEDULED`(read-back 확인)
 - [x] 첫 회차 자동 오픈 차단 — 2026-09-29 회차 일정을 11/1 오픈·11/10 배송으로 이동
-- [ ] 파일럿 운영 시작 — 첫 회차 "12월 1일 배송 회차" 주문 11/22(일) 10:00 자동 오픈(2026-10-28 LIVE 채널 부재로 11/1에서 21일 미룸, 배송 12/1)
-- [ ] **파일럿 전 필수: PortOne 실연동(LIVE) 채널** (`PORTONE-CHANNEL-CHECK`). **2026-10-28: 첫 회차를 21일 미뤄 "12월 1일 배송 회차"(주문 11/22 10:00~11/30 00:00, 경매 11/30 07:00, 배송 12/1)로 옮김(#671 `ops-reschedule-round.yml`). LIVE 채널이 그 전에 안 나오면 같은 도구로 다시 미룬다.** 2026-10-13 사용자 PortOne 콘솔 확인: 운영 상점에 LIVE 채널이 없고 테스트 채널("카카오페이_테스트")만 있다. 이대로 11/1 첫 회차가 열리면 실제 돈이 오가지 않는 테스트 결제로 주문이 확정된다. PG 심사에 기간이 걸리므로 11/1 기준으로 일찍 신청한다. 순서는 `PORTONE-CHANNEL-CHECK` 참조. **2026-10-15**: 카카오페이 가맹점 심사가 아직 "심사중"(8/31 신청)이라 11/1 전 LIVE 전환이 불확실하다. **결정 필요(제안 기한 10/27)**: 그때까지 LIVE 채널이 없으면 자동 오픈 전에 첫 회차 일정을 옮긴다.
+- [ ] 파일럿 운영 시작 — 첫 회차 "1월 12일 배송 회차" 주문 2027-01-03(일) 10:00 자동 오픈, 배송 01-12(화). LIVE 결제 채널이 없어 11/1 → 11/22 → 12/6 → 12/20 → 1/3로 미뤘다(마지막은 2026-12-05 사용자 결정). 일정과 이동 이력은 `memory.md` `제품 현재 상태`가 소유한다
+- [ ] **파일럿 전 필수: PortOne 실연동(LIVE) 채널** (`PORTONE-CHANNEL-CHECK`). **현재(2026-12-05 기록 기준): LIVE 채널이 아직 없고 첫 회차 주문은 2027-01-03(일) 10:00에 열린다. 그 전에 LIVE가 안 나오면 `ops-reschedule-round.yml`로 다시 미룬다.** 이전 기록 — **2026-10-28: 첫 회차를 21일 미뤄 "12월 1일 배송 회차"(주문 11/22 10:00~11/30 00:00, 경매 11/30 07:00, 배송 12/1)로 옮김(#671 `ops-reschedule-round.yml`). LIVE 채널이 그 전에 안 나오면 같은 도구로 다시 미룬다.** 2026-10-13 사용자 PortOne 콘솔 확인: 운영 상점에 LIVE 채널이 없고 테스트 채널("카카오페이_테스트")만 있다. 이대로 11/1 첫 회차가 열리면 실제 돈이 오가지 않는 테스트 결제로 주문이 확정된다. PG 심사에 기간이 걸리므로 11/1 기준으로 일찍 신청한다. 순서는 `PORTONE-CHANNEL-CHECK` 참조. **2026-10-15**: 카카오페이 가맹점 심사가 아직 "심사중"(8/31 신청)이라 11/1 전 LIVE 전환이 불확실하다. **결정 필요(제안 기한 10/27)**: 그때까지 LIVE 채널이 없으면 자동 오픈 전에 첫 회차 일정을 옮긴다.
 - [x] **파일럿 전 필수: 디어 오키드 매장 판매자 계정 연결** (`DEAR-ORCHID-STORE-OWNER-LINK`). 2026-10-15 사용자 승인으로 카카오 관리자 겸 판매자 계정에 연결(run `38757569432`).
 - [ ] 파일럿 시작 직후 실제 결제·환불 1건 시험
 - [ ] 첫 실회차 전 비상 신규 주문 중단 준비 확인 — 2026-11-10 사용자 결정으로 비상 중단은 `legacy` 전환이 아니라 회차 마감·취소다(PR #844를 다시 올린 #897, 런북 `docs/specs/ops/mvp-sales-round-runbook.md` §7.2). 판매자 앱 "주문 마감"을 누를 셀러 운영자와 "회차 취소"를 실행할 관리자 계정·승인자를 정하고 기록한다. 옛 출시 체크리스트 "최종 출시 판정·rollback dry-run"에서 옮김(`docs/archive/BACKLOG_archive_20261107.md`).
@@ -194,7 +195,7 @@ deployment·activation·live round·actual payment/notification을 주장하지 
 
 2026-10-10 재대조 결과는 `docs/specs/legal/README.md` `2026-10-10 실제 흐름 재대조`가 소유한다.
 
-- [ ] 주문 성립·취소·환불·배송·재배송비·보류 실제 정책 반영 — 8/30 판에 반영됐고, 남은 공백은 아래 `LEGAL-LATE-PAYMENT-REFUND-TERMS`
+- [x] 주문 성립·취소·환불·배송·재배송비·보류 실제 정책 반영 — 8/30 판에 반영됐고, 남아 있던 공백(늦은 결제 자동 환불)도 아래 `LEGAL-LATE-PAYMENT-REFUND-TERMS`로 `/terms` 제7조(2026-11-01 시행)에 들어갔다. 판정 기준은 2026-10-10 재대조다
 - [ ] settlement 및 payment 검증 결과 반영
 - [x] PortOne/PG·ALIGO 전화번호·메시지 처리 경계 반영 — 8/30 판 `/privacy` 4절. ALIGO 고정 IP 프록시는 HTTPS 터널이라 위탁 고지 대상 아님(2026-10-10)
 - [x] **`LEGAL-PRIVACY-OFFICER`**: 2026-10-10 사용자 결정(대표자)으로 `/privacy` 9절에 반영, `legal-documents.test.mjs`에 고정. 2026-11-01 시행 개정판이며 운영 배포 대기 묶음과 함께 나간다.
@@ -281,7 +282,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 - [ ] **2026-11-27 보류(사용자 결정 "추천안대로")**: `npx biome format apps/consumer packages` 기준 102개 파일이 포맷과 다르다(소비자 76개 — 지난 방침·약관 판 8개 포함, `packages/shared` 21개, `packages/ui` 4개, 루트 1개). 모두 줄 너비(줄바꿈) 차이라 동작은 같고, CI는 `biome lint`만 보고 포맷은 검사하지 않는다. `biome check`의 import 정렬(`assist/source/organizeImports`) 28건도 같은 성격이다. 보류 이유: 여러 세션이 같은 소비자 파일을 동시에 고치는 중이라 일괄 정리가 충돌을 만든다. 할 때: 열린 프런트 PR이 없는 시점에 한 PR로 정리한다. 지난 방침·약관 판(`apps/consumer/src/app/{privacy,terms}/<날짜>/`)은 역사 문서라 제외한다. `packages/shared/src`를 고치면 `dist/`도 다시 빌드해 같은지 확인한다. CI에 포맷 검사를 더할지는 그때 함께 정한다.
 
 ### LOCAL-DEV-FULLSTACK
-- [ ] API/consumer/seller/driver launcher·CORS·`dev.bat` 정책
+- [ ] `dev.bat` 정책(사람 결정)만 남았다. launcher·CORS는 구현돼 있다: `pnpm dev:local`(`dev-local.bat`)이 API·consumer·seller·driver와 Firebase 에뮬레이터를 고정 포트로 띄우고 API `CORS_ORIGIN`에 로컬 origin을 넣는다(`scripts/dev/local/launcher.mjs`, 계약은 `scripts/dev/local/README.md`, 포트는 `docs/URLS.md` §6). `dev.bat`는 프런트 3개만 띄우는 예전 실행 파일로 남아 있고 포트가 `dev:local`과 다르다. 그대로 둘지, 지울지, `dev:local`을 부르게 할지 정한다. 2026-12-06 코드 대조.
 
 ### LOAD-TEST-FORMAL
 - [ ] staging/equivalent, 재개 트리거, baseline→soak, k6 plan
@@ -296,7 +297,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 - [ ] Railway contingency(2026-10-23 결정: Cloud Run 서울 이전 진행, `docs/specs/ops/api-hosting-cloud-run-plan.md`), 다중 판매자, hub_staff, 외부 driver 정산, 결제수단 확장
 
 ### AUTH-LOGOUT-SERVER-REVOCATION
-- [ ] 세 앱 Auth.js 로그아웃 시 API `POST /auth/logout`도 호출해 서버 refresh token을 폐기한다. **2026-10-10 재대조: 구현됨**(#415·#429·#431 병합, 세 앱 `events.signOut` → `revokeApiSession`, 단위 테스트 있음). **2026-10-12 갱신**: #474가 로그아웃·관리자 정지에 `users/{uid}.sessionsRevokedAt`을 기록해 그 이전 `iat`의 access token을 `JwtStrategy`가 401로 거부하고, 로그아웃 때 Firebase refresh token도 폐기한다(`jwt.strategy.spec.ts`, `auth.service.spec.ts`). 남은 일: 배포 전 회차 E2E로 런타임 확인, 다른 기기 동시 로그아웃은 2026-10-15 #526의 기기별 세션으로 해결(`AUTH-MULTI-DEVICE-SESSION`). 이전 기록: 쿠키만 삭제되어 로그아웃 전에 복사된 쿠키가 refresh 만료(30일)까지 재사용될 수 있다. `refreshTokens/{sub}`가 사용자당 1개라 같은 계정의 다른 기기도 함께 로그아웃되는 영향을 설계에 포함한다. 2026-09-28 결정(D2)으로 출시 후 과제. **2026-10-10 결정: 지금 한다**(아래 `AUTH-SIGNOUT-SESSION-RESURRECTION-FLAKE`의 경쟁 상태 확인).
+- [x] **2026-12-06 닫음(STALE_SPEC 정리)**: 남은 일이던 "배포 전 회차 E2E로 런타임 확인"이 끝나 있었다. 세션 수명주기 시험(`apps/e2e/tests/auth-session-lifecycle.spec.ts`, 세 역할 × chromium·mobile 12건 — 로그아웃 뒤 세션 소멸, 정지·승인 철회 뒤 API 거부와 세션 종료)이 2026-11-21 run `44932901485`부터 2026-12-05 run `47538507142`까지 세션 단계가 돈 원격 회차 E2E 20회에서 모두 재시도 없이 통과했다(각 run 로그의 `12 passed`, flaky 0건). 그 사이 운영 배포(`218e6f2f`는 run `47481208232`, `2b57184f`는 run `47538507142`)도 이 run들을 확인하고 나갔다. 이전 기록: 세 앱 Auth.js 로그아웃 시 API `POST /auth/logout`도 호출해 서버 refresh token을 폐기한다. **2026-10-10 재대조: 구현됨**(#415·#429·#431 병합, 세 앱 `events.signOut` → `revokeApiSession`, 단위 테스트 있음). **2026-10-12 갱신**: #474가 로그아웃·관리자 정지에 `users/{uid}.sessionsRevokedAt`을 기록해 그 이전 `iat`의 access token을 `JwtStrategy`가 401로 거부하고, 로그아웃 때 Firebase refresh token도 폐기한다(`jwt.strategy.spec.ts`, `auth.service.spec.ts`). 남은 일: 배포 전 회차 E2E로 런타임 확인, 다른 기기 동시 로그아웃은 2026-10-15 #526의 기기별 세션으로 해결(`AUTH-MULTI-DEVICE-SESSION`). 이전 기록: 쿠키만 삭제되어 로그아웃 전에 복사된 쿠키가 refresh 만료(30일)까지 재사용될 수 있다. `refreshTokens/{sub}`가 사용자당 1개라 같은 계정의 다른 기기도 함께 로그아웃되는 영향을 설계에 포함한다. 2026-09-28 결정(D2)으로 출시 후 과제. **2026-10-10 결정: 지금 한다**(아래 `AUTH-SIGNOUT-SESSION-RESURRECTION-FLAKE`의 경쟁 상태 확인).
 
 ### PREVIEW-GENERIC-ENV-ALIGNMENT
 - [ ] exact Preview(브랜치 없는 배포)는 Vercel의 브랜치 미지정 Preview env를 쓴다. 판매자 앱은 이 env에서 API=스테이징, Firebase=운영(`green-e4fe3`, 운영·Preview·개발 공통 항목)으로 어긋나 Firebase 클라이언트 로그인이 실패한다. 세 앱의 브랜치 미지정 Preview Firebase 설정을 비운영 프로젝트로 분리할지 결정한다.
@@ -310,7 +311,8 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 ### E2E-FIREBASE-INDEX-SYNC
 - [ ] 2026-12-05 `f95afaf2` 원격 회차 E2E(run `47541914655`)가 66건 중 10건 실패했다. 실패는 로그인 없는 공개 회차 화면 5건 × chromium·mobile이다. 원인 판단(스테이징 로그 미확인, 정황 근거): #946이 공개 회차 조회에 `saleRounds (storeId, status, schedule.orderOpenAt DESC)` 복합 인덱스를 요구하게 됐는데, E2E Firebase 프로젝트 `greenhub-round-direct-e2e`에는 인덱스를 올리는 경로가 없다. `production-deploy.yml`은 운영 `green-e4fe3`에만 올리고 다른 프로젝트면 멈춘다. 지난 회차 조회가 판매 중 회차 조회와 `Promise.all`로 묶여 있어, 실패하면 홈의 판매 중 회차까지 빠진다.
   - 2026-12-05 사용자 결정(추천안대로): E2E 프로젝트에 `firebase deploy --only firestore:indexes --project greenhub-round-direct-e2e`로 인덱스를 올린다(사용자 실행). READY 뒤 같은 Preview로 E2E만 다시 돈다. #946은 되돌리지 않는다.
-  - 남은 일: 다시 생기지 않도록 회차 E2E 전에 E2E 프로젝트 인덱스를 `firestore.indexes.json`과 맞추거나(배포 또는 `scripts/release/firestore-index-drift.mjs` 차이 검사로 멈춤), 그 방법을 사용자에게 추천안과 함께 묻는다. 별도 bounded task다.
+  - **2026-12-06 재발 방지(차이 검사로 멈춤)**: 회차 E2E workflow가 readiness 뒤에 E2E 프로젝트의 복합 인덱스를 조회해 지정 SHA의 `firestore.indexes.json`과 비교한다(`scripts/release/e2e-index-precheck.mjs`, 계약 `docs/specs/ops/mvp-sales-round-e2e-environment.md` 4.1절). 빠진 인덱스가 있으면 이름과 올리는 명령을 내고 Playwright 전에 멈춘다. 조회만 하며 인덱스를 올리지 않는다. 조회하지 못하면 경고만 내고 계속한다. 사용자 지시("물어보지 말고 진행")에 따라 외부 설정을 바꾸지 않는 쪽을 골랐다.
+  - 남은 일: ① 다음 원격 회차 E2E의 "E2E 프로젝트 Firestore 인덱스 사전 검사" 단계 결과를 본다. `UNKNOWN`(조회 권한 없음)이면 E2E 서비스 계정에 인덱스 조회 권한을 줄지 사용자가 정한다(GCP IAM, 사용자 작업). 원격에서는 아직 한 번도 돌지 않았다. ② 인덱스를 E2E 프로젝트에 자동으로 올리는 방식(서비스 계정에 인덱스 관리 권한 필요)은 하지 않았다. 새 인덱스가 생길 때마다 사람이 올려야 하는 일이 번거로우면 그때 정한다.
 
 ### EXACT-PREVIEW-WORKFLOW-CREDENTIALS
 - [x] **2026-12-05 해소(STALE_SPEC 정리)**: 워크플로 경로로 exact Preview를 만든다. 앱별 토큰은 등록돼 있었고, 실패 원인은 막 만든 배포의 `INITIALIZING`을 재조회하지 않던 대기 로직이었다(#923). `395d131c`(run `47479471403`·`47479499642`)와 `218e6f2f`(run `47480878233`·`47480880279`) 두 출시에서 consumer·seller(`app=both`)와 driver 실행이 모두 성공했고, `218e6f2f` Preview로 원격 회차 E2E(run `47481208232`)와 운영 배포(`prod-20261205-218e6f2f`)를 마쳤다. 이전 기록: `create-exact-preview-deployment.yml`은 앱별 Vercel 토큰(`VERCEL_EXACT_PREVIEW_{CONSUMER,SELLER,DRIVER}_TOKEN`) 미등록으로 성공한 적이 없다. 현재 exact Preview는 로컬 Vercel CLI 권한으로 `preview-exact/<scope>/<sha>` ref를 사용해 만든다. 워크플로 경로로 옮길지 결정한다.
@@ -331,7 +333,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 - [x] 2026-10-03 대조 완료: 세 앱의 사용 컴포넌트와 import를 대조한 결과 드라이버는 누락 없음, 소비자(Checkbox·Image·Modal 계열)와 셀러(ActionIcon·NumberInput)는 채움. 이전 기록: 드라이버 `globals.css`는 Mantine CSS를 골라 import한다. 알림 스타일 누락은 #323으로 고쳤지만, `Modal.css` 같은 다른 사용 컴포넌트 CSS도 빠졌을 수 있다. 실제 사용 컴포넌트와 import 목록을 대조한다. 2026-09-28 발견.
 
 ### AUTH-SIGNOUT-SESSION-RESURRECTION-FLAKE
-- [ ] 2026-10-03 원격 회차 E2E run `37108803974` 1차에서 `auth-session-lifecycle` mobile seller "로그아웃하면 사라진다"가 실패했다. 로그아웃 뒤 세션 쿠키는 없었는데 바로 이은 `/api/auth/session`이 `seller`를 돌려줬다. 같은 Preview 재실행에서는 통과했고, 직전 실행들도 통과했다. 로그아웃 순간 화면이 보낸 다른 요청의 응답이 갱신된 세션 쿠키를 다시 써 넣는 경쟁 상태로 추정한다(#333 proxy 쿠키 반영과 관련 가능). 실제로 로그아웃이 되돌려질 수 있는지 로컬에서 재현해 확인한다. 2026-10-10 코드 대조로 원인을 확인했다: JWT 세션 조회 응답이 세션 쿠키를 다시 쓰고(#333 proxy 반영), 로그아웃은 서버 토큰을 폐기하지 않아 늦게 도착한 응답이 유효한 쿠키를 되살린다. 같은 날 로컬 에뮬레이터(dev:local)로 세션 스펙을 돌려 6건 중 가끔 1건이 같은 방식으로 실패하는 것도 재현했다(`page.goto(base)`가 연 화면의 세션 조회가 로그아웃과 겹칠 때). 테스트에서 화면을 비워 피하지 않고 `AUTH-LOGOUT-SERVER-REVOCATION`으로 고친다. **2026-10-10 재대조**: 서버 폐기가 들어가 늦게 온 응답이 쿠키를 되살려도 다음 조회에서 `GET /auth/session`·refresh가 401이 되어 세션이 사라진다. 다만 서버 폐기 호출이 실패(5초 초과·5xx)하면 같은 현상이 남고 경쟁 상태 재현 테스트는 없다. **2026-10-12 갱신**: #474 뒤로는 로그아웃 호출이 성공하면 되살아난 쿠키의 access token도 `sessionsRevokedAt`보다 이른 `iat`라 거부된다. 남는 경우는 여전히 서버 폐기 호출 실패뿐이다. 배포 전 회차 E2E가 반복 통과하면 닫는다. **2026-10-27 재관측**: 운영 배포 전 회차 E2E run `40454750738` 1차에서 chromium seller "로그아웃하면 사라진다"가 같은 방식으로 실패했다(로그아웃 직후 쿠키 없음 확인 뒤 `/api/auth/session`이 `seller`), 재실행 통과. #627(같은 access token의 세션 검증 성공 60초 재사용) 이후에는 되살아난 쿠키가 다음 조회에서 바로 끊기지 않고 재사용 구간(최대 60초) 동안 남는다. 서버 세션은 이미 폐기돼 API 데이터 요청은 즉시 401이고, 화면은 API 거절 때 재검증으로 로그인 화면으로 간다(#634·#640). 2026-10-23 결정(앱 세션 최대 60초)에 맞춰 로그아웃 시험도 60초+여유 안에 세션이 끊기는지 확인하도록 바꿨다. 경쟁 상태 자체(늦은 세션 응답의 쿠키 재기록)는 남아 있다. **2026-10-27 오후 추가**: 배포 전 run `40466056694` 1차(consumer·seller chromium)·2차(consumer chromium)가 연속 실패했다. 역할 null 대기는 통과한 뒤 바로 이은 쿠키 검사에서 쿠키가 남아 있었다(약 60초 뒤 역할은 비었는데 쿠키는 있음). 역할과 쿠키를 따로 보면 늦은 응답이 쿠키를 되살리는 틈에 걸리므로, 세션 조회와 쿠키 확인을 한 조건으로 묶어 함께 만족할 때까지 기다리도록 시험을 바꿨다. 경쟁 상태 자체는 그대로다. **2026-11-21 재관측과 수정**: Next.js 16.4.6 배포 전 run `44923475315` 1차에서 mobile seller "계정 정지 뒤 그 자리에서 세션이 끊긴다"가 15초 안에 쿠키가 지워지지 않아 실패했다(재실행 통과). 원인: API 거절 뒤 `update()`(강제 검증)가 쿠키를 지운 직후 늦게 온 세션 응답이 쿠키를 되살리면, 마지막 확인 `isSessionEnded`의 GET 조회가 60초 검증 재사용에 걸려 "로그인됨"으로 답하고 로그아웃을 건너뛰었다. `isSessionEnded`를 CSRF 토큰을 실은 POST(jwt 콜백 trigger `update`, 재사용 없음)로 바꿔 되살아난 쿠키도 API로 다시 판정하게 했다(`packages/shared/src/session-authority.ts`). 로그아웃 시험의 늦은 응답 재기록(60초 안 정리) 자체는 남아 있다. **2026-11-22 이어서 수정**: #876 뒤 원격 회차 E2E 3회(run `44932901485`·`44934378626`·`44936097221`)가 세션 12건을 재실행 없이 통과했다. 로그아웃 쪽은 로그아웃 응답에 로그아웃 시각 표시 쿠키(`gh-signed-out-at`, 120초)를 심고, 세 앱 NextAuth 설정을 요청마다 만드는 함수로 감싸(`withSignedOutMarker`) 그 시각 이전에 검증된 토큰은 60초 재사용 없이 API로 다시 검증하게 했다. 늦은 응답이 되살린 쿠키는 다음 요청(세션 조회·화면 이동 proxy)에서 바로 정리된다. 지연 설정이면 `auth(콜백)` 래퍼가 Promise를 돌려주므로 세 앱 proxy가 래퍼를 기다려 부른다. 남는 틈은 되살린 응답 자체와 그 직후 한 요청뿐이다.
+- [x] **2026-12-06 닫음**: 이 항목이 정한 닫는 조건("배포 전 회차 E2E가 반복 통과하면 닫는다")을 채웠다. 2026-11-21 수정(#876, 세션 종료 확인을 강제 검증으로)과 이어진 수정(#884, 로그아웃 시각 표시 쿠키) 뒤 세션 단계가 돈 원격 회차 E2E 20회(2026-11-21 run `44932901485` ~ 2026-12-05 run `47538507142`)에서 세션 12건이 모두 첫 시도에 통과했다(flaky 0건. 그 사이 실패한 run `47479813341`·`47541914655`는 앞 단계의 다른 시험에서 멈춰 세션 단계가 돌지 않았다). 아래에 적힌 남는 틈(되살린 응답과 그 직후 한 요청)은 그대로이며, 같은 실패가 다시 보이면 다시 연다. 이전 기록: 2026-10-03 원격 회차 E2E run `37108803974` 1차에서 `auth-session-lifecycle` mobile seller "로그아웃하면 사라진다"가 실패했다. 로그아웃 뒤 세션 쿠키는 없었는데 바로 이은 `/api/auth/session`이 `seller`를 돌려줬다. 같은 Preview 재실행에서는 통과했고, 직전 실행들도 통과했다. 로그아웃 순간 화면이 보낸 다른 요청의 응답이 갱신된 세션 쿠키를 다시 써 넣는 경쟁 상태로 추정한다(#333 proxy 쿠키 반영과 관련 가능). 실제로 로그아웃이 되돌려질 수 있는지 로컬에서 재현해 확인한다. 2026-10-10 코드 대조로 원인을 확인했다: JWT 세션 조회 응답이 세션 쿠키를 다시 쓰고(#333 proxy 반영), 로그아웃은 서버 토큰을 폐기하지 않아 늦게 도착한 응답이 유효한 쿠키를 되살린다. 같은 날 로컬 에뮬레이터(dev:local)로 세션 스펙을 돌려 6건 중 가끔 1건이 같은 방식으로 실패하는 것도 재현했다(`page.goto(base)`가 연 화면의 세션 조회가 로그아웃과 겹칠 때). 테스트에서 화면을 비워 피하지 않고 `AUTH-LOGOUT-SERVER-REVOCATION`으로 고친다. **2026-10-10 재대조**: 서버 폐기가 들어가 늦게 온 응답이 쿠키를 되살려도 다음 조회에서 `GET /auth/session`·refresh가 401이 되어 세션이 사라진다. 다만 서버 폐기 호출이 실패(5초 초과·5xx)하면 같은 현상이 남고 경쟁 상태 재현 테스트는 없다. **2026-10-12 갱신**: #474 뒤로는 로그아웃 호출이 성공하면 되살아난 쿠키의 access token도 `sessionsRevokedAt`보다 이른 `iat`라 거부된다. 남는 경우는 여전히 서버 폐기 호출 실패뿐이다. 배포 전 회차 E2E가 반복 통과하면 닫는다. **2026-10-27 재관측**: 운영 배포 전 회차 E2E run `40454750738` 1차에서 chromium seller "로그아웃하면 사라진다"가 같은 방식으로 실패했다(로그아웃 직후 쿠키 없음 확인 뒤 `/api/auth/session`이 `seller`), 재실행 통과. #627(같은 access token의 세션 검증 성공 60초 재사용) 이후에는 되살아난 쿠키가 다음 조회에서 바로 끊기지 않고 재사용 구간(최대 60초) 동안 남는다. 서버 세션은 이미 폐기돼 API 데이터 요청은 즉시 401이고, 화면은 API 거절 때 재검증으로 로그인 화면으로 간다(#634·#640). 2026-10-23 결정(앱 세션 최대 60초)에 맞춰 로그아웃 시험도 60초+여유 안에 세션이 끊기는지 확인하도록 바꿨다. 경쟁 상태 자체(늦은 세션 응답의 쿠키 재기록)는 남아 있다. **2026-10-27 오후 추가**: 배포 전 run `40466056694` 1차(consumer·seller chromium)·2차(consumer chromium)가 연속 실패했다. 역할 null 대기는 통과한 뒤 바로 이은 쿠키 검사에서 쿠키가 남아 있었다(약 60초 뒤 역할은 비었는데 쿠키는 있음). 역할과 쿠키를 따로 보면 늦은 응답이 쿠키를 되살리는 틈에 걸리므로, 세션 조회와 쿠키 확인을 한 조건으로 묶어 함께 만족할 때까지 기다리도록 시험을 바꿨다. 경쟁 상태 자체는 그대로다. **2026-11-21 재관측과 수정**: Next.js 16.4.6 배포 전 run `44923475315` 1차에서 mobile seller "계정 정지 뒤 그 자리에서 세션이 끊긴다"가 15초 안에 쿠키가 지워지지 않아 실패했다(재실행 통과). 원인: API 거절 뒤 `update()`(강제 검증)가 쿠키를 지운 직후 늦게 온 세션 응답이 쿠키를 되살리면, 마지막 확인 `isSessionEnded`의 GET 조회가 60초 검증 재사용에 걸려 "로그인됨"으로 답하고 로그아웃을 건너뛰었다. `isSessionEnded`를 CSRF 토큰을 실은 POST(jwt 콜백 trigger `update`, 재사용 없음)로 바꿔 되살아난 쿠키도 API로 다시 판정하게 했다(`packages/shared/src/session-authority.ts`). 로그아웃 시험의 늦은 응답 재기록(60초 안 정리) 자체는 남아 있다. **2026-11-22 이어서 수정**: #876 뒤 원격 회차 E2E 3회(run `44932901485`·`44934378626`·`44936097221`)가 세션 12건을 재실행 없이 통과했다. 로그아웃 쪽은 로그아웃 응답에 로그아웃 시각 표시 쿠키(`gh-signed-out-at`, 120초)를 심고, 세 앱 NextAuth 설정을 요청마다 만드는 함수로 감싸(`withSignedOutMarker`) 그 시각 이전에 검증된 토큰은 60초 재사용 없이 API로 다시 검증하게 했다. 늦은 응답이 되살린 쿠키는 다음 요청(세션 조회·화면 이동 proxy)에서 바로 정리된다. 지연 설정이면 `auth(콜백)` 래퍼가 Promise를 돌려주므로 세 앱 proxy가 래퍼를 기다려 부른다. 남는 틈은 되살린 응답 자체와 그 직후 한 요청뿐이다.
 
 ### HOME-BANNER-OVERLAP-AND-LEGACY-CTA
 - [x] 2026-10-03 해결: 배너를 글자 칸과 사진 칸(40%)을 나란히 두는 배치로 바꾸고 한글을 낱말 단위로 줄바꿈했다(#365, `53f8e374` 운영 배포). 운영 배너 문서 `banners/main_hero`의 cta2("공구 참여하기 " → `/groupbuy`)는 어드민 화면에서 비운 것과 같은 `{label:"", href:""}`로 바꿨다. 이어서 운영에서 cta1 "지금인기 호접란" 링크가 이미 없는 상품(404)이고, 배너가 현재 회차에서 팔지 않는 호접란과 "할인"을 알리는 것을 확인했다. 사용자 결정으로 배너를 `isActive:false`로 내렸다(내용은 보존). 다시 켤 때는 특정 상품 대신 서비스 안내 문구와 404가 날 수 없는 링크를 쓴다. 같은 날 소비자 앱에 한국어 404 화면을 추가했다(#367). 이전 기록: 운영 소비자 홈 캡처에서 관리자 배너(`HeroBanner`)의 긴 제목이 오른쪽 절반 사진 위로 겹쳐 읽기 어렵다(모바일 390px). 또 배너 버튼에 예전 판매용 "공구 참여하기"가 떠 있는데 회차 직배송에서는 공동구매 진입을 숨긴다. 배너 레이아웃(사진을 배경으로 깔거나 제목 폭 제한)과 배너 내용(어드민 배너 탭에서 버튼 정리)을 함께 정리한다.
@@ -391,6 +393,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
   - **2026-10-27 사용자 확인(결정 기한)**: 카카오페이 가맹점 심사가 아직 "심사중"이라 LIVE 채널이 없다. 11/1 10:00 KST 자동 오픈 전에 첫 회차 일정을 옮기도록 권했고 새 날짜는 사용자 답을 기다린다. 판매자 앱 회차 수정 화면에서 `SCHEDULED`이면서 주문이 없는 회차는 일정을 바꿀 수 있다(`apps/api/src/sale-rounds/sale-rounds.service.ts` `assertRoundEditable`). #540과 결제 정합성 브랜치는 계속 보류한다.
   - **2026-10-28 사용자 결정·적용**: 첫 회차 "11월 10일 배송 회차"를 21일 미뤄 **"12월 1일 배송 회차"**(주문 11/22(일) 10:00~11/30(월) 00:00, 경매 11/30(월) 07:00, 배송 12/1(화) 00:00~09:00 KST, 상품·한도 불변)로 바꿨다. 판매자 앱은 카카오 로그인 계정이라 운영자가 대신 바꿀 수 없어 owner 전용 워크플로 `ops-reschedule-round.yml`(#671, 7일 배수로 밀어 일요일 개방·월요일 경매·화요일 배송 구조 유지)로 적용했다. 카카오페이 연동 심사는 심사용 "11월 특별 회차"(10/28~11/11)와 심사용 이메일 계정으로 진행 중이며, 심사 뒤 LIVE 채널·운영 배포·실결제 확인이 11/22 전에 끝나지 않으면 같은 도구로 다시 미룬다.
   - **2026-10-30 카드 PG 신청과 테스트 카드 채널 운영 반영(사용자 실행)**: 카카오페이가 10/29 메일로 연동 심사 전에 사이트에서 일반 카드결제창(PG)을 확인해야 한다며, 카드결제 선택지가 없다고 PG 심사 완료 여부 회신을 요청했다. PortOne 신청 내역에는 카카오페이(간편결제 일반결제)만 있어 카드 PG 계약이 없었다. 10/30 PortOne "전자결제 직접 신청"으로 토스페이먼츠 신용카드 일반결제를 신청했다(가입비 20만 원, 사이트 사전 점검 6항목 통과, 상점아이디 `im_greenl5dnn`, 토스 심사중). 온라인 플랫폼 사업자는 "아니요"로 답했다: 지금은 디어 오키드 자사 상품만 판다. 외부 판매자를 입점시키기 전에 토스페이먼츠·카카오페이 계약을 플랫폼 형태로 바꿔야 한다. 같은 날 PortOne 대표상점 테스트 탭에 "토스페이먼츠_카드_테스트" 채널(신모듈 V2, 공용 MID `iamporttest_3`)을 만들었다. Vercel consumer Production에 `NEXT_PUBLIC_PORTONE_CARD_CHANNEL_KEY`(Config)를 넣고 직전 Production 배포(`747808a`)를 Redeploy해 빌드했다. 사용자가 운영 결제 화면에서 "신용·체크카드" 선택지와 토스페이먼츠 테스트 결제창을 확인했다(결제는 진행하지 않음). **지금 운영 consumer의 카카오페이·카드 채널 키는 모두 TEST다.** 남은 일: 카카오페이 회신, 토스 계약 서류와 카드사 심사(공개 안내 기준 약 2~3주), 심사용 "11월 특별 회차"가 11/11에 닫히므로 11/8쯤 연장 여부 판단, 카드사 심사 뒤 실연동 탭에 `im_greenl5dnn` 토스 채널 추가 → 카드 키 LIVE 교체 → Redeploy.
+  - **2026-11-20·2026-12-05 일정 재조정(사용자 결정)**: LIVE 채널이 나오지 않아 첫 회차를 두 번 더 미뤘다. 11/22에는 열리지 않았고, 지금은 "1월 12일 배송 회차"(주문 2027-01-03(일) 10:00 오픈)다. 날짜별 이동과 run 번호는 `memory.md` `제품 현재 상태`가 소유한다. 1/3 전에 확인할 것(LIVE 채널, 2026-11-27에 권한 PortOne 자동 철회 연장 요청 결과)은 `memory.md` `다음 작업` 1이다. LIVE가 없으면 다시 미룬다.
   - **위험과 결정 필요(2026-10-28 해소)**: 11/1 10:00 첫 회차 자동 오픈 때 실연동 채널이 없으면 소비자 결제가 TEST 채널로 들어가 실제 돈 없이 주문이 확정된다. LIVE 전환이 늦으면 자동 오픈 전에 회차 일정을 옮긴다(사용자 결정, 제안 기한 10/27).
   1. (사용자) PortOne 콘솔 "전자결제 신청"으로 PG 계약 → 심사 → 실연동 채널 추가. 실연동은 이용료 결제 카드 등록도 필요하다(월 매출 5천만 원 미만 무과금). PG 심사에 기간이 걸리므로 11/1 파일럿 기준으로 일찍 신청한다.
   2. (사용자) Vercel consumer의 결제 채널 키 공개 환경 변수(카카오페이·카드 둘 다)를 LIVE 채널 키로 교체한다. 공개 변수는 빌드 때 굳으므로 Redeploy에서 "Use project's Ignore Build Step"을 꺼야 새 키로 빌드된다.
