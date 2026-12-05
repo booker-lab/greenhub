@@ -17,7 +17,12 @@ import {
 } from './engagement.controller';
 import { ReviewPhotoUploadSlotsInterceptor } from './review-photo-upload-slots.interceptor';
 import { ReviewPhotoOwnerGuard } from './review-photo-upload.guard';
-import { ADMIN_HIDDEN_REVIEW_LIMIT, adjustReviewStats, ReviewsService } from './reviews.service';
+import {
+  ADMIN_HIDDEN_REVIEW_LIMIT,
+  adjustReviewStats,
+  PUBLIC_REVIEW_READ_LIMIT,
+  ReviewsService,
+} from './reviews.service';
 
 // 8x8 JPEG (Pillow) + EXIF APP1(기기·GPS) + COM. jpeg-metadata.spec.ts와 같은 표본.
 const GPS_EXIF_JPEG = Buffer.from(
@@ -331,6 +336,52 @@ describe('후기 사진(최대 3장, JPEG, 5MB, 메타데이터 제거)', () => 
     storage.createReviewPhotoReadUrl.mockRejectedValueOnce(new Error('서명 불가'));
     const { items } = await service.getProductReviews('product-1');
     expect(items[0]?.photoUrls).toEqual([]);
+  });
+});
+
+describe('공개 후기 읽기 상한', () => {
+  it('상품 후기를 최신순 PUBLIC_REVIEW_READ_LIMIT개까지만 읽고, 숨긴 후기를 뺀 최신 50개를 보인다', async () => {
+    const initial: Record<string, Record<string, unknown>> = { ...BASE };
+    const total = PUBLIC_REVIEW_READ_LIMIT + 40;
+    for (let index = 0; index < total; index += 1) {
+      const millis = Date.parse('2026-10-01T00:00:00.000Z') + index * 60_000;
+      initial[`reviews/r-${String(index).padStart(3, '0')}`] = {
+        id: `r-${String(index).padStart(3, '0')}`,
+        storeId: 'store-1',
+        productId: 'product-1',
+        orderId: `order-${index}`,
+        userId: `user-${index}`,
+        rating: 5,
+        text: `후기 ${index}`,
+        authorName: '손님',
+        photoPaths: [],
+        // 가장 최근 10개 중 짝수 번째는 숨김.
+        hidden: index >= total - 10 && index % 2 === 0,
+        createdAt: { toDate: () => new Date(millis), toMillis: () => millis },
+      };
+    }
+    const { firestore, service } = setup(initial);
+    const original = firestore.collection.bind(firestore);
+    const reviewQueries: Array<{ orderBy: jest.SpyInstance; limit: jest.SpyInstance }> = [];
+    jest.spyOn(firestore, 'collection').mockImplementation((name: string) => {
+      const query = original(name);
+      if (name === 'reviews') {
+        reviewQueries.push({ orderBy: jest.spyOn(query, 'orderBy'), limit: jest.spyOn(query, 'limit') });
+      }
+      return query;
+    });
+
+    const { items } = await service.getProductReviews('product-1');
+
+    // 최신순 상한만 읽는다(색인 reviews(productId, createdAt desc)).
+    expect(reviewQueries).toHaveLength(1);
+    expect(reviewQueries[0]?.orderBy).toHaveBeenCalledWith('createdAt', 'desc');
+    expect(reviewQueries[0]?.limit).toHaveBeenCalledWith(PUBLIC_REVIEW_READ_LIMIT);
+
+    expect(items).toHaveLength(50);
+    // 최신(가장 큰 번호)부터, 숨긴 후기는 빠진다.
+    expect(items[0]?.id).toBe(`r-${String(total - 1).padStart(3, '0')}`);
+    expect(items.some((item) => item.id === `r-${String(total - 2).padStart(3, '0')}`)).toBe(false);
   });
 });
 

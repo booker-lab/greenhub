@@ -123,6 +123,41 @@ const QUERY_CONTRACTS: QueryContract[] = [
     ],
   },
   {
+    // 공개 회차 읽기 상한(AUTHZ-3·PERF): 지난 회차는 주문 시작이 늦은 순으로 상한까지만 읽는다.
+    id: 'public-past-sale-rounds-by-order-open-at',
+    sourceFile: 'apps/api/src/sale-rounds/sale-rounds.service.ts',
+    sourcePatterns: [
+      'private async readPublicRoundDocs(storeId: string, pastOpenBefore?: string)',
+      ".where('status', 'in', PUBLIC_PAST_SALE_ROUND_STATUSES)",
+      "past.where('schedule.orderOpenAt', '<', pastOpenBefore)",
+      "past.orderBy('schedule.orderOpenAt', 'desc').limit(PUBLIC_PAST_ROUND_READ_LIMIT)",
+    ],
+    collectionGroup: 'saleRounds',
+    queryScope: 'COLLECTION',
+    fields: [
+      { fieldPath: 'storeId', order: 'ASCENDING' },
+      { fieldPath: 'status', order: 'ASCENDING' },
+      { fieldPath: 'schedule.orderOpenAt', order: 'DESCENDING' },
+    ],
+  },
+  {
+    // 공개 후기 읽기 상한(AUTHZ-3·PERF): 상품 후기를 최신순 상한까지만 읽는다.
+    id: 'public-product-reviews-by-created-at',
+    sourceFile: 'apps/api/src/engagement/reviews.service.ts',
+    sourcePatterns: [
+      'async getProductReviews(productId: string)',
+      ".where('productId', '==', productId)",
+      ".orderBy('createdAt', 'desc')",
+      '.limit(PUBLIC_REVIEW_READ_LIMIT)',
+    ],
+    collectionGroup: 'reviews',
+    queryScope: 'COLLECTION',
+    fields: [
+      { fieldPath: 'productId', order: 'ASCENDING' },
+      { fieldPath: 'createdAt', order: 'DESCENDING' },
+    ],
+  },
+  {
     id: 'pending-order-charges-by-created-at',
     sourceFile: 'apps/api/src/payments/order-charge-payment.service.ts',
     sourcePatterns: [
