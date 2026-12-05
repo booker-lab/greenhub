@@ -12,12 +12,14 @@ import { Button, ButtonLabel, ButtonLink } from '@/components/Button';
 import OrderDetailExtras from '@/components/benchmark/OrderDetailExtras';
 import { ConfirmDialog, type ConfirmDialogState } from '@/components/ConfirmDialog';
 import { LoadingButton } from '@/components/LoadingButton';
+import { useCart } from '@/hooks/useCart';
 import {
   ORDER_STATUS_POLL_INTERVAL_MS,
   ORDER_STATUS_POLL_MAX_MS,
   useOrderStatus,
 } from '@/hooks/useOrderStatus';
 import { getApiBaseUrl } from '@/lib/api-base-url';
+import { isCheckoutAttemptEndedRejection } from '@/lib/checkout-attempt';
 import { orderCancelConfirmContent } from '@/lib/confirm-dialog-content';
 import { formatCancelReason } from '@/lib/order-cancel-reason';
 import {
@@ -28,6 +30,13 @@ import {
 import { deliveryHoldNotice, REDELIVERY_UNPAID_NOTICE } from '@/lib/order-delivery-hold-notice';
 import { orderCardHeadline, orderCardMethodLine } from '@/lib/order-card-line';
 import { formatOrderDeliveryDate } from '@/lib/order-delivery-date';
+import {
+  RESUME_PAYMENT_ENDED_MESSAGE,
+  RESUME_PAYMENT_HINT,
+  RESUME_PAYMENT_LABEL,
+  RESUME_PAYMENT_NOT_STARTED_MESSAGE,
+  readResumePaymentResponse,
+} from '@/lib/order-payment-resume';
 import {
   ORDER_DETAIL_STALE_MESSAGE,
   orderDetailReadFailureMessage,
@@ -48,11 +57,15 @@ import {
   ORDER_DEFECT_NOTICE_BODY,
   ORDER_DEFECT_NOTICE_TITLE,
 } from '@/lib/order-support';
+import { paymentFailureMessage } from '@/lib/payment-failure-message';
 import { PAYMENT_METHOD_OPTIONS } from '@/lib/payment-method-options';
 import { PUBLIC_BUSINESS_INFO } from '@/lib/publicBusinessInfo';
 import {
   buildPaymentRedirectUrl,
+  clearOwnPendingOrderPayment,
+  createPendingOrderPayment,
   isRedeliveryPaymentCheckSettled,
+  ORDER_PAYMENT_REDIRECT_PATH,
   type PaymentRedirectResult,
   parsePaymentRedirectResult,
   readBrowserPaymentContext,
@@ -60,6 +73,7 @@ import {
   redeliveryPaymentRedirectPath,
   resolveRedeliveryPaymentReturn,
   shouldCheckRedeliveryPayment,
+  savePendingOrderPayment,
   shouldRecheckRedeliveryPayment,
 } from '@/lib/payment-redirect';
 import {
@@ -309,6 +323,11 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const [redeliveryOutcome, setRedeliveryOutcome] = useState<CommandOutcome>(IDLE_COMMAND_OUTCOME);
   // 재배송비도 주문 결제와 같은 결제수단 중에서 고른다(카카오페이가 없는 손님도 카드로 낼 수 있게).
   const [redeliveryMethod, setRedeliveryMethod] = useState<PortonePaymentMethod>('kakaopay');
+  // 결제 대기 회차 주문의 이어서 결제(빠진 기능 2순위). 결제창이 열려 있는 동안 busy다.
+  const [resumeMethod, setResumeMethod] = useState<PortonePaymentMethod>('kakaopay');
+  const [resumeBusy, setResumeBusy] = useState(false);
+  const [resumeMessage, setResumeMessage] = useState<string | null>(null);
+  const { removeRoundItems } = useCart();
   const [retrying, setRetrying] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const detail = orderId ? readOrderDetail(order, orderId) : null;
@@ -431,6 +450,97 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       setActionError(CANCEL_UNCERTAIN_MESSAGE);
     } finally {
       setCancelDialog('closed');
+    }
+  }
+
+  async function handleResumePayment() {
+    if (!session?.user?.accessToken || !detail?.isRoundOrder || resumeBusy) return;
+    if (isStaleRead) {
+      setResumeMessage(ORDER_DETAIL_STALE_MESSAGE);
+      return;
+    }
+    setResumeBusy(true);
+    setResumeMessage(null);
+    const roundItemIds = detail.items.map((item) => item.id);
+    let pending: ReturnType<typeof createPendingOrderPayment> = null;
+    const browser = readBrowserPaymentContext();
+    try {
+      // 결제창을 열기 직전에 API가 주문자·결제 대기·예약 유효를 다시 확인한다.
+      let response: Response;
+      try {
+        response = await fetch(
+          `${API_URL}/stores/${encodeURIComponent(detail.storeId)}/orders/${detail.id}/payment-resume`,
+          { method: 'POST', headers: { Authorization: `Bearer ${session.user.accessToken}` } },
+        );
+      } catch {
+        setResumeMessage(RESUME_PAYMENT_NOT_STARTED_MESSAGE);
+        return;
+      }
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        setResumeMessage(
+          isCheckoutAttemptEndedRejection(response.status, body)
+            ? RESUME_PAYMENT_ENDED_MESSAGE
+            : RESUME_PAYMENT_NOT_STARTED_MESSAGE,
+        );
+        // 끝난 주문이면 최신 상태(자동 취소 등)를 다시 읽어 안내를 바꾼다.
+        if (response.status === 409) void refetch().catch(() => undefined);
+        return;
+      }
+      const payment = readResumePaymentResponse(body, {
+        orderId: detail.id,
+        amount: detail.totalAmount,
+      });
+      if (!payment) {
+        setResumeMessage(RESUME_PAYMENT_NOT_STARTED_MESSAGE);
+        return;
+      }
+      let configuration: ReturnType<typeof readPortonePaymentConfiguration>;
+      let PortOne: typeof import('@portone/browser-sdk/v2');
+      try {
+        configuration = readPortonePaymentConfiguration(resumeMethod);
+        PortOne = await import('@portone/browser-sdk/v2');
+      } catch {
+        setResumeMessage(RESUME_PAYMENT_NOT_STARTED_MESSAGE);
+        return;
+      }
+      // 모바일은 결제사로 이동했다가 결제 완료 화면(/order/success)으로 돌아온다. 그 화면이 결제를 확인하고
+      // 이 회차 상품을 장바구니에서 뺀다. PC는 아래에서 직접 처리한다.
+      const redirectUrl = browser
+        ? buildPaymentRedirectUrl(browser.origin, ORDER_PAYMENT_REDIRECT_PATH)
+        : null;
+      pending = createPendingOrderPayment({
+        paymentId: payment.paymentId,
+        roundItemIds,
+        clearCheckoutCart: false,
+        retryPath: browser?.currentPath ?? null,
+        now: Date.now(),
+      });
+      savePendingOrderPayment(browser?.storage ?? null, pending);
+      const result = await PortOne.requestPayment({
+        storeId: configuration.portoneStoreId,
+        paymentId: payment.paymentId,
+        orderName: payment.name,
+        totalAmount: payment.amount,
+        currency: 'KRW',
+        channelKey: configuration.channelKey,
+        ...buildPortonePayMethodRequest(configuration.paymentMethod, { name: session.user.name }),
+        ...(redirectUrl ? { redirectUrl } : {}),
+      });
+      if (result && 'code' in result) {
+        // PG 원문 코드·메시지는 쓰지 않고 고객 문구로 바꾼다. 주문은 결제 대기로 남아 다시 이어서 결제할 수 있다.
+        setResumeMessage(paymentFailureMessage(result));
+        return;
+      }
+      if (roundItemIds.length > 0) removeRoundItems(roundItemIds);
+      router.replace(`/order/success?orderId=${encodeURIComponent(detail.id)}`);
+    } catch {
+      // 결제창이 열린 뒤의 예상하지 못한 오류는 결제됐을 수 있으므로 주문 상태를 다시 읽는다.
+      setResumeMessage(RESUME_PAYMENT_NOT_STARTED_MESSAGE);
+      void refetch().catch(() => undefined);
+    } finally {
+      clearOwnPendingOrderPayment(browser?.storage ?? null, pending);
+      setResumeBusy(false);
     }
   }
 
@@ -1011,10 +1121,40 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
             {pendingPaymentGuide.autoCancelNotice}
           </p>
           <p className="m-0 mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-            {pendingPaymentGuide.retryHint}
+            {detail.isRoundOrder ? RESUME_PAYMENT_HINT : pendingPaymentGuide.retryHint}
           </p>
+          {detail.isRoundOrder && (
+            <div data-testid="order-resume-payment">
+              {PAYMENT_METHOD_OPTIONS.length > 1 && (
+                <SegmentedChoice
+                  className="mt-3"
+                  aria-label="이어서 결제할 결제 수단"
+                  value={resumeMethod}
+                  onChange={(value) => setResumeMethod(value as PortonePaymentMethod)}
+                  disabled={resumeBusy || isStaleRead}
+                  data={PAYMENT_METHOD_OPTIONS.map(({ method, label }) => ({
+                    value: method,
+                    label,
+                  }))}
+                />
+              )}
+              <LoadingButton
+                className="mt-3 w-full"
+                loading={resumeBusy}
+                disabled={resumeBusy || isStaleRead}
+                onClick={handleResumePayment}
+              >
+                {RESUME_PAYMENT_LABEL}
+              </LoadingButton>
+              {resumeMessage && (
+                <p role="alert" className="m-0 mt-2 text-sm" style={{ color: 'var(--color-text)' }}>
+                  {resumeMessage}
+                </p>
+              )}
+            </div>
+          )}
           <ButtonLink
-            className="mt-3 w-full"
+            className="mt-2 w-full"
             variant="outline"
             render={<Link href={pendingPaymentGuide.cartHref} />}
           >
