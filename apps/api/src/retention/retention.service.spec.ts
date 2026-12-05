@@ -14,6 +14,7 @@ interface RetentionServiceContract {
   }): Promise<Data>;
   purgeExpiredRecords(input: { now: Date }): Promise<Data>;
   purgeExpiredNotifications(input: { now: Date }): Promise<number>;
+  purgeExpiredProductRequests(input: { now: Date }): Promise<number>;
   runScheduledPurge(): Promise<Data>;
 }
 
@@ -554,6 +555,47 @@ describe('보관 기간과 파기 계약', () => {
       ).resolves.toBe(451);
       expect(commits.map((paths) => paths.length)).toEqual([450, 1]);
       expect(Array.from(records.keys()).some((path) => path.startsWith('notifications/'))).toBe(
+        false,
+      );
+    });
+  });
+
+  describe('찾는 상품 제안 180일 보관', () => {
+    it('정기 파기가 생성 180일이 지난 상품 제안만 지우고 건수를 남긴다', async () => {
+      jest.useFakeTimers().setSystemTime(now);
+      const { records, service } = makeService({
+        'productRequests/old': { storeId: 's1', text: '호접란', createdAt: timestamp('2026-01-18T00:59:59.000Z') },
+        'productRequests/boundary': { storeId: 's1', text: '덴파레', createdAt: timestamp('2026-01-18T01:00:00.000Z') },
+        'productRequests/recent': { storeId: 's1', text: '동양란', createdAt: timestamp('2026-01-18T01:00:01.000Z') },
+        'notifications/recent': { createdAt: timestamp('2026-07-01T00:00:00.000Z') },
+      });
+
+      try {
+        await expect(service.runScheduledPurge()).resolves.toMatchObject({
+          productRequestsDeletedCount: 2,
+          notificationsDeletedCount: 0,
+        });
+        expect(records.has('productRequests/old')).toBe(false);
+        expect(records.has('productRequests/boundary')).toBe(false);
+        expect(records.has('productRequests/recent')).toBe(true);
+        expect(records.has('notifications/recent')).toBe(true);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('450건씩 나눠 지운다', async () => {
+      const initial: Record<string, Data> = {};
+      for (let index = 0; index < 451; index += 1) {
+        initial[`productRequests/r${index}`] = { createdAt: timestamp('2025-12-01T00:00:00.000Z') };
+      }
+      const { commits, records, service } = makeService(initial);
+
+      await expect(
+        service.purgeExpiredProductRequests({ now: new Date('2026-07-17T01:00:00.000Z') }),
+      ).resolves.toBe(451);
+      expect(commits.map((paths) => paths.length)).toEqual([450, 1]);
+      expect(Array.from(records.keys()).some((path) => path.startsWith('productRequests/'))).toBe(
         false,
       );
     });

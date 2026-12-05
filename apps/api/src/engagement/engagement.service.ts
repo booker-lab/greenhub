@@ -14,7 +14,7 @@ import type { CreatePartnerInquiryDto } from './dto/engagement.dto';
 // 팔도감 벤치마킹 비교용 다음 회차 알림 신청·찾는 상품 제안·입점 문의.
 // (이번 회차 찜은 서버에 두지 않고 고객 브라우저에 회차별로만 남긴다.)
 // - restockSubscriptions/{productId}_{userId}: 신청만 모은다. 알림 발송은 하지 않는다(발송은 별도 승인·템플릿 필요).
-// - productRequests/{id}: 상품 이름만 받는다(개인정보 없음).
+// - productRequests/{id}: 상품 이름만 받는다(개인정보 없음). 공개 쓰기라 생성 180일 뒤 정기 파기(RetentionService)로 지운다.
 // - partnerInquiries/{id}: 연락처를 받으므로 1년 뒤 파기 예정 시각(deleteAfter)을 두고, 매일 새벽 지난 것을 지운다.
 
 export const PARTNER_INQUIRY_RETENTION_DAYS = 365;
