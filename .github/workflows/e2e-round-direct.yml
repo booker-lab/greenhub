@@ -278,6 +278,37 @@ jobs:
           node scripts/check-round-direct-e2e-readiness.mjs \
             > "$evidence_root/evidence/readiness.json"
 
+      # 새 복합 인덱스가 E2E 프로젝트에 없으면 화면 시험이 수 분 뒤 여러 건 실패로만 드러난다
+      # (BACKLOG E2E-FIREBASE-INDEX-SYNC). 위 readiness가 프로젝트·서비스 계정이 비운영임을 확인한 뒤,
+      # 인덱스 모양만 조회한다(datastore.indexes.list). 이 단계는 인덱스를 올리지 않는다.
+      # - 파일에 있는 복합 인덱스가 프로젝트에 없으면 이름과 올리는 명령을 내고 멈춘다.
+      # - 조회하지 못하면(권한 없음·CLI 오류) 경고만 내고 계속한다. 판정은 뒤따르는 E2E가 한다.
+      # - 대상 SHA에 검사 스크립트가 없으면(이 단계가 생기기 전 SHA) 건너뛴다.
+      # 서비스 계정 키 파일은 이 단계 안에서만 쓰고, 끝나면(실패·취소 포함) 지운다.
+      - name: E2E 프로젝트 Firestore 인덱스 사전 검사
+        shell: bash
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.ROUND_DIRECT_E2E_FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          if [[ ! -f scripts/release/e2e-index-precheck.mjs ]]; then
+            echo '::notice title=E2E 인덱스 사전 검사 건너뜀::대상 SHA에 검사 스크립트가 없습니다.'
+            exit 0
+          fi
+          key="$RUNNER_TEMP/e2e-index-precheck-key.json"
+          output="$RUNNER_TEMP/e2e-project-indexes.json"
+          trap 'rm -f "$key" "$output"' EXIT
+          trap 'exit 1' INT TERM
+          (umask 077 && printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$key")
+          unset FIREBASE_SERVICE_ACCOUNT_JSON
+          status=0
+          GOOGLE_APPLICATION_CREDENTIALS="$key" timeout 180 scripts/node_modules/.bin/firebase \
+            firestore:indexes --project "$FIREBASE_PROJECT_ID" --json --non-interactive \
+            > "$output" || status=$?
+          rm -f "$key"
+          node scripts/release/e2e-index-precheck.mjs \
+            --project-output="$output" --project="$FIREBASE_PROJECT_ID" --cli-status="$status"
+
       - name: Playwright chromium 설치
         run: pnpm --filter e2e exec playwright install --with-deps chromium
 
