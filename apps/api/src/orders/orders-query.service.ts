@@ -6,6 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { RoundPackageLabelRow } from '@greenhub/shared';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import {
   CUSTOMER_FAULT_CLOSURE_ENABLED_ENV,
@@ -20,6 +21,7 @@ import {
 } from './dto/query-orders.dto';
 import { projectDriverOrder } from './driver-order-read-model';
 import { DriverOrderScopeService } from './driver-order-scope.service';
+import { isOrderCancelledOrCancelling } from './order-cancellation-state';
 import {
   isCurrentRedeliveryPaymentRequired,
   resolveRedeliveryPaymentActionability,
@@ -56,6 +58,9 @@ export function resolveStoreOrderPageLimit(raw: unknown): number {
 
 export type ArchivedOrderStatus = (typeof STORE_ORDER_ARCHIVED_STATUSES)[number];
 
+// 포장 라벨을 출력하지 않는 상태: 결제 전, 취소, 미배송 종결.
+const PACKAGE_LABEL_EXCLUDED_STATUSES = new Set(['PENDING', 'CANCELLED', 'CLOSED_UNDELIVERED']);
+
 @Injectable()
 export class OrdersQueryService {
   constructor(
@@ -79,6 +84,63 @@ export class OrdersQueryService {
       return projectSellerOrder(withPayment, 'detail');
     }
     return this.withReadModel(orderId, order, requester);
+  }
+
+  /**
+   * 회차 포장 라벨 일괄 출력용 목록(판매자·관리자). 포장 라벨 문구가 있고 결제가 끝난 유효 주문만,
+   * 라벨 인쇄에 필요한 칸만 돌려준다(주소·전화 없음). 주문번호 순.
+   */
+  async getRoundPackageLabels(
+    storeId: string,
+    roundId: unknown,
+    requesterInput: OrderRequesterInput,
+  ): Promise<RoundPackageLabelRow[]> {
+    const requester = this.normalizeRequester(requesterInput);
+    await this.assertStoreOrderReadAccess(storeId, requester);
+    if (typeof roundId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(roundId)) {
+      throw new BadRequestException('roundId가 올바르지 않습니다.');
+    }
+    // 회차 주문 목록과 같은 storeId·roundId 같음 조건(기존 색인)만 쓴다.
+    const snap = await this.firestore
+      .collection('orders')
+      .where('storeId', '==', storeId)
+      .where('roundId', '==', roundId)
+      .get();
+    const rows: RoundPackageLabelRow[] = [];
+    for (const doc of snap.docs as Array<{ id: string; data(): Record<string, any> }>) {
+      const order = doc.data();
+      if (PACKAGE_LABEL_EXCLUDED_STATUSES.has(order['status'])) continue;
+      if (isOrderCancelledOrCancelling(order)) continue;
+      const packageLabel =
+        typeof order['packageLabel'] === 'string' ? order['packageLabel'].trim() : '';
+      if (!packageLabel) continue;
+      const gift = order['gift'] as Record<string, unknown> | null | undefined;
+      const items = Array.isArray(order['orderItems']) ? order['orderItems'] : [];
+      rows.push({
+        orderId: doc.id,
+        orderNumber: typeof order['orderNumber'] === 'string' ? order['orderNumber'] : null,
+        buyerName: typeof order['buyerName'] === 'string' ? order['buyerName'] : null,
+        recipientName:
+          gift && typeof gift['recipientName'] === 'string' ? gift['recipientName'] : null,
+        packageLabel,
+        items: items.map((item: Record<string, any>) => ({
+          productName: String(item['productName'] ?? ''),
+          quantity: Number(item['quantity'] ?? 0),
+          options: Array.isArray(item['selectedOptions'])
+            ? item['selectedOptions']
+                .filter((option: Record<string, unknown>) => option && option['choiceLabel'])
+                .map((option: Record<string, unknown>) =>
+                  option['groupName']
+                    ? `${String(option['groupName'])}: ${String(option['choiceLabel'])}`
+                    : String(option['choiceLabel']),
+                )
+            : [],
+        })),
+      });
+    }
+    return rows.sort((a, b) =>
+      (a.orderNumber ?? a.orderId).localeCompare(b.orderNumber ?? b.orderId),
+    );
   }
 
   async getOrders(storeId: string, requesterInput: OrderRequesterInput, query: StoreOrdersQuery) {

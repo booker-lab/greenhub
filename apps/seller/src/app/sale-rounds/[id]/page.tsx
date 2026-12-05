@@ -12,6 +12,7 @@ import { type ConfirmColor, ConfirmModal } from '@/components/ConfirmModal';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { RoundDeadlineStrip } from '@/components/RoundDeadlineStrip';
+import { RoundPackageLabelsButton } from '@/components/RoundPackageLabelsButton';
 import { RoundPurchaseListCard } from '@/components/RoundPurchaseListCard';
 import { EmptyState, LoadingState } from '@/components/StateViews';
 import {
@@ -473,6 +474,7 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
         <RoundSummary round={round} />
         {showsRoundOrders(round.status) && <RoundOrdersSection round={round} />}
         {isPurchaseListRound(round) && <RoundPurchaseListCard round={round} />}
+        {isPurchaseListRound(round) && <RoundPackageLabelsButton round={round} />}
         {actionSuccess && (
           <Alert role="status">
             <AlertTitle>상태 변경 완료</AlertTitle>

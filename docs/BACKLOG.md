@@ -438,7 +438,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 - [ ] 배포 뒤 남은 확인(운영, 읽기 전용):
   1. 운영 상품 문서에 `needsText` 선택지가 남아 있는지 확인한다. 남아 있으면 그 선택지는 문구 칸 없이 보이고, 예전 앱이 보낸 `optionText`는 버려진다.
   2. 운영 결제 화면의 포장 라벨 칸(없음/문구 넣기, 선물이면 숨김)과 판매자 주문 상세 "포장 라벨"을 직접 본다. 배포 전에는 단위 테스트·빌드로만 확인했다. 카카오페이 심사(`PORTONE-CHANNEL-CHECK`)가 진행 중이므로 결제 화면에 이 칸이 있다는 점을 심사 대응 때 참고한다.
-- [ ] 판매자 앱 **회차 라벨 일괄 출력 화면**(라벨 크기 인쇄 화면 + 데이터 CSV 내보내기). 막힘: 라벨 프린터 모델·라벨 크기 미정. 출력은 사무실 미니 PC(FIREBAT F1, Windows 11) 브라우저에서 하는 방식을 권장했다. 미니 PC가 API에서 주문을 자동으로 받아오는 방식은 기계용 인증을 새로 만들어야 해 보류.
+- [ ] 판매자 앱 **회차 라벨 일괄 출력 화면**(라벨 크기 인쇄 화면 + 데이터 CSV 내보내기). 2026-12-05: 데이터 CSV 내보내기를 먼저 만들었다(회차 상세 판매 중·마감의 "포장 라벨 CSV 내려받기", API `GET /stores/:storeId/orders/package-labels?roundId=`, 엑셀용 BOM·수식 주입 방지). 남은 것은 라벨 크기 인쇄 화면이다. 막힘: 라벨 프린터 모델·라벨 크기 미정. 출력은 사무실 미니 PC(FIREBAT F1, Windows 11) 브라우저에서 하는 방식을 권장했다. 미니 PC가 API에서 주문을 자동으로 받아오는 방식은 기계용 인증을 새로 만들어야 해 보류.
 - [ ] 미정: 축하 토퍼 문구 목록과 개수(6개 넘는지), 토퍼 가격, 토퍼 재고 품목 등록.
 - [ ] 미정: 토퍼에 라벨 붙일 자리를 둘지(토퍼 디자인). 현재 결정은 포장 겉면.
 - [ ] 미정: 3D 보내는 분 명판 고급 옵션(A2L 팜 시험 뒤).
@@ -490,14 +490,32 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
   - 도로명 주소는 시군구까지만 보인다. 동까지 보이려면 결제 때 우편번호의 `bname`을 저장해야 해서 보류했다(파일럿 기사 1명·이천시 한 곳). 기사가 2명 이상이 되면 다시 연다.
   - #919 리뷰 후속(2026-12-02, 사소함):
     - 지역 추출이 낱말 모양만 보므로, 손님이 직접 입력한 이상한 주소에서는 사람·건물 이름이 동처럼 보일 수 있다(예: "이천시 홍길동 …"→"이천시 홍길동"). 우편번호 검색 결과로는 생기지 않는다. 근본 해결은 위의 `bname` 저장이다.
-    - 배정 전 주문의 지도 링크는 지역 단위로만 검색되니 숨기는 편이 낫다.
-    - 거점 픽업 주문 행의 "상세 주소·받는 분은 배정 후 공개" 문구가 어색하다.
+    - ~~배정 전 주문의 지도 링크는 지역 단위로만 검색되니 숨기는 편이 낫다.~~ 2026-12-05 처리: 직배송·택배는 숨기고 거점 픽업은 거점 주소 검색만 둔다(`buildOrderMapLink`).
+    - ~~거점 픽업 주문 행의 "상세 주소·받는 분은 배정 후 공개" 문구가 어색하다.~~ 2026-12-05 처리: 거점 픽업은 "받는 분은 배정 후 공개"(`preAssignmentNote`).
 
 ### CSP-ENFORCE
 - [ ] **2026-12-02 사용자 결정(Q7, 추천안대로)**: 세 앱의 스크립트 CSP(nonce·`strict-dynamic`)는 지금 Report-Only다. 관리자가 쓰는 판매자 앱부터 강제로 바꾼다(2026-11-28 야간 감사 FE-2).
   1. 2026-12-09까지: 판매자 앱 `/api/csp-report` 위반 보고(Vercel 함수 로그)를 확인한다.
   2. 2026-12-16까지: 위반이 없거나 고친 뒤, 판매자 앱 proxy의 헤더 이름을 `Content-Security-Policy`로 바꾸는 PR을 낸다. 판정은 `next build && next start` 헤더 확인과 앱별 CSP 시험이다.
   3. 그다음 기사 앱을 바꾼다. 소비자 앱 공개 화면(정적·ISR이라 nonce를 붙일 수 없음)은 따로 정한다.
+  - **2026-12-05 1번 확인 결과**: 고치기 전에는 강제로 바꾸면 판매자 앱의 모든 화면에서 Next 스크립트가 막혔다.
+    - 운영 `seller.greenlove.co.kr/login` 응답의 Report-Only 정책에는 `'nonce-…'`가 있는데, HTML의 `<script>` 27개 중 nonce가 붙은 것이 0개였다(x-vercel-cache MISS, 동적 렌더링).
+    - 같은 SHA를 로컬 `next build --webpack && next start`(화면 확인 하네스 `--prod`)로 띄우면 27개 중 26개에 응답 헤더와 같은 nonce가 붙는다. 나머지 1개는 해시로 허용한 화면 모드 스크립트다.
+    - 그래서 로컬 운영 빌드의 헤더·HTML 확인만으로는 판정이 안 된다(2번의 판정 방법 보완 필요).
+    - 위반 보고: 11/20 이후 배포 17개에서 각각 50~104건(조회 도구 상위 묶음 기준). 거의 모두 `script-src-elem`(같은 출처 `/_next/static` 청크와 `inline`)이다. 화면을 한 번 열 때마다 수십 건씩 들어온다.
+    - 그 밖의 위반: `img-src https://www.google.com`(`/admin/stores`), `frame-src https://green-e4fe3.firebaseapp.com`(`/orders`, Firebase Auth iframe).
+    - **원인 확인(2026-12-05 판매자 Preview `/csp-probe`, `dpl_FiC85qAWEcGjmCA9wZ1o2KL2zpwD`)**: Vercel은 응답 헤더를 렌더링 함수의 요청 헤더에도 덮어쓴다.
+      - 렌더링 함수가 받은 `content-security-policy`는 proxy가 넘긴 nonce 정책이 아니라 next.config가 모든 경로에 단 강제 CSP(script-src 없음)였다.
+      - Next는 요청의 `content-security-policy`에서만 nonce를 찾는다. 그 헤더가 있으면 Report-Only는 보지 않는다.
+      - `x-nonce`는 그대로 닿았다. 즉 이름이 같은 CSP 헤더만 덮어써진다.
+      - 소비자·기사 앱도 next.config 강제 CSP와 proxy nonce를 같이 쓰므로 같은 문제다.
+  - **2026-12-05 판매자 수정(사용자 결정 "원인과 함께 고쳐 강제 전환", 추천안대로)**:
+    - next.config의 강제 CSP는 문서가 아닌 경로(/api, /_next, 확장자 있는 파일)에만 건다. proxy는 문서 응답에 nonce 정책을 강제 `Content-Security-Policy`로 단다.
+    - frame-src에 Firebase Auth 인증 도메인을 더했다. `img-src www.google.com` 1건은 앱 코드에 없는 출처라 허용하지 않았다.
+    - 판정: 로컬 운영 빌드 주요 화면 7개에서 콘솔 오류·위반 보고 0건, 판매자 Preview `/login`의 `<script>` 전부에 응답 헤더와 같은 nonce가 붙음(`dpl_9EheN5QghMaTsMSLMf1JZWWomhUB`).
+    - 남은 일:
+      - 운영 배포 뒤 운영 HTML nonce와 `/api/csp-report` 위반 보고(Vercel 함수 로그)를 다시 본다.
+      - 기사 앱(3번)은 같은 방식으로 판매자 운영 확인 뒤에 한다. 소비자 앱 동적 화면도 같은 원인이라 함께 정한다.
 
 ### NIGHT-AUDIT-20261128-FOLLOWUPS
 - [ ] **2026-11-28 야간 감사에서 고치지 않고 남긴 항목**(근거: 감사 보고서와 PR #900~#910·#916·#919 본문). 실제로 할 때 각각 별도 bounded task로 연다.
