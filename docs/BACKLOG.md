@@ -520,7 +520,13 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
         - 기사 운영 위반 보고도 `script-src-elem`(nonce 누락)과 로그인 화면의 Firebase Auth iframe `frame-src`뿐이었다.
         - 판정: 로컬 운영 빌드에서 `/login` 스크립트 24개 모두 응답 헤더와 같은 nonce, 주요 화면 10개(사진 촬영 포함) 콘솔 오류·위반 보고 0건. Preview 실험은 판매자에서 원인·해결을 확인해 생략했다.
         - 남은 일: 운영 배포 뒤 운영 HTML nonce와 위반 보고를 다시 본다.
-      - 소비자 앱도 같은 원인이다(운영 `/login` 스크립트 21개 중 nonce 0개, 2026-12-05 소비자 세션 확인). 공개 화면이 정적·ISR이라 범위를 따로 정해야 해서 소비자 담당 세션이 맡는다(2026-12-05 사용자 결정).
+  - **2026-12-05 소비자 수정(#945, 사용자 결정 "관찰부터", 추천안대로)**: 운영 `greenlove.co.kr/login`도 `<script>` 21개 중 nonce 0개였다(같은 원인). 동적 화면 5곳(`/login`, `/cart`, `/mypage`·`/checkout`·`/order` 아래)은 nonce가 붙게만 고치고 Report-Only로 관찰한다. 결제 화면이 PortOne 스크립트·창을 써서 근거 없이 강제하지 않는다. 공개 화면(정적·ISR)은 nonce를 붙일 수 없어 범위 밖이다.
+    - next.config 강제 CSP는 그 5곳을 뺀 경로에만 건다(`BASE_CSP_HEADER_SOURCE`). 관찰 동안 5곳의 `object-src`·`base-uri`는 Report-Only로만 보고, 다른 사이트 안에 넣는 것은 `X-Frame-Options`가 막는다.
+    - 로컬 운영 빌드 `/login` nonce 21/21. 로컬은 Vercel 덮어쓰기를 재현하지 않으므로 운영 판정은 출시 뒤에 한다.
+    - 남은 일:
+      - #945가 든 다음 운영 배포 뒤 운영 `/login`의 nonce 개수를 확인한다.
+      - 그 배포 뒤 1주 동안 소비자 `/api/csp-report` 위반 보고(Vercel 함수 로그)를 모아, 동적 화면 강제 전환 여부를 사용자에게 추천안과 함께 묻는다. 결제 화면은 PortOne 출처(script·frame·connect)를 특히 본다.
+      - 공개 화면의 스크립트 CSP(정적·ISR이라 nonce 불가: 해시 또는 그대로 둠)는 따로 정한다.
 
 ### NIGHT-AUDIT-20261128-FOLLOWUPS
 - [ ] **2026-11-28 야간 감사에서 고치지 않고 남긴 항목**(근거: 감사 보고서와 PR #900~#910·#916·#919 본문). 실제로 할 때 각각 별도 bounded task로 연다.
