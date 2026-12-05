@@ -16,7 +16,7 @@
 ## Git·배포 기준선
 
 - 저장소: `booker-lab/greenhub`. 기본 브랜치 `main`; HEAD는 작업 시작 시 직접 재조회한다.
-- `main` 보호: PR 필수, 최신 `main` 반영(strict), force-push·삭제 차단. 필수 검사의 마지막 기록은 2026-10-24 BACKLOG `CI-REQUIRED-CHECK`의 5개 — `verify`(`deployment-safety.yml`)와 `lint · typecheck`·`unit tests`·`Firebase rules (emulator)`·`build`(`ci.yml` job 이름)다. `ci.yml`의 `ci-ok`는 필수 검사를 이 job 하나로 등록하려고 만든 집계 job이지만, GitHub 설정을 `ci-ok`로 바꿨다는 기록은 없다. 현재 값은 GitHub에서 직접 재조회한다.
+- `main` 보호: PR 필수, 최신 `main` 반영(strict), force-push·삭제 차단. 필수 검사는 `verify`(`deployment-safety.yml`)와 `ci-ok`(`ci.yml`의 모든 job을 묶는 집계 job) 둘이다(2026-12-06 `GET repos/booker-lab/greenhub/branches/main` 직접 조회, BACKLOG `CI-REQUIRED-CHECK`). 설정은 바뀔 수 있으니 판단이 걸리면 같은 조회로 다시 본다.
 - 세 프런트 `apps/{consumer,seller,driver}/vercel.json`은 모두 `git.deploymentEnabled: false`라 어느 브랜치 push도 Vercel 배포를 만들지 않는다. 앱 변경이 없는 SHA(문서만 바뀐 경우 포함)는 `scripts/vercel/ignore-build.mjs`가 빌드를 생략한다.
 - `AGENTS.md`와 deployment safety CI(`verify`)가 branch+PR 원칙을 소유한다.
 
@@ -46,7 +46,7 @@
 
 ### 3. Auth.js session runtime
 
-`RUNTIME_PROVEN`(Preview, 2026-09-28 run `36341189483`, `apps/e2e/tests/auth-session-lifecycle.spec.ts` 12건)이고 이후 회차 E2E가 이 12건을 함께 돈다. revocation window 계약은 `docs/specs/api/auth.md`, 남은 일은 BACKLOG `AUTH-LOGOUT-SERVER-REVOCATION`·`AUTH-SIGNOUT-SESSION-RESURRECTION-FLAKE`.
+`RUNTIME_PROVEN`(Preview, 2026-09-28 run `36341189483`, `apps/e2e/tests/auth-session-lifecycle.spec.ts` 12건)이고 이후 회차 E2E가 이 12건을 함께 돈다. revocation window 계약은 `docs/specs/api/auth.md`다. BACKLOG `AUTH-LOGOUT-SERVER-REVOCATION`·`AUTH-SIGNOUT-SESSION-RESURRECTION-FLAKE`는 2026-12-06 닫혔다(세션 12건이 #876 뒤 원격 회차 E2E 20회에서 첫 시도에 통과). 로그아웃 직후 늦은 응답이 쿠키를 잠깐 되살리는 틈은 그 항목에 기록돼 있다.
 
 4절 ALIGO provider metadata는 아래 `ALIGO 상태`로 합쳤다.
 
@@ -82,8 +82,8 @@ GitHub Release가 생기기 전(2026-09-28 ~ 2026-10-24) 운영 배포 이력 �
 
 ## 검증 상태
 
-- 원격 회차 E2E 판정 기준은 #447부터 64건(소비자·셀러·드라이버 32건 × chromium·mobile) + 세션 수명주기 12건이다. 셀러 상품 등록·수정·삭제(`seller-product-lifecycle`)는 원격 Preview에서 통과할 수 없어 뺐다(BACKLOG `SELLER-PRODUCT-E2E-REMOTE-FIREBASE`).
-- 최근 run은 GitHub Actions `Round direct E2E` 기록과 각 Release의 E2E run이 소유한다. 2026-11-22 기록: #876 뒤 원격 회차 E2E 3회(run `44932901485`·`44934378626`·`44936097221`)가 세션 12건을 재실행 없이 통과했고, 로그아웃 경쟁 상태의 남은 틈은 BACKLOG `AUTH-SIGNOUT-SESSION-RESURRECTION-FLAKE`가 소유한다.
+- 원격 회차 E2E 판정 기준은 66건(소비자·셀러·드라이버 33건 × chromium·mobile, #850부터) + 세션 수명주기 12건이다. 그 앞에서 E2E 프로젝트의 Firestore 인덱스가 빠졌는지 먼저 본다(`docs/specs/ops/mvp-sales-round-e2e-environment.md` 4.1절). 셀러 상품 등록·수정·삭제(`seller-product-lifecycle`)는 원격 Preview에서 통과할 수 없어 뺐다(BACKLOG `SELLER-PRODUCT-E2E-REMOTE-FIREBASE`).
+- 최근 run은 GitHub Actions `Round direct E2E` 기록과 각 Release의 E2E run이 소유한다. 2026-11-22 기록: #876 뒤 원격 회차 E2E 3회(run `44932901485`·`44934378626`·`44936097221`)가 세션 12건을 재실행 없이 통과했고, 2026-12-05까지 같은 결과가 이어져 BACKLOG `AUTH-SIGNOUT-SESSION-RESURRECTION-FLAKE`를 닫았다(남는 틈은 그 항목에 기록).
 - 운영 배포 대기: 현재 운영 SHA(Latest Release) 뒤 `main`에 병합된 변경은 원격 회차 E2E로 판정하지 않았고 운영에 나가지 않았다(`git log <운영 SHA>..origin/main`). 운영에 나갈 SHA가 바뀌면 그 SHA로 다시 판정한다.
 - 과거 run을 현재 release 증거로 확장하지 않는다. 2026-10-10 결제·인증·규칙 재대조의 남은 일 가운데 열린 것은 BACKLOG `PORTONE-CHANNEL-CHECK`·`STORAGE-CORS-APPLY`다(`docs/reports/REPORT_payments_auth_rules_reaudit_20261010.md`).
 
