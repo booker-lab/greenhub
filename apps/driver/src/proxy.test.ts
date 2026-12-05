@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { getPathMatch } from 'next/dist/shared/lib/router/utils/path-match';
 import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server';
 import { type NextFetchEvent, NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -39,7 +42,7 @@ async function run(path: string, headers?: Record<string, string>): Promise<Resp
 }
 
 function nonceOf(response: Response): string {
-  const policy = response.headers.get('content-security-policy-report-only') ?? '';
+  const policy = response.headers.get('content-security-policy') ?? '';
   const match = policy.match(/'nonce-([A-Za-z0-9+/=]+)'/);
   if (!match) throw new Error(`nonce missing in: ${policy}`);
   return match[1];
@@ -225,15 +228,18 @@ describe('기사 proxy 첫 화면 세션 전달', () => {
 });
 
 describe('기사 proxy CSP 헤더', () => {
-  it('Report-Only 헤더에 요청마다 새 nonce를 싣고 강제 CSP 헤더는 붙이지 않는다', async () => {
+  // 2026-12-05 강제 전환(BACKLOG CSP-ENFORCE). Vercel은 응답 헤더를 렌더링 함수의 요청 헤더에도 덮어쓰므로
+  // 문서 응답의 강제 CSP는 요청 헤더로 넘긴 nonce 정책과 같아야 Next가 스크립트에 nonce를 붙인다.
+  it('강제 CSP 헤더에 요청마다 새 nonce를 싣고 요청 헤더로 넘긴 정책과 같다', async () => {
     const first = await run('/login');
     const second = await run('/login');
+    expect(nonceOf(first)).toMatch(/^[A-Za-z0-9+/]+={0,2}$/);
     expect(nonceOf(first)).not.toBe(nonceOf(second));
-    expect(first.headers.get('content-security-policy')).toBeNull();
-    expect(first.headers.get('content-security-policy-report-only')).toContain("'strict-dynamic'");
-    expect(first.headers.get('content-security-policy-report-only')).toContain(
-      'report-uri /api/csp-report',
-    );
+    const policy = first.headers.get('content-security-policy');
+    expect(policy).toContain("'strict-dynamic'");
+    expect(policy).toContain('report-uri /api/csp-report');
+    expect(first.headers.get('x-middleware-request-content-security-policy')).toBe(policy);
+    expect(first.headers.get('content-security-policy-report-only')).toBeNull();
   });
 });
 
@@ -265,6 +271,54 @@ describe('기사 proxy matcher', () => {
       '/icons/icon-192x192.png',
     ]) {
       expect(matches(path)).toBe(false);
+    }
+  });
+});
+
+// 2026-12-05 BACKLOG CSP-ENFORCE: Vercel은 응답 헤더를 렌더링 함수의 요청 헤더에도 덮어쓴다. next.config가 화면
+// 문서에 Content-Security-Policy를 걸면 proxy가 넘긴 nonce 정책이 지워져 Next가 스크립트에 nonce를 붙이지 못한다.
+// 그래서 next.config의 강제 CSP는 proxy가 문서로 보지 않는 경로에만 걸린다.
+const source = readFileSync(join(__dirname, '../next.config.ts'), 'utf8');
+const block = source.slice(source.indexOf('const NON_DOCUMENT_HEADER_SOURCES'));
+const sources = [...block.slice(0, block.indexOf('];')).matchAll(/'([^']+)'/g)].map((m) =>
+  m[1].replace(/\\\\/g, '\\'),
+);
+const matchesCspSource = (path: string) =>
+  sources.some((pattern) => getPathMatch(pattern, { removeUnnamedParams: true })(path) !== false);
+
+describe('next.config 강제 CSP 경로', () => {
+  it('next.config의 Content-Security-Policy는 문서가 아닌 경로 목록에만 붙는다', () => {
+    expect(sources.length).toBeGreaterThan(0);
+    const securityHeadersBlock = source.slice(
+      source.indexOf('const securityHeaders = ['),
+      source.indexOf('];', source.indexOf('const securityHeaders = [')),
+    );
+    expect(securityHeadersBlock).not.toContain('Content-Security-Policy');
+    expect(source).toMatch(
+      /NON_DOCUMENT_HEADER_SOURCES\.map\(\(source\) => \(\{ source, headers: \[nonDocumentCspHeader\] \}\)\)/,
+    );
+  });
+
+  it('화면 문서 경로에는 붙지 않고 proxy가 nonce 정책을 단다', () => {
+    for (const path of ['/', '/login', '/board', '/board/order-1', '/map', '/profile']) {
+      expect(matchesCspSource(path), path).toBe(false);
+      expect(unstable_doesMiddlewareMatch({ config, url: path }), path).toBe(true);
+    }
+  });
+
+  it('API·Next 내부·확장자 있는 정적 파일에는 붙고 proxy는 실행되지 않는다', () => {
+    for (const path of [
+      '/api/csp-report',
+      '/api/auth/session',
+      '/_next/static/chunks/a.js',
+      '/_next/image',
+      '/sw.js',
+      '/manifest.json',
+      '/favicon.ico',
+      '/icons/icon-192x192.png',
+    ]) {
+      expect(matchesCspSource(path), path).toBe(true);
+      expect(unstable_doesMiddlewareMatch({ config, url: path }), path).toBe(false);
     }
   });
 });
