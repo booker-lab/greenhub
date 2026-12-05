@@ -30,6 +30,7 @@ export class ScheduledJobsService {
     this.jobs = {
       'payments-cleanup-pending-orders': () => payments.cleanupPendingOrders(),
       'payments-reconcile-pending-charges': () => orderChargePayments.reconcilePendingCharges(),
+      'payments-reconcile-cancelled-orders': () => payments.reconcileCancelledOrderPayments(),
       'group-buy-deadlines': () => notifications.processGroupBuyDeadlines(),
       'group-buy-deadline-soon': () => notifications.notifyDeadlineSoon(),
       'settlements-confirm-due': () => settlements.confirmDueSettlements(),
