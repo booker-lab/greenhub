@@ -358,6 +358,10 @@ function fakeGcloud({
   created = 'greenhub-api-00042-new',
   // 새 리비전 Ready 조건을 읽을 때마다 차례로 돌려줄 값. 마지막 값은 그 뒤로 계속 돌려준다.
   readySequence = ['True'],
+  // 배포 전 서비스 트래픽 설정(spec)이 100%로 가리키는 리비전. 없으면 spec을 돌려주지 않는다.
+  desired = null,
+  // 이 리비전으로 트래픽을 옮기는 update-traffic은 실패한다.
+  failTraffic = [],
 } = {}) {
   const calls = [];
   let describes = 0;
@@ -370,6 +374,9 @@ function fakeGcloud({
       describes += 1;
       const traffic = before.revision ? [{ revisionName: before.revision, percent: 100 }] : [];
       return JSON.stringify({
+        ...(describes === 1 && desired
+          ? { spec: { traffic: [{ revisionName: desired, percent: 100 }] } }
+          : {}),
         status:
           describes === 1
             ? { latestCreatedRevisionName: before.revision, traffic }
@@ -390,6 +397,13 @@ function fakeGcloud({
           ],
         },
       });
+    }
+    if (group === 'run' && sub === 'services' && verb === 'update-traffic') {
+      const to = args.find((arg) => arg.startsWith('--to-revisions='));
+      const revision = to?.slice('--to-revisions='.length).replace(/=100$/, '');
+      if (failTraffic.includes(revision)) {
+        throw new Error(`Routing traffic failed: ${revision} startup probe`);
+      }
     }
     return '';
   };
@@ -495,6 +509,69 @@ test('cloudrun: 첫 배포처럼 되돌릴 리비전이 없으면 되돌리지 �
     new RegExp(OTHER),
   );
   assert.deepEqual(trafficCalls(gcloud.calls), ['--to-revisions=greenhub-api-00042-new=100']);
+});
+
+test('cloudrun: 트래픽 전환이 실패하면 이전 리비전으로 되돌리고 /health는 보지 않는다', async () => {
+  const gcloud = fakeGcloud({ failTraffic: ['greenhub-api-00042-new'] });
+  const fetchImpl = async () => {
+    throw new Error('요청하면 안 됨');
+  };
+  await assert.rejects(
+    deployCloudRun({ sha: SHA, gcloud: gcloud.impl, fetchImpl, sleep: noSleep }),
+    /Routing traffic failed: greenhub-api-00042-new startup probe 트래픽을 이전 리비전 greenhub-api-00041-old\(으\)로 되돌렸습니다/,
+  );
+  assert.deepEqual(trafficCalls(gcloud.calls), [
+    '--to-revisions=greenhub-api-00042-new=100',
+    '--to-revisions=greenhub-api-00041-old=100',
+  ]);
+});
+
+test('cloudrun: 되돌리기마저 실패하면 트래픽 설정을 직접 확인하라고 알린다', async () => {
+  const gcloud = fakeGcloud({
+    failTraffic: ['greenhub-api-00042-new', 'greenhub-api-00041-old'],
+  });
+  const fetchImpl = async () => json({ status: 'ok', commit: OTHER });
+  await assert.rejects(
+    deployCloudRun({ sha: SHA, gcloud: gcloud.impl, fetchImpl, sleep: noSleep }),
+    /이전 리비전 greenhub-api-00041-old\(으\)로 되돌리지도 못했습니다.*직접 확인해야 합니다/,
+  );
+});
+
+test('cloudrun: 첫 배포에서 트래픽 전환이 실패하면 되돌리지 않고 원래 오류로 실패한다', async () => {
+  const gcloud = fakeGcloud({ before: { revision: null }, failTraffic: ['greenhub-api-00042-new'] });
+  const fetchImpl = async () => json({ status: 'ok', commit: OTHER });
+  await assert.rejects(
+    deployCloudRun({ sha: SHA, gcloud: gcloud.impl, fetchImpl, sleep: noSleep }),
+    (error) => /startup probe$/.test(error.message),
+  );
+  assert.deepEqual(trafficCalls(gcloud.calls), ['--to-revisions=greenhub-api-00042-new=100']);
+});
+
+test('cloudrun: 트래픽 설정이 실제 트래픽과 다른 리비전을 가리키면 배포 전에 멈추고 맞출 명령을 알린다', async () => {
+  const gcloud = fakeGcloud({ desired: 'greenhub-api-00040-bad' });
+  const fetchImpl = async () => {
+    throw new Error('요청하면 안 됨');
+  };
+  await assert.rejects(
+    deployCloudRun({ sha: SHA, gcloud: gcloud.impl, fetchImpl, sleep: noSleep }),
+    /트래픽 설정은 greenhub-api-00040-bad.*실제 트래픽은 greenhub-api-00041-old.*gcloud run services update-traffic greenhub-api --project=green-e4fe3 --region=asia-northeast3 --to-revisions=greenhub-api-00041-old=100/,
+  );
+  assert.equal(
+    gcloud.calls.some((args) => args[1] === 'deploy'),
+    false,
+  );
+  assert.deepEqual(trafficCalls(gcloud.calls), []);
+
+  // 설정과 실제가 같으면 평소대로 배포한다.
+  const settled = fakeGcloud({ desired: 'greenhub-api-00041-old' });
+  const commits = [SHA];
+  const result = await deployCloudRun({
+    sha: SHA,
+    gcloud: settled.impl,
+    fetchImpl: async () => json({ status: 'ok', commit: commits[0] }),
+    sleep: noSleep,
+  });
+  assert.equal(result.revision, 'greenhub-api-00042-new');
 });
 
 test('health --api-base: 운영 API origin만 받는다', () => {
