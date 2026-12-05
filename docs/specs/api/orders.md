@@ -147,6 +147,13 @@ FSM 표만 근거로 Firestore 주문 상태를 직접 수정하지 않는다.
 
 `CreateOrderDto`는 legacy와 회차 주문을 함께 수용한다. DTO 통과만으로 주문 가능하지 않으며 상품·회차·배송지역·한도·가격·소유권·판매모드·멱등성을 service에서 검증한다.
 
+회차 주문 결제 시도 ID(`clientOrderRequestId`) 재요청(2026-12-05, C-02):
+
+- 주문 문서 ID는 가게·고객·결제 시도 ID로 정해진다. 같은 ID 재요청은 주문 내용 해시가 다르면 409로 거절한다(기존 계약).
+- 내용이 같아도 기존 주문을 돌려주는 것은 주문이 `PENDING`이고 그 예약(`checkoutReservations/{reservationId}`)이 `HELD`·만료 전일 때뿐이다. 그 밖(결제 실패·시간 초과로 취소, 예약 반환·만료, 결제 완료)은 409와 `code: CHECKOUT_ATTEMPT_ENDED`로 거절하고 아무것도 쓰지 않는다(`round-order-create.service.ts` `assertCheckoutAttemptReusable`). 끝난 주문을 돌려줘 그 주문에 결제가 승인되고 자동 환불되는 일을 막는다.
+- 소비자 앱은 결제창을 닫거나 취소해도 주문 내용이 같으면 같은 ID를 다시 보낸다(모바일 복귀를 위해 탭 `sessionStorage`에 둔다, `apps/consumer/src/lib/checkout-attempt.ts`). 그래서 시도마다 예약이 쌓여 같은 회차 활성 결제 예약 한도(3건)에 걸리지 않는다. `CHECKOUT_ATTEMPT_ENDED`를 받으면 새 ID로 한 번만 다시 주문한다. 2026-10-04 결정(재시도해도 이전 시도의 예약은 반환하지 않음)과 늦은 결제 재확보·자동 환불 흐름은 바꾸지 않는다.
+- 직접 증거: `apps/api/src/orders/mvp-order-flow.spec.ts`(취소·예약 반환·만료 처리·만료 시각 경과 4경우 거절과 무변경, 살아 있는 예약은 기존 주문 반환), `apps/consumer/src/hooks/usePayment.test.mjs`(결제창 취소 뒤 같은 ID, 내용 변경 시 새 ID, 거절 뒤 새 ID로 1회 재주문, 모바일 복귀 뒤 같은 ID·완료 뒤 삭제).
+
 ## 6. 주요 API
 
 ```text
