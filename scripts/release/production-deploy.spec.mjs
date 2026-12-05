@@ -605,6 +605,36 @@ test('workflow: Cloud Run 배포 명령은 CLOUD_RUN_API_BASE로 확인한다', 
   for (const line of calls) assert.ok(line.includes('--api-base="$CLOUD_RUN_API_BASE"'), line);
 });
 
+test('workflow: Cloud Run 예비 서버 단계가 실패하면 경고·결과·알림을 남기고 운영 배포는 막지 않는다', () => {
+  const source = readFileSync(
+    fileURLToPath(new URL('../../.github/workflows/production-deploy.yml', import.meta.url)),
+    'utf8',
+  );
+  // 세 예비 서버 단계는 id를 갖고 railway 운영일 때 계속 진행한다.
+  for (const id of ['cloudrun-auth', 'cloudrun-image', 'cloudrun-deploy']) {
+    assert.match(
+      source,
+      new RegExp(`id: ${id}\\n\\s+continue-on-error: \\$\\{\\{ inputs\\.api_platform == 'railway' \\}\\}`),
+      id,
+    );
+  }
+  const start = source.indexOf('- name: Cloud Run 예비 서버 실패 알림');
+  assert.ok(start > source.indexOf('- name: API 배포(Cloud Run)'), '알림은 Cloud Run 배포 뒤에 있어야 한다');
+  const end = source.indexOf('\n      - name:', start + 1);
+  const step = source.slice(start, end);
+  assert.match(step, /always\(\) && !cancelled\(\) && inputs\.api_platform == 'railway'/);
+  for (const id of ['cloudrun-auth', 'cloudrun-image', 'cloudrun-deploy']) {
+    assert.ok(step.includes(`steps.${id}.outcome == 'failure'`), id);
+  }
+  assert.ok(step.includes('::warning title=Cloud Run 예비 서버::'));
+  assert.ok(step.includes('"$GITHUB_STEP_SUMMARY"'));
+  assert.ok(step.includes(`printf 'cloudrun-standby\\t{"ok":false,"stage":"%s"}\\n'`));
+  // 텔레그램 비밀값이 없거나 전송이 실패해도 이 단계는 실패하지 않는다.
+  assert.ok(step.includes('if [[ -z "${BOT_TOKEN:-}" || -z "${CHAT_ID:-}" ]]; then'));
+  assert.ok(step.includes("|| echo '::warning::텔레그램 알림을 보내지 못했습니다(배포에는 영향 없음).'"));
+  assert.doesNotMatch(step, /\n\s+exit 1\b/);
+});
+
 test('cloudrun: 배포 명령이 Ready 전에 끝나도 Ready가 될 때까지 기다린 뒤 트래픽을 옮긴다', async () => {
   // 2026-10-24 운영 배포 3회에서 생긴 경합: --no-traffic 배포 직후에는 아직 Unknown이었다.
   const gcloud = fakeGcloud({ readySequence: ['Unknown', 'Unknown', 'True'] });

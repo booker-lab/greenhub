@@ -485,6 +485,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
     - **다음 운영 배포 전에** Cloud Run 예비 서버 `greenhub-api`에도 같은 값을 넣는다. #916이 든 SHA는 값 없는 운영 runtime 기동을 거부하므로, 넣지 않으면 운영 배포의 Cloud Run 예비 배포 단계가 실패한다(`continue-on-error`라 Railway 배포는 계속되지만 예비 서버는 이전 SHA에 남는다).
     - 다음 운영 배포 뒤 `Prod config check`의 `kakao_app_id_set`을 확인한다.
   - **2026-12-05 `prod-20261205-218e6f2f`로 #916을 운영에 반영했다.** Railway 운영 API는 정상이다(`/health` `218e6f2f`, 배포 뒤 smoke 통과, 배포 run `47496336534`). Cloud Run 예비 서버는 새 revision `greenhub-api-00051-qwq`가 startup probe에서 실패해 이전 revision에 남았다(`continue-on-error`). `KAKAO_APP_ID`가 없어 기동을 거부한 것으로 본다(Cloud Run 로그는 확인 못 함). 2026-12-05 사용자 결정("추천안대로"): 사용자가 다음 운영 배포 전에 Cloud Run `greenhub-api`에 Railway와 같은 값을 넣는다. 넣고 나면 다음 배포가 예비 서버도 새 SHA로 맞춘다.
+  - **2026-12-05 원인 확인(배포 기록·코드 대조, Cloud Run 로그는 GCP 인증이 없어 보지 못함)**: 예비 서버는 `99d31cf`(리비전 00050)까지 정상이고, #916이 든 `218e6f2`부터 `297ab42`·`f557787` 세 배포 모두 시작 검사에서 실패했다. 그 사이 기동 설정 변경은 `PRODUCTION_REQUIRED_KEYS`에 `KAKAO_APP_ID`를 더한 것뿐이고(`NODE_ENV=production`이면 누락 시 기동 거부), 배포 workflow는 Cloud Run에 `GREENHUB_COMMIT_SHA`만 넣는다. 사용자 작업(2026-12-05 결정 "추천안대로"): `gcloud run services update greenhub-api --project=green-e4fe3 --region=asia-northeast3 --update-env-vars=KAKAO_APP_ID=<앱 ID>`로 넣고 다음 운영 배포로 예비 서버를 맞춘다. 같은 날 배포 workflow에 예비 서버 실패 알림 단계(경고·요약·Release 결과·텔레그램)를 더했다.
 
 ### DRIVER-PREASSIGN-PII
 - [ ] **2026-12-02 사용자 결정(Q6, 추천안대로)**: 배정 전 주문은 기사에게 받는 분 이름·상세 주소를 숨기고 동 단위 지역과 반올림 좌표만 보인다(PR #919, 2026-11-28 야간 감사 AUTHZ-6).
