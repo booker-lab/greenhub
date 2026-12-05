@@ -36,7 +36,10 @@ const enabledConfig = {
 
 function makeServices() {
   return {
-    payments: { cleanupPendingOrders: jest.fn().mockResolvedValue(undefined) },
+    payments: {
+      cleanupPendingOrders: jest.fn().mockResolvedValue(undefined),
+      reconcileCancelledOrderPayments: jest.fn().mockResolvedValue(undefined),
+    },
     orderChargePayments: { reconcilePendingCharges: jest.fn().mockResolvedValue(undefined) },
     notifications: {
       processGroupBuyDeadlines: jest.fn().mockResolvedValue(undefined),
@@ -114,6 +117,7 @@ describe('Cloud Scheduler 정기 작업 경로', () => {
     const expected = {
       'payments-cleanup-pending-orders': services.payments.cleanupPendingOrders,
       'payments-reconcile-pending-charges': services.orderChargePayments.reconcilePendingCharges,
+      'payments-reconcile-cancelled-orders': services.payments.reconcileCancelledOrderPayments,
       'group-buy-deadlines': services.notifications.processGroupBuyDeadlines,
       'group-buy-deadline-soon': services.notifications.notifyDeadlineSoon,
       'settlements-confirm-due': services.settlements.confirmDueSettlements,

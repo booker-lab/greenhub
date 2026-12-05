@@ -154,7 +154,12 @@ describe('PILOT-PAYMENT-FINALIZATION-REFUND-OWNERSHIP-27C', () => {
     ).resolves.toEqual({ ok: false, reason: 'amount_mismatch' });
 
     expect(fixture.portone.refund).toHaveBeenCalledTimes(1);
-    expect(fixture.portone.refund).toHaveBeenCalledWith('order-1', 99999, '금액 위변조 감지');
+    expect(fixture.portone.refund).toHaveBeenCalledWith(
+      'order-1',
+      99999,
+      '금액 위변조 감지',
+      expect.stringMatching(/^ghr-finalization-refund-[0-9a-f-]{36}$/),
+    );
     expect(fixture.portone.getPayment).not.toHaveBeenCalled();
     expect(occ.getData('orders/order-1')).toMatchObject({
       status: 'CANCELLED',
@@ -233,6 +238,7 @@ describe('PILOT-PAYMENT-FINALIZATION-REFUND-OWNERSHIP-27C', () => {
       'order-1',
       100000,
       '결제 만료 후 일일 배송 용량 재확보 실패',
+      expect.stringMatching(/^ghr-finalization-refund-[0-9a-f-]{36}$/),
     );
     expect(occ.getData('dailyCaps/store-1_2026-08-25')?.['usedSlots']).toBe(10);
   });
@@ -572,6 +578,125 @@ describe('PILOT-PAYMENT-FINALIZATION-REFUND-OWNERSHIP-27C', () => {
     expect(occ.getData('orders/order-1')).toMatchObject({
       status: 'CANCELLED',
       cancelReason: 'timeout',
+    });
+  });
+  describe('MONEY-4: provider Idempotency-Key on finalization refunds', () => {
+    const KEY = /^ghr-finalization-refund-[0-9a-f-]{36}$/;
+
+    it('M4-1. UNKNOWN retry after a PAID readback re-POSTs with the same key as the first POST', async () => {
+      const occ = createOccFirestore();
+      const fixture = makeFixture(occ);
+      fixture.portone.refund.mockRejectedValueOnce(new Error('provider timeout'));
+      fixture.portone.getPayment.mockResolvedValue({
+        id: 'order-1',
+        transactionId: 'tx-1',
+        amount: { total: 99999 },
+        status: 'PAID',
+        method: { type: 'CARD' },
+      });
+
+      await expect(
+        fixture.service.finalizePaidOrder('order-1', paidPayment(99999)),
+      ).rejects.toThrow('provider timeout');
+      const firstKey = fixture.portone.refund.mock.calls[0][3];
+      expect(firstKey).toMatch(KEY);
+      // The key survives the UNKNOWN write so the next owner reuses it.
+      expect(occ.getData('orders/order-1')?.['finalizationRefund']).toMatchObject({
+        status: 'UNKNOWN',
+        providerKey: firstKey,
+      });
+
+      await expect(
+        fixture.service.finalizePaidOrder('order-1', paidPayment(99999)),
+      ).resolves.toEqual({ ok: false, reason: 'amount_mismatch' });
+
+      expect(fixture.portone.getPayment).toHaveBeenCalledWith('order-1');
+      expect(fixture.portone.refund).toHaveBeenCalledTimes(2);
+      expect(fixture.portone.refund.mock.calls[1][3]).toBe(firstKey);
+      expect(occ.getData('orders/order-1')?.['finalizationRefund']).toMatchObject({
+        status: 'REFUNDED',
+        providerKey: firstKey,
+      });
+    });
+
+    it.each([
+      ['no providerKey (written before MONEY-4)', undefined],
+      ['a malformed providerKey', 'short'],
+    ])(
+      'M4-2. a prior marker with %s gets a fresh valid key at takeover and the POST uses it',
+      async (_label, priorKey) => {
+        const occ = createOccFirestore();
+        const fixture = makeFixture(occ, {
+          finalizationRefund: {
+            token: 'prior-token',
+            owner: 'payment-finalization',
+            reason: 'amount_mismatch',
+            status: 'UNKNOWN',
+            ...(priorKey === undefined ? {} : { providerKey: priorKey }),
+            claimedAt: new Date('2026-09-01T00:00:00.000Z'),
+            expiresAt: Date.now() + 300000,
+            updatedAt: new Date('2026-09-01T00:00:00.000Z'),
+          },
+        });
+        fixture.portone.getPayment.mockResolvedValue({
+        id: 'order-1',
+        transactionId: 'tx-1',
+        amount: { total: 99999 },
+        status: 'PAID',
+        method: { type: 'CARD' },
+      });
+
+        await expect(
+          fixture.service.finalizePaidOrder('order-1', paidPayment(99999)),
+        ).resolves.toEqual({ ok: false, reason: 'amount_mismatch' });
+
+        expect(fixture.portone.refund).toHaveBeenCalledTimes(1);
+        const usedKey = fixture.portone.refund.mock.calls[0][3];
+        expect(usedKey).toMatch(KEY);
+        expect(occ.getData('orders/order-1')?.['finalizationRefund']).toMatchObject({
+          status: 'REFUNDED',
+          providerKey: usedKey,
+        });
+      },
+    );
+
+    it('M4-3. a valid prior providerKey is kept at takeover (never re-minted)', async () => {
+      const occ = createOccFirestore();
+      const priorKey = 'ghr-finalization-refund-11111111-2222-3333-4444-555555555555';
+      const fixture = makeFixture(occ, {
+        finalizationRefund: {
+          token: 'prior-token',
+          owner: 'payment-finalization',
+          reason: 'amount_mismatch',
+          status: 'UNKNOWN',
+          providerKey: priorKey,
+          claimedAt: new Date('2026-09-01T00:00:00.000Z'),
+          expiresAt: Date.now() + 300000,
+          updatedAt: new Date('2026-09-01T00:00:00.000Z'),
+        },
+      });
+      fixture.portone.getPayment.mockResolvedValue({
+        id: 'order-1',
+        transactionId: 'tx-1',
+        amount: { total: 99999 },
+        status: 'PAID',
+        method: { type: 'CARD' },
+      });
+
+      await expect(
+        fixture.service.finalizePaidOrder('order-1', paidPayment(99999)),
+      ).resolves.toEqual({ ok: false, reason: 'amount_mismatch' });
+
+      expect(fixture.portone.refund).toHaveBeenCalledWith(
+        'order-1',
+        99999,
+        '금액 위변조 감지',
+        priorKey,
+      );
+      expect(occ.getData('orders/order-1')?.['finalizationRefund']).toMatchObject({
+        status: 'REFUNDED',
+        providerKey: priorKey,
+      });
     });
   });
 });

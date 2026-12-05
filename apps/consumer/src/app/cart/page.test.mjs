@@ -194,7 +194,7 @@ test('여러 항목은 회차 전체 수량과 금액까지 함께 검증한 결
   );
 });
 
-test('서버 가격이 변경된 항목은 현재 가격을 알리되 결제 대상에서 빠한다', () => {
+test('서버 가격이 변경된 항목은 현재 가격을 알리되 결제 대상에서 뺀다', () => {
   const response = {
     ...matchingResponse,
     totalAmount: 50000,
@@ -341,7 +341,7 @@ test('화면은 기존 검증 API와 인증을 사용하고 제외 항목을 장
   assert.match(source, /isRoundCartItem/);
   assert.match(source, /가격이 바뀌었어요/);
   assert.match(source, /판매가 마감/);
-  assert.match(source, /결제 대상에서 빠/);
+  assert.match(source, /결제 대상에서 빠졌어요/);
   assert.match(source, /JSON\.stringify\(checkoutItems\)/);
   assert.doesNotMatch(source, /clearCart\(\).*validate/s);
 });
