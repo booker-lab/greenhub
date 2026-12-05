@@ -478,6 +478,21 @@ test('회차 결제창 취소·실패(code 응답) 뒤 같은 내용으로 다�
   assert.equal(stateChanges.at(-1), 'done');
 });
 
+for (const code of [undefined, null]) {
+  test(`결제창 성공 응답에 code 키가 ${code}로 들어 있어도 실패로 보지 않는다(FE-6)`, async () => {
+    globalThis.fetch = async () => jsonResponse(successfulRoundResponse);
+    const { result, paymentCalls, stateChanges } = createRoundHook(undefined, {
+      paymentResponses: [{ transactionType: 'PAYMENT', txId: 'tx-1', paymentId: 'order-1', code }],
+    });
+
+    await result.requestPayment();
+
+    assert.equal(paymentCalls.length, 1);
+    assert.equal(stateChanges.at(-1), 'done');
+    assert.equal(lastNoticeKind(stateChanges), undefined);
+  });
+}
+
 test('회차 결제창 취소 뒤 배송지·연락처·요청사항을 바꾸면 새 clientOrderRequestId로 주문한다(C-02)', async () => {
   const requestBodies = [];
   globalThis.fetch = async (_url, init) => {

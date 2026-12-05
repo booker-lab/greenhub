@@ -131,6 +131,7 @@ const requireForTest = (specifier) => {
   if (specifier === '@/lib/payment-failure-message') {
     return {
       failedPaymentNotice: (message) => ({ kind: 'failed', message }),
+      isPaymentWindowFailure: (response) => response != null && response.code != null,
       paymentFailureNotice: () => ({
         kind: 'canceled',
         message: '결제를 취소했어요. 장바구니는 그대로 남아 있어요.',
