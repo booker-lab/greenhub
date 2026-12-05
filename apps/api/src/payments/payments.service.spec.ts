@@ -1,7 +1,7 @@
 import { OrderChargePaymentService } from './order-charge-payment.service';
 import { PaymentFinalizationService } from './payment-finalization.service';
 import { PaymentRefundService } from './payment-refund.service';
-import { PaymentsService } from './payments.service';
+import { AUTO_REFUND_RETRY_LIMIT, PaymentsService } from './payments.service';
 import { PortoneError } from './portone.client';
 
 type Data = Record<string, any>;
@@ -1099,5 +1099,75 @@ describe('새 주문 운영 알림', () => {
 
     expect(fixture.opsAlert.send).not.toHaveBeenCalled();
     expect(fixture.firestore.doc).not.toHaveBeenCalledWith('saleRounds/round-1');
+  });
+});
+
+describe('PENDING 정리 작업의 취소 뒤 환불 실패 처리(#904 후속)', () => {
+  function makeCleanupWith(orders: Record<string, Data>, payment = paymentDataWithStatus('PAID')) {
+    const { firestore } = makeFirestore(orders);
+    const portone = { getPayment: jest.fn().mockResolvedValue(payment) };
+    const finalization = {
+      finalizePaidOrder: jest
+        .fn()
+        .mockResolvedValue({ ok: false, reason: 'cancelled_paid_refunded' }),
+      cancelPendingOrder: jest.fn().mockResolvedValue(true),
+      recordPaymentLookupFailure: jest.fn().mockResolvedValue(undefined),
+    };
+    const service = new PaymentsService(
+      firestore as never,
+      portone as never,
+      finalization as never,
+      {} as never,
+      {} as never,
+      { createOrMergeIssue: jest.fn() } as never,
+    );
+    return { service, portone, finalization };
+  }
+
+  it('결제 확정·환불이 실패해도 결제 조회 실패(PAYMENT_LOOKUP_FAILED)로 남기지 않고 다른 주문을 계속 본다', async () => {
+    const fixture = makeCleanupWith({
+      'orders/order-a': { id: 'order-a', status: 'PENDING' },
+      'orders/order-b': { id: 'order-b', status: 'PENDING' },
+    });
+    fixture.finalization.finalizePaidOrder.mockRejectedValueOnce(new Error('PortOne 환불 실패'));
+
+    await expect(fixture.service.cleanupPendingOrders()).resolves.toBeUndefined();
+
+    expect(fixture.finalization.finalizePaidOrder).toHaveBeenCalledTimes(2);
+    expect(fixture.finalization.recordPaymentLookupFailure).not.toHaveBeenCalled();
+  });
+
+  it('결제 조회 자체가 실패하면 지금처럼 PAYMENT_LOOKUP_FAILED로 남긴다', async () => {
+    const fixture = makeCleanupWith({ 'orders/order-a': { id: 'order-a', status: 'PENDING' } });
+    const lookupError = new PortoneError(503, 'UNKNOWN', 'PortOne 장애');
+    fixture.portone.getPayment.mockRejectedValueOnce(lookupError);
+
+    await fixture.service.cleanupPendingOrders();
+
+    expect(fixture.finalization.recordPaymentLookupFailure).toHaveBeenCalledWith(
+      'order-a',
+      lookupError,
+    );
+    expect(fixture.finalization.finalizePaidOrder).not.toHaveBeenCalled();
+  });
+
+  it(`취소 뒤 환불이 자동 재시도 상한(${AUTO_REFUND_RETRY_LIMIT}회)만큼 실패한 주문은 다시 부르지 않는다`, async () => {
+    const fixture = makeCleanupWith({
+      'orders/exhausted': {
+        id: 'exhausted',
+        status: 'PENDING',
+        cancellation: { status: 'REFUND_FAILED', autoRefundFailures: AUTO_REFUND_RETRY_LIMIT },
+      },
+      'orders/retrying': {
+        id: 'retrying',
+        status: 'PENDING',
+        cancellation: { status: 'REFUND_FAILED', autoRefundFailures: AUTO_REFUND_RETRY_LIMIT - 1 },
+      },
+    });
+
+    await fixture.service.cleanupPendingOrders();
+
+    expect(fixture.portone.getPayment).toHaveBeenCalledTimes(1);
+    expect(fixture.portone.getPayment).toHaveBeenCalledWith('retrying');
   });
 });
