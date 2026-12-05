@@ -170,8 +170,9 @@ const PICKUP_ORDERS = [
     buyerName: undefined,
     address: '경기도 이천시 관고동',
     deliveryAddress: undefined,
-    lat: undefined,
-    lng: undefined,
+    // API는 배정 전 주문의 좌표를 소수 둘째 자리(약 1km)로 줄여 싣는다.
+    lat: 37.28,
+    lng: 127.44,
     productName: '서양란 호접 2대',
     quantity: 3,
     preparedAt: '2026-10-05T21:20:00.000Z',
@@ -284,6 +285,14 @@ export const screens = [
     path: '/board/order-deliv-1',
   },
   { id: 'board-held', group: '기사', title: '주문 상세 · 배송 보류', path: '/board/order-held-1' },
+  // 맡을 수 있는(배정 전) 주문: 받는 분·상세 주소 대신 공개 시점 안내, 지도 링크 없음(2026-12-02 사용자 결정).
+  {
+    id: 'board-preassign',
+    group: '기사',
+    title: '주문 상세 · 배정 전',
+    path: '/board/order-prep-3',
+    scenario: 'pickup-groups',
+  },
   {
     id: 'board-delivering-tab',
     group: '기사',
@@ -410,5 +419,13 @@ export const screens = [
     viewport: true,
   },
   { id: 'map', group: '기사', title: '지도', path: '/map' },
+  // 맡을 수 있는(배정 전) 주문 행은 지도 버튼 없이 공개 시점 안내를 쓴다(2026-12-02 사용자 결정).
+  {
+    id: 'map-preassign',
+    group: '기사',
+    title: '지도 · 배정 전 주문',
+    path: '/map',
+    scenario: 'pickup-groups',
+  },
   { id: 'profile', group: '기사', title: '내 정보', path: '/profile' },
 ];

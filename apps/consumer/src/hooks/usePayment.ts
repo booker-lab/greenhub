@@ -7,8 +7,8 @@ import { getApiBaseUrl } from '@/lib/api-base-url';
 import {
   checkoutAttemptFingerprint,
   clearCheckoutAttempt,
-  isCheckoutAttemptClosedRejection,
-  readCheckoutAttempt,
+  isCheckoutAttemptEndedRejection,
+  loadCheckoutAttemptId,
   saveCheckoutAttempt,
 } from '@/lib/checkout-attempt';
 import {
@@ -284,8 +284,11 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
   const [roundOrderClosed, setRoundOrderClosed] = useState(false);
   const [checkoutHoldLimited, setCheckoutHoldLimited] = useState(false);
   const paymentAttemptId = useRef<string | null>(null);
-  // 결제 시도 ID를 만든 주문 내용(결제 시도 ID 제외). 내용이 바뀌면 같은 ID를 쓰지 않는다(C-02).
+  // paymentAttemptId를 만든 주문 내용의 지문. 내용이 바뀌면 같은 ID를 쓰지 않는다(C-02).
   const paymentAttemptFingerprint = useRef<string | null>(null);
+  // 페이지 복원 처리(effect)가 최신 주문 종류를 읽도록 ref에 둔다.
+  const isRoundOrderRef = useRef(false);
+  isRoundOrderRef.current = options.roundItems !== undefined;
   const currentState = useRef<PaymentState>('idle');
   // 같은 탭 복귀로 결제 상태를 되돌리면 올라간다. 끝나지 않은 이전 결제창 결과가 늦게 와도 화면을 바꾸지 않는다.
   const attemptGeneration = useRef(0);
@@ -303,10 +306,9 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
         getPhase: () => currentState.current,
         onRestore: () => {
           attemptGeneration.current += 1;
-          // 새로 로드된 복귀와 같게 다룬다: 회차 주문은 탭에 저장한 결제 시도를 내용이 같을 때 다시 쓰고
-          // (C-02, API가 다시 쓸 수 없는 시도는 거절한다), 단일 상품 주문은 새 결제 시도 ID로 주문한다(#328).
-          paymentAttemptId.current = null;
-          paymentAttemptFingerprint.current = null;
+          // 회차 주문은 내용이 같으면 같은 결제 시도 ID로 기존 주문·예약을 이어 쓴다(C-02). API가 끝난 시도를
+          // 거절하면 새 ID로 바꾼다. 회차가 아닌 주문은 예전처럼 새 ID로 주문한다(#328).
+          if (!isRoundOrderRef.current) paymentAttemptId.current = null;
           currentState.current = 'idle';
           setCheckoutHoldLimited(false);
           setState('idle');
@@ -322,17 +324,16 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
     transition('creating');
     setCheckoutHoldLimited(false);
     setError(null);
-    // 서버 거절처럼 결과가 확정된 실패에서만 결제 시도 ID를 새로 만든다.
-    // 응답 없음·5xx처럼 서버 처리 여부가 불확실하면 같은 ID로 멱등 재시도해야 한다.
-    // 회차 주문은 결제창 취소·실패 뒤에도 내용이 같으면 같은 ID를 다시 쓴다(C-02): 새 ID마다 결제 예약이
-    // 쌓여 세 번 만에 최대 15분 막히기 때문이다. API는 결제 대기·만료 전 예약일 때만 같은 주문을 돌려주고,
-    // 취소·만료·결제 완료면 CHECKOUT_ATTEMPT_CLOSED로 거절하므로 그때만 새 ID로 한 번 다시 주문한다.
-    // (취소된 시도의 ID로 결제가 승인돼 자동 환불되는 일을 API가 막는다.)
     const isRoundOrder = options.roundItems !== undefined;
-    const storage = readBrowserPaymentContext()?.storage ?? null;
+    const attemptStorage = isRoundOrder ? (readBrowserPaymentContext()?.storage ?? null) : null;
+    // 결제 시도 ID 규칙(C-02, 2026-12-05):
+    // - 서버가 확정 거절(4xx)하면 아무것도 만들지 않았으므로 다음에는 새 ID로 주문한다.
+    // - 응답 없음·5xx처럼 서버 처리 여부가 불확실하면 같은 ID로 멱등 재시도한다.
+    // - 회차 주문은 결제창을 닫거나 취소해도 주문 내용이 같으면 같은 ID로 기존 주문·예약을 이어 쓴다.
+    //   시도마다 예약이 쌓여 한도(3건)에 걸리지 않게 한다. API는 기존 주문이 결제 대기이고 예약이 살아
+    //   있을 때만 돌려주고, 아니면 CHECKOUT_ATTEMPT_ENDED로 거절해 새 ID로 한 번 다시 주문한다.
     let attemptSettled = false;
-    // 결제창이 실패·취소를 알린 회차 주문 시도는 다음 결제에 다시 쓴다.
-    let keepAttempt = false;
+    let paymentWindowFailed = false;
     // 고객이 결제창을 닫은 경우만 canceled로 바꾼다. 화면은 이 값으로 안내 면(중립·빨강)을 고른다.
     let failureKind: PaymentFailureKind = 'failed';
 
@@ -344,39 +345,52 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
         // 결제 설정 오류 원문 대신 고객 문구를 보인다.
         throw new Error(CHECKOUT_PAYMENT_UNAVAILABLE_MESSAGE);
       }
-      // 결제 시도 ID 없이 먼저 요청 내용을 만들어 검증하고, 같은 내용이면 이전 결제 시도를 다시 쓴다.
-      const fingerprint = isRoundOrder
-        ? checkoutAttemptFingerprint(prepareOrderRequest(options, '').body)
-        : null;
-      if (paymentAttemptFingerprint.current !== fingerprint) paymentAttemptId.current = null;
-      paymentAttemptId.current ??=
-        (fingerprint ? readCheckoutAttempt(storage, fingerprint, Date.now()) : null) ??
-        crypto.randomUUID();
-      paymentAttemptFingerprint.current = fingerprint;
-      const postOrder = (body: PreparedOrderRequest['body']) =>
+      const fingerprint = checkoutAttemptFingerprint(
+        options.storeId,
+        prepareOrderRequest(options, '').body as unknown as Record<string, unknown>,
+      );
+      if (!paymentAttemptId.current || paymentAttemptFingerprint.current !== fingerprint) {
+        const stored = loadCheckoutAttemptId(attemptStorage, fingerprint, Date.now());
+        paymentAttemptId.current = stored ?? crypto.randomUUID();
+        paymentAttemptFingerprint.current = fingerprint;
+        if (!stored) {
+          saveCheckoutAttempt(attemptStorage, {
+            id: paymentAttemptId.current,
+            fingerprint,
+            savedAt: Date.now(),
+          });
+        }
+      }
+      let prepared = prepareOrderRequest(options, paymentAttemptId.current);
+      const postOrder = () =>
         fetch(`${getApiBaseUrl()}/stores/${encodeURIComponent(options.storeId)}/orders`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${options.accessToken}`,
           },
-          body: JSON.stringify(body),
+          body: JSON.stringify(prepared.body),
         });
-      let prepared = prepareOrderRequest(options, paymentAttemptId.current);
-      let res = await postOrder(prepared.body);
-      let failureBody: unknown = null;
-      if (!res.ok) failureBody = await res.json().catch(() => ({}));
-      if (fingerprint && !res.ok && isCheckoutAttemptClosedRejection(res.status, failureBody)) {
-        // 이전 결제 시도가 끝났다(취소·만료·결제 완료). 아무것도 만들지 않은 거절이라 새 ID로 한 번 다시 주문한다.
-        clearCheckoutAttempt(storage);
-        paymentAttemptId.current = crypto.randomUUID();
-        prepared = prepareOrderRequest(options, paymentAttemptId.current);
-        res = await postOrder(prepared.body);
-        failureBody = res.ok ? null : await res.json().catch(() => ({}));
+      let res = await postOrder();
+      let failedBody: Record<string, any> | null = null;
+      if (!res.ok) {
+        failedBody = await res.json().catch(() => ({}));
+        if (isRoundOrder && isCheckoutAttemptEndedRejection(res.status, failedBody)) {
+          // 이전 시도의 주문이 끝났다(취소·만료·결제 완료). 새 ID로 한 번만 다시 주문한다.
+          paymentAttemptId.current = crypto.randomUUID();
+          saveCheckoutAttempt(attemptStorage, {
+            id: paymentAttemptId.current,
+            fingerprint,
+            savedAt: Date.now(),
+          });
+          prepared = prepareOrderRequest(options, paymentAttemptId.current);
+          res = await postOrder();
+          failedBody = res.ok ? null : await res.json().catch(() => ({}));
+        }
       }
       if (!res.ok) {
         attemptSettled = isSettledRejection(res.status);
-        const body = (failureBody ?? {}) as { message?: string };
+        const body = failedBody ?? {};
         // 회차 주문 창이 닫혀 거절되면(예약·주문을 만들지 않는다) 화면이 마감 안내로 바꿀 수 있게 알린다.
         if (options.roundItems !== undefined && isRoundOrderClosedRejection(res.status, body)) {
           setRoundOrderClosed(true);
@@ -392,16 +406,12 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
       }
       const payment = readOrderPaymentResponse(await res.json(), prepared.expectedAmount);
       setOrderId(payment.orderId);
-      // 모바일은 결제사로 이동했다가 새로 로드되므로, 돌아와 다시 결제할 때 쓰도록 탭에 남긴다(C-02).
-      if (fingerprint) {
-        saveCheckoutAttempt(storage, { id: paymentAttemptId.current, fingerprint }, Date.now());
-      }
 
       transition('paying');
       const PortOne = await import('@portone/browser-sdk/v2');
       // 모바일은 같은 탭에서 결제사로 이동했다가 redirectUrl로 돌아온다(PC는 그대로 Promise).
       // 페이지가 새로 로드되므로 복귀 뒤 장바구니 정리에 필요한 정보만 sessionStorage에 남긴다.
-      // 단일 상품 주문의 결제 시도 ID는 남기지 않는다: 복귀 뒤 다시 결제하면 새 ID로 주문한다(#328).
+      // 결제 시도 ID는 이 기록에 넣지 않는다. 회차 주문의 ID는 checkout-attempt 저장소가 따로 맡는다(C-02).
       const browser = readBrowserPaymentContext();
       const redirectUrl = browser
         ? buildPaymentRedirectUrl(browser.origin, ORDER_PAYMENT_REDIRECT_PATH)
@@ -434,22 +444,22 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
       if (generation !== attemptGeneration.current) return;
 
       if (response && 'code' in response) {
-        attemptSettled = true;
-        keepAttempt = isRoundOrder;
+        paymentWindowFailed = true;
         // PG 원문 코드("[PAY_PROCESS_CANCELED] …")는 화면에 쓰지 않고 고객 문구로 바꾼다.
         const notice = paymentFailureNotice(response);
         failureKind = notice.kind;
         throw new Error(notice.message);
       }
 
-      clearCheckoutAttempt(storage);
-      paymentAttemptId.current = null;
+      clearCheckoutAttempt(attemptStorage);
       transition('done');
     } catch (e: unknown) {
       if (generation !== attemptGeneration.current) return;
-      if (attemptSettled && !keepAttempt) {
+      // 회차가 아닌 주문은 결제창 실패 뒤에도 예전처럼 새 ID로 주문한다.
+      if (attemptSettled || (paymentWindowFailed && !isRoundOrder)) {
         paymentAttemptId.current = null;
-        clearCheckoutAttempt(storage);
+        paymentAttemptFingerprint.current = null;
+        clearCheckoutAttempt(attemptStorage);
       }
       setError({ kind: failureKind, message: checkoutPaymentErrorMessage(e) });
       transition('error');

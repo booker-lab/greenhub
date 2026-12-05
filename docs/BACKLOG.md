@@ -151,7 +151,7 @@ deployment·activation·live round·actual payment/notification을 주장하지 
 
 ### CONSUMER-UX-AUDIT-FOLLOWUPS
 
-상태: `DECISION_REQUIRED` — 2026-11-07 소비자 UX 감사(#826 병합) 뒤 남은 사람 결정·확인. 자료: `docs/ux-audit/consumer/plan.md` 3·10·11절. C-28·재주문·우선순위는 결정됐다. C-02는 2026-12-05 사용자 지시로 시나리오 H 결과를 기다리지 않고 API 변경안을 구현했다(`ROUND-PAYMENT-RETRY-DOUBLE-HOLD`). C-01 실기기 확인이 남았다.
+상태: `DECISION_REQUIRED` — 2026-11-07 소비자 UX 감사(#826 병합) 뒤 남은 사람 결정·확인. 자료: `docs/ux-audit/consumer/plan.md` 3·10·11절. C-28·재주문·우선순위는 결정됐고, C-01 실기기 확인과 그 결과에 따른 C-02 판단이 남았다.
 
 - [ ] C-01 실기기 확인(사용자, 운영 반영 뒤): Android Chrome·카카오톡 인앱에서 결제창 이동·취소·복귀(10절 체크리스트 A~H)
 - [x] C-28 배송 보류 안내: 2026-11-07 사용자 승인으로 10절 초안 확정·구현(사유 코드별 고정 문구, 직접 입력은 "담당자 메모", 미결제 안내). 11절
@@ -303,7 +303,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 - [ ] 2026-11-10 `ae4f6593` 원격 회차 E2E(run `42836237176`)에서 `seller-product-lifecycle`(#832·#839)이 chromium·mobile 모두 실패했다. 등록 API는 성공했지만 목록에서 카드를 찾지 못했다. 원인: 판매자 상품 목록은 브라우저가 Firestore `products`를 직접 구독하는데(`apps/seller/src/hooks/useStoreProducts.ts`), Vercel 판매자 프로젝트의 `NEXT_PUBLIC_FIREBASE_*`가 production·preview·development 공용 한 항목이라 브랜치 없는 exact Preview도 운영 Firebase를 본다. E2E는 staging API로 `greenhub-round-direct-e2e`에 저장한다. 로컬 러너는 앱을 E2E Firebase 설정으로 직접 빌드해 통과했다. 그래서 회차 E2E 실행 목록에서 다시 뺐다(66→64건). 테스트 파일은 남아 있다. 원격에서 돌리려면 판매자 Preview(브랜치 미지정)의 Firebase 설정을 E2E 프로젝트로 나누거나(외부 설정 변경, 승인 필요, 모든 판매자 Preview에 영향) 상품 목록을 API로 읽게 바꾼다. 둘 중 하나를 정한 뒤 다시 넣는다.
 
 ### EXACT-PREVIEW-WORKFLOW-CREDENTIALS
-- [ ] `create-exact-preview-deployment.yml`은 앱별 Vercel 토큰(`VERCEL_EXACT_PREVIEW_{CONSUMER,SELLER,DRIVER}_TOKEN`) 미등록으로 성공한 적이 없다. 현재 exact Preview는 로컬 Vercel CLI 권한으로 `preview-exact/<scope>/<sha>` ref를 사용해 만든다. 워크플로 경로로 옮길지 결정한다.
+- [x] **2026-12-05 해소(STALE_SPEC 정리)**: 워크플로 경로로 exact Preview를 만든다. 앱별 토큰은 등록돼 있었고, 실패 원인은 막 만든 배포의 `INITIALIZING`을 재조회하지 않던 대기 로직이었다(#923). `395d131c`(run `47479471403`·`47479499642`)와 `218e6f2f`(run `47480878233`·`47480880279`) 두 출시에서 consumer·seller(`app=both`)와 driver 실행이 모두 성공했고, `218e6f2f` Preview로 원격 회차 E2E(run `47481208232`)와 운영 배포(`prod-20261205-218e6f2f`)를 마쳤다. 이전 기록: `create-exact-preview-deployment.yml`은 앱별 Vercel 토큰(`VERCEL_EXACT_PREVIEW_{CONSUMER,SELLER,DRIVER}_TOKEN`) 미등록으로 성공한 적이 없다. 현재 exact Preview는 로컬 Vercel CLI 권한으로 `preview-exact/<scope>/<sha>` ref를 사용해 만든다. 워크플로 경로로 옮길지 결정한다.
 
 ### SELLER-SETTLEMENT-KST
 - [x] 셀러 정산 탭 정산일시가 timeZone 미지정 `toLocaleDateString`으로 표시되고, CSV는 UTC(`Z`) ISO로 기록되어 KST 자정 전후 정산이 전날로 읽힌다. 수정 PR #320(화면 Asia/Seoul 고정·CSV `+09:00`)과 어드민 정산 #316 병합, 2026-09-30 운영 반영(`389066c8`). 2026-09-28 발견.
@@ -338,8 +338,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 ### ROUND-PAYMENT-RETRY-DOUBLE-HOLD
 - [ ] 소비자가 결제창을 닫고 새 결제 시도 ID로 다시 결제하면(#328), 이전 시도의 `PENDING` 주문·`HELD` 예약이 결제 실패 웹훅 또는 15분 만료 정리(1분 주기)까지 최대 약 16분 동안 회차 배송지·수량·상품 한도를 함께 차지한다. **2026-10-04 결정: 파일럿 동안 유지한다.** 즉시 해제하려면 늦게 도착한 이전 결제(늦은 결제 재확보·자동 환불) 흐름까지 다시 맞춰야 해서 위험이 이득보다 크다. 주문 오픈 날 '한도 마감'이 비정상적으로 빨리 나오면 우선 대응한다.
 - 2026-10-10 결정: 이전 예약 유지는 그대로 두고, 같은 회차에서 고객 한 명이 동시에 가질 수 있는 만료 전 결제 예약을 3건으로 제한한다(4번째 시도는 409 안내). 구현: `OrderCapacityService` `MAX_ACTIVE_CHECKOUT_HOLDS_PER_USER_ROUND`. 2026-10-24 코드 대조: #546의 품목별 1인 상한도 만료 전 `HELD` 예약을 합산하므로, 재시도 수량이 상한에 걸리면 이전 예약이 만료(15분)될 때까지 409를 받을 수 있다.
-- 2026-11-07 소비자 UX 감사(C-02): 로컬(결제 실패 웹훅 없음)에서 결제창 취소·뒤로가기 3회 뒤 네 번째 결제가 막히는 것을 재현했다. #826에서 막힐 때 '최대 15분' 안내와 주문 내역 버튼만 넣었다. 같은 결제 시도 ID 재사용은 API가 취소된 주문에도 같은 응답을 돌려줘 '결제 승인 → 자동 환불'이 될 수 있어 하지 않았다. 남은 판단: 운영에서 결제창을 닫을 때 `Transaction.Failed`가 와서 예약이 바로 반환되는지 실기기로 확인한다(`docs/ux-audit/consumer/plan.md` 10절 시나리오 H). 오지 않으면 같은 절의 API 변경안을 검토한다. 2026-12-05 PortOne 공식 문서로는 결제창 취소 때 `Transaction.Failed`가 오는지 확인하지 못했다(plan.md 13절).
-- [x] **2026-12-05 구현(사용자 지시 "C2부터 진행", C-01 실기기 결과를 기다리지 않음)**: `docs/ux-audit/consumer/plan.md` 10절 "API 변경안"대로 바꿨다. API는 같은 결제 시도 ID 재요청에 주문이 `PENDING`이고 예약이 만료 전 `HELD`일 때만 같은 주문을 돌려주고, 취소·만료·해제·결제 완료면 409 `CHECKOUT_ATTEMPT_CLOSED`로 거절한다(`round-order-create.service.ts` `isReusableCheckoutAttempt`, 주문·예약을 만들지 않음). 소비자 앱은 회차 결제창 취소·실패 뒤 내용이 같으면 같은 ID를 다시 쓰고(모바일 복귀 대비 탭 sessionStorage, 15분), 그 409를 받을 때만 새 ID로 한 번 다시 주문한다(`lib/checkout-attempt.ts`, `usePayment.ts`). 결제 실패 웹훅이 오지 않아도 다시 결제할 때 예약이 쌓이지 않고, 취소된 시도의 ID로 결제가 승인돼 자동 환불되는 일은 API가 막는다. 2026-10-04·10-10 결정(이전 예약 유지, 3건 한도)과 늦은 결제 재확보·자동 환불 흐름은 그대로다. 배포 순서: 같은 배포에서 API가 프런트보다 먼저 나간다(옛 API에 새 앱이 붙으면 취소된 주문을 돌려받을 수 있다).
+- 2026-11-07 소비자 UX 감사(C-02): 로컬(결제 실패 웹훅 없음)에서 결제창 취소·뒤로가기 3회 뒤 네 번째 결제가 막히는 것을 재현했다. #826에서 막힐 때 '최대 15분' 안내와 주문 내역 버튼만 넣었다. 같은 결제 시도 ID 재사용은 API가 취소된 주문에도 같은 응답을 돌려줘 '결제 승인 → 자동 환불'이 될 수 있어 하지 않았다. 남은 판단: 운영에서 결제창을 닫을 때 `Transaction.Failed`가 와서 예약이 바로 반환되는지 실기기로 확인한다(`docs/ux-audit/consumer/plan.md` 10절 시나리오 H). 오지 않으면 같은 절의 API 변경안을 검토한다. 2026-12-05 PortOne 공식 문서로는 결제창 취소 때 `Transaction.Failed`가 오는지 확인하지 못했다(plan.md 13절). **2026-12-05 사용자 지시("C2 작업부터 진행해")로 실기기 확인을 기다리지 않고 10절 API 변경안을 구현했다**: 같은 결제 시도 ID 재요청은 주문 `PENDING`·예약 `HELD`·만료 전일 때만 기존 주문을 돌려주고 그 밖은 409 `CHECKOUT_ATTEMPT_ENDED`, 앱은 내용이 같으면 같은 ID를 탭에 두고 다시 쓰며 거절되면 새 ID로 1회 재주문한다(`docs/specs/api/orders.md` §5). 웹훅이 오든 안 오든 결제창 취소로 예약이 쌓이지 않는다.
 
 ### CI-REQUIRED-CHECK
 - [x] **2026-10-24 사용자 지정 완료**: `main` branch protection 필수 검사가 `verify`, `lint · typecheck`, `unit tests`, `Firebase rules (emulator)`, `build`(모두 GitHub Actions)다. 최신 main 반영 필수와 우회 금지는 그대로다. 이전 기록: **2026-10-09 결정: 지정한다.** `.github/workflows/ci.yml`이 GitHub에서 실제로 통과하는 것을 확인한 뒤 lint·unit·rules·build를 branch protection 필수 검사로 건다. 지정하면 에이전트 PR 자동 병합도 이 검사를 기다린다. 2026-10-09 CI 추가(#417) 뒤 PR마다 통과한다. 남은 일은 branch protection 필수 검사 지정(사용자)이다.
@@ -439,7 +438,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 - [ ] 배포 뒤 남은 확인(운영, 읽기 전용):
   1. 운영 상품 문서에 `needsText` 선택지가 남아 있는지 확인한다. 남아 있으면 그 선택지는 문구 칸 없이 보이고, 예전 앱이 보낸 `optionText`는 버려진다.
   2. 운영 결제 화면의 포장 라벨 칸(없음/문구 넣기, 선물이면 숨김)과 판매자 주문 상세 "포장 라벨"을 직접 본다. 배포 전에는 단위 테스트·빌드로만 확인했다. 카카오페이 심사(`PORTONE-CHANNEL-CHECK`)가 진행 중이므로 결제 화면에 이 칸이 있다는 점을 심사 대응 때 참고한다.
-- [ ] 판매자 앱 **회차 라벨 일괄 출력 화면**(라벨 크기 인쇄 화면 + 데이터 CSV 내보내기). 막힘: 라벨 프린터 모델·라벨 크기 미정. 출력은 사무실 미니 PC(FIREBAT F1, Windows 11) 브라우저에서 하는 방식을 권장했다. 미니 PC가 API에서 주문을 자동으로 받아오는 방식은 기계용 인증을 새로 만들어야 해 보류.
+- [ ] 판매자 앱 **회차 라벨 일괄 출력 화면**(라벨 크기 인쇄 화면 + 데이터 CSV 내보내기). 2026-12-05: 데이터 CSV 내보내기를 먼저 만들었다(회차 상세 판매 중·마감의 "포장 라벨 CSV 내려받기", API `GET /stores/:storeId/orders/package-labels?roundId=`, 엑셀용 BOM·수식 주입 방지). 남은 것은 라벨 크기 인쇄 화면이다. 막힘: 라벨 프린터 모델·라벨 크기 미정. 출력은 사무실 미니 PC(FIREBAT F1, Windows 11) 브라우저에서 하는 방식을 권장했다. 미니 PC가 API에서 주문을 자동으로 받아오는 방식은 기계용 인증을 새로 만들어야 해 보류.
 - [ ] 미정: 축하 토퍼 문구 목록과 개수(6개 넘는지), 토퍼 가격, 토퍼 재고 품목 등록.
 - [ ] 미정: 토퍼에 라벨 붙일 자리를 둘지(토퍼 디자인). 현재 결정은 포장 겉면.
 - [ ] 미정: 3D 보내는 분 명판 고급 옵션(A2L 팜 시험 뒤).
@@ -484,25 +483,44 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
   - 남은 일
     - **다음 운영 배포 전에** Cloud Run 예비 서버 `greenhub-api`에도 같은 값을 넣는다. #916이 든 SHA는 값 없는 운영 runtime 기동을 거부하므로, 넣지 않으면 운영 배포의 Cloud Run 예비 배포 단계가 실패한다(`continue-on-error`라 Railway 배포는 계속되지만 예비 서버는 이전 SHA에 남는다).
     - 다음 운영 배포 뒤 `Prod config check`의 `kakao_app_id_set`을 확인한다.
+  - **2026-12-05 `prod-20261205-218e6f2f`로 #916을 운영에 반영했다.** Railway 운영 API는 정상이다(`/health` `218e6f2f`, 배포 뒤 smoke 통과, 배포 run `47496336534`). Cloud Run 예비 서버는 새 revision `greenhub-api-00051-qwq`가 startup probe에서 실패해 이전 revision에 남았다(`continue-on-error`). `KAKAO_APP_ID`가 없어 기동을 거부한 것으로 본다(Cloud Run 로그는 확인 못 함). 2026-12-05 사용자 결정("추천안대로"): 사용자가 다음 운영 배포 전에 Cloud Run `greenhub-api`에 Railway와 같은 값을 넣는다. 넣고 나면 다음 배포가 예비 서버도 새 SHA로 맞춘다.
 
 ### DRIVER-PREASSIGN-PII
 - [ ] **2026-12-02 사용자 결정(Q6, 추천안대로)**: 배정 전 주문은 기사에게 받는 분 이름·상세 주소를 숨기고 동 단위 지역과 반올림 좌표만 보인다(PR #919, 2026-11-28 야간 감사 AUTHZ-6).
   - 도로명 주소는 시군구까지만 보인다. 동까지 보이려면 결제 때 우편번호의 `bname`을 저장해야 해서 보류했다(파일럿 기사 1명·이천시 한 곳). 기사가 2명 이상이 되면 다시 연다.
   - #919 리뷰 후속(2026-12-02, 사소함):
     - 지역 추출이 낱말 모양만 보므로, 손님이 직접 입력한 이상한 주소에서는 사람·건물 이름이 동처럼 보일 수 있다(예: "이천시 홍길동 …"→"이천시 홍길동"). 우편번호 검색 결과로는 생기지 않는다. 근본 해결은 위의 `bname` 저장이다.
-    - 배정 전 주문의 지도 링크는 지역 단위로만 검색되니 숨기는 편이 낫다.
-    - 거점 픽업 주문 행의 "상세 주소·받는 분은 배정 후 공개" 문구가 어색하다.
+    - ~~배정 전 주문의 지도 링크는 지역 단위로만 검색되니 숨기는 편이 낫다.~~ 2026-12-05 처리: 직배송·택배는 숨기고 거점 픽업은 거점 주소 검색만 둔다(`buildOrderMapLink`).
+    - ~~거점 픽업 주문 행의 "상세 주소·받는 분은 배정 후 공개" 문구가 어색하다.~~ 2026-12-05 처리: 거점 픽업은 "받는 분은 배정 후 공개"(`preAssignmentNote`).
 
 ### CSP-ENFORCE
 - [ ] **2026-12-02 사용자 결정(Q7, 추천안대로)**: 세 앱의 스크립트 CSP(nonce·`strict-dynamic`)는 지금 Report-Only다. 관리자가 쓰는 판매자 앱부터 강제로 바꾼다(2026-11-28 야간 감사 FE-2).
   1. 2026-12-09까지: 판매자 앱 `/api/csp-report` 위반 보고(Vercel 함수 로그)를 확인한다.
   2. 2026-12-16까지: 위반이 없거나 고친 뒤, 판매자 앱 proxy의 헤더 이름을 `Content-Security-Policy`로 바꾸는 PR을 낸다. 판정은 `next build && next start` 헤더 확인과 앱별 CSP 시험이다.
   3. 그다음 기사 앱을 바꾼다. 소비자 앱 공개 화면(정적·ISR이라 nonce를 붙일 수 없음)은 따로 정한다.
+  - **2026-12-05 1번 확인 결과**: 고치기 전에는 강제로 바꾸면 판매자 앱의 모든 화면에서 Next 스크립트가 막혔다.
+    - 운영 `seller.greenlove.co.kr/login` 응답의 Report-Only 정책에는 `'nonce-…'`가 있는데, HTML의 `<script>` 27개 중 nonce가 붙은 것이 0개였다(x-vercel-cache MISS, 동적 렌더링).
+    - 같은 SHA를 로컬 `next build --webpack && next start`(화면 확인 하네스 `--prod`)로 띄우면 27개 중 26개에 응답 헤더와 같은 nonce가 붙는다. 나머지 1개는 해시로 허용한 화면 모드 스크립트다.
+    - 그래서 로컬 운영 빌드의 헤더·HTML 확인만으로는 판정이 안 된다(2번의 판정 방법 보완 필요).
+    - 위반 보고: 11/20 이후 배포 17개에서 각각 50~104건(조회 도구 상위 묶음 기준). 거의 모두 `script-src-elem`(같은 출처 `/_next/static` 청크와 `inline`)이다. 화면을 한 번 열 때마다 수십 건씩 들어온다.
+    - 그 밖의 위반: `img-src https://www.google.com`(`/admin/stores`), `frame-src https://green-e4fe3.firebaseapp.com`(`/orders`, Firebase Auth iframe).
+    - **원인 확인(2026-12-05 판매자 Preview `/csp-probe`, `dpl_FiC85qAWEcGjmCA9wZ1o2KL2zpwD`)**: Vercel은 응답 헤더를 렌더링 함수의 요청 헤더에도 덮어쓴다.
+      - 렌더링 함수가 받은 `content-security-policy`는 proxy가 넘긴 nonce 정책이 아니라 next.config가 모든 경로에 단 강제 CSP(script-src 없음)였다.
+      - Next는 요청의 `content-security-policy`에서만 nonce를 찾는다. 그 헤더가 있으면 Report-Only는 보지 않는다.
+      - `x-nonce`는 그대로 닿았다. 즉 이름이 같은 CSP 헤더만 덮어써진다.
+      - 소비자·기사 앱도 next.config 강제 CSP와 proxy nonce를 같이 쓰므로 같은 문제다.
+  - **2026-12-05 판매자 수정(사용자 결정 "원인과 함께 고쳐 강제 전환", 추천안대로)**:
+    - next.config의 강제 CSP는 문서가 아닌 경로(/api, /_next, 확장자 있는 파일)에만 건다. proxy는 문서 응답에 nonce 정책을 강제 `Content-Security-Policy`로 단다.
+    - frame-src에 Firebase Auth 인증 도메인을 더했다. `img-src www.google.com` 1건은 앱 코드에 없는 출처라 허용하지 않았다.
+    - 판정: 로컬 운영 빌드 주요 화면 7개에서 콘솔 오류·위반 보고 0건, 판매자 Preview `/login`의 `<script>` 전부에 응답 헤더와 같은 nonce가 붙음(`dpl_9EheN5QghMaTsMSLMf1JZWWomhUB`).
+    - 남은 일:
+      - 운영 배포 뒤 운영 HTML nonce와 `/api/csp-report` 위반 보고(Vercel 함수 로그)를 다시 본다.
+      - 기사 앱(3번)은 같은 방식으로 판매자 운영 확인 뒤에 한다. 소비자 앱 동적 화면도 같은 원인이라 함께 정한다.
 
 ### NIGHT-AUDIT-20261128-FOLLOWUPS
 - [ ] **2026-11-28 야간 감사에서 고치지 않고 남긴 항목**(근거: 감사 보고서와 PR #900~#910·#916·#919 본문). 실제로 할 때 각각 별도 bounded task로 연다.
-  - MONEY-2(Medium): 로컬에서 먼저 취소된 주문에 늦게 결제가 되고 웹훅까지 유실되면 아무도 맞추지 않는다. 최근 `timeout`·`payment_failed` 취소 주문을 PortOne에 재조회하는 느린 수렴 작업이 필요하다(복합 색인·Scheduler).
-  - MONEY-4: 결제 확정 경로의 환불 POST에 Idempotency-Key가 없다. 지금은 재조회가 막고 있다.
+  - MONEY-2(Medium): 로컬에서 먼저 취소된 주문에 늦게 결제가 되고 웹훅까지 유실되면 아무도 맞추지 않는다. → 2026-12-05 구현(`PaymentsService.reconcileCancelledOrderPayments`, 결제 명세 §8 `웹훅 밖 늦은 결제 수렴`). 운영 반영은 다음 배포 묶음이고, 배포 전 새 `orders` 복합 인덱스가 READY여야 한다(배포 workflow가 인덱스를 먼저 올린다). Cloud Run 전환 때는 Cloud Scheduler 작업 `payments-reconcile-cancelled-orders`를 만든다(절차서 R12).
+  - ~~MONEY-4~~: 결제 확정 경로의 환불 POST에 Idempotency-Key가 없다. **2026-12-05 해결(사용자 결정 "예")**: `finalizationRefund.providerKey`로 고정한 키를 첫 요청과 재요청에 함께 보낸다(`docs/specs/api/payments.md` 금액 불일치 절).
   - #904 후속:
     - 재시도 환불이 성공해도 주문이 `PENDING` + `REFUND_FAILED`로 남고 원래 취소 사유가 덮인다.
     - 재시도 횟수 상한이 없다.

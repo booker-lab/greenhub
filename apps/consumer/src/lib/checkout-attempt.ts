@@ -1,77 +1,110 @@
-// 회차 결제를 다시 할 때 이전 결제 시도 ID를 다시 쓰는 규칙(UX 감사 C-02, docs/ux-audit/consumer/plan.md 10절).
-//
-// 결제창을 닫을 때마다 새 결제 시도 ID로 주문하면, 결제 실패 알림이 오지 않는 한 이전 시도의 결제 예약이
-// 15분 동안 남아 같은 회차 예약 한도(3건)를 채운다. 그래서 상품·금액·입력이 그대로면 같은 ID로 다시 주문한다.
-// API는 그 시도가 아직 결제 대기이고 예약이 만료 전일 때만 같은 주문을 돌려주고, 아니면 409와
-// CHECKOUT_ATTEMPT_CLOSED 코드로 거절한다(apps/api/src/orders/round-order-create.service.ts). 그때만 새 ID로 한 번 다시 주문한다.
-// 모바일은 결제사로 이동했다가 새로 로드되므로 ID를 탭 범위(sessionStorage)에 둔다.
+/**
+ * 결제 시도 ID(`clientOrderRequestId`) 재사용(C-02, 2026-12-05).
+ *
+ * 결제창을 닫거나 취소할 때마다 새 ID로 주문하면 시도마다 회차 예약이 새로 잡혀, 세 번 취소하면 같은 회차
+ * 결제 예약 한도(3건)에 걸려 15분 동안 결제할 수 없었다. 주문 내용(상품·수량·배송지·연락처·요청사항 등)이
+ * 같으면 같은 ID를 다시 보내 기존 주문·예약을 이어 쓴다. 모바일은 결제사에서 돌아오며 페이지가 새로
+ * 로드되므로 이 탭의 sessionStorage에 남긴다.
+ *
+ * API는 기존 주문이 결제 대기이고 예약이 살아 있을 때만 그 주문을 돌려주고, 아니면
+ * `CHECKOUT_ATTEMPT_ENDED`(409)로 거절한다(`apps/api/src/orders/round-order-create.service.ts`).
+ * 그 거절을 받으면 저장한 ID를 버리고 새 ID로 한 번 다시 주문한다.
+ */
 
-/** sessionStorage의 쓰는 부분만(브라우저 밖·막힌 저장소는 null). */
-type AttemptStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+export const CHECKOUT_ATTEMPT_STORAGE_KEY = 'greenhub:checkout-attempt:v1';
+// API `CHECKOUT_ATTEMPT_ENDED_CODE`와 같은 문자열이다.
+export const CHECKOUT_ATTEMPT_ENDED_CODE = 'CHECKOUT_ATTEMPT_ENDED';
+// 예약은 15분 뒤 만료된다. 그보다 오래된 기록은 API가 어차피 거절하므로 읽지 않는다.
+export const CHECKOUT_ATTEMPT_MAX_AGE_MS = 30 * 60_000;
 
-/** API가 다시 쓸 수 없는 결제 시도에 붙이는 코드(round-order-create.service.ts의 CHECKOUT_ATTEMPT_CLOSED). */
-export const CHECKOUT_ATTEMPT_CLOSED_CODE = 'CHECKOUT_ATTEMPT_CLOSED';
-export const CHECKOUT_ATTEMPT_STORAGE_KEY = 'greenhub:checkout-attempt';
-/** 결제 예약 유효 시간(15분)이 지나면 API가 어차피 거절하므로 저장한 ID를 버린다. */
-const CHECKOUT_ATTEMPT_MAX_AGE_MS = 15 * 60_000;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+export interface CheckoutAttemptStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
 }
 
-/** 주문 생성 응답이 "이 결제 시도는 끝났으니 새 시도로 주문하라"는 거절인지. */
-export function isCheckoutAttemptClosedRejection(status: number, body: unknown): boolean {
-  return status === 409 && isRecord(body) && body.code === CHECKOUT_ATTEMPT_CLOSED_CODE;
+interface StoredCheckoutAttempt {
+  id: string;
+  fingerprint: string;
+  savedAt: number;
 }
 
-/** 결제 시도 ID를 뺀 주문 요청 내용. 내용이 같을 때만 같은 ID를 다시 쓴다(다르면 API가 409로 거절한다). */
-export function checkoutAttemptFingerprint(body: { clientOrderRequestId?: string }): string {
-  const { clientOrderRequestId: _ignored, ...rest } = body;
-  return JSON.stringify(rest);
+function sortedJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortedJson);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.keys(value as Record<string, unknown>)
+        .sort()
+        .filter((key) => (value as Record<string, unknown>)[key] !== undefined)
+        .map((key) => [key, sortedJson((value as Record<string, unknown>)[key])]),
+    );
+  }
+  return value;
 }
 
-/** 같은 내용으로 저장해 둔 결제 시도 ID. 없거나 내용이 다르거나 오래됐으면 null. */
-export function readCheckoutAttempt(
-  storage: AttemptStorage | null,
+/**
+ * 주문 요청 본문에서 결제 시도 ID를 뺀 내용의 지문. 서버 중복 판정(payloadHash)보다 엄격하게(원문 그대로)
+ * 비교해, 지문이 같으면 서버도 같은 내용으로 본다.
+ */
+export function checkoutAttemptFingerprint(storeId: string, body: Record<string, unknown>): string {
+  const { clientOrderRequestId: _omit, ...rest } = body;
+  return JSON.stringify(sortedJson({ storeId, body: rest }));
+}
+
+/** 같은 내용으로 이 탭에 남긴 결제 시도 ID. 없거나 내용이 다르거나 오래됐으면 null이다. */
+export function loadCheckoutAttemptId(
+  storage: CheckoutAttemptStorage | null,
   fingerprint: string,
-  nowMillis: number,
+  now: number,
 ): string | null {
   if (!storage) return null;
   try {
     const raw = storage.getItem(CHECKOUT_ATTEMPT_STORAGE_KEY);
     if (!raw) return null;
-    const value: unknown = JSON.parse(raw);
-    if (!isRecord(value) || typeof value.id !== 'string' || value.id.length === 0) return null;
-    if (value.fingerprint !== fingerprint || typeof value.savedAt !== 'number') return null;
-    const age = nowMillis - value.savedAt;
-    if (!(age >= 0 && age < CHECKOUT_ATTEMPT_MAX_AGE_MS)) return null;
-    return value.id;
+    const stored = JSON.parse(raw) as Partial<StoredCheckoutAttempt>;
+    if (
+      typeof stored.id !== 'string' ||
+      stored.id.length === 0 ||
+      stored.fingerprint !== fingerprint ||
+      typeof stored.savedAt !== 'number' ||
+      now - stored.savedAt > CHECKOUT_ATTEMPT_MAX_AGE_MS ||
+      now < stored.savedAt
+    ) {
+      return null;
+    }
+    return stored.id;
   } catch {
     return null;
   }
 }
 
 export function saveCheckoutAttempt(
-  storage: AttemptStorage | null,
-  attempt: { id: string; fingerprint: string },
-  nowMillis: number,
+  storage: CheckoutAttemptStorage | null,
+  attempt: StoredCheckoutAttempt,
 ): void {
   if (!storage) return;
   try {
-    storage.setItem(
-      CHECKOUT_ATTEMPT_STORAGE_KEY,
-      JSON.stringify({ id: attempt.id, fingerprint: attempt.fingerprint, savedAt: nowMillis }),
-    );
+    storage.setItem(CHECKOUT_ATTEMPT_STORAGE_KEY, JSON.stringify(attempt));
   } catch {
-    // 저장하지 못하면 이 화면 안에서만 다시 쓴다(새로 로드되면 새 ID로 주문한다).
+    // 저장이 막혀도 이 화면 안에서는 메모리의 ID로 이어 쓴다.
   }
 }
 
-export function clearCheckoutAttempt(storage: AttemptStorage | null): void {
+export function clearCheckoutAttempt(storage: CheckoutAttemptStorage | null): void {
   if (!storage) return;
   try {
     storage.removeItem(CHECKOUT_ATTEMPT_STORAGE_KEY);
   } catch {
-    // 지우지 못해도 15분이 지나거나 API가 거절하면 새 ID로 넘어간다.
+    // 지우지 못해도 다음 시도에서 API가 끝난 시도를 거절해 새 ID로 바꾼다.
   }
+}
+
+/** 이전 결제 시도가 끝나 기존 주문을 이어 쓸 수 없다는 거절인지(409 + 코드). */
+export function isCheckoutAttemptEndedRejection(status: number, body: unknown): boolean {
+  return (
+    status === 409 &&
+    typeof body === 'object' &&
+    body !== null &&
+    (body as { code?: unknown }).code === CHECKOUT_ATTEMPT_ENDED_CODE
+  );
 }

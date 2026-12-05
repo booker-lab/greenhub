@@ -193,7 +193,12 @@ describe('결제 최종화 경쟁 조건', () => {
       ),
     ).resolves.toEqual({ ok: false, reason: 'amount_mismatch' });
 
-    expect(fixture.portone.refund).toHaveBeenCalledWith('order-1', 99999, '금액 위변조 감지');
+    expect(fixture.portone.refund).toHaveBeenCalledWith(
+      'order-1',
+      99999,
+      '금액 위변조 감지',
+      expect.stringMatching(/^ghr-finalization-refund-[0-9a-f-]{36}$/),
+    );
     expect(fixture.records.get('orders/order-1')?.status).toBe('CANCELLED');
     expect(fixture.records.has('payments/order-1')).toBe(false);
   });
