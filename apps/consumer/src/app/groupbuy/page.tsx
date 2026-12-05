@@ -195,7 +195,7 @@ export default function GroupBuyPage() {
             margin: '0 0 8px',
           }}
         >
-          함께 모이면 더 저렴하게! 목표 수량이 채워지면 주문이 확정됩니다.
+          함께 모이면 더 저렴하게! 목표 수량이 채워지면 주문이 확정돼요.
         </p>
         <p
           style={{
@@ -232,7 +232,7 @@ export default function GroupBuyPage() {
         <div className={EMPTY_STACK}>
           <p className="m-0 p-0 text-[20px] leading-[1.65]">🌱</p>
           <p className={TEXT} style={DISABLED_TEXT_STYLE}>
-            진행 중인 공동구매가 없습니다.
+            진행 중인 공동구매가 없어요.
           </p>
           <p className={TEXT} style={DISABLED_TEXT_STYLE}>
             <Link href="/" style={{ color: 'inherit' }}>

@@ -53,8 +53,8 @@ test('회차 상품을 회차 가격과 세 회차 식별자가 있는 장바구
 
 test('담기 실패 이유마다 다음 행동을 알려주는 문구를 쓴다', () => {
   assert.match(cartAddFailureMessage('different_round'), /같은 회차 상품만/);
-  assert.match(cartAddFailureMessage('incompatible_cart'), /함께 담을 수 없습니다/);
-  assert.match(cartAddFailureMessage('invalid_item'), /담지 못했습니다/);
+  assert.match(cartAddFailureMessage('incompatible_cart'), /함께 담을 수 없어요/);
+  assert.match(cartAddFailureMessage('invalid_item'), /담지 못했어요/);
 });
 
 test('옵션 묶음이 있는 상품만 바로 담지 않고 상품 화면으로 보낸다', () => {

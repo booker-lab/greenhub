@@ -84,7 +84,7 @@ async function fetchMarketingPreferences(
   accessToken: string,
   request: Requester = fetch,
 ): Promise<MarketingPreferences> {
-  if (!accessToken) throw new Error('로그인 정보를 확인할 수 없습니다.');
+  if (!accessToken) throw new Error('로그인 정보를 확인할 수 없어요. 다시 로그인해 주세요.');
 
   const response = await request(`${API_URL}/auth/me`, {
     method: 'GET',
@@ -92,13 +92,13 @@ async function fetchMarketingPreferences(
     cache: 'no-store',
   });
   if (!response.ok) {
-    throw new Error('현재 마케팅 동의 상태를 불러오지 못했습니다.');
+    throw new Error('지금 마케팅 동의 상태를 불러오지 못했어요.');
   }
 
   const body: unknown = await response.json().catch(() => null);
   const preferences = readMarketingPreferences(body);
   if (!preferences) {
-    throw new Error('현재 마케팅 동의 상태 응답을 확인할 수 없습니다.');
+    throw new Error('지금 마케팅 동의 상태를 확인하지 못했어요.');
   }
   return preferences;
 }
@@ -108,7 +108,7 @@ async function withdrawMarketingPreference(
   accessToken: string,
   request: Requester = fetch,
 ): Promise<MarketingPreferences> {
-  if (!accessToken) throw new Error('로그인 정보를 확인할 수 없습니다.');
+  if (!accessToken) throw new Error('로그인 정보를 확인할 수 없어요. 다시 로그인해 주세요.');
 
   const response = await request(`${API_URL}/notifications/me/preferences`, {
     method: 'PATCH',
@@ -119,13 +119,13 @@ async function withdrawMarketingPreference(
     body: JSON.stringify({ [channel]: false }),
   });
   if (!response.ok) {
-    throw new Error('마케팅 동의 철회에 실패했습니다.');
+    throw new Error('마케팅 동의를 철회하지 못했어요. 잠시 후 다시 시도해 주세요.');
   }
 
   const body: unknown = await response.json().catch(() => null);
   const preferences = readPreferencePair(body);
   if (!preferences || preferences[channel] !== false) {
-    throw new Error('마케팅 동의 철회 응답을 확인할 수 없습니다.');
+    throw new Error('마케팅 동의 철회 결과를 확인하지 못했어요. 새로고침해 상태를 확인해 주세요.');
   }
   return preferences;
 }
@@ -253,7 +253,7 @@ function LegacyNotificationSettingsPage() {
     if (status !== 'authenticated') return;
     if (!accessToken) {
       setPreferences(null);
-      setError('로그인 정보를 확인할 수 없습니다.');
+      setError('로그인 정보를 확인할 수 없어요. 다시 로그인해 주세요.');
       setLoading(false);
       return;
     }
@@ -269,7 +269,7 @@ function LegacyNotificationSettingsPage() {
       .catch((cause: unknown) => {
         if (cancelled) return;
         setPreferences(null);
-        setError(settingsErrorMessage(cause, '현재 상태를 확인할 수 없습니다.'));
+        setError(settingsErrorMessage(cause, '지금 상태를 확인하지 못했어요.'));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -290,9 +290,9 @@ function LegacyNotificationSettingsPage() {
       const nextPreferences = await withdrawMarketingPreference(channel, accessToken);
       setPreferences(nextPreferences);
       const label = CHANNELS.find((candidate) => candidate.id === channel)?.title ?? '마케팅';
-      setNotice(`${label} 동의를 철회했습니다.`);
+      setNotice(`${label} 동의를 철회했어요.`);
     } catch (cause: unknown) {
-      setError(settingsErrorMessage(cause, '마케팅 동의 철회에 실패했습니다.'));
+      setError(settingsErrorMessage(cause, '마케팅 동의를 철회하지 못했어요. 잠시 후 다시 시도해 주세요.'));
     } finally {
       setPendingChannel(null);
     }

@@ -241,6 +241,6 @@ test('취소·삭제 요청은 확인창의 확정에서만 나가고 본문은 
   assert.match(remove, /if \(deleteDialog\.state !== 'open'\) return;/);
   assert.match(remove, /setDeleteDialog\(\{ state: 'submitting', addr \}\);/);
   assert.match(remove, /await deleteAddress\(addr\.id\);/);
-  assert.match(remove, /'삭제 중 오류가 발생했습니다\.'/);
+  assert.match(remove, /'삭제하지 못했어요\. 잠시 후 다시 시도해 주세요\.'/);
   assert.match(remove, /finally \{\s*setDeleteDialog\(\{ state: 'closed' \}\);\s*\}/);
 });
