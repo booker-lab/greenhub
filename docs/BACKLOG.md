@@ -551,7 +551,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
   - ~~PERF-5~~: 판매자 앱은 모든 화면에 Firebase Firestore·Auth SDK가 정적으로 실린다. **2026-12-05 해결(#939, 2026-12-06 운영 반영 `prod-20261206-4b1f8e45`)**: Firestore 구독·Storage 업로드 화면만 요청할 때 불러온다. 운영 빌드 측정(압축 전): 로그인·설정·회차 화면 약 1,168KB → 610KB.
   - ~~CI-3~~: 비밀값을 쓰는 job은 재실행하면 실행자 검사(gate)를 건너뛴다. **2026-12-05 해결(#939)**: 실행자 정책이 있는 workflow의 비밀값 job 18개에 job 수준 `if`(actor·triggering_actor)를 걸고 `scripts/secret-job-gate.spec.mjs`로 지킨다.
   - CI-5·6·7:
-    - 동결 검사가 PR이 바꾼 `freeze-guard.mjs`를 실행한다.
+    - ~~동결 검사가 PR이 바꾼 `freeze-guard.mjs`를 실행한다.~~ **2026-12-06 해결(CI-5)**: `ci.yml` 동결 단계가 base SHA를 worktree로 꺼내 그 쪽 `freeze-guard.mjs`(와 `ignore-build.mjs`)를 실행한다(`freeze-guard.spec.mjs`의 workflow 확인).
     - ops·조회 전용 점검에 운영 Admin 키를 쓴다.
     - Dockerfile syntax 태그와 `packageManager` 해시가 고정돼 있지 않다.
   - RULES-2: legacy 거점 사진이 만료 없는 토큰 URL로 유통된다.
