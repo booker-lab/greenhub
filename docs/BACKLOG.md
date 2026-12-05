@@ -490,14 +490,23 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
   - 도로명 주소는 시군구까지만 보인다. 동까지 보이려면 결제 때 우편번호의 `bname`을 저장해야 해서 보류했다(파일럿 기사 1명·이천시 한 곳). 기사가 2명 이상이 되면 다시 연다.
   - #919 리뷰 후속(2026-12-02, 사소함):
     - 지역 추출이 낱말 모양만 보므로, 손님이 직접 입력한 이상한 주소에서는 사람·건물 이름이 동처럼 보일 수 있다(예: "이천시 홍길동 …"→"이천시 홍길동"). 우편번호 검색 결과로는 생기지 않는다. 근본 해결은 위의 `bname` 저장이다.
-    - 배정 전 주문의 지도 링크는 지역 단위로만 검색되니 숨기는 편이 낫다.
-    - 거점 픽업 주문 행의 "상세 주소·받는 분은 배정 후 공개" 문구가 어색하다.
+    - ~~배정 전 주문의 지도 링크는 지역 단위로만 검색되니 숨기는 편이 낫다.~~ 2026-12-05 처리: 직배송·택배는 숨기고 거점 픽업은 거점 주소 검색만 둔다(`buildOrderMapLink`).
+    - ~~거점 픽업 주문 행의 "상세 주소·받는 분은 배정 후 공개" 문구가 어색하다.~~ 2026-12-05 처리: 거점 픽업은 "받는 분은 배정 후 공개"(`preAssignmentNote`).
 
 ### CSP-ENFORCE
 - [ ] **2026-12-02 사용자 결정(Q7, 추천안대로)**: 세 앱의 스크립트 CSP(nonce·`strict-dynamic`)는 지금 Report-Only다. 관리자가 쓰는 판매자 앱부터 강제로 바꾼다(2026-11-28 야간 감사 FE-2).
   1. 2026-12-09까지: 판매자 앱 `/api/csp-report` 위반 보고(Vercel 함수 로그)를 확인한다.
   2. 2026-12-16까지: 위반이 없거나 고친 뒤, 판매자 앱 proxy의 헤더 이름을 `Content-Security-Policy`로 바꾸는 PR을 낸다. 판정은 `next build && next start` 헤더 확인과 앱별 CSP 시험이다.
   3. 그다음 기사 앱을 바꾼다. 소비자 앱 공개 화면(정적·ISR이라 nonce를 붙일 수 없음)은 따로 정한다.
+  - **2026-12-05 1번 확인 결과: 강제 전환 보류(사용자 결정 "추천안대로").** 지금 강제로 바꾸면 판매자 앱의 모든 화면에서 Next 스크립트가 막힌다.
+    - 운영 `seller.greenlove.co.kr/login` 응답의 Report-Only 정책에는 `'nonce-…'`가 있는데, HTML의 `<script>` 27개 중 nonce가 붙은 것이 0개였다(x-vercel-cache MISS, 동적 렌더링).
+    - 같은 SHA를 로컬 `next build --webpack && next start`(화면 확인 하네스 `--prod`)로 띄우면 27개 중 26개에 응답 헤더와 같은 nonce가 붙는다. 나머지 1개는 해시로 허용한 화면 모드 스크립트다.
+    - 그래서 로컬 운영 빌드의 헤더·HTML 확인만으로는 판정이 안 된다(2번의 판정 방법 보완 필요).
+    - 위반 보고: 11/20 이후 배포 17개에서 각각 50~104건(조회 도구 상위 묶음 기준). 거의 모두 `script-src-elem`(같은 출처 `/_next/static` 청크와 `inline`)이다. 화면을 한 번 열 때마다 수십 건씩 들어온다.
+    - 그 밖의 위반: `img-src https://www.google.com`(`/admin/stores`), `frame-src https://green-e4fe3.firebaseapp.com`(`/orders`, Firebase Auth iframe).
+    - 원인 후보(미확인): Vercel에서 proxy가 `NextResponse.next({ request: { headers } })`로 넘긴 요청 헤더(`Content-Security-Policy`·`x-nonce`)가 페이지 렌더링 함수에 닿지 않는다.
+      - 같은 경로로 넘기는 `x-seller-initial-session`도 운영에서 닿지 않는지 함께 본다. 닿지 않으면 화면이 `/api/auth/session`을 다시 조회하는 이전 동작으로 돌아가 있을 뿐이라 겉으로는 드러나지 않는다.
+    - 다음: Preview 실험 배포(승인 필요)로 원인을 확인하고 고친다. Preview·운영 HTML에 nonce가 붙는 것을 확인한 뒤에만 강제 전환 PR을 낸다. 기사 앱도 같은 구조라 같은 확인이 필요하다.
 
 ### NIGHT-AUDIT-20261128-FOLLOWUPS
 - [ ] **2026-11-28 야간 감사에서 고치지 않고 남긴 항목**(근거: 감사 보고서와 PR #900~#910·#916·#919 본문). 실제로 할 때 각각 별도 bounded task로 연다.
