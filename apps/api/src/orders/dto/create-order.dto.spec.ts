@@ -103,6 +103,27 @@ function errorPaths(errors: Awaited<ReturnType<typeof validate>>, prefix = ''): 
   });
 }
 
+describe('배송지 묶음 필수', () => {
+  it('정상 배송지 객체는 허용한다', async () => {
+    await expect(orderErrors({})).resolves.toHaveLength(0);
+  });
+
+  it('배송지가 없으면 거부한다', async () => {
+    const { deliveryAddress: _omitted, ...withoutAddress } = roundOrder;
+    const errors = await validate(plainToInstance(CreateOrderDto, withoutAddress));
+    expect(errorPaths(errors)).toEqual(['deliveryAddress']);
+    await expect(orderErrors({ deliveryAddress: null })).resolves.not.toHaveLength(0);
+  });
+
+  it.each([
+    ['문자열', '경기도 이천시 중리천로 1'],
+    ['배열', [{ address: '경기도 이천시 중리천로 1', addressDetail: '201호', zipCode: '17373' }]],
+  ])('배송지가 %s이면 거부한다', async (_label, deliveryAddress) => {
+    const errors = await orderErrors({ deliveryAddress });
+    expect(errorPaths(errors)).toContain('deliveryAddress');
+  });
+});
+
 describe('배송지·유입 태그 길이 상한', () => {
   it('상한까지는 허용하고 넘으면 해당 필드만 거부한다', async () => {
     const atLimit = {
