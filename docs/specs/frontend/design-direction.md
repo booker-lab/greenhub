@@ -550,7 +550,7 @@ API 제안(이번 적용 범위 밖, 따로 판단): 할 일 요약 조회(환�
 - **기기 설정 따름(1차)은 CSS만으로 한다.** `@media (prefers-color-scheme: dark)` 안에서 토큰만 다시 정의한다. 스크립트가 없어 첫 화면 깜박임이 없고, 루트 layout이 요청 헤더·쿠키를 읽지 않으므로(소비자 `layout.tsx` 주석) 운영 빌드 정적 렌더링(#703 `prerender-manifest.json`)이 그대로다.
 - **직접 전환 버튼(시스템/밝게/어둡게) 권고: 둔다(2차).** 머리띠가 아니라 각 앱 설정 화면(소비자 MY, 판매자 설정, 기사 내 정보) 안 한 줄이다. 기사는 밤에 어둡게 맞춘 휴대폰을 낮 야외에서 쓰면 밝음이 더 잘 보이므로 기기 설정과 따로 정할 수단이 필요하다.
   - 저장은 `localStorage`이고, 칠하기 전에 `<html data-theme>`을 넣는 `<head>` 인라인 스크립트 한 줄로 적용한다. CSS 선택자는 `:root:not([data-theme="light"])`(미디어 쿼리 안)과 `:root[data-theme="dark"]` 두 곳이다. 쿠키는 쓰지 않는다(쿠키를 읽으면 모든 화면이 요청마다 서버에서 만들어진다).
-  - 세 앱 CSP `script-src`는 요청마다 nonce + `'strict-dynamic'`이다(판매자는 2026-12-05부터 강제, 소비자·기사는 Report-Only, `packages/shared/src/content-security-policy.ts`). layout에 nonce를 넣으려면 헤더를 읽어야 하므로, 고정 스크립트의 `'sha256-…'` 해시를 `script-src`에 더한다.
+  - 세 앱 CSP `script-src`는 요청마다 nonce + `'strict-dynamic'`이다(판매자는 2026-12-05·기사는 2026-12-06부터 강제, 소비자는 Report-Only, `packages/shared/src/content-security-policy.ts`). layout에 nonce를 넣으려면 헤더를 읽어야 하므로, 고정 스크립트의 `'sha256-…'` 해시를 `script-src`에 더한다.
 - **`next-themes`는 넣지 않는다.** 같은 방식의 인라인 스크립트를 주입하므로 CSP nonce 문제가 그대로이고, `ui-stack-migration-plan.md` §3(알림 행)에서 `sonner`와 함께 뺀 이유(쓰지 않는 의존성)도 그대로다. 그 문서의 "다크 모드 없음" 문장(§3 알림 행, §5 `ColorSchemeScript` 행)은 공용 토큰 PR이 고친다.
 - **PWA**: viewport `themeColor`를 `(prefers-color-scheme: light)`·`(dark)` 두 값으로 둔다(정적 메타). `manifest.json`의 `theme_color`·`background_color`는 값이 하나뿐이라 밝은 값을 둔다. 판매자 `sw.js`가 페이지를 캐시해도 색은 CSS 미디어 쿼리가 정하므로 충돌하지 않는다. 참고로 지금 viewport `themeColor`(`#00A65A`)와 manifest `theme_color`(`#2D6A4F`)가 서로 다르다.
 - 세 앱 `globals.css`의 `color-scheme: light`(테스트가 확인함)를 `light dark`로 바꿔 입력칸·스크롤바도 따라오게 한다.

@@ -518,6 +518,8 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
     - 남은 일:
       - 운영 배포 뒤 운영 HTML nonce와 `/api/csp-report` 위반 보고(Vercel 함수 로그)를 다시 본다.
       - 기사 앱(3번)은 같은 방식으로 판매자 운영 확인 뒤에 한다. 소비자 앱 동적 화면도 같은 원인이라 함께 정한다.
+  - **2026-12-06 판매자 운영 확인(`prod-20261206-4b1f8e45`)**: 운영 `/login` 응답이 강제 `Content-Security-Policy`이고 `<script>` 23개 중 22개에 같은 nonce가 붙는다(나머지 1개는 해시로 허용한 화면 모드 스크립트). 브라우저로 `/login`·`/login/error`를 열어 위반·콘솔 오류 0건. 강제 전환이 운영에 나간 2026-12-05 14:30 UTC 뒤 `/api/csp-report` 위반 보고 0건(그 전 Report-Only는 화면을 열 때마다 수십 건). 로그인 뒤 화면은 운영 계정이 없어 직접 보지 못했다.
+  - **2026-12-06 기사 앱 강제 전환(3번, 사용자 "추천안대로")**: 판매자와 같은 원인이었다(운영 Report-Only 보고가 화면마다 `script-src-elem` 수십 건, `/login`의 `frame-src https://green-e4fe3.firebaseapp.com`). 판매자와 같은 방식으로 고쳤고, `form-action`은 계속 두지 않는다. 판정: 로컬 운영 빌드 `/login`·`/board`·`/map`·`/profile`·주문 상세 2개에서 강제 헤더, hash 스크립트 1개 외 모든 `<script>`에 nonce, 위반 0건. 남은 일: 운영 배포 뒤 운영 HTML nonce와 위반 보고 확인. 소비자 앱(동적 화면)은 따로 정한다.
 
 ### NIGHT-AUDIT-20261128-FOLLOWUPS
 - [ ] **2026-11-28 야간 감사에서 고치지 않고 남긴 항목**(근거: 감사 보고서와 PR #900~#910·#916·#919 본문). 실제로 할 때 각각 별도 bounded task로 연다.
@@ -533,8 +535,8 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
     - 익명 경로가 상한 없이 전체를 읽는다(공개 상품, 매장의 지난 회차 전부, 상품 후기 전부).
     - 공개 쓰기(상품 요청)에 정기 파기가 없다.
   - PERF-4: 이메일 로그인이 bcrypt(cost 12)를 항상 수행해, IP 16개 정도면 libuv 스레드풀이 찬다.
-  - PERF-5: 판매자 앱은 모든 화면에 Firebase Firestore·Auth SDK가 정적으로 실린다(약 150KB gz). 기사 앱처럼 동적 import로 바꾼다.
-  - CI-3: 비밀값을 쓰는 job은 재실행하면 실행자 검사(gate)를 건너뛴다. `e2e.yml`처럼 job 수준 `if`를 건다.
+  - ~~PERF-5~~: 판매자 앱은 모든 화면에 Firebase Firestore·Auth SDK가 정적으로 실린다. **2026-12-05 해결(#939, 2026-12-06 운영 반영 `prod-20261206-4b1f8e45`)**: Firestore 구독·Storage 업로드 화면만 요청할 때 불러온다. 운영 빌드 측정(압축 전): 로그인·설정·회차 화면 약 1,168KB → 610KB.
+  - ~~CI-3~~: 비밀값을 쓰는 job은 재실행하면 실행자 검사(gate)를 건너뛴다. **2026-12-05 해결(#939)**: 실행자 정책이 있는 workflow의 비밀값 job 18개에 job 수준 `if`(actor·triggering_actor)를 걸고 `scripts/secret-job-gate.spec.mjs`로 지킨다.
   - CI-5·6·7:
     - 동결 검사가 PR이 바꾼 `freeze-guard.mjs`를 실행한다.
     - ops·조회 전용 점검에 운영 Admin 키를 쓴다.
@@ -542,9 +544,9 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
   - RULES-2: legacy 거점 사진이 만료 없는 토큰 URL로 유통된다.
   - RULES-5: 규칙이 `sessionsRevokedAt`을 보지 않는다(로그아웃 뒤 최대 1시간).
   - RULES-6: Storage 형식 허용이 클라이언트보다 넓다.
-  - FE-5(추정): 판매자 초대 가입 폼이 `form-action 'self'`에 막힐 수 있다.
-  - FE-6(추정): PortOne 결과를 `'code' in response`로 판정한다.
-  - #908 후속: API의 deprecated `GET /stores/:storeId/orders?phone=`을 제거한다.
+  - ~~FE-5(추정)~~: 판매자 초대 가입 폼이 `form-action 'self'`에 막힐 수 있다. **2026-12-06 재현 안 됨**: 운영 `/invite/<형식만 맞는 토큰>`에서 "카카오로 가입하기"를 누르면 서버 액션이 `x-action-redirect`로 카카오 주소를 돌려주고 브라우저가 일반 이동(GET)으로 연다. 폼 제출 이동이 아니라 `form-action`이 적용되지 않는다(위반 보고 0건). JS 없이 제출하면 Next가 서버 액션을 거절하지만(`origin` 불일치) CSP와 무관하다.
+  - FE-6(추정): PortOne 결과를 `'code' in response`로 판정한다. **2026-12-06 확인 불가**: SDK 타입(`@portone/browser-sdk` 0.1.14 `PaymentResponse`)은 `code?: string | undefined`라 성공 응답에 값이 `undefined`인 `code` 키가 있으면 실패로 판정된다. 실제 응답을 만드는 CDN 스크립트는 이 환경에서 받을 수 없어(egress 403) 성공 응답 모양을 확인하지 못했다. 값으로 판정(`code !== undefined`)하면 어느 쪽이든 맞다. 결제 흐름이라 사용자 결정 뒤 고친다.
+  - ~~#908 후속~~: API의 deprecated `GET /stores/:storeId/orders?phone=`을 제거한다. **2026-12-06 제거**: 이제 `?phone=`은 알 수 없는 쿼리로 400이다(전화 검색은 `POST …/orders/phone-search`만).
   - #907 후속: 배송 사진 업로드도 본문 전에 소유를 확인한다(기사 전용이라 노출은 작음).
 
 ---
