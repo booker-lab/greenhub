@@ -1517,3 +1517,11 @@ test('주문 상세는 상품 준비·배송 중 주문을 자동으로 다시 �
     /ORDER_DELIVERY_WATCH_STATUSES: readonly OrderStatus\[\] = \['PREPARING', 'DELIVERING'\]/,
   );
 });
+
+test('결제 금액 아래 영수증 보기는 결제가 끝난 주문에만 있고 API 주소를 새 창으로 연다(빠진 기능 7순위)', () => {
+  assert.match(source, /\{canViewOrderReceipt\(detail\.status\) && \(/);
+  assert.match(source, /`\$\{API_URL\}\/payments\/orders\/\$\{encodeURIComponent\(detail\.id\)\}\/receipt`/);
+  assert.match(source, /const receiptUrl = response\.ok \? readOrderReceiptUrl\(body\) : null;/);
+  assert.match(source, /popup\.opener = null;/);
+  assert.match(source, /data-testid="order-receipt"/);
+});
