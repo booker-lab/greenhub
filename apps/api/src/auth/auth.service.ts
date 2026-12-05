@@ -42,6 +42,7 @@ import type { LoginDto } from './dto/login.dto';
 import type { RegisterDto } from './dto/register.dto';
 import type { UpdateMeDto } from './dto/update-me.dto';
 import { emailIdentityKey, normalizeEmail } from './email-identity';
+import { PasswordHashGate, passwordHashBusy } from './password-hash-gate';
 import {
   isProductionEmailLoginAdmitted,
   PRODUCTION_EMAIL_LOGIN_BLOCKED_MESSAGE,
@@ -209,6 +210,8 @@ function rotationGraceRefreshToken(
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
+  // 이메일 로그인·가입의 bcrypt 계산이 libuv 스레드풀을 다 차지하지 않게 하는 동시 실행 상한(PERF-4).
+  private readonly passwordHashGate = new PasswordHashGate();
 
   constructor(
     private readonly firestore: FirestoreService,
@@ -277,7 +280,7 @@ export class AuthService {
       throw new ConflictException(EMAIL_IN_USE_MESSAGE);
     }
 
-    const passwordHash = await bcrypt.hash(dto.password, 12);
+    const passwordHash = await this.passwordHashGate.run(() => bcrypt.hash(dto.password, 12));
     const userId = randomUUID();
     const now = this.firestore.Timestamp.now();
 
@@ -343,6 +346,9 @@ export class AuthService {
     // 이때 감사 기록·토큰 발급은 없다. local·test·Preview·스테이징은 그대로 둔다.
     const productionRuntime = isProductionRuntime(getConfigValues(this.config));
 
+    // 해시 계산 줄이 가득 차면 계정을 읽기 전에 429로 끝낸다. 계정 유무와 무관한 응답이다(PERF-4).
+    if (!this.passwordHashGate.hasCapacity()) throw passwordHashBusy();
+
     const snap = await this.firestore
       .collection('users')
       .where('email', '==', dto.email)
@@ -354,9 +360,8 @@ export class AuthService {
     const userData = snap.empty ? undefined : snap.docs[0].data();
     const passwordHash = userData?.['passwordHash'];
     const hasPassword = typeof passwordHash === 'string';
-    const matched = await bcrypt.compare(
-      dto.password,
-      hasPassword ? passwordHash : DUMMY_PASSWORD_HASH,
+    const matched = await this.passwordHashGate.run(() =>
+      bcrypt.compare(dto.password, hasPassword ? passwordHash : DUMMY_PASSWORD_HASH),
     );
 
     if (productionRuntime && !isProductionEmailLoginAdmitted(userData, Date.now())) {
