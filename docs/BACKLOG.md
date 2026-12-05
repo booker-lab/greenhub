@@ -501,7 +501,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 ### NIGHT-AUDIT-20261128-FOLLOWUPS
 - [ ] **2026-11-28 야간 감사에서 고치지 않고 남긴 항목**(근거: 감사 보고서와 PR #900~#910·#916·#919 본문). 실제로 할 때 각각 별도 bounded task로 연다.
   - MONEY-2(Medium): 로컬에서 먼저 취소된 주문에 늦게 결제가 되고 웹훅까지 유실되면 아무도 맞추지 않는다. 최근 `timeout`·`payment_failed` 취소 주문을 PortOne에 재조회하는 느린 수렴 작업이 필요하다(복합 색인·Scheduler).
-  - MONEY-4: 결제 확정 경로의 환불 POST에 Idempotency-Key가 없다. 지금은 재조회가 막고 있다.
+  - ~~MONEY-4~~: 결제 확정 경로의 환불 POST에 Idempotency-Key가 없다. **2026-12-05 해결(사용자 결정 "예")**: `finalizationRefund.providerKey`로 고정한 키를 첫 요청과 재요청에 함께 보낸다(`docs/specs/api/payments.md` 금액 불일치 절).
   - #904 후속:
     - 재시도 환불이 성공해도 주문이 `PENDING` + `REFUND_FAILED`로 남고 원래 취소 사유가 덮인다.
     - 재시도 횟수 상한이 없다.
