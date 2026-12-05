@@ -62,6 +62,7 @@ import {
 } from '@/lib/payment-checkout-draft';
 import {
   failedPaymentNotice,
+  isPaymentWindowFailure,
   type PaymentFailureNotice,
   paymentFailureNotice,
 } from '@/lib/payment-failure-message';
@@ -519,7 +520,7 @@ function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
       }
       // 같은 탭 복귀로 상태를 되돌린 뒤 늦게 끝난 이전 결제창 결과는 무시한다.
       if (generation !== attemptGeneration.current) return;
-      if (response && 'code' in response) {
+      if (isPaymentWindowFailure(response)) {
         // PG 원문 코드는 화면에 쓰지 않고 고객 문구로 바꾼다. 취소인지 실패인지도 함께 담는다.
         setError(paymentFailureNotice(response));
         transition('error');
