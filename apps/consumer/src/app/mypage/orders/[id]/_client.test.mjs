@@ -1247,6 +1247,20 @@ test('주문 상세 하단에 주문번호와 함께 고객센터 전화 문의�
   assert.doesNotMatch(source, /tel:\d|010-\d{4}-\d{4}/);
 });
 
+test('문의하기에 카카오톡 채널 상담과 주문번호 복사를 둔다(빠진 기능 4순위)', () => {
+  const support = source.slice(source.indexOf('data-testid="order-support"'));
+  assert.match(source, /import \{ copyOrderNumber, kakaoChannelChatUrl \} from '@\/lib\/order-support'/);
+  assert.match(support, /href=\{kakaoChannelChatUrl\(PUBLIC_BUSINESS_INFO\.kakaoChannel\.url\)\}/);
+  assert.match(support, /target="_blank"[\s\S]*rel="noopener noreferrer"/);
+  assert.match(support, />\s*카카오톡으로 문의하기\s*</);
+  assert.match(support, />\s*주문번호 복사\s*</);
+  assert.match(support, /copyOrderNumber\([\s\S]*detail\.orderNumber/);
+  // 카카오톡 상담이 전화보다 먼저 보인다.
+  assert.ok(support.indexOf('카카오톡으로 문의하기') < support.indexOf('전화로 문의하기'));
+  // 채널 주소를 화면 코드에 직접 적지 않는다.
+  assert.doesNotMatch(source, /pf\.kakao\.com/);
+});
+
 test('구매 확정·재배송비 흐름 문구는 내부 표현 대신 고객 문구로 말한다', () => {
   // '서버'·'운영 확인'·'확정할 수 없습니다'·'검증하지 못했습니다' 같은 내부 표현이 화면 문자열에 남지 않는다.
   const reviewHandler = source.slice(

@@ -42,6 +42,7 @@ import {
   redeliveryPaymentUnexpectedFailure,
 } from '@/lib/order-redelivery-message';
 import { ORDER_STATUS_LABELS as STATUS_LABELS, orderTimelineStepLabel } from '@/lib/order-status';
+import { copyOrderNumber, kakaoChannelChatUrl } from '@/lib/order-support';
 import { PAYMENT_METHOD_OPTIONS } from '@/lib/payment-method-options';
 import { PUBLIC_BUSINESS_INFO } from '@/lib/publicBusinessInfo';
 import {
@@ -295,6 +296,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     checkPendingPayment: true,
   });
   const [cancelOutcome, setCancelOutcome] = useState<CommandOutcome>(IDLE_COMMAND_OUTCOME);
+  // 문의하기의 주문번호 복사 결과 문구(빠진 기능 4순위).
+  const [supportCopyMessage, setSupportCopyMessage] = useState<string | null>(null);
   // 취소 확인창: 닫힘 → 열림 → 처리 중(확정 뒤 요청·재확인이 끝날 때까지) 중 하나다.
   const [cancelDialog, setCancelDialog] = useState<ConfirmDialogState>('closed');
   const [reviewOutcome, setReviewOutcome] = useState<CommandOutcome>(IDLE_COMMAND_OUTCOME);
@@ -1404,7 +1407,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         </div>
       )}
 
-      {/* 문의하기: 공개 사업자 정보의 고객센터 전화. 주문번호를 함께 보여 통화 때 말하기 쉽게 한다. */}
+      {/* 문의하기: 공개 사업자 정보의 카카오톡 채널 상담·고객센터 전화. 주문번호를 보이고 복사할 수 있게 한다. */}
       <div
         className="mt-5 rounded-[var(--radius)] bg-[var(--color-surface-muted)] p-4"
         data-testid="order-support"
@@ -1413,15 +1416,60 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
           문의하기
         </p>
         <p className="m-0 mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-          전화하실 때 아래 주문번호를 알려 주세요.
+          문의하실 때 아래 주문번호를 알려 주세요.
         </p>
-        <p className="m-0 mt-1 text-sm" style={{ fontWeight: 'var(--fw-bold)' }}>
-          주문번호 {detail.orderNumber}
-        </p>
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          <p className="m-0 text-sm" style={{ fontWeight: 'var(--fw-bold)' }}>
+            주문번호 {detail.orderNumber}
+          </p>
+          <button
+            type="button"
+            className="m-0 border-0 bg-transparent p-0 text-sm underline"
+            style={{ color: 'var(--color-text-secondary)', minHeight: 'var(--touch-target)' }}
+            onClick={async () => {
+              setSupportCopyMessage(
+                await copyOrderNumber(
+                  typeof navigator === 'undefined' ? undefined : navigator.clipboard,
+                  detail.orderNumber,
+                ),
+              );
+            }}
+          >
+            주문번호 복사
+          </button>
+        </div>
+        {supportCopyMessage && (
+          <p
+            role="status"
+            className="m-0 mt-1 text-sm"
+            style={{ color: 'var(--color-text-secondary)' }}
+          >
+            {supportCopyMessage}
+          </p>
+        )}
         <p className="m-0 mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
           상담 시간 {PUBLIC_BUSINESS_INFO.supportHours}
         </p>
-        <ButtonLink className="mt-3 w-full" variant="outline" href={PUBLIC_BUSINESS_INFO.phoneHref}>
+        <a
+          className="mt-3 flex w-full items-center justify-center"
+          href={kakaoChannelChatUrl(PUBLIC_BUSINESS_INFO.kakaoChannel.url)}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`카카오톡 채널 ${PUBLIC_BUSINESS_INFO.kakaoChannel.name} 상담 새 창에서 열기`}
+          style={{
+            // 카카오 노랑은 채널 버튼에만 쓴다(KakaoChannelCta와 같은 색).
+            background: '#FEE500',
+            borderRadius: 'var(--radius-full)',
+            color: '#191600',
+            fontSize: 'var(--font-size-sm)',
+            fontWeight: 'var(--fw-extrabold)',
+            minHeight: 'var(--touch-target)',
+            textDecoration: 'none',
+          }}
+        >
+          카카오톡으로 문의하기
+        </a>
+        <ButtonLink className="mt-2 w-full" variant="outline" href={PUBLIC_BUSINESS_INFO.phoneHref}>
           전화로 문의하기 {PUBLIC_BUSINESS_INFO.phone}
         </ButtonLink>
       </div>
