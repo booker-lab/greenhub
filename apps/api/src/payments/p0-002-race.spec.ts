@@ -270,6 +270,28 @@ function expectNotAccepted(fixture: Fixture) {
   );
 }
 
+// 환불 재시도가 성공하면 결제 확정 경로가 REFUND_FAILED로 멈춘 PENDING 주문의 취소를 마무리한다.
+// 정상 접수(ACCEPTED)로 빠지지 않고, 원래 취소 사유를 지키며, 결제 예약을 한 번 돌려준다.
+function expectCancellationCompletedAfterRetry(fixture: Fixture, reason: string) {
+  expect(fixture.records.get('orders/order-1')).toMatchObject({
+    status: 'CANCELLED',
+    cancelReason: reason,
+    cancellation: expect.objectContaining({ status: 'COMPLETED', reason }),
+  });
+  expect(fixture.capacity.consumeReservationInTransaction).not.toHaveBeenCalled();
+  expect(fixture.capacity.releaseForOrderCancellationInTransaction).toHaveBeenCalledTimes(1);
+  expect(fixture.capacity.releaseForOrderCancellationInTransaction).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ reservationId: 'reservation-1', decrementHeld: false }),
+  );
+  expect(fixture.notifications.sendToUser).not.toHaveBeenCalledWith(
+    'user-1',
+    'ORDER_ACCEPTED',
+    expect.anything(),
+    expect.anything(),
+  );
+}
+
 function refundProviderKeys(fixture: Fixture): unknown[] {
   return (fixture.portone.refund.mock.calls as unknown[][]).map((call) => call[3]);
 }
@@ -435,10 +457,13 @@ describe('P0-002 회차 취소와 결제 finalization 경합', () => {
     const result = await fixture.finalization.finalizePaidOrder('order-1', paidPayment);
 
     expect(result).toEqual({ ok: false, reason: 'cancelled_paid_refunded' });
-    expectNotAccepted(fixture);
-    // 재시도는 PortOne 상태를 먼저 읽고, 첫 요청과 같은 provider 멱등 키로만 다시 요청한다.
-    expect(fixture.portone.getPayment).toHaveBeenCalledTimes(1);
+    expectCancellationCompletedAfterRetry(fixture, '회차 취소');
+    // 첫 시도와 재시도 모두 환불 요청 전에 PortOne 상태를 먼저 읽고, 같은 provider 멱등 키로만 요청한다.
+    expect(fixture.portone.getPayment).toHaveBeenCalledTimes(2);
     expect(fixture.portone.getPayment.mock.invocationCallOrder[0]).toBeLessThan(
+      fixture.portone.refund.mock.invocationCallOrder[0],
+    );
+    expect(fixture.portone.getPayment.mock.invocationCallOrder[1]).toBeLessThan(
       fixture.portone.refund.mock.invocationCallOrder[1],
     );
     expect(refundProviderKeys(fixture)).toEqual([providerKey, providerKey]);
@@ -462,7 +487,7 @@ describe('P0-002 회차 취소와 결제 finalization 경합', () => {
     const result = await fixture.finalization.finalizePaidOrder('order-1', paidPayment);
 
     expect(result).toEqual({ ok: false, reason: 'cancelled_paid_refunded' });
-    expectNotAccepted(fixture);
+    expectCancellationCompletedAfterRetry(fixture, '회차 취소');
     expect(fixture.portone.refund).toHaveBeenCalledTimes(1);
     expect(fixture.records.get('payments/order-1')).toMatchObject({
       status: 'CANCELLED',
@@ -489,6 +514,95 @@ describe('P0-002 회차 취소와 결제 finalization 경합', () => {
     expect(fixture.records.get('payments/order-1')).toMatchObject({
       status: 'PAID',
       refundClaim: expect.objectContaining({ status: 'UNKNOWN', providerKey }),
+    });
+  });
+
+  it('환불 실패 기록은 취소 소유자가 남긴 cancellation 값을 지키고 자동 재시도 횟수를 센다', async () => {
+    const fixture = makeFixture({
+      cancellation: {
+        status: 'LOCAL_PENDING',
+        reason: '회차 취소',
+        owner: 'round-cancel',
+        requestedBy: 'seller-1',
+      },
+    });
+
+    await leaveRefundFailedPendingOrder(fixture);
+
+    expect(fixture.records.get('orders/order-1')?.['cancellation']).toMatchObject({
+      status: 'REFUND_FAILED',
+      reason: '회차 취소',
+      owner: 'round-cancel',
+      requestedBy: 'seller-1',
+      autoRefundFailures: 1,
+    });
+  });
+
+  it('완료된 취소에 생긴 환불 실패는 결제 확정 경로가 소유하고, 재시도 성공 뒤 다시 COMPLETED로 닫는다', async () => {
+    const fixture = makeFixture({
+      status: 'CANCELLED',
+      cancelReason: '소비자 취소',
+      cancellation: { status: 'COMPLETED', reason: '소비자 취소' },
+    });
+    fixture.portone.refund.mockRejectedValueOnce(new Error('환불 실패'));
+    await expect(fixture.finalization.finalizePaidOrder('order-1', paidPayment)).rejects.toThrow(
+      '환불 실패',
+    );
+    expect(fixture.records.get('orders/order-1')?.['cancellation']).toMatchObject({
+      status: 'REFUND_FAILED',
+      owner: 'payment-finalization',
+      reason: '소비자 취소',
+      autoRefundFailures: 1,
+    });
+
+    const result = await fixture.finalization.finalizePaidOrder('order-1', paidPayment);
+
+    expect(result).toEqual({ ok: false, reason: 'cancelled_paid_refunded' });
+    expect(fixture.records.get('orders/order-1')).toMatchObject({
+      status: 'CANCELLED',
+      cancelReason: '소비자 취소',
+      cancellation: expect.objectContaining({ status: 'COMPLETED', reason: '소비자 취소' }),
+    });
+    expect(fixture.records.get('payments/order-1')?.['status']).toBe('CANCELLED');
+    // 이미 CANCELLED였던 주문이라 결제 예약은 원래 취소에서 정리됐다. 다시 돌려주지 않는다.
+    expect(fixture.capacity.releaseForOrderCancellationInTransaction).not.toHaveBeenCalled();
+  });
+
+  it('배송 후 환불이 REFUND_FAILED로 남은 주문에 PAID가 다시 와도 PortOne이 이미 취소면 환불을 요청하지 않는다', async () => {
+    const fixture = makeFixture({
+      status: 'DELIVERED',
+      cancellation: {
+        status: 'REFUND_FAILED',
+        reason: '배송 후 환불',
+        owner: 'post-delivery-refund',
+      },
+    });
+    fixture.records.set('payments/order-1', {
+      id: 'order-1',
+      orderId: 'order-1',
+      status: 'PAID',
+      amount: 100000,
+      portonePaymentId: 'order-1',
+    });
+    fixture.portone.getPayment.mockResolvedValueOnce({
+      id: 'order-1',
+      status: 'CANCELLED',
+      amount: { total: 100000 },
+    });
+
+    const result = await fixture.finalization.finalizePaidOrder('order-1', paidPayment);
+
+    expect(result).toEqual({ ok: false, reason: 'cancelled_paid_refunded' });
+    expect(fixture.portone.getPayment).toHaveBeenCalledTimes(1);
+    expect(fixture.portone.refund).not.toHaveBeenCalled();
+    expect(fixture.records.get('payments/order-1')?.['status']).toBe('CANCELLED');
+    // 배송 후 주문의 마무리(정산 정리 등)는 배송 후 환불 소유자가 맡는다. 주문 상태는 그대로 둔다.
+    expect(fixture.records.get('orders/order-1')).toMatchObject({
+      status: 'DELIVERED',
+      cancellation: expect.objectContaining({
+        status: 'REFUND_FAILED',
+        owner: 'post-delivery-refund',
+      }),
     });
   });
 
