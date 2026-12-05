@@ -111,7 +111,7 @@ build, test, formatter가 생성한 파일은 의도한 소스 변경과 분리�
 - `pnpm build`(가짜 공개 설정값으로 Next 빌드)
 - TruffleHog(검증된 비밀값만)
 
-필수 검사(branch protection) 지정은 GitHub 설정 변경이라 별도 승인 대상이다.
+필수 검사(branch protection) 지정은 GitHub 설정 변경이라 별도 승인 대상이다. 현재 `main` 필수 검사는 `ci-ok`(이 workflow의 모든 job을 묶음)와 `verify`(`deployment-safety.yml`) 둘이다(2026-12-06 `GET repos/booker-lab/greenhub/branches/main` 확인).
 
 ## 5.2 배포 후 점검
 
