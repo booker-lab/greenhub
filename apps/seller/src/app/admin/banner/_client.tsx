@@ -3,9 +3,9 @@
 import { Switch } from '@greenhub/ui/components/switch';
 import { useSession } from 'next-auth/react';
 import { useEffect, useRef, useState } from 'react';
+import { useFirebaseReady } from '@/app/providers';
 import { type AdminBanner, useAdminBanner } from '@/hooks/useAdmin';
 import { useResettableTimeout } from '@/hooks/useResettableTimeout';
-import { getFirebaseStorage } from '@/lib/firebase';
 import { Button } from '../../../components/Button';
 import {
   ImageReencodeError,
@@ -33,6 +33,8 @@ export default function AdminBannerClient() {
     cta2: { label: '', href: '' },
     isActive: true,
   });
+  // Storage 업로드는 Firebase 로그인이 필요하다. 이 화면에 들어오면 Firebase를 불러와 로그인해 둔다(PERF-5).
+  useFirebaseReady();
   const [uploading, setUploading] = useState(false);
   // Firebase image upload는 기존 계약을 재설계하지 않는다.
   // 다만 완전 silent 실패는 복구 불가이므로 동일 UI 안에서 최소 오류 표면만 제공한다.
@@ -72,7 +74,7 @@ export default function AdminBannerClient() {
       const jpeg = await reencodeImageToJpeg(file, PRODUCT_IMAGE_ENCODE);
       const [{ getDownloadURL, ref: storageRef, uploadBytes }, storage] = await Promise.all([
         import('firebase/storage'),
-        getFirebaseStorage(),
+        import('@/lib/firebase').then((m) => m.getFirebaseStorage()),
       ]);
       const r = storageRef(storage, `banners/main_hero/${Date.now()}.jpg`);
       await uploadBytes(r, jpeg, { contentType: 'image/jpeg' });

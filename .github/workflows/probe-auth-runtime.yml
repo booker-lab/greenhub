@@ -86,7 +86,7 @@ jobs:
 
   approval_gate:
     name: session-only probe approval preflight
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -160,7 +160,7 @@ jobs:
     # Service-account usage is scoped to this job and the cleanup job only;
     # session/callback probe jobs never handle raw service-account material.
     needs: approval_gate
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Defense-in-depth only: the authoritative lifecycle lock is the
@@ -314,7 +314,7 @@ jobs:
     # raw service-account material; identity mutation lives only in the
     # seed/cleanup jobs.
     needs: auth_identity_seed
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # Defense-in-depth only: the authoritative lifecycle lock is the
@@ -659,7 +659,7 @@ jobs:
     # session-probe keeps the triple binding; the Driver role-callback
     # keeps its driver-only exact-binding semantics.
     needs: auth_identity_seed
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # Defense-in-depth only: the authoritative lifecycle lock is the
@@ -1014,7 +1014,7 @@ jobs:
     # session-probe/callback-probe so those failures cannot mask role evidence.
     # It never handles raw service-account material.
     needs: auth_identity_seed
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     concurrency:
@@ -1285,7 +1285,7 @@ jobs:
     # The first step re-runs the dispatch/owner/approval/runner SHA preflight
     # before any checkout so this job never runs code the gate did not admit.
     needs: [auth_identity_seed, session-probe, callback-probe, role-callback-probe]
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && needs.auth_identity_seed.result != 'skipped' }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && needs.auth_identity_seed.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Defense-in-depth only: the authoritative lifecycle lock is the
