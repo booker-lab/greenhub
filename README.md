@@ -91,9 +91,8 @@ pnpm build
 # typecheck script가 정의된 workspace만 재귀 실행
 pnpm typecheck
 
-# Firebase Rules
-pnpm test:firestore-rules
-pnpm test:storage-rules
+# Firebase Rules (에뮬레이터를 띄워 두 규칙 시험을 실행, Java 21 필요)
+pnpm test:rules
 
 # Playwright E2E
 pnpm test:e2e

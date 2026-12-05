@@ -44,9 +44,8 @@ pnpm build
 # workspace typecheck
 pnpm typecheck
 
-# Firebase Rules
-pnpm test:firestore-rules
-pnpm test:storage-rules
+# Firebase Rules (에뮬레이터를 띄워 두 규칙 시험을 실행)
+pnpm test:rules
 ```
 
 주의:
@@ -85,9 +84,10 @@ GET http://localhost:3000/health
 Firestore·Storage 접근 계약을 변경한 경우 루트 테스트를 사용한다.
 
 ```bash
-pnpm test:firestore-rules
-pnpm test:storage-rules
+pnpm test:rules
 ```
+
+`scripts/test-rules.mjs`가 `demo-greenhub` 에뮬레이터(Firestore·Storage)를 띄우고 두 시험 파일을 순서대로 실행한다(Java 21 필요). CI `Firebase rules (emulator)`와 같은 명령이고, 프록시가 있는 셸에서도 그대로 쓴다.
 
 운영 Firebase Console에서 문서를 직접 수정해 Rules 동작을 시험하지 않는다.
 
