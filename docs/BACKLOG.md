@@ -551,7 +551,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
     - 정리 작업의 자동 재시도는 5회(`AUTO_REFUND_RETRY_LIMIT`)에서 멈춘다.
     - finalization 실패를 `PAYMENT_LOOKUP_FAILED`로 기록하지 않는다.
     - 취소 주문 환불은 첫 요청부터 PortOne을 먼저 읽는다(배송 후 `REFUND_FAILED` 주문 포함).
-  - #901 후속(미확인): Vercel 외부 발신이 IPv6 /64를 공유하면, 서버가 중계하는 경로(kakao-login·만료 토큰 `/auth/session`)의 IP 버킷이 한데 묶인다.
+  - #901 후속: Vercel 외부 발신이 IPv6 /64를 공유하면, 서버가 중계하는 경로(kakao-login·만료 토큰 `/auth/session`)의 IP 버킷이 한데 묶인다. **2026-12-06 확인: 지금 운영에는 해당 없음.** 운영 API `api-production-13e7.up.railway.app`은 AAAA 레코드가 없어(A `153.52.255.47`만, Vercel Sandbox icn1에서 `dns.resolve` AAAA `ENODATA`) 앱 서버는 IPv4로만 붙는다. 반면 Cloud Run `greenhub-api-…run.app`은 AAAA가 있어, Cloud Run 전환(runbook R11) 전에 다시 본다(runbook R11 0번 확인).
   - AUTHZ-3·PERF-1~3:
     - ~~익명 경로가 상한 없이 전체를 읽는다(공개 상품, 매장의 지난 회차 전부, 상품 후기 전부).~~ **2026-12-05 해결(사용자 결정 "추천안대로")**: 지난 회차는 최신 30개까지(`PUBLIC_PAST_ROUND_READ_LIMIT`), 상품 후기는 최신순 150개까지(`PUBLIC_REVIEW_READ_LIMIT`) 읽고 색인 2개를 더했다. 공개 상품 목록은 화면·sitemap이 전부를 써서 상한 대신 30초 응답 캐시로 바꿨다(`docs/specs/api/products.md` 공개 목록 응답 캐시).
     - ~~공개 쓰기(상품 요청)에 정기 파기가 없다.~~ **2026-12-06 해결**: 매일 03:00 보관 기한 정기 파기(`RetentionService.runScheduledPurge`)가 생성 180일 지난 `productRequests`를 450건씩 최대 20번 지운다(`PRODUCT_REQUEST_RETENTION_DAYS`). 판매자 화면은 최신 200개만 보이고 계절 상품이라 반년 지난 제안은 쓰지 않는다는 판단. 단일 필드 범위 조회라 새 복합 색인은 없다.

@@ -267,6 +267,7 @@ gcloud compute addresses describe greenhub-api-ip --global $P --format="value(ad
 
 계획서 C7의 주소를 `api.greenlove.co.kr`로 읽는다. 추가로 다음을 같은 날 한다.
 
+0. **전환 전 확인 — 앱 서버의 IPv6 접속**: Railway 운영 주소는 AAAA가 없어 Vercel 앱 서버가 IPv4로만 붙었지만(2026-12-06 확인), `run.app`은 AAAA가 있고 부하분산기도 IPv6를 받을 수 있다. 앱 서버(Vercel 함수)가 IPv6로 붙으면 요청 한도가 IPv6를 /64로 묶어 세므로(#901), 서버가 중계하는 `POST /auth/kakao-login`(접속 IP 버킷 1분 120회)이 여러 손님에게 한 버킷으로 묶일 수 있다. 전환 전에 `api.greenlove.co.kr`의 AAAA 여부와, Preview 앱 서버에서 그 주소로 붙을 때 API가 보는 접속 IP 종류를 확인한다. IPv6면 중계 경로의 IP 집계를 다시 정한 뒤 전환한다(BACKLOG `NIGHT-AUDIT-20261128-FOLLOWUPS` #901 후속).
 1. 세 앱 운영 `NEXT_PUBLIC_API_URL`, PortOne 웹훅 주소, `uptime.yml`, `scripts/release/post-deploy-smoke.mjs`의 `PRODUCTION_TARGETS.api`를 `https://api.greenlove.co.kr`로 바꾼다.
    - **주의**: 같은 SHA로 Vercel 운영을 다시 배포하면 빌드 생략 규칙(`scripts/vercel/ignore-build.mjs`)이 "바뀐 것 없음"으로 보고 CANCELED한다. 그러면 바꾼 `NEXT_PUBLIC_API_URL`이 반영되지 않는다. 빌드를 실제로 일으키는 방법은 2026-10-29 Preview 리허설(`railway-outage-failover.md` "P5 리허설 결과")로 확인했다.
      - Vercel 화면: 배포 `…` → Redeploy → "Use project's Ignore Build Step" 체크 해제(기본은 켜짐, 켠 채로는 CANCELED). 이메일 코드 재인증을 요구할 수 있다.
