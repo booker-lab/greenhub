@@ -560,7 +560,11 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
   - ~~CI-3~~: 비밀값을 쓰는 job은 재실행하면 실행자 검사(gate)를 건너뛴다. **2026-12-05 해결(#939)**: 실행자 정책이 있는 workflow의 비밀값 job 18개에 job 수준 `if`(actor·triggering_actor)를 걸고 `scripts/secret-job-gate.spec.mjs`로 지킨다.
   - CI-5·6·7:
     - ~~동결 검사가 PR이 바꾼 `freeze-guard.mjs`를 실행한다.~~ **2026-12-06 해결(CI-5)**: `ci.yml` 동결 단계가 base SHA를 worktree로 꺼내 그 쪽 `freeze-guard.mjs`(와 `ignore-build.mjs`)를 실행한다(`freeze-guard.spec.mjs`의 workflow 확인).
-    - ops·조회 전용 점검에 운영 Admin 키를 쓴다.
+    - ops·조회 전용 점검에 운영 Admin 키를 쓴다. **2026-12-06 조사(CI-6), 보류: 에이전트만으로는 못 하고 위험이 낮다.**
+      - 쓰는 곳: `ops-*.yml` 5개(운영 Firestore 쓰기, `ops-lock-account`만 Firebase Auth도)와 `prod-config-check.yml`의 인덱스 비교(조회만)가 배포용 `FIREBASE_DEPLOY_SERVICE_ACCOUNT_JSON`을 쓴다.
+      - 지금 막는 것: 모두 `workflow_dispatch` 전용이고 저장소 owner·`main`만 실행하며, production Environment Required reviewers 승인을 거친다. 그래서 키를 쓰려면 사람 승인이 필요하다.
+      - 나누려면(사용자 GCP·GitHub 작업): 조회 전용 계정(인덱스 조회 권한만)과 ops 계정(`roles/datastore.user`, lock-account용 `roles/firebaseauth.admin`)을 만들고, 키 파일 대신 Cloud Run 배포처럼 Workload Identity Federation으로 쓴다. ops workflow는 실제 운영 작업 없이는 시험할 수 없어 바꾼 뒤 첫 실행이 곧 검증이다.
+      - 다시 볼 때: Cloud Run 전환(runbook R11) 때 WIF를 정리하면서, 또는 ops workflow를 쓰는 사람이 늘 때.
     - ~~Dockerfile syntax 태그와 `packageManager` 해시가 고정돼 있지 않다.~~ **2026-12-06 해결(CI-7)**: `# syntax=docker/dockerfile:1.29@sha256:572ceb…`(당시 `:1`과 같은 다이제스트)로, `packageManager`는 `pnpm@10.32.1+sha512.…`(npm 레지스트리 integrity)로 고정했다. corepack이 맞는 해시는 받고 틀린 해시는 `Mismatch hashes`로 거부하는 것을 확인했다.
   - ~~RULES-2: legacy 거점 사진이 만료 없는 토큰 URL로 유통된다.~~ **2026-12-06 해결(API 응답 쪽)**: 주문 조회가 저장된 `deliveryPhotoUrl`을 목록·상세 어디에도 싣지 않고, 손님·관리자 상세의 `DELIVERED`·`REVIEWED` 거점 주문에만 그 경로의 15분 서명 URL을 싣는다(주문 명세 §9). 남은 것: 이미 내보낸 토큰 URL은 Storage 객체의 다운로드 토큰 메타데이터를 지워야 무효가 된다(운영 Storage 변경, 거점 흐름은 지금 쓰지 않아 대상이 적을 것으로 봄). 기사 앱 업로드 방식(SDK + `getDownloadURL`)은 거점 흐름 재검증 때 서버 업로드로 바꾼다.
   - ~~RULES-5~~: 규칙이 `sessionsRevokedAt`을 보지 않는다(로그아웃 뒤 최대 1시간). **2026-12-06 해결(사용자 지시 "3번 진행해줘")**: Firestore·Storage 규칙의 `activeCurrentUser()`가 토큰 `auth_time`이 폐기 시각보다 이르면 거부한다(인증 명세 §10). 운영 반영은 배포 workflow의 규칙 배포 단계다. 한 기기만 끊는 `sid` 로그아웃은 폐기 시각을 쓰지 않아 그 기기의 Firebase 토큰은 여전히 최대 1시간 남는다.
