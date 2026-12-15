@@ -80,8 +80,7 @@ eslint "{src,apps,libs,test}/**/*.ts" --fix
 pnpm build
 pnpm lint
 pnpm typecheck
-pnpm test:firestore-rules
-pnpm test:storage-rules
+pnpm test:rules
 pnpm test:e2e
 pnpm load:smoke
 pnpm load:readiness
@@ -102,16 +101,16 @@ build, test, formatter가 생성한 파일은 의도한 소스 변경과 분리�
 `main` 대상 PR·push마다 다음을 실행한다. 비밀값과 외부 서비스를 쓰지 않는다.
 
 - Biome lint 오류 0(프런트 3개 앱 `src`, `packages`) — 경고·포맷 부채는 범위 밖
-- API ESLint 오류 0(`pnpm --filter api exec eslint "{src,apps,libs,test}/**/*.ts" --quiet`) — 경고는 범위 밖(`API-LINT-BASELINE` ②)
+- API ESLint 오류 0(`pnpm --filter api exec eslint "{src,apps,libs,test}/**/*.ts" --quiet`) — 기다리지 않은 Promise(`no-floating-promises`)와 객체의 문자열 변환(`no-base-to-string`)은 오류다. 경고로 남은 것은 타입 부채 `no-unsafe-*`뿐이며 범위 밖이다(`API-LINT-BASELINE`)
 - 정의되지 않은 CSS 변수 0(`scripts/check-css-vars.mjs`)
 - `tsc --noEmit`: consumer·seller·driver·e2e·shared, API는 `tsconfig.build.json`
 - 단위 테스트: API jest·API 통합(`test:e2e`), seller vitest, driver vitest + node:test, consumer node:test, shared vitest
 - `scripts/**` spec(파일 단위 직렬)
-- Firestore·Storage Rules: `firebase emulators:exec`(`demo-greenhub`, 직렬)
+- Firestore·Storage Rules: `node scripts/test-rules.mjs`(`pnpm test:rules`와 같음. `demo-greenhub` 에뮬레이터, 직렬). 프록시가 있는 셸에서도 같은 명령으로 통과한다
 - `pnpm build`(가짜 공개 설정값으로 Next 빌드)
 - TruffleHog(검증된 비밀값만)
 
-필수 검사(branch protection) 지정은 GitHub 설정 변경이라 별도 승인 대상이다.
+필수 검사(branch protection) 지정은 GitHub 설정 변경이라 별도 승인 대상이다. 현재 `main` 필수 검사는 `ci-ok`(이 workflow의 모든 job을 묶음)와 `verify`(`deployment-safety.yml`) 둘이다(2026-12-06 `GET repos/booker-lab/greenhub/branches/main` 확인).
 
 ## 5.2 배포 후 점검
 

@@ -3,6 +3,7 @@ import { AuditService } from '../common/audit/audit.service';
 import { FirestoreService } from '../firestore/firestore.service';
 import type { PostDeliveryRefundDto } from '../orders/dto/post-delivery-refund.dto';
 import { PostDeliveryRefundService } from '../orders/post-delivery-refund.service';
+import { textField } from '../common/text-field';
 
 /**
  * 관리자 배송 후 환불(기한 없음) — 계획서 R5.
@@ -27,7 +28,7 @@ export class AdminPostDeliveryRefundService {
     const order = orderSnap.data() as Record<string, unknown>;
 
     const result = await this.refunds.refund({
-      storeId: String(order['storeId'] ?? ''),
+      storeId: textField(order['storeId']),
       orderId,
       actorRole: 'admin',
       actorId,

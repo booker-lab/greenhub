@@ -113,6 +113,6 @@ export class OrderNoticeDispatcher implements BeforeApplicationShutdown {
 
 function describeError(error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code;
-  if (code !== undefined && code !== null) return String(code);
+  if (typeof code === 'string' || typeof code === 'number') return String(code);
   return error instanceof Error ? error.name : 'unknown';
 }

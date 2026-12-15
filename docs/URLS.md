@@ -100,18 +100,23 @@ https://driver.greenlove.co.kr/api/auth/callback/kakao
 
 따라서 `dev.bat`의 consumer와 로컬 API를 동시에 기본 설정으로 실행하면 둘 다 3000을 사용하려 하므로 충돌할 수 있다.
 
-### 전체 스택을 동시에 띄울 때 권장 포트 계획
+### 전체 스택: `pnpm dev:local`
 
-다음은 충돌을 피하기 위한 **권장 계획**이며 현재 `dev.bat`가 자동 보장하는 계약은 아니다.
+API와 프런트 3개, Firebase 에뮬레이터를 한 번에 띄울 때는 `pnpm dev:local`(Windows는 `dev-local.bat`)을 쓴다. 포트는 `scripts/dev/local/launcher.mjs`의 `LOCAL_RUNTIME_CONTRACT`가 고정하고, 실행 전에 이 포트들이 비어 있는지 확인한다. 격리 조건과 종료 방법은 `scripts/dev/local/README.md`가 소유한다.
 
-| 대상 | 권장 포트 |
+| 대상 | `dev:local` 포트 |
 |---|---:|
 | API | 3000 |
 | consumer | 3001 |
-| seller | 3002 |
+| seller(관리자 `/admin` 포함) | 3002 |
 | driver | 3003 |
+| Auth 에뮬레이터 | 9099 |
+| Firestore 에뮬레이터 | 8080 |
+| Storage 에뮬레이터 | 9199 |
 
-전체 스택 개발용 launcher를 사용하려면 각 앱에 포트를 명시적으로 전달하는지 먼저 확인한다. `dev.bat`를 이 권장 계획과 맞추는 작업은 코드/로컬 tooling 변경이므로 별도 Task로 다룬다.
+Firebase 프로젝트는 로컬 전용 `greenhub-local`이고, API `CORS_ORIGIN`은 launcher가 위 로컬 origin으로 넣는다.
+
+`dev.bat`는 이 계약과 별개인 예전 프런트 실행 파일이며 seller 포트(3001)가 `dev:local`(3002)과 다르다. `dev.bat`를 그대로 둘지는 BACKLOG `LOCAL-DEV-FULLSTACK`에 사람 결정으로 남아 있다.
 
 ## 7. URL 변경 체크리스트
 
@@ -133,6 +138,7 @@ URL 또는 도메인을 실제로 바꾸는 Task에서는 최소 다음을 확�
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-06 | 6절 "권장 포트 계획"을 실제 전체 스택 실행 도구 `pnpm dev:local`의 고정 포트로 바꿈 |
 | 2026-08-23 | production URL과 provider snapshot을 분리하고, 현재 `dev.bat`/package/API 코드에 맞춰 로컬 포트 계약을 정합화 |
 | 2026-07-05 | Preview Auth URL 정책 관련 환경 확인 기록 |
 | 2026-04-06 | production 도메인 연결 기록 |

@@ -4,6 +4,8 @@
 // 실제 firebase-admin(ignoreUndefinedProperties 기본 false)처럼 set/update/create에 들어온
 // undefined 값(최상위·중첩 객체·배열 원소)을 필드 경로와 함께 거부한다.
 
+import { textField } from '../text-field';
+
 type RecordData = Record<string, any>;
 
 // 실제 SDK의 필드 경로 표기: 식별자 모양이 아닌 키(배열 인덱스 포함)는 백틱으로 감싼다.
@@ -79,7 +81,7 @@ export function createMemoryFirestore(initial: Record<string, RecordData> = {}) 
       if (value && typeof (value as { toMillis?: unknown }).toMillis === 'function') {
         return (value as { toMillis: () => number }).toMillis();
       }
-      return typeof value === 'number' ? value : String(value ?? '');
+      return typeof value === 'number' ? value : textField(value);
     };
     const query = {
       where(field: string, _op: string, value: unknown) {

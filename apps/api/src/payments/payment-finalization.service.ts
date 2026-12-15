@@ -29,6 +29,7 @@ import {
   releaseLegacyDailyCapacityInTransaction,
 } from './_lib/legacy-daily-capacity';
 import { customerOrderLabel } from '../notifications/customer-order-label';
+import { textField } from '../common/text-field';
 
 type PaymentData = Awaited<ReturnType<PortoneClient['getPayment']>>;
 const LATE_PAYMENT_REFUND_REASON = '결제 만료 후 회차 한도 마감';
@@ -113,7 +114,7 @@ export class PaymentFinalizationService {
     const order = orderSnap.data() as Record<string, unknown>;
     const failure = this.safeLookupFailure(error);
     await this.issueWriter.createOrMergeIssue({
-      storeId: String(order['storeId'] ?? ''),
+      storeId: textField(order['storeId']),
       orderId,
       paymentId: orderId,
       type: 'PAYMENT_LOOKUP_FAILED',
