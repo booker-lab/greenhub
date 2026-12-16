@@ -1,11 +1,14 @@
 import 'reflect-metadata';
-import type { INestApplication } from '@nestjs/common';
+import { request as httpRequest } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { ForbiddenException, type INestApplication, NotFoundException } from '@nestjs/common';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { ROLES_KEY } from '../common/decorators/roles.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { DeliveryPhotoUploaderGuard } from './delivery-photo-upload.guard';
 import { DeliveryPhotosController } from './delivery-photos.controller';
 import { DeliveryPhotosService } from './delivery-photos.service';
 
@@ -20,11 +23,14 @@ describe('회차 직배송 사진 컨트롤러 계약', () => {
     expect(guards).toContain(JwtAuthGuard);
   });
 
-  it('업로드에만 Driver 역할 가드를 걸고, 조회는 서비스의 주문별 권한 판정에 맡긴다', () => {
+  it('업로드에만 Driver 역할·담당 기사 가드를 걸고, 조회는 서비스의 주문별 권한 판정에 맡긴다', () => {
     const upload = DeliveryPhotosController.prototype.upload;
     const readUrl = DeliveryPhotosController.prototype.createReadUrl;
 
-    expect(Reflect.getMetadata(GUARDS_METADATA, upload)).toEqual([RolesGuard]);
+    expect(Reflect.getMetadata(GUARDS_METADATA, upload)).toEqual([
+      RolesGuard,
+      DeliveryPhotoUploaderGuard,
+    ]);
     expect(Reflect.getMetadata(ROLES_KEY, upload)).toEqual(['driver']);
     expect(Reflect.getMetadata(GUARDS_METADATA, readUrl)).toBeUndefined();
     expect(Reflect.getMetadata(ROLES_KEY, readUrl)).toBeUndefined();
@@ -34,11 +40,14 @@ describe('회차 직배송 사진 컨트롤러 계약', () => {
 describe('회차 직배송 사진 업로드 HTTP 경계', () => {
   let app: INestApplication;
   const deliveryPhotos = {
+    assertCanUpload: jest.fn(),
     uploadAndComplete: jest.fn(),
     createReadUrl: jest.fn(),
   };
+  const openUploads: Array<() => void> = [];
 
   beforeEach(async () => {
+    deliveryPhotos.assertCanUpload.mockResolvedValue(undefined);
     deliveryPhotos.uploadAndComplete.mockResolvedValue({
       orderId: 'order-1',
       photoId: 'photo-1',
@@ -46,7 +55,11 @@ describe('회차 직배송 사진 업로드 HTTP 경계', () => {
     });
     const module = await Test.createTestingModule({
       controllers: [DeliveryPhotosController],
-      providers: [{ provide: DeliveryPhotosService, useValue: deliveryPhotos }, RolesGuard],
+      providers: [
+        { provide: DeliveryPhotosService, useValue: deliveryPhotos },
+        RolesGuard,
+        DeliveryPhotoUploaderGuard,
+      ],
     })
       .overrideGuard(JwtAuthGuard)
       .useValue({ canActivate: () => true })
@@ -64,10 +77,11 @@ describe('회차 직배송 사진 업로드 HTTP 경계', () => {
         next();
       },
     );
-    await app.init();
+    await app.listen(0, '127.0.0.1');
   });
 
   afterEach(async () => {
+    for (const abort of openUploads.splice(0)) abort();
     await app.close();
     jest.clearAllMocks();
   });
@@ -75,6 +89,85 @@ describe('회차 직배송 사진 업로드 HTTP 경계', () => {
   function upload(role: string) {
     return request(app.getHttpServer()).post(UPLOAD_PATH).set('x-test-role', role);
   }
+
+  /**
+   * 사진 파트를 4MB로 알리고 앞 64KB만 보낸 채 연결을 열어 둔다.
+   * multer가 본문을 읽기 시작했다면 나머지를 기다리느라 응답하지 못한다.
+   */
+  function startPartialUpload(role: string) {
+    const boundary = 'delivery-photo-boundary';
+    const head = Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="photo"; filename="a.jpg"\r\n` +
+        'Content-Type: image/jpeg\r\n\r\n',
+    );
+    const tail = Buffer.from(`\r\n--${boundary}--\r\n`);
+    const { port } = app.getHttpServer().address() as AddressInfo;
+    const req = httpRequest({
+      host: '127.0.0.1',
+      port,
+      method: 'POST',
+      path: UPLOAD_PATH,
+      headers: {
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+        'content-length': String(head.length + 4 * 1024 * 1024 + tail.length),
+        'x-test-role': role,
+      },
+    });
+    req.on('error', () => undefined);
+    let timer: NodeJS.Timeout | undefined;
+    const response = new Promise<{ status: number; body: Record<string, unknown> }>(
+      (resolve, reject) => {
+        timer = setTimeout(
+          () => reject(new Error('본문을 다 보내기 전에는 응답이 오지 않았습니다.')),
+          1500,
+        );
+        req.on('response', (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (chunk: Buffer) => chunks.push(chunk));
+          res.on('end', () => {
+            clearTimeout(timer);
+            const text = Buffer.concat(chunks).toString('utf8');
+            resolve({ status: res.statusCode ?? 0, body: text ? JSON.parse(text) : {} });
+          });
+        });
+      },
+    );
+    response.catch(() => undefined);
+    req.write(head);
+    req.write(Buffer.alloc(64 * 1024, 0xff));
+    openUploads.push(() => {
+      clearTimeout(timer);
+      req.destroy();
+    });
+    return response;
+  }
+
+  const earlyRejections: Array<[string, Error, number]> = [
+    [
+      '담당 기사가 아닌 주문',
+      new ForbiddenException('담당 기사만 배송 사진을 처리할 수 있습니다.'),
+      403,
+    ],
+    ['없는 주문', new NotFoundException('주문을 찾을 수 없습니다.'), 404],
+  ];
+
+  it.each(earlyRejections)(
+    '%s에는 multipart 본문을 받기 전에 같은 오류로 거절한다(#907 후속)',
+    async (_case, error, status) => {
+      deliveryPhotos.assertCanUpload.mockRejectedValue(error);
+
+      const early = await startPartialUpload('driver');
+
+      expect(early.status).toBe(status);
+      expect(early.body).toMatchObject({ statusCode: status, message: error.message });
+      expect(deliveryPhotos.assertCanUpload).toHaveBeenCalledWith({
+        storeId: 'store-1',
+        orderId: 'order-1',
+        requesterId: 'driver-1',
+      });
+      expect(deliveryPhotos.uploadAndComplete).not.toHaveBeenCalled();
+    },
+  );
 
   it('Driver의 사진 1장과 멱등 키 업로드는 서비스로 전달된다', async () => {
     const response = await upload('driver')
@@ -91,6 +184,10 @@ describe('회차 직배송 사진 업로드 HTTP 경계', () => {
         idempotencyKey: IDEMPOTENCY_KEY,
         contentType: 'image/jpeg',
       }),
+    );
+    // 본문을 받기 전 담당 기사 확인이 먼저, 업로드 처리는 그 뒤다.
+    expect(deliveryPhotos.assertCanUpload.mock.invocationCallOrder[0]).toBeLessThan(
+      deliveryPhotos.uploadAndComplete.mock.invocationCallOrder[0],
     );
   });
 

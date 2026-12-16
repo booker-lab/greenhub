@@ -306,7 +306,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 - [ ] (2026-10-09: `sync-preview`의 자동 디스패치를 끄고 수동 실행만 남김) 일반 E2E `e2e.yml`은 저장소 수준 `vars.ROUND_DIRECT_E2E_*`를 읽지만 값이 `round-direct-e2e` 환경에만 있어 대상 확인 단계에서 매번 실패한다(최근 100회 성공 없음). legacy 판매 재도입 전에 설정 출처를 고치고 legacy 흐름을 새 코드로 검증한다.
 
 ### SELLER-PRODUCT-E2E-REMOTE-FIREBASE
-- [ ] 2026-11-10 `ae4f6593` 원격 회차 E2E(run `42836237176`)에서 `seller-product-lifecycle`(#832·#839)이 chromium·mobile 모두 실패했다. 등록 API는 성공했지만 목록에서 카드를 찾지 못했다. 원인: 판매자 상품 목록은 브라우저가 Firestore `products`를 직접 구독하는데(`apps/seller/src/hooks/useStoreProducts.ts`), Vercel 판매자 프로젝트의 `NEXT_PUBLIC_FIREBASE_*`가 production·preview·development 공용 한 항목이라 브랜치 없는 exact Preview도 운영 Firebase를 본다. E2E는 staging API로 `greenhub-round-direct-e2e`에 저장한다. 로컬 러너는 앱을 E2E Firebase 설정으로 직접 빌드해 통과했다. 그래서 회차 E2E 실행 목록에서 다시 뺐다(66→64건). 테스트 파일은 남아 있다. 원격에서 돌리려면 판매자 Preview(브랜치 미지정)의 Firebase 설정을 E2E 프로젝트로 나누거나(외부 설정 변경, 승인 필요, 모든 판매자 Preview에 영향) 상품 목록을 API로 읽게 바꾼다. 둘 중 하나를 정한 뒤 다시 넣는다.
+- [ ] 2026-11-10 `ae4f6593` 원격 회차 E2E(run `42836237176`)에서 `seller-product-lifecycle`(#832·#839)이 chromium·mobile 모두 실패했다. 등록 API는 성공했지만 목록에서 카드를 찾지 못했다. 원인: 판매자 상품 목록은 브라우저가 Firestore `products`를 직접 구독하는데(`apps/seller/src/hooks/useStoreProducts.ts`), Vercel 판매자 프로젝트의 `NEXT_PUBLIC_FIREBASE_*`가 production·preview·development 공용 한 항목이라 브랜치 없는 exact Preview도 운영 Firebase를 본다. E2E는 staging API로 `greenhub-round-direct-e2e`에 저장한다. 로컬 러너는 앱을 E2E Firebase 설정으로 직접 빌드해 통과했다. 그래서 회차 E2E 실행 목록에서 다시 뺐다(66→64건). 테스트 파일은 남아 있다. 원격에서 돌리려면 판매자 Preview(브랜치 미지정)의 Firebase 설정을 E2E 프로젝트로 나누거나(외부 설정 변경, 승인 필요, 모든 판매자 Preview에 영향) 상품 목록을 API로 읽게 바꾼다. 둘 중 하나를 정한 뒤 다시 넣는다. 2026-12-06 `3ae64739`: `pnpm dev:local` 스택(실제 API + 에뮬레이터, 시드한 로컬 셀러)에서 이 spec이 chromium 통과했다(등록 → 목록 → 가격 수정 → 삭제). 실행 절차는 `apps/e2e/README.md` "셀러 상품 실제 저장 spec"이고, 빠져 있던 시드 단계를 채웠다. 원격에서 돌지 못하는 사정은 그대로다.
 
 ### E2E-FIREBASE-INDEX-SYNC
 - [ ] 2026-12-05 `f95afaf2` 원격 회차 E2E(run `47541914655`)가 66건 중 10건 실패했다. 실패는 로그인 없는 공개 회차 화면 5건 × chromium·mobile이다. 원인 판단(스테이징 로그 미확인, 정황 근거): #946이 공개 회차 조회에 `saleRounds (storeId, status, schedule.orderOpenAt DESC)` 복합 인덱스를 요구하게 됐는데, E2E Firebase 프로젝트 `greenhub-round-direct-e2e`에는 인덱스를 올리는 경로가 없다. `production-deploy.yml`은 운영 `green-e4fe3`에만 올리고 다른 프로젝트면 멈춘다. 지난 회차 조회가 판매 중 회차 조회와 `Promise.all`로 묶여 있어, 실패하면 홈의 판매 중 회차까지 빠진다.
@@ -551,7 +551,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
     - 정리 작업의 자동 재시도는 5회(`AUTO_REFUND_RETRY_LIMIT`)에서 멈춘다.
     - finalization 실패를 `PAYMENT_LOOKUP_FAILED`로 기록하지 않는다.
     - 취소 주문 환불은 첫 요청부터 PortOne을 먼저 읽는다(배송 후 `REFUND_FAILED` 주문 포함).
-  - #901 후속(미확인): Vercel 외부 발신이 IPv6 /64를 공유하면, 서버가 중계하는 경로(kakao-login·만료 토큰 `/auth/session`)의 IP 버킷이 한데 묶인다.
+  - #901 후속: Vercel 외부 발신이 IPv6 /64를 공유하면, 서버가 중계하는 경로(kakao-login·만료 토큰 `/auth/session`)의 IP 버킷이 한데 묶인다. **2026-12-06 확인: 지금 운영에는 해당 없음.** 운영 API `api-production-13e7.up.railway.app`은 AAAA 레코드가 없어(A `153.52.255.47`만, Vercel Sandbox icn1에서 `dns.resolve` AAAA `ENODATA`) 앱 서버는 IPv4로만 붙는다. 반면 Cloud Run `greenhub-api-…run.app`은 AAAA가 있어, Cloud Run 전환(runbook R11) 전에 다시 본다(runbook R11 0번 확인).
   - AUTHZ-3·PERF-1~3:
     - ~~익명 경로가 상한 없이 전체를 읽는다(공개 상품, 매장의 지난 회차 전부, 상품 후기 전부).~~ **2026-12-05 해결(사용자 결정 "추천안대로")**: 지난 회차는 최신 30개까지(`PUBLIC_PAST_ROUND_READ_LIMIT`), 상품 후기는 최신순 150개까지(`PUBLIC_REVIEW_READ_LIMIT`) 읽고 색인 2개를 더했다. 공개 상품 목록은 화면·sitemap이 전부를 써서 상한 대신 30초 응답 캐시로 바꿨다(`docs/specs/api/products.md` 공개 목록 응답 캐시).
     - ~~공개 쓰기(상품 요청)에 정기 파기가 없다.~~ **2026-12-06 해결**: 매일 03:00 보관 기한 정기 파기(`RetentionService.runScheduledPurge`)가 생성 180일 지난 `productRequests`를 450건씩 최대 20번 지운다(`PRODUCT_REQUEST_RETENTION_DAYS`). 판매자 화면은 최신 200개만 보이고 계절 상품이라 반년 지난 제안은 쓰지 않는다는 판단. 단일 필드 범위 조회라 새 복합 색인은 없다.
@@ -560,7 +560,11 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
   - ~~CI-3~~: 비밀값을 쓰는 job은 재실행하면 실행자 검사(gate)를 건너뛴다. **2026-12-05 해결(#939)**: 실행자 정책이 있는 workflow의 비밀값 job 18개에 job 수준 `if`(actor·triggering_actor)를 걸고 `scripts/secret-job-gate.spec.mjs`로 지킨다.
   - CI-5·6·7:
     - ~~동결 검사가 PR이 바꾼 `freeze-guard.mjs`를 실행한다.~~ **2026-12-06 해결(CI-5)**: `ci.yml` 동결 단계가 base SHA를 worktree로 꺼내 그 쪽 `freeze-guard.mjs`(와 `ignore-build.mjs`)를 실행한다(`freeze-guard.spec.mjs`의 workflow 확인).
-    - ops·조회 전용 점검에 운영 Admin 키를 쓴다.
+    - ops·조회 전용 점검에 운영 Admin 키를 쓴다. **2026-12-06 조사(CI-6), 보류: 에이전트만으로는 못 하고 위험이 낮다.**
+      - 쓰는 곳: `ops-*.yml` 5개(운영 Firestore 쓰기, `ops-lock-account`만 Firebase Auth도)와 `prod-config-check.yml`의 인덱스 비교(조회만)가 배포용 `FIREBASE_DEPLOY_SERVICE_ACCOUNT_JSON`을 쓴다.
+      - 지금 막는 것: 모두 `workflow_dispatch` 전용이고 저장소 owner·`main`만 실행하며, production Environment Required reviewers 승인을 거친다. 그래서 키를 쓰려면 사람 승인이 필요하다.
+      - 나누려면(사용자 GCP·GitHub 작업): 조회 전용 계정(인덱스 조회 권한만)과 ops 계정(`roles/datastore.user`, lock-account용 `roles/firebaseauth.admin`)을 만들고, 키 파일 대신 Cloud Run 배포처럼 Workload Identity Federation으로 쓴다. ops workflow는 실제 운영 작업 없이는 시험할 수 없어 바꾼 뒤 첫 실행이 곧 검증이다.
+      - 다시 볼 때: Cloud Run 전환(runbook R11) 때 WIF를 정리하면서, 또는 ops workflow를 쓰는 사람이 늘 때.
     - ~~Dockerfile syntax 태그와 `packageManager` 해시가 고정돼 있지 않다.~~ **2026-12-06 해결(CI-7)**: `# syntax=docker/dockerfile:1.29@sha256:572ceb…`(당시 `:1`과 같은 다이제스트)로, `packageManager`는 `pnpm@10.32.1+sha512.…`(npm 레지스트리 integrity)로 고정했다. corepack이 맞는 해시는 받고 틀린 해시는 `Mismatch hashes`로 거부하는 것을 확인했다.
   - ~~RULES-2: legacy 거점 사진이 만료 없는 토큰 URL로 유통된다.~~ **2026-12-06 해결(API 응답 쪽)**: 주문 조회가 저장된 `deliveryPhotoUrl`을 목록·상세 어디에도 싣지 않고, 손님·관리자 상세의 `DELIVERED`·`REVIEWED` 거점 주문에만 그 경로의 15분 서명 URL을 싣는다(주문 명세 §9). 남은 것: 이미 내보낸 토큰 URL은 Storage 객체의 다운로드 토큰 메타데이터를 지워야 무효가 된다(운영 Storage 변경, 거점 흐름은 지금 쓰지 않아 대상이 적을 것으로 봄). 기사 앱 업로드 방식(SDK + `getDownloadURL`)은 거점 흐름 재검증 때 서버 업로드로 바꾼다.
   - ~~RULES-5~~: 규칙이 `sessionsRevokedAt`을 보지 않는다(로그아웃 뒤 최대 1시간). **2026-12-06 해결(사용자 지시 "3번 진행해줘")**: Firestore·Storage 규칙의 `activeCurrentUser()`가 토큰 `auth_time`이 폐기 시각보다 이르면 거부한다(인증 명세 §10). 운영 반영은 배포 workflow의 규칙 배포 단계다. 한 기기만 끊는 `sid` 로그아웃은 폐기 시각을 쓰지 않아 그 기기의 Firebase 토큰은 여전히 최대 1시간 남는다.
@@ -568,7 +572,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
   - ~~FE-5(추정)~~: 판매자 초대 가입 폼이 `form-action 'self'`에 막힐 수 있다. **2026-12-06 재현 안 됨**: 운영 `/invite/<형식만 맞는 토큰>`에서 "카카오로 가입하기"를 누르면 서버 액션이 `x-action-redirect`로 카카오 주소를 돌려주고 브라우저가 일반 이동(GET)으로 연다. 폼 제출 이동이 아니라 `form-action`이 적용되지 않는다(위반 보고 0건). JS 없이 제출하면 Next가 서버 액션을 거절하지만(`origin` 불일치) CSP와 무관하다.
   - ~~FE-6~~: PortOne 결과를 `'code' in response`로 판정했다. SDK 타입(`@portone/browser-sdk` 0.1.14 `PaymentResponse`)은 `code?: string | undefined`라, 성공 응답에 값 없는 `code` 키가 있으면 실패로 판정됐다. CDN 스크립트를 받을 수 없어 실제 성공 응답 모양은 확인하지 못했다. **2026-12-06 해결(사용자 지시 "1번부터 진행해줘")**: 값으로 판정하는 `isPaymentWindowFailure()`(`apps/consumer/src/lib/payment-failure-message.ts`, `code`가 `undefined`·`null`이면 성공)로 다섯 곳(주문서·회차 결제 hook·주문 상세 이어서 결제·재배송비 결제)을 바꿨다. 리다이렉트 복귀 쿼리 판정(`code` 파라미터가 있으면 실패)은 그대로 둔다.
   - ~~#908 후속~~: API의 deprecated `GET /stores/:storeId/orders?phone=`을 제거한다. **2026-12-06 제거**: 이제 `?phone=`은 알 수 없는 쿼리로 400이다(전화 검색은 `POST …/orders/phone-search`만).
-  - #907 후속: 배송 사진 업로드도 본문 전에 소유를 확인한다(기사 전용이라 노출은 작음).
+  - ~~#907 후속~~: 배송 사진 업로드도 본문 전에 소유를 확인한다(기사 전용이라 노출은 작음). **2026-12-06 해결(사용자 지시 "진행해")**: `DeliveryPhotoUploaderGuard`가 multipart 파싱 전에 주문·매장·담당 기사를 확인한다(주문 명세 §9). 후기 사진의 동시 처리 상한은 붙이지 않았다. 승인 기사 계정만 닿는 경로이고, 담당 주문이 있어야 본문까지 가기 때문이다.
 
 ---
 
