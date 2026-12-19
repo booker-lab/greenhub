@@ -121,6 +121,7 @@ export const PUBLIC_PRODUCT_EXTRA_FIELDS = [
   'guaranteed',
   'aliases',
   'notice',
+  'pickCriteria',
 ] as const;
 
 export function pickPublicProductExtras(p: Record<string, unknown>): Record<string, unknown> {

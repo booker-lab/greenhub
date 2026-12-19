@@ -582,6 +582,72 @@ describe('SaleRoundsService', () => {
     });
   });
 
+  describe('이번 회차 한마디(roundNote)', () => {
+    const noteInput = (roundNote?: string) => ({
+      name: '한마디 회차',
+      schedule: makeRound().schedule,
+      deliveryRegion: makeRound().deliveryRegion,
+      limits: makeRound().limits,
+      items: [
+        { productId: 'product-1', roundPrice: 12000, saleLimitQuantity: 2, displayOrder: 0, roundNote },
+      ],
+    });
+    const product = { 'products/product-1': { storeId: 'store-1', name: '공개 상품', images: [] } };
+
+    it('앞뒤 공백을 걷어 저장하고 응답에도 담는다', async () => {
+      const { service, records } = makeService(product);
+
+      const created = await (service as any).createRound(
+        'store-1',
+        'seller-1',
+        'seller',
+        noteInput('  설 앞이라 진분홍을 넉넉히 준비했어요.  '),
+      );
+
+      expect(created.items[0].roundNote).toBe('설 앞이라 진분홍을 넉넉히 준비했어요.');
+      expect(records.get(`saleRoundItems/${created.items[0].id}`)!.roundNote).toBe(
+        '설 앞이라 진분홍을 넉넉히 준비했어요.',
+      );
+    });
+
+    it.each([
+      ['보내지 않은', undefined],
+      ['빈', ''],
+      ['공백만 있는', '   '],
+    ])('%s 한마디는 키를 만들지 않는다(Firestore undefined 거부 포함)', async (_label, roundNote) => {
+      const { service, records } = makeService(product);
+
+      const created = await (service as any).createRound(
+        'store-1',
+        'seller-1',
+        'seller',
+        noteInput(roundNote),
+      );
+
+      const stored = records.get(`saleRoundItems/${created.items[0].id}`)!;
+      expect(Object.prototype.hasOwnProperty.call(stored, 'roundNote')).toBe(false);
+    });
+
+    it('회차 복사는 지난 회차 한마디를 옮기지 않는다', async () => {
+      const { service } = makeService(
+        {
+          ...product,
+          'saleRoundItems/item-1': makeItem({ roundNote: '지난 회차 한마디' }),
+        },
+        makeRound({ status: 'OPEN' }),
+      );
+
+      const copied = await (service as any).copyRound('store-1', 'seller-1', 'seller', {
+        name: '복사 회차',
+        sourceRoundId: 'round-1',
+        schedule: makeRound().schedule,
+      });
+
+      expect(copied.items).toHaveLength(1);
+      expect(copied.items[0].roundNote).toBeUndefined();
+    });
+  });
+
   describe('사진 없는 상품의 회차 항목 이미지 스냅샷', () => {
     const roundInput = (productIds: string[]) => ({
       name: '사진 없는 상품 회차',
