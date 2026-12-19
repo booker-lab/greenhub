@@ -142,8 +142,7 @@ pnpm --filter driver test
 pnpm --filter consumer test
 pnpm --filter @greenhub/shared typecheck
 pnpm --filter @greenhub/shared test
-pnpm test:firestore-rules
-pnpm test:storage-rules
+pnpm test:rules
 node --test --test-concurrency=1 'scripts/**/*.spec.mjs' 'scripts/**/*.test.mjs'
 node --test 'apps/e2e/tests/_helpers/*.test.mjs'
 pnpm test:e2e

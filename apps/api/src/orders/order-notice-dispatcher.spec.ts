@@ -61,12 +61,12 @@ describe('OrderNoticeDispatcher — 상태 전이 고객 알림을 응답 뒤에
     const order: string[] = [];
     const first = deferred();
 
-    dispatcher.dispatch('order-1', 'PREPARING→DELIVERING', async () => {
+    void dispatcher.dispatch('order-1', 'PREPARING→DELIVERING', async () => {
       order.push('배송 시작 시작');
       await first.promise;
       order.push('배송 시작 끝');
     });
-    dispatcher.dispatch('order-1', 'DELIVERING→DELIVERED', async () => {
+    void dispatcher.dispatch('order-1', 'DELIVERING→DELIVERED', async () => {
       order.push('배송 완료');
     });
     await flush();
@@ -82,8 +82,8 @@ describe('OrderNoticeDispatcher — 상태 전이 고객 알림을 응답 뒤에
     const blocked = deferred();
     const other = jest.fn().mockResolvedValue(undefined);
 
-    dispatcher.dispatch('order-1', 'PREPARING→DELIVERING', () => blocked.promise);
-    dispatcher.dispatch('order-2', 'PREPARING→DELIVERING', other);
+    void dispatcher.dispatch('order-1', 'PREPARING→DELIVERING', () => blocked.promise);
+    void dispatcher.dispatch('order-2', 'PREPARING→DELIVERING', other);
     await flush();
     expect(other).toHaveBeenCalledTimes(1);
 
@@ -99,7 +99,7 @@ describe('OrderNoticeDispatcher — 상태 전이 고객 알림을 응답 뒤에
       .mockRejectedValueOnce(Object.assign(new Error('일시 오류'), { code: 14 }))
       .mockResolvedValueOnce(undefined);
 
-    dispatcher.dispatch('order-1', 'DELIVERING→DELIVERED', task);
+    void dispatcher.dispatch('order-1', 'DELIVERING→DELIVERED', task);
     await dispatcher.drain();
 
     expect(task).toHaveBeenCalledTimes(2);
@@ -116,8 +116,8 @@ describe('OrderNoticeDispatcher — 상태 전이 고객 알림을 응답 뒤에
     const failing = jest.fn().mockRejectedValue(new TypeError('연결 끊김'));
     const next = jest.fn().mockResolvedValue(undefined);
 
-    dispatcher.dispatch('order-1', 'PREPARING→DELIVERY_HELD', failing);
-    dispatcher.dispatch('order-1', 'DELIVERY_HELD→PREPARING', next);
+    void dispatcher.dispatch('order-1', 'PREPARING→DELIVERY_HELD', failing);
+    void dispatcher.dispatch('order-1', 'DELIVERY_HELD→PREPARING', next);
     await dispatcher.drain();
 
     expect(failing).toHaveBeenCalledTimes(ORDER_NOTICE_RETRY_DELAYS_MS.length + 1);
@@ -139,7 +139,7 @@ describe('OrderNoticeDispatcher — 상태 전이 고객 알림을 응답 뒤에
     const opsAlerts = { enabled: false, send: jest.fn() };
     const dispatcher = new RecordingDispatcher(opsAlerts as never);
 
-    dispatcher.dispatch('order-1', 'PREPARING→DELIVERING', () =>
+    void dispatcher.dispatch('order-1', 'PREPARING→DELIVERING', () =>
       Promise.reject(new Error('실패')),
     );
     await dispatcher.drain();
@@ -152,7 +152,7 @@ describe('OrderNoticeDispatcher — 상태 전이 고객 알림을 응답 뒤에
     const dispatcher = new RecordingDispatcher();
     const gate = deferred();
     const task = jest.fn(() => gate.promise);
-    dispatcher.dispatch('order-1', 'PREPARING→DELIVERING', task);
+    void dispatcher.dispatch('order-1', 'PREPARING→DELIVERING', task);
 
     let finished = false;
     const shutdown = dispatcher.beforeApplicationShutdown().then(() => (finished = true));
@@ -195,7 +195,7 @@ describe('OrderNoticeDispatcher — 상태 전이 고객 알림을 응답 뒤에
   it('종료 대기 시간을 넘기면 남은 건수를 오류로 남기고 종료를 막지 않는다', async () => {
     jest.useFakeTimers();
     const dispatcher = new RecordingDispatcher();
-    dispatcher.dispatch('order-1', 'PREPARING→DELIVERING', () => new Promise<void>(() => {}));
+    void dispatcher.dispatch('order-1', 'PREPARING→DELIVERING', () => new Promise<void>(() => {}));
 
     const shutdown = dispatcher.beforeApplicationShutdown();
     await jest.advanceTimersByTimeAsync(ORDER_NOTICE_SHUTDOWN_WAIT_MS);

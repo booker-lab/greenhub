@@ -12,6 +12,8 @@ import { FirestoreService } from './firestore.service';
 import { stripJpegMetadata } from './jpeg-metadata';
 
 const DELIVERY_PHOTO_URL_TTL_MS = 15 * 60 * 1000;
+/** 거점(legacy) 배송 사진 객체 경로. storage.rules·`orders/delivery-photo-url.ts`와 같은 모양이다. */
+const LEGACY_DELIVERY_PHOTO_PATH = /^deliveryPhotos\/[A-Za-z0-9_-]{1,128}_[0-9]+\.jpg$/;
 const DELIVERY_PHOTO_MAX_BYTES = 5 * 1024 * 1024;
 const SAFE_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 const REVIEW_PHOTO_URL_TTL_MS = 60 * 60 * 1000;
@@ -116,6 +118,23 @@ export class StorageService {
       });
 
     return { url, expiresAt: expiresAt.toISOString() };
+  }
+
+  /**
+   * 거점(legacy) 배송 사진의 서명 URL. 기사 앱이 Firebase SDK로 올린 사진은 만료 없는 다운로드 토큰 URL이
+   * 주문에 저장돼 있어, 응답에는 그 URL 대신 이 서명 URL(15분)을 싣는다. 경로가 거점 사진 모양이 아니면
+   * 만들지 않는다. 주문 읽기 권한은 부르는 쪽(주문 조회)이 이미 확인한다.
+   */
+  async createLegacyDeliveryPhotoReadUrl(path: string, now: Date = new Date()): Promise<string> {
+    if (!LEGACY_DELIVERY_PHOTO_PATH.test(path)) {
+      throw new BadRequestException('거점 배송 사진 경로 형식이 올바르지 않습니다.');
+    }
+    const [url] = await this.bucket.file(path).getSignedUrl({
+      version: 'v4',
+      action: 'read',
+      expires: new Date(now.getTime() + DELIVERY_PHOTO_URL_TTL_MS),
+    });
+    return url;
   }
 
   async reconcileDeliveryPhoto(input: {

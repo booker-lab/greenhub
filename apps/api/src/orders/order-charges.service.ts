@@ -15,6 +15,7 @@ import {
   isChargeForCurrentHold,
   isCurrentRedeliveryPaymentRequired,
 } from './redelivery-resume-gate';
+import { textField } from '../common/text-field';
 
 @Injectable()
 export class OrderChargesService {
@@ -56,7 +57,7 @@ export class OrderChargesService {
       ) {
         throw new ConflictException('고객 사유 배송 보류 주문만 재배송비를 만들 수 있습니다.');
       }
-      const heldAt = String(hold['heldAt'] ?? '');
+      const heldAt = textField(hold['heldAt']);
       if (heldAt.trim().length === 0) {
         throw new ConflictException('현재 배송 보류의 식별자를 확인할 수 없습니다.');
       }

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { FirestoreService } from '../firestore/firestore.service';
 import { OpsAlertService } from '../ops-alerts/ops-alert.service';
+import { textField } from '../common/text-field';
 
 export type OperationIssueRecord = Record<string, unknown> & {
   id: string;
@@ -122,7 +123,7 @@ export class OperationIssueWriterService {
       title: `운영 확인: ${title}`,
       lines: [
         ...(message ? [message] : []),
-        `유형 ${String(issue['type'] ?? '-')}`,
+        `유형 ${textField(issue['type'], '-')}`,
         '판매자 앱 > 홈 "운영 확인"에서 보고 주문 화면에서 처리하세요.',
       ],
       dedupeKey: `issue:${issue.id}`,

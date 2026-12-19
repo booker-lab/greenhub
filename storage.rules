@@ -63,25 +63,19 @@ service firebase.storage {
         fileName.split('_')[1].matches('[0-9]+');
     }
 
+    // 판매자 앱은 상품 사진·배너·로고를 브라우저에서 JPEG로 다시 인코딩해 image/jpeg로만 올린다
+    // (apps/seller/src/app/products/_components/image-reencode.ts). 규칙도 같은 형식만 받는다.
+    // 이미 올라간 다른 형식 객체는 읽기·삭제는 그대로이고, 새로 올리거나 형식을 바꾸는 쓰기만 막는다.
     function isProductImage() {
       return request.resource != null &&
         request.resource.size <= 5 * 1024 * 1024 &&
-        request.resource.contentType in [
-          'image/jpeg',
-          'image/png',
-          'image/webp',
-          'image/gif'
-        ];
+        request.resource.contentType == 'image/jpeg';
     }
 
     function isLogoImage() {
       return request.resource != null &&
         request.resource.size <= 2 * 1024 * 1024 &&
-        request.resource.contentType in [
-          'image/jpeg',
-          'image/png',
-          'image/webp'
-        ];
+        request.resource.contentType == 'image/jpeg';
     }
 
     function legacyOrderId(fileName) {

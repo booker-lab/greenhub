@@ -17,6 +17,7 @@
     "typecheck": "pnpm -r typecheck",
     "test:firestore-rules": "node --test tests/firestore/firestore-rules.test.mjs",
     "test:storage-rules": "node --test tests/storage/storage-rules.test.mjs",
+    "test:rules": "node scripts/test-rules.mjs",
     "load:smoke": "k6 run tests/load/scenarios/smoke.js",
     "load:consumer": "k6 run tests/load/scenarios/consumer-read.js",
     "load:checkout": "k6 run tests/load/scenarios/checkout.js",
@@ -49,7 +50,7 @@
     "firebase": "^12.11.0",
     "typescript": "^5.5.0"
   },
-  "packageManager": "pnpm@10.32.1",
+  "packageManager": "pnpm@10.32.1+sha512.a706938f0e89ac1456b6563eab4edf1d1faf3368d1191fc5c59790e96dc918e4456ab2e67d613de1043d2e8c81f87303e6b40d4ffeca9df15ef1ad567348f2be",
   "engines": {
     "node": ">=22",
     "pnpm": ">=10"

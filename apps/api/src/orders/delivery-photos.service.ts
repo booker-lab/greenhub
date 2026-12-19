@@ -96,6 +96,24 @@ export class DeliveryPhotosService {
     private readonly issueWriter: OperationIssueWriterService,
   ) {}
 
+  /**
+   * 사진 본문(multipart)을 받기 전에 부르는 빠른 확인(DeliveryPhotoUploaderGuard).
+   * 형식이 틀린 ID·없는 주문·다른 매장 주문·담당 기사가 아닌 요청을 먼저 거절해, 올릴 수 없는 요청의
+   * 사진 바이트를 메모리에 받지 않는다. 멱등 키는 본문에 있어 아직 모르므로 상태·보류·재시도 판정과
+   * 최종 판정은 uploadAndComplete가 다시 한다. 두 경로(첫 업로드·완료 뒤 재시도) 모두 담당 기사만
+   * 통과하므로 여기서 막는 요청은 서비스에서도 통과하지 못한다.
+   */
+  async assertCanUpload(
+    input: Pick<UploadDeliveryPhotoInput, 'storeId' | 'orderId' | 'requesterId'>,
+  ) {
+    this.assertSafeId(input.storeId, 'storeId');
+    this.assertSafeId(input.orderId, 'orderId');
+    const order = await this.readOrder(input);
+    if (order['driverId'] !== input.requesterId) {
+      throwDriverOrderAuthorityDenied('담당 기사만 배송 사진을 처리할 수 있습니다.');
+    }
+  }
+
   async uploadAndComplete(input: UploadDeliveryPhotoInput) {
     this.assertSafeId(input.storeId, 'storeId');
     this.assertSafeId(input.orderId, 'orderId');

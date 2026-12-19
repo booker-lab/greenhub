@@ -97,7 +97,7 @@ describe('Firestore 모듈 계약', () => {
       FirestoreModule,
       MODULE_METADATA.PROVIDERS,
     ).find((provider) => provider.provide === 'FIREBASE_APP') as {
-      useFactory: (config: { get: (key: string) => string | undefined }) => Promise<unknown>;
+      useFactory: (config: { get: (key: string) => string | undefined }) => unknown;
     };
 
     let error: unknown;

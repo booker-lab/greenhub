@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto';
-import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { DeliveryPhotosService } from './delivery-photos.service';
 
 type Data = Record<string, any>;
@@ -717,4 +722,57 @@ describe('촬영 뒤 새 보류가 생긴 재배송의 예전 사진(expectedHol
       expect(context.storage.uploadDeliveryPhoto).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('본문을 받기 전 담당 기사 확인(assertCanUpload, #907 후속)', () => {
+  const assignedOrder = {
+    id: 'order-safe',
+    storeId: 'store-safe',
+    driverId: 'driver-safe',
+    schemaVersion: 2,
+    roundId: 'round-safe',
+    deliveryMethod: 'direct',
+    status: 'DELIVERING',
+  };
+  const target = { storeId: 'store-safe', orderId: 'order-safe', requesterId: 'driver-safe' };
+
+  it('담당 기사의 요청은 통과하고 Storage·주문을 바꾸지 않는다', async () => {
+    const fixture = makeService(assignedOrder);
+
+    await expect(fixture.service.assertCanUpload(target)).resolves.toBeUndefined();
+    expect(fixture.storage.uploadDeliveryPhoto).not.toHaveBeenCalled();
+    expect(fixture.transaction.update).not.toHaveBeenCalled();
+  });
+
+  it('담당 기사가 아니거나 배정이 없는 주문은 서비스와 같은 403으로 거절한다', async () => {
+    await expect(
+      makeService(assignedOrder).service.assertCanUpload({
+        ...target,
+        requesterId: 'other-driver',
+      }),
+    ).rejects.toMatchObject({
+      constructor: ForbiddenException,
+      response: expect.objectContaining({ message: '담당 기사만 배송 사진을 처리할 수 있습니다.' }),
+    });
+    await expect(
+      makeService({ ...assignedOrder, driverId: null }).service.assertCanUpload(target),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('다른 매장 주문과 없는 주문은 404, 형식이 틀린 ID는 400으로 거절한다', async () => {
+    await expect(
+      makeService(assignedOrder).service.assertCanUpload({ ...target, storeId: 'store-other' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    const missing = makeService(assignedOrder);
+    missing.firestore.doc.mockImplementationOnce((path: string) => ({
+      path,
+      get: jest.fn(async () => ({ exists: false, data: () => ({}) })),
+    }));
+    await expect(missing.service.assertCanUpload(target)).rejects.toBeInstanceOf(NotFoundException);
+
+    await expect(
+      makeService(assignedOrder).service.assertCanUpload({ ...target, orderId: '../order' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
 });

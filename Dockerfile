@@ -1,4 +1,6 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+# 빌드 문법(BuildKit frontend)도 태그와 다이제스트로 고정한다(2026-12-06 `docker/dockerfile:1`이 가리키던 1.29).
+# 갱신: docker buildx imagetools inspect docker/dockerfile:1 로 새 버전·다이제스트를 확인해 함께 바꾼다.
 
 # Node 22 LTS. 태그와 다이제스트를 함께 고정한다(다이제스트가 실제 이미지를 결정).
 # 갱신: docker buildx imagetools inspect node:22-alpine 으로 새 다이제스트를 확인해 태그와 함께 바꾼다.

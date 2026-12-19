@@ -23,6 +23,7 @@
 - 지정 SHA checkout
 - consumer·seller·driver Preview가 지정 SHA를 가리키는지 확인
 - 비운영 readiness 통과
+- E2E 프로젝트 Firestore 인덱스 사전 검사(아래 4절)
 - chromium/mobile fixture seed·verify
 - 회차 직배송 Playwright 66건 실행
 - 66건 통과 뒤 세션 수명주기 Playwright 12건 실행
@@ -61,6 +62,15 @@ API/runner에서 다음 의미가 유지돼야 한다.
 - chromium과 mobile은 계정·store·round·상품·주문·사진 metadata를 공유하지 않는다.
 - fixture가 만든 정확한 문서/Storage 객체만 manifest에 기록하고 cleanup한다.
 - 운영 store·운영 주문·운영 bucket 경로는 seed·cleanup 대상이 아니다.
+
+### 4.1 E2E 프로젝트 Firestore 인덱스
+
+E2E Firebase 프로젝트의 인덱스는 운영 배포(`production-deploy.yml`, 운영 프로젝트 전용)로 올라가지 않는다. 새 복합 인덱스를 요구하는 쿼리가 `main`에 들어가면 E2E 프로젝트에 따로 올려야 한다.
+
+- workflow는 readiness 뒤에 `scripts/release/e2e-index-precheck.mjs`로 지정 SHA의 `firestore.indexes.json`과 E2E 프로젝트의 복합 인덱스를 모양으로만 비교한다. 조회만 하고(`firebase firestore:indexes`, `datastore.indexes.list`) 인덱스를 올리지 않는다.
+- 파일에 있는 복합 인덱스가 프로젝트에 없으면 인덱스 이름과 올리는 명령을 Step summary에 적고 멈춘다. 올리는 일은 사람이 한다: `firebase deploy --only firestore:indexes --project <E2E 프로젝트>`, READY 뒤 같은 Preview로 다시 실행.
+- 프로젝트 인덱스를 조회하지 못하면(서비스 계정에 조회 권한 없음, CLI 오류) 경고만 남기고 계속한다. 이때 "인덱스가 맞다"고 확인된 것은 아니며 판정은 뒤따르는 E2E가 한다.
+- 프로젝트에만 있는 인덱스와 fieldOverrides 차이는 참고로만 적는다.
 
 ## 5. 역할별 인증 경계
 
@@ -109,13 +119,14 @@ E2E provider mode는 `stub`이다.
 1. 지정 SHA checkout 및 승인 확인
 2. 세 Preview deployment SHA 확인
 3. readiness 확인
-4. chromium fixture seed → verify
-5. mobile fixture seed → verify
-6. `consumer-round-direct`, `seller-sale-rounds`, `driver-direct-delivery`를 chromium/mobile로 실행
-7. `expected=66`, `skipped=0`, `unexpected=0`, `flaky=0`, retries 0 확인
-8. `auth-session-lifecycle`를 chromium/mobile로 실행하고 `expected=12`, `skipped=0`, `unexpected=0`, `flaky=0` 확인
-9. chromium/mobile cleanup
-10. cleanup 결과와 비민감 증거 artifact 확인
+4. E2E 프로젝트 Firestore 인덱스 사전 검사(4.1절)
+5. chromium fixture seed → verify
+6. mobile fixture seed → verify
+7. `consumer-round-direct`, `seller-sale-rounds`, `driver-direct-delivery`를 chromium/mobile로 실행
+8. `expected=66`, `skipped=0`, `unexpected=0`, `flaky=0`, retries 0 확인
+9. `auth-session-lifecycle`를 chromium/mobile로 실행하고 `expected=12`, `skipped=0`, `unexpected=0`, `flaky=0` 확인
+10. chromium/mobile cleanup
+11. cleanup 결과와 비민감 증거 artifact 확인
 
 최종 통과는 **Playwright 66건 성공만으로는 부족**하다. 양쪽 fixture cleanup까지 성공해야 한다.
 

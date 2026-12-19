@@ -80,9 +80,9 @@ pnpm dev:local                          # 다른 터미널에서 먼저 띄운�
 ADMIN_LOCAL_E2E=1 SELLER_BASE=http://localhost:3002 CONSUMER_BASE=http://localhost:3001 DRIVER_BASE=http://localhost:3003   pnpm --filter e2e exec playwright test admin-local-
 ```
 
-- 묶음 판정 실행기: `node scripts/admin-local-e2e.mjs`(dev:local을 먼저 띄운다). 대상 주소를 루프백으로 고정하고 재시도를 끈 채 돌려, 실행 건수가 기대값(spec 5개 × chromium·mobile = 20)과 같고 실패·재시도 통과·건너뜀이 모두 0일 때만 통과한다. UI 교체 PR의 판매자·어드민 로컬 증거다(`docs/specs/frontend/ui-stack-migration-plan.md` P0.5). spec을 더하거나 빼면 실행기의 `EXPECTED_TESTS`를 같은 PR에서 고친다.
+- 묶음 판정 실행기: `node scripts/admin-local-e2e.mjs`(dev:local을 먼저 띄운다). 대상 주소를 루프백으로 고정하고 재시도를 끈 채 돌려, 실행 건수가 기대값(spec 6개 × chromium·mobile = 24)과 같고 실패·재시도 통과·건너뜀이 모두 0일 때만 통과한다. UI 교체 PR의 판매자·어드민 로컬 증거다(`docs/specs/frontend/ui-stack-migration-plan.md` P0.5). spec을 더하거나 빼면 실행기의 `EXPECTED_TESTS`를 같은 PR에서 고친다.
 - `ADMIN_LOCAL_E2E=1`이 없으면 `admin-local-*.spec.ts`는 모두 건너뛴다(일반·회차 원격 E2E에서도 건너뜀).
-- 각 spec이 전용 관리자(에뮬레이터에 직접 생성, 로그인은 API 실경로)와 시드 문서를 만들고, afterAll에서 그 문서와 그 관리자가 남긴 기록(`adminAuditLogs` 등)을 지운다. 다른 문서는 건드리지 않는다.
+- 각 spec이 전용 관리자(판매자 화면 spec은 전용 판매자. 에뮬레이터에 직접 생성, 로그인은 API 실경로)와 시드 문서를 만들고, afterAll에서 그 문서와 그 계정이 남긴 기록(`adminAuditLogs` 등)을 지운다. 다른 문서는 건드리지 않는다.
 - chromium(데스크톱 표)과 mobile(카드)을 함께 돈다. 실행마다 id·이름·전화번호가 달라 동시에 돌아도 섞이지 않는다.
 
 | spec | 확인하는 것 |
@@ -92,8 +92,28 @@ ADMIN_LOCAL_E2E=1 SELLER_BASE=http://localhost:3002 CONSUMER_BASE=http://localho
 | `admin-local-invite` | 발급 직후·발급 내역 복사 값이 `/invite/<토큰>` 링크, 내역의 발급 일시(KST) |
 | `admin-local-store-archive` | 기록 없는 가게 치우기 → 손님 공개 API(가게 소개·회차·상품) 404, 복구 → 200 |
 | `admin-local-contacts` | 기사 탭 전화(전화 걸기 링크)·가입일, 판매자 탭 대표자·연락처 |
+| `admin-local-option-stocks` | 판매자 설정 → 옵션 재고: 품목 추가(빈 이름은 안내), 새로 출력한 개수 더하기, 실제 남은 개수 맞추기가 화면과 `optionStocks` 저장값에 반영(결제 중·판매 수량은 그대로) |
 
 카카오 로그인으로 초대를 받아 가입하는 흐름은 실제 카카오가 필요해 로컬 E2E로 열 수 없다. API HTTP 통합 테스트(`apps/api/src/admin/admin-invite-revoke.spec.ts`의 "카카오 초대 가입")와 셀러앱 단위 테스트(`src/proxy.test.ts`·`src/lib/seller-invite.test.ts`)가 덮는다.
+
+## 소비자 로컬 E2E(옵션 시트)
+
+소비자 옵션 시트와, 판매자가 상품 선택지에 재고를 연결하는 흐름을 `pnpm dev:local` 스택(실제 API `localhost:3000` + Firestore·Auth 에뮬레이터 + 소비자 `localhost:3001` + 판매자 `localhost:3002`)에서 검증한다. 운영·스테이징·원격 Preview에는 붙지 않는다(주소는 spec과 `tests/_helpers/admin-local.ts`에 고정, env로 바꿀 수 없음).
+
+```bash
+NEXT_PUBLIC_GREENHUB_FEATURES=all pnpm dev:local   # 옵션 시트(option-sheet)·비회원 장바구니(guest-cart)가 켜진 빌드여야 한다
+CONSUMER_LOCAL_E2E=1 SELLER_BASE=http://localhost:3002 CONSUMER_BASE=http://localhost:3001 DRIVER_BASE=http://localhost:3003 \
+  pnpm --filter e2e exec playwright test consumer-local- --project=chromium --project=mobile --workers=1 --retries=0
+```
+
+- `CONSUMER_LOCAL_E2E=1`이 없으면 `consumer-local-*.spec.ts`는 모두 건너뛴다(일반·회차 원격 E2E에서도 건너뜀). 켰는데 토글이 꺼진 빌드면 데이터를 만들기 전에 이유를 밝히고 실패한다.
+- spec이 전용 판매자·가게(`round_direct`)·옵션 재고 품목 2개·옵션 상품 2개·판매 중 회차를 에뮬레이터에 만들고 afterAll에서 그 문서와 그 판매자가 남긴 기록만 지운다. 새 상품 등록 시험이 화면에서 만든 상품(등록 응답의 ID)과 AI 미리보기 요청이 남긴 그 판매자의 `aiUsage` 기록도 함께 지운다. 주문·결제는 하지 않는다.
+- 로컬 실행기는 `GEMINI_API_KEY`를 비워 띄우므로 등록 4단계의 AI 문구 생성은 외부를 부르지 않고 바로 실패하며, 시험은 문구를 직접 넣는다.
+- 시드 상품에는 사진을 넣지 않는다. 개발 서버의 `next/image`는 허용하지 않은 호스트의 사진을 만나면 화면을 깨뜨린다.
+
+| spec | 확인하는 것 |
+| --- | --- |
+| `consumer-local-option-sheet` | 하단 바 장바구니 → 옵션 시트, 첫 선택지 미리 고름, 추가 금액 표기, 실제 `GET /products/:id/option-availability` 값으로 "N개 남음"·품절(고를 수 없음), 남은 수량까지만 수량 늘리기, 고른 옵션·수량·금액이 장바구니 화면과 저장값에 반영. 판매자 상품 수정 5단계의 "재고 연결" 칸에서 재고를 골라 저장 → 상품 문서에 `stockId` 저장 → 손님 옵션 시트에 "N개 남음". 새 상품 등록(사진 없이 1~5단계)에서 옵션 묶음·선택지를 만들고 재고를 연결해 등록 → 상품 문서의 옵션·`stockId` 저장값, 판매자 상품 목록에 보임, 공개 `option-availability`가 연결된 선택지의 남은 수량만 돌려줌 |
 
 ## 기사 디자인 시스템 spec 로컬 실행
 
@@ -116,10 +136,14 @@ cd apps/e2e && DRIVER_BASE=http://127.0.0.1:3203 pnpm exec playwright test tests
 - 이름은 `E2E <실행 ID> <시도별 접미어> 장미`다. 실행 ID는 `ROUND_DIRECT_E2E_RUN_ID`(일반 Preview E2E는 `generic-<run_id>-<attempt>`), 없으면 `legacy-shared`.
 - 이 테스트가 등록 응답으로 받은 상품 ID만 기록하고, 화면 삭제가 확인되지 않은 상품은 afterEach가 같은 API로 지운다. 성공·단언 실패·예외·시간 초과 모두 같다. 정리에 실패하면 테스트가 실패한다. 기록하지 않은 상품은 지우지 않는다.
 
-로컬 `pnpm dev:local` 스택(셀러 `localhost:3002`, seed된 로컬 셀러)에 붙이는 절차는 아래와 같다. 아직 실행해 확인하지 않은 절차다. 로컬 런타임은 Credentials 헤더 게이트를 생략하지만 `loginViaCredentials`가 `E2E_TEST_SECRET` 값이 있어야 시작하므로 아무 값이나 넣는다.
+로컬 `pnpm dev:local` 스택(셀러 `localhost:3002`, seed된 로컬 셀러)에 붙이는 절차는 아래와 같다. 2026-12-06 `3ae64739` 기준으로 실행해 chromium 1건 통과를 확인했다. 로컬 셀러는 스택이 만들어 주지 않고 시드 스크립트가 만든다. 시드를 건너뛰면 globalSetup의 셀러 로그인이 `UPSTREAM_CREDENTIAL_REJECTED`로 실패한다. 시드는 아래 로컬 전용 환경 변수가 모두 있어야 돈다(없으면 이유를 밝히고 거부). 로컬 런타임은 Credentials 헤더 게이트를 생략하지만 `loginViaCredentials`가 `E2E_TEST_SECRET` 값이 있어야 시작하므로 아무 값이나 넣는다. 만든 상품은 테스트가 지운다. 등록 4단계의 AI 미리보기 요청이 로컬 셀러의 그날 `aiUsage` 사용량 문서를 에뮬레이터에 남긴다.
 
 ```bash
 pnpm dev:local                          # 다른 터미널에서 먼저 띄운다(scripts/dev/local/README.md)
+GREENHUB_LOCAL_RUNTIME=true NODE_ENV=development GREENHUB_SCHEDULES_ENABLED=false \
+  FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
+  FIREBASE_PROJECT_ID=greenhub-local FIREBASE_STORAGE_BUCKET=greenhub-local.appspot.com \
+  node scripts/dev/local/seed-seller-orders.mjs --scenario=S-EMPTY   # 로컬 셀러·가게(local-store-01)를 만든다
 SELLER_BASE=http://localhost:3002 CONSUMER_BASE=http://localhost:3001 DRIVER_BASE=http://localhost:3003 \
   TEST_SELLER_EMAIL=local-seller@greenhub.local TEST_SELLER_PASSWORD='LocalSeller01!' E2E_TEST_SECRET=local \
   pnpm --filter e2e exec playwright test tests/seller-product-lifecycle.spec.ts --project=chromium --retries=0
