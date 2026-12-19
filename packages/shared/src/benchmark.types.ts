@@ -169,7 +169,15 @@ export interface ProductExtras {
   aliases?: string[]
   /** 상품정보제공고시 */
   notice?: ProductNotice
+  /**
+   * 고르는 기준(상품 등록·상세페이지 개편 T1). 경매에서 이 기준에 맞는 꽃만 골라 온다는 약속으로,
+   * 손님 상세페이지 "이렇게 골라 보내드려요"에 그대로 나간다. 기준에 맞는 꽃은 항상 구할 수 있다는 전제다.
+   */
+  pickCriteria?: string[]
 }
+
+export const PRODUCT_PICK_CRITERIA_MAX = 8
+export const PRODUCT_PICK_CRITERION_MAX_LENGTH = 40
 
 /** 고른 옵션 스냅샷(주문·장바구니) */
 export interface SelectedProductOption {

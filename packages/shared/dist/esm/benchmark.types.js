@@ -50,6 +50,8 @@ export function resolveProductNotice(notice, fallback) {
         csPhone: pick(notice?.csPhone, fallback.csPhone),
     };
 }
+export const PRODUCT_PICK_CRITERIA_MAX = 8;
+export const PRODUCT_PICK_CRITERION_MAX_LENGTH = 40;
 // ── 후기 ───────────────────────────────────────────────────────
 export const REVIEW_TEXT_MAX_LENGTH = 500;
 /** 후기 하나에 붙일 수 있는 사진 수 */

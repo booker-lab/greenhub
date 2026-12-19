@@ -77,6 +77,13 @@ interface Selection {
 
 현재 `ColorOption`은 초기 13색보다 확장돼 있으며 정확한 union은 `packages/shared/src/product.types.ts`를 사용한다.
 
+## 3.1 품종 도감과 고르는 기준
+
+상품 등록·상세페이지 개편(`docs/specs/frontend/product-registration-restructure-plan.md`) T1에서 더한 선택 필드다. 기존 문서·클라이언트와 호환되며, 화면 사용은 T2~T4가 붙인다.
+
+- **품종 도감(`varieties`):** `intro`(300자), `careGuide { watering?, light?, temperature? }`(항목마다 120자, 모르는 항목은 거부), `occasions`(`VARIETY_OCCASIONS` 목록에서 겹치지 않게). 쓰기는 기존처럼 `admin`만 한다(`POST`/`PATCH /varieties`). `PATCH`에서 `careGuide`는 통째로 바뀐다(보낸 객체가 기존 객체를 대신한다).
+- **고르는 기준(`products.pickCriteria`):** 문자열 배열, 최대 8개, 항목마다 40자, 빈칸·공백만은 거부. 공개 상품 상세·목록 응답에 그대로 담는다(`PUBLIC_PRODUCT_EXTRA_FIELDS`). 기준에 맞는 꽃은 항상 구할 수 있다는 전제라, 기준 미달 처리 필드는 두지 않는다(2026-12-19 사용자 결정).
+
 ## 4. Legacy 공동구매 설정
 
 `groupProductConfig/{productId}`는 `saleType: 'group'` legacy 상품의 추가 설정이다.
@@ -290,6 +297,7 @@ legacy 주문의 기본 계산 helper는 현재 orders domain에 있다.
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-19 | 품종 도감 필드(`intro`·`careGuide`·`occasions`)와 상품 고르는 기준(`pickCriteria`) 추가(개편 T1) |
 | 2026-12-05 | 공개 목록 30초 응답 캐시와 쓰기 시 비우기, store-scoped 목록의 치운 가게 확인은 캐시 밖(야간 감사 AUTHZ-3·PERF) |
 | 2026-10-24 | 코드 대조: 치운 가게 상품·배송비 공개 조회 숨김과 판매자용 `delivery-config/owner` 경로(#593) 반영 |
 | 2026-08-23 | AI selection/content 필드, public API, 실제 색상 필터·정렬, ownership, legacy/회차 경계에 맞춰 전면 정합화 |

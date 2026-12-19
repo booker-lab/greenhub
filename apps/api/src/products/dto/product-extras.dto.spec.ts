@@ -51,6 +51,7 @@ const extras = {
     certification: '해당 없음',
     csPhone: '010-0000-0000',
   },
+  pickCriteria: ['꽃대 2대, 곧게 선 것', '봉오리가 절반 넘게 남은 것'],
 };
 
 describe('상품 추가 정보(벤치마킹 비교) 계약', () => {
@@ -78,6 +79,11 @@ describe('상품 추가 정보(벤치마킹 비교) 계약', () => {
     ['너무 긴 생산자', { notice: { producer: '가'.repeat(41) } }],
     ['너무 긴 인증·허가 사항', { notice: { certification: '가'.repeat(101) } }],
     ['너무 긴 상담 전화', { notice: { csPhone: '0'.repeat(21) } }],
+    ['너무 많은 고르는 기준', { pickCriteria: Array.from({ length: 9 }, (_, i) => `기준 ${i}`) }],
+    ['너무 긴 고르는 기준', { pickCriteria: ['가'.repeat(41)] }],
+    ['빈 고르는 기준', { pickCriteria: [''] }],
+    ['공백만 있는 고르는 기준', { pickCriteria: ['   '] }],
+    ['문자가 아닌 고르는 기준', { pickCriteria: [3] }],
   ])('%s을 거부한다', async (_label, patch) => {
     expect(await validate(plainToInstance(UpdateProductDto, patch))).not.toHaveLength(0);
   });
