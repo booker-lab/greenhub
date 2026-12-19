@@ -11,9 +11,11 @@ import {
   IsString,
   IsUrl,
   Matches,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
+import { SALE_ROUND_ITEM_NOTE_MAX_LENGTH } from '@greenhub/shared';
 
 const SALE_ROUND_STATUSES = [
   'DRAFT',
@@ -104,6 +106,12 @@ class SaleRoundItemInputDto {
   @IsInt()
   @Min(0)
   displayOrder: number;
+
+  /** 이번 회차 한마디(선택). 비우거나 공백만 보내면 저장하지 않는다. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(SALE_ROUND_ITEM_NOTE_MAX_LENGTH)
+  roundNote?: string;
 }
 
 export class CreateSaleRoundDto {

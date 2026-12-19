@@ -97,6 +97,8 @@ export interface PublicSaleRoundItem {
   demand?: { remainingQuantity: number };
   /** 같은 가게·같은 상품이 직전 마감 회차에서 판 회차 가격. 근거가 없으면 키가 없다(card-discount). */
   previousRoundPrice?: number;
+  /** 이번 회차 한마디. 글이 있을 때만 키가 있다. */
+  roundNote?: string;
 }
 
 export type PublicSaleRoundWithItems = PublicSaleRound & {
@@ -158,7 +160,15 @@ export function toPublicSaleRoundItem(item: SaleRoundItem): PublicSaleRoundItem 
     saleLimitQuantity: item.saleLimitQuantity,
     displayOrder: item.displayOrder,
     status: resolvePublicRoundItemStatus(item),
+    ...roundNoteField(item.roundNote),
   };
+}
+
+/** 이번 회차 한마디: 앞뒤 공백을 걷고 글이 남을 때만 `{ roundNote }`를, 아니면 빈 객체를 돌려준다. */
+export function roundNoteField(note: unknown): { roundNote?: string } {
+  if (typeof note !== 'string') return {};
+  const trimmed = note.trim();
+  return trimmed ? { roundNote: trimmed } : {};
 }
 
 /**
@@ -787,6 +797,7 @@ export class SaleRoundsService {
       roundPrice: number;
       saleLimitQuantity: number;
       displayOrder: number;
+      roundNote?: string;
     }>,
     now: unknown,
   ): Promise<SaleRoundItem[]> {
@@ -813,6 +824,8 @@ export class SaleRoundsService {
         orderedQuantity: 0,
         displayOrder: item.displayOrder,
         status: 'ACTIVE',
+        // 한마디는 선택이다. Firestore는 undefined를 받지 않으므로 글이 있을 때만 키를 둔다.
+        ...roundNoteField(item.roundNote),
         createdAt: now,
         updatedAt: now,
       } as unknown as SaleRoundItem;

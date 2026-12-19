@@ -5,6 +5,8 @@ import {
   PRODUCT_OPTION_CHOICE_MAX,
   PRODUCT_OPTION_GROUP_MAX,
   PRODUCT_OPTION_PRICE_DELTA_MAX,
+  PRODUCT_PICK_CRITERIA_MAX,
+  PRODUCT_PICK_CRITERION_MAX_LENGTH,
   type ProductNotice,
 } from '@greenhub/shared';
 import { Type } from 'class-transformer';
@@ -189,6 +191,16 @@ export class ProductExtrasDto {
   @ValidateNested()
   @Type(() => ProductNoticeDto)
   notice?: ProductNoticeDto;
+
+  /** 고르는 기준. 손님 상세페이지 "이렇게 골라 보내드려요"에 쓴 그대로 나간다. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(PRODUCT_PICK_CRITERIA_MAX)
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  @Matches(/\S/, { each: true, message: '고르는 기준은 빈칸만 쓸 수 없습니다.' })
+  @MaxLength(PRODUCT_PICK_CRITERION_MAX_LENGTH, { each: true })
+  pickCriteria?: string[];
 }
 
 /** 옵션 묶음·선택지 id가 상품 안에서 겹치지 않는지 확인한다. 문제가 있으면 메시지를 돌려준다. */

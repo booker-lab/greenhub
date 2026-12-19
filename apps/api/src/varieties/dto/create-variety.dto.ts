@@ -8,6 +8,7 @@ import {
   MaxLength,
 } from 'class-validator';
 import { COLOR_OPTIONS, type ColorOption, type StemType } from '@greenhub/shared';
+import { VarietyDogamDto } from './variety-dogam.dto';
 
 export const VARIETY_NAME_MAX_LENGTH = 100;
 export const VARIETY_SUB_CATEGORY_MAX_LENGTH = 50;
@@ -15,7 +16,7 @@ export const VARIETY_BLOOM_DURATION_MAX_LENGTH = 50;
 export const VARIETY_NOTES_MAX_LENGTH = 1000;
 export const STEM_TYPE_VALUES: StemType[] = ['외대', '쌍대', '가지', '3대'];
 
-export class CreateVarietyDto {
+export class CreateVarietyDto extends VarietyDogamDto {
   @IsString()
   @MaxLength(VARIETY_NAME_MAX_LENGTH)
   name: string;

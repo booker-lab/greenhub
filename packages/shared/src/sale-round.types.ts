@@ -131,9 +131,13 @@ export interface SaleRoundItem {
    * 직전 마감 회차가 없거나 그 회차에 이 상품이 없으면 키가 없다.
    */
   previousRoundPrice?: number
+  /** 이번 회차 한마디(선택). 손님 상세페이지 "이번 회차에는"에 나간다. 회차 복사 때는 옮기지 않는다. */
+  roundNote?: string
   createdAt: string // ISO8601
   updatedAt: string // ISO8601
 }
+
+export const SALE_ROUND_ITEM_NOTE_MAX_LENGTH = 80
 
 export interface CheckoutReservationItem {
   roundItemId: string

@@ -8,6 +8,7 @@ import {
   MaxLength,
 } from 'class-validator';
 import { COLOR_OPTIONS, type ColorOption, type FlowerSize, type PlantSize, type StemType } from '@greenhub/shared';
+import { VarietyDogamDto } from './variety-dogam.dto';
 import {
   STEM_TYPE_VALUES,
   VARIETY_BLOOM_DURATION_MAX_LENGTH,
@@ -16,7 +17,7 @@ import {
   VARIETY_SUB_CATEGORY_MAX_LENGTH,
 } from './create-variety.dto';
 
-export class UpdateVarietyDto {
+export class UpdateVarietyDto extends VarietyDogamDto {
   @IsOptional()
   @IsString()
   @MaxLength(VARIETY_NAME_MAX_LENGTH)
