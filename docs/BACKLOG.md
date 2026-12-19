@@ -312,6 +312,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 - [ ] 2026-12-05 `f95afaf2` 원격 회차 E2E(run `47541914655`)가 66건 중 10건 실패했다. 실패는 로그인 없는 공개 회차 화면 5건 × chromium·mobile이다. 원인 판단(스테이징 로그 미확인, 정황 근거): #946이 공개 회차 조회에 `saleRounds (storeId, status, schedule.orderOpenAt DESC)` 복합 인덱스를 요구하게 됐는데, E2E Firebase 프로젝트 `greenhub-round-direct-e2e`에는 인덱스를 올리는 경로가 없다. `production-deploy.yml`은 운영 `green-e4fe3`에만 올리고 다른 프로젝트면 멈춘다. 지난 회차 조회가 판매 중 회차 조회와 `Promise.all`로 묶여 있어, 실패하면 홈의 판매 중 회차까지 빠진다.
   - 2026-12-05 사용자 결정(추천안대로): E2E 프로젝트에 `firebase deploy --only firestore:indexes --project greenhub-round-direct-e2e`로 인덱스를 올린다(사용자 실행). READY 뒤 같은 Preview로 E2E만 다시 돈다. #946은 되돌리지 않는다.
   - **2026-12-06 재발 방지(차이 검사로 멈춤)**: 회차 E2E workflow가 readiness 뒤에 E2E 프로젝트의 복합 인덱스를 조회해 지정 SHA의 `firestore.indexes.json`과 비교한다(`scripts/release/e2e-index-precheck.mjs`, 계약 `docs/specs/ops/mvp-sales-round-e2e-environment.md` 4.1절). 빠진 인덱스가 있으면 이름과 올리는 명령을 내고 Playwright 전에 멈춘다. 조회만 하며 인덱스를 올리지 않는다. 조회하지 못하면 경고만 내고 계속한다. 사용자 지시("물어보지 말고 진행")에 따라 외부 설정을 바꾸지 않는 쪽을 골랐다.
+  - **2026-12-19 원격 확인**: 사전 검사가 원격에서 처음 돌았다. `7be9e79b` 첫 실행(run `50429947263`)은 E2E 프로젝트에 인덱스 17개가 없어(12-05 `saleRounds`·`reviews` 포함, 그때 인덱스는 올라가지 않았다) Playwright 전에 멈췄다(`MISSING`). 사용자가 인덱스를 올린 뒤 재실행(run `50441156296`)은 `PASS`(빠짐 0, 프로젝트에만 있음 1: `orders [status, deliveryMethod, preparedAt]`)이고 66/66 통과했다. 조회 권한은 있어 ①의 `UNKNOWN` 경우는 생기지 않았다.
   - 남은 일: ① 다음 원격 회차 E2E의 "E2E 프로젝트 Firestore 인덱스 사전 검사" 단계 결과를 본다. `UNKNOWN`(조회 권한 없음)이면 E2E 서비스 계정에 인덱스 조회 권한을 줄지 사용자가 정한다(GCP IAM, 사용자 작업). 원격에서는 아직 한 번도 돌지 않았다. ② 인덱스를 E2E 프로젝트에 자동으로 올리는 방식(서비스 계정에 인덱스 관리 권한 필요)은 하지 않았다. 새 인덱스가 생길 때마다 사람이 올려야 하는 일이 번거로우면 그때 정한다.
 
 ### EXACT-PREVIEW-WORKFLOW-CREDENTIALS
@@ -537,9 +538,9 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
     - next.config 강제 CSP는 그 5곳을 뺀 경로에만 건다(`BASE_CSP_HEADER_SOURCE`). 관찰 동안 5곳의 `object-src`·`base-uri`는 Report-Only로만 보고, 다른 사이트 안에 넣는 것은 `X-Frame-Options`가 막는다.
     - 로컬 운영 빌드 `/login` nonce 21/21. 로컬은 Vercel 덮어쓰기를 재현하지 않으므로 운영 판정은 출시 뒤에 한다.
     - 남은 일:
-      - #945가 든 다음 운영 배포 뒤 운영 `/login`의 nonce 개수를 확인한다.
+      - [x] #945가 든 다음 운영 배포 뒤 운영 `/login`의 nonce 개수를 확인한다. → 2026-12-19 `prod-20261219-7be9e79b`(배포 run `50442102012`, 회차 E2E run `50441156296` 66/66) 뒤 운영 `greenlove.co.kr/login` `<script>` 21개 중 nonce 21개, 강제 CSP 없음, Report-Only nonce 정책. 공개 화면 `/`은 기본 강제 CSP를 유지한다. 판매자 세션의 12-05 출시는 E2E 인덱스 누락으로 멈춰 배포되지 않았고, 사용자 승인("현재 main 출시 진행")으로 이 세션이 `7be9e79b`로 돌렸다.
         - 2026-12-05 사용자 결정(추천안대로): 다음 출시는 이 세션이 따로 돌리지 않고, 판매자 세션이 #943 병합 뒤 돌리는 출시에 맡긴다(원격 E2E 1회). #934(C-02)·#940·#942·#945가 그 출시에 함께 실린다. #943이 늦어지면 사용자가 말할 때 그 시점 `main`으로 따로 돌린다.
-      - 그 배포 뒤 1주 동안 소비자 `/api/csp-report` 위반 보고(Vercel 함수 로그)를 모아, 동적 화면 강제 전환 여부를 사용자에게 추천안과 함께 묻는다. 결제 화면은 PortOne 출처(script·frame·connect)를 특히 본다.
+      - 그 배포 뒤 1주 동안(관찰 시작 2026-12-19, 판정 2026-12-26 이후) 소비자 `/api/csp-report` 위반 보고(Vercel 함수 로그)를 모아, 동적 화면 강제 전환 여부를 사용자에게 추천안과 함께 묻는다. 결제 화면은 PortOne 출처(script·frame·connect)를 특히 본다.
       - 공개 화면의 스크립트 CSP(정적·ISR이라 nonce 불가: 해시 또는 그대로 둠)는 따로 정한다.
 
 ### NIGHT-AUDIT-20261128-FOLLOWUPS
