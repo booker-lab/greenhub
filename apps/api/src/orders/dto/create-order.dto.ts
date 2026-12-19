@@ -13,6 +13,7 @@ import {
   IsEnum,
   IsInt,
   IsISO8601,
+  IsObject,
   IsOptional,
   IsString,
   IsUrl,
@@ -175,6 +176,8 @@ export class CreateOrderDto {
   @Matches(DOCUMENT_ID_PATTERN, { message: DOCUMENT_ID_MESSAGE })
   hubId?: string; // deliveryMethod === 'hub' 시 필수 (서비스 레이어에서 검증)
 
+  // 중첩 검증은 칸이 없으면 건너뛰므로, 주소 묶음이 꼭 있게 따로 막는다(없으면 서비스에서 500이 난다).
+  @IsObject()
   @ValidateNested()
   @Type(() => DeliveryAddressDto)
   deliveryAddress: DeliveryAddressDto;

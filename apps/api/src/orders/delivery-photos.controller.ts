@@ -18,6 +18,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { DeliveryPhotoUploaderGuard } from './delivery-photo-upload.guard';
 import { DeliveryPhotosService } from './delivery-photos.service';
 
 const DELIVERY_PHOTO_MAX_BYTES = 5 * 1024 * 1024;
@@ -54,11 +55,11 @@ export class DeliveryPhotosController {
     private readonly deliveryPhotos: DeliveryPhotosService,
   ) {}
 
-  // 역할 가드는 multipart 파싱(FileInterceptor)보다 먼저 실행된다.
-  // 업로드 자격(담당 Driver)의 최종 판정은 서비스가 계속 소유한다.
+  // 가드(역할 → 담당 기사)는 multipart 파싱(FileInterceptor)보다 먼저 실행돼, 올릴 수 없는 요청의
+  // 사진 바이트를 받지 않는다. 업로드 자격의 최종 판정은 서비스가 계속 소유한다.
   @Post()
   @HttpCode(HttpStatus.OK)
-  @UseGuards(RolesGuard)
+  @UseGuards(RolesGuard, DeliveryPhotoUploaderGuard)
   @Roles('driver')
   @UseInterceptors(FileInterceptor('photo', { limits: DELIVERY_PHOTO_UPLOAD_LIMITS }))
   upload(
