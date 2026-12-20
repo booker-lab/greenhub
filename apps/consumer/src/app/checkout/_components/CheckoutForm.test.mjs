@@ -26,7 +26,11 @@ const compiledOptions = ts.transpileModule(optionsSource, {
 
 /** 채널 키 환경변수를 바꿔 가며 결제수단 선택지 모듈을 새로 평가한다. */
 function loadPaymentMethodOptions(environment) {
-  const keys = ['NEXT_PUBLIC_PORTONE_NAVERPAY_CHANNEL_KEY', 'NEXT_PUBLIC_PORTONE_CARD_CHANNEL_KEY'];
+  const keys = [
+    'NEXT_PUBLIC_PORTONE_KAKAOPAY_CHANNEL_KEY',
+    'NEXT_PUBLIC_PORTONE_NAVERPAY_CHANNEL_KEY',
+    'NEXT_PUBLIC_PORTONE_CARD_CHANNEL_KEY',
+  ];
   const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
   try {
     for (const key of keys) {
@@ -197,29 +201,49 @@ test('연락처 형식 오류는 칸을 벗어난 뒤에만 보여 준다', () =
   );
 });
 
-test('카드 채널 키가 없으면 카드 선택지를 숨기고, 있으면 카드 결제를 보여 준다', () => {
-  const withoutCard = loadPaymentMethodOptions({});
-  assert.deepEqual(
-    withoutCard.PAYMENT_METHOD_OPTIONS.map((option) => option.method),
-    ['kakaopay'],
-  );
+test('채널 키가 있는 결제수단만 보이고, 첫 번째 선택지를 기본 결제수단으로 고른다', () => {
+  const methodsOf = (loaded) => loaded.PAYMENT_METHOD_OPTIONS.map((option) => option.method);
 
-  const withCard = loadPaymentMethodOptions({
+  const kakaoOnly = loadPaymentMethodOptions({
+    NEXT_PUBLIC_PORTONE_KAKAOPAY_CHANNEL_KEY: 'kakao-channel',
+  });
+  assert.deepEqual(methodsOf(kakaoOnly), ['kakaopay']);
+  assert.equal(kakaoOnly.DEFAULT_PAYMENT_METHOD, 'kakaopay');
+
+  // 카드 LIVE 채널이 먼저 열리면 카카오페이 키 없이 카드만으로 판다.
+  const cardOnly = loadPaymentMethodOptions({
     NEXT_PUBLIC_PORTONE_CARD_CHANNEL_KEY: 'card-channel',
   });
-  assert.deepEqual(
-    withCard.PAYMENT_METHOD_OPTIONS.map((option) => option.method),
-    ['kakaopay', 'card'],
-  );
+  assert.deepEqual(methodsOf(cardOnly), ['card']);
+  assert.equal(cardOnly.DEFAULT_PAYMENT_METHOD, 'card');
+
+  const kakaoAndCard = loadPaymentMethodOptions({
+    NEXT_PUBLIC_PORTONE_KAKAOPAY_CHANNEL_KEY: 'kakao-channel',
+    NEXT_PUBLIC_PORTONE_CARD_CHANNEL_KEY: 'card-channel',
+  });
+  assert.deepEqual(methodsOf(kakaoAndCard), ['kakaopay', 'card']);
+  assert.equal(kakaoAndCard.DEFAULT_PAYMENT_METHOD, 'kakaopay');
 
   const withAll = loadPaymentMethodOptions({
+    NEXT_PUBLIC_PORTONE_KAKAOPAY_CHANNEL_KEY: 'kakao-channel',
     NEXT_PUBLIC_PORTONE_NAVERPAY_CHANNEL_KEY: 'naver-channel',
     NEXT_PUBLIC_PORTONE_CARD_CHANNEL_KEY: 'card-channel',
   });
+  assert.deepEqual(methodsOf(withAll), ['kakaopay', 'naverpay', 'card']);
+});
+
+test('채널 키가 하나도 없으면(설정 누락) 예전처럼 카카오페이만 보여 결제 시점에 멈추게 둔다', () => {
+  const none = loadPaymentMethodOptions({});
   assert.deepEqual(
-    withAll.PAYMENT_METHOD_OPTIONS.map((option) => option.method),
-    ['kakaopay', 'naverpay', 'card'],
+    none.PAYMENT_METHOD_OPTIONS.map((option) => option.method),
+    ['kakaopay'],
   );
+  assert.equal(none.DEFAULT_PAYMENT_METHOD, 'kakaopay');
+});
+
+test('결제 화면 세 곳은 기본 결제수단을 고정하지 않고 선택지의 첫 번째를 쓴다', () => {
+  assert.doesNotMatch(pageSource, /useState<PaymentMethod>\('kakaopay'\)/);
+  assert.equal(pageSource.match(/useState<PaymentMethod>\(DEFAULT_PAYMENT_METHOD\)/g)?.length, 3);
 });
 
 test('결제 버튼 문구는 고른 결제수단을 따른다', () => {

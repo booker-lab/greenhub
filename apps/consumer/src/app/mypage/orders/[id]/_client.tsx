@@ -67,7 +67,7 @@ import {
   ORDER_DEFECT_NOTICE_TITLE,
 } from '@/lib/order-support';
 import { isPaymentWindowFailure, paymentFailureMessage } from '@/lib/payment-failure-message';
-import { PAYMENT_METHOD_OPTIONS } from '@/lib/payment-method-options';
+import { DEFAULT_PAYMENT_METHOD, PAYMENT_METHOD_OPTIONS } from '@/lib/payment-method-options';
 import { PUBLIC_BUSINESS_INFO } from '@/lib/publicBusinessInfo';
 import {
   buildPaymentRedirectUrl,
@@ -337,9 +337,9 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const [reviewOutcome, setReviewOutcome] = useState<CommandOutcome>(IDLE_COMMAND_OUTCOME);
   const [redeliveryOutcome, setRedeliveryOutcome] = useState<CommandOutcome>(IDLE_COMMAND_OUTCOME);
   // 재배송비도 주문 결제와 같은 결제수단 중에서 고른다(카카오페이가 없는 손님도 카드로 낼 수 있게).
-  const [redeliveryMethod, setRedeliveryMethod] = useState<PortonePaymentMethod>('kakaopay');
+  const [redeliveryMethod, setRedeliveryMethod] = useState<PortonePaymentMethod>(DEFAULT_PAYMENT_METHOD);
   // 결제 대기 회차 주문의 이어서 결제(빠진 기능 2순위). 결제창이 열려 있는 동안 busy다.
-  const [resumeMethod, setResumeMethod] = useState<PortonePaymentMethod>('kakaopay');
+  const [resumeMethod, setResumeMethod] = useState<PortonePaymentMethod>(DEFAULT_PAYMENT_METHOD);
   const [resumeBusy, setResumeBusy] = useState(false);
   const [resumeMessage, setResumeMessage] = useState<string | null>(null);
   const { removeRoundItems } = useCart();
