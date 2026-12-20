@@ -66,6 +66,7 @@ import {
   type PaymentFailureNotice,
   paymentFailureNotice,
 } from '@/lib/payment-failure-message';
+import { DEFAULT_PAYMENT_METHOD } from '@/lib/payment-method-options';
 import { attachPaymentPageGuard, type PaymentPagePhase } from '@/lib/payment-page-guard';
 import {
   buildPaymentRedirectUrl,
@@ -311,7 +312,7 @@ function SingleCheckoutContent() {
     zipCode: '',
   });
   const [deliveryPhone, setDeliveryPhone] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('kakaopay');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(DEFAULT_PAYMENT_METHOD);
 
   const orderRequest: CreateOrderRequest = {
     productId,
@@ -379,7 +380,7 @@ function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
     zipCode: '',
   });
   const [deliveryPhone, setDeliveryPhone] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('kakaopay');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(DEFAULT_PAYMENT_METHOD);
   const [state, setState] = useState<PaymentPagePhase>('idle');
   // 문구와 종류를 함께 둔다: 고객이 결제창을 닫은 안내(canceled)만 중립 면, 그 밖은 빨강 면으로 그린다.
   const [error, setError] = useState<PaymentFailureNotice | null>(null);
@@ -590,7 +591,7 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
   const [address, setAddress] = useState<DeliveryAddress>(EMPTY_DELIVERY_ADDRESS);
   const [deliveryPhone, setDeliveryPhone] = useState('');
   const [requestNote, setRequestNote] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('kakaopay');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(DEFAULT_PAYMENT_METHOD);
   const [acquisition, setAcquisition] = useState<OrderAcquisitionSnapshot | null>(null);
   const storeId = cartItems[0]?.storeId ?? '';
   const saleRounds = useSaleRounds(storeId || null);
