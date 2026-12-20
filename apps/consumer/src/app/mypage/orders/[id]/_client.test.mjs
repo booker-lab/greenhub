@@ -1184,6 +1184,16 @@ test('재배송비 결제는 고른 결제수단(카드 포함)으로 결제창�
   assert.doesNotMatch(source, /payMethod: 'EASY_PAY'/);
   // 선택지가 둘 이상일 때만 결제수단 선택을 보여 준다(채널 키 없는 수단은 숨김).
   assert.match(source, /PAYMENT_METHOD_OPTIONS\.length > 1 &&/);
+  // 선택지가 하나라 고르는 칸이 없을 때도(예: 카드만 LIVE) 그 수단으로 결제하도록 기본값을 고정하지 않는다.
+  assert.doesNotMatch(source, /useState<PortonePaymentMethod>\('kakaopay'\)/);
+  assert.match(
+    source,
+    /\[redeliveryMethod, setRedeliveryMethod\] = useState<PortonePaymentMethod>\(DEFAULT_PAYMENT_METHOD\)/,
+  );
+  assert.match(
+    source,
+    /\[resumeMethod, setResumeMethod\] = useState<PortonePaymentMethod>\(DEFAULT_PAYMENT_METHOD\)/,
+  );
 });
 
 test('재배송비 결제 뒤 서버 결제 확인을 요청한다(결제창 성공 직후 1번, 리다이렉트 복귀 대기 중 6·20·45초)', () => {

@@ -128,6 +128,7 @@ const requireForTest = (specifier) => {
     };
   }
   if (specifier === '@/lib/payment-page-guard') return { attachPaymentPageGuard: () => () => {} };
+  if (specifier === '@/lib/payment-method-options') return { DEFAULT_PAYMENT_METHOD: 'kakaopay' };
   if (specifier === '@/lib/payment-failure-message') {
     return {
       failedPaymentNotice: (message) => ({ kind: 'failed', message }),
