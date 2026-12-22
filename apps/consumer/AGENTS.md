@@ -1,8 +1,6 @@
-<!-- BEGIN:nextjs-agent-rules -->
 # 학습된 지식과 다른 Next.js 버전
 
 이 버전은 API, 관례, 파일 구조에 호환성 변경이 있을 수 있다. 코드를 작성하기 전에 `node_modules/next/dist/docs/`에서 대상 API와 직접 관련된 가이드만 확인하고 사용 중단 안내를 따른다.
-<!-- END:nextjs-agent-rules -->
 
 ## 디자인 시스템 글꼴 크기 예외
 
