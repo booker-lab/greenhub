@@ -261,7 +261,7 @@ RUN NIGHT
 | 역할 | 프로필 id | provider / model | 생각 수준 | 모드 |
 |---|---|---|---|---|
 | 오케스트레이터 | `greenhub-orchestrator` | `claude` / `claude-opus-5-5` | `xhigh` | `bypassPermissions` |
-| 워커 | `greenhub-worker` | `opencode` / `opencode-go/deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1214, OpenCode Go 구독) | 기본 | `build`, `auto_accept` 켬 |
+| 워커 | `greenhub-worker` | `opencode` / `opencode-go/deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1214, OpenCode Go 구독) | `high` (2026-12-22 사용자 지시) | `build`, `auto_accept` 켬 |
 | 검증자 | `greenhub-verifier` | `codex` / `gpt-6.3-astra` | `high` | `auto` |
 | 난제 해결자 | `greenhub-solver` | `codex` / `gpt-6.3-astra` | `high` | `auto` |
 
@@ -286,7 +286,7 @@ RUN NIGHT
 ### 11.4 실행 환경
 
 - Paseo가 띄우는 셸은 셸 프로필을 읽지 않을 수 있다. 그래서 `scripts/dev/setup-windows.ps1`이 fnm 기본 Node 경로를 사용자 PATH에 넣는다.
-- 사용자 PATH나 `JAVA_HOME`을 바꾼 뒤에는 Paseo를 완전히 종료했다가 다시 실행해야 에이전트에 반영된다. 창만 닫으면 데몬이 이전 환경으로 남는다.
+- 사용자 PATH나 `JAVA_HOME`을 바꾼 뒤에는 데몬을 완전히 멈춰야 에이전트에 반영된다. 앱을 껐다 켜거나 `paseo daemon restart`를 해도 데몬 관리 프로세스(supervisor)는 남아, 다시 뜬 worker에 이전 환경을 물려준다. 앱을 완전히 종료하고 `paseo daemon stop`으로 데몬을 멈춘 뒤 앱을 다시 실행한다. 그러면 앱이 새 환경으로 데몬을 띄운다(2026-12-22 확인). CLI는 PATH에 없을 수 있어 `%LOCALAPPDATA%\Programs\Paseo\resources\bin\paseo.cmd`로 부른다. 오케스트레이터 세션도 데몬 아래에서 돌아 `stop` 때 함께 끝나므로, 이 작업은 사용자가 한다.
 - Codex provider 실행 경로(`agents.providers.codex.command`)는 파일 이름이 `codex.exe`여야 한다. Paseo의 Codex 사용량 소스는 이름이 다르면(WinGet 원본 `codex-x86_64-pc-windows-msvc.exe` 등) 로그인 파일을 읽지 않아 사용량이 보이지 않는다. 개발자 모드가 꺼진 Windows에서는 관리자 PowerShell로 `~/.local/bin/codex.exe` 심볼릭 링크를 WinGet 원본에 걸고 그 경로를 쓴다.
 - 워커의 OpenCode Go 구독은 `opencode auth login opencode --method device`로 Console 계정을 연결해 쓴다. 로그인 직후 Paseo 모델 목록에 `opencode-go/` 모델이 없으면 `paseo provider diagnostic opencode`로 OpenCode 서버를 새로 띄운다.
 
