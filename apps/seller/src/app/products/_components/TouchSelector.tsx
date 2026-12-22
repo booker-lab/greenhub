@@ -39,6 +39,32 @@ export interface SelectionForm {
   bundleUnit: string;
 }
 
+/** 신규 등록과 수정 모두에서 시작하는 선택 기본값(출하 형태는 외대). */
+export function defaultSelection(): SelectionForm {
+  return {
+    colors: [],
+    stemType: '외대',
+    fragrance: 'none',
+    bloomCondition: 'half',
+    careLevel: 'normal',
+    bundleUnit: '',
+  };
+}
+
+/**
+ * API 상품 응답의 선택 값을 폼 값으로 읽는다.
+ * 예전 상품처럼 `selection`이 없고 `colors`만 있거나 `selection`의 일부 키가 빠져도
+ * 신규 등록과 같은 기본값으로 채운다.
+ */
+export function selectionFromProduct(data: {
+  selection?: Partial<SelectionForm> | null;
+  colors?: string[] | null;
+}): SelectionForm {
+  const defaults = defaultSelection();
+  if (data.selection != null) return { ...defaults, ...data.selection };
+  return { ...defaults, colors: data.colors ?? [] };
+}
+
 interface Props {
   value: SelectionForm;
   onChange: (v: SelectionForm) => void;

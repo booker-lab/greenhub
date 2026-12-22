@@ -1,6 +1,6 @@
 import { PRODUCT_PICK_CRITERION_MAX_LENGTH } from '@greenhub/shared';
 import { describe, expect, it } from 'vitest';
-import { DRAFT_AUTOSAVE_DELAY_MS, draftSnapshot, restoreProductDraft, shouldAutoSaveDraft } from './productDraft';
+import { DRAFT_AUTOSAVE_DELAY_MS, draftAutoSaveAction, draftSnapshot, restoreProductDraft } from './productDraft';
 import { defaultExtras } from './productExtras';
 import type { ProductFormData } from './productForm.types';
 
@@ -35,21 +35,51 @@ function baseForm(): ProductFormData {
   };
 }
 
-describe('shouldAutoSaveDraft', () => {
-  it('신규 등록에서 입력이 바뀌면 자동 저장한다', () => {
+describe('draftAutoSaveAction', () => {
+  it('신규 등록에서 바뀐 입력은 자동 저장한다', () => {
     const form = { ...baseForm(), name: '장미' };
-    expect(shouldAutoSaveDraft({ mode: 'create', form, pristine: baseForm() })).toBe(true);
-  });
-
-  it('신규 등록이라도 아무것도 쓰지 않은 처음 상태는 저장하지 않는다', () => {
     expect(
-      shouldAutoSaveDraft({ mode: 'create', form: baseForm(), pristine: baseForm() }),
-    ).toBe(false);
+      draftAutoSaveAction({
+        mode: 'create',
+        form,
+        pristine: baseForm(),
+        changedThisVisit: false,
+      }),
+    ).toBe('save');
   });
 
-  it('수정 모드는 자동 저장하지 않는다', () => {
+  it('신규 등록·처음 상태·이번에 바꾼 적 없음은 아무것도 하지 않는다', () => {
+    expect(
+      draftAutoSaveAction({
+        mode: 'create',
+        form: baseForm(),
+        pristine: baseForm(),
+        changedThisVisit: false,
+      }),
+    ).toBe('none');
+  });
+
+  it('신규 등록·처음 상태라도 이번에 바꾼 적이 있으면 임시저장을 지운다', () => {
+    expect(
+      draftAutoSaveAction({
+        mode: 'create',
+        form: baseForm(),
+        pristine: baseForm(),
+        changedThisVisit: true,
+      }),
+    ).toBe('clear');
+  });
+
+  it('수정 모드는 바뀐 입력이 있어도 아무것도 하지 않는다', () => {
     const form = { ...baseForm(), name: '장미' };
-    expect(shouldAutoSaveDraft({ mode: 'edit', form, pristine: baseForm() })).toBe(false);
+    expect(
+      draftAutoSaveAction({
+        mode: 'edit',
+        form,
+        pristine: baseForm(),
+        changedThisVisit: true,
+      }),
+    ).toBe('none');
   });
 });
 

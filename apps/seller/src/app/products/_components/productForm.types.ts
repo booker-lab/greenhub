@@ -1,6 +1,6 @@
 import { defaultMarketRefForm, type MarketRefForm } from '@/lib/market-price';
 import { defaultExtras, type ProductExtrasForm } from './productExtras';
-import type { SelectionForm } from './TouchSelector';
+import { defaultSelection, type SelectionForm } from './TouchSelector';
 
 export const CATEGORIES = [
   { value: 'cut_flower', label: '절화' },
@@ -70,14 +70,7 @@ export function defaultForm(): ProductFormData {
     },
     images: [],
     varietyId: '',
-    selection: {
-      colors: [],
-      stemType: '외대',
-      fragrance: 'none',
-      bloomCondition: 'half',
-      careLevel: 'normal',
-      bundleUnit: '',
-    },
+    selection: defaultSelection(),
     pickCriteria: [],
     extras: defaultExtras(),
     marketRef: defaultMarketRefForm(),
