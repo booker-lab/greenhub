@@ -43,6 +43,7 @@ export function buildAdminNavGroups(features: {
     {
       label: '기록과 설정',
       items: [
+        { href: '/admin/varieties', label: '품종 도감' },
         { href: '/admin/banner', label: '배너' },
         ...(features.reviews ? [{ href: '/admin/reviews', label: '후기' }] : []),
         { href: '/admin/audit', label: '감사 기록' },
