@@ -54,6 +54,8 @@ const localImageConfig = localStorageEmulatorImageConfig();
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // AI 에이전트가 next dev를 띄울 때 Next가 AGENTS.md를 만들거나 고쳐 쓰지 않게 한다.
+  agentRules: false,
   async headers() {
     return [
       { source: '/(.*)', headers: securityHeaders },
