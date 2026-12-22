@@ -263,10 +263,11 @@ RUN NIGHT
 | 오케스트레이터 | `greenhub-orchestrator` | `claude` / `claude-opus-5-6` (2026-12-22 사용자 지시) | `xhigh` | `bypassPermissions` |
 | 워커 | `greenhub-worker` | `opencode` / `anthropic/claude-opus-5-6` (OpenCode에 저장한 Anthropic API 키) | `medium` (2026-12-22 사용자 지시) | `build`, `auto_accept` 켬 |
 | 대체 워커 | `greenhub-worker-deepseek` | `opencode` / `opencode-go/deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1214, OpenCode Go 구독) | `high` | `build`, `auto_accept` 켬 |
-| 검증자 | `greenhub-verifier` | `codex` / `gpt-6.3-astra` | `high` | `auto` |
-| 난제 해결자 | `greenhub-solver` | `codex` / `gpt-6.3-astra` | `high` | `auto` |
+| 검증자 | `greenhub-verifier` | `codex` / `gpt-6.3-astra` | `high` | `auto-review` |
+| 난제 해결자 | `greenhub-solver` | `codex` / `gpt-6.3-astra` | `high` | `auto-review` |
 
 - 프로필은 서버마다 `~/.paseo/config.json`의 `daemon.agentProfiles`에 두고 `paseo reload`로 다시 읽힌다. 새 서버에서는 이 표대로 다시 만든다. 역할별 시스템 프롬프트는 이 절의 규칙을 요약한 것이며, 규칙은 이 절이 소유한다.
+- 검증자·난제 해결자의 모드는 `auto-review`다(2026-12-22 사용자 결정). 파일 쓰기 권한은 `auto`와 같고, 명령 승인 요청을 사람 대신 Codex 자동 검토자가 처리한다. `auto`는 명령마다 승인을 물어 검증이 멈췄다. 모드가 바뀌어도 검증자가 파일을 고치지 않는 규칙(§11.2)은 그대로다.
 - 오케스트레이터는 Paseo `list_profiles`의 `notes`를 보고 프로필을 고른다. 모델 이름이 바뀌면 이 표와 프로필을 함께 고친다.
 
 ### 11.2 투입 규칙
