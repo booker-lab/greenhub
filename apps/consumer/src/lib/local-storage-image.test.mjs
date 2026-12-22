@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { localStorageEmulatorImageConfig } from './local-storage-image.ts';
+
+test('로컬 런타임(next dev + GREENHUB_LOCAL_RUNTIME=true)에서만 Storage 에뮬레이터 주소를 허용한다', () => {
+  assert.deepEqual(
+    localStorageEmulatorImageConfig({ GREENHUB_LOCAL_RUNTIME: 'true', NODE_ENV: 'development' }),
+    {
+      remotePatterns: [
+        { protocol: 'http', hostname: '127.0.0.1', port: '9199', pathname: '/v0/b/**' },
+        { protocol: 'http', hostname: 'localhost', port: '9199', pathname: '/v0/b/**' },
+      ],
+      dangerouslyAllowLocalIP: true,
+    },
+  );
+});
+
+test('운영·Preview 빌드(NODE_ENV=production)는 로컬 표시가 있어도 아무것도 더하지 않는다', () => {
+  assert.deepEqual(
+    localStorageEmulatorImageConfig({ GREENHUB_LOCAL_RUNTIME: 'true', NODE_ENV: 'production' }),
+    {},
+  );
+  assert.deepEqual(localStorageEmulatorImageConfig({ NODE_ENV: 'production' }), {});
+});
+
+test('로컬 표시가 없거나 true가 아니면 dev에서도 더하지 않는다', () => {
+  assert.deepEqual(localStorageEmulatorImageConfig({ NODE_ENV: 'development' }), {});
+  assert.deepEqual(
+    localStorageEmulatorImageConfig({ GREENHUB_LOCAL_RUNTIME: '1', NODE_ENV: 'development' }),
+    {},
+  );
+  assert.deepEqual(localStorageEmulatorImageConfig({}), {});
+});

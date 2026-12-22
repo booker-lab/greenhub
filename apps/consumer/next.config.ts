@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 import withPWA from "@ducanh2912/next-pwa";
 import bundleAnalyzer from "@next/bundle-analyzer";
+// worker/service-worker-cache.test.mjs가 이 설정을 Node require로 직접 읽어 .ts 확장자가 있어야 찾는다.
+// @ts-expect-error TS5097: tsconfig에 allowImportingTsExtensions가 없다.
+import { localStorageEmulatorImageConfig } from "./src/lib/local-storage-image.ts";
 
 const withBundleAnalyzer = bundleAnalyzer({
   enabled: process.env.ANALYZE === "true",
@@ -47,6 +50,8 @@ function firebaseStorageImagePatterns() {
   }));
 }
 
+const localImageConfig = localStorageEmulatorImageConfig();
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   async headers() {
@@ -56,7 +61,9 @@ const nextConfig: NextConfig = {
     ];
   },
   images: {
-    remotePatterns: firebaseStorageImagePatterns(),
+    // 로컬 런타임에서만 Storage 에뮬레이터 사진을 더한다(운영·Preview 빌드는 빈 값).
+    ...localImageConfig,
+    remotePatterns: [...firebaseStorageImagePatterns(), ...(localImageConfig.remotePatterns ?? [])],
   },
 };
 
