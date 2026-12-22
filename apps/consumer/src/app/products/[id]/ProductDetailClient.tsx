@@ -18,9 +18,11 @@ import {
 } from '@/hooks/useSaleRounds';
 import { captureAcquisition } from '@/lib/acquisition';
 import { getApiBaseUrl } from '@/lib/api-base-url';
+import { isFeatureOn } from '@/lib/features';
 import { classifyStoreProfileFailure, fetchPublicStoreProfile } from '@/lib/public-store-profile';
 import { resolveRoundProductAvailability } from '@/lib/round-product-state';
 import ProductActions from './_components/ProductActions';
+import ProductDetailRestructured from './_components/ProductDetailRestructured';
 import ProductImages from './_components/ProductImages';
 import ProductInfo from './_components/ProductInfo';
 import RoundPurchasePanel, { RoundPurchaseNotices } from './_components/RoundPurchasePanel';
@@ -340,7 +342,13 @@ function RoundUnavailableProductDetail({
   );
 }
 
-function ProductDetailContent({ product, variety, roundProduct }: ProductDetailContentProps) {
+export function ProductDetailContent({ product, variety, roundProduct }: ProductDetailContentProps) {
+  if (roundProduct && isFeatureOn('product-detail-restructure')) {
+    return (
+      <ProductDetailRestructured product={product} variety={variety} roundProduct={roundProduct} />
+    );
+  }
+
   return (
     <div className="mx-auto max-w-[720px] p-0">
       <ProductTopBar />
