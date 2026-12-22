@@ -38,7 +38,7 @@ function sourceFiles(directory) {
 }
 
 const files = sourceFiles(srcDirectory).map((path) => ({
-  path: relative(srcDirectory, path),
+  path: relative(srcDirectory, path).replaceAll('\\', '/'),
   // 주석 줄은 세지 않는다(설명에 굵기 이름을 적을 수 있다).
   source: readFileSync(path, 'utf8')
     .split('\n')

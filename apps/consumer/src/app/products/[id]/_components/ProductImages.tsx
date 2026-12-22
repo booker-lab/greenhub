@@ -7,15 +7,17 @@ import { isFeatureOn } from '@/lib/features';
 interface Props {
   images: string[];
   name: string;
+  /** 상품 상세 새 구성에서 실제 꽃과 다를 수 있음을 알리는 "예시 사진" 표시 */
+  showSampleLabel?: boolean;
 }
 
-export default function ProductImages({ images, name }: Props) {
+export default function ProductImages({ images, name, showSampleLabel = false }: Props) {
   const displayImages = images.length ? images : [PRODUCT_IMAGE_FALLBACK];
   const detailImages = isFeatureOn('detail-images');
   const [activeIdx, setActiveIdx] = useState(0);
   const carouselRef = useRef<HTMLDivElement>(null);
 
-  return (
+  const content = (
     <>
       <div
         ref={carouselRef}
@@ -97,5 +99,29 @@ export default function ProductImages({ images, name }: Props) {
         </div>
       )}
     </>
+  );
+
+  if (!showSampleLabel) return content;
+
+  return (
+    <div className="relative">
+      {content}
+      <span
+        style={{
+          position: 'absolute',
+          top: 12,
+          left: 16,
+          background: 'var(--color-bg)',
+          borderRadius: 'var(--radius-tag)',
+          color: 'var(--color-text)',
+          fontSize: 'var(--font-size-xs)',
+          fontWeight: 'var(--fw-bold)',
+          lineHeight: '20px',
+          padding: '2px 7px',
+        }}
+      >
+        예시 사진
+      </span>
+    </div>
   );
 }

@@ -227,9 +227,12 @@ function Recommendations({ product, round }: { product: Product; round: PublicSa
 export default function DetailExtras({
   product,
   round,
+  hideCare = false,
 }: {
   product: Product;
   round: PublicSaleRound | null;
+  /** 상품 상세 새 구성은 품종 도감 우선 키우는 법을 따로 그리므로 기존 관리 안내 카드를 겹치지 않게 뺀다. */
+  hideCare?: boolean;
 }) {
   // 고시의 생산자 칸이 비어 있으면 매장명을 쓰려고 토글과 상관없이 매장 소개를 읽는다.
   const store = useStoreProfile(
@@ -249,7 +252,7 @@ export default function DetailExtras({
   if (isFeatureOn('size-info') && product.placements?.length) {
     placeRows.push(['어울리는 곳', product.placements.map((p) => PLACEMENT_LABELS[p]).join(', ')]);
   }
-  const care = isFeatureOn('care-guide') ? product.careGuide : undefined;
+  const care = isFeatureOn('care-guide') && !hideCare ? product.careGuide : undefined;
   const producer =
     isFeatureOn('seller-store') && store && (store.intro || store.story) ? store : null;
 
