@@ -22,4 +22,5 @@ export { useAdminOrders } from './useAdmin.commerce';
 export type { AdminSettlementFilters } from './useAdmin.settlements';
 export { useAdminSettlements } from './useAdmin.settlements';
 export { useAdminBanner } from './useAdmin.banner';
+export { useAdminList } from './useAdmin.list';
 export { useAdminInvite } from './useAdmin.invite';
