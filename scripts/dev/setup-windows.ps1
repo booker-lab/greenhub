@@ -2,7 +2,8 @@
 #  1. fnm(Node 버전 관리자)이 없으면 winget으로 설치한다.
 #  2. PowerShell·Git Bash 프로필에 fnm 자동 전환을 넣는다(이미 fnm 설정이 있으면 건너뛴다).
 #     프로필이 실행되도록 현재 사용자 실행 정책이 Restricted·AllSigned면 RemoteSigned로 바꾼다.
-#  3. .nvmrc의 Node를 설치해 쓰고 corepack(pnpm)을 켠다.
+#  3. .nvmrc의 Node를 설치해 쓰고 corepack(pnpm)을 켠다. fnm 기본 Node 경로를 사용자 PATH에 넣어
+#     셸 프로필을 읽지 않는 프로세스(Paseo가 띄우는 에이전트 셸 등)도 같은 Node·pnpm을 찾게 한다.
 #  4. pnpm install --frozen-lockfile, Playwright chromium 설치, pnpm dev:check를 실행한다.
 # 실행: 저장소 루트의 setup.bat을 더블클릭하거나 PowerShell에서 .\scripts\dev\setup-windows.ps1
 # Windows PowerShell 5.1에서 돌아야 하므로 PowerShell 7 전용 문법(??, &&, 삼항 연산자)을 쓰지 않는다.
@@ -146,6 +147,28 @@ function Use-PinnedNode([string]$Version) {
   Write-Host "Node $current 사용"
 }
 
+function Add-DefaultNodeToUserPath {
+  if (-not $onWindows) { return }
+  # fnm env를 거친 이 창에는 FNM_DIR이 있다. 없으면 Windows 기본 위치를 쓴다.
+  $fnmDir = $env:FNM_DIR
+  if (-not $fnmDir) { $fnmDir = Join-Path $env:APPDATA 'fnm' }
+  $aliasDir = Join-Path (Join-Path $fnmDir 'aliases') 'default'
+  if (-not (Test-Path -LiteralPath (Join-Path $aliasDir 'node.exe'))) {
+    Write-Warning "fnm 기본 Node를 찾지 못해 사용자 PATH에 넣지 않았다: $aliasDir"
+    return
+  }
+  $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+  $parts = @()
+  if ($userPath) { $parts = @($userPath -split ';' | Where-Object { $_ }) }
+  if ($parts -contains $aliasDir) {
+    Write-Host "사용자 PATH에 fnm 기본 Node 있음: $aliasDir"
+    return
+  }
+  [Environment]::SetEnvironmentVariable('Path', (($parts + $aliasDir) -join ';'), 'User')
+  Write-Host "사용자 PATH에 fnm 기본 Node 추가함: $aliasDir"
+  Write-Host '이미 떠 있는 Paseo 같은 앱은 완전히 종료했다가 다시 실행해야 반영된다.'
+}
+
 function Write-SystemNodeWarning([string]$Version) {
   if (-not $onWindows) { return }
   # fnm은 터미널 안에서만 PATH를 바꾼다. 탐색기에서 더블클릭한 .bat은 시스템 PATH의 Node를 쓴다.
@@ -171,6 +194,7 @@ Add-ShellProfiles
 
 Write-Step "3/5 Node $nodeVersion (.nvmrc)"
 Use-PinnedNode $nodeVersion
+Add-DefaultNodeToUserPath
 
 Write-Step '4/5 의존성 설치'
 Invoke-Native 'pnpm' @('install', '--frozen-lockfile')

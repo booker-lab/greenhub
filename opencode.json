@@ -1,0 +1,20 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "permissions": [
+    { "action": "question", "resource": "*", "effect": "deny" },
+    { "action": "skill", "resource": "grill-with-docs", "effect": "deny" },
+    { "action": "skill", "resource": "grilling", "effect": "deny" },
+    { "action": "skill", "resource": "domain-modeling", "effect": "deny" },
+    { "action": "shell", "resource": "git push *", "effect": "deny" },
+    { "action": "shell", "resource": "gh *", "effect": "deny" },
+    { "action": "shell", "resource": "vercel *", "effect": "deny" },
+    { "action": "shell", "resource": "npx vercel *", "effect": "deny" },
+    { "action": "shell", "resource": "railway *", "effect": "deny" },
+    { "action": "shell", "resource": "npx railway *", "effect": "deny" },
+    { "action": "shell", "resource": "gcloud *", "effect": "deny" },
+    { "action": "shell", "resource": "*firebase deploy*", "effect": "deny" },
+    { "action": "shell", "resource": "node scripts/ops/*", "effect": "deny" },
+    { "action": "shell", "resource": "node scripts/release/production-deploy.mjs*", "effect": "deny" },
+    { "action": "shell", "resource": "node scripts/release/release-record.mjs*", "effect": "deny" }
+  ]
+}

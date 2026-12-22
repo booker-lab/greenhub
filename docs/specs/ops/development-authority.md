@@ -157,6 +157,8 @@ semantic result
 
 ## 9. Natural-language BUILD front door
 
+> 2026-12-22 Paseo 오케스트레이션(§11) 도입 뒤 기본 경로가 아니다. 무인 밤샘 배치가 필요할 때 고르는 선택 경로이며, 코드와 focused proof는 그대로 유지한다.
+
 `MODE: BUILD` 자연어 요청 하나는 `scripts/agent/run-build.mjs`가 소유한다. 이 thin adapter는 자체 executor나 control plane이 아니라 기존 loop의 front door이며, 다음 순서만 소유한다.
 
 ```text
@@ -206,6 +208,8 @@ BUILD request (MODE: BUILD + 자연어)
 
 ## 10. Foreground Night Run
 
+> §9와 같이 2026-12-22부터 기본 경로가 아닌 선택 경로다(§11).
+
 `RUN NIGHT`는 여러 BUILD cycle을 밤새 연속 실행하는 얇은 foreground wrapper이며 `scripts/agent/run-night.mjs`가 소유한다. 새 planner나 control plane이 아니라 기존 BUILD front door의 반복/lifetime 실행자다.
 
 ```text
@@ -247,3 +251,45 @@ RUN NIGHT
 - OpenCode는 기존 `VISIBLE_TUI` 계약을 유지한다. Codex는 제한된 `codex exec --json` backend로 selector/planner에는 `read-only`, mutation에는 task-owned isolated workspace의 `workspace-write` sandbox를 사용한다.
 - Codex는 OpenCode attach/TUI를 요구하지 않는다. Night Run control terminal에서 Codex 진행과 진단을 관찰한다. Codex의 책임은 bounded workspace mutation까지이며 proof, candidate, publication, PR, merge, remote read-back은 기존 Greenhub authority가 계속 소유한다.
 - Night summary는 선택 backend와 관찰된 backend를 기록한다. 한 Night Run은 하나의 backend를 모든 BUILD cycle에 전달한다.
+
+## 11. Paseo 오케스트레이션 (기본 실행 경로)
+
+2026-12-22부터 기본 개발 경로다. Paseo ADE의 **오케스트레이터** 세션이 **워커**·**검증자**·**난제 해결자**를 띄워 일을 나눈다. 용어는 `docs/GLOSSARY.md`가 정의한다. Paseo는 실행 수단이고 실행 권위가 아니다(`docs/CRITICAL_LOGIC.md` #CL-170). §1~§8은 그대로 적용된다.
+
+### 11.1 역할과 Paseo 프로필
+
+| 역할 | 프로필 id | provider / model | 생각 수준 | 모드 |
+|---|---|---|---|---|
+| 오케스트레이터 | `greenhub-orchestrator` | `claude` / `claude-opus-5-5` | `xhigh` | `bypassPermissions` |
+| 워커 | `greenhub-worker` | `opencode` / `opencode-go/deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1214, OpenCode Go 구독) | 기본 | `build`, `auto_accept` 켬 |
+| 검증자 | `greenhub-verifier` | `codex` / `gpt-6.3-astra` | `high` | `auto` |
+| 난제 해결자 | `greenhub-solver` | `codex` / `gpt-6.3-astra` | `high` | `auto` |
+
+- 프로필은 서버마다 `~/.paseo/config.json`의 `daemon.agentProfiles`에 두고 `paseo reload`로 다시 읽힌다. 새 서버에서는 이 표대로 다시 만든다. 역할별 시스템 프롬프트는 이 절의 규칙을 요약한 것이며, 규칙은 이 절이 소유한다.
+- 오케스트레이터는 Paseo `list_profiles`의 `notes`를 보고 프로필을 고른다. 모델 이름이 바뀌면 이 표와 프로필을 함께 고친다.
+
+### 11.2 투입 규칙
+
+- 변경 작업은 기본적으로 워커에 맡긴다. 워커 하나는 bounded outcome 하나(§1)를 맡는다.
+- 검증자는 파일을 고치지 않고 diff와 proof를 따로 검토해 발견만 보고한다. 다음을 건드린 변경은 PR 병합 전에 1회 반드시 거친다: 결제, 인증, Firebase 규칙(`firestore.rules`·`storage.rules`·`firestore.indexes.json`), 주문 상태 전이, 데이터 이전, 운영 스크립트(`scripts/ops`·`scripts/release`). 그 밖은 오케스트레이터가 판단한다.
+- 난제 해결자는 워커가 같은 문제로 proof에 2번 실패했거나 오케스트레이터가 원인을 좁히지 못할 때만 투입한다.
+- 워커 모델(OpenCode Go 구독 한도)이 한도나 중단으로 응답하지 않으면 다른 모델로 넘기지 않는다. 새 워커를 띄우지 않고 사용자에게 알린다. 데이터 정책을 확인하지 않은 모델로 코드를 보내지 않고, 오케스트레이터와 같은 사용량 한도를 나눠 쓰지 않기 위해서다.
+
+### 11.3 격리·권한·게시
+
+- 코드를 바꾸는 워커·난제 해결자는 하나당 Paseo worktree 하나에서 일한다(§2, 같은 surface에 active mutator 하나). 읽기만 하는 에이전트는 기존 workspace를 써도 된다.
+- 워커·난제 해결자는 수정, 로컬 proof(§4·§4.1), 로컬 커밋까지 한다. push, PR, 배포, 운영 데이터·외부 서비스 명령은 하지 않는다. 사용자에게 질문하지 않고, 결정이 필요하면 멈추고 오케스트레이터에 보고한다.
+- 루트 `opencode.json`은 OpenCode 워커에서 `question` 도구, 질문형 스킬(`grill-with-docs`·`grilling`·`domain-modeling`), `git push`·`gh`·배포 CLI·운영 스크립트 실행을 막는다. 지시를 대신하지 않는 보조 장치다.
+- 오케스트레이터는 워커 결과의 diff와 proof를 다시 확인한 뒤, 사용자 요청 범위 안에서 push와 PR 생성까지 한다. `main` 병합은 사용자가 그 PR을 승인할 때만 한다. 운영 배포는 기존 승인 게이트(`docs/memory.md` `다음 작업`의 운영 배포 순서)를 따른다.
+- 작업이 끝나면 이번 작업이 만든 에이전트·worktree만 정리한다(§7).
+
+### 11.4 실행 환경
+
+- Paseo가 띄우는 셸은 셸 프로필을 읽지 않을 수 있다. 그래서 `scripts/dev/setup-windows.ps1`이 fnm 기본 Node 경로를 사용자 PATH에 넣는다.
+- 사용자 PATH나 `JAVA_HOME`을 바꾼 뒤에는 Paseo를 완전히 종료했다가 다시 실행해야 에이전트에 반영된다. 창만 닫으면 데몬이 이전 환경으로 남는다.
+- Codex provider 실행 경로(`agents.providers.codex.command`)는 파일 이름이 `codex.exe`여야 한다. Paseo의 Codex 사용량 소스는 이름이 다르면(WinGet 원본 `codex-x86_64-pc-windows-msvc.exe` 등) 로그인 파일을 읽지 않아 사용량이 보이지 않는다. 개발자 모드가 꺼진 Windows에서는 관리자 PowerShell로 `~/.local/bin/codex.exe` 심볼릭 링크를 WinGet 원본에 걸고 그 경로를 쓴다.
+- 워커의 OpenCode Go 구독은 `opencode auth login opencode --method device`로 Console 계정을 연결해 쓴다. 로그인 직후 Paseo 모델 목록에 `opencode-go/` 모델이 없으면 `paseo provider diagnostic opencode`로 OpenCode 서버를 새로 띄운다.
+
+### 11.5 grill-with-docs
+
+- 계획이나 설계가 흐릿할 때 사용자가 `/grill-with-docs`로 부른다. 용어는 `docs/GLOSSARY.md`에, 결정 기록은 `docs/CRITICAL_LOGIC.md` `#CL-NN`에 쓴다. 출처와 로컬 변경은 `.claude/skills/MATTPOCOCK-SKILLS.md`가 소유한다.
