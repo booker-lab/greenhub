@@ -2,13 +2,13 @@
 
 import { Input } from '@greenhub/ui/components/input';
 import { useId } from 'react';
-import { Field, FieldLabel } from '../../../../components/Field';
-import { ChoiceRow, FieldCard } from '../FormPrimitives';
-import ImageUpload from '../ImageUpload';
-import { CATEGORIES, type ProductFormData } from '../productForm.types';
-import VarietySelector from '../VarietySelector';
+import { Field, FieldLabel } from '../../../components/Field';
+import { ChoiceRow, FieldCard } from './FormPrimitives';
+import ImageUpload from './ImageUpload';
+import { CATEGORIES, type ProductFormData } from './productForm.types';
+import VarietySelector from './VarietySelector';
 
-interface Step1BasicProps {
+interface ProductBasicSectionProps {
   storeId: string;
   token: string;
   form: ProductFormData;
@@ -17,14 +17,15 @@ interface Step1BasicProps {
   setError: (msg: string) => void;
 }
 
-export function Step1Basic({
+/** 상품 등록·수정 한 화면의 기본 구역(사진·상품명·카테고리·품종). */
+export function ProductBasicSection({
   storeId,
   token,
   form,
   set,
   setAvailableStemTypes,
   setError,
-}: Step1BasicProps) {
+}: ProductBasicSectionProps) {
   const nameId = useId();
   return (
     <div className="flex flex-col gap-3">

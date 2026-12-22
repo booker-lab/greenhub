@@ -107,13 +107,13 @@ CONSUMER_LOCAL_E2E=1 SELLER_BASE=http://localhost:3002 CONSUMER_BASE=http://loca
 ```
 
 - `CONSUMER_LOCAL_E2E=1`이 없으면 `consumer-local-*.spec.ts`는 모두 건너뛴다(일반·회차 원격 E2E에서도 건너뜀). 켰는데 토글이 꺼진 빌드면 데이터를 만들기 전에 이유를 밝히고 실패한다.
-- spec이 전용 판매자·가게(`round_direct`)·옵션 재고 품목 2개·옵션 상품 2개·판매 중 회차를 에뮬레이터에 만들고 afterAll에서 그 문서와 그 판매자가 남긴 기록만 지운다. 새 상품 등록 시험이 화면에서 만든 상품(등록 응답의 ID)과 AI 미리보기 요청이 남긴 그 판매자의 `aiUsage` 기록도 함께 지운다. 주문·결제는 하지 않는다.
-- 로컬 실행기는 `GEMINI_API_KEY`를 비워 띄우므로 등록 4단계의 AI 문구 생성은 외부를 부르지 않고 바로 실패하며, 시험은 문구를 직접 넣는다.
+- spec이 전용 판매자·가게(`round_direct`)·옵션 재고 품목 2개·옵션 상품 2개·판매 중 회차를 에뮬레이터에 만들고 afterAll에서 그 문서와 그 판매자가 남긴 기록만 지운다. 새 상품 등록 시험이 화면에서 만든 상품(등록 응답의 ID)도 함께 지운다. 주문·결제는 하지 않는다.
+- 시험은 상품 등록·수정 화면(한 화면)에서 필요한 값을 직접 입력해 저장한다. AI 문구 생성 단계는 없다.
 - 시드 상품에는 사진을 넣지 않는다. 개발 서버의 `next/image`는 허용하지 않은 호스트의 사진을 만나면 화면을 깨뜨린다.
 
 | spec | 확인하는 것 |
 | --- | --- |
-| `consumer-local-option-sheet` | 하단 바 장바구니 → 옵션 시트, 첫 선택지 미리 고름, 추가 금액 표기, 실제 `GET /products/:id/option-availability` 값으로 "N개 남음"·품절(고를 수 없음), 남은 수량까지만 수량 늘리기, 고른 옵션·수량·금액이 장바구니 화면과 저장값에 반영. 판매자 상품 수정 5단계의 "재고 연결" 칸에서 재고를 골라 저장 → 상품 문서에 `stockId` 저장 → 손님 옵션 시트에 "N개 남음". 새 상품 등록(사진 없이 1~5단계)에서 옵션 묶음·선택지를 만들고 재고를 연결해 등록 → 상품 문서의 옵션·`stockId` 저장값, 판매자 상품 목록에 보임, 공개 `option-availability`가 연결된 선택지의 남은 수량만 돌려줌 |
+| `consumer-local-option-sheet` | 하단 바 장바구니 → 옵션 시트, 첫 선택지 미리 고름, 추가 금액 표기, 실제 `GET /products/:id/option-availability` 값으로 "N개 남음"·품절(고를 수 없음), 남은 수량까지만 수량 늘리기, 고른 옵션·수량·금액이 장바구니 화면과 저장값에 반영. 판매자 상품 수정 화면의 "재고 연결" 칸에서 재고를 골라 저장 → 상품 문서에 `stockId` 저장 → 손님 옵션 시트에 "N개 남음". 새 상품 등록(사진 없이 한 화면)에서 옵션 묶음·선택지를 만들고 재고를 연결해 등록 → 상품 문서의 옵션·`stockId` 저장값, 판매자 상품 목록에 보임, 공개 `option-availability`가 연결된 선택지의 남은 수량만 돌려줌 |
 
 ## 기사 디자인 시스템 spec 로컬 실행
 
@@ -128,7 +128,7 @@ cd apps/e2e && DRIVER_BASE=http://127.0.0.1:3203 pnpm exec playwright test tests
 
 ## 셀러 상품 실제 저장 spec
 
-`tests/seller-product-lifecycle.spec.ts`는 셀러 화면에서 상품을 사진 없이 실제로 등록하고, 목록에 보이는지 확인한 뒤, 가격을 바꿔 저장하고, 삭제한다(감사 S-01·S-02 회귀). 폼 렌더·단계 이동은 `tests/seller-product-create.spec.ts`가 그대로 맡는다.
+`tests/seller-product-lifecycle.spec.ts`는 셀러 화면에서 상품을 사진 없이 실제로 등록하고, 목록에 보이는지 확인한 뒤, 가격을 바꿔 저장하고, 삭제한다(감사 S-01·S-02 회귀). 폼 렌더·입력 검증은 `tests/seller-product-create.spec.ts`가 그대로 맡는다.
 
 - 원격 Preview가 있어야 돈다. PR마다 돌리지 않고 release train의 일반 Preview E2E(`.github/workflows/e2e.yml`, chromium)에서 함께 돈다.
 - `TEST_SELLER_EMAIL`/`TEST_SELLER_PASSWORD`가 없으면 건너뛴다. `SELLER_BASE`가 운영 도메인(`greenlove.co.kr`·그 하위 도메인)이면 건너뛴다. 비워 두면 기본값이 운영이라 건너뛴다.
@@ -136,7 +136,7 @@ cd apps/e2e && DRIVER_BASE=http://127.0.0.1:3203 pnpm exec playwright test tests
 - 이름은 `E2E <실행 ID> <시도별 접미어> 장미`다. 실행 ID는 `ROUND_DIRECT_E2E_RUN_ID`(일반 Preview E2E는 `generic-<run_id>-<attempt>`), 없으면 `legacy-shared`.
 - 이 테스트가 등록 응답으로 받은 상품 ID만 기록하고, 화면 삭제가 확인되지 않은 상품은 afterEach가 같은 API로 지운다. 성공·단언 실패·예외·시간 초과 모두 같다. 정리에 실패하면 테스트가 실패한다. 기록하지 않은 상품은 지우지 않는다.
 
-로컬 `pnpm dev:local` 스택(셀러 `localhost:3002`, seed된 로컬 셀러)에 붙이는 절차는 아래와 같다. 2026-12-06 `3ae64739` 기준으로 실행해 chromium 1건 통과를 확인했다. 로컬 셀러는 스택이 만들어 주지 않고 시드 스크립트가 만든다. 시드를 건너뛰면 globalSetup의 셀러 로그인이 `UPSTREAM_CREDENTIAL_REJECTED`로 실패한다. 시드는 아래 로컬 전용 환경 변수가 모두 있어야 돈다(없으면 이유를 밝히고 거부). 로컬 런타임은 Credentials 헤더 게이트를 생략하지만 `loginViaCredentials`가 `E2E_TEST_SECRET` 값이 있어야 시작하므로 아무 값이나 넣는다. 만든 상품은 테스트가 지운다. 등록 4단계의 AI 미리보기 요청이 로컬 셀러의 그날 `aiUsage` 사용량 문서를 에뮬레이터에 남긴다.
+로컬 `pnpm dev:local` 스택(셀러 `localhost:3002`, seed된 로컬 셀러)에 붙이는 절차는 아래와 같다. 2026-12-06 `3ae64739` 기준으로 실행해 chromium 1건 통과를 확인했다. 로컬 셀러는 스택이 만들어 주지 않고 시드 스크립트가 만든다. 시드를 건너뛰면 globalSetup의 셀러 로그인이 `UPSTREAM_CREDENTIAL_REJECTED`로 실패한다. 시드는 아래 로컬 전용 환경 변수가 모두 있어야 돈다(없으면 이유를 밝히고 거부). 로컬 런타임은 Credentials 헤더 게이트를 생략하지만 `loginViaCredentials`가 `E2E_TEST_SECRET` 값이 있어야 시작하므로 아무 값이나 넣는다. 만든 상품은 테스트가 지운다. 상품 등록·수정 화면은 단계 이동 없이 한 화면에서 바로 저장한다.
 
 ```bash
 pnpm dev:local                          # 다른 터미널에서 먼저 띄운다(scripts/dev/local/README.md)

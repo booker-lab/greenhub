@@ -5,12 +5,9 @@ import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { useStoreSalesMode } from '@/hooks/useStoreSalesMode';
 import { Button } from '../../../components/Button';
-import AIPreviewPanel from './AIPreviewPanel';
+import { ProductBasicSection } from './ProductBasicSection';
 import type { ProductFormProps } from './productForm.types';
-import SellerNoteInput from './SellerNoteInput';
-import { StepIndicator } from './StepIndicator';
-import { Step1Basic } from './steps/Step1Basic';
-import { Step5Pricing } from './steps/Step5Pricing';
+import { ProductPricingSection } from './ProductPricingSection';
 import TouchSelector from './TouchSelector';
 import { useProductForm } from './useProductForm';
 
@@ -21,67 +18,12 @@ const TEXT = 'm-0 p-0 text-base font-normal';
 const UNSTYLED_BUTTON =
   'cursor-pointer appearance-none border-0 bg-transparent p-0 text-start text-base text-inherit no-underline [-webkit-tap-highlight-color:transparent] [touch-action:manipulation]';
 
+/** 상품 등록·수정 한 화면. 마법사 단계 이동 없이 모든 구역을 한 번에 보여 주고 한 번에 저장한다. */
 export default function ProductForm(props: ProductFormProps) {
   const { mode, storeId, token } = props;
   const router = useRouter();
   const f = useProductForm(props);
   const salesMode = useStoreSalesMode(storeId, token);
-
-  function renderStep() {
-    switch (f.step) {
-      case 1:
-        return (
-          <Step1Basic
-            storeId={storeId}
-            token={token}
-            form={f.form}
-            set={f.set}
-            setAvailableStemTypes={f.setAvailableStemTypes}
-            setError={f.setError}
-          />
-        );
-      case 2:
-        return (
-          <TouchSelector
-            value={f.form.selection}
-            onChange={(s) => f.set('selection', s)}
-            availableStemTypes={f.availableStemTypes}
-          />
-        );
-      case 3:
-        return (
-          <SellerNoteInput value={f.form.sellerNote} onChange={(v) => f.set('sellerNote', v)} />
-        );
-      case 4:
-        return (
-          <AIPreviewPanel
-            loading={f.aiLoading}
-            headline={f.form.content.headline}
-            description={f.form.content.description}
-            isEditedByUser={f.form.content.isEditedByUser}
-            conflicts={f.conflicts}
-            onHeadlineChange={(v) => f.setContent({ headline: v, isEditedByUser: true })}
-            onDescriptionChange={(v) => f.setContent({ description: v, isEditedByUser: true })}
-            onRegenerate={f.generateContent}
-            onSellerOverride={() => {
-              f.set('sellerOverride', true);
-              f.setConflicts([]);
-            }}
-          />
-        );
-      case 5:
-        return (
-          <Step5Pricing
-            storeId={storeId}
-            token={token}
-            form={f.form}
-            set={f.set}
-            setGroupConfig={f.setGroupConfig}
-            salesMode={salesMode}
-          />
-        );
-    }
-  }
 
   return (
     <PageShell>
@@ -114,11 +56,30 @@ export default function ProductForm(props: ProductFormProps) {
         }
       />
 
-      <StepIndicator step={f.step} />
-
       <div className="mx-auto max-w-[720px] px-4 pt-4 pb-24 break-keep [overflow-wrap:anywhere]">
         <div className="flex flex-col gap-3">
-          {renderStep()}
+          <ProductBasicSection
+            storeId={storeId}
+            token={token}
+            form={f.form}
+            set={f.set}
+            setAvailableStemTypes={f.setAvailableStemTypes}
+            setError={f.setError}
+          />
+          <TouchSelector
+            value={f.form.selection}
+            onChange={(s) => f.set('selection', s)}
+            availableStemTypes={f.availableStemTypes}
+          />
+          <ProductPricingSection
+            storeId={storeId}
+            token={token}
+            form={f.form}
+            set={f.set}
+            setGroupConfig={f.setGroupConfig}
+            salesMode={salesMode}
+            pickCriteriaResetToken={f.draftResetCount}
+          />
           {f.error && (
             <p
               className={`${TEXT} px-2.5 text-center`}
@@ -128,31 +89,15 @@ export default function ProductForm(props: ProductFormProps) {
             </p>
           )}
           <div className="mt-2.5 flex flex-row flex-wrap items-center justify-start gap-2.5">
-            {f.step > 1 && (
-              <Button onClick={f.goPrev} variant="outline-gray" size="lg" className="flex-1">
-                이전
-              </Button>
-            )}
-            {f.step < 5 ? (
-              <Button
-                onClick={f.goNext}
-                size="lg"
-                className="flex-1"
-                style={{ backgroundColor: 'var(--primary)', fontWeight: 'var(--fw-bold)' }}
-              >
-                다음
-              </Button>
-            ) : (
-              <Button
-                onClick={f.handleSubmit}
-                disabled={f.submitting}
-                size="lg"
-                className="flex-1"
-                style={{ backgroundColor: 'var(--primary)', fontWeight: 'var(--fw-bold)' }}
-              >
-                {f.submitting ? '처리 중...' : mode === 'create' ? '등록하기' : '저장하기'}
-              </Button>
-            )}
+            <Button
+              onClick={f.handleSubmit}
+              disabled={f.submitting}
+              size="lg"
+              className="flex-1"
+              style={{ backgroundColor: 'var(--primary)', fontWeight: 'var(--fw-bold)' }}
+            >
+              {f.submitting ? '처리 중...' : mode === 'create' ? '등록하기' : '저장하기'}
+            </Button>
           </div>
         </div>
       </div>
