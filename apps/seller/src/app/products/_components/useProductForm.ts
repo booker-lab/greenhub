@@ -11,9 +11,9 @@ import { pickCriteriaBody } from './pickCriteria';
 import { coreProductPayload } from './productPayload';
 import {
   DRAFT_AUTOSAVE_DELAY_MS,
+  draftAutoSaveAction,
   draftSnapshot,
   restoreProductDraft,
-  shouldAutoSaveDraft,
 } from './productDraft';
 import {
   type ExtrasBodyResult,
@@ -64,6 +64,8 @@ export function useProductForm({
   const draftSavedResetTimer = useResettableTimeout();
   // 신규 등록 자동 임시저장 타이머. 언마운트하면 useResettableTimeout이 해제한다.
   const draftAutoSaveTimer = useResettableTimeout();
+  // 이번 방문에 임시저장을 예약했거나 실제로 저장했는지. 복원 직후 같은 커밋에서는 false다.
+  const draftChangedThisVisit = useRef(false);
 
   // 신규 등록 시에만 localStorage 임시저장 복원. 예전 5단계 마법사 때 저장한 값도 읽는다.
   useEffect(() => {
@@ -85,12 +87,27 @@ export function useProductForm({
   }, [initialData?.name, initialData]);
 
   // 신규 등록: 입력이 바뀌면 잠시 뒤 자동 임시저장한다(다른 탭에 다녀와도 남게).
+  // 이번 방문에 바꿨다가 처음 상태로 되돌리면 남아 있던 임시저장도 지운다.
   useEffect(() => {
     const pristine = withNoticeDefaults(defaultForm(), noticeDefaults.current);
-    if (!shouldAutoSaveDraft({ mode, form, pristine })) {
+    const action = draftAutoSaveAction({
+      mode,
+      form,
+      pristine,
+      changedThisVisit: draftChangedThisVisit.current,
+    });
+    if (action === 'none') {
       draftAutoSaveTimer.clear();
       return;
     }
+    if (action === 'clear') {
+      draftAutoSaveTimer.clear();
+      try {
+        localStorage.removeItem(draftKey);
+      } catch {}
+      return;
+    }
+    draftChangedThisVisit.current = true;
     draftAutoSaveTimer.schedule(() => {
       try {
         localStorage.setItem(draftKey, draftSnapshot(form));
@@ -127,6 +144,7 @@ export function useProductForm({
   }
 
   function handleDraftSave() {
+    draftChangedThisVisit.current = true;
     try {
       localStorage.setItem(draftKey, draftSnapshot(form));
       setDraftSaved(true);

@@ -17,21 +17,28 @@ export function draftSnapshot(form: ProductFormData): string {
   return JSON.stringify(form);
 }
 
+export type DraftAutoSaveAction = 'save' | 'clear' | 'none';
+
 /**
- * 자동 임시저장 여부. 신규 등록 모드에서만 저장하고, 아무것도 쓰지 않은 처음 상태는 저장하지 않는다.
- * 그래야 '초기화'나 첫 진입 직후 빈 임시저장이 다시 생기지 않는다.
+ * 자동 임시저장 effect가 할 일.
+ * - 신규 등록에서만 동작하고, 수정 모드는 아무것도 하지 않는다.
+ * - 처음 상태라도 이번 방문에 폼을 바꾼 적이 있으면 남아 있던 임시저장을 지운다.
+ * - 처음 상태이고 바꾼 적도 없으면 저장본을 건드리지 않는다(복원 직후 같은 커밋에서 지우지 않도록).
  */
-export function shouldAutoSaveDraft({
+export function draftAutoSaveAction({
   mode,
   form,
   pristine,
+  changedThisVisit,
 }: {
   mode: 'create' | 'edit';
   form: ProductFormData;
   pristine: ProductFormData;
-}): boolean {
-  if (mode !== 'create') return false;
-  return JSON.stringify(form) !== JSON.stringify(pristine);
+  changedThisVisit: boolean;
+}): DraftAutoSaveAction {
+  if (mode !== 'create') return 'none';
+  if (JSON.stringify(form) !== JSON.stringify(pristine)) return 'save';
+  return changedThisVisit ? 'clear' : 'none';
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

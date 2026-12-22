@@ -8,6 +8,7 @@ import { LoadingState } from '@/components/StateViews';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 import type { ProductFormData } from '../../_components/ProductForm';
 import ProductForm from '../../_components/ProductForm';
+import { selectionFromProduct } from '../../_components/TouchSelector';
 import { pickCriteriaFromProduct } from '../../_components/pickCriteria';
 import { extrasFromProduct } from '../../_components/productExtras';
 import { marketRefFormFromProduct } from '@/lib/market-price';
@@ -78,15 +79,7 @@ export default function EditProductPage() {
           saleType: data.saleType ?? 'normal',
           images: data.images ?? [],
           varietyId: data.varietyId ?? '',
-          selection: data.selection
-            ? { careLevel: 'normal', ...data.selection }
-            : {
-                colors: data.colors ?? [],
-                fragrance: 'none',
-                bloomCondition: 'half',
-                careLevel: 'normal',
-                bundleUnit: '',
-              },
+          selection: selectionFromProduct(data),
           pickCriteria: pickCriteriaFromProduct(data),
           extras: extrasFromProduct(data),
           marketRef: marketRefFormFromProduct(data.marketRef),
