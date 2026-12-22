@@ -5,6 +5,7 @@ import {
   type Variety,
   type VarietyOccasion,
 } from '@greenhub/shared';
+import { textLength } from '../../../lib/textLength';
 
 // 품종 도감 작성 화면(상품 등록·상세페이지 개편 T2) 순수 로직.
 // 저장은 PATCH /varieties/:id에 도감 칸(intro·careGuide·occasions)만 보낸다.
@@ -100,17 +101,17 @@ export function buildVarietyDogamPayload(form: VarietyDogamForm): VarietyDogamPa
   };
 }
 
-/** 공백을 정리한 뒤의 길이로 상한을 검사한다(@greenhub/shared 상수와 같은 값). */
+/** 공백을 정리한 뒤의 길이로 상한을 검사한다(API MaxLength와 같은 방식으로 센다). */
 export function validateVarietyDogam(form: VarietyDogamForm): VarietyDogamValidationResult {
   const payload = buildVarietyDogamPayload(form);
-  if (payload.intro.length > VARIETY_INTRO_MAX_LENGTH) {
+  if (textLength(payload.intro) > VARIETY_INTRO_MAX_LENGTH) {
     return {
       ok: false,
       error: { field: 'intro', maxLength: VARIETY_INTRO_MAX_LENGTH },
     };
   }
   for (const field of CARE_FIELDS) {
-    if (payload.careGuide[field].length > VARIETY_CARE_TEXT_MAX_LENGTH) {
+    if (textLength(payload.careGuide[field]) > VARIETY_CARE_TEXT_MAX_LENGTH) {
       return {
         ok: false,
         error: { field, maxLength: VARIETY_CARE_TEXT_MAX_LENGTH },

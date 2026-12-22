@@ -95,6 +95,57 @@ describe('입력 검증', () => {
     }
   });
 
+  it('소개는 이모지를 한 글자로 세어 한글 299자+🌹는 통과하고 301자는 막는다', () => {
+    const ok = validateVarietyDogam({
+      intro: `${'가'.repeat(VARIETY_INTRO_MAX_LENGTH - 1)}🌹`,
+      careGuide: { watering: '', light: '', temperature: '' },
+      occasions: [],
+    });
+    expect(ok.ok).toBe(true);
+
+    const tooLong = validateVarietyDogam({
+      intro: `${'가'.repeat(VARIETY_INTRO_MAX_LENGTH)}🌹`,
+      careGuide: { watering: '', light: '', temperature: '' },
+      occasions: [],
+    });
+    expect(tooLong).toEqual({
+      ok: false,
+      error: { field: 'intro', maxLength: VARIETY_INTRO_MAX_LENGTH },
+    });
+  });
+
+  it.each(['watering', 'light', 'temperature'] as const)(
+    '키우는 법 %s는 이모지를 한 글자로 세어 119자+🌹는 통과하고 121자는 막는다',
+    (field) => {
+      const ok = validateVarietyDogam({
+        intro: '',
+        careGuide: {
+          watering: '',
+          light: '',
+          temperature: '',
+          [field]: `${'가'.repeat(VARIETY_CARE_TEXT_MAX_LENGTH - 1)}🌹`,
+        },
+        occasions: [],
+      });
+      expect(ok.ok).toBe(true);
+
+      const tooLong = validateVarietyDogam({
+        intro: '',
+        careGuide: {
+          watering: '',
+          light: '',
+          temperature: '',
+          [field]: `${'가'.repeat(VARIETY_CARE_TEXT_MAX_LENGTH)}🌹`,
+        },
+        occasions: [],
+      });
+      expect(tooLong).toEqual({
+        ok: false,
+        error: { field, maxLength: VARIETY_CARE_TEXT_MAX_LENGTH },
+      });
+    },
+  );
+
   it('소개가 상한을 넘으면 소개 칸 오류를 돌려준다', () => {
     const result = validateVarietyDogam({
       intro: '가'.repeat(VARIETY_INTRO_MAX_LENGTH + 1),
