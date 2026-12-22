@@ -249,6 +249,86 @@ test('동결된 포트·marker·Firebase identity를 모든 child spec에 투영
   assert.equal(firebaseSpec.env.PATH, 'C:\\Java\\21\\bin;test-path');
 });
 
+test('저장소에 고정된 Firebase CLI가 있으면 플랫폼별 실행 파일을 기본으로 쓴다', () => {
+  const cases = [
+    {
+      platform: 'win32',
+      repositoryRoot: 'C:\\repo',
+      expected: 'C:\\repo\\scripts\\node_modules\\.bin\\firebase.CMD',
+    },
+    {
+      platform: 'linux',
+      repositoryRoot: '/repo',
+      expected: '/repo/scripts/node_modules/.bin/firebase',
+    },
+  ];
+
+  for (const { platform, repositoryRoot, expected } of cases) {
+    const checkedPaths = [];
+    const specs = buildChildSpecs({
+      baseEnvironment: { NODE_ENV: 'development' },
+      platform,
+      repositoryRoot,
+      javaRuntime: TEST_JAVA_RUNTIME,
+      fileExists: (candidate) => {
+        checkedPaths.push(candidate);
+        return candidate === expected;
+      },
+    });
+
+    assert.equal(
+      specs.find((spec) => spec.name === 'firebase-emulator-suite').command,
+      expected,
+    );
+    assert.ok(checkedPaths.includes(expected));
+  }
+});
+
+test('저장소 고정 Firebase CLI가 없으면 전역 firebase로 돌아간다', () => {
+  for (const [platform, expected] of [
+    ['win32', 'firebase.cmd'],
+    ['linux', 'firebase'],
+  ]) {
+    const specs = buildChildSpecs({
+      baseEnvironment: { NODE_ENV: 'development' },
+      platform,
+      repositoryRoot: platform === 'win32' ? 'C:\\repo' : '/repo',
+      javaRuntime: TEST_JAVA_RUNTIME,
+      fileExists: () => false,
+    });
+
+    assert.equal(
+      specs.find((spec) => spec.name === 'firebase-emulator-suite').command,
+      expected,
+    );
+  }
+});
+
+test('env와 인자 firebaseCommand는 저장소 고정 Firebase CLI보다 앞선다', () => {
+  const common = {
+    baseEnvironment: {
+      NODE_ENV: 'development',
+      GREENHUB_FIREBASE_COMMAND: 'env-firebase',
+    },
+    platform: 'win32',
+    repositoryRoot: 'C:\\repo',
+    javaRuntime: TEST_JAVA_RUNTIME,
+    fileExists: () => true,
+  };
+
+  const envSpecs = buildChildSpecs(common);
+  assert.equal(
+    envSpecs.find((spec) => spec.name === 'firebase-emulator-suite').command,
+    'env-firebase',
+  );
+
+  const argSpecs = buildChildSpecs({ ...common, firebaseCommand: 'arg-firebase' });
+  assert.equal(
+    argSpecs.find((spec) => spec.name === 'firebase-emulator-suite').command,
+    'arg-firebase',
+  );
+});
+
 test('Java 21 선택 순서는 JAVA_HOME, PATH, Windows JBR fallback을 구분한다', () => {
   const javaHomeResult = resolveJavaRuntime({
     baseEnvironment: { JAVA_HOME: 'C:\\Java\\21' },

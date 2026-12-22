@@ -4,6 +4,7 @@ import {
   spawnSync as nativeSpawnSync,
 } from 'node:child_process';
 import { randomUUID as nativeRandomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { createConnection, createServer } from 'node:net';
 import { dirname, posix as posixPath, resolve, win32 as windowsPath } from 'node:path';
@@ -721,14 +722,26 @@ export function buildChildSpecs({
   firebaseCommand,
   javaRuntime,
   javaRuntimeResolver = resolveJavaRuntime,
+  fileExists = existsSync,
 } = {}) {
   const resolvedPnpmCommand = pnpmCommand ?? executableName('pnpm', platform);
   const configuredFirebaseCommand = readEnvironmentValue(
     baseEnvironment,
     'GREENHUB_FIREBASE_COMMAND',
   );
+  const bundledFirebaseCommand = pathApiForPlatform(platform).join(
+    repositoryRoot,
+    'scripts',
+    'node_modules',
+    '.bin',
+    platform === 'win32' ? 'firebase.CMD' : 'firebase',
+  );
   const resolvedFirebaseCommand =
-    firebaseCommand ?? (configuredFirebaseCommand || executableName('firebase', platform));
+    firebaseCommand ??
+    (configuredFirebaseCommand ||
+      (fileExists(bundledFirebaseCommand)
+        ? bundledFirebaseCommand
+        : executableName('firebase', platform)));
   const selectedJavaRuntime = javaRuntime ?? javaRuntimeResolver({ baseEnvironment, platform });
 
   const appEnvironment = (port, nextAuthUrl) =>
