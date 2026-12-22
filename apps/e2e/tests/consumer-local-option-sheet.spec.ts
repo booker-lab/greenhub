@@ -7,7 +7,6 @@ import {
   type DocData,
   deleteDocs,
   deleteLocalAdmin,
-  findDocPaths,
   type LocalAdmin,
   loginLocalAdmin,
   newRunId,
@@ -234,7 +233,7 @@ test.describe('소비자 로컬 — 옵션 시트', () => {
           images: [],
           thumbnailUrl: null,
           saleType: 'normal',
-          // 판매자 수정 화면이 단계를 넘어가려면 색상이 하나 이상, 문구가 채워져 있어야 한다(AI 생성을 부르지 않는다).
+          // 판매자 수정 화면에서 저장하려면 색상이 하나 이상 선택돼 있어야 한다.
           selection: {
             colors: ['레드'],
             stemType: '외대',
@@ -285,9 +284,7 @@ test.describe('소비자 로컬 — 옵션 시트', () => {
   });
 
   test.afterAll(async () => {
-    // 새 상품 등록 화면의 AI 미리보기 요청이 이 spec 판매자 이름으로 남긴 사용량 기록(aiUsage)도 함께 지운다.
-    const aiUsage = seller ? await findDocPaths('aiUsage', 'uid', seller.id) : [];
-    await deleteDocs([...created, ...aiUsage]);
+    await deleteDocs(created);
     await deleteLocalAdmin(seller);
   });
 
@@ -413,16 +410,6 @@ test.describe('소비자 로컬 — 옵션 시트', () => {
     await expect(page.getByPlaceholder('상품명')).toHaveValue(fx.link.productName, {
       timeout: 60_000,
     });
-    const next = page.getByRole('button', { name: '다음', exact: true });
-    await next.click();
-    await expect(page.getByRole('button', { name: '레드', exact: true })).toBeVisible();
-    await next.click();
-    await expect(page.getByPlaceholder(/직접 키운 호접란/)).toBeVisible();
-    await next.click();
-    await expect(page.getByPlaceholder('AI가 생성한 마케팅 문구')).toHaveValue(
-      'E2E 재고 연결 확인용',
-    );
-    await next.click();
     await expect(page.getByPlaceholder('가격')).toBeVisible();
 
     // 옵션 칸은 option-sheet 토글이 켜진 판매자 빌드에서만 보인다.
@@ -451,6 +438,8 @@ test.describe('소비자 로컬 — 옵션 시트', () => {
     await expect(page).toHaveURL(/\/products\/?$/, { timeout: 15_000 });
 
     expect(await readDoc(`products/${fx.link.productId}`)).toMatchObject({
+      // 예전 AI 문구 필드가 저장돼 있어도 수정 화면이 보내지 않으므로 그대로 남는다.
+      content: { headline: 'E2E 재고 연결 확인용' },
       options: [
         {
           id: 'g1',
@@ -472,7 +461,6 @@ test.describe('소비자 로컬 — 옵션 시트', () => {
   });
 
   test('판매자가 새 상품을 등록하면서 선택지에 재고를 연결한다', async ({ page }) => {
-    // 4단계 AI 문구 생성이 끝나야(성공·실패 모두) 입력칸이 나온다.
     test.setTimeout(180_000);
     const productsUrl = `${ADMIN_LOCAL_API_BASE}/stores/${fx.storeId}/products`;
     const isCreate = (response: Response) =>
@@ -501,19 +489,9 @@ test.describe('소비자 로컬 — 옵션 시트', () => {
     await profileLoaded;
     const nameInput = page.getByPlaceholder('상품명');
     await expect(nameInput).toBeVisible({ timeout: 60_000 });
-    const next = page.getByRole('button', { name: '다음', exact: true });
     await nameInput.fill(fx.newProductName);
     await expect(nameInput).toHaveValue(fx.newProductName);
-    await next.click();
     await page.getByRole('button', { name: '레드', exact: true }).click();
-    await next.click();
-    await expect(page.getByPlaceholder(/직접 키운 호접란/)).toBeVisible();
-    await next.click();
-    const headline = page.getByPlaceholder('AI가 생성한 마케팅 문구');
-    await expect(headline).toBeVisible({ timeout: 90_000 });
-    await headline.fill('E2E 새 상품 재고 연결 확인용');
-    await page.getByPlaceholder('AI가 생성한 상세 설명').fill('E2E가 새 상품 등록을 확인합니다.');
-    await next.click();
     await page.getByPlaceholder('가격').fill(String(ROUND_PRICE));
 
     // 옵션 묶음 하나에 선택지 둘: 기본 화분(재고 없음), 직접 출력 화분(+3,000원, 재고 연결).

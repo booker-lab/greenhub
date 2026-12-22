@@ -1,7 +1,9 @@
 import type { SaleRoundSchedule } from '@greenhub/shared';
+import { SALE_ROUND_ITEM_NOTE_MAX_LENGTH } from '@greenhub/shared';
 import { describe, expect, it } from 'vitest';
 import type { CreateSaleRoundInput } from '@/hooks/useSaleRounds';
 import {
+  buildSaleRoundItemInputs,
   parseKstDateTimeInput,
   roundEditLockNotice,
   toKstDateTimeInput,
@@ -121,6 +123,90 @@ describe('RoundForm 검증', () => {
         items: [VALID_INPUT.items[0], { ...VALID_INPUT.items[1], productId: 'product-a' }],
       }),
     ).toContain('같은 상품을 회차에 두 번 포함할 수 없습니다.');
+  });
+
+  it('이번 회차 한마디는 상한을 넘으면 거부한다', () => {
+    const tooLong = '가'.repeat(SALE_ROUND_ITEM_NOTE_MAX_LENGTH + 1);
+    expect(
+      buildSaleRoundItemInputs([
+        {
+          key: 'new:p1',
+          productId: 'product-a',
+          name: '호접란',
+          roundPrice: 39_000,
+          saleLimitQuantity: 20,
+          displayOrder: 0,
+          roundNote: tooLong,
+        },
+      ]),
+    ).toMatchObject({ ok: false });
+    expect(
+      validateRoundFormInput({
+        ...VALID_INPUT,
+        items: [{ ...VALID_INPUT.items[0], roundNote: tooLong }],
+      }),
+    ).toContain(
+      `이번 회차 한마디는 ${SALE_ROUND_ITEM_NOTE_MAX_LENGTH}자까지 쓸 수 있어요.`,
+    );
+  });
+});
+
+describe('buildSaleRoundItemInputs', () => {
+  it('이번 회차 한마디는 공백을 걷어 싣고 비면 넣지 않는다', () => {
+    const items = [
+      {
+        key: 'new:p1',
+        productId: 'product-a',
+        name: '호접란',
+        roundPrice: '39000',
+        saleLimitQuantity: '20',
+        displayOrder: 0,
+        roundNote: '  이번 회차는 봉오리가 단단한 꽃만 골라 왔어요  ',
+      },
+      {
+        key: 'new:p2',
+        productId: 'product-b',
+        name: '장미',
+        roundPrice: '45000',
+        saleLimitQuantity: '10',
+        displayOrder: 1,
+        roundNote: '   ',
+      },
+    ];
+    expect(buildSaleRoundItemInputs(items)).toEqual({
+      ok: true,
+      items: [
+        {
+          productId: 'product-a',
+          roundPrice: 39000,
+          saleLimitQuantity: 20,
+          displayOrder: 0,
+          roundNote: '이번 회차는 봉오리가 단단한 꽃만 골라 왔어요',
+        },
+        {
+          productId: 'product-b',
+          roundPrice: 45000,
+          saleLimitQuantity: 10,
+          displayOrder: 1,
+        },
+      ],
+    });
+  });
+
+  it('정수가 아닌 가격·한도·순서는 오류로 돌려준다', () => {
+    expect(
+      buildSaleRoundItemInputs([
+        {
+          key: 'new:p1',
+          productId: 'product-a',
+          name: '호접란',
+          roundPrice: '3.5',
+          saleLimitQuantity: '20',
+          displayOrder: 0,
+          roundNote: '',
+        },
+      ]),
+    ).toEqual({ ok: false, error: '상품 가격·한도·노출 순서는 정수로 입력해 주세요.' });
   });
 });
 

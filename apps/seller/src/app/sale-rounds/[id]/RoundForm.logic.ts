@@ -1,4 +1,6 @@
-import type { CreateSaleRoundInput } from '@/hooks/useSaleRounds';
+import { SALE_ROUND_ITEM_NOTE_MAX_LENGTH } from '@greenhub/shared';
+import type { CreateSaleRoundInput, SaleRoundItemInput } from '@/hooks/useSaleRounds';
+import type { ItemDraft } from './RoundForm.sections';
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const KST_INPUT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
@@ -58,6 +60,48 @@ function isPositiveInteger(value: number): boolean {
 
 function pushUnique(errors: string[], message: string) {
   if (!errors.includes(message)) errors.push(message);
+}
+
+function readInteger(value: number | string): number | null {
+  const text = String(value);
+  if (!/^\d+$/.test(text)) return null;
+  const parsed = Number(text);
+  return Number.isSafeInteger(parsed) ? parsed : null;
+}
+
+export type SaleRoundItemsBuildResult =
+  | { ok: true; items: SaleRoundItemInput[] }
+  | { ok: false; error: string };
+
+/**
+ * 회차 품목 입력 → 저장 본문. 가격·한도·노출 순서는 정수여야 하고,
+ * "이번 회차 한마디"는 앞뒤 공백을 걷어 비면 싣지 않는다.
+ */
+export function buildSaleRoundItemInputs(items: readonly ItemDraft[]): SaleRoundItemsBuildResult {
+  const parsed: SaleRoundItemInput[] = [];
+  for (const item of items) {
+    const roundPrice = readInteger(item.roundPrice);
+    const saleLimitQuantity = readInteger(item.saleLimitQuantity);
+    const displayOrder = readInteger(item.displayOrder);
+    if (roundPrice === null || saleLimitQuantity === null || displayOrder === null) {
+      return { ok: false, error: '상품 가격·한도·노출 순서는 정수로 입력해 주세요.' };
+    }
+    const roundNote = item.roundNote.trim();
+    if (roundNote.length > SALE_ROUND_ITEM_NOTE_MAX_LENGTH) {
+      return {
+        ok: false,
+        error: `이번 회차 한마디는 ${SALE_ROUND_ITEM_NOTE_MAX_LENGTH}자까지 쓸 수 있어요.`,
+      };
+    }
+    parsed.push({
+      productId: item.productId,
+      roundPrice,
+      saleLimitQuantity,
+      displayOrder,
+      ...(roundNote ? { roundNote } : {}),
+    });
+  }
+  return { ok: true, items: parsed };
 }
 
 export function validateRoundFormInput(input: CreateSaleRoundInput): string[] {
@@ -129,6 +173,12 @@ export function validateRoundFormInput(input: CreateSaleRoundInput): string[] {
     }
     if (!Number.isSafeInteger(item.displayOrder) || item.displayOrder < 0) {
       pushUnique(errors, '상품 노출 순서는 0 이상의 정수여야 합니다.');
+    }
+    if (
+      item.roundNote !== undefined &&
+      item.roundNote.trim().length > SALE_ROUND_ITEM_NOTE_MAX_LENGTH
+    ) {
+      pushUnique(errors, `이번 회차 한마디는 ${SALE_ROUND_ITEM_NOTE_MAX_LENGTH}자까지 쓸 수 있어요.`);
     }
   }
 

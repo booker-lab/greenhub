@@ -1,6 +1,11 @@
 'use client';
 
-import type { MarketPriceSummary, Product, SaleRoundDeliveryRegion } from '@greenhub/shared';
+import {
+  type MarketPriceSummary,
+  type Product,
+  SALE_ROUND_ITEM_NOTE_MAX_LENGTH,
+  type SaleRoundDeliveryRegion,
+} from '@greenhub/shared';
 import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
 import { Input } from '@greenhub/ui/components/input';
 import { NumberInput } from '@greenhub/ui/components/number-input';
@@ -21,6 +26,7 @@ export interface ItemDraft {
   roundPrice: NumericValue;
   saleLimitQuantity: NumericValue;
   displayOrder: NumericValue;
+  roundNote: string;
 }
 
 export interface FormDraft {
@@ -299,7 +305,7 @@ export function ProductsSection({
   onRemove: (key: string) => void;
   onUpdate: (
     key: string,
-    field: 'roundPrice' | 'saleLimitQuantity' | 'displayOrder',
+    field: 'roundPrice' | 'saleLimitQuantity' | 'displayOrder' | 'roundNote',
     value: NumericValue,
   ) => void;
 }) {
@@ -376,6 +382,12 @@ export function ProductsSection({
                   readOnly={readOnly}
                 />
               </div>
+              <RoundNoteField
+                value={item.roundNote}
+                busy={busy}
+                readOnly={readOnly}
+                onChange={(value) => onUpdate(item.key, 'roundNote', value)}
+              />
               <RoundPriceMarketHint
                 roundPrice={item.roundPrice}
                 summary={marketSummaries[item.productId]}
@@ -542,6 +554,45 @@ export function CarrotLinksSection({
         </Alert>
       )}
     </FormSection>
+  );
+}
+
+/** 회차 품목 "이번 회차 한마디"(선택). 비워 두면 손님 상세페이지에 이 구역이 나오지 않는다. */
+function RoundNoteField({
+  value,
+  busy,
+  readOnly,
+  onChange,
+}: {
+  value: string;
+  busy: boolean;
+  readOnly: boolean;
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>이번 회차 한마디 (선택)</FieldLabel>
+      <Input
+        id={id}
+        placeholder="예: 이번 회차에는 향이 은은한 꽃만 골라 왔어요"
+        maxLength={SALE_ROUND_ITEM_NOTE_MAX_LENGTH}
+        value={value}
+        onChange={(event) => onChange(event.currentTarget.value)}
+        disabled={busy}
+        className={readOnly ? READ_ONLY_INPUT : undefined}
+      />
+      <p
+        className={TEXT}
+        style={{
+          fontSize: 'var(--font-size-xs)',
+          color: 'var(--color-text-secondary)',
+          textAlign: 'right',
+        }}
+      >
+        {value.length} / {SALE_ROUND_ITEM_NOTE_MAX_LENGTH}
+      </p>
+    </Field>
   );
 }
 

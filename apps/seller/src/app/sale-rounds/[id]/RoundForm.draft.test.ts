@@ -27,6 +27,7 @@ const DRAFT: FormDraft = {
       roundPrice: 39_000,
       saleLimitQuantity: 20,
       displayOrder: 0,
+      roundNote: '이번 회차는 향이 은은한 꽃만 골라 왔어요',
     },
   ],
 };
@@ -67,6 +68,13 @@ describe('serializeRoundDraft / parseRoundDraft', () => {
       items: [{ ...DRAFT.items[0], roundPrice: '4' }],
     };
     expect(parseRoundDraft(serializeRoundDraft(draft, SAVED_AT, null))?.draft).toEqual(draft);
+  });
+
+  it('한마디 칸이 없던 예전 초안은 빈 한마디로 읽는다', () => {
+    const legacy = JSON.parse(serializeRoundDraft(DRAFT, SAVED_AT, SERVER_UPDATED_AT));
+    delete legacy.draft.items[0].roundNote;
+    const parsed = parseRoundDraft(JSON.stringify(legacy));
+    expect(parsed?.draft.items[0].roundNote).toBe('');
   });
 
   it('없거나 깨지거나 형식이 다른 값은 null이다', () => {
@@ -179,6 +187,9 @@ describe('isRoundDraftDirty', () => {
     expect(isRoundDraftDirty({ ...DRAFT, items: [] }, DRAFT)).toBe(true);
     expect(
       isRoundDraftDirty({ ...DRAFT, items: [{ ...DRAFT.items[0], roundPrice: 40_000 }] }, DRAFT),
+    ).toBe(true);
+    expect(
+      isRoundDraftDirty({ ...DRAFT, items: [{ ...DRAFT.items[0], roundNote: '새 한마디' }] }, DRAFT),
     ).toBe(true);
   });
 });

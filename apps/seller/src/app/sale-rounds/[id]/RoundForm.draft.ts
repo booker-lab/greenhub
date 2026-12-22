@@ -61,18 +61,27 @@ function isIsoTimestamp(value: unknown): value is string {
 
 function readItem(value: unknown): ItemDraft | null {
   if (!isRecord(value)) return null;
-  const { key, productId, name, roundPrice, saleLimitQuantity, displayOrder } = value;
+  const { key, productId, name, roundPrice, saleLimitQuantity, displayOrder, roundNote } = value;
   if (
     typeof key !== 'string' ||
     typeof productId !== 'string' ||
     typeof name !== 'string' ||
     !isNumericValue(roundPrice) ||
     !isNumericValue(saleLimitQuantity) ||
-    !isNumericValue(displayOrder)
+    !isNumericValue(displayOrder) ||
+    (roundNote !== undefined && typeof roundNote !== 'string')
   ) {
     return null;
   }
-  return { key, productId, name, roundPrice, saleLimitQuantity, displayOrder };
+  return {
+    key,
+    productId,
+    name,
+    roundPrice,
+    saleLimitQuantity,
+    displayOrder,
+    roundNote: roundNote ?? '',
+  };
 }
 
 function readFormDraft(value: unknown): FormDraft | null {
@@ -179,6 +188,7 @@ function normalizeForCompare(draft: FormDraft) {
       String(item.roundPrice),
       String(item.saleLimitQuantity),
       String(item.displayOrder),
+      item.roundNote,
     ]),
   ];
 }
