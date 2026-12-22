@@ -60,14 +60,26 @@ describe('VarietyEditor', () => {
     }
   });
 
-  it('입력칸 상한은 @greenhub/shared 상수를 쓰고, 고른 쓰임새만 눌린 상태다', () => {
+  it('입력칸에 UTF-16 기준 maxLength를 두지 않고, 고른 쓰임새만 눌린 상태다', () => {
     const html = render();
-    expect(html).toContain(`maxLength="${VARIETY_INTRO_MAX_LENGTH}"`);
-    const careMaxCount = html.split(`maxLength="${VARIETY_CARE_TEXT_MAX_LENGTH}"`).length - 1;
-    expect(careMaxCount).toBe(3);
+    expect(html).not.toContain('maxLength=');
     expect(html.match(/aria-pressed="true"/g)).toHaveLength(2);
     expect(html).toContain('7~10일에 한 번');
     expect(html).toContain('18~25℃');
+  });
+
+  it('글자 수는 이모지를 한 글자로 세어 보여 준다', () => {
+    const html = render({
+      form: {
+        intro: '가🌹',
+        careGuide: { watering: '나🌹', light: '', temperature: '' },
+        occasions: [],
+      },
+    });
+    expect(html).toContain(`2/${VARIETY_INTRO_MAX_LENGTH}`);
+    expect(html).toContain(`2/${VARIETY_CARE_TEXT_MAX_LENGTH}`);
+    expect(html).toContain(`0/${VARIETY_CARE_TEXT_MAX_LENGTH}`);
+    expect(html).not.toContain('3/');
   });
 
   it('저장 중에는 버튼을 끄고, 저장 오류를 알린다', () => {
