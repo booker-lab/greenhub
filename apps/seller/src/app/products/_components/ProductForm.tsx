@@ -78,6 +78,7 @@ export default function ProductForm(props: ProductFormProps) {
             set={f.set}
             setGroupConfig={f.setGroupConfig}
             salesMode={salesMode}
+            pickCriteriaResetToken={f.draftResetCount}
           />
           {f.error && (
             <p

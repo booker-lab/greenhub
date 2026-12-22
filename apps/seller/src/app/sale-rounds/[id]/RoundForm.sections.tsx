@@ -14,6 +14,7 @@ import { Switch } from '@greenhub/ui/components/switch';
 import { Copy, Link2, PackagePlus, Trash2 } from 'lucide-react';
 import { type ReactNode, useId } from 'react';
 import { checkRoundPrice, MARKET_PRICE_SOURCE, roundPriceCheckText } from '@/lib/market-price';
+import { textLength } from '../../../lib/textLength';
 import { Button } from '../../../components/Button';
 import { Field, FieldLabel } from '../../../components/Field';
 
@@ -576,7 +577,6 @@ function RoundNoteField({
       <Input
         id={id}
         placeholder="예: 이번 회차에는 향이 은은한 꽃만 골라 왔어요"
-        maxLength={SALE_ROUND_ITEM_NOTE_MAX_LENGTH}
         value={value}
         onChange={(event) => onChange(event.currentTarget.value)}
         disabled={busy}
@@ -590,7 +590,7 @@ function RoundNoteField({
           textAlign: 'right',
         }}
       >
-        {value.length} / {SALE_ROUND_ITEM_NOTE_MAX_LENGTH}
+        {textLength(value)} / {SALE_ROUND_ITEM_NOTE_MAX_LENGTH}
       </p>
     </Field>
   );

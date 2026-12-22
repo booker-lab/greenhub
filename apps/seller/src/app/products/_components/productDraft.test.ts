@@ -1,3 +1,4 @@
+import { PRODUCT_PICK_CRITERION_MAX_LENGTH } from '@greenhub/shared';
 import { describe, expect, it } from 'vitest';
 import { DRAFT_AUTOSAVE_DELAY_MS, draftSnapshot, restoreProductDraft, shouldAutoSaveDraft } from './productDraft';
 import { defaultExtras } from './productExtras';
@@ -123,7 +124,13 @@ describe('restoreProductDraft', () => {
   it('임시저장의 고르는 기준은 공백을 걷고 상한 밖 값은 버린다', () => {
     const raw = JSON.stringify({
       name: '장미',
-      pickCriteria: [' 꽃대가 곧게 뻗은 것 ', '', '꽃대가 곧게 뻗은 것', 3, '가'.repeat(41)],
+      pickCriteria: [
+        ' 꽃대가 곧게 뻗은 것 ',
+        '',
+        '꽃대가 곧게 뻗은 것',
+        3,
+        '가'.repeat(PRODUCT_PICK_CRITERION_MAX_LENGTH + 1),
+      ],
     });
     const restored = restoreProductDraft(raw, baseForm());
     expect(restored?.pickCriteria).toEqual(['꽃대가 곧게 뻗은 것']);

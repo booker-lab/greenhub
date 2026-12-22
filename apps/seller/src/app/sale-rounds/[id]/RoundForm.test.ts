@@ -152,6 +152,43 @@ describe('RoundForm 검증', () => {
 });
 
 describe('buildSaleRoundItemInputs', () => {
+  it('API 기준으로 80자인 한글 79자+🌹 한마디는 통과하고 81자인 경우는 막는다', () => {
+    const boundary = `${'가'.repeat(79)}🌹`;
+    const over = `${'가'.repeat(80)}🌹`;
+    const item = (roundNote: string) => [
+      {
+        key: 'new:p1',
+        productId: 'product-a',
+        name: '호접란',
+        roundPrice: '39000',
+        saleLimitQuantity: '20',
+        displayOrder: 0,
+        roundNote,
+      },
+    ];
+    expect(buildSaleRoundItemInputs(item(boundary))).toEqual({
+      ok: true,
+      items: [
+        {
+          productId: 'product-a',
+          roundPrice: 39000,
+          saleLimitQuantity: 20,
+          displayOrder: 0,
+          roundNote: boundary,
+        },
+      ],
+    });
+    expect(buildSaleRoundItemInputs(item(over))).toMatchObject({ ok: false });
+    expect(
+      validateRoundFormInput({
+        ...VALID_INPUT,
+        items: [{ ...VALID_INPUT.items[0], roundNote: over }],
+      }),
+    ).toContain(
+      `이번 회차 한마디는 ${SALE_ROUND_ITEM_NOTE_MAX_LENGTH}자까지 쓸 수 있어요.`,
+    );
+  });
+
   it('이번 회차 한마디는 공백을 걷어 싣고 비면 넣지 않는다', () => {
     const items = [
       {

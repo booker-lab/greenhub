@@ -163,8 +163,13 @@ test.describe('셀러 상품 등록·수정·삭제 — 실제 저장', () => {
     });
 
     // 4. 등록 — 사진 없이 한 화면에서 값을 넣고 '등록하기'를 누른다.
+    const pickChip = '봉오리가 단단한 것';
+    const pickDirect = '꽃대가 곧게 뻗은 테스트 기준';
     await page.getByPlaceholder('상품명').fill(productName);
     await page.getByRole('button', { name: '레드', exact: true }).click();
+    await page.getByRole('button', { name: pickChip, exact: true }).click();
+    await page.getByLabel('직접 쓰기').fill(pickDirect);
+    await page.getByRole('button', { name: '넣기', exact: true }).click();
     await page.getByPlaceholder('가격').fill(String(CREATE_PRICE));
     const createResponse = page.waitForResponse((res) => isProductsRequest(res, 'POST'));
     await page.getByRole('button', { name: '등록하기', exact: true }).click();
@@ -189,6 +194,12 @@ test.describe('셀러 상품 등록·수정·삭제 — 실제 저장', () => {
     await card.getByRole('link', { name: '수정', exact: true }).click();
     await expect(page.getByPlaceholder('상품명')).toHaveValue(productName, { timeout: 15_000 });
     await expect(page.getByRole('button', { name: '레드', exact: true })).toBeVisible();
+    // 저장한 자주 쓰는 기준 칩과 직접 쓴 기준이 수정 화면에도 다시 보인다.
+    await expect(page.getByRole('button', { name: pickChip, exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(page.getByText(pickDirect, { exact: true })).toBeVisible();
 
     const priceInput = page.getByPlaceholder('가격');
     await expect(priceInput).toHaveValue(CREATE_PRICE.toLocaleString('en-US'));

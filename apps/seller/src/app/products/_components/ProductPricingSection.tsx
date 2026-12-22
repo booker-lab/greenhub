@@ -24,6 +24,7 @@ interface ProductPricingSectionProps {
   set: <K extends keyof ProductFormData>(key: K, value: ProductFormData[K]) => void;
   setGroupConfig: <K extends keyof GroupConfigForm>(key: K, value: GroupConfigForm[K]) => void;
   salesMode: SalesMode | undefined;
+  pickCriteriaResetToken?: number;
 }
 
 /** 상품 등록·수정 한 화면의 가격·배송·판매 방식과 추가 정보 구역. */
@@ -34,6 +35,7 @@ export function ProductPricingSection({
   set,
   setGroupConfig,
   salesMode,
+  pickCriteriaResetToken,
 }: ProductPricingSectionProps) {
   const optionStocks = useOptionStocks(storeId, token, isFeatureOn('option-sheet'));
   const priceId = useId();
@@ -105,6 +107,7 @@ export function ProductPricingSection({
       <PickCriteriaSection
         value={form.pickCriteria}
         onChange={(next) => set('pickCriteria', next)}
+        resetToken={pickCriteriaResetToken}
       />
       <MarketRefSection
         storeId={storeId}

@@ -5,7 +5,8 @@ import {
   PRODUCT_PICK_CRITERION_MAX_LENGTH,
 } from '@greenhub/shared';
 import { Input } from '@greenhub/ui/components/input';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { textLength } from '../../../lib/textLength';
 import { Button, ButtonLabel } from '../../../components/Button';
 import { Field, FieldLabel } from '../../../components/Field';
 import { FieldCard } from './FormPrimitives';
@@ -28,17 +29,24 @@ const TEXT = 'm-0 p-0 text-base font-normal';
 interface PickCriteriaSectionProps {
   value: string[];
   onChange: (next: string[]) => void;
+  /** 초기화를 누를 때마다 바뀌는 값. 바뀌면 직접 쓰기 칸을 비운다. */
+  resetToken?: number;
 }
 
 /** 상품의 "고르는 기준" 구역. 자주 쓰는 기준 칩을 누르거나 직접 써서 넣는다. */
-export function PickCriteriaSection({ value, onChange }: PickCriteriaSectionProps) {
+export function PickCriteriaSection({ value, onChange, resetToken }: PickCriteriaSectionProps) {
   const inputId = useId();
   const [input, setInput] = useState('');
   const trimmed = input.trim();
   const full = value.length >= PRODUCT_PICK_CRITERIA_MAX;
   const duplicate = trimmed.length > 0 && value.includes(trimmed);
-  const tooLong = trimmed.length > PRODUCT_PICK_CRITERION_MAX_LENGTH;
+  const tooLong = trimmed.length > 0 && textLength(trimmed) > PRODUCT_PICK_CRITERION_MAX_LENGTH;
   const canAdd = trimmed.length > 0 && !full && !duplicate && !tooLong;
+
+  useEffect(() => {
+    if (resetToken === undefined) return;
+    setInput('');
+  }, [resetToken]);
 
   function addDirect() {
     if (!canAdd) return;
@@ -94,7 +102,6 @@ export function PickCriteriaSection({ value, onChange }: PickCriteriaSectionProp
             <Input
               id={inputId}
               placeholder="예: 꽃대가 곧게 뻗은 것"
-              maxLength={PRODUCT_PICK_CRITERION_MAX_LENGTH}
               value={input}
               disabled={full}
               onChange={(event) => setInput(event.currentTarget.value)}
@@ -132,6 +139,14 @@ export function PickCriteriaSection({ value, onChange }: PickCriteriaSectionProp
             style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
           >
             이미 넣은 기준이에요.
+          </p>
+        )}
+        {!full && tooLong && (
+          <p
+            className={TEXT}
+            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
+          >
+            기준은 하나에 {PRODUCT_PICK_CRITERION_MAX_LENGTH}자까지 쓸 수 있어요.
           </p>
         )}
 

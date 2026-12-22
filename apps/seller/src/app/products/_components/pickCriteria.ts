@@ -2,6 +2,7 @@ import {
   PRODUCT_PICK_CRITERIA_MAX,
   PRODUCT_PICK_CRITERION_MAX_LENGTH,
 } from '@greenhub/shared';
+import { textLength } from '../../../lib/textLength';
 
 /**
  * "고르는 기준" 칸에서 자주 쓰는 문구. 판매자 앱 안에서만 쓰는 목록이라 packages/shared에 두지 않는다.
@@ -34,7 +35,7 @@ export function normalizePickCriteria(input: unknown): string[] {
 /** 저장된 값에서 읽을 때 쓰는 정리. 상한을 넘는 값은 버린다. */
 export function sanitizePickCriteria(input: unknown): string[] {
   return normalizePickCriteria(input)
-    .filter((value) => value.length <= PRODUCT_PICK_CRITERION_MAX_LENGTH)
+    .filter((value) => textLength(value) <= PRODUCT_PICK_CRITERION_MAX_LENGTH)
     .slice(0, PRODUCT_PICK_CRITERIA_MAX);
 }
 
@@ -42,7 +43,7 @@ export function sanitizePickCriteria(input: unknown): string[] {
 export function addPickCriterion(current: readonly string[], candidate: string): string[] {
   const value = candidate.trim();
   if (!value) return [...current];
-  if (value.length > PRODUCT_PICK_CRITERION_MAX_LENGTH) return [...current];
+  if (textLength(value) > PRODUCT_PICK_CRITERION_MAX_LENGTH) return [...current];
   if (current.includes(value)) return [...current];
   if (current.length >= PRODUCT_PICK_CRITERIA_MAX) return [...current];
   return [...current, value];
@@ -69,7 +70,7 @@ export function pickCriteriaBody(input: unknown): PickCriteriaBodyResult {
       error: `고르는 기준은 ${PRODUCT_PICK_CRITERIA_MAX}개까지 넣을 수 있어요.`,
     };
   }
-  if (criteria.some((value) => value.length > PRODUCT_PICK_CRITERION_MAX_LENGTH)) {
+  if (criteria.some((value) => textLength(value) > PRODUCT_PICK_CRITERION_MAX_LENGTH)) {
     return {
       ok: false,
       error: `고르는 기준은 하나에 ${PRODUCT_PICK_CRITERION_MAX_LENGTH}자까지 쓸 수 있어요.`,

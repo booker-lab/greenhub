@@ -48,10 +48,10 @@ test.describe('셀러 상품 등록 — 인증 화면', () => {
     // 상품명 입력 필드
     await expect(page.locator('input[placeholder="상품명"]')).toBeVisible()
 
-    // 카테고리 버튼 3개
-    await expect(page.locator('text=절화')).toBeVisible()
-    await expect(page.locator('text=난')).toBeVisible()
-    await expect(page.locator('text=관엽')).toBeVisible()
+    // 카테고리 버튼 3개 (경매 부류·관리 난이도 글자와 겹치지 않게 버튼 역할과 정확한 이름으로 찾는다)
+    await expect(page.getByRole('button', { name: '절화', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: '난', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: '관엽', exact: true })).toBeVisible()
   })
 
   test('상품명 미입력 시 등록하기에서 유효성 오류 표시', async ({ page }) => {

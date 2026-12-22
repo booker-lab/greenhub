@@ -68,4 +68,21 @@ describe('pickCriteria', () => {
       pickCriteriaBody(['가'.repeat(PRODUCT_PICK_CRITERION_MAX_LENGTH + 5)]).ok,
     ).toBe(false);
   });
+
+  it('API 기준으로 40자인 한글 39자+🌹 기준은 불러오기와 저장에서 살아남는다', () => {
+    const boundary = `${'가'.repeat(39)}🌹`;
+    const over = `${'가'.repeat(40)}🌹`;
+    expect(pickCriteriaFromProduct({ pickCriteria: [boundary] })).toEqual([boundary]);
+    expect(sanitizePickCriteria([boundary, over])).toEqual([boundary]);
+    expect(addPickCriterion([], boundary)).toEqual([boundary]);
+    expect(addPickCriterion([], over)).toEqual([]);
+    expect(pickCriteriaBody([boundary])).toEqual({ ok: true, criteria: [boundary] });
+    expect(pickCriteriaBody([over]).ok).toBe(false);
+  });
+
+  it('FE0F가 붙은 글자도 API 기준으로 세어 경계값을 지킨다', () => {
+    const boundary = `${'가'.repeat(39)}❤️`;
+    expect(pickCriteriaBody([boundary])).toEqual({ ok: true, criteria: [boundary] });
+    expect(sanitizePickCriteria([boundary])).toEqual([boundary]);
+  });
 });

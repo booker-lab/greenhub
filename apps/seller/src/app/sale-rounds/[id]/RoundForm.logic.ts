@@ -1,5 +1,6 @@
 import { SALE_ROUND_ITEM_NOTE_MAX_LENGTH } from '@greenhub/shared';
 import type { CreateSaleRoundInput, SaleRoundItemInput } from '@/hooks/useSaleRounds';
+import { textLength } from '../../../lib/textLength';
 import type { ItemDraft } from './RoundForm.sections';
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
@@ -87,7 +88,7 @@ export function buildSaleRoundItemInputs(items: readonly ItemDraft[]): SaleRound
       return { ok: false, error: '상품 가격·한도·노출 순서는 정수로 입력해 주세요.' };
     }
     const roundNote = item.roundNote.trim();
-    if (roundNote.length > SALE_ROUND_ITEM_NOTE_MAX_LENGTH) {
+    if (textLength(roundNote) > SALE_ROUND_ITEM_NOTE_MAX_LENGTH) {
       return {
         ok: false,
         error: `이번 회차 한마디는 ${SALE_ROUND_ITEM_NOTE_MAX_LENGTH}자까지 쓸 수 있어요.`,
@@ -176,7 +177,7 @@ export function validateRoundFormInput(input: CreateSaleRoundInput): string[] {
     }
     if (
       item.roundNote !== undefined &&
-      item.roundNote.trim().length > SALE_ROUND_ITEM_NOTE_MAX_LENGTH
+      textLength(item.roundNote.trim()) > SALE_ROUND_ITEM_NOTE_MAX_LENGTH
     ) {
       pushUnique(errors, `이번 회차 한마디는 ${SALE_ROUND_ITEM_NOTE_MAX_LENGTH}자까지 쓸 수 있어요.`);
     }

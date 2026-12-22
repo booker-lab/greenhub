@@ -60,6 +60,7 @@ export function useProductForm({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draftSaved, setDraftSaved] = useState(false);
+  const [draftResetCount, setDraftResetCount] = useState(0);
   const draftSavedResetTimer = useResettableTimeout();
   // 신규 등록 자동 임시저장 타이머. 언마운트하면 useResettableTimeout이 해제한다.
   const draftAutoSaveTimer = useResettableTimeout();
@@ -139,6 +140,7 @@ export function useProductForm({
       localStorage.removeItem(draftKey);
     } catch {}
     setForm(withNoticeDefaults(defaultForm(), noticeDefaults.current));
+    setDraftResetCount((count) => count + 1);
     setError(null);
   }
 
@@ -249,6 +251,7 @@ export function useProductForm({
     error,
     setError,
     draftSaved,
+    draftResetCount,
     handleDraftSave,
     handleDraftReset,
     handleSubmit,
