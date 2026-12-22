@@ -260,8 +260,9 @@ RUN NIGHT
 
 | 역할 | 프로필 id | provider / model | 생각 수준 | 모드 |
 |---|---|---|---|---|
-| 오케스트레이터 | `greenhub-orchestrator` | `claude` / `claude-opus-5-5` | `xhigh` | `bypassPermissions` |
-| 워커 | `greenhub-worker` | `opencode` / `opencode-go/deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1214, OpenCode Go 구독) | `high` (2026-12-22 사용자 지시) | `build`, `auto_accept` 켬 |
+| 오케스트레이터 | `greenhub-orchestrator` | `claude` / `claude-opus-5-6` (2026-12-22 사용자 지시) | `xhigh` | `bypassPermissions` |
+| 워커 | `greenhub-worker` | `opencode` / `anthropic/claude-opus-5-6` (OpenCode에 저장한 Anthropic API 키) | `medium` (2026-12-22 사용자 지시) | `build`, `auto_accept` 켬 |
+| 대체 워커 | `greenhub-worker-deepseek` | `opencode` / `opencode-go/deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1214, OpenCode Go 구독) | `high` | `build`, `auto_accept` 켬 |
 | 검증자 | `greenhub-verifier` | `codex` / `gpt-6.3-astra` | `high` | `auto` |
 | 난제 해결자 | `greenhub-solver` | `codex` / `gpt-6.3-astra` | `high` | `auto` |
 
@@ -273,7 +274,10 @@ RUN NIGHT
 - 변경 작업은 기본적으로 워커에 맡긴다. 워커 하나는 bounded outcome 하나(§1)를 맡는다.
 - 검증자는 파일을 고치지 않고 diff와 proof를 따로 검토해 발견만 보고한다. 다음을 건드린 변경은 PR 병합 전에 1회 반드시 거친다: 결제, 인증, Firebase 규칙(`firestore.rules`·`storage.rules`·`firestore.indexes.json`), 주문 상태 전이, 데이터 이전, 운영 스크립트(`scripts/ops`·`scripts/release`). 그 밖은 오케스트레이터가 판단한다.
 - 난제 해결자는 워커가 같은 문제로 proof에 2번 실패했거나 오케스트레이터가 원인을 좁히지 못할 때만 투입한다.
-- 워커 모델(OpenCode Go 구독 한도)이 한도나 중단으로 응답하지 않으면 다른 모델로 넘기지 않는다. 새 워커를 띄우지 않고 사용자에게 알린다. 데이터 정책을 확인하지 않은 모델로 코드를 보내지 않고, 오케스트레이터와 같은 사용량 한도를 나눠 쓰지 않기 위해서다.
+- 워커는 Anthropic API 크레딧을 쓴다. 이 크레딧은 오케스트레이터의 Max 요금제 사용량과 따로 센다. 워커가 Anthropic 크레딧 소진으로 멈추면 오케스트레이터가 같은 워커를 대체 워커 모델로 바꿔 이어 가게 한다(2026-12-22 사용자 지시). 크레딧 소진은 `402 billing_error`, `credit balance` 문구, `429`의 `enforced_spend_limit_reached`다. 그 밖의 `429`·`529`·네트워크 오류는 일시적인 오류라 소진으로 보지 않는다.
+  - Paseo `update_agent`로 그 워커의 `model`을 `opencode-go/deepseek-v4.1-flash`, `thinkingOptionId`를 `high`로 바꾼 뒤, 하던 일을 이어서 하라고 보낸다. 같은 오케스트레이터 세션에서 새 워커는 `greenhub-worker-deepseek`로 띄운다.
+  - 새 오케스트레이터 세션은 다시 `greenhub-worker`로 시작한다. 크레딧이 여전히 없으면 첫 요청이 실패하므로 같은 방법으로 넘긴다.
+- 대체 워커(OpenCode Go 구독 한도)마저 한도나 중단으로 응답하지 않으면 다른 모델로 넘기지 않는다. 새 워커를 띄우지 않고 사용자에게 알린다. 데이터 정책을 확인하지 않은 모델로 코드를 보내지 않고, 오케스트레이터와 같은 사용량 한도를 나눠 쓰지 않기 위해서다. 같은 이유로 워커를 `claude` provider(Max 요금제)로 띄우지 않는다.
 
 ### 11.3 격리·권한·게시
 
@@ -288,7 +292,8 @@ RUN NIGHT
 - Paseo가 띄우는 셸은 셸 프로필을 읽지 않을 수 있다. 그래서 `scripts/dev/setup-windows.ps1`이 fnm 기본 Node 경로를 사용자 PATH에 넣는다.
 - 사용자 PATH나 `JAVA_HOME`을 바꾼 뒤에는 데몬을 완전히 멈춰야 에이전트에 반영된다. 앱을 껐다 켜거나 `paseo daemon restart`를 해도 데몬 관리 프로세스(supervisor)는 남아, 다시 뜬 worker에 이전 환경을 물려준다. 앱을 완전히 종료하고 `paseo daemon stop`으로 데몬을 멈춘 뒤 앱을 다시 실행한다. 그러면 앱이 새 환경으로 데몬을 띄운다(2026-12-22 확인). CLI는 PATH에 없을 수 있어 `%LOCALAPPDATA%\Programs\Paseo\resources\bin\paseo.cmd`로 부른다. 오케스트레이터 세션도 데몬 아래에서 돌아 `stop` 때 함께 끝나므로, 이 작업은 사용자가 한다.
 - Codex provider 실행 경로(`agents.providers.codex.command`)는 파일 이름이 `codex.exe`여야 한다. Paseo의 Codex 사용량 소스는 이름이 다르면(WinGet 원본 `codex-x86_64-pc-windows-msvc.exe` 등) 로그인 파일을 읽지 않아 사용량이 보이지 않는다. 개발자 모드가 꺼진 Windows에서는 관리자 PowerShell로 `~/.local/bin/codex.exe` 심볼릭 링크를 WinGet 원본에 걸고 그 경로를 쓴다.
-- 워커의 OpenCode Go 구독은 `opencode auth login opencode --method device`로 Console 계정을 연결해 쓴다. 로그인 직후 Paseo 모델 목록에 `opencode-go/` 모델이 없으면 `paseo provider diagnostic opencode`로 OpenCode 서버를 새로 띄운다.
+- 워커의 Anthropic API 키는 사용자가 직접 `opencode auth login anthropic --method key`로 넣는다. 입력은 가려지고 키는 OpenCode 자격 증명 저장소에만 남는다. 키를 채팅, 명령줄 인자, 저장소 파일에 쓰지 않는다. `ANTHROPIC_API_KEY` 환경 변수로도 두지 않는다. 그러면 Claude Code 오케스트레이터가 Max 요금제 대신 그 키로 과금될 수 있다. 원격에서는 오케스트레이터가 이 명령을 띄운 Paseo 터미널을 만들고 사용자가 앱에서 입력한다. Paseo 모델 목록에 보이도록 `agents.providers.opencode.shownModels`에 `anthropic/claude-opus-5-6`을 둔다.
+- 대체 워커의 OpenCode Go 구독은 `opencode auth login opencode --method device`로 Console 계정을 연결해 쓴다. 로그인 직후 Paseo 모델 목록에 `opencode-go/` 모델이 없으면 `paseo provider diagnostic opencode`로 OpenCode 서버를 새로 띄운다.
 
 ### 11.5 grill-with-docs
 
