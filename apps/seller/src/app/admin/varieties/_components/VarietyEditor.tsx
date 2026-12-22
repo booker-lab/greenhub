@@ -12,6 +12,7 @@ import { Input } from '@greenhub/ui/components/input';
 import { Textarea } from '@greenhub/ui/components/textarea';
 import { Button } from '../../../../components/Button';
 import { Field, FieldDescription, FieldLabel } from '../../../../components/Field';
+import { textLength } from '../../../../lib/textLength';
 import { formatVarietyMeta, type VarietyDogamForm } from '../_lib';
 
 interface VarietyEditorProps {
@@ -98,7 +99,6 @@ export function VarietyEditor({
         </FieldDescription>
         <Textarea
           id="variety-intro"
-          maxLength={VARIETY_INTRO_MAX_LENGTH}
           autosize
           minRows={3}
           value={form.intro}
@@ -106,7 +106,7 @@ export function VarietyEditor({
           onChange={(event) => onIntroChange(event.currentTarget.value)}
         />
         <p className={COUNTER}>
-          {form.intro.length}/{VARIETY_INTRO_MAX_LENGTH}
+          {textLength(form.intro)}/{VARIETY_INTRO_MAX_LENGTH}
         </p>
       </Field>
 
@@ -122,11 +122,13 @@ export function VarietyEditor({
             <FieldLabel htmlFor={id}>{label}</FieldLabel>
             <Input
               id={id}
-              maxLength={VARIETY_CARE_TEXT_MAX_LENGTH}
               value={form.careGuide[field]}
               placeholder={placeholder}
               onChange={(event) => onCareChange(field, event.currentTarget.value)}
             />
+            <p className={COUNTER}>
+              {textLength(form.careGuide[field])}/{VARIETY_CARE_TEXT_MAX_LENGTH}
+            </p>
           </Field>
         ))}
       </fieldset>
