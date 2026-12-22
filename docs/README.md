@@ -12,6 +12,7 @@
 6. `docs/DOCUMENT_CONSISTENCY.md` — 문서 정합성 감사·판정 기준
 7. `docs/CRITICAL_LOGIC.md` — 설계 결정 이력
 8. `docs/TROUBLESHOOTING.md` — 장애 해결 이력
+9. `docs/GLOSSARY.md` — 프로젝트 용어
 
 문서 정합성 감사에서는 `docs/DOCUMENT_CONSISTENCY.md`를 적용한다. 핵심은 문서끼리 문구를 같게 만드는 것이 아니라 **현재 사실·의도된 계약·검증된 보장**을 분리해 대조하는 것이다.
 

@@ -2,7 +2,7 @@
 
 ## 0. Git-native 실행 Kernel
 
-Greenhub 개발의 기본 실행 모델은 별도 coordination control plane이 아니라 **현재 repository authority + bounded semantic task + Git-native publication**이다. 이 문서는 compact executor kernel만 소유하고, 상세 실행 규칙은 `docs/specs/ops/development-authority.md`가 소유한다.
+Greenhub 개발의 기본 실행 모델은 별도 coordination control plane이 아니라 **현재 repository authority + bounded semantic task + Git-native publication**이다. 이 문서는 compact executor kernel만 소유하고, 상세 실행 규칙은 `docs/specs/ops/development-authority.md`가 소유한다. Paseo 오케스트레이션의 역할·모델·권한·게시 규칙은 그 문서의 §11이 소유한다. Paseo는 실행 수단이며 권위가 아니다.
 
 Canonical invariants:
 
