@@ -20,6 +20,7 @@ Task를 시작할 때 필요한 문서만 연다.
 | 재개 지점·실행 순서 | `docs/memory.md`의 `다음 작업`. 활성 PLAN이 있으면 `docs/memory.md`가 지정 |
 | 미완료 작업 | `docs/BACKLOG.md` |
 | 중요한 설계 결정 | `docs/CRITICAL_LOGIC.md` |
+| 프로젝트 용어 | `docs/GLOSSARY.md` |
 | 장애 해결 이력 | `docs/TROUBLESHOOTING.md` |
 | 환경·배포 URL | `docs/URLS.md` + 필요 시 외부 재검증 |
 

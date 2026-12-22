@@ -657,3 +657,11 @@
 - **사진 조회 계약**: 주문 관계 권한 검사가 끝난 `DELIVERED|REVIEWED` 단건 상세만 첫 연결 사진의 15분 서명 URL을 반환한다. 목록·미완료 주문·권한 없는 요청에는 URL을 만들지 않고 서명 실패를 공개 URL이나 Storage 경로로 우회하지 않는다.
 - **기사 복구 계약**: 기사 ID가 확인된 뒤에만 해당 기사의 `DELIVERING|DELIVERY_HELD` 주문을 구독한다. 보류 주문은 기존 상태 API의 `DELIVERY_HELD → DELIVERING`으로 재개하며 기존 담당 기사와 legacy 거점 사진 경로를 보존한다.
 - **실행 정본**: [PLAN_mvp_sales_round_task5_review_remediation.md](plans/PLAN_mvp_sales_round_task5_review_remediation.md)
+
+## [결정 #CL-170] Paseo 오케스트레이션은 실행 수단이며 실행 권위가 아니다 (2026-12-22)
+
+- **결정**: 2026-12-22부터 개발은 Paseo ADE의 **오케스트레이터** 세션이 **워커**·**검증자**·**난제 해결자**를 띄워 진행한다(용어는 [GLOSSARY.md](GLOSSARY.md)). Paseo는 실행 수단일 뿐이다. 판단 권위는 계속 현재 저장소·Git·proof다(`AGENTS.md` §0 invariant 1).
+- **경계**: Paseo의 agent·workspace·대화 기록을 다음 작업의 권위로 이어받지 않는다. 저장소 안에 작업 큐나 레지스트리를 만들지 않는다. Paseo schedule·heartbeat(자동 깨우기)는 사용자가 요청할 때만 쓴다.
+- **이유**: `AGENTS.md` §0과 `docs/specs/ops/development-authority.md` §8이 막는 것은 저장소가 소유하는 coordination 상태(큐·레지스트리·coordinator daemon·wake loop)다. Paseo를 수단으로 두면 kernel invariant를 고치지 않아도 된다.
+- **검토한 안**: Paseo를 새 coordination control plane으로 공식 인정하고 §0·§8을 고치는 안. kernel invariant가 바뀌어 되돌리기 어려워 택하지 않았다.
+- **실행 정본**: `docs/specs/ops/development-authority.md` §11
