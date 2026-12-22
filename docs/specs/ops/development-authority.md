@@ -261,7 +261,7 @@ RUN NIGHT
 | 역할 | 프로필 id | provider / model | 생각 수준 | 모드 |
 |---|---|---|---|---|
 | 오케스트레이터 | `greenhub-orchestrator` | `claude` / `claude-opus-5-5` | `xhigh` | `bypassPermissions` |
-| 워커 | `greenhub-worker` | `opencode` / `opencode/deepseek-v4.1-flash-free` (DeepSeek V4.1 Flash 1214 Free) | 기본 | `build`, `auto_accept` 켬 |
+| 워커 | `greenhub-worker` | `opencode` / `opencode-go/deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1214, OpenCode Go 구독) | 기본 | `build`, `auto_accept` 켬 |
 | 검증자 | `greenhub-verifier` | `codex` / `gpt-6.3-astra` | `high` | `auto` |
 | 난제 해결자 | `greenhub-solver` | `codex` / `gpt-6.3-astra` | `high` | `auto` |
 
@@ -273,7 +273,7 @@ RUN NIGHT
 - 변경 작업은 기본적으로 워커에 맡긴다. 워커 하나는 bounded outcome 하나(§1)를 맡는다.
 - 검증자는 파일을 고치지 않고 diff와 proof를 따로 검토해 발견만 보고한다. 다음을 건드린 변경은 PR 병합 전에 1회 반드시 거친다: 결제, 인증, Firebase 규칙(`firestore.rules`·`storage.rules`·`firestore.indexes.json`), 주문 상태 전이, 데이터 이전, 운영 스크립트(`scripts/ops`·`scripts/release`). 그 밖은 오케스트레이터가 판단한다.
 - 난제 해결자는 워커가 같은 문제로 proof에 2번 실패했거나 오케스트레이터가 원인을 좁히지 못할 때만 투입한다.
-- 워커 모델(무료 등급)이 한도나 중단으로 응답하지 않으면 다른 모델로 넘기지 않는다. 새 워커를 띄우지 않고 사용자에게 알린다. 데이터 정책을 확인하지 않은 모델로 코드를 보내지 않고, 오케스트레이터와 같은 사용량 한도를 나눠 쓰지 않기 위해서다.
+- 워커 모델(OpenCode Go 구독 한도)이 한도나 중단으로 응답하지 않으면 다른 모델로 넘기지 않는다. 새 워커를 띄우지 않고 사용자에게 알린다. 데이터 정책을 확인하지 않은 모델로 코드를 보내지 않고, 오케스트레이터와 같은 사용량 한도를 나눠 쓰지 않기 위해서다.
 
 ### 11.3 격리·권한·게시
 
@@ -287,6 +287,8 @@ RUN NIGHT
 
 - Paseo가 띄우는 셸은 셸 프로필을 읽지 않을 수 있다. 그래서 `scripts/dev/setup-windows.ps1`이 fnm 기본 Node 경로를 사용자 PATH에 넣는다.
 - 사용자 PATH나 `JAVA_HOME`을 바꾼 뒤에는 Paseo를 완전히 종료했다가 다시 실행해야 에이전트에 반영된다. 창만 닫으면 데몬이 이전 환경으로 남는다.
+- Codex provider 실행 경로(`agents.providers.codex.command`)는 파일 이름이 `codex.exe`여야 한다. Paseo의 Codex 사용량 소스는 이름이 다르면(WinGet 원본 `codex-x86_64-pc-windows-msvc.exe` 등) 로그인 파일을 읽지 않아 사용량이 보이지 않는다. 개발자 모드가 꺼진 Windows에서는 관리자 PowerShell로 `~/.local/bin/codex.exe` 심볼릭 링크를 WinGet 원본에 걸고 그 경로를 쓴다.
+- 워커의 OpenCode Go 구독은 `opencode auth login opencode --method device`로 Console 계정을 연결해 쓴다. 로그인 직후 Paseo 모델 목록에 `opencode-go/` 모델이 없으면 `paseo provider diagnostic opencode`로 OpenCode 서버를 새로 띄운다.
 
 ### 11.5 grill-with-docs
 
