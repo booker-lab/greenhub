@@ -10,7 +10,7 @@ import {
   resolveE2ETargetUrl,
 } from './_helpers/target-url';
 
-// 셀러 상품 실제 저장 동선. 폼 렌더·단계 이동 검증은 seller-product-create.spec.ts가 맡는다.
+// 셀러 상품 실제 저장 동선. 폼 렌더·입력 검증은 seller-product-create.spec.ts가 맡는다.
 
 const BASE = resolveE2ETargetUrl('seller');
 
@@ -41,7 +41,7 @@ const test = base.extend({
 // ── 실제 저장: 등록 → 목록 → 수정 → 삭제 ────────────────────────────
 //
 // 감사 S-01(상품 등록 500)은 '등록하기'를 실제로 눌러야 드러난다. seller-product-create.spec.ts는
-// 폼 렌더·단계 이동만 봐서 원격 E2E가 놓쳤다. 여기서는 사진 없이(현재 화면이 허용) 등록해
+// 폼 렌더·입력 검증만 봐서 원격 E2E가 놓쳤다. 여기서는 사진 없이(현재 화면이 허용) 등록해
 // S-01·S-02 경로를 그대로 지난다.
 //
 // 픽스처 수명(AGENTS.md §0-8): 이 테스트가 만든 상품은 이 테스트가 소유한다.
@@ -96,7 +96,7 @@ test.describe('셀러 상품 등록·수정·삭제 — 실제 저장', () => {
   });
 
   test('사진 없이 등록 → 목록에 보임 → 가격 수정 저장 → 삭제', async ({ page }, testInfo) => {
-    // AI 미리보기 생성과 저장 두 번, Firestore 목록 반영을 실제로 기다린다.
+    // 폼이 부르는 가게 조회 응답이 포함되어 저장과 목록 반영을 실제로 기다린다.
     test.setTimeout(120_000);
 
     const attempt = `${testInfo.project.name === 'mobile' ? 'm' : 'c'}${randomUUID().replace(/-/g, '').slice(0, 8)}`;
@@ -162,27 +162,14 @@ test.describe('셀러 상품 등록·수정·삭제 — 실제 저장', () => {
       );
     });
 
-    // 4. 등록 — 사진 없이 1→5단계를 지나 '등록하기'를 누른다.
-    const next = page.getByRole('button', { name: '다음', exact: true });
+    // 4. 등록 — 사진 없이 한 화면에서 값을 넣고 '등록하기'를 누른다.
+    const pickChip = '봉오리가 단단한 것';
+    const pickDirect = '꽃대가 곧게 뻗은 테스트 기준';
     await page.getByPlaceholder('상품명').fill(productName);
-    await next.click();
-
     await page.getByRole('button', { name: '레드', exact: true }).click();
-    await next.click();
-
-    // 3단계 판매자 메모는 비워 둔다.
-    await expect(page.getByPlaceholder(/직접 키운 호접란/)).toBeVisible();
-    await next.click();
-
-    // 4단계는 AI 생성이 끝나야(성공·실패 모두) 입력칸이 나온다. 결과와 상관없이 문구를 직접 넣는다.
-    const headline = page.getByPlaceholder('AI가 생성한 마케팅 문구');
-    await expect(headline).toBeVisible({ timeout: 60_000 });
-    await headline.fill('E2E 확인용 장미');
-    await page
-      .getByPlaceholder('AI가 생성한 상세 설명')
-      .fill('E2E가 등록·수정·삭제를 확인하는 상품입니다.');
-    await next.click();
-
+    await page.getByRole('button', { name: pickChip, exact: true }).click();
+    await page.getByLabel('직접 쓰기').fill(pickDirect);
+    await page.getByRole('button', { name: '넣기', exact: true }).click();
     await page.getByPlaceholder('가격').fill(String(CREATE_PRICE));
     const createResponse = page.waitForResponse((res) => isProductsRequest(res, 'POST'));
     await page.getByRole('button', { name: '등록하기', exact: true }).click();
@@ -203,18 +190,16 @@ test.describe('셀러 상품 등록·수정·삭제 — 실제 저장', () => {
     await expect(card).toBeVisible({ timeout: 15_000 });
     await expect(card).toContainText(formatWon(CREATE_PRICE));
 
-    // 6. 수정 저장 — 가격만 바꾼다.
+    // 6. 수정 저장 — 한 화면에서 가격만 바꾼다.
     await card.getByRole('link', { name: '수정', exact: true }).click();
     await expect(page.getByPlaceholder('상품명')).toHaveValue(productName, { timeout: 15_000 });
-    await next.click();
     await expect(page.getByRole('button', { name: '레드', exact: true })).toBeVisible();
-    await next.click();
-    await expect(page.getByPlaceholder(/직접 키운 호접란/)).toBeVisible();
-    await next.click();
-    await expect(page.getByPlaceholder('AI가 생성한 마케팅 문구')).toHaveValue('E2E 확인용 장미', {
-      timeout: 60_000,
-    });
-    await next.click();
+    // 저장한 자주 쓰는 기준 칩과 직접 쓴 기준이 수정 화면에도 다시 보인다.
+    await expect(page.getByRole('button', { name: pickChip, exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(page.getByText(pickDirect, { exact: true })).toBeVisible();
 
     const priceInput = page.getByPlaceholder('가격');
     await expect(priceInput).toHaveValue(CREATE_PRICE.toLocaleString('en-US'));

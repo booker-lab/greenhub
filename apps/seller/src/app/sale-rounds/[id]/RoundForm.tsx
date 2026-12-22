@@ -23,6 +23,7 @@ import {
   serializeRoundDraft,
 } from './RoundForm.draft';
 import {
+  buildSaleRoundItemInputs,
   parseKstDateTimeInput,
   readSafeHttpUrl,
   roundEditLockNotice,
@@ -111,6 +112,7 @@ function createDraft(round: SellerSaleRound): FormDraft {
         roundPrice: item.roundPrice,
         saleLimitQuantity: item.saleLimitQuantity,
         displayOrder: item.displayOrder,
+        roundNote: item.roundNote ?? '',
       })),
   };
 }
@@ -304,13 +306,14 @@ export function RoundForm({
         roundPrice: '',
         saleLimitQuantity: '',
         displayOrder: '',
+        roundNote: '',
       },
     ]);
   };
 
   const updateItem = (
     key: string,
-    field: 'roundPrice' | 'saleLimitQuantity' | 'displayOrder',
+    field: 'roundPrice' | 'saleLimitQuantity' | 'displayOrder' | 'roundNote',
     value: NumericValue,
   ) => {
     changeDraft(
@@ -353,18 +356,12 @@ export function RoundForm({
     ].map(parseKstDateTimeInput);
     const maxDeliveryAddresses = readInteger(draft.maxDeliveryAddresses);
     const maxItemQuantity = readInteger(draft.maxItemQuantity);
-    const parsedItems: SaleRoundItemInput[] = [];
-
-    for (const item of draft.items) {
-      const roundPrice = readInteger(item.roundPrice);
-      const saleLimitQuantity = readInteger(item.saleLimitQuantity);
-      const displayOrder = readInteger(item.displayOrder);
-      if (roundPrice === null || saleLimitQuantity === null || displayOrder === null) {
-        setValidationErrors(['상품 가격·한도·노출 순서는 정수로 입력해 주세요.']);
-        return;
-      }
-      parsedItems.push({ productId: item.productId, roundPrice, saleLimitQuantity, displayOrder });
+    const itemsResult = buildSaleRoundItemInputs(draft.items);
+    if (!itemsResult.ok) {
+      setValidationErrors([itemsResult.error]);
+      return;
     }
+    const parsedItems: SaleRoundItemInput[] = itemsResult.items;
 
     if (scheduleValues.some((value) => value === null)) {
       setValidationErrors(['모든 일정을 올바른 Asia/Seoul 날짜와 시각으로 입력해 주세요.']);

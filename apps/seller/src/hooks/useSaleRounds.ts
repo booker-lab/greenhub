@@ -29,6 +29,7 @@ export interface SaleRoundItemInput {
   roundPrice: number;
   saleLimitQuantity: number;
   displayOrder: number;
+  roundNote?: string;
 }
 
 export interface CreateSaleRoundInput {
@@ -197,6 +198,7 @@ export function readRoundDetail(
         !isNonNegativeInteger(item.displayOrder) ||
         typeof item.status !== 'string' ||
         !SALE_ROUND_ITEM_STATUSES.has(item.status) ||
+        (item.roundNote !== undefined && typeof item.roundNote !== 'string') ||
         !isIsoString(item.createdAt) ||
         !isIsoString(item.updatedAt),
     )

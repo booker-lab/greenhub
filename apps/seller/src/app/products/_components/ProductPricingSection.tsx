@@ -6,33 +6,37 @@ import { useId } from 'react';
 import { useOptionStocks } from '@/hooks/useOptionStocks';
 import { isFeatureOn } from '@/lib/features';
 import { showsGroupBuyChoice } from '@/lib/sales-mode';
-import { Field, FieldLabel } from '../../../../components/Field';
-import { ChoiceRow, FieldCard } from '../FormPrimitives';
-import GroupConfigSection from '../GroupConfigSection';
-import { MarketRefSection } from '../MarketRefSection';
-import { ProductExtrasSection } from '../ProductExtrasSection';
-import { DELIVERY_SIZES, type GroupConfigForm, type ProductFormData } from '../productForm.types';
+import { Field, FieldLabel } from '../../../components/Field';
+import { ChoiceRow, FieldCard } from './FormPrimitives';
+import GroupConfigSection from './GroupConfigSection';
+import { MarketRefSection } from './MarketRefSection';
+import { PickCriteriaSection } from './PickCriteriaSection';
+import { ProductExtrasSection } from './ProductExtrasSection';
+import { DELIVERY_SIZES, type GroupConfigForm, type ProductFormData } from './productForm.types';
 
 // ① 외형 유지(UI 교체 P2b): Mantine Text(p, 여백 0)·Group·Stack 값.
 const TEXT = 'm-0 p-0 text-base font-normal';
 
-interface Step5PricingProps {
+interface ProductPricingSectionProps {
   storeId: string;
   token: string;
   form: ProductFormData;
   set: <K extends keyof ProductFormData>(key: K, value: ProductFormData[K]) => void;
   setGroupConfig: <K extends keyof GroupConfigForm>(key: K, value: GroupConfigForm[K]) => void;
   salesMode: SalesMode | undefined;
+  pickCriteriaResetToken?: number;
 }
 
-export function Step5Pricing({
+/** 상품 등록·수정 한 화면의 가격·배송·판매 방식과 추가 정보 구역. */
+export function ProductPricingSection({
   storeId,
   token,
   form,
   set,
   setGroupConfig,
   salesMode,
-}: Step5PricingProps) {
+  pickCriteriaResetToken,
+}: ProductPricingSectionProps) {
   const optionStocks = useOptionStocks(storeId, token, isFeatureOn('option-sheet'));
   const priceId = useId();
   return (
@@ -100,6 +104,11 @@ export function Step5Pricing({
           />
         </FieldCard>
       )}
+      <PickCriteriaSection
+        value={form.pickCriteria}
+        onChange={(next) => set('pickCriteria', next)}
+        resetToken={pickCriteriaResetToken}
+      />
       <MarketRefSection
         storeId={storeId}
         token={token}

@@ -8,6 +8,7 @@ import { LoadingState } from '@/components/StateViews';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 import type { ProductFormData } from '../../_components/ProductForm';
 import ProductForm from '../../_components/ProductForm';
+import { pickCriteriaFromProduct } from '../../_components/pickCriteria';
 import { extrasFromProduct } from '../../_components/productExtras';
 import { marketRefFormFromProduct } from '@/lib/market-price';
 import { useTokenRef } from '@/lib/use-token-ref';
@@ -86,13 +87,7 @@ export default function EditProductPage() {
                 careLevel: 'normal',
                 bundleUnit: '',
               },
-          sellerNote: data.sellerNote ?? data.description ?? '',
-          content: data.content ?? {
-            headline: data.name ?? '',
-            description: data.description ?? '',
-            isEditedByUser: true,
-          },
-          sellerOverride: data.sellerOverride ?? false,
+          pickCriteria: pickCriteriaFromProduct(data),
           extras: extrasFromProduct(data),
           marketRef: marketRefFormFromProduct(data.marketRef),
         };
