@@ -71,9 +71,10 @@ T1이 끝나면 T2·T3·T4는 수정 범위가 겹치지 않아 동시에 진행
 - **상태:** 구현. 운영 배포는 Q3대로 첫 회차가 끝난 뒤에 한다.
   - 상품 등록·수정은 단계 없이 한 화면(기본 정보 → 터치 선택 → 가격·배송·고르는 기준·추가 정보)에서 한 번에 저장한다.
   - AI·메모·관리법 칸은 화면에서 뺐다. 수정 저장 때 `content`·`sellerNote`·`sellerOverride`·`careGuide`를 보내지 않으므로, 이미 저장된 값은 그대로 남는다(API `PATCH`는 보낸 칸만 바꾼다).
-  - 자주 쓰는 고르는 기준 칩은 판매자 앱 상수 하나에 6개를 두었다(`apps/seller/src/app/products/_components/pickCriteria.ts`). 문구는 사용자 확인 전이다.
+  - 자주 쓰는 고르는 기준 칩은 판매자 앱 상수 하나에 6개를 두었다(`apps/seller/src/app/products/_components/pickCriteria.ts`). 사용자가 이 문구로 쓰기로 했고(2026-12-22), 실제 상품을 등록해 보며 다듬는다.
   - 예전 5단계 임시저장도 읽는다(모르는 칸은 버린다).
   - 회차 품목마다 "이번 회차 한마디(선택)" 칸을 두었다. 빈 칸은 보내지 않는다.
+  - 고르는 기준·회차 한마디의 글자 수는 API(`class-validator` `MaxLength`)와 같은 방식으로 센다(이모지 하나는 한 글자, `apps/seller/src/lib/textLength.ts`). 그래야 API가 받아 준 값을 판매자 화면이 버리거나 막지 않는다.
 
 ### T4. 손님 상세페이지 재배치
 
