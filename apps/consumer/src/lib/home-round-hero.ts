@@ -100,7 +100,7 @@ export function homeRoundHeroState(
     {
       key: 'close',
       label: '마감',
-      // 지난 마감에는 "까지"를 붙이지 않는다(formatOrderCloseStatus와 같은 규칙).
+      // 지난 마감에는 "까지"를 붙이지 않는다.
       time: closed ? (closeTime ?? TIME_UNKNOWN) : withSuffix(closeTime, '까지'),
       current: kind === 'closed',
     },

@@ -129,22 +129,6 @@ export function isRoundOrderClosed(
   return Number.isFinite(closeAt) && closeAt <= nowMillis;
 }
 
-/**
- * 주문 마감 한 줄. 지난 마감에 "까지"를 붙이지 않는다.
- * 예: "주문 마감 11월 8일(일) 밤 12시까지", 마감 뒤 "주문 마감됨 · 11월 8일(일) 밤 12시".
- */
-export function formatOrderCloseStatus(value: string, closed: boolean): string {
-  if (!closed) return `주문 마감 ${formatOrderCloseLabel(value)}`;
-  const time = formatRoundTime(value);
-  return time ? `주문 마감됨 · ${time}` : '주문 마감됨';
-}
-
-/** 예: "11월 1일(일) 오전 10시 주문 시작" */
-export function formatOrderOpenLabel(value: string): string {
-  const time = formatRoundTime(value);
-  return time ? `${time} 주문 시작` : '주문 시작 일정 확인 중';
-}
-
 /** 주문 시작 전 회차는 "이번 주"가 아니므로 제목을 나눈다. */
 export function roundSectionTitle(status: SaleRoundStatus): string {
   return status === 'SCHEDULED' ? '판매 예정' : '이번 주 판매';

@@ -11,7 +11,7 @@ export interface RoundScheduleStep {
 }
 
 /**
- * 상품 상세 "주문부터 배송까지" 목록의 주문 마감 줄. 홈(formatOrderCloseStatus)과 같은 판정으로
+ * 상품 상세 "주문부터 배송까지" 목록의 주문 마감 줄. 홈과 같은 판정(isRoundOrderClosed)으로
  * 마감이 지난 회차에는 "~까지"를 붙이지 않고 "주문 마감됨"과 시각만 보인다.
  * 예: { label: '주문 마감', value: '11월 8일(일) 밤 12시까지' },
  * 마감 뒤 { label: '주문 마감됨', value: '11월 8일(일) 밤 12시' }.

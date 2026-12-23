@@ -14,8 +14,6 @@ const {
   formatRoundDay,
   formatRoundMonthDay,
   formatOrderCloseLabel,
-  formatOrderOpenLabel,
-  formatOrderCloseStatus,
   formatRoundDeliveryPromise,
   isRoundOrderClosed,
   ROUND_DELIVERY_PROMISE_FALLBACK,
@@ -30,7 +28,6 @@ test('한국시간 자정은 전날 밤 12시로 표기한다', () => {
 
 test('오전·오후와 분을 한국시간으로 표기한다', () => {
   // 2026-11-01 10:00 KST
-  assert.equal(formatOrderOpenLabel('2026-11-01T01:00:00.000Z'), '11월 1일(일) 오전 10시 주문 시작');
   // 2026-11-01 12:00 KST, 2026-11-01 15:30 KST
   assert.equal(formatRoundTime('2026-11-01T03:00:00.000Z'), '11월 1일(일) 오후 12시');
   assert.equal(formatRoundTime('2026-11-01T06:30:00.000Z'), '11월 1일(일) 오후 3시 30분');
@@ -56,7 +53,6 @@ test('월말 자정도 전날 날짜로 넘긴다', () => {
 test('잘못된 값은 확인 중 문구로 대체한다', () => {
   assert.equal(formatRoundTime('not-a-date'), null);
   assert.equal(formatOrderCloseLabel('not-a-date'), '일정 확인 중');
-  assert.equal(formatOrderOpenLabel('not-a-date'), '주문 시작 일정 확인 중');
 });
 
 test('주문 시작 전 회차만 판매 예정 제목을 쓴다', () => {
@@ -108,13 +104,6 @@ test('마감·완료·취소 회차는 시각과 상관없이 끝났고, 잘못�
   }
   assert.equal(isRoundOrderClosed(roundOf('OPEN', 'not-a-date'), CLOSE_MS), false);
   assert.equal(isRoundOrderClosed(roundOf('CLOSED', 'not-a-date'), CLOSE_MS), true);
-});
-
-test('지난 주문 마감에는 "까지"를 붙이지 않고 "주문 마감됨"으로 쓴다', () => {
-  assert.equal(formatOrderCloseStatus(CLOSE_AT, false), '주문 마감 11월 6일(금) 밤 12시 9분까지');
-  assert.equal(formatOrderCloseStatus(CLOSE_AT, true), '주문 마감됨 · 11월 6일(금) 밤 12시 9분');
-  assert.equal(formatOrderCloseStatus('not-a-date', false), '주문 마감 일정 확인 중');
-  assert.equal(formatOrderCloseStatus('not-a-date', true), '주문 마감됨');
 });
 
 test('홈 배송 약속은 회차 도착 시각을 그대로 읽어 만든다', () => {
