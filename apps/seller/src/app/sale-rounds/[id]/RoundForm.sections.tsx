@@ -103,7 +103,8 @@ export function ScheduleSection({
       title="일정"
       description="한국 시간 기준입니다. 주문 시작 → 주문 마감 → 경매 → 배송 시작 → 배송 종료 순서로 맞춰 주세요."
     >
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      {/* 날짜와 시각이 잘리지 않는 폭(232px)이 나올 때만 두 칸으로 놓는다. */}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,232px),1fr))] gap-4">
         {SCHEDULE_FIELDS.map(([key, label]) => (
           <Field key={key}>
             <FieldLabel htmlFor={`${id}-${key}`} required>
