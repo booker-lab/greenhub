@@ -2,6 +2,7 @@
 // 실제 PaymentsService·OperationIssueWriterService를 연결하고 Firestore만 in-memory OCC fake를 쓴다.
 // PortOne 호출이나 주문·결제·정산 문서 변경은 없다.
 
+import { Logger } from '@nestjs/common';
 import { createOccFirestore } from '../../test/helpers/firestore-occ-fake';
 import { OperationIssueWriterService, operationIssueId } from '../operations/operation-issue-writer.service';
 import {
@@ -35,8 +36,7 @@ function iso(ms: number) {
   return new Date(ms).toISOString();
 }
 
-function makeWorld() {
-  const occ = createOccFirestore();
+function makeWorld(occ: Occ = createOccFirestore()) {
   const opsAlerts = { enabled: true, send: jest.fn().mockResolvedValue(true) };
   const issueWriter = new OperationIssueWriterService(occ.firestore as never, opsAlerts as never);
   const portone = { getPayment: jest.fn(), refund: jest.fn() };
@@ -193,9 +193,12 @@ describe('멈춘 REFUNDING 취소 판정 순수 함수', () => {
 });
 
 describe('안내한 방법이 멈춘 취소를 실제로 끝낸다', () => {
+  const CHARGE_PATH = 'orderCharges/charge-1';
+
   function recoveryWorld(order: Data, paymentStatus: string) {
     const occ = createOccFirestore();
     seedOrder(occ, 'order-1', order, paymentStatus);
+    occ.seed(CHARGE_PATH, { id: 'charge-1', orderId: 'order-1', status: 'PAID', amount: 3000 });
     const payments = {
       processRefundByOrderId: jest.fn(async () => {
         occ.updateOutsideTransaction('payments/order-1', {
@@ -204,7 +207,10 @@ describe('안내한 방법이 멈춘 취소를 실제로 끝낸다', () => {
         });
         return 'handled';
       }),
-      refundOrderChargesByOrderId: jest.fn().mockResolvedValue({ unsettledCount: 0 }),
+      refundOrderChargesByOrderId: jest.fn(async () => {
+        occ.updateOutsideTransaction(CHARGE_PATH, { status: 'REFUNDED' });
+        return { unsettledCount: 0 };
+      }),
     };
     const settlements = { cancelSettlement: jest.fn().mockResolvedValue({}) };
     const round = new RoundOrderLifecycleService(
@@ -235,10 +241,12 @@ describe('안내한 방법이 멈춘 취소를 실제로 끝낸다', () => {
 
     expect(payments.processRefundByOrderId).toHaveBeenCalledTimes(1);
     expect(occ.getData('orders/order-1')).toMatchObject(completed);
+    expect(occ.getData(CHARGE_PATH)).toMatchObject({ status: 'REFUNDED' });
   });
 
-  it('회차 취소: 본 결제가 이미 환불됐으면 첫 요청은 409, 두 번째에 끝나고 재배송비는 환불하지 않는다', async () => {
-    const { occ, payments, round } = recoveryWorld(roundShape(), 'CANCELLED');
+  // 바람직한 동작이 아니라 지금의 한계다. 회차 취소가 재배송비까지 환불하도록 고치면 이 테스트와 안내를 함께 바꾼다.
+  it('회차 취소: 본 결제만 환불된 채 두 번 실행하면 재배송비가 PAID로 남으므로, 안내는 멈추라고 말한다', async () => {
+    const { occ, round } = recoveryWorld(roundShape(), 'CANCELLED');
 
     await expect(round.cancelForRound(roundRefund)).rejects.toThrow(
       '주문 취소 재시도 상태가 아닙니다.',
@@ -246,7 +254,19 @@ describe('안내한 방법이 멈춘 취소를 실제로 끝낸다', () => {
     await round.cancelForRound(roundRefund);
 
     expect(occ.getData('orders/order-1')).toMatchObject(completed);
-    expect(payments.refundOrderChargesByOrderId).not.toHaveBeenCalled();
+    expect(occ.getData(CHARGE_PATH)).toMatchObject({ status: 'PAID' });
+
+    const world = makeWorld();
+    seedOrder(world.occ, 'order-1', roundShape(), 'CANCELLED');
+    jest.spyOn(Date, 'now').mockReturnValue(NOW);
+    await world.payments.reconcileCancelledOrderPayments();
+    jest.restoreAllMocks();
+    const message = String(issues(world.occ)[0]?.['message']);
+    const stop = message.indexOf(
+      '재배송비가 환불되지 않았거나 확인할 수 없으면 환불을 누르지 말고 이 기록도 닫지 마세요',
+    );
+    expect(stop).toBeGreaterThan(-1);
+    expect(message.indexOf('한 번 더 누르세요')).toBeGreaterThan(stop);
   });
 
   it.each(['PAID', 'CANCELLED'])('배송 후 환불: 결제 %s에서 관리자 요청으로 끝난다', async (status) => {
@@ -262,6 +282,7 @@ describe('안내한 방법이 멈춘 취소를 실제로 끝낸다', () => {
     });
 
     expect(occ.getData('orders/order-1')).toMatchObject(completed);
+    expect(occ.getData(CHARGE_PATH)).toMatchObject({ status: 'REFUNDED' });
   });
 });
 
@@ -307,7 +328,7 @@ describe('REFUNDING에 멈춘 취소 운영 기록', () => {
       failureStage: 'cancellation_stalled',
     });
     expect(world.opsAlerts.send).toHaveBeenCalledTimes(1);
-    for (const guide of ['PortOne에서', '관리자 주문 목록의 환불', '배송 후 환불', '한 번 더 실행']) {
+    for (const guide of ['PortOne에서', '관리자 주문 목록', '배송 후 환불', '기술 담당자']) {
       expect(list[0]?.['message']).toContain(guide);
     }
   });
@@ -422,61 +443,63 @@ describe('REFUNDING에 멈춘 취소 운영 기록', () => {
     expect(new Set(issues(world.occ).map((issue) => issue['idempotencyKey'])).size).toBe(4);
   });
 
-  it('기록 직전 다시 읽었을 때 이미 끝났으면 기록하지 않는다', async () => {
+  const finished = {
+    status: 'CANCELLED',
+    cancellation: { status: 'COMPLETED', reason: '판매자 취소', updatedAt: iso(NOW) },
+  };
+
+  it.each([
+    ['기록 트랜잭션이 시작되기 직전', 'setBeforeAttempt'],
+    ['기록을 커밋하기 직전', 'setBeforeCommit'],
+  ] as const)('%s에 취소가 끝나면 기록도 알림도 남기지 않는다', async (_label, hook) => {
     const world = makeWorld();
     seedOrder(world.occ, 'order-1', roundShape());
-    const originalDoc = world.occ.firestore.doc.bind(world.occ.firestore);
-    let mutated = false;
-    jest.spyOn(world.occ.firestore, 'doc').mockImplementation((path: string) => {
-      const ref = originalDoc(path) as Data;
-      if (path === 'orders/order-1' && !mutated) {
-        mutated = true;
-        const originalGet = ref['get'].bind(ref);
-        ref['get'] = async () => {
-          world.occ.updateOutsideTransaction('orders/order-1', {
-            status: 'CANCELLED',
-            cancellation: { status: 'COMPLETED', reason: '판매자 취소', updatedAt: iso(NOW) },
-          });
-          return originalGet();
-        };
-      }
-      return ref as never;
-    });
+    const finish = jest.fn(() => world.occ.updateOutsideTransaction('orders/order-1', finished));
+    world.occ[hook](finish);
 
     await world.payments.reconcileCancelledOrderPayments();
 
+    expect(finish).toHaveBeenCalledTimes(1);
     expect(issues(world.occ)).toHaveLength(0);
     expect(world.opsAlerts.send).not.toHaveBeenCalled();
   });
 
-  it('기록 직전 다시 읽었을 때 같은 REFUNDING이어도 다른 시도면 기록하지 않는다', async () => {
+  it('기록 직전에 다른 시도로 바뀌었으면 기록하지 않는다', async () => {
     const world = makeWorld();
     seedOrder(world.occ, 'order-1', legacyShape());
-    const originalDoc = world.occ.firestore.doc.bind(world.occ.firestore);
-    let mutated = false;
-    jest.spyOn(world.occ.firestore, 'doc').mockImplementation((path: string) => {
-      const ref = originalDoc(path) as Data;
-      if (path === 'orders/order-1' && !mutated) {
-        mutated = true;
-        const originalGet = ref['get'].bind(ref);
-        ref['get'] = async () => {
-          world.occ.updateOutsideTransaction('orders/order-1', {
-            cancellation: {
-              status: 'REFUNDING',
-              reason: '관리자 강제 환불',
-              refundClaim: { token: 'newer-token', expiresAt: NOW - 11 * MINUTE },
-              updatedAt: iso(NOW - 5 * MINUTE),
-            },
-          });
-          return originalGet();
-        };
-      }
-      return ref as never;
-    });
+    const restart = jest.fn(() =>
+      world.occ.updateOutsideTransaction('orders/order-1', {
+        cancellation: {
+          status: 'REFUNDING',
+          reason: '관리자 강제 환불',
+          refundClaim: { token: 'newer-token', expiresAt: NOW - 11 * MINUTE },
+          updatedAt: iso(NOW - 5 * MINUTE),
+        },
+      }),
+    );
+    world.occ.setBeforeAttempt(restart);
 
     await world.payments.reconcileCancelledOrderPayments();
 
+    expect(restart).toHaveBeenCalledTimes(1);
     expect(issues(world.occ)).toHaveLength(0);
+  });
+
+  it('두 서버가 동시에 실행해도 기록을 한 번만 쓰고 알림도 한 번이다', async () => {
+    const world = makeWorld();
+    const other = makeWorld(world.occ);
+    seedOrder(world.occ, 'order-1', roundShape());
+
+    await Promise.all([
+      world.payments.reconcileCancelledOrderPayments(),
+      other.payments.reconcileCancelledOrderPayments(),
+    ]);
+
+    const [issue] = issues(world.occ);
+    expect(world.occ.getVersion(`operationIssues/${String(issue?.['id'])}`)).toBe(1);
+    expect(
+      world.opsAlerts.send.mock.calls.length + other.opsAlerts.send.mock.calls.length,
+    ).toBe(1);
   });
 
   it('한 건 기록 실패가 나머지 건을 막지 않는다', async () => {
@@ -566,6 +589,24 @@ describe('REFUNDING에 멈춘 취소 운영 기록', () => {
       'stalled failed',
     );
     expect(calls).toEqual(['finalization', 'cancelled', 'stalled', 'late']);
+  });
+
+  it('여러 단계가 실패하면 첫 오류를 던지고, 모든 단계의 오류를 메시지 원문 없이 로그로 남긴다', async () => {
+    const world = makeWorld();
+    const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    jest
+      .spyOn(world.payments as any, 'runResumeFinalizationRefunds')
+      .mockRejectedValue(new Error('첫 오류 010-1234-5678'));
+    jest
+      .spyOn(world.payments as any, 'runReconcileCancelledOrderPayments')
+      .mockRejectedValue(Object.assign(new TypeError('뒤 오류 홍길동'), { code: 14 }));
+
+    await expect(world.payments.reconcileCancelledOrderPayments()).rejects.toThrow('첫 오류');
+
+    expect(logged.mock.calls.map(([line]) => String(line))).toEqual([
+      '[LatePaymentScheduler] 단계 실패 stage=확정 환불 이어받기 error=Error',
+      '[LatePaymentScheduler] 단계 실패 stage=늦은 결제 확인 error=TypeError code=14',
+    ]);
   });
 
   it('새 단계가 실패해도 늦은 결제 확인 단계는 실행된다', async () => {

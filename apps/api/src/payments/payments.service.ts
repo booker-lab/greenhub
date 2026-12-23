@@ -457,17 +457,23 @@ export class PaymentsService {
     this.latePaymentCheckInFlight = true;
     try {
       // 어느 단계가 실패해도 나머지 단계는 실행하고, 실패는 작업 결과로 드러낸다.
-      const stages = [
-        () => this.runResumeFinalizationRefunds(),
-        () => this.runResumeCancelledOrderRefunds(),
-        () => this.runReportStalledCancellations(),
-        () => this.runReconcileCancelledOrderPayments(),
+      const stages: Array<[name: string, run: () => Promise<void>]> = [
+        ['확정 환불 이어받기', () => this.runResumeFinalizationRefunds()],
+        ['취소 환불 이어받기', () => this.runResumeCancelledOrderRefunds()],
+        ['멈춘 취소 알림', () => this.runReportStalledCancellations()],
+        ['늦은 결제 확인', () => this.runReconcileCancelledOrderPayments()],
       ];
       let firstError: { error: unknown } | null = null;
-      for (const stage of stages) {
+      for (const [name, run] of stages) {
         try {
-          await stage();
+          await run();
         } catch (error) {
+          // 던지는 것은 첫 오류뿐이라 단계마다 로그를 남긴다. 메시지 원문은 적지 않는다.
+          const kind = error instanceof Error ? error.name : 'unknown';
+          const code = (error as { code?: unknown } | null)?.code;
+          this.logger.error(
+            `[LatePaymentScheduler] 단계 실패 stage=${name} error=${kind}${typeof code === 'number' ? ` code=${code}` : ''}`,
+          );
           firstError ??= { error };
         }
       }
@@ -611,26 +617,20 @@ export class PaymentsService {
 
   private async reportStalledCancellation(
     orderId: string,
-    original: Record<string, any>,
+    order: Record<string, any>,
     idempotencyKey: string,
     nowMs: number,
   ): Promise<void> {
     const paymentSnap = await this.firestore.doc(`payments/${orderId}`).get();
     const payment = paymentSnap.exists ? (paymentSnap.data() as Record<string, any>) : null;
     const paymentStatus = typeof payment?.['status'] === 'string' ? payment['status'] : null;
-
-    // 주문은 기록 직전에 마지막으로 다시 읽어, 아직 같은 시도로 멈춰 있을 때만 남긴다.
-    const orderSnap = await this.firestore.doc(`orders/${orderId}`).get();
-    if (!orderSnap.exists) return;
-    const fresh = orderSnap.data() as Record<string, any>;
-    if (!isStalledRefundingCancellation(fresh, nowMs)) return;
-    if (stalledCancellationAttemptId(fresh) !== stalledCancellationAttemptId(original)) return;
+    const attemptId = stalledCancellationAttemptId(order);
 
     // 호출자 트랜잭션을 넘기지 않는다. 넘기면 작성기가 알림을 보내지 않는다.
     // title·message는 알림 본문으로 그대로 나가므로 고정 문장만 쓴다. 경로별 방법은 payments.md §8 표에 있다.
     await this.issueWriter.createOrMergeIssue(
       {
-        storeId: String(fresh['storeId'] ?? ''),
+        storeId: String(order['storeId'] ?? ''),
         orderId,
         paymentId: orderId,
         type: ORDER_CANCELLATION_STALLED_TYPE,
@@ -638,12 +638,26 @@ export class PaymentsService {
         severity: 'critical',
         title: '주문 취소가 환불 중에 멈춤',
         message:
-          '결제된 주문의 취소·환불이 중간에 멈췄습니다. PortOne에서 본 결제와 재배송비의 환불 여부를 먼저 확인하세요. 취소 전 주문은 관리자 주문 목록의 환불로, 배송 완료 주문은 배송 후 환불로 이어서 처리합니다. 본 결제가 이미 환불된 회차 주문은 첫 번째 환불이 실패로 끝나고 한 번 더 실행해야 취소가 끝납니다. 버튼이 없거나 계속 실패하면 기술 담당자에게 알리고, 처리가 끝난 뒤 닫으세요.',
-        latestSnapshot: stalledCancellationSnapshot(fresh, paymentStatus),
+          '결제된 주문의 취소·환불이 중간에 멈췄습니다. 먼저 PortOne에서 본 결제와 재배송비가 각각 환불됐는지 확인하세요. 배송 완료 주문은 관리자 주문 목록에서 배송 후 환불을 누르세요. 재배송비도 함께 환불합니다. 그 밖의 주문은 본 결제 상태에 따라 다릅니다. 본 결제가 환불되지 않았으면 관리자 주문 목록에서 환불을 한 번 누르세요. 본 결제가 이미 환불됐는데 재배송비가 환불되지 않았거나 확인할 수 없으면 환불을 누르지 말고 이 기록도 닫지 마세요. 기술 담당자에게 알리세요. 본 결제가 이미 환불됐고 재배송비가 없거나 환불됐으면 환불을 누르고, 실패하면 한 번 더 누르세요. 버튼이 없거나 그래도 끝나지 않으면 기술 담당자에게 알리세요.',
+        latestSnapshot: stalledCancellationSnapshot(order, paymentStatus),
       },
       undefined,
-      // 같은 시도에 사람이 닫은 기록은 다시 열지 않는다. 새 시도는 키가 달라 새 기록이 된다.
-      { keepClosed: true },
+      {
+        // 기록과 같은 트랜잭션에서 본다. 이미 있는 기록은 열려 있든 닫혔든 다시 쓰지 않고,
+        // 주문이 아직 같은 시도로 멈춰 있을 때만 남긴다. 새 시도는 키가 달라 새 기록이 된다.
+        precondition: async (tx) => {
+          const issueId = operationIssueId(idempotencyKey);
+          const issueSnap = await tx.get(this.firestore.doc(`operationIssues/${issueId}`));
+          if (issueSnap.exists) return false;
+          const orderSnap = await tx.get(this.firestore.doc(`orders/${orderId}`));
+          const fresh = orderSnap.exists ? (orderSnap.data() as Record<string, any>) : null;
+          return (
+            fresh !== null &&
+            isStalledRefundingCancellation(fresh, nowMs) &&
+            stalledCancellationAttemptId(fresh) === attemptId
+          );
+        },
+      },
     );
   }
 

@@ -596,8 +596,6 @@ export class OperationsService {
       providerStatus: this.safeStatus(snapshot['providerStatus']),
       providerEvent: this.safeStatus(snapshot['providerEvent']),
       settlementStatus: this.safeStatus(snapshot['settlementStatus']),
-      // 취소가 멈춘 경로(ORDER_CANCELLATION_STALLED). 사유·메모·토큰은 담지 않는다.
-      cancellationPath: this.safeStatus(snapshot['cancellationPath']),
     };
   }
 

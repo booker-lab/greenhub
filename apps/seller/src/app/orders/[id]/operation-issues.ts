@@ -50,7 +50,7 @@ export const ISSUE_DESCRIPTIONS: Record<OperationIssueType, string> = {
   SETTLEMENT_RECOVERY_REQUIRED:
     '이미 판매자에게 지급한 정산의 주문이 환불됐습니다. 지급한 금액을 판매자에게서 돌려받아야 하며, 관리자가 회수를 확인한 뒤 닫습니다.',
   ORDER_CANCELLATION_STALLED:
-    '결제된 주문의 취소·환불이 중간에 멈췄습니다. PortOne에서 본 결제와 재배송비의 환불 여부를 먼저 확인하세요. 취소 전 주문은 관리자 주문 목록의 환불로, 배송 완료 주문은 배송 후 환불로 이어서 처리합니다. 본 결제가 이미 환불된 회차 주문은 첫 번째 환불이 실패로 끝나고 한 번 더 실행해야 취소가 끝납니다. 버튼이 없거나 계속 실패하면 기술 담당자에게 알리고, 처리가 끝난 뒤 닫으세요.',
+    '결제된 주문의 취소·환불이 중간에 멈췄습니다. 먼저 PortOne에서 본 결제와 재배송비가 각각 환불됐는지 확인하세요. 배송 완료 주문은 관리자 주문 목록에서 배송 후 환불을 누르세요. 재배송비도 함께 환불합니다. 그 밖의 주문은 본 결제 상태에 따라 다릅니다. 본 결제가 환불되지 않았으면 관리자 주문 목록에서 환불을 한 번 누르세요. 본 결제가 이미 환불됐는데 재배송비가 환불되지 않았거나 확인할 수 없으면 환불을 누르지 말고 이 기록도 닫지 마세요. 기술 담당자에게 알리세요. 본 결제가 이미 환불됐고 재배송비가 없거나 환불됐으면 환불을 누르고, 실패하면 한 번 더 누르세요. 버튼이 없거나 그래도 끝나지 않으면 기술 담당자에게 알리세요.',
 };
 /**
  * 판매자에게 보여 줄 문장. 이 기록들은 관리자만 닫고(명세 #510) 판매자는 결제사 콘솔에 들어갈 수 없으므로,
@@ -86,7 +86,6 @@ const SAFE_SNAPSHOT_FIELDS = [
   'providerStatus',
   'providerEvent',
   'settlementStatus',
-  'cancellationPath',
 ] as const;
 
 export interface OperationStateSnapshot {
@@ -100,7 +99,6 @@ export interface OperationSnapshot extends OperationStateSnapshot {
   providerStatus: string | null;
   providerEvent: string | null;
   settlementStatus: string | null;
-  cancellationPath: string | null;
 }
 
 export interface OrderOperationAction {
