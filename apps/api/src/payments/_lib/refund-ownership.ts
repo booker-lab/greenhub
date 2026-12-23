@@ -1,4 +1,5 @@
 import { ServiceUnavailableException } from '@nestjs/common';
+import { isOrderCancellationInProgress } from '../../orders/order-cancellation-state';
 import { isPortoneIdempotencyKeyShape } from '../portone.client';
 
 type OrderRecord = Record<string, any>;
@@ -74,6 +75,21 @@ export function finalizationRefundExpiresAt(order: OrderRecord): number {
 /** 10분 작업의 조회 조건(status가 REFUNDED가 아닌 값)이 찾을 수 있는 표시인지. */
 export function isFinalizationRefundQueryable(order: OrderRecord): boolean {
   return readFinalizationRefund(order)?.['status'] != null;
+}
+
+/**
+ * 주기 작업이 본 결제를 환불해도 되는 주문. 결제 뒤 주문의 진행 중 취소는 정산·재배송비까지 그 취소 소유자가
+ * 끝내므로 제외한다. PENDING 주문은 결제 전이라 정산·재배송비가 없어, 취소나 확정 환불이 시작됐으면 대상이다.
+ */
+export function isAutomaticRefundTarget(order: OrderRecord | null | undefined): boolean {
+  if (order?.['status'] === 'PENDING') {
+    return isOrderCancellationInProgress(order) || readFinalizationRefund(order) !== null;
+  }
+  return (
+    order?.['status'] === 'CANCELLED' &&
+    (!isOrderCancellationInProgress(order) ||
+      order['cancellation']?.['owner'] === FINALIZATION_REFUND_OWNER)
+  );
 }
 
 /** 이 버전이 이어받을 수 있는 확정 환불 표시. 소유자·상태·사유·토큰을 모르면 null이다. */

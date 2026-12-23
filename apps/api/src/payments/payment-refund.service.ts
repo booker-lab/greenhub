@@ -8,6 +8,7 @@ import { textField } from '../common/text-field';
 import {
   FINALIZATION_REFUND_PROVIDER_REASONS,
   finalizationRefundExpiresAt,
+  isAutomaticRefundTarget,
   readFinalizationRefund,
   readFinalizationRefundMarker,
   RefundOwnershipConflictException,
@@ -40,6 +41,7 @@ type RefundClaimOutcome =
   // 읽을 수 없는 표시가 있거나 두 표시의 키가 달라 이 결제를 자동으로 환불하지 않는다.
   | { outcome: 'conflict'; payload: RefundPayload }
   | { outcome: 'auto_retry_stopped' }
+  | { outcome: 'not_automatic_target' }
   | { outcome: 'already_handled' }
   | { outcome: 'claim_in_flight' }
   | { outcome: 'doc_missing' };
@@ -47,8 +49,13 @@ type RefundClaimOutcome =
 /**
  * - claim_in_flight: 다른 시도가 이 결제의 환불을 처리 중이라 이 호출은 환불을 끝내지 않았다.
  * - auto_retry_stopped: 주기 작업이 더 이어받지 않는다. 운영 기록으로 사람에게 넘겼다.
+ * - not_automatic_target: 주기 작업이 환불할 주문이 아니다(취소 소유자가 처리 중 등). 아무것도 쓰지 않았다.
  */
-export type PaymentRefundRunResult = 'handled' | 'claim_in_flight' | 'auto_retry_stopped';
+export type PaymentRefundRunResult =
+  | 'handled'
+  | 'claim_in_flight'
+  | 'auto_retry_stopped'
+  | 'not_automatic_target';
 
 /** 본 결제를 PAID로 기록하는 트랜잭션이 함께 쓰는 환불 대기 표시. 키를 여기서 정해 이후 모든 시도가 쓴다. */
 export function createReadyRefundClaim(now: unknown): Record<string, unknown> {
@@ -75,7 +82,8 @@ export class PaymentRefundService {
    * @param options.verifyProviderFirst true면 첫 환불 POST 전에도 PortOne 상태를 먼저 읽는다.
    *   이미 취소된 결제(콘솔 수동 환불 등)는 추가 POST 없이 로컬만 맞추고, 결제 상태가 PAID·금액 일치가
    *   아니면 POST 없이 중단한다(fail closed). 배송 후 환불처럼 수동 환불과 겹칠 수 있는 경로가 쓴다.
-   * @param options.autoRetryLimit 주기 작업이 넘긴다. 소유 기한이 지난 환불만 이어받고, 이어받은 횟수가 이 값에
+   * @param options.autoRetryLimit 주기 작업이 넘긴다. 소유권 트랜잭션에서 최신 주문이 자동 환불 대상인지 다시
+   *   확인하고 아니면 아무것도 쓰지 않는다. 시작한 환불은 소유 기한이 지났을 때만 이어받고, 이어받은 횟수가 이 값에
    *   닿으면 요청하지 않는다. PortOne을 한 번 더 읽어 이미 취소됐으면 끝내고, 아니면 사람에게 넘긴다.
    */
   async refundByOrderId(
@@ -115,6 +123,9 @@ export class PaymentRefundService {
         const stored = payment['refundClaim'] as Record<string, any> | null | undefined;
         const marker = this.readRefundMarker(payment);
         const automatic = options.autoRetryLimit !== undefined;
+        if (automatic && !isAutomaticRefundTarget(order)) {
+          return { outcome: 'not_automatic_target' };
+        }
         // Immutable payload for the external side effect. A fresh copy, never
         // the live snapshot object, so a later retry cannot mutate it.
         const payload: RefundPayload = {
@@ -127,10 +138,13 @@ export class PaymentRefundService {
         };
 
         if (automatic && stored?.['autoRetryExhaustedAt']) return { outcome: 'auto_retry_stopped' };
-        if (marker && marker.expiresAt > nowMs) {
-          const live = marker.owner !== REFUND_OWNER || marker.status === 'CLAIMED';
-          if (live || automatic) return { outcome: 'claim_in_flight' };
-        }
+        // READY는 아직 아무도 시작하지 않은 환불이라 기한과 상관없이 바로 잡는다.
+        const waits =
+          !marker ||
+          marker.owner !== REFUND_OWNER ||
+          marker.status === 'CLAIMED' ||
+          (automatic && marker.status === 'UNKNOWN');
+        if (stored?.['expiresAt'] > nowMs && waits) return { outcome: 'claim_in_flight' };
         // 이 버전이 모르는 소유 표시가 있으면 새 키를 만들지 않는다.
         if ((stored != null && !marker) || (marker && marker.owner !== REFUND_OWNER)) {
           return { outcome: 'conflict', payload };
@@ -183,7 +197,12 @@ export class PaymentRefundService {
           updatedAt: now,
         });
         return {
-          outcome: exhausted ? 'readback_only' : uncertain ? 'claimed_retry' : 'claimed_fresh',
+          // READY를 넘겨받을 때까지 콘솔 등에서 이미 취소됐을 수 있어 PortOne을 먼저 읽는다.
+          outcome: exhausted
+            ? 'readback_only'
+            : uncertain || marker
+              ? 'claimed_retry'
+              : 'claimed_fresh',
           token,
           providerKey,
           providerReason,
@@ -191,8 +210,13 @@ export class PaymentRefundService {
         };
       },
     );
-    if (claimResult.outcome === 'claim_in_flight') return 'claim_in_flight';
-    if (claimResult.outcome === 'auto_retry_stopped') return 'auto_retry_stopped';
+    if (
+      claimResult.outcome === 'claim_in_flight' ||
+      claimResult.outcome === 'auto_retry_stopped' ||
+      claimResult.outcome === 'not_automatic_target'
+    ) {
+      return claimResult.outcome;
+    }
     if (claimResult.outcome === 'already_handled' || claimResult.outcome === 'doc_missing') {
       return 'handled';
     }
@@ -459,6 +483,10 @@ export class PaymentRefundService {
     else await this.issueWriter.createOrMergeIssue(issue);
   }
 
+  /**
+   * 이 버전이 이어받을 수 있는 환불 소유 표시. status·owner가 아예 없는 옛 형식은 CLAIMED·이 서비스 소유로
+   * 읽고, 모르는 값이면 null이다.
+   */
   private readRefundMarker(payment: Record<string, any>): {
     token: string;
     owner: string;
@@ -471,9 +499,9 @@ export class PaymentRefundService {
     const marker = payment['refundClaim'] as Record<string, any> | null | undefined;
     if (!marker || typeof marker !== 'object') return null;
     if (typeof marker['token'] !== 'string' || marker['token'].length === 0) return null;
-    const status: RefundClaimStatus =
-      marker['status'] === 'UNKNOWN' || marker['status'] === 'READY' ? marker['status'] : 'CLAIMED';
-    const owner = typeof marker['owner'] === 'string' ? marker['owner'] : REFUND_OWNER;
+    const { status = 'CLAIMED', owner = REFUND_OWNER } = marker;
+    if (status !== 'READY' && status !== 'CLAIMED' && status !== 'UNKNOWN') return null;
+    if (typeof owner !== 'string') return null;
     const providerKey =
       typeof marker['providerKey'] === 'string' && marker['providerKey'].length > 0
         ? marker['providerKey']

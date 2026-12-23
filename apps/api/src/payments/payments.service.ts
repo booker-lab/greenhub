@@ -12,7 +12,7 @@ import { OperationIssueWriterService } from '../operations/operation-issue-write
 import type { PortoneWebhookDto } from './dto/portone-webhook.dto';
 import { OrderChargePaymentService } from './order-charge-payment.service';
 import { PaymentFinalizationService } from './payment-finalization.service';
-import { PaymentRefundService } from './payment-refund.service';
+import { type PaymentRefundRunResult, PaymentRefundService } from './payment-refund.service';
 import { PortoneClient, PortoneError } from './portone.client';
 import { textField } from '../common/text-field';
 import {
@@ -337,12 +337,13 @@ export class PaymentsService {
     return { ok: true };
   }
 
+  /** 'claim_in_flight'면 다른 시도가 처리 중이라 환불이 끝나지 않았다. 호출자는 취소를 완료하지 않는다. */
   async processRefundByOrderId(
     orderId: string,
     reason: string,
     options?: { verifyProviderFirst?: boolean },
-  ): Promise<void> {
-    await this.refunds.refundByOrderId(orderId, reason, options);
+  ): Promise<PaymentRefundRunResult> {
+    return this.refunds.refundByOrderId(orderId, reason, options);
   }
 
   /** 주문 상세 화면의 재배송비 결제 확인(주문 당사자만). */
@@ -510,22 +511,25 @@ export class PaymentsService {
       .filter((payment) => !payment['refundClaim']?.['autoRetryExhaustedAt'])
       .sort((a, b) => a['refundClaim']['expiresAt'] - b['refundClaim']['expiresAt']);
 
-    // 취소 소유자가 끝낼 결제는 상한에 넣지 않아 뒤의 대상을 밀어내지 않는다.
+    // 동시에 도는 건이 상한을 넘지 않게 처리 전에 자리를 잡는다. 취소 소유자가 끝낼 결제는 자리를 돌려줘
+    // 뒤의 대상을 밀어내지 않는다.
     let attempted = 0;
     await runWithConcurrency(due, LATE_PAYMENT_CONCURRENCY, async (payment) => {
       if (attempted >= REFUND_RESUME_BATCH_LIMIT) return;
+      attempted += 1;
       const orderId = String(payment['orderId']);
       try {
         const outcome = await this.finalization.resumeCancelledOrderRefund(orderId, {
           autoRetryLimit: AUTO_REFUND_RETRY_LIMIT,
         });
-        if (!outcome.attempted) return;
-        attempted += 1;
+        if (!outcome.attempted) {
+          attempted -= 1;
+          return;
+        }
         this.logger.warn(
           `[LatePaymentScheduler] 멈춘 취소 주문 환불 확인 orderId=${orderId} reason=${outcome.reason}`,
         );
       } catch (error) {
-        attempted += 1;
         this.logLatePaymentError('취소 주문 환불 보류', orderId, error);
       }
     });
@@ -596,7 +600,9 @@ export class PaymentsService {
     if (paymentData.status !== 'PAID') return 'not_paid';
 
     try {
-      const outcome = await this.finalization.finalizePaidOrder(orderId, paymentData);
+      const outcome = await this.finalization.finalizePaidOrder(orderId, paymentData, {
+        autoRetryLimit: AUTO_REFUND_RETRY_LIMIT,
+      });
       this.logger.warn(
         `[LatePaymentScheduler] 취소 뒤 결제 확인 orderId=${orderId} reason=${textField(
           (outcome as { reason?: unknown })?.reason ??

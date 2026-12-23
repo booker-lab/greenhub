@@ -406,6 +406,26 @@ describe('legacy 공동구매 확정·취소 처리 lease', () => {
     ).toHaveLength(1);
   });
 
+  it('환불을 다른 시도가 처리 중이면 주문을 취소로 닫지 않고 다음 실행이 다시 처리한다', async () => {
+    const { service, memory, payments, sendToUser } = makeService({
+      ...baseRecords([order('order-1', 'consumer-1')]),
+      'groupProductConfig/product-1': groupConfig({ currentQuantity: 1 }),
+    });
+    withGroupConfigQuery(memory);
+    payments.processRefundByOrderId.mockResolvedValueOnce('claim_in_flight');
+
+    await expect(service.processGroupBuyDeadlines()).rejects.toMatchObject({ status: 409 });
+    expect(memory.read('orders/order-1')).toMatchObject({ status: 'RECRUITING' });
+    expect(memory.read('groupProductConfig/product-1')).toMatchObject({
+      isProcessed: false,
+      processingLease: null,
+    });
+    expect(sendToUser).not.toHaveBeenCalled();
+
+    await service.processGroupBuyDeadlines();
+    expect(memory.read('orders/order-1')).toMatchObject({ status: 'CANCELLED' });
+  });
+
   it('마감 임박 알림은 상품·주문 단위 멱등 키로 보낸다', async () => {
     const { service, memory, sendToUser } = makeService({
       ...baseRecords([order('order-1', 'consumer-1')]),

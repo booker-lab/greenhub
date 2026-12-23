@@ -2,6 +2,7 @@
 // 확정·환불·웹훅·주기 작업을 실제 서비스로 연결하고 PortOne만 가짜로 둔다. 실제 PortOne 호출 없음.
 
 import { createOccFirestore } from '../../test/helpers/firestore-occ-fake';
+import { AdminService } from '../admin/admin.service';
 import { LatePaymentCapacityError } from '../orders/order-capacity.service';
 import { PaymentFinalizationService } from './payment-finalization.service';
 import { PaymentRefundService } from './payment-refund.service';
@@ -168,6 +169,17 @@ const CUSTOMER_CANCELLED = {
   cancelReason: '소비자 취소',
   cancellation: { status: 'COMPLETED', reason: '소비자 취소' },
 };
+
+/** 결제 문서에 환불 소유 표시를 쓰는 다음 트랜잭션의 커밋 직전에 한 번 끼어든다. */
+function beforeRefundClaimCommit(world: World, action: () => void) {
+  world.occ.setBeforeCommit(function hook({ writes }) {
+    const claims = writes.some(
+      (write) => write.kind === 'update' && write.path === PAYMENT && write.data['refundClaim'],
+    );
+    if (claims) action();
+    else world.occ.setBeforeCommit(hook);
+  });
+}
 
 function rejectCapacityOnce(world: World) {
   world.capacity.reacquireAndConsumeLatePaymentInTransaction.mockRejectedValueOnce(
@@ -858,6 +870,197 @@ describe('확정 환불과 주문 확정의 배타성', () => {
       });
 
       await expect(world.refunds.refundByOrderId('order-1', '소비자 취소')).resolves.toBe(expected);
+    });
+  });
+
+  describe('자동 환불 여부는 소유권 트랜잭션에서 최신 주문으로 정한다', () => {
+    const REFUNDING = { status: 'REFUNDING', reason: '관리자 환불' };
+
+    it('10분 이어받기: 그 사이 취소 소유자가 REFUNDING을 잡으면 아무것도 쓰지 않는다', async () => {
+      const world = makeWorld(CUSTOMER_CANCELLED);
+      const payment = paidPayment(refundClaim());
+      world.occ.seed(PAYMENT, payment);
+      beforeRefundClaimCommit(world, () =>
+        world.occ.updateOutsideTransaction(ORDER, { cancellation: REFUNDING }),
+      );
+
+      await world.payments.reconcileCancelledOrderPayments();
+
+      expect(world.payment()).toEqual(payment);
+      expect(world.portone.refund).not.toHaveBeenCalled();
+      expect(world.order()['cancellation']).toEqual(REFUNDING);
+    });
+
+    it('늦은 결제 확인: 그 사이 취소 소유자가 REFUNDING을 잡으면 환불하지 않는다', async () => {
+      const world = makeWorld({ status: 'CANCELLED', cancelReason: 'payment_failed' });
+      beforeRefundClaimCommit(world, () =>
+        world.occ.updateOutsideTransaction(ORDER, { cancellation: REFUNDING }),
+      );
+
+      await world.payments.reconcileCancelledOrderPayments();
+
+      expect(world.payment()).toMatchObject({ status: 'PAID', refundClaim: { status: 'READY' } });
+      expect(world.portone.refund).not.toHaveBeenCalled();
+      expect(world.order()['cancellation']).toEqual(REFUNDING);
+    });
+
+    it('관리자 환불: 다른 시도가 환불을 처리 중이면 취소를 끝내지 않고 기존 처리 중 응답을 준다', async () => {
+      const world = makeWorld({ status: 'ACCEPTED', schemaVersion: 1, roundId: null });
+      world.occ.seed(
+        PAYMENT,
+        paidPayment(refundClaim({ status: 'CLAIMED', expiresAt: Date.now() + MINUTE })),
+      );
+      const admin = new AdminService(
+        world.occ.firestore as never,
+        world.payments,
+        { cancelSettlement: jest.fn() } as never,
+        {} as never,
+        { logAdmin: jest.fn() } as never,
+      );
+
+      await expect(admin.forceRefund('order-1', {}, 'admin-1')).rejects.toMatchObject({
+        status: 409,
+        message: '주문 환불이 이미 처리 중입니다.',
+      });
+      expect(world.order()).toMatchObject({
+        status: 'ACCEPTED',
+        cancellation: { status: 'REFUND_FAILED' },
+      });
+
+      offset = 6 * MINUTE;
+      await admin.forceRefund('order-1', {}, 'admin-1');
+      expect(world.payment()).toMatchObject({ status: 'CANCELLED' });
+      expect(world.order()).toMatchObject({
+        status: 'CANCELLED',
+        cancellation: { status: 'COMPLETED' },
+      });
+      expect(world.keys()).toEqual([PAYMENT_KEY]);
+    });
+
+    it('READY를 넘겨받으면 호출자 옵션과 상관없이 PortOne을 먼저 읽는다', async () => {
+      const world = makeWorld(CUSTOMER_CANCELLED);
+      world.occ.seed(PAYMENT, paidPayment(refundClaim({ status: 'READY' })));
+      world.provider.status = 'CANCELLED';
+
+      await expect(world.refunds.refundByOrderId('order-1', '취소')).resolves.toBe('handled');
+
+      expect(world.portone.refund).not.toHaveBeenCalled();
+      expect(world.payment()).toMatchObject({ status: 'CANCELLED', refundClaim: null });
+    });
+
+    it.each(['payment_failed', 'timeout'])(
+      '%s 취소 주문: 사람에게 넘긴 환불을 같은 실행의 늦은 결제 확인이 다시 요청하지 않는다',
+      async (cancelReason) => {
+        const world = makeWorld({ status: 'CANCELLED', cancelReason });
+        world.capacity.reacquireAndConsumeLatePaymentInTransaction.mockRejectedValue(
+          new LatePaymentCapacityError('결제 만료 후 회차 한도 마감'),
+        );
+        world.occ.seed(
+          PAYMENT,
+          paidPayment(refundClaim({ autoRetryCount: AUTO_REFUND_RETRY_LIMIT })),
+        );
+
+        for (const at of [0, 40, 80]) {
+          offset = at * MINUTE;
+          await world.payments.reconcileCancelledOrderPayments();
+        }
+
+        expect(world.portone.refund).not.toHaveBeenCalled();
+        expect(world.issues('AUTO_REFUND_FAILED')).toHaveLength(1);
+
+        // 웹훅은 명시적 호출이라 계속 환불할 수 있다.
+        await world.webhook();
+        expect(world.keys()).toEqual([PAYMENT_KEY]);
+        expect(world.payment()).toMatchObject({ status: 'CANCELLED' });
+      },
+    );
+
+    it('한 번 실행에 정확히 50건까지만 처리한다', async () => {
+      const world = makeWorld();
+      for (let i = 0; i < 60; i += 1) {
+        const id = `many-${i}`;
+        world.occ.seed(`orders/${id}`, { ...CUSTOMER_CANCELLED, id });
+        world.occ.seed(
+          `payments/${id}`,
+          paidPayment(refundClaim(), { id, orderId: id, portonePaymentId: id }),
+        );
+      }
+      world.portone.getPayment.mockImplementation(
+        async (id) => ({ id, status: 'PAID', amount: { total: TOTAL } }) as never,
+      );
+
+      await world.payments.reconcileCancelledOrderPayments();
+
+      expect(world.portone.refund).toHaveBeenCalledTimes(50);
+    });
+  });
+
+  // docs/specs/api/payments.md §9 표의 직접 증거.
+  describe('본 결제 환불 표시 상태별 처리', () => {
+    const LIVE = Number.MAX_SAFE_INTEGER;
+    const auto = { verifyProviderFirst: true, autoRetryLimit: AUTO_REFUND_RETRY_LIMIT };
+    const claimed = { status: 'CLAIMED' };
+    const sameKey = { reads: 1, keys: [PAYMENT_KEY] };
+    const untouched = { reads: 0, keys: [], issues: 0 };
+    it.each([
+      ['없음', '명시', null, {}, { result: 'handled', reads: 0, keys: [expect.any(String)] }],
+      ['없음', '자동', null, {}, { result: 'handled', reads: 1, keys: [expect.any(String)] }],
+      ['READY', '명시', { status: 'READY', expiresAt: LIVE }, {}, { result: 'handled', ...sameKey }],
+      ['READY', '자동', { status: 'READY', expiresAt: LIVE }, {}, { result: 'handled', ...sameKey }],
+      ['CLAIMED 유효', '명시', { ...claimed, expiresAt: LIVE }, {}, { result: 'claim_in_flight', ...untouched }],
+      ['CLAIMED 유효', '자동', { ...claimed, expiresAt: LIVE }, {}, { result: 'claim_in_flight', ...untouched }],
+      ['CLAIMED 만료', '명시', claimed, {}, { result: 'handled', ...sameKey }],
+      ['CLAIMED 만료', '자동', claimed, {}, { result: 'handled', ...sameKey }],
+      ['UNKNOWN 5분 안', '명시', { expiresAt: LIVE }, {}, { result: 'handled', ...sameKey }],
+      ['UNKNOWN 5분 안', '자동', { expiresAt: LIVE }, {}, { result: 'claim_in_flight', ...untouched }],
+      ['UNKNOWN', '명시', {}, {}, { result: 'handled', ...sameKey }],
+      ['UNKNOWN', '자동', {}, {}, { result: 'handled', ...sameKey }],
+      ['중단됨', '명시', { autoRetryExhaustedAt: 1 }, {}, { result: 'handled', ...sameKey }],
+      ['중단됨', '자동', { autoRetryExhaustedAt: 1 }, {}, { result: 'auto_retry_stopped', ...untouched }],
+      ['모름 5분 안', '명시', { status: 'NEW', expiresAt: LIVE }, {}, { result: 'claim_in_flight', ...untouched }],
+      ['모름 5분 안', '자동', { status: 'NEW', expiresAt: LIVE }, {}, { result: 'claim_in_flight', ...untouched }],
+      ['모름', '명시', { status: 'NEW' }, {}, { result: 503, reads: 0, keys: [], issues: 1 }],
+      ['모름', '자동', { status: 'NEW' }, {}, { result: 'auto_retry_stopped', reads: 0, keys: [], issues: 1 }],
+      ['키 충돌', '명시', {}, { finalizationRefund: marker() }, { result: 503, reads: 0, keys: [], issues: 1 }],
+      ['키 충돌', '자동', {}, { finalizationRefund: marker() }, { result: 'auto_retry_stopped', reads: 0, keys: [], issues: 1 }],
+    ] as Array<[string, string, Data | null, Data, Data]>)(
+      '%s · %s 호출',
+      async (_state, mode, claim, order, expected) => {
+        const world = makeWorld({ ...CUSTOMER_CANCELLED, ...order });
+        world.occ.seed(PAYMENT, paidPayment(claim && refundClaim(claim)));
+
+        const result = await world.refunds
+          .refundByOrderId('order-1', '취소', mode === '자동' ? auto : {})
+          .catch((error: { status: number }) => error.status);
+
+        expect({
+          result,
+          reads: world.portone.getPayment.mock.calls.length,
+          keys: world.keys(),
+          issues: world.issues('AUTO_REFUND_FAILED').length,
+        }).toEqual({ issues: 0, ...expected });
+      },
+    );
+
+    it('옛 형식(status·owner 없음)은 CLAIMED로 읽는다', async () => {
+      const world = makeWorld(CUSTOMER_CANCELLED);
+      world.occ.seed(PAYMENT, paidPayment({ token: 'old', expiresAt: 1 }));
+
+      await expect(world.refunds.refundByOrderId('order-1', '취소')).resolves.toBe('handled');
+      expect(world.portone.getPayment).toHaveBeenCalledTimes(1);
+    });
+
+    it('범위 조회는 null·없는 필드·다른 형식의 값을 찾지 않는다', async () => {
+      const { firestore, seed } = createOccFirestore();
+      [null, undefined, '1', new Date(1), 1].forEach((value, i) => seed(`t/${i}`, { value }));
+
+      const at = async (operator: string, value: unknown) =>
+        (await firestore.collection('t').where('value', operator, value).get()).docs.map(
+          (doc: { id: string }) => doc.id,
+        );
+      expect(await at('<=', 5)).toEqual(['4']);
+      expect(await at('>=', 0)).toEqual(['4']);
+      expect(await at('<=', new Date(5))).toEqual(['3']);
     });
   });
 

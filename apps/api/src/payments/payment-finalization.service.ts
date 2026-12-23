@@ -28,6 +28,7 @@ import {
   FINALIZATION_REFUND_OWNER,
   FINALIZATION_REFUND_PROVIDER_REASONS,
   finalizationRefundExpiresAt,
+  isAutomaticRefundTarget,
   type FinalizationRefundReasonClass,
   isFinalizationRefundUnfinished,
   readFinalizationRefund,
@@ -138,7 +139,16 @@ export class PaymentFinalizationService {
     });
   }
 
-  async finalizePaidOrder(orderId: string, paymentData: PaymentData) {
+  /**
+   * @param options.autoRetryLimit 10분 작업의 늦은 결제 확인이 넘긴다. 이 확정이 환불로 끝나면 이어받기와 같은
+   *   상한·중단 판정을 받는다. 웹훅·손님 결제 확인은 넘기지 않는다.
+   */
+  async finalizePaidOrder(
+    orderId: string,
+    paymentData: PaymentData,
+    options: { autoRetryLimit?: number } = {},
+  ) {
+    const { autoRetryLimit } = options;
     const orderSnap = await this.firestore.doc(`orders/${orderId}`).get();
     if (!orderSnap.exists) return { ok: false, reason: 'order_not_found' };
     const order = orderSnap.data() as Record<string, any>;
@@ -154,7 +164,13 @@ export class PaymentFinalizationService {
         userId: order['userId'] as string,
         detail: { orderId, expected: order['totalAmount'], actual: paymentData.amount.total },
       });
-      return this.settleFinalizationRefund(orderId, order, paymentData, 'amount_mismatch');
+      return this.settleFinalizationRefund(
+        orderId,
+        order,
+        paymentData,
+        'amount_mismatch',
+        autoRetryLimit,
+      );
     }
 
     // Late-payment reacquisition is atomic inside the finalize transaction
@@ -271,18 +287,30 @@ export class PaymentFinalizationService {
       });
     } catch (error) {
       if (error instanceof LatePaymentCapacityError) {
-        return this.settleFinalizationRefund(orderId, order, paymentData, 'late_capacity_round');
+        return this.settleFinalizationRefund(
+          orderId,
+          order,
+          paymentData,
+          'late_capacity_round',
+          autoRetryLimit,
+        );
       }
       if (error instanceof LegacyDailyCapacityError) {
-        return this.settleFinalizationRefund(orderId, order, paymentData, 'late_capacity_legacy');
+        return this.settleFinalizationRefund(
+          orderId,
+          order,
+          paymentData,
+          'late_capacity_legacy',
+          autoRetryLimit,
+        );
       }
       throw error;
     }
     if (decision.kind === 'finalization_refund_owned') {
-      return this.settleFinalizationRefund(orderId, order, paymentData, null);
+      return this.settleFinalizationRefund(orderId, order, paymentData, null, autoRetryLimit);
     }
     if (decision.kind === 'refund_cancelled_order') {
-      return this.refundCancelledOrderPayment(orderId, order);
+      return this.refundCancelledOrderPayment(orderId, order, autoRetryLimit);
     }
     if (decision.kind !== 'applied') return { ok: true, reason: 'already_processed' };
 
@@ -323,20 +351,12 @@ export class PaymentFinalizationService {
     const orderSnap = await this.firestore.doc(`orders/${orderId}`).get();
     if (!orderSnap.exists) return { ok: false, reason: 'order_not_found', attempted: false };
     const order = orderSnap.data() as Record<string, any>;
-    if (order['status'] !== 'CANCELLED' || this.isOwnedByCancellationOwner(order)) {
-      return { ok: true, reason: 'not_cancelled_here', attempted: false };
+    // 대상이 아닌 주문을 싸게 거른다. 환불 여부는 PaymentRefundService의 소유권 트랜잭션이 다시 정한다.
+    if (order['status'] !== 'CANCELLED' || !isAutomaticRefundTarget(order)) {
+      return { ok: true, reason: 'not_automatic_target', attempted: false };
     }
     const settled = await this.refundCancelledOrderPayment(orderId, order, options.autoRetryLimit);
-    return { ...settled, attempted: true };
-  }
-
-  // 이 경로가 아닌 취소 소유자가 끝내야 하는 취소. PENDING 주문은 결제 전이라 정산·재배송비가 없다.
-  private isOwnedByCancellationOwner(order: Record<string, any>) {
-    return (
-      order['status'] !== 'PENDING' &&
-      isOrderCancellationInProgress(order) &&
-      order['cancellation']?.['owner'] !== FINALIZATION_REFUND_OWNER
-    );
+    return { ...settled, attempted: settled.reason !== 'not_automatic_target' };
   }
 
   /**
@@ -358,9 +378,6 @@ export class PaymentFinalizationService {
     );
     if (result.outcome === 'order_missing') return { ok: false, reason: 'order_not_found' };
     if (result.outcome === 'payment_refund_owned') {
-      if (autoRetryLimit !== undefined && this.isOwnedByCancellationOwner(order)) {
-        return { ok: true, reason: 'cancellation_owner_in_progress' };
-      }
       const settled = await this.refundCancelledOrderPayment(orderId, order, autoRetryLimit);
       if (settled.reason === 'refund_auto_retry_stopped') {
         await this.handOverFinalizationRefund(orderId);
@@ -406,6 +423,7 @@ export class PaymentFinalizationService {
     }
     if (refund === 'claim_in_flight') throw new RefundInFlightException();
     if (refund === 'auto_retry_stopped') return { ok: true, reason: 'refund_auto_retry_stopped' };
+    if (refund === 'not_automatic_target') return { ok: true, reason: 'not_automatic_target' };
     await this.completeCancellationAfterRefund(orderId);
     return { ok: false, reason: 'cancelled_paid_refunded' };
   }
