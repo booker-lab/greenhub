@@ -10,6 +10,7 @@ import {
 import { Textarea } from '@greenhub/ui/components/textarea';
 import { useEffect, useState } from 'react';
 import { ISSUE_LABELS } from '@/app/orders/[id]/operation-issues';
+import { ERROR_TEXT, HINT, SUB_BUTTON } from '@/components/form-parts';
 import { Button, LoadingButton } from '../../components/Button';
 import {
   isValidManualResolveMemo,
@@ -17,10 +18,6 @@ import {
   normalizeManualResolveMemo,
   type StoreOperationIssue,
 } from './manual-resolve';
-
-// ① 외형 유지(UI 교체 P4): Mantine Modal(가운데, radius lg)·Stack(gap sm = 12px)·Text(p, 여백 0, 줄 높이 1.55)·
-// Textarea(autosize 3줄, radius md)·Group(gap xs)·Button(loading)과 같은 값.
-const TEXT = 'm-0 p-0 text-base font-normal';
 
 interface ResolveIssueModalProps {
   issue: StoreOperationIssue | null;
@@ -71,14 +68,9 @@ export function ResolveIssueModal({ issue, onClose, onConfirm }: ResolveIssueMod
         <DialogBody>
           <div className="flex flex-col gap-3">
             {issue && (
-              <p className={TEXT} style={{ fontWeight: 'var(--fw-bold)' }}>
-                {ISSUE_LABELS[issue.type]}
-              </p>
+              <p className="m-0 text-base font-bold break-keep">{ISSUE_LABELS[issue.type]}</p>
             )}
-            <p
-              className={`${TEXT} break-keep`}
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-            >
+            <p className={HINT}>
               어떻게 처리했는지 메모로 남겨 주세요. 닫으면 홈 "운영 확인"과 아침 요약에서 빠지고,
               누가 언제 닫았는지 함께 남아요. 같은 문제가 다시 생기면 자동으로 다시 열려요.
             </p>
@@ -90,25 +82,14 @@ export function ResolveIssueModal({ issue, onClose, onConfirm }: ResolveIssueMod
               autosize
               minRows={3}
               maxLength={MANUAL_RESOLVE_MEMO_MAX_LENGTH}
-              className="rounded-[8px]"
+              className="rounded-[14px] px-3.5 py-2.5 text-base"
               disabled={submitting}
             />
-            <p
-              className={TEXT}
-              style={{
-                fontSize: 'var(--font-size-sm)',
-                color: 'var(--color-text-secondary)',
-                textAlign: 'right',
-              }}
-            >
+            <p className="m-0 text-right text-sm text-muted-foreground tabular-nums">
               {normalizedLength}/{MANUAL_RESOLVE_MEMO_MAX_LENGTH}
             </p>
             {error && (
-              <p
-                role="alert"
-                className={TEXT}
-                style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-danger)' }}
-              >
+              <p role="alert" className={ERROR_TEXT}>
                 {error}
               </p>
             )}
@@ -118,8 +99,8 @@ export function ResolveIssueModal({ issue, onClose, onConfirm }: ResolveIssueMod
                 onClick={() => void handleConfirm()}
                 loading={submitting}
                 disabled={!valid}
-                className="h-11 flex-1"
-                style={{ fontWeight: 'var(--fw-bold)' }}
+                className={`${SUB_BUTTON} flex-1`}
+                buttonHeight={48}
               >
                 해결로 닫기
               </LoadingButton>
@@ -127,7 +108,7 @@ export function ResolveIssueModal({ issue, onClose, onConfirm }: ResolveIssueMod
                 onClick={onClose}
                 disabled={submitting}
                 variant="outline-gray"
-                className="h-11 flex-1"
+                className={`${SUB_BUTTON} flex-1`}
               >
                 취소
               </Button>

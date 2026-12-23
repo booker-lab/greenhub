@@ -10,9 +10,6 @@ import { ApiError, apiJson } from '@/lib/api';
 import { Button } from '../../../components/Button';
 import { Field, FieldLabel } from '../../../components/Field';
 
-// ① 외형 유지(UI 교체 P4): Mantine Container(xs 540px)·Group·ActionIcon·Title order 2·Paper(lg·sm·lg)·Stack·
-// TextInput(radius xl)·Text·Button과 같은 값을 Tailwind와 @greenhub/ui로 그린다.
-// 라벨은 Mantine처럼 inline-block이고, 필수 칸의 빨간 별표는 FieldLabel required가 하나만 붙인다.
 const TEXT = 'm-0 p-0 text-base font-normal';
 
 export default function NewHubPage() {
@@ -64,7 +61,7 @@ export default function NewHubPage() {
       {/* 머리는 다른 화면과 같은 부품을 쓴다. 뒤로는 이전 화면이다. */}
       <PageHeader title="거점 등록" onBack={() => router.back()} containerSize="xs" />
       <div className="mx-auto max-w-[540px] px-3.5 pt-4 pb-8">
-        <div className="block rounded-card bg-card p-5">
+        <div className="block rounded-card bg-card p-[18px]">
           <form onSubmit={handleSubmit}>
             <div className="flex flex-col items-stretch justify-start gap-4">
               <Field>
@@ -78,7 +75,7 @@ export default function NewHubPage() {
                   onChange={handleChange}
                   required
                   placeholder="예: 강남 거점"
-                  className="h-11 rounded-xl"
+                  className="h-12 rounded-[14px] px-3.5 text-base"
                 />
               </Field>
 
@@ -93,7 +90,7 @@ export default function NewHubPage() {
                   onChange={handleChange}
                   required
                   placeholder="거점 주소"
-                  className="h-11 rounded-xl"
+                  className="h-12 rounded-[14px] px-3.5 text-base"
                 />
               </Field>
 
@@ -110,7 +107,7 @@ export default function NewHubPage() {
                   value={form.addressDetail}
                   onChange={handleChange}
                   placeholder="동/호수, 층 등"
-                  className="h-11 rounded-xl"
+                  className="h-12 rounded-[14px] px-3.5 text-base"
                 />
               </Field>
 
@@ -127,7 +124,7 @@ export default function NewHubPage() {
                   value={form.operatingHours}
                   onChange={handleChange}
                   placeholder="예: 09:00~18:00"
-                  className="h-11 rounded-xl"
+                  className="h-12 rounded-[14px] px-3.5 text-base"
                 />
               </Field>
 
@@ -143,9 +140,7 @@ export default function NewHubPage() {
               <Button
                 type="submit"
                 disabled={loading}
-                size="md"
-                className="mt-2.5 h-11 w-full"
-                style={{ backgroundColor: 'var(--primary)' }}
+                className="mt-2.5 h-[54px] w-full rounded-[16px] text-[17px] font-extrabold"
               >
                 {loading ? '등록 중...' : '거점 등록'}
               </Button>

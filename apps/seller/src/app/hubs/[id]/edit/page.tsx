@@ -12,8 +12,6 @@ import { ApiError, apiJson } from '@/lib/api';
 import { Button } from '../../../../components/Button';
 import { Field, FieldLabel } from '../../../../components/Field';
 
-// ① 외형 유지(UI 교체 P4): Mantine Container(sm)·Paper(lg·sm·lg)·Stack(md)·TextInput(radius xl)·Text·Button과 같은 값.
-// 라벨은 Mantine처럼 inline-block이다(글자 뒤에 붙인 "(선택)"과 사이가 한 칸). 필수 칸의 빨간 별표는 FieldLabel required가 하나만 붙인다.
 const TEXT = 'm-0 p-0 text-base font-normal';
 
 const INVALID_HUB_ADDRESS_MESSAGE =
@@ -131,7 +129,7 @@ export default function EditHubPage() {
         ) : loading ? (
           <LoadingState />
         ) : (
-          <div className="block rounded-card bg-card p-5">
+          <div className="block rounded-card bg-card p-[18px]">
             <form onSubmit={handleSubmit}>
               <div className="flex flex-col items-stretch justify-start gap-4">
                 <Field>
@@ -145,7 +143,7 @@ export default function EditHubPage() {
                     onChange={handleChange}
                     required
                     placeholder="예: 강남 거점"
-                    className="h-11 rounded-xl"
+                    className="h-12 rounded-[14px] px-3.5 text-base"
                   />
                 </Field>
 
@@ -160,7 +158,7 @@ export default function EditHubPage() {
                     onChange={handleChange}
                     required
                     placeholder="거점 주소"
-                    className="h-11 rounded-xl"
+                    className="h-12 rounded-[14px] px-3.5 text-base"
                   />
                 </Field>
 
@@ -174,7 +172,7 @@ export default function EditHubPage() {
                     value={form.addressDetail}
                     onChange={handleChange}
                     placeholder="동/호수, 층 등"
-                    className="h-11 rounded-xl"
+                    className="h-12 rounded-[14px] px-3.5 text-base"
                   />
                 </Field>
 
@@ -188,7 +186,7 @@ export default function EditHubPage() {
                     value={form.operatingHours}
                     onChange={handleChange}
                     placeholder="예: 09:00~18:00"
-                    className="h-11 rounded-xl"
+                    className="h-12 rounded-[14px] px-3.5 text-base"
                   />
                 </Field>
 

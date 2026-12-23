@@ -1,3 +1,5 @@
+import { CenterCard } from '@/components/CenterCard';
+import { CARD_BUTTON, HINT } from '@/components/form-parts';
 import { describeSignInError } from '@/lib/seller-invite';
 import { ButtonLink } from '../../../components/Button';
 
@@ -12,37 +14,15 @@ export default async function SignInErrorPage({
   const { error } = await searchParams;
   const notice = describeSignInError(Array.isArray(error) ? error[0] : error);
 
-  // ① 외형 유지(UI 교체 P4): Mantine Container size xs·Paper(radius lg·p xl; 그림자는 ② D2로 걷음)·Stack(gap md)·
-  // Title order 3(22px·줄 높이 1.4·800)·Text·Button outline(radius xl, 꽉 찬 폭)과 같은 값.
   return (
-    <main
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: 'var(--frame)',
-        padding: '0 16px',
-      }}
-    >
-      <div className="mx-auto w-full max-w-[540px] px-4">
-        <div className="block rounded-card bg-card p-8">
-          <div className="flex flex-col items-stretch justify-start gap-4">
-            <h3 className="m-0 text-[22px] leading-[1.4] font-extrabold break-keep">
-              {notice.title}
-            </h3>
-            <p
-              className="m-0 p-0 text-base break-keep"
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-            >
-              {notice.message}
-            </p>
-            <ButtonLink href="/login" variant="outline" className="h-11 w-full">
-              로그인 화면으로
-            </ButtonLink>
-          </div>
-        </div>
+    <CenterCard>
+      <div className="flex flex-col gap-4">
+        <h3 className="m-0 text-[22px] leading-[1.4] font-extrabold">{notice.title}</h3>
+        <p className={HINT}>{notice.message}</p>
+        <ButtonLink href="/login" variant="outline" className={CARD_BUTTON}>
+          로그인 화면으로
+        </ButtonLink>
       </div>
-    </main>
+    </CenterCard>
   );
 }

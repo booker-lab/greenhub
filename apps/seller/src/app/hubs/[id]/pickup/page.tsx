@@ -11,9 +11,6 @@ import { ApiError, apiJson } from '@/lib/api';
 import { Button } from '../../../../components/Button';
 
 type Step = 'input' | 'success' | 'error';
-
-// ① 외형 유지(UI 교체 P4): Mantine Container(sm, 위아래 40px)·Stack(가운데, md 16px)·Group(xs 10px)·Text·
-// Title order 3(h3 22px·800·1.4)·Button과 같은 값을 Tailwind와 @greenhub/ui로 그린다.
 const TEXT = 'm-0 p-0 text-base font-normal';
 const CENTER_STACK = 'flex flex-col items-center justify-start gap-4';
 

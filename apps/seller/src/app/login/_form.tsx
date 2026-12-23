@@ -5,13 +5,13 @@ import { PasswordInput } from '@greenhub/ui/components/password-input';
 import { useRouter } from 'next/navigation';
 import { getSession, signIn } from 'next-auth/react';
 import { useEffect, useState } from 'react';
+import { KAKAO_BUTTON } from '@/components/CenterCard';
+import { CARD_BUTTON, ERROR_TEXT, FIELD_INPUT } from '@/components/form-parts';
 import { kakaoCallbackUrl, postLoginPath } from '@/lib/admin-landing';
 import { Button } from '../../components/Button';
 
-// ① 외형 유지(UI 교체 P4): Mantine Stack(gap md·sm)·Button md(radius xl, 꽉 찬 폭, 왼쪽 그림)·
-// Divider(가운데 글자)·TextInput·PasswordInput md(radius xl)·Text와 같은 값.
 const DIVIDER =
-  "flex items-center text-xs/[1.55] whitespace-nowrap text-ui-gray-6 before:me-2.5 before:h-px before:flex-1 before:border-t before:border-ui-gray-3 before:content-[''] after:ms-2.5 after:h-px after:flex-1 after:border-t after:border-ui-gray-3 after:content-['']";
+  "flex items-center gap-2.5 text-sm whitespace-nowrap text-muted-foreground before:h-px before:flex-1 before:bg-(--color-border) before:content-[''] after:h-px after:flex-1 after:bg-(--color-border) after:content-['']";
 
 export function LoginForm({
   showCredentials,
@@ -78,9 +78,7 @@ export function LoginForm({
       <Button
         type="button"
         onClick={() => signIn('kakao', { callbackUrl: kakaoCallbackUrl(callbackPath) })}
-        size="md"
-        className="h-11 w-full"
-        style={{ backgroundColor: '#FEE500', color: '#191919' }}
+        className={KAKAO_BUTTON}
       >
         <svg
           width="20"
@@ -109,8 +107,7 @@ export function LoginForm({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
-                size="md"
-                className="rounded-[32px]"
+                className={FIELD_INPUT}
               />
               <PasswordInput
                 placeholder="비밀번호"
@@ -119,20 +116,11 @@ export function LoginForm({
                 required
               />
               {error && (
-                <p
-                  className="m-0 p-0 text-center text-base"
-                  style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-danger)' }}
-                >
+                <p role="alert" className={`${ERROR_TEXT} text-center`}>
                   {error}
                 </p>
               )}
-              <Button
-                type="submit"
-                disabled={loading}
-                size="md"
-                className="w-full"
-                style={{ backgroundColor: 'var(--primary)' }}
-              >
+              <Button type="submit" disabled={loading} className={CARD_BUTTON}>
                 {loading ? '로그인 중...' : '로그인'}
               </Button>
             </div>

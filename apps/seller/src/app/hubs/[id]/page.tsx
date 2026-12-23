@@ -1,7 +1,6 @@
 'use client';
 
 import { apiPathSegment, readRouteParam } from '@greenhub/shared';
-import { StatusDot } from '@greenhub/ui/components/status-dot';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
@@ -9,12 +8,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { LoadingState } from '@/components/StateViews';
+import { StatusChip } from '@/components/StatusChip';
 import { ApiError, apiJson } from '@/lib/api';
 import { ButtonLink } from '../../../components/Button';
 
-// ① 외형 유지(UI 교체 P4): Mantine Container(sm)·Stack·Group·Paper·Text·Badge·Button과 같은 값을 Tailwind와
-// @greenhub/ui로 그린다. Text = p(16px·줄 높이 1.55·여백 0), Paper = 흰 바탕·모서리 16·윤곽선 없음(그림자는 ② D2로 걷음).
-// 주문 카드는 button 요소라 ① 단계에서는 브라우저 기본 테두리를 그대로 뒀지만, ② D2(바깥 테두리 없음)에 맞춰 걷는다.
 const TEXT = 'm-0 p-0 text-base font-normal';
 const PAPER =
   'block rounded-card bg-card no-underline outline-0 [-webkit-tap-highlight-color:transparent] [touch-action:manipulation]';
@@ -149,12 +146,9 @@ export default function HubDetailPage() {
               <div className={`${PAPER} p-4`}>
                 <div className="flex flex-col items-stretch justify-start gap-2.5">
                   {/* ② 상태는 배지 면 대신 점 + 글자(2026-11-01 결정): 비활성=회색, 운영 중=검정. */}
-                  <StatusDot
-                    tone={hub.isActive ? 'default' : 'done'}
-                    style={{ alignSelf: 'flex-start' }}
-                  >
+                  <StatusChip tone={hub.isActive ? 'go' : 'done'}>
                     {hub.isActive ? '운영 중' : '비활성'}
-                  </StatusDot>
+                  </StatusChip>
                   <p
                     className={TEXT}
                     style={{
@@ -254,7 +248,7 @@ export default function HubDetailPage() {
                         <div className="flex flex-row flex-wrap items-center justify-between gap-2.5">
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div className="mb-1 flex flex-row flex-wrap items-center justify-start gap-2.5">
-                              <StatusDot size={13}>픽업 대기</StatusDot>
+                              <StatusChip tone="prep">픽업 대기</StatusChip>
                               <p
                                 className={TEXT}
                                 style={{

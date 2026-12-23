@@ -4,10 +4,12 @@ import type { ManagedReview, ProductRequestItem, RestockSummaryItem } from '@gre
 import { notFound } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useEffect, useState } from 'react';
+import { HINT } from '@/components/form-parts';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
-import { SegmentedTabs } from '@/components/SegmentedTabs';
+import { PillTabs } from '@/components/PillTabs';
 import { EmptyState, LoadingState } from '@/components/StateViews';
+import { WorkCard } from '@/components/WorkCard';
 import { ApiError, apiJson } from '@/lib/api';
 import { isFeatureOn } from '@/lib/features';
 import { ReviewCard } from './_components/ReviewCard';
@@ -23,10 +25,8 @@ const TABS: Array<{ value: Tab; label: string; feature: Parameters<typeof isFeat
   { value: 'requests', label: '찾는 상품', feature: 'product-request' },
 ];
 
-// ① 외형 유지(UI 교체 P4): Mantine Container size sm(최대 720px, 좌우 16px)·Stack(gap sm = 12px)·
-// Paper(radius lg = 16px, p md; 그림자는 ② D2로 걷음)·Group·Text(p, 여백 0; size sm = 15px·1.45, 기본 16px·1.55)와 같은 값.
-const TEXT = 'm-0 p-0';
-const PAPER = 'block rounded-card bg-card p-4';
+const LIST_ROW =
+  'flex items-center justify-between gap-4 border-0 border-solid border-(--color-border) py-3 [&+div]:border-t';
 
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
@@ -97,12 +97,12 @@ export default function ReactionsPage() {
 
   return (
     <PageShell>
-      <PageHeader title="고객 반응" />
-      <div className="mx-auto max-w-[720px] px-3.5 py-4 break-keep [overflow-wrap:anywhere]">
+      <PageHeader title="고객 반응" containerSize="lg" />
+      <div className="mx-auto max-w-[1140px] px-3.5 pt-1 pb-6 break-keep [overflow-wrap:anywhere]">
         <div className="flex flex-col gap-3">
           {tabs.length > 1 && (
-            <SegmentedTabs<Tab>
-              variant="underline"
+            <PillTabs<Tab>
+              ariaLabel="고객 반응 보기"
               value={tab}
               onChange={setTab}
               tabs={tabs.map(({ value, label }) => ({ key: value, label }))}
@@ -116,31 +116,33 @@ export default function ReactionsPage() {
               <EmptyState text="아직 후기가 없어요" />
             ) : (
               <>
-                <p className={`${TEXT} text-base font-bold`}>
+                <p className="m-0 px-1 text-[17px] font-bold tabular-nums">
                   {summary.average === null ? '보이는 후기 없음' : `평균 ★ ${summary.average}`} ·{' '}
                   {summary.count}개
                   {summary.hiddenCount > 0 ? ` (숨김 ${summary.hiddenCount}개 제외)` : ''}
                 </p>
-                {reviews.map((review) => (
-                  <ReviewCard
-                    key={review.id}
-                    review={review}
-                    editing={hidingId === review.id}
-                    reasonCode={hidingId === review.id ? reasonCode : null}
-                    note={hidingId === review.id ? note : ''}
-                    busy={busyId === review.id}
-                    error={errors[review.id] ?? null}
-                    onStartHide={() => {
-                      setHidingId(review.id);
-                      setReasonCode(null);
-                      setNote('');
-                    }}
-                    onReasonChange={setReasonCode}
-                    onNoteChange={setNote}
-                    onCancel={() => setHidingId(null)}
-                    onConfirmHide={() => hide(review)}
-                  />
-                ))}
+                <div className="grid items-start gap-3 lg:grid-cols-2 lg:gap-5">
+                  {reviews.map((review) => (
+                    <ReviewCard
+                      key={review.id}
+                      review={review}
+                      editing={hidingId === review.id}
+                      reasonCode={hidingId === review.id ? reasonCode : null}
+                      note={hidingId === review.id ? note : ''}
+                      busy={busyId === review.id}
+                      error={errors[review.id] ?? null}
+                      onStartHide={() => {
+                        setHidingId(review.id);
+                        setReasonCode(null);
+                        setNote('');
+                      }}
+                      onReasonChange={setReasonCode}
+                      onNoteChange={setNote}
+                      onCancel={() => setHidingId(null)}
+                      onConfirmHide={() => hide(review)}
+                    />
+                  ))}
+                </div>
               </>
             ))}
 
@@ -151,22 +153,21 @@ export default function ReactionsPage() {
               <EmptyState text="알림 신청이 아직 없어요" />
             ) : (
               <>
-                <p className={`${TEXT} text-sm`} style={{ color: 'var(--color-text-secondary)' }}>
+                <p className={`${HINT} px-1`}>
                   다음 회차에 다시 올리면 좋을 상품이에요. 알림은 아직 자동으로 보내지 않아요.
                 </p>
-                {restock.map((item) => (
-                  <div key={item.productId} className={PAPER}>
-                    <div className="flex flex-row flex-wrap items-center justify-between gap-4">
-                      <p className={`${TEXT} text-base font-bold`}>
-                        {item.productName ?? '삭제된 상품'}
-                      </p>
-                      {/* 인원은 정보라 초록 대신 검정 굵은 글자다(초록은 누르는 곳에만). */}
-                      <p className={`${TEXT} shrink-0 text-base font-extrabold tabular-nums`}>
-                        {item.count}명
-                      </p>
-                    </div>
+                <WorkCard title="신청이 있는 상품">
+                  <div className="mt-1.5">
+                    {restock.map((item) => (
+                      <div key={item.productId} className={LIST_ROW}>
+                        <p className="m-0 min-w-0 font-bold">{item.productName ?? '삭제된 상품'}</p>
+                        <p className="m-0 shrink-0 text-lg font-extrabold tabular-nums">
+                          {item.count}명
+                        </p>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                </WorkCard>
               </>
             ))}
 
@@ -176,19 +177,18 @@ export default function ReactionsPage() {
             ) : requests.length === 0 ? (
               <EmptyState text="찾는 상품 제안이 아직 없어요" />
             ) : (
-              requests.map((request) => (
-                <div key={request.id} className={PAPER}>
-                  <div className="flex flex-row flex-nowrap items-center justify-between gap-4">
-                    <p className={`${TEXT} text-sm`}>{request.text}</p>
-                    <p
-                      className={`${TEXT} text-sm`}
-                      style={{ color: 'var(--color-text-secondary)', flexShrink: 0 }}
-                    >
-                      {day(request.createdAt)}
-                    </p>
-                  </div>
+              <WorkCard title="고객이 찾는 상품">
+                <div className="mt-1.5">
+                  {requests.map((request) => (
+                    <div key={request.id} className={LIST_ROW}>
+                      <p className="m-0 min-w-0">{request.text}</p>
+                      <p className="m-0 shrink-0 text-sm text-muted-foreground tabular-nums">
+                        {day(request.createdAt)}
+                      </p>
+                    </div>
+                  ))}
                 </div>
-              ))
+              </WorkCard>
             ))}
         </div>
       </div>
