@@ -300,7 +300,7 @@ test('MyPage는 주문 조회 실패에 실제 동작하는 retry를 제공한�
 
 // 알림·배송지 화면과 같은 빨강 연한 면 상자·말투다(2026-12-02 검수, 빨강 글자 한 줄을 바꿨다).
 test('MyPage 주문 조회 실패 안내는 빨강 연한 면 상자이고 해요체다', () => {
-  assert.equal(clientSource.match(/<Alert role="alert" variant="destructive">/g)?.length, 2);
+  assert.equal(clientSource.match(/<Alert role="alert" variant="destructive"(?: className="mb-4")?>/g)?.length, 2);
   assert.match(clientSource, /주문 내역을 불러오지 못했어요\./);
   assert.match(clientSource, /최신 주문 내역을 불러오지 못했어요\./);
   assert.doesNotMatch(clientSource, /불러올 수 없습니다|불러오지 못했습니다/);
