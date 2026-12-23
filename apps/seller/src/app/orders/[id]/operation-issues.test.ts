@@ -253,10 +253,11 @@ describe('가게 전체 운영 기록 목록', () => {
     expect(issues.map((issue) => issue.type)).toEqual(['ORDER_CANCELLATION_STALLED']);
     expect(ISSUE_LABELS.ORDER_CANCELLATION_STALLED).toBe('취소 환불 중단 확인');
     expect(ISSUE_DESCRIPTIONS.ORDER_CANCELLATION_STALLED).toContain('PortOne');
-    // 회차 취소는 본 결제가 이미 환불됐으면 재배송비를 환불하지 않으므로, 두 번 누르기 전에 멈추게 한다.
+    // 회차 취소는 본 결제가 이미 환불됐어도 남은 재배송비를 환불하고 끝낸다.
     expect(ISSUE_DESCRIPTIONS.ORDER_CANCELLATION_STALLED).toContain(
-      '재배송비가 환불되지 않았거나 확인할 수 없으면 환불을 누르지 말고 이 기록도 닫지 마세요',
+      '본 결제가 이미 환불됐어도 남은 재배송비를 환불하고 취소를 끝냅니다',
     );
+    expect(ISSUE_DESCRIPTIONS.ORDER_CANCELLATION_STALLED).not.toContain('누르지 말고');
     expect(issues[0]?.latestSnapshot).toMatchObject({
       orderStatus: 'ACCEPTED',
       paymentStatus: 'PAID',

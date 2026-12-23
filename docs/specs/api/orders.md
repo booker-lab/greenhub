@@ -259,7 +259,7 @@ seller ownership, driver assignment, consumer ownership guard가 구현돼 있�
 
 - cancellation claim/retry state
 - 본 결제 환불
-- paid 재배송비/추가 charge 환불
+- paid 재배송비/추가 charge 환불. 어느 취소 상태에서 다시 시작하든 완료 transaction이 `PAID`로 남은 본 결제·재배송비가 없음을 확인한 뒤에만 `COMPLETED`로 바꾸고, 남아 있으면 환불부터 이어 간다. 환불이 실패했거나 다른 시도가 처리 중이면 완료하지 않는다(`round-cancellation-redelivery-charge.spec.ts`)
 - reservation·round/item capacity 반환
 - held counter 정합화
 - 주문 취소
