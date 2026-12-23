@@ -251,7 +251,7 @@ function roundColumns(onCopy: (round: SaleRound) => void): DataColumn<SaleRound>
         <>
           <Link
             href={roundHref(round)}
-            className="inline-flex min-h-11 items-center rounded-[6px] text-base font-bold text-foreground no-underline outline-none hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+            className="inline-flex min-h-11 items-center py-2 rounded-[6px] text-base font-bold text-foreground no-underline outline-none hover:underline focus-visible:outline-2 focus-visible:outline-primary"
           >
             {round.name}
           </Link>
@@ -286,6 +286,7 @@ function roundColumns(onCopy: (round: SaleRound) => void): DataColumn<SaleRound>
       key: 'addresses',
       label: '배송지',
       align: 'right',
+      className: 'xl:whitespace-nowrap',
       cell: ({ counters, limits }) =>
         countText(
           counters.orderedDeliveryAddresses,
@@ -297,6 +298,7 @@ function roundColumns(onCopy: (round: SaleRound) => void): DataColumn<SaleRound>
       key: 'quantity',
       label: '판매 수량',
       align: 'right',
+      className: 'xl:whitespace-nowrap',
       cell: ({ counters, limits }) =>
         countText(
           counters.orderedItemQuantity,
