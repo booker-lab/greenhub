@@ -25,8 +25,6 @@ const LEGACY_TABS = [
   { href: '/mypage', label: 'MY', Icon: User, showBadge: false },
 ] as const;
 
-// ① 외형 유지(UI 교체 P5): Mantine UnstyledButton(component=Link, 초점 링 mantine-focus-auto)·Stack(가운데, gap 2,
-// 높이 100%)·Text(p, 줄 높이 1.55)와 같은 값.
 const TAB_LINK =
   'cursor-pointer appearance-none border-0 bg-transparent p-0 text-start text-[16px] text-inherit no-underline touch-manipulation [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid';
 

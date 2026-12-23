@@ -3,10 +3,12 @@
 import type { Product, SalesMode } from '@greenhub/shared';
 import { getGroupBuyStatus, normalizeSalesMode } from '@greenhub/shared';
 import { Button } from '@greenhub/ui/components/button';
+import { Sprout } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import BlockSkeleton from '@/components/BlockSkeleton';
+import EmptyStateIcon from '@/components/EmptyStateIcon';
 import ProductCard from '@/components/ProductCard';
 import { useProducts } from '@/hooks/useProducts';
 import {
@@ -16,9 +18,6 @@ import {
   storeProfileFailureMessage,
 } from '@/lib/public-store-profile';
 
-// ① 외형 유지(UI 교체 P5): Mantine Container size sm(720px·좌우 md 16·위 lg 20·아래 80)·Stack(gap md 16·sm 12)·
-// SimpleGrid cols 2(gap sm 12)·Skeleton(높이 260, radius md 8)·Box(mb xl 32·p lg 20)·Text(p, 16px·줄 높이 1.55,
-// size xl은 20px·1.65)·Button light(sm)와 같은 값.
 const CONTAINER = 'mx-auto max-w-[720px] px-4 pt-5 pb-20';
 const TEXT = 'm-0 p-0 text-[16px] leading-[1.55]';
 const ALERT_STACK = 'flex flex-col items-center justify-start gap-3 py-12';
@@ -137,7 +136,7 @@ export default function GroupBuyPage() {
 
   if (storeMode.status !== 'ready' || storeMode.salesMode === 'round_direct') {
     return (
-      // biome-ignore lint/a11y/useAriaPropsSupportedByRole: 교체 전(Mantine Stack·SimpleGrid·Container)과 같은 div의 aria-label이다. 역할 변경은 ② 단계에서 다룬다.
+      // biome-ignore lint/a11y/useAriaPropsSupportedByRole: 불러오는 자리표시의 이름이다. 꺼 둔 화면이라 역할은 바꾸지 않는다.
       <div
         className={CONTAINER}
         aria-label={
@@ -172,7 +171,7 @@ export default function GroupBuyPage() {
               color: 'var(--color-primary-dark)',
             }}
           >
-            ⚡ 공동구매
+            공동구매
           </span>
           <span
             style={{
@@ -230,7 +229,7 @@ export default function GroupBuyPage() {
 
       {!loading && !error && active.length === 0 && closed.length === 0 && (
         <div className={EMPTY_STACK}>
-          <p className="m-0 p-0 text-[20px] leading-[1.65]">🌱</p>
+          <EmptyStateIcon icon={Sprout} />
           <p className={TEXT} style={DISABLED_TEXT_STYLE}>
             진행 중인 공동구매가 없어요.
           </p>

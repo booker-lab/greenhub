@@ -20,7 +20,6 @@ export function CartArrivalLine({ round }: { round: PublicSaleRound }) {
   const arrival = formatRoundTime(round.schedule.deliveryEndAt);
   if (!arrival) return null;
   return (
-    // Mantine Box px md·py sm 계산값
     <div
       className="px-4 py-3"
       style={{
@@ -46,7 +45,6 @@ export function IcheonPrecheck() {
   const [result, setResult] = useState<{ address: string; ok: boolean } | null>(null);
   if (!isFeatureOn('icheon-precheck')) return null;
   return (
-    // Mantine Box p md·Group(nowrap·gap sm)·Text sm(15px/1.45) 계산값
     <div className="p-4" style={{ border: 'var(--border)', borderRadius: 'var(--radius)' }}>
       <Script
         src="https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js"
@@ -74,8 +72,9 @@ export function IcheonPrecheck() {
             }).open();
           }}
           style={{
-            background: 'var(--color-surface-muted)',
+            background: 'var(--secondary)',
             border: 0,
+            color: 'var(--secondary-foreground)',
             borderRadius: 'var(--radius)',
             cursor: 'pointer',
             flexShrink: 0,
@@ -115,7 +114,6 @@ export function CartUpsell({ round, items }: { round: PublicSaleRound; items: Ca
     .slice(0, 4);
   if (candidates.length === 0) return null;
   return (
-    // Mantine Box mb lg·Text md(16px/1.55)·Text sm(15px/1.45)·lineClamp 2 계산값
     <section aria-labelledby="upsell-title" className="mb-5">
       <p id="upsell-title" className="m-0 mb-3 p-0 text-base font-extrabold">
         이번 회차 다른 꽃도 함께 받아 보세요

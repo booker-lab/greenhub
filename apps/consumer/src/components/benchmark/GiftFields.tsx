@@ -37,7 +37,6 @@ export function giftPayload(state: GiftState, deliveryPhone: string): GiftInfo |
 
 function GiftBlock({ title, children }: { title: string; children: ReactNode }) {
   return (
-    // Mantine Box p sm·Text sm(15px/1.45)·Stack gap xs 계산값
     <div
       className="p-3"
       style={{ background: 'var(--color-surface-muted)', borderRadius: 'var(--radius-sm)' }}
@@ -48,8 +47,7 @@ function GiftBlock({ title, children }: { title: string; children: ReactNode }) 
   );
 }
 
-// Mantine TextInput(label·description·required) 계산값: 감싸는 상자 줄 높이 1.55, 라벨은 inline-block,
-// 설명은 입력칸 위 5px. Field는 role="group"을 더해 접근성 트리가 바뀌므로 쓰지 않는다.
+// 이름표·설명·입력칸 한 묶음. Field는 role="group"을 더해 접근성 트리가 바뀌므로 쓰지 않는다.
 function GiftTextInput({
   label,
   description,
@@ -104,7 +102,6 @@ export default function GiftFields({
 }) {
   const cardMessageId = useId();
   return (
-    // Mantine Stack gap sm·p md 계산값
     <div
       className="flex flex-col gap-3 p-4"
       style={{ border: 'var(--border)', borderRadius: 'var(--radius)' }}

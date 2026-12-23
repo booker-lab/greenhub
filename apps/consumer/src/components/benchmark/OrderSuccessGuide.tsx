@@ -21,7 +21,6 @@ export default function OrderSuccessGuide({
 }) {
   const day = formatDeliveryDay(requestedDeliveryDate);
   return (
-    // Mantine Stack gap="sm" mt="sm" w="100%" · Paper p="md" · Text(16px/1.55)·Text sm(15px/1.45) 계산값
     <div className="mt-3 flex w-full flex-col gap-3">
       <div
         className="block p-4"

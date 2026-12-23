@@ -46,10 +46,9 @@ function buildCalendar(year: number, month: number): (string | null)[][] {
  * 날짜만 선택 가능. 과거·문서 없음·마감(잔여 0) 날짜는 disabled.
  * 월 이동은 당월 + 익월 2개월로 제한.
  */
-// Mantine ActionIcon(size md 28px·subtle gray·기본 모서리 16px) 계산값: 투명 1px 테두리, gray-9 글자, 줄 높이 1,
-// hover(가능한 기기만) gray-2 면, 비활성은 gray-2 면·gray-5 글자.
+// 달 넘기기 버튼. 눌리는 영역은 44px이다.
 const MONTH_NAV_BUTTON =
-  'relative m-0 inline-flex size-7 min-h-7 min-w-7 cursor-pointer appearance-none items-center justify-center overflow-hidden rounded-[16px] border border-solid border-transparent bg-transparent p-0 text-left leading-none text-ui-gray-9 no-underline select-none [font-family:inherit] [font-size:inherit] [font-weight:inherit] [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid active:translate-y-px enabled:[@media(hover:hover)]:hover:bg-ui-gray-2 disabled:cursor-not-allowed disabled:bg-ui-gray-2 disabled:text-ui-gray-5 disabled:active:translate-y-0';
+  'relative m-0 inline-flex size-11 min-h-11 min-w-11 cursor-pointer appearance-none items-center justify-center overflow-hidden rounded-[4px] border border-solid border-transparent bg-transparent p-0 text-left leading-none text-ui-gray-9 no-underline select-none [font-family:inherit] [font-size:inherit] [font-weight:inherit] [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid active:translate-y-px enabled:[@media(hover:hover)]:hover:bg-ui-gray-2 disabled:cursor-not-allowed disabled:bg-ui-gray-2 disabled:text-ui-gray-5 disabled:active:translate-y-0';
 
 export default function DeliveryDatePicker({ storeId, value, onChange }: Props) {
   const todayStr = todayKST();
@@ -89,10 +88,8 @@ export default function DeliveryDatePicker({ storeId, value, onChange }: Props) 
   });
 
   return (
-    // ① 외형 유지(UI 교체 P5): Mantine Paper(radius md 8px·p md·mb md)·Group·SimpleGrid(7열·간격 md)·
-    // Text(16/1.55)·ActionIcon·Button subtle xs 계산값.
     <div
-      className="mb-4 block rounded-[8px] p-4"
+      className="mb-4 block rounded-[4px] p-4"
       style={{ background: 'var(--color-surface-muted)' }}
     >
       <p
@@ -259,7 +256,7 @@ export default function DeliveryDatePicker({ storeId, value, onChange }: Props) 
                     alignItems: 'center',
                     padding: '6px 0',
                     border: 'none',
-                    borderRadius: 12,
+                    borderRadius: 4,
                     opacity: available ? 1 : 0.35,
                     cursor: available ? 'pointer' : 'not-allowed',
                     background: isSelected ? 'var(--color-primary)' : 'transparent',

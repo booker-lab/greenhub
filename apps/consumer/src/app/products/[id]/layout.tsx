@@ -26,7 +26,6 @@ export default function ProductLayout({ children }: { children: React.ReactNode 
   return (
     <>
       {children}
-      {/* Mantine Container size="sm" px="md": 최대 720px, 좌우 16px, 가운데 정렬 */}
       <div className="mx-auto max-w-[720px] px-4 pb-[calc(120px+env(safe-area-inset-bottom))] pc:max-w-[1280px] pc:px-14 pc:pb-10">
         <BusinessInfoFooter />
       </div>

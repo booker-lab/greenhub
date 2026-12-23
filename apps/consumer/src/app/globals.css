@@ -1,5 +1,4 @@
-/* UI 교체(ui-stack-migration-plan.md §6 P6): 소비자 앱은 Mantine을 걷어냈다(판매자·기사 앱과 같은 방식). Tailwind는 preflight 없이 연결하고
-   (preflight는 화면별 ② 방향 적용에서 다룬다, 2026-11-02 결정), Mantine이 깔던 기본 규칙 중 화면에 쓰이던 것만 base layer에 둔다.
+/* Tailwind는 preflight 없이 연결하고, 화면에 필요한 기본 규칙만 아래 base layer에 직접 둔다(판매자·기사 앱과 같은 방식).
    layer 밖의 규칙(이 파일 아래쪽 body)은 모든 layer를 이긴다. */
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
@@ -17,8 +16,8 @@
 @import "@fontsource/gowun-batang/700.css";
 @import "@fontsource/nanum-pen-script/400.css";
 
-/* 공용 변수(--color-* 등)와 터치 규칙. Mantine을 쓰던 동안의 자리(base와 components 사이 layer)처럼 layer 밖 규칙
-   (tokens.css·아래 body)에 지도록 base layer에 둔다. */
+/* 공용 변수(--color-* 등)와 터치 규칙. layer 밖 규칙(tokens.css·아래 :root와 body)에
+   지도록 base layer에 둔다. */
 @import "@greenhub/ui/styles/base.css" layer(base);
 
 /* 다크 모드(D5)는 소비자 앱에 두지 않는다(2026-11-03 사용자 결정, design-direction.md §8 D5). 그래서 dark.css를
@@ -187,9 +186,8 @@ html:has([data-purchase-bar="checkout"] [role="alert"]) {
   }
 }
 
-/* Mantine 기본 규칙(@mantine/core baseline.css)과 MantineProvider 테마 값(theme.ts)을 옮긴 것이다(① 외형 유지, 판매자·기사 앱과 같다).
-   글꼴 Pretendard 16px·줄 높이 1.55·검정 글자, 상자 크기는 테두리 포함, 입력·버튼은 부모 글꼴을 쓴다.
-   바탕색(Mantine body 흰색)은 아래 layer 밖 body 규칙이 정한다. */
+/* preflight 대신 두는 기본 규칙(판매자·기사 앱과 같다). 글꼴 Pretendard 16px·줄 높이 1.55·검정 글자, 상자 크기는 테두리 포함, 입력·버튼은 부모 글꼴을 쓴다.
+   바탕색은 아래 layer 밖 body 규칙이 정한다. */
 @layer base {
   :root {
     color-scheme: light;

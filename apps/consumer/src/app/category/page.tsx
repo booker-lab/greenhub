@@ -69,11 +69,7 @@ const COLOR_CHIPS: { label: string; value: ColorOption; hex: string }[] = [
 ];
 const SKELETON_KEYS = ['first', 'second', 'third', 'fourth'];
 
-// ① 외형 유지(UI 교체 P5): Mantine Container size sm(720px·좌우 md 16·아래 96)·Box·Stack(gap md 16·sm 12·xl 32)·
-// Group(gap 0·12, 한 줄)·SimpleGrid cols 2(gap sm 12)·Skeleton(radius md 8)·Divider(gray-3 1px, hr = separator 역할)·
-// Title order 3·4(22px·1.4, 18px·1.45)·Text(p, size sm 15px·1.45·xl 20px·1.65)·
-// UnstyledButton·Button light(sm·xs)와 같은 값. text-sm·xl은 tokens.css에서 Mantine과 같은 크기·줄 높이다.
-// Mantine Button은 vertical-align: middle이라 블록 안에 놓인 버튼에는 align-middle을 준다.
+// 블록 안에 놓인 버튼에는 align-middle을 준다(기본값 baseline이면 아래에 빈 줄이 생긴다).
 const TEXT_SM = 'm-0 p-0 text-sm';
 const GRID = 'grid grid-cols-2 gap-3';
 const ALERT_STACK = 'flex flex-col items-center justify-start gap-3 py-12';
@@ -87,7 +83,7 @@ const ROUND_TITLE_STYLE = {
 } as const;
 const ROUND_SECTION_TITLE = 'm-0 text-[21px] leading-[1.35] pc:text-[26px]';
 const DIVIDER = 'm-0 h-0 border-0 border-t border-solid border-ui-gray-3';
-// Mantine UnstyledButton(+ 초점 링 mantine-focus-auto)과 같은 초기화. 모양은 각 버튼의 style이 준다.
+// 브라우저 기본 버튼 모양을 지우고 초점 표시만 둔다. 모양은 각 버튼의 style이 준다.
 const UNSTYLED_BUTTON =
   'cursor-pointer appearance-none border-0 bg-transparent p-0 text-start text-[16px] text-inherit no-underline touch-manipulation [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid';
 

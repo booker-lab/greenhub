@@ -77,7 +77,7 @@ function Stars({ value }: { value: number }) {
     <span
       role="img"
       aria-label={`별점 ${value.toFixed(1)}점`}
-      style={{ color: '#F5A524', letterSpacing: 1 }}
+      style={{ color: 'var(--color-primary)', letterSpacing: 1 }}
     >
       {'★'.repeat(full)}
       <span style={{ color: 'var(--color-border)' }}>{'★'.repeat(5 - full)}</span>
@@ -127,9 +127,10 @@ export function ReviewsSection({ productId }: { productId: string }) {
               type="button"
               onClick={() => setExpanded((v) => !v)}
               style={{
-                background: 'var(--color-surface-muted)',
+                background: 'var(--secondary)',
                 border: 0,
-                borderRadius: 'var(--radius-full)',
+                borderRadius: 'var(--radius)',
+                color: 'var(--secondary-foreground)',
                 cursor: 'pointer',
                 fontSize: 'var(--font-size-sm)',
                 fontWeight: 700,

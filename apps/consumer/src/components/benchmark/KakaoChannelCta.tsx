@@ -14,7 +14,6 @@ export default function KakaoChannelCta({
   compact?: boolean;
 }) {
   return (
-    // ① 외형 유지(UI 교체 P6): Mantine Box(section, p sm 12px·md 16px)·Text(p, 줄 높이 1.55, 400, 여백 0, mt 2px) 계산값.
     <section
       aria-label="오픈 알림 받기"
       className={compact ? 'p-3' : 'p-4'}

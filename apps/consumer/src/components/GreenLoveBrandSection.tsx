@@ -7,8 +7,7 @@ const POINTS = [
   { title: '농부가 고른 품질', desc: '8년차 난 농부가 꽃 상태를 직접 보고 고릅니다' },
 ];
 
-// ① 외형 유지(UI 교체 P5): Mantine Box(위아래 xl 32·좌우 md 16)·Stack(gap md 16·4·sm 12)·
-// Text(p, 16px·줄 높이 1.55)와 같은 값. 세 줄은 아이콘 칸 없이 제목 + 설명 두 줄이다(design-direction.md §3.1).
+// 세 줄은 아이콘 칸 없이 제목 + 설명 두 줄이다.
 const TEXT = 'm-0 p-0 text-[16px] leading-[1.55]';
 
 export default function GreenLoveBrandSection() {

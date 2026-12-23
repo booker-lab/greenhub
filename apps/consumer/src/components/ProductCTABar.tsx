@@ -35,8 +35,8 @@ export default function ProductCTABar({
         ? '공구 참여하기'
         : '바로 결제');
 
-  // ② 하단 고정 바는 한 줄(design-direction.md §4.3): 외곽선 "장바구니"와 초록 주 버튼만 둔다. 총 금액은
-  // 살 수 있을 때 주 버튼 글자 앞에 넣는다("39,000원 바로 구매"). 본문과는 위쪽 선 대신 고정 바 그림자로 나눈다(§3.1).
+  // 하단 고정 바는 한 줄이다: 외곽선 "장바구니"와 초록 주 버튼만 둔다. 총 금액은
+  // 살 수 있을 때 주 버튼 글자 앞에 넣는다("39,000원 바로 구매"). 본문과는 위쪽 선 대신 고정 바 그림자로 나눈다.
   const primaryLabel = canBuy && !isUnavailable ? `${totalAmount.toLocaleString()}원 ${ctaLabel}` : ctaLabel;
   return (
     <div

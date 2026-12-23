@@ -29,7 +29,7 @@ export default function PanelExtras({ product, item }: { product: Product; item:
           className="inline-flex min-h-11 items-center gap-1"
           style={{ color: 'var(--color-text)', fontSize: 'var(--font-size-sm)', fontWeight: 700 }}
         >
-          <span aria-hidden style={{ color: '#F5A524' }}>
+          <span aria-hidden style={{ color: 'var(--color-primary)' }}>
             ★
           </span>{' '}
           {summary.average.toFixed(1)} · 후기 {summary.count}

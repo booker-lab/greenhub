@@ -37,7 +37,6 @@ function useCountdown(deadline: string | undefined) {
   return label;
 }
 
-// ① 외형 유지(UI 교체 P5): Mantine Box(div, component=Link면 a)·Box mb xl(32)과 같은 값.
 function DeadlineCard({ product }: { product: Product }) {
   const deadline = product.groupSummary?.recruitDeadline;
   const countdown = useCountdown(deadline);
@@ -82,7 +81,7 @@ function DeadlineCard({ product }: { product: Product }) {
             style={{
               fontSize: 'var(--font-size-sm)',
               fontWeight: 'var(--fw-bold)',
-              // 사진 위 검정 55% 덮개 위 글자라 두 색 구성 모두 흰색이다(--color-bg는 어둠에서 어두워진다).
+              // 사진 위 검정 55% 덮개 위 글자라 흰색이다.
               color: '#ffffff',
               fontFamily: 'monospace',
             }}
@@ -171,15 +170,15 @@ export default function DeadlineSection({ products }: DeadlineSectionProps) {
               color: 'var(--color-text)',
             }}
           >
-            🔥 마감 임박
+            마감 임박
           </span>
           <span
             style={{
               fontSize: 'var(--font-size-sm)',
               fontWeight: 'var(--fw-bold)',
-              color: 'var(--color-bg)',
-              background: 'var(--color-danger)',
-              borderRadius: 'var(--radius-full)',
+              color: 'var(--color-deadline-on)',
+              background: 'var(--color-deadline)',
+              borderRadius: 'var(--radius-sm)',
               padding: '1px 7px',
             }}
           >

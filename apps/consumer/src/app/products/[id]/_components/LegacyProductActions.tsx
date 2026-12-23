@@ -27,10 +27,9 @@ interface Props {
   product: Product;
 }
 
-// Mantine ActionIcon(size lg 34px·variant default·radius md 8px) 계산값: 흰 면, gray-4 1px 테두리, 검정 글자,
-// 줄 높이 1, 글꼴은 물려받는다. hover(가능한 기기만) gray-0 면.
+// 수량 줄이기·늘리기 버튼. 눌리는 영역은 44px이다.
 const QUANTITY_BUTTON =
-  'relative m-0 inline-flex size-[34px] min-h-[34px] min-w-[34px] cursor-pointer appearance-none items-center justify-center overflow-hidden rounded-[8px] border border-solid border-input bg-background p-0 text-left leading-none text-ui-ink no-underline select-none [font-family:inherit] [font-size:inherit] [font-weight:inherit] [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid active:translate-y-px [@media(hover:hover)]:hover:bg-ui-gray-0';
+  'relative m-0 inline-flex size-11 min-h-11 min-w-11 cursor-pointer appearance-none items-center justify-center overflow-hidden rounded-[4px] border border-solid border-input bg-background p-0 text-left leading-none text-ui-ink no-underline select-none [font-family:inherit] [font-size:inherit] [font-weight:inherit] [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid active:translate-y-px [@media(hover:hover)]:hover:bg-ui-gray-0';
 
 function StoreInitialAvatar({ name }: { name: string }) {
   return (
@@ -85,7 +84,7 @@ function GroupCountdownBadge({ deadline }: { deadline: string | undefined }) {
   return (
     <Badge
       variant="destructive-filled"
-      className="rounded-[32px]"
+      className="rounded-[4px]"
       style={{ fontFamily: 'monospace', fontSize: 13 }}
     >
       {countdown}
@@ -174,14 +173,12 @@ export default function LegacyProductActions({ product }: Props) {
   }
 
   return (
-    // ① 외형 유지(UI 교체 P5): Mantine Stack(gap 0·px md·pb 88)·Paper(radius md 8·lg 16, p md·lg)·Group·
-    // Text(16/1.55, span도 16/1.55)·Badge filled·Progress(xl 16px·radius xl)·Button·ActionIcon default·
-    // Checkbox·Divider 계산값. 예전 판매 화면이라 구성은 그대로 둔다(design-standard.md §5).
+    // 예전 판매 화면이라 배치는 그대로 두고 색과 모서리만 새 기준에 맞춘다(ui-redesign-plan.md Q11).
     <div className="flex flex-col items-stretch justify-start gap-0 px-4 pb-[88px]">
       {/* 공동구매 실시간 현황 */}
       {isGroup && groupConfig && (
         <div
-          className="mb-5 block rounded-[16px] p-5"
+          className="mb-5 block rounded-[4px] p-5"
           style={{
             border: `2px solid ${isGroupUnavailable ? 'var(--color-border)' : 'var(--color-primary)'}`,
             background: isGroupUnavailable
@@ -199,10 +196,10 @@ export default function LegacyProductActions({ product }: Props) {
                   : 'var(--color-primary-dark)',
               }}
             >
-              ⚡ 공동구매 현황
+              공동구매 현황
             </p>
             {isGroupUnavailable ? (
-              <Badge className="rounded-[32px] bg-[#868e96] text-white">{unavailableLabel}</Badge>
+              <Badge className="rounded-[4px] bg-ui-gray-6 text-white">{unavailableLabel}</Badge>
             ) : (
               <GroupCountdownBadge deadline={groupConfig?.recruitDeadline} />
             )}
@@ -243,8 +240,8 @@ export default function LegacyProductActions({ product }: Props) {
 
           <Progress
             value={Math.min((groupConfig.currentQuantity / groupConfig.minQuantity) * 100, 100)}
-            className="mb-4 h-4 rounded-[32px]"
-            indicatorClassName={isGroupUnavailable ? 'bg-[#868e96]' : undefined}
+            className="mb-4 h-4 rounded-[4px]"
+            indicatorClassName={isGroupUnavailable ? 'bg-ui-gray-6' : undefined}
           />
 
           <div className="flex flex-row flex-wrap items-center justify-between gap-4">
@@ -293,7 +290,7 @@ export default function LegacyProductActions({ product }: Props) {
       {/* group config read failure: missing과 구분되는 recovery 상태. 구매 CTA는 fail-closed. */}
       {isGroupReadError && (
         <div
-          className="mb-5 block rounded-[8px] p-4"
+          className="mb-5 block rounded-[4px] p-4"
           data-testid="group-config-error"
           style={{
             background: 'var(--color-caution-bg)',
@@ -318,7 +315,7 @@ export default function LegacyProductActions({ product }: Props) {
           </p>
           <Button
             variant="plain"
-            className="rounded-[8px]"
+            className="rounded-[4px]"
             data-testid="group-config-retry"
             onClick={retryGroupConfig}
           >
@@ -328,7 +325,7 @@ export default function LegacyProductActions({ product }: Props) {
       )}
 
       <div
-        className="mb-4 block rounded-[8px] p-4"
+        className="mb-4 block rounded-[4px] p-4"
         style={{ background: 'var(--color-surface-muted)' }}
       >
         <p
@@ -346,7 +343,7 @@ export default function LegacyProductActions({ product }: Props) {
             <Button
               key={method}
               variant={deliveryMethod === method ? 'default' : 'plain'}
-              className="flex-1 rounded-[8px]"
+              className="flex-1 rounded-[4px]"
               onClick={() => setDeliveryMethod(method)}
             >
               {deliveryLabels[method]}
@@ -365,7 +362,7 @@ export default function LegacyProductActions({ product }: Props) {
       )}
 
       <div
-        className="mb-5 block rounded-[8px] p-4"
+        className="mb-5 block rounded-[4px] p-4"
         style={{ background: 'var(--color-surface-muted)' }}
       >
         <p
@@ -415,7 +412,7 @@ export default function LegacyProductActions({ product }: Props) {
 
       {isGroup && (
         <div
-          className="mb-5 block rounded-[8px] p-4"
+          className="mb-5 block rounded-[4px] p-4"
           style={{
             background: 'var(--color-caution-bg)',
             border: '1px solid var(--color-caution-border)',
@@ -444,7 +441,6 @@ export default function LegacyProductActions({ product }: Props) {
         </div>
       )}
 
-      {/* Mantine Divider: 1px gray-3 윗선, 역할 separator(가로) */}
       <hr className="m-0 mb-8 h-0 border-0 border-t border-solid border-ui-gray-3" />
       <div className="mb-8">
         <GreenLoveBrandSection />
@@ -493,13 +489,13 @@ export default function LegacyProductActions({ product }: Props) {
               className="m-0 p-0 leading-[1.55] font-normal"
               style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
             >
-              📍 {PUBLIC_BUSINESS_INFO.address}
+              주소 {PUBLIC_BUSINESS_INFO.address}
             </p>
             <p
               className="m-0 p-0 leading-[1.55] font-normal"
               style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
             >
-              📞 {PUBLIC_BUSINESS_INFO.phone}
+              전화 {PUBLIC_BUSINESS_INFO.phone}
             </p>
           </div>
         </div>

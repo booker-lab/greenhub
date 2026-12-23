@@ -63,8 +63,8 @@ export default function ProductImages({ images, name }: Props) {
       </div>
 
       {displayImages.length > 1 && (
-        // ② 사진 장수는 사진 아래 점으로 보여 준다(design-direction.md §4.3). 지금 사진은 검정 점(§3.2 선택 표시),
-        // 나머지는 회색 점이다. 점마다 터치 영역 44px 높이의 버튼이라 눌러서 그 사진으로 넘길 수 있다.
+        // 사진 장수는 사진 아래 점으로 보여 준다. 지금 사진은 진한 점, 나머지는
+        // 옅은 점이다. 점마다 터치 영역 44px 높이의 버튼이라 눌러서 그 사진으로 넘길 수 있다.
         <div className="flex flex-row items-center justify-center" style={{ height: 44 }}>
           {displayImages.map((_, i) => (
             <button

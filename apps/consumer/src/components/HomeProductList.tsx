@@ -2,6 +2,7 @@
 
 import type { Product, SaleRoundItem, SalesMode } from '@greenhub/shared';
 import { getGroupBuyStatus, normalizeSalesMode } from '@greenhub/shared';
+import { Sprout } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -16,6 +17,7 @@ import {
 import BlockSkeleton from '@/components/BlockSkeleton';
 import { Button } from '@/components/Button';
 import DeadlineSection from '@/components/DeadlineSection';
+import EmptyStateIcon from '@/components/EmptyStateIcon';
 import HomeRoundHero from '@/components/HomeRoundHero';
 import HomeSkeleton from '@/components/HomeSkeleton';
 import ProductCard from '@/components/ProductCard';
@@ -120,11 +122,7 @@ function useStoreMode(storeId: string | null, productsLoading: boolean): StoreMo
   return state;
 }
 
-// ① 외형 유지(UI 교체 P5): Mantine Box(div, component=Link면 a)·Stack(gap md 16·28·2·xl 32·4)·Group(gap md 16·8·
-// xs 10)·SimpleGrid cols 2(gap sm 12, 가로 12·세로 20)·Skeleton(radius md 8)·Divider(gray-3 1px, hr = separator 역할)·
-// Title order 2·4(줄 높이 1.35, 18px·1.45)·Text(p, 16px·1.55, size sm 15px·1.45, lineClamp)·Button light(sm·xs)와
-// 같은 값. text-sm은 tokens.css에서 Mantine size sm과 같은 크기·줄 높이다. Mantine Button은 vertical-align: middle이라
-// 블록 안에 놓인 버튼에는 align-middle을 준다.
+// 블록 안에 놓인 버튼에는 align-middle을 준다(기본값 baseline이면 아래에 빈 줄이 생긴다).
 const TEXT_SM = 'm-0 p-0 text-sm';
 const LINE_CLAMP_2 = 'line-clamp-2 text-ellipsis';
 const GRID = 'grid grid-cols-2 gap-3';
@@ -381,7 +379,7 @@ function LegacyHomeProductList({
           <div className="mb-3 flex flex-row flex-wrap items-center justify-between gap-4">
             <div className="flex flex-row flex-wrap items-center justify-start gap-2">
               <p className={TEXT_SM} style={{ fontWeight: 700, color: 'var(--color-text)' }}>
-                ⚡ 진행 중 공동구매
+                진행 중 공동구매
               </p>
               {!groupLoading && (
                 <p
@@ -491,7 +489,7 @@ function LegacyHomeProductList({
         )}
         {!loading && !error && products.length === 0 && (
           <div className={`${CENTER_STACK} py-12`}>
-            <span style={{ fontSize: 'var(--font-size-xl)' }}>🌱</span>
+            <EmptyStateIcon icon={Sprout} />
             <p className={TEXT_SM} style={DISABLED_COLOR}>
               등록된 상품이 없어요.
             </p>
