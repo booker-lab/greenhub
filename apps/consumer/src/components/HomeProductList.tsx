@@ -129,7 +129,7 @@ const TEXT_SM = 'm-0 p-0 text-sm';
 const LINE_CLAMP_2 = 'line-clamp-2 text-ellipsis';
 const GRID = 'grid grid-cols-2 gap-3';
 // 회차 홈의 좌우 여백. PC는 본문 최대 1280px에 좌우 56px이다(ui-redesign-plan.md §3.4).
-const GUTTER = 'mx-auto w-full max-w-[1280px] px-5 home-wide:px-14';
+const GUTTER = 'mx-auto w-full max-w-[1280px] px-5 pc:px-14';
 const ALERT_STACK = 'flex flex-col items-center justify-start gap-3 py-12';
 const CENTER_STACK = 'flex flex-col items-center justify-start gap-4';
 const DIVIDER = 'm-0 h-0 border-0 border-t border-solid border-ui-gray-3';
@@ -161,7 +161,6 @@ function RoundItems({
       items={items}
       round={round}
       isPast={isPast}
-      wide
       tileLabel={isPast ? (item) => `지난 회차 ${round.name} ${item.productNameSnapshot}` : undefined}
       onQuickAdd={onQuickAdd}
     />
@@ -295,7 +294,7 @@ function RoundDirectHome({
         nextRoundNotice={nextRoundNotice}
         storeName={storeName}
       />
-      <div className={`${GUTTER} mt-7 flex flex-col items-stretch justify-start gap-9 home-wide:mt-10 home-wide:gap-14`}>
+      <div className={`${GUTTER} mt-7 flex flex-col items-stretch justify-start gap-9 pc:mt-10 pc:gap-14`}>
         <section aria-labelledby="current-round-title">
           <div className="mb-4 flex flex-row flex-wrap items-baseline justify-between gap-x-2.5">
             <h2 id="current-round-title" className="m-0 leading-[1.35]" style={sectionTitleStyle}>
@@ -626,7 +625,7 @@ function HomeProductListBody({
   const bannerOnTop = storeMode.status !== 'loading' && !isRoundDirect;
 
   // 예전 판매 홈은 PC에서도 휴대폰 폭과 하단 메뉴를 그대로 쓴다. 판매 방식을 알기 전에는 운영 방식인 회차 홈으로 본다
-  // (BottomNav의 resolveNavSalesMode와 같은 규칙). PC 배치는 globals.css의 home-wide가 이 값으로 켠다.
+  // (BottomNav의 resolveNavSalesMode와 같은 규칙). PC 배치는 globals.css의 pc가 이 값으로 켠다.
   const legacy = storeMode.status === 'ready' && !isRoundDirect;
 
   // 회차 홈은 큰 사진이 화면 끝까지 닿으므로 여백을 안쪽 구역이 정한다. 매장 확인 실패 안내에는 구역이 없어 여기서 준다.
@@ -635,7 +634,7 @@ function HomeProductListBody({
   else if (bannerOnTop) padding = `${GUTTER} pt-4`;
 
   return (
-    <div data-home-layout={legacy ? 'narrow' : 'wide'} className={padding}>
+    <div data-pc-layout={legacy ? 'narrow' : 'wide'} className={padding}>
       {bannerOnTop && banner}
       {content}
     </div>

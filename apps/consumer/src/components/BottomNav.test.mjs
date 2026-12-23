@@ -154,14 +154,17 @@ test("홈 탭은 '/'와, 운영에서 홈을 다시 만들 때 넘어오는 '/in
   assert.match(source, /const isActive = isNavTabActive\(tab\.href, pathname\);/);
 });
 
-test('PC 회차 홈에서만 하단 메뉴를 숨기고, 그때는 머리에 같은 이동 경로와 배지가 있다', async () => {
-  assert.match(source, /<nav\s+className="home-wide:hidden"/);
-  const header = await readFile(new URL('./HomeHeader.tsx', import.meta.url), 'utf8');
+test('PC 넓은 화면에서만 하단 메뉴를 숨기고, 그때는 공용 머리에 같은 이동 경로와 배지가 있다', async () => {
+  assert.match(source, /<nav\s+className="pc:hidden"/);
+  const header = await readFile(new URL('./SiteHeader.tsx', import.meta.url), 'utf8');
   assert.match(header, /\{ href: '\/', label: '홈' \}/);
   assert.match(header, /\{ href: '\/category', label: '상품' \}/);
   assert.match(header, /\{ href: '\/mypage', label: 'MY' \}/);
-  assert.match(header, /<HomeCartLink /);
-  const cartLink = await readFile(new URL('./HomeCartLink.tsx', import.meta.url), 'utf8');
+  assert.match(header, /<SiteCartLink /);
+  // 로고는 홈에서만 화면 제목이고, 지금 화면 표시는 화면이 넘긴 주소로 정한다.
+  assert.match(header, /current === '\/' \? \(\s*<h1/);
+  assert.match(header, /aria-current=\{active \? 'page' : undefined\}/);
+  const cartLink = await readFile(new URL('./SiteCartLink.tsx', import.meta.url), 'utf8');
   assert.match(cartLink, /useVisibleCartCount\(\)/);
   assert.match(cartLink, /href="\/cart"/);
 });

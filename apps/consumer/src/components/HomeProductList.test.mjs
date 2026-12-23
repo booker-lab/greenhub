@@ -81,7 +81,7 @@ test('불러오는 중 자리는 두 단계(판매 방식·회차) 모두 회차
 
 test('예전 판매 홈으로 확인됐을 때만 PC 배치를 끈다', () => {
   assert.match(source, /const legacy = storeMode\.status === 'ready' && !isRoundDirect;/);
-  assert.match(source, /data-home-layout=\{legacy \? 'narrow' : 'wide'\}/);
+  assert.match(source, /data-pc-layout=\{legacy \? 'narrow' : 'wide'\}/);
 });
 
 test('마감 띠는 마감 색 토큰을 쓰고 시간은 마운트 뒤에만 센다', () => {

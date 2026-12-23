@@ -18,16 +18,16 @@ const STRONG = { color: 'var(--color-text)', fontWeight: 'var(--fw-bold)' } as c
 
 // 휴대폰은 사진 → 카드 → 제목 순서로 쌓고, PC는 왼쪽 글·오른쪽 사진이다. 불러오는 중 자리(HomeSkeleton)도 같은 틀을 쓴다.
 export const HERO_FRAME =
-  'mx-auto w-full max-w-[1280px] home-wide:grid home-wide:grid-cols-[480px_minmax(0,1fr)]';
+  'mx-auto w-full max-w-[1280px] pc:grid pc:grid-cols-[480px_minmax(0,1fr)]';
 // PC 사진은 화면 오른쪽 끝까지 닿는다. 본문 폭(1280px)보다 넓은 화면에서는 남는 만큼 밖으로 늘린다.
 export const HERO_MEDIA =
-  'relative home-wide:col-start-2 home-wide:row-start-1 home-wide:self-start home-wide:mr-[min(0px,calc((1280px-100vw)/2))]';
+  'relative pc:col-start-2 pc:row-start-1 pc:self-start pc:mr-[min(0px,calc((1280px-100vw)/2))]';
 export const HERO_PHOTO =
-  'relative overflow-hidden home-wide:aspect-auto home-wide:h-[470px] home-wide:rounded-l-[235px]';
+  'relative overflow-hidden pc:aspect-auto pc:h-[470px] pc:rounded-l-[235px]';
 export const HERO_NOTE =
-  'relative z-[1] -mt-[50px] mr-5 ml-11 home-wide:absolute home-wide:bottom-[34px] home-wide:-left-10 home-wide:m-0 home-wide:w-[330px]';
+  'relative z-[1] -mt-[50px] mr-5 ml-11 pc:absolute pc:bottom-[34px] pc:-left-10 pc:m-0 pc:w-[330px]';
 export const HERO_TEXT =
-  'px-5 pt-7 home-wide:col-start-1 home-wide:row-start-1 home-wide:pt-[52px] home-wide:pr-0 home-wide:pl-14';
+  'px-5 pt-7 pc:col-start-1 pc:row-start-1 pc:pt-[52px] pc:pr-0 pc:pl-14';
 
 interface Props {
   round: PublicSaleRound | null;
@@ -78,7 +78,7 @@ export default function HomeRoundHero({ round, nextRoundNotice, storeName }: Pro
       <div className={HERO_TEXT}>
         <h2
           id={TITLE_ID}
-          className={`m-0 text-[34px] leading-[1.26] home-wide:leading-[1.22] ${longTitle ? 'home-wide:text-[42px]' : 'home-wide:text-[52px]'}`}
+          className={`m-0 text-[34px] leading-[1.26] pc:leading-[1.22] ${longTitle ? 'pc:text-[42px]' : 'pc:text-[52px]'}`}
           style={{
             color: 'var(--color-text)',
             fontFamily: 'var(--font-title)',
@@ -89,12 +89,12 @@ export default function HomeRoundHero({ round, nextRoundNotice, storeName }: Pro
           <span className="block">{hero.title[0]}</span>{' '}
           <span className="block">{hero.title[1]}</span>
         </h2>
-        <div className="mt-2 home-wide:mt-4 home-wide:text-[18px]" style={SECONDARY}>
+        <div className="mt-2 pc:mt-4 pc:text-[18px]" style={SECONDARY}>
           {hero.delivery && <p className="m-0">{hero.delivery}</p>}
           <p className="m-0">경기도 이천시 직접 배송</p>
         </div>
 
-        <div className="mt-[18px] flex flex-col gap-2 home-wide:mt-[26px] home-wide:max-w-[360px]">
+        <div className="mt-[18px] flex flex-col gap-2 pc:mt-[26px] pc:max-w-[360px]">
           {round && hero.kind !== 'none' && (
             <DeadlineStrip
               deadline={roundDeadline(round, now, { fullDate: isFeatureOn('countdown-date') })}

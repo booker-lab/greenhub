@@ -126,7 +126,7 @@ function VisibleBottomNav({ pathname }: { pathname: string }) {
 
   return (
     <nav
-      className="home-wide:hidden"
+      className="pc:hidden"
       style={{
         position: 'fixed',
         bottom: 0,

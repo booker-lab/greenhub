@@ -7,12 +7,12 @@ const source = await readFile(new URL('./RoundTile.tsx', import.meta.url), 'utf8
 const archSource = await readFile(new URL('./ArchPhoto.tsx', import.meta.url), 'utf8');
 const extrasSource = await readFile(new URL('./benchmark/CardExtras.tsx', import.meta.url), 'utf8');
 
-test('타일은 모두 같은 크기로 두 줄, PC 홈에서만 네 줄(3개 이하이면 세 줄)이다', () => {
+test('타일은 모두 같은 크기로 두 줄, PC 넓은 화면에서만 네 줄(3개 이하이면 세 줄)이다', () => {
   assert.match(source, /const TILE_GRID =\s*'grid grid-cols-2 /);
   assert.match(source, /const FEW_TILES = 3;/);
   assert.match(
     source,
-    /count <= FEW_TILES \? 'home-wide:grid-cols-3' : 'home-wide:grid-cols-4'/,
+    /count <= FEW_TILES \? 'pc:grid-cols-3' : 'pc:grid-cols-4'/,
   );
   assert.match(source, /<div className=\{tileGridClass\(tiles\.length\)\}>/);
   assert.doesNotMatch(source, /col-span-2|isFeatureTile/);
@@ -22,6 +22,10 @@ test('도감 라벨은 타일용 짧은 라벨을 쓰고 줄 수로 자르지 �
   assert.match(source, /dogamTileLabel\(product\)/);
   const label = source.slice(source.indexOf('function DogamLabel'), source.indexOf('function RoundTile('));
   assert.doesNotMatch(label, /line-clamp|truncate/);
+});
+
+test('도감 라벨의 가운뎃점은 앞 낱말에 붙어 다음 줄 맨 앞에 오지 않는다', () => {
+  assert.match(source, /label\.replaceAll\(' · ', '\\u00a0· '\)/);
 });
 
 test('사진이 없거나 불러오지 못하면 다른 사진 대신 난초 선 그림과 "사진 준비 중"을 보인다', () => {

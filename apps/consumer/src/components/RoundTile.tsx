@@ -19,23 +19,22 @@ import {
 } from './benchmark/CardExtras';
 
 // 회차 상품 타일(ui-redesign-plan.md §3.3). 홈·상품 탭이 함께 쓴다.
-// - 두 줄(PC 홈은 네 줄, 타일이 3개 이하이면 세 줄)로 놓는 아치 사진, 그 아래에 이름 → 가격(+ 남은 수량) → 도감 라벨.
+// - 두 줄(PC 넓은 화면은 네 줄, 타일이 3개 이하이면 세 줄)로 놓는 아치 사진, 그 아래에 이름 → 가격(+ 남은 수량) → 도감 라벨.
 // - 품절과 열린 회차 안의 판매 종료 상품은 타일에서 빼 아래 한 줄 목록으로 모은다(lib/round-items).
 //   지난 회차는 회차 전체가 끝난 기록이라 그대로 타일에 둔다.
 
-const TILE_GRID = 'grid grid-cols-2 gap-x-3.5 gap-y-[26px] home-wide:gap-x-6 home-wide:gap-y-9';
+const TILE_GRID = 'grid grid-cols-2 gap-x-3.5 gap-y-[26px] pc:gap-x-6 pc:gap-y-9';
 const FEW_TILES = 3;
 
-/** 타일 수에 맞는 그리드. PC 홈에서 타일이 적을 때 오른쪽이 크게 비지 않게 세 줄로 놓는다. */
+/** 타일 수에 맞는 그리드. PC에서 타일이 적을 때 오른쪽이 크게 비지 않게 세 줄로 놓는다. */
 export function tileGridClass(count: number) {
-  return `${TILE_GRID} ${count <= FEW_TILES ? 'home-wide:grid-cols-3' : 'home-wide:grid-cols-4'}`;
+  return `${TILE_GRID} ${count <= FEW_TILES ? 'pc:grid-cols-3' : 'pc:grid-cols-4'}`;
 }
 
 const NARROW_SIZES = '(max-width: 430px) 50vw, 192px';
 
-/** 타일 사진의 실제 폭. PC에서 넓게 놓는 곳은 홈뿐이고, 상품 탭은 PC에서도 휴대폰 폭 틀 안이다. */
-function tileSizes(count: number, wide: boolean) {
-  if (!wide) return NARROW_SIZES;
+/** 타일 사진의 실제 폭. */
+function tileSizes(count: number) {
   return count <= FEW_TILES
     ? `(min-width: 1280px) 374px, (min-width: 1024px) 30vw, ${NARROW_SIZES}`
     : `(min-width: 1280px) 274px, (min-width: 1024px) 22vw, ${NARROW_SIZES}`;
@@ -80,7 +79,8 @@ function DogamLabel({ productId }: { productId: string }) {
       className="m-0 p-0 text-[14px] leading-[1.45] [word-break:keep-all]"
       style={{ color: 'var(--color-text-secondary)' }}
     >
-      {label}
+      {/* 가운뎃점은 앞 낱말에 붙여 줄이 바뀔 때 다음 줄 맨 앞에 오지 않게 한다. */}
+      {label.replaceAll(' · ', '\u00a0· ')}
     </p>
   );
 }
@@ -103,7 +103,7 @@ function RoundTile({
   const quickAdd = onQuickAdd && canQuickAdd(item, round.status, isPast) ? onQuickAdd : null;
 
   return (
-    <div className="relative min-w-0 home-wide:[--arch:0.945]">
+    <div className="relative min-w-0 pc:[--arch:0.945]">
       <Link
         href={roundItemHref(item, round)}
         aria-label={ariaLabel}
@@ -253,15 +253,12 @@ export default function RoundTileGrid({
   items,
   round,
   isPast = false,
-  wide = false,
   tileLabel,
   onQuickAdd,
 }: {
   items: SaleRoundItem[];
   round: PublicSaleRound;
   isPast?: boolean;
-  /** PC에서 본문 폭으로 넓게 놓는 화면(회차 홈)인지. 사진 크기 계산에만 쓴다. */
-  wide?: boolean;
   /** 타일 링크의 접근 이름. 없으면 링크 안 글자로 읽는다. */
   tileLabel?: (item: SaleRoundItem) => string | undefined;
   onQuickAdd?: (item: SaleRoundItem) => void;
@@ -278,7 +275,7 @@ export default function RoundTileGrid({
               item={item}
               round={round}
               isPast={isPast}
-              sizes={tileSizes(tiles.length, wide)}
+              sizes={tileSizes(tiles.length)}
               ariaLabel={tileLabel?.(item)}
               onQuickAdd={onQuickAdd}
             />
