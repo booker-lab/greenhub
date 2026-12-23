@@ -260,6 +260,7 @@ seller ownership, driver assignment, consumer ownership guard가 구현돼 있�
 - cancellation claim/retry state
 - 본 결제 환불
 - paid 재배송비/추가 charge 환불. 어느 취소 상태에서 다시 시작하든 완료 transaction이 `PAID`로 남은 본 결제·재배송비가 없음을 확인한 뒤에만 `COMPLETED`로 바꾸고, 남아 있으면 환불부터 이어 간다. 환불이 실패했거나 다른 시도가 처리 중이면 완료하지 않는다. 이미 `CANCELLED`인 주문에는 환불 실패 표시를 남기지 않는다. 남은 재배송비와, 취소가 끝났거나 표시가 없는 주문의 본 결제는 10분 작업이 이어받는다(payments.md §8). 취소가 끝나지 않은 `CANCELLED` 주문의 본 결제는 10분 작업이 환불하지 않으므로, 환불하기 전에 `REFUNDING`으로 바꿔 멈추면 멈춘 취소 알림이 찾게 한다(원래 사유 유지). 정산 취소 실패만 `LOCAL_FAILED`로 남긴다(`round-cancellation-redelivery-charge.spec.ts`, `round-cancellation-late-payment.spec.ts`)
+- 같은 주문의 요청이 겹칠 때(회차 취소·관리자 환불·손님 취소): 취소 표시는 요청이 본 결과가 아니라 기록하는 transaction에서 다시 읽은 남은 환불로 정한다. 환불이 모두 끝났으면 늦은 실패가 `REFUND_FAILED`로 되돌리지 않고, 완료 transaction은 진행 중인 취소면 어느 표시에서든 남은 환불이 없을 때 완료한다. 진 요청은 409를 받는다. 실제로 남은 환불의 실패는 `REFUND_FAILED`, 환불 뒤 마무리 실패는 `LOCAL_FAILED`로 남아 다시 누를 수 있다(`round-cancellation-overlap.spec.ts`)
 - reservation·round/item capacity 반환
 - held counter 정합화
 - 주문 취소
