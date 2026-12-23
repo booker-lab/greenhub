@@ -21,7 +21,8 @@ async function loadModule() {
   return loaded.exports;
 }
 
-const { deliveryHoldNotice, REDELIVERY_FREE_LINE, REDELIVERY_UNPAID_NOTICE } = await loadModule();
+const { deliveryHoldNotice, nextDeliveryLabel, REDELIVERY_FREE_LINE, REDELIVERY_UNPAID_NOTICE } =
+  await loadModule();
 
 test('기상 보류는 재배송비 없음과 함께 미뤘다고 안내한다', () => {
   assert.deepEqual(
@@ -160,4 +161,58 @@ test('어떤 문구에도 내부 용어(고객 책임·보류 코드)가 드러�
       assert.doesNotMatch(text, /고객 책임|[A-Z_]{4,}/, `${reasonCode}/${customerResponsible}`);
     }
   }
+});
+
+const redeliveryPayment = (status, extra = {}) => ({
+  required: true,
+  status,
+  canPay: false,
+  paid: false,
+  requiresRecovery: false,
+  ...extra,
+});
+
+test('재배송비를 지금 결제할 수 있으면 다음 배송 앞에 결제 조건을 붙인다', () => {
+  // 아직 결제를 시작하지 않음 / 결제를 시작했지만 끝내지 않음
+  for (const status of ['MISSING', 'PENDING']) {
+    assert.equal(
+      nextDeliveryLabel(redeliveryPayment(status, { canPay: true })),
+      '결제하면 다음 배송',
+      status,
+    );
+  }
+});
+
+test('재배송비를 냈거나 재배송비가 없으면 다음 배송 그대로다', () => {
+  assert.equal(nextDeliveryLabel(redeliveryPayment('PAID', { paid: true })), '다음 배송');
+  assert.equal(
+    nextDeliveryLabel(redeliveryPayment('NOT_REQUIRED', { required: false })),
+    '다음 배송',
+  );
+});
+
+test('결제할 수 없는 상태에는 결제하면이라고 쓰지 않는다', () => {
+  // 고객센터 확인이 필요한 결제
+  for (const status of ['MISSING', 'FAILED', 'REFUNDED', 'MISMATCHED']) {
+    assert.equal(
+      nextDeliveryLabel(redeliveryPayment(status, { requiresRecovery: true })),
+      '다음 배송',
+      status,
+    );
+  }
+  // 주문 취소가 진행 중이라 서버가 결제를 막은 상태
+  for (const status of ['MISSING', 'PENDING']) {
+    assert.equal(nextDeliveryLabel(redeliveryPayment(status)), '다음 배송', status);
+  }
+});
+
+test('주문 상세 보류 안내는 이 라벨로 다음 배송 줄을 쓴다', async () => {
+  const detailSource = await readFile(
+    new URL('../app/mypage/orders/[id]/_client.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(
+    detailSource,
+    /\{nextDeliveryLabel\(detail\.redeliveryPayment\)\}:\{' '\}\s*\{formatDateTime\(detail\.deliveryHold\.nextDeliveryAt\)\}/,
+  );
 });
