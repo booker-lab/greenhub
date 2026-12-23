@@ -192,6 +192,22 @@ describe('legacy 판매자 취소 환불 전 claim', () => {
     expect(context.settlements.createSettlement).not.toHaveBeenCalled();
   });
 
+  it('환불을 다른 시도가 처리 중이면 취소를 끝내지 않고, 다시 취소하면 끝난다', async () => {
+    const context = makeContext();
+    context.payments.processRefundByOrderId.mockResolvedValueOnce('claim_in_flight');
+
+    await expect(context.sellerCancel()).rejects.toMatchObject({
+      status: 409,
+      message: '주문 취소가 이미 처리 중입니다.',
+    });
+    expect(context.memory.read('orders/order-1')).toMatchObject({
+      status: 'PREPARING',
+      cancellation: { status: 'REFUND_FAILED' },
+    });
+
+    await expect(context.sellerCancel()).resolves.toMatchObject({ status: 'CANCELLED' });
+  });
+
   it('claim 전에 주문 상태가 바뀌었으면 환불하지 않고 충돌로 끝난다', async () => {
     const context = makeContext();
     // 최초 조회 뒤(판매자 권한 확인 시점) 기사가 먼저 배송을 시작한 상황

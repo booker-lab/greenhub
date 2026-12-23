@@ -20,6 +20,7 @@ import {
   refundNoticeIdempotencyKey,
 } from '../notifications/refund-notice-reasons';
 import { PaymentsService } from '../payments/payments.service';
+import { isSettlementCancellationFinished } from '../settlements/_lib/settlement-cancellation';
 import { SettlementsService } from '../settlements/settlements.service';
 import { assertDeliveryHoldPolicy } from './delivery-hold-policy';
 import { detachDeliveryPhotosOnHold, hasCurrentCycleDeliveryPhoto } from './delivery-photo-cycle';
@@ -30,6 +31,7 @@ import {
   type OrderStatus,
   type UpdateStatusDto,
 } from './dto/update-status.dto';
+import { hasUnrefundedPaymentInTransaction } from './_lib/unrefunded-payment';
 import { OrderCapacityService } from './order-capacity.service';
 import { DriverOrderScopeService } from './driver-order-scope.service';
 import {
@@ -324,7 +326,8 @@ export class RoundOrderLifecycleService {
       }
       await this.settlements.cancelSettlement(input.orderId);
     } catch (error) {
-      await this.recordCancellationState(input, 'LOCAL_FAILED');
+      // 주문은 이미 완료됐지만 정산이 남았을 수 있다. 이 기록이 있어야 다음 시도가 정산을 다시 정리한다.
+      await this.recordCancellationState(input, 'LOCAL_FAILED', { settlementFailed: true });
       throw error;
     }
     return { orderId: input.orderId, status: 'CANCELLED' };
@@ -364,7 +367,8 @@ export class RoundOrderLifecycleService {
         }
         const cancellationStatus = order['cancellation']?.['status'] as string | undefined;
         if (cancellationStatus === 'REFUNDING') {
-          return { done: false, needsRefund: paymentIsPaid };
+          // 본 결제가 이미 환불됐어도 재배송비 환불 전에 멈췄을 수 있어 환불 단계부터 이어 간다.
+          return { done: false, needsRefund: true };
         }
         if (!['LOCAL_PENDING', 'LOCAL_FAILED'].includes(cancellationStatus ?? '')) {
           if (!CANCELLABLE_ORDER_STATUSES.includes(order['status'])) {
@@ -403,20 +407,23 @@ export class RoundOrderLifecycleService {
     return this.firestore.runTransaction<{ completed: boolean; needsRefund: boolean }>(
       async (tx) => {
         const orderRef = this.firestore.doc(`orders/${input.orderId}`);
-        const paymentRef = this.firestore.doc(`payments/${input.orderId}`);
         const orderSnap = await tx.get(orderRef);
         if (!orderSnap.exists || orderSnap.data()?.['storeId'] !== input.storeId) {
           throw new NotFoundException();
         }
         const order = orderSnap.data() as OrderRecord;
-        const paymentSnap = await tx.get(paymentRef);
-        const payment = paymentSnap.exists ? (paymentSnap.data() as OrderRecord) : null;
-        const paymentIsPaid = payment?.['status'] === 'PAID' && !payment['refundedAt'];
+        // 완료 판단과 같은 트랜잭션에서 본다. 어느 상태에서 이어 왔든 환불할 본 결제나 재배송비가
+        // 남아 있으면 완료하지 않고 환불 단계로 돌아간다.
+        const refundRemains = await hasUnrefundedPaymentInTransaction(
+          this.firestore,
+          tx,
+          input.orderId,
+        );
         if (input.cancellationClaim) {
           await this.assertRoundCancellationClaimInTransaction(tx, order, input.cancellationClaim);
         }
         if (order['status'] === 'CANCELLED') {
-          if (paymentIsPaid) {
+          if (refundRemains) {
             tx.update(orderRef, {
               cancellation: {
                 status: 'REFUNDING',
@@ -444,7 +451,7 @@ export class RoundOrderLifecycleService {
         if (!['LOCAL_PENDING', 'LOCAL_FAILED'].includes(cancellationStatus)) {
           throw new ConflictException('주문 취소 재시도 상태가 아닙니다.');
         }
-        if (paymentIsPaid) {
+        if (refundRemains) {
           tx.update(orderRef, {
             cancellation: {
               status: 'REFUNDING',
@@ -538,6 +545,7 @@ export class RoundOrderLifecycleService {
       cancellationClaim?: SaleRoundCancellationClaim;
     },
     status: string,
+    options: { settlementFailed?: boolean } = {},
   ) {
     await this.firestore.runTransaction(async (tx) => {
       const orderRef = this.firestore.doc(`orders/${input.orderId}`);
@@ -549,12 +557,27 @@ export class RoundOrderLifecycleService {
       if (input.cancellationClaim) {
         await this.assertRoundCancellationClaimInTransaction(tx, order, input.cancellationClaim);
       }
+      // 동시에 온 다른 시도가 환불까지 모두 끝낸 취소를 늦은 기록으로 되돌리지 않는다.
+      // 정산 취소 실패는 정리할 정산이 남지 않은 것이 확인될 때만 되돌리지 않는다.
+      if (
+        order['status'] === 'CANCELLED' &&
+        order['cancellation']?.['status'] === 'COMPLETED' &&
+        (!options.settlementFailed || (await this.isSettlementFinished(tx, input.orderId))) &&
+        !(await hasUnrefundedPaymentInTransaction(this.firestore, tx, input.orderId))
+      ) {
+        return;
+      }
       const now = this.firestore.Timestamp.now();
       tx.update(orderRef, {
         cancellation: { status, reason: input.reason, updatedAt: this.toIso(now) },
         updatedAt: now,
       });
     });
+  }
+
+  private async isSettlementFinished(tx: any, orderId: string): Promise<boolean> {
+    const snap = await tx.get(this.firestore.doc(`settlements/${orderId}`));
+    return isSettlementCancellationFinished(snap.exists ? snap.data() : null);
   }
 
   private async assertRoundCancellationClaim(

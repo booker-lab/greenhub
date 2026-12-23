@@ -326,6 +326,53 @@ describe('PaymentRefund provider idempotency binding 28B', () => {
     expect(keyA).not.toBe(keyB);
   });
 
+  it('I13. 첫 사유가 빈 문자열이어도 같은 키에는 그 사유를 그대로 보낸다', async () => {
+    const occ = createOccFirestore();
+    seedPaid(occ, 'payments/pay-k13', 'order-k13');
+    const portone = {
+      refund: jest
+        .fn()
+        .mockRejectedValueOnce(new Error('provider timeout'))
+        .mockResolvedValue(undefined),
+      getPayment: jest.fn().mockResolvedValue(paidReadback('portone-order-k13')),
+    };
+    const { service } = makeService(occ, portone);
+
+    await expect(service.refundByOrderId('order-k13', '')).rejects.toThrow('provider timeout');
+    await service.refundByOrderId('order-k13', '다음 사유');
+
+    const [first, second] = portone.refund.mock.calls;
+    expect(first).toEqual(['portone-order-k13', 100000, '', expect.any(String)]);
+    expect(second).toEqual(first);
+    expect(occ.getData('payments/pay-k13')).toMatchObject({ status: 'CANCELLED', refundReason: '' });
+  });
+
+  it.each([undefined, null, 7])('I13b. 저장된 사유가 문자열이 아니면(%p) 이번 사유를 쓴다', async (stored) => {
+    const occ = createOccFirestore();
+    seedPaid(occ, 'payments/pay-k13', 'order-k13');
+    occ.updateOutsideTransaction('payments/pay-k13', {
+      refundClaim: {
+        token: 'legacy',
+        owner: 'payment-refund',
+        status: 'UNKNOWN',
+        providerKey: 'ghr-payment-refund-legacy',
+        ...(stored === undefined ? {} : { reason: stored }),
+        expiresAt: Date.now() - 1,
+      },
+    });
+    const portone = {
+      refund: jest.fn().mockResolvedValue(undefined),
+      getPayment: jest.fn().mockResolvedValue(paidReadback('portone-order-k13')),
+    };
+    const { service } = makeService(occ, portone);
+
+    await service.refundByOrderId('order-k13', '이번 사유');
+
+    expect(portone.refund.mock.calls).toEqual([
+      ['portone-order-k13', 100000, '이번 사유', 'ghr-payment-refund-legacy'],
+    ]);
+  });
+
   it('I12. IDEMPOTENCY_OUTSTANDING_REQUEST keeps UNKNOWN: no blind release, no new-key POST', async () => {
     const occ = createOccFirestore();
     seedPaid(occ, 'payments/pay-k12', 'order-k12');

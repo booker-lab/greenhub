@@ -74,7 +74,9 @@ describe('취소 주문 늦은 결제 수렴(reconcileCancelledOrderPayments)', 
       await service.reconcileCancelledOrderPayments();
 
       expect(getPayment).toHaveBeenCalledWith('order-1');
-      expect(finalization.finalizePaidOrder).toHaveBeenCalledWith('order-1', paid());
+      expect(finalization.finalizePaidOrder).toHaveBeenCalledWith('order-1', paid(), {
+        autoRetryLimit: 5,
+      });
       const order = occ.getData('orders/order-1');
       expect(order?.['latePaymentCheckedAtMs']).toBe(NOW);
       // 조회 범위 기준인 updatedAt과 취소 상태는 이 작업이 바꾸지 않는다.
@@ -191,8 +193,10 @@ describe('취소 주문 늦은 결제 수렴(reconcileCancelledOrderPayments)', 
 
     await expect(service.reconcileCancelledOrderPayments()).resolves.toBeUndefined();
 
-    expect(finalizePaidOrder).toHaveBeenCalledWith('ok', paid());
-    expect(finalizePaidOrder).toHaveBeenCalledWith('finalize-error', paid());
+    expect(finalizePaidOrder).toHaveBeenCalledWith('ok', paid(), { autoRetryLimit: 5 });
+    expect(finalizePaidOrder).toHaveBeenCalledWith('finalize-error', paid(), {
+      autoRetryLimit: 5,
+    });
     for (const id of ['lookup-timeout', 'finalize-error', 'ok']) {
       expect(occ.getData(`orders/${id}`)?.['status']).toBe('CANCELLED');
       expect(occ.getData(`orders/${id}`)?.['latePaymentCheckedAtMs']).toBe(NOW);

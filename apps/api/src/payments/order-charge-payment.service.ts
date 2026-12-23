@@ -118,8 +118,13 @@ type ChargeRefundPayload = {
 };
 
 type ChargeRefundClaimOutcome =
-  | { outcome: 'claimed_fresh'; token: string; providerKey: string; payload: ChargeRefundPayload }
-  | { outcome: 'claimed_retry'; token: string; providerKey: string; payload: ChargeRefundPayload }
+  | {
+      outcome: 'claimed_fresh' | 'claimed_retry';
+      token: string;
+      providerKey: string;
+      providerReason: string;
+      payload: ChargeRefundPayload;
+    }
   | { outcome: 'already_handled' }
   // 다른 시도가 아직 만료되지 않은 CLAIMED claim을 쥐고 있고 환불은 끝나지 않았다.
   | { outcome: 'claim_in_flight' }
@@ -711,6 +716,7 @@ export class OrderChargePaymentService {
               owner: REFUND_OWNER,
               status: 'CLAIMED' satisfies ChargeRefundClaimStatus,
               providerKey,
+              reason,
               expiresAt: Date.now() + REFUND_CLAIM_MS,
               updatedAt: now,
             },
@@ -721,6 +727,7 @@ export class OrderChargePaymentService {
             outcome: 'claimed_fresh',
             token,
             providerKey,
+            providerReason: reason,
             payload: {
               chargeId: String(charge['id'] ?? chargeRef.id ?? chargeRef.path ?? ''),
               orderId: String(charge['orderId'] ?? ''),
@@ -742,12 +749,16 @@ export class OrderChargePaymentService {
         // any, was unkeyed, so minting one at takeover is safe.)
         const providerKey =
           marker.providerKey ?? createPortoneRefundIdempotencyKey('order-charge-refund');
+        // 같은 키의 재요청은 본문도 같아야 하므로 그 키로 처음 보낸 사유를 그대로 쓴다.
+        // 사유가 없는 예전 claim은 본 결제 환불처럼 이번 사유를 저장하고 이후 그 사유로 고정한다.
+        const providerReason = marker.reason ?? reason;
         tx.update(chargeRef, {
           refundClaim: {
             token,
             owner: REFUND_OWNER,
             status: 'UNKNOWN' satisfies ChargeRefundClaimStatus,
             providerKey,
+            reason: providerReason,
             expiresAt: Date.now() + REFUND_CLAIM_MS,
             updatedAt: now,
           },
@@ -757,6 +768,7 @@ export class OrderChargePaymentService {
           outcome: 'claimed_retry',
           token,
           providerKey,
+          providerReason,
           payload: {
             chargeId: String(charge['id'] ?? chargeRef.id ?? chargeRef.path ?? ''),
             orderId: String(charge['orderId'] ?? ''),
@@ -774,12 +786,12 @@ export class OrderChargePaymentService {
 
     const charge = claimResult.payload;
     const claimToken = claimResult.token;
-    const providerKey = claimResult.providerKey;
+    const { providerKey, providerReason } = claimResult;
     if (claimResult.outcome === 'claimed_retry') {
       const reconciled = await this.reconcileUncertainRefund(
         chargeRef,
         charge,
-        reason,
+        providerReason,
         claimToken,
         providerKey,
       );
@@ -787,7 +799,12 @@ export class OrderChargePaymentService {
     }
 
     try {
-      await this.portone.refund(charge.portonePaymentId, charge.amount, reason, providerKey);
+      await this.portone.refund(
+        charge.portonePaymentId,
+        charge.amount,
+        providerReason,
+        providerKey,
+      );
     } catch (error) {
       // Provider result UNKNOWN: never blind-release; persist uncertainty and
       // fail closed so the next attempt must read back provider state first.
@@ -795,7 +812,7 @@ export class OrderChargePaymentService {
       throw error;
     }
     try {
-      await this.completeRefund(chargeRef, claimToken, reason);
+      await this.completeRefund(chargeRef, claimToken, providerReason);
     } catch (error) {
       // Provider POST already started; local persistence failure leaves the
       // outcome uncertain. Never blind-release.
@@ -902,6 +919,7 @@ export class OrderChargePaymentService {
           // Preserve the operation's provider identity across UNKNOWN
           // persistence so every retry POST reuses the first POST's key.
           providerKey: marker?.providerKey ?? providerKey,
+          reason: marker.reason,
           expiresAt: Date.now() + REFUND_CLAIM_MS,
           updatedAt: now,
         },
@@ -933,6 +951,7 @@ export class OrderChargePaymentService {
     owner: string;
     status: ChargeRefundClaimStatus;
     providerKey: string | null;
+    reason: string | null;
     expiresAt: number;
   } | null {
     const marker = charge['refundClaim'] as Record<string, any> | null | undefined;
@@ -946,7 +965,9 @@ export class OrderChargePaymentService {
         ? marker['providerKey']
         : null;
     const expiresAt = typeof marker['expiresAt'] === 'number' ? marker['expiresAt'] : 0;
-    return { token: marker['token'], owner, status, providerKey, expiresAt };
+    // 빈 문자열도 처음 보낸 사유다. 같은 키에는 그대로 다시 보낸다.
+    const reason = typeof marker['reason'] === 'string' ? marker['reason'] : null;
+    return { token: marker['token'], owner, status, providerKey, reason, expiresAt };
   }
 
   private chargeIdFromPaymentId(paymentId: string) {

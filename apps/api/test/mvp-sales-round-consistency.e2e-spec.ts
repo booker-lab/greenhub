@@ -301,6 +301,7 @@ describe('회차 직배송 실제 서비스 정합성', () => {
 
   it('로컬 취소 후 정산 단계에서 중단된 주문도 재시도에서 회차와 함께 수렴한다', async () => {
     const fixture = makeFixture();
+    fixture.records.set('settlements/order-1', { id: 'order-1', status: 'pending' });
     fixture.settlements.cancelSettlement
       .mockRejectedValueOnce(new Error('정산 취소 일시 실패'))
       .mockResolvedValueOnce(undefined);
@@ -330,5 +331,35 @@ describe('회차 직배송 실제 서비스 정합성', () => {
       cancellation: { status: 'COMPLETED' },
     });
     expect(fixture.settlements.cancelSettlement).toHaveBeenCalledTimes(2);
+  });
+
+  it('정산이 없는 주문은 정산 단계에서 중단돼도 완료로 남고 재시도에서 회차가 수렴한다', async () => {
+    const fixture = makeFixture();
+    fixture.settlements.cancelSettlement.mockRejectedValueOnce(new Error('정산 취소 일시 실패'));
+
+    await expect(
+      fixture.roundState.cancel({
+        storeId: 'store-1',
+        roundId: 'round-1',
+        expectedStatus: 'OPEN',
+        reason: '회차 취소',
+      }),
+    ).rejects.toThrow('정산 취소 일시 실패');
+    expect(fixture.read('orders/order-1')).toMatchObject({
+      status: 'CANCELLED',
+      cancellation: { status: 'COMPLETED' },
+    });
+
+    await expect(
+      fixture.roundState.cancel({
+        storeId: 'store-1',
+        roundId: 'round-1',
+        reason: '회차 취소 재시도',
+      }),
+    ).resolves.toMatchObject({ status: 'CANCELLED' });
+    expect(fixture.read('orders/order-1')).toMatchObject({
+      status: 'CANCELLED',
+      cancellation: { status: 'COMPLETED' },
+    });
   });
 });
