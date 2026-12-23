@@ -8,7 +8,10 @@ import {
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { FirestoreService } from '../firestore/firestore.service';
-import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
+import {
+  operationIssueId,
+  OperationIssueWriterService,
+} from '../operations/operation-issue-writer.service';
 import type { PortoneWebhookDto } from './dto/portone-webhook.dto';
 import { OrderChargePaymentService } from './order-charge-payment.service';
 import { PaymentFinalizationService } from './payment-finalization.service';
@@ -22,6 +25,14 @@ import {
   isFinalizationRefundUnfinished,
   RefundInFlightException,
 } from './_lib/refund-ownership';
+import {
+  isStalledRefundingCancellation,
+  ORDER_CANCELLATION_STALLED_TYPE,
+  stalledCancellationAttemptId,
+  stalledCancellationDueAtMs,
+  stalledCancellationIssueKey,
+  stalledCancellationSnapshot,
+} from './_lib/stalled-cancellation';
 
 const REFUNDABLE_STATUSES = ['ACCEPTED', 'RECRUITING', 'CONFIRMED', 'PREPARING'];
 
@@ -445,16 +456,22 @@ export class PaymentsService {
     }
     this.latePaymentCheckInFlight = true;
     try {
-      // 앞의 확인이 실패해도 늦은 결제 확인은 이어서 하고, 실패는 작업 결과로 드러낸다.
-      try {
-        await this.runResumeFinalizationRefunds();
-      } finally {
+      // 어느 단계가 실패해도 나머지 단계는 실행하고, 실패는 작업 결과로 드러낸다.
+      const stages = [
+        () => this.runResumeFinalizationRefunds(),
+        () => this.runResumeCancelledOrderRefunds(),
+        () => this.runReportStalledCancellations(),
+        () => this.runReconcileCancelledOrderPayments(),
+      ];
+      let firstError: { error: unknown } | null = null;
+      for (const stage of stages) {
         try {
-          await this.runResumeCancelledOrderRefunds();
-        } finally {
-          await this.runReconcileCancelledOrderPayments();
+          await stage();
+        } catch (error) {
+          firstError ??= { error };
         }
       }
+      if (firstError) throw firstError.error;
     } finally {
       this.latePaymentCheckInFlight = false;
     }
@@ -533,6 +550,101 @@ export class PaymentsService {
         this.logLatePaymentError('취소 주문 환불 보류', orderId, error);
       }
     });
+  }
+
+  /**
+   * `cancellation.status == 'REFUNDING'`에 멈춘 주문을 찾아 운영 기록(ORDER_CANCELLATION_STALLED)을 남긴다.
+   * 주문·결제·정산 문서는 바꾸지 않고 PortOne에 요청하지 않는다. 같은 시도(토큰 또는 updatedAt)에는 기록이
+   * 하나이고, 이미 기록이 있으면 다시 쓰지 않는다. 그 기록이 50건 자리를 차지해 새 기록이 밀리지 않게
+   * 기존 기록을 거른 뒤 오래 멈춘 것부터 최대 50건만 처리한다.
+   */
+  private async runReportStalledCancellations() {
+    const nowMs = Date.now();
+    const snap = await this.firestore
+      .collection('orders')
+      .where('cancellation.status', '==', 'REFUNDING')
+      .get();
+    if (snap.empty) return;
+
+    const due = snap.docs
+      .map((doc: any) => ({ id: String(doc.id), data: doc.data() as Record<string, any> }))
+      .filter(({ data }) => isStalledRefundingCancellation(data, nowMs))
+      .sort((a, b) => {
+        const left = stalledCancellationDueAtMs(a.data) ?? 0;
+        const right = stalledCancellationDueAtMs(b.data) ?? 0;
+        return left - right || a.id.localeCompare(b.id);
+      });
+    if (due.length === 0) return;
+
+    const fresh: Array<{ id: string; data: Record<string, any>; key: string }> = [];
+    for (const candidate of due) {
+      if (fresh.length >= REFUND_RESUME_BATCH_LIMIT) break;
+      const key = stalledCancellationIssueKey(candidate.id, candidate.data);
+      try {
+        if (await this.operationIssueExists(key)) continue;
+      } catch (error) {
+        // 한 건의 조회 실패가 나머지를 막지 않는다. 이 건은 다음 실행에서 다시 본다.
+        this.logLatePaymentError('멈춘 취소 기록 조회', candidate.id, error);
+        continue;
+      }
+      fresh.push({ ...candidate, key });
+    }
+    if (fresh.length === 0) return;
+
+    await runWithConcurrency(fresh, LATE_PAYMENT_CONCURRENCY, async (candidate) => {
+      try {
+        await this.reportStalledCancellation(candidate.id, candidate.data, candidate.key, nowMs);
+      } catch (error) {
+        this.logLatePaymentError('멈춘 취소 확인', candidate.id, error);
+      }
+    });
+    this.logger.warn(
+      `[LatePaymentScheduler] 멈춘 취소 확인 ${fresh.length}건(대상 ${snap.size}건)`,
+    );
+  }
+
+  private async operationIssueExists(idempotencyKey: string): Promise<boolean> {
+    const issueId = operationIssueId(idempotencyKey);
+    const snap = await this.firestore.doc(`operationIssues/${issueId}`).get();
+    return snap.exists;
+  }
+
+  private async reportStalledCancellation(
+    orderId: string,
+    original: Record<string, any>,
+    idempotencyKey: string,
+    nowMs: number,
+  ): Promise<void> {
+    const paymentSnap = await this.firestore.doc(`payments/${orderId}`).get();
+    const payment = paymentSnap.exists ? (paymentSnap.data() as Record<string, any>) : null;
+    const paymentStatus = typeof payment?.['status'] === 'string' ? payment['status'] : null;
+
+    // 주문은 기록 직전에 마지막으로 다시 읽어, 아직 같은 시도로 멈춰 있을 때만 남긴다.
+    const orderSnap = await this.firestore.doc(`orders/${orderId}`).get();
+    if (!orderSnap.exists) return;
+    const fresh = orderSnap.data() as Record<string, any>;
+    if (!isStalledRefundingCancellation(fresh, nowMs)) return;
+    if (stalledCancellationAttemptId(fresh) !== stalledCancellationAttemptId(original)) return;
+
+    // 호출자 트랜잭션을 넘기지 않는다. 넘기면 작성기가 알림을 보내지 않는다.
+    // title·message는 알림 본문으로 그대로 나가므로 고정 문장만 쓴다. 경로별 방법은 payments.md §8 표에 있다.
+    await this.issueWriter.createOrMergeIssue(
+      {
+        storeId: String(fresh['storeId'] ?? ''),
+        orderId,
+        paymentId: orderId,
+        type: ORDER_CANCELLATION_STALLED_TYPE,
+        idempotencyKey,
+        severity: 'critical',
+        title: '주문 취소가 환불 중에 멈춤',
+        message:
+          '결제된 주문의 취소·환불이 중간에 멈췄습니다. PortOne에서 본 결제와 재배송비의 환불 여부를 먼저 확인하세요. 취소 전 주문은 관리자 주문 목록의 환불로, 배송 완료 주문은 배송 후 환불로 이어서 처리합니다. 본 결제가 이미 환불된 회차 주문은 첫 번째 환불이 실패로 끝나고 한 번 더 실행해야 취소가 끝납니다. 버튼이 없거나 계속 실패하면 기술 담당자에게 알리고, 처리가 끝난 뒤 닫으세요.',
+        latestSnapshot: stalledCancellationSnapshot(fresh, paymentStatus),
+      },
+      undefined,
+      // 같은 시도에 사람이 닫은 기록은 다시 열지 않는다. 새 시도는 키가 달라 새 기록이 된다.
+      { keepClosed: true },
+    );
   }
 
   private async runReconcileCancelledOrderPayments() {

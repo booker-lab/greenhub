@@ -11,6 +11,8 @@ export const OPERATION_ISSUE_RESOLVE_MEMO_MAX_LENGTH = 200;
  *   닫으면 돌려줘야 할 돈이 운영 화면에서 사라지므로 관리자가 환불 여부를 확인한 뒤 닫는다.
  * - SETTLEMENT_RECOVERY_REQUIRED: 이미 지급한 정산의 주문이 환불돼 판매자에게 돌려받을 돈이 있다.
  *   돈을 돌려줄 판매자가 스스로 닫지 못하게, 관리자가 회수를 확인한 뒤 닫는다.
+ * - ORDER_CANCELLATION_STALLED: 취소가 REFUNDING에 멈춰 환불 여부를 사람이 확인해야 한다.
+ *   판매자에게는 관리자가 확인한다는 것만 알리므로 관리자가 확인한 뒤 닫는다.
  */
 export const ADMIN_ONLY_MANUAL_RESOLVE_TYPES: ReadonlySet<OperationIssueType> =
   new Set<OperationIssueType>([
@@ -18,6 +20,7 @@ export const ADMIN_ONLY_MANUAL_RESOLVE_TYPES: ReadonlySet<OperationIssueType> =
     'AUTO_REFUND_FAILED',
     'FINALIZATION_REFUND_FAILED',
     'SETTLEMENT_RECOVERY_REQUIRED',
+    'ORDER_CANCELLATION_STALLED',
   ]);
 
 /**

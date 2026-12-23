@@ -62,6 +62,7 @@ describe('운영 예외 응답 스냅샷', () => {
       providerStatus: 'CANCELLED',
       providerEvent: 'Transaction.Cancelled',
       settlementStatus: 'confirmed',
+      cancellationPath: null,
     };
     expect(detail['latestSnapshot']).toEqual(expected);
     expect(list.items[0]?.['latestSnapshot']).toEqual(expected);

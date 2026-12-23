@@ -29,6 +29,11 @@ export type OperationIssueTransaction = {
   set: (ref: ReturnType<FirestoreService['doc']>, data: Record<string, unknown>) => void;
 };
 
+/** idempotencyKey로 정해지는 운영 기록 문서 ID. 기록 존재 여부를 먼저 볼 때도 같은 값을 쓴다. */
+export function operationIssueId(idempotencyKey: string) {
+  return createHash('sha256').update(idempotencyKey).digest('hex').slice(0, 32);
+}
+
 @Injectable()
 export class OperationIssueWriterService {
   constructor(
@@ -42,7 +47,7 @@ export class OperationIssueWriterService {
     transaction?: OperationIssueTransaction,
     options: CreateOperationIssueOptions = {},
   ): Promise<OperationIssueRecord> {
-    const issueId = this.issueId(input.idempotencyKey);
+    const issueId = operationIssueId(input.idempotencyKey);
     const issueRef = this.firestore.doc(`operationIssues/${issueId}`);
     let result: OperationIssueRecord | null = null;
     let opened = false;
@@ -132,9 +137,5 @@ export class OperationIssueWriterService {
 
   private snapshot(value: unknown): Record<string, unknown> {
     return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
-  }
-
-  private issueId(idempotencyKey: string) {
-    return createHash('sha256').update(idempotencyKey).digest('hex').slice(0, 32);
   }
 }

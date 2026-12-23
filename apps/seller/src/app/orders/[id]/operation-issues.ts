@@ -18,6 +18,8 @@ const ISSUE_TYPES = new Set<OperationIssueType>([
   'PROVIDER_REVERSAL_DETECTED',
   // 지급한 정산의 주문이 환불돼 판매자에게 돌려받을 돈이 있는 critical 기록. 관리자만 닫는다.
   'SETTLEMENT_RECOVERY_REQUIRED',
+  // 취소가 환불 중에 멈춰 관리자가 확인한 뒤 닫는 critical 기록.
+  'ORDER_CANCELLATION_STALLED',
 ]);
 
 export const ISSUE_LABELS: Record<OperationIssueType, string> = {
@@ -30,6 +32,7 @@ export const ISSUE_LABELS: Record<OperationIssueType, string> = {
   DELIVERY_PHOTO_RECONCILIATION_REQUIRED: '배송 사진 확인',
   PROVIDER_REVERSAL_DETECTED: '결제사 취소·분쟁 확인',
   SETTLEMENT_RECOVERY_REQUIRED: '정산 회수 필요',
+  ORDER_CANCELLATION_STALLED: '취소 환불 중단 확인',
 };
 
 export const ISSUE_DESCRIPTIONS: Record<OperationIssueType, string> = {
@@ -46,6 +49,8 @@ export const ISSUE_DESCRIPTIONS: Record<OperationIssueType, string> = {
     '주문을 받은 뒤 PortOne에서 결제가 취소되거나 분쟁이 접수됐습니다. PortOne 콘솔에서 결제를 확인하고, 정산 지급과 배송 진행 여부를 점검하세요.',
   SETTLEMENT_RECOVERY_REQUIRED:
     '이미 판매자에게 지급한 정산의 주문이 환불됐습니다. 지급한 금액을 판매자에게서 돌려받아야 하며, 관리자가 회수를 확인한 뒤 닫습니다.',
+  ORDER_CANCELLATION_STALLED:
+    '결제된 주문의 취소·환불이 중간에 멈췄습니다. PortOne에서 본 결제와 재배송비의 환불 여부를 먼저 확인하세요. 취소 전 주문은 관리자 주문 목록의 환불로, 배송 완료 주문은 배송 후 환불로 이어서 처리합니다. 본 결제가 이미 환불된 회차 주문은 첫 번째 환불이 실패로 끝나고 한 번 더 실행해야 취소가 끝납니다. 버튼이 없거나 계속 실패하면 기술 담당자에게 알리고, 처리가 끝난 뒤 닫으세요.',
 };
 /**
  * 판매자에게 보여 줄 문장. 이 기록들은 관리자만 닫고(명세 #510) 판매자는 결제사 콘솔에 들어갈 수 없으므로,
@@ -56,6 +61,8 @@ const SELLER_ISSUE_DESCRIPTIONS: Partial<Record<OperationIssueType, string>> = {
     '결제를 확정하는 중에 환불이 됐는지 확인하지 못했습니다. 결제사 확인이 필요해 관리자가 확인한 뒤 닫습니다.',
   PROVIDER_REVERSAL_DETECTED:
     '주문을 받은 뒤 결제사에서 결제가 취소되거나 분쟁이 접수됐습니다. 관리자가 결제사에서 확인한 뒤 닫으며, 그때까지 이 주문의 정산은 보류됩니다.',
+  ORDER_CANCELLATION_STALLED:
+    '결제된 주문의 취소가 중간에 멈췄습니다. 관리자가 확인한 뒤 닫습니다.',
 };
 
 /** 로그인한 역할에 맞는 기록 설명. 관리자는 결제사 확인 안내를, 그 밖의 역할은 판매자 문장을 본다. */
@@ -79,6 +86,7 @@ const SAFE_SNAPSHOT_FIELDS = [
   'providerStatus',
   'providerEvent',
   'settlementStatus',
+  'cancellationPath',
 ] as const;
 
 export interface OperationStateSnapshot {
@@ -92,6 +100,7 @@ export interface OperationSnapshot extends OperationStateSnapshot {
   providerStatus: string | null;
   providerEvent: string | null;
   settlementStatus: string | null;
+  cancellationPath: string | null;
 }
 
 export interface OrderOperationAction {

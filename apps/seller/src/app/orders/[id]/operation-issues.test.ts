@@ -228,6 +228,43 @@ describe('가게 전체 운영 기록 목록', () => {
     if (reversal) expect(getAllowedOperationAction(reversal)).toBeNull();
   });
 
+  it('취소가 환불 중에 멈춘 기록을 읽어 이름·설명을 붙이고 경로만 보존한다', () => {
+    const issues = readStoreOperationIssueList(
+      {
+        items: [
+          {
+            ...baseIssue,
+            id: 'stalled',
+            type: 'ORDER_CANCELLATION_STALLED',
+            severity: 'critical',
+            latestSnapshot: {
+              orderStatus: 'ACCEPTED',
+              paymentStatus: 'PAID',
+              cancellationPath: 'round_cancel',
+              failureStage: 'cancellation_stalled',
+              token: 'secret-token',
+              memo: '비밀 메모',
+            },
+          },
+        ],
+      },
+      'store-1',
+    );
+
+    expect(issues.map((issue) => issue.type)).toEqual(['ORDER_CANCELLATION_STALLED']);
+    expect(ISSUE_LABELS.ORDER_CANCELLATION_STALLED).toBe('취소 환불 중단 확인');
+    expect(ISSUE_DESCRIPTIONS.ORDER_CANCELLATION_STALLED).toContain('PortOne');
+    expect(issues[0]?.latestSnapshot).toMatchObject({
+      orderStatus: 'ACCEPTED',
+      paymentStatus: 'PAID',
+      cancellationPath: 'round_cancel',
+      failureStage: 'cancellation_stalled',
+    });
+    expect(issues[0]?.latestSnapshot).not.toHaveProperty('token');
+    expect(issues[0]?.latestSnapshot).not.toHaveProperty('memo');
+    if (issues[0]) expect(getAllowedOperationAction(issues[0])).toBeNull();
+  });
+
   it('응답 모양이 다르면 빈 목록으로 위장하지 않는다', () => {
     expect(() => readStoreOperationIssueList({ issues: [] }, 'store-1')).toThrow();
   });
@@ -235,13 +272,20 @@ describe('가게 전체 운영 기록 목록', () => {
 
 describe('describeIssue', () => {
   it('관리자만 닫는 결제사 확인 기록은 판매자에게 콘솔 안내 대신 누가 처리하는지 알린다', () => {
-    for (const type of ['FINALIZATION_REFUND_FAILED', 'PROVIDER_REVERSAL_DETECTED'] as const) {
+    for (const type of [
+      'FINALIZATION_REFUND_FAILED',
+      'PROVIDER_REVERSAL_DETECTED',
+      'ORDER_CANCELLATION_STALLED',
+    ] as const) {
       const seller = describeIssue(type, 'seller');
       expect(seller).not.toContain('PortOne');
       expect(seller).toContain('관리자가');
       expect(describeIssue(type, null)).toBe(seller);
     }
     expect(describeIssue('PROVIDER_REVERSAL_DETECTED', 'seller')).toContain('정산은 보류');
+    expect(describeIssue('ORDER_CANCELLATION_STALLED', 'admin')).toBe(
+      ISSUE_DESCRIPTIONS.ORDER_CANCELLATION_STALLED,
+    );
   });
 
   it('관리자는 결제사 확인 안내를 그대로 본다', () => {
