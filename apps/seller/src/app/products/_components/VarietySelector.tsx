@@ -2,6 +2,7 @@
 
 import { Select } from '@greenhub/ui/components/select';
 import { useEffect, useState } from 'react';
+import { FIELD_INPUT, HINT } from '@/components/form-parts';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 
 interface Variety {
@@ -44,14 +45,7 @@ export default function VarietySelector({
   }, [category, token]);
 
   if (varieties.length === 0) {
-    return (
-      <p
-        className="m-0 p-0 text-base font-normal"
-        style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-      >
-        등록된 품종이 없습니다
-      </p>
-    );
+    return <p className={HINT}>등록된 품종이 없습니다</p>;
   }
 
   const groups = varieties.reduce<Record<string, Variety[]>>((acc, v) => {
@@ -77,7 +71,7 @@ export default function VarietySelector({
       }}
       clearable
       size="md"
-      className="rounded-xl"
+      className={FIELD_INPUT}
       maxDropdownHeight={240}
     />
   );

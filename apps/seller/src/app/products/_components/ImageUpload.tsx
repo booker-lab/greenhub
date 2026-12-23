@@ -1,9 +1,11 @@
 'use client';
 
 import { Loader } from '@greenhub/ui/components/loader';
+import { Plus, X } from 'lucide-react';
 import Image from 'next/image';
 import { useRef, useState } from 'react';
 import { useFirebaseReady } from '@/app/providers';
+import { WorkCard } from '@/components/WorkCard';
 import {
   ImageReencodeError,
   imageFileRejection,
@@ -12,8 +14,8 @@ import {
   reencodeImageToJpeg,
 } from './image-reencode';
 
-// ① 외형 유지(UI 교체 P2b): Mantine Paper(흰 바탕·모서리 16·그림자 xs·안쪽 16)·Text(p, 여백 0)·Group(간격 10) 값.
-const TEXT = 'm-0 p-0 text-base font-normal';
+const ADD_BUTTON =
+  'flex cursor-pointer appearance-none flex-col items-center justify-center gap-1 rounded-[14px] border-2 border-dashed border-input bg-transparent text-sm font-bold text-foreground outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed';
 
 interface ImageUploadProps {
   storeId: string;
@@ -80,116 +82,54 @@ export default function ImageUpload({ storeId, images, onChange, onError }: Imag
   }
 
   return (
-    <div className="block rounded-card bg-card p-4">
-      <p
-        className={`${TEXT} mb-2.5`}
-        style={{
-          fontSize: 'var(--font-size-sm)',
-          fontWeight: 'var(--fw-bold)',
-          color: 'var(--color-text-secondary)',
-        }}
-      >
-        사진{' '}
-        <span className={TEXT} style={{ color: 'var(--color-text-secondary)' }}>
+    <WorkCard
+      title="사진"
+      aside={
+        <span className="text-sm text-muted-foreground tabular-nums">
           ({images.length}/5 · 첫 번째가 대표 사진)
         </span>
-      </p>
-      <div
-        className="flex flex-row flex-wrap items-center justify-start gap-2.5"
-        style={{ overflowX: 'auto', paddingBottom: 4, flexWrap: 'nowrap' }}
-      >
+      }
+    >
+      {/* 대표 사진 한 장을 크게, 나머지는 세 칸씩 둔다. */}
+      <div className="mt-3 grid grid-cols-3 gap-2">
         {images.map((url, idx) => (
           <div
             key={url}
-            style={{
-              position: 'relative',
-              flexShrink: 0,
-              width: 80,
-              height: 80,
-              borderRadius: 12,
-              overflow: 'hidden',
-              backgroundColor: 'var(--color-surface-muted)',
-            }}
+            className={`relative overflow-hidden rounded-[14px] bg-(--color-surface-muted) ${idx === 0 ? 'col-span-3 aspect-[4/3]' : 'aspect-square'}`}
           >
-            <Image fill src={url} alt="" sizes="80px" style={{ objectFit: 'cover' }} />
+            <Image
+              fill
+              src={url}
+              alt=""
+              sizes={
+                idx === 0 ? '(min-width: 1024px) 540px, 100vw' : '(min-width: 1024px) 180px, 33vw'
+              }
+              className="object-cover"
+            />
             {idx === 0 ? (
-              <div
-                style={{
-                  position: 'absolute',
-                  bottom: 4,
-                  left: 4,
-                  backgroundColor: 'var(--primary)',
-                  color: 'white',
-                  fontSize: 'var(--font-size-xs)',
-                  fontWeight: 700,
-                  padding: '2px 6px',
-                  borderRadius: 4,
-                }}
-              >
+              <span className="absolute bottom-3 left-3 rounded-[9px] bg-(--todo) px-2.5 py-1 text-xs font-bold text-(--todo-on)">
                 대표
-              </div>
+              </span>
             ) : (
               <button
                 type="button"
                 onClick={() => setAsMain(idx)}
-                style={{
-                  position: 'absolute',
-                  bottom: 4,
-                  left: 4,
-                  backgroundColor: 'rgba(0,0,0,0.55)',
-                  color: 'white',
-                  fontSize: 'var(--font-size-xs)',
-                  fontWeight: 700,
-                  padding: '2px 6px',
-                  borderRadius: 4,
-                  border: 'none',
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                }}
+                className="absolute bottom-0 left-0 flex h-11 cursor-pointer appearance-none items-end border-0 bg-transparent p-1.5 text-white outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
               >
-                대표 설정
+                <span className="rounded-[9px] bg-black/65 px-2 py-1 text-xs font-bold whitespace-nowrap">
+                  대표 설정
+                </span>
               </button>
             )}
-            <div
-              style={{
-                position: 'absolute',
-                top: 4,
-                left: 4,
-                backgroundColor: 'rgba(0,0,0,0.5)',
-                color: 'white',
-                fontSize: 'var(--font-size-xs)',
-                fontWeight: 700,
-                width: 16,
-                height: 16,
-                borderRadius: '50%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              {idx + 1}
-            </div>
             <button
               type="button"
               onClick={() => remove(idx)}
-              style={{
-                position: 'absolute',
-                top: 2,
-                right: 2,
-                width: 20,
-                height: 20,
-                backgroundColor: 'rgba(0,0,0,0.6)',
-                color: 'white',
-                borderRadius: '50%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: 'var(--font-size-xs)',
-                border: 'none',
-                cursor: 'pointer',
-              }}
+              aria-label={`${idx + 1}번째 사진 삭제`}
+              className="absolute top-0 right-0 flex size-11 cursor-pointer appearance-none items-start justify-end border-0 bg-transparent p-1.5 text-white outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
             >
-              ✕
+              <span className="flex size-7 items-center justify-center rounded-full bg-black/65">
+                <X className="size-4" aria-hidden />
+              </span>
             </button>
           </div>
         ))}
@@ -198,39 +138,13 @@ export default function ImageUpload({ storeId, images, onChange, onError }: Imag
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={uploading}
-            style={{
-              flexShrink: 0,
-              width: 80,
-              height: 80,
-              borderRadius: 12,
-              border: '2px dashed var(--color-border)',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 4,
-              fontSize: 'var(--font-size-xs)',
-              color: 'var(--color-text-secondary)',
-              backgroundColor: 'transparent',
-              cursor: uploading ? 'not-allowed' : 'pointer',
-            }}
+            className={`${ADD_BUTTON} ${images.length === 0 ? 'col-span-3 h-40' : 'aspect-square'}`}
           >
             {uploading ? (
               <Loader size="xs" />
             ) : (
               <>
-                <svg
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  aria-hidden="true"
-                  focusable="false"
-                >
-                  <path d="M12 5v14M5 12h14" />
-                </svg>
+                <Plus className="size-6" aria-hidden />
                 <span>사진 추가</span>
               </>
             )}
@@ -248,6 +162,6 @@ export default function ImageUpload({ storeId, images, onChange, onError }: Imag
           e.target.value = '';
         }}
       />
-    </div>
+    </WorkCard>
   );
 }

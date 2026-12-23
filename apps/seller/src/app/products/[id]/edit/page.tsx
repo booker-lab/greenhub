@@ -4,15 +4,18 @@ import { apiPathSegment, readRouteParam } from '@greenhub/shared';
 import { useParams, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useEffect, useState } from 'react';
-import { LoadingState } from '@/components/StateViews';
+import { Button } from '@/components/Button';
+import { PageHeader } from '@/components/PageHeader';
+import { PageShell } from '@/components/PageShell';
+import { EmptyState, LoadingState } from '@/components/StateViews';
 import { getApiBaseUrl } from '@/lib/api-base-url';
-import type { ProductFormData } from '../../_components/ProductForm';
-import ProductForm from '../../_components/ProductForm';
-import { selectionFromProduct } from '../../_components/TouchSelector';
-import { pickCriteriaFromProduct } from '../../_components/pickCriteria';
-import { extrasFromProduct } from '../../_components/productExtras';
 import { marketRefFormFromProduct } from '@/lib/market-price';
 import { useTokenRef } from '@/lib/use-token-ref';
+import type { ProductFormData } from '../../_components/ProductForm';
+import ProductForm from '../../_components/ProductForm';
+import { pickCriteriaFromProduct } from '../../_components/pickCriteria';
+import { extrasFromProduct } from '../../_components/productExtras';
+import { selectionFromProduct } from '../../_components/TouchSelector';
 
 // Firestore Timestamp | ISO string → YYYY-MM-DD
 function toISODate(value: unknown): Date | null {
@@ -101,37 +104,17 @@ export default function EditProductPage() {
 
   if (notFound || !productId) {
     return (
-      // ① 외형 유지(UI 교체 P2b): Mantine Text(p, 여백 0)·UnstyledButton 값.
-      <div
-        style={{
-          minHeight: '100vh',
-          backgroundColor: 'var(--frame)',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 12,
-        }}
-      >
-        <p
-          className="m-0 p-0 text-base font-normal"
-          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-        >
-          상품을 찾을 수 없습니다
-        </p>
-        <button
-          type="button"
-          onClick={() => router.back()}
-          className="cursor-pointer appearance-none border-0 bg-transparent p-0 text-start text-base text-inherit no-underline [-webkit-tap-highlight-color:transparent] [touch-action:manipulation]"
-          style={{
-            color: 'var(--color-primary-dark)',
-            textDecoration: 'underline',
-            fontSize: 'var(--font-size-sm)',
-          }}
-        >
-          돌아가기
-        </button>
-      </div>
+      <PageShell>
+        <PageHeader title="상품 수정" onBack={() => router.back()} containerSize="lg" />
+        <EmptyState
+          text="상품을 찾을 수 없습니다"
+          action={
+            <Button variant="light" className="h-12 rounded-[14px]" onClick={() => router.back()}>
+              돌아가기
+            </Button>
+          }
+        />
+      </PageShell>
     );
   }
 

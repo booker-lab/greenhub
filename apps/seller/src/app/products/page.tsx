@@ -1,18 +1,19 @@
 'use client';
 
 import type { Product } from '@greenhub/shared';
-import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
 import { Switch } from '@greenhub/ui/components/switch';
-import { RefreshCcw } from 'lucide-react';
+import { ImageOff, Package, Plus } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import { useState } from 'react';
 import { ConfirmModal } from '@/components/ConfirmModal';
+import { ERROR_TEXT } from '@/components/form-parts';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
-import { SegmentedTabs } from '@/components/SegmentedTabs';
-import { EmptyState, LoadingState } from '@/components/StateViews';
+import { PillTabs } from '@/components/PillTabs';
+import { EmptyState, ErrorState, LoadingState } from '@/components/StateViews';
+import { StatusChip } from '@/components/StatusChip';
 import { useStoreProducts } from '@/hooks/useStoreProducts';
 import {
   resolveStoreProductsFilteredView,
@@ -23,9 +24,6 @@ import { Button, ButtonLink } from '../../components/Button';
 import { resolveProductDeleteFailure } from './_deleteResult';
 
 type ProductFilter = 'all' | 'active' | 'inactive';
-
-// ① 외형 유지(UI 교체 P2b): Mantine Text(p, 여백 0)·Paper(흰 바탕·모서리 16·안쪽 16; 그림자는 ② D2로 걷음) 값.
-const TEXT = 'm-0 p-0 text-base';
 
 const CATEGORY_LABEL: Record<string, string> = {
   cut_flower: '절화',
@@ -65,123 +63,96 @@ export default function ProductsPage() {
     <PageShell>
       <PageHeader
         title="상품 관리"
+        containerSize="lg"
         right={
-          <ButtonLink render={<Link href="/products/new" />} size="xs">
+          <ButtonLink
+            render={<Link href="/products/new" />}
+            className="h-11 rounded-[14px] px-3.5 text-base"
+          >
             + 등록
           </ButtonLink>
         }
       />
 
-      {/* 필터 탭 */}
-      {/* 선택 표시는 검정 3px 밑줄·굵은 글자다(초록을 칠하지 않는다, design-direction §3.2·§5). 건수는 글자로 붙이고 0은 회색이다. */}
-      <SegmentedTabs<ProductFilter>
-        tabs={[
-          { key: 'all', label: tabLabel('전체'), count: tabCount(products.length) },
-          { key: 'active', label: tabLabel('판매 중'), count: tabCount(activeCount) },
-          { key: 'inactive', label: tabLabel('비활성'), count: tabCount(inactiveCount) },
-        ]}
-        value={filter}
-        onChange={setFilter}
-        variant="underline"
-        ariaLabel="상품 상태"
-      />
+      <div className="mx-auto flex max-w-[1140px] flex-col gap-3 px-3.5 pt-1 pb-6">
+        <PillTabs<ProductFilter>
+          tabs={[
+            { key: 'all', label: tabLabel('전체'), count: tabCount(products.length) },
+            { key: 'active', label: tabLabel('판매 중'), count: tabCount(activeCount) },
+            { key: 'inactive', label: tabLabel('비활성'), count: tabCount(inactiveCount) },
+          ]}
+          value={filter}
+          onChange={setFilter}
+          ariaLabel="상품 상태"
+        />
 
-      {/* 상품 목록 — error/empty/filter-empty 분리. 첫 조회 실패는 empty로 collapse하지 않는다. */}
-      <div className="mx-auto max-w-[720px] px-3.5 py-4">
-        <div className="flex flex-col gap-3">
-          {!storeId && sessionStatus === 'loading' && <LoadingState />}
+        {/* 상품 목록 — error/empty/filter-empty 분리. 첫 조회 실패는 empty로 collapse하지 않는다. */}
+        {!storeId && sessionStatus === 'loading' && <LoadingState />}
 
-          {!storeId && sessionStatus !== 'loading' && (
-            <Alert variant="destructive" role="alert">
-              <AlertTitle>가게 정보를 확인할 수 없습니다</AlertTitle>
-              <AlertDescription>
+        {!storeId && sessionStatus !== 'loading' && (
+          <ErrorState
+            text={
+              <>
+                <strong className="block font-bold">가게 정보를 확인할 수 없습니다</strong>
                 로그인한 판매자 계정의 가게 정보를 확인한 뒤 다시 시도해 주세요.
-              </AlertDescription>
-            </Alert>
-          )}
+              </>
+            }
+          />
+        )}
 
-          {!!storeId && listView === 'loading' && <LoadingState />}
+        {!!storeId && listView === 'loading' && <LoadingState />}
 
-          {!!storeId && listView === 'error' && (
-            <Alert variant="destructive" role="alert">
-              <AlertTitle>상품을 불러오지 못했습니다</AlertTitle>
-              <AlertDescription>
-                <div className="flex flex-col gap-2.5">
-                  <p className={TEXT} style={{ fontSize: 'var(--font-size-sm)' }}>
-                    {error}
-                  </p>
-                  <Button size="xs" variant="light-destructive" onClick={retry}>
-                    <RefreshCcw className="size-3.5" data-icon="inline-start" />
-                    다시 조회
-                  </Button>
-                </div>
-              </AlertDescription>
-            </Alert>
-          )}
+        {!!storeId && listView === 'error' && (
+          <ErrorState
+            text={
+              <>
+                <strong className="block font-bold">상품을 불러오지 못했습니다</strong>
+                {error}
+              </>
+            }
+            onRetry={retry}
+            retryLabel="다시 조회"
+          />
+        )}
 
-          {!!storeId && isStale && (
-            <Alert variant="warning" role="alert">
-              <AlertTitle>최신 상품 정보를 확인하지 못했습니다</AlertTitle>
-              <AlertDescription>
-                <div className="flex flex-col gap-2.5">
-                  <p className={TEXT} style={{ fontSize: 'var(--font-size-sm)' }}>
-                    지난번에 불러온 목록을 보여 드려요. 실제 상태와 다를 수 있으니 바꾸기 전에 다시
-                    조회해 주세요.
-                  </p>
-                  {/* ② "이전 목록" 재조회는 노란 면 대신 중립 외곽선(2026-11-01 결정: 노랑은 마감에만). */}
-                  <Button size="xs" variant="outline-gray" onClick={retry}>
-                    <RefreshCcw className="size-3.5" data-icon="inline-start" />
-                    다시 조회
-                  </Button>
-                </div>
-              </AlertDescription>
-            </Alert>
-          )}
+        {!!storeId && isStale && (
+          <ErrorState
+            text={
+              <>
+                <strong className="block font-bold">최신 상품 정보를 확인하지 못했습니다</strong>
+                지난번에 불러온 목록을 보여 드려요. 실제 상태와 다를 수 있으니 바꾸기 전에 다시
+                조회해 주세요.
+              </>
+            }
+            onRetry={retry}
+            retryLabel="다시 조회"
+          />
+        )}
 
-          {!!storeId && listView === 'empty' && (
-            <EmptyState
-              icon={
-                <svg
-                  width="48"
-                  height="48"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  aria-hidden="true"
-                  focusable="false"
-                >
-                  <rect x="2" y="7" width="20" height="14" rx="2" />
-                  <path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2" />
-                </svg>
-              }
-              text="등록된 상품이 없습니다"
-              action={
-                <Link
-                  href="/products/new"
-                  className="m-0 mt-2.5 p-0 text-base no-underline"
-                  style={{
-                    color: 'var(--color-primary-dark)',
-                    fontWeight: 'var(--fw-bold)',
-                    fontSize: 'var(--font-size-md)',
-                  }}
-                >
-                  상품 등록하기 →
-                </Link>
-              }
-            />
-          )}
+        {!!storeId && listView === 'empty' && (
+          <EmptyState
+            icon={<Package size={48} strokeWidth={1.5} />}
+            text="등록된 상품이 없습니다"
+            action={
+              <ButtonLink render={<Link href="/products/new" />} className="h-12 rounded-[14px]">
+                <Plus className="size-4" data-icon="inline-start" />
+                상품 등록하기
+              </ButtonLink>
+            }
+          />
+        )}
 
-          {!!storeId && listView === 'filter-empty' && (
-            <EmptyState text="조건에 맞는 상품이 없습니다" />
-          )}
+        {!!storeId && listView === 'filter-empty' && (
+          <EmptyState text="조건에 맞는 상품이 없습니다" />
+        )}
 
-          {!!storeId &&
-            (listView === 'list' || listView === 'stale') &&
-            filtered.map((product) => (
+        {!!storeId && (listView === 'list' || listView === 'stale') && (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {filtered.map((product) => (
               <ProductCard key={product.id} product={product} storeId={storeId} />
             ))}
-        </div>
+          </div>
+        )}
       </div>
     </PageShell>
   );
@@ -235,115 +206,70 @@ function ProductCard({ product, storeId }: { product: Product; storeId: string |
     }
   }
 
-  return (
-    <div className="block rounded-card bg-card p-4">
-      <div className="flex flex-row flex-wrap items-start justify-start gap-3">
-        {/* 이미지 */}
-        <div
-          style={{
-            width: 64,
-            height: 64,
-            borderRadius: 12,
-            backgroundColor: 'var(--color-surface-muted)',
-            flexShrink: 0,
-            overflow: 'hidden',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            position: 'relative',
-          }}
-        >
-          {product.images[0] ? (
-            <Image
-              fill
-              src={product.images[0]}
-              alt={product.name}
-              sizes="64px"
-              style={{ objectFit: 'cover' }}
-            />
-          ) : (
-            <div style={{ color: 'var(--color-text-secondary)' }}>
-              <svg
-                width="24"
-                height="24"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                aria-hidden="true"
-                focusable="false"
-              >
-                <rect x="3" y="3" width="18" height="18" rx="2" />
-                <circle cx="8.5" cy="8.5" r="1.5" />
-                <path d="m21 15-5-5L5 21" />
-              </svg>
-            </div>
-          )}
-        </div>
+  const editHref = `/products/${product.id}/edit`;
 
-        {/* 정보 */}
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div className="flex flex-row flex-nowrap items-center justify-between gap-2.5">
-            <p
-              className={`${TEXT} overflow-hidden text-ellipsis whitespace-nowrap`}
-              style={{ fontWeight: 'var(--fw-bold)', fontSize: 'var(--font-size-sm)' }}
-            >
-              {product.name}
-            </p>
-            {/* 스위치(38×20) 둘레를 눌러도 켜고 끈다: 누르는 영역만 44px로 잡고 줄 높이는 그대로 둔다(-my). */}
-            {/* biome-ignore lint/a11y/noLabelWithoutControl: Base UI Switch가 감싼 label 안에 숨은 checkbox를 그린다. 이름은 Switch의 aria-label이다. */}
-            <label className="-my-3 inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-end">
-              <Switch
-                checked={product.isActive}
-                onCheckedChange={() => void handleToggleActive()}
-                disabled={toggling}
-                aria-label={
-                  product.isActive ? '판매 중 — 클릭하여 비활성' : '비활성 — 클릭하여 판매 중으로'
-                }
-              />
-            </label>
+  return (
+    <div className="flex flex-col overflow-hidden rounded-card bg-card">
+      {/* 사진. 팔지 않는 상품은 흐리게 하고, 글자 칩으로도 알린다. */}
+      <div className="relative aspect-[16/10] w-full bg-(--color-surface-muted) sm:aspect-[4/3]">
+        {product.images[0] ? (
+          <Image
+            fill
+            src={product.images[0]}
+            alt={product.name}
+            sizes="(min-width: 1280px) 260px, (min-width: 1024px) 250px, (min-width: 640px) 50vw, 100vw"
+            className={`object-cover ${product.isActive ? '' : 'opacity-45 grayscale'}`}
+          />
+        ) : (
+          <div className="flex h-full flex-col items-center justify-center gap-1.5 text-sm text-muted-foreground">
+            <ImageOff className="size-7" strokeWidth={1.5} aria-hidden />
+            사진 없음
           </div>
-          <p
-            className={`${TEXT} mt-0.5`}
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
+        )}
+        <span className="absolute top-3 left-3">
+          <StatusChip tone={product.isActive ? 'go' : 'done'}>
+            {product.isActive ? '판매 중' : '비활성'}
+          </StatusChip>
+        </span>
+      </div>
+
+      <div className="flex flex-1 flex-col px-[18px] pt-3 pb-2">
+        <p className="m-0 text-[17px] leading-[1.4] font-bold break-keep [overflow-wrap:anywhere]">
+          {product.name}
+        </p>
+        <p className="m-0 mt-0.5 text-sm text-muted-foreground">
+          {CATEGORY_LABEL[product.category]}
+          {product.saleType === 'group' && ' · 공동구매'}
+        </p>
+        <p className="m-0 mt-1 text-xl font-extrabold tracking-[-0.02em] tabular-nums">
+          {product.price.toLocaleString()}원
+        </p>
+        {error && <p className={`${ERROR_TEXT} mt-1`}>{error}</p>}
+        {inUse && product.isActive && (
+          <Button
+            variant="light"
+            className="mt-2 h-11 w-full rounded-[14px]"
+            onClick={handleToggleActive}
+            disabled={toggling}
+            aria-busy={toggling}
           >
-            {CATEGORY_LABEL[product.category]} · {product.price.toLocaleString()}원
-            {product.saleType === 'group' && ' · 공동구매'}
-          </p>
-          {error && (
-            <p
-              className={`${TEXT} mt-1`}
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-danger)' }}
-            >
-              {error}
-            </p>
-          )}
-          {/* 수정과 삭제를 잘못 누르지 않게 누르는 영역 44px, 간격 16px로 둔다. */}
-          <div className="mt-1 flex flex-row flex-wrap items-center justify-start gap-4">
+            판매 중지
+          </Button>
+        )}
+
+        {/* 수정과 삭제를 잘못 누르지 않게 누르는 영역 44px, 간격 16px로 둔다. */}
+        <div className="mt-auto flex items-center justify-between gap-2 pt-1">
+          <div className="-ml-3 flex items-center gap-4">
             <ButtonLink
-              render={<Link href={`/products/${product.id}/edit`} />}
-              size="xs"
+              render={<Link href={editHref} />}
               variant="ghost"
-              className="h-11 min-w-11"
+              className="h-11 min-w-11 rounded-[14px] px-3 text-(--color-primary-dark)"
             >
               수정
             </ButtonLink>
-            {inUse && product.isActive && (
-              <Button
-                size="xs"
-                variant="light"
-                className="h-11 min-w-11"
-                onClick={handleToggleActive}
-                disabled={toggling}
-                aria-busy={toggling}
-              >
-                판매 중지
-              </Button>
-            )}
             <Button
-              size="xs"
               variant="subtle-destructive"
-              className="h-11 min-w-11"
+              className="h-11 min-w-11 rounded-[14px] px-3"
               onClick={() => setConfirmOpen(true)}
               disabled={deleting}
               aria-busy={deleting}
@@ -351,6 +277,18 @@ function ProductCard({ product, storeId }: { product: Product; storeId: string |
               삭제
             </Button>
           </div>
+          {/* 스위치(38×20) 둘레를 눌러도 켜고 끈다: 누르는 영역만 44px로 잡는다. */}
+          {/* biome-ignore lint/a11y/noLabelWithoutControl: Base UI Switch가 감싼 label 안에 숨은 checkbox를 그린다. 이름은 Switch의 aria-label이다. */}
+          <label className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-end">
+            <Switch
+              checked={product.isActive}
+              onCheckedChange={() => void handleToggleActive()}
+              disabled={toggling}
+              aria-label={
+                product.isActive ? '판매 중 — 클릭하여 비활성' : '비활성 — 클릭하여 판매 중으로'
+              }
+            />
+          </label>
         </div>
       </div>
 
