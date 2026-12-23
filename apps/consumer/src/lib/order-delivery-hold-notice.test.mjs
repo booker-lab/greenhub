@@ -21,8 +21,13 @@ async function loadModule() {
   return loaded.exports;
 }
 
-const { deliveryHoldNotice, nextDeliveryLabel, REDELIVERY_FREE_LINE, REDELIVERY_UNPAID_NOTICE } =
-  await loadModule();
+const {
+  CANCELLATION_IN_PROGRESS_STATUSES,
+  deliveryHoldNotice,
+  nextDeliveryLabel,
+  REDELIVERY_FREE_LINE,
+  REDELIVERY_UNPAID_NOTICE,
+} = await loadModule();
 
 test('기상 보류는 재배송비 없음과 함께 미뤘다고 안내한다', () => {
   assert.deepEqual(
@@ -191,19 +196,61 @@ test('재배송비를 냈거나 재배송비가 없으면 다음 배송 그대�
   );
 });
 
-test('결제할 수 없는 상태에는 결제하면이라고 쓰지 않는다', () => {
+test('재배송비를 내지 않았고 지금 결제할 수도 없으면 다음 배송 줄을 숨긴다', () => {
   // 고객센터 확인이 필요한 결제
   for (const status of ['MISSING', 'FAILED', 'REFUNDED', 'MISMATCHED']) {
     assert.equal(
       nextDeliveryLabel(redeliveryPayment(status, { requiresRecovery: true })),
-      '다음 배송',
+      null,
       status,
     );
   }
-  // 주문 취소가 진행 중이라 서버가 결제를 막은 상태
+  // 주문 취소가 진행 중이라 서버가 결제를 막은 상태. 취소 값을 읽지 못해도 결제 상태만으로 숨긴다.
   for (const status of ['MISSING', 'PENDING']) {
-    assert.equal(nextDeliveryLabel(redeliveryPayment(status)), '다음 배송', status);
+    assert.equal(nextDeliveryLabel(redeliveryPayment(status)), null, status);
   }
+});
+
+test('주문 취소가 진행 중이면 재배송비와 상관없이 다음 배송 줄을 숨긴다', () => {
+  const payments = [
+    redeliveryPayment('NOT_REQUIRED', { required: false }),
+    redeliveryPayment('PAID', { paid: true }),
+    redeliveryPayment('MISSING', { canPay: true }),
+    redeliveryPayment('PENDING'),
+  ];
+  for (const cancellationStatus of [
+    'REFUNDING',
+    'LOCAL_PENDING',
+    'LOCAL_FAILED',
+    'REFUND_FAILED',
+  ]) {
+    for (const payment of payments) {
+      assert.equal(
+        nextDeliveryLabel(payment, cancellationStatus),
+        null,
+        `${cancellationStatus}/${payment.status}`,
+      );
+    }
+  }
+  // 취소 기록이 없거나 진행 중이 아닌 값이면 재배송비 상태만 본다.
+  for (const cancellationStatus of [undefined, null, 'COMPLETED', 'UNKNOWN']) {
+    assert.equal(
+      nextDeliveryLabel(redeliveryPayment('PAID', { paid: true }), cancellationStatus),
+      '다음 배송',
+      String(cancellationStatus),
+    );
+  }
+});
+
+test('취소가 진행 중인 상태 목록은 API와 같다', async () => {
+  const apiSource = await readFile(
+    new URL('../../../api/src/orders/order-cancellation-state.ts', import.meta.url),
+    'utf8',
+  );
+  const block = /CANCELLATION_IN_PROGRESS_STATUSES = \[([^\]]*)\]/.exec(apiSource);
+  assert.ok(block);
+  const apiStatuses = [...block[1].matchAll(/'([A-Z_]+)'/g)].map((match) => match[1]);
+  assert.deepEqual([...CANCELLATION_IN_PROGRESS_STATUSES].sort(), apiStatuses.sort());
 });
 
 test('주문 상세 보류 안내는 이 라벨로 다음 배송 줄을 쓴다', async () => {
@@ -213,6 +260,11 @@ test('주문 상세 보류 안내는 이 라벨로 다음 배송 줄을 쓴다',
   );
   assert.match(
     detailSource,
-    /\{nextDeliveryLabel\(detail\.redeliveryPayment\)\}:\{' '\}\s*\{formatDateTime\(detail\.deliveryHold\.nextDeliveryAt\)\}/,
+    /const nextDeliveryLine = nextDeliveryLabel\(\s*detail\.redeliveryPayment,\s*detail\.cancellationStatus,?\s*\);/,
+  );
+  // 라벨이 null이면 날짜까지 줄 전체를 그리지 않는다.
+  assert.match(
+    detailSource,
+    /\{nextDeliveryLine && detail\.deliveryHold\.nextDeliveryAt && \(\s*<p className="m-0 text-sm">\s*\{nextDeliveryLine\}: \{formatDateTime\(detail\.deliveryHold\.nextDeliveryAt\)\}/,
   );
 });
