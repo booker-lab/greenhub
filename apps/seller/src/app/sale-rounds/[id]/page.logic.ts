@@ -12,6 +12,13 @@ export interface RoundPageData {
 
 export type RoundAction = 'schedule' | 'close' | 'complete';
 
+/** 회차 완료 확인창 문구. 회차 상세와 오늘 화면이 같은 확인을 거친다. */
+export const ROUND_COMPLETE_CONFIRM = {
+  title: '회차 배송 완료',
+  message: '미완료 또는 배송 보류 주문이 없는지 서버에서 다시 확인한 뒤 회차를 완료합니다.',
+  confirmLabel: '완료 확인',
+} as const;
+
 export function readSafeRoundId(value: unknown): string | null {
   return typeof value === 'string' && SAFE_IDENTIFIER_PATTERN.test(value) ? value : null;
 }

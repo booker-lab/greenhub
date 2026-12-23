@@ -77,6 +77,28 @@ describe('홈 오늘 할 일', () => {
     ]);
   });
 
+  it('할 일 카드에 나온 회차의 준비·배송 줄은 되풀이하지 않고, 보류와 다른 회차는 그대로 센다', () => {
+    const orders = [
+      round('ACCEPTED'),
+      round('DELIVERING'),
+      round('DELIVERY_HELD'),
+      round('ACCEPTED', { roundId: 'round-2' }),
+      order('ACCEPTED'),
+    ];
+    const today = '2026-11-10';
+    expect(labels(buildTodayTasks({ orders, today }))).toEqual([
+      '배송 보류 1건 확인',
+      '준비 시작 대기 2건',
+      '배송할 회차 주문 1건',
+      '신규 주문 1건 처리하기',
+    ]);
+    expect(labels(buildTodayTasks({ orders, today, excludeRoundId: 'round-1' }))).toEqual([
+      '배송 보류 1건 확인',
+      '준비 시작 대기 1건',
+      '신규 주문 1건 처리하기',
+    ]);
+  });
+
   it('여러 회차에 걸치면 회차 목록으로 간다', () => {
     const tasks = buildTodayTasks({
       orders: [round('ACCEPTED'), round('ACCEPTED', { roundId: 'round-2' })],

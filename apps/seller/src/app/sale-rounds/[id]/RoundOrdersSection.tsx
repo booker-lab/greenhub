@@ -4,20 +4,20 @@ import type { SaleRound } from '@greenhub/shared';
 import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ConfirmModal } from '@/components/ConfirmModal';
-import { requestOrderStatusChange } from '@/hooks/useOrderStatusUpdate';
-import { useOrders } from '@/hooks/useOrders';
+import { useMemo } from 'react';
 import {
-  type BulkPrepareOutcome,
+  BulkPrepareConfirm,
+  BulkPrepareResult,
+  bulkPrepareLabel,
+} from '@/components/RoundBulkPrepare';
+import { useOrders } from '@/hooks/useOrders';
+import { useRoundBulkPrepare } from '@/hooks/useRoundBulkPrepare';
+import {
   buildRoundOrderStats,
   canBulkPrepare,
   countRoundOrders,
   filterRoundOrders,
   hasOrdersHiddenFromDriver,
-  listBulkPrepareTargets,
-  runBulkPrepare,
-  summarizeBulkPrepare,
 } from '@/lib/round-orders';
 import { Button } from '../../../components/Button';
 
@@ -35,75 +35,18 @@ export function RoundOrdersSection({ round }: { round: Pick<SaleRound, 'id' | 's
   const { data: session } = useSession();
   const storeId = session?.user.storeId ?? null;
   const accessToken = session?.user.accessToken ?? null;
-  const tokenRef = useRef<string | null>(accessToken);
   // 이 회차의 주문만 받는다(가게 전체 주문 이력을 받지 않는다).
   const { orders, loading, error, refresh } = useOrders(storeId, { roundId: round.id });
-
-  const [confirming, setConfirming] = useState(false);
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-  const [outcomes, setOutcomes] = useState<BulkPrepareOutcome[] | null>(null);
-  // 방금 준비 시작한 주문 — 목록을 다시 받기 전에 같은 주문을 또 보내지 않게 대상에서 뺀다.
-  const [preparedIds, setPreparedIds] = useState<ReadonlySet<string>>(() => new Set());
-  const mountedRef = useRef(true);
-
-  useEffect(() => {
-    tokenRef.current = accessToken;
-  }, [accessToken]);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
 
   const roundOrders = useMemo(() => filterRoundOrders(orders, round.id), [orders, round.id]);
   const counts = useMemo(() => countRoundOrders(roundOrders), [roundOrders]);
   const stats = useMemo(() => buildRoundOrderStats(counts, round.id), [counts, round.id]);
-  const targets = useMemo(
-    () => listBulkPrepareTargets(roundOrders).filter((target) => !preparedIds.has(target.id)),
-    [roundOrders, preparedIds],
-  );
-
-  const running = progress !== null;
-
-  const startBulkPrepare = async () => {
-    if (!storeId || running || targets.length === 0) return;
-    const batch = targets;
-    setConfirming(false);
-    setOutcomes(null);
-    setProgress({ done: 0, total: batch.length });
-    const results = await runBulkPrepare(
-      batch,
-      (orderId) => {
-        const token = tokenRef.current;
-        if (!token) throw new Error('로그인 정보를 확인할 수 없어요. 다시 로그인해 주세요.');
-        // 단건 상세의 회차 주문 준비 시작과 같은 요청(preparedAt 없이 PREPARING).
-        return requestOrderStatusChange(storeId, orderId, token, 'PREPARING');
-      },
-      {
-        onProgress: (done, total) => {
-          if (mountedRef.current) setProgress({ done, total });
-        },
-        shouldContinue: () => mountedRef.current,
-      },
-    );
-    if (!mountedRef.current) return;
-    setPreparedIds((current) => {
-      const next = new Set(current);
-      for (const outcome of results) if (outcome.ok) next.add(outcome.id);
-      return next;
-    });
-    setProgress(null);
-    setOutcomes(results);
-    refresh();
-  };
-
-  const summary = outcomes ? summarizeBulkPrepare(outcomes) : null;
-  const showBulkButton = canBulkPrepare(round.status, targets.length);
+  const bulk = useRoundBulkPrepare({ storeId, accessToken, roundOrders, onDone: refresh });
+  const targetCount = bulk.targets.length;
+  const showBulkButton = canBulkPrepare(round.status, targetCount);
 
   return (
-    <div className="block rounded-card bg-card p-4">
+    <div className="block rounded-[16px] bg-card p-4">
       <div className="flex flex-col items-stretch justify-start gap-3">
         <div className="flex flex-row flex-wrap items-baseline justify-between gap-4">
           <p
@@ -202,12 +145,12 @@ export function RoundOrdersSection({ round }: { round: Pick<SaleRound, 'id' | 's
               </div>
             )}
 
-            {hasOrdersHiddenFromDriver(round.status, targets.length) && (
+            {hasOrdersHiddenFromDriver(round.status, targetCount) && (
               <Alert variant="destructive" role="alert">
                 <AlertTitle>기사 화면에 아직 안 보여요</AlertTitle>
                 <AlertDescription>
-                  결제 완료 {targets.length.toLocaleString()}건이 아직 준비 시작 전이에요. 준비
-                  시작을 해야 기사 화면에 나와요.
+                  결제 완료 {targetCount.toLocaleString()}건이 아직 준비 시작 전이에요. 준비 시작을
+                  해야 기사 화면에 나와요.
                 </AlertDescription>
               </Alert>
             )}
@@ -216,12 +159,10 @@ export function RoundOrdersSection({ round }: { round: Pick<SaleRound, 'id' | 's
               <div>
                 <Button
                   className="h-11 w-full"
-                  onClick={() => setConfirming(true)}
-                  disabled={running || !storeId}
+                  onClick={bulk.openConfirm}
+                  disabled={bulk.running || !storeId}
                 >
-                  {progress
-                    ? `준비 시작 중… ${progress.done.toLocaleString()}/${progress.total.toLocaleString()}`
-                    : `결제 완료 ${targets.length.toLocaleString()}건 모두 준비 시작`}
+                  {bulkPrepareLabel(bulk)}
                 </Button>
                 <p
                   className={TEXT}
@@ -238,48 +179,10 @@ export function RoundOrdersSection({ round }: { round: Pick<SaleRound, 'id' | 's
           </>
         )}
 
-        {summary &&
-          (summary.failed.length === 0 ? (
-            <Alert role="status">
-              <AlertTitle>준비 시작을 마쳤어요</AlertTitle>
-              <AlertDescription>
-                {summary.succeeded.toLocaleString()}건을 준비 시작했어요. 이제 기사 화면에 보여요.
-              </AlertDescription>
-            </Alert>
-          ) : (
-            <Alert variant="destructive" role="alert">
-              <AlertTitle>일부 주문은 준비 시작을 못 했어요</AlertTitle>
-              <AlertDescription>
-                <div className="flex flex-col items-stretch justify-start gap-1">
-                  <p className={TEXT} style={{ fontSize: 'var(--font-size-sm)' }}>
-                    {summary.succeeded.toLocaleString()}건 성공,{' '}
-                    {summary.failed.length.toLocaleString()}건 실패예요. 버튼을 다시 누르면 남은
-                    주문만 다시 보내요.
-                  </p>
-                  <ul className="m-0 pl-4">
-                    {summary.failed.map((outcome) => (
-                      <li key={outcome.id}>
-                        <p className={TEXT} style={{ fontSize: 'var(--font-size-sm)' }}>
-                          {outcome.label}: {outcome.error}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </AlertDescription>
-            </Alert>
-          ))}
+        <BulkPrepareResult bulk={bulk} />
       </div>
 
-      <ConfirmModal
-        opened={confirming}
-        title="모두 준비 시작"
-        message={`결제 완료 주문 ${targets.length.toLocaleString()}건을 한 건씩 준비 시작으로 바꿔요.\n주문마다 고객에게 "상품 준비가 시작되었습니다" 알림톡이 한 번씩 가요.\n준비 시작한 주문은 기사 화면에 보여요.`}
-        confirmLabel={`${targets.length.toLocaleString()}건 준비 시작`}
-        confirmColor="brand"
-        onConfirm={startBulkPrepare}
-        onClose={() => setConfirming(false)}
-      />
+      <BulkPrepareConfirm bulk={bulk} />
     </div>
   );
 }

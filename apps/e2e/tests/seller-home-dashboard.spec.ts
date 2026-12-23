@@ -3,8 +3,8 @@ import { AUTH_STATE_PATH } from './_helpers/auth'
 
 const BASE = process.env['SELLER_BASE'] ?? 'https://seller.greenlove.co.kr'
 
-// 세션39(#CL-33): 홈을 "오늘 할 일 + 현황 카드 3개" 대시보드로 재구성.
-// 기존 지표 카드 4개(신규/전체/취소/재고부족) 레이아웃은 폐기.
+// 화면 개편 R5(ui-redesign-plan.md §5.4): 홈은 "오늘" 화면이다. 제목은 진행 중 회차 이름(없으면 "오늘")이고,
+// 지금 할 일 카드 아래에 다른 할 일과 정산·전체 주문·상품 카드가 있다.
 
 // ── 비인증 ────────────────────────────────────────────────────────────────────
 
@@ -27,12 +27,16 @@ test.describe('셀러 홈 대시보드 — 인증', () => {
 
   test.skip(skipAuth, '환경변수 TEST_SELLER_EMAIL / TEST_SELLER_PASSWORD 필요')
 
-  /** 홈 진입 + 실시간 연결 인디케이터 노출까지 대기. */
+  /** 판매자 메뉴의 "오늘"(폭에 따라 하단 또는 왼쪽 메뉴 하나만 보인다). */
+  const todayMenu = (page: import('@playwright/test').Page) =>
+    page.getByRole('link', { name: '오늘', exact: true })
+
+  /** 홈 진입 + 메뉴·연결 상태 노출까지 대기. */
   async function gotoHome(page: import('@playwright/test').Page) {
     await page.goto(`${BASE}/`)
-    await expect(page.locator('text=홈').first()).toBeVisible({ timeout: 10_000 })
+    await expect(todayMenu(page)).toHaveAttribute('aria-current', 'page', { timeout: 10_000 })
     await expect(
-      page.locator('text=실시간 연결').or(page.locator('text=연결 오류')),
+      page.locator('text=서버 연결').or(page.locator('text=연결 오류')).first(),
     ).toBeVisible({ timeout: 12_000 })
   }
 
@@ -40,14 +44,14 @@ test.describe('셀러 홈 대시보드 — 인증', () => {
 
   test('홈 헤더 렌더링', async ({ page }) => {
     await page.goto(`${BASE}/`)
-    await expect(page.locator('text=홈').first()).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 10_000 })
+    await expect(todayMenu(page)).toBeVisible()
   })
 
-  test('실시간 연결 상태 표시', async ({ page }) => {
+  test('서버 연결 상태 표시', async ({ page }) => {
     await page.goto(`${BASE}/`)
-    await expect(page.locator('text=홈').first()).toBeVisible({ timeout: 10_000 })
     const statusLocator = page
-      .locator('text=실시간 연결')
+      .locator('text=서버 연결')
       .or(page.locator('text=연결 중'))
       .or(page.locator('text=연결 오류'))
     await expect(statusLocator.first()).toBeVisible({ timeout: 12_000 })
@@ -57,21 +61,23 @@ test.describe('셀러 홈 대시보드 — 인증', () => {
 
   test('오늘 할 일 카드 렌더링', async ({ page }) => {
     await gotoHome(page)
-    await expect(page.locator('text=오늘 할 일').first()).toBeVisible()
+    await expect(
+      page.getByTestId('todo-card').or(page.getByRole('heading', { name: /할 일$/ })).first(),
+    ).toBeVisible()
   })
 
   // ── 현황 카드 3개 ──────────────────────────────────────────────────────────
 
-  test('현황 카드 3개 — 주문/정산/상품 렌더링', async ({ page }) => {
+  test('현황 카드 — 주문/상품 렌더링(정산은 아래 테스트)', async ({ page }) => {
     await gotoHome(page)
-    for (const title of ['주문 처리 현황', '정산 현황', '상품 현황']) {
-      await expect(page.locator(`text=${title}`).first()).toBeVisible()
+    for (const title of ['전체 주문', '상품']) {
+      await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
     }
   })
 
-  test('주문 처리 현황 — 파이프라인 4단계 레이블', async ({ page }) => {
+  test('전체 주문 — 상태별 건수 레이블', async ({ page }) => {
     await gotoHome(page)
-    for (const label of ['처리 필요', '대기 중', '배송 중', '완료']) {
+    for (const label of ['처리 필요', '준비 중', '배송 중', '완료']) {
       await expect(page.locator(`text=${label}`).first()).toBeVisible()
     }
   })

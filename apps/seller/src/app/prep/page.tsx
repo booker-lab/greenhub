@@ -2,122 +2,43 @@
 
 import type { SaleRound } from '@greenhub/shared';
 import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
-import { ChevronRight, RefreshCcw } from 'lucide-react';
-import Link from 'next/link';
+import { RefreshCcw } from 'lucide-react';
 import { useSession } from 'next-auth/react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
+import { PrepLines } from '@/app/_components/PrepLines';
 import { useFirebaseReady } from '@/app/providers';
 import { ConnectionStatus } from '@/components/ConnectionStatus';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { RoundPurchaseListCard } from '@/components/RoundPurchaseListCard';
 import { EmptyState, LoadingState } from '@/components/StateViews';
+import { CardLink } from '@/components/WorkCard';
 import { ACTIVE_SELLER_ORDERS_QUERY, useOrders } from '@/hooks/useOrders';
-import { readRoundDetail, type SellerSaleRound, useSaleRounds } from '@/hooks/useSaleRounds';
+import { useRoundDetails } from '@/hooks/useRoundDetails';
+import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { useStoreProducts } from '@/hooks/useStoreProducts';
 import { resolveStoreProductsView } from '@/hooks/useStoreProducts.recovery';
-import { apiJson } from '@/lib/api';
-import { aggregatePrep, type PrepLine } from '@/lib/prep';
+import { aggregatePrep } from '@/lib/prep';
 import { isPurchaseListRound } from '@/lib/round-purchase-list';
 import { Button } from '../../components/Button';
 
-// ① 외형 유지(UI 교체 P4): Mantine Container size sm(최대 720px, 좌우 16px)·Paper(radius lg = 16px; 그림자는 ② D2로 걷음)·
-// Group·Stack·Text(p, 여백 0, 줄 높이 1.55)·UnstyledButton·Alert light(제목 있음)와 같은 값.
-const TEXT = 'm-0 p-0 text-base font-normal';
-const UNSTYLED_BUTTON =
-  'cursor-pointer appearance-none border-0 bg-transparent p-0 text-start text-base text-inherit no-underline [-webkit-tap-highlight-color:transparent] [touch-action:manipulation]';
-const PAPER = 'block rounded-card bg-card p-4';
-
-function PrepRow({ line, index, accent }: { line: PrepLine; index: number; accent?: boolean }) {
-  return (
-    <div
-      className="flex flex-row flex-nowrap items-center justify-between gap-4 py-2.5"
-      style={index > 0 ? { borderTop: '1px solid var(--color-border)' } : undefined}
-    >
-      <div
-        className="flex flex-row flex-nowrap items-center justify-start gap-1.5"
-        style={{ minWidth: 0 }}
-      >
-        <p
-          className={TEXT}
-          style={{
-            fontSize: 'var(--font-size-sm)',
-            color: 'var(--color-text)',
-            fontWeight: 'var(--fw-bold)',
-          }}
-        >
-          {line.productName}
-        </p>
-        {line.selectionLabel && (
-          <p
-            className={TEXT}
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-          >
-            ({line.selectionLabel})
-          </p>
-        )}
-      </div>
-      <p
-        className={TEXT}
-        style={{
-          fontSize: 'var(--font-size-md)',
-          fontWeight: 'var(--fw-bold)',
-          color: accent ? 'var(--color-danger)' : 'var(--color-text)',
-          flexShrink: 0,
-        }}
-      >
-        {line.quantity}개
-      </p>
-    </div>
-  );
-}
-
-// 판매 중·주문 마감 회차의 구매 목록. 회차 상세를 직접 읽는다(회차 작업 잠금을 쓰지 않아
-// 토큰 갱신으로 다시 읽을 때도 이전 읽기와 부딪히지 않는다).
+/** 판매 중·주문 마감 회차의 구매 목록(예상 매입액·결제 중 수량 포함). */
 function RoundPurchaseSection({ rounds, loading }: { rounds: SaleRound[]; loading: boolean }) {
   const { data: session } = useSession();
-  const storeId = session?.user.storeId ?? null;
-  const token = session?.user.accessToken ?? null;
-  const [details, setDetails] = useState<SellerSaleRound[]>([]);
-  const [failed, setFailed] = useState(false);
   const activeIds = useMemo(
     () => rounds.filter(isPurchaseListRound).map((round) => round.id),
     [rounds],
   );
-  const activeKey = activeIds.join(',');
-
-  useEffect(() => {
-    if (!storeId || !token) return;
-    let cancelled = false;
-    const ids = activeKey ? activeKey.split(',') : [];
-    void (async () => {
-      const results = await Promise.allSettled(
-        ids.map(async (id) =>
-          readRoundDetail(
-            await apiJson(
-              `/stores/${encodeURIComponent(storeId)}/sale-rounds/${encodeURIComponent(id)}`,
-              token,
-            ),
-            storeId,
-            id,
-          ),
-        ),
-      );
-      if (cancelled) return;
-      setDetails(
-        results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : [])),
-      );
-      setFailed(results.some((result) => result.status === 'rejected'));
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [activeKey, storeId, token]);
+  const { details, failed } = useRoundDetails(
+    session?.user.storeId ?? null,
+    session?.user.accessToken ?? null,
+    activeIds,
+  );
 
   if (loading || (activeIds.length === 0 && !failed)) return null;
 
   return (
-    <div className="mb-4 flex flex-col gap-4">
+    <>
       {failed && (
         <Alert variant="warning" role="alert">
           <AlertTitle>회차 구매 목록 일부를 불러오지 못했습니다</AlertTitle>
@@ -127,32 +48,12 @@ function RoundPurchaseSection({ rounds, loading }: { rounds: SaleRound[]; loadin
       {details.map((round) => (
         <div key={round.id}>
           <RoundPurchaseListCard round={round} title={`${round.name} 구매 목록`} />
-          <div className="mt-1 flex flex-row flex-wrap items-center justify-end gap-4">
-            {/* 행 단위 행동은 검정 밑줄 글자 버튼이고 누르는 높이는 44px다(design-direction §5). */}
-            <Link
-              href={`/sale-rounds/${round.id}`}
-              className={`${UNSTYLED_BUTTON} inline-flex min-h-11 items-center`}
-            >
-              <div className="flex flex-row flex-wrap items-center justify-start gap-0.5">
-                <p
-                  className={TEXT}
-                  style={{
-                    fontSize: 'var(--font-size-sm)',
-                    fontWeight: 'var(--fw-bold)',
-                    color: 'var(--color-text)',
-                    textDecoration: 'underline',
-                    textUnderlineOffset: 4,
-                  }}
-                >
-                  회차 보기
-                </p>
-                <ChevronRight size={14} color="var(--color-text)" />
-              </div>
-            </Link>
+          <div className="flex justify-end pt-2.5 pr-1">
+            <CardLink href={`/sale-rounds/${round.id}`}>회차 보기</CardLink>
           </div>
         </div>
       ))}
-    </div>
+    </>
   );
 }
 
@@ -186,9 +87,6 @@ export default function PrepPage() {
   const isProductsConnecting = !!storeId && productsView === 'LOADING';
   const isConnecting = loading || isProductsConnecting || !firebaseReady;
 
-  const todayLabel = new Date().toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
-  const todayTotal = today.reduce((sum, l) => sum + l.quantity, 0);
-
   return (
     <PageShell>
       <PageHeader
@@ -203,17 +101,21 @@ export default function PrepPage() {
         }
       />
 
-      <div className="mx-auto max-w-[720px] px-3.5 py-4">
+      <div className="mx-auto flex max-w-[720px] flex-col gap-3 px-3.5 pt-1 pb-6">
         {!!storeId && productsView === 'READ_FAILED' && !isConnecting && (
-          <Alert variant="destructive" role="alert" className="mb-4">
+          <Alert variant="destructive" role="alert">
             <AlertTitle>상품 정보를 불러오지 못했습니다</AlertTitle>
             <AlertDescription>
               <div className="flex flex-col gap-2.5">
-                <p className={TEXT} style={{ fontSize: 'var(--font-size-sm)' }}>
+                <p className="m-0 text-sm">
                   준비 수량의 상품 이름이 &lsquo;상품 정보 없음&rsquo;으로 표시될 수 있습니다. 수량
                   자체는 주문 기준으로 집계됩니다.
                 </p>
-                <Button size="xs" variant="light-destructive" onClick={retryProducts}>
+                <Button
+                  className="h-11 self-start"
+                  variant="light-destructive"
+                  onClick={retryProducts}
+                >
                   <RefreshCcw className="size-3.5" data-icon="inline-start" />
                   상품 다시 조회
                 </Button>
@@ -223,15 +125,15 @@ export default function PrepPage() {
         )}
 
         {!!storeId && productsView === 'STALE' && !isConnecting && (
-          <Alert variant="warning" role="alert" className="mb-4">
+          <Alert variant="warning" role="alert">
             <AlertTitle>최신 상품 정보를 확인하지 못했습니다</AlertTitle>
             <AlertDescription>
               <div className="flex flex-col gap-2.5">
-                <p className={TEXT} style={{ fontSize: 'var(--font-size-sm)' }}>
+                <p className="m-0 text-sm">
                   이전 상품 이름으로 표시합니다. 준비 수량 자체는 주문 기준으로 집계됩니다.
                 </p>
                 {/* ② "이전 정보" 재조회는 노란 면 대신 중립 외곽선(2026-11-01 결정: 노랑은 마감에만). */}
-                <Button size="xs" variant="outline-gray" onClick={retryProducts}>
+                <Button className="h-11 self-start" variant="outline-gray" onClick={retryProducts}>
                   <RefreshCcw className="size-3.5" data-icon="inline-start" />
                   상품 다시 조회
                 </Button>
@@ -248,95 +150,14 @@ export default function PrepPage() {
           today.length === 0 &&
           delayed.length === 0 &&
           (showsRoundPurchaseList ? (
-            <p
-              className={`${TEXT} py-4 text-center`}
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-            >
+            <p className="m-0 py-4 text-center text-sm text-muted-foreground">
               회차 주문 외에는 오늘 준비할 물량이 없습니다
             </p>
           ) : (
             <EmptyState text="오늘 준비할 물량이 없습니다" />
           ))}
 
-        {!isConnecting && (today.length > 0 || delayed.length > 0) && (
-          <div className="flex flex-col gap-4">
-            {today.length > 0 && (
-              <div className={PAPER}>
-                <p
-                  className={TEXT}
-                  style={{ fontSize: 'var(--font-size-md)', fontWeight: 'var(--fw-bold)' }}
-                >
-                  오늘 준비 물량 ({todayLabel})
-                </p>
-                <div className="mt-3">
-                  {today.map((line, i) => (
-                    <PrepRow key={line.productId} line={line} index={i} />
-                  ))}
-                </div>
-                <div
-                  className="flex flex-row flex-wrap items-center justify-end gap-4 pt-2.5"
-                  style={{ borderTop: '1px solid var(--color-border)' }}
-                >
-                  <p
-                    className={TEXT}
-                    style={{
-                      fontSize: 'var(--font-size-sm)',
-                      color: 'var(--color-text-secondary)',
-                      fontWeight: 'var(--fw-bold)',
-                    }}
-                  >
-                    {today.length}개 상품 · 총 {todayTotal}개
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {delayed.length > 0 && (
-              // ② 문제 상자는 빨강 1px 테두리 대신 빨강 연한 면(design-direction §3.1·§3.2, 주문 우선순위 상자와 같은 규칙).
-              <div className={PAPER} style={{ backgroundColor: 'var(--color-danger-surface)' }}>
-                <p
-                  className={TEXT}
-                  style={{
-                    fontSize: 'var(--font-size-md)',
-                    fontWeight: 'var(--fw-bold)',
-                    color: 'var(--color-danger)',
-                  }}
-                >
-                  발송 지연 (배송일 경과)
-                </p>
-                <div className="mt-3">
-                  {delayed.map((line, i) => (
-                    <PrepRow key={line.productId} line={line} index={i} accent />
-                  ))}
-                </div>
-                <Link
-                  href="/orders?tab=ACTION_REQUIRED"
-                  className={UNSTYLED_BUTTON}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'flex-end',
-                    gap: 2,
-                    minHeight: 'var(--touch-target)',
-                    paddingTop: 10,
-                    borderTop: '1px solid var(--color-border)',
-                  }}
-                >
-                  <p
-                    className={TEXT}
-                    style={{
-                      fontSize: 'var(--font-size-sm)',
-                      color: 'var(--color-text-secondary)',
-                    }}
-                  >
-                    주문 관리에서 처리하기
-                  </p>
-                  <ChevronRight size={14} color="var(--color-text-secondary)" />
-                </Link>
-              </div>
-            )}
-          </div>
-        )}
+        {!isConnecting && <PrepLines today={today} delayed={delayed} />}
       </div>
     </PageShell>
   );

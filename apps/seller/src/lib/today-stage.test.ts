@@ -1,0 +1,112 @@
+import type { OrderStatus, SaleRoundCancellation, SaleRoundStatus } from '@greenhub/shared';
+import { describe, expect, it } from 'vitest';
+import { countRoundOrders } from './round-orders';
+import {
+  formatDayTime,
+  formatWeekday,
+  orderTodayRounds,
+  resolveTodayStage,
+  TODAY_STAGE_STEP,
+  TODAY_STEPS,
+  type TodayRound,
+} from './today-stage';
+
+const SCHEDULE = {
+  orderOpenAt: '2026-09-28T00:00:00.000Z',
+  orderCloseAt: '2026-09-30T15:00:00.000Z',
+  auctionAt: '2026-10-01T03:00:00.000Z',
+  deliveryStartAt: '2026-10-02T11:00:00.000Z',
+  deliveryEndAt: '2026-10-03T00:00:00.000Z',
+  timezone: 'Asia/Seoul',
+} as TodayRound['schedule'];
+
+const round = (
+  id: string,
+  status: SaleRoundStatus,
+  schedule: Partial<TodayRound['schedule']> = {},
+  cancellation: SaleRoundCancellation | null = null,
+): TodayRound => ({ id, status, schedule: { ...SCHEDULE, ...schedule }, cancellation });
+
+const counts = (...statuses: OrderStatus[]) =>
+  countRoundOrders(statuses.map((status) => ({ status })));
+
+const BEFORE_AUCTION = Date.parse(SCHEDULE.auctionAt) - 1;
+const AUCTION = Date.parse(SCHEDULE.auctionAt);
+
+describe('오늘 할 일 단계', () => {
+  it.each([
+    ['SCHEDULED', 'SCHEDULED'],
+    ['OPEN', 'OPEN'],
+    ['DRAFT', null],
+    ['COMPLETED', null],
+    ['CANCELLED', null],
+  ] as const)('%s 회차는 주문과 상관없이 %s', (status, stage) => {
+    expect(resolveTodayStage(round('a', status), counts('ACCEPTED'), AUCTION)).toBe(stage);
+  });
+
+  it.each([
+    ['경매 전 + 결제 완료', BEFORE_AUCTION, counts('ACCEPTED', 'PREPARING'), 'AUCTION'],
+    ['경매 시각부터는 포장·준비', AUCTION, counts('ACCEPTED'), 'PREPARE'],
+    ['주문 확정도 준비 시작 전이다', AUCTION, counts('CONFIRMED', 'DELIVERING'), 'PREPARE'],
+    ['모두 준비 시작함', AUCTION, counts('PREPARING', 'DELIVERED'), 'READY'],
+    ['하나라도 출발함', AUCTION, counts('PREPARING', 'DELIVERING'), 'DELIVERING'],
+    ['보류만 남음', AUCTION, counts('DELIVERY_HELD', 'DELIVERED'), 'HELD'],
+    ['결제 대기만 남음', AUCTION, counts('PENDING', 'DELIVERED'), 'PAYMENT'],
+    ['남은 주문 없음', AUCTION, counts('DELIVERED', 'CANCELLED', 'REVIEWED'), 'FINISHED'],
+    ['주문이 하나도 없음', BEFORE_AUCTION, counts(), 'FINISHED'],
+  ] as const)('마감 회차: %s', (_name, now, orderCounts, stage) => {
+    expect(resolveTodayStage(round('a', 'CLOSED'), orderCounts, now)).toBe(stage);
+  });
+
+  it('단계 번호는 막대 칸 수를 넘지 않는다', () => {
+    for (const step of Object.values(TODAY_STAGE_STEP)) {
+      expect(step).toBeLessThanOrEqual(TODAY_STEPS.length);
+    }
+  });
+});
+
+describe('오늘 보일 회차 순서', () => {
+  it('남은 주문이 있는 마감 회차, 끝난 마감 회차, 주문받는 회차, 주문 시작 전 회차 순서다', () => {
+    const rounds = [
+      round('scheduled', 'SCHEDULED'),
+      round('open-late', 'OPEN', { orderCloseAt: '2026-10-09T00:00:00.000Z' }),
+      round('open-soon', 'OPEN'),
+      round('closed-empty', 'CLOSED'),
+      round('closed-late', 'CLOSED', { deliveryStartAt: '2026-10-05T00:00:00.000Z' }),
+      round('closed-soon', 'CLOSED'),
+      round('draft', 'DRAFT'),
+      round('completed', 'COMPLETED'),
+      round('cancelled', 'CANCELLED'),
+    ];
+    const orders = [{ roundId: 'closed-late' }, { roundId: 'closed-soon' }, { roundId: null }];
+    expect(orderTodayRounds(rounds, orders).map(({ id }) => id)).toEqual([
+      'closed-soon',
+      'closed-late',
+      'closed-empty',
+      'open-soon',
+      'open-late',
+      'scheduled',
+    ]);
+  });
+
+  it('취소를 처리하는 중인 회차는 고르지 않는다', () => {
+    const cancelling = round(
+      'a',
+      'CLOSED',
+      {},
+      {
+        status: 'CANCELLING',
+        reason: '경매 취소',
+        failedOrderId: null,
+        updatedAt: SCHEDULE.auctionAt,
+        completedAt: null,
+      },
+    );
+    expect(orderTodayRounds([cancelling], [{ roundId: 'a' }])).toEqual([]);
+  });
+});
+
+it('요일과 시각은 한국 시간으로 쓴다', () => {
+  expect(formatWeekday('2026-09-30T16:00:00.000Z')).toBe('목요일');
+  expect(formatDayTime('2026-09-30T15:00:00.000Z')).toContain('10월 1일');
+});

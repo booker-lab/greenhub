@@ -16,6 +16,11 @@ const DOT_TODO = 'var(--color-text)';
 const DOT_PROBLEM = 'var(--color-danger)';
 const DOT_CHECK = 'var(--color-text)';
 
+/** 먼저 해결해야 하는 문제 줄인지. */
+export function isProblemTask(task: TaskRow): boolean {
+  return task.dot === DOT_PROBLEM;
+}
+
 /** 회차 주문이 기사에게 넘어간 뒤 배송을 기다리는 상태(보류는 따로 센다). */
 const ROUND_DELIVERY_STATUSES: ReadonlyArray<Order['status']> = ['PREPARING', 'DELIVERING'];
 
@@ -34,7 +39,7 @@ function roundHref(orders: ReadonlyArray<Pick<Order, 'roundId'>>): string {
 }
 
 /**
- * 홈 "오늘 할 일" 줄. 건수가 0인 줄은 만들지 않는다.
+ * 오늘 화면의 할 일 줄. 건수가 0인 줄은 만들지 않는다.
  * - 신규 주문: 결제가 끝나 준비 시작을 기다리는 일반 주문만(결제 전 PENDING·보류·회차 주문 제외).
  * - 준비 시작 대기: 결제 완료에 머문 회차 주문 — 준비 시작 전에는 기사 화면에 안 보인다.
  * - 배송할 회차 주문: 준비 중·배송 중 회차 주문 중 배송일이 내일 이전인 것(배송 전날 밤부터 보인다).
@@ -45,19 +50,26 @@ export function buildTodayTasks({
   orders,
   openIssueCount = 0,
   inactiveCount = 0,
+  excludeRoundId = null,
   today = todayKey(),
 }: {
   orders: readonly Order[];
   openIssueCount?: number;
   /** 비활성 상품 수 — 상품 집계를 믿을 수 없으면 0을 넘긴다. */
   inactiveCount?: number;
+  /** 지금 할 일 카드에 이미 나온 회차. 준비 시작·배송 줄에서 뺀다(배송 보류는 그대로 센다). */
+  excludeRoundId?: string | null;
   today?: string;
 }): TaskRow[] {
   const tomorrow = addDays(today, 1);
   const roundAwaitingPrep = orders.filter(
-    (order) => isRoundOrder(order) && PREPARABLE_STATUSES.includes(order.status),
+    (order) =>
+      isRoundOrder(order) &&
+      order.roundId !== excludeRoundId &&
+      PREPARABLE_STATUSES.includes(order.status),
   );
   const roundAwaitingDelivery = orders.filter((order) => {
+    if (order.roundId === excludeRoundId) return false;
     if (!isRoundOrder(order) || !ROUND_DELIVERY_STATUSES.includes(order.status)) return false;
     const dateKey = order.requestedDeliveryDate?.slice(0, 10);
     return !!dateKey && dateKey <= tomorrow;
