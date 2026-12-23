@@ -246,7 +246,7 @@ function roundColumns(onCopy: (round: SaleRound) => void): DataColumn<SaleRound>
     {
       key: 'name',
       label: '회차',
-      className: 'min-w-[150px] break-keep [overflow-wrap:anywhere]',
+      className: 'min-w-[138px] break-keep [overflow-wrap:anywhere]',
       cell: (round) => (
         <>
           <Link
@@ -286,7 +286,7 @@ function roundColumns(onCopy: (round: SaleRound) => void): DataColumn<SaleRound>
       key: 'addresses',
       label: '배송지',
       align: 'right',
-      className: 'min-w-[64px] xl:whitespace-nowrap',
+      className: 'min-w-[74px] xl:whitespace-nowrap',
       cell: ({ counters, limits }) =>
         countText(
           counters.orderedDeliveryAddresses,
@@ -298,7 +298,7 @@ function roundColumns(onCopy: (round: SaleRound) => void): DataColumn<SaleRound>
       key: 'quantity',
       label: '판매 수량',
       align: 'right',
-      className: 'min-w-[64px] xl:whitespace-nowrap',
+      className: 'min-w-[74px] xl:whitespace-nowrap',
       cell: ({ counters, limits }) =>
         countText(
           counters.orderedItemQuantity,
