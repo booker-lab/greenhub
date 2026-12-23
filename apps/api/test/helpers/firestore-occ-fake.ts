@@ -15,7 +15,7 @@
 //                          single setImmediate yield; no wall-clock timing.
 //
 // Deliberately NOT a full Firestore reimplementation: queries support the
-// operators production code uses (==, <, <=, >, >=, in), FieldValue supports
+// operators production code uses (==, !=, <, <=, >, >=, in), FieldValue supports
 // the increment/delete sentinel shapes used in tests, and transaction.get supports
 // document refs (primary production shape) plus collection queries.
 //
@@ -129,17 +129,27 @@ function applyPatch(current: OccData, patch: OccData): OccData {
 }
 
 function matches(data: OccData, filter: { field: string; operator: string; value: unknown }) {
-  const actual = comparable(
-    filter.field.split('.').reduce<unknown>((current, key) => (current as OccData)?.[key], data),
-  );
+  const raw = filter.field
+    .split('.')
+    .reduce<unknown>((current, key) => (current as OccData)?.[key], data);
+  const actual = comparable(raw);
   const expected = comparable(filter.value);
   if (filter.operator === '==') return actual === expected;
+  // Firestore처럼 필드가 없거나 null인 문서는 != 조건에 걸리지 않는다.
+  if (filter.operator === '!=') return actual !== undefined && actual !== null && actual !== expected;
+  if (filter.operator === 'in') return (expected as unknown[]).includes(actual);
+  if (rangeType(raw) === null || rangeType(raw) !== rangeType(filter.value)) return false;
   if (filter.operator === '<=') return (actual as number) <= (expected as number);
   if (filter.operator === '<') return (actual as number) < (expected as number);
   if (filter.operator === '>=') return (actual as number) >= (expected as number);
   if (filter.operator === '>') return (actual as number) > (expected as number);
-  if (filter.operator === 'in') return (expected as unknown[]).includes(actual);
   throw new Error(`지원하지 않는 쿼리 연산자입니다: ${filter.operator}`);
+}
+
+// Firestore의 범위 조건은 비교 값과 같은 형식의 값만 찾는다. 없는 필드·null도 제외한다.
+function rangeType(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  return value !== comparable(value) ? 'timestamp' : typeof value;
 }
 
 type Filter = { field: string; operator: string; value: unknown };

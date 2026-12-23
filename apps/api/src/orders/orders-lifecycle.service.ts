@@ -244,7 +244,10 @@ export class OrdersLifecycleService {
         );
         sellerCancelClaim = { token, reason: cancelReason };
         try {
-          await this.payments.processRefundByOrderId(orderId, cancelReason);
+          const refund = await this.payments.processRefundByOrderId(orderId, cancelReason);
+          if (refund === 'claim_in_flight') {
+            throw new ConflictException('주문 취소가 이미 처리 중입니다.');
+          }
         } catch (error) {
           await this.recordLegacyConsumerCancellationState(
             storeId,
@@ -525,7 +528,10 @@ export class OrdersLifecycleService {
     }
 
     try {
-      await this.payments.processRefundByOrderId(orderId, cancelReason);
+      const refund = await this.payments.processRefundByOrderId(orderId, cancelReason);
+      if (refund === 'claim_in_flight') {
+        throw new ConflictException('주문 취소가 이미 처리 중입니다.');
+      }
     } catch (error) {
       await this.recordLegacyConsumerCancellationState(
         storeId,
