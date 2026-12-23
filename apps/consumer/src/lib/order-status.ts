@@ -54,14 +54,18 @@ const ORDER_STATUS_TITLES: Record<OrderStatus, string> = {
  * 돌아온 주문은 배송이 다시 시작되기를 기다리는 중이라 처음 준비하는 주문과 다르게 말한다. 아직 재배송비를 내지 않아
  * 손님이 지금 결제할 수 있으면(redeliveryFeePayable, lib/order-delivery-hold-notice isRedeliveryFeePayable) 기다리는
  * 중이 아니라 결제가 필요하다고 말한다(2026-12-23 사용자 결정).
+ * 취소가 진행 중이고 아직 도착하지 않은 주문(cancelling, lib/order-delivery-date isCancellingBeforeArrival)은 오지 않으므로
+ * 다른 제목보다 먼저 취소를 말한다(2026-12-24 사용자 결정).
  */
 export function orderStatusTitle(
   status: OrderStatus,
   {
+    cancelling = false,
     holdActive = false,
     redeliveryFeePayable = false,
-  }: { holdActive?: boolean; redeliveryFeePayable?: boolean } = {},
+  }: { cancelling?: boolean; holdActive?: boolean; redeliveryFeePayable?: boolean } = {},
 ): string {
+  if (cancelling) return '주문을 취소하고 있어요';
   if (status === 'PREPARING' && holdActive) {
     return redeliveryFeePayable ? '재배송비 결제가 필요해요' : '재배송을 기다리고 있어요';
   }

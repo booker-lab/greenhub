@@ -41,6 +41,7 @@ import {
 import { orderCardHeadline, orderCardMethodLine } from '@/lib/order-card-line';
 import {
   formatOrderDeliveryDate,
+  isCancellingBeforeArrival,
   type OrderArrivalSource,
   orderScheduledDate,
 } from '@/lib/order-delivery-date';
@@ -1160,6 +1161,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                 <span className="sr-only">주문 상세 </span>
                 <span>
                   {orderStatusTitle(isCancelled ? 'CANCELLED' : detail.status, {
+                    cancelling: isCancellingBeforeArrival(headlineSource),
                     holdActive,
                     redeliveryFeePayable,
                   })}

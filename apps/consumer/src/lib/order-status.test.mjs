@@ -107,3 +107,37 @@ test('재배송비를 지금 결제할 수 있는 준비 중 주문만 제목이
   }
   assert.equal(orderStatusTitle('DELIVERY_HELD'), '배송이 보류됐어요');
 });
+
+test('취소가 진행 중이고 아직 도착하지 않은 주문의 제목은 다른 제목보다 먼저 취소를 말한다(2026-12-24 사용자 결정)', () => {
+  for (const status of [
+    'PENDING',
+    'RECRUITING',
+    'CONFIRMED',
+    'ACCEPTED',
+    'PREPARING',
+    'DELIVERING',
+    'DELIVERY_HELD',
+  ]) {
+    for (const holdActive of [true, false]) {
+      for (const redeliveryFeePayable of [true, false]) {
+        assert.equal(
+          orderStatusTitle(status, { cancelling: true, holdActive, redeliveryFeePayable }),
+          '주문을 취소하고 있어요',
+          `${status}/${holdActive}/${redeliveryFeePayable}`,
+        );
+      }
+    }
+  }
+  // 진행 중이 아니면 모든 제목이 그대로다.
+  for (const status of Object.keys(ORDER_STATUS_LABELS)) {
+    assert.equal(orderStatusTitle(status, { cancelling: false }), orderStatusTitle(status), status);
+  }
+});
+
+test('주문 상세는 도착일과 같은 규칙으로 취소 진행 중 제목을 고른다', () => {
+  // 배송 후 환불 중인 도착 주문과 이미 취소된 주문은 이 함수가 false를 준다(lib/order-delivery-date 테스트).
+  assert.match(
+    detailSource,
+    /orderStatusTitle\(isCancelled \? 'CANCELLED' : detail\.status, \{\s*cancelling: isCancellingBeforeArrival\(headlineSource\),/,
+  );
+});
