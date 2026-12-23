@@ -1745,7 +1745,7 @@ describe('MVP 회차 주문 흐름 계약', () => {
   });
 
   it('결제된 재배송비가 있는 주문 취소는 본 결제와 재배송비를 각각 한 번만 환불한다', async () => {
-    const { firestore } = makeFirestore(
+    const { firestore, records } = makeFirestore(
       seedRoundRecords({
         'saleRounds/round-1': {
           ...seedRoundRecords()['saleRounds/round-1'],
@@ -1805,6 +1805,13 @@ describe('MVP 회차 주문 흐름 계약', () => {
       }),
     );
     const service = makeLifecycle(firestore);
+    payments.refundOrderChargesByOrderId.mockImplementationOnce(async () => {
+      records.set('orderCharges/charge-1', {
+        ...records.get('orderCharges/charge-1'),
+        status: 'REFUNDED',
+      });
+      return { unsettledCount: 0 };
+    });
 
     await service.cancelOrder('store-round', 'order-1', 'user-1', '고객 요청');
     await service.cancelOrder('store-round', 'order-1', 'user-1', '고객 요청');

@@ -244,17 +244,13 @@ describe('안내한 방법이 멈춘 취소를 실제로 끝낸다', () => {
     expect(occ.getData(CHARGE_PATH)).toMatchObject({ status: 'REFUNDED' });
   });
 
-  // 바람직한 동작이 아니라 지금의 한계다. 회차 취소가 재배송비까지 환불하도록 고치면 이 테스트와 안내를 함께 바꾼다.
-  it('회차 취소: 본 결제만 환불된 채 두 번 실행하면 재배송비가 PAID로 남으므로, 안내는 멈추라고 말한다', async () => {
+  it('회차 취소: 본 결제만 환불된 채 멈췄어도 관리자 환불 한 번으로 재배송비까지 끝나고, 안내도 그렇게 말한다', async () => {
     const { occ, round } = recoveryWorld(roundShape(), 'CANCELLED');
 
-    await expect(round.cancelForRound(roundRefund)).rejects.toThrow(
-      '주문 취소 재시도 상태가 아닙니다.',
-    );
     await round.cancelForRound(roundRefund);
 
     expect(occ.getData('orders/order-1')).toMatchObject(completed);
-    expect(occ.getData(CHARGE_PATH)).toMatchObject({ status: 'PAID' });
+    expect(occ.getData(CHARGE_PATH)).toMatchObject({ status: 'REFUNDED' });
 
     const world = makeWorld();
     seedOrder(world.occ, 'order-1', roundShape(), 'CANCELLED');
@@ -262,11 +258,10 @@ describe('안내한 방법이 멈춘 취소를 실제로 끝낸다', () => {
     await world.payments.reconcileCancelledOrderPayments();
     jest.restoreAllMocks();
     const message = String(issues(world.occ)[0]?.['message']);
-    const stop = message.indexOf(
-      '재배송비가 환불되지 않았거나 확인할 수 없으면 환불을 누르지 말고 이 기록도 닫지 마세요',
-    );
-    expect(stop).toBeGreaterThan(-1);
-    expect(message.indexOf('한 번 더 누르세요')).toBeGreaterThan(stop);
+    expect(message).toContain('PortOne에서 본 결제와 재배송비가 각각 환불됐는지 확인하세요');
+    expect(message).toContain('본 결제가 이미 환불됐어도 남은 재배송비를 환불하고 취소를 끝냅니다');
+    expect(message).toContain('실패하면 두 번까지 더 누르세요');
+    expect(message).not.toContain('누르지 말고');
   });
 
   it.each(['PAID', 'CANCELLED'])('배송 후 환불: 결제 %s에서 관리자 요청으로 끝난다', async (status) => {

@@ -321,6 +321,147 @@ describe('OrderCharge refund provider idempotency binding 28B', () => {
     expect(keyA).not.toBe(keyB);
   });
 
+  it('I13. 다른 사유로 이어받아도 같은 키에는 첫 사유를 보내고 그 사유를 기록한다', async () => {
+    const occ = createOccFirestore();
+    seedPaidCharge(occ, 'c-k13', 'order-k13');
+    const portone = {
+      refund: jest
+        .fn()
+        .mockRejectedValueOnce(new Error('provider timeout'))
+        .mockRejectedValueOnce(new Error('provider timeout'))
+        .mockResolvedValue(undefined),
+      getPayment: jest
+        .fn()
+        .mockRejectedValueOnce(new Error('readback down'))
+        .mockResolvedValue(paidReadback('order-charge-c-k13')),
+    };
+    const { service } = makeService(occ, portone);
+
+    await expect(service.refundByOrderId('order-k13', '첫 사유')).rejects.toThrow('provider timeout');
+    await expect(service.refundByOrderId('order-k13', '둘째 사유')).rejects.toThrow('readback down');
+    await expect(service.refundByOrderId('order-k13', '셋째 사유')).rejects.toThrow(
+      'provider timeout',
+    );
+    expect(occ.getData('orderCharges/c-k13')).toMatchObject({
+      refundClaim: { status: 'UNKNOWN', reason: '첫 사유' },
+    });
+    await service.refundByOrderId('order-k13', '넷째 사유');
+
+    const [first, ...retries] = portone.refund.mock.calls;
+    expect(first[2]).toBe('첫 사유');
+    expect(retries).toEqual([first, first]);
+    expect(occ.getData('orderCharges/c-k13')).toMatchObject({
+      status: 'REFUNDED',
+      refundReason: '첫 사유',
+      refundClaim: null,
+    });
+  });
+
+  it('I14. 만료된 CLAIMED를 인수해도 저장된 키와 첫 사유로 요청한다', async () => {
+    const occ = createOccFirestore();
+    seedPaidCharge(occ, 'c-k14', 'order-k14');
+    occ.updateOutsideTransaction('orderCharges/c-k14', {
+      refundClaim: {
+        token: 'stopped',
+        owner: 'order-charge-refund',
+        status: 'CLAIMED',
+        providerKey: 'ghr-order-charge-refund-stored',
+        reason: '첫 사유',
+        expiresAt: Date.now() - 1,
+      },
+    });
+    const portone = {
+      refund: jest.fn().mockResolvedValue(undefined),
+      getPayment: jest.fn().mockResolvedValue(paidReadback('order-charge-c-k14')),
+    };
+    const { service } = makeService(occ, portone);
+
+    await service.refundByOrderId('order-k14', '이어받은 사유');
+
+    expect(portone.refund.mock.calls).toEqual([
+      ['order-charge-c-k14', 3000, '첫 사유', 'ghr-order-charge-refund-stored'],
+    ]);
+    expect(occ.getData('orderCharges/c-k14')).toMatchObject({ refundReason: '첫 사유' });
+  });
+
+  it('I15. 사유가 없는 예전 claim은 이번 사유를 저장하고 그 뒤로 그 사유를 쓴다(본 결제와 같은 규칙)', async () => {
+    const occ = createOccFirestore();
+    seedPaidCharge(occ, 'c-k15', 'order-k15');
+    occ.updateOutsideTransaction('orderCharges/c-k15', {
+      refundClaim: {
+        token: 'legacy',
+        owner: 'order-charge-refund',
+        status: 'UNKNOWN',
+        providerKey: 'ghr-order-charge-refund-legacy',
+        expiresAt: Date.now() - 1,
+      },
+    });
+    const portone = {
+      refund: jest
+        .fn()
+        .mockRejectedValueOnce(new Error('provider timeout'))
+        .mockResolvedValue(undefined),
+      getPayment: jest.fn().mockResolvedValue(paidReadback('order-charge-c-k15')),
+    };
+    const { service } = makeService(occ, portone);
+
+    await expect(service.refundByOrderId('order-k15', '이번 사유')).rejects.toThrow(
+      'provider timeout',
+    );
+    await service.refundByOrderId('order-k15', '다음 사유');
+
+    const sent = ['order-charge-c-k15', 3000, '이번 사유', 'ghr-order-charge-refund-legacy'];
+    expect(portone.refund.mock.calls).toEqual([sent, sent]);
+    expect(occ.getData('orderCharges/c-k15')).toMatchObject({ refundReason: '이번 사유' });
+  });
+
+  it('I16. 첫 사유가 빈 문자열이어도 같은 키에는 그 사유를 그대로 보낸다', async () => {
+    const occ = createOccFirestore();
+    seedPaidCharge(occ, 'c-k16', 'order-k16');
+    const portone = {
+      refund: jest
+        .fn()
+        .mockRejectedValueOnce(new Error('provider timeout'))
+        .mockResolvedValue(undefined),
+      getPayment: jest.fn().mockResolvedValue(paidReadback('order-charge-c-k16')),
+    };
+    const { service } = makeService(occ, portone);
+
+    await expect(service.refundByOrderId('order-k16', '')).rejects.toThrow('provider timeout');
+    await service.refundByOrderId('order-k16', '다음 사유');
+
+    const [first, second] = portone.refund.mock.calls;
+    expect(first).toEqual(['order-charge-c-k16', 3000, '', expect.any(String)]);
+    expect(second).toEqual(first);
+    expect(occ.getData('orderCharges/c-k16')).toMatchObject({ status: 'REFUNDED', refundReason: '' });
+  });
+
+  it.each([undefined, null, 7])('I16b. 저장된 사유가 문자열이 아니면(%p) 이번 사유를 쓴다', async (stored) => {
+    const occ = createOccFirestore();
+    seedPaidCharge(occ, 'c-k16', 'order-k16');
+    occ.updateOutsideTransaction('orderCharges/c-k16', {
+      refundClaim: {
+        token: 'legacy',
+        owner: 'order-charge-refund',
+        status: 'UNKNOWN',
+        providerKey: 'ghr-order-charge-refund-legacy',
+        ...(stored === undefined ? {} : { reason: stored }),
+        expiresAt: Date.now() - 1,
+      },
+    });
+    const portone = {
+      refund: jest.fn().mockResolvedValue(undefined),
+      getPayment: jest.fn().mockResolvedValue(paidReadback('order-charge-c-k16')),
+    };
+    const { service } = makeService(occ, portone);
+
+    await service.refundByOrderId('order-k16', '이번 사유');
+
+    expect(portone.refund.mock.calls).toEqual([
+      ['order-charge-c-k16', 3000, '이번 사유', 'ghr-order-charge-refund-legacy'],
+    ]);
+  });
+
   it('I12. IDEMPOTENCY_OUTSTANDING_REQUEST keeps UNKNOWN: no blind release, no new-key POST', async () => {
     const occ = createOccFirestore();
     seedPaidCharge(occ, 'c-k12', 'order-k12');
