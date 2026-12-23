@@ -18,6 +18,8 @@ const ISSUE_TYPES = new Set<OperationIssueType>([
   'PROVIDER_REVERSAL_DETECTED',
   // 지급한 정산의 주문이 환불돼 판매자에게 돌려받을 돈이 있는 critical 기록. 관리자만 닫는다.
   'SETTLEMENT_RECOVERY_REQUIRED',
+  // 취소가 환불 중에 멈춰 관리자가 확인한 뒤 닫는 critical 기록.
+  'ORDER_CANCELLATION_STALLED',
 ]);
 
 export const ISSUE_LABELS: Record<OperationIssueType, string> = {
@@ -30,6 +32,7 @@ export const ISSUE_LABELS: Record<OperationIssueType, string> = {
   DELIVERY_PHOTO_RECONCILIATION_REQUIRED: '배송 사진 확인',
   PROVIDER_REVERSAL_DETECTED: '결제사 취소·분쟁 확인',
   SETTLEMENT_RECOVERY_REQUIRED: '정산 회수 필요',
+  ORDER_CANCELLATION_STALLED: '취소 환불 중단 확인',
 };
 
 export const ISSUE_DESCRIPTIONS: Record<OperationIssueType, string> = {
@@ -46,6 +49,8 @@ export const ISSUE_DESCRIPTIONS: Record<OperationIssueType, string> = {
     '주문을 받은 뒤 PortOne에서 결제가 취소되거나 분쟁이 접수됐습니다. PortOne 콘솔에서 결제를 확인하고, 정산 지급과 배송 진행 여부를 점검하세요.',
   SETTLEMENT_RECOVERY_REQUIRED:
     '이미 판매자에게 지급한 정산의 주문이 환불됐습니다. 지급한 금액을 판매자에게서 돌려받아야 하며, 관리자가 회수를 확인한 뒤 닫습니다.',
+  ORDER_CANCELLATION_STALLED:
+    '결제된 주문의 취소·환불이 중간에 멈췄습니다. 먼저 PortOne에서 본 결제와 재배송비가 각각 환불됐는지 확인하세요. 배송 완료 주문은 관리자 주문 목록에서 배송 후 환불을 누르세요. 재배송비도 함께 환불합니다. 그 밖의 주문은 본 결제 상태에 따라 다릅니다. 본 결제가 환불되지 않았으면 관리자 주문 목록에서 환불을 한 번 누르세요. 본 결제가 이미 환불됐는데 재배송비가 환불되지 않았거나 확인할 수 없으면 환불을 누르지 말고 이 기록도 닫지 마세요. 기술 담당자에게 알리세요. 본 결제가 이미 환불됐고 재배송비가 없거나 환불됐으면 환불을 누르고, 실패하면 한 번 더 누르세요. 버튼이 없거나 그래도 끝나지 않으면 기술 담당자에게 알리세요.',
 };
 /**
  * 판매자에게 보여 줄 문장. 이 기록들은 관리자만 닫고(명세 #510) 판매자는 결제사 콘솔에 들어갈 수 없으므로,
@@ -56,6 +61,8 @@ const SELLER_ISSUE_DESCRIPTIONS: Partial<Record<OperationIssueType, string>> = {
     '결제를 확정하는 중에 환불이 됐는지 확인하지 못했습니다. 결제사 확인이 필요해 관리자가 확인한 뒤 닫습니다.',
   PROVIDER_REVERSAL_DETECTED:
     '주문을 받은 뒤 결제사에서 결제가 취소되거나 분쟁이 접수됐습니다. 관리자가 결제사에서 확인한 뒤 닫으며, 그때까지 이 주문의 정산은 보류됩니다.',
+  ORDER_CANCELLATION_STALLED:
+    '결제된 주문의 취소가 중간에 멈췄습니다. 관리자가 확인한 뒤 닫습니다.',
 };
 
 /** 로그인한 역할에 맞는 기록 설명. 관리자는 결제사 확인 안내를, 그 밖의 역할은 판매자 문장을 본다. */
