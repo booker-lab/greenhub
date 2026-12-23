@@ -1003,7 +1003,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   });
   const cancelReasonText = formatCancelReason(detail.cancelReason);
   // 제목 아래 굵은 도착일 줄. MY 주문 카드와 같은 규칙을 쓴다:
-  // 진행 중 "11월 24일(화) 도착 예정", 도착 뒤 "… 도착", 취소·배송 종결은 줄 없음. 도착일 대신 수령 방식이 나오는
+  // 진행 중 "11월 24일(화) 도착 예정", 도착 뒤 "… 도착", 취소(진행 중 포함)·배송 종결은 줄 없음. 도착일 대신 수령 방식이 나오는
   // 주문(택배·거점·공동구매, 날짜 없음)은 아래 "배송 방식" 줄이 이미 말하므로 그리지 않는다.
   const headlineSource = {
     status: isCancelled ? 'CANCELLED' : detail.status,
@@ -1014,6 +1014,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     deliveryHold: order?.deliveryHold,
     redeliveryPayment: detail.redeliveryPayment,
     deliveredAt: (order as OrderArrivalSource | null)?.deliveredAt,
+    cancellation: { status: detail.cancellationStatus },
   };
   // 배송 예정일은 '11월 10일(화)'(한국 시간)로 보인다. 형식을 읽지 못한 드문 값만 날짜 부분을 그대로 둔다.
   // 보류가 있었던 주문은 재배송 날짜를 쓰고, 없으면 줄을 숨긴다. 이름이 예정일이므로 실제 완료일은 넣지 않는다.
@@ -1075,7 +1076,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         reasonCode: detail.deliveryHold.reasonCode,
         customerResponsible: detail.deliveryHold.customerResponsible,
         redeliveryFee: detail.deliveryHold.redeliveryFee,
-        redeliveryPaid: paymentIsDone,
+        redeliveryPayable: isRedeliveryFeePayable(detail.redeliveryPayment),
       })
     : null;
   // 고객 책임 보류에서 재배송비를 기다리는 동안 환불 없는 종결 가능성을 미리 알린다.

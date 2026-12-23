@@ -19,8 +19,11 @@ export interface DeliveryHoldNoticeInput {
   reasonCode: DeliveryHoldReasonCode;
   customerResponsible: boolean;
   redeliveryFee: number | null;
-  /** 재배송비 결제가 끝났으면 '결제하면 다시 배송해요' 문장을 빼고 결제 완료 안내에 맡긴다. */
-  redeliveryPaid: boolean;
+  /**
+   * 손님이 재배송비를 지금 결제할 수 있는지(isRedeliveryFeePayable). 이미 냈거나, 고객센터 확인이 필요하거나, 취소가 진행
+   * 중이면 '결제하면 다시 배송해요' 문장을 뺀다(2026-12-24 사용자 결정).
+   */
+  redeliveryPayable: boolean;
 }
 
 export interface DeliveryHoldNotice {
@@ -96,7 +99,7 @@ export function deliveryHoldNotice(input: DeliveryHoldNoticeInput): DeliveryHold
   const lines = [copy.sentence];
   if (!feeDue) {
     lines.push(REDELIVERY_FREE_LINE);
-  } else if (!input.redeliveryPaid) {
+  } else if (input.redeliveryPayable) {
     lines.push(redeliveryFeeLine(input.redeliveryFee as number));
   }
   return { title: copy.title, lines };

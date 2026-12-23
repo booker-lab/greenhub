@@ -81,18 +81,32 @@ new Function(
   }).outputText,
 )(orderStatusModule, orderStatusModule.exports);
 
+const holdNoticeSource = await readFile(
+  new URL('../../../lib/order-delivery-hold-notice.ts', import.meta.url),
+  'utf8',
+);
+const holdNoticeModule = { exports: {} };
+new Function(
+  'module',
+  'exports',
+  ts.transpileModule(holdNoticeSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText,
+)(holdNoticeModule, holdNoticeModule.exports);
+
 const deliveryDateSource = await readFile(
   new URL('../../../lib/order-delivery-date.ts', import.meta.url),
   'utf8',
 );
 const deliveryDateModule = { exports: {} };
 new Function(
+  'require',
   'module',
   'exports',
   ts.transpileModule(deliveryDateSource, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText,
-)(deliveryDateModule, deliveryDateModule.exports);
+)(() => holdNoticeModule.exports, deliveryDateModule, deliveryDateModule.exports);
 
 // 도착일 줄은 실제 lib/order-card-line을 쓴다(그 모듈은 order-delivery-date만 불러온다).
 const cardLineSource = await readFile(
@@ -290,6 +304,10 @@ test('회차 성공 화면은 주문의 배송 예정일로 만든 문 앞 배�
     source,
     /<StatusDot className="font-bold">\{ORDER_STATUS_LABELS\[validOrder\.status\]\}<\/StatusDot>/,
   );
+  // 취소가 진행 중인 주문은 오지 않으므로 도착 약속 상자를 그리지 않는다(MY·주문 상세와 같은 규칙).
+  assert.match(source, /const cancelling = isCancellingBeforeArrival\(\{/);
+  assert.match(source, /\{!cancelling && !isFeatureOn\('order-success-guide'\) && \(/);
+  assert.match(source, /\{!cancelling && isFeatureOn\('order-success-guide'\) && \(/);
   assert.doesNotMatch(source, /화요일/);
   assert.match(source, /successOrder\.items\.map/);
 });

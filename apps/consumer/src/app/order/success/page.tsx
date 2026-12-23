@@ -15,7 +15,12 @@ import { useOrderStatus } from '@/hooks/useOrderStatus';
 import { isFeatureOn } from '@/lib/features';
 import { formatCancelReason } from '@/lib/order-cancel-reason';
 import { orderCardHeadline } from '@/lib/order-card-line';
-import { formatOrderDeliveryDate, formatOrderDeliveryNotice } from '@/lib/order-delivery-date';
+import {
+  formatOrderDeliveryDate,
+  formatOrderDeliveryNotice,
+  isCancellingBeforeArrival,
+  type OrderArrivalSource,
+} from '@/lib/order-delivery-date';
 import { ORDER_STATUS_LABELS } from '@/lib/order-status';
 import { clearCheckoutDraft } from '@/lib/payment-checkout-draft';
 import { paymentFailureMessage } from '@/lib/payment-failure-message';
@@ -311,6 +316,11 @@ function OrderSuccessContent() {
   );
   const validOrder = orderId ? readOrderRecord(order, orderId) : null;
   const successOrder = !loading && !error && orderId ? readSuccessOrder(order, orderId) : null;
+  // 취소가 진행 중인 주문은 오지 않으므로 도착 약속(아래 배송 안내)을 보이지 않는다. MY·주문 상세와 같은 규칙이다.
+  const cancelling = isCancellingBeforeArrival({
+    status: validOrder?.status,
+    cancellation: (order as OrderArrivalSource | null)?.cancellation,
+  });
   // 주문 완료의 굵은 도착일 줄. 날짜를 읽을 수 있을 때만 MY 주문 카드와 같은 표기를 쓴다("11월 24일(화) 도착 예정").
   const arrivalHeadline =
     validOrder && formatOrderDeliveryDate(order?.requestedDeliveryDate)
@@ -428,7 +438,7 @@ function OrderSuccessContent() {
             <>
               {/* 도착일이 주문 상품보다 먼저 읽히게 주문번호 바로 아래에 둔다(2026-11-20 사용자 결정 Q2-A).
                     굵은 첫 줄은 MY 주문 카드와 같은 도착일 표기이고, 날짜를 읽지 못하면 "배송 안내"다. */}
-              {!isFeatureOn('order-success-guide') && (
+              {!cancelling && !isFeatureOn('order-success-guide') && (
                 <div className="mt-7">
                   {arrivalHeadline ? (
                     <p
@@ -485,7 +495,7 @@ function OrderSuccessContent() {
                 </div>
               </div>
 
-              {isFeatureOn('order-success-guide') && (
+              {!cancelling && isFeatureOn('order-success-guide') && (
                 <OrderSuccessGuide requestedDeliveryDate={order?.requestedDeliveryDate ?? null} />
               )}
             </>

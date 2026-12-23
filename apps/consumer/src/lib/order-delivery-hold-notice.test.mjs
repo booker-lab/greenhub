@@ -36,7 +36,7 @@ test('기상 보류는 재배송비 없음과 함께 미뤘다고 안내한다',
       reasonCode: 'WEATHER',
       customerResponsible: false,
       redeliveryFee: null,
-      redeliveryPaid: false,
+      redeliveryPayable: false,
     }),
     {
       title: '날씨 때문에 배송을 미뤘어요',
@@ -70,7 +70,7 @@ test('고객 책임 보류는 사유별 제목과 재배송비 결제 안내를 
         reasonCode,
         customerResponsible: true,
         redeliveryFee: 3000,
-        redeliveryPaid: false,
+        redeliveryPayable: true,
       }),
       { title, lines: [sentence, '재배송비 3,000원을 결제하면 다시 배송해요.'] },
       reasonCode,
@@ -84,7 +84,7 @@ test('재배송비를 이미 결제했으면 결제 요청 문장을 빼고 사�
       reasonCode: 'ADDRESS_ISSUE',
       customerResponsible: true,
       redeliveryFee: 3000,
-      redeliveryPaid: true,
+      redeliveryPayable: false,
     }).lines,
     ['적어 주신 주소로 배송지를 찾지 못했어요.'],
   );
@@ -96,7 +96,7 @@ test('고객 책임이 아닌 보류는 재배송비가 없다고 안내하고, 
       reasonCode: 'OTHER',
       customerResponsible: false,
       redeliveryFee: null,
-      redeliveryPaid: false,
+      redeliveryPayable: false,
     }),
     {
       title: '배송을 잠시 미뤘어요',
@@ -108,7 +108,7 @@ test('고객 책임이 아닌 보류는 재배송비가 없다고 안내하고, 
       reasonCode: 'ACCESS_UNAVAILABLE',
       customerResponsible: false,
       redeliveryFee: null,
-      redeliveryPaid: false,
+      redeliveryPayable: false,
     }).lines,
     ['공동현관·출입 방법을 확인하지 못해 배송하지 못했어요.', REDELIVERY_FREE_LINE],
   );
@@ -120,7 +120,7 @@ test('수령 거부는 다른 고객 사유처럼 사유 문구와 재배송비 
       reasonCode: 'RECEIPT_REFUSED',
       customerResponsible: true,
       redeliveryFee: 10000,
-      redeliveryPaid: false,
+      redeliveryPayable: true,
     }),
     {
       title: '수령을 거부하셔서 배송하지 못했어요',
@@ -137,7 +137,7 @@ test('상품 파손은 가게 취소·환불 안내만 보이고 재배송비 �
     reasonCode: 'PRODUCT_DAMAGED',
     customerResponsible: false,
     redeliveryFee: null,
-    redeliveryPaid: false,
+    redeliveryPayable: false,
   });
   assert.deepEqual(notice, {
     title: '상품이 파손돼 배송하지 못했어요',
@@ -161,7 +161,7 @@ test('어떤 문구에도 내부 용어(고객 책임·보류 코드)가 드러�
         reasonCode,
         customerResponsible,
         redeliveryFee: customerResponsible ? 5000 : null,
-        redeliveryPaid: false,
+        redeliveryPayable: customerResponsible,
       });
       const text = [notice.title, ...notice.lines, REDELIVERY_UNPAID_NOTICE].join(' ');
       assert.doesNotMatch(text, /고객 책임|[A-Z_]{4,}/, `${reasonCode}/${customerResponsible}`);
@@ -176,6 +176,54 @@ const redeliveryPayment = (status, extra = {}) => ({
   paid: false,
   requiresRecovery: false,
   ...extra,
+});
+
+test('재배송비를 지금 결제할 수 있는지는 상태마다 한 함수가 정한다', () => {
+  const cases = [
+    ['결제 전', redeliveryPayment('MISSING', { canPay: true }), true],
+    ['결제를 마저 할 주문', redeliveryPayment('PENDING', { canPay: true }), true],
+    ['결제 완료', redeliveryPayment('PAID', { paid: true }), false],
+    ['재배송비 없음', redeliveryPayment('NOT_REQUIRED', { required: false }), false],
+    ['취소 진행 중(결제 전)', redeliveryPayment('MISSING'), false],
+    ['취소 진행 중(결제 중)', redeliveryPayment('PENDING'), false],
+    ...['MISSING', 'FAILED', 'REFUNDED', 'MISMATCHED'].map((status) => [
+      `고객센터 확인(${status})`,
+      redeliveryPayment(status, { requiresRecovery: true }),
+      false,
+    ]),
+  ];
+  for (const [name, payment, expected] of cases) {
+    assert.equal(isRedeliveryFeePayable(payment), expected, name);
+  }
+});
+
+test('재배송비를 내지 않았는데 지금 결제할 수 없으면 결제 요청 문장만 빠진다', () => {
+  for (const reasonCode of [
+    'ACCESS_UNAVAILABLE',
+    'ADDRESS_ISSUE',
+    'CUSTOMER_UNREACHABLE',
+    'RECEIPT_REFUSED',
+    'OTHER',
+  ]) {
+    const input = { reasonCode, customerResponsible: true, redeliveryFee: 3000 };
+    const payable = deliveryHoldNotice({ ...input, redeliveryPayable: true });
+    const blocked = deliveryHoldNotice({ ...input, redeliveryPayable: false });
+    assert.equal(blocked.title, payable.title, reasonCode);
+    assert.deepEqual(blocked.lines, payable.lines.slice(0, 1), reasonCode);
+    // 재배송비가 있는 주문이므로 "재배송비는 없어요."가 대신 나오면 안 된다.
+    assert.ok(!blocked.lines.includes(REDELIVERY_FREE_LINE), reasonCode);
+  }
+});
+
+test('주문 상세 보류 안내는 결제 가능 여부를 이 함수로 넘긴다', async () => {
+  const detailSource = await readFile(
+    new URL('../app/mypage/orders/[id]/_client.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(
+    detailSource,
+    /deliveryHoldNotice\(\{[^}]*redeliveryPayable: isRedeliveryFeePayable\(detail\.redeliveryPayment\),[^}]*\}\)/,
+  );
 });
 
 test('재배송비를 지금 결제할 수 있으면 다음 배송 앞에 결제 조건을 붙인다', () => {
@@ -209,25 +257,6 @@ test('재배송비를 내지 않았고 지금 결제할 수도 없으면 다음 
   // 주문 취소가 진행 중이라 서버가 결제를 막은 상태. 취소 값을 읽지 못해도 결제 상태만으로 숨긴다.
   for (const status of ['MISSING', 'PENDING']) {
     assert.equal(nextDeliveryLabel(redeliveryPayment(status)), null, status);
-  }
-});
-
-test('재배송비를 지금 결제할 수 있는지는 상태마다 한 함수가 정한다', () => {
-  const cases = [
-    ['결제 전', redeliveryPayment('MISSING', { canPay: true }), true],
-    ['결제를 마저 할 주문', redeliveryPayment('PENDING', { canPay: true }), true],
-    ['결제 완료', redeliveryPayment('PAID', { paid: true }), false],
-    ['재배송비 없음', redeliveryPayment('NOT_REQUIRED', { required: false }), false],
-    ['취소 진행 중(결제 전)', redeliveryPayment('MISSING'), false],
-    ['취소 진행 중(결제 중)', redeliveryPayment('PENDING'), false],
-    ...['MISSING', 'FAILED', 'REFUNDED', 'MISMATCHED'].map((status) => [
-      `고객센터 확인(${status})`,
-      redeliveryPayment(status, { requiresRecovery: true }),
-      false,
-    ]),
-  ];
-  for (const [name, payment, expected] of cases) {
-    assert.equal(isRedeliveryFeePayable(payment), expected, name);
   }
 });
 
