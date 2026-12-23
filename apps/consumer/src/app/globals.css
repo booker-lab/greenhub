@@ -154,7 +154,11 @@ body:has([data-buy-bar="round"]) {
   --buy-bar-height: 90px;
 }
 
-/* 키보드로 옮긴 초점이 장바구니·결제의 고정 바 뒤에 숨지 않게 한다. 장바구니 바는 하단 메뉴(64px) 위에 있고, 결제 바는
+/* 키보드로 옮긴 초점이 하단 메뉴(64px) 뒤에 숨지 않게 한다. */
+html {
+  scroll-padding-bottom: calc(76px + env(safe-area-inset-bottom));
+}
+/* 장바구니·결제의 고정 바는 더 높다. 장바구니 바는 하단 메뉴(64px) 위에 있고, 결제 바는
    마감·오류 안내가 뜨면 높아진다. PC 넓은 배치에는 고정 바가 없다. */
 html:has([data-purchase-bar="cart"]) {
   scroll-padding-bottom: calc(210px + env(safe-area-inset-bottom));
