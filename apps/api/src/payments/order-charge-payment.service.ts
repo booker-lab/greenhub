@@ -12,7 +12,10 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { FirestoreService } from '../firestore/firestore.service';
-import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
+import {
+  type CreateOperationIssueInput,
+  OperationIssueWriterService,
+} from '../operations/operation-issue-writer.service';
 import {
   isOrderCancellationInProgress,
   isOrderCancelledOrCancelling,
@@ -21,6 +24,7 @@ import {
   isChargeForCurrentHold,
   isCurrentRedeliveryChargeLinked,
   isCurrentRedeliveryPaymentRequired,
+  isMismatchedChargePayment,
 } from '../orders/redelivery-resume-gate';
 import {
   PortoneClient,
@@ -32,6 +36,18 @@ import {
   type PortonePaymentContextPolicy,
   resolvePortonePaymentContextPolicyFromConfig,
 } from './portone-payment-context';
+import {
+  heldPaymentIssue,
+  holdPaymentInTransaction,
+  isPaymentHeld,
+  PAYMENT_HELD_STATUS,
+  PAYMENT_HOLD_STATUS_FIELD,
+  PAYMENT_ON_HOLD_REASON,
+  type PaymentHoldDecision,
+  preparePaymentHoldRelease,
+  recordPaymentHold,
+  refundedPaymentIssue,
+} from './_lib/payment-context-hold';
 
 type PaymentData = Awaited<ReturnType<PortoneClient['getPayment']>>;
 
@@ -40,6 +56,8 @@ const REFUND_CLAIM_MS = 5 * 60 * 1000;
 const REFUND_OWNER = 'order-charge-refund';
 const CANCELLED_ORDER_CHARGE_REFUND_REASON = '주문 취소에 따른 재배송비 환불';
 const UNNEEDED_CHARGE_REFUND_REASON = '재배송이 필요 없어진 재배송비 결제 환불';
+const MISMATCHED_CHARGE_REFUND_REASON = '결제 상점·통화·채널 불일치';
+const MISMATCHED_CHARGE_REASON = 'payment_context_mismatch';
 // 재배송비 결제가 실제로 필요한 주문 상태(보류 중이거나 결제 후 재개 대기).
 const CHARGE_PAYABLE_ORDER_STATUSES = ['DELIVERY_HELD', 'PREPARING'];
 
@@ -84,10 +102,11 @@ export type OrderChargePaymentCheckResult =
 
 /**
  * 고객 사유 종결 직전 재배송비 확인 결과.
- * - not_pending: 청구가 없거나 PENDING이 아니어서 PortOne을 조회하지 않았다(트랜잭션이 기존 판정표로 다시 본다).
+ * - not_pending: 청구가 없거나 PENDING이 아니다(트랜잭션이 기존 판정표로 다시 본다). 받을 수 없는 결제라 방금
+ *   환불한 청구도 여기에 든다.
  * - not_paid: PortOne이 결제 없음·결제 전(READY)·실패·취소라고 답했다. 돈이 잡혀 있지 않다.
  * - finalized: PortOne이 PAID라 웹훅과 같은 finalizePaid로 확정했다(재배송을 해야 하므로 종결 불가).
- * - inconclusive: 조회 실패·시간 초과·간격 안 재조회·가상계좌 대기 등 결제 여부를 확정하지 못했다(종결 불가).
+ * - inconclusive: 조회 실패·시간 초과·간격 안 재조회·가상계좌 대기·결제 멈춤 등 결제 여부를 확정하지 못했다(종결 불가).
  */
 export type ClosureChargeCheckResult = 'not_pending' | 'not_paid' | 'finalized' | 'inconclusive';
 
@@ -104,6 +123,7 @@ type MarkFailedOptions = {
  * 웹훅 밖 재배송비 확인 한 건의 결과.
  * - skipped: 이미 확정됐거나 간격 안에 다른 실행이 조회해 이번에는 조회하지 않았다.
  * - finalized: PortOne이 PAID라 웹훅과 같은 finalizePaid를 거쳤다.
+ * - held: PortOne은 PAID지만 우리 결제인지 확인할 수 없어 멈췄다. 확정도 환불도 하지 않았다.
  * - failed: 주문에 필요 없어진 오래된 청구이고 PortOne에 돈이 없어 기존 markFailed로 닫았다.
  * - left_pending: PAID가 아니어서 그대로 두었다(손님이 같은 결제를 다시 시도할 수 있다).
  * - lookup_failed: PortOne 조회 실패·시간 초과. 상태를 바꾸지 않았다.
@@ -112,6 +132,7 @@ type MarkFailedOptions = {
 export type PendingChargeCheckResult =
   | 'skipped'
   | 'finalized'
+  | 'held'
   | 'failed'
   | 'left_pending'
   | 'lookup_failed'
@@ -182,9 +203,15 @@ export type ChargeRefundRunResult =
   | 'not_automatic_target'
   | 'not_refundable';
 
+/** 확정 트랜잭션의 결정. refundReason·hold는 커밋 뒤 이 서비스가 처리하고 나머지만 호출자에게 답한다. */
+type ChargeFinalizeDecision = Record<string, unknown> & {
+  refundReason?: string;
+  hold?: PaymentHoldDecision & { issue: CreateOperationIssueInput };
+};
+
 /**
  * PAID로 기록된 재배송비를 이어서 환불해도 되는지. 웹훅 재전송·10분 작업·운영자 재시도가 함께 쓴다.
- * - refund: 취소(진행) 주문이거나 필요 없어진 결제로 기록됐다.
+ * - refund: 취소(진행) 주문이거나 필요 없어진 결제, 받을 수 없는 결제(상점·통화·채널 불일치)로 기록됐다.
  * - normal: 정상 재배송비다.
  * - unsafe: 환불 조건에는 맞지만 문서끼리 어긋나거나 주문이 지금 쓰는 결제라 사람이 봐야 한다.
  */
@@ -199,7 +226,8 @@ function continuedChargeRefund(
   chargeId: string,
 ): ContinuedChargeRefund {
   const cancelled = isOrderCancelledOrCancelling(order);
-  if (!cancelled && !charge['unneededPaidAt']) return { kind: 'normal' };
+  const mismatched = isMismatchedChargePayment(charge);
+  if (!cancelled && !mismatched && !charge['unneededPaidAt']) return { kind: 'normal' };
   if (
     charge['id'] !== chargeId ||
     charge['portonePaymentId'] !== `${PAYMENT_ID_PREFIX}${chargeId}` ||
@@ -209,6 +237,8 @@ function continuedChargeRefund(
   ) {
     return { kind: 'unsafe', failureStage: 'charge_mismatch' };
   }
+  // 주문에 연결돼 있어도 재배송에 쓸 수 없는 결제다. charge_in_use로 넘기지 않고 환불한다.
+  if (mismatched) return { kind: 'refund', reason: MISMATCHED_CHARGE_REFUND_REASON };
   if (cancelled) return { kind: 'refund', reason: CANCELLED_ORDER_CHARGE_REFUND_REASON };
   if (order && isChargeUsedByOrder(order, charge, chargeId)) {
     return { kind: 'unsafe', failureStage: 'charge_in_use' };
@@ -284,6 +314,7 @@ export class OrderChargePaymentService {
       return { ok: true, reason: 'transaction_ready_ignored' };
     }
     if (type !== 'Transaction.Paid') {
+      if (type === 'Transaction.Cancelled') await this.releasePaymentHold(chargeId, paymentId);
       return this.markFailed(chargeId, paymentId);
     }
 
@@ -383,14 +414,18 @@ export class OrderChargePaymentService {
     if (!ORDER_ID_PATTERN.test(chargeId)) return 'inconclusive';
     const paymentId = `${PAYMENT_ID_PREFIX}${chargeId}`;
     const chargeRef = this.firestore.doc(`orderCharges/${chargeId}`);
-    let claim: ClosureChargeCheckResult | 'claimed';
+    let claim: ClosureChargeCheckResult | 'claimed' | 'claimed_held';
     try {
       claim = await this.firestore.runTransaction(
-        async (tx): Promise<ClosureChargeCheckResult | 'claimed'> => {
+        async (tx): Promise<ClosureChargeCheckResult | 'claimed' | 'claimed_held'> => {
           const snap = await tx.get(chargeRef);
           if (!snap.exists) return 'not_pending';
           const charge = snap.data() as Record<string, any>;
-          if (charge['status'] !== 'PENDING') return 'not_pending';
+          // 멈춘 결제는 실패 웹훅이 먼저 와 FAILED로 남은 청구라도 손님 돈이 잡혀 있을 수 있다.
+          const held = isPaymentHeld(charge);
+          if (charge['status'] !== 'PENDING' && !(charge['status'] === 'FAILED' && held)) {
+            return 'not_pending';
+          }
           if (charge['type'] !== 'REDELIVERY_FEE' || charge['portonePaymentId'] !== paymentId) {
             return 'inconclusive';
           }
@@ -406,14 +441,15 @@ export class OrderChargePaymentService {
           }
           // status·updatedAt은 바꾸지 않는다.
           tx.update(chargeRef, { [ORDER_CHARGE_PAYMENT_CHECK_FIELD]: now });
-          return 'claimed';
+          return held ? 'claimed_held' : 'claimed';
         },
       );
     } catch (error) {
       this.logClosureCheck('조회 기록 실패', chargeId, error);
       return 'inconclusive';
     }
-    if (claim !== 'claimed') return claim;
+    if (claim !== 'claimed' && claim !== 'claimed_held') return claim;
+    const held = claim === 'claimed_held';
 
     let paymentData: PaymentData;
     try {
@@ -424,21 +460,23 @@ export class OrderChargePaymentService {
         error.status === 404 &&
         error.type === 'PAYMENT_NOT_FOUND'
       ) {
-        // 결제창을 연 적이 없는 청구다. 돈이 없다.
-        return 'not_paid';
+        // 결제창을 연 적이 없는 청구다. 돈이 없다. 멈춘 결제는 PAID였으므로 믿지 않는다.
+        return held ? 'inconclusive' : 'not_paid';
       }
       this.logClosureCheck('결제 조회 보류', chargeId, error);
       return 'inconclusive';
     }
     if (paymentData.status === 'PAID') {
       try {
-        await this.finalizePaid(chargeId, paymentId, paymentData);
-        return 'finalized';
+        const outcome = await this.finalizePaid(chargeId, paymentId, paymentData);
+        if (outcome['reason'] === PAYMENT_ON_HOLD_REASON) return 'inconclusive';
+        return outcome['reason'] === MISMATCHED_CHARGE_REASON ? 'not_pending' : 'finalized';
       } catch (error) {
         this.logClosureCheck('확정 보류', chargeId, error);
         return 'inconclusive';
       }
     }
+    if (held && paymentData.status !== 'CANCELLED') return 'inconclusive';
     return CLOSURE_PROVIDER_NOT_PAID_STATUSES.has(paymentData.status) ? 'not_paid' : 'inconclusive';
   }
 
@@ -475,15 +513,20 @@ export class OrderChargePaymentService {
   private async runReconcilePendingCharges() {
     const nowMs = Date.now();
     const cutoff = new Date(nowMs - PENDING_CHARGE_MIN_AGE_MS);
-    const snap = await this.firestore
-      .collection('orderCharges')
-      .where('status', '==', 'PENDING')
-      .where('createdAt', '<', this.firestore.Timestamp.fromDate(cutoff))
-      .get();
-    if (snap.empty) return;
+    const charges = this.firestore.collection('orderCharges');
+    // 멈춘 결제는 실패 웹훅이 먼저 와 FAILED로 남은 청구일 수 있어 따로 찾는다.
+    const [pending, held] = await Promise.all([
+      charges
+        .where('status', '==', 'PENDING')
+        .where('createdAt', '<', this.firestore.Timestamp.fromDate(cutoff))
+        .get(),
+      charges.where(PAYMENT_HOLD_STATUS_FIELD, '==', PAYMENT_HELD_STATUS).get(),
+    ]);
+    const docs = [...new Map([...pending.docs, ...held.docs].map((doc) => [doc.id, doc])).values()];
+    if (docs.length === 0) return;
 
     // 조회한 적 없는 청구부터, 그다음 오래전에 조회한 청구 순으로 상한만큼만 본다.
-    const due = snap.docs
+    const due = docs
       .map((doc: any) => ({ id: String(doc.id), data: doc.data() as Record<string, any> }))
       .filter(({ id, data }) => this.isPendingChargeDue(id, data, nowMs))
       .sort((a, b) => this.providerCheckedAtMs(a.data) - this.providerCheckedAtMs(b.data))
@@ -498,7 +541,7 @@ export class OrderChargePaymentService {
       return acc;
     }, {});
     this.logger.log(
-      `[OrderChargeScheduler] 재배송비 PENDING 확인 ${due.length}건(대상 ${snap.size}건) ${Object.entries(
+      `[OrderChargeScheduler] 재배송비 PENDING 확인 ${due.length}건(대상 ${docs.length}건) ${Object.entries(
         counts,
       )
         .map(([key, value]) => `${key}=${value}`)
@@ -543,13 +586,16 @@ export class OrderChargePaymentService {
     }
 
     if (paymentData.status !== 'PAID') {
+      if (paymentData.status === 'CANCELLED' && isPaymentHeld(claim.charge)) {
+        await this.releasePaymentHold(chargeId, paymentId);
+      }
       return this.settleUnpaidPendingCharge(chargeId, paymentId, paymentData.status);
     }
     try {
       // 웹훅과 같은 확정 경로다. 상태·식별자·금액 검증, 필요 없는 결제의 기록 뒤 환불,
       // 그리고 상점·통화·채널 검증이 그대로 적용되고 웹훅과 겹쳐도 트랜잭션 상태 확인으로 한 번만 반영된다.
-      await this.finalizePaid(chargeId, paymentId, paymentData);
-      return 'finalized';
+      const outcome = await this.finalizePaid(chargeId, paymentId, paymentData);
+      return outcome['reason'] === PAYMENT_ON_HOLD_REASON ? 'held' : 'finalized';
     } catch (error) {
       this.logPendingChargeError('확정 보류', chargeId, error);
       return 'finalize_failed';
@@ -576,8 +622,10 @@ export class OrderChargePaymentService {
   }
 
   private isPendingChargeDue(chargeId: string, charge: Record<string, any>, nowMs: number) {
+    const awaitsPayment =
+      charge['status'] === 'PENDING' || (charge['status'] === 'FAILED' && isPaymentHeld(charge));
     if (
-      charge['status'] !== 'PENDING' ||
+      !awaitsPayment ||
       charge['type'] !== 'REDELIVERY_FEE' ||
       charge['portonePaymentId'] !== `${PAYMENT_ID_PREFIX}${chargeId}`
     ) {
@@ -680,20 +728,11 @@ export class OrderChargePaymentService {
 
   private async finalizePaid(chargeId: string, paymentId: string, paymentData: PaymentData) {
     const chargeRef = this.firestore.doc(`orderCharges/${chargeId}`);
-    // 운영에서 LIVE 채널·KRW가 아닌 결제는 금액 불일치와 같이 확정하지 않고 청구를 그대로 둔다.
-    const contextMismatch = findPortonePaymentContextMismatch(
-      paymentData,
-      this.paymentContextPolicy,
-    );
-    if (contextMismatch) {
-      this.logger.warn(
-        `재배송비 결제 상점·통화·채널 불일치 paymentId=${paymentId} field=${contextMismatch.field} actual=${contextMismatch.actual ?? 'none'}`,
-      );
-    }
+    const mismatch = findPortonePaymentContextMismatch(paymentData, this.paymentContextPolicy);
     // Retry purity: the post-transaction decision must come only from the
     // committed attempt's return value. An outer `let result` would leak an
     // aborted attempt's decision across OCC retry.
-    const result: Record<string, unknown> & { refundReason?: string } =
+    const result: ChargeFinalizeDecision =
       await this.firestore.runTransaction(async (tx) => {
         const chargeSnap = await tx.get(chargeRef);
         if (!chargeSnap.exists) return { ok: false, reason: 'charge_not_found' };
@@ -721,8 +760,10 @@ export class OrderChargePaymentService {
           charge['type'] !== 'REDELIVERY_FEE' ||
           charge['portonePaymentId'] !== paymentId ||
           paymentData.status !== 'PAID' ||
-          paymentData.amount.total !== charge['amount'] ||
-          contextMismatch !== null
+          // 운영에서는 상점·통화·채널 판정이 금액보다 먼저다. 비운영은 어느 쪽이 달라도 확정하지 않고 그대로 둔다.
+          (mismatch
+            ? !this.paymentContextPolicy.production
+            : paymentData.amount.total !== charge['amount'])
         ) {
           throw new BadRequestException('재배송비 결제 정보가 일치하지 않습니다.');
         }
@@ -733,6 +774,30 @@ export class OrderChargePaymentService {
           throw new BadRequestException('재배송비 결제 정보가 일치하지 않습니다.');
         }
         const now = this.firestore.Timestamp.now();
+        const issueTarget = {
+          storeId: String(charge['storeId'] ?? ''),
+          orderId: String(charge['orderId'] ?? ''),
+          chargeId,
+          portonePaymentId: paymentId,
+        };
+        if (mismatch?.action === 'hold') {
+          return {
+            ok: false,
+            reason: PAYMENT_ON_HOLD_REASON,
+            hold: {
+              ...holdPaymentInTransaction(tx, chargeRef, charge, mismatch, now),
+              issue: heldPaymentIssue({ ...issueTarget, mismatch }),
+            },
+          };
+        }
+        const releaseHold = await preparePaymentHoldRelease(
+          this.firestore,
+          tx,
+          chargeRef,
+          charge,
+          paymentId,
+          now,
+        );
         const paidUpdate = {
           status: 'PAID',
           portoneTransactionId: paymentData.transactionId,
@@ -741,6 +806,27 @@ export class OrderChargePaymentService {
           failedAt: null,
           updatedAt: now,
         };
+        if (mismatch) {
+          // 받을 수 없는 결제다. 환불할 결제로 기록하고 환불한다. 이 표시가 있는 청구로는 재배송을 재개하지 않는다.
+          await this.issueWriter?.createOrMergeIssue(
+            refundedPaymentIssue({ ...issueTarget, mismatch }),
+            tx,
+            { keepClosed: true },
+          );
+          releaseHold();
+          tx.update(chargeRef, {
+            ...paidUpdate,
+            // 청구 금액과 다르게 결제됐어도 결제된 금액 전부를 돌려준다.
+            paymentContextMismatch: { field: mismatch.field, amount: paymentData.amount.total },
+            refundClaim: createReadyChargeRefundClaim(now),
+          });
+          return {
+            ok: false,
+            reason: MISMATCHED_CHARGE_REASON,
+            refundReason: MISMATCHED_CHARGE_REFUND_REASON,
+          };
+        }
+        releaseHold();
         if (isOrderCancelledOrCancelling(order)) {
           // The customer completed payment after the order was cancelled (or
           // while cancellation is in progress). Record the provider-confirmed
@@ -780,7 +866,16 @@ export class OrderChargePaymentService {
         tx.update(chargeRef, paidUpdate);
         return { ok: true, status: 'PAID' };
       });
-    const { refundReason, ...response } = result;
+    const { refundReason, hold, ...response } = result;
+    if (hold?.needsRecord && mismatch && this.issueWriter) {
+      await recordPaymentHold(
+        this.firestore,
+        this.issueWriter,
+        chargeRef,
+        mismatch.field,
+        hold.issue,
+      );
+    }
     if (refundReason) {
       const refund = await this.refundCharge(chargeRef, { reason: refundReason });
       if (refund === 'claim_in_flight' || refund === 'claim_unreadable') {
@@ -793,6 +888,27 @@ export class OrderChargePaymentService {
       }
     }
     return response;
+  }
+
+  /** PortOne에서 이미 취소된 결제는 더 멈춰 둘 돈이 없다. 멈춤을 끝내고 그 운영 기록을 닫는다. */
+  private async releasePaymentHold(chargeId: string, paymentId: string): Promise<void> {
+    const now = this.firestore.Timestamp.now();
+    await this.firestore.runTransaction(async (tx) => {
+      const chargeRef = this.firestore.doc(`orderCharges/${chargeId}`);
+      const snap = await tx.get(chargeRef);
+      if (!snap.exists) return;
+      const charge = snap.data() as Record<string, any>;
+      if (charge['portonePaymentId'] !== paymentId) return;
+      const releaseHold = await preparePaymentHoldRelease(
+        this.firestore,
+        tx,
+        chargeRef,
+        charge,
+        paymentId,
+        now,
+      );
+      releaseHold();
+    });
   }
 
   private async markFailed(chargeId: string, paymentId: string, options: MarkFailedOptions = {}) {
@@ -811,6 +927,8 @@ export class OrderChargePaymentService {
         if (charge['status'] !== 'PENDING') {
           return { ok: true, reason: 'already_processed' };
         }
+        // 멈춘 결제는 PAID로 확인된 돈이다. 늦게 온 실패 웹훅이나 조회 결과로 실패 처리하지 않는다.
+        if (isPaymentHeld(charge)) return { ok: true, reason: PAYMENT_ON_HOLD_REASON };
         if (options.onlyIfUnneededCreatedBeforeMs !== undefined) {
           // FAILED는 손님 화면에서 결제 버튼을 닫으므로(복구 필요) 현재 보류에 필요한 청구는 닫지 않는다.
           const createdAtMs = toMillis(charge['createdAt']);
@@ -871,7 +989,7 @@ export class OrderChargePaymentService {
           orderId: String(charge['orderId'] ?? ''),
           storeId: String(charge['storeId'] ?? ''),
           portonePaymentId: charge['portonePaymentId'],
-          amount: charge['amount'],
+          amount: charge['paymentContextMismatch']?.['amount'] ?? charge['amount'],
         };
         const automatic = 'autoRetryLimit' in request;
         const readOrder = async () => {

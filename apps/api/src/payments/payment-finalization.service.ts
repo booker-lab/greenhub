@@ -8,7 +8,10 @@ import {
   REFUND_NOTICE_REASONS,
   refundNoticeIdempotencyKey,
 } from '../notifications/refund-notice-reasons';
-import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
+import {
+  type CreateOperationIssueInput,
+  OperationIssueWriterService,
+} from '../operations/operation-issue-writer.service';
 import { OpsAlertService } from '../ops-alerts/ops-alert.service';
 import {
   LatePaymentCapacityError,
@@ -21,6 +24,7 @@ import { createPortoneRefundIdempotencyKey, PortoneClient } from './portone.clie
 import { createReadyRefundClaim, PaymentRefundService } from './payment-refund.service';
 import {
   findPortonePaymentContextMismatch,
+  type PortonePaymentContextMismatch,
   type PortonePaymentContextPolicy,
   resolvePortonePaymentContextPolicyFromConfig,
 } from './portone-payment-context';
@@ -42,6 +46,16 @@ import {
   readFinalizationRefundMarker,
   RefundInFlightException,
 } from './_lib/refund-ownership';
+import {
+  heldPaymentIssue,
+  holdPaymentInTransaction,
+  isPaymentHeld,
+  PAYMENT_ON_HOLD_REASON,
+  type PaymentHoldDecision,
+  preparePaymentHoldRelease,
+  recordPaymentHold,
+  refundedPaymentIssue,
+} from './_lib/payment-context-hold';
 import { customerOrderLabel } from '../notifications/customer-order-label';
 import { textField } from '../common/text-field';
 
@@ -64,6 +78,10 @@ type FinalizeSettleDecision =
   | { kind: 'applied' }
   | { kind: 'refund_cancelled_order' }
   | { kind: 'finalization_refund_owned' }
+  // 운영에서 받을 수 없는 결제(TEST 채널·KRW가 아닌 통화). 확정 환불로 돌려준다.
+  | { kind: 'mismatch_refund' }
+  // 우리 결제인지 확인할 수 없다. 확정도 환불도 하지 않는다.
+  | ({ kind: 'held' } & PaymentHoldDecision)
   | { kind: 'noop' };
 
 type FinalizationRefundClaim = {
@@ -127,7 +145,7 @@ export class PaymentFinalizationService {
   ) {
     this.paymentContextPolicy = resolvePortonePaymentContextPolicyFromConfig(config);
     const policy = this.paymentContextPolicy;
-    if (policy.requireLiveChannel && !policy.expectedStoreId) {
+    if (policy.production && !policy.expectedStoreId) {
       this.logger.warn('PORTONE_STORE_ID가 없어 결제 확정 시 PortOne 상점 비교를 건너뜁니다.');
     }
   }
@@ -175,33 +193,9 @@ export class PaymentFinalizationService {
       return { ok: true, reason: 'already_processed' };
     }
 
-    const contextMismatch = findPortonePaymentContextMismatch(
-      paymentData,
-      this.paymentContextPolicy,
-    );
-    // 이미 PAID로 기록된 결제의 취소 주문은 확정이 아니라 환불만 남았다. 여기서 따로 환불하면 결제 문서의
-    // refundClaim·providerKey와 다른 키로 두 번 요청하게 되므로 아래 취소 주문 환불 경로에 맡긴다.
-    if (contextMismatch && !(await this.isRecordedCancellationPayment(orderId, order))) {
-      // 금액 불일치와 같은 환불·취소 경로를 그대로 쓴다.
-      await this.audit.log('payment.context_mismatch', {
-        userId: order['userId'] as string,
-        detail: {
-          orderId,
-          field: contextMismatch.field,
-          expected: contextMismatch.expected,
-          actual: contextMismatch.actual,
-        },
-      });
-      return this.settleFinalizationRefund(
-        orderId,
-        order,
-        paymentData,
-        'payment_context_mismatch',
-        autoRetryLimit,
-      );
-    }
-
-    if (paymentData.amount.total !== order['totalAmount']) {
+    // 상점·통화·채널 판정이 금액보다 먼저다. 확정 트랜잭션 안에서 이미 시작된 환불 다음에 적용한다.
+    const mismatch = findPortonePaymentContextMismatch(paymentData, this.paymentContextPolicy);
+    if (!mismatch && paymentData.amount.total !== order['totalAmount']) {
       await this.audit.log('payment.amount_tampered', {
         userId: order['userId'] as string,
         detail: { orderId, expected: order['totalAmount'], actual: paymentData.amount.total },
@@ -239,6 +233,15 @@ export class PaymentFinalizationService {
           const payment = paymentSnap.exists ? (paymentSnap.data() as Record<string, any>) : null;
           if (payment?.['status'] !== 'CANCELLED' && !payment?.['refundedAt']) {
             if (payment?.['status'] !== 'PAID') {
+              if (mismatch) return this.rejectMismatch(tx, orderRef, freshOrder, mismatch, now);
+              const releaseHold = await preparePaymentHoldRelease(
+                this.firestore,
+                tx,
+                orderRef,
+                freshOrder,
+                orderId,
+                now,
+              );
               await this.writePaidPaymentInTransaction(
                 tx,
                 orderId,
@@ -250,17 +253,26 @@ export class PaymentFinalizationService {
                 // 이 커밋 뒤 환불을 시작하기 전에 멈춰도 10분 작업이 찾아 이어받는다.
                 createReadyRefundClaim(now),
               );
+              releaseHold();
             }
             return { kind: 'refund_cancelled_order' };
           }
           return { kind: 'noop' };
         }
-        if (contextMismatch) return { kind: 'noop' };
+        if (mismatch) return this.rejectMismatch(tx, orderRef, freshOrder, mismatch, now);
         // 결제 문서는 아래 capacity·주문 write보다 먼저 읽는다(트랜잭션은 읽기가 쓰기보다 앞선다).
         const existingPaymentSnap = await tx.get(paymentRef);
         const existingPayment = existingPaymentSnap.exists
           ? (existingPaymentSnap.data() as Record<string, any>)
           : null;
+        const releaseHold = await preparePaymentHoldRelease(
+          this.firestore,
+          tx,
+          orderRef,
+          freshOrder,
+          orderId,
+          now,
+        );
 
         if (this.isLegacyTimeoutPaymentCandidate(freshOrder)) {
           await reacquireLegacyDailyCapacityInTransaction(this.firestore, tx, orderId, freshOrder);
@@ -326,6 +338,7 @@ export class PaymentFinalizationService {
           now,
           finalStatus,
         );
+        releaseHold();
         return { kind: 'applied' };
       });
     } catch (error) {
@@ -355,6 +368,40 @@ export class PaymentFinalizationService {
     if (decision.kind === 'refund_cancelled_order') {
       return this.refundCancelledOrderPayment(orderId, order, autoRetryLimit);
     }
+    if (mismatch && decision.kind === 'mismatch_refund') {
+      await this.auditMismatch(orderId, order, mismatch);
+      return this.settleFinalizationRefund(
+        orderId,
+        order,
+        paymentData,
+        'payment_context_mismatch',
+        autoRetryLimit,
+        refundedPaymentIssue({
+          storeId: textField(order['storeId']),
+          orderId,
+          portonePaymentId: orderId,
+          mismatch,
+        }),
+      );
+    }
+    if (mismatch && decision.kind === 'held') {
+      if (decision.needsRecord) {
+        await recordPaymentHold(
+          this.firestore,
+          this.issueWriter,
+          this.firestore.doc(`orders/${orderId}`),
+          mismatch.field,
+          heldPaymentIssue({
+            storeId: textField(order['storeId']),
+            orderId,
+            portonePaymentId: orderId,
+            mismatch,
+          }),
+        );
+      }
+      if (decision.isNew) await this.auditMismatch(orderId, order, mismatch);
+      return { ok: false, reason: PAYMENT_ON_HOLD_REASON };
+    }
     if (decision.kind !== 'applied') return { ok: true, reason: 'already_processed' };
 
     // 결제가 확정된 주문 한 건에 한 번만 오는 자리. 손님 알림을 늦추지 않게 기다리지 않는다.
@@ -371,6 +418,48 @@ export class PaymentFinalizationService {
       orderId,
     );
     return { ok: true, status: newStatus };
+  }
+
+  /** 확정할 수 없는 결제를 환불로 보내거나, 우리 결제인지 모르면 주문에 멈춤 표시를 남긴다. */
+  private rejectMismatch(
+    tx: any,
+    orderRef: any,
+    order: Record<string, any>,
+    mismatch: PortonePaymentContextMismatch,
+    now: unknown,
+  ): FinalizeSettleDecision {
+    if (mismatch.action === 'refund') return { kind: 'mismatch_refund' };
+    return { kind: 'held', ...holdPaymentInTransaction(tx, orderRef, order, mismatch, now) };
+  }
+
+  private async auditMismatch(
+    orderId: string,
+    order: Record<string, any>,
+    mismatch: PortonePaymentContextMismatch,
+  ) {
+    await this.audit.log('payment.context_mismatch', {
+      userId: order['userId'] as string,
+      detail: { orderId, ...mismatch },
+    });
+  }
+
+  /** PortOne에서 이미 취소된 결제는 더 멈춰 둘 돈이 없다. 멈춤을 끝내고 그 운영 기록을 닫는다. */
+  async releasePaymentHold(orderId: string): Promise<void> {
+    const now = this.firestore.Timestamp.now();
+    await this.firestore.runTransaction(async (tx) => {
+      const orderRef = this.firestore.doc(`orders/${orderId}`);
+      const snap = await tx.get(orderRef);
+      if (!snap.exists) return;
+      const releaseHold = await preparePaymentHoldRelease(
+        this.firestore,
+        tx,
+        orderRef,
+        snap.data() as Record<string, any>,
+        orderId,
+        now,
+      );
+      releaseHold();
+    });
   }
 
   /**
@@ -405,6 +494,7 @@ export class PaymentFinalizationService {
   /**
    * 확정 환불을 시작하거나 이어받아 끝내고, 환불이 실제로 끝났을 때만 주문을 닫거나 손님에게 알린다.
    * 다른 시도가 처리 중이면 RefundInFlightException을 던진다.
+   * @param startIssue 환불을 새로 시작하는 트랜잭션이 소유 표시와 함께 남길 운영 기록.
    */
   private async settleFinalizationRefund(
     orderId: string,
@@ -412,12 +502,14 @@ export class PaymentFinalizationService {
     paymentData: PaymentData | null,
     reason: FinalizationRefundReasonClass | null,
     autoRetryLimit?: number,
+    startIssue?: CreateOperationIssueInput,
   ) {
     const result = await this.refundWithFinalizationOwnership(
       orderId,
       paymentData,
       reason,
       autoRetryLimit,
+      startIssue,
     );
     if (result.outcome === 'order_missing') return { ok: false, reason: 'order_not_found' };
     if (result.outcome === 'payment_refund_owned') {
@@ -667,6 +759,8 @@ export class PaymentFinalizationService {
       const order = orderSnap.data() as Record<string, any>;
       // 확정 환불이 끝나지 않은 주문은 그 환불을 끝낸 시도가 닫는다.
       if (isFinalizationRefundUnfinished(order)) return false;
+      // 멈춘 결제는 PAID로 확인된 돈이다. 시간 초과나 늦게 온 실패 웹훅으로 자리를 돌려주지 않는다.
+      if (isPaymentHeld(order)) return false;
       // 환불은 끝났는데 주문을 닫기 전에 멈췄다. 닫는 호출자의 사유가 아니라 저장된 환불 사유로 닫는다.
       const refundReason = readFinalizationRefundMarker(order)?.reason;
       const cancelReason = isMismatchRefund(refundReason) ? refundReason : reason;
@@ -687,8 +781,9 @@ export class PaymentFinalizationService {
   }
 
   /**
-   * Direct provider-cancel entry point shared by the three finalization refund
-   * paths (amount mismatch, round late-capacity, legacy late-capacity).
+   * Direct provider-cancel entry point shared by the four finalization refund
+   * paths (amount mismatch, payment context mismatch, round late-capacity,
+   * legacy late-capacity).
    * F2: no provider cancel without persisted ownership recorded BEFORE the
    * provider call. F4/F5: any attempt that follows an unclear provider result
    * reconciles via getPayment readback before any cancel POST, and never
@@ -701,8 +796,14 @@ export class PaymentFinalizationService {
     paymentData: PaymentData | null,
     requestedReason: FinalizationRefundReasonClass | null,
     autoRetryLimit?: number,
+    startIssue?: CreateOperationIssueInput,
   ): Promise<FinalizationRefundResult> {
-    const claim = await this.claimFinalizationRefund(orderId, requestedReason, autoRetryLimit);
+    const claim = await this.claimFinalizationRefund(
+      orderId,
+      requestedReason,
+      autoRetryLimit,
+      startIssue,
+    );
     if (claim.outcome === 'in_flight') throw new RefundInFlightException();
     if (claim.outcome === 'unreadable') {
       if (autoRetryLimit !== undefined) return { outcome: 'auto_retry_stopped' };
@@ -771,6 +872,7 @@ export class PaymentFinalizationService {
     orderId: string,
     requestedReason: FinalizationRefundReasonClass | null,
     autoRetryLimit?: number,
+    startIssue?: CreateOperationIssueInput,
   ): Promise<FinalizationRefundClaimOutcome> {
     const token = randomUUID();
     const now = this.firestore.Timestamp.now();
@@ -839,6 +941,18 @@ export class PaymentFinalizationService {
         // Fresh refund operation: fix the provider idempotency identity now,
         // persisted with the claim before any provider call.
         const providerKey = createPortoneRefundIdempotencyKey('finalization-refund');
+        const releaseHold = await preparePaymentHoldRelease(
+          this.firestore,
+          tx,
+          orderRef,
+          order,
+          orderId,
+          now,
+        );
+        if (startIssue) {
+          await this.issueWriter.createOrMergeIssue(startIssue, tx, { keepClosed: true });
+        }
+        releaseHold();
         tx.update(orderRef, {
           finalizationRefund: {
             token,
@@ -987,6 +1101,7 @@ export class PaymentFinalizationService {
       if (!snap.exists) return false;
       const order = snap.data() as Record<string, any>;
       if (readFinalizationRefundMarker(order)?.token !== token) return false;
+      // 늦은 결제 환불 기록은 한도를 다시 잡지 못한 환불(late_capacity_*)에만 남긴다.
       const recordsLateRefund = !isMismatchRefund(reason) && !order['latePaymentRefundedAt'];
       tx.update(orderRef, {
         finalizationRefund: {
@@ -1130,12 +1245,6 @@ export class PaymentFinalizationService {
       (order['status'] === 'CANCELLED' && order['cancelReason'] !== 'timeout') ||
       isOrderCancellationInProgress(order)
     );
-  }
-
-  private async isRecordedCancellationPayment(orderId: string, order: Record<string, any>) {
-    if (!this.isCancellationSettlementCandidate(order)) return false;
-    const paymentSnap = await this.firestore.doc(`payments/${orderId}`).get();
-    return paymentSnap.exists && paymentSnap.data()?.['status'] === 'PAID';
   }
 
   private isLegacyTimeoutPaymentCandidate(order: Record<string, any>) {

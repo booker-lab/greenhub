@@ -26,6 +26,11 @@ import {
   RefundInFlightException,
 } from './_lib/refund-ownership';
 import {
+  isPaymentHeld,
+  PAYMENT_HELD_STATUS,
+  PAYMENT_HOLD_STATUS_FIELD,
+} from './_lib/payment-context-hold';
+import {
   isStalledRefundingCancellation,
   ORDER_CANCELLATION_STALLED_TYPE,
   stalledCancellationAttemptId,
@@ -153,6 +158,7 @@ export class PaymentsService {
     if (dto.type !== 'Transaction.Paid') {
       if (dto.type === 'Transaction.Cancelled') {
         await this.settleFinalizationRefundOnProviderCancel(orderId, order);
+        if (isPaymentHeld(order)) await this.finalization.releasePaymentHold(orderId);
       }
       await this.finalization.cancelPendingOrder(orderId, 'payment_failed');
       if (
@@ -442,6 +448,10 @@ export class PaymentsService {
         return;
       }
       try {
+        // 멈춘 결제는 PortOne에서 취소된 것이 확인됐을 때만 닫는다(cancelPendingOrder가 멈춘 주문을 거른다).
+        if (paymentData.status === 'CANCELLED' && isPaymentHeld(doc.data())) {
+          await this.finalization.releasePaymentHold(doc.id);
+        }
         await this.finalization.cancelPendingOrder(doc.id, 'timeout');
       } catch (error) {
         await this.finalization.recordPaymentLookupFailure(doc.id, error);
@@ -708,16 +718,21 @@ export class PaymentsService {
   private async runReconcileCancelledOrderPayments() {
     const nowMs = Date.now();
     const since = new Date(nowMs - LATE_PAYMENT_LOOKBACK_MS);
-    const snap = await this.firestore
-      .collection('orders')
-      .where('status', '==', 'CANCELLED')
-      .where('cancelReason', 'in', [...LATE_PAYMENT_CANCEL_REASONS])
-      .where('updatedAt', '>=', this.firestore.Timestamp.fromDate(since))
-      .get();
-    if (snap.empty) return;
+    const orders = this.firestore.collection('orders');
+    // 멈춘 결제는 취소 사유·기간과 상관없이 다시 확인한다. 웹훅에는 200으로 답해 재전송이 없다.
+    const [recent, held] = await Promise.all([
+      orders
+        .where('status', '==', 'CANCELLED')
+        .where('cancelReason', 'in', [...LATE_PAYMENT_CANCEL_REASONS])
+        .where('updatedAt', '>=', this.firestore.Timestamp.fromDate(since))
+        .get(),
+      orders.where(PAYMENT_HOLD_STATUS_FIELD, '==', PAYMENT_HELD_STATUS).get(),
+    ]);
+    const docs = [...new Map([...recent.docs, ...held.docs].map((doc) => [doc.id, doc])).values()];
+    if (docs.length === 0) return;
 
     // 조회한 적 없는 주문부터, 그다음 오래전에 조회한 주문 순으로 상한만큼만 본다.
-    const due = snap.docs
+    const due = docs
       .map((doc: any) => ({ id: String(doc.id), data: doc.data() as Record<string, any> }))
       .filter(({ data }) => isLatePaymentCheckDue(data, nowMs))
       .sort((a, b) => latePaymentCheckedAtMs(a.data) - latePaymentCheckedAtMs(b.data))
@@ -730,7 +745,7 @@ export class PaymentsService {
       counts[result] = (counts[result] ?? 0) + 1;
     });
     this.logger.log(
-      `[LatePaymentScheduler] 취소 주문 늦은 결제 확인 ${due.length}건(대상 ${snap.size}건) ${Object.entries(
+      `[LatePaymentScheduler] 취소 주문 늦은 결제 확인 ${due.length}건(대상 ${docs.length}건) ${Object.entries(
         counts,
       )
         .map(([key, value]) => `${key}=${value}`)
@@ -767,6 +782,7 @@ export class PaymentsService {
       this.logLatePaymentError('결제 조회 보류', orderId, error);
       return 'lookup_failed';
     }
+    if (paymentData.status === 'CANCELLED') await this.finalization.releasePaymentHold(orderId);
     if (paymentData.status !== 'PAID') return 'not_paid';
 
     try {
@@ -935,10 +951,13 @@ function hasExhaustedAutoRefundRetries(order: Record<string, any>): boolean {
   );
 }
 
-// 늦은 결제 확인 대상: 최근 timeout·payment_failed 취소 주문 중 환불·취소 처리가 이미 시작되지 않았고
-// 마지막 조회 뒤 간격 하한이 지난 주문.
+// 늦은 결제 확인 대상: 최근 timeout·payment_failed 취소 주문 중 환불·취소 처리가 이미 시작되지 않았거나,
+// 결제 확정이 멈춘 취소 주문. 마지막 조회 뒤 간격 하한이 지나야 한다. 멈춘 PENDING 주문은 매분 정리 작업이 본다.
 function isLatePaymentCheckDue(order: Record<string, any>, nowMs: number): boolean {
   if (order['status'] !== 'CANCELLED') return false;
+  if (isPaymentHeld(order)) {
+    return nowMs - latePaymentCheckedAtMs(order) >= LATE_PAYMENT_RECHECK_MS;
+  }
   if (!(LATE_PAYMENT_CANCEL_REASONS as readonly string[]).includes(order['cancelReason'])) {
     return false;
   }

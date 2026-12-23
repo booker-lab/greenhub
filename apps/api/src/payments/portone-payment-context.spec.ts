@@ -1,4 +1,5 @@
 import type { ConfigService } from '@nestjs/config';
+import { resolveE2EProviderMode } from '../common/e2e-provider-mode';
 import {
   findPortonePaymentContextMismatch,
   resolvePortonePaymentContextPolicy,
@@ -23,8 +24,7 @@ describe('PortOne 결제 상점·통화·채널 확인 정책', () => {
   ])('%j 운영 여부는 isProductionRuntime을 따른다', (values, production) => {
     expect(resolvePortonePaymentContextPolicy(values)).toEqual({
       expectedStoreId: null,
-      requireLiveChannel: production,
-      requireContextFields: production,
+      production,
     });
   });
 
@@ -43,15 +43,13 @@ describe('PortOne 결제 상점·통화·채널 확인 정책', () => {
     const config = { get: (key: string) => values[key] } as unknown as ConfigService;
     expect(resolvePortonePaymentContextPolicyFromConfig(config)).toEqual({
       expectedStoreId: 'store-portone-live',
-      requireLiveChannel: true,
-      requireContextFields: true,
+      production: true,
     });
   });
 
   it('직접 생성한 테스트처럼 설정이 없으면 단위 테스트의 비운영 process.env를 쓴다', () => {
     expect(resolvePortonePaymentContextPolicyFromConfig(undefined)).toMatchObject({
-      requireLiveChannel: false,
-      requireContextFields: false,
+      production: false,
     });
   });
 });
@@ -72,26 +70,43 @@ describe('PortOne 결제 상점·통화·채널 비교', () => {
 
   it.each([
     [{ channel: { type: 'TEST' } }, 'channel.type', 'TEST'],
-    [{ channel: undefined }, 'channel.type', null],
-    [{ channel: null }, 'channel.type', null],
-    [{ storeId: 'store-other' }, 'storeId', 'store-other'],
-    [{ storeId: undefined }, 'storeId', null],
     [{ currency: 'USD' }, 'currency', 'USD'],
-    [{ currency: undefined }, 'currency', null],
-  ])('운영 %j 결제는 불일치다', (override, field, actual) => {
+    [{ currency: 'USD', channel: { type: 'TEST' } }, 'currency', 'USD'],
+  ])('운영 %j 결제는 환불한다', (override, field, actual) => {
     expect(findPortonePaymentContextMismatch({ ...livePayment, ...override }, production)).toEqual(
-      expect.objectContaining({ field, actual }),
+      expect.objectContaining({ action: 'refund', field, actual }),
     );
   });
 
-  it('운영에서 PORTONE_STORE_ID가 없으면 상점만 건너뛰고 LIVE·KRW는 계속 요구한다', () => {
+  it.each([
+    [{ storeId: 'store-other' }, 'storeId', 'store-other'],
+    [{ storeId: undefined }, 'storeId', null],
+    [{ storeId: '  ' }, 'storeId', null],
+    [{ currency: undefined }, 'currency', null],
+    [{ channel: undefined }, 'channel.type', null],
+    [{ channel: null }, 'channel.type', null],
+    [{ channel: { type: 'SANDBOX' } }, 'channel.type', 'SANDBOX'],
+    [{ channel: { type: 'test' } }, 'channel.type', 'test'],
+    // 환불 조건과 겹쳐도 멈춤이 먼저다.
+    [{ storeId: 'store-other', channel: { type: 'TEST' } }, 'storeId', 'store-other'],
+    [{ storeId: undefined, currency: 'USD' }, 'storeId', null],
+    [{ currency: undefined, channel: { type: 'TEST' } }, 'currency', null],
+    [{ currency: 'USD', channel: undefined }, 'channel.type', null],
+  ])('운영 %j 결제는 멈춘다', (override, field, actual) => {
+    expect(findPortonePaymentContextMismatch({ ...livePayment, ...override }, production)).toEqual(
+      expect.objectContaining({ action: 'hold', field, actual }),
+    );
+  });
+
+  it('운영에서 PORTONE_STORE_ID가 없으면 같은 상점인지만 건너뛰고 나머지는 계속 요구한다', () => {
     const policy = resolvePortonePaymentContextPolicy({ RAILWAY_ENVIRONMENT_NAME: 'production' });
-    expect(
-      findPortonePaymentContextMismatch({ ...livePayment, storeId: 'store-other' }, policy),
-    ).toBeNull();
-    expect(
-      findPortonePaymentContextMismatch({ ...livePayment, channel: { type: 'TEST' } }, policy),
-    ).toEqual(expect.objectContaining({ field: 'channel.type' }));
+    const find = (override: Record<string, unknown>) =>
+      findPortonePaymentContextMismatch({ ...livePayment, ...override }, policy);
+    expect(find({ storeId: 'store-other' })).toBeNull();
+    expect(find({ storeId: undefined })).toEqual(expect.objectContaining({ action: 'hold' }));
+    expect(find({ channel: { type: 'TEST' } })).toEqual(
+      expect.objectContaining({ action: 'refund' }),
+    );
   });
 
   it('스테이징은 TEST 채널과 필드 없는 stub 응답을 허용한다', () => {
@@ -104,9 +119,51 @@ describe('PortOne 결제 상점·통화·채널 비교', () => {
   it('스테이징도 값이 있으면 상점과 통화를 비교한다', () => {
     expect(
       findPortonePaymentContextMismatch({ ...livePayment, storeId: 'store-other' }, staging),
-    ).toEqual(expect.objectContaining({ field: 'storeId' }));
+    ).toEqual(expect.objectContaining({ action: 'refund', field: 'storeId' }));
     expect(findPortonePaymentContextMismatch({ ...livePayment, currency: 'USD' }, staging)).toEqual(
-      expect.objectContaining({ field: 'currency' }),
+      expect.objectContaining({ action: 'refund', field: 'currency' }),
     );
   });
+});
+
+// 원격 회차 E2E(스테이징 API)와 가짜 PortOne은 상점·통화·채널 값을 주지 않는다. 운영으로 판정되면 모두 멈춘다.
+describe('회차 E2E 가짜 PortOne과 운영 판정', () => {
+  const environments = ['', 'production', 'staging'];
+  const cases = environments.flatMap((greenhub) =>
+    environments.flatMap((vercel) =>
+      ['', 'production', 'test', 'development'].map((node) => [greenhub, vercel, node] as const),
+    ),
+  );
+
+  it.each(cases)(
+    '배포 환경 "%s"·VERCEL_ENV "%s"·NODE_ENV "%s"에서 둘이 함께 켜지지 않는다',
+    (greenhub, vercel, node) => {
+      const values: Record<string, string> = {
+        RAILWAY_ENVIRONMENT_NAME: greenhub,
+        VERCEL_ENV: vercel,
+        NODE_ENV: node,
+        ROUND_DIRECT_E2E_ENABLED: 'true',
+        ROUND_DIRECT_E2E_PROVIDER_MODE: 'stub',
+        ROUND_DIRECT_E2E_ENV: 'preview',
+        ROUND_DIRECT_E2E_SHARED_SECRET: 'secret',
+        ROUND_DIRECT_E2E_RUN_ID: 'local-run-0001',
+        FIREBASE_PROJECT_ID: 'greenhub-round-direct-e2e',
+        ROUND_DIRECT_E2E_ALLOWED_FIREBASE_PROJECTS: 'greenhub-round-direct-e2e',
+      };
+      const config = {
+        get: (key: string, fallback?: string) => values[key] ?? fallback,
+      } as unknown as ConfigService;
+      const { production } = resolvePortonePaymentContextPolicyFromConfig(config);
+      let stub = false;
+      try {
+        stub = resolveE2EProviderMode(config).enabled;
+      } catch {
+        // 운영 표식이 하나라도 있으면 가짜 PortOne이 기동을 거부한다.
+      }
+
+      expect(production && stub).toBe(false);
+      // 원격 회차 E2E가 쓰는 스테이징 배포는 NODE_ENV와 상관없이 가짜 PortOne이고 비운영이다.
+      if (greenhub === 'staging' && !vercel) expect({ production, stub }).toEqual({ production: false, stub: true });
+    },
+  );
 });

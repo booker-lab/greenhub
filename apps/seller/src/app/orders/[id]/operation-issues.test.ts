@@ -144,7 +144,12 @@ describe('가게 전체 운영 기록 목록', () => {
   });
 
   it('서버가 critical로 남기는 결과 불명확 기록 유형을 걸러내지 않는다', () => {
-    for (const type of ['FINALIZATION_REFUND_FAILED', 'DELIVERY_PHOTO_RECONCILIATION_REQUIRED']) {
+    for (const type of [
+      'FINALIZATION_REFUND_FAILED',
+      'DELIVERY_PHOTO_RECONCILIATION_REQUIRED',
+      'PAYMENT_CONTEXT_HELD',
+      'PAYMENT_CONTEXT_REFUNDED',
+    ]) {
       const issue = requireIssue({ ...baseIssue, type, severity: 'critical' });
       expect(issue.type).toBe(type);
       expect(ISSUE_LABELS[issue.type]).toBeTruthy();
@@ -281,6 +286,8 @@ describe('describeIssue', () => {
       'FINALIZATION_REFUND_FAILED',
       'PROVIDER_REVERSAL_DETECTED',
       'ORDER_CANCELLATION_STALLED',
+      'PAYMENT_CONTEXT_HELD',
+      'PAYMENT_CONTEXT_REFUNDED',
     ] as const) {
       const seller = describeIssue(type, 'seller');
       expect(seller).not.toContain('PortOne');

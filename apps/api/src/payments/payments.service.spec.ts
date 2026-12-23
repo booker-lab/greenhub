@@ -238,10 +238,7 @@ describe('결제 최종화 경쟁 조건', () => {
 
     it.each([
       ['운영 TEST 채널', { channel: { type: 'TEST' } }, 'channel.type', 'TEST'],
-      ['다른 상점', { storeId: 'store-other' }, 'storeId', 'store-other'],
       ['KRW가 아닌 통화', { currency: 'USD' }, 'currency', 'USD'],
-      ['채널 정보 없음', { channel: undefined }, 'channel.type', null],
-      ['통화 정보 없음', { currency: undefined }, 'currency', null],
     ])('%s 결제는 금액 불일치처럼 환불하고 취소한다', async (_name, override, field, actual) => {
       const fixture = makeFinalization({}, productionConfig);
 
@@ -882,44 +879,6 @@ describe('재배송비 결제 수명주기', () => {
         fixture.service.handleWebhook('Transaction.Paid', 'order-charge-charge-1'),
       ).resolves.toMatchObject({ ok: true, status: 'PAID' });
       expect(fixture.records.get('orderCharges/charge-1')?.status).toBe('PAID');
-    });
-
-    it.each([
-      ['운영 TEST 채널', { channel: { type: 'TEST' } }],
-      ['채널 정보 없음', { channel: undefined }],
-      ['KRW가 아닌 통화', { currency: 'USD' }],
-      ['다른 상점', { storeId: 'store-other' }],
-    ])('%s 재배송비 결제는 금액 불일치처럼 확정하지 않는다', async (_name, override) => {
-      const fixture = makeChargePayment(productionConfig);
-      fixture.portone.getPayment.mockResolvedValue({ ...liveChargePayment, ...override });
-
-      await expect(
-        fixture.service.handleWebhook('Transaction.Paid', 'order-charge-charge-1'),
-      ).rejects.toThrow('재배송비 결제 정보가 일치하지 않습니다.');
-
-      expect(fixture.records.get('orderCharges/charge-1')).toMatchObject({
-        status: 'PENDING',
-        paidAt: null,
-      });
-      expect(fixture.records.get('orders/order-1')?.status).toBe('DELIVERY_HELD');
-      expect(fixture.portone.refund).not.toHaveBeenCalled();
-    });
-
-    it('실패 웹훅 뒤 들어온 운영 TEST 채널 결제도 FAILED 청구를 PAID로 바꾸지 않는다', async () => {
-      const fixture = makeChargePayment(productionConfig);
-      fixture.records.set('orderCharges/charge-1', {
-        ...fixture.records.get('orderCharges/charge-1')!,
-        status: 'FAILED',
-      });
-      fixture.portone.getPayment.mockResolvedValue({
-        ...liveChargePayment,
-        channel: { type: 'TEST' },
-      });
-
-      await expect(
-        fixture.service.handleWebhook('Transaction.Paid', 'order-charge-charge-1'),
-      ).rejects.toThrow('재배송비 결제 정보가 일치하지 않습니다.');
-      expect(fixture.records.get('orderCharges/charge-1')?.status).toBe('FAILED');
     });
 
     it('스테이징에서는 TEST 채널 재배송비 결제를 확정한다', async () => {

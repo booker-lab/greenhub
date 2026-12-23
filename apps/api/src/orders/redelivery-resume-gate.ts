@@ -34,6 +34,14 @@ export function isCurrentRedeliveryChargeLinked(
   );
 }
 
+/**
+ * 운영에서 받을 수 없는 결제(TEST 채널·KRW가 아닌 통화)로 기록돼 환불하는 청구인지. PAID로 남아 있는 동안에도
+ * 재배송비를 낸 것으로 보지 않는다.
+ */
+export function isMismatchedChargePayment(charge: OrderRecord): boolean {
+  return Boolean(charge['paymentContextMismatch']);
+}
+
 export function isChargeForCurrentHold(
   order: OrderRecord,
   charge: OrderRecord,
@@ -44,6 +52,7 @@ export function isChargeForCurrentHold(
   const fee = hold?.['redeliveryFee'];
   return (
     isCurrentRedeliveryPaymentRequired(order) &&
+    !isMismatchedChargePayment(charge) &&
     typeof holdAt === 'string' &&
     charge['id'] === chargeId &&
     charge['orderId'] === order['id'] &&

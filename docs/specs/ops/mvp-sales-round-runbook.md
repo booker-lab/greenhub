@@ -205,6 +205,13 @@ BACKLOG `NEXT`의 "파일럿 시작 직후 실제 결제·환불 1건 시험"이
 
 `PAYMENT_LOOKUP_FAILED`에는 현재 운영 화면의 자동 조치가 없다. 상태를 추정해 `DISMISSED` 또는 해결 처리하지 말고 기술 담당자에게 에스컬레이션한다.
 
+열린 `PAYMENT_CONTEXT_HELD`는 손님이 결제했지만 우리 상점의 결제인지 확인하지 못해 확정도 환불도 하지 않은 것이다(`docs/specs/api/payments.md` §6 "멈춤").
+
+1. PortOne 콘솔에서 같은 `paymentId`의 상점과 채널을 본다.
+2. 우리 상점의 LIVE 결제면 서버의 `PORTONE_STORE_ID`가 틀린 것이다. 운영 변수 변경 승인을 받아 고친다. 15분이 지난 `PENDING` 주문은 1~2분 안에 확정되고 기록이 닫힌다.
+3. 돌려줘야 하는 결제면 PortOne 콘솔에서 취소한다. 주문과 기록이 자동으로 닫힌다.
+4. PortOne 응답에 값이 없어 멈췄거나 고칠 설정이 없으면 기록을 닫지 않고 기술 담당자에게 전달한다.
+
 ### 6.2 늦은 결제와 자동 환불 실패
 
 - timeout 뒤 PortOne `PAID`가 확인되면 서버는 회차 한도 재확보를 시도한다.
@@ -294,7 +301,7 @@ BACKLOG `NEXT`의 "파일럿 시작 직후 실제 결제·환불 1건 시험"이
 
 운영자는 추가로 다음을 모두 확인한 뒤에만 완료한다.
 
-- `PAYMENT_LOOKUP_FAILED`, `AUTO_REFUND_FAILED`, `ORDER_CANCELLATION_STALLED`, `CUSTOMER_NOTICE_FAILED`, `REDELIVERY_FAILED` 관련 `OPEN` 예외 검토
+- `PAYMENT_LOOKUP_FAILED`, `AUTO_REFUND_FAILED`, `ORDER_CANCELLATION_STALLED`, `PAYMENT_CONTEXT_HELD`, `CUSTOMER_NOTICE_FAILED`, `REDELIVERY_FAILED` 관련 `OPEN` 예외 검토
 - 모든 `DELIVERED` 회차 주문의 연결 사진 증거
 - 고객 책임 재배송비의 `PAID|CANCELLED|REFUNDED` 최종 상태
 - 취소 주문의 본 결제와 재배송비 환불 상태
