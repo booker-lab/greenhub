@@ -1,6 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import type { RedeliveryPaymentActionability, RedeliveryPaymentState } from '@greenhub/shared';
 import { isPaymentHeld } from '../payments/_lib/payment-context-hold';
+import { isProviderCancelled } from '../payments/_lib/provider-cancellation';
 import { throwDriverOrderStateConflict } from './driver-order-error';
 import { isOrderCancellationInProgress } from './order-cancellation-state';
 
@@ -43,6 +44,11 @@ export function isMismatchedChargePayment(charge: OrderRecord): boolean {
   return Boolean(charge['paymentContextMismatch']);
 }
 
+/** 결제된 뒤 결제사 쪽에서 전액 취소된 청구인지. PAID로 남아 있어도 재배송비를 낸 것으로 보지 않는다. */
+function isReversedChargePayment(charge: OrderRecord): boolean {
+  return charge['status'] === 'PAID' && isProviderCancelled(charge);
+}
+
 export function isChargeForCurrentHold(
   order: OrderRecord,
   charge: OrderRecord,
@@ -54,6 +60,7 @@ export function isChargeForCurrentHold(
   return (
     isCurrentRedeliveryPaymentRequired(order) &&
     !isMismatchedChargePayment(charge) &&
+    !isReversedChargePayment(charge) &&
     typeof holdAt === 'string' &&
     charge['id'] === chargeId &&
     charge['orderId'] === order['id'] &&

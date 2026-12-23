@@ -552,13 +552,20 @@ node scripts/enable-dear-orchid-round-direct.mjs --dry-run --target-mode=legacy
 
 - [ ] 주문을 받는 회차가 없다(`OPEN` 회차 0건)
 - [ ] `PENDING` 주문과 `PENDING` 재배송비(`orderCharges`)가 0건이다
+- [ ] 늦은 결제를 확인했다(아래 "배포·되돌리기 전 공통")
 - [ ] 새 버전이 뜬 뒤 이전 인스턴스가 모두 내려간 것을 확인하고 나서 회차를 연다
+
+배포·되돌리기 전 공통:
+
+- [ ] 최근 72시간 안에 `timeout`·`payment_failed`로 취소된 주문과 `FAILED` 재배송비의 결제가 PortOne 콘솔에 `PAID`로 남아 있지 않다. 이런 결제는 완료 웹훅이 늦게 올 수 있어, 버전이 바뀌는 동안 도착하면 이전 버전이 처리할 수 있다. 남아 있으면 지금 버전이 확정하거나 환불해 끝낼 때까지 기다린다
 
 되돌리기(이전 버전 재배포) 전에 다음이 모두 0건인지 확인한다. 남아 있으면 새 버전에서 먼저 끝낸다.
 
 - [ ] `orders`·`orderCharges`의 `paymentContextHold.status = HELD`: §6.1의 `PAYMENT_CONTEXT_HELD` 순서대로 설정을 고치거나 PortOne 콘솔에서 취소한다
 - [ ] `paymentContextMismatch`가 있고 `status = PAID`인 `orderCharges`: 10분 작업이 환불을 끝내 `REFUNDED`가 될 때까지 기다린다
 - [ ] `finalizationRefund.reason = payment_context_mismatch`이고 `finalizationRefund.status`가 `REFUNDED`가 아닌 `orders`: 위와 같다. 사람에게 넘어온 건(`autoRetryExhaustedAt`)은 §6.2에 따라 확인한다
+
+멈춘 재배송비가 있는 회차를 취소하면 그 주문의 취소가 `REFUND_FAILED`가 될 수 있다. 설정을 고친 뒤 회차 취소를 다시 실행한다. 다시 실행해야 같은 환불 키로 재배송비가 환불되고 취소가 끝난다.
 
 ### 출시 후 첫 두 회차
 
@@ -582,6 +589,7 @@ node scripts/enable-dear-orchid-round-direct.mjs --dry-run --target-mode=legacy
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-24 | §10 결제 확정 검증(#829)에 늦은 결제 확인과 멈춘 재배송비가 있는 회차 취소의 재실행 추가 |
 | 2026-12-23 | §10에 결제 확정 검증(#829) 배포·되돌리기 확인 목록 추가 |
 | 2026-12-22 | §7.2 비상 중단 담당을 사용자 본인으로 기록하고, §4.3 첫 회차 오픈 직후 실결제·환불 시험 절차(카카오페이가 나중에 붙으면 1건 더)를 더함(사용자 결정) |
 | 2026-11-13 | §6.4 고객 사유 종결: 두 번째 보류는 `REDELIVERY_FAILED` 운영 확인, 종결 뒤 되돌리기·강제 환불 없음(§8.3 관리자 수동), `PENDING` 재배송비 PortOne 확인·확인 못 하면 거절, 회차 취소 중 종결 불가, "정산 다시 맞추기" |

@@ -15,6 +15,8 @@ interface PortonePaymentData {
   storeId?: string;
   currency?: string;
   channel?: { type?: string };
+  /** 취소 내역. CANCELLED·PARTIAL_CANCELLED 응답에 있다. */
+  cancellations?: Array<{ id?: string; status?: string; cancelledAt?: string }>;
 }
 
 const WEBHOOK_TOLERANCE_SECONDS = 5 * 60;

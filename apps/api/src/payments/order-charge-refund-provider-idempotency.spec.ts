@@ -119,13 +119,13 @@ describe('OrderCharge refund provider idempotency binding 28B', () => {
       getPayment: jest.fn().mockResolvedValue(paidReadback('order-charge-c-k3')),
     };
     const { service } = makeService(occ, portone);
-    // Fail exactly the completion commit (claim=1 ok, complete=2 throws,
-    // persist=3 clean): the POST already started, so the outcome is UNKNOWN.
+    // Fail exactly the completion commit (claim=1, request permission=2 ok,
+    // complete=3 throws, persist=4 clean): the POST already started, so the outcome is UNKNOWN.
     let commits = 0;
     const arm = (): void => {
       occ.setBeforeCommit(() => {
         commits += 1;
-        if (commits === 2) throw new Error('local commit failed');
+        if (commits === 3) throw new Error('local commit failed');
         arm();
       });
     };
@@ -134,7 +134,7 @@ describe('OrderCharge refund provider idempotency binding 28B', () => {
     await expect(service.refundByOrderId('order-k3', REASON)).rejects.toThrow('local commit failed');
     occ.clearHooks();
 
-    expect(commits).toBe(2);
+    expect(commits).toBe(3);
     expect(portone.refund).toHaveBeenCalledTimes(1);
     const firstKey = portone.refund.mock.calls[0][3];
     expectStableKeyShape(firstKey, 'order-charge-c-k3');

@@ -130,7 +130,7 @@ webhook-signature
 1. `paymentId`가 `order-charge-` prefix이면 재배송비 결제 경로로 분기한다.
 2. 본 결제라면 `orders/{paymentId}`를 조회한다.
 3. `Transaction.Ready`는 상태 변경 없이 무시한다.
-4. `Transaction.Paid`가 아닌 이벤트는 아직 처리 가능한 `PENDING` 주문을 `payment_failed`로 취소·release하는 경로로 보낸다. 끝나지 않은 확정 환불(`finalizationRefund`)이 있는 주문은 여기서 취소하지 않는다(§6 "확정과 확정 환불의 배타성"). `Transaction.Cancelled`는 그 환불을 PortOne 재조회로 먼저 마무리해 본다.
+4. `Transaction.Paid`가 아닌 이벤트는 아직 처리 가능한 `PENDING` 주문을 `payment_failed`로 취소·release하는 경로로 보낸다. 끝나지 않은 확정 환불(`finalizationRefund`)이 있는 주문은 여기서 취소하지 않는다(§6 "확정과 확정 환불의 배타성"). `Transaction.Cancelled`는 취소 사실을 남긴 뒤 그 환불을 PortOne 재조회로 마무리해 본다(§6 "결제사에서 전액 취소된 결제").
    `PENDING`이 아닌 주문에 `Transaction.Cancelled`·`Transaction.PartialCancelled`·`Transaction.CancelPending`·`Transaction.DisputeCreated`가 오면
    주문·결제·정산 문서는 바꾸지 않고 결제사 상태·정산 상태를 담은 `PROVIDER_REVERSAL_DETECTED` critical 운영 기록을 남긴다.
    취소 계열은 우리 쪽 취소·환불 흐름이 소유한 경우(주문 `CANCELLED`, 결제 `CANCELLED`/`refundedAt`/`refundClaim`, `finalizationRefund`)를 제외하고, 분쟁은 항상 기록한다. 재전송은 같은 기록에 합치고, 관리자가 이미 닫은 기록은 다시 열지 않는다(최신 상태 정보만 합치고 알림·정산 보류를 다시 만들지 않는다, 2026-10-25). 새 취소·분쟁은 `cancellationId`·이벤트 유형이 달라 다른 기록이 된다.
@@ -208,7 +208,7 @@ source behavior이며, 전체 release 회귀 통과를 뜻하지 않는다.
 
 `payment.context_mismatch` audit을 남기고, 확정 환불 소유 표시(`payment_context_mismatch`)와 운영 기록 `PAYMENT_CONTEXT_REFUNDED`(warning, 주문당 하나)를 같은 트랜잭션에 쓴 뒤 환불한다. 이후는 금액 불일치와 같다(소유 표시·키·10분 작업의 이어받기·`FINALIZATION_REFUND_FAILED`). 손님에게는 알림을 따로 보내지 않고 주문 상세의 취소 사유로 알린다. 늦은 결제 환불(`latePaymentRefundedAt`)로 기록하지 않는다. 이 기록은 바로 알리지 않는다. 아침 점검과 판매자 앱 "운영 확인"에 보이며 관리자가 결제 채널 설정을 확인하고 닫는다. 운영 PortOne 상점에 LIVE 채널이 없으면 운영의 모든 결제가 이 경로로 환불된다.
 
-소유 표시는 환불을 맡았다는 뜻이고, 요청 허가는 따로다. 운영에서는 처음 시도와 이어받기 모두 요청 직전에 PortOne을 다시 읽는다(재배송비도 같다).
+소유 표시는 환불을 맡았다는 뜻이고, 요청 허가는 따로다. 확정 환불과 재배송비 환불은 사유와 상관없이 요청 바로 앞의 트랜잭션에서 소유권과 `providerCancelledAt`을 다시 본다. 그 사이 취소 웹훅이 왔으면 요청하지 않고 환불 완료로 기록한다. 불일치 환불은 운영에서 처음 시도와 이어받기 모두 그 전에 PortOne도 다시 읽는다.
 
 | 다시 읽은 결과 | 처리 |
 |---|---|
@@ -233,13 +233,17 @@ source behavior이며, 전체 release 회귀 통과를 뜻하지 않는다.
 - 손님 안내(2026-12-23 사용자 승인): 주문 응답의 `paymentOnHold`와 `redeliveryPayment.onHold`가 `true`면 주문 상세·MY 목록·결제 직후 화면·재배송비 안내에 "결제를 확인하고 있어요. 다시 결제하지 마세요."를 보이고, 자동 취소·장바구니 안내와 이어서 결제·다시 주문·재배송비 결제 버튼을 숨긴다. 멈춘 동안 취소된 주문도 같다. 멈춘 재배송비는 `canPay: false`다. 필드가 없는 이전 API 응답에서는 화면이 바뀌지 않는다.
 - 응답에는 멈췄는지만 참·거짓으로 싣는다. `paymentContextHold`·`providerCancelledAt`·`finalizationRefund`(불일치 항목·사유·환불 키)는 손님·판매자·기사·관리자 주문 응답에 싣지 않는다(`orders-query.service.ts`의 `normalizeOrder()`).
 
+- 결제 정보 재요청: 멈춘 주문의 이어서 결제·같은 결제 시도 재요청(취소됐어도)과 멈춘 재배송비의 청구 생성은 409 `PAYMENT_ON_HOLD`와 위 문장으로 거절한다(`_lib/payment-on-hold-rejection.ts`). 소비자 앱은 이 거절을 받으면 결제 시도 ID를 지우지 않는다. 지우면 다음 누름이 새 주문이 되어 이중 결제가 된다.
+
 ### 결제사에서 전액 취소된 결제
 
 PortOne이 `CANCELLED`라고 확인된 결제는 주문(재배송비는 청구)에 `providerCancelledAt`을 남기고 지우지 않는다. 취소 전에 읽은 `PAID` 응답이 늦게 도착해도, 확정 트랜잭션과 새 환불의 소유권 트랜잭션이 이 기록을 보고 아무것도 하지 않는다(`provider_cancelled`).
 
-- 남기는 곳: `Transaction.Cancelled` 웹훅, 매분 정리, 10분 확인, 재배송비의 주기·손님·종결 전 확인. 부분 취소는 남기지 않는다.
+- 남기는 곳: `Transaction.Cancelled` 웹훅과 PortOne을 읽는 모든 자리. 본 결제·확정 환불·재배송비 서비스마다 `readProviderPayment()` 하나로 읽고, 이 함수가 `CANCELLED`를 웹훅과 같게 처리한 뒤 돌려준다. 예외는 셋이다. 본 결제 환불(`PaymentRefundService`)은 `payments.status = CANCELLED`로 완료하며, 되돌림 기록 중의 상태 확인은 취소 사실만 남기고, 영수증 조회는 상태를 쓰지 않는다. `provider-payment-read-contract.spec.ts`가 직접 호출 자리를 고정한다. 부분 취소는 남기지 않는다.
 - 기록, 멈춤 해제, `PAYMENT_CONTEXT_HELD` 닫기, `PENDING` 주문의 취소(청구는 `FAILED`)를 한 트랜잭션에서 한다. 멈춘 적이 없는 결제도 같다.
-- 이미 확정된 주문은 바꾸지 않는다. 취소 웹훅을 처리하는 사이 확정된 주문도 `PROVIDER_REVERSAL_DETECTED`로 남긴다. 확정 환불 표시가 있는 주문은 그 표시가 이미 확정을 막으므로 따로 남기지 않는다.
+- 이미 확정된 주문은 바꾸지 않고 `PROVIDER_REVERSAL_DETECTED`로 남긴다. 조회로 알게 된 취소도 PortOne 응답의 마지막 취소 ID를 써 취소 웹훅과 같은 기록에 합친다.
+- 확정 환불이 끝나지 않은 주문에는 취소 사실만 남기고, 그 환불을 맡은 시도가 요청 없이 끝낸다.
+- 정상 결제(`PAID`)로 기록된 재배송비가 취소되면 `PAID`는 그대로 두고 취소 사실을 남긴 뒤 `PROVIDER_REVERSAL_DETECTED`(critical, `chargeId`, `paymentId: null`, 키 `provider-reversal:charge:{chargeId}`)를 남긴다. 이 청구로는 재배송을 재개하거나 환불 없이 종결할 수 없고, 손님 화면은 고객센터로 안내한다. 우리가 환불하는 재배송비(`refundClaim` 있음, 취소·취소 진행 주문)는 되돌림으로 기록하지 않는다. 주문을 취소하면 요청 없이 `REFUNDED`가 된다.
 - 정상 결제를 막지 않는 근거: PortOne V2 결제 연동 문서는 같은 `paymentId`로 여러 번 시도할 수 있지만 결제 성공은 한 번뿐이라고 정한다. 취소된 결제는 이미 한 번 성공한 결제다. 취소 뒤 같은 ID로 다시 결제하는 경우를 따로 적은 문장은 찾지 못했다.
 
 ### 금액 검증
@@ -597,6 +601,8 @@ GET /payments/:paymentId
 - admin
 - 같은 store 소속 seller
 
+이 조회와 아래 Store 주문 결제 조회는 공통 타입 `Payment`의 필드만 돌려준다. `refundClaim`(환불 키) 같은 내부 기록은 싣지 않는다. 재배송비 청구 생성(`POST /stores/:storeId/orders/:orderId/redelivery-fee`)도 `OrderCharge`의 필드와 `portonePaymentParams`만 돌려준다.
+
 ### Store 주문 결제 조회
 
 ```text
@@ -617,7 +623,7 @@ POST /payments/orders/:orderId/check
 - 주문이 `PENDING`이 아니면 PortOne을 조회하지 않고 현재 상태만 돌려준다.
 - 조회 간격 하한: 같은 주문은 10초(`ORDER_PAYMENT_CHECK_MIN_INTERVAL_MS`, PortOne 조회 시간 상한과 같음)에 한 번만 PortOne을 조회한다. 주문 `PENDING` 확인과 조회 시각 기록(`orders/{orderId}.paymentCheckRequestedAtMs`, epoch ms)을 한 트랜잭션에서 해 여러 요청·여러 서버에서도 지킨다.
 - PortOne이 `PAID`면 웹훅·scheduler와 같은 `PaymentFinalizationService.finalizePaidOrder()`로 확정한다. 확정 로직을 따로 두지 않으므로 금액 검증·늦은 결제 처리·상점·통화·채널 검증이 그대로 적용되고, 웹훅·scheduler와 겹쳐도 finalize 트랜잭션의 상태 확인으로 한 번만 확정된다.
-- PortOne이 `PAID`가 아니거나 `404 + PAYMENT_NOT_FOUND`면 아무것도 바꾸지 않는다. 결제창이 아직 진행 중일 수 있어 취소하지 않는다.
+- PortOne이 `CANCELLED`면 취소 웹훅처럼 주문을 닫고(§6 "결제사에서 전액 취소된 결제") `not_paid`와 바뀐 주문 상태를 돌려준다. 그 밖에 `PAID`가 아니거나 `404 + PAYMENT_NOT_FOUND`면 아무것도 바꾸지 않는다. 결제창이 아직 진행 중일 수 있어 취소하지 않는다.
 - 그 밖의 PortOne 오류·시간 초과는 주문을 바꾸지 않고 경고 로그(`[PaymentCheck]`, 상태·유형만)만 남긴다. `PAYMENT_LOOKUP_FAILED` 운영 기록은 15분 scheduler의 최종 조회만 남긴다. 손님에게는 제공자 오류 내용을 돌려주지 않는다.
 
 응답(`200`):
@@ -630,7 +636,7 @@ POST /payments/orders/:orderId/check
 |---|---|
 | `not_pending` | 이미 확정·취소된 주문. 조회하지 않음 |
 | `throttled` | 간격 하한 안의 재요청. 조회하지 않음 |
-| `not_paid` | PortOne이 아직 결제 완료가 아님(결제 없음 포함). 변경 없음 |
+| `not_paid` | PortOne이 결제 완료가 아님(결제 없음 포함). `CANCELLED`가 아니면 변경 없음 |
 | `lookup_failed` | PortOne 조회 실패·시간 초과. 변경 없음 |
 | `finalized` | PortOne `PAID`라 확정 경로를 거침. `status`는 확정 뒤 주문 상태 |
 
@@ -650,7 +656,7 @@ POST /payments/orders/:orderId/redelivery-charge/check
 - 대상: 주문의 `redeliveryChargeId`가 가리키는 청구가 `PENDING`이고 `orderId`·`userId`·`type: REDELIVERY_FEE`·`portonePaymentId: order-charge-{chargeId}`가 맞을 때만 PortOne을 조회한다. 그 밖에는 조회하지 않고 현재 청구 상태(없으면 `NONE`)를 돌려준다.
 - 조회 간격 하한: 같은 청구는 10초(`ORDER_CHARGE_PAYMENT_CHECK_MIN_INTERVAL_MS`)에 한 번만 조회한다. `PENDING` 확인과 조회 시각 기록(`orderCharges/{chargeId}.paymentCheckRequestedAtMs`, epoch ms)을 한 트랜잭션에서 한다. `status`·`updatedAt`은 바꾸지 않는다. scheduler의 `providerCheckedAtMs`와는 별개다.
 - PortOne이 `PAID`면 웹훅·scheduler와 같은 `finalizePaid()`로 확정한다(상점·통화·채널 검증 포함. 필요 없는 결제는 기록 뒤 환불, 셋이 겹쳐도 반영·환불 1회). 검증 불일치·환불 진행 중 오류는 그대로 응답 오류가 된다.
-- PortOne이 `PAID`가 아니거나 `404 + PAYMENT_NOT_FOUND`면 아무것도 바꾸지 않는다(`FAILED`로 닫지 않는다).
+- PortOne이 `CANCELLED`면 취소 사실과 함께 `FAILED`로 닫는다. 그 밖에 `PAID`가 아니거나 `404 + PAYMENT_NOT_FOUND`면 아무것도 바꾸지 않는다.
 - 그 밖의 PortOne 오류·시간 초과는 청구를 바꾸지 않고 경고 로그(`[OrderChargePaymentCheck]`, 상태·유형만)만 남긴다. `PAYMENT_LOOKUP_FAILED` 운영 기록은 scheduler만 남긴다.
 
 응답(`200`): `{ "status": "<청구 상태 또는 NONE>", "result": "..." }`. `result`는 본 결제 손님 확인과 같은 `not_pending`·`throttled`·`not_paid`·`lookup_failed`·`finalized`다. `finalized`의 `status`는 확정 뒤 청구 상태(`PAID`, 필요 없는 결제면 `REFUNDED`)다.
@@ -728,7 +734,7 @@ export interface Payment {
 - `PAYMENT_LOOKUP_FAILED`: timeout reconciliation 중 원격 결제 상태를 신뢰성 있게 조회하지 못함(재배송비는 `chargeId`·`paymentId: null`로 기록, 조치 버튼 없음)
 - `AUTO_REFUND_FAILED`: 자동 환불 provider 호출 결과 불명확(본 결제·재배송비)
 - `FINALIZATION_REFUND_FAILED`: 금액 불일치·받을 수 없는 결제(TEST·비KRW)·늦은 결제 확정 환불의 결과 불명확
-- `PROVIDER_REVERSAL_DETECTED`: 확정된 주문에 결제사 쪽 취소·부분 취소·취소 대기·분쟁 웹훅 수신
+- `PROVIDER_REVERSAL_DETECTED`: 확정된 주문에 결제사 쪽 취소·부분 취소·취소 대기·분쟁 웹훅 수신, 또는 조회로 취소 확인. 정상 결제된 재배송비의 취소는 `chargeId`로 기록
 - `ORDER_CANCELLATION_STALLED`: 결제된 주문의 취소가 `REFUNDING`에 멈춤(§8 "멈춘 취소 알림", 조치 버튼 없음)
 - `PAYMENT_CONTEXT_HELD`: 우리 결제인지 확인하지 못해 확정도 환불도 하지 않음(§6 "멈춤", critical, 처리되면 서버가 닫음, 조치 버튼 없음)
 - `PAYMENT_CONTEXT_REFUNDED`: 운영에서 받을 수 없는 결제를 자동 환불함(§6 "환불", warning, 조치 버튼 없음)
@@ -762,6 +768,7 @@ export interface Payment {
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-24 | PortOne을 읽는 모든 자리가 `CANCELLED`를 취소 웹훅과 같게 처리(#829, §6). 조회 중 확정된 주문과 정상 결제된 재배송비의 취소를 `PROVIDER_REVERSAL_DETECTED`로 남기고, 그 재배송비로는 재배송을 재개하지 못하게 함. 확정·재배송비 환불은 요청 바로 앞에서 취소 기록을 다시 봄. 멈춘 주문·청구의 결제 정보 재요청은 409 `PAYMENT_ON_HOLD`. 결제 조회·청구 생성 응답에서 내부 기록을 뺌 |
 | 2026-12-23 | 본 결제·재배송비 확정에 PortOne 상점·통화·채널 검증 추가(#829, §6·§10). 운영에서 TEST·비KRW는 자동 환불, 상점이 다르거나 값이 없으면 확정도 환불도 하지 않고 멈춘 뒤 한 번 알림. 멈춘 결제는 설정을 고치면 주기 작업이 확정하고 기록을 닫음. 운영 기록 `PAYMENT_CONTEXT_HELD`·`PAYMENT_CONTEXT_REFUNDED` 추가. 결제사 전액 취소를 `providerCancelledAt`으로 남겨 늦은 `PAID` 응답의 재확정을 막고, 불일치 환불은 요청 직전에 다시 판정하며, 멈춤 알림은 나갔는지까지 확인. 멈춘 주문·재배송비는 손님에게 다시 결제하지 말라고 안내하고, 주문 응답에서 내부 멈춤·환불 표시를 뺌 |
 | 2026-12-23 | 주문 확정과 확정 환불을 배타적으로 만들고 한 결제의 환불 키를 하나로 고정(§6). 다른 시도가 처리 중이면 환불 완료 대신 `503`, 중단된 확정 환불과 취소가 끝난 주문의 본 결제 환불은 10분 작업이 같은 키로 최대 5회 이어받아 끝냄(§8). 두 표시의 키가 다르거나 읽을 수 없는 표시는 환불하지 않고 운영 기록으로 넘김. 자동 환불은 소유권 트랜잭션에서 최신 주문으로 대상을 다시 확인하고, 취소 호출자는 다른 시도가 환불 중이면 취소를 끝내지 않음(§9 상태별 표) |
 | 2026-12-05 | #904 후속 — 취소 주문 결제 환불을 첫 요청부터 `verifyProviderFirst`로 보냄. 환불 실패는 기존 `cancellation`을 지키며 `REFUND_FAILED`·`autoRefundFailures`만 갱신. 재시도 환불 성공 시 `PENDING`+`REFUND_FAILED` 주문을 `CANCELLED`·`COMPLETED`로 닫고 결제 예약 반환. `PENDING` 정리 작업은 finalization 실패를 `PAYMENT_LOOKUP_FAILED`로 기록하지 않고, 자동 재시도 5회 뒤 건너뜀 |

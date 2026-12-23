@@ -306,6 +306,11 @@ describe('decideCustomerFaultClosure 판정표', () => {
       'REDELIVERY_PAYMENT_IN_PROGRESS',
     ],
     ['MISMATCHED', { status: 'MISMATCHED' }, 'REDELIVERY_PAYMENT_NEEDS_REVIEW'],
+    [
+      '결제된 뒤 결제사에서 취소됨',
+      { status: 'PAID', providerCancelledAt: new Date() },
+      'REDELIVERY_PAYMENT_NEEDS_REVIEW',
+    ],
     ['REFUNDED', { status: 'REFUNDED', refundedAt: new Date() }, 'REDELIVERY_PAYMENT_NEEDS_REVIEW'],
     ['다른 금액의 청구(연결 불일치)', { amount: FEE + 1000 }, 'REDELIVERY_PAYMENT_NEEDS_REVIEW'],
     [

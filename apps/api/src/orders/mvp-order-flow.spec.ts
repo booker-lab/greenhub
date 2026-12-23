@@ -330,6 +330,39 @@ describe('MVP 회차 주문 흐름 계약', () => {
       );
     });
 
+    it.each([
+      ['결제가 멈춘 주문', { paymentContextHold: { status: 'HELD' } }, 'PAYMENT_ON_HOLD'],
+      [
+        '멈춘 채 취소된 주문',
+        { status: 'CANCELLED', paymentContextHold: { status: 'HELD' } },
+        'PAYMENT_ON_HOLD',
+      ],
+      [
+        '결제사 취소가 기록된 주문',
+        { providerCancelledAt: '2026-07-15T02:00:00.000Z' },
+        'CHECKOUT_ATTEMPT_ENDED',
+      ],
+    ])('%s에는 이어서 결제와 같은 결제 시도 모두 결제 정보를 주지 않는다', async (_name, change, code) => {
+      const { service, records, created } = await setup();
+      const orderPath = `orders/${created.orderId as string}`;
+      records.set(orderPath, { ...records.get(orderPath), ...change });
+      const before = new Map(records);
+
+      for (const request of [
+        () => service.resumePayment('store-round', created.orderId as string, 'user-1'),
+        () => service.create('store-round', 'user-1', roundOrderRequest()),
+      ]) {
+        await expect(request()).rejects.toMatchObject({
+          status: 409,
+          response:
+            code === 'PAYMENT_ON_HOLD'
+              ? { code, message: '결제를 확인하고 있어요. 다시 결제하지 마세요.' }
+              : { code },
+        });
+      }
+      expect(records).toEqual(before);
+    });
+
     it('주문이 취소됐거나 예약이 만료됐으면 CHECKOUT_ATTEMPT_ENDED로 거절한다', async () => {
       const { service, records, created } = await setup();
       const reservationPath = `checkoutReservations/${created.reservationId as string}`;

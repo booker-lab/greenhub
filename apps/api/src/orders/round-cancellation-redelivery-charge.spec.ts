@@ -289,12 +289,18 @@ describe('회차 취소와 재배송비 환불', () => {
     it.each([
       ['본 결제만 환불된 REFUNDING', {}, 0],
       ['첫 취소', { cancellation: null, payment: 'PAID' as const }, 1],
-    ])('%s: 두 요청만으로 완료되고 환불 요청은 한 번씩이다', async (_case, options, paymentRefunds) => {
+    ])('%s: 한 요청이 완료하고 환불 요청은 한 번씩이다', async (_case, options, paymentRefunds) => {
       const world = makeWorld(options);
 
       const results = await Promise.allSettled([world.cancel(claim), world.cancel(claim)]);
 
-      expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
+      // 진 쪽은 이긴 쪽이 재배송비를 환불하는 동안 왔으면 409, 끝난 뒤였으면 성공이다.
+      expect(results.map((result) => result.status)).toContain('fulfilled');
+      for (const result of results) {
+        if (result.status === 'rejected') {
+          expect(String(result.reason)).toContain('재배송비 환불이 아직 끝나지 않아');
+        }
+      }
       expectAllRefunded(world);
       expect(world.refundCalls(PAYMENT_PORTONE_ID)).toBe(paymentRefunds);
       expect(world.refundCalls(CHARGE_PORTONE_ID)).toBe(1);

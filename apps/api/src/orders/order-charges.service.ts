@@ -7,8 +7,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type { OrderCharge } from '@greenhub/shared';
 import { FirestoreService } from '../firestore/firestore.service';
 import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
+import { isPaymentHeld } from '../payments/_lib/payment-context-hold';
+import { paymentOnHoldRejection } from '../payments/_lib/payment-on-hold-rejection';
 import { isAllowedRedeliveryFee } from './dto/update-status.dto';
 import { isOrderCancellationInProgress } from './order-cancellation-state';
 import {
@@ -74,6 +77,7 @@ export class OrderChargesService {
         }
         if (order['redeliveryChargeHoldAt'] === heldAt) {
           const previousCharge = previousChargeSnap.data()!;
+          if (isPaymentHeld(previousCharge)) throw paymentOnHoldRejection();
           if (
             !isChargeForCurrentHold(
               { ...order, id: input.orderId },
@@ -94,6 +98,7 @@ export class OrderChargesService {
       const existing = await tx.get(chargeRef);
       if (existing.exists) {
         const existingCharge = existing.data()!;
+        if (isPaymentHeld(existingCharge)) throw paymentOnHoldRejection();
         if (!isChargeForCurrentHold({ ...order, id: input.orderId }, existingCharge, chargeId)) {
           throw new ConflictException('기존 결제 기록이 현재 배송 보류와 일치하지 않습니다.');
         }
@@ -195,9 +200,28 @@ export class OrderChargesService {
       .slice(0, 32);
   }
 
-  private withPaymentParams(charge: Record<string, any>) {
+  /** 공통 타입 OrderCharge의 필드와 결제창 값만 싣는다. 환불 소유 표시(키 포함)·멈춤 같은 내부 기록은 내보내지 않는다. */
+  private withPaymentParams(
+    charge: Record<string, any>,
+  ): Record<keyof OrderCharge | 'portonePaymentParams', unknown> {
     return {
-      ...charge,
+      id: charge['id'],
+      orderId: charge['orderId'],
+      storeId: charge['storeId'],
+      userId: charge['userId'],
+      type: charge['type'],
+      status: charge['status'],
+      amount: charge['amount'],
+      reason: charge['reason'],
+      attemptNumber: charge['attemptNumber'],
+      customerResponsible: charge['customerResponsible'],
+      portonePaymentId: charge['portonePaymentId'],
+      idempotencyKey: charge['idempotencyKey'],
+      paidAt: charge['paidAt'],
+      failedAt: charge['failedAt'],
+      refundedAt: charge['refundedAt'],
+      createdAt: charge['createdAt'],
+      updatedAt: charge['updatedAt'],
       portonePaymentParams: {
         paymentId: charge['portonePaymentId'],
         amount: charge['amount'],

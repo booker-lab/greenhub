@@ -239,7 +239,7 @@ describe('결제 완료 화면의 결제 확인', () => {
       expect(finalization.finalizePaidOrder).toHaveBeenCalledWith('order-1', payment);
     });
 
-    it.each(['READY', 'FAILED', 'PENDING', 'CANCELLED', 'VIRTUAL_ACCOUNT_ISSUED'])(
+    it.each(['READY', 'FAILED', 'PENDING', 'VIRTUAL_ACCOUNT_ISSUED'])(
       'PortOne 상태가 %s면 주문을 바꾸지도 취소하지도 않는다',
       async (providerStatus) => {
         const portone = {

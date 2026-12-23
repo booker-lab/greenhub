@@ -1460,6 +1460,8 @@ test('결제 대기 회차 주문은 주문 상세에서 결제 수단을 골라
   // 결제창을 열기 전에 payment-resume으로 주문자·결제 대기·예약 유효를 확인한다.
   assert.match(handler, /\/orders\/\$\{detail\.id\}\/payment-resume/);
   assert.ok(handler.indexOf('payment-resume') < handler.indexOf('PortOne.requestPayment'));
+  // 멈춘 주문 거절은 장바구니·재시도 문장 대신 승인된 문장이다.
+  assert.match(handler, /isPaymentOnHoldRejection\(response\.status, body\)\s*\?\s*PAYMENT_ON_HOLD_NOTICE/);
   // 끝난 주문 거절은 기간 지남 안내로, 금액·주문이 다르면 결제창을 열지 않는다.
   assert.match(handler, /isCheckoutAttemptEndedRejection\(response\.status, body\)[\s\S]*RESUME_PAYMENT_ENDED_MESSAGE/);
   assert.match(handler, /readResumePaymentResponse\(body, \{\s*orderId: detail\.id,\s*amount: detail\.totalAmount,?\s*\}\)/);

@@ -20,7 +20,7 @@ import {
   useOrderStatus,
 } from '@/hooks/useOrderStatus';
 import { getApiBaseUrl } from '@/lib/api-base-url';
-import { isCheckoutAttemptEndedRejection } from '@/lib/checkout-attempt';
+import { isCheckoutAttemptEndedRejection, isPaymentOnHoldRejection } from '@/lib/checkout-attempt';
 import { orderCancelConfirmContent } from '@/lib/confirm-dialog-content';
 import { formatCancelReason } from '@/lib/order-cancel-reason';
 import {
@@ -541,9 +541,11 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) {
         setResumeMessage(
-          isCheckoutAttemptEndedRejection(response.status, body)
-            ? RESUME_PAYMENT_ENDED_MESSAGE
-            : RESUME_PAYMENT_NOT_STARTED_MESSAGE,
+          isPaymentOnHoldRejection(response.status, body)
+            ? PAYMENT_ON_HOLD_NOTICE
+            : isCheckoutAttemptEndedRejection(response.status, body)
+              ? RESUME_PAYMENT_ENDED_MESSAGE
+              : RESUME_PAYMENT_NOT_STARTED_MESSAGE,
         );
         // 끝난 주문이면 최신 상태(자동 취소 등)를 다시 읽어 안내를 바꾼다.
         if (response.status === 409) void refetch().catch(() => undefined);
