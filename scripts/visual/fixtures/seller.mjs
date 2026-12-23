@@ -322,6 +322,21 @@ const ADMIN_ORDERS = [
   },
   { ...adminOrder('R-REFUNDING', 'CANCELLED', true), cancellationStatus: 'REFUNDING' },
   { ...adminOrder('R-REFUND-FAILED', 'CANCELLED', true), cancellationStatus: 'REFUND_FAILED' },
+  // 상품·주문자·가게 이름이 있는 주문(개편 R8). 위 주문은 이름이 없는 옛 주문의 표시를 확인하는 데 쓴다.
+  {
+    ...adminOrder('GH-20260928-0142', 'DELIVERY_HELD', true),
+    buyerName: '박소담',
+    productSummary: '호접란 화이트 2분',
+    storeName: '디어 오키드',
+    totalAmount: 58000,
+  },
+  {
+    ...adminOrder('GH-20260928-0143', 'CONFIRMED', true),
+    buyerName: '이하늘',
+    productSummary: '심비디움 만천홍 · 서양란 카틀레야 모둠 외 3개',
+    storeName: '새싹 농원',
+    totalAmount: 1284000,
+  },
 ];
 
 const ADMIN_SETTLEMENTS = [
@@ -1466,6 +1481,130 @@ export const routes = [
   ],
 ];
 
+/** 어드민 빈 목록·조회 오류 화면(개편 R8). */
+const ADMIN_LIST_PAGES = [
+  ['orders', '주문', true],
+  ['settlements', '정산', true],
+  ['drivers', '기사', true],
+  ['stores', '판매자', true],
+  ['users', '고객', true],
+  ['invite', '초대', true],
+  ['varieties', '품종 도감', true],
+  ['banner', '배너', false],
+  ['audit', '감사 기록', true],
+];
+function adminStateScreens() {
+  return ADMIN_LIST_PAGES.flatMap(([page, name, hasEmpty]) => [
+    ...(hasEmpty
+      ? [
+          {
+            id: `admin-${page}-none`,
+            group: '어드민 · 상태',
+            title: `${name} · 빈 목록`,
+            path: `/admin/${page}`,
+            scenario: 'admin-empty',
+          },
+        ]
+      : []),
+    {
+      id: `admin-${page}-error`,
+      group: '어드민 · 상태',
+      title: `${name} · 조회 오류`,
+      path: `/admin/${page}`,
+      scenario: 'admin-error',
+      expectedErrors: ['status of 500 \\(Internal Server Error\\).*/(admin|varieties)'],
+    },
+  ]);
+}
+
+/** 어드민 쓰기 요청(확정까지 누름) — 작업 전·후 요청 본문이 같은지 parity.mjs로 비교한다(개편 R8). */
+function adminSubmitScreens() {
+  const submit = (id, title, page, steps) => ({
+    id: `admin-submit-${id}`,
+    group: '어드민 · 확정',
+    title,
+    path: `/admin/${page}`,
+    steps,
+    viewport: true,
+  });
+  const menu = (target, item) => [
+    { clickSelector: `button[aria-label="${target} 동작 더 보기"]:visible` },
+    { clickSelector: `[role="menuitem"]:has-text("${item}")` },
+  ];
+  // 확정 버튼은 확인창의 마지막 버튼이다.
+  const confirm = { clickSelector: '[role="dialog"] button >> nth=-1' };
+  const check = { clickSelector: '[role="dialog"] input[type="checkbox"]' };
+  return [
+    submit('refund', '주문 · 배송 보류 환불', 'orders', [
+      { clickSelector: 'button[aria-label="주문 GH-20260928-0142 환불"]:visible' },
+      { fill: { label: '환불 사유 (선택)', value: '주소 확인 불가' } },
+      check,
+      confirm,
+    ]),
+    submit('refund-menu', '주문 · 메뉴 환불', 'orders', [
+      ...menu('주문 R-ACCEPTED', '환불'),
+      check,
+      confirm,
+    ]),
+    submit('post-delivery-refund', '주문 · 배송 후 환불', 'orders', [
+      ...menu('주문 R-DELIVERED-NOTE', '배송 후 환불'),
+      { click: '꽃 상함' },
+      { fill: { label: '메모 (고객에게는 보이지 않음, 필수)', value: '꽃잎이 상해 도착' } },
+      confirm,
+    ]),
+    submit('pay', '정산 · 지급 완료 기록', 'settlements', [
+      {
+        clickSelector: 'button[aria-label="주문 order-settle-0001-abcdef 지급 완료 기록"]:visible',
+      },
+      check,
+      confirm,
+    ]),
+    submit('driver-approve', '기사 · 승인', 'drivers', [
+      { clickSelector: 'button[aria-label="기사 이대기 승인"]' },
+      confirm,
+    ]),
+    submit('driver-suspend', '기사 · 정지', 'drivers', [...menu('기사 박배송', '정지'), confirm]),
+    submit('driver-unsuspend', '기사 · 정지 풀기', 'drivers', [
+      ...menu('기사 최정지', '정지 풀기'),
+      confirm,
+    ]),
+    submit('user-suspend', '고객 · 정지', 'users', [...menu('고객 김그린', '정지'), confirm]),
+    submit('store-archive', '판매자 · 정리하기', 'stores', [
+      ...menu('판매자 디어 오키드', '정리하기'),
+      confirm,
+    ]),
+    submit('store-restore', '판매자 · 복구', 'stores?status=all', [
+      ...menu('판매자 정리된 가게', '복구하기'),
+      confirm,
+    ]),
+    submit('store-sales-mode', '판매자 · 판매 방식 바꾸기', 'stores', [
+      ...menu('판매자 디어 오키드', '회차 판매로 바꾸기'),
+      confirm,
+    ]),
+    submit('store-commission', '판매자 · 수수료 저장', 'stores', [
+      ...menu('판매자 디어 오키드', '수수료 바꾸기'),
+      { press: '저장' },
+    ]),
+    submit('invite-create', '초대 · 만들기', 'invite', [
+      { fill: { label: '받는 사람 이메일', value: 'new.seller@example.test' } },
+      { click: '새 초대 링크 만들기' },
+    ]),
+    submit('invite-revoke', '초대 · 취소', 'invite', [
+      ...menu('초대 VALID001', '초대 취소'),
+      confirm,
+    ]),
+    submit('banner', '배너 · 저장', 'banner', [
+      { fill: { label: '헤드라인', value: '새 헤드라인' } },
+      { click: '저장하기' },
+    ]),
+    submit('variety', '품종 도감 · 저장', 'varieties', [
+      { click: '만천홍' },
+      { fill: { label: '물 주기', value: '10일에 한 번' } },
+      { click: '저장하기' },
+    ]),
+  ];
+}
+
 /**
  * 자동 캡처 대상 화면. id는 파일 이름, group은 보고서 묶음이다.
  * auth: false면 로그인 없이 연다. 회차·상품 같은 fixture가 없는 화면은 빈 상태나 오류로 찍히고,
@@ -1835,6 +1974,15 @@ export const screens = [
   // /admin은 /admin/stores로 넘어가는 주소라, 기능 플래그가 꺼진 후기·입점 문의·고객 반응·가게 소개는
   // 지금 404라 넣지 않는다(기능을 켠 모양은 benchmarkScreens).
   { id: 'admin-audit', group: '어드민', title: '감사 기록', path: '/admin/audit' },
+  {
+    id: 'admin-varieties',
+    group: '어드민',
+    title: '품종 도감 · 품종 고름',
+    path: '/admin/varieties',
+    steps: [{ click: '만천홍' }],
+  },
+  ...adminStateScreens(),
+  ...adminSubmitScreens(),
   { id: 'hub-detail', group: '판매자', title: '거점 상세', path: '/hubs/hub-0001' },
   { id: 'hub-edit', group: '판매자', title: '거점 수정', path: '/hubs/hub-0001/edit' },
   // 주문 ID(orderId) 없이 연 거점 픽업 주소 — 화면은 "주문 주소가 올바르지 않습니다" 안내다(#687 처음부터 그랬다).
@@ -2682,6 +2830,15 @@ function stageRound(status, [openAt, closeAt, auctionAt, startAt, endAt], ordere
 }
 const ALL_ACCEPTED = Array(6).fill('ACCEPTED');
 
+const EMPTY_SETTLEMENTS_SUMMARY = {
+  count: 0,
+  payable: { count: 0, netAmount: 0 },
+  paid: { count: 0, netAmount: 0 },
+  platformFee: 0,
+  recovery: { count: 0, amount: 0 },
+  truncated: false,
+};
+
 /** 화면별 상황(shots.mjs가 화면을 열 때 /__scenario로 고른다). 그 경로를 기본 경로 앞에 끼운다. */
 export const scenarioRoutes = {
   'today-scheduled': stageRoutes(stageRound('SCHEDULED', [23, 109, 116, 133, 142], false), []),
@@ -2749,6 +2906,36 @@ export const scenarioRoutes = {
     ],
   ],
   'rounds-empty': [['GET', /^\/stores\/[^/]+\/sale-rounds$/, () => ({ body: { items: [] } })]],
+  // 어드민 목록이 비었을 때·조회에 실패했을 때(개편 R8).
+  'admin-empty': [
+    ['GET', /^\/admin\/orders$/, () => ({ body: { orders: [] } })],
+    ['GET', /^\/admin\/settlements\/summary$/, () => ({ body: EMPTY_SETTLEMENTS_SUMMARY })],
+    ['GET', /^\/admin\/settlements$/, () => ({ body: { settlements: [], hasMore: false } })],
+    ['GET', /^\/admin\/users$/, () => ({ body: { users: [] } })],
+    ['GET', /^\/admin\/stores$/, () => ({ body: { stores: [] } })],
+    ['GET', /^\/admin\/drivers$/, () => ({ body: { drivers: [], total: 0, hasMore: false } })],
+    ['GET', /^\/admin\/invite$/, () => ({ body: [] })],
+    ['GET', /^\/admin\/audit-logs$/, () => ({ body: [] })],
+    ['GET', /^\/varieties$/, () => ({ body: [] })],
+    ['GET', /^\/admin\/partner-inquiries$/, () => ({ body: [] })],
+    [
+      'GET',
+      /^\/admin\/reviews\/hidden$/,
+      () => ({ body: { reviews: [], hasMore: false, limit: 100 } }),
+    ],
+  ],
+  'admin-error': [
+    [
+      'GET',
+      /^\/admin\/.+$/,
+      () => ({ status: 500, body: { message: '일시적인 서버 오류입니다.' } }),
+    ],
+    [
+      'GET',
+      /^\/varieties$/,
+      () => ({ status: 500, body: { message: '일시적인 서버 오류입니다.' } }),
+    ],
+  ],
   'legacy-store': [
     [
       'GET',
@@ -2908,5 +3095,69 @@ export const benchmarkScreens = [
     features: ['reviews'],
     steps: [{ click: '숨김 해제' }],
     viewport: true,
+  },
+  {
+    id: 'bm-admin-partner-contact-submit',
+    group: '관리자',
+    title: '관리자 · 입점 문의 · 연락함으로 표시',
+    path: '/admin/partner-inquiries',
+    features: ['partner-inquiry'],
+    steps: [{ click: '연락함으로 표시' }],
+  },
+  {
+    id: 'bm-admin-partner-delete-submit',
+    group: '관리자',
+    title: '관리자 · 입점 문의 · 삭제',
+    path: '/admin/partner-inquiries',
+    features: ['partner-inquiry'],
+    steps: [
+      { clickSelector: 'button[aria-label="여주 햇살농원 입점 문의 동작 더 보기"]:visible' },
+      { click: '삭제…' },
+      { clickSelector: '[role="dialog"] button >> nth=-1' },
+    ],
+    viewport: true,
+  },
+  {
+    id: 'bm-admin-reviews-unhide-submit',
+    group: '관리자',
+    title: '관리자 · 숨긴 후기 · 숨김 해제',
+    path: '/admin/reviews',
+    features: ['reviews'],
+    steps: [{ click: '숨김 해제' }, { clickSelector: '[role="dialog"] button >> nth=-1' }],
+    viewport: true,
+  },
+  {
+    id: 'bm-admin-partner-none',
+    group: '관리자 · 상태',
+    title: '관리자 · 입점 문의 · 빈 목록',
+    path: '/admin/partner-inquiries',
+    features: ['partner-inquiry'],
+    scenario: 'admin-empty',
+  },
+  {
+    id: 'bm-admin-partner-error',
+    group: '관리자 · 상태',
+    title: '관리자 · 입점 문의 · 조회 오류',
+    path: '/admin/partner-inquiries',
+    features: ['partner-inquiry'],
+    scenario: 'admin-error',
+    expectedErrors: ['status of 500 \\(Internal Server Error\\).*/admin/'],
+  },
+  {
+    id: 'bm-admin-reviews-none',
+    group: '관리자 · 상태',
+    title: '관리자 · 숨긴 후기 · 빈 목록',
+    path: '/admin/reviews',
+    features: ['reviews'],
+    scenario: 'admin-empty',
+  },
+  {
+    id: 'bm-admin-reviews-error',
+    group: '관리자 · 상태',
+    title: '관리자 · 숨긴 후기 · 조회 오류',
+    path: '/admin/reviews',
+    features: ['reviews'],
+    scenario: 'admin-error',
+    expectedErrors: ['status of 500 \\(Internal Server Error\\).*/admin/'],
   },
 ];
