@@ -274,7 +274,11 @@ describe('취소 주문의 재배송비 결제 완료 처리', () => {
 
   it('필요 없어진 결제의 환불이 실패하면 같은 결제 완료 재전송에서 환불을 이어 간다', async () => {
     const occ = createOccFirestore();
-    seedOrder(occ, { status: 'DELIVERED' });
+    seedOrder(occ, {
+      deliveryHold: { ...hold, heldAt: '2026-10-03T00:00:00.000Z' },
+      redeliveryChargeId: 'charge-2',
+      redeliveryChargeHoldAt: '2026-10-03T00:00:00.000Z',
+    });
     seedCharge(occ);
     const { service, portone } = makePaymentService(occ);
     portone.refund.mockRejectedValueOnce(new Error('provider timeout'));

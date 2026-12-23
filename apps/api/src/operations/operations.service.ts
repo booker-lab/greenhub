@@ -295,7 +295,18 @@ export class OperationsService {
     const targetFailure = this.refundTargetFailure(issue, payment);
     if (targetFailure) return targetFailure;
     if (this.isChargeIssue(issue)) {
-      await this.payments.refundOrderChargesByOrderId(String(issue.orderId), REFUND_RETRY_REASON);
+      const result = await this.payments.retryOrderChargeRefund(
+        String(issue.chargeId),
+        REFUND_RETRY_REASON,
+      );
+      if (result === 'not_refundable') {
+        return {
+          resolved: false,
+          failureCode: 'CHARGE_REFUND_NOT_ELIGIBLE',
+          failureReason:
+            '환불해야 하는 재배송비인지(취소된 주문 또는 필요 없어진 결제) 확인되지 않아 환불하지 않았습니다. 주문과 결제사 결제를 확인하세요.',
+        };
+      }
     } else {
       await this.payments.processRefundByOrderId(String(issue.orderId), REFUND_RETRY_REASON);
     }

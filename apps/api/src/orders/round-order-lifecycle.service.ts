@@ -423,17 +423,8 @@ export class RoundOrderLifecycleService {
           await this.assertRoundCancellationClaimInTransaction(tx, order, input.cancellationClaim);
         }
         if (order['status'] === 'CANCELLED') {
-          if (refundRemains) {
-            tx.update(orderRef, {
-              cancellation: {
-                status: 'REFUNDING',
-                reason: input.reason,
-                updatedAt: this.toIso(now),
-              },
-              updatedAt: now,
-            });
-            return { completed: false, needsRefund: true };
-          }
+          // 이미 CANCELLED인 주문의 취소 표시는 환불 때문에 되돌리지 않는다(recordCancellationState 참고).
+          if (refundRemains) return { completed: false, needsRefund: true };
           if (order['cancellation']?.['status'] !== 'COMPLETED') {
             tx.update(orderRef, {
               cancellation: {
@@ -557,13 +548,12 @@ export class RoundOrderLifecycleService {
       if (input.cancellationClaim) {
         await this.assertRoundCancellationClaimInTransaction(tx, order, input.cancellationClaim);
       }
-      // 동시에 온 다른 시도가 환불까지 모두 끝낸 취소를 늦은 기록으로 되돌리지 않는다.
-      // 정산 취소 실패는 정리할 정산이 남지 않은 것이 확인될 때만 되돌리지 않는다.
+      // 이미 CANCELLED인 주문에는 환불·로컬 확정 표시를 남기지 않는다. 환불되지 않은 결제가 남았어도 10분 작업이
+      // 결제·청구의 환불 표시로 이어받고(진행 중 표시가 있으면 본 결제는 제외된다), 화면에 버튼이 없어 실패
+      // 표시로 되돌리면 이어 갈 사람이 없다. 정산이 남았을 때의 실패만 다음 시도가 정리하도록 남긴다.
       if (
         order['status'] === 'CANCELLED' &&
-        order['cancellation']?.['status'] === 'COMPLETED' &&
-        (!options.settlementFailed || (await this.isSettlementFinished(tx, input.orderId))) &&
-        !(await hasUnrefundedPaymentInTransaction(this.firestore, tx, input.orderId))
+        (!options.settlementFailed || (await this.isSettlementFinished(tx, input.orderId)))
       ) {
         return;
       }

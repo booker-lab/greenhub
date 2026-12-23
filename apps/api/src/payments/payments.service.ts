@@ -13,7 +13,7 @@ import {
   OperationIssueWriterService,
 } from '../operations/operation-issue-writer.service';
 import type { PortoneWebhookDto } from './dto/portone-webhook.dto';
-import { OrderChargePaymentService } from './order-charge-payment.service';
+import { type ChargeRefundRunResult, OrderChargePaymentService } from './order-charge-payment.service';
 import { PaymentFinalizationService } from './payment-finalization.service';
 import { type PaymentRefundRunResult, PaymentRefundService } from './payment-refund.service';
 import { PortoneClient, PortoneError } from './portone.client';
@@ -370,6 +370,11 @@ export class PaymentsService {
     return this.orderChargePayments.refundByOrderId(orderId, reason);
   }
 
+  /** 운영 기록이 가리키는 재배송비 한 건만 다시 환불한다. 환불해야 하는 재배송비가 아니면 `not_refundable`. */
+  async retryOrderChargeRefund(chargeId: string, reason: string): Promise<ChargeRefundRunResult> {
+    return this.orderChargePayments.retryRefund(chargeId, reason);
+  }
+
   @Cron(CronExpression.EVERY_MINUTE)
   async cleanupPendingOrders() {
     if (this.cleanupInFlight) {
@@ -561,8 +566,8 @@ export class PaymentsService {
 
   /**
    * 취소가 끝난 주문이나 필요 없어진 결제의 재배송비 환불(orderCharges.refundClaim)이 멈췄으면 이어받는다.
-   * 정상 재배송비에는 refundClaim이 없어 조회되지 않고, 환불이 끝나면 null이 되어 빠진다. 단일 필드 조건이라
-   * 복합 인덱스가 필요 없다. 대상인지는 환불 소유권 트랜잭션이 최신 주문으로 정한다.
+   * 정상 재배송비에는 refundClaim이 없어 조회되지 않고, 환불이 끝나거나 사람에게 넘기면 기한이 비어 빠진다.
+   * 단일 필드 조건이라 복합 인덱스가 필요 없다. 대상인지는 환불 소유권 트랜잭션이 최신 주문으로 정한다.
    */
   private async runResumeOrderChargeRefunds() {
     const snap = await this.firestore
@@ -572,9 +577,7 @@ export class PaymentsService {
     if (snap.empty) return;
     const due = snap.docs
       .map((doc: any) => ({ id: String(doc.id), data: doc.data() as Record<string, any> }))
-      .filter(
-        ({ data }) => data['status'] === 'PAID' && !data['refundClaim']?.['autoRetryExhaustedAt'],
-      )
+      .filter(({ data }) => data['status'] === 'PAID')
       .sort((a, b) => a.data['refundClaim']['expiresAt'] - b.data['refundClaim']['expiresAt']);
 
     // 취소 환불 이어받기와 같이 처리 전에 자리를 잡고, 대상이 아닌 재배송비는 자리를 돌려준다.

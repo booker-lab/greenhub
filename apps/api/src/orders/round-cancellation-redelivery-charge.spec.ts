@@ -581,6 +581,51 @@ describe('회차 취소와 재배송비 환불', () => {
     expectAllRefunded(world);
   });
 
+  it.each<[string, string, Data]>([
+    ['재배송비', CHARGE_PATH, { status: 'PAID', refundedAt: null }],
+    ['본 결제', PAYMENT_PATH, { status: 'PAID', refundedAt: null }],
+  ])('끝난 취소에 %s가 늦게 확정돼 남아 있어도 늦은 실패 기록이 완료를 되돌리지 않는다', async (_name, path, paid) => {
+    for (const stage of ['refund', 'local'] as const) {
+      const world = makeWorld(
+        stage === 'local' ? { cancellation: 'LOCAL_FAILED', charge: 'REFUNDED' } : {},
+      );
+      const late = defer();
+      const lifecycle = world.service as unknown as LifecycleHook;
+      const [target, method] =
+        stage === 'refund'
+          ? ([world.payments, 'refundOrderChargesByOrderId'] as const)
+          : ([lifecycle, 'applyLocalCancellation'] as const);
+      const spy = jest.spyOn(target as any, method as never) as unknown as jest.SpyInstance;
+      const original = (target as any)[method].getMockImplementation?.();
+      spy.mockImplementationOnce(async () => {
+        await late.promise;
+        throw new Error('늦은 실패');
+      });
+      if (original) spy.mockImplementation(original);
+
+      const slow = expect(world.cancel()).rejects.toThrow('늦은 실패');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await world.cancel();
+      world.occ.updateOutsideTransaction(path, paid);
+      late.resolve();
+      await slow;
+
+      // COMPLETED로 남아야 10분 작업이 본 결제·재배송비를 이어받고, 주문이 버튼 없는 실패로 남지 않는다.
+      expect(world.occ.getData(ORDER_PATH)).toMatchObject(COMPLETED);
+    }
+  });
+
+  it('끝난 취소에 남은 본 결제 환불이 실패해도 주문은 완료로 남는다', async () => {
+    const world = makeWorld({ status: 'CANCELLED', cancellation: 'COMPLETED', payment: 'PAID' });
+    world.portone.refund.mockRejectedValueOnce(new Error('PortOne 응답 없음'));
+
+    await expect(world.cancel()).rejects.toThrow('PortOne 응답 없음');
+    expect(world.occ.getData(ORDER_PATH)).toMatchObject(COMPLETED);
+
+    await world.cancel();
+    expectAllRefunded(world);
+  });
+
   it('완료 직전에 결제가 확정된 재배송비도 환불한 뒤에만 완료한다', async () => {
     const world = makeWorld({ charge: null });
     const original = world.payments.refundOrderChargesByOrderId.bind(world.payments);
