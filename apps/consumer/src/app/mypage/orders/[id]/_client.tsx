@@ -1068,6 +1068,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     isStaleRead,
     checkedAt,
   });
+  const nextDeliveryLine = nextDeliveryLabel(detail.redeliveryPayment, detail.cancellationStatus);
   // 배송 보류 안내는 사유 코드별 고정 문구(C-28)로 보이고, 직접 적은 사유는 '담당자 메모'로 따로 보인다.
   const deliveryHoldCopy = detail.deliveryHold
     ? deliveryHoldNotice({
@@ -1278,10 +1279,9 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                         다음 연락: {formatDateTime(detail.deliveryHold.nextContactAt)}
                       </p>
                     )}
-                    {detail.deliveryHold.nextDeliveryAt && (
+                    {nextDeliveryLine && detail.deliveryHold.nextDeliveryAt && (
                       <p className="m-0 text-sm">
-                        {nextDeliveryLabel(detail.redeliveryPayment)}:{' '}
-                        {formatDateTime(detail.deliveryHold.nextDeliveryAt)}
+                        {nextDeliveryLine}: {formatDateTime(detail.deliveryHold.nextDeliveryAt)}
                       </p>
                     )}
                     {closureWarning && (

@@ -74,6 +74,16 @@ const activeOrder = {
   ],
 };
 
+test('주문 상세는 응답의 취소 진행 상태만 읽고, 없거나 모양이 다르면 null로 둔다', () => {
+  const read = (extra) => readOrderDetail({ ...activeOrder, ...extra }, activeOrder.id);
+  assert.equal(read({ cancellation: { status: 'REFUNDING' } })?.cancellationStatus, 'REFUNDING');
+  for (const cancellation of [undefined, null, 'REFUNDING', [], {}, { status: 1 }]) {
+    const detail = read({ cancellation });
+    assert.ok(detail, JSON.stringify(cancellation));
+    assert.equal(detail.cancellationStatus, null, JSON.stringify(cancellation));
+  }
+});
+
 test('활성·보류·완료·취소 회차 주문 fixture는 상호 배타 상세 동작을 만든다', () => {
   const held = readOrderDetail(
     {
