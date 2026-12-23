@@ -415,6 +415,53 @@ describe('OrderCharge refund provider idempotency binding 28B', () => {
     expect(occ.getData('orderCharges/c-k15')).toMatchObject({ refundReason: '이번 사유' });
   });
 
+  it('I16. 첫 사유가 빈 문자열이어도 같은 키에는 그 사유를 그대로 보낸다', async () => {
+    const occ = createOccFirestore();
+    seedPaidCharge(occ, 'c-k16', 'order-k16');
+    const portone = {
+      refund: jest
+        .fn()
+        .mockRejectedValueOnce(new Error('provider timeout'))
+        .mockResolvedValue(undefined),
+      getPayment: jest.fn().mockResolvedValue(paidReadback('order-charge-c-k16')),
+    };
+    const { service } = makeService(occ, portone);
+
+    await expect(service.refundByOrderId('order-k16', '')).rejects.toThrow('provider timeout');
+    await service.refundByOrderId('order-k16', '다음 사유');
+
+    const [first, second] = portone.refund.mock.calls;
+    expect(first).toEqual(['order-charge-c-k16', 3000, '', expect.any(String)]);
+    expect(second).toEqual(first);
+    expect(occ.getData('orderCharges/c-k16')).toMatchObject({ status: 'REFUNDED', refundReason: '' });
+  });
+
+  it.each([undefined, null, 7])('I16b. 저장된 사유가 문자열이 아니면(%p) 이번 사유를 쓴다', async (stored) => {
+    const occ = createOccFirestore();
+    seedPaidCharge(occ, 'c-k16', 'order-k16');
+    occ.updateOutsideTransaction('orderCharges/c-k16', {
+      refundClaim: {
+        token: 'legacy',
+        owner: 'order-charge-refund',
+        status: 'UNKNOWN',
+        providerKey: 'ghr-order-charge-refund-legacy',
+        ...(stored === undefined ? {} : { reason: stored }),
+        expiresAt: Date.now() - 1,
+      },
+    });
+    const portone = {
+      refund: jest.fn().mockResolvedValue(undefined),
+      getPayment: jest.fn().mockResolvedValue(paidReadback('order-charge-c-k16')),
+    };
+    const { service } = makeService(occ, portone);
+
+    await service.refundByOrderId('order-k16', '이번 사유');
+
+    expect(portone.refund.mock.calls).toEqual([
+      ['order-charge-c-k16', 3000, '이번 사유', 'ghr-order-charge-refund-legacy'],
+    ]);
+  });
+
   it('I12. IDEMPOTENCY_OUTSTANDING_REQUEST keeps UNKNOWN: no blind release, no new-key POST', async () => {
     const occ = createOccFirestore();
     seedPaidCharge(occ, 'c-k12', 'order-k12');

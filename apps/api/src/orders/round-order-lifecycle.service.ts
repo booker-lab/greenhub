@@ -20,6 +20,7 @@ import {
   refundNoticeIdempotencyKey,
 } from '../notifications/refund-notice-reasons';
 import { PaymentsService } from '../payments/payments.service';
+import { isSettlementCancellationFinished } from '../settlements/_lib/settlement-cancellation';
 import { SettlementsService } from '../settlements/settlements.service';
 import { assertDeliveryHoldPolicy } from './delivery-hold-policy';
 import { detachDeliveryPhotosOnHold, hasCurrentCycleDeliveryPhoto } from './delivery-photo-cycle';
@@ -325,8 +326,8 @@ export class RoundOrderLifecycleService {
       }
       await this.settlements.cancelSettlement(input.orderId);
     } catch (error) {
-      // 주문은 이미 완료됐지만 정산이 남았다. 이 기록이 있어야 다음 시도가 정산을 다시 정리한다.
-      await this.recordCancellationState(input, 'LOCAL_FAILED', { reopenCompleted: true });
+      // 주문은 이미 완료됐지만 정산이 남았을 수 있다. 이 기록이 있어야 다음 시도가 정산을 다시 정리한다.
+      await this.recordCancellationState(input, 'LOCAL_FAILED', { settlementFailed: true });
       throw error;
     }
     return { orderId: input.orderId, status: 'CANCELLED' };
@@ -544,7 +545,7 @@ export class RoundOrderLifecycleService {
       cancellationClaim?: SaleRoundCancellationClaim;
     },
     status: string,
-    options: { reopenCompleted?: boolean } = {},
+    options: { settlementFailed?: boolean } = {},
   ) {
     await this.firestore.runTransaction(async (tx) => {
       const orderRef = this.firestore.doc(`orders/${input.orderId}`);
@@ -557,10 +558,11 @@ export class RoundOrderLifecycleService {
         await this.assertRoundCancellationClaimInTransaction(tx, order, input.cancellationClaim);
       }
       // 동시에 온 다른 시도가 환불까지 모두 끝낸 취소를 늦은 기록으로 되돌리지 않는다.
+      // 정산 취소 실패는 그 사이 다른 시도가 정산까지 끝낸 것이 확인될 때만 되돌리지 않는다.
       if (
-        !options.reopenCompleted &&
         order['status'] === 'CANCELLED' &&
         order['cancellation']?.['status'] === 'COMPLETED' &&
+        (!options.settlementFailed || (await this.isSettlementFinished(tx, input.orderId))) &&
         !(await hasUnrefundedPaymentInTransaction(this.firestore, tx, input.orderId))
       ) {
         return;
@@ -571,6 +573,11 @@ export class RoundOrderLifecycleService {
         updatedAt: now,
       });
     });
+  }
+
+  private async isSettlementFinished(tx: any, orderId: string): Promise<boolean> {
+    const snap = await tx.get(this.firestore.doc(`settlements/${orderId}`));
+    return isSettlementCancellationFinished(snap.exists ? snap.data() : null);
   }
 
   private async assertRoundCancellationClaim(

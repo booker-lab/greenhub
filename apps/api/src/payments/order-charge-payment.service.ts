@@ -965,7 +965,8 @@ export class OrderChargePaymentService {
         ? marker['providerKey']
         : null;
     const expiresAt = typeof marker['expiresAt'] === 'number' ? marker['expiresAt'] : 0;
-    const reason = typeof marker['reason'] === 'string' && marker['reason'] ? marker['reason'] : null;
+    // 빈 문자열도 처음 보낸 사유다. 같은 키에는 그대로 다시 보낸다.
+    const reason = typeof marker['reason'] === 'string' ? marker['reason'] : null;
     return { token: marker['token'], owner, status, providerKey, reason, expiresAt };
   }
 

@@ -5,6 +5,7 @@ import { createOccFirestore } from '../../test/helpers/firestore-occ-fake';
 import { OrderChargePaymentService } from '../payments/order-charge-payment.service';
 import { PaymentRefundService } from '../payments/payment-refund.service';
 import { PaymentsService } from '../payments/payments.service';
+import { SettlementsService } from '../settlements/settlements.service';
 import { RoundOrderLifecycleService } from './round-order-lifecycle.service';
 
 type Data = Record<string, any>;
@@ -440,6 +441,69 @@ describe('회차 취소와 재배송비 환불', () => {
       expect(world.settlements.cancelSettlement).toHaveBeenCalledTimes(2);
       expectAllRefunded(world);
       expect(world.refundCalls(CHARGE_PORTONE_ID)).toBe(1);
+    });
+
+    /** 먼저 완료한 요청의 정산 취소가 늦어지는 사이 다른 요청이 실제 cancelSettlement까지 끝낸다. */
+    async function failSettlementAfterOtherFinished(settlement: Data | null) {
+      const world = makeWorld();
+      if (settlement) world.occ.seed('settlements/order-1', settlement);
+      const real = new SettlementsService(
+        world.occ.firestore as never,
+        { get: () => undefined } as never,
+        { createOrMergeIssue: jest.fn().mockResolvedValue({ id: 'issue-1' }) } as never,
+      );
+      const reached = defer();
+      const late = defer();
+      world.settlements.cancelSettlement
+        .mockImplementationOnce(async () => {
+          reached.resolve();
+          await late.promise;
+          throw new Error('정산 취소 실패');
+        })
+        .mockImplementation((orderId: string) => real.cancelSettlement(orderId));
+
+      const slow = expect(world.cancel()).rejects.toThrow('정산 취소 실패');
+      await reached.promise;
+      // 주문은 이미 COMPLETED라 새 요청은 바로 끝난다. 겹친 요청이 정산까지 끝낸 상황은 직접 부른다.
+      await world.settlements.cancelSettlement(ORDER_ID);
+      late.resolve();
+      await slow;
+      return world;
+    }
+
+    it.each([
+      ['취소된 정산', { status: 'pending', netAmount: 28500 }, { status: 'cancelled' }],
+      [
+        '지급 뒤 회수 필요까지 기록된 정산',
+        { status: 'paid', netAmount: 28500 },
+        { status: 'paid', recoveryRequired: true },
+      ],
+    ])('다른 요청이 정산까지 끝냈으면(%s) 늦은 정산 실패가 완료를 되돌리지 않는다', async (_name, before, after) => {
+      const world = await failSettlementAfterOtherFinished(before);
+
+      expect(world.occ.getData('settlements/order-1')).toMatchObject(after);
+      expectAllRefunded(world);
+    });
+
+    it.each([
+      ['정산 문서 없음', null],
+      ['회수 기록 전의 지급 완료', { status: 'paid' }],
+      ['아직 취소되지 않음', { status: 'confirmed' }],
+      ['알 수 없는 상태', { status: 'SOME_FUTURE_STATUS' }],
+    ])('정산이 끝난 것을 확인할 수 없으면(%s) LOCAL_FAILED를 남기고 다음 시도가 끝낸다', async (_name, settlement) => {
+      const world = makeWorld();
+      if (settlement) world.occ.seed('settlements/order-1', settlement);
+      world.settlements.cancelSettlement.mockRejectedValueOnce(new Error('정산 취소 실패'));
+
+      await expect(world.cancel()).rejects.toThrow('정산 취소 실패');
+      expect(world.occ.getData(ORDER_PATH)).toMatchObject({
+        status: 'CANCELLED',
+        cancellation: { status: 'LOCAL_FAILED' },
+      });
+
+      await world.cancel();
+      expect(world.settlements.cancelSettlement).toHaveBeenCalledTimes(2);
+      expectAllRefunded(world);
     });
   });
 
