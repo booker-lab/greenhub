@@ -78,6 +78,7 @@ export default function SettlementsPage() {
           <OrdersTab
             settlements={settlements}
             listLoading={listLoading}
+            listError={listError}
             fetchSettlements={fetchSettlements}
             hasMore={hasMore}
             loadingMore={loadingMore}

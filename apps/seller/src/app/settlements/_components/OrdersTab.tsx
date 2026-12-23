@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { PillTabs } from '@/components/PillTabs';
-import { EmptyState, LoadingState } from '@/components/StateViews';
+import { EmptyState, ErrorState, LoadingState } from '@/components/StateViews';
 import type { Settlement, SettlementFilterKey, SettlementStatus } from '../_constants';
 import { SETTLEMENT_FILTER_TABS } from '../_constants';
 import { downloadCSV } from '../_lib';
@@ -12,6 +12,7 @@ import { SettlementListHead, SettlementTable } from './SettlementTable';
 interface OrdersTabProps {
   settlements: Settlement[];
   listLoading: boolean;
+  listError: string;
   // status 필터 fetch 배선(T3). 'all' → status 미전달(전체 조회, 기존 동작 유지).
   fetchSettlements: (f?: string, t?: string, status?: SettlementStatus) => void;
   hasMore: boolean;
@@ -23,6 +24,7 @@ interface OrdersTabProps {
 export function OrdersTab({
   settlements,
   listLoading,
+  listError,
   fetchSettlements,
   hasMore,
   loadingMore,
@@ -48,6 +50,9 @@ export function OrdersTab({
 
       {listLoading ? (
         <LoadingState />
+      ) : listError ? (
+        // 조회 실패를 "내역 없음"으로 보이지 않는다.
+        <ErrorState text={listError} />
       ) : settlements.length === 0 ? (
         <EmptyState
           text={activeStatus === 'all' ? '정산 내역이 없습니다' : '이 상태의 정산 내역이 없습니다'}
