@@ -11,7 +11,7 @@
  * 재배송비 안내를 붙이지 않는다.
  */
 
-import type { DeliveryHoldReasonCode } from '@greenhub/shared';
+import type { DeliveryHoldReasonCode, RedeliveryPaymentActionability } from '@greenhub/shared';
 
 export type { DeliveryHoldReasonCode };
 
@@ -100,4 +100,19 @@ export function deliveryHoldNotice(input: DeliveryHoldNoticeInput): DeliveryHold
     lines.push(redeliveryFeeLine(input.redeliveryFee as number));
   }
   return { title: copy.title, lines };
+}
+
+/**
+ * 보류 안내의 "다음 배송" 줄 이름. 재배송비를 내야 그날 배송되는 주문은 조건을 앞에 붙인다(2026-12-23 사용자 결정).
+ * 결제 버튼이 보이는 조건과 같다: 서버가 지금 결제할 수 있다고 한 상태(결제 전 MISSING, 결제를 마저 할 PENDING)만이다.
+ * 고객센터 확인이 필요한 결제나 취소가 진행 중인 주문은 손님이 결제할 수 없으므로 "결제하면"을 쓰지 않는다.
+ */
+export function nextDeliveryLabel(
+  payment: Pick<
+    RedeliveryPaymentActionability,
+    'required' | 'paid' | 'canPay' | 'requiresRecovery'
+  >,
+): string {
+  const payable = payment.required && !payment.paid && payment.canPay && !payment.requiresRecovery;
+  return payable ? '결제하면 다음 배송' : '다음 배송';
 }

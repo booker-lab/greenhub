@@ -9,14 +9,23 @@ export async function hasUnrefundedPaymentInTransaction(
   tx: any,
   orderId: string,
 ): Promise<boolean> {
+  return (await findUnrefundedPaymentInTransaction(firestore, tx, orderId)) !== null;
+}
+
+/** 위와 같은 확인을 하고 무엇이 남았는지 돌려준다. 본 결제와 재배송비가 모두 남았으면 `payment`다. */
+export async function findUnrefundedPaymentInTransaction(
+  firestore: FirestoreService,
+  tx: any,
+  orderId: string,
+): Promise<'payment' | 'charge' | null> {
   const paymentSnap = await tx.get(firestore.doc(`payments/${orderId}`));
   const payment = paymentSnap.exists ? (paymentSnap.data() as Record<string, unknown>) : null;
-  if (payment?.['status'] === 'PAID' && !payment['refundedAt']) return true;
+  if (payment?.['status'] === 'PAID' && !payment['refundedAt']) return 'payment';
   const paidCharges = await tx.get(
     firestore
       .collection('orderCharges')
       .where('orderId', '==', orderId)
       .where('status', '==', 'PAID'),
   );
-  return paidCharges.docs.length > 0;
+  return paidCharges.docs.length > 0 ? 'charge' : null;
 }
