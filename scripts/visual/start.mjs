@@ -31,6 +31,7 @@ import {
   waitForEmulators,
 } from './firebase-emulator.mjs';
 import { startMockApi } from './mock-api.mjs';
+import { DEFAULT_PHOTO_BUCKET, listPhotos, PHOTO_BUCKET_ENV, PHOTO_DIR_ENV } from './photos.mjs';
 import { selfSignedCertificate } from './tls-cert.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -147,6 +148,19 @@ const logs = {
 };
 for (const f of Object.values(logs)) fs.writeFileSync(f, '');
 
+// fixture가 import될 때 이 버킷으로 상품 사진 주소를 만든다. 앱은 자기 Firebase 프로젝트 버킷의 사진만 받으므로,
+// 에뮬레이터로 띄우는 셀러(아래 useEmulator)는 에뮬레이터 버킷을 쓴다.
+const photoDir = process.env[PHOTO_DIR_ENV] ? path.resolve(process.env[PHOTO_DIR_ENV]) : '';
+const photoBucket =
+  appName === 'seller' && !phone && !prod ? EMULATOR.storageBucket : DEFAULT_PHOTO_BUCKET;
+process.env[PHOTO_BUCKET_ENV] = photoBucket;
+let photos;
+try {
+  photos = listPhotos({ dir: photoDir, bucket: photoBucket });
+} catch (error) {
+  fail(error.message);
+}
+
 const { user, routes, scenarioRoutes, firestoreSeed, firebaseClaims } = await import(
   `./fixtures/${appName}.mjs`
 );
@@ -187,6 +201,7 @@ const mock = startMockApi({
   hosts: [...new Set(['127.0.0.1', host])],
   allowedOrigins: [appUrl, `http://localhost:${app.port}`],
   fixtures: { user, routes, scenarioRoutes },
+  photos,
   logFile: logs.api,
   tls: prod ? { host: PROD_API_HOST, ...apiCertificate() } : null,
   firebaseToken: useEmulator
@@ -226,6 +241,7 @@ Object.assign(env, {
     .join(' '),
   VISUAL_GUARD_ALLOW: prod ? `${host},${PROD_API_HOST}` : host,
   VISUAL_GUARD_LOG: logs.guard,
+  VISUAL_PHOTO_ORIGIN: `http://127.0.0.1:${app.apiPort}`,
 });
 if (prod) env.NODE_EXTRA_CA_CERTS = apiCaFile;
 // 소비자 결제 버튼은 PortOne 공개 설정(상점 ID·채널 키)이 없으면 주문 요청 전에 멈춘다(lib/portone-config.ts).
@@ -285,6 +301,8 @@ fs.writeFileSync(
     authSecret: prod ? authSecret : null,
     apiCertSpki,
     visualNow: visualNowIso,
+    photoDir,
+    photoBucket,
     paymentMethods,
   }),
 );

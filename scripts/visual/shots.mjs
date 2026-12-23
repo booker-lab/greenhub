@@ -32,6 +32,7 @@ import {
   writeJsonAtomic,
 } from './manifest-store.mjs';
 import { waitForExpectedPath } from './navigation.mjs';
+import { fulfillPhoto, PHOTO_BUCKET_ENV, PHOTO_DIR_ENV } from './photos.mjs';
 import { expectedPathOf, shotProblems } from './soundness.mjs';
 import { runSteps } from './steps.mjs';
 
@@ -87,6 +88,9 @@ if (!runtime.visualNow) {
 }
 // fixture가 import될 때 서버(start.mjs)와 같은 기준 시각으로 회차 일정을 만든다.
 process.env[VISUAL_NOW_ENV] = runtime.visualNow;
+// 장바구니처럼 브라우저 저장소에 넣는 사진 주소도 서버와 같은 사진을 가리키게 한다.
+process.env[PHOTO_DIR_ENV] = runtime.photoDir ?? '';
+process.env[PHOTO_BUCKET_ENV] = runtime.photoBucket ?? '';
 const viewportNames = option('viewports', Object.keys(VIEWPORTS).join(','))
   .split(',')
   .filter(Boolean);
@@ -168,8 +172,9 @@ async function newContext(browser, viewportName) {
     timezoneId: 'Asia/Seoul',
     colorScheme,
   });
-  // 브라우저에서도 로컬 밖으로 나가는 요청은 막는다.
-  await context.route('**/*', (route) => {
+  // 브라우저에서도 로컬 밖으로 나가는 요청은 막는다. 상품 사진은 가짜 API의 로컬 파일로 답한다.
+  await context.route('**/*', async (route) => {
+    if (await fulfillPhoto(route, apiBase)) return;
     const u = new URL(route.request().url());
     if (['http:', 'https:', 'ws:', 'wss:'].includes(u.protocol) && !allowedHosts.has(u.hostname)) {
       return route.abort();

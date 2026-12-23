@@ -12,6 +12,7 @@ import https from 'node:https';
  * @param {string[]} opts.hosts 바인딩할 주소(루프백·Tailscale 등 명시한 곳만)
  * @param {string[]} opts.allowedOrigins CORS 허용 origin(앱 dev 서버 주소)
  * @param {{ user: object, routes: Array<[string, RegExp, Function]> }} opts.fixtures
+ * @param {Array<{ file: string, pathname: string }>} [opts.photos] 사진 주소 경로에 답할 로컬 파일(photos.mjs)
  * @param {string} opts.logFile 요청 기록(JSON lines)
  * @param {(() => string) | null} [opts.firebaseToken] 있으면 /auth/firebase-token이 이 값(Auth 에뮬레이터용
  *   커스텀 토큰)을 평문으로 돌려준다. 앱은 응답을 res.text()로 읽어 signInWithCustomToken에 넘긴다.
@@ -24,6 +25,7 @@ export function startMockApi({
   hosts,
   allowedOrigins,
   fixtures,
+  photos = [],
   logFile,
   firebaseToken = null,
   tls = null,
@@ -101,6 +103,13 @@ export function startMockApi({
         return send(req, res, 400, { message: `없는 상황: ${name}` });
       scenario = name ? scenarioRoutes[name] : [];
       return send(req, res, 200, { ok: true, scenario: name || null });
+    }
+
+    // fixture 상품 사진(Firebase Storage 다운로드 주소와 같은 경로). 없는 사진은 아래에서 missing으로 남는다.
+    const photo = m === 'GET' && photos.find((item) => item.pathname === p);
+    if (photo) {
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' });
+      return res.end(fs.readFileSync(photo.file));
     }
 
     const body = m === 'GET' || m === 'HEAD' ? '' : await readBody(req);

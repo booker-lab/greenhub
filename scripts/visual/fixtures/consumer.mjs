@@ -3,6 +3,7 @@
 // 회차·주문·알림·후기 날짜는 모두 기준 시각(clock.mjs) 상대값이다(아래 "날짜"). 고정 날짜를 쓰지 않는다.
 // 화면을 추가할 때 경로를 여기에 더한다.
 import { hoursFromNow, visualNow } from '../clock.mjs';
+import { photoUrls } from '../photos.mjs';
 
 const STORE_ID = 'store-visual-0001';
 const STORE_NAME = '디어 오키드';
@@ -92,10 +93,12 @@ const CLOSED_SCHEDULE = weeklySchedule(
 );
 
 // ── 상품: 홈 스토어 판별(resolveHomeStoreId)은 상품 storeId가 한 곳일 때만 성립한다 ──
-// varietyId를 두지 않아 /varieties 조회를 만들지 않는다. 이미지는 하네스가 외부를 막으므로 비운다.
+// varietyId를 두지 않아 /varieties 조회를 만들지 않는다. 사진은 photos.mjs의 예시 사진이다.
+// 빅립은 상세 사진이 여러 장, v3는 사진이 없는 상품이다.
 const PRODUCT_SPECS = [
   {
     name: '빅립',
+    images: photoUrls(0, 2),
     price: 30000,
     headline: '입술이 큰 꽃, 한 대로 집안이 환해지는 동양란',
     description:
@@ -139,6 +142,7 @@ const PRODUCT_SPECS = [
   },
   {
     name: '만천홍',
+    images: photoUrls(1),
     price: 25000,
     headline: '선물용으로 가장 많이 찾는 붉은 동양란',
     description: '붉은 꽃대가 촘촘히 올라온 만천홍입니다.\n개업·승진 선물로 많이 보내십니다.',
@@ -156,6 +160,7 @@ const PRODUCT_SPECS = [
   },
   {
     name: 'v3',
+    images: [],
     price: 45000,
     headline: '꽃대가 셋 올라온 큰 화분',
     description: '꽃대 세 대가 고르게 올라온 v3 품종입니다.\n오래 보시려면 직사광선을 피해 주세요.',
@@ -174,7 +179,7 @@ const PRODUCTS = PRODUCT_SPECS.map((spec, i) => ({
   id: `product-${i + 1}`,
   storeId: STORE_ID,
   name: `동양란 ${spec.name}`,
-  images: [],
+  images: spec.images,
   price: spec.price,
   category: 'orchid',
   saleType: 'normal',
@@ -291,6 +296,8 @@ const ROUND_ORDERED = [4, 10, 2];
 // 비교 기능(card-discount): API가 판매 중 회차 상품에 붙여 주는 직전 마감 회차 판매가.
 // 빅립은 3,000원 내린 문구가 보이고, 만천홍은 같은 값이라 아무것도 보이지 않으며, v3는 근거가 없다.
 const PREVIOUS_ROUND_PRICES = { 'product-1': 33000, 'product-2': 25000 };
+// 이번 회차 한마디. 나머지 상품은 비워 한마디가 없는 모양을 본다(API는 빈 한마디의 키를 만들지 않는다).
+const ROUND_NOTES = { 'product-1': '꽃대가 두 줄기 이상 곧게 올라온 아이들만 골라 올게요.' };
 function roundItems(round) {
   return PRODUCTS.map((product, i) => ({
     id: `${round.id}-item-${i + 1}`,
@@ -298,13 +305,14 @@ function roundItems(round) {
     storeId: STORE_ID,
     productId: product.id,
     productNameSnapshot: product.name,
-    productImageUrlSnapshot: null,
+    productImageUrlSnapshot: product.images[0] ?? null,
     roundPrice: product.price,
     saleLimitQuantity: 10,
     reservedQuantity: 0,
     orderedQuantity: round.status === 'OPEN' ? ROUND_ORDERED[i] : 0,
     displayOrder: i,
     status: round.status === 'OPEN' && ROUND_ORDERED[i] >= 10 ? 'SOLD_OUT' : 'ACTIVE',
+    ...(ROUND_NOTES[product.id] ? { roundNote: ROUND_NOTES[product.id] } : {}),
     createdAt: round.createdAt,
     updatedAt: round.updatedAt,
   }));
@@ -325,7 +333,7 @@ function orderItem(round, productIndex, quantity) {
     roundItemId: `${round.id}-item-${productIndex + 1}`,
     productId: product.id,
     productName: product.name,
-    productImageUrl: null,
+    productImageUrl: product.images[0] ?? null,
     unitPrice: product.price,
     quantity,
     subtotalAmount: product.price * quantity,
@@ -556,7 +564,7 @@ const CART_ITEMS = [
     productId: product.id,
     name: product.name,
     price: product.price,
-    image: '',
+    image: product.images[0] ?? '',
     quantity,
     saleType: 'normal',
     deliveryMethod: 'direct',

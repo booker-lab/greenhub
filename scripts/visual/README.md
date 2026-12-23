@@ -62,6 +62,22 @@ node scripts/visual/start.mjs driver --prod      # 운영 빌드(next build && n
 - **하네스 전용 로그인 화면**: 이메일 로그인 칸은 `E2E_TEST=true`일 때만 있어 운영 빌드에는 없다. 그 칸을 쓰는 `devLogin: true` 화면(소비자 `login-error`)은 `--prod`에서 steps를 건너뛰고 정상 판정에서 빠진다(문제: "하네스 전용 이메일 로그인 칸 없음"). 이 화면은 dev 촬영으로 비교한다.
 - 실측(2026-10-30, 같은 커밋 두 번): 기사 36장·소비자 66장·셀러 108장(Firestore 21장 제외) 정상 판정 통과. 비교 결과는 `docs/specs/frontend/ui-stack-migration-plan.md` P0.5에 적었다.
 
+## 상품 사진
+
+상품 사진 자리에는 `fixtures/photos/`의 예시 사진(CC0·퍼블릭 도메인, 출처는 그 폴더 README)이 나온다. 실제 사진으로 보려면 저장소 밖 폴더를 준다.
+
+```powershell
+$env:GREENHUB_VISUAL_PHOTO_DIR = 'C:\path\to\photos'   # bash: GREENHUB_VISUAL_PHOTO_DIR=/path/to/photos node ...
+node scripts/visual/start.mjs consumer                  # shots.mjs는 서버가 쓴 폴더를 따라간다
+```
+
+- 폴더의 jpg를 이름순으로 쓴다: 첫째 = 빅립 대표, 둘째 = 만천홍, 셋째 = 빅립 상세 둘째 장(판매자는 오렌지 글로우에도). 모자라면 앞에서부터 다시 쓴다.
+- 저장소가 공개라 실제 상품 사진은 커밋하지 않는다.
+- 마지막 회차 상품(v3)은 사진 없는 모양을 보려고 비워 둔다. 이번 회차 한마디(`roundNote`)는 빅립에만 있다.
+- 동작: fixture는 앱이 허용하는 `firebasestorage.googleapis.com` 주소를 쓰고, 가짜 API가 로컬 파일로 답한다(`photos.mjs`). 밖으로 나가는 요청은 없다. 앱 코드·설정은 그대로이고 `--prod`도 같다.
+- 사진을 바꾸면 찍힌 화면도 달라진다. 작업 전·후 비교는 같은 사진으로 찍는다.
+- `--phone`에서는 next가 최적화하는 사진만 나온다. 휴대폰 브라우저가 직접 받는 사진(상품 상세 본문)은 하네스가 가로챌 수 없어 보이지 않는다.
+
 ## 기준 시각
 
 같은 시각으로 찍어야 작업 전·후 캡처를 픽셀로 비교할 수 있다(`clock.mjs`).
@@ -169,7 +185,8 @@ node scripts/visual/diff.mjs seller --before before --after after --allow allow.
 | `start.mjs` | 가짜 API와 next dev(`--prod`면 운영 빌드)를 함께 띄우는 실행기 |
 | `mock-api.mjs` | 가짜 API 서버. 쓰기 요청은 기록만 하고 `200 {}`을 돌려준다 |
 | `fixtures/<app>.mjs` | 앱별 가짜 사용자, 조회 경로 표, 캡처 화면 목록 |
-| `node-guard.cjs` | next dev 프로세스의 외부 연결 차단 |
+| `photos.mjs` · `fixtures/photos/` | 상품 사진 주소와 로컬 파일 연결(`photos.spec.mjs`), 예시 사진 |
+| `node-guard.cjs` | next dev 프로세스의 외부 연결 차단. 상품 사진 요청은 가짜 API로 돌린다 |
 | `tls-cert.mjs` | `--prod` 가짜 API용 1회용 자체 서명 인증서(의존성 없음) |
 | `firebase-emulator.mjs` | Auth·Firestore 에뮬레이터 기동·시드·커스텀 토큰(fixture에 `firestoreSeed`가 있을 때) |
 | `apps.mjs` | 앱별 포트 등 공통 설정 |
