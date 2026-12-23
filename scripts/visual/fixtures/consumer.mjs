@@ -619,6 +619,58 @@ export const browserStorage = {
   localStorage: { greenhub_cart: JSON.stringify(CART_ITEMS) },
   sessionStorage: { checkout_cart: JSON.stringify(CART_ITEMS) },
 };
+// 장바구니 빈 상태·품절 상품 포함 상태(화면 확인 전용).
+const emptyCartStorage = { localStorage: { greenhub_cart: '[]' }, sessionStorage: {} };
+const soldOutCartItems = [
+  [0, 1],
+  [1, 1],
+].map(([index, quantity]) => {
+  const product = PRODUCTS[index];
+  return {
+    productId: product.id,
+    name: product.name,
+    price: product.price,
+    image: product.images[0] ?? '',
+    quantity,
+    saleType: 'normal',
+    deliveryMethod: 'direct',
+    storeId: STORE_ID,
+    roundId: 'round-open',
+    roundItemId: `round-open-item-${index + 1}`,
+    roundPrice: product.price,
+  };
+});
+const soldOutCartStorage = {
+  localStorage: { greenhub_cart: JSON.stringify(soldOutCartItems) },
+  sessionStorage: {},
+};
+// 긴 이름과 큰 금액(가로 넘침 확인). 검증 응답의 단가는 상품 가격이라 단가는 그대로 두고 수량으로 금액을 키운다.
+const LONG_CART_ITEMS = CART_ITEMS.map((item, index) => ({
+  ...item,
+  name: index === 0 ? '동양란 빅립 특대형 쌍대 백자 도자기 화분 개업 축하 선물용' : item.name,
+  quantity: index === 0 ? 99 : item.quantity,
+}));
+const longCartStorage = {
+  localStorage: { greenhub_cart: JSON.stringify(LONG_CART_ITEMS) },
+  sessionStorage: { checkout_cart: JSON.stringify(LONG_CART_ITEMS) },
+};
+// 회차가 아닌 예전 판매 방식 상품. 배치와 동작이 그대로인지 본다(ui-redesign-plan.md Q11).
+const LEGACY_CART_ITEMS = [
+  {
+    productId: PRODUCTS[0].id,
+    name: PRODUCTS[0].name,
+    price: PRODUCTS[0].price,
+    image: PRODUCTS[0].images[0] ?? '',
+    quantity: 2,
+    saleType: 'normal',
+    deliveryMethod: 'direct',
+    storeId: STORE_ID,
+  },
+];
+const legacyCartStorage = {
+  localStorage: { greenhub_cart: JSON.stringify(LEGACY_CART_ITEMS) },
+  sessionStorage: { checkout_cart: JSON.stringify(LEGACY_CART_ITEMS) },
+};
 
 // ── 팔도감 벤치마킹 비교 기능 응답(기능이 꺼진 화면은 부르지 않는다) ──
 const REVIEW_STATS = {
@@ -702,6 +754,60 @@ export const scenarioRoutes = {
       'POST',
       /^\/stores\/[^/]+\/orders$/,
       () => ({ status: 409, body: { message: '회차 판매 수량이 모두 찼습니다. 장바구니를 다시 확인해 주세요.' } }),
+    ],
+  ],
+  // 장바구니 구매 가능 여부 확인: 오래 걸리는 동안(불러오는 중), 실패(다시 확인), 일부 상품 품절·제외.
+  'cart-validation-slow': [
+    [
+      'POST',
+      /^\/stores\/[^/]+\/orders\/validate-cart$/,
+      ({ body }) => ({ ...createCartValidationResponse(body), delay: 60_000 }),
+    ],
+  ],
+  'cart-validation-error': [
+    [
+      'POST',
+      /^\/stores\/[^/]+\/orders\/validate-cart$/,
+      () => ({ status: 500, body: { message: '서버 오류' } }),
+    ],
+  ],
+  'cart-excluded': [
+    [
+      'POST',
+      /^\/stores\/[^/]+\/orders\/validate-cart$/,
+      ({ body }) => {
+        let request = {};
+        try {
+          request = JSON.parse(body || '{}');
+        } catch {
+          /* 빈 본문 */
+        }
+        const lines = Array.isArray(request.roundItems) ? request.roundItems : [];
+        if (lines.some((line) => String(line.roundItemId).endsWith('-item-2'))) {
+          return { status: 409, body: { message: '회차 상품 수량이 마감되었습니다.' } };
+        }
+        return createCartValidationResponse(body);
+      },
+    ],
+  ],
+  // 장바구니에 담아 둔 회차의 주문이 마감된 뒤(장바구니·결제 화면).
+  'cart-round-closed': [
+    ...publicRoundsRoute(() => [
+      { ...ROUND_OPEN, status: 'CLOSED', closeReason: 'SCHEDULE_ENDED' },
+      ...SALE_ROUNDS.filter((round) => round.status === 'CLOSED'),
+    ]),
+    [
+      'POST',
+      /^\/stores\/[^/]+\/orders\/validate-cart$/,
+      () => ({ status: 409, body: { message: '주문 마감된 회차입니다.' } }),
+    ],
+  ],
+  // 주문 완료 화면 상태: 결제 확인 중(PENDING).
+  'order-pending': [
+    [
+      'GET',
+      /^\/orders\/order-round-accepted$/,
+      () => ({ body: { ...ORDER_ACCEPTED, status: 'PENDING' } }),
     ],
   ],
   // 주문 생성 응답을 늦춘다: 결제 버튼의 처리 중 상태(비활성·"처리 중...")를 찍는다.
@@ -884,6 +990,43 @@ function createOrderResponse(body) {
   };
 }
 
+/** 장바구니 검증(POST /orders/validate-cart) 응답. 요청의 회차 상품만 그대로 돌려준다. */
+function createCartValidationResponse(body) {
+  let request = {};
+  try {
+    request = JSON.parse(body || '{}');
+  } catch {
+    /* 빈 본문 */
+  }
+  const lines = Array.isArray(request.roundItems) ? request.roundItems : [];
+  const items = lines.map((line) => {
+    const index = Number(String(line.roundItemId).split('-item-')[1]) - 1;
+    const product = PRODUCTS[index];
+    const delta = (product?.options ?? [])
+      .flatMap((group) => group.choices)
+      .filter((choice) => (line.optionChoiceIds ?? []).includes(choice.id))
+      .reduce((sum, choice) => sum + choice.priceDelta, 0);
+    const unitPrice = (product?.price ?? 0) + delta;
+    return {
+      roundItemId: line.roundItemId,
+      productId: product?.id,
+      quantity: line.quantity,
+      unitPrice,
+      subtotalAmount: unitPrice * line.quantity,
+    };
+  });
+  return {
+    body: {
+      ok: true,
+      salesMode: 'round_direct',
+      roundId: request.roundId ?? 'round-open',
+      itemQuantityTotal: items.reduce((sum, item) => sum + item.quantity, 0),
+      totalAmount: items.reduce((sum, item) => sum + item.subtotalAmount, 0),
+      items,
+    },
+  };
+}
+
 /** [메서드, 경로 정규식, 처리 함수] — 첫 일치가 응답한다. 처리 함수는 { status?, body, delay? }를 돌려준다. */
 export const routes = [
   // 장바구니·결제 화면이 읽는 서버 검증 응답(쓰기 요청이지만 화면이 응답 내용을 쓴다).
@@ -891,41 +1034,7 @@ export const routes = [
   [
     'POST',
     /^\/stores\/[^/]+\/orders\/validate-cart$/,
-    ({ body }) => {
-      let request = {};
-      try {
-        request = JSON.parse(body || '{}');
-      } catch {
-        /* 빈 본문 */
-      }
-      const lines = Array.isArray(request.roundItems) ? request.roundItems : [];
-      const items = lines.map((line) => {
-        const index = Number(String(line.roundItemId).split('-item-')[1]) - 1;
-        const product = PRODUCTS[index];
-        const delta = (product?.options ?? [])
-          .flatMap((group) => group.choices)
-          .filter((choice) => (line.optionChoiceIds ?? []).includes(choice.id))
-          .reduce((sum, choice) => sum + choice.priceDelta, 0);
-        const unitPrice = (product?.price ?? 0) + delta;
-        return {
-          roundItemId: line.roundItemId,
-          productId: product?.id,
-          quantity: line.quantity,
-          unitPrice,
-          subtotalAmount: unitPrice * line.quantity,
-        };
-      });
-      return {
-        body: {
-          ok: true,
-          salesMode: 'round_direct',
-          roundId: request.roundId ?? 'round-open',
-          itemQuantityTotal: items.reduce((sum, item) => sum + item.quantity, 0),
-          totalAmount: items.reduce((sum, item) => sum + item.subtotalAmount, 0),
-          items,
-        },
-      };
-    },
+    ({ body }) => createCartValidationResponse(body),
   ],
   ['POST', /^\/stores\/[^/]+\/orders$/, ({ body }) => createOrderResponse(body)],
   // 홈·하단 메뉴·상품 상세: 일반 상품만 둔다(공동구매 목록은 비움).
@@ -1113,12 +1222,128 @@ export const screens = [
     ],
   },
   { id: 'cart', group: '구매', title: '장바구니', path: '/cart', storage: true },
+  {
+    id: 'cart-empty',
+    group: '구매',
+    title: '장바구니 · 비어 있음',
+    path: '/cart',
+    storage: emptyCartStorage,
+  },
+  {
+    id: 'cart-validation-loading',
+    group: '구매',
+    title: '장바구니 · 확인 중',
+    path: '/cart',
+    storage: true,
+    scenario: 'cart-validation-slow',
+  },
+  {
+    id: 'cart-validation-error',
+    group: '구매',
+    title: '장바구니 · 확인 실패',
+    path: '/cart',
+    storage: true,
+    scenario: 'cart-validation-error',
+    expectedErrors: ['status of 500 \\(Internal Server Error\\).*/orders/validate-cart\\)$'],
+  },
+  {
+    id: 'cart-excluded',
+    group: '구매',
+    title: '장바구니 · 품절 상품 결제 대상 제외',
+    path: '/cart',
+    storage: soldOutCartStorage,
+    scenario: 'cart-excluded',
+    expectedErrors: ['status of 409 \\(Conflict\\).*/orders/validate-cart\\)$'],
+  },
+  {
+    id: 'cart-long',
+    group: '구매',
+    title: '장바구니 · 긴 이름과 큰 금액',
+    path: '/cart',
+    storage: longCartStorage,
+  },
+  {
+    id: 'cart-round-closed',
+    group: '구매',
+    title: '장바구니 · 주문 마감된 회차',
+    path: '/cart',
+    storage: true,
+    scenario: 'cart-round-closed',
+    expectedErrors: ['status of 409 \\(Conflict\\).*/orders/validate-cart\\)$'],
+  },
+  {
+    id: 'cart-legacy',
+    group: '구매',
+    title: '장바구니 · 회차가 아닌 상품',
+    path: '/cart',
+    storage: legacyCartStorage,
+  },
   { id: 'checkout', group: '구매', title: '결제', path: '/checkout?from=cart', storage: true },
+  {
+    id: 'checkout-long',
+    group: '구매',
+    title: '결제 · 긴 이름과 큰 금액',
+    path: '/checkout?from=cart',
+    storage: longCartStorage,
+  },
+  {
+    id: 'checkout-round-closed',
+    group: '구매',
+    title: '결제 · 주문 마감된 회차',
+    path: '/checkout?from=cart',
+    storage: true,
+    scenario: 'cart-round-closed',
+  },
+  {
+    id: 'checkout-legacy',
+    group: '구매',
+    title: '결제 · 회차가 아닌 상품',
+    path: '/checkout?from=cart',
+    storage: legacyCartStorage,
+  },
+  {
+    id: 'checkout-invalid',
+    group: '구매',
+    title: '결제 · 결제할 상품 정보 없음',
+    path: '/checkout?from=cart',
+  },
   {
     id: 'order-success',
     group: '구매',
     title: '주문 완료',
     path: '/order/success?orderId=order-round-accepted',
+  },
+  {
+    id: 'order-success-pending',
+    group: '구매',
+    title: '주문 완료 · 결제 확인 중',
+    path: '/order/success?orderId=order-round-accepted',
+    scenario: 'order-pending',
+  },
+  {
+    id: 'order-success-received',
+    group: '구매',
+    title: '주문 완료 · 이미 진행 중인 주문',
+    path: '/order/success?orderId=order-round-delivering',
+  },
+  {
+    id: 'order-success-cancelled',
+    group: '구매',
+    title: '주문 완료 · 결제 취소',
+    path: '/order/success?orderId=order-round-cancelled',
+  },
+  {
+    id: 'order-success-failed',
+    group: '구매',
+    title: '주문 완료 · 결제 실패 복귀',
+    path: '/order/success?paymentId=order-round-accepted&code=FAILURE_TYPE_PG',
+  },
+  {
+    id: 'order-success-error',
+    group: '구매',
+    title: '주문 완료 · 주문 정보 확인 실패',
+    path: '/order/success?orderId=missing-order',
+    expectedErrors: ['status of 404 \\(Not Found\\).*/orders/missing-order\\)$'],
   },
   // ── 결제 동선 단계(UI 교체 P5): 누르고 적은 뒤의 화면·쓰기 요청 본문·결제창 호출 인자·접근성 의미를 남긴다 ──
   {

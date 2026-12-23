@@ -288,12 +288,17 @@ async function shootOnce(context, screen, viewportName) {
     failed.push(`${new URL(request.url()).pathname} ${text}`);
   });
   // storage: true인 화면은 열기 전에 fixture의 브라우저 저장소 값(장바구니 등)을 넣는다.
-  if (screen.storage && browserStorage) {
+  // 화면이 저장소 객체({ localStorage, sessionStorage })를 주면 그 값으로 바꿔 넣는다(빈 장바구니·품절 상품 등).
+  const initialStorage =
+    typeof screen.storage === 'object' && screen.storage !== null
+      ? screen.storage
+      : screen.storage && browserStorage;
+  if (initialStorage) {
     await page.addInitScript((stored) => {
       for (const [k, v] of Object.entries(stored.localStorage ?? {})) localStorage.setItem(k, v);
       for (const [k, v] of Object.entries(stored.sessionStorage ?? {}))
         sessionStorage.setItem(k, v);
-    }, browserStorage);
+    }, initialStorage);
   }
   // wish: true인 화면은 이번 회차 찜(브라우저 저장)을 넣고 연다.
   if (screen.wish && wishStorage) {
@@ -388,6 +393,12 @@ async function shootOnce(context, screen, viewportName) {
       return { localStorage: dump(localStorage), sessionStorage: dump(sessionStorage) };
     })
     .catch(() => null);
+  // 화면이 따로 준 저장소 값(빈 장바구니·회차가 아닌 상품 등)은 같은 브라우저로 이어 찍는 다음 화면에 남기지 않는다.
+  if (initialStorage && initialStorage !== browserStorage) {
+    await page.evaluate((keys) => {
+      for (const key of keys) localStorage.removeItem(key);
+    }, Object.keys(initialStorage.localStorage ?? {}));
+  }
   const log = await (await fetch(`${apiBase}/__log`)).json();
   // 이 화면에서 앱이 보낸 쓰기 요청(본문 포함). 작업 전·후가 같아야 한다(parity.mjs).
   const writes = log
