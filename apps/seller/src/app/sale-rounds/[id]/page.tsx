@@ -1,30 +1,37 @@
 'use client';
 
-import type { SaleRound, SaleRoundStatus } from '@greenhub/shared';
+import type { Order, SaleRound } from '@greenhub/shared';
 import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
-import { StatusDot, type StatusDotTone } from '@greenhub/ui/components/status-dot';
-import { AlertTriangle, CalendarDays, RefreshCcw } from 'lucide-react';
+import { CalendarDays } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { use, useEffect, useRef, useState } from 'react';
+import { type ReactNode, use, useEffect, useMemo, useRef, useState } from 'react';
+import { TodayRoundCard } from '@/app/_components/TodayRoundCard';
 import { type ConfirmColor, ConfirmModal } from '@/components/ConfirmModal';
+import { HINT, SUB_BUTTON } from '@/components/form-parts';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { RoundDeadlineStrip } from '@/components/RoundDeadlineStrip';
 import { RoundPackageLabelsButton } from '@/components/RoundPackageLabelsButton';
 import { RoundPurchaseListCard } from '@/components/RoundPurchaseListCard';
-import { EmptyState, LoadingState } from '@/components/StateViews';
+import { EmptyState, ErrorState, LoadingState, ProblemBox } from '@/components/StateViews';
+import { StatusChip } from '@/components/StatusChip';
+import { TodoButton, TodoCard } from '@/components/TodoCard';
+import { WorkCard } from '@/components/WorkCard';
+import { useOrders } from '@/hooks/useOrders';
 import {
   type CreateSaleRoundInput,
   type SellerSaleRound,
   useSaleRounds,
 } from '@/hooks/useSaleRounds';
 import { useStoreProducts } from '@/hooks/useStoreProducts';
-import { showsRoundOrders } from '@/lib/round-orders';
+import { countRoundOrders, filterRoundOrders, showsRoundOrders } from '@/lib/round-orders';
 import { isPurchaseListRound } from '@/lib/round-purchase-list';
+import { isRoundCancelling, resolveTodayStage } from '@/lib/today-stage';
 import { Button, ButtonLink } from '../../../components/Button';
 import { RoundSalesModeNotice } from '../RoundSalesModeNotice';
+import { CLOSE_REASON_LABEL, formatRoundTime, ROUND_STATUS } from '../round-status';
 import {
   buildRoundPageData,
   getRoundAction,
@@ -39,59 +46,6 @@ import {
 import { RoundCancelModal } from './RoundCancelModal';
 import { RoundForm } from './RoundForm';
 import { RoundOrdersSection } from './RoundOrdersSection';
-
-// ② 상태는 배지 면 대신 점 + 글자(StatusDot, 2026-11-01 결정): 끝났거나 멈춘 상태(작성 중·배송 완료·취소)=회색,
-// 나머지 검정. 이전 Badge의 회색(secondary)·빨강(취소) 면을 주문 상태와 같은 규칙으로 옮겼다.
-const STATUS_META: Record<
-  SaleRoundStatus,
-  {
-    label: string;
-    tone: StatusDotTone;
-  }
-> = {
-  DRAFT: { label: '작성 중', tone: 'done' },
-  SCHEDULED: { label: '판매 예정', tone: 'default' },
-  OPEN: { label: '판매 중', tone: 'default' },
-  CLOSED: { label: '주문 마감', tone: 'default' },
-  COMPLETED: { label: '배송 완료', tone: 'done' },
-  CANCELLED: { label: '취소', tone: 'done' },
-};
-
-// ① 외형 유지(UI 교체 P4): Mantine Paper·Text·Group·Stack·SimpleGrid·Container·Alert·Badge·Button과 같은 값을
-// Tailwind와 @greenhub/ui로 그린다. Text = p(16px·줄 높이 1.55·여백 0), Paper = 흰 바탕·모서리 16(그림자는 ② D2로 걷음).
-const TEXT = 'm-0 p-0 text-base font-normal';
-const PAPER = 'block rounded-[16px] bg-card';
-const COLUMN = 'flex flex-col items-stretch justify-start';
-
-// 상태 변경 버튼: 예약은 Mantine filled brand, 마감은 outline dark, 완료는 outline brand와 같은 변형이다.
-const ACTION_BUTTON_VARIANT: Record<RoundAction, 'default' | 'outline-dark' | 'outline'> = {
-  schedule: 'default',
-  close: 'outline-dark',
-  complete: 'outline',
-};
-
-const CLOSE_REASON_LABEL = {
-  SCHEDULE_ENDED: '일정 마감',
-  CAPACITY: '한도 마감',
-  MANUAL: '수동 마감',
-} as const;
-
-// 요약 카드의 주문 마감 한 줄. 회차 목록 카드와 같은 형식("9월 28일 (월) 00:00", 한국 시간)이다.
-const ORDER_CLOSE_FORMAT = new Intl.DateTimeFormat('ko-KR', {
-  timeZone: 'Asia/Seoul',
-  month: 'short',
-  day: 'numeric',
-  weekday: 'short',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-});
-
-/** 주문 마감 시각 글자. 날짜를 읽지 못하면 null(줄을 그리지 않는다). */
-function formatOrderCloseAt(value: string): string | null {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : ORDER_CLOSE_FORMAT.format(date);
-}
 
 const ACTION_META: Record<
   RoundAction,
@@ -133,82 +87,21 @@ function mergeRoundSummary(round: SellerSaleRound, summary: SaleRound): SellerSa
   return { ...round, ...summary, items: round.items };
 }
 
-function ErrorState({
-  title,
-  message,
-  onRetry,
-}: {
-  title: string;
-  message: string;
-  onRetry: () => void;
-}) {
-  return (
-    <div role="alert" className={`${PAPER} p-8`}>
-      <div className="flex flex-col items-center justify-start gap-3">
-        <AlertTriangle size={36} color="var(--color-danger)" />
-        <p className={TEXT} style={{ fontWeight: 'var(--fw-bold)' }}>
-          {title}
-        </p>
-        <p
-          className={`${TEXT} text-center`}
-          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-        >
-          {message}
-        </p>
-        <Button variant="light-destructive" onClick={onRetry}>
-          <RefreshCcw className="size-4" data-icon="inline-start" />
-          다시 조회
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-// 디자인 기준 §5: 판매자 요약 숫자는 연두 상자. 배송 보류가 있으면 문제 상태라 빨강 연한 면.
 // 라벨과 값은 같은 부모 아래 형제로 둔다(회차 E2E가 라벨의 부모에서 값을 찾는다).
 function SummaryStat({
   label,
   value,
-  alert = false,
-  muted = false,
+  problem = false,
 }: {
   label: string;
   value: string;
-  alert?: boolean;
-  /** 값이 0일 때: 회색으로 물러난다(design-direction §3.5). 문제 표시(alert)가 우선이다. */
-  muted?: boolean;
+  problem?: boolean;
 }) {
   return (
-    <div
-      className="p-3"
-      style={{
-        background: alert ? 'var(--color-danger-surface)' : 'var(--color-primary-surface)',
-        borderRadius: 'var(--radius-tag)',
-      }}
-    >
+    <div className="min-w-0">
+      <p className="m-0 text-xs text-muted-foreground">{label}</p>
       <p
-        className={TEXT}
-        style={{
-          fontSize: 'var(--font-size-xs)',
-          fontWeight: 'var(--fw-bold)',
-          color: alert ? 'var(--color-danger)' : 'var(--color-text-secondary)',
-        }}
-      >
-        {label}
-      </p>
-      <p
-        className={TEXT}
-        style={{
-          marginTop: 2,
-          fontSize: 'var(--font-size-lg)',
-          fontWeight: 'var(--fw-extrabold)',
-          fontVariantNumeric: 'tabular-nums',
-          color: alert
-            ? 'var(--color-danger)'
-            : muted
-              ? 'var(--color-text-secondary)'
-              : 'var(--color-text)',
-        }}
+        className={`m-0 text-[22px] leading-[1.4] font-extrabold tracking-[-0.03em] whitespace-nowrap tabular-nums ${problem ? 'text-(--color-danger)' : ''}`}
       >
         {value}
       </p>
@@ -216,74 +109,74 @@ function SummaryStat({
   );
 }
 
-function RoundSummary({ round }: { round: SellerSaleRound }) {
-  const status = STATUS_META[round.status];
+function RoundSummary({
+  round,
+  action,
+}: {
+  round: SellerSaleRound;
+  /** 초록 카드에 넣지 않은 상태 변경 버튼(주문 마감·회차 완료). */
+  action?: ReactNode;
+}) {
+  const status = ROUND_STATUS[round.status];
   const attentionCount =
     round.counters.heldOrderCount + (round.cancellation?.status === 'LOCAL_FAILED' ? 1 : 0);
-  const orderCloseAt = formatOrderCloseAt(round.schedule.orderCloseAt);
+  const orderCloseAt = formatRoundTime(round.schedule.orderCloseAt);
 
   return (
-    <div className={`${PAPER} p-4`}>
-      <div className={`${COLUMN} gap-4`}>
-        <div className="flex flex-row flex-wrap items-start justify-between gap-4">
-          {/* 이름·주문 마감 쪽이 줄어들고(min-w-0) 확인 필요 버튼은 오른쪽 자리를 지킨다. */}
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-row flex-wrap items-center justify-start gap-2.5">
-              <StatusDot tone={status.tone}>{status.label}</StatusDot>
-              {round.closeReason && (
-                <StatusDot tone="done">{CLOSE_REASON_LABEL[round.closeReason]}</StatusDot>
-              )}
-            </div>
-            <p className={TEXT} style={{ marginTop: 6, fontWeight: 'var(--fw-bold)' }}>
-              {round.name}
-            </p>
-            {/* 이 화면에서 먼저 읽혀야 하는 주문 마감 일시(design-standard §5). 잠긴 회차는 아래 폼이 읽기 전용이라 여기서 읽는다. */}
-            {/* 라벨은 따로 감싸지 않는다: 회차 E2E가 상태 글자 '주문 마감'을 정확히 일치로 하나만 찾는다(seller-sale-rounds.spec.ts). */}
-            {orderCloseAt && (
-              <p
-                className={`${TEXT} break-keep`}
-                style={{
-                  marginTop: 4,
-                  fontSize: 'var(--font-size-sm)',
-                  color: 'var(--color-text-secondary)',
-                }}
-              >
-                주문 마감{' '}
-                <span className="font-bold whitespace-nowrap text-foreground tabular-nums">
-                  {orderCloseAt}
-                </span>
-              </p>
-            )}
-          </div>
-          {attentionCount > 0 && (
-            <ButtonLink
-              render={<Link href="/orders?tab=ACTION_REQUIRED" />}
-              size="xs"
-              variant="light-destructive"
-              className="h-11 shrink-0"
-            >
-              확인 필요 {attentionCount.toLocaleString()}건
-            </ButtonLink>
-          )}
-        </div>
-        <div className="grid grid-cols-3 gap-2.5">
-          <SummaryStat
-            label="주문 배송지"
-            value={`${round.counters.orderedDeliveryAddresses.toLocaleString()} / ${round.limits.maxDeliveryAddresses.toLocaleString()}`}
-          />
-          <SummaryStat
-            label="판매 수량"
-            value={`${round.counters.orderedItemQuantity.toLocaleString()} / ${round.limits.maxItemQuantity.toLocaleString()}`}
-          />
-          <SummaryStat
-            label="배송 보류"
-            value={`${round.counters.heldOrderCount.toLocaleString()}건`}
-            alert={round.counters.heldOrderCount > 0}
-            muted={round.counters.heldOrderCount === 0}
-          />
-        </div>
+    <WorkCard>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <StatusChip tone={status.tone}>{status.label}</StatusChip>
+        {round.closeReason && (
+          <StatusChip tone="done">{CLOSE_REASON_LABEL[round.closeReason]}</StatusChip>
+        )}
       </div>
-    </div>
+      <h2 className="m-0 mt-2 text-xl leading-[1.35] font-extrabold break-keep [overflow-wrap:anywhere]">
+        {round.name}
+      </h2>
+      {/* 라벨은 따로 감싸지 않는다: 회차 E2E가 상태 글자 '주문 마감'을 정확히 일치로 하나만 찾는다(seller-sale-rounds.spec.ts). */}
+      {orderCloseAt && (
+        <p className="m-0 mt-1 text-sm break-keep text-muted-foreground">
+          주문 마감{' '}
+          <span className="font-bold whitespace-nowrap text-foreground tabular-nums">
+            {orderCloseAt}
+          </span>
+        </p>
+      )}
+      <div className="mt-4 grid grid-cols-3 gap-3">
+        <SummaryStat
+          label="주문 배송지"
+          value={`${round.counters.orderedDeliveryAddresses.toLocaleString()} / ${round.limits.maxDeliveryAddresses.toLocaleString()}`}
+        />
+        <SummaryStat
+          label="판매 수량"
+          value={`${round.counters.orderedItemQuantity.toLocaleString()} / ${round.limits.maxItemQuantity.toLocaleString()}`}
+        />
+        <SummaryStat
+          label="배송 보류"
+          value={`${round.counters.heldOrderCount.toLocaleString()}건`}
+          problem={round.counters.heldOrderCount > 0}
+        />
+      </div>
+      {attentionCount > 0 && (
+        <ButtonLink
+          render={<Link href="/orders?tab=ACTION_REQUIRED" />}
+          variant="light-destructive"
+          className={`${SUB_BUTTON} mt-3 w-full`}
+        >
+          확인 필요 {attentionCount.toLocaleString()}건
+        </ButtonLink>
+      )}
+      {action && <div className="mt-3">{action}</div>}
+    </WorkCard>
+  );
+}
+
+function ErrorText({ title, message }: { title: string; message: string }) {
+  return (
+    <>
+      <strong className="block font-bold">{title}</strong>
+      {message}
+    </>
   );
 }
 
@@ -304,8 +197,8 @@ function RoundEditor({
   if (error) {
     return (
       <ErrorState
-        title="가게 상품을 불러오지 못했습니다"
-        message={error}
+        text={<ErrorText title="가게 상품을 불러오지 못했습니다" message={error} />}
+        retryLabel="다시 조회"
         onRetry={() => {
           retryProducts();
           onRetry();
@@ -320,15 +213,20 @@ function RoundEditor({
   } catch (dataError) {
     return (
       <ErrorState
-        title="회차 편집 데이터를 확인할 수 없습니다"
-        message={errorMessage(dataError, '회차 편집 응답이 올바르지 않습니다.')}
+        text={
+          <ErrorText
+            title="회차 편집 데이터를 확인할 수 없습니다"
+            message={errorMessage(dataError, '회차 편집 응답이 올바르지 않습니다.')}
+          />
+        }
+        retryLabel="다시 조회"
         onRetry={onRetry}
       />
     );
   }
 
   return (
-    <div className={`${COLUMN} gap-4`}>
+    <div className="flex flex-col gap-3">
       {pageData.products.length === 0 && (
         <Alert variant="warning" role="alert">
           <AlertTitle>현재 가게 상품이 없습니다</AlertTitle>
@@ -349,6 +247,73 @@ function RoundEditor({
   );
 }
 
+/** 주문이 들어온 회차의 지금 할 일과 주문 현황. 할 일 카드는 오늘 화면과 같은 부품·같은 요청이다. */
+function RoundProgress({
+  round,
+  storeId,
+  accessToken,
+  completing,
+  operationLoading,
+  onComplete,
+  statusButton,
+  messages,
+}: {
+  round: SellerSaleRound;
+  storeId: string | null;
+  accessToken: string | null;
+  completing: boolean;
+  operationLoading: boolean;
+  onComplete: () => Promise<void>;
+  statusButton: ReactNode;
+  messages: ReactNode;
+}) {
+  // 이 회차의 주문만 받는다(가게 전체 주문 이력을 받지 않는다).
+  const { orders, loading, error, refresh } = useOrders(storeId, { roundId: round.id });
+  const roundOrders: Order[] = useMemo(
+    () => filterRoundOrders(orders, round.id),
+    [orders, round.id],
+  );
+  // 주문을 모르면 단계도 모른다. 받을 때까지 할 일을 정하지 않는다.
+  const waiting = loading && orders.length === 0;
+  const unknown = waiting || (error !== null && orders.length === 0);
+  const stage =
+    unknown || isRoundCancelling(round)
+      ? null
+      : resolveTodayStage(round, countRoundOrders(roundOrders), Date.now());
+  // 남은 주문이 없으면 회차 완료는 할 일 카드에 있다. 버튼이 옮겨 다니지 않게 주문을 받는 동안에는 그리지 않는다.
+  const buttonInTodo = round.status === 'CLOSED' && (waiting || stage === 'FINISHED');
+
+  return (
+    <>
+      <RoundSummary round={round} action={buttonInTodo ? null : statusButton} />
+      {!stage && !waiting && <RoundDeadlineStrip round={round} rounded />}
+      {messages}
+      {stage && (
+        <TodayRoundCard
+          round={round}
+          detail={null}
+          orders={roundOrders}
+          storeId={storeId}
+          accessToken={accessToken}
+          completing={completing}
+          completeDisabled={operationLoading}
+          onComplete={onComplete}
+          onOrdersChanged={refresh}
+        />
+      )}
+      <RoundOrdersSection
+        round={round}
+        storeId={storeId}
+        accessToken={accessToken}
+        roundOrders={roundOrders}
+        waiting={waiting}
+        error={error}
+        onRefresh={refresh}
+      />
+    </>
+  );
+}
+
 function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () => void }) {
   const {
     pendingOperation,
@@ -361,6 +326,8 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
   } = useSaleRounds();
   const { data: session } = useSession();
   const role = session?.user.role ?? null;
+  const storeId = session?.user.storeId ?? null;
+  const accessToken = session?.user.accessToken ?? null;
   const [round, setRound] = useState<SellerSaleRound | null>(null);
   const [detailLoading, setDetailLoading] = useState(true);
   const [detailError, setDetailError] = useState<string | null>(null);
@@ -426,6 +393,16 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
     }
   };
 
+  // 할 일 카드의 회차 완료. 실패하면 카드가 사유를 보이므로 그대로 던진다.
+  const handleTodoComplete = async () => {
+    clearOperationError();
+    setActionError(null);
+    setActionSuccess(null);
+    const updated = await completeRound(roundId);
+    setRound((current) => (current ? mergeRoundSummary(current, updated) : current));
+    setActionSuccess('회차 배송을 완료했습니다.');
+  };
+
   // 회차 취소(관리자 전용) — 기존 상태 변경 PATCH {status:'CANCELLED'}. 멈춘 취소도 같은 요청으로 잇는다.
   const handleCancelRound = async () => {
     if (!round) return;
@@ -453,8 +430,13 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
   if (detailError || !round) {
     return (
       <ErrorState
-        title="회차 상세를 불러오지 못했습니다"
-        message={detailError ?? '회차 상세 응답이 비어 있습니다.'}
+        text={
+          <ErrorText
+            title="회차 상세를 불러오지 못했습니다"
+            message={detailError ?? '회차 상세 응답이 비어 있습니다.'}
+          />
+        }
+        retryLabel="다시 조회"
         onRetry={onRetry}
       />
     );
@@ -464,80 +446,128 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
   const now = Date.now();
   const cancelProgress = resolveRoundCancellationProgress(round, now);
   const cancelAction = resolveRoundCancelAction(round, role, now);
+  const openAction = () => {
+    clearOperationError();
+    setActionError(null);
+    setAction(availableAction);
+  };
+  const openCancel = () => {
+    clearOperationError();
+    setActionError(null);
+    setCancelOpen(true);
+  };
+  const statusButton = availableAction && availableAction !== 'schedule' && (
+    <Button
+      variant={availableAction === 'close' ? 'outline-dark' : 'outline'}
+      className={`${SUB_BUTTON} w-full`}
+      onClick={openAction}
+      disabled={operationLoading}
+    >
+      {ACTION_META[availableAction].buttonLabel}
+    </Button>
+  );
+  const messages = (
+    <>
+      {actionSuccess && (
+        <Alert role="status">
+          <AlertTitle>상태 변경 완료</AlertTitle>
+          <AlertDescription>{actionSuccess}</AlertDescription>
+        </Alert>
+      )}
+      {actionError && (
+        <Alert variant="destructive" role="alert">
+          <AlertTitle>상태 변경 실패</AlertTitle>
+          <AlertDescription>{actionError}</AlertDescription>
+        </Alert>
+      )}
+    </>
+  );
 
   return (
     <>
-      <div className={`${COLUMN} gap-4`}>
-        <RoundSalesModeNotice />
-        <RoundDeadlineStrip round={round} rounded />
-        <RoundSummary round={round} />
-        {showsRoundOrders(round.status) && <RoundOrdersSection round={round} />}
-        {isPurchaseListRound(round) && <RoundPurchaseListCard round={round} />}
-        {isPurchaseListRound(round) && <RoundPackageLabelsButton round={round} />}
-        {actionSuccess && (
-          <Alert role="status">
-            <AlertTitle>상태 변경 완료</AlertTitle>
-            <AlertDescription>{actionSuccess}</AlertDescription>
-          </Alert>
-        )}
-        {actionError && (
-          <Alert variant="destructive" role="alert">
-            <AlertTitle>상태 변경 실패</AlertTitle>
-            <AlertDescription>{actionError}</AlertDescription>
-          </Alert>
-        )}
-        {availableAction && (
-          <Button
-            variant={ACTION_BUTTON_VARIANT[availableAction]}
-            className="h-11"
-            onClick={() => {
-              clearOperationError();
-              setActionError(null);
-              setAction(availableAction);
-            }}
+      <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-5">
+        <div className="flex min-w-0 flex-col gap-3">
+          <RoundSalesModeNotice />
+          {cancelProgress === 'STUCK' && (
+            <ProblemBox
+              action={
+                cancelAction === 'resume' && (
+                  <Button
+                    variant="light-destructive"
+                    className={SUB_BUTTON}
+                    onClick={openCancel}
+                    disabled={operationLoading}
+                  >
+                    회차 취소 다시 진행
+                  </Button>
+                )
+              }
+            >
+              {cancelAction
+                ? '회차 취소가 끝나지 않았어요.'
+                : '회차 취소가 끝나지 않았어요. 관리자 계정에서 ‘회차 취소 다시 진행’을 눌러야 해요.'}
+            </ProblemBox>
+          )}
+          {cancelProgress === 'RUNNING' && (
+            <p className={`${HINT} px-1`}>
+              회차 취소를 처리하고 있어요. 몇 분 뒤 새로고침해서 확인해 주세요.
+            </p>
+          )}
+          {showsRoundOrders(round.status) ? (
+            <RoundProgress
+              round={round}
+              storeId={storeId}
+              accessToken={accessToken}
+              completing={pendingOperation === 'complete'}
+              operationLoading={operationLoading}
+              onComplete={handleTodoComplete}
+              statusButton={statusButton}
+              messages={messages}
+            />
+          ) : (
+            <>
+              <RoundSummary round={round} />
+              <RoundDeadlineStrip round={round} rounded />
+              {messages}
+              {availableAction === 'schedule' && (
+                <TodoCard
+                  title="확인이 끝나면 예약해요"
+                  action={
+                    <TodoButton onClick={openAction} disabled={operationLoading}>
+                      {ACTION_META.schedule.buttonLabel}
+                    </TodoButton>
+                  }
+                  hint="고친 내용은 먼저 ‘회차 저장’을 눌러 주세요."
+                >
+                  저장한 일정과 상품으로 주문을 받을 준비를 해요.
+                </TodoCard>
+              )}
+            </>
+          )}
+          {isPurchaseListRound(round) && <RoundPurchaseListCard round={round} />}
+          {isPurchaseListRound(round) && <RoundPackageLabelsButton round={round} />}
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-3">
+          <RoundEditor
+            key={round.storeId}
+            round={round}
             disabled={operationLoading}
-          >
-            {ACTION_META[availableAction].buttonLabel}
-          </Button>
-        )}
-        {cancelProgress === 'RUNNING' && (
-          <p
-            className={TEXT}
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-          >
-            회차 취소를 처리하고 있어요. 몇 분 뒤 새로고침해서 확인해 주세요.
-          </p>
-        )}
-        {cancelProgress === 'STUCK' && !cancelAction && (
-          <p
-            className={TEXT}
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-danger)' }}
-          >
-            회차 취소가 끝나지 않았어요. 관리자 계정에서 &lsquo;회차 취소 다시 진행&rsquo;을 눌러야
-            해요.
-          </p>
-        )}
-        {cancelAction && (
-          <Button
-            variant="subtle-destructive"
-            className="h-11"
-            onClick={() => {
-              clearOperationError();
-              setActionError(null);
-              setCancelOpen(true);
-            }}
-            disabled={operationLoading}
-          >
-            {cancelAction === 'resume' ? '회차 취소 다시 진행' : '회차 취소'}
-          </Button>
-        )}
-        <RoundEditor
-          key={round.storeId}
-          round={round}
-          disabled={operationLoading}
-          onSave={handleSave}
-          onRetry={onRetry}
-        />
+            onSave={handleSave}
+            onRetry={onRetry}
+          />
+          {/* 취소는 환불을 동반해 되돌릴 수 없으므로 다른 버튼과 떨어뜨린다. */}
+          {cancelAction === 'cancel' && (
+            <Button
+              variant="subtle-destructive"
+              className="mt-6 h-11 self-center"
+              onClick={openCancel}
+              disabled={operationLoading}
+            >
+              회차 취소
+            </Button>
+          )}
+        </div>
       </div>
 
       {action && (
@@ -575,14 +605,22 @@ export default function SaleRoundDetailPage({ params }: { params: Promise<{ id: 
 
   return (
     <PageShell>
-      <PageHeader title="판매 회차 상세" onBack={() => router.push('/sale-rounds')} />
-      <div className="mx-auto max-w-[720px] px-4 py-4">
+      <PageHeader
+        title="판매 회차 상세"
+        onBack={() => router.push('/sale-rounds')}
+        containerSize="lg"
+      />
+      <div className="mx-auto max-w-[1140px] px-3.5 pt-1 pb-6">
         {!roundId ? (
           <EmptyState
             icon={<CalendarDays size={48} strokeWidth={1.5} />}
             text="올바른 회차를 찾을 수 없습니다"
             action={
-              <ButtonLink render={<Link href="/sale-rounds" />} variant="light">
+              <ButtonLink
+                render={<Link href="/sale-rounds" />}
+                variant="light"
+                className={SUB_BUTTON}
+              >
                 회차 목록으로
               </ButtonLink>
             }

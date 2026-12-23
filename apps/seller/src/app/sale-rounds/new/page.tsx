@@ -1,23 +1,21 @@
 'use client';
 
 import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
-import { AlertTriangle, PackagePlus } from 'lucide-react';
+import { PackagePlus } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useMemo, useState } from 'react';
+import { SUB_BUTTON } from '@/components/form-parts';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
-import { LoadingState } from '@/components/StateViews';
+import { ErrorState, LoadingState } from '@/components/StateViews';
 import { type CreateSaleRoundInput, useSaleRounds } from '@/hooks/useSaleRounds';
 import { useStoreProducts } from '@/hooks/useStoreProducts';
-import { Button, ButtonLink } from '../../../components/Button';
+import { ButtonLink } from '../../../components/Button';
 import { RoundForm } from '../[id]/RoundForm';
 import { RoundSalesModeNotice } from '../RoundSalesModeNotice';
 import { buildNewRoundTemplate } from './new-round.logic';
-
-// ① 외형 유지(UI 교체 P4): Mantine Container(sm, 좌우·위아래 16px)·Stack(md 16px)·Alert·Text와 같은 값.
-const TEXT = 'm-0 p-0 text-base font-normal';
 
 const EMPTY_CARROT_LINKS = { representativeUrl: null, productLinks: [] } as const;
 
@@ -46,26 +44,26 @@ export default function NewSaleRoundPage() {
 
   return (
     <PageShell>
-      <PageHeader title="새 회차 만들기" onBack={() => router.push('/sale-rounds')} />
-      <div className="mx-auto max-w-[720px] px-3.5 py-4">
+      <PageHeader
+        title="새 회차 만들기"
+        onBack={() => router.push('/sale-rounds')}
+        containerSize="lg"
+      />
+      <div className="mx-auto max-w-[1140px] px-3.5 pt-1 pb-6">
         {!storeId || loading ? (
           <LoadingState />
         ) : error ? (
-          <Alert variant="destructive" role="alert" icon={<AlertTriangle size={16} />}>
-            <AlertTitle>가게 상품을 불러오지 못했습니다</AlertTitle>
-            <AlertDescription>
-              <div className="flex flex-col items-stretch justify-start gap-2.5">
-                <p className={TEXT} style={{ fontSize: 'var(--font-size-sm)' }}>
-                  {error}
-                </p>
-                <Button size="xs" variant="light-destructive" onClick={retry}>
-                  다시 시도
-                </Button>
-              </div>
-            </AlertDescription>
-          </Alert>
+          <ErrorState
+            text={
+              <>
+                <strong className="block font-bold">가게 상품을 불러오지 못했습니다</strong>
+                {error}
+              </>
+            }
+            onRetry={retry}
+          />
         ) : template ? (
-          <div className="flex flex-col items-stretch justify-start gap-4">
+          <div className="flex flex-col gap-3">
             <RoundSalesModeNotice />
             <Alert variant="secondary" role="alert">
               <AlertTitle>기본값을 채워 두었습니다</AlertTitle>
@@ -81,8 +79,12 @@ export default function NewSaleRoundPage() {
                 <AlertDescription>
                   <div className="flex flex-col items-start justify-start gap-2.5">
                     <span>회차에 넣을 상품을 먼저 등록해 주세요.</span>
-                    <ButtonLink render={<Link href="/products/new" />} size="xs" variant="light">
-                      <PackagePlus className="size-3.5" data-icon="inline-start" />
+                    <ButtonLink
+                      render={<Link href="/products/new" />}
+                      variant="light"
+                      className={SUB_BUTTON}
+                    >
+                      <PackagePlus className="size-4" data-icon="inline-start" />
                       상품 등록하기
                     </ButtonLink>
                   </div>

@@ -2,7 +2,6 @@
 
 import type { SaleRound } from '@greenhub/shared';
 import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
-import { RefreshCcw } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import { useMemo } from 'react';
 import { PrepLines } from '@/app/_components/PrepLines';
@@ -11,7 +10,7 @@ import { ConnectionStatus } from '@/components/ConnectionStatus';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { RoundPurchaseListCard } from '@/components/RoundPurchaseListCard';
-import { EmptyState, LoadingState } from '@/components/StateViews';
+import { EmptyState, ErrorState, LoadingState } from '@/components/StateViews';
 import { CardLink } from '@/components/WorkCard';
 import { ACTIVE_SELLER_ORDERS_QUERY, useOrders } from '@/hooks/useOrders';
 import { useRoundDetails } from '@/hooks/useRoundDetails';
@@ -20,7 +19,6 @@ import { useStoreProducts } from '@/hooks/useStoreProducts';
 import { resolveStoreProductsView } from '@/hooks/useStoreProducts.recovery';
 import { aggregatePrep } from '@/lib/prep';
 import { isPurchaseListRound } from '@/lib/round-purchase-list';
-import { Button } from '../../components/Button';
 
 /** 판매 중·주문 마감 회차의 구매 목록(예상 매입액·결제 중 수량 포함). */
 function RoundPurchaseSection({ rounds, loading }: { rounds: SaleRound[]; loading: boolean }) {
@@ -45,14 +43,16 @@ function RoundPurchaseSection({ rounds, loading }: { rounds: SaleRound[]; loadin
           <AlertDescription>회차 화면에서 다시 확인해 주세요.</AlertDescription>
         </Alert>
       )}
-      {details.map((round) => (
-        <div key={round.id}>
-          <RoundPurchaseListCard round={round} title={`${round.name} 구매 목록`} />
-          <div className="flex justify-end pt-2.5 pr-1">
-            <CardLink href={`/sale-rounds/${round.id}`}>회차 보기</CardLink>
-          </div>
-        </div>
-      ))}
+      <div className="grid items-start gap-3 lg:grid-cols-2 lg:gap-5">
+        {details.map((round) => (
+          <RoundPurchaseListCard
+            key={round.id}
+            round={round}
+            title={`${round.name} 구매 목록`}
+            aside={<CardLink href={`/sale-rounds/${round.id}`}>회차 보기</CardLink>}
+          />
+        ))}
+      </div>
     </>
   );
 }
@@ -91,6 +91,7 @@ export default function PrepPage() {
     <PageShell>
       <PageHeader
         title="준비 물량"
+        containerSize="lg"
         right={
           <ConnectionStatus
             loading={loading}
@@ -101,45 +102,32 @@ export default function PrepPage() {
         }
       />
 
-      <div className="mx-auto flex max-w-[720px] flex-col gap-3 px-3.5 pt-1 pb-6">
+      <div className="mx-auto flex max-w-[1140px] flex-col gap-3 px-3.5 pt-1 pb-6">
         {!!storeId && productsView === 'READ_FAILED' && !isConnecting && (
-          <Alert variant="destructive" role="alert">
-            <AlertTitle>상품 정보를 불러오지 못했습니다</AlertTitle>
-            <AlertDescription>
-              <div className="flex flex-col gap-2.5">
-                <p className="m-0 text-sm">
-                  준비 수량의 상품 이름이 &lsquo;상품 정보 없음&rsquo;으로 표시될 수 있습니다. 수량
-                  자체는 주문 기준으로 집계됩니다.
-                </p>
-                <Button
-                  className="h-11 self-start"
-                  variant="light-destructive"
-                  onClick={retryProducts}
-                >
-                  <RefreshCcw className="size-3.5" data-icon="inline-start" />
-                  상품 다시 조회
-                </Button>
-              </div>
-            </AlertDescription>
-          </Alert>
+          <ErrorState
+            text={
+              <>
+                <strong className="block font-bold">상품 정보를 불러오지 못했습니다</strong>
+                준비 수량의 상품 이름이 &lsquo;상품 정보 없음&rsquo;으로 표시될 수 있습니다. 수량
+                자체는 주문 기준으로 집계됩니다.
+              </>
+            }
+            onRetry={retryProducts}
+            retryLabel="상품 다시 조회"
+          />
         )}
 
         {!!storeId && productsView === 'STALE' && !isConnecting && (
-          <Alert variant="warning" role="alert">
-            <AlertTitle>최신 상품 정보를 확인하지 못했습니다</AlertTitle>
-            <AlertDescription>
-              <div className="flex flex-col gap-2.5">
-                <p className="m-0 text-sm">
-                  이전 상품 이름으로 표시합니다. 준비 수량 자체는 주문 기준으로 집계됩니다.
-                </p>
-                {/* ② "이전 정보" 재조회는 노란 면 대신 중립 외곽선(2026-11-01 결정: 노랑은 마감에만). */}
-                <Button className="h-11 self-start" variant="outline-gray" onClick={retryProducts}>
-                  <RefreshCcw className="size-3.5" data-icon="inline-start" />
-                  상품 다시 조회
-                </Button>
-              </div>
-            </AlertDescription>
-          </Alert>
+          <ErrorState
+            text={
+              <>
+                <strong className="block font-bold">최신 상품 정보를 확인하지 못했습니다</strong>
+                이전 상품 이름으로 표시합니다. 준비 수량 자체는 주문 기준으로 집계됩니다.
+              </>
+            }
+            onRetry={retryProducts}
+            retryLabel="상품 다시 조회"
+          />
         )}
 
         <RoundPurchaseSection rounds={rounds} loading={roundsLoading} />

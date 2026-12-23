@@ -5,18 +5,24 @@ import {
   type Product,
   SALE_ROUND_ITEM_NOTE_MAX_LENGTH,
   type SaleRoundDeliveryRegion,
+  type SaleRoundItem,
 } from '@greenhub/shared';
 import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
 import { Input } from '@greenhub/ui/components/input';
 import { NumberInput } from '@greenhub/ui/components/number-input';
-import { StatusDot } from '@greenhub/ui/components/status-dot';
 import { Switch } from '@greenhub/ui/components/switch';
-import { Copy, Link2, PackagePlus, Trash2 } from 'lucide-react';
+import { Copy, ImageOff, PackagePlus, Trash2 } from 'lucide-react';
+import Image from 'next/image';
 import { type ReactNode, useId } from 'react';
+import { DATE_INPUT, FIELD_INPUT, HINT, INNER_BOX, InfoList } from '@/components/form-parts';
+import { StatusChip } from '@/components/StatusChip';
+import { WorkCard } from '@/components/WorkCard';
 import { checkRoundPrice, MARKET_PRICE_SOURCE, roundPriceCheckText } from '@/lib/market-price';
 import { Button } from '../../../components/Button';
 import { Field, FieldLabel } from '../../../components/Field';
 import { textLength } from '../../../lib/textLength';
+import { formatRoundTime } from '../round-status';
+import { parseKstDateTimeInput } from './RoundForm.logic';
 
 export type NumericValue = number | string;
 
@@ -48,21 +54,7 @@ export interface CopyFeedback {
   message: string;
 }
 
-// ① 외형 유지(UI 교체 P4): Mantine Paper·Title·Text·Group·Stack·SimpleGrid·TextInput·NumberInput·Switch·Alert와
-// 같은 값을 Tailwind와 @greenhub/ui로 그린다. Text = p(16px·줄 높이 1.55·여백 0), Title order 4 = h4(18px·800·1.45),
-// Paper = 흰 바탕·모서리 16(그림자는 ② D2로 걷음, 하위 카드는 --frame 면·모서리 8), SimpleGrid 간격 16px(sm = 48em부터 여러 칸).
-const TEXT = 'm-0 p-0 text-base font-normal';
-const ROW = 'flex flex-row flex-wrap items-center';
-const COLUMN = 'flex flex-col items-stretch justify-start';
-// ② 디자인 방향(D2): 흰 카드 안의 하위 카드는 그림자·1px 테두리 대신 --frame 면이다(주문 상세 기록 카드와 같은 규칙).
-// 안의 입력칸 선은 유지한다.
-const BORDER_PAPER = 'block rounded-[8px] bg-[var(--frame)] p-3';
-// 고칠 수 없는 회차의 입력칸은 저장된 값을 읽는 자리다. 꺼진 입력칸 기본 글자(gray-5, 대비 1.75:1) 대신
-// 연회색 면 위 보조 글자(4.6:1)로 쓴다(2026-11-19 화면 검수 1장 Q1-A). 저장 중이라 잠긴 입력칸은 기본 모양 그대로다.
-export const READ_ONLY_INPUT =
-  'disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100';
-
-// Mantine NumberInput 값(숫자 또는 글자)을 @greenhub/ui NumberInput 값(숫자 또는 빈 칸)으로 옮긴다.
+// 폼 값(숫자 또는 글자)을 @greenhub/ui NumberInput 값(숫자 또는 빈 칸)으로 옮긴다.
 function toNumberValue(value: NumericValue): number | '' {
   if (typeof value === 'number') return value;
   if (value.trim() === '') return '';
@@ -70,6 +62,7 @@ function toNumberValue(value: NumericValue): number | '' {
   return Number.isFinite(parsed) ? parsed : '';
 }
 
+/** 뜻이 있는 묶음 하나 = 카드 하나. */
 export function FormSection({
   title,
   description,
@@ -80,43 +73,29 @@ export function FormSection({
   children: ReactNode;
 }) {
   return (
-    <div className="block rounded-card bg-card p-4">
-      <div className={`${COLUMN} gap-4`}>
-        <div>
-          <h4 className="m-0 text-[18px] leading-[1.45] font-extrabold">{title}</h4>
-          {description && (
-            <p
-              className={`${TEXT} break-keep`}
-              style={{
-                marginTop: 4,
-                fontSize: 'var(--font-size-sm)',
-                color: 'var(--color-text-secondary)',
-              }}
-            >
-              {description}
-            </p>
-          )}
-        </div>
-        {children}
-      </div>
-    </div>
+    <WorkCard title={title}>
+      {description && <p className={`${HINT} mt-0.5`}>{description}</p>}
+      <div className="mt-3.5 flex flex-col gap-4">{children}</div>
+    </WorkCard>
   );
 }
+
+const SCHEDULE_FIELDS = [
+  ['orderOpenAt', '주문 시작'],
+  ['orderCloseAt', '주문 마감'],
+  ['auctionAt', '경매 시각'],
+  ['deliveryStartAt', '배송 시작'],
+  ['deliveryEndAt', '배송 종료'],
+] as const;
 
 export function ScheduleSection({
   draft,
   busy,
-  readOnly = false,
   onChange,
 }: {
   draft: FormDraft;
   busy: boolean;
-  /** 고칠 수 없는 회차: 입력칸 글자를 읽을 수 있는 대비로 쓴다. */
-  readOnly?: boolean;
-  onChange: (
-    key: 'orderOpenAt' | 'orderCloseAt' | 'auctionAt' | 'deliveryStartAt' | 'deliveryEndAt',
-    value: string,
-  ) => void;
+  onChange: (key: (typeof SCHEDULE_FIELDS)[number][0], value: string) => void;
 }) {
   const id = useId();
   return (
@@ -124,25 +103,16 @@ export function ScheduleSection({
       title="일정"
       description="한국 시간 기준입니다. 주문 시작 → 주문 마감 → 경매 → 배송 시작 → 배송 종료 순서로 맞춰 주세요."
     >
-      <div className="grid grid-cols-1 gap-4 min-[48em]:grid-cols-2">
-        {(
-          [
-            ['orderOpenAt', '주문 시작'],
-            ['orderCloseAt', '주문 마감'],
-            ['auctionAt', '경매 시각'],
-            ['deliveryStartAt', '배송 시작'],
-            ['deliveryEndAt', '배송 종료'],
-          ] as const
-        ).map(([key, label]) => (
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {SCHEDULE_FIELDS.map(([key, label]) => (
           <Field key={key}>
             <FieldLabel htmlFor={`${id}-${key}`} required>
               {label}
             </FieldLabel>
-            {/* Mantine 입력칸 줄 높이(높이 - 2px = 34px). text-sm 1.45로 두면 날짜 글자가 소수점만큼 어긋난다. */}
             <Input
               id={`${id}-${key}`}
               type="datetime-local"
-              className={readOnly ? `leading-[34px] ${READ_ONLY_INPUT}` : 'leading-[34px]'}
+              className={DATE_INPUT}
               value={draft[key]}
               onChange={(event) => onChange(key, event.currentTarget.value)}
               disabled={busy}
@@ -155,57 +125,9 @@ export function ScheduleSection({
   );
 }
 
-export function DeliveryRegionSection({
-  region,
-  enabled,
-  busy,
-  onChange,
-}: {
-  region: SaleRoundDeliveryRegion;
-  enabled: boolean;
-  busy: boolean;
-  onChange: (enabled: boolean) => void;
-}) {
-  const labelId = useId();
-  return (
-    <FormSection
-      title="배송 지역"
-      description="이 회차에서 주문을 받는 지역입니다. 끄면 이 지역 주문을 받지 않습니다."
-    >
-      <div className="flex flex-row flex-nowrap items-center justify-between gap-4">
-        <p className={TEXT} style={{ fontWeight: 'var(--fw-bold)' }}>
-          {region.label}
-        </p>
-        {/* Mantine Switch sm + 오른쪽 라벨(15px·줄 높이 20px·왼쪽 12px, 잠기면 gray-5). */}
-        {/* biome-ignore lint/a11y/noLabelWithoutControl: Base UI Switch가 감싼 label 안에 숨은 checkbox를 그린다(글자를 눌러도 켜고 끈다). 이름은 aria-labelledby로 준다. */}
-        <label className="flex [-webkit-tap-highlight-color:transparent]">
-          <Switch
-            aria-labelledby={labelId}
-            checked={enabled}
-            onCheckedChange={(checked) => onChange(checked)}
-            disabled={busy}
-          />
-          <span
-            id={labelId}
-            className={`inline-flex flex-col text-[15px] leading-5 ps-3 ${
-              busy ? 'cursor-not-allowed text-ui-gray-5' : 'cursor-pointer'
-            }`}
-          >
-            배송 지역 활성
-          </span>
-        </label>
-      </div>
-      {!enabled && (
-        <Alert variant="warning" role="alert">
-          <AlertTitle>배송 지역 비활성</AlertTitle>
-          <AlertDescription>
-            저장하면 이 회차에서 해당 지역 주문을 받을 수 없습니다.
-          </AlertDescription>
-        </Alert>
-      )}
-    </FormSection>
-  );
-}
+// 오르내림 버튼은 마우스용이고 읽기 도구에서 빠져 있다. 입력칸 높이(48px)에 맞춰 늘린다.
+const STEPPER =
+  '[&_[data-direction]]:h-[23px] [&_[data-direction=down]]:rounded-ee-[13px] [&_[data-direction=up]]:rounded-se-[13px] [&_div:has(>[data-direction])]:h-[46px]';
 
 function NumberField({
   label,
@@ -213,7 +135,7 @@ function NumberField({
   min,
   thousandSeparator,
   disabled,
-  readOnly = false,
+  className = '',
   onChange,
 }: {
   label: string;
@@ -221,12 +143,12 @@ function NumberField({
   min: number;
   thousandSeparator?: string;
   disabled: boolean;
-  readOnly?: boolean;
+  className?: string;
   onChange: (value: NumericValue) => void;
 }) {
   const id = useId();
   return (
-    <Field>
+    <Field className={`${STEPPER} ${className}`}>
       <FieldLabel htmlFor={id} required>
         {label}
       </FieldLabel>
@@ -239,48 +161,86 @@ function NumberField({
         value={toNumberValue(value)}
         onValueChange={onChange}
         disabled={disabled}
-        className={readOnly ? READ_ONLY_INPUT : undefined}
+        className={`${FIELD_INPUT} pe-7 tabular-nums`}
         required
       />
     </Field>
   );
 }
 
-export function LimitsSection({
+/** 배송 지역과 회차 한도. 이 회차가 주문을 받는 조건이다. */
+export function ConditionsSection({
+  region,
+  regionEnabled,
   maxDeliveryAddresses,
   maxItemQuantity,
   busy,
-  readOnly = false,
-  onChange,
+  onRegionChange,
+  onLimitChange,
 }: {
+  region: SaleRoundDeliveryRegion;
+  regionEnabled: boolean;
   maxDeliveryAddresses: NumericValue;
   maxItemQuantity: NumericValue;
   busy: boolean;
-  readOnly?: boolean;
-  onChange: (key: 'maxDeliveryAddresses' | 'maxItemQuantity', value: NumericValue) => void;
+  onRegionChange: (enabled: boolean) => void;
+  onLimitChange: (key: 'maxDeliveryAddresses' | 'maxItemQuantity', value: NumericValue) => void;
 }) {
+  const labelId = useId();
   return (
-    <FormSection title="회차 한도">
-      <div className="grid grid-cols-1 gap-4 min-[48em]:grid-cols-2">
+    <FormSection
+      title="배송 지역·회차 한도"
+      description="이 회차에서 주문을 받는 지역입니다. 끄면 이 지역 주문을 받지 않습니다."
+    >
+      <div className="flex min-h-11 items-center justify-between gap-4">
+        <p className="m-0 min-w-0 font-bold break-keep [overflow-wrap:anywhere]">{region.label}</p>
+        {/* biome-ignore lint/a11y/noLabelWithoutControl: Base UI Switch가 감싼 label 안에 숨은 checkbox를 그린다(글자를 눌러도 켜고 끈다). 이름은 aria-labelledby로 준다. */}
+        <label
+          className={`flex min-h-11 shrink-0 items-center gap-3 [-webkit-tap-highlight-color:transparent] ${busy ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+        >
+          <span id={labelId} className="text-sm">
+            배송 지역 활성
+          </span>
+          <Switch
+            aria-labelledby={labelId}
+            checked={regionEnabled}
+            onCheckedChange={(checked) => onRegionChange(checked)}
+            disabled={busy}
+          />
+        </label>
+      </div>
+      {!regionEnabled && (
+        <Alert variant="warning" role="alert">
+          <AlertTitle>배송 지역 비활성</AlertTitle>
+          <AlertDescription>
+            저장하면 이 회차에서 해당 지역 주문을 받을 수 없습니다.
+          </AlertDescription>
+        </Alert>
+      )}
+      <div className="grid grid-cols-2 gap-3">
         <NumberField
           label="배송지 한도"
           min={1}
           value={maxDeliveryAddresses}
-          onChange={(value) => onChange('maxDeliveryAddresses', value)}
+          onChange={(value) => onLimitChange('maxDeliveryAddresses', value)}
           disabled={busy}
-          readOnly={readOnly}
         />
         <NumberField
           label="판매 수량 한도"
           min={1}
           value={maxItemQuantity}
-          onChange={(value) => onChange('maxItemQuantity', value)}
+          onChange={(value) => onLimitChange('maxItemQuantity', value)}
           disabled={busy}
-          readOnly={readOnly}
         />
       </div>
     </FormSection>
   );
+}
+
+export type MarketSummaries = Readonly<Record<string, MarketPriceSummary | null>>;
+
+function MarketSource({ show }: { show: boolean }) {
+  return show ? <p className={HINT}>경매 시세 {MARKET_PRICE_SOURCE}</p> : null;
 }
 
 export function ProductsSection({
@@ -288,7 +248,6 @@ export function ProductsSection({
   availableProducts,
   productPrices,
   busy,
-  readOnly = false,
   onAdd,
   onRemove,
   onUpdate,
@@ -299,9 +258,8 @@ export function ProductsSection({
   /** 상품 ID별 상품 기준가(스토어 상품 목록의 price). 목록에 없는 상품은 기준가를 숨긴다. */
   productPrices?: ReadonlyMap<string, number>;
   busy: boolean;
-  readOnly?: boolean;
   /** 상품별 경매 시세(연결한 상품만). 회차 가격 옆에 예상 매입가를 보여 준다. */
-  marketSummaries?: Readonly<Record<string, MarketPriceSummary | null>>;
+  marketSummaries?: MarketSummaries;
   onAdd: (product: Product) => void;
   onRemove: (key: string) => void;
   onUpdate: (
@@ -326,45 +284,39 @@ export function ProductsSection({
       {items.map((item) => {
         const basePrice = productPrices?.get(item.productId);
         return (
-          <div key={item.key} className={BORDER_PAPER}>
-            <div className={`${COLUMN} gap-3`}>
-              <div className="flex flex-row flex-nowrap items-start justify-between gap-4">
-                <div>
-                  <p className={TEXT} style={{ fontWeight: 'var(--fw-bold)' }}>
+          <div key={item.key} className={INNER_BOX}>
+            <div className="flex flex-col gap-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 pt-1.5">
+                  <p className="m-0 text-[17px] leading-[1.4] font-bold break-keep [overflow-wrap:anywhere]">
                     {item.name}
                   </p>
                   {basePrice !== undefined && (
-                    <p
-                      className={TEXT}
-                      style={{
-                        fontSize: 'var(--font-size-sm)',
-                        color: 'var(--color-text-secondary)',
-                      }}
-                    >
+                    <p className="m-0 text-sm text-muted-foreground tabular-nums">
                       상품 기준가 {basePrice.toLocaleString()}원
                     </p>
                   )}
                 </div>
                 <Button
                   type="button"
-                  size="xs"
                   variant="subtle-destructive"
+                  className="h-11 shrink-0 rounded-[14px] px-3"
                   onClick={() => onRemove(item.key)}
                   disabled={busy}
                 >
-                  <Trash2 className="size-3.5" data-icon="inline-start" />
+                  <Trash2 className="size-4" data-icon="inline-start" />
                   제거
                 </Button>
               </div>
-              <div className="grid grid-cols-1 gap-4 min-[48em]:grid-cols-3">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 <NumberField
                   label="회차 가격"
+                  className="col-span-2 sm:col-span-1"
                   min={1}
                   thousandSeparator=","
                   value={item.roundPrice}
                   onChange={(value) => onUpdate(item.key, 'roundPrice', value)}
                   disabled={busy}
-                  readOnly={readOnly}
                 />
                 <NumberField
                   label="상품별 한도"
@@ -372,7 +324,6 @@ export function ProductsSection({
                   value={item.saleLimitQuantity}
                   onChange={(value) => onUpdate(item.key, 'saleLimitQuantity', value)}
                   disabled={busy}
-                  readOnly={readOnly}
                 />
                 <NumberField
                   label="노출 순서"
@@ -380,80 +331,167 @@ export function ProductsSection({
                   value={item.displayOrder}
                   onChange={(value) => onUpdate(item.key, 'displayOrder', value)}
                   disabled={busy}
-                  readOnly={readOnly}
                 />
               </div>
-              <RoundNoteField
-                value={item.roundNote}
-                busy={busy}
-                readOnly={readOnly}
-                onChange={(value) => onUpdate(item.key, 'roundNote', value)}
-              />
               <RoundPriceMarketHint
                 roundPrice={item.roundPrice}
                 summary={marketSummaries[item.productId]}
+              />
+              <RoundNoteField
+                value={item.roundNote}
+                busy={busy}
+                onChange={(value) => onUpdate(item.key, 'roundNote', value)}
               />
             </div>
           </div>
         );
       })}
-      {items.some((item) => marketSummaries[item.productId]) && (
-        <p
-          className={TEXT}
-          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-        >
-          경매 시세 {MARKET_PRICE_SOURCE}
-        </p>
-      )}
+      <MarketSource show={items.some((item) => marketSummaries[item.productId])} />
 
-      <div className={`${COLUMN} gap-2.5`}>
-        <p
-          className={TEXT}
-          style={{ fontSize: 'var(--font-size-sm)', fontWeight: 'var(--fw-bold)' }}
-        >
-          추가 가능한 상품
-        </p>
+      <div>
+        <h3 className="m-0 text-base font-bold">추가 가능한 상품</h3>
         {availableProducts.length === 0 && (
-          <p
-            className={TEXT}
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-          >
+          <p className={`${HINT} mt-1`}>
             추가할 수 있는 상품이 없습니다. 상품 관리에서 판매 중인 상품을 먼저 등록해 주세요.
           </p>
         )}
         {availableProducts.map((product) => (
           <div
             key={product.id}
-            className="flex flex-row flex-nowrap items-center justify-between gap-4"
+            className="flex items-center justify-between gap-3 border-0 border-solid border-(--color-border) py-2.5 [&+div]:border-t"
           >
-            <div>
-              <div className={`${ROW} justify-start gap-2.5`}>
-                <p className={TEXT} style={{ fontSize: 'var(--font-size-sm)' }}>
-                  {product.name}
-                </p>
-                {!product.isActive && <StatusDot tone="done">비활성</StatusDot>}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="m-0 font-bold break-keep [overflow-wrap:anywhere]">{product.name}</p>
+                {!product.isActive && <StatusChip tone="done">비활성</StatusChip>}
               </div>
-              <p
-                className={TEXT}
-                style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-              >
+              <p className="m-0 text-sm text-muted-foreground tabular-nums">
                 상품 기준가 {product.price.toLocaleString()}원
               </p>
             </div>
             <Button
               type="button"
-              size="xs"
               variant="light"
+              className="h-11 shrink-0 rounded-[14px] px-3.5"
               onClick={() => onAdd(product)}
               disabled={busy || !product.isActive}
             >
-              <PackagePlus className="size-3.5" data-icon="inline-start" />
+              <PackagePlus className="size-4" data-icon="inline-start" />
               추가
             </Button>
           </div>
         ))}
       </div>
     </FormSection>
+  );
+}
+
+/**
+ * 고칠 수 없는 회차(판매 시작 뒤 등)의 저장된 내용. 잠긴 입력칸 대신 읽는 글자로 보인다.
+ * '주문 마감' 이름은 "주문 마감 시각"으로 쓴다: 회차 E2E가 상태 글자 '주문 마감'을 하나만 찾는다.
+ */
+export function SavedRoundSections({
+  draft,
+  images,
+  region,
+  productPrices,
+  marketSummaries,
+}: {
+  draft: FormDraft;
+  images: ReadonlyArray<Pick<SaleRoundItem, 'productId' | 'productImageUrlSnapshot'>>;
+  region: SaleRoundDeliveryRegion;
+  productPrices: ReadonlyMap<string, number>;
+  marketSummaries: MarketSummaries;
+}) {
+  const number = (value: NumericValue) => {
+    const parsed = toNumberValue(value);
+    return parsed === '' ? '—' : parsed.toLocaleString();
+  };
+  return (
+    <>
+      <WorkCard
+        title="회차 상품"
+        aside={
+          <span className="text-sm text-muted-foreground tabular-nums">{draft.items.length}개</span>
+        }
+      >
+        <div className="mt-1.5">
+          {draft.items.map((item) => {
+            const image = images.find(
+              ({ productId }) => productId === item.productId,
+            )?.productImageUrlSnapshot;
+            const basePrice = productPrices.get(item.productId);
+            return (
+              <div
+                key={item.key}
+                className="flex items-start gap-3 border-0 border-solid border-(--color-border) py-3 [&+div]:border-t"
+              >
+                {image ? (
+                  <Image
+                    width={56}
+                    height={56}
+                    src={image}
+                    alt=""
+                    className="size-14 shrink-0 rounded-[14px] object-cover"
+                  />
+                ) : (
+                  <span
+                    aria-hidden
+                    className="flex size-14 shrink-0 items-center justify-center rounded-[14px] bg-(--color-surface-muted) text-muted-foreground"
+                  >
+                    <ImageOff className="size-5" />
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                    <p className="m-0 min-w-0 font-bold break-keep [overflow-wrap:anywhere]">
+                      {item.name}
+                    </p>
+                    <p className="m-0 ml-auto font-bold whitespace-nowrap tabular-nums">
+                      {number(item.roundPrice)}원
+                    </p>
+                  </div>
+                  <p className="m-0 text-sm break-keep text-muted-foreground tabular-nums">
+                    한도 {number(item.saleLimitQuantity)}개 · 노출 순서 {number(item.displayOrder)}
+                    {basePrice !== undefined && ` · 상품 기준가 ${basePrice.toLocaleString()}원`}
+                  </p>
+                  {item.roundNote && (
+                    <p className="m-0 mt-1 text-sm break-keep [overflow-wrap:anywhere]">
+                      한마디: {item.roundNote}
+                    </p>
+                  )}
+                  <RoundPriceMarketHint
+                    roundPrice={item.roundPrice}
+                    summary={marketSummaries[item.productId]}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <MarketSource show={draft.items.some((item) => marketSummaries[item.productId])} />
+      </WorkCard>
+      <WorkCard title="일정·조건">
+        <InfoList
+          className="mt-2"
+          rows={[
+            ...SCHEDULE_FIELDS.map(([key, label]) => {
+              const at = parseKstDateTimeInput(draft[key]);
+              return {
+                label: key === 'orderCloseAt' ? '주문 마감 시각' : label,
+                value: (at && formatRoundTime(at)) ?? '—',
+              };
+            }),
+            {
+              label: '배송 지역',
+              value: draft.deliveryRegionEnabled ? region.label : `${region.label} (비활성)`,
+            },
+            { label: '배송지 한도', value: `${number(draft.maxDeliveryAddresses)}곳` },
+            { label: '판매 수량 한도', value: `${number(draft.maxItemQuantity)}개` },
+          ]}
+        />
+      </WorkCard>
+    </>
   );
 }
 
@@ -469,44 +507,24 @@ function LinkRow({
   onCopy: (url: string, label: string) => Promise<void>;
 }) {
   return (
-    <div className={BORDER_PAPER}>
-      <div className="flex flex-row flex-nowrap items-center justify-between gap-4">
-        <div
-          className="flex flex-row flex-nowrap items-center justify-start gap-3"
-          style={{ minWidth: 0 }}
-        >
-          <Link2 size={18} style={{ flexShrink: 0 }} />
-          <div style={{ minWidth: 0 }}>
-            <p
-              className={TEXT}
-              style={{ fontSize: 'var(--font-size-sm)', fontWeight: 'var(--fw-bold)' }}
-            >
-              {label}
-            </p>
-            <p
-              className={TEXT}
-              style={{
-                fontSize: 'var(--font-size-sm)',
-                color: url ? 'var(--color-text-secondary)' : 'var(--color-text-secondary)',
-                wordBreak: 'break-all',
-              }}
-            >
-              {url ?? '아직 공유 링크가 없습니다.'}
-            </p>
-          </div>
-        </div>
-        <Button
-          type="button"
-          size="xs"
-          variant="light"
-          onClick={() => url && void onCopy(url, label)}
-          disabled={disabled || !url}
-          style={{ flexShrink: 0 }}
-        >
-          <Copy className="size-3.5" data-icon="inline-start" />
-          복사
-        </Button>
+    <div className="flex items-center justify-between gap-3 border-0 border-solid border-(--color-border) py-2.5 [&+div]:border-t">
+      <div className="min-w-0 flex-1">
+        <p className="m-0 font-bold break-keep [overflow-wrap:anywhere]">{label}</p>
+        <p className="m-0 text-sm break-all text-muted-foreground">
+          {url ?? '아직 공유 링크가 없습니다.'}
+        </p>
       </div>
+      <Button
+        type="button"
+        variant="light"
+        aria-label={`${label} 복사`}
+        className="h-11 shrink-0 rounded-[14px] px-3.5"
+        onClick={() => url && void onCopy(url, label)}
+        disabled={disabled || !url}
+      >
+        <Copy className="size-4" data-icon="inline-start" />
+        복사
+      </Button>
     </div>
   );
 }
@@ -527,11 +545,11 @@ export function CarrotLinksSection({
   onCopy: (url: string, label: string) => Promise<void>;
 }) {
   return (
-    <FormSection
-      title="당근 공유 링크"
-      description="당근 게시글에 붙여 넣을 회차·상품 링크입니다. 복사해서 쓰세요."
-    >
-      <div className={`${COLUMN} gap-3`}>
+    <WorkCard title="당근 공유 링크">
+      <p className={`${HINT} mt-0.5`}>
+        당근 게시글에 붙여 넣을 회차·상품 링크입니다. 복사해서 쓰세요.
+      </p>
+      <div className="mt-1.5">
         <LinkRow label="당근 대표 링크" url={representativeUrl} disabled={busy} onCopy={onCopy} />
         {items.map((item) => (
           <LinkRow
@@ -554,7 +572,7 @@ export function CarrotLinksSection({
           <AlertDescription>{copyFeedback.message}</AlertDescription>
         </Alert>
       )}
-    </FormSection>
+    </WorkCard>
   );
 }
 
@@ -562,12 +580,10 @@ export function CarrotLinksSection({
 function RoundNoteField({
   value,
   busy,
-  readOnly,
   onChange,
 }: {
   value: string;
   busy: boolean;
-  readOnly: boolean;
   onChange: (value: string) => void;
 }) {
   const id = useId();
@@ -580,16 +596,9 @@ function RoundNoteField({
         value={value}
         onChange={(event) => onChange(event.currentTarget.value)}
         disabled={busy}
-        className={readOnly ? READ_ONLY_INPUT : undefined}
+        className={FIELD_INPUT}
       />
-      <p
-        className={TEXT}
-        style={{
-          fontSize: 'var(--font-size-xs)',
-          color: 'var(--color-text-secondary)',
-          textAlign: 'right',
-        }}
-      >
+      <p className="m-0 mt-1 text-right text-xs text-muted-foreground tabular-nums">
         {textLength(value)} / {SALE_ROUND_ITEM_NOTE_MAX_LENGTH}
       </p>
     </Field>
@@ -614,11 +623,7 @@ function RoundPriceMarketHint({
       : '아직 이 상품에 맞는 경매 시세가 없어요.');
   return (
     <p
-      className={TEXT}
-      style={{
-        fontSize: 'var(--font-size-sm)',
-        color: check.kind === 'below' ? 'var(--color-danger)' : 'var(--color-text-secondary)',
-      }}
+      className={`m-0 text-sm break-keep ${check.kind === 'below' ? 'text-(--color-danger)' : 'text-muted-foreground'}`}
     >
       경매 시세 · {text}
     </p>

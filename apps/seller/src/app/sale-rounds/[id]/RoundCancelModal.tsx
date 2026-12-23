@@ -9,6 +9,7 @@ import {
 } from '@greenhub/ui/components/dialog';
 import { Input } from '@greenhub/ui/components/input';
 import { useEffect, useId, useState } from 'react';
+import { FIELD_INPUT, HINT, SUB_BUTTON } from '@/components/form-parts';
 import { Button } from '../../../components/Button';
 import { Field, FieldDescription, FieldLabel } from '../../../components/Field';
 import { isRoundCancelConfirmationValid } from './page.logic';
@@ -22,9 +23,6 @@ interface RoundCancelModalProps {
   onConfirm: () => void;
   onClose: () => void;
 }
-
-// ① 외형 유지(UI 교체 P4): Mantine Modal(radius lg, 가운데)·Stack(sm 12px)·Text·TextInput(설명 포함)·Group·Button과 같은 값.
-const TEXT = 'm-0 p-0 text-base font-normal';
 
 // 회차 취소(관리자 전용). 되돌릴 수 없으므로 회차 이름을 그대로 입력해야 보낸다.
 // 서버는 결제된 주문을 하나씩 환불하므로 끝날 때까지 창을 닫지 못하게 한다.
@@ -65,24 +63,15 @@ export function RoundCancelModal({
         <DialogBody>
           <div className="flex flex-col items-stretch justify-start gap-3 break-keep">
             {resume && (
-              <p
-                className={TEXT}
-                style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text)' }}
-              >
+              <p className="m-0 text-sm">
                 멈춘 회차 취소를 이어서 진행해요. 이미 환불한 주문은 다시 환불하지 않아요.
               </p>
             )}
-            <p
-              className={TEXT}
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-            >
+            <p className={HINT}>
               결제된 주문은 모두 환불되고, 고객에게 회차 취소 안내 알림톡(정해진 사유 문구)이 가요.
               되돌릴 수 없어요.
             </p>
-            <p
-              className={TEXT}
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-            >
+            <p className={HINT}>
               환불을 주문마다 하나씩 처리해서 몇 분 걸릴 수 있어요. 끝날 때까지 이 화면을 닫지
               마세요.
             </p>
@@ -93,6 +82,7 @@ export function RoundCancelModal({
               <FieldDescription id={`${inputId}-description`}>{roundName}</FieldDescription>
               <Input
                 id={inputId}
+                className={FIELD_INPUT}
                 aria-describedby={`${inputId}-description`}
                 value={typedName}
                 onChange={(event) => setTypedName(event.currentTarget.value)}
@@ -105,12 +95,16 @@ export function RoundCancelModal({
                 onClick={onConfirm}
                 disabled={!confirmed || loading}
                 // 판매자 확인창의 확정 버튼은 초록 하나다(design-standard, 2026-11-21 결정).
-                className="flex-1"
-                style={{ fontWeight: 'var(--fw-bold)' }}
+                className={`${SUB_BUTTON} flex-1`}
               >
                 {loading ? '취소하는 중…' : resume ? '다시 진행' : '회차 취소'}
               </Button>
-              <Button onClick={close} disabled={loading} variant="outline-gray" className="flex-1">
+              <Button
+                onClick={close}
+                disabled={loading}
+                variant="outline-gray"
+                className={`${SUB_BUTTON} flex-1`}
+              >
                 닫기
               </Button>
             </div>

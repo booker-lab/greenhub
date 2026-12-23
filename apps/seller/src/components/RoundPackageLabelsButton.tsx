@@ -12,6 +12,7 @@ import {
   packageLabelCsvFileName,
 } from '@/lib/round-package-labels';
 import { Button } from './Button';
+import { SUB_BUTTON } from './form-parts';
 
 // 회차 포장 라벨 CSV 내려받기. 라벨은 회차 마감 뒤 일괄 출력한다(마감 전에는 손님이 취소할 수 있다).
 // 라벨 프린터 기종이 정해지기 전이라 인쇄 화면 대신 엑셀·라벨 프로그램이 읽을 CSV를 준다.
@@ -59,7 +60,7 @@ export function RoundPackageLabelsButton({
   return (
     <Button
       variant="outline-gray"
-      className="h-11"
+      className={SUB_BUTTON}
       onClick={() => void download()}
       disabled={!token || loading}
     >
