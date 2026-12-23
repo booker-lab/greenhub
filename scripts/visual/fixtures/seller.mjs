@@ -893,6 +893,12 @@ export const firestoreSeed = {
       isActive: false,
       createdAt: '2026-08-20T01:00:00.000Z',
     }),
+    // 긴 상품 이름과 큰 금액이 줄바꿈·넘침 없이 보이는지 찍는다.
+    'product-5': storeProduct(
+      '개업 축하용 대형 호접란 화이트 핑크 투톤 5대 도자기 화분 세트(리본 문구 포함)',
+      12850000,
+      { isActive: false, createdAt: '2026-08-19T01:00:00.000Z' },
+    ),
   },
 };
 
@@ -1900,22 +1906,14 @@ export const screens = [
     ],
     viewport: true,
   },
-  // 상품 폼 2~5단계는 주소로 열 수 없어 수정 화면에서 "다음"을 n-1번 누른다.
-  ...[2, 3, 4, 5].map((step) => ({
-    id: `product-edit-step${step}`,
-    group: '판매자',
-    title: `상품 수정 · ${step}단계`,
-    path: '/products/product-1/edit',
-    steps: Array.from({ length: step - 1 }, () => ({ click: '다음' })),
-  })),
   {
     // 예전 방식(legacy) 가게에서만 공동구매 선택이 보인다(#696). 공동구매를 골라 설정 칸까지 연다.
-    id: 'product-edit-step5-group',
+    id: 'product-edit-group',
     group: '판매자',
-    title: '상품 수정 · 5단계 · 공동구매(예전 방식 가게)',
+    title: '상품 수정 · 공동구매(예전 방식 가게)',
     path: '/products/product-1/edit',
     scenario: 'legacy-store',
-    steps: [...Array.from({ length: 4 }, () => ({ click: '다음' })), { click: '공동구매' }],
+    steps: [{ click: '공동구매' }],
   },
   { id: 'settlements', group: '판매자', title: '정산', path: '/settlements' },
   {
@@ -1948,6 +1946,24 @@ export const screens = [
     click: '주문별 상세',
     steps: [{ click: '더 보기' }],
   },
+  ...[
+    ['empty', '내역 없음'],
+    ['error', '조회 오류'],
+    ['large', '큰 금액'],
+  ].flatMap(([state, name]) =>
+    [
+      ['', '일별 요약', undefined],
+      ['-orders', '주문별 상세', '주문별 상세'],
+    ].map(([suffix, tab, click]) => ({
+      id: `settlements-${state}${suffix}`,
+      group: '판매자 · 상태',
+      title: `정산 · ${tab} · ${name}`,
+      path: '/settlements',
+      scenario: `settlements-${state}`,
+      ...(click ? { click } : {}),
+      ...(state === 'error' ? { expectedErrors: ['status of 500'] } : {}),
+    })),
+  ),
   { id: 'more', group: '판매자', title: '더보기', path: '/more' },
   { id: 'settings', group: '판매자', title: '설정', path: '/settings' },
   {
@@ -2586,15 +2602,6 @@ export const screens = [
     steps: [{ clickSelector: 'button:has-text("주문 마감"):visible' }],
     viewport: true,
   },
-  {
-    // 수정 화면 상품은 직접 편집한 내용으로 보므로 다시 생성하기가 확인 모달을 연다.
-    id: 'modal-product-regenerate',
-    group: '판매자 · 모달',
-    title: '상품 수정 · 4단계 · 다시 생성 확인',
-    path: '/products/product-1/edit',
-    steps: [...Array.from({ length: 3 }, () => ({ click: '다음' })), { click: '다시 생성하기' }],
-    viewport: true,
-  },
   // UI 교체 P4 앱 틀: 공용 LoadingState·EmptyState·LoadMoreFooter(더 보기·불러오는 중).
   {
     id: 'sale-rounds-loading',
@@ -2609,6 +2616,58 @@ export const screens = [
     title: '회차 목록 · 없음',
     path: '/sale-rounds',
     scenario: 'rounds-empty',
+  },
+  {
+    id: 'sale-rounds-error',
+    group: '판매자 · 상태',
+    title: '회차 목록 · 조회 오류',
+    path: '/sale-rounds',
+    scenario: 'rounds-error',
+    expectedErrors: ['status of 500'],
+  },
+  {
+    id: 'sale-rounds-long',
+    group: '판매자 · 상태',
+    title: '회차 목록 · 긴 이름과 큰 수',
+    path: '/sale-rounds',
+    scenario: 'round-long',
+  },
+  {
+    id: 'sale-round-long',
+    group: '판매자 · 상태',
+    title: '회차 상세 · 긴 이름과 큰 수',
+    path: '/sale-rounds/round-long',
+    firestore: true,
+    scenario: 'round-long',
+  },
+  // 회차 상세의 "지금 할 일"은 단계마다 다르다. 오늘 화면과 같은 회차(round-today)로 찍는다.
+  ...[
+    ['prepare', '준비할 주문 있음'],
+    ['ready', '준비 끝'],
+    ['delivering', '배송 중'],
+    ['finished', '회차 완료할 차례'],
+  ].map(([stage, name]) => ({
+    id: `sale-round-stage-${stage}`,
+    group: '판매자 · 상태',
+    title: `회차 상세 · ${name}`,
+    path: '/sale-rounds/round-today',
+    firestore: true,
+    scenario: `today-${stage}`,
+  })),
+  {
+    id: 'operations-empty',
+    group: '판매자 · 상태',
+    title: '운영 확인 · 없음',
+    path: '/operations',
+    scenario: 'operations-empty',
+  },
+  {
+    id: 'operations-error',
+    group: '판매자 · 상태',
+    title: '운영 확인 · 조회 오류',
+    path: '/operations',
+    scenario: 'operations-error',
+    expectedErrors: ['status of 500'],
   },
   // UI 교체 P4 알림 전환: 오른쪽 위 알림(제목 없는 주색, 제목 있는 노랑). 재고 저장은 가짜 API가 쓰기에 200 {}을
   // 돌려줘 성공 알림이 뜬다. 기사 승인은 200 {} + 다시 조회 성공이면 설계상 알림이 없으므로(admin/drivers/_client.tsx
@@ -2839,6 +2898,58 @@ const EMPTY_SETTLEMENTS_SUMMARY = {
   truncated: false,
 };
 
+const serverError = (message) => () => ({ status: 500, body: { message } });
+/** 정산 상황: 내역과 하루 합계를 함께 바꾼다(합계는 내역에서 계산한다). */
+function settlementRoutes(settlements) {
+  const sum = (key) => settlements.reduce((total, item) => total + item[key], 0);
+  const count = (status) => settlements.filter((item) => item.status === status).length;
+  return [
+    [
+      'GET',
+      /^\/stores\/[^/]+\/settlements\/summary$/,
+      ({ url }) => ({
+        body: {
+          date: url.searchParams.get('date') ?? '2026-09-28',
+          count: settlements.length,
+          totalAmount: sum('totalAmount'),
+          totalPlatformFee: sum('platformFee'),
+          totalNetAmount: sum('netAmount'),
+          byStatus: {
+            pending: count('pending'),
+            confirmed: count('confirmed'),
+            paid: count('paid'),
+            cancelled: count('cancelled'),
+          },
+        },
+      }),
+    ],
+    [
+      'GET',
+      /^\/stores\/[^/]+\/settlements$/,
+      ({ url }) => ({ body: { settlements: byStatus(settlements, url), hasMore: false } }),
+    ],
+  ];
+}
+const LARGE_SETTLEMENTS = SELLER_SETTLEMENTS.slice(0, 3).map((item, i) => ({
+  ...item,
+  totalAmount: 1_284_500_000 - i * 98_765_000,
+  platformFee: 128_450_000 - i * 9_876_500,
+  netAmount: 1_156_050_000 - i * 88_888_500,
+}));
+const LONG_ROUND = {
+  ...stageRound('OPEN', [-49, 13, 20, 37, 46], true, 128),
+  id: 'round-long',
+  name: '크리스마스·연말 선물용 대형 호접란과 동양란 특별 배송 회차(이천·여주·광주 전 지역)',
+  limits: { maxDeliveryAddresses: 1500, maxItemQuantity: 3000 },
+  counters: {
+    reservedDeliveryAddresses: 120,
+    reservedItemQuantity: 240,
+    orderedDeliveryAddresses: 1280,
+    orderedItemQuantity: 2560,
+    heldOrderCount: 128,
+  },
+};
+
 /** 화면별 상황(shots.mjs가 화면을 열 때 /__scenario로 고른다). 그 경로를 기본 경로 앞에 끼운다. */
 export const scenarioRoutes = {
   'today-scheduled': stageRoutes(stageRound('SCHEDULED', [23, 109, 116, 133, 142], false), []),
@@ -2936,6 +3047,25 @@ export const scenarioRoutes = {
       () => ({ status: 500, body: { message: '일시적인 서버 오류입니다.' } }),
     ],
   ],
+  'rounds-error': [
+    ['GET', /^\/stores\/[^/]+\/sale-rounds$/, serverError('회차를 불러오지 못했습니다.')],
+  ],
+  'round-long': stageRoutes(LONG_ROUND, ALL_ACCEPTED),
+  'settlements-empty': settlementRoutes([]),
+  'settlements-large': settlementRoutes(LARGE_SETTLEMENTS),
+  'settlements-error': [
+    [
+      'GET',
+      /^\/stores\/[^/]+\/settlements(\/summary)?$/,
+      serverError('정산을 불러오지 못했습니다.'),
+    ],
+  ],
+  'operations-empty': [
+    ['GET', /^\/stores\/[^/]+\/operation-issues$/, () => ({ body: { items: [] } })],
+  ],
+  'operations-error': [
+    ['GET', /^\/stores\/[^/]+\/operation-issues$/, serverError('운영 기록을 불러오지 못했습니다.')],
+  ],
   'legacy-store': [
     [
       'GET',
@@ -2993,9 +3123,8 @@ export const benchmarkScreens = [
   {
     id: 'bm-seller-product-extras',
     group: '판매자',
-    title: '상품 수정 · 마지막 단계(추가 정보)',
+    title: '상품 수정 · 추가 정보',
     path: '/products/product-1/edit',
-    clicks: ['다음', '다음', '다음', '다음'],
     features: [
       'card-discount',
       'size-info',
