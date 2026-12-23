@@ -16,12 +16,8 @@ import {
 import { collectOptionStockLines } from '../orders/_lib/round-order-extras';
 import { isOrderCancellationInProgress } from '../orders/order-cancellation-state';
 import { RetentionService } from '../retention/retention.service';
-import {
-  createPortoneRefundIdempotencyKey,
-  isPortoneIdempotencyKeyShape,
-  PortoneClient,
-} from './portone.client';
-import { PaymentRefundService } from './payment-refund.service';
+import { createPortoneRefundIdempotencyKey, PortoneClient } from './portone.client';
+import { createReadyRefundClaim, PaymentRefundService } from './payment-refund.service';
 import {
   isLegacyDailyCapacityEligible,
   LegacyDailyCapacityError,
@@ -29,17 +25,19 @@ import {
   releaseLegacyDailyCapacityInTransaction,
 } from './_lib/legacy-daily-capacity';
 import {
+  FINALIZATION_REFUND_OWNER,
+  FINALIZATION_REFUND_PROVIDER_REASONS,
   finalizationRefundExpiresAt,
+  type FinalizationRefundReasonClass,
   isFinalizationRefundUnfinished,
   readFinalizationRefund,
+  readFinalizationRefundMarker,
   RefundInFlightException,
 } from './_lib/refund-ownership';
 import { customerOrderLabel } from '../notifications/customer-order-label';
 import { textField } from '../common/text-field';
 
 type PaymentData = Awaited<ReturnType<PortoneClient['getPayment']>>;
-const LATE_PAYMENT_REFUND_REASON = '결제 만료 후 회차 한도 마감';
-const LEGACY_LATE_PAYMENT_REFUND_REASON = '결제 만료 후 일일 배송 용량 재확보 실패';
 // 새 주문 알림에 상품 줄을 이만큼까지만 싣는다(나머지는 "외 N개").
 const NEW_ORDER_ALERT_MAX_ITEMS = 10;
 
@@ -49,40 +47,7 @@ const NEW_ORDER_ALERT_MAX_ITEMS = 10;
 // internal payment document may not exist yet on these paths (provider says
 // PAID, internal PAID commit never happened), so PaymentRefundService's
 // `status === PAID` claim condition cannot cover them.
-const FINALIZATION_REFUND_OWNER = 'payment-finalization';
 const FINALIZATION_REFUND_CLAIM_MS = 5 * 60 * 1000;
-
-type FinalizationRefundReasonClass =
-  | 'amount_mismatch'
-  | 'late_capacity_round'
-  | 'late_capacity_legacy';
-
-// 환불 사유 분류별 PortOne 사유. 같은 환불 키의 재요청은 본문도 같아야 하므로 표시의 분류에서 정한다.
-const FINALIZATION_REFUND_PROVIDER_REASONS: Record<FinalizationRefundReasonClass, string> = {
-  amount_mismatch: '금액 위변조 감지',
-  late_capacity_round: LATE_PAYMENT_REFUND_REASON,
-  late_capacity_legacy: LEGACY_LATE_PAYMENT_REFUND_REASON,
-};
-
-type FinalizationRefundMarkerStatus = 'CLAIMED' | 'UNKNOWN' | 'REFUNDED';
-
-type FinalizationRefundMarker = {
-  token: string;
-  owner: typeof FINALIZATION_REFUND_OWNER;
-  reason: FinalizationRefundReasonClass;
-  status: FinalizationRefundMarkerStatus;
-  /**
-   * PortOne Idempotency-Key for this refund operation. Fixed at the first
-   * claim and reused by every UNKNOWN-recovery retry POST so the provider
-   * treats them as one operation (MONEY-4). Markers written before this
-   * field existed have none; their prior POST, if any, was unkeyed.
-   */
-  providerKey: string | null;
-  claimedAt: unknown;
-  expiresAt: number;
-  /** 주기 작업이 이 환불을 이어받은 횟수. 웹훅·손님 결제 확인은 세지 않는다. */
-  autoRetryCount: number;
-};
 
 // Retry purity: the settle decision is the COMMITTED attempt's return value.
 // Outer `let` mutation inside the callback would leak an aborted attempt's
@@ -108,13 +73,15 @@ type FinalizationRefundUnclaimed =
   | { outcome: 'payment_refund_owned' }
   // 확정이 먼저 커밋됐다. 이 경로로 환불하지 않는다.
   | { outcome: 'order_finalized' }
-  // 자동 재시도 상한에 닿았다(주기 작업만).
-  | { outcome: 'auto_retry_exhausted' }
+  // 자동 재시도 상한에 닿았거나 자동으로 이어받을 수 없다(주기 작업만).
+  | { outcome: 'auto_retry_stopped' }
   | { outcome: 'order_missing' };
 
 type FinalizationRefundClaimOutcome =
   | FinalizationRefundClaim
   | FinalizationRefundUnclaimed
+  // 자동 재시도 상한에 닿았다. 요청하지 않고 PortOne을 한 번 읽어 이미 취소됐는지만 확인한다.
+  | { outcome: 'readback_only'; token: string; reason: FinalizationRefundReasonClass }
   // 다른 시도가 처리 중이다.
   | { outcome: 'in_flight' }
   // 이 버전이 이어받을 수 없는 소유 표시가 기한을 넘겼다.
@@ -222,6 +189,8 @@ export class PaymentFinalizationService {
                 paymentData,
                 now,
                 freshOrder['status'],
+                // 이 커밋 뒤 환불을 시작하기 전에 멈춰도 10분 작업이 찾아 이어받는다.
+                createReadyRefundClaim(now),
               );
             }
             return { kind: 'refund_cancelled_order' };
@@ -347,6 +316,30 @@ export class PaymentFinalizationService {
   }
 
   /**
+   * 취소가 끝난 주문에서 멈춘 본 결제 환불을 같은 키로 이어서 끝낸다(10분 작업).
+   * 취소 소유자가 진행 중인 취소는 정산·재배송비까지 그 소유자가 마무리하므로 건드리지 않는다.
+   */
+  async resumeCancelledOrderRefund(orderId: string, options: { autoRetryLimit: number }) {
+    const orderSnap = await this.firestore.doc(`orders/${orderId}`).get();
+    if (!orderSnap.exists) return { ok: false, reason: 'order_not_found', attempted: false };
+    const order = orderSnap.data() as Record<string, any>;
+    if (order['status'] !== 'CANCELLED' || this.isOwnedByCancellationOwner(order)) {
+      return { ok: true, reason: 'not_cancelled_here', attempted: false };
+    }
+    const settled = await this.refundCancelledOrderPayment(orderId, order, options.autoRetryLimit);
+    return { ...settled, attempted: true };
+  }
+
+  // 이 경로가 아닌 취소 소유자가 끝내야 하는 취소. PENDING 주문은 결제 전이라 정산·재배송비가 없다.
+  private isOwnedByCancellationOwner(order: Record<string, any>) {
+    return (
+      order['status'] !== 'PENDING' &&
+      isOrderCancellationInProgress(order) &&
+      order['cancellation']?.['owner'] !== FINALIZATION_REFUND_OWNER
+    );
+  }
+
+  /**
    * 확정 환불을 시작하거나 이어받아 끝내고, 환불이 실제로 끝났을 때만 주문을 닫거나 손님에게 알린다.
    * 다른 시도가 처리 중이면 RefundInFlightException을 던진다.
    */
@@ -365,17 +358,23 @@ export class PaymentFinalizationService {
     );
     if (result.outcome === 'order_missing') return { ok: false, reason: 'order_not_found' };
     if (result.outcome === 'payment_refund_owned') {
-      const settled = await this.refundCancelledOrderPayment(orderId, order);
+      if (autoRetryLimit !== undefined && this.isOwnedByCancellationOwner(order)) {
+        return { ok: true, reason: 'cancellation_owner_in_progress' };
+      }
+      const settled = await this.refundCancelledOrderPayment(orderId, order, autoRetryLimit);
+      if (settled.reason === 'refund_auto_retry_stopped') {
+        await this.handOverFinalizationRefund(orderId);
+      }
       if (reason === 'amount_mismatch') await this.cancelPendingOrder(orderId, reason);
       return settled;
     }
-    if (result.outcome === 'order_finalized' || result.outcome === 'auto_retry_exhausted') {
+    if (result.outcome === 'order_finalized' || result.outcome === 'auto_retry_stopped') {
       // 주기 작업은 더 할 수 있는 일이 없는 환불을 한 번만 사람에게 넘긴다.
       if (autoRetryLimit !== undefined) await this.handOverFinalizationRefund(orderId);
       return {
         ok: true,
         reason:
-          result.outcome === 'order_finalized' ? 'already_processed' : 'refund_retry_exhausted',
+          result.outcome === 'order_finalized' ? 'already_processed' : 'refund_auto_retry_stopped',
       };
     }
     if (result.reason === 'amount_mismatch') {
@@ -387,7 +386,11 @@ export class PaymentFinalizationService {
   }
 
   /** 취소(진행 중) 주문에 PAID로 기록된 결제를 PaymentRefundService의 소유 표시·키로 환불한다. */
-  private async refundCancelledOrderPayment(orderId: string, order: Record<string, any>) {
+  private async refundCancelledOrderPayment(
+    orderId: string,
+    order: Record<string, any>,
+    autoRetryLimit?: number,
+  ) {
     const refundReason = cancelledOrderRefundReason(order);
     let refund: Awaited<ReturnType<PaymentRefundService['refundByOrderId']>>;
     try {
@@ -395,12 +398,14 @@ export class PaymentFinalizationService {
       // 끝났을 수도 있다. 환불 요청 전에 PortOne 상태를 먼저 읽어 이미 취소된 결제에는 요청하지 않는다.
       refund = await this.refunds.refundByOrderId(orderId, refundReason, {
         verifyProviderFirst: true,
+        autoRetryLimit,
       });
     } catch (error) {
       await this.recordCancelledOrderRefundFailure(orderId, refundReason);
       throw error;
     }
     if (refund === 'claim_in_flight') throw new RefundInFlightException();
+    if (refund === 'auto_retry_stopped') return { ok: true, reason: 'refund_auto_retry_stopped' };
     await this.completeCancellationAfterRefund(orderId);
     return { ok: false, reason: 'cancelled_paid_refunded' };
   }
@@ -601,18 +606,21 @@ export class PaymentFinalizationService {
       const order = orderSnap.data() as Record<string, any>;
       // 확정 환불이 끝나지 않은 주문은 그 환불을 끝낸 시도가 닫는다.
       if (isFinalizationRefundUnfinished(order)) return false;
+      // 환불은 끝났는데 주문을 닫기 전에 멈췄다. 닫는 호출자의 사유가 아니라 저장된 환불 사유로 닫는다.
+      const cancelReason =
+        readFinalizationRefundMarker(order)?.reason === 'amount_mismatch' ? 'amount_mismatch' : reason;
       if (order['schemaVersion'] === 2) {
         if (order['reservationId']) {
           await this.capacity.releaseReservationInTransaction(
             tx,
             order['reservationId'],
-            reason === 'timeout' ? 'EXPIRED' : 'RELEASED',
+            cancelReason === 'timeout' ? 'EXPIRED' : 'RELEASED',
           );
         }
       } else {
-        await releaseLegacyDailyCapacityInTransaction(this.firestore, tx, orderId, reason);
+        await releaseLegacyDailyCapacityInTransaction(this.firestore, tx, orderId, cancelReason);
       }
-      tx.update(orderRef, { status: 'CANCELLED', cancelReason: reason, updatedAt: now });
+      tx.update(orderRef, { status: 'CANCELLED', cancelReason, updatedAt: now });
       return true;
     });
   }
@@ -636,12 +644,19 @@ export class PaymentFinalizationService {
     const claim = await this.claimFinalizationRefund(orderId, requestedReason, autoRetryLimit);
     if (claim.outcome === 'in_flight') throw new RefundInFlightException();
     if (claim.outcome === 'unreadable') {
+      if (autoRetryLimit !== undefined) return { outcome: 'auto_retry_stopped' };
       await this.recordFinalizationRefundIssue(orderId, {
         reason: 'unreadable',
         failureStage: 'ownership_marker',
         keepClosed: true,
       });
       throw new RefundInFlightException();
+    }
+    if (claim.outcome === 'readback_only') {
+      const { token, reason } = claim;
+      return (await this.convergeIfProviderCancelled(orderId, token, reason))
+        ? { outcome: 'refunded', reason }
+        : { outcome: 'auto_retry_stopped' };
     }
     if (!('token' in claim)) return claim;
 
@@ -708,7 +723,9 @@ export class PaymentFinalizationService {
       const paymentSnap = await tx.get(this.firestore.doc(`payments/${orderId}`));
       const payment = paymentSnap.exists ? (paymentSnap.data() as Record<string, any>) : null;
       const stored = readFinalizationRefund(order);
-      const marker = this.readFinalizationRefundMarker(order);
+      const marker = readFinalizationRefundMarker(order);
+      const automatic = autoRetryLimit !== undefined;
+      const paid = payment?.['status'] === 'PAID';
 
       if (
         order['status'] !== 'PENDING' &&
@@ -717,11 +734,12 @@ export class PaymentFinalizationService {
       ) {
         return { outcome: 'order_finalized' };
       }
-      if (
+      const moneyReturned =
         payment?.['status'] === 'CANCELLED' ||
         payment?.['refundedAt'] ||
-        order['latePaymentRefundedAt']
-      ) {
+        order['latePaymentRefundedAt'];
+      // 주기 작업이 찾은 읽을 수 없는 표시는 돈이 돌아갔어도 사람에게 넘겨야 다시 뽑히지 않는다.
+      if (moneyReturned && !(automatic && !marker)) {
         // 돈은 이미 돌아갔다. 끝나지 않은 표시가 남아 있으면 함께 닫는다.
         if (marker && marker.status !== 'REFUNDED') {
           tx.update(orderRef, {
@@ -732,18 +750,20 @@ export class PaymentFinalizationService {
         return { outcome: 'already_refunded', reason: marker?.reason ?? requestedReason };
       }
 
-      const retry = marker && marker.status !== 'REFUNDED' ? marker : null;
-      const automatic = autoRetryLimit !== undefined;
-      if (automatic && retry) {
-        if (retry.expiresAt > nowMs) return { outcome: 'in_flight' };
-        if (retry.autoRetryCount >= autoRetryLimit) return { outcome: 'auto_retry_exhausted' };
+      if (stored && !marker && (paid || stored['status'] !== 'REFUNDED')) {
+        // 다른 소유자이거나 이 버전이 모르는 표시다. 덮어쓰거나 다른 키로 환불하지 않는다.
+        return finalizationRefundExpiresAt(order) > nowMs
+          ? { outcome: 'in_flight' }
+          : { outcome: 'unreadable' };
       }
-      const autoRetryCount = (retry?.autoRetryCount ?? 0) + (automatic ? 1 : 0);
+      const retry = marker && marker.status !== 'REFUNDED' ? marker : null;
+      if (automatic && retry && retry.expiresAt > nowMs) return { outcome: 'in_flight' };
 
-      if (payment?.['status'] === 'PAID') {
+      if (paid) {
         if (automatic && retry) {
+          // 횟수는 결제 문서의 refundClaim이 센다. 다음 실행에서 다른 건보다 먼저 뽑히지 않게 기한만 미룬다.
           tx.update(orderRef, {
-            finalizationRefund: { ...stored, autoRetryCount, expiresAt, updatedAt: now },
+            finalizationRefund: { ...stored, expiresAt, updatedAt: now },
             updatedAt: now,
           });
         }
@@ -753,12 +773,6 @@ export class PaymentFinalizationService {
         return { outcome: 'already_refunded', reason: marker?.reason ?? requestedReason };
       }
       if (payment?.['refundClaim'] != null) return { outcome: 'unreadable' };
-      if (stored && !retry) {
-        // 다른 소유자이거나 이 버전이 모르는 표시다. 덮어쓰거나 새 키로 환불하지 않는다.
-        return finalizationRefundExpiresAt(order) > nowMs
-          ? { outcome: 'in_flight' }
-          : { outcome: 'unreadable' };
-      }
       if (!retry) {
         if (!requestedReason) return { outcome: 'in_flight' };
         // Fresh refund operation: fix the provider idempotency identity now,
@@ -787,6 +801,7 @@ export class PaymentFinalizationService {
       // preserved so a retry POST is the same provider operation.
       const providerKey =
         retry.providerKey ?? createPortoneRefundIdempotencyKey('finalization-refund');
+      const exhausted = automatic && retry.autoRetryCount >= autoRetryLimit;
       tx.update(orderRef, {
         finalizationRefund: {
           ...stored,
@@ -795,13 +810,41 @@ export class PaymentFinalizationService {
           providerKey,
           claimedAt: now,
           expiresAt,
-          autoRetryCount,
+          autoRetryCount: retry.autoRetryCount + (automatic && !exhausted ? 1 : 0),
           updatedAt: now,
         },
         updatedAt: now,
       });
+      if (exhausted) return { outcome: 'readback_only', token, reason: retry.reason };
       return { outcome: 'claimed_retry', token, providerKey, reason: retry.reason };
     });
+  }
+
+  /**
+   * 자동 재시도를 멈추기 전 마지막 확인. 마지막 요청이 성공했는데 응답을 잃었을 수 있어 PortOne을 한 번 읽고,
+   * 이미 취소됐으면 요청 없이 끝낸다. 조회 실패는 사람에게 넘긴다(false).
+   */
+  private async convergeIfProviderCancelled(
+    orderId: string,
+    token: string,
+    reason: FinalizationRefundReasonClass,
+  ): Promise<boolean> {
+    let payment: PaymentData;
+    try {
+      payment = await this.portone.getPayment(orderId);
+    } catch {
+      return false;
+    }
+    if (payment?.status !== 'CANCELLED' || typeof payment.amount?.total !== 'number') return false;
+    const completed = await this.completeFinalizationRefund(
+      orderId,
+      payment,
+      reason,
+      FINALIZATION_REFUND_PROVIDER_REASONS[reason],
+      token,
+    );
+    if (!completed) throw new RefundInFlightException();
+    return true;
   }
 
   private async reconcileUncertainFinalizationRefund(
@@ -859,7 +902,7 @@ export class PaymentFinalizationService {
     }
     const orderSnap = await this.firestore.doc(`orders/${orderId}`).get();
     if (!orderSnap.exists) return { kind: 'order_missing' };
-    const marker = this.readFinalizationRefundMarker(orderSnap.data() as Record<string, any>);
+    const marker = readFinalizationRefundMarker(orderSnap.data());
     if (marker?.token !== token) return { kind: 'ownership_lost' };
     return { kind: 'proceed', payment };
   }
@@ -882,7 +925,7 @@ export class PaymentFinalizationService {
       const snap = await tx.get(orderRef);
       if (!snap.exists) return false;
       const order = snap.data() as Record<string, any>;
-      if (this.readFinalizationRefundMarker(order)?.token !== token) return false;
+      if (readFinalizationRefundMarker(order)?.token !== token) return false;
       const recordsLateRefund = reason !== 'amount_mismatch' && !order['latePaymentRefundedAt'];
       tx.update(orderRef, {
         finalizationRefund: {
@@ -929,7 +972,7 @@ export class PaymentFinalizationService {
       const snap = await tx.get(orderRef);
       if (!snap.exists) return;
       const order = snap.data() as Record<string, any>;
-      if (this.readFinalizationRefundMarker(order)?.token !== token) return;
+      if (readFinalizationRefundMarker(order)?.token !== token) return;
       tx.update(orderRef, {
         finalizationRefund: {
           ...readFinalizationRefund(order),
@@ -951,7 +994,7 @@ export class PaymentFinalizationService {
     const orderRef = this.firestore.doc(`orders/${orderId}`);
     const orderSnap = await orderRef.get();
     if (!orderSnap.exists || !isFinalizationRefundUnfinished(orderSnap.data())) return;
-    const reason = this.readFinalizationRefundMarker(orderSnap.data() as Record<string, any>)?.reason;
+    const reason = readFinalizationRefundMarker(orderSnap.data())?.reason;
     await this.recordFinalizationRefundIssue(orderId, {
       reason: reason ?? 'unreadable',
       failureStage: 'auto_retry_stopped',
@@ -1010,39 +1053,6 @@ export class PaymentFinalizationService {
     }
   }
 
-  private readFinalizationRefundMarker(order: Record<string, any>): FinalizationRefundMarker | null {
-    const marker = readFinalizationRefund(order);
-    if (!marker) return null;
-    if (marker['owner'] !== FINALIZATION_REFUND_OWNER) return null;
-    if (
-      marker['status'] !== 'CLAIMED' &&
-      marker['status'] !== 'UNKNOWN' &&
-      marker['status'] !== 'REFUNDED'
-    ) {
-      return null;
-    }
-    if (typeof marker['token'] !== 'string' || marker['token'].length === 0) return null;
-    if (
-      marker['reason'] !== 'amount_mismatch' &&
-      marker['reason'] !== 'late_capacity_round' &&
-      marker['reason'] !== 'late_capacity_legacy'
-    ) {
-      return null;
-    }
-    return {
-      token: marker['token'],
-      owner: FINALIZATION_REFUND_OWNER,
-      reason: marker['reason'],
-      status: marker['status'],
-      providerKey: isPortoneIdempotencyKeyShape(marker['providerKey'])
-        ? marker['providerKey']
-        : null,
-      claimedAt: marker['claimedAt'] ?? null,
-      expiresAt: typeof marker['expiresAt'] === 'number' ? marker['expiresAt'] : 0,
-      autoRetryCount: typeof marker['autoRetryCount'] === 'number' ? marker['autoRetryCount'] : 0,
-    };
-  }
-
   private canFinalize(order: Record<string, any>) {
     return (
       order['status'] === 'PENDING' ||
@@ -1086,6 +1096,7 @@ export class PaymentFinalizationService {
     paymentData: PaymentData,
     now: any,
     orderStatus: string,
+    refundClaim: Record<string, unknown> | null = null,
   ) {
     // 이 write는 결제 문서 전체를 PAID로 덮어쓴다. 환불 소유 기록(refundClaim)이나 환불 결과가
     // 남아 있으면 PortOne 환불이 실제로 됐는지 같은 providerKey로 다시 확인할 근거가 사라지므로
@@ -1112,7 +1123,7 @@ export class PaymentFinalizationService {
       refundAmount: null,
       refundedAt: null,
       refundReason: null,
-      refundClaim: null,
+      refundClaim,
       createdAt: now,
       updatedAt: now,
     });

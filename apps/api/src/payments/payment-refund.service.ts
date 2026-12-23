@@ -5,12 +5,19 @@ import { OperationIssueWriterService } from '../operations/operation-issue-write
 import { RetentionService } from '../retention/retention.service';
 import { createPortoneRefundIdempotencyKey, PortoneClient } from './portone.client';
 import { textField } from '../common/text-field';
-import { finalizationRefundProviderKey, readFinalizationRefund } from './_lib/refund-ownership';
+import {
+  FINALIZATION_REFUND_PROVIDER_REASONS,
+  finalizationRefundExpiresAt,
+  readFinalizationRefund,
+  readFinalizationRefundMarker,
+  RefundOwnershipConflictException,
+} from './_lib/refund-ownership';
 
 const REFUND_CLAIM_MS = 5 * 60 * 1000;
 const REFUND_OWNER = 'payment-refund';
 
-type RefundClaimStatus = 'CLAIMED' | 'UNKNOWN';
+// READY: 취소 주문의 결제를 PAID로 기록하며 함께 남긴 표시. 아직 아무도 환불을 시작하지 않았다.
+type RefundClaimStatus = 'READY' | 'CLAIMED' | 'UNKNOWN';
 
 type RefundPayload = {
   id: unknown;
@@ -22,14 +29,38 @@ type RefundPayload = {
 };
 
 type RefundClaimOutcome =
-  | { outcome: 'claimed_fresh'; token: string; providerKey: string; payload: RefundPayload }
-  | { outcome: 'claimed_retry'; token: string; providerKey: string; payload: RefundPayload }
+  | {
+      // readback_only: 자동 재시도 상한에 닿아 요청하지 않고 PortOne이 이미 취소했는지만 확인한다.
+      outcome: 'claimed_fresh' | 'claimed_retry' | 'readback_only';
+      token: string;
+      providerKey: string;
+      providerReason: string;
+      payload: RefundPayload;
+    }
+  // 읽을 수 없는 표시가 있거나 두 표시의 키가 달라 이 결제를 자동으로 환불하지 않는다.
+  | { outcome: 'conflict'; payload: RefundPayload }
+  | { outcome: 'auto_retry_stopped' }
   | { outcome: 'already_handled' }
   | { outcome: 'claim_in_flight' }
   | { outcome: 'doc_missing' };
 
-/** claim_in_flight: 다른 시도가 이 결제의 환불을 처리 중이라 이 호출은 환불을 끝내지 않았다. */
-export type PaymentRefundRunResult = 'handled' | 'claim_in_flight';
+/**
+ * - claim_in_flight: 다른 시도가 이 결제의 환불을 처리 중이라 이 호출은 환불을 끝내지 않았다.
+ * - auto_retry_stopped: 주기 작업이 더 이어받지 않는다. 운영 기록으로 사람에게 넘겼다.
+ */
+export type PaymentRefundRunResult = 'handled' | 'claim_in_flight' | 'auto_retry_stopped';
+
+/** 본 결제를 PAID로 기록하는 트랜잭션이 함께 쓰는 환불 대기 표시. 키를 여기서 정해 이후 모든 시도가 쓴다. */
+export function createReadyRefundClaim(now: unknown): Record<string, unknown> {
+  return {
+    token: randomUUID(),
+    owner: REFUND_OWNER,
+    status: 'READY' satisfies RefundClaimStatus,
+    providerKey: createPortoneRefundIdempotencyKey('payment-refund'),
+    expiresAt: Date.now() + REFUND_CLAIM_MS,
+    updatedAt: now,
+  };
+}
 
 @Injectable()
 export class PaymentRefundService {
@@ -44,11 +75,13 @@ export class PaymentRefundService {
    * @param options.verifyProviderFirst true면 첫 환불 POST 전에도 PortOne 상태를 먼저 읽는다.
    *   이미 취소된 결제(콘솔 수동 환불 등)는 추가 POST 없이 로컬만 맞추고, 결제 상태가 PAID·금액 일치가
    *   아니면 POST 없이 중단한다(fail closed). 배송 후 환불처럼 수동 환불과 겹칠 수 있는 경로가 쓴다.
+   * @param options.autoRetryLimit 주기 작업이 넘긴다. 소유 기한이 지난 환불만 이어받고, 이어받은 횟수가 이 값에
+   *   닿으면 요청하지 않는다. PortOne을 한 번 더 읽어 이미 취소됐으면 끝내고, 아니면 사람에게 넘긴다.
    */
   async refundByOrderId(
     orderId: string,
     reason: string,
-    options: { verifyProviderFirst?: boolean } = {},
+    options: { verifyProviderFirst?: boolean; autoRetryLimit?: number } = {},
   ): Promise<PaymentRefundRunResult> {
     const paymentSnap = await this.firestore
       .collection('payments')
@@ -73,100 +106,122 @@ export class PaymentRefundService {
           return { outcome: 'already_handled' };
         }
         if (payment['status'] !== 'PAID') return { outcome: 'already_handled' };
-        const marker = this.readRefundMarker(payment);
         const now = this.firestore.Timestamp.now();
-        if (!marker) {
-          const orderSnap = await tx.get(this.firestore.doc(`orders/${orderId}`));
-          const order = orderSnap.exists ? (orderSnap.data() as Record<string, any>) : null;
-          // 확정 환불이 먼저 시작된 결제다. 이미 PortOne에 닿았을 수 있으므로 그 키를 이어 쓰고,
-          // 불명확한 환불의 재시도처럼 PortOne 상태를 먼저 확인한다.
-          const startedByFinalization = readFinalizationRefund(order) !== null;
-          // Fresh refund operation: fix the stable provider idempotency
-          // identity now. It is persisted with the claim and reused by every
-          // UNKNOWN-recovery retry POST of this same operation, while the
-          // local ownership token may be reissued on takeover.
-          const providerKey =
-            finalizationRefundProviderKey(order) ??
-            createPortoneRefundIdempotencyKey('payment-refund');
-          tx.update(paymentRef, {
-            refundClaim: {
-              token,
-              owner: REFUND_OWNER,
-              status: (startedByFinalization ? 'UNKNOWN' : 'CLAIMED') satisfies RefundClaimStatus,
-              providerKey,
-              expiresAt: Date.now() + REFUND_CLAIM_MS,
-              updatedAt: now,
-            },
-            updatedAt: now,
-          });
-          // Immutable payload for the external side effect. A fresh copy, never
-          // the live snapshot object, so a later retry cannot mutate it.
-          return {
-            outcome: startedByFinalization ? 'claimed_retry' : 'claimed_fresh',
-            token,
-            providerKey,
-            payload: {
-              id: payment['id'],
-              portonePaymentId: payment['portonePaymentId'],
-              amount: payment['amount'],
-              storeId: payment['storeId'],
-              userId: payment['userId'],
-              status: payment['status'],
-            },
-          };
+        const nowMs = Date.now();
+        const orderSnap = await tx.get(this.firestore.doc(`orders/${orderId}`));
+        const order = orderSnap.exists ? (orderSnap.data() as Record<string, any>) : null;
+        const finalizationStored = readFinalizationRefund(order);
+        const finalization = readFinalizationRefundMarker(order);
+        const stored = payment['refundClaim'] as Record<string, any> | null | undefined;
+        const marker = this.readRefundMarker(payment);
+        const automatic = options.autoRetryLimit !== undefined;
+        // Immutable payload for the external side effect. A fresh copy, never
+        // the live snapshot object, so a later retry cannot mutate it.
+        const payload: RefundPayload = {
+          id: payment['id'],
+          portonePaymentId: payment['portonePaymentId'],
+          amount: payment['amount'],
+          storeId: payment['storeId'],
+          userId: payment['userId'],
+          status: payment['status'],
+        };
+
+        if (automatic && stored?.['autoRetryExhaustedAt']) return { outcome: 'auto_retry_stopped' };
+        if (marker && marker.expiresAt > nowMs) {
+          const live = marker.owner !== REFUND_OWNER || marker.status === 'CLAIMED';
+          if (live || automatic) return { outcome: 'claim_in_flight' };
         }
-        if (marker.owner !== REFUND_OWNER) return { outcome: 'claim_in_flight' };
-        if (marker.status === 'CLAIMED' && marker.expiresAt > Date.now()) {
-          return { outcome: 'claim_in_flight' };
+        // 이 버전이 모르는 소유 표시가 있으면 새 키를 만들지 않는다.
+        if ((stored != null && !marker) || (marker && marker.owner !== REFUND_OWNER)) {
+          return { outcome: 'conflict', payload };
         }
-        // Expired CLAIMED or any UNKNOWN: a prior attempt may already have
-        // reached the provider. Take over as uncertain so a getPayment
-        // readback is mandatory before any refund POST. The local token is
-        // reissued, but the provider idempotency identity is preserved so a
-        // retry POST is the same provider operation as the first POST.
+        if (finalizationStored && !finalization) {
+          return finalizationRefundExpiresAt(order!) > nowMs
+            ? { outcome: 'claim_in_flight' }
+            : { outcome: 'conflict', payload };
+        }
+        if (
+          marker?.providerKey &&
+          finalization?.providerKey &&
+          marker.providerKey !== finalization.providerKey
+        ) {
+          return { outcome: 'conflict', payload };
+        }
+
+        // The provider idempotency identity is fixed by the first claim and
+        // reused by every retry POST and takeover; only the local ownership
+        // token is reissued. 확정 환불이 먼저 시작된 결제면 그 키를 이어 쓴다.
         // (Legacy claims without a key predate 28B and their prior POST, if
         // any, was unkeyed, so minting one at takeover is safe.)
-        const providerKey = marker.providerKey ?? createPortoneRefundIdempotencyKey('payment-refund');
+        const providerKey =
+          marker?.providerKey ??
+          finalization?.providerKey ??
+          createPortoneRefundIdempotencyKey('payment-refund');
+        // 같은 키의 재요청은 본문도 같아야 하므로 그 키로 처음 보낸 사유를 그대로 쓴다.
+        const providerReason =
+          finalization && finalization.providerKey === providerKey
+            ? FINALIZATION_REFUND_PROVIDER_REASONS[finalization.reason]
+            : (marker?.reason ?? reason);
+        // Expired CLAIMED, any UNKNOWN, or a refund started by finalization: a
+        // prior attempt may already have reached the provider. Take over as
+        // uncertain so a getPayment readback is mandatory before any refund POST.
+        const uncertain = finalization !== null || (marker !== null && marker.status !== 'READY');
+        const autoRetryCount = marker?.autoRetryCount ?? 0;
+        const exhausted = automatic && autoRetryCount >= options.autoRetryLimit!;
         tx.update(paymentRef, {
           refundClaim: {
+            ...stored,
             token,
             owner: REFUND_OWNER,
-            status: 'UNKNOWN' satisfies RefundClaimStatus,
+            status: (uncertain ? 'UNKNOWN' : 'CLAIMED') satisfies RefundClaimStatus,
             providerKey,
-            expiresAt: Date.now() + REFUND_CLAIM_MS,
+            reason: providerReason,
+            expiresAt: nowMs + REFUND_CLAIM_MS,
+            ...(automatic && !exhausted ? { autoRetryCount: autoRetryCount + 1 } : {}),
             updatedAt: now,
           },
           updatedAt: now,
         });
         return {
-          outcome: 'claimed_retry',
+          outcome: exhausted ? 'readback_only' : uncertain ? 'claimed_retry' : 'claimed_fresh',
           token,
           providerKey,
-          payload: {
-            id: payment['id'],
-            portonePaymentId: payment['portonePaymentId'],
-            amount: payment['amount'],
-            storeId: payment['storeId'],
-            userId: payment['userId'],
-            status: payment['status'],
-          },
+          providerReason,
+          payload,
         };
       },
     );
     if (claimResult.outcome === 'claim_in_flight') return 'claim_in_flight';
+    if (claimResult.outcome === 'auto_retry_stopped') return 'auto_retry_stopped';
     if (claimResult.outcome === 'already_handled' || claimResult.outcome === 'doc_missing') {
       return 'handled';
+    }
+    if (claimResult.outcome === 'conflict') {
+      await this.recordRefundIssue(orderId, claimResult.payload, 'ownership_marker', {
+        keepClosed: true,
+      });
+      if (options.autoRetryLimit === undefined) throw new RefundOwnershipConflictException();
+      await this.stopAutoRetry(paymentRef);
+      return 'auto_retry_stopped';
     }
 
     const payment = claimResult.payload;
     const claimToken = claimResult.token;
-    const providerKey = claimResult.providerKey;
+    const { providerKey, providerReason } = claimResult;
+    if (claimResult.outcome === 'readback_only') {
+      if (await this.isProviderCancelled(payment.portonePaymentId)) {
+        return this.completeRefund(paymentRef, orderId, payment, providerReason, claimToken);
+      }
+      await this.recordRefundIssue(orderId, payment, 'auto_retry_stopped');
+      await this.stopAutoRetry(paymentRef);
+      return 'auto_retry_stopped';
+    }
     if (claimResult.outcome === 'claimed_retry' || options.verifyProviderFirst) {
       const reconciled = await this.reconcileUncertainRefund(
         paymentRef,
         orderId,
         payment,
-        reason,
+        providerReason,
         claimToken,
         providerKey,
       );
@@ -174,7 +229,7 @@ export class PaymentRefundService {
     }
 
     try {
-      await this.portone.refund(payment.portonePaymentId, payment.amount, reason, providerKey);
+      await this.portone.refund(payment.portonePaymentId, payment.amount, providerReason, providerKey);
     } catch (error) {
       // Provider result UNKNOWN (throw/timeout included): the cancel may or
       // may not have landed. Never blind-release; persist uncertainty and
@@ -190,7 +245,7 @@ export class PaymentRefundService {
       throw error;
     }
     try {
-      await this.completeRefund(paymentRef, orderId, payment, reason, claimToken);
+      return await this.completeRefund(paymentRef, orderId, payment, providerReason, claimToken);
     } catch (error) {
       // Provider POST already started; local persistence failure leaves the
       // provider outcome uncertain. Never blind-release.
@@ -204,7 +259,28 @@ export class PaymentRefundService {
       );
       throw error;
     }
-    return 'handled';
+  }
+
+  private async isProviderCancelled(portonePaymentId: string): Promise<boolean> {
+    try {
+      return (await this.portone.getPayment(portonePaymentId))?.status === 'CANCELLED';
+    } catch {
+      return false;
+    }
+  }
+
+  /** 10분 작업이 더 이어받지 않게 한다. 소유 표시(키 포함)는 그대로 둔다. */
+  private async stopAutoRetry(paymentRef: any): Promise<void> {
+    const now = this.firestore.Timestamp.now();
+    await this.firestore.runTransaction(async (tx: any) => {
+      const snap: any = await tx.get(paymentRef);
+      const payment = (snap.data() ?? {}) as Record<string, any>;
+      if (payment['status'] !== 'PAID' || !payment['refundClaim']) return;
+      tx.update(paymentRef, {
+        refundClaim: { ...payment['refundClaim'], autoRetryExhaustedAt: now },
+        updatedAt: now,
+      });
+    });
   }
 
   /**
@@ -240,8 +316,7 @@ export class PaymentRefundService {
     }
     if (providerState?.['status'] === 'CANCELLED') {
       // Provider already terminal: converge locally, never re-POST.
-      await this.completeRefund(paymentRef, orderId, payment, reason, token);
-      return 'handled';
+      return this.completeRefund(paymentRef, orderId, payment, reason, token);
     }
     const providerTotal = (providerState?.['amount'] as { total?: unknown } | undefined)?.[
       'total'
@@ -274,20 +349,25 @@ export class PaymentRefundService {
     return 'proceed';
   }
 
+  /** 이 시도가 완료를 커밋했거나 다른 시도가 이미 환불을 끝냈으면 handled, 아니면 claim_in_flight. */
   private async completeRefund(
     paymentRef: any,
     orderId: string,
     payment: RefundPayload,
     reason: string,
     token: string,
-  ): Promise<void> {
+  ): Promise<PaymentRefundRunResult> {
     const now = this.firestore.Timestamp.now();
-    await this.firestore.runTransaction(async (tx: any) => {
+    return this.firestore.runTransaction(async (tx: any): Promise<PaymentRefundRunResult> => {
       const freshSnap: any = await tx.get(paymentRef);
-      if (this.readRefundMarker(freshSnap.data() as Record<string, any>)?.token !== token) return;
+      const fresh = (freshSnap.data() ?? {}) as Record<string, any>;
       // Ownership re-verified inside the committing transaction; a stale
       // token (loser) writes nothing and authorizes no side effect.
-      if ((freshSnap.data() as Record<string, any>)?.['refundClaim']?.['token'] !== token) return;
+      if (this.readRefundMarker(fresh)?.token !== token) {
+        return fresh['status'] === 'CANCELLED' || fresh['refundedAt']
+          ? 'handled'
+          : 'claim_in_flight';
+      }
       tx.update(paymentRef, {
         status: 'CANCELLED',
         refundAmount: payment.amount,
@@ -312,6 +392,7 @@ export class PaymentRefundService {
         },
         transaction: tx,
       });
+      return 'handled';
     });
   }
 
@@ -327,10 +408,12 @@ export class PaymentRefundService {
     await this.firestore.runTransaction(async (tx: any) => {
       const freshSnap: any = await tx.get(paymentRef);
       if (!freshSnap.exists) return;
-      const marker = this.readRefundMarker(freshSnap.data() as Record<string, any>);
+      const fresh = freshSnap.data() as Record<string, any>;
+      const marker = this.readRefundMarker(fresh);
       if (marker?.token !== token) return;
       tx.update(paymentRef, {
         refundClaim: {
+          ...fresh['refundClaim'],
           token,
           owner: REFUND_OWNER,
           status: 'UNKNOWN' satisfies RefundClaimStatus,
@@ -343,7 +426,21 @@ export class PaymentRefundService {
         updatedAt: now,
       });
     });
-    await this.issueWriter.createOrMergeIssue({
+    await this.recordRefundIssue(orderId, payment, failureStage);
+  }
+
+  private async recordRefundIssue(
+    orderId: string,
+    payment: RefundPayload,
+    failureStage:
+      | 'provider_refund'
+      | 'provider_readback'
+      | 'local_completion'
+      | 'ownership_marker'
+      | 'auto_retry_stopped',
+    options?: { keepClosed: boolean },
+  ): Promise<void> {
+    const issue = {
       storeId: textField(payment.storeId),
       orderId,
       paymentId: textField(payment.id),
@@ -357,7 +454,9 @@ export class PaymentRefundService {
         paymentStatus: 'UNKNOWN',
         failureStage,
       },
-    });
+    };
+    if (options) await this.issueWriter.createOrMergeIssue(issue, undefined, options);
+    else await this.issueWriter.createOrMergeIssue(issue);
   }
 
   private readRefundMarker(payment: Record<string, any>): {
@@ -365,19 +464,25 @@ export class PaymentRefundService {
     owner: string;
     status: RefundClaimStatus;
     providerKey: string | null;
+    reason: string | null;
     expiresAt: number;
+    autoRetryCount: number;
   } | null {
     const marker = payment['refundClaim'] as Record<string, any> | null | undefined;
     if (!marker || typeof marker !== 'object') return null;
     if (typeof marker['token'] !== 'string' || marker['token'].length === 0) return null;
-    const status: RefundClaimStatus = marker['status'] === 'UNKNOWN' ? 'UNKNOWN' : 'CLAIMED';
+    const status: RefundClaimStatus =
+      marker['status'] === 'UNKNOWN' || marker['status'] === 'READY' ? marker['status'] : 'CLAIMED';
     const owner = typeof marker['owner'] === 'string' ? marker['owner'] : REFUND_OWNER;
     const providerKey =
       typeof marker['providerKey'] === 'string' && marker['providerKey'].length > 0
         ? marker['providerKey']
         : null;
     const expiresAt = typeof marker['expiresAt'] === 'number' ? marker['expiresAt'] : 0;
-    return { token: marker['token'], owner, status, providerKey, expiresAt };
+    const reason = typeof marker['reason'] === 'string' && marker['reason'] ? marker['reason'] : null;
+    const autoRetryCount =
+      typeof marker['autoRetryCount'] === 'number' ? marker['autoRetryCount'] : 0;
+    return { token: marker['token'], owner, status, providerKey, reason, expiresAt, autoRetryCount };
   }
 
   private toDate(value: { toDate?: () => Date } | Date): Date {

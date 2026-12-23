@@ -15,7 +15,7 @@
 //                          single setImmediate yield; no wall-clock timing.
 //
 // Deliberately NOT a full Firestore reimplementation: queries support the
-// operators production code uses (==, <, <=, >, >=, in), FieldValue supports
+// operators production code uses (==, !=, <, <=, >, >=, in), FieldValue supports
 // the increment/delete sentinel shapes used in tests, and transaction.get supports
 // document refs (primary production shape) plus collection queries.
 //
@@ -134,6 +134,8 @@ function matches(data: OccData, filter: { field: string; operator: string; value
   );
   const expected = comparable(filter.value);
   if (filter.operator === '==') return actual === expected;
+  // Firestore처럼 필드가 없거나 null인 문서는 != 조건에 걸리지 않는다.
+  if (filter.operator === '!=') return actual !== undefined && actual !== null && actual !== expected;
   if (filter.operator === '<=') return (actual as number) <= (expected as number);
   if (filter.operator === '<') return (actual as number) < (expected as number);
   if (filter.operator === '>=') return (actual as number) >= (expected as number);

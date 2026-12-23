@@ -17,6 +17,7 @@ import { PortoneClient, PortoneError } from './portone.client';
 import { textField } from '../common/text-field';
 import {
   finalizationRefundExpiresAt,
+  isFinalizationRefundQueryable,
   isFinalizationRefundResumeDue,
   isFinalizationRefundUnfinished,
   RefundInFlightException,
@@ -72,8 +73,8 @@ const LATE_PAYMENT_LOOKBACK_MS = 72 * 60 * 60 * 1000;
 const LATE_PAYMENT_RECHECK_MS = 30 * 60 * 1000;
 const LATE_PAYMENT_BATCH_LIMIT = 50;
 const LATE_PAYMENT_CONCURRENCY = 4;
-// 멈춘 확정 환불을 이어받는 10분 작업의 한 실행 상한.
-const FINALIZATION_REFUND_RESUME_BATCH_LIMIT = 50;
+// 멈춘 확정 환불과 본 결제 환불을 이어받는 10분 작업의 한 실행 상한(각각).
+const REFUND_RESUME_BATCH_LIMIT = 50;
 const LATE_PAYMENT_CHECK_FIELD = 'latePaymentCheckedAtMs';
 // 결제 건이 없다는 PortOne 404. E2E 가짜 PortOne은 실행 범위 밖 결제에 E2E_PAYMENT_OUT_OF_SCOPE를 준다.
 const PAYMENT_ABSENT_404_TYPES = new Set(['PAYMENT_NOT_FOUND', 'E2E_PAYMENT_OUT_OF_SCOPE']);
@@ -387,7 +388,16 @@ export class PaymentsService {
       // 환불 서비스가 남긴 AUTO_REFUND_FAILED 운영 기록과 취소 소유자·관리자 재시도가 맡는다.
       if (hasExhaustedAutoRefundRetries(doc.data() as Record<string, any>)) return;
       // 확정 환불이 끝나지 않은 주문은 10분 작업(runResumeFinalizationRefunds)이 이어받아 닫는다.
-      if (isFinalizationRefundUnfinished(doc.data())) return;
+      if (isFinalizationRefundUnfinished(doc.data())) {
+        // status가 없는 표시는 10분 작업의 조회 조건에 걸리지 않으므로 여기서 사람에게 넘긴다.
+        if (
+          !isFinalizationRefundQueryable(doc.data()) &&
+          isFinalizationRefundResumeDue(doc.data(), Date.now())
+        ) {
+          await this.resumeFinalizationRefund(doc.id);
+        }
+        return;
+      }
       let paymentData: Awaited<ReturnType<PortoneClient['getPayment']>>;
       try {
         paymentData = await this.portone.getPayment(doc.id);
@@ -438,7 +448,11 @@ export class PaymentsService {
       try {
         await this.runResumeFinalizationRefunds();
       } finally {
-        await this.runReconcileCancelledOrderPayments();
+        try {
+          await this.runResumeCancelledOrderRefunds();
+        } finally {
+          await this.runReconcileCancelledOrderPayments();
+        }
       }
     } finally {
       this.latePaymentCheckInFlight = false;
@@ -447,12 +461,13 @@ export class PaymentsService {
 
   /**
    * 환불 소유 표시를 남기고 멈췄거나 결과가 불명확한 확정 환불을 주문 상태와 상관없이 이어받는다.
-   * 단일 필드 조건이라 복합 인덱스가 필요 없고, 끝난 환불(REFUNDED)은 조회되지 않는다.
+   * 단일 필드 조건이라 복합 인덱스가 필요 없고, 끝난 환불(REFUNDED)은 조회되지 않는다. 이 버전이 모르는
+   * status도 찾아 사람에게 넘긴다.
    */
   private async runResumeFinalizationRefunds() {
     const snap = await this.firestore
       .collection('orders')
-      .where('finalizationRefund.status', 'in', ['CLAIMED', 'UNKNOWN'])
+      .where('finalizationRefund.status', '!=', 'REFUNDED')
       .get();
     if (snap.empty) return;
     const nowMs = Date.now();
@@ -460,18 +475,58 @@ export class PaymentsService {
       .map((doc: any) => ({ id: String(doc.id), data: doc.data() as Record<string, any> }))
       .filter(({ data }) => isFinalizationRefundResumeDue(data, nowMs))
       .sort((a, b) => finalizationRefundExpiresAt(a.data) - finalizationRefundExpiresAt(b.data))
-      .slice(0, FINALIZATION_REFUND_RESUME_BATCH_LIMIT);
+      .slice(0, REFUND_RESUME_BATCH_LIMIT);
 
-    await runWithConcurrency(due, LATE_PAYMENT_CONCURRENCY, async ({ id }) => {
+    await runWithConcurrency(due, LATE_PAYMENT_CONCURRENCY, ({ id }) =>
+      this.resumeFinalizationRefund(id),
+    );
+  }
+
+  private async resumeFinalizationRefund(orderId: string): Promise<void> {
+    try {
+      const outcome = await this.finalization.resumeFinalizationRefund(orderId, {
+        autoRetryLimit: AUTO_REFUND_RETRY_LIMIT,
+      });
+      this.logger.warn(
+        `[LatePaymentScheduler] 멈춘 확정 환불 확인 orderId=${orderId} reason=${outcome.reason}`,
+      );
+    } catch (error) {
+      this.logLatePaymentError('확정 환불 보류', orderId, error);
+    }
+  }
+
+  /**
+   * 취소가 끝난 주문에서 멈췄거나 결과가 불명확한 본 결제 환불(payments.refundClaim)을 이어받는다.
+   * 환불이 끝나면 refundClaim이 null이 되어 조회되지 않는다. 단일 필드 조건이라 복합 인덱스가 필요 없다.
+   */
+  private async runResumeCancelledOrderRefunds() {
+    const snap = await this.firestore
+      .collection('payments')
+      .where('refundClaim.expiresAt', '<=', Date.now())
+      .get();
+    if (snap.empty) return;
+    const due = snap.docs
+      .map((doc: any) => doc.data() as Record<string, any>)
+      .filter((payment) => !payment['refundClaim']?.['autoRetryExhaustedAt'])
+      .sort((a, b) => a['refundClaim']['expiresAt'] - b['refundClaim']['expiresAt']);
+
+    // 취소 소유자가 끝낼 결제는 상한에 넣지 않아 뒤의 대상을 밀어내지 않는다.
+    let attempted = 0;
+    await runWithConcurrency(due, LATE_PAYMENT_CONCURRENCY, async (payment) => {
+      if (attempted >= REFUND_RESUME_BATCH_LIMIT) return;
+      const orderId = String(payment['orderId']);
       try {
-        const outcome = await this.finalization.resumeFinalizationRefund(id, {
+        const outcome = await this.finalization.resumeCancelledOrderRefund(orderId, {
           autoRetryLimit: AUTO_REFUND_RETRY_LIMIT,
         });
+        if (!outcome.attempted) return;
+        attempted += 1;
         this.logger.warn(
-          `[LatePaymentScheduler] 멈춘 확정 환불 확인 orderId=${id} reason=${outcome.reason}`,
+          `[LatePaymentScheduler] 멈춘 취소 주문 환불 확인 orderId=${orderId} reason=${outcome.reason}`,
         );
       } catch (error) {
-        this.logLatePaymentError('확정 환불 보류', id, error);
+        attempted += 1;
+        this.logLatePaymentError('취소 주문 환불 보류', orderId, error);
       }
     });
   }
