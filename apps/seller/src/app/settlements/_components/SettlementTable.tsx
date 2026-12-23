@@ -8,7 +8,7 @@ import { WorkCard } from '@/components/WorkCard';
 import { useIsWide } from '@/hooks/useIsWide';
 import type { Settlement } from '../_constants';
 import { STATUS_LABEL } from '../_constants';
-import { toDateStr, toKRW } from '../_lib';
+import { feeText, toDateStr, toKRW } from '../_lib';
 import { settlementStatusTone } from './status-badge';
 
 const orderHref = (s: Settlement) => `/orders/${encodeURIComponent(s.orderId)}`;
@@ -53,7 +53,7 @@ const COLUMNS: ReadonlyArray<DataColumn<Settlement>> = [
     label: '수수료',
     align: 'right',
     className: 'whitespace-nowrap text-muted-foreground',
-    cell: (s) => `−${toKRW(s.platformFee)}`,
+    cell: (s) => feeText(s.platformFee),
   },
   {
     key: 'net',
@@ -81,8 +81,11 @@ function SettlementCard({ settlement: s }: { settlement: Settlement }) {
         <span className="min-w-0 [overflow-wrap:anywhere]">{orderText(s)}</span>
         <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
       </span>
-      <span className="block text-sm break-keep text-muted-foreground tabular-nums">
-        {toDateStr(s.settledAt)} · 주문 {toKRW(s.totalAmount)} · 수수료 {toKRW(s.platformFee)}
+      {/* 이름과 금액이 줄 사이에서 갈라지지 않게 묶음째 다음 줄로 내린다. */}
+      <span className="mt-0.5 flex flex-wrap gap-x-3 text-sm text-muted-foreground tabular-nums">
+        <span className="whitespace-nowrap">{toDateStr(s.settledAt)}</span>
+        <span className="whitespace-nowrap">주문 {toKRW(s.totalAmount)}</span>
+        <span className="whitespace-nowrap">수수료 {toKRW(s.platformFee)}</span>
       </span>
     </Link>
   );

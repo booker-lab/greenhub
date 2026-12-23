@@ -9,7 +9,7 @@ import { useSession } from 'next-auth/react';
 import { type ReactNode, use, useEffect, useMemo, useRef, useState } from 'react';
 import { TodayRoundCard } from '@/app/_components/TodayRoundCard';
 import { type ConfirmColor, ConfirmModal } from '@/components/ConfirmModal';
-import { HINT, SUB_BUTTON } from '@/components/form-parts';
+import { FOOTER_SPACE, HINT, SUB_BUTTON } from '@/components/form-parts';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { RoundDeadlineStrip } from '@/components/RoundDeadlineStrip';
@@ -98,7 +98,7 @@ function SummaryStat({
   problem?: boolean;
 }) {
   return (
-    <div className="min-w-0">
+    <div className="grow basis-[28%]">
       <p className="m-0 text-xs text-muted-foreground">{label}</p>
       <p
         className={`m-0 text-[22px] leading-[1.4] font-extrabold tracking-[-0.03em] whitespace-nowrap tabular-nums ${problem ? 'text-(--color-danger)' : ''}`}
@@ -142,7 +142,8 @@ function RoundSummary({
           </span>
         </p>
       )}
-      <div className="mt-4 grid grid-cols-3 gap-3">
+      {/* 수가 커지면 겹치지 않고 다음 줄로 내려간다. */}
+      <div className="mt-4 flex flex-wrap gap-x-4 gap-y-3">
         <SummaryStat
           label="주문 배송지"
           value={`${round.counters.orderedDeliveryAddresses.toLocaleString()} / ${round.limits.maxDeliveryAddresses.toLocaleString()}`}
@@ -485,7 +486,7 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
 
   return (
     <>
-      <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-5">
+      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-5">
         <div className="flex min-w-0 flex-col gap-3">
           <RoundSalesModeNotice />
           {cancelProgress === 'STUCK' && (
@@ -548,7 +549,9 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
           {isPurchaseListRound(round) && <RoundPackageLabelsButton round={round} />}
         </div>
 
-        <div className="flex min-w-0 flex-col gap-3">
+        <div
+          className={`flex min-w-0 flex-col gap-3 ${isRoundEditable(round) ? FOOTER_SPACE : ''}`}
+        >
           <RoundEditor
             key={round.storeId}
             round={round}

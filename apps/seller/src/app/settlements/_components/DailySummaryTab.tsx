@@ -6,7 +6,7 @@ import { StatusChip } from '@/components/StatusChip';
 import { WorkCard } from '@/components/WorkCard';
 import type { SettlementStatus, Summary } from '../_constants';
 import { STATUS_LABEL } from '../_constants';
-import { toKRW } from '../_lib';
+import { feeText, toKRW } from '../_lib';
 import { settlementStatusTone } from './status-badge';
 
 interface DailySummaryTabProps {
@@ -49,7 +49,7 @@ export function DailySummaryTab({
       ) : summaryError ? (
         <ErrorState text={summaryError} />
       ) : (
-        <div className="grid items-start gap-3 lg:grid-cols-2 lg:gap-5">
+        <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2 lg:gap-5">
           <WorkCard title="정산 예정">
             {/* 받을 금액이 이 화면에서 가장 크다. */}
             <p
@@ -73,7 +73,7 @@ export function DailySummaryTab({
               rows={[
                 { label: '완료 건수', value: `${summary?.count ?? 0}건`, strong: true },
                 { label: '총 매출', value: toKRW(summary?.totalAmount ?? 0), strong: true },
-                { label: '플랫폼 수수료', value: `−${toKRW(summary?.totalPlatformFee ?? 0)}` },
+                { label: '플랫폼 수수료', value: feeText(summary?.totalPlatformFee ?? 0) },
               ]}
             />
           </WorkCard>

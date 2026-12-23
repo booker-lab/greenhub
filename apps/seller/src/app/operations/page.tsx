@@ -159,7 +159,7 @@ export default function OperationsPage() {
             />
           )}
           {visible.length > 0 && (
-            <div className="grid gap-3 lg:grid-cols-2 lg:gap-5">
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 lg:gap-5">
               {visible.map((issue) => (
                 <IssueRow
                   key={issue.id}

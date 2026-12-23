@@ -9,6 +9,7 @@ import {
 } from '@greenhub/ui/components/dialog';
 import type { ReactNode } from 'react';
 import { Button } from './Button';
+import { DIALOG } from './form-parts';
 
 interface ConfirmModalProps {
   opened: boolean;
@@ -64,7 +65,7 @@ export function ConfirmModal({
         if (!open) onClose();
       }}
     >
-      <DialogContent>
+      <DialogContent className={DIALOG}>
         <DialogHeader>
           <DialogTitle className="leading-[1.55] font-bold">{title}</DialogTitle>
         </DialogHeader>
@@ -90,7 +91,7 @@ export function ConfirmModal({
                 onClick={onConfirm}
                 disabled={loading || confirmDisabled}
                 variant={confirm.variant}
-                className={`h-11 flex-1 ${confirm.className ?? ''}`}
+                className={`h-11 flex-1 rounded-[14px] ${confirm.className ?? ''}`}
                 style={{ fontWeight: 'var(--fw-bold)' }}
               >
                 {loading ? '처리 중...' : confirmLabel}
@@ -99,7 +100,7 @@ export function ConfirmModal({
                 onClick={onClose}
                 disabled={loading}
                 variant="outline-gray"
-                className="h-11 flex-1"
+                className="h-11 flex-1 rounded-[14px]"
               >
                 {cancelLabel}
               </Button>

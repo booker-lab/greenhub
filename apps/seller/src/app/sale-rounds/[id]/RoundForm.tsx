@@ -6,13 +6,7 @@ import { Input } from '@greenhub/ui/components/input';
 import { Save } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import {
-  FIELD_INPUT,
-  FOOTER_SPACE,
-  FooterBar,
-  MAIN_BUTTON,
-  SUB_BUTTON,
-} from '@/components/form-parts';
+import { FIELD_INPUT, FooterBar, MAIN_BUTTON, SUB_BUTTON } from '@/components/form-parts';
 import { useMarketSummaries } from '@/hooks/useMarketPrices';
 import type {
   CreateSaleRoundInput,
@@ -503,6 +497,7 @@ export function RoundForm({
     );
   }
 
+  // 아래 고정 바만큼의 빈 자리(FOOTER_SPACE)는 화면이 둔다. 이 폼 아래에 다른 내용(회차 취소)이 올 수 있다.
   return (
     <form
       noValidate
@@ -510,7 +505,6 @@ export function RoundForm({
         event.preventDefault();
         void submit();
       }}
-      className={FOOTER_SPACE}
     >
       <div className="flex flex-col gap-3">
         {draftNotice === 'restored' && (
@@ -549,7 +543,7 @@ export function RoundForm({
 
         {/* 새 회차는 일정부터 정하고(PC는 두 줄), 만든 회차는 상세를 읽는 순서대로 품목이 먼저다. */}
         {isNew ? (
-          <div className="grid items-start gap-3 lg:grid-cols-2 lg:gap-5">
+          <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2 lg:gap-5">
             <div className="flex min-w-0 flex-col gap-3">{conditionSections}</div>
             <div className="flex min-w-0 flex-col gap-3">
               {productsSection}

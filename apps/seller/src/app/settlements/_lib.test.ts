@@ -4,11 +4,19 @@ import {
   appendSettlementPage,
   buildSettlementCsv,
   csvCell,
+  feeText,
   readSettlementPage,
   settlementListPath,
   toDateStr,
   toKSTISO,
 } from './_lib';
+
+describe('feeText (수수료 표시)', () => {
+  it('빼는 돈에만 빼기 기호를 붙인다', () => {
+    expect(feeText(3300)).toBe('−3,300원');
+    expect(feeText(0)).toBe('0원');
+  });
+});
 
 // 오전/오후 표기는 ICU 버전에 따라 달라질 수 있어 월·일과 시:분 숫자만 검증한다.
 // 포매터가 timeZone을 고정하므로 실행 환경 시간대와 무관하다.

@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useMemo, useState } from 'react';
-import { SUB_BUTTON } from '@/components/form-parts';
+import { FOOTER_SPACE, SUB_BUTTON } from '@/components/form-parts';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { ErrorState, LoadingState } from '@/components/StateViews';
@@ -63,7 +63,7 @@ export default function NewSaleRoundPage() {
             onRetry={retry}
           />
         ) : template ? (
-          <div className="flex flex-col gap-3">
+          <div className={`flex flex-col gap-3 ${FOOTER_SPACE}`}>
             <RoundSalesModeNotice />
             <Alert variant="secondary" role="alert">
               <AlertTitle>기본값을 채워 두었습니다</AlertTitle>

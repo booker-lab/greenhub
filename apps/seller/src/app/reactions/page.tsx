@@ -121,7 +121,7 @@ export default function ReactionsPage() {
                   {summary.count}개
                   {summary.hiddenCount > 0 ? ` (숨김 ${summary.hiddenCount}개 제외)` : ''}
                 </p>
-                <div className="grid items-start gap-3 lg:grid-cols-2 lg:gap-5">
+                <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2 lg:gap-5">
                   {reviews.map((review) => (
                     <ReviewCard
                       key={review.id}

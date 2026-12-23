@@ -150,7 +150,7 @@ export default function HubPickupPage() {
               <Button
                 onClick={() => router.push(`/hubs/${hubId}`)}
                 size="md"
-                className="mt-4 h-11"
+                className="mt-4 h-12 rounded-[14px]"
                 style={{ backgroundColor: 'var(--primary)' }}
               >
                 거점으로 돌아가기
@@ -168,7 +168,7 @@ export default function HubPickupPage() {
                 onClick={() => router.push(`/hubs/${hubId}`)}
                 size="md"
                 variant="light"
-                className="h-11"
+                className="h-12 rounded-[14px]"
               >
                 거점으로 돌아가기
               </Button>
@@ -197,7 +197,7 @@ export default function HubPickupPage() {
               </p>
 
               {/* 6자리 입력 */}
-              <div className="mb-8 flex flex-row flex-wrap items-center justify-start gap-2.5">
+              <div className="mb-8 flex flex-row flex-wrap items-center justify-center gap-2">
                 {digits.map((digit, i) => (
                   <input
                     // biome-ignore lint/suspicious/noArrayIndexKey: OTP 6자리 고정 박스 — reorder 없음
@@ -225,7 +225,7 @@ export default function HubPickupPage() {
                           ? 'var(--color-danger)'
                           : digit
                             ? 'var(--color-primary)'
-                            : 'var(--color-border)'
+                            : 'var(--input)'
                       }`,
                       backgroundColor:
                         step === 'error'
@@ -262,7 +262,7 @@ export default function HubPickupPage() {
                 onClick={handleConfirm}
                 disabled={!isFilled || loading}
                 size="lg"
-                className="w-full max-w-[320px]"
+                className="h-[54px] w-full max-w-[320px] rounded-[16px] text-[17px]"
                 // 꺼졌을 때는 부품의 꺼진 모양(회색 면)을 그대로 쓴다. 초록 면은 누를 수 있을 때만이다.
                 style={{
                   ...(!isFilled || loading ? {} : { backgroundColor: 'var(--primary)' }),

@@ -11,6 +11,9 @@ export function toKRW(n: number) {
   return `${n.toLocaleString('ko-KR')}원`;
 }
 
+/** 빼는 돈(수수료) 표시. 0원에는 빼기 기호를 붙이지 않는다. */
+export const feeText = (fee: number) => (fee === 0 ? toKRW(0) : `−${toKRW(fee)}`);
+
 // 브라우저 시간대와 무관하게 항상 KST(Asia/Seoul)로 표시한다.
 const SETTLED_AT_FORMAT_KST = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',

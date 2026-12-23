@@ -203,8 +203,7 @@ export default function EditHubPage() {
                   type="submit"
                   disabled={saving}
                   size="md"
-                  className="mt-2.5 h-11 w-full"
-                  style={{ backgroundColor: 'var(--primary)' }}
+                  className="mt-2.5 h-[54px] w-full rounded-[16px] text-[17px] font-extrabold"
                 >
                   {saving ? '저장 중...' : '변경 저장'}
                 </Button>

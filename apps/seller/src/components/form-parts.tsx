@@ -13,6 +13,11 @@ export const MAIN_BUTTON =
 export const CARD_BUTTON = 'h-[54px] w-full rounded-[16px] text-[17px] font-extrabold';
 /** 카드 안 보조 버튼. */
 export const SUB_BUTTON = 'h-12 rounded-[14px]';
+/** 확인 창(DialogContent). 오른쪽 위 닫기 버튼을 44px로 누르게 한다(어드민 확인 창과 같은 값). */
+export const DIALOG =
+  '[&_[data-slot=dialog-close]]:top-2 [&_[data-slot=dialog-close]]:right-1.5 [&_[data-slot=dialog-close]]:size-11';
+/** 체크박스 한 줄. 글자 위아래까지 44px를 누를 수 있게 하고 보이는 간격은 그대로 둔다. */
+export const CHECK_ROW = '-my-2 items-center [&_label]:py-3';
 /** 카드 안 안내 글자. */
 export const HINT = 'm-0 text-sm break-keep text-muted-foreground';
 /** 오류 한 줄. */

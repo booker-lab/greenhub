@@ -60,19 +60,22 @@ export default function VarietySelector({
   }));
 
   return (
-    <Select
-      aria-label="품종 선택"
-      placeholder="품종 선택 (선택사항)"
-      data={data}
-      value={value || null}
-      onValueChange={(v) => {
-        onChange(v ?? '');
-        onVarietyChange?.(varieties.find((vr) => vr.id === v) ?? null);
-      }}
-      clearable
-      size="md"
-      className={FIELD_INPUT}
-      maxDropdownHeight={240}
-    />
+    // 지우기 버튼(28px)은 보이는 크기를 두고 누르는 영역만 44px 이상으로 넓힌다.
+    <div className="[&_[data-slot=select-clear]]:relative [&_[data-slot=select-clear]]:after:absolute [&_[data-slot=select-clear]]:after:-inset-[9px]">
+      <Select
+        aria-label="품종 선택"
+        placeholder="품종 선택 (선택사항)"
+        data={data}
+        value={value || null}
+        onValueChange={(v) => {
+          onChange(v ?? '');
+          onVarietyChange?.(varieties.find((vr) => vr.id === v) ?? null);
+        }}
+        clearable
+        size="md"
+        className={FIELD_INPUT}
+        maxDropdownHeight={240}
+      />
+    </div>
   );
 }

@@ -227,7 +227,7 @@ export default function OptionStocksSettingsPage() {
             )}
 
             {stocks.length > 0 && (
-              <div className="grid items-start gap-3 lg:grid-cols-2 lg:gap-5">
+              <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2 lg:gap-5">
                 {stocks.map((stock) => (
                   <StockRow
                     key={stock.id}

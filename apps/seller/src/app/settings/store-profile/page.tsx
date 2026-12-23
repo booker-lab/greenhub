@@ -8,7 +8,7 @@ import { notFound } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useEffect, useId, useState } from 'react';
 import { notify } from '@/components/AppToaster';
-import { ERROR_TEXT, FIELD_INPUT, HINT, MAIN_BUTTON } from '@/components/form-parts';
+import { CHECK_ROW, ERROR_TEXT, FIELD_INPUT, HINT, MAIN_BUTTON } from '@/components/form-parts';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { LoadingState } from '@/components/StateViews';
@@ -179,6 +179,7 @@ export default function StoreProfileSettingsPage() {
               <WorkCard title="품질 보장">
                 <div className="mt-3 flex flex-col gap-4">
                   <Checkbox
+                    className={CHECK_ROW}
                     color="var(--brand)"
                     label="품질 보장을 보여 줘요 (보장 대상 상품에만 표시)"
                     checked={form.guaranteeEnabled}
@@ -208,6 +209,7 @@ export default function StoreProfileSettingsPage() {
             {demand && (
               <WorkCard>
                 <Checkbox
+                  className={CHECK_ROW}
                   color="var(--brand)"
                   label="남은 수량과 이번 회차 주문 수를 고객에게 보여 줘요"
                   checked={form.showDemandSignals}

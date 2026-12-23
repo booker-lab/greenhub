@@ -18,7 +18,13 @@ import { useId } from 'react';
 import { isFeatureOn } from '@/lib/features';
 import { Button, ButtonLabel } from '../../../components/Button';
 import { Field, FieldLabel } from '../../../components/Field';
-import { ERROR_TEXT, FIELD_INPUT, INNER_BOX, SUB_BUTTON } from '../../../components/form-parts';
+import {
+  CHECK_ROW,
+  ERROR_TEXT,
+  FIELD_INPUT,
+  INNER_BOX,
+  SUB_BUTTON,
+} from '../../../components/form-parts';
 import { FieldCard } from './FormPrimitives';
 import {
   nextOptionId,
@@ -30,9 +36,10 @@ import {
 // 상품 등록·수정 마지막 단계의 추가 정보. 기능 토글이 꺼진 칸은 그리지 않는다.
 // 상품정보제공고시 칸은 법정 표시라 토글과 상관없이 항상 그린다.
 const UNIT = 'text-sm text-muted-foreground';
-/** 고르는 칩. 누르는 높이를 44px로 잡고 고른 칩은 버튼과 같은 초록이다. */
-const CHIP = '[&>label]:h-11 [&>label]:rounded-[14px] [&>label]:px-4';
-const CHIP_COLOR = 'var(--brand)';
+/** 고르는 칩. 누르는 높이는 44px이고, 색은 이 화면의 다른 고르기 버튼(FormPrimitives choiceClass)과 같다. */
+const CHIP =
+  '[&>label]:h-11 [&>label]:rounded-[14px] [&>label]:border-input [&>label]:bg-transparent [&>label]:px-4 [&>label]:text-foreground [&>label[data-checked]]:border-transparent [&>label[data-checked]]:bg-(--tab-on) [&>label[data-checked]]:font-bold [&>label[data-checked]]:text-(--tab-on-text) [&>label[data-checked]_svg]:text-(--tab-on-text)';
+const CHIP_COLOR = 'var(--tab-on)';
 
 /** 라벨 → 입력칸. */
 function LabeledInput({ label, ...props }: { label: string } & React.ComponentProps<typeof Input>) {
@@ -301,7 +308,8 @@ export function ProductExtrasSection({
       {on.guarantee && (
         <FieldCard label="품질 보장">
           <Checkbox
-            color={CHIP_COLOR}
+            className={CHECK_ROW}
+            color="var(--brand)"
             label="가게의 품질 보장 대상 상품이에요"
             checked={extras.guaranteed}
             onCheckedChange={(guaranteed) => patch({ guaranteed })}

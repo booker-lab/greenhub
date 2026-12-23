@@ -138,7 +138,7 @@ export default function DeliverySettingsPage() {
       {/* 머리는 다른 화면과 같은 부품을 쓴다. 뒤로는 이전 화면이다. */}
       <PageHeader title="배송비 설정" onBack={() => router.back()} containerSize="lg" />
       <div className="mx-auto max-w-[1140px] px-3.5 pt-1 pb-6">
-        <div className="grid items-start gap-3 lg:grid-cols-2 lg:gap-5">
+        <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2 lg:gap-5">
           <FeeCard
             title="기본 배송비"
             step={500}

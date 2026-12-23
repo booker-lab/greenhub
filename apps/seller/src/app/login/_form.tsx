@@ -109,12 +109,16 @@ export function LoginForm({
                 required
                 className={FIELD_INPUT}
               />
-              <PasswordInput
-                placeholder="비밀번호"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
+              {/* 이메일 칸과 같은 모양으로 맞추고 눈 모양 버튼도 44px로 누르게 한다. */}
+              <div className="[&_button]:size-11 [&_button]:min-h-11 [&_button]:min-w-11">
+                <PasswordInput
+                  placeholder="비밀번호"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  boxClassName="h-12 min-h-12 rounded-[14px]"
+                />
+              </div>
               {error && (
                 <p role="alert" className={`${ERROR_TEXT} text-center`}>
                   {error}

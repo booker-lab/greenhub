@@ -146,7 +146,7 @@ export default function DailyCapsPage() {
           날짜를 탭하면 해당 날짜의 최대 배송 슬롯(총 수량)을 설정할 수 있습니다.
         </p>
 
-        <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-5">
+        <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-5">
           <WorkCard>
             <div className="mb-3 flex items-center justify-between gap-4">
               <Button
@@ -168,7 +168,7 @@ export default function DailyCapsPage() {
               </Button>
             </div>
 
-            <div className="mb-1 grid grid-cols-7">
+            <div className="-mx-2 mb-1 grid grid-cols-7">
               {['일', '월', '화', '수', '목', '금', '토'].map((d) => (
                 <p key={d} className="m-0 py-1 text-center text-xs font-bold text-muted-foreground">
                   {d}
@@ -181,7 +181,7 @@ export default function DailyCapsPage() {
             ) : (
               calendar.map((week, wi) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: 캘린더 주 인덱스 — 5~6주 고정, reorder 없음
-                <div key={wi} className="grid grid-cols-7">
+                <div key={wi} className="-mx-2 grid grid-cols-7">
                   {week.map((date, di) => {
                     // biome-ignore lint/suspicious/noArrayIndexKey: 캘린더 빈칸(요일 시프트) — 위치 고정 키
                     if (!date) return <div key={di} />;

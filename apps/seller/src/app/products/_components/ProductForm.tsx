@@ -53,7 +53,7 @@ export default function ProductForm(props: ProductFormProps) {
       <div
         className={`mx-auto max-w-[1140px] px-3.5 pt-1 break-keep [overflow-wrap:anywhere] ${FOOTER_SPACE}`}
       >
-        <div className="grid items-start gap-3 lg:grid-cols-2 lg:gap-5">
+        <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2 lg:gap-5">
           <div className="flex min-w-0 flex-col gap-3">
             <ProductBasicSection
               storeId={storeId}

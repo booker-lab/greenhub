@@ -453,7 +453,14 @@ export function SavedRoundSections({
                   </div>
                   <p className="m-0 text-sm break-keep text-muted-foreground tabular-nums">
                     한도 {number(item.saleLimitQuantity)}개 · 노출 순서 {number(item.displayOrder)}
-                    {basePrice !== undefined && ` · 상품 기준가 ${basePrice.toLocaleString()}원`}
+                    {basePrice !== undefined && (
+                      <>
+                        {' · '}
+                        <span className="whitespace-nowrap">
+                          상품 기준가 {basePrice.toLocaleString()}원
+                        </span>
+                      </>
+                    )}
                   </p>
                   {item.roundNote && (
                     <p className="m-0 mt-1 text-sm break-keep [overflow-wrap:anywhere]">

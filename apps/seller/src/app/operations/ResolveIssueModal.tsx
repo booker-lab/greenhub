@@ -10,7 +10,7 @@ import {
 import { Textarea } from '@greenhub/ui/components/textarea';
 import { useEffect, useState } from 'react';
 import { ISSUE_LABELS } from '@/app/orders/[id]/operation-issues';
-import { ERROR_TEXT, HINT, SUB_BUTTON } from '@/components/form-parts';
+import { DIALOG, ERROR_TEXT, HINT, SUB_BUTTON } from '@/components/form-parts';
 import { Button, LoadingButton } from '../../components/Button';
 import {
   isValidManualResolveMemo,
@@ -61,7 +61,7 @@ export function ResolveIssueModal({ issue, onClose, onConfirm }: ResolveIssueMod
         if (!open && !submitting) onClose();
       }}
     >
-      <DialogContent>
+      <DialogContent className={DIALOG}>
         <DialogHeader>
           <DialogTitle className="leading-[1.55] font-bold">해결로 닫기</DialogTitle>
         </DialogHeader>

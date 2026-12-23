@@ -15,7 +15,14 @@ import { CalendarDays, ChevronRight, Copy, Plus, RefreshCcw, TriangleAlert } fro
 import Link from 'next/link';
 import { type ReactNode, useId, useState } from 'react';
 import { type DataColumn, DataTable } from '@/components/DataTable';
-import { DATE_INPUT, FIELD_INPUT, HINT, InfoList, SUB_BUTTON } from '@/components/form-parts';
+import {
+  DATE_INPUT,
+  DIALOG,
+  FIELD_INPUT,
+  HINT,
+  InfoList,
+  SUB_BUTTON,
+} from '@/components/form-parts';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { EmptyState, ErrorState, LoadingState } from '@/components/StateViews';
@@ -521,9 +528,9 @@ export default function SaleRoundsPage() {
           if (!open) closeCopyModal();
         }}
       >
-        <DialogContent>
+        <DialogContent className={DIALOG}>
           <DialogHeader>
-            <DialogTitle>이전 회차 복사</DialogTitle>
+            <DialogTitle className="leading-[1.55] font-bold">이전 회차 복사</DialogTitle>
           </DialogHeader>
           <DialogBody>
             {copyForm && (

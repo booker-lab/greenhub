@@ -97,7 +97,7 @@ export default function PayoutAccountSettingsPage() {
         {!loaded ? (
           <LoadingState />
         ) : (
-          <div className="grid items-start gap-3 lg:grid-cols-2 lg:gap-5">
+          <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2 lg:gap-5">
             <WorkCard title="저장된 계좌">
               {loadError ? (
                 <p role="alert" className={`${ERROR_TEXT} mt-1`}>

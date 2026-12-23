@@ -9,7 +9,7 @@ import {
 } from '@greenhub/ui/components/dialog';
 import { Input } from '@greenhub/ui/components/input';
 import { useEffect, useId, useState } from 'react';
-import { FIELD_INPUT, HINT, SUB_BUTTON } from '@/components/form-parts';
+import { DIALOG, FIELD_INPUT, HINT, SUB_BUTTON } from '@/components/form-parts';
 import { Button } from '../../../components/Button';
 import { Field, FieldDescription, FieldLabel } from '../../../components/Field';
 import { isRoundCancelConfirmationValid } from './page.logic';
@@ -54,7 +54,7 @@ export function RoundCancelModal({
         if (!open) close();
       }}
     >
-      <DialogContent showCloseButton={!loading}>
+      <DialogContent className={DIALOG} showCloseButton={!loading}>
         <DialogHeader>
           <DialogTitle className="leading-[1.55] font-bold">
             {resume ? '회차 취소 다시 진행' : '회차 취소'}
