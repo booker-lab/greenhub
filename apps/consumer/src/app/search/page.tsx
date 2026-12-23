@@ -113,7 +113,7 @@ function SearchView({ urlQuery }: { urlQuery: string }) {
               data-slot="input"
               className={cn(
                 inputClassName,
-                'h-[52px] rounded-[4px] ps-12 text-base',
+                'h-[52px] rounded-[4px] bg-card ps-12 text-base',
                 query && 'pe-12',
               )}
             />

@@ -240,7 +240,7 @@ function AddressField({
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="h-[52px] rounded-[4px] text-base"
+        className="h-[52px] rounded-[4px] bg-card text-base"
       />
     </div>
   );

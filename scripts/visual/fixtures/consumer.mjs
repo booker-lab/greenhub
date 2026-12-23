@@ -2021,6 +2021,8 @@ export const screens = [
   },
   {
     id: 'order-cancel-processing',
+    // 처리 중에는 Esc·바깥 누름으로 닫지 않는다(ConfirmDialog가 막는다).
+    closeBlocked: '처리 중 닫기 막음',
     group: 'MY',
     title: '주문 상세 · 취소 처리 중',
     path: '/mypage/orders/order-round-accepted',

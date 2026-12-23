@@ -200,7 +200,7 @@ export function DeliveryInfoEdit({
             {({ id, describedBy }) => (
               <Input
                 id={id}
-                className="h-[52px] text-base"
+                className="h-[52px] bg-card text-base"
                 placeholder={MANUAL_ADDRESS_PLACEHOLDER}
                 value={form.address}
                 maxLength={ADDRESS_MAX_LENGTH}
@@ -215,7 +215,7 @@ export function DeliveryInfoEdit({
             {({ id, describedBy }) => (
               <Input
                 id={id}
-                className="h-[52px] text-base"
+                className="h-[52px] bg-card text-base"
                 placeholder="동·호수"
                 value={form.addressDetail}
                 maxLength={ADDRESS_DETAIL_MAX_LENGTH}
@@ -229,7 +229,7 @@ export function DeliveryInfoEdit({
             {({ id, describedBy }) => (
               <Input
                 id={id}
-                className="h-[52px] text-base"
+                className="h-[52px] bg-card text-base"
                 inputMode="numeric"
                 value={form.zipCode}
                 aria-invalid={errors.zipCode ? true : undefined}
@@ -246,7 +246,7 @@ export function DeliveryInfoEdit({
             {({ id, describedBy }) => (
               <Input
                 id={id}
-                className="h-[52px] text-base"
+                className="h-[52px] bg-card text-base"
                 type="tel"
                 placeholder="010-1234-5678"
                 value={form.deliveryPhone}
@@ -265,7 +265,7 @@ export function DeliveryInfoEdit({
             {({ id, describedBy }) => (
               <Textarea
                 id={id}
-                className="text-base"
+                className="bg-card text-base"
                 value={form.requestNote}
                 maxLength={ORDER_REQUEST_NOTE_MAX_LENGTH}
                 autosize
