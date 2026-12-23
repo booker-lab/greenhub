@@ -311,6 +311,13 @@ legacy 비택배 주문은 취소 시 daily cap을 반환하고, `schemaVersion:
 - 기록과 알림: 넘기는 순간에는 사람이 닫은 기록도 한 번 다시 열어 알린다. `autoRetryExhaustedAt`이 있으면 기록을 건드리지 않아 그 뒤 닫은 기록은 다시 열리지 않는다. 넘기기 전에 닫은 기록은 다음 실패가 다시 연다.
 - 넘긴 뒤: `expiresAt`을 비워 조회에서 뺀다. 운영 조치 `RETRY_REFUND`는 같은 키와 첫 사유로 이어 가고, 실패해도 기한을 비운 채로 둔다. 주문 문서가 없거나 모르는 소유자의 표시는 이 조치로도 닫히지 않는다.
 - 배포 중 주의: 예전 서버는 환불 표시를 통째로 다시 써서 `autoRetryCount`와 `autoRetryExhaustedAt`을 지울 수 있다. 그러면 새 서버가 횟수를 처음부터 다시 세거나 넘긴 환불을 한 번 더 이어받는다. 키는 유지되고 요청 전에 PortOne을 먼저 읽는다.
+- 주문을 확인할 수 없을 때 `unneededPaidAt`이 있는 청구의 처리는 호출자마다 다르다.
+
+| 주문 | 웹훅 재전송 | `RETRY_REFUND` | 10분 작업 |
+|---|---|---|---|
+| 문서 없음 | 환불 | 환불하지 않음(`CHARGE_REFUND_NOT_ELIGIBLE`) | 환불하지 않고 넘김 |
+| 문서는 있고 `status` 없음 | 다른 확인을 통과하면 환불 | 다른 확인을 통과하면 환불 | 환불하지 않고 넘김 |
+
 - 직접 증거: `order-charge-late-refund.spec.ts`.
 
 ### 멈춘 취소 알림
@@ -405,6 +412,8 @@ REDELIVERY_FEE
 본 주문 취소 시 paid 재배송비도 별도 refund 경로로 환불할 수 있다. 본 결제와 재배송비 결제를 같은 payment record라고 가정하지 않는다.
 
 재배송비 환불도 본 결제와 같이 `orderCharges.refundClaim`의 `providerKey`와 처음 보낸 사유(`reason`)를 함께 고정한다. `UNKNOWN` 재시도와 만료된 claim 인수는 이번 요청의 사유가 아니라 저장된 사유를 같은 키로 보내고, 완료 뒤 `refundReason`에도 PortOne에 보낸 그 사유가 남는다. 사유가 저장되지 않은 예전 claim은 이번 요청의 사유를 저장하고 이후 그 사유로 고정한다(처음 보낸 사유를 알 수 없어 그 첫 재요청은 본문이 다를 수 있다). 직접 증거: `order-charge-refund-provider-idempotency.spec.ts` I13~I15.
+
+`refundClaim`이 있는데 `token`을 읽을 수 없으면 이미 요청했을 수 있어 어느 호출도 새 키로 환불하지 않는다. 취소는 미완료, 웹훅 재전송은 `503`, `RETRY_REFUND`는 `CHARGE_REFUND_CLAIM_UNREADABLE`로 끝나고 운영 기록은 열린 채로 남는다. 새 환불은 `refundClaim`이 없을 때만 시작한다.
 
 만료된 `CLAIMED`나 `UNKNOWN`을 이어받은 시도는 실행하는 동안 표시를 5분 기한의 `CLAIMED`로 둔다. 응답이 늦는 사이 웹훅·`RETRY_REFUND`·배송 후 환불·취소가 끼어들면 요청하지 않고 처리 중으로 답한다. 표시가 있던 환불은 요청 전에 항상 PortOne을 먼저 읽는다. 실패하거나 결과가 불명확해지면 `UNKNOWN`이 되어 기한을 기다리지 않고 바로 다시 할 수 있다. 실행 중에 서버가 멈추면 기한이 지난 뒤에 이어받는다.
 

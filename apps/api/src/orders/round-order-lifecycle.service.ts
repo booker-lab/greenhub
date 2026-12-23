@@ -19,6 +19,7 @@ import {
   type RefundNoticeKind,
   refundNoticeIdempotencyKey,
 } from '../notifications/refund-notice-reasons';
+import { FINALIZATION_REFUND_OWNER } from '../payments/_lib/refund-ownership';
 import { PaymentsService } from '../payments/payments.service';
 import { isSettlementCancellationFinished } from '../settlements/_lib/settlement-cancellation';
 import { SettlementsService } from '../settlements/settlements.service';
@@ -31,7 +32,7 @@ import {
   type OrderStatus,
   type UpdateStatusDto,
 } from './dto/update-status.dto';
-import { hasUnrefundedPaymentInTransaction } from './_lib/unrefunded-payment';
+import { findUnrefundedPaymentInTransaction } from './_lib/unrefunded-payment';
 import { OrderCapacityService } from './order-capacity.service';
 import { DriverOrderScopeService } from './driver-order-scope.service';
 import {
@@ -360,6 +361,7 @@ export class RoundOrderLifecycleService {
           await this.assertRoundCancellationClaimInTransaction(tx, order, input.cancellationClaim);
         }
         if (order['status'] === 'CANCELLED') {
+          if (paymentIsPaid) this.markCancelledOrderRefunding(tx, orderRef, order);
           return {
             done: order['cancellation']?.['status'] === 'COMPLETED' && !paymentIsPaid,
             needsRefund: paymentIsPaid,
@@ -414,7 +416,7 @@ export class RoundOrderLifecycleService {
         const order = orderSnap.data() as OrderRecord;
         // 완료 판단과 같은 트랜잭션에서 본다. 어느 상태에서 이어 왔든 환불할 본 결제나 재배송비가
         // 남아 있으면 완료하지 않고 환불 단계로 돌아간다.
-        const refundRemains = await hasUnrefundedPaymentInTransaction(
+        const refundRemains = await findUnrefundedPaymentInTransaction(
           this.firestore,
           tx,
           input.orderId,
@@ -423,8 +425,10 @@ export class RoundOrderLifecycleService {
           await this.assertRoundCancellationClaimInTransaction(tx, order, input.cancellationClaim);
         }
         if (order['status'] === 'CANCELLED') {
-          // 이미 CANCELLED인 주문의 취소 표시는 환불 때문에 되돌리지 않는다(recordCancellationState 참고).
-          if (refundRemains) return { completed: false, needsRefund: true };
+          if (refundRemains) {
+            if (refundRemains === 'payment') this.markCancelledOrderRefunding(tx, orderRef, order);
+            return { completed: false, needsRefund: true };
+          }
           if (order['cancellation']?.['status'] !== 'COMPLETED') {
             tx.update(orderRef, {
               cancellation: {
@@ -548,9 +552,10 @@ export class RoundOrderLifecycleService {
       if (input.cancellationClaim) {
         await this.assertRoundCancellationClaimInTransaction(tx, order, input.cancellationClaim);
       }
-      // 이미 CANCELLED인 주문에는 환불·로컬 확정 표시를 남기지 않는다. 환불되지 않은 결제가 남았어도 10분 작업이
-      // 결제·청구의 환불 표시로 이어받고(진행 중 표시가 있으면 본 결제는 제외된다), 화면에 버튼이 없어 실패
-      // 표시로 되돌리면 이어 갈 사람이 없다. 정산이 남았을 때의 실패만 다음 시도가 정리하도록 남긴다.
+      // 이미 CANCELLED인 주문은 화면에 버튼이 없어, 여기서 실패 표시로 되돌리면 이어 갈 사람이 없다. 남은 환불은
+      // 표시 없이도 맡는 곳이 있다. 재배송비와 끝난 취소의 본 결제는 10분 작업이 이어받고, 취소가 끝나지 않은
+      // 주문의 본 결제는 환불 전에 남긴 REFUNDING을 멈춘 취소 알림이 찾는다(markCancelledOrderRefunding).
+      // 정산이 남았을 때의 실패만 다음 시도가 정리하도록 남긴다.
       if (
         order['status'] === 'CANCELLED' &&
         (!options.settlementFailed || (await this.isSettlementFinished(tx, input.orderId)))
@@ -562,6 +567,28 @@ export class RoundOrderLifecycleService {
         cancellation: { status, reason: input.reason, updatedAt: this.toIso(now) },
         updatedAt: now,
       });
+    });
+  }
+
+  /**
+   * 이미 CANCELLED지만 취소가 끝나지 않은 주문에 본 결제가 남아 있으면 환불하기 전에 REFUNDING을 남긴다.
+   * 본 결제 자동 작업은 진행 중인 취소를 제외하므로(isAutomaticRefundTarget), 환불 전에 멈추면 멈춘 취소
+   * 알림만 찾을 수 있다. 끝났거나 표시가 없는 취소, 확정 환불이 소유한 취소는 그 자동 작업이 맡으므로 바꾸지
+   * 않는다. 이미 REFUNDING이면 다시 쓰지 않아 같은 시도에 알림이 또 생기지 않는다.
+   */
+  private markCancelledOrderRefunding(tx: any, orderRef: unknown, order: OrderRecord) {
+    const cancellation = order['cancellation'] as OrderRecord | undefined;
+    if (
+      !isOrderCancellationInProgress(order) ||
+      cancellation?.['status'] === 'REFUNDING' ||
+      cancellation?.['owner'] === FINALIZATION_REFUND_OWNER
+    ) {
+      return;
+    }
+    const now = this.firestore.Timestamp.now();
+    tx.update(orderRef, {
+      cancellation: { ...cancellation, status: 'REFUNDING', updatedAt: this.toIso(now) },
+      updatedAt: now,
     });
   }
 

@@ -307,6 +307,14 @@ export class OperationsService {
             '환불해야 하는 재배송비인지(취소된 주문 또는 필요 없어진 결제) 확인되지 않아 환불하지 않았습니다. 주문과 결제사 결제를 확인하세요.',
         };
       }
+      if (result === 'claim_unreadable') {
+        return {
+          resolved: false,
+          failureCode: 'CHARGE_REFUND_CLAIM_UNREADABLE',
+          failureReason:
+            '이 재배송비에 남은 환불 표시를 읽을 수 없어 환불하지 않았습니다. 이미 요청했을 수 있으니 결제사 결제를 확인하고 기술 담당자에게 알리세요.',
+        };
+      }
     } else {
       await this.payments.processRefundByOrderId(String(issue.orderId), REFUND_RETRY_REASON);
     }

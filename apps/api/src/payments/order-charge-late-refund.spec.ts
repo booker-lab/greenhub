@@ -152,6 +152,29 @@ async function crashBeforeClaim(world: World) {
   expect(refundCharge).toHaveBeenCalledTimes(1);
 }
 
+function seedIssue(world: World) {
+  world.occ.seed('operationIssues/issue-1', {
+    id: 'issue-1',
+    storeId: 'store-1',
+    orderId: 'order-1',
+    paymentId: null,
+    chargeId: 'charge-1',
+    type: 'AUTO_REFUND_FAILED',
+    status: 'OPEN',
+    actions: [],
+  });
+  return 'issue-1';
+}
+
+/** 판매자 앱의 환불 재시도 버튼이 부르는 실제 경로. */
+function retryByOperator(world: World, issueId: string) {
+  return new OperationsService(
+    world.occ.firestore as never,
+    world.payments,
+    {} as never,
+  ).executeAction({ issueId, actorId: 'admin-1', actionType: 'RETRY_REFUND' });
+}
+
 beforeEach(() => {
   offset = 0;
   const realNow = Date.now.bind(Date);
@@ -365,28 +388,7 @@ describe('10분 작업의 재배송비 환불 이어받기', () => {
     const DELIVERED = { ...RESUMED_WITH_OTHER, status: 'DELIVERED' };
     const rivals: Record<string, (world: World) => Promise<unknown>> = {
       웹훅: (world) => world.webhook(),
-      RETRY_REFUND: (world) => {
-        world.occ.seed('operationIssues/issue-1', {
-          id: 'issue-1',
-          storeId: 'store-1',
-          orderId: 'order-1',
-          paymentId: null,
-          chargeId: 'charge-1',
-          type: 'AUTO_REFUND_FAILED',
-          status: 'OPEN',
-          actions: [],
-        });
-        const operations = new OperationsService(
-          world.occ.firestore as never,
-          world.payments,
-          {} as never,
-        );
-        return operations.executeAction({
-          issueId: 'issue-1',
-          actorId: 'admin-1',
-          actionType: 'RETRY_REFUND',
-        });
-      },
+      RETRY_REFUND: (world) => retryByOperator(world, seedIssue(world)),
       '배송 후 환불': (world) => {
         world.occ.seed('payments/order-1', { id: 'order-1', orderId: 'order-1', status: 'PAID' });
         jest.spyOn(world.payments, 'processRefundByOrderId').mockImplementation(async () => {
@@ -696,6 +698,75 @@ describe('10분 작업의 재배송비 환불 이어받기', () => {
 
       expect(world.charge()).toMatchObject({ status: 'REFUNDED' });
     });
+  });
+
+  describe('읽을 수 없는 환불 표시', () => {
+    const broken: Array<[string, unknown]> = [
+      ['token이 빔', claim({ token: '' })],
+      ['token이 문자열이 아님', claim({ token: 7 })],
+      ['표시가 객체가 아님', 'broken'],
+    ];
+    const expectUntouched = (world: World, refundClaim: unknown) => {
+      expect(world.portone.refund).not.toHaveBeenCalled();
+      expect(world.charge()).toMatchObject({ status: 'PAID', refundClaim });
+    };
+
+    it.each(broken)('%s: RETRY_REFUND는 새 키로 요청하지 않고 이유를 남기며 기록을 열어 둔다', async (_name, refundClaim) => {
+      const world = makeWorld(CANCELLED, { refundClaim });
+
+      await expect(retryByOperator(world, seedIssue(world))).rejects.toThrow('환불 표시를 읽을 수 없어');
+
+      expectUntouched(world, refundClaim);
+      expect(world.occ.getData('operationIssues/issue-1')).toMatchObject({
+        status: 'OPEN',
+        actions: [
+          expect.objectContaining({
+            status: 'FAILED',
+            failureCode: 'CHARGE_REFUND_CLAIM_UNREADABLE',
+          }),
+        ],
+      });
+    });
+
+    it.each(broken)('%s: 취소는 미완료로 보고, 웹훅 재전송은 503이다', async (_name, refundClaim) => {
+      const world = makeWorld(CANCELLED, { refundClaim });
+
+      await expect(world.charges.refundByOrderId('order-1', '취소')).resolves.toEqual({
+        unsettledCount: 1,
+      });
+      await expect(world.webhook()).rejects.toMatchObject({ status: 503 });
+
+      expectUntouched(world, refundClaim);
+    });
+
+    it('다른 소유자의 표시면 RETRY_REFUND가 기록을 해결로 닫지 않는다', async () => {
+      const refundClaim = claim({ owner: 'future-owner' });
+      const world = makeWorld(CANCELLED, { refundClaim });
+
+      await expect(retryByOperator(world, seedIssue(world))).rejects.toThrow('아직 끝나지 않았습니다');
+
+      expectUntouched(world, refundClaim);
+      expect(world.occ.getData('operationIssues/issue-1')).toMatchObject({ status: 'OPEN' });
+    });
+  });
+
+  it('청구 문서의 내부 id가 다른 청구를 가리켜도 운영 기록은 실제 문서를 가리키고 재시도로 닫히지 않는다', async () => {
+    const world = makeWorld(CANCELLED, { id: 'charge-2', refundClaim: claim() });
+    world.seedCharge('charge-2', 'order-1', { status: 'REFUNDED', refundedAt: new Date(0) });
+
+    await world.run();
+    const [issue, ...rest] = world.issues();
+    expect(rest).toHaveLength(0);
+    expect(issue).toMatchObject({
+      chargeId: 'charge-1',
+      idempotencyKey: 'auto-charge-refund-failed:order-1:charge-1',
+      latestSnapshot: { failureStage: 'charge_mismatch' },
+    });
+
+    await expect(retryByOperator(world, issue['id'])).rejects.toThrow('환불해야 하는 재배송비인지');
+    expect(world.issues()[0]).toMatchObject({ status: 'OPEN' });
+    expect(world.charge()).toMatchObject({ status: 'PAID' });
+    expect(world.portone.refund).not.toHaveBeenCalled();
   });
 
   describe('여러 건', () => {

@@ -145,6 +145,8 @@ type ChargeRefundClaimOutcome =
   // 다른 시도가 아직 만료되지 않은 CLAIMED claim을 쥐고 있고 환불은 끝나지 않았다.
   | { outcome: 'claim_in_flight' }
   | { outcome: 'doc_missing' }
+  // 환불 표시가 있는데 읽을 수 없다. 이미 요청했을 수 있어 새 키로 환불하지 않는다.
+  | { outcome: 'claim_unreadable' }
   // 운영자 재시도에만 돌려준다.
   | { outcome: 'not_refundable' }
   // 아래는 주기 작업에만 돌려준다.
@@ -160,6 +162,7 @@ type ChargeRefundClaimOutcome =
 /**
  * 환불 시도 결과.
  * - claim_in_flight: 다른 시도가 claim을 쥔 채 환불을 끝내지 않았다.
+ * - claim_unreadable: 환불 표시를 읽을 수 없어 환불하지 않았다. 아무것도 쓰지 않았고 청구는 PAID로 남는다.
  * - auto_retry_stopped: 주기 작업이 더 이어받지 않는다. 운영 기록으로 사람에게 넘겼다.
  * - not_automatic_target: 주기 작업이 환불할 재배송비가 아니다. 아무것도 쓰지 않았다.
  * - not_refundable: 운영자가 다시 시도했지만 환불해야 하는 재배송비인지 확인되지 않았다. 아무것도 쓰지 않았다.
@@ -167,6 +170,7 @@ type ChargeRefundClaimOutcome =
 export type ChargeRefundRunResult =
   | 'handled'
   | 'claim_in_flight'
+  | 'claim_unreadable'
   | 'auto_retry_stopped'
   | 'not_automatic_target'
   | 'not_refundable';
@@ -756,10 +760,10 @@ export class OrderChargePaymentService {
     const { refundReason, ...response } = result;
     if (refundReason) {
       const refund = await this.refundCharge(chargeRef, { reason: refundReason });
-      if (refund === 'claim_in_flight') {
-        // 다른 시도가 claim을 잡은 뒤 환불 POST나 UNKNOWN 기록 전에 멈췄을 수 있다.
-        // 200으로 끝내지 않고 재시도 가능한 응답을 준다. claim이 만료되면 PortOne 재전송이나 10분 작업이
-        // 이어받아 환불을 끝낸다.
+      if (refund === 'claim_in_flight' || refund === 'claim_unreadable') {
+        // 다른 시도가 claim을 잡은 뒤 환불 POST나 UNKNOWN 기록 전에 멈췄거나, 환불 표시를 읽을 수 없다.
+        // 끝난 환불로 답하지 않고 재시도 가능한 응답을 준다. 멈춘 claim은 만료되면 PortOne 재전송이나 10분
+        // 작업이 이어받아 끝낸다.
         throw new ServiceUnavailableException(
           '재배송비 환불이 아직 끝나지 않았습니다. 잠시 후 다시 시도해 주세요.',
         );
@@ -839,7 +843,8 @@ export class OrderChargePaymentService {
         const now = this.firestore.Timestamp.now();
         // Immutable payload for the external side effect.
         const payload: ChargeRefundPayload = {
-          chargeId: String(charge['id'] ?? chargeRef.id ?? chargeRef.path ?? ''),
+          // 운영 기록과 재시도가 가리킬 대상이라 문서 안의 id가 아니라 실제 문서 ID를 쓴다.
+          chargeId: String(chargeRef.id),
           orderId: String(charge['orderId'] ?? ''),
           storeId: String(charge['storeId'] ?? ''),
           portonePaymentId: charge['portonePaymentId'],
@@ -888,6 +893,7 @@ export class OrderChargePaymentService {
           }
           reason = request.reason;
         }
+        if (!marker && charge['refundClaim'] != null) return { outcome: 'claim_unreadable' };
         if (!marker) {
           // Fresh charge refund operation: fix the stable provider
           // idempotency identity now (charge namespace, disjoint from
@@ -951,6 +957,7 @@ export class OrderChargePaymentService {
     );
     if (
       claimResult.outcome === 'claim_in_flight' ||
+      claimResult.outcome === 'claim_unreadable' ||
       claimResult.outcome === 'auto_retry_stopped' ||
       claimResult.outcome === 'not_automatic_target' ||
       claimResult.outcome === 'not_refundable'
