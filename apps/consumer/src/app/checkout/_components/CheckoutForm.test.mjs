@@ -335,3 +335,12 @@ test('회차 결제 필수 고지는 회차 도착 시각으로 배송 약속을
     /roundDeliveryEndAt=\{schedule\?\.round\.schedule\.deliveryEndAt \?\? null\}/,
   );
 });
+
+test('주문·결제를 처리하는 동안에는 뒤로 버튼을 누를 수 없다', async () => {
+  const frameSource = await readFile(
+    new URL('../../../components/PurchaseFrame.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(formSource, /<PurchaseFrame [^>]*backDisabled=\{isLoading\}/);
+  assert.match(frameSource, /onClick=\{goBack\}\s+disabled=\{backDisabled\}/);
+});

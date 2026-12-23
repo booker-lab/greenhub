@@ -344,7 +344,7 @@ export default function CheckoutForm({
   const arrivalLabel = closedNotice ? null : (benchmark?.arrivalLabel ?? roundArrival);
 
   return (
-    <PurchaseFrame title="결제" wide={isRoundCheckout}>
+    <PurchaseFrame title="결제" wide={isRoundCheckout} backDisabled={isLoading}>
       {notice}
       {/* 읽는 순서는 휴대폰·PC 모두 주문 정보 → 입력 → 결제 버튼이다. PC는 주문 정보와 결제 버튼만 오른쪽 단에 놓는다. */}
       <div className={cn(PURCHASE_COLUMNS, 'pt-1 pc:grid-rows-[auto_1fr] pc:pt-0')}>

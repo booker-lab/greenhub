@@ -34,12 +34,15 @@ export default function PurchaseFrame({
   title,
   action,
   wide = true,
+  backDisabled = false,
   children,
 }: {
   title: string;
   /** 제목 줄 오른쪽 동작(전체 삭제 등) */
   action?: ReactNode;
   wide?: boolean;
+  /** 주문·결제를 처리하는 동안 뒤로 버튼으로 화면을 벗어나지 않게 막는다. */
+  backDisabled?: boolean;
   children: ReactNode;
 }) {
   const router = useRouter();
@@ -60,8 +63,9 @@ export default function PurchaseFrame({
           <button
             type="button"
             onClick={goBack}
+            disabled={backDisabled}
             aria-label="뒤로"
-            className="flex size-11 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-foreground pc:hidden"
+            className="flex size-11 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-foreground disabled:cursor-not-allowed disabled:opacity-40 pc:hidden"
           >
             <ChevronLeft size={24} strokeWidth={1.9} aria-hidden />
           </button>
