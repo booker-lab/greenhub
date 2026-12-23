@@ -138,7 +138,7 @@ export function AdminConfirmDialog({
                   if (!disabled) onConfirm();
                 }}
                 disabled={disabled}
-                className="h-10 rounded-[8px] bg-primary px-4 text-[15px] text-white hover:bg-ui-primary-hover focus-visible:outline-ui-ink disabled:text-ui-gray-7 max-sm:w-full"
+                className="h-10 rounded-[8px] bg-primary px-4 text-[15px] text-primary-foreground hover:bg-ui-primary-hover focus-visible:outline-ui-ink disabled:text-ui-gray-7 max-sm:w-full"
               >
                 {loading ? '처리 중…' : confirmLabel}
               </Button>

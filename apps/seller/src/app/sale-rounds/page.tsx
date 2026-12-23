@@ -48,7 +48,7 @@ const STATUS_META: Record<
 // Tailwind와 @greenhub/ui로 그린다. Text = p(16px·줄 높이 1.55·여백 0), Paper = 흰 바탕·모서리 16(그림자는 ② D2로 걷음),
 // Group = 가로 flex(줄바꿈, 가운데 정렬), Stack = 세로 flex(늘임), 간격 xs 10·sm 12·md 16px.
 const TEXT = 'm-0 p-0 text-base font-normal';
-const PAPER = 'block rounded-[16px] bg-card';
+const PAPER = 'block rounded-card bg-card';
 // ② 행 단위 행동(회차 열기·이전 회차 복사)은 초록 면 대신 검정 밑줄 글자 버튼이고 누르는 높이는 44px다
 // (design-direction §5, 2026-11-19 화면 검수 1장 Q2-A). 초록은 화면의 주요 버튼(새 회차) 하나에만 남긴다.
 const ROW_ACTION =
@@ -391,7 +391,7 @@ export default function SaleRoundsPage() {
         }
       />
 
-      <div className="mx-auto max-w-[720px] px-4 py-4">
+      <div className="mx-auto max-w-[720px] px-3.5 py-4">
         <div className={`${COLUMN} gap-3`}>
           <RoundSalesModeNotice />
           {copySuccess && (

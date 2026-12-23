@@ -31,7 +31,7 @@ const onlyDigits = (value: string) => value.replace(/[^0-9]/g, '');
 // Stack·Group(gap xs·아래 맞춤)·Text(sm = 15px·줄 높이 1.45)·TextInput(라벨)과 같은 값.
 const TEXT = 'm-0 p-0 text-base';
 const TEXT_SM = 'm-0 p-0 text-sm';
-const PAPER = 'block rounded-[16px] bg-card p-4';
+const PAPER = 'block rounded-card bg-card p-4';
 const ROW = 'flex flex-row flex-nowrap items-end justify-start gap-2.5';
 
 /** Mantine TextInput(label)과 같은 흐름: 라벨 → 입력칸. */
@@ -221,7 +221,7 @@ export default function OptionStocksSettingsPage() {
   return (
     <PageShell>
       <PageHeader title="옵션 재고 (화분)" backHref="/settings" />
-      <div className="mx-auto max-w-[720px] px-4 py-4 break-keep [overflow-wrap:anywhere]">
+      <div className="mx-auto max-w-[720px] px-3.5 py-4 break-keep [overflow-wrap:anywhere]">
         {!loaded ? (
           <LoadingState />
         ) : (

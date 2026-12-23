@@ -26,7 +26,7 @@ const TABS: Array<{ value: Tab; label: string; feature: Parameters<typeof isFeat
 // ① 외형 유지(UI 교체 P4): Mantine Container size sm(최대 720px, 좌우 16px)·Stack(gap sm = 12px)·
 // Paper(radius lg = 16px, p md; 그림자는 ② D2로 걷음)·Group·Text(p, 여백 0; size sm = 15px·1.45, 기본 16px·1.55)와 같은 값.
 const TEXT = 'm-0 p-0';
-const PAPER = 'block rounded-[16px] bg-card p-4';
+const PAPER = 'block rounded-card bg-card p-4';
 
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
@@ -98,7 +98,7 @@ export default function ReactionsPage() {
   return (
     <PageShell>
       <PageHeader title="고객 반응" />
-      <div className="mx-auto max-w-[720px] px-4 py-4 break-keep [overflow-wrap:anywhere]">
+      <div className="mx-auto max-w-[720px] px-3.5 py-4 break-keep [overflow-wrap:anywhere]">
         <div className="flex flex-col gap-3">
           {tabs.length > 1 && (
             <SegmentedTabs<Tab>

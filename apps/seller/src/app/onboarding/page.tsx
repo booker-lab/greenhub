@@ -243,7 +243,9 @@ export default function OnboardingPage() {
         />
       )}
       <div
-        className={isEdit ? 'mx-auto max-w-[540px] px-4 pt-4 pb-8' : 'mx-auto max-w-[540px] px-4'}
+        className={
+          isEdit ? 'mx-auto max-w-[540px] px-3.5 pt-4 pb-8' : 'mx-auto max-w-[540px] px-3.5'
+        }
       >
         {!isEdit && (
           <div className="mb-8 flex flex-col items-center justify-start gap-2.5">
@@ -262,7 +264,7 @@ export default function OnboardingPage() {
           </div>
         )}
 
-        <div className="block rounded-[16px] bg-card p-5">
+        <div className="block rounded-card bg-card p-5">
           <form onSubmit={handleSubmit}>
             <div className="flex flex-col items-stretch justify-start gap-4">
               {/* 로고 업로드 */}

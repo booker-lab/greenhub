@@ -6,8 +6,8 @@ import { PageShell } from '@/components/PageShell';
 import { useStoreSalesMode } from '@/hooks/useStoreSalesMode';
 import { Button } from '../../../components/Button';
 import { ProductBasicSection } from './ProductBasicSection';
-import type { ProductFormProps } from './productForm.types';
 import { ProductPricingSection } from './ProductPricingSection';
+import type { ProductFormProps } from './productForm.types';
 import TouchSelector from './TouchSelector';
 import { useProductForm } from './useProductForm';
 
@@ -56,7 +56,7 @@ export default function ProductForm(props: ProductFormProps) {
         }
       />
 
-      <div className="mx-auto max-w-[720px] px-4 pt-4 pb-24 break-keep [overflow-wrap:anywhere]">
+      <div className="mx-auto max-w-[720px] px-3.5 pt-4 pb-24 break-keep [overflow-wrap:anywhere]">
         <div className="flex flex-col gap-3">
           <ProductBasicSection
             storeId={storeId}

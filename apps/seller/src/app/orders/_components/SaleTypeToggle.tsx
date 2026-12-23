@@ -21,7 +21,7 @@ export function SaleTypeToggle({ value, onChange }: Props) {
   return (
     // ② 디자인 방향(D3): 칩·검색 띠는 틀과 같은 --frame이고 띠 사이 선을 긋지 않는다.
     <div style={{ backgroundColor: 'var(--frame)' }}>
-      <div className="mx-auto max-w-[720px] px-4 py-2.5">
+      <div className="mx-auto max-w-[720px] px-3.5 py-2.5">
         <div className="flex flex-row flex-wrap items-center justify-start gap-0">
           {OPTIONS.map((opt) => {
             const active = value === opt.key;

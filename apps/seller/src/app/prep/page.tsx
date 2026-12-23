@@ -26,7 +26,7 @@ import { Button } from '../../components/Button';
 const TEXT = 'm-0 p-0 text-base font-normal';
 const UNSTYLED_BUTTON =
   'cursor-pointer appearance-none border-0 bg-transparent p-0 text-start text-base text-inherit no-underline [-webkit-tap-highlight-color:transparent] [touch-action:manipulation]';
-const PAPER = 'block rounded-[16px] bg-card p-4';
+const PAPER = 'block rounded-card bg-card p-4';
 
 function PrepRow({ line, index, accent }: { line: PrepLine; index: number; accent?: boolean }) {
   return (
@@ -203,7 +203,7 @@ export default function PrepPage() {
         }
       />
 
-      <div className="mx-auto max-w-[720px] px-4 py-4">
+      <div className="mx-auto max-w-[720px] px-3.5 py-4">
         {!!storeId && productsView === 'READ_FAILED' && !isConnecting && (
           <Alert variant="destructive" role="alert" className="mb-4">
             <AlertTitle>상품 정보를 불러오지 못했습니다</AlertTitle>

@@ -22,7 +22,7 @@ interface DeliveryConfig {
 
 // ① 외형 유지(UI 교체 P2b): Mantine Text(p, 여백 0)·Paper(안쪽 20; 그림자는 ② D2로 걷음) 값.
 const TEXT = 'm-0 p-0 text-base';
-const PAPER = 'block rounded-[16px] bg-card p-5';
+const PAPER = 'block rounded-card bg-card p-5';
 
 const DEFAULTS: DeliveryConfig = {
   directFee: 3000,
@@ -108,7 +108,7 @@ export default function DeliverySettingsPage() {
     <PageShell>
       {/* 머리는 다른 화면과 같은 부품을 쓴다. 뒤로는 이전 화면이다. */}
       <PageHeader title="배송비 설정" onBack={() => router.back()} containerSize="xs" />
-      <div className="mx-auto max-w-[540px] px-4 pt-4 pb-8">
+      <div className="mx-auto max-w-[540px] px-3.5 pt-4 pb-8">
         <div className="flex flex-col gap-4">
           {/* 배송 방법별 기본 배송비 */}
           <div className={PAPER}>

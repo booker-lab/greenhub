@@ -68,7 +68,7 @@ export function ReviewCard({
   const noteId = `review-${review.id}-note`;
   return (
     <div
-      className="block rounded-[16px] bg-card p-4"
+      className="block rounded-card bg-card p-4"
       // ② 숨긴 후기는 그림자 없이 틀 색(--frame) 면으로 구분한다(D2·D3).
       style={review.hidden ? { background: 'var(--frame)' } : undefined}
     >

@@ -63,8 +63,8 @@ export default function NewHubPage() {
     <PageShell>
       {/* 머리는 다른 화면과 같은 부품을 쓴다. 뒤로는 이전 화면이다. */}
       <PageHeader title="거점 등록" onBack={() => router.back()} containerSize="xs" />
-      <div className="mx-auto max-w-[540px] px-4 pt-4 pb-8">
-        <div className="block rounded-[16px] bg-card p-5">
+      <div className="mx-auto max-w-[540px] px-3.5 pt-4 pb-8">
+        <div className="block rounded-card bg-card p-5">
           <form onSubmit={handleSubmit}>
             <div className="flex flex-col items-stretch justify-start gap-4">
               <Field>

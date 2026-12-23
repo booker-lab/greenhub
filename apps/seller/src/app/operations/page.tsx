@@ -61,7 +61,7 @@ function IssueRow({
   const resolution = issue.resolution;
   return (
     <div
-      className="block rounded-[16px] bg-card p-4"
+      className="block rounded-card bg-card p-4"
       // ② 문제 상자는 빨강 1px 테두리 대신 빨강 연한 면(design-direction §3.1·§3.2).
       style={
         open && issue.severity === 'critical'
@@ -156,7 +156,7 @@ export default function OperationsPage() {
           </LoadingButton>
         }
       />
-      <div className="mx-auto max-w-[720px] px-4 py-4">
+      <div className="mx-auto max-w-[720px] px-3.5 py-4">
         <div className="flex flex-col gap-4">
           <p
             className={`${TEXT} break-keep`}

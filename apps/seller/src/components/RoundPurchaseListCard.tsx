@@ -32,7 +32,7 @@ export function RoundPurchaseListCard({
   const hasEstimate = estimate.lines.some((line) => line.unitCost !== null);
 
   return (
-    <div className="block rounded-[16px] bg-card p-4">
+    <div className="block rounded-card bg-card p-4">
       <p className={TEXT} style={{ fontSize: 'var(--font-size-md)', fontWeight: 'var(--fw-bold)' }}>
         {title}
       </p>

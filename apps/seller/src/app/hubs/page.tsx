@@ -111,7 +111,7 @@ export default function HubsPage() {
         }
       />
 
-      <div className="mx-auto max-w-[720px] px-4 py-4">
+      <div className="mx-auto max-w-[720px] px-3.5 py-4">
         {error && (
           <p
             className={TEXT}
@@ -163,7 +163,7 @@ export default function HubsPage() {
         ) : (
           <div className="flex flex-col items-stretch justify-start gap-3">
             {hubs.map((hub) => (
-              <div key={hub.id} className="block rounded-[16px] bg-card p-4">
+              <div key={hub.id} className="block rounded-card bg-card p-4">
                 <div className="flex flex-col items-stretch justify-start">
                   <Link
                     href={`/hubs/${hub.id}`}

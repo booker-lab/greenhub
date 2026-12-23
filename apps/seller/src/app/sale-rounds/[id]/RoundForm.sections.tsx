@@ -14,9 +14,9 @@ import { Switch } from '@greenhub/ui/components/switch';
 import { Copy, Link2, PackagePlus, Trash2 } from 'lucide-react';
 import { type ReactNode, useId } from 'react';
 import { checkRoundPrice, MARKET_PRICE_SOURCE, roundPriceCheckText } from '@/lib/market-price';
-import { textLength } from '../../../lib/textLength';
 import { Button } from '../../../components/Button';
 import { Field, FieldLabel } from '../../../components/Field';
+import { textLength } from '../../../lib/textLength';
 
 export type NumericValue = number | string;
 
@@ -80,7 +80,7 @@ export function FormSection({
   children: ReactNode;
 }) {
   return (
-    <div className="block rounded-[16px] bg-card p-4">
+    <div className="block rounded-card bg-card p-4">
       <div className={`${COLUMN} gap-4`}>
         <div>
           <h4 className="m-0 text-[18px] leading-[1.45] font-extrabold">{title}</h4>

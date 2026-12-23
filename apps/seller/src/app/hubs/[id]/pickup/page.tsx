@@ -115,7 +115,7 @@ export default function HubPickupPage() {
     <PageShell>
       <PageHeader title="픽업 코드 확인" onBack={() => router.back()} />
 
-      <div className="mx-auto max-w-[720px] px-4 py-10">
+      <div className="mx-auto max-w-[720px] px-3.5 py-10">
         <div className={CENTER_STACK}>
           {step === 'success' ? (
             <div className={`${CENTER_STACK} py-10`}>

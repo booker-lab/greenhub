@@ -20,7 +20,7 @@ export function RoundFilterSelect({ rounds, value, onChange }: Props) {
   const options = useMemo(() => buildRoundFilterOptions(rounds, value), [rounds, value]);
   return (
     <div style={{ backgroundColor: 'var(--frame)' }}>
-      <div className="mx-auto max-w-[720px] px-4 py-2.5">
+      <div className="mx-auto max-w-[720px] px-3.5 py-2.5">
         <NativeSelect
           aria-label="회차 선택"
           data={options}

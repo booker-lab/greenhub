@@ -46,7 +46,7 @@ export function PeriodTab({
   const [searched, setSearched] = useState(false);
   return (
     <div className="flex flex-col items-stretch justify-start gap-4">
-      <div className="block rounded-[16px] bg-card p-5">
+      <div className="block rounded-card bg-card p-5">
         <p
           className={`${TEXT} mb-4`}
           style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}

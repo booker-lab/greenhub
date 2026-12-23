@@ -33,7 +33,7 @@ import { holdReleaseMessage, resolveOrderDetailActions } from './order-actions';
 const TEXT = 'm-0 p-0 text-base font-normal';
 const UNSTYLED_BUTTON =
   'cursor-pointer appearance-none border-0 bg-transparent p-0 text-start text-base text-inherit no-underline [-webkit-tap-highlight-color:transparent] [touch-action:manipulation]';
-const CONTAINER = 'mx-auto max-w-[720px] px-4';
+const CONTAINER = 'mx-auto max-w-[720px] px-3.5';
 
 function DetailStatusBox({ children }: { children: ReactNode }) {
   return (

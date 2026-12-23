@@ -53,8 +53,8 @@ import {
 const TEXT = 'm-0 p-0 text-base';
 const UNSTYLED_BUTTON =
   'cursor-pointer appearance-none border-0 bg-transparent p-0 text-start text-base text-inherit no-underline [-webkit-tap-highlight-color:transparent] [touch-action:manipulation]';
-const CONTAINER = 'mx-auto max-w-[720px] px-4';
-const PAPER = 'block rounded-[16px] bg-card';
+const CONTAINER = 'mx-auto max-w-[720px] px-3.5';
+const PAPER = 'block rounded-card bg-card';
 // ② 디자인 방향(D2·§3.2): 카드는 그림자 없이 틀(--frame) 위 흰 면, 선택 칩은 초록 면 대신 검정 테두리·굵기.
 // 칩 띠(검색·날짜·보조 필터)는 틀과 같은 --frame이고 띠 사이 선을 긋지 않는다(D3).
 function chipStyle(selected: boolean, idleBackground: string) {

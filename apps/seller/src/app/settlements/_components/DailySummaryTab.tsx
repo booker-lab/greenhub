@@ -34,7 +34,7 @@ export function DailySummaryTab({
   const ZERO = 'var(--color-text-secondary)';
   const valueColor = (n: number | undefined) => (n ? undefined : ZERO);
   return (
-    <div className="block rounded-[16px] bg-card p-5">
+    <div className="block rounded-card bg-card p-5">
       <div className={`${ROW} mb-4`}>
         <p
           className={TEXT}

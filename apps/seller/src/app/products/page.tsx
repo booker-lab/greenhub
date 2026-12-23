@@ -87,7 +87,7 @@ export default function ProductsPage() {
       />
 
       {/* 상품 목록 — error/empty/filter-empty 분리. 첫 조회 실패는 empty로 collapse하지 않는다. */}
-      <div className="mx-auto max-w-[720px] p-4">
+      <div className="mx-auto max-w-[720px] px-3.5 py-4">
         <div className="flex flex-col gap-3">
           {!storeId && sessionStatus === 'loading' && <LoadingState />}
 
@@ -236,7 +236,7 @@ function ProductCard({ product, storeId }: { product: Product; storeId: string |
   }
 
   return (
-    <div className="block rounded-[16px] bg-card p-4">
+    <div className="block rounded-card bg-card p-4">
       <div className="flex flex-row flex-wrap items-start justify-start gap-3">
         {/* 이미지 */}
         <div

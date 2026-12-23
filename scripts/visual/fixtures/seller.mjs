@@ -1561,6 +1561,49 @@ export const screens = [
     title: '주문 목록 · 회차 주문만',
     path: '/orders?round=round-open',
   },
+  // 화면 전면 개편 R5 — 회차 단계마다 달라지는 첫 화면(오늘)과 주문 빈 목록·오류·불러오는 중.
+  ...[
+    ['scheduled', '주문 시작 전'],
+    ['open', '주문받는 중'],
+    ['auction', '마감 뒤 경매 전'],
+    ['prepare', '경매 뒤 포장·준비'],
+    ['ready', '기사 수거 대기'],
+    ['delivering', '배송 중'],
+    ['finished', '배송 끝남'],
+    ['no-round', '회차 없음'],
+    ['setup', '가게 준비 덜 됨'],
+    ['order-error', '주문 조회 오류'],
+  ].map(([stage, title]) => ({
+    id: `today-${stage}`,
+    group: '판매자 · 오늘',
+    title: `오늘 · ${title}`,
+    path: '/',
+    scenario: `today-${stage}`,
+    firestore: true,
+    ...(stage === 'order-error' ? { expectedErrors: ['status of 500'] } : {}),
+  })),
+  {
+    id: 'orders-empty',
+    group: '판매자 · 주문 목록',
+    title: '주문 목록 · 주문 없음',
+    path: '/orders',
+    scenario: 'today-no-round',
+  },
+  {
+    id: 'orders-error',
+    group: '판매자 · 주문 목록',
+    title: '주문 목록 · 조회 오류',
+    path: '/orders',
+    scenario: 'today-order-error',
+    expectedErrors: ['status of 500'],
+  },
+  {
+    id: 'orders-loading',
+    group: '판매자 · 주문 목록',
+    title: '주문 목록 · 불러오는 중',
+    path: '/orders',
+    scenario: 'orders-slow',
+  },
   {
     id: 'orders-group',
     group: '판매자 · 주문 목록',
@@ -1596,6 +1639,27 @@ export const screens = [
     title: '회차 상세 · 진행 중',
     path: '/sale-rounds/round-open',
     firestore: true,
+  },
+  // 결제 완료 주문을 한꺼번에 준비 시작: 확인 창과 확인 뒤 보내는 요청(건마다 PATCH)을 남긴다.
+  {
+    id: 'modal-round-bulk-prepare',
+    group: '판매자 · 모달',
+    title: '회차 상세 · 모두 준비 시작 확인',
+    path: '/sale-rounds/round-open',
+    firestore: true,
+    steps: [{ clickSelector: 'button:has-text("모두 준비 시작")' }],
+    viewport: true,
+  },
+  {
+    id: 'round-bulk-prepare-submit',
+    group: '판매자',
+    title: '회차 상세 · 모두 준비 시작 실행',
+    path: '/sale-rounds/round-open',
+    firestore: true,
+    steps: [
+      { clickSelector: 'button:has-text("모두 준비 시작")' },
+      { clickSelector: '[role="dialog"] button:has-text("건 준비 시작")' },
+    ],
   },
   {
     id: 'sale-round-scheduled',
@@ -1719,6 +1783,7 @@ export const screens = [
     click: '주문별 상세',
     steps: [{ click: '더 보기' }],
   },
+  { id: 'more', group: '판매자', title: '더보기', path: '/more' },
   { id: 'settings', group: '판매자', title: '설정', path: '/settings' },
   {
     id: 'settings-delivery',
@@ -2495,8 +2560,143 @@ export const screens = [
   },
 ];
 
+// ── 오늘 화면의 회차 단계(화면 전면 개편 R5) ──
+// 회차 하나를 기준 시각에 맞춰 단계마다 다르게 둔다. 상품별 4·5·2개, 배송지 6곳으로 주문과 회차 집계가 맞는다.
+const STAGE_ORDERS = [
+  ['김그린', '경기도 이천시 중리천로 115', [['빅립', 30000, 2]]],
+  ['박화분', '경기도 이천시 증포동 새봄마을 3단지', [['만천홍', 25000, 3]]],
+  ['이난초', '경기도 이천시 부발읍 경충대로 2091', [['v3', 45000, 1]]],
+  [
+    '최하늘',
+    '경기도 이천시 마장면 서이천로 77',
+    [
+      ['빅립', 30000, 1],
+      ['만천홍', 25000, 1],
+    ],
+  ],
+  [
+    '정마루',
+    '경기도 이천시 창전동 402',
+    [
+      ['빅립', 30000, 1],
+      ['v3', 45000, 1],
+    ],
+  ],
+  ['한새벽', '경기도 이천시 갈산동 12', [['만천홍', 25000, 1]]],
+];
+const FINAL_STATUSES = ['DELIVERED', 'CANCELLED', 'REVIEWED', 'PICKED_UP'];
+const STAGE_HOLD = {
+  heldAt: hoursFromNow(-1),
+  reasonCode: 'CUSTOMER_UNREACHABLE',
+  reasonMessage: '받는 분 연락이 닿지 않아요',
+  customerResponsible: false,
+  redeliveryFee: 0,
+  nextContactAt: null,
+  nextDeliveryAt: null,
+  resolvedAt: null,
+};
+function stageRoutes(round, statuses) {
+  const orders = statuses.map((status, i) => {
+    const [buyerName, address, items] = STAGE_ORDERS[i];
+    return roundOrder(`order-stage-${i + 1}`, `20261001-00010${i + 1}`, status, items, {
+      roundId: round.id,
+      buyerName,
+      deliveryAddress: { address, addressDetail: '', zipCode: '17379' },
+      requestedDeliveryDate: round.schedule.deliveryEndAt.slice(0, 10),
+      ...(status === 'DELIVERY_HELD' ? { deliveryHold: STAGE_HOLD } : {}),
+    });
+  });
+  const detail = round && {
+    ...round,
+    items: roundItems({ ...round, status: orders.length > 0 ? 'OPEN' : 'DRAFT' }).map((item) => ({
+      ...item,
+      reservedQuantity: 0,
+    })),
+  };
+  return [
+    ['GET', /^\/stores\/[^/]+\/sale-rounds$/, () => ({ body: { items: round ? [round] : [] } })],
+    [
+      'GET',
+      /^\/stores\/[^/]+\/sale-rounds\/([^/]+)$/,
+      ({ params: [id] }) =>
+        detail?.id === id
+          ? { body: detail }
+          : { status: 404, body: { message: '회차 없음' } },
+    ],
+    [
+      'GET',
+      /^\/stores\/[^/]+\/orders$/,
+      ({ url }) => {
+        const final = orders.filter((order) => FINAL_STATUSES.includes(order.status));
+        if (url.searchParams.get('scope') === 'archive')
+          return { body: { orders: final, hasMore: false, nextCursor: null } };
+        const all = url.searchParams.has('roundId');
+        return { body: all ? orders : orders.filter((order) => !final.includes(order)) };
+      },
+    ],
+    ['GET', /^\/stores\/[^/]+\/operation-issues$/, () => ({ body: { items: [] } })],
+  ];
+}
+/** 주문 시작·마감·경매·배송 시작·배송 끝까지 남은 시간(시간 단위)으로 회차 하나를 만든다. */
+function stageRound(status, [openAt, closeAt, auctionAt, startAt, endAt], ordered, held = 0) {
+  const day = new Date(Date.parse(hoursFromNow(endAt)) + 9 * 3600_000);
+  return saleRound(
+    'round-today',
+    `${day.getUTCMonth() + 1}월 ${day.getUTCDate()}일 배송 회차`,
+    status,
+    {
+      orderOpenAt: hoursFromNow(openAt),
+      orderCloseAt: hoursFromNow(closeAt),
+      auctionAt: hoursFromNow(auctionAt),
+      deliveryStartAt: hoursFromNow(startAt),
+      deliveryEndAt: hoursFromNow(endAt),
+    },
+    ordered
+      ? { orderedDeliveryAddresses: 6, orderedItemQuantity: 11, heldOrderCount: held }
+      : { heldOrderCount: held },
+  );
+}
+const ALL_ACCEPTED = Array(6).fill('ACCEPTED');
+
 /** 화면별 상황(shots.mjs가 화면을 열 때 /__scenario로 고른다). 그 경로를 기본 경로 앞에 끼운다. */
 export const scenarioRoutes = {
+  'today-scheduled': stageRoutes(stageRound('SCHEDULED', [23, 109, 116, 133, 142], false), []),
+  'today-open': stageRoutes(stageRound('OPEN', [-49, 13, 20, 37, 46], true), ALL_ACCEPTED),
+  'today-auction': stageRoutes(stageRound('CLOSED', [-97, -11, 20, 37, 46], true), ALL_ACCEPTED),
+  'today-prepare': stageRoutes(stageRound('CLOSED', [-97, -11, -4, 13, 22], true), [
+    ...Array(3).fill('ACCEPTED'),
+    ...Array(3).fill('PREPARING'),
+  ]),
+  'today-ready': stageRoutes(
+    stageRound('CLOSED', [-97, -11, -4, 13, 22], true),
+    Array(6).fill('PREPARING'),
+  ),
+  'today-delivering': stageRoutes(stageRound('CLOSED', [-120, -35, -28, -11, 1], true, 1), [
+    'PREPARING',
+    'DELIVERING',
+    'DELIVERING',
+    'DELIVERING',
+    'DELIVERY_HELD',
+    'DELIVERED',
+  ]),
+  'today-finished': stageRoutes(
+    stageRound('CLOSED', [-120, -35, -28, -11, -2], true),
+    Array(6).fill('DELIVERED'),
+  ),
+  'today-no-round': stageRoutes(null, []),
+  'today-setup': [
+    ...stageRoutes(null, []),
+    ['GET', /^\/stores\/[^/]+\/payout-account$/, () => ({ body: { account: null } })],
+  ],
+  'today-order-error': [
+    [
+      'GET',
+      /^\/stores\/[^/]+\/orders$/,
+      () => ({ status: 500, body: { message: '주문을 불러오지 못했습니다.' } }),
+    ],
+    ...stageRoutes(stageRound('CLOSED', [-97, -11, -4, 13, 22], true), ALL_ACCEPTED),
+  ],
+  'orders-slow': [['GET', /^\/stores\/[^/]+\/orders$/, () => ({ body: [], delay: 8000 })]],
   // 불러오는 중 버튼: 쓰기 요청은 60초 뒤에야 답한다(찍고 페이지를 닫으면 취소된다). 요청 본문은 mock-api.log에 남는다.
   'slow-writes': ['POST', 'PATCH', 'PUT', 'DELETE'].map((method) => [
     method,

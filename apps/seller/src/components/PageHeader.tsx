@@ -7,8 +7,7 @@ import type { ReactNode } from 'react';
 import { Button, ButtonLink } from './Button';
 import { canGoBackInApp } from './inAppNavigation';
 
-// ① 외형 유지(UI 교체 P4): Mantine Container 폭(xs 540·sm 720·md 960·lg 1140, 좌우 16px),
-// Group(가운데 정렬·gap sm 12px), Title order 3(22px·800·1.4), ActionIcon(28px, subtle gray = ghost)과 같은 값.
+// 본문과 같은 폭·좌우 여백(14px)으로 제목을 맞춘다. 제목은 26px·800(ui-redesign-plan.md §5.2).
 const CONTAINER_WIDTH = {
   xs: 'max-w-[540px]',
   sm: 'max-w-[720px]',
@@ -65,12 +64,12 @@ export function PageHeader({
     <header
       style={{
         backgroundColor: 'var(--frame)',
-        padding: '16px',
+        padding: '12px 0',
         ...(sticky ? { position: 'sticky', top: 0, zIndex: 10 } : {}),
       }}
     >
-      <div className={`mx-auto px-4 ${CONTAINER_WIDTH[containerSize]}`}>
-        <div className="flex flex-row flex-nowrap items-center justify-between gap-4">
+      <div className={`mx-auto px-3.5 ${CONTAINER_WIDTH[containerSize]}`}>
+        <div className="flex min-h-11 flex-row flex-nowrap items-center justify-between gap-4">
           <div className="flex min-w-0 flex-row flex-nowrap items-center justify-start gap-3">
             {handleBack && (
               <Button
@@ -84,9 +83,9 @@ export function PageHeader({
               </Button>
             )}
             {/* 좁은 폭에서는 제목을 낱말 단위로만 줄바꿈한다(띄어쓰기 없는 긴 이름은 넘치지 않게 끊는다). */}
-            <h3 className="m-0 min-w-0 text-[22px] leading-[1.4] font-extrabold break-keep [overflow-wrap:anywhere]">
+            <h1 className="m-0 min-w-0 text-[26px] leading-[1.25] font-extrabold tracking-[-0.03em] break-keep [overflow-wrap:anywhere]">
               {title}
-            </h3>
+            </h1>
             {showHome && (
               <ButtonLink
                 variant="ghost"

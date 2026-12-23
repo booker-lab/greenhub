@@ -80,7 +80,7 @@ export default function ImageUpload({ storeId, images, onChange, onError }: Imag
   }
 
   return (
-    <div className="block rounded-[16px] bg-card p-4">
+    <div className="block rounded-card bg-card p-4">
       <p
         className={`${TEXT} mb-2.5`}
         style={{

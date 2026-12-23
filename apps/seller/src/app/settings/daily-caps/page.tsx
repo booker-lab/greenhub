@@ -13,7 +13,7 @@ import { currentMonthKST } from './_lib';
 
 // ① 외형 유지(UI 교체 P2b): Mantine Text(p, 여백 0)·Paper(그림자는 ② D2로 걷음)·UnstyledButton·SimpleGrid(7칸, 간격 16) 값.
 const TEXT = 'm-0 p-0 text-base';
-const PAPER = 'block rounded-[16px] bg-card';
+const PAPER = 'block rounded-card bg-card';
 const UNSTYLED_BUTTON =
   'cursor-pointer appearance-none border-0 bg-transparent p-0 text-start text-base text-inherit no-underline [-webkit-tap-highlight-color:transparent] [touch-action:manipulation]';
 // 날짜 칸이 열 폭을 다 써서 누르는 폭이 44px 이상이 되게 칸 사이 틈을 두지 않는다.
@@ -158,7 +158,7 @@ export default function DailyCapsPage() {
     <PageShell>
       {/* 머리는 다른 화면과 같은 부품을 쓴다. 뒤로는 이전 화면이다. */}
       <PageHeader title="배송 슬롯 설정" onBack={() => router.back()} containerSize="xs" />
-      <div className="mx-auto max-w-[540px] px-4 pt-4 pb-8">
+      <div className="mx-auto max-w-[540px] px-3.5 pt-4 pb-8">
         <p
           className={`${TEXT} mb-4 break-keep`}
           style={{

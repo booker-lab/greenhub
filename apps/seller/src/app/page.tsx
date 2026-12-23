@@ -84,7 +84,7 @@ export default function Home() {
       />
 
       {/* ① 외형 유지(UI 교체 P4): Mantine Container size sm(최대 720px, 좌우 16px)·py md, Stack gap md. */}
-      <div className="mx-auto max-w-[720px] px-4 py-4">
+      <div className="mx-auto max-w-[720px] px-3.5 py-4">
         <div className="flex flex-col items-stretch justify-start gap-4">
           <StartChecklistCard checklist={startChecklist} />
           <TodayTasksCard

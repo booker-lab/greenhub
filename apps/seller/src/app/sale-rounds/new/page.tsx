@@ -47,7 +47,7 @@ export default function NewSaleRoundPage() {
   return (
     <PageShell>
       <PageHeader title="새 회차 만들기" onBack={() => router.push('/sale-rounds')} />
-      <div className="mx-auto max-w-[720px] px-4 py-4">
+      <div className="mx-auto max-w-[720px] px-3.5 py-4">
         {!storeId || loading ? (
           <LoadingState />
         ) : error ? (
