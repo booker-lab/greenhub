@@ -3,15 +3,19 @@
 import { type OrderStatus, POST_DELIVERY_REFUNDABLE_STATUSES } from '@greenhub/shared';
 import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
 import { StatusDot, type StatusDotTone } from '@greenhub/ui/components/status-dot';
-import { ChevronLeft } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { type ReactNode, use, useEffect, useId, useState } from 'react';
-import { Button, ButtonLabel, ButtonLink } from '@/components/Button';
+import { PhotoPending } from '@/components/ArchPhoto';
+import { Button, ButtonLink } from '@/components/Button';
 import OrderDetailExtras from '@/components/benchmark/OrderDetailExtras';
 import { ConfirmDialog, type ConfirmDialogState } from '@/components/ConfirmDialog';
 import { LoadingButton } from '@/components/LoadingButton';
+import PageFrame, { SECTION_TITLE, TITLE_STYLE, TWO_COLUMNS } from '@/components/PageFrame';
+import PaymentMethodPicker from '@/components/PaymentMethodPicker';
+import ResilientImage from '@/components/ResilientImage';
+import SiteHeader from '@/components/SiteHeader';
 import { useCart } from '@/hooks/useCart';
 import {
   isDeliveryWatchStatus,
@@ -59,7 +63,11 @@ import {
   redeliveryPaymentFailureMessage,
   redeliveryPaymentUnexpectedFailure,
 } from '@/lib/order-redelivery-message';
-import { ORDER_STATUS_LABELS as STATUS_LABELS, orderTimelineStepLabel } from '@/lib/order-status';
+import {
+  ORDER_STATUS_LABELS as STATUS_LABELS,
+  orderStatusTitle,
+  orderTimelineStepLabel,
+} from '@/lib/order-status';
 import {
   copyOrderNumber,
   kakaoChannelChatUrl,
@@ -106,8 +114,10 @@ import {
   readCommandConfirmation,
   readOrderBenchmarkExtras,
   readOrderDetail,
+  readOrderPhotoUrl,
   readRedeliveryPaymentResponse,
 } from './_detail';
+import { MyPageBackButton } from '../../_back-button';
 import { currentMyPageLoginUrl } from '../../_login';
 
 const API_URL = getApiBaseUrl();
@@ -146,88 +156,7 @@ function getTimelineSteps(order: OrderDetailView): OrderStatus[] {
   return ['ACCEPTED', 'PREPARING', 'DELIVERING', 'DELIVERED'];
 }
 
-// ① 외형 유지(UI 교체 P5): Mantine Alert(light·radius lg)와 같은 접근성 구조. role=alert, 제목이 있으면
-// 제목으로 이름을 붙이고(aria-labelledby), 본문은 aria-describedby로 잇는다.
-// Mantine SegmentedControl(fullWidth·size sm·withItemsBorders·theme 기본 반경 16px) 계산값과 DOM.
-// 바깥 div role=radiogroup, 항목마다 숨긴 input type=radio(name 공유, id = name-value) + label(htmlFor).
-// 바탕 gray-1·안쪽 여백 4px, 글자 15px·600·좌우 10px·한 줄 높이 44px(눌리는 영역, Mantine 값은 줄 높이 1.55·위아래 3px),
-// 기본 gray-7, 고른 항목 검정,
-// 고른 항목 아래 흰 면 + shadow-xs(모서리 16 - 4 = 12px), 항목 사이 1px gray-3 구분선(첫 항목·고른 항목 앞뒤는 없음).
-// 비활성이면 글자 gray-5·not-allowed. Mantine은 흰 면(FloatingIndicator)을 JS로 고른 항목 위치에 옮기지만,
-// 정지 상태의 위치·크기는 고른 항목(label)과 같으므로 그 항목 안의 면으로 그린다.
-// 주의: 소비자 globals.css는 Mantine SegmentedControl.css를 불러오지 않아 교체 전 화면은 이 값이 아니라
-// 스타일 없는 모양(브라우저 기본 라디오)이었다.
-function SegmentedChoice<T extends string>({
-  value,
-  onChange,
-  data,
-  disabled,
-  className,
-  'aria-label': ariaLabel,
-}: {
-  value: T;
-  onChange: (value: T) => void;
-  data: { value: T; label: string }[];
-  disabled?: boolean;
-  className?: string;
-  'aria-label': string;
-}) {
-  const name = useId();
-  const activeIndex = data.findIndex((item) => item.value === value);
-  return (
-    <div
-      role="radiogroup"
-      aria-label={ariaLabel}
-      data-disabled={disabled || undefined}
-      className={`relative flex flex-row overflow-hidden rounded-[16px] bg-ui-gray-1 p-1 ${className ?? ''}`}
-    >
-      {data.map((item, index) => {
-        const selected = item.value === value;
-        const separator = index > 0 && !selected && index - 1 !== activeIndex;
-        const id = `${name}-${item.value}`;
-        return (
-          <div key={item.value} className="relative z-[2] flex-1">
-            {separator && (
-              <span aria-hidden className="absolute top-0 bottom-0 left-0 w-px bg-ui-gray-3" />
-            )}
-            <input
-              type="radio"
-              name={name}
-              value={item.value}
-              id={id}
-              checked={selected}
-              disabled={disabled}
-              onChange={() => onChange(item.value)}
-              className="peer absolute h-0 w-0 overflow-hidden whitespace-nowrap opacity-0"
-            />
-            <label
-              htmlFor={id}
-              data-active={(selected && !disabled) || undefined}
-              data-disabled={disabled || undefined}
-              // 한 줄 라벨의 줄 높이를 44px로 두어 눌리는 영역을 맞춘다(design-standard §4).
-              className={`relative block cursor-pointer overflow-hidden rounded-[12px] px-2.5 py-0 text-center text-[15px] leading-11 font-normal text-ellipsis whitespace-nowrap select-none [-webkit-tap-highlight-color:transparent] peer-focus-visible:outline-2 peer-focus-visible:outline-primary peer-focus-visible:outline-solid ${
-                disabled
-                  ? 'cursor-not-allowed text-ui-gray-5'
-                  : selected
-                    ? 'font-bold text-ui-ink'
-                    : 'text-ui-gray-7 [@media(hover:hover)]:hover:text-ui-ink'
-              }`}
-            >
-              {selected && (
-                <span
-                  aria-hidden
-                  className="absolute inset-0 z-[-1] rounded-[12px] border-2 border-solid border-[var(--color-text)] bg-background"
-                />
-              )}
-              <span className="relative">{item.label}</span>
-            </label>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
+// 안내 상자. role=alert, 제목이 있으면 제목으로 이름을 붙이고(aria-labelledby), 본문은 aria-describedby로 잇는다.
 function DetailAlert({
   variant,
   title,
@@ -255,57 +184,127 @@ function DetailAlert({
   );
 }
 
-// Mantine Button variant="transparent" pl={0}(글자 brand light-color, 아이콘과 글자가 한 글자 칸).
-function BackButton({ onClick, className }: { onClick: () => void; className: string }) {
+// 배송 현황(확정 시안): 세로 선으로 이은 점과 글자. 지난 단계는 초록 점·본문 글자, 지금 단계는 테두리를 두른 초록 점·굵은 초록
+// 글자(aria-current="step"), 남은 단계는 옅은 점·보조 글자다. lastNote는 마지막 단계에 닿기 전에 그 아래에 붙이는 설명이다.
+function DeliverySteps({
+  labels,
+  active,
+  lastNote,
+}: {
+  labels: string[];
+  active: number;
+  lastNote?: string | null;
+}) {
   return (
-    <Button
-      variant="subtle"
-      className={`hover:bg-transparent ${className}`}
-      style={{ paddingLeft: 0 }}
-      onClick={onClick}
-    >
-      <ButtonLabel>
-        <ChevronLeft size={16} /> 뒤로
-      </ButtonLabel>
-    </Button>
-  );
-}
-
-// 배송 현황 단계 표시(design-direction.md §3.1·§3.2, 2026-11-20 사용자 결정 Q1-A): 번호 원·초록 채움·연결선 없이
-// 순서 목록(ol)의 점 + 글자로 쓴다. 순서는 위치가 말하고, 초록은 지금 단계에만 쓴다(홈의 단계 표시와 같은 규칙).
-// - 지난 단계: 검정 점·검정 글자 / 지금 단계: 초록 점·굵은 검정 글자(aria-current="step") / 남은 단계: 회색 점·보조 글자
-function DeliverySteps({ labels, active }: { labels: string[]; active: number }) {
-  return (
-    <ol className="m-0 flex list-none flex-col gap-3 p-0">
+    <ol className="m-0 list-none p-0">
       {labels.map((label, index) => {
         const completed = active > index;
         const progress = active === index;
+        const last = index === labels.length - 1;
         return (
           <li
             key={label}
             aria-current={progress ? 'step' : undefined}
-            className="m-0 flex items-center gap-2.5 text-sm leading-[1.45]"
+            className="relative m-0 pl-[34px] leading-[1.5]"
             style={{
-              color: completed || progress ? 'var(--color-text)' : 'var(--color-text-secondary)',
+              color: progress
+                ? 'var(--color-primary)'
+                : completed
+                  ? 'var(--color-text)'
+                  : 'var(--color-text-secondary)',
               fontWeight: progress ? 'var(--fw-bold)' : 'var(--fw-regular)',
+              paddingBottom: last ? 0 : 22,
             }}
           >
+            {!last && (
+              <span
+                aria-hidden
+                className="absolute top-[22px] -bottom-1.5 left-[11px] w-0.5"
+                style={{ background: completed ? 'var(--color-primary)' : 'var(--ui-gray-2)' }}
+              />
+            )}
             <span
               aria-hidden
-              className="size-2 shrink-0 rounded-full"
+              className="absolute top-[6px] left-[6px] size-3 rounded-full"
               style={{
-                background: progress
-                  ? 'var(--color-primary)'
-                  : completed
-                    ? 'var(--color-text)'
-                    : 'var(--color-text-disabled)',
+                background: completed || progress ? 'var(--color-primary)' : 'var(--ui-gray-2)',
+                boxShadow: progress
+                  ? '0 0 0 5px color-mix(in srgb, var(--color-primary) 20%, transparent)'
+                  : undefined,
               }}
             />
             {label}
+            {last && lastNote && !completed && !progress && (
+              <span className="block text-sm">{lastNote}</span>
+            )}
           </li>
         );
       })}
     </ol>
+  );
+}
+
+/** 주문한 첫 상품의 큰 사진. 없거나 불러오지 못하면 난초 선 그림이다. 끝난 주문(취소·종결)은 옅게 보인다. */
+function OrderPhoto({ src, dimmed }: { src: string | null; dimmed: boolean }) {
+  const pending = <PhotoPending drawingClassName="h-[64%] w-auto" />;
+  return (
+    <div
+      className={`relative overflow-hidden pc:aspect-[712/440] pc:rounded-[4px] ${src ? 'aspect-[390/300]' : 'aspect-[390/220]'}`}
+      style={{ background: 'var(--color-apricot)' }}
+    >
+      {src ? (
+        <ResilientImage
+          key={src}
+          fill
+          src={src}
+          fallback={pending}
+          // 상품 이름은 아래 주문 상품에 있다.
+          alt=""
+          sizes="(min-width: 1280px) 712px, (min-width: 1024px) calc(100vw - 568px), 720px"
+          preload
+          fetchPriority="high"
+          style={{ objectFit: 'cover', objectPosition: '50% 30%', opacity: dimmed ? 0.6 : 1 }}
+        />
+      ) : (
+        pending
+      )}
+    </div>
+  );
+}
+
+const SECONDARY = { color: 'var(--color-text-secondary)' } as const;
+const BOLD = { fontWeight: 'var(--fw-bold)' } as const;
+// 구역 사이 선. 휴대폰은 선으로, PC 오른쪽 단의 첫 구역(금액)은 흰 종이로 나눈다.
+const LINE = 'border-0 border-t border-solid border-border';
+const PRIMARY_ACTION = 'h-14 w-full text-[17px]';
+const SECONDARY_ACTION = 'h-[50px] w-full text-base';
+
+/** 불러오는 중·조회 실패·없는 주문. 보여 줄 주문이 없을 때의 틀이다. */
+function OrderNotice({
+  danger = false,
+  message,
+  actions,
+  onBack,
+}: {
+  danger?: boolean;
+  message: string;
+  actions?: ReactNode;
+  onBack: () => void;
+}) {
+  return (
+    <PageFrame title="주문 상세" back={<MyPageBackButton onBack={onBack} />} column>
+      <div className="flex flex-col items-center gap-5 py-16 pc:py-10">
+        <p
+          className="m-0 text-center"
+          style={{ color: danger ? 'var(--color-danger)' : 'var(--color-text-secondary)' }}
+        >
+          {message}
+        </p>
+        {actions && (
+          <div className="flex flex-wrap items-center justify-center gap-2.5">{actions}</div>
+        )}
+      </div>
+    </PageFrame>
   );
 }
 
@@ -904,14 +903,15 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     }
   }
 
+  const backToList = () => router.push('/mypage');
+  const backToListButton = (
+    <Button variant="secondary" size="md" onClick={backToList}>
+      주문 목록으로 돌아가기
+    </Button>
+  );
+
   if (sessionStatus === 'loading' || (loading && !detail && status === 'loading')) {
-    return (
-      <div className="py-[60px] text-center">
-        <p className="m-0 text-base" style={{ color: 'var(--color-text-secondary)' }}>
-          로딩 중...
-        </p>
-      </div>
-    );
+    return <OrderNotice message="로딩 중..." onBack={backToList} />;
   }
 
   if (sessionStatus === 'unauthenticated' || status === 'auth') {
@@ -919,93 +919,71 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     // 활성 세션을 복귀 주소(이 주문)로 곧바로 돌려보내 버튼이 아무 일도 하지 않는 것처럼 보이므로 목록만 둔다.
     const needsLogin = sessionStatus === 'unauthenticated';
     return (
-      <div className="mx-auto max-w-[720px] px-4 py-5">
-        <BackButton className="mb-4" onClick={() => router.push('/mypage')} />
-        <div className="flex flex-col items-center justify-start gap-3 py-10">
-          <p className="m-0 text-center text-sm" style={{ color: 'var(--color-danger)' }}>
-            {needsLogin
-              ? '로그인이 필요해요. 로그인하면 이 주문으로 돌아와요.'
-              : '이 주문을 볼 수 없어요. 내 주문 목록에서 다시 골라 주세요.'}
-          </p>
-          <div className="flex flex-wrap items-center justify-center gap-3">
+      <OrderNotice
+        danger
+        message={
+          needsLogin
+            ? '로그인이 필요해요. 로그인하면 이 주문으로 돌아와요.'
+            : '이 주문을 볼 수 없어요. 내 주문 목록에서 다시 골라 주세요.'
+        }
+        onBack={backToList}
+        actions={
+          <>
             {needsLogin && (
-              <LoadingButton onClick={() => router.push(currentMyPageLoginUrl())} loading={retrying}>
+              <LoadingButton
+                onClick={() => router.push(currentMyPageLoginUrl())}
+                size="md"
+                loading={retrying}
+              >
                 로그인
               </LoadingButton>
             )}
-            <Button variant="outline" onClick={() => router.push('/mypage')}>
-              주문 목록으로 돌아가기
-            </Button>
-          </div>
-        </div>
-      </div>
+            {backToListButton}
+          </>
+        }
+      />
     );
   }
 
   if (!orderId || status === 'not-found') {
     return (
-      <div className="mx-auto max-w-[720px] px-4 py-5">
-        <BackButton className="mb-4" onClick={() => router.push('/mypage')} />
-        <div className="flex flex-col items-center justify-start gap-3 py-10">
-          <p className="m-0 text-center text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-            찾을 수 없는 주문이에요. 주문 번호를 확인하거나 주문 목록으로 돌아가 주세요.
-          </p>
-          <Button variant="outline" onClick={() => router.push('/mypage')}>
-            주문 목록으로 돌아가기
-          </Button>
-        </div>
-      </div>
+      <OrderNotice
+        message="찾을 수 없는 주문이에요. 주문 번호를 확인하거나 주문 목록으로 돌아가 주세요."
+        onBack={backToList}
+        actions={backToListButton}
+      />
     );
   }
 
+  const retryActions = (
+    <>
+      <LoadingButton size="md" onClick={handleRetry} loading={retrying} disabled={retrying}>
+        다시 시도
+      </LoadingButton>
+      {backToListButton}
+    </>
+  );
+
   if (!detail && (status === 'network' || status === 'server')) {
     return (
-      <div className="mx-auto max-w-[720px] px-4 py-5">
-        <BackButton className="mb-4" onClick={() => router.push('/mypage')} />
-        <div className="flex flex-col items-center justify-start gap-3 py-10">
-          <p className="m-0 text-center text-sm" style={{ color: 'var(--color-danger)' }}>
-            {orderDetailReadFailureMessage(status)}
-          </p>
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            <LoadingButton onClick={handleRetry} loading={retrying} disabled={retrying}>
-              다시 시도
-            </LoadingButton>
-            <Button variant="outline" onClick={() => router.push('/mypage')}>
-              주문 목록으로 돌아가기
-            </Button>
-          </div>
-        </div>
-      </div>
+      <OrderNotice
+        danger
+        message={orderDetailReadFailureMessage(status)}
+        onBack={backToList}
+        actions={retryActions}
+      />
     );
   }
 
   if (!detail) {
-    if (loading) {
-      return (
-        <div className="py-[60px] text-center">
-          <p className="m-0 text-base" style={{ color: 'var(--color-text-secondary)' }}>
-            로딩 중...
-          </p>
-        </div>
-      );
-    }
+    if (loading) return <OrderNotice message="로딩 중..." onBack={backToList} />;
     return (
-      <div className="mx-auto max-w-[720px] px-4 py-5">
-        <BackButton className="mb-4" onClick={() => router.push('/mypage')} />
-        <div className="flex flex-col items-center justify-start gap-3 py-10">
-          <p className="m-0 text-center text-sm" style={{ color: 'var(--color-danger)' }}>
-            주문 정보를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.
-          </p>
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            <LoadingButton onClick={handleRetry} loading={retrying} disabled={retrying}>
-              다시 시도
-            </LoadingButton>
-            <Button variant="outline" onClick={() => router.push('/mypage')}>
-              주문 목록으로 돌아가기
-            </Button>
-          </div>
-        </div>
-      </div>
+      <OrderNotice
+        danger
+        message="주문 정보를 확인하지 못했어요. 잠시 후 다시 시도해 주세요."
+        onBack={backToList}
+        actions={retryActions}
+      />
     );
   }
 
@@ -1020,7 +998,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     ? (formatOrderDeliveryDate(detail.requestedDeliveryDate) ??
       detail.requestedDeliveryDate.slice(0, 10))
     : null;
-  // 제목 아래 굵은 도착일 줄(design-standard §5: 주문 상세의 주인공은 도착일과 상태). MY 주문 카드와 같은 규칙을 쓴다:
+  // 제목 아래 굵은 도착일 줄. MY 주문 카드와 같은 규칙을 쓴다:
   // 진행 중 "11월 24일(화) 도착 예정", 도착 뒤 "… 도착", 취소·배송 종결은 줄 없음. 도착일 대신 수령 방식이 나오는
   // 주문(택배·거점·공동구매, 날짜 없음)은 아래 "배송 방식" 줄이 이미 말하므로 그리지 않는다.
   const headlineSource = {
@@ -1096,8 +1074,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     closureEnabled: detail.customerFaultClosureEnabled,
   });
   const isClosedUndelivered = detail.status === 'CLOSED_UNDELIVERED';
-  // 배송 보류·취소는 문제 상태라 빨강 계열 배지로 보인다
-  // ② 방향(design-standard §5): 상태는 점 + 글자. 배송 보류=빨강, 취소·결제 대기·완료=회색, 나머지 검정.
+  // 상태는 점 + 글자다. 배송 보류=빨강, 취소·결제 대기·완료=보조 글자 색, 나머지는 본문 색.
   const statusTone: StatusDotTone =
     detail.status === 'DELIVERY_HELD'
       ? 'problem'
@@ -1109,398 +1086,653 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         ? 'done'
         : 'default';
 
+  const holdActive = isDeliveryHoldActive(detail);
+  // 결제·취소를 처리하는 동안에는 뒤로 버튼으로 화면을 벗어나지 않게 막는다. 결제사에서 돌아와 결제 확인만 기다리는
+  // 동안(redeliveryRedirect)은 서버가 확정하므로 막지 않는다.
+  const backDisabled = resumeBusy || cancelBusy || (redeliveryBusy && redeliveryRedirect === null);
+  // 회차 직배송은 문 앞 사진이 있어야 배송 완료가 된다(API round-order-lifecycle.service).
+  const deliveredStepNote = detail.isRoundOrder ? '도착하면 문 앞 사진을 볼 수 있어요' : null;
+
+  // 요청이 실패했거나 결과를 모를 때의 안내. 재배송비는 배송 보류 안내 바로 아래, 취소·구매 확정은 그 버튼 바로 위에 보인다.
+  const redeliveryFailed =
+    redeliveryOutcome.kind === 'rejected' || redeliveryOutcome.kind === 'uncertain';
+  const actionErrorNotice = actionError && (
+    <DetailAlert variant="destructive" className="mt-5">
+      <div className="flex flex-col gap-1.5">
+        <p className="m-0 text-sm">{actionError}</p>
+        {needsStatusRecheck && (
+          <p className="m-0 text-sm">다시 요청하기 전에 아래 ‘상태 다시 확인’을 눌러 주세요.</p>
+        )}
+        {needsStatusRecheck && (
+          <LoadingButton
+            className="mt-2.5"
+            variant="plain"
+            loading={retrying}
+            disabled={retrying}
+            onClick={handleRetry}
+          >
+            {' '}
+            상태 다시 확인{' '}
+          </LoadingButton>
+        )}
+      </div>
+    </DetailAlert>
+  );
+
   return (
-    // ① 외형 유지(UI 교체 P5): Mantine Container(sm·px md·pt lg·pb 80)·Paper·Group·Stack·Text·Title·Alert·
-    // Divider·Image·Stepper 계산값.
-    <div className="mx-auto max-w-[720px] px-4 pt-5 pb-20">
-      <BackButton className="mb-3" onClick={() => router.push('/mypage')} />
-      {(status === 'network' || status === 'server') && (
-        <DetailAlert variant="warning" className="mb-5" title="최신 정보를 불러오지 못했어요">
-          <div className="flex flex-col gap-1.5">
-            <p className="m-0 text-sm">{orderDetailReadFailureMessage(status)}</p>
-            <p className="m-0 text-sm">보이는 정보가 최신이 아닐 수 있어요.</p>
-            <p className="m-0 text-sm">
-              최신 상태를 확인하기 전까지 취소·구매 확정·재배송비 결제를 시작할 수 없어요.
-            </p>
-            <LoadingButton
-              className="mt-2.5"
-              variant="outline"
-              loading={retrying}
-              disabled={retrying}
-              onClick={handleRetry}
-            >
-              {' '}
-              다시 시도{' '}
-            </LoadingButton>
-          </div>
-        </DetailAlert>
-      )}
-      <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1
-            className="m-0 leading-[1.3]"
-            style={{ fontSize: 22, fontWeight: 'var(--fw-extrabold)', letterSpacing: '-0.01em' }}
-          >
-            주문 상세
-          </h1>
-          {arrivalHeadline && (
-            <p
-              className="m-0 mt-1 leading-[1.4]"
-              style={{
-                fontSize: 'var(--font-size-lg)',
-                fontVariantNumeric: 'tabular-nums',
-                fontWeight: 'var(--fw-extrabold)',
-              }}
-            >
-              {arrivalHeadline}
-            </p>
-          )}
-          <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-            주문번호: {detail.orderNumber}
-          </p>
-        </div>
-        {/* 접근성 트리의 문단(p)을 유지한다. */}
-        <p className="m-0 shrink-0 leading-[1.55]">
-          <StatusDot tone={statusTone} className="font-extrabold">
-            {STATUS_LABELS[detail.status]}
-          </StatusDot>
-        </p>
+    <div data-pc-layout="wide">
+      <div className="hidden pc:block">
+        <SiteHeader />
       </div>
-
-      {pendingPaymentGuide && (
-        <div
-          className="mb-5 rounded-[var(--radius)] bg-[var(--color-surface-muted)] p-4"
-          data-testid="order-pending-payment"
-        >
-          <p className="m-0 text-sm" style={{ fontWeight: 'var(--fw-bold)' }}>
-            {pendingPaymentGuide.autoCancelNotice}
-          </p>
-          <p className="m-0 mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-            {detail.isRoundOrder ? RESUME_PAYMENT_HINT : pendingPaymentGuide.retryHint}
-          </p>
-          {detail.isRoundOrder && (
-            <div data-testid="order-resume-payment">
-              {PAYMENT_METHOD_OPTIONS.length > 1 && (
-                <SegmentedChoice
-                  className="mt-3"
-                  aria-label="이어서 결제할 결제 수단"
-                  value={resumeMethod}
-                  onChange={(value) => setResumeMethod(value as PortonePaymentMethod)}
-                  disabled={resumeBusy || isStaleRead}
-                  data={PAYMENT_METHOD_OPTIONS.map(({ method, label }) => ({
-                    value: method,
-                    label,
-                  }))}
-                />
-              )}
-              <LoadingButton
-                className="mt-3 w-full"
-                loading={resumeBusy}
-                disabled={resumeBusy || isStaleRead}
-                onClick={handleResumePayment}
-              >
-                {RESUME_PAYMENT_LABEL}
-              </LoadingButton>
-              {resumeMessage && (
-                <p role="alert" className="m-0 mt-2 text-sm" style={{ color: 'var(--color-text)' }}>
-                  {resumeMessage}
-                </p>
-              )}
-            </div>
-          )}
-          <ButtonLink
-            className="mt-2 w-full"
-            variant="outline"
-            render={<Link href={pendingPaymentGuide.cartHref} />}
-          >
-            {pendingPaymentGuide.cartLabel}
-          </ButtonLink>
+      <div className="relative mx-auto max-w-[720px] pb-10 pc:max-w-[1280px] pc:px-14 pc:pb-14">
+        <div className="absolute top-4 left-4 z-10 pc:static pc:pt-1 pc:pb-2">
+          <MyPageBackButton overPhoto onBack={backToList} disabled={backDisabled} />
         </div>
-      )}
-
-      <div
-        className="mb-5 p-4"
-        style={{ background: 'var(--color-surface-muted)', borderRadius: 'var(--radius)' }}
-      >
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-4">
-          <p className="m-0 text-base" style={{ fontWeight: 'var(--fw-extrabold)' }}>
-            주문 상품
-          </p>
-          {detail.items.length > 0 && (
-            <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-              총 {detail.items.length}개 상품 ·{' '}
-              {detail.items.reduce((sum, item) => sum + item.quantity, 0)}개
-            </p>
-          )}
-        </div>
-        <div className="flex flex-col gap-2.5">
-          {detail.items.map((item) => (
-            <div key={item.id} className="flex flex-wrap items-start justify-between gap-4">
-              <p className="m-0 text-sm">
-                {item.productName} × {item.quantity}
-              </p>
-              <p className="m-0 text-sm tabular-nums">{item.subtotalAmount.toLocaleString('ko-KR')}원</p>
-            </div>
-          ))}
-          {/* Mantine Divider(gray-3 1px 위 테두리, 구분선 역할) */}
-          <hr className="m-0 h-0 border-0 border-t border-solid border-ui-gray-3" />
-          {detail.deliveryFee > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                배송비
-              </p>
-              <p className="m-0 text-sm tabular-nums">{detail.deliveryFee.toLocaleString('ko-KR')}원</p>
-            </div>
-          )}
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <p className="m-0 text-base" style={{ fontWeight: 'var(--fw-bold)' }}>
-              결제 금액
-            </p>
-            <p
-              className="m-0 leading-[1.55]"
-              style={{
-                fontSize: 20,
-                fontVariantNumeric: 'tabular-nums',
-                fontWeight: 'var(--fw-extrabold)',
-              }}
-            >
-              {detail.totalAmount.toLocaleString('ko-KR')}원
-            </p>
-          </div>
-          {canViewOrderReceipt(detail.status) && (
-            <div className="flex flex-col items-end">
-              <button
-                type="button"
-                className="m-0 border-0 bg-transparent p-0 text-sm underline"
-                style={{ color: 'var(--color-text-secondary)', minHeight: 'var(--touch-target)' }}
-                onClick={() => void handleViewReceipt()}
-                disabled={receiptBusy}
-                aria-busy={receiptBusy || undefined}
-                data-testid="order-receipt"
-              >
-                {receiptBusy ? '영수증 여는 중...' : ORDER_RECEIPT_LABEL}
-              </button>
-              {receiptMessage && (
-                <p
-                  role="status"
-                  className="m-0 text-sm"
-                  style={{ color: 'var(--color-text-secondary)' }}
-                >
-                  {receiptMessage}
-                </p>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* 벤치마킹 비교 기능(옵션·선물 표시, 후기, 관리 안내, 다시 주문) */}
-      <OrderDetailExtras
-        orderId={detail.id}
-        storeId={detail.storeId}
-        status={detail.status}
-        isRoundOrder={detail.isRoundOrder}
-        items={detail.items}
-        extras={readOrderBenchmarkExtras(order)}
-      />
-
-      <div className="mb-5 rounded-[var(--radius)] bg-[var(--color-surface-muted)] p-4">
-        <div className="flex flex-col gap-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-              배송 방식
-            </p>
-            <p className="m-0 text-sm" style={{ fontWeight: 'var(--fw-bold)' }}>
-              {detail.deliveryMethod === 'hub'
-                ? '거점 픽업'
-                : detail.deliveryMethod === 'parcel'
-                  ? '택배'
-                  : '직배송'}
-              {detail.saleType === 'group' && ' (공동구매)'}
-            </p>
-          </div>
-          {detail.deliveryAddress && (
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                배송지
-              </p>
-              <p className="m-0 text-right text-sm">
-                {detail.deliveryAddress.address} {detail.deliveryAddress.addressDetail}
-              </p>
-            </div>
-          )}
-          {/* 취소된 주문은 오지 않으므로 배송 예정일을 보이지 않는다(MY 주문 카드가 도착일 줄을 숨기는 것과 같다).
-              배송 보류 주문도 원래 날짜가 지난 약속이 되므로 숨긴다(2026-11-22 결정 #881과 같게, 재배송 일정은 보류 안내가 말한다). */}
-          {deliveryDateText && !isCancelled && detail.status !== 'DELIVERY_HELD' && (
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                배송 예정일
-              </p>
-              <p className="m-0 text-sm">{deliveryDateText}</p>
-            </div>
-          )}
-          {/* 주문 뒤 배송지 변경(빠진 기능 6순위): 서버가 마감 전이라고 할 때만 버튼이 보인다. */}
-          {detail.isRoundOrder && (
-            <DeliveryInfoEdit
-              apiUrl={API_URL}
-              order={order}
-              orderId={detail.id}
-              storeId={detail.storeId}
-              accessToken={session?.user?.accessToken}
-              isStaleRead={isStaleRead}
-              refetch={refetch}
+        <div className={TWO_COLUMNS}>
+          <div className="min-w-0">
+            <OrderPhoto
+              src={readOrderPhotoUrl(order)}
+              dimmed={isCancelled || isClosedUndelivered}
             />
-          )}
-        </div>
-      </div>
+            <div className="px-5 pb-7 pc:px-0">
+              {/* 화면 이름("주문 상세")은 읽기 도구에만 들린다. 보이는 제목은 지금 상태다. */}
+              <h1
+                className="m-0 pt-6 text-[34px] leading-[1.26] pc:text-[42px]"
+                style={TITLE_STYLE}
+              >
+                <span className="sr-only">주문 상세 </span>
+                <span>
+                  {orderStatusTitle(isCancelled ? 'CANCELLED' : detail.status, { holdActive })}
+                </span>
+              </h1>
+              {/* 접근성 트리의 문단(p)을 유지한다. 글자는 상태 이름 하나다(회차 E2E 계약). */}
+              <p className="m-0 mt-2.5 leading-[1.55]">
+                <StatusDot tone={statusTone} className="font-bold">
+                  {STATUS_LABELS[detail.status]}
+                </StatusDot>
+              </p>
+              {arrivalHeadline && (
+                <p className="m-0 mt-1 text-[18px] leading-[1.5] tabular-nums" style={BOLD}>
+                  {arrivalHeadline}
+                </p>
+              )}
 
-      {detail.deliveryHold && isDeliveryHoldActive(detail) && (
-        <DetailAlert variant="destructive" className="mb-5" title={deliveryHoldCopy?.title}>
-          <div className="flex flex-col gap-1.5">
-            {deliveryHoldCopy?.lines.map((line) => (
-              <p key={line} className="m-0 text-sm">
-                {line}
-              </p>
-            ))}
-            <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-              담당자 메모: {detail.deliveryHold.reasonMessage}
-            </p>
-            {detail.deliveryHold.nextContactAt && (
-              <p className="m-0 text-sm">
-                다음 연락: {formatDateTime(detail.deliveryHold.nextContactAt)}
-              </p>
-            )}
-            {detail.deliveryHold.nextDeliveryAt && (
-              <p className="m-0 text-sm">
-                다음 배송: {formatDateTime(detail.deliveryHold.nextDeliveryAt)}
-              </p>
-            )}
-            {closureWarning && (
-              <p className="m-0 text-sm" style={{ fontWeight: 'var(--fw-bold)' }}>
-                {closureWarning}
-              </p>
-            )}
-            {detail.redeliveryPayment.required && (
-              <div className="mt-2.5 flex flex-col gap-1.5">
-                {paymentIsDone && (
-                  <p className="m-0 text-sm" style={{ fontWeight: 'var(--fw-bold)' }}>
-                    재배송비 결제가 완료됐어요. 배송이 다시 시작되기를 기다리고 있어요.
+              {(status === 'network' || status === 'server') && (
+                <DetailAlert
+                  variant="warning"
+                  className="mt-5"
+                  title="최신 정보를 불러오지 못했어요"
+                >
+                  <div className="flex flex-col gap-1.5">
+                    <p className="m-0 text-sm">{orderDetailReadFailureMessage(status)}</p>
+                    <p className="m-0 text-sm">보이는 정보가 최신이 아닐 수 있어요.</p>
+                    <p className="m-0 text-sm">
+                      최신 상태를 확인하기 전까지 취소·구매 확정·재배송비 결제를 시작할 수 없어요.
+                    </p>
+                    <LoadingButton
+                      className="mt-2.5"
+                      variant="plain"
+                      loading={retrying}
+                      disabled={retrying}
+                      onClick={handleRetry}
+                    >
+                      {' '}
+                      다시 시도{' '}
+                    </LoadingButton>
+                  </div>
+                </DetailAlert>
+              )}
+
+              {isCancelled && cancelReasonText && (
+                // 취소는 문제 상태가 아니라 끝난 상태라 빨강 대신 중립 면이다. 취소됐다는 말은 위 제목이 한다.
+                <DetailAlert variant="secondary" className="mt-5">
+                  <p className="m-0">사유: {cancelReasonText}</p>
+                </DetailAlert>
+              )}
+
+              {isClosedUndelivered && (
+                <DetailAlert variant="warning" className="mt-5" title={CLOSED_UNDELIVERED_TITLE}>
+                  <p className="m-0 text-sm" data-testid="order-closed-undelivered">
+                    {CLOSED_UNDELIVERED_MESSAGE}
                   </p>
-                )}
-                {!paymentIsDone && detail.redeliveryPayment.requiresRecovery && (
-                  <p className="m-0 text-sm" style={{ color: 'var(--color-danger)' }}>
-                    {REDELIVERY_PAYMENT_NEEDS_SUPPORT_MESSAGE}
+                </DetailAlert>
+              )}
+
+              {pendingPaymentGuide && (
+                <div className="mt-5 rounded-[4px] bg-card p-4" data-testid="order-pending-payment">
+                  <p className="m-0" style={BOLD}>
+                    {pendingPaymentGuide.autoCancelNotice}
                   </p>
-                )}
-                {!paymentIsDone &&
-                  !detail.redeliveryPayment.requiresRecovery &&
-                  detail.redeliveryPayment.canPay && (
-                    <>
+                  <p className="m-0 mt-1 text-sm" style={SECONDARY}>
+                    {detail.isRoundOrder ? RESUME_PAYMENT_HINT : pendingPaymentGuide.retryHint}
+                  </p>
+                  {detail.isRoundOrder && (
+                    <div data-testid="order-resume-payment">
                       {PAYMENT_METHOD_OPTIONS.length > 1 && (
-                        <SegmentedChoice
-                          className="mt-2.5"
-                          aria-label="재배송비 결제 수단"
-                          value={redeliveryMethod}
-                          onChange={(value) => setRedeliveryMethod(value as PortonePaymentMethod)}
-                          disabled={redeliveryBusy || isStaleRead}
-                          data={PAYMENT_METHOD_OPTIONS.map(({ method, label }) => ({
-                            value: method,
-                            label,
-                          }))}
+                        <PaymentMethodPicker
+                          className="mt-3"
+                          name="order-resume-method"
+                          aria-label="이어서 결제할 결제 수단"
+                          value={resumeMethod}
+                          onChange={setResumeMethod}
+                          disabled={resumeBusy || isStaleRead}
                         />
                       )}
-                      {/* 결제는 행동이라 기본 초록(--primary)이다. 빨강은 둘레의 보류 안내 면에만 쓴다(design-standard §2). */}
                       <LoadingButton
-                        className="mt-2.5"
-                        loading={redeliveryBusy}
-                        disabled={redeliveryBusy || isStaleRead}
-                        onClick={handleRedeliveryPayment}
+                        className={`mt-3 ${PRIMARY_ACTION}`}
+                        buttonHeight={56}
+                        loading={resumeBusy}
+                        disabled={resumeBusy || isStaleRead}
+                        onClick={handleResumePayment}
                       >
-                        {redeliveryOutcome.kind === 'reconciling'
-                          ? '결제 확인 중...'
-                          : detail.redeliveryPayment.status === 'PENDING'
-                            ? '재배송비 결제 계속하기'
-                            : '재배송비 결제'}
+                        {RESUME_PAYMENT_LABEL}
                       </LoadingButton>
-                      <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                        {REDELIVERY_UNPAID_NOTICE}
+                      {resumeMessage && (
+                        <p role="alert" className="m-0 mt-2 text-sm" style={BOLD}>
+                          {resumeMessage}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  <ButtonLink
+                    className={`mt-2 ${SECONDARY_ACTION}`}
+                    variant="secondary"
+                    render={<Link href={pendingPaymentGuide.cartHref} />}
+                  >
+                    {pendingPaymentGuide.cartLabel}
+                  </ButtonLink>
+                </div>
+              )}
+
+              {detail.deliveryHold && isDeliveryHoldActive(detail) && (
+                <DetailAlert variant="destructive" className="mt-5" title={deliveryHoldCopy?.title}>
+                  <div className="flex flex-col gap-1.5">
+                    {deliveryHoldCopy?.lines.map((line) => (
+                      <p key={line} className="m-0 text-sm">
+                        {line}
                       </p>
+                    ))}
+                    <p className="m-0 text-sm" style={SECONDARY}>
+                      담당자 메모: {detail.deliveryHold.reasonMessage}
+                    </p>
+                    {detail.deliveryHold.nextContactAt && (
+                      <p className="m-0 text-sm">
+                        다음 연락: {formatDateTime(detail.deliveryHold.nextContactAt)}
+                      </p>
+                    )}
+                    {detail.deliveryHold.nextDeliveryAt && (
+                      <p className="m-0 text-sm">
+                        다음 배송: {formatDateTime(detail.deliveryHold.nextDeliveryAt)}
+                      </p>
+                    )}
+                    {closureWarning && (
+                      <p className="m-0 text-sm" style={BOLD}>
+                        {closureWarning}
+                      </p>
+                    )}
+                    {detail.redeliveryPayment.required && (
+                      <div className="mt-2 flex flex-col gap-2">
+                        {paymentIsDone && (
+                          <p className="m-0 text-sm" style={BOLD}>
+                            재배송비 결제가 완료됐어요. 배송이 다시 시작되기를 기다리고 있어요.
+                          </p>
+                        )}
+                        {!paymentIsDone && detail.redeliveryPayment.requiresRecovery && (
+                          <p className="m-0 text-sm" style={{ color: 'var(--color-danger)' }}>
+                            {REDELIVERY_PAYMENT_NEEDS_SUPPORT_MESSAGE}
+                          </p>
+                        )}
+                        {!paymentIsDone &&
+                          !detail.redeliveryPayment.requiresRecovery &&
+                          detail.redeliveryPayment.canPay && (
+                            <>
+                              {PAYMENT_METHOD_OPTIONS.length > 1 && (
+                                <PaymentMethodPicker
+                                  name="order-redelivery-method"
+                                  aria-label="재배송비 결제 수단"
+                                  value={redeliveryMethod}
+                                  onChange={setRedeliveryMethod}
+                                  disabled={redeliveryBusy || isStaleRead}
+                                />
+                              )}
+                              {/* 결제는 행동이라 기본 초록(--primary)이다. 빨강은 둘레의 보류 안내에만 쓴다. */}
+                              <LoadingButton
+                                className={PRIMARY_ACTION}
+                                buttonHeight={56}
+                                loading={redeliveryBusy}
+                                disabled={redeliveryBusy || isStaleRead}
+                                onClick={handleRedeliveryPayment}
+                              >
+                                {redeliveryOutcome.kind === 'reconciling'
+                                  ? '결제 확인 중...'
+                                  : detail.redeliveryPayment.status === 'PENDING'
+                                    ? '재배송비 결제 계속하기'
+                                    : '재배송비 결제'}
+                              </LoadingButton>
+                              <p className="m-0 text-sm" style={SECONDARY}>
+                                {REDELIVERY_UNPAID_NOTICE}
+                              </p>
+                            </>
+                          )}
+                      </div>
+                    )}
+                  </div>
+                </DetailAlert>
+              )}
+              {redeliveryFailed && actionErrorNotice}
+
+              {detail.deliveryPhotoUrl && (
+                <section aria-labelledby="order-delivery-photo-title" className="pt-7">
+                  <h2
+                    id="order-delivery-photo-title"
+                    className={`${SECTION_TITLE} mb-3`}
+                    style={TITLE_STYLE}
+                  >
+                    배송 완료 사진
+                  </h2>
+                  {/* biome-ignore lint/performance/noImgElement: 만료되는 서명 주소라 next/image로 최적화하지 않는다 */}
+                  <img
+                    src={detail.deliveryPhotoUrl}
+                    alt="배송 완료 사진"
+                    className="block max-h-[420px] w-full rounded-[4px] object-cover pc:max-h-[520px]"
+                  />
+                </section>
+              )}
+
+              {showPickupCode && (
+                <div className="mt-6 rounded-[4px] bg-card p-5 text-center">
+                  <p className="m-0" style={BOLD}>
+                    픽업 코드
+                  </p>
+                  <p
+                    className="m-0 pl-2 text-[36px] leading-[1.55] tabular-nums"
+                    style={{ ...BOLD, letterSpacing: 8 }}
+                  >
+                    {detail.pickupCode}
+                  </p>
+                  <p className="m-0 text-sm" style={SECONDARY}>
+                    코드를 제시하고 수령하세요
+                  </p>
+                </div>
+              )}
+
+              {!isCancelled && detail.status !== 'DELIVERY_HELD' && !isClosedUndelivered && (
+                <section aria-labelledby="order-steps-title" className="pt-7">
+                  <h2
+                    id="order-steps-title"
+                    className={`${SECTION_TITLE} mb-4`}
+                    style={TITLE_STYLE}
+                  >
+                    배송 현황
+                  </h2>
+                  {pendingPaymentGuide ? (
+                    <p className="m-0" style={SECONDARY} data-testid="order-pending-timeline">
+                      {pendingPaymentGuide.timelineNotice}
+                    </p>
+                  ) : (
+                    <>
+                      <DeliverySteps
+                        active={currentStep}
+                        labels={steps.map(orderTimelineStepLabel)}
+                        lastNote={deliveredStepNote}
+                      />
+                      {deliveryWatchNote && (
+                        <p
+                          className="m-0 mt-4 text-sm"
+                          style={SECONDARY}
+                          data-testid="order-delivery-watch"
+                          aria-live="polite"
+                        >
+                          {deliveryWatchNote}
+                        </p>
+                      )}
                     </>
                   )}
+                </section>
+              )}
+            </div>
+          </div>
+
+          <div className="min-w-0 px-5 pc:px-0">
+            <section
+              aria-labelledby="order-items-title"
+              className={`${LINE} py-6 pc:rounded-[4px] pc:border-0 pc:bg-card pc:p-6`}
+            >
+              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4">
+                <h2 id="order-items-title" className={SECTION_TITLE} style={TITLE_STYLE}>
+                  주문 상품
+                </h2>
+                {detail.items.length > 0 && (
+                  <p className="m-0 text-sm" style={SECONDARY}>
+                    총 {detail.items.length}개 상품 ·{' '}
+                    {detail.items.reduce((sum, item) => sum + item.quantity, 0)}개
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-col gap-2 tabular-nums">
+                {detail.items.map((item) => (
+                  <div key={item.id} className="flex items-baseline justify-between gap-4">
+                    <p className="m-0 min-w-0 [overflow-wrap:anywhere]">
+                      {item.productName} × {item.quantity}
+                    </p>
+                    <p className="m-0 shrink-0 whitespace-nowrap" style={BOLD}>
+                      {item.subtotalAmount.toLocaleString('ko-KR')}원
+                    </p>
+                  </div>
+                ))}
+                {detail.deliveryFee > 0 && (
+                  <div className="flex items-baseline justify-between gap-4">
+                    <p className="m-0" style={SECONDARY}>
+                      배송비
+                    </p>
+                    <p className="m-0 shrink-0 whitespace-nowrap">
+                      {detail.deliveryFee.toLocaleString('ko-KR')}원
+                    </p>
+                  </div>
+                )}
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 pt-2">
+                  <p className="m-0 text-[18px]" style={TITLE_STYLE}>
+                    결제 금액
+                  </p>
+                  <p className="m-0 text-[24px] leading-[1.4]" style={BOLD}>
+                    {detail.totalAmount.toLocaleString('ko-KR')}원
+                  </p>
+                </div>
+              </div>
+              {canViewOrderReceipt(detail.status) && (
+                <>
+                  <Button
+                    variant="secondary"
+                    className={`mt-4 ${SECONDARY_ACTION}`}
+                    onClick={() => void handleViewReceipt()}
+                    disabled={receiptBusy}
+                    aria-busy={receiptBusy || undefined}
+                    data-testid="order-receipt"
+                  >
+                    {receiptBusy ? '영수증 여는 중...' : ORDER_RECEIPT_LABEL}
+                  </Button>
+                  {receiptMessage && (
+                    <p role="status" className="m-0 mt-2 text-sm" style={SECONDARY}>
+                      {receiptMessage}
+                    </p>
+                  )}
+                </>
+              )}
+            </section>
+
+            {/* 벤치마킹 비교 기능(옵션·선물 표시, 후기, 관리 안내, 다시 주문) */}
+            <OrderDetailExtras
+              orderId={detail.id}
+              storeId={detail.storeId}
+              status={detail.status}
+              isRoundOrder={detail.isRoundOrder}
+              items={detail.items}
+              extras={readOrderBenchmarkExtras(order)}
+            />
+
+            <div className={`${LINE} flex flex-col gap-2 py-6 pc:border-0`}>
+              <div className="flex items-baseline justify-between gap-6">
+                <p className="m-0 shrink-0" style={SECONDARY}>
+                  주문번호
+                </p>
+                <p className="m-0 min-w-0 text-right tabular-nums [overflow-wrap:anywhere]">
+                  {detail.orderNumber}
+                </p>
+              </div>
+              <div className="flex items-baseline justify-between gap-6">
+                <p className="m-0 shrink-0" style={SECONDARY}>
+                  배송 방식
+                </p>
+                <p className="m-0 text-right">
+                  {detail.deliveryMethod === 'hub'
+                    ? '거점 픽업'
+                    : detail.deliveryMethod === 'parcel'
+                      ? '택배'
+                      : '직배송'}
+                  {detail.saleType === 'group' && ' (공동구매)'}
+                </p>
+              </div>
+              {detail.deliveryAddress && (
+                <div className="flex items-baseline justify-between gap-6">
+                  <p className="m-0 shrink-0" style={SECONDARY}>
+                    배송지
+                  </p>
+                  <p className="m-0 min-w-0 text-right [overflow-wrap:anywhere]">
+                    {detail.deliveryAddress.address} {detail.deliveryAddress.addressDetail}
+                  </p>
+                </div>
+              )}
+              {/* 취소된 주문은 오지 않으므로 배송 예정일을 보이지 않는다(MY 주문 카드가 도착일 줄을 숨기는 것과 같다).
+                  배송 보류 주문도 원래 날짜가 지난 약속이 되므로 숨긴다(2026-11-22 결정 #881과 같게, 재배송 일정은 보류 안내가 말한다). */}
+              {deliveryDateText && !isCancelled && detail.status !== 'DELIVERY_HELD' && (
+                <div className="flex items-baseline justify-between gap-6">
+                  <p className="m-0 shrink-0" style={SECONDARY}>
+                    배송 예정일
+                  </p>
+                  <p className="m-0 text-right">{deliveryDateText}</p>
+                </div>
+              )}
+              {/* 주문 뒤 배송지 변경(빠진 기능 6순위): 서버가 마감 전이라고 할 때만 버튼이 보인다. */}
+              {detail.isRoundOrder && (
+                <DeliveryInfoEdit
+                  apiUrl={API_URL}
+                  order={order}
+                  orderId={detail.id}
+                  storeId={detail.storeId}
+                  accessToken={session?.user?.accessToken}
+                  isStaleRead={isStaleRead}
+                  refetch={refetch}
+                />
+              )}
+            </div>
+
+            {(actionErrorNotice ||
+              showReviewSection ||
+              showCancelCommand ||
+              showCancelReconcileWarning) && (
+              <div className="flex flex-col pb-7 [&>*:first-child]:mt-0">
+                {!redeliveryFailed && actionErrorNotice}
+
+                {showCancelReconcileWarning && (
+                  <DetailAlert
+                    variant="warning"
+                    className="mt-5"
+                    title="취소 확인됨 · 상태 재확인 필요"
+                  >
+                    <div className="flex flex-col gap-1.5">
+                      <p className="m-0 text-sm">
+                        취소는 접수됐지만 최신 주문 화면을 다시 불러오지 못했어요. 취소 실패가
+                        아니니 바로 다시 취소하지 말고 아래 ‘다시 시도’를 눌러 상태를 확인해 주세요.
+                      </p>
+                      <LoadingButton
+                        className="mt-2.5"
+                        variant="plain"
+                        loading={retrying}
+                        disabled={retrying}
+                        onClick={handleRetry}
+                      >
+                        {' '}
+                        다시 시도{' '}
+                      </LoadingButton>
+                    </div>
+                  </DetailAlert>
+                )}
+
+                {showReviewReconcileWarning && (
+                  <DetailAlert
+                    variant="warning"
+                    className="mt-5"
+                    title="구매 확정 확인됨 · 상태 재확인 필요"
+                  >
+                    <div className="flex flex-col gap-1.5">
+                      <p className="m-0 text-sm">
+                        구매 확정은 접수됐지만 최신 주문 화면을 다시 불러오지 못했어요. 확정 실패가
+                        아니니 바로 다시 확정하지 말고 아래 ‘다시 시도’를 눌러 상태를 확인해 주세요.
+                      </p>
+                      <LoadingButton
+                        className="mt-2.5"
+                        variant="plain"
+                        loading={retrying}
+                        disabled={retrying}
+                        onClick={handleRetry}
+                      >
+                        {' '}
+                        다시 시도{' '}
+                      </LoadingButton>
+                    </div>
+                  </DetailAlert>
+                )}
+
+                {showReviewSection && (
+                  <div className="mt-5 flex flex-col gap-2">
+                    <LoadingButton
+                      className={PRIMARY_ACTION}
+                      buttonHeight={56}
+                      disabled={
+                        reviewBusy ||
+                        showReviewConfirmed ||
+                        showReviewReconcileWarning ||
+                        isStaleRead
+                      }
+                      loading={reviewBusy}
+                      variant={showReviewConfirmed ? 'secondary' : 'default'}
+                      onClick={handleConfirm}
+                    >
+                      {reviewLabel}
+                    </LoadingButton>
+                    {isStaleRead && isReviewable && (
+                      <p className="m-0 text-center text-sm" style={SECONDARY}>
+                        {ORDER_DETAIL_STALE_MESSAGE}
+                      </p>
+                    )}
+                    {reviewOutcome.kind === 'reconciling' && (
+                      <p className="m-0 text-center text-sm" style={SECONDARY}>
+                        구매 확정이 접수됐어요. 최신 주문 상태를 확인하고 있어요.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {showCancelCommand && (
+                  <section aria-labelledby="order-cancel-title" className="mt-5">
+                    <h2
+                      id="order-cancel-title"
+                      className="m-0 text-base leading-[1.5]"
+                      style={BOLD}
+                    >
+                      {detail.isRoundOrder ? '주문 마감 전 취소' : '공동구매 모집 중'}
+                    </h2>
+                    <p className="m-0 mt-1 mb-3 text-sm" style={SECONDARY}>
+                      {!detail.isRoundOrder
+                        ? '모집 중인 공동구매 참여를 취소할 수 있어요.'
+                        : isPaymentPendingOrder(detail.status)
+                          ? // 결제를 마치지 않은 시도는 환불할 결제가 없으므로 환불 약속을 하지 않는다(UX 감사 C-06).
+                            '결제를 마치지 않은 주문이에요. 필요 없으면 지금 취소할 수 있어요.'
+                          : '주문 마감 전까지 취소할 수 있어요. 결제한 수단으로 환불돼요.'}
+                    </p>
+                    {isStaleRead && (
+                      <p className="m-0 mb-3 text-sm">{ORDER_DETAIL_STALE_MESSAGE}</p>
+                    )}
+                    {cancelOutcome.kind === 'reconciling' && (
+                      <p role="status" className="m-0 mb-3 text-sm">
+                        취소가 접수됐어요. 최신 주문 상태를 확인하고 있어요.
+                      </p>
+                    )}
+                    {/* 여는 버튼은 보조 면이다. 되돌릴 수 없음은 확인창이 알린다. */}
+                    <LoadingButton
+                      className={SECONDARY_ACTION}
+                      buttonHeight={50}
+                      variant="secondary"
+                      loading={cancelBusy}
+                      disabled={
+                        cancelBusy || isStaleRead || cancelOutcome.kind === 'reconcile-failed'
+                      }
+                      onClick={openCancelDialog}
+                    >
+                      {detail.isRoundOrder ? '주문 취소' : '공동구매 참여 취소'}
+                    </LoadingButton>
+                  </section>
+                )}
               </div>
             )}
+
+            {/* 문의하기: 공개 사업자 정보의 카카오톡 채널 상담·고객센터 전화. 주문번호를 보이고 복사할 수 있게 한다. */}
+            <section
+              aria-labelledby="order-support-title"
+              className={`${LINE} pt-6`}
+              data-testid="order-support"
+            >
+              <h2 id="order-support-title" className={SECTION_TITLE} style={TITLE_STYLE}>
+                문의하기
+              </h2>
+              {/* 배송 완료 주문은 하자 반품을 카카오톡 사진 접수로 안내한다(빠진 기능 3순위, 2026-12-05 결정). */}
+              {POST_DELIVERY_REFUNDABLE_STATUSES.includes(detail.status) && (
+                <div className="mt-3 rounded-[4px] bg-card p-4" data-testid="order-defect-notice">
+                  <p className="m-0" style={BOLD}>
+                    {ORDER_DEFECT_NOTICE_TITLE}
+                  </p>
+                  <p className="m-0 mt-1 text-sm break-keep" style={SECONDARY}>
+                    {ORDER_DEFECT_NOTICE_BODY}
+                  </p>
+                </div>
+              )}
+              <p className="m-0 mt-2 text-sm" style={SECONDARY}>
+                문의하실 때 아래 주문번호를 알려 주세요.
+              </p>
+              <div className="flex flex-wrap items-center justify-between gap-x-3">
+                <p className="m-0 tabular-nums" style={BOLD}>
+                  주문번호 {detail.orderNumber}
+                </p>
+                <Button
+                  variant="ghost"
+                  size="compact-sm"
+                  className="-mr-2 text-muted-foreground"
+                  onClick={async () => {
+                    setSupportCopyMessage(
+                      await copyOrderNumber(
+                        typeof navigator === 'undefined' ? undefined : navigator.clipboard,
+                        detail.orderNumber,
+                      ),
+                    );
+                  }}
+                >
+                  주문번호 복사
+                </Button>
+              </div>
+              {supportCopyMessage && (
+                <p role="status" className="m-0 mb-1 text-sm" style={SECONDARY}>
+                  {supportCopyMessage}
+                </p>
+              )}
+              <p className="m-0 text-sm" style={SECONDARY}>
+                상담 시간 {PUBLIC_BUSINESS_INFO.supportHours}
+              </p>
+              <a
+                className="mt-4 flex h-[50px] w-full items-center justify-center rounded-[4px] no-underline"
+                href={kakaoChannelChatUrl(PUBLIC_BUSINESS_INFO.kakaoChannel.url)}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`카카오톡 채널 ${PUBLIC_BUSINESS_INFO.kakaoChannel.name} 상담 새 창에서 열기`}
+                style={{
+                  // 카카오 노랑은 채널 버튼에만 쓴다(KakaoChannelCta와 같은 색).
+                  background: '#FEE500',
+                  color: '#191600',
+                  ...BOLD,
+                }}
+              >
+                카카오톡으로 문의하기
+              </a>
+              <ButtonLink
+                className={`mt-2 ${SECONDARY_ACTION}`}
+                variant="secondary"
+                href={PUBLIC_BUSINESS_INFO.phoneHref}
+              >
+                전화로 문의하기 {PUBLIC_BUSINESS_INFO.phone}
+              </ButtonLink>
+            </section>
           </div>
-        </DetailAlert>
-      )}
-
-      {detail.deliveryPhotoUrl && (
-        <div className="mb-5 rounded-[var(--radius)] bg-[var(--color-surface-muted)] p-4">
-          <p className="m-0 mb-3 text-sm" style={{ fontWeight: 'var(--fw-bold)' }}>
-            배송 완료 사진
-          </p>
-          {/* Mantine Image(radius lg·fit cover·mah 420): 블록·폭 100%·flex 0 */}
-          {/* biome-ignore lint/performance/noImgElement: Mantine Image와 같은 img 요소를 그린다 */}
-          <img
-            src={detail.deliveryPhotoUrl}
-            alt="배송 완료 사진"
-            className="block w-full flex-[0] rounded-lg object-cover"
-            style={{ maxHeight: 420 }}
-          />
         </div>
-      )}
-
-      {showPickupCode && (
-        <div className="mb-5 rounded-[var(--radius)] bg-[var(--color-surface-muted)] p-5 text-center">
-          <p className="m-0 text-sm" style={{ fontWeight: 'var(--fw-bold)', color: 'var(--brand-ink)' }}>
-            픽업 코드
-          </p>
-          <p
-            className="m-0 leading-[1.55]"
-            style={{
-              fontSize: 36,
-              fontFamily: 'monospace',
-              fontWeight: 'var(--fw-bold)',
-              letterSpacing: 8,
-            }}
-          >
-            {detail.pickupCode}
-          </p>
-          <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-            코드를 제시하고 수령하세요
-          </p>
-        </div>
-      )}
-
-      {showCancelCommand && (
-        <DetailAlert
-          variant="secondary"
-          className="mb-5"
-          title={detail.isRoundOrder ? '주문 마감 전 취소' : '공동구매 모집 중'}
-        >
-          <p className="m-0 mb-3 text-sm">
-            {!detail.isRoundOrder
-              ? '모집 중인 공동구매 참여를 취소할 수 있어요.'
-              : isPaymentPendingOrder(detail.status)
-                ? // 결제를 마치지 않은 시도는 환불할 결제가 없으므로 환불 약속을 하지 않는다(UX 감사 C-06).
-                  '결제를 마치지 않은 주문이에요. 필요 없으면 지금 취소할 수 있어요.'
-                : '주문 마감 전까지 취소할 수 있어요. 결제한 수단으로 환불돼요.'}
-          </p>
-          {isStaleRead && <p className="m-0 mb-3 text-sm">{ORDER_DETAIL_STALE_MESSAGE}</p>}
-          {cancelOutcome.kind === 'reconciling' && (
-            <p className="m-0 mb-3 text-sm">취소가 접수됐어요. 최신 주문 상태를 확인하고 있어요.</p>
-          )}
-          {/* ② 방향(design-standard §5): 여는 버튼은 검정 글자 외곽선. 되돌릴 수 없음은 확인창이 알린다. */}
-          <LoadingButton
-            className="w-full"
-            variant="plain"
-            loading={cancelBusy}
-            disabled={cancelBusy || isStaleRead || cancelOutcome.kind === 'reconcile-failed'}
-            onClick={openCancelDialog}
-          >
-            {detail.isRoundOrder ? '주문 취소' : '공동구매 참여 취소'}
-          </LoadingButton>
-        </DetailAlert>
-      )}
+      </div>
 
       <ConfirmDialog
         state={cancelDialog}
@@ -1514,227 +1746,6 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         onConfirm={handleCancel}
         onClose={() => setCancelDialog('closed')}
       />
-
-      {showCancelReconcileWarning && (
-        <DetailAlert variant="warning" className="mb-5" title="취소 확인됨 · 상태 재확인 필요">
-          <div className="flex flex-col gap-1.5">
-            <p className="m-0 text-sm">
-              취소는 접수됐지만 최신 주문 화면을 다시 불러오지 못했어요. 취소 실패가 아니니 바로
-              다시 취소하지 말고 아래 ‘다시 시도’를 눌러 상태를 확인해 주세요.
-            </p>
-            <LoadingButton
-              className="mt-2.5"
-              variant="outline"
-              loading={retrying}
-              disabled={retrying}
-              onClick={handleRetry}
-            >
-              {' '}
-              다시 시도{' '}
-            </LoadingButton>
-          </div>
-        </DetailAlert>
-      )}
-
-      {isClosedUndelivered && (
-        <DetailAlert variant="warning" className="mb-5" title={CLOSED_UNDELIVERED_TITLE}>
-          <p className="m-0 text-sm" data-testid="order-closed-undelivered">
-            {CLOSED_UNDELIVERED_MESSAGE}
-          </p>
-        </DetailAlert>
-      )}
-
-      {isCancelled && (
-        // 취소는 문제 상태가 아니라 끝난 상태라 빨강 대신 중립 면이다(design-standard.md §2·§5).
-        <DetailAlert variant="secondary" className="mb-5">
-          <p className="m-0 text-base" style={{ fontWeight: 'var(--fw-bold)' }}>
-            주문이 취소됐어요
-          </p>
-          {cancelReasonText && <p className="m-0 text-sm">사유: {cancelReasonText}</p>}
-        </DetailAlert>
-      )}
-
-      {actionError && (
-        <DetailAlert variant="destructive" className="mb-5">
-          <div className="flex flex-col gap-1.5">
-            <p className="m-0 text-sm">{actionError}</p>
-            {needsStatusRecheck && (
-              <p className="m-0 text-sm">다시 요청하기 전에 아래 ‘상태 다시 확인’을 눌러 주세요.</p>
-            )}
-            {needsStatusRecheck && (
-              <LoadingButton
-                className="mt-2.5"
-                variant="outline"
-                loading={retrying}
-                disabled={retrying}
-                onClick={handleRetry}
-              >
-                {' '}
-                상태 다시 확인{' '}
-              </LoadingButton>
-            )}
-          </div>
-        </DetailAlert>
-      )}
-
-      {showReviewSection && (
-        <div className="mb-5 flex flex-col gap-1.5">
-          <LoadingButton
-            className="w-full"
-            disabled={
-              reviewBusy || showReviewConfirmed || showReviewReconcileWarning || isStaleRead
-            }
-            loading={reviewBusy}
-            variant={showReviewConfirmed ? 'outline' : 'default'}
-            onClick={handleConfirm}
-          >
-            {reviewLabel}
-          </LoadingButton>
-          {isStaleRead && isReviewable && (
-            <p className="m-0 text-center text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-              {ORDER_DETAIL_STALE_MESSAGE}
-            </p>
-          )}
-          {reviewOutcome.kind === 'reconciling' && (
-            <p className="m-0 text-center text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-              구매 확정이 접수됐어요. 최신 주문 상태를 확인하고 있어요.
-            </p>
-          )}
-        </div>
-      )}
-
-      {showReviewReconcileWarning && (
-        <DetailAlert variant="warning" className="mb-5" title="구매 확정 확인됨 · 상태 재확인 필요">
-          <div className="flex flex-col gap-1.5">
-            <p className="m-0 text-sm">
-              구매 확정은 접수됐지만 최신 주문 화면을 다시 불러오지 못했어요. 확정 실패가 아니니 바로
-              다시 확정하지 말고 아래 ‘다시 시도’를 눌러 상태를 확인해 주세요.
-            </p>
-            <LoadingButton
-              className="mt-2.5"
-              variant="outline"
-              loading={retrying}
-              disabled={retrying}
-              onClick={handleRetry}
-            >
-              {' '}
-              다시 시도{' '}
-            </LoadingButton>
-          </div>
-        </DetailAlert>
-      )}
-
-      {!isCancelled && detail.status !== 'DELIVERY_HELD' && !isClosedUndelivered && (
-        <div>
-          <p className="m-0 mb-4 text-sm" style={{ fontWeight: 'var(--fw-bold)' }}>
-            배송 현황
-          </p>
-          {pendingPaymentGuide ? (
-            <p
-              className="m-0 text-sm"
-              style={{ color: 'var(--color-text-secondary)' }}
-              data-testid="order-pending-timeline"
-            >
-              {pendingPaymentGuide.timelineNotice}
-            </p>
-          ) : (
-            <>
-              <DeliverySteps active={currentStep} labels={steps.map(orderTimelineStepLabel)} />
-              {deliveryWatchNote && (
-                <p
-                  className="m-0 mt-3 text-sm"
-                  style={{ color: 'var(--color-text-secondary)' }}
-                  data-testid="order-delivery-watch"
-                  aria-live="polite"
-                >
-                  {deliveryWatchNote}
-                </p>
-              )}
-            </>
-          )}
-        </div>
-      )}
-
-      {/* 문의하기: 공개 사업자 정보의 카카오톡 채널 상담·고객센터 전화. 주문번호를 보이고 복사할 수 있게 한다. */}
-      <div
-        className="mt-5 rounded-[var(--radius)] bg-[var(--color-surface-muted)] p-4"
-        data-testid="order-support"
-      >
-        <p className="m-0 text-base" style={{ fontWeight: 'var(--fw-extrabold)' }}>
-          문의하기
-        </p>
-        {/* 배송 완료 주문은 하자 반품을 카카오톡 사진 접수로 안내한다(빠진 기능 3순위, 2026-12-05 결정). */}
-        {POST_DELIVERY_REFUNDABLE_STATUSES.includes(detail.status) && (
-          <div className="mt-2" data-testid="order-defect-notice">
-            <p className="m-0 text-sm" style={{ fontWeight: 'var(--fw-bold)' }}>
-              {ORDER_DEFECT_NOTICE_TITLE}
-            </p>
-            <p
-              className="m-0 mt-0.5 text-sm break-keep"
-              style={{ color: 'var(--color-text-secondary)' }}
-            >
-              {ORDER_DEFECT_NOTICE_BODY}
-            </p>
-          </div>
-        )}
-        <p className="m-0 mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-          문의하실 때 아래 주문번호를 알려 주세요.
-        </p>
-        <div className="mt-1 flex flex-wrap items-center gap-2">
-          <p className="m-0 text-sm" style={{ fontWeight: 'var(--fw-bold)' }}>
-            주문번호 {detail.orderNumber}
-          </p>
-          <button
-            type="button"
-            className="m-0 border-0 bg-transparent p-0 text-sm underline"
-            style={{ color: 'var(--color-text-secondary)', minHeight: 'var(--touch-target)' }}
-            onClick={async () => {
-              setSupportCopyMessage(
-                await copyOrderNumber(
-                  typeof navigator === 'undefined' ? undefined : navigator.clipboard,
-                  detail.orderNumber,
-                ),
-              );
-            }}
-          >
-            주문번호 복사
-          </button>
-        </div>
-        {supportCopyMessage && (
-          <p
-            role="status"
-            className="m-0 mt-1 text-sm"
-            style={{ color: 'var(--color-text-secondary)' }}
-          >
-            {supportCopyMessage}
-          </p>
-        )}
-        <p className="m-0 mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-          상담 시간 {PUBLIC_BUSINESS_INFO.supportHours}
-        </p>
-        <a
-          className="mt-3 flex w-full items-center justify-center"
-          href={kakaoChannelChatUrl(PUBLIC_BUSINESS_INFO.kakaoChannel.url)}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={`카카오톡 채널 ${PUBLIC_BUSINESS_INFO.kakaoChannel.name} 상담 새 창에서 열기`}
-          style={{
-            // 카카오 노랑은 채널 버튼에만 쓴다(KakaoChannelCta와 같은 색).
-            background: '#FEE500',
-            borderRadius: 'var(--radius-full)',
-            color: '#191600',
-            fontSize: 'var(--font-size-sm)',
-            fontWeight: 'var(--fw-extrabold)',
-            minHeight: 'var(--touch-target)',
-            textDecoration: 'none',
-          }}
-        >
-          카카오톡으로 문의하기
-        </a>
-        <ButtonLink className="mt-2 w-full" variant="outline" href={PUBLIC_BUSINESS_INFO.phoneHref}>
-          전화로 문의하기 {PUBLIC_BUSINESS_INFO.phone}
-        </ButtonLink>
-      </div>
     </div>
   );
 }

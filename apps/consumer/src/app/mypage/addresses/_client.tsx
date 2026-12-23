@@ -24,24 +24,19 @@ import { Button as UiButton } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import EmptyStateIcon from '@/components/EmptyStateIcon';
 import { LoadingButton } from '@/components/LoadingButton';
+import PageFrame, { TITLE_STYLE } from '@/components/PageFrame';
 import type { AddressFormData } from '@/hooks/useAddresses';
 import { useAddresses } from '@/hooks/useAddresses';
 import { MANUAL_ADDRESS_PLACEHOLDER } from '@/lib/checkout-address';
 import { addressDeleteConfirmContent } from '@/lib/confirm-dialog-content';
-import { TOUCH_HEIGHT, TOUCH_ICON } from '@/lib/touch-target';
+import { TOUCH_ICON } from '@/lib/touch-target';
 import { MyPageBackButton } from '../_back-button';
 import { currentMyPageLoginUrl } from '../_login';
 
-// ① 외형 유지(UI 교체 P5): Mantine Container size sm(720px·좌우 16)·Group(gap xs 10)·Stack·Paper(md 16, radius lg 16,
-// withBorder gray-3)·Text(p, 줄 높이 1.55)·Badge xs light·Button xs outline gray·red·white red·Button sm·md와 같은 값.
-const TEXT = 'm-0 p-0 leading-[1.55]';
-const SMALL_TEXT_STYLE = { fontSize: 'var(--font-size-sm)' } as const;
-const DISABLED_TEXT_STYLE = {
-  color: 'var(--color-text-secondary)',
-  fontSize: 'var(--font-size-sm)',
-} as const;
+const SECONDARY = { color: 'var(--color-text-secondary)' } as const;
+const BOLD = { fontWeight: 'var(--fw-bold)' } as const;
 
-// 창 닫기 버튼: X 그림(공용 28px 버튼의 70% = 19.6px)과 가운데 위치는 그대로 두고 눌리는 영역만 44×44px로 넓힌다.
+// 창 닫기 버튼: 공용 버튼(28px)의 눌리는 영역만 44×44px로 넓힌다.
 const DIALOG_CLOSE_TOUCH = `${TOUCH_ICON} top-2 right-[3px]`;
 const DIALOG_CLOSE_ICON_STYLE = { width: 19.6, height: 19.6 } as const;
 
@@ -59,55 +54,39 @@ function AddressCard({
   onSetDefault: () => void;
 }) {
   return (
-    <div className="rounded-[16px] bg-[var(--color-surface-muted)] p-4">
-      <div className="mb-2.5 flex flex-row flex-wrap items-start justify-between gap-4">
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div className="mb-1 flex flex-row flex-wrap items-center justify-start gap-2.5">
-            <p
-              className={TEXT}
-              style={{ fontWeight: 'var(--fw-bold)', fontSize: 'var(--font-size-sm)' }}
-            >
-              {addr.label}
-            </p>
-            {/* ② 방향(design-standard §5): 초록 면은 행동에만. 기본 표시는 연회색 면 위 흰 태그 + 검정 굵은 글자 */}
-            {addr.isDefault && (
-              <span className="rounded-[var(--radius-tag)] bg-background px-2 text-[13px] leading-5 font-bold text-[var(--color-text)]">
-                기본
-              </span>
-            )}
-          </div>
-          <p
-            className={TEXT}
-            style={{
-              fontSize: 'var(--font-size-sm)',
-              color: 'var(--color-text-secondary)',
-              lineHeight: 1.5,
-            }}
-          >
-            {addr.address}
-            {addr.addressDetail ? ` ${addr.addressDetail}` : ''}
-          </p>
-          <p
-            className={`${TEXT} mt-0.5`}
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-          >
-            {/* 숫자만 두면 무엇인지 알기 어려워 이름표를 붙인다. */}
-            우편번호 {addr.zipCode}
-          </p>
-        </div>
+    <div className="rounded-[4px] bg-card p-4 pc:p-5">
+      <div className="mb-1 flex flex-row items-center justify-between gap-2.5">
+        <p
+          className="m-0 min-w-0 text-[19px] leading-[1.4] [overflow-wrap:anywhere]"
+          style={TITLE_STYLE}
+        >
+          {addr.label}
+        </p>
+        {addr.isDefault && (
+          <span className="shrink-0 rounded-[4px] bg-[var(--color-apricot)] px-2 text-[13px] leading-6 font-bold text-foreground">
+            기본
+          </span>
+        )}
       </div>
-      {/* 흰 면·검정 글자 외곽선 버튼(연회색 외곽선 글자는 연회색 면 위 대비 3.0:1이었다, design-standard §4) */}
-      <div className="mt-2.5 flex flex-row flex-wrap items-center justify-start gap-2.5">
+      <p className="m-0 [overflow-wrap:anywhere]">
+        {addr.address}
+        {addr.addressDetail ? ` ${addr.addressDetail}` : ''}
+      </p>
+      <p className="m-0 text-sm tabular-nums" style={SECONDARY}>
+        {/* 숫자만 두면 무엇인지 알기 어려워 이름표를 붙인다. */}
+        우편번호 {addr.zipCode}
+      </p>
+      {/* 버튼은 모두 같은 보조 면·높이 44px이다. 삭제는 확인창을 거친다. */}
+      <div className="mt-3 flex flex-row flex-wrap items-center justify-start gap-2">
         {!addr.isDefault && (
-          <UiButton type="button" size="xs" variant="plain" onClick={onSetDefault}>
+          <UiButton type="button" size="xs" variant="secondary" onClick={onSetDefault}>
             기본으로 설정
           </UiButton>
         )}
-        <UiButton type="button" size="xs" variant="plain" onClick={onEdit}>
+        <UiButton type="button" size="xs" variant="secondary" onClick={onEdit}>
           수정
         </UiButton>
-        {/* ② 방향(design-standard §4·§5): 카드의 버튼은 모두 검정 글자 외곽선(plain)·높이 44px. 삭제는 확인창을 거친다. */}
-        <UiButton type="button" size="xs" variant="plain" onClick={onDelete}>
+        <UiButton type="button" size="xs" variant="secondary" onClick={onDelete}>
           삭제
         </UiButton>
       </div>
@@ -146,13 +125,13 @@ function AddressFormModal({
       await onSave(form);
       onClose();
     } catch (e: unknown) {
-      setFieldError(e instanceof Error ? e.message : '저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
+      setFieldError(
+        e instanceof Error ? e.message : '저장하지 못했어요. 잠시 후 다시 시도해 주세요.',
+      );
       setSaving(false);
     }
   }
 
-  // ① 외형 유지: Mantine Modal(md 440px, 위에서 시작, radius md 8px, 제목 굵게·lg)·Stack(gap sm 12px)·
-  // TextInput(radius md 8px)·Alert(red light, 안쪽 xs 10px)·Button(fullWidth, 위 여백 xs 10px)과 같은 값.
   return (
     <Dialog
       open={opened}
@@ -160,8 +139,8 @@ function AddressFormModal({
         if (!open) onClose();
       }}
     >
-      {/* 하단 탭(z 100) 위를 덮도록 Mantine Modal과 같은 z 200을 쓴다. DialogContent는 오버레이·뷰포트 z가 50으로
-          고정이라, 같은 구조·클래스(위에서 시작하는 뷰포트, 닫기 버튼을 본문 앞에)로 풀어서 z만 바꾼다(기사 배송 보류 창과 같은 방식).
+      {/* 하단 탭(z 100) 위를 덮도록 z 200을 쓴다. DialogContent는 오버레이·뷰포트 z가 50으로 고정이라, 같은 구조(위에서
+          시작하는 뷰포트, 닫기 버튼을 본문 앞에)로 풀어서 z만 바꾼다(기사 배송 보류 창과 같은 방식).
           창 본체는 DialogContent와 같은 DialogPopup이라 Tab 순회가 창 안에서만 돌고 aria-modal이 붙는다. */}
       <DialogPortal>
         <DialogOverlay className="z-[200]" />
@@ -171,7 +150,7 @@ function AddressFormModal({
         >
           <DialogPopup
             data-slot="dialog-content"
-            className="pointer-events-auto relative flex max-h-[90dvh] w-[440px] max-w-full flex-col overflow-y-auto rounded-[8px] bg-popover text-ui-ink shadow-[0_1px_3px_rgba(0,0,0,0.05),rgba(0,0,0,0.05)_0_36px_28px_-7px,rgba(0,0,0,0.04)_0_17px_17px_-7px] outline-none will-change-[opacity] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+            className="pointer-events-auto relative flex max-h-[90dvh] w-[440px] max-w-full flex-col overflow-y-auto rounded-[4px] bg-popover text-ui-ink shadow-[0_1px_3px_rgba(0,0,0,0.05),rgba(0,0,0,0.05)_0_36px_28px_-7px,rgba(0,0,0,0.04)_0_17px_17px_-7px] outline-none will-change-[opacity] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
           >
             <DialogClose
               data-slot="dialog-close"
@@ -180,10 +159,8 @@ function AddressFormModal({
             >
               <CloseIcon style={DIALOG_CLOSE_ICON_STYLE} />
             </DialogClose>
-            <DialogHeader className="rounded-t-[8px]">
-              <DialogTitle
-                style={{ fontWeight: 'var(--fw-bold)', fontSize: 'var(--font-size-lg)' }}
-              >
+            <DialogHeader>
+              <DialogTitle className="text-[21px] leading-[1.4]" style={TITLE_STYLE}>
                 {initial.label ? '배송지 수정' : '배송지 추가'}
               </DialogTitle>
             </DialogHeader>
@@ -218,14 +195,17 @@ function AddressFormModal({
                   {fieldError && (
                     <UiAlert role="alert" variant="destructive" className="p-2.5">
                       <AlertDescription>
-                        <p className={TEXT} style={SMALL_TEXT_STYLE}>
-                          {fieldError}
-                        </p>
+                        <p className="m-0">{fieldError}</p>
                       </AlertDescription>
                     </UiAlert>
                   )}
 
-                  <LoadingButton type="submit" className="mt-2.5 w-full" loading={saving}>
+                  <LoadingButton
+                    type="submit"
+                    className="mt-2 h-14 w-full text-[17px]"
+                    buttonHeight={56}
+                    loading={saving}
+                  >
                     저장
                   </LoadingButton>
                 </div>
@@ -238,7 +218,6 @@ function AddressFormModal({
   );
 }
 
-// Mantine TextInput(label + 입력칸)과 같은 구조: 감싸는 상자는 역할 없는 div, 라벨은 inline-block.
 function AddressField({
   label,
   placeholder,
@@ -261,7 +240,7 @@ function AddressField({
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className={`${TOUCH_HEIGHT} rounded-[8px]`}
+        className="h-[52px] rounded-[4px] text-base"
       />
     </div>
   );
@@ -312,7 +291,9 @@ export default function AddressesClient() {
     try {
       await deleteAddress(addr.id);
     } catch (e: unknown) {
-      setActionError(e instanceof Error ? e.message : '삭제하지 못했어요. 잠시 후 다시 시도해 주세요.');
+      setActionError(
+        e instanceof Error ? e.message : '삭제하지 못했어요. 잠시 후 다시 시도해 주세요.',
+      );
     } finally {
       setDeleteDialog({ state: 'closed' });
     }
@@ -323,7 +304,11 @@ export default function AddressesClient() {
     try {
       await setDefaultAddress(id);
     } catch (e: unknown) {
-      setActionError(e instanceof Error ? e.message : '기본 배송지로 바꾸지 못했어요. 잠시 후 다시 시도해 주세요.');
+      setActionError(
+        e instanceof Error
+          ? e.message
+          : '기본 배송지로 바꾸지 못했어요. 잠시 후 다시 시도해 주세요.',
+      );
     }
   }
 
@@ -338,18 +323,7 @@ export default function AddressesClient() {
   }
 
   return (
-    <div className="mx-auto max-w-[720px] px-4 pt-5 pb-20">
-      <div className="mb-5 flex flex-row flex-wrap items-center justify-start gap-2.5">
-        <MyPageBackButton />
-        {/* 화면 제목은 제목 요소로 둔다(화면 읽기가 제목으로 잡는다). 모양은 그대로다. */}
-        <h1
-          className={TEXT}
-          style={{ fontWeight: 'var(--fw-bold)', fontSize: 'var(--font-size-lg)' }}
-        >
-          배송지 관리
-        </h1>
-      </div>
-
+    <PageFrame title="배송지 관리" back={<MyPageBackButton />} column>
       {(error || actionError) && (
         <div className="mb-4 flex flex-col items-stretch justify-start gap-2.5">
           {error && (
@@ -357,10 +331,7 @@ export default function AddressesClient() {
               <AlertDescription>
                 <div className="flex flex-row flex-wrap items-center justify-between gap-3">
                   {/* 낱말 중간에서 줄이 끊기지 않게 한다("주세 / 요"). */}
-                  <p className={`${TEXT} break-keep`} style={SMALL_TEXT_STYLE}>
-                    {error}
-                  </p>
-                  {/* 흰 면·검정 글자 외곽선(알림 화면의 "다시 시도"와 같다. 흰 면 위 빨강 글자는 대비 3.3:1이었다) */}
+                  <p className="m-0 break-keep">{error}</p>
                   <UiButton type="button" size="xs" variant="plain" onClick={() => refetch()}>
                     다시 시도
                   </UiButton>
@@ -371,9 +342,7 @@ export default function AddressesClient() {
           {actionError && (
             <UiAlert role="alert" variant="destructive">
               <AlertDescription>
-                <p className={`${TEXT} break-keep`} style={SMALL_TEXT_STYLE}>
-                  {actionError}
-                </p>
+                <p className="m-0 break-keep">{actionError}</p>
               </AlertDescription>
             </UiAlert>
           )}
@@ -382,7 +351,7 @@ export default function AddressesClient() {
 
       {/* 조회 실패 안내와 "다시 시도"는 위 빨강 상자 한 번만 보인다(목록 자리에 같은 안내를 다시 쓰지 않는다). */}
       {loading ? (
-        <p className={`${TEXT} py-10 text-center`} style={DISABLED_TEXT_STYLE}>
+        <p className="m-0 py-10 text-center" style={SECONDARY}>
           불러오는 중...
         </p>
       ) : error && addresses.length === 0 ? null : addresses.length === 0 ? (
@@ -392,13 +361,10 @@ export default function AddressesClient() {
           <div className="mb-2">
             <EmptyStateIcon icon={MapPin} />
           </div>
-          <p
-            className={`${TEXT} text-center`}
-            style={{ color: 'var(--color-text)', fontWeight: 'var(--fw-bold)' }}
-          >
+          <p className="m-0 text-center" style={BOLD}>
             등록된 배송지가 없어요
           </p>
-          <p className={`${TEXT} text-center`} style={DISABLED_TEXT_STYLE}>
+          <p className="m-0 text-center" style={SECONDARY}>
             배송지를 저장해 두면 결제할 때 주소가 미리 채워져요.
           </p>
         </div>
@@ -418,8 +384,7 @@ export default function AddressesClient() {
 
       <UiButton
         type="button"
-        size="md"
-        className="w-full"
+        className="h-14 w-full text-[17px]"
         onClick={() => openModal({ mode: 'add' })}
       >
         + 배송지 추가
@@ -445,6 +410,6 @@ export default function AddressesClient() {
         onConfirm={handleDelete}
         onClose={() => setDeleteDialog({ state: 'closed' })}
       />
-    </div>
+    </PageFrame>
   );
 }

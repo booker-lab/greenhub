@@ -944,7 +944,7 @@ test('주문 상세 화면은 not-found와 일시 실패를 같은 의미로 수
   assert.match(source, /이 주문을 볼 수 없어요\. 내 주문 목록에서 다시 골라 주세요\./);
   // 로그인한 채 거절된 경우(status 'auth')에는 로그인 버튼을 두지 않는다(같은 주문으로 되돌아와 무반응처럼 보임).
   assert.match(source, /const needsLogin = sessionStatus === 'unauthenticated';/);
-  assert.match(source, /\{needsLogin && \(\s*<LoadingButton onClick=\{\(\) => router\.push\(currentMyPageLoginUrl\(\)\)\}/);
+  assert.match(source, /\{needsLogin && \(\s*<LoadingButton\s+onClick=\{\(\) => router\.push\(currentMyPageLoginUrl\(\)\)\}/);
   assert.match(source, /주문 목록으로 돌아가기/);
   assert.match(source, /다시 시도/);
   assert.match(source, /status: sessionStatus/);
@@ -1017,9 +1017,9 @@ test('stale network/server read는 표시를 유지하지만 최신 상태 명�
   assert.match(source, /최신 상태를 확인하기 전까지 취소·구매 확정·재배송비 결제를 시작할 수 없어요/);
   // 세 명령 핸들러가 모두 stale 가드를 먼저 수행한다.
   assert.equal((source.match(/if \(isStaleRead\)/g) ?? []).length >= 3, true);
-  assert.match(source, /disabled=\{cancelBusy \|\| isStaleRead \|\| cancelOutcome\.kind === 'reconcile-failed'\}/);
+  assert.match(source, /disabled=\{\s*cancelBusy \|\| isStaleRead \|\| cancelOutcome\.kind === 'reconcile-failed'\s*\}/);
   assert.match(source, /disabled=\{redeliveryBusy \|\| isStaleRead\}/);
-  assert.match(source, /showReviewReconcileWarning \|\| isStaleRead/);
+  assert.match(source, /showReviewReconcileWarning \|\|\s+isStaleRead/);
   // stale이어도 기존 상세 표시 자체는 유지된다.
   assert.match(source, /보이는 정보가 최신이 아닐 수 있어요/);
   // 명령을 막을 때는 해요체 고객 문구 하나로 상태 확인을 안내한다.
@@ -1060,7 +1060,7 @@ test('cancel 확인 + 재조회 실패는 취소 실패가 되지 않는다', ()
 
   assert.match(source, /setCancelOutcome\(\{ kind: 'reconcile-failed' \}\)/);
   assert.match(source, /취소 확인됨 · 상태 재확인 필요/);
-  assert.match(source, /취소 실패가 아니니 바로\s+다시 취소하지 말고/);
+  assert.match(source, /취소 실패가\s+아니니\s+바로\s+다시 취소하지 말고/);
   // 취소 배너는 authoritative CANCELLED 또는 reconcile된 done에서만 표시된다.
   assert.match(
     source,
@@ -1089,7 +1089,7 @@ test('review 확인 + 재조회 성공은 done으로 수렴한다', () => {
 test('review 확인 + 재조회 실패는 확정 실패가 되지 않는다', () => {
   assert.match(source, /setReviewOutcome\(\{ kind: 'reconcile-failed' \}\)/);
   assert.match(source, /구매 확정 확인됨 · 상태 재확인 필요/);
-  assert.match(source, /확정 실패가 아니니 바로\s+다시 확정하지 말고/);
+  assert.match(source, /확정\s+실패가\s+아니니\s+바로\s+다시\s+확정하지 말고/);
   // reconcile-failed 동안 명령 버튼은 중복 확정을 막기 위해 비활성화된다.
   assert.match(source, /showReviewReconcileWarning/);
 });
@@ -1361,7 +1361,7 @@ function collectScreenStrings(text, fileName) {
 test('주문 상세 화면 문구는 해요체로 통일하고 합니다체가 다시 들어오지 않는다', () => {
   const strings = collectScreenStrings(source, '_client.tsx');
   // 수집이 실제로 동작하는지 확인한다(해요체 문구가 잡혀야 한다).
-  assert.ok(strings.includes('주문이 취소됐어요'));
+  assert.ok(strings.includes('주문 마감 전 취소'));
   assert.ok(strings.includes('찾을 수 없는 주문이에요. 주문 번호를 확인하거나 주문 목록으로 돌아가 주세요.'));
   const formal = strings.filter((value) => /니다|니까|십시오/.test(value));
   assert.deepEqual(formal, []);
@@ -1426,7 +1426,8 @@ test('결제 확인 중 주문은 배송 현황 단계 대신 결제 안내와 �
   assert.match(guide, /render=\{<Link href=\{pendingPaymentGuide\.cartHref\} \/>\}/);
   assert.match(guide, /\{pendingPaymentGuide\.cartLabel\}/);
   // 안내는 주문 상품보다 먼저 보인다.
-  assert.ok(guideStart < source.indexOf('            주문 상품'));
+  const itemsStart = source.search(/>\s*주문 상품\s*</);
+  assert.ok(itemsStart > 0 && guideStart < itemsStart);
 
   // 배송 현황 단계는 결제 확인 중일 때 그리지 않고 안내 문장으로 바꾼다.
   const timeline = source.slice(
@@ -1437,7 +1438,7 @@ test('결제 확인 중 주문은 배송 현황 단계 대신 결제 안내와 �
   );
   assert.match(
     timeline,
-    /\{pendingPaymentGuide \? \([\s\S]*\{pendingPaymentGuide\.timelineNotice\}[\s\S]*\) : \(\s+<>\s+<DeliverySteps active=\{currentStep\} labels=\{steps\.map\(orderTimelineStepLabel\)\} \/>[\s\S]*?<\/>\s+\)\}/,
+    /\{pendingPaymentGuide \? \([\s\S]*\{pendingPaymentGuide\.timelineNotice\}[\s\S]*\) : \(\s+<>\s+<DeliverySteps\s+active=\{currentStep\}\s+labels=\{steps\.map\(orderTimelineStepLabel\)\}[^>]*\/>[\s\S]*?<\/>\s+\)\}/,
   );
 
   // 기존 주문 취소(PENDING·ACCEPTED)는 그대로 유지한다.
@@ -1477,13 +1478,13 @@ test('결제를 마치지 않은 주문의 취소 안내는 환불을 약속하�
 });
 
 test('취소된 주문 안내는 빨강(문제 상태)이 아니라 중립 면이고 가운데 정렬하지 않는다', () => {
-  const start = source.indexOf('{isCancelled && (');
+  // 취소됐다는 말은 화면 제목(lib/order-status orderStatusTitle)이 하고, 상자는 사유만 보인다.
+  assert.match(source, /orderStatusTitle\(isCancelled \? 'CANCELLED' : detail\.status/);
+  const start = source.indexOf('{isCancelled && cancelReasonText && (');
   assert.notEqual(start, -1);
   const cancelledNotice = source.slice(start, source.indexOf('</DetailAlert>', start));
-  assert.match(cancelledNotice, /<DetailAlert variant="secondary" className="mb-5">/);
+  assert.match(cancelledNotice, /<DetailAlert variant="secondary" className="mt-5">/);
   assert.doesNotMatch(cancelledNotice, /destructive|text-center/);
-  // 문구는 E2E가 그대로 기다린다.
-  assert.match(cancelledNotice, /주문이 취소됐어요/);
   assert.match(cancelledNotice, /사유: \{cancelReasonText\}/);
   // 안내 상자의 역할(alert)은 DetailAlert가 그대로 준다.
   assert.match(source, /function DetailAlert\([\s\S]*?role="alert"/);
@@ -1534,4 +1535,43 @@ test('결제 금액 아래 영수증 보기는 결제가 끝난 주문에만 있
   assert.match(source, /const receiptUrl = response\.ok \? readOrderReceiptUrl\(body\) : null;/);
   assert.match(source, /popup\.opener = null;/);
   assert.match(source, /data-testid="order-receipt"/);
+});
+
+test('화면의 큰 제목은 지금 상태를 말하고 화면 이름은 읽기 도구에 남는다', () => {
+  // E2E는 제목 이름에 '주문 상세'가 들어 있는지와 상태 문단을 본다.
+  assert.match(
+    source,
+    /<h1[^>]*>\s*<span className="sr-only">주문 상세 <\/span>\s*<span>\s*\{orderStatusTitle\(/,
+  );
+  assert.match(
+    source,
+    /<StatusDot tone=\{statusTone\}[^>]*>\s*\{STATUS_LABELS\[detail\.status\]\}/,
+  );
+});
+
+test('결제·취소를 처리하는 동안에는 뒤로 버튼을 막고, 결제사에서 돌아와 확인만 기다릴 때는 막지 않는다', () => {
+  assert.match(
+    source,
+    /const backDisabled = resumeBusy \|\| cancelBusy \|\| \(redeliveryBusy && redeliveryRedirect === null\);/,
+  );
+  assert.match(
+    source,
+    /<MyPageBackButton [^>]*onBack=\{backToList\} disabled=\{backDisabled\} \/>/,
+  );
+});
+
+test('큰 사진은 첫 상품의 주문 시점 사진이고 없으면 다른 사진을 쓰지 않는다', () => {
+  const { readOrderPhotoUrl } = helperModule.exports;
+  const [first, second] = activeOrder.orderItems;
+  const withPhotos = [
+    { ...first, productImageUrl: 'https://example.test/1.jpg' },
+    { ...second, productImageUrl: 'https://example.test/2.jpg' },
+  ];
+  assert.equal(
+    readOrderPhotoUrl({ ...activeOrder, orderItems: withPhotos }),
+    'https://example.test/1.jpg',
+  );
+  assert.equal(readOrderPhotoUrl({ ...activeOrder, orderItems: [first, withPhotos[1]] }), null);
+  assert.equal(readOrderPhotoUrl(activeOrder), null);
+  assert.equal(readOrderPhotoUrl(null), null);
 });

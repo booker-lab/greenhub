@@ -12,11 +12,7 @@ import { Button, ButtonLabel, ButtonLink } from '@/components/Button';
 import { CartArrivalLine, CartUpsell, IcheonPrecheck } from '@/components/benchmark/CartExtras';
 import DeadlineStrip from '@/components/DeadlineStrip';
 import EmptyStateIcon from '@/components/EmptyStateIcon';
-import PurchaseFrame, {
-  PURCHASE_BAR,
-  PURCHASE_COLUMNS,
-  PURCHASE_TITLE_STYLE,
-} from '@/components/PurchaseFrame';
+import PageFrame, { PURCHASE_BAR, TITLE_STYLE, TWO_COLUMNS } from '@/components/PageFrame';
 import { type CartItem, isRoundCartItem, type RoundCartItem, useCart } from '@/hooks/useCart';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { getApiBaseUrl } from '@/lib/api-base-url';
@@ -479,7 +475,7 @@ export default function CartPage() {
 
   if (items.length === 0) {
     return (
-      <PurchaseFrame title="장바구니">
+      <PageFrame title="장바구니">
         <div className="flex min-h-[50vh] flex-col items-center justify-center gap-4 pb-14 text-center">
           <EmptyStateIcon icon={ShoppingBag} />
           <p className="m-0" style={{ color: 'var(--color-text-secondary)' }}>
@@ -489,11 +485,11 @@ export default function CartPage() {
             <ButtonLabel>쇼핑하러 가기</ButtonLabel>
           </ButtonLink>
         </div>
-      </PurchaseFrame>
+      </PageFrame>
     );
   }
   return (
-    <PurchaseFrame
+    <PageFrame
       title="장바구니"
       wide={isRoundCart}
       action={
@@ -507,7 +503,7 @@ export default function CartPage() {
         </Button>
       }
     >
-      <div className={PURCHASE_COLUMNS}>
+      <div className={TWO_COLUMNS}>
         <div className="pt-1 pc:pt-0">
           {isRoundCart && (
             <div className="mb-5 flex flex-col gap-3">
@@ -591,7 +587,7 @@ export default function CartPage() {
                       href={productHref}
                       // 누르는 높이 44px: 글자 줄 위아래로 넓히고 같은 만큼 음수 여백으로 배치는 그대로 둔다. 아래 가격 줄에 덮이지 않게 앞으로 올린다.
                       className="relative z-[1] -my-[9px] block min-w-0 justify-self-start py-[9px] text-[19px] leading-[1.4] no-underline [overflow-wrap:anywhere]"
-                      style={PURCHASE_TITLE_STYLE}
+                      style={TITLE_STYLE}
                     >
                       {item.name}
                     </Link>
@@ -817,6 +813,6 @@ export default function CartPage() {
           </div>
         </div>
       </div>
-    </PurchaseFrame>
+    </PageFrame>
   );
 }

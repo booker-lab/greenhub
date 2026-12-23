@@ -172,7 +172,7 @@ const requireForTest = (specifier) => {
   if (specifier === '@/lib/round-schedule-label') return { formatRoundTime: () => null };
   if (
     specifier === '@/components/Button' ||
-    specifier === '@/components/PurchaseFrame' ||
+    specifier === '@/components/PageFrame' ||
     specifier === 'next/navigation' ||
     specifier === 'next/script' ||
     specifier === 'next-auth/react' ||

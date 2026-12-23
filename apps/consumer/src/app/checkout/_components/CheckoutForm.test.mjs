@@ -99,7 +99,8 @@ const requireForTest = (specifier) => {
     specifier === 'lucide-react' ||
     specifier === '@/components/ArchPhoto' ||
     specifier === '@/components/Button' ||
-    specifier === '@/components/PurchaseFrame' ||
+    specifier === '@/components/PageFrame' ||
+    specifier === '@/components/PaymentMethodPicker' ||
     specifier === '@greenhub/ui/components/checkbox' ||
     specifier === '@greenhub/ui/components/field' ||
     specifier === '@greenhub/ui/components/input' ||
@@ -249,12 +250,21 @@ test('결제 화면 세 곳은 기본 결제수단을 고정하지 않고 선택
   assert.equal(pageSource.match(/useState<PaymentMethod>\(DEFAULT_PAYMENT_METHOD\)/g)?.length, 3);
 });
 
-test('결제 버튼 문구는 고른 결제수단을 따른다', () => {
+test('결제 버튼 문구는 고른 결제수단을 따른다', async () => {
   const { paymentButtonLabel } = loadPaymentMethodOptions({});
   assert.equal(paymentButtonLabel('kakaopay'), '카카오페이로 결제하기');
   assert.equal(paymentButtonLabel('naverpay'), '네이버페이로 결제하기');
   assert.equal(paymentButtonLabel('card'), '카드로 결제하기');
-  assert.match(formSource, /PAYMENT_METHOD_OPTIONS\.map/);
+  // 고르는 칸은 주문 상세와 함께 쓰는 부품이 그린다.
+  const pickerSource = await readFile(
+    new URL('../../../components/PaymentMethodPicker.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(pickerSource, /PAYMENT_METHOD_OPTIONS\.map/);
+  assert.match(
+    formSource,
+    /<PaymentMethodPicker[^>]*value=\{paymentMethod\}\s+onChange=\{onPaymentMethodChange\}/,
+  );
   assert.match(formSource, /paymentButtonLabel\(paymentMethod\)/);
 });
 
@@ -338,9 +348,10 @@ test('회차 결제 필수 고지는 회차 도착 시각으로 배송 약속을
 
 test('주문·결제를 처리하는 동안에는 뒤로 버튼을 누를 수 없다', async () => {
   const frameSource = await readFile(
-    new URL('../../../components/PurchaseFrame.tsx', import.meta.url),
+    new URL('../../../components/PageFrame.tsx', import.meta.url),
     'utf8',
   );
-  assert.match(formSource, /<PurchaseFrame [^>]*backDisabled=\{isLoading\}/);
-  assert.match(frameSource, /onClick=\{goBack\}\s+disabled=\{backDisabled\}/);
+  assert.match(formSource, /<PageFrame [^>]*backDisabled=\{isLoading\}/);
+  assert.match(frameSource, /onClick=\{goBack\} disabled=\{backDisabled\}/);
+  assert.match(frameSource, /onClick=\{onClick\}\s+disabled=\{disabled\}/);
 });

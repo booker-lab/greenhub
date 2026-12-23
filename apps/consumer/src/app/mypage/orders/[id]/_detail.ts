@@ -564,3 +564,10 @@ export function readOrderBenchmarkExtras(value: unknown): OrderBenchmarkExtras {
     packageLabel: typeof order.packageLabel === 'string' && order.packageLabel ? order.packageLabel : null,
   };
 }
+
+/** 주문 상세의 큰 사진: 첫 상품의 주문 시점 사진 주소. 없으면 null(난초 선 그림을 보인다). */
+export function readOrderPhotoUrl(value: unknown): string | null {
+  const items = isRecord(value) && Array.isArray(value.orderItems) ? value.orderItems : [];
+  const first: unknown = items[0];
+  return isRecord(first) && isNonEmptyString(first.productImageUrl) ? first.productImageUrl : null;
+}

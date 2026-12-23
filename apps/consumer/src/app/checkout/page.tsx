@@ -19,7 +19,7 @@ import {
   type PackageLabelState,
   packageLabelPayload,
 } from '@/components/benchmark/PackageLabelFields';
-import PurchaseFrame from '@/components/PurchaseFrame';
+import PageFrame from '@/components/PageFrame';
 import {
   type CartItem,
   isRoundCartItem,
@@ -832,15 +832,15 @@ function CartCheckoutContent() {
 
   if (cart.kind === 'loading') {
     return (
-      <PurchaseFrame title="결제">
+      <PageFrame title="결제">
         <p className="m-0 py-5">결제 상품을 확인하는 중...</p>
-      </PurchaseFrame>
+      </PageFrame>
     );
   }
   if (cart.kind === 'invalid') {
     // 새 탭·주소 직접 열기처럼 탭 저장소에 결제할 상품이 없으면 막다른 화면 대신 돌아갈 길을 준다.
     return (
-      <PurchaseFrame title="결제">
+      <PageFrame title="결제">
         <div className="mx-auto flex min-h-[50vh] max-w-[400px] flex-col justify-center gap-2 text-center">
           <p className="m-0 mb-4">결제할 상품 정보가 없어요. 장바구니에서 다시 결제해 주세요.</p>
           <Button className="h-14 w-full text-[17px]" onClick={() => router.push('/cart')}>
@@ -850,7 +850,7 @@ function CartCheckoutContent() {
             홈으로
           </Button>
         </div>
-      </PurchaseFrame>
+      </PageFrame>
     );
   }
   return cart.kind === 'round' ? (
@@ -874,9 +874,9 @@ export default function CheckoutPage() {
       />
       <Suspense
         fallback={
-          <PurchaseFrame title="결제">
+          <PageFrame title="결제">
             <p className="m-0 py-5">로딩 중...</p>
-          </PurchaseFrame>
+          </PageFrame>
         }
       >
         <CheckoutContent />

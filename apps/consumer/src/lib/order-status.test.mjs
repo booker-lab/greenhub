@@ -16,7 +16,7 @@ new Function('require', 'module', 'exports', compiled)(
   statusModule,
   statusModule.exports,
 );
-const { ORDER_STATUS_LABELS, orderTimelineStepLabel } = statusModule.exports;
+const { ORDER_STATUS_LABELS, orderStatusTitle, orderTimelineStepLabel } = statusModule.exports;
 
 const mypageSource = await readFile(new URL('../app/mypage/_client.tsx', import.meta.url), 'utf8');
 const detailSource = await readFile(
@@ -64,4 +64,20 @@ test('배송 현황 첫 단계는 상태 이름이 아니라 단계 이름(주�
   assert.equal(orderTimelineStepLabel('PREPARING'), '상품 준비 중');
   assert.equal(orderTimelineStepLabel('DELIVERED'), '배송 완료');
   assert.match(detailSource, /labels=\{steps\.map\(orderTimelineStepLabel\)\}/);
+});
+
+test('주문 상세의 큰 제목은 모든 상태에 있고, 멈추거나 끝난 주문을 오고 있다고 말하지 않는다', () => {
+  for (const status of Object.keys(ORDER_STATUS_LABELS)) {
+    assert.match(orderStatusTitle(status), /요$/, status);
+  }
+  assert.equal(orderStatusTitle('DELIVERING'), '꽃이 오고 있어요');
+  // E2E가 기다리는 문구다.
+  assert.equal(orderStatusTitle('CANCELLED'), '주문이 취소됐어요');
+  for (const status of ['PENDING', 'DELIVERY_HELD', 'CANCELLED', 'CLOSED_UNDELIVERED']) {
+    assert.doesNotMatch(orderStatusTitle(status), /오고|도착|준비/, status);
+  }
+  // 재배송비 결제 뒤 준비 중으로 돌아온 주문은 배송이 다시 시작되기를 기다리는 중이다.
+  assert.equal(orderStatusTitle('PREPARING'), '꽃을 준비하고 있어요');
+  assert.equal(orderStatusTitle('PREPARING', { holdActive: true }), '재배송을 기다리고 있어요');
+  assert.equal(orderStatusTitle('DELIVERING', { holdActive: true }), '꽃이 오고 있어요');
 });

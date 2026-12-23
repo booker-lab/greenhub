@@ -24,7 +24,6 @@ import {
   validateDeliveryInfoForm,
 } from '@/lib/order-delivery-info';
 import { ORDER_DETAIL_STALE_MESSAGE } from '@/lib/order-detail-message';
-import { TOUCH_HEIGHT } from '@/lib/touch-target';
 
 type Notice = { tone: 'done' | 'error'; text: string } | null;
 
@@ -181,7 +180,7 @@ export function DeliveryInfoEdit({
         </p>
       )}
       {form === null && canOpen && (
-        <Button variant="plain" className="self-start" onClick={openForm}>
+        <Button variant="secondary" className="mt-1 h-[50px] w-full text-base" onClick={openForm}>
           {DELIVERY_INFO_CHANGE_LABEL}
         </Button>
       )}
@@ -201,7 +200,7 @@ export function DeliveryInfoEdit({
             {({ id, describedBy }) => (
               <Input
                 id={id}
-                className={TOUCH_HEIGHT}
+                className="h-[52px] text-base"
                 placeholder={MANUAL_ADDRESS_PLACEHOLDER}
                 value={form.address}
                 maxLength={ADDRESS_MAX_LENGTH}
@@ -216,7 +215,7 @@ export function DeliveryInfoEdit({
             {({ id, describedBy }) => (
               <Input
                 id={id}
-                className={TOUCH_HEIGHT}
+                className="h-[52px] text-base"
                 placeholder="동·호수"
                 value={form.addressDetail}
                 maxLength={ADDRESS_DETAIL_MAX_LENGTH}
@@ -230,7 +229,7 @@ export function DeliveryInfoEdit({
             {({ id, describedBy }) => (
               <Input
                 id={id}
-                className={TOUCH_HEIGHT}
+                className="h-[52px] text-base"
                 inputMode="numeric"
                 value={form.zipCode}
                 aria-invalid={errors.zipCode ? true : undefined}
@@ -247,7 +246,7 @@ export function DeliveryInfoEdit({
             {({ id, describedBy }) => (
               <Input
                 id={id}
-                className={TOUCH_HEIGHT}
+                className="h-[52px] text-base"
                 type="tel"
                 placeholder="010-1234-5678"
                 value={form.deliveryPhone}
@@ -266,6 +265,7 @@ export function DeliveryInfoEdit({
             {({ id, describedBy }) => (
               <Textarea
                 id={id}
+                className="text-base"
                 value={form.requestNote}
                 maxLength={ORDER_REQUEST_NOTE_MAX_LENGTH}
                 autosize
@@ -277,13 +277,20 @@ export function DeliveryInfoEdit({
             )}
           </FieldBlock>
           {isStaleRead && <p className="m-0 text-sm">{ORDER_DETAIL_STALE_MESSAGE}</p>}
-          <div className="flex flex-wrap gap-2.5">
-            <LoadingButton type="submit" loading={busy} disabled={busy || isStaleRead}>
+          <div className="flex gap-2">
+            <LoadingButton
+              type="submit"
+              className="h-[50px] flex-1 text-base"
+              buttonHeight={50}
+              loading={busy}
+              disabled={busy || isStaleRead}
+            >
               저장하기
             </LoadingButton>
             <Button
               type="button"
-              variant="plain"
+              variant="secondary"
+              className="h-[50px] px-6 text-base"
               disabled={busy}
               onClick={() => {
                 setForm(null);

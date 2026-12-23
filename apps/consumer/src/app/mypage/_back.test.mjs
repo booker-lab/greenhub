@@ -41,10 +41,11 @@ test('직접 들어와 기록이 없거나 읽을 수 없으면 MY로 보낸다'
   }
 });
 
-test('뒤로가기 버튼은 기존 MY 하위 화면과 같은 모양·이름을 쓰고 기록이 없으면 MY로 간다', () => {
-  assert.match(buttonSource, /aria-label="뒤로 가기"/);
-  assert.match(buttonSource, /variant="ghost"/);
-  assert.match(buttonSource, /<ChevronLeft size=\{20\} className="size-5" \/>/);
+test('뒤로가기 버튼은 공용 틀의 버튼과 같은 이름을 쓰고 기록이 없으면 MY로 간다', () => {
+  assert.match(buttonSource, /import \{ BackButton \} from '@\/components\/PageFrame'/);
+  assert.match(buttonSource, /<BackButton\s+label="뒤로 가기"\s+inline/);
+  // 갈 곳이 정해진 화면이 onBack을 주지 않으면 기록에 따라 움직인다.
+  assert.match(buttonSource, /onClick=\{onBack \?\? goBack\}/);
   assert.match(buttonSource, /resolveMyPageBack\(window\.history\.length\) === 'back'/);
   assert.match(buttonSource, /router\.back\(\)/);
   assert.match(buttonSource, /router\.replace\(MYPAGE_BACK_FALLBACK_HREF\)/);

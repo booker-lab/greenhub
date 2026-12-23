@@ -11,7 +11,6 @@ import { Field, FieldDescription, FieldLabel } from '@greenhub/ui/components/fie
 import { Input } from '@greenhub/ui/components/input';
 import { Textarea } from '@greenhub/ui/components/textarea';
 import { cn } from '@greenhub/ui/lib/utils';
-import { Check } from 'lucide-react';
 import {
   type ComponentProps,
   type CSSProperties,
@@ -27,12 +26,13 @@ import PackageLabelFields, {
   type PackageLabelState,
 } from '@/components/benchmark/PackageLabelFields';
 import { LoadingButton } from '@/components/LoadingButton';
-import PurchaseFrame, {
+import PageFrame, {
   PURCHASE_BAR,
-  PURCHASE_COLUMNS,
-  PURCHASE_SECTION_TITLE,
-  PURCHASE_TITLE_STYLE,
-} from '@/components/PurchaseFrame';
+  SECTION_TITLE,
+  TITLE_STYLE,
+  TWO_COLUMNS,
+} from '@/components/PageFrame';
+import PaymentMethodPicker from '@/components/PaymentMethodPicker';
 import { type CartItem, isRoundCartItem } from '@/hooks/useCart';
 import type { PaymentMethod } from '@/hooks/usePayment';
 import {
@@ -46,7 +46,7 @@ import {
   readPostcodeConstructor,
 } from '@/lib/checkout-address';
 import type { PaymentFailureNotice } from '@/lib/payment-failure-message';
-import { PAYMENT_METHOD_OPTIONS, paymentButtonLabel } from '@/lib/payment-method-options';
+import { paymentButtonLabel } from '@/lib/payment-method-options';
 import { roundPayBlockers } from '@/lib/payment-readiness';
 import { formatRoundDeliveryPromise, formatRoundTime } from '@/lib/round-schedule-label';
 import { TOUCH_CHECKBOX, TOUCH_HEIGHT } from '@/lib/touch-target';
@@ -112,9 +112,9 @@ function formatDeliveryDate(iso: string): string {
   });
 }
 
-// ① 외형 유지: Mantine TextInput·Textarea(InputWrapper)와 같은 구조·연결. 라벨(for) → 설명(p) → 입력칸 → 오류(p).
-// 입력칸은 오류·설명을 aria-describedby로 가리키고 오류가 있으면 aria-invalid다. Mantine 감싸개는 역할이 없는
-// div라 Field의 role="group"은 지운다. 필수 표시는 FieldLabel required(" *", aria-hidden)와 입력칸 required.
+// 입력칸 묶음의 구조와 연결. 라벨(for) → 설명(p) → 입력칸 → 오류(p).
+// 입력칸은 오류·설명을 aria-describedby로 가리키고 오류가 있으면 aria-invalid다. 칸 하나는 묶음이 아니므로
+// Field의 role="group"은 지운다. 필수 표시는 FieldLabel required(" *", aria-hidden)와 입력칸 required.
 // 라벨 글자에 "(필수)"가 이미 있는 칸은 requiredMark={false}로 빨간 별표를 뺀다(빨강은 문제 상태에만, design-standard §2).
 function useFieldIds(description: ReactNode, error: ReactNode) {
   const id = useId();
@@ -152,7 +152,7 @@ function FieldFrame({
   children: ReactNode;
 }) {
   return (
-    // biome-ignore lint/a11y/useValidAriaRole: Field 기본 role="group"을 지워 Mantine 감싸개(역할 없는 div)와 같은 접근성 트리로 둔다.
+    // biome-ignore lint/a11y/useValidAriaRole: Field 기본 role="group"을 지운다. 칸 하나는 묶음이 아니다.
     <Field role={undefined} style={style}>
       {label && (
         <FieldLabel
@@ -165,7 +165,7 @@ function FieldFrame({
         </FieldLabel>
       )}
       {description && (
-        // ② 방향(design-standard §3): 굵지 않은 설명 글씨는 15px(text-sm, 줄 높이 1.45)·보조 글자색.
+        // 굵지 않은 설명 글씨는 15px(text-sm, 줄 높이 1.45)·보조 글자색.
         // 공용 FieldDescription 기본값(13px·gray-6, 흰 바탕 대비 3.3:1)을 이 화면에서만 덮어쓴다.
         <FieldDescription
           id={descriptionId}
@@ -344,20 +344,16 @@ export default function CheckoutForm({
   const arrivalLabel = closedNotice ? null : (benchmark?.arrivalLabel ?? roundArrival);
 
   return (
-    <PurchaseFrame title="결제" wide={isRoundCheckout} backDisabled={isLoading}>
+    <PageFrame title="결제" wide={isRoundCheckout} backDisabled={isLoading}>
       {notice}
       {/* 읽는 순서는 휴대폰·PC 모두 주문 정보 → 입력 → 결제 버튼이다. PC는 주문 정보와 결제 버튼만 오른쪽 단에 놓는다. */}
-      <div className={cn(PURCHASE_COLUMNS, 'pt-1 pc:grid-rows-[auto_1fr] pc:pt-0')}>
+      <div className={cn(TWO_COLUMNS, 'pt-1 pc:grid-rows-[auto_1fr] pc:pt-0')}>
         <section
           aria-labelledby="checkout-summary-title"
           className="rounded-[4px] bg-card p-4 pc:col-start-2 pc:row-start-1 pc:p-6"
         >
           <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-            <h2
-              id="checkout-summary-title"
-              className={PURCHASE_SECTION_TITLE}
-              style={PURCHASE_TITLE_STYLE}
-            >
+            <h2 id="checkout-summary-title" className={SECTION_TITLE} style={TITLE_STYLE}>
               주문 정보
             </h2>
             {items.length > 0 && (
@@ -612,42 +608,12 @@ export default function CheckoutForm({
           </CheckoutSection>
 
           <CheckoutSection id="checkout-payment-title" title="무엇으로 결제할까요">
-            <div
-              role="radiogroup"
+            <PaymentMethodPicker
+              name="checkout-payment-method"
               aria-labelledby="checkout-payment-title"
-              className="flex flex-col gap-2"
-            >
-              {PAYMENT_METHOD_OPTIONS.map(({ method, label, dot }) => {
-                const isSelected = paymentMethod === method;
-                return (
-                  <label
-                    key={method}
-                    className={cn(
-                      'relative flex min-h-14 cursor-pointer items-center gap-2.5 rounded-[4px] border-2 border-solid bg-card px-4 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary has-focus-visible:outline-solid',
-                      isSelected ? 'border-primary font-bold' : 'border-border',
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      name="checkout-payment-method"
-                      value={method}
-                      checked={isSelected}
-                      onChange={() => onPaymentMethodChange(method)}
-                      className="pointer-events-none absolute inset-0 m-0 appearance-none opacity-0"
-                    />
-                    <span
-                      aria-hidden
-                      className="size-3.5 shrink-0 rounded-full"
-                      style={{ background: dot }}
-                    />
-                    <span className="flex-1">{label}</span>
-                    {isSelected && (
-                      <Check size={22} strokeWidth={1.9} aria-hidden className="text-primary" />
-                    )}
-                  </label>
-                );
-              })}
-            </div>
+              value={paymentMethod}
+              onChange={onPaymentMethodChange}
+            />
           </CheckoutSection>
 
           {isRoundCheckout && (
@@ -732,7 +698,7 @@ export default function CheckoutForm({
             className={cn(PURCHASE_BAR, 'bottom-0 pb-[calc(16px+env(safe-area-inset-bottom))]')}
           >
             {error && (
-              // Mantine Alert(mb sm, role="alert") 계산값. 고객이 결제창을 닫은 안내는 문제 상태가 아니라 살구 면이고,
+              // 고객이 결제창을 닫은 안내는 문제 상태가 아니라 살구 면이고,
               // 결제 실패·주문 거절·결제 불가는 빨강 면이다(design-standard.md §2 "빨강은 문제 상태에만").
               <Alert
                 variant={error.kind === 'canceled' ? 'secondary' : 'destructive'}
@@ -790,7 +756,7 @@ export default function CheckoutForm({
           </div>
         </div>
       </div>
-    </PurchaseFrame>
+    </PageFrame>
   );
 }
 
@@ -819,7 +785,7 @@ function CheckoutSection({
 }) {
   return (
     <section aria-labelledby={id} className={cn('flex flex-col gap-3 pt-8', first && 'pc:pt-0')}>
-      <h2 id={id} className={PURCHASE_SECTION_TITLE} style={PURCHASE_TITLE_STYLE}>
+      <h2 id={id} className={SECTION_TITLE} style={TITLE_STYLE}>
         {title}
       </h2>
       {children}

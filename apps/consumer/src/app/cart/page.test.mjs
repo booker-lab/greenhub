@@ -74,7 +74,7 @@ const requireForTest = (specifier) => {
     specifier === '@/components/Button' ||
     specifier === '@/components/DeadlineStrip' ||
     specifier === '@/components/EmptyStateIcon' ||
-    specifier === '@/components/PurchaseFrame' ||
+    specifier === '@/components/PageFrame' ||
     specifier === 'lucide-react' ||
     specifier === '@/hooks/useSaleRounds' ||
     specifier === '@/lib/round-schedule-label'
