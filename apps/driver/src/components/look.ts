@@ -8,9 +8,6 @@ export const text = 'm-0 p-0 text-base/[1.55] font-normal';
 export const screenTitle =
   'm-0 text-(length:--font-size-title) leading-[1.35] font-extrabold tracking-[-0.02em] text-(--color-text)';
 
-/** 화면을 바꾸는 다음 커밋까지만 두는 예전 이름. */
-export const titleH4 = screenTitle;
-
 /** 흰 카드 면. 안쪽 여백은 쓰는 곳에서 준다(행 전체가 링크인 카드가 있다). */
 export const card = 'rounded-[var(--radius)] bg-card';
 

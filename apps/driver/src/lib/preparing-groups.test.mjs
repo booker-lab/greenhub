@@ -37,7 +37,7 @@ test('배정 여부가 없는 이전 API 응답은 나누지 않는다(한 묶�
   assert.equal(groupPreparingOrders([]), null);
 });
 
-test('작업 보드 수거 대기 탭은 묶음 제목에 건수를 쓰고 배송 중 탭은 나누지 않는다', () => {
+test('배송 목록 수거 대기 탭은 묶음 제목에 건수를 쓰고 배송 중 탭은 나누지 않는다', () => {
   assert.match(
     boardSource,
     /const groups = tab === 'preparing' \? groupPreparingOrders\(orders\) : null;/,

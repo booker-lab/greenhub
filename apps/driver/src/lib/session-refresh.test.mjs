@@ -394,7 +394,7 @@ test('기사 주문 조회는 apiRead를 쓰고 명령은 apiFetch로 한 번만
     photoCaptureSource,
     /apiRead\(`\/driver\/orders\/\$\{encodeURIComponent\(orderId\)\}`, token\)/,
   );
-  // 모든 apiRead 호출은 기사 조회(/driver/orders 목록·상세, 작업 보드의 /driver/summary 요약)뿐이다.
+  // 모든 apiRead 호출은 기사 조회(/driver/orders 목록·상세, 배송 목록의 /driver/summary 요약)뿐이다.
   for (const source of [
     boardSource,
     mapSource,
@@ -410,7 +410,7 @@ test('기사 주문 조회는 apiRead를 쓰고 명령은 apiFetch로 한 번만
     boardSource,
     /apiRead\('\/driver\/summary', token, \{ signal: controller\.signal \}\)/,
   );
-  // 명령(PATCH·POST)은 apiFetch로 한 번 보내며 apiRead로 감싸지 않는다(작업 보드의 한 번에 수거 포함).
+  // 명령(PATCH·POST)은 apiFetch로 한 번 보내며 apiRead로 감싸지 않는다(배송 목록의 한 번에 수거 포함).
   for (const source of [boardSource, detailSource, photoCaptureSource, holdModalSource]) {
     const commandCount = (source.match(/method: '(?:PATCH|POST)'/g) ?? []).length;
     const commandCalls = [

@@ -2,7 +2,13 @@ import type { Order } from '@greenhub/shared';
 import { cn } from '@greenhub/ui/lib/utils';
 import Link from 'next/link';
 import { getRedeliveryPaymentPresentation } from '@/app/board/_lib/redelivery-payment';
-import { isPreAssignmentOrder, preAssignmentNote, splitDeliveryAddress } from '@/lib/address-parts';
+import {
+  addressHeadline,
+  headlineFontSize,
+  isPreAssignmentOrder,
+  preAssignmentNote,
+  splitDeliveryAddress,
+} from '@/lib/address-parts';
 import { formatDeliveryDayLabel } from '@/lib/delivery-day';
 import {
   type DriverOrderItem,
@@ -11,11 +17,11 @@ import {
   orderItemsSummary,
 } from '@/lib/order-quantity';
 import { type PickupPlace, readPickupPlace } from '@/lib/pickup-place';
-import { text } from './look';
+import { chip, chipTone, text } from './look';
 import { PendingPhotoBadge, usePendingPhotoBadge } from './pending-photo-notice';
 
-// 기사 ② 방향(design-direction.md §6 "한 손 배송 목록"): 틀은 흰 바탕·검정 글자이고 색은 문제 상태(빨강)에만 쓴다.
-// 배송 중 탭의 첫 배송지는 동·호수를 크게 쓴 "다음 배송지"(variant="next"), 나머지는 두 줄 행(variant="row")이다.
+// 배송 중 탭의 첫 배송지는 동·호수를 크게 쓴 초록 카드 "다음 배송지"(variant="next", 한 화면에 하나), 나머지는
+// 흰 카드 행(variant="row", 면은 목록이 그린다)이다(ui-redesign-plan.md §5.3·§5.5).
 
 export type DriverListOrder = Order & {
   items?: DriverOrderItem[];
@@ -48,13 +54,8 @@ function formatTime(value?: string | null) {
   });
 }
 
-const itemStyle = {
-  fontSize: 'var(--font-size-xl)',
-  fontWeight: 'var(--fw-bold)',
-  lineHeight: 1.4,
-  fontVariantNumeric: 'tabular-nums',
-} as const;
-
+// 한국어 주소가 낱말 중간에서 줄을 바꾸지 않게 한다. 긴 낱말만 아무 데서나 끊는다.
+const keepWords = { wordBreak: 'keep-all', overflowWrap: 'anywhere' } as const;
 const muted = { fontSize: 'var(--font-size-sm)', color: 'var(--driver-text-muted)' } as const;
 
 export default function OrderCard({
@@ -85,6 +86,9 @@ export default function OrderCard({
         base: '-',
         detail: null,
       });
+  const headline = isHub
+    ? { title: parts.detail ?? parts.base, context: parts.base }
+    : addressHeadline(parts);
   const itemsText = itemLines
     ? itemLines.join(', ')
     : order.productName
@@ -98,6 +102,7 @@ export default function OrderCard({
       className={text}
       style={{
         ...muted,
+        ...keepWords,
         color: payment.color === 'red' ? 'var(--color-danger)' : 'var(--driver-text-muted)',
         fontWeight: payment.color === 'red' ? 'var(--fw-bold)' : 'var(--fw-regular)',
       }}
@@ -107,103 +112,94 @@ export default function OrderCard({
   );
 
   if (variant === 'next') {
+    const nowMuted = { fontSize: 'var(--font-size-sm)', color: 'var(--driver-now-muted)' } as const;
     return (
       <Link
         href={`/board/${order.id}`}
         // 상세는 화면에서 주문을 다시 조회하므로 카드마다 미리 받아 proxy 인증 확인을 늘리지 않는다.
         prefetch={false}
         data-testid={`driver-order-${order.id}`}
-        className="block rounded-[var(--radius)] p-4 text-inherit no-underline"
-        style={{ backgroundColor: 'var(--color-surface-muted)', color: 'var(--color-text)' }}
+        className="flex flex-col gap-3 rounded-[var(--radius)] bg-(--driver-now) p-[18px] text-(--driver-now-ink) no-underline"
       >
         <div className="flex flex-col gap-1">
-          <p className={text} style={muted}>
+          <p className={text} style={{ ...nowMuted, ...keepWords }}>
             다음 배송지{deliveryDayText ? ` · ${deliveryDayText}` : ''}
             {methodText ? ` · ${methodText}` : ''}
-            {parts.detail ? ` · ${parts.base}` : ''}
+            {headline.context ? ` · ${headline.context}` : ''}
           </p>
           <h2
-            className="m-0"
-            style={{
-              fontSize: parts.detail ? 28 : 'var(--font-size-xl)',
-              fontWeight: 'var(--fw-extrabold)',
-              lineHeight: 1.3,
-              wordBreak: 'keep-all',
-            }}
+            className="m-0 leading-[1.2] font-extrabold tracking-[-0.03em] tabular-nums"
+            style={{ fontSize: headlineFontSize(headline.title), ...keepWords }}
           >
-            {parts.detail ?? parts.base}
+            {headline.title}
           </h2>
-          {pendingPhoto}
         </div>
-        {/* 건넬 상품을 크게: 상품마다 한 줄(20px 굵게). */}
-        <div className="mt-3 flex flex-col">
-          {itemLines
-            ? itemLines.map((line, index) => (
-                <p
-                  // biome-ignore lint/suspicious/noArrayIndexKey: 주문 상품 줄은 응답 순서 그대로 고정 — reorder 없음
-                  key={index}
-                  className={text}
-                  style={itemStyle}
-                >
-                  {line}
-                </p>
-              ))
-            : itemsText && (
-                <p className={text} style={itemStyle}>
-                  {itemsText}
-                </p>
-              )}
+        {/* 멈춘 사진의 문제 색이 초록 면에 묻히지 않게 흰 카드 면 위에 둔다. */}
+        {pendingPhoto && (
+          <span className="self-start rounded-[9px] bg-card px-2.5 py-1 text-(--color-text)">
+            {pendingPhoto}
+          </span>
+        )}
+        <div className="flex flex-col gap-0.5">
+          {/* 건넬 상품: 상품마다 한 줄. */}
+          {(itemLines ?? (itemsText ? [itemsText] : [])).map((line, index) => (
+            <p
+              // biome-ignore lint/suspicious/noArrayIndexKey: 주문 상품 줄은 응답 순서 그대로 고정 — reorder 없음
+              key={index}
+              className="m-0 text-lg/[1.4] font-bold tabular-nums"
+              style={keepWords}
+            >
+              {line}
+            </p>
+          ))}
+          <p className={text} style={nowMuted}>
+            받는 분 {order.buyerName || '–'}
+          </p>
+          {payment && (
+            <p
+              className={text}
+              style={{
+                fontSize: 'var(--font-size-sm)',
+                fontWeight: 'var(--fw-bold)',
+                ...keepWords,
+              }}
+            >
+              {payment.label} · {payment.description}
+            </p>
+          )}
         </div>
-        <p className={cn(text, 'mt-1')} style={muted}>
-          받는 분 {order.buyerName || '–'}
-        </p>
-        {paymentLine && <div className="mt-1">{paymentLine}</div>}
+        {/* 카드 전체가 배송지로 가는 링크이고, 이 면은 누를 자리를 보여 준다. */}
+        <span className="flex h-[54px] items-center justify-center rounded-[16px] bg-(--driver-now-action) text-[17px] font-bold text-(--driver-now-action-ink)">
+          배송지 열기
+        </span>
       </Link>
     );
   }
 
-  // 행은 세 줄이다: 1줄 주소, 2줄 배송일·받는 분, 3줄 상품 요약(+ 수거 대기 탭의 수거 시각).
-  // 한 줄에 이어 붙이면 390px에서 상품 뒤쪽과 수거 시각이 늘 잘려, 수거 시각은 줄어들지 않는 칸에 따로 둔다.
+  // 행: 제목은 동·호수(없으면 도로명·번지), 다음 줄은 배송일·나머지 주소·받는 분, 끝줄은 상품 요약(+ 수거 대기 탭의 수거 시각).
+  // 상품과 수거 시각을 한 줄에 이어 붙이면 390px에서 수거 시각이 늘 잘려, 수거 시각은 줄어들지 않는 칸에 따로 둔다.
   const rowItemsText = orderItemsSummary(order.items) ?? itemsText;
   const pickupTimeText = tab === 'preparing' ? `수거 ${formatTime(order.preparedAt)}` : null;
   // 배정 전 주문은 API가 받는 분 이름·상세 주소를 싣지 않고 주소 줄에 동 단위 지역만 준다(2026-12-02 사용자 결정).
   const buyerText = isPreAssignmentOrder(order) ? preAssignmentNote(order) : order.buyerName || '–';
-  const buyerLine = [methodText, buyerText].filter(Boolean).join(' · ');
+  const placeLine = [methodText, headline.context, buyerText].filter(Boolean).join(' · ');
 
   const rowBody = (
     <>
+      {isHeld && <span className={cn(chip, chipTone.held, 'mb-1 self-start')}>배송 보류</span>}
       {/* 주소는 찾아갈 곳이라 말줄임으로 지우지 않고 낱말 단위로 줄을 바꾼다. */}
-      <p
-        className={text}
-        style={{
-          fontWeight: 'var(--fw-bold)',
-          fontVariantNumeric: 'tabular-nums',
-          wordBreak: 'keep-all',
-          overflowWrap: 'anywhere',
-        }}
-      >
-        {parts.detail ? `${parts.detail} · ${parts.base}` : parts.base}
+      <p className="m-0 text-[17px]/[1.4] font-bold tabular-nums" style={keepWords}>
+        {headline.title}
       </p>
       {pendingPhoto}
-      <p className={cn(text, 'truncate')} style={muted}>
-        {isHeld && (
-          <span style={{ color: 'var(--color-danger)', fontWeight: 'var(--fw-bold)' }}>
-            <span
-              aria-hidden="true"
-              className="mr-1.5 inline-block size-2 rounded-full align-middle"
-              style={{ backgroundColor: 'var(--color-danger)' }}
-            />
-            배송 보류
-          </span>
-        )}
-        {isHeld && ' · '}
+      <p className={text} style={{ ...muted, ...keepWords }}>
         {deliveryDayText && (
           <span style={{ color: 'var(--color-text)', fontWeight: 'var(--fw-bold)' }}>
             {deliveryDayText} 배송
           </span>
         )}
         {deliveryDayText && ' · '}
-        {buyerLine}
+        {placeLine}
       </p>
       {(rowItemsText || pickupTimeText) && (
         <p className={cn(text, 'flex min-w-0 gap-1')} style={muted}>
@@ -222,13 +218,13 @@ export default function OrderCard({
 
   // 수거 장소 줄은 수거 대기 행 아래에 붙인다. 지도 링크는 행 링크·고르기 칸 밖에 둔다(링크 안에 링크를 두지 않는다).
   const pickup = tab === 'preparing' ? readPickupPlace(order) : null;
-  const rowPadding = pickup ? 'pt-3 pb-1' : 'py-3';
+  const rowPadding = pickup ? 'px-[18px] pt-4 pb-1' : 'px-[18px] py-4';
   const row = selection ? (
     // 한 번에 수거 고르기: 행 전체가 고르기 칸의 이름표이고 상세로 가지 않는다.
     <label
       data-testid={`driver-order-${order.id}`}
       className={cn(
-        'flex min-h-16 items-center gap-3',
+        'flex min-h-16 items-center gap-3 rounded-[var(--radius)]',
         rowPadding,
         selection.disabled ? 'cursor-not-allowed' : 'cursor-pointer',
       )}
@@ -236,8 +232,8 @@ export default function OrderCard({
     >
       <input
         type="checkbox"
-        className="size-6 shrink-0"
-        style={{ accentColor: 'var(--color-text)' }}
+        className="m-0 size-6 shrink-0"
+        style={{ accentColor: 'var(--brand)' }}
         checked={selection.checked}
         disabled={selection.disabled}
         onChange={selection.onToggle}
@@ -257,18 +253,19 @@ export default function OrderCard({
       prefetch={false}
       data-testid={`driver-order-${order.id}`}
       className={cn(
-        'flex min-h-16 flex-col justify-center gap-0.5 text-inherit no-underline',
+        'flex min-h-16 items-center gap-3 rounded-[var(--radius)] text-inherit no-underline',
         rowPadding,
       )}
       style={{ color: 'var(--color-text)' }}
     >
-      {rowBody}
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">{rowBody}</div>
+      <ChevronRight />
     </Link>
   );
 
   if (!pickup) return row;
   return (
-    <div className="flex flex-col pb-3">
+    <div className="flex flex-col pb-2">
       {row}
       <PickupLine orderId={order.id} pickup={pickup} indent={Boolean(selection)} />
     </div>
@@ -288,7 +285,7 @@ function PickupLine({
   return (
     <div
       data-testid={`driver-order-pickup-${orderId}`}
-      className={cn('flex items-center gap-3', indent && 'pl-9')}
+      className={cn('flex min-h-11 items-center gap-3 px-[18px]', indent && 'pl-[54px]')}
     >
       {/* 수거 장소도 들를 곳이라 말줄임 없이 줄을 바꾼다. */}
       <p
@@ -303,7 +300,7 @@ function PickupLine({
           target="_blank"
           rel="noopener noreferrer"
           aria-label="카카오맵에서 수거지 보기"
-          className="inline-flex min-h-11 shrink-0 items-center underline underline-offset-4"
+          className="-mr-2 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center underline underline-offset-4"
           style={{
             fontSize: 'var(--font-size-sm)',
             fontWeight: 'var(--fw-bold)',
@@ -314,5 +311,25 @@ function PickupLine({
         </a>
       )}
     </div>
+  );
+}
+
+function ChevronRight() {
+  return (
+    <svg
+      width="20"
+      height="20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+      className="shrink-0"
+    >
+      <path d="M9 5l7 7-7 7" />
+    </svg>
   );
 }

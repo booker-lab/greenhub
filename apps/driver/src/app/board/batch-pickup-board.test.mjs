@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 // 한 번에 수거 화면 배선 계약. 판정·순서·재전송 금지는 _lib/batch-pickup.test.ts(vitest)가 순수 함수로 확인하고,
-// 여기서는 작업 보드가 그 순수 함수와 기존 안전 규칙(ref 가드·scope 가드·인증 상실 정리)에 묶여 있는지 본다.
+// 여기서는 배송 목록가 그 순수 함수와 기존 안전 규칙(ref 가드·scope 가드·인증 상실 정리)에 묶여 있는지 본다.
 const boardSource = await readFile(new URL('./_client.tsx', import.meta.url), 'utf8');
 const cardSource = await readFile(
   new URL('../../components/OrderCard.tsx', import.meta.url),
@@ -95,7 +95,7 @@ test('수거 장소는 행·상세 모두 readPickupPlace로 그리고 상세에
   assert.match(cardSource, /readPickupPlace\(order\)/);
   assert.match(detailSource, /const pickup = readPickupPlace\(order\);/);
   const pickupAt = detailSource.indexOf('{pickup && (');
-  const addressAt = detailSource.indexOf('{addressParts.detail ?? addressParts.base}');
+  const addressAt = detailSource.indexOf('{headline.title}');
   assert.ok(pickupAt !== -1 && addressAt !== -1 && pickupAt < addressAt);
   // 행의 지도 링크는 상세 링크 밖에 둔다(링크 안 링크 금지).
   const linkEnd = cardSource.indexOf('</Link>\n  );\n\n  if (!pickup) return row;');

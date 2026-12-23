@@ -33,3 +33,37 @@ export function splitDeliveryAddress(
   const detail = whole.slice(head.length).trim();
   return detail ? { base: head, detail } : { base: whole, detail: null };
 }
+
+// 시·도 이름은 줄여 쓰기도 한다("서울 강남구 …"). 첫 낱말일 때만 본다.
+const SHORT_PROVINCES = new Set(
+  '서울 부산 대구 인천 광주 대전 울산 세종 경기 강원 충북 충남 전북 전남 경북 경남 제주'.split(' '),
+);
+const REGION_WORD = /^[가-힣]+(?:도|시|군|구|읍|면)$/;
+
+/**
+ * 동·호수가 없는 주소를 "시·군·읍" 지역과 도로명·번지로 나눈다. 문 앞에서 찾는 값(도로명·번지)을 크게 쓰려는 것이라
+ * 글자를 버리거나 바꾸지 않는다. 번지가 없거나(동 단위 지역만 온 배정 전 주문) 지역으로 시작하지 않으면 나누지 않는다(null).
+ */
+export function splitStreetAddress(address: string): { region: string; street: string } | null {
+  const words = address.trim().split(/\s+/);
+  let at = SHORT_PROVINCES.has(words[0]) ? 1 : 0;
+  while (at < words.length && REGION_WORD.test(words[at])) at += 1;
+  const street = words.slice(at).join(' ');
+  if (at === 0 || !/\d/.test(street)) return null;
+  return { region: words.slice(0, at).join(' '), street };
+}
+
+/** 배송지 제목(크게)과 그 위 작은 주소. 동·호수가 있으면 동·호수, 없으면 도로명·번지가 제목이다. */
+export function addressHeadline(parts: AddressParts): { title: string; context: string | null } {
+  if (parts.detail) return { title: parts.detail, context: parts.base };
+  const split = splitStreetAddress(parts.base);
+  return split
+    ? { title: split.street, context: split.region }
+    : { title: parts.base, context: null };
+}
+
+/** 배송지 제목 글자 크기(px). 동·호수는 42px이고, 긴 도로명·건물 이름은 첫 화면을 다 차지하지 않게 줄인다. */
+export function headlineFontSize(title: string): number {
+  if (title.length <= 12) return 42;
+  return title.length <= 24 ? 32 : 26;
+}

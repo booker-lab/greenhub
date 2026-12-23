@@ -153,6 +153,57 @@ const MANY_DELIVERING = [
   ),
 ];
 
+// 배송 중인 하루(완료 2·보류 1·남음 4): 동·호수 있는 곳, 상세 주소가 없는 도로명·지번 주소, 아주 긴 주소와 요청사항.
+const NO_UNIT_ORDER = driverOrder('order-deliv-road', {
+  status: 'DELIVERING',
+  buyerName: '이난초',
+  productName: '핑크 줄무늬',
+  items: [{ productName: '핑크 줄무늬', quantity: 1 }],
+  buyerPhone: '010-2222-3333',
+});
+const LONG_ORDER = driverOrder('order-deliv-long', {
+  status: 'DELIVERING',
+  buyerName: '남궁한그린마을주민대표',
+  address:
+    '경기도 이천시 대월면 사동로 123번길 45-67 이천한그린마을힐스테이트센트럴파크2단지아파트 관리사무소 옆 별관 지하 1층 B101-2호(택배 보관실 맞은편)',
+  deliveryAddress: {
+    address: '경기도 이천시 대월면 사동로 123번길 45-67 이천한그린마을힐스테이트센트럴파크2단지아파트',
+  },
+  productName: '순백 호접란 쌍대',
+  quantity: 6,
+  items: [
+    { productName: '순백 호접란 쌍대 특대형 도자기 화분 포함 선물 포장', quantity: 3 },
+    { productName: '만천홍', quantity: 2 },
+    { productName: '분갈이 흙', quantity: 1 },
+  ],
+  buyerPhone: '010-3333-4444',
+  requestNote:
+    '공동현관 비밀번호는 전화로 물어봐 주세요.\n아기가 자고 있어서 초인종은 누르지 말고 문 앞 의자 위에 올려 주세요. 화분이 넘어지지 않게 벽 쪽으로 붙여 주시면 감사하겠습니다.',
+});
+const PROGRESS_ORDERS = [
+  ...ORDERS.filter((o) => o.status === 'DELIVERING'),
+  NO_UNIT_ORDER,
+  driverOrder('order-deliv-lot', {
+    status: 'DELIVERING',
+    buyerName: '김그린',
+    address: '경기도 이천시 증포동 403',
+    deliveryAddress: { address: '경기도 이천시 증포동 403' },
+    productName: '만천홍',
+    buyerPhone: '010-4444-5555',
+  }),
+  LONG_ORDER,
+  ...ORDERS.filter((o) => o.status === 'DELIVERY_HELD'),
+];
+const progressRoutes = (orders, completedToday) => [
+  ['GET', /^\/driver\/orders$/, () => ({ body: orders.map(listView) })],
+  ['GET', /^\/driver\/summary$/, () => ({ body: { completedToday } })],
+  [
+    'GET',
+    /^\/driver\/orders\/(order-deliv-(?:road|lot|long))$/,
+    ({ params: [id] }) => ({ body: PROGRESS_ORDERS.find((o) => o.id === id) }),
+  ],
+];
+
 // 배정 여부·수거 장소가 있는 수거 대기(내 수거 2 + 맡을 수 있는 1). API 목록 투영(driver-order-read-model.ts)처럼
 // 수거 대기 주문에 assignedToMe·pickupStoreName·pickupAddress를, 회차 직배송 주문에 deliveryDate(회차 배송 시작)와
 // storeId를 싣는다. 한 번에 수거(여러 주문 한 번에 배송 시작)는 내 수거 중 회차 직배송이고 storeId가 있는 주문만 고른다.
@@ -256,6 +307,14 @@ export const scenarioRoutes = {
       ({ params: [id] }) => ({ body: PICKUP_ORDERS.find((o) => o.id === id) }),
     ],
   ],
+  progress: progressRoutes(PROGRESS_ORDERS, 2),
+  // 상세 주소가 없는 주문이 다음 배송지인 경우.
+  'progress-road': progressRoutes([NO_UNIT_ORDER, LONG_ORDER], 0),
+  empty: progressRoutes([], 0),
+  'all-done': progressRoutes([], 5),
+  'list-error': [
+    ['GET', /^\/driver\/orders$/, () => ({ status: 500, body: { message: '화면 확인용 오류' } })],
+  ],
   'completed-today': [['GET', /^\/driver\/completed-today$/, () => ({ body: COMPLETED_TODAY })]],
   'many-delivering': [['GET', /^\/driver\/orders$/, () => ({ body: MANY_DELIVERING.map(listView) })]],
   // 주문 다시 읽기를 0.8초 늦춘다. 처음 열 때도 늦지만 화면은 같다.
@@ -306,6 +365,58 @@ export const screens = [
     path: '/board?tab=delivering',
     scenario: 'many-delivering',
   },
+  {
+    id: 'board-progress',
+    group: '기사',
+    title: '배송 목록 · 완료·보류·남음',
+    path: '/board?tab=delivering',
+    scenario: 'progress',
+  },
+  {
+    id: 'board-progress-road',
+    group: '기사',
+    title: '배송 목록 · 다음 배송지에 동·호수 없음',
+    path: '/board?tab=delivering',
+    scenario: 'progress-road',
+  },
+  { id: 'board-empty', group: '기사', title: '배송 목록 · 없음', path: '/board', scenario: 'empty' },
+  {
+    id: 'board-all-done',
+    group: '기사',
+    title: '배송 목록 · 모두 끝남',
+    path: '/board?tab=delivering',
+    scenario: 'all-done',
+  },
+  {
+    id: 'board-error',
+    group: '기사',
+    title: '배송 목록 · 불러오지 못함',
+    path: '/board',
+    scenario: 'list-error',
+    expectedErrors: ['500'],
+  },
+  {
+    id: 'board-delivering-road',
+    group: '기사',
+    title: '배송지 · 동·호수·요청사항 없음',
+    path: '/board/order-deliv-road',
+    scenario: 'progress',
+  },
+  {
+    id: 'board-delivering-long',
+    group: '기사',
+    title: '배송지 · 긴 주소·긴 요청사항·여러 상품',
+    path: '/board/order-deliv-long',
+    scenario: 'progress',
+  },
+  {
+    id: 'board-order-missing',
+    group: '기사',
+    title: '배송지 · 주문 없음',
+    path: '/board/order-none-1',
+    expectedErrors: ['404'],
+  },
+  { id: 'map-empty', group: '기사', title: '지도 · 없음', path: '/map', scenario: 'empty' },
   // 모달·전체 화면 덮개·알림은 지금 보이는 화면이 중요해 화면 크기 그대로 찍는다(viewport: true).
   {
     id: 'modal-hold',

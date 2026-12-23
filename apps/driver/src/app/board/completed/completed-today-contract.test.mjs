@@ -4,7 +4,7 @@ import test from 'node:test';
 
 // 오늘 완료 내역·사진 다시 보기 화면(board/completed)의 소스 계약.
 // 권한 상실·사용자 전환 때 보호 데이터(완료 내역·사진)를 즉시 지우는지, 사진 창이 매번 주소를 새로 받고
-// referrer 없이 띄우는지, 들어오는 길(작업 보드 진행 줄·내 정보)이 있는지 확인한다.
+// referrer 없이 띄우는지, 들어오는 길(배송 목록 진행 카드·내 정보)이 있는지 확인한다.
 const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
 const clientSource = await read('./_client.tsx');
 const pageSource = await read('./page.tsx');
@@ -154,7 +154,7 @@ test('머리·빈 화면·오류 문구와 손님 정보 미노출', () => {
   assert.match(clientSource, /\(이전 목록 표시 중\)/);
   assert.match(clientSource, /로그인이 끝났어요\. 다시 로그인해 주세요\./);
   assert.doesNotMatch(clientSource, /buyerName|buyerPhone|받는 분/);
-  // 뒤로가기는 상세와 같은 판정(앱 안 기록이 없으면 작업 보드로 바꿔 보낸다)이다.
+  // 뒤로가기는 상세와 같은 판정(앱 안 기록이 없으면 배송 목록로 바꿔 보낸다)이다.
   assert.match(
     clientSource,
     /resolveDriverDetailBackAction\(readDriverDetailBackContext\(window\)\) === 'back'/,
@@ -162,17 +162,17 @@ test('머리·빈 화면·오류 문구와 손님 정보 미노출', () => {
   assert.match(clientSource, /router\.replace\('\/board'\);/);
 });
 
-test('작업 보드 진행 줄의 "오늘 완료 n곳"은 1곳 이상일 때만 완료 내역 링크다', () => {
+test('배송 목록 진행 카드의 "오늘 완료 n곳"은 1곳 이상일 때만 완료 내역 링크다', () => {
   const at = boardSource.indexOf('{completedToday !== null && completedToday > 0 && (');
   assert.ok(at !== -1, '1곳 이상일 때만 링크를 그려야 한다');
   const block = boardSource.slice(at, boardSource.indexOf('</Link>', at));
   assert.match(block, /<Link\s+href="\/board\/completed"/);
   assert.match(block, /오늘 완료 \{completedToday\}곳/);
   // 0곳은 링크 없이 글자만 둔다.
-  // 진행 줄은 항목마다 한 덩어리(whitespace-nowrap)로 묶어 항목 사이에서만 줄을 바꾼다.
+  // 글자 한 덩어리(whitespace-nowrap)라 중간에서 줄이 바뀌지 않는다.
   assert.match(
     boardSource,
-    /\{completedToday === 0 && \(\s*<>\s*\{' · '\}\s*<span className="whitespace-nowrap">오늘 완료 0곳<\/span>\s*<\/>\s*\)\}/,
+    /\{completedToday === 0 && \(\s*<span className="[^"]*whitespace-nowrap[^"]*">\s*오늘 완료 0곳\s*<\/span>\s*\)\}/,
   );
   assert.equal(boardSource.match(/href="\/board\/completed"/g)?.length, 1);
 });

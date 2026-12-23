@@ -1,12 +1,13 @@
 'use client';
 
 import { apiPathSegment } from '@greenhub/shared';
+import { cn } from '@greenhub/ui/lib/utils';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { signOut, useSession } from 'next-auth/react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { AppButton } from '@/components/app-button';
-import { text } from '@/components/look';
+import { actionBar, card, screenTitle, sectionTitle, text } from '@/components/look';
 import OrderCard, { type DriverListOrder, type OrderRowSelection } from '@/components/OrderCard';
 import { PendingPhotoBadge, PendingPhotoBadgeProvider } from '@/components/pending-photo-notice';
 import { apiFetch, apiRead } from '@/lib/api';
@@ -419,43 +420,10 @@ export default function BoardClient() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100dvh' }}>
-      {/* 머리: 로고 + 제목 한 줄, 배송지 점 띠와 진행 한 줄, 탭(design-direction.md §6). 틀은 흰 바탕·검정 글자다.
-          목록은 날짜·회차와 관계없이 기사에게 보이는 주문을 모두 보여 주므로 제목에 오늘 날짜를 쓰지 않고,
-          오늘이 아닌 회차 주문은 행에 배송일을 쓴다(OrderCard). */}
-      <header
-        style={{
-          position: 'sticky',
-          top: 0,
-          zIndex: 10,
-          backgroundColor: 'var(--color-bg)',
-          padding: '12px 16px 0',
-        }}
-      >
-        <div className="flex min-h-11 items-center gap-3">
-          <span
-            aria-hidden="true"
-            style={{
-              fontFamily: 'var(--font-brand)',
-              fontWeight: 'var(--fw-extrabold)',
-              fontSize: 'var(--font-size-lg)',
-              color: 'var(--color-primary-dark)',
-              lineHeight: 1,
-            }}
-          >
-            Green Love
-          </span>
-          <h1
-            className="m-0"
-            style={{
-              fontSize: 'var(--font-size-md)',
-              fontWeight: 'var(--fw-bold)',
-              color: 'var(--color-text)',
-              lineHeight: 1.4,
-            }}
-          >
-            배송 목록
-          </h1>
-        </div>
+      {/* 머리: 제목 → 남은 곳과 진행 막대(ui-redesign-plan.md §5.5). 목록은 날짜·회차와 관계없이 기사에게 보이는 주문을
+          모두 보여 주므로 제목에 오늘 날짜를 쓰지 않고, 오늘이 아닌 회차 주문은 행에 배송일을 쓴다(OrderCard). */}
+      <header className="flex flex-col gap-3 px-3.5 pt-4">
+        <h1 className={cn(screenTitle, 'px-1')}>배송 목록</h1>
         {showProgress && (
           <DeliveryProgress
             preparing={preparing}
@@ -463,40 +431,35 @@ export default function BoardClient() {
             completedToday={completedToday}
           />
         )}
-
-        {/* 탭: 선택 표시는 색 없이 검정 3px 밑줄과 굵은 검정 글자다. */}
-        <div className="mt-2 flex">
-          {[
-            { key: 'preparing', label: '수거 대기', count: preparing.length },
-            { key: 'delivering', label: '배송 중', count: delivering.length },
-          ].map(({ key, label, count }) => (
-            <button
-              type="button"
-              key={key}
-              aria-pressed={tab === key}
-              className="flex min-h-12 flex-1 cursor-pointer appearance-none items-center justify-center border-0 bg-transparent p-0 text-inherit no-underline"
-              onClick={() => router.replace(`/board?tab=${key}`)}
-              style={{
-                fontSize: 'var(--font-size-md)',
-                fontWeight: tab === key ? 'var(--fw-bold)' : 'var(--fw-regular)',
-                borderBottom: `3px solid ${tab === key ? 'var(--color-text)' : 'transparent'}`,
-                color: tab === key ? 'var(--color-text)' : 'var(--driver-text-muted)',
-              }}
-            >
-              {label}
-              {count > 0 && (
-                <span className="ml-1.5" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                  {count}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
       </header>
+
+      {/* 탭만 위에 붙여 목록을 내려도 상태를 바꿀 수 있게 한다. 고른 탭은 짙은 면이다. */}
+      <div className="sticky top-0 z-10 flex gap-2 bg-(--color-bg) px-3.5 py-3">
+        {[
+          { key: 'preparing', label: '수거 대기', count: preparing.length },
+          { key: 'delivering', label: '배송 중', count: delivering.length },
+        ].map(({ key, label, count }) => (
+          <button
+            type="button"
+            key={key}
+            aria-pressed={tab === key}
+            className={cn(
+              'flex min-h-12 flex-1 cursor-pointer appearance-none items-center justify-center rounded-[14px] border-0 p-0 text-base',
+              tab === key
+                ? 'bg-(--driver-tab) font-bold text-(--driver-tab-ink)'
+                : 'bg-card font-normal text-(--driver-text-muted)',
+            )}
+            onClick={() => router.replace(`/board?tab=${key}`)}
+          >
+            {label}
+            {count > 0 && <span className="ml-1.5 tabular-nums">{count}</span>}
+          </button>
+        ))}
+      </div>
 
       {/* 주문 목록 */}
       <PendingPhotoBadgeProvider value={pendingBadges}>
-        <main style={{ flex: 1, padding: '16px' }}>
+        <main className="flex-1 px-3.5 pb-6">
           {pendingBannerVisible && session?.user.id && (
             <PendingPhotoBanner
               entries={pendingUnlisted}
@@ -509,8 +472,8 @@ export default function BoardClient() {
           )}
           {/* 고르기 모드 안내와 취소는 목록 상태(이전 목록 표시 중·빈 목록 포함)와 관계없이 늘 보여 모드에 갇히지 않게 한다. */}
           {batchBarVisible && (
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <p className={text} style={messageStyle}>
+            <div className="mb-3 flex items-center justify-between gap-3 px-1 [word-break:keep-all]">
+              <p className={text} style={{ color: 'var(--color-text)' }}>
                 배송을 시작할 내 수거 주문을 골라 주세요.
               </p>
               <TextButton
@@ -536,14 +499,14 @@ export default function BoardClient() {
             </BoardMessage>
           ) : error && !hasSuccessfulRead ? (
             <BoardMessage tone="danger" message={error}>
-              <AppButton tone="brand-outline" onClick={retry}>
+              <AppButton tone="soft" onClick={retry}>
                 다시 시도
               </AppButton>
             </BoardMessage>
           ) : error && hasSuccessfulRead ? (
             orders.length === 0 ? (
-              <div className="flex h-48 flex-col items-center justify-center gap-2.5">
-                <p className={text} style={{ ...messageStyle, color: 'var(--color-danger)' }}>
+              <div className={messageCard}>
+                <p className={text} style={dangerStyle}>
                   {error}
                 </p>
                 <p className={text} style={messageStyle}>
@@ -551,7 +514,7 @@ export default function BoardClient() {
                     ? '마지막 확인 당시 수거할 주문이 없었어요.'
                     : '마지막 확인 당시 배송 중인 주문이 없었어요.'}
                 </p>
-                <AppButton tone="brand-outline" onClick={() => setReloadKey((key) => key + 1)}>
+                <AppButton tone="soft" onClick={() => setReloadKey((key) => key + 1)}>
                   다시 시도
                 </AppButton>
               </div>
@@ -562,19 +525,12 @@ export default function BoardClient() {
                     최신 정보를 확인하고 있어요…
                   </p>
                 )}
-                <div className="flex flex-col items-center justify-center gap-2.5">
-                  <p className={text} style={{ ...messageStyle, color: 'var(--color-danger)' }}>
-                    {error} (이전 목록 표시 중)
-                  </p>
-                  <AppButton tone="brand-outline" onClick={retry}>
-                    다시 시도
-                  </AppButton>
-                </div>
+                <StaleNotice error={error} onRetry={retry} />
                 <OrderList key={tab} orders={orders} tab={tab} batch={batchSelection} />
               </div>
             )
           ) : refreshing && hasSuccessfulRead && orders.length === 0 ? (
-            <div className="flex h-48 flex-col items-center justify-center gap-2.5">
+            <div className={messageCard}>
               <p className={text} style={messageStyle}>
                 최신 정보를 확인하고 있어요…
               </p>
@@ -585,23 +541,14 @@ export default function BoardClient() {
               </p>
             </div>
           ) : orders.length === 0 ? (
-            <div className="flex h-48 flex-col items-center justify-center gap-2.5">
+            <div className={messageCard}>
               <p className={text} style={messageStyle}>
                 {tab === 'preparing' ? '수거할 주문이 없어요' : '배송 중인 주문이 없어요'}
               </p>
               {tab === 'preparing' && (
-                <button
-                  type="button"
-                  className="m-0 inline min-h-11 cursor-pointer appearance-none border-0 bg-transparent p-0 underline"
-                  style={{
-                    fontSize: 'var(--font-size-md)',
-                    fontWeight: 'var(--fw-bold)',
-                    color: 'var(--color-text)',
-                  }}
-                  onClick={() => router.push('/map')}
-                >
+                <AppButton tone="soft" onClick={() => router.push('/map')}>
                   지도에서 경로 보기
-                </button>
+                </AppButton>
               )}
             </div>
           ) : (
@@ -611,18 +558,12 @@ export default function BoardClient() {
                   최신 정보를 확인하고 있어요…
                 </p>
               )}
-              {error && (
-                <div className="flex flex-col items-center justify-center gap-2.5">
-                  <p className={text} style={{ ...messageStyle, color: 'var(--color-danger)' }}>
-                    {error} (이전 목록 표시 중)
-                  </p>
-                  <AppButton tone="brand-outline" onClick={retry}>
-                    다시 시도
-                  </AppButton>
-                </div>
-              )}
+              {error && <StaleNotice error={error} onRetry={retry} />}
               {batchEntryVisible && (
-                <TextButton
+                <AppButton
+                  tone="card"
+                  size="md"
+                  fullWidth
                   onClick={() => {
                     setBatchSummary(null);
                     setSelectedIds(new Set());
@@ -630,7 +571,7 @@ export default function BoardClient() {
                   }}
                 >
                   여러 주문 한 번에 배송 시작
-                </TextButton>
+                </AppButton>
               )}
               <OrderList key={tab} orders={orders} tab={tab} batch={batchSelection} />
             </div>
@@ -640,15 +581,7 @@ export default function BoardClient() {
 
       {/* 한 번에 수거: 고른 주문 수를 이름에 쓴 주요 버튼 하나를 하단 바 위에 고정한다(상세 주요 버튼과 같은 자리·크기). */}
       {batchBarVisible && (
-        <div
-          style={{
-            position: 'sticky',
-            bottom: 'calc(72px + env(safe-area-inset-bottom))',
-            padding: '12px 16px',
-            backgroundColor: 'var(--color-bg)',
-            boxShadow: 'var(--driver-bar-shadow)',
-          }}
-        >
+        <div className={actionBar}>
           <AppButton
             fullWidth
             size="xl"
@@ -698,7 +631,7 @@ function TextButton({
       style={{
         fontSize: 'var(--font-size-md)',
         fontWeight: 'var(--fw-bold)',
-        color: 'var(--color-text)',
+        color: 'inherit',
       }}
       disabled={disabled}
       onClick={onClick}
@@ -721,24 +654,20 @@ function BatchSummaryPanel({
   return (
     <section
       aria-label="한 번에 배송 시작 결과"
-      className="mb-3 flex flex-col gap-1.5 rounded-[var(--radius)] p-4"
-      style={{
-        // 문제 결과가 있으면 빨강 연한 면 + 검정 글자(상세 문제 면과 같다), 아니면 연회색 면.
-        backgroundColor: problem ? 'var(--color-danger-surface)' : 'var(--color-surface-muted)',
-      }}
+      // 문제 결과가 있으면 문제 안내 면(상세와 같다), 아니면 흰 카드.
+      className={cn(noticeCard, problem ? noticeDanger : noticePlain)}
     >
       <p
         className={text}
         style={{
           fontWeight: 'var(--fw-bold)',
-          color: 'var(--color-text)',
           fontVariantNumeric: 'tabular-nums',
         }}
       >
         {line}
       </p>
       {notes.map((note) => (
-        <p key={note} className={text} style={{ ...messageStyle, color: 'var(--color-text)' }}>
+        <p key={note} className={text} style={noticeText}>
           {note}
         </p>
       ))}
@@ -751,6 +680,32 @@ const messageStyle = {
   fontSize: 'var(--font-size-sm)',
   color: 'var(--driver-text-muted)',
 } as const;
+const dangerStyle = { color: 'var(--color-danger)', fontWeight: 'var(--fw-bold)' } as const;
+const noticeText = { fontSize: 'var(--font-size-sm)', color: 'inherit' } as const;
+
+/** 목록 대신 보이는 안내 카드(불러오는 중·없음·오류). 한국어 글은 낱말 단위로 줄을 바꾼다. */
+const messageCard = cn(
+  card,
+  'flex min-h-48 flex-col items-center justify-center gap-3 p-[18px] text-center [word-break:keep-all]',
+);
+const noticeCard =
+  'mb-3 flex flex-col gap-1.5 rounded-[var(--radius)] p-[18px] [word-break:keep-all]';
+const noticePlain = 'bg-card text-(--color-text)';
+const noticeDanger = 'bg-(--color-danger-surface) text-(--driver-danger-ink)';
+
+/** 다시 읽기에 실패해 이전 목록을 보이는 중이라는 안내. */
+function StaleNotice({ error, onRetry }: { error: string; onRetry: () => void }) {
+  return (
+    <div className={cn(noticeCard, noticeDanger, 'mb-0 items-start gap-3')}>
+      <p className={text} style={{ ...noticeText, fontWeight: 'var(--fw-bold)' }}>
+        {error} (이전 목록 표시 중)
+      </p>
+      <AppButton tone="soft" onClick={onRetry}>
+        다시 시도
+      </AppButton>
+    </div>
+  );
+}
 
 /**
  * 목록에 배송 중으로 보이지 않는 주문의 대기열 사진 안내(Y3). 기다리는 사진은 "지금 올리기"로 모두 올리고,
@@ -771,17 +726,12 @@ function PendingPhotoBanner({
   return (
     <section
       aria-label="처리 중인 사진"
-      className="mb-3 flex flex-col gap-1.5 rounded-[var(--radius)] p-4"
-      style={{
-        backgroundColor:
-          failed.length > 0 ? 'var(--color-danger-surface)' : 'var(--color-surface-muted)',
-      }}
+      className={cn(noticeCard, failed.length > 0 ? noticeDanger : noticePlain)}
     >
       <p
         className={text}
         style={{
           fontWeight: 'var(--fw-bold)',
-          color: 'var(--color-text)',
           fontVariantNumeric: 'tabular-nums',
         }}
       >
@@ -789,10 +739,12 @@ function PendingPhotoBanner({
       </p>
       {waiting.length > 0 && (
         <>
-          <p className={text} style={{ ...messageStyle, color: 'var(--color-text)' }}>
+          <p className={text} style={noticeText}>
             {PENDING_PHOTO_MESSAGES.WAITING}
           </p>
-          <TextButton
+          <AppButton
+            tone="soft"
+            className="mt-1.5 self-start"
             disabled={running}
             onClick={() => {
               if (running) return;
@@ -801,13 +753,13 @@ function PendingPhotoBanner({
             }}
           >
             {running ? '올리는 중…' : '지금 올리기'}
-          </TextButton>
+          </AppButton>
         </>
       )}
       {failed.map((entry) => (
         <div key={entry.orderId} className="flex flex-col gap-1 pt-1.5">
           <PendingPhotoBadge kind="failed" />
-          <p className={text} style={{ ...messageStyle, color: 'var(--color-text)' }}>
+          <p className={text} style={noticeText}>
             {pendingPhotoStatusMessage(entry, now)}
           </p>
           <div className="flex flex-wrap items-center gap-4">
@@ -818,7 +770,7 @@ function PendingPhotoBanner({
               style={{
                 fontSize: 'var(--font-size-md)',
                 fontWeight: 'var(--fw-bold)',
-                color: 'var(--color-text)',
+                color: 'inherit',
               }}
             >
               주문 보기
@@ -843,16 +795,10 @@ function BoardMessage({
   tone?: 'danger';
 }) {
   return (
-    <div className="flex h-48 flex-col items-center justify-center gap-2.5">
+    <div className={messageCard}>
       {message ? (
         <>
-          <p
-            className={text}
-            style={{
-              ...messageStyle,
-              color: tone === 'danger' ? 'var(--color-danger)' : messageStyle.color,
-            }}
-          >
+          <p className={text} style={tone === 'danger' ? dangerStyle : messageStyle}>
             {message}
           </p>
           {children}
@@ -996,26 +942,18 @@ function OrderGroup({
   batch?: BatchSelection | null;
 }) {
   return (
-    <section className="flex flex-col gap-1" aria-label={title}>
-      <h2
-        className="m-0"
-        style={{
-          fontSize: 'var(--font-size-md)',
-          fontWeight: 'var(--fw-bold)',
-          color: 'var(--color-text)',
-          lineHeight: 1.4,
-        }}
-      >
-        {title}
-        <span className="ml-1.5" style={{ fontVariantNumeric: 'tabular-nums' }}>
-          {total}
-        </span>
-      </h2>
-      {hint && (
-        <p className={text} style={messageStyle}>
-          {hint}
-        </p>
-      )}
+    <section className="flex flex-col gap-3 not-first:mt-2" aria-label={title}>
+      <div className="px-1">
+        <h2 className={sectionTitle}>
+          {title}
+          <span className="ml-1.5 tabular-nums">{total}</span>
+        </h2>
+        {hint && (
+          <p className={text} style={messageStyle}>
+            {hint}
+          </p>
+        )}
+      </div>
       {lead}
       <OrderRows orders={orders} tab={tab} batch={batch} />
       {footer}
@@ -1049,9 +987,9 @@ function OrderRows({
 }) {
   if (orders.length === 0) return null;
   return (
-    <ul className="m-0 list-none p-0">
-      {orders.map((order, index) => (
-        <li key={order.id} style={index === 0 ? undefined : { borderTop: 'var(--border)' }}>
+    <ul className="m-0 flex list-none flex-col gap-3 p-0">
+      {orders.map((order) => (
+        <li key={order.id} className={card}>
           <OrderCard
             order={order}
             tab={tab}
@@ -1066,27 +1004,21 @@ function OrderRows({
 function ShowMoreButton({ hidden, onClick }: { hidden: number; onClick: () => void }) {
   if (hidden <= 0) return null;
   return (
-    <button
-      type="button"
-      className="flex min-h-12 w-full cursor-pointer appearance-none items-center justify-center rounded-[var(--radius)] border-0 p-0"
-      style={{
-        backgroundColor: 'var(--color-surface-muted)',
-        color: 'var(--color-text)',
-        fontSize: 'var(--font-size-md)',
-        fontWeight: 'var(--fw-bold)',
-      }}
-      onClick={onClick}
-    >
+    <AppButton tone="card" size="md" fullWidth onClick={onClick}>
       남은 {hidden}곳 더 보기
-    </button>
+    </AppButton>
   );
 }
 
+/** 진행 막대를 한 곳에 한 칸으로 그리는 최대 칸 수. 넘으면 칸이 점처럼 작아져 완료·보류·남음 세 덩어리로 그린다. */
+const PROGRESS_CELL_LIMIT = 12;
+
 /**
- * 배송지 점 띠와 진행 한 줄. 목록 API가 주는 값(배송 중·보류·수거 대기 주문)만으로 그린다.
- * 숫자 기준: 점 띠와 진행 줄은 "내 주문"(배송 중·보류·내 수거)을 세고, 아무도 맡지 않은 주문은 점 띠에 그리지 않고
- * 진행 줄의 "맡을 수 있는 n곳"으로만 센다. 탭 숫자는 탭의 전체 행 수(내 수거 + 맡을 수 있는 주문)다.
- * 줄 끝의 "오늘 완료 n곳"은 목록이 아니라 기사 요약(GET /driver/summary)의 값이고, 읽지 못하면 그 부분만 숨긴다.
+ * 남은 곳과 진행 막대(완료·보류·남음). 목록 API가 주는 값(배송 중·보류·수거 대기 주문)과 기사 요약만으로 그린다.
+ * 숫자 기준: 막대와 글은 "내 주문"을 세고, 아무도 맡지 않은 주문은 "맡을 수 있는 n곳"으로만 센다.
+ * 막대는 오늘 완료·보류·배송 중만 칸으로 그린다(수거 대기는 아직 배송할 곳이 아니라 글로만 쓴다).
+ * 탭 숫자는 탭의 전체 행 수(내 수거 + 맡을 수 있는 주문)다.
+ * "오늘 완료 n곳"은 목록이 아니라 기사 요약(GET /driver/summary)의 값이고, 읽지 못하면 그 부분만 숨긴다.
  * 1곳 이상이면 오늘 완료 내역(/board/completed)으로 가는 링크다.
  * 도착 예상 시간은 기사 API에 없어 쓰지 않는다(design-direction.md §3.5).
  */
@@ -1103,55 +1035,66 @@ function DeliveryProgress({
   const toDeliver = delivering.length - held;
   // 배정 여부를 알면 수거는 내 주문만 세고, 아무도 맡지 않은 주문은 따로 센다.
   const preparingGroups = groupPreparingOrders(preparing);
-  // 점 띠에는 내 수거만 그린다. 배정 여부를 모르는 이전 응답이면 예전처럼 수거 대기 전체를 그린다.
+  // 배정 여부를 모르는 이전 응답이면 예전처럼 수거 대기 전체를 센다.
   const myPreparing = preparingGroups ? preparingGroups.mine : preparing;
+  const segments = [
+    { key: 'done', count: completedToday ?? 0, color: 'var(--driver-progress-done)' },
+    { key: 'held', count: held, color: 'var(--driver-progress-held)' },
+    { key: 'left', count: toDeliver, color: 'var(--driver-progress-left)' },
+  ].filter(({ count }) => count > 0);
+  const total = segments.reduce((sum, { count }) => sum + count, 0);
+  const cells =
+    total > PROGRESS_CELL_LIMIT
+      ? segments.map(({ key, count, color }) => ({ key, grow: count, color }))
+      : segments.flatMap(({ key, count, color }) =>
+          Array.from({ length: count }, (_, index) => ({ key: `${key}-${index}`, grow: 1, color })),
+        );
   return (
-    <div className="mt-2 flex flex-col gap-1.5">
-      {myPreparing.length + delivering.length > 0 && (
-        <div aria-hidden="true" className="flex flex-wrap gap-1.5">
-          {delivering.map((order) => (
+    <div className={cn(card, 'flex flex-col px-[18px] pt-2 pb-4 [word-break:keep-all]')}>
+      <div className="flex min-h-11 items-center justify-between gap-3">
+        <p className="m-0 text-[17px]/[1.4] font-bold whitespace-nowrap text-(--color-text) tabular-nums">
+          남은 배송 {toDeliver}곳
+        </p>
+        {completedToday !== null && completedToday > 0 && (
+          // 손님 문의에 답할 때 오늘 마친 배송·사진을 다시 보는 화면으로 간다. 0곳이면 볼 것이 없어 글자만 둔다.
+          <Link
+            href="/board/completed"
+            prefetch={false}
+            className="inline-flex min-h-11 items-center text-sm font-bold whitespace-nowrap text-(--color-text) tabular-nums underline underline-offset-4"
+          >
+            오늘 완료 {completedToday}곳
+          </Link>
+        )}
+        {completedToday === 0 && (
+          <span className="text-sm whitespace-nowrap text-(--driver-text-muted)">
+            오늘 완료 0곳
+          </span>
+        )}
+      </div>
+      {cells.length > 0 && (
+        <div aria-hidden="true" className="mt-1 mb-2.5 flex gap-1.5">
+          {cells.map(({ key, grow, color }) => (
             <span
-              key={order.id}
-              className="block size-2.5 rounded-full"
-              style={{
-                backgroundColor:
-                  order.status === 'DELIVERY_HELD' ? 'var(--color-danger)' : 'var(--color-text)',
-              }}
-            />
-          ))}
-          {myPreparing.map((order) => (
-            <span
-              key={order.id}
-              className="block size-2.5 rounded-full"
-              style={{ boxShadow: 'inset 0 0 0 2px var(--driver-text-muted)' }}
+              key={key}
+              className="block h-2 min-w-2 basis-0 rounded-full"
+              style={{ backgroundColor: color, flexGrow: grow }}
             />
           ))}
         </div>
       )}
-      <p
-        className={text}
-        style={{
-          fontSize: 'var(--font-size-sm)',
-          color: 'var(--driver-text-muted)',
-          fontVariantNumeric: 'tabular-nums',
-          // 항목이 늘어 두 줄이 될 때 "오늘 / 완료"처럼 항목 중간에서 끊기지 않게 항목마다 한 덩어리로 묶고
-          // 항목 사이(" · ")에서만 줄을 바꾼다. keep-all만으로는 낱말 사이 줄바꿈을 막지 못한다.
-          wordBreak: 'keep-all',
-        }}
-      >
-        <span className="whitespace-nowrap">남은 배송 {toDeliver}곳</span>
+      {/* 항목이 늘어 두 줄이 되면 항목 사이(" · ")에서만 줄을 바꾼다. */}
+      <p className={cn(text, 'tabular-nums')} style={messageStyle}>
         {held > 0 && (
           <>
-            {' · '}
             <span
               className="whitespace-nowrap"
               style={{ color: 'var(--color-danger)', fontWeight: 'var(--fw-bold)' }}
             >
               보류 {held}곳
             </span>
+            {' · '}
           </>
         )}
-        {' · '}
         <span className="whitespace-nowrap">수거 {myPreparing.length}곳</span>
         {preparingGroups && preparingGroups.available.length > 0 && (
           <>
@@ -1159,27 +1102,6 @@ function DeliveryProgress({
             <span className="whitespace-nowrap">
               맡을 수 있는 {preparingGroups.available.length}곳
             </span>
-          </>
-        )}
-        {completedToday !== null && completedToday > 0 && (
-          <>
-            {' · '}
-            {/* 손님 문의에 답할 때 오늘 마친 배송·사진을 다시 보는 화면으로 간다. 0곳이면 볼 것이 없어 글자만 둔다. */}
-            <Link
-              href="/board/completed"
-              prefetch={false}
-              // 글줄 높이는 그대로 두고 위아래 여백으로 누를 자리만 넓힌다(인라인 요소의 세로 여백은 줄을 밀지 않는다).
-              className="whitespace-nowrap py-2 underline underline-offset-4"
-              style={{ color: 'var(--color-text)', fontWeight: 'var(--fw-bold)' }}
-            >
-              오늘 완료 {completedToday}곳
-            </Link>
-          </>
-        )}
-        {completedToday === 0 && (
-          <>
-            {' · '}
-            <span className="whitespace-nowrap">오늘 완료 0곳</span>
           </>
         )}
       </p>

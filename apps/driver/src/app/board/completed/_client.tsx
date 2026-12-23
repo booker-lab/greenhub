@@ -14,7 +14,7 @@ import { useRouter } from 'next/navigation';
 import { signOut, useSession } from 'next-auth/react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { AppButton } from '@/components/app-button';
-import { text } from '@/components/look';
+import { backButton, card, chip, chipTone, text } from '@/components/look';
 import { Spinner } from '@/components/spinner';
 import { apiRead } from '@/lib/api';
 import {
@@ -35,7 +35,7 @@ import {
 } from '../_lib/driver-order-detail';
 import { buildCompletedRowView } from './_lib/completed-row';
 
-/** 복귀 재조회 묶음 간격. focus·visibilitychange가 이 간격 안에 겹치면 한 번만 다시 조회한다(작업 보드와 같다). */
+/** 복귀 재조회 묶음 간격. focus·visibilitychange가 이 간격 안에 겹치면 한 번만 다시 조회한다(배송 목록와 같다). */
 const REVALIDATE_COALESCE_MS = 1_500;
 
 /**
@@ -63,7 +63,7 @@ export default function CompletedTodayClient() {
   const requestIdRef = useRef(0);
   const hasSuccessfulReadRef = useRef(false);
   // user identity + role + access token scope가 바뀌면 이전 scope의 완료 내역·사진을
-  // 새 조회 완료 전에 동기적으로 지운다(작업 보드와 같은 scope 판정).
+  // 새 조회 완료 전에 동기적으로 지운다(배송 목록와 같은 scope 판정).
   const listScopeRef = useRef<string | null>(null);
 
   const [viewer, setViewer] = useState<PhotoViewer | null>(null);
@@ -278,7 +278,7 @@ export default function CompletedTodayClient() {
     setViewer({ ...viewer, phase: 'error', url: null });
   };
 
-  // 앱 안 이전 기록이 있을 때만 브라우저 뒤로, 없으면(링크로 바로 연 경우) 작업 보드로 바꿔 보낸다(상세와 같다).
+  // 앱 안 이전 기록이 있을 때만 브라우저 뒤로, 없으면(링크로 바로 연 경우) 배송 목록로 바꿔 보낸다(상세와 같다).
   const goBack = () => {
     if (resolveDriverDetailBackAction(readDriverDetailBackContext(window)) === 'back') {
       router.back();
@@ -291,23 +291,12 @@ export default function CompletedTodayClient() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100dvh' }}>
-      {/* 머리: 뒤로 + "오늘 완료 n곳". 틀은 흰 바탕·검정 글자(상세 머리와 같다). */}
-      <header
-        style={{
-          position: 'sticky',
-          top: 0,
-          zIndex: 10,
-          backgroundColor: 'var(--color-bg)',
-          padding: '4px 16px',
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-        }}
-      >
+      {/* 머리: 뒤로 + "오늘 완료 n곳"(상세 머리와 같다). */}
+      <header className="sticky top-0 z-10 flex items-center gap-2 bg-(--color-bg) px-4 py-1.5">
         <button
           type="button"
           onClick={goBack}
-          className="-ml-2.5 flex size-11 cursor-pointer appearance-none items-center justify-center border-0 bg-transparent p-0 no-underline"
+          className={backButton}
           style={{ color: 'var(--color-text)' }}
           aria-label="뒤로가기"
         >
@@ -328,26 +317,17 @@ export default function CompletedTodayClient() {
             />
           </svg>
         </button>
-        <h1
-          className="m-0"
-          style={{
-            fontSize: 'var(--font-size-md)',
-            fontWeight: 'var(--fw-bold)',
-            color: 'var(--color-text)',
-            lineHeight: 1.4,
-            fontVariantNumeric: 'tabular-nums',
-          }}
-        >
+        <h1 className="m-0 text-xl/[1.35] font-extrabold tracking-[-0.02em] text-(--color-text) tabular-nums">
           {showCount ? `오늘 완료 ${orders.length}곳` : '오늘 완료 내역'}
         </h1>
       </header>
 
-      <main style={{ flex: 1, padding: '8px 16px 24px' }}>
+      <main className="flex-1 px-3.5 pt-1.5 pb-6">
         {loading ? (
           <CenterMessage>완료 내역을 불러오고 있어요</CenterMessage>
         ) : authRequired ? (
           <CenterMessage tone="danger" message="로그인이 끝났어요. 다시 로그인해 주세요.">
-            {/* 같은 토큰으로 다시 조회해도 401·403이 반복되므로 다시 시도 없이 로그인으로 보낸다(작업 보드와 같다). */}
+            {/* 같은 토큰으로 다시 조회해도 401·403이 반복되므로 다시 시도 없이 로그인으로 보낸다(배송 목록와 같다). */}
             <AppButton onClick={() => void signOut({ redirectTo: '/login' })}>
               다시 로그인
             </AppButton>
@@ -357,7 +337,7 @@ export default function CompletedTodayClient() {
             <p className={text} style={problemText}>
               {error}
             </p>
-            <AppButton tone="brand-outline" onClick={retry}>
+            <AppButton tone="soft" onClick={retry}>
               다시 시도
             </AppButton>
           </ProblemPanel>
@@ -373,7 +353,7 @@ export default function CompletedTodayClient() {
                 <p className={text} style={problemText}>
                   {error} (이전 목록 표시 중)
                 </p>
-                <AppButton tone="brand-outline" onClick={retry}>
+                <AppButton tone="soft" onClick={retry}>
                   다시 시도
                 </AppButton>
               </ProblemPanel>
@@ -381,12 +361,9 @@ export default function CompletedTodayClient() {
             {orders.length === 0 ? (
               <CenterMessage>오늘 마친 배송이 없어요</CenterMessage>
             ) : (
-              <ul className="m-0 list-none p-0">
-                {orders.map((order, index) => (
-                  <li
-                    key={order.id}
-                    style={index === 0 ? undefined : { borderTop: 'var(--border)' }}
-                  >
+              <ul className="m-0 flex list-none flex-col gap-3 p-0">
+                {orders.map((order) => (
+                  <li key={order.id} className={card}>
                     <CompletedRow order={order} onOpenPhoto={() => void loadPhoto(order, false)} />
                   </li>
                 ))}
@@ -414,7 +391,7 @@ const mutedText = { fontSize: 'var(--font-size-sm)', color: 'var(--driver-text-m
 const problemText = {
   fontSize: 'var(--font-size-sm)',
   fontWeight: 'var(--fw-bold)',
-  color: 'var(--color-text)',
+  ...keepWords,
 } as const;
 
 /** 한 행: 동·호수(크게), 기본 주소(작게), 상품 요약, 완료 시각·상태와 사진 보기. 손님 이름·전화는 없다. */
@@ -427,7 +404,10 @@ function CompletedRow({
 }) {
   const view = buildCompletedRowView(order);
   return (
-    <div data-testid={`driver-completed-${order.id}`} className="flex flex-col gap-0.5 py-3">
+    <div
+      data-testid={`driver-completed-${order.id}`}
+      className="flex flex-col gap-0.5 px-[18px] pt-4 pb-2"
+    >
       <p
         className={text}
         style={{
@@ -458,25 +438,15 @@ function CompletedRow({
           {view.statusLabel && (
             <>
               {' · '}
-              {/* 상태는 점 + 글자다(design-standard §2). 완료 뒤 상태라 점은 무채색이다(2026-11-21 사용자 결정). */}
-              <span
-                className="whitespace-nowrap"
-                style={{ color: 'var(--color-text)', fontWeight: 'var(--fw-bold)' }}
-              >
-                <span
-                  aria-hidden="true"
-                  className="mr-1.5 inline-block size-2 rounded-full align-middle"
-                  style={{ backgroundColor: 'var(--driver-text-muted)' }}
-                />
-                {view.statusLabel}
-              </span>
+              {/* 완료 뒤 상태라 무채색 칩이다(2026-11-21 사용자 결정). */}
+              <span className={cn(chip, chipTone.done)}>{view.statusLabel}</span>
             </>
           )}
         </p>
         {order.hasPhoto ? (
           <button
             type="button"
-            className="m-0 min-h-11 shrink-0 cursor-pointer appearance-none border-0 bg-transparent p-0 underline underline-offset-4"
+            className="-mr-2 min-h-11 shrink-0 cursor-pointer appearance-none border-0 bg-transparent px-2 py-0 underline underline-offset-4"
             style={{
               fontSize: 'var(--font-size-md)',
               fontWeight: 'var(--fw-bold)',
@@ -488,7 +458,10 @@ function CompletedRow({
             사진 보기
           </button>
         ) : (
-          <p className={cn(text, 'shrink-0')} style={{ ...mutedText, wordBreak: 'keep-all' }}>
+          <p
+            className={cn(text, 'flex min-h-11 shrink-0 items-center')}
+            style={{ ...mutedText, wordBreak: 'keep-all' }}
+          >
             사진이 없어요
           </p>
         )}
@@ -575,14 +548,14 @@ function PhotoDialog({
                 <p className={cn(text, 'text-center text-white')} style={keepWords}>
                   사진을 불러오지 못했어요
                 </p>
-                <AppButton tone="white-outline" onClick={onRetry}>
+                <AppButton tone="dark-gray" size="md" onClick={onRetry}>
                   다시 시도
                 </AppButton>
               </div>
             )}
           </div>
           <div style={{ padding: '12px 16px calc(12px + env(safe-area-inset-bottom))' }}>
-            <AppButton tone="white-outline" size="xl" fullWidth onClick={onClose}>
+            <AppButton tone="dark-gray" size="xl" fullWidth onClick={onClose}>
               닫기
             </AppButton>
           </div>
@@ -602,7 +575,7 @@ function CenterMessage({
   tone?: 'danger';
 }) {
   return (
-    <div className="flex h-48 flex-col items-center justify-center gap-2.5">
+    <div className={cn(card, 'flex min-h-48 flex-col items-center justify-center gap-3 p-[18px]')}>
       {message ? (
         <>
           <p
@@ -611,6 +584,7 @@ function CenterMessage({
               ...mutedText,
               ...keepWords,
               color: tone === 'danger' ? 'var(--color-danger)' : mutedText.color,
+              fontWeight: tone === 'danger' ? 'var(--fw-bold)' : 'var(--fw-regular)',
             }}
           >
             {message}
@@ -626,13 +600,10 @@ function CenterMessage({
   );
 }
 
-/** 문제 상태 면: 테두리 없이 빨강 연한 면, 글자는 검정(상세 ProblemPanel과 같다). */
+/** 문제 상태 면(상세 ProblemPanel과 같다). */
 function ProblemPanel({ children }: { children: ReactNode }) {
   return (
-    <div
-      className="flex flex-col gap-2.5 rounded-[var(--radius)] p-4"
-      style={{ backgroundColor: 'var(--color-danger-surface)' }}
-    >
+    <div className="flex flex-col gap-2.5 rounded-[var(--radius)] bg-(--color-danger-surface) p-[18px] text-(--driver-danger-ink)">
       {children}
     </div>
   );

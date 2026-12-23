@@ -9,7 +9,6 @@ import { Spinner } from './spinner';
 const SIZE = {
   sm: { root: 'h-11 rounded-[14px] px-[18px] text-sm', withLeft: 'ps-[14px]', loader: 20 },
   md: { root: 'h-[54px] rounded-[16px] px-5 text-base', withLeft: 'ps-4', loader: 24 },
-  lg: { root: 'h-[54px] rounded-[16px] px-5 text-base', withLeft: 'ps-4', loader: 24 },
   /** 화면의 주요 행동 하나(도착 사진 찍고 완료 등): 높이 64px·모서리 18px. */
   xl: { root: 'h-16 rounded-[18px] px-6 text-lg font-bold', withLeft: 'ps-5', loader: 28 },
 } as const;
@@ -27,9 +26,6 @@ const TONE = {
   // 아래 셋은 화면 모드와 관계없이 늘 검은 사진 화면에서만 쓴다.
   camera: 'bg-(--driver-now-action) text-(--driver-now-action-ink) hover:bg-(--driver-now-action)',
   white: 'bg-white text-[#14201a] hover:bg-white',
-  // 화면을 바꾸는 다음 커밋까지만 두는 예전 이름.
-  'brand-outline': 'bg-(--driver-soft) text-(--driver-soft-ink) hover:bg-(--driver-soft)',
-  'white-outline': 'bg-[#2b3630] text-white hover:bg-[#2b3630]',
   'dark-gray': 'bg-[#2b3630] text-white hover:bg-[#2b3630]',
 } as const;
 

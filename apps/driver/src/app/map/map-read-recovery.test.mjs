@@ -383,7 +383,7 @@ test('Map rows are grouped by status without route-like numbering', () => {
   assert.doesNotMatch(mapSource, /idx \+ 1/);
   assert.doesNotMatch(mapSource, /번 배송지/);
   assert.match(mapSource, /const addr = mapStopAddressLine\(order\);/);
-  assert.match(mapSource, /보류 \{heldCount\}곳은 작업 보드에서 확인해요\./);
+  assert.match(mapSource, /보류 \{heldCount\}곳은 배송 목록에서 확인해요\./);
 });
 
 // 17. D-23: 인증 오류 화면은 같은 토큰 재시도 없이 다시 로그인만 둔다.

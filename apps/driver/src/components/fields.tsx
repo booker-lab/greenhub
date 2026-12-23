@@ -46,8 +46,6 @@ function FieldLabel({
 
 type TextFieldProps = Omit<React.ComponentProps<'input'>, 'size'> & {
   label?: string;
-  /** 화면을 바꾸는 다음 커밋까지만 받는 예전 값(쓰지 않는다). */
-  size?: 'sm' | 'md';
 };
 
 /** 한 줄 입력칸. */
