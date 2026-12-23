@@ -1,12 +1,13 @@
 'use client';
 
-import { Button, ButtonLink } from '@greenhub/ui/components/button';
 import Link from 'next/link';
 import { notFound, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useEffect, useMemo } from 'react';
+import { PhotoPending } from '@/components/ArchPhoto';
+import { Button, ButtonLink } from '@/components/Button';
 import { TITLE_STYLE } from '@/components/PageFrame';
-import ResilientImage, { PRODUCT_IMAGE_FALLBACK } from '@/components/ResilientImage';
+import ResilientImage from '@/components/ResilientImage';
 import { readCreatedAtMillis, useOrders } from '@/hooks/useOrders';
 import { isFeatureOn } from '@/lib/features';
 import { collectPurchaseHistory } from '@/lib/purchase-history';
@@ -136,14 +137,18 @@ function PurchaseHistoryContent() {
                   background: 'var(--color-surface-muted)',
                 }}
               >
-                <ResilientImage
-                  fill
-                  src={entry.productImageUrl ?? PRODUCT_IMAGE_FALLBACK}
-                  fallbackSrc={PRODUCT_IMAGE_FALLBACK}
-                  alt=""
-                  sizes="56px"
-                  style={{ objectFit: 'cover' }}
-                />
+                {entry.productImageUrl ? (
+                  <ResilientImage
+                    fill
+                    src={entry.productImageUrl}
+                    fallback={<PhotoPending caption={false} />}
+                    alt=""
+                    sizes="56px"
+                    style={{ objectFit: 'cover' }}
+                  />
+                ) : (
+                  <PhotoPending caption={false} />
+                )}
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <Link

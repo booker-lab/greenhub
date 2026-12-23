@@ -90,6 +90,7 @@ function PartnerForm() {
           {(id) => (
             <Input
               id={id}
+              className="h-11 bg-card"
               required
               maxLength={40}
               value={form.farmName}
@@ -101,6 +102,7 @@ function PartnerForm() {
           {(id) => (
             <Input
               id={id}
+              className="h-11 bg-card"
               required
               maxLength={30}
               placeholder="예) 경기 용인"
@@ -113,6 +115,7 @@ function PartnerForm() {
           {(id) => (
             <Input
               id={id}
+              className="h-11 bg-card"
               required
               maxLength={80}
               placeholder="휴대폰 번호나 이메일"
@@ -125,6 +128,7 @@ function PartnerForm() {
           {(id) => (
             <Textarea
               id={id}
+              className="bg-card"
               required
               maxLength={500}
               autosize

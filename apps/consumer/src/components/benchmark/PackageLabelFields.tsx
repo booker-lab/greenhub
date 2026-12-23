@@ -142,7 +142,7 @@ export default function PackageLabelFields({
               value={value.text}
               maxLength={PACKAGE_LABEL_MAX_LENGTH}
               onChange={(event) => onChange({ ...value, text: event.currentTarget.value })}
-              className="pe-[52px]"
+              className="h-11 bg-card pe-[52px]"
             />
             <InputSection side="right" className="w-[52px]">
               <p

@@ -1,9 +1,9 @@
 'use client';
 
-import { Button } from '@greenhub/ui/components/button';
 import Link from 'next/link';
 import { notFound, useParams } from 'next/navigation';
 import { useState } from 'react';
+import { Button } from '@/components/Button';
 import { BenchmarkCardProvider, CardDiscount, CardMeta } from '@/components/benchmark/CardExtras';
 import { useHomeCardContext } from '@/components/HomeProductList';
 import { TITLE_STYLE } from '@/components/PageFrame';

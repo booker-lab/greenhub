@@ -77,6 +77,7 @@ function GiftTextInput({
       )}
       <Input
         id={id}
+        className="h-11 bg-card"
         required={required}
         maxLength={maxLength}
         value={value}
@@ -145,6 +146,7 @@ export default function GiftFields({
               </FieldDescription>
               <Textarea
                 id={cardMessageId}
+                className="bg-card"
                 aria-label="카드 문구"
                 aria-describedby={`${cardMessageId}-description`}
                 maxLength={GIFT_MESSAGE_MAX_LENGTH}

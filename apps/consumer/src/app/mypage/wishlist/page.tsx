@@ -1,10 +1,10 @@
 'use client';
 
 import type { SaleRoundItem } from '@greenhub/shared';
-import { Button, ButtonLink } from '@greenhub/ui/components/button';
 import Link from 'next/link';
 import { notFound, useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
+import { Button, ButtonLink } from '@/components/Button';
 import KakaoChannelCta from '@/components/benchmark/KakaoChannelCta';
 import { resolveHomeStoreId } from '@/components/home-store-selection';
 import { TITLE_STYLE } from '@/components/PageFrame';
