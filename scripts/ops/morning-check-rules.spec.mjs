@@ -342,17 +342,19 @@ describe('S1 보안 사건', () => {
           { action: 'payment.amount_tampered', createdAt: ts(NOW - 24 * HOUR_MS + 1) },
           { action: 'payment.amount_tampered', createdAt: ts(NOW) },
           { action: 'auth.token.stolen', createdAt: ts(NOW - 24 * HOUR_MS) },
+          { action: 'payment.context_mismatch', createdAt: ts(NOW - HOUR_MS) },
           { action: 'payment.webhook.invalid_sig', createdAt: ts(NOW - HOUR_MS) },
           { action: 'auth.login.failed', createdAt: ts(NOW) },
         ],
       }),
     );
     assert.equal(item.level, RED);
-    assert.equal(item.count, 3);
+    assert.equal(item.count, 4);
     assert.deepEqual(
       item.entries.map((e) => [e.note, e.count]),
       [
         ['payment.amount_tampered', 2],
+        ['payment.context_mismatch', 1],
         ['payment.webhook.invalid_sig', 1],
       ],
     );

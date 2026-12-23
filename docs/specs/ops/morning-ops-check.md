@@ -66,7 +66,7 @@
 
 | ID | 왜 보는지 | 이상 기준 | 사람이 내릴 결정 |
 |---|---|---|---|
-| S1 보안 사건 | 돈이나 계정이 공격받고 있다는 신호다 | 🔴 지난 24시간 `auditLogs`에 `payment.amount_tampered`·`payment.webhook.invalid_sig`·`auth.token.stolen`이 1건이라도 있음 | 해당 결제·계정을 확인할지. 토큰 도난은 서버가 이미 그 계정의 세션을 모두 끊었다 |
+| S1 보안 사건 | 돈이나 계정이 공격받고 있다는 신호다 | 🔴 지난 24시간 `auditLogs`에 `payment.amount_tampered`·`payment.context_mismatch`(상점·통화·채널 불일치)·`payment.webhook.invalid_sig`·`auth.token.stolen`이 1건이라도 있음 | 해당 결제·계정을 확인할지. 토큰 도난은 서버가 이미 그 계정의 세션을 모두 끊었다 |
 | S2 로그인 실패 급증 | 비밀번호를 마구 넣어 보는 시도일 수 있다 | 🟡 지난 24시간 `auth.login.failed`가 10건 이상이면서 직전 7일 하루 평균의 3배 이상 | 지켜볼지, 계정 잠금 도구를 쓸지 |
 | S3 운영 확인 기록 | 결제 조회 실패, 환불 실패처럼 서버가 사람에게 넘긴 일이다 | 🔴 `operationIssues`에 `status=='OPEN'`이면서 `severity=='critical'`인 기록 · 🟡 `warning`인 기록 | 판매자 앱 "운영 확인"에서 처리할지 |
 | S0 점검 실패 | 점검이 조용히 멈추면 이상이 없다고 착각하게 된다 | 🔴 열쇠 만료, 권한 오류, 읽기 실패, 예상하지 않은 열쇠 사용(§4-2) | 열쇠·PC 상태를 확인할지 |
