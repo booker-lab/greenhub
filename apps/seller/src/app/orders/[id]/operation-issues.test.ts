@@ -257,6 +257,8 @@ describe('가게 전체 운영 기록 목록', () => {
     expect(ISSUE_DESCRIPTIONS.ORDER_CANCELLATION_STALLED).toContain(
       '본 결제가 이미 환불됐어도 남은 재배송비를 환불하고 취소를 끝냅니다',
     );
+    // 본 결제와 재배송비를 모두 콘솔에서 환불했으면 세 번째에 끝난다(round-cancellation-redelivery-charge.spec.ts).
+    expect(ISSUE_DESCRIPTIONS.ORDER_CANCELLATION_STALLED).toContain('실패하면 두 번까지 더 누르세요');
     expect(ISSUE_DESCRIPTIONS.ORDER_CANCELLATION_STALLED).not.toContain('누르지 말고');
     expect(issues[0]?.latestSnapshot).toMatchObject({
       orderStatus: 'ACCEPTED',

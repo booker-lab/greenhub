@@ -317,11 +317,13 @@ legacy 비택배 주문은 취소 시 daily cap을 반환하고, `schemaVersion:
 |---|---|
 | 일반 주문(`refundClaim` 있음) | `ACCEPTED`·`CONFIRMED`·`PREPARING`은 관리자 주문 목록의 환불, `DELIVERY_HELD`는 판매자 주문 상세의 취소·환불. `RECRUITING`과 읽을 수 없는 `refundClaim`은 관리자·판매자 화면에 방법이 없다 |
 | 회차 취소(배송 후 환불 제외), 결제 `PAID` | 관리자 주문 목록의 환불(`PENDING`은 주문 취소) |
-| 회차 취소(배송 후 환불 제외), 결제 `CANCELLED` | 재배송비 상태와 상관없이 같은 버튼. `PAID`로 남은 재배송비가 있으면 환불하고 한 번에 끝낸다. 이미 환불된 본 결제·재배송비는 다시 요청하지 않는다. 재배송비 환불이 실패하면 완료하지 않고 `REFUND_FAILED`로 남기며, 같은 버튼을 다시 누르면 PortOne을 다시 읽고 이어 간다 |
+| 회차 취소(배송 후 환불 제외), 결제 `CANCELLED` | 재배송비 상태와 상관없이 같은 버튼. `PAID`로 남은 재배송비가 있으면 환불하고 한 번에 끝낸다. 우리 기록이 이미 환불됨인 본 결제·재배송비는 다시 요청하지 않는다. 재배송비 환불이 실패하면 완료하지 않고 `REFUND_FAILED`로 남기며, 같은 버튼을 다시 누르면 PortOne을 다시 읽고 이어 간다 |
 | 배송 후 환불(배송 완료 주문) | 결제·재배송비 상태와 상관없이 관리자 주문 목록의 배송 후 환불. 재배송비도 함께 환불한다. 판매자 화면은 `REFUNDING`이면 버튼을 숨긴다 |
 | 이미 `CANCELLED`인 주문 | 화면에 버튼이 없다. PortOne 확인 뒤 기술 담당자에게 넘긴다 |
 
-직접 증거: `stalled-cancellation-report.spec.ts`.
+- PortOne 콘솔에서 손으로 환불해 우리 기록만 `PAID`인 결제는 회차 취소의 첫 요청이 환불을 요청했다가 PortOne의 거절로 실패한다. 다시 누르면 PortOne을 먼저 읽고 추가 요청 없이 기록만 맞춘다. 본 결제나 재배송비 한쪽이면 두 번째에, 둘 다면 세 번째에 끝난다. 그래서 안내가 "실패하면 두 번까지 더"라고 말한다.
+
+직접 증거: `stalled-cancellation-report.spec.ts`, `round-cancellation-redelivery-charge.spec.ts`.
 
 ## 9. 환불
 
@@ -391,6 +393,8 @@ REDELIVERY_FEE
 위 검증을 통과한 결제는 PortOne이 승인한 돈이다. 연결 주문이 `DELIVERY_HELD`·`PREPARING`이고 현재 보류의 `redeliveryChargeId`, `storeId`, `userId`가 일치하면 `PAID`로 반영한다. 주문이 취소(진행)됐으면 `PAID`로 기록한 뒤 환불하고, 그 밖에 현재 보류에 필요 없는 결제(주문 없음·보류 해소·다른 보류로 교체·배송 재개 뒤)는 `PAID` + `unneededPaidAt`로 기록한 뒤 환불한다. 환불이 끝나지 않으면 같은 결제의 `Transaction.Paid` 재전송이 환불을 이어 가고, 다른 시도가 만료 전 claim을 쥐고 있으면 `503`으로 응답해 재전송을 유도한다. 결제만 되고 기록·환불이 없는 상태를 남기지 않는다.
 
 본 주문 취소 시 paid 재배송비도 별도 refund 경로로 환불할 수 있다. 본 결제와 재배송비 결제를 같은 payment record라고 가정하지 않는다.
+
+재배송비 환불도 본 결제와 같이 `orderCharges.refundClaim`의 `providerKey`와 처음 보낸 사유(`reason`)를 함께 고정한다. `UNKNOWN` 재시도와 만료된 claim 인수는 이번 요청의 사유가 아니라 저장된 사유를 같은 키로 보내고, 완료 뒤 `refundReason`에도 PortOne에 보낸 그 사유가 남는다. 사유가 저장되지 않은 예전 claim은 이번 요청의 사유를 저장하고 이후 그 사유로 고정한다(처음 보낸 사유를 알 수 없어 그 첫 재요청은 본문이 다를 수 있다). 직접 증거: `order-charge-refund-provider-idempotency.spec.ts` I13~I15.
 
 ### 웹훅 밖 수렴(`reconcilePendingCharges`)
 
@@ -650,7 +654,7 @@ export interface Payment {
 | 2026-12-23 | 주문 확정과 확정 환불을 배타적으로 만들고 한 결제의 환불 키를 하나로 고정(§6). 다른 시도가 처리 중이면 환불 완료 대신 `503`, 중단된 확정 환불과 취소가 끝난 주문의 본 결제 환불은 10분 작업이 같은 키로 최대 5회 이어받아 끝냄(§8). 두 표시의 키가 다르거나 읽을 수 없는 표시는 환불하지 않고 운영 기록으로 넘김. 자동 환불은 소유권 트랜잭션에서 최신 주문으로 대상을 다시 확인하고, 취소 호출자는 다른 시도가 환불 중이면 취소를 끝내지 않음(§9 상태별 표) |
 | 2026-12-05 | #904 후속 — 취소 주문 결제 환불을 첫 요청부터 `verifyProviderFirst`로 보냄. 환불 실패는 기존 `cancellation`을 지키며 `REFUND_FAILED`·`autoRefundFailures`만 갱신. 재시도 환불 성공 시 `PENDING`+`REFUND_FAILED` 주문을 `CANCELLED`·`COMPLETED`로 닫고 결제 예약 반환. `PENDING` 정리 작업은 finalization 실패를 `PAYMENT_LOOKUP_FAILED`로 기록하지 않고, 자동 재시도 5회 뒤 건너뜀 |
 | 2026-12-23 | 10분 작업에 멈춘 취소 알림(`ORDER_CANCELLATION_STALLED`) 추가(§8) |
-| 2026-12-23 | 본 결제만 환불된 채 멈춘 회차 취소를 다시 실행하면 재배송비까지 환불하고 한 번에 끝나므로 이어 가는 방법을 고침(§8) |
+| 2026-12-23 | 본 결제만 환불된 채 멈춘 회차 취소를 다시 실행하면 재배송비까지 환불하고 한 번에 끝나므로 이어 가는 방법을 고침(§8). 재배송비 환불의 첫 사유를 `refundClaim.reason`에 고정(§10) |
 | 2026-12-05 | 손님 결제 영수증 조회 `GET /payments/orders/:orderId/receipt` 추가 — 본 결제 기록의 주문자만, 기록에 남은 `receiptUrl`이 없을 때만 PortOne 조회, https 주소만 받아 결제 기록에 `receiptUrl` 저장, 없으면 `404 RECEIPT_NOT_AVAILABLE`, 조회 실패 `503 RECEIPT_LOOKUP_FAILED`. 주문 상세 "영수증 보기" |
 | 2026-11-28 | 결제 확정의 취소 진행 판정에 `REFUND_FAILED`를 더함(주문 쪽 정본 `isOrderCancellationInProgress()` 재사용) — 취소 후 환불이 실패한 주문에 같은 `PAID`가 다시 와도 `ACCEPTED`·접수 알림·`refundClaim` 삭제로 가지 않고 PortOne 재조회·같은 `providerKey`로 환불을 다시 시도. `PAID` 결제 기록은 환불 기록이 남은 결제 문서를 덮어쓰지 않고 중단 |
 | 2026-11-07 | 손님 재배송비 결제 확인 `POST /payments/orders/:orderId/redelivery-charge/check` 추가 — 주문 당사자만, 연결된 `PENDING` 청구만 PortOne 조회, 청구별 10초 간격 하한, `PAID`일 때만 기존 `finalizePaid()`로 확정하고 그 밖에는 변경 없음. 주문 상세가 PC 결제창 성공 직후 1번, 모바일 복귀 대기 중 6·20·45초에 요청 |

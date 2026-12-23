@@ -260,6 +260,7 @@ describe('안내한 방법이 멈춘 취소를 실제로 끝낸다', () => {
     const message = String(issues(world.occ)[0]?.['message']);
     expect(message).toContain('PortOne에서 본 결제와 재배송비가 각각 환불됐는지 확인하세요');
     expect(message).toContain('본 결제가 이미 환불됐어도 남은 재배송비를 환불하고 취소를 끝냅니다');
+    expect(message).toContain('실패하면 두 번까지 더 누르세요');
     expect(message).not.toContain('누르지 말고');
   });
 
