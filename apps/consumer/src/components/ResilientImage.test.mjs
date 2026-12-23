@@ -10,6 +10,7 @@ const source = (relativePath) => readFileSync(join(componentDirectory, relativeP
 const resilientSource = source('ResilientImage.tsx');
 const bannerSource = source('HeroBanner.tsx');
 const productCardSource = source('ProductCard.tsx');
+const archPhotoSource = source('ArchPhoto.tsx');
 const homeSource = source('HomeProductList.tsx');
 const deadlineSource = source('DeadlineSection.tsx');
 const productImagesSource = source('../app/products/[id]/_components/ProductImages.tsx');
@@ -34,16 +35,15 @@ test('배너 사진 실패는 이미지 구획만 숨기고 문구와 버튼은 
   assert.match(bannerSource, /banner\.cta1/);
 });
 
-test('상품 대표 사진은 모든 카드와 상세에서 같은 로컬 대체 이미지를 사용한다', () => {
-  for (const componentSource of [
-    productCardSource,
-    homeSource,
-    deadlineSource,
-    productImagesSource,
-  ]) {
+test('상품 대표 사진이 없거나 실패하면 난초 그림이나 같은 로컬 대체 이미지를 보인다', () => {
+  for (const componentSource of [homeSource, deadlineSource, productImagesSource]) {
     assert.match(componentSource, /ResilientImage/);
     assert.match(componentSource, /fallbackSrc=\{PRODUCT_IMAGE_FALLBACK\}/);
   }
+  // 검색·예전 목록 카드는 회차 타일과 같은 아치 사진이다. 사진이 없거나 실패하면 둘 다 난초 그림으로 바뀐다.
+  assert.match(productCardSource, /<ArchPhoto\s+src=\{product\.images\?\.\[0\]\}/);
+  assert.match(archPhotoSource, /<ResilientImage[\s\S]*?fallback=\{pending\}/);
+  assert.match(archPhotoSource, /\) : \(\s*pending\s*\)/);
   // 2026-10-03부터 앱 아이콘 대신 전용 대체 그림(design-standard.md §7)
   assert.match(resilientSource, /PRODUCT_IMAGE_FALLBACK = '\/images\/product-placeholder\.png'/);
 });

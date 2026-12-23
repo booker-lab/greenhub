@@ -36,15 +36,17 @@ export default function GlobalError({
         <title>잠시 문제가 생겼어요</title>
         <main
           style={{
-            maxWidth: 430,
+            maxWidth: 600,
             margin: '0 auto',
-            padding: '64px 16px',
+            padding: '64px 20px',
             textAlign: 'center',
             wordBreak: 'keep-all',
           }}
         >
-          <h1 style={{ fontSize: 18, margin: '0 0 12px' }}>잠시 문제가 생겼어요</h1>
-          <p style={{ fontSize: 15, color: '#6B5B51', margin: '0 0 24px' }}>
+          <h1 style={{ fontSize: 26, lineHeight: 1.35, margin: '0 0 8px' }}>
+            잠시 문제가 생겼어요
+          </h1>
+          <p style={{ fontSize: 16, lineHeight: 1.55, color: '#6B5B51', margin: '0 0 28px' }}>
             화면을 불러오는 중에 문제가 생겼어요.
             <br />
             잠시 뒤 다시 시도해 주세요.
@@ -53,13 +55,13 @@ export default function GlobalError({
             type="button"
             onClick={() => retry()}
             style={{
-              minHeight: 44,
-              padding: '0 24px',
+              minHeight: 56,
+              padding: '0 32px',
               border: 'none',
               borderRadius: 4,
               backgroundColor: '#1F5B3C', // --primary
               color: '#FFFFFF',
-              fontSize: 15,
+              fontSize: 17,
               fontWeight: 700,
               cursor: 'pointer',
             }}
@@ -68,7 +70,16 @@ export default function GlobalError({
           </button>
           <p style={{ margin: '16px 0 0' }}>
             {/* 루트 layout이 깨진 상태라 클라이언트 이동 대신 전체 새로고침 링크를 쓴다 */}
-            <a href="/" style={{ color: '#2A2420', fontSize: 15 }}>
+            <a
+              href="/"
+              style={{
+                alignItems: 'center',
+                color: '#2A2420',
+                display: 'inline-flex',
+                fontSize: 16,
+                minHeight: 44,
+              }}
+            >
               홈으로 가기
             </a>
           </p>
