@@ -67,7 +67,7 @@ test('루트 layout은 Providers 안에서 오프라인 안내를 연결하고 �
 
 test('오프라인 띠는 상단 바를 가리지 않게 아래에 두고, 하단 고정 바 바로 위에 띄운다', () => {
   const NAV = 'calc(var(--bottom-nav-height, 64px) + env(safe-area-inset-bottom))';
-  const CTA = 'calc(74px + env(safe-area-inset-bottom))';
+  const CTA = 'calc(var(--buy-bar-height, 74px) + env(safe-area-inset-bottom))';
   for (const pathname of ['/', '/category', '/cart', '/search', '/mypage', '/mypage/orders/o-1']) {
     assert.equal(offlineNoticeBottomOffset(pathname), NAV, pathname);
   }

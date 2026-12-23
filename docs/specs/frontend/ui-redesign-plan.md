@@ -107,7 +107,7 @@
 |---|---|---|
 | R0 | 화면 확인 도구에 예시 사진 넣기(`scripts/visual`) | `redesign/consumer` |
 | R1 | 손님 화면 공통 색·글꼴·부품, 소비자 홈 → 비용 보고 | `redesign/consumer` |
-| R2 | 상품 상세(T4 내용 포함)·상품 탭 | `redesign/consumer` |
+| R2 | 상품 상세(T4 내용 포함)·상품 탭 → 구현(`product-detail-restructure` 스위치 삭제) | `redesign/consumer` |
 | R3 | 장바구니·결제·주문 완료 | `redesign/consumer` |
 | R4 | MY·주문 상세·배송지·알림·로그인·약관, 꺼 둔 기능 화면의 색 확인 | `redesign/consumer` |
 | R5 | 판매자 공통 틀·메뉴·오늘·주문 | `redesign/work` |

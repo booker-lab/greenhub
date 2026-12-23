@@ -1,0 +1,59 @@
+'use client';
+
+import { Button } from '@/components/Button';
+
+interface Props {
+  totalAmount: number;
+  canBuy: boolean;
+  canAddToCart: boolean;
+  /** 살 수 없을 때 주 버튼에 쓰는 이유(품절·주문 시작 전·주문 마감). */
+  unavailableLabel: string;
+  /** 담기·바로 구매가 실패한 이유. 버튼 바로 위에 보인다. */
+  error: string | null;
+  onAddToCart: () => void;
+  onBuyNow: () => void;
+}
+
+// 회차 상품의 구매 버튼(ui-redesign-plan.md §3). 휴대폰은 화면 아래 고정 바이고, PC는 오른쪽 단 안에 그대로 놓인다.
+// 장바구니 폭은 고정하고 주 버튼이 남은 폭을 쓴다.
+export default function RoundBuyBar({
+  totalAmount,
+  canBuy,
+  canAddToCart,
+  unavailableLabel,
+  error,
+  onAddToCart,
+  onBuyNow,
+}: Props) {
+  return (
+    <div
+      data-buy-bar="round"
+      className="fixed inset-x-0 bottom-0 z-[100] bg-[var(--color-bar)] pb-[env(safe-area-inset-bottom)] [box-shadow:var(--bar-shadow)] pc:static pc:mt-5 pc:bg-transparent pc:[box-shadow:none]"
+    >
+      <div className="mx-auto max-w-[430px] px-5 pt-3.5 pb-5 pc:max-w-none pc:p-0">
+        {error && (
+          <p role="alert" className="m-0 mb-3 text-sm" style={{ color: 'var(--ui-red)' }}>
+            {error}
+          </p>
+        )}
+        <div className="flex gap-2.5">
+          <Button
+            variant="outline"
+            className="h-14 w-[118px] flex-none px-0 text-[17px]"
+            disabled={!canAddToCart}
+            onClick={onAddToCart}
+          >
+            장바구니
+          </Button>
+          <Button
+            className="h-14 min-w-0 flex-1 px-2 text-[17px] tabular-nums"
+            disabled={!canBuy}
+            onClick={onBuyNow}
+          >
+            {canBuy ? `${totalAmount.toLocaleString()}원 바로 구매` : unavailableLabel}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

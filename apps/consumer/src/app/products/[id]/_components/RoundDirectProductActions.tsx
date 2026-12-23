@@ -7,17 +7,14 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/Button';
 import KakaoChannelCta from '@/components/benchmark/KakaoChannelCta';
 import OptionSheet, { type OptionSelection } from '@/components/benchmark/OptionSheet';
-import GreenLoveBrandSection from '@/components/GreenLoveBrandSection';
-import ProductCTABar from '@/components/ProductCTABar';
 import { useRestockSubscriptions, useRoundWishlist } from '@/hooks/useBenchmark';
 import { type RoundCartItem, useCart } from '@/hooks/useCart';
-import { useStore } from '@/hooks/useProducts';
 import { fetchOptionAvailability } from '@/lib/benchmark-api';
 import { isFeatureOn } from '@/lib/features';
 import { type OptionAvailabilityMap, toAvailabilityMap } from '@/lib/option-availability';
-import { PUBLIC_BUSINESS_INFO } from '@/lib/publicBusinessInfo';
 import { cartAddFailureMessage } from '@/lib/round-quick-add';
 import type { RoundProductActionContext } from './ProductActions';
+import RoundBuyBar from './RoundBuyBar';
 
 interface Props {
   product: Product;
@@ -25,16 +22,15 @@ interface Props {
 }
 
 // Mantine ActionIcon(subtle dark·radius xl) 계산값: 정사각, 모서리 32px, 투명 1px 테두리, dark-9 글자,
-// 줄 높이 1, 글꼴은 물려받는다. hover(가능한 기기만) dark-2 면, 비활성은 gray-2 면·gray-5 글자.
+// 줄 높이 1, 글꼴은 물려받는다. hover(가능한 기기만) dark-2 면, 비활성은 면 없이 gray-5 글자.
 // 크기는 눌리는 영역 44px(--touch-target, design-standard §4)이다.
 const QUANTITY_BUTTON =
-  'relative m-0 inline-flex size-11 min-h-11 min-w-11 cursor-pointer appearance-none items-center justify-center overflow-hidden rounded-[32px] border border-solid border-transparent bg-transparent p-0 text-left leading-none text-ui-dark-light-text no-underline select-none [font-family:inherit] [font-size:inherit] [font-weight:inherit] [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid active:translate-y-px enabled:[@media(hover:hover)]:hover:bg-ui-dark-light-hover disabled:cursor-not-allowed disabled:bg-ui-gray-2 disabled:text-ui-gray-5 disabled:active:translate-y-0';
+  'relative m-0 inline-flex size-11 min-h-11 min-w-11 cursor-pointer appearance-none items-center justify-center overflow-hidden rounded-[32px] border border-solid border-transparent bg-transparent p-0 text-left leading-none text-ui-dark-light-text no-underline select-none [font-family:inherit] [font-size:inherit] [font-weight:inherit] [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid active:translate-y-px enabled:[@media(hover:hover)]:hover:bg-ui-dark-light-hover disabled:cursor-not-allowed disabled:bg-transparent disabled:text-ui-gray-5 disabled:active:translate-y-0';
 
 export default function RoundDirectProductActions({ product, roundProduct }: Props) {
   const router = useRouter();
   const { data: session } = useSession();
   const { addItem } = useCart();
-  const { store } = useStore(product.storeId ?? null);
   const [quantity, setQuantity] = useState(1);
   const [cartError, setCartError] = useState<string | null>(null);
   // 옵션 시트(option-sheet): 옵션이 있는 상품은 담기·바로 구매 전에 시트에서 옵션을 고른다.
@@ -147,17 +143,15 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
   }
 
   return (
-    // ① 외형 유지(UI 교체 P5): Mantine Stack(gap 0·px md·pb 88)·Group·Text(16/1.55, sm 15/1.45)·Divider·Button 계산값.
-    <div className="flex flex-col items-stretch justify-start gap-0 px-4 pb-[88px]">
+    <div>
       <div
-        className="mt-4 mb-5 flex flex-row flex-nowrap items-center justify-between gap-4 py-3"
+        className="mt-5 flex flex-row flex-nowrap items-center justify-between gap-4 py-3"
         style={{ borderTop: 'var(--border)', borderBottom: 'var(--border)' }}
       >
         <p
           className="m-0 p-0 leading-[1.55]"
           style={{
             fontWeight: 'var(--fw-bold)',
-            fontSize: 'var(--font-size-sm)',
             color: 'var(--color-text)',
           }}
         >
@@ -165,7 +159,7 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
         </p>
         <div
           className="flex flex-row flex-nowrap items-center justify-start gap-1 px-1"
-          style={{ background: 'var(--color-surface-muted)', borderRadius: 'var(--radius-full)' }}
+          style={{ background: 'var(--color-surface-muted)', borderRadius: 'var(--radius)' }}
         >
           <button
             type="button"
@@ -198,40 +192,6 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
           </button>
         </div>
       </div>
-
-      {/* Mantine Divider: 1px gray-3 윗선, 역할 separator(가로) */}
-      <hr className="m-0 mb-8 h-0 border-0 border-t border-solid border-ui-gray-3" />
-      <div className="mb-8">
-        <GreenLoveBrandSection />
-      </div>
-
-      {store && (
-        <div className="pt-8" style={{ borderTop: '1px solid var(--color-border)' }}>
-          <p
-            className="m-0 mb-3 p-0 leading-[1.55]"
-            style={{
-              fontWeight: 'var(--fw-bold)',
-              fontSize: 'var(--font-size-sm)',
-              color: 'var(--color-text-secondary)',
-            }}
-          >
-            판매자 정보
-          </p>
-          <p className="m-0 p-0 text-sm" style={{ fontWeight: 'var(--fw-bold)' }}>
-            {store.name}
-          </p>
-          {/* 이모지 대신 글자 라벨을 앞에 둔 이름–값 줄(design-direction.md §3.1). */}
-          <dl
-            className="m-0 mt-3 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm font-normal"
-            style={{ color: 'var(--color-text-secondary)' }}
-          >
-            <dt className="m-0 p-0">주소</dt>
-            <dd className="m-0 p-0">{PUBLIC_BUSINESS_INFO.address}</dd>
-            <dt className="m-0 p-0">전화</dt>
-            <dd className="m-0 p-0">{PUBLIC_BUSINESS_INFO.phone}</dd>
-          </dl>
-        </div>
-      )}
 
       {(showWish || showRestock) && (
         <div className="mt-5 flex flex-row flex-nowrap items-center justify-start gap-2">
@@ -282,12 +242,6 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
         </div>
       )}
 
-      {cartError && (
-        <p role="alert" className="m-0 mt-4 p-0 text-sm font-normal" style={{ color: 'var(--ui-red)' }}>
-          {cartError}
-        </p>
-      )}
-
       {optionGroups.length > 0 && (
         <OptionSheet
           opened={sheetIntent !== null}
@@ -305,15 +259,12 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
         />
       )}
 
-      <ProductCTABar
+      <RoundBuyBar
         totalAmount={totalAmount}
-        isGroup={false}
-        isUnavailable={!roundProduct.isPurchasable}
-        unavailableLabel={soldOut ? '품절' : notOpenYet ? '주문 시작 전' : '주문 마감'}
         canBuy={roundProduct.isPurchasable}
         canAddToCart={roundProduct.isPurchasable}
-        addToCartLabel="장바구니"
-        buyNowLabel={roundProduct.isPurchasable ? '바로 구매' : undefined}
+        unavailableLabel={soldOut ? '품절' : notOpenYet ? '주문 시작 전' : '주문 마감'}
+        error={cartError}
         onAddToCart={() => handleAddToCart()}
         onBuyNow={() => handleBuyNow()}
       />

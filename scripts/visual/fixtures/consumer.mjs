@@ -1135,7 +1135,7 @@ export const screens = [
     title: '상품 상세 · 장바구니 담기 → 장바구니',
     path: '/products/product-1?round=round-open',
     expectPath: '/cart',
-    steps: [{ press: '수량 늘리기' }, { press: '장바구니', nth: 1 }, { waitPath: '/cart' }],
+    steps: [{ press: '수량 늘리기' }, { press: '장바구니', nth: -1 }, { waitPath: '/cart' }],
   },
   {
     id: 'cart-quantity',

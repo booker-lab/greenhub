@@ -33,8 +33,11 @@ function getServerSnapshot() {
 const BOTTOM_NAV_HIDDEN_PATHS = ['/checkout', '/order/success', '/products/'];
 /** 하단 내비 높이(BottomNav와 같은 값). */
 const BOTTOM_NAV_OFFSET = 'calc(var(--bottom-nav-height, 64px) + env(safe-area-inset-bottom))';
-/** 상품 상세 하단 구매 바(ProductCTABar) 높이: 위아래 여백 12px씩 + 큰 버튼 50px. */
-const PRODUCT_CTA_OFFSET = 'calc(74px + env(safe-area-inset-bottom))';
+/**
+ * 상품 상세 하단 구매 바 높이. legacy(ProductCTABar)는 위아래 여백 12px씩 + 큰 버튼 50px이고,
+ * 회차 상품(RoundBuyBar)의 높이는 globals.css의 --buy-bar-height가 준다.
+ */
+const PRODUCT_CTA_OFFSET = 'calc(var(--buy-bar-height, 74px) + env(safe-area-inset-bottom))';
 
 /**
  * 오프라인 띠를 화면 아래에서 띄울 거리. 상단 바(제목·뒤로가기)를 가리지 않게 아래쪽에 두되,

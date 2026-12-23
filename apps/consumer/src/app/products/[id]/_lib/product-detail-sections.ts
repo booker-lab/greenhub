@@ -7,7 +7,7 @@ import {
 } from '@greenhub/shared';
 import { flowerLookRows, type FlowerLookRow } from '@/lib/dogam-label';
 
-// 상품 상세 새 구성(product-detail-restructure)에서 보여 줄 구역을 고르는 순수 로직.
+// 회차 상품 상세에서 보여 줄 구역을 고르는 순수 로직.
 // 칸이 비면 그 구역만 빼고, 키우는 법은 품종 도감을 먼저 쓰되 도감에 값이 없을 때만 상품 값을 쓴다.
 
 export type CareGuideSource = 'variety' | 'product';

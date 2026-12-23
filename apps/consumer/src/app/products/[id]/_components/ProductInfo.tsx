@@ -7,11 +7,10 @@ import { isFeatureOn } from '@/lib/features';
 interface Props {
   product: Product;
   variety: Variety | null;
-  /** 분류·이름·원래 가격 묶음. 회차 상품은 회차 패널이 대신 보여주므로 false로 숨긴다. */
-  showSummary?: boolean;
 }
 
-export default function ProductInfo({ product, variety, showSummary = true }: Props) {
+// legacy 상품 상세의 상품 정보. 회차 상품은 RoundProductDetail이 그린다.
+export default function ProductInfo({ product, variety }: Props) {
   const isGroup = product.saleType === 'group';
   const headline = product.content?.headline ?? null;
   const description = product.content?.description ?? product.description ?? null;
@@ -38,40 +37,36 @@ export default function ProductInfo({ product, variety, showSummary = true }: Pr
         </p>
       )}
 
-      {showSummary && (
-        <>
-          <div className="mb-5 flex flex-col gap-2.5">
-            <div className="flex flex-wrap items-center gap-2.5">
-              {isGroup && <Badge size="sm">공동구매</Badge>}
-              <Badge variant="secondary" size="sm">
-                {product.category === 'cut_flower'
-                  ? '절화'
-                  : product.category === 'orchid'
-                    ? '난'
-                    : '관엽'}
-              </Badge>
-            </div>
-            <h2
-              className="m-0 text-[26px] leading-[1.35]"
-              style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-text)' }}
-            >
-              {product.name}
-            </h2>
-            <p
-              className="m-0 leading-[1.55]"
-              style={{
-                fontSize: 'var(--font-size-xl)',
-                fontWeight: 'var(--fw-bold)',
-                color: 'var(--color-text)',
-              }}
-            >
-              {product.price.toLocaleString()}원
-            </p>
-          </div>
+      <div className="mb-5 flex flex-col gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {isGroup && <Badge size="sm">공동구매</Badge>}
+          <Badge variant="secondary" size="sm">
+            {product.category === 'cut_flower'
+              ? '절화'
+              : product.category === 'orchid'
+                ? '난'
+                : '관엽'}
+          </Badge>
+        </div>
+        <h2
+          className="m-0 text-[26px] leading-[1.35]"
+          style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-text)' }}
+        >
+          {product.name}
+        </h2>
+        <p
+          className="m-0 leading-[1.55]"
+          style={{
+            fontSize: 'var(--font-size-xl)',
+            fontWeight: 'var(--fw-bold)',
+            color: 'var(--color-text)',
+          }}
+        >
+          {product.price.toLocaleString()}원
+        </p>
+      </div>
 
-          <hr className="m-0 mb-5 h-0 border-0 border-t border-solid border-ui-gray-3" />
-        </>
-      )}
+      <hr className="m-0 mb-5 h-0 border-0 border-t border-solid border-ui-gray-3" />
 
       {lookRows.length > 0 && (
         // 테두리 없는 연회색 면(design-direction.md §3.1). 이름–값 2열 표라 dl로 쓴다.

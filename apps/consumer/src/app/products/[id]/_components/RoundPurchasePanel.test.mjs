@@ -4,6 +4,7 @@ import test from 'node:test';
 
 const panelSource = await readFile(new URL('./RoundPurchasePanel.tsx', import.meta.url), 'utf8');
 const pageSource = await readFile(new URL('../ProductDetailClient.tsx', import.meta.url), 'utf8');
+const detailSource = await readFile(new URL('./RoundProductDetail.tsx', import.meta.url), 'utf8');
 
 test('회차 가격은 상품 원본 가격이 아니라 SaleRoundItem.roundPrice를 사용한다', () => {
   assert.match(panelSource, /item\.roundPrice\.toLocaleString\('ko-KR'\)/);
@@ -58,14 +59,14 @@ test('청약철회 제한 조건과 계약 불이행 예외를 함께 고지한�
 
 test('현재와 마감 상태를 구분하고 구매 불가 상태를 구매 가능으로 표시하지 않는다', () => {
   assert.match(panelSource, /state === 'closed'/);
-  // 구매할 수 있으면 상태 글자를 붙이지 않고, 구매할 수 없을 때만 이유를 18px 줄 앞에 붙인다.
+  // 구매할 수 있으면 상태 글자를 붙이지 않고, 구매할 수 없을 때만 이유를 도착일 앞에 붙인다.
   assert.match(panelSource, /const statusLabel = isPurchasable\s*\?\s*null/);
   assert.match(panelSource, /closed\s*\?\s*'판매 마감'/);
   assert.match(panelSource, /data-round-purchasable=\{isPurchasable\}/);
 });
 
 test('수량이 찬 현재 회차 상품은 판매 마감이 아니라 품절로 표시한다', async () => {
-  assert.match(panelSource, /state: 'current' \| 'closed' \| 'sold_out'/);
+  assert.match(panelSource, /type RoundItemState = 'current' \| 'closed' \| 'sold_out'/);
   assert.match(panelSource, /const soldOut = state === 'sold_out'/);
   assert.match(panelSource, /soldOut\s*\?\s*'품절'/);
   // 품절은 회차가 끝난 것이 아니므로 제목은 현재·예정 회차 문구를 유지한다.
@@ -94,31 +95,27 @@ test('수량이 찬 현재 회차 상품은 판매 마감이 아니라 품절로
 
 test('상품 상세은 Task 4.8이 검증한 회차 상품 구조를 패널에 그대로 전달한다', () => {
   assert.match(
-    pageSource,
-    /import RoundPurchasePanel(, \{ RoundPurchaseNotices \})? from '.\/_components\/RoundPurchasePanel'/,
+    detailSource,
+    /<RoundPurchasePanel\s+round=\{round\}\s+item=\{item\}\s+state=\{state\}\s+isPurchasable=\{isPurchasable\}/,
   );
+  assert.match(detailSource, /<RoundScheduleSteps round=\{round\} state=\{state\} \/>/);
   assert.match(
-    pageSource,
-    /\{roundProduct && \(\s*<RoundPurchaseNotices deliveryEndAt=\{roundProduct\.round\.schedule\.deliveryEndAt\} \/>\s*\)\}/,
-  );
-  assert.match(
-    pageSource,
-    /<RoundPurchasePanel\s+round=\{roundProduct\.round\}\s+item=\{roundProduct\.item\}\s+state=\{roundProduct\.state\}\s+isPurchasable=\{roundProduct\.isPurchasable\}\s+\/>/s,
+    detailSource,
+    /<RoundArrivalSection deliveryEndAt=\{round\.schedule\.deliveryEndAt\} \/>/,
   );
 });
 
-test('상세 첫 화면은 이름 30px 제목 아래 18px 한 줄로 언제·어디서 오는지 쓴다', () => {
-  assert.match(panelSource, /fontSize: 30/);
-  assert.match(panelSource, /formatRoundDay\(round\.schedule\.deliveryEndAt\)/);
-  assert.match(panelSource, /`\$\{deliveryDay\} 문 앞 도착` : '화요일 오전 9시까지 문 앞 도착'/);
-  assert.match(panelSource, /text: '경기도 이천시 직접 배송'/);
-  // 줄은 뜻 묶음 사이에서만 바뀌고(묶음마다 whitespace-nowrap), 줄 머리의 가운뎃점은 가린다.
-  assert.match(panelSource, /arrivalPhrases\.map/);
-  assert.match(panelSource, /whitespace-nowrap/);
-  assert.match(panelSource, /className="m-0 mt-2 overflow-hidden p-0"/);
-  assert.match(panelSource, /\{' · '\}/);
-  assert.match(panelSource, /fontSize: 'var\(--font-size-lg\)'/);
-  // 제목 위 상태 태그·회차 이름 라벨은 두지 않는다(design-direction.md §4.3).
+test('상세 첫 화면은 명조 34px 이름 아래에 가격과 도착일을 한 줄로 쓴다', () => {
+  assert.match(panelSource, /text-\[34px\]/);
+  assert.match(panelSource, /fontFamily: 'var\(--font-title\)'/);
+  assert.match(panelSource, /formatRoundDay\(deliveryEndAt\)/);
+  assert.match(panelSource, /return '화요일 오전 9시까지 문 앞 도착'/);
+  // 도착 시각이 지난 회차는 앞으로 올 일로 읽히지 않게 "배송일"로 쓴다.
+  assert.match(panelSource, /Date\.parse\(deliveryEndAt\) <= nowMillis\) return `배송일/);
+  // 가격이 회차 가격이라는 안내와 배송 지역은 일정 아래에 남는다.
+  assert.match(panelSource, /이 회차 가격으로/);
+  assert.match(panelSource, /경기도 이천시 직접 배송/);
+  // 제목 위 상태 태그·회차 이름 라벨은 두지 않는다.
   assert.doesNotMatch(panelSource, /round\.name/);
 });
 
