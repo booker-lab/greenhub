@@ -20,12 +20,16 @@ const HOLD_FIELD = 'paymentContextHold';
 export const PAYMENT_HOLD_STATUS_FIELD = `${HOLD_FIELD}.status`;
 export const PAYMENT_HELD_STATUS = 'HELD';
 export const PAYMENT_ON_HOLD_REASON = 'payment_context_on_hold';
+/** 멈춤 알림이 나가지 않았을 때 다시 보내는 간격. 확인은 매분 돌 수 있다. */
+const ALERT_RETRY_MS = 10 * 60 * 1000;
 
 export type PaymentHoldDecision = {
   /** 이번에 처음 멈췄다. 감사 기록은 이때만 남긴다. */
   isNew: boolean;
-  /** 운영 기록을 남기지 못했다. 표시만 남기고 멈춘 시도가 있으면 다음 시도가 이어서 남긴다. */
+  /** 운영 기록을 남기거나 알림이 나간 것을 확인해야 한다. 앞선 시도가 중간에 죽었으면 다음 시도가 잇는다. */
   needsRecord: boolean;
+  /** 이 멈춤의 기록을 이미 남긴 적이 있다. 그 뒤 닫힌 기록은 사람이 닫은 것이라 다시 열지 않는다. */
+  recorded: boolean;
 };
 
 function readHold(doc: DocData | null | undefined): DocData | null {
@@ -46,24 +50,31 @@ export function holdPaymentInTransaction(
   now: unknown,
 ): PaymentHoldDecision {
   const current = isPaymentHeld(doc) ? readHold(doc) : null;
+  const recorded = Boolean(current?.['alertAttemptedAtMs'] ?? current?.['alertSettledAt']);
   if (current?.['field'] === mismatch.field) {
-    return { isNew: false, needsRecord: !current['recordedAt'] };
+    return { isNew: false, needsRecord: isAlertDue(current), recorded };
   }
   // updatedAt은 바꾸지 않는다(주기 작업의 조회 범위 기준).
   tx.update(ref, {
     [HOLD_FIELD]: {
-      status: PAYMENT_HELD_STATUS,
+      ...(current ?? { status: PAYMENT_HELD_STATUS, heldAt: now }),
       field: mismatch.field,
-      heldAt: current?.['heldAt'] ?? now,
-      recordedAt: null,
     },
   });
-  return { isNew: current === null, needsRecord: true };
+  return { isNew: current === null, needsRecord: true, recorded };
+}
+
+function isAlertDue(hold: DocData): boolean {
+  if (hold['alertSettledAt']) return false;
+  const attemptedAtMs = hold['alertAttemptedAtMs'] as unknown;
+  return typeof attemptedAtMs !== 'number' || Date.now() - attemptedAtMs >= ALERT_RETRY_MS;
 }
 
 /**
- * 멈춤의 운영 기록을 남기고(새로 열릴 때 한 번 알린다) 표시에 적는다. 그 사이 멈춤이 끝났으면 남기지 않는다.
- * 사람이 먼저 닫은 기록은 다시 열지 않는다.
+ * 멈춤의 운영 기록을 남기고, 알림이 실제로 나갔는지 확인해 표시에 적는다. 나가지 않았으면 간격을 두고 다음 확인이
+ * 다시 보낸다. 보낸 뒤 적기 전에 죽으면 한 번 더 갈 수 있다. 그 사이 멈춤이 끝났으면 아무것도 하지 않는다.
+ * - `alertAttemptedAtMs`: 보내기 전에 적는다. 겹친 확인이 함께 보내거나 매분 다시 보내지 않게 한다.
+ * - `alertSettledAt`: 알림이 나갔거나, 알림이 꺼져 있거나 사람이 이미 닫아 더 보낼 것이 없다.
  */
 export async function recordPaymentHold(
   firestore: FirestoreService,
@@ -71,25 +82,38 @@ export async function recordPaymentHold(
   ref: any,
   field: PortonePaymentContextField,
   issue: CreateOperationIssueInput,
+  recorded: boolean,
 ): Promise<void> {
   const readCurrent = async (tx: { get(target: any): Promise<any> }) => {
     const doc = (await tx.get(ref)).data() as DocData | undefined;
     return isPaymentHeld(doc) && readHold(doc)!['field'] === field ? readHold(doc) : null;
   };
-  await issueWriter.createOrMergeIssue(issue, undefined, {
-    keepClosed: true,
+  const record = await issueWriter.createOrMergeIssue(issue, undefined, {
+    keepClosed: recorded,
+    skipAlert: true,
     precondition: async (tx) => (await readCurrent(tx)) !== null,
   });
-  const now = firestore.Timestamp.now();
-  await firestore.runTransaction(async (tx) => {
-    const hold = await readCurrent(tx);
-    if (hold && !hold['recordedAt']) tx.update(ref, { [HOLD_FIELD]: { ...hold, recordedAt: now } });
-  });
+  if (!record) return;
+  const settle = (patch: DocData, when: (hold: DocData) => boolean) =>
+    firestore.runTransaction(async (tx) => {
+      const hold = await readCurrent(tx);
+      if (!hold || !when(hold)) return false;
+      tx.update(ref, { [HOLD_FIELD]: { ...hold, ...patch } });
+      return true;
+    });
+  const settled = { alertSettledAt: firestore.Timestamp.now() };
+  const unsettled = (hold: DocData) => !hold['alertSettledAt'];
+  if (!issueWriter.alertsEnabled || record.status !== 'OPEN') {
+    await settle(settled, unsettled);
+    return;
+  }
+  if (!(await settle({ alertAttemptedAtMs: Date.now() }, isAlertDue))) return;
+  if (await issueWriter.alertIssue(record)) await settle(settled, unsettled);
 }
 
 /**
  * 멈춤을 끝내는 write를 준비한다. 트랜잭션의 읽기 단계에서 부르고, 돌려준 함수를 쓰기 단계에서 부른다.
- * 멈춤이 끝나는 것과 그 운영 기록이 닫히는 것이 결과(확정·환불 시작)와 함께 커밋된다.
+ * 멈춤이 끝나는 것과 그 운영 기록이 닫히는 것이 결과(확정·환불 요청 허가·결제사 취소)와 함께 커밋된다.
  */
 export async function preparePaymentHoldRelease(
   firestore: FirestoreService,
@@ -140,6 +164,10 @@ const HOLD_CAUSES: Record<PortonePaymentContextField, { missing: string; differe
     missing: 'PortOne 응답에 채널 값이 없습니다',
     different: 'PortOne 채널이 LIVE도 TEST도 아닙니다',
   },
+  'amount.total': {
+    missing: 'PortOne 응답에 결제 금액이 없습니다',
+    different: 'PortOne 응답의 결제 금액을 읽을 수 없습니다',
+  },
 };
 
 export function heldPaymentIssue(input: MismatchIssueInput): CreateOperationIssueInput {
@@ -155,7 +183,7 @@ export function heldPaymentIssue(input: MismatchIssueInput): CreateOperationIssu
   };
 }
 
-const REFUND_CAUSES: Record<PortonePaymentContextField, string> = {
+const REFUND_CAUSES: Partial<Record<PortonePaymentContextField, string>> = {
   storeId: '상점이 다른',
   currency: '원화가 아닌',
   'channel.type': '테스트 채널',
@@ -167,7 +195,7 @@ export function refundedPaymentIssue(input: MismatchIssueInput): CreateOperation
     type: 'PAYMENT_CONTEXT_REFUNDED' satisfies OperationIssueType,
     severity: 'warning',
     title: input.chargeId ? '받을 수 없는 재배송비 결제를 환불' : '받을 수 없는 결제를 환불',
-    message: `${REFUND_CAUSES[input.mismatch.field]} 결제라 확정하지 않고 자동 환불합니다. 결제 채널 키와 PortOne 채널 설정을 확인하세요. 환불이 끝나지 않으면 따로 기록합니다.`,
+    message: `${REFUND_CAUSES[input.mismatch.field] ?? '받을 수 없는'} 결제라 확정하지 않고 자동 환불합니다. 결제 채널 키와 PortOne 채널 설정을 확인하세요. 환불이 끝나지 않으면 따로 기록합니다.`,
     idempotencyKey: `payment-context-refunded:${input.portonePaymentId}`,
   };
 }

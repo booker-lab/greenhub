@@ -544,6 +544,22 @@ node scripts/enable-dear-orchid-round-direct.mjs --dry-run --target-mode=legacy
 3. CORS(선택, `firebase deploy`로 반영되지 않음): 적용 전 `gsutil cors get gs://<운영 버킷>`으로 현재 값을 남기고, `gsutil cors set cors.json gs://<운영 버킷>`으로 GET·HEAD만 허용한다. 버킷 이름은 운영 `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET` 값으로 확인한다.
 4. 적용 직후 판매자 상품 이미지 업로드와 기사 배송 사진 업로드·표시를 한 번씩 확인한다. 업로드가 CORS로 막히면 3에서 남긴 값으로 즉시 되돌린다(이전 저장소 값: `git show 0bcceaea:cors.json`).
 
+### 결제 확정 검증(#829) 배포와 되돌리기
+
+이전 버전 서버는 결제 멈춤과 `payment_context_mismatch` 환불을 모른다. 새 서버와 함께 도는 동안 멈춘 주문을 확정하거나 자동 환불을 중단시킬 수 있어, 새 결제가 없는 시간에만 바꾼다. 두 단계로 나눠 배포하지 않는다(`docs/specs/api/payments.md` §6 "배포 주의").
+
+배포:
+
+- [ ] 주문을 받는 회차가 없다(`OPEN` 회차 0건)
+- [ ] `PENDING` 주문과 `PENDING` 재배송비(`orderCharges`)가 0건이다
+- [ ] 새 버전이 뜬 뒤 이전 인스턴스가 모두 내려간 것을 확인하고 나서 회차를 연다
+
+되돌리기(이전 버전 재배포) 전에 다음이 모두 0건인지 확인한다. 남아 있으면 새 버전에서 먼저 끝낸다.
+
+- [ ] `orders`·`orderCharges`의 `paymentContextHold.status = HELD`: §6.1의 `PAYMENT_CONTEXT_HELD` 순서대로 설정을 고치거나 PortOne 콘솔에서 취소한다
+- [ ] `paymentContextMismatch`가 있고 `status = PAID`인 `orderCharges`: 10분 작업이 환불을 끝내 `REFUNDED`가 될 때까지 기다린다
+- [ ] `finalizationRefund.reason = payment_context_mismatch`이고 `finalizationRefund.status`가 `REFUNDED`가 아닌 `orders`: 위와 같다. 사람에게 넘어온 건(`autoRetryExhaustedAt`)은 §6.2에 따라 확인한다
+
 ### 출시 후 첫 두 회차
 
 - [ ] 첫 회차 주문 오픈 1시간 안 실결제·환불 1건 시험(§4.3)
@@ -566,6 +582,7 @@ node scripts/enable-dear-orchid-round-direct.mjs --dry-run --target-mode=legacy
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-23 | §10에 결제 확정 검증(#829) 배포·되돌리기 확인 목록 추가 |
 | 2026-12-22 | §7.2 비상 중단 담당을 사용자 본인으로 기록하고, §4.3 첫 회차 오픈 직후 실결제·환불 시험 절차(카카오페이가 나중에 붙으면 1건 더)를 더함(사용자 결정) |
 | 2026-11-13 | §6.4 고객 사유 종결: 두 번째 보류는 `REDELIVERY_FAILED` 운영 확인, 종결 뒤 되돌리기·강제 환불 없음(§8.3 관리자 수동), `PENDING` 재배송비 PortOne 확인·확인 못 하면 거절, 회차 취소 중 종결 불가, "정산 다시 맞추기" |
 | 2026-11-13 | §6.4 고객 사유 종결(환불 없음, 수동·연락 메모 필수, 재배송비 결제 완료·진행 중이면 불가)과 약관 개정안(법무 검토 전, 미게시) 추가, §6.6 완료 규칙에 `CLOSED_UNDELIVERED` 반영 — 배포 전 법무 검토 필요 |

@@ -10,6 +10,7 @@ const livePayment = {
   storeId: 'store-portone-live',
   currency: 'KRW',
   channel: { type: 'LIVE' },
+  amount: { total: 30000 },
 };
 
 describe('PortOne 결제 상점·통화·채널 확인 정책', () => {
@@ -87,7 +88,12 @@ describe('PortOne 결제 상점·통화·채널 비교', () => {
     [{ channel: null }, 'channel.type', null],
     [{ channel: { type: 'SANDBOX' } }, 'channel.type', 'SANDBOX'],
     [{ channel: { type: 'test' } }, 'channel.type', 'test'],
+    [{ amount: undefined }, 'amount.total', null],
+    [{ amount: {} }, 'amount.total', null],
+    [{ amount: { total: Number.NaN } }, 'amount.total', 'NaN'],
+    [{ amount: { total: '30000' } }, 'amount.total', '30000'],
     // 환불 조건과 겹쳐도 멈춤이 먼저다.
+    [{ channel: { type: 'TEST' }, amount: {} }, 'amount.total', null],
     [{ storeId: 'store-other', channel: { type: 'TEST' } }, 'storeId', 'store-other'],
     [{ storeId: undefined, currency: 'USD' }, 'storeId', null],
     [{ currency: undefined, channel: { type: 'TEST' } }, 'currency', null],

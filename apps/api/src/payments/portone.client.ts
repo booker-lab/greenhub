@@ -258,6 +258,14 @@ export class PortoneClient {
         'PortOne idempotency key 형식이 올바르지 않습니다.',
       );
     }
+    // PortOne은 금액이 빠진 취소 요청을 전액 취소로 처리한다. 금액을 모르면 요청하지 않는다.
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      throw new PortoneError(
+        400,
+        'INVALID_REFUND_AMOUNT',
+        '환불 금액이 올바르지 않아 PortOne에 요청하지 않았습니다.',
+      );
+    }
     const headers: Record<string, string> = {
       Authorization: `PortOne ${this.secret}`,
       'Content-Type': 'application/json',

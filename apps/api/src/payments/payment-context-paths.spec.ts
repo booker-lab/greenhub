@@ -48,6 +48,13 @@ const REFUNDED: Array<[string, Data]> = [
   ['TEST 채널이면서 KRW가 아닌 통화', { ...TEST_CHANNEL, currency: 'USD' }],
   ['TEST 채널이면서 금액도 다름', { ...TEST_CHANNEL, amount: { total: 1234 } }],
 ];
+// 얼마가 결제됐는지 알 수 없다.
+const NO_AMOUNT: Array<[string, Data]> = [
+  ['금액 값 없음', { amount: {} }],
+  ['금액 자체가 없음', { amount: undefined }],
+  ['숫자가 아닌 금액', { amount: { total: '30000' } }],
+  ['TEST 채널이면서 금액 값 없음', { ...TEST_CHANNEL, amount: {} }],
+];
 // 우리 결제인지 알 수 없다. 환불 조건·금액 불일치와 겹쳐도 멈춤이 먼저다.
 const HELD: Array<[string, Data]> = [
   ['다른 상점', { storeId: 'store-other' }],
@@ -59,6 +66,7 @@ const HELD: Array<[string, Data]> = [
   ['TEST 채널이면서 통화 값 없음', { ...TEST_CHANNEL, currency: undefined }],
   ['KRW가 아니면서 채널 값 없음', { currency: 'USD', channel: undefined }],
   ['다른 상점이면서 금액도 다름', { storeId: 'store-other', amount: { total: 1234 } }],
+  ...NO_AMOUNT,
 ];
 
 let nowMs = START;
@@ -264,6 +272,34 @@ function resumeRedelivery(world: World) {
       orderId: 'order-1',
     }),
   );
+}
+
+async function until(condition: () => boolean) {
+  for (let i = 0; i < 200 && !condition(); i += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  expect(condition()).toBe(true);
+}
+
+/** `run`의 PortOne 조회가 지금 응답을 읽은 채 멈춰 있다가, 돌려준 함수를 부르면 이어진다. */
+async function startWithLateLookup(world: World, run: (world: World) => Promise<unknown>) {
+  const lookup = world.portone.getPayment.getMockImplementation()!;
+  let release = () => undefined as void;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const before = world.portone.getPayment.mock.calls.length;
+  world.portone.getPayment.mockImplementationOnce(async (id: string) => {
+    const response = await lookup(id);
+    await released;
+    return response;
+  });
+  const running = run(world);
+  await until(() => world.portone.getPayment.mock.calls.length > before);
+  return async () => {
+    release();
+    return running;
+  };
 }
 
 type Path = [name: string, order: Data, run: (world: World) => Promise<unknown>];
@@ -760,7 +796,7 @@ describe('결제 확정 경로별 PortOne 상점·통화·채널 확인', () => 
   describe('본 결제: 먼저 시작된 처리를 따른다', () => {
     const KEY = 'ghr-finalization-refund-11111111-2222-3333-4444-555555555555';
 
-    it.each([...REFUNDED, ...HELD])(
+    it.each([...REFUNDED, ...HELD.filter((state) => !NO_AMOUNT.includes(state))])(
       '이미 시작된 확정 환불은 %s 결제여도 원래 키로 끝낸다',
       async (_name, override) => {
         const world = makeWorld(PRODUCTION, override);
@@ -783,6 +819,31 @@ describe('결제 확정 경로별 PortOne 상점·통화·채널 확인', () => 
         ]);
         expect(world.order()).toMatchObject({ status: 'CANCELLED', cancelReason: 'amount_mismatch' });
         expect(world.order()['paymentContextHold']).toBeUndefined();
+      },
+    );
+
+    it.each(NO_AMOUNT)(
+      '이미 시작된 확정 환불도 %s이면 요청하지 않고 키를 남긴다',
+      async (_name, override) => {
+        const world = makeWorld(PRODUCTION, override);
+        seedOrder(world, {
+          finalizationRefund: {
+            token: 'prior',
+            owner: 'payment-finalization',
+            reason: 'amount_mismatch',
+            status: 'UNKNOWN',
+            providerKey: KEY,
+            expiresAt: START - 1,
+          },
+        });
+
+        await expect(world.webhook()).rejects.toThrow('환불을 중단합니다');
+
+        expect(world.portone.refund).not.toHaveBeenCalled();
+        expect(world.order()['finalizationRefund']).toMatchObject({
+          status: 'UNKNOWN',
+          providerKey: KEY,
+        });
       },
     );
 
@@ -1112,10 +1173,10 @@ describe('결제 확정 경로별 PortOne 상점·통화·채널 확인', () => 
       await expect(world.chargeClosureCheck()).resolves.toBe('inconclusive');
     });
 
-    it.each<[string, (world: World) => Promise<unknown>, string]>([
-      ['취소 웹훅', (w) => w.chargeWebhook('Transaction.Cancelled'), 'FAILED'],
-      ['주기 확인', (w) => w.chargeJob(), 'PENDING'],
-    ])('PortOne 콘솔에서 환불하면 %s이 멈춤을 끝낸다', async (_name, run, status) => {
+    it.each<[string, (world: World) => Promise<unknown>]>([
+      ['취소 웹훅', (w) => w.chargeWebhook('Transaction.Cancelled')],
+      ['주기 확인', (w) => w.chargeJob()],
+    ])('PortOne 콘솔에서 환불하면 %s이 멈춤을 끝낸다', async (_name, run) => {
       const world = makeWorld(PRODUCTION, { storeId: 'store-other' });
       seedCharge(world);
       await world.chargeWebhook();
@@ -1124,7 +1185,10 @@ describe('결제 확정 경로별 PortOne 상점·통화·채널 확인', () => 
       nowMs += HOUR;
       await run(world);
 
-      expect(world.charge()).toMatchObject({ status, paymentContextHold: { status: 'RELEASED' } });
+      expect(world.charge()).toMatchObject({
+        status: 'FAILED',
+        paymentContextHold: { status: 'RELEASED' },
+      });
       expect(world.issues('PAYMENT_CONTEXT_HELD')[0]['status']).toBe('RESOLVED');
     });
   });
@@ -1152,6 +1216,462 @@ describe('결제 확정 경로별 PortOne 상점·통화·채널 확인', () => 
       await expect(world.chargeWebhook()).rejects.toMatchObject({ status: 400 });
       expect(world.charge()['status']).toBe('PENDING');
       expect(world.portone.refund).not.toHaveBeenCalled();
+    });
+  });
+
+  // 결제사가 전액 취소한 사실은 지워지지 않는다. 그 전에 읽은 PAID 응답이 늦게 와도 확정·환불하지 않는다.
+  describe('결제사에서 취소된 결제는 늦은 PAID 응답으로 되살아나지 않는다', () => {
+    const CLOSERS: Path[] = [
+      ['취소 웹훅', {}, (w) => w.webhook('Transaction.Cancelled')],
+      ['15분 정리', {}, (w) => w.cleanup()],
+      ['시간 초과로 취소된 뒤 10분 확인', TIMEOUT, (w) => w.tenMinuteJob()],
+      ['시간 초과로 취소된 뒤 취소 웹훅', TIMEOUT, (w) => w.webhook('Transaction.Cancelled')],
+    ];
+
+    it.each(
+      CLOSERS.flatMap((path) => [
+        [...path, true] as const,
+        [...path, false] as const,
+      ]),
+    )('본 결제: %s(멈춘 주문 %4$s)', async (_name, order, run, held) => {
+      const world = makeWorld(held ? WRONG_STORE_SETTING : PRODUCTION);
+      seedOrder(world, order);
+      if (held) {
+        await world.webhook();
+        world.fixSettings();
+      }
+      const finishLate = await startWithLateLookup(world, (w) => w.webhook());
+
+      world.provider.status = 'CANCELLED';
+      nowMs += HOUR;
+      await run(world);
+      const closed = world.order();
+      expect(closed['status']).toBe('CANCELLED');
+      if (held) {
+        expect(closed['paymentContextHold']['status']).toBe('RELEASED');
+        expect(world.issues('PAYMENT_CONTEXT_HELD')[0]['status']).toBe('RESOLVED');
+      }
+
+      await finishLate();
+
+      expect(world.order()).toEqual(closed);
+      expect(world.payment()).toBeUndefined();
+      expect(world.portone.refund).not.toHaveBeenCalled();
+      expect(world.capacity.consumeReservationInTransaction).not.toHaveBeenCalled();
+      expect(world.capacity.reacquireAndConsumeLatePaymentInTransaction).not.toHaveBeenCalled();
+      expect(world.notifications.sendToUser).not.toHaveBeenCalled();
+
+      // 끝난 결제라 10분 작업이 PortOne을 더 부르지 않는다.
+      const lookups = world.portone.getPayment.mock.calls.length;
+      nowMs += HOUR;
+      await world.tenMinuteJob();
+      expect(world.portone.getPayment).toHaveBeenCalledTimes(lookups);
+    });
+
+    it.each<[string, Data, Data]>([
+      ['TEST 채널', {}, TEST_CHANNEL],
+      ['금액 불일치', {}, { amount: { total: 1234 } }],
+      ['다른 상점', {}, { storeId: 'store-other' }],
+      ['손님이 취소한 주문', CUSTOMER_CANCELLED, {}],
+      ['결제 실패로 취소된 주문', PAYMENT_FAILED, {}],
+    ])('본 결제: 늦은 응답이 %s여도 새로 환불하거나 멈추지 않는다', async (_name, order, override) => {
+      const world = makeWorld(PRODUCTION, override);
+      seedOrder(world, order);
+      const finishLate = await startWithLateLookup(world, (w) => w.webhook());
+      world.provider.status = 'CANCELLED';
+      await world.webhook('Transaction.Cancelled');
+      const closed = world.order();
+
+      await finishLate();
+
+      expect(world.order()).toEqual(closed);
+      expect(world.payment()).toBeUndefined();
+      expect(world.portone.refund).not.toHaveBeenCalled();
+      expect(world.issues('PAYMENT_CONTEXT_HELD')).toHaveLength(0);
+    });
+
+    it('부분 취소는 전액 취소로 기록하지 않는다', async () => {
+      const world = makeWorld(PRODUCTION);
+      seedOrder(world);
+      seedCharge(world);
+      world.provider.status = 'PARTIAL_CANCELLED';
+
+      await world.webhook('Transaction.PartialCancelled');
+      await world.chargeWebhook('Transaction.PartialCancelled');
+      nowMs += HOUR;
+      await world.tenMinuteJob();
+      await world.chargeJob();
+
+      expect(world.order()['providerCancelledAt']).toBeUndefined();
+      expect(world.charge()['providerCancelledAt']).toBeUndefined();
+    });
+
+    it('취소 웹훅을 처리하는 사이 확정된 주문은 결제사 취소로 운영에 알린다', async () => {
+      const world = makeWorld(PRODUCTION);
+      seedOrder(world);
+      world.occ.setBeforeAttempt(() => {
+        world.occ.updateOutsideTransaction(ORDER, { status: 'ACCEPTED' });
+        seedPaidPayment(world);
+      });
+
+      await world.webhook('Transaction.Cancelled');
+
+      expect(world.order()['status']).toBe('ACCEPTED');
+      expect(world.issues('PROVIDER_REVERSAL_DETECTED')).toHaveLength(1);
+    });
+
+    describe.each([
+      ['멈춘 청구', true],
+      ['멈춤이 없던 청구', false],
+    ])('재배송비: %s', (_state, held) => {
+      it.each<[string, (world: World) => Promise<unknown>]>([
+        ['취소 웹훅', (w) => w.chargeWebhook('Transaction.Cancelled')],
+        ['주기 확인', (w) => w.chargeJob()],
+        ['손님 확인', (w) => w.chargeCustomerCheck()],
+        ['종결 전 확인', (w) => w.chargeClosureCheck()],
+      ])('%s', async (_name, run) => {
+        const world = makeWorld(held ? WRONG_STORE_SETTING : PRODUCTION);
+        seedCharge(world);
+        if (held) {
+          await world.chargeWebhook();
+          world.fixSettings();
+        }
+        const finishLate = await startWithLateLookup(world, (w) => w.chargeWebhook());
+
+        world.provider.status = 'CANCELLED';
+        nowMs += HOUR;
+        await run(world);
+        const closed = world.charge();
+        expect(closed['status']).toBe('FAILED');
+        if (held) {
+          expect(closed['paymentContextHold']['status']).toBe('RELEASED');
+          expect(world.issues('PAYMENT_CONTEXT_HELD')[0]['status']).toBe('RESOLVED');
+        }
+
+        await finishLate();
+
+        expect(world.charge()).toEqual(closed);
+        expect(world.portone.refund).not.toHaveBeenCalled();
+        await expect(resumeRedelivery(world)).rejects.toThrow();
+      });
+    });
+
+    it('재배송비: 종결 전 확인이 읽은 늦은 PAID도 결제된 것으로 답하지 않는다', async () => {
+      const world = makeWorld(PRODUCTION);
+      seedCharge(world);
+      const finishLate = await startWithLateLookup(world, (w) => w.chargeClosureCheck());
+      world.provider.status = 'CANCELLED';
+      await world.chargeWebhook('Transaction.Cancelled');
+
+      await expect(finishLate()).resolves.toBe('not_paid');
+    });
+  });
+
+  // 불일치로 시작한 환불은 소유 표시가 있어도 요청 직전에 읽은 결과가 멈춤이면 요청하지 않는다.
+  describe('환불 요청 직전에 우리 결제인지 모르게 되면 요청하지 않는다', () => {
+    const OTHER_STORE = { storeId: 'store-other', ...TEST_CHANNEL };
+
+    function expectHeldRefund(world: World, record: Data) {
+      expect(record).toMatchObject({ paymentContextHold: { status: 'HELD' } });
+      expect(world.issues('PAYMENT_CONTEXT_HELD')).toEqual([
+        expect.objectContaining({ status: 'OPEN', severity: 'critical' }),
+      ]);
+      expect(world.alertsFor('PAYMENT_CONTEXT_HELD')).toHaveLength(1);
+    }
+
+    it('본 결제: 환불 소유권을 잡기 전에 다른 조회가 멈추면 멈춤을 풀지 않는다', async () => {
+      const world = makeWorld(PRODUCTION, TEST_CHANNEL);
+      seedOrder(world);
+      world.audit.log.mockImplementationOnce(async () => {
+        world.provider.override = OTHER_STORE;
+        await world.webhook();
+        expect(world.order()['paymentContextHold']['status']).toBe('HELD');
+      });
+
+      await expect(world.webhook()).resolves.toEqual({
+        ok: false,
+        reason: 'payment_context_on_hold',
+      });
+
+      expect(world.portone.refund).not.toHaveBeenCalled();
+      expect(world.order()).toMatchObject({
+        status: 'PENDING',
+        finalizationRefund: { reason: 'payment_context_mismatch', status: 'UNKNOWN' },
+      });
+      expectHeldRefund(world, world.order());
+    });
+
+    it.each<[string, Data]>([
+      ['PENDING 주문', {}],
+      ['시간 초과로 취소된 주문', TIMEOUT],
+    ])(
+      '본 결제: 환불 실패 뒤 다시 읽은 %s의 상점이 다르면 멈추고, 설정을 고치면 같은 키로 끝낸다',
+      async (_name, order) => {
+        const world = makeWorld(PRODUCTION, TEST_CHANNEL);
+        seedOrder(world, order);
+        world.portone.refund.mockRejectedValueOnce(new Error('PortOne 오류'));
+        await expect(world.webhook()).rejects.toThrow('PortOne 오류');
+        const { providerKey } = world.order()['finalizationRefund'];
+
+        world.provider.override = OTHER_STORE;
+        for (let i = 0; i <= AUTO_REFUND_RETRY_LIMIT + 1; i += 1) {
+          nowMs += 10 * MINUTE;
+          await world.cleanup();
+          await world.tenMinuteJob();
+        }
+
+        expect(world.portone.refund).toHaveBeenCalledTimes(1);
+        expect(world.order()).toMatchObject({
+          status: order['status'] ?? 'PENDING',
+          finalizationRefund: { reason: 'payment_context_mismatch', status: 'UNKNOWN', providerKey },
+        });
+        // 요청하지 않은 확인은 자동 재시도 횟수를 쓰지 않는다. 설정을 늦게 고쳐도 이어진다.
+        expect(world.order()['finalizationRefund']['autoRetryExhaustedAt']).toBeUndefined();
+        expectHeldRefund(world, world.order());
+
+        world.provider.override = TEST_CHANNEL;
+        nowMs += 10 * MINUTE;
+        await world.tenMinuteJob();
+
+        expect(world.portone.refund.mock.calls.map((call) => call[3])).toEqual([
+          providerKey,
+          providerKey,
+        ]);
+        expect(world.order()).toMatchObject({
+          status: 'CANCELLED',
+          finalizationRefund: { status: 'REFUNDED' },
+          paymentContextHold: { status: 'RELEASED' },
+        });
+        expect(world.issues('PAYMENT_CONTEXT_HELD')[0]['status']).toBe('RESOLVED');
+      },
+    );
+
+    it.each<[string, (world: World) => Promise<unknown>]>([
+      ['10분 작업', (w) => w.tenMinuteJob()],
+      ['취소 웹훅', (w) => w.webhook('Transaction.Cancelled')],
+    ])('본 결제: 멈춘 환불이 콘솔에서 취소되면 %s이 요청 없이 끝낸다', async (_name, run) => {
+      const world = makeWorld(PRODUCTION, TEST_CHANNEL);
+      seedOrder(world);
+      world.portone.refund.mockRejectedValueOnce(new Error('PortOne 오류'));
+      await expect(world.webhook()).rejects.toThrow('PortOne 오류');
+      world.provider.override = OTHER_STORE;
+      nowMs += 10 * MINUTE;
+      await world.tenMinuteJob();
+
+      world.provider.status = 'CANCELLED';
+      nowMs += 10 * MINUTE;
+      await run(world);
+
+      expect(world.portone.refund).toHaveBeenCalledTimes(1);
+      expect(world.order()).toMatchObject({
+        status: 'CANCELLED',
+        cancelReason: 'payment_context_mismatch',
+        finalizationRefund: { status: 'REFUNDED' },
+        paymentContextHold: { status: 'RELEASED' },
+      });
+      expect(world.issues('PAYMENT_CONTEXT_HELD')[0]['status']).toBe('RESOLVED');
+    });
+
+    it('재배송비: 기록한 뒤 다시 읽은 상점이 다르면 멈추고, 설정을 고치면 같은 키로 끝낸다', async () => {
+      const world = makeWorld(PRODUCTION, TEST_CHANNEL);
+      seedCharge(world);
+      const lookup = world.portone.getPayment.getMockImplementation()!;
+      world.portone.getPayment.mockImplementationOnce(async (id: string) => {
+        const response = await lookup(id);
+        world.provider.override = OTHER_STORE;
+        return response;
+      });
+
+      await expect(world.chargeWebhook()).resolves.toEqual({
+        ok: false,
+        reason: 'payment_context_on_hold',
+      });
+      const { providerKey } = world.charge()['refundClaim'];
+      for (let i = 0; i <= AUTO_REFUND_RETRY_LIMIT + 1; i += 1) {
+        nowMs += 10 * MINUTE;
+        await world.chargeJob();
+        await world.tenMinuteJob();
+      }
+
+      expect(world.portone.refund).not.toHaveBeenCalled();
+      expect(world.charge()).toMatchObject({ status: 'PAID', refundClaim: { providerKey } });
+      expect(world.charge()['refundClaim']['autoRetryExhaustedAt']).toBeUndefined();
+      expectHeldRefund(world, world.charge());
+      await expect(resumeRedelivery(world)).rejects.toThrow();
+
+      world.provider.override = TEST_CHANNEL;
+      nowMs += 10 * MINUTE;
+      await world.tenMinuteJob();
+
+      expect(world.portone.refund.mock.calls).toEqual([
+        [CHARGE_PAYMENT_ID, FEE, REFUND_REASON, providerKey],
+      ]);
+      expect(world.charge()).toMatchObject({
+        status: 'REFUNDED',
+        paymentContextHold: { status: 'RELEASED' },
+      });
+      expect(world.issues('PAYMENT_CONTEXT_HELD')[0]['status']).toBe('RESOLVED');
+    });
+
+    it('본 결제: 멈춤이 끝난 뒤 다시 멈추면 닫힌 기록을 다시 열어 새로 알린다', async () => {
+      const world = makeWorld(PRODUCTION, OTHER_STORE);
+      seedOrder(world);
+      await world.webhook();
+      world.provider.override = TEST_CHANNEL;
+      world.portone.refund.mockRejectedValueOnce(new Error('PortOne 오류'));
+      await expect(world.webhook()).rejects.toThrow('PortOne 오류');
+      expect(world.issues('PAYMENT_CONTEXT_HELD')[0]['status']).toBe('RESOLVED');
+
+      world.provider.override = OTHER_STORE;
+      nowMs += 10 * MINUTE;
+      await world.tenMinuteJob();
+
+      expect(world.portone.refund).toHaveBeenCalledTimes(1);
+      expect(world.issues('PAYMENT_CONTEXT_HELD')).toEqual([
+        expect.objectContaining({ status: 'OPEN' }),
+      ]);
+      expect(world.alertsFor('PAYMENT_CONTEXT_HELD')).toHaveLength(2);
+    });
+
+    it('재배송비: 멈춘 환불이 콘솔에서 취소되면 요청 없이 끝낸다', async () => {
+      const world = makeWorld(PRODUCTION, TEST_CHANNEL);
+      seedCharge(world);
+      world.portone.refund.mockRejectedValueOnce(new Error('PortOne 오류'));
+      await expect(world.chargeWebhook()).rejects.toThrow('PortOne 오류');
+      world.provider.override = OTHER_STORE;
+      nowMs += 10 * MINUTE;
+      await world.tenMinuteJob();
+      expectHeldRefund(world, world.charge());
+
+      world.provider.status = 'CANCELLED';
+      nowMs += 10 * MINUTE;
+      await world.tenMinuteJob();
+
+      expect(world.portone.refund).toHaveBeenCalledTimes(1);
+      expect(world.charge()).toMatchObject({
+        status: 'REFUNDED',
+        paymentContextHold: { status: 'RELEASED' },
+      });
+    });
+  });
+
+  it('멈춘 취소 주문이 많아도 기한이 있는 취소 주문 50건을 모두 확인한다', async () => {
+    const world = makeWorld(PRODUCTION);
+    world.provider.status = 'READY';
+    const seedCancelled = (id: string, overrides: Data) =>
+      world.occ.seed(`orders/${id}`, {
+        id,
+        storeId: 'store-1',
+        userId: 'user-1',
+        status: 'CANCELLED',
+        totalAmount: AMOUNT,
+        updatedAt: new Date(START - HOUR),
+        ...overrides,
+      });
+    for (let i = 0; i < 60; i += 1) {
+      seedCancelled(`held-${i}`, {
+        cancelReason: '고객 요청',
+        paymentContextHold: { status: 'HELD', field: 'storeId' },
+      });
+    }
+    for (let i = 0; i < 50; i += 1) {
+      seedCancelled(`recent-${i}`, {
+        cancelReason: 'timeout',
+        latePaymentCheckedAtMs: START - 31 * MINUTE,
+      });
+    }
+    const looked = (prefix: string) =>
+      new Set(world.portone.getPayment.mock.calls.map(([id]) => id).filter((id) => id.startsWith(prefix)))
+        .size;
+
+    await world.tenMinuteJob();
+
+    expect(looked('recent-')).toBe(50);
+    expect(looked('held-')).toBe(20);
+    // 멈춘 주문도 30분 간격 안에 모두 돌아온다.
+    for (let i = 0; i < 2; i += 1) {
+      nowMs += 10 * MINUTE;
+      await world.tenMinuteJob();
+    }
+    expect(looked('held-')).toBe(60);
+    expect(world.portone.getPayment).toHaveBeenCalledTimes(110);
+  });
+
+  describe('멈춤 알림은 나갔는지까지 확인한다', () => {
+    const PATHS: Array<[string, (w: World) => void, (w: World) => Promise<unknown>, string]> = [
+      ['본 결제', (w) => seedOrder(w), (w) => w.webhook(), ORDER],
+      ['재배송비', (w) => seedCharge(w), (w) => w.chargeWebhook(), CHARGE],
+    ];
+
+    describe.each(PATHS)('%s', (_name, seed, check, path) => {
+      const heldWorld = () => {
+        const world = makeWorld(PRODUCTION, { storeId: 'store-other' });
+        seed(world);
+        return world;
+      };
+
+      it('전송에 실패하면 10분 뒤 다시 보내고, 보낸 뒤에는 그만둔다', async () => {
+        const world = heldWorld();
+        world.alerts.send.mockResolvedValueOnce(false);
+        await check(world);
+        for (let i = 0; i < 9; i += 1) {
+          nowMs += MINUTE;
+          await check(world);
+        }
+        expect(world.alertsFor('PAYMENT_CONTEXT_HELD')).toHaveLength(1);
+
+        for (let i = 0; i < 60; i += 1) {
+          nowMs += MINUTE;
+          await check(world);
+        }
+        expect(world.alertsFor('PAYMENT_CONTEXT_HELD')).toHaveLength(2);
+        expect(world.issues('PAYMENT_CONTEXT_HELD')).toHaveLength(1);
+      });
+
+      it('운영 기록을 만든 뒤 알림 전에 프로세스가 죽어도 다음 확인이 알린다', async () => {
+        const world = heldWorld();
+        world.alerts.send.mockImplementationOnce(() => new Promise(() => undefined));
+        void check(world);
+        await until(() => world.alerts.send.mock.calls.length > 0);
+        expect(world.issues('PAYMENT_CONTEXT_HELD')).toHaveLength(1);
+
+        nowMs += 10 * MINUTE;
+        await check(world);
+        nowMs += HOUR;
+        await check(world);
+
+        expect(world.alertsFor('PAYMENT_CONTEXT_HELD')).toHaveLength(2);
+      });
+
+      it('알림이 설정되지 않은 환경에서는 한 번 기록하고 다시 쓰지 않는다', async () => {
+        const world = heldWorld();
+        world.alerts.enabled = false;
+        await check(world);
+        const recorded = world.occ.getVersion(path);
+
+        for (let i = 0; i < 30; i += 1) {
+          nowMs += 10 * MINUTE;
+          await check(world);
+        }
+
+        expect(world.occ.getVersion(path)).toBe(recorded);
+        expect(world.issues('PAYMENT_CONTEXT_HELD')).toHaveLength(1);
+        expect(world.alerts.send).not.toHaveBeenCalled();
+      });
+
+      it('알림을 다시 보내기 전에 사람이 닫은 기록은 열거나 알리지 않는다', async () => {
+        const world = heldWorld();
+        world.alerts.send.mockResolvedValueOnce(false);
+        await check(world);
+        const [issue] = world.issues('PAYMENT_CONTEXT_HELD');
+        world.occ.updateOutsideTransaction(`operationIssues/${issue['id']}`, { status: 'RESOLVED' });
+
+        nowMs += HOUR;
+        await check(world);
+
+        expect(world.issues('PAYMENT_CONTEXT_HELD')[0]['status']).toBe('RESOLVED');
+        expect(world.alertsFor('PAYMENT_CONTEXT_HELD')).toHaveLength(1);
+      });
     });
   });
 });

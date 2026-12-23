@@ -2,15 +2,15 @@ import type { ConfigService } from '@nestjs/config';
 import { getConfigValues, isProductionRuntime } from '../config/runtime-config';
 
 /**
- * PortOne V2 결제 재조회 결과의 상점·통화·채널 판정(2026-12-23 사용자 결정).
+ * PortOne V2 결제 재조회 결과의 상점·통화·채널·금액 판정(2026-12-23 사용자 결정).
  *
  * PortOne V2 `PaidPayment`는 `storeId: string`, `currency: Currency`,
- * `channel: { type: 'LIVE' | 'TEST', ... }`를 필수 필드로 돌려준다
+ * `channel: { type: 'LIVE' | 'TEST', ... }`, `amount: { total: number, ... }`를 필수 필드로 돌려준다
  * (PortOne V2 OpenAPI `PaidPayment`·`SelectedChannelType` 기준).
  *
- * 운영 runtime은 세 값을 모두 요구한다. 위에서부터 먼저 걸리는 것 하나로 정한다.
- * 1. `hold`: 상점이 다르거나, 값이 없거나, 채널이 LIVE도 TEST도 아니다. 우리 결제라고 확신할 수 없어
- *    확정도 환불도 하지 않는다. 설정을 고치면 정상 확정될 수 있어야 한다.
+ * 운영 runtime은 네 값을 모두 요구한다. 위에서부터 먼저 걸리는 것 하나로 정한다.
+ * 1. `hold`: 상점이 다르거나, 값이 없거나, 채널이 LIVE도 TEST도 아니거나, 금액이 숫자가 아니다. 우리 결제라고
+ *    확신할 수 없거나 얼마를 돌려줄지 몰라 확정도 환불도 하지 않는다. 설정을 고치면 정상 확정될 수 있어야 한다.
  * 2. `refund`: 우리 상점 결제인데 통화가 KRW가 아니거나 TEST 채널이다. 자동 환불한다.
  *
  * `PORTONE_STORE_ID`가 비어 있으면 상점이 같은지는 비교하지 않는다(값이 있는지는 본다).
@@ -28,7 +28,7 @@ export type PortonePaymentContextPolicy = {
   expectedStoreId: string | null;
 };
 
-export type PortonePaymentContextField = 'storeId' | 'currency' | 'channel.type';
+export type PortonePaymentContextField = 'storeId' | 'currency' | 'channel.type' | 'amount.total';
 
 export type PortonePaymentContextMismatch = {
   action: 'hold' | 'refund';
@@ -41,6 +41,7 @@ export type PortonePaymentContextInput = {
   storeId?: unknown;
   currency?: unknown;
   channel?: { type?: unknown } | null;
+  amount?: { total?: unknown } | null;
 };
 
 function readTrimmed(value: unknown): string | null {
@@ -104,6 +105,11 @@ export function findPortonePaymentContextMismatch(
   if (currency === null) return mismatch('hold', 'currency', PORTONE_EXPECTED_CURRENCY, null);
   if (channelType !== PORTONE_LIVE_CHANNEL_TYPE && channelType !== PORTONE_TEST_CHANNEL_TYPE) {
     return mismatch('hold', 'channel.type', PORTONE_LIVE_CHANNEL_TYPE, channelType);
+  }
+  const total = payment.amount?.total;
+  if (typeof total !== 'number' || !Number.isFinite(total)) {
+    const readable = typeof total === 'string' || typeof total === 'number';
+    return mismatch('hold', 'amount.total', null, readable ? String(total) : null);
   }
   if (currencyDiffers) return mismatch('refund', 'currency', PORTONE_EXPECTED_CURRENCY, currency);
   if (channelType === PORTONE_TEST_CHANNEL_TYPE) {

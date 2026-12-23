@@ -30,6 +30,7 @@ import {
   PAYMENT_HELD_STATUS,
   PAYMENT_HOLD_STATUS_FIELD,
 } from './_lib/payment-context-hold';
+import { isProviderCancelled } from './_lib/provider-cancellation';
 import {
   isStalledRefundingCancellation,
   ORDER_CANCELLATION_STALLED_TYPE,
@@ -88,6 +89,8 @@ const LATE_PAYMENT_LOOKBACK_MS = 72 * 60 * 60 * 1000;
 // 같은 주문을 다시 조회하는 간격 하한(여러 서버·겹친 실행에서도 트랜잭션 기록으로 지킨다).
 const LATE_PAYMENT_RECHECK_MS = 30 * 60 * 1000;
 const LATE_PAYMENT_BATCH_LIMIT = 50;
+// 멈춘 취소 주문은 조회 기한이 없어 따로 센다. 많아도 기한이 있는 일반 취소 주문의 자리를 줄이지 않는다.
+const HELD_PAYMENT_BATCH_LIMIT = 20;
 const LATE_PAYMENT_CONCURRENCY = 4;
 // 멈춘 확정 환불과 본 결제 환불을 이어받는 10분 작업의 한 실행 상한(각각).
 const REFUND_RESUME_BATCH_LIMIT = 50;
@@ -158,7 +161,12 @@ export class PaymentsService {
     if (dto.type !== 'Transaction.Paid') {
       if (dto.type === 'Transaction.Cancelled') {
         await this.settleFinalizationRefundOnProviderCancel(orderId, order);
-        if (isPaymentHeld(order)) await this.finalization.releasePaymentHold(orderId);
+        const closed = await this.finalization.closeProviderCancelledOrder(orderId, 'payment_failed');
+        // 웹훅이 주문을 읽은 뒤에 확정됐어도 결제사 쪽 되돌림으로 남긴다.
+        if (!closed || order['status'] !== 'PENDING') {
+          return this.reconcileProviderReversal(orderId, dto);
+        }
+        return { ok: true };
       }
       await this.finalization.cancelPendingOrder(orderId, 'payment_failed');
       if (
@@ -449,10 +457,11 @@ export class PaymentsService {
       }
       try {
         // 멈춘 결제는 PortOne에서 취소된 것이 확인됐을 때만 닫는다(cancelPendingOrder가 멈춘 주문을 거른다).
-        if (paymentData.status === 'CANCELLED' && isPaymentHeld(doc.data())) {
-          await this.finalization.releasePaymentHold(doc.id);
+        if (paymentData.status === 'CANCELLED') {
+          await this.finalization.closeProviderCancelledOrder(doc.id, 'timeout');
+        } else {
+          await this.finalization.cancelPendingOrder(doc.id, 'timeout');
         }
-        await this.finalization.cancelPendingOrder(doc.id, 'timeout');
       } catch (error) {
         await this.finalization.recordPaymentLookupFailure(doc.id, error);
         this.logCleanupError(doc.id, error);
@@ -732,11 +741,14 @@ export class PaymentsService {
     if (docs.length === 0) return;
 
     // 조회한 적 없는 주문부터, 그다음 오래전에 조회한 주문 순으로 상한만큼만 본다.
-    const due = docs
+    const candidates = docs
       .map((doc: any) => ({ id: String(doc.id), data: doc.data() as Record<string, any> }))
       .filter(({ data }) => isLatePaymentCheckDue(data, nowMs))
-      .sort((a, b) => latePaymentCheckedAtMs(a.data) - latePaymentCheckedAtMs(b.data))
-      .slice(0, LATE_PAYMENT_BATCH_LIMIT);
+      .sort((a, b) => latePaymentCheckedAtMs(a.data) - latePaymentCheckedAtMs(b.data));
+    const due = [
+      ...candidates.filter(({ data }) => !isPaymentHeld(data)).slice(0, LATE_PAYMENT_BATCH_LIMIT),
+      ...candidates.filter(({ data }) => isPaymentHeld(data)).slice(0, HELD_PAYMENT_BATCH_LIMIT),
+    ];
     if (due.length === 0) return;
 
     const counts: Record<string, number> = {};
@@ -782,7 +794,9 @@ export class PaymentsService {
       this.logLatePaymentError('결제 조회 보류', orderId, error);
       return 'lookup_failed';
     }
-    if (paymentData.status === 'CANCELLED') await this.finalization.releasePaymentHold(orderId);
+    if (paymentData.status === 'CANCELLED') {
+      await this.finalization.closeProviderCancelledOrder(orderId, 'timeout');
+    }
     if (paymentData.status !== 'PAID') return 'not_paid';
 
     try {
@@ -955,6 +969,8 @@ function hasExhaustedAutoRefundRetries(order: Record<string, any>): boolean {
 // 결제 확정이 멈춘 취소 주문. 마지막 조회 뒤 간격 하한이 지나야 한다. 멈춘 PENDING 주문은 매분 정리 작업이 본다.
 function isLatePaymentCheckDue(order: Record<string, any>, nowMs: number): boolean {
   if (order['status'] !== 'CANCELLED') return false;
+  // 결제사에서 이미 취소된 결제는 다시 PAID가 되지 않는다. 멈춘 확정 환불은 환불 이어받기가 다시 확인한다.
+  if (isProviderCancelled(order) || isFinalizationRefundUnfinished(order)) return false;
   if (isPaymentHeld(order)) {
     return nowMs - latePaymentCheckedAtMs(order) >= LATE_PAYMENT_RECHECK_MS;
   }

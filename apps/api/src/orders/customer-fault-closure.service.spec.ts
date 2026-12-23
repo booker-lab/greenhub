@@ -794,15 +794,17 @@ describe('종결 직전 PENDING 재배송비 PortOne 확인', () => {
     expectUnchanged(occ, before, createSettlement);
   });
 
-  it.each([
-    ['결제창만 열림(READY)', () => Promise.resolve({ status: 'READY', amount: { total: FEE } })],
-    ['결제 실패', () => Promise.resolve({ status: 'FAILED', amount: { total: FEE } })],
-    ['결제사 쪽 취소', () => Promise.resolve({ status: 'CANCELLED', amount: { total: FEE } })],
+  // 결제사가 전액 취소한 청구만 FAILED로 닫는다(다시 결제될 수 없다). 나머지는 조회 시각만 남는다.
+  it.each<[string, () => Promise<unknown>, string]>([
+    ['결제창만 열림(READY)', () => Promise.resolve({ status: 'READY' }), 'PENDING'],
+    ['결제 실패', () => Promise.resolve({ status: 'FAILED' }), 'PENDING'],
+    ['결제사 쪽 취소', () => Promise.resolve({ status: 'CANCELLED' }), 'FAILED'],
     [
       '결제 없음(404)',
       () => Promise.reject(new PortoneError(404, 'PAYMENT_NOT_FOUND', 'not found')),
+      'PENDING',
     ],
-  ])('%s이면 결제되지 않은 것으로 확인하고 종결한다', async (_label, lookup) => {
+  ])('%s이면 결제되지 않은 것으로 확인하고 종결한다', async (_label, lookup, chargeStatus) => {
     setNow(AFTER_WINDOW_MS);
     const occ = createOccFirestore();
     seed(occ, { order: linkedCharge, charge: stalePending });
@@ -811,9 +813,54 @@ describe('종결 직전 PENDING 재배송비 PortOne 확인', () => {
 
     await expect(service.close(closeInput)).resolves.toMatchObject({ alreadyClosed: false });
     expect(portone.getPayment).toHaveBeenCalledTimes(1);
-    // 청구는 FAILED로 닫지 않는다(조회 시각만 남는다).
-    expect(occ.getData(CHARGE_PATH)).toMatchObject({ status: 'PENDING' });
+    expect(occ.getData(CHARGE_PATH)).toMatchObject({ status: chargeStatus });
     expect(occ.getData(ORDER_PATH)).toMatchObject({ status: 'CLOSED_UNDELIVERED' });
+  });
+
+  it.each([
+    ['24시간 지난 PENDING', stalePending],
+    ['FAILED', { status: 'FAILED' }],
+  ])('%s 청구의 결제가 멈춰 있으면 미리보기와 종결이 모두 거절한다', async (_label, charge) => {
+    setNow(AFTER_WINDOW_MS);
+    const occ = createOccFirestore();
+    seed(occ, {
+      order: linkedCharge,
+      charge: { ...charge, paymentContextHold: { status: 'HELD', field: 'storeId' } },
+    });
+    const { service, createSettlement } = makeService(occ);
+    const before = occ.getData(ORDER_PATH);
+
+    await expect(service.getEligibility('store-1', ORDER_ID)).resolves.toMatchObject({
+      eligible: false,
+      reason: 'REDELIVERY_PAYMENT_NEEDS_REVIEW',
+    });
+    await expect(service.close(closeInput)).rejects.toBeInstanceOf(ConflictException);
+    expectUnchanged(occ, before, createSettlement);
+  });
+
+  it.each([
+    ['24시간 지난 PENDING', stalePending],
+    ['FAILED', { status: 'FAILED' }],
+  ])('%s 청구가 확인 뒤 종결 직전에 멈추면 종결하지 않는다', async (_label, charge) => {
+    setNow(AFTER_WINDOW_MS);
+    const occ = createOccFirestore();
+    seed(occ, { order: linkedCharge, charge });
+    const { service, createSettlement } = makeService(occ);
+    const before = occ.getData(ORDER_PATH);
+    // 종결 트랜잭션이 주문·청구를 읽은 뒤 커밋하기 전에 다른 확인이 멈춤을 남긴다.
+    const holdBeforeClosureCommit = ({ writes }: { writes: Array<{ path: string }> }) => {
+      if (writes.some(({ path }) => path === ORDER_PATH)) {
+        occ.updateOutsideTransaction(CHARGE_PATH, {
+          paymentContextHold: { status: 'HELD', field: 'storeId' },
+        });
+      } else {
+        occ.setBeforeCommit(holdBeforeClosureCommit);
+      }
+    };
+    occ.setBeforeCommit(holdBeforeClosureCommit);
+
+    await expect(service.close(closeInput)).rejects.toBeInstanceOf(ConflictException);
+    expectUnchanged(occ, before, createSettlement);
   });
 
   it('24시간이 안 된 PENDING은 결제되지 않았다고 확인돼도 기존 판정표대로 진행 중으로 막는다', async () => {

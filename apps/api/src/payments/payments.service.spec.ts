@@ -241,13 +241,13 @@ describe('결제 최종화 경쟁 조건', () => {
       ['KRW가 아닌 통화', { currency: 'USD' }, 'currency', 'USD'],
     ])('%s 결제는 금액 불일치처럼 환불하고 취소한다', async (_name, override, field, actual) => {
       const fixture = makeFinalization({}, productionConfig);
+      const payment = paymentDataWithStatus('PAID', { ...livePayment, ...override });
+      fixture.portone.getPayment.mockResolvedValue(payment);
 
-      await expect(
-        fixture.service.finalizePaidOrder(
-          'order-1',
-          paymentDataWithStatus('PAID', { ...livePayment, ...override }),
-        ),
-      ).resolves.toEqual({ ok: false, reason: 'payment_context_mismatch' });
+      await expect(fixture.service.finalizePaidOrder('order-1', payment)).resolves.toEqual({
+        ok: false,
+        reason: 'payment_context_mismatch',
+      });
 
       expect(fixture.portone.refund).toHaveBeenCalledWith(
         'order-1',
@@ -347,6 +347,9 @@ describe('결제 최종화 경쟁 조건', () => {
       const fixture = makeFinalization(
         { status: 'CANCELLED', cancelReason: 'timeout' },
         productionConfig,
+      );
+      fixture.portone.getPayment.mockResolvedValue(
+        paymentDataWithStatus('PAID', { ...livePayment, channel: { type: 'TEST' } }),
       );
 
       await expect(
@@ -933,6 +936,9 @@ describe('결제 확정 뒤 결제사 되돌림 웹훅', () => {
     const finalization = {
       finalizePaidOrder: jest.fn(),
       cancelPendingOrder: jest.fn().mockResolvedValue(false),
+      closeProviderCancelledOrder: jest.fn(async (orderId: string) =>
+        ['PENDING', 'CANCELLED'].includes(String(records.get(`orders/${orderId}`)?.['status'])),
+      ),
       recordPaymentLookupFailure: jest.fn(),
     };
     const issueWriter = { createOrMergeIssue: jest.fn().mockResolvedValue({ id: 'issue-1' }) };
@@ -1045,7 +1051,7 @@ describe('결제 확정 뒤 결제사 되돌림 웹훅', () => {
       data: { paymentId: 'order-1', storeId: 'portone-store' },
     });
 
-    expect(fixture.finalization.cancelPendingOrder).toHaveBeenCalledWith(
+    expect(fixture.finalization.closeProviderCancelledOrder).toHaveBeenCalledWith(
       'order-1',
       'payment_failed',
     );
