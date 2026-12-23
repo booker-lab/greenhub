@@ -460,6 +460,7 @@ export class PaymentsService {
       const stages: Array<[name: string, run: () => Promise<void>]> = [
         ['확정 환불 이어받기', () => this.runResumeFinalizationRefunds()],
         ['취소 환불 이어받기', () => this.runResumeCancelledOrderRefunds()],
+        ['재배송비 환불 이어받기', () => this.runResumeOrderChargeRefunds()],
         ['멈춘 취소 알림', () => this.runReportStalledCancellations()],
         ['늦은 결제 확인', () => this.runReconcileCancelledOrderPayments()],
       ];
@@ -554,6 +555,46 @@ export class PaymentsService {
         );
       } catch (error) {
         this.logLatePaymentError('취소 주문 환불 보류', orderId, error);
+      }
+    });
+  }
+
+  /**
+   * 취소가 끝난 주문이나 필요 없어진 결제의 재배송비 환불(orderCharges.refundClaim)이 멈췄으면 이어받는다.
+   * 정상 재배송비에는 refundClaim이 없어 조회되지 않고, 환불이 끝나면 null이 되어 빠진다. 단일 필드 조건이라
+   * 복합 인덱스가 필요 없다. 대상인지는 환불 소유권 트랜잭션이 최신 주문으로 정한다.
+   */
+  private async runResumeOrderChargeRefunds() {
+    const snap = await this.firestore
+      .collection('orderCharges')
+      .where('refundClaim.expiresAt', '<=', Date.now())
+      .get();
+    if (snap.empty) return;
+    const due = snap.docs
+      .map((doc: any) => ({ id: String(doc.id), data: doc.data() as Record<string, any> }))
+      .filter(
+        ({ data }) => data['status'] === 'PAID' && !data['refundClaim']?.['autoRetryExhaustedAt'],
+      )
+      .sort((a, b) => a.data['refundClaim']['expiresAt'] - b.data['refundClaim']['expiresAt']);
+
+    // 취소 환불 이어받기와 같이 처리 전에 자리를 잡고, 대상이 아닌 재배송비는 자리를 돌려준다.
+    let attempted = 0;
+    await runWithConcurrency(due, LATE_PAYMENT_CONCURRENCY, async ({ id }) => {
+      if (attempted >= REFUND_RESUME_BATCH_LIMIT) return;
+      attempted += 1;
+      try {
+        const outcome = await this.orderChargePayments.resumeStoppedRefund(id, {
+          autoRetryLimit: AUTO_REFUND_RETRY_LIMIT,
+        });
+        if (outcome === 'not_automatic_target') {
+          attempted -= 1;
+          return;
+        }
+        this.logger.warn(
+          `[LatePaymentScheduler] 멈춘 재배송비 환불 확인 chargeId=${id} result=${outcome}`,
+        );
+      } catch (error) {
+        this.logLatePaymentError('재배송비 환불 보류', id, error);
       }
     });
   }
