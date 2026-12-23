@@ -7,13 +7,13 @@ import {
   describeRefundTarget,
   formatOrderedAt,
   getAdminOrdersReadState,
-  getStatusTone,
   isPostDeliveryRefundable,
   isRefundable,
   normalizeRefundReason,
   ORDER_STATUS_TABS,
   orderRowActions,
   REFUND_REASON_MAX_LENGTH,
+  STATUS_CHIP_TONE,
   STATUS_LABEL,
   storeLabel,
 } from './_lib';
@@ -109,13 +109,17 @@ describe('isRefundable — 서버 강제환불 허용 상태와 일치', () => {
   });
 });
 
-describe('주문 상태 라벨·점 색·탭', () => {
-  it('배송 보류는 문제(빨강), 취소·결제 대기는 끝남(회색), 나머지는 검정이다', () => {
+describe('주문 상태 라벨·칩 색·탭', () => {
+  it('칩 색: 배송 보류만 문제이고 결제 완료·준비 중·배송 중·끝난 상태를 나눈다(ui-redesign-plan.md §5.1)', () => {
     expect(STATUS_LABEL.DELIVERY_HELD).toBe('배송 보류');
-    expect(getStatusTone('DELIVERY_HELD')).toBe('problem');
-    expect(getStatusTone('CANCELLED')).toBe('done');
-    expect(getStatusTone('PENDING')).toBe('done');
-    expect(getStatusTone('ACCEPTED')).toBe('default');
+    const problems = Object.entries(STATUS_CHIP_TONE).filter(([, tone]) => tone === 'problem');
+    expect(problems.map(([status]) => status)).toEqual(['DELIVERY_HELD']);
+    expect(STATUS_CHIP_TONE.ACCEPTED).toBe('paid');
+    expect(STATUS_CHIP_TONE.PREPARING).toBe('prep');
+    expect(STATUS_CHIP_TONE.DELIVERING).toBe('go');
+    for (const status of ['DELIVERED', 'CANCELLED', 'PENDING'] as const) {
+      expect(STATUS_CHIP_TONE[status]).toBe('done');
+    }
   });
 
   it('결제 완료·주문 확정은 판매자 주문 화면과 같은 라벨을 쓴다', () => {

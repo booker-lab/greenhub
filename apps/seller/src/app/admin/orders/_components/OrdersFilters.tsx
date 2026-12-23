@@ -9,17 +9,16 @@ interface OrdersFiltersProps {
   onStoreChange: (v: string) => void;
 }
 
-// ② 방향(design-direction.md §5 어드민): 상태는 표 위 숫자 탭 한 줄로 옮기고, 여기에는 가게 선택만 남긴다.
+// 상태는 표 위 탭이 맡고, 제목 오른쪽에는 가게 선택만 둔다.
 export function OrdersFilters({ storeFilter, storeOptions, onStoreChange }: OrdersFiltersProps) {
   return (
-    <div className="mb-3 w-full min-[641px]:max-w-[320px]">
+    <div className="w-full sm:w-[260px]">
       <SearchableSelect
         aria-label="가게 선택"
         value={storeFilter}
         onValueChange={(v) => onStoreChange(v ?? '')}
         data={storeOptions}
         nothingFoundMessage="맞는 가게가 없습니다"
-        className="rounded-[8px]"
       />
     </div>
   );

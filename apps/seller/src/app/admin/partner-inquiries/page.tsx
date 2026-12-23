@@ -4,12 +4,11 @@ import type { PartnerInquiryContactedRequest, PartnerInquiryItem } from '@greenh
 import { notFound } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useCallback, useEffect, useState } from 'react';
-import { EmptyState, LoadingState } from '@/components/StateViews';
 import { ApiError, apiJson } from '@/lib/api';
 import { isFeatureOn } from '@/lib/features';
 import { AdminConfirmDialog } from '../_components/AdminConfirmDialog';
 import { AdminFetchError } from '../_components/AdminFetchError';
-import { AdminPageHeader } from '../_components/adminList';
+import { AdminListNotice, AdminPageHeader } from '../_components/adminList';
 import { PartnerInquiryCard } from './_components/PartnerInquiryCard';
 import { formatInquiryDate } from './_lib';
 
@@ -88,7 +87,6 @@ export default function AdminPartnerInquiriesPage() {
     setDeleteTarget(null);
   };
 
-  // 머리는 어드민 공용 AdminPageHeader(h1 24px·휴대폰 22px, 아래 15px 설명 줄)로 다른 어드민 화면과 맞춘다(2026-11-20).
   return (
     <div>
       <AdminPageHeader
@@ -103,12 +101,11 @@ export default function AdminPartnerInquiriesPage() {
             onRetry={load}
           />
         ) : items === null ? (
-          <LoadingState />
+          <AdminListNotice>불러오는 중...</AdminListNotice>
         ) : items.length === 0 ? (
-          <EmptyState text="입점 문의가 아직 없어요" />
+          <AdminListNotice>입점 문의가 아직 없어요</AdminListNotice>
         ) : (
-          // 행 사이 여백 없이 1px 선으로 나눈 줄 목록(어드민 목록 규칙).
-          <div>
+          <div className="flex flex-col gap-3">
             {items.map((item) => (
               <PartnerInquiryCard
                 key={item.id}

@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from 'react';
 import { notify } from '@/components/AppToaster';
-import { SegmentedTabs } from '@/components/SegmentedTabs';
 import { normalizeSuspendReason, SuspendReasonField } from '@/components/SuspendReasonMessage';
 import {
   type AdminCommandOutcome,
@@ -10,6 +9,7 @@ import {
   describeAdminCommandOutcome,
   useAdminDrivers,
 } from '@/hooks/useAdmin';
+import { PillTabs } from '../../../components/PillTabs';
 import { AdminConfirmDialog } from '../_components/AdminConfirmDialog';
 import { AdminPageHeader } from '../_components/adminList';
 import { useAdminTodoCountsValue } from '../_components/adminTodoContext';
@@ -110,8 +110,7 @@ export default function DriversClient() {
 
   return (
     <div>
-      {/* ② 방향(design-direction.md §5 어드민 "기사", §8 D7): 명사 하나의 h1과 지금 기준 한 줄.
-          회차 배송지 수는 데이터가 없어 활동 중·정지 인원만 쓴다(불러온 기사 기준). */}
+      {/* 회차 배송지 수는 데이터가 없어 활동 중·정지 인원만 쓴다(불러온 기사 기준). */}
       <AdminPageHeader
         title="기사"
         subline={
@@ -140,16 +139,8 @@ export default function DriversClient() {
         />
       )}
 
-      <div className="mb-2">
-        <SegmentedTabs<DriverTableTab>
-          tabs={tabs}
-          value={tab}
-          onChange={setTab}
-          layout="scroll"
-          variant="underline"
-          surface="paper"
-          ariaLabel="기사 상태"
-        />
+      <div className="mb-3">
+        <PillTabs<DriverTableTab> tabs={tabs} value={tab} onChange={setTab} ariaLabel="기사 상태" />
       </div>
 
       <DriverList

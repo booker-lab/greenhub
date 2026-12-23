@@ -78,11 +78,11 @@ describe('AdminOrdersClient read recovery wiring', () => {
     expect(source).toContain('const storeOptions = buildStoreOptions(stores);');
     expect(source).toContain('storeOptions={storeOptions}');
     expect(source).toContain('storeId: storeFilter || undefined');
-    // 상태 탭은 판매자와 같은 밑줄 탭(variant="underline")이고 서버 상태 필터로 보낸다.
+    // 상태 탭은 판매자와 같은 PillTabs이고 서버 상태 필터로 보낸다.
     expect(source).toContain('tabs={ORDER_STATUS_TABS}');
     expect(source).toContain('value={statusFilter}');
     expect(source).toContain('onChange={setStatusFilter}');
-    expect(source).toContain('variant="underline"');
+    expect(source).toContain("<PillTabs<'' | OrderStatus>");
     expect(source).toContain('status: statusFilter || undefined');
   });
 

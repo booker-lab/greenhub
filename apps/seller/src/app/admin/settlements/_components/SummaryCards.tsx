@@ -12,40 +12,39 @@ interface SummaryCardsProps {
   loadedRows: readonly AdminSettlement[];
 }
 
-// ② 방향(design-direction.md §5 어드민 "정산"): 나눈 상자 하나의 무채색 숫자 띠. 아이콘·색 면 없이 글자로 쓴다.
-// 첫 칸은 지급 대기(서버 합계, 확정 전부라 계좌 없음·보류를 포함한다고 밝힌다), 계좌가 없어 못 보내는 금액과 지급 보류는 따로 칸을 둔다(불러온 행 기준이라고 밝힌다).
-// 칸 사이 선은 1px 간격 사이로 보이는 rule 바탕이다(휴대폰 2열·태블릿 3열·데스크톱 한 줄). 칸이 홀수면 마지막 칸이 두 칸을 차지한다.
-// 회수할 금액만 빨강 숫자다(문제 상태). 보류에 호박색·노랑을 칠하지 않는다.
+// 정산 합계(ui-redesign-plan.md §5.3·§5.6): 지금 할 일인 "지급할 금액"만 초록 카드로 크게, 나머지는 옆에 흰 카드로 둔다.
+// 지급할 금액은 서버 합계(확정 전부)라 계좌 없음·지급 보류를 포함한다고 밝히고, 그 둘은 불러온 행 기준이라고 밝힌다.
 
 function Cell({
   label,
   value,
   sub,
-  problem,
+  tone = 'plain',
+  className = '',
 }: {
   label: string;
   value: string;
   sub?: string;
-  problem?: boolean;
+  /** main = 초록 카드 하나, problem = 빨간 숫자(회수할 돈이 있을 때). */
+  tone?: 'main' | 'plain' | 'problem';
+  className?: string;
 }) {
+  const main = tone === 'main';
+  const quiet = main ? 'text-(--todo-sub)' : 'text-muted-foreground';
   return (
     // biome-ignore lint/a11y/useSemanticElements: 입력 묶음(fieldset)이 아닌 합계 칸이다. 로컬 E2E가 role group 이름으로 찾는다.
     <div
       role="group"
       aria-label={label}
-      className="min-w-0 bg-card px-4 py-3 max-[640px]:px-3 [&:last-child:nth-child(odd)]:col-span-2 min-[1101px]:[&:last-child:nth-child(odd)]:col-span-1"
+      className={`flex min-w-0 flex-col justify-center rounded-card ${main ? 'bg-(--todo) p-[18px] text-(--todo-on)' : 'bg-card px-4 py-3'} ${className}`}
     >
-      <p className="m-0 text-[13px] leading-[18px] text-[var(--color-text-secondary)]">{label}</p>
+      <p className={`m-0 text-sm ${quiet}`}>{label}</p>
       <p
-        className={`m-0 text-[18px] leading-[26px] font-bold tabular-nums ${problem ? 'text-destructive' : 'text-foreground'}`}
+        className={`m-0 font-extrabold tracking-[-0.03em] tabular-nums [overflow-wrap:anywhere] ${main ? 'text-[28px] leading-[1.35]' : 'text-[20px] leading-[1.4]'} ${tone === 'problem' ? 'text-(--color-danger)' : ''}`}
       >
         {value}
       </p>
-      {sub && (
-        <p className="m-0 text-[13px] leading-[18px] text-[var(--color-text-secondary)] [word-break:keep-all]">
-          {sub}
-        </p>
-      )}
+      {sub && <p className={`m-0 text-xs break-keep ${quiet}`}>{sub}</p>}
     </div>
   );
 }
@@ -53,7 +52,9 @@ function Cell({
 export function SummaryCards({ summary, loading, error, loadedRows }: SummaryCardsProps) {
   if (error !== null && !loading) {
     return (
-      <p className="m-0 mb-4 text-[15px] text-destructive">합계를 불러오지 못했습니다. ({error})</p>
+      <p className="m-0 mb-4 text-sm text-(--color-danger)">
+        합계를 불러오지 못했습니다. ({error})
+      </p>
     );
   }
   if (!summary) return null;
@@ -66,17 +67,15 @@ export function SummaryCards({ summary, loading, error, loadedRows }: SummaryCar
       <div
         role="group"
         aria-label="정산 합계"
-        className="mb-4 grid grid-cols-2 gap-px overflow-hidden rounded-[8px] border border-rule bg-rule min-[641px]:grid-cols-3 min-[1101px]:auto-cols-fr min-[1101px]:grid-flow-col min-[1101px]:grid-cols-none"
+        className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-[1.4fr_1fr_1fr_1fr]"
       >
         <Cell
-          label="지급 대기"
+          label="지급할 금액"
           value={pending ?? toWon(summary.payable.netAmount)}
-          sub={`${summary.payable.count}건 · 아래 두 칸 포함`}
-        />
-        <Cell
-          label="계좌 없음"
-          value={toWon(blocks.noAccount.netAmount)}
-          sub={`${blocks.noAccount.count}건 · ${loadedBasis}`}
+          sub={`${summary.payable.count}건 · 계좌 없음·지급 보류 포함`}
+          // 초록 카드는 지금 할 일에만 쓴다(§5.3). 지급할 것이 없으면 옆 카드와 같은 흰 카드다.
+          tone={summary.payable.count > 0 ? 'main' : 'plain'}
+          className="col-span-2 lg:col-span-1 lg:row-span-2"
         />
         <Cell
           label="지급 보류"
@@ -89,21 +88,25 @@ export function SummaryCards({ summary, loading, error, loadedRows }: SummaryCar
           sub={`${summary.paid.count}건`}
         />
         <Cell
+          label="회수할 금액"
+          value={pending ?? toWon(summary.recovery.amount)}
+          sub={`${summary.recovery.count}건 · 지급 뒤 환불`}
+          tone={summary.recovery.count > 0 ? 'problem' : 'plain'}
+        />
+        <Cell
+          label="계좌 없음"
+          value={toWon(blocks.noAccount.netAmount)}
+          sub={`${blocks.noAccount.count}건 · ${loadedBasis}`}
+        />
+        <Cell
           label="플랫폼 수수료"
           value={pending ?? toWon(summary.platformFee)}
-          sub="지급 대기 + 지급 완료"
+          sub="지급할 금액 + 지급 완료"
+          className="col-span-2"
         />
-        {summary.recovery.count > 0 && (
-          <Cell
-            label="회수할 금액"
-            value={pending ?? toWon(summary.recovery.amount)}
-            sub={`${summary.recovery.count}건 · 지급 뒤 환불`}
-            problem
-          />
-        )}
       </div>
       {summary.truncated && (
-        <p className="m-0 mb-3 text-[13px] text-destructive">
+        <p className="m-0 mb-3 text-xs text-(--color-danger)">
           정산이 너무 많아 합계가 일부만 계산됐습니다. 기간이나 가게를 좁혀 주세요.
         </p>
       )}

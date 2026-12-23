@@ -3,7 +3,6 @@
 import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { notify } from '@/components/AppToaster';
-import { SegmentedTabs } from '@/components/SegmentedTabs';
 import {
   type AdminSettlement,
   describeAdminCommandOutcome,
@@ -11,6 +10,8 @@ import {
   useAdminStores,
 } from '@/hooks/useAdmin';
 import { Button } from '../../../components/Button';
+import { PillTabs } from '../../../components/PillTabs';
+import { ProblemBox } from '../../../components/StateViews';
 import { AdminPageHeader } from '../_components/adminList';
 import { LoadMoreButton } from './_components/LoadMoreButton';
 import { PayConfirmDialog } from './_components/PayConfirmDialog';
@@ -78,7 +79,6 @@ export default function AdminSettlementsClient() {
 
   return (
     <div>
-      {/* ② 방향(design-direction.md §5 어드민 "정산", §8 D7): 명사 하나의 h1과 지금 기준 한 줄. 기록은 돈을 보내지 않는다. */}
       <AdminPageHeader
         title="정산"
         subline={
@@ -93,14 +93,20 @@ export default function AdminSettlementsClient() {
         }
       />
 
+      {(error === null || loading) && (
+        <SummaryCards
+          summary={summary}
+          loading={summaryLoading}
+          error={summaryError}
+          loadedRows={settlements}
+        />
+      )}
+
       <div className="mb-3">
-        <SegmentedTabs<AdminSettlementFilterKey>
+        <PillTabs<AdminSettlementFilterKey>
           tabs={ADMIN_SETTLEMENT_FILTER_TABS}
           value={statusFilter}
           onChange={setStatusFilter}
-          layout="scroll"
-          variant="underline"
-          surface="paper"
           ariaLabel="정산 상태"
         />
       </div>
@@ -117,24 +123,20 @@ export default function AdminSettlementsClient() {
       />
 
       {error !== null && !loading ? (
-        <div className="flex flex-col items-center gap-3 rounded-[8px] border border-rule px-4 py-16">
-          <p className="m-0 text-[15px] font-bold text-foreground">
-            정산 목록을 불러오지 못했습니다.
-          </p>
-          <p className="m-0 text-center text-[13px] text-[var(--color-text-secondary)]">{error}</p>
-          <Button onClick={reload} variant="outline" className="rounded-[8px]">
-            다시 조회
-          </Button>
+        <div role="alert">
+          <ProblemBox
+            action={
+              <Button onClick={reload} variant="plain">
+                다시 조회
+              </Button>
+            }
+          >
+            <p className="m-0 font-bold">정산 목록을 불러오지 못했습니다.</p>
+            <p className="m-0">{error}</p>
+          </ProblemBox>
         </div>
       ) : (
         <>
-          <SummaryCards
-            summary={summary}
-            loading={summaryLoading}
-            error={summaryError}
-            loadedRows={settlements}
-          />
-
           <SettlementTable
             settlements={settlements}
             loading={loading}

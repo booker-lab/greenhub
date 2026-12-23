@@ -151,8 +151,8 @@ test.describe('어드민 로컬 — 정산', () => {
   test('합계 카드는 조건 전체, 목록은 100건 뒤 더 보기로 이어 받는다', async ({ page }) => {
     await openStoreSettlements(page);
 
-    await expect(summaryCard(page, '지급 대기')).toContainText(won(PAY.net));
-    await expect(summaryCard(page, '지급 대기')).toContainText('1건 · 아래 두 칸 포함');
+    await expect(summaryCard(page, '지급할 금액')).toContainText(won(PAY.net));
+    await expect(summaryCard(page, '지급할 금액')).toContainText('1건 · 계좌 없음·지급 보류 포함');
     await expect(summaryCard(page, '지급 완료')).toContainText(won(PAID.net));
     await expect(summaryCard(page, '지급 완료')).toContainText('1건');
     await expect(summaryCard(page, '플랫폼 수수료')).toContainText(won(PAY.fee + PAID.fee));
@@ -167,7 +167,7 @@ test.describe('어드민 로컬 — 정산', () => {
     await expect(rows(page)).toHaveCount(101);
     await expect(page.getByRole('button', { name: '더 보기' })).toHaveCount(0);
     // 더 받아도 합계는 그대로다(서버가 조건 전체로 계산).
-    await expect(summaryCard(page, '지급 대기')).toContainText(won(PAY.net));
+    await expect(summaryCard(page, '지급할 금액')).toContainText(won(PAY.net));
   });
 
   test('상태 필터 — 지급 대기·지급 완료·회차 마감 전·전체로 목록과 건수가 바뀐다', async ({
@@ -231,8 +231,8 @@ test.describe('어드민 로컬 — 정산', () => {
     expect((await readDoc(`settlements/${fx.payId}`))?.status).toBe('paid');
 
     await statusTab(page, '전체').click();
-    await expect(summaryCard(page, '지급 대기')).toContainText(won(0));
-    await expect(summaryCard(page, '지급 대기')).toContainText('0건 · 아래 두 칸 포함');
+    await expect(summaryCard(page, '지급할 금액')).toContainText(won(0));
+    await expect(summaryCard(page, '지급할 금액')).toContainText('0건 · 계좌 없음·지급 보류 포함');
     await expect(summaryCard(page, '지급 완료')).toContainText(won(PAY.net + PAID.net));
     await expect(summaryCard(page, '지급 완료')).toContainText('2건');
     // 수수료 합계는 지급 대기 + 지급 완료라 지급해도 변하지 않는다.

@@ -3,7 +3,6 @@
 import type { OrderStatus, PostDeliveryRefundReasonCode } from '@greenhub/shared';
 import { useRef, useState } from 'react';
 import { notify } from '@/components/AppToaster';
-import { SegmentedTabs } from '@/components/SegmentedTabs';
 import {
   type AdminOrder,
   describeAdminCommandOutcome,
@@ -11,6 +10,8 @@ import {
   useAdminOrders,
   useAdminStores,
 } from '@/hooks/useAdmin';
+import { Button } from '../../../components/Button';
+import { PillTabs } from '../../../components/PillTabs';
 import { AdminAttentionLine, AdminPageHeader, ProblemCount } from '../_components/adminList';
 import { useAdminTodoCountsValue } from '../_components/adminTodoContext';
 import { LoadMoreFooter } from '../_components/LoadMoreFooter';
@@ -124,7 +125,6 @@ export default function AdminOrdersClient() {
 
   return (
     <div>
-      {/* ② 방향(design-direction.md §5 어드민 "주문", §8 D7): 명사 하나의 h1과 지금 기준 한 줄. */}
       <AdminPageHeader
         title="주문"
         subline={
@@ -133,62 +133,52 @@ export default function AdminOrdersClient() {
             {!loading && error === null && <> · {loadedLabel}</>}
           </>
         }
+        action={
+          <OrdersFilters
+            storeFilter={storeFilter}
+            storeOptions={storeOptions}
+            onStoreChange={setStoreFilter}
+          />
+        }
       />
 
       {attention && (
-        <AdminAttentionLine>
-          확인할 주문{' '}
-          <ProblemCount>
-            {attention.total}
-            {attention.heldMore ? '+' : ''}
-          </ProblemCount>
-          건
-          {attention.held !== null && (
-            <>
-              {' '}
-              · 배송 보류 {attention.held}
-              {attention.heldMore ? '+' : ''}
-            </>
-          )}
-          {attention.refundFailed > 0 && (
-            <>
-              {' '}
-              · 환불 실패 {attention.refundFailed}
-              <span className="text-[var(--color-text-secondary)]">
-                {' '}
-                (불러온 {orders.length}건 기준)
-              </span>
-            </>
-          )}
-          {attention.held !== null && attention.held > 0 && statusFilter !== 'DELIVERY_HELD' && (
-            <>
-              {' · '}
-              <button
-                type="button"
-                onClick={() => setStatusFilter('DELIVERY_HELD')}
-                className="cursor-pointer border-0 bg-transparent p-0 text-[15px] font-bold text-foreground underline underline-offset-4"
-              >
+        <AdminAttentionLine
+          action={
+            attention.held !== null &&
+            attention.held > 0 &&
+            statusFilter !== 'DELIVERY_HELD' && (
+              <Button variant="plain" onClick={() => setStatusFilter('DELIVERY_HELD')}>
                 배송 보류만 보기
-              </button>
-            </>
-          )}
+              </Button>
+            )
+          }
+        >
+          <p className="m-0 text-base font-bold text-(--color-danger)">
+            확인할 주문{' '}
+            <ProblemCount>
+              {attention.total}
+              {attention.heldMore ? '+' : ''}
+            </ProblemCount>
+            건
+          </p>
+          <p className="m-0">
+            {[
+              attention.held !== null &&
+                `배송 보류 ${attention.held}${attention.heldMore ? '+' : ''}`,
+              attention.refundFailed > 0 &&
+                `환불 실패 ${attention.refundFailed} (불러온 ${orders.length}건 기준)`,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
         </AdminAttentionLine>
       )}
-
-      <OrdersFilters
-        storeFilter={storeFilter}
-        storeOptions={storeOptions}
-        onStoreChange={setStoreFilter}
-      />
-
-      <div className="mb-2">
-        <SegmentedTabs<'' | OrderStatus>
+      <div className="mb-3">
+        <PillTabs<'' | OrderStatus>
           tabs={ORDER_STATUS_TABS}
           value={statusFilter}
           onChange={setStatusFilter}
-          layout="scroll"
-          variant="underline"
-          surface="paper"
           ariaLabel="주문 상태"
         />
       </div>
@@ -204,7 +194,7 @@ export default function AdminOrdersClient() {
       />
 
       {error === null && !loading && orders.length > 0 && (
-        <p className="m-0 mt-3 text-[13px] leading-[18px] text-[var(--color-text-secondary)] [word-break:keep-all]">
+        <p className="m-0 mt-3 px-1 text-xs break-keep text-muted-foreground">
           배송 완료 주문은 행 끝 ⋮의 "배송 후 환불…"로 환불합니다.
         </p>
       )}

@@ -7,14 +7,23 @@ import {
 } from '@greenhub/ui/components/dropdown-menu';
 import type { ReactNode } from 'react';
 import { Button } from '../../../components/Button';
+import { ProblemBox } from '../../../components/StateViews';
 
 export { formatAdminDate, formatAdminDateTime, parseAdminTime } from './adminFormat';
 
-// 어드민 목록 화면 공통 규칙(design-direction.md §5 어드민 "모든 목록 화면의 규칙", §8 D7).
-// - 머리: h1은 명사 하나(24px, 휴대폰 22px), 그 아래 15px 한 줄로 지금 기준을 쓴다.
-// - 확인할 일 줄: 문제 상태가 있을 때만 1px 테두리 한 줄. 빨강은 건수 숫자에만, 줄은 칠하지 않는다.
-// - 표: 줄무늬·머리 띠·그림자 없음. 머리글 13px 회색, 행 선 1px rule. 숫자는 오른쪽 정렬·tabular-nums.
-// 폭 기준 클래스는 Tailwind가 소스 글자로 찾으므로 조합하지 않고 그대로 쓴다.
+// 어드민 화면 공통 부품(ui-redesign-plan.md §5.2·§5.3·§5.6). 판매자 공통 부품을 감싸고, 어드민에만 필요한 것만 여기 둔다.
+
+/**
+ * packages/ui 기본 크기(버튼 36·30, 입력칸 36)를 누르는 영역 44px·모서리 12px로 키운다.
+ * 입력칸 설명(FieldDescription)의 회색은 흰 면에서 3.3:1이라 보조 글자 색으로 덮는다.
+ * 어드민 본문과 확인창처럼 감싸는 요소에 한 번만 붙인다(목록 안 지우기 버튼은 보이는 크기를 두고 누르는 영역만 넓힌다).
+ */
+export const ADMIN_CONTROLS =
+  '[&_[data-slot=button]]:min-h-11 [&_[data-slot=button]]:rounded-[12px] [&_[data-slot=input]]:min-h-11 [&_[data-slot=input]]:rounded-[12px] [&_[data-slot=select-input]]:min-h-11 [&_[data-slot=select-input]]:rounded-[12px] [&_[data-slot=select-trigger]]:min-h-11 [&_[data-slot=select-trigger]]:rounded-[12px] [&_[data-slot=textarea]]:rounded-[12px] [&_[data-slot=select-clear]]:relative [&_[data-slot=select-clear]]:after:absolute [&_[data-slot=select-clear]]:after:-inset-[11px] [&_[data-slot=field-description]]:leading-[1.4] [&_[data-slot=field-description]]:break-keep [&_[data-slot=field-description]]:text-muted-foreground';
+
+/** 닫기(X)가 있는 창의 닫기 버튼을 44px로 키운다. */
+export const ADMIN_DIALOG_CLOSE =
+  '[&_[data-slot=dialog-close]]:top-2 [&_[data-slot=dialog-close]]:right-1.5 [&_[data-slot=dialog-close]]:size-11';
 
 export function AdminPageHeader({
   title,
@@ -24,17 +33,17 @@ export function AdminPageHeader({
   title: string;
   /** 지금 기준 한 줄(15px). */
   subline?: ReactNode;
-  /** 이 화면의 주요 버튼(있을 때만). */
+  /** 제목 오른쪽(주요 버튼·가게 고르기 등). */
   action?: ReactNode;
 }) {
   return (
-    <div className="mb-4 flex flex-row flex-wrap items-start justify-between gap-3">
-      <div className="min-w-0">
-        <h1 className="m-0 text-[22px] leading-[1.35] font-bold text-foreground min-[641px]:text-[24px]">
+    <div className="mb-4 flex flex-row flex-wrap items-center justify-between gap-x-4 gap-y-3">
+      <div className="min-w-0 flex-1 basis-[280px]">
+        <h1 className="m-0 text-[26px] leading-[1.25] font-extrabold tracking-[-0.03em] text-foreground">
           {title}
         </h1>
         {subline && (
-          <p className="m-0 mt-1 text-[15px] leading-[22px] text-[var(--color-text-secondary)] [word-break:keep-all]">
+          <p className="m-0 mt-1 text-sm break-keep text-muted-foreground tabular-nums">
             {subline}
           </p>
         )}
@@ -44,41 +53,39 @@ export function AdminPageHeader({
   );
 }
 
-/** 확인할 일 줄 — 문제 상태가 있을 때만 그린다. 숫자 강조는 호출 쪽에서 ProblemCount로 한다. */
-export function AdminAttentionLine({ children }: { children: ReactNode }) {
+/** 확인할 일 안내 — 문제 상태가 있을 때만 그린다. 숫자 강조는 호출 쪽에서 ProblemCount로 한다. */
+export function AdminAttentionLine({
+  children,
+  action,
+}: {
+  children: ReactNode;
+  action?: ReactNode;
+}) {
   return (
-    <p className="m-0 mb-4 rounded-[8px] border border-rule px-4 py-3 text-[15px] leading-[22px] text-foreground [word-break:keep-all]">
-      {children}
-    </p>
+    <div className="mb-3">
+      <ProblemBox action={action}>{children}</ProblemBox>
+    </div>
   );
 }
 
 export function ProblemCount({ children }: { children: ReactNode }) {
-  return <span className="font-bold text-destructive tabular-nums">{children}</span>;
+  return <span className="font-bold text-(--color-danger) tabular-nums">{children}</span>;
 }
 
-/** 표 머리글 칸(13px 회색, 띠 없음). */
-export const ADMIN_TH =
-  'border-b border-rule px-3 py-2.5 text-left text-[13px] leading-[18px] font-normal whitespace-nowrap text-[var(--color-text-secondary)]';
-/** 표 칸(행 선 1px rule). */
-export const ADMIN_TD = 'border-b border-rule px-3 py-3 align-top text-[15px] leading-[22px]';
-/**
- * 행 끝 처리 칸(글자 동작·⋮·처리 중). 다른 칸처럼 위 정렬이고, 44px 동작의 가운데가 첫 줄(위 12px + 줄 22px)
- * 높이에 오도록 위 여백을 1px로 둔다(2026-11-21 사용자 결정, 여섯 표 공통).
- */
-export const ADMIN_ACTION_TD =
-  'border-b border-rule px-3 pt-px pb-0 align-top text-right text-[15px] leading-[22px]';
-/** 처리 칸의 "처리 중…" 같은 13px 상태 글자 — 동작과 같은 44px 높이 가운데에 둔다. */
-export const ADMIN_ACTION_PENDING =
-  'inline-flex min-h-11 items-center text-[13px] whitespace-nowrap text-[var(--color-text-secondary)]';
-/** 숫자 칸. */
-export const ADMIN_NUM = 'text-right tabular-nums whitespace-nowrap';
 /** 보조 줄(13px 회색). */
-export const ADMIN_SUB = 'm-0 text-[13px] leading-[18px] text-[var(--color-text-secondary)]';
+export const ADMIN_SUB = 'm-0 text-xs text-muted-foreground';
+/** "더 보기" 버튼 — 공용 secondary의 옅은 회색 면은 화면 바탕에 묻혀 흰 면과 테두리로 덮는다. */
+export const ADMIN_MORE_BUTTON = 'border-input bg-background text-foreground hover:bg-ui-gray-0';
+/** 전화 걸기 링크 — 줄 높이는 그대로 두고 누르는 영역만 위아래로 넓힌다. */
+export const ADMIN_PHONE =
+  "relative whitespace-nowrap text-inherit tabular-nums after:absolute after:inset-x-0 after:-inset-y-3 after:content-['']";
+/** 처리 칸의 "처리 중…" 같은 상태 글자 — 동작과 같은 44px 높이 가운데에 둔다. */
+export const ADMIN_ACTION_PENDING =
+  'inline-flex min-h-11 items-center text-xs whitespace-nowrap text-muted-foreground';
 
-/** 처리가 필요한 행의 글자 버튼(검정 밑줄). 초록·빨강을 칠하지 않는다. */
+/** 행 안의 글자 버튼(누르는 영역 44px). 색은 뜻에 맞게 부르는 쪽이 더한다. */
 export const ADMIN_TEXT_ACTION =
-  'inline-flex min-h-11 cursor-pointer items-center border-0 bg-transparent p-0 text-[15px] font-bold whitespace-nowrap text-foreground underline underline-offset-4 disabled:cursor-not-allowed disabled:text-[var(--color-text-secondary)] disabled:no-underline';
+  'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-[12px] border-0 bg-transparent px-2 text-sm font-bold whitespace-nowrap outline-none hover:bg-(--color-surface-muted) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:text-muted-foreground';
 
 /**
  * 목록의 개인정보 가림 — 이름은 첫 글자와 끝 글자만 남긴다(김*진, 이*, 남궁**훈).
@@ -99,7 +106,7 @@ export function formatWon(amount: number): string {
 
 /** 값이 없을 때 쓰는 회색 "–"(빈 열 전체를 채우지 않고 그 칸에만). */
 export function AdminMissing() {
-  return <span className="text-[var(--color-text-secondary)]">–</span>;
+  return <span className="text-muted-foreground">–</span>;
 }
 
 export interface AdminRowMenuItem {
@@ -113,12 +120,16 @@ export function AdminRowMenu({ label, items }: { label: string; items: AdminRowM
   if (items.length === 0) return <span className="block size-11" aria-hidden="true" />;
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger aria-label={`${label} 동작 더 보기`}>
+      <DropdownMenuTrigger aria-label={`${label} 동작 더 보기`} className="rounded-[12px]">
         <DropdownMenuDotsIcon />
       </DropdownMenuTrigger>
-      <DropdownMenuContent>
+      <DropdownMenuContent className="rounded-[14px]">
         {items.map((item) => (
-          <DropdownMenuItem key={item.key} onClick={item.onSelect}>
+          <DropdownMenuItem
+            key={item.key}
+            onClick={item.onSelect}
+            className="min-h-11 rounded-[10px]"
+          >
             {item.label}
           </DropdownMenuItem>
         ))}
@@ -130,7 +141,7 @@ export function AdminRowMenu({ label, items }: { label: string; items: AdminRowM
 /** 목록 자리의 한 줄 안내(불러오는 중·빈 목록). */
 export function AdminListNotice({ children }: { children: ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-3 rounded-[8px] border border-rule px-4 py-16 text-center text-[15px] text-[var(--color-text-secondary)]">
+    <div className="flex flex-col items-center gap-3 rounded-card bg-card px-4 py-14 text-center text-base break-keep text-muted-foreground">
       {children}
     </div>
   );
@@ -147,14 +158,17 @@ export function AdminListError({
   onRetry: () => void;
 }) {
   return (
-    <div className="flex flex-col items-center gap-3 rounded-[8px] border border-rule px-4 py-16">
-      <p className="m-0 text-[15px] font-bold text-foreground">{title}</p>
-      {error && (
-        <p className="m-0 text-center text-[13px] text-[var(--color-text-secondary)]">{error}</p>
-      )}
-      <Button onClick={onRetry} variant="outline" className="rounded-[8px]">
-        다시 조회
-      </Button>
+    <div role="alert">
+      <ProblemBox
+        action={
+          <Button onClick={onRetry} variant="plain">
+            다시 조회
+          </Button>
+        }
+      >
+        <p className="m-0 font-bold">{title}</p>
+        {error && <p className="m-0">{error}</p>}
+      </ProblemBox>
     </div>
   );
 }

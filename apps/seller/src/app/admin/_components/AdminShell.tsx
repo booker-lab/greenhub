@@ -8,40 +8,40 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@greenhub/ui/components/sheet';
+import { Menu, Store } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { type ReactNode, useState } from 'react';
 import { AdminLogoutButton } from './AdminLogoutButton';
 import { AdminNav } from './AdminNav';
+import { ADMIN_CONTROLS } from './adminList';
 import { AdminTodoCountsContext } from './adminTodoContext';
 import type { AdminNavGroup } from './navItems';
 import { useAdminTodoCounts } from './useAdminTodoCounts';
 
-// 어드민 틀 — "옅은 틀과 흰 종이"(design-direction.md §5, D3·D7).
-// 사이드바와 48px 상단바는 틀 색(bg-frame) 한 가지이고 둘 사이에 선이 없다. 작업 영역은 1px 테두리의 흰 종이 한 장이며,
-// 종이 높이는 내용에 맞춘다(화면 바닥까지 늘이지 않는다). 그림자는 쓰지 않는다.
-// 태블릿 이하(1100px 이하)는 사이드바를 접고 상단바의 메뉴 버튼이 왼쪽 메뉴 시트를 연다.
-// 폭 기준 클래스는 Tailwind가 소스 글자로 찾으므로 `min-[1101px]:`를 조합하지 않고 그대로 쓴다.
-
-function MenuIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-      <path
-        d="M3 5h14M3 10h14M3 15h14"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
+// 어드민 틀(ui-redesign-plan.md §5.6·§5.7): 1024px 이상은 판매자와 같은 216px 흰 왼쪽 메뉴와 넓은 본문,
+// 그보다 좁으면 위쪽 막대의 메뉴 버튼이 같은 메뉴를 왼쪽 시트로 연다.
 
 function Brand() {
   return (
     <span className="flex items-baseline gap-2">
-      <span className="font-brand text-lg font-extrabold text-brand-ink">Green Love</span>
+      <span className="font-brand text-[23px] leading-[1.4] font-extrabold text-(--nav-on-text)">
+        Green Love
+      </span>
       {/* 접근성 이름이 "Green Love운영"으로 붙지 않게 공백 글자를 둔다(flex 안 공백은 그리지 않아 모양은 같다). */}{' '}
       <span className="text-sm font-bold text-foreground">운영</span>
     </span>
+  );
+}
+
+function SellerLink() {
+  return (
+    <a
+      href="/orders"
+      className="flex min-h-11 items-center gap-3 rounded-[14px] px-3.5 text-sm font-bold text-muted-foreground no-underline hover:bg-(--color-surface-muted)"
+    >
+      <Store className="size-5 shrink-0" aria-hidden />
+      판매자 화면으로
+    </a>
   );
 }
 
@@ -60,53 +60,60 @@ export function AdminShell({
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
-    <div className="min-h-dvh bg-frame text-foreground">
-      <header className="sticky top-0 z-10 flex h-12 items-center justify-between gap-3 bg-frame px-4">
-        <div className="flex items-center gap-2">
+    <div className="min-h-dvh bg-frame text-foreground lg:pl-[216px]">
+      <header className="sticky top-0 z-10 flex h-14 items-center justify-between gap-3 bg-card px-3.5 lg:hidden">
+        <div className="flex items-center gap-1">
           <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
             <SheetTrigger
               aria-label="메뉴 열기"
-              className={`-ml-2 flex size-11 cursor-pointer items-center justify-center rounded-[8px] border-0 bg-transparent text-foreground min-[1101px]:hidden`}
+              className="-ml-2.5 flex size-11 cursor-pointer items-center justify-center rounded-[14px] border-0 bg-transparent text-foreground outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
             >
-              <MenuIcon />
+              <Menu className="size-6" aria-hidden />
             </SheetTrigger>
             <SheetContent
               side="left"
-              className="rounded-none bg-frame data-[side=left]:max-w-[320px]"
+              className="rounded-none bg-card data-[side=left]:max-w-[300px] [&_[data-slot=sheet-close]]:top-2 [&_[data-slot=sheet-close]]:right-2 [&_[data-slot=sheet-close]]:size-11"
             >
-              <SheetHeader className="bg-frame">
+              <SheetHeader className="pl-7">
                 <SheetTitle>
                   <Brand />
                 </SheetTitle>
               </SheetHeader>
-              <SheetBody>
+              <SheetBody className="flex flex-col px-3.5">
                 <AdminNav groups={groups} counts={counts} onNavigate={() => setMenuOpen(false)} />
+                {/* 좁은 화면에서는 위쪽 막대가 좁아 메뉴 시트 아래에 둔다(1024px 이상은 왼쪽 메뉴 아래). */}
+                {showSellerLink && (
+                  <div className="mt-4 flex flex-col border-0 border-t border-solid border-(--color-border) pt-4">
+                    <SellerLink />
+                  </div>
+                )}
               </SheetBody>
             </SheetContent>
           </Sheet>
           <Brand />
         </div>
-        <div className="flex items-center gap-4 text-sm">
-          {showSellerLink && (
-            <a href="/orders" className="text-foreground underline underline-offset-4">
-              판매자 화면으로
-            </a>
-          )}
-          <AdminLogoutButton />
+        <div className="flex items-center gap-3 text-sm">
+          <AdminLogoutButton className="whitespace-nowrap text-muted-foreground" />
         </div>
       </header>
-      <div className={`flex items-start gap-4 px-2 pb-6 min-[1101px]:px-4`}>
-        <aside className={`sticky top-12 hidden w-[208px] shrink-0 pt-2 min-[1101px]:block`}>
-          <AdminNav groups={groups} counts={counts} />
-        </aside>
-        <main
-          className={`min-w-0 flex-1 rounded-[12px] border border-rule bg-card p-4 min-[1101px]:p-6`}
-        >
-          <AdminTodoCountsContext.Provider value={counts}>
-            {children}
-          </AdminTodoCountsContext.Provider>
-        </main>
-      </div>
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[216px] flex-col overflow-y-auto bg-card px-3.5 py-5 lg:flex">
+        <div className="mb-3 flex min-h-11 items-center px-3.5">
+          <Brand />
+        </div>
+        <AdminNav groups={groups} counts={counts} />
+        <div className="mt-auto flex flex-col pt-4">
+          {showSellerLink && <SellerLink />}
+          <AdminLogoutButton
+            icon
+            className="flex w-full items-center gap-3 rounded-[14px] px-3.5 text-left text-muted-foreground hover:bg-(--color-surface-muted)"
+          />
+        </div>
+      </aside>
+      <main
+        className={`mx-auto w-full max-w-[1320px] px-3.5 pt-4 pb-10 lg:px-7 lg:pt-6 ${ADMIN_CONTROLS}`}
+      >
+        <AdminTodoCountsContext.Provider value={counts}>{children}</AdminTodoCountsContext.Provider>
+      </main>
     </div>
   );
 }

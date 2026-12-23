@@ -98,7 +98,6 @@ export function RefundConfirmModal({
           onChange={(e) => onReasonChange(e.currentTarget.value)}
           autosize
           minRows={2}
-          className="rounded-[8px]"
           data-autofocus
         />
       </Field>

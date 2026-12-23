@@ -1,5 +1,6 @@
 import type { SalesMode, StoreStatus } from '@greenhub/shared';
 import type { AdminStore } from '@/hooks/useAdmin';
+import type { ChipTone } from '../../../components/StatusChip';
 
 // 판매자 상태 라벨·점 색 — stores 화면 표현 SSOT(표·휴대폰 행 공용).
 // 키는 shared StoreStatus union(invited|active|archived)과 정확히 일치.
@@ -11,9 +12,9 @@ export const STATUS_LABEL: Record<StoreStatus, string> = {
   archived: '정리됨',
 };
 
-export const STATUS_TONE: Record<StoreStatus, 'default' | 'done'> = {
-  active: 'default',
-  invited: 'default',
+export const STATUS_TONE: Record<StoreStatus, ChipTone> = {
+  active: 'go',
+  invited: 'prep',
   archived: 'done',
 };
 

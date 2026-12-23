@@ -5,6 +5,7 @@ import type {
   AdminSettlement,
   AdminSettlementHoldReason,
 } from '@/hooks/useAdmin';
+import type { ChipTone } from '../../../components/StatusChip';
 
 /**
  * 정산일시 표기 포매터 — 브라우저 시간대와 무관하게 항상 KST(Asia/Seoul)로 표시.
@@ -44,10 +45,13 @@ export const ADMIN_SETTLEMENT_STATUS_LABEL: Record<SettlementStatus, string> = {
   cancelled: '취소',
 };
 
-/** 상태 점의 색 — 끝난 상태(지급 완료·취소)는 회색, 나머지 검정. 문제(계좌 미등록·회수 필요)는 따로 빨강으로 쓴다. */
-export function settlementStatusTone(status: SettlementStatus): 'done' | 'default' {
-  return status === 'paid' || status === 'cancelled' ? 'done' : 'default';
-}
+/** 상태 칩의 색(ui-redesign-plan.md §5.1). 문제(계좌 미등록·회수 필요)는 따로 빨간 칩으로 쓴다. */
+export const SETTLEMENT_CHIP_TONE: Record<SettlementStatus, ChipTone> = {
+  pending: 'prep',
+  confirmed: 'paid',
+  paid: 'done',
+  cancelled: 'done',
+};
 
 // 정산 상태 탭 — '전체' + 정산 상태 4개. 상태별 건수 조회가 없어 탭에 숫자를 쓰지 않는다.
 export type AdminSettlementFilterKey = 'all' | SettlementStatus;
@@ -138,7 +142,7 @@ export function groupSettlementsByStore(rows: readonly AdminSettlement[]): Settl
   return [...groups.values()];
 }
 
-/** 숫자 띠의 불러온 행 기준 칸 — 계좌가 없어 못 보내는 지급 대기, 결제사 취소 확인 중인 지급 보류. */
+/** 합계 카드의 불러온 행 기준 칸 — 계좌가 없어 못 보내는 지급 대기, 결제사 취소 확인 중인 지급 보류. */
 export function summarizeLoadedBlocks(rows: readonly AdminSettlement[]): {
   noAccount: { count: number; netAmount: number };
   held: { count: number; netAmount: number };
@@ -158,8 +162,9 @@ export function summarizeLoadedBlocks(rows: readonly AdminSettlement[]): {
   return { noAccount, held };
 }
 
+/** 지급 보류 사유("지급 보류" 칩 옆에 쓴다). */
 export const HOLD_REASON_LABEL: Record<AdminSettlementHoldReason, string> = {
-  PROVIDER_REVERSAL: '지급 보류 · 결제사 취소·분쟁 확인 중',
+  PROVIDER_REVERSAL: '결제사 취소·분쟁 확인 중',
 };
 
 /** 가게 표시 — 잘린 시스템 id를 보여 주지 않는다(D7 "식별"). 이름이 없으면 "이름 없는 가게". */

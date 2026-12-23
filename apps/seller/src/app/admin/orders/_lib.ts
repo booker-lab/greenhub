@@ -1,4 +1,5 @@
 import { type OrderStatus, POST_DELIVERY_REFUNDABLE_STATUSES } from '@greenhub/shared';
+import type { ChipTone } from '../../../components/StatusChip';
 
 // 주문 상태 라벨/색 — orders 탭 표현 SSOT(테이블·카드·필터 공용).
 // Record<OrderStatus>라 공유 상태가 늘면 라벨 누락을 컴파일 단계에서 잡는다.
@@ -19,14 +20,22 @@ export const STATUS_LABEL: Record<OrderStatus, string> = {
   CLOSED_UNDELIVERED: '고객 사유 종결',
 };
 
-// 상태 점의 색(design-direction.md §5 어드민 "상태"): 문제(배송 보류)=빨강, 끝남(취소·결제 대기)=회색, 나머지 검정.
-export function getStatusTone(status: OrderStatus): 'problem' | 'done' | 'default' {
-  if (status === 'DELIVERY_HELD') return 'problem';
-  if (status === 'CANCELLED' || status === 'PENDING' || status === 'CLOSED_UNDELIVERED') {
-    return 'done';
-  }
-  return 'default';
-}
+// 상태 칩의 색(ui-redesign-plan.md §5.1). 결제 전(결제 대기)은 아직 할 일이 없어 끝난 상태와 같은 회색이다.
+export const STATUS_CHIP_TONE: Record<OrderStatus, ChipTone> = {
+  PENDING: 'done',
+  RECRUITING: 'paid',
+  ACCEPTED: 'paid',
+  CONFIRMED: 'paid',
+  PREPARING: 'prep',
+  DELIVERING: 'go',
+  DELIVERY_HELD: 'problem',
+  HUB_ARRIVED: 'go',
+  PICKED_UP: 'done',
+  DELIVERED: 'done',
+  REVIEWED: 'done',
+  CANCELLED: 'done',
+  CLOSED_UNDELIVERED: 'done',
+};
 
 // 상태 탭 — 서버 상태 필터는 한 상태만 받는다(GET /admin/orders?status=). 묶음 탭과 상태별 건수는 API가 없어
 // 탭에 숫자를 쓰지 않는다(API 제안: 상태별 건수·묶음 필터). 그 밖 상태는 "전체"에서만 보인다.
@@ -138,7 +147,7 @@ export function formatOrderedAt(createdAt: unknown): string {
   )}:${pad(kst.getUTCMinutes())}`;
 }
 
-// 취소 진행 상태 — 환불이 진행 중이거나 실패해 사람이 봐야 하는 주문만 상태 옆에 점 + 글자로 더한다.
+// 취소 진행 상태 — 환불이 진행 중이거나 실패해 사람이 봐야 하는 주문만 상태 칩 옆에 칩으로 더한다.
 // COMPLETED(취소 끝)와 값 없음은 그리지 않는다(상태 '취소'로 충분). 실패는 문제(빨강)다.
 const CANCELLATION_STATE: Record<string, { label: string; tone: 'problem' | 'default' }> = {
   REFUNDING: { label: '환불 진행 중', tone: 'default' },
