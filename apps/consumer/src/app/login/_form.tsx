@@ -176,12 +176,8 @@ export function LoginForm({ showCredentials }: { showCredentials: boolean }) {
       {isFeatureOn('guest-cart') && (
         <Link
           href="/"
-          style={{
-            color: 'var(--color-text-secondary)',
-            fontSize: 'var(--font-size-sm)',
-            marginTop: 8,
-            textAlign: 'center',
-          }}
+          className="flex min-h-11 items-center justify-center"
+          style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)' }}
         >
           로그인 없이 더 둘러보기
         </Link>
