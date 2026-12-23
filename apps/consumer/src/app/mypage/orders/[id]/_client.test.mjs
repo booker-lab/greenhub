@@ -836,10 +836,11 @@ test('기존 서버 취소·재배송비·주문 사진 조회 계약만 사용�
   assert.match(source, /\/orders\/\$\{detail\.id\}\/redelivery-fee/);
   assert.match(source, /@portone\/browser-sdk\/v2/);
   assert.match(source, /deliveryPhotoUrl/);
-  assert.match(source, /redeliveryPayment\.canPay/);
+  // 결제할 수 있는지는 canPay·paid·requiresRecovery를 함께 보는 lib/order-delivery-hold-notice가 정한다.
+  assert.match(source, /!isRedeliveryFeePayable\(detail\.redeliveryPayment\)/);
   assert.match(source, /redeliveryPayment\.paid/);
   assert.match(source, /redeliveryPayment\.required/);
-  assert.match(source, /!detail\.redeliveryPayment\.requiresRecovery/);
+  assert.match(source, /!paymentIsDone && detail\.redeliveryPayment\.requiresRecovery/);
   assert.match(source, /await refetch\(\)/);
   assert.doesNotMatch(source, /canPayRedeliveryFee/);
   assert.doesNotMatch(source, /setPaymentDone/);
@@ -1143,7 +1144,7 @@ test('redelivery paid 확인 게이트가 보존된다', () => {
     source.slice(paidGateAt, paidGateAt + 200),
     /kind: 'uncertain',\s+message: REDELIVERY_PAYMENT_UNCERTAIN_MESSAGE/,
   );
-  assert.match(source, /!detail\.redeliveryPayment\.requiresRecovery/);
+  assert.match(source, /!paymentIsDone && detail\.redeliveryPayment\.requiresRecovery/);
   assert.match(source, /\{REDELIVERY_PAYMENT_NEEDS_SUPPORT_MESSAGE\}/);
   // done은 paid 수렴 뒤에만 기록된다.
   const paidGate = source.indexOf('latestDetail?.redeliveryPayment.paid');

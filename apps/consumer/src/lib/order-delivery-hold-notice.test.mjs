@@ -21,8 +21,13 @@ async function loadModule() {
   return loaded.exports;
 }
 
-const { deliveryHoldNotice, nextDeliveryLabel, REDELIVERY_FREE_LINE, REDELIVERY_UNPAID_NOTICE } =
-  await loadModule();
+const {
+  deliveryHoldNotice,
+  isRedeliveryFeePayable,
+  nextDeliveryLabel,
+  REDELIVERY_FREE_LINE,
+  REDELIVERY_UNPAID_NOTICE,
+} = await loadModule();
 
 test('기상 보류는 재배송비 없음과 함께 미뤘다고 안내한다', () => {
   assert.deepEqual(
@@ -204,6 +209,42 @@ test('결제할 수 없는 상태에는 결제하면이라고 쓰지 않는다',
   for (const status of ['MISSING', 'PENDING']) {
     assert.equal(nextDeliveryLabel(redeliveryPayment(status)), '다음 배송', status);
   }
+});
+
+test('재배송비를 지금 결제할 수 있는지는 상태마다 한 함수가 정한다', () => {
+  const cases = [
+    ['결제 전', redeliveryPayment('MISSING', { canPay: true }), true],
+    ['결제를 마저 할 주문', redeliveryPayment('PENDING', { canPay: true }), true],
+    ['결제 완료', redeliveryPayment('PAID', { paid: true }), false],
+    ['재배송비 없음', redeliveryPayment('NOT_REQUIRED', { required: false }), false],
+    ['취소 진행 중(결제 전)', redeliveryPayment('MISSING'), false],
+    ['취소 진행 중(결제 중)', redeliveryPayment('PENDING'), false],
+    ...['MISSING', 'FAILED', 'REFUNDED', 'MISMATCHED'].map((status) => [
+      `고객센터 확인(${status})`,
+      redeliveryPayment(status, { requiresRecovery: true }),
+      false,
+    ]),
+  ];
+  for (const [name, payment, expected] of cases) {
+    assert.equal(isRedeliveryFeePayable(payment), expected, name);
+  }
+});
+
+test('주문 상세의 제목과 결제 버튼은 같은 결제 가능 조건을 쓴다', async () => {
+  const detailSource = await readFile(
+    new URL('../app/mypage/orders/[id]/_client.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(
+    detailSource,
+    /const redeliveryFeePayable = isRedeliveryFeePayable\(detail\.redeliveryPayment\);/,
+  );
+  assert.match(
+    detailSource,
+    /orderStatusTitle\(isCancelled \? 'CANCELLED' : detail\.status, \{\s*holdActive,\s*redeliveryFeePayable,?\s*\}\)/,
+  );
+  assert.match(detailSource, /\{redeliveryFeePayable && \(\s*<>[\s\S]*?'재배송비 결제'\}/);
+  assert.doesNotMatch(detailSource, /redeliveryPayment\.canPay/);
 });
 
 test('주문 상세 보류 안내는 이 라벨로 다음 배송 줄을 쓴다', async () => {

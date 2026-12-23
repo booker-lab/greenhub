@@ -81,3 +81,29 @@ test('주문 상세의 큰 제목은 모든 상태에 있고, 멈추거나 끝�
   assert.equal(orderStatusTitle('PREPARING', { holdActive: true }), '재배송을 기다리고 있어요');
   assert.equal(orderStatusTitle('DELIVERING', { holdActive: true }), '꽃이 오고 있어요');
 });
+
+test('재배송비를 지금 결제할 수 있는 준비 중 주문만 제목이 결제를 청한다(2026-12-23 사용자 결정)', () => {
+  assert.equal(
+    orderStatusTitle('PREPARING', { holdActive: true, redeliveryFeePayable: true }),
+    '재배송비 결제가 필요해요',
+  );
+  // 이미 냈거나, 재배송비가 없거나, 고객센터 확인·취소 때문에 결제할 수 없으면 그대로다.
+  assert.equal(
+    orderStatusTitle('PREPARING', { holdActive: true, redeliveryFeePayable: false }),
+    '재배송을 기다리고 있어요',
+  );
+  // 보류가 풀렸거나 다른 상태인 주문의 제목은 결제 여부로 바뀌지 않는다.
+  assert.equal(
+    orderStatusTitle('PREPARING', { holdActive: false, redeliveryFeePayable: true }),
+    '꽃을 준비하고 있어요',
+  );
+  for (const status of Object.keys(ORDER_STATUS_LABELS)) {
+    if (status === 'PREPARING') continue;
+    assert.equal(
+      orderStatusTitle(status, { holdActive: true, redeliveryFeePayable: true }),
+      orderStatusTitle(status),
+      status,
+    );
+  }
+  assert.equal(orderStatusTitle('DELIVERY_HELD'), '배송이 보류됐어요');
+});

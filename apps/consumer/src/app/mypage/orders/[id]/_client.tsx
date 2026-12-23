@@ -34,6 +34,7 @@ import {
 } from '@/lib/order-closure-notice';
 import {
   deliveryHoldNotice,
+  isRedeliveryFeePayable,
   nextDeliveryLabel,
   REDELIVERY_UNPAID_NOTICE,
 } from '@/lib/order-delivery-hold-notice';
@@ -605,8 +606,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     const fee = detail?.deliveryHold?.redeliveryFee;
     if (
       !session?.user?.accessToken ||
-      !detail?.redeliveryPayment.canPay ||
-      detail.redeliveryPayment.requiresRecovery ||
+      !detail ||
+      !isRedeliveryFeePayable(detail.redeliveryPayment) ||
       typeof fee !== 'number' ||
       fee <= 0
     ) {
@@ -1100,6 +1101,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         : 'default';
 
   const holdActive = isDeliveryHoldActive(detail);
+  const redeliveryFeePayable = isRedeliveryFeePayable(detail.redeliveryPayment);
   // 결제·취소를 처리하는 동안에는 뒤로 버튼으로 화면을 벗어나지 않게 막는다. 결제사에서 돌아와 결제 확인만 기다리는
   // 동안(redeliveryRedirect)은 서버가 확정하므로 막지 않는다.
   const backDisabled = resumeBusy || cancelBusy || (redeliveryBusy && redeliveryRedirect === null);
@@ -1155,7 +1157,10 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               >
                 <span className="sr-only">주문 상세 </span>
                 <span>
-                  {orderStatusTitle(isCancelled ? 'CANCELLED' : detail.status, { holdActive })}
+                  {orderStatusTitle(isCancelled ? 'CANCELLED' : detail.status, {
+                    holdActive,
+                    redeliveryFeePayable,
+                  })}
                 </span>
               </h1>
               {/* 접근성 트리의 문단(p)을 유지한다. 글자는 상태 이름 하나다(회차 E2E 계약). */}
@@ -1296,38 +1301,36 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                             {REDELIVERY_PAYMENT_NEEDS_SUPPORT_MESSAGE}
                           </p>
                         )}
-                        {!paymentIsDone &&
-                          !detail.redeliveryPayment.requiresRecovery &&
-                          detail.redeliveryPayment.canPay && (
-                            <>
-                              {PAYMENT_METHOD_OPTIONS.length > 1 && (
-                                <PaymentMethodPicker
-                                  name="order-redelivery-method"
-                                  aria-label="재배송비 결제 수단"
-                                  value={redeliveryMethod}
-                                  onChange={setRedeliveryMethod}
-                                  disabled={redeliveryBusy || isStaleRead}
-                                />
-                              )}
-                              {/* 결제는 행동이라 기본 초록(--primary)이다. 빨강은 둘레의 보류 안내에만 쓴다. */}
-                              <LoadingButton
-                                className={PRIMARY_ACTION}
-                                buttonHeight={56}
-                                loading={redeliveryBusy}
+                        {redeliveryFeePayable && (
+                          <>
+                            {PAYMENT_METHOD_OPTIONS.length > 1 && (
+                              <PaymentMethodPicker
+                                name="order-redelivery-method"
+                                aria-label="재배송비 결제 수단"
+                                value={redeliveryMethod}
+                                onChange={setRedeliveryMethod}
                                 disabled={redeliveryBusy || isStaleRead}
-                                onClick={handleRedeliveryPayment}
-                              >
-                                {redeliveryOutcome.kind === 'reconciling'
-                                  ? '결제 확인 중...'
-                                  : detail.redeliveryPayment.status === 'PENDING'
-                                    ? '재배송비 결제 계속하기'
-                                    : '재배송비 결제'}
-                              </LoadingButton>
-                              <p className="m-0 text-sm" style={SECONDARY}>
-                                {REDELIVERY_UNPAID_NOTICE}
-                              </p>
-                            </>
-                          )}
+                              />
+                            )}
+                            {/* 결제는 행동이라 기본 초록(--primary)이다. 빨강은 둘레의 보류 안내에만 쓴다. */}
+                            <LoadingButton
+                              className={PRIMARY_ACTION}
+                              buttonHeight={56}
+                              loading={redeliveryBusy}
+                              disabled={redeliveryBusy || isStaleRead}
+                              onClick={handleRedeliveryPayment}
+                            >
+                              {redeliveryOutcome.kind === 'reconciling'
+                                ? '결제 확인 중...'
+                                : detail.redeliveryPayment.status === 'PENDING'
+                                  ? '재배송비 결제 계속하기'
+                                  : '재배송비 결제'}
+                            </LoadingButton>
+                            <p className="m-0 text-sm" style={SECONDARY}>
+                              {REDELIVERY_UNPAID_NOTICE}
+                            </p>
+                          </>
+                        )}
                       </div>
                     )}
                   </div>
