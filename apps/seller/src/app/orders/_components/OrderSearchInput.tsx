@@ -32,7 +32,7 @@ export function OrderSearchInput({
         placeholder="이름·전화·주문번호 검색"
         value={value}
         onChange={(event) => onChange(event.currentTarget.value)}
-        className={`h-12 rounded-[14px] bg-card ${NO_SEARCH_BUTTONS}`}
+        className={`h-11 rounded-[14px] bg-card ${NO_SEARCH_BUTTONS}`}
       />
       {phoneSearching && (
         <p aria-live="polite" className="m-0 mt-1 text-sm text-muted-foreground">

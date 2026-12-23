@@ -360,8 +360,8 @@ export function OrderIssuesSection({
 }) {
   return (
     <div className={`${PAPER} p-[18px]`}>
-      <div className={`${GROUP_BETWEEN} mb-3`}>
-        <div className="flex flex-col gap-0.5">
+      <div className="mb-3 flex items-start justify-between gap-2.5">
+        <div className="flex min-w-0 flex-col gap-0.5">
           <p className={TEXT} style={{ fontSize: 17, fontWeight: 'var(--fw-bold)' }}>
             연락·환불·분쟁 기록
           </p>
@@ -375,7 +375,7 @@ export function OrderIssuesSection({
         <LoadingButton
           measured
           variant="ghost"
-          className="h-11"
+          className="-my-2 h-11 shrink-0 px-2.5"
           loading={loading}
           disabled={actionIssueId !== null}
           onClick={() => void onReload()}

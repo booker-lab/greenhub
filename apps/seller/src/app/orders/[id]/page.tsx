@@ -35,7 +35,8 @@ import { describeSellerCancelRefund, READONLY_STATUSES } from './_lib';
 import { holdReleaseMessage, resolveOrderDetailActions } from './order-actions';
 
 const CONTAINER = 'mx-auto max-w-[1140px] px-3.5';
-const FOOTER_BUTTON = 'h-[54px] w-full rounded-[16px] text-[17px] font-extrabold';
+const FOOTER_BUTTON =
+  'h-[54px] w-full rounded-[16px] text-[17px] font-extrabold lg:w-[360px] lg:self-end';
 
 /** 주문을 보여 줄 수 없을 때(주소 오류·로그인·조회 실패). */
 function DetailStatus({

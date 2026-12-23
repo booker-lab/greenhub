@@ -4,7 +4,6 @@ import { formatKoreanMonthDayKST, type Order } from '@greenhub/shared';
 import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMemo } from 'react';
 import { type DataColumn, type DataGroup, DataTable } from '@/components/DataTable';
 import { StatusChip } from '@/components/StatusChip';
 import { DELIVERY_LABEL, formatRelativeTime, STATUS_CHIP, STATUS_LABEL } from '../_constants';
@@ -25,7 +24,7 @@ const COLUMNS: ReadonlyArray<DataColumn<Order> & { compact?: boolean }> = [
     key: 'product',
     label: '상품',
     compact: true,
-    className: 'break-keep [overflow-wrap:anywhere]',
+    className: 'min-w-[120px] break-keep [overflow-wrap:anywhere]',
     cell: (order) => (
       <>
         <Link
@@ -60,7 +59,7 @@ const COLUMNS: ReadonlyArray<DataColumn<Order> & { compact?: boolean }> = [
     key: 'buyer',
     label: '주문자',
     compact: true,
-    className: 'break-keep [overflow-wrap:anywhere]',
+    className: 'min-w-[84px] break-keep [overflow-wrap:anywhere]',
     cell: displayBuyerName,
   },
   {
@@ -71,17 +70,6 @@ const COLUMNS: ReadonlyArray<DataColumn<Order> & { compact?: boolean }> = [
       [DELIVERY_LABEL[order.deliveryMethod], formatKoreanMonthDayKST(order.requestedDeliveryDate)]
         .filter(Boolean)
         .join(' · '),
-  },
-  {
-    key: 'number',
-    label: '주문번호',
-    className: 'whitespace-nowrap text-muted-foreground tabular-nums',
-    cell: (order) => (
-      <>
-        <span className="block">{orderNumberText(order)}</span>
-        <span className="block text-xs">{formatRelativeTime(order.createdAt)}</span>
-      </>
-    ),
   },
   {
     key: 'amount',
@@ -116,6 +104,25 @@ const COLUMNS: ReadonlyArray<DataColumn<Order> & { compact?: boolean }> = [
   },
 ];
 
+const COMPACT_COLUMNS = COLUMNS.filter((column) => column.compact);
+
+/** 넓은 표는 상품 이름 아래에 주문번호와 주문한 때를 함께 적는다. */
+const FULL_COLUMNS = COLUMNS.map((column) =>
+  column.key === 'product'
+    ? {
+        ...column,
+        cell: (order: Order) => (
+          <>
+            {column.cell(order)}
+            <span className="-mt-2 block pb-1.5 text-xs text-muted-foreground tabular-nums">
+              {orderNumberText(order)} · {formatRelativeTime(order.createdAt)}
+            </span>
+          </>
+        ),
+      }
+    : column,
+);
+
 const ROW = {
   'data-testid': 'order-card',
   className: 'h-14 cursor-pointer hover:bg-(--color-surface-muted)',
@@ -132,15 +139,11 @@ export function OrdersTable({
   compact?: boolean;
 }) {
   const router = useRouter();
-  const columns = useMemo(
-    () => (compact ? COLUMNS.filter((column) => column.compact) : COLUMNS),
-    [compact],
-  );
   return (
     <DataTable
       groups={groups}
       rowKey={(order) => order.id}
-      columns={columns}
+      columns={compact ? COMPACT_COLUMNS : FULL_COLUMNS}
       caption={caption}
       dense
       rowProps={(order) => ({

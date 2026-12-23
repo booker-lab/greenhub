@@ -77,7 +77,7 @@ test.describe('셀러 홈 대시보드 — 인증', () => {
 
   test('전체 주문 — 상태별 건수 레이블', async ({ page }) => {
     await gotoHome(page)
-    for (const label of ['처리 필요', '준비 중', '배송 중', '완료']) {
+    for (const label of ['확인 필요', '준비 중', '배송 중', '완료']) {
       await expect(page.locator(`text=${label}`).first()).toBeVisible()
     }
   })
@@ -95,9 +95,9 @@ test.describe('셀러 홈 대시보드 — 인증', () => {
 
   // ── 딥링크 ────────────────────────────────────────────────────────────────
 
-  test('파이프라인 처리 필요 클릭 → /orders 이동', async ({ page }) => {
+  test('파이프라인 확인 필요 클릭 → /orders 이동', async ({ page }) => {
     await gotoHome(page)
-    await page.locator('text=처리 필요').first().click()
+    await page.locator('text=확인 필요').first().click()
     await expect(page).toHaveURL(/\/orders/, { timeout: 8_000 })
   })
 

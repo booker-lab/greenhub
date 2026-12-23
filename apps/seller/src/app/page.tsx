@@ -257,7 +257,7 @@ export default function TodayPage() {
       />
 
       <div className="mx-auto max-w-[1140px] px-3.5 pt-1 pb-6">
-        <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-5">
+        <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] xl:gap-5">
           <div className="flex min-w-0 flex-col gap-3">
             {completedName && (
               <Alert role="status">

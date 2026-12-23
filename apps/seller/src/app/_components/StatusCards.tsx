@@ -29,7 +29,7 @@ function RetryButton({ onRetry }: { onRetry?: () => void }) {
 // ─── 주문 처리 현황 카드 ──────────────────────────────────────────
 
 const PIPELINE: ReadonlyArray<{ group: OrderGroup; label: string }> = [
-  { group: 'ACTION_REQUIRED', label: '처리 필요' },
+  { group: 'ACTION_REQUIRED', label: '확인 필요' },
   { group: 'WAITING', label: '준비 중' },
   { group: 'IN_DELIVERY', label: '배송 중' },
   { group: 'DONE', label: '완료' },
@@ -132,7 +132,9 @@ export function RoundStatRow({
 }) {
   const { counters, limits } = round;
   return (
-    <div className="grid auto-cols-fr grid-flow-col gap-3">
+    <div
+      className={`grid gap-3 ${settlement === null ? 'grid-cols-3' : 'grid-cols-[1fr_1fr_1fr_1.35fr]'}`}
+    >
       <StatCard
         label="배송지"
         value={`${counters.orderedDeliveryAddresses.toLocaleString()} / ${limits.maxDeliveryAddresses.toLocaleString()}`}

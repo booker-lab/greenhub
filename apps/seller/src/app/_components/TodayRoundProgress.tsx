@@ -76,13 +76,13 @@ export function TodayRoundProgress({
               ))}
             </div>
           )}
-          <div className="mt-2 grid grid-cols-4 gap-1">
+          <div className={`mt-2 grid gap-1 ${stats.length === 5 ? 'grid-cols-5' : 'grid-cols-4'}`}>
             {stats.map((stat) => (
               <Link
                 key={stat.key}
                 href={stat.href}
                 aria-label={`${stat.label} ${stat.count.toLocaleString()}건 주문 보기`}
-                className="flex min-h-11 flex-col items-start justify-center rounded-[14px] px-1.5 py-2 text-foreground no-underline hover:bg-(--color-surface-muted)"
+                className="flex min-h-11 flex-col items-start justify-center rounded-[14px] px-1 py-2 text-foreground no-underline hover:bg-(--color-surface-muted)"
               >
                 <span className="text-xs whitespace-nowrap text-muted-foreground">
                   {stat.label}

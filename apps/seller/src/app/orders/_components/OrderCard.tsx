@@ -45,7 +45,7 @@ export const OrderCard = memo(function OrderCard({ order }: { order: Order }) {
         <Link
           href={detailHref}
           onClick={(e) => e.stopPropagation()}
-          className="min-w-0 rounded-[6px] break-keep text-foreground no-underline outline-none [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          className="inline-flex min-h-11 min-w-0 items-center rounded-[6px] break-keep text-foreground no-underline outline-none [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         >
           {summarizeOrderProducts(order) ?? '상품'}
         </Link>

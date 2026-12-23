@@ -23,6 +23,7 @@ import { PillTabs } from '@/components/PillTabs';
 import { RoundDeadlineStrip } from '@/components/RoundDeadlineStrip';
 import { EmptyState, ErrorState, LoadingState } from '@/components/StateViews';
 import { useGroupConfigs } from '@/hooks/useGroupConfigs';
+import { useIsWide } from '@/hooks/useIsWide';
 import { useOrderArchive } from '@/hooks/useOrderArchive';
 import { useOrderPhoneSearch } from '@/hooks/useOrderPhoneSearch';
 import {
@@ -82,6 +83,7 @@ export default function OrdersPage() {
   const { data: session } = useSession();
   const storeId = session?.user.storeId ?? null;
   const firebaseReady = useFirebaseReady();
+  const wide = useIsWide();
   const saleRounds = useSaleRounds();
   const { rounds } = saleRounds;
   // 새 가게 시작 체크리스트(상품·회차·정산 계좌). 회차 목록은 위 조회 결과를 나눠 쓴다.
@@ -289,19 +291,56 @@ export default function OrdersPage() {
   const blocked = saleType === 'group' && !firebaseReady;
   const failedEmpty = error !== null && orders.length === 0;
 
+  const connectionStatus = (
+    <ConnectionStatus loading={busy} error={error} firebaseReady={firebaseReady} source="api" />
+  );
+  const searchInput = (
+    <OrderSearchInput
+      inputRef={searchRef}
+      value={searchQuery}
+      onChange={setSearchQuery}
+      phoneSearching={phoneSearch.searching}
+      phoneSearchError={phoneSearch.error}
+    />
+  );
+  const searchButton = (
+    <IconButton
+      aria-label="검색"
+      aria-expanded={searchOpen || searching}
+      onClick={() => {
+        if (searchOpen || searching) {
+          setSearchOpen(false);
+          setSearchQuery('');
+        } else {
+          setSearchOpen(true);
+          // 입력 칸이 그려진 다음 초점을 옮긴다.
+          requestAnimationFrame(() => searchRef.current?.focus());
+        }
+      }}
+    >
+      <Search className="size-5" aria-hidden />
+    </IconButton>
+  );
+  const filterButton = (
+    <IconButton
+      aria-expanded={filterOpen}
+      aria-controls={FILTER_PANEL_ID}
+      onClick={() => setFilterOpen((open) => !open)}
+    >
+      <ListFilter className="size-5" aria-hidden />
+      <span className={wide ? undefined : 'sr-only'}>필터</span>
+      {activeFilters.length > 0 && <span className="tabular-nums">{activeFilters.length}</span>}
+    </IconButton>
+  );
+
   return (
     <PageShell>
       <PageHeader
         title="주문 관리"
         containerSize="lg"
         right={
-          <div className="flex shrink-0 items-center gap-1">
-            <ConnectionStatus
-              loading={busy}
-              error={error}
-              firebaseReady={firebaseReady}
-              source="api"
-            />
+          <div className="flex shrink-0 items-center lg:gap-1">
+            {wide && connectionStatus}
             <IconButton
               onClick={refresh}
               disabled={busy}
@@ -313,6 +352,8 @@ export default function OrdersPage() {
                 aria-hidden
               />
             </IconButton>
+            {!wide && searchButton}
+            {!wide && filterButton}
           </div>
         }
       />
@@ -348,47 +389,20 @@ export default function OrdersPage() {
             value={activeTab}
             onChange={(tab) => setStatusFilter(tabStatusFilter(tab))}
           />
-          <div className="ml-auto flex items-center gap-1">
-            <IconButton
-              className="lg:hidden"
-              aria-label="검색"
-              aria-expanded={searchOpen || searching}
-              onClick={() => {
-                if (searchOpen || searching) {
-                  setSearchOpen(false);
-                  setSearchQuery('');
-                } else {
-                  setSearchOpen(true);
-                  // 입력 칸이 그려진 다음 초점을 옮긴다.
-                  requestAnimationFrame(() => searchRef.current?.focus());
-                }
-              }}
-            >
-              <Search className="size-5" aria-hidden />
-            </IconButton>
-            <IconButton
-              aria-expanded={filterOpen}
-              aria-controls={FILTER_PANEL_ID}
-              onClick={() => setFilterOpen((open) => !open)}
-            >
-              <ListFilter className="size-5" aria-hidden />
-              필터
-              {activeFilters.length > 0 && (
-                <span className="tabular-nums">{activeFilters.length}</span>
-              )}
-            </IconButton>
-          </div>
+          {wide && (
+            <div className="ml-auto flex items-start gap-2">
+              <div className="w-[320px]">{searchInput}</div>
+              {filterButton}
+            </div>
+          )}
         </div>
 
-        <div className={searchOpen || searching ? 'block' : 'hidden lg:block'}>
-          <OrderSearchInput
-            inputRef={searchRef}
-            value={searchQuery}
-            onChange={setSearchQuery}
-            phoneSearching={phoneSearch.searching}
-            phoneSearchError={phoneSearch.error}
-          />
-        </div>
+        {!wide && (
+          <>
+            {(searchOpen || searching) && searchInput}
+            <div className="-my-1 flex justify-end">{connectionStatus}</div>
+          </>
+        )}
 
         {filterOpen && (
           <OrdersFilterPanel

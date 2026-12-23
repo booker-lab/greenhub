@@ -77,7 +77,7 @@ export function TodayTasks({
         />
       ))}
       {showCard && (
-        <WorkCard title={cardRoundId ? '다른 할 일' : '오늘 할 일'}>
+        <WorkCard title={cardRoundId ? '다른 할 일' : '오늘 할 일'} className="pb-2.5">
           {!productsTrustworthy && (
             <p
               role={productsError ? 'alert' : 'status'}
