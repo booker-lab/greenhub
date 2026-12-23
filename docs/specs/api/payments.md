@@ -286,7 +286,7 @@ legacy 비택배 주문은 취소 시 daily cap을 반환하고, `schemaVersion:
 
 ### 중단된 환불 마무리
 
-같은 10분 작업이 늦은 결제 확인에 앞서 끝나지 않은 환불 두 가지를 이어받는다. 소유 표시를 남긴 뒤 프로세스가 내려가거나 결과가 불명확한 환불이 대상이고, 웹훅 재전송이 없어도 동작한다. 두 조회 모두 단일 필드 조건이라 복합 인덱스가 필요 없다. 각각 실행당 최대 50건, 동시 4건이고 한 건의 실패가 나머지를 막지 않는다.
+같은 10분 작업이 늦은 결제 확인에 앞서 끝나지 않은 환불 세 가지를 이어받는다. 소유 표시를 남긴 뒤 프로세스가 내려가거나 결과가 불명확한 환불이 대상이고, 웹훅 재전송이 없어도 동작한다. 세 조회 모두 단일 필드 조건이라 복합 인덱스가 필요 없다. 각각 실행당 최대 50건, 동시 4건이고 한 건의 실패가 나머지를 막지 않는다.
 
 확정 환불(`orders.finalizationRefund`):
 
@@ -302,6 +302,23 @@ legacy 비택배 주문은 취소 시 daily cap을 반환하고, `schemaVersion:
 - 늦은 결제 확인도 `finalizePaidOrder()`에 자동 호출임을 넘겨 같은 상한·중단 판정을 받는다. 사람에게 넘긴 환불을 다시 요청하지 않는다.
 - PortOne을 다시 읽은 뒤 같은 키로 끝낸다. 상한(`refundClaim.autoRetryCount`)과 마지막 재조회는 확정 환불과 같고, 넘길 때는 `AUTO_REFUND_FAILED`와 `refundClaim.autoRetryExhaustedAt`을 남긴다. 두 표시의 키가 다르거나 읽을 수 없는 표시면 요청하지 않고 바로 넘긴다.
 - 넘긴 뒤: 콘솔에서 환불해도 `Transaction.Cancelled` 웹훅은 이 결제 문서를 바꾸지 않는다. 운영 조치 `RETRY_REFUND`가 PortOne을 다시 읽어 닫는다. 키가 다르거나 읽을 수 없는 표시는 이 조치로도 닫히지 않는다.
+
+재배송비 환불(`orderCharges.refundClaim`):
+
+- 찾는 법: 취소(진행) 주문이나 필요 없어진 결제를 `PAID`로 기록하는 트랜잭션이 환불 대기 표시(`READY`, 5분 기한, 키 포함)를 함께 남긴다. 작업은 `refundClaim.expiresAt`이 지난 청구만 읽는다. 정상 재배송비에는 이 표시가 없어 쌓여도 읽지 않는다. `expiresAt`이 숫자가 아니거나 없는 표시는 조회되지 않아 작업이 찾지도 넘기지도 않는다.
+- 대상: 웹훅 재전송이 환불을 이어 가는 조건(`continuedChargeRefund()`: 취소된 주문이거나 `unneededPaidAt`)과 같다. 취소가 진행 중(`isOrderCancellationInProgress()`)이고 주문이 아직 `CANCELLED`가 아니면 그 소유자가 끝내므로 제외한다. 이미 `CANCELLED`면 취소 표시와 상관없이 이어받고, 실행 중인 다른 시도와는 청구의 claim으로 조정한다. 표시가 있어도 정상 재배송비는 환불하지 않는다. 환불 소유권 트랜잭션이 최신 주문으로 판정하며, 대상이 아니면 아무것도 쓰지 않고 50건 상한도 쓰지 않는다.
+- PortOne을 다시 읽은 뒤 저장된 키와 첫 사유로 끝낸다. 상한(`refundClaim.autoRetryCount`)과 마지막 재조회는 본 결제와 같고, 넘길 때 `AUTO_REFUND_FAILED`(청구당 하나)와 `refundClaim.autoRetryExhaustedAt`을 남긴다. 다음은 묻거나 환불하지 않고 바로 넘긴다: 주문 문서나 주문 상태가 없음, 이 버전이 읽을 수 없는 표시, 청구 문서 ID·PortOne 결제 ID·주문·가게가 서로 다름, `unneededPaidAt`이 있는데 주문의 마지막 유료 보류에 연결된 결제(재배송 대기 중이거나 그 결제로 재개한 주문. 고객 사유 종결은 제외). 뒤의 두 경우는 웹훅 재전송과 `RETRY_REFUND`도 환불하지 않는다.
+- 기록과 알림: 넘기는 순간에는 사람이 닫은 기록도 한 번 다시 열어 알린다. `autoRetryExhaustedAt`이 있으면 기록을 건드리지 않아 그 뒤 닫은 기록은 다시 열리지 않는다. 넘기기 전에 닫은 기록은 다음 실패가 다시 연다.
+- 넘긴 뒤: `expiresAt`을 비워 조회에서 뺀다. 운영 조치 `RETRY_REFUND`는 같은 키와 첫 사유로 이어 가고, 실패해도 기한을 비운 채로 둔다. 주문 문서가 없거나 모르는 소유자의 표시는 이 조치로도 닫히지 않는다.
+- 배포 중 주의: 예전 서버는 환불 표시를 통째로 다시 써서 `autoRetryCount`와 `autoRetryExhaustedAt`을 지울 수 있다. 그러면 새 서버가 횟수를 처음부터 다시 세거나 넘긴 환불을 한 번 더 이어받는다. 키는 유지되고 요청 전에 PortOne을 먼저 읽는다.
+- 주문을 확인할 수 없을 때 `unneededPaidAt`이 있는 청구의 처리는 호출자마다 다르다.
+
+| 주문 | 웹훅 재전송 | `RETRY_REFUND` | 10분 작업 |
+|---|---|---|---|
+| 문서 없음 | 환불 | 환불하지 않음(`CHARGE_REFUND_NOT_ELIGIBLE`) | 환불하지 않고 넘김 |
+| 문서는 있고 `status` 없음 | 다른 확인을 통과하면 환불 | 다른 확인을 통과하면 환불 | 환불하지 않고 넘김 |
+
+- 직접 증거: `order-charge-late-refund.spec.ts`.
 
 ### 멈춘 취소 알림
 
@@ -356,7 +373,7 @@ legacy 비택배 주문은 취소 시 daily cap을 반환하고, `schemaVersion:
 | 모름(읽을 수 없는 표시) | 5분 안이면 처리 중. 지나면 요청 없이 운영 기록을 남기고 중단됨으로 바꿈 | 5분 안이면 처리 중. 지나면 요청 없이 운영 기록과 `503` 오류(로그) | 5분 안이면 처리 중. 지나면 요청 없이 운영 기록과 `503` |
 | 확정 환불 표시와 키 충돌 | `CLAIMED`·`UNKNOWN`이 5분 안이면 처리 중. 아니면 요청 없이 운영 기록을 남기고 중단됨으로 바꿈 | 확정 환불 표시가 끝나지 않은 주문이면 건너뜀. 아니면 `CLAIMED`가 5분 안일 때 처리 중, 그 밖에는 운영 기록과 `503` 오류(로그) | `CLAIMED`가 5분 안이면 처리 중. 아니면 요청 없이 운영 기록과 `503` |
 
-- 10분 작업은 확정 환불 이어받기, 취소 환불 이어받기, 멈춘 취소 알림(§8, 환불하지 않음), 늦은 결제 확인의 네 단계다. 주문이 자동 환불 대상이 아니면 어느 상태든 아무것도 쓰지 않는다.
+- 10분 작업은 확정 환불 이어받기, 취소 환불 이어받기, 재배송비 환불 이어받기(§8), 멈춘 취소 알림(§8, 환불하지 않음), 늦은 결제 확인의 다섯 단계다. 주문이 자동 환불 대상이 아니면 어느 상태든 아무것도 쓰지 않는다.
 - 매분 정리는 `PENDING` 주문만 보며 상한은 `cancellation.autoRefundFailures`(§7)다. 이 작업은 `autoRetryLimit`을 넘기지 않는다.
 - 새 키로 환불하는 경우에도 주문에 확정 환불 표시가 있으면 그 키를 쓴다(§6).
 - 처리 중 응답: 웹훅 `503`, 손님 결제 확인은 현재 주문 상태, 취소·관리자 환불·배송 후 환불은 `409`(공동구매 미달 취소는 멈추지 않고 환불이 끝난 주문만 닫으며, 취소 소유자가 처리 중인 주문은 그 소유자가 닫는다), `RETRY_REFUND`는 `REFUND_PENDING`, 주기 작업은 로그.
@@ -390,11 +407,15 @@ REDELIVERY_FEE
 - PortOne 원격 상태 `PAID`
 - 원격 금액과 charge 금액 일치
 
-위 검증을 통과한 결제는 PortOne이 승인한 돈이다. 연결 주문이 `DELIVERY_HELD`·`PREPARING`이고 현재 보류의 `redeliveryChargeId`, `storeId`, `userId`가 일치하면 `PAID`로 반영한다. 주문이 취소(진행)됐으면 `PAID`로 기록한 뒤 환불하고, 그 밖에 현재 보류에 필요 없는 결제(주문 없음·보류 해소·다른 보류로 교체·배송 재개 뒤)는 `PAID` + `unneededPaidAt`로 기록한 뒤 환불한다. 환불이 끝나지 않으면 같은 결제의 `Transaction.Paid` 재전송이 환불을 이어 가고, 다른 시도가 만료 전 claim을 쥐고 있으면 `503`으로 응답해 재전송을 유도한다. 결제만 되고 기록·환불이 없는 상태를 남기지 않는다.
+위 검증을 통과한 결제는 PortOne이 승인한 돈이다. 연결 주문이 `DELIVERY_HELD`·`PREPARING`이고 현재 보류의 `redeliveryChargeId`, `storeId`, `userId`가 일치하면 `PAID`로 반영한다. 주문이 취소(진행)됐으면 `PAID`로 기록한 뒤 환불하고, 그 밖에 현재 보류에 필요 없는 결제(주문 없음·보류 해소·다른 보류로 교체·배송 재개 뒤)는 `PAID` + `unneededPaidAt`로 기록한 뒤 환불한다. 환불이 끝나지 않으면 같은 결제의 `Transaction.Paid` 재전송이나 10분 작업(§8)이 환불을 이어 가고, 다른 시도가 만료 전 claim을 쥐고 있으면 `503`으로 응답해 재전송을 유도한다. 결제만 되고 기록·환불이 없는 상태를 남기지 않는다.
 
 본 주문 취소 시 paid 재배송비도 별도 refund 경로로 환불할 수 있다. 본 결제와 재배송비 결제를 같은 payment record라고 가정하지 않는다.
 
 재배송비 환불도 본 결제와 같이 `orderCharges.refundClaim`의 `providerKey`와 처음 보낸 사유(`reason`)를 함께 고정한다. `UNKNOWN` 재시도와 만료된 claim 인수는 이번 요청의 사유가 아니라 저장된 사유를 같은 키로 보내고, 완료 뒤 `refundReason`에도 PortOne에 보낸 그 사유가 남는다. 사유가 저장되지 않은 예전 claim은 이번 요청의 사유를 저장하고 이후 그 사유로 고정한다(처음 보낸 사유를 알 수 없어 그 첫 재요청은 본문이 다를 수 있다). 직접 증거: `order-charge-refund-provider-idempotency.spec.ts` I13~I15.
+
+`refundClaim`이 있는데 `token`을 읽을 수 없으면 이미 요청했을 수 있어 어느 호출도 새 키로 환불하지 않는다. 취소는 미완료, 웹훅 재전송은 `503`, `RETRY_REFUND`는 `CHARGE_REFUND_CLAIM_UNREADABLE`로 끝나고 운영 기록은 열린 채로 남는다. 새 환불은 `refundClaim`이 없을 때만 시작한다.
+
+만료된 `CLAIMED`나 `UNKNOWN`을 이어받은 시도는 실행하는 동안 표시를 5분 기한의 `CLAIMED`로 둔다. 응답이 늦는 사이 웹훅·`RETRY_REFUND`·배송 후 환불·취소가 끼어들면 요청하지 않고 처리 중으로 답한다. 표시가 있던 환불은 요청 전에 항상 PortOne을 먼저 읽는다. 실패하거나 결과가 불명확해지면 `UNKNOWN`이 되어 기한을 기다리지 않고 바로 다시 할 수 있다. 실행 중에 서버가 멈추면 기한이 지난 뒤에 이어받는다.
 
 ### 웹훅 밖 수렴(`reconcilePendingCharges`)
 
@@ -414,7 +435,9 @@ REDELIVERY_FEE
 
 새 상태는 만들지 않는다. 확정·실패 기록은 각각 기존 `finalizePaid()`·`markFailed()`만 거치므로 그 경로의 검증(#540 병합 뒤 채널·통화 검증 포함)이 그대로 적용된다. E2E 가짜 PortOne(`e2e-portone.client.ts`)은 `order-charge-` 접두어를 뗀 chargeId가 이번 실행 범위일 때만 fixture대로 답하고, 범위 밖 재배송비 결제에는 닿지 않는다(`404 E2E_PAYMENT_OUT_OF_SCOPE`, 상태 변경 없음).
 
-남은 범위: 환불 claim을 쥔 다른 시도가 만료 전에 멈춘 `PAID` 재배송비(취소 주문·`unneededPaidAt`)의 환불 재개는 여전히 PortOne 웹훅 재전송이나 운영 조치(`AUTO_REFUND_FAILED`의 `RETRY_REFUND`)에 기댄다. 이 경로는 `PENDING`만 훑는다. 손님 화면의 즉시 확인은 §11 "재배송비 결제 확인"이 맡는다.
+확정 뒤 환불이 멈춘 `PAID` 재배송비(취소 주문·`unneededPaidAt`)는 웹훅 재전송이 없어도 10분 작업이 이어받는다(§8 "중단된 환불 마무리"). 매분 경로는 `PENDING`만 훑는다. 손님 화면의 즉시 확인은 §11 "재배송비 결제 확인"이 맡는다.
+
+남은 범위: 환불 표시(`refundClaim`)가 아예 없는 `PAID` 재배송비는 정상 재배송비와 구분해 조회할 수 없어 10분 작업이 찾지 않는다. 이 버전부터는 돌려줄 결제를 `PAID`로 기록하는 트랜잭션이 표시를 함께 남기므로, 배포 전에 표시 없이 남은 건만 해당한다.
 
 ## 10A. 결제 하위 계약 검증 상태
 
@@ -624,7 +647,7 @@ export interface Payment {
 
 `AUTO_REFUND_FAILED`의 `RETRY_REFUND` 조치는 기존 환불 경로를 부른 뒤 결제 문서를 다시 읽어 `CANCELLED`/`REFUNDED`일 때만 `RESOLVED`로 바꾼다. 그 밖에는 `OPEN`을 유지하고 `failureCode`(`REFUND_PENDING`·`REFUND_NOT_CONFIRMED`·`PAYMENT_NOT_FOUND`·`PAYMENT_ORDER_MISMATCH` 등)를 남긴 뒤 `409`로 응답한다.
 
-재배송비 환불 결과가 불명확하면 `AUTO_REFUND_FAILED`를 charge의 `storeId`, `paymentId: null`, `chargeId`로 기록한다. 그래서 가게 범위 운영 기록 목록에 보이고, `RETRY_REFUND`는 `orderCharges/{chargeId}`를 대상으로 `refundOrderChargesByOrderId()`를 다시 부른 뒤 charge가 `REFUNDED`일 때만 해결로 바꾼다(`order-charge-refund-provider-ambiguity.spec.ts` C8, `operations.service.spec.ts` 재배송비 환불 기록 블록). 수정 전에 빈 `storeId`로 남은 기록은 가게 범위 조회로 닿지 않는다(BACKLOG `CHARGE-REFUND-ISSUE-ROUTING`).
+재배송비 환불 결과가 불명확하면 `AUTO_REFUND_FAILED`를 charge의 `storeId`, `paymentId: null`, `chargeId`로 기록한다. 그래서 가게 범위 운영 기록 목록에 보이고, `RETRY_REFUND`는 기록이 가리키는 `orderCharges/{chargeId}` 한 건만 `retryOrderChargeRefund()`로 다시 환불하고 charge가 `REFUNDED`일 때만 해결로 바꾼다. 취소된(취소 중인) 주문이나 필요 없어진 결제인지 최신 주문으로 확인하고, 아니면 환불하지 않고 `CHARGE_REFUND_NOT_ELIGIBLE`과 이유를 남긴다(`order-charge-refund-provider-ambiguity.spec.ts` C8, `operations.service.spec.ts` 재배송비 환불 기록 블록). 수정 전에 빈 `storeId`로 남은 기록은 가게 범위 조회로 닿지 않는다(BACKLOG `CHARGE-REFUND-ISSUE-ROUTING`).
 
 이 이슈가 열려 있으면 상태를 추측하거나 PortOne 콘솔에서 반복 환불하지 않는다. 운영 조치는 `docs/specs/ops/mvp-sales-round-runbook.md`를 따른다.
 
@@ -654,6 +677,7 @@ export interface Payment {
 | 2026-12-23 | 주문 확정과 확정 환불을 배타적으로 만들고 한 결제의 환불 키를 하나로 고정(§6). 다른 시도가 처리 중이면 환불 완료 대신 `503`, 중단된 확정 환불과 취소가 끝난 주문의 본 결제 환불은 10분 작업이 같은 키로 최대 5회 이어받아 끝냄(§8). 두 표시의 키가 다르거나 읽을 수 없는 표시는 환불하지 않고 운영 기록으로 넘김. 자동 환불은 소유권 트랜잭션에서 최신 주문으로 대상을 다시 확인하고, 취소 호출자는 다른 시도가 환불 중이면 취소를 끝내지 않음(§9 상태별 표) |
 | 2026-12-05 | #904 후속 — 취소 주문 결제 환불을 첫 요청부터 `verifyProviderFirst`로 보냄. 환불 실패는 기존 `cancellation`을 지키며 `REFUND_FAILED`·`autoRefundFailures`만 갱신. 재시도 환불 성공 시 `PENDING`+`REFUND_FAILED` 주문을 `CANCELLED`·`COMPLETED`로 닫고 결제 예약 반환. `PENDING` 정리 작업은 finalization 실패를 `PAYMENT_LOOKUP_FAILED`로 기록하지 않고, 자동 재시도 5회 뒤 건너뜀 |
 | 2026-12-23 | 10분 작업에 멈춘 취소 알림(`ORDER_CANCELLATION_STALLED`) 추가(§8) |
+| 2026-12-23 | 10분 작업이 취소 완료 뒤 확정됐거나 필요 없어진 재배송비의 멈춘 환불을 이어받음(§8·§10). 돌려줄 결제를 `PAID`로 기록할 때 `refundClaim: READY`를 함께 남기고, 환불 전에 PortOne을 먼저 읽음. 이어받아 실행 중인 환불은 `CLAIMED`로 보호하고, `RETRY_REFUND`는 기록이 가리키는 재배송비 한 건만 확인 뒤 환불 |
 | 2026-12-23 | 본 결제만 환불된 채 멈춘 회차 취소를 다시 실행하면 재배송비까지 환불하고 한 번에 끝나므로 이어 가는 방법을 고침(§8). 재배송비 환불의 첫 사유를 `refundClaim.reason`에 고정(§10) |
 | 2026-12-05 | 손님 결제 영수증 조회 `GET /payments/orders/:orderId/receipt` 추가 — 본 결제 기록의 주문자만, 기록에 남은 `receiptUrl`이 없을 때만 PortOne 조회, https 주소만 받아 결제 기록에 `receiptUrl` 저장, 없으면 `404 RECEIPT_NOT_AVAILABLE`, 조회 실패 `503 RECEIPT_LOOKUP_FAILED`. 주문 상세 "영수증 보기" |
 | 2026-11-28 | 결제 확정의 취소 진행 판정에 `REFUND_FAILED`를 더함(주문 쪽 정본 `isOrderCancellationInProgress()` 재사용) — 취소 후 환불이 실패한 주문에 같은 `PAID`가 다시 와도 `ACCEPTED`·접수 알림·`refundClaim` 삭제로 가지 않고 PortOne 재조회·같은 `providerKey`로 환불을 다시 시도. `PAID` 결제 기록은 환불 기록이 남은 결제 문서를 덮어쓰지 않고 중단 |
