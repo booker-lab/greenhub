@@ -406,24 +406,36 @@ describe('legacy 공동구매 확정·취소 처리 lease', () => {
     ).toHaveLength(1);
   });
 
-  it('환불을 다른 시도가 처리 중이면 주문을 취소로 닫지 않고 다음 실행이 다시 처리한다', async () => {
+  // 한 주문의 환불이 겹쳐도 이미 환불한 다른 주문을 모집 중으로 남기지 않는다. 남기면 그 사이 모집 수량이
+  // 찼을 때 다음 실행이 환불된 주문을 확정한다.
+  it('한 주문을 손님이 취소하는 중이어도 환불이 끝난 다른 주문은 같은 실행에서 취소로 닫는다', async () => {
     const { service, memory, payments, sendToUser } = makeService({
-      ...baseRecords([order('order-1', 'consumer-1')]),
-      'groupProductConfig/product-1': groupConfig({ currentQuantity: 1 }),
+      ...baseRecords([order('order-1', 'consumer-1'), order('order-2', 'consumer-2')]),
+      'groupProductConfig/product-1': groupConfig({ currentQuantity: 2, minQuantity: 3 }),
     });
     withGroupConfigQuery(memory);
-    payments.processRefundByOrderId.mockResolvedValueOnce('claim_in_flight');
-
-    await expect(service.processGroupBuyDeadlines()).rejects.toMatchObject({ status: 409 });
-    expect(memory.read('orders/order-1')).toMatchObject({ status: 'RECRUITING' });
-    expect(memory.read('groupProductConfig/product-1')).toMatchObject({
-      isProcessed: false,
-      processingLease: null,
+    payments.processRefundByOrderId.mockImplementation(async (orderId: string) => {
+      if (orderId !== 'order-2') return 'handled';
+      await memory.firestore
+        .doc('orders/order-2')
+        .update({ cancellation: { status: 'REFUNDING', reason: '고객 요청' } });
+      return 'claim_in_flight';
     });
-    expect(sendToUser).not.toHaveBeenCalled();
 
     await service.processGroupBuyDeadlines();
-    expect(memory.read('orders/order-1')).toMatchObject({ status: 'CANCELLED' });
+
+    expect(memory.read('orders/order-1')).toMatchObject({
+      status: 'CANCELLED',
+      cancelReason: reason,
+    });
+    expect(memory.read('orders/order-2')).toMatchObject({
+      status: 'RECRUITING',
+      cancellation: { status: 'REFUNDING' },
+    });
+    expect(memory.read('groupProductConfig/product-1')).toMatchObject({ isProcessed: true });
+    expect(
+      sendToUser.mock.calls.filter((call: any[]) => call[1] === 'GROUP_CANCELLED_LACK'),
+    ).toHaveLength(1);
   });
 
   it('마감 임박 알림은 상품·주문 단위 멱등 키로 보낸다', async () => {

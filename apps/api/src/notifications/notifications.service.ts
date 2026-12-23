@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { ConflictException, forwardRef, Inject, Injectable, Optional } from '@nestjs/common';
+import { forwardRef, Inject, Injectable, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { toFirestoreData } from '../common/firestore/firestore-data';
 import { FirestoreService } from '../firestore/firestore.service';
@@ -675,13 +675,9 @@ export class NotificationsService {
       userId: doc.data()['userId'] as string,
     }));
 
-    const refunds = await Promise.all(
+    await Promise.all(
       candidates.map((doc) => this.payments.processRefundByOrderId(doc.id, reason)),
     );
-    // 환불이 끝나지 않은 주문을 취소로 닫지 않는다. lease를 풀어 다음 실행이 다시 처리한다.
-    if (refunds.includes('claim_in_flight')) {
-      throw new ConflictException('주문 취소가 이미 처리 중입니다.');
-    }
 
     const cancelledOrderIds = new Set<string>();
     await Promise.all(
