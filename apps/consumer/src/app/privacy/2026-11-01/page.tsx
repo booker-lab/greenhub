@@ -20,8 +20,11 @@ const sectionStyle = {
 } as const;
 
 const headingStyle = {
-  fontSize: 'var(--font-size-xl)',
-  letterSpacing: '-0.02em',
+  color: 'var(--color-text)',
+  fontFamily: 'var(--font-title)',
+  fontSize: 21,
+  fontWeight: 'var(--fw-bold)',
+  letterSpacing: '-0.03em',
   lineHeight: 1.4,
   margin: '0 0 12px',
 } as const;
@@ -33,7 +36,6 @@ const listStyle = {
 
 const cardStyle = {
   background: 'var(--color-surface-muted)',
-  border: 'var(--border)',
   borderRadius: 'var(--radius-sm)',
   marginTop: 12,
   padding: 16,
