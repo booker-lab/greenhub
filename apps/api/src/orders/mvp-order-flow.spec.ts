@@ -1835,6 +1835,7 @@ describe('MVP 회차 주문 흐름 계약', () => {
           redeliveryChargeId: 'charge-1',
           orderItems: [{ roundItemId: 'round-item-1', quantity: 1 }],
         },
+        'orderCharges/charge-1': { id: 'charge-1', orderId: 'order-1', status: 'PAID' },
       }),
     );
     payments.refundOrderChargesByOrderId.mockRejectedValueOnce(new Error('재배송비 환불 실패'));
@@ -1864,6 +1865,7 @@ describe('MVP 회차 주문 흐름 계약', () => {
           redeliveryChargeId: 'charge-1',
           orderItems: [{ roundItemId: 'round-item-1', quantity: 1 }],
         },
+        'orderCharges/charge-1': { id: 'charge-1', orderId: 'order-1', status: 'PAID' },
       }),
     );
     payments.refundOrderChargesByOrderId.mockResolvedValueOnce({ unsettledCount: 1 });
