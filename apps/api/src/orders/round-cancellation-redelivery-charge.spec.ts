@@ -429,6 +429,7 @@ describe('회차 취소와 재배송비 환불', () => {
 
     it('완료한 뒤 정산 취소가 실패하면 LOCAL_FAILED를 남겨 다음 시도가 정산을 다시 정리한다', async () => {
       const world = makeWorld();
+      world.occ.seed('settlements/order-1', { status: 'pending', netAmount: 28500 });
       world.settlements.cancelSettlement.mockRejectedValueOnce(new Error('정산 취소 실패'));
 
       await expect(world.cancel()).rejects.toThrow('정산 취소 실패');
@@ -444,9 +445,9 @@ describe('회차 취소와 재배송비 환불', () => {
     });
 
     /** 먼저 완료한 요청의 정산 취소가 늦어지는 사이 다른 요청이 실제 cancelSettlement까지 끝낸다. */
-    async function failSettlementAfterOtherFinished(settlement: Data | null) {
+    async function failSettlementAfterOtherFinished(settlement: Data) {
       const world = makeWorld();
-      if (settlement) world.occ.seed('settlements/order-1', settlement);
+      world.occ.seed('settlements/order-1', settlement);
       const real = new SettlementsService(
         world.occ.firestore as never,
         { get: () => undefined } as never,
@@ -485,14 +486,24 @@ describe('회차 취소와 재배송비 환불', () => {
       expectAllRefunded(world);
     });
 
+    it('정산이 없는 주문은 정리할 것이 없어 정산 취소 호출이 실패해도 완료를 되돌리지 않는다', async () => {
+      const world = makeWorld();
+      world.settlements.cancelSettlement.mockRejectedValueOnce(new Error('정산 취소 실패'));
+
+      await expect(world.cancel()).rejects.toThrow('정산 취소 실패');
+
+      expectAllRefunded(world);
+      await world.cancel();
+      expectAllRefunded(world);
+    });
+
     it.each([
-      ['정산 문서 없음', null],
       ['회수 기록 전의 지급 완료', { status: 'paid' }],
       ['아직 취소되지 않음', { status: 'confirmed' }],
       ['알 수 없는 상태', { status: 'SOME_FUTURE_STATUS' }],
     ])('정산이 끝난 것을 확인할 수 없으면(%s) LOCAL_FAILED를 남기고 다음 시도가 끝낸다', async (_name, settlement) => {
       const world = makeWorld();
-      if (settlement) world.occ.seed('settlements/order-1', settlement);
+      world.occ.seed('settlements/order-1', settlement);
       world.settlements.cancelSettlement.mockRejectedValueOnce(new Error('정산 취소 실패'));
 
       await expect(world.cancel()).rejects.toThrow('정산 취소 실패');

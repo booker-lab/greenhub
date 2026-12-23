@@ -558,7 +558,7 @@ export class RoundOrderLifecycleService {
         await this.assertRoundCancellationClaimInTransaction(tx, order, input.cancellationClaim);
       }
       // 동시에 온 다른 시도가 환불까지 모두 끝낸 취소를 늦은 기록으로 되돌리지 않는다.
-      // 정산 취소 실패는 그 사이 다른 시도가 정산까지 끝낸 것이 확인될 때만 되돌리지 않는다.
+      // 정산 취소 실패는 정리할 정산이 남지 않은 것이 확인될 때만 되돌리지 않는다.
       if (
         order['status'] === 'CANCELLED' &&
         order['cancellation']?.['status'] === 'COMPLETED' &&
