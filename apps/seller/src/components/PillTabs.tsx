@@ -13,12 +13,17 @@ export function PillTabs<T extends string>({
   value,
   onChange,
   ariaLabel,
+  size = 'md',
 }: {
   tabs: ReadonlyArray<PillTabItem<T>>;
   value: T;
   onChange: (key: T) => void;
   ariaLabel: string;
+  /** sm은 탭 아래에 두는 조건 고르기다. 고른 표시를 옅은 초록으로 낮춰 탭과 구분한다. */
+  size?: 'md' | 'sm';
 }) {
+  const small = size === 'sm';
+  const on = small ? 'bg-(--nav-on) text-(--nav-on-text)' : 'bg-(--tab-on) text-(--tab-on-text)';
   return (
     // biome-ignore lint/a11y/useSemanticElements: fieldset은 기본 최소 폭이 있어 가로 줄 배치를 바꾼다(SegmentedTabs와 같다).
     <div role="group" aria-label={ariaLabel} className="flex flex-row flex-wrap gap-2">
@@ -30,8 +35,8 @@ export function PillTabs<T extends string>({
             type="button"
             aria-pressed={active}
             onClick={() => onChange(tab.key)}
-            className={`min-h-11 cursor-pointer appearance-none rounded-[14px] border-0 px-3.5 text-base font-bold whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
-              active ? 'bg-(--tab-on) text-(--tab-on-text)' : 'bg-card text-muted-foreground'
+            className={`min-h-11 cursor-pointer appearance-none rounded-[14px] border-0 ${small ? 'px-3 text-sm' : 'px-3.5 text-base'} font-bold whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+              active ? on : 'bg-card text-muted-foreground'
             }`}
           >
             {tab.label}

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
-import { SegmentedTabs } from '@/components/SegmentedTabs';
+import { PillTabs } from '@/components/PillTabs';
 import { DailySummaryTab } from './_components/DailySummaryTab';
 import { OrdersTab } from './_components/OrdersTab';
 import { PeriodTab } from './_components/PeriodTab';
@@ -37,18 +37,16 @@ export default function SettlementsPage() {
 
   return (
     <PageShell>
-      <PageHeader title="정산 관리" backHref="/settings" />
+      <PageHeader title="정산 관리" containerSize="lg" />
 
-      <SegmentedTabs<SettlementTab>
-        tabs={TABS}
-        value={activeTab}
-        onChange={setActiveTab}
-        sticky
-        variant="underline"
-      />
+      <div className="mx-auto flex max-w-[1140px] flex-col gap-3 px-3.5 pt-1 pb-6">
+        <PillTabs<SettlementTab>
+          tabs={TABS}
+          value={activeTab}
+          onChange={setActiveTab}
+          ariaLabel="정산 보기"
+        />
 
-      {/* ① 외형 유지(UI 교체 P4): Mantine Container size sm(최대 720px·좌우 md)·py md와 같은 값. */}
-      <div className="mx-auto max-w-[720px] px-3.5 py-4">
         {activeTab === 'daily' && (
           <DailySummaryTab
             selectedDate={selectedDate}
