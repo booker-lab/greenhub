@@ -315,7 +315,7 @@ export default function LegacyProductActions({ product }: Props) {
           </p>
           <Button
             variant="plain"
-            className="rounded-[4px]"
+            className="min-h-11 rounded-[4px]"
             data-testid="group-config-retry"
             onClick={retryGroupConfig}
           >
@@ -343,7 +343,7 @@ export default function LegacyProductActions({ product }: Props) {
             <Button
               key={method}
               variant={deliveryMethod === method ? 'default' : 'plain'}
-              className="flex-1 rounded-[4px]"
+              className="min-h-11 flex-1 rounded-[4px]"
               onClick={() => setDeliveryMethod(method)}
             >
               {deliveryLabels[method]}

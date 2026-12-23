@@ -412,6 +412,7 @@ function LegacyCategory({
                 className={UNSTYLED_BUTTON}
                 style={{
                   flexShrink: 0,
+                  minHeight: 'var(--touch-target)',
                   padding: '8px 16px',
                   fontSize: 'var(--font-size-sm)',
                   fontWeight: isActive ? 'var(--fw-bold)' : 'normal',
@@ -428,7 +429,7 @@ function LegacyCategory({
       </div>
 
       <div className="mb-3 py-3" style={{ overflowX: 'auto', scrollbarWidth: 'none' }}>
-        <div className="flex flex-row flex-nowrap items-center justify-start gap-3">
+        <div className="flex flex-row flex-nowrap items-center justify-start gap-1">
           {COLOR_CHIPS.map((chip) => {
             const isActive = selectedColors.includes(chip.value);
             return (
@@ -443,6 +444,7 @@ function LegacyCategory({
                   flexDirection: 'column',
                   alignItems: 'center',
                   gap: 5,
+                  minWidth: 'var(--touch-target)',
                 }}
               >
                 <div

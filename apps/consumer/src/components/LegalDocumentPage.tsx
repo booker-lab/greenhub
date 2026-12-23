@@ -64,8 +64,8 @@ export default function LegalDocumentPage({
             </dl>
           </header>
 
-          {/* 본문은 16px·줄 높이 1.8이다. 카드 안 소제목(h3)은 본문 크기의 굵은 글씨로 둔다. */}
-          <div className="text-base leading-[1.8] [&_h3]:m-0 [&_h3]:mb-1.5 [&_h3]:text-base [&_h3]:leading-[1.5]">
+          {/* 본문은 16px·줄 높이 1.8이다. 카드 안 소제목(h3)은 본문 크기의 굵은 글씨로 두고, 링크는 브라우저 파랑 대신 초록이다. */}
+          <div className="text-base leading-[1.8] [&_a]:text-[var(--color-primary)] [&_a]:underline-offset-3 [&_div>p:last-child]:mb-0 [&_h3]:m-0 [&_h3]:mb-1.5 [&_h3]:text-base [&_h3]:leading-[1.5]">
             {children}
           </div>
         </article>

@@ -162,7 +162,7 @@ export default function DeliveryDatePicker({ storeId, value, onChange }: Props) 
           <Button
             variant="subtle"
             size="xs"
-            className="mt-1"
+            className="mt-1 min-h-11"
             onClick={retry}
             disabled={refreshing}
             data-testid="delivery-slots-retry"
@@ -190,7 +190,7 @@ export default function DeliveryDatePicker({ storeId, value, onChange }: Props) 
           <Button
             variant="subtle"
             size="xs"
-            className="mt-1"
+            className="mt-1 min-h-11"
             onClick={retry}
             disabled={refreshing}
             data-testid="delivery-slots-retry"
@@ -213,7 +213,7 @@ export default function DeliveryDatePicker({ storeId, value, onChange }: Props) 
       )}
 
       {/* 요일 헤더 */}
-      <div className="mb-1 grid grid-cols-7 gap-4">
+      <div className="mb-1 grid grid-cols-7 gap-1">
         {['일', '월', '화', '수', '목', '금', '토'].map((d) => (
           <p
             key={d}
@@ -237,7 +237,7 @@ export default function DeliveryDatePicker({ storeId, value, onChange }: Props) 
         </div>
       ) : (
         calendar.map((week, wi) => (
-          <div key={wi} className="grid grid-cols-7 gap-4">
+          <div key={wi} className="grid grid-cols-7 gap-1">
             {week.map((date, di) => {
               if (!date) return <div key={di} />;
               const slot = slots[date];

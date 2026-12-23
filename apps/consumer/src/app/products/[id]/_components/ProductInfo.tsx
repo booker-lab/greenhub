@@ -38,8 +38,8 @@ export default function ProductInfo({ product, variety }: Props) {
 
       <div className="mb-5 flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center gap-2.5">
-          {isGroup && <Badge size="sm">공동구매</Badge>}
-          <Badge variant="secondary" size="sm">
+          {isGroup && <Badge size="sm" className="rounded-[4px] text-xs">공동구매</Badge>}
+          <Badge variant="secondary" size="sm" className="rounded-[4px] text-xs">
             {product.category === 'cut_flower'
               ? '절화'
               : product.category === 'orchid'
