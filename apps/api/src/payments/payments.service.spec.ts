@@ -933,25 +933,29 @@ describe('결제 확정 뒤 결제사 되돌림 웹훅', () => {
     const portone = {
       getPayment: getPayment ?? jest.fn().mockResolvedValue(paymentDataWithStatus('CANCELLED')),
     };
-    const finalization = {
-      finalizePaidOrder: jest.fn(),
-      cancelPendingOrder: jest.fn().mockResolvedValue(false),
-      closeProviderCancelledOrder: jest.fn(async (orderId: string) =>
-        ['PENDING', 'CANCELLED'].includes(String(records.get(`orders/${orderId}`)?.['status'])),
-      ),
-      resumeFinalizationRefund: jest.fn().mockResolvedValue({ ok: true }),
-      recordPaymentLookupFailure: jest.fn(),
+    const issueWriter = {
+      createOrMergeIssue: jest.fn().mockResolvedValue({ id: 'issue-1' }),
+      alertIssue: jest.fn().mockResolvedValue(true),
     };
-    const issueWriter = { createOrMergeIssue: jest.fn().mockResolvedValue({ id: 'issue-1' }) };
+    const finalization = new PaymentFinalizationService(
+      firestore as never,
+      portone as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      issueWriter as never,
+      {} as never,
+      {} as never,
+    );
     const service = new PaymentsService(
       firestore as never,
       portone as never,
-      finalization as never,
+      finalization,
       { refundByOrderId: jest.fn() } as never,
       { isOrderChargePaymentId: jest.fn().mockReturnValue(false) } as never,
       issueWriter as never,
     );
-    return { service, records, portone, finalization, issueWriter };
+    return { service, records, portone, issueWriter };
   }
 
   const acceptedOrder = { id: 'order-1', storeId: 'store-1', status: 'ACCEPTED' };
@@ -999,8 +1003,11 @@ describe('결제 확정 뒤 결제사 되돌림 웹훅', () => {
     for (const call of fixture.issueWriter.createOrMergeIssue.mock.calls) {
       expect(call[2]).toEqual({ keepClosed: true });
     }
-    // 주문·결제·정산 문서는 바꾸지 않는다.
-    expect(fixture.records.get('orders/order-1')).toEqual(acceptedOrder);
+    // 주문에는 취소 사실만 더하고 결제·정산 문서는 바꾸지 않는다.
+    expect(fixture.records.get('orders/order-1')).toEqual({
+      ...acceptedOrder,
+      providerCancelledAt: expect.anything(),
+    });
     expect(fixture.records.get('payments/order-1')).toEqual(paidPayment);
     expect(fixture.records.get('settlements/order-1')).toEqual({
       id: 'order-1',
@@ -1009,7 +1016,10 @@ describe('결제 확정 뒤 결제사 되돌림 웹훅', () => {
   });
 
   it('부분 취소마다 다른 기록을 남긴다', async () => {
-    const fixture = makeFacade({ 'orders/order-1': { ...acceptedOrder, status: 'DELIVERED' } });
+    const fixture = makeFacade(
+      { 'orders/order-1': { ...acceptedOrder, status: 'DELIVERED' } },
+      jest.fn().mockResolvedValue(paymentDataWithStatus('PARTIAL_CANCELLED')),
+    );
 
     for (const cancellationId of ['cancel-1', 'cancel-2']) {
       await fixture.service.handleWebhook({
@@ -1052,10 +1062,6 @@ describe('결제 확정 뒤 결제사 되돌림 웹훅', () => {
       data: { paymentId: 'order-1', storeId: 'portone-store' },
     });
 
-    expect(fixture.finalization.closeProviderCancelledOrder).toHaveBeenCalledWith(
-      'order-1',
-      'payment_failed',
-    );
     expect(fixture.issueWriter.createOrMergeIssue).not.toHaveBeenCalled();
     expect(fixture.portone.getPayment).not.toHaveBeenCalled();
   });
@@ -1178,16 +1184,27 @@ describe('PENDING 정리 cron 동시성', () => {
 
   it('한 건의 처리 오류는 나머지 주문을 막지 않고, 실행이 끝난 뒤 guard를 푼다', async () => {
     const fixture = makeCleanup(3);
-    fixture.finalization.cancelPendingOrder.mockRejectedValueOnce(new Error('tx 실패'));
+    fixture.portone.getPayment.mockRejectedValueOnce(new Error('조회 실패'));
     fixture.finalization.recordPaymentLookupFailure.mockRejectedValueOnce(new Error('기록 실패'));
 
     await expect(fixture.settle(fixture.service.cleanupPendingOrders())).rejects.toThrow(
       '기록 실패',
     );
-    expect(fixture.finalization.cancelPendingOrder).toHaveBeenCalledTimes(3);
+    expect(fixture.finalization.cancelPendingOrder).toHaveBeenCalledTimes(2);
 
     await fixture.settle(fixture.service.cleanupPendingOrders());
     expect(fixture.portone.getPayment).toHaveBeenCalledTimes(6);
+  });
+
+  it('조회 뒤 취소가 실패하면 조회 실패로 기록하지 않고 다음 실행이 다시 취소한다', async () => {
+    const fixture = makeCleanup(2);
+    fixture.finalization.cancelPendingOrder.mockRejectedValueOnce(new Error('tx 실패'));
+
+    await fixture.settle(fixture.service.cleanupPendingOrders());
+    expect(fixture.finalization.recordPaymentLookupFailure).not.toHaveBeenCalled();
+
+    await fixture.settle(fixture.service.cleanupPendingOrders());
+    expect(fixture.finalization.cancelPendingOrder).toHaveBeenCalledTimes(4);
   });
 });
 

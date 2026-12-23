@@ -9,7 +9,7 @@ const SRC = join(__dirname, '..');
 const DIRECT_CALLS: Record<string, string[]> = {
   'payments/payments.service.ts': [
     'readProviderPayment: 공용 함수',
-    'lookupProviderStatus: 되돌림 기록을 남기는 중의 조회. 다시 기록하지 않게 취소 사실만 남긴다',
+    'lookupProviderStatus: 부분 취소·분쟁 기록에 넣을 상태 조회. CANCELLED면 closeProviderCancelledOrder로 남긴다',
     'getOrderReceipt: 결제 기록이 있는 주문의 영수증 주소만 읽는다. 상태를 쓰지 않는다',
   ],
   'payments/payment-finalization.service.ts': ['readProviderPayment: 공용 함수'],

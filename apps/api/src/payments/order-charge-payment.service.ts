@@ -14,6 +14,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { FirestoreService } from '../firestore/firestore.service';
 import {
   type CreateOperationIssueInput,
+  type OperationIssueRecord,
   OperationIssueWriterService,
 } from '../operations/operation-issue-writer.service';
 import {
@@ -53,7 +54,9 @@ import {
   isProviderCancelled,
   markProviderCancelled,
   PROVIDER_CANCELLED_REASON,
+  ProviderCancellationNotSettledError,
 } from './_lib/provider-cancellation';
+import { chargeReversalIssue, recordReversalInTransaction } from './_lib/provider-reversal';
 
 type PaymentData = Awaited<ReturnType<PortoneClient['getPayment']>>;
 
@@ -63,6 +66,7 @@ const REFUND_OWNER = 'order-charge-refund';
 const CANCELLED_ORDER_CHARGE_REFUND_REASON = '주문 취소에 따른 재배송비 환불';
 const UNNEEDED_CHARGE_REFUND_REASON = '재배송이 필요 없어진 재배송비 결제 환불';
 const MISMATCHED_CHARGE_REFUND_REASON = '결제 상점·통화·채널 불일치';
+const CHARGE_REVERSED_REASON = 'provider_reversal_recorded';
 const MISMATCHED_CHARGE_REASON = 'payment_context_mismatch';
 // 재배송비 결제가 실제로 필요한 주문 상태(보류 중이거나 결제 후 재개 대기).
 const CHARGE_PAYABLE_ORDER_STATUSES = ['DELIVERY_HELD', 'PREPARING'];
@@ -131,15 +135,19 @@ type MarkFailedOptions = {
  * - skipped: 이미 확정됐거나 간격 안에 다른 실행이 조회해 이번에는 조회하지 않았다.
  * - finalized: PortOne이 PAID라 웹훅과 같은 finalizePaid를 거쳤다.
  * - held: PortOne은 PAID지만 우리 결제인지 확인할 수 없어 멈췄다. 확정도 환불도 하지 않았다.
+ * - reversed: 조회하는 사이 정상 결제로 확정된 청구가 결제사에서 취소돼 있어 되돌림으로 기록했다.
+ * - already_processed: 조회하는 사이 다른 경로가 닫았거나 환불했거나 환불하고 있다.
  * - failed: 결제사에서 전액 취소됐거나, 주문에 필요 없어진 오래된 청구이고 PortOne에 돈이 없어 FAILED로 닫았다.
  * - left_pending: PAID가 아니어서 그대로 두었다(손님이 같은 결제를 다시 시도할 수 있다).
  * - lookup_failed: PortOne 조회 실패·시간 초과. 상태를 바꾸지 않았다.
- * - finalize_failed: 확정·환불 경로가 오류로 끝났다(검증 불일치·환불 진행 중 등).
+ * - finalize_failed: 확정·환불 경로가 오류로 끝났다(검증 불일치·환불 진행 중 등). 결제사 취소 처리의 오류도 여기에 든다.
  */
 export type PendingChargeCheckResult =
   | 'skipped'
   | 'finalized'
   | 'held'
+  | 'reversed'
+  | 'already_processed'
   | 'failed'
   | 'left_pending'
   | 'lookup_failed'
@@ -158,9 +166,6 @@ type ChargeRefundHandOverStage =
   | 'charge_in_use'
   | 'ownership_marker'
   | 'auto_retry_stopped';
-
-/** 정상 결제된 재배송비가 결제사 쪽에서 취소됐을 때 운영 기록에 싣는 값. */
-type ChargeReversal = { storeId: string; orderId: string; orderStatus: string | null };
 
 type ChargeRefundPayload = {
   chargeId: string;
@@ -333,7 +338,7 @@ export class OrderChargePaymentService {
         : this.markFailed(chargeId, paymentId);
     }
 
-    const paymentData = await this.readProviderPayment(chargeId, paymentId);
+    const { paymentData } = await this.readProviderPayment(chargeId, paymentId);
     if (paymentData.status === 'CANCELLED') return { ok: true, reason: PROVIDER_CANCELLED_REASON };
     return this.finalizePaid(chargeId, paymentId, paymentData);
   }
@@ -341,11 +346,19 @@ export class OrderChargePaymentService {
   /**
    * 재배송비를 PortOne에서 읽는 공용 함수. 전액 취소를 읽으면 취소 웹훅과 같은 처리를 끝낸 뒤 돌려준다. 읽고도
    * 남기지 않으면 취소 전에 읽은 PAID 응답이 늦게 와 취소된 결제를 확정한다. 새 조회도 이 함수를 쓴다.
+   * 조회는 됐는데 처리가 실패하면 ProviderCancellationNotSettledError를 던진다. `closed`는 취소를 처리한 결과다.
    */
-  private async readProviderPayment(chargeId: string, paymentId: string): Promise<PaymentData> {
+  private async readProviderPayment(
+    chargeId: string,
+    paymentId: string,
+  ): Promise<{ paymentData: PaymentData; closed?: Record<string, unknown> }> {
     const paymentData = await this.portone.getPayment(paymentId);
-    if (paymentData?.status === 'CANCELLED') await this.closeProviderCancelled(chargeId, paymentId);
-    return paymentData;
+    if (paymentData?.status !== 'CANCELLED') return { paymentData };
+    try {
+      return { paymentData, closed: await this.closeProviderCancelled(chargeId, paymentId) };
+    } catch (error) {
+      throw new ProviderCancellationNotSettledError(error);
+    }
   }
 
   /**
@@ -401,9 +414,10 @@ export class OrderChargePaymentService {
     );
     if (claim.result) return { status: claim.status, result: claim.result };
 
+    const latestStatus = async () => String((await chargeRef.get()).data()?.['status'] ?? 'PENDING');
     let paymentData: PaymentData;
     try {
-      paymentData = await this.readProviderPayment(chargeId, paymentId);
+      ({ paymentData } = await this.readProviderPayment(chargeId, paymentId));
     } catch (error) {
       // 결제창이 아직 진행 중이면 PortOne에 결제가 없을 수 있다. 일시 오류·시간 초과도 청구를 바꾸지 않는다.
       // 운영 확인 기록(PAYMENT_LOOKUP_FAILED)은 매분 scheduler의 조회만 남긴다.
@@ -419,9 +433,11 @@ export class OrderChargePaymentService {
           ? `status=${error.status} type=${error.type}`
           : `networkError=${error instanceof Error ? error.message.replace(/[\r\n\t]/g, ' ').slice(0, 200) : 'unknown'}`;
       this.logger.warn(`[OrderChargePaymentCheck] 손님 재배송비 결제 확인 조회 보류 chargeId=${chargeId} ${label}`);
+      if (error instanceof ProviderCancellationNotSettledError) {
+        return { status: await latestStatus(), result: 'not_paid' };
+      }
       return { status: 'PENDING', result: 'lookup_failed' };
     }
-    const latestStatus = async () => String((await chargeRef.get()).data()?.['status'] ?? 'PENDING');
     if (paymentData.status === 'CANCELLED') {
       return { status: await latestStatus(), result: 'not_paid' };
     }
@@ -482,7 +498,7 @@ export class OrderChargePaymentService {
 
     let paymentData: PaymentData;
     try {
-      paymentData = await this.readProviderPayment(chargeId, paymentId);
+      ({ paymentData } = await this.readProviderPayment(chargeId, paymentId));
     } catch (error) {
       if (
         error instanceof PortoneError &&
@@ -599,8 +615,9 @@ export class OrderChargePaymentService {
     if (!claim) return 'skipped';
 
     let paymentData: PaymentData;
+    let closed: Record<string, unknown> | undefined;
     try {
-      paymentData = await this.readProviderPayment(chargeId, paymentId);
+      ({ paymentData, closed } = await this.readProviderPayment(chargeId, paymentId));
     } catch (error) {
       if (
         error instanceof PortoneError &&
@@ -610,13 +627,21 @@ export class OrderChargePaymentService {
         // 결제창을 연 적이 없는 청구다. 돈이 없으므로 PAID가 아닌 경우와 같게 다룬다.
         return this.settleUnpaidPendingCharge(chargeId, paymentId, 'NOT_FOUND');
       }
+      if (error instanceof ProviderCancellationNotSettledError) {
+        // 청구가 아직 PENDING이면 다음 간격에 다시 본다.
+        this.logPendingChargeError('결제사 취소 처리 보류', chargeId, error);
+        return 'finalize_failed';
+      }
       this.logPendingChargeError('결제 조회 보류', chargeId, error);
       await this.recordChargeLookupFailure(chargeId, claim.charge, error);
       return 'lookup_failed';
     }
 
-    // 결제사에서 취소된 청구는 조회할 때 이미 닫았다.
-    if (paymentData.status === 'CANCELLED') return 'failed';
+    // 결제사에서 취소된 청구는 조회할 때 이미 처리했다.
+    if (closed) {
+      if (closed['status'] === 'FAILED') return 'failed';
+      return closed['reason'] === CHARGE_REVERSED_REASON ? 'reversed' : 'already_processed';
+    }
     if (paymentData.status !== 'PAID') {
       return this.settleUnpaidPendingCharge(chargeId, paymentId, paymentData.status);
     }
@@ -926,15 +951,15 @@ export class OrderChargePaymentService {
   /**
    * 결제사가 전액 취소한 결제를 끝낸다. 취소 사실, 멈춤 해제와 그 운영 기록 닫기, FAILED로 닫기를 한 트랜잭션에
    * 남긴다. 이미 PAID로 기록된 청구는 상태를 바꾸지 않고 취소 사실만 남긴다. 우리가 환불하는 청구가 아니면
-   * 결제사 쪽 되돌림이므로 운영에 알린다.
+   * 결제사 쪽 되돌림이므로 같은 트랜잭션에서 운영 기록도 만든다.
    */
   private async closeProviderCancelled(
     chargeId: string,
     paymentId: string,
   ): Promise<Record<string, unknown>> {
     const now = this.firestore.Timestamp.now();
-    const { reversed, ...response } = await this.firestore.runTransaction<
-      Record<string, unknown> & { reversed?: ChargeReversal }
+    const { opened, ...response } = await this.firestore.runTransaction<
+      Record<string, unknown> & { opened?: OperationIssueRecord | null }
     >(async (tx) => {
       const chargeRef = this.firestore.doc(`orderCharges/${chargeId}`);
       const snap = await tx.get(chargeRef);
@@ -947,16 +972,12 @@ export class OrderChargePaymentService {
         return { ok: true, reason: 'already_processed' };
       }
       // 환불 표시가 있거나 취소(진행 중) 주문의 재배송비면 우리가 돌려주는 돈이다.
-      let reversed: ChargeReversal | undefined;
+      let reversal: CreateOperationIssueInput | undefined;
       if (charge['status'] === 'PAID' && charge['refundClaim'] == null) {
         const orderSnap = await tx.get(this.firestore.doc(`orders/${charge['orderId']}`));
         const order = orderSnap.exists ? (orderSnap.data() as Record<string, any>) : null;
         if (!isOrderCancelledOrCancelling(order)) {
-          reversed = {
-            storeId: String(charge['storeId'] ?? ''),
-            orderId: String(charge['orderId'] ?? ''),
-            orderStatus: typeof order?.['status'] === 'string' ? order['status'] : null,
-          };
+          reversal = chargeReversalIssue(chargeId, charge, order);
         }
       }
       const releaseHold = await preparePaymentHoldRelease(
@@ -967,47 +988,19 @@ export class OrderChargePaymentService {
         paymentId,
         now,
       );
+      const opened =
+        reversal && this.issueWriter
+          ? await recordReversalInTransaction(this.firestore, this.issueWriter, tx, reversal)
+          : null;
       markProviderCancelled(tx, chargeRef, charge, now);
       releaseHold();
-      if (charge['status'] !== 'PENDING') {
-        return { ok: true, reason: 'already_processed', reversed };
-      }
+      if (reversal) return { ok: true, reason: CHARGE_REVERSED_REASON, opened };
+      if (charge['status'] !== 'PENDING') return { ok: true, reason: 'already_processed' };
       tx.update(chargeRef, { status: 'FAILED', failedAt: now, updatedAt: now });
       return { ok: true, status: 'FAILED' };
     });
-    if (!reversed) return response;
-    await this.recordChargeReversal(chargeId, reversed);
-    return { ok: true, reason: 'provider_reversal_recorded' };
-  }
-
-  /**
-   * 정상 결제된 재배송비가 결제사 쪽에서 취소됐다. 본 결제의 되돌림과 같은 유형이라 그 주문의 정산도 보류된다.
-   * 전액 취소는 한 번뿐이라 청구마다 한 기록이고, 사람이 닫은 기록은 재전송이 다시 열지 않는다.
-   */
-  private async recordChargeReversal(chargeId: string, reversal: ChargeReversal): Promise<void> {
-    await this.issueWriter?.createOrMergeIssue(
-      {
-        storeId: reversal.storeId,
-        orderId: reversal.orderId,
-        paymentId: null,
-        chargeId,
-        type: 'PROVIDER_REVERSAL_DETECTED',
-        severity: 'critical',
-        title: '결제사 쪽 재배송비 취소 감지',
-        message:
-          '결제된 재배송비가 결제사 쪽에서 취소됐습니다. 재배송과 정산 지급 전에 PortOne 콘솔에서 확인하세요.',
-        idempotencyKey: `provider-reversal:charge:${chargeId}`,
-        latestSnapshot: {
-          orderStatus: reversal.orderStatus,
-          chargeStatus: 'PAID',
-          providerStatus: 'CANCELLED',
-          providerEvent: 'Transaction.Cancelled',
-          failureStage: 'provider_reversal',
-        },
-      },
-      undefined,
-      { keepClosed: true },
-    );
+    if (opened) void this.issueWriter?.alertIssue(opened);
+    return response;
   }
 
   private async markFailed(chargeId: string, paymentId: string, options: MarkFailedOptions = {}) {
@@ -1275,8 +1268,8 @@ export class OrderChargePaymentService {
 
   private async isCancelledAtProvider(charge: ChargeRefundPayload): Promise<boolean> {
     try {
-      const payment = await this.readProviderPayment(charge.chargeId, charge.portonePaymentId);
-      return payment?.status === 'CANCELLED';
+      const { closed } = await this.readProviderPayment(charge.chargeId, charge.portonePaymentId);
+      return closed !== undefined;
     } catch {
       return false;
     }
@@ -1334,10 +1327,8 @@ export class OrderChargePaymentService {
   ): Promise<'proceed' | 'already_handled' | 'held'> {
     let providerState: Record<string, any>;
     try {
-      providerState = (await this.readProviderPayment(
-        charge.chargeId,
-        charge.portonePaymentId,
-      )) as Record<string, any>;
+      const read = await this.readProviderPayment(charge.chargeId, charge.portonePaymentId);
+      providerState = read.paymentData as Record<string, any>;
     } catch (error) {
       await this.persistUncertainRefund(chargeRef, charge, token, providerKey, 'provider_readback');
       throw error;

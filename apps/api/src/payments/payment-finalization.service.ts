@@ -10,6 +10,7 @@ import {
 } from '../notifications/refund-notice-reasons';
 import {
   type CreateOperationIssueInput,
+  type OperationIssueRecord,
   OperationIssueWriterService,
 } from '../operations/operation-issue-writer.service';
 import { OpsAlertService } from '../ops-alerts/ops-alert.service';
@@ -58,13 +59,21 @@ import {
 } from './_lib/payment-context-hold';
 import {
   isProviderCancelled,
+  lastCancellationId,
   markProviderCancelled,
   PROVIDER_CANCELLED_REASON,
 } from './_lib/provider-cancellation';
+import {
+  isRefundOwnedLocally,
+  orderReversalIssue,
+  recordReversalInTransaction,
+} from './_lib/provider-reversal';
 import { customerOrderLabel } from '../notifications/customer-order-label';
 import { textField } from '../common/text-field';
 
 type PaymentData = Awaited<ReturnType<PortoneClient['getPayment']>>;
+/** 결제사 전액 취소를 처리한 결과. closeProviderCancelledOrder를 본다. */
+type ProviderCancelOutcome = 'closed' | 'reversed' | 'refund_owned' | 'order_missing';
 // 새 주문 알림에 상품 줄을 이만큼까지만 싣는다(나머지는 "외 N개").
 const NEW_ORDER_ALERT_MAX_ITEMS = 10;
 
@@ -473,18 +482,52 @@ export class PaymentFinalizationService {
   /**
    * 결제사가 전액 취소한 결제를 끝낸다. 취소 사실, 멈춤 해제와 그 운영 기록 닫기, 대기 주문의 취소를 한 트랜잭션에
    * 남겨, 취소 전에 읽은 PAID 응답이 어느 시점에 와도 확정하거나 환불하지 못하게 한다. 끝나지 않은 확정 환불이
-   * 있으면 취소 사실만 남기고 그 환불을 끝낼 시도가 닫는다. 이미 확정된 주문은 바꾸지 않고 false를 돌려준다.
+   * 있으면 취소 사실만 남기고 그 환불을 끝낼 시도가 닫는다.
+   *
+   * 이미 확정된 주문이면 상태를 바꾸지 않고 취소 사실과 되돌림 운영 기록을 함께 남긴다(`reversed`). 정산은 그 기록이
+   * 열려 있는 동안 보류된다. 우리 환불의 결과면 아무것도 남기지 않는다(`refund_owned`).
+   * @param cancellationId PortOne 취소 ID. 웹훅과 조회가 같은 취소를 같은 기록에 합친다.
    */
-  async closeProviderCancelledOrder(orderId: string, cancelReason: string): Promise<boolean> {
+  async closeProviderCancelledOrder(
+    orderId: string,
+    cancelReason: string,
+    cancellationId: string | undefined,
+  ): Promise<ProviderCancelOutcome> {
     const now = this.firestore.Timestamp.now();
-    return this.firestore.runTransaction(async (tx): Promise<boolean> => {
+    const { outcome, opened } = await this.firestore.runTransaction<{
+      outcome: ProviderCancelOutcome;
+      opened?: OperationIssueRecord | null;
+    }>(async (tx) => {
       const orderRef = this.firestore.doc(`orders/${orderId}`);
       const snap = await tx.get(orderRef);
       const order = snap.exists ? (snap.data() as Record<string, any>) : null;
-      if (!order) return false;
+      if (!order) return { outcome: 'order_missing' };
       const refunding = isFinalizationRefundUnfinished(order);
       if (order['status'] !== 'PENDING' && order['status'] !== 'CANCELLED' && !refunding) {
-        return false;
+        const paymentSnap = await tx.get(this.firestore.doc(`payments/${orderId}`));
+        const settlementSnap = await tx.get(this.firestore.doc(`settlements/${orderId}`));
+        const payment = paymentSnap.exists ? (paymentSnap.data() as Record<string, any>) : null;
+        if (isRefundOwnedLocally(order, payment)) return { outcome: 'refund_owned' };
+        const issue = orderReversalIssue({
+          orderId,
+          order,
+          payment,
+          settlement: settlementSnap.exists
+            ? (settlementSnap.data() as Record<string, any>)
+            : null,
+          event: 'Transaction.Cancelled',
+          cancellationId,
+          providerStatus: 'CANCELLED',
+          isDispute: false,
+        });
+        const opened = await recordReversalInTransaction(
+          this.firestore,
+          this.issueWriter,
+          tx,
+          issue,
+        );
+        markProviderCancelled(tx, orderRef, order, now);
+        return { outcome: 'reversed', opened };
       }
       const releaseHold = await preparePaymentHoldRelease(
         this.firestore,
@@ -499,15 +542,24 @@ export class PaymentFinalizationService {
       }
       markProviderCancelled(tx, orderRef, order, now);
       releaseHold();
-      return true;
+      return { outcome: 'closed' };
     });
+    if (outcome === 'reversed') {
+      this.logger.warn(`[PaymentsWebhook] 결제사 전액 취소 감지 orderId=${orderId}`);
+      if (opened) void this.issueWriter.alertIssue(opened);
+    }
+    return outcome;
   }
 
   /** 확정 환불이 PortOne을 읽는 공용 함수. 전액 취소를 읽으면 그 사실을 남긴 뒤 돌려준다. 새 조회도 이 함수를 쓴다. */
   private async readProviderPayment(orderId: string): Promise<PaymentData> {
     const payment = await this.portone.getPayment(orderId);
     if (payment?.status === 'CANCELLED') {
-      await this.closeProviderCancelledOrder(orderId, 'payment_failed');
+      await this.closeProviderCancelledOrder(
+        orderId,
+        'payment_failed',
+        lastCancellationId(payment),
+      );
     }
     return payment;
   }

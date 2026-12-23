@@ -563,7 +563,10 @@ node scripts/enable-dear-orchid-round-direct.mjs --dry-run --target-mode=legacy
 
 - [ ] `orders`·`orderCharges`의 `paymentContextHold.status = HELD`: §6.1의 `PAYMENT_CONTEXT_HELD` 순서대로 설정을 고치거나 PortOne 콘솔에서 취소한다
 - [ ] `paymentContextMismatch`가 있고 `status = PAID`인 `orderCharges`: 10분 작업이 환불을 끝내 `REFUNDED`가 될 때까지 기다린다
+- [ ] `status = PAID`이면서 `providerCancelledAt`이 있는 `orderCharges`: 이전 버전은 이 표시를 몰라 취소된 재배송비로 배송을 재개할 수 있다. 재배송을 기다리는 주문이면 관리자 주문 목록에서 환불해 끝낸다(본 결제도 환불되며, 청구는 요청 없이 `REFUNDED`가 된다). 이미 재배송을 출발했거나 끝난 주문의 청구는 이전 버전도 다시 쓰지 않으므로, PortOne 콘솔에서 취소를 확인했으면 남아 있어도 된다
 - [ ] `finalizationRefund.reason = payment_context_mismatch`이고 `finalizationRefund.status`가 `REFUNDED`가 아닌 `orders`: 위와 같다. 사람에게 넘어온 건(`autoRetryExhaustedAt`)은 §6.2에 따라 확인한다
+
+확정된 주문(`ACCEPTED` 이후)의 `providerCancelledAt`은 확인하지 않아도 된다. 이전 버전은 이 표시를 읽지 않고, 정산을 보류하는 `PROVIDER_REVERSAL_DETECTED` 기록은 이전 버전도 그대로 따른다.
 
 멈춘 재배송비가 있는 회차를 취소하면 그 주문의 취소가 `REFUND_FAILED`가 될 수 있다. 설정을 고친 뒤 회차 취소를 다시 실행한다. 다시 실행해야 같은 환불 키로 재배송비가 환불되고 취소가 끝난다.
 
@@ -589,7 +592,7 @@ node scripts/enable-dear-orchid-round-direct.mjs --dry-run --target-mode=legacy
 
 | 날짜 | 내용 |
 |---|---|
-| 2026-12-24 | §10 결제 확정 검증(#829)에 늦은 결제 확인과 멈춘 재배송비가 있는 회차 취소의 재실행 추가 |
+| 2026-12-24 | §10 결제 확정 검증(#829)에 늦은 결제 확인과 멈춘 재배송비가 있는 회차 취소의 재실행, 결제사에서 취소된 재배송비 확인 추가 |
 | 2026-12-23 | §10에 결제 확정 검증(#829) 배포·되돌리기 확인 목록 추가 |
 | 2026-12-22 | §7.2 비상 중단 담당을 사용자 본인으로 기록하고, §4.3 첫 회차 오픈 직후 실결제·환불 시험 절차(카카오페이가 나중에 붙으면 1건 더)를 더함(사용자 결정) |
 | 2026-11-13 | §6.4 고객 사유 종결: 두 번째 보류는 `REDELIVERY_FAILED` 운영 확인, 종결 뒤 되돌리기·강제 환불 없음(§8.3 관리자 수동), `PENDING` 재배송비 PortOne 확인·확인 못 하면 거절, 회차 취소 중 종결 불가, "정산 다시 맞추기" |
