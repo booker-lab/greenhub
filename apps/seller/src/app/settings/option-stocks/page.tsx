@@ -5,9 +5,11 @@ import { Input } from '@greenhub/ui/components/input';
 import { useSession } from 'next-auth/react';
 import { useEffect, useId, useState } from 'react';
 import { notify } from '@/components/AppToaster';
+import { CARD_BUTTON, ERROR_TEXT, FIELD_INPUT, HINT, SUB_BUTTON } from '@/components/form-parts';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { LoadingState } from '@/components/StateViews';
+import { WorkCard } from '@/components/WorkCard';
 import { apiJson } from '@/lib/api';
 import { LoadingButton } from '../../../components/Button';
 import { Field, FieldLabel } from '../../../components/Field';
@@ -27,14 +29,9 @@ import {
 
 const onlyDigits = (value: string) => value.replace(/[^0-9]/g, '');
 
-// ① 외형 유지(UI 교체 P4): Mantine Container size sm(최대 720px·좌우 md)·Paper(radius lg·shadow xs·p md)·
-// Stack·Group(gap xs·아래 맞춤)·Text(sm = 15px·줄 높이 1.45)·TextInput(라벨)과 같은 값.
-const TEXT = 'm-0 p-0 text-base';
-const TEXT_SM = 'm-0 p-0 text-sm';
-const PAPER = 'block rounded-card bg-card p-4';
-const ROW = 'flex flex-row flex-nowrap items-end justify-start gap-2.5';
+const ROW = 'flex items-end gap-2.5';
 
-/** Mantine TextInput(label)과 같은 흐름: 라벨 → 입력칸. */
+/** 라벨 → 입력칸. */
 function LabeledInput({
   label,
   style,
@@ -44,7 +41,7 @@ function LabeledInput({
   return (
     <Field style={style}>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Input id={id} className="h-11" {...props} />
+      <Input id={id} className={`${FIELD_INPUT} tabular-nums`} {...props} />
     </Field>
   );
 }
@@ -81,26 +78,16 @@ function StockRow({
   const [remainingText, ...otherCounts] = describeStockCounts(stock).split(' · ');
 
   return (
-    <div className={PAPER}>
-      <div className="flex flex-col items-stretch justify-start gap-2.5">
-        <div>
-          <p className={`${TEXT} font-bold`}>{stock.name}</p>
-          {/* 이 화면에서 먼저 읽혀야 하는 남은 개수만 검정 굵게 쓴다. 0개는 회색이다(design-direction §3.5). */}
-          <p className={TEXT_SM} style={{ color: 'var(--color-text-secondary)' }}>
-            <span
-              className="text-base font-bold tabular-nums"
-              style={{
-                color:
-                  stock.remainingQuantity === 0
-                    ? 'var(--color-text-secondary)'
-                    : 'var(--color-text)',
-              }}
-            >
-              {remainingText}
-            </span>
-            {otherCounts.length > 0 && ` · ${otherCounts.join(' · ')}`}
-          </p>
-        </div>
+    <WorkCard title={<span className="break-keep [overflow-wrap:anywhere]">{stock.name}</span>}>
+      <p className="m-0 mt-0.5 text-sm text-muted-foreground tabular-nums">
+        <span
+          className={`text-[22px] font-extrabold tracking-[-0.02em] ${stock.remainingQuantity === 0 ? '' : 'text-foreground'}`}
+        >
+          {remainingText}
+        </span>
+        {otherCounts.length > 0 && ` · ${otherCounts.join(' · ')}`}
+      </p>
+      <div className="mt-3 flex flex-col gap-3">
         <div className={ROW}>
           <LabeledInput
             label="새로 출력한 개수"
@@ -112,8 +99,9 @@ function StockRow({
           />
           <LoadingButton
             measured
-            variant="light-green"
-            className="h-11"
+            variant="light"
+            className={`${SUB_BUTTON} min-w-[88px]`}
+            buttonHeight={48}
             loading={busy === 'add'}
             onClick={() => submit('add')}
           >
@@ -132,7 +120,8 @@ function StockRow({
           <LoadingButton
             measured
             variant="secondary"
-            className="h-11"
+            className={`${SUB_BUTTON} min-w-[88px]`}
+            buttonHeight={48}
             loading={busy === 'remaining'}
             onClick={() => submit('remaining')}
           >
@@ -140,12 +129,12 @@ function StockRow({
           </LoadingButton>
         </div>
         {error && (
-          <p role="alert" className={TEXT_SM} style={{ color: 'var(--color-danger)' }}>
+          <p role="alert" className={ERROR_TEXT}>
             {error}
           </p>
         )}
       </div>
-    </div>
+    </WorkCard>
   );
 }
 
@@ -220,35 +209,40 @@ export default function OptionStocksSettingsPage() {
 
   return (
     <PageShell>
-      <PageHeader title="옵션 재고 (화분)" backHref="/settings" />
-      <div className="mx-auto max-w-[720px] px-3.5 py-4 break-keep [overflow-wrap:anywhere]">
+      <PageHeader title="옵션 재고 (화분)" backHref="/settings" containerSize="lg" />
+      <div className="mx-auto max-w-[1140px] px-3.5 pt-1 pb-6 break-keep [overflow-wrap:anywhere]">
         {!loaded ? (
           <LoadingState />
         ) : (
           <div className="flex flex-col items-stretch justify-start gap-3">
-            <p className={TEXT_SM} style={{ color: 'var(--color-text-secondary)' }}>
+            <p className={HINT}>
               직접 출력한 화분처럼 개수가 정해진 옵션을 관리해요. 상품 옵션 선택지에 연결하면 주문할
               때마다 줄고, 결제 전 취소·환불이면 다시 늘어요. 남은 개수가 모자라면 그 옵션으로는
               주문을 받지 않아요.
             </p>
             {loadError && (
-              <p role="alert" className={TEXT_SM} style={{ color: 'var(--color-danger)' }}>
+              <p role="alert" className={ERROR_TEXT}>
                 {loadError}
               </p>
             )}
 
-            {stocks.map((stock) => (
-              <StockRow key={stock.id} stock={stock} onSave={(body) => update(stock.id, body)} />
-            ))}
+            {stocks.length > 0 && (
+              <div className="grid items-start gap-3 lg:grid-cols-2 lg:gap-5">
+                {stocks.map((stock) => (
+                  <StockRow
+                    key={stock.id}
+                    stock={stock}
+                    onSave={(body) => update(stock.id, body)}
+                  />
+                ))}
+              </div>
+            )}
             {!loadError && stocks.length === 0 && (
-              <p className={TEXT_SM} style={{ color: 'var(--color-text-secondary)' }}>
-                아직 재고가 없어요. 아래에서 추가해 주세요.
-              </p>
+              <p className={HINT}>아직 재고가 없어요. 아래에서 추가해 주세요.</p>
             )}
 
-            <div className={PAPER}>
-              <div className="flex flex-col items-stretch justify-start gap-3">
-                <p className={`${TEXT} font-bold`}>재고 추가</p>
+            <WorkCard title="재고 추가">
+              <div className="mt-3 flex flex-col gap-4">
                 <LabeledInput
                   label="이름"
                   placeholder="예: 흰색 출력 화분"
@@ -270,21 +264,21 @@ export default function OptionStocksSettingsPage() {
                   }}
                 />
                 {createError && (
-                  <p role="alert" className={TEXT_SM} style={{ color: 'var(--color-danger)' }}>
+                  <p role="alert" className={ERROR_TEXT}>
                     {createError}
                   </p>
                 )}
                 <LoadingButton
                   measured
-                  size="md"
-                  className="h-11"
+                  className={CARD_BUTTON}
+                  buttonHeight={54}
                   loading={creating}
                   onClick={create}
                 >
                   추가
                 </LoadingButton>
               </div>
-            </div>
+            </WorkCard>
           </div>
         )}
       </div>

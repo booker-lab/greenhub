@@ -13,6 +13,9 @@ import { benchmarkSettingsLinks, operationSettingsFor } from '../settings-links'
 const ROW =
   'flex min-h-[52px] w-full cursor-pointer appearance-none items-center justify-between gap-3 border-0 border-solid border-(--color-border) bg-transparent px-[18px] py-3 text-start text-base text-foreground no-underline outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary [&:not(:first-child)]:border-t';
 
+/** 묶음 카드 배치. 휴대폰은 한 줄, PC는 두 줄로 흘려 놓는다. */
+export const SETTINGS_GRID = 'columns-1 gap-3 lg:columns-2 lg:gap-5 *:mb-3 *:break-inside-avoid';
+
 /** 이름 붙은 메뉴 묶음 카드. */
 function SectionCard({ label, children }: { label: string; children: ReactNode }) {
   return (

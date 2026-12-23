@@ -8,35 +8,29 @@ import { notFound } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useEffect, useId, useState } from 'react';
 import { notify } from '@/components/AppToaster';
+import { ERROR_TEXT, FIELD_INPUT, HINT, MAIN_BUTTON } from '@/components/form-parts';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { LoadingState } from '@/components/StateViews';
+import { WorkCard } from '@/components/WorkCard';
 import { apiJson } from '@/lib/api';
 import { isFeatureOn } from '@/lib/features';
 import { useTokenRef } from '@/lib/use-token-ref';
 import { LoadingButton } from '../../../components/Button';
 import { Field, FieldLabel } from '../../../components/Field';
 
-// ① 외형 유지(UI 교체 P4): Mantine Container size sm(최대 720px·좌우 md)·Paper(radius lg·p md; 그림자는 ② D2로 걷음)·
-// Stack(gap sm)·Text(sm = 15px·줄 높이 1.45)·TextInput·Textarea(autosize, 라벨)·Checkbox green(green-6)과 같은 값.
-const TEXT = 'm-0 p-0 text-base';
-const TEXT_SM = 'm-0 p-0 text-sm';
-const PAPER = 'block rounded-card bg-card p-4';
-const STACK = 'flex flex-col items-stretch justify-start gap-3';
-const GREEN = '#40c057';
-
-/** Mantine TextInput(label)과 같은 흐름: 라벨 → 입력칸. */
+/** 라벨 → 입력칸. */
 function LabeledInput({ label, ...props }: { label: string } & React.ComponentProps<typeof Input>) {
   const id = useId();
   return (
     <Field>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Input id={id} {...props} />
+      <Input id={id} className={FIELD_INPUT} {...props} />
     </Field>
   );
 }
 
-/** Mantine Textarea(label, autosize)와 같은 흐름: 라벨 → 입력칸. */
+/** 라벨 → 여러 줄 입력칸. */
 function LabeledTextarea({
   label,
   ...props
@@ -45,7 +39,7 @@ function LabeledTextarea({
   return (
     <Field>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Textarea id={id} {...props} />
+      <Textarea id={id} className="rounded-[14px] px-3.5 py-2.5 text-base" {...props} />
     </Field>
   );
 }
@@ -137,16 +131,15 @@ export default function StoreProfileSettingsPage() {
 
   return (
     <PageShell>
-      <PageHeader title="가게 소개·품질 보장" />
-      <div className="mx-auto max-w-[720px] px-3.5 py-4">
+      <PageHeader title="가게 소개·품질 보장" containerSize="lg" />
+      <div className="mx-auto max-w-[1140px] px-3.5 pt-1 pb-6">
         {!form ? (
           <LoadingState />
         ) : (
-          <div className={STACK}>
+          <div className="flex flex-col gap-3">
             {store && (
-              <div className={PAPER}>
-                <div className={STACK}>
-                  <p className={`${TEXT} font-bold`}>고객에게 보이는 가게 소개</p>
+              <WorkCard title="고객에게 보이는 가게 소개">
+                <div className="mt-3 flex flex-col gap-4">
                   <LabeledInput
                     label="한 줄 소개"
                     maxLength={60}
@@ -179,14 +172,14 @@ export default function StoreProfileSettingsPage() {
                     }
                   />
                 </div>
-              </div>
+              </WorkCard>
             )}
 
             {guarantee && (
-              <div className={PAPER}>
-                <div className={STACK}>
+              <WorkCard title="품질 보장">
+                <div className="mt-3 flex flex-col gap-4">
                   <Checkbox
-                    color={GREEN}
+                    color="var(--brand)"
                     label="품질 보장을 보여 줘요 (보장 대상 상품에만 표시)"
                     checked={form.guaranteeEnabled}
                     onCheckedChange={(guaranteeEnabled) => patch({ guaranteeEnabled })}
@@ -204,33 +197,34 @@ export default function StoreProfileSettingsPage() {
                     value={form.guaranteeTerms}
                     onChange={(event) => patch({ guaranteeTerms: event.currentTarget.value })}
                   />
-                  <p className={TEXT_SM} style={{ color: 'var(--color-text-secondary)' }}>
+                  <p className={HINT}>
                     실제로 지킬 수 있는 약속만 써 주세요. 고객 화면에 그대로 보여요. &quot;받은 날만
                     환불&quot;처럼 기한을 줄이는 문구는 쓰지 마세요.
                   </p>
                 </div>
-              </div>
+              </WorkCard>
             )}
 
             {demand && (
-              <div className={PAPER}>
+              <WorkCard>
                 <Checkbox
-                  color={GREEN}
+                  color="var(--brand)"
                   label="남은 수량과 이번 회차 주문 수를 고객에게 보여 줘요"
                   checked={form.showDemandSignals}
                   onCheckedChange={(showDemandSignals) => patch({ showDemandSignals })}
                 />
-              </div>
+              </WorkCard>
             )}
 
             {error && (
-              <p role="alert" className={TEXT_SM} style={{ color: 'var(--color-danger)' }}>
+              <p role="alert" className={ERROR_TEXT}>
                 {error}
               </p>
             )}
             <LoadingButton
               measured
-              size="md"
+              className={MAIN_BUTTON}
+              buttonHeight={54}
               loading={saving}
               onClick={async () => {
                 if (!storeId || !token) return;
