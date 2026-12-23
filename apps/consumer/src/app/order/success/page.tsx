@@ -14,6 +14,7 @@ import { isFeatureOn } from '@/lib/features';
 import { formatCancelReason } from '@/lib/order-cancel-reason';
 import { orderCardHeadline } from '@/lib/order-card-line';
 import { formatOrderDeliveryDate, formatOrderDeliveryNotice } from '@/lib/order-delivery-date';
+import { isPaymentOnHold, PAYMENT_ON_HOLD_NOTICE } from '@/lib/order-pending-payment';
 import { ORDER_STATUS_LABELS } from '@/lib/order-status';
 import { clearCheckoutDraft } from '@/lib/payment-checkout-draft';
 import { paymentFailureMessage } from '@/lib/payment-failure-message';
@@ -351,15 +352,17 @@ function OrderSuccessContent() {
   }, [redirectSearch, removeRoundItems]);
 
   useEffect(() => {
-    if (validOrder?.status !== 'CANCELLED') return;
+    if (validOrder?.status !== 'CANCELLED' || validOrder.paymentOnHold === true) return;
     // 결제 실패 화면 유지(payment-fail-stay): 다시 결제하기를 누를 수 있게 자동으로 홈에 보내지 않는다.
     if (isFeatureOn('payment-fail-stay')) return;
     const timer = setTimeout(() => router.replace('/'), 4000);
     return () => clearTimeout(timer);
-  }, [router, validOrder?.status]);
+  }, [router, validOrder?.status, validOrder?.paymentOnHold]);
 
+  // 손님은 결제했지만 서버가 확정을 멈췄다. 취소로 끝난 주문이어도 다시 결제하게 하지 않는다.
+  const onHold = !error && isPaymentOnHold(validOrder);
   const isPending = !error && validOrder?.status === 'PENDING';
-  const isCancelled = !error && validOrder?.status === 'CANCELLED';
+  const isCancelled = !error && !onHold && validOrder?.status === 'CANCELLED';
   const isReceived = !loading && !error && !!validOrder && isReceivedStatus(validOrder.status);
   const responseError =
     !loading &&
@@ -386,7 +389,7 @@ function OrderSuccessContent() {
     // Mantine Container(sm 720px·px md·py 60)·Stack(align center·gap xs 10px) 계산값
     <div className="mx-auto max-w-[720px] px-4 py-[60px]">
       <div className="flex flex-col items-center justify-start gap-2.5">
-        {!!orderId && !errorMessage && (loading || isPending) && (
+        {!!orderId && !errorMessage && (loading || isPending || onHold) && (
           <>
             <StatusMark tone="waiting" icon="waiting" />
             <h1 className="m-0 leading-[1.3]" style={resultTitleStyle}>
@@ -396,9 +399,11 @@ function OrderSuccessContent() {
               className="m-0 text-center leading-[1.55] break-keep"
               style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)' }}
             >
-              {isPending && pollingExpired
-                ? '결제 확인이 늦어지고 있어요. 잠시 후 다시 확인해 주세요.'
-                : '잠시만 기다려 주세요. 결제가 확인되면 화면이 자동으로 바뀌어요.'}
+              {onHold
+                ? PAYMENT_ON_HOLD_NOTICE
+                : isPending && pollingExpired
+                  ? '결제 확인이 늦어지고 있어요. 잠시 후 다시 확인해 주세요.'
+                  : '잠시만 기다려 주세요. 결제가 확인되면 화면이 자동으로 바뀌어요.'}
             </p>
             {isPending && pollingExpired && (
               <Button size="lg" className="mt-4 w-full" onClick={() => void refetch()}>

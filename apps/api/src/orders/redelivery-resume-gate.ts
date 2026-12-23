@@ -1,5 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import type { RedeliveryPaymentActionability, RedeliveryPaymentState } from '@greenhub/shared';
+import { isPaymentHeld } from '../payments/_lib/payment-context-hold';
 import { throwDriverOrderStateConflict } from './driver-order-error';
 import { isOrderCancellationInProgress } from './order-cancellation-state';
 
@@ -122,7 +123,9 @@ export function resolveRedeliveryPaymentActionability(input: {
   const cancelling = isOrderCancellationInProgress(order);
   const holdAt = currentHoldAt(order);
   const chargeId = typeof order['redeliveryChargeId'] === 'string' ? order['redeliveryChargeId'] : null;
-  const base = { holdAt, chargeId, required: true };
+  // 손님은 결제했지만 우리 결제인지 확인이 멈췄다. 다시 결제하게 하지 않는다. 멈춘 이유는 알리지 않는다.
+  const onHold = Boolean(chargeId && charge && isPaymentHeld(charge));
+  const base = { holdAt, chargeId, required: true, ...(onHold ? { onHold } : {}) };
 
   if (!isCurrentRedeliveryPaymentRequired(order)) {
     return {
@@ -168,7 +171,7 @@ export function resolveRedeliveryPaymentActionability(input: {
   return {
     ...base,
     status,
-    canPay: status === 'PENDING' && !cancelling,
+    canPay: status === 'PENDING' && !cancelling && !onHold,
     paid: status === 'PAID',
     requiresRecovery: status === 'FAILED' || status === 'REFUNDED' || status === 'MISMATCHED',
   };

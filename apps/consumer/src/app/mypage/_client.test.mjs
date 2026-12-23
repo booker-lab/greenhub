@@ -249,7 +249,7 @@ test('결제 확인 중 주문 카드는 공용 판단 함수로 자동 취소 �
     source,
     /import \{ orderListPendingPaymentNotice \} from '@\/lib\/order-pending-payment'/,
   );
-  assert.match(source, /const pendingNotice = orderListPendingPaymentNotice\(order\.status\)/);
+  assert.match(source, /const pendingNotice = orderListPendingPaymentNotice\(order\.status, order\.paymentOnHold\)/);
   const start = source.indexOf('data-testid="order-card-pending-notice"');
   assert.ok(start > 0);
   const notice = source.slice(source.lastIndexOf('{pendingNotice && (', start), source.indexOf(')}', start));
