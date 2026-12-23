@@ -188,3 +188,105 @@ test('오른쪽 위 날짜에는 "주문" 라벨을 붙이고, 읽을 수 없으
     assert.equal(orderCardOrderedLabel(value), null, String(value));
   }
 });
+
+// 재배송: 원래 도착일은 2026-11-10, 오늘은 2026-11-12(한국 시간)로 고정한다.
+const NOW = new Date('2026-11-12T03:00:00.000Z');
+const hold = (extra = {}) => ({
+  heldAt: '2026-11-10T00:00:00.000Z',
+  reasonCode: 'ACCESS_UNAVAILABLE',
+  reasonMessage: '공동현관 비밀번호를 몰라요',
+  customerResponsible: true,
+  redeliveryFee: 5000,
+  nextContactAt: null,
+  nextDeliveryAt: null,
+  resolvedAt: '2026-11-11T00:00:00.000Z',
+  ...extra,
+});
+const heldHeadline = (status, deliveryHold, extra = {}) =>
+  orderCardHeadline(roundOrder(status, { deliveryHold, ...extra }), NOW);
+
+test('보류가 없던 주문은 도착일이 지나도 지금 표기 그대로다', () => {
+  for (const deliveryHold of [null, undefined]) {
+    assert.equal(heldHeadline('PREPARING', deliveryHold), '11월 10일(화) 도착 예정');
+    assert.equal(heldHeadline('DELIVERING', deliveryHold), '11월 10일(화) 도착 예정');
+    assert.equal(heldHeadline('DELIVERED', deliveryHold), '11월 10일(화) 도착');
+  }
+});
+
+test('보류 뒤 준비·배송 중인 주문은 정해진 재배송 날짜로 "도착 예정"을 쓴다', () => {
+  // 재배송비를 결제했지만 아직 출발 전(PREPARING)이면 보류의 resolvedAt이 비어 있다.
+  const next = { nextDeliveryAt: '2026-11-16T15:00:00.000Z' };
+  assert.equal(
+    heldHeadline('PREPARING', hold({ ...next, resolvedAt: null })),
+    '11월 17일(화) 도착 예정',
+  );
+  assert.equal(heldHeadline('PREPARING', hold(next)), '11월 17일(화) 도착 예정');
+  assert.equal(heldHeadline('DELIVERING', hold(next)), '11월 17일(화) 도착 예정');
+});
+
+test('재배송 날짜가 없거나 지났거나 읽을 수 없으면 도착일 줄을 숨긴다', () => {
+  const values = [
+    null,
+    undefined,
+    '',
+    '2026-11-11T14:59:59.000Z',
+    '2026-02-30',
+    'not-a-date',
+    20261117,
+    {},
+  ];
+  for (const status of ['PREPARING', 'DELIVERING']) {
+    for (const nextDeliveryAt of values) {
+      assert.equal(
+        heldHeadline(status, hold({ nextDeliveryAt })),
+        null,
+        `${status} / ${String(nextDeliveryAt)}`,
+      );
+    }
+    // 보류가 있었다는 것만 알고 내용을 읽을 수 없는 경우
+    for (const broken of [{}, [], 'held', true]) {
+      assert.equal(heldHeadline(status, broken), null, `${status} / ${JSON.stringify(broken)}`);
+    }
+  }
+});
+
+test('보류가 두 번이면 마지막 보류의 재배송 날짜만 쓴다', () => {
+  // 서버는 두 번째 보류를 기록할 때 deliveryHold를 통째로 바꾼다.
+  const first = hold({ nextDeliveryAt: '2026-11-16T15:00:00.000Z' });
+  const second = hold({ heldAt: '2026-11-17T00:00:00.000Z', nextDeliveryAt: null });
+  assert.equal(heldHeadline('DELIVERING', first), '11월 17일(화) 도착 예정');
+  assert.equal(heldHeadline('DELIVERING', second), null);
+  assert.equal(
+    heldHeadline('DELIVERING', { ...second, nextDeliveryAt: '2026-11-23T15:00:00.000Z' }),
+    '11월 24일(화) 도착 예정',
+  );
+});
+
+test('재배송으로 도착한 주문은 원래 날짜를 "도착"으로 쓰지 않는다', () => {
+  for (const status of ARRIVED) {
+    assert.equal(
+      heldHeadline(status, hold({ nextDeliveryAt: '2026-11-11T00:00:00.000Z' })),
+      '11월 11일(수) 도착',
+    );
+    assert.equal(heldHeadline(status, hold()), null);
+    // 예정보다 일찍 도착했다면 아직 오지 않은 날짜를 "도착"으로 쓰지 않는다.
+    assert.equal(heldHeadline(status, hold({ nextDeliveryAt: '2026-11-16T15:00:00.000Z' })), null);
+  }
+});
+
+test('보류 중·취소·배송 종결 주문은 재배송 날짜가 있어도 줄을 숨긴다', () => {
+  for (const status of HIDDEN) {
+    assert.equal(
+      heldHeadline(status, hold({ nextDeliveryAt: '2026-11-16T15:00:00.000Z' })),
+      null,
+      status,
+    );
+  }
+});
+
+test('보류가 있던 택배·거점·공동구매·도착일 없는 주문은 지금처럼 수령 방식을 쓴다', () => {
+  assert.equal(heldHeadline('PREPARING', hold(), { deliveryMethod: 'hub' }), '거점 픽업');
+  assert.equal(heldHeadline('PREPARING', hold(), { deliveryMethod: 'parcel' }), '택배');
+  assert.equal(heldHeadline('PREPARING', hold(), { saleType: 'group' }), '[공동구매] 직배송');
+  assert.equal(heldHeadline('PREPARING', hold(), { requestedDeliveryDate: null }), '직배송');
+});
