@@ -28,7 +28,11 @@ import {
   CLOSED_UNDELIVERED_TITLE,
   customerFaultClosureWarning,
 } from '@/lib/order-closure-notice';
-import { deliveryHoldNotice, REDELIVERY_UNPAID_NOTICE } from '@/lib/order-delivery-hold-notice';
+import {
+  deliveryHoldNotice,
+  nextDeliveryLabel,
+  REDELIVERY_UNPAID_NOTICE,
+} from '@/lib/order-delivery-hold-notice';
 import { orderCardHeadline, orderCardMethodLine } from '@/lib/order-card-line';
 import {
   formatOrderDeliveryDate,
@@ -1381,7 +1385,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
             )}
             {detail.deliveryHold.nextDeliveryAt && (
               <p className="m-0 text-sm">
-                다음 배송: {formatDateTime(detail.deliveryHold.nextDeliveryAt)}
+                {nextDeliveryLabel(detail.redeliveryPayment)}:{' '}
+                {formatDateTime(detail.deliveryHold.nextDeliveryAt)}
               </p>
             )}
             {closureWarning && (
