@@ -5,6 +5,7 @@ import { OperationIssueWriterService } from '../operations/operation-issue-write
 import { RetentionService } from '../retention/retention.service';
 import { createPortoneRefundIdempotencyKey, PortoneClient } from './portone.client';
 import { textField } from '../common/text-field';
+import { finalizationRefundProviderKey, readFinalizationRefund } from './_lib/refund-ownership';
 
 const REFUND_CLAIM_MS = 5 * 60 * 1000;
 const REFUND_OWNER = 'payment-refund';
@@ -24,7 +25,11 @@ type RefundClaimOutcome =
   | { outcome: 'claimed_fresh'; token: string; providerKey: string; payload: RefundPayload }
   | { outcome: 'claimed_retry'; token: string; providerKey: string; payload: RefundPayload }
   | { outcome: 'already_handled' }
+  | { outcome: 'claim_in_flight' }
   | { outcome: 'doc_missing' };
+
+/** claim_in_flight: 다른 시도가 이 결제의 환불을 처리 중이라 이 호출은 환불을 끝내지 않았다. */
+export type PaymentRefundRunResult = 'handled' | 'claim_in_flight';
 
 @Injectable()
 export class PaymentRefundService {
@@ -44,13 +49,13 @@ export class PaymentRefundService {
     orderId: string,
     reason: string,
     options: { verifyProviderFirst?: boolean } = {},
-  ): Promise<void> {
+  ): Promise<PaymentRefundRunResult> {
     const paymentSnap = await this.firestore
       .collection('payments')
       .where('orderId', '==', orderId)
       .limit(1)
       .get();
-    if (paymentSnap.empty) return;
+    if (paymentSnap.empty) return 'handled';
 
     const paymentRef = paymentSnap.docs[0].ref;
     const token = randomUUID();
@@ -71,16 +76,23 @@ export class PaymentRefundService {
         const marker = this.readRefundMarker(payment);
         const now = this.firestore.Timestamp.now();
         if (!marker) {
+          const orderSnap = await tx.get(this.firestore.doc(`orders/${orderId}`));
+          const order = orderSnap.exists ? (orderSnap.data() as Record<string, any>) : null;
+          // 확정 환불이 먼저 시작된 결제다. 이미 PortOne에 닿았을 수 있으므로 그 키를 이어 쓰고,
+          // 불명확한 환불의 재시도처럼 PortOne 상태를 먼저 확인한다.
+          const startedByFinalization = readFinalizationRefund(order) !== null;
           // Fresh refund operation: fix the stable provider idempotency
           // identity now. It is persisted with the claim and reused by every
           // UNKNOWN-recovery retry POST of this same operation, while the
           // local ownership token may be reissued on takeover.
-          const providerKey = createPortoneRefundIdempotencyKey('payment-refund');
+          const providerKey =
+            finalizationRefundProviderKey(order) ??
+            createPortoneRefundIdempotencyKey('payment-refund');
           tx.update(paymentRef, {
             refundClaim: {
               token,
               owner: REFUND_OWNER,
-              status: 'CLAIMED' satisfies RefundClaimStatus,
+              status: (startedByFinalization ? 'UNKNOWN' : 'CLAIMED') satisfies RefundClaimStatus,
               providerKey,
               expiresAt: Date.now() + REFUND_CLAIM_MS,
               updatedAt: now,
@@ -90,7 +102,7 @@ export class PaymentRefundService {
           // Immutable payload for the external side effect. A fresh copy, never
           // the live snapshot object, so a later retry cannot mutate it.
           return {
-            outcome: 'claimed_fresh',
+            outcome: startedByFinalization ? 'claimed_retry' : 'claimed_fresh',
             token,
             providerKey,
             payload: {
@@ -103,9 +115,9 @@ export class PaymentRefundService {
             },
           };
         }
-        if (marker.owner !== REFUND_OWNER) return { outcome: 'already_handled' };
+        if (marker.owner !== REFUND_OWNER) return { outcome: 'claim_in_flight' };
         if (marker.status === 'CLAIMED' && marker.expiresAt > Date.now()) {
-          return { outcome: 'already_handled' };
+          return { outcome: 'claim_in_flight' };
         }
         // Expired CLAIMED or any UNKNOWN: a prior attempt may already have
         // reached the provider. Take over as uncertain so a getPayment
@@ -141,8 +153,9 @@ export class PaymentRefundService {
         };
       },
     );
+    if (claimResult.outcome === 'claim_in_flight') return 'claim_in_flight';
     if (claimResult.outcome === 'already_handled' || claimResult.outcome === 'doc_missing') {
-      return;
+      return 'handled';
     }
 
     const payment = claimResult.payload;
@@ -157,7 +170,7 @@ export class PaymentRefundService {
         claimToken,
         providerKey,
       );
-      if (reconciled !== 'proceed') return;
+      if (reconciled !== 'proceed') return reconciled;
     }
 
     try {
@@ -191,6 +204,7 @@ export class PaymentRefundService {
       );
       throw error;
     }
+    return 'handled';
   }
 
   /**
@@ -206,7 +220,7 @@ export class PaymentRefundService {
     reason: string,
     token: string,
     providerKey: string,
-  ): Promise<'proceed' | 'already_handled'> {
+  ): Promise<'proceed' | PaymentRefundRunResult> {
     let providerState: Record<string, any>;
     try {
       providerState = (await this.portone.getPayment(payment.portonePaymentId)) as Record<
@@ -227,7 +241,7 @@ export class PaymentRefundService {
     if (providerState?.['status'] === 'CANCELLED') {
       // Provider already terminal: converge locally, never re-POST.
       await this.completeRefund(paymentRef, orderId, payment, reason, token);
-      return 'already_handled';
+      return 'handled';
     }
     const providerTotal = (providerState?.['amount'] as { total?: unknown } | undefined)?.[
       'total'
@@ -256,7 +270,7 @@ export class PaymentRefundService {
       const marker = this.readRefundMarker(snap.data() as Record<string, any>);
       return marker?.token === token && marker?.owner === REFUND_OWNER;
     });
-    if (!stillOwner) return 'already_handled';
+    if (!stillOwner) return 'claim_in_flight';
     return 'proceed';
   }
 
