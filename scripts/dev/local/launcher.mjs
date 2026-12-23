@@ -7,7 +7,7 @@ import { randomUUID as nativeRandomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { createConnection, createServer } from 'node:net';
-import { dirname, posix as posixPath, resolve, win32 as windowsPath } from 'node:path';
+import { dirname, join, posix as posixPath, resolve, win32 as windowsPath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   acquireRuntimeLease as defaultAcquireRuntimeLease,
@@ -98,6 +98,18 @@ export const LOCAL_BROWSER_URLS = Object.freeze([
   `http://localhost:${LOCAL_RUNTIME_CONTRACT.ports.sellerAdmin}/login`,
   `http://localhost:${LOCAL_RUNTIME_CONTRACT.ports.driver}/login`,
 ]);
+
+/** `--apps`로 고를 수 있는 앱. 에뮬레이터와 API는 항상 띄운다. */
+const LOCAL_APPS = Object.freeze({
+  consumer: Object.freeze({ child: 'consumer', target: 'consumer-login', label: 'Consumer' }),
+  seller: Object.freeze({ child: 'seller-admin', target: 'seller-login', label: 'Seller/Admin' }),
+  driver: Object.freeze({ child: 'driver', target: 'driver-login', label: 'Driver' }),
+});
+
+export const LOCAL_APP_NAMES = Object.freeze(Object.keys(LOCAL_APPS));
+
+/** API와 Next 개발 서버를 127.0.0.1에만 열게 하는 사전 로드 파일. */
+export const LOOPBACK_LISTEN_PRELOAD = join(MODULE_DIRECTORY, 'loopback-listen.cjs');
 
 const LOCAL_CORS_ORIGINS = [
   `http://localhost:${LOCAL_RUNTIME_CONTRACT.ports.consumer}`,
@@ -635,6 +647,23 @@ export function projectJavaRuntime(environment, javaRuntime, platform = process.
   return projected;
 }
 
+/** 고른 앱을 검사해 정해진 순서로 돌려준다. 모르는 이름이나 빈 목록은 거절한다. */
+function selectApps(names = LOCAL_APP_NAMES) {
+  const unknown = names.filter((name) => !LOCAL_APP_NAMES.includes(name));
+  if (names.length === 0 || unknown.length > 0) {
+    throw new LocalRuntimeConfigurationError(
+      `${unknown.length > 0 ? `모르는 앱입니다: ${unknown.join(', ')}.` : '띄울 앱이 비어 있습니다.'} --apps에는 ${LOCAL_APP_NAMES.join(', ')}만 쉼표로 적을 수 있습니다.`,
+    );
+  }
+  return LOCAL_APP_NAMES.filter((name) => names.includes(name));
+}
+
+/** 이미 있는 NODE_OPTIONS 뒤에 루프백 사전 로드를 붙인다. */
+export function loopbackNodeOptions(existing, preload = LOOPBACK_LISTEN_PRELOAD) {
+  // NODE_OPTIONS의 큰따옴표 안에서는 역슬래시가 이스케이프라 Windows 경로도 /로 적는다.
+  return [existing?.trim(), `--require="${preload.replaceAll('\\', '/')}"`].filter(Boolean).join(' ');
+}
+
 function isProductionMarker(key, environment) {
   return readEnvironmentValue(environment, key).toLowerCase() === PRODUCTION_MARKERS[key];
 }
@@ -723,7 +752,9 @@ export function buildChildSpecs({
   javaRuntime,
   javaRuntimeResolver = resolveJavaRuntime,
   fileExists = existsSync,
+  apps,
 } = {}) {
+  const selectedChildren = selectApps(apps).map((name) => LOCAL_APPS[name].child);
   const resolvedPnpmCommand = pnpmCommand ?? executableName('pnpm', platform);
   const configuredFirebaseCommand = readEnvironmentValue(
     baseEnvironment,
@@ -744,8 +775,14 @@ export function buildChildSpecs({
         : executableName('firebase', platform)));
   const selectedJavaRuntime = javaRuntime ?? javaRuntimeResolver({ baseEnvironment, platform });
 
+  // API와 Next 개발 서버는 주소를 정하지 않으면 모든 네트워크 주소로 열린다.
+  const serverEnvironment = (overrides) => ({
+    ...buildRuntimeEnvironment(baseEnvironment, overrides),
+    NODE_OPTIONS: loopbackNodeOptions(readEnvironmentValue(baseEnvironment, 'NODE_OPTIONS')),
+  });
+
   const appEnvironment = (port, nextAuthUrl) =>
-    buildRuntimeEnvironment(baseEnvironment, {
+    serverEnvironment({
       PORT: String(port),
       NEXT_PUBLIC_API_URL: `http://localhost:${LOCAL_RUNTIME_CONTRACT.ports.api}`,
       NEXTAUTH_URL: nextAuthUrl,
@@ -753,7 +790,7 @@ export function buildChildSpecs({
       HOSTNAME: '127.0.0.1',
     });
 
-  const apiEnvironment = buildRuntimeEnvironment(baseEnvironment, {
+  const apiEnvironment = serverEnvironment({
     PORT: String(LOCAL_RUNTIME_CONTRACT.ports.api),
     HOSTNAME: '127.0.0.1',
   });
@@ -829,7 +866,10 @@ export function buildChildSpecs({
         `http://localhost:${LOCAL_RUNTIME_CONTRACT.ports.driver}`,
       ),
     },
-  ];
+  ].filter(
+    ({ name }) =>
+      name === 'firebase-emulator-suite' || name === 'api' || selectedChildren.includes(name),
+  );
 }
 
 export function isPortAvailable(
@@ -878,7 +918,19 @@ export function probePortListening(port, { host = '127.0.0.1', timeoutMs = 1000 
   });
 }
 
-export async function preflightPorts(ports = FIXED_PORTS, { probe = isPortAvailable } = {}) {
+/**
+ * 포트를 열 수 있고, `localhost`로 응답하는 다른 프로그램도 없는지 확인한다.
+ * Windows에서는 다른 프로그램이 0.0.0.0·::로 쓰는 포트도 127.0.0.1로 열려, 그대로 띄우면
+ * `localhost`(::1) 요청이 그 프로그램으로 갈 수 있다.
+ */
+export async function isLoopbackPortFree(port) {
+  const answered = await Promise.all(
+    ['127.0.0.1', '::1'].map((host) => probePortListening(port, { host })),
+  );
+  return !answered.includes(true) && isPortAvailable(port);
+}
+
+export async function preflightPorts(ports = FIXED_PORTS, { probe = isLoopbackPortFree } = {}) {
   const results = await Promise.all(
     ports.map(async (port) => ({ port, available: await probe(port) })),
   );
@@ -1126,7 +1178,12 @@ export function createLocalRuntime({
   firebaseCommand,
   javaRuntime,
   javaRuntimeResolver = resolveJavaRuntime,
+  apps,
 } = {}) {
+  const selectedApps = selectApps(apps);
+  const skippedTargets = LOCAL_APP_NAMES.filter((name) => !selectedApps.includes(name)).map(
+    (name) => LOCAL_APPS[name].target,
+  );
   const children = new Map();
   let cleanupPromise;
   let lifecycleResult;
@@ -1167,6 +1224,7 @@ export function createLocalRuntime({
       firebaseCommand,
       javaRuntime,
       javaRuntimeResolver,
+      apps: selectedApps,
     });
 
     for (const spec of specs) {
@@ -1201,6 +1259,7 @@ export function createLocalRuntime({
 
   const waitUntilReady = async () => {
     const readinessPromise = waitForReadiness({
+      httpTargets: READINESS_HTTP_TARGETS.filter(({ name }) => !skippedTargets.includes(name)),
       ...readinessOptions,
       signal: abortController.signal,
     });
@@ -1250,13 +1309,26 @@ export function createLocalRuntime({
     isReady: () => ready,
     isStopping: () => stopping,
     children,
+    apps: selectedApps,
   };
 }
 
 export function parseLauncherOptions(argv = [], environment = process.env) {
   const explicitlyOpen = argv.includes('--open-browser');
   const explicitlyClosed = argv.includes('--no-browser');
+  const appArguments = argv.filter((argument) => /^--apps(?:=|$)/.test(argument));
   return {
+    apps: selectApps(
+      appArguments.length === 0
+        ? undefined
+        : appArguments.flatMap((argument) =>
+            argument
+              .slice('--apps='.length)
+              .split(',')
+              .map((name) => name.trim())
+              .filter(Boolean),
+          ),
+    ),
     openBrowser: explicitlyClosed
       ? false
       : explicitlyOpen || readEnvironmentValue(environment, 'GREENHUB_OPEN_BROWSER') === 'true',
@@ -1269,7 +1341,7 @@ export async function runLocalRuntime({
   openBrowserImpl = openLocalBrowserUrls,
   signalSource = process,
   logger = console,
-  portAvailabilityProbe = isPortAvailable,
+  portAvailabilityProbe = isLoopbackPortFree,
   // Test-isolation override only. Normal `dev:local` runs omit this so the
   // checkout-independent shared lease namespace is used. Passing different
   // values per checkout bypasses cross-worktree mutual exclusion by design.
@@ -1415,10 +1487,16 @@ export async function runLocalRuntime({
 
     runtime.start();
     await runtime.waitUntilReady();
-    logger.log?.('[local-runtime] READY: emulator, API, Consumer, Seller/Admin, Driver');
+    const appLabels = runtime.apps.map((name) => LOCAL_APPS[name].label);
+    logger.log?.(`[local-runtime] READY: ${['emulator', 'API', ...appLabels].join(', ')}`);
 
     if (openBrowser) {
-      await openBrowserImpl(LOCAL_BROWSER_URLS);
+      const selectedTargets = runtime.apps.map((name) => LOCAL_APPS[name].target);
+      await openBrowserImpl(
+        READINESS_HTTP_TARGETS.filter(({ name }) => selectedTargets.includes(name)).map(
+          ({ url }) => url,
+        ),
+      );
     }
 
     const termination = await runtime.waitForTermination();
@@ -1444,9 +1522,10 @@ export async function runLocalRuntime({
 }
 
 export async function main(argv = process.argv.slice(2), environment = process.env) {
-  const launcherOptions = parseLauncherOptions(argv, environment);
   try {
+    const launcherOptions = parseLauncherOptions(argv, environment);
     return await runLocalRuntime({
+      apps: launcherOptions.apps,
       baseEnvironment: environment,
       openBrowser: launcherOptions.openBrowser,
     });
