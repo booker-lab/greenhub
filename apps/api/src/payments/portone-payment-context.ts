@@ -14,7 +14,8 @@ import { getConfigValues, isProductionRuntime } from '../config/runtime-config';
  * - 비운영 runtime(스테이징·E2E stub·로컬): TEST 채널을 허용하고, 필드가 없으면 건너뛴다.
  *   필드가 있으면 통화와(설정된 경우) 상점은 그대로 비교한다.
  *
- * 본 결제 확정(웹훅·15분 정리·늦은 결제·손님 결제 확인 요청)과 재배송비 결제 확정이 같은 정책을 쓴다.
+ * 본 결제 확정(웹훅·15분 정리·늦은 결제·취소 주문 10분 확인·손님 결제 확인 요청)과
+ * 재배송비 결제 확정(웹훅·주기 확인·손님 확인·고객 사유 종결 전 확인)이 같은 정책을 쓴다.
  */
 export const PORTONE_EXPECTED_CURRENCY = 'KRW';
 export const PORTONE_LIVE_CHANNEL_TYPE = 'LIVE';

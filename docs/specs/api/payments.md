@@ -174,7 +174,9 @@ source behavior이며, 전체 release 회귀 통과를 뜻하지 않는다.
 - 운영 runtime(`isProductionRuntime`)은 `channel.type === 'LIVE'`와 `currency === 'KRW'`를 요구하고, `PORTONE_STORE_ID`가 있으면 `storeId` 일치도 요구한다. 필드가 없어도 불일치다. 운영에서 TEST 채널을 허용하는 설정은 없다.
 - 비운영 runtime(스테이징·E2E stub·로컬)은 TEST 채널을 허용하고 없는 필드는 건너뛴다. 값이 있으면 통화와(설정된 경우) 상점은 비교한다.
 
-불일치 시 아래 금액 불일치와 같은 환불·취소 경로를 쓰되, audit은 `payment.context_mismatch`, 소유 표시·취소 사유는 `payment_context_mismatch`다. 웹훅·15분 정리·늦은 결제·손님 결제 확인 요청(§11 `POST /payments/orders/:orderId/check`)이 모두 `finalizePaidOrder()`를 거치므로 같은 검증을 받는다. 운영 PortOne 상점에 LIVE 채널이 없으면 운영의 모든 결제가 이 경로로 환불·취소된다.
+불일치 시 아래 금액 불일치와 같은 환불·취소 경로를 쓰되, audit은 `payment.context_mismatch`, 소유 표시·취소 사유는 `payment_context_mismatch`다. 웹훅·15분 정리·늦은 결제·취소 주문 10분 확인(§8 `reconcileCancelledOrderPayments`)·손님 결제 확인 요청(§11 `POST /payments/orders/:orderId/check`)이 모두 `finalizePaidOrder()`를 거치므로 같은 검증을 받는다. 운영 PortOne 상점에 LIVE 채널이 없으면 운영의 모든 결제가 이 경로로 환불·취소된다.
+
+취소됐거나 취소 중인 주문(§5)의 불일치 결제는 `payments` 문서에 기록하지 않고 이 경로로 환불한다. 다만 결제가 이미 `PAID`로 기록돼 있으면(예: 이 검증이 생기기 전에 TEST 채널로 확정된 주문) §5의 취소 주문 환불이 기존 `refundClaim`·`providerKey`로 마무리한다. 이미 확정된 주문(`ACCEPTED` 등, 취소 중 아님)은 검증 전에 `already_processed`로 끝나 환불·취소되지 않는다. 경로별 직접 증거: `payment-context-paths.spec.ts`.
 
 ### 금액 검증
 
@@ -536,7 +538,7 @@ export interface Payment {
 
 - `PAYMENT_LOOKUP_FAILED`: timeout reconciliation 중 원격 결제 상태를 신뢰성 있게 조회하지 못함(재배송비는 `chargeId`·`paymentId: null`로 기록, 조치 버튼 없음)
 - `AUTO_REFUND_FAILED`: 자동 환불 provider 호출 결과 불명확(본 결제·재배송비)
-- `FINALIZATION_REFUND_FAILED`: 금액 불일치·늦은 결제 확정 환불의 결과 불명확
+- `FINALIZATION_REFUND_FAILED`: 금액 불일치·상점·통화·채널 불일치·늦은 결제 확정 환불의 결과 불명확
 - `PROVIDER_REVERSAL_DETECTED`: 확정된 주문에 결제사 쪽 취소·부분 취소·취소 대기·분쟁 웹훅 수신
 
 `AUTO_REFUND_FAILED`의 `RETRY_REFUND` 조치는 기존 환불 경로를 부른 뒤 결제 문서를 다시 읽어 `CANCELLED`/`REFUNDED`일 때만 `RESOLVED`로 바꾼다. 그 밖에는 `OPEN`을 유지하고 `failureCode`(`REFUND_PENDING`·`REFUND_NOT_CONFIRMED`·`PAYMENT_NOT_FOUND`·`PAYMENT_ORDER_MISMATCH` 등)를 남긴 뒤 `409`로 응답한다.

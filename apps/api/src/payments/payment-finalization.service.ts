@@ -162,7 +162,9 @@ export class PaymentFinalizationService {
       paymentData,
       this.paymentContextPolicy,
     );
-    if (contextMismatch) {
+    // 이미 PAID로 기록된 결제의 취소 주문은 확정이 아니라 환불만 남았다. 여기서 따로 환불하면 결제 문서의
+    // refundClaim·providerKey와 다른 키로 두 번 요청하게 되므로 아래 취소 주문 환불 경로에 맡긴다.
+    if (contextMismatch && !(await this.isRecordedCancellationPayment(orderId, order))) {
       // 금액 불일치와 같은 환불·취소 경로를 그대로 쓴다.
       await this.audit.log('payment.context_mismatch', {
         userId: order['userId'] as string,
@@ -233,7 +235,8 @@ export class PaymentFinalizationService {
           }
           return { kind: 'noop' };
         }
-        if (!this.canFinalize(freshOrder)) return { kind: 'noop' };
+        // 불일치 결제는 위 취소 주문 환불로만 여기까지 온다. 어떤 경우에도 정상 확정하지 않는다.
+        if (contextMismatch || !this.canFinalize(freshOrder)) return { kind: 'noop' };
         // 결제 문서는 아래 capacity·주문 write보다 먼저 읽는다(트랜잭션은 읽기가 쓰기보다 앞선다).
         const existingPaymentSnap = await tx.get(paymentRef);
         const existingPayment = existingPaymentSnap.exists
@@ -905,6 +908,12 @@ export class PaymentFinalizationService {
       (order['status'] === 'CANCELLED' && order['cancelReason'] !== 'timeout') ||
       isOrderCancellationInProgress(order)
     );
+  }
+
+  private async isRecordedCancellationPayment(orderId: string, order: Record<string, any>) {
+    if (!this.isCancellationSettlementCandidate(order)) return false;
+    const paymentSnap = await this.firestore.doc(`payments/${orderId}`).get();
+    return paymentSnap.exists && paymentSnap.data()?.['status'] === 'PAID';
   }
 
   private isLegacyTimeoutPaymentCandidate(order: Record<string, any>) {

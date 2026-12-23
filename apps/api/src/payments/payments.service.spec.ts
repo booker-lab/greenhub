@@ -256,6 +256,7 @@ describe('결제 최종화 경쟁 조건', () => {
         'order-1',
         100000,
         '결제 상점·통화·채널 불일치',
+        expect.stringMatching(/^ghr-finalization-refund-[0-9a-f-]{36}$/),
       );
       expect(fixture.records.get('orders/order-1')).toMatchObject({
         status: 'CANCELLED',
@@ -337,6 +338,7 @@ describe('결제 최종화 경쟁 조건', () => {
         'order-1',
         100000,
         '결제 상점·통화·채널 불일치',
+        expect.stringMatching(/^ghr-finalization-refund-[0-9a-f-]{36}$/),
       );
       expect(fixture.records.get('orders/order-1')).toMatchObject({
         status: 'CANCELLED',
@@ -363,6 +365,7 @@ describe('결제 최종화 경쟁 조건', () => {
         'order-1',
         100000,
         '결제 상점·통화·채널 불일치',
+        expect.stringMatching(/^ghr-finalization-refund-[0-9a-f-]{36}$/),
       );
       expect(fixture.records.get('orders/order-1')).toMatchObject({
         status: 'CANCELLED',
