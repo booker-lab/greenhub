@@ -105,18 +105,21 @@ function makeService(initial: Record<string, Data> = {}) {
       }
     }
   };
-  // 실제 재배송비 환불 경로처럼 주문의 PAID charge를 REFUNDED로 바꾼다.
-  const markChargesRefunded = (orderId: string) => {
-    for (const [path, data] of store.records) {
-      if (path.startsWith('orderCharges/') && data['orderId'] === orderId) {
-        store.records.set(path, { ...data, status: 'REFUNDED', refundedAt: 'refunded-at' });
-      }
-    }
+  // 실제 재배송비 환불 경로처럼 가리킨 charge만 REFUNDED로 바꾼다.
+  const markChargeRefunded = (chargeId: string) => {
+    const path = `orderCharges/${chargeId}`;
+    store.records.set(path, {
+      ...store.records.get(path),
+      status: 'REFUNDED',
+      refundedAt: 'refunded-at',
+    });
+    return 'handled';
   };
   const payments = {
     requeryPayment: jest.fn().mockResolvedValue({ status: 'PAID' }),
     processRefundByOrderId: jest.fn(async (orderId: string) => markRefunded(orderId)),
-    refundOrderChargesByOrderId: jest.fn(async (orderId: string) => markChargesRefunded(orderId)),
+    refundOrderChargesByOrderId: jest.fn(),
+    retryOrderChargeRefund: jest.fn(async (chargeId: string) => markChargeRefunded(chargeId)),
   };
   const notifications = {
     resendSms: jest.fn().mockResolvedValue({ success: true }),
@@ -593,14 +596,19 @@ describe('재배송비 환불 기록은 orderCharges를 대상으로 재시도�
   const retry = { issueId: 'issue-c', actorId: 'seller-1', actionType: 'RETRY_REFUND' };
 
   it('재배송비 환불 경로를 부르고 charge가 REFUNDED면 RESOLVED로 기록한다', async () => {
-    const { service, payments, records } = makeService(openChargeIssue);
+    const { service, payments, records } = makeService({
+      ...openChargeIssue,
+      'orderCharges/charge-2': { id: 'charge-2', orderId: 'order-1', status: 'PAID' },
+    });
 
     const result = await service.executeAction(retry);
 
-    expect(payments.refundOrderChargesByOrderId).toHaveBeenCalledWith(
-      'order-1',
-      '운영 예외 환불 재시도',
-    );
+    // 기록이 가리키는 재배송비 한 건만 환불한다.
+    expect(payments.retryOrderChargeRefund.mock.calls).toEqual([
+      ['charge-1', '운영 예외 환불 재시도'],
+    ]);
+    expect(payments.refundOrderChargesByOrderId).not.toHaveBeenCalled();
+    expect(records.get('orderCharges/charge-2')).toMatchObject({ status: 'PAID' });
     expect(payments.processRefundByOrderId).not.toHaveBeenCalled();
     expect(result).toMatchObject({ status: 'RESOLVED' });
     expect(records.get('orderCharges/charge-1')).toMatchObject({ status: 'REFUNDED' });
@@ -608,12 +616,25 @@ describe('재배송비 환불 기록은 orderCharges를 대상으로 재시도�
 
   it('charge가 그대로 PAID면 OPEN을 유지하고 REFUND_NOT_CONFIRMED를 남긴다', async () => {
     const { service, payments, records } = makeService(openChargeIssue);
-    payments.refundOrderChargesByOrderId.mockResolvedValueOnce(undefined);
+    payments.retryOrderChargeRefund.mockResolvedValueOnce('handled');
 
     await expect(service.executeAction(retry)).rejects.toBeInstanceOf(ConflictException);
     expect(records.get('operationIssues/issue-c')).toMatchObject({
       status: 'OPEN',
       actions: [expect.objectContaining({ status: 'FAILED', failureCode: 'REFUND_NOT_CONFIRMED' })],
+    });
+  });
+
+  it('환불해야 하는 재배송비가 아니면 OPEN을 유지하고 이유를 남긴다', async () => {
+    const { service, payments, records } = makeService(openChargeIssue);
+    payments.retryOrderChargeRefund.mockResolvedValueOnce('not_refundable');
+
+    await expect(service.executeAction(retry)).rejects.toThrow('환불해야 하는 재배송비인지');
+    expect(records.get('operationIssues/issue-c')).toMatchObject({
+      status: 'OPEN',
+      actions: [
+        expect.objectContaining({ status: 'FAILED', failureCode: 'CHARGE_REFUND_NOT_ELIGIBLE' }),
+      ],
     });
   });
 
@@ -625,7 +646,7 @@ describe('재배송비 환불 기록은 orderCharges를 대상으로 재시도�
 
     const result = await service.executeAction(retry);
 
-    expect(payments.refundOrderChargesByOrderId).not.toHaveBeenCalled();
+    expect(payments.retryOrderChargeRefund).not.toHaveBeenCalled();
     expect(result).toMatchObject({ status: 'RESOLVED' });
   });
 
@@ -636,7 +657,7 @@ describe('재배송비 환불 기록은 orderCharges를 대상으로 재시도�
     });
 
     await expect(service.executeAction(retry)).rejects.toBeInstanceOf(ConflictException);
-    expect(payments.refundOrderChargesByOrderId).not.toHaveBeenCalled();
+    expect(payments.retryOrderChargeRefund).not.toHaveBeenCalled();
     expect(records.get('operationIssues/issue-c')).toMatchObject({
       status: 'OPEN',
       actions: [expect.objectContaining({ failureCode: 'PAYMENT_ORDER_MISMATCH' })],
