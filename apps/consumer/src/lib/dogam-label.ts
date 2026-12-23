@@ -23,35 +23,88 @@ export const CARE_LABEL: Record<string, string> = {
 
 type DogamSource = Pick<Product, 'selection' | 'size' | 'light' | 'placements'>;
 
-export function dogamLabelParts(product: DogamSource | undefined | null): string[] {
-  if (!product) return [];
-  const parts: string[] = [];
-  const selection = product.selection;
+type DogamKey =
+  | 'bloom'
+  | 'stem'
+  | 'fragrance'
+  | 'care'
+  | 'height'
+  | 'pot'
+  | 'count'
+  | 'light'
+  | 'places';
+
+const LABEL_ORDER: DogamKey[] = [
+  'bloom',
+  'stem',
+  'fragrance',
+  'care',
+  'height',
+  'pot',
+  'count',
+  'light',
+  'places',
+];
+// 좁은 회차 타일은 개화 상태·높이·관리를 먼저 보인다(높이·관리가 보여야 한다, 2026-11-26 사용자 결정).
+const TILE_ORDER: DogamKey[] = [
+  'bloom',
+  'height',
+  'care',
+  'stem',
+  'fragrance',
+  'pot',
+  'count',
+  'light',
+  'places',
+];
+const TILE_PART_LIMIT = 3;
+
+/** 속성별 글자. 값이 없는 속성은 키가 없거나 비어 있다. */
+function dogamValues(product: DogamSource): Partial<Record<DogamKey, string>> {
+  const values: Partial<Record<DogamKey, string>> = {};
+  const { selection, size, light } = product;
   if (selection?.bloomCondition) {
-    parts.push(BLOOM_LABEL[selection.bloomCondition] ?? selection.bloomCondition);
+    values.bloom = BLOOM_LABEL[selection.bloomCondition] ?? selection.bloomCondition;
   }
-  if (selection?.stemType) parts.push(selection.stemType);
+  if (selection?.stemType) values.stem = selection.stemType;
   if (selection?.fragrance) {
-    parts.push(`향 ${FRAGRANCE_LABEL[selection.fragrance] ?? selection.fragrance}`);
+    values.fragrance = `향 ${FRAGRANCE_LABEL[selection.fragrance] ?? selection.fragrance}`;
   }
   if (selection?.careLevel) {
-    parts.push(`관리 ${CARE_LABEL[selection.careLevel] ?? selection.careLevel}`);
+    values.care = `관리 ${CARE_LABEL[selection.careLevel] ?? selection.careLevel}`;
   }
-  const size = product.size;
-  if (size?.heightCm) parts.push(`높이 약 ${size.heightCm}cm`);
-  if (size?.potDiameterCm) parts.push(`화분 지름 ${size.potDiameterCm}cm`);
-  if (size?.bloomCount) parts.push(`약 ${size.bloomCount}송이`);
-  if (product.light && LIGHT_LABELS[product.light]) parts.push(LIGHT_LABELS[product.light]);
-  const places = (product.placements ?? [])
+  if (size?.heightCm) values.height = `높이 약 ${size.heightCm}cm`;
+  if (size?.potDiameterCm) values.pot = `화분 지름 ${size.potDiameterCm}cm`;
+  if (size?.bloomCount) values.count = `약 ${size.bloomCount}송이`;
+  if (light) values.light = LIGHT_LABELS[light];
+  values.places = (product.placements ?? [])
     .map((place) => PLACEMENT_LABELS[place])
-    .filter(Boolean);
-  if (places.length > 0) parts.push(places.join(', '));
-  return parts;
+    .filter(Boolean)
+    .join(', ');
+  return values;
+}
+
+function orderedParts(product: DogamSource | undefined | null, order: DogamKey[]): string[] {
+  if (!product) return [];
+  const values = dogamValues(product);
+  return order.flatMap((key) => values[key] || []);
+}
+
+export function dogamLabelParts(product: DogamSource | undefined | null): string[] {
+  return orderedParts(product, LABEL_ORDER);
 }
 
 /** "봉오리 · 쌍대 · 높이 약 60cm". 값이 하나도 없으면 빈 문자열. */
 export function dogamLabel(product: DogamSource | undefined | null): string {
   return dogamLabelParts(product).join(' · ');
+}
+
+/**
+ * 회차 타일용 짧은 라벨. "반개화 · 높이 약 55cm · 관리 쉬움"처럼 최대 3개다.
+ * 셋 중 빈 값이 있으면 꽃대 → 향 → 화분 지름 → 송이 수 → 빛 → 놓을 곳 순서로 뒤를 채운다.
+ */
+export function dogamTileLabel(product: DogamSource | undefined | null): string {
+  return orderedParts(product, TILE_ORDER).slice(0, TILE_PART_LIMIT).join(' · ');
 }
 
 export interface FlowerLookRow {

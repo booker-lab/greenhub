@@ -161,6 +161,7 @@ function RoundItems({
       items={items}
       round={round}
       isPast={isPast}
+      wide
       tileLabel={isPast ? (item) => `지난 회차 ${round.name} ${item.productNameSnapshot}` : undefined}
       onQuickAdd={onQuickAdd}
     />
@@ -631,7 +632,7 @@ function HomeProductListBody({
   // 회차 홈은 큰 사진이 화면 끝까지 닿으므로 여백을 안쪽 구역이 정한다. 매장 확인 실패 안내에는 구역이 없어 여기서 준다.
   let padding: string | undefined;
   if (legacy) padding = 'px-4 pt-4';
-  else if (bannerOnTop) padding = ` pt-4`;
+  else if (bannerOnTop) padding = `${GUTTER} pt-4`;
 
   return (
     <div data-home-layout={legacy ? 'narrow' : 'wide'} className={padding}>

@@ -107,6 +107,8 @@ test('운영 배너는 회차 홈에서 타일 아래 흰 종이 면이고, 예�
     /const bannerOnTop = storeMode\.status !== 'loading' && !isRoundDirect;/,
   );
   assert.match(source, /\{bannerOnTop && banner\}\s*\{content\}/);
+  // 매장 확인 실패 안내도 본문 좌우 여백 안에 놓는다.
+  assert.match(source, /else if \(bannerOnTop\) padding = `\$\{GUTTER\} pt-4`;/);
 });
 
 test('회차 상품 링크는 productId와 roundId를 함께 보존한다', () => {

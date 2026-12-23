@@ -5,7 +5,7 @@ import {
   HERO_PHOTO,
   HERO_TEXT,
 } from '@/components/HomeRoundHero';
-import { TILE_GRID } from '@/components/RoundTile';
+import { tileGridClass } from '@/components/RoundTile';
 
 const BLOCK = { background: 'var(--color-apricot)', borderRadius: 'var(--radius)' } as const;
 
@@ -41,7 +41,7 @@ export default function HomeSkeleton({ label }: { label: string }) {
       </div>
       <div className="mx-auto mt-7 max-w-[1280px] px-5 home-wide:mt-10 home-wide:px-14">
         <div className="mb-4 h-7 w-[110px]" style={BLOCK} />
-        <div className={TILE_GRID}>
+        <div className={tileGridClass(4)}>
           {['a', 'b', 'c', 'd'].map((key) => (
             <div key={key}>
               <div

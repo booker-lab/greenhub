@@ -20,7 +20,7 @@ export default function KakaoChannelCta({
       className={compact ? 'p-3' : 'p-4'}
       style={{
         alignItems: 'center',
-        // 노랑은 주문 마감에만 쓴다(design-direction.md §3.1). 상자는 연회색 면이고, 채널 추가 버튼만 카카오 노랑이다.
+        // 상자는 흰 종이 면이고(ui-redesign-plan.md §3.1), 채널 추가 버튼만 카카오 노랑이다.
         background: 'var(--color-surface-muted)',
         borderRadius: 'var(--radius)',
         display: 'flex',

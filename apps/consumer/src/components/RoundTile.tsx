@@ -6,7 +6,7 @@ import Link from 'next/link';
 import ArchPhoto, { PhotoPending } from '@/components/ArchPhoto';
 import ResilientImage from '@/components/ResilientImage';
 import type { PublicSaleRound } from '@/hooks/useSaleRounds';
-import { dogamLabel } from '@/lib/dogam-label';
+import { dogamTileLabel } from '@/lib/dogam-label';
 import { isFeatureOn } from '@/lib/features';
 import { splitRoundItems } from '@/lib/round-items';
 import { canQuickAdd } from '@/lib/round-quick-add';
@@ -19,12 +19,27 @@ import {
 } from './benchmark/CardExtras';
 
 // 회차 상품 타일(ui-redesign-plan.md §3.3). 홈·상품 탭이 함께 쓴다.
-// - 두 줄(PC 홈은 네 줄)로 놓는 아치 사진, 그 아래에 이름 → 가격(+ 남은 수량) → 도감 라벨.
+// - 두 줄(PC 홈은 네 줄, 타일이 3개 이하이면 세 줄)로 놓는 아치 사진, 그 아래에 이름 → 가격(+ 남은 수량) → 도감 라벨.
 // - 품절과 열린 회차 안의 판매 종료 상품은 타일에서 빼 아래 한 줄 목록으로 모은다(lib/round-items).
 //   지난 회차는 회차 전체가 끝난 기록이라 그대로 타일에 둔다.
 
-export const TILE_GRID =
-  'grid grid-cols-2 gap-x-3.5 gap-y-[26px] home-wide:grid-cols-4 home-wide:gap-x-6 home-wide:gap-y-9';
+const TILE_GRID = 'grid grid-cols-2 gap-x-3.5 gap-y-[26px] home-wide:gap-x-6 home-wide:gap-y-9';
+const FEW_TILES = 3;
+
+/** 타일 수에 맞는 그리드. PC 홈에서 타일이 적을 때 오른쪽이 크게 비지 않게 세 줄로 놓는다. */
+export function tileGridClass(count: number) {
+  return `${TILE_GRID} ${count <= FEW_TILES ? 'home-wide:grid-cols-3' : 'home-wide:grid-cols-4'}`;
+}
+
+const NARROW_SIZES = '(max-width: 430px) 50vw, 192px';
+
+/** 타일 사진의 실제 폭. PC에서 넓게 놓는 곳은 홈뿐이고, 상품 탭은 PC에서도 휴대폰 폭 틀 안이다. */
+function tileSizes(count: number, wide: boolean) {
+  if (!wide) return NARROW_SIZES;
+  return count <= FEW_TILES
+    ? `(min-width: 1280px) 374px, (min-width: 1024px) 30vw, ${NARROW_SIZES}`
+    : `(min-width: 1280px) 274px, (min-width: 1024px) 22vw, ${NARROW_SIZES}`;
+}
 
 function roundItemHref(item: SaleRoundItem, round: PublicSaleRound) {
   return `/products/${encodeURIComponent(item.productId)}?round=${encodeURIComponent(round.id)}`;
@@ -36,7 +51,7 @@ const smallLabel = {
   lineHeight: 1.4,
 } as const;
 
-/** 가격 줄 오른쪽 "n개 남음"(demand-signals, 1~5개). 검정 굵은 글자(§3.2: 노랑은 마감에만). */
+/** 가격 줄 오른쪽 "n개 남음"(demand-signals, 1~5개). 본문 색 굵은 글자(문제 상태가 아니므로 빨강을 쓰지 않는다). */
 function LowStock({ item, isPast }: { item: SaleRoundItem; isPast: boolean }) {
   const remaining =
     isFeatureOn('demand-signals') && !isPast ? item.demand?.remainingQuantity : undefined;
@@ -57,12 +72,12 @@ function LowStock({ item, isPast }: { item: SaleRoundItem; isPast: boolean }) {
 
 function DogamLabel({ productId }: { productId: string }) {
   const product = useBenchmarkCard()?.productsById.get(productId);
-  const label = dogamLabel(product);
+  const label = dogamTileLabel(product);
   if (!label) return null;
   return (
-    // 한 줄에서 잘리면 뒤쪽 정보(높이·관리)가 사라져 두 줄까지 낱말 단위로 보인다(2026-11-26 사용자 결정).
+    // 최대 3개뿐이라 줄 수를 막지 않는다. 막으면 좁은 폭에서 높이·관리가 "…"로 잘린다(2026-11-26 사용자 결정).
     <p
-      className="m-0 line-clamp-2 p-0 text-[14px] leading-[1.45] [word-break:keep-all]"
+      className="m-0 p-0 text-[14px] leading-[1.45] [word-break:keep-all]"
       style={{ color: 'var(--color-text-secondary)' }}
     >
       {label}
@@ -74,12 +89,14 @@ function RoundTile({
   item,
   round,
   isPast,
+  sizes,
   ariaLabel,
   onQuickAdd,
 }: {
   item: SaleRoundItem;
   round: PublicSaleRound;
   isPast: boolean;
+  sizes: string;
   ariaLabel?: string;
   onQuickAdd?: (item: SaleRoundItem) => void;
 }) {
@@ -96,7 +113,7 @@ function RoundTile({
         <ArchPhoto
           src={item.productImageUrlSnapshot}
           alt={item.productNameSnapshot}
-          sizes="(min-width: 1024px) 274px, (max-width: 430px) 50vw, 188px"
+          sizes={sizes}
           dimmed={isPast}
         />
         <CardSellerLine />
@@ -236,12 +253,15 @@ export default function RoundTileGrid({
   items,
   round,
   isPast = false,
+  wide = false,
   tileLabel,
   onQuickAdd,
 }: {
   items: SaleRoundItem[];
   round: PublicSaleRound;
   isPast?: boolean;
+  /** PC에서 본문 폭으로 넓게 놓는 화면(회차 홈)인지. 사진 크기 계산에만 쓴다. */
+  wide?: boolean;
   /** 타일 링크의 접근 이름. 없으면 링크 안 글자로 읽는다. */
   tileLabel?: (item: SaleRoundItem) => string | undefined;
   onQuickAdd?: (item: SaleRoundItem) => void;
@@ -251,13 +271,14 @@ export default function RoundTileGrid({
   return (
     <>
       {tiles.length > 0 && (
-        <div className={TILE_GRID}>
+        <div className={tileGridClass(tiles.length)}>
           {tiles.map((item) => (
             <RoundTile
               key={item.id}
               item={item}
               round={round}
               isPast={isPast}
+              sizes={tileSizes(tiles.length, wide)}
               ariaLabel={tileLabel?.(item)}
               onQuickAdd={onQuickAdd}
             />

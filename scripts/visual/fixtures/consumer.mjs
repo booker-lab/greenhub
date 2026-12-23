@@ -92,6 +92,14 @@ const CLOSED_SCHEDULE = weeklySchedule(
   OPEN_ORDER_OPEN_MS - WEEK_MS + 86 * HOUR_MS,
 );
 
+// 아래 두 일정은 홈의 다른 상태(scenarioRoutes의 round-closed·round-upcoming)에만 쓴다.
+// 방금 마감된 회차: 기준 시각이 든 날 0시(전날 밤 12시)에 마감했고 도착은 다음 날 오전 9시라 늘 배송 전이다.
+const TODAY_START_MS = Math.floor((NOW_MS + KST_OFFSET_MS) / (24 * HOUR_MS)) * 24 * HOUR_MS - KST_OFFSET_MS;
+const JUST_CLOSED_SCHEDULE = weeklySchedule(TODAY_START_MS - 86 * HOUR_MS, TODAY_START_MS);
+// 주문 시작 전 회차: 기준 시각 뒤 첫 목요일 오전 10시에 연다.
+const UPCOMING_OPEN_MS = lastKstWeekdayHour(THURSDAY, 10, NOW_MS) + WEEK_MS;
+const UPCOMING_SCHEDULE = weeklySchedule(UPCOMING_OPEN_MS, UPCOMING_OPEN_MS + 86 * HOUR_MS);
+
 // ── 상품: 홈 스토어 판별(resolveHomeStoreId)은 상품 storeId가 한 곳일 때만 성립한다 ──
 // varietyId를 두지 않아 /varieties 조회를 만들지 않는다. 사진은 photos.mjs의 예시 사진이다.
 // 빅립은 상세 사진이 여러 장, v3는 사진이 없는 상품이다.
@@ -630,6 +638,9 @@ const benchmarkRoutes = [
 /**
  * 화면별 상황. 캡처 스크립트가 화면을 열기 전에 이 경로들을 기본 경로 앞에 끼운다.
  * - scheduled: 판매 중·지난 회차 없이 다음 회차만 예정된 주(오픈 알림·빈 지난 회차 숨김).
+ * - round-closed: 주문이 방금 끝나고 배송은 아직인 회차가 홈에 보이는 때.
+ * - round-upcoming: 주문 시작 시각이 아직 오지 않은 회차가 홈에 보이는 때.
+ * - rounds-error: 공개 회차 목록 조회 실패.
  */
 export const scenarioRoutes = {
   // 로그인 오류 화면: 가짜 API가 자격 정보 실패(401)를 돌려준다.
@@ -683,6 +694,24 @@ export const scenarioRoutes = {
       () => ({ body: [{ id: 'order-broken', status: 'ACCEPTED', createdAt: hoursFromNow(-24) }] }),
     ],
   ],
+  'round-closed': publicRoundsRoute(() => [
+    saleRound('round-just-closed', 'CLOSED', JUST_CLOSED_SCHEDULE, {
+      orderedDeliveryAddresses: 9,
+      orderedItemQuantity: 21,
+    }),
+    ...SALE_ROUNDS.filter((round) => round.status === 'CLOSED'),
+  ]),
+  'round-upcoming': publicRoundsRoute(() => [
+    saleRound('round-upcoming', 'SCHEDULED', UPCOMING_SCHEDULE),
+    ...SALE_ROUNDS.filter((round) => round.status === 'CLOSED'),
+  ]),
+  'rounds-error': [
+    [
+      'GET',
+      /^\/stores\/[^/]+\/sale-rounds\/public$/,
+      () => ({ status: 500, body: { message: '서버 오류' } }),
+    ],
+  ],
   scheduled: [
     [
       'GET',
@@ -698,6 +727,17 @@ export const scenarioRoutes = {
     ],
   ],
 };
+
+/** 공개 회차 목록만 바꾸는 상황. */
+function publicRoundsRoute(rounds) {
+  return [
+    [
+      'GET',
+      /^\/stores\/[^/]+\/sale-rounds\/public$/,
+      ({ url }) => ({ body: { items: publicRoundList(url, rounds()) } }),
+    ],
+  ];
+}
 
 const notFound = (message) => ({ status: 404, body: { message } });
 const publicRounds = SALE_ROUNDS;
@@ -1228,6 +1268,32 @@ export const screens = [
   // 기능 플래그(NEXT_PUBLIC_GREENHUB_FEATURES)가 꺼져 있으면 404인 화면은 넣지 않는다:
   // /guarantee·/partner·/store/[storeId]·/mypage/wishlist·/mypage/purchase-history.
   // 운영 기본값이 비어 있어 지금은 모두 404다. 기능을 켠 모양은 benchmarkScreens가 찍는다.
+  // 회차 상태별 홈.
+  {
+    id: 'home-closed',
+    group: '둘러보기',
+    title: '홈 · 주문 마감(배송 전)',
+    path: '/',
+    auth: false,
+    scenario: 'round-closed',
+  },
+  {
+    id: 'home-upcoming',
+    group: '둘러보기',
+    title: '홈 · 판매 예정(주문 시작 전)',
+    path: '/',
+    auth: false,
+    scenario: 'round-upcoming',
+  },
+  {
+    id: 'home-error',
+    group: '둘러보기',
+    title: '홈 · 회차 조회 실패',
+    path: '/',
+    auth: false,
+    scenario: 'rounds-error',
+    expectedErrors: ['status of 500 \\(Internal Server Error\\).*/sale-rounds/public'],
+  },
 ];
 
 /** 이번 회차 찜(wishlist)은 브라우저에만 있다. wish: true 화면은 열기 전에 이 값을 넣는다. */
