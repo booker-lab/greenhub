@@ -96,7 +96,10 @@ const requireForTest = (specifier) => {
   }
   if (
     specifier === '@greenhub/ui/components/alert' ||
+    specifier === 'lucide-react' ||
+    specifier === '@/components/ArchPhoto' ||
     specifier === '@/components/Button' ||
+    specifier === '@/components/PurchaseFrame' ||
     specifier === '@greenhub/ui/components/checkbox' ||
     specifier === '@greenhub/ui/components/field' ||
     specifier === '@greenhub/ui/components/input' ||
@@ -324,7 +327,7 @@ test('주소 검색을 쓸 수 없거나 고객이 고르면 주소·우편번�
 test('회차 결제 필수 고지는 회차 도착 시각으로 배송 약속을 쓴다', () => {
   assert.match(
     formSource,
-    /직접배송만 제공하며 \{formatRoundDeliveryPromise\(roundDeliveryEndAt\)\}\s*합니다\./,
+    /직접배송만 제공하며\s*(?:\{' '\}\s*)?\{formatRoundDeliveryPromise\(roundDeliveryEndAt\)\}\s*합니다\./,
   );
   assert.doesNotMatch(formSource, /제공하며 화요일 오전 9시까지/);
   assert.match(

@@ -66,8 +66,8 @@ test.describe('Consumer — 결제 (인증)', () => {
     }, mockCartItems)
     await page.goto(`${BASE}/checkout?from=cart`)
     await page.waitForLoadState('networkidle')
-    await expect(page.getByText('배송지')).toBeVisible({ timeout: 10_000 })
-    await expect(page.getByText('결제 수단')).toBeVisible()
+    await expect(page.getByRole('heading', { name: '어디로 보낼까요' })).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByRole('heading', { name: '무엇으로 결제할까요' })).toBeVisible()
     // exact: true — '카카오페이로 결제하기' 버튼과 중복 매칭 방지
     await expect(page.getByText('카카오페이', { exact: true })).toBeVisible()
   })

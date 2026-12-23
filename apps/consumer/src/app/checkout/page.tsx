@@ -19,6 +19,7 @@ import {
   type PackageLabelState,
   packageLabelPayload,
 } from '@/components/benchmark/PackageLabelFields';
+import PurchaseFrame from '@/components/PurchaseFrame';
 import {
   type CartItem,
   isRoundCartItem,
@@ -561,21 +562,19 @@ function RoundClosedNotice({ onCart, onHome }: { onCart: () => void; onHome: () 
     <div
       className="mb-3 p-3"
       role="alert"
-      style={{
-        // 오래된 회차 정보 안내와 같은 연회색 면(design-direction.md §3.1).
-        background: 'var(--color-surface-muted)',
-        borderRadius: 'var(--radius)',
-      }}
+      style={{ background: 'var(--color-apricot)', borderRadius: 'var(--radius)' }}
     >
       <p className="m-0 text-base leading-[1.55]" style={{ fontWeight: 'var(--fw-bold)' }}>
         {ROUND_ORDER_CLOSED_MESSAGE}
       </p>
-      <Button size="md" className="mt-3 w-full" onClick={onCart}>
-        장바구니로 가기
-      </Button>
-      <Button variant="ghost" size="md" className="w-full" onClick={onHome}>
-        홈으로
-      </Button>
+      <div className="mt-3 flex gap-2">
+        <Button className="flex-1" onClick={onCart}>
+          장바구니로 가기
+        </Button>
+        <Button variant="ghost" onClick={onHome}>
+          홈으로
+        </Button>
+      </div>
     </div>
   );
 }
@@ -738,91 +737,74 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
   const packageLabelReady = packageLabelValue !== 'invalid';
 
   return (
-    <>
-      {saleRounds.isRefreshing && (
-        // Mantine Container(sm 720px·px md·pt sm)·Text sm dimmed(gray-6) 계산값
-        <div className="mx-auto max-w-[720px] px-4 pt-3">
-          <p className="m-0 text-center text-sm text-ui-gray-6" aria-live="polite">
-            최신 회차 정보를 확인하는 중...
-          </p>
-        </div>
-      )}
-      {saleRounds.isStale && (
-        // Mantine Container·Box(p sm)·Text sm·Button light xs(mt xs) 계산값
-        <div className="mx-auto max-w-[720px] px-4 pt-3">
-          <div
-            className="p-3"
-            role="alert"
-            style={{
-              // ② 테두리 상자 대신 연회색 면(design-direction.md §3.1).
-              background: 'var(--color-surface-muted)',
-              borderRadius: 'var(--radius)',
-            }}
+    <CheckoutForm
+      items={cartItems}
+      totalAmount={totalAmount}
+      address={address}
+      onAddressChange={setAddress}
+      deliveryPhone={deliveryPhone}
+      onDeliveryPhoneChange={setDeliveryPhone}
+      deliveryPhoneError={deliveryPhoneValid ? null : ROUND_DELIVERY_PHONE_ERROR}
+      requestNote={requestNote}
+      onRequestNoteChange={setRequestNote}
+      paymentMethod={paymentMethod}
+      onPaymentMethodChange={setPaymentMethod}
+      isLoading={isLoading}
+      canPay={canPay && giftReady && packageLabelReady}
+      error={formError}
+      errorAction={
+        // 결제를 마치지 않은 이전 시도로 막혔으면 그 시도를 볼 수 있는 주문 내역으로 가는 길을 둔다(C-02).
+        // 회차 확인 오류(scheduleError)가 대신 보일 때는 한도 안내 버튼을 붙이지 않는다.
+        formError && formError === error && checkoutHoldLimited ? (
+          <Button
+            variant="outline"
+            size="md"
+            className="mt-3 w-full"
+            onClick={() => router.push(CHECKOUT_HOLD_LIMIT_ORDERS_PATH)}
           >
-            <p className="m-0 text-sm">최신 회차 정보를 불러오지 못했어요.</p>
-            {staleDetail && (
-              <p className="m-0 mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                {staleDetail}
-              </p>
-            )}
-            <Button variant="light" size="xs" className="mt-2.5" onClick={saleRounds.refetch}>
-              다시 시도
-            </Button>
-          </div>
-        </div>
-      )}
-      <CheckoutForm
-        items={cartItems}
-        totalAmount={totalAmount}
-        address={address}
-        onAddressChange={setAddress}
-        deliveryPhone={deliveryPhone}
-        onDeliveryPhoneChange={setDeliveryPhone}
-        deliveryPhoneError={deliveryPhoneValid ? null : ROUND_DELIVERY_PHONE_ERROR}
-        requestNote={requestNote}
-        onRequestNoteChange={setRequestNote}
-        paymentMethod={paymentMethod}
-        onPaymentMethodChange={setPaymentMethod}
-        isLoading={isLoading}
-        canPay={canPay && giftReady && packageLabelReady}
-        error={formError}
-        errorAction={
-          // 결제를 마치지 않은 이전 시도로 막혔으면 그 시도를 볼 수 있는 주문 내역으로 가는 길을 둔다(C-02).
-          // 회차 확인 오류(scheduleError)가 대신 보일 때는 한도 안내 버튼을 붙이지 않는다.
-          formError && formError === error && checkoutHoldLimited ? (
-            <Button
-              variant="outline"
-              size="md"
-              className="mt-3 w-full"
-              onClick={() => router.push(CHECKOUT_HOLD_LIMIT_ORDERS_PATH)}
-            >
-              {CHECKOUT_HOLD_LIMIT_ORDERS_LABEL}
-            </Button>
-          ) : undefined
-        }
-        onPay={requestPayment}
-        roundPayReadiness={{ phoneValid: deliveryPhoneValid, giftReady, packageLabelReady }}
-        closedNotice={
-          roundClosed ? (
-            <RoundClosedNotice
-              onCart={() => router.push('/cart')}
-              onHome={() => router.push('/')}
-            />
-          ) : undefined
-        }
-        roundDeliveryEndAt={schedule?.round.schedule.deliveryEndAt ?? null}
-        benchmark={{
-          arrivalLabel:
-            isFeatureOn('arrival-everywhere') && schedule
-              ? formatRoundTime(schedule.round.schedule.deliveryEndAt)
-              : null,
-          gift: isFeatureOn('gift') ? { value: gift, onChange: setGift } : undefined,
-          packageLabel: isFeatureOn('option-sheet')
-            ? { value: packageLabel, onChange: setPackageLabel }
-            : undefined,
-        }}
-      />
-    </>
+            {CHECKOUT_HOLD_LIMIT_ORDERS_LABEL}
+          </Button>
+        ) : undefined
+      }
+      onPay={requestPayment}
+      roundPayReadiness={{ phoneValid: deliveryPhoneValid, giftReady, packageLabelReady }}
+      closedNotice={
+        roundClosed ? (
+          <RoundClosedNotice onCart={() => router.push('/cart')} onHome={() => router.push('/')} />
+        ) : undefined
+      }
+      roundDeliveryEndAt={schedule?.round.schedule.deliveryEndAt ?? null}
+      benchmark={{
+        arrivalLabel:
+          isFeatureOn('arrival-everywhere') && schedule
+            ? formatRoundTime(schedule.round.schedule.deliveryEndAt)
+            : null,
+        gift: isFeatureOn('gift') ? { value: gift, onChange: setGift } : undefined,
+        packageLabel: isFeatureOn('option-sheet')
+          ? { value: packageLabel, onChange: setPackageLabel }
+          : undefined,
+      }}
+      notice={
+        <>
+          {saleRounds.isRefreshing && (
+            <p className="m-0 mb-3 text-center text-sm text-muted-foreground" aria-live="polite">
+              최신 회차 정보를 확인하는 중...
+            </p>
+          )}
+          {saleRounds.isStale && (
+            <div className="mb-4 rounded-[4px] bg-card p-4" role="alert">
+              <p className="m-0 font-bold">최신 회차 정보를 불러오지 못했어요.</p>
+              {staleDetail && (
+                <p className="m-0 mt-1 text-sm text-muted-foreground">{staleDetail}</p>
+              )}
+              <Button variant="secondary" className="mt-2.5" onClick={saleRounds.refetch}>
+                다시 시도
+              </Button>
+            </div>
+          )}
+        </>
+      }
+    />
   );
 }
 
@@ -850,26 +832,25 @@ function CartCheckoutContent() {
 
   if (cart.kind === 'loading') {
     return (
-      // Mantine Container(sm·px md·py lg)·Text 계산값
-      <div className="mx-auto max-w-[720px] px-4 py-5">
-        <p className="m-0 text-base">결제 상품을 확인하는 중...</p>
-      </div>
+      <PurchaseFrame title="결제">
+        <p className="m-0 py-5">결제 상품을 확인하는 중...</p>
+      </PurchaseFrame>
     );
   }
   if (cart.kind === 'invalid') {
     // 새 탭·주소 직접 열기처럼 탭 저장소에 결제할 상품이 없으면 막다른 화면 대신 돌아갈 길을 준다.
     return (
-      <div className="mx-auto max-w-[720px] px-4 py-5">
-        <p className="m-0 text-base leading-[1.55]">
-          결제할 상품 정보가 없어요. 장바구니에서 다시 결제해 주세요.
-        </p>
-        <Button size="lg" className="mt-5 w-full" onClick={() => router.push('/cart')}>
-          장바구니로 가기
-        </Button>
-        <Button variant="ghost" size="md" className="w-full" onClick={() => router.push('/')}>
-          홈으로
-        </Button>
-      </div>
+      <PurchaseFrame title="결제">
+        <div className="mx-auto flex min-h-[50vh] max-w-[400px] flex-col justify-center gap-2 text-center">
+          <p className="m-0 mb-4">결제할 상품 정보가 없어요. 장바구니에서 다시 결제해 주세요.</p>
+          <Button className="h-14 w-full text-[17px]" onClick={() => router.push('/cart')}>
+            장바구니로 가기
+          </Button>
+          <Button variant="ghost" size="md" className="w-full" onClick={() => router.push('/')}>
+            홈으로
+          </Button>
+        </div>
+      </PurchaseFrame>
     );
   }
   return cart.kind === 'round' ? (
@@ -893,9 +874,9 @@ export default function CheckoutPage() {
       />
       <Suspense
         fallback={
-          <div className="mx-auto max-w-[720px] px-4 py-5">
-            <p className="m-0 text-base">로딩 중...</p>
-          </div>
+          <PurchaseFrame title="결제">
+            <p className="m-0 py-5">로딩 중...</p>
+          </PurchaseFrame>
         }
       >
         <CheckoutContent />
