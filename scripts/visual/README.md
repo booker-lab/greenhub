@@ -9,13 +9,25 @@
 node scripts/visual/start.mjs                    # 셀러(어드민 포함) → http://127.0.0.1:3202/login
 node scripts/visual/start.mjs consumer           # 소비자 → http://127.0.0.1:3201/
 node scripts/visual/start.mjs driver             # 기사 → http://127.0.0.1:3203/login
-node scripts/visual/start.mjs consumer --phone   # Tailscale 주소에 바인딩 → 휴대폰에서 http://<Tailscale IP>:3201/
+node scripts/visual/start.mjs consumer --phone   # Tailscale 주소에 바인딩 → 휴대폰에서 http://<Tailscale IP>:3301/ (아래 "휴대폰 미리보기")
 node scripts/visual/start.mjs seller --now 2026-10-30T00:00:00+09:00  # 기준 시각을 정해 띄운다(아래 "기준 시각")
 node scripts/visual/start.mjs driver --prod      # 운영 빌드(next build && next start)로 띄운다(아래 "운영 빌드로 찍기")
 ```
 
 포트는 `apps.mjs`가 정한다. `dev:local`(3000~3003)과 로컬 E2E(127.0.0.x:3101~3103)를 피해 3200번대를 쓰고,
 가짜 API도 앱마다 따로 둬서(4201·4202·4203) 여러 앱을 동시에 띄울 수 있다.
+
+### 휴대폰 미리보기(`--phone`)
+
+- 포트와 기록 폴더를 자동 촬영과 따로 쓴다: 앱마다 포트에 100을 더하고(소비자 3301·4301, 셀러 3302·4302, 기사 3303·4303), 기록은 `%TEMP%\greenhub-visual\<app>-phone\`에 남는다. 휴대폰 미리보기를 켜 둔 채 자동 촬영 서버를 띄워도 된다.
+- 로그인: 시작 안내에 찍히는 로그인 주소(소비자 `http://<Tailscale IP>:4301/__login`)를 휴대폰에서 열면 가짜 계정의 세션 쿠키를 심고 앱 첫 화면으로 돌려보낸다. `/__login?next=/mypage`처럼 돌아갈 앱 안 주소를 줄 수 있다. 로그아웃은 `/__logout`이다.
+  - 쿠키는 그 실행의 `AUTH_SECRET`으로 만든다(`session-cookie.mjs`, 앱 인증 코드는 그대로). 서버를 다시 띄우면 로그인 주소를 다시 연다.
+  - 쿠키는 포트를 가리지 않아 같은 주소의 앱끼리 하나를 나눠 쓴다. 앱 여러 개를 켜 두었으면 볼 앱의 로그인 주소를 다시 연다.
+  - 이 주소는 `--phone`에만 있고 127.0.0.1과 Tailscale 주소에서만 열린다.
+- 앱 코드·설정을 바꾸지 않고 `phone-next.cjs`가 Next 설정 두 값만 덧입힌다: 산출물 폴더 `.next/phone`(같은 앱의 next dev 두 개를 동시에 띄우려면 필요하다)과 개발 표시("N") 숨김.
+- 같은 앱을 `next build`(`--prod` 포함)하면 `.next/phone`도 지워진다. 빌드한 뒤에는 휴대폰 미리보기를 다시 띄운다.
+
+### 앱마다 다른 점
 
 - 셀러: 로그인 화면에서 아무 이메일·비밀번호나 넣으면 겸직(어드민+셀러) 가짜 계정으로 들어간다.
 - 기사: 셀러와 같은 로컬 로그인이다. 승인된 가짜 기사 계정으로 들어가고, 배송판(준비·배송 중 탭, 수거 대기 탭의 내 수거·맡을 수 있는 주문 묶음과 여러 주문 한 번에 배송 시작 고르기·확인 창)·주문 상세(준비 중·수거 장소·배송 중·배송 보류)·배송 시작 확인 창·배송 보류 모달·배송 완료 사진 촬영(카메라 권한 없음 포함)·알림(toast)·오늘 완료 내역·지도·내 정보를 본다.
@@ -24,7 +36,7 @@ node scripts/visual/start.mjs driver --prod      # 운영 빌드(next build && n
   - 응답 모양은 API `DriverService.projectOrder`를 따르고, 전화번호는 실제 노출 규칙대로 단계별로만 넣었다.
   - 지도 화면의 카카오맵은 외부 스크립트라 그려지지 않는다.
 - 소비자: 기능 플래그가 꺼져 404인 화면(`/guarantee`·`/partner`·`/store/[id]`·`/mypage/wishlist`·`/mypage/purchase-history`)은 `screens`에 넣지 않는다(켠 모양은 `--set benchmark`).
-  - 소비자 앱은 E2E 헤더 게이트(`x-e2e-test-token`)가 있어 브라우저에서는 공개 화면만 볼 수 있다.
+  - 소비자 앱은 E2E 헤더 게이트(`x-e2e-test-token`)가 있어 브라우저에서는 공개 화면만 볼 수 있다(`--phone`은 로그인 주소로 들어간다).
   - 자동 캡처(`shots.mjs`)는 실행기가 만든 1회용 값(`runtime.json`)으로 로그인한다.
   - 하네스는 `E2E_TEST=true`로 띄우므로 로그인 화면에 운영에 없는 이메일 입력칸이 함께 보인다.
 - 종료는 Ctrl+C.
@@ -102,7 +114,7 @@ node scripts/visual/start.mjs consumer                  # shots.mjs는 서버가
 
 ```bash
 node scripts/visual/shots.mjs seller --label after                  # fixtures의 screens를 폰(390)·태블릿(768)·PC(1280)로 촬영
-node scripts/visual/shots.mjs seller --label after --viewports mobile,desktop  # 폭 고르기
+node scripts/visual/shots.mjs seller --label after --viewports mobile,desktop  # 폭 고르기. narrow(360)·pc(1024)·wide(1440)도 있다
 node scripts/visual/report.mjs seller --after after --out <폴더>     # 폰에서 볼 확인판 HTML 생성
 node scripts/visual/report.mjs seller --after after --before before --out <폴더>  # 작업 전·후 비교
 node scripts/visual/report.mjs consumer@after,seller@baseline --after after --before baseline --out <폴더>  # 앱마다 다른 캡처
@@ -190,6 +202,8 @@ node scripts/visual/diff.mjs seller --before before --after after --allow allow.
 | `tls-cert.mjs` | `--prod` 가짜 API용 1회용 자체 서명 인증서(의존성 없음) |
 | `firebase-emulator.mjs` | Auth·Firestore 에뮬레이터 기동·시드·커스텀 토큰(fixture에 `firestoreSeed`가 있을 때) |
 | `apps.mjs` | 앱별 포트 등 공통 설정 |
+| `session-cookie.mjs` | 가짜 로그인 세션 쿠키(`shots.mjs --prod`·`--phone` 로그인 주소 공용) |
+| `phone-next.cjs` | `--phone`의 next 산출물 폴더 분리·개발 표시 숨김(`phone.spec.mjs`) |
 | `clock.mjs` | 기준 시각(캡처 시계·fixture 일정) |
 | `shots.mjs` | 화면 자동 캡처(Playwright, `apps/e2e`의 설치본 사용) |
 | `steps.mjs` | 화면 안 동작(steps) 실행기(`shots.mjs`·`focus-trap.mjs` 공용) |

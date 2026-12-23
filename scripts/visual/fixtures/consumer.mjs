@@ -101,8 +101,9 @@ const UPCOMING_OPEN_MS = lastKstWeekdayHour(THURSDAY, 10, NOW_MS) + WEEK_MS;
 const UPCOMING_SCHEDULE = weeklySchedule(UPCOMING_OPEN_MS, UPCOMING_OPEN_MS + 86 * HOUR_MS);
 
 // ── 상품: 홈 스토어 판별(resolveHomeStoreId)은 상품 storeId가 한 곳일 때만 성립한다 ──
-// varietyId를 두지 않아 /varieties 조회를 만들지 않는다. 사진은 photos.mjs의 예시 사진이다.
-// 빅립은 상세 사진이 여러 장, v3는 사진이 없는 상품이다.
+// 빅립만 품종 도감(VARIETY)에 이어 두고 나머지는 varietyId가 없어 /varieties 조회를 만들지 않는다.
+// 사진은 photos.mjs의 예시 사진이다. 빅립은 상세 사진이 여러 장, v3는 사진이 없는 상품이다.
+// 고르는 기준(pickCriteria)은 빅립 셋·만천홍 하나이고, v3는 비워 그 구역이 빠진 모양을 본다.
 const PRODUCT_SPECS = [
   {
     name: '빅립',
@@ -116,6 +117,12 @@ const PRODUCT_SPECS = [
     bloom: 'half',
     care: 'easy',
     extras: {
+      varietyId: 'variety-big-lip',
+      pickCriteria: [
+        '꽃대가 두 줄기 이상 곧게 올라온 화분',
+        '아래쪽 꽃이 피고 위쪽 봉오리가 남아 오래 보는 화분',
+        '잎에 상처와 반점이 없고 뿌리가 단단한 화분',
+      ],
       size: { heightCm: 55, widthCm: 40, potDiameterCm: 15, bloomCount: 12 },
       light: 'medium',
       placements: ['living', 'office'],
@@ -159,6 +166,7 @@ const PRODUCT_SPECS = [
     bloom: 'full',
     care: 'normal',
     extras: {
+      pickCriteria: ['꽃이 줄지어 고르게 핀 화분'],
       size: { heightCm: 50, potDiameterCm: 15 },
       light: 'bright',
       placements: ['store', 'office'],
@@ -183,6 +191,31 @@ const PRODUCT_SPECS = [
     },
   },
 ];
+// 품종 도감. 키우는 법이 세 칸(물 주기·빛·온도)이라 두 칸씩 놓을 때 하나가 남는 모양을 본다.
+const VARIETY = {
+  id: 'variety-big-lip',
+  name: '빅립',
+  category: 'orchid',
+  subCategory: 'phalaenopsis',
+  flowerSize: 'large',
+  plantSize: 'medium',
+  availableStemTypes: ['외대', '쌍대'],
+  hasFragrance: true,
+  fragranceLevel: 'light',
+  bloomDuration: '60~90일',
+  careLevel: 'easy',
+  typicalColors: ['핑크'],
+  notes: '',
+  intro:
+    '꽃잎 가운데 입술 모양이 유난히 큰 호접란이에요.\n한 번 피면 두 달 넘게 볼 수 있어 처음 키우는 분께도 잘 맞아요.',
+  careGuide: {
+    watering: '겉흙이 마르면 2주에 한 번, 화분 밑으로 물이 흐를 만큼 줘요.',
+    light: '직사광선을 피한 밝은 창가가 좋아요.',
+    temperature: '15~25도가 좋아요. 겨울에는 창가 찬바람을 피해 주세요.',
+  },
+  occasions: ['housewarming', 'parents', 'companion'],
+  createdAt: CREATED_AT,
+};
 const PRODUCTS = PRODUCT_SPECS.map((spec, i) => ({
   id: `product-${i + 1}`,
   storeId: STORE_ID,
@@ -641,6 +674,10 @@ const benchmarkRoutes = [
  * - round-closed: 주문이 방금 끝나고 배송은 아직인 회차가 홈에 보이는 때.
  * - round-upcoming: 주문 시작 시각이 아직 오지 않은 회차가 홈에 보이는 때.
  * - rounds-error: 공개 회차 목록 조회 실패.
+ * - rounds-slow: 공개 회차 목록 응답이 오지 않는 동안(불러오는 중).
+ * - item-closed: 판매 중 회차에서 첫 상품만 판매 종료.
+ * - product-failed: 상품 조회 실패(/products/product-failed). 서버가 미리 읽은 상품과 겹치지 않게 따로 둔 주소다.
+ * - legacy-store: 회차를 쓰지 않는 판매 방식(legacy)의 가게.
  */
 export const scenarioRoutes = {
   // 로그인 오류 화면: 가짜 API가 자격 정보 실패(401)를 돌려준다.
@@ -710,6 +747,45 @@ export const scenarioRoutes = {
       'GET',
       /^\/stores\/[^/]+\/sale-rounds\/public$/,
       () => ({ status: 500, body: { message: '서버 오류' } }),
+    ],
+  ],
+  'rounds-slow': [
+    [
+      'GET',
+      /^\/stores\/[^/]+\/sale-rounds\/public$/,
+      ({ url }) => ({ body: { items: publicRoundList(url, publicRounds) }, delay: 60_000 }),
+    ],
+  ],
+  'item-closed': [
+    [
+      'GET',
+      /^\/stores\/[^/]+\/sale-rounds\/public$/,
+      ({ url }) => ({
+        body: {
+          items: publicRoundList(url, publicRounds).map((round) =>
+            round.id === 'round-open' && round.items
+              ? {
+                  ...round,
+                  items: round.items.map((item, i) => (i === 0 ? { ...item, status: 'CLOSED' } : item)),
+                }
+              : round,
+          ),
+        },
+      }),
+    ],
+  ],
+  'product-failed': [
+    [
+      'GET',
+      /^\/products\/product-failed$/,
+      () => ({ status: 500, body: { message: '서버 오류' } }),
+    ],
+  ],
+  'legacy-store': [
+    [
+      'GET',
+      /^\/stores\/[^/]+\/public-profile$/,
+      () => ({ body: { ...PUBLIC_PROFILE, salesMode: 'legacy' } }),
     ],
   ],
   scheduled: [
@@ -884,6 +960,11 @@ export const routes = [
       return round ? { body: publicRoundDetail(round) } : notFound('회차 없음');
     },
   ],
+  [
+    'GET',
+    /^\/varieties\/([^/]+)$/,
+    ({ params: [id] }) => (id === VARIETY.id ? { body: VARIETY } : notFound('품종 없음')),
+  ],
   ['GET', /^\/banner$/, () => ({ body: BANNER })],
   // MY 주문 목록·주문 상세·주문 완료
   ['GET', /^\/orders$/, () => ({ body: ORDERS })],
@@ -933,6 +1014,81 @@ export const screens = [
     title: '상품 상세 · 마감된 회차',
     path: '/products/product-3?round=round-closed',
     auth: false,
+  },
+  // 상품 상세의 나머지 모양: 사진 없음, 판매 예정, 방금 마감, 판매 종료, 회차 밖 상품, 조회 실패, 불러오는 중, legacy.
+  {
+    id: 'product-no-photo',
+    group: '둘러보기',
+    title: '상품 상세 · 사진과 고르는 기준 없음',
+    path: '/products/product-3?round=round-open',
+    auth: false,
+  },
+  {
+    id: 'product-round-upcoming',
+    group: '둘러보기',
+    title: '상품 상세 · 판매 예정 회차',
+    path: '/products/product-1?round=round-upcoming',
+    auth: false,
+    scenario: 'round-upcoming',
+  },
+  {
+    id: 'product-round-just-closed',
+    group: '둘러보기',
+    title: '상품 상세 · 방금 주문 마감(배송 전)',
+    path: '/products/product-1?round=round-just-closed',
+    auth: false,
+    scenario: 'round-closed',
+  },
+  {
+    id: 'product-item-closed',
+    group: '둘러보기',
+    title: '상품 상세 · 판매 종료',
+    path: '/products/product-1?round=round-open',
+    auth: false,
+    scenario: 'item-closed',
+  },
+  {
+    id: 'product-not-in-round',
+    group: '둘러보기',
+    title: '상품 상세 · 회차에 없는 상품',
+    path: '/products/product-1?round=round-gone',
+    auth: false,
+    expectedErrors: ['status of 404 \\(Not Found\\).*/sale-rounds/public/round-gone'],
+  },
+  {
+    id: 'product-rounds-error',
+    group: '둘러보기',
+    title: '상품 상세 · 회차 조회 실패',
+    path: '/products/product-1?round=round-open',
+    auth: false,
+    scenario: 'rounds-error',
+    expectedErrors: ['status of 500 \\(Internal Server Error\\).*/sale-rounds/public'],
+  },
+  {
+    id: 'product-error',
+    group: '둘러보기',
+    title: '상품 상세 · 상품 조회 실패',
+    path: '/products/product-failed',
+    auth: false,
+    scenario: 'product-failed',
+    expectedErrors: ['status of 500 \\(Internal Server Error\\).*/products/product-failed'],
+  },
+  {
+    id: 'product-loading',
+    group: '둘러보기',
+    title: '상품 상세 · 불러오는 중',
+    path: '/products/product-1?round=round-open',
+    auth: false,
+    scenario: 'rounds-slow',
+    viewport: true,
+  },
+  {
+    id: 'product-legacy',
+    group: '둘러보기',
+    title: '상품 상세 · 회차를 쓰지 않는 가게',
+    path: '/products/product-1',
+    auth: false,
+    scenario: 'legacy-store',
   },
   {
     id: 'login',
@@ -1209,6 +1365,48 @@ export const screens = [
     expectedErrors: ['status of 500 \\(Internal Server Error\\).*/notifications/me'],
   },
   { id: 'category', group: '찾기', title: '상품 탭', path: '/category', auth: false },
+  {
+    id: 'category-closed',
+    group: '찾기',
+    title: '상품 탭 · 주문 마감(배송 전)',
+    path: '/category',
+    auth: false,
+    scenario: 'round-closed',
+  },
+  {
+    id: 'category-upcoming',
+    group: '찾기',
+    title: '상품 탭 · 판매 예정',
+    path: '/category',
+    auth: false,
+    scenario: 'round-upcoming',
+  },
+  {
+    id: 'category-error',
+    group: '찾기',
+    title: '상품 탭 · 회차 조회 실패',
+    path: '/category',
+    auth: false,
+    scenario: 'rounds-error',
+    expectedErrors: ['status of 500 \\(Internal Server Error\\).*/sale-rounds/public'],
+  },
+  {
+    id: 'category-loading',
+    group: '찾기',
+    title: '상품 탭 · 불러오는 중',
+    path: '/category',
+    auth: false,
+    scenario: 'rounds-slow',
+    viewport: true,
+  },
+  {
+    id: 'category-legacy',
+    group: '찾기',
+    title: '상품 탭 · 회차를 쓰지 않는 가게',
+    path: '/category',
+    auth: false,
+    scenario: 'legacy-store',
+  },
   { id: 'search', group: '찾기', title: '검색', path: '/search', auth: false },
   {
     id: 'search-result',
@@ -1326,7 +1524,7 @@ export const benchmarkScreens = [
     group: '홈',
     title: '홈 · 다음 회차만 예정',
     path: '/',
-    scenario: 'scheduled',
+    scenario: 'round-upcoming',
     features: ['open-alert', 'hide-empty-past', 'countdown-date'],
   },
   {
