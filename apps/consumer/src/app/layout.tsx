@@ -65,7 +65,7 @@ export default function RootLayout({
           <OfflineNotice />
           <div
             style={{
-              maxWidth: 430,
+              maxWidth: 'var(--app-frame-width, 430px)',
               margin: '0 auto',
               position: 'relative',
               backgroundColor: 'var(--color-bg)',

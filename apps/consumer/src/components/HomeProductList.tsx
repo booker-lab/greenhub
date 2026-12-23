@@ -17,6 +17,7 @@ import BlockSkeleton from '@/components/BlockSkeleton';
 import { Button } from '@/components/Button';
 import DeadlineSection from '@/components/DeadlineSection';
 import HomeRoundHero from '@/components/HomeRoundHero';
+import HomeSkeleton from '@/components/HomeSkeleton';
 import ProductCard from '@/components/ProductCard';
 import QuickAddToast, { type QuickAddToastState } from '@/components/QuickAddToast';
 import ResilientImage, { PRODUCT_IMAGE_FALLBACK } from '@/components/ResilientImage';
@@ -34,6 +35,7 @@ import {
   fetchPublicStoreProfile,
   storeProfileFailureMessage,
 } from '@/lib/public-store-profile';
+import { visibleRoundItems } from '@/lib/round-items';
 import {
   cartAddFailureMessage,
   roundItemCartInput,
@@ -55,6 +57,8 @@ type StoreModeStatus = 'loading' | 'ready' | StoreProfileFailure;
 interface StoreModeState {
   storeId: string | null;
   salesMode: SalesMode;
+  /** 같은 매장 정보에 들어 있는 가게 이름(홈 손글씨 카드). */
+  storeName: string | null;
   status: StoreModeStatus;
 }
 
@@ -71,21 +75,22 @@ function useStoreMode(storeId: string | null, productsLoading: boolean): StoreMo
   const [state, setState] = useState<StoreModeState>({
     storeId: null,
     salesMode: 'legacy',
+    storeName: null,
     status: 'loading',
   });
 
   useEffect(() => {
     if (productsLoading) {
-      setState({ storeId, salesMode: 'legacy', status: 'loading' });
+      setState({ storeId, salesMode: 'legacy', storeName: null, status: 'loading' });
       return;
     }
     if (!storeId) {
-      setState({ storeId: null, salesMode: 'legacy', status: 'ready' });
+      setState({ storeId: null, salesMode: 'legacy', storeName: null, status: 'ready' });
       return;
     }
 
     let active = true;
-    setState({ storeId, salesMode: 'legacy', status: 'loading' });
+    setState({ storeId, salesMode: 'legacy', storeName: null, status: 'loading' });
 
     void fetchPublicStoreProfile(storeId)
       .then((profile) => {
@@ -97,12 +102,13 @@ function useStoreMode(storeId: string | null, productsLoading: boolean): StoreMo
         setState({
           storeId,
           salesMode: normalizeSalesMode(value),
+          storeName: profile.name ?? null,
           status: 'ready',
         });
       })
       .catch((error: unknown) => {
         if (active) {
-          setState({ storeId, salesMode: 'legacy', status: classifyStoreProfileFailure(error) });
+          setState({ storeId, salesMode: 'legacy', storeName: null, status: classifyStoreProfileFailure(error) });
         }
       });
 
@@ -114,21 +120,16 @@ function useStoreMode(storeId: string | null, productsLoading: boolean): StoreMo
   return state;
 }
 
-function visibleItems(round: PublicSaleRound) {
-  return [...round.items]
-    .filter((item) => item.status !== 'HIDDEN')
-    .sort((a, b) => a.displayOrder - b.displayOrder);
-}
-
 // ① 외형 유지(UI 교체 P5): Mantine Box(div, component=Link면 a)·Stack(gap md 16·28·2·xl 32·4)·Group(gap md 16·8·
 // xs 10)·SimpleGrid cols 2(gap sm 12, 가로 12·세로 20)·Skeleton(radius md 8)·Divider(gray-3 1px, hr = separator 역할)·
 // Title order 2·4(줄 높이 1.35, 18px·1.45)·Text(p, 16px·1.55, size sm 15px·1.45, lineClamp)·Button light(sm·xs)와
 // 같은 값. text-sm은 tokens.css에서 Mantine size sm과 같은 크기·줄 높이다. Mantine Button은 vertical-align: middle이라
 // 블록 안에 놓인 버튼에는 align-middle을 준다.
-const TEXT = 'm-0 p-0 text-[16px] leading-[1.55]';
 const TEXT_SM = 'm-0 p-0 text-sm';
 const LINE_CLAMP_2 = 'line-clamp-2 text-ellipsis';
 const GRID = 'grid grid-cols-2 gap-3';
+// 회차 홈의 좌우 여백. PC는 본문 최대 1280px에 좌우 56px이다(ui-redesign-plan.md §3.4).
+const GUTTER = 'mx-auto w-full max-w-[1280px] px-5 home-wide:px-14';
 const ALERT_STACK = 'flex flex-col items-center justify-start gap-3 py-12';
 const CENTER_STACK = 'flex flex-col items-center justify-start gap-4';
 const DIVIDER = 'm-0 h-0 border-0 border-t border-solid border-ui-gray-3';
@@ -144,7 +145,7 @@ function RoundItems({
   isPast?: boolean;
   onQuickAdd?: (item: SaleRoundItem) => void;
 }) {
-  const items = visibleItems(round);
+  const items = visibleRoundItems(round);
   if (items.length === 0) {
     return (
       <div className={`${CENTER_STACK} py-8`}>
@@ -168,14 +169,14 @@ function RoundItems({
 
 const sectionTitleStyle = {
   color: 'var(--color-text)',
-  fontSize: 'var(--font-size-lg)',
-  fontWeight: 'var(--fw-extrabold)',
-  letterSpacing: '-0.01em',
+  fontFamily: 'var(--font-title)',
+  fontSize: 21,
+  fontWeight: 'var(--fw-bold)',
+  letterSpacing: '-0.03em',
 } as const;
 
-// 회차 홈의 운영 배너 자리(design-standard.md §5): 현재 회차 타일 아래, 연회색 면. 첫 화면의 색 면은 마감 알약
-// 하나라서 배너 면 색을 이 자리에서만 바꾼다(HeroBanner의 --home-banner-surface). 배너가 꺼져 있으면
-// (HeroBanner가 null) 빈 자리가 간격을 차지하지 않게 숨긴다.
+// 회차 홈의 운영 배너 자리: 현재 회차 타일 아래, 흰 종이 면(HeroBanner의 --home-banner-surface를 이 자리에서만 바꾼다).
+// 배너가 꺼져 있으면(HeroBanner가 null) 빈 자리가 간격을 차지하지 않게 숨긴다.
 const ROUND_BANNER_STYLE = {
   '--home-banner-surface': 'var(--color-surface-muted)',
 } as CSSProperties;
@@ -199,12 +200,10 @@ function RoundDirectHome({
   isStale,
   status,
   refetch,
-  storeId,
-  card,
+  storeName,
   banner,
 }: ReturnType<typeof useSaleRounds> & {
-  storeId: string | null;
-  card: CardContextValue;
+  storeName: string | null;
   banner?: ReactNode;
 }) {
   const { addItem } = useCart();
@@ -230,27 +229,11 @@ function RoundDirectHome({
     [addItem, router],
   );
 
-  if (loading) {
-    return (
-      // biome-ignore lint/a11y/useAriaPropsSupportedByRole: 교체 전(Mantine Stack·SimpleGrid·Container)과 같은 div의 aria-label이다. 역할 변경은 ② 단계에서 다룬다.
-      <div
-        className="flex flex-col items-stretch justify-start gap-4"
-        aria-label="판매 회차 불러오는 중"
-      >
-        {/* 제목 구역(배송일 제목·안내 줄·단계 표시) 자리 */}
-        <BlockSkeleton height={212} />
-        <div className={GRID}>
-          {[...Array(4)].map((_, index) => (
-            <BlockSkeleton key={index} height={260} />
-          ))}
-        </div>
-      </div>
-    );
-  }
+  if (loading) return <HomeSkeleton label="판매 회차 불러오는 중" />;
 
   if (status === 'error') {
     return (
-      <>
+      <div className={GUTTER}>
         <div className={ALERT_STACK} role="alert">
           {/* error는 useSaleRounds가 만든 고객 문구다(연결 안내 또는 "판매 회차를 불러오지 못했어요"). */}
           <p className={TEXT_SM} style={SECONDARY_COLOR}>
@@ -261,7 +244,7 @@ function RoundDirectHome({
           </Button>
         </div>
         <RoundBannerSlot banner={banner} />
-      </>
+      </div>
     );
   }
 
@@ -270,116 +253,111 @@ function RoundDirectHome({
   const nextRoundNotice = nextRound ? formatNextRoundNotice(nextRound) : null;
 
   return (
-    <div className="flex flex-col items-stretch justify-start gap-7">
-      {isRefreshing && (
-        <p className={`${TEXT_SM} text-center`} style={SECONDARY_COLOR} aria-live="polite">
-          최신 회차 정보를 확인하는 중...
-        </p>
-      )}
-      {isStale && (
-        <div
-          className="p-4"
-          role="alert"
-          // 노랑은 주문 마감에만 쓴다(design-direction.md §3.1). 지난 정보 안내는 연회색 면 + 검정 글자.
-          style={{
-            background: 'var(--color-surface-muted)',
-            borderRadius: 'var(--radius)',
-          }}
-        >
-          <p
-            className={TEXT_SM}
-            style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-text)' }}
-          >
-            {error ?? saleRoundsErrorMessage(null)}
-          </p>
-          <p className={`${TEXT_SM} mt-1`} style={SECONDARY_COLOR}>
-            지금은 이전에 불러온 회차 정보를 보여 드려요.
-          </p>
-          <Button
-            type="button"
-            variant="light"
-            size="xs"
-            className="mt-2.5 align-middle"
-            onClick={refetch}
-          >
-            다시 시도
-          </Button>
-        </div>
-      )}
-      {/* 배송일 제목 구역. 예전 연회색 요약 상자의 안내 줄(주문 마감·배송 지역·배송 약속·다음 회차)이 여기로 왔다. */}
-      <HomeRoundHero round={currentRound} nextRoundNotice={nextRoundNotice} />
-      <section aria-labelledby="current-round-title">
-        <div className="mb-3 flex flex-row flex-nowrap items-baseline justify-between gap-2.5">
-          <h2 id="current-round-title" className="m-0 leading-[1.35]" style={sectionTitleStyle}>
-            {currentRound ? roundSectionTitle(currentRound.status) : '이번 주 판매'}
-          </h2>
-          {currentRound && (
-            <p
-              className={`${TEXT} text-right`}
-              style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)' }}
-            >
-              {currentRound.name}
-              {currentRound.status === 'CLOSED' ? ' · 주문 마감' : ''}
+    <div>
+      {(isRefreshing || isStale) && (
+        <div className={`${GUTTER} flex flex-col gap-3 pb-4`}>
+          {isRefreshing && (
+            <p className={`${TEXT_SM} text-center`} style={SECONDARY_COLOR} aria-live="polite">
+              최신 회차 정보를 확인하는 중...
             </p>
           )}
+          {isStale && (
+            <div
+              className="p-4"
+              role="alert"
+              style={{ background: 'var(--color-surface)', borderRadius: 'var(--radius)' }}
+            >
+              <p
+                className={TEXT_SM}
+                style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-text)' }}
+              >
+                {error ?? saleRoundsErrorMessage(null)}
+              </p>
+              <p className={`${TEXT_SM} mt-1`} style={SECONDARY_COLOR}>
+                지금은 이전에 불러온 회차 정보를 보여 드려요.
+              </p>
+              <Button
+                type="button"
+                variant="light"
+                size="sm"
+                className="mt-2.5 align-middle"
+                onClick={refetch}
+              >
+                다시 시도
+              </Button>
+            </div>
+          )}
         </div>
-        {isFeatureOn('open-alert') && (currentRound?.status === 'SCHEDULED' || nextRoundNotice) && (
-          <div className="mb-4">
-            <KakaoChannelCta />
-          </div>
-        )}
-
-        {currentRound ? (
-          <RoundItems round={currentRound} onQuickAdd={handleQuickAdd} />
-        ) : (
-          <div className={`${CENTER_STACK} py-10`}>
-            <p className={TEXT_SM} style={DISABLED_COLOR}>
-              {isEmpty
-                ? '준비된 판매 회차가 없어요.'
-                : '지금 판매 중이거나 예정된 회차가 없어요.'}
-            </p>
-          </div>
-        )}
-      </section>
-
-      <RoundBannerSlot banner={banner} />
-
-      {!(isFeatureOn('hide-empty-past') && pastRounds.length === 0) && (
-      <>
-      <div
-        aria-hidden
-        className="-mx-4"
-        style={{ height: 8, background: 'var(--color-surface-muted)' }}
-      />
-
-      <section aria-labelledby="past-round-title">
-        <h2 id="past-round-title" className="m-0 mb-4 leading-[1.35]" style={sectionTitleStyle}>
-          지난 회차
-        </h2>
-        {pastRounds.length === 0 ? (
-          <div className={`${CENTER_STACK} py-8`}>
-            <p className={TEXT_SM} style={DISABLED_COLOR}>
-              아직 지난 회차가 없어요.
-            </p>
-          </div>
-        ) : (
-          <div className="flex flex-col items-stretch justify-start gap-8">
-            {pastRounds.map((round) => (
-              <div key={round.id}>
-                <p
-                  className={`${TEXT_SM} mb-2.5`}
-                  style={{ color: 'var(--color-text-secondary)', fontWeight: 700 }}
-                >
-                  {round.name}
-                </p>
-                <RoundItems round={round} isPast />
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-      </>
       )}
+      <HomeRoundHero
+        round={currentRound}
+        nextRoundNotice={nextRoundNotice}
+        storeName={storeName}
+      />
+      <div className={`${GUTTER} mt-7 flex flex-col items-stretch justify-start gap-9 home-wide:mt-10 home-wide:gap-14`}>
+        <section aria-labelledby="current-round-title">
+          <div className="mb-4 flex flex-row flex-wrap items-baseline justify-between gap-x-2.5">
+            <h2 id="current-round-title" className="m-0 leading-[1.35]" style={sectionTitleStyle}>
+              {currentRound ? roundSectionTitle(currentRound.status) : '이번 주 판매'}
+            </h2>
+            {currentRound && (
+              <p className={TEXT_SM} style={SECONDARY_COLOR}>
+                {currentRound.name}
+                {currentRound.status === 'CLOSED' ? ' · 주문 마감' : ''}
+              </p>
+            )}
+          </div>
+          {isFeatureOn('open-alert') && (currentRound?.status === 'SCHEDULED' || nextRoundNotice) && (
+            <div className="mb-4">
+              <KakaoChannelCta />
+            </div>
+          )}
+
+          {currentRound ? (
+            <RoundItems round={currentRound} onQuickAdd={handleQuickAdd} />
+          ) : (
+            <div className={`${CENTER_STACK} py-10`}>
+              <p className={TEXT_SM} style={SECONDARY_COLOR}>
+                {isEmpty
+                  ? '준비된 판매 회차가 없어요.'
+                  : '지금 판매 중이거나 예정된 회차가 없어요.'}
+              </p>
+            </div>
+          )}
+        </section>
+
+        <RoundBannerSlot banner={banner} />
+
+        {!(isFeatureOn('hide-empty-past') && pastRounds.length === 0) && (
+          <section
+            aria-labelledby="past-round-title"
+            className="pt-8"
+            style={{ borderTop: '1px solid var(--color-border)' }}
+          >
+            <h2 id="past-round-title" className="m-0 mb-4 leading-[1.35]" style={sectionTitleStyle}>
+              지난 회차
+            </h2>
+            {pastRounds.length === 0 ? (
+              <div className={`${CENTER_STACK} py-8`}>
+                <p className={TEXT_SM} style={SECONDARY_COLOR}>
+                  아직 지난 회차가 없어요.
+                </p>
+              </div>
+            ) : (
+              <div className="flex flex-col items-stretch justify-start gap-8">
+                {pastRounds.map((round) => (
+                  <div key={round.id}>
+                    <p className={`${TEXT_SM} mb-2.5`} style={{ ...SECONDARY_COLOR, fontWeight: 700 }}>
+                      {round.name}
+                    </p>
+                    <RoundItems round={round} isPast />
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+      </div>
       <QuickAddToast toast={toast} onClose={closeToast} />
     </div>
   );
@@ -614,14 +592,7 @@ function HomeProductListBody({
 
   let content: ReactNode;
   if (storeMode.status === 'loading') {
-    content = (
-      // biome-ignore lint/a11y/useAriaPropsSupportedByRole: 교체 전(Mantine Stack·SimpleGrid·Container)과 같은 div의 aria-label이다. 역할 변경은 ② 단계에서 다룬다.
-      <div className={GRID} aria-label="판매 정보 불러오는 중">
-        {[...Array(4)].map((_, index) => (
-          <BlockSkeleton key={index} height={260} />
-        ))}
-      </div>
-    );
+    content = <HomeSkeleton label="판매 정보 불러오는 중" />;
   } else if (storeMode.status !== 'ready') {
     content = (
       <div className={`${CENTER_STACK} py-12`} role="alert">
@@ -633,7 +604,7 @@ function HomeProductListBody({
   } else if (storeMode.salesMode === 'round_direct') {
     content = (
       <BenchmarkCardProvider value={card}>
-        <RoundDirectHome {...saleRounds} storeId={storeMode.storeId} card={card} banner={banner} />
+        <RoundDirectHome {...saleRounds} storeName={storeMode.storeName} banner={banner} />
       </BenchmarkCardProvider>
     );
   } else {
@@ -653,8 +624,17 @@ function HomeProductListBody({
   // 그리지 않는다(위에 먼저 그리면 회차 홈의 첫 화면이 배너만큼 밀렸다가 올라온다).
   const bannerOnTop = storeMode.status !== 'loading' && !isRoundDirect;
 
+  // 예전 판매 홈은 PC에서도 휴대폰 폭과 하단 메뉴를 그대로 쓴다. 판매 방식을 알기 전에는 운영 방식인 회차 홈으로 본다
+  // (BottomNav의 resolveNavSalesMode와 같은 규칙). PC 배치는 globals.css의 home-wide가 이 값으로 켠다.
+  const legacy = storeMode.status === 'ready' && !isRoundDirect;
+
+  // 회차 홈은 큰 사진이 화면 끝까지 닿으므로 여백을 안쪽 구역이 정한다. 매장 확인 실패 안내에는 구역이 없어 여기서 준다.
+  let padding: string | undefined;
+  if (legacy) padding = 'px-4 pt-4';
+  else if (bannerOnTop) padding = ` pt-4`;
+
   return (
-    <div className="px-4 pt-4">
+    <div data-home-layout={legacy ? 'narrow' : 'wide'} className={padding}>
       {bannerOnTop && banner}
       {content}
     </div>

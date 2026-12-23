@@ -148,7 +148,7 @@ export default async function HeroBanner() {
             fill
             src={banner.imageUrl}
             alt="배너"
-            sizes="(max-width: 430px) 40vw, 172px"
+            sizes="(min-width: 1024px) 468px, (max-width: 430px) 40vw, 172px"
             preload
             style={{ objectFit: 'cover', objectPosition: 'center' }}
           />

@@ -21,12 +21,12 @@ async function HomeStoreHint() {
   return storeId ? <HomeStorePrefetch storeId={storeId} /> : null;
 }
 
-// ① 외형 유지(UI 교체 P5): Mantine Container size sm(720px, 좌우 0·아래 96)·Box(좌우 md 16·위 40)와 같은 값.
-// 홈 구성은 docs/specs/frontend/design-standard.md §5를 따른다.
+// 홈 구성은 docs/specs/frontend/ui-redesign-plan.md §3을 따른다. 폭은 루트 layout의 틀(PC 회차 홈은 globals.css의
+// home-wide)이 정하고, PC 큰 사진이 화면 끝까지 닿느라 스크롤 막대만큼 넘치는 부분은 overflow-x-clip으로 자른다.
 // 사업자 관계 안내(카카오 채널 승인 증빙)는 상품 목록 아래에 둔다.
 export default function HomePage() {
   return (
-    <div className="mx-auto max-w-[720px] px-0 pt-0 pb-24">
+    <div className="overflow-x-clip pb-24 home-wide:pb-10">
       <script
         type="application/ld+json"
         // biome-ignore lint/security/noDangerouslySetInnerHtml: serializeJsonLd가 `<`를 이스케이프해 태그를 닫을 수 없다
@@ -39,7 +39,7 @@ export default function HomePage() {
       <Suspense fallback={null}>
         <HomeProductList banner={<HeroBanner />} />
       </Suspense>
-      <div className="mt-10 px-4">
+      <div className="mx-auto mt-10 max-w-[1280px] px-5 home-wide:px-14">
         <BusinessRelationshipNotice />
         <BusinessInfoFooter />
       </div>

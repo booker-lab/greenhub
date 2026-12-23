@@ -5,12 +5,10 @@ import { normalizeSalesMode } from '@greenhub/shared';
 import { Home, LayoutGrid, ShoppingCart, User, Users } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useSession } from 'next-auth/react';
 import { useEffect, useMemo, useState } from 'react';
-import { useCart } from '@/hooks/useCart';
 import { useProducts } from '@/hooks/useProducts';
+import { cartBadgeLabel, useVisibleCartCount } from '@/hooks/useVisibleCartCount';
 import { fetchPublicStoreProfile } from '@/lib/public-store-profile';
-import { isFeatureOn } from '@/lib/features';
 
 const ROUND_DIRECT_TABS = [
   { href: '/', label: '홈', Icon: Home, showBadge: false },
@@ -118,13 +116,7 @@ export default function BottomNav() {
 }
 
 function VisibleBottomNav({ pathname }: { pathname: string }) {
-  const { status: sessionStatus } = useSession();
-  const { itemCount } = useCart();
-  // 비회원 장바구니(guest-cart, 벤치마킹 비교 기능)가 켜지면 로그인 전에도 담은 수를 보여준다.
-  const visibleItemCount =
-    sessionStatus === 'authenticated' || (isFeatureOn('guest-cart') && sessionStatus !== 'loading')
-      ? itemCount
-      : 0;
+  const visibleItemCount = useVisibleCartCount();
   const { products, loading: productsLoading, error: productsError } = useProducts();
   const storeId = useMemo(() => findSingleStoreId(products), [products]);
   const storeMode = useStoreMode(storeId, productsLoading);
@@ -134,6 +126,7 @@ function VisibleBottomNav({ pathname }: { pathname: string }) {
 
   return (
     <nav
+      className="home-wide:hidden"
       style={{
         position: 'fixed',
         bottom: 0,
@@ -141,7 +134,6 @@ function VisibleBottomNav({ pathname }: { pathname: string }) {
         right: 0,
         zIndex: 100,
         backgroundColor: 'var(--color-bar)',
-        // 고정 바는 위쪽 1px 선 대신 옅은 그림자로 본문과 나눈다(design-direction.md §3.1).
         boxShadow: 'var(--bar-shadow)',
         height: 'calc(var(--bottom-nav-height, 64px) + env(safe-area-inset-bottom))',
         paddingBottom: 'env(safe-area-inset-bottom)',
@@ -183,7 +175,7 @@ function VisibleBottomNav({ pathname }: { pathname: string }) {
                         padding: '0 4px',
                       }}
                     >
-                      {visibleItemCount > 99 ? '99+' : visibleItemCount}
+                      {cartBadgeLabel(visibleItemCount)}
                     </div>
                   )}
                 </div>

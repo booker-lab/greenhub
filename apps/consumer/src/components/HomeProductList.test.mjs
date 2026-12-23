@@ -5,7 +5,7 @@ import test from 'node:test';
 const source = await readFile(new URL('./HomeProductList.tsx', import.meta.url), 'utf8');
 const tileSource = await readFile(new URL('./RoundTile.tsx', import.meta.url), 'utf8');
 const heroSource = await readFile(new URL('./HomeRoundHero.tsx', import.meta.url), 'utf8');
-const pillSource = await readFile(new URL('./RoundCountdownPill.tsx', import.meta.url), 'utf8');
+const stripSource = await readFile(new URL('./DeadlineStrip.tsx', import.meta.url), 'utf8');
 const bannerSource = await readFile(new URL('./HeroBanner.tsx', import.meta.url), 'utf8');
 const sliceRoundDirect = () =>
   source.slice(
@@ -34,24 +34,23 @@ test('round_direct 홈은 useSaleRounds 정본과 요구된 안내 순서를 사
   assert.match(source, /currentRound/);
   assert.match(source, /pastRounds/);
 
-  // 회차 홈: 배송일 제목 구역 → 이번 주 판매(타일) → 운영 배너 → 지난 회차 (design-standard.md §5).
+  // 회차 홈: 첫 구역(사진·제목·마감 띠) → 이번 주 판매(타일) → 운영 배너 → 지난 회차.
   const roundDirectSource = sliceRoundDirect();
-  inOrder(roundDirectSource.slice(roundDirectSource.indexOf('gap-7')), [
-    '<HomeRoundHero round={currentRound} nextRoundNotice={nextRoundNotice} />',
+  inOrder(roundDirectSource.slice(roundDirectSource.indexOf('<HomeRoundHero')), [
+    '<HomeRoundHero',
     '이번 주 판매',
     '<RoundItems round={currentRound} onQuickAdd={handleQuickAdd} />',
     '<RoundBannerSlot banner={banner} />',
     '지난 회차',
   ]);
-  // 제목 구역: 배송일 제목 → 마감 알약 → 배송 지역 → 주문 마감 → 배송 약속 → 단계 표시.
-  inOrder(heroSource, [
-    '{hero.deliveryDate}',
-    '문 앞 도착 회차',
-    '<RoundCountdownPill target={hero.countdown} />',
+  // 첫 구역: 큰 사진 → 손글씨 카드 → 제목 → 배송 날짜 → 배송 지역 → 마감 띠 → 단계별 날짜.
+  inOrder(heroSource.slice(heroSource.indexOf('<section')), [
+    '<ResilientImage',
+    '<HandwrittenNote',
+    '{hero.title[0]}',
+    '{hero.delivery}',
     '경기도 이천시 직접 배송',
-    "'주문 마감 일정 준비 중'",
-    // 배송 약속은 회차 도착 시각에서 만든다(문장·대체 문구는 lib/round-schedule-label 테스트가 고정한다).
-    'formatRoundDeliveryPromise(round?.schedule.deliveryEndAt)',
+    '<DeadlineStrip',
     '<details',
   ]);
   // 요일만 적은 고정 문구를 화면에 직접 쓰지 않는다.
@@ -59,35 +58,42 @@ test('round_direct 홈은 useSaleRounds 정본과 요구된 안내 순서를 사
   assert.doesNotMatch(heroSource, /화요일/);
 });
 
-test('홈 제목 구역은 상태 함수 하나로 줄어들고 52px 제목은 한 번만 쓴다', () => {
+test('홈 첫 구역의 문구는 상태 함수가 정하고 지금 단계를 접근성 트리에 남긴다', () => {
   assert.match(heroSource, /const hero = homeRoundHeroState\(round, now\);/);
-  // 제목·알약·단계 표시는 제목 상태가 있을 때만, 안내 줄은 항상 둔다.
-  assert.equal(heroSource.match(/\{titled && \(/g)?.length, 2);
+  assert.match(heroSource, /const feature = pickHomeFeature\(round\);/);
   assert.match(heroSource, /<h2\s+id=\{TITLE_ID\}/);
-  assert.equal(heroSource.match(/fontSize: 52/g)?.length, 1);
-  assert.match(heroSource, /fontSize: 22/);
-  assert.doesNotMatch(source, /fontSize: 52/);
-  // 지금 단계만 초록 글자이고 접근성 트리에도 지금 단계로 남는다.
   assert.match(heroSource, /aria-current=\{step\.current \? 'step' : undefined\}/);
   assert.match(heroSource, /<summary/);
-  // E2E가 기다리는 "주문 마감" 글자가 펼친 날짜 목록에서 한 번 더 잡히지 않게 단계 이름만 쓴다.
-  assert.doesNotMatch(heroSource.slice(heroSource.indexOf('<details')), /주문 마감/);
+  // E2E가 기다리는 "주문 마감" 글자는 마감 띠에 한 번만 있어야 한다. 이 파일에 직접 쓰지 않는다.
+  assert.doesNotMatch(heroSource, /주문 마감/);
 });
 
-test('마감 카운트다운은 전체 폭 띠가 아니라 제목 옆 알약이고 색 면은 마감 색 토큰만 쓴다', () => {
-  assert.doesNotMatch(source, /RoundCountdownStrip/);
-  assert.match(pillSource, /background: 'var\(--color-deadline\)'/);
-  assert.match(pillSource, /color: 'var\(--color-deadline-on\)'/);
-  assert.match(pillSource, /borderRadius: 'var\(--radius-full\)'/);
-  assert.match(pillSource, /fontVariantNumeric: 'tabular-nums'/);
-  // 시간은 마운트 뒤에만 센다(서버 렌더와 첫 화면이 어긋나지 않게).
-  assert.match(pillSource, /useState<number \| null>\(null\)/);
-  assert.match(pillSource, /formatCountdown\(remaining\)/);
-  // 제목 구역의 다른 면에는 바탕색을 칠하지 않는다.
-  assert.doesNotMatch(heroSource, /background/);
+test('손글씨 카드는 대표 상품의 한마디가 있을 때만 그리고, 가게 이름은 이미 받은 매장 정보에서 쓴다', () => {
+  assert.match(heroSource, /\{feature\?\.note && \(\s*<HandwrittenNote\s+note=\{feature\.note\}/);
+  assert.match(source, /storeName: profile\.name \?\? null/);
+  assert.match(source, /storeName=\{storeMode\.storeName\}/);
 });
 
-test('운영 배너는 회차 홈에서 타일 아래 연회색 면이고, 예전 판매 홈에서는 위쪽 그대로다', () => {
+test('불러오는 중 자리는 두 단계(판매 방식·회차) 모두 회차 홈과 같은 틀을 쓴다', () => {
+  assert.match(source, /<HomeSkeleton label="판매 정보 불러오는 중" \/>/);
+  assert.match(source, /<HomeSkeleton label="판매 회차 불러오는 중" \/>/);
+});
+
+test('예전 판매 홈으로 확인됐을 때만 PC 배치를 끈다', () => {
+  assert.match(source, /const legacy = storeMode\.status === 'ready' && !isRoundDirect;/);
+  assert.match(source, /data-home-layout=\{legacy \? 'narrow' : 'wide'\}/);
+});
+
+test('마감 띠는 마감 색 토큰을 쓰고 시간은 마운트 뒤에만 센다', () => {
+  assert.match(stripSource, /'var\(--color-deadline\)'/);
+  assert.match(stripSource, /'var\(--color-deadline-on\)'/);
+  assert.match(stripSource, /fontVariantNumeric: 'tabular-nums'/);
+  // 서버 렌더와 첫 화면이 어긋나지 않게.
+  assert.match(stripSource, /useState<number \| null>\(null\)/);
+  assert.match(stripSource, /formatTimeLeft\(/);
+});
+
+test('운영 배너는 회차 홈에서 타일 아래 흰 종이 면이고, 예전 판매 홈에서는 위쪽 그대로다', () => {
   assert.match(source, /'--home-banner-surface': 'var\(--color-surface-muted\)'/);
   assert.match(
     bannerSource,
@@ -133,13 +139,9 @@ test('매장을 알게 되는 즉시 판매 방식·회차 조회를 함께 시�
   );
 });
 
-test('주문 마감이 지난 회차는 "~까지" 대신 마감됨 문구로 보인다', () => {
+test('마감 띠의 문구는 지금 시각으로 판정한다(마감이 지나면 마감됐다고 쓴다)', () => {
   assert.match(heroSource, /const now = Date\.now\(\);/);
-  assert.match(
-    heroSource,
-    /formatOrderCloseStatus\(\s*round\.schedule\.orderCloseAt,\s*isRoundOrderClosed\(round, now\),\s*\)/,
-  );
-  assert.doesNotMatch(heroSource, /formatOrderCloseLabel\(/);
+  assert.match(heroSource, /deadline=\{roundDeadline\(round, now, /);
   assert.doesNotMatch(source, /formatOrderCloseLabel\(/);
 });
 
@@ -162,11 +164,11 @@ test('주문이 끝난 회차 아래에 받아 둔 회차 목록의 다음 회�
   // 판정은 순수 함수(lib/round-next-notice)가 하고, 홈은 useSaleRounds가 이미 받은 rounds만 넘긴다.
   assert.match(roundDirectSource, /findNextRoundAfterClose\(rounds, currentRound, Date\.now\(\)\)/);
   assert.match(roundDirectSource, /formatNextRoundNotice\(nextRound\)/);
-  // 안내는 제목 구역의 주문 마감 줄 바로 다음, 배송 약속 줄보다 앞에 둔다.
-  inOrder(heroSource, [
-    "'주문 마감 일정 준비 중'",
+  // 안내는 마감 띠 바로 다음에 둔다.
+  inOrder(heroSource.slice(heroSource.indexOf('<section')), [
+    '<DeadlineStrip',
     '{nextRoundNotice}',
-    'formatRoundDeliveryPromise(',
+    '<details',
   ]);
   // 카카오 채널 추가는 기존 컴포넌트를 open-alert 토글 아래에서만 다시 쓴다.
   assert.match(

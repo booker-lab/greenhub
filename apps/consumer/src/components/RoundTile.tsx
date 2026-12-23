@@ -1,11 +1,14 @@
 'use client';
 
 import type { SaleRoundItem } from '@greenhub/shared';
+import { Plus } from 'lucide-react';
 import Link from 'next/link';
-import ResilientImage, { PRODUCT_IMAGE_FALLBACK } from '@/components/ResilientImage';
+import ArchPhoto, { PhotoPending } from '@/components/ArchPhoto';
+import ResilientImage from '@/components/ResilientImage';
 import type { PublicSaleRound } from '@/hooks/useSaleRounds';
 import { dogamLabel } from '@/lib/dogam-label';
 import { isFeatureOn } from '@/lib/features';
+import { splitRoundItems } from '@/lib/round-items';
 import { canQuickAdd } from '@/lib/round-quick-add';
 import {
   CardDiscount,
@@ -15,32 +18,13 @@ import {
   useBenchmarkCard,
 } from './benchmark/CardExtras';
 
-// 회차 상품 도감 타일(design-direction.md §4.1, §8 D1). 홈·상품 탭이 함께 쓴다.
-// - 연회색 단색 타일 위 4:5 사진, 타일 밖 아래에 이름 → 가격(+ 남은 수량) → 도감 라벨.
-// - 7개마다(index % 7 === 0) 한 상품을 2칸 크기로 키운다. 높이는 한 행이라 사진은 8:5다(2칸 폭 × 5/8 = 1칸 폭 × 5/4).
-//   마지막 타일이 한 줄에 혼자 남아 옆 칸이 비면 그 타일도 2칸으로 키운다(2026-12-02 사용자 결정 "추천안대로").
-// - 타일마다 붙던 도착·판매 예정·판매 종료 태그는 없다. 품절과 열린 회차 안의 판매 종료 상품은 그리드에서 빼
-//   그리드 아래 한 줄 목록으로 모은다. 지난 회차는 회차 전체가 끝난 기록이라 그대로 그리드에 둔다.
+// 회차 상품 타일(ui-redesign-plan.md §3.3). 홈·상품 탭이 함께 쓴다.
+// - 두 줄(PC 홈은 네 줄)로 놓는 아치 사진, 그 아래에 이름 → 가격(+ 남은 수량) → 도감 라벨.
+// - 품절과 열린 회차 안의 판매 종료 상품은 타일에서 빼 아래 한 줄 목록으로 모은다(lib/round-items).
+//   지난 회차는 회차 전체가 끝난 기록이라 그대로 타일에 둔다.
 
-const FEATURE_EVERY = 7;
-
-export function isFeatureTile(index: number, total?: number) {
-  if (index % FEATURE_EVERY === 0) return true;
-  // 대표 타일 뒤 1칸 타일이 홀수 개로 끝나면 마지막 타일이 혼자 남는다.
-  return total !== undefined && index === total - 1 && (index % FEATURE_EVERY) % 2 === 1;
-}
-
-/** 그리드에서 빼서 아래 한 줄로 모을 상품의 표시 이름. 그리드에 둘 상품이면 null. */
-export function unavailableLabel(
-  item: SaleRoundItem,
-  round: PublicSaleRound,
-  isPast: boolean,
-): '품절' | '판매 종료' | null {
-  if (isPast) return null;
-  if (item.status === 'SOLD_OUT') return '품절';
-  if (round.status === 'OPEN' && item.status === 'CLOSED') return '판매 종료';
-  return null;
-}
+export const TILE_GRID =
+  'grid grid-cols-2 gap-x-3.5 gap-y-[26px] home-wide:grid-cols-4 home-wide:gap-x-6 home-wide:gap-y-9';
 
 function roundItemHref(item: SaleRoundItem, round: PublicSaleRound) {
   return `/products/${encodeURIComponent(item.productId)}?round=${encodeURIComponent(round.id)}`;
@@ -78,92 +62,62 @@ function DogamLabel({ productId }: { productId: string }) {
   return (
     // 한 줄에서 잘리면 뒤쪽 정보(높이·관리)가 사라져 두 줄까지 낱말 단위로 보인다(2026-11-26 사용자 결정).
     <p
-      className="m-0 mt-1 line-clamp-2 p-0 [word-break:keep-all]"
-      style={{ ...smallLabel, color: 'var(--color-text-secondary)' }}
+      className="m-0 line-clamp-2 p-0 text-[14px] leading-[1.45] [word-break:keep-all]"
+      style={{ color: 'var(--color-text-secondary)' }}
     >
       {label}
     </p>
   );
 }
 
-const overlayStyle = (ratio: string) =>
-  ({
-    aspectRatio: ratio,
-    left: 0,
-    pointerEvents: 'none',
-    position: 'absolute',
-    top: 0,
-    width: '100%',
-  }) as const;
-
 function RoundTile({
   item,
   round,
   isPast,
-  feature,
   ariaLabel,
   onQuickAdd,
 }: {
   item: SaleRoundItem;
   round: PublicSaleRound;
   isPast: boolean;
-  feature: boolean;
   ariaLabel?: string;
   onQuickAdd?: (item: SaleRoundItem) => void;
 }) {
-  const ratio = feature ? '8/5' : '4/5';
   const quickAdd = onQuickAdd && canQuickAdd(item, round.status, isPast) ? onQuickAdd : null;
 
   return (
-    <div
-      className={feature ? 'col-span-2' : undefined}
-      style={{ position: 'relative', minWidth: 0 }}
-    >
+    <div className="relative min-w-0 home-wide:[--arch:0.945]">
       <Link
         href={roundItemHref(item, round)}
         aria-label={ariaLabel}
-        style={{ display: 'block', minWidth: 0, color: 'inherit', textDecoration: 'none' }}
+        className="block min-w-0"
+        style={{ color: 'inherit', textDecoration: 'none' }}
       >
-        <div
-          style={{
-            position: 'relative',
-            aspectRatio: ratio,
-            overflow: 'hidden',
-            borderRadius: 'var(--radius)',
-            background: 'var(--color-surface-muted)',
-            opacity: isPast ? 0.6 : 1,
-          }}
-        >
-          <ResilientImage
-            fill
-            src={item.productImageUrlSnapshot ?? PRODUCT_IMAGE_FALLBACK}
-            fallbackSrc={PRODUCT_IMAGE_FALLBACK}
-            alt={item.productNameSnapshot}
-            sizes={feature ? '(max-width: 600px) 100vw, 66vw' : '(max-width: 600px) 50vw, 33vw'}
-            style={{ objectFit: 'cover' }}
-          />
-        </div>
+        <ArchPhoto
+          src={item.productImageUrlSnapshot}
+          alt={item.productNameSnapshot}
+          sizes="(min-width: 1024px) 274px, (max-width: 430px) 50vw, 188px"
+          dimmed={isPast}
+        />
         <CardSellerLine />
         <p
-          className={`m-0 line-clamp-2 text-ellipsis p-0 ${isFeatureOn('seller-store') ? 'mt-0.5' : 'mt-2'}`}
+          className={`m-0 line-clamp-2 text-ellipsis p-0 text-[18px] leading-[1.4] ${isFeatureOn('seller-store') ? 'mt-0.5' : 'mt-2.5'}`}
           style={{
             color: 'var(--color-text)',
-            fontSize: 'var(--font-size-sm)',
+            fontFamily: 'var(--font-title)',
             fontWeight: 'var(--fw-bold)',
-            lineHeight: 1.35,
+            letterSpacing: '-0.03em',
           }}
         >
           {item.productNameSnapshot}
         </p>
-        <div className="mt-0.5 flex flex-row items-baseline justify-between gap-2">
+        <div className="flex flex-row flex-wrap items-baseline justify-between gap-x-2">
           <p
             className="m-0 p-0"
             style={{
               color: 'var(--color-text)',
-              fontSize: 'var(--font-size-md)',
               fontVariantNumeric: 'tabular-nums',
-              fontWeight: 'var(--fw-extrabold)',
-              lineHeight: 1.55,
+              fontWeight: 'var(--fw-bold)',
             }}
           >
             {item.roundPrice.toLocaleString()}원
@@ -174,53 +128,32 @@ function RoundTile({
         <DogamLabel productId={item.productId} />
         <CardMeta item={item} isPast={isPast} showLowStock={false} />
       </Link>
-      <div style={overlayStyle(ratio)}>
-        <CardWishButton productId={item.productId} roundId={round.id} name={item.productNameSnapshot} />
-      </div>
-      {quickAdd && (
-        // 사진 영역 위에 + 버튼을 겹친다(링크 안에 버튼을 넣지 않기 위해 형제로 둔다). §3.1: 그림자 없는 흰 원.
-        <div style={overlayStyle(ratio)}>
+      {/* 사진 위에 찜·담기 버튼을 겹친다(링크 안에 버튼을 넣지 않기 위해 형제로 둔다). */}
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0"
+        style={{ aspectRatio: 'var(--arch, 0.786)' }}
+      >
+        <CardWishButton
+          productId={item.productId}
+          roundId={round.id}
+          name={item.productNameSnapshot}
+        />
+        {quickAdd && (
           <button
             type="button"
             aria-label={`${item.productNameSnapshot} 장바구니에 담기`}
             onClick={() => quickAdd(item)}
+            className="pointer-events-auto absolute right-2 bottom-2 flex size-11 cursor-pointer items-center justify-center border-0 p-0 active:opacity-80"
             style={{
-              alignItems: 'center',
-              background: 'transparent',
-              border: 0,
-              bottom: 2,
-              cursor: 'pointer',
-              display: 'flex',
-              height: 'var(--touch-target)',
-              justifyContent: 'center',
-              padding: 0,
-              pointerEvents: 'auto',
-              position: 'absolute',
-              right: 2,
-              width: 'var(--touch-target)',
+              background: 'var(--color-primary)',
+              borderRadius: 'var(--radius-full)',
+              color: 'var(--primary-foreground)',
             }}
           >
-            <span
-              aria-hidden
-              style={{
-                alignItems: 'center',
-                background: 'var(--color-bg)',
-                borderRadius: 'var(--radius-full)',
-                color: 'var(--color-primary-dark)',
-                display: 'flex',
-                fontSize: 22,
-                fontWeight: 'var(--fw-extrabold)',
-                height: 34,
-                justifyContent: 'center',
-                lineHeight: 1,
-                width: 34,
-              }}
-            >
-              +
-            </span>
+            <Plus size={22} strokeWidth={1.9} aria-hidden />
           </button>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }
@@ -235,6 +168,7 @@ function UnavailableRow({
   round: PublicSaleRound;
   label: string;
 }) {
+  const thumbPending = <PhotoPending caption={false} drawingClassName="h-4/5 w-auto" />;
   return (
     <li>
       <Link
@@ -248,18 +182,22 @@ function UnavailableRow({
             width: 44,
             height: 44,
             borderRadius: 'var(--radius-tag)',
-            background: 'var(--color-surface-muted)',
+            background: 'var(--color-apricot)',
             opacity: 0.6,
           }}
         >
-          <ResilientImage
-            fill
-            src={item.productImageUrlSnapshot ?? PRODUCT_IMAGE_FALLBACK}
-            fallbackSrc={PRODUCT_IMAGE_FALLBACK}
-            alt=""
-            sizes="44px"
-            style={{ objectFit: 'cover' }}
-          />
+          {item.productImageUrlSnapshot ? (
+            <ResilientImage
+              fill
+              src={item.productImageUrlSnapshot}
+              fallback={thumbPending}
+              alt=""
+              sizes="44px"
+              style={{ objectFit: 'cover' }}
+            />
+          ) : (
+            thumbPending
+          )}
         </span>
         <span className="flex min-w-0 flex-col">
           <span
@@ -271,7 +209,9 @@ function UnavailableRow({
               lineHeight: 1.45,
             }}
           >
-            <span style={{ color: 'var(--color-text)', fontWeight: 'var(--fw-bold)' }}>{label}</span>
+            <span style={{ color: 'var(--color-text)', fontWeight: 'var(--fw-bold)' }}>
+              {label}
+            </span>
             {' · '}
             {item.productNameSnapshot}
             {' · '}
@@ -306,25 +246,18 @@ export default function RoundTileGrid({
   tileLabel?: (item: SaleRoundItem) => string | undefined;
   onQuickAdd?: (item: SaleRoundItem) => void;
 }) {
-  const gridItems: SaleRoundItem[] = [];
-  const unavailable: Array<{ item: SaleRoundItem; label: string }> = [];
-  for (const item of items) {
-    const label = unavailableLabel(item, round, isPast);
-    if (label) unavailable.push({ item, label });
-    else gridItems.push(item);
-  }
+  const { tiles, unavailable } = splitRoundItems(items, round, isPast);
 
   return (
     <>
-      {gridItems.length > 0 && (
-        <div className="grid grid-cols-2 gap-x-3 gap-y-5">
-          {gridItems.map((item, index) => (
+      {tiles.length > 0 && (
+        <div className={TILE_GRID}>
+          {tiles.map((item) => (
             <RoundTile
               key={item.id}
               item={item}
               round={round}
               isPast={isPast}
-              feature={isFeatureTile(index, gridItems.length)}
               ariaLabel={tileLabel?.(item)}
               onQuickAdd={onQuickAdd}
             />
@@ -332,9 +265,7 @@ export default function RoundTileGrid({
         </div>
       )}
       {unavailable.length > 0 && (
-        <ul
-          className={`m-0 flex list-none flex-col gap-2 p-0 ${gridItems.length > 0 ? 'mt-6' : ''}`}
-        >
+        <ul className={`m-0 flex list-none flex-col gap-2 p-0 ${tiles.length > 0 ? 'mt-6' : ''}`}>
           {unavailable.map(({ item, label }) => (
             <UnavailableRow key={item.id} item={item} round={round} label={label} />
           ))}
