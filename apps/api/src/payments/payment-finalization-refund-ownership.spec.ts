@@ -395,7 +395,7 @@ describe('PILOT-PAYMENT-FINALIZATION-REFUND-OWNERSHIP-27C', () => {
     });
   });
 
-  it('28C-CE. pre-existing foreign owner: provider 0, foreign token/status preserved', async () => {
+  it('28C-CE. pre-existing foreign owner: provider 0, in-flight 503, foreign token/status and order preserved', async () => {
     const occ = createOccFirestore();
     const fixture = makeFixture(occ, {
       finalizationRefund: {
@@ -411,7 +411,8 @@ describe('PILOT-PAYMENT-FINALIZATION-REFUND-OWNERSHIP-27C', () => {
 
     await expect(
       fixture.service.finalizePaidOrder('order-1', paidPayment(99999)),
-    ).resolves.toEqual({ ok: false, reason: 'amount_mismatch' });
+    ).rejects.toMatchObject({ status: 503 });
+    expect(occ.getData('orders/order-1')?.['status']).toBe('PENDING');
 
     expect(fixture.portone.refund).not.toHaveBeenCalled();
     expect(fixture.portone.getPayment).not.toHaveBeenCalled();

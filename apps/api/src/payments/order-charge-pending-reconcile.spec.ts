@@ -21,9 +21,9 @@ const NOW = Date.parse('2026-11-07T03:00:00.000Z');
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 
-function paymentData(status: string, amount = FEE) {
+function paymentData(status: string, amount = FEE, id = 'ignored') {
   return {
-    id: 'ignored',
+    id,
     status,
     amount: { total: amount },
     method: { type: 'CARD' },
@@ -168,9 +168,10 @@ describe('웹훅 밖 재배송비 확인(reconcilePendingCharges)', () => {
     async (_label, chargeOverrides, orderOverrides, reason) => {
       const occ = createOccFirestore();
       seedLinked(occ, 'c-unneeded', 'order-unneeded', chargeOverrides, orderOverrides);
+      // 환불하기 전에 PortOne을 다시 읽으므로 같은 결제 id로 답해야 한다.
       const { service, refund } = makeService(
         occ,
-        jest.fn().mockResolvedValue(paymentData('PAID')),
+        jest.fn().mockResolvedValue(paymentData('PAID', FEE, 'order-charge-c-unneeded')),
       );
 
       await service.reconcilePendingCharges();
@@ -345,7 +346,10 @@ describe('웹훅 밖 재배송비 확인(reconcilePendingCharges)', () => {
   it('필요 없어진 결제를 웹훅과 동시에 확정해도 PortOne 환불은 한 번이다', async () => {
     const occ = createOccFirestore();
     seedLinked(occ, 'c-race-refund', 'order-race-refund', {}, { status: 'CANCELLED' });
-    const { service, refund } = makeService(occ, jest.fn().mockResolvedValue(paymentData('PAID')));
+    const { service, refund } = makeService(
+      occ,
+      jest.fn().mockResolvedValue(paymentData('PAID', FEE, 'order-charge-c-race-refund')),
+    );
 
     const settled = await Promise.allSettled([
       service.handleWebhook('Transaction.Paid', 'order-charge-c-race-refund'),

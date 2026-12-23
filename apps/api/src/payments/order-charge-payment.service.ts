@@ -13,7 +13,10 @@ import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { FirestoreService } from '../firestore/firestore.service';
 import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
-import { isOrderCancelledOrCancelling } from '../orders/order-cancellation-state';
+import {
+  isOrderCancellationInProgress,
+  isOrderCancelledOrCancelling,
+} from '../orders/order-cancellation-state';
 import {
   isChargeForCurrentHold,
   isCurrentRedeliveryChargeLinked,
@@ -114,7 +117,19 @@ export type PendingChargeCheckResult =
   | 'lookup_failed'
   | 'finalize_failed';
 
-type ChargeRefundClaimStatus = 'CLAIMED' | 'UNKNOWN';
+// READY: 환불할 결제를 PAID로 기록하며 함께 남긴 표시. 아직 아무도 환불을 시작하지 않았다.
+type ChargeRefundClaimStatus = 'READY' | 'CLAIMED' | 'UNKNOWN';
+
+// - verifyTarget: 운영자 재시도. 소유권 트랜잭션이 최신 주문으로 환불해야 하는 재배송비인지 확인한다.
+// - autoRetryLimit: 주기 작업. 같은 확인을 하고 사유도 그 트랜잭션이 정한다.
+type ChargeRefundRequest = { reason: string; verifyTarget?: true } | { autoRetryLimit: number };
+
+type ChargeRefundHandOverStage =
+  | 'order_missing'
+  | 'charge_mismatch'
+  | 'charge_in_use'
+  | 'ownership_marker'
+  | 'auto_retry_stopped';
 
 type ChargeRefundPayload = {
   chargeId: string;
@@ -125,15 +140,122 @@ type ChargeRefundPayload = {
 };
 
 type ChargeRefundClaimOutcome =
-  | { outcome: 'claimed_fresh'; token: string; providerKey: string; payload: ChargeRefundPayload }
-  | { outcome: 'claimed_retry'; token: string; providerKey: string; payload: ChargeRefundPayload }
+  | {
+      // readback_only: 자동 재시도 상한에 닿아 요청하지 않고 PortOne이 이미 취소했는지만 확인한다.
+      outcome: 'claimed_fresh' | 'claimed_retry' | 'readback_only';
+      token: string;
+      providerKey: string;
+      providerReason: string;
+      payload: ChargeRefundPayload;
+    }
   | { outcome: 'already_handled' }
   // 다른 시도가 아직 만료되지 않은 CLAIMED claim을 쥐고 있고 환불은 끝나지 않았다.
   | { outcome: 'claim_in_flight' }
-  | { outcome: 'doc_missing' };
+  | { outcome: 'doc_missing' }
+  // 환불 표시가 있는데 읽을 수 없다. 이미 요청했을 수 있어 새 키로 환불하지 않는다.
+  | { outcome: 'claim_unreadable' }
+  // 운영자 재시도에만 돌려준다.
+  | { outcome: 'not_refundable' }
+  // 아래는 주기 작업에만 돌려준다.
+  | { outcome: 'auto_retry_stopped' }
+  | { outcome: 'not_automatic_target' }
+  | {
+      outcome: 'hand_over';
+      failureStage: ChargeRefundHandOverStage;
+      token: unknown;
+      payload: ChargeRefundPayload;
+    };
 
-// 환불 시도 결과. claim_in_flight는 다른 시도가 claim을 쥔 채 환불을 끝내지 않은 상태다.
-type ChargeRefundRunResult = 'handled' | 'claim_in_flight';
+/**
+ * 환불 시도 결과.
+ * - claim_in_flight: 다른 시도가 claim을 쥔 채 환불을 끝내지 않았다.
+ * - claim_unreadable: 환불 표시를 읽을 수 없어 환불하지 않았다. 아무것도 쓰지 않았고 청구는 PAID로 남는다.
+ * - auto_retry_stopped: 주기 작업이 더 이어받지 않는다. 운영 기록으로 사람에게 넘겼다.
+ * - not_automatic_target: 주기 작업이 환불할 재배송비가 아니다. 아무것도 쓰지 않았다.
+ * - not_refundable: 운영자가 다시 시도했지만 환불해야 하는 재배송비인지 확인되지 않았다. 아무것도 쓰지 않았다.
+ */
+export type ChargeRefundRunResult =
+  | 'handled'
+  | 'claim_in_flight'
+  | 'claim_unreadable'
+  | 'auto_retry_stopped'
+  | 'not_automatic_target'
+  | 'not_refundable';
+
+/**
+ * PAID로 기록된 재배송비를 이어서 환불해도 되는지. 웹훅 재전송·10분 작업·운영자 재시도가 함께 쓴다.
+ * - refund: 취소(진행) 주문이거나 필요 없어진 결제로 기록됐다.
+ * - normal: 정상 재배송비다.
+ * - unsafe: 환불 조건에는 맞지만 문서끼리 어긋나거나 주문이 지금 쓰는 결제라 사람이 봐야 한다.
+ */
+type ContinuedChargeRefund =
+  | { kind: 'refund'; reason: string }
+  | { kind: 'normal' }
+  | { kind: 'unsafe'; failureStage: 'charge_mismatch' | 'charge_in_use' };
+
+function continuedChargeRefund(
+  order: Record<string, any> | null,
+  charge: Record<string, any>,
+  chargeId: string,
+): ContinuedChargeRefund {
+  const cancelled = isOrderCancelledOrCancelling(order);
+  if (!cancelled && !charge['unneededPaidAt']) return { kind: 'normal' };
+  if (
+    charge['id'] !== chargeId ||
+    charge['portonePaymentId'] !== `${PAYMENT_ID_PREFIX}${chargeId}` ||
+    (order &&
+      ((order['id'] ?? charge['orderId']) !== charge['orderId'] ||
+        order['storeId'] !== charge['storeId']))
+  ) {
+    return { kind: 'unsafe', failureStage: 'charge_mismatch' };
+  }
+  if (cancelled) return { kind: 'refund', reason: CANCELLED_ORDER_CHARGE_REFUND_REASON };
+  if (order && isChargeUsedByOrder(order, charge, chargeId)) {
+    return { kind: 'unsafe', failureStage: 'charge_in_use' };
+  }
+  return { kind: 'refund', reason: UNNEEDED_CHARGE_REFUND_REASON };
+}
+
+/**
+ * 주문의 마지막 유료 보류에 연결된 청구인지. 보류가 풀린 뒤에도 연결이 남으므로 재배송을 기다리는 주문과
+ * 그 결제로 재개한 주문을 함께 가린다. 결제 없이 보류를 닫는 고객 사유 종결은 이 결제를 쓰지 않는다.
+ */
+function isChargeUsedByOrder(
+  order: Record<string, any>,
+  charge: Record<string, any>,
+  chargeId: string,
+): boolean {
+  if (order['status'] === 'CLOSED_UNDELIVERED') return false;
+  const hold = order['deliveryHold'] as Record<string, any> | null | undefined;
+  return isCurrentRedeliveryChargeLinked(
+    { ...order, deliveryHold: hold ? { ...hold, resolvedAt: null } : null },
+    charge,
+    chargeId,
+  );
+}
+
+/** 이 버전이 이어받을 수 있는 환불 표시. 주기 작업은 모르는 소유자·상태의 표시를 덮어쓰지 않는다. */
+function isResumableRefundClaim(stored: Record<string, any>): boolean {
+  const { token, owner = REFUND_OWNER, status = 'CLAIMED' } = stored;
+  return (
+    typeof token === 'string' &&
+    token.length > 0 &&
+    owner === REFUND_OWNER &&
+    ['READY', 'CLAIMED', 'UNKNOWN'].includes(status)
+  );
+}
+
+/** 환불할 결제를 PAID로 기록하는 트랜잭션이 함께 쓴다. 환불 전에 멈춰도 10분 작업이 이 표시로 찾는다. */
+function createReadyChargeRefundClaim(now: unknown): Record<string, unknown> {
+  return {
+    token: randomUUID(),
+    owner: REFUND_OWNER,
+    status: 'READY' satisfies ChargeRefundClaimStatus,
+    providerKey: createPortoneRefundIdempotencyKey('order-charge-refund'),
+    expiresAt: Date.now() + REFUND_CLAIM_MS,
+    updatedAt: now,
+  };
+}
 
 @Injectable()
 export class OrderChargePaymentService {
@@ -531,9 +653,29 @@ export class OrderChargePaymentService {
         .get();
     const snap = await paidCharges();
     if (snap.docs.length === 0) return { unsettledCount: 0 };
-    await Promise.all(snap.docs.map((doc) => this.refundCharge(doc.ref, reason)));
+    await Promise.all(snap.docs.map((doc) => this.refundCharge(doc.ref, { reason })));
     const remaining = await paidCharges();
     return { unsettledCount: remaining.docs.length };
+  }
+
+  /**
+   * 10분 작업이 멈춘 재배송비 환불 한 건을 이어받는다. 웹훅 재전송이 환불을 이어 가는 재배송비만 대상이고,
+   * 취소가 진행 중이며 아직 CANCELLED가 아닌 주문의 재배송비는 그 취소 소유자가 끝내므로 제외한다. 이어받은
+   * 횟수가 상한에 닿으면 요청하지 않고 PortOne을 한 번 더 읽어, 이미 취소됐으면 끝내고 아니면 사람에게 넘긴다.
+   */
+  async resumeStoppedRefund(
+    chargeId: string,
+    options: { autoRetryLimit: number },
+  ): Promise<ChargeRefundRunResult> {
+    return this.refundCharge(this.firestore.doc(`orderCharges/${chargeId}`), options);
+  }
+
+  /** 운영자가 다시 시도한 재배송비 한 건만 환불한다. 환불해야 하는 재배송비가 아니면 아무것도 쓰지 않는다. */
+  async retryRefund(chargeId: string, reason: string): Promise<ChargeRefundRunResult> {
+    return this.refundCharge(this.firestore.doc(`orderCharges/${chargeId}`), {
+      reason,
+      verifyTarget: true,
+    });
   }
 
   private async finalizePaid(chargeId: string, paymentId: string, paymentData: PaymentData) {
@@ -567,17 +709,10 @@ export class OrderChargePaymentService {
           const paidOrderSnap = await tx.get(this.firestore.doc(`orders/${charge['orderId']}`));
           const paidOrder = paidOrderSnap.exists
             ? (paidOrderSnap.data() as Record<string, any>)
-            : undefined;
-          // 필요 없어진 결제로 기록된 청구도 환불이 끝날 때까지 웹훅 재전송이 환불을 이어 간다.
-          if (isOrderCancelledOrCancelling(paidOrder)) {
-            return {
-              ok: true,
-              reason: 'already_processed',
-              refundReason: CANCELLED_ORDER_CHARGE_REFUND_REASON,
-            };
-          }
-          return charge['unneededPaidAt']
-            ? { ok: true, reason: 'already_processed', refundReason: UNNEEDED_CHARGE_REFUND_REASON }
+            : null;
+          const target = continuedChargeRefund(paidOrder, charge, chargeId);
+          return target.kind === 'refund'
+            ? { ok: true, reason: 'already_processed', refundReason: target.reason }
             : { ok: true, reason: 'already_processed' };
         }
         // 실패 웹훅이 먼저 와 FAILED가 된 청구도 PortOne이 PAID를 확정하면 실제 결제다.
@@ -610,7 +745,7 @@ export class OrderChargePaymentService {
           // The customer completed payment after the order was cancelled (or
           // while cancellation is in progress). Record the provider-confirmed
           // payment and refund it instead of applying it to a cancelled order.
-          tx.update(chargeRef, paidUpdate);
+          tx.update(chargeRef, { ...paidUpdate, refundClaim: createReadyChargeRefundClaim(now) });
           return {
             ok: true,
             status: 'PAID',
@@ -630,7 +765,11 @@ export class OrderChargePaymentService {
         ) {
           // 승인된 돈인데 현재 보류에 필요 없는 결제다(주문 없음·보류 해소·다른 보류로 교체·배송 재개 뒤).
           // 400으로 끝내면 결제만 되고 기록·환불이 남지 않으므로 결제를 기록하고 환불한다.
-          tx.update(chargeRef, { ...paidUpdate, unneededPaidAt: now });
+          tx.update(chargeRef, {
+            ...paidUpdate,
+            unneededPaidAt: now,
+            refundClaim: createReadyChargeRefundClaim(now),
+          });
           return {
             ok: true,
             status: 'PAID',
@@ -643,11 +782,11 @@ export class OrderChargePaymentService {
       });
     const { refundReason, ...response } = result;
     if (refundReason) {
-      const refund = await this.refundCharge(chargeRef, refundReason);
-      if (refund === 'claim_in_flight') {
-        // 다른 시도가 claim을 잡은 뒤 환불 POST나 UNKNOWN 기록 전에 멈췄을 수 있다.
-        // 취소 주문·필요 없어진 PAID 재배송비를 다시 훑는 다른 경로는 없으므로 200으로 끝내지 않고
-        // 재시도 가능한 응답을 준다. PortOne 재전송이 claim 만료 뒤 takeover로 환불을 끝낸다.
+      const refund = await this.refundCharge(chargeRef, { reason: refundReason });
+      if (refund === 'claim_in_flight' || refund === 'claim_unreadable') {
+        // 다른 시도가 claim을 잡은 뒤 환불 POST나 UNKNOWN 기록 전에 멈췄거나, 환불 표시를 읽을 수 없다.
+        // 끝난 환불로 답하지 않고 재시도 가능한 응답을 준다. 멈춘 claim은 만료되면 PortOne 재전송이나 10분
+        // 작업이 이어받아 끝낸다.
         throw new ServiceUnavailableException(
           '재배송비 환불이 아직 끝나지 않았습니다. 잠시 후 다시 시도해 주세요.',
         );
@@ -705,7 +844,10 @@ export class OrderChargePaymentService {
     return !isChargeForCurrentHold({ ...order, id: charge['orderId'] }, charge, chargeId);
   }
 
-  private async refundCharge(chargeRef: any, reason: string): Promise<ChargeRefundRunResult> {
+  private async refundCharge(
+    chargeRef: any,
+    request: ChargeRefundRequest,
+  ): Promise<ChargeRefundRunResult> {
     const token = randomUUID();
     // Retry purity: only the committed attempt's return value may authorize
     // the provider refund. An outer `let claimed` would leak an aborted
@@ -722,6 +864,59 @@ export class OrderChargePaymentService {
         if (charge['status'] !== 'PAID') return { outcome: 'already_handled' };
         const marker = this.readRefundMarker(charge);
         const now = this.firestore.Timestamp.now();
+        // Immutable payload for the external side effect.
+        const payload: ChargeRefundPayload = {
+          // 운영 기록과 재시도가 가리킬 대상이라 문서 안의 id가 아니라 실제 문서 ID를 쓴다.
+          chargeId: String(chargeRef.id),
+          orderId: String(charge['orderId'] ?? ''),
+          storeId: String(charge['storeId'] ?? ''),
+          portonePaymentId: charge['portonePaymentId'],
+          amount: charge['amount'],
+        };
+        const automatic = 'autoRetryLimit' in request;
+        const readOrder = async () => {
+          if (!payload.orderId) return null;
+          const orderSnap = await tx.get(this.firestore.doc(`orders/${payload.orderId}`));
+          return orderSnap.exists ? (orderSnap.data() as Record<string, any>) : null;
+        };
+        let reason: string;
+        if (automatic) {
+          const stored = charge['refundClaim'] as Record<string, any> | null | undefined;
+          if (!stored) return { outcome: 'not_automatic_target' };
+          if (stored['expiresAt'] > Date.now()) return { outcome: 'claim_in_flight' };
+          if (stored['autoRetryExhaustedAt']) {
+            // 넘긴 뒤 사람의 재시도가 멈추며 남긴 기한이다. 다시 조회되지 않게 비운다.
+            tx.update(chargeRef, { refundClaim: { ...stored, expiresAt: null } });
+            return { outcome: 'auto_retry_stopped' };
+          }
+          const order = await readOrder();
+          const handOver = { outcome: 'hand_over', token: stored['token'], payload } as const;
+          // 주문을 모르면 정상 재배송비인지 가릴 수 없다. 환불하지 않고 사람에게 넘긴다.
+          if (typeof order?.['status'] !== 'string') {
+            return { ...handOver, failureStage: 'order_missing' };
+          }
+          // 아직 CANCELLED가 아닌 취소는 그 소유자가 환불까지 끝낸다. 이미 CANCELLED면 취소 표시와 상관없이
+          // 이어받는다. 끝난 취소에 늦은 실패 표시가 남아도 아무도 맡지 않는 틈이 생기지 않는다.
+          if (order['status'] !== 'CANCELLED' && isOrderCancellationInProgress(order)) {
+            return { outcome: 'not_automatic_target' };
+          }
+          const target = continuedChargeRefund(order, charge, chargeRef.id);
+          if (target.kind === 'normal') return { outcome: 'not_automatic_target' };
+          if (target.kind === 'unsafe') return { ...handOver, failureStage: target.failureStage };
+          if (!isResumableRefundClaim(stored)) {
+            return { ...handOver, failureStage: 'ownership_marker' };
+          }
+          reason = target.reason;
+        } else {
+          if (request.verifyTarget) {
+            const order = await readOrder();
+            if (!order || continuedChargeRefund(order, charge, chargeRef.id).kind !== 'refund') {
+              return { outcome: 'not_refundable' };
+            }
+          }
+          reason = request.reason;
+        }
+        if (!marker && charge['refundClaim'] != null) return { outcome: 'claim_unreadable' };
         if (!marker) {
           // Fresh charge refund operation: fix the stable provider
           // idempotency identity now (charge namespace, disjoint from
@@ -734,75 +929,87 @@ export class OrderChargePaymentService {
               owner: REFUND_OWNER,
               status: 'CLAIMED' satisfies ChargeRefundClaimStatus,
               providerKey,
+              reason,
               expiresAt: Date.now() + REFUND_CLAIM_MS,
               updatedAt: now,
             },
             updatedAt: now,
           });
-          // Immutable payload for the external side effect.
-          return {
-            outcome: 'claimed_fresh',
-            token,
-            providerKey,
-            payload: {
-              chargeId: String(charge['id'] ?? chargeRef.id ?? chargeRef.path ?? ''),
-              orderId: String(charge['orderId'] ?? ''),
-              storeId: String(charge['storeId'] ?? ''),
-              portonePaymentId: charge['portonePaymentId'],
-              amount: charge['amount'],
-            },
-          };
+          return { outcome: 'claimed_fresh', token, providerKey, providerReason: reason, payload };
         }
         if (marker.owner !== REFUND_OWNER) return { outcome: 'already_handled' };
         if (marker.status === 'CLAIMED' && marker.expiresAt > Date.now()) {
           return { outcome: 'claim_in_flight' };
         }
         // Expired CLAIMED or any UNKNOWN: a prior attempt may already have
-        // reached the provider. Take over as uncertain so a getPayment
-        // readback is mandatory before any refund POST. The local token is
-        // reissued, but the provider idempotency identity is preserved.
+        // reached the provider, so claimed_retry makes a getPayment readback
+        // mandatory before any refund POST. The local token is reissued, but
+        // the provider idempotency identity is preserved. 실행 중에는 CLAIMED로
+        // 두어 응답이 늦는 동안 다른 호출이 끼어들지 못하게 하고, 실패하거나 결과가
+        // 불명확해진 뒤에만 UNKNOWN으로 바꾼다(persistUncertainRefund).
         // (Legacy claims without a key predate 28B and their prior POST, if
         // any, was unkeyed, so minting one at takeover is safe.)
         const providerKey =
           marker.providerKey ?? createPortoneRefundIdempotencyKey('order-charge-refund');
+        // 같은 키의 재요청은 본문도 같아야 하므로 그 키로 처음 보낸 사유를 그대로 쓴다.
+        // 사유가 없는 예전 claim은 본 결제 환불처럼 이번 사유를 저장하고 이후 그 사유로 고정한다.
+        const providerReason = marker.reason ?? reason;
+        const exhausted = automatic && marker.autoRetryCount >= request.autoRetryLimit;
         tx.update(chargeRef, {
           refundClaim: {
+            ...charge['refundClaim'],
             token,
             owner: REFUND_OWNER,
-            status: 'UNKNOWN' satisfies ChargeRefundClaimStatus,
+            status: 'CLAIMED' satisfies ChargeRefundClaimStatus,
             providerKey,
+            reason: providerReason,
+            ...(automatic && !exhausted ? { autoRetryCount: marker.autoRetryCount + 1 } : {}),
             expiresAt: Date.now() + REFUND_CLAIM_MS,
             updatedAt: now,
           },
           updatedAt: now,
         });
         return {
-          outcome: 'claimed_retry',
+          outcome: exhausted ? 'readback_only' : 'claimed_retry',
           token,
           providerKey,
-          payload: {
-            chargeId: String(charge['id'] ?? chargeRef.id ?? chargeRef.path ?? ''),
-            orderId: String(charge['orderId'] ?? ''),
-            storeId: String(charge['storeId'] ?? ''),
-            portonePaymentId: charge['portonePaymentId'],
-            amount: charge['amount'],
-          },
+          providerReason,
+          payload,
         };
       },
     );
-    if (claimResult.outcome === 'claim_in_flight') return 'claim_in_flight';
+    if (
+      claimResult.outcome === 'claim_in_flight' ||
+      claimResult.outcome === 'claim_unreadable' ||
+      claimResult.outcome === 'auto_retry_stopped' ||
+      claimResult.outcome === 'not_automatic_target' ||
+      claimResult.outcome === 'not_refundable'
+    ) {
+      return claimResult.outcome;
+    }
+    if (claimResult.outcome === 'hand_over') {
+      const { payload, failureStage, token: storedToken } = claimResult;
+      return this.handOverToOperator(chargeRef, payload, failureStage, storedToken);
+    }
     if (claimResult.outcome === 'already_handled' || claimResult.outcome === 'doc_missing') {
       return 'handled';
     }
 
     const charge = claimResult.payload;
     const claimToken = claimResult.token;
-    const providerKey = claimResult.providerKey;
+    const { providerKey, providerReason } = claimResult;
+    if (claimResult.outcome === 'readback_only') {
+      if (await this.isProviderCancelled(charge.portonePaymentId)) {
+        await this.completeAfterReadback(chargeRef, charge, providerReason, claimToken, providerKey);
+        return 'handled';
+      }
+      return this.handOverToOperator(chargeRef, charge, 'auto_retry_stopped', claimToken);
+    }
     if (claimResult.outcome === 'claimed_retry') {
       const reconciled = await this.reconcileUncertainRefund(
         chargeRef,
         charge,
-        reason,
+        providerReason,
         claimToken,
         providerKey,
       );
@@ -810,7 +1017,12 @@ export class OrderChargePaymentService {
     }
 
     try {
-      await this.portone.refund(charge.portonePaymentId, charge.amount, reason, providerKey);
+      await this.portone.refund(
+        charge.portonePaymentId,
+        charge.amount,
+        providerReason,
+        providerKey,
+      );
     } catch (error) {
       // Provider result UNKNOWN: never blind-release; persist uncertainty and
       // fail closed so the next attempt must read back provider state first.
@@ -818,7 +1030,7 @@ export class OrderChargePaymentService {
       throw error;
     }
     try {
-      await this.completeRefund(chargeRef, claimToken, reason);
+      await this.completeRefund(chargeRef, claimToken, providerReason);
     } catch (error) {
       // Provider POST already started; local persistence failure leaves the
       // outcome uncertain. Never blind-release.
@@ -832,6 +1044,50 @@ export class OrderChargePaymentService {
       throw error;
     }
     return 'handled';
+  }
+
+  private async isProviderCancelled(portonePaymentId: string): Promise<boolean> {
+    try {
+      return (await this.portone.getPayment(portonePaymentId))?.status === 'CANCELLED';
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * 10분 작업이 더 이어받지 않고 사람에게 넘긴다. 이때는 닫힌 운영 기록도 다시 열어 알린다. 넘긴 표시
+   * (autoRetryExhaustedAt)가 있으면 기록을 건드리지 않으므로, 그 뒤 사람이 닫은 기록은 다시 열리지 않는다.
+   * 표시의 키·사유는 그대로 두고 기한만 비워 다시 조회되지 않게 한다. 그 사이 소유자가 바뀌었으면 쓰지 않는다.
+   */
+  private async handOverToOperator(
+    chargeRef: any,
+    charge: ChargeRefundPayload,
+    failureStage: ChargeRefundHandOverStage,
+    token: unknown,
+  ): Promise<ChargeRefundRunResult> {
+    const readStopped = async (tx: { get(ref: any): Promise<any> }) => {
+      const fresh = ((await tx.get(chargeRef)).data() ?? {}) as Record<string, any>;
+      const stored = fresh['refundClaim'] as Record<string, any> | null | undefined;
+      return fresh['status'] === 'PAID' &&
+        stored &&
+        stored['token'] === token &&
+        !stored['autoRetryExhaustedAt']
+        ? stored
+        : null;
+    };
+    await this.issueWriter?.createOrMergeIssue(this.refundIssue(charge, failureStage), undefined, {
+      precondition: async (tx) => (await readStopped(tx)) !== null,
+    });
+    await this.firestore.runTransaction(async (tx) => {
+      const stored = await readStopped(tx);
+      if (!stored) return;
+      const now = this.firestore.Timestamp.now();
+      tx.update(chargeRef, {
+        refundClaim: { ...stored, expiresAt: null, autoRetryExhaustedAt: now },
+        updatedAt: now,
+      });
+    });
+    return 'auto_retry_stopped';
   }
 
   /**
@@ -859,7 +1115,7 @@ export class OrderChargePaymentService {
     }
     if (providerState?.['status'] === 'CANCELLED') {
       // Provider already terminal: converge locally, never re-POST.
-      await this.completeRefund(chargeRef, token, reason);
+      await this.completeAfterReadback(chargeRef, charge, reason, token, providerKey);
       return 'already_handled';
     }
     const providerTotal = (providerState?.['amount'] as { total?: unknown } | undefined)?.[
@@ -876,14 +1132,36 @@ export class OrderChargePaymentService {
       throw error;
     }
     // Fresh ownership recheck: only the current token holder may POST.
-    const stillOwner: boolean = await this.firestore.runTransaction(async (tx) => {
-      const snap: any = await tx.get(chargeRef);
-      if (!snap.exists) return false;
-      const marker = this.readRefundMarker(snap.data() as Record<string, any>);
-      return marker?.token === token && marker?.owner === REFUND_OWNER;
-    });
+    let stillOwner: boolean;
+    try {
+      stillOwner = await this.firestore.runTransaction(async (tx) => {
+        const snap: any = await tx.get(chargeRef);
+        if (!snap.exists) return false;
+        const marker = this.readRefundMarker(snap.data() as Record<string, any>);
+        return marker?.token === token && marker?.owner === REFUND_OWNER;
+      });
+    } catch (error) {
+      await this.persistUncertainRefund(chargeRef, charge, token, providerKey, 'provider_readback');
+      throw error;
+    }
     if (!stillOwner) return 'already_handled';
     return 'proceed';
+  }
+
+  /** PortOne에서 이미 취소된 결제의 기록을 맞춘다. 실패하면 기한을 기다리지 않고 다시 할 수 있게 UNKNOWN으로 둔다. */
+  private async completeAfterReadback(
+    chargeRef: any,
+    charge: ChargeRefundPayload,
+    reason: string,
+    token: string,
+    providerKey: string,
+  ): Promise<void> {
+    try {
+      await this.completeRefund(chargeRef, token, reason);
+    } catch (error) {
+      await this.persistUncertainRefund(chargeRef, charge, token, providerKey, 'local_completion');
+      throw error;
+    }
   }
 
   private async completeRefund(chargeRef: any, token: string, reason: string) {
@@ -915,40 +1193,62 @@ export class OrderChargePaymentService {
     await this.firestore.runTransaction(async (tx) => {
       const snap: any = await tx.get(chargeRef);
       if (!snap.exists) return;
-      const marker = this.readRefundMarker(snap.data() as Record<string, any>);
+      const fresh = snap.data() as Record<string, any>;
+      const marker = this.readRefundMarker(fresh);
       if (marker?.token !== token) return;
       tx.update(chargeRef, {
         refundClaim: {
+          ...fresh['refundClaim'],
           token,
           owner: REFUND_OWNER,
           status: 'UNKNOWN' satisfies ChargeRefundClaimStatus,
           // Preserve the operation's provider identity across UNKNOWN
           // persistence so every retry POST reuses the first POST's key.
           providerKey: marker?.providerKey ?? providerKey,
-          expiresAt: Date.now() + REFUND_CLAIM_MS,
+          reason: marker.reason,
+          // 사람에게 넘긴 환불은 다시 실패해도 10분 작업의 조회에 걸리지 않게 둔다.
+          expiresAt: fresh['refundClaim']['autoRetryExhaustedAt']
+            ? null
+            : Date.now() + REFUND_CLAIM_MS,
           updatedAt: now,
         },
         updatedAt: now,
       });
     });
-    if (!this.issueWriter) return;
+    await this.issueWriter?.createOrMergeIssue(this.refundIssue(charge, failureStage));
+  }
+
+  private refundIssue(
+    charge: ChargeRefundPayload,
+    failureStage:
+      | 'provider_refund'
+      | 'provider_readback'
+      | 'local_completion'
+      | ChargeRefundHandOverStage,
+  ) {
+    // 환불을 요청하지 않고 넘긴 경우. 이미 요청했는지와 섞이지 않게 문구를 나눈다.
+    const notRequested = ['order_missing', 'charge_mismatch', 'charge_in_use'].includes(
+      failureStage,
+    );
     // 판매자 운영 화면은 매장 범위로 기록을 보여 주므로 charge의 storeId로 남긴다.
     // 본 결제(payments) 문서가 아니므로 paymentId는 비우고 chargeId로 재시도 대상을 가리킨다.
-    await this.issueWriter.createOrMergeIssue({
+    return {
       storeId: charge.storeId,
       orderId: charge.orderId,
       paymentId: null,
       chargeId: charge.chargeId,
       type: 'AUTO_REFUND_FAILED',
       severity: 'critical',
-      title: '재배송비 환불 결과 불명확',
-      message: '재배송비 환불 요청 결과를 확정하지 못해 blind 재시도 없이 운영 확인이 필요합니다.',
+      title: notRequested ? '재배송비 환불 여부 확인 필요' : '재배송비 환불 결과 불명확',
+      message: notRequested
+        ? '환불해야 하는 재배송비인지 확인하지 못해 자동으로 환불하지 않았습니다. 주문과 결제사 결제를 확인하세요.'
+        : '재배송비 환불 요청 결과를 확정하지 못해 blind 재시도 없이 운영 확인이 필요합니다.',
       idempotencyKey: `auto-charge-refund-failed:${charge.orderId}:${charge.chargeId}`,
       latestSnapshot: {
         chargeStatus: 'UNKNOWN',
         failureStage,
       },
-    });
+    };
   }
 
   private readRefundMarker(charge: Record<string, any>): {
@@ -956,20 +1256,26 @@ export class OrderChargePaymentService {
     owner: string;
     status: ChargeRefundClaimStatus;
     providerKey: string | null;
+    reason: string | null;
     expiresAt: number;
+    autoRetryCount: number;
   } | null {
     const marker = charge['refundClaim'] as Record<string, any> | null | undefined;
     if (!marker || typeof marker !== 'object') return null;
     if (typeof marker['token'] !== 'string' || marker['token'].length === 0) return null;
     const status: ChargeRefundClaimStatus =
-      marker['status'] === 'UNKNOWN' ? 'UNKNOWN' : 'CLAIMED';
+      marker['status'] === 'UNKNOWN' || marker['status'] === 'READY' ? marker['status'] : 'CLAIMED';
     const owner = typeof marker['owner'] === 'string' ? marker['owner'] : REFUND_OWNER;
     const providerKey =
       typeof marker['providerKey'] === 'string' && marker['providerKey'].length > 0
         ? marker['providerKey']
         : null;
     const expiresAt = typeof marker['expiresAt'] === 'number' ? marker['expiresAt'] : 0;
-    return { token: marker['token'], owner, status, providerKey, expiresAt };
+    // 빈 문자열도 처음 보낸 사유다. 같은 키에는 그대로 다시 보낸다.
+    const reason = typeof marker['reason'] === 'string' ? marker['reason'] : null;
+    const autoRetryCount =
+      typeof marker['autoRetryCount'] === 'number' ? marker['autoRetryCount'] : 0;
+    return { token: marker['token'], owner, status, providerKey, reason, expiresAt, autoRetryCount };
   }
 
   private chargeIdFromPaymentId(paymentId: string) {

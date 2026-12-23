@@ -213,6 +213,8 @@ BACKLOG `NEXT`의 "파일럿 시작 직후 실제 결제·환불 1건 시험"이
 - PortOne은 환불됐지만 로컬 상태가 다르거나, 늦은 결제 환불 호출 자체가 실패한 흔적이 있으면 수동 환불을 바로 반복하지 않는다.
 - 열린 `AUTO_REFUND_FAILED`만 최신 상태 재조회 후 `RETRY_REFUND` 대상이 될 수 있다.
 - 늦은 결제 직접 환불 실패는 현재 구현에서 항상 `AUTO_REFUND_FAILED`로 수렴한다고 보장되지 않는다. 해당 불일치는 최우선 결제 장애로 기술 담당자에게 전달한다.
+- 열린 `ORDER_CANCELLATION_STALLED`는 취소가 환불 중에 멈춘 것이다. PortOne에서 본 결제와 재배송비가 각각 환불됐는지 확인한 뒤 `docs/specs/api/payments.md` §8 "멈춘 취소 알림"의 표대로 이어 간다.
+- 배송 완료 전 회차 주문은 본 결제가 이미 환불됐어도 관리자 주문 목록의 환불이 남은 재배송비를 환불하고 취소를 끝낸다. 실패하면 두 번까지 더 누른다(콘솔에서 이미 환불한 결제는 첫 요청이 실패하고 다음 요청이 기록을 맞춘다). 배송 완료 주문은 배송 후 환불이 재배송비까지 환불한다. 끝나지 않거나 버튼이 없으면 기록을 닫지 않고 기술 담당자에게 전달한다.
 
 ### 6.3 고객 안내 최종 실패
 
@@ -292,7 +294,7 @@ BACKLOG `NEXT`의 "파일럿 시작 직후 실제 결제·환불 1건 시험"이
 
 운영자는 추가로 다음을 모두 확인한 뒤에만 완료한다.
 
-- `PAYMENT_LOOKUP_FAILED`, `AUTO_REFUND_FAILED`, `CUSTOMER_NOTICE_FAILED`, `REDELIVERY_FAILED` 관련 `OPEN` 예외 검토
+- `PAYMENT_LOOKUP_FAILED`, `AUTO_REFUND_FAILED`, `ORDER_CANCELLATION_STALLED`, `CUSTOMER_NOTICE_FAILED`, `REDELIVERY_FAILED` 관련 `OPEN` 예외 검토
 - 모든 `DELIVERED` 회차 주문의 연결 사진 증거
 - 고객 책임 재배송비의 `PAID|CANCELLED|REFUNDED` 최종 상태
 - 취소 주문의 본 결제와 재배송비 환불 상태

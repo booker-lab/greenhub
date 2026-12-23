@@ -263,7 +263,9 @@ describe('결제 확정 경로별 PortOne 상점·통화·채널 확인', () => 
         finalizationRefund: { reason: 'payment_context_mismatch', status: 'UNKNOWN' },
       });
 
-      await fixture.payments.cleanupPendingOrders();
+      // 소유 기한(5분)이 지나면 10분 작업이 이어받는다.
+      jest.spyOn(Date, 'now').mockReturnValue(NOW + 6 * MINUTE);
+      await viaLateReconcile(fixture);
 
       const keys = fixture.portone.refund.mock.calls.map((call: unknown[]) => call[3]);
       expect(keys).toHaveLength(2);

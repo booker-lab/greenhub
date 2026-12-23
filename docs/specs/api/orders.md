@@ -259,7 +259,7 @@ seller ownership, driver assignment, consumer ownership guard가 구현돼 있�
 
 - cancellation claim/retry state
 - 본 결제 환불
-- paid 재배송비/추가 charge 환불
+- paid 재배송비/추가 charge 환불. 어느 취소 상태에서 다시 시작하든 완료 transaction이 `PAID`로 남은 본 결제·재배송비가 없음을 확인한 뒤에만 `COMPLETED`로 바꾸고, 남아 있으면 환불부터 이어 간다. 환불이 실패했거나 다른 시도가 처리 중이면 완료하지 않는다. 이미 `CANCELLED`인 주문에는 환불 실패 표시를 남기지 않는다. 남은 재배송비와, 취소가 끝났거나 표시가 없는 주문의 본 결제는 10분 작업이 이어받는다(payments.md §8). 취소가 끝나지 않은 `CANCELLED` 주문의 본 결제는 10분 작업이 환불하지 않으므로, 환불하기 전에 `REFUNDING`으로 바꿔 멈추면 멈춘 취소 알림이 찾게 한다(원래 사유 유지). 정산 취소 실패만 `LOCAL_FAILED`로 남긴다(`round-cancellation-redelivery-charge.spec.ts`, `round-cancellation-late-payment.spec.ts`)
 - reservation·round/item capacity 반환
 - held counter 정합화
 - 주문 취소
@@ -279,7 +279,7 @@ POST /admin/orders/:orderId/post-delivery-refund             # 관리자 환불(
 
 - 판매자(매장 소유자, 겸직 관리자 포함): 정산 `settledAt`부터 7일 미만이고 정산이 `paid`가 아닐 때만. 정산이 없거나 판단할 수 없으면 거부(fail closed). 관리자 경로는 기간·정산 조건이 없다.
 - 본문: `reasonCode`(`QUALITY_DAMAGED`·`BROKEN`·`WRONG_DELIVERY`·`OTHER`, shared SSOT)와 한 줄 `memo`(1~200자, 제어문자 금지) 필수.
-- 순서: ① 한 transaction에서 상태·기간·정산·결제(`PAID`)를 확인하고 `postDeliveryRefund` 시작 기록과 `cancellation: REFUNDING`을 쓴다 → ② 본 결제 환불(`verifyProviderFirst`, payments.md §9, 결제가 아직 `PAID`일 때만)과 paid 재배송비 환불(매 시도마다 따로 확인. 끝난 뒤에도 `PAID`로 남은 재배송비가 있으면(다른 시도가 처리 중이거나 결과 불확실) 409·`REFUND_FAILED`로 멈추고 ③ 이후로 가지 않는다) → ③ 주문 `CANCELLED`·`cancellation: COMPLETED`·`postDeliveryRefund.completedAt` → ④ `cancelSettlement`(지급 완료면 `paid` 유지 + 회수 필요·관리자만 닫는 운영 기록, settlements.md §7. 응답에 `recoveryRequired`·`recoveryAmount`를 싣는다) → ⑤ `ORDER_CANCELLED` 알림(사유 코드별 서버 고정 문구, 판매자 메모는 보내지 않음, 주문당 멱등 키).
+- 순서: ① 한 transaction에서 상태·기간·정산·결제(`PAID`)를 확인하고 `postDeliveryRefund` 시작 기록과 `cancellation: REFUNDING`을 쓴다 → ② 본 결제 환불(`verifyProviderFirst`, payments.md §9, 결제가 아직 `PAID`일 때만)과 paid 재배송비 환불(매 시도마다 따로 확인. 끝난 뒤에도 `PAID`로 남은 재배송비가 있으면(다른 시도가 처리 중이거나 결과 불확실) 409·`REFUND_FAILED`로 멈추고 ③ 이후로 가지 않는다) → ③ 같은 transaction에서 `PAID`로 남은 본 결제·재배송비가 없음을 다시 확인하고(남아 있으면 409·`LOCAL_FAILED`, 같은 요청으로 이어 감) 주문 `CANCELLED`·`cancellation: COMPLETED`·`postDeliveryRefund.completedAt` → ④ `cancelSettlement`(지급 완료면 `paid` 유지 + 회수 필요·관리자만 닫는 운영 기록, settlements.md §7. 응답에 `recoveryRequired`·`recoveryAmount`를 싣는다) → ⑤ `ORDER_CANCELLED` 알림(사유 코드별 서버 고정 문구, 판매자 메모는 보내지 않음, 주문당 멱등 키).
 - 배송이 끝난 주문이라 reservation·round/item capacity·held counter는 되돌리지 않는다.
 - `postDeliveryRefund`는 `cancellation`과 별도 칸이다(`cancellation`은 재시도 기록 때 통째로 다시 쓰인다). 시작 기록이 있으면 같은 요청 재시도가 기간·정산 조건을 다시 묻지 않고 처음 사유·처리자로 이어서 끝낸다. 환불 실패는 `REFUND_FAILED`, 로컬 확정 실패는 `LOCAL_FAILED`로 남는다. 판매자 `GET` 판정은 시작 기록이 있어도 끝나지 않았으면 `ALREADY_REFUNDED`로 보지 않는다: `REFUND_FAILED`·`LOCAL_FAILED`면 `RETRY_AVAILABLE`(`eligible: true`, 판매자 화면 "배송 후 환불 다시 시도"), `REFUNDING`이면 `CANCELLATION_IN_PROGRESS`, 완료(`completedAt` 또는 `CANCELLED`)면 `ALREADY_REFUNDED`(2026-10-24 수정).
 - 이미 다른 경로로 취소된 주문, 다른 취소가 진행 중인 주문, 옛 일반 주문은 거부한다.
