@@ -27,7 +27,7 @@ export function OrderBenchmarkSection({ order }: { order: Order }) {
   } as const;
 
   return (
-    <div className="block rounded-card bg-card p-4">
+    <div className="block rounded-card bg-card p-[18px]">
       <div className="flex flex-col gap-1.5">
         {optionLines.length > 0 && (
           <>

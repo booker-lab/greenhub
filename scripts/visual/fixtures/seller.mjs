@@ -1484,14 +1484,20 @@ export const screens = [
     group: '판매자 · 주문 목록',
     title: '주문 목록 · 배송 보류만',
     path: '/orders',
-    steps: [{ clickSelector: 'button[aria-label^="배송 보류 "]' }],
+    steps: [
+      { clickSelector: 'button[aria-controls="orders-filter-panel"]' },
+      { clickSelector: '#orders-filter-panel button:has-text("배송 보류")' },
+    ],
   },
   {
     id: 'orders-waiting',
     group: '판매자 · 주문 목록',
-    title: '주문 목록 · 대기 중 탭',
+    title: '주문 목록 · 준비 중만',
     path: '/orders',
-    steps: [{ clickSelector: '[aria-label="주문 상태"] button:has-text("대기 중")' }],
+    steps: [
+      { clickSelector: 'button[aria-controls="orders-filter-panel"]' },
+      { clickSelector: '#orders-filter-panel button:has-text("준비 중")' },
+    ],
   },
   {
     id: 'orders-in-delivery',
@@ -1507,53 +1513,73 @@ export const screens = [
     path: '/orders',
     steps: [
       { clickSelector: '[aria-label="주문 상태"] button:has-text("배송 중")' },
-      { click: '거점 도착' },
+      { clickSelector: 'button[aria-controls="orders-filter-panel"]' },
+      { clickSelector: '#orders-filter-panel button:has-text("거점 도착")' },
     ],
   },
   {
     id: 'orders-done',
     group: '판매자 · 주문 목록',
-    title: '주문 목록 · 완료 탭(더 보기)',
+    title: '주문 목록 · 끝난 주문 탭(더 보기)',
     path: '/orders',
-    steps: [{ clickSelector: '[aria-label="주문 상태"] button:has-text("완료")' }],
+    steps: [{ clickSelector: '[aria-label="주문 상태"] button:has-text("끝난 주문")' }],
   },
   {
     id: 'orders-done-loading',
     group: '판매자 · 주문 목록',
-    title: '주문 목록 · 완료 탭 · 더 불러오는 중',
+    title: '주문 목록 · 끝난 주문 탭 · 더 불러오는 중',
     path: '/orders',
     steps: [
-      { clickSelector: '[aria-label="주문 상태"] button:has-text("완료")' },
+      { clickSelector: '[aria-label="주문 상태"] button:has-text("끝난 주문")' },
       { click: '지난 주문 더 보기' },
     ],
   },
   {
     id: 'orders-cancelled',
     group: '판매자 · 주문 목록',
-    title: '주문 목록 · 취소 탭',
+    title: '주문 목록 · 취소만',
     path: '/orders',
-    steps: [{ clickSelector: '[aria-label="주문 상태"] button:has-text("취소")' }],
+    steps: [
+      { clickSelector: '[aria-label="주문 상태"] button:has-text("끝난 주문")' },
+      { clickSelector: 'button[aria-controls="orders-filter-panel"]' },
+      { clickSelector: '#orders-filter-panel button:has-text("취소")' },
+    ],
   },
   {
     id: 'orders-date-custom',
     group: '판매자 · 주문 목록',
     title: '주문 목록 · 날짜 직접 입력',
     path: '/orders',
-    steps: [{ click: '직접 입력' }],
+    steps: [
+      { clickSelector: 'button[aria-controls="orders-filter-panel"]' },
+      { click: '직접 입력' },
+    ],
   },
   {
     id: 'orders-search-empty',
     group: '판매자 · 주문 목록',
     title: '주문 목록 · 검색 결과 없음',
     path: '/orders',
-    steps: [{ fill: { label: '주문 검색', value: '없는손님' } }],
+    steps: [
+      // 좁은 화면은 검색 버튼으로 칸을 열고, PC는 칸이 늘 보인다.
+      {
+        clickSelector: 'button[aria-label="검색"]:visible, input[aria-label="주문 검색"]:visible',
+      },
+      { fill: { label: '주문 검색', value: '없는손님' } },
+    ],
   },
   {
     id: 'orders-search-phone',
     group: '판매자 · 주문 목록',
     title: '주문 목록 · 전화번호 검색(찾지 못함)',
     path: '/orders',
-    steps: [{ fill: { label: '주문 검색', value: '010-1234-5678' } }],
+    steps: [
+      // 좁은 화면은 검색 버튼으로 칸을 열고, PC는 칸이 늘 보인다.
+      {
+        clickSelector: 'button[aria-label="검색"]:visible, input[aria-label="주문 검색"]:visible',
+      },
+      { fill: { label: '주문 검색', value: '010-1234-5678' } },
+    ],
   },
   {
     id: 'orders-round-filter',
@@ -2619,9 +2645,7 @@ function stageRoutes(round, statuses) {
       'GET',
       /^\/stores\/[^/]+\/sale-rounds\/([^/]+)$/,
       ({ params: [id] }) =>
-        detail?.id === id
-          ? { body: detail }
-          : { status: 404, body: { message: '회차 없음' } },
+        detail?.id === id ? { body: detail } : { status: 404, body: { message: '회차 없음' } },
     ],
     [
       'GET',

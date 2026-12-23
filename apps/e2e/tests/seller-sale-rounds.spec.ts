@@ -144,7 +144,8 @@ test.describe('Seller 회차 운영 화면 계약', () => {
 
     await expect(page).toHaveURL(/\/orders\?tab=ACTION_REQUIRED$/);
     await expect(page.getByRole('heading', { name: '주문 관리' })).toBeVisible();
-    await expect(page.getByRole('button', { name: /확인 필요 \d+건 확인/ })).toBeVisible();
+    // 링크로 좁힌 조건은 켜진 조건 줄에 보인다.
+    await expect(page.getByRole('button', { name: '확인 필요만 조건 끄기' })).toBeVisible();
   });
 
   test('마감 회차는 주문을 상태별로 세고 결제 완료 주문을 한꺼번에 준비 시작한다', async ({

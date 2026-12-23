@@ -1,6 +1,7 @@
 'use client';
 
 import type { Order } from '@greenhub/shared';
+import { useEffect, useRef } from 'react';
 import { isRoundOrder } from '@/lib/round-purchase-list';
 import { Button } from '../../../../components/Button';
 import { makePreparedAtOptions } from '../_lib';
@@ -32,9 +33,14 @@ export function PrepareForm({
   // 회차 주문은 기사가 배송일 새벽에 한꺼번에 가져가므로 수거 예정 시각을 고르지 않는다
   // (서버도 preparedAt을 요구하지 않는다). 확인만 받고 같은 준비 시작 요청을 보낸다.
   const roundOrder = isRoundOrder(order);
+  const formRef = useRef<HTMLDivElement>(null);
+  // 아래로 내려간 채 고정 바의 버튼을 눌러도 확인할 내용이 보이게 한다.
+  useEffect(() => {
+    formRef.current?.scrollIntoView({ block: 'nearest' });
+  }, []);
 
   return (
-    <div className="block rounded-card bg-card p-4">
+    <div ref={formRef} className="block scroll-my-[96px] rounded-card bg-card p-[18px]">
       <p
         className={`${TEXT} mb-3`}
         style={{
@@ -77,8 +83,9 @@ export function PrepareForm({
             {makePreparedAtOptions().map((opt) => (
               <Button
                 key={opt.iso}
-                size="xs"
                 variant={preparedAt === opt.iso ? 'default' : 'outline-gray'}
+                aria-pressed={preparedAt === opt.iso}
+                className="h-11 px-2"
                 onClick={() => setPreparedAt(preparedAt === opt.iso ? null : opt.iso)}
                 style={{ flex: 1, fontWeight: 'var(--fw-bold)' }}
               >
@@ -97,19 +104,10 @@ export function PrepareForm({
         </>
       )}
       <div className={GROUP}>
-        <Button
-          onClick={onConfirm}
-          disabled={actionLoading}
-          size="md"
-          className="flex-1"
-          style={{
-            backgroundColor: 'var(--primary)',
-            fontWeight: 'var(--fw-bold)',
-          }}
-        >
+        <Button onClick={onConfirm} disabled={actionLoading} size="md" className="h-12 flex-1">
           {actionLoading ? '처리 중...' : '준비 시작 확인'}
         </Button>
-        <Button onClick={onCancel} size="md" variant="outline-gray" className="flex-1">
+        <Button onClick={onCancel} size="md" variant="outline-gray" className="h-12 flex-1">
           취소
         </Button>
       </div>

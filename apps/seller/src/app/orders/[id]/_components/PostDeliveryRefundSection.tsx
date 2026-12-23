@@ -151,12 +151,12 @@ export function PostDeliveryRefundSection({
 
   return (
     <>
-      <div className="flex flex-col gap-1.5 py-2.5">
+      <div className="mt-6 flex flex-col gap-1.5">
         <Button
           onClick={() => setOpened(true)}
           size="md"
           variant="outline-destructive"
-          className="w-full"
+          className="h-12 w-full rounded-[14px]"
         >
           {retry ? '배송 후 환불 다시 시도' : '배송 후 환불'}
         </Button>
@@ -236,11 +236,11 @@ export function PostDeliveryRefundSection({
                 <Button
                   onClick={submit}
                   disabled={loading || !canSubmitPostDeliveryRefund(reasonCode, memo)}
-                  className="flex-1"
+                  className="h-11 flex-1"
                 >
                   {loading ? '처리 중...' : '전액 환불 확정'}
                 </Button>
-                <Button onClick={close} variant="outline-gray" className="flex-1">
+                <Button onClick={close} variant="outline-gray" className="h-11 flex-1">
                   닫기
                 </Button>
               </div>

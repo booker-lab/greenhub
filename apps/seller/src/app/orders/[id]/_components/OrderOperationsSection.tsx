@@ -93,7 +93,7 @@ function RedeliveryPaymentPanel({ payment }: { payment: Order['redeliveryPayment
   if (!presentation) return null;
 
   return (
-    <div className={`${PAPER} p-4`} data-testid="seller-redelivery-payment">
+    <div className={`${PAPER} p-[18px]`} data-testid="seller-redelivery-payment">
       <div className={`${GROUP_BETWEEN} mb-2.5`}>
         <p className={TEXT} style={{ fontWeight: 'var(--fw-bold)' }}>
           재배송비 결제
@@ -167,7 +167,7 @@ function IssueCard({
   ].filter((row): row is [string, string] => typeof row[1] === 'string');
 
   return (
-    <div className="block rounded-[8px] p-3" style={{ backgroundColor: 'var(--frame)' }}>
+    <div className="block rounded-[14px] p-3.5" style={{ backgroundColor: 'var(--frame)' }}>
       <div className="flex flex-row flex-wrap items-start justify-between gap-2.5">
         <div className="flex flex-col gap-0.5" style={{ flex: 1 }}>
           <p
@@ -239,7 +239,7 @@ function IssueCard({
           <LoadingButton
             measured
             variant={actionVariant}
-            className="mt-3 w-full"
+            className="mt-3 h-11 w-full"
             loading={actionLoading}
             disabled={actionIssueId !== null}
             onClick={() => void onAction(issue)}
@@ -258,34 +258,14 @@ function IssueCard({
   );
 }
 
-export function OrderOperationsSection({
-  order,
-  issues,
-  loading,
-  actionIssueId,
-  error,
-  onReload,
-  onAction,
-  role,
-}: {
-  order: Order;
-  issues: OrderOperationIssue[];
-  loading: boolean;
-  actionIssueId: string | null;
-  error: string | null;
-  onReload: () => Promise<void>;
-  onAction: (issue: OrderOperationIssue) => Promise<void>;
-  /** 로그인한 역할. 관리자만 닫는 기록의 설명 문장을 역할에 맞게 고른다. */
-  role: string | null;
-}) {
+/** 배송 보류와 재배송비. 보류 주문에서 먼저 봐야 하는 내용이라 상태 바로 아래에 둔다. */
+export function OrderHoldSection({ order }: { order: Order }) {
   return (
     <>
-      <RedeliveryPaymentPanel payment={order.redeliveryPayment} />
-
       {order.deliveryHold && (
-        <div className={`${PAPER} p-4`}>
+        <div className={`${PAPER} p-[18px]`}>
           <div className={`${GROUP_BETWEEN} mb-2.5`}>
-            <p className={TEXT} style={{ fontWeight: 'var(--fw-bold)' }}>
+            <p className={TEXT} style={{ fontSize: 17, fontWeight: 'var(--fw-bold)' }}>
               배송 보류 운영
             </p>
             <StatusDot tone={order.status === 'DELIVERY_HELD' ? 'problem' : 'done'}>
@@ -354,61 +334,85 @@ export function OrderOperationsSection({
         </div>
       )}
 
-      <div className={`${PAPER} p-4`}>
-        <div className={`${GROUP_BETWEEN} mb-3`}>
-          <div className="flex flex-col gap-0.5">
-            <p className={TEXT} style={{ fontWeight: 'var(--fw-bold)' }}>
-              연락·환불·분쟁 기록
-            </p>
-            <p
-              className={TEXT}
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-            >
-              이 주문에 남은 연락·환불·분쟁 기록과 할 수 있는 조치입니다.
-            </p>
-          </div>
-          <LoadingButton
-            measured
-            size="xs"
-            variant="ghost"
-            loading={loading}
-            disabled={actionIssueId !== null}
-            onClick={() => void onReload()}
-          >
-            새로고침
-          </LoadingButton>
-        </div>
+      <RedeliveryPaymentPanel payment={order.redeliveryPayment} />
+    </>
+  );
+}
 
-        {error && (
-          <p
-            className={`${TEXT} mb-3`}
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-danger)' }}
-          >
-            {error}
+/** 이 주문의 연락·환불·분쟁 기록과 조치. */
+export function OrderIssuesSection({
+  issues,
+  loading,
+  actionIssueId,
+  error,
+  onReload,
+  onAction,
+  role,
+}: {
+  issues: OrderOperationIssue[];
+  loading: boolean;
+  actionIssueId: string | null;
+  error: string | null;
+  onReload: () => Promise<void>;
+  onAction: (issue: OrderOperationIssue) => Promise<void>;
+  /** 로그인한 역할. 관리자만 닫는 기록의 설명 문장을 역할에 맞게 고른다. */
+  role: string | null;
+}) {
+  return (
+    <div className={`${PAPER} p-[18px]`}>
+      <div className={`${GROUP_BETWEEN} mb-3`}>
+        <div className="flex flex-col gap-0.5">
+          <p className={TEXT} style={{ fontSize: 17, fontWeight: 'var(--fw-bold)' }}>
+            연락·환불·분쟁 기록
           </p>
-        )}
-        {!loading && issues.length === 0 && (
           <p
             className={TEXT}
             style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
           >
-            이 주문에 연결된 운영 기록이 없습니다.
+            이 주문에 남은 연락·환불·분쟁 기록과 할 수 있는 조치입니다.
           </p>
-        )}
-        {issues.length > 0 && (
-          <div className="flex flex-col gap-3">
-            {issues.map((issue) => (
-              <IssueCard
-                key={issue.id}
-                issue={issue}
-                role={role}
-                actionIssueId={actionIssueId}
-                onAction={onAction}
-              />
-            ))}
-          </div>
-        )}
+        </div>
+        <LoadingButton
+          measured
+          variant="ghost"
+          className="h-11"
+          loading={loading}
+          disabled={actionIssueId !== null}
+          onClick={() => void onReload()}
+        >
+          새로고침
+        </LoadingButton>
       </div>
-    </>
+
+      {error && (
+        <p
+          className={`${TEXT} mb-3`}
+          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-danger)' }}
+        >
+          {error}
+        </p>
+      )}
+      {!loading && issues.length === 0 && (
+        <p
+          className={TEXT}
+          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
+        >
+          이 주문에 연결된 운영 기록이 없습니다.
+        </p>
+      )}
+      {issues.length > 0 && (
+        <div className="flex flex-col gap-3">
+          {issues.map((issue) => (
+            <IssueCard
+              key={issue.id}
+              issue={issue}
+              role={role}
+              actionIssueId={actionIssueId}
+              onAction={onAction}
+            />
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

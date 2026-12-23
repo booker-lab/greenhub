@@ -2,12 +2,14 @@ import type { Order, SaleType } from '@greenhub/shared';
 import {
   type DateGroup,
   type DateRangePreset,
+  type GroupConfigMap,
   getDateRange,
   getOrderDate,
   groupOrdersByDate,
-  type GroupConfigMap,
   type OrderGroup,
+  type OrderListScope,
   STATUS_GROUP_MAP,
+  scopeIncludesGroup,
 } from './_constants';
 import {
   getOrderPriorityCounts,
@@ -26,7 +28,7 @@ export interface OrdersSearch {
 }
 
 export interface OrdersListFilter {
-  activeTab: OrderGroup;
+  activeTab: OrderListScope;
   subFilter: InDeliverySubFilter;
   heldOnly: boolean;
   dateRange: { from: Date; to: Date } | null;
@@ -36,7 +38,7 @@ export interface OrdersListFilter {
 export interface OrdersViewModelInput {
   orders: Order[];
   saleType: SaleType;
-  activeTab: OrderGroup;
+  activeTab: OrderListScope;
   subFilter: InDeliverySubFilter;
   heldOnly: boolean;
   datePreset: DateRangePreset;
@@ -76,7 +78,7 @@ export interface OrdersFetchInput {
 export interface OrdersScopedViewInput {
   saleTypeOrders: Order[];
   saleType: SaleType;
-  activeTab: OrderGroup;
+  activeTab: OrderListScope;
   subFilter: InDeliverySubFilter;
   heldOnly: boolean;
   datePreset: DateRangePreset;
@@ -160,7 +162,7 @@ export function isCustomRangeInvalid(
 export function resolveOrdersDateRange(
   saleType: SaleType,
   preset: DateRangePreset,
-  tab: OrderGroup,
+  tab: OrderListScope,
   customFrom = '',
   customTo = '',
 ): { from: Date; to: Date } | null {
@@ -171,11 +173,11 @@ export function resolveOrdersDateRange(
 export function collectGroupProductIds(
   saleTypeOrders: Order[],
   saleType: SaleType,
-  activeTab: OrderGroup,
+  activeTab: OrderListScope,
 ): string[] {
   if (saleType !== 'group') return [];
   return saleTypeOrders
-    .filter((order) => STATUS_GROUP_MAP[order.status] === activeTab)
+    .filter((order) => scopeIncludesGroup(activeTab, STATUS_GROUP_MAP[order.status]))
     .map((order) => order.productId);
 }
 
@@ -183,14 +185,15 @@ export function collectGroupProductIds(
  * 표시 목록 필터 — 입력 순서 유지.
  * requestedDeliveryDate = null(공동구매 등)은 제외하지 않고 "날짜 미정"으로 내려보낸다 (T6).
  */
-export function filterOrdersForView(
-  saleTypeOrders: Order[],
-  filter: OrdersListFilter,
-): Order[] {
+export function filterOrdersForView(saleTypeOrders: Order[], filter: OrdersListFilter): Order[] {
   const { activeTab, subFilter, heldOnly, dateRange, groupConfigMap } = filter;
   return saleTypeOrders.filter((order) => {
-    if (STATUS_GROUP_MAP[order.status] !== activeTab) return false;
-    if (activeTab === 'ACTION_REQUIRED' && !shouldShowActionRequiredOrder(order.status, heldOnly)) {
+    if (!scopeIncludesGroup(activeTab, STATUS_GROUP_MAP[order.status])) return false;
+    if (
+      heldOnly &&
+      (activeTab === 'ACTION_REQUIRED' || activeTab === 'TODO') &&
+      !shouldShowActionRequiredOrder(order.status, heldOnly)
+    ) {
       return false;
     }
     if (activeTab === 'IN_DELIVERY' && subFilter !== 'ALL' && order.status !== subFilter) {
@@ -207,17 +210,34 @@ export function filterOrdersForView(
 /** 날짜 그룹 섹션용 파생 데이터 */
 export function groupFilteredOrdersByDate(
   filteredOrders: Order[],
-  tab: OrderGroup,
+  tab: OrderListScope,
   groupConfigMap?: GroupConfigMap,
 ): DateGroup[] {
   return groupOrdersByDate(filteredOrders, tab, groupConfigMap);
+}
+
+/**
+ * 배송 보류를 날짜 묶음에서 꺼내 맨 위에 둘 목록으로 나눈다. 남은 주문의 순서와 묶음은 그대로다.
+ * 두 결과를 합치면 받은 주문과 같다(빠지거나 두 번 나오는 주문이 없다).
+ */
+export function splitProblemOrders(groups: readonly DateGroup[]): {
+  problems: Order[];
+  groups: DateGroup[];
+} {
+  const isProblem = (order: Order) => order.status === 'DELIVERY_HELD';
+  return {
+    problems: groups.flatMap((group) => group.orders.filter(isProblem)),
+    groups: groups
+      .map((group) => ({ ...group, orders: group.orders.filter((order) => !isProblem(order)) }))
+      .filter((group) => group.orders.length > 0),
+  };
 }
 
 /** page의 파생 계산 전체를 같은 순서로 조합한다 */
 export function deriveOrdersFetchInput(
   orders: Order[],
   saleType: SaleType,
-  activeTab: OrderGroup,
+  activeTab: OrderListScope,
 ): OrdersFetchInput {
   const saleTypeOrders = filterBySaleType(orders, saleType);
   return {

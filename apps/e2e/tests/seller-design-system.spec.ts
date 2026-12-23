@@ -59,9 +59,10 @@ test.describe('셀러 디자인 시스템 — 인증 화면', () => {
   test('주문 관리 — 탭/헤더 렌더링', async ({ page }) => {
     await page.goto(`${BASE}/orders`)
     await expect(page.locator('text=주문 관리')).toBeVisible({ timeout: 10_000 })
-    // 상태 탭 5개 확인
-    for (const label of ['처리 필요', '대기 중', '배송 중', '완료', '취소']) {
-      await expect(page.locator(`text=${label}`).first()).toBeVisible()
+    // 상태 탭 3개 확인(화면 개편 R5)
+    const tabs = page.getByRole('group', { name: '주문 상태', exact: true })
+    for (const label of ['할 일', '배송 중', '끝난 주문']) {
+      await expect(tabs.getByRole('button', { name: new RegExp(`^${label}`) })).toBeVisible()
     }
     // JS 에러 없음
     const errors: string[] = []

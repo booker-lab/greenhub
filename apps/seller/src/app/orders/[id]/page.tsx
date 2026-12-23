@@ -3,18 +3,24 @@
 import { readRouteParam } from '@greenhub/shared';
 import { useParams, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import type { ReactNode } from 'react';
 import { useCallback, useEffect, useState } from 'react';
 import { ConfirmModal } from '@/components/ConfirmModal';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
-import { EmptyState, LoadingState } from '@/components/StateViews';
+import { ErrorState, LoadingState } from '@/components/StateViews';
 import { Button } from '../../../components/Button';
 import { CancelOrderModal } from './_components/CancelOrderModal';
 import { CustomerFaultClosureSection } from './_components/CustomerFaultClosureSection';
+import { CustomerInfoSection } from './_components/CustomerInfoSection';
 import { DeliveryHoldModal } from './_components/DeliveryHoldModal';
-import { OrderInfoSection } from './_components/OrderInfoSection';
-import { OrderOperationsSection } from './_components/OrderOperationsSection';
+import { OrderBenchmarkSection } from './_components/OrderBenchmarkSection';
+import {
+  OrderDeliveryCard,
+  OrderGroupBuyCard,
+  OrderItemsCard,
+  OrderSummaryCard,
+} from './_components/OrderInfoSection';
+import { OrderHoldSection, OrderIssuesSection } from './_components/OrderOperationsSection';
 import { PostDeliveryRefundSection } from './_components/PostDeliveryRefundSection';
 import { PrepareForm } from './_components/PrepareForm';
 import { useOrderDetail } from './_hooks/useOrderDetail';
@@ -28,65 +34,49 @@ import { useOrderOperations } from './_hooks/useOrderOperations';
 import { describeSellerCancelRefund, READONLY_STATUSES } from './_lib';
 import { holdReleaseMessage, resolveOrderDetailActions } from './order-actions';
 
-// ① 외형 유지(UI 교체 P4): Mantine Container size sm(최대 720px, 좌우 16px)·Stack·Text(p, 여백 0, 줄 높이 1.55)·
-// UnstyledButton과 같은 값.
-const TEXT = 'm-0 p-0 text-base font-normal';
-const UNSTYLED_BUTTON =
-  'cursor-pointer appearance-none border-0 bg-transparent p-0 text-start text-base text-inherit no-underline [-webkit-tap-highlight-color:transparent] [touch-action:manipulation]';
-const CONTAINER = 'mx-auto max-w-[720px] px-3.5';
+const CONTAINER = 'mx-auto max-w-[1140px] px-3.5';
+const FOOTER_BUTTON = 'h-[54px] w-full rounded-[16px] text-[17px] font-extrabold';
 
-function DetailStatusBox({ children }: { children: ReactNode }) {
+/** 주문을 보여 줄 수 없을 때(주소 오류·로그인·조회 실패). */
+function DetailStatus({
+  title,
+  description,
+  onRetry,
+}: {
+  title: string;
+  description?: string | null;
+  onRetry?: () => void;
+}) {
+  const router = useRouter();
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        backgroundColor: 'var(--frame)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      <div className={`${CONTAINER} py-4`}>
-        <div className="flex flex-col items-center gap-3">{children}</div>
+    <main className="flex min-h-dvh items-center justify-center bg-frame px-3.5 py-4">
+      <div className="flex flex-col items-center gap-3 text-center break-keep">
+        <p className="m-0 text-lg font-bold">{title}</p>
+        {description && <p className="m-0 text-sm text-muted-foreground">{description}</p>}
+        {onRetry && (
+          <Button className="h-11" onClick={onRetry}>
+            다시 시도
+          </Button>
+        )}
+        <Button variant="outline-gray" className="h-11" onClick={() => router.back()}>
+          돌아가기
+        </Button>
       </div>
-    </div>
+    </main>
   );
 }
 
 export default function OrderDetailPage() {
   const params = useParams();
-  const router = useRouter();
   // 경로 파라미터는 형식을 검사한 원래 ID로 읽는다. 맞지 않으면 주문 요청을 보내지 않는다.
   const orderId = readRouteParam(params.id);
 
   if (!orderId) {
     return (
-      <DetailStatusBox>
-        <p
-          className={TEXT}
-          style={{ fontSize: 'var(--font-size-md)', fontWeight: 'var(--fw-bold)' }}
-        >
-          주문 주소가 올바르지 않습니다.
-        </p>
-        <p
-          className={TEXT}
-          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-        >
-          주문 목록에서 다시 선택해 주세요.
-        </p>
-        <button
-          type="button"
-          className={UNSTYLED_BUTTON}
-          onClick={() => router.back()}
-          style={{
-            color: 'var(--color-primary-dark)',
-            textDecoration: 'underline',
-            fontSize: 'var(--font-size-sm)',
-          }}
-        >
-          돌아가기
-        </button>
-      </DetailStatusBox>
+      <DetailStatus
+        title="주문 주소가 올바르지 않습니다."
+        description="주문 목록에서 다시 선택해 주세요."
+      />
     );
   }
 
@@ -157,115 +147,26 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
 
   if (view === 'AUTH_FAILED') {
     return (
-      <DetailStatusBox>
-        <p
-          className={TEXT}
-          style={{ fontSize: 'var(--font-size-md)', fontWeight: 'var(--fw-bold)' }}
-        >
-          {SELLER_ORDER_DETAIL_AUTH_ERROR}
-        </p>
-        <p
-          className={TEXT}
-          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-        >
-          로그인 상태 확인 후 다시 시도해 주세요.
-        </p>
-        <Button onClick={refresh}>다시 시도</Button>
-        <button
-          type="button"
-          className={UNSTYLED_BUTTON}
-          onClick={() => router.back()}
-          style={{
-            color: 'var(--color-primary-dark)',
-            textDecoration: 'underline',
-            fontSize: 'var(--font-size-sm)',
-          }}
-        >
-          돌아가기
-        </button>
-      </DetailStatusBox>
+      <DetailStatus
+        title={SELLER_ORDER_DETAIL_AUTH_ERROR}
+        description="로그인 상태 확인 후 다시 시도해 주세요."
+        onRetry={refresh}
+      />
     );
   }
 
   if (view === 'READ_FAILED') {
     return (
-      <DetailStatusBox>
-        <p
-          className={TEXT}
-          style={{ fontSize: 'var(--font-size-md)', fontWeight: 'var(--fw-bold)' }}
-        >
-          주문을 불러오지 못했습니다.
-        </p>
-        {detailError && (
-          <p
-            className={TEXT}
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-          >
-            {detailError}
-          </p>
-        )}
-        <Button onClick={refresh}>다시 시도</Button>
-        <button
-          type="button"
-          className={UNSTYLED_BUTTON}
-          onClick={() => router.back()}
-          style={{
-            color: 'var(--color-primary-dark)',
-            textDecoration: 'underline',
-            fontSize: 'var(--font-size-sm)',
-          }}
-        >
-          돌아가기
-        </button>
-      </DetailStatusBox>
+      <DetailStatus
+        title="주문을 불러오지 못했습니다."
+        description={detailError}
+        onRetry={refresh}
+      />
     );
   }
 
   if (view === 'NOT_FOUND' || !order) {
-    return (
-      <div
-        style={{
-          minHeight: '100vh',
-          backgroundColor: 'var(--frame)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <EmptyState
-          icon={
-            <svg
-              width="48"
-              height="48"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <circle cx="11" cy="11" r="7" />
-              <path d="M21 21l-4.35-4.35" />
-            </svg>
-          }
-          text="주문을 찾을 수 없습니다"
-          action={
-            <button
-              type="button"
-              className={UNSTYLED_BUTTON}
-              onClick={() => router.back()}
-              style={{
-                color: 'var(--color-primary-dark)',
-                textDecoration: 'underline',
-                fontSize: 'var(--font-size-sm)',
-              }}
-            >
-              돌아가기
-            </button>
-          }
-        />
-      </div>
-    );
+    return <DetailStatus title="주문을 찾을 수 없습니다" />;
   }
 
   const isReadonly = READONLY_STATUSES.includes(order.status);
@@ -276,10 +177,10 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
   const canShipParcel = actions.shipParcel;
   // 상품 파손 보류는 재배송 준비 버튼이 없어도 보류 주문이다(취소 버튼 문구·확인 창 제목에 쓴다).
   const isHeld = order.status === 'DELIVERY_HELD';
-  const showFooter =
-    !isReadonly &&
-    !showPrepareForm &&
-    (canPrepare || canCancel || canShipParcel || actions.hold || actions.releaseHold);
+  // 바로 할 일은 아래 고정 바에, 보류와 되돌릴 수 없는 취소는 본문 맨 아래에 따로 둔다.
+  const canAct = !isReadonly && !showPrepareForm;
+  const showFooter = canAct && (canPrepare || canShipParcel || actions.releaseHold);
+  const showSideActions = canAct && (actions.hold || canCancel);
   const deliveryDate =
     order.saleType === 'normal'
       ? order.requestedDeliveryDate
@@ -288,208 +189,159 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
   const reconcileMessage = getOrderDetailMutationOutcomeMessage(reconcileOutcome);
 
   return (
-    <PageShell paddingBottom={showFooter ? 216 : 96}>
-      <PageHeader title="주문 상세" onBack={() => router.back()} />
+    <PageShell paddingBottom={showFooter ? 110 : 24}>
+      <PageHeader
+        title="주문 상세"
+        onBack={() => router.back()}
+        containerSize="lg"
+        right={
+          <Button
+            variant="ghost"
+            className="h-11 shrink-0 px-2.5"
+            onClick={refresh}
+            disabled={refreshing}
+          >
+            {refreshing ? '최신 상태 확인 중…' : '새로고침'}
+          </Button>
+        }
+      />
 
       {/* 한국어는 낱말 단위로 줄을 바꾼다. 띄어쓰기 없는 긴 글자는 넘치지 않게 끊는다. */}
-      <div className={`${CONTAINER} py-4 break-keep [overflow-wrap:anywhere]`}>
-        <div className="flex flex-col gap-3">
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            {refreshing ? (
-              <p
-                className={TEXT}
-                style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-              >
-                최신 상태 확인 중…
-              </p>
-            ) : (
-              <button
-                type="button"
-                className={UNSTYLED_BUTTON}
-                onClick={refresh}
-                style={{
-                  color: 'var(--color-primary-dark)',
-                  fontSize: 'var(--font-size-sm)',
-                }}
-              >
-                새로고침
-              </button>
+      <div className={`${CONTAINER} pt-1 pb-6 break-keep [overflow-wrap:anywhere]`}>
+        <div className="grid items-start gap-3 lg:grid-cols-2 lg:gap-5">
+          <div className="flex min-w-0 flex-col gap-3">
+            {isStale && (
+              <ErrorState
+                text={reconcileMessage ?? '최신 주문 정보를 확인하지 못했습니다.'}
+                onRetry={reconcile}
+                retryLabel="다시 확인"
+              />
             )}
-          </div>
-          {isStale && (
-            <div
-              style={{
-                border: '1px solid var(--color-border)',
-                borderRadius: 8,
-                padding: '8px 12px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-              }}
-            >
-              <p
-                className={TEXT}
-                style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-danger)' }}
-              >
-                {reconcileMessage ?? '최신 주문 정보를 확인하지 못했습니다.'}
+            <OrderSummaryCard order={order} groupConfig={groupConfig} />
+            <OrderHoldSection order={order} />
+
+            {actionError && (
+              <p role="alert" className="m-0 text-center text-sm text-(--color-danger)">
+                {actionError}
               </p>
-              <button
-                type="button"
-                className={UNSTYLED_BUTTON}
-                onClick={reconcile}
-                style={{
-                  color: 'var(--color-primary-dark)',
-                  fontSize: 'var(--font-size-sm)',
-                  whiteSpace: 'nowrap',
+            )}
+
+            {showPrepareForm && (
+              <PrepareForm
+                order={order}
+                deliveryDate={deliveryDate}
+                preparedAt={preparedAt}
+                setPreparedAt={setPreparedAt}
+                actionLoading={actionLoading}
+                onConfirm={handlePrepare}
+                onCancel={() => {
+                  setShowPrepareForm(false);
+                  setPreparedAt(null);
                 }}
-              >
-                다시 확인
-              </button>
-            </div>
-          )}
-          <OrderInfoSection order={order} productName={productName} groupConfig={groupConfig} />
-          <OrderOperationsSection
-            order={order}
-            issues={issues}
-            loading={operationsLoading}
-            actionIssueId={actionIssueId}
-            error={operationsError}
-            onReload={reloadOperations}
-            onAction={executeAction}
-            role={session?.user.role ?? null}
-          />
+              />
+            )}
 
-          {actionError && (
-            <p
-              className={`${TEXT} text-center`}
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-danger)' }}
-            >
-              {actionError}
-            </p>
-          )}
+            <OrderItemsCard order={order} productName={productName} />
+            <OrderBenchmarkSection order={order} />
+            <OrderGroupBuyCard order={order} groupConfig={groupConfig} />
+          </div>
 
-          {showPrepareForm && (
-            <PrepareForm
-              order={order}
-              deliveryDate={deliveryDate}
-              preparedAt={preparedAt}
-              setPreparedAt={setPreparedAt}
-              actionLoading={actionLoading}
-              onConfirm={handlePrepare}
-              onCancel={() => {
-                setShowPrepareForm(false);
-                setPreparedAt(null);
-              }}
+          <div className="flex min-w-0 flex-col gap-3">
+            <CustomerInfoSection order={order} />
+            <OrderDeliveryCard order={order} />
+            <OrderIssuesSection
+              issues={issues}
+              loading={operationsLoading}
+              actionIssueId={actionIssueId}
+              error={operationsError}
+              onReload={reloadOperations}
+              onAction={executeAction}
+              role={session?.user.role ?? null}
             />
-          )}
 
-          {/* 고객 책임 보류의 환불 없는 종결(수령 거부·재배송비 미결제) 또는 종결 기록 */}
-          <CustomerFaultClosureSection
-            storeId={storeId}
-            orderId={orderId}
-            order={order}
-            onClosed={handleReconciled}
-          />
+            {showSideActions && (
+              <section aria-label="보류·취소" className="mt-6 flex flex-col gap-6">
+                {actions.hold && (
+                  <Button
+                    onClick={() => {
+                      setActionError(null);
+                      setShowHoldModal(true);
+                    }}
+                    disabled={actionLoading}
+                    size="md"
+                    variant="outline-gray"
+                    className="h-12 w-full rounded-[14px]"
+                  >
+                    배송 보류
+                  </Button>
+                )}
+                {/* 취소는 환불을 동반해 되돌릴 수 없으므로 다른 버튼과 떨어뜨리고 작은 보조 버튼으로 낮춘다. */}
+                {canCancel && (
+                  <Button
+                    onClick={() => setShowCancelModal(true)}
+                    disabled={actionLoading}
+                    size="sm"
+                    variant="subtle-destructive"
+                    className="h-11 self-center"
+                  >
+                    {isHeld ? '주문 취소·환불' : '주문 취소'}
+                  </Button>
+                )}
+              </section>
+            )}
 
-          {isReadonly && order.status !== 'CANCELLED' && order.status !== 'CLOSED_UNDELIVERED' && (
-            <PostDeliveryRefundSection
+            {/* 고객 책임 보류의 환불 없는 종결(수령 거부·재배송비 미결제) 또는 종결 기록 */}
+            <CustomerFaultClosureSection
               storeId={storeId}
               orderId={orderId}
-              status={order.status}
-              onRefunded={handleReconciled}
+              order={order}
+              onClosed={handleReconciled}
             />
-          )}
+
+            {isReadonly &&
+              order.status !== 'CANCELLED' &&
+              order.status !== 'CLOSED_UNDELIVERED' && (
+                <PostDeliveryRefundSection
+                  storeId={storeId}
+                  orderId={orderId}
+                  status={order.status}
+                  onRefunded={handleReconciled}
+                />
+              )}
+          </div>
         </div>
       </div>
 
-      {/* 액션 버튼 — BottomNav 위에 고정 (D4) */}
+      {/* 바로 할 일 — 하단 메뉴 위(PC는 화면 아래)에 고정한다. */}
       {showFooter && (
-        <div
-          style={{
-            position: 'fixed',
-            left: 0,
-            right: 0,
-            bottom: 'calc(var(--bottom-nav-height) + env(safe-area-inset-bottom))',
-            backgroundColor: 'var(--color-bg)',
-            borderTop: '1px solid var(--color-border)',
-            zIndex: 20,
-          }}
-        >
-          <div className={`${CONTAINER} py-3`}>
-            <div className="flex flex-col gap-2.5">
-              {canPrepare && (
-                <Button
-                  onClick={() => setShowPrepareForm(true)}
-                  disabled={actionLoading}
-                  size="md"
-                  className="h-11 w-full"
-                  style={{
-                    backgroundColor: 'var(--primary)',
-                    fontWeight: 'var(--fw-bold)',
-                  }}
-                >
-                  준비 시작
-                </Button>
-              )}
-              {canShipParcel && (
-                <Button
-                  onClick={handleShipParcel}
-                  disabled={actionLoading}
-                  size="md"
-                  className="h-11 w-full"
-                  style={{
-                    backgroundColor: 'var(--primary)',
-                    fontWeight: 'var(--fw-bold)',
-                  }}
-                >
-                  택배 발송 완료
-                </Button>
-              )}
-              {actions.releaseHold && (
-                <Button
-                  onClick={() => {
-                    setActionError(null);
-                    setShowReleaseConfirm(true);
-                  }}
-                  disabled={actionLoading}
-                  size="md"
-                  className="h-11 w-full"
-                  style={{
-                    backgroundColor: 'var(--primary)',
-                    fontWeight: 'var(--fw-bold)',
-                  }}
-                >
-                  재배송 준비로 돌리기
-                </Button>
-              )}
-              {actions.hold && (
-                <Button
-                  onClick={() => {
-                    setActionError(null);
-                    setShowHoldModal(true);
-                  }}
-                  disabled={actionLoading}
-                  size="md"
-                  variant="outline-gray"
-                  className="h-11 w-full"
-                >
-                  배송 보류
-                </Button>
-              )}
-              {/* 취소는 환불을 동반해 되돌릴 수 없으므로 주 행동과 같은 무게로 두지 않고 작은 보조 버튼으로 낮춘다. */}
-              {canCancel && (
-                <Button
-                  onClick={() => setShowCancelModal(true)}
-                  disabled={actionLoading}
-                  size="sm"
-                  variant="subtle-destructive"
-                  className="h-11 self-center"
-                >
-                  {isHeld ? '주문 취소·환불' : '주문 취소'}
-                </Button>
-              )}
-            </div>
+        <div className="fixed right-0 bottom-[calc(var(--bottom-nav-height)+env(safe-area-inset-bottom))] left-0 z-20 bg-card lg:left-(--side-nav-width)">
+          <div className={`${CONTAINER} flex flex-col gap-2.5 py-3`}>
+            {canPrepare && (
+              <Button
+                onClick={() => setShowPrepareForm(true)}
+                disabled={actionLoading}
+                className={FOOTER_BUTTON}
+              >
+                준비 시작
+              </Button>
+            )}
+            {canShipParcel && (
+              <Button onClick={handleShipParcel} disabled={actionLoading} className={FOOTER_BUTTON}>
+                택배 발송 완료
+              </Button>
+            )}
+            {actions.releaseHold && (
+              <Button
+                onClick={() => {
+                  setActionError(null);
+                  setShowReleaseConfirm(true);
+                }}
+                disabled={actionLoading}
+                className={FOOTER_BUTTON}
+              >
+                재배송 준비로 돌리기
+              </Button>
+            )}
           </div>
         </div>
       )}

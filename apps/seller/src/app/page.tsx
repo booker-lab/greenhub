@@ -15,6 +15,7 @@ import {
   RoundStatRow,
   SettlementCard,
 } from '@/app/_components/StatusCards';
+import { TodayOrdersTable } from '@/app/_components/TodayOrdersTable';
 import { TodayRoundCard } from '@/app/_components/TodayRoundCard';
 import { TodayRoundProgress } from '@/app/_components/TodayRoundProgress';
 import { TodayTasks } from '@/app/_components/TodayTasks';
@@ -297,6 +298,7 @@ export default function TodayPage() {
                 settlement={settlementStat}
               />
             )}
+            {wide && ordersReady && <TodayOrdersTable orders={orders} />}
             {settlementStat === null && (
               <SettlementCard
                 summary={summary}
