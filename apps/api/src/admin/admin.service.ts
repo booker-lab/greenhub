@@ -522,7 +522,10 @@ export class AdminService {
 
     try {
       // 주문 claim을 획득한 뒤에만 provider를 호출한다.
-      await this.payments.processRefundByOrderId(orderId, reason);
+      const refund = await this.payments.processRefundByOrderId(orderId, reason);
+      if (refund === 'claim_in_flight') {
+        throw new ConflictException('주문 환불이 이미 처리 중입니다.');
+      }
     } catch (error) {
       await this.recordLegacyRefundState(orderId, claim.token, 'REFUND_FAILED', reason);
       throw error;

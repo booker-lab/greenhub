@@ -30,7 +30,7 @@ type MockQuery = {
 };
 
 type MockTransaction = {
-  get(ref: MockDocumentRef): Promise<MockSnapshot>;
+  get(target: MockDocumentRef | MockQuery): Promise<unknown>;
   set(ref: MockDocumentRef, data: Data): void;
   update(ref: MockDocumentRef, data: Data): void;
 };
@@ -118,8 +118,12 @@ function makeFirestore(initial: Record<string, Data>) {
       const result = transactionQueue.then(async () => {
         const pending = new Map<string, Data>();
         const tx: MockTransaction = {
-          get: jest.fn((ref: MockDocumentRef) =>
-            Promise.resolve(makeSnap(pending.get(ref.path) ?? records.get(ref.path) ?? null, ref)),
+          get: jest.fn((target: MockDocumentRef | MockQuery): Promise<unknown> =>
+            'path' in target
+              ? Promise.resolve(
+                  makeSnap(pending.get(target.path) ?? records.get(target.path) ?? null, target),
+                )
+              : target.get(),
           ),
           set: jest.fn((ref: MockDocumentRef, data: Data) => pending.set(ref.path, data)),
           update: jest.fn((ref: MockDocumentRef, data: Data) => {

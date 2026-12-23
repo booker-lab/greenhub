@@ -271,6 +271,44 @@ describe('PostDeliveryRefundService', () => {
     expect(notifications.sendToUser).not.toHaveBeenCalled();
   });
 
+  it('완료 직전에 확정된 재배송비가 PAID로 남아 있으면 완료하지 않고, 다시 요청하면 환불한 뒤 끝낸다', async () => {
+    const CHARGE_PATH = 'orderCharges/charge-1';
+    const occ = createOccFirestore();
+    seed(occ);
+    const { service, payments, settlements, notifications } = makeService(occ);
+    payments.refundOrderChargesByOrderId
+      .mockImplementationOnce(async () => {
+        // 남은 재배송비가 없음을 확인한 직후 결제가 확정되고 자동 환불은 실패했다.
+        occ.seed(CHARGE_PATH, { id: 'charge-1', orderId: ORDER_ID, status: 'PAID', amount: 3000 });
+        return { unsettledCount: 0 };
+      })
+      .mockImplementationOnce(async () => {
+        occ.updateOutsideTransaction(CHARGE_PATH, { status: 'REFUNDED' });
+        return { unsettledCount: 0 };
+      });
+
+    await expect(service.refund(sellerInput)).rejects.toThrow('환불 결과를 확인할 수 없어');
+    expect(occ.getData(ORDER_PATH)).toMatchObject({
+      status: 'DELIVERED',
+      cancellation: { status: 'LOCAL_FAILED' },
+      postDeliveryRefund: { completedAt: null },
+    });
+    expect(settlements.cancelSettlement).not.toHaveBeenCalled();
+    expect(notifications.sendToUser).not.toHaveBeenCalled();
+    await expect(service.getSellerEligibility('store-1', ORDER_ID)).resolves.toMatchObject({
+      reason: 'RETRY_AVAILABLE',
+    });
+
+    await service.refund(sellerInput);
+    expect(payments.processRefundByOrderId).toHaveBeenCalledTimes(1);
+    expect(occ.getData(ORDER_PATH)).toMatchObject({
+      status: 'CANCELLED',
+      cancellation: { status: 'COMPLETED' },
+    });
+    expect(occ.getData(CHARGE_PATH)).toMatchObject({ status: 'REFUNDED' });
+    expect(notifications.sendToUser).toHaveBeenCalledTimes(1);
+  });
+
   it('관리자는 배송 완료 10일째·정산 지급 완료 주문도 환불할 수 있다', async () => {
     const occ = createOccFirestore();
     seed(occ, { deliveredDaysAgo: 10, settlementStatus: 'paid' });

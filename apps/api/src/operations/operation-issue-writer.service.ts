@@ -22,12 +22,27 @@ export type CreateOperationIssueOptions = {
    * 기본값(false)은 지금처럼 다시 연다(같은 원인이 다시 생긴 경우).
    */
   keepClosed?: boolean;
+  /** 확인 조건을 쓰는 호출은 `ConditionalOperationIssueOptions`로 받는다(결과가 null일 수 있다). */
+  precondition?: never;
+};
+
+export type ConditionalOperationIssueOptions = Omit<CreateOperationIssueOptions, 'precondition'> & {
+  /**
+   * 기록과 같은 트랜잭션에서 쓰기 전에 확인한다. false면 아무것도 쓰지 않고 알리지 않으며 null을 돌려준다.
+   * 트랜잭션이 재시도되면 다시 불리므로 부수 효과 없이 `tx`로 읽기만 한다.
+   */
+  precondition: (tx: OperationIssueTransaction) => Promise<boolean>;
 };
 
 export type OperationIssueTransaction = {
   get: (ref: ReturnType<FirestoreService['doc']>) => Promise<{ exists: boolean; data(): unknown }>;
   set: (ref: ReturnType<FirestoreService['doc']>, data: Record<string, unknown>) => void;
 };
+
+/** idempotencyKey로 정해지는 운영 기록 문서 ID. 기록 존재 여부를 먼저 볼 때도 같은 값을 쓴다. */
+export function operationIssueId(idempotencyKey: string) {
+  return createHash('sha256').update(idempotencyKey).digest('hex').slice(0, 32);
+}
 
 @Injectable()
 export class OperationIssueWriterService {
@@ -40,14 +55,30 @@ export class OperationIssueWriterService {
   async createOrMergeIssue(
     input: CreateOperationIssueInput,
     transaction?: OperationIssueTransaction,
-    options: CreateOperationIssueOptions = {},
-  ): Promise<OperationIssueRecord> {
-    const issueId = this.issueId(input.idempotencyKey);
+    options?: CreateOperationIssueOptions,
+  ): Promise<OperationIssueRecord>;
+  async createOrMergeIssue(
+    input: CreateOperationIssueInput,
+    transaction: OperationIssueTransaction | undefined,
+    options: ConditionalOperationIssueOptions,
+  ): Promise<OperationIssueRecord | null>;
+  async createOrMergeIssue(
+    input: CreateOperationIssueInput,
+    transaction?: OperationIssueTransaction,
+    options: CreateOperationIssueOptions | ConditionalOperationIssueOptions = {},
+  ): Promise<OperationIssueRecord | null> {
+    const issueId = operationIssueId(input.idempotencyKey);
     const issueRef = this.firestore.doc(`operationIssues/${issueId}`);
     let result: OperationIssueRecord | null = null;
     let opened = false;
+    let skipped = false;
 
     const write = async (tx: OperationIssueTransaction) => {
+      // 재시도되면 앞 시도의 결과를 남기지 않는다.
+      result = null;
+      opened = false;
+      skipped = options.precondition ? !(await options.precondition(tx)) : false;
+      if (skipped) return;
       const existingSnap = await tx.get(issueRef);
       opened =
         !existingSnap.exists || (existingSnap.data() as OperationIssueRecord).status !== 'OPEN';
@@ -105,6 +136,7 @@ export class OperationIssueWriterService {
 
     if (transaction) await write(transaction);
     else await this.firestore.runTransaction(write);
+    if (skipped) return null;
     if (!result) throw new Error('운영 예외 저장 결과를 확인할 수 없습니다.');
     // 새로 열린(또는 해결 뒤 다시 열린) 기록만 알린다. 같은 기록이 매분 합쳐질 때는 보내지 않는다.
     // 호출자 트랜잭션 안의 기록은 커밋 여부를 여기서 알 수 없어 보내지 않는다.
@@ -132,9 +164,5 @@ export class OperationIssueWriterService {
 
   private snapshot(value: unknown): Record<string, unknown> {
     return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
-  }
-
-  private issueId(idempotencyKey: string) {
-    return createHash('sha256').update(idempotencyKey).digest('hex').slice(0, 32);
   }
 }

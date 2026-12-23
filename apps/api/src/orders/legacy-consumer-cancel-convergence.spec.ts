@@ -292,6 +292,25 @@ describe('legacy consumer cancel refund-race convergence', () => {
     expect(context.notifications.sendToUser).toHaveBeenCalledTimes(1);
   });
 
+  it('환불을 다른 시도가 처리 중이면 취소를 끝내지 않고, 다시 취소하면 끝난다', async () => {
+    const context = makeContext();
+    context.payments.processRefundByOrderId.mockResolvedValueOnce('claim_in_flight' as never);
+    const cancel = () => context.lifecycle.cancelOrder('store-1', 'order-1', 'consumer-1', '변심');
+
+    await expect(cancel()).rejects.toMatchObject({
+      status: 409,
+      message: '주문 취소가 이미 처리 중입니다.',
+    });
+    expect(context.memory.read('orders/order-1')).toMatchObject({
+      status: 'RECRUITING',
+      cancellation: expect.objectContaining({ status: 'REFUND_FAILED' }),
+    });
+    expect(context.settlements.cancelSettlement).not.toHaveBeenCalled();
+
+    await cancel();
+    expect(context.memory.read('orders/order-1')).toMatchObject({ status: 'CANCELLED' });
+  });
+
   it('S4: provider refund failure never fabricates CANCELLED and keeps retryable state', async () => {
     const context = makeContext();
     context.payments.processRefundByOrderId.mockRejectedValueOnce(new Error('환불 실패'));

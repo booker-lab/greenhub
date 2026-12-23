@@ -490,7 +490,79 @@ const ORDERS = [
 //   결제 수단이 2개 이상일 때만 결제 수단 고르기가 보이므로 paymentMethodScreens(--set payment-methods)에서 찍는다.
 // 토요일 오후 2시 40분 주문 → 화요일 오전 10시 30분 배송 보류.
 const HELD_AT = after(CLOSED_ORDER_OPEN_AT, 120, 30);
+// - order-redelivery-*: 배송 보류가 있었던 주문의 도착일 표시(도착일 줄·"배송 예정일"·보류 안내의 "다음 배송").
+//   모두 마감된 회차라 원래 도착일이 지났다. MY 목록에서는 scenario 'mypage-redelivery'로 함께 본다.
+// 재배송 예정은 기준 시각 이틀 뒤 오전 7시(한국 시간)라 언제 찍어도 앞으로 올 날짜다.
+const REDELIVERY_AT = new Date(
+  `${kstDate(after(visualNow(), 48), '-')}T07:00:00+09:00`,
+).toISOString();
+const REDELIVERY_NOT_REQUIRED = {
+  required: false,
+  holdAt: null,
+  chargeId: null,
+  status: 'NOT_REQUIRED',
+  canPay: false,
+  paid: false,
+  requiresRecovery: false,
+};
+/** 고객 사유로 보류된 뒤의 주문. payment: 'MISSING'(결제 전) | 'PAID'(결제 뒤, 출발 전) | 'NOT_REQUIRED'(재배송 시작 뒤). */
+function redeliveryOrder(id, sequence, status, payment, nextDeliveryAt, extra = {}) {
+  // API는 유료 재배송이 출발할 때 보류를 풀고(resolvedAt), 그 뒤로 결제 상태를 NOT_REQUIRED로 준다.
+  const started = payment === 'NOT_REQUIRED';
+  const chargeId = payment === 'MISSING' ? null : `charge-${id}`;
+  return roundOrder(id, sequence, ROUND_CLOSED, status, [[2, 1]], {
+    createdAt: after(CLOSED_ORDER_OPEN_AT, 52, Number(sequence.slice(-2))),
+    updatedAt: after(HELD_AT, 2),
+    deliveryHoldCount: 1,
+    redeliveryChargeId: chargeId,
+    redeliveryChargeHoldAt: chargeId ? HELD_AT : null,
+    deliveryHold: {
+      heldAt: HELD_AT,
+      reasonCode: 'CUSTOMER_UNREACHABLE',
+      reasonMessage: '받는 분과 연락이 닿지 않아 배송을 보류했습니다.',
+      customerResponsible: true,
+      redeliveryFee: 5000,
+      nextContactAt: null,
+      nextDeliveryAt,
+      resolvedAt: started ? after(HELD_AT, 20) : null,
+    },
+    redeliveryPayment: started
+      ? REDELIVERY_NOT_REQUIRED
+      : {
+          required: true,
+          holdAt: HELD_AT,
+          chargeId,
+          status: payment,
+          canPay: payment === 'MISSING',
+          paid: payment === 'PAID',
+          requiresRecovery: false,
+        },
+    ...extra,
+  });
+}
+const REDELIVERY_ORDERS = [
+  redeliveryOrder('order-redelivery-unpaid', '000041', 'PREPARING', 'MISSING', REDELIVERY_AT),
+  redeliveryOrder('order-redelivery-paid', '000042', 'PREPARING', 'PAID', REDELIVERY_AT),
+  redeliveryOrder('order-redelivery-no-date', '000043', 'PREPARING', 'PAID', null),
+  redeliveryOrder(
+    'order-redelivery-delivering',
+    '000044',
+    'DELIVERING',
+    'NOT_REQUIRED',
+    REDELIVERY_AT,
+  ),
+  // 재배송 예정은 보류 다음 날(수요일) 오전 7시 30분, 실제 완료는 그다음 날(목요일) 오전 8시 20분이다.
+  redeliveryOrder(
+    'order-redelivery-delivered',
+    '000045',
+    'DELIVERED',
+    'NOT_REQUIRED',
+    after(HELD_AT, 21),
+    { deliveredAt: after(HELD_AT, 45, 50), updatedAt: after(HELD_AT, 45, 50) },
+  ),
+];
 const DETAIL_ONLY_ORDERS = [
+  ...REDELIVERY_ORDERS,
   roundOrder('order-round-held', '000040', ROUND_CLOSED, 'DELIVERY_HELD', [[2, 1]], {
     createdAt: after(CLOSED_ORDER_OPEN_AT, 52, 40),
     updatedAt: HELD_AT,
@@ -1061,6 +1133,8 @@ export const scenarioRoutes = {
   ],
   // MY 빈 상태·조회 실패(UI 교체 P5 마이페이지 묶음): 주문·배송지·알림 목록이 비었거나 조회가 실패한 화면.
   'mypage-empty': [['GET', /^\/orders$/, () => ({ body: [] })]],
+  // 배송 보류가 있었던 주문만 모은 MY 목록: 상태마다 카드 첫 줄의 도착일이 어떻게 다른지 본다.
+  'mypage-redelivery': [['GET', /^\/orders$/, () => ({ body: REDELIVERY_ORDERS })]],
   'mypage-error': [['GET', /^\/orders$/, () => ({ status: 500, body: { message: '서버 오류' } })]],
   'addresses-empty': [['GET', /^\/auth\/me$/, () => ({ body: { ...ME, savedAddresses: [] } })]],
   'addresses-error': [['GET', /^\/auth\/me$/, () => ({ status: 500, body: { message: '서버 오류' } })]],
@@ -1784,6 +1858,43 @@ export const screens = [
     title: '회원 탈퇴 · 확인 체크',
     path: '/mypage/withdraw',
     steps: [{ check: '위 내용을 확인했고 탈퇴합니다.' }],
+  },
+  {
+    id: 'mypage-redelivery',
+    group: 'MY',
+    title: 'MY · 재배송 주문 상태별',
+    path: '/mypage',
+    scenario: 'mypage-redelivery',
+  },
+  {
+    id: 'order-redelivery-unpaid',
+    group: 'MY',
+    title: '주문 상세 · 재배송비 결제 전(재배송일 있음)',
+    path: '/mypage/orders/order-redelivery-unpaid',
+  },
+  {
+    id: 'order-redelivery-paid',
+    group: 'MY',
+    title: '주문 상세 · 재배송비 결제 뒤(재배송일 있음)',
+    path: '/mypage/orders/order-redelivery-paid',
+  },
+  {
+    id: 'order-redelivery-no-date',
+    group: 'MY',
+    title: '주문 상세 · 재배송비 결제 뒤(재배송일 없음)',
+    path: '/mypage/orders/order-redelivery-no-date',
+  },
+  {
+    id: 'order-redelivery-delivering',
+    group: 'MY',
+    title: '주문 상세 · 재배송 중',
+    path: '/mypage/orders/order-redelivery-delivering',
+  },
+  {
+    id: 'order-redelivery-delivered',
+    group: 'MY',
+    title: '주문 상세 · 재배송 완료(예정일과 완료일이 다름)',
+    path: '/mypage/orders/order-redelivery-delivered',
   },
   { id: 'mypage-empty', group: 'MY', title: 'MY · 주문 없음', path: '/mypage', scenario: 'mypage-empty' },
   {
