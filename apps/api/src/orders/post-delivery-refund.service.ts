@@ -27,6 +27,7 @@ import {
 import { PaymentsService } from '../payments/payments.service';
 import { timestampMillis } from '../sale-rounds/sale-round-state.contract';
 import { SettlementsService } from '../settlements/settlements.service';
+import { hasUnrefundedPaymentInTransaction } from './_lib/unrefunded-payment';
 import { isOrderCancellationInProgress } from './order-cancellation-state';
 
 type OrderRecord = Record<string, any>;
@@ -224,9 +225,8 @@ export class PostDeliveryRefundService {
       if (order['status'] === 'CANCELLED' && order['cancellation']?.['status'] === 'COMPLETED') {
         return;
       }
-      const paymentSnap = await tx.get(this.firestore.doc(`payments/${input.orderId}`));
-      const payment = paymentSnap.exists ? (paymentSnap.data() as OrderRecord) : null;
-      if (payment?.['status'] === 'PAID' && !payment['refundedAt']) {
+      // 환불 단계 뒤에 결제가 확정된 재배송비도 여기서 걸러 PAID로 남긴 채 완료하지 않는다.
+      if (await hasUnrefundedPaymentInTransaction(this.firestore, tx, input.orderId)) {
         throw new ConflictException('환불 결과를 확인할 수 없어 주문 취소를 완료하지 못했습니다.');
       }
       const now = this.firestore.Timestamp.now();
