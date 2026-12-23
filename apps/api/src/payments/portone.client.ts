@@ -34,6 +34,9 @@ export const PORTONE_TIMEOUT_ERROR_TYPE = 'PORTONE_TIMEOUT';
  * - A key must never be reused across different refund operations.
  * - Official shape: 16-256 ASCII string. No secret/PII, no raw user input
  *   (reason/payment payloads) inside the key.
+ * - The header value is that string wrapped in double quotes (RFC 8941,
+ *   https://developers.portone.io/api/rest-v2/overview). The quotes are added
+ *   only on the wire; stored keys stay unquoted.
  */
 export type PortoneRefundIdempotencyNamespace =
   | 'payment-refund'
@@ -42,7 +45,8 @@ export type PortoneRefundIdempotencyNamespace =
 
 const REFUND_IDEMPOTENCY_KEY_MIN_LENGTH = 16;
 const REFUND_IDEMPOTENCY_KEY_MAX_LENGTH = 256;
-const REFUND_IDEMPOTENCY_KEY_PATTERN = /^[\x21-\x7E]+$/;
+// 헤더에서 큰따옴표로 감싸므로 따로 이스케이프해야 하는 `"`와 `\`는 받지 않는다.
+const REFUND_IDEMPOTENCY_KEY_PATTERN = /^[\x21\x23-\x5B\x5D-\x7E]+$/;
 
 export function createPortoneRefundIdempotencyKey(
   namespace: PortoneRefundIdempotencyNamespace,
@@ -254,7 +258,7 @@ export class PortoneClient {
       'Content-Type': 'application/json',
     };
     if (idempotencyKey !== undefined) {
-      headers['Idempotency-Key'] = idempotencyKey;
+      headers['Idempotency-Key'] = `"${idempotencyKey}"`;
     }
     await this.send(
       'refund',

@@ -274,7 +274,11 @@ describe('취소 주문의 재배송비 결제 완료 처리', () => {
 
   it('필요 없어진 결제의 환불이 실패하면 같은 결제 완료 재전송에서 환불을 이어 간다', async () => {
     const occ = createOccFirestore();
-    seedOrder(occ, { status: 'DELIVERED' });
+    seedOrder(occ, {
+      deliveryHold: { ...hold, heldAt: '2026-10-03T00:00:00.000Z' },
+      redeliveryChargeId: 'charge-2',
+      redeliveryChargeHoldAt: '2026-10-03T00:00:00.000Z',
+    });
     seedCharge(occ);
     const { service, portone } = makePaymentService(occ);
     portone.refund.mockRejectedValueOnce(new Error('provider timeout'));
@@ -293,6 +297,48 @@ describe('취소 주문의 재배송비 결제 완료 처리', () => {
     });
     expect(portone.refund).toHaveBeenCalledTimes(2);
     expect(occ.getData(CHARGE_PATH)).toMatchObject({ status: 'REFUNDED' });
+  });
+
+  // 배송이 끝난 주문의 마지막 보류에 연결된 결제는 그 결제로 재배송했을 수 있다. 확정한 순간의 첫 환불이
+  // 실패한 뒤에는 자동으로 다시 환불하지 않고 사람이 확인한다.
+  it.each([
+    ['보류가 풀리지 않은 채', hold],
+    ['보류가 풀린 채', { ...hold, resolvedAt: '2026-10-02T00:00:00.000Z' }],
+  ])('%s 배송이 끝난 주문에 연결된 결제의 첫 환불이 실패하면 자동 환불 대신 운영 확인으로 넘긴다', async (_name, deliveryHold) => {
+    const occ = createOccFirestore();
+    seedOrder(occ, { status: 'DELIVERED', deliveryHold });
+    seedCharge(occ);
+    const { portone } = makePaymentService(occ);
+    const issueWriter = { createOrMergeIssue: jest.fn().mockResolvedValue({ id: 'issue-1' }) };
+    const service = new OrderChargePaymentService(
+      occ.firestore as never,
+      portone as never,
+      issueWriter as never,
+    );
+    portone.refund.mockRejectedValueOnce(new Error('provider timeout'));
+    await expect(service.handleWebhook('Transaction.Paid', PAYMENT_ID)).rejects.toThrow(
+      'provider timeout',
+    );
+
+    await expect(service.handleWebhook('Transaction.Paid', PAYMENT_ID)).resolves.toEqual({
+      ok: true,
+      reason: 'already_processed',
+    });
+    const claim = occ.getData(CHARGE_PATH)?.['refundClaim'] as Record<string, unknown>;
+    occ.updateOutsideTransaction(CHARGE_PATH, { refundClaim: { ...claim, expiresAt: 1 } });
+    await expect(service.resumeStoppedRefund(CHARGE_ID, { autoRetryLimit: 5 })).resolves.toBe(
+      'auto_retry_stopped',
+    );
+
+    expect(portone.refund).toHaveBeenCalledTimes(1);
+    expect(issueWriter.createOrMergeIssue.mock.calls.at(-1)?.[0]).toMatchObject({
+      type: 'AUTO_REFUND_FAILED',
+      latestSnapshot: { failureStage: 'charge_in_use' },
+    });
+    expect(occ.getData(CHARGE_PATH)).toMatchObject({
+      status: 'PAID',
+      refundClaim: { autoRetryExhaustedAt: expect.anything() },
+    });
   });
 });
 
