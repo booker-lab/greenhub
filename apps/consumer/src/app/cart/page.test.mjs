@@ -60,9 +60,6 @@ const requireForTest = (specifier) => {
   if (specifier === '@/components/benchmark/CartExtras') {
     return {};
   }
-  if (specifier === '@/components/ResilientImage') {
-    return { default: () => null, PRODUCT_IMAGE_FALLBACK: '/images/product-placeholder.png' };
-  }
   if (specifier === '@/lib/api-base-url') {
     return { getApiBaseUrl: () => 'http://localhost:3000' };
   }
@@ -73,7 +70,11 @@ const requireForTest = (specifier) => {
     specifier === '@greenhub/ui/components/alert' ||
     specifier === '@greenhub/ui/components/badge' ||
     specifier === '@greenhub/ui/components/status-dot' ||
+    specifier === '@/components/ArchPhoto' ||
     specifier === '@/components/Button' ||
+    specifier === '@/components/DeadlineStrip' ||
+    specifier === '@/components/EmptyStateIcon' ||
+    specifier === '@/components/PurchaseFrame' ||
     specifier === 'lucide-react' ||
     specifier === '@/hooks/useSaleRounds' ||
     specifier === '@/lib/round-schedule-label'

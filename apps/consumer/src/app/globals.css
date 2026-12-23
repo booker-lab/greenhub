@@ -155,6 +155,23 @@ body:has([data-buy-bar="round"]) {
   --buy-bar-height: 90px;
 }
 
+/* 키보드로 옮긴 초점이 장바구니·결제의 고정 바 뒤에 숨지 않게 한다. 장바구니 바는 하단 메뉴(64px) 위에 있고, 결제 바는
+   마감·오류 안내가 뜨면 높아진다. PC 넓은 배치에는 고정 바가 없다. */
+html:has([data-purchase-bar="cart"]) {
+  scroll-padding-bottom: calc(210px + env(safe-area-inset-bottom));
+}
+html:has([data-purchase-bar="checkout"]) {
+  scroll-padding-bottom: calc(146px + env(safe-area-inset-bottom));
+}
+html:has([data-purchase-bar="checkout"] [role="alert"]) {
+  scroll-padding-bottom: calc(280px + env(safe-area-inset-bottom));
+}
+@media (min-width: 1024px) {
+  html:has([data-pc-layout="wide"]) {
+    scroll-padding-bottom: 0;
+  }
+}
+
 /* 키보드로 옮긴 초점이 고정 구매 바 뒤에 숨지 않게 한다. */
 @media (max-width: 1023.98px) {
   html:has([data-buy-bar="round"]) {

@@ -63,6 +63,13 @@ export function PhotoPending({
   );
 }
 
+// 사진이 없는 자리의 여백. tile은 + 버튼 자리(아래 52px)를 비워 글자가 가려지지 않게 하고, 작은 thumb는 글자 없이 그림만 둔다.
+const PENDING_LAYOUT = {
+  tile: { className: 'pt-3 pb-[52px]', caption: true, drawing: 'w-[46%]' },
+  row: { className: 'pt-3 pb-1.5', caption: true, drawing: 'w-[46%]' },
+  thumb: { className: 'pt-2', caption: false, drawing: 'w-[70%]' },
+} as const;
+
 /** 상품 아치 사진. 사진이 없거나 불러오지 못하면 난초 선 그림을 보인다. */
 export default function ArchPhoto({
   src,
@@ -70,6 +77,7 @@ export default function ArchPhoto({
   sizes,
   dimmed = false,
   className,
+  size = 'tile',
 }: {
   src: string | null | undefined;
   alt: string;
@@ -77,9 +85,17 @@ export default function ArchPhoto({
   /** 지난 회차처럼 끝난 상품의 사진을 옅게 보인다. "사진 준비 중" 글자는 읽히게 그대로 둔다. */
   dimmed?: boolean;
   className?: string;
+  /** 놓이는 자리: 목록 타일, 장바구니 줄(104px 안팎), 결제 요약의 작은 사진. */
+  size?: keyof typeof PENDING_LAYOUT;
 }) {
-  // 아래 52px은 + 버튼 자리라 글자가 가려지지 않게 비운다.
-  const pending = <PhotoPending className="pt-3 pb-[52px]" />;
+  const layout = PENDING_LAYOUT[size];
+  const pending = (
+    <PhotoPending
+      caption={layout.caption}
+      className={layout.className}
+      drawingClassName={layout.drawing}
+    />
+  );
   return (
     <span className={`relative block overflow-hidden ${className ?? ''}`} style={ARCH_STYLE}>
       {src ? (

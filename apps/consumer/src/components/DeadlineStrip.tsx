@@ -40,7 +40,8 @@ export default function DeadlineStrip({ deadline }: { deadline: RoundDeadline })
         fontWeight: 'var(--fw-bold)',
       }}
     >
-      <span>{label}</span>
+      {/* 장바구니처럼 마감과 도착을 두 줄로 쓰는 문구는 줄바꿈(\n)을 그대로 보인다. */}
+      <span className="whitespace-pre-line">{label}</span>
       {countdownAt && (
         // 마운트 전에도 한 줄 자리를 잡아 둔다.
         <span className="ml-auto whitespace-nowrap">{timeLeft ?? '\u00a0'}</span>

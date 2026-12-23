@@ -76,7 +76,7 @@ export function IcheonPrecheck() {
           style={{
             background: 'var(--color-surface-muted)',
             border: 0,
-            borderRadius: 'var(--radius-full)',
+            borderRadius: 'var(--radius)',
             cursor: 'pointer',
             flexShrink: 0,
             fontSize: 'var(--font-size-sm)',
@@ -159,7 +159,7 @@ export function CartUpsell({ round, items }: { round: PublicSaleRound; items: Ca
               style={{
                 background: 'var(--color-bg)',
                 border: 'var(--border)',
-                borderRadius: 'var(--radius-full)',
+                borderRadius: 'var(--radius)',
                 cursor: 'pointer',
                 fontSize: 'var(--font-size-sm)',
                 fontWeight: 800,
