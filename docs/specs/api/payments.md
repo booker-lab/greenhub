@@ -334,7 +334,7 @@ legacy 비택배 주문은 취소 시 daily cap을 반환하고, `schemaVersion:
 1. 주문에 연결된 payment를 찾는다.
 2. `PAID`이면서 아직 환불되지 않은 경우에만 refund claim을 획득한다. 10분 작업의 호출(`autoRetryLimit`)은 같은 트랜잭션에서 주문을 다시 읽어 자동 환불 대상(`isAutomaticRefundTarget()`)이 아니면 아무것도 쓰지 않고 끝낸다.
 3. claim TTL은 5분이다.
-4. PortOne `/payments/{paymentId}/cancel`을 claim에 고정된 `Idempotency-Key`(`providerKey`)와 함께 호출한다.
+4. PortOne `/payments/{paymentId}/cancel`을 claim에 고정된 `Idempotency-Key`(`providerKey`)와 함께 호출한다. 헤더 값은 PortOne 문서(RFC 8941)대로 큰따옴표로 감싸고, 저장하는 키에는 따옴표를 넣지 않는다.
 5. 성공 시 payment를 `CANCELLED`, `refundAmount/refundedAt/refundReason` 기록으로 갱신한다.
 6. 법정 분쟁·고객지원 보존 record를 생성한다.
 7. provider 결과가 불명확(throw·시간 초과·로컬 완료 실패 포함)하면 claim을 해제하지 않고 같은 `providerKey`를 유지한 `UNKNOWN`으로 남기며 `AUTO_REFUND_FAILED` 운영 이슈를 생성한다. 다음 시도는 PortOne 재조회로 `CANCELLED`면 로컬만 수렴하고, 여전히 `PAID`·금액 일치일 때만 같은 key로 다시 요청하며, 그 밖의 상태는 요청 없이 실패로 닫는다.
