@@ -3,7 +3,7 @@ import { PUBLIC_BUSINESS_INFO } from '@/lib/publicBusinessInfo';
 const channelLinkStyle = {
   alignItems: 'center',
   border: 'var(--border)',
-  borderRadius: 'var(--radius-full)',
+  borderRadius: 'var(--radius)',
   color: 'var(--color-primary-dark)',
   display: 'inline-flex',
   fontSize: 'var(--font-size-sm)',

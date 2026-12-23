@@ -87,7 +87,10 @@ test('소비자 Button·LoadingButton 래퍼는 공용 부품에 44px 클래스�
     'utf8',
   );
   assert.match(button, /from '@greenhub\/ui\/components\/button'/);
-  assert.match(button, /cn\(touchButtonClassName\(size\), 'font-bold', className\)/);
+  assert.match(
+    button,
+    /cn\(touchButtonClassName\(size\), 'font-bold', 'rounded-\[4px\]', className\)/,
+  );
   assert.match(loading, /from '@greenhub\/ui\/components\/loading-button'/);
   assert.match(loading, /touchButtonClassName\(size\),\s*'font-bold',/);
   assert.match(loading, /buttonHeight=\{buttonHeight \?\? touchButtonHeight\(size\)\}/);

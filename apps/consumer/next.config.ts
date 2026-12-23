@@ -116,13 +116,14 @@ export const networkOnlyRuntimeCaching = [
   },
 ];
 
-// next-pwa 기본 precache 제외 규칙에 Pretendard 글자 범위 조각(92개, 약 3MB)을 더한다.
+// next-pwa 기본 precache 제외 규칙에 글자 범위로 나눈 글꼴 조각(Pretendard 92개 약 3MB, 제목·손글씨 글꼴)을 더한다.
 // 조각은 화면 글자에 필요한 것만 받으므로 서비스워커 설치 때 전부 미리 받지 않는다.
 const precacheExclude = [
   /\/_next\/static\/.*(?<!\.p)\.woff2/,
   /\.map$/,
   /^manifest.*\.js$/,
   /PretendardVariable\.subset\.\d+\.[0-9a-f]+\.woff2$/,
+  /(?:gowun-batang|nanum-pen-script)-[^/]*\.woff2?$/,
 ];
 
 export default withBundleAnalyzer(withPWA({
@@ -134,7 +135,8 @@ export default withBundleAnalyzer(withPWA({
   // 위 NetworkOnly 규칙을 앞에 두고, 정적 자산 등 나머지 기본 규칙은 그대로 유지한다
   extendDefaultRuntimeCaching: true,
   // 공유 미리보기 그림은 카카오톡·검색엔진이 읽는 파일이라 설치 때 받아 둘 필요가 없다.
-  publicExcludes: ["!noprecache/**/*", "!og-default.png"],
+  // 글꼴 라이선스 전문도 화면이 읽지 않는다.
+  publicExcludes: ["!noprecache/**/*", "!og-default.png", "!fonts/OFL-*.txt"],
   workboxOptions: {
     exclude: precacheExclude,
     runtimeCaching: networkOnlyRuntimeCaching,

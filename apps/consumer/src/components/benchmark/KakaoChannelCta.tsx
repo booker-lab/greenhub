@@ -56,7 +56,7 @@ export default function KakaoChannelCta({
         style={{
           alignItems: 'center',
           background: '#FEE500',
-          borderRadius: 'var(--radius-full)',
+          borderRadius: 'var(--radius)',
           color: '#191600',
           display: 'inline-flex',
           flexShrink: 0,

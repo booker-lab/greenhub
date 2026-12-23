@@ -29,6 +29,7 @@ function LoadingButton({
       className={cn(
         touchButtonClassName(size),
         'font-bold',
+        'rounded-[4px]',
         loading && REDUCED_MOTION_LOADER,
         className,
       )}

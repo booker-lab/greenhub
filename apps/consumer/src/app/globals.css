@@ -12,6 +12,11 @@
    브라우저는 화면에 나온 글자 범위의 조각만 받는다(전체 2MB 한 파일 대신). */
 @import "@greenhub/ui/fonts/pretendard.css";
 
+/* 제목·상품 이름(Gowun Batang 700)과 손글씨 카드(Nanum Pen Script). Pretendard처럼 글자 범위별 조각이고
+   font-display: swap이다. 둘 다 SIL OFL 1.1이며 라이선스 전문은 public/fonts/OFL-*.txt에 둔다. */
+@import "@fontsource/gowun-batang/700.css";
+@import "@fontsource/nanum-pen-script/400.css";
+
 /* 공용 변수(--color-* 등)와 터치 규칙. Mantine을 쓰던 동안의 자리(base와 components 사이 layer)처럼 layer 밖 규칙
    (tokens.css·아래 body)에 지도록 base layer에 둔다. */
 @import "@greenhub/ui/styles/base.css" layer(base);
@@ -23,6 +28,116 @@
 
 /* 클래스 탐색: Tailwind는 node_modules(워크스페이스 링크 포함)를 보지 않으므로 공용 컴포넌트 경로를 직접 준다. */
 @source "../../../../packages/ui/src";
+
+/* 손님 화면 기준(docs/specs/frontend/ui-redesign-plan.md §3). packages/ui 기본값(다른 앱과 공용)은 그대로 두고
+   소비자 앱에서만 덮는다. layer 밖이라 base.css(base layer)를 이기고, tokens.css보다 뒤라 같은 이름도 이긴다. */
+:root {
+  /* 바탕·면 */
+  --background: #fbf3ec;
+  --color-bg: #fbf3ec;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --color-surface: #ffffff;
+  --color-surface-muted: #ffffff; /* 안내 상자·카드는 흰 종이다 */
+  --color-bar: #fffbf7; /* 아래 고정 바·하단 메뉴 */
+  --color-apricot: #f1dccf; /* 사진 없는 상품, 약한 강조 */
+  --color-orchid-line: #c08f7a; /* 난초 선 그림 */
+  --color-orchid-leaf: #ebd2c4;
+  --muted: #f1dccf;
+  --secondary: #e7d5c8;
+  --accent: #f1dccf;
+  --brand-surface: #f1dccf;
+  --color-primary-surface: #f1dccf;
+
+  /* 초록 */
+  --primary: #1f5b3c;
+  --primary-foreground: #ffffff;
+  --ring: #1f5b3c;
+  --brand: #1f5b3c;
+  --brand-ink: #1f5b3c;
+  --accent-foreground: #1f5b3c;
+  --color-primary: #1f5b3c;
+  --color-primary-dark: #1f5b3c;
+  --color-primary-light: #f1dccf; /* 어두운 면(담기 알림) 위 링크 */
+  --ui-primary-hover: #17462e;
+
+  /* 글자 */
+  --foreground: #2a2420;
+  --card-foreground: #2a2420;
+  --popover-foreground: #2a2420;
+  --secondary-foreground: #2a2420;
+  --muted-foreground: #6b5b51;
+  --color-text: #2a2420;
+  --color-text-secondary: #6b5b51;
+  --color-text-disabled: #a08c7e;
+  --color-handwriting: #33403a;
+
+  /* 선 */
+  --color-border: #ead9cc;
+  --card-border: #ead9cc;
+  --rule: #ead9cc;
+  --input: #a08c7e;
+
+  /* 마감·안내. 노랑은 쓰지 않는다: 띠는 초록 면 + 흰 글자, 약한 안내는 살구 면 + 본문 글자다. */
+  --deadline: #1f5b3c;
+  --deadline-on: #ffffff;
+  --deadline-surface: #f1dccf;
+  --deadline-foreground: #2a2420;
+  --color-deadline: #1f5b3c;
+  --color-deadline-on: #ffffff;
+  --color-deadline-surface: #f1dccf;
+  --color-deadline-text: #2a2420;
+  --status-info: #f1dccf;
+  --status-info-foreground: #2a2420;
+  --status-warning: #f1dccf;
+  --status-warning-foreground: #2a2420;
+  --color-status-info-bg: #f1dccf;
+  --color-status-info-text: #2a2420;
+  --color-status-warning-bg: #f1dccf;
+  --color-status-warning-text: #2a2420;
+  --color-caution-bg: #f1dccf;
+  --color-caution-border: #a08c7e;
+
+  /* 실제 문제 */
+  --destructive: #b3261e;
+  --color-danger: #b3261e;
+  --ui-red: #b3261e;
+  --ui-red-filled: #b3261e;
+  --ui-red-filled-hover: #8f1e18;
+  --ui-red-light-text: #b3261e;
+
+  /* 공용 부품(버튼·입력칸)의 회색·연초록 단계 */
+  --ui-ink: #2a2420;
+  --ui-gray-0: #fffbf7;
+  --ui-gray-1: #e7d5c8;
+  --ui-gray-2: #dfc9ba;
+  --ui-gray-3: #ead9cc;
+  --ui-gray-5: #7a695e;
+  --ui-gray-6: #6b5b51;
+  --ui-gray-7: #54463d;
+  --ui-gray-9: #2a2420;
+  --ui-brand-light: #e7d5c8;
+  --ui-brand-light-hover: #dfc9ba;
+  --ui-brand-light-text: #2a2420;
+
+  /* 모양: 그림자는 손글씨 카드와 떠 있는 것에만 두고, 고정 바는 1px 선으로 나눈다. */
+  --radius: 4px;
+  --radius-sm: 4px;
+  --radius-tag: 4px;
+  --bar-shadow: 0 -1px 0 #ead9cc;
+
+  /* 글꼴 */
+  --font-title: "Gowun Batang", "Pretendard Variable", Pretendard, serif;
+  --font-hand: "Nanum Pen Script", "Pretendard Variable", Pretendard, cursive;
+}
+
+/* Tailwind 모서리 유틸리티(@theme inline이라 값이 바로 들어간다)도 4px로 맞춘다. */
+@theme inline {
+  --radius-sm: 4px;
+  --radius-md: 4px;
+  --radius-lg: 4px;
+  --radius-xl: 4px;
+}
 
 /* Mantine 기본 규칙(@mantine/core baseline.css)과 MantineProvider 테마 값(theme.ts)을 옮긴 것이다(① 외형 유지, 판매자·기사 앱과 같다).
    글꼴 Pretendard 16px·줄 높이 1.55·검정 글자, 상자 크기는 테두리 포함, 입력·버튼은 부모 글꼴을 쓴다.
@@ -64,6 +179,12 @@
     text-wrap: pretty;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* 키보드 초점. 부품이 스스로 정한 초점 표시(유틸리티 layer)가 있으면 그 값이 이긴다. */
+  :where(a, button, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
 
   @media screen and (max-device-width: 31.25em) {
@@ -110,7 +231,7 @@
 body {
   background-color: var(--color-bg);
   padding-top: env(safe-area-inset-top);
-  padding-bottom: calc(64px + env(safe-area-inset-bottom));
+  padding-bottom: calc(var(--bottom-nav-height, 64px) + env(safe-area-inset-bottom));
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
 }

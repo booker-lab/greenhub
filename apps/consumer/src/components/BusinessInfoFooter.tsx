@@ -36,7 +36,7 @@ const contactButtonStyle = {
   alignItems: 'center',
   background: 'var(--color-bg)',
   border: 'var(--border)',
-  borderRadius: 'var(--radius-full)',
+  borderRadius: 'var(--radius)',
   color: 'var(--color-text)',
   display: 'inline-flex',
   flex: 1,

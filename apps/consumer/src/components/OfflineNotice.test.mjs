@@ -66,7 +66,7 @@ test('루트 layout은 Providers 안에서 오프라인 안내를 연결하고 �
 });
 
 test('오프라인 띠는 상단 바를 가리지 않게 아래에 두고, 하단 고정 바 바로 위에 띄운다', () => {
-  const NAV = 'calc(64px + env(safe-area-inset-bottom))';
+  const NAV = 'calc(var(--bottom-nav-height, 64px) + env(safe-area-inset-bottom))';
   const CTA = 'calc(74px + env(safe-area-inset-bottom))';
   for (const pathname of ['/', '/category', '/cart', '/search', '/mypage', '/mypage/orders/o-1']) {
     assert.equal(offlineNoticeBottomOffset(pathname), NAV, pathname);
@@ -92,7 +92,7 @@ test('하단 내비가 숨는 화면 목록과 하단 바 높이는 BottomNav·P
     hidden(source, 'BOTTOM_NAV_HIDDEN_PATHS'),
     hidden(bottomNavSource, 'HIDDEN_PATHS'),
   );
-  assert.match(bottomNavSource, /height: 'calc\(64px \+ env\(safe-area-inset-bottom\)\)'/);
+  assert.match(bottomNavSource, /height: 'calc\(var\(--bottom-nav-height, 64px\) \+ env\(safe-area-inset-bottom\)\)'/);
   // 구매 바: 위아래 12px 여백 + 큰 버튼(h-12.5 = 50px) = 74px.
   assert.match(ctaBarSource, /padding: '12px 16px'/);
   assert.match(ctaBarSource, /size="lg"/);

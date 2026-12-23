@@ -118,6 +118,53 @@ test('layout·providers는 Mantine을 쓰지 않는다(CSS·ColorSchemeScript·M
   }
 });
 
+// 손님 화면 기준 색(ui-redesign-plan.md §3.1). 소비자 앱에서만 tokens.css 값을 덮는다.
+test('소비자 토큰의 글자·면 짝은 대비 4.5:1 이상이고 새 글꼴은 바깥 서버에서 받지 않는다', () => {
+  const start = rules.indexOf(':root {');
+  const root = rules.slice(start, rules.indexOf('}', start));
+  const token = (name) => {
+    const match = root.match(new RegExp(`${name}: (#[0-9a-f]{6});`));
+    assert.ok(match, name);
+    return match[1];
+  };
+  const luminance = (hex) => {
+    const [r, g, b] = [1, 3, 5]
+      .map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a, b) => {
+    const [high, low] = [luminance(token(a)), luminance(token(b))].sort((x, y) => y - x);
+    return (high + 0.05) / (low + 0.05);
+  };
+  const pairs = [
+    ['--primary-foreground', '--primary'],
+    ['--color-bg', '--color-primary'],
+    ['--color-deadline-on', '--color-deadline'],
+    ['--color-deadline-text', '--color-deadline-surface'],
+    ['--color-text', '--secondary'],
+    ['--color-handwriting', '--color-surface'],
+    ['--color-bg', '--color-danger'],
+    ['--color-primary-light', '--color-text'],
+  ];
+  for (const text of [
+    '--color-text',
+    '--color-text-secondary',
+    '--color-primary',
+    '--color-danger',
+  ]) {
+    for (const surface of ['--color-bg', '--color-surface', '--color-bar', '--color-apricot']) {
+      pairs.push([text, surface]);
+    }
+  }
+  for (const [text, surface] of pairs) {
+    assert.ok(contrast(text, surface) >= 4.5, `${text} / ${surface}`);
+  }
+  assert.ok(paths.includes('@fontsource/gowun-batang/700.css'));
+  assert.ok(paths.includes('@fontsource/nanum-pen-script/400.css'));
+  assert.doesNotMatch(rules, /https?:\/\//);
+});
+
 // 한국어 줄바꿈(design-standard §3, 2026-12-02): 낱말 단위 + 짧은 끝 줄 방지 + 긴 낱말만 안에서 끊기.
 // base layer의 body에 둬서 화면이 whitespace-nowrap·break-all 같은 유틸리티로 덮을 수 있다.
 test('본문 글은 낱말 단위로 줄을 바꾸고 짧은 끝 줄을 피한다', () => {

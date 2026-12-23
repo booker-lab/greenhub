@@ -32,7 +32,7 @@ function getServerSnapshot() {
 /** 하단 내비가 숨는 화면(BottomNav의 HIDDEN_PATHS와 같아야 한다). */
 const BOTTOM_NAV_HIDDEN_PATHS = ['/checkout', '/order/success', '/products/'];
 /** 하단 내비 높이(BottomNav와 같은 값). */
-const BOTTOM_NAV_OFFSET = 'calc(64px + env(safe-area-inset-bottom))';
+const BOTTOM_NAV_OFFSET = 'calc(var(--bottom-nav-height, 64px) + env(safe-area-inset-bottom))';
 /** 상품 상세 하단 구매 바(ProductCTABar) 높이: 위아래 여백 12px씩 + 큰 버튼 50px. */
 const PRODUCT_CTA_OFFSET = 'calc(74px + env(safe-area-inset-bottom))';
 

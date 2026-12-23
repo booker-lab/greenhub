@@ -61,7 +61,7 @@ export default async function HeroBanner() {
               color: 'var(--color-text-secondary)',
               backgroundColor: 'color-mix(in srgb, var(--background) 70%, transparent)',
               padding: '2px 10px',
-              borderRadius: 'var(--radius-full)',
+              borderRadius: 'var(--radius)',
               marginBottom: 8,
             }}
           >
@@ -108,7 +108,7 @@ export default async function HeroBanner() {
                 alignItems: 'center',
                 minHeight: 'var(--touch-target)',
                 padding: '0 20px',
-                borderRadius: 'var(--radius-full)',
+                borderRadius: 'var(--radius)',
                 backgroundColor: 'var(--primary)',
                 color: 'var(--primary-foreground)',
                 fontSize: 'var(--font-size-sm)',
@@ -127,7 +127,7 @@ export default async function HeroBanner() {
                 alignItems: 'center',
                 minHeight: 'var(--touch-target)',
                 padding: '0 20px',
-                borderRadius: 'var(--radius-full)',
+                borderRadius: 'var(--radius)',
                 backgroundColor: 'var(--color-bg)',
                 color: 'var(--color-primary-dark)',
                 fontSize: 'var(--font-size-sm)',

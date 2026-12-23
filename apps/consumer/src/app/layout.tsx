@@ -39,7 +39,7 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   // 소비자 앱은 다크 모드를 두지 않는다(2026-11-03 사용자 결정). 기기 설정과 상관없이 한 값이다.
-  themeColor: '#00A65A',
+  themeColor: '#1F5B3C',
   width: 'device-width',
   initialScale: 1,
   minimumScale: 1,
