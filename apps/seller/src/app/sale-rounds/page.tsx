@@ -228,7 +228,9 @@ function RoundCard({ round, onCopy }: { round: SaleRound; onCopy: (round: SaleRo
 const countText = (ordered: number, limit: number, reserved: number) => (
   <>
     <span className="block font-bold">
-      {ordered.toLocaleString()} / {limit.toLocaleString()}
+      {/* 폭이 모자라면 '/' 뒤에서만 접는다. 수 하나는 갈라지지 않는다. */}
+      <span className="whitespace-nowrap">{ordered.toLocaleString()} /</span>{' '}
+      <span className="whitespace-nowrap">{limit.toLocaleString()}</span>
     </span>
     {reserved > 0 && (
       <span className="block text-xs text-muted-foreground">
@@ -284,7 +286,6 @@ function roundColumns(onCopy: (round: SaleRound) => void): DataColumn<SaleRound>
       key: 'addresses',
       label: '배송지',
       align: 'right',
-      className: 'whitespace-nowrap',
       cell: ({ counters, limits }) =>
         countText(
           counters.orderedDeliveryAddresses,
@@ -296,7 +297,6 @@ function roundColumns(onCopy: (round: SaleRound) => void): DataColumn<SaleRound>
       key: 'quantity',
       label: '판매 수량',
       align: 'right',
-      className: 'whitespace-nowrap',
       cell: ({ counters, limits }) =>
         countText(
           counters.orderedItemQuantity,
