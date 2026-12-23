@@ -1,7 +1,7 @@
 /**
  * 판매자·어드민 로컬 E2E 묶음 실행기 — UI 교체 PR의 로컬 증거(ui-stack-migration-plan.md P0.5-2).
  *
- *   node scripts/admin-local-e2e.mjs            # pnpm dev:local을 먼저 띄운다
+ *   node scripts/admin-local-e2e.mjs            # pnpm dev:local --apps=seller를 먼저 띄운다
  *
  * `admin-local-*.spec.ts`를 dev:local 스택(루프백 고정)에서 chromium·mobile로 돌리고, 다음을 모두 만족할 때만 통과한다.
  *  - 대상이 루프백이다(SELLER_BASE·CONSUMER_BASE·DRIVER_BASE를 밖으로 바꾸면 실행하지 않는다).
@@ -62,6 +62,27 @@ export function judgeStats(stats, expectedTotal = EXPECTED_TESTS) {
   return problems;
 }
 
+/**
+ * Playwright 실행 명령. Windows의 pnpm은 .cmd라 셸 없이 spawn하면 ENOENT이므로,
+ * 모든 플랫폼에서 지금 Node로 CLI 파일을 직접 실행한다.
+ */
+export function playwrightCommand(root) {
+  const cwd = path.join(root, 'apps/e2e');
+  return {
+    command: process.execPath,
+    args: [
+      path.join(cwd, 'node_modules/@playwright/test/cli.js'),
+      'test',
+      SPEC_PATTERN,
+      ...PROJECTS.map((p) => `--project=${p}`),
+      '--workers=1',
+      '--retries=0',
+      '--reporter=list,json',
+    ],
+    cwd,
+  };
+}
+
 async function reachable(url) {
   try {
     const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(5_000) });
@@ -83,7 +104,7 @@ async function main() {
   for (const url of [API_HEALTH, `${LOCAL_BASES.SELLER_BASE}/login`]) {
     if (!(await reachable(url))) {
       console.error(
-        `❌ ${url}에 닿지 않습니다. 먼저 pnpm dev:local을 띄우세요(scripts/dev/local/README.md).`,
+        `❌ ${url}에 닿지 않습니다. 먼저 pnpm dev:local --apps=seller를 띄우세요(scripts/dev/local/README.md).`,
       );
       return 1;
     }
@@ -92,20 +113,9 @@ async function main() {
     fs.mkdtempSync(path.join(os.tmpdir(), 'admin-local-e2e-')),
     'report.json',
   );
-  const args = [
-    '--filter',
-    'e2e',
-    'exec',
-    'playwright',
-    'test',
-    SPEC_PATTERN,
-    ...PROJECTS.map((p) => `--project=${p}`),
-    '--workers=1',
-    '--retries=0',
-    '--reporter=list,json',
-  ];
-  const result = spawnSync('pnpm', args, {
-    cwd: root,
+  const { command, args, cwd } = playwrightCommand(root);
+  const result = spawnSync(command, args, {
+    cwd,
     stdio: 'inherit',
     env: {
       ...process.env,
