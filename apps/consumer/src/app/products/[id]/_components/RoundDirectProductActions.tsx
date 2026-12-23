@@ -193,6 +193,16 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
         </div>
       </div>
 
+      <RoundBuyBar
+        totalAmount={totalAmount}
+        canBuy={roundProduct.isPurchasable}
+        canAddToCart={roundProduct.isPurchasable}
+        unavailableLabel={soldOut ? '품절' : notOpenYet ? '주문 시작 전' : '주문 마감'}
+        error={cartError}
+        onAddToCart={() => handleAddToCart()}
+        onBuyNow={() => handleBuyNow()}
+      />
+
       {(showWish || showRestock) && (
         <div className="mt-5 flex flex-row flex-nowrap items-center justify-start gap-2">
           {showWish && (
@@ -258,16 +268,6 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
           }}
         />
       )}
-
-      <RoundBuyBar
-        totalAmount={totalAmount}
-        canBuy={roundProduct.isPurchasable}
-        canAddToCart={roundProduct.isPurchasable}
-        unavailableLabel={soldOut ? '품절' : notOpenYet ? '주문 시작 전' : '주문 마감'}
-        error={cartError}
-        onAddToCart={() => handleAddToCart()}
-        onBuyNow={() => handleBuyNow()}
-      />
     </div>
   );
 }

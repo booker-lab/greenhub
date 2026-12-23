@@ -1568,7 +1568,7 @@ export const benchmarkScreens = [
     path: '/products/product-1?round=round-open',
     viewport: true,
     steps: [
-      { click: '장바구니' },
+      { press: '장바구니', nth: -1 },
       { click: '祝 開業' },
     ],
     features: ['option-sheet'],
@@ -1683,7 +1683,7 @@ export const benchmarkScreens = [
     path: '/products/product-1?round=round-open',
     expectPath: '/cart',
     steps: [
-      { click: '장바구니' },
+      { press: '장바구니', nth: -1 },
       { click: '祝 開業' },
       { click: '장바구니 담기' },
       { waitPath: '/cart' },
