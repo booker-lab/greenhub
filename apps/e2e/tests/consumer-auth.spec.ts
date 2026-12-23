@@ -11,7 +11,7 @@ test.describe('Consumer — 인증 플로우', () => {
     await page.goto(`${BASE}/login`)
     await page.waitForLoadState('networkidle')
 
-    await expect(page.getByText('Green Love')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Green Love' })).toBeVisible()
     await expect(page.getByText('카카오로 시작하기')).toBeVisible()
   })
 
@@ -65,7 +65,7 @@ test.describe('Consumer — 인증 플로우', () => {
       await expect(page.getByText('카카오로 시작하기')).toHaveCount(0)
     } else {
       await expect(page).toHaveURL(/\/login\?callbackUrl=%2Fcart$/)
-      await expect(page.getByText('Green Love')).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Green Love' })).toBeVisible()
     }
   })
 
@@ -79,6 +79,6 @@ test.describe('Consumer — 인증 플로우', () => {
   test('/login — callbackUrl 파라미터 오픈 리디렉트 방어', async ({ page }) => {
     await page.goto(`${BASE}/login?callbackUrl=https://evil.com`)
     await page.waitForLoadState('networkidle')
-    await expect(page.getByText('Green Love')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Green Love' })).toBeVisible()
   })
 })
