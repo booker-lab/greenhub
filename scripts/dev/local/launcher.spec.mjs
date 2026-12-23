@@ -780,6 +780,97 @@ test('interrupt 요청은 idempotent cleanup으로 수렴한다', async () => {
   );
 });
 
+test('--apps는 고른 앱만 정해진 순서로 해석하고 기본값은 세 앱 모두다', () => {
+  assert.deepEqual(parseLauncherOptions([], {}).apps, ['consumer', 'seller', 'driver']);
+  assert.deepEqual(parseLauncherOptions(['--apps=seller'], {}).apps, ['seller']);
+  assert.deepEqual(parseLauncherOptions(['--apps=driver, seller,driver'], {}).apps, [
+    'seller',
+    'driver',
+  ]);
+});
+
+test('모르는 앱 이름이나 빈 --apps는 거절한다', () => {
+  for (const argument of ['--apps=admin', '--apps=seller,nope', '--apps=', '--apps', '--apps=,']) {
+    assert.throws(
+      () => parseLauncherOptions([argument], {}),
+      (error) =>
+        error instanceof LocalRuntimeConfigurationError &&
+        /consumer, seller, driver/.test(error.message),
+      argument,
+    );
+  }
+});
+
+test('모르는 앱 이름이면 lease·spawn 전에 끝난다', async () => {
+  let started = 0;
+  const count = () => {
+    started += 1;
+  };
+  await assert.rejects(
+    runTestRuntime({
+      apps: ['nope'],
+      baseEnvironment: { NODE_ENV: 'development' },
+      acquireRuntimeLeaseImpl: async () => count(),
+      spawnImpl: count,
+      signalSource: new EventEmitter(),
+    }),
+    LocalRuntimeConfigurationError,
+  );
+  assert.equal(started, 0);
+});
+
+test('고른 앱만 띄우고 준비를 확인하되 lease·포트 확인은 전체 포트로 한다', async () => {
+  const spawned = [];
+  const requestedUrls = new Set();
+  const probedPorts = [];
+  const cleanedPids = [];
+  const logs = [];
+  let browserUrls;
+  const signalSource = new EventEmitter();
+
+  const exitCode = await runTestRuntime({
+    apps: ['seller'],
+    baseEnvironment: { NODE_ENV: 'development' },
+    platform: 'linux',
+    portAvailabilityProbe: async (port) => {
+      probedPorts.push(port);
+      return true;
+    },
+    spawnImpl: (_command, args) => {
+      spawned.push(args.slice(0, 2).join(' '));
+      return fakeChild(4800 + spawned.length);
+    },
+    readinessOptions: {
+      portProbe: async () => true,
+      fetchImpl: async (url) => {
+        requestedUrls.add(url);
+        return { status: 200, json: async () => ({ status: 'ok' }) };
+      },
+    },
+    openBrowser: true,
+    openBrowserImpl: async (urls) => {
+      browserUrls = urls;
+      signalSource.emit('SIGINT');
+    },
+    terminateProcessTree: async (child) => {
+      cleanedPids.push(child.pid);
+    },
+    signalSource,
+    logger: { log: (message) => logs.push(message), error: () => {} },
+  });
+
+  assert.equal(exitCode, 130);
+  assert.deepEqual(spawned, ['emulators:start --only', '--filter api', '--filter seller']);
+  assert.deepEqual([...requestedUrls].sort(), [
+    'http://localhost:3000/health',
+    'http://localhost:3002/login',
+  ]);
+  assert.deepEqual(probedPorts, [...FIXED_PORTS]);
+  assert.deepEqual(browserUrls, ['http://localhost:3002/login']);
+  assert.deepEqual(cleanedPids.sort(), [4801, 4802, 4803]);
+  assert.ok(logs.includes('[local-runtime] READY: emulator, API, Seller/Admin'));
+});
+
 test('브라우저 URL은 API 없이 세 login 화면만 가진다', () => {
   assert.deepEqual(LOCAL_BROWSER_URLS, [
     'http://localhost:3001/login',

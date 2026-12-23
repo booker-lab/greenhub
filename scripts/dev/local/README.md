@@ -8,9 +8,13 @@
 
 ```bat
 dev-local.bat
-pnpm dev:local
+pnpm dev:local                  # 소비자·판매자(어드민)·기사 앱 모두
+pnpm dev:local --apps=seller    # 고른 앱만. consumer, seller, driver를 쉼표로 적는다
+pnpm dev:local:stop             # 어느 쪽으로 띄웠든 띄운 것만 모두 정리한다
 ```
 
+- `--apps`는 프로세스와 준비 확인에서 고르지 않은 앱만 뺀다. 에뮬레이터와 API는 항상 띄우고,
+  환경 변수 안전 확인·lease·포트 7개 확인·종료 정리는 같다. 모르는 이름이나 빈 값이면 시작하지 않는다.
 - `dev.bat`는 건드리지 않는다 (기존 동작 보존).
 - Launcher 실체는 `scripts/dev/local/launcher.mjs` (M1 검증 구조 보존).
 - 새 orchestration framework/dependency 없음.
@@ -25,6 +29,10 @@ pnpm dev:local
 - Auth emulator: `127.0.0.1:9099`
 - Firestore emulator: `127.0.0.1:8080`
 - Storage emulator: `127.0.0.1:9199` (필요 시, production fallback 금지)
+- API와 Next 개발 서버는 `127.0.0.1`에만 열린다. LAN·Tailscale 등 다른 기기에서는 접속되지 않는다
+  (Next가 시작할 때 찍는 `Network:` 주소도 열려 있지 않다). launcher가 이 프로세스들의 `NODE_OPTIONS`에
+  `loopback-listen.cjs`를 넣을 때만 적용되므로 운영·스테이징·컨테이너의 접속 주소는 바뀌지 않는다.
+  휴대폰으로 볼 때는 `scripts/visual/start.mjs --phone`을 쓴다.
 
 ## 격리 (fail-closed)
 
@@ -301,10 +309,25 @@ node scripts/dev/local/seed-driver-board.mjs --no-reset
    PortOne 실제 호출 0, ALIGO 실제 발송 0 (launcher가 주입한 DENY 정책과 secret 제거를
    ALIGO/PortOne client가 network dispatch 전에 확인하고 fail-closed하므로 실제 dispatch가 불가능해야 한다).
 
+## 어드민·판매자 E2E
+
+두 묶음 모두 판매자 앱만 있으면 된다. 메모리가 적은 컴퓨터에서는 다른 앱을 띄우지 않는다.
+
+1. `pnpm dev:local --apps=seller` → `READY` 확인
+2. 어드민 24건: `node scripts/admin-local-e2e.mjs` (Windows·macOS·Linux 같은 명령)
+3. 판매자 화면(`seller-*`): 위의 seed로 로컬 판매자를 먼저 만들고, `apps/e2e/README.md`의 로컬 판매자
+   절차에 있는 환경 변수로 spec을 하나씩 `--workers=1`로 돌린다. 스택을 다시 띄우면 seed도 다시 한다.
+   `seller-orders`의 공구 테스트에 필요한 "E2E 공구 상품" 주문은 이 seed에 없다.
+4. `pnpm dev:local:stop`
+
+여유 메모리 실측(Windows, 2026-12-23, 시작 전 7.7GB): 네 앱을 띄운 대기 상태 약 3.1GB, 판매자만 5.4GB.
+화면을 처음 열 때 컴파일로 1~2GB가 더 줄어든다.
+
 ## Tests
 
 ```bash
 node --test scripts/dev/local/launcher.spec.mjs
+node --test scripts/dev/local/loopback-listen.spec.mjs
 node --test scripts/dev/local/runtime-lease.spec.mjs
 node --test scripts/dev/local/shared-lease.spec.mjs
 node --test scripts/dev/local/seed-seller-orders.spec.mjs
