@@ -290,3 +290,99 @@ test('보류가 있던 택배·거점·공동구매·도착일 없는 주문은 
   assert.equal(heldHeadline('PREPARING', hold(), { saleType: 'group' }), '[공동구매] 직배송');
   assert.equal(heldHeadline('PREPARING', hold(), { requestedDeliveryDate: null }), '직배송');
 });
+
+// 서버가 계산해 목록·상세 응답에 함께 주는 재배송비 상태.
+const payment = (status, extra = {}) => ({
+  required: true,
+  paid: status === 'PAID',
+  status,
+  ...extra,
+});
+const REDELIVERY_ON_17 = { nextDeliveryAt: '2026-11-16T15:00:00.000Z' };
+
+test('재배송비를 아직 내지 않은 주문은 재배송 날짜가 있어도 도착일 줄을 숨긴다', () => {
+  const unresolved = hold({ ...REDELIVERY_ON_17, resolvedAt: null });
+  for (const status of ['MISSING', 'PENDING', 'FAILED', 'REFUNDED', 'MISMATCHED']) {
+    assert.equal(
+      heldHeadline('PREPARING', unresolved, { redeliveryPayment: payment(status) }),
+      null,
+      status,
+    );
+  }
+  assert.equal(
+    heldHeadline('PREPARING', unresolved, { redeliveryPayment: payment('PAID') }),
+    '11월 17일(화) 도착 예정',
+  );
+});
+
+test('재배송비가 필요 없거나 결제 상태를 읽을 수 없으면 재배송 날짜 규칙을 그대로 쓴다', () => {
+  const values = [
+    { required: false, paid: false, status: 'NOT_REQUIRED' },
+    undefined,
+    null,
+    'unpaid',
+    [],
+    {},
+    { required: true },
+    { required: 'true', paid: false },
+    { required: true, paid: 'no' },
+  ];
+  for (const redeliveryPayment of values) {
+    assert.equal(
+      heldHeadline('PREPARING', hold(REDELIVERY_ON_17), { redeliveryPayment }),
+      '11월 17일(화) 도착 예정',
+      JSON.stringify(redeliveryPayment),
+    );
+  }
+});
+
+test('재배송이 시작된 주문은 서버가 결제를 확인한 뒤이므로 재배송 날짜를 쓴다', () => {
+  // 배송이 시작되면 서버가 보류를 풀어 NOT_REQUIRED로 준다. 어긋난 값이 와도 배송 중인 사실이 우선이다.
+  for (const redeliveryPayment of [
+    { required: false, paid: false, status: 'NOT_REQUIRED' },
+    payment('MISSING'),
+  ]) {
+    assert.equal(
+      heldHeadline('DELIVERING', hold(REDELIVERY_ON_17), { redeliveryPayment }),
+      '11월 17일(화) 도착 예정',
+    );
+  }
+});
+
+test('보류가 없던 주문은 재배송비·완료 시각 값이 있어도 표시가 바뀌지 않는다', () => {
+  const extra = { redeliveryPayment: payment('MISSING'), deliveredAt: '2026-11-11T00:30:00.000Z' };
+  assert.equal(heldHeadline('PREPARING', null, extra), '11월 10일(화) 도착 예정');
+  assert.equal(heldHeadline('DELIVERED', null, extra), '11월 10일(화) 도착');
+});
+
+test('재배송으로 도착한 주문은 실제 배송 완료 날짜(한국 시간)로 "도착"을 쓴다', () => {
+  for (const status of ARRIVED) {
+    for (const nextDeliveryAt of [null, '2026-11-11T00:00:00.000Z', '2026-11-16T15:00:00.000Z']) {
+      assert.equal(
+        // UTC 11월 11일 15:30 = 한국 11월 12일 0:30
+        heldHeadline(status, hold({ nextDeliveryAt }), { deliveredAt: '2026-11-11T15:30:00.123Z' }),
+        '11월 12일(목) 도착',
+        `${status} / ${nextDeliveryAt}`,
+      );
+    }
+  }
+});
+
+test('완료 시각이 없거나 읽을 수 없으면 재배송 날짜 규칙을 쓴다', () => {
+  const values = [undefined, null, '', 'not-a-date', 0, {}, { _seconds: 1794875400 }];
+  for (const deliveredAt of values) {
+    assert.equal(
+      heldHeadline('DELIVERED', hold({ nextDeliveryAt: '2026-11-11T00:00:00.000Z' }), {
+        deliveredAt,
+      }),
+      '11월 11일(수) 도착',
+      JSON.stringify(deliveredAt),
+    );
+    assert.equal(heldHeadline('DELIVERED', hold(), { deliveredAt }), null);
+  }
+  // 아직 도착하지 않은 주문에는 완료 시각을 쓰지 않는다.
+  assert.equal(
+    heldHeadline('DELIVERING', hold(REDELIVERY_ON_17), { deliveredAt: '2026-11-11T00:30:00.000Z' }),
+    '11월 17일(화) 도착 예정',
+  );
+});

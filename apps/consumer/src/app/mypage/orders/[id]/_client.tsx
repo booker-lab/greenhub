@@ -30,7 +30,11 @@ import {
 } from '@/lib/order-closure-notice';
 import { deliveryHoldNotice, REDELIVERY_UNPAID_NOTICE } from '@/lib/order-delivery-hold-notice';
 import { orderCardHeadline, orderCardMethodLine } from '@/lib/order-card-line';
-import { formatOrderDeliveryDate, orderArrivalDate } from '@/lib/order-delivery-date';
+import {
+  formatOrderDeliveryDate,
+  type OrderArrivalSource,
+  orderScheduledDate,
+} from '@/lib/order-delivery-date';
 import { orderDeliveryWatchNote } from '@/lib/order-delivery-watch';
 import {
   RESUME_PAYMENT_ENDED_MESSAGE,
@@ -1025,12 +1029,14 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     requestedDeliveryDate: detail.requestedDeliveryDate,
     // 읽을 수 없는 보류는 detail에서 null이 되므로, 보류가 있었다는 사실이 남게 응답 값을 그대로 넘긴다.
     deliveryHold: order?.deliveryHold,
+    redeliveryPayment: detail.redeliveryPayment,
+    deliveredAt: (order as OrderArrivalSource | null)?.deliveredAt,
   };
   // 배송 예정일은 '11월 10일(화)'(한국 시간)로 보인다. 형식을 읽지 못한 드문 값만 날짜 부분을 그대로 둔다.
-  // 보류가 있었던 주문은 도착일 줄처럼 재배송 날짜를 쓰고, 없으면 줄을 숨긴다.
-  const arrivalDate = orderArrivalDate(headlineSource);
-  const deliveryDateText = arrivalDate
-    ? (formatOrderDeliveryDate(arrivalDate) ?? arrivalDate.slice(0, 10))
+  // 보류가 있었던 주문은 재배송 날짜를 쓰고, 없으면 줄을 숨긴다. 이름이 예정일이므로 실제 완료일은 넣지 않는다.
+  const scheduledDate = orderScheduledDate(headlineSource);
+  const deliveryDateText = scheduledDate
+    ? (formatOrderDeliveryDate(scheduledDate) ?? scheduledDate.slice(0, 10))
     : null;
   const cardHeadline = orderCardHeadline(headlineSource);
   // 배송 보류 중에는 그리지 않는다. 그날 배송하지 못해 멈춘 주문에 지난 날짜로 "도착 예정"을 굵게 쓰면 틀린 약속이 된다

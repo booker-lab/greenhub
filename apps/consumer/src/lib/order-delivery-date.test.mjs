@@ -21,6 +21,7 @@ const {
   formatOrderDeliveryNotice,
   ORDER_DELIVERY_NOTICE_FALLBACK,
   orderArrivalDate,
+  orderScheduledDate,
 } = dateModule.exports;
 
 const detailSource = await readFile(
@@ -63,12 +64,17 @@ test('읽을 수 없는 값은 null이다', () => {
 test('주문 상세 배송 예정일은 ISO 원문 대신 이 형식으로 보인다', () => {
   assert.match(
     detailSource,
-    /import \{ formatOrderDeliveryDate, orderArrivalDate \} from '@\/lib\/order-delivery-date'/,
+    /import \{[^}]*formatOrderDeliveryDate,[^}]*orderScheduledDate,?\s*\} from '@\/lib\/order-delivery-date'/,
   );
-  assert.match(detailSource, /const arrivalDate = orderArrivalDate\(headlineSource\);/);
-  assert.match(detailSource, /formatOrderDeliveryDate\(arrivalDate\)/);
+  assert.match(detailSource, /const scheduledDate = orderScheduledDate\(headlineSource\);/);
+  assert.match(detailSource, /formatOrderDeliveryDate\(scheduledDate\)/);
   // 읽을 수 없는 보류도 '보류가 있었다'는 사실이 남게 서버 응답의 보류를 그대로 넘긴다.
   assert.match(detailSource, /deliveryHold: order\?\.deliveryHold,/);
+  assert.match(detailSource, /redeliveryPayment: detail\.redeliveryPayment,/);
+  assert.match(
+    detailSource,
+    /deliveredAt: \(order as OrderArrivalSource \| null\)\?\.deliveredAt,/,
+  );
   assert.doesNotMatch(detailSource, /\{detail\.requestedDeliveryDate\.slice\(0, 10\)\}/);
 });
 
@@ -130,4 +136,35 @@ test('재배송 날짜가 지났는지는 한국 시간 날짜로 본다', () =>
   assert.equal(read('DELIVERING', next, '2026-11-17T15:00:00.000Z'), null);
   assert.equal(read('DELIVERED', next, '2026-11-16T14:59:59.000Z'), null);
   assert.equal(read('DELIVERED', next, '2026-11-16T15:00:00.000Z'), next);
+});
+
+test('배송 예정일은 완료 뒤에도 예정된 날짜이고, 도착일만 실제 완료 시각을 쓴다', () => {
+  const now = new Date('2026-11-18T03:00:00.000Z');
+  const deliveredAt = '2026-11-18T00:30:00.000Z';
+  const next = '2026-11-16T22:00:00.000Z';
+  const order = {
+    status: 'DELIVERED',
+    requestedDeliveryDate: '2026-11-10',
+    deliveryHold: { nextDeliveryAt: next },
+    deliveredAt,
+  };
+  assert.equal(orderScheduledDate(order, now), next);
+  assert.equal(orderArrivalDate(order, now), deliveredAt);
+  // 재배송 날짜를 정하지 않았으면 예정일로 쓸 날짜가 없다. 실제 완료일을 예정일이라고 하지 않는다.
+  const unscheduled = { ...order, deliveryHold: { nextDeliveryAt: null } };
+  assert.equal(orderScheduledDate(unscheduled, now), null);
+  assert.equal(orderArrivalDate(unscheduled, now), deliveredAt);
+  // 보류가 없던 주문은 둘 다 원래 날짜다.
+  assert.equal(orderScheduledDate({ ...order, deliveryHold: null }, now), '2026-11-10');
+  assert.equal(orderArrivalDate({ ...order, deliveryHold: null }, now), '2026-11-10');
+});
+
+test('재배송비를 내기 전에는 배송 예정일도 숨긴다', () => {
+  const order = {
+    status: 'PREPARING',
+    requestedDeliveryDate: '2026-11-10',
+    deliveryHold: { nextDeliveryAt: '2026-11-16T22:00:00.000Z' },
+    redeliveryPayment: { required: true, paid: false, status: 'MISSING' },
+  };
+  assert.equal(orderScheduledDate(order, new Date('2026-11-12T03:00:00.000Z')), null);
 });

@@ -1,5 +1,9 @@
 import type { OrderStatus } from '@greenhub/shared';
-import { formatOrderDeliveryDate, orderArrivalDate } from '@/lib/order-delivery-date';
+import {
+  formatOrderDeliveryDate,
+  type OrderArrivalSource,
+  orderArrivalDate,
+} from '@/lib/order-delivery-date';
 
 // MY 주문 카드의 글자 줄을 고른다(design-standard.md §5 "소비자 마이페이지", 2026-11-13 사용자 결정 Q4-A).
 // 카드는 "언제 오는지"를 굵은 첫 줄에 쓰고, 오른쪽 위 날짜에는 무엇의 날짜인지("주문")를 붙인다.
@@ -12,7 +16,8 @@ type ArrivalPhase = 'upcoming' | 'arrived' | 'hidden';
 // - hidden: 취소·배송 종결(고객 사유로 환불 없이 끝남) 주문은 오지 않으므로 줄을 숨긴다(2026-11-19 사용자 결정).
 //   배송 보류도 숨긴다. 그날 배송하지 못해 멈춘 주문에 원래 날짜로 "도착 예정"을 쓰면 틀린 약속이 된다
 //   (2026-11-22 사용자 결정, 주문 상세와 같게. 재배송 일정은 주문 상세의 보류 안내가 말한다).
-// 보류가 있었던 주문의 날짜는 orderArrivalDate가 고른다(재배송 날짜, 없으면 줄을 숨김. 2026-12-23 사용자 결정).
+// 보류가 있었던 주문의 날짜는 orderArrivalDate가 고른다(도착 전에는 재배송 날짜, 도착 뒤에는 실제 완료일,
+// 없으면 줄을 숨김. 2026-12-23 사용자 결정).
 // 표에 없는 상태(공동구매·거점 전용 상태, 모르는 값)는 도착을 약속하지 않고 수령 방식을 쓴다.
 const ARRIVAL_PHASES: Partial<Record<OrderStatus, ArrivalPhase>> = {
   PENDING: 'upcoming',
@@ -26,12 +31,9 @@ const ARRIVAL_PHASES: Partial<Record<OrderStatus, ArrivalPhase>> = {
   CLOSED_UNDELIVERED: 'hidden',
 };
 
-export interface OrderCardLineSource {
-  status?: unknown;
+export interface OrderCardLineSource extends OrderArrivalSource {
   saleType?: unknown;
   deliveryMethod?: unknown;
-  requestedDeliveryDate?: unknown;
-  deliveryHold?: unknown;
 }
 
 function arrivalPhase(status: unknown): ArrivalPhase | null {
@@ -53,7 +55,7 @@ export function orderCardMethodLine(order: OrderCardLineSource): string {
 /**
  * 카드의 굵은 첫 줄. null이면 줄을 그리지 않는다.
  * - 직배송이고 도착일을 읽을 수 있는 주문(공동구매 제외): "11월 10일(화) 도착 예정" / "11월 10일(화) 도착" / 취소·배송 종결·배송 보류는 숨김
- *   배송 보류가 있었던 주문은 재배송 날짜로 쓰고, 정해지지 않았거나 맞지 않는 날짜면 숨김
+ *   배송 보류가 있었던 주문은 재배송 날짜(도착 뒤에는 실제 완료일)로 쓰고, 쓸 날짜가 없거나 재배송비를 내기 전이면 숨김
  * - 택배·거점 픽업·공동구매, 도착일을 읽지 못한 주문, 표에 없는 상태: 수령 방식
  */
 export function orderCardHeadline(
