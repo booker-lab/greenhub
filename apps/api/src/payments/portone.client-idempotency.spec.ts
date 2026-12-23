@@ -2,7 +2,8 @@
 // PortoneClient cancel POST idempotency transport (I11) + key-shape contract.
 //
 // - I11: the exact key passed to refund() is transmitted as the
-//   `Idempotency-Key` header of the cancel POST.
+//   `Idempotency-Key` header of the cancel POST, wrapped in double quotes
+//   (PortOne docs: RFC 8941 string).
 // - Key helper guarantees: 16-256 ASCII, namespaced per refund operation,
 //   unique per call, no secret/PII/user-input material.
 // - Malformed keys fail closed (throw, no fetch); omitted keys keep the
@@ -46,7 +47,7 @@ describe('PortoneClient refund idempotency transport 28B (I11)', () => {
       headers: {
         Authorization: 'PortOne v2-test-secret',
         'Content-Type': 'application/json',
-        'Idempotency-Key': key,
+        'Idempotency-Key': `"${key}"`,
       },
       body: JSON.stringify({ reason: '고객 요청', amount: 100000 }),
       signal: expect.any(AbortSignal),
@@ -63,8 +64,8 @@ describe('PortoneClient refund idempotency transport 28B (I11)', () => {
     await client.refund('order-charge-c-1', 3000, '주문 취소', key);
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[0][1].headers['Idempotency-Key']).toBe(key);
-    expect(fetchMock.mock.calls[1][1].headers['Idempotency-Key']).toBe(key);
+    expect(fetchMock.mock.calls[0][1].headers['Idempotency-Key']).toBe(`"${key}"`);
+    expect(fetchMock.mock.calls[1][1].headers['Idempotency-Key']).toBe(`"${key}"`);
   });
 
   it('omitted key keeps the legacy unkeyed POST shape (non-28B callers unchanged)', async () => {
@@ -84,7 +85,7 @@ describe('PortoneClient refund idempotency transport 28B (I11)', () => {
     });
   });
 
-  it.each(['short', '', '한글키-1234567890123456', 'has space in key 123456', 'a'.repeat(257)])(
+  it.each(['short', '', '한글키-1234567890123456', 'has space in key 123456', 'a'.repeat(257), 'has"quote-in-key-123456', 'has\\backslash-in-key-1234'])(
     'malformed key %p fails closed with no fetch',
     async (badKey) => {
       const fetchMock = jest.fn();
