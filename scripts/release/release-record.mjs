@@ -157,6 +157,12 @@ export function describeResult({ step, result, raw }) {
       };
     case 'cloudrun':
     case 'cloudrun-standby':
+      if (result.ok === false) {
+        return {
+          label: step === 'cloudrun' ? 'API(Cloud Run)' : 'Cloud Run 예비 서버',
+          value: `실패(단계 ${code(result.stage ?? '알 수 없음')}) — 이전 리비전 유지`,
+        };
+      }
       return {
         label: step === 'cloudrun' ? 'API(Cloud Run)' : 'Cloud Run 예비 서버',
         value: `리비전 ${code(result.revision)}${result.previous ? ` (이전 ${code(result.previous)})` : ''}`,

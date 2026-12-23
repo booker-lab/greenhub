@@ -39,8 +39,7 @@ function Brand() {
   return (
     <span className="flex items-baseline gap-2">
       <span className="font-brand text-lg font-extrabold text-brand-ink">Green Love</span>
-      {/* 접근성 이름이 "Green Love운영"으로 붙지 않게 공백 글자를 둔다(flex 안 공백은 그리지 않아 모양은 같다). */}
-      {' '}
+      {/* 접근성 이름이 "Green Love운영"으로 붙지 않게 공백 글자를 둔다(flex 안 공백은 그리지 않아 모양은 같다). */}{' '}
       <span className="text-sm font-bold text-foreground">운영</span>
     </span>
   );
@@ -90,7 +89,7 @@ export function AdminShell({
         <div className="flex items-center gap-4 text-sm">
           {showSellerLink && (
             <a href="/orders" className="text-foreground underline underline-offset-4">
-              셀러 화면으로
+              판매자 화면으로
             </a>
           )}
           <AdminLogoutButton />

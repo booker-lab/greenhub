@@ -1,6 +1,5 @@
 'use client';
 
-import { Button } from '@greenhub/ui/components/button';
 import {
   Dialog,
   DialogBody,
@@ -8,10 +7,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@greenhub/ui/components/dialog';
-import { LoadingButton } from '@greenhub/ui/components/loading-button';
 import { Textarea } from '@greenhub/ui/components/textarea';
 import { useEffect, useState } from 'react';
 import { ISSUE_LABELS } from '@/app/orders/[id]/operation-issues';
+import { Button, LoadingButton } from '../../components/Button';
 import {
   isValidManualResolveMemo,
   MANUAL_RESOLVE_MEMO_MAX_LENGTH,
@@ -72,12 +71,12 @@ export function ResolveIssueModal({ issue, onClose, onConfirm }: ResolveIssueMod
         <DialogBody>
           <div className="flex flex-col gap-3">
             {issue && (
-              <p className={TEXT} style={{ fontWeight: 'var(--fw-medium)' }}>
+              <p className={TEXT} style={{ fontWeight: 'var(--fw-bold)' }}>
                 {ISSUE_LABELS[issue.type]}
               </p>
             )}
             <p
-              className={TEXT}
+              className={`${TEXT} break-keep`}
               style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
             >
               어떻게 처리했는지 메모로 남겨 주세요. 닫으면 홈 "운영 확인"과 아침 요약에서 빠지고,
@@ -119,8 +118,8 @@ export function ResolveIssueModal({ issue, onClose, onConfirm }: ResolveIssueMod
                 onClick={() => void handleConfirm()}
                 loading={submitting}
                 disabled={!valid}
-                className="flex-1"
-                style={{ fontWeight: 'var(--fw-medium)' }}
+                className="h-11 flex-1"
+                style={{ fontWeight: 'var(--fw-bold)' }}
               >
                 해결로 닫기
               </LoadingButton>
@@ -128,7 +127,7 @@ export function ResolveIssueModal({ issue, onClose, onConfirm }: ResolveIssueMod
                 onClick={onClose}
                 disabled={submitting}
                 variant="outline-gray"
-                className="flex-1"
+                className="h-11 flex-1"
               >
                 취소
               </Button>

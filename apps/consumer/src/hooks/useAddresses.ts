@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useSession } from 'next-auth/react';
 import type { SavedAddress } from '@greenhub/shared';
 import { getApiBaseUrl } from '@/lib/api-base-url';
+import { customerLoadErrorMessage } from '@/lib/load-error-message';
 
 const API_URL = getApiBaseUrl();
 
@@ -63,7 +64,8 @@ export function useAddresses(): UseAddressesResult {
         setError(null);
       } catch (e: unknown) {
         if (cancelled) return;
-        setError(e instanceof Error ? e.message : '오류가 발생했습니다.');
+        // 화면에는 상태 코드·브라우저 원문 대신 고객 문구를 넘긴다.
+        setError(customerLoadErrorMessage(e, '배송지를'));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -82,7 +84,7 @@ export function useAddresses(): UseAddressesResult {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify(data),
       });
-      if (!res.ok) throw new Error('배송지 추가에 실패했습니다.');
+      if (!res.ok) throw new Error('배송지를 추가하지 못했어요. 잠시 후 다시 시도해 주세요.');
       setTick((t) => t + 1);
     },
     [token],
@@ -95,7 +97,7 @@ export function useAddresses(): UseAddressesResult {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify(data),
       });
-      if (!res.ok) throw new Error('배송지 수정에 실패했습니다.');
+      if (!res.ok) throw new Error('배송지를 수정하지 못했어요. 잠시 후 다시 시도해 주세요.');
       setTick((t) => t + 1);
     },
     [token],
@@ -107,7 +109,7 @@ export function useAddresses(): UseAddressesResult {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (!res.ok) throw new Error('배송지 삭제에 실패했습니다.');
+      if (!res.ok) throw new Error('배송지를 삭제하지 못했어요. 잠시 후 다시 시도해 주세요.');
       setTick((t) => t + 1);
     },
     [token],
@@ -119,7 +121,7 @@ export function useAddresses(): UseAddressesResult {
         method: 'PATCH',
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (!res.ok) throw new Error('기본 배송지 설정에 실패했습니다.');
+      if (!res.ok) throw new Error('기본 배송지로 바꾸지 못했어요. 잠시 후 다시 시도해 주세요.');
       setTick((t) => t + 1);
     },
     [token],

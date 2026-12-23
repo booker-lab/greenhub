@@ -145,7 +145,26 @@ test('결제 전 기록은 결제 시도 ID를 담지 않고, 체크아웃 경�
   assert.equal(Object.hasOwn(pending, 'clientOrderRequestId'), false);
   assert.deepEqual(readPendingOrderPayment(JSON.stringify(pending), NOW + 1000), pending);
 
-  for (const retryPath of ['https://evil.example/checkout', '//evil.example', '/mypage', null]) {
+  // 주문 상세에서 이어서 결제한 경우 그 주문 상세로 돌아간다(빠진 기능 2순위).
+  assert.equal(
+    createPendingOrderPayment({
+      paymentId: 'order-1',
+      clearCheckoutCart: false,
+      retryPath: '/mypage/orders/order-1',
+      now: NOW,
+    }).retryPath,
+    '/mypage/orders/order-1',
+  );
+  for (const retryPath of [
+    'https://evil.example/checkout',
+    '//evil.example',
+    '/mypage',
+    '/mypage/orders/',
+    '/mypage/orders/a/b',
+    '/mypage/orders/a?next=//evil.example',
+    '/mypage/orders/..%2F',
+    null,
+  ]) {
     assert.equal(
       createPendingOrderPayment({
         paymentId: 'order-1',

@@ -5,6 +5,8 @@ import { buildContentSecurityPolicy, createCspNonce } from '@/lib/content-securi
 // 요청마다 nonce를 만들어 요청 헤더로 넘긴다. Next는 요청의 CSP 헤더에서 nonce를 읽어
 // 자기 스크립트에 붙인다(동적 렌더링 화면만 가능하다).
 // 응답에는 같은 정책을 Report-Only로만 보낸다(차단하지 않고 /api/csp-report로 보고만 받는다).
+// Vercel은 응답 헤더를 렌더링 함수의 요청 헤더에도 덮어쓰므로, 이 경로들의 응답에는 강제 Content-Security-Policy를
+// 달지 않는다(next.config BASE_CSP_HEADER_SOURCE가 이 경로들을 뺀다). 달면 nonce 정책이 가려진다.
 function continueWithCsp(request: NextRequest): NextResponse {
   const nonce = createCspNonce();
   const policy = buildContentSecurityPolicy({
@@ -66,11 +68,13 @@ const authGate = auth((request) => {
 
 type AuthGateContext = Parameters<typeof authGate>[1];
 
-export function proxy(request: NextRequest, event: NextFetchEvent) {
+// auth.ts가 NextAuth 설정을 요청마다 만드는 함수로 넘기므로(로그아웃 시각 표시, withSignedOutMarker)
+// auth(콜백) 래퍼는 함수가 아니라 함수를 담은 Promise를 돌려준다(next-auth 지연 설정). 부를 때 기다린다.
+export async function proxy(request: NextRequest, event: NextFetchEvent) {
   // 로그인 검사가 없는 경로에서는 세션을 읽거나 갱신하지 않는다.
   if (!isAuthGatedPath(request.nextUrl.pathname)) return continueWithCsp(request);
   // auth()는 두 번째 인자를 위 콜백에 그대로 넘길 뿐 쓰지 않는다.
-  return authGate(request, event as unknown as AuthGateContext);
+  return (await authGate)(request, event as unknown as AuthGateContext);
 }
 
 export const config = {

@@ -123,7 +123,7 @@ export function useProduct(productId: string) {
         const res = await fetch(`${API_URL}/products/${encodeURIComponent(productId)}`);
         if (cancelled) return;
         if (res.status === 404) {
-          setError('상품을 찾을 수 없습니다.');
+          setError('상품을 찾을 수 없어요.');
           setLoading(false);
           return;
         }

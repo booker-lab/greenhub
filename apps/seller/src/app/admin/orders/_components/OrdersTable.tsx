@@ -1,6 +1,5 @@
 'use client';
 
-import { Button } from '@greenhub/ui/components/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -10,7 +9,10 @@ import {
 } from '@greenhub/ui/components/dropdown-menu';
 import { StatusDot } from '@greenhub/ui/components/status-dot';
 import type { AdminOrder } from '@/hooks/useAdmin';
+import { Button } from '../../../../components/Button';
 import {
+  ADMIN_ACTION_PENDING,
+  ADMIN_ACTION_TD,
   ADMIN_NUM,
   ADMIN_SUB,
   ADMIN_TD,
@@ -86,16 +88,28 @@ export function OrderStatus({ order, size = 15 }: { order: AdminOrder; size?: 13
   );
 }
 
-/** 주문번호 · 가린 주문자 — 낱말 덩어리마다 줄바꿈 금지. */
+/**
+ * 주문번호 줄바꿈 — 보통 번호(20자 이하, 예: 20261128-000014)는 덩어리로 묶어 하이픈에서도 꺾지 않는다.
+ * 그보다 긴 번호(옛 주문 ID 등)만 칸을 넘칠 때 줄을 바꿔 금액·상품 칸을 밀어내지 않는다(2026-11-20 사용자 결정).
+ */
+const LONG_ORDER_NUMBER = 20;
+function orderNumberWrapClass(label: string): string {
+  return label.length > LONG_ORDER_NUMBER ? '[overflow-wrap:anywhere]' : 'whitespace-nowrap';
+}
+
+/** 주문번호 · 가린 주문자 — 낱말 덩어리마다 줄바꿈 금지.
+ * 태블릿(641~1100) 표 칸은 좁아 "·"만 줄 끝에 남으므로, 그 폭에서는 구분자를 숨기고 주문자를 둘째 줄로 내린다. */
 function OrderIdentity({ order }: { order: AdminOrder }) {
   const buyer = maskPersonName(order.buyerName);
   return (
     <>
-      <span className="whitespace-nowrap tabular-nums">{orderNumberLabel(order)}</span>
+      <span className={`tabular-nums ${orderNumberWrapClass(orderNumberLabel(order))}`}>
+        {orderNumberLabel(order)}
+      </span>
       {buyer && (
         <>
-          {' · '}
-          <span className="whitespace-nowrap">{buyer}</span>
+          <span className="min-[641px]:max-[1100px]:hidden"> · </span>
+          <span className="whitespace-nowrap min-[641px]:max-[1100px]:block">{buyer}</span>
         </>
       )}
     </>
@@ -119,11 +133,7 @@ function RowActions({
     : allItems.filter((item) => item.action !== 'post-delivery-refund');
   const label = orderNumberLabel(order);
   if (processing) {
-    return (
-      <span className="text-[13px] whitespace-nowrap text-[var(--color-text-secondary)]">
-        처리 중…
-      </span>
-    );
+    return <span className={ADMIN_ACTION_PENDING}>처리 중…</span>;
   }
   return (
     <span className="flex items-center justify-end gap-1">
@@ -180,7 +190,7 @@ export function OrdersTable({
   if (readState === 'FETCH_ERROR') {
     return (
       <div className="flex flex-col items-center gap-3 rounded-[8px] border border-rule px-4 py-16">
-        <p className="m-0 text-[15px] font-medium text-foreground">
+        <p className="m-0 text-[15px] font-bold text-foreground">
           주문 목록을 불러오지 못했습니다.
         </p>
         <p className="m-0 text-center text-[13px] text-[var(--color-text-secondary)]">{error}</p>
@@ -287,7 +297,7 @@ export function OrdersTable({
               <td className={`${ADMIN_TD} ${ADMIN_NUM} font-bold`}>
                 {formatWon(order.totalAmount)}
               </td>
-              <td className={`${ADMIN_TD} py-1 text-right align-middle`}>{actionsOf(order)}</td>
+              <td className={ADMIN_ACTION_TD}>{actionsOf(order)}</td>
             </tr>
           ))}
         </tbody>

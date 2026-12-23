@@ -1,12 +1,24 @@
 'use client';
 
-import type { Category, ColorOption, Product, SaleType, SalesMode } from '@greenhub/shared';
+import type {
+  Category,
+  ColorOption,
+  Product,
+  SaleRoundItem,
+  SaleType,
+  SalesMode,
+} from '@greenhub/shared';
 import { normalizeSalesMode } from '@greenhub/shared';
-import { Button } from '@greenhub/ui/components/button';
-import { useEffect, useState } from 'react';
+import { Sprout } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useState } from 'react';
 import BlockSkeleton from '@/components/BlockSkeleton';
+import { Button } from '@/components/Button';
+import EmptyStateIcon from '@/components/EmptyStateIcon';
 import ProductCard from '@/components/ProductCard';
+import QuickAddToast, { type QuickAddToastState } from '@/components/QuickAddToast';
 import RoundTileGrid from '@/components/RoundTile';
+import { useCart } from '@/hooks/useCart';
 import { useProducts } from '@/hooks/useProducts';
 import {
   type PublicSaleRound,
@@ -23,6 +35,14 @@ import { BenchmarkCardProvider } from '@/components/benchmark/CardExtras';
 import ProductRequestBox from '@/components/benchmark/ProductRequestBox';
 import { useHomeCardContext } from '@/components/HomeProductList';
 import { isFeatureOn } from '@/lib/features';
+import { cartAddFailureMessage, roundItemCartInput, roundProductHref } from '@/lib/round-quick-add';
+import { fetchNeedsOptionChoice } from '@/lib/round-quick-add-options';
+import {
+  formatOrderCloseStatus,
+  formatOrderOpenLabel,
+  formatRoundDeliveryPromise,
+  isRoundOrderClosed,
+} from '@/lib/round-schedule-label';
 
 const TABS: { label: string; value: Category | undefined; saleType?: SaleType }[] = [
   { label: '전체', value: undefined },
@@ -56,7 +76,6 @@ const SKELETON_KEYS = ['first', 'second', 'third', 'fourth'];
 // UnstyledButton·Button light(sm·xs)와 같은 값. text-sm·xl은 tokens.css에서 Mantine과 같은 크기·줄 높이다.
 // Mantine Button은 vertical-align: middle이라 블록 안에 놓인 버튼에는 align-middle을 준다.
 const TEXT_SM = 'm-0 p-0 text-sm';
-const TEXT_XL = 'm-0 p-0 text-xl';
 const GRID = 'grid grid-cols-2 gap-3';
 const ALERT_STACK = 'flex flex-col items-center justify-start gap-3 py-12';
 const EMPTY_STACK = 'flex flex-col items-center justify-start gap-4 py-16';
@@ -158,6 +177,30 @@ function RoundDirectCategory({
   refetch,
 }: ReturnType<typeof useSaleRounds> & { products: Product[] }) {
   const card = useHomeCardContext(currentRound?.storeId ?? null, products, currentRound?.id ?? null);
+  // 타일의 + 담기(design-standard §5 "상품 탭 회차 목록도 같은 타일", 2026-11-21 사용자 결정 Q2-A).
+  // 처리는 홈(HomeProductList의 RoundDirectHome)과 같다: 같은 헬퍼로 담고 같은 안내(QuickAddToast)를 보인다.
+  const { addItem } = useCart();
+  const router = useRouter();
+  const [toast, setToast] = useState<QuickAddToastState | null>(null);
+  const closeToast = useCallback(() => setToast(null), []);
+  const handleQuickAdd = useCallback(
+    (item: SaleRoundItem) => {
+      void (async () => {
+        // 옵션(화분 등)을 골라야 하는 상품은 담지 않고 상품 화면의 옵션 시트로 보낸다.
+        if (await fetchNeedsOptionChoice(item.productId)) {
+          router.push(roundProductHref(item));
+          return;
+        }
+        const result = addItem(roundItemCartInput(item));
+        setToast({
+          id: Date.now(),
+          tone: result.ok ? 'success' : 'error',
+          message: result.ok ? '장바구니에 담았어요' : cartAddFailureMessage(result.reason),
+        });
+      })();
+    },
+    [addItem, router],
+  );
   if (loading) {
     return (
       // biome-ignore lint/a11y/useAriaPropsSupportedByRole: 교체 전(Mantine Stack·SimpleGrid·Container)과 같은 div의 aria-label이다. 역할 변경은 ② 단계에서 다룬다.
@@ -198,9 +241,9 @@ function RoundDirectCategory({
   if (currentItems.length === 0 && pastRoundItems.length === 0) {
     return (
       <div className={EMPTY_STACK}>
-        <p className={TEXT_XL}>🌱</p>
+        <EmptyStateIcon icon={Sprout} />
         <p className={TEXT_SM} style={{ color: 'var(--color-text-secondary)' }}>
-          현재 또는 지난 판매 회차에 판매 중인 호접란이 없습니다.
+          지금이나 지난 판매 회차에 판매 중인 상품이 없어요.
         </p>
       </div>
     );
@@ -246,9 +289,9 @@ function RoundDirectCategory({
         </div>
       )}
       <section aria-labelledby="current-category-round">
-        <h4 id="current-category-round" className={SECTION_TITLE} style={SECTION_TITLE_STYLE}>
+        <h2 id="current-category-round" className={SECTION_TITLE} style={SECTION_TITLE_STYLE}>
           {currentRound?.status === 'SCHEDULED' ? '판매 예정 회차' : '이번 주 회차'}
-        </h4>
+        </h2>
         {currentRound && currentItems.length > 0 ? (
           <div className="flex flex-col items-stretch justify-start gap-3">
             <p
@@ -258,15 +301,34 @@ function RoundDirectCategory({
               {currentRound.name}
               {currentRound.status === 'CLOSED' ? ' · 주문 마감' : ''}
             </p>
+            {/* 언제까지 주문하면 언제 오는지: 홈과 같은 줄을 회차 일정에서 만든다(2026-11-21 사용자 결정 Q1-A).
+                회차 이름은 운영자가 적는 글자라 날짜가 없을 수 있다. 색 면 없이 글자만 쓴다. */}
+            <div className="-mt-1.5 flex flex-col items-stretch justify-start gap-0.5">
+              {currentRound.status === 'SCHEDULED' && (
+                <p className={TEXT_SM} style={{ color: 'var(--color-text-secondary)' }}>
+                  {formatOrderOpenLabel(currentRound.schedule.orderOpenAt)}
+                </p>
+              )}
+              <p className={TEXT_SM} style={{ color: 'var(--color-text-secondary)' }}>
+                {formatOrderCloseStatus(
+                  currentRound.schedule.orderCloseAt,
+                  isRoundOrderClosed(currentRound, Date.now()),
+                )}
+              </p>
+              <p className={TEXT_SM} style={{ color: 'var(--color-text-secondary)' }}>
+                {formatRoundDeliveryPromise(currentRound.schedule.deliveryEndAt)}
+              </p>
+            </div>
             <RoundTileGrid
               items={currentItems}
               round={currentRound}
               tileLabel={(item) => `${roundCardLabel(currentRound, false)} ${item.productNameSnapshot}`}
+              onQuickAdd={handleQuickAdd}
             />
           </div>
         ) : (
           <p className={`${TEXT_SM} py-4`} style={{ color: 'var(--color-text-secondary)' }}>
-            현재 회차에 판매 중인 호접란이 없습니다.
+            지금 회차에 판매 중인 상품이 없어요.
           </p>
         )}
       </section>
@@ -274,9 +336,9 @@ function RoundDirectCategory({
       <hr className={DIVIDER} />
 
       <section aria-labelledby="past-category-round">
-        <h4 id="past-category-round" className={SECTION_TITLE} style={SECTION_TITLE_STYLE}>
+        <h2 id="past-category-round" className={SECTION_TITLE} style={SECTION_TITLE_STYLE}>
           지난 회차
-        </h4>
+        </h2>
         {pastRoundItems.length > 0 ? (
           <div className="flex flex-col items-stretch justify-start gap-8">
             {pastRoundItems.map(({ round, items }) => (
@@ -298,11 +360,12 @@ function RoundDirectCategory({
           </div>
         ) : (
           <p className={`${TEXT_SM} py-4`} style={{ color: 'var(--color-text-secondary)' }}>
-            지난 회차에 공개된 호접란이 없습니다.
+            지난 회차에 공개된 상품이 없어요.
           </p>
         )}
       </section>
       {isFeatureOn('product-request') && <ProductRequestBox storeId={currentRound?.storeId ?? null} />}
+      <QuickAddToast toast={toast} onClose={closeToast} />
     </div>
     </BenchmarkCardProvider>
   );
@@ -423,9 +486,9 @@ function LegacyCategory({
       )}
       {!loading && !error && products.length === 0 && (
         <div className={EMPTY_STACK}>
-          <p className={TEXT_XL}>🌱</p>
+          <EmptyStateIcon icon={Sprout} />
           <p className={TEXT_SM} style={{ color: 'var(--color-text-secondary)' }}>
-            해당 카테고리 상품이 없습니다.
+            이 카테고리에는 상품이 없어요.
           </p>
         </div>
       )}
@@ -433,7 +496,7 @@ function LegacyCategory({
         <>
           <p
             className={`${TEXT_SM} mb-3`}
-            style={{ color: 'var(--color-text-secondary)', fontWeight: 500 }}
+            style={{ color: 'var(--color-text-secondary)', fontWeight: 'var(--fw-regular)' }}
           >
             {products.length}개 상품
           </p>
@@ -513,15 +576,16 @@ export default function CategoryPage() {
 
   return (
     <div className="mx-auto max-w-[720px] px-4 pb-24">
-      <div className="px-4 pt-5 pb-4">
-        <h3
+      <div className="pt-5 pb-4">
+        {/* 화면 제목은 h1, 구역 제목은 h2다(모양은 그대로). */}
+        <h1
           className="m-0 text-[22px] leading-[1.4]"
           style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-text)' }}
         >
           상품
-        </h3>
+        </h1>
       </div>
-      <div className="px-4">{content}</div>
+      <div>{content}</div>
     </div>
   );
 }

@@ -152,3 +152,21 @@ describe('public product extras (benchmark compare)', () => {
     expect(summary).not.toHaveProperty('sellerNote');
   });
 });
+
+describe('고르는 기준(pickCriteria) 공개', () => {
+  it('상품 상세 공개 응답에 고르는 기준을 담는다', () => {
+    const detail = toPublicProductDetail({
+      id: 'p-1',
+      storeId: 's-1',
+      name: '만천홍 호접란 2대',
+      isActive: true,
+      pickCriteria: ['꽃대 2대, 곧게 선 것', '진분홍 계열'],
+    });
+    expect(detail['pickCriteria']).toEqual(['꽃대 2대, 곧게 선 것', '진분홍 계열']);
+  });
+
+  it('고르는 기준이 없는 기존 상품은 키가 없다', () => {
+    const detail = toPublicProductDetail({ id: 'p-1', storeId: 's-1', name: '기존 상품', isActive: true });
+    expect(detail).not.toHaveProperty('pickCriteria');
+  });
+});

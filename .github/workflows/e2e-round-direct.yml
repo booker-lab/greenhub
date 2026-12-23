@@ -98,6 +98,9 @@ jobs:
   e2e:
     name: 지정 SHA 회차 직배송 E2E
     needs: approval_gate
+    # 실행자 검사를 job 수준에도 건다. 실패한 job만 다시 실행하면 앞선 검사 job은 다시 돌지 않으므로(CI-3),
+    # 조건 밖에서는 비밀값을 읽는 이 job을 시작하지 않는다.
+    if: ${{ github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     environment:
@@ -188,9 +191,9 @@ jobs:
             exit 1
           fi
 
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -275,6 +278,37 @@ jobs:
           node scripts/check-round-direct-e2e-readiness.mjs \
             > "$evidence_root/evidence/readiness.json"
 
+      # 새 복합 인덱스가 E2E 프로젝트에 없으면 화면 시험이 수 분 뒤 여러 건 실패로만 드러난다
+      # (BACKLOG E2E-FIREBASE-INDEX-SYNC). 위 readiness가 프로젝트·서비스 계정이 비운영임을 확인한 뒤,
+      # 인덱스 모양만 조회한다(datastore.indexes.list). 이 단계는 인덱스를 올리지 않는다.
+      # - 파일에 있는 복합 인덱스가 프로젝트에 없으면 이름과 올리는 명령을 내고 멈춘다.
+      # - 조회하지 못하면(권한 없음·CLI 오류) 경고만 내고 계속한다. 판정은 뒤따르는 E2E가 한다.
+      # - 대상 SHA에 검사 스크립트가 없으면(이 단계가 생기기 전 SHA) 건너뛴다.
+      # 서비스 계정 키 파일은 이 단계 안에서만 쓰고, 끝나면(실패·취소 포함) 지운다.
+      - name: E2E 프로젝트 Firestore 인덱스 사전 검사
+        shell: bash
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.ROUND_DIRECT_E2E_FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          if [[ ! -f scripts/release/e2e-index-precheck.mjs ]]; then
+            echo '::notice title=E2E 인덱스 사전 검사 건너뜀::대상 SHA에 검사 스크립트가 없습니다.'
+            exit 0
+          fi
+          key="$RUNNER_TEMP/e2e-index-precheck-key.json"
+          output="$RUNNER_TEMP/e2e-project-indexes.json"
+          trap 'rm -f "$key" "$output"' EXIT
+          trap 'exit 1' INT TERM
+          (umask 077 && printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$key")
+          unset FIREBASE_SERVICE_ACCOUNT_JSON
+          status=0
+          GOOGLE_APPLICATION_CREDENTIALS="$key" timeout 180 scripts/node_modules/.bin/firebase \
+            firestore:indexes --project "$FIREBASE_PROJECT_ID" --json --non-interactive \
+            > "$output" || status=$?
+          rm -f "$key"
+          node scripts/release/e2e-index-precheck.mjs \
+            --project-output="$output" --project="$FIREBASE_PROJECT_ID" --cli-status="$status"
+
       - name: Playwright chromium 설치
         run: pnpm --filter e2e exec playwright install --with-deps chromium
 
@@ -350,7 +384,7 @@ jobs:
             "$evidence_root/verify-mobile-raw.json" \
             > "$evidence_root/evidence/verify-mobile.json"
 
-      - name: 소비자·셀러·드라이버 64건 실행
+      - name: 소비자·셀러·드라이버 66건 실행
         id: e2e
         env:
           SELLER_BYPASS_SECRET: ${{ secrets.ROUND_DIRECT_E2E_SELLER_BYPASS_SECRET }}
@@ -381,19 +415,19 @@ jobs:
           --retries=0
           --reporter=list,json
 
-      - name: 64건 무건너뜀 판정
+      - name: 66건 무건너뜀 판정
         id: e2e_gate
         shell: bash
         run: |
           set -euo pipefail
           jq -e '
-            .stats.expected == 64 and
+            .stats.expected == 66 and
             .stats.skipped == 0 and
             .stats.unexpected == 0 and
             .stats.flaky == 0
           ' "$PLAYWRIGHT_JSON_OUTPUT_FILE" > /dev/null
 
-      # 로그아웃·정지는 같은 계정의 다른 세션에도 영향을 줄 수 있어 64건이 모두 끝난 뒤에만 실행한다.
+      # 로그아웃·정지는 같은 계정의 다른 세션에도 영향을 줄 수 있어 66건이 모두 끝난 뒤에만 실행한다.
       # 사용자 상태 변경은 비운영 fixture 가드를 통과한 이번 실행 fixture 사용자에게만 적용되고 즉시 복원된다.
       - name: 세션 수명주기 12건 실행
         id: session_lifecycle

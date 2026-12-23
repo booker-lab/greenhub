@@ -44,7 +44,7 @@ test('탈퇴 요청은 access token을 실어 DELETE /auth/me를 부른다', asy
 });
 
 test('409(진행 중 주문)는 서버 안내 문구를 그대로 보여 준다', async () => {
-  const message = '진행 중인 주문이 있어 탈퇴할 수 없습니다.';
+  const message = '진행 중인 주문이 있어 탈퇴할 수 없어요.';
   const result = await requestWithdrawal('', 't', async () => jsonResponse(409, { message }));
   assert.deepEqual(result, { ok: false, message });
 

@@ -160,7 +160,7 @@ export default function DeliveryDatePicker({ storeId, value, onChange }: Props) 
             className="m-0 p-0 leading-[1.55] font-normal"
             style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text)' }}
           >
-            배송 가능 날짜를 확인하지 못했습니다
+            배송 가능 날짜를 확인하지 못했어요
           </p>
           <Button
             variant="subtle"
@@ -182,13 +182,13 @@ export default function DeliveryDatePicker({ storeId, value, onChange }: Props) 
             className="m-0 p-0 leading-[1.55] font-normal"
             style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text)' }}
           >
-            최신 잔여 수량을 확인하지 못했습니다
+            최신 남은 수량을 확인하지 못했어요
           </p>
           <p
             className="m-0 p-0 leading-[1.55] font-normal"
             style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
           >
-            이전 정보를 표시하고 있습니다
+            이전 정보를 보여 드리고 있어요
           </p>
           <Button
             variant="subtle"

@@ -1,7 +1,6 @@
 'use client';
 
 import { readRouteParam } from '@greenhub/shared';
-import { Button } from '@greenhub/ui/components/button';
 import { useParams, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import type { ReactNode } from 'react';
@@ -10,7 +9,9 @@ import { ConfirmModal } from '@/components/ConfirmModal';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { EmptyState, LoadingState } from '@/components/StateViews';
+import { Button } from '../../../components/Button';
 import { CancelOrderModal } from './_components/CancelOrderModal';
+import { CustomerFaultClosureSection } from './_components/CustomerFaultClosureSection';
 import { DeliveryHoldModal } from './_components/DeliveryHoldModal';
 import { OrderInfoSection } from './_components/OrderInfoSection';
 import { OrderOperationsSection } from './_components/OrderOperationsSection';
@@ -63,7 +64,7 @@ export default function OrderDetailPage() {
       <DetailStatusBox>
         <p
           className={TEXT}
-          style={{ fontSize: 'var(--font-size-md)', fontWeight: 'var(--fw-medium)' }}
+          style={{ fontSize: 'var(--font-size-md)', fontWeight: 'var(--fw-bold)' }}
         >
           주문 주소가 올바르지 않습니다.
         </p>
@@ -159,7 +160,7 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
       <DetailStatusBox>
         <p
           className={TEXT}
-          style={{ fontSize: 'var(--font-size-md)', fontWeight: 'var(--fw-medium)' }}
+          style={{ fontSize: 'var(--font-size-md)', fontWeight: 'var(--fw-bold)' }}
         >
           {SELLER_ORDER_DETAIL_AUTH_ERROR}
         </p>
@@ -191,7 +192,7 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
       <DetailStatusBox>
         <p
           className={TEXT}
-          style={{ fontSize: 'var(--font-size-md)', fontWeight: 'var(--fw-medium)' }}
+          style={{ fontSize: 'var(--font-size-md)', fontWeight: 'var(--fw-bold)' }}
         >
           주문을 불러오지 못했습니다.
         </p>
@@ -273,7 +274,8 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
   const canPrepare = actions.prepare;
   const canCancel = actions.cancel;
   const canShipParcel = actions.shipParcel;
-  const isHeld = actions.releaseHold;
+  // 상품 파손 보류는 재배송 준비 버튼이 없어도 보류 주문이다(취소 버튼 문구·확인 창 제목에 쓴다).
+  const isHeld = order.status === 'DELIVERY_HELD';
   const showFooter =
     !isReadonly &&
     !showPrepareForm &&
@@ -286,10 +288,11 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
   const reconcileMessage = getOrderDetailMutationOutcomeMessage(reconcileOutcome);
 
   return (
-    <PageShell paddingBottom={showFooter ? 200 : 96}>
+    <PageShell paddingBottom={showFooter ? 216 : 96}>
       <PageHeader title="주문 상세" onBack={() => router.back()} />
 
-      <div className={`${CONTAINER} py-4`}>
+      {/* 한국어는 낱말 단위로 줄을 바꾼다. 띄어쓰기 없는 긴 글자는 넘치지 않게 끊는다. */}
+      <div className={`${CONTAINER} py-4 break-keep [overflow-wrap:anywhere]`}>
         <div className="flex flex-col gap-3">
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
             {refreshing ? (
@@ -354,6 +357,7 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
             error={operationsError}
             onReload={reloadOperations}
             onAction={executeAction}
+            role={session?.user.role ?? null}
           />
 
           {actionError && (
@@ -380,7 +384,15 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
             />
           )}
 
-          {isReadonly && order.status !== 'CANCELLED' && (
+          {/* 고객 책임 보류의 환불 없는 종결(수령 거부·재배송비 미결제) 또는 종결 기록 */}
+          <CustomerFaultClosureSection
+            storeId={storeId}
+            orderId={orderId}
+            order={order}
+            onClosed={handleReconciled}
+          />
+
+          {isReadonly && order.status !== 'CANCELLED' && order.status !== 'CLOSED_UNDELIVERED' && (
             <PostDeliveryRefundSection
               storeId={storeId}
               orderId={orderId}
@@ -411,10 +423,10 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
                   onClick={() => setShowPrepareForm(true)}
                   disabled={actionLoading}
                   size="md"
-                  className="w-full"
+                  className="h-11 w-full"
                   style={{
                     backgroundColor: 'var(--primary)',
-                    fontWeight: 'var(--fw-medium)',
+                    fontWeight: 'var(--fw-bold)',
                   }}
                 >
                   준비 시작
@@ -425,10 +437,10 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
                   onClick={handleShipParcel}
                   disabled={actionLoading}
                   size="md"
-                  className="w-full"
+                  className="h-11 w-full"
                   style={{
                     backgroundColor: 'var(--primary)',
-                    fontWeight: 'var(--fw-medium)',
+                    fontWeight: 'var(--fw-bold)',
                   }}
                 >
                   택배 발송 완료
@@ -442,10 +454,10 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
                   }}
                   disabled={actionLoading}
                   size="md"
-                  className="w-full"
+                  className="h-11 w-full"
                   style={{
                     backgroundColor: 'var(--primary)',
-                    fontWeight: 'var(--fw-medium)',
+                    fontWeight: 'var(--fw-bold)',
                   }}
                 >
                   재배송 준비로 돌리기
@@ -460,7 +472,7 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
                   disabled={actionLoading}
                   size="md"
                   variant="outline-gray"
-                  className="w-full"
+                  className="h-11 w-full"
                 >
                   배송 보류
                 </Button>
@@ -472,7 +484,7 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
                   disabled={actionLoading}
                   size="sm"
                   variant="subtle-destructive"
-                  className="self-center"
+                  className="h-11 self-center"
                 >
                   {isHeld ? '주문 취소·환불' : '주문 취소'}
                 </Button>

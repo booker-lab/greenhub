@@ -26,7 +26,7 @@
   schedule window를 함께 확인한다. 저장된 `OPEN` 상태만으로 시작 전 주문을 허용하지 않는다.
 - `DRAFT|SCHEDULED` 회차 편집은 실제 write transaction에서 fresh status를 재확인하고, live
   reservation·ordered item을 삭제하거나 가격·상품·한도 snapshot을 혼합하지 않는다.
-- `DELIVERY_HELD` 또는 그 밖의 미완료 주문이 남아 있으면 `COMPLETED` 전환을 거부한다.
+- `DELIVERY_HELD` 또는 그 밖의 미완료 주문이 남아 있으면 `COMPLETED` 전환을 거부한다. 끝난 주문은 `DELIVERED|REVIEWED|CANCELLED|CLOSED_UNDELIVERED`(고객 사유 종결)이며, 회차 취소는 `CLOSED_UNDELIVERED` 주문을 환불하지 않고 건너뛴다.
 - 판매자는 자신이 소유한 스토어 회차만 변경할 수 있고 관리자는 이 소유권 검사에서 예외다.
 - 판매자 회차 목록·상세 조회도 스토어 `ownerId`를 서버에서 확인하며, 역할만으로 다른 스토어 회차를 읽을 수 없다.
 - 결제 주문이 있는 회차 취소는 결제별 환불을 성공시킨 뒤 `CANCELLED`로 확정하며 중복 취소는 환불을 다시 적용하지 않는다.
@@ -48,8 +48,9 @@ proof나 production deployment·activation·first live round를 의미하지 않
 - 회차에 포함된 상품 항목이며 상품 원본을 복제하지 않는다.
 - 필수 필드는 `roundId`, `productId`, 상품명·대표 이미지 스냅샷, 회차 가격, 회차별 판매 한도, 노출 순서, 예약·주문 수량이다.
 - 상품 원본 또는 다음 회차 가격이 바뀌어도 과거 주문 스냅샷과 환불 기준 금액은 바뀌지 않는다.
+- 선택 필드 `roundNote`(이번 회차 한마디, 80자)는 앞뒤 공백을 걷고 글이 남을 때만 저장하고 공개 회차 상세·목록 품목에 담는다. 회차 복사는 한마디를 옮기지 않는다(상품 등록·상세페이지 개편 T1, `docs/specs/frontend/product-registration-restructure-plan.md`).
 - 공개 회차 상세는 결제 대기 예약(15분)과 주문 수량의 합이 회차별 판매 한도에 닿은 `ACTIVE` 상품을 `SOLD_OUT`으로 계산해 보여 주며 저장하지 않는다. 예약이 풀리면 다음 조회에서 다시 `ACTIVE`가 되고, 예약·주문 수량 자체는 공개하지 않는다. 주문·예약 검증은 이 표시와 별개로 서버가 다시 판정한다.
-- 공개 회차 목록 `GET /stores/:storeId/sale-rounds/public?include=items&past=N`은 판매 예정·판매 중 회차 전부와 최신 마감·완료 회차 N개(기본 3, 최대 10)를 상품까지 한 번에 준다. 회차별 내용은 공개 회차 상세와 같다. 옵션 없는 목록(상품 없는 요약 전부)과 상세 경로는 그대로 둔다. 소비자 앱은 지난 회차를 최신 2개만 보여 주고, 그 밖의 회차로 들어온 상품 링크는 상세 경로로 그 회차만 읽는다.
+- 공개 회차 목록 `GET /stores/:storeId/sale-rounds/public?include=items&past=N`은 판매 예정·판매 중 회차 전부와 최신 마감·완료 회차 N개(기본 3, 최대 10)를 상품까지 한 번에 준다. 공개 회차 경로(목록 두 가지와 상세의 직전 회차 판정)는 저장 상태 `SCHEDULED`·`OPEN` 회차를 모두 읽고, `CLOSED`·`COMPLETED` 회차는 `schedule.orderOpenAt`이 늦은 순으로 30개(`PUBLIC_PAST_ROUND_READ_LIMIT`)까지만 읽는다(색인 `saleRounds(storeId, status, schedule.orderOpenAt desc)`, 2026-11-28 야간 감사 AUTHZ-3·PERF). 옵션 없는 목록도 지난 회차는 최신 30개까지만 담는다. 상세의 직전 회차 판정은 그 회차보다 주문 시작이 이른 지난 회차만 읽으므로 오래된 회차에서도 직전 회차를 찾는다. 이 정렬·비교가 문자열 기준이라 회차 일정 시각은 저장 때 UTC ISO(`...Z`)로 맞춘다(`toUtcSchedule`). 회차별 내용은 공개 회차 상세와 같다. 옵션 없는 목록(상품 없는 요약 전부)과 상세 경로는 그대로 둔다. 소비자 앱은 지난 회차를 최신 2개만 보여 주고, 그 밖의 회차로 들어온 상품 링크는 상세 경로로 그 회차만 읽는다.
 
 ### `checkoutReservations`
 
@@ -73,7 +74,8 @@ proof나 production deployment·activation·first live round를 의미하지 않
 - 스토어 소유자 또는 담당 기사만 배송 보류를 만들 수 있다. 보류 진입과 `PREPARING`·`DELIVERING`·`CANCELLED` 해소는 주문 변경과 같은 트랜잭션에서 `heldOrderCount`를 증감한다.
 - 고객은 주문 마감 전까지 MY에서 직접 취소할 수 있고, 취소 완료 시 회차 한도를 복구한다. 결제가 확인된 주문의 직접 취소도 `ORDER_CANCELLED` 거래성 알림을 보낸다.
 - 주문 마감 후 고객 직접 취소는 막고 대표자가 매입 여부와 상품 상태를 확인해 처리한다.
-- 소비자는 본인 주문, 판매자는 소유 스토어 주문, 기사는 자신에게 배정된 주문만 조회한다. 관리자는 운영 권한으로 조회할 수 있다.
+- 고객 사유 종결(환불 없음, 2026-11-13 사용자 결정, **배포 전 법무 검토 필요**): 회차 직배송 주문이 고객 책임 보류(기상·상품 파손 제외)로 `DELIVERY_HELD` 또는 재배송비 결제 대기 `PREPARING`일 때, 손님이 수령을 거부했으면(`RECEIPT_REFUSED`) 바로, 그 밖에는 재배송비 결제 기한(보류일 서울 날짜 + 3일 끝)이 지난 보류일 + 4일 00:00(서울)부터 판매자(스토어 소유자)·관리자가 수동으로 `CLOSED_UNDELIVERED`로 종결할 수 있다(`POST /stores/:storeId/orders/:orderId/customer-fault-closure`, 손님과 연락한 메모 필수). 취소가 진행 중이거나 현재 보류의 재배송비가 `PAID`이거나 결제 시작 24시간 이내 `PENDING`이면 거절하고, 결제 연결 손상·`MISMATCHED`·`REFUNDED`는 운영 확인 대상으로 거절한다. 한 트랜잭션에서 주문 상태·보류 해소·`customerFaultClosure` 기록·`heldOrderCount -1`(정확히 한 번)을 쓰고, 환불과 회차 수량·재고 반환은 하지 않는다. 커밋 뒤 배송 완료처럼 정산을 만든다(`completedStatus=CLOSED_UNDELIVERED`, 멱등). 재요청은 정산만 맞추고, `CLOSED_UNDELIVERED`에서 나가는 전이는 없으며 일반 상태 변경으로는 이 상태에 갈 수 없다. 종결 뒤 늦은 재배송비 결제는 "필요 없어진 결제"로 자동 환불된다. 손님 알림톡은 보내지 않고(`ORDER_CANCELLED`는 환불 안내라 맞지 않음, 새 템플릿은 외부 승인 필요) 주문 상세 화면에서 안내한다. 판매자 연락 메모·처리자는 손님 응답에 싣지 않는다(`apps/api/src/orders/customer-fault-closure.service.ts`, 기한 계산 `packages/shared/src/customer-fault-closure.ts`). 약관 개정안 초안은 운영 런북 §6.4(법무 검토 전, 미게시)에 있다.
+- 소비자는 본인 주문, 판매자는 소유 스토어 주문, 기사는 자신에게 배정된 주문과 아직 아무도 맡지 않은 수거 대기 주문을 조회한다. 맡지 않은 주문은 받는 분 이름·상세 주소 없이 동 단위 지역만 본다(2026-12-02 사용자 결정, `docs/specs/api/orders.md` §7). 관리자는 운영 권한으로 조회할 수 있다.
 - 취소는 외부 환불 claim과 로컬 `LOCAL_PENDING|LOCAL_FAILED` 상태를 분리한다. 외부 환불 성공 뒤 로컬 정리가 실패해도 재시도에서 환불을 중복 호출하지 않는다.
 
 ### `orderCharges`
@@ -124,6 +126,7 @@ proof나 production deployment·activation·first live round를 의미하지 않
 ### 드라이버 API
 
 - 직접배송 대상 주문만 보드에 노출한다.
+- 배정 전(맡을 수 있는) 주문에는 받는 분 이름·기본 주소·상세 주소를 싣지 않고 동 단위 지역과 소수 둘째 자리로 반올림한 좌표만 싣는다. 배정된 기사에게는 전체 주소와 이름이 보인다(2026-12-02 사용자 결정, 필드는 `docs/specs/api/orders.md` §7).
 - 배송 완료 전 사진 업로드를 요구하며 클라이언트가 Firebase Storage에 직접 쓰지 않는다.
 - 배송 보류는 사유, 고객 책임 여부, 다음 연락·배송 예정일과 함께 기록한다.
 

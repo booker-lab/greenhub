@@ -1,14 +1,15 @@
 'use client';
 
 import { Alert, AlertDescription } from '@greenhub/ui/components/alert';
-import { Button } from '@greenhub/ui/components/button';
 import { Checkbox } from '@greenhub/ui/components/checkbox';
-import { LoadingButton } from '@greenhub/ui/components/loading-button';
 import { ChevronLeft } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { signOut, useSession } from 'next-auth/react';
 import { useState } from 'react';
+import { Button } from '@/components/Button';
+import { LoadingButton } from '@/components/LoadingButton';
 import { getApiBaseUrl } from '@/lib/api-base-url';
+import { TOUCH_CHECKBOX, TOUCH_ICON } from '@/lib/touch-target';
 import {
   requestWithdrawal,
   WITHDRAW_ERASED_ITEMS,
@@ -68,7 +69,7 @@ export default function WithdrawClient() {
         <Button
           type="button"
           variant="ghost"
-          className="ps-0 hover:bg-transparent"
+          className={`${TOUCH_ICON} justify-start px-0 hover:bg-transparent`}
           style={{ color: 'var(--color-text)' }}
           onClick={() => router.back()}
           aria-label="뒤로 가기"
@@ -100,13 +101,14 @@ export default function WithdrawClient() {
 
         <p className={TEXT} style={bodyTextStyle}>
           진행 중인 주문(결제 대기·준비·배송 중, 취소나 재배송비 결제 진행 중)이 있으면 그 주문이
-          끝난 뒤 탈퇴할 수 있습니다. 같은 카카오 계정으로 다시 가입하면 새 계정으로 시작합니다.
+          끝난 뒤 탈퇴할 수 있어요. 같은 카카오 계정으로 다시 가입하면 새 계정으로 시작해요.
         </p>
 
         <Checkbox
           checked={confirmed}
           onCheckedChange={setConfirmed}
           label="위 내용을 확인했고 탈퇴합니다."
+          className={TOUCH_CHECKBOX}
           data-testid="withdraw-confirm"
         />
 
@@ -120,9 +122,9 @@ export default function WithdrawClient() {
           </Alert>
         )}
 
+        {/* ② 방향(design-standard §5): 확인 단계는 위 체크박스다. 확정 버튼은 초록 한 가지(빨간 채움 버튼 금지). */}
         <LoadingButton
           type="button"
-          variant="destructive"
           size="md"
           className="w-full"
           disabled={!confirmed}

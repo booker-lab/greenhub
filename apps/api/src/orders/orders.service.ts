@@ -18,6 +18,10 @@ export class OrdersService {
     return this.create.createOrder(storeId, userId, dto);
   }
 
+  resumeRoundOrderPayment(storeId: string, orderId: string, userId: string) {
+    return this.create.resumeRoundOrderPayment(storeId, orderId, userId);
+  }
+
   validateCart(storeId: string, userId: string, dto: CreateOrderDto) {
     return this.create.validateCart(storeId, userId, dto);
   }
@@ -28,6 +32,10 @@ export class OrdersService {
 
   getOrders(storeId: string, requester: JwtPayload, query: StoreOrdersQuery) {
     return this.query.getOrders(storeId, requester, query);
+  }
+
+  getRoundPackageLabels(storeId: string, roundId: unknown, requester: JwtPayload) {
+    return this.query.getRoundPackageLabels(storeId, roundId, requester);
   }
 
   getArchivedOrders(storeId: string, requester: JwtPayload, query: StoreOrdersQuery) {

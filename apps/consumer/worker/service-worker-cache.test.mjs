@@ -47,7 +47,11 @@ async function loadConfigModule() {
   return module.exports;
 }
 
-const { networkOnlyRuntimeCaching, default: nextConfig } = await loadConfigModule();
+const {
+  networkOnlyRuntimeCaching,
+  BASE_CSP_HEADER_SOURCE,
+  default: nextConfig,
+} = await loadConfigModule();
 
 test('보안 헤더와 이미지 최적화 허용 범위를 고정한다', async () => {
   assert.equal(nextConfig.poweredByHeader, false);
@@ -55,8 +59,17 @@ test('보안 헤더와 이미지 최적화 허용 범위를 고정한다', async
     nextConfig.images.remotePatterns.map(({ pathname }) => pathname),
     ['/v0/b/green-test.appspot.com/o/**', '/v0/b/green-test.firebasestorage.app/o/**'],
   );
-  const [{ headers }] = await nextConfig.headers();
-  const csp = headers.find(({ key }) => key === 'Content-Security-Policy')?.value ?? '';
+  const rules = await nextConfig.headers();
+  // 모든 경로 공통 보안 헤더에는 CSP가 없고, CSP는 proxy가 nonce를 다는 동적 화면을 뺀 경로에만 붙는다
+  // (src/proxy.test.mjs "next.config 강제 CSP 경로").
+  const [common, cspRule] = rules;
+  assert.equal(common.source, '/(.*)');
+  assert.equal(
+    common.headers.some(({ key }) => key === 'Content-Security-Policy'),
+    false,
+  );
+  assert.equal(cspRule.source, BASE_CSP_HEADER_SOURCE);
+  const csp = cspRule.headers.find(({ key }) => key === 'Content-Security-Policy')?.value ?? '';
   assert.match(csp, /object-src 'none'/);
   assert.match(csp, /frame-ancestors 'self'/);
   assert.doesNotMatch(csp, /script-src|style-src|connect-src|default-src|form-action/);

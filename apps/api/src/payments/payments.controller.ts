@@ -52,6 +52,13 @@ export class PaymentsController {
     return this.paymentsService.checkOrderChargePayment(orderId, user.sub);
   }
 
+  // 주문 상세 "영수증 보기". 주문자만 부를 수 있고 PG사 영수증 주소만 돌려준다.
+  @Get('orders/:orderId/receipt')
+  @UseGuards(JwtAuthGuard)
+  getOrderReceipt(@Param('orderId') orderId: string, @CurrentUser() user: JwtPayload) {
+    return this.paymentsService.getOrderReceipt(orderId, user.sub);
+  }
+
   @Get(':paymentId')
   @UseGuards(JwtAuthGuard)
   getPayment(@Param('paymentId') paymentId: string, @CurrentUser() user: JwtPayload) {

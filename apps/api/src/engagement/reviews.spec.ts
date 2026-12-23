@@ -5,7 +5,7 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
-import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { GUARDS_METADATA, INTERCEPTORS_METADATA } from '@nestjs/common/constants';
 import { ROLES_KEY } from '../common/decorators/roles.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -15,7 +15,14 @@ import {
   MyEngagementController,
   SellerEngagementController,
 } from './engagement.controller';
-import { ADMIN_HIDDEN_REVIEW_LIMIT, adjustReviewStats, ReviewsService } from './reviews.service';
+import { ReviewPhotoUploadSlotsInterceptor } from './review-photo-upload-slots.interceptor';
+import { ReviewPhotoOwnerGuard } from './review-photo-upload.guard';
+import {
+  ADMIN_HIDDEN_REVIEW_LIMIT,
+  adjustReviewStats,
+  PUBLIC_REVIEW_READ_LIMIT,
+  ReviewsService,
+} from './reviews.service';
 
 // 8x8 JPEG (Pillow) + EXIF APP1(기기·GPS) + COM. jpeg-metadata.spec.ts와 같은 표본.
 const GPS_EXIF_JPEG = Buffer.from(
@@ -92,12 +99,21 @@ describe('후기 쓰기 권한(로그인한 본인의 배송 완료 주문만)',
     expect(Reflect.getMetadata(GUARDS_METADATA, MyEngagementController)).toEqual([JwtAuthGuard]);
     for (const handler of [
       MyEngagementController.prototype.createReview,
-      MyEngagementController.prototype.addReviewPhotos,
       MyEngagementController.prototype.deleteReview,
     ]) {
       expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([RolesGuard]);
       expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['consumer', 'admin']);
     }
+    // 사진 업로드는 역할 다음에 쓴 사람·남은 자리를 multipart 파싱 전에 확인한다.
+    const addReviewPhotos = MyEngagementController.prototype.addReviewPhotos;
+    expect(Reflect.getMetadata(GUARDS_METADATA, addReviewPhotos)).toEqual([
+      RolesGuard,
+      ReviewPhotoOwnerGuard,
+    ]);
+    expect(Reflect.getMetadata(ROLES_KEY, addReviewPhotos)).toEqual(['consumer', 'admin']);
+    const interceptors = Reflect.getMetadata(INTERCEPTORS_METADATA, addReviewPhotos) as unknown[];
+    expect(interceptors).toHaveLength(2);
+    expect(interceptors[0]).toBe(ReviewPhotoUploadSlotsInterceptor);
   });
 
   it('숨기기는 판매자·관리자 경로에, 숨김 해제·숨긴 후기 목록은 관리자 경로에만 있다', () => {
@@ -258,6 +274,42 @@ describe('후기 사진(최대 3장, JPEG, 5MB, 메타데이터 제거)', () => 
     expect(storage.saveReviewPhoto).not.toHaveBeenCalled();
   });
 
+  it('본문 받기 전 확인은 사진 저장과 같은 오류로 남의 후기·없는 후기·숨긴 후기·다 찬 자리를 거절한다', async () => {
+    const { service, storage, records } = setup();
+    await seedTwoReviews(service);
+    const own = 'order-delivered_product-1';
+
+    await expect(service.assertCanAddPhotos(own, 'user-1')).resolves.toBeUndefined();
+    await expect(service.assertCanAddPhotos(own, 'user-2')).rejects.toThrow(
+      new ForbiddenException('내가 쓴 후기에만 사진을 올릴 수 있습니다.'),
+    );
+    // 관리자도 저장 경로와 같이 자기가 쓴 후기에만 올릴 수 있다.
+    await expect(service.assertCanAddPhotos(own, 'admin-1')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    await expect(service.assertCanAddPhotos('order-delivered_product-9', 'user-1')).rejects.toThrow(
+      new NotFoundException('후기를 찾을 수 없습니다.'),
+    );
+    await expect(service.assertCanAddPhotos('../users', 'user-1')).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+
+    await service.hideReview('order-other_product-1', SELLER, 'spam');
+    await expect(service.assertCanAddPhotos('order-other_product-1', 'user-2')).rejects.toThrow(
+      new BadRequestException('숨겨진 후기에는 사진을 더할 수 없습니다.'),
+    );
+
+    await service.addReviewPhotos(own, 'user-1', [jpeg(), jpeg()]);
+    await expect(service.assertCanAddPhotos(own, 'user-1')).resolves.toBeUndefined();
+    await service.addReviewPhotos(own, 'user-1', [jpeg()]);
+    await expect(service.assertCanAddPhotos(own, 'user-1')).rejects.toThrow(
+      new BadRequestException('사진은 후기 하나에 3장까지 올릴 수 있어요.'),
+    );
+    // 확인만 하고 아무것도 쓰지 않는다.
+    expect(storage.saveReviewPhoto).toHaveBeenCalledTimes(3);
+    expect(records.get(`reviews/${own}`)?.['photoPaths']).toHaveLength(3);
+  });
+
   it('저장 뒤 후기 갱신이 실패하면 올린 사진을 지운다', async () => {
     const { service, storage, firestore } = setup();
     await service.createReview('order-delivered', 'user-1', {
@@ -284,6 +336,52 @@ describe('후기 사진(최대 3장, JPEG, 5MB, 메타데이터 제거)', () => 
     storage.createReviewPhotoReadUrl.mockRejectedValueOnce(new Error('서명 불가'));
     const { items } = await service.getProductReviews('product-1');
     expect(items[0]?.photoUrls).toEqual([]);
+  });
+});
+
+describe('공개 후기 읽기 상한', () => {
+  it('상품 후기를 최신순 PUBLIC_REVIEW_READ_LIMIT개까지만 읽고, 숨긴 후기를 뺀 최신 50개를 보인다', async () => {
+    const initial: Record<string, Record<string, unknown>> = { ...BASE };
+    const total = PUBLIC_REVIEW_READ_LIMIT + 40;
+    for (let index = 0; index < total; index += 1) {
+      const millis = Date.parse('2026-10-01T00:00:00.000Z') + index * 60_000;
+      initial[`reviews/r-${String(index).padStart(3, '0')}`] = {
+        id: `r-${String(index).padStart(3, '0')}`,
+        storeId: 'store-1',
+        productId: 'product-1',
+        orderId: `order-${index}`,
+        userId: `user-${index}`,
+        rating: 5,
+        text: `후기 ${index}`,
+        authorName: '손님',
+        photoPaths: [],
+        // 가장 최근 10개 중 짝수 번째는 숨김.
+        hidden: index >= total - 10 && index % 2 === 0,
+        createdAt: { toDate: () => new Date(millis), toMillis: () => millis },
+      };
+    }
+    const { firestore, service } = setup(initial);
+    const original = firestore.collection.bind(firestore);
+    const reviewQueries: Array<{ orderBy: jest.SpyInstance; limit: jest.SpyInstance }> = [];
+    jest.spyOn(firestore, 'collection').mockImplementation((name: string) => {
+      const query = original(name);
+      if (name === 'reviews') {
+        reviewQueries.push({ orderBy: jest.spyOn(query, 'orderBy'), limit: jest.spyOn(query, 'limit') });
+      }
+      return query;
+    });
+
+    const { items } = await service.getProductReviews('product-1');
+
+    // 최신순 상한만 읽는다(색인 reviews(productId, createdAt desc)).
+    expect(reviewQueries).toHaveLength(1);
+    expect(reviewQueries[0]?.orderBy).toHaveBeenCalledWith('createdAt', 'desc');
+    expect(reviewQueries[0]?.limit).toHaveBeenCalledWith(PUBLIC_REVIEW_READ_LIMIT);
+
+    expect(items).toHaveLength(50);
+    // 최신(가장 큰 번호)부터, 숨긴 후기는 빠진다.
+    expect(items[0]?.id).toBe(`r-${String(total - 1).padStart(3, '0')}`);
+    expect(items.some((item) => item.id === `r-${String(total - 2).padStart(3, '0')}`)).toBe(false);
   });
 });
 

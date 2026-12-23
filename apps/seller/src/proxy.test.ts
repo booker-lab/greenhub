@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { getPathMatch } from 'next/dist/shared/lib/router/utils/path-match';
 import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server';
 import { type NextFetchEvent, NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -39,7 +42,7 @@ async function run(path: string, headers?: Record<string, string>): Promise<Resp
 }
 
 function nonceOf(response: Response): string {
-  const policy = response.headers.get('content-security-policy-report-only') ?? '';
+  const policy = response.headers.get('content-security-policy') ?? '';
   const match = policy.match(/'nonce-([A-Za-z0-9+/=]+)'/);
   if (!match) throw new Error(`nonce missing in: ${policy}`);
   return match[1];
@@ -131,6 +134,14 @@ describe('판매자 proxy 로그인 검사', () => {
     expect(state.authPaths).toEqual([]);
   });
 
+  it('서비스워커가 불러오는 사용자 정의 워커(worker-*.js)는 세션 없이도 로그인 화면으로 보내지 않는다', async () => {
+    // 로그아웃 뒤 /login에서 새 서비스워커가 설치될 때도 importScripts가 이 파일을 받아야
+    // 이전 "start-url" 캐시 정리(worker/index.js)가 실행된다.
+    const response = await run('/worker-1a2b3c.js');
+    expect(response.headers.get('location')).toBeNull();
+    expect(state.authPaths).toEqual([]);
+  });
+
   it('초대 링크와 이름만 비슷한 경로는 그대로 로그인 검사를 한다', async () => {
     const response = await run('/invites');
     expect(response.headers.get('location')).toBe(
@@ -206,15 +217,18 @@ describe('판매자 proxy 첫 화면 세션 전달', () => {
 });
 
 describe('판매자 proxy CSP 헤더', () => {
-  it('Report-Only 헤더에 요청마다 새 nonce를 싣고 강제 CSP 헤더는 붙이지 않는다', async () => {
+  // 2026-12-05 강제 전환(BACKLOG CSP-ENFORCE). Vercel은 응답 헤더를 렌더링 함수의 요청 헤더에도 덮어쓰므로
+  // 문서 응답의 강제 CSP는 요청 헤더로 넘긴 nonce 정책과 같아야 Next가 스크립트에 nonce를 붙인다.
+  it('강제 CSP 헤더에 요청마다 새 nonce를 싣고 요청 헤더로 넘긴 정책과 같다', async () => {
     const first = await run('/login');
     const second = await run('/login');
+    expect(nonceOf(first)).toMatch(/^[A-Za-z0-9+/]+={0,2}$/);
     expect(nonceOf(first)).not.toBe(nonceOf(second));
-    expect(first.headers.get('content-security-policy')).toBeNull();
-    expect(first.headers.get('content-security-policy-report-only')).toContain("'strict-dynamic'");
-    expect(first.headers.get('content-security-policy-report-only')).toContain(
-      'report-uri /api/csp-report',
-    );
+    const policy = first.headers.get('content-security-policy');
+    expect(policy).toContain("'strict-dynamic'");
+    expect(policy).toContain('report-uri /api/csp-report');
+    expect(first.headers.get('x-middleware-request-content-security-policy')).toBe(policy);
+    expect(first.headers.get('content-security-policy-report-only')).toBeNull();
   });
 });
 
@@ -252,10 +266,67 @@ describe('판매자 proxy matcher', () => {
       '/favicon.ico',
       '/sw.js',
       '/workbox-1a2b3c.js',
+      '/worker-1a2b3c.js',
       '/manifest.json',
       '/icons/icon-192x192.png',
     ]) {
       expect(matches(path)).toBe(false);
+    }
+  });
+});
+
+// 2026-12-05 BACKLOG CSP-ENFORCE: Vercel은 응답 헤더를 렌더링 함수의 요청 헤더에도 덮어쓴다. next.config가 화면
+// 문서에 Content-Security-Policy를 걸면 proxy가 넘긴 nonce 정책이 지워져 Next가 스크립트에 nonce를 붙이지 못한다.
+// 그래서 next.config의 강제 CSP는 proxy가 문서로 보지 않는 경로에만 걸린다.
+const source = readFileSync(join(__dirname, '../next.config.ts'), 'utf8');
+const block = source.slice(source.indexOf('const NON_DOCUMENT_HEADER_SOURCES'));
+const sources = [...block.slice(0, block.indexOf('];')).matchAll(/'([^']+)'/g)].map((m) =>
+  m[1].replace(/\\\\/g, '\\'),
+);
+const matchesCspSource = (path: string) =>
+  sources.some((pattern) => getPathMatch(pattern, { removeUnnamedParams: true })(path) !== false);
+
+describe('next.config 강제 CSP 경로', () => {
+  it('next.config의 Content-Security-Policy는 문서가 아닌 경로 목록에만 붙는다', () => {
+    expect(sources.length).toBeGreaterThan(0);
+    const securityHeadersBlock = source.slice(
+      source.indexOf('const securityHeaders = ['),
+      source.indexOf('];', source.indexOf('const securityHeaders = [')),
+    );
+    expect(securityHeadersBlock).not.toContain('Content-Security-Policy');
+    expect(source).toMatch(
+      /NON_DOCUMENT_HEADER_SOURCES\.map\(\(source\) => \(\{ source, headers: \[nonDocumentCspHeader\] \}\)\)/,
+    );
+  });
+
+  it('화면 문서 경로에는 붙지 않고 proxy가 nonce 정책을 단다', () => {
+    for (const path of [
+      '/',
+      '/login',
+      '/login/error',
+      '/orders',
+      '/orders/abc',
+      '/admin/stores',
+      '/invite/ABCDEF0123456789',
+    ]) {
+      expect(matchesCspSource(path), path).toBe(false);
+      expect(unstable_doesMiddlewareMatch({ config, url: path }), path).toBe(true);
+    }
+  });
+
+  it('API·Next 내부·확장자 있는 정적 파일에는 붙고 proxy는 실행되지 않는다', () => {
+    for (const path of [
+      '/api/csp-report',
+      '/_next/static/chunks/a.js',
+      '/_next/image',
+      '/sw.js',
+      '/worker-abc.js',
+      '/manifest.json',
+      '/favicon.ico',
+      '/icons/icon-192x192.png',
+    ]) {
+      expect(matchesCspSource(path), path).toBe(true);
+      expect(unstable_doesMiddlewareMatch({ config, url: path }), path).toBe(false);
     }
   });
 });

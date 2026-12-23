@@ -1,7 +1,7 @@
 'use client';
 
-import { Button } from '@greenhub/ui/components/button';
 import type { AdminDriver } from '@/hooks/useAdmin';
+import { Button } from '../../../../components/Button';
 import { ADMIN_SUB, formatAdminDate, parseAdminTime } from '../../_components/adminList';
 import { waitingDays } from '../_lib';
 import { DriverPhone, driverName } from './DriverList';
@@ -73,7 +73,7 @@ export function PendingDrivers({
               <Button
                 onClick={() => onApprove(driver.id)}
                 disabled={processing}
-                className="rounded-[8px]"
+                className="rounded-[8px] max-[1100px]:h-11"
                 aria-label={`기사 ${driverName(driver)} 승인`}
               >
                 {processing ? '처리 중…' : '승인…'}

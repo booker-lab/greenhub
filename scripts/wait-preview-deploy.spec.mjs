@@ -222,6 +222,42 @@ describe('Vercel pinned Preview deployment metadata 증거 계약', () => {
     assert.equal(consumer.retryable, true);
   });
 
+  it('막 만든 배포의 INITIALIZING도 재조회 가능한 미완료 상태로 남긴다', async () => {
+    const evidence = await collectWith(
+      validDeployments({ driver: { state: 'INITIALIZING', readyState: 'INITIALIZING' } }),
+    ).promise;
+    const driver = evidence.apps.find(({ app }) => app === 'driver');
+
+    assert.equal(evidence.ready, false);
+    assert.equal(evidence.retryable, true);
+    assert.equal(driver.failureCode, 'VERCEL_NOT_READY');
+    assert.equal(driver.retryable, true);
+  });
+
+  it('BUILDING과 INITIALIZING이 섞여도 전체를 재조회한다(2026-12-02 실패 run 재현)', async () => {
+    const evidence = await collectWith(
+      validDeployments({
+        consumer: { state: 'BUILDING', readyState: 'BUILDING' },
+        seller: { state: 'INITIALIZING', readyState: 'INITIALIZING' },
+      }),
+    ).promise;
+
+    assert.equal(evidence.ready, false);
+    assert.equal(evidence.retryable, true);
+  });
+
+  it('INITIALIZING이 섞여도 ERROR가 있으면 재조회하지 않는다', async () => {
+    const evidence = await collectWith(
+      validDeployments({
+        consumer: { state: 'INITIALIZING', readyState: 'INITIALIZING' },
+        seller: { state: 'ERROR', readyState: 'ERROR' },
+      }),
+    ).promise;
+
+    assert.equal(evidence.ready, false);
+    assert.equal(evidence.retryable, false);
+  });
+
   it('production target는 SHA와 READY가 맞아도 거부한다', async () => {
     const evidence = await collectWith(validDeployments({ seller: { target: 'production' } }))
       .promise;

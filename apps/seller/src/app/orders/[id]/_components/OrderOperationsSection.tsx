@@ -1,11 +1,18 @@
 'use client';
 
-import type { OperationIssueActionType, OperationIssueStatus, Order } from '@greenhub/shared';
-import { StatusDot } from '@greenhub/ui/components/status-dot';
-import { LoadingButton } from '@greenhub/ui/components/loading-button';
 import {
+  isNonRedeliverableHoldReason,
+  type OperationIssueActionType,
+  type OperationIssueStatus,
+  type Order,
+} from '@greenhub/shared';
+import { StatusDot } from '@greenhub/ui/components/status-dot';
+import { LoadingButton } from '../../../../components/Button';
+import { STATUS_LABEL } from '../../_constants';
+import { HOLD_REASON_LABEL } from '../delivery-hold-form';
+import {
+  describeIssue,
   getAllowedOperationAction,
-  ISSUE_DESCRIPTIONS,
   ISSUE_LABELS,
   type OrderOperationIssue,
 } from '../operation-issues';
@@ -35,6 +42,10 @@ const ACTION_LABELS: Record<OperationIssueActionType, string> = {
   RESEND_SMS: '문자 재발송',
 };
 
+// 상품 파손 보류는 다시 배송하지 않는다. 재배송 준비 버튼 대신 취소·환불로 마무리하도록 알린다.
+export const NON_REDELIVERABLE_HOLD_BANNER =
+  '상품 파손 · 재배송 불가 — 상품을 돌려받은 뒤 주문 취소·환불을 진행해 주세요';
+
 function formatDateTime(value: string) {
   return new Intl.DateTimeFormat('ko-KR', {
     dateStyle: 'medium',
@@ -57,7 +68,7 @@ function getRedeliveryPaymentPresentation(payment: Order['redeliveryPayment']) {
   if (payment.status === 'PAID' && payment.paid) {
     return {
       label: '재배송비 결제 완료',
-      description: '서버에서 재배송비 결제 완료 상태를 확인했습니다.',
+      description: '재배송비 결제가 끝난 것을 확인했습니다.',
       color: 'brand',
     };
   }
@@ -84,7 +95,7 @@ function RedeliveryPaymentPanel({ payment }: { payment: Order['redeliveryPayment
   return (
     <div className={`${PAPER} p-4`} data-testid="seller-redelivery-payment">
       <div className={`${GROUP_BETWEEN} mb-2.5`}>
-        <p className={TEXT} style={{ fontWeight: 'var(--fw-medium)' }}>
+        <p className={TEXT} style={{ fontWeight: 'var(--fw-bold)' }}>
           재배송비 결제
         </p>
         <StatusDot tone={TONE[presentation.color]}>{presentation.label}</StatusDot>
@@ -106,21 +117,48 @@ function issueColor(issue: OrderOperationIssue) {
   return 'gray';
 }
 
+// 결제 상태 이름(packages/shared PaymentStatus). 운영 기록은 값을 글자로 싣기 때문에 표에 없는 값도 올 수 있다.
+const PAYMENT_STATUS_LABEL: Record<string, string> = {
+  PENDING: '결제 대기',
+  PAID: '결제 완료',
+  FAILED: '결제 실패',
+  CANCELLED: '결제 취소',
+};
+
+/** 상태 값을 한국어 이름으로 바꾼다. 표에 없는 값은 "확인 안 됨"(known: false → 회색). */
+function readableState(
+  labels: Readonly<Record<string, string>>,
+  value: string,
+): { value: string; known: boolean } {
+  const label = Object.hasOwn(labels, value) ? labels[value] : undefined;
+  return label ? { value: label, known: true } : { value: '확인 안 됨', known: false };
+}
+
 function IssueCard({
   issue,
+  role,
   actionIssueId,
   onAction,
 }: {
   issue: OrderOperationIssue;
+  role: string | null;
   actionIssueId: string | null;
   onAction: (issue: OrderOperationIssue) => Promise<void>;
 }) {
   const allowedAction = getAllowedOperationAction(issue);
   const actionVariant = allowedAction === 'RETRY_REFUND' ? 'destructive' : 'default';
   const actionLoading = actionIssueId === issue.id;
+  const orderStatus = issue.currentState?.orderStatus ?? issue.latestSnapshot.orderStatus;
+  const paymentStatus = issue.currentState?.paymentStatus ?? issue.latestSnapshot.paymentStatus;
+  // 주문·결제 상태는 영어 값 대신 한국어 이름으로 쓴다. 표에 없는 값은 회색 "확인 안 됨"이다.
+  const stateRows: { label: string; value: string; known: boolean }[] = [];
+  if (typeof orderStatus === 'string') {
+    stateRows.push({ label: '주문 상태', ...readableState(STATUS_LABEL, orderStatus) });
+  }
+  if (typeof paymentStatus === 'string') {
+    stateRows.push({ label: '결제 상태', ...readableState(PAYMENT_STATUS_LABEL, paymentStatus) });
+  }
   const snapshotRows = [
-    ['주문 상태', issue.currentState?.orderStatus ?? issue.latestSnapshot.orderStatus],
-    ['결제 상태', issue.currentState?.paymentStatus ?? issue.latestSnapshot.paymentStatus],
     ['실패 단계', issue.latestSnapshot.failureStage],
     ['알림 코드', issue.latestSnapshot.templateCode],
     ['결제사 상태', issue.latestSnapshot.providerStatus],
@@ -142,13 +180,16 @@ function IssueCard({
             className={TEXT}
             style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
           >
-            {ISSUE_DESCRIPTIONS[issue.type]}
+            {describeIssue(issue.type, role)}
           </p>
         </div>
         <StatusDot tone={TONE[issueColor(issue)]}>{STATUS_LABELS[issue.status]}</StatusDot>
       </div>
 
       <div className="mt-3 flex flex-col gap-1">
+        {stateRows.map((row) => (
+          <Row key={row.label} label={row.label} value={row.value} highlight={row.known} />
+        ))}
         {snapshotRows.map(([label, value]) => (
           <Row key={label} label={label} value={value} />
         ))}
@@ -162,7 +203,7 @@ function IssueCard({
             style={{
               fontSize: 'var(--font-size-sm)',
               color: 'var(--color-text-secondary)',
-              fontWeight: 'var(--fw-medium)',
+              fontWeight: 'var(--fw-bold)',
             }}
           >
             {issue.type === 'CUSTOMER_NOTICE_FAILED' ? '고객 연락 기록' : '조치 감사 기록'}
@@ -209,7 +250,7 @@ function IssueCard({
             className={`${TEXT} text-center mt-1`}
             style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
           >
-            실행 직전 서버의 최신 주문·결제 상태를 다시 확인합니다.
+            누르면 주문·결제 상태를 한 번 더 확인한 뒤 실행합니다.
           </p>
         </>
       )}
@@ -225,6 +266,7 @@ export function OrderOperationsSection({
   error,
   onReload,
   onAction,
+  role,
 }: {
   order: Order;
   issues: OrderOperationIssue[];
@@ -233,6 +275,8 @@ export function OrderOperationsSection({
   error: string | null;
   onReload: () => Promise<void>;
   onAction: (issue: OrderOperationIssue) => Promise<void>;
+  /** 로그인한 역할. 관리자만 닫는 기록의 설명 문장을 역할에 맞게 고른다. */
+  role: string | null;
 }) {
   return (
     <>
@@ -241,14 +285,34 @@ export function OrderOperationsSection({
       {order.deliveryHold && (
         <div className={`${PAPER} p-4`}>
           <div className={`${GROUP_BETWEEN} mb-2.5`}>
-            <p className={TEXT} style={{ fontWeight: 'var(--fw-medium)' }}>
+            <p className={TEXT} style={{ fontWeight: 'var(--fw-bold)' }}>
               배송 보류 운영
             </p>
             <StatusDot tone={order.status === 'DELIVERY_HELD' ? 'problem' : 'done'}>
               {order.status === 'DELIVERY_HELD' ? '조치 중' : '해소 기록'}
             </StatusDot>
           </div>
+          {order.status === 'DELIVERY_HELD' &&
+            isNonRedeliverableHoldReason(order.deliveryHold.reasonCode) && (
+              <p
+                className={`${TEXT} mb-2.5`}
+                style={{
+                  fontSize: 'var(--font-size-sm)',
+                  fontWeight: 'var(--fw-bold)',
+                  color: 'var(--color-danger)',
+                }}
+                data-testid="seller-non-redeliverable-hold"
+              >
+                {NON_REDELIVERABLE_HOLD_BANNER}
+              </p>
+            )}
           <div className="flex flex-col gap-1.5">
+            <Row
+              label="보류 유형"
+              value={
+                HOLD_REASON_LABEL[order.deliveryHold.reasonCode] ?? order.deliveryHold.reasonCode
+              }
+            />
             <Row label="보류 사유" value={order.deliveryHold.reasonMessage} />
             <Row label="발생 시각" value={formatDateTime(order.deliveryHold.heldAt)} />
             <Row
@@ -259,7 +323,7 @@ export function OrderOperationsSection({
               label="재배송비"
               value={
                 order.deliveryHold.redeliveryFee === null
-                  ? '서버 미설정'
+                  ? '아직 정해지지 않음'
                   : `${order.deliveryHold.redeliveryFee.toLocaleString('ko-KR')}원`
               }
             />
@@ -268,7 +332,7 @@ export function OrderOperationsSection({
               value={
                 order.deliveryHold.nextContactAt
                   ? formatDateTime(order.deliveryHold.nextContactAt)
-                  : '서버 미설정'
+                  : '아직 정해지지 않음'
               }
             />
             <Row
@@ -276,7 +340,7 @@ export function OrderOperationsSection({
               value={
                 order.deliveryHold.nextDeliveryAt
                   ? formatDateTime(order.deliveryHold.nextDeliveryAt)
-                  : '서버 미설정'
+                  : '아직 정해지지 않음'
               }
               highlight
             />
@@ -285,7 +349,7 @@ export function OrderOperationsSection({
             className={`${TEXT} mt-3`}
             style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
           >
-            재배송비 결제 생성은 주문자 전용이며, 셀러는 서버에 기록된 금액과 일정만 확인합니다.
+            재배송비는 주문자가 결제합니다. 판매자는 정해진 금액과 일정만 확인할 수 있습니다.
           </p>
         </div>
       )}
@@ -293,14 +357,14 @@ export function OrderOperationsSection({
       <div className={`${PAPER} p-4`}>
         <div className={`${GROUP_BETWEEN} mb-3`}>
           <div className="flex flex-col gap-0.5">
-            <p className={TEXT} style={{ fontWeight: 'var(--fw-medium)' }}>
+            <p className={TEXT} style={{ fontWeight: 'var(--fw-bold)' }}>
               연락·환불·분쟁 기록
             </p>
             <p
               className={TEXT}
               style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
             >
-              서버가 반환한 운영 기록과 허용 조치만 표시합니다.
+              이 주문에 남은 연락·환불·분쟁 기록과 할 수 있는 조치입니다.
             </p>
           </div>
           <LoadingButton
@@ -337,6 +401,7 @@ export function OrderOperationsSection({
               <IssueCard
                 key={issue.id}
                 issue={issue}
+                role={role}
                 actionIssueId={actionIssueId}
                 onAction={onAction}
               />

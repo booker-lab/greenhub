@@ -36,5 +36,5 @@ test('legacy 공동구매 화면의 기존 상품 상태와 안내를 보존한�
   assert.match(source, /else closed\.push\(product\)/);
   assert.match(source, /모집 중/);
   assert.match(source, /모집 종료/);
-  assert.match(source, /진행 중인 공동구매가 없습니다/);
+  assert.match(source, /진행 중인 공동구매가 없어요/);
 });

@@ -67,7 +67,10 @@ pnpm test:git-safety
 
 ### 4.1 로컬 우선 검증과 원격 배포 예산
 
-원격 Preview·E2E는 공유 자원이다. Vercel Hobby는 하루 배포 100건(빌드를 건너뛴 배포도 포함), 동시 빌드 1개이고, 원격 회차 E2E는 1회에 30분 이상과 exact Preview 3건을 쓴다. 2026-09-30~10-01에 PR마다 원격 검증을 돌리다 24시간 112건으로 한도를 넘겨 최종 E2E·운영 배포가 하루 막혔다.
+원격 Preview·E2E는 공유 자원이다. Vercel 계정은 2026-11-26부터 Pro다. Pro는 포함량을 넘는 함수 CPU·전송량을 요금으로 청구하므로, 한도에 막히지 않더라도 원격 실행은 비용이다. 원격 회차 E2E는 1회에 30분 이상과 exact Preview 3건을 쓴다. Hobby였던 시기의 사고 두 건이 이 규칙의 근거다.
+
+- 2026-09-30~10-01: PR마다 원격 검증을 돌리다 하루 배포 한도 100건(빌드를 건너뛴 배포 포함)을 넘겼다(24시간 112건). 최종 E2E·운영 배포가 하루 막혔다.
+- 2026-11-23: 함수 CPU 시간(Fluid Active CPU) 무료 한도 4시간의 135%를 썼다. 계정이 정지되어 세 앱이 `402 DEPLOYMENT_DISABLED`를 반환했고, 11-26 Pro 전환으로 풀렸다.
 
 - PR 단계 proof는 로컬에서 끝낸다: 단위·계약 테스트, 타입 검사, 해당 앱 빌드. 화면 작업은 `next dev`로 반복하고, 병합 전 확인은 운영과 같은 빌드(`next build && next start`)로 한다. `dev` 모드는 서비스워커·Permissions-Policy·hydration 타이밍이 운영과 달라 그것이 criterion이면 proof가 아니다.
 - 로컬에서 원격 회차 E2E를 돌릴 수 있게 되면(로컬 대상 모드) 브라우저·런타임 criterion도 PR 단계에서 그 모드로 검증한다.
@@ -154,6 +157,8 @@ semantic result
 
 ## 9. Natural-language BUILD front door
 
+> 2026-12-22 Paseo 오케스트레이션(§11) 도입 뒤 기본 경로가 아니다. 무인 밤샘 배치가 필요할 때 고르는 선택 경로이며, 코드와 focused proof는 그대로 유지한다.
+
 `MODE: BUILD` 자연어 요청 하나는 `scripts/agent/run-build.mjs`가 소유한다. 이 thin adapter는 자체 executor나 control plane이 아니라 기존 loop의 front door이며, 다음 순서만 소유한다.
 
 ```text
@@ -203,6 +208,8 @@ BUILD request (MODE: BUILD + 자연어)
 
 ## 10. Foreground Night Run
 
+> §9와 같이 2026-12-22부터 기본 경로가 아닌 선택 경로다(§11).
+
 `RUN NIGHT`는 여러 BUILD cycle을 밤새 연속 실행하는 얇은 foreground wrapper이며 `scripts/agent/run-night.mjs`가 소유한다. 새 planner나 control plane이 아니라 기존 BUILD front door의 반복/lifetime 실행자다.
 
 ```text
@@ -244,3 +251,51 @@ RUN NIGHT
 - OpenCode는 기존 `VISIBLE_TUI` 계약을 유지한다. Codex는 제한된 `codex exec --json` backend로 selector/planner에는 `read-only`, mutation에는 task-owned isolated workspace의 `workspace-write` sandbox를 사용한다.
 - Codex는 OpenCode attach/TUI를 요구하지 않는다. Night Run control terminal에서 Codex 진행과 진단을 관찰한다. Codex의 책임은 bounded workspace mutation까지이며 proof, candidate, publication, PR, merge, remote read-back은 기존 Greenhub authority가 계속 소유한다.
 - Night summary는 선택 backend와 관찰된 backend를 기록한다. 한 Night Run은 하나의 backend를 모든 BUILD cycle에 전달한다.
+
+## 11. Paseo 오케스트레이션 (기본 실행 경로)
+
+2026-12-22부터 기본 개발 경로다. Paseo ADE의 **오케스트레이터** 세션이 **워커**·**검증자**·**난제 해결자**를 띄워 일을 나눈다. 용어는 `docs/GLOSSARY.md`가 정의한다. Paseo는 실행 수단이고 실행 권위가 아니다(`docs/CRITICAL_LOGIC.md` #CL-170). §1~§8은 그대로 적용된다.
+
+### 11.1 역할과 Paseo 프로필
+
+| 역할 | 프로필 id | provider / model | 생각 수준 | 모드 |
+|---|---|---|---|---|
+| 오케스트레이터 | `greenhub-orchestrator` | `claude` / `claude-opus-5-6` (2026-12-22 사용자 지시) | `xhigh` | `bypassPermissions` |
+| 워커 | `greenhub-worker` | `opencode` / `anthropic/claude-opus-5-6` (OpenCode에 저장한 Anthropic API 키) | `medium` (2026-12-22 사용자 지시) | `build`, `auto_accept` 켬 |
+| 대체 워커 | `greenhub-worker-deepseek` | `opencode` / `opencode-go/deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1214, OpenCode Go 구독) | `high` | `build`, `auto_accept` 켬 |
+| 검증자 | `greenhub-verifier` | `codex` / `gpt-6.3-astra` | `high` | `auto-review` |
+| 난제 해결자 | `greenhub-solver` | `codex` / `gpt-6.3-astra` | `high` | `auto-review` |
+
+- 프로필은 서버마다 `~/.paseo/config.json`의 `daemon.agentProfiles`에 두고 `paseo reload`로 다시 읽힌다. 새 서버에서는 이 표대로 다시 만든다. 역할별 시스템 프롬프트는 이 절의 규칙을 요약한 것이며, 규칙은 이 절이 소유한다.
+- 검증자·난제 해결자의 모드는 `auto-review`다(2026-12-22 사용자 결정). 파일 쓰기 권한은 `auto`와 같고, 명령 승인 요청을 사람 대신 Codex 자동 검토자가 처리한다. `auto`는 명령마다 승인을 물어 검증이 멈췄다. 모드가 바뀌어도 검증자가 파일을 고치지 않는 규칙(§11.2)은 그대로다.
+- 오케스트레이터는 Paseo `list_profiles`의 `notes`를 보고 프로필을 고른다. 모델 이름이 바뀌면 이 표와 프로필을 함께 고친다.
+
+### 11.2 투입 규칙
+
+- 변경 작업은 기본적으로 워커에 맡긴다. 워커 하나는 bounded outcome 하나(§1)를 맡는다.
+- 검증자는 파일을 고치지 않고 diff와 proof를 따로 검토해 발견만 보고한다. 다음을 건드린 변경은 PR 병합 전에 1회 반드시 거친다: 결제, 인증, Firebase 규칙(`firestore.rules`·`storage.rules`·`firestore.indexes.json`), 주문 상태 전이, 데이터 이전, 운영 스크립트(`scripts/ops`·`scripts/release`). 그 밖은 오케스트레이터가 판단한다.
+- 난제 해결자는 워커가 같은 문제로 proof에 2번 실패했거나 오케스트레이터가 원인을 좁히지 못할 때만 투입한다.
+- 워커는 Anthropic API 크레딧을 쓴다. 이 크레딧은 오케스트레이터의 Max 요금제 사용량과 따로 센다. 워커가 Anthropic 크레딧 소진으로 멈추면 오케스트레이터가 같은 워커를 대체 워커 모델로 바꿔 이어 가게 한다(2026-12-22 사용자 지시). 크레딧 소진은 `402 billing_error`, `credit balance` 문구, `429`의 `enforced_spend_limit_reached`다. 그 밖의 `429`·`529`·네트워크 오류는 일시적인 오류라 소진으로 보지 않는다.
+  - Paseo `update_agent`로 그 워커의 `model`을 `opencode-go/deepseek-v4.1-flash`, `thinkingOptionId`를 `high`로 바꾼 뒤, 하던 일을 이어서 하라고 보낸다. 같은 오케스트레이터 세션에서 새 워커는 `greenhub-worker-deepseek`로 띄운다.
+  - 새 오케스트레이터 세션은 다시 `greenhub-worker`로 시작한다. 크레딧이 여전히 없으면 첫 요청이 실패하므로 같은 방법으로 넘긴다.
+- 대체 워커(OpenCode Go 구독 한도)마저 한도나 중단으로 응답하지 않으면 다른 모델로 넘기지 않는다. 새 워커를 띄우지 않고 사용자에게 알린다. 데이터 정책을 확인하지 않은 모델로 코드를 보내지 않고, 오케스트레이터와 같은 사용량 한도를 나눠 쓰지 않기 위해서다. 같은 이유로 워커를 `claude` provider(Max 요금제)로 띄우지 않는다.
+
+### 11.3 격리·권한·게시
+
+- 코드를 바꾸는 워커·난제 해결자는 하나당 Paseo worktree 하나에서 일한다(§2, 같은 surface에 active mutator 하나). 읽기만 하는 에이전트는 기존 workspace를 써도 된다.
+- 워커·난제 해결자는 수정, 로컬 proof(§4·§4.1), 로컬 커밋까지 한다. push, PR, 배포, 운영 데이터·외부 서비스 명령은 하지 않는다. 사용자에게 질문하지 않고, 결정이 필요하면 멈추고 오케스트레이터에 보고한다.
+- 루트 `opencode.json`은 OpenCode 워커에서 `question` 도구, 질문형 스킬(`grill-with-docs`·`grilling`·`domain-modeling`), `git push`·`gh`·배포 CLI·운영 스크립트 실행을 막는다. 지시를 대신하지 않는 보조 장치다.
+- 오케스트레이터는 워커 결과의 diff와 proof를 다시 확인한 뒤, 사용자 요청 범위 안에서 push와 PR 생성까지 한다. `main` 병합은 사용자가 그 PR을 승인할 때만 한다. 운영 배포는 기존 승인 게이트(`docs/memory.md` `다음 작업`의 운영 배포 순서)를 따른다.
+- 작업이 끝나면 이번 작업이 만든 에이전트·worktree만 정리한다(§7).
+
+### 11.4 실행 환경
+
+- Paseo가 띄우는 셸은 셸 프로필을 읽지 않을 수 있다. 그래서 `scripts/dev/setup-windows.ps1`이 fnm 기본 Node 경로를 사용자 PATH에 넣는다.
+- 사용자 PATH나 `JAVA_HOME`을 바꾼 뒤에는 데몬을 완전히 멈춰야 에이전트에 반영된다. 앱을 껐다 켜거나 `paseo daemon restart`를 해도 데몬 관리 프로세스(supervisor)는 남아, 다시 뜬 worker에 이전 환경을 물려준다. 앱을 완전히 종료하고 `paseo daemon stop`으로 데몬을 멈춘 뒤 앱을 다시 실행한다. 그러면 앱이 새 환경으로 데몬을 띄운다(2026-12-22 확인). CLI는 PATH에 없을 수 있어 `%LOCALAPPDATA%\Programs\Paseo\resources\bin\paseo.cmd`로 부른다. 오케스트레이터 세션도 데몬 아래에서 돌아 `stop` 때 함께 끝나므로, 이 작업은 사용자가 한다.
+- Codex provider 실행 경로(`agents.providers.codex.command`)는 파일 이름이 `codex.exe`여야 한다. Paseo의 Codex 사용량 소스는 이름이 다르면(WinGet 원본 `codex-x86_64-pc-windows-msvc.exe` 등) 로그인 파일을 읽지 않아 사용량이 보이지 않는다. 개발자 모드가 꺼진 Windows에서는 관리자 PowerShell로 `~/.local/bin/codex.exe` 심볼릭 링크를 WinGet 원본에 걸고 그 경로를 쓴다.
+- 워커의 Anthropic API 키는 사용자가 직접 `opencode auth login anthropic --method key`로 넣는다. 입력은 가려지고 키는 OpenCode 자격 증명 저장소에만 남는다. 키를 채팅, 명령줄 인자, 저장소 파일에 쓰지 않는다. `ANTHROPIC_API_KEY` 환경 변수로도 두지 않는다. 그러면 Claude Code 오케스트레이터가 Max 요금제 대신 그 키로 과금될 수 있다. 원격에서는 사용자가 Paseo 앱 워크스페이스의 Command Center에서 New terminal을 직접 열어 이 명령을 입력한다. 에이전트가 MCP `create_terminal`로 만든 터미널은 앱에 탭으로 보이지 않았다(2026-12-22 확인). Paseo 모델 목록에 보이도록 `agents.providers.opencode.shownModels`에 `anthropic/claude-opus-5-6`을 둔다.
+- 대체 워커의 OpenCode Go 구독은 `opencode auth login opencode --method device`로 Console 계정을 연결해 쓴다. 로그인 직후 Paseo 모델 목록에 `opencode-go/` 모델이 없으면 `paseo provider diagnostic opencode`로 OpenCode 서버를 새로 띄운다.
+
+### 11.5 grill-with-docs
+
+- 계획이나 설계가 흐릿할 때 사용자가 `/grill-with-docs`로 부른다. 용어는 `docs/GLOSSARY.md`에, 결정 기록은 `docs/CRITICAL_LOGIC.md` `#CL-NN`에 쓴다. 출처와 로컬 변경은 `.claude/skills/MATTPOCOCK-SKILLS.md`가 소유한다.

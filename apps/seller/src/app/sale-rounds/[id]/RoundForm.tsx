@@ -2,10 +2,7 @@
 
 import type { Product } from '@greenhub/shared';
 import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
-import { Button } from '@greenhub/ui/components/button';
-import { Field, FieldLabel } from '@greenhub/ui/components/field';
 import { Input } from '@greenhub/ui/components/input';
-import { LoadingButton } from '@greenhub/ui/components/loading-button';
 import { Save } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -15,6 +12,8 @@ import type {
   SaleRoundItemInput,
   SellerSaleRound,
 } from '@/hooks/useSaleRounds';
+import { Button, LoadingButton } from '../../../components/Button';
+import { Field, FieldLabel } from '../../../components/Field';
 import {
   isRoundDraftDirty,
   parseRoundDraft,
@@ -24,6 +23,7 @@ import {
   serializeRoundDraft,
 } from './RoundForm.draft';
 import {
+  buildSaleRoundItemInputs,
   parseKstDateTimeInput,
   readSafeHttpUrl,
   roundEditLockNotice,
@@ -39,6 +39,7 @@ import {
   LimitsSection,
   type NumericValue,
   ProductsSection,
+  READ_ONLY_INPUT,
   ScheduleSection,
 } from './RoundForm.sections';
 
@@ -111,6 +112,7 @@ function createDraft(round: SellerSaleRound): FormDraft {
         roundPrice: item.roundPrice,
         saleLimitQuantity: item.saleLimitQuantity,
         displayOrder: item.displayOrder,
+        roundNote: item.roundNote ?? '',
       })),
   };
 }
@@ -304,13 +306,14 @@ export function RoundForm({
         roundPrice: '',
         saleLimitQuantity: '',
         displayOrder: '',
+        roundNote: '',
       },
     ]);
   };
 
   const updateItem = (
     key: string,
-    field: 'roundPrice' | 'saleLimitQuantity' | 'displayOrder',
+    field: 'roundPrice' | 'saleLimitQuantity' | 'displayOrder' | 'roundNote',
     value: NumericValue,
   ) => {
     changeDraft(
@@ -353,18 +356,12 @@ export function RoundForm({
     ].map(parseKstDateTimeInput);
     const maxDeliveryAddresses = readInteger(draft.maxDeliveryAddresses);
     const maxItemQuantity = readInteger(draft.maxItemQuantity);
-    const parsedItems: SaleRoundItemInput[] = [];
-
-    for (const item of draft.items) {
-      const roundPrice = readInteger(item.roundPrice);
-      const saleLimitQuantity = readInteger(item.saleLimitQuantity);
-      const displayOrder = readInteger(item.displayOrder);
-      if (roundPrice === null || saleLimitQuantity === null || displayOrder === null) {
-        setValidationErrors(['상품 가격·한도·노출 순서는 정수로 입력해 주세요.']);
-        return;
-      }
-      parsedItems.push({ productId: item.productId, roundPrice, saleLimitQuantity, displayOrder });
+    const itemsResult = buildSaleRoundItemInputs(draft.items);
+    if (!itemsResult.ok) {
+      setValidationErrors([itemsResult.error]);
+      return;
     }
+    const parsedItems: SaleRoundItemInput[] = itemsResult.items;
 
     if (scheduleValues.some((value) => value === null)) {
       setValidationErrors(['모든 일정을 올바른 Asia/Seoul 날짜와 시각으로 입력해 주세요.']);
@@ -435,7 +432,7 @@ export function RoundForm({
         {readOnly && (
           <Alert variant="secondary" role="status">
             <AlertTitle>고칠 수 없는 회차예요</AlertTitle>
-            <AlertDescription>
+            <AlertDescription className="break-keep">
               회차 내용은 판매 시작 전에만 고칠 수 있어요. 아래는 저장된 내용이에요.
             </AlertDescription>
           </Alert>
@@ -487,6 +484,7 @@ export function RoundForm({
               value={draft.name}
               onChange={(event) => changeDraft('name', event.currentTarget.value)}
               disabled={locked}
+              className={readOnly ? READ_ONLY_INPUT : undefined}
               required
             />
           </Field>
@@ -494,6 +492,7 @@ export function RoundForm({
         <ScheduleSection
           draft={draft}
           busy={locked}
+          readOnly={readOnly}
           onChange={(key, value) => changeDraft(key, value)}
         />
         <DeliveryRegionSection
@@ -506,12 +505,15 @@ export function RoundForm({
           maxDeliveryAddresses={draft.maxDeliveryAddresses}
           maxItemQuantity={draft.maxItemQuantity}
           busy={locked}
+          readOnly={readOnly}
           onChange={(key, value) => changeDraft(key, value)}
         />
         {!readOnly && (
           <Alert variant="secondary" role="status">
             <AlertTitle>주문이 시작되면 고칠 수 없어요</AlertTitle>
-            <AlertDescription>{roundEditLockNotice(draft.orderOpenAt)}</AlertDescription>
+            <AlertDescription className="break-keep">
+              {roundEditLockNotice(draft.orderOpenAt)}
+            </AlertDescription>
           </Alert>
         )}
         <ProductsSection
@@ -519,6 +521,7 @@ export function RoundForm({
           availableProducts={availableProducts}
           productPrices={productPrices}
           busy={locked}
+          readOnly={readOnly}
           onAdd={addProduct}
           onRemove={(key) =>
             changeDraft(
@@ -551,7 +554,14 @@ export function RoundForm({
           </Alert>
         )}
         {!readOnly && (
-          <LoadingButton measured type="submit" size="md" loading={submitting} disabled={busy}>
+          <LoadingButton
+            measured
+            type="submit"
+            size="md"
+            className="h-11"
+            loading={submitting}
+            disabled={busy}
+          >
             <Save className="size-[18px]" data-icon="inline-start" />
             회차 저장
           </LoadingButton>

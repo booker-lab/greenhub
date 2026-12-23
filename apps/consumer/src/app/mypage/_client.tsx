@@ -1,7 +1,7 @@
 'use client';
 
 import type { Order, OrderStatus } from '@greenhub/shared';
-import { Button, ButtonLink } from '@greenhub/ui/components/button';
+import { Alert, AlertDescription } from '@greenhub/ui/components/alert';
 import { StatusDot, type StatusDotTone } from '@greenhub/ui/components/status-dot';
 import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
@@ -9,9 +9,11 @@ import { useRouter } from 'next/navigation';
 import { signOut, useSession } from 'next-auth/react';
 import { useEffect } from 'react';
 import A2HSButton from '@/components/A2HSButton';
+import { Button, ButtonLink } from '@/components/Button';
 import ResilientImage, { PRODUCT_IMAGE_FALLBACK } from '@/components/ResilientImage';
 import { useOrders } from '@/hooks/useOrders';
 import { isFeatureOn } from '@/lib/features';
+import { orderCardHeadline, orderCardOrderedLabel } from '@/lib/order-card-line';
 import { orderListPendingPaymentNotice } from '@/lib/order-pending-payment';
 import { ORDER_STATUS_LABELS as STATUS_LABELS } from '@/lib/order-status';
 import { PUBLIC_BUSINESS_INFO } from '@/lib/publicBusinessInfo';
@@ -24,6 +26,7 @@ const STATUS_TONES: Partial<Record<OrderStatus, StatusDotTone>> = {
   DELIVERED: 'done',
   CANCELLED: 'done',
   REVIEWED: 'done',
+  CLOSED_UNDELIVERED: 'done',
 };
 
 // ① 외형 유지(UI 교체 P5): Mantine Container size sm(720px·좌우 md 16)·Stack·Group(gap md 16 기본, wrap)·
@@ -39,12 +42,6 @@ const sectionTitleStyle = {
   fontSize: 'var(--font-size-lg)',
   fontWeight: 'var(--fw-extrabold)',
 } as const;
-
-function formatDate(iso: string) {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return `${d.getMonth() + 1}월 ${d.getDate()}일`;
-}
 
 interface OrderListSummary {
   representativeName: string;
@@ -124,6 +121,9 @@ function OrderCard({ order, onClick }: { order: Order; onClick: () => void }) {
   const summary = readOrderListSummary(order);
   // 결제 확인 중 주문은 결제를 끝내지 않은 시도일 수 있어 실제 접수된 주문과 구분되게 설명 한 줄을 붙인다.
   const pendingNotice = orderListPendingPaymentNotice(order.status);
+  // 굵은 첫 줄은 "언제 오는지"(도착일), 오른쪽 위는 "n월 n일 주문"이다(design-standard §5, lib/order-card-line.ts).
+  const headline = orderCardHeadline(order);
+  const orderedLabel = orderCardOrderedLabel(order.createdAt);
 
   return (
     <button
@@ -143,12 +143,14 @@ function OrderCard({ order, onClick }: { order: Order; onClick: () => void }) {
         <StatusDot tone={tone} size={13} className="font-bold">
           {label}
         </StatusDot>
-        <p
-          className={TEXT}
-          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-        >
-          {formatDate(order.createdAt)}
-        </p>
+        {orderedLabel && (
+          <p
+            className={TEXT}
+            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
+          >
+            {orderedLabel}
+          </p>
+        )}
       </div>
       <div className="flex flex-row flex-nowrap items-start justify-start gap-3">
         <div
@@ -172,21 +174,18 @@ function OrderCard({ order, onClick }: { order: Order; onClick: () => void }) {
           />
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <p
-            className={`${TEXT} mb-1`}
-            style={{
-              fontSize: 'var(--font-size-sm)',
-              fontWeight: 'var(--fw-bold)',
-              color: 'var(--color-text)',
-            }}
-          >
-            {order.saleType === 'group' ? '[공동구매] ' : ''}
-            {order.deliveryMethod === 'hub'
-              ? '거점 픽업'
-              : order.deliveryMethod === 'parcel'
-                ? '택배'
-                : '직배송'}
-          </p>
+          {headline && (
+            <p
+              className={`${TEXT} mb-1`}
+              style={{
+                fontSize: 'var(--font-size-sm)',
+                fontWeight: 'var(--fw-bold)',
+                color: 'var(--color-text)',
+              }}
+            >
+              {headline}
+            </p>
+          )}
           {summary && (
             <p
               className={`${TEXT} mb-1`}
@@ -263,10 +262,7 @@ export default function MyPageClient() {
     color: 'var(--color-text-secondary)',
     fontSize: 'var(--font-size-sm)',
   } as const;
-  const dangerTextStyle = {
-    color: 'var(--color-danger)',
-    fontSize: 'var(--font-size-sm)',
-  } as const;
+  const smallTextStyle = { fontSize: 'var(--font-size-sm)' } as const;
 
   return (
     <div className="mx-auto max-w-[720px] px-4 pt-5 pb-20">
@@ -315,10 +311,15 @@ export default function MyPageClient() {
           </p>
         )}
         {!loading && error && orders.length === 0 && (
+          // 알림·배송지 화면의 오류 안내와 같은 빨강 연한 면 상자와 말투다(2026-12-02).
           <div className="flex flex-col items-stretch justify-start gap-2.5 py-2.5">
-            <p className={TEXT} style={dangerTextStyle}>
-              주문 내역을 불러올 수 없습니다.
-            </p>
+            <Alert role="alert" variant="destructive">
+              <AlertDescription>
+                <p className={TEXT} style={smallTextStyle}>
+                  주문 내역을 불러오지 못했어요.
+                </p>
+              </AlertDescription>
+            </Alert>
             <Button
               type="button"
               {...DEFAULT_BUTTON_XS}
@@ -346,19 +347,23 @@ export default function MyPageClient() {
               </p>
             )}
             {error && (
-              <div className="flex flex-row flex-wrap items-center justify-between gap-4">
-                <p className={TEXT} style={dangerTextStyle}>
-                  최신 주문 내역을 불러오지 못했습니다.
-                </p>
-                <Button
-                  type="button"
-                  {...DEFAULT_BUTTON_XS}
-                  onClick={refetch}
-                  data-testid="orders-retry"
-                >
-                  다시 시도
-                </Button>
-              </div>
+              <Alert role="alert" variant="destructive">
+                <AlertDescription>
+                  <div className="flex flex-row flex-wrap items-center justify-between gap-3">
+                    <p className={TEXT} style={smallTextStyle}>
+                      최신 주문 내역을 불러오지 못했어요.
+                    </p>
+                    <Button
+                      type="button"
+                      {...DEFAULT_BUTTON_XS}
+                      onClick={refetch}
+                      data-testid="orders-retry"
+                    >
+                      다시 시도
+                    </Button>
+                  </div>
+                </AlertDescription>
+              </Alert>
             )}
             {orders.map((order) => (
               <OrderCard
@@ -404,7 +409,7 @@ export default function MyPageClient() {
               className={TEXT}
               style={{
                 fontSize: 'var(--font-size-sm)',
-                fontWeight: 'var(--fw-medium)',
+                fontWeight: 'var(--fw-regular)',
                 color: 'var(--color-text)',
               }}
             >
@@ -431,7 +436,7 @@ export default function MyPageClient() {
               className={TEXT}
               style={{
                 fontSize: 'var(--font-size-sm)',
-                fontWeight: 'var(--fw-medium)',
+                fontWeight: 'var(--fw-regular)',
                 color: 'var(--color-text)',
               }}
             >
@@ -478,7 +483,7 @@ function MenuLink({ label, onClick }: { label: string; onClick: () => void }) {
         style={{
           color: 'var(--color-text)',
           fontSize: 'var(--font-size-sm)',
-          fontWeight: 'var(--fw-medium)',
+          fontWeight: 'var(--fw-regular)',
         }}
       >
         {label}
@@ -490,6 +495,11 @@ function MenuLink({ label, onClick }: { label: string; onClick: () => void }) {
 
 // 고객센터 전화 연결. 번호·상담 시간은 footer와 같은 공개 사업자 정보(PUBLIC_BUSINESS_INFO)를 쓴다.
 function SupportCallLink() {
+  // 상담 시간 "09:00~18:00 (점심시간 12:00~13:00)"을 첫 괄호 앞뒤로 나눈다. 괄호가 없으면 한 덩어리로 쓴다.
+  const supportHours = PUBLIC_BUSINESS_INFO.supportHours;
+  const noteStart = supportHours.indexOf(' (');
+  const supportHoursMain = noteStart > 0 ? supportHours.slice(0, noteStart) : supportHours;
+  const supportHoursNote = noteStart > 0 ? supportHours.slice(noteStart + 1) : '';
   return (
     <a
       href={PUBLIC_BUSINESS_INFO.phoneHref}
@@ -513,7 +523,7 @@ function SupportCallLink() {
           style={{
             color: 'var(--color-text)',
             fontSize: 'var(--font-size-sm)',
-            fontWeight: 'var(--fw-medium)',
+            fontWeight: 'var(--fw-regular)',
           }}
         >
           고객센터 전화 {PUBLIC_BUSINESS_INFO.phone}
@@ -522,7 +532,14 @@ function SupportCallLink() {
           className={TEXT}
           style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)' }}
         >
-          상담 시간 {PUBLIC_BUSINESS_INFO.supportHours}
+          {/* 괄호 묶음("(점심시간 …)")은 통째로 다음 줄로 넘긴다. 읽히는 글자는 그대로다. */}
+          상담 시간 {supportHoursMain}
+          {supportHoursNote && (
+            <>
+              {' '}
+              <span className="whitespace-nowrap">{supportHoursNote}</span>
+            </>
+          )}
         </p>
       </div>
       <ChevronRight size={18} color="var(--color-text-disabled)" aria-hidden />

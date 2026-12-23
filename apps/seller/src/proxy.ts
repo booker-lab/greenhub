@@ -6,9 +6,10 @@ import { buildContentSecurityPolicy, createCspNonce } from '@/lib/content-securi
 import { encodeInitialSession, INITIAL_SESSION_HEADER } from '@/lib/initial-session';
 import { safeCallbackPath } from '@/lib/login-callback';
 
-// 요청마다 nonce를 만들어 요청 헤더로 넘긴다. Next는 요청의 CSP 헤더에서 nonce를 읽어
-// 자기 스크립트에 붙이고, 루트 layout은 x-nonce를 읽어 인라인 스크립트에 붙인다.
-// 응답에는 같은 정책을 Report-Only로만 보낸다(차단하지 않고 /api/csp-report로 보고만 받는다).
+// 요청마다 nonce를 만들어 요청 헤더로 넘긴다. Next는 요청의 CSP 헤더에서 nonce를 읽어 자기 스크립트에 붙인다.
+// 응답에는 같은 정책을 강제(Content-Security-Policy)로 보낸다. 위반은 막고 /api/csp-report로도 보고된다.
+// Vercel은 응답 헤더를 렌더링 함수의 요청 헤더에도 덮어쓰므로, 문서 응답의 CSP는 반드시 이 nonce 정책이어야 한다
+// (next.config는 문서에 CSP를 걸지 않는다, 2026-12-05 BACKLOG CSP-ENFORCE).
 // 판매자 세션을 확인한 보호 경로는 그 세션을 요청 헤더로 넘겨 루트 layout이 SessionProvider의
 // 첫 값으로 쓰게 한다(화면이 /api/auth/session을 한 번 더 기다리지 않는다). 브라우저가 보낸 같은
 // 이름의 헤더는 언제나 지운다.
@@ -18,6 +19,7 @@ function continueWithCsp(request: NextRequest, session?: Session): NextResponse 
     nonce,
     nodeEnv: process.env.NODE_ENV,
     apiUrl: process.env.NEXT_PUBLIC_API_URL,
+    firebaseAuthDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
   });
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-nonce', nonce);
@@ -25,14 +27,16 @@ function continueWithCsp(request: NextRequest, session?: Session): NextResponse 
   requestHeaders.delete(INITIAL_SESSION_HEADER);
   if (session) requestHeaders.set(INITIAL_SESSION_HEADER, encodeInitialSession(session));
   const response = NextResponse.next({ request: { headers: requestHeaders } });
-  response.headers.set('Content-Security-Policy-Report-Only', policy);
+  response.headers.set('Content-Security-Policy', policy);
   return response;
 }
 
 // 로그인 검사 대상은 이전 matcher와 같은 식으로 고른다(config.matcher의 첫 항목과 같다).
 // 판매자 초대 링크(/invite/[token])는 로그인 전에 여는 화면이라 검사하지 않는다.
+// 서비스워커 파일(sw.js·workbox-*.js·사용자 정의 worker-*.js)도 로그아웃 상태에서 새 서비스워커를
+// 설치할 때 받아야 하므로 검사하지 않는다.
 const AUTH_GATED_PATH =
-  /^\/(?!login|invite\/|api|_next\/static|_next\/image|favicon.ico|manifest.json|icons|sw.js|workbox-.*\.js)/;
+  /^\/(?!login|invite\/|api|_next\/static|_next\/image|favicon.ico|manifest.json|icons|sw.js|workbox-.*\.js|worker-.*\.js)/;
 
 // auth() 래퍼로 감싸야 proxy에서 토큰이 갱신될 때 새 세션 쿠키가 응답에 실린다.
 // 인자 없이 `await auth()`를 부르면 갱신된 쿠키가 버려져 다음 요청이 이미 회전된
@@ -76,17 +80,19 @@ const authGate = auth((request) => {
 
 type AuthGateContext = Parameters<typeof authGate>[1];
 
-export function proxy(request: NextRequest, event: NextFetchEvent) {
+// auth.ts가 NextAuth 설정을 요청마다 만드는 함수로 넘기므로(로그아웃 시각 표시, withSignedOutMarker)
+// auth(콜백) 래퍼는 함수가 아니라 함수를 담은 Promise를 돌려준다(next-auth 지연 설정). 부를 때 기다린다.
+export async function proxy(request: NextRequest, event: NextFetchEvent) {
   // 로그인 화면처럼 검사 대상이 아닌 경로에서는 세션을 읽거나 갱신하지 않는다.
   if (!AUTH_GATED_PATH.test(request.nextUrl.pathname)) return continueWithCsp(request);
   // auth()는 두 번째 인자를 위 콜백에 그대로 넘길 뿐 쓰지 않는다.
-  return authGate(request, event as unknown as AuthGateContext);
+  return (await authGate)(request, event as unknown as AuthGateContext);
 }
 
 export const config = {
   matcher: [
     // 로그인 검사 경로(이전 matcher 그대로). 프리페치 요청도 이전처럼 검사한다.
-    '/((?!login|invite/|api|_next/static|_next/image|favicon.ico|manifest.json|icons|sw.js|workbox-.*\\.js).*)',
+    '/((?!login|invite/|api|_next/static|_next/image|favicon.ico|manifest.json|icons|sw.js|workbox-.*\\.js|worker-.*\\.js).*)',
     // 그 밖의 페이지 문서(/login 등)에는 CSP nonce만 붙인다. API, Next 내부 경로, 확장자가
     // 있는 정적 파일과 프리페치 요청은 제외한다.
     {

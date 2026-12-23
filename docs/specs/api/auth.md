@@ -44,7 +44,9 @@ driver   → targetRole: driver
 
 NextAuth callback은 Kakao에서 받은 access token을 `POST /auth/kakao-login`으로 넘기고, NestJS API가 Kakao 사용자 정보 API를 통해 실제 계정을 검증한다. 클라이언트가 임의로 전달한 Kakao ID·email·name을 신뢰하지 않는다.
 
-`KAKAO_APP_ID`가 설정돼 있으면 API는 `/v1/user/access_token_info`의 `app_id`가 이 값과 같은지, 토큰 정보의 사용자 id가 사용자 정보와 같은지 확인하고, 다르거나 `app_id`가 없거나 조회가 실패하면 401로 거부한다. `KAKAO_APP_ID`가 없으면 `app_id` 비교 없이 로그인하며, 운영 runtime에서는 경고 로그만 한 번 남긴다(`apps/api/src/auth/kakao.client.ts`, `kakao.client.spec.ts` `토큰 발급 앱·사용자 확인`). Kakao API 호출에는 시간 상한이 있고, 넘기면 인증 실패로 끝난다.
+`KAKAO_APP_ID`는 운영 필수다(2026-12-02 사용자 결정, 야간 감사 AUTH-1). 운영 runtime은 값이 없으면 기동을 거부하고(`apps/api/src/config/runtime-config.ts` `PRODUCTION_REQUIRED_KEYS`), 그 검사를 우회해도 `KakaoClient`가 운영에서 값이 없으면 로그인을 401로 거부한다. API는 `/v1/user/access_token_info`의 `app_id`가 이 값과 같은지, 토큰 정보의 사용자 id가 사용자 정보와 같은지 확인하고, 다르거나 `app_id`가 없거나 조회가 실패하면 401로 거부한다. 운영 밖(로컬·스테이징)에서 값이 없으면 `app_id` 비교를 건너뛴다(`apps/api/src/auth/kakao.client.ts`). 값이 없으면 다른 카카오 앱에서 발급된 토큰으로 `kakaoId`가 같은 기존 계정에 로그인될 수 있어서다. 운영 설정 점검 workflow(`prod-config-check`)의 `kakao_app_id_set`이 Railway 운영 값을 확인한다. Kakao API 호출에는 시간 상한이 있고, 넘기면 인증 실패로 끝난다(`kakao.client.spec.ts` `토큰 발급 앱·사용자 확인`).
+
+소비자 앱은 카카오 로그인 실패를 모두 로그인 화면으로 돌려보낸다(`apps/consumer/src/auth.ts` `pages.error: '/login'`, 2026-11-26). 로그인 거부(`signIn` 콜백 false → `AccessDenied`: 액세스 토큰 없음·`POST /auth/kakao-login` 실패·소비자/관리자 아닌 역할)와 그 밖의 오류(`Configuration`)가 Auth.js 기본 영어 화면(`/api/auth/error`) 대신 `/login?error=<종류>`로 오고, 화면은 종류 이름을 보이지 않고 "카카오 로그인을 마치지 못했어요 … 고객센터" 안내를 띄운다(`lib/session-login.ts` `loginErrorMessage`). 판매자·기사 앱의 오류 화면 설정은 각 앱이 따로 정한다.
 
 `packages/shared`의 `AuthProvider`에는 과거 호환을 위해 `'naver' | 'email'`이 남아 있지만, **현재 세 앱의 NextAuth 운영 provider 목록에는 Naver가 없다.** Naver 로그인을 현재 지원 기능으로 문서화하지 않는다.
 
@@ -330,7 +332,7 @@ POST /auth/kakao-login
 POST /auth/refresh
 ```
 
-`register`, `login`, `kakao-login`, `refresh`에는 인증 brute-force 방어용 별도 throttle이 적용된다. `register`·`login`은 1분 10회다. `login`은 클라이언트 IP+정규화한 이메일 단위로 세고, 이메일과 무관한 클라이언트 IP 단위 1분 60회 상한을 함께 둔다. `kakao-login`·`refresh`는 세 앱의 Auth.js 서버(Vercel)가 대신 호출해 여러 손님이 같은 서버 IP를 나눠 쓰고, 유효한 카카오·리프레시 토큰이 있어야만 성공하므로 1분 120회다(`apps/api/src/auth/auth.controller.ts`). `refresh`는 서명 검증된 refresh token의 사용자 단위로 세고(검증 실패 시 IP 단위), 그 밖의 인증 요청은 서명 검증된 access token의 사용자 단위, 없으면 클라이언트 IP 단위로 센다. 집계 기준은 `ClientThrottlerGuard`가 정하고, 클라이언트 IP는 `trust proxy` 홉 수(`TRUST_PROXY_HOPS`, 미설정 시 Railway 런타임 2·그 밖 0, 단 Railway 밖 배포 환경(`GREENHUB_ENVIRONMENT_NAME` 있음)은 미설정이면 기동을 거부한다, `apps/api/src/config/runtime-config.ts` `resolveTrustProxyHops`, #605)로 해석한 Express `req.ip`다. 이 한도와 집계 기준은 `apps/api/src/common/guards/client-throttler.guard.spec.ts`가 검증한다.
+`register`, `login`, `kakao-login`, `refresh`에는 인증 brute-force 방어용 별도 throttle이 적용된다. `register`·`login`은 1분 10회다. `login`은 클라이언트 IP+정규화한 이메일 단위로 세고, 이메일과 무관한 클라이언트 IP 단위 1분 60회 상한을 함께 둔다. `kakao-login`·`refresh`는 세 앱의 Auth.js 서버(Vercel)가 대신 호출해 여러 손님이 같은 서버 IP를 나눠 쓰고, 유효한 카카오·리프레시 토큰이 있어야만 성공하므로 1분 120회다(`apps/api/src/auth/auth.controller.ts`). `refresh`는 서명 검증된 refresh token의 사용자 단위로 세고(검증 실패 시 IP 단위), 그 밖의 인증 요청은 서명 검증된 access token의 사용자 단위, 없으면 클라이언트 IP 단위로 센다. 집계 기준은 `ClientThrottlerGuard`가 정하고, 클라이언트 IP는 `trust proxy` 홉 수(`TRUST_PROXY_HOPS`, 미설정 시 Railway 런타임 2·그 밖 0, 단 Railway 밖 배포 환경(`GREENHUB_ENVIRONMENT_NAME` 있음)은 미설정이면 기동을 거부한다, `apps/api/src/config/runtime-config.ts` `resolveTrustProxyHops`, #605)로 해석한 Express `req.ip`다. IPv6 주소는 `@nestjs/throttler` 기본 규칙과 같이 /64 단위로 묶어 센다(같은 /64 안에서 출발 주소를 바꿔도 한 버킷). 이 한도와 집계 기준은 `apps/api/src/common/guards/client-throttler.guard.spec.ts`가 검증한다.
 
 주의:
 
@@ -340,6 +342,7 @@ POST /auth/refresh
 - 일반 사용자에게 credentials 인증을 제품 기능으로 노출하려면 별도 제품·보안 결정이 필요하다.
 - 운영 런타임(`isProductionRuntime`: 배포 환경 이름(`GREENHUB_ENVIRONMENT_NAME`, 없으면 `RAILWAY_ENVIRONMENT_NAME`, 둘이 다르면 기동 거부) → `VERCEL_ENV` → `NODE_ENV` 순으로 `production` 판정)은 이메일 `register`를 받지 않고, 이메일 `login`은 결제사 연동 심사용 계정만 받는다(2026-10-27 결정. 2026-10-18의 전면 차단을 좁혔고, 판매자 초대 가입만 받던 2026-10-10 결정을 대체한 점은 그대로다. 운영 화면은 카카오 로그인만 사용). `login`은 계정 조회와 bcrypt 비교를 모든 요청에 똑같이 거친 뒤, 사용자 문서의 `emailLoginAllowedUntil`(Firestore Timestamp)이 현재 시각보다 뒤인 계정만 기존 경로(비밀번호 불일치 401·정지 401·토큰 발급)로 진행하고, 그 밖의 계정(표식 없음·만료·계정 없음)은 비밀번호가 맞아도 403(`이메일 로그인은 지원하지 않습니다.`)이다(`apps/api/src/auth/email-login-admission.ts`). 403 경로는 감사 기록·토큰 발급이 없고 응답 내용·시간으로 계정 유무가 드러나지 않는다. 이 표식은 운영 유지보수 스크립트 `scripts/ops/create-email-review-account.mjs`(workflow `ops-create-email-review-account.yml`, owner 수동 실행, 로컬 bcrypt 해시 입력, 기본 30일·최대 90일)만 심고, 공개 API·앱 화면에는 바꾸는 경로가 없다. 회수는 만료 또는 `ops-lock-account.yml` 잠금(정지된 계정은 표식이 있어도 401)이다. `register`는 역할·초대 토큰과 관계없이 사용자·초대 문서를 읽기 전에 403(`이메일 회원가입은 지원하지 않습니다.`)이고 초대 소모가 없다. 운영에서 새 판매자는 관리자가 보낸 초대 링크로 카카오 로그인해 가입한다(2026-10-21 결정, 아래 카카오 판매자 초대 가입). local·test·Preview·스테이징 런타임의 로그인·가입은 그대로다(E2E와 로컬 시드가 쓴다). 직접 근거: `apps/api/src/auth/auth.service.spec.ts` `이메일 로그인 운영 제한`·`이메일 가입 운영 제한·중복 방지`, `apps/api/src/auth/auth.production-email.spec.ts`, `apps/api/src/auth/email-login-admission.spec.ts`, `scripts/ops/create-email-review-account.spec.mjs`.
 - 운영이 아닌 런타임의 `login`은 계정 없음·비밀번호 불일치·비밀번호 없는(카카오 전용) 계정을 모두 같은 bcrypt 비교 비용을 거쳐 같은 401 메시지로 거부한다.
+- 이메일 `login`·`register`의 bcrypt 계산은 API 인스턴스마다 동시에 2개까지만 돌고(`PASSWORD_HASH_MAX_CONCURRENCY`), 나머지는 32개까지 줄을 서서 차례로 처리된다(`PASSWORD_HASH_MAX_QUEUE`). 줄이 가득 차면 `login`은 계정을 읽기 전에 429(`요청이 많습니다. 잠시 후 다시 시도해 주세요.`)로 끝난다. 계정 유무와 무관한 응답이라 가입 여부가 드러나지 않는다. bcrypt(cost 12)가 libuv 스레드풀(기본 4개)을 다 차지하면 주문·결제를 포함한 API 전체가 느려지기 때문이다(2026-12-05, 야간 감사 PERF-4). IP별 요청 상한(10회/분)은 그대로다. 직접 근거: `apps/api/src/auth/password-hash-gate.spec.ts`, `apps/api/src/auth/auth.service.spec.ts` `login 응답 균일화`.
 - 카카오 첫 로그인의 사용자 생성은 `kakaoIdentities/{kakaoId}`(`userId`)를 사용자 문서와 한 트랜잭션에서 함께 써서, 같은 카카오 계정의 동시 요청이 사용자 문서를 하나만 만들게 한다(`apps/api/src/auth/auth.kakao-signup-occ.spec.ts`). 이 연결 문서가 없는 기존 사용자는 지금처럼 `users.kakaoId` 조회로 찾는다.
 - 운영이 아닌 런타임에서 판매자 가입의 초대 판정(`apps/api/src/auth/auth.service.ts` `assertInviteRedeemable`, #512): `inviteToken`이 없으면 403, 영숫자 1~64자가 아니면 404, 문서가 없으면 403이다. 그다음 취소(409 `already_revoked`) → 만료(410) → 사용(409) → 받는 사람(초대의 `recipientEmail`과 정규화한 가입 이메일이 다르면 409 `recipient_mismatch`. #518부터 새 초대는 받는 사람 이메일이 필수이고, 그 전에 발급된 `recipientEmail` 없는 초대만 이 확인을 건너뛴다) 순으로 확인한다. 같은 판정을 가입 트랜잭션 안에서 다시 해 만료·취소·동시 가입을 막고, 통과할 때만 `usedAt`·`usedBy`를 기록한다(받는 사람 불일치는 토큰을 소모하지 않는다). 초대 유효 기간은 72시간이다.
 - 카카오 판매자 초대 가입(2026-10-21 결정, 모든 런타임): `POST /auth/kakao-login`의 `inviteToken`(선택, 영숫자 1~64자가 아니면 400)은 `targetRole: seller`일 때만 쓰고 다른 앱 요청에서는 무시한다. 판매자 첫 로그인(카카오 id로 찾은 사용자 없음)은 `inviteToken`이 없으면 지금처럼 403이고, 있으면 위 이메일 가입과 같은 사전 검사(형식 404·문서 없음 403·취소 409 `already_revoked`·만료 410·사용 409·받는 사람 409 `recipient_mismatch`)를 거친 뒤 `kakaoIdentities` 사용자 생성 트랜잭션 안에서 초대를 다시 판정하고 통과할 때만 `role: seller` 사용자와 초대의 `usedAt`·`usedBy`를 함께 기록한다(사전 검사와 트랜잭션 재판정은 이메일 가입과 같은 헬퍼). 받는 사람 대조는 카카오가 유효(`is_email_valid`)·인증(`is_email_verified`)으로 확인한 이메일이 있을 때만 하고, 이메일이 없거나 인증되지 않았으면 건너뛴다(관리자가 직접 전달하는 1회용·72시간 링크라서). 같은 카카오 계정이 이미 판매자·관리자가 아닌 역할(손님 등)로 가입돼 있으면 판매자로 바꾸지 않고 409 `kakao_account_in_use`(다른 카카오 계정으로 가입 안내)로 거부한다. 기존 사용자를 그대로 돌려주는 경우(이미 판매자·관리자, 동시 콜백으로 먼저 만든 사용자)에는 초대를 소모하지 않는다. 직접 근거: `apps/api/src/admin/admin-invite-revoke.spec.ts` `카카오 초대 가입`, `apps/api/src/auth/auth.service.spec.ts`. 판매자 앱은 `/invite/[token]` 화면에서 토큰 형식을 확인해 httpOnly·Secure·SameSite=Lax·10분 쿠키에 담고 카카오 로그인을 시작하며, `signIn` 콜백이 쿠키를 읽어 이 요청에 싣고 바로 지운다. 실패 사유는 `/login/error?error=…` 한국어 안내로 보인다(`apps/seller/src/lib/seller-invite.ts`).
@@ -363,6 +366,8 @@ DELETE /auth/me
 ```
 
 모두 `JwtAuthGuard`가 적용된다. `firebase-token`은 JWT 인증이 필요하고, 서명 검증된 access token의 사용자(`sub`) 단위로 1분 60회 throttle이 걸린다(`FIREBASE_TOKEN_THROTTLE`, `apps/api/src/auth/auth.controller.ts`, #488). 또 Firebase 클라이언트를 쓰는 `seller`·`driver`·`admin`만 받는다(`consumer`는 403).
+
+`GET /auth/session`(세 앱 Auth.js 서버의 세션 재검증)도 서명 검증된 access token의 사용자(`sub`) 단위로 1분 120회 throttle이 걸린다(`SESSION_AUTHORITY_THROTTLE`). 세 앱은 429를 일시 장애로 보고 세션을 유지한 채 다음 호출에서 다시 확인하므로, 한도에 닿아도 로그아웃되지 않는다. 직접 근거: `apps/api/src/common/guards/client-throttler.guard.spec.ts`의 `/auth/session` 시험.
 
 ### 소비자 회원 탈퇴 (`DELETE /auth/me`)
 
@@ -430,6 +435,14 @@ interface SavedAddress {
 
 따라서 custom token 발급 시점의 claims는 JWT payload가 아니라 authoritative user 상태를 따른다. 이미 발급된 Firebase ID token은 만료(최대 1시간)까지 남으며, logout·refresh 재사용 감지 때 Firebase refresh token이 폐기된다(§6).
 
+다만 Firestore·Storage Rules는 `users/{uid}.sessionsRevokedAt`(§6, 모든 세션을 끊는 로그아웃·재사용 감지·관리자 정지가 기록)보다 먼저 로그인한 ID token을 만료 전이어도 거부한다(`firestore.rules`·`storage.rules`의 `sessionNotRevoked`, 2026-12-06 RULES-5).
+- 비교 대상은 토큰의 `auth_time`(초)이다. ID token을 갱신해도 로그인 시각은 그대로라, 폐기 전에 로그인한 세션은 갱신 토큰으로도 통과하지 못한다.
+- 같은 초에 새로 로그인한 토큰은 통과한다(`auth_time * 1000 >= sessionsRevokedAt`, API `JwtStrategy`의 `iat` 비교와 같은 기준).
+- 형식을 알 수 없는 기록이나 `auth_time` 없는 토큰은 거부한다.
+- 세 앱은 로그인·access token 교체마다 새 custom token으로 다시 로그인하므로, 폐기 뒤 다시 로그인한 사용자는 새 `auth_time`을 받는다.
+- 한 기기만 끊는 `sid` 로그아웃은 `sessionsRevokedAt`을 쓰지 않으므로, 그 기기의 Firebase ID token은 여전히 만료(최대 1시간)까지 남는다.
+- 직접 증거: `tests/firestore/firestore-rules.test.mjs`·`tests/storage/storage-rules.test.mjs`의 RULES-5 테스트.
+
 특히 Firestore Rules가 `role`/`storeId` claims를 데이터 접근의 근거로 사용하므로 auth claim lifecycle과 Rules authorization을 별개의 문제로 분리하지 않는다.
 
 이 endpoint의 존재 때문에 Firebase Rules를 공개 read/write로 완화하지 않는다. Firebase 접근 계약은 현재 Rules와 해당 frontend 사용처를 함께 확인한다.
@@ -491,6 +504,12 @@ interface SavedAddress {
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-06 | Firestore·Storage Rules가 `users.sessionsRevokedAt` 이전에 로그인한 Firebase ID token(`auth_time`)을 거부한다(RULES-5). 모든 세션을 끊는 로그아웃·재사용 감지·관리자 정지 뒤 남은 ID token의 직접 접근이 최대 1시간에서 즉시(다음 요청)로 줄어든다 |
+| 2026-12-05 | 이메일 `login`·`register`의 bcrypt 계산을 인스턴스당 동시 2개·대기 32개로 묶고, 대기 줄이 차면 `login`은 계정 조회 전에 429로 끝낸다. 공개 로그인을 여러 IP에서 동시에 두드리면 bcrypt가 libuv 스레드풀을 다 차지해 API 전체가 느려질 수 있었다(야간 감사 PERF-4) |
+| 2026-12-02 | `KAKAO_APP_ID`를 운영 필수로 바꾼다(운영 runtime 기동 거부 + 운영 `KakaoClient` 로그인 거부, `prod-config-check` `kakao_app_id_set`). 이전에는 운영에서도 값이 없으면 경고만 남기고 `app_id` 비교 없이 로그인했다(2026-12-02 사용자 결정, 야간 감사 AUTH-1) |
+| 2026-11-28 | 요청 한도의 클라이언트 IP 키를 IPv6 /64 단위로 묶는다. `ClientThrottlerGuard`가 getTracker를 덮어써 `@nestjs/throttler` 6.8의 기본 /64 묶음을 거치지 않아, IPv6 /64 하나로 요청마다 주소를 바꾸면 매번 새 버킷을 받을 수 있었다(야간 보안 감사 AUTHZ-2) |
+| 2026-11-28 | `GET /auth/session`에 사용자(`sub`)별 1분 120회 throttle을 건다. 이전에는 `@SkipThrottle()`로 한도가 없어, 계정 하나의 access token으로 사용자 문서 읽기를 끝없이 반복시킬 수 있었다(야간 보안 감사 AUTH-2) |
+| 2026-11-26 | 소비자 앱 로그인 오류를 `/login?error=`로 모으고 한국어 실패 안내를 띄운다(`pages.error: '/login'`, `loginErrorMessage`). 이전에는 로그인 거부·설정 오류가 Auth.js 기본 영어 화면으로 갔다(소비자 화면 검수) |
 | 2026-10-27 | 결제사(카카오페이) 연동 심사용 이메일 로그인: 운영 API `login`은 `emailLoginAllowedUntil`이 남은 계정만 통과(그 밖은 조회·bcrypt 비교 뒤 같은 403), 소비자 앱 Credentials provider를 모든 런타임에 등록하되 E2E 헤더 게이트는 테스트 게이트 런타임에서만, 로그인 폼은 `?method=email`에서 노출, 계정은 `ops-create-email-review-account.yml`로 생성 |
 | 2026-10-24 | 강제 재검증 결과가 `null`이고 세션 조회도 비어 있으면 세 앱이 `signOut`해 현재 탭도 로그인 화면으로 바꾼다(`recheckSessionAfterRejection`). `auth-session-lifecycle.spec.ts`에 현재 탭 `/login` 전환 확인 추가 |
 | 2026-10-24 | 화면의 API 요청이 401/403으로 거절되면 세 앱 `Providers`가 `update({})`로 세션을 재사용 없이 다시 검증해 그 자리에서 끊는다(`watchApiAuthorityRejections`). `auth-session-lifecycle.spec.ts` 정지·철회 시험을 "폐기 뒤 화면 API 거절 → 즉시 세션 종료" 확인으로 변경 |

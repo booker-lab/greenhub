@@ -39,9 +39,11 @@ type OrderStatus =
   | 'DELIVERED'
   | 'CANCELLED'
   | 'REVIEWED'
+  | 'CLOSED_UNDELIVERED'
 ```
 
 `DELIVERY_HELD`는 회차 직배송 배송 실패·재배송 흐름의 현재 상태다.
+`CLOSED_UNDELIVERED`는 고객 사유 종결(환불 없음, §8E)이다. 끝난 주문이며 나가는 전이가 없고, 역할별 FSM(일반 `PATCH :orderId/status`)으로는 갈 수 없다. `CANCELLED`(환불)와 다르다.
 
 ## 3. 역할별 FSM
 
@@ -98,6 +100,8 @@ FSM 표만 근거로 Firestore 주문 상태를 직접 수정하지 않는다.
     | 'ACCESS_UNAVAILABLE'
     | 'ADDRESS_ISSUE'
     | 'CUSTOMER_UNREACHABLE'
+    | 'RECEIPT_REFUSED'
+    | 'PRODUCT_DAMAGED'
     | 'OTHER'
   reasonMessage: string
   customerResponsible: boolean
@@ -112,6 +116,9 @@ FSM 표만 근거로 Firestore 주문 상태를 직접 수정하지 않는다.
 
 - `WEATHER`는 고객 책임 유료 재배송으로 취급하지 않는다.
 - `WEATHER` 외 보류는 고객 책임이면 0원보다 큰 재배송비가 있어야 하고, 고객 책임이 아니면 재배송비를 둘 수 없다. 어긋나면 API가 `400`으로 거절한다(`delivery-hold-policy.ts`).
+- `RECEIPT_REFUSED`(수령 거부)는 고객 책임으로만 받는다. 고객 책임이 아니거나 재배송비가 없으면 `400`이다.
+- `PRODUCT_DAMAGED`(상품 파손)는 `customerResponsible === false`, 재배송비 없음만 받고 새 배송 시각은 요구하지 않는다. 배송 중(`DELIVERING`)인 기사 요청만 받고 판매자·관리자·`PREPARING` 보류는 `400`이다(`assertDeliveryHoldOrigin`).
+- 재배송하지 않는 보류(`@greenhub/shared` `NON_REDELIVERABLE_HOLD_REASONS`, 현재 `PRODUCT_DAMAGED`)에서는 `→ CANCELLED` 외 전이를 모든 역할에서 거절한다(판매자·관리자 `403`, 기사 `DRIVER_ORDER_STATE_CONFLICT`, `orders.helpers.ts` `deliveryTransitionViolation`). 취소는 기존 판매자 취소 경로로 본 결제와 결제된 재배송비를 전액 환불한다.
 - 고객 책임 첫 배송 실패에 양수 재배송비가 필요하면 주문자 본인이 `REDELIVERY_FEE` charge를 생성·결제한다.
 - 같은 hold에 charge를 중복 생성하지 않는다.
 - **유료 재배송은 결제 완료 전 실제 배송을 다시 시작하면 안 된다.**
@@ -140,6 +147,23 @@ FSM 표만 근거로 Firestore 주문 상태를 직접 수정하지 않는다.
 
 `CreateOrderDto`는 legacy와 회차 주문을 함께 수용한다. DTO 통과만으로 주문 가능하지 않으며 상품·회차·배송지역·한도·가격·소유권·판매모드·멱등성을 service에서 검증한다.
 
+회차 주문 결제 시도 ID(`clientOrderRequestId`) 재요청(2026-12-05, C-02):
+
+- 주문 문서 ID는 가게·고객·결제 시도 ID로 정해진다. 같은 ID 재요청은 주문 내용 해시가 다르면 409로 거절한다(기존 계약).
+- 내용이 같아도 기존 주문을 돌려주는 것은 주문이 `PENDING`이고 그 예약(`checkoutReservations/{reservationId}`)이 `HELD`·만료 전일 때뿐이다. 그 밖(결제 실패·시간 초과로 취소, 예약 반환·만료, 결제 완료)은 409와 `code: CHECKOUT_ATTEMPT_ENDED`로 거절하고 아무것도 쓰지 않는다(`round-order-create.service.ts` `assertCheckoutAttemptReusable`). 끝난 주문을 돌려줘 그 주문에 결제가 승인되고 자동 환불되는 일을 막는다.
+- 소비자 앱은 결제창을 닫거나 취소해도 주문 내용이 같으면 같은 ID를 다시 보낸다(모바일 복귀를 위해 탭 `sessionStorage`에 둔다, `apps/consumer/src/lib/checkout-attempt.ts`). 그래서 시도마다 예약이 쌓여 같은 회차 활성 결제 예약 한도(3건)에 걸리지 않는다. `CHECKOUT_ATTEMPT_ENDED`를 받으면 새 ID로 한 번만 다시 주문한다. 2026-10-04 결정(재시도해도 이전 시도의 예약은 반환하지 않음)과 늦은 결제 재확보·자동 환불 흐름은 바꾸지 않는다.
+- 주문 상세 이어서 결제(2026-12-05, 빠진 기능 2순위): `POST /stores/:storeId/orders/:orderId/payment-resume`은 주문자만(아니면 403, 다른 가게·없는 주문·회차가 아닌 주문은 404) 위와 같은 조건(주문 `PENDING`·예약 `HELD`·만료 전)일 때 주문 생성과 같은 응답(`orderId`·`orderNumber`·`reservationId`·`portonePaymentParams`)을 돌려준다. 그 밖은 409 `CHECKOUT_ATTEMPT_ENDED`다. 읽기만 한다(`RoundOrderCreateService.resumePayment`). 소비자 주문 상세는 결제창을 열기 직전에 이 경로를 부르고, PortOne `paymentId`는 주문 ID다.
+- 직접 증거: `apps/api/src/orders/mvp-order-flow.spec.ts`(취소·예약 반환·만료 처리·만료 시각 경과 4경우 거절과 무변경, 살아 있는 예약은 기존 주문 반환), `apps/consumer/src/hooks/usePayment.test.mjs`(결제창 취소 뒤 같은 ID, 내용 변경 시 새 ID, 거절 뒤 새 ID로 1회 재주문, 모바일 복귀 뒤 같은 ID·완료 뒤 삭제).
+
+회차 주문 뒤 배송지·연락처 변경(2026-12-05, 소비자 감사 빠진 기능 6순위):
+
+- `PATCH /stores/:storeId/orders/:orderId/delivery-info`(200). 본문은 `deliveryAddress`(`address`·`addressDetail`·`zipCode`, 주문 생성 `DeliveryAddressDto`와 같은 길이 상한·필수)·`deliveryPhone`(주문 생성과 같은 형식, 서비스가 휴대폰 번호만 받아 `010-1234-5678` 꼴로 맞춤)·`requestNote`(선택, 200자, 보내지 않으면 그대로·빈 값이면 지움)다.
+- 트랜잭션 안에서 주문과 회차를 다시 읽는다. 다른 가게·없는 주문·회차 주문이 아니면 404, 주문자가 아니면 403이다. 주문이 `ACCEPTED`(결제 완료, 판매자 준비 전)이고 취소가 진행 중이 아니며, 회차가 같은 가게·회차 취소 전·`orderCloseAt` 전이고 자동 상태 계산 결과가 `OPEN` 또는 한도 마감(`CLOSED`·`CAPACITY`)일 때만 바꾼다. 그 밖(판매자 준비 시작, 마감 시각 경과, 판매자 직접 마감 `MANUAL`, 회차 완료·취소)은 409 `code: DELIVERY_INFO_CHANGE_CLOSED`이고 아무것도 쓰지 않는다. 주소는 결제 예약과 같은 회차 배송 지역 확인(`assertRoundDeliveryCity`)을 거쳐 밖이면 400이다.
+- 주문의 `deliveryAddress`·합친 `address`·`deliveryPhone`·`requestNote`와 `deliveryInfoChangedAt`·`updatedAt`을 바꾼다. 선물 주문은 `gift.recipientPhone`도 같은 번호로 바꾼다. 변경 기록은 마지막 변경 시각만 남기고 이전 주소·연락처 사본은 남기지 않는다. 같은 값을 다시 보내면 쓰지 않는다.
+- 회차 한도는 주문마다 배송지 1건으로 세고 결제 예약은 결제 때 소비됐으므로, 주소를 바꿔도 한도·예약은 바뀌지 않는다. 판매자·기사 화면과 알림은 주문 문서를 그때 읽으므로 바뀐 값을 그대로 쓴다.
+- 응답은 `{ orderId, deliveryAddress, deliveryPhone, requestNote }`(저장된 값)다. 소비자 주문 조회(`GET /orders/:orderId`, 주문자)는 지금 바꿀 수 있는지를 `canChangeDeliveryInfo`로 함께 준다(같은 판정, 회차를 읽지 못하면 false). 소비자 주문 상세는 이 값이 true일 때만 "배송지 변경"을 보인다(`RoundOrderDeliveryInfoService`, `apps/consumer/src/lib/order-delivery-info.ts`).
+- 직접 증거: `apps/api/src/orders/round-order-delivery-info.spec.ts`(허용 변경, 403·404·주문 상태·회차 마감 6경우·회차 없음·지역 밖·휴대폰 아님 거절과 무변경, 같은 값 재요청 무변경, 본문 검증 400, 조회 `canChangeDeliveryInfo`).
+
 ## 6. 주요 API
 
 ```text
@@ -149,10 +173,13 @@ POST  /stores/:storeId/orders/validate-cart
 POST  /stores/:storeId/orders
 GET   /stores/:storeId/orders
 GET   /stores/:storeId/orders/summary
+GET   /stores/:storeId/orders/package-labels?roundId=
 GET   /stores/:storeId/orders/:orderId
 PATCH /stores/:storeId/orders/:orderId/status
 PATCH /stores/:storeId/orders/:orderId/cancel
 PATCH /stores/:storeId/orders/:orderId/delivery-hold
+POST  /stores/:storeId/orders/:orderId/payment-resume
+PATCH /stores/:storeId/orders/:orderId/delivery-info
 POST  /stores/:storeId/orders/:orderId/redelivery-fee
 PATCH /stores/:storeId/orders/:orderId/delivery-photo
 PATCH /stores/:storeId/orders/:orderId/review
@@ -165,9 +192,10 @@ PATCH /stores/:storeId/orders/:orderId/hub-confirm
 - `?scope=active`: 진행 중 주문(처리 필요·대기·배송 중) 전부, 최신순 배열.
 - `?roundId=`: 그 회차의 주문 전부, 배열.
 - `?scope=archive&limit=&cursor=`: 끝난 주문(완료·취소)을 최신순 `limit`건씩(기본 50, 최대 100) `{ orders, hasMore, nextCursor }`로 준다. `cursor`는 앞 응답의 `nextCursor`이며 같은 매장 주문만 받는다.
-- `scope`·`roundId`는 다른 조건(`status`·`saleType`·`userId`·`phone`)이나 서로와 함께 쓸 수 없고, `limit`·`cursor`는 `scope=archive`에서만 받는다(400).
+- `scope`·`roundId`는 다른 조건(`status`·`saleType`·`userId`)이나 서로와 함께 쓸 수 없고, `limit`·`cursor`는 `scope=archive`에서만 받는다(400).
 - 범위 없이 부르면 기존처럼 모든 기간의 주문 배열이다(이전 화면 호환).
 - `GET /stores/:storeId/orders/summary`: 끝난 주문 상태별 건수 `{ archivedStatusCounts: { DELIVERED, PICKED_UP, REVIEWED, CANCELLED } }`. 목록 없이 Firestore 집계(count)로 센다.
+- `GET /stores/:storeId/orders/package-labels?roundId=`(판매자·관리자): 회차 포장 라벨 일괄 출력용 행 배열(`RoundPackageLabelRow`, 주문번호 순). 포장 라벨 문구(`packageLabel`)가 있고 `PENDING`·`CANCELLED`·`CLOSED_UNDELIVERED`·취소 진행 중이 아닌 주문만 담고, 칸은 주문 id·주문번호·주문자 이름·선물 받는 분 이름·라벨 문구·상품(이름·수량·고른 옵션 이름)뿐이다(주소·전화 없음). `roundId`가 없거나 `[A-Za-z0-9_-]{1,128}`이 아니면 400. 판매자 회차 상세(판매 중·마감)의 "포장 라벨 CSV 내려받기"가 쓴다.
 - 모두 기존 `(storeId, status, createdAt DESC)`·`(storeId, status)` 색인과 단일 필드 색인으로 읽는다.
 
 ## 7. 권한 검증 상태
@@ -176,7 +204,7 @@ PATCH /stores/:storeId/orders/:orderId/hub-confirm
 
 - consumer: 자기 주문만
 - seller: 실제 store owner만 해당 store
-- driver: 배정된 활성 주문과 배정 전 `PREPARING` direct/hub discovery 주문을 API projection으로 조회
+- driver: 배정된 활성 주문과 배정 전 `PREPARING` direct/hub discovery 주문을 API projection으로 조회. 배정 전 주문은 아래 "배정 전 driver projection"의 필드만 받는다
 - admin: 운영 범위
 
 ### 주문 read 경계 — seller current / driver SEC-02 소비
@@ -191,6 +219,33 @@ PATCH /stores/:storeId/orders/:orderId/hub-confirm
 - Firestore Rules는 #402부터 `orders` 원문 직접 읽기·쓰기를 판매자·관리자·기사를 포함한 모든
   클라이언트에 거부하며(`tests/firestore/firestore-rules.test.mjs`), 주문 조회는 API 응답 투영만
   사용한다. 법률 문구가 원문 전체 접근을 정당화하지 않는다.
+
+### 배정 전 driver projection — `IMPLEMENTED` (2026-12-02 사용자 결정)
+
+2026-11-28 보안 점검(AUTHZ-6)의 추천 Q6를 사용자가 승인했다: "배정 전에는 동 단위 주소만 보이게 바꾼다."
+`GET /driver/orders`·`GET /driver/orders/:orderId`에서 요청 기사에게 배정되지 않은 주문(`assignedToMe: false`,
+곧 미배정 `PREPARING` discovery 주문)은 다음 필드만 받는다. 배정 판정은 연락처·요청사항과 같은
+`order.driverId === 요청 기사`이고, 필드는 `apps/api/src/orders/driver-order-read-model.ts`
+(`projectCustomerLocation`)만 정한다.
+
+| 필드 | 배정 전 | 본인 배정 |
+|---|---|---|
+| `buyerName` | 싣지 않음 | 그대로 |
+| `address` | 동 단위 지역(아래). 만들 수 없으면 싣지 않음 | 전체 주소(기본 주소 + 상세 주소) |
+| `deliveryAddress` | 싣지 않음 | `{ address }`(기본 주소) |
+| `lat`·`lng` | 소수 둘째 자리로 반올림(약 1.1km × 0.9km 칸), 값이 없으면 싣지 않음 | 그대로 |
+| `requestNote`·`buyerPhone`·`sellerPhone` | 싣지 않음(기존) | 단계별 기존 규칙 |
+| 상품·수량·수거 장소·배송일·`storeId`·재배송비 결제 상태 | 그대로 | 그대로 |
+
+- 동 단위 지역: 주문에는 구조화된 행정구역(시도·시군구·법정동) 칸이 없고, 배송지는 다음 우편번호 서비스의 기본 주소
+  (도로명 주소에는 동이 없다)나 직접 입력한 문자열 하나다. 그래서 기본 주소(`deliveryAddress.address`, 없으면 이전
+  주문의 `address`) 앞에서부터 시도 → 시군구(최대 2개) → 읍·면·동 또는 법정동 "N가"(최대 1개) 낱말만 받고, 처음
+  나오는 행정구역이 아닌 낱말(도로명·번지·건물·리)에서 멈춘다. 숫자가 든 낱말("101동")은 받지 않고, 시도·시군구로
+  시작하지 않으면 지역을 싣지 않는다. 그래서 도로명 주소는 "경기 이천시"처럼 시군구까지, 지번 주소는
+  "경기 이천시 증포동"처럼 동까지 보인다. 상세 주소(`addressDetail`)는 읽지 않는다.
+- 본인 배정 주문, 관리자·판매자 projection, driver의 `GET /orders/:orderId`(본인 배정 주문만 허용)는 바뀌지 않는다.
+- 기사 앱은 배정 전 주문의 받는 분 자리에 "상세 주소·받는 분은 배정 후 공개"를 쓴다(`apps/driver/src/lib/address-parts.ts`).
+- 회귀: `apps/api/src/driver/driver.service.spec.ts` "DriverService 배정 전 주문의 손님 정보".
 
 ### 상태 변경 authorization — `IMPLEMENTED / PROVEN`
 
@@ -229,6 +284,26 @@ POST /admin/orders/:orderId/post-delivery-refund             # 관리자 환불(
 - `postDeliveryRefund`는 `cancellation`과 별도 칸이다(`cancellation`은 재시도 기록 때 통째로 다시 쓰인다). 시작 기록이 있으면 같은 요청 재시도가 기간·정산 조건을 다시 묻지 않고 처음 사유·처리자로 이어서 끝낸다. 환불 실패는 `REFUND_FAILED`, 로컬 확정 실패는 `LOCAL_FAILED`로 남는다. 판매자 `GET` 판정은 시작 기록이 있어도 끝나지 않았으면 `ALREADY_REFUNDED`로 보지 않는다: `REFUND_FAILED`·`LOCAL_FAILED`면 `RETRY_AVAILABLE`(`eligible: true`, 판매자 화면 "배송 후 환불 다시 시도"), `REFUNDING`이면 `CANCELLATION_IN_PROGRESS`, 완료(`completedAt` 또는 `CANCELLED`)면 `ALREADY_REFUNDED`(2026-10-24 수정).
 - 이미 다른 경로로 취소된 주문, 다른 취소가 진행 중인 주문, 옛 일반 주문은 거부한다.
 - 직접 증거: `apps/api/src/orders/post-delivery-refund.service.spec.ts`(3일차 성공·8일차·지급 완료·정산 없음·배송 전 거부, 중복 요청 환불 1회, 실패 뒤 재시도, 본 결제만 환불된 뒤 재배송비 재시도, 재배송비 미완료 시 완료·알림 없음, 판정 `RETRY_AVAILABLE`·`CANCELLATION_IN_PROGRESS`, 관리자 10일차), `apps/api/src/admin/admin-post-delivery-refund.service.spec.ts`.
+
+### 8E. 고객 사유 종결(환불 없음) — `IMPLEMENTED`, 배포 전 법무 검토 필요
+
+2026-11-13 사용자 결정. 회차 직배송 주문이 고객 책임 보류에서 손님의 수령 거부·재배송비 미결제로 끝날 때 판매자가 환불 없이 종결한다(신선 화훼 청약철회 제한은 구매 때 고지). 상품은 판매자가 처리한다.
+
+```text
+GET  /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 가능 여부 { eligible, reason, closureReasonCode, eligibleAt, paymentDeadlineDate, redeliveryFee, settlementMissing? }
+POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
+```
+
+- 역할: `seller`(스토어 `ownerId` 일치) 또는 `admin`. 다른 스토어 판매자는 403, 다른 스토어의 주문은 404.
+- 본문: `memo`(1~200자, 제어문자 금지, 필수) — 판매자가 손님과 연락한 기록. 손님에게 보내거나 손님 주문 응답(`GET /orders/:id`, `GET /orders`)에 싣지 않는다(손님 응답의 `customerFaultClosure`는 `reasonCode`·`heldAt`·`redeliveryFee`·`closedAt`만).
+- POST는 transaction 전에 현재 보류에 연결된 재배송비가 `PENDING`이면(나이와 관계없이) PortOne에 직접 조회한다(`OrderChargePaymentService.checkPendingChargeBeforeClosure`, 손님 결제 확인과 같은 청구별 10초 하한). `PAID`면 웹훅과 같은 `finalizePaid`로 확정하고 409("재배송비가 결제된 주문은 종결할 수 없습니다"), 조회 실패·시간 초과·가상계좌 대기 등 확정할 수 없으면 409("재배송비 결제 상태를 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요."), 결제 없음(404)·`READY`·`FAILED`·`CANCELLED`면 계속한다(청구를 `FAILED`로 닫지 않는다). GET은 PortOne을 부르지 않는다.
+- 한 transaction에서 판정(`decideCustomerFaultClosure`, GET과 같은 규칙): 회차 주문(`schemaVersion 2` + `roundId`) → 직배송 → 취소 진행 중 아님 → `DELIVERY_HELD`(미해소 보류) 또는 `PREPARING` + 미해소 유료 재배송 → 보류 사유가 `WEATHER`·`PRODUCT_DAMAGED`가 아님 → `customerResponsible === true`와 양수 재배송비·유효한 `heldAt` → 현재 보류의 재배송비 청구(`orderCharges/{redeliveryChargeId}`): `PAID` 거절, 연결 손상·청구 없음·`MISMATCHED`·`REFUNDED`·알 수 없는 값 거절(운영 확인) → 결제 기한(`RECEIPT_REFUSED`는 바로, 그 밖에는 `eligibleAt` = 보류일 서울 날짜 + 4일 00:00 KST, 결제는 보류일 + 3일 끝까지 가능) → `PENDING` 생성 24시간 미만이면 거절("재배송비 결제가 진행 중"), 24시간 이상·`FAILED`·청구 없음은 허용. 구조 조건 실패는 403, 상태·시간·결제 조건 실패는 409. 같은 transaction에서 회차가 `CANCELLED`이거나 회차 취소가 시작됐으면(`cancellation.status` `CANCELLING`·`LOCAL_FAILED`) 409("회차 취소가 진행 중이라 종결할 수 없어요.") — 회차 취소가 그 주문을 환불한다.
+- 쓰기: `status: CLOSED_UNDELIVERED`, `deliveryHold.resolvedAt`, `customerFaultClosure { reasonCode: RECEIPT_REFUSED|REDELIVERY_FEE_UNPAID, heldAt, redeliveryFee, actorRole, actorId, memo, closedAt }`, `adjustHeldOrderCountInTransaction(-1)` 정확히 한 번. 환불·reservation·round/item capacity 반환 없음.
+- 커밋 뒤 `settlements.createSettlement(order, 'CLOSED_UNDELIVERED')`(이미 있으면 그대로). 지급 보류 대상이 아니다(취소·취소 진행이 아니므로). 같은 요청 재시도(이미 `CLOSED_UNDELIVERED`)는 집계·주문을 건드리지 않고 정산만 맞춘다(`alreadyClosed: true`). 정산 생성이 실패하면 GET이 `reason: ALREADY_CLOSED`와 함께 `settlementMissing: true`(정산 문서 없음)를 주고, 판매자 주문 상세가 "정산 다시 맞추기" 버튼으로 같은 POST를 다시 보낸다.
+- 종결 뒤 PortOne이 확정한 재배송비 결제는 `order-charge-payment`의 "필요 없어진 결제"(`unneeded_charge_refund`)로 기록하고 자동 환불한다. 새 재배송비 결제 생성은 보류가 해소돼 409.
+- 손님 알림톡은 보내지 않는다. `ORDER_CANCELLED`는 환불을 안내해 맞지 않고, 새 템플릿은 외부(카카오·ALIGO) 승인이 필요하다. 손님은 주문 상세 화면에서 안내를 본다.
+- 회차 완료는 이 상태를 끝난 주문으로 보고, 회차 취소는 이 주문을 건너뛴다(`isRoundOrderCancellationPending`). 판매자 끝난 주문 목록·건수(`scope=archive`, `summary.archivedStatusCounts.CLOSED_UNDELIVERED`)에 포함된다. 기사 목록·오늘 완료 수에는 들어가지 않는다.
+- 직접 증거: `apps/api/src/orders/customer-fault-closure.service.spec.ts`(판정표·경계 23:59/00:00 KST·집계 1회·재시도 정산만·환불 의존 없음·종결 전 PortOne 확인·회차 취소 경합·정산 없음 표시·정산 `completedStatus`·늦은 결제 자동 환불·지급 보류 아님·회차 완료/취소·손님 응답 메모 제외), `apps/api/src/orders/customer-fault-closure-status-guard.spec.ts`(일반 PATCH 차단).
 
 ### 8A. Legacy consumer cancel (RECRUITING group) — `IMPLEMENTATION COMPLETE`
 
@@ -298,6 +373,17 @@ POST /admin/orders/:orderId/post-delivery-refund             # 관리자 환불(
 ## 9. 배송 사진
 
 회차 직배송 사진은 담당 기사가 서버 API로 비공개 Storage에 업로드하며 사진 연결 없이 직접배송 `DELIVERED` 완료를 허용하지 않는다. read URL은 주문 권한 검증 뒤 단기 signed URL로 발급한다.
+
+업로드(`POST /stores/:storeId/orders/:orderId/delivery-photos`)는 multipart 본문(사진 최대 5MB)을 받기 전에 두 가드를 거친다.
+- 역할 가드: `driver`만 통과한다.
+- `DeliveryPhotoUploaderGuard`(`DeliveryPhotosService.assertCanUpload`): 다음 요청을 서비스와 같은 오류로 먼저 거절한다.
+  - 형식이 틀린 ID: 400
+  - 없는 주문·다른 매장 주문: 404
+  - 담당 기사가 아닌 요청: 403 `담당 기사만 배송 사진을 처리할 수 있습니다.`
+- 멱등 키는 본문에 있어 아직 모른다. 그래서 상태·보류·완료 뒤 재시도 판정과 최종 판정은 서비스가 다시 한다(2026-12-06, 후기 사진 #907과 같은 구조).
+- 직접 증거: `delivery-photos.controller.spec.ts`의 본문 일부만 보낸 HTTP 시험, `delivery-photos.service.spec.ts`의 `assertCanUpload` 블록.
+
+거점(legacy) 주문 사진은 기사 앱이 Firebase SDK로 `deliveryPhotos/<orderId>_<epochMs>.jpg`에 올리고 `getDownloadURL()` 결과(만료 없는 다운로드 토큰 URL)를 `deliveryPhotoUrl`로 저장한다. 조회 응답은 저장된 `deliveryPhotoUrl`을 어떤 경로(목록·상세)에도 그대로 싣지 않는다. 손님·관리자 상세에서 `DELIVERED`·`REVIEWED`이고 저장된 주소가 그 주문의 거점 사진 경로일 때만 그 경로의 15분 signed URL을 싣는다(2026-12-06, 야간 감사 RULES-2). 이미 내보낸 토큰 URL을 무효화하려면 객체의 다운로드 토큰 메타데이터를 지우는 운영 작업이 따로 필요하다.
 
 ## 10. 결제 연결
 
@@ -451,6 +537,13 @@ POST /admin/orders/:orderId/post-delivery-refund             # 관리자 환불(
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-06 | §9 배송 사진 업로드가 multipart 본문을 받기 전에 담당 기사·주문을 확인한다(`DeliveryPhotoUploaderGuard`, #907 후속). 담당 기사가 아닌 요청·없는 주문의 사진 바이트를 메모리에 받지 않는다 |
+| 2026-12-06 | 거점(legacy) 사진: 저장된 다운로드 토큰 URL을 응답에서 빼고 상세에서만 경로의 15분 signed URL을 싣는다(§9, 야간 감사 RULES-2) |
+| 2026-12-05 | §5·§6 주문 뒤 배송지·연락처 변경 `PATCH /stores/:storeId/orders/:orderId/delivery-info`와 주문 조회 `canChangeDeliveryInfo` 추가(결제 완료·준비 전·회차 마감 전만, 그 밖 409 `DELIVERY_INFO_CHANGE_CLOSED`) |
+| 2026-12-05 | §6 회차 포장 라벨 목록 `GET /stores/:storeId/orders/package-labels?roundId=` 추가(판매자 회차 상세 CSV 내려받기, 라벨 문구가 있는 유효 주문만, 주소·전화 없음) |
+| 2026-12-02 | §7 배정 전 driver projection 추가: 미배정 주문은 받는 분 이름·기본·상세 주소를 빼고 동 단위 지역과 반올림 좌표만 싣는다(사용자 결정, 보안 점검 AUTHZ-6·Q6) |
+| 2026-11-13 | §8E 종결 전 `PENDING` 재배송비 PortOne 확인(확인 못 하면 409), 회차 취소 시작 뒤 종결 409, GET `settlementMissing`과 판매자 "정산 다시 맞추기" |
+| 2026-11-13 | 고객 사유 종결(환불 없음) `CLOSED_UNDELIVERED` 상태와 `customer-fault-closure` endpoint 추가(§2·§8E) — 배포 전 법무 검토 필요 |
 | 2026-10-24 | 배송 후 환불·회차 취소: 재배송비 환불을 본 결제와 따로 확인하고 `PAID`로 남은 재배송비가 있으면 완료하지 않음, 판매자 판정 `RETRY_AVAILABLE` 추가(§8D) |
 | 2026-10-24 | 코드 대조: Driver 전이의 배송 방법 제약(`deliveryTransitionViolation`, #549) 추가 |
 | 2026-10-21 | 배송 후 환불(Section 8D): 판매자 7일·관리자 무기한 전액 환불 endpoint, `postDeliveryRefund` 기록, 수량 미반환, 고정 사유 알림 |

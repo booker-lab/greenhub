@@ -160,6 +160,19 @@ type ReservationRecord = {
   updatedAt: string;
 };
 
+/**
+ * 배송 주소가 회차 배송 지역(`deliveryRegion.city`) 안인지 확인한다. 결제 예약과 주문 뒤 배송지 변경
+ * (round-order-delivery-info.service.ts)이 같은 규칙을 쓴다.
+ */
+export function assertRoundDeliveryCity(address: string, city?: string) {
+  if (!city) throw new BadRequestException('배송 가능 지역이 설정되지 않았습니다.');
+  const escapedCity = city.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const boundary = new RegExp(`^(?:(?:경기도|경기)\\s+)?${escapedCity}(?:\\s|$)`);
+  if (!boundary.test(address.trim())) {
+    throw new BadRequestException('배송 가능 지역의 주소만 주문할 수 있습니다.');
+  }
+}
+
 @Injectable()
 export class OrderCapacityService {
   constructor(private readonly firestore: FirestoreService) {}
@@ -1116,12 +1129,7 @@ export class OrderCapacityService {
   }
 
   private assertDeliveryCity(address: string, city?: string) {
-    if (!city) throw new BadRequestException('배송 가능 지역이 설정되지 않았습니다.');
-    const escapedCity = city.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const boundary = new RegExp(`^(?:(?:경기도|경기)\\s+)?${escapedCity}(?:\\s|$)`);
-    if (!boundary.test(address.trim())) {
-      throw new BadRequestException('배송 가능 지역의 주소만 주문할 수 있습니다.');
-    }
+    assertRoundDeliveryCity(address, city);
   }
 
   private assertItemCapacity(item: Record<string, any>, quantity: number) {

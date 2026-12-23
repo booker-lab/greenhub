@@ -81,6 +81,34 @@ new Function(
   }).outputText,
 )(orderStatusModule, orderStatusModule.exports);
 
+const deliveryDateSource = await readFile(
+  new URL('../../../lib/order-delivery-date.ts', import.meta.url),
+  'utf8',
+);
+const deliveryDateModule = { exports: {} };
+new Function(
+  'module',
+  'exports',
+  ts.transpileModule(deliveryDateSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText,
+)(deliveryDateModule, deliveryDateModule.exports);
+
+// 도착일 줄은 실제 lib/order-card-line을 쓴다(그 모듈은 order-delivery-date만 불러온다).
+const cardLineSource = await readFile(
+  new URL('../../../lib/order-card-line.ts', import.meta.url),
+  'utf8',
+);
+const cardLineModule = { exports: {} };
+new Function(
+  'require',
+  'module',
+  'exports',
+  ts.transpileModule(cardLineSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText,
+)(() => deliveryDateModule.exports, cardLineModule, cardLineModule.exports);
+
 const pageModule = { exports: {} };
 const requireForTest = (specifier) => {
   if (specifier === 'react') {
@@ -94,6 +122,8 @@ const requireForTest = (specifier) => {
   if (specifier === '@/lib/payment-redirect') return redirectModule.exports;
   if (specifier === '@/lib/order-cancel-reason') return cancelReasonModule.exports;
   if (specifier === '@/lib/order-status') return orderStatusModule.exports;
+  if (specifier === '@/lib/order-delivery-date') return deliveryDateModule.exports;
+  if (specifier === '@/lib/order-card-line') return cardLineModule.exports;
   if (specifier === '@/lib/payment-failure-message') return failureMessageModule.exports;
   if (specifier === '@/lib/payment-checkout-draft') return draftModule.exports;
   if (specifier === '@/hooks/useCart') return { useCart: () => ({ removeRoundItems: () => {} }) };
@@ -104,7 +134,8 @@ const requireForTest = (specifier) => {
     return { Fragment: Symbol('Fragment'), jsx: () => null, jsxs: () => null };
   }
   if (
-    specifier === '@greenhub/ui/components/button' ||
+    specifier === '@/components/Button' ||
+    specifier === '@greenhub/ui/components/status-dot' ||
     specifier === 'lucide-react' ||
     specifier === 'next/navigation' ||
     specifier === 'next-auth/react' ||
@@ -241,10 +272,23 @@ test('기존 단일 상품·legacy 성공 화면은 서버 주문번호가 없�
   assert.match(source, /공동구매 목표를 달성하면 주문이 확정돼요\./);
 });
 
-test('회차 성공 화면은 화요일 오전 9시 문 앞 배송 약속과 서버 상품 요약을 표시한다', () => {
+test('회차 성공 화면은 주문의 배송 예정일로 만든 문 앞 배송 약속과 서버 상품 요약을 표시한다', () => {
   assert.match(source, /회차 주문번호/);
   assert.match(source, /주문 상품/);
-  assert.match(source, /화요일 오전 9시까지 문 앞에 배송해요\./);
+  // 문장과 대체 문구는 lib/order-delivery-date 테스트가 고정한다. 화면은 요일을 직접 쓰지 않는다.
+  assert.match(source, /formatOrderDeliveryNotice\(order\?\.requestedDeliveryDate\)/);
+  // 굵은 첫 줄은 MY 주문 카드와 같은 도착일 표기이고, 날짜를 읽지 못할 때만 "배송 안내"를 쓴다(2026-11-20 Q2-A).
+  assert.match(source, /orderCardHeadline\(\{/);
+  assert.match(source, /\{arrivalHeadline \? \(/);
+  assert.match(source, />\s*배송 안내\s*</);
+  // 도착일 상자는 주문 상품 상자보다 먼저 그린다.
+  assert.ok(source.indexOf('{arrivalHeadline ? (') < source.search(/>\s*주문 상품\s*</));
+  // 상태는 초록 글자가 아니라 점 + 글자다.
+  assert.match(
+    source,
+    /<StatusDot className="font-bold">\{ORDER_STATUS_LABELS\[validOrder\.status\]\}<\/StatusDot>/,
+  );
+  assert.doesNotMatch(source, /화요일/);
   assert.match(source, /successOrder\.items\.map/);
 });
 

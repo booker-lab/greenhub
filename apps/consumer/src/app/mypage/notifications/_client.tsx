@@ -2,7 +2,6 @@
 
 import type { Notification, NotificationTemplateCode } from '@greenhub/shared';
 import { Alert, AlertDescription } from '@greenhub/ui/components/alert';
-import { Button } from '@greenhub/ui/components/button';
 import {
   AlarmClock,
   Bell,
@@ -20,9 +19,12 @@ import {
   Truck,
   Users,
 } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useEffect } from 'react';
+import { Button } from '@/components/Button';
+import EmptyStateIcon from '@/components/EmptyStateIcon';
 import { useNotifications } from '@/hooks/useNotifications';
 import { MyPageBackButton } from '../_back-button';
 import { currentMyPageLoginUrl } from '../_login';
@@ -120,35 +122,25 @@ function NotificationItem({
   notification,
   isRead,
   onRead,
-  onOrderClick,
 }: {
   notification: Notification;
   isRead: boolean;
   onRead: () => void;
-  onOrderClick: () => void;
 }) {
   const label = TEMPLATE_LABELS[notification.templateCode] ?? notification.templateCode;
   const { Icon, tone } = TEMPLATE_ICONS[notification.templateCode] ?? DEFAULT_ICON;
   const productName = extractProductName(notification);
   const date = formatDate(notification.sentAt ?? notification.createdAt);
 
-  return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: 교체 전(Mantine Box)과 같은 div다. 역할 변경은 ② 단계에서 다룬다.
-    // biome-ignore lint/a11y/useKeyWithClickEvents: 위와 같다.
-    <div
-      onClick={() => {
-        onRead();
-        if (notification.orderId) onOrderClick();
-      }}
-      style={{
-        display: 'flex',
-        gap: 12,
-        padding: '14px 16px',
-        background: 'var(--color-bg)',
-        borderBottom: '1px solid var(--color-border)',
-        cursor: notification.orderId ? 'pointer' : 'default',
-      }}
-    >
+  const rowStyle = {
+    display: 'flex',
+    gap: 12,
+    padding: '14px 16px',
+    background: 'var(--color-bg)',
+    borderBottom: '1px solid var(--color-border)',
+  } as const;
+  const content = (
+    <>
       <div
         style={{
           width: 36,
@@ -171,7 +163,7 @@ function NotificationItem({
             className={TEXT}
             style={{
               fontSize: 'var(--font-size-sm)',
-              fontWeight: isRead ? 'var(--fw-medium)' : 'var(--fw-bold)',
+              fontWeight: isRead ? 'var(--fw-regular)' : 'var(--fw-bold)',
               color: 'var(--color-text)',
             }}
           >
@@ -219,6 +211,27 @@ function NotificationItem({
           }}
         />
       )}
+    </>
+  );
+
+  // 주문이 있는 알림은 줄 전체가 주문 상세로 가는 링크다(키보드·화면 읽기로도 갈 수 있다). 누르면 읽음 처리도 한다.
+  if (notification.orderId) {
+    return (
+      <Link
+        href={`/mypage/orders/${notification.orderId}`}
+        onClick={onRead}
+        style={{ ...rowStyle, color: 'inherit', textDecoration: 'none' }}
+      >
+        {content}
+      </Link>
+    );
+  }
+  // 주문이 없는 알림은 갈 곳이 없어 링크가 아니다. 누르면 읽음 처리만 한다(읽음 처리의 키보드 경로는 위 "모두 읽음").
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: 이동이 없는 줄이라 역할을 주지 않는다. 읽음 처리는 "모두 읽음" 버튼으로도 한다.
+    // biome-ignore lint/a11y/useKeyWithClickEvents: 위와 같다.
+    <div onClick={onRead} style={rowStyle}>
+      {content}
     </div>
   );
 }
@@ -257,12 +270,13 @@ export default function NotificationsClient() {
         }}
       >
         <MyPageBackButton />
-        <p
+        {/* 화면 제목은 제목 요소로 둔다(화면 읽기가 제목으로 잡는다). 모양은 그대로다. */}
+        <h1
           className={TEXT}
           style={{ fontWeight: 'var(--fw-bold)', fontSize: 'var(--font-size-lg)', flex: 1 }}
         >
           알림 내역
-        </p>
+        </h1>
         {unreadCount > 0 && (
           <Button
             type="button"
@@ -305,12 +319,12 @@ export default function NotificationsClient() {
 
       {!loading && !error && notifications.length === 0 && (
         <div className="flex flex-col items-center justify-start gap-4 px-5 py-[60px]">
-          <p className="m-0 p-0 text-[20px] leading-[1.65]">🔔</p>
+          <EmptyStateIcon icon={Bell} />
           <p
             className={TEXT}
             style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
           >
-            알림 내역이 없습니다.
+            알림 내역이 없어요.
           </p>
         </div>
       )}
@@ -326,11 +340,12 @@ export default function NotificationsClient() {
             <div className="p-4">
               <Alert role="alert" variant="destructive">
                 <AlertDescription>
+                  {/* 실패 안내는 훅이 만든 고객 문구 한 번만 보인다. */}
                   <p className={TEXT} style={SMALL_TEXT_STYLE}>
-                    최신 알림을 불러오지 못했습니다. 이전 목록을 표시합니다.
+                    {error}
                   </p>
                   <p className={`${TEXT} mt-1`} style={SMALL_TEXT_STYLE}>
-                    {error}
+                    이전 목록을 보여 드려요.
                   </p>
                 </AlertDescription>
               </Alert>
@@ -351,7 +366,6 @@ export default function NotificationsClient() {
               notification={n}
               isRead={readIds.has(n.id)}
               onRead={() => markRead(n.id)}
-              onOrderClick={() => n.orderId && router.push(`/mypage/orders/${n.orderId}`)}
             />
           ))}
         </div>

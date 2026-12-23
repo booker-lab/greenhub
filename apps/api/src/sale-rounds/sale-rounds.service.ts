@@ -21,10 +21,17 @@ import {
 } from './sale-round-state.contract';
 import { SaleRoundStateService } from './sale-round-state.service';
 import { isArchivedStore } from '../stores/store-availability';
+import { textField } from '../common/text-field';
 
 type RoundWithItems = SaleRound & { items: SaleRoundItem[] };
 
 const PUBLIC_SALE_ROUND_STATUSES = ['SCHEDULED', 'OPEN', 'CLOSED', 'COMPLETED'] as const;
+// 공개 회차 읽기 상한(2026-11-28 야간 감사 AUTHZ-3·PERF): 주문할 수 있는 회차(저장 상태 SCHEDULED·OPEN)는
+// 몇 개뿐이라 모두 읽고, 매주 쌓이는 지난 회차(CLOSED·COMPLETED)는 주문 시작이 늦은 순으로 상한까지만 읽는다.
+// 공개 묶음 응답의 지난 회차(최대 PUBLIC_PAST_ROUND_MAX_LIMIT)와 그 직전 회차를 찾기에 넉넉한 값이다.
+const PUBLIC_ACTIVE_SALE_ROUND_STATUSES = ['SCHEDULED', 'OPEN'] as const;
+const PUBLIC_PAST_SALE_ROUND_STATUSES = ['CLOSED', 'COMPLETED'] as const;
+export const PUBLIC_PAST_ROUND_READ_LIMIT = 30;
 
 function isPublicSaleRoundStatus(
   status: unknown,
@@ -90,6 +97,8 @@ export interface PublicSaleRoundItem {
   demand?: { remainingQuantity: number };
   /** 같은 가게·같은 상품이 직전 마감 회차에서 판 회차 가격. 근거가 없으면 키가 없다(card-discount). */
   previousRoundPrice?: number;
+  /** 이번 회차 한마디. 글이 있을 때만 키가 있다. */
+  roundNote?: string;
 }
 
 export type PublicSaleRoundWithItems = PublicSaleRound & {
@@ -151,7 +160,15 @@ export function toPublicSaleRoundItem(item: SaleRoundItem): PublicSaleRoundItem 
     saleLimitQuantity: item.saleLimitQuantity,
     displayOrder: item.displayOrder,
     status: resolvePublicRoundItemStatus(item),
+    ...roundNoteField(item.roundNote),
   };
+}
+
+/** 이번 회차 한마디: 앞뒤 공백을 걷고 글이 남을 때만 `{ roundNote }`를, 아니면 빈 객체를 돌려준다. */
+export function roundNoteField(note: unknown): { roundNote?: string } {
+  if (typeof note !== 'string') return {};
+  const trimmed = note.trim();
+  return trimmed ? { roundNote: trimmed } : {};
 }
 
 /**
@@ -192,6 +209,21 @@ export function withDemandSignals(
  * 소비자 앱의 "지난 회차"(useSaleRounds pastRounds)와 같은 범위다.
  */
 const PREVIOUS_ROUND_STATUSES: ReadonlyArray<SaleRound['status']> = ['CLOSED', 'COMPLETED'];
+
+/**
+ * 회차 일정 시각을 UTC ISO(`...Z`)로 맞춰 저장한다. 공개 회차 읽기가 `schedule.orderOpenAt` 문자열로
+ * 정렬·비교하므로(PUBLIC_PAST_ROUND_READ_LIMIT) 시차 표기(+09:00 등)가 섞이면 순서가 틀어진다.
+ * DTO가 시차 없는 시각을 막으므로 같은 순간을 그대로 옮긴다.
+ */
+export function toUtcSchedule<T extends object>(schedule: T): T {
+  return Object.fromEntries(
+    Object.entries(schedule).map(([key, value]) => {
+      if (key === 'timezone' || typeof value !== 'string') return [key, value];
+      const millis = Date.parse(value);
+      return [key, Number.isNaN(millis) ? value : new Date(millis).toISOString()];
+    }),
+  ) as T;
+}
 
 function isoMillis(value: unknown): number | null {
   if (typeof value !== 'string') return null;
@@ -325,11 +357,7 @@ export class SaleRoundsService {
   }
   async listPublicRounds(storeId: string) {
     await this.assertPublicRoundStore(storeId);
-    const snap = await this.firestore
-      .collection('saleRounds')
-      .where('storeId', '==', storeId)
-      .where('status', 'in', PUBLIC_SALE_ROUND_STATUSES)
-      .get();
+    const docs = await this.readPublicRoundDocs(storeId);
     // READ-ONLY: public list must not persist automatic transitions.
     // Effective status is derived purely via resolveAutomaticState; storage
     // mutation stays on the authenticated write-side state machine.
@@ -337,7 +365,7 @@ export class SaleRoundsService {
     // visibility is enforced in getPublicRound via toPublicRoundItems
     // (same predicate) plus toPublicSaleRoundItem projection.
     const nowMillis = timestampMillis(this.firestore.Timestamp.now());
-    const rounds = snap.docs.map((doc: any) => {
+    const rounds = docs.map((doc: any) => {
       const storedRound = doc.data() as SaleRound;
       this.assertPublicRoundBoundary(storeId, storedRound);
       const round = this.normalizeRound(this.applyEffectiveState(storedRound, nowMillis));
@@ -346,6 +374,27 @@ export class SaleRoundsService {
         : null;
     });
     return { items: rounds.filter((round): round is PublicSaleRound => round !== null) };
+  }
+  /**
+   * 공개 경로의 회차 문서. 주문할 수 있는 회차(저장 상태 SCHEDULED·OPEN)는 모두, 지난 회차(CLOSED·COMPLETED)는
+   * 주문 시작이 늦은 순으로 PUBLIC_PAST_ROUND_READ_LIMIT개까지만 읽는다. pastOpenBefore를 주면 그보다 주문 시작이
+   * 이른 지난 회차만 읽는다. 저장 상태가 OPEN이어도 실효 상태가 마감일 수 있어, 판정은 부르는 쪽이 실효 상태로 한다.
+   */
+  private async readPublicRoundDocs(storeId: string, pastOpenBefore?: string): Promise<any[]> {
+    let past = this.firestore
+      .collection('saleRounds')
+      .where('storeId', '==', storeId)
+      .where('status', 'in', PUBLIC_PAST_SALE_ROUND_STATUSES) as any;
+    if (pastOpenBefore !== undefined) past = past.where('schedule.orderOpenAt', '<', pastOpenBefore);
+    const [activeSnap, pastSnap] = await Promise.all([
+      this.firestore
+        .collection('saleRounds')
+        .where('storeId', '==', storeId)
+        .where('status', 'in', PUBLIC_ACTIVE_SALE_ROUND_STATUSES)
+        .get(),
+      past.orderBy('schedule.orderOpenAt', 'desc').limit(PUBLIC_PAST_ROUND_READ_LIMIT).get(),
+    ]);
+    return [...activeSnap.docs, ...pastSnap.docs];
   }
   /**
    * 공개 회차 묶음 응답: 판매 예정·판매 중 회차 전부와 최신 마감·완료 회차 pastLimit개를 상품까지 한 번에 준다.
@@ -358,13 +407,9 @@ export class SaleRoundsService {
     pastLimit: number,
   ): Promise<{ items: PublicSaleRoundWithItems[] }> {
     const store = await this.assertPublicRoundStore(storeId);
-    const snap = await this.firestore
-      .collection('saleRounds')
-      .where('storeId', '==', storeId)
-      .where('status', 'in', PUBLIC_SALE_ROUND_STATUSES)
-      .get();
+    const docs = await this.readPublicRoundDocs(storeId);
     const nowMillis = timestampMillis(this.firestore.Timestamp.now());
-    const rounds = snap.docs.flatMap((doc: any) => {
+    const rounds = docs.flatMap((doc: any) => {
       const storedRound = doc.data() as SaleRound;
       this.assertPublicRoundBoundary(storeId, storedRound);
       const round = this.normalizeRound(this.applyEffectiveState(storedRound, nowMillis));
@@ -438,12 +483,11 @@ export class SaleRoundsService {
     current: SaleRound,
     nowMillis: number,
   ): Promise<SaleRoundItem[]> {
-    const snap = await this.firestore
-      .collection('saleRounds')
-      .where('storeId', '==', current.storeId)
-      .where('status', 'in', PUBLIC_SALE_ROUND_STATUSES)
-      .get();
-    const rounds = snap.docs.map((doc: any) =>
+    // 직전 회차는 지금 회차보다 주문 시작이 이른 회차 중에서만 고르므로, 지난 회차는 그 앞쪽만 읽는다.
+    const currentOpenAt = current.schedule?.orderOpenAt;
+    if (typeof currentOpenAt !== 'string' || isoMillis(currentOpenAt) === null) return [];
+    const docs = await this.readPublicRoundDocs(current.storeId, currentOpenAt);
+    const rounds = docs.map((doc: any) =>
       this.normalizeRound(this.applyEffectiveState(doc.data() as SaleRound, nowMillis)),
     );
     const previous = selectPreviousClosedRound(current, rounds);
@@ -478,7 +522,7 @@ export class SaleRoundsService {
       status: 'DRAFT',
       closeReason: null,
       cancellation: null,
-      schedule: dto.schedule,
+      schedule: toUtcSchedule(dto.schedule),
       deliveryRegion: dto.deliveryRegion,
       limits: dto.limits,
       counters: this.emptyCounters(),
@@ -536,7 +580,7 @@ export class SaleRoundsService {
 
       const update: Record<string, unknown> = { updatedAt: now };
       if (dto.name !== undefined) update['name'] = dto.name;
-      if (dto.schedule !== undefined) update['schedule'] = dto.schedule;
+      if (dto.schedule !== undefined) update['schedule'] = toUtcSchedule(dto.schedule);
       if (dto.deliveryRegion !== undefined) update['deliveryRegion'] = dto.deliveryRegion;
       if (dto.limits !== undefined) update['limits'] = dto.limits;
       if (dto.carrotLandingUrl !== undefined) update['carrotLandingUrl'] = dto.carrotLandingUrl;
@@ -734,7 +778,10 @@ export class SaleRoundsService {
       return (value as { toDate: () => Date }).toDate().toISOString();
     }
     const date = new Date(value as string | number);
-    return Number.isNaN(date.getTime()) ? String(value) : date.toISOString();
+    if (!Number.isNaN(date.getTime())) return date.toISOString();
+    // 날짜로 읽을 수 없는 값이다. 원시값은 그대로 문자열로, 객체는 '[object Object]' 대신 고정 표시로 돌려준다.
+    // 어느 쪽이든 dateMillis는 NaN이 되어, 읽을 수 없는 시각이 0(가장 이른 시각)으로 취급되지 않는다.
+    return textField(value, 'invalid-date');
   }
   private dateMillis(value: unknown) {
     const normalized = this.toIsoOrNull(value);
@@ -750,6 +797,7 @@ export class SaleRoundsService {
       roundPrice: number;
       saleLimitQuantity: number;
       displayOrder: number;
+      roundNote?: string;
     }>,
     now: unknown,
   ): Promise<SaleRoundItem[]> {
@@ -776,6 +824,8 @@ export class SaleRoundsService {
         orderedQuantity: 0,
         displayOrder: item.displayOrder,
         status: 'ACTIVE',
+        // 한마디는 선택이다. Firestore는 undefined를 받지 않으므로 글이 있을 때만 키를 둔다.
+        ...roundNoteField(item.roundNote),
         createdAt: now,
         updatedAt: now,
       } as unknown as SaleRoundItem;

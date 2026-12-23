@@ -17,6 +17,7 @@
     "typecheck": "pnpm -r typecheck",
     "test:firestore-rules": "node --test tests/firestore/firestore-rules.test.mjs",
     "test:storage-rules": "node --test tests/storage/storage-rules.test.mjs",
+    "test:rules": "node scripts/test-rules.mjs",
     "load:smoke": "k6 run tests/load/scenarios/smoke.js",
     "load:consumer": "k6 run tests/load/scenarios/consumer-read.js",
     "load:checkout": "k6 run tests/load/scenarios/checkout.js",
@@ -43,13 +44,13 @@
     "night": "node scripts/agent/run-night.mjs"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.2",
-    "@firebase/rules-unit-testing": "^5.0.1",
+    "@biomejs/biome": "^2.6.8",
+    "@firebase/rules-unit-testing": "^5.0.2",
     "dotenv": "^17.4.2",
     "firebase": "^12.11.0",
     "typescript": "^5.5.0"
   },
-  "packageManager": "pnpm@10.32.1",
+  "packageManager": "pnpm@10.32.1+sha512.a706938f0e89ac1456b6563eab4edf1d1faf3368d1191fc5c59790e96dc918e4456ab2e67d613de1043d2e8c81f87303e6b40d4ffeca9df15ef1ad567348f2be",
   "engines": {
     "node": ">=22",
     "pnpm": ">=10"
@@ -72,6 +73,7 @@
       "@google/genai>@modelcontextprotocol/sdk": "-",
       "express@5>qs": "^6.16.0",
       "express@5>body-parser": "^2.4.0",
+      "body-parser@<1.20.9": "^1.20.9",
       "@nestjs/platform-express>multer": "^2.5.0",
       "body-parser@2>qs": "^6.16.0",
       "superagent>qs": "^6.16.0",
@@ -83,7 +85,8 @@
       "@humanfs/node": "^0.16.8",
       "@babel/core": "^7.29.6",
       "postcss-selector-parser@7": "^7.1.6",
-      "ip-address": "^10.7.4"
+      "ip-address": "^10.7.4",
+      "websocket-driver@<0.8.1": "^0.8.1"
     }
   }
 }

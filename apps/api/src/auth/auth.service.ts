@@ -42,6 +42,7 @@ import type { LoginDto } from './dto/login.dto';
 import type { RegisterDto } from './dto/register.dto';
 import type { UpdateMeDto } from './dto/update-me.dto';
 import { emailIdentityKey, normalizeEmail } from './email-identity';
+import { PasswordHashGate, passwordHashBusy } from './password-hash-gate';
 import {
   isProductionEmailLoginAdmitted,
   PRODUCTION_EMAIL_LOGIN_BLOCKED_MESSAGE,
@@ -80,6 +81,21 @@ const USER_ROLES = ['consumer', 'seller', 'driver', 'admin'] as const;
 // 기사 앱(targetRole=driver) 카카오 로그인에서 관리자 계정을 거절할 때 붙이는 code.
 // 기사 앱 `apps/driver/src/auth.ts`가 같은 값을 읽어 로그인 화면 안내로 바꾼다.
 export const KAKAO_LOGIN_DRIVER_APP_ADMIN_ACCOUNT = 'KAKAO_LOGIN_DRIVER_APP_ADMIN_ACCOUNT';
+
+// 승인 전 기사의 로그인(카카오·이메일)을 거절할 때 붙이는 code.
+// 기사 앱 `apps/driver/src/auth.ts`가 같은 값을 읽어 "가입 신청 접수·승인 대기" 안내로 바꾼다.
+export const DRIVER_APPROVAL_PENDING = 'DRIVER_APPROVAL_PENDING';
+const DRIVER_APPROVAL_PENDING_MESSAGE = '승인된 드라이버만 로그인할 수 있습니다.';
+
+// 승인 전 기사 거절. 상태 403·message·error 형태는 그대로 두고 기계 판독용 code만 더한다.
+function driverApprovalPending(): ForbiddenException {
+  return new ForbiddenException({
+    statusCode: 403,
+    message: DRIVER_APPROVAL_PENDING_MESSAGE,
+    error: 'Forbidden',
+    code: DRIVER_APPROVAL_PENDING,
+  });
+}
 
 // 계정이 없거나 비밀번호가 없는 계정의 로그인도 실제 계정과 같은 비용(cost 12)의 bcrypt 비교를
 // 거치게 하는 고정 해시. 어떤 비밀번호와도 일치하지 않는 무작위 값으로 만들었다.
@@ -194,6 +210,8 @@ function rotationGraceRefreshToken(
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
+  // 이메일 로그인·가입의 bcrypt 계산이 libuv 스레드풀을 다 차지하지 않게 하는 동시 실행 상한(PERF-4).
+  private readonly passwordHashGate = new PasswordHashGate();
 
   constructor(
     private readonly firestore: FirestoreService,
@@ -262,7 +280,7 @@ export class AuthService {
       throw new ConflictException(EMAIL_IN_USE_MESSAGE);
     }
 
-    const passwordHash = await bcrypt.hash(dto.password, 12);
+    const passwordHash = await this.passwordHashGate.run(() => bcrypt.hash(dto.password, 12));
     const userId = randomUUID();
     const now = this.firestore.Timestamp.now();
 
@@ -328,6 +346,9 @@ export class AuthService {
     // 이때 감사 기록·토큰 발급은 없다. local·test·Preview·스테이징은 그대로 둔다.
     const productionRuntime = isProductionRuntime(getConfigValues(this.config));
 
+    // 해시 계산 줄이 가득 차면 계정을 읽기 전에 429로 끝낸다. 계정 유무와 무관한 응답이다(PERF-4).
+    if (!this.passwordHashGate.hasCapacity()) throw passwordHashBusy();
+
     const snap = await this.firestore
       .collection('users')
       .where('email', '==', dto.email)
@@ -339,9 +360,8 @@ export class AuthService {
     const userData = snap.empty ? undefined : snap.docs[0].data();
     const passwordHash = userData?.['passwordHash'];
     const hasPassword = typeof passwordHash === 'string';
-    const matched = await bcrypt.compare(
-      dto.password,
-      hasPassword ? passwordHash : DUMMY_PASSWORD_HASH,
+    const matched = await this.passwordHashGate.run(() =>
+      bcrypt.compare(dto.password, hasPassword ? passwordHash : DUMMY_PASSWORD_HASH),
     );
 
     if (productionRuntime && !isProductionEmailLoginAdmitted(userData, Date.now())) {
@@ -372,7 +392,7 @@ export class AuthService {
     }
 
     if (userData['role'] === 'driver' && userData['driverApproved'] !== true) {
-      throw new ForbiddenException('승인된 드라이버만 로그인할 수 있습니다.');
+      throw driverApprovalPending();
     }
 
     const { accessToken, refreshToken } = await this.issueTokens({
@@ -575,7 +595,7 @@ export class AuthService {
     }
 
     if (role === 'driver' && userData['driverApproved'] !== true) {
-      throw new ForbiddenException('승인된 드라이버만 로그인할 수 있습니다.');
+      throw driverApprovalPending();
     }
 
     const { accessToken, refreshToken } = await this.issueTokens({

@@ -11,8 +11,10 @@ export const metadata: Metadata = {
 
 const EFFECTIVE_DATE = '2026년 11월 1일';
 
+// 섹션 제목 18/800(design-standard.md §3). 화면 제목(22/800)보다 한 단계 작다. 보관본(/terms/<시행일>)은 당시 모양 그대로 둔다.
 const headingStyle = {
-  fontSize: 'var(--font-size-xl)',
+  fontSize: 'var(--font-size-lg)',
+  fontWeight: 'var(--fw-extrabold)',
   letterSpacing: '-0.02em',
   lineHeight: 1.4,
   margin: '0 0 12px',
@@ -86,6 +88,10 @@ export default function TermsPage() {
           이번 개정은 결제 확인이 늦어 주문을 접수하지 못한 경우의 환불(제7조)을 추가로 알립니다.
           이번 개정 전 공개본의 시행일은 2026년 8월 30일이고, 그 전 공개본의 시행일은 2026년 8월
           19일입니다.
+        </p>
+        <p>
+          이전 약관은 <a href="/terms/2026-08-30">2026년 8월 30일 시행</a>,{' '}
+          <a href="/terms/2026-08-19">2026년 8월 19일 시행</a> 이용약관에서 확인할 수 있습니다.
         </p>
       </Section>
 

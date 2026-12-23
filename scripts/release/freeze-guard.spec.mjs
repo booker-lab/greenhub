@@ -244,3 +244,18 @@ describe('명령', () => {
     assert.notEqual(run(['unknown']).code, 0);
   });
 });
+
+describe('ci.yml 동결 단계', () => {
+  it('PR 쪽이 아니라 base SHA의 검사 스크립트를 실행한다(PR이 스크립트를 고쳐 우회하지 못하게)', () => {
+    const workflow = readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+    const freezeJob = workflow.slice(workflow.indexOf('\n  freeze:'), workflow.indexOf('\n  ci-ok:'));
+    assert.match(freezeJob, /git worktree add --detach "\$RUNNER_TEMP\/freeze-base" "\$BASE_SHA"/);
+    assert.match(
+      freezeJob,
+      /node "\$RUNNER_TEMP\/freeze-base\/scripts\/release\/freeze-guard\.mjs" pr --base "\$BASE_SHA" --head "\$head_sha"/,
+    );
+    assert.doesNotMatch(freezeJob, /node scripts\/release\/freeze-guard\.mjs/);
+    // base 쪽 상태 파일·스크립트를 읽으려면 base 커밋까지 받아야 한다.
+    assert.match(freezeJob, /fetch-depth: 0/);
+  });
+});

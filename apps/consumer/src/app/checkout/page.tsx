@@ -8,11 +8,11 @@ import type {
   Product,
   SaleType,
 } from '@greenhub/shared';
-import { Button } from '@greenhub/ui/components/button';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Script from 'next/script';
 import { useSession } from 'next-auth/react';
 import { Suspense, useEffect, useRef, useState } from 'react';
+import { Button } from '@/components/Button';
 import { EMPTY_GIFT, type GiftState, giftPayload } from '@/components/benchmark/GiftFields';
 import {
   EMPTY_PACKAGE_LABEL,
@@ -35,6 +35,7 @@ import {
 import { getAcquisitionSnapshot } from '@/lib/acquisition';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 import { getCartValidationError } from '@/lib/cartValidation';
+import { hasDeliveryAddress } from '@/lib/checkout-address';
 import {
   CHECKOUT_HOLD_LIMIT_ORDERS_LABEL,
   CHECKOUT_HOLD_LIMIT_ORDERS_PATH,
@@ -59,7 +60,13 @@ import {
   readCheckoutDraftStorage,
   saveCheckoutDraft,
 } from '@/lib/payment-checkout-draft';
-import { paymentFailureMessage } from '@/lib/payment-failure-message';
+import {
+  failedPaymentNotice,
+  isPaymentWindowFailure,
+  type PaymentFailureNotice,
+  paymentFailureNotice,
+} from '@/lib/payment-failure-message';
+import { DEFAULT_PAYMENT_METHOD } from '@/lib/payment-method-options';
 import { attachPaymentPageGuard, type PaymentPagePhase } from '@/lib/payment-page-guard';
 import {
   buildPaymentRedirectUrl,
@@ -305,7 +312,7 @@ function SingleCheckoutContent() {
     zipCode: '',
   });
   const [deliveryPhone, setDeliveryPhone] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('kakaopay');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(DEFAULT_PAYMENT_METHOD);
 
   const orderRequest: CreateOrderRequest = {
     productId,
@@ -336,8 +343,7 @@ function SingleCheckoutContent() {
   const isLoading = state === 'creating' || state === 'paying';
   const canPay =
     !isLoading &&
-    !!address.address &&
-    !!address.zipCode &&
+    hasDeliveryAddress(address) &&
     PHONE_PATTERN.test(deliveryPhone.trim()) &&
     !!session;
 
@@ -355,7 +361,9 @@ function SingleCheckoutContent() {
       canPay={canPay}
       error={
         error ??
-        (productUnavailable ? '상품 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.' : null)
+        (productUnavailable
+          ? failedPaymentNotice('상품 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.')
+          : null)
       }
       onPay={requestPayment}
       singleSummary={{ quantity, deliveryMethod, requestedDeliveryDate }}
@@ -372,9 +380,10 @@ function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
     zipCode: '',
   });
   const [deliveryPhone, setDeliveryPhone] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('kakaopay');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(DEFAULT_PAYMENT_METHOD);
   const [state, setState] = useState<PaymentPagePhase>('idle');
-  const [error, setError] = useState<string | null>(null);
+  // 문구와 종류를 함께 둔다: 고객이 결제창을 닫은 안내(canceled)만 중립 면, 그 밖은 빨강 면으로 그린다.
+  const [error, setError] = useState<PaymentFailureNotice | null>(null);
   const paymentAttemptIds = useRef(new Map<string, string>());
   // 이탈 경고·같은 탭 복귀 판단은 렌더를 기다리지 않고 이 값으로 한다(C-01).
   const phase = useRef<PaymentPagePhase>('idle');
@@ -407,8 +416,7 @@ function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
   const canPay =
     !cartValidationError &&
     !isLoading &&
-    !!address.address &&
-    !!address.zipCode &&
+    hasDeliveryAddress(address) &&
     PHONE_PATTERN.test(deliveryPhone.trim()) &&
     !!session &&
     cartItems.length > 0;
@@ -417,7 +425,7 @@ function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
     if (state !== 'idle' && state !== 'error') return;
     const generation = attemptGeneration.current;
     if (cartValidationError) {
-      setError(cartValidationError);
+      setError(failedPaymentNotice(cartValidationError));
       transition('error');
       return;
     }
@@ -429,7 +437,7 @@ function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
       configuration = readPortonePaymentConfiguration(paymentMethod);
     } catch {
       // 결제 설정 원문 대신 고객 문구를 보인다.
-      setError(CHECKOUT_PAYMENT_UNAVAILABLE_MESSAGE);
+      setError(failedPaymentNotice(CHECKOUT_PAYMENT_UNAVAILABLE_MESSAGE));
       transition('error');
       return;
     }
@@ -475,7 +483,7 @@ function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        setError(body.message ?? ORDER_CREATE_FAILED_MESSAGE);
+        setError(failedPaymentNotice(body.message ?? ORDER_CREATE_FAILED_MESSAGE));
         transition('error');
         return;
       }
@@ -513,9 +521,9 @@ function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
       }
       // 같은 탭 복귀로 상태를 되돌린 뒤 늦게 끝난 이전 결제창 결과는 무시한다.
       if (generation !== attemptGeneration.current) return;
-      if (response && 'code' in response) {
-        // PG 원문 코드는 화면에 쓰지 않고 고객 문구로 바꾼다.
-        setError(paymentFailureMessage(response));
+      if (isPaymentWindowFailure(response)) {
+        // PG 원문 코드는 화면에 쓰지 않고 고객 문구로 바꾼다. 취소인지 실패인지도 함께 담는다.
+        setError(paymentFailureNotice(response));
         transition('error');
         return;
       }
@@ -539,7 +547,7 @@ function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
       onPaymentMethodChange={setPaymentMethod}
       isLoading={isLoading}
       canPay={canPay}
-      error={cartValidationError ?? error}
+      error={cartValidationError ? failedPaymentNotice(cartValidationError) : error}
       onPay={handlePay}
     />
   );
@@ -583,7 +591,7 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
   const [address, setAddress] = useState<DeliveryAddress>(EMPTY_DELIVERY_ADDRESS);
   const [deliveryPhone, setDeliveryPhone] = useState('');
   const [requestNote, setRequestNote] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('kakaopay');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(DEFAULT_PAYMENT_METHOD);
   const [acquisition, setAcquisition] = useState<OrderAcquisitionSnapshot | null>(null);
   const storeId = cartItems[0]?.storeId ?? '';
   const saleRounds = useSaleRounds(storeId || null);
@@ -714,15 +722,14 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
   const scheduleError = resolveRoundScheduleError(saleRounds.status, saleRounds.error, !!schedule);
   const staleDetail = staleRoundsDetail(saleRounds.error);
   // 마감 안내가 보이면 같은 뜻의 오류(API 거절 문구·회차 확인 안내)를 겹쳐 보이지 않는다.
-  const formError = roundClosed ? null : (scheduleError ?? error);
+  const formError = roundClosed ? null : scheduleError ? failedPaymentNotice(scheduleError) : error;
   const deliveryPhoneValid = isKoreanMobilePhone(deliveryPhone.trim());
   const canPay =
     !roundClosed &&
     !isLoading &&
     !!schedule &&
     !saleRounds.isStale &&
-    !!address.address &&
-    !!address.zipCode &&
+    hasDeliveryAddress(address) &&
     deliveryPhoneValid &&
     !!session;
   // 선물을 켰으면 받는 분·보내는 분 이름을 모두 적어야 결제한다(gift).
@@ -803,6 +810,7 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
             />
           ) : undefined
         }
+        roundDeliveryEndAt={schedule?.round.schedule.deliveryEndAt ?? null}
         benchmark={{
           arrivalLabel:
             isFeatureOn('arrival-everywhere') && schedule

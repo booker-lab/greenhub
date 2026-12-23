@@ -7,6 +7,7 @@ import ts from 'typescript';
 const require = createRequire(import.meta.url);
 const { NextRequest } = require('next/server');
 const { unstable_doesMiddlewareMatch } = require('next/experimental/testing/server');
+const { getPathMatch } = require('next/dist/shared/lib/router/utils/path-match');
 
 async function loadTs(path, resolveImport) {
   const source = await readFile(new URL(path, import.meta.url), 'utf8');
@@ -147,6 +148,53 @@ test('matcher는 API, Next 정적 파일, 서비스워커, 매니페스트, 이�
     '/icons/icon-192x192.png',
     '/images/hero.webp',
   ]) {
+    assert.equal(unstable_doesMiddlewareMatch({ config, url: path }), false, path);
+  }
+});
+
+// 2026-12-05 BACKLOG CSP-ENFORCE: Vercel은 응답 헤더를 렌더링 함수의 요청 헤더에도 덮어쓰고, Next는 요청의
+// content-security-policy를 report-only보다 먼저 읽는다. next.config의 강제 CSP(script-src 없음)가 동적 화면에 붙으면
+// proxy가 넘긴 nonce 정책이 가려져 스크립트에 nonce가 붙지 않는다. 그래서 두 경로 집합은 서로 겹치지 않아야 한다.
+const configSource = await readFile(new URL('../next.config.ts', import.meta.url), 'utf8');
+const cspSource = configSource.match(/export const BASE_CSP_HEADER_SOURCE = '([^']+)'/)?.[1];
+const matchesBaseCsp = (path) =>
+  getPathMatch(cspSource, { removeUnnamedParams: true })(path) !== false;
+
+test('next.config 강제 CSP 경로: proxy가 nonce를 다는 동적 화면에는 붙지 않는다', () => {
+  assert.ok(cspSource);
+  for (const path of [
+    '/login',
+    '/cart',
+    '/mypage',
+    '/mypage/orders/o-1',
+    '/mypage/addresses',
+    '/checkout',
+    '/checkout/success',
+    '/order/success',
+  ]) {
+    assert.equal(matchesBaseCsp(path), false, path);
+    assert.equal(unstable_doesMiddlewareMatch({ config, url: path }), true, path);
+  }
+});
+
+test('next.config 강제 CSP 경로: proxy를 거치지 않는 공개 화면·API·정적 파일에는 붙는다', () => {
+  for (const path of [
+    '/',
+    '/products/p-1',
+    '/category',
+    '/search',
+    '/terms',
+    '/orders',
+    '/mypages',
+    '/login/extra',
+    '/cart/extra',
+    '/api/csp-report',
+    '/_next/static/chunks/main.js',
+    '/sw.js',
+    '/manifest.json',
+    '/icons/icon-192x192.png',
+  ]) {
+    assert.equal(matchesBaseCsp(path), true, path);
     assert.equal(unstable_doesMiddlewareMatch({ config, url: path }), false, path);
   }
 });

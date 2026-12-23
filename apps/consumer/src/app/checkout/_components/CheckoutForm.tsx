@@ -6,11 +6,11 @@ import {
   ORDER_REQUEST_NOTE_MAX_LENGTH,
 } from '@greenhub/shared';
 import { Alert, AlertDescription } from '@greenhub/ui/components/alert';
-import { Button } from '@greenhub/ui/components/button';
 import { Checkbox } from '@greenhub/ui/components/checkbox';
 import { Field, FieldDescription, FieldLabel } from '@greenhub/ui/components/field';
 import { Input } from '@greenhub/ui/components/input';
 import { Textarea } from '@greenhub/ui/components/textarea';
+import { cn } from '@greenhub/ui/lib/utils';
 import {
   type ComponentProps,
   type CSSProperties,
@@ -19,6 +19,7 @@ import {
   useId,
   useState,
 } from 'react';
+import { Button } from '@/components/Button';
 import GiftFields, { type GiftState } from '@/components/benchmark/GiftFields';
 import PackageLabelFields, {
   type PackageLabelState,
@@ -26,8 +27,21 @@ import PackageLabelFields, {
 import { LoadingButton } from '@/components/LoadingButton';
 import { type CartItem, isRoundCartItem } from '@/hooks/useCart';
 import type { PaymentMethod } from '@/hooks/usePayment';
+import {
+  ADDRESS_MAX_LENGTH,
+  ADDRESS_SEARCH_UNAVAILABLE_MESSAGE,
+  hasDeliveryAddress,
+  isIcheonAddressPrefix,
+  MANUAL_ADDRESS_PLACEHOLDER,
+  normalizeManualAddress,
+  normalizeManualZipCode,
+  readPostcodeConstructor,
+} from '@/lib/checkout-address';
+import type { PaymentFailureNotice } from '@/lib/payment-failure-message';
 import { PAYMENT_METHOD_OPTIONS, paymentButtonLabel } from '@/lib/payment-method-options';
 import { roundPayBlockers } from '@/lib/payment-readiness';
+import { formatRoundDeliveryPromise } from '@/lib/round-schedule-label';
+import { TOUCH_CHECKBOX, TOUCH_HEIGHT } from '@/lib/touch-target';
 
 const DELIVERY_LABELS: Record<DeliveryMethod, string> = {
   direct: '꽃차 직배송',
@@ -52,7 +66,8 @@ export interface CheckoutFormProps {
   onPaymentMethodChange: (m: PaymentMethod) => void;
   isLoading: boolean;
   canPay: boolean;
-  error: string | null;
+  /** 결제 버튼 위 안내. kind가 canceled(고객이 결제창을 닫음)면 중립 면, failed면 빨강 면으로 그린다. */
+  error: PaymentFailureNotice | null;
   /** 오류 안내 아래에 둘 다음 행동(예: 결제 예약 한도로 막혔을 때 주문 내역으로 가기, C-02). 오류가 있을 때만 보인다. */
   errorAction?: ReactNode;
   onPay: () => void;
@@ -71,6 +86,8 @@ export interface CheckoutFormProps {
   roundPayReadiness?: { phoneValid: boolean; giftReady: boolean; packageLabelReady: boolean };
   /** 회차 주문이 마감됐을 때 결제 버튼 바로 위에 보일 안내(C-13). 있으면 빠진 조건 목록은 보이지 않는다. */
   closedNotice?: ReactNode;
+  /** 회차 결제의 문 앞 도착 시각(schedule.deliveryEndAt). 필수 고지의 배송 약속을 이 값으로 쓴다. 없으면 고정 문구. */
+  roundDeliveryEndAt?: string | null;
 }
 
 export function isIcheonDeliveryAddress(value: string): boolean {
@@ -88,6 +105,7 @@ function formatDeliveryDate(iso: string): string {
 // ① 외형 유지: Mantine TextInput·Textarea(InputWrapper)와 같은 구조·연결. 라벨(for) → 설명(p) → 입력칸 → 오류(p).
 // 입력칸은 오류·설명을 aria-describedby로 가리키고 오류가 있으면 aria-invalid다. Mantine 감싸개는 역할이 없는
 // div라 Field의 role="group"은 지운다. 필수 표시는 FieldLabel required(" *", aria-hidden)와 입력칸 required.
+// 라벨 글자에 "(필수)"가 이미 있는 칸은 requiredMark={false}로 빨간 별표를 뺀다(빨강은 문제 상태에만, design-standard §2).
 function useFieldIds(description: ReactNode, error: ReactNode) {
   const id = useId();
   const descriptionId = description ? `${id}-description` : undefined;
@@ -108,6 +126,7 @@ function FieldFrame({
   error,
   errorId,
   required,
+  requiredMark = true,
   style,
   children,
 }: {
@@ -118,6 +137,7 @@ function FieldFrame({
   error?: ReactNode;
   errorId?: string;
   required?: boolean;
+  requiredMark?: boolean;
   style?: CSSProperties;
   children: ReactNode;
 }) {
@@ -125,12 +145,22 @@ function FieldFrame({
     // biome-ignore lint/a11y/useValidAriaRole: Field 기본 role="group"을 지워 Mantine 감싸개(역할 없는 div)와 같은 접근성 트리로 둔다.
     <Field role={undefined} style={style}>
       {label && (
-        <FieldLabel htmlFor={id} required={required}>
+        <FieldLabel
+          htmlFor={id}
+          required={required && requiredMark}
+          // 별표를 빼도 라벨 배치는 별표가 있을 때와 같게 둔다(FieldLabel required의 inline-block).
+          className={cn('font-bold', required && !requiredMark && 'inline-block')}
+        >
           {label}
         </FieldLabel>
       )}
       {description && (
-        <FieldDescription id={descriptionId} className="m-0">
+        // ② 방향(design-standard §3): 굵지 않은 설명 글씨는 15px(text-sm, 줄 높이 1.45)·보조 글자색.
+        // 공용 FieldDescription 기본값(13px·gray-6, 흰 바탕 대비 3.3:1)을 이 화면에서만 덮어쓴다.
+        <FieldDescription
+          id={descriptionId}
+          className="m-0 text-sm leading-[1.45] text-muted-foreground"
+        >
           {description}
         </FieldDescription>
       )}
@@ -139,7 +169,7 @@ function FieldFrame({
         <p
           id={errorId}
           data-slot="field-error"
-          className="m-0 text-xs leading-[1.2] font-normal text-ui-red"
+          className="m-0 text-sm leading-[1.45] font-normal text-[var(--color-danger)]"
         >
           {error}
         </p>
@@ -153,12 +183,15 @@ function TextInput({
   description,
   error,
   required,
+  requiredMark,
   style,
+  className,
   ...props
 }: Omit<ComponentProps<typeof Input>, 'size'> & {
   label?: ReactNode;
   description?: ReactNode;
   error?: ReactNode;
+  requiredMark?: boolean;
 }) {
   const { id, descriptionId, errorId, describedBy } = useFieldIds(description, error);
   return (
@@ -170,14 +203,17 @@ function TextInput({
       error={error}
       errorId={errorId}
       required={required}
+      requiredMark={requiredMark}
       style={style}
     >
+      {/* 입력칸 높이 44px(design-standard §4). 공용 Input 기본 36px는 그대로다. */}
       <Input
         id={id}
         required={required}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
         {...props}
+        className={cn(TOUCH_HEIGHT, className)}
       />
     </FieldFrame>
   );
@@ -217,9 +253,13 @@ export default function CheckoutForm({
   benchmark,
   roundPayReadiness,
   closedNotice,
+  roundDeliveryEndAt,
 }: CheckoutFormProps) {
   const [roundDetailsConfirmed, setRoundDetailsConfirmed] = useState(false);
   const [deliveryPhoneTouched, setDeliveryPhoneTouched] = useState(false);
+  // 주소 직접 입력: 우편번호 검색을 쓸 수 없거나 고객이 고르면 주소·우편번호 칸을 직접 적게 연다.
+  const [manualAddress, setManualAddress] = useState(false);
+  const [addressSearchNotice, setAddressSearchNotice] = useState<string | null>(null);
   const isRoundCheckout = items.length > 0 && items.every(isRoundCartItem);
   // 선물하기(gift)를 켜면 배송 연락처(받는 분 휴대폰)를 선물 칸의 "받는 분" 묶음으로 옮긴다.
   const giftOn = isRoundCheckout && Boolean(benchmark?.gift?.value.enabled);
@@ -239,7 +279,7 @@ export default function CheckoutForm({
   const payBlockers =
     !closedNotice && isRoundCheckout && roundPayReadiness && !effectiveCanPay && !isLoading
       ? roundPayBlockers({
-          hasAddress: Boolean(address.address && address.zipCode),
+          hasAddress: hasDeliveryAddress(address),
           isIcheonAddress,
           phoneValid: roundPayReadiness.phoneValid,
           giftReady: roundPayReadiness.giftReady,
@@ -253,17 +293,32 @@ export default function CheckoutForm({
     if (confirmationKey) setRoundDetailsConfirmed(false);
   }, [confirmationKey]);
 
+  function startManualAddress(notice: string | null) {
+    setManualAddress(true);
+    setAddressSearchNotice(notice);
+  }
+
   function openAddressSearch() {
-    new window.daum.Postcode({
-      oncomplete(data) {
-        onAddressChange({
-          ...address,
-          address: data.address,
-          zipCode: data.zonecode,
-          addressDetail: '',
-        });
-      },
-    }).open();
+    const Postcode = readPostcodeConstructor(window);
+    if (!Postcode) {
+      startManualAddress(ADDRESS_SEARCH_UNAVAILABLE_MESSAGE);
+      return;
+    }
+    try {
+      new Postcode({
+        oncomplete(data) {
+          setAddressSearchNotice(null);
+          onAddressChange({
+            ...address,
+            address: data.address,
+            zipCode: data.zonecode,
+            addressDetail: '',
+          });
+        },
+      }).open();
+    } catch {
+      startManualAddress(ADDRESS_SEARCH_UNAVAILABLE_MESSAGE);
+    }
   }
 
   const buttonLabel = isLoading ? '처리 중...' : paymentButtonLabel(paymentMethod);
@@ -304,7 +359,7 @@ export default function CheckoutForm({
                       className="m-0 leading-[1.55]"
                       style={{
                         fontSize: 'var(--font-size-sm)',
-                        fontWeight: 'var(--fw-medium)',
+                        fontWeight: 'var(--fw-regular)',
                         color: 'var(--color-text)',
                         flex: 1,
                       }}
@@ -452,25 +507,66 @@ export default function CheckoutForm({
           <TextInput
             style={{ flex: 1 }}
             label={isRoundCheckout ? '이천시 배송 가능 주소' : undefined}
-            placeholder="주소 검색 후 자동 입력 *"
+            placeholder={manualAddress ? MANUAL_ADDRESS_PLACEHOLDER : '주소 검색 후 자동 입력 *'}
             value={address.address}
-            readOnly
+            readOnly={!manualAddress}
+            maxLength={manualAddress ? ADDRESS_MAX_LENGTH : undefined}
+            onChange={
+              manualAddress
+                ? (e) =>
+                    onAddressChange({ ...address, address: normalizeManualAddress(e.target.value) })
+                : undefined
+            }
             error={
-              isRoundCheckout && address.address && !isIcheonAddress
+              isRoundCheckout &&
+              address.address &&
+              !isIcheonAddress &&
+              !(manualAddress && isIcheonAddressPrefix(address.address))
                 ? '경기도 이천시 주소만 주문할 수 있어요.'
                 : undefined
             }
           />
-          <Button variant="outline-gray" onClick={openAddressSearch}>
+          {/* 검정 글자 외곽선(plain). 회색 외곽선 글자는 대비 3.3:1이었다(design-standard §4). */}
+          <Button variant="plain" onClick={openAddressSearch}>
             주소 검색
           </Button>
         </div>
+        {addressSearchNotice && (
+          <p role="status" className="m-0 text-sm" style={{ color: 'var(--color-danger)' }}>
+            {addressSearchNotice}
+          </p>
+        )}
+        {!manualAddress && (
+          <button
+            type="button"
+            className={cn(
+              // 눌리는 높이 44px(design-standard §4). 글자 크기와 밑줄은 그대로다.
+              'm-0 inline-flex items-center self-start border-0 bg-transparent p-0 text-sm underline',
+              TOUCH_HEIGHT,
+            )}
+            style={{ color: 'var(--color-text-secondary)' }}
+            onClick={() => startManualAddress(null)}
+          >
+            주소 검색이 안 되나요? 직접 입력하기
+          </button>
+        )}
         <TextInput
           placeholder="상세 주소"
           value={address.addressDetail}
           onChange={(e) => onAddressChange({ ...address, addressDetail: e.target.value })}
         />
-        <TextInput placeholder="우편번호 (자동 입력)" value={address.zipCode} readOnly />
+        <TextInput
+          placeholder={manualAddress ? '우편번호 (모르면 비워 두세요)' : '우편번호 (자동 입력)'}
+          value={address.zipCode}
+          readOnly={!manualAddress}
+          inputMode={manualAddress ? 'numeric' : undefined}
+          onChange={
+            manualAddress
+              ? (e) =>
+                  onAddressChange({ ...address, zipCode: normalizeManualZipCode(e.target.value) })
+              : undefined
+          }
+        />
         {!giftOn && (
           <TextInput
             label={isRoundCheckout ? '배송 연락처 (필수)' : '연락처'}
@@ -487,6 +583,8 @@ export default function CheckoutForm({
             error={deliveryPhoneTouched && deliveryPhoneError ? deliveryPhoneError : undefined}
             autoComplete="tel"
             required
+            // 회차 결제의 라벨은 "(필수)"를 글자로 쓰므로 별표를 겹쳐 쓰지 않는다.
+            requiredMark={!isRoundCheckout}
           />
         )}
         {isRoundCheckout && benchmark?.gift && (
@@ -557,9 +655,11 @@ export default function CheckoutForm({
             <div className="flex flex-col gap-2.5">
               <p
                 className="m-0 text-sm"
-                style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-primary-dark)' }}
+                style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-text)' }}
               >
-                경기도 이천시 직접배송만 제공하며 화요일 오전 9시까지 문 앞 배송합니다.
+                {/* 고지는 손님에게 하는 약속이라 회차의 실제 도착 시각을 쓴다(2026-11-26 사용자 결정). 읽지 못할 때만 "화요일 오전 9시까지". */}
+                경기도 이천시 직접배송만 제공하며 {formatRoundDeliveryPromise(roundDeliveryEndAt)}
+                합니다.
               </p>
               <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
                 안전한 배송이 어려운 기상 상황에는 배송이 연기될 수 있으며, 판매자 책임으로 재배송비
@@ -578,11 +678,11 @@ export default function CheckoutForm({
 
           <div
             className="p-4"
-            style={{ background: 'var(--color-deadline-surface)', borderRadius: 'var(--radius)' }}
+            style={{ background: 'var(--color-surface-muted)', borderRadius: 'var(--radius)' }}
           >
             <p
               className="m-0 mb-1 text-sm"
-              style={{ fontWeight: 'var(--fw-extrabold)', color: 'var(--color-deadline-text)' }}
+              style={{ fontWeight: 'var(--fw-extrabold)', color: 'var(--color-text)' }}
             >
               결제 직전 확인
             </p>
@@ -592,6 +692,7 @@ export default function CheckoutForm({
             </p>
             <Checkbox
               label="주문 상품·수량·회차 가격을 확인했어요(필수)"
+              className={TOUCH_CHECKBOX}
               checked={roundDetailsConfirmed}
               onCheckedChange={(checked) => setRoundDetailsConfirmed(checked)}
             />
@@ -639,7 +740,7 @@ export default function CheckoutForm({
               <p
                 className="m-0 leading-[1.55]"
                 style={{
-                  fontWeight: isSelected ? 'var(--fw-bold)' : 'var(--fw-medium)',
+                  fontWeight: isSelected ? 'var(--fw-bold)' : 'var(--fw-regular)',
                   fontSize: 'var(--font-size-sm)',
                 }}
               >
@@ -649,18 +750,6 @@ export default function CheckoutForm({
           );
         })}
       </div>
-
-      {error && (
-        // Mantine Alert(light red·mb sm, role="alert") 계산값
-        <Alert variant="destructive" role="alert" className="mb-3">
-          <AlertDescription>
-            <p className="m-0 leading-[1.55]" style={{ fontSize: 'var(--font-size-sm)' }}>
-              {error}
-            </p>
-            {errorAction}
-          </AlertDescription>
-        </Alert>
-      )}
 
       {payBlockers.length > 0 && (
         <div id={payBlockersId} className="mb-3">
@@ -681,20 +770,80 @@ export default function CheckoutForm({
         </div>
       )}
 
-      {closedNotice}
-
-      <LoadingButton
-        size="lg"
-        className="w-full"
-        disabled={!effectiveCanPay}
-        loading={isLoading}
-        aria-describedby={payBlockers.length > 0 ? payBlockersId : undefined}
-        onClick={() => {
-          if (effectiveCanPay) onPay();
+      {/* 하단 고정 바(design-standard §5 "하단 고정 결제 버튼", 2026-11-20 사용자 결정 Q1-A): 폼을 읽는 동안 화면 아래에
+          붙어 결제 금액과 결제 버튼이 늘 보이고, 폼 끝에서는 제자리(사업자 정보 위)에 놓인다. 결제 오류와 마감 안내는
+          어디서 눌러도 보이게 바 안에 둔다. 빠진 조건 목록은 바 바로 앞 본문에 두고 버튼이 가리킨다. */}
+      <div
+        className="sticky bottom-0 z-10 -mx-4 flex flex-col px-4 pt-3"
+        style={{
+          background: 'var(--color-bg)',
+          boxShadow: 'var(--bar-shadow)',
+          paddingBottom: 'calc(12px + env(safe-area-inset-bottom))',
         }}
       >
-        {buttonLabel}
-      </LoadingButton>
+        {error && (
+          // Mantine Alert(mb sm, role="alert") 계산값. 고객이 결제창을 닫은 안내는 문제 상태가 아니라 중립 면이고,
+          // 결제 실패·주문 거절·결제 불가는 빨강 면이다(design-standard.md §2 "빨강은 문제 상태에만").
+          <Alert
+            variant={error.kind === 'canceled' ? 'secondary' : 'destructive'}
+            role="alert"
+            className="mb-3"
+          >
+            <AlertDescription>
+              <p className="m-0 leading-[1.55]" style={{ fontSize: 'var(--font-size-sm)' }}>
+                {error.message}
+              </p>
+              {errorAction}
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {closedNotice}
+
+        {/* 금액 줄은 위 "주문 정보"와 같은 규칙이다(null이면 확인 중, 0이면 숨김). 확인 중 알림(aria-live)은 위 한 곳만 한다. */}
+        {(totalAmount === null || totalAmount > 0) && (
+          <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4">
+            <p
+              className="m-0 leading-[1.55]"
+              style={{ fontSize: 'var(--font-size-sm)', fontWeight: 'var(--fw-bold)' }}
+            >
+              결제 금액
+            </p>
+            {totalAmount === null ? (
+              <p
+                className="m-0 leading-[1.55]"
+                style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
+              >
+                금액 확인 중...
+              </p>
+            ) : (
+              <p
+                className="m-0 min-w-0 leading-[34px]"
+                style={{
+                  fontSize: 22,
+                  fontVariantNumeric: 'tabular-nums',
+                  fontWeight: 'var(--fw-extrabold)',
+                }}
+              >
+                {totalAmount.toLocaleString()}원
+              </p>
+            )}
+          </div>
+        )}
+
+        <LoadingButton
+          size="lg"
+          className="w-full"
+          disabled={!effectiveCanPay}
+          loading={isLoading}
+          aria-describedby={payBlockers.length > 0 ? payBlockersId : undefined}
+          onClick={() => {
+            if (effectiveCanPay) onPay();
+          }}
+        >
+          {buttonLabel}
+        </LoadingButton>
+      </div>
     </div>
   );
 }

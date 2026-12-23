@@ -1,6 +1,6 @@
 import { defaultMarketRefForm, type MarketRefForm } from '@/lib/market-price';
 import { defaultExtras, type ProductExtrasForm } from './productExtras';
-import type { SelectionForm } from './TouchSelector';
+import { defaultSelection, type SelectionForm } from './TouchSelector';
 
 export const CATEGORIES = [
   { value: 'cut_flower', label: '절화' },
@@ -14,8 +14,6 @@ export const DELIVERY_SIZES = [
   { value: 'large', label: '대형' },
 ] as const;
 
-export const STEP_LABELS = ['사진·품종', '터치 선택', '판매자 메모', 'AI 미리보기', '가격·배송'];
-
 export interface GroupConfigForm {
   minQuantity: string;
   targetQuantity: string;
@@ -23,12 +21,6 @@ export interface GroupConfigForm {
   recruitDeadline: string;
   groupDeliveryDate: string;
   groupDeliveryMethod: 'direct' | 'parcel';
-}
-
-export interface ContentForm {
-  headline: string;
-  description: string;
-  isEditedByUser: boolean;
 }
 
 export interface ProductFormData {
@@ -41,9 +33,8 @@ export interface ProductFormData {
   images: string[];
   varietyId: string;
   selection: SelectionForm;
-  sellerNote: string;
-  content: ContentForm;
-  sellerOverride: boolean;
+  /** 고르는 기준. 경매에서 이 기준에 맞는 꽃만 골라 보낸다는 약속이다. */
+  pickCriteria: string[];
   /**
    * 팔도감 벤치마킹 비교용 추가 정보(기능 토글이 켜졌을 때만 화면에 보이고 제출된다).
    * 단, 상품정보제공고시(extras.notice)는 법정 표시라 토글과 상관없이 항상 보이고 제출된다.
@@ -79,17 +70,8 @@ export function defaultForm(): ProductFormData {
     },
     images: [],
     varietyId: '',
-    selection: {
-      colors: [],
-      stemType: '외대',
-      fragrance: 'none',
-      bloomCondition: 'half',
-      careLevel: 'normal',
-      bundleUnit: '',
-    },
-    sellerNote: '',
-    content: { headline: '', description: '', isEditedByUser: false },
-    sellerOverride: false,
+    selection: defaultSelection(),
+    pickCriteria: [],
     extras: defaultExtras(),
     marketRef: defaultMarketRefForm(),
   };

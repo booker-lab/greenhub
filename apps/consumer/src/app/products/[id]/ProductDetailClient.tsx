@@ -2,10 +2,10 @@
 
 import type { Product, SaleRoundItem, SalesMode, Variety } from '@greenhub/shared';
 import { normalizeSalesMode } from '@greenhub/shared';
-import { Button, ButtonLink } from '@greenhub/ui/components/button';
 import Link from 'next/link';
 import { notFound, usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { Button, ButtonLink } from '@/components/Button';
 import DetailExtras from '@/components/benchmark/DetailExtras';
 import PanelExtras from '@/components/benchmark/PanelExtras';
 import ProductTopBar from '@/components/ProductTopBar';
@@ -18,9 +18,11 @@ import {
 } from '@/hooks/useSaleRounds';
 import { captureAcquisition } from '@/lib/acquisition';
 import { getApiBaseUrl } from '@/lib/api-base-url';
+import { isFeatureOn } from '@/lib/features';
 import { classifyStoreProfileFailure, fetchPublicStoreProfile } from '@/lib/public-store-profile';
 import { resolveRoundProductAvailability } from '@/lib/round-product-state';
 import ProductActions from './_components/ProductActions';
+import ProductDetailRestructured from './_components/ProductDetailRestructured';
 import ProductImages from './_components/ProductImages';
 import ProductInfo from './_components/ProductInfo';
 import RoundPurchasePanel, { RoundPurchaseNotices } from './_components/RoundPurchasePanel';
@@ -312,12 +314,13 @@ function RoundUnavailableProductDetail({
             className="p-4"
             role="status"
             aria-label={label}
-            style={{ background: 'var(--color-deadline-surface)', borderRadius: 'var(--radius)' }}
+            // 노랑은 주문 마감에만 쓴다(design-direction.md §3.1). 회차 밖 상품 안내는 연회색 면 + 검정 글자.
+            style={{ background: 'var(--color-surface-muted)', borderRadius: 'var(--radius)' }}
           >
             <p
               className="m-0 leading-[1.55]"
               style={{
-                color: 'var(--color-deadline-text)',
+                color: 'var(--color-text)',
                 fontSize: 'var(--font-size-md)',
                 fontWeight: 'var(--fw-extrabold)',
               }}
@@ -339,7 +342,13 @@ function RoundUnavailableProductDetail({
   );
 }
 
-function ProductDetailContent({ product, variety, roundProduct }: ProductDetailContentProps) {
+export function ProductDetailContent({ product, variety, roundProduct }: ProductDetailContentProps) {
+  if (roundProduct && isFeatureOn('product-detail-restructure')) {
+    return (
+      <ProductDetailRestructured product={product} variety={variety} roundProduct={roundProduct} />
+    );
+  }
+
   return (
     <div className="mx-auto max-w-[720px] p-0">
       <ProductTopBar />
@@ -361,7 +370,9 @@ function ProductDetailContent({ product, variety, roundProduct }: ProductDetailC
         {roundProduct && <PanelExtras product={product} item={roundProduct.item} />}
         <ProductInfo product={product} variety={variety} showSummary={!roundProduct} />
         {roundProduct && <DetailExtras product={product} round={roundProduct.round} />}
-        {roundProduct && <RoundPurchaseNotices />}
+        {roundProduct && (
+          <RoundPurchaseNotices deliveryEndAt={roundProduct.round.schedule.deliveryEndAt} />
+        )}
         {roundProduct ? (
           <ProductActions product={product} roundProduct={roundProduct} />
         ) : (
@@ -502,13 +513,16 @@ function RoundDirectProductDetail({
           <div
             className="mt-3 p-3"
             role="alert"
+            // 홈의 지난 정보 안내와 같은 연회색 면 + 검정 굵은 첫 줄이다(초록은 행동에만, 2026-12-02).
             style={{
-              background: 'var(--color-primary-surface)',
+              background: 'var(--color-surface-muted)',
               borderRadius: 'var(--radius)',
-              border: 'var(--border)',
             }}
           >
-            <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+            <p
+              className="m-0 text-sm"
+              style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-text)' }}
+            >
               {saleRounds.error ?? saleRoundsErrorMessage(null)}
             </p>
             <p className="m-0 mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>

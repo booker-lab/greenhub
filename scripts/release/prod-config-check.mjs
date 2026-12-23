@@ -42,6 +42,7 @@ export const RAILWAY_CHECKED_KEYS = Object.freeze([
   'JWT_REFRESH_SECRET',
   'PORTONE_STORE_ID',
   'PORTONE_WEBHOOK_SECRET',
+  'KAKAO_APP_ID',
   'GOOGLE_GEMINI_BASE_URL',
   'CORS_ALLOW_VERCEL_PREVIEWS',
   'TRUST_PROXY_HOPS',
@@ -57,6 +58,7 @@ export const CHECK_NAMES = Object.freeze([
   'jwt_refresh_secret_min_32_bytes',
   'portone_store_id_set',
   'portone_webhook_secret_set',
+  'kakao_app_id_set',
   'google_gemini_base_url_absent',
   'cors_vercel_previews_not_allowed',
   'trust_proxy_hops_valid',
@@ -287,6 +289,8 @@ export function evaluate({ railway, vercel }) {
       : check(UNKNOWN, '값 없음');
     checks.portone_store_id_set = check(isSet(railway.PORTONE_STORE_ID) ? PASS : FAIL);
     checks.portone_webhook_secret_set = check(isSet(railway.PORTONE_WEBHOOK_SECRET) ? PASS : FAIL);
+    // 운영 API는 KAKAO_APP_ID가 없으면 기동을 거부한다(runtime-config PRODUCTION_REQUIRED_KEYS).
+    checks.kakao_app_id_set = check(isSet(railway.KAKAO_APP_ID) ? PASS : FAIL);
     checks.google_gemini_base_url_absent = check(
       Object.hasOwn(railway, 'GOOGLE_GEMINI_BASE_URL') ? FAIL : PASS,
     );
@@ -303,6 +307,7 @@ export function evaluate({ railway, vercel }) {
       'jwt_refresh_secret_min_32_bytes',
       'portone_store_id_set',
       'portone_webhook_secret_set',
+      'kakao_app_id_set',
       'google_gemini_base_url_absent',
       'cors_vercel_previews_not_allowed',
       'trust_proxy_hops_valid',

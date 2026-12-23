@@ -15,12 +15,22 @@ const securityHeaders = [
   // 처음 문서의 정책이 유지되어 촬영 화면에서 getUserMedia가 막히므로 앱 전체에 같은 정책을 둔다.
   { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=()' },
   { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
-  // 스크립트·스타일·연결 출처는 제한하지 않는 지시어만 둔다. 카카오 로그인은 서버 액션 폼을
-  // 제출한 뒤 외부로 리다이렉트하므로 form-action은 두지 않는다.
-  {
-    key: 'Content-Security-Policy',
-    value: "object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
-  },
+];
+
+// 화면 문서가 아닌 응답(API·Next 내부·확장자 있는 정적 파일)의 강제 CSP. 스크립트 출처는 제한하지 않는 지시어만 둔다.
+// 카카오 로그인은 서버 액션 폼을 제출한 뒤 외부로 리다이렉트하므로 form-action은 두지 않는다.
+// 화면 문서에는 걸지 않는다. Vercel은 응답 헤더를 렌더링 함수의 요청 헤더에도 덮어써서, 여기서 문서에
+// Content-Security-Policy를 걸면 proxy가 요청 헤더로 넘긴 nonce 정책이 지워지고 Next가 스크립트에 nonce를
+// 붙이지 못한다(2026-12-05 판매자 Preview /csp-probe 확인, BACKLOG CSP-ENFORCE). 문서의 CSP는 proxy가 nonce와 함께 단다.
+const nonDocumentCspHeader = {
+  key: 'Content-Security-Policy',
+  value: "object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
+};
+// proxy matcher가 문서로 보는 경로(api·_next·확장자 있는 파일 제외)의 여집합이다.
+const NON_DOCUMENT_HEADER_SOURCES = [
+  '/api/:path*',
+  '/_next/:path*',
+  '/:path*/:file([^/]*\\.[^/]+)',
 ];
 
 // 이미지 최적화는 이 환경 Firebase 프로젝트의 Storage 버킷 이미지에만 허용한다.
@@ -43,9 +53,12 @@ function firebaseStorageImagePatterns() {
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // AI 에이전트가 next dev를 띄울 때 Next가 AGENTS.md를 만들거나 고쳐 쓰지 않게 한다.
+  agentRules: false,
   async headers() {
     return [
       { source: '/(.*)', headers: securityHeaders },
+      ...NON_DOCUMENT_HEADER_SOURCES.map((source) => ({ source, headers: [nonDocumentCspHeader] })),
     ];
   },
   images: {
@@ -70,7 +83,22 @@ function resolveApiOrigin(): string {
 
 const apiOriginPattern = new RegExp(`^${escapeRegExp(resolveApiOrigin())}/`);
 
-const networkOnlyRuntimeCaching = [
+export const networkOnlyRuntimeCaching = [
+  // 배송 사진(손님 문 앞 사진)은 15분 서명 URL로 Storage에서 직접 받는다. 이 규칙이 없으면 기본
+  // "cross-origin" NetworkFirst 규칙이 응답(불투명 응답 포함)을 1시간 Cache Storage에 남겨 로그아웃·
+  // 다른 기사 로그인 뒤에도 기기에 남는다. 다른 출처 전체가 아니라 Storage 호스트(서명 URL의
+  // storage.googleapis.com·버킷 하위 도메인, 다운로드 URL의 firebasestorage.googleapis.com)와
+  // deliveryPhotos 경로를 가리키는 요청(/_next/image?url=… 포함)만 막는다. 카카오 프로필 사진 등
+  // 다른 출처 정적 응답은 기본 규칙 그대로 둔다. worker/index.js가 같은 판정으로 남은 항목을 지운다.
+  {
+    urlPattern: ({ url }: { url: URL }) =>
+      url.hostname === 'storage.googleapis.com' ||
+      url.hostname.endsWith('.storage.googleapis.com') ||
+      url.hostname === 'firebasestorage.googleapis.com' ||
+      url.href.includes('deliveryPhotos'),
+    handler: 'NetworkOnly' as const,
+    options: { cacheName: 'delivery-photos-network-only' },
+  },
   // 드라이버 API 도메인 전체(/driver/orders, 상세, 인증 토큰 교환 등)
   {
     urlPattern: apiOriginPattern,

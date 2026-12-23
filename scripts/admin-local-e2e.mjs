@@ -15,8 +15,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// admin-local-* 5개 spec × chromium·mobile (2026-10-30 `playwright test admin-local- --list` 20건).
-export const EXPECTED_TESTS = 20;
+// admin-local-* 6개 spec × chromium·mobile (2026-12-06 `playwright test admin-local- --list` 24건).
+export const EXPECTED_TESTS = 24;
 export const SPEC_PATTERN = 'admin-local-';
 export const PROJECTS = Object.freeze(['chromium', 'mobile']);
 export const LOCAL_BASES = Object.freeze({

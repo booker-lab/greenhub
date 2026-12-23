@@ -1,26 +1,25 @@
 import {
-  type CareGuide,
   LIGHT_LEVELS,
   type LightLevel,
   type OptionStock,
   PLACEMENTS,
-  PRODUCT_OPTION_CHOICE_MAX,
-  PRODUCT_OPTION_GROUP_MAX,
-  PRODUCT_OPTION_PRICE_DELTA_MAX,
   PRODUCT_NOTICE_DEFAULT_CERTIFICATION,
   PRODUCT_NOTICE_DEFAULT_ORIGIN,
   PRODUCT_NOTICE_FIELDS,
+  PRODUCT_OPTION_CHOICE_MAX,
+  PRODUCT_OPTION_GROUP_MAX,
+  PRODUCT_OPTION_PRICE_DELTA_MAX,
   type Placement,
   type ProductExtras,
   type ProductNotice,
   type ProductOptionGroup,
 } from '@greenhub/shared';
 
-// 상품 등록·수정의 팔도감 벤치마킹 추가 정보(크기·두는 곳·관리법·옵션 등).
+// 상품 등록·수정의 팔도감 벤치마킹 추가 정보(크기·두는 곳·옵션 등).
 // 화면 입력은 문자열로 받고, 제출할 때 API 계약(ProductExtras)으로 바꾼다.
 // 상품정보제공고시(notice)만은 법정 표시라 기능 토글과 상관없이 항상 입력받고 보낸다.
+// 관리법(careGuide)은 품종 도감으로 옮겨(T3) 화면에서 다루지 않는다. 보내지 않으므로 수정 때 기존 값이 지워지지 않는다.
 
-export const CARE_TEXT_MAX = 120;
 export const ALIAS_MAX = 10;
 export const ALIAS_MAX_LENGTH = 30;
 
@@ -45,7 +44,6 @@ export interface ProductExtrasForm {
   bloomCount: string;
   light: '' | LightLevel;
   placements: Placement[];
-  careGuide: CareGuide;
   options: OptionGroupForm[];
   guaranteed: boolean;
   /** 쉼표로 구분 */
@@ -67,7 +65,6 @@ export function defaultExtras(): ProductExtrasForm {
     bloomCount: '',
     light: '',
     placements: [],
-    careGuide: { watering: '', light: '', temperature: '', repotting: '' },
     options: [],
     guaranteed: false,
     aliases: '',
@@ -134,7 +131,6 @@ export function extrasFromProduct(data: Partial<ProductExtras> | null | undefine
     bloomCount: numText(data.size?.bloomCount),
     light: LIGHT_LEVELS.includes(data.light as LightLevel) ? (data.light as LightLevel) : '',
     placements: pick(PLACEMENTS, data.placements),
-    careGuide: { ...base.careGuide, ...(data.careGuide ?? {}) },
     options: options.map((group) => ({
       id: group.id,
       name: group.name,
@@ -204,7 +200,8 @@ export function noticeBody(notice: Required<ProductNotice>): NoticeBodyResult {
 }
 
 /**
- * 입력 상태 → API 본문. 수정 화면에서 값을 지울 수 있도록 목록·관리법·여부 값은 항상 보낸다.
+ * 입력 상태 → API 본문. 수정 화면에서 값을 지울 수 있도록 목록·여부 값은 항상 보낸다.
+ * 관리법(careGuide)은 보내지 않아 수정 때 기존 값을 지우지 않는다.
  * 고시(notice)는 토글과 상관없이 보내야 해서 따로 noticeBody로 만든다.
  */
 export function extrasBody(form: ProductExtrasForm): ExtrasBodyResult {
@@ -215,11 +212,6 @@ export function extrasBody(form: ProductExtrasForm): ExtrasBodyResult {
       potDiameterCm: optionalInt(form.potDiameterCm, '화분 지름', 1, 200),
       bloomCount: optionalInt(form.bloomCount, '송이 수', 1, 500),
     };
-    const careEntries = Object.entries(form.careGuide).map(([key, value]) => [key, value.trim()]);
-    if (careEntries.some(([, value]) => value.length > CARE_TEXT_MAX)) {
-      return { ok: false, error: `관리법은 항목마다 ${CARE_TEXT_MAX}자까지 쓸 수 있어요.` };
-    }
-    const hasCare = careEntries.some(([, value]) => value.length > 0);
 
     if (form.options.length > PRODUCT_OPTION_GROUP_MAX) {
       return { ok: false, error: `옵션 묶음은 ${PRODUCT_OPTION_GROUP_MAX}개까지예요.` };
@@ -268,7 +260,6 @@ export function extrasBody(form: ProductExtrasForm): ExtrasBodyResult {
     const definedSize = Object.fromEntries(Object.entries(size).filter(([, value]) => value !== undefined));
     if (Object.keys(definedSize).length > 0) body.size = definedSize;
     if (form.light) body.light = form.light;
-    if (hasCare) body.careGuide = Object.fromEntries(careEntries) as unknown as CareGuide;
     return { ok: true, body };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : '입력값을 확인해 주세요.' };

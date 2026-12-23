@@ -38,6 +38,9 @@ import type { CreateReviewDto } from './dto/engagement.dto';
 /** 후기를 쓸 수 있는 주문 상태: 배송을 마친 주문. */
 export const REVIEWABLE_ORDER_STATUSES = ['DELIVERED', 'PICKED_UP', 'REVIEWED'] as const;
 const PUBLIC_REVIEW_LIMIT = 50;
+// 공개 후기 읽기 상한(2026-11-28 야간 감사 AUTHZ-3·PERF): 최신순으로 이만큼만 읽고 숨긴 후기는 메모리에서 뺀다.
+// 숨긴 후기가 최신 PUBLIC_REVIEW_READ_LIMIT개 중 100개를 넘을 때만 보이는 후기가 PUBLIC_REVIEW_LIMIT보다 적어진다.
+export const PUBLIC_REVIEW_READ_LIMIT = PUBLIC_REVIEW_LIMIT * 3;
 const MODERATION_LOG_LIMIT = 20;
 export const ADMIN_HIDDEN_REVIEW_LIMIT = 200;
 // {orderId}_{productId}: 각 식별자는 DOCUMENT_ID_PATTERN(128자)을 따른다.
@@ -184,6 +187,17 @@ export class ReviewsService {
     return created!;
   }
 
+  /**
+   * 사진 본문(multipart)을 받기 전에 부르는 빠른 확인(ReviewPhotoOwnerGuard).
+   * 없는 후기·남의 후기·숨긴 후기·남은 자리 없음을 addReviewPhotos와 같은 오류로 먼저 거절해,
+   * 올릴 수 없는 요청의 사진 바이트를 메모리에 받지 않는다. 최종 판정은 addReviewPhotos가 다시 한다.
+   */
+  async assertCanAddPhotos(reviewId: string, userId: string): Promise<void> {
+    this.assertReviewId(reviewId);
+    const snap = await this.firestore.doc(`reviews/${reviewId}`).get();
+    this.assertPhotoSlots(snap.exists ? snap.data() : undefined, userId, 1);
+  }
+
   /** 쓴 사람이 자기 후기에 사진을 더한다. 후기 하나에 모두 REVIEW_PHOTO_MAX_COUNT장까지. */
   async addReviewPhotos(
     reviewId: string,
@@ -323,8 +337,13 @@ export class ReviewsService {
   async getProductReviews(productId: string): Promise<ProductReviewsResponse> {
     const [statsSnap, reviewsSnap] = await Promise.all([
       this.firestore.doc(`reviewStats/${productId}`).get(),
-      // 상품 단일 조건만 써서 새 복합 색인 없이 읽고, 숨김 제외·최신순 정렬은 메모리에서 한다.
-      this.firestore.collection('reviews').where('productId', '==', productId).get(),
+      // 색인 reviews(productId, createdAt desc)로 최신순 상한만 읽는다. 숨김 제외는 메모리에서 한다.
+      this.firestore
+        .collection('reviews')
+        .where('productId', '==', productId)
+        .orderBy('createdAt', 'desc')
+        .limit(PUBLIC_REVIEW_READ_LIMIT)
+        .get(),
     ]);
     const shown = reviewsSnap.docs
       .map((doc: any) => doc.data() as ReviewRecord)

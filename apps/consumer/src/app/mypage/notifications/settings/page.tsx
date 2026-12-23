@@ -2,13 +2,15 @@
 
 import { Alert, AlertDescription } from '@greenhub/ui/components/alert';
 import { Badge } from '@greenhub/ui/components/badge';
-import { Button } from '@greenhub/ui/components/button';
-import { LoadingButton } from '@greenhub/ui/components/loading-button';
 import { ChevronLeft } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useEffect, useState } from 'react';
+import { Button } from '@/components/Button';
+import { LoadingButton } from '@/components/LoadingButton';
 import { getApiBaseUrl } from '@/lib/api-base-url';
+import { CONNECTION_UNSTABLE_MESSAGE, isConnectionFailure } from '@/lib/load-error-message';
+import { TOUCH_ICON } from '@/lib/touch-target';
 import { currentMyPageLoginUrl } from '../../_login';
 
 const API_URL = getApiBaseUrl();
@@ -69,11 +71,20 @@ function readMarketingPreferences(value: unknown): MarketingPreferences | null {
   return readPreferencePair(value['notificationPreferences']);
 }
 
+/**
+ * 화면에 보일 실패 안내. 연결이 끊긴 실패는 브라우저 원문("Failed to fetch") 대신 앱 공통 연결 안내를 쓰고,
+ * 그 밖에는 이 화면이 만든 한국어 문구를 그대로 쓴다.
+ */
+function settingsErrorMessage(cause: unknown, fallback: string): string {
+  if (isConnectionFailure(cause)) return CONNECTION_UNSTABLE_MESSAGE;
+  return cause instanceof Error ? cause.message : fallback;
+}
+
 async function fetchMarketingPreferences(
   accessToken: string,
   request: Requester = fetch,
 ): Promise<MarketingPreferences> {
-  if (!accessToken) throw new Error('로그인 정보를 확인할 수 없습니다.');
+  if (!accessToken) throw new Error('로그인 정보를 확인할 수 없어요. 다시 로그인해 주세요.');
 
   const response = await request(`${API_URL}/auth/me`, {
     method: 'GET',
@@ -81,13 +92,13 @@ async function fetchMarketingPreferences(
     cache: 'no-store',
   });
   if (!response.ok) {
-    throw new Error('현재 마케팅 동의 상태를 불러오지 못했습니다.');
+    throw new Error('지금 마케팅 동의 상태를 불러오지 못했어요.');
   }
 
   const body: unknown = await response.json().catch(() => null);
   const preferences = readMarketingPreferences(body);
   if (!preferences) {
-    throw new Error('현재 마케팅 동의 상태 응답을 확인할 수 없습니다.');
+    throw new Error('지금 마케팅 동의 상태를 확인하지 못했어요.');
   }
   return preferences;
 }
@@ -97,7 +108,7 @@ async function withdrawMarketingPreference(
   accessToken: string,
   request: Requester = fetch,
 ): Promise<MarketingPreferences> {
-  if (!accessToken) throw new Error('로그인 정보를 확인할 수 없습니다.');
+  if (!accessToken) throw new Error('로그인 정보를 확인할 수 없어요. 다시 로그인해 주세요.');
 
   const response = await request(`${API_URL}/notifications/me/preferences`, {
     method: 'PATCH',
@@ -108,13 +119,13 @@ async function withdrawMarketingPreference(
     body: JSON.stringify({ [channel]: false }),
   });
   if (!response.ok) {
-    throw new Error('마케팅 동의 철회에 실패했습니다.');
+    throw new Error('마케팅 동의를 철회하지 못했어요. 잠시 후 다시 시도해 주세요.');
   }
 
   const body: unknown = await response.json().catch(() => null);
   const preferences = readPreferencePair(body);
   if (!preferences || preferences[channel] !== false) {
-    throw new Error('마케팅 동의 철회 응답을 확인할 수 없습니다.');
+    throw new Error('마케팅 동의 철회 결과를 확인하지 못했어요. 새로고침해 상태를 확인해 주세요.');
   }
   return preferences;
 }
@@ -178,18 +189,19 @@ function SettingsHeader({ onBack }: { onBack: () => void }) {
         type="button"
         aria-label="뒤로 가기"
         variant="ghost"
-        className="px-0 hover:bg-transparent"
+        className={`${TOUCH_ICON} justify-start px-0 hover:bg-transparent`}
         style={{ color: 'var(--color-text)' }}
         onClick={onBack}
       >
         <ChevronLeft size={20} className="size-5" />
       </Button>
-      <h2
+      {/* 이 화면의 제목이므로 h1이다(모양은 그대로). */}
+      <h1
         className="m-0 leading-[1.35]"
         style={{ fontWeight: 'var(--fw-bold)', fontSize: 'var(--font-size-lg)' }}
       >
         마케팅 알림 설정
-      </h2>
+      </h1>
     </div>
   );
 }
@@ -241,7 +253,7 @@ function LegacyNotificationSettingsPage() {
     if (status !== 'authenticated') return;
     if (!accessToken) {
       setPreferences(null);
-      setError('로그인 정보를 확인할 수 없습니다.');
+      setError('로그인 정보를 확인할 수 없어요. 다시 로그인해 주세요.');
       setLoading(false);
       return;
     }
@@ -257,7 +269,7 @@ function LegacyNotificationSettingsPage() {
       .catch((cause: unknown) => {
         if (cancelled) return;
         setPreferences(null);
-        setError(cause instanceof Error ? cause.message : '현재 상태를 확인할 수 없습니다.');
+        setError(settingsErrorMessage(cause, '지금 상태를 확인하지 못했어요.'));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -278,9 +290,9 @@ function LegacyNotificationSettingsPage() {
       const nextPreferences = await withdrawMarketingPreference(channel, accessToken);
       setPreferences(nextPreferences);
       const label = CHANNELS.find((candidate) => candidate.id === channel)?.title ?? '마케팅';
-      setNotice(`${label} 동의를 철회했습니다.`);
+      setNotice(`${label} 동의를 철회했어요.`);
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : '마케팅 동의 철회에 실패했습니다.');
+      setError(settingsErrorMessage(cause, '마케팅 동의를 철회하지 못했어요. 잠시 후 다시 시도해 주세요.'));
     } finally {
       setPendingChannel(null);
     }

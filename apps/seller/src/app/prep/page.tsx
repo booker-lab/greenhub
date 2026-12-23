@@ -2,7 +2,6 @@
 
 import type { SaleRound } from '@greenhub/shared';
 import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
-import { Button } from '@greenhub/ui/components/button';
 import { ChevronRight, RefreshCcw } from 'lucide-react';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
@@ -20,6 +19,7 @@ import { resolveStoreProductsView } from '@/hooks/useStoreProducts.recovery';
 import { apiJson } from '@/lib/api';
 import { aggregatePrep, type PrepLine } from '@/lib/prep';
 import { isPurchaseListRound } from '@/lib/round-purchase-list';
+import { Button } from '../../components/Button';
 
 // ① 외형 유지(UI 교체 P4): Mantine Container size sm(최대 720px, 좌우 16px)·Paper(radius lg = 16px; 그림자는 ② D2로 걷음)·
 // Group·Stack·Text(p, 여백 0, 줄 높이 1.55)·UnstyledButton·Alert light(제목 있음)와 같은 값.
@@ -43,7 +43,7 @@ function PrepRow({ line, index, accent }: { line: PrepLine; index: number; accen
           style={{
             fontSize: 'var(--font-size-sm)',
             color: 'var(--color-text)',
-            fontWeight: 'var(--fw-medium)',
+            fontWeight: 'var(--fw-bold)',
           }}
         >
           {line.productName}
@@ -128,15 +128,25 @@ function RoundPurchaseSection({ rounds, loading }: { rounds: SaleRound[]; loadin
         <div key={round.id}>
           <RoundPurchaseListCard round={round} title={`${round.name} 구매 목록`} />
           <div className="mt-1 flex flex-row flex-wrap items-center justify-end gap-4">
-            <Link href={`/sale-rounds/${round.id}`} className={UNSTYLED_BUTTON}>
+            {/* 행 단위 행동은 검정 밑줄 글자 버튼이고 누르는 높이는 44px다(design-direction §5). */}
+            <Link
+              href={`/sale-rounds/${round.id}`}
+              className={`${UNSTYLED_BUTTON} inline-flex min-h-11 items-center`}
+            >
               <div className="flex flex-row flex-wrap items-center justify-start gap-0.5">
                 <p
                   className={TEXT}
-                  style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
+                  style={{
+                    fontSize: 'var(--font-size-sm)',
+                    fontWeight: 'var(--fw-bold)',
+                    color: 'var(--color-text)',
+                    textDecoration: 'underline',
+                    textUnderlineOffset: 4,
+                  }}
                 >
                   회차 보기
                 </p>
-                <ChevronRight size={14} color="var(--color-text-secondary)" />
+                <ChevronRight size={14} color="var(--color-text)" />
               </div>
             </Link>
           </div>
@@ -272,7 +282,7 @@ export default function PrepPage() {
                     style={{
                       fontSize: 'var(--font-size-sm)',
                       color: 'var(--color-text-secondary)',
-                      fontWeight: 'var(--fw-medium)',
+                      fontWeight: 'var(--fw-bold)',
                     }}
                   >
                     {today.length}개 상품 · 총 {todayTotal}개
@@ -307,6 +317,7 @@ export default function PrepPage() {
                     alignItems: 'center',
                     justifyContent: 'flex-end',
                     gap: 2,
+                    minHeight: 'var(--touch-target)',
                     paddingTop: 10,
                     borderTop: '1px solid var(--color-border)',
                   }}

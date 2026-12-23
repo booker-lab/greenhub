@@ -8,6 +8,7 @@ import { OpsAlertService } from '../ops-alerts/ops-alert.service';
 import { PaymentsService } from '../payments/payments.service';
 import { AligoClient, normalizeAligoRecipientPhone, type ProviderOutcome } from './aligo.client';
 import type { ApiNotificationTemplateCode } from './notification-templates';
+import { textField } from '../common/text-field';
 
 export type NotificationTemplateCode = ApiNotificationTemplateCode;
 
@@ -200,7 +201,7 @@ export class NotificationsService {
           : outcome === 'UNKNOWN';
       const channel =
         ((raw as { channel?: unknown })['channel'] as string | null) ?? 'alimtalk';
-      const message = String((raw as { message?: unknown })['message'] ?? '');
+      const message = textField((raw as { message?: unknown })['message']);
       const alimtalkAttempts = Number((raw as { alimtalkAttempts?: unknown })['alimtalkAttempts'] ?? 0);
       const smsAttempts = Number((raw as { smsAttempts?: unknown })['smsAttempts'] ?? 0);
       const errorMessage =
@@ -334,7 +335,7 @@ export class NotificationsService {
       typeof (raw as { needsVerify?: unknown })['needsVerify'] === 'boolean'
         ? ((raw as { needsVerify?: boolean })['needsVerify'] as boolean)
         : outcome === 'UNKNOWN';
-    const message = String((raw as { message?: unknown })['message'] ?? '');
+    const message = textField((raw as { message?: unknown })['message']);
     const smsAttempts = Number((raw as { smsAttempts?: unknown })['smsAttempts'] ?? 1);
     const errorMessage =
       typeof (raw as { errorMessage?: unknown })['errorMessage'] === 'string'
@@ -398,10 +399,10 @@ export class NotificationsService {
       .where('productId', '==', productId)
       .get();
 
-    // PENDING·CANCELLED·REVIEWED(종료 상태) 제외 — CONFIRMED 이후 상태(PREPARING 등)도 포함
+    // PENDING·CANCELLED·REVIEWED·CLOSED_UNDELIVERED(종료 상태) 제외 — CONFIRMED 이후 상태(PREPARING 등)도 포함
     // LEGACY-CONSUMER-CANCEL: exclusive cancellation ownership을 가진 RECRUITING 주문은
     // group broadcast(확정/미달 취소 등)에서 제외해 claim 무시 last-write-wins와 중복 알림을 방지한다.
-    const terminalStatuses = ['PENDING', 'CANCELLED', 'REVIEWED'];
+    const terminalStatuses = ['PENDING', 'CANCELLED', 'REVIEWED', 'CLOSED_UNDELIVERED'];
     const promises = snap.docs
       .filter((doc) => !terminalStatuses.includes(doc.data()['status'] as string))
       .filter((doc) => !this.isLegacyCancellationOwned(doc.data() as Record<string, unknown>))

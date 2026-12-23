@@ -85,8 +85,7 @@ export class OrdersController {
     return this.ordersService.createOrder(storeId, user.sub, dto);
   }
 
-  // @deprecated query.phone(?phone=) 전화 검색: 판매자 앱은 POST phone-search를 쓴다.
-  // API와 판매자 앱이 따로 배포되는 동안 양방향 호환을 위해서만 남기며, 둘 다 배포된 뒤 제거한다.
+  // 전화 검색은 위 POST phone-search만 받는다. 예전 ?phone= 조회는 제거했다(#908 후속, 400).
   @Get()
   @UseGuards(RolesGuard)
   @Roles('seller', 'admin')
@@ -99,6 +98,21 @@ export class OrdersController {
     if (query.scope === 'archive')
       return this.ordersService.getArchivedOrders(storeId, user, query);
     return this.ordersService.getOrders(storeId, user, query);
+  }
+
+  /**
+   * 회차 포장 라벨 일괄 출력용 목록. 라벨 문구가 있는 유효 주문만 라벨에 필요한 칸으로 준다.
+   * `:orderId`보다 먼저 선언해야 'package-labels'가 주문 id로 잡히지 않는다.
+   */
+  @Get('package-labels')
+  @UseGuards(RolesGuard)
+  @Roles('seller', 'admin')
+  getRoundPackageLabels(
+    @Param('storeId') storeId: string,
+    @Query('roundId') roundId: unknown,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.ordersService.getRoundPackageLabels(storeId, roundId, user);
   }
 
   /** 끝난 주문(완료·취소) 상태별 건수. `:orderId`보다 먼저 선언해야 'summary'가 주문 id로 잡히지 않는다. */
@@ -160,6 +174,17 @@ export class OrdersController {
       } as never,
       user.role,
     );
+  }
+
+  // 결제를 마치지 않은 회차 주문의 결제를 주문 상세에서 이어서 한다(주문자·결제 대기·예약 유효일 때만).
+  @Post(':orderId/payment-resume')
+  @HttpCode(HttpStatus.OK)
+  resumePayment(
+    @Param('storeId') storeId: string,
+    @Param('orderId') orderId: string,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.ordersService.resumeRoundOrderPayment(storeId, orderId, user.sub);
   }
 
   @Post(':orderId/redelivery-fee')

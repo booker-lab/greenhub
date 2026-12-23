@@ -6,11 +6,11 @@ import {
   POST_DELIVERY_REFUND_REASON_LABEL,
   type PostDeliveryRefundReasonCode,
 } from '@greenhub/shared';
-import { Field, FieldLabel } from '@greenhub/ui/components/field';
 import { Input } from '@greenhub/ui/components/input';
 import { RadioGroup, RadioItem } from '@greenhub/ui/components/radio';
 import { useId } from 'react';
 import type { AdminOrder } from '@/hooks/useAdmin';
+import { Field, FieldLabel } from '../../../../components/Field';
 import { AdminConfirmDialog } from '../../_components/AdminConfirmDialog';
 import { formatWon } from '../../_components/adminList';
 import { describeRefundTarget } from '../_lib';
@@ -70,6 +70,7 @@ export function PostDeliveryRefundModal({
         {
           label: '가게 정산',
           value: '지급 전이면 정산에서 빠지고, 이미 지급했으면 정산 화면에 "돌려받을 돈"으로 표시',
+          longText: true,
         },
       ]}
       warning="결제한 금액 전액을 바로 환불합니다. 되돌릴 수 없습니다."
@@ -92,15 +93,21 @@ export function PostDeliveryRefundModal({
           value={reasonCode}
           onValueChange={onReasonCodeChange}
         >
-          <div className="mt-1.5 flex flex-col gap-1.5">
+          {/* 사유마다 누르는 높이 44px — 글자(label)에 위아래 12px을 줘 줄 전체를 누를 수 있게 한다. */}
+          <div className="mt-0.5 flex flex-col">
             {POST_DELIVERY_REFUND_REASON_CODES.map((code) => (
-              <RadioItem key={code} value={code} label={POST_DELIVERY_REFUND_REASON_LABEL[code]} />
+              <RadioItem
+                key={code}
+                value={code}
+                label={POST_DELIVERY_REFUND_REASON_LABEL[code]}
+                className="min-h-11 items-center [&_label]:py-3"
+              />
             ))}
           </div>
         </RadioGroup>
       </div>
       <Field>
-        <FieldLabel htmlFor={memoId}>메모 (손님에게는 보이지 않음, 필수)</FieldLabel>
+        <FieldLabel htmlFor={memoId}>메모 (고객에게는 보이지 않음, 필수)</FieldLabel>
         <Input
           id={memoId}
           maxLength={POST_DELIVERY_REFUND_MEMO_MAX_LENGTH}
@@ -116,5 +123,4 @@ export function PostDeliveryRefundModal({
 
 // ① 외형 유지(UI 교체 P2b): Mantine Radio.Group 라벨(InputWrapper 라벨, div)과 Radio(sm: 원 20px, 테두리 gray-4,
 // 고르면 주색 바탕·흰 점, 글자 14px/20px·왼쪽 12px) 값. 기사 앱 RadioGroupField와 같은 계산값이다.
-const GROUP_LABEL =
-  'inline-block cursor-default text-sm/[1.55] font-semibold break-words text-ui-ink';
+const GROUP_LABEL = 'inline-block cursor-default text-sm/[1.55] font-bold break-words text-ui-ink';

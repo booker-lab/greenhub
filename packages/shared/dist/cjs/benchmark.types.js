@@ -2,7 +2,7 @@
 // 팔도감 벤치마킹 비교용 기능의 공개 계약. 모든 필드는 선택이라 기존 데이터·응답과 호환된다.
 // 기능 토글은 features.ts를 따른다.
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.PRODUCT_REQUEST_MAX_LENGTH = exports.GIFT_MESSAGE_MAX_LENGTH = exports.REVIEW_HIDE_REASON_LABELS = exports.REVIEW_HIDE_REASONS = exports.REVIEW_HIDE_REASON_MAX_LENGTH = exports.REVIEW_PHOTO_CONTENT_TYPES = exports.REVIEW_PHOTO_MAX_BYTES = exports.REVIEW_PHOTO_MAX_COUNT = exports.REVIEW_TEXT_MAX_LENGTH = exports.PRODUCT_NOTICE_DEFAULT_CERTIFICATION = exports.PRODUCT_NOTICE_DEFAULT_ORIGIN = exports.PRODUCT_NOTICE_FIELDS = exports.OPTION_STOCK_QUANTITY_MAX = exports.OPTION_STOCK_NAME_MAX_LENGTH = exports.PACKAGE_LABEL_MAX_LENGTH = exports.PRODUCT_OPTION_PRICE_DELTA_MAX = exports.PRODUCT_OPTION_CHOICE_MAX = exports.PRODUCT_OPTION_GROUP_MAX = exports.PLACEMENT_LABELS = exports.PLACEMENTS = exports.LIGHT_LABELS = exports.LIGHT_LEVELS = void 0;
+exports.PRODUCT_REQUEST_MAX_LENGTH = exports.GIFT_MESSAGE_MAX_LENGTH = exports.REVIEW_HIDE_REASON_LABELS = exports.REVIEW_HIDE_REASONS = exports.REVIEW_HIDE_REASON_MAX_LENGTH = exports.REVIEW_PHOTO_CONTENT_TYPES = exports.REVIEW_PHOTO_MAX_BYTES = exports.REVIEW_PHOTO_MAX_COUNT = exports.REVIEW_TEXT_MAX_LENGTH = exports.PRODUCT_PICK_CRITERION_MAX_LENGTH = exports.PRODUCT_PICK_CRITERIA_MAX = exports.PRODUCT_NOTICE_DEFAULT_CERTIFICATION = exports.PRODUCT_NOTICE_DEFAULT_ORIGIN = exports.PRODUCT_NOTICE_FIELDS = exports.OPTION_STOCK_QUANTITY_MAX = exports.OPTION_STOCK_NAME_MAX_LENGTH = exports.PACKAGE_LABEL_MAX_LENGTH = exports.PRODUCT_OPTION_PRICE_DELTA_MAX = exports.PRODUCT_OPTION_CHOICE_MAX = exports.PRODUCT_OPTION_GROUP_MAX = exports.PLACEMENT_LABELS = exports.PLACEMENTS = exports.LIGHT_LABELS = exports.LIGHT_LEVELS = void 0;
 exports.optionStockRemaining = optionStockRemaining;
 exports.resolveProductNotice = resolveProductNotice;
 exports.LIGHT_LEVELS = ['bright', 'medium', 'low'];
@@ -55,6 +55,8 @@ function resolveProductNotice(notice, fallback) {
         csPhone: pick(notice?.csPhone, fallback.csPhone),
     };
 }
+exports.PRODUCT_PICK_CRITERIA_MAX = 8;
+exports.PRODUCT_PICK_CRITERION_MAX_LENGTH = 40;
 // ── 후기 ───────────────────────────────────────────────────────
 exports.REVIEW_TEXT_MAX_LENGTH = 500;
 /** 후기 하나에 붙일 수 있는 사진 수 */

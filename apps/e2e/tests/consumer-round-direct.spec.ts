@@ -36,12 +36,17 @@ const test = base.extend<RoundDirectConsumerFixtures>({
 });
 
 test.describe('Consumer 회차 직배송 공개 화면 계약', () => {
-  test('홈은 현재 회차와 주문 마감, 화요일 배송 약속을 표시한다', async ({ page, roundDirect }) => {
+  test('홈은 현재 회차와 주문 마감, 회차 도착일 배송 약속을 표시한다', async ({ page, roundDirect }) => {
     await page.goto(`${BASE}/?storeId=${encodeURIComponent(roundDirect.storeId)}`);
 
     await expect(page.getByRole('heading', { name: /이번 주 판매/ })).toBeVisible();
     await expect(page.getByText(/주문 마감/)).toBeVisible();
-    await expect(page.getByText(/화요일 오전 9시까지 문 앞 배송/)).toBeVisible();
+    // 문구는 회차 도착 시각(시드: 실행 시각 + 3일 9시간)에서 만들어지므로 날짜·시각 형식만 본다.
+    await expect(
+      page.getByText(
+        /\d+월 \d+일\([일월화수목금토]\) (오전|오후|밤) \d+시( \d+분)?까지 문 앞 배송/,
+      ),
+    ).toBeVisible();
   });
 
   test('홈은 현재·지난 회차 상품만 노출하고 공동구매 진입을 숨긴다', async ({ page, roundDirect }) => {
@@ -117,16 +122,16 @@ test.describe('Consumer 회차 직배송 인증 화면 계약', () => {
     await expect(page.getByText(/다른 회차 상품/)).toHaveCount(0);
   });
 
-  test('장바구니는 변경·마감 상품을 남겨 알리고 결제 대상에서 제외한다', async ({
+  test('장바구니는 변경·마감 상품을 남겨 알리고 결제 대상에서 뺀다', async ({
     page,
     roundDirect,
   }) => {
     await installRoundDirectCart(page, roundDirect, 'changed-and-closed');
     await page.goto(`${BASE}/cart`);
 
-    await expect(page.getByText(/가격이 변경/)).toBeVisible();
+    await expect(page.getByText(/가격이 바뀌었어요/)).toBeVisible();
     await expect(page.getByText(/판매가 마감/)).toBeVisible();
-    await expect(page.getByText(/결제 대상에서 제외/).first()).toBeVisible();
+    await expect(page.getByText(/결제 대상에서 빠(졌|져)요/).first()).toBeVisible();
   });
 
   test('결제는 여러 회차 상품을 한 주문 요약과 한 번의 결제로 표시한다', async ({ page }) => {

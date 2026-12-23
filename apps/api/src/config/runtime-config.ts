@@ -12,6 +12,9 @@ const PRODUCTION_REQUIRED_KEYS = [
   'PORTONE_WEBHOOK_SECRET',
   'FIREBASE_PROJECT_ID',
   'FIREBASE_STORAGE_BUCKET',
+  // 카카오 토큰이 우리 앱에서 발급됐는지 확인하는 기준. 없으면 다른 카카오 앱에서 받은 토큰으로
+  // 기존 계정에 로그인될 수 있어 운영에서는 필수다(2026-12-02 사용자 결정, 야간 감사 AUTH-1).
+  'KAKAO_APP_ID',
 ] as const;
 
 const PRODUCTION_SECRET_KEYS = [
@@ -89,6 +92,25 @@ export function isApiUnitTestEnv(values: RuntimeConfigValues = process.env): boo
 
 export function shouldEnableScheduledJobs(values: RuntimeConfigValues = process.env): boolean {
   return readString(values, 'GREENHUB_SCHEDULES_ENABLED') !== 'false';
+}
+
+/**
+ * 법무 검토 전 기능 스위치. 약관 개정이 게시되기 전에는 기본으로 끈다(2026-11-26 사용자 결정).
+ * 값이 정확히 문자열 'true'일 때만 켜고, 비었거나 다른 값('TRUE'·' true'·'1' 등)이면 끈 것으로 본다(fail closed).
+ * 켜는 일은 법무 검토·개정 게시 뒤 운영 책임자가 배포 환경 변수를 직접 바꾸는 일이다
+ * (docs/specs/ops/mvp-sales-round-runbook.md §6.4).
+ * - CUSTOMER_FAULT_CLOSURE_ENABLED: 고객 사유 종결(환불 없음) 판정·종결
+ */
+export const CUSTOMER_FAULT_CLOSURE_ENABLED_ENV = 'CUSTOMER_FAULT_CLOSURE_ENABLED';
+
+export type LegalGatedFeatureEnv = typeof CUSTOMER_FAULT_CLOSURE_ENABLED_ENV;
+
+/** 설정이 없으면(테스트에서 직접 만든 서비스 등) 끈 것으로 본다. */
+export function isLegalGatedFeatureEnabled(
+  config: { get(key: LegalGatedFeatureEnv): unknown } | null | undefined,
+  key: LegalGatedFeatureEnv,
+): boolean {
+  return config?.get(key) === 'true';
 }
 
 export type SchedulerTriggerSettings = {

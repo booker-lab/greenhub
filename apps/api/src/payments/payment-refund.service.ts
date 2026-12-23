@@ -4,6 +4,7 @@ import { FirestoreService } from '../firestore/firestore.service';
 import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
 import { RetentionService } from '../retention/retention.service';
 import { createPortoneRefundIdempotencyKey, PortoneClient } from './portone.client';
+import { textField } from '../common/text-field';
 
 const REFUND_CLAIM_MS = 5 * 60 * 1000;
 const REFUND_OWNER = 'payment-refund';
@@ -282,14 +283,14 @@ export class PaymentRefundService {
         updatedAt: now,
       });
       await this.retention.saveRecord({
-        id: `${String(payment.id ?? orderId)}:refund`,
+        id: `${textField(payment.id, orderId)}:refund`,
         purpose: 'LEGAL_DISPUTE',
         basisAt: this.toDate(now),
         metadata: {
           orderId,
-          paymentId: String(payment.id ?? orderId),
-          storeId: String(payment.storeId ?? ''),
-          userId: String(payment.userId ?? ''),
+          paymentId: textField(payment.id, orderId),
+          storeId: textField(payment.storeId),
+          userId: textField(payment.userId),
           recordTypes: ['REFUND', 'DISPUTE', 'SUPPORT'],
           amount: payment.amount,
           orderStatus: 'CANCELLED',
@@ -329,14 +330,14 @@ export class PaymentRefundService {
       });
     });
     await this.issueWriter.createOrMergeIssue({
-      storeId: String(payment.storeId ?? ''),
+      storeId: textField(payment.storeId),
       orderId,
-      paymentId: String(payment.id ?? ''),
+      paymentId: textField(payment.id),
       type: 'AUTO_REFUND_FAILED',
       severity: 'critical',
       title: '자동 환불 결과 불명확',
       message: '자동 환불 요청 결과를 확정하지 못해 blind 재시도 없이 운영 확인이 필요합니다.',
-      idempotencyKey: `auto-refund-failed:${orderId}:${String(payment.id ?? '')}`,
+      idempotencyKey: `auto-refund-failed:${orderId}:${textField(payment.id)}`,
       latestSnapshot: {
         orderStatus: 'CANCELLED',
         paymentStatus: 'UNKNOWN',

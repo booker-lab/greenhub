@@ -32,6 +32,10 @@ export class OrdersCreateService {
     private readonly roundCreate: RoundOrderCreateService,
   ) {}
 
+  resumeRoundOrderPayment(storeId: string, orderId: string, userId: string) {
+    return this.roundCreate.resumePayment(storeId, orderId, userId);
+  }
+
   async createOrder(storeId: string, userId: string, dto: CreateOrderDto) {
     // 공동구매 동의 검증
     if (dto.saleType === 'group' && !dto.groupBuyConsent?.agreed) {

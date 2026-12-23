@@ -77,6 +77,9 @@ jobs:
   create-email-review-account:
     name: 심사용 계정 확인·생성
     needs: gate
+    # 실행자 검사를 job 수준에도 건다. 실패한 job만 다시 실행하면 앞선 검사 job은 다시 돌지 않으므로(CI-3),
+    # 조건 밖에서는 비밀값을 읽는 이 job을 시작하지 않는다.
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -107,9 +110,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 

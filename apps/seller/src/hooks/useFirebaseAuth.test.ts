@@ -2,12 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 // vitest에는 '@/' 별칭 설정이 없어 Firebase·세션 의존은 같은 모양으로 대신한다.
 vi.mock('next-auth/react', () => ({ useSession: () => ({ data: null, status: 'loading' }) }));
-vi.mock('firebase/auth', () => ({
-  onAuthStateChanged: vi.fn(),
-  signInWithCustomToken: vi.fn(),
-  signOut: vi.fn(),
+vi.mock('@/lib/firebase-lazy', () => ({
+  loadFirebaseAuth: vi.fn(),
+  mayHaveFirebaseSession: () => false,
 }));
-vi.mock('@/lib/firebase', () => ({ getFirebaseAuth: () => ({}) }));
 vi.mock('@/lib/api-base-url', () => ({ getApiBaseUrl: () => 'http://api.test' }));
 
 import { syncFirebaseSignIn } from './useFirebaseAuth';

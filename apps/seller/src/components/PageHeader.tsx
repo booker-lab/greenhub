@@ -1,10 +1,10 @@
 'use client';
 
-import { Button, ButtonLink } from '@greenhub/ui/components/button';
 import { ChevronLeft, Home } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { Button, ButtonLink } from './Button';
 import { canGoBackInApp } from './inAppNavigation';
 
 // ① 외형 유지(UI 교체 P4): Mantine Container 폭(xs 540·sm 720·md 960·lg 1140, 좌우 16px),
@@ -32,6 +32,10 @@ interface PageHeaderProps {
   /** false면 sticky 해제 (기본 true). */
   sticky?: boolean;
 }
+
+// 뒤로·홈은 보이는 크기(28px)와 자리를 그대로 두고, 투명한 ::after로 누르는 영역만 사방 9px(1px 테두리 안쪽 기준) 넓혀 44px로 맞춘다.
+const ICON_HIT =
+  "relative size-7 overflow-visible after:absolute after:-inset-[9px] after:content-['']";
 
 /** 페이지 헤더. 셀러앱 전 페이지가 동일 마크업을 공유. */
 export function PageHeader({
@@ -72,19 +76,22 @@ export function PageHeader({
               <Button
                 variant="ghost"
                 size="icon-sm"
-                className="size-7"
+                className={ICON_HIT}
                 aria-label="뒤로"
                 onClick={handleBack}
               >
                 <ChevronLeft size={20} className="size-5" />
               </Button>
             )}
-            <h3 className="m-0 min-w-0 text-[22px] leading-[1.4] font-extrabold">{title}</h3>
+            {/* 좁은 폭에서는 제목을 낱말 단위로만 줄바꿈한다(띄어쓰기 없는 긴 이름은 넘치지 않게 끊는다). */}
+            <h3 className="m-0 min-w-0 text-[22px] leading-[1.4] font-extrabold break-keep [overflow-wrap:anywhere]">
+              {title}
+            </h3>
             {showHome && (
               <ButtonLink
                 variant="ghost"
                 size="icon-sm"
-                className="size-7"
+                className={ICON_HIT}
                 aria-label="홈"
                 render={<Link href="/" />}
               >

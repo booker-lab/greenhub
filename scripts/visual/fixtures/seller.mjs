@@ -74,8 +74,20 @@ const SELLER_ORDERS = [
         quantity: 1,
         subtotalAmount: 43000,
         selectedOptions: [
-          { groupId: 'g1', groupName: '화분', choiceId: 'c2', choiceLabel: '백자 도자기 화분', priceDelta: 8000 },
-          { groupId: 'g2', groupName: '축하 토퍼', choiceId: 'c5', choiceLabel: '祝 生辰', priceDelta: 5000 },
+          {
+            groupId: 'g1',
+            groupName: '화분',
+            choiceId: 'c2',
+            choiceLabel: '백자 도자기 화분',
+            priceDelta: 8000,
+          },
+          {
+            groupId: 'g2',
+            groupName: '축하 토퍼',
+            choiceId: 'c5',
+            choiceLabel: '祝 生辰',
+            priceDelta: 5000,
+          },
         ],
       },
     ],
@@ -296,7 +308,8 @@ const ADMIN_ORDERS = [
     buyerName: '김그린',
     productSummary: '동양란 만천홍 외 1개',
     storeName: '디어 오키드',
-    requestNote: '리본 문구: 개업을 축하합니다\n보내는 분: 그린상사 임직원 일동\n오전 중 배송 부탁드립니다\n문 앞에 두세요',
+    requestNote:
+      '리본 문구: 개업을 축하합니다\n보내는 분: 그린상사 임직원 일동\n오전 중 배송 부탁드립니다\n문 앞에 두세요',
   },
   { ...adminOrder('R-REFUNDING', 'CANCELLED', true), cancellationStatus: 'REFUNDING' },
   { ...adminOrder('R-REFUND-FAILED', 'CANCELLED', true), cancellationStatus: 'REFUND_FAILED' },
@@ -315,7 +328,11 @@ const ADMIN_SETTLEMENTS = [
     confirmedAt: '2026-09-27T15:00:00.000Z',
     paidAt: null,
     // 지급 대상 행에만 오는 정산 계좌(지급 완료 기록 버튼·가린 번호·복사).
-    payoutAccount: { bankName: '국민은행', accountHolder: '디어오키드', accountNumber: '123456-01-987654' },
+    payoutAccount: {
+      bankName: '국민은행',
+      accountHolder: '디어오키드',
+      accountNumber: '123456-01-987654',
+    },
   },
   // 상태별 배지·회수 필요(빨강 채움)·지급 보류(주황)·가게 이름·주문번호.
   {
@@ -878,15 +895,20 @@ const VARIETIES = [
 }));
 
 // 감사 기록(/admin/audit) — 종류 이름은 화면의 ACTION_LABEL과 맞춘다.
+// actorName·targetName은 실제 API(admin.service getAuditLogs)가 읽을 때 붙이는 지금 이름이다. 마지막 기록은 대상을
+// 찾지 못한 경우(targetName null)라 화면이 ID를 그대로 보인다.
 const ADMIN_AUDIT_LOGS = [
   {
     id: 'audit-1',
     action: 'admin.driver.approved',
     actorId: 'admin-visual-0001',
+    actorName: '김운영',
     targetType: 'driver',
     targetId: 'driver-visual-0002',
-    before: { status: 'pending' },
-    after: { status: 'approved' },
+    targetName: '이대기',
+    // 실제 API(admin.service approveDriver)와 같은 모양: driverApproved 참·거짓.
+    before: { driverApproved: false },
+    after: { driverApproved: true },
     reason: null,
     createdAt: '2026-10-05T01:20:00.000Z',
   },
@@ -894,10 +916,13 @@ const ADMIN_AUDIT_LOGS = [
     id: 'audit-2',
     action: 'admin.order.force_refunded',
     actorId: 'admin-visual-0001',
+    actorName: '김운영',
     targetType: 'order',
     targetId: 'order-round-multi',
-    before: { status: 'PAID' },
-    after: { status: 'REFUNDED' },
+    targetName: '20261001-000001',
+    // 실제 API(admin.service forceRefund)와 같은 모양: 강제환불 뒤 상태는 CANCELLED.
+    before: { status: 'ACCEPTED' },
+    after: { status: 'CANCELLED' },
     reason: '꽃 상태 불량으로 손님 요청',
     createdAt: '2026-10-04T08:05:00.000Z',
   },
@@ -905,8 +930,10 @@ const ADMIN_AUDIT_LOGS = [
     id: 'audit-3',
     action: 'store.payout_account.updated',
     actorId: 'admin-visual-0001',
+    actorName: '김운영',
     targetType: 'store',
     targetId: STORE_ID,
+    targetName: null,
     before: null,
     after: { bankName: '농협은행', accountNumberLast4: '7788' },
     reason: null,
@@ -992,10 +1019,38 @@ const HUBS = [
 
 // ── 팔도감 벤치마킹 비교 기능(고객 반응·입점 문의) ──
 const STORE_REVIEWS = [
-  ['review-1', 'product-1', 5, '꽃대가 사진보다 튼실하게 왔어요. 화요일 아침에 정확히 문 앞에 있었습니다.', '이*연', '2026-09-30T02:00:00.000Z'],
-  ['review-2', 'product-1', 5, '도자기 화분으로 골랐는데 선물하기 좋네요.', '정*호', '2026-09-23T05:00:00.000Z'],
-  ['review-3', 'product-2', 4, '반쯤 핀 상태로 와서 일주일 뒤에 활짝 폈어요.', '최*은', '2026-09-16T08:00:00.000Z'],
-].map(([id, productId, rating, text, authorName, createdAt]) => ({ id, productId, rating, text, authorName, createdAt }));
+  [
+    'review-1',
+    'product-1',
+    5,
+    '꽃대가 사진보다 튼실하게 왔어요. 화요일 아침에 정확히 문 앞에 있었습니다.',
+    '이*연',
+    '2026-09-30T02:00:00.000Z',
+  ],
+  [
+    'review-2',
+    'product-1',
+    5,
+    '도자기 화분으로 골랐는데 선물하기 좋네요.',
+    '정*호',
+    '2026-09-23T05:00:00.000Z',
+  ],
+  [
+    'review-3',
+    'product-2',
+    4,
+    '반쯤 핀 상태로 와서 일주일 뒤에 활짝 폈어요.',
+    '최*은',
+    '2026-09-16T08:00:00.000Z',
+  ],
+].map(([id, productId, rating, text, authorName, createdAt]) => ({
+  id,
+  productId,
+  rating,
+  text,
+  authorName,
+  createdAt,
+}));
 // 판매자가 숨긴 후기(숨김 배지·사유, UI 교체 P4).
 STORE_REVIEWS.push({
   id: 'review-4',
@@ -1116,11 +1171,38 @@ export const routes = [
         : { body: { orders: ARCHIVED_ORDERS, hasMore: true, nextCursor: 'visual-archive-2' } };
     },
   ],
+  // 회차 포장 라벨 CSV(회차 상세 "포장 라벨 CSV 내려받기"). 주문 상세 경로보다 먼저 둔다.
+  [
+    'GET',
+    /^\/stores\/[^/]+\/orders\/package-labels$/,
+    () => ({
+      body: [
+        {
+          orderId: 'order-round-gift',
+          orderNumber: '20261001-000011',
+          buyerName: '김민지',
+          recipientName: '박서연',
+          packageLabel: '김민지',
+          items: [{ productName: '만천홍', quantity: 1, options: [] }],
+        },
+        {
+          orderId: 'order-round-label',
+          orderNumber: '20261001-000012',
+          buyerName: '이준호',
+          recipientName: null,
+          packageLabel: '(주)그린로지스 대표이사 이준호',
+          items: [{ productName: '빅립', quantity: 2, options: ['화분: 백자'] }],
+        },
+      ],
+    }),
+  ],
   // 홈의 끝난 주문 건수(완료·취소 탭). 주문 상세 경로보다 먼저 둔다(summary를 주문 id로 읽지 않게).
   [
     'GET',
     /^\/stores\/[^/]+\/orders\/summary$/,
-    () => ({ body: { archivedStatusCounts: { DELIVERED: 12, PICKED_UP: 1, REVIEWED: 3, CANCELLED: 2 } } }),
+    () => ({
+      body: { archivedStatusCounts: { DELIVERED: 12, PICKED_UP: 1, REVIEWED: 3, CANCELLED: 2 } },
+    }),
   ],
   [
     'GET',
@@ -1135,6 +1217,33 @@ export const routes = [
       return o ? { body: o } : { status: 404, body: { message: '주문 없음' } };
     },
   ],
+  // 고객 사유 종결 판정(주문 상세). 보류 주문(order-round-held)은 고객 책임·재배송비 5,000원 미결제이고
+  // 보류 시각(2026-10-05T23:30Z)으로 계산한 결제 마지막 날(10월 9일)이 지났고 결제 요청도 24시간을 넘겨
+  // API 판정(customer-fault-closure.service.ts)이 OK다. 그 밖의 주문은 보류가 아니라 NOT_HELD다.
+  [
+    'GET',
+    /^\/stores\/[^/]+\/orders\/([^/]+)\/customer-fault-closure$/,
+    ({ params: [id] }) => ({
+      body:
+        id === 'order-round-held'
+          ? {
+              eligible: true,
+              reason: 'OK',
+              closureReasonCode: 'REDELIVERY_FEE_UNPAID',
+              eligibleAt: '2026-10-09T15:00:00.000Z',
+              paymentDeadlineDate: '2026-10-09',
+              redeliveryFee: 5000,
+            }
+          : {
+              eligible: false,
+              reason: 'NOT_HELD',
+              closureReasonCode: null,
+              eligibleAt: null,
+              paymentDeadlineDate: null,
+              redeliveryFee: null,
+            },
+    }),
+  ],
   // 배송 후 환불 가능 여부(주문 상세, UI 교체 P4): 배송 완료는 기간 안, 구매 확정은 정산 지급 뒤라 막힘.
   [
     'GET',
@@ -1146,6 +1255,8 @@ export const routes = [
           : { eligible: false, reason: 'SETTLEMENT_PAID', deadline: null, amount: 33000 },
     }),
   ],
+  // 경매 시세(회차·준비 화면의 상품별 참고 시세). fixture 상품은 시세 연결이 없어 비어 있다(지어낸 시세를 두지 않는다).
+  ['GET', /^\/stores\/[^/]+\/market-prices$/, () => ({ body: { summaries: {} } })],
   ['GET', /^\/stores\/[^/]+\/operation-issues$/, () => ({ body: { items: OPERATION_ISSUES } })],
   // 조치(문자 재발송·환불 재시도) 뒤 앱이 기록 한 건을 다시 읽는다.
   [
@@ -1175,7 +1286,10 @@ export const routes = [
     /^\/stores\/[^/]+\/settlements$/,
     ({ url }) =>
       url.searchParams.get('cursor')
-        ? { body: { settlements: byStatus(SELLER_SETTLEMENTS_MORE, url), hasMore: false }, delay: 8000 }
+        ? {
+            body: { settlements: byStatus(SELLER_SETTLEMENTS_MORE, url), hasMore: false },
+            delay: 8000,
+          }
         : {
             body: {
               settlements: byStatus(SELLER_SETTLEMENTS, url),
@@ -1378,7 +1492,10 @@ export const screens = [
     group: '판매자 · 주문 목록',
     title: '주문 목록 · 배송 중 탭 · 거점 도착',
     path: '/orders',
-    steps: [{ clickSelector: '[aria-label="주문 상태"] button:has-text("배송 중")' }, { click: '거점 도착' }],
+    steps: [
+      { clickSelector: '[aria-label="주문 상태"] button:has-text("배송 중")' },
+      { click: '거점 도착' },
+    ],
   },
   {
     id: 'orders-done',
@@ -1392,7 +1509,10 @@ export const screens = [
     group: '판매자 · 주문 목록',
     title: '주문 목록 · 완료 탭 · 더 불러오는 중',
     path: '/orders',
-    steps: [{ clickSelector: '[aria-label="주문 상태"] button:has-text("완료")' }, { click: '지난 주문 더 보기' }],
+    steps: [
+      { clickSelector: '[aria-label="주문 상태"] button:has-text("완료")' },
+      { click: '지난 주문 더 보기' },
+    ],
   },
   {
     id: 'orders-cancelled',
@@ -1753,9 +1873,9 @@ export const screens = [
   {
     id: 'modal-order-cancel-short',
     group: '판매자 · 모달',
-    title: '주문 상세 · 강제 취소(사유 5자 미만)',
+    title: '주문 상세 · 주문 취소(사유 5자 미만)',
     path: '/orders/order-with-contact',
-    steps: [{ click: '강제 취소' }, { fill: '짧음' }],
+    steps: [{ click: '주문 취소' }, { fill: '짧음' }],
     viewport: true,
   },
   {
@@ -1782,7 +1902,7 @@ export const screens = [
     steps: [
       { click: '배송 후 환불' },
       { click: '꽃 상함' },
-      { fill: { label: '메모 (손님에게는 보이지 않아요)', value: '꽃잎이 시들어 도착' } },
+      { fill: { label: '메모 (고객에게는 보이지 않아요)', value: '꽃잎이 시들어 도착' } },
     ],
     viewport: true,
   },
@@ -1790,9 +1910,9 @@ export const screens = [
   {
     id: 'order-cancel-submit',
     group: '판매자 · 주문 상세 동작',
-    title: '주문 상세 · 강제 취소 확정 누름',
+    title: '주문 상세 · 주문 취소 확정 누름',
     path: '/orders/order-with-contact',
-    steps: [{ click: '강제 취소' }, { fill: '손님이 취소를 요청함' }, { click: '취소 확정' }],
+    steps: [{ click: '주문 취소' }, { fill: '손님이 취소를 요청함' }, { click: '취소 확정' }],
   },
   {
     id: 'order-post-delivery-refund-submit',
@@ -1802,7 +1922,7 @@ export const screens = [
     steps: [
       { click: '배송 후 환불' },
       { click: '꽃 상함' },
-      { fill: { label: '메모 (손님에게는 보이지 않아요)', value: '꽃잎이 시들어 도착' } },
+      { fill: { label: '메모 (고객에게는 보이지 않아요)', value: '꽃잎이 시들어 도착' } },
       { click: '전액 환불 확정' },
     ],
   },
@@ -1896,9 +2016,9 @@ export const screens = [
   {
     id: 'modal-order-cancel',
     group: '판매자 · 모달',
-    title: '주문 상세 · 강제 취소',
+    title: '주문 상세 · 주문 취소',
     path: '/orders/order-with-contact',
-    steps: [{ click: '강제 취소' }],
+    steps: [{ click: '주문 취소' }],
     viewport: true,
   },
   // 어드민 주문 필터 — 가게 검색 Select(열림·거름·맞는 가게 없음), 상태 Select 열림, 고른 상태의 주문 없음.
@@ -2057,10 +2177,10 @@ export const screens = [
     title: '소비자 · 정지 확인(사유)',
     path: '/admin/users',
     steps: [
-      { clickSelector: 'button[aria-label="소비자 김그린 동작 더 보기"]:visible' },
+      { clickSelector: 'button[aria-label="고객 김그린 동작 더 보기"]:visible' },
       { clickSelector: '[role="menuitem"]:has-text("정지")' },
     ],
-    returnFocus: 'button[aria-label="소비자 김그린 동작 더 보기"]:visible',
+    returnFocus: 'button[aria-label="고객 김그린 동작 더 보기"]:visible',
     viewport: true,
   },
   // 어드민 초대. 표와 휴대폰 행이 같은 버튼을 함께 그려 보이는 것만 누른다. 취소는 유효 행의 ⋮ 메뉴에 있다.
@@ -2129,7 +2249,9 @@ export const screens = [
     title: '정산 · 지급 완료 기록 확인',
     path: '/admin/settlements',
     steps: [
-      { clickSelector: 'button[aria-label="주문 order-settle-0001-abcdef 지급 완료 기록"]:visible' },
+      {
+        clickSelector: 'button[aria-label="주문 order-settle-0001-abcdef 지급 완료 기록"]:visible',
+      },
     ],
     viewport: true,
   },
@@ -2139,7 +2261,9 @@ export const screens = [
     title: '정산 · 지급 완료 기록(이체 확인 체크)',
     path: '/admin/settlements',
     steps: [
-      { clickSelector: 'button[aria-label="주문 order-settle-0001-abcdef 지급 완료 기록"]:visible' },
+      {
+        clickSelector: 'button[aria-label="주문 order-settle-0001-abcdef 지급 완료 기록"]:visible',
+      },
       { clickSelector: '[role="dialog"] input[type="checkbox"]' },
     ],
     viewport: true,
@@ -2176,7 +2300,7 @@ export const screens = [
       { clickSelector: 'button[aria-label="주문 R-DELIVERED-NOTE 동작 더 보기"]:visible' },
       { clickSelector: '[role="menuitem"]:has-text("배송 후 환불")' },
       { click: '꽃 상함' },
-      { fill: { label: '메모 (손님에게는 보이지 않음, 필수)', value: '꽃잎이 상해 도착' } },
+      { fill: { label: '메모 (고객에게는 보이지 않음, 필수)', value: '꽃잎이 상해 도착' } },
     ],
     returnFocus: 'button[aria-label="주문 R-DELIVERED-NOTE 동작 더 보기"]:visible',
     viewport: true,
@@ -2375,7 +2499,9 @@ export const scenarioRoutes = {
     ],
   ],
   // 공용 LoadingState·EmptyState(회차 목록이 늦게 오거나 비었을 때).
-  'rounds-slow': [['GET', /^\/stores\/[^/]+\/sale-rounds$/, () => ({ body: { items: [] }, delay: 8000 })]],
+  'rounds-slow': [
+    ['GET', /^\/stores\/[^/]+\/sale-rounds$/, () => ({ body: { items: [] }, delay: 8000 })],
+  ],
   // 기사 승인 결과 알림: 승인 요청만 503(서버 오류)이라 앱이 결과를 확정하지 못한다(unknown → 노랑 알림).
   // 목록 조회는 그대로다.
   'driver-approve-unknown': [
@@ -2390,7 +2516,9 @@ export const scenarioRoutes = {
     [
       'GET',
       /^\/stores\/([^/]+)\/public-profile$/,
-      ({ params: [id] }) => ({ body: { id, name: '그린러브 검증 가게', logoUrl: null, salesMode: 'legacy' } }),
+      ({ params: [id] }) => ({
+        body: { id, name: '그린러브 검증 가게', logoUrl: null, salesMode: 'legacy' },
+      }),
     ],
   ],
 };
@@ -2445,7 +2573,12 @@ export const benchmarkScreens = [
     path: '/products/product-1/edit',
     clicks: ['다음', '다음', '다음', '다음'],
     features: [
-      'card-discount', 'size-info', 'care-guide', 'option-sheet', 'quality-guarantee', 'plant-search',
+      'card-discount',
+      'size-info',
+      'care-guide',
+      'option-sheet',
+      'quality-guarantee',
+      'plant-search',
     ],
   },
   {
@@ -2515,7 +2648,12 @@ export const benchmarkScreens = [
     title: '관리자 · 입점 문의 · 삭제 확인',
     path: '/admin/partner-inquiries',
     features: ['partner-inquiry'],
-    steps: [{ click: '삭제' }],
+    // 삭제는 행 끝 ⋮ 메뉴 안에 있다(어드민 행 동작 규칙, 2026-11-19).
+    steps: [
+      { clickSelector: 'button[aria-label="여주 햇살농원 입점 문의 동작 더 보기"]:visible' },
+      { click: '삭제…' },
+    ],
+    returnFocus: 'button[aria-label="여주 햇살농원 입점 문의 동작 더 보기"]:visible',
     viewport: true,
   },
   {

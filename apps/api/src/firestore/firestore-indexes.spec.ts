@@ -105,6 +105,59 @@ const QUERY_CONTRACTS: QueryContract[] = [
     ],
   },
   {
+    id: 'late-payment-cancelled-orders-by-updated-at',
+    sourceFile: 'apps/api/src/payments/payments.service.ts',
+    sourcePatterns: [
+      'private async runReconcileCancelledOrderPayments()',
+      ".collection('orders')",
+      ".where('status', '==', 'CANCELLED')",
+      ".where('cancelReason', 'in',",
+      ".where('updatedAt', '>='",
+    ],
+    collectionGroup: 'orders',
+    queryScope: 'COLLECTION',
+    fields: [
+      { fieldPath: 'status', order: 'ASCENDING' },
+      { fieldPath: 'cancelReason', order: 'ASCENDING' },
+      { fieldPath: 'updatedAt', order: 'ASCENDING' },
+    ],
+  },
+  {
+    // 공개 회차 읽기 상한(AUTHZ-3·PERF): 지난 회차는 주문 시작이 늦은 순으로 상한까지만 읽는다.
+    id: 'public-past-sale-rounds-by-order-open-at',
+    sourceFile: 'apps/api/src/sale-rounds/sale-rounds.service.ts',
+    sourcePatterns: [
+      'private async readPublicRoundDocs(storeId: string, pastOpenBefore?: string)',
+      ".where('status', 'in', PUBLIC_PAST_SALE_ROUND_STATUSES)",
+      "past.where('schedule.orderOpenAt', '<', pastOpenBefore)",
+      "past.orderBy('schedule.orderOpenAt', 'desc').limit(PUBLIC_PAST_ROUND_READ_LIMIT)",
+    ],
+    collectionGroup: 'saleRounds',
+    queryScope: 'COLLECTION',
+    fields: [
+      { fieldPath: 'storeId', order: 'ASCENDING' },
+      { fieldPath: 'status', order: 'ASCENDING' },
+      { fieldPath: 'schedule.orderOpenAt', order: 'DESCENDING' },
+    ],
+  },
+  {
+    // 공개 후기 읽기 상한(AUTHZ-3·PERF): 상품 후기를 최신순 상한까지만 읽는다.
+    id: 'public-product-reviews-by-created-at',
+    sourceFile: 'apps/api/src/engagement/reviews.service.ts',
+    sourcePatterns: [
+      'async getProductReviews(productId: string)',
+      ".where('productId', '==', productId)",
+      ".orderBy('createdAt', 'desc')",
+      '.limit(PUBLIC_REVIEW_READ_LIMIT)',
+    ],
+    collectionGroup: 'reviews',
+    queryScope: 'COLLECTION',
+    fields: [
+      { fieldPath: 'productId', order: 'ASCENDING' },
+      { fieldPath: 'createdAt', order: 'DESCENDING' },
+    ],
+  },
+  {
     id: 'pending-order-charges-by-created-at',
     sourceFile: 'apps/api/src/payments/order-charge-payment.service.ts',
     sourcePatterns: [
@@ -254,6 +307,25 @@ const QUERY_CONTRACTS: QueryContract[] = [
     fields: [
       { fieldPath: 'isProcessed', order: 'ASCENDING' },
       { fieldPath: 'recruitDeadline', order: 'ASCENDING' },
+    ],
+  },
+  {
+    // 기사 오늘 완료 수: 본인 배정 완료 계열 주문 중 오늘(서울) 바뀐 것만 읽는다.
+    id: 'driver-completed-orders-by-updated-at',
+    sourceFile: 'apps/api/src/driver/driver.service.ts',
+    sourcePatterns: [
+      'async getSummary(driverId: string)',
+      ".collection('orders')",
+      ".where('status', 'in', [...DRIVER_COMPLETED_ORDER_STATUSES])",
+      ".where('driverId', '==', driverId)",
+      ".where('updatedAt', '>=', this.firestore.Timestamp.fromDate(start))",
+    ],
+    collectionGroup: 'orders',
+    queryScope: 'COLLECTION',
+    fields: [
+      { fieldPath: 'status', order: 'ASCENDING' },
+      { fieldPath: 'driverId', order: 'ASCENDING' },
+      { fieldPath: 'updatedAt', order: 'ASCENDING' },
     ],
   },
   {

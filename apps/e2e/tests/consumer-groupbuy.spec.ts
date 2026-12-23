@@ -12,7 +12,7 @@ test.describe('소비자 공동구매 페이지', () => {
   })
 
   test('모집 중 섹션 존재', async ({ page }) => {
-    const empty = page.locator('text=진행 중인 공동구매가 없습니다')
+    const empty = page.locator('text=진행 중인 공동구매가 없어요')
     const list = page.locator('text=모집 중').first()
     // 리스트(모집 중) 또는 empty-state 중 하나가 확정 렌더될 때까지 대기.
     // 느린 로드로 둘 다 미렌더 상태에서 isEmpty=false 로 오판하던 flake 차단.

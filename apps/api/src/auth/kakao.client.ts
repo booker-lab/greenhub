@@ -35,8 +35,12 @@ export const KAKAO_REQUEST_TIMEOUT_MS = 5_000;
 export class KakaoClient {
   private readonly baseUrl = 'https://kapi.kakao.com';
   private readonly logger = new Logger(KakaoClient.name);
-  /** 비어 있으면 토큰 발급 앱 비교만 건너뛴다. 운영 로그인을 막지 않도록 경고만 남긴다. */
+  /**
+   * 토큰 발급 앱 비교 기준. 운영은 런타임 구성 검사(`PRODUCTION_REQUIRED_KEYS`)가 없으면 기동을 거부하고,
+   * 그 검사를 우회한 경우에도 운영에서는 비어 있으면 로그인을 거부한다. 운영 밖에서는 비교를 건너뛴다.
+   */
   private readonly appId: string;
+  private readonly production: boolean;
   /** 회원 탈퇴의 카카오 연결 끊기용 Admin Key. 비어 있으면 연결 끊기를 건너뛴다(탈퇴는 그대로 끝난다). */
   private readonly adminKey: string;
 
@@ -44,8 +48,9 @@ export class KakaoClient {
     this.appId = (this.config.get<string>('KAKAO_APP_ID') ?? '').trim();
     this.adminKey = (this.config.get<string>('KAKAO_ADMIN_KEY') ?? '').trim();
     const production = isProductionRuntime(getConfigValues(this.config));
+    this.production = production;
     if (!this.appId && production) {
-      this.logger.warn('KAKAO_APP_ID가 설정되지 않아 카카오 토큰 발급 앱 확인을 건너뜁니다.');
+      this.logger.error('KAKAO_APP_ID가 설정되지 않아 운영 카카오 로그인을 거부합니다.');
     }
     if (!this.adminKey && production) {
       this.logger.warn('KAKAO_ADMIN_KEY가 설정되지 않아 회원 탈퇴 때 카카오 연결 끊기를 건너뜁니다.');
@@ -133,7 +138,13 @@ export class KakaoClient {
       this.logger.warn('카카오 토큰 정보의 사용자와 사용자 조회 결과가 일치하지 않습니다.');
       throw new UnauthorizedException('유효하지 않은 카카오 access token입니다.');
     }
-    if (!this.appId) return;
+    if (!this.appId) {
+      // 운영에서는 발급 앱을 확인할 수 없으면 다른 앱 토큰과 구별할 수 없으므로 거부한다(fail closed).
+      if (this.production) {
+        throw new UnauthorizedException('유효하지 않은 카카오 access token입니다.');
+      }
+      return;
+    }
 
     const tokenAppId = info?.app_id;
     if (

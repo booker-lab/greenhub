@@ -3,6 +3,8 @@
 import { StatusDot } from '@greenhub/ui/components/status-dot';
 import type { AdminUser } from '@/hooks/useAdmin';
 import {
+  ADMIN_ACTION_PENDING,
+  ADMIN_ACTION_TD,
   ADMIN_SUB,
   ADMIN_TD,
   ADMIN_TH,
@@ -11,7 +13,7 @@ import {
   AdminRowMenu,
   formatAdminDate,
 } from '../../_components/adminList';
-import { suspendActionLabel } from '../_lib';
+import { maskPhone, suspendActionLabel } from '../_lib';
 
 interface UsersTableProps {
   users: AdminUser[];
@@ -31,7 +33,7 @@ function userName(user: AdminUser): string {
 function UserPhone({ phone }: { phone?: string }) {
   const value = phone?.trim();
   if (!value) return <span className="text-[var(--color-text-secondary)]">연락처 미등록</span>;
-  return <span className="whitespace-nowrap tabular-nums">{value}</span>;
+  return <span className="whitespace-nowrap tabular-nums">{maskPhone(value)}</span>;
 }
 
 function UserStatus({ user, size }: { user: AdminUser; size: 13 | 15 }) {
@@ -50,16 +52,14 @@ function UserJoined({ user }: { user: AdminUser }) {
 }
 
 export function UsersTable({ users, processingId, onToggle }: UsersTableProps) {
-  if (users.length === 0) return <AdminListNotice>등록된 소비자가 없습니다.</AdminListNotice>;
+  if (users.length === 0) return <AdminListNotice>등록된 고객이 없습니다.</AdminListNotice>;
 
   const actionsOf = (user: AdminUser) =>
     processingId === user.id ? (
-      <span className="text-[13px] whitespace-nowrap text-[var(--color-text-secondary)]">
-        처리 중…
-      </span>
+      <span className={ADMIN_ACTION_PENDING}>처리 중…</span>
     ) : (
       <AdminRowMenu
-        label={`소비자 ${userName(user)}`}
+        label={`고객 ${userName(user)}`}
         items={[
           {
             key: 'suspend',
@@ -73,7 +73,7 @@ export function UsersTable({ users, processingId, onToggle }: UsersTableProps) {
   return (
     <>
       {/* 휴대폰(640px 이하): 세 줄 행 — 1줄 이름, 2줄 연락처와 오른쪽 상태, 3줄 이메일·가입일, 옆에 ⋮ 한 자리. */}
-      <ul className="m-0 list-none p-0 min-[641px]:hidden" aria-label="소비자 목록">
+      <ul className="m-0 list-none p-0 min-[641px]:hidden" aria-label="고객 목록">
         {users.map((user) => (
           <li
             key={user.id}
@@ -128,7 +128,7 @@ export function UsersTable({ users, processingId, onToggle }: UsersTableProps) {
               <td className={`${ADMIN_TD} max-[1100px]:hidden`}>
                 <UserJoined user={user} />
               </td>
-              <td className={`${ADMIN_TD} py-1 text-right align-middle`}>
+              <td className={ADMIN_ACTION_TD}>
                 <span className="flex justify-end">{actionsOf(user)}</span>
               </td>
             </tr>

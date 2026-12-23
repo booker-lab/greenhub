@@ -77,6 +77,13 @@ interface Selection {
 
 현재 `ColorOption`은 초기 13색보다 확장돼 있으며 정확한 union은 `packages/shared/src/product.types.ts`를 사용한다.
 
+## 3.1 품종 도감과 고르는 기준
+
+상품 등록·상세페이지 개편(`docs/specs/frontend/product-registration-restructure-plan.md`) T1에서 더한 선택 필드다. 기존 문서·클라이언트와 호환되며, 화면 사용은 T2~T4가 붙인다.
+
+- **품종 도감(`varieties`):** `intro`(300자), `careGuide { watering?, light?, temperature? }`(항목마다 120자, 모르는 항목은 거부), `occasions`(`VARIETY_OCCASIONS` 목록에서 겹치지 않게). 쓰기는 기존처럼 `admin`만 한다(`POST`/`PATCH /varieties`). `PATCH`에서 `careGuide`는 통째로 바뀐다(보낸 객체가 기존 객체를 대신한다). 보낸 빈 문자열은 그대로 저장된다. 그래서 관리자 도감 화면(판매자 앱 `/admin/varieties`, 개편 T2)은 빈 칸을 빈 문자열로 보내 지우고, `careGuide` 세 칸을 늘 함께 보내며, `occasions`는 빈 배열로 보내 지운다. 읽는 쪽은 빈 문자열·공백만 있는 값을 없는 값으로 본다.
+- **고르는 기준(`products.pickCriteria`):** 문자열 배열, 최대 8개, 항목마다 40자, 빈칸·공백만은 거부. 공개 상품 상세·목록 응답에 그대로 담는다(`PUBLIC_PRODUCT_EXTRA_FIELDS`). 기준에 맞는 꽃은 항상 구할 수 있다는 전제라, 기준 미달 처리 필드는 두지 않는다(2026-12-19 사용자 결정).
+
 ## 4. Legacy 공동구매 설정
 
 `groupProductConfig/{productId}`는 `saleType: 'group'` legacy 상품의 추가 설정이다.
@@ -168,6 +175,16 @@ GET /products/:productId
 public 목록/상세는 `isActive === true` 상품만 노출하며 `testOnly === true` 상품을 제외한다. 치운(`archived`) 가게의 상품은 목록에서 빼고 상세는 404로 숨긴다(#593, `products.service.ts`, `apps/api/src/stores/store-availability.ts`). store-scoped 공개 조회와 배송비 공개 조회도 치운 가게면 404다.
 
 이 경로는 다중 store 상품을 함께 반환할 수 있으므로 public summary에 `storeId`가 포함될 수 있다.
+
+### 공개 목록 응답 캐시
+
+두 공개 목록(`GET /stores/:storeId/products`, `GET /products`)은 같은 조건(범위, `category`, `saleType`, `sort`, 순서를 맞춘 `colors`)의 응답을 30초(`PUBLIC_PRODUCT_LIST_CACHE_MS`) 동안 API 프로세스 안에서 다시 쓴다(2026-11-28 야간 감사 AUTHZ-3·PERF). 목록은 홈·상품 탭·sitemap이 상품 전부를 쓰므로 읽기 개수를 자르지 않고, 로그인 없이 반복 호출해도 Firestore를 그만큼 읽지 않게 한 것이다.
+
+- 같은 프로세스의 상품 쓰기(등록·수정·판매 전환·삭제)는 캐시를 바로 비운다.
+- store-scoped 목록의 가게 공개 여부(치움 여부)는 캐시 밖에서 매번 확인한다. 치운 가게는 캐시가 남아 있어도 바로 404다.
+- 그 밖의 변경(전체 목록에서 치운 가게 빼기, 공동구매 모집 수량, 다른 프로세스의 쓰기)은 최대 30초 늦게 보인다.
+- 실패한 읽기는 캐시하지 않는다. 같은 조건의 동시 요청은 한 번만 읽는다. 캐시 항목이 200개를 넘으면 비운다.
+- 상세(`GET /products/:productId`, store-scoped 상세)는 캐시하지 않는다.
 
 ### Seller/Admin 쓰기
 
@@ -280,6 +297,9 @@ legacy 주문의 기본 계산 helper는 현재 orders domain에 있다.
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-22 | 품종 도감 빈 값을 저장하고 지우는 방식 명시(개편 T2 관리자 도감 화면) |
+| 2026-12-19 | 품종 도감 필드(`intro`·`careGuide`·`occasions`)와 상품 고르는 기준(`pickCriteria`) 추가(개편 T1) |
+| 2026-12-05 | 공개 목록 30초 응답 캐시와 쓰기 시 비우기, store-scoped 목록의 치운 가게 확인은 캐시 밖(야간 감사 AUTHZ-3·PERF) |
 | 2026-10-24 | 코드 대조: 치운 가게 상품·배송비 공개 조회 숨김과 판매자용 `delivery-config/owner` 경로(#593) 반영 |
 | 2026-08-23 | AI selection/content 필드, public API, 실제 색상 필터·정렬, ownership, legacy/회차 경계에 맞춰 전면 정합화 |
 | 2026-04-23 | legacy 공동구매 수량 기반 계약 반영 |

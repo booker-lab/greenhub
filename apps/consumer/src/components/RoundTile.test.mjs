@@ -26,6 +26,21 @@ test('7개마다 첫 상품을 2칸 대표 타일로 키운다', () => {
   assert.match(source, /col-span-2/);
 });
 
+test('마지막 타일이 한 줄에 혼자 남으면 그 타일도 2칸으로 키운다', () => {
+  const featured = (total) =>
+    [...Array(total).keys()].filter((index) => isFeatureTile(index, total));
+  // 대표 1 + 1칸 1 → 혼자 남는 마지막을 키운다
+  assert.deepEqual(featured(2), [0, 1]);
+  // 대표 1 + 1칸 2 → 한 줄이 찬다
+  assert.deepEqual(featured(3), [0]);
+  assert.deepEqual(featured(4), [0, 3]);
+  assert.deepEqual(featured(7), [0]);
+  assert.deepEqual(featured(8), [0, 7]);
+  assert.deepEqual(featured(9), [0, 7, 8]);
+  assert.deepEqual(featured(13), [0, 7, 12]);
+  assert.match(source, /feature=\{isFeatureTile\(index, gridItems\.length\)\}/);
+});
+
 test('품절과 열린 회차의 판매 종료 상품만 그리드에서 빼고, 지난 회차는 그대로 둔다', () => {
   const open = { status: 'OPEN' };
   const scheduled = { status: 'SCHEDULED' };

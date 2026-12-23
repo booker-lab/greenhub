@@ -289,7 +289,7 @@ test('read failure에서 구매 CTA는 fail-closed이고 recovery UI를 제공�
   // 구매 가능 판정은 loading/read-failure를 명시적으로 제외한다.
   assert.match(actionsSource, /!isGroupLoading && !isGroupReadError/);
   // 사용자에게 recovery 상태와 retry를 제공한다.
-  assert.match(actionsSource, /공동구매 정보를 불러오지 못했습니다/);
+  assert.match(actionsSource, /공동구매 정보를 불러오지 못했어요/);
   assert.match(actionsSource, /data-testid="group-config-retry"/);
   assert.match(actionsSource, /onClick=\{retryGroupConfig\}/);
   // failure 라벨은 missing의 기존 semantics(판매 준비 중)와 다르다.

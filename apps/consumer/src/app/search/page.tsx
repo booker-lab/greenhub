@@ -1,12 +1,14 @@
 'use client';
 
-import { Button } from '@greenhub/ui/components/button';
 import { InputSection, inputClassName } from '@greenhub/ui/components/input';
 import { cn } from '@greenhub/ui/lib/utils';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Search } from 'lucide-react';
+import { Search, SearchX } from 'lucide-react';
+import { Button, ButtonLabel, ButtonLink } from '@/components/Button';
 import ProductRequestBox from '@/components/benchmark/ProductRequestBox';
+import EmptyStateIcon from '@/components/EmptyStateIcon';
 import ProductCard from '@/components/ProductCard';
 import { useProducts } from '@/hooks/useProducts';
 import { matchesPlantQuery } from '@/lib/benchmark-format';
@@ -17,12 +19,12 @@ import {
   readSearchQuery,
   SEARCH_URL_SYNC_DELAY_MS,
 } from '@/lib/nav-search-query';
+import { TOUCH_HEIGHT } from '@/lib/touch-target';
 
 // ① 외형 유지(UI 교체 P5): Mantine Container size sm(720px·좌우 md 16·아래 96)·Box(좌우 md 16, 위 lg 20·md 16,
 // 아래 sm 12)·Stack(gap md 16·sm 12)·SimpleGrid cols 2(gap sm 12)·Text(p, 16px·줄 높이 1.55, size xl은 20px·1.65,
 // Text span도 Text라 부모 15px가 아니라 16px·줄 높이 1.55)·Button light(sm)와 같은 값.
 const TEXT = 'm-0 p-0 text-[16px] leading-[1.55]';
-const XL_TEXT = 'm-0 p-0 text-[20px] leading-[1.65]';
 const EMPTY_STACK = 'flex flex-col items-center justify-start gap-4 py-16';
 const DISABLED_TEXT_STYLE = {
   fontSize: 'var(--font-size-sm)',
@@ -33,8 +35,9 @@ const QUERY_STYLE = { fontWeight: 'var(--fw-bold)', color: 'var(--color-text)' }
 // (Mantine은 rightSectionPointerEvents를 주지 않으면 pointer-events를 정하지 않는다).
 // 지우기 단추는 Mantine ActionIcon transparent sm(22px, 1px 투명 테두리, radius 16, 16px·줄 높이 1, 누르면 1px 내려감,
 // 초점 링 mantine-focus-auto)과 같은 값.
+// 지우기(✕) 버튼: 눌리는 영역 44×44px(design-standard §4). 입력칸 오른쪽 칸도 같은 폭으로 둔다.
 const CLEAR_BUTTON =
-  'relative inline-flex size-[22px] min-h-[22px] min-w-[22px] cursor-pointer appearance-none items-center justify-center overflow-hidden rounded-[16px] border border-solid border-transparent bg-transparent p-0 text-start text-[16px] leading-none no-underline select-none touch-manipulation [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid active:translate-y-px';
+  'relative inline-flex size-11 min-h-11 min-w-11 cursor-pointer appearance-none items-center justify-center overflow-hidden rounded-[16px] border border-solid border-transparent bg-transparent p-0 text-start text-[16px] leading-none no-underline select-none touch-manipulation [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid active:translate-y-px';
 
 // 검색어는 주소의 ?q=와 맞춘다. 결과에서 상세로 갔다가 뒤로 오거나 /search?q=호접란 링크로 들어와도
 // 검색어와 결과가 남는다. useSearchParams는 정적 화면에서 Suspense 경계가 있어야 하므로(Next 16)
@@ -97,6 +100,8 @@ function SearchView({ urlQuery }: { urlQuery: string }) {
 
   return (
     <div className="mx-auto max-w-[720px] px-4 pb-24">
+      {/* 화면 제목: 보이는 제목 자리는 검색창이 대신하므로 화면 읽기용으로만 둔다(다른 화면처럼 h1 하나). */}
+      <h1 className="sr-only">상품 검색</h1>
       {/* 검색창 */}
       <div
         className="px-4 pt-5 pb-3"
@@ -123,17 +128,18 @@ function SearchView({ urlQuery }: { urlQuery: string }) {
               // biome-ignore lint/a11y/noAutofocus: 교체 전(Mantine TextInput autoFocus)과 같은 동작이다.
               autoFocus={!urlQuery}
               data-slot="input"
-              className={cn(inputClassName, 'ps-[34px]', query && 'pe-[34px]')}
+              className={cn(inputClassName, TOUCH_HEIGHT, 'ps-[34px]', query && 'pe-11')}
             />
             {query ? (
-              <InputSection side="right" className="pointer-events-auto">
+              <InputSection side="right" className="pointer-events-auto w-11">
                 <button
                   type="button"
                   className={CLEAR_BUTTON}
                   style={{ color: 'var(--color-text-secondary)' }}
                   onClick={() => setQuery('')}
+                  aria-label="검색어 지우기"
                 >
-                  <span>✕</span>
+                  <span aria-hidden="true">✕</span>
                 </button>
               </InputSection>
             ) : null}
@@ -162,22 +168,30 @@ function SearchView({ urlQuery }: { urlQuery: string }) {
 
         {!loading && !error && !hasQuery && (
           <div className={EMPTY_STACK}>
-            <p className={XL_TEXT}>🔍</p>
+            <EmptyStateIcon icon={Search} />
             <p className={TEXT} style={DISABLED_TEXT_STYLE}>
               찾고 싶은 상품을 검색해보세요.
             </p>
           </div>
         )}
 
-        {!loading && hasQuery && filtered.length === 0 && (
+        {/* 조회 실패 중에는 결과 없음을 함께 쓰지 않는다(위 오류 안내와 "다시 시도"만 보인다). */}
+        {!loading && !error && hasQuery && filtered.length === 0 && (
           <div className={EMPTY_STACK}>
-            <p className={XL_TEXT}>😢</p>
-            <p className={TEXT} style={DISABLED_TEXT_STYLE}>
+            <EmptyStateIcon icon={SearchX} />
+            <p className={`${TEXT} text-center`} style={DISABLED_TEXT_STYLE}>
               <span className={TEXT} style={QUERY_STYLE}>
                 "{query}"
               </span>
-              에 대한 검색 결과가 없습니다.
+              에 맞는 상품이 없어요.
+              <br />
+              다른 이름으로 찾아보거나 전체 상품을 둘러보세요.
             </p>
+            {/* 다음 행동: 기능 토글과 관계없이 늘 하나는 있다(상품 요청 상자는 product-request가 켜진 가게만).
+                흰 면·검정 글자 외곽선(design-standard §4): 상품 요청 상자의 초록 보내기 버튼과 겹치지 않는다. */}
+            <ButtonLink render={<Link href="/category" />} size="md" variant="plain">
+              <ButtonLabel>상품 둘러보기</ButtonLabel>
+            </ButtonLink>
             {isFeatureOn('product-request') && (
               <div className="mt-4 w-full">
                 <ProductRequestBox

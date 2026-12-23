@@ -24,12 +24,11 @@ describe('productExtras', () => {
     expect(result.ok && result.body).not.toHaveProperty('listPrice');
   });
 
-  it('크기·관리법·옵션·다른 이름을 API 계약으로 바꾼다', () => {
+  it('크기·빛·옵션·다른 이름을 API 계약으로 바꾼다', () => {
     const form = {
       ...defaultExtras(),
       heightCm: '60',
       light: 'medium' as const,
-      careGuide: { watering: ' 겉흙이 마르면 ', light: '', temperature: '', repotting: '' },
       options: [
         {
           id: 'g1',
@@ -50,7 +49,6 @@ describe('productExtras', () => {
       body: {
         size: { heightCm: 60 },
         light: 'medium',
-        careGuide: { watering: '겉흙이 마르면', light: '' },
         options: [
           {
             id: 'g1',
@@ -65,6 +63,15 @@ describe('productExtras', () => {
         aliases: ['몬스테라', 'Monstera deliciosa'],
       },
     });
+  });
+
+  it('저장된 관리법은 관리법 칸이 없어진 뒤에도 불러오기에서 무시하고 제출 본문에 다시 싣지 않는다', () => {
+    const form = extrasFromProduct({
+      careGuide: { watering: '겉흙이 마르면', light: '', temperature: '', repotting: '' },
+    });
+    expect(form).not.toHaveProperty('careGuide');
+    const result = extrasBody(form);
+    expect(result.ok && result.body).not.toHaveProperty('careGuide');
   });
 
   it('범위를 벗어난 숫자는 오류로 돌려준다', () => {

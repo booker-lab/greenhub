@@ -178,7 +178,7 @@ gcloud compute addresses describe greenhub-api-egress --region=asia-northeast3 -
 `greenhub-round-direct-e2e` 프로젝트에 R1~R7과 같은 구성을 만들고(프로젝트·서비스 이름만 바꿈) `greenhub-api-staging`을 띄운다. 이 단계에서 정한다.
 
 - **프록시 홉 수 실측**: 2026-10-18 Railway 실측과 같은 기준(접속자마다 다른 요청 한도 버킷, 클라이언트가 보낸 `X-Forwarded-For` 무시). **부하분산기 경유와 run.app 직접은 홉 수가 다를 수 있다.** 운영은 부하분산기 경유 값을 쓴다.
-- 회차 E2E 1회(회차 64 + 세션 12), 원격 E2E 예산 규칙(`development-authority.md` §4.1)을 따른다.
+- 회차 E2E 1회(회차 66 + 세션 12), 원격 E2E 예산 규칙(`development-authority.md` §4.1)을 따른다.
 - **배포 방법**: 시험 서비스는 수동으로 배포한다. 시험용 배포 workflow나 Workload Identity Federation은 두지 않는다(배포가 드물고, 운영 공급자 R5는 `production-deploy.yml`·`production` Environment 전용이다). 이미지는 운영 저장소에 이미 올라간 것을 digest로 그대로 쓴다. 이를 위해 시험 프로젝트 Cloud Run 서비스 에이전트(`service-1066622638505@serverless-robot-prod.iam.gserviceaccount.com`)에 운영 저장소 `greenhub` 읽기(`artifactregistry.reader`)만 준다(2026-10-24 사용자 승인). 시험이 끝나면 지울 수 있다.
 - **실행 기록(2026-10-23, 이 절차서가 `main`에 오르기 전 다른 세션 안내로 만든 것)**: 시험 프로젝트에 다음이 이미 있다.
   - 켠 API: `run`·`artifactregistry`·`secretmanager`·`compute`·`iamcredentials`·`sts`
@@ -267,6 +267,7 @@ gcloud compute addresses describe greenhub-api-ip --global $P --format="value(ad
 
 계획서 C7의 주소를 `api.greenlove.co.kr`로 읽는다. 추가로 다음을 같은 날 한다.
 
+0. **전환 전 확인 — 앱 서버의 IPv6 접속**: Railway 운영 주소는 AAAA가 없어 Vercel 앱 서버가 IPv4로만 붙었지만(2026-12-06 확인), `run.app`은 AAAA가 있고 부하분산기도 IPv6를 받을 수 있다. 앱 서버(Vercel 함수)가 IPv6로 붙으면 요청 한도가 IPv6를 /64로 묶어 세므로(#901), 서버가 중계하는 `POST /auth/kakao-login`(접속 IP 버킷 1분 120회)이 여러 손님에게 한 버킷으로 묶일 수 있다. 전환 전에 `api.greenlove.co.kr`의 AAAA 여부와, Preview 앱 서버에서 그 주소로 붙을 때 API가 보는 접속 IP 종류를 확인한다. IPv6면 중계 경로의 IP 집계를 다시 정한 뒤 전환한다(BACKLOG `NIGHT-AUDIT-20261128-FOLLOWUPS` #901 후속).
 1. 세 앱 운영 `NEXT_PUBLIC_API_URL`, PortOne 웹훅 주소, `uptime.yml`, `scripts/release/post-deploy-smoke.mjs`의 `PRODUCTION_TARGETS.api`를 `https://api.greenlove.co.kr`로 바꾼다.
    - **주의**: 같은 SHA로 Vercel 운영을 다시 배포하면 빌드 생략 규칙(`scripts/vercel/ignore-build.mjs`)이 "바뀐 것 없음"으로 보고 CANCELED한다. 그러면 바꾼 `NEXT_PUBLIC_API_URL`이 반영되지 않는다. 빌드를 실제로 일으키는 방법은 2026-10-29 Preview 리허설(`railway-outage-failover.md` "P5 리허설 결과")로 확인했다.
      - Vercel 화면: 배포 `…` → Redeploy → "Use project's Ignore Build Step" 체크 해제(기본은 켜짐, 켠 채로는 CANCELED). 이메일 코드 재인증을 요구할 수 있다.
@@ -287,6 +288,7 @@ Cloud Run은 서버 안 정기 작업(`@Cron`)을 쓰지 않는다. Cloud Schedu
 |---|---|---|
 | `payments-cleanup-pending-orders` | `* * * * *` | `PaymentsService.cleanupPendingOrders` |
 | `payments-reconcile-pending-charges` | `* * * * *` | `OrderChargePaymentService.reconcilePendingCharges` |
+| `payments-reconcile-cancelled-orders` | `*/10 * * * *` | `PaymentsService.reconcileCancelledOrderPayments` |
 | `group-buy-deadlines` | `* * * * *` | `NotificationsService.processGroupBuyDeadlines` |
 | `group-buy-deadline-soon` | `*/10 * * * *` | `NotificationsService.notifyDeadlineSoon` |
 | `retention-purge` | `0 3 * * *` | `RetentionService.runScheduledPurge` |
@@ -312,6 +314,7 @@ job() {
 }
 job payments-cleanup-pending-orders '* * * * *'
 job payments-reconcile-pending-charges '* * * * *'
+job payments-reconcile-cancelled-orders '*/10 * * * *'
 job group-buy-deadlines '* * * * *'
 job group-buy-deadline-soon '*/10 * * * *'
 job retention-purge '0 3 * * *'
@@ -330,7 +333,7 @@ job market-prices-ingest '10 21 * * *'
 ```bash
 gcloud run services update greenhub-api $P --region=asia-northeast3 \
   --update-env-vars=GREENHUB_SCHEDULER_INVOKER_EMAIL=$SA,GREENHUB_SCHEDULER_AUDIENCE=$BASE
-for j in payments-cleanup-pending-orders payments-reconcile-pending-charges group-buy-deadlines group-buy-deadline-soon retention-purge partner-inquiry-purge settlements-confirm-due ops-daily-digest market-prices-ingest; do
+for j in payments-cleanup-pending-orders payments-reconcile-pending-charges payments-reconcile-cancelled-orders group-buy-deadlines group-buy-deadline-soon retention-purge partner-inquiry-purge settlements-confirm-due ops-daily-digest market-prices-ingest; do
   gcloud scheduler jobs resume "greenhub-$j" --location=asia-northeast3 $P
 done
 ```

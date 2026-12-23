@@ -27,7 +27,7 @@ export function classifyStoreProfileFailure(error: unknown): StoreProfileFailure
 export function storeProfileFailureMessage(failure: StoreProfileFailure): string {
   return failure === 'unavailable'
     ? '지금은 둘러볼 수 없는 가게예요.'
-    : '판매 정보를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.';
+    : '판매 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.';
 }
 
 // 판매 방식·이름·로고는 자주 바뀌지 않는다. 한 화면 안의 하단 메뉴·목록·상품 화면이 같은

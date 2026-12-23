@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { toFirestoreData } from '../common/firestore/firestore-data';
 import { FirestoreService } from '../firestore/firestore.service';
 import { CreateVarietyDto } from './dto/create-variety.dto';
 import { UpdateVarietyDto } from './dto/update-variety.dto';
@@ -44,7 +45,8 @@ export class VarietiesService {
   async create(dto: CreateVarietyDto) {
     const id = randomUUID();
     const now = new Date().toISOString();
-    const data = { ...dto, notes: dto.notes ?? '', createdAt: now };
+    // 도감 칸 같은 중첩 DTO 인스턴스와 보내지 않은 선택 칸(undefined)은 Firestore가 받지 않으므로 일반 객체로 바꾼다.
+    const data = { ...toFirestoreData(dto), notes: dto.notes ?? '', createdAt: now };
     await this.firestore.collection('varieties').doc(id).set(data);
     return { id, ...data };
   }
@@ -52,9 +54,7 @@ export class VarietiesService {
   async update(id: string, dto: UpdateVarietyDto) {
     const doc = await this.firestore.collection('varieties').doc(id).get();
     if (!doc.exists) throw new NotFoundException(`품종을 찾을 수 없습니다: ${id}`);
-    const changes = Object.fromEntries(
-      Object.entries(dto).filter(([, value]) => value !== undefined),
-    );
+    const changes = toFirestoreData(dto) as Record<string, unknown>;
     await this.firestore
       .collection('varieties')
       .doc(id)

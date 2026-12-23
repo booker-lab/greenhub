@@ -3,8 +3,15 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { RoundPackageLabelRow } from '@greenhub/shared';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
+import {
+  CUSTOMER_FAULT_CLOSURE_ENABLED_ENV,
+  isLegalGatedFeatureEnabled,
+} from '../config/runtime-config';
 import { FirestoreService } from '../firestore/firestore.service';
 import { StorageService } from '../firestore/storage.service';
 import {
@@ -12,8 +19,14 @@ import {
   STORE_ORDER_ARCHIVED_STATUSES,
   STORE_ORDER_ID_PATTERN,
 } from './dto/query-orders.dto';
+import { legacyDeliveryPhotoPathForOrder } from './delivery-photo-url';
 import { projectDriverOrder } from './driver-order-read-model';
 import { DriverOrderScopeService } from './driver-order-scope.service';
+import { isOrderCancelledOrCancelling } from './order-cancellation-state';
+import {
+  isDeliveryInfoChangeableOrder,
+  isRoundOpenForDeliveryInfoChange,
+} from './round-order-delivery-info.service';
 import {
   isCurrentRedeliveryPaymentRequired,
   resolveRedeliveryPaymentActionability,
@@ -24,6 +37,7 @@ import {
   projectSellerOrder,
   SELLER_PHONE_SEARCH_MIN_DIGITS,
 } from './seller-order-read-model';
+import { textField } from '../common/text-field';
 
 type OrderRequester = Pick<JwtPayload, 'sub' | 'role'>;
 type OrderRequesterInput = OrderRequester | string;
@@ -50,12 +64,17 @@ export function resolveStoreOrderPageLimit(raw: unknown): number {
 
 export type ArchivedOrderStatus = (typeof STORE_ORDER_ARCHIVED_STATUSES)[number];
 
+// 포장 라벨을 출력하지 않는 상태: 결제 전, 취소, 미배송 종결.
+const PACKAGE_LABEL_EXCLUDED_STATUSES = new Set(['PENDING', 'CANCELLED', 'CLOSED_UNDELIVERED']);
+
 @Injectable()
 export class OrdersQueryService {
   constructor(
     private readonly firestore: FirestoreService,
     private readonly storage?: StorageService,
     private readonly driverScope: DriverOrderScopeService = new DriverOrderScopeService(firestore),
+    // 설정이 없으면(테스트에서 직접 만든 서비스 등) 고객 사유 종결 기능이 꺼진 것으로 본다.
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   async getOrder(storeId: string, orderId: string, requesterInput: OrderRequesterInput) {
@@ -71,6 +90,63 @@ export class OrdersQueryService {
       return projectSellerOrder(withPayment, 'detail');
     }
     return this.withReadModel(orderId, order, requester);
+  }
+
+  /**
+   * 회차 포장 라벨 일괄 출력용 목록(판매자·관리자). 포장 라벨 문구가 있고 결제가 끝난 유효 주문만,
+   * 라벨 인쇄에 필요한 칸만 돌려준다(주소·전화 없음). 주문번호 순.
+   */
+  async getRoundPackageLabels(
+    storeId: string,
+    roundId: unknown,
+    requesterInput: OrderRequesterInput,
+  ): Promise<RoundPackageLabelRow[]> {
+    const requester = this.normalizeRequester(requesterInput);
+    await this.assertStoreOrderReadAccess(storeId, requester);
+    if (typeof roundId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(roundId)) {
+      throw new BadRequestException('roundId가 올바르지 않습니다.');
+    }
+    // 회차 주문 목록과 같은 storeId·roundId 같음 조건(기존 색인)만 쓴다.
+    const snap = await this.firestore
+      .collection('orders')
+      .where('storeId', '==', storeId)
+      .where('roundId', '==', roundId)
+      .get();
+    const rows: RoundPackageLabelRow[] = [];
+    for (const doc of snap.docs as Array<{ id: string; data(): Record<string, any> }>) {
+      const order = doc.data();
+      if (PACKAGE_LABEL_EXCLUDED_STATUSES.has(order['status'])) continue;
+      if (isOrderCancelledOrCancelling(order)) continue;
+      const packageLabel =
+        typeof order['packageLabel'] === 'string' ? order['packageLabel'].trim() : '';
+      if (!packageLabel) continue;
+      const gift = order['gift'] as Record<string, unknown> | null | undefined;
+      const items = Array.isArray(order['orderItems']) ? order['orderItems'] : [];
+      rows.push({
+        orderId: doc.id,
+        orderNumber: typeof order['orderNumber'] === 'string' ? order['orderNumber'] : null,
+        buyerName: typeof order['buyerName'] === 'string' ? order['buyerName'] : null,
+        recipientName:
+          gift && typeof gift['recipientName'] === 'string' ? gift['recipientName'] : null,
+        packageLabel,
+        items: items.map((item: Record<string, any>) => ({
+          productName: String(item['productName'] ?? ''),
+          quantity: Number(item['quantity'] ?? 0),
+          options: Array.isArray(item['selectedOptions'])
+            ? item['selectedOptions']
+                .filter((option: Record<string, unknown>) => option && option['choiceLabel'])
+                .map((option: Record<string, unknown>) =>
+                  option['groupName']
+                    ? `${textField(option['groupName'])}: ${textField(option['choiceLabel'])}`
+                    : textField(option['choiceLabel']),
+                )
+            : [],
+        })),
+      });
+    }
+    return rows.sort((a, b) =>
+      (a.orderNumber ?? a.orderId).localeCompare(b.orderNumber ?? b.orderId),
+    );
   }
 
   async getOrders(storeId: string, requesterInput: OrderRequesterInput, query: StoreOrdersQuery) {
@@ -94,6 +170,7 @@ export class OrdersQueryService {
       'DELIVERY_HELD',
       'CANCELLED',
       'REVIEWED',
+      'CLOSED_UNDELIVERED',
     ];
     const VALID_SALE_TYPES = ['normal', 'group'];
 
@@ -249,13 +326,49 @@ export class OrdersQueryService {
       const withPayment = await this.withRedeliveryPayment({ id: orderId, ...order });
       return projectDriverOrder(withPayment, requester.sub, 'detail');
     }
-    return this.withReadModel(orderId, order, requester);
+    const detail = await this.withReadModel(orderId, order, requester);
+    // 고객 사유 종결 기능 스위치. 손님 화면은 이 값이 true일 때만 종결 전 경고를 보인다(없으면 꺼짐).
+    const customerFaultClosureEnabled = isLegalGatedFeatureEnabled(
+      this.config,
+      CUSTOMER_FAULT_CLOSURE_ENABLED_ENV,
+    );
+    if (requester.role === 'admin') return { ...detail, customerFaultClosureEnabled };
+    // 주문 뒤 배송지 변경(빠진 기능 6순위). 손님 화면은 이 값이 true일 때만 "배송지 변경"을 보인다.
+    const canChangeDeliveryInfo = await this.canChangeDeliveryInfo(order, requester);
+    return {
+      ...withoutInternalClosureFields(detail),
+      customerFaultClosureEnabled,
+      canChangeDeliveryInfo,
+    };
+  }
+
+  /**
+   * 주문자 본인의 회차 주문을 지금 배송지 변경할 수 있는지(표시용). 변경 요청은 서비스가 트랜잭션에서 다시 판정한다.
+   * 회차를 읽지 못하면 버튼을 숨긴다(주문 상세 조회는 실패시키지 않는다).
+   */
+  private async canChangeDeliveryInfo(
+    order: Record<string, any>,
+    requester: OrderRequester,
+  ): Promise<boolean> {
+    if (order['userId'] !== requester.sub || !isDeliveryInfoChangeableOrder(order)) return false;
+    try {
+      const roundSnap = await this.firestore.doc(`saleRounds/${order['roundId']}`).get();
+      return isRoundOpenForDeliveryInfoChange(
+        roundSnap.exists ? roundSnap.data() : null,
+        order['storeId'],
+        Date.now(),
+      );
+    } catch {
+      return false;
+    }
   }
 
   async getMyOrders(requesterId: string) {
     const snap = await this.firestore.collection('orders').where('userId', '==', requesterId).get();
     return Promise.all(
-      snap.docs.map((d: any) => this.withRedeliveryPayment({ id: d.id, ...d.data() })),
+      snap.docs.map(async (d: any) =>
+        withoutInternalClosureFields(await this.withRedeliveryPayment({ id: d.id, ...d.data() })),
+      ),
     );
   }
 
@@ -265,7 +378,7 @@ export class OrdersQueryService {
     requester: OrderRequester,
   ) {
     const withPayment = await this.withRedeliveryPayment({ id: orderId, ...order });
-    return this.withDeliveryPhotoUrl(orderId, withPayment, requester);
+    return this.withDeliveryPhotoUrl(orderId, withPayment, requester, order['deliveryPhotoUrl']);
   }
 
   async withRedeliveryPayment(order: Record<string, any>) {
@@ -335,7 +448,13 @@ export class OrdersQueryService {
     throw new ForbiddenException('해당 주문을 조회할 권한이 없습니다.');
   }
 
-  private normalizeOrder(order: Record<string, any>): Record<string, any> {
+  /**
+   * 응답용 주문 모양. 저장된 배송 사진 주소(`deliveryPhotoUrl`)는 어떤 응답에도 그대로 싣지 않는다.
+   * 거점 주문은 기사 앱이 만든 만료 없는 다운로드 토큰 URL이 저장돼 있어(2026-11-28 야간 감사 RULES-2),
+   * 사진은 상세 조회에서만 {@link withDeliveryPhotoUrl}이 서명 URL로 새로 만든다.
+   */
+  private normalizeOrder(rawOrder: Record<string, any>): Record<string, any> {
+    const { deliveryPhotoUrl: _storedPhotoUrl, ...order } = rawOrder;
     if (Array.isArray(order['orderItems']) && order['orderItems'].length > 0) {
       return {
         ...order,
@@ -378,15 +497,16 @@ export class OrdersQueryService {
     orderId: string,
     order: Record<string, any>,
     requester: OrderRequester,
+    storedPhotoUrl: unknown,
   ) {
     const normalized = this.normalizeOrder(order);
     const isRoundDirect =
       order['schemaVersion'] === 2 &&
       typeof order['roundId'] === 'string' &&
       order['deliveryMethod'] === 'direct';
-    if (!isRoundDirect) return normalized;
+    if (!isRoundDirect) return this.withLegacyDeliveryPhotoUrl(orderId, normalized, storedPhotoUrl);
 
-    const { deliveryPhotoUrl: _storedUrl, ...privatePhotoOrder } = normalized;
+    const privatePhotoOrder = normalized;
     if (!['DELIVERED', 'REVIEWED'].includes(order['status'])) {
       return privatePhotoOrder;
     }
@@ -406,4 +526,32 @@ export class OrdersQueryService {
     });
     return { ...privatePhotoOrder, deliveryPhotoUrl: signed.url };
   }
+
+  /**
+   * 거점(legacy) 주문의 배송 사진. 손님 화면처럼 배송 완료·후기 작성 상태에서만, 저장된 URL이 이 주문의
+   * 거점 사진 경로일 때 그 경로의 서명 URL(15분)을 싣는다. 저장된 다운로드 토큰 URL은 내보내지 않고,
+   * 경로가 맞지 않거나 Storage가 없으면 사진 없이 돌려준다. 서명 실패는 우회하지 않고 그대로 실패한다.
+   */
+  private async withLegacyDeliveryPhotoUrl(
+    orderId: string,
+    normalized: Record<string, any>,
+    storedPhotoUrl: unknown,
+  ) {
+    if (!['DELIVERED', 'REVIEWED'].includes(normalized['status'])) return normalized;
+    const path = legacyDeliveryPhotoPathForOrder(storedPhotoUrl, orderId);
+    if (!path || !this.storage) return normalized;
+    const url = await this.storage.createLegacyDeliveryPhotoReadUrl(path);
+    return { ...normalized, deliveryPhotoUrl: url };
+  }
+}
+
+/**
+ * 손님 응답에서 고객 사유 종결의 내부 기록(판매자 연락 메모·처리자)을 뺀다.
+ * 종결 사유·보류 시각·재배송비·종결 시각만 남긴다.
+ */
+function withoutInternalClosureFields<T extends Record<string, any>>(order: T): T {
+  const closure = order['customerFaultClosure'];
+  if (!closure || typeof closure !== 'object') return order;
+  const { memo: _memo, actorId: _actorId, actorRole: _actorRole, ...visible } = closure;
+  return { ...order, customerFaultClosure: visible };
 }

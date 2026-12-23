@@ -1,4 +1,5 @@
 import { type OptionStock, optionStockRemaining } from '@greenhub/shared';
+import { textField } from '../common/text-field';
 
 // 매장 옵션 재고 품목(예: 판매자가 직접 출력한 화분). 클라이언트 직접 접근은 firestore.rules 기본 거부.
 export const OPTION_STOCKS_COLLECTION = 'optionStocks';
@@ -15,8 +16,8 @@ export function toOptionStock(id: string, data: Record<string, unknown> | undefi
   const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
   return {
     id,
-    storeId: String(data?.['storeId'] ?? ''),
-    name: String(data?.['name'] ?? ''),
+    storeId: textField(data?.['storeId']),
+    name: textField(data?.['name']),
     stockQuantity: count(data?.['stockQuantity']),
     reservedQuantity: count(data?.['reservedQuantity']),
     orderedQuantity: count(data?.['orderedQuantity']),

@@ -26,7 +26,11 @@ const compiledOptions = ts.transpileModule(optionsSource, {
 
 /** 채널 키 환경변수를 바꿔 가며 결제수단 선택지 모듈을 새로 평가한다. */
 function loadPaymentMethodOptions(environment) {
-  const keys = ['NEXT_PUBLIC_PORTONE_NAVERPAY_CHANNEL_KEY', 'NEXT_PUBLIC_PORTONE_CARD_CHANNEL_KEY'];
+  const keys = [
+    'NEXT_PUBLIC_PORTONE_KAKAOPAY_CHANNEL_KEY',
+    'NEXT_PUBLIC_PORTONE_NAVERPAY_CHANNEL_KEY',
+    'NEXT_PUBLIC_PORTONE_CARD_CHANNEL_KEY',
+  ];
   const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
   try {
     for (const key of keys) {
@@ -57,6 +61,19 @@ new Function(
   }).outputText,
 )(readinessModule, readinessModule.exports);
 
+const checkoutAddressSource = await readFile(
+  new URL('../../../lib/checkout-address.ts', import.meta.url),
+  'utf8',
+);
+const checkoutAddressModule = { exports: {} };
+new Function(
+  'module',
+  'exports',
+  ts.transpileModule(checkoutAddressSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText,
+)(checkoutAddressModule, checkoutAddressModule.exports);
+
 const formModule = { exports: {} };
 const requireForTest = (specifier) => {
   if (specifier === 'react') {
@@ -79,12 +96,14 @@ const requireForTest = (specifier) => {
   }
   if (
     specifier === '@greenhub/ui/components/alert' ||
-    specifier === '@greenhub/ui/components/button' ||
+    specifier === '@/components/Button' ||
     specifier === '@greenhub/ui/components/checkbox' ||
     specifier === '@greenhub/ui/components/field' ||
     specifier === '@greenhub/ui/components/input' ||
     specifier === '@/components/LoadingButton' ||
-    specifier === '@greenhub/ui/components/textarea'
+    specifier === '@greenhub/ui/components/textarea' ||
+    specifier === '@greenhub/ui/lib/utils' ||
+    specifier === '@/lib/touch-target'
   ) {
     return {};
   }
@@ -94,6 +113,16 @@ const requireForTest = (specifier) => {
   if (specifier === '@/components/benchmark/PackageLabelFields') return { default: () => null };
   if (specifier === '@/lib/payment-method-options') return loadPaymentMethodOptions({});
   if (specifier === '@/lib/payment-readiness') return readinessModule.exports;
+  if (specifier === '@/lib/checkout-address') return checkoutAddressModule.exports;
+  // 필수 고지의 배송 약속(회차 도착 시각). 값이 없으면 실제 모듈처럼 고정 문구를 돌려준다.
+  if (specifier === '@/lib/round-schedule-label') {
+    return {
+      formatRoundDeliveryPromise: (value) =>
+        typeof value === 'string'
+          ? `${value} 도착까지 문 앞 배송`
+          : '화요일 오전 9시까지 문 앞 배송',
+    };
+  }
   throw new Error(`예상하지 못한 결제 폼 모듈 요청: ${specifier}`);
 };
 new Function('require', 'module', 'exports', compiled)(
@@ -172,29 +201,49 @@ test('연락처 형식 오류는 칸을 벗어난 뒤에만 보여 준다', () =
   );
 });
 
-test('카드 채널 키가 없으면 카드 선택지를 숨기고, 있으면 카드 결제를 보여 준다', () => {
-  const withoutCard = loadPaymentMethodOptions({});
-  assert.deepEqual(
-    withoutCard.PAYMENT_METHOD_OPTIONS.map((option) => option.method),
-    ['kakaopay'],
-  );
+test('채널 키가 있는 결제수단만 보이고, 첫 번째 선택지를 기본 결제수단으로 고른다', () => {
+  const methodsOf = (loaded) => loaded.PAYMENT_METHOD_OPTIONS.map((option) => option.method);
 
-  const withCard = loadPaymentMethodOptions({
+  const kakaoOnly = loadPaymentMethodOptions({
+    NEXT_PUBLIC_PORTONE_KAKAOPAY_CHANNEL_KEY: 'kakao-channel',
+  });
+  assert.deepEqual(methodsOf(kakaoOnly), ['kakaopay']);
+  assert.equal(kakaoOnly.DEFAULT_PAYMENT_METHOD, 'kakaopay');
+
+  // 카드 LIVE 채널이 먼저 열리면 카카오페이 키 없이 카드만으로 판다.
+  const cardOnly = loadPaymentMethodOptions({
     NEXT_PUBLIC_PORTONE_CARD_CHANNEL_KEY: 'card-channel',
   });
-  assert.deepEqual(
-    withCard.PAYMENT_METHOD_OPTIONS.map((option) => option.method),
-    ['kakaopay', 'card'],
-  );
+  assert.deepEqual(methodsOf(cardOnly), ['card']);
+  assert.equal(cardOnly.DEFAULT_PAYMENT_METHOD, 'card');
+
+  const kakaoAndCard = loadPaymentMethodOptions({
+    NEXT_PUBLIC_PORTONE_KAKAOPAY_CHANNEL_KEY: 'kakao-channel',
+    NEXT_PUBLIC_PORTONE_CARD_CHANNEL_KEY: 'card-channel',
+  });
+  assert.deepEqual(methodsOf(kakaoAndCard), ['kakaopay', 'card']);
+  assert.equal(kakaoAndCard.DEFAULT_PAYMENT_METHOD, 'kakaopay');
 
   const withAll = loadPaymentMethodOptions({
+    NEXT_PUBLIC_PORTONE_KAKAOPAY_CHANNEL_KEY: 'kakao-channel',
     NEXT_PUBLIC_PORTONE_NAVERPAY_CHANNEL_KEY: 'naver-channel',
     NEXT_PUBLIC_PORTONE_CARD_CHANNEL_KEY: 'card-channel',
   });
+  assert.deepEqual(methodsOf(withAll), ['kakaopay', 'naverpay', 'card']);
+});
+
+test('채널 키가 하나도 없으면(설정 누락) 예전처럼 카카오페이만 보여 결제 시점에 멈추게 둔다', () => {
+  const none = loadPaymentMethodOptions({});
   assert.deepEqual(
-    withAll.PAYMENT_METHOD_OPTIONS.map((option) => option.method),
-    ['kakaopay', 'naverpay', 'card'],
+    none.PAYMENT_METHOD_OPTIONS.map((option) => option.method),
+    ['kakaopay'],
   );
+  assert.equal(none.DEFAULT_PAYMENT_METHOD, 'kakaopay');
+});
+
+test('결제 화면 세 곳은 기본 결제수단을 고정하지 않고 선택지의 첫 번째를 쓴다', () => {
+  assert.doesNotMatch(pageSource, /useState<PaymentMethod>\('kakaopay'\)/);
+  assert.equal(pageSource.match(/useState<PaymentMethod>\(DEFAULT_PAYMENT_METHOD\)/g)?.length, 3);
 });
 
 test('결제 버튼 문구는 고른 결제수단을 따른다', () => {
@@ -253,6 +302,33 @@ test('오류 안내 아래 다음 행동은 오류 상자 안에서 문구 뒤�
   assert.match(formSource, /errorAction\?: ReactNode;/);
   assert.match(
     formSource,
-    /\{error && \([\s\S]*?<Alert variant="destructive" role="alert"[\s\S]*?\{error\}\s*<\/p>\s*\{errorAction\}\s*<\/AlertDescription>/,
+    /\{error && \([\s\S]*?<Alert\s+variant=\{error\.kind === 'canceled' \? 'secondary' : 'destructive'\}\s+role="alert"[\s\S]*?\{error\.message\}\s*<\/p>\s*\{errorAction\}\s*<\/AlertDescription>/,
+  );
+});
+
+test('주소 검색을 쓸 수 없거나 고객이 고르면 주소·우편번호를 직접 적게 연다(빠진 기능 1순위)', () => {
+  // 스크립트가 없으면 window.daum을 바로 부르지 않고 직접 입력으로 넘어간다.
+  assert.ok(formSource.includes('const Postcode = readPostcodeConstructor(window);'));
+  assert.ok(formSource.includes('startManualAddress(ADDRESS_SEARCH_UNAVAILABLE_MESSAGE);'));
+  assert.ok(!formSource.includes('new window.daum.Postcode'));
+  // 검색이 되더라도 고객이 직접 입력을 고를 수 있다.
+  assert.ok(formSource.includes('주소 검색이 안 되나요? 직접 입력하기'));
+  assert.ok(formSource.includes('readOnly={!manualAddress}'));
+  // 결제 가능·빠진 조건은 우편번호 없이 주소로 판단한다.
+  assert.ok(formSource.includes('hasAddress: hasDeliveryAddress(address),'));
+  assert.equal((pageSource.match(/hasDeliveryAddress\(address\) &&/g) ?? []).length, 3);
+  assert.ok(!pageSource.includes('!!address.zipCode'));
+});
+
+// 2026-11-26 사용자 결정: 필수 고지의 배송 약속은 회차의 실제 도착 시각으로 쓴다("화요일"은 읽지 못할 때만).
+test('회차 결제 필수 고지는 회차 도착 시각으로 배송 약속을 쓴다', () => {
+  assert.match(
+    formSource,
+    /직접배송만 제공하며 \{formatRoundDeliveryPromise\(roundDeliveryEndAt\)\}\s*합니다\./,
+  );
+  assert.doesNotMatch(formSource, /제공하며 화요일 오전 9시까지/);
+  assert.match(
+    pageSource,
+    /roundDeliveryEndAt=\{schedule\?\.round\.schedule\.deliveryEndAt \?\? null\}/,
   );
 });

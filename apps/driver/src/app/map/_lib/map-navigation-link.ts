@@ -22,6 +22,8 @@ export type MapLinkOrder = {
   hubAddress?: string;
   lat?: unknown;
   lng?: unknown;
+  /** false면 배정 전 주문이다. API가 주소를 동 단위로, 좌표를 소수 둘째 자리로 줄여 싣는다. */
+  assignedToMe?: unknown;
 };
 
 export type MapLink = {
@@ -91,9 +93,18 @@ export function pickNextDeliveryStop<T extends { status?: string }>(route: reado
  * 주문 1건의 외부 지도 링크.
  * 유효 좌표가 있으면 길찾기, 없으면 주소 검색, 둘 다 없으면 null(링크 미노출).
  * 소비자 이름은 외부 지도 URL에 넣지 않는다(목적지 라벨은 주소·거점명만 사용).
+ *
+ * 배정 전 주문(assignedToMe === false)은 API가 주소를 동 단위로, 좌표를 약 1km 단위로 줄여 싣는다
+ * (2026-12-02 사용자 결정). 그 값으로 만든 길찾기는 엉뚱한 곳을, 검색은 동네 전체를 가리키므로
+ * 직배송·택배는 링크를 숨긴다. 거점 픽업은 거점 주소가 처음부터 공개라 거점 주소 검색만 둔다.
  */
 export function buildOrderMapLink(order: MapLinkOrder): MapLink | null {
   const address = destinationAddress(order);
+  if (order.assignedToMe === false) {
+    if (order.deliveryMethod !== 'hub') return null;
+    const search = buildKakaoMapSearchUrl(address);
+    return search ? { kind: 'search', href: search } : null;
+  }
   const name = order.deliveryMethod === 'hub' ? normalizeText(order.hubName) || address : address;
   const route = buildKakaoMapRouteUrl(name, order.lat, order.lng);
   if (route) return { kind: 'route', href: route };

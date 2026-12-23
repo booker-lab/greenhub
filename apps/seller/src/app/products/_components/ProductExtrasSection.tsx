@@ -3,24 +3,23 @@
 import {
   LIGHT_LABELS,
   LIGHT_LEVELS,
+  type OptionStock,
   PLACEMENT_LABELS,
   PLACEMENTS,
   PRODUCT_NOTICE_FIELDS,
   PRODUCT_OPTION_CHOICE_MAX,
   PRODUCT_OPTION_GROUP_MAX,
-  type OptionStock,
 } from '@greenhub/shared';
-import { Button, ButtonLabel } from '@greenhub/ui/components/button';
 import { Checkbox } from '@greenhub/ui/components/checkbox';
 import { Chip } from '@greenhub/ui/components/chip';
-import { Field, FieldLabel } from '@greenhub/ui/components/field';
 import { Input } from '@greenhub/ui/components/input';
 import { NativeSelect } from '@greenhub/ui/components/native-select';
 import { useId } from 'react';
 import { isFeatureOn } from '@/lib/features';
+import { Button, ButtonLabel } from '../../../components/Button';
+import { Field, FieldLabel } from '../../../components/Field';
 import { FieldCard } from './FormPrimitives';
 import {
-  CARE_TEXT_MAX,
   nextOptionId,
   type OptionGroupForm,
   optionStockSelectData,
@@ -34,13 +33,6 @@ const TEXT = 'm-0 p-0 text-base font-normal';
 const GREEN = '#40c057';
 const GREEN_HOVER = '#37b24d';
 const UNIT_CLASS = `${TEXT} text-sm`;
-
-const CARE_FIELDS = [
-  { key: 'watering', label: '물 주기' },
-  { key: 'light', label: '빛' },
-  { key: 'temperature', label: '온도' },
-  { key: 'repotting', label: '분갈이·기타' },
-] as const;
 
 /** Mantine TextInput(label)과 같은 흐름: 라벨 → 입력칸. */
 function LabeledInput({ label, ...props }: { label: string } & React.ComponentProps<typeof Input>) {
@@ -84,7 +76,6 @@ export function ProductExtrasSection({
 }) {
   const on = {
     size: isFeatureOn('size-info'),
-    care: isFeatureOn('care-guide'),
     options: isFeatureOn('option-sheet'),
     guarantee: isFeatureOn('quality-guarantee'),
     search: isFeatureOn('plant-search'),
@@ -155,26 +146,6 @@ export function ProductExtrasSection({
                 </Chip>
               ))}
             </div>
-          </div>
-        </FieldCard>
-      )}
-
-      {on.care && (
-        <FieldCard label={`관리법 (항목마다 ${CARE_TEXT_MAX}자까지)`}>
-          <div className="flex flex-col gap-2.5">
-            {CARE_FIELDS.map((field) => (
-              <LabeledInput
-                key={field.key}
-                label={field.label}
-                maxLength={CARE_TEXT_MAX}
-                value={extras.careGuide[field.key]}
-                onChange={(event) =>
-                  patch({
-                    careGuide: { ...extras.careGuide, [field.key]: event.currentTarget.value },
-                  })
-                }
-              />
-            ))}
           </div>
         </FieldCard>
       )}
@@ -353,7 +324,7 @@ export function ProductExtrasSection({
         </FieldCard>
       )}
 
-      <FieldCard label="상품 정보 고시 (손님 상품 화면에 항상 보여요)">
+      <FieldCard label="상품 정보 고시 (고객 상품 화면에 항상 보여요)">
         <div className="flex flex-col gap-2.5">
           {PRODUCT_NOTICE_FIELDS.map((field) => (
             <LabeledInput

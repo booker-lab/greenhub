@@ -10,7 +10,8 @@ import { FirestoreService } from '../firestore/firestore.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PaymentsService } from '../payments/payments.service';
 import { SettlementsService } from '../settlements/settlements.service';
-import { assertDeliveryHoldPolicy } from './delivery-hold-policy';
+import { assertDeliveryHoldOrigin, assertDeliveryHoldPolicy } from './delivery-hold-policy';
+import { detachDeliveryPhotosOnHold } from './delivery-photo-cycle';
 import {
   isLegacyDeliveryPhotoUrlForOrder,
   LEGACY_DELIVERY_PHOTO_URL_MESSAGE,
@@ -47,6 +48,7 @@ import { releaseLegacyDailyCapacityInTransaction } from '../payments/_lib/legacy
 import { releaseLegacyGroupQuantityInTransaction } from './_lib/legacy-group-quantity';
 import { customerOrderLabel } from '../notifications/customer-order-label';
 import { containsLinkLike, containsPhoneNumber } from '../notifications/notification-templates';
+import { textField } from '../common/text-field';
 
 const LEGACY_CONSUMER_CANCEL_CLAIM_MS = 5 * 60 * 1000;
 const LEGACY_SELLER_CANCEL_CLAIM_MS = 5 * 60 * 1000;
@@ -73,6 +75,8 @@ export const DELIVERY_HOLD_CUSTOMER_REASONS: Readonly<Record<string, string>> = 
   ACCESS_UNAVAILABLE: '배송지 출입이 어려워 배송이 보류되었습니다.',
   ADDRESS_ISSUE: '배송지 주소를 확인할 수 없어 배송이 보류되었습니다.',
   CUSTOMER_UNREACHABLE: '수령인과 연락이 닿지 않아 배송이 보류되었습니다.',
+  RECEIPT_REFUSED: '수령을 거부하셔서 배송하지 못했습니다.',
+  PRODUCT_DAMAGED: '배송 중 상품이 파손되어 배송하지 못했습니다.',
   OTHER: '배송 진행이 어려워 배송이 보류되었습니다.',
 };
 
@@ -179,6 +183,8 @@ export class OrdersLifecycleService {
       notificationVariables['reason'] = this.resolveDeliveryHoldCustomerReason(
         dto.deliveryHold?.reasonCode,
       );
+      // 상품 파손은 배송 중인 기사만 남긴다. 쓰기 트랜잭션이 상태가 그대로인지 다시 확인한다.
+      assertDeliveryHoldOrigin(dto.deliveryHold?.reasonCode, currentStatus, role ?? 'consumer');
     }
 
     if (order['schemaVersion'] === 2 && order['roundId']) {
@@ -318,7 +324,15 @@ export class OrdersLifecycleService {
               (latestOrderSnap.data() ?? {}) as Record<string, any>,
             );
           }
-          t.update(orderRef, this.withSellerCancelCompletion(update, sellerCancelClaim, now));
+          // 갱신은 이 트랜잭션에서 읽은 최신 주문으로 다시 만든다(보류 때 떼는 연결 사진이 최신이어야 한다).
+          const latestUpdate = this.buildStatusUpdate(
+            latestOrderSnap.data()!,
+            dto,
+            requesterId,
+            now,
+            confirmedCancelReason,
+          );
+          t.update(orderRef, this.withSellerCancelCompletion(latestUpdate, sellerCancelClaim, now));
         });
       } else {
         if (nextStatus === 'DELIVERING') {
@@ -1160,6 +1174,8 @@ export class OrdersLifecycleService {
       update['preparedAt'] = this.firestore.Timestamp.fromDate(date);
     }
     if (dto.status === 'DELIVERING') update['driverId'] = requesterId;
+    // 배송 완료 시각. 리뷰·환불로 상태와 updatedAt이 바뀌어도 남아 기사 오늘 완료 수가 이 값으로 센다.
+    if (dto.status === 'DELIVERED') update['deliveredAt'] = now;
     if ((dto.status === 'HUB_ARRIVED' || dto.status === 'DELIVERED') && dto.photoUrl) {
       update['deliveryPhotoUrl'] = dto.photoUrl;
     }
@@ -1180,6 +1196,8 @@ export class OrdersLifecycleService {
       };
       // 보류 회차 번호. 보류·재개 알림의 멱등 키와 반복 상한(order-transition-notice)에 쓴다.
       update['deliveryHoldCount'] = readDeliveryHoldCount(order) + 1;
+      // 완료되지 않은 채 연결된 사진은 이 보류로 떼어 다음 배송 회차가 사진 없이 시작한다.
+      Object.assign(update, detachDeliveryPhotosOnHold(order, dto.status, this.toIso(now)));
     } else if (
       (dto.status === 'DELIVERING' && isCurrentRedeliveryPaymentRequired(order)) ||
       (order['status'] === 'DELIVERY_HELD' && !isCurrentRedeliveryPaymentRequired(order))
@@ -1278,9 +1296,9 @@ export class OrdersLifecycleService {
       ...extraVariables,
     };
     if (templateCode === 'ORDER_HUB_ARRIVED') {
-      variables['productName'] = String(order['productName'] ?? '');
-      variables['pickupCode'] = String(order['pickupCode'] ?? '');
-      variables['hubAddress'] = String(order['hubAddress'] ?? '');
+      variables['productName'] = textField(order['productName']);
+      variables['pickupCode'] = textField(order['pickupCode']);
+      variables['hubAddress'] = textField(order['hubAddress']);
     }
     const GROUP_TEMPLATES = [
       'GROUP_PREPARING',
@@ -1290,7 +1308,7 @@ export class OrdersLifecycleService {
     ];
 
     if (isGroup && GROUP_TEMPLATES.includes(templateCode)) {
-      variables['productName'] = String(order['productName'] ?? '');
+      variables['productName'] = textField(order['productName']);
       // 전체 참여자 알림은 참여 주문마다 같은 단계 알림을 한 번만 보낸다(여러 참여 주문이 같은 단계로
       // 바뀌어도 참여자가 같은 알림을 거듭 받지 않는다).
       await this.notifications.sendToGroupParticipants(
@@ -1330,9 +1348,9 @@ export class OrdersLifecycleService {
     } catch (error) {
       // 주문 id와 오류 코드만 남긴다(고객 정보·charge 본문은 로그에 남기지 않는다).
       const code = (error as { code?: unknown } | null)?.code;
-      const reason = code ?? (error instanceof Error ? error.name : 'unknown');
+      const reason = textField(code, error instanceof Error ? error.name : 'unknown');
       this.logger.warn(
-        `재배송비 결제 상태를 읽지 못해 결제 요청 알림을 그대로 보냅니다 (orderId=${orderId}, error=${String(reason)})`,
+        `재배송비 결제 상태를 읽지 못해 결제 요청 알림을 그대로 보냅니다 (orderId=${orderId}, error=${reason})`,
       );
       return false;
     }
@@ -1349,13 +1367,12 @@ export class OrdersLifecycleService {
   }
 
   private normalizeSellerCancelReason(reason: unknown): string {
-    if (reason === undefined || reason === null || String(reason).trim().length === 0) {
-      return '판매자 취소';
-    }
+    if (reason === undefined || reason === null) return '판매자 취소';
     if (typeof reason !== 'string') {
       throw new BadRequestException('취소 사유는 문자열이어야 합니다.');
     }
     const normalized = reason.trim();
+    if (normalized.length === 0) return '판매자 취소';
     if (normalized.length > 100) {
       throw new BadRequestException('취소 사유는 100자 이하여야 합니다.');
     }

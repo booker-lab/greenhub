@@ -95,14 +95,14 @@ test('공개 Store/channel 설정 누락은 SDK 호출에 사용할 구성을 �
 
   assert.throws(
     () => module.exports.readPortonePaymentConfiguration('kakaopay'),
-    /결제 설정을 확인할 수 없습니다\./,
+    /결제 설정을 확인할 수 없어요\./,
   );
   assert.throws(
     () => module.exports.readPortonePaymentConfiguration('naverpay'),
-    /결제 설정을 확인할 수 없습니다\./,
+    /결제 설정을 확인할 수 없어요\./,
   );
   assert.throws(
     () => module.exports.readPortonePaymentConfiguration('card'),
-    /결제 설정을 확인할 수 없습니다\./,
+    /결제 설정을 확인할 수 없어요\./,
   );
 });

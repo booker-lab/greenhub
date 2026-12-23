@@ -15,6 +15,7 @@ import {
   orderBy,
   query,
   setDoc,
+  Timestamp,
   updateDoc,
   where,
 } from 'firebase/firestore';
@@ -134,7 +135,11 @@ async function seedFixtures() {
       'stores/store-missing-mode': { name: '모드 누락 매장' },
       'stores/store-null-mode': { name: 'null 모드 매장', salesMode: null },
       'stores/store-invalid-mode': { name: '잘못된 모드 매장', salesMode: 'unsupported' },
+      'stores/store-archived': { name: '정리된 매장', salesMode: 'round_direct', status: 'archived' },
       'dailyCaps/store-1_2026-07-18': { storeId: 'store-1', date: '2026-07-18' },
+      'dailyCaps/store-legacy_2026-07-18': { storeId: 'store-legacy', date: '2026-07-18' },
+      'dailyCaps/store-2_2026-07-18': { storeId: 'store-2', date: '2026-07-18', usedSlots: 7 },
+      'dailyCaps/store-archived_2026-07-18': { storeId: 'store-archived', date: '2026-07-18' },
       'groupProductConfig/product-1': {
         storeId: 'store-1',
         productId: 'product-1',
@@ -796,7 +801,25 @@ test('공개 dailyCaps 단건 조회와 배송일 picker 범위 쿼리를 보존
   );
 });
 
-test('dailyCaps는 limit 없는 목록과 상한을 넘는 limit 목록을 거부한다', async () => {
+test('status 필드가 없는 legacy 매장의 배송일 picker 쿼리를 허용한다', async () => {
+  // 배송일 picker는 legacy 매장 상품 화면(LegacyProductActions)에서 그린다. legacy 매장 문서에는
+  // status가 없을 수 있으므로, 정리 여부 판정이 필드 없음을 허용해야 한다.
+  const database = testEnvironment.unauthenticatedContext().firestore();
+
+  await assertSucceeds(
+    getDocs(
+      query(
+        collection(database, 'dailyCaps'),
+        where('storeId', '==', 'store-legacy'),
+        where('date', '>=', '2026-07-01'),
+        where('date', '<=', '2026-08-31'),
+        limit(62),
+      ),
+    ),
+  );
+});
+
+test('dailyCaps는 limit 없는 목록, 상한을 넘는 limit, 매장 조건 없는 목록, 정리된 매장을 거부한다', async () => {
   const database = testEnvironment.unauthenticatedContext().firestore();
 
   await assertFails(getDocs(collection(database, 'dailyCaps')));
@@ -804,6 +827,39 @@ test('dailyCaps는 limit 없는 목록과 상한을 넘는 limit 목록을 거�
     getDocs(query(collection(database, 'dailyCaps'), where('storeId', '==', 'store-1'))),
   );
   await assertFails(getDocs(query(collection(database, 'dailyCaps'), limit(63))));
+  // 매장 조건 없는 목록·정렬·필터로 모든 매장의 일별 주문 수를 열거하지 못한다.
+  // 결과가 활성 매장 문서뿐이어도 쿼리에 storeId 조건이 없으면 거부된다.
+  await assertFails(getDocs(query(collection(database, 'dailyCaps'), limit(62))));
+  await assertFails(
+    getDocs(query(collection(database, 'dailyCaps'), orderBy('usedSlots', 'desc'), limit(62))),
+  );
+  await assertFails(
+    getDocs(query(collection(database, 'dailyCaps'), where('usedSlots', '==', 7), limit(62))),
+  );
+  // 매장을 여러 개 지정해도 정리된 매장이 섞이면 거부한다.
+  await assertFails(
+    getDocs(
+      query(
+        collection(database, 'dailyCaps'),
+        where('storeId', 'in', ['store-1', 'store-archived']),
+        limit(62),
+      ),
+    ),
+  );
+  // 정리(archived)된 매장과 없는 매장은 picker 형태여도 거부한다.
+  for (const storeId of ['store-archived', 'store-not-exist']) {
+    await assertFails(
+      getDocs(
+        query(
+          collection(database, 'dailyCaps'),
+          where('storeId', '==', storeId),
+          where('date', '>=', '2026-07-01'),
+          where('date', '<=', '2026-08-31'),
+          limit(62),
+        ),
+      ),
+    );
+  }
   await assertFails(
     getDocs(
       query(
@@ -1144,4 +1200,109 @@ test('admin 매장 read는 token과 현재 user의 role/suspension을 함께 검
 
   await assertFails(getDoc(doc(roleChanged, 'stores', 'store-2')));
   await assertFails(getDoc(doc(suspended, 'stores', 'store-2')));
+});
+
+// RULES-5: users.sessionsRevokedAt(초 단위로 내린 Timestamp) 이전에 로그인한 Firebase 토큰(auth_time)은
+// 만료 전이어도 거부한다. 테스트가 만든 사용자·매장 문서는 성공·실패 모두 이 테스트가 지운다.
+const REVOKED_AT_SECONDS = 1_800_000_000;
+const REVOCATION_FIXTURES = {
+  'users/seller-revoked': {
+    id: 'seller-revoked',
+    role: 'seller',
+    storeId: 'store-revoked',
+    suspended: false,
+    sessionsRevokedAt: Timestamp.fromMillis(REVOKED_AT_SECONDS * 1000),
+  },
+  'stores/store-revoked': { name: '폐기 시각 매장', ownerId: 'seller-revoked' },
+  'users/admin-revoked-malformed': {
+    id: 'admin-revoked-malformed',
+    role: 'admin',
+    suspended: false,
+    sessionsRevokedAt: '2027-01-15',
+  },
+  'users/admin-revoked-lifecycle': {
+    id: 'admin-revoked-lifecycle',
+    role: 'admin',
+    suspended: false,
+  },
+};
+
+async function withRevocationFixtures(run) {
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    const database = context.firestore();
+    for (const [path, data] of Object.entries(REVOCATION_FIXTURES)) {
+      await setDoc(doc(database, path), data);
+    }
+  });
+  try {
+    await run();
+  } finally {
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      const database = context.firestore();
+      for (const path of Object.keys(REVOCATION_FIXTURES)) await deleteDoc(doc(database, path));
+    });
+  }
+}
+
+function revokedSeller(authTime) {
+  return testEnvironment
+    .authenticatedContext('seller-revoked', {
+      role: 'seller',
+      storeId: 'store-revoked',
+      auth_time: authTime,
+    })
+    .firestore();
+}
+
+test('세션 폐기 시각 이전에 로그인한 토큰은 거부하고, 같은 초 이후의 새 로그인은 허용한다(RULES-5)', async () => {
+  await withRevocationFixtures(async () => {
+    await assertFails(
+      getDoc(doc(revokedSeller(REVOKED_AT_SECONDS - 1), 'stores', 'store-revoked')),
+    );
+    await assertSucceeds(getDoc(doc(revokedSeller(REVOKED_AT_SECONDS), 'stores', 'store-revoked')));
+    await assertSucceeds(
+      getDoc(doc(revokedSeller(REVOKED_AT_SECONDS + 60), 'stores', 'store-revoked')),
+    );
+  });
+});
+
+test('형식을 알 수 없는 폐기 기록과 auth_time 없는 토큰은 거부한다(RULES-5)', async () => {
+  await withRevocationFixtures(async () => {
+    const malformed = testEnvironment
+      .authenticatedContext('admin-revoked-malformed', {
+        role: 'admin',
+        auth_time: REVOKED_AT_SECONDS + 60,
+      })
+      .firestore();
+    await assertFails(getDoc(doc(malformed, 'stores', 'store-2')));
+
+    const noAuthTime = testEnvironment
+      .authenticatedContext('seller-revoked', {
+        role: 'seller',
+        storeId: 'store-revoked',
+        auth_time: 'not-a-number',
+      })
+      .firestore();
+    await assertFails(getDoc(doc(noAuthTime, 'stores', 'store-revoked')));
+  });
+});
+
+test('세션 폐기 기록이 생기면 같은 토큰의 직접 읽기가 다음 요청부터 거부된다(RULES-5)', async () => {
+  await withRevocationFixtures(async () => {
+    const admin = testEnvironment
+      .authenticatedContext('admin-revoked-lifecycle', {
+        role: 'admin',
+        auth_time: REVOKED_AT_SECONDS - 10,
+      })
+      .firestore();
+    await assertSucceeds(getDoc(doc(admin, 'stores', 'store-2')));
+
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      await updateDoc(doc(context.firestore(), 'users', 'admin-revoked-lifecycle'), {
+        sessionsRevokedAt: Timestamp.fromMillis(REVOKED_AT_SECONDS * 1000),
+      });
+    });
+
+    await assertFails(getDoc(doc(admin, 'stores', 'store-2')));
+  });
 });

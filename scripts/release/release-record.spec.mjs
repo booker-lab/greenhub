@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   baseTag,
   buildReleaseBody,
+  describeResult,
   main,
   parseResults,
   recordRelease,
@@ -81,6 +82,16 @@ test('결과 파일: 단계별 JSON을 읽고, JSON이 아닌 줄은 원문으�
   assert.equal(parsed.length, 8);
   assert.equal(parsed[1].result.deploymentId, 'faa88380-1');
   assert.deepEqual(parsed[7], { step: 'weird', result: null, raw: 'not-json' });
+});
+
+test('Cloud Run 예비 서버 실패 줄은 실패한 단계와 이전 리비전 유지로 적는다', () => {
+  const [failed] = parseResults('cloudrun-standby\t{"ok":false,"stage":"deploy"}');
+  assert.deepEqual(describeResult(failed), {
+    label: 'Cloud Run 예비 서버',
+    value: '실패(단계 `deploy`) — 이전 리비전 유지',
+  });
+  const [ok] = parseResults(RESULTS.split('\n')[2]);
+  assert.equal(describeResult(ok).value, '리비전 `greenhub-api-00007` (이전 `greenhub-api-00006`)');
 });
 
 test('본문: 배포 ID·직전 배포·변경 목록을 담는다', () => {

@@ -550,8 +550,8 @@ test('hook recovery primitive가 effect와 실제로 연결되어 있다 (가짜
 });
 
 test('DeliveryDatePicker는 최초 실패와 stale을 구분하고 실제 retry에 연결한다', () => {
-  assert.match(pickerSource, /배송 가능 날짜를 확인하지 못했습니다/);
-  assert.match(pickerSource, /최신 잔여 수량을 확인하지 못했습니다/);
+  assert.match(pickerSource, /배송 가능 날짜를 확인하지 못했어요/);
+  assert.match(pickerSource, /최신 남은 수량을 확인하지 못했어요/);
   assert.match(pickerSource, /이전 정보/);
   assert.match(pickerSource, /다시 조회/);
   assert.match(pickerSource, /data-testid="delivery-slots-error"/);

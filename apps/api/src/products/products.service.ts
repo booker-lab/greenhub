@@ -33,16 +33,52 @@ function assertProductOptionIds(options: CreateProductDto['options']): void {
 /** 공개 옵션 남은 수량의 상한(손님 옵션 시트가 한 번에 담을 수 있는 최대 수량). */
 const PUBLIC_OPTION_REMAINING_CAP = 99;
 
+// 공개 상품 목록 짧은 응답 캐시(2026-11-28 야간 감사 AUTHZ-3·PERF): 목록은 홈·상품 탭·sitemap이 전부를 쓰므로
+// 읽기 상한 대신, 로그인 없이 반복 호출해도 Firestore를 그만큼 읽지 않게 같은 조건의 응답을 잠깐 재사용한다.
+// 이 프로세스의 상품 쓰기(등록·수정·판매 전환·삭제)는 즉시 비운다. 다른 경로의 변경은 최대 이 시간 늦게 보인다.
+export const PUBLIC_PRODUCT_LIST_CACHE_MS = 30_000;
+const PUBLIC_PRODUCT_LIST_CACHE_MAX_ENTRIES = 200;
+
 @Injectable()
 export class ProductsService {
+  private readonly publicListCache = new Map<string, { expiresAt: number; value: Promise<unknown> }>();
+
   constructor(private readonly firestore: FirestoreService) {}
 
+  /** 같은 조건의 공개 목록 응답을 PUBLIC_PRODUCT_LIST_CACHE_MS 동안 재사용한다. 실패는 캐시하지 않는다. */
+  private cachedPublicList<T>(key: string, load: () => Promise<T>): Promise<T> {
+    const now = Date.now();
+    const hit = this.publicListCache.get(key);
+    if (hit && hit.expiresAt > now) return hit.value as Promise<T>;
+    if (this.publicListCache.size >= PUBLIC_PRODUCT_LIST_CACHE_MAX_ENTRIES) {
+      this.publicListCache.clear();
+    }
+    const value = load();
+    this.publicListCache.set(key, { expiresAt: now + PUBLIC_PRODUCT_LIST_CACHE_MS, value });
+    value.catch(() => {
+      if (this.publicListCache.get(key)?.value === value) this.publicListCache.delete(key);
+    });
+    return value;
+  }
+
+  /** 상품 쓰기 뒤 공개 목록 캐시를 비운다(판매자가 바로 확인할 수 있게). */
+  private invalidatePublicLists() {
+    this.publicListCache.clear();
+  }
+
   async getProducts(storeId: string, query: ProductQueryDto) {
+    // 가게 공개 여부(치움 여부)는 캐시 밖에서 매번 확인한다(문서 1개). 치운 가게는 캐시가 남아 있어도 바로 404다.
+    await this.assertPublicStore(storeId);
+    return this.cachedPublicList(publicListCacheKey(storeId, query), () =>
+      this.loadStoreProducts(storeId, query),
+    );
+  }
+
+  private async loadStoreProducts(storeId: string, query: ProductQueryDto) {
     // Anonymous store-scoped list is PUBLIC: always enforce the canonical
     // visibility predicate (isActive === true AND testOnly !== true).
     // query.isActive is intentionally ignored here — inactive/testOnly must
     // never leak through the store-scoped bypass.
-    await this.assertPublicStore(storeId);
     let ref = this.firestore.collection('products').where('storeId', '==', storeId);
 
     ref = ref.where('isActive', '==', true);
@@ -184,6 +220,7 @@ export class ProductsService {
       });
     }
 
+    this.invalidatePublicLists();
     return this.getOwnerProductInternal(storeId, productId);
   }
 
@@ -217,6 +254,7 @@ export class ProductsService {
         .set({ productId, ...toFirestoreData(groupConfig) }, { merge: true });
     }
 
+    this.invalidatePublicLists();
     return this.getOwnerProductInternal(storeId, productId);
   }
 
@@ -236,6 +274,7 @@ export class ProductsService {
       isActive,
       updatedAt: this.firestore.Timestamp.now(),
     });
+    this.invalidatePublicLists();
     return { productId, isActive };
   }
 
@@ -264,6 +303,7 @@ export class ProductsService {
       }
       tx.delete(ref);
     });
+    this.invalidatePublicLists();
   }
 
   async getDailyCaps(storeId: string, sellerId: string, from?: string, to?: string, role?: string) {
@@ -358,7 +398,13 @@ export class ProductsService {
 
   // ── Public (storeId-free) ─────────────────────────────────────────────────
 
-  async getPublicProducts(query: ProductQueryDto) {
+  getPublicProducts(query: ProductQueryDto) {
+    return this.cachedPublicList(publicListCacheKey(null, query), () =>
+      this.loadPublicProducts(query),
+    );
+  }
+
+  private async loadPublicProducts(query: ProductQueryDto) {
     let ref = this.firestore.collection('products').where('isActive', '==', true) as any;
     if (query.category) ref = ref.where('category', '==', query.category);
     if (query.saleType) ref = ref.where('saleType', '==', query.saleType);
@@ -514,4 +560,18 @@ export class ProductsService {
       throw new ForbiddenException('권한이 없습니다.');
     }
   }
+}
+
+/** 공개 목록 캐시 키: 범위(전체 또는 가게)와 목록 결과를 바꾸는 조건만. 색상은 순서와 상관없게 정렬한다. */
+function publicListCacheKey(storeId: string | null, query: ProductQueryDto): string {
+  const colors = query.colors
+    ? [...(Array.isArray(query.colors) ? query.colors : String(query.colors).split(','))].sort()
+    : [];
+  return JSON.stringify([
+    storeId ?? '*',
+    query.category ?? '',
+    query.saleType ?? '',
+    query.sort ?? 'latest',
+    colors,
+  ]);
 }

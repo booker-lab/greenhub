@@ -8,6 +8,8 @@ interface PortonePaymentData {
   amount: { total: number };
   status: string;
   method?: { type: string };
+  /** PG사 결제 영수증 주소. PG사·결제 상태에 따라 없을 수 있다. */
+  receiptUrl?: string;
   // PortOne V2 PaidPayment 필수 필드. 확정 전 상점·통화·채널 확인에 쓴다
   // (portone-payment-context.ts). 다른 상태나 E2E stub 응답에는 없을 수 있다.
   storeId?: string;
@@ -38,7 +40,10 @@ export const PORTONE_TIMEOUT_ERROR_TYPE = 'PORTONE_TIMEOUT';
  * - Official shape: 16-256 ASCII string. No secret/PII, no raw user input
  *   (reason/payment payloads) inside the key.
  */
-export type PortoneRefundIdempotencyNamespace = 'payment-refund' | 'order-charge-refund';
+export type PortoneRefundIdempotencyNamespace =
+  | 'payment-refund'
+  | 'order-charge-refund'
+  | 'finalization-refund';
 
 const REFUND_IDEMPOTENCY_KEY_MIN_LENGTH = 16;
 const REFUND_IDEMPOTENCY_KEY_MAX_LENGTH = 256;

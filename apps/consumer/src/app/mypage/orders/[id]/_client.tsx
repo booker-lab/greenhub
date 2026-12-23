@@ -1,29 +1,55 @@
 'use client';
 
-import type { OrderStatus } from '@greenhub/shared';
+import { type OrderStatus, POST_DELIVERY_REFUNDABLE_STATUSES } from '@greenhub/shared';
 import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
-import { Button, ButtonLabel, ButtonLink } from '@greenhub/ui/components/button';
 import { StatusDot, type StatusDotTone } from '@greenhub/ui/components/status-dot';
 import { ChevronLeft } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { type ReactNode, use, useEffect, useId, useState } from 'react';
+import { Button, ButtonLabel, ButtonLink } from '@/components/Button';
 import OrderDetailExtras from '@/components/benchmark/OrderDetailExtras';
+import { ConfirmDialog, type ConfirmDialogState } from '@/components/ConfirmDialog';
 import { LoadingButton } from '@/components/LoadingButton';
+import { useCart } from '@/hooks/useCart';
 import {
+  isDeliveryWatchStatus,
   ORDER_STATUS_POLL_INTERVAL_MS,
   ORDER_STATUS_POLL_MAX_MS,
   useOrderStatus,
 } from '@/hooks/useOrderStatus';
 import { getApiBaseUrl } from '@/lib/api-base-url';
+import { isCheckoutAttemptEndedRejection } from '@/lib/checkout-attempt';
+import { orderCancelConfirmContent } from '@/lib/confirm-dialog-content';
 import { formatCancelReason } from '@/lib/order-cancel-reason';
+import {
+  CLOSED_UNDELIVERED_MESSAGE,
+  CLOSED_UNDELIVERED_TITLE,
+  customerFaultClosureWarning,
+} from '@/lib/order-closure-notice';
 import { deliveryHoldNotice, REDELIVERY_UNPAID_NOTICE } from '@/lib/order-delivery-hold-notice';
+import { orderCardHeadline, orderCardMethodLine } from '@/lib/order-card-line';
 import { formatOrderDeliveryDate } from '@/lib/order-delivery-date';
+import { orderDeliveryWatchNote } from '@/lib/order-delivery-watch';
+import {
+  RESUME_PAYMENT_ENDED_MESSAGE,
+  RESUME_PAYMENT_HINT,
+  RESUME_PAYMENT_LABEL,
+  RESUME_PAYMENT_NOT_STARTED_MESSAGE,
+  readResumePaymentResponse,
+} from '@/lib/order-payment-resume';
 import {
   ORDER_DETAIL_STALE_MESSAGE,
   orderDetailReadFailureMessage,
 } from '@/lib/order-detail-message';
+import {
+  canViewOrderReceipt,
+  ORDER_RECEIPT_FAILED_MESSAGE,
+  ORDER_RECEIPT_LABEL,
+  orderReceiptFailureMessage,
+  readOrderReceiptUrl,
+} from '@/lib/order-receipt';
 import { isPaymentPendingOrder, orderDetailPendingPaymentGuide } from '@/lib/order-pending-payment';
 import {
   customerRedeliveryPaymentReturn,
@@ -34,11 +60,21 @@ import {
   redeliveryPaymentUnexpectedFailure,
 } from '@/lib/order-redelivery-message';
 import { ORDER_STATUS_LABELS as STATUS_LABELS, orderTimelineStepLabel } from '@/lib/order-status';
-import { PAYMENT_METHOD_OPTIONS } from '@/lib/payment-method-options';
+import {
+  copyOrderNumber,
+  kakaoChannelChatUrl,
+  ORDER_DEFECT_NOTICE_BODY,
+  ORDER_DEFECT_NOTICE_TITLE,
+} from '@/lib/order-support';
+import { isPaymentWindowFailure, paymentFailureMessage } from '@/lib/payment-failure-message';
+import { DEFAULT_PAYMENT_METHOD, PAYMENT_METHOD_OPTIONS } from '@/lib/payment-method-options';
 import { PUBLIC_BUSINESS_INFO } from '@/lib/publicBusinessInfo';
 import {
   buildPaymentRedirectUrl,
+  clearOwnPendingOrderPayment,
+  createPendingOrderPayment,
   isRedeliveryPaymentCheckSettled,
+  ORDER_PAYMENT_REDIRECT_PATH,
   type PaymentRedirectResult,
   parsePaymentRedirectResult,
   readBrowserPaymentContext,
@@ -46,6 +82,7 @@ import {
   redeliveryPaymentRedirectPath,
   resolveRedeliveryPaymentReturn,
   shouldCheckRedeliveryPayment,
+  savePendingOrderPayment,
   shouldRecheckRedeliveryPayment,
 } from '@/lib/payment-redirect';
 import {
@@ -53,6 +90,7 @@ import {
   type PortonePaymentMethod,
   readPortonePaymentConfiguration,
 } from '@/lib/portone-config';
+import { DeliveryInfoEdit } from './_delivery-info-edit';
 import {
   type CommandOutcome,
   classifyCommandFailure,
@@ -112,7 +150,8 @@ function getTimelineSteps(order: OrderDetailView): OrderStatus[] {
 // 제목으로 이름을 붙이고(aria-labelledby), 본문은 aria-describedby로 잇는다.
 // Mantine SegmentedControl(fullWidth·size sm·withItemsBorders·theme 기본 반경 16px) 계산값과 DOM.
 // 바깥 div role=radiogroup, 항목마다 숨긴 input type=radio(name 공유, id = name-value) + label(htmlFor).
-// 바탕 gray-1·안쪽 여백 4px, 글자 15px·600·줄 높이 1.55·좌우 10px·위아래 3px, 기본 gray-7, 고른 항목 검정,
+// 바탕 gray-1·안쪽 여백 4px, 글자 15px·600·좌우 10px·한 줄 높이 44px(눌리는 영역, Mantine 값은 줄 높이 1.55·위아래 3px),
+// 기본 gray-7, 고른 항목 검정,
 // 고른 항목 아래 흰 면 + shadow-xs(모서리 16 - 4 = 12px), 항목 사이 1px gray-3 구분선(첫 항목·고른 항목 앞뒤는 없음).
 // 비활성이면 글자 gray-5·not-allowed. Mantine은 흰 면(FloatingIndicator)을 JS로 고른 항목 위치에 옮기지만,
 // 정지 상태의 위치·크기는 고른 항목(label)과 같으므로 그 항목 안의 면으로 그린다.
@@ -165,7 +204,8 @@ function SegmentedChoice<T extends string>({
               htmlFor={id}
               data-active={(selected && !disabled) || undefined}
               data-disabled={disabled || undefined}
-              className={`relative block cursor-pointer overflow-hidden rounded-[12px] px-2.5 py-[3px] text-center text-[15px] leading-[1.55] font-semibold text-ellipsis whitespace-nowrap select-none [-webkit-tap-highlight-color:transparent] peer-focus-visible:outline-2 peer-focus-visible:outline-primary peer-focus-visible:outline-solid ${
+              // 한 줄 라벨의 줄 높이를 44px로 두어 눌리는 영역을 맞춘다(design-standard §4).
+              className={`relative block cursor-pointer overflow-hidden rounded-[12px] px-2.5 py-0 text-center text-[15px] leading-11 font-normal text-ellipsis whitespace-nowrap select-none [-webkit-tap-highlight-color:transparent] peer-focus-visible:outline-2 peer-focus-visible:outline-primary peer-focus-visible:outline-solid ${
                 disabled
                   ? 'cursor-not-allowed text-ui-gray-5'
                   : selected
@@ -231,77 +271,37 @@ function BackButton({ onClick, className }: { onClick: () => void; className: st
   );
 }
 
-// Mantine Stepper(size sm·vertical·color brand) 계산값: 아이콘 36px 원(테두리 2px gray-2, 완료 = 주색 면·흰 체크,
-// 진행 = 주색 테두리, 모서리 Mantine과 같은 1000px), 단계 최소 높이 36 + 32 + 5, 단계 사이 5px, 세로 연결선 2px,
-// 라벨 15px·600·줄 높이 1. rounded-full(무한대) 모서리와 아래 완료 아이콘 스타일 없이 그렸을 때는 원 가장자리
-// 안티앨리어싱이 Mantine과 달랐고, 둘을 Mantine과 같게 둔 뒤 촬영이 같아졌다.
-const STEP_OUTLINE = 'var(--ui-gray-2)';
-const STEP_COLOR = 'var(--brand)';
-
+// 배송 현황 단계 표시(design-direction.md §3.1·§3.2, 2026-11-20 사용자 결정 Q1-A): 번호 원·초록 채움·연결선 없이
+// 순서 목록(ol)의 점 + 글자로 쓴다. 순서는 위치가 말하고, 초록은 지금 단계에만 쓴다(홈의 단계 표시와 같은 규칙).
+// - 지난 단계: 검정 점·검정 글자 / 지금 단계: 초록 점·굵은 검정 글자(aria-current="step") / 남은 단계: 회색 점·보조 글자
 function DeliverySteps({ labels, active }: { labels: string[]; active: number }) {
   return (
-    <ol className="m-0 flex list-none flex-col flex-nowrap items-start p-0">
+    <ol className="m-0 flex list-none flex-col gap-3 p-0">
       {labels.map((label, index) => {
         const completed = active > index;
         const progress = active === index;
         return (
           <li
             key={label}
-            className="mt-[5px] flex min-h-[73px] justify-start overflow-hidden text-base first:mt-0 last:min-h-auto"
+            aria-current={progress ? 'step' : undefined}
+            className="m-0 flex items-center gap-2.5 text-sm leading-[1.45]"
+            style={{
+              color: completed || progress ? 'var(--color-text)' : 'var(--color-text-secondary)',
+              fontWeight: progress ? 'var(--fw-bold)' : 'var(--fw-regular)',
+            }}
           >
-            <span className="relative">
-              <span
-                className="relative flex size-9 min-h-9 min-w-9 items-center justify-center rounded-[1000px] border-2 border-solid font-bold"
-                style={{
-                  background: completed ? STEP_COLOR : STEP_OUTLINE,
-                  borderColor: completed || progress ? STEP_COLOR : STEP_OUTLINE,
-                  color: completed ? '#fff' : 'var(--ui-gray-7)',
-                  fontSize: 'var(--font-size-sm)',
-                }}
-              >
-                {completed ? (
-                  // Mantine은 완료 아이콘을 Transition(pop, entered)으로 감싸 아래 스타일이 붙는다.
-                  // transform·backface-visibility가 아이콘을 따로 합성하므로 같게 둔다.
-                  <span
-                    className="absolute inset-0 flex items-center justify-center text-white"
-                    style={{
-                      WebkitBackfaceVisibility: 'hidden',
-                      opacity: 1,
-                      transform: 'scale(1)',
-                      transformOrigin: 'center center',
-                    }}
-                  >
-                    <svg
-                      viewBox="0 0 10 7"
-                      fill="none"
-                      xmlns="http://www.w3.org/2000/svg"
-                      aria-hidden
-                      style={{ width: '60%', height: '60%' }}
-                    >
-                      <path
-                        d="M4 4.586L1.707 2.293A1 1 0 1 0 .293 3.707l3 3a.997.997 0 0 0 1.414 0l5-5A1 1 0 1 0 8.293.293L4 4.586z"
-                        fill="currentColor"
-                        fillRule="evenodd"
-                        clipRule="evenodd"
-                      />
-                    </svg>
-                  </span>
-                ) : (
-                  <span className="flex">{index + 1}</span>
-                )}
-              </span>
-              {index < labels.length - 1 && (
-                <span
-                  className="absolute top-[41px] left-[18px] h-screen border-0 border-l-2 border-solid"
-                  style={{ borderColor: completed ? STEP_COLOR : STEP_OUTLINE }}
-                />
-              )}
-            </span>
-            <span className="ms-3 flex flex-col">
-              <span style={{ fontSize: 'var(--font-size-sm)', fontWeight: 600, lineHeight: 1 }}>
-                {label}
-              </span>
-            </span>
+            <span
+              aria-hidden
+              className="size-2 shrink-0 rounded-full"
+              style={{
+                background: progress
+                  ? 'var(--color-primary)'
+                  : completed
+                    ? 'var(--color-text)'
+                    : 'var(--color-text-disabled)',
+              }}
+            />
+            {label}
           </li>
         );
       })}
@@ -321,14 +321,28 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         ? null
         : undefined;
   // 결제 확인 중(PENDING) 주문은 결제 완료 화면처럼 서버에 결제 확인을 요청한다.
-  const { order, loading, status, refetch } = useOrderStatus(orderId, accessToken, {
+  // 상품 준비·배송 중 주문은 화면을 열어 둔 동안 1분마다 다시 읽는다(빠진 기능 8순위).
+  const { order, loading, status, checkedAt, refetch } = useOrderStatus(orderId, accessToken, {
     checkPendingPayment: true,
+    watchDelivery: true,
   });
   const [cancelOutcome, setCancelOutcome] = useState<CommandOutcome>(IDLE_COMMAND_OUTCOME);
+  // 문의하기의 주문번호 복사 결과 문구(빠진 기능 4순위).
+  const [supportCopyMessage, setSupportCopyMessage] = useState<string | null>(null);
+  // 영수증 보기(빠진 기능 7순위): 조회 중 여부와 실패 문구.
+  const [receiptBusy, setReceiptBusy] = useState(false);
+  const [receiptMessage, setReceiptMessage] = useState<string | null>(null);
+  // 취소 확인창: 닫힘 → 열림 → 처리 중(확정 뒤 요청·재확인이 끝날 때까지) 중 하나다.
+  const [cancelDialog, setCancelDialog] = useState<ConfirmDialogState>('closed');
   const [reviewOutcome, setReviewOutcome] = useState<CommandOutcome>(IDLE_COMMAND_OUTCOME);
   const [redeliveryOutcome, setRedeliveryOutcome] = useState<CommandOutcome>(IDLE_COMMAND_OUTCOME);
   // 재배송비도 주문 결제와 같은 결제수단 중에서 고른다(카카오페이가 없는 손님도 카드로 낼 수 있게).
-  const [redeliveryMethod, setRedeliveryMethod] = useState<PortonePaymentMethod>('kakaopay');
+  const [redeliveryMethod, setRedeliveryMethod] = useState<PortonePaymentMethod>(DEFAULT_PAYMENT_METHOD);
+  // 결제 대기 회차 주문의 이어서 결제(빠진 기능 2순위). 결제창이 열려 있는 동안 busy다.
+  const [resumeMethod, setResumeMethod] = useState<PortonePaymentMethod>(DEFAULT_PAYMENT_METHOD);
+  const [resumeBusy, setResumeBusy] = useState(false);
+  const [resumeMessage, setResumeMessage] = useState<string | null>(null);
+  const { removeRoundItems } = useCart();
   const [retrying, setRetrying] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const detail = orderId ? readOrderDetail(order, orderId) : null;
@@ -351,17 +365,33 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     }
   }
 
-  async function handleCancel() {
+  // 취소 버튼: 취소할 수 있는 상태인지 본 뒤 확인창을 연다. 요청은 확인창의 확정(handleCancel)이 보낸다.
+  function openCancelDialog() {
     if (!session?.user?.accessToken || !detail?.canRequestCancellation) return;
     if (isAuthoritativelyCancelled) return;
     if (isStaleRead) {
       setActionError(ORDER_DETAIL_STALE_MESSAGE);
       return;
     }
-    const message = detail.isRoundOrder
-      ? '주문을 취소할까요?'
-      : '공동구매 참여를 취소할까요?\n취소하면 되돌릴 수 없어요.';
-    if (!confirm(message)) return;
+    setCancelDialog('open');
+  }
+
+  async function handleCancel() {
+    if (
+      !session?.user?.accessToken ||
+      !detail?.canRequestCancellation ||
+      isAuthoritativelyCancelled
+    ) {
+      setCancelDialog('closed');
+      return;
+    }
+    if (isStaleRead) {
+      setCancelDialog('closed');
+      setActionError(ORDER_DETAIL_STALE_MESSAGE);
+      return;
+    }
+    // 처리 중에는 확인창이 Esc·바깥 누름으로 닫히지 않는다. 끝나면(성공·실패 모두) 닫고 결과는 화면이 알린다.
+    setCancelDialog('submitting');
     setCancelOutcome({ kind: 'executing' });
     setActionError(null);
     try {
@@ -433,6 +463,134 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       // 그 밖의 예외도 내부 오류 글자 대신 같은 고객 문구로 상태 확인을 안내한다.
       setCancelOutcome({ kind: 'uncertain', message: CANCEL_UNCERTAIN_MESSAGE });
       setActionError(CANCEL_UNCERTAIN_MESSAGE);
+    } finally {
+      setCancelDialog('closed');
+    }
+  }
+
+  // 영수증 주소를 API에서 받아 새 창으로 연다. 팝업 차단을 피하려고 누른 즉시 빈 창을 먼저 열고,
+  // 창을 못 열면 이 탭에서 연다. 실패하면 빈 창을 닫고 문구를 보인다.
+  async function handleViewReceipt() {
+    if (!session?.user?.accessToken || !detail || receiptBusy) return;
+    setReceiptBusy(true);
+    setReceiptMessage(null);
+    const popup = typeof window === 'undefined' ? null : window.open('', '_blank');
+    try {
+      const response = await fetch(
+        `${API_URL}/payments/orders/${encodeURIComponent(detail.id)}/receipt`,
+        { headers: { Authorization: `Bearer ${session.user.accessToken}` } },
+      );
+      const body = await response.json().catch(() => null);
+      const receiptUrl = response.ok ? readOrderReceiptUrl(body) : null;
+      if (!receiptUrl) {
+        popup?.close();
+        setReceiptMessage(
+          response.ok ? ORDER_RECEIPT_FAILED_MESSAGE : orderReceiptFailureMessage(response.status, body),
+        );
+        return;
+      }
+      if (popup) {
+        popup.opener = null;
+        popup.location.href = receiptUrl;
+      } else {
+        window.location.assign(receiptUrl);
+      }
+    } catch {
+      popup?.close();
+      setReceiptMessage(ORDER_RECEIPT_FAILED_MESSAGE);
+    } finally {
+      setReceiptBusy(false);
+    }
+  }
+
+  async function handleResumePayment() {
+    if (!session?.user?.accessToken || !detail?.isRoundOrder || resumeBusy) return;
+    if (isStaleRead) {
+      setResumeMessage(ORDER_DETAIL_STALE_MESSAGE);
+      return;
+    }
+    setResumeBusy(true);
+    setResumeMessage(null);
+    const roundItemIds = detail.items.map((item) => item.id);
+    let pending: ReturnType<typeof createPendingOrderPayment> = null;
+    const browser = readBrowserPaymentContext();
+    try {
+      // 결제창을 열기 직전에 API가 주문자·결제 대기·예약 유효를 다시 확인한다.
+      let response: Response;
+      try {
+        response = await fetch(
+          `${API_URL}/stores/${encodeURIComponent(detail.storeId)}/orders/${detail.id}/payment-resume`,
+          { method: 'POST', headers: { Authorization: `Bearer ${session.user.accessToken}` } },
+        );
+      } catch {
+        setResumeMessage(RESUME_PAYMENT_NOT_STARTED_MESSAGE);
+        return;
+      }
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        setResumeMessage(
+          isCheckoutAttemptEndedRejection(response.status, body)
+            ? RESUME_PAYMENT_ENDED_MESSAGE
+            : RESUME_PAYMENT_NOT_STARTED_MESSAGE,
+        );
+        // 끝난 주문이면 최신 상태(자동 취소 등)를 다시 읽어 안내를 바꾼다.
+        if (response.status === 409) void refetch().catch(() => undefined);
+        return;
+      }
+      const payment = readResumePaymentResponse(body, {
+        orderId: detail.id,
+        amount: detail.totalAmount,
+      });
+      if (!payment) {
+        setResumeMessage(RESUME_PAYMENT_NOT_STARTED_MESSAGE);
+        return;
+      }
+      let configuration: ReturnType<typeof readPortonePaymentConfiguration>;
+      let PortOne: typeof import('@portone/browser-sdk/v2');
+      try {
+        configuration = readPortonePaymentConfiguration(resumeMethod);
+        PortOne = await import('@portone/browser-sdk/v2');
+      } catch {
+        setResumeMessage(RESUME_PAYMENT_NOT_STARTED_MESSAGE);
+        return;
+      }
+      // 모바일은 결제사로 이동했다가 결제 완료 화면(/order/success)으로 돌아온다. 그 화면이 결제를 확인하고
+      // 이 회차 상품을 장바구니에서 뺀다. PC는 아래에서 직접 처리한다.
+      const redirectUrl = browser
+        ? buildPaymentRedirectUrl(browser.origin, ORDER_PAYMENT_REDIRECT_PATH)
+        : null;
+      pending = createPendingOrderPayment({
+        paymentId: payment.paymentId,
+        roundItemIds,
+        clearCheckoutCart: false,
+        retryPath: browser?.currentPath ?? null,
+        now: Date.now(),
+      });
+      savePendingOrderPayment(browser?.storage ?? null, pending);
+      const result = await PortOne.requestPayment({
+        storeId: configuration.portoneStoreId,
+        paymentId: payment.paymentId,
+        orderName: payment.name,
+        totalAmount: payment.amount,
+        currency: 'KRW',
+        channelKey: configuration.channelKey,
+        ...buildPortonePayMethodRequest(configuration.paymentMethod, { name: session.user.name }),
+        ...(redirectUrl ? { redirectUrl } : {}),
+      });
+      if (isPaymentWindowFailure(result)) {
+        // PG 원문 코드·메시지는 쓰지 않고 고객 문구로 바꾼다. 주문은 결제 대기로 남아 다시 이어서 결제할 수 있다.
+        setResumeMessage(paymentFailureMessage(result));
+        return;
+      }
+      if (roundItemIds.length > 0) removeRoundItems(roundItemIds);
+      router.replace(`/order/success?orderId=${encodeURIComponent(detail.id)}`);
+    } catch {
+      // 결제창이 열린 뒤의 예상하지 못한 오류는 결제됐을 수 있으므로 주문 상태를 다시 읽는다.
+      setResumeMessage(RESUME_PAYMENT_NOT_STARTED_MESSAGE);
+      void refetch().catch(() => undefined);
+    } finally {
+      clearOwnPendingOrderPayment(browser?.storage ?? null, pending);
+      setResumeBusy(false);
     }
   }
 
@@ -525,7 +683,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
           }),
           ...(redirectUrl ? { redirectUrl } : {}),
         });
-        if (result && 'code' in result) {
+        if (isPaymentWindowFailure(result)) {
           // PG 원문 코드·메시지는 화면에 쓰지 않고 고객 문구로 바꾼다.
           throw {
             kind: 'rejected',
@@ -862,6 +1020,24 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     ? (formatOrderDeliveryDate(detail.requestedDeliveryDate) ??
       detail.requestedDeliveryDate.slice(0, 10))
     : null;
+  // 제목 아래 굵은 도착일 줄(design-standard §5: 주문 상세의 주인공은 도착일과 상태). MY 주문 카드와 같은 규칙을 쓴다:
+  // 진행 중 "11월 24일(화) 도착 예정", 도착 뒤 "… 도착", 취소·배송 종결은 줄 없음. 도착일 대신 수령 방식이 나오는
+  // 주문(택배·거점·공동구매, 날짜 없음)은 아래 "배송 방식" 줄이 이미 말하므로 그리지 않는다.
+  const headlineSource = {
+    status: isCancelled ? 'CANCELLED' : detail.status,
+    saleType: detail.saleType,
+    deliveryMethod: detail.deliveryMethod,
+    requestedDeliveryDate: detail.requestedDeliveryDate,
+  };
+  const cardHeadline = orderCardHeadline(headlineSource);
+  // 배송 보류 중에는 그리지 않는다. 그날 배송하지 못해 멈춘 주문에 지난 날짜로 "도착 예정"을 굵게 쓰면 틀린 약속이 된다
+  // (재배송 일정은 아래 보류 안내가 말한다).
+  const arrivalHeadline =
+    cardHeadline &&
+    cardHeadline !== orderCardMethodLine(headlineSource) &&
+    detail.status !== 'DELIVERY_HELD'
+      ? cardHeadline
+      : null;
   const showCancelReconcileWarning =
     !isAuthoritativelyCancelled && cancelOutcome.kind === 'reconcile-failed';
   const showCancelCommand =
@@ -895,6 +1071,11 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const currentStep =
     detail.status === 'REVIEWED' ? steps.length : Math.max(0, steps.indexOf(detail.status));
   const paymentIsDone = detail.redeliveryPayment.paid;
+  const deliveryWatchNote = orderDeliveryWatchNote({
+    watching: isDeliveryWatchStatus(detail.status),
+    isStaleRead,
+    checkedAt,
+  });
   // 배송 보류 안내는 사유 코드별 고정 문구(C-28)로 보이고, 직접 적은 사유는 '담당자 메모'로 따로 보인다.
   const deliveryHoldCopy = detail.deliveryHold
     ? deliveryHoldNotice({
@@ -904,6 +1085,17 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         redeliveryPaid: paymentIsDone,
       })
     : null;
+  // 고객 책임 보류에서 재배송비를 기다리는 동안 환불 없는 종결 가능성을 미리 알린다.
+  const closureWarning = customerFaultClosureWarning({
+    isRoundOrder: detail.isRoundOrder,
+    deliveryMethod: detail.deliveryMethod,
+    status: detail.status,
+    deliveryHold: detail.deliveryHold,
+    redeliveryPaid: paymentIsDone,
+    // 고객 사유 종결 기능이 꺼져 있으면(API customerFaultClosureEnabled가 true가 아님) 알리지 않는다.
+    closureEnabled: detail.customerFaultClosureEnabled,
+  });
+  const isClosedUndelivered = detail.status === 'CLOSED_UNDELIVERED';
   // 배송 보류·취소는 문제 상태라 빨강 계열 배지로 보인다
   // ② 방향(design-standard §5): 상태는 점 + 글자. 배송 보류=빨강, 취소·결제 대기·완료=회색, 나머지 검정.
   const statusTone: StatusDotTone =
@@ -912,7 +1104,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       : detail.status === 'CANCELLED' ||
           detail.status === 'PENDING' ||
           detail.status === 'DELIVERED' ||
-          detail.status === 'REVIEWED'
+          detail.status === 'REVIEWED' ||
+          detail.status === 'CLOSED_UNDELIVERED'
         ? 'done'
         : 'default';
 
@@ -950,6 +1143,18 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
           >
             주문 상세
           </h1>
+          {arrivalHeadline && (
+            <p
+              className="m-0 mt-1 leading-[1.4]"
+              style={{
+                fontSize: 'var(--font-size-lg)',
+                fontVariantNumeric: 'tabular-nums',
+                fontWeight: 'var(--fw-extrabold)',
+              }}
+            >
+              {arrivalHeadline}
+            </p>
+          )}
           <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
             주문번호: {detail.orderNumber}
           </p>
@@ -971,10 +1176,40 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
             {pendingPaymentGuide.autoCancelNotice}
           </p>
           <p className="m-0 mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-            {pendingPaymentGuide.retryHint}
+            {detail.isRoundOrder ? RESUME_PAYMENT_HINT : pendingPaymentGuide.retryHint}
           </p>
+          {detail.isRoundOrder && (
+            <div data-testid="order-resume-payment">
+              {PAYMENT_METHOD_OPTIONS.length > 1 && (
+                <SegmentedChoice
+                  className="mt-3"
+                  aria-label="이어서 결제할 결제 수단"
+                  value={resumeMethod}
+                  onChange={(value) => setResumeMethod(value as PortonePaymentMethod)}
+                  disabled={resumeBusy || isStaleRead}
+                  data={PAYMENT_METHOD_OPTIONS.map(({ method, label }) => ({
+                    value: method,
+                    label,
+                  }))}
+                />
+              )}
+              <LoadingButton
+                className="mt-3 w-full"
+                loading={resumeBusy}
+                disabled={resumeBusy || isStaleRead}
+                onClick={handleResumePayment}
+              >
+                {RESUME_PAYMENT_LABEL}
+              </LoadingButton>
+              {resumeMessage && (
+                <p role="alert" className="m-0 mt-2 text-sm" style={{ color: 'var(--color-text)' }}>
+                  {resumeMessage}
+                </p>
+              )}
+            </div>
+          )}
           <ButtonLink
-            className="mt-3 w-full"
+            className="mt-2 w-full"
             variant="outline"
             render={<Link href={pendingPaymentGuide.cartHref} />}
           >
@@ -1004,7 +1239,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               <p className="m-0 text-sm">
                 {item.productName} × {item.quantity}
               </p>
-              <p className="m-0 text-sm">{item.subtotalAmount.toLocaleString('ko-KR')}원</p>
+              <p className="m-0 text-sm tabular-nums">{item.subtotalAmount.toLocaleString('ko-KR')}원</p>
             </div>
           ))}
           {/* Mantine Divider(gray-3 1px 위 테두리, 구분선 역할) */}
@@ -1014,7 +1249,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
                 배송비
               </p>
-              <p className="m-0 text-sm">{detail.deliveryFee.toLocaleString('ko-KR')}원</p>
+              <p className="m-0 text-sm tabular-nums">{detail.deliveryFee.toLocaleString('ko-KR')}원</p>
             </div>
           )}
           <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1032,6 +1267,30 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               {detail.totalAmount.toLocaleString('ko-KR')}원
             </p>
           </div>
+          {canViewOrderReceipt(detail.status) && (
+            <div className="flex flex-col items-end">
+              <button
+                type="button"
+                className="m-0 border-0 bg-transparent p-0 text-sm underline"
+                style={{ color: 'var(--color-text-secondary)', minHeight: 'var(--touch-target)' }}
+                onClick={() => void handleViewReceipt()}
+                disabled={receiptBusy}
+                aria-busy={receiptBusy || undefined}
+                data-testid="order-receipt"
+              >
+                {receiptBusy ? '영수증 여는 중...' : ORDER_RECEIPT_LABEL}
+              </button>
+              {receiptMessage && (
+                <p
+                  role="status"
+                  className="m-0 text-sm"
+                  style={{ color: 'var(--color-text-secondary)' }}
+                >
+                  {receiptMessage}
+                </p>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -1070,13 +1329,27 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               </p>
             </div>
           )}
-          {deliveryDateText && (
+          {/* 취소된 주문은 오지 않으므로 배송 예정일을 보이지 않는다(MY 주문 카드가 도착일 줄을 숨기는 것과 같다).
+              배송 보류 주문도 원래 날짜가 지난 약속이 되므로 숨긴다(2026-11-22 결정 #881과 같게, 재배송 일정은 보류 안내가 말한다). */}
+          {deliveryDateText && !isCancelled && detail.status !== 'DELIVERY_HELD' && (
             <div className="flex flex-wrap items-center justify-between gap-4">
               <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
                 배송 예정일
               </p>
               <p className="m-0 text-sm">{deliveryDateText}</p>
             </div>
+          )}
+          {/* 주문 뒤 배송지 변경(빠진 기능 6순위): 서버가 마감 전이라고 할 때만 버튼이 보인다. */}
+          {detail.isRoundOrder && (
+            <DeliveryInfoEdit
+              apiUrl={API_URL}
+              order={order}
+              orderId={detail.id}
+              storeId={detail.storeId}
+              accessToken={session?.user?.accessToken}
+              isStaleRead={isStaleRead}
+              refetch={refetch}
+            />
           )}
         </div>
       </div>
@@ -1100,6 +1373,11 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
             {detail.deliveryHold.nextDeliveryAt && (
               <p className="m-0 text-sm">
                 다음 배송: {formatDateTime(detail.deliveryHold.nextDeliveryAt)}
+              </p>
+            )}
+            {closureWarning && (
+              <p className="m-0 text-sm" style={{ fontWeight: 'var(--fw-bold)' }}>
+                {closureWarning}
               </p>
             )}
             {detail.redeliveryPayment.required && (
@@ -1131,9 +1409,9 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                           }))}
                         />
                       )}
+                      {/* 결제는 행동이라 기본 초록(--primary)이다. 빨강은 둘레의 보류 안내 면에만 쓴다(design-standard §2). */}
                       <LoadingButton
                         className="mt-2.5"
-                        variant="destructive"
                         loading={redeliveryBusy}
                         disabled={redeliveryBusy || isStaleRead}
                         onClick={handleRedeliveryPayment}
@@ -1211,17 +1489,31 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
           {cancelOutcome.kind === 'reconciling' && (
             <p className="m-0 mb-3 text-sm">취소가 접수됐어요. 최신 주문 상태를 확인하고 있어요.</p>
           )}
+          {/* ② 방향(design-standard §5): 여는 버튼은 검정 글자 외곽선. 되돌릴 수 없음은 확인창이 알린다. */}
           <LoadingButton
             className="w-full"
-            variant="outline-destructive"
+            variant="plain"
             loading={cancelBusy}
             disabled={cancelBusy || isStaleRead || cancelOutcome.kind === 'reconcile-failed'}
-            onClick={handleCancel}
+            onClick={openCancelDialog}
           >
             {detail.isRoundOrder ? '주문 취소' : '공동구매 참여 취소'}
           </LoadingButton>
         </DetailAlert>
       )}
+
+      <ConfirmDialog
+        state={cancelDialog}
+        content={orderCancelConfirmContent({
+          orderNumber: detail.orderNumber,
+          isRoundOrder: detail.isRoundOrder,
+          paymentPending: isPaymentPendingOrder(detail.status),
+          totalAmount: detail.totalAmount,
+          productNames: detail.items.map((item) => item.productName),
+        })}
+        onConfirm={handleCancel}
+        onClose={() => setCancelDialog('closed')}
+      />
 
       {showCancelReconcileWarning && (
         <DetailAlert variant="warning" className="mb-5" title="취소 확인됨 · 상태 재확인 필요">
@@ -1244,8 +1536,17 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         </DetailAlert>
       )}
 
+      {isClosedUndelivered && (
+        <DetailAlert variant="warning" className="mb-5" title={CLOSED_UNDELIVERED_TITLE}>
+          <p className="m-0 text-sm" data-testid="order-closed-undelivered">
+            {CLOSED_UNDELIVERED_MESSAGE}
+          </p>
+        </DetailAlert>
+      )}
+
       {isCancelled && (
-        <DetailAlert variant="destructive" className="mb-5 text-center">
+        // 취소는 문제 상태가 아니라 끝난 상태라 빨강 대신 중립 면이다(design-standard.md §2·§5).
+        <DetailAlert variant="secondary" className="mb-5">
           <p className="m-0 text-base" style={{ fontWeight: 'var(--fw-bold)' }}>
             주문이 취소됐어요
           </p>
@@ -1323,7 +1624,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         </DetailAlert>
       )}
 
-      {!isCancelled && detail.status !== 'DELIVERY_HELD' && (
+      {!isCancelled && detail.status !== 'DELIVERY_HELD' && !isClosedUndelivered && (
         <div>
           <p className="m-0 mb-4 text-sm" style={{ fontWeight: 'var(--fw-bold)' }}>
             배송 현황
@@ -1337,12 +1638,24 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               {pendingPaymentGuide.timelineNotice}
             </p>
           ) : (
-            <DeliverySteps active={currentStep} labels={steps.map(orderTimelineStepLabel)} />
+            <>
+              <DeliverySteps active={currentStep} labels={steps.map(orderTimelineStepLabel)} />
+              {deliveryWatchNote && (
+                <p
+                  className="m-0 mt-3 text-sm"
+                  style={{ color: 'var(--color-text-secondary)' }}
+                  data-testid="order-delivery-watch"
+                  aria-live="polite"
+                >
+                  {deliveryWatchNote}
+                </p>
+              )}
+            </>
           )}
         </div>
       )}
 
-      {/* 문의하기: 공개 사업자 정보의 고객센터 전화. 주문번호를 함께 보여 통화 때 말하기 쉽게 한다. */}
+      {/* 문의하기: 공개 사업자 정보의 카카오톡 채널 상담·고객센터 전화. 주문번호를 보이고 복사할 수 있게 한다. */}
       <div
         className="mt-5 rounded-[var(--radius)] bg-[var(--color-surface-muted)] p-4"
         data-testid="order-support"
@@ -1350,16 +1663,75 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         <p className="m-0 text-base" style={{ fontWeight: 'var(--fw-extrabold)' }}>
           문의하기
         </p>
+        {/* 배송 완료 주문은 하자 반품을 카카오톡 사진 접수로 안내한다(빠진 기능 3순위, 2026-12-05 결정). */}
+        {POST_DELIVERY_REFUNDABLE_STATUSES.includes(detail.status) && (
+          <div className="mt-2" data-testid="order-defect-notice">
+            <p className="m-0 text-sm" style={{ fontWeight: 'var(--fw-bold)' }}>
+              {ORDER_DEFECT_NOTICE_TITLE}
+            </p>
+            <p
+              className="m-0 mt-0.5 text-sm break-keep"
+              style={{ color: 'var(--color-text-secondary)' }}
+            >
+              {ORDER_DEFECT_NOTICE_BODY}
+            </p>
+          </div>
+        )}
         <p className="m-0 mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-          전화하실 때 아래 주문번호를 알려 주세요.
+          문의하실 때 아래 주문번호를 알려 주세요.
         </p>
-        <p className="m-0 mt-1 text-sm" style={{ fontWeight: 'var(--fw-bold)' }}>
-          주문번호 {detail.orderNumber}
-        </p>
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          <p className="m-0 text-sm" style={{ fontWeight: 'var(--fw-bold)' }}>
+            주문번호 {detail.orderNumber}
+          </p>
+          <button
+            type="button"
+            className="m-0 border-0 bg-transparent p-0 text-sm underline"
+            style={{ color: 'var(--color-text-secondary)', minHeight: 'var(--touch-target)' }}
+            onClick={async () => {
+              setSupportCopyMessage(
+                await copyOrderNumber(
+                  typeof navigator === 'undefined' ? undefined : navigator.clipboard,
+                  detail.orderNumber,
+                ),
+              );
+            }}
+          >
+            주문번호 복사
+          </button>
+        </div>
+        {supportCopyMessage && (
+          <p
+            role="status"
+            className="m-0 mt-1 text-sm"
+            style={{ color: 'var(--color-text-secondary)' }}
+          >
+            {supportCopyMessage}
+          </p>
+        )}
         <p className="m-0 mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
           상담 시간 {PUBLIC_BUSINESS_INFO.supportHours}
         </p>
-        <ButtonLink className="mt-3 w-full" variant="outline" href={PUBLIC_BUSINESS_INFO.phoneHref}>
+        <a
+          className="mt-3 flex w-full items-center justify-center"
+          href={kakaoChannelChatUrl(PUBLIC_BUSINESS_INFO.kakaoChannel.url)}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`카카오톡 채널 ${PUBLIC_BUSINESS_INFO.kakaoChannel.name} 상담 새 창에서 열기`}
+          style={{
+            // 카카오 노랑은 채널 버튼에만 쓴다(KakaoChannelCta와 같은 색).
+            background: '#FEE500',
+            borderRadius: 'var(--radius-full)',
+            color: '#191600',
+            fontSize: 'var(--font-size-sm)',
+            fontWeight: 'var(--fw-extrabold)',
+            minHeight: 'var(--touch-target)',
+            textDecoration: 'none',
+          }}
+        >
+          카카오톡으로 문의하기
+        </a>
+        <ButtonLink className="mt-2 w-full" variant="outline" href={PUBLIC_BUSINESS_INFO.phoneHref}>
           전화로 문의하기 {PUBLIC_BUSINESS_INFO.phone}
         </ButtonLink>
       </div>

@@ -107,7 +107,7 @@ export function useOrders(): UseOrdersResult {
       } catch (e: unknown) {
         if (cancelled || requestSequenceRef.current !== requestId) return;
         // 실패는 기존 성공 데이터를 삭제하지 않는다: orders 유지, error만 교체한다.
-        setError(e instanceof Error ? e.message : '오류가 발생했습니다.');
+        setError(e instanceof Error ? e.message : '주문 내역을 불러오지 못했어요.');
         setLoading(false);
       }
     }

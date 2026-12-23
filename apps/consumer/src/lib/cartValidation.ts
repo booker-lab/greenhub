@@ -11,13 +11,13 @@ export interface CartValidationIssue {
 const MISSING_STORE_ISSUE: CartValidationIssue = {
   code: 'missing-store',
   itemMessage: '상점 정보가 없어 다시 선택해야 결제할 수 있어요.',
-  checkoutMessage: '상점 정보가 없는 상품이 있어 결제할 수 없습니다. 장바구니를 다시 담아 주세요.',
+  checkoutMessage: '상점 정보가 없는 상품이 있어 결제할 수 없어요. 장바구니를 다시 담아 주세요.',
 };
 
 const MISSING_DELIVERY_DATE_ISSUE: CartValidationIssue = {
   code: 'missing-delivery-date',
   itemMessage: '배송일을 다시 선택해야 결제할 수 있어요.',
-  checkoutMessage: '배송 날짜가 없는 상품이 있어 결제할 수 없습니다. 장바구니를 다시 담아 주세요.',
+  checkoutMessage: '배송 날짜가 없는 상품이 있어 결제할 수 없어요. 장바구니를 다시 담아 주세요.',
 };
 
 export function getCartItemValidationIssues(item: CartItem): CartValidationIssue[] {

@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { InternalServerErrorException, Logger } from '@nestjs/common';
 import { VARIETIES_LIST_LIMIT, VarietiesService } from './varieties.service';
+import { CreateVarietyDto } from './dto/create-variety.dto';
 import { UpdateVarietyDto } from './dto/update-variety.dto';
 
 describe('VarietiesService.update', () => {
@@ -73,6 +74,68 @@ describe('VarietiesService.update', () => {
       availableStemTypes: ['외대'],
       notes: '새 메모',
     });
+  });
+});
+
+describe('VarietiesService 도감 칸 저장', () => {
+  function makeFirestore(existing: Record<string, unknown>) {
+    const update = jest.fn().mockResolvedValue(undefined);
+    const set = jest.fn().mockResolvedValue(undefined);
+    const document = {
+      get: jest.fn().mockResolvedValue({ exists: true, data: () => existing }),
+      update,
+      set,
+    };
+    const collection = { doc: jest.fn().mockReturnValue(document) };
+    return { firestore: { collection: jest.fn().mockReturnValue(collection) }, update, set };
+  }
+
+  it('수정은 키우는 법을 DTO 인스턴스가 아닌 일반 객체로, 보내지 않은 칸 없이 쓴다', async () => {
+    const { firestore, update } = makeFirestore({ name: '만천홍' });
+    const service = new VarietiesService(firestore as never);
+
+    await service.update(
+      'variety-1',
+      plainToInstance(UpdateVarietyDto, {
+        intro: '진분홍 호접란',
+        careGuide: { watering: '7~10일에 한 번' },
+        occasions: ['parents'],
+      }),
+    );
+
+    const written = update.mock.calls[0][0];
+    expect(written).toEqual({
+      intro: '진분홍 호접란',
+      careGuide: { watering: '7~10일에 한 번' },
+      occasions: ['parents'],
+    });
+    expect(Object.getPrototypeOf(written.careGuide)).toBe(Object.prototype);
+  });
+
+  it('생성은 도감 칸 없이도 기존처럼 저장한다(undefined 키 없음)', async () => {
+    const { firestore, set } = makeFirestore({});
+    const service = new VarietiesService(firestore as never);
+
+    await service.create(
+      plainToInstance(CreateVarietyDto, {
+        name: '새 품종',
+        category: 'orchid',
+        subCategory: 'phalaenopsis',
+        flowerSize: 'small',
+        plantSize: 'medium',
+        availableStemTypes: ['외대'],
+        hasFragrance: false,
+        fragranceLevel: 'none',
+        bloomDuration: '60~90일',
+        careLevel: 'easy',
+        typicalColors: ['화이트'],
+      }),
+    );
+
+    const written = set.mock.calls[0][0];
+    expect(Object.values(written)).not.toContain(undefined);
+    expect(written).toMatchObject({ name: '새 품종', notes: '' });
+    expect(written).not.toHaveProperty('careGuide');
   });
 });
 

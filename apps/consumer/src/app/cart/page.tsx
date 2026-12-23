@@ -2,12 +2,12 @@
 import { Alert } from '@greenhub/ui/components/alert';
 import { Badge } from '@greenhub/ui/components/badge';
 import { StatusDot } from '@greenhub/ui/components/status-dot';
-import { Button, ButtonLabel, ButtonLink } from '@greenhub/ui/components/button';
 import { ShoppingBag } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { signIn, useSession } from 'next-auth/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Button, ButtonLabel, ButtonLink } from '@/components/Button';
 import { CartArrivalLine, CartUpsell, IcheonPrecheck } from '@/components/benchmark/CartExtras';
 import ResilientImage, { PRODUCT_IMAGE_FALLBACK } from '@/components/ResilientImage';
 import { type CartItem, isRoundCartItem, type RoundCartItem, useCart } from '@/hooks/useCart';
@@ -67,9 +67,9 @@ function unavailableReason(message?: string) {
   }
   // 해결 방법이 없는데 내부 용어가 든 안내는 일반 문구로 바꾼다.
   if (INTERNAL_TERM.test(trimmed)) return UNVERIFIED_REASON;
-  if (/수량|한도|품절/.test(trimmed)) return '요청한 수량을 구매할 수 없습니다.';
-  if (/마감|현재 주문 가능한 회차|구매할 수 없는/.test(trimmed)) return '판매가 마감되었습니다.';
-  if (/찾을 수 없/.test(trimmed)) return '현재 구매할 수 없는 상품입니다.';
+  if (/수량|한도|품절/.test(trimmed)) return '요청한 수량을 구매할 수 없어요.';
+  if (/마감|현재 주문 가능한 회차|구매할 수 없는/.test(trimmed)) return '판매가 마감됐어요.';
+  if (/찾을 수 없/.test(trimmed)) return '지금 구매할 수 없는 상품이에요.';
   // 그 밖의 한국어 안내는 손님에게 보여 주려고 쓴 문장이라 그대로 보인다. 검증 기술 메시지(영문)나
   // 지나치게 긴 응답은 일반 문구로 바꾼다.
   if (HANGUL.test(trimmed) && trimmed.length <= MAX_SERVER_REASON_LENGTH) return trimmed;
@@ -146,7 +146,7 @@ function resolveRoundCartValidation(
     return {
       status: 'price_changed',
       currentUnitPrice: serverItem.unitPrice,
-      reason: '가격이 변경되어 확인이 필요합니다.',
+      reason: '가격이 바뀌어 확인이 필요해요.',
     };
   }
   return { status: 'eligible', currentUnitPrice: serverItem.unitPrice };
@@ -349,10 +349,11 @@ function validationRetryState(validation: ValidationState): 'hidden' | 'checking
   if (!unverified) return 'hidden';
   return validation.status === 'ready' ? 'ready' : 'checking';
 }
-// Mantine ActionIcon(size 36·subtle dark·radius xl) 계산값: UnstyledButton 위에 36px 정사각, 투명 1px 테두리,
+// Mantine ActionIcon(subtle dark·radius xl) 계산값: UnstyledButton 위에 정사각, 투명 1px 테두리,
 // dark-9 글자, 줄 높이 1, 글꼴은 물려받는다. 마우스를 올리면(hover 가능한 기기만) dark-light-hover(dark-2) 면.
+// 크기는 눌리는 영역 44px(--touch-target, design-standard §4)이다.
 const QUANTITY_BUTTON =
-  'relative m-0 inline-flex size-9 min-h-9 min-w-9 cursor-pointer appearance-none items-center justify-center overflow-hidden rounded-[32px] border border-solid border-transparent bg-transparent p-0 text-left leading-none text-ui-dark-light-text no-underline select-none [font-family:inherit] [font-size:inherit] [font-weight:inherit] [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid active:translate-y-px [@media(hover:hover)]:hover:bg-ui-dark-light-hover';
+  'relative m-0 inline-flex size-11 min-h-11 min-w-11 cursor-pointer appearance-none items-center justify-center overflow-hidden rounded-[32px] border border-solid border-transparent bg-transparent p-0 text-left leading-none text-ui-dark-light-text no-underline select-none [font-family:inherit] [font-size:inherit] [font-weight:inherit] [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid active:translate-y-px [@media(hover:hover)]:hover:bg-ui-dark-light-hover';
 // 꺼진 수량 버튼: 꺼진 글자색, 누름·마우스 올림 반응 없음.
 const QUANTITY_BUTTON_DISABLED =
   'disabled:cursor-default disabled:text-[var(--color-text-disabled)] disabled:active:translate-y-0 [@media(hover:hover)]:disabled:hover:bg-transparent';
@@ -371,11 +372,12 @@ function RoundValidationNotice({ validation }: { validation: RoundCartValidation
   }
   if (validation.status === 'eligible') {
     return (
-      <p
-        className="m-0 mt-1.5 p-0 text-xs"
-        style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-primary-dark)' }}
-      >
-        구매 가능
+      // 상태는 초록 글자가 아니라 점 + 글자다(초록은 행동에만, design-standard §5 "장바구니").
+      // 문단을 flex로 두고 줄 높이를 이전 글자 줄(text-xs, 13px × 1.4)과 같게 둬 아래 배치가 움직이지 않게 한다.
+      <p className="m-0 mt-1.5 flex p-0">
+        <StatusDot size={13} className="leading-[1.4] font-bold">
+          구매 가능
+        </StatusDot>
       </p>
     );
   }
@@ -383,11 +385,11 @@ function RoundValidationNotice({ validation }: { validation: RoundCartValidation
     return (
       <div className="mt-1.5 flex flex-col gap-0.5" role="alert">
         <p className="m-0 p-0 text-sm font-normal" style={{ color: 'var(--color-danger)' }}>
-          가격이 변경되었습니다: 현재 회차 가격{' '}
+          가격이 바뀌었어요: 현재 회차 가격{' '}
           {validation.currentUnitPrice.toLocaleString('ko-KR')}원
         </p>
         <p className="m-0 p-0 text-sm font-normal" style={{ color: 'var(--color-danger)' }}>
-          결제 대상에서 제외되었습니다.
+          결제 대상에서 빠졌어요.
         </p>
       </div>
     );
@@ -398,7 +400,7 @@ function RoundValidationNotice({ validation }: { validation: RoundCartValidation
         {validation.reason}
       </p>
       <p className="m-0 p-0 text-sm font-normal" style={{ color: 'var(--color-danger)' }}>
-        결제 대상에서 제외되었습니다.
+        결제 대상에서 빠졌어요.
       </p>
     </div>
   );
@@ -479,7 +481,7 @@ export default function CartPage() {
             className="m-0 p-0 text-base font-normal"
             style={{ color: 'var(--color-text-secondary)' }}
           >
-            장바구니가 비어있습니다.
+            장바구니가 비어 있어요.
           </p>
           {/* 링크 의미(a)를 유지한다: Mantine Button component={Link}와 같은 모양 */}
           <ButtonLink render={<Link href="/" />} size="md">
@@ -610,126 +612,132 @@ export default function CartPage() {
                     style={{ objectFit: 'cover' }}
                   />
                 </Link>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="flex flex-nowrap items-start justify-between gap-1">
-                    <Link
-                      href={productHref}
-                      className="m-0 p-0 text-sm"
-                      style={{
-                        fontWeight: 'var(--fw-extrabold)',
-                        color: 'var(--color-text)',
-                        display: 'block',
-                        minWidth: 0,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                        textDecoration: 'none',
-                      }}
-                    >
-                      {item.name}
-                    </Link>
-                    <Button
-                      variant="ghost"
-                      size="compact-sm"
-                      aria-label={`${item.name} 삭제`}
-                      onClick={() => removeItem(item.productId)}
-                      style={{ flexShrink: 0 }}
-                    >
-                      삭제
-                    </Button>
-                  </div>
-                  {roundItem ? (
-                    <>
-                      <span
-                        style={{
-                          background: 'var(--color-surface-muted)',
-                          borderRadius: 'var(--radius-tag)',
-                          color: 'var(--color-text)',
-                          display: 'inline-block',
-                          fontSize: 'var(--font-size-xs)',
-                          fontWeight: 'var(--fw-bold)',
-                          marginTop: 4,
-                          padding: '2px 7px',
-                        }}
-                      >
-                        회차 가격 {roundItem.roundPrice.toLocaleString('ko-KR')}원
-                      </span>
-                      {roundItem.optionLabel && (
-                        <p
-                          className="m-0 mt-1 p-0 text-sm font-normal"
-                          style={{ color: 'var(--color-text-secondary)' }}
-                        >
-                          {roundItem.optionLabel}
-                          {roundItem.optionPriceDelta
-                            ? ` (+${roundItem.optionPriceDelta.toLocaleString('ko-KR')}원)`
-                            : ''}
-                        </p>
-                      )}
-                      {soldOut && (
+                {/* 줄 배치(design-standard §4): 첫 줄은 상품 이름(긴 이름은 자르지 않고 줄을 나눈다), 둘째 줄 왼쪽은 가격·상태,
+                    오른쪽은 44px "삭제", 셋째 줄은 수량과 금액이다. 읽는 순서(이름 → 삭제 → 가격·상태)는 그대로다. */}
+                <div
+                  className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-1"
+                  style={{ flex: 1, minWidth: 0 }}
+                >
+                  <Link
+                    href={productHref}
+                    // 누르는 높이 44px: 글자 줄(22px) 위아래로 11px씩 넓히고 같은 만큼 음수 여백으로 배치는 그대로 둔다.
+                    className="col-span-2 -my-[11px] justify-self-start px-0 py-[11px] text-sm [overflow-wrap:anywhere] [word-break:keep-all]"
+                    style={{
+                      fontWeight: 'var(--fw-extrabold)',
+                      color: 'var(--color-text)',
+                      display: 'block',
+                      minWidth: 0,
+                      textDecoration: 'none',
+                    }}
+                  >
+                    {item.name}
+                  </Link>
+                  <Button
+                    variant="ghost"
+                    size="compact-sm"
+                    className="col-start-2 row-start-2 self-start"
+                    aria-label={`${item.name} 삭제`}
+                    onClick={() => removeItem(item.productId)}
+                  >
+                    삭제
+                  </Button>
+                  <div className="col-start-1 row-start-2 min-w-0 self-center">
+                    {roundItem ? (
+                      <>
                         <span
                           style={{
                             background: 'var(--color-surface-muted)',
                             borderRadius: 'var(--radius-tag)',
-                            color: 'var(--color-text-secondary)',
+                            color: 'var(--color-text)',
                             display: 'inline-block',
                             fontSize: 'var(--font-size-xs)',
                             fontWeight: 'var(--fw-bold)',
-                            marginLeft: 6,
                             marginTop: 4,
                             padding: '2px 7px',
                           }}
                         >
-                          품절
+                          회차 가격 {roundItem.roundPrice.toLocaleString('ko-KR')}원
                         </span>
-                      )}
-                      {!isGuest && <RoundValidationNotice validation={itemValidation} />}
-                    </>
-                  ) : (
-                    <>
-                      {item.saleType === 'group' && (
-                        <Badge size="xs" variant="light" className="mt-1">
-                          공동구매
-                        </Badge>
-                      )}
-                      {item.requestedDeliveryDate && (
-                        <p
-                          className="m-0 mt-1 p-0 text-sm font-normal"
-                          style={{ color: 'var(--color-text-secondary)' }}
-                        >
-                          배송 희망일{' '}
-                          {new Date(item.requestedDeliveryDate).toLocaleDateString('ko-KR', {
-                            month: 'long',
-                            day: 'numeric',
-                            weekday: 'short',
-                          })}
-                        </p>
-                      )}
-                      {itemIssues.length > 0 && (
-                        // Mantine Alert light orange(orange-1 면·orange-9 글자, p xs, 본문 검정 15px)
-                        <Alert role="alert" className="mt-3 bg-ui-orange-light p-2.5 text-ui-orange-light-text">
-                          <div className="overflow-hidden text-[15px] text-ellipsis text-ui-ink">
-                            <div className="flex flex-col gap-1">
-                              {itemIssues.map((issue) => (
-                                <p key={issue.code} className="m-0 p-0 text-sm font-normal">
-                                  {issue.itemMessage}
-                                </p>
-                              ))}
-                              {/* 링크 의미(a)를 유지한다: Mantine Button component={Link} light orange xs */}
-                              <ButtonLink
-                                render={<Link href={productHref} />}
-                                variant="light"
-                                size="xs"
-                                className="mt-1 bg-ui-orange-light text-ui-orange-light-text"
-                              >
-                                <ButtonLabel>다시 선택하기</ButtonLabel>
-                              </ButtonLink>
+                        {roundItem.optionLabel && (
+                          <p
+                            className="m-0 mt-1 p-0 text-sm font-normal"
+                            style={{ color: 'var(--color-text-secondary)' }}
+                          >
+                            {roundItem.optionLabel}
+                            {roundItem.optionPriceDelta
+                              ? ` (+${roundItem.optionPriceDelta.toLocaleString('ko-KR')}원)`
+                              : ''}
+                          </p>
+                        )}
+                        {soldOut && (
+                          <span
+                            style={{
+                              background: 'var(--color-surface-muted)',
+                              borderRadius: 'var(--radius-tag)',
+                              color: 'var(--color-text-secondary)',
+                              display: 'inline-block',
+                              fontSize: 'var(--font-size-xs)',
+                              fontWeight: 'var(--fw-bold)',
+                              marginLeft: 6,
+                              marginTop: 4,
+                              padding: '2px 7px',
+                            }}
+                          >
+                            품절
+                          </span>
+                        )}
+                        {!isGuest && <RoundValidationNotice validation={itemValidation} />}
+                      </>
+                    ) : (
+                      <>
+                        {item.saleType === 'group' && (
+                          <Badge size="xs" variant="light" className="mt-1">
+                            공동구매
+                          </Badge>
+                        )}
+                        {item.requestedDeliveryDate && (
+                          <p
+                            className="m-0 mt-1 p-0 text-sm font-normal"
+                            style={{ color: 'var(--color-text-secondary)' }}
+                          >
+                            배송 희망일{' '}
+                            {new Date(item.requestedDeliveryDate).toLocaleDateString('ko-KR', {
+                              month: 'long',
+                              day: 'numeric',
+                              weekday: 'short',
+                            })}
+                          </p>
+                        )}
+                        {itemIssues.length > 0 && (
+                          // Mantine Alert light orange(orange-1 면·orange-9 글자, p xs, 본문 검정 15px)
+                          <Alert
+                            role="alert"
+                            className="mt-3 bg-ui-orange-light p-2.5 text-ui-orange-light-text"
+                          >
+                            <div className="overflow-hidden text-[15px] text-ellipsis text-ui-ink">
+                              <div className="flex flex-col gap-1">
+                                {itemIssues.map((issue) => (
+                                  <p key={issue.code} className="m-0 p-0 text-sm font-normal">
+                                    {issue.itemMessage}
+                                  </p>
+                                ))}
+                                {/* 링크 의미(a)를 유지한다: Mantine Button component={Link} light orange xs */}
+                                <ButtonLink
+                                  render={<Link href={productHref} />}
+                                  variant="light"
+                                  size="xs"
+                                  className="mt-1 bg-ui-orange-light text-ui-orange-light-text"
+                                >
+                                  <ButtonLabel>다시 선택하기</ButtonLabel>
+                                </ButtonLink>
+                              </div>
                             </div>
-                          </div>
-                        </Alert>
-                      )}
-                    </>
-                  )}
-                  <div className="mt-3 flex flex-nowrap items-center justify-between gap-4">
+                          </Alert>
+                        )}
+                      </>
+                    )}
+                  </div>
+                  <div className="col-span-2 mt-3 flex flex-nowrap items-center justify-between gap-4">
                     <div
                       className="flex flex-nowrap items-center justify-start gap-0.5 px-0.5"
                       style={{
@@ -794,8 +802,8 @@ export default function CartPage() {
             className="m-0 p-0 text-sm"
             style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-danger)' }}
           >
-            변경·마감·구매 불가 상품 {excludedCount}개는 장바구니에 남아 있으며 결제 대상에서
-            제외됩니다.
+            변경·마감·구매 불가 상품 {excludedCount}개는 장바구니에 남아 있고 결제 대상에서
+            빠져요.
           </p>
           {/* 확인 요청이 실패한 상품이 있으면 새로고침 없이 같은 확인을 다시 실행한다. */}
           {retryState !== 'hidden' && (
@@ -831,10 +839,18 @@ export default function CartPage() {
             {isGuest ? items.reduce((sum, item) => sum + item.quantity, 0) : checkoutCount}개
           </p>
         </div>
-        <div
-          className="flex flex-wrap items-baseline justify-between gap-4 pt-2.5"
-          style={{ borderTop: '1px solid var(--color-border)' }}
-        >
+      </div>
+      {/* 하단 고정 바(design-standard §5 "금액 요약 상자 → 하단 고정 결제 버튼", 2026-11-20 사용자 결정 Q1-A): 상품이 많아도
+          총 결제 금액과 결제 버튼이 하단 메뉴(64px) 바로 위에 붙어 보이고, 화면 끝에서는 요약 상자 아래 제자리에 놓인다. */}
+      <div
+        className="sticky z-10 -mx-4 flex flex-col px-4 py-3"
+        style={{
+          background: 'var(--color-bg)',
+          bottom: 'calc(64px + env(safe-area-inset-bottom))',
+          boxShadow: 'var(--bar-shadow)',
+        }}
+      >
+        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4">
           <p
             className="m-0 p-0 text-sm"
             style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-text)' }}
@@ -842,7 +858,7 @@ export default function CartPage() {
             총 결제 금액
           </p>
           <p
-            className="m-0 p-0 leading-[1.55]"
+            className="m-0 min-w-0 p-0 leading-[34px]"
             style={{
               color: 'var(--color-text)',
               fontSize: 22,
@@ -853,50 +869,50 @@ export default function CartPage() {
             {(isGuest ? guestAmount : checkoutAmount).toLocaleString('ko-KR')}원
           </p>
         </div>
-      </div>
-      {hasLegacyValidationIssues && (
-        <p
-          className="m-0 mb-2.5 p-0 text-center text-sm font-normal"
-          style={{ color: 'var(--color-text-secondary)' }}
-        >
-          문제 있는 상품을 다시 선택하면 결제할 수 있어요.
-        </p>
-      )}
-      {isGuest ? (
-        // 비로그인 장바구니(guest-cart): 로그인한 뒤 같은 장바구니로 돌아온다.
-        // 회차 주문이 끝났으면 로그인해도 주문할 수 없으므로 버튼을 막고 이유를 보인다.
-        <>
-          {roundOrderClosed && (
-            <p
-              className="m-0 mb-2.5 p-0 text-center text-sm font-normal"
-              style={{ color: 'var(--color-text-secondary)' }}
+        {hasLegacyValidationIssues && (
+          <p
+            className="m-0 mb-2.5 p-0 text-center text-sm font-normal"
+            style={{ color: 'var(--color-text-secondary)' }}
+          >
+            문제 있는 상품을 다시 선택하면 결제할 수 있어요.
+          </p>
+        )}
+        {isGuest ? (
+          // 비로그인 장바구니(guest-cart): 로그인한 뒤 같은 장바구니로 돌아온다.
+          // 회차 주문이 끝났으면 로그인해도 주문할 수 없으므로 버튼을 막고 이유를 보인다.
+          <>
+            {roundOrderClosed && (
+              <p
+                className="m-0 mb-2.5 p-0 text-center text-sm font-normal"
+                style={{ color: 'var(--color-text-secondary)' }}
+              >
+                이번 회차 주문이 마감돼서 지금은 주문할 수 없어요.
+              </p>
+            )}
+            <Button
+              size="lg"
+              className="w-full"
+              disabled={roundOrderClosed}
+              onClick={handleCheckout}
             >
-              이번 회차 주문이 마감돼서 지금은 주문할 수 없어요.
-            </p>
-          )}
+              로그인하고 주문하기
+            </Button>
+          </>
+        ) : (
           <Button
             size="lg"
             className="w-full"
-            disabled={roundOrderClosed}
+            disabled={checkoutItems.length === 0 || isChecking || hasLegacyValidationIssues}
             onClick={handleCheckout}
           >
-            로그인하고 주문하기
+            {isChecking
+              ? '구매 가능 여부 확인 중'
+              : isRoundCart
+                ? `${checkoutCount}개 상품 한 번에 결제`
+                : '결제하기'}
           </Button>
-        </>
-      ) : (
-        <Button
-          size="lg"
-          className="w-full"
-          disabled={checkoutItems.length === 0 || isChecking || hasLegacyValidationIssues}
-          onClick={handleCheckout}
-        >
-          {isChecking
-            ? '구매 가능 여부 확인 중'
-            : isRoundCart
-              ? `${checkoutCount}개 상품 한 번에 결제`
-              : '결제하기'}
-        </Button>
-      )}
+        )}
+      </div>
     </div>
   );
 }
