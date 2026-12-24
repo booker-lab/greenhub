@@ -8,12 +8,19 @@
  *
  * API는 기존 주문이 결제 대기이고 예약이 살아 있을 때만 그 주문을 돌려주고, 아니면
  * `CHECKOUT_ATTEMPT_ENDED`(409)로 거절한다(`apps/api/src/orders/round-order-create.service.ts`).
- * 그 거절을 받으면 저장한 ID를 버리고 새 ID로 한 번 다시 주문한다.
+ * 그 거절을 받으면 저장한 ID를 버리고 새 ID로 한 번 다시 주문한다. 앞 주문이 이미 결제됐으면
+ * `CHECKOUT_ATTEMPT_PAID`(409)로 거절하고, 이때는 새로 주문하지 않고 이미 결제했다고 알린다.
  */
 
 export const CHECKOUT_ATTEMPT_STORAGE_KEY = 'greenhub:checkout-attempt:v1';
 // API `CHECKOUT_ATTEMPT_ENDED_CODE`와 같은 문자열이다.
 export const CHECKOUT_ATTEMPT_ENDED_CODE = 'CHECKOUT_ATTEMPT_ENDED';
+// API `CHECKOUT_ATTEMPT_PAID_CODE`와 같은 문자열이다. 이미 결제한 줄 모르고 다시 누른 것이라 새로 주문하지 않는다.
+export const CHECKOUT_ATTEMPT_PAID_CODE = 'CHECKOUT_ATTEMPT_PAID';
+// API가 이 거절에 싣는 문구와 같다. 이 브라우저의 결제 기록으로 먼저 알아봤을 때도 같은 문장을 보인다.
+export const CHECKOUT_ALREADY_PAID_MESSAGE =
+  '이미 결제를 마친 주문이에요. 주문 내역에서 확인해 주세요.';
+export const CHECKOUT_BUY_AGAIN_LABEL = '하나 더 결제하기';
 // 예약은 15분 뒤 만료된다. 그보다 오래된 기록은 API가 어차피 거절하므로 읽지 않는다.
 export const CHECKOUT_ATTEMPT_MAX_AGE_MS = 30 * 60_000;
 
@@ -27,6 +34,8 @@ interface StoredCheckoutAttempt {
   id: string;
   fingerprint: string;
   savedAt: number;
+  /** 이 시도로 만든 주문. 주문 응답을 받은 뒤에 적는다. */
+  orderId?: string;
 }
 
 function sortedJson(value: unknown): unknown {
@@ -51,12 +60,12 @@ export function checkoutAttemptFingerprint(storeId: string, body: Record<string,
   return JSON.stringify(sortedJson({ storeId, body: rest }));
 }
 
-/** 같은 내용으로 이 탭에 남긴 결제 시도 ID. 없거나 내용이 다르거나 오래됐으면 null이다. */
-export function loadCheckoutAttemptId(
+/** 같은 내용으로 이 탭에 남긴 결제 시도. 없거나 내용이 다르거나 오래됐으면 null이다. */
+export function loadCheckoutAttempt(
   storage: CheckoutAttemptStorage | null,
   fingerprint: string,
   now: number,
-): string | null {
+): { id: string; orderId: string | null } | null {
   if (!storage) return null;
   try {
     const raw = storage.getItem(CHECKOUT_ATTEMPT_STORAGE_KEY);
@@ -72,7 +81,7 @@ export function loadCheckoutAttemptId(
     ) {
       return null;
     }
-    return stored.id;
+    return { id: stored.id, orderId: typeof stored.orderId === 'string' ? stored.orderId : null };
   } catch {
     return null;
   }
@@ -90,28 +99,23 @@ export function saveCheckoutAttempt(
   }
 }
 
-export function clearCheckoutAttempt(storage: CheckoutAttemptStorage | null): void {
-  if (!storage) return;
-  try {
-    storage.removeItem(CHECKOUT_ATTEMPT_STORAGE_KEY);
-  } catch {
-    // 지우지 못해도 다음 시도에서 API가 끝난 시도를 거절해 새 ID로 바꾼다.
-  }
-}
-
-/** 이 결제 시도가 남긴 기록일 때만 지운다. 떠난 뒤 새로 시작한 다른 결제의 기록은 남긴다. */
+/** 이 결제가 남긴 기록일 때만 지운다. 떠난 뒤 새로 시작한 다른 결제의 기록은 남긴다. */
 export function clearOwnCheckoutAttempt(
   storage: CheckoutAttemptStorage | null,
-  id: string | null,
+  own: { id: string | null; orderId?: string },
 ): void {
-  if (!storage || !id) return;
+  if (!storage) return;
   try {
     const raw = storage.getItem(CHECKOUT_ATTEMPT_STORAGE_KEY);
-    if (raw && (JSON.parse(raw) as Partial<StoredCheckoutAttempt>).id !== id) return;
+    if (!raw) return;
+    const stored = JSON.parse(raw) as Partial<StoredCheckoutAttempt>;
+    const isOwn =
+      (own.id !== null && stored.id === own.id) ||
+      (own.orderId !== undefined && stored.orderId === own.orderId);
+    if (isOwn) storage.removeItem(CHECKOUT_ATTEMPT_STORAGE_KEY);
   } catch {
-    // 읽지 못한 기록은 쓸 수 없으니 아래에서 지운다.
+    // 읽거나 지우지 못해도 다음 시도에서 API가 끝난 시도를 거절한다.
   }
-  clearCheckoutAttempt(storage);
 }
 
 /** 이전 결제 시도가 끝나 기존 주문을 이어 쓸 수 없다는 거절인지(409 + 코드). */
@@ -135,4 +139,15 @@ export function isPaymentOnHoldRejection(status: number, body: unknown): boolean
     body !== null &&
     (body as { code?: unknown }).code === PAYMENT_ON_HOLD_CODE
   );
+}
+
+/** 이 시도의 주문이 이미 결제됐다는 거절이면 그 주문 ID(없으면 null)를 돌려준다. 다른 응답이면 null이다. */
+export function readCheckoutAttemptPaidRejection(
+  status: number,
+  body: unknown,
+): { orderId: string | null } | null {
+  if (status !== 409 || typeof body !== 'object' || body === null) return null;
+  const { code, orderId } = body as { code?: unknown; orderId?: unknown };
+  if (code !== CHECKOUT_ATTEMPT_PAID_CODE) return null;
+  return { orderId: typeof orderId === 'string' && orderId.length > 0 ? orderId : null };
 }

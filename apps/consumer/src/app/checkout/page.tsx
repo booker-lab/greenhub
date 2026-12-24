@@ -37,6 +37,7 @@ import { getAcquisitionSnapshot } from '@/lib/acquisition';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 import { getCartValidationError } from '@/lib/cartValidation';
 import { hasDeliveryAddress } from '@/lib/checkout-address';
+import { CHECKOUT_ALREADY_PAID_MESSAGE, CHECKOUT_BUY_AGAIN_LABEL } from '@/lib/checkout-attempt';
 import {
   CHECKOUT_HOLD_LIMIT_ORDERS_LABEL,
   CHECKOUT_HOLD_LIMIT_ORDERS_PATH,
@@ -51,6 +52,7 @@ import {
   msUntilRoundOrderClose,
   ROUND_ORDER_CLOSED_MESSAGE,
 } from '@/lib/checkout-round-closed';
+import { attachCheckoutOrder, currentCheckoutStart } from '@/lib/checkout-start';
 import { isFeatureOn } from '@/lib/features';
 import { isKoreanMobilePhone, ROUND_DELIVERY_PHONE_ERROR } from '@/lib/korean-mobile-phone';
 import { CONNECTION_UNSTABLE_MESSAGE } from '@/lib/load-error-message';
@@ -495,11 +497,11 @@ function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
       const { orderId, portonePaymentParams } = await res.json();
       if (abandoned()) return;
       lastOrderId = orderId;
+      attachCheckoutOrder(currentCheckoutStart().id, orderId);
 
       transition('paying');
       const pending = createPendingOrderPayment({
         paymentId: orderId,
-        clearCheckoutCart: true,
         unpaidItemCount: cartItems.length - index - 1,
         // 앞 상품이 이미 결제됐다면 같은 장바구니로 다시 결제하면 중복 주문이 되므로 첫 상품만 재시도 경로를 둔다.
         retryPath: index === 0 ? (browser?.currentPath ?? null) : null,
@@ -579,6 +581,47 @@ function RoundClosedNotice({ onCart, onHome }: { onCart: () => void; onHome: () 
         </Button>
         <Button variant="ghost" onClick={onHome}>
           홈으로
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 이미 결제한 줄 모르고 다시 눌렀을 때 결제 버튼 바로 위에 보이는 안내. 새 주문은 만들지 않았다.
+ * 하나 더 사는 것은 막지 않으므로, 알고도 사려는 손님은 여기서 이어 간다.
+ */
+function AlreadyPaidNotice({
+  itemNames,
+  canPay,
+  onOrders,
+  onBuyAgain,
+}: {
+  /** 이번 상품 가운데 일부만 결제됐을 때 그 이름. 모두 결제됐으면 비어 있다. */
+  itemNames: string[];
+  canPay: boolean;
+  onOrders: () => void;
+  onBuyAgain: () => void;
+}) {
+  return (
+    <div
+      className="mb-3 p-3"
+      role="alert"
+      data-testid="checkout-already-paid"
+      style={{ background: 'var(--color-apricot)', borderRadius: 'var(--radius)' }}
+    >
+      <p className="m-0 text-base leading-[1.55]" style={{ fontWeight: 'var(--fw-bold)' }}>
+        {CHECKOUT_ALREADY_PAID_MESSAGE}
+      </p>
+      {itemNames.length > 0 && (
+        <p className="m-0 mt-1 text-sm leading-[1.55]">결제한 상품: {itemNames.join(', ')}</p>
+      )}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button className="flex-1" onClick={onOrders}>
+          {CHECKOUT_HOLD_LIMIT_ORDERS_LABEL}
+        </Button>
+        <Button variant="ghost" disabled={!canPay} onClick={onBuyAgain}>
+          {CHECKOUT_BUY_AGAIN_LABEL}
         </Button>
       </div>
     </div>
@@ -670,23 +713,31 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
     };
   }, [accessToken]);
 
-  const { state, orderId, error, roundOrderClosed, checkoutHoldLimited, requestPayment } =
-    usePayment({
-      storeId,
-      orderRequest: {
-        deliveryAddress: address,
-        deliveryPhone: deliveryPhone.trim(),
-        ...(requestNote.trim() ? { requestNote: requestNote.trim() } : {}),
-        ...(schedule ? { requestedDeliveryDate: schedule.requestedDeliveryDate } : {}),
-        ...(acquisition ? { acquisition } : {}),
-        ...(giftInfo ? { gift: giftInfo } : {}),
-        ...(typeof packageLabelValue === 'string' ? { packageLabel: packageLabelValue } : {}),
-      },
-      roundItems: cartItems,
-      accessToken: session?.user?.accessToken ?? '',
-      paymentMethod,
-      buyer: { name: session?.user?.name, phone: deliveryPhone.trim() },
-    });
+  const {
+    state,
+    orderId,
+    error,
+    roundOrderClosed,
+    checkoutHoldLimited,
+    alreadyPaidItemIds,
+    requestPayment,
+    buyAgain,
+  } = usePayment({
+    storeId,
+    orderRequest: {
+      deliveryAddress: address,
+      deliveryPhone: deliveryPhone.trim(),
+      ...(requestNote.trim() ? { requestNote: requestNote.trim() } : {}),
+      ...(schedule ? { requestedDeliveryDate: schedule.requestedDeliveryDate } : {}),
+      ...(acquisition ? { acquisition } : {}),
+      ...(giftInfo ? { gift: giftInfo } : {}),
+      ...(typeof packageLabelValue === 'string' ? { packageLabel: packageLabelValue } : {}),
+    },
+    roundItems: cartItems,
+    accessToken: session?.user?.accessToken ?? '',
+    paymentMethod,
+    buyer: { name: session?.user?.name, phone: deliveryPhone.trim() },
+  });
 
   // 장바구니·결제 상품·입력값은 usePayment가 결제 성공 직후 정리했다. 여기서는 완료 화면으로만 옮긴다.
   useEffect(() => {
@@ -733,6 +784,7 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
   const giftReady = !isFeatureOn('gift') || !gift.enabled || giftInfo !== null;
   // 포장 라벨에 "문구 넣기"를 골랐으면 문구를 적어야 결제한다.
   const packageLabelReady = packageLabelValue !== 'invalid';
+  const readyToPay = canPay && giftReady && packageLabelReady;
 
   return (
     <CheckoutForm
@@ -748,7 +800,7 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
       paymentMethod={paymentMethod}
       onPaymentMethodChange={setPaymentMethod}
       isLoading={isLoading}
-      canPay={canPay && giftReady && packageLabelReady}
+      canPay={readyToPay && !alreadyPaidItemIds}
       error={formError}
       errorAction={
         // 결제를 마치지 않은 이전 시도로 막혔으면 그 시도를 볼 수 있는 주문 내역으로 가는 길을 둔다(C-02).
@@ -765,6 +817,32 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
         ) : undefined
       }
       onPay={requestPayment}
+      paidNotice={
+        alreadyPaidItemIds && !roundClosed ? (
+          <AlreadyPaidNotice
+            itemNames={
+              alreadyPaidItemIds.length < cartItems.length
+                ? cartItems
+                    .filter((item) => alreadyPaidItemIds.includes(item.roundItemId))
+                    .map((item) => item.name)
+                : []
+            }
+            canPay={readyToPay}
+            onOrders={() => router.push(CHECKOUT_HOLD_LIMIT_ORDERS_PATH)}
+            onBuyAgain={() => {
+              // 앞 결제를 정리하면서 입력값 기록도 지워졌을 수 있다. 결제사에서 돌아와도 남도록 다시 적는다.
+              saveCheckoutDraft(
+                readCheckoutDraftStorage(),
+                { address, deliveryPhone, requestNote, packageLabel },
+                draftCartKey,
+                userId,
+                Date.now(),
+              );
+              void buyAgain();
+            }}
+          />
+        ) : undefined
+      }
       roundPayReadiness={{ phoneValid: deliveryPhoneValid, giftReady, packageLabelReady }}
       closedNotice={
         roundClosed ? (

@@ -44,7 +44,7 @@ const stubs = {
       React.createElement('aside', { 'data-stub': 'confirm' }, JSON.stringify(content.flow)),
   },
   '@/components/ResilientImage': { __esModule: true, default: () => null },
-  '@/hooks/useCart': { useCart: () => ({ removeRoundItems() {}, addItem() {} }) },
+  '@/hooks/useCart': { useCart: () => ({ addItem() {} }) },
   '@/hooks/useSaleRounds': { useSaleRounds: () => ({ currentRound: null }) },
   '@/lib/features': { isFeatureOn: (key) => key === 'reorder' },
 };

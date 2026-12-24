@@ -3,9 +3,18 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import ts from 'typescript';
+import { createSourceLoader } from '../test-support/load-source.mjs';
 
 // 떠난 화면이 결제창을 열지 않는지, 화면 파일의 결제 처리 함수를 그대로 떼어 실행해 확인한다.
 // 회차 결제(usePayment)는 usePayment.test.mjs가 맡고, 여기서는 예전 장바구니 결제·이어서 결제·재배송비를 본다.
+
+const loadSource = createSourceLoader();
+const {
+  CHECKOUT_ALREADY_PAID_MESSAGE,
+  isPaymentOnHoldRejection,
+  readCheckoutAttemptPaidRejection,
+} = loadSource('@/lib/checkout-attempt');
+const { purchaseLinesOfOrder } = loadSource('@/lib/checkout-purchase');
 
 const checkoutSource = await readFile(new URL('../app/checkout/page.tsx', import.meta.url), 'utf8');
 const orderDetailSource = await readFile(
@@ -73,6 +82,13 @@ function paymentScope(overrides, onPayment = () => ({ transactionType: 'PAYMENT'
       createPendingOrderPayment: (value) => value,
       savePendingOrderPayment: (_storage, value) => savedPending.push(value),
       clearOwnPendingOrderPayment: () => {},
+      attachCheckoutOrder: () => {},
+      currentCheckoutStart: () => ({ id: 'start' }),
+      purchaseLinesOfOrder,
+      CHECKOUT_ALREADY_PAID_MESSAGE,
+      isPaymentOnHoldRejection,
+      readCheckoutAttemptPaidRejection,
+      isCheckoutAttemptEndedRejection: () => false,
       isPaymentWindowFailure: (response) => response?.code != null,
       isPaymentWindowSuccess: (response) => response != null && response.code == null,
       ...overrides,
@@ -175,6 +191,7 @@ test('예전 장바구니 결제는 결제창이 열린 뒤 떠났으면 성공�
 function resumePayment(fetchResume, screenGone, onPayment) {
   const navigations = [];
   const cleaned = [];
+  const messages = [];
   const loaded = paymentScope(
     {
       fetch: fetchResume,
@@ -190,11 +207,20 @@ function resumePayment(fetchResume, screenGone, onPayment) {
       isStaleRead: false,
       resumeMethod: 'kakaopay',
       setResumeBusy: () => {},
-      setResumeMessage: () => {},
       setResumeHeld: () => {},
+      setResumeMessage: (message) => messages.push(message),
       readResumePaymentResponse: (body) => body,
       refetch: async () => {},
-      clearPaidCheckout: (ids) => cleaned.push(ids),
+      settlePaidPurchase: (purchase) => cleaned.push(purchase),
+      order: {
+        orderItems: [
+          {
+            roundItemId: 'i1',
+            quantity: 2,
+            selectedOptions: [{ choiceId: 'b' }, { choiceId: 'a' }],
+          },
+        ],
+      },
       paymentFailureMessage: () => '취소',
       router: { replace: (path) => navigations.push(path) },
       ORDER_PAYMENT_REDIRECT_PATH: '/order/success',
@@ -206,6 +232,7 @@ function resumePayment(fetchResume, screenGone, onPayment) {
     ...loaded,
     navigations,
     cleaned,
+    messages,
     pay: loadHandler(
       sliceSource(
         orderDetailSource,
@@ -218,6 +245,12 @@ function resumePayment(fetchResume, screenGone, onPayment) {
   };
 }
 
+// 이어서 결제도 서버 주문의 옵션·수량으로 정리 대상을 가린다.
+const resumePurchase = {
+  orderId: 'o1',
+  attemptId: null,
+  lines: [{ roundItemId: 'i1', optionChoiceIds: ['a', 'b'], quantity: 2 }],
+};
 const resumeBody = { paymentId: 'o1', name: '꽃', amount: 1000 };
 
 test('이어서 결제는 응답을 기다리는 사이 떠나면 결제창을 열지 않고 다른 화면으로 옮기지도 않는다', async () => {
@@ -254,7 +287,7 @@ test('이어서 결제는 결제창이 열린 뒤 떠났으면 장바구니만 �
     },
   );
   await resume.pay();
-  assert.deepEqual(resume.cleaned, [['i1']]);
+  assert.deepEqual(resume.cleaned, [resumePurchase]);
   assert.deepEqual(resume.navigations, []);
 });
 
@@ -273,6 +306,17 @@ test('이어서 결제는 취소·실패·결과를 모르는 응답이면 장�
     assert.deepEqual(resume.cleaned, []);
     assert.deepEqual(resume.navigations, moved);
   }
+});
+
+test('이어서 결제는 이미 결제한 주문이라고 거절되면 결제창 대신 알리고 그 주문의 것을 정리한다', async () => {
+  const resume = resumePayment(
+    async () => jsonResponse({ code: 'CHECKOUT_ATTEMPT_PAID', orderId: 'o1' }, 409),
+    { current: false },
+  );
+  await resume.pay();
+  assert.equal(resume.paymentCalls.length, 0);
+  assert.deepEqual(resume.cleaned, [resumePurchase]);
+  assert.equal(resume.messages.at(-1), CHECKOUT_ALREADY_PAID_MESSAGE);
 });
 
 function redeliveryPayment(fetchRedelivery, screenGone) {

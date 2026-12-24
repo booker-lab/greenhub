@@ -77,6 +77,7 @@ const requireForTest = (specifier) => {
     specifier === '@/components/PageFrame' ||
     specifier === 'lucide-react' ||
     specifier === '@/hooks/useSaleRounds' ||
+    specifier === '@/lib/checkout-start' ||
     specifier === '@/lib/round-schedule-label'
   ) {
     return {};
@@ -343,7 +344,7 @@ test('화면은 기존 검증 API와 인증을 사용하고 제외 항목을 장
   assert.match(source, /가격이 바뀌었어요/);
   assert.match(source, /판매가 마감/);
   assert.match(source, /결제 대상에서 빠졌어요/);
-  assert.match(source, /JSON\.stringify\(checkoutItems\)/);
+  assert.match(source, /startCheckout\(checkoutItems\)/);
   assert.doesNotMatch(source, /clearCart\(\).*validate/s);
 });
 

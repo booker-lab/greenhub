@@ -1473,15 +1473,15 @@ test('결제 대기 회차 주문은 주문 상세에서 결제 수단을 골라
   assert.match(handler, /\/orders\/\$\{detail\.id\}\/payment-resume/);
   assert.ok(handler.indexOf('payment-resume') < handler.indexOf('PortOne.requestPayment'));
   // 멈춘 주문 거절은 장바구니·재시도 문장 대신 승인된 문장이다.
-  assert.match(handler, /isPaymentOnHoldRejection\(response\.status, body\)\s*\?\s*PAYMENT_ON_HOLD_NOTICE/);
+  assert.match(handler, /const onHold = isPaymentOnHoldRejection\(response\.status, body\);[\s\S]*?onHold\s*\?\s*PAYMENT_ON_HOLD_NOTICE/);
   // 끝난 주문 거절은 기간 지남 안내로, 금액·주문이 다르면 결제창을 열지 않는다.
   assert.match(handler, /isCheckoutAttemptEndedRejection\(response\.status, body\)[\s\S]*RESUME_PAYMENT_ENDED_MESSAGE/);
   assert.match(handler, /readResumePaymentResponse\(body, \{\s*orderId: detail\.id,\s*amount: detail\.totalAmount,?\s*\}\)/);
   // 모바일은 결제 완료 화면으로 돌아와 그 화면이 장바구니를 정리하고, PC 성공은 여기서 정리한 뒤 완료 화면으로 간다.
   assert.match(handler, /buildPaymentRedirectUrl\(browser\.origin, ORDER_PAYMENT_REDIRECT_PATH\)/);
-  assert.match(handler, /createPendingOrderPayment\(\{[\s\S]*roundItemIds,[\s\S]*clearCheckoutCart: false/);
-  assert.match(handler, /if \(isPaymentWindowSuccess\(result\)\) clearPaidCheckout\(roundItemIds\);/);
-  assert.match(handler, /clearPaidCheckout\(roundItemIds\)[\s\S]*if \(!screenGone\.current\) \{\s*router\.replace\(`\/order\/success\?orderId=/);
+  assert.match(handler, /createPendingOrderPayment\(\{[\s\S]*lines: purchase\.lines,/);
+  assert.match(handler, /if \(isPaymentWindowSuccess\(result\)\) settlePaidPurchase\(purchase\);/);
+  assert.match(handler, /settlePaidPurchase\(purchase\);[\s\S]*if \(!screenGone\.current\) \{\s*router\.replace\(`\/order\/success\?orderId=/);
   // 결제창 취소·실패는 PG 원문 대신 고객 문구다.
   assert.match(handler, /setResumeMessage\(paymentFailureMessage\(result\)\)/);
 });

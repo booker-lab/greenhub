@@ -17,6 +17,7 @@ import { type CartItem, isRoundCartItem, type RoundCartItem, useCart } from '@/h
 import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 import { getCartItemValidationIssues, getCartValidationError } from '@/lib/cartValidation';
+import { startCheckout } from '@/lib/checkout-start';
 import { isFeatureOn } from '@/lib/features';
 import {
   formatOrderCloseLabel,
@@ -449,7 +450,7 @@ export default function CartPage() {
       return;
     }
     if (checkoutItems.length === 0 || isChecking || hasLegacyValidationIssues) return;
-    sessionStorage.setItem('checkout_cart', JSON.stringify(checkoutItems));
+    startCheckout(checkoutItems);
     router.push('/checkout?from=cart');
   }
   // 회차 장바구니면 같은 회차의 주문 마감 시각을 가져와 노란 안내에 쓴다(실패하면 안내만 숨긴다).

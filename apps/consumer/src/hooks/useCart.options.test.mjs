@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
+import { createSourceLoader } from '../test-support/load-source.mjs';
 
 // 옵션 시트(벤치마킹 비교 기능)로 고른 옵션을 장바구니가 보존·검증하는지.
 const source = await readFile(new URL('./useCart.ts', import.meta.url), 'utf8');
@@ -12,6 +13,7 @@ const cartModule = { exports: {} };
 new Function('require', 'module', 'exports', compiled)(
   (specifier) => {
     if (specifier === 'react') return { useCallback: (cb) => cb, useSyncExternalStore: () => [] };
+    if (specifier === '@/lib/checkout-purchase') return createSourceLoader()(specifier);
     throw new Error(`예상하지 못한 모듈 요청: ${specifier}`);
   },
   cartModule,
@@ -49,7 +51,10 @@ test('옵션 금액을 더한 가격을 회차 상품으로 인정하고 옵션 
 
 test('가격과 옵션 금액이 맞지 않거나 옵션 필드가 깨지면 담지 않는다', () => {
   assert.equal(addCartItem([], { ...withCeramic, price: 30000, quantity: 1 }).ok, false);
-  assert.equal(addCartItem([], { ...withCeramic, optionChoiceIds: 'ceramic', quantity: 1 }).ok, false);
+  assert.equal(
+    addCartItem([], { ...withCeramic, optionChoiceIds: 'ceramic', quantity: 1 }).ok,
+    false,
+  );
 });
 
 test('같은 회차 상품을 다른 옵션으로 다시 담으면 새 옵션으로 바꾸고 수량을 더한다', () => {

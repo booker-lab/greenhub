@@ -274,7 +274,7 @@ test('회차 결제 버튼이 꺼져 있으면 버튼 바로 위에 빠진 조�
   assert.match(formSource, /detailsConfirmed: roundDetailsConfirmed/);
   assert.match(
     formSource,
-    /isRoundCheckout && roundPayReadiness && !effectiveCanPay && !isLoading/,
+    /isRoundCheckout &&\s+roundPayReadiness &&\s+!effectiveCanPay &&\s+!isLoading/,
   );
   assert.match(formSource, /결제하려면 아래 내용을 확인해 주세요\./);
   // 안내는 결제 버튼 바로 앞에 그리고 버튼이 안내를 가리킨다.
@@ -295,7 +295,7 @@ test('회차 마감 안내는 결제 버튼 바로 위에 두고 빠진 조건 �
   assert.match(formSource, /closedNotice\?: ReactNode;/);
   assert.match(
     formSource,
-    /!closedNotice && isRoundCheckout && roundPayReadiness && !effectiveCanPay && !isLoading/,
+    /!closedNotice &&\s+!paidNotice &&\s+isRoundCheckout &&\s+roundPayReadiness &&\s+!effectiveCanPay &&\s+!isLoading/,
   );
   const blockers = formSource.indexOf('{payBlockers.length > 0 && (');
   const notice = formSource.indexOf('{closedNotice}');

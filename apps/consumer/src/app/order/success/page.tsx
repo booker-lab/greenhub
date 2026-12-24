@@ -10,7 +10,6 @@ import { OrchidDrawing } from '@/components/ProductPhoto';
 import { Button } from '@/components/Button';
 import OrderSuccessGuide from '@/components/benchmark/OrderSuccessGuide';
 import SiteHeader from '@/components/SiteHeader';
-import { useCart } from '@/hooks/useCart';
 import { useOrderStatus } from '@/hooks/useOrderStatus';
 import { isFeatureOn } from '@/lib/features';
 import { formatCancelReason } from '@/lib/order-cancel-reason';
@@ -23,15 +22,16 @@ import {
   orderStatusLabel,
   orderStatusTone,
 } from '@/lib/order-status';
-import { clearCheckoutDraft } from '@/lib/payment-checkout-draft';
+import { settleConfirmedOrder } from '@/lib/paid-checkout-cleanup';
 import { paymentFailureMessage } from '@/lib/payment-failure-message';
 import {
   type OrderPaymentReturn,
+  clearPendingOrderPaymentOf,
   type PaymentRedirectResult,
   parsePaymentRedirectResult,
   readBrowserPaymentContext,
+  peekPendingOrderPayment,
   resolveOrderPaymentReturn,
-  takePendingOrderPayment,
 } from '@/lib/payment-redirect';
 
 const ORDER_STATUSES = new Set<OrderStatus>([
@@ -306,7 +306,6 @@ function OrderSuccessContent() {
   const params = useSearchParams();
   const router = useRouter();
   const { data: session } = useSession();
-  const { removeRoundItems } = useCart();
   const redirectResult = parsePaymentRedirectResult(params);
   const redirectSearch = redirectResult.kind === 'none' ? null : params.toString();
   const orderId = resolveSuccessOrderId(params.getAll('orderId'), redirectResult);
@@ -339,30 +338,25 @@ function OrderSuccessContent() {
     if (!orderId && !redirectSearch) router.replace('/');
   }, [orderId, redirectSearch, router]);
 
-  // 모바일 결제 리다이렉트 복귀: 결제 전 기록을 한 번만 꺼내 장바구니 정리(#328)·재시도 경로를 정한다.
-  // 결제 확정은 아래 주문 상태 조회(서버)로만 한다.
+  // 서버가 결제를 확인하면, 결제 전에 남긴 기록이 이 주문의 것일 때 결제한 상품을 정리한다(#328). 모바일 복귀와
+  // 결제창이 결과를 주지 않은 결제가 여기로 온다. 이미 정리했거나 다른 주문의 기록이면 아무것도 하지 않는다.
+  useEffect(() => {
+    settleConfirmedOrder(order);
+  }, [order]);
+
+  // 모바일 결제 리다이렉트 복귀: 결제 전 기록으로 재시도 경로·남은 상품 수를 정한다. 실패·취소로 끝난 결제의 기록만
+  // 여기서 지우고, 성공 복귀의 기록은 위에서 서버가 결제를 확인한 뒤 지운다.
   useEffect(() => {
     if (!redirectSearch || handledRedirect.current === redirectSearch) return;
     handledRedirect.current = redirectSearch;
-    const browser = readBrowserPaymentContext();
-    const resolved = resolveOrderPaymentReturn(
-      parsePaymentRedirectResult(new URLSearchParams(redirectSearch)),
-      takePendingOrderPayment(browser?.storage ?? null, Date.now()),
-    );
-    if (resolved.kind === 'confirm') {
-      try {
-        if (resolved.clearCheckoutCart) {
-          browser?.storage?.removeItem('checkout_cart');
-          // 결제한 체크아웃의 입력값(연락처·요청사항 등)도 함께 지운다(C-05).
-          clearCheckoutDraft(browser?.storage ?? null);
-        }
-        if (resolved.roundItemIds.length > 0) removeRoundItems(resolved.roundItemIds);
-      } catch {
-        // 저장소 접근이 막혀도 결제 결과 확인은 막지 않는다.
-      }
+    const storage = readBrowserPaymentContext()?.storage ?? null;
+    const result = parsePaymentRedirectResult(new URLSearchParams(redirectSearch));
+    const pending = peekPendingOrderPayment(storage, Date.now());
+    if (result.kind === 'failure' && pending) {
+      clearPendingOrderPaymentOf(storage, result.paymentId ?? pending.paymentId);
     }
-    setPaymentReturn(resolved);
-  }, [redirectSearch, removeRoundItems]);
+    setPaymentReturn(resolveOrderPaymentReturn(result, pending));
+  }, [redirectSearch]);
 
   useEffect(() => {
     if (validOrder?.status !== 'CANCELLED' || validOrder.paymentOnHold === true) return;
