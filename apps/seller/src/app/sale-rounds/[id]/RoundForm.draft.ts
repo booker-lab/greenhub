@@ -1,3 +1,5 @@
+import type { SellerSaleRound } from '@/hooks/useSaleRounds';
+import { toKstDateTimeInput } from './RoundForm.logic';
 import type { FormDraft, ItemDraft, NumericValue } from './RoundForm.sections';
 
 /** 회차 폼 임시저장(localStorage) 형식 버전. 형식을 바꾸면 올려서 옛 초안을 버린다. */
@@ -31,6 +33,53 @@ export type RoundDraftResolution =
 /** 가게와 회차(새 회차는 'new')별로 나눈 임시저장 키. */
 export function roundDraftStorageKey(storeId: string, roundId: string | null): string {
   return `${KEY_PREFIX}:${encodeURIComponent(storeId)}:${roundId === null ? 'new' : encodeURIComponent(roundId)}`;
+}
+
+// localStorage는 사생활 보호 모드·저장 공간 부족 등으로 던질 수 있어 모두 감싼다.
+export function readStoredDraft(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function writeStoredDraft(key: string, value: string) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {}
+}
+
+export function removeStoredDraft(key: string) {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {}
+}
+
+/** 서버 회차(새 회차는 기본값)를 폼 입력 모양으로 바꾼다. 입력이 바뀌었는지 비교하는 기준이기도 하다. */
+export function createRoundDraft(round: SellerSaleRound): FormDraft {
+  return {
+    name: round.name,
+    orderOpenAt: toKstDateTimeInput(round.schedule.orderOpenAt),
+    orderCloseAt: toKstDateTimeInput(round.schedule.orderCloseAt),
+    auctionAt: toKstDateTimeInput(round.schedule.auctionAt),
+    deliveryStartAt: toKstDateTimeInput(round.schedule.deliveryStartAt),
+    deliveryEndAt: toKstDateTimeInput(round.schedule.deliveryEndAt),
+    deliveryRegionEnabled: round.deliveryRegion.enabled,
+    maxDeliveryAddresses: round.limits.maxDeliveryAddresses,
+    maxItemQuantity: round.limits.maxItemQuantity,
+    items: [...round.items]
+      .sort((left, right) => left.displayOrder - right.displayOrder)
+      .map((item, index) => ({
+        key: `${item.id}:${index}`,
+        productId: item.productId,
+        name: item.productNameSnapshot,
+        roundPrice: item.roundPrice,
+        saleLimitQuantity: item.saleLimitQuantity,
+        displayOrder: item.displayOrder,
+        roundNote: item.roundNote ?? '',
+      })),
+  };
 }
 
 export function serializeRoundDraft(
@@ -197,5 +246,24 @@ function normalizeForCompare(draft: FormDraft) {
 export function isRoundDraftDirty(draft: FormDraft, baseline: FormDraft): boolean {
   return (
     JSON.stringify(normalizeForCompare(draft)) !== JSON.stringify(normalizeForCompare(baseline))
+  );
+}
+
+/**
+ * 폼이 화면에 없을 때(상품을 불러오는 중·실패) 이 기기에 남은 임시저장으로 저장하지 않은 입력이 있는지 본다.
+ * 폼이 열리면 복원할 초안이고 저장된 회차와 다를 때만 true다.
+ */
+export function hasStoredRoundEdits(
+  round: SellerSaleRound,
+  raw: string | null,
+  now: Date,
+): boolean {
+  const resolution = resolveRoundDraft({
+    stored: parseRoundDraft(raw),
+    roundUpdatedAt: round.updatedAt,
+    now,
+  });
+  return (
+    resolution.kind === 'restore' && isRoundDraftDirty(resolution.draft, createRoundDraft(round))
   );
 }
