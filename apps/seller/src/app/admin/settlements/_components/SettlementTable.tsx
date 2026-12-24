@@ -18,6 +18,7 @@ import {
   canPay,
   groupSettlementsByStore,
   HOLD_REASON_LABEL,
+  isTransferable,
   maskAccountNumber,
   orderLabel,
   type SettlementStoreGroup,
@@ -35,7 +36,7 @@ interface SettlementTableProps {
 
 // ② 방향(design-direction.md §5 어드민 "정산", §8 D7, 2026-11-01 "적용 때 정한 것"):
 // 지급은 가게별로 묶어 보여 준다(운영자는 가게마다 한 번 이체한다). 묶음 줄에 가게 · 정산 계좌(은행 · 가린 번호 · 예금주 · 복사) ·
-// 지급 대기 건수 · 그 거래액 · 수수료 · 지급액(지급 대기 행만, 이체할 돈)을 쓰고, 그 아래 정산 행을 둔다. 지급 완료 기록은 지금처럼 정산 1건 단위다(요청 불변).
+// 지급 대기 건수 · 그 거래액 · 수수료 · 지급액(지급 보류를 뺀 지급 대기 행만, 이체할 돈)을 쓰고, 뺀 지급 보류는 지급액 아래에 건수와 금액으로 밝히고, 그 아래 정산 행을 둔다. 지급 완료 기록은 지금처럼 정산 1건 단위다(요청 불변).
 // 계좌가 없는 가게는 빨간 "계좌 미등록 · 지급 불가"와 표시만 하는 "계좌 등록 요청"을 둔다(요청 API 없음).
 // 태블릿·휴대폰은 거래액·수수료 열 대신 계산식("594,000 − 59,400 (10%)")을 보조 줄로 쓴다.
 // 폭 기준 클래스는 Tailwind가 소스 글자로 찾으므로 조합하지 않고 그대로 쓴다.
@@ -154,11 +155,22 @@ function groupCountLabel(group: SettlementStoreGroup): string {
 }
 
 function payableRows(group: SettlementStoreGroup) {
-  return group.rows.filter((row) => row.status === 'confirmed');
+  return group.rows.filter(isTransferable);
 }
 
 function EmptyValue() {
   return <span className="font-normal text-[var(--color-text-secondary)]">–</span>;
+}
+
+/** 묶음 합계에서 뺀 지급 보류 — 합계 바로 아래에 건수와 금액을 쓴다. 없으면 그리지 않는다. */
+function HeldNote({ group }: { group: SettlementStoreGroup }) {
+  if (group.held.count === 0) return null;
+  return (
+    <p className={`${ADMIN_SUB} text-right font-normal tabular-nums`}>
+      <span className="whitespace-nowrap">지급 보류 {group.held.count}건</span>{' '}
+      <span className="whitespace-nowrap">{toWon(group.held.netAmount)} 제외</span>
+    </p>
+  );
 }
 
 function GroupRow({ group }: { group: SettlementStoreGroup }) {
@@ -191,6 +203,7 @@ function GroupRow({ group }: { group: SettlementStoreGroup }) {
       </td>
       <td className={`${ADMIN_TD} pt-5 ${ADMIN_NUM} font-bold`}>
         {has ? toWon(group.netAmount) : <EmptyValue />}
+        <HeldNote group={group} />
       </td>
       <td className={`${ADMIN_TD} pt-5`} />
     </tr>
@@ -237,6 +250,7 @@ export function SettlementTable({
                     {has ? toWon(group.netAmount) : <EmptyValue />}
                   </p>
                 </div>
+                <HeldNote group={group} />
                 <p className={ADMIN_SUB}>{groupCountLabel(group)}</p>
                 <PayoutAccount account={group.payoutAccount} />
                 {has && (
