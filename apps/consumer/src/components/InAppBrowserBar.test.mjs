@@ -62,7 +62,7 @@ test('보통 브라우저에서는 띠도 로그인 안내도 아무것도 그�
 
 test('첫 화면 띠는 안드로이드 앱 안에서만 보이고, 닫은 뒤에는 보이지 않는다', () => {
   const html = render(InAppBrowserBar, 'android-inapp');
-  assert.match(html, /담기 전에 크롬에서 열어 주세요/);
+  assert.match(html, /크롬에서 열면 로그인이 쉬워요/);
   assert.match(html, /크롬에서 열기/);
   assert.match(html, /aria-label="안내 닫기"/);
   assert.equal(render(InAppBrowserBar, 'android-inapp', { closed: true }), '');

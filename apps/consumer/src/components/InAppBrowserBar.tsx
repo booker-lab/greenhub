@@ -41,7 +41,7 @@ export default function InAppBrowserBar({
       }}
     >
       <div className="flex items-center gap-1">
-        <p className="m-0 min-w-0 flex-1 leading-[1.4]">담기 전에 크롬에서 열어 주세요</p>
+        <p className="m-0 min-w-0 flex-1 leading-[1.4]">크롬에서 열면 로그인이 쉬워요</p>
         <Button
           type="button"
           variant="subtle"
