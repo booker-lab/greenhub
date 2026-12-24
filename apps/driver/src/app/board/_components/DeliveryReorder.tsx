@@ -93,7 +93,7 @@ export function DeliveryReorder({
                   checked={checked}
                   onChange={() => setSelectedId(order.id)}
                 />
-                <span className="w-7 shrink-0 text-right text-[17px]/[1.4] font-extrabold tabular-nums">
+                <span className="min-w-6 shrink-0 text-center text-[17px]/[1.4] font-extrabold tabular-nums">
                   {index + 1}
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col [overflow-wrap:anywhere]">

@@ -391,6 +391,7 @@ export function DeliveryHoldModal({
                 {/* 이 글은 손님 주문 화면에 그대로 보이고 저장하면 보류 알림이 간다(D-08). 내부 메모처럼 쓰지 않게 알린다. */}
                 <TextareaField
                   label="손님에게 보일 사유"
+                  className="[word-break:keep-all]"
                   value={reasonMessage}
                   onChange={(event) => {
                     setError('');
