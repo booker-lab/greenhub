@@ -150,10 +150,13 @@ FSM 표만 근거로 Firestore 주문 상태를 직접 수정하지 않는다.
 회차 주문 결제 시도 ID(`clientOrderRequestId`) 재요청(2026-12-05, C-02):
 
 - 주문 문서 ID는 가게·고객·결제 시도 ID로 정해진다. 같은 ID 재요청은 주문 내용 해시가 다르면 409로 거절한다(기존 계약).
-- 내용이 같아도 기존 주문을 돌려주는 것은 주문이 `PENDING`이고 그 예약(`checkoutReservations/{reservationId}`)이 `HELD`·만료 전일 때뿐이다. 그 밖(결제 실패·시간 초과로 취소, 예약 반환·만료, 결제 완료)은 409와 `code: CHECKOUT_ATTEMPT_ENDED`로 거절하고 아무것도 쓰지 않는다(`round-order-create.service.ts` `assertCheckoutAttemptReusable`). 끝난 주문을 돌려줘 그 주문에 결제가 승인되고 자동 환불되는 일을 막는다. 결제 확정이 멈춘 주문은 취소됐어도 새로 주문하라는 이 코드 대신 409 `PAYMENT_ON_HOLD`("결제를 확인하고 있어요. 다시 결제하지 마세요.")로 거절하고, 결제사에서 전액 취소된 주문은 `CHECKOUT_ATTEMPT_ENDED`다(`payments.md` §6).
+- 내용이 같아도 기존 주문을 돌려주는 것은 주문이 `PENDING`이고 그 예약(`checkoutReservations/{reservationId}`)이 `HELD`·만료 전일 때뿐이다. 이미 결제한 주문은 아래 `CHECKOUT_ATTEMPT_PAID`, 그 밖(결제 실패·시간 초과로 취소, 예약 반환·만료, 미배송 종결)은 409와 `code: CHECKOUT_ATTEMPT_ENDED`로 거절하고 아무것도 쓰지 않는다(`round-order-create.service.ts` `assertCheckoutAttemptReusable`). 끝난 주문을 돌려줘 그 주문에 결제가 승인되고 자동 환불되는 일을 막는다. 결제 확정이 멈춘 주문은 취소됐어도 이 두 코드보다 먼저 409 `PAYMENT_ON_HOLD`("결제를 확인하고 있어요. 다시 결제하지 마세요.")로 거절하고, 결제사에서 전액 취소된 결제 대기 주문은 `CHECKOUT_ATTEMPT_ENDED`다(`payments.md` §6).
+- 이미 결제한 주문은 409 `code: CHECKOUT_ATTEMPT_PAID`(문구 "이미 결제를 마친 주문이에요. 주문 내역에서 확인해 주세요.", 그 주문의 `orderId`)로 거절하고 아무것도 쓰지 않는다(2026-12-24). `CHECKOUT_ATTEMPT_ENDED`를 받은 앱은 자동으로 새 주문을 만들므로, 결제한 줄 모르고 다시 누른 손님이 두 번 결제하지 않게 구분한다. 손님이 스스로 하나 더 사는 것(새 시도 ID)은 막지 않는다.
+  - 대상: 주문 상태가 `PENDING`·`CANCELLED`·`CLOSED_UNDELIVERED`가 아닌 주문(취소 진행 중 포함), 그리고 상태가 `PENDING`·`CANCELLED`여도 환불이 끝나지 않은 주문(`cancellation.status`가 `REFUNDING`·`REFUND_FAILED`, 또는 끝나지 않은 `finalizationRefund`).
+  - `orderId`는 요청한 고객의 주문일 때만 싣는다. 내용이 다른 재요청은 위의 기존 409, 다른 고객의 이어서 결제는 403이라 결제 여부도 알리지 않는다.
 - 소비자 앱은 결제창을 닫거나 취소해도 주문 내용이 같으면 같은 ID를 다시 보낸다(모바일 복귀를 위해 탭 `sessionStorage`에 둔다, `apps/consumer/src/lib/checkout-attempt.ts`). 그래서 시도마다 예약이 쌓여 같은 회차 활성 결제 예약 한도(3건)에 걸리지 않는다. `CHECKOUT_ATTEMPT_ENDED`를 받으면 새 ID로 한 번만 다시 주문한다. 2026-10-04 결정(재시도해도 이전 시도의 예약은 반환하지 않음)과 늦은 결제 재확보·자동 환불 흐름은 바꾸지 않는다.
-- 주문 상세 이어서 결제(2026-12-05, 빠진 기능 2순위): `POST /stores/:storeId/orders/:orderId/payment-resume`은 주문자만(아니면 403, 다른 가게·없는 주문·회차가 아닌 주문은 404) 위와 같은 조건(주문 `PENDING`·예약 `HELD`·만료 전)일 때 주문 생성과 같은 응답(`orderId`·`orderNumber`·`reservationId`·`portonePaymentParams`)을 돌려준다. 그 밖은 위와 같은 409 `CHECKOUT_ATTEMPT_ENDED`·`PAYMENT_ON_HOLD`다. 읽기만 한다(`RoundOrderCreateService.resumePayment`). 소비자 주문 상세는 결제창을 열기 직전에 이 경로를 부르고, PortOne `paymentId`는 주문 ID다.
-- 직접 증거: `apps/api/src/orders/mvp-order-flow.spec.ts`(취소·예약 반환·만료 처리·만료 시각 경과 4경우 거절과 무변경, 살아 있는 예약은 기존 주문 반환), `apps/consumer/src/hooks/usePayment.test.mjs`(결제창 취소 뒤 같은 ID, 내용 변경 시 새 ID, 거절 뒤 새 ID로 1회 재주문, 모바일 복귀 뒤 같은 ID·완료 뒤 삭제).
+- 주문 상세 이어서 결제(2026-12-05, 빠진 기능 2순위): `POST /stores/:storeId/orders/:orderId/payment-resume`은 주문자만(아니면 403, 다른 가게·없는 주문·회차가 아닌 주문은 404) 위와 같은 조건(주문 `PENDING`·예약 `HELD`·만료 전)일 때 주문 생성과 같은 응답(`orderId`·`orderNumber`·`reservationId`·`portonePaymentParams`)을 돌려준다. 그 밖은 위와 같은 409 `PAYMENT_ON_HOLD`·`CHECKOUT_ATTEMPT_PAID`·`CHECKOUT_ATTEMPT_ENDED`다. 읽기만 한다(`RoundOrderCreateService.resumePayment`). 소비자 주문 상세는 결제창을 열기 직전에 이 경로를 부르고, PortOne `paymentId`는 주문 ID다.
+- 직접 증거: `apps/api/src/orders/mvp-order-flow.spec.ts`(취소·예약 반환·만료 처리·만료 시각 경과 4경우 거절과 무변경, 살아 있는 예약은 기존 주문 반환, 이미 결제한 시도의 `CHECKOUT_ATTEMPT_PAID`와 끝난 시도 구분), `apps/consumer/src/hooks/usePayment.test.mjs`(결제창 취소 뒤 같은 ID, 내용 변경 시 새 ID, 거절 뒤 새 ID로 1회 재주문, `CHECKOUT_ATTEMPT_PAID`에는 재주문하지 않음, 모바일 복귀 뒤 같은 ID·완료 뒤 삭제).
 
 회차 주문 뒤 배송지·연락처 변경(2026-12-05, 소비자 감사 빠진 기능 6순위):
 
@@ -554,6 +557,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-24 | 회차 주문 결제 시도 재요청과 이어서 결제에서 이미 결제한 주문을 409 `CHECKOUT_ATTEMPT_PAID`(`orderId` 포함)로 구분 — 앱이 자동으로 새 주문을 만들어 두 번 결제되는 일을 막음 |
 | 2026-12-24 | §5 배송 요청사항 90일 정리 추가(끝난 주문의 `requestNote`만, 취소·환불 진행 중과 분쟁·보존 보류 제외 — 사용자 결정 Q71) |
 | 2026-12-24 | §6 회차 포장 목록 `GET /stores/:storeId/orders/packing-list?roundId=` 추가(주문별 상품·옵션·라벨 문구·요청사항·동·호수, 취소 진행 중 표시, 전화번호 없음 — 사용자 결정 Q56) |
 | 2026-12-06 | §9 배송 사진 업로드가 multipart 본문을 받기 전에 담당 기사·주문을 확인한다(`DeliveryPhotoUploaderGuard`, #907 후속). 담당 기사가 아닌 요청·없는 주문의 사진 바이트를 메모리에 받지 않는다 |

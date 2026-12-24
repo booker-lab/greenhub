@@ -595,6 +595,31 @@ test('결제가 멈춘 이전 시도(PAYMENT_ON_HOLD)는 승인된 문장을 보
   assert.equal(noticeMessages(stateChanges).at(-1), '결제를 확인하고 있어요. 다시 결제하지 마세요.');
 });
 
+test('이미 결제한 시도라는 409(CHECKOUT_ATTEMPT_PAID)를 받으면 자동으로 다시 주문하지 않고 서버 문구를 보인다', async () => {
+  // API가 실제로 주는 코드와 문구를 읽는다.
+  const api = await readFile(
+    new URL('../../../api/src/orders/round-order-create.service.ts', import.meta.url),
+    'utf8',
+  );
+  const code = api.match(/CHECKOUT_ATTEMPT_PAID_CODE = '([^']+)'/)?.[1];
+  const message = api.match(/CHECKOUT_ATTEMPT_PAID_MESSAGE =\s*'([^']+)'/)?.[1];
+  assert.equal(code, 'CHECKOUT_ATTEMPT_PAID');
+
+  const requestBodies = [];
+  globalThis.fetch = async (_url, init) => {
+    requestBodies.push(JSON.parse(init.body));
+    return jsonResponse({ statusCode: 409, code, message, orderId: 'order-1' }, false, 409);
+  };
+  const { result, paymentCalls, stateChanges } = createRoundHook();
+
+  await result.requestPayment();
+
+  assert.equal(requestBodies.length, 1);
+  assert.equal(paymentCalls.length, 0);
+  assert.equal(stateChanges.at(-1), 'error');
+  assert.equal(noticeMessages(stateChanges).at(-1), message);
+});
+
 test('서버가 4xx로 확정 거절하면 다음 시도는 새 clientOrderRequestId를 쓴다', async () => {
   for (const status of [400, 401, 403, 404, 409, 422]) {
     const requestBodies = [];
