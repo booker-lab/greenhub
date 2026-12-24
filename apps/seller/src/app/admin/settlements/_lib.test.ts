@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { toDateStr } from './_lib';
+import type { AdminSettlement } from '@/hooks/useAdmin';
+import { groupSettlementsByStore, summarizeLoadedBlocks, toDateStr } from './_lib';
 
 // 오전/오후 표기는 ICU 버전에 따라 'AM'·'오전'으로 달라질 수 있으므로
 // 월·일과 시:분 숫자만 검증한다. 포매터가 timeZone을 고정하므로 실행 환경 시간대와 무관하다.
@@ -33,5 +34,72 @@ describe('toDateStr (정산일시 KST 표기)', () => {
     expect(toDateStr(null)).toBe('-');
     expect(toDateStr(undefined)).toBe('-');
     expect(toDateStr(12345)).toBe('-');
+  });
+});
+
+describe('groupSettlementsByStore (가게별 이체 합계)', () => {
+  const account = {
+    bankName: '국민은행',
+    accountHolder: '김그린',
+    accountNumber: '110-123-456789',
+  };
+  const row = (id: string, net: number, patch: Partial<AdminSettlement> = {}): AdminSettlement => ({
+    id,
+    storeId: 'store-a',
+    storeName: '난플렉스',
+    orderId: `order-${id}`,
+    totalAmount: net + 5_000,
+    platformFee: 5_000,
+    netAmount: net,
+    status: 'confirmed',
+    settledAt: '2026-12-20T00:00:00.000Z',
+    paidAt: null,
+    holdReason: null,
+    payoutAccount: account,
+    ...patch,
+  });
+
+  it('지급 보류 행은 건수·거래액·수수료·지급액에서 빼고 빠진 건수와 금액을 따로 센다', () => {
+    const rows = [
+      row('a', 95_000),
+      row('b', 45_000, { holdReason: 'PROVIDER_REVERSAL' }),
+      row('c', 20_000),
+    ];
+    const [group] = groupSettlementsByStore(rows);
+    expect(group).toMatchObject({
+      payableCount: 2,
+      totalAmount: 125_000,
+      platformFee: 10_000,
+      netAmount: 115_000,
+      held: { count: 1, netAmount: 45_000 },
+    });
+    // 보류 행도 목록에는 남고, 숫자 띠의 보류 금액과 같은 값이다.
+    expect(group.rows).toHaveLength(3);
+    expect(summarizeLoadedBlocks(rows).held).toEqual(group.held);
+  });
+
+  it('지급 대기가 모두 보류면 이체할 합계는 0이다', () => {
+    const [group] = groupSettlementsByStore([
+      row('a', 95_000, { holdReason: 'PROVIDER_REVERSAL' }),
+    ]);
+    expect(group).toMatchObject({
+      payableCount: 0,
+      netAmount: 0,
+      held: { count: 1, netAmount: 95_000 },
+    });
+  });
+
+  it('회차 마감 전·지급 완료·취소 행은 이체 합계에도 보류에도 넣지 않고, 보류는 가게마다 따로 센다', () => {
+    const groups = groupSettlementsByStore([
+      row('a', 10_000, { status: 'pending', holdReason: 'PROVIDER_REVERSAL' }),
+      row('b', 20_000, { status: 'paid' }),
+      row('c', 30_000, { status: 'cancelled' }),
+      row('d', 40_000),
+      row('e', 50_000, { storeId: 'store-b', holdReason: 'PROVIDER_REVERSAL' }),
+    ]);
+    expect(groups.map((g) => [g.storeId, g.payableCount, g.netAmount, g.held])).toEqual([
+      ['store-a', 1, 40_000, { count: 0, netAmount: 0 }],
+      ['store-b', 0, 0, { count: 1, netAmount: 50_000 }],
+    ]);
   });
 });
