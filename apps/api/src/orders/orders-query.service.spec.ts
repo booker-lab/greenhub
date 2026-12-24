@@ -173,7 +173,13 @@ describe('OrdersQueryService 조회 권한', () => {
       reservationId: 'reservation-1',
       clientOrderPayloadHash: 'payload-hash',
       marketingConsent: { agreed: true },
-      acquisition: { source: 'direct' },
+      acquisition: {
+        source: 'instagram',
+        campaign: 'hidden-campaign',
+        content: 'hidden-content',
+        landingUrl: 'https://greenlove.co.kr/?round=hidden-landing',
+        capturedAt: '2026-08-29T23:00:00.000Z',
+      },
       deliveryPhotoIds: ['photo-1'],
       redeliveryChargeId: 'charge-1',
     };
@@ -202,6 +208,7 @@ describe('OrdersQueryService 조회 권한', () => {
     expect(list[0].orderItems).toEqual([{ productName: '호접란', quantity: 2 }]);
     expect(list[0]).not.toHaveProperty('marketingConsent');
     expect(list[0]).not.toHaveProperty('acquisition');
+    expect(list[0]).not.toHaveProperty('acquisitionSource');
     expect(list[0]).not.toHaveProperty('redeliveryChargeId');
     expect(list[0]).not.toHaveProperty('requestNote');
     // 목록 카드용 손님 이름은 상세와 같은 buyerName, 전화는 목록에 싣지 않는다.
@@ -254,11 +261,49 @@ describe('OrdersQueryService 조회 권한', () => {
     ]) {
       expect(detail).not.toHaveProperty(field);
     }
+    // 온 곳은 값 하나만 싣고 캠페인·도착 주소·시각은 싣지 않는다.
+    expect(detail.acquisitionSource).toBe('instagram');
+    expect(JSON.stringify(detail)).not.toMatch(/hidden-|2026-08-29T23:00/);
     expect(detail.deliveryAddress).not.toHaveProperty('internalAddressToken');
     expect(detail.deliveryHold).not.toHaveProperty('internalHoldToken');
     expect(detail.orderItems[0]).not.toHaveProperty('lineAmount');
     expect(detail.orderItems[0]).not.toHaveProperty('internalItemCost');
     expect(detail.redeliveryPayment).not.toHaveProperty('chargeId');
+  });
+
+  it.each([
+    ['유입 기록이 없는 예전 주문', undefined],
+    ['유입 기록이 null인 주문', null],
+    ['정해지지 않은 값이 저장된 주문', { source: 'hidden-source' }],
+  ])('판매자 상세는 %s에 온 곳 칸을 만들지 않는다', async (_name, acquisition) => {
+    const service = new OrdersQueryService(
+      makeFirestore({
+        'stores/store-1': { ownerId: 'seller-1' },
+        'orders/old-order': { storeId: 'store-1', status: 'PREPARING', acquisition },
+      }) as never,
+    );
+
+    const detail = await service.getOrder('store-1', 'old-order', requester('seller-1', 'seller'));
+
+    expect(detail).not.toHaveProperty('acquisitionSource');
+    expect(detail).not.toHaveProperty('acquisition');
+  });
+
+  it('손님의 주문 상세에는 판매자용 온 곳 칸이 없다', async () => {
+    const service = new OrdersQueryService(
+      makeFirestore({
+        'orders/order-1': {
+          storeId: 'store-1',
+          userId: 'consumer-1',
+          status: 'DELIVERING',
+          acquisition: { source: 'kakao' },
+        },
+      }) as never,
+    );
+
+    const mine = await service.getOrderById('order-1', requester('consumer-1', 'consumer'));
+
+    expect(mine).not.toHaveProperty('acquisitionSource');
   });
 
   it('판매자 목록은 상품 줄이 저장되지 않은 예전 주문에 상품 줄을 만들지 않는다', async () => {
@@ -445,6 +490,7 @@ describe('OrdersQueryService 조회 권한', () => {
         requestNote: '문 앞',
         deliveryAddress: { address: '서울시 어딘가', addressDetail: '101호' },
         paymentId: 'payment-secret',
+        acquisition: { source: 'kakao' },
         totalAmount: 10000,
         quantity: 1,
       },
@@ -456,6 +502,8 @@ describe('OrdersQueryService 조회 권한', () => {
     expect(result).toMatchObject({ id: 'pilot-order', status, requestNote: '문 앞' });
     expect(result).not.toHaveProperty('userId');
     expect(result).not.toHaveProperty('paymentId');
+    expect(result).not.toHaveProperty('acquisition');
+    expect(result).not.toHaveProperty('acquisitionSource');
     expect(result).not.toHaveProperty('totalAmount');
     expect(result).toHaveProperty('deliveryAddress', { address: '서울시 어딘가' });
     if (phoneVisible) {
