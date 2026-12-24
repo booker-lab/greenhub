@@ -53,6 +53,8 @@ export interface ProductFormProps {
   storeId: string;
   token: string;
   initialData?: Partial<ProductFormData>;
+  /** 불러온 상품에 photoByKind가 저장돼 있었는지. 종류를 모두 지웠을 때 빈 객체를 보낼지 정한다. */
+  hasStoredPhotoByKind?: boolean;
   onSuccess: () => void;
 }
 

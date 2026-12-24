@@ -91,7 +91,7 @@ interface Selection {
 - 종류(`PRODUCT_PHOTO_KINDS`): `whole`(전체), `closeup`(꽃 가까이), `scale`(크기 비교), `packed`(포장한 모습), `placed`(집에 둔 모습). 값은 `images`에 있는 주소 하나다. `images`와 첫 번째가 대표 사진인 규칙은 그대로다.
 - 저장(`POST`/`PATCH`): 모르는 종류, `null`, `images`와 같은 주소 규칙에 맞지 않는 값은 400이다. 주소는 같은 요청의 `images`에 있어야 하고(요청에 `images`가 없으면 저장된 `images`와 비교), 한 주소를 두 종류에 쓰지 못한다(400). `PATCH`에서는 통째로 바뀌고 빈 객체는 "지정 없음"으로 저장한다. 칸을 보내지 않으면 저장값을 그대로 둔다.
 - 읽기: `images`만 고치는 옛 화면 때문에 저장값이 낡을 수 있다. 공개 응답은 `resolvePhotoByKind(images, photoByKind)`로 같은 응답의 `images`에 있는 주소만 싣고, 남는 것이 없으면 칸을 뺀다. 목록은 `images`에 대표 사진만 담으므로 대표 사진의 종류만 나온다. 판매자용 상세(`/owner`)는 저장값을 그대로 준다.
-- 배포 순서: 요청 검증이 모르는 칸을 400으로 거절하고 판매자 등록·수정 화면은 이 칸을 늘 보내므로, 서버를 판매자 앱보다 먼저 배포한다.
+- 배포 순서: 서버를 판매자 앱보다 먼저 배포한다. 요청 검증이 모르는 칸을 400으로 거절하기 때문이다. 판매자 등록·수정 화면은 종류를 골랐거나 저장된 칸을 지울 때만 이 칸을 보내므로, 순서가 어긋나도 종류를 고른 상품만 거절되고 나머지 등록·수정은 그대로 된다.
 - 직접 증거: `apps/api/src/products/products.service.firestore-write.spec.ts`, `apps/api/src/products/product-visibility.spec.ts`, `packages/shared/src/benchmark.types.test.ts`, 판매자 `photoKind.test.ts`·`productDraft.test.ts`·`productPayload.test.ts`.
 
 ## 4. Legacy 공동구매 설정
