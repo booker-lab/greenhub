@@ -162,3 +162,10 @@ describe('상품을 확인하는 동안의 할 일 카드', () => {
     expect(source).toContain('판매를 멈춘 상품이 있는지 확인하지 못했어요.');
   });
 });
+
+describe('"오늘"의 이 회차 주문 숫자', () => {
+  it('할 일 카드와 같은 간격으로 다시 받아 옛 숫자에 멈추지 않는다', () => {
+    const progress = readFileSync(new URL('./TodayRoundProgress.tsx', import.meta.url), 'utf8');
+    expect(progress).toMatch(/pollIntervalMs: SELLER_ORDERS_POLL_INTERVAL_MS/);
+  });
+});
