@@ -10,24 +10,16 @@ import type {
   SettlementListResponse,
   SettlementStatus,
   SettlementTab,
-  Summary,
 } from '../_constants';
 import { appendSettlementPage, readSettlementPage, settlementListPath } from '../_lib';
 
 export interface UseSettlementsResult {
-  selectedDate: string;
-  setSelectedDate: (v: string) => void;
-  selectedDateLabel: string;
   today: string;
 
   from: string;
   setFrom: (v: string) => void;
   to: string;
   setTo: (v: string) => void;
-
-  summary: Summary | null;
-  summaryLoading: boolean;
-  summaryError: string;
 
   settlements: Settlement[];
   listLoading: boolean;
@@ -37,7 +29,6 @@ export interface UseSettlementsResult {
   loadingMore: boolean;
   loadMoreError: string;
 
-  fetchSummary: () => Promise<void>;
   fetchSettlements: (f?: string, t?: string, status?: SettlementStatus) => Promise<void>;
   loadMoreSettlements: () => Promise<void>;
 }
@@ -48,13 +39,6 @@ export function useSettlements(activeTab: SettlementTab): UseSettlementsResult {
   const token = session?.user.accessToken;
 
   const today = todayKST();
-  const [selectedDate, setSelectedDate] = useState(today);
-  const [selectedDateLabel, setSelectedDateLabel] = useState('');
-
-  const [summary, setSummary] = useState<Summary | null>(null);
-  const [summaryLoading, setSummaryLoading] = useState(false);
-  const [summaryError, setSummaryError] = useState('');
-
   // 기간별 조회는 이번 달 1일~오늘(한국 날짜)을 미리 채워 빈 날짜 칸(yyyy-mm-dd)으로 시작하지 않는다.
   const [from, setFrom] = useState(() => `${today.slice(0, 8)}01`);
   const [to, setTo] = useState(today);
@@ -72,32 +56,6 @@ export function useSettlements(activeTab: SettlementTab): UseSettlementsResult {
   // 새 조회를 시작하면 늦게 도착한 이전 조회·더 보기 응답은 버린다.
   const listRequestRef = useRef(0);
   const loadingMoreRef = useRef(false);
-
-  useEffect(() => {
-    // 브라우저마다 요일 표기가 달라("4일 일" 등) 직접 "2026년 10월 4일 (일)" 형태로 만든다.
-    const date = new Date(`${selectedDate}T00:00:00`);
-    const weekday = date.toLocaleDateString('ko-KR', { weekday: 'short' });
-    setSelectedDateLabel(
-      `${date.getFullYear()}년 ${date.getMonth() + 1}월 ${date.getDate()}일 (${weekday})`,
-    );
-  }, [selectedDate]);
-
-  const fetchSummary = useCallback(async () => {
-    if (!storeId || !token) return;
-    setSummaryLoading(true);
-    setSummaryError('');
-    try {
-      const data = await apiJson<Summary>(
-        `/stores/${storeId}/settlements/summary?date=${selectedDate}`,
-        token,
-      );
-      setSummary(data);
-    } catch (e) {
-      setSummaryError(e instanceof ApiError ? e.message : `네트워크 오류: ${String(e)}`);
-    } finally {
-      setSummaryLoading(false);
-    }
-  }, [storeId, token, selectedDate]);
 
   const fetchSettlements = useCallback(
     async (f?: string, t?: string, status?: SettlementStatus) => {
@@ -154,29 +112,21 @@ export function useSettlements(activeTab: SettlementTab): UseSettlementsResult {
   }, [storeId, token]);
 
   useEffect(() => {
-    if (activeTab === 'daily') fetchSummary();
     if (activeTab === 'orders') fetchSettlements();
-  }, [activeTab, fetchSummary, fetchSettlements]);
+  }, [activeTab, fetchSettlements]);
 
   return {
-    selectedDate,
-    setSelectedDate,
-    selectedDateLabel,
     today,
     from,
     setFrom,
     to,
     setTo,
-    summary,
-    summaryLoading,
-    summaryError,
     settlements,
     listLoading,
     listError,
     hasMore,
     loadingMore,
     loadMoreError,
-    fetchSummary,
     fetchSettlements,
     loadMoreSettlements,
   };
