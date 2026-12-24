@@ -115,7 +115,7 @@ export default function RoundPurchasePanel({
   );
 }
 
-/** 주문부터 배송까지의 일정. 수량·구매 버튼 바로 위에 둔다. 배송 지역은 아래 고지(RoundPurchaseNotices)에 있다. */
+/** 주문부터 배송까지의 일정. 수량·구매 버튼 바로 위에 둔다. 배송 지역은 사기 전에 알아야 하므로 주문을 받는 동안 버튼 위에도 쓴다. */
 export function RoundScheduleSteps({ round, state }: { round: SaleRound; state: RoundItemState }) {
   const closed = state === 'closed';
   const notOpenYet = !closed && round.status === 'SCHEDULED';
@@ -153,7 +153,7 @@ export function RoundScheduleSteps({ round, state }: { round: SaleRound; state: 
           className="m-0 mt-2.5 text-sm pc:mt-1.5"
           style={{ color: 'var(--color-text-secondary)' }}
         >
-          결제는 이 회차 가격으로 해요.
+          경기도 이천시 직접 배송이에요. 결제는 이 회차 가격으로 해요.
         </p>
       )}
     </div>
