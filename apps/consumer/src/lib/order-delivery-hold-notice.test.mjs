@@ -260,6 +260,23 @@ test('재배송비를 내지 않았고 지금 결제할 수도 없으면 다음 
   }
 });
 
+test('주문 상세의 제목과 결제 버튼은 같은 결제 가능 조건을 쓴다', async () => {
+  const detailSource = await readFile(
+    new URL('../app/mypage/orders/[id]/_client.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(
+    detailSource,
+    /const redeliveryFeePayable = isRedeliveryFeePayable\(detail\.redeliveryPayment\);/,
+  );
+  assert.match(
+    detailSource,
+    /orderStatusTitle\(isCancelled \? 'CANCELLED' : displayStatus, \{\s*holdActive,\s*redeliveryFeePayable,?\s*\}\)/,
+  );
+  assert.match(detailSource, /\{redeliveryFeePayable && \(\s*<>[\s\S]*?'재배송비 결제'\}/);
+  assert.doesNotMatch(detailSource, /redeliveryPayment\.canPay/);
+});
+
 test('주문 취소가 진행 중이면 재배송비와 상관없이 다음 배송 줄을 숨긴다', () => {
   const payments = [
     redeliveryPayment('NOT_REQUIRED', { required: false }),

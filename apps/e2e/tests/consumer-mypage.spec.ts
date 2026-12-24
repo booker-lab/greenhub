@@ -50,10 +50,11 @@ test.describe('Consumer — 마이페이지 (비인증)', () => {
     expect(critical).toHaveLength(0)
   })
 
-  test('로그인 페이지 — BottomNav MY 탭 노출', async ({ page }) => {
+  test('로그인 페이지 — MY 메뉴 노출', async ({ page }) => {
     await page.goto(`${BASE}/mypage`)
     await page.waitForLoadState('networkidle')
-    await expect(page.getByText('MY')).toBeVisible()
+    // 넓은 화면은 위쪽 메뉴, 좁은 화면은 하단 탭의 MY다(보이는 링크는 하나뿐이다).
+    await expect(page.getByRole('link', { name: 'MY', exact: true })).toBeVisible()
   })
 })
 

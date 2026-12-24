@@ -70,12 +70,6 @@ test('첫 화면 띠는 안드로이드 앱 안에서만 보이고, 닫은 뒤�
   assert.equal(render(InAppBrowserBar, 'kakaotalk'), '');
 });
 
-test('상품 상세의 띠는 고정 머리글(52px) 아래로 내려 겹치지 않는다', () => {
-  const html = render(InAppBrowserBar, 'android-inapp', { props: { belowFixedHeader: true } });
-  assert.match(html, /position:relative;top:52px/);
-  assert.doesNotMatch(render(InAppBrowserBar, 'android-inapp'), /top:52px/);
-});
-
 test('로그인: 안드로이드 앱 안은 카카오 단추 위에 이유·크롬에서 열기·안 될 때 방법·주소 복사를 둔다', () => {
   const html = render(InAppLoginCard, 'android-inapp');
   assert.match(html, /이 앱 안에서는 카카오톡 로그인이 안 될 수 있어요\./);
@@ -107,15 +101,13 @@ test('로그인: 장바구니에 담은 것이 있을 때만 다시 담아야 �
   );
 });
 
-test('화면에 연결한다: 홈은 머리글 앞, 상품 상세는 고정 머리글 아래, 로그인은 카카오 단추 위아래', async () => {
+test('화면에 연결한다: 홈과 상품 상세는 맨 위, 로그인은 카카오 단추 위아래', async () => {
   const home = await read('../app/page.tsx');
   assert.ok(home.indexOf('<InAppBrowserBar />') > -1);
-  assert.ok(home.indexOf('<InAppBrowserBar />') < home.indexOf('<HomeHeader />'));
+  assert.ok(home.indexOf('<InAppBrowserBar />') < home.indexOf('<SiteHeader '));
 
   const detail = await read('../app/products/[id]/page.tsx');
-  assert.match(detail, /<InAppBrowserBar belowFixedHeader \/>\s*<ProductDetailClient /);
-  // 상품 상세의 고정 머리글 높이가 바뀌면 띠 위치도 함께 바꿔야 한다.
-  assert.match(await read('./ProductTopBar.tsx'), /height: 'calc\(52px \+ env\(safe-area-inset-top\)\)'/);
+  assert.match(detail, /<InAppBrowserBar \/>\s*<ProductDetailClient /);
 
   const form = await read('../app/login/_form.tsx');
   const kakao = form.indexOf("signIn('kakao'");
@@ -128,7 +120,9 @@ test('로그인 화면으로 바로 열려도 온 곳을 저장한다', async ()
   assert.match(form, /import \{ captureAcquisition \} from '@\/lib\/acquisition'/);
   assert.match(form, /useEffect\(\(\) => \{\s*captureAcquisition\(\);\s*\}, \[\]\);/);
   // 이미 로그인한 손님을 보내기 전에 저장한다.
-  assert.ok(form.indexOf('captureAcquisition();') < form.indexOf('router.replace(signedInRedirectPath'));
+  assert.ok(
+    form.indexOf('captureAcquisition();') < form.indexOf('router.replace(signedInRedirectPath'),
+  );
 });
 
 test('판정은 마운트 뒤에 한다(서버 첫 화면은 보통 브라우저)', async () => {

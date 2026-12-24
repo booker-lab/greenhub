@@ -183,6 +183,12 @@ importers:
 
   apps/consumer:
     dependencies:
+      '@fontsource/gowun-batang':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/nanum-pen-script':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@greenhub/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -1757,6 +1763,12 @@ packages:
 
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
+
+  '@fontsource/gowun-batang@5.3.1':
+    resolution: {integrity: sha512-wJoZRD8fW2rexgqnwYx2dGHxc578LCtczcjjCkPrMD2+SjiyAbUIIDr3CGhINHf8PQc03H9+8o3wf8+pcskAbQ==}
+
+  '@fontsource/nanum-pen-script@5.3.1':
+    resolution: {integrity: sha512-rEj1lFM1bwsXuwNIg7ZIsJq9vQWoNillCEbnlH3ZD0vjreNGswMngKA+bYtxJQLrf7Kx4LjyByxhy232EfOkhA==}
 
   '@google-cloud/cloud-sql-connector@1.13.0':
     resolution: {integrity: sha512-DAjtzUnKBsJrZTnfernOOCndi7RGFvwRk4drNBD60SJ64jx1T0+U6gyWVfbTHWTG8Nr6XwgBcGVK2W2unUzA1g==}
@@ -9320,6 +9332,10 @@ snapshots:
       react-dom: 19.3.1(react@19.3.1)
 
   '@floating-ui/utils@0.2.12': {}
+
+  '@fontsource/gowun-batang@5.3.1': {}
+
+  '@fontsource/nanum-pen-script@5.3.1': {}
 
   '@google-cloud/cloud-sql-connector@1.13.0':
     dependencies:

@@ -2,13 +2,14 @@
 
 import type { OrderStatus } from '@greenhub/shared';
 import { StatusDot } from '@greenhub/ui/components/status-dot';
-import { CircleAlert, CircleCheck, CircleX, Clock } from 'lucide-react';
+import { CircleAlert, CircleX, Clock } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
+import { OrchidDrawing } from '@/components/ProductPhoto';
 import { Button } from '@/components/Button';
 import OrderSuccessGuide from '@/components/benchmark/OrderSuccessGuide';
-import { useCart } from '@/hooks/useCart';
+import SiteHeader from '@/components/SiteHeader';
 import { useOrderStatus } from '@/hooks/useOrderStatus';
 import { isFeatureOn } from '@/lib/features';
 import { formatCancelReason } from '@/lib/order-cancel-reason';
@@ -20,10 +21,11 @@ import {
   orderStatusLabel,
   orderStatusTone,
 } from '@/lib/order-status';
-import { clearCheckoutDraft } from '@/lib/payment-checkout-draft';
+import { settleConfirmedOrder } from '@/lib/paid-checkout-cleanup';
 import { paymentFailureMessage } from '@/lib/payment-failure-message';
 import {
   type OrderPaymentReturn,
+  findPendingOrderPayment,
   type PaymentRedirectResult,
   parsePaymentRedirectResult,
   readBrowserPaymentContext,
@@ -224,73 +226,75 @@ function isReceivedStatus(status: OrderStatus): boolean {
   );
 }
 
-type StatusTone = 'success' | 'waiting' | 'danger';
+// 결과 화면 맨 위의 그림(ui-redesign-plan.md §3.3): 주문이 됐으면 난초 선 그림, 아니면 상태 아이콘이다.
+// 뜻은 바로 아래 제목이 전하므로 보조 기술에는 숨긴다.
+const STATUS_ICON = { waiting: Clock, danger: CircleX, alert: CircleAlert };
 
-const STATUS_TONE: Record<StatusTone, { background: string; color: string }> = {
-  success: { background: 'var(--color-primary-surface)', color: 'var(--color-primary)' },
-  // 결제 확인 중은 마감이 아니라 노랑을 쓰지 않는다(design-direction.md §3.1 "노랑은 주문 마감에만"). 연회색 원 + 검정 아이콘.
-  waiting: { background: 'var(--color-surface-muted)', color: 'var(--color-text)' },
-  danger: { background: 'var(--color-danger-surface)', color: 'var(--color-danger)' },
-};
-
-const STATUS_ICON = { success: CircleCheck, waiting: Clock, danger: CircleX, alert: CircleAlert };
-
-// 결과 화면 맨 위의 둥근 상태 아이콘(디자인 기준: 이모지 대신 색 원 + 선 아이콘)
-function StatusMark({ tone, icon }: { tone: StatusTone; icon: keyof typeof STATUS_ICON }) {
-  const Icon = STATUS_ICON[icon];
+function StatusMark({ icon }: { icon: 'success' | keyof typeof STATUS_ICON }) {
+  const Icon = icon === 'success' ? null : STATUS_ICON[icon];
   return (
     <div
       aria-hidden
-      className="mb-1"
+      className="mb-5 flex h-[100px] w-20 pc:mb-4 pc:h-20 items-center justify-center rounded-(--photo-radius)"
       style={{
-        ...STATUS_TONE[tone],
-        alignItems: 'center',
-        borderRadius: 'var(--radius-full)',
-        display: 'flex',
-        height: 72,
-        justifyContent: 'center',
-        width: 72,
+        background: 'var(--color-apricot)',
+        color: icon === 'waiting' ? 'var(--color-text)' : 'var(--color-danger)',
       }}
     >
-      <Icon size={36} strokeWidth={2.2} />
+      {Icon ? <Icon size={34} strokeWidth={1.9} /> : <OrchidDrawing className="w-14" />}
     </div>
   );
 }
 
-const resultTitleStyle = {
-  fontSize: 22,
-  fontWeight: 'var(--fw-extrabold)',
-  letterSpacing: '-0.01em',
-  textAlign: 'center',
+const TITLE_FONT = {
+  color: 'var(--color-text)',
+  fontFamily: 'var(--font-title)',
+  fontWeight: 'var(--fw-bold)',
+  letterSpacing: '-0.03em',
 } as const;
+const RESULT_TITLE = 'm-0 text-[34px] leading-[1.26] pc:text-[42px]';
+const SECONDARY = { color: 'var(--color-text-secondary)' } as const;
+// PC에서는 버튼을 글 폭만큼 늘리지 않고 왼쪽 글 아래에 나란히 둔다.
+const ACTIONS = 'flex flex-col gap-2 pc:flex-row pc:items-center';
+const PRIMARY_ACTION = 'h-14 w-full text-[17px] pc:w-[240px]';
+const HOME_ACTION = 'w-full pc:w-auto pc:px-5';
+
+/** 주문 완료 화면의 틀. PC는 공용 머리와 읽기 좋은 폭의 한 단이다. */
+function ResultFrame({ children }: { children: ReactNode }) {
+  return (
+    <div data-pc-layout="wide">
+      <div className="hidden pc:block">
+        <SiteHeader />
+      </div>
+      <div className="mx-auto max-w-[600px] px-5 pt-12 pb-10 pc:pt-4 pc:pb-20">{children}</div>
+    </div>
+  );
+}
 
 function OrderResultActions({ onOrders, onHome }: { onOrders: () => void; onHome: () => void }) {
   return (
-    <>
-      <Button size="lg" className="mt-5 w-full" onClick={onOrders}>
+    <div className={`mt-8 ${ACTIONS}`}>
+      <Button className={PRIMARY_ACTION} onClick={onOrders}>
         주문 내역 보기
       </Button>
-      <Button variant="ghost" size="md" className="w-full" onClick={onHome}>
+      <Button variant="ghost" size="md" className={HOME_ACTION} onClick={onHome}>
         홈으로
       </Button>
-    </>
+    </div>
   );
 }
 
 function ErrorState({ message, onHome }: { message: string; onHome: () => void }) {
   return (
     <>
-      <StatusMark tone="danger" icon="alert" />
-      <h1 className="m-0 leading-[1.3]" style={resultTitleStyle}>
+      <StatusMark icon="alert" />
+      <h1 className={RESULT_TITLE} style={TITLE_FONT}>
         주문 정보를 확인할 수 없어요
       </h1>
-      <p
-        className="m-0 leading-[1.55]"
-        style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)' }}
-      >
+      <p className="m-0 mt-2" style={SECONDARY}>
         {message}
       </p>
-      <Button size="lg" className="mt-4 w-full" onClick={onHome}>
+      <Button className={`mt-8 ${PRIMARY_ACTION}`} onClick={onHome}>
         홈으로
       </Button>
     </>
@@ -301,7 +305,6 @@ function OrderSuccessContent() {
   const params = useSearchParams();
   const router = useRouter();
   const { data: session } = useSession();
-  const { removeRoundItems } = useCart();
   const redirectResult = parsePaymentRedirectResult(params);
   const redirectSearch = redirectResult.kind === 'none' ? null : params.toString();
   const orderId = resolveSuccessOrderId(params.getAll('orderId'), redirectResult);
@@ -334,30 +337,28 @@ function OrderSuccessContent() {
     if (!orderId && !redirectSearch) router.replace('/');
   }, [orderId, redirectSearch, router]);
 
-  // 모바일 결제 리다이렉트 복귀: 결제 전 기록을 한 번만 꺼내 장바구니 정리(#328)·재시도 경로를 정한다.
-  // 결제 확정은 아래 주문 상태 조회(서버)로만 한다.
+  // 서버가 결제를 확인하면, 결제 전에 남긴 기록이 이 주문의 것일 때 결제한 상품을 정리한다(#328). 모바일 복귀와
+  // 결제창이 결과를 주지 않은 결제가 여기로 온다. 이미 정리했거나 다른 주문의 기록이면 아무것도 하지 않는다.
+  useEffect(() => {
+    settleConfirmedOrder(order);
+  }, [order]);
+
+  // 모바일 결제 리다이렉트 복귀: 결제 전 기록으로 재시도 경로·남은 상품 수를 정한다. 실패·취소로 끝난 결제의 기록만
+  // 여기서 지우고, 성공 복귀의 기록은 위에서 서버가 결제를 확인한 뒤 지운다.
   useEffect(() => {
     if (!redirectSearch || handledRedirect.current === redirectSearch) return;
     handledRedirect.current = redirectSearch;
-    const browser = readBrowserPaymentContext();
-    const resolved = resolveOrderPaymentReturn(
-      parsePaymentRedirectResult(new URLSearchParams(redirectSearch)),
-      takePendingOrderPayment(browser?.storage ?? null, Date.now()),
-    );
-    if (resolved.kind === 'confirm') {
-      try {
-        if (resolved.clearCheckoutCart) {
-          browser?.storage?.removeItem('checkout_cart');
-          // 결제한 체크아웃의 입력값(연락처·요청사항 등)도 함께 지운다(C-05).
-          clearCheckoutDraft(browser?.storage ?? null);
-        }
-        if (resolved.roundItemIds.length > 0) removeRoundItems(resolved.roundItemIds);
-      } catch {
-        // 저장소 접근이 막혀도 결제 결과 확인은 막지 않는다.
-      }
+    const storage = readBrowserPaymentContext()?.storage ?? null;
+    const result = parsePaymentRedirectResult(new URLSearchParams(redirectSearch));
+    const paymentId = 'paymentId' in result ? result.paymentId : null;
+    const pending = findPendingOrderPayment(storage, paymentId, Date.now());
+    // 복귀 주소에 결제 ID가 없으면 어느 결제가 실패했는지 모르므로 아무 기록도 지우지 않는다. 앞 시도의 결과를 모르는
+    // 주문을 다시 시도한 것이면, 앞 시도가 결제됐을 수 있어 남긴다.
+    if (result.kind === 'failure' && paymentId && !pending?.retried) {
+      takePendingOrderPayment(storage, paymentId);
     }
-    setPaymentReturn(resolved);
-  }, [redirectSearch, removeRoundItems]);
+    setPaymentReturn(resolveOrderPaymentReturn(result, pending));
+  }, [redirectSearch]);
 
   useEffect(() => {
     if (validOrder?.status !== 'CANCELLED') return;
@@ -392,264 +393,223 @@ function OrderSuccessContent() {
             : null);
 
   return (
-    // Mantine Container(sm 720px·px md·py 60)·Stack(align center·gap xs 10px) 계산값
-    <div className="mx-auto max-w-[720px] px-4 py-[60px]">
-      <div className="flex flex-col items-center justify-start gap-2.5">
-        {!!orderId && !errorMessage && (loading || isPending) && (
-          <>
-            <StatusMark tone="waiting" icon="waiting" />
-            <h1 className="m-0 leading-[1.3]" style={resultTitleStyle}>
-              {cancelling ? ORDER_CANCELLING_TITLE : '결제 확인 중...'}
-            </h1>
-            {/* 결제 전 주문이 취소 중이면 결제를 기다리라는 안내 대신 상태 이름을 보인다. */}
-            {cancelling && displayStatus ? (
-              <p className="m-0">
-                <StatusDot tone={orderStatusTone(displayStatus)} className="font-bold">
-                  {orderStatusLabel(displayStatus)}
-                </StatusDot>
-              </p>
-            ) : (
-              <p
-                className="m-0 text-center leading-[1.55] break-keep"
-                style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)' }}
-              >
-                {isPending && pollingExpired
-                  ? '결제 확인이 늦어지고 있어요. 잠시 후 다시 확인해 주세요.'
-                  : '잠시만 기다려 주세요. 결제가 확인되면 화면이 자동으로 바뀌어요.'}
-              </p>
-            )}
-            {isPending && pollingExpired && (
-              <Button size="lg" className="mt-4 w-full" onClick={() => void refetch()}>
-                다시 확인
-              </Button>
-            )}
-          </>
-        )}
-
-        {successOrder && displayStatus && (
-          <>
-            <StatusMark tone="success" icon="success" />
-            <h1 className="m-0 leading-[1.3]" style={resultTitleStyle}>
-              {cancelling ? ORDER_CANCELLING_TITLE : '주문이 완료됐어요'}
-            </h1>
-            {/* 상태는 초록 글자가 아니라 점 + 글자다(design-standard §5). 문단의 글자는 상태 이름 하나다(회차 E2E 계약). */}
-            <p className="m-0">
-              {/* 상태 이름은 MY·주문 상세·알림과 같은 공용 표를 써서 같은 주문을 같은 이름(결제 완료 등)으로 부른다. */}
+    <ResultFrame>
+      {!!orderId && !errorMessage && (loading || isPending) && (
+        <>
+          <StatusMark icon="waiting" />
+          <h1 className={RESULT_TITLE} style={TITLE_FONT}>
+            {cancelling ? ORDER_CANCELLING_TITLE : '결제 확인 중...'}
+          </h1>
+          {/* 결제 전 주문이 취소 중이면 결제를 기다리라는 안내 대신 상태 이름을 보인다. */}
+          {cancelling && displayStatus ? (
+            <p className="m-0 mt-3">
               <StatusDot tone={orderStatusTone(displayStatus)} className="font-bold">
                 {orderStatusLabel(displayStatus)}
               </StatusDot>
             </p>
-            {validOrder?.status === 'RECRUITING' && (
-              <p
-                className="m-0 leading-[1.55]"
-                style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)' }}
-              >
-                공동구매 목표를 달성하면 주문이 확정돼요.
-              </p>
-            )}
-            <p
-              className="m-0 mt-2.5 leading-[1.55]"
-              style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)' }}
-            >
-              {successOrder.isRoundOrder ? '회차 주문번호' : '주문번호'}: {successOrder.orderNumber}
+          ) : (
+            <p className="m-0 mt-2" style={SECONDARY}>
+              {isPending && pollingExpired
+                ? '결제 확인이 늦어지고 있어요. 잠시 후 다시 확인해 주세요.'
+                : '잠시만 기다려 주세요. 결제가 확인되면 화면이 자동으로 바뀌어요.'}
             </p>
+          )}
+          {isPending && pollingExpired && (
+            <Button className={`mt-8 ${PRIMARY_ACTION}`} onClick={() => void refetch()}>
+              다시 확인
+            </Button>
+          )}
+        </>
+      )}
 
-            {successOrder.isRoundOrder && (
-              <>
-                {/* 도착일이 주문 상품보다 먼저 읽히게 주문번호 바로 아래에 둔다(2026-11-20 사용자 결정 Q2-A).
+      {successOrder && displayStatus && (
+        <>
+          <StatusMark icon="success" />
+          <h1 className={RESULT_TITLE} style={TITLE_FONT}>
+            {cancelling ? ORDER_CANCELLING_TITLE : '주문이 완료됐어요'}
+          </h1>
+          {/* 상태는 초록 글자가 아니라 점 + 글자다(design-standard §5). 문단의 글자는 상태 이름 하나다(회차 E2E 계약). */}
+          <p className="m-0 mt-3">
+            {/* 상태 이름은 MY·주문 상세·알림과 같은 공용 표를 써서 같은 주문을 같은 이름(결제 완료 등)으로 부른다. */}
+            <StatusDot tone={orderStatusTone(displayStatus)} className="font-bold">
+              {orderStatusLabel(displayStatus)}
+            </StatusDot>
+          </p>
+          {!cancelling && validOrder?.status === 'RECRUITING' && (
+            <p className="m-0 mt-2" style={SECONDARY}>
+              공동구매 목표를 달성하면 주문이 확정돼요.
+            </p>
+          )}
+          <p className="m-0 mt-1 text-sm tabular-nums" style={SECONDARY}>
+            {successOrder.isRoundOrder ? '회차 주문번호' : '주문번호'}: {successOrder.orderNumber}
+          </p>
+
+          {successOrder.isRoundOrder && (
+            <>
+              {/* 도착일이 주문 상품보다 먼저 읽히게 주문번호 바로 아래에 둔다(2026-11-20 사용자 결정 Q2-A).
                     굵은 첫 줄은 MY 주문 카드와 같은 도착일 표기이고, 날짜를 읽지 못하면 "배송 안내"다. */}
-                {!cancelling && !isFeatureOn('order-success-guide') && (
-                  <div
-                    className="mt-5 w-full p-4"
-                    style={{
-                      background: 'var(--color-primary-surface)',
-                      borderRadius: 'var(--radius)',
-                    }}
-                  >
-                    {arrivalHeadline ? (
-                      <p
-                        className="m-0 mb-1 leading-[1.4]"
-                        style={{
-                          fontSize: 'var(--font-size-lg)',
-                          fontVariantNumeric: 'tabular-nums',
-                          fontWeight: 'var(--fw-extrabold)',
-                        }}
-                      >
-                        {arrivalHeadline}
-                      </p>
-                    ) : (
-                      <p className="m-0 mb-1 text-sm" style={{ fontWeight: 'var(--fw-extrabold)' }}>
-                        배송 안내
-                      </p>
-                    )}
-                    <p className="m-0 text-sm">
-                      {/* 날짜는 주문의 배송 예정일에서 읽는다(읽지 못하면 고정 문구). */}
-                      {formatOrderDeliveryNotice(order?.requestedDeliveryDate)}
-                    </p>
-                  </div>
-                )}
-                <div
-                  className={`${isFeatureOn('order-success-guide') ? 'mt-5' : 'mt-3'} w-full p-4`}
-                  style={{
-                    background: 'var(--color-surface-muted)',
-                    borderRadius: 'var(--radius)',
-                  }}
-                >
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-4">
-                    <p className="m-0 text-base" style={{ fontWeight: 'var(--fw-extrabold)' }}>
-                      주문 상품
-                    </p>
-                    <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                      총 {successOrder.items.length}개 상품 · {successOrder.totalQuantity}개
-                    </p>
-                  </div>
-                  <div className="flex flex-col gap-2.5">
-                    {successOrder.items.map((item) => (
-                      <div
-                        key={item.id}
-                        className="flex flex-wrap items-start justify-between gap-4"
-                      >
-                        <p className="m-0 text-sm">
-                          {item.productName} × {item.quantity}
-                        </p>
-                        <p className="m-0 text-sm">{item.subtotalAmount.toLocaleString()}원</p>
-                      </div>
-                    ))}
-                    <div
-                      className="mt-2.5 flex flex-wrap items-baseline justify-between gap-4 pt-2.5"
-                      style={{ borderTop: '1px solid var(--color-border)' }}
+              {!cancelling && !isFeatureOn('order-success-guide') && (
+                <div className="mt-7">
+                  {arrivalHeadline ? (
+                    <p
+                      className="m-0 mb-1 text-[21px] leading-[1.4] tabular-nums"
+                      style={TITLE_FONT}
                     >
-                      <p className="m-0 text-sm" style={{ fontWeight: 'var(--fw-bold)' }}>
-                        결제 금액
+                      {arrivalHeadline}
+                    </p>
+                  ) : (
+                    <p className="m-0 mb-1 text-[21px] leading-[1.4]" style={TITLE_FONT}>
+                      배송 안내
+                    </p>
+                  )}
+                  <p className="m-0" style={SECONDARY}>
+                    {/* 날짜는 주문의 배송 예정일에서 읽는다(읽지 못하면 고정 문구). */}
+                    {formatOrderDeliveryNotice(order?.requestedDeliveryDate)}
+                  </p>
+                </div>
+              )}
+              <div className="mt-7 border-0 border-t border-solid border-border pt-5">
+                <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4">
+                  <h2 className="m-0 text-[21px] leading-[1.4]" style={TITLE_FONT}>
+                    주문 상품
+                  </h2>
+                  <p className="m-0 text-sm" style={SECONDARY}>
+                    총 {successOrder.items.length}개 상품 · {successOrder.totalQuantity}개
+                  </p>
+                </div>
+                <div className="flex flex-col gap-2 tabular-nums">
+                  {successOrder.items.map((item) => (
+                    <div key={item.id} className="flex items-baseline justify-between gap-4">
+                      <p className="m-0 min-w-0 [overflow-wrap:anywhere]">
+                        {item.productName} × {item.quantity}
                       </p>
                       <p
-                        className="m-0 leading-[1.55]"
-                        style={{
-                          fontSize: 22,
-                          fontVariantNumeric: 'tabular-nums',
-                          fontWeight: 'var(--fw-extrabold)',
-                        }}
+                        className="m-0 shrink-0 whitespace-nowrap"
+                        style={{ fontWeight: 'var(--fw-bold)' }}
                       >
-                        {successOrder.totalAmount.toLocaleString()}원
+                        {item.subtotalAmount.toLocaleString()}원
                       </p>
                     </div>
+                  ))}
+                  <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-4 border-0 border-t border-b border-solid border-border py-4">
+                    <p className="m-0 text-[18px]" style={TITLE_FONT}>
+                      결제 금액
+                    </p>
+                    <p
+                      className="m-0 text-[24px] leading-[1.4]"
+                      style={{ fontWeight: 'var(--fw-bold)' }}
+                    >
+                      {successOrder.totalAmount.toLocaleString()}원
+                    </p>
                   </div>
                 </div>
+              </div>
 
-                {!cancelling && isFeatureOn('order-success-guide') && (
-                  <OrderSuccessGuide requestedDeliveryDate={order?.requestedDeliveryDate ?? null} />
-                )}
-              </>
-            )}
+              {!cancelling && isFeatureOn('order-success-guide') && (
+                <OrderSuccessGuide requestedDeliveryDate={order?.requestedDeliveryDate ?? null} />
+              )}
+            </>
+          )}
 
-            <OrderResultActions
-              onOrders={() => router.push('/mypage')}
-              onHome={() => router.push('/')}
-            />
-          </>
-        )}
+          <OrderResultActions
+            onOrders={() => router.push('/mypage')}
+            onHome={() => router.push('/')}
+          />
+        </>
+      )}
 
-        {isReceived && displayStatus && !errorMessage && (
-          <>
-            <StatusMark tone="success" icon="success" />
-            <h1 className="m-0 leading-[1.3]" style={resultTitleStyle}>
-              {cancelling ? ORDER_CANCELLING_TITLE : '주문이 접수됐어요'}
-            </h1>
-            <p
-              className="m-0 text-base"
-              style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-primary-dark)' }}
-            >
-              현재 상태: {orderStatusLabel(displayStatus)}
-            </p>
-            <p
-              className="m-0 text-center leading-[1.55]"
-              style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)' }}
-            >
+      {isReceived && displayStatus && !errorMessage && (
+        <>
+          <StatusMark icon="success" />
+          <h1 className={RESULT_TITLE} style={TITLE_FONT}>
+            {cancelling ? ORDER_CANCELLING_TITLE : '주문이 접수됐어요'}
+          </h1>
+          <p className="m-0 mt-3" style={{ fontWeight: 'var(--fw-bold)' }}>
+            현재 상태: {orderStatusLabel(displayStatus)}
+          </p>
+          {!cancelling && (
+            <p className="m-0 mt-2" style={SECONDARY}>
               결제가 완료된 주문이에요. 진행 상황은 주문 내역에서 확인해 주세요.
             </p>
-            <OrderResultActions
-              onOrders={() => router.push('/mypage')}
-              onHome={() => router.push('/')}
-            />
-          </>
-        )}
+          )}
+          <OrderResultActions
+            onOrders={() => router.push('/mypage')}
+            onHome={() => router.push('/')}
+          />
+        </>
+      )}
 
-        {isCancelled && validOrder && !errorMessage && (
-          <>
-            <StatusMark tone="danger" icon="danger" />
-            <h1 className="m-0 leading-[1.3]" style={resultTitleStyle}>
-              결제가 취소됐어요
-            </h1>
-            <p
-              className="m-0 text-center leading-[1.55]"
-              style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)' }}
-            >
-              {formatCancelReason(validOrder.cancelReason) ?? '결제를 처리하지 못했어요.'}
+      {isCancelled && validOrder && !errorMessage && (
+        <>
+          <StatusMark icon="danger" />
+          <h1 className={RESULT_TITLE} style={TITLE_FONT}>
+            결제가 취소됐어요
+          </h1>
+          <p className="m-0 mt-2" style={SECONDARY}>
+            {formatCancelReason(validOrder.cancelReason) ?? '결제를 처리하지 못했어요.'}
+          </p>
+          {!isFeatureOn('payment-fail-stay') && (
+            <p className="m-0 mt-2" style={SECONDARY}>
+              잠시 후 홈 화면으로 이동해요.
             </p>
-            {!isFeatureOn('payment-fail-stay') && (
-              <p
-                className="m-0 leading-[1.55]"
-                style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)' }}
+          )}
+          {/* 결제 실패 화면 유지(payment-fail-stay): 홈으로 보내는 대신 장바구니에서 다시 결제할 길을 준다. */}
+          {isFeatureOn('payment-fail-stay') && (
+            <div className={`mt-8 ${ACTIONS}`}>
+              <Button className={PRIMARY_ACTION} onClick={() => router.push('/cart')}>
+                장바구니에서 다시 결제하기
+              </Button>
+              <Button
+                variant="ghost"
+                size="md"
+                className={HOME_ACTION}
+                onClick={() => router.push('/')}
               >
-                잠시 후 홈 화면으로 이동해요.
-              </p>
-            )}
-            {/* 결제 실패 화면 유지(payment-fail-stay): 홈으로 보내는 대신 장바구니에서 다시 결제할 길을 준다. */}
-            {isFeatureOn('payment-fail-stay') && (
-              <>
-                <Button size="lg" className="mt-5 w-full" onClick={() => router.push('/cart')}>
-                  장바구니에서 다시 결제하기
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="md"
-                  className="w-full"
-                  onClick={() => router.push('/')}
-                >
-                  홈으로
-                </Button>
-              </>
-            )}
-          </>
-        )}
+                홈으로
+              </Button>
+            </div>
+          )}
+        </>
+      )}
 
-        {paymentFailure && (
-          <>
-            <StatusMark tone="danger" icon="danger" />
-            <h1 className="m-0 leading-[1.3]" style={resultTitleStyle}>
-              결제가 완료되지 않았어요
-            </h1>
-            <p
-              className="m-0 text-center leading-[1.55]"
-              style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)' }}
-            >
-              {/* 복귀 쿼리의 code·message는 PG 원문이라 고객 문구로 바꿔 보인다. */}
-              {paymentFailureMessage(paymentFailure)}
-            </p>
+      {paymentFailure && (
+        <>
+          <StatusMark icon="danger" />
+          <h1 className={RESULT_TITLE} style={TITLE_FONT}>
+            결제가 완료되지 않았어요
+          </h1>
+          <p className="m-0 mt-2" style={SECONDARY}>
+            {/* 복귀 쿼리의 code·message는 PG 원문이라 고객 문구로 바꿔 보인다. */}
+            {paymentFailureMessage(paymentFailure)}
+          </p>
+          <div className={`${retryPath ? 'mt-8' : 'mt-2'} ${ACTIONS}`}>
             {retryPath && (
-              <Button size="lg" className="mt-5 w-full" onClick={() => router.replace(retryPath)}>
+              <Button className={PRIMARY_ACTION} onClick={() => router.replace(retryPath)}>
                 다시 결제하기
               </Button>
             )}
-            <Button variant="ghost" size="md" className="w-full" onClick={() => router.push('/')}>
+            <Button
+              variant="ghost"
+              size="md"
+              // 다시 결제하기가 없으면 버튼 글자를 위 안내 글의 왼쪽 선에 맞춘다.
+              className={`${HOME_ACTION} ${retryPath ? '' : 'pc:-ml-5'}`}
+              onClick={() => router.push('/')}
+            >
               홈으로
             </Button>
-          </>
-        )}
+          </div>
+        </>
+      )}
 
-        {unpaidItemCount > 0 && !errorMessage && (
-          <p
-            className="m-0 mt-4 text-center leading-[1.55]"
-            style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)' }}
-          >
-            장바구니의 다른 상품 {unpaidItemCount}개는 아직 결제되지 않았어요. 장바구니에서 이어서
-            결제해 주세요.
-          </p>
-        )}
+      {unpaidItemCount > 0 && !errorMessage && (
+        <p className="m-0 mt-5" style={SECONDARY}>
+          장바구니의 다른 상품 {unpaidItemCount}개는 아직 결제되지 않았어요. 장바구니에서 이어서
+          결제해 주세요.
+        </p>
+      )}
 
-        {errorMessage && <ErrorState message={errorMessage} onHome={() => router.push('/')} />}
-      </div>
-    </div>
+      {errorMessage && <ErrorState message={errorMessage} onHome={() => router.push('/')} />}
+    </ResultFrame>
   );
 }
 
@@ -657,9 +617,9 @@ export default function OrderSuccessPage() {
   return (
     <Suspense
       fallback={
-        <div className="mx-auto max-w-[720px] px-4 py-[60px]">
-          <p className="m-0 text-center text-base">로딩 중...</p>
-        </div>
+        <ResultFrame>
+          <p className="m-0">로딩 중...</p>
+        </ResultFrame>
       }
     >
       <OrderSuccessContent />

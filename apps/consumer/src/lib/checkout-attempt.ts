@@ -8,12 +8,18 @@
  *
  * API는 기존 주문이 결제 대기이고 예약이 살아 있을 때만 그 주문을 돌려주고, 아니면
  * `CHECKOUT_ATTEMPT_ENDED`(409)로 거절한다(`apps/api/src/orders/round-order-create.service.ts`).
- * 그 거절을 받으면 저장한 ID를 버리고 새 ID로 한 번 다시 주문한다.
+ * 그 거절을 받으면 저장한 ID를 버리고 새 ID로 한 번 다시 주문한다. 앞 주문이 이미 결제됐으면
+ * `CHECKOUT_ATTEMPT_PAID`(409)로 거절하고, 이때는 새로 주문하지 않고 이미 결제했다고 알린다.
  */
 
 export const CHECKOUT_ATTEMPT_STORAGE_KEY = 'greenhub:checkout-attempt:v1';
 // API `CHECKOUT_ATTEMPT_ENDED_CODE`와 같은 문자열이다.
 export const CHECKOUT_ATTEMPT_ENDED_CODE = 'CHECKOUT_ATTEMPT_ENDED';
+// API `CHECKOUT_ATTEMPT_PAID_CODE`와 같은 문자열이다. 이미 결제한 줄 모르고 다시 누른 것이라 새로 주문하지 않는다.
+export const CHECKOUT_ATTEMPT_PAID_CODE = 'CHECKOUT_ATTEMPT_PAID';
+// API가 이 거절에 싣는 문구와 같다. 주문 상세의 이어서 결제가 쓴다(결제 화면의 안내는 lib/same-item-order).
+export const CHECKOUT_ALREADY_PAID_MESSAGE =
+  '이미 결제를 마친 주문이에요. 주문 내역에서 확인해 주세요.';
 // 예약은 15분 뒤 만료된다. 그보다 오래된 기록은 API가 어차피 거절하므로 읽지 않는다.
 export const CHECKOUT_ATTEMPT_MAX_AGE_MS = 30 * 60_000;
 
@@ -90,12 +96,19 @@ export function saveCheckoutAttempt(
   }
 }
 
-export function clearCheckoutAttempt(storage: CheckoutAttemptStorage | null): void {
-  if (!storage) return;
+/** 이 결제가 남긴 기록일 때만 지운다. 떠난 뒤 새로 시작한 다른 결제의 기록은 남긴다. */
+export function clearOwnCheckoutAttempt(
+  storage: CheckoutAttemptStorage | null,
+  id: string | null,
+): void {
+  if (!storage || id === null) return;
   try {
-    storage.removeItem(CHECKOUT_ATTEMPT_STORAGE_KEY);
+    const raw = storage.getItem(CHECKOUT_ATTEMPT_STORAGE_KEY);
+    if (!raw) return;
+    const stored = JSON.parse(raw) as Partial<StoredCheckoutAttempt>;
+    if (stored.id === id) storage.removeItem(CHECKOUT_ATTEMPT_STORAGE_KEY);
   } catch {
-    // 지우지 못해도 다음 시도에서 API가 끝난 시도를 거절해 새 ID로 바꾼다.
+    // 읽거나 지우지 못해도 다음 시도에서 API가 끝난 시도를 거절한다.
   }
 }
 
@@ -107,4 +120,15 @@ export function isCheckoutAttemptEndedRejection(status: number, body: unknown): 
     body !== null &&
     (body as { code?: unknown }).code === CHECKOUT_ATTEMPT_ENDED_CODE
   );
+}
+
+/** 이 시도의 주문이 이미 결제됐다는 거절이면 그 주문 ID(없으면 null)를 돌려준다. 다른 응답이면 null이다. */
+export function readCheckoutAttemptPaidRejection(
+  status: number,
+  body: unknown,
+): { orderId: string | null } | null {
+  if (status !== 409 || typeof body !== 'object' || body === null) return null;
+  const { code, orderId } = body as { code?: unknown; orderId?: unknown };
+  if (code !== CHECKOUT_ATTEMPT_PAID_CODE) return null;
+  return { orderId: typeof orderId === 'string' && orderId.length > 0 ? orderId : null };
 }

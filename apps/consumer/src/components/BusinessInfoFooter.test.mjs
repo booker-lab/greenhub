@@ -175,3 +175,22 @@ test('취소·환불 안내 링크는 이용약관의 취소·환급 조로 바�
   assert.match(termsSource, /<h2 id=\{id\} style=\{id \? anchoredHeadingStyle : headingStyle\}>/);
   assert.match(termsSource, /scrollMarginTop: 'calc\(24px \+ env\(safe-area-inset-top\)\)'/);
 });
+
+test('PC에서는 왼쪽 고객센터, 오른쪽 약관·사업자 정보로 나누고 문의 버튼을 내용 폭으로 둔다', () => {
+  const source = loadComponentSource();
+  assert.match(source, /pc:grid pc:grid-cols-\[344px_minmax\(0,1fr\)\]/);
+  assert.match(source, /'flex-1 pc:w-\[168px\] pc:flex-none'/);
+  // 폭과 상관없이 읽는 순서는 같다.
+  const order = [
+    '>고객센터<',
+    '전화 문의',
+    '이메일 문의',
+    '이용약관',
+    ' id="business-info-title"',
+    '{ESCROW_NOTICE}',
+    '© Green Love',
+  ];
+  const positions = order.map((label) => source.indexOf(label));
+  assert.ok(positions.every((position) => position >= 0), `빠진 항목: ${order[positions.indexOf(-1)]}`);
+  assert.deepEqual(positions, [...positions].sort((a, b) => a - b));
+});

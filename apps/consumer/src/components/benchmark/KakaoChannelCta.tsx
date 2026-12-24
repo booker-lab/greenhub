@@ -14,13 +14,12 @@ export default function KakaoChannelCta({
   compact?: boolean;
 }) {
   return (
-    // ① 외형 유지(UI 교체 P6): Mantine Box(section, p sm 12px·md 16px)·Text(p, 줄 높이 1.55, 400, 여백 0, mt 2px) 계산값.
     <section
       aria-label="오픈 알림 받기"
       className={compact ? 'p-3' : 'p-4'}
       style={{
         alignItems: 'center',
-        // 노랑은 주문 마감에만 쓴다(design-direction.md §3.1). 상자는 연회색 면이고, 채널 추가 버튼만 카카오 노랑이다.
+        // 상자는 흰 종이 면이고(ui-redesign-plan.md §3.1), 채널 추가 버튼만 카카오 노랑이다.
         background: 'var(--color-surface-muted)',
         borderRadius: 'var(--radius)',
         display: 'flex',
@@ -56,7 +55,7 @@ export default function KakaoChannelCta({
         style={{
           alignItems: 'center',
           background: '#FEE500',
-          borderRadius: 'var(--radius-full)',
+          borderRadius: 'var(--radius)',
           color: '#191600',
           display: 'inline-flex',
           flexShrink: 0,

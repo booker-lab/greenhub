@@ -13,6 +13,9 @@ const ctaSource = await readFile(
   'utf8',
 );
 const pageSource = await readFile(new URL('../ProductDetailClient.tsx', import.meta.url), 'utf8');
+const detailSource = await readFile(new URL('./RoundProductDetail.tsx', import.meta.url), 'utf8');
+const buyBarSource = await readFile(new URL('./RoundBuyBar.tsx', import.meta.url), 'utf8');
+const sellerInfoSource = await readFile(new URL('./RoundSellerInfo.tsx', import.meta.url), 'utf8');
 const quickAddSource = await readFile(
   new URL('../../../../lib/round-quick-add.ts', import.meta.url),
   'utf8',
@@ -20,7 +23,7 @@ const quickAddSource = await readFile(
 
 test('상품 상세은 검증한 회차 구매 계약을 ProductActions에 전달하고 legacy 호출을 보존한다', () => {
   assert.match(
-    pageSource,
+    detailSource,
     /<ProductActions\s+product=\{product\}\s+roundProduct=\{roundProduct\}\s+\/>/s,
   );
   assert.match(pageSource, /<ProductActions product=\{product\} \/>/);
@@ -48,19 +51,22 @@ test('round_direct는 회차 가격과 직배송만 사용하고 legacy 선택 U
 test('round_direct는 isPurchasable이 거짓이면 두 구매 동작을 모두 비활성화한다', () => {
   assert.match(roundSource, /canBuy=\{roundProduct\.isPurchasable\}/);
   assert.match(roundSource, /canAddToCart=\{roundProduct\.isPurchasable\}/);
-  // 좁은 화면에서 잘리지 않도록 짧은 문구를 쓰고, 구매 불가일 때는 이유(품절·주문 시작 전·마감)를 보여준다.
-  assert.match(roundSource, /addToCartLabel="장바구니"/);
+  // 살 수 있으면 총 금액과 "바로 구매", 살 수 없으면 이유(품절·주문 시작 전·마감)를 주 버튼에 쓴다.
+  assert.match(roundSource, /<RoundBuyBar/);
   assert.match(
-    roundSource,
-    /buyNowLabel=\{roundProduct\.isPurchasable \? '바로 구매' : undefined\}/,
+    buyBarSource,
+    /\{canBuy \? `\$\{totalAmount\.toLocaleString\(\)\}원 바로 구매` : unavailableLabel\}/,
   );
+  assert.match(buyBarSource, />\s*장바구니\s*<\/Button>/);
   assert.match(roundSource, /const soldOut = roundProduct\.state === 'sold_out'/);
   assert.match(
     roundSource,
     /unavailableLabel=\{soldOut \? '품절' : notOpenYet \? '주문 시작 전' : '주문 마감'\}/,
   );
-  assert.match(ctaSource, /disabled=\{!canAddToCart\}/);
-  assert.match(ctaSource, /disabled=\{!canBuy\}/);
+  for (const bar of [buyBarSource, ctaSource]) {
+    assert.match(bar, /disabled=\{!canAddToCart\}/);
+    assert.match(bar, /disabled=\{!canBuy\}/);
+  }
 });
 
 test('round_direct는 검증된 회차 장바구니 계약만 저장하고 후속 결제 계약은 선행하지 않는다', () => {
@@ -82,8 +88,7 @@ test('round_direct 바로 구매는 단일 회차 스냅샷을 저장하고 회�
 
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
-  assert.match(buyNowSource, /sessionStorage\.setItem\('checkout_cart'/);
-  assert.match(buyNowSource, /JSON\.stringify\(\[checkoutItem\]\)/);
+  assert.match(buyNowSource, /startCheckout\(\[checkoutItem\]\)/);
   assert.match(buyNowSource, /roundId:\s*roundProduct\.item\.roundId/);
   assert.match(buyNowSource, /roundItemId:\s*roundProduct\.item\.id/);
   assert.match(buyNowSource, /roundPrice:\s*roundProduct\.item\.roundPrice/);
@@ -95,7 +100,7 @@ test('round_direct 바로 구매는 단일 회차 스냅샷을 저장하고 회�
 });
 
 test('legacy와 round_direct 판매자 연락처는 공개 사업자 주소와 전화번호를 사용한다', () => {
-  for (const source of [legacySource, roundSource]) {
+  for (const source of [legacySource, sellerInfoSource]) {
     assert.match(source, /PUBLIC_BUSINESS_INFO\.address/);
     assert.match(source, /PUBLIC_BUSINESS_INFO\.phone/);
     assert.doesNotMatch(source, /store\.address/);

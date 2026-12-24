@@ -4,10 +4,8 @@ import type { Product, SaleRoundItem, SalesMode, Variety } from '@greenhub/share
 import { normalizeSalesMode } from '@greenhub/shared';
 import Link from 'next/link';
 import { notFound, usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Button, ButtonLink } from '@/components/Button';
-import DetailExtras from '@/components/benchmark/DetailExtras';
-import PanelExtras from '@/components/benchmark/PanelExtras';
 import ProductTopBar from '@/components/ProductTopBar';
 import {
   loadPublicSaleRoundsState,
@@ -18,14 +16,20 @@ import {
 } from '@/hooks/useSaleRounds';
 import { captureAcquisition } from '@/lib/acquisition';
 import { getApiBaseUrl } from '@/lib/api-base-url';
-import { isFeatureOn } from '@/lib/features';
 import { classifyStoreProfileFailure, fetchPublicStoreProfile } from '@/lib/public-store-profile';
 import { resolveRoundProductAvailability } from '@/lib/round-product-state';
 import ProductActions from './_components/ProductActions';
-import ProductDetailRestructured from './_components/ProductDetailRestructured';
 import ProductImages from './_components/ProductImages';
 import ProductInfo from './_components/ProductInfo';
-import RoundPurchasePanel, { RoundPurchaseNotices } from './_components/RoundPurchasePanel';
+import RoundDetailFrame, {
+  RoundDetailLayout,
+  RoundDetailNotice,
+  RoundDetailSkeleton,
+} from './_components/RoundDetailFrame';
+import { PickCriteria, RoundDetailSections } from './_components/RoundDetailSections';
+import RoundProductDetail from './_components/RoundProductDetail';
+import RoundProductPhotos from './_components/RoundProductPhotos';
+import { resolveProductDetailSections } from './_lib/product-detail-sections';
 import type { ProductLoadHint } from './product-server';
 
 const API_URL = getApiBaseUrl();
@@ -48,12 +52,6 @@ interface RoundProduct {
   item: SaleRoundItem;
   state: 'current' | 'closed' | 'sold_out';
   isPurchasable: boolean;
-}
-
-interface ProductDetailContentProps {
-  product: Product;
-  variety: Variety | null;
-  roundProduct: RoundProduct | null;
 }
 
 interface ProductDetailClientProps {
@@ -216,68 +214,8 @@ function findCurrentRoundIdForProduct(product: Product, currentRound: PublicSale
   return resolveRoundProduct(product, currentRound.id, currentRound, []) ? currentRound.id : null;
 }
 
-// Mantine Skeleton(기본 모서리 16px, gray-3 면, 1.5초 깜빡임) 계산값. 면은 바탕(body) 위에 gray-3을 겹친다.
-// Mantine의 깜빡임(opacity 0.4↔1, 1500ms linear)은 같은 길이의 pulse(opacity 1↔0.5)로 그린다.
-function DetailSkeleton({
-  height,
-  width = '100%',
-  radius = 16,
-}: {
-  height: number;
-  width?: string;
-  radius?: number;
-}) {
-  return (
-    <div
-      className="relative overflow-hidden [transform:translateZ(0)]"
-      style={{ height, width, borderRadius: radius }}
-    >
-      <span className="absolute inset-0 z-10 bg-background" />
-      <span className="absolute inset-0 z-[11] animate-[pulse_1500ms_linear_infinite] bg-ui-gray-3" />
-    </div>
-  );
-}
-
-function DetailStateFrame({
-  label,
-  message,
-  alert = false,
-}: {
-  label: string;
-  message?: string;
-  alert?: boolean;
-}) {
-  return (
-    <div className="mx-auto max-w-[720px] p-0">
-      <ProductTopBar />
-      {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: Mantine Stack과 같은 마크업(role 없는 불러오는 중 상태에도 aria-label)을 유지한다(① 외형 유지) */}
-      <div
-        className="flex flex-col gap-4 px-4"
-        style={{ paddingTop: 'calc(76px + env(safe-area-inset-top))' }}
-        role={alert ? 'alert' : undefined}
-        aria-label={label}
-      >
-        {message ? (
-          <p
-            className="m-0 py-12 text-center text-sm"
-            style={{ color: 'var(--color-text-secondary)' }}
-          >
-            {message}
-          </p>
-        ) : (
-          <>
-            <DetailSkeleton height={360} radius={0} />
-            <DetailSkeleton height={32} width="70%" />
-            <DetailSkeleton height={24} width="40%" />
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// 회차에 없는 상품(카카오 채널·대표 판매상품 링크 등으로 들어옴)은 막다른 안내 대신 사진·이름·설명을
-// 보여 주고, 원래 가격·구매 버튼 자리에 이번 주 상품으로 가는 안내를 둔다(회차 가격과 헷갈리지 않게).
+// 회차에 없는 상품(카카오 채널·대표 판매상품 링크 등으로 들어옴)은 막다른 안내 대신 사진·이름·품종 설명을
+// 보여 주고, 가격·구매 버튼 자리에 이번 주 상품으로 가는 안내를 둔다(회차 가격과 헷갈리지 않게).
 function RoundUnavailableProductDetail({
   product,
   variety,
@@ -289,95 +227,62 @@ function RoundUnavailableProductDetail({
   label: string;
   message: string;
 }) {
+  const sections = resolveProductDetailSections({ product, variety, roundItem: null });
   return (
-    <div className="mx-auto max-w-[720px] p-0">
-      <ProductTopBar />
-      <div
-        data-sales-mode="round_direct"
-        data-round-state="unavailable"
-        style={{ paddingTop: 'calc(52px + env(safe-area-inset-top))' }}
-      >
-        <ProductImages images={product.images ?? []} name={product.name} />
-        <div className="flex flex-col gap-3 px-4 pt-5">
-          <h1
-            style={{
-              color: 'var(--color-text)',
-              fontSize: 22,
-              fontWeight: 'var(--fw-extrabold)',
-              lineHeight: 1.3,
-              margin: 0,
-            }}
-          >
-            {product.name}
-          </h1>
-          <div
-            className="p-4"
-            role="status"
-            aria-label={label}
-            // 노랑은 주문 마감에만 쓴다(design-direction.md §3.1). 회차 밖 상품 안내는 연회색 면 + 검정 글자.
-            style={{ background: 'var(--color-surface-muted)', borderRadius: 'var(--radius)' }}
-          >
-            <p
-              className="m-0 leading-[1.55]"
+    <RoundDetailFrame data-sales-mode="round_direct" data-round-state="unavailable">
+      <RoundDetailLayout
+        photos={<RoundProductPhotos images={product.images ?? []} name={product.name} />}
+        summary={
+          <>
+            <h1
+              className="m-0 mt-6 text-[34px] leading-[1.26] pc:mt-0 pc:text-[40px]"
               style={{
                 color: 'var(--color-text)',
-                fontSize: 'var(--font-size-md)',
-                fontWeight: 'var(--fw-extrabold)',
+                fontFamily: 'var(--font-title)',
+                fontWeight: 'var(--fw-bold)',
+                letterSpacing: '-0.03em',
               }}
             >
-              {message}
-            </p>
-            <p className="m-0 mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-              회차마다 경매에서 고른 상품이 바뀌어요. 이번 주 판매 상품을 확인해 주세요.
-            </p>
-            {/* 링크 의미(a)를 유지한다: Mantine Button component={Link} fullWidth mt="md" size="md" */}
-            <ButtonLink render={<Link href="/" />} size="md" className="mt-4 w-full">
-              이번 주 상품 보기
-            </ButtonLink>
-          </div>
-        </div>
-        <ProductInfo product={product} variety={variety} showSummary={false} />
-      </div>
-    </div>
+              {product.name}
+            </h1>
+            <div className="mt-4 rounded-lg bg-card p-4" role="status" aria-label={label}>
+              <p
+                className="m-0"
+                style={{ color: 'var(--color-text)', fontWeight: 'var(--fw-bold)' }}
+              >
+                {message}
+              </p>
+              <p className="m-0 mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                회차마다 경매에서 고른 상품이 바뀌어요. 이번 주 판매 상품을 확인해 주세요.
+              </p>
+              <ButtonLink render={<Link href="/" />} size="lg" className="mt-4 w-full">
+                이번 주 상품 보기
+              </ButtonLink>
+            </div>
+          </>
+        }
+        criteria={
+          sections.pickCriteria.length > 0 && <PickCriteria criteria={sections.pickCriteria} />
+        }
+      >
+        <RoundDetailSections sections={sections} />
+      </RoundDetailLayout>
+    </RoundDetailFrame>
   );
 }
 
-export function ProductDetailContent({ product, variety, roundProduct }: ProductDetailContentProps) {
-  if (roundProduct && isFeatureOn('product-detail-restructure')) {
-    return (
-      <ProductDetailRestructured product={product} variety={variety} roundProduct={roundProduct} />
-    );
-  }
-
+// 회차 판매가 아닌 매장(legacy)의 상품 상세. 새 손님 화면으로 바꾸지 않고 예전 배치를 그대로 둔다.
+function LegacyProductDetail({ product, variety }: { product: Product; variety: Variety | null }) {
   return (
     <div className="mx-auto max-w-[720px] p-0">
       <ProductTopBar />
       <div
-        data-sales-mode={roundProduct ? 'round_direct' : 'legacy'}
-        data-round-state={roundProduct?.state}
+        data-sales-mode="legacy"
         style={{ paddingTop: 'calc(52px + env(safe-area-inset-top))' }}
       >
         <ProductImages images={product.images ?? []} name={product.name} />
-        {/* 회차 상품은 이름·회차 가격을 패널에서 보여주므로 상품 정보의 이름·원래 가격은 숨긴다 */}
-        {roundProduct && (
-          <RoundPurchasePanel
-            round={roundProduct.round}
-            item={roundProduct.item}
-            state={roundProduct.state}
-            isPurchasable={roundProduct.isPurchasable}
-          />
-        )}
-        {roundProduct && <PanelExtras product={product} item={roundProduct.item} />}
-        <ProductInfo product={product} variety={variety} showSummary={!roundProduct} />
-        {roundProduct && <DetailExtras product={product} round={roundProduct.round} />}
-        {roundProduct && (
-          <RoundPurchaseNotices deliveryEndAt={roundProduct.round.schedule.deliveryEndAt} />
-        )}
-        {roundProduct ? (
-          <ProductActions product={product} roundProduct={roundProduct} />
-        ) : (
-          <ProductActions product={product} />
-        )}
+        <ProductInfo product={product} variety={variety} />
+        <ProductActions product={product} />
       </div>
     </div>
   );
@@ -421,30 +326,17 @@ function RoundDirectProductDetail({
   }, [linkedRoundId, pathname, router]);
 
   if (saleRounds.status === 'loading' || unlistedRound.status === 'loading') {
-    return <DetailStateFrame label="판매 회차 불러오는 중" />;
+    return <RoundDetailSkeleton label="판매 회차 불러오는 중" />;
   }
   if (saleRounds.status === 'error') {
     return (
-      <div className="mx-auto max-w-[720px] p-0">
-        <ProductTopBar />
-        <div
-          className="flex flex-col items-center gap-3 px-4"
-          style={{ paddingTop: 'calc(76px + env(safe-area-inset-top))' }}
-          role="alert"
-          aria-label="판매 회차 조회 실패"
-        >
-          {/* error는 useSaleRounds가 만든 고객 문구다(연결 안내 또는 "판매 회차를 불러오지 못했어요"). */}
-          <p
-            className="m-0 text-center py-3 text-sm"
-            style={{ color: 'var(--color-text-secondary)' }}
-          >
-            {saleRounds.error ?? saleRoundsErrorMessage(null)}
-          </p>
-          <Button variant="light" size="xs" onClick={saleRounds.refetch}>
-            다시 시도
-          </Button>
-        </div>
-      </div>
+      <RoundDetailNotice label="판매 회차 조회 실패">
+        {/* error는 useSaleRounds가 만든 고객 문구다(연결 안내 또는 "판매 회차를 불러오지 못했어요"). */}
+        <p className="m-0">{saleRounds.error ?? saleRoundsErrorMessage(null)}</p>
+        <Button variant="light" onClick={saleRounds.refetch}>
+          다시 시도
+        </Button>
+      </RoundDetailNotice>
     );
   }
 
@@ -469,28 +361,13 @@ function RoundDirectProductDetail({
   if (!roundProduct) {
     if (saleRounds.isStale) {
       return (
-        <div className="mx-auto max-w-[720px] p-0">
-          <ProductTopBar />
-          <div
-            className="flex flex-col items-center gap-3 px-4"
-            style={{ paddingTop: 'calc(76px + env(safe-area-inset-top))' }}
-            role="alert"
-            aria-label="판매 회차 확인 실패"
-          >
-            <p className="m-0 text-center text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-              {saleRounds.error ?? saleRoundsErrorMessage(null)}
-            </p>
-            <Button variant="light" size="xs" onClick={saleRounds.refetch}>
-              다시 시도
-            </Button>
-            <p
-              className="m-0 text-center py-3 text-sm"
-              style={{ color: 'var(--color-text-secondary)' }}
-            >
-              이 상품을 파는 회차를 찾지 못했어요.
-            </p>
-          </div>
-        </div>
+        <RoundDetailNotice label="판매 회차 확인 실패">
+          <p className="m-0">{saleRounds.error ?? saleRoundsErrorMessage(null)}</p>
+          <p className="m-0">이 상품을 파는 회차를 찾지 못했어요.</p>
+          <Button variant="light" onClick={saleRounds.refetch}>
+            다시 시도
+          </Button>
+        </RoundDetailNotice>
       );
     }
     return (
@@ -503,62 +380,41 @@ function RoundDirectProductDetail({
     );
   }
 
+  let notice: ReactNode = null;
   if (saleRounds.isStale) {
-    return (
-      <>
-        <div
-          className="mx-auto max-w-[720px] px-4"
-          style={{ paddingTop: 'calc(52px + env(safe-area-inset-top))' }}
-        >
-          <div
-            className="mt-3 p-3"
-            role="alert"
-            // 홈의 지난 정보 안내와 같은 연회색 면 + 검정 굵은 첫 줄이다(초록은 행동에만, 2026-12-02).
-            style={{
-              background: 'var(--color-surface-muted)',
-              borderRadius: 'var(--radius)',
-            }}
-          >
-            <p
-              className="m-0 text-sm"
-              style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-text)' }}
-            >
-              {saleRounds.error ?? saleRoundsErrorMessage(null)}
-            </p>
-            <p className="m-0 mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-              지금은 이전에 불러온 회차 정보를 보여 드려요.
-            </p>
-            <Button variant="light" size="xs" className="mt-2.5" onClick={saleRounds.refetch}>
-              다시 시도
-            </Button>
-          </div>
-        </div>
-        <ProductDetailContent product={product} variety={variety} roundProduct={roundProduct} />
-      </>
+    notice = (
+      <div className="mt-5 rounded-lg bg-card p-4 pc:mt-0 pc:mb-5" role="alert">
+        <p className="m-0" style={{ color: 'var(--color-text)', fontWeight: 'var(--fw-bold)' }}>
+          {saleRounds.error ?? saleRoundsErrorMessage(null)}
+        </p>
+        <p className="m-0 mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+          지금은 이전에 불러온 회차 정보를 보여 드려요.
+        </p>
+        <Button variant="light" size="sm" className="mt-2.5" onClick={saleRounds.refetch}>
+          다시 시도
+        </Button>
+      </div>
+    );
+  } else if (saleRounds.isRefreshing) {
+    notice = (
+      <p
+        className="m-0 mt-5 text-sm pc:mt-0 pc:mb-5"
+        style={{ color: 'var(--color-text-secondary)' }}
+        aria-live="polite"
+      >
+        최신 회차 정보를 확인하는 중...
+      </p>
     );
   }
 
-  if (saleRounds.isRefreshing) {
-    return (
-      <>
-        <div
-          className="mx-auto max-w-[720px] px-4"
-          style={{ paddingTop: 'calc(52px + env(safe-area-inset-top))' }}
-        >
-          <p
-            className="m-0 text-center text-sm"
-            style={{ color: 'var(--color-text-secondary)' }}
-            aria-live="polite"
-          >
-            최신 회차 정보를 확인하는 중...
-          </p>
-        </div>
-        <ProductDetailContent product={product} variety={variety} roundProduct={roundProduct} />
-      </>
-    );
-  }
-
-  return <ProductDetailContent product={product} variety={variety} roundProduct={roundProduct} />;
+  return (
+    <RoundProductDetail
+      product={product}
+      variety={variety}
+      roundProduct={roundProduct}
+      notice={notice}
+    />
+  );
 }
 
 export default function ProductDetailClient({ id, hint }: ProductDetailClientProps) {
@@ -582,25 +438,21 @@ export default function ProductDetailClient({ id, hint }: ProductDetailClientPro
   if (detail.status === 'not_found') notFound();
   if (detail.status === 'error') {
     return (
-      <DetailStateFrame
-        label="상품 조회 실패"
-        message="상품 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
-        alert
-      />
+      <RoundDetailNotice label="상품 조회 실패">
+        <p className="m-0">상품 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</p>
+      </RoundDetailNotice>
     );
   }
   if (detail.status !== 'ready' || detail.product.id !== id) {
-    return <DetailStateFrame label="상품 정보 불러오는 중" />;
+    return <RoundDetailSkeleton label="상품 정보 불러오는 중" />;
   }
 
   const { product, variety } = detail;
   if (!product.storeId) {
     return (
-      <DetailStateFrame
-        label="판매 정보 조회 실패"
-        message="판매 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
-        alert
-      />
+      <RoundDetailNotice label="판매 정보 조회 실패">
+        <p className="m-0">판매 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</p>
+      </RoundDetailNotice>
     );
   }
   if (storeMode.status !== 'ready' || storeMode.storeId !== product.storeId) {
@@ -608,18 +460,16 @@ export default function ProductDetailClient({ id, hint }: ProductDetailClientPro
     if (storeMode.status === 'unavailable' && storeMode.storeId === product.storeId) notFound();
     if (storeMode.status === 'error') {
       return (
-        <DetailStateFrame
-          label="판매 정보 조회 실패"
-          message="판매 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
-          alert
-        />
+        <RoundDetailNotice label="판매 정보 조회 실패">
+          <p className="m-0">판매 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</p>
+        </RoundDetailNotice>
       );
     }
-    return <DetailStateFrame label="판매 정보 불러오는 중" />;
+    return <RoundDetailSkeleton label="판매 정보 불러오는 중" />;
   }
 
   if (storeMode.salesMode !== 'round_direct') {
-    return <ProductDetailContent product={product} variety={variety} roundProduct={null} />;
+    return <LegacyProductDetail product={product} variety={variety} />;
   }
 
   return <RoundDirectProductDetail key={storeMode.storeId} product={product} variety={variety} />;

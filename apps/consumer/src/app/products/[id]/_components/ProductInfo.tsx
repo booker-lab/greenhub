@@ -7,11 +7,10 @@ import { isFeatureOn } from '@/lib/features';
 interface Props {
   product: Product;
   variety: Variety | null;
-  /** 분류·이름·원래 가격 묶음. 회차 상품은 회차 패널이 대신 보여주므로 false로 숨긴다. */
-  showSummary?: boolean;
 }
 
-export default function ProductInfo({ product, variety, showSummary = true }: Props) {
+// legacy 상품 상세의 상품 정보. 회차 상품은 RoundProductDetail이 그린다.
+export default function ProductInfo({ product, variety }: Props) {
   const isGroup = product.saleType === 'group';
   const headline = product.content?.headline ?? null;
   const description = product.content?.description ?? product.description ?? null;
@@ -20,7 +19,6 @@ export default function ProductInfo({ product, variety, showSummary = true }: Pr
   // "이 꽃의 모습" 표(design-direction.md §4.3): 값이 있는 줄만 남는다.
   const lookRows = flowerLookRows(product);
 
-  // Mantine Stack(gap 0·px md·pt lg)·Text(16/1.55)·Title order 2(26px·줄 높이 1.35)·Badge sm·Divider(gray-3) 계산값
   return (
     <div className="flex flex-col gap-0 px-4 pt-5">
       {headline && (
@@ -29,7 +27,7 @@ export default function ProductInfo({ product, variety, showSummary = true }: Pr
           style={{
             fontSize: 'var(--font-size-xl)',
             fontWeight: 'var(--fw-bold)',
-            // 초록은 행동에만 쓴다(design-direction §3.1). 소개 문장은 검정이다(2026-12-02).
+            // 초록은 행동에만 쓴다. 소개 문장은 검정이다(2026-12-02).
             color: 'var(--color-text)',
             lineHeight: 1.3,
           }}
@@ -38,43 +36,39 @@ export default function ProductInfo({ product, variety, showSummary = true }: Pr
         </p>
       )}
 
-      {showSummary && (
-        <>
-          <div className="mb-5 flex flex-col gap-2.5">
-            <div className="flex flex-wrap items-center gap-2.5">
-              {isGroup && <Badge size="sm">공동구매</Badge>}
-              <Badge variant="secondary" size="sm">
-                {product.category === 'cut_flower'
-                  ? '절화'
-                  : product.category === 'orchid'
-                    ? '난'
-                    : '관엽'}
-              </Badge>
-            </div>
-            <h2
-              className="m-0 text-[26px] leading-[1.35]"
-              style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-text)' }}
-            >
-              {product.name}
-            </h2>
-            <p
-              className="m-0 leading-[1.55]"
-              style={{
-                fontSize: 'var(--font-size-xl)',
-                fontWeight: 'var(--fw-bold)',
-                color: 'var(--color-text)',
-              }}
-            >
-              {product.price.toLocaleString()}원
-            </p>
-          </div>
+      <div className="mb-5 flex flex-col gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {isGroup && <Badge size="sm" className="rounded-sm text-xs">공동구매</Badge>}
+          <Badge variant="secondary" size="sm" className="rounded-sm text-xs">
+            {product.category === 'cut_flower'
+              ? '절화'
+              : product.category === 'orchid'
+                ? '난'
+                : '관엽'}
+          </Badge>
+        </div>
+        <h2
+          className="m-0 text-[26px] leading-[1.35]"
+          style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-text)' }}
+        >
+          {product.name}
+        </h2>
+        <p
+          className="m-0 leading-[1.55]"
+          style={{
+            fontSize: 'var(--font-size-xl)',
+            fontWeight: 'var(--fw-bold)',
+            color: 'var(--color-text)',
+          }}
+        >
+          {product.price.toLocaleString()}원
+        </p>
+      </div>
 
-          <hr className="m-0 mb-5 h-0 border-0 border-t border-solid border-ui-gray-3" />
-        </>
-      )}
+      <hr className="m-0 mb-5 h-0 border-0 border-t border-solid border-ui-gray-3" />
 
       {lookRows.length > 0 && (
-        // 테두리 없는 연회색 면(design-direction.md §3.1). 이름–값 2열 표라 dl로 쓴다.
+        // 테두리 없는 흰 종이 면. 이름–값 2열 표라 dl로 쓴다.
         <div
           className="mb-4 p-4"
           style={{ background: 'var(--color-surface-muted)', borderRadius: 'var(--radius)' }}
@@ -141,7 +135,7 @@ export default function ProductInfo({ product, variety, showSummary = true }: Pr
                 <div
                   key={label}
                   className="flex flex-wrap items-center justify-between gap-4"
-                  style={{ borderBottom: '1px solid var(--color-surface-muted)', paddingBottom: 6 }}
+                  style={{ borderBottom: 'var(--border)', paddingBottom: 6 }}
                 >
                   <p
                     className="m-0 leading-[1.55]"
@@ -200,7 +194,7 @@ export default function ProductInfo({ product, variety, showSummary = true }: Pr
       {displayColors.length > 0 && !(isFeatureOn('detail-images') && product.varietyId) && (
         <div className="mb-5 flex flex-wrap items-center gap-2.5" style={{ flexWrap: 'wrap' }}>
           {displayColors.map((color) => (
-            // 색상 태그: 장바구니 "회차 가격" 태그와 같은 연회색 면 + 검정 13px 굵은 글자(design-standard §3).
+            // 색상 태그: 장바구니 "회차 가격" 태그와 같은 흰 면 + 본문색 13px 굵은 글자.
             // 공용 Badge sm(10px·회색 글자 대비 3.3:1)은 글자 크기와 대비 기준에 못 미쳐 쓰지 않는다.
             <span
               key={color}

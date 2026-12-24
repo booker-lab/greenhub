@@ -15,11 +15,13 @@ const sectionStyle = {
   marginTop: 34,
 } as const;
 
-// 섹션 제목 18/800(design-standard.md §3). 화면 제목(22/800)보다 한 단계 작다. 보관본(/privacy/<시행일>)은 당시 모양 그대로 둔다.
+// 절 제목은 손님 화면의 구역 제목(명조 21px, ui-redesign-plan.md §3.2)이다. 글자·순서·항목 번호는 바꾸지 않는다.
 const headingStyle = {
-  fontSize: 'var(--font-size-lg)',
-  fontWeight: 'var(--fw-extrabold)',
-  letterSpacing: '-0.02em',
+  color: 'var(--color-text)',
+  fontFamily: 'var(--font-title)',
+  fontSize: 21,
+  fontWeight: 'var(--fw-bold)',
+  letterSpacing: '-0.03em',
   lineHeight: 1.4,
   margin: '0 0 12px',
 } as const;
@@ -31,7 +33,7 @@ const listStyle = {
 
 const cardStyle = {
   background: 'var(--color-surface-muted)',
-  borderRadius: 'var(--radius-sm)',
+  borderRadius: 'var(--radius)',
   marginTop: 12,
   padding: 16,
 } as const;

@@ -39,67 +39,75 @@ export default async function HeroBanner() {
 
   return (
     // 글자와 사진을 나란히 놓는다. 사진을 글자 밑에 깔면 좁은 화면에서 제목·버튼이 사진 위로 겹친다.
-    // ① 외형 유지(UI 교체 P5): Mantine Box(div, 아래 lg 20)와 같은 값.
-    // 면 색은 놓이는 자리가 --home-banner-surface로 바꿀 수 있다(회차 홈은 타일 아래 연회색, HomeProductList).
+    // PC에서 본문 폭 전체에 놓이고 사진이 없으면, 글은 왼쪽 버튼은 오른쪽에 한 줄로 두어 빈 면을 줄인다.
+    // 면 색은 놓이는 자리가 --home-banner-surface로 바꿀 수 있다(회차 홈은 타일 아래 흰 종이 면, HomeProductList).
     <div
-      className="mb-5"
+      className={`mb-5 min-h-[200px] ${banner.imageUrl ? '' : 'pc:@min-[900px]:min-h-0'}`}
       style={{
         display: 'flex',
         borderRadius: 'var(--radius)',
         overflow: 'hidden',
         backgroundColor: 'var(--home-banner-surface, var(--color-primary-surface))',
-        minHeight: 200,
       }}
     >
-      <div style={{ flex: '1 1 0', minWidth: 0, padding: '24px 16px 24px 20px' }}>
-        {banner.tagText && (
-          <span
-            style={{
-              display: 'inline-block',
-              fontSize: 'var(--font-size-sm)',
-              fontWeight: 'var(--fw-bold)',
-              color: 'var(--color-text-secondary)',
-              backgroundColor: 'color-mix(in srgb, var(--background) 70%, transparent)',
-              padding: '2px 10px',
-              borderRadius: 'var(--radius-full)',
-              marginBottom: 8,
-            }}
-          >
-            {banner.tagText}
-          </span>
-        )}
+      <div
+        className={
+          banner.imageUrl
+            ? ''
+            : 'pc:@min-[900px]:flex pc:@min-[900px]:items-center pc:@min-[900px]:justify-between pc:@min-[900px]:gap-8'
+        }
+        style={{ flex: '1 1 0', minWidth: 0, padding: '24px 16px 24px 20px' }}
+      >
+        <div className={banner.imageUrl ? '' : 'pc:@min-[900px]:-mb-4'}>
+          {banner.tagText && (
+            <span
+              style={{
+                display: 'inline-block',
+                fontSize: 'var(--font-size-sm)',
+                fontWeight: 'var(--fw-bold)',
+                color: 'var(--color-text-secondary)',
+                backgroundColor: 'color-mix(in srgb, var(--background) 70%, transparent)',
+                padding: '2px 10px',
+                borderRadius: 'var(--radius-sm)',
+                marginBottom: 8,
+              }}
+            >
+              {banner.tagText}
+            </span>
+          )}
 
-        {banner.headline && (
-          <p
-            style={{
-              fontSize: 'var(--font-size-xl)',
-              fontWeight: 'var(--fw-bold)',
-              lineHeight: 1.3,
-              color: 'var(--color-text)',
-              whiteSpace: 'pre-line',
-              wordBreak: 'keep-all',
-              margin: '0 0 8px',
-            }}
-          >
-            {banner.headline}
-          </p>
-        )}
+          {banner.headline && (
+            <p
+              style={{
+                fontSize: 'var(--font-size-xl)',
+                fontWeight: 'var(--fw-bold)',
+                lineHeight: 1.3,
+                color: 'var(--color-text)',
+                whiteSpace: 'pre-line',
+                wordBreak: 'keep-all',
+                margin: '0 0 8px',
+              }}
+            >
+              {banner.headline}
+            </p>
+          )}
 
-        {banner.subText && (
-          <p
-            style={{
-              fontSize: 'var(--font-size-sm)',
-              color: 'var(--color-text-secondary)',
-              whiteSpace: 'pre-line',
-              wordBreak: 'keep-all',
-              margin: '0 0 16px',
-            }}
-          >
-            {banner.subText}
-          </p>
-        )}
+          {banner.subText && (
+            <p
+              style={{
+                fontSize: 'var(--font-size-sm)',
+                color: 'var(--color-text-secondary)',
+                whiteSpace: 'pre-line',
+                wordBreak: 'keep-all',
+                margin: '0 0 16px',
+              }}
+            >
+              {banner.subText}
+            </p>
+          )}
+        </div>
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <div className="shrink-0" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {banner.cta1?.label && (
             <Link
               href={banner.cta1.href}
@@ -108,7 +116,7 @@ export default async function HeroBanner() {
                 alignItems: 'center',
                 minHeight: 'var(--touch-target)',
                 padding: '0 20px',
-                borderRadius: 'var(--radius-full)',
+                borderRadius: 'var(--radius)',
                 backgroundColor: 'var(--primary)',
                 color: 'var(--primary-foreground)',
                 fontSize: 'var(--font-size-sm)',
@@ -127,7 +135,7 @@ export default async function HeroBanner() {
                 alignItems: 'center',
                 minHeight: 'var(--touch-target)',
                 padding: '0 20px',
-                borderRadius: 'var(--radius-full)',
+                borderRadius: 'var(--radius)',
                 backgroundColor: 'var(--color-bg)',
                 color: 'var(--color-primary-dark)',
                 fontSize: 'var(--font-size-sm)',
@@ -148,7 +156,7 @@ export default async function HeroBanner() {
             fill
             src={banner.imageUrl}
             alt="배너"
-            sizes="(max-width: 430px) 40vw, 172px"
+            sizes="(min-width: 1024px) 468px, (max-width: 430px) 40vw, 172px"
             preload
             style={{ objectFit: 'cover', objectPosition: 'center' }}
           />

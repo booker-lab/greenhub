@@ -56,7 +56,9 @@ const requireForTest = (specifier) => {
     specifier === 'next/link' ||
     specifier === '@/hooks/useOrders' ||
     specifier === '@/components/A2HSButton' ||
-    specifier === '@/components/ResilientImage' ||
+    specifier === '@/components/ProductPhoto' ||
+    specifier === '@/components/PageFrame' ||
+    specifier === '@/components/SiteHeader' ||
     specifier === '@/lib/publicBusinessInfo'
   ) {
     return {};
@@ -181,8 +183,10 @@ test('배송 보류 상태와 서버 상품 요약을 주문 카드에 명확히
 });
 
 test('MY 내 정보는 알림 내역은 제공하지만 파일럿 마케팅 설정 진입은 제공하지 않는다', () => {
-  assert.match(source, /router\.push\('\/mypage\/notifications'\)/);
-  assert.match(source, />\s*알림 내역\s*<\/p>/s);
+  assert.match(
+    source,
+    /<MenuLink label="알림 내역" onClick=\{\(\) => router\.push\('\/mypage\/notifications'\)\} \/>/,
+  );
   assert.doesNotMatch(source, /router\.push\('\/mypage\/notifications\/settings'\)/);
   assert.doesNotMatch(source, /마케팅 알림 설정/);
 });
@@ -241,7 +245,7 @@ test('주문이 없으면 안내와 함께 이번 회차(홈)로 가는 버튼�
   assert.match(empty, /아직 주문한 꽃이 없어요\./);
   assert.match(
     empty,
-    /<ButtonLink render=\{<Link href="\/" \/>\}>이번 회차 보러 가기<\/ButtonLink>/,
+    /<ButtonLink render=\{<Link href="\/" \/>\}[^>]*>\s*이번 회차 보러 가기\s*<\/ButtonLink>/,
   );
   assert.doesNotMatch(source, /주문 내역이 없습니다/);
 });
@@ -254,7 +258,10 @@ test('결제 확인 중 주문 카드는 공용 판단 함수로 자동 취소 �
   assert.match(source, /const pendingNotice = orderListPendingPaymentNotice\(displayStatus\)/);
   const start = source.indexOf('data-testid="order-card-pending-notice"');
   assert.ok(start > 0);
-  const notice = source.slice(source.lastIndexOf('{pendingNotice && (', start), source.indexOf(')}', start));
+  const notice = source.slice(
+    source.lastIndexOf('{pendingNotice && (', start),
+    source.indexOf(')}', start),
+  );
   assert.match(notice, /\{pendingNotice\}/);
   // 목록에서 숨기지 않는다: 카드 목록은 주문 상태로 거르지 않는다.
   assert.match(source, /\{orders\.map\(\(order\) => \(/);
@@ -274,4 +281,12 @@ test('주문 카드 첫 줄과 오른쪽 위 날짜는 공용 판단 함수가 �
   // 라벨 없는 날짜와 화면 안 수령 방식 분기를 다시 두지 않는다.
   assert.doesNotMatch(source, /formatDate\(/);
   assert.doesNotMatch(source, /'직배송'|'택배'|'거점 픽업'/);
+});
+
+test('MY에서 계정·배송지·약관·로그아웃·탈퇴로 가는 길이 모두 있다', () => {
+  for (const path of ['/mypage/addresses', '/terms', '/privacy', '/mypage/withdraw']) {
+    assert.ok(source.includes(`router.push('${path}')`), path);
+  }
+  assert.match(source, /onClick=\{\(\) => signOut\(\{ callbackUrl: '\/' \}\)\}/);
+  assert.match(source, /\{session\.user\?\.email\}/);
 });

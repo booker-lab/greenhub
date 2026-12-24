@@ -3,7 +3,8 @@
 import { Progress } from '@greenhub/ui/components/progress';
 import Link from 'next/link';
 import { getGroupBuyStatus, type Product } from '@greenhub/shared';
-import ResilientImage, { PRODUCT_IMAGE_FALLBACK } from '@/components/ResilientImage';
+import ProductPhoto from '@/components/ProductPhoto';
+import { TITLE_STYLE } from '@/components/PageFrame';
 import { dogamLabel } from '@/lib/dogam-label';
 
 interface ProductCardProps {
@@ -16,16 +17,11 @@ const categoryLabels: Record<string, string> = {
   foliage: '관엽',
 };
 
-// ① 외형 유지(UI 교체 P5): Mantine Card(component=Link, 흰 면·검정 글자, 위치 relative, outline 0이라
-// 초점 링 없음)·Progress sm(높이 5)·radius xl(32)·위 6과 같은 값.
-// ② 도감 타일(design-direction.md §4.1): 카드 테두리를 걷고 사진을 연회색 타일(모서리 16)에 둔다. 글자는 타일 밖
-// 아래 왼쪽 정렬이고 가격 아래에 도감 라벨을 둔다. 분류 칩·공구 진행 막대는 그대로다.
+// 검색 결과와 예전 판매 방식 목록의 상품 카드. 회차 상품 타일(RoundTile)과 같은 사진·명조 이름을 쓴다.
 const CARD_LINK =
-  'relative block bg-background text-ui-ink no-underline outline-none touch-manipulation [-webkit-tap-highlight-color:transparent]';
+  'relative block text-ui-ink no-underline touch-manipulation [-webkit-tap-highlight-color:transparent]';
 
 export default function ProductCard({ product }: ProductCardProps) {
-  const imgSrc = product.images?.[0] ?? PRODUCT_IMAGE_FALLBACK;
-
   return (
     <Link
       href={`/products/${product.id}`}
@@ -35,30 +31,18 @@ export default function ProductCard({ product }: ProductCardProps) {
         textDecoration: 'none',
       }}
     >
-      <div
-        style={{
-          position: 'relative',
-          aspectRatio: '4/5',
-          background: 'var(--color-surface-muted)',
-          borderRadius: 'var(--radius)',
-          overflow: 'hidden',
-        }}
-      >
-        <ResilientImage
-          fill
-          src={imgSrc}
-          fallbackSrc={PRODUCT_IMAGE_FALLBACK}
-          alt={product.name}
-          sizes="(max-width: 600px) 50vw, 33vw"
-          style={{ objectFit: 'cover' }}
-        />
-      </div>
+      <ProductPhoto
+        src={product.images?.[0]}
+        alt={product.name}
+        size="row"
+        className="pc:[--photo-ratio:1]"
+        sizes="(min-width: 1024px) 280px, 50vw"
+      />
 
       <div className="pt-2">
         <div style={{ display: 'flex', gap: 4, marginBottom: 4, flexWrap: 'wrap' }}>
           <span
             style={{
-              // 분류 칩: 연회색 면 + 본문 색 글자(이전 보조 글자색은 이 면 위에서 대비 4.43:1이었다).
               fontSize: 'var(--font-size-sm)',
               fontWeight: 'var(--fw-bold)',
               color: 'var(--color-text)',
@@ -86,9 +70,9 @@ export default function ProductCard({ product }: ProductCardProps) {
         </div>
         <p
           style={{
-            fontSize: 'var(--font-size-md)',
-            fontWeight: 'var(--fw-bold)',
-            color: 'var(--color-text)',
+            ...TITLE_STYLE,
+            fontSize: 18,
+            lineHeight: 1.4,
             margin: 0,
             overflow: 'hidden',
             display: '-webkit-box',
@@ -100,7 +84,7 @@ export default function ProductCard({ product }: ProductCardProps) {
         </p>
         <p
           style={{
-            // 가격은 회차 타일과 같은 값이다(design-standard §3: 가격 16/800 본문 색, 숫자 자리 맞춤).
+            // 가격은 회차 타일과 같은 값이다(16px 굵게, 숫자 자리 맞춤).
             fontSize: 'var(--font-size-md)',
             fontVariantNumeric: 'tabular-nums',
             fontWeight: 'var(--fw-extrabold)',
@@ -166,9 +150,7 @@ export default function ProductCard({ product }: ProductCardProps) {
                     : `${currentQuantity}/${targetQuantity}개 모집 중`;
             return (
               <>
-                {/* 지금 화면과 같게 구간은 늘 주색이다. 교체 전 코드가 준 --progress-color는 Mantine이 읽지 않는
-                    변수(구간 색은 --progress-section-color)라 마감·완료여도 회색이 되지 않았다. */}
-                <Progress value={pct} className="mt-1.5 h-[5px] rounded-[32px]" />
+                <Progress value={pct} className="mt-1.5 h-[5px] rounded-sm" />
                 <p
                   style={{
                     fontSize: 'var(--font-size-sm)',

@@ -2,29 +2,11 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
+import { createSourceLoader } from '../../test-support/load-source.mjs';
 
-const cartSource = await readFile(new URL('../../hooks/useCart.ts', import.meta.url), 'utf8');
-const compiledCart = ts.transpileModule(cartSource, {
-  compilerOptions: {
-    module: ts.ModuleKind.CommonJS,
-    target: ts.ScriptTarget.ES2022,
-  },
-}).outputText;
-const cartModule = { exports: {} };
-const cartRequire = (specifier) => {
-  if (specifier === 'react') {
-    return {
-      useCallback: (callback) => callback,
-      useSyncExternalStore: () => [],
-    };
-  }
-  throw new Error(`예상하지 못한 장바구니 모듈 요청: ${specifier}`);
-};
-new Function('require', 'module', 'exports', compiledCart)(
-  cartRequire,
-  cartModule,
-  cartModule.exports,
-);
+const loadSource = createSourceLoader();
+const cartModule = { exports: loadSource('@/hooks/useCart') };
+const sameItemModule = loadSource('@/lib/same-item-order');
 
 // 회차 마감 판정은 실제 checkout-round-closed 모듈(일정 판정은 round-schedule-label)로 만든다.
 const libCompilerOptions = { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 };
@@ -57,7 +39,7 @@ new Function(
 
 const source = await readFile(new URL('./page.tsx', import.meta.url), 'utf8');
 const testableSource = `${source}
-export { CartCheckoutContent, parseCheckoutCart, RoundClosedNotice, resolveRoundCheckoutSchedule, resolveRoundScheduleError, resolveSingleCheckoutAmount, SingleCheckoutContent, staleRoundsDetail };`;
+export { AlreadyPaidNotice, CartCheckoutContent, parseCheckoutCart, RoundClosedNotice, resolveRoundCheckoutSchedule, resolveRoundScheduleError, resolveSingleCheckoutAmount, SingleCheckoutContent, staleRoundsDetail };`;
 const compiled = ts.transpileModule(testableSource, {
   compilerOptions: {
     esModuleInterop: true,
@@ -95,7 +77,11 @@ const requireForTest = (specifier) => {
     return { Fragment: Symbol('Fragment'), jsx: () => null, jsxs: () => null };
   }
   if (specifier === '@/hooks/useCart') return cartModule.exports;
+  if (specifier === '@/lib/checkout-attempt') return loadSource(specifier);
+  if (specifier === '@/lib/checkout-start') return {};
+  if (specifier === '@/lib/same-item-order') return sameItemModule;
   if (specifier === '@/hooks/usePayment') return { usePayment: () => ({}) };
+  if (specifier === '@/hooks/useScreenGone') return { useScreenGone: () => ({ current: false }) };
   if (specifier === '@/hooks/useSaleRounds') return { useSaleRounds: () => ({}) };
   if (specifier === '@/lib/acquisition') return { getAcquisitionSnapshot: () => null };
   if (specifier === '@/lib/cartValidation') return { getCartValidationError: () => null };
@@ -121,7 +107,6 @@ const requireForTest = (specifier) => {
   if (specifier === '@/lib/payment-checkout-draft') {
     return {
       checkoutDraftCartKey: () => '',
-      clearCheckoutDraft: () => {},
       loadCheckoutDraft: () => null,
       readCheckoutDraftStorage: () => null,
       saveCheckoutDraft: () => {},
@@ -172,6 +157,7 @@ const requireForTest = (specifier) => {
   if (specifier === '@/lib/round-schedule-label') return { formatRoundTime: () => null };
   if (
     specifier === '@/components/Button' ||
+    specifier === '@/components/PageFrame' ||
     specifier === 'next/navigation' ||
     specifier === 'next/script' ||
     specifier === 'next-auth/react' ||
@@ -341,30 +327,22 @@ test('회차 장바구니는 usePayment 회차 계약과 단일 주문 ID 완료
   assert.match(roundCheckoutSource, /roundItems: cartItems/);
   assert.doesNotMatch(roundCheckoutSource, /for \(const item of cartItems\)/);
   assert.match(roundCheckoutSource, /state !== 'done' \|\| !orderId/);
-  assert.match(roundCheckoutSource, /removeItem\('checkout_cart'\)/);
   assert.match(roundCheckoutSource, /\/order\/success\?orderId=\$\{orderId\}/);
   assert.doesNotMatch(roundCheckoutSource, /marketingConsent|marketingAgreedAt/);
-  assert.ok(
-    roundCheckoutSource.indexOf("state !== 'done' || !orderId") <
-      roundCheckoutSource.indexOf("removeItem('checkout_cart')"),
-  );
 });
 
-test('회차 결제 완료 뒤 결제한 회차 상품만 로컬 장바구니에서 제거한다', () => {
+test('회차 결제 완료 화면은 정리를 직접 하지 않고 이동만 한다(정리는 usePayment가 결제 성공 직후 한다)', () => {
   const start = source.indexOf('function RoundCartCheckoutContent');
   const end = source.indexOf('function CartCheckoutContent', start);
   const roundCheckoutSource = source.slice(start, end);
 
-  assert.match(roundCheckoutSource, /const \{ removeRoundItems \} = useCart\(\)/);
-  assert.match(
+  assert.doesNotMatch(
     roundCheckoutSource,
-    /removeRoundItems\(cartItems\.map\(\(item\) => item\.roundItemId\)\)/,
+    /clearCart|removeRoundItems|removeItem\('checkout_cart'\)|clearCheckoutDraft/,
   );
-  assert.doesNotMatch(roundCheckoutSource, /clearCart/);
   const doneGuard = roundCheckoutSource.indexOf("state !== 'done' || !orderId");
-  const removal = roundCheckoutSource.indexOf('removeRoundItems(cartItems');
   const redirect = roundCheckoutSource.indexOf('router.replace(`/order/success');
-  assert.ok(doneGuard < removal && removal < redirect);
+  assert.ok(doneGuard > 0 && doneGuard < redirect);
 });
 
 test('회차 checkout은 mount 뒤 재검증한 유입 스냅샷만 주문 요청에 포함한다', () => {
@@ -500,6 +478,7 @@ function createSingleCheckoutHarness(search) {
       };
     }
     if (specifier === 'next-auth/react') return { useSession: () => ({ data: null }) };
+    if (specifier === '@/hooks/useScreenGone') return { useScreenGone: () => ({ current: false }) };
     if (specifier === '@/hooks/usePayment') {
       return {
         usePayment: () => ({ state: 'idle', orderId: null, error: null, requestPayment: () => {} }),
@@ -769,10 +748,7 @@ test('회차 checkout은 같은 계정·장바구니의 입력값을 복원하�
     roundCheckoutSource,
     /setDeliveryPhone\(\(current\) => prefillPhone\(current, prefill\)\)/,
   );
-  // 결제가 끝나면 checkout_cart와 함께 지운다.
-  const done = roundCheckoutSource.indexOf("state !== 'done' || !orderId");
-  const clear = roundCheckoutSource.indexOf('clearCheckoutDraft(readCheckoutDraftStorage())');
-  assert.ok(done >= 0 && done < clear);
+  // 결제가 끝나면 checkout_cart와 함께 usePayment가 지운다(usePayment.test.mjs).
 });
 
 test('회차 확인 안내는 같은 뜻을 괄호로 반복하지 않고 해요체 한 문장으로 보인다', () => {
@@ -815,10 +791,9 @@ test('회차 확인 안내는 같은 뜻을 괄호로 반복하지 않고 해요
   assert.doesNotMatch(source, /회차 정보가 변경되어 결제할 수 없습니다/);
 });
 
-/** 회차 마감 안내를 그려 화면 요소와 이동을 기록한다. */
-function renderRoundClosedNotice() {
+/** 결제 화면의 안내 부품 하나를 그려 화면 요소를 기록한다. */
+function renderNotice(name, props) {
   const elements = [];
-  const pushes = [];
   const ButtonStub = () => null;
   const textOf = (children) =>
     (Array.isArray(children) ? children : [children])
@@ -841,15 +816,16 @@ function renderRoundClosedNotice() {
     renderModule,
     renderModule.exports,
   );
-  renderModule.exports.RoundClosedNotice({
-    onCart: () => pushes.push('/cart'),
-    onHome: () => pushes.push('/'),
-  });
-  return { elements, pushes, buttons: elements.filter((element) => element.type === ButtonStub) };
+  renderModule.exports[name](props);
+  return { elements, buttons: elements.filter((element) => element.type === ButtonStub) };
 }
 
 test('회차 마감 안내는 마감 문구와 장바구니·홈으로 버튼을 보인다(C-13)', () => {
-  const { elements, pushes, buttons } = renderRoundClosedNotice();
+  const pushes = [];
+  const { elements, buttons } = renderNotice('RoundClosedNotice', {
+    onCart: () => pushes.push('/cart'),
+    onHome: () => pushes.push('/'),
+  });
 
   const notice = elements.find((element) => element.props?.role === 'alert');
   assert.ok(notice, '마감 안내는 바로 읽히는 알림이다');
@@ -866,15 +842,49 @@ test('회차 마감 안내는 마감 문구와 장바구니·홈으로 버튼을
   assert.ok(!elements.some((element) => /알림|소식/.test(element.text)));
 });
 
+test('이미 결제한 상품 안내는 주문 내역 보기와 하나 더 결제하기를 주고, 일부만 결제됐으면 그 이름을 보인다', () => {
+  const picks = [];
+  const props = {
+    itemNames: [],
+    canPay: true,
+    blockersId: undefined,
+    onOrders: () => picks.push('orders'),
+    onBuyAgain: () => picks.push('again'),
+  };
+  const all = renderNotice('AlreadyPaidNotice', props);
+  assert.ok(all.elements.some((element) => element.props?.role === 'alert'));
+  for (const text of [
+    '이미 결제한 상품이에요.',
+    '주문 내역에서 확인할 수 있어요. 하나 더 사려면 ‘하나 더 결제하기’를 눌러 주세요.',
+  ]) {
+    assert.ok(all.elements.some((element) => element.text === text));
+  }
+  assert.ok(!all.elements.some((element) => element.text.includes('결제한 상품:')));
+  assert.deepEqual(
+    all.buttons.map((button) => button.text),
+    ['주문 내역 보기', '하나 더 결제하기'],
+  );
+  for (const button of all.buttons) button.props.onClick();
+  assert.deepEqual(picks, ['orders', 'again']);
+
+  // 결제 버튼과 같은 조건이 빠지면 누를 수 없고, 빠진 조건 목록을 가리킨다.
+  const partial = renderNotice('AlreadyPaidNotice', {
+    ...props,
+    canPay: false,
+    blockersId: 'blockers',
+    itemNames: ['난초'],
+  });
+  assert.equal(partial.buttons[1].props.disabled, true);
+  assert.equal(partial.buttons[1].props['aria-describedby'], 'blockers');
+  assert.ok(partial.elements.some((element) => element.text === '결제한 상품: 난초'));
+});
+
 test('회차 checkout은 마감 거절 응답·지나간 마감 시각에 결제 버튼을 끄고 마감 안내를 보인다(C-13)', () => {
   const start = source.indexOf('function RoundCartCheckoutContent');
   const end = source.indexOf('function CartCheckoutContent', start);
   const roundCheckoutSource = source.slice(start, end);
 
-  assert.match(
-    roundCheckoutSource,
-    /const \{ state, orderId, error, roundOrderClosed, checkoutHoldLimited, requestPayment \} =\s*usePayment\(\{/,
-  );
+  assert.match(roundCheckoutSource, /const \{[^}]*\broundOrderClosed,[^}]*\} = usePayment\(\{/);
   assert.match(
     roundCheckoutSource,
     /isCheckoutRoundClosed\(\{\s*round: schedule\?\.round \?\? null,\s*nowMillis: Date\.now\(\),\s*closedByOrderResponse: roundOrderClosed,\s*paymentInFlight: isLoading \|\| state === 'done',\s*\}\)/,
@@ -929,7 +939,7 @@ test('회차 checkout은 결제 예약 한도 거절이면 오류 안내 아래�
   // 오류 문구가 보일 때(마감 안내로 가려지지 않았을 때)만, 한도 거절일 때만 버튼을 둔다.
   assert.match(
     roundCheckoutSource,
-    /errorAction=\{[\s\S]*?formError && formError === error && checkoutHoldLimited \? \([\s\S]*?onClick=\{\(\) => router\.push\(CHECKOUT_HOLD_LIMIT_ORDERS_PATH\)\}[\s\S]*?\{CHECKOUT_HOLD_LIMIT_ORDERS_LABEL\}[\s\S]*?\) : undefined\s*\}/,
+    /errorAction=\{[\s\S]*?formError && formError === error && \(checkoutHoldLimited \|\| previousPaymentUnchecked\) \? \([\s\S]*?onClick=\{\(\) => router\.push\(CHECKOUT_HOLD_LIMIT_ORDERS_PATH\)\}[\s\S]*?\{CHECKOUT_HOLD_LIMIT_ORDERS_LABEL\}[\s\S]*?\) : undefined\s*\}/,
   );
   // 단일 상품 결제(예약 한도 없음)에는 버튼을 두지 않는다.
   assert.equal(source.match(/errorAction=/g)?.length, 1);

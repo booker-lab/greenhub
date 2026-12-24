@@ -3,7 +3,8 @@
 //
 //   node scripts/visual/start.mjs [app] [--phone] [--now <ISO>] [--prod]
 //     app      seller(셀러·어드민, 기본), consumer(소비자), driver(기사)
-//     --phone  Tailscale 주소에 바인딩해 휴대폰에서 접속한다(같은 tailnet 기기만 접근 가능)
+//     --phone  Tailscale 주소에 바인딩해 휴대폰에서 접속한다(같은 tailnet 기기만 접근 가능).
+//              포트(+100)와 기록 폴더를 따로 써서 자동 촬영 서버와 동시에 뜨고, 로그인 주소(/__login)를 연다.
 //     --now    fixture 일정과 캡처 시계의 기준 시각(기본: 오늘 한국 시간 0시, clock.mjs)
 //     --prod   next dev 대신 운영 빌드(next build && next start)로 띄운다. 운영 빌드는 로컬 로그인이 꺼지므로
 //              shots.mjs가 이 실행기의 AUTH_SECRET으로 Auth.js 세션 쿠키를 직접 만들어 로그인한다.
@@ -19,7 +20,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { APPS, DEV_RESTARTS_FILE, RUNTIME_FILE } from './apps.mjs';
+import { APPS, DEV_RESTARTS_FILE, harnessSlot, RUNTIME_FILE } from './apps.mjs';
 import { resolveVisualNow, VISUAL_NOW_ENV } from './clock.mjs';
 import {
   assertEmulatorPortsFree,
@@ -30,7 +31,9 @@ import {
   startEmulators,
   waitForEmulators,
 } from './firebase-emulator.mjs';
-import { startMockApi } from './mock-api.mjs';
+import { LOGIN_MAX_AGE, startMockApi } from './mock-api.mjs';
+import { DEFAULT_PHOTO_BUCKET, listPhotos, PHOTO_BUCKET_ENV, PHOTO_DIR_ENV } from './photos.mjs';
+import { forgeSessionValue, SESSION_COOKIE } from './session-cookie.mjs';
 import { selfSignedCertificate } from './tls-cert.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -122,7 +125,7 @@ for (const [name, other] of Object.entries(APPS)) {
 }
 if (otherHarnesses.length) {
   const message = `다른 앱 하네스가 떠 있습니다: ${otherHarnesses.join(', ')}.`;
-  if (appName === 'seller' && !args.includes('--allow-concurrent')) {
+  if (appName === 'seller' && !phone && !args.includes('--allow-concurrent')) {
     fail(
       `${message} 판매자는 혼자 띄웁니다(촬영 도중 next dev 메모리 재시작이 잦아짐). 끄고 다시 실행하거나 --allow-concurrent를 주세요.`,
     );
@@ -133,10 +136,10 @@ if (otherHarnesses.length) {
 }
 
 const appDir = path.join(ROOT, app.dir);
-const appUrl = `http://${host}:${app.port}`;
-const apiUrl = prod ? `https://${PROD_API_HOST}:${app.apiPort}` : `http://${host}:${app.apiPort}`;
+const { port, apiPort, runDir } = harnessSlot(appName, { phone });
+const appUrl = `http://${host}:${port}`;
+const apiUrl = prod ? `https://${PROD_API_HOST}:${apiPort}` : `http://${host}:${apiPort}`;
 
-const runDir = path.join(os.tmpdir(), 'greenhub-visual', appName);
 fs.mkdirSync(runDir, { recursive: true });
 const logs = {
   api: path.join(runDir, 'mock-api.log'),
@@ -146,6 +149,19 @@ const logs = {
   emulator: path.join(runDir, 'firebase-emulator.log'),
 };
 for (const f of Object.values(logs)) fs.writeFileSync(f, '');
+
+// fixture가 import될 때 이 버킷으로 상품 사진 주소를 만든다. 앱은 자기 Firebase 프로젝트 버킷의 사진만 받으므로,
+// 에뮬레이터로 띄우는 셀러(아래 useEmulator)는 에뮬레이터 버킷을 쓴다.
+const photoDir = process.env[PHOTO_DIR_ENV] ? path.resolve(process.env[PHOTO_DIR_ENV]) : '';
+const photoBucket =
+  appName === 'seller' && !phone && !prod ? EMULATOR.storageBucket : DEFAULT_PHOTO_BUCKET;
+process.env[PHOTO_BUCKET_ENV] = photoBucket;
+let photos;
+try {
+  photos = listPhotos({ dir: photoDir, bucket: photoBucket });
+} catch (error) {
+  fail(error.message);
+}
 
 const { user, routes, scenarioRoutes, firestoreSeed, firebaseClaims } = await import(
   `./fixtures/${appName}.mjs`
@@ -182,21 +198,30 @@ function apiCertificate() {
   return { cert: pair.cert, key: pair.key };
 }
 
+// 세션 쿠키를 만드는 값(하네스 전용 1회용). 운영 빌드는 shots.mjs가 runtime.json에서 읽고, --phone은 로그인 주소가 쓴다.
+const authSecret = randomBytes(32).toString('hex');
+
 const mock = startMockApi({
-  port: app.apiPort,
+  port: apiPort,
   hosts: [...new Set(['127.0.0.1', host])],
-  allowedOrigins: [appUrl, `http://localhost:${app.port}`],
+  allowedOrigins: [appUrl, `http://localhost:${port}`],
   fixtures: { user, routes, scenarioRoutes },
+  photos,
   logFile: logs.api,
   tls: prod ? { host: PROD_API_HOST, ...apiCertificate() } : null,
   firebaseToken: useEmulator
     ? () =>
         emulatorCustomToken(user.id, firebaseClaims ?? { role: user.role, storeId: user.storeId })
     : null,
+  browserLogin: phone
+    ? {
+        appUrl,
+        cookieName: SESSION_COOKIE,
+        createCookie: () =>
+          forgeSessionValue({ appDir, user, secret: authSecret, maxAge: LOGIN_MAX_AGE }),
+      }
+    : null,
 });
-
-// 운영 빌드에서는 shots.mjs가 이 값으로 세션 쿠키를 만든다(runtime.json, 하네스 전용 1회용 값).
-const authSecret = randomBytes(32).toString('hex');
 
 // ── next dev 환경: env 파일 값은 전부 빈 값으로 덮고, 하네스 값만 넣는다 ──
 // Next는 이미 있는 process.env 값을 .env 파일로 덮어쓰지 않는다.
@@ -221,11 +246,13 @@ Object.assign(env, {
   // node-guard: 외부 요청 차단. server-clock: 서버가 화면을 그리는 동안의 시계를 shots.mjs가 고정한 브라우저
   // 시계와 같은 기준 시각으로 둔다(실제 날짜로 그리면 오늘 날짜를 쓰는 화면이 hydration 오류를 낸다, server-clock.cjs).
   // --phone은 휴대폰 브라우저가 실제 시각으로 돌므로 서버도 실제 시각으로 둔다.
-  NODE_OPTIONS: ['node-guard.cjs', ...(phone ? [] : ['server-clock.cjs'])]
+  // phone-next: 산출물 폴더를 나눠 자동 촬영 서버와 동시에 뜨게 하고 개발 표시(N)를 숨긴다.
+  NODE_OPTIONS: ['node-guard.cjs', phone ? 'phone-next.cjs' : 'server-clock.cjs']
     .map((file) => `--require "${path.join(HERE, file).replaceAll('\\', '/')}"`)
     .join(' '),
   VISUAL_GUARD_ALLOW: prod ? `${host},${PROD_API_HOST}` : host,
   VISUAL_GUARD_LOG: logs.guard,
+  VISUAL_PHOTO_ORIGIN: `http://127.0.0.1:${apiPort}`,
 });
 if (prod) env.NODE_EXTRA_CA_CERTS = apiCaFile;
 // 소비자 결제 버튼은 PortOne 공개 설정(상점 ID·채널 키)이 없으면 주문 요청 전에 멈춘다(lib/portone-config.ts).
@@ -285,6 +312,8 @@ fs.writeFileSync(
     authSecret: prod ? authSecret : null,
     apiCertSpki,
     visualNow: visualNowIso,
+    photoDir,
+    photoBucket,
     paymentMethods,
   }),
 );
@@ -339,8 +368,8 @@ if (prod) {
 const child = spawn(
   process.execPath,
   prod
-    ? [nextBin, 'start', '-p', String(app.port), '-H', host]
-    : [nextBin, 'dev', '--webpack', '-p', String(app.port), '-H', host],
+    ? [nextBin, 'start', '-p', String(port), '-H', host]
+    : [nextBin, 'dev', '--webpack', '-p', String(port), '-H', host],
   {
     cwd: appDir,
     env,
@@ -367,13 +396,17 @@ const onOutput = (chunk) => {
       [
         '',
         `✅ 화면 확인 서버 준비됨 (${appName}${prod ? ', 운영 빌드' : ''})`,
-        `   주소: ${appUrl}/login`,
+        `   주소: ${appUrl}${phone ? '/' : '/login'}`,
+        phone ? `   로그인: ${apiUrl}/__login (열면 가짜 계정으로 들어갑니다)` : null,
+        phone ? `   로그아웃: ${apiUrl}/__logout` : null,
         `   기준 시각: ${visualNowIso} (캡처 시계·fixture 일정)`,
-        prod
-          ? '   로그인: 운영 빌드라 로그인 화면으로는 들어갈 수 없어요(shots.mjs가 세션 쿠키로 로그인)'
-          : app.credentials === 'local-runtime'
-            ? '   로그인: 아무 이메일·비밀번호나 입력 → fixture의 가짜 계정으로 들어갑니다'
-            : '   로그인: 브라우저에서는 공개 화면만 볼 수 있어요(로그인 화면은 자동 캡처 shots.mjs에서만 통과)',
+        phone
+          ? null
+          : prod
+            ? '   로그인: 운영 빌드라 로그인 화면으로는 들어갈 수 없어요(shots.mjs가 세션 쿠키로 로그인)'
+            : app.credentials === 'local-runtime'
+              ? '   로그인: 아무 이메일·비밀번호나 입력 → fixture의 가짜 계정으로 들어갑니다'
+              : '   로그인: 브라우저에서는 공개 화면만 볼 수 있어요(로그인 화면은 자동 캡처 shots.mjs에서만 통과)',
         useEmulator
           ? `   Firestore: 에뮬레이터 ${EMULATOR.firestore.host}:${EMULATOR.firestore.port} (로그: ${logs.emulator})`
           : null,

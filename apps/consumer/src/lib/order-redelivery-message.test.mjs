@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
+import { createSourceLoader } from '../test-support/load-source.mjs';
 
 async function loadModule(fileName, modules = {}) {
   const source = await readFile(new URL(`./${fileName}`, import.meta.url), 'utf8');
@@ -22,7 +23,7 @@ async function loadModule(fileName, modules = {}) {
 }
 
 const failureModule = await loadModule('payment-failure-message.ts');
-const redirectModule = await loadModule('payment-redirect.ts');
+const redirectModule = createSourceLoader()('@/lib/payment-redirect');
 const {
   REDELIVERY_PAYMENT_CANCELED_MESSAGE,
   REDELIVERY_PAYMENT_NEEDS_SUPPORT_MESSAGE,

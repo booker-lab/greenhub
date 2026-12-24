@@ -7,17 +7,15 @@ import { isFeatureOn } from '@/lib/features';
 interface Props {
   images: string[];
   name: string;
-  /** 상품 상세 새 구성에서 실제 꽃과 다를 수 있음을 알리는 "예시 사진" 표시 */
-  showSampleLabel?: boolean;
 }
 
-export default function ProductImages({ images, name, showSampleLabel = false }: Props) {
+export default function ProductImages({ images, name }: Props) {
   const displayImages = images.length ? images : [PRODUCT_IMAGE_FALLBACK];
   const detailImages = isFeatureOn('detail-images');
   const [activeIdx, setActiveIdx] = useState(0);
   const carouselRef = useRef<HTMLDivElement>(null);
 
-  const content = (
+  return (
     <>
       <div
         ref={carouselRef}
@@ -65,8 +63,8 @@ export default function ProductImages({ images, name, showSampleLabel = false }:
       </div>
 
       {displayImages.length > 1 && (
-        // ② 사진 장수는 사진 아래 점으로 보여 준다(design-direction.md §4.3). 지금 사진은 검정 점(§3.2 선택 표시),
-        // 나머지는 회색 점이다. 점마다 터치 영역 44px 높이의 버튼이라 눌러서 그 사진으로 넘길 수 있다.
+        // 사진 장수는 사진 아래 점으로 보여 준다. 지금 사진은 진한 점, 나머지는
+        // 옅은 점이다. 점마다 터치 영역 44px 높이의 버튼이라 눌러서 그 사진으로 넘길 수 있다.
         <div className="flex flex-row items-center justify-center" style={{ height: 44 }}>
           {displayImages.map((_, i) => (
             <button
@@ -99,29 +97,5 @@ export default function ProductImages({ images, name, showSampleLabel = false }:
         </div>
       )}
     </>
-  );
-
-  if (!showSampleLabel) return content;
-
-  return (
-    <div className="relative">
-      {content}
-      <span
-        style={{
-          position: 'absolute',
-          top: 12,
-          left: 16,
-          background: 'var(--color-bg)',
-          borderRadius: 'var(--radius-tag)',
-          color: 'var(--color-text)',
-          fontSize: 'var(--font-size-xs)',
-          fontWeight: 'var(--fw-bold)',
-          lineHeight: '20px',
-          padding: '2px 7px',
-        }}
-      >
-        예시 사진
-      </span>
-    </div>
   );
 }

@@ -4,6 +4,11 @@ import test from 'node:test';
 import ts from 'typescript';
 
 const source = await readFile(new URL('./BottomNav.tsx', import.meta.url), 'utf8');
+// 배지 수량 판정은 PC 홈 머리와 함께 쓰는 훅에 있다.
+const countSource = await readFile(
+  new URL('../hooks/useVisibleCartCount.ts', import.meta.url),
+  'utf8',
+);
 
 function readConstantBlock(name, nextName) {
   const start = source.indexOf(`const ${name}`);
@@ -101,11 +106,11 @@ test('판매 방식을 확인하는 동안이나 조회가 실패해도 내비�
 });
 
 test('인증되지 않았거나 세션을 확인하는 동안에는 장바구니 배지를 숨긴다', () => {
-  assert.match(source, /useSession/);
-  assert.match(source, /const \{ status: sessionStatus \} = useSession\(\);/);
+  assert.match(source, /const visibleItemCount = useVisibleCartCount\(\);/);
+  assert.match(countSource, /const \{ status: sessionStatus \} = useSession\(\);/);
   // 비회원 장바구니(guest-cart) 기능 토글이 켜졌을 때만 로그인 전 배지를 보인다.
   assert.match(
-    source,
+    countSource,
     /const visibleItemCount =\s+sessionStatus === 'authenticated' \|\| \(isFeatureOn\('guest-cart'\) && sessionStatus !== 'loading'\)\s+\? itemCount\s+: 0;/,
   );
   assert.match(source, /tab\.showBadge && visibleItemCount > 0/);
@@ -125,14 +130,15 @@ test('숨기는 경로에서는 상품·매장 조회 하위 컴포넌트를 마
     /if \(HIDDEN_PATHS\.some\(\(path\) => pathname\.startsWith\(path\)\)\) return null;/,
   );
   assert.match(outer, /<VisibleBottomNav pathname=\{pathname\} \/>/);
-  assert.doesNotMatch(outer, /useProducts\(|useStoreMode\(|useCart\(|useSession\(/);
+  assert.doesNotMatch(outer, /useProducts\(|useStoreMode\(|useCart\(|useSession\(|useVisibleCartCount\(/);
   // 조회는 보일 때 마운트되는 하위 컴포넌트에서만 한다.
   assert.match(inner, /useProducts\(\)/);
   assert.match(inner, /useStoreMode\(storeId, productsLoading\)/);
 });
 
 test('인증된 사용자의 장바구니 수량은 배지에 표시한다', () => {
-  assert.match(source, /visibleItemCount > 99 \? '99\+' : visibleItemCount/);
+  assert.match(countSource, /visibleItemCount > 99 \? '99\+' : String\(visibleItemCount\)/);
+  assert.match(source, /\{cartBadgeLabel\(visibleItemCount\)\}/);
 });
 
 test("홈 탭은 '/'와, 운영에서 홈을 다시 만들 때 넘어오는 '/index'에서 켜진다", () => {
@@ -146,4 +152,19 @@ test("홈 탭은 '/'와, 운영에서 홈을 다시 만들 때 넘어오는 '/in
   assert.equal(isNavTabActive('/category', '/index'), false);
   assert.equal(isNavTabActive('/mypage', '/mypage/orders/o-1'), true);
   assert.match(source, /const isActive = isNavTabActive\(tab\.href, pathname\);/);
+});
+
+test('PC 넓은 화면에서만 하단 메뉴를 숨기고, 그때는 공용 머리에 같은 이동 경로와 배지가 있다', async () => {
+  assert.match(source, /<nav\s+className="pc:hidden"/);
+  const header = await readFile(new URL('./SiteHeader.tsx', import.meta.url), 'utf8');
+  assert.match(header, /\{ href: '\/', label: '홈' \}/);
+  assert.match(header, /\{ href: '\/category', label: '상품' \}/);
+  assert.match(header, /\{ href: '\/mypage', label: 'MY' \}/);
+  assert.match(header, /<SiteCartLink /);
+  // 로고는 홈에서만 화면 제목이고, 지금 화면 표시는 화면이 넘긴 주소로 정한다.
+  assert.match(header, /current === '\/' \? \(\s*<h1/);
+  assert.match(header, /aria-current=\{active \? 'page' : undefined\}/);
+  const cartLink = await readFile(new URL('./SiteCartLink.tsx', import.meta.url), 'utf8');
+  assert.match(cartLink, /useVisibleCartCount\(\)/);
+  assert.match(cartLink, /href="\/cart"/);
 });

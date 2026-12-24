@@ -60,9 +60,6 @@ const requireForTest = (specifier) => {
   if (specifier === '@/components/benchmark/CartExtras') {
     return {};
   }
-  if (specifier === '@/components/ResilientImage') {
-    return { default: () => null, PRODUCT_IMAGE_FALLBACK: '/images/product-placeholder.png' };
-  }
   if (specifier === '@/lib/api-base-url') {
     return { getApiBaseUrl: () => 'http://localhost:3000' };
   }
@@ -73,9 +70,14 @@ const requireForTest = (specifier) => {
     specifier === '@greenhub/ui/components/alert' ||
     specifier === '@greenhub/ui/components/badge' ||
     specifier === '@greenhub/ui/components/status-dot' ||
+    specifier === '@/components/ProductPhoto' ||
     specifier === '@/components/Button' ||
+    specifier === '@/components/DeadlineStrip' ||
+    specifier === '@/components/EmptyStateIcon' ||
+    specifier === '@/components/PageFrame' ||
     specifier === 'lucide-react' ||
     specifier === '@/hooks/useSaleRounds' ||
+    specifier === '@/lib/checkout-start' ||
     specifier === '@/lib/round-schedule-label'
   ) {
     return {};
@@ -342,7 +344,7 @@ test('화면은 기존 검증 API와 인증을 사용하고 제외 항목을 장
   assert.match(source, /가격이 바뀌었어요/);
   assert.match(source, /판매가 마감/);
   assert.match(source, /결제 대상에서 빠졌어요/);
-  assert.match(source, /JSON\.stringify\(checkoutItems\)/);
+  assert.match(source, /startCheckout\(checkoutItems\)/);
   assert.doesNotMatch(source, /clearCart\(\).*validate/s);
 });
 

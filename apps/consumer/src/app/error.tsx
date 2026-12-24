@@ -2,6 +2,10 @@
 
 import { TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
+import { Button, ButtonLink } from '@/components/Button';
+import EmptyStateIcon from '@/components/EmptyStateIcon';
+import { TITLE_STYLE } from '@/components/PageFrame';
+import SiteHeader from '@/components/SiteHeader';
 import { PUBLIC_BUSINESS_INFO } from '@/lib/publicBusinessInfo';
 
 // 상담 시간 "09:00~18:00 (점심시간 12:00~13:00)"을 첫 괄호 앞뒤로 나눈다. 괄호가 없으면 한 덩어리로 쓴다.
@@ -15,21 +19,8 @@ const supportHoursNote =
     ? PUBLIC_BUSINESS_INFO.supportHours.slice(supportHoursNoteStart + 1)
     : '';
 
-const actionStyle = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  minHeight: 'var(--touch-target)',
-  padding: '0 24px',
-  borderRadius: 'var(--radius-full)',
-  fontSize: 'var(--font-size-sm)',
-  fontWeight: 'var(--fw-bold)',
-  textDecoration: 'none',
-  cursor: 'pointer',
-} as const;
+const SECONDARY = { color: 'var(--color-text-secondary)' } as const;
 
-// ① 외형 유지(UI 교체 P5): Mantine Container size sm(720px·좌우 16·위아래 64)·Stack(가운데, gap md 16·xs 10, 최대 280)·
-// Title order 1(줄 높이 1.3)·Text(p, 줄 높이 1.55)와 같은 값.
 // 화면을 그리다 런타임 오류가 났을 때 Next 기본(영어) 오류 화면 대신 보여주는 안내 화면.
 // 오류 메시지·스택은 손님에게 보이지 않게 하고, 서버 기록과 맞춰볼 digest만 작게 보여준다.
 export default function ErrorPage({
@@ -40,84 +31,40 @@ export default function ErrorPage({
   retry: () => void;
 }) {
   return (
-    <div className="mx-auto max-w-[720px] px-4 py-16">
+    <div data-pc-layout="wide">
       <title>잠시 문제가 생겼어요</title>
-      <div className="flex flex-col items-center justify-start gap-4">
-        <div
-          aria-hidden
-          style={{
-            alignItems: 'center',
-            background: 'var(--color-surface-muted)',
-            borderRadius: 'var(--radius-full)',
-            color: 'var(--color-text-secondary)',
-            display: 'flex',
-            height: 72,
-            justifyContent: 'center',
-            width: 72,
-          }}
-        >
-          <TriangleAlert size={32} strokeWidth={1.8} />
-        </div>
-        <h1
-          className="m-0 text-center leading-[1.3]"
-          style={{
-            color: 'var(--color-text)',
-            fontSize: 'var(--font-size-lg)',
-            fontWeight: 'var(--fw-bold)',
-          }}
-        >
+      <div className="hidden pc:block">
+        <SiteHeader />
+      </div>
+      <div className="mx-auto flex max-w-[600px] flex-col items-center px-5 py-16 text-center pc:py-24">
+        <EmptyStateIcon icon={TriangleAlert} />
+        <h1 className="m-0 mt-5 text-[26px] leading-[1.35] pc:text-[34px]" style={TITLE_STYLE}>
           잠시 문제가 생겼어요
         </h1>
-        <p
-          className="m-0 p-0 text-center leading-[1.55]"
-          style={{
-            color: 'var(--color-text-secondary)',
-            fontSize: 'var(--font-size-sm)',
-            wordBreak: 'keep-all',
-          }}
-        >
+        <p className="m-0 mt-2" style={SECONDARY}>
           화면을 불러오는 중에 문제가 생겼어요.
           <br />
           잠시 뒤 다시 시도해 주세요.
         </p>
-        <div className="flex w-full max-w-[280px] flex-col items-stretch justify-start gap-2.5">
+        <div className="mt-7 flex w-full max-w-[320px] flex-col gap-2">
           {/* retry는 서버 데이터를 다시 받아 화면을 다시 그린다(reset은 다시 그리기만 한다) */}
-          <button
-            type="button"
-            onClick={() => retry()}
-            style={{
-              ...actionStyle,
-              border: 'none',
-              backgroundColor: 'var(--primary)',
-              color: 'var(--primary-foreground)',
-            }}
-          >
+          <Button type="button" className="h-14 w-full text-[17px]" onClick={() => retry()}>
             다시 시도
-          </button>
-          <Link
-            href="/"
-            style={{
-              ...actionStyle,
-              border: '1px solid var(--color-border)',
-              backgroundColor: 'var(--color-bg)',
-              color: 'var(--color-text)',
-            }}
+          </Button>
+          <ButtonLink
+            variant="secondary"
+            className="h-[50px] w-full text-base"
+            render={<Link href="/" />}
           >
             홈으로 가기
-          </Link>
+          </ButtonLink>
         </div>
-        <p
-          className="m-0 p-0 text-center leading-[1.55]"
-          style={{
-            color: 'var(--color-text-secondary)',
-            fontSize: 'var(--font-size-sm)',
-            wordBreak: 'keep-all',
-          }}
-        >
+        <p className="m-0 mt-7 text-sm" style={SECONDARY}>
           계속 같은 화면이 나오면 고객센터로 연락해 주세요.
           <br />
           <a
             href={PUBLIC_BUSINESS_INFO.phoneHref}
+            className="inline-flex min-h-11 items-center tabular-nums"
             style={{ color: 'var(--color-text)', fontWeight: 'var(--fw-bold)' }}
           >
             {PUBLIC_BUSINESS_INFO.phone}
@@ -133,10 +80,7 @@ export default function ErrorPage({
           )}
         </p>
         {error.digest ? (
-          <p
-            className="m-0 p-0 text-center leading-[1.55]"
-            style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)' }}
-          >
+          <p className="m-0 mt-2 text-sm" style={SECONDARY}>
             오류 번호 {error.digest}
           </p>
         ) : null}

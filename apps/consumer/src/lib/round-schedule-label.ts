@@ -35,17 +35,45 @@ function kstParts(date: Date) {
  * 잘못된 값이면 null.
  */
 export function formatRoundTime(value: string): string | null {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  const at = kstParts(date);
+  const day = roundDayParts(value);
+  return day ? `${day.month}월 ${day.day}일(${day.weekday}) ${clockLabel(value)}` : null;
+}
+
+/** 예: "오전 10시", "밤 12시", "밤 12시 44분". 읽을 수 있는 값에만 쓴다. */
+function clockLabel(value: string): string {
+  const at = kstParts(new Date(value));
   const minute = at.minute > 0 ? ` ${at.minute}분` : '';
-  if (at.hour === 0) {
-    const previous = kstParts(new Date(date.getTime() - DAY_MS));
-    return `${previous.month}월 ${previous.day}일(${previous.weekday}) 밤 12시${minute}`;
-  }
-  const period = at.hour < 12 ? '오전' : '오후';
+  if (at.hour === 0) return `밤 12시${minute}`;
   const hour12 = at.hour % 12 === 0 ? 12 : at.hour % 12;
-  return `${at.month}월 ${at.day}일(${at.weekday}) ${period} ${hour12}시${minute}`;
+  return `${at.hour < 12 ? '오전' : '오후'} ${hour12}시${minute}`;
+}
+
+/**
+ * 좁은 띠에 쓰는 짧은 시각. 앞으로 6일 안이면 요일만으로 헷갈리지 않으므로 "일요일 밤 12시",
+ * 그보다 멀거나 이미 지났으면 날짜로 "1월 25일 밤 12시". 잘못된 값이면 null.
+ */
+export function formatRoundNearTime(value: string, nowMillis: number): string | null {
+  const day = roundDayParts(value);
+  if (!day) return null;
+  const remaining = Date.parse(value) - nowMillis;
+  const near = remaining > 0 && remaining <= 6 * DAY_MS;
+  return `${near ? `${day.weekday}요일` : `${day.month}월 ${day.day}일`} ${clockLabel(value)}`;
+}
+
+/**
+ * 도착 시각을 "화요일 아침"처럼 요일과 때로 읽는다. 자정·0시대는 전날 밤이다(formatRoundTime과 같은 규칙).
+ * 잘못된 값이면 null.
+ */
+export function formatRoundWeekdayPart(value: string): string | null {
+  const day = roundDayParts(value);
+  if (!day) return null;
+  const { hour } = kstParts(new Date(value));
+  let part = '밤';
+  if (hour >= 1 && hour < 5) part = '새벽';
+  else if (hour >= 5 && hour < 11) part = '아침';
+  else if (hour >= 11 && hour < 17) part = '낮';
+  else if (hour >= 17 && hour < 21) part = '저녁';
+  return `${day.weekday}요일 ${part}`;
 }
 
 /** 그 시각을 읽는 한국 날짜. 자정·0시대는 전날로 읽는다(formatRoundTime과 같은 규칙). 잘못된 값이면 null. */
@@ -99,22 +127,6 @@ export function isRoundOrderClosed(
   if (round.status !== 'OPEN' && round.status !== 'SCHEDULED') return true;
   const closeAt = Date.parse(round.schedule.orderCloseAt);
   return Number.isFinite(closeAt) && closeAt <= nowMillis;
-}
-
-/**
- * 주문 마감 한 줄. 지난 마감에 "까지"를 붙이지 않는다.
- * 예: "주문 마감 11월 8일(일) 밤 12시까지", 마감 뒤 "주문 마감됨 · 11월 8일(일) 밤 12시".
- */
-export function formatOrderCloseStatus(value: string, closed: boolean): string {
-  if (!closed) return `주문 마감 ${formatOrderCloseLabel(value)}`;
-  const time = formatRoundTime(value);
-  return time ? `주문 마감됨 · ${time}` : '주문 마감됨';
-}
-
-/** 예: "11월 1일(일) 오전 10시 주문 시작" */
-export function formatOrderOpenLabel(value: string): string {
-  const time = formatRoundTime(value);
-  return time ? `${time} 주문 시작` : '주문 시작 일정 확인 중';
 }
 
 /** 주문 시작 전 회차는 "이번 주"가 아니므로 제목을 나눈다. */

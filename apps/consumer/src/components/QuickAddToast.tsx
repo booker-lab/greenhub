@@ -16,7 +16,7 @@ const VISIBLE_MS = 3500;
  * 떠 있으면 띠가 문서 루트에 알린 띠 높이(--offline-notice-height)만큼 더 올라가 띠에 가리지 않는다.
  */
 export const QUICK_ADD_TOAST_BOTTOM =
-  'calc(64px + env(safe-area-inset-bottom) + var(--offline-notice-height, 0px) + 12px)';
+  'calc(var(--bottom-nav-height, 64px) + env(safe-area-inset-bottom) + var(--offline-notice-height, 0px) + 12px)';
 
 // 홈 "+ 바로 담기" 결과를 하단 탭 위에 잠깐 보여주고 장바구니로 가는 링크를 붙인다.
 export default function QuickAddToast({

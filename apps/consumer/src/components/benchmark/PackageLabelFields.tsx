@@ -29,7 +29,7 @@ export function packageLabelPayload(state: PackageLabelState): string | null | '
   return text;
 }
 
-// Mantine Radio(크기 sm 20px·원형·gray-4 테두리, 고르면 주색 면·흰 점 8px, 라벨 15px/20px·왼쪽 12px) 계산값.
+// 포장 라벨 고르기 단추. 고르면 초록 면에 흰 점이다.
 function LabelRadio({
   name,
   value,
@@ -88,8 +88,6 @@ export default function PackageLabelFields({
   const radioValue = value.enabled ? 'on' : 'off';
   const select = (next: string) => onChange({ ...value, enabled: next === 'on' });
   return (
-    // Mantine Stack gap sm·p md, Radio.Group(라벨 div·설명 13px/1.2·radiogroup)·Group gap lg mt 8,
-    // TextInput(라벨·설명 입력칸 위 5px·오른쪽 칸 52px) 계산값
     <div
       className="flex flex-col gap-3 p-4"
       style={{ border: 'var(--border)', borderRadius: 'var(--radius)' }}
@@ -144,7 +142,7 @@ export default function PackageLabelFields({
               value={value.text}
               maxLength={PACKAGE_LABEL_MAX_LENGTH}
               onChange={(event) => onChange({ ...value, text: event.currentTarget.value })}
-              className="pe-[52px]"
+              className="h-11 bg-card pe-[52px]"
             />
             <InputSection side="right" className="w-[52px]">
               <p

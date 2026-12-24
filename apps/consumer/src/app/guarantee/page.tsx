@@ -3,15 +3,14 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { useHomeCardContext } from '@/components/HomeProductList';
+import { TITLE_STYLE } from '@/components/PageFrame';
 import ProductTopBar from '@/components/ProductTopBar';
 import { useProducts } from '@/hooks/useProducts';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { isFeatureOn } from '@/lib/features';
 
-// ① 외형 유지(UI 교체 P5): Mantine Container sm(720px, 안쪽 0, 아래 100)·Stack(gap lg 20·xs 10)·Title h1(줄 높이 1.3)·
-// Text(p, 크기 지정 없으면 md·줄 높이 1.55, sm은 줄 높이 1.45)·Box(md 16)와 같은 값.
 const CONTAINER = 'mx-auto max-w-[720px] pb-[100px]';
-const TITLE = 'm-0 text-[22px] leading-[1.3] font-extrabold';
+const TITLE = 'm-0 text-[22px] leading-[1.3]';
 const TEXT = 'm-0 p-0 leading-[1.55]';
 const SMALL_TEXT = 'm-0 p-0 leading-[1.45]';
 const MEDIUM = { fontSize: 'var(--font-size-md)' } as const;
@@ -41,7 +40,9 @@ function GuaranteeContent() {
         className="flex flex-col gap-5 px-4"
         style={{ paddingTop: 'calc(68px + env(safe-area-inset-top))' }}
       >
-        <h1 className={TITLE}>{guarantee?.enabled ? guarantee.title : '품질 보장'}</h1>
+        <h1 className={TITLE} style={TITLE_STYLE}>
+          {guarantee?.enabled ? guarantee.title : '품질 보장'}
+        </h1>
         {guarantee?.enabled ? (
           <div
             className="p-4"

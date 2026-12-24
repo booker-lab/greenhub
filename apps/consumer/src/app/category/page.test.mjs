@@ -29,8 +29,8 @@ test('회차 상품은 홈과 같은 도감 타일로 그리고 링크는 produc
   );
   assert.match(tileSource, /item\.roundPrice/);
   assert.match(source, /이번 주 회차/);
-  // 이번 회차는 홈과 같은 일정 줄(주문 마감·문 앞 배송)을 회차 일정에서 만들어 보인다(2026-11-21 Q1-A).
-  assert.match(source, /formatOrderCloseStatus\(\s*currentRound\.schedule\.orderCloseAt,/);
+  // 이번 회차는 홈과 같은 마감 띠와 배송 줄을 회차 일정에서 만들어 보인다(2026-11-21 Q1-A).
+  assert.match(source, /<DeadlineStrip\s+deadline=\{roundDeadline\(currentRound, Date\.now\(\)/);
   assert.match(source, /formatRoundDeliveryPromise\(currentRound\.schedule\.deliveryEndAt\)/);
   // 이번 회차 타일에는 홈과 같은 + 담기를 연결하고 같은 안내를 쓴다(2026-11-21 Q2-A). 지난 회차에는 연결하지 않는다.
   assert.equal(source.match(/onQuickAdd=\{handleQuickAdd\}/g)?.length, 1);
@@ -69,4 +69,15 @@ test('round_direct 회차 조회 오류·이전 결과 안내는 useSaleRounds�
   assert.equal(roundDirectSource.match(/\{error \?\? saleRoundsErrorMessage\(null\)\}/g)?.length, 2);
   assert.match(roundDirectSource, /지금은 이전에 불러온 회차 정보를 보여 드려요\./);
   assert.doesNotMatch(roundDirectSource, /판매 회차를 불러오지 못했습니다|이전 결과를 표시합니다/);
+});
+
+test('회차 상품 탭만 PC 넓은 배치와 공용 머리를 쓰고 예전 카테고리 화면은 휴대폰 폭을 지킨다', () => {
+  const page = source.slice(source.indexOf('export default function CategoryPage'));
+  const legacy = page.slice(
+    page.indexOf("if (storeMode.status === 'ready' && storeMode.salesMode !== 'round_direct')"),
+    page.indexOf('data-pc-layout="wide"'),
+  );
+  assert.match(legacy, /max-w-\[720px\]/);
+  assert.doesNotMatch(legacy, /SiteHeader/);
+  assert.match(page, /<SiteHeader current="\/category" \/>/);
 });

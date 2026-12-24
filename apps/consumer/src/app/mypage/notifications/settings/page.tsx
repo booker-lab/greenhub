@@ -2,23 +2,20 @@
 
 import { Alert, AlertDescription } from '@greenhub/ui/components/alert';
 import { Badge } from '@greenhub/ui/components/badge';
-import { ChevronLeft } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Button } from '@/components/Button';
 import { LoadingButton } from '@/components/LoadingButton';
+import PageFrame from '@/components/PageFrame';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 import { CONNECTION_UNSTABLE_MESSAGE, isConnectionFailure } from '@/lib/load-error-message';
-import { TOUCH_ICON } from '@/lib/touch-target';
+import { MyPageBackButton } from '../../_back-button';
 import { currentMyPageLoginUrl } from '../../_login';
 
 const API_URL = getApiBaseUrl();
 const MARKETING_NOT_USED_IN_PILOT = true;
 
-// ① 외형 유지(UI 교체 P5): Mantine Group(gap xs 10)·Stack(px md·py lg·gap md 16)·Title order 2(줄 높이 1.35)·
-// Text size sm(15px·줄 높이 1.45)·Alert light gray·red·green·Paper(md 16, radius md 8, withBorder gray-3)·
-// Badge light green·gray·Button transparent(좌우 여백 0)·Button light red와 같은 값.
 const TEXT_SM = 'm-0 p-0 text-[15px] leading-[1.45]';
 const BOLD = { fontWeight: 'var(--fw-bold)' } as const;
 
@@ -152,7 +149,7 @@ function MarketingChannelCard({
             {channel.description}
           </p>
         </div>
-        <Badge variant={agreed ? 'light-green' : 'secondary'} style={{ flexShrink: 0 }}>
+        <Badge variant="secondary" className="shrink-0 rounded-sm">
           {agreed ? '동의함' : '동의하지 않음'}
         </Badge>
       </div>
@@ -160,7 +157,7 @@ function MarketingChannelCard({
       {agreed && (
         <LoadingButton
           type="button"
-          variant="light-destructive"
+          variant="secondary"
           className="mt-4 w-full"
           loading={pending}
           disabled={pending}
@@ -173,36 +170,11 @@ function MarketingChannelCard({
   );
 }
 
-function SettingsHeader({ onBack }: { onBack: () => void }) {
+function SettingsFrame({ onBack, children }: { onBack: () => void; children: ReactNode }) {
   return (
-    <div
-      className="flex flex-row flex-wrap items-center justify-start gap-2.5 px-4 pt-5 pb-3"
-      style={{
-        position: 'sticky',
-        top: 0,
-        background: 'var(--color-bg)',
-        zIndex: 10,
-        borderBottom: '1px solid var(--color-border)',
-      }}
-    >
-      <Button
-        type="button"
-        aria-label="뒤로 가기"
-        variant="ghost"
-        className={`${TOUCH_ICON} justify-start px-0 hover:bg-transparent`}
-        style={{ color: 'var(--color-text)' }}
-        onClick={onBack}
-      >
-        <ChevronLeft size={20} className="size-5" />
-      </Button>
-      {/* 이 화면의 제목이므로 h1이다(모양은 그대로). */}
-      <h1
-        className="m-0 leading-[1.35]"
-        style={{ fontWeight: 'var(--fw-bold)', fontSize: 'var(--font-size-lg)' }}
-      >
-        마케팅 알림 설정
-      </h1>
-    </div>
+    <PageFrame title="마케팅 알림 설정" back={<MyPageBackButton onBack={onBack} />} column>
+      <div className="flex flex-col items-stretch justify-start gap-4">{children}</div>
+    </PageFrame>
   );
 }
 
@@ -211,22 +183,18 @@ export default function NotificationSettingsPage() {
 
   if (MARKETING_NOT_USED_IN_PILOT) {
     return (
-      <div style={{ maxWidth: 480, margin: '0 auto', paddingBottom: 80 }}>
-        <SettingsHeader onBack={() => router.back()} />
-
-        <div className="flex flex-col items-stretch justify-start gap-4 px-4 py-5">
-          <Alert role="alert" variant="secondary">
-            <AlertDescription>
-              <p className={`${TEXT_SM} mb-1`} style={BOLD}>
-                지금은 마케팅 알림을 보내지 않아요.
-              </p>
-              <p className={TEXT_SM}>
-                주문·결제·배송에 필요한 정보성 연락은 마케팅 동의와 상관없이 계속 보내 드려요.
-              </p>
-            </AlertDescription>
-          </Alert>
-        </div>
-      </div>
+      <SettingsFrame onBack={() => router.back()}>
+        <Alert role="alert" variant="secondary">
+          <AlertDescription>
+            <p className={`${TEXT_SM} mb-1`} style={BOLD}>
+              지금은 마케팅 알림을 보내지 않아요.
+            </p>
+            <p className={TEXT_SM}>
+              주문·결제·배송에 필요한 정보성 연락은 마케팅 동의와 상관없이 계속 보내 드려요.
+            </p>
+          </AlertDescription>
+        </Alert>
+      </SettingsFrame>
     );
   }
 
@@ -292,87 +260,84 @@ function LegacyNotificationSettingsPage() {
       const label = CHANNELS.find((candidate) => candidate.id === channel)?.title ?? '마케팅';
       setNotice(`${label} 동의를 철회했어요.`);
     } catch (cause: unknown) {
-      setError(settingsErrorMessage(cause, '마케팅 동의를 철회하지 못했어요. 잠시 후 다시 시도해 주세요.'));
+      setError(
+        settingsErrorMessage(cause, '마케팅 동의를 철회하지 못했어요. 잠시 후 다시 시도해 주세요.'),
+      );
     } finally {
       setPendingChannel(null);
     }
   }
 
   return (
-    <div style={{ maxWidth: 480, margin: '0 auto', paddingBottom: 80 }}>
-      <SettingsHeader onBack={() => router.back()} />
-
-      <div className="flex flex-col items-stretch justify-start gap-4 px-4 py-5">
-        <div className="rounded-[8px] p-4" style={{ background: 'var(--color-surface-muted)' }}>
-          <p className={`${TEXT_SM} mb-1`} style={BOLD}>
-            정보성 연락은 계속 제공됩니다
-          </p>
-          <p className={TEXT_SM} style={{ color: 'var(--color-text-secondary)' }}>
-            주문·결제·배송을 위한 정보성 연락은 선택 마케팅과 별개이며, 마케팅 동의 여부와 관계없이
-            필요한 안내를 받을 수 있습니다.
-          </p>
-        </div>
-
-        <p className={TEXT_SM} style={{ color: 'var(--color-text-secondary)' }}>
-          아래 상태는 로그인한 계정의 서버 저장값을 새로 확인한 결과입니다.
+    <SettingsFrame onBack={() => router.back()}>
+      <div className="rounded-lg p-4" style={{ background: 'var(--color-surface-muted)' }}>
+        <p className={`${TEXT_SM} mb-1`} style={BOLD}>
+          정보성 연락은 계속 제공됩니다
         </p>
-
-        {loading && (
-          <p
-            className="m-0 p-0 py-8 text-center text-[16px] leading-[1.55]"
-            style={{ color: 'var(--color-text-secondary)' }}
-          >
-            현재 동의 상태를 확인하는 중...
-          </p>
-        )}
-
-        {error && (
-          <Alert role="alert" variant="destructive">
-            <AlertDescription>
-              <div className="flex flex-col items-stretch justify-start gap-3">
-                <p className={TEXT_SM}>{error}</p>
-                {!preferences && status === 'authenticated' && (
-                  <Button
-                    type="button"
-                    variant="light-destructive"
-                    onClick={() => setReloadKey((value) => value + 1)}
-                  >
-                    다시 확인
-                  </Button>
-                )}
-              </div>
-            </AlertDescription>
-          </Alert>
-        )}
-
-        {notice && (
-          // Mantine Alert light green(green-1 면·green-9 글자).
-          <Alert role="alert" className="bg-ui-green-light text-ui-green-light-text">
-            <AlertDescription>
-              <p className={TEXT_SM}>{notice}</p>
-            </AlertDescription>
-          </Alert>
-        )}
-
-        {!loading &&
-          preferences &&
-          CHANNELS.map((channel) => (
-            <MarketingChannelCard
-              key={channel.id}
-              channel={channel}
-              agreed={preferences[channel.id]}
-              pending={pendingChannel === channel.id}
-              onWithdraw={() => handleWithdraw(channel.id)}
-            />
-          ))}
-
-        {!loading && preferences && (
-          <p className={TEXT_SM} style={{ color: 'var(--color-text-secondary)' }}>
-            동의·철회 증거와 보관은 서버 정책에 따라 처리되며 이 화면은 해당 기록에 직접 접근하지
-            않습니다.
-          </p>
-        )}
+        <p className={TEXT_SM} style={{ color: 'var(--color-text-secondary)' }}>
+          주문·결제·배송을 위한 정보성 연락은 선택 마케팅과 별개이며, 마케팅 동의 여부와 관계없이
+          필요한 안내를 받을 수 있습니다.
+        </p>
       </div>
-    </div>
+
+      <p className={TEXT_SM} style={{ color: 'var(--color-text-secondary)' }}>
+        아래 상태는 로그인한 계정의 서버 저장값을 새로 확인한 결과입니다.
+      </p>
+
+      {loading && (
+        <p
+          className="m-0 p-0 py-8 text-center text-[16px] leading-[1.55]"
+          style={{ color: 'var(--color-text-secondary)' }}
+        >
+          현재 동의 상태를 확인하는 중...
+        </p>
+      )}
+
+      {error && (
+        <Alert role="alert" variant="destructive">
+          <AlertDescription>
+            <div className="flex flex-col items-stretch justify-start gap-3">
+              <p className={TEXT_SM}>{error}</p>
+              {!preferences && status === 'authenticated' && (
+                <Button
+                  type="button"
+                  variant="plain"
+                  onClick={() => setReloadKey((value) => value + 1)}
+                >
+                  다시 확인
+                </Button>
+              )}
+            </div>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {notice && (
+        <Alert role="alert" variant="secondary">
+          <AlertDescription>
+            <p className={TEXT_SM}>{notice}</p>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {!loading &&
+        preferences &&
+        CHANNELS.map((channel) => (
+          <MarketingChannelCard
+            key={channel.id}
+            channel={channel}
+            agreed={preferences[channel.id]}
+            pending={pendingChannel === channel.id}
+            onWithdraw={() => handleWithdraw(channel.id)}
+          />
+        ))}
+
+      {!loading && preferences && (
+        <p className={TEXT_SM} style={{ color: 'var(--color-text-secondary)' }}>
+          동의·철회 증거와 보관은 서버 정책에 따라 처리되며 이 화면은 해당 기록에 직접 접근하지
+          않습니다.
+        </p>
+      )}
+    </SettingsFrame>
   );
 }

@@ -9,8 +9,8 @@ export default function CheckoutLayout({ children }: { children: React.ReactNode
   return (
     <>
       {children}
-      {/* Mantine Container size="sm" px="md" pb="lg": 최대 720px, 좌우 16px, 아래 20px, 가운데 정렬 */}
-      <div className="mx-auto max-w-[720px] px-4 pb-5">
+      {/* 휴대폰에서는 화면 양 끝까지 닿는 면이라 모서리를 두지 않는다. */}
+      <div className="mx-auto max-w-[720px] pb-5 [&>footer]:rounded-none pc:max-w-[1280px] pc:px-14 pc:[&>footer]:rounded-lg">
         <BusinessInfoFooter />
       </div>
     </>

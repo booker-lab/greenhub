@@ -20,7 +20,7 @@ export default async function ProductDetailPage({ params }: ProductDetailPagePro
   const hint = await loadProductHint(id);
   return (
     <>
-      <InAppBrowserBar belowFixedHeader />
+      <InAppBrowserBar />
       <ProductDetailClient id={id} hint={hint} />
       <Suspense fallback={null}>
         <ProductJsonLd id={id} />

@@ -21,8 +21,8 @@ export default function LegalArchiveNotice({
   return (
     <div
       style={{
-        background: 'var(--color-surface-muted)',
-        borderRadius: 'var(--radius-sm)',
+        background: 'var(--color-apricot)',
+        borderRadius: 'var(--radius)',
         marginBottom: 24,
         padding: 16,
       }}

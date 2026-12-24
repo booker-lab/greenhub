@@ -53,7 +53,7 @@ export default function ProductRequestBox({
             aria-label="찾는 꽃 이름"
             style={{
               border: 'var(--border)',
-              borderRadius: 'var(--radius-full)',
+              borderRadius: 'var(--radius)',
               flex: 1,
               fontSize: 'var(--font-size-md)',
               minHeight: 'var(--touch-target)',
@@ -67,7 +67,7 @@ export default function ProductRequestBox({
             style={{
               background: 'var(--primary)',
               border: 0,
-              borderRadius: 'var(--radius-full)',
+              borderRadius: 'var(--radius)',
               color: 'var(--primary-foreground)',
               cursor: 'pointer',
               fontSize: 'var(--font-size-md)',

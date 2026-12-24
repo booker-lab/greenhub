@@ -17,8 +17,8 @@ import type { ConfirmDialogContent, ConfirmRow } from '@/lib/confirm-dialog-cont
 /** 확인창 상태. 닫힘 → 열림 → 처리 중(확정을 누른 뒤 요청이 끝날 때까지) 중 하나다. */
 export type ConfirmDialogState = 'closed' | 'open' | 'submitting';
 
-// ② 방향(design-direction §5 "위험 동작 확인창", design-standard §5 소비자 마이페이지): 주문 취소·배송지 삭제가 쓰는 하나의 틀.
-// 제목 = 동작 + 대상 → 대상 정보 상자 → 돈의 흐름 상자 → 빨간 한 줄 → 닫기(외곽선)·초록 확정 하나.
+// 주문 취소·배송지 삭제가 쓰는 하나의 틀.
+// 제목 = 동작 + 대상 → 대상 정보 상자 → 돈의 흐름 상자 → 빨간 한 줄 → 닫기(보조 버튼)·초록 확정 하나.
 // 확정 버튼은 위험도와 상관없이 초록 한 가지이고 빨간 채움 버튼은 쓰지 않는다. 스스로 확인하는 체크는 두지 않는다.
 // 닫기 버튼이 따로 있으므로 오른쪽 위 X는 두지 않는다. 열리면 첫 초점은 닫기에 간다(확정이 첫 초점이면 Enter 한 번에 실행된다).
 // 처리 중에는 Esc·바깥 누름·닫기로 닫히지 않는다.
@@ -65,7 +65,12 @@ export function ConfirmDialog({
             <DialogHeader className="pr-4">
               <DialogTitle
                 className="leading-[1.4]"
-                style={{ fontWeight: 'var(--fw-bold)', fontSize: 'var(--font-size-lg)' }}
+                style={{
+                  fontFamily: 'var(--font-title)',
+                  fontWeight: 'var(--fw-bold)',
+                  fontSize: 21,
+                  letterSpacing: '-0.02em',
+                }}
               >
                 {shown?.title}
               </DialogTitle>
@@ -86,7 +91,7 @@ export function ConfirmDialog({
                   <Button
                     ref={closeRef}
                     type="button"
-                    variant="plain"
+                    variant="secondary"
                     size="md"
                     className="max-sm:w-full"
                     disabled={submitting}
@@ -116,10 +121,10 @@ export function ConfirmDialog({
   );
 }
 
-// 이름–값 줄. 연회색 면(소비자 안내 상자와 같은 면) 안에 줄마다 구분선을 긋고, 긴 값은 말줄임 없이 줄을 나눈다.
+// 이름–값 줄. 흰 창 위라 화면 바탕색 면으로 나누고 줄마다 구분선을 긋고, 긴 값은 말줄임 없이 줄을 나눈다.
 function ConfirmRows({ rows, numeric = false }: { rows: ConfirmRow[]; numeric?: boolean }) {
   return (
-    <dl className="m-0 rounded-[var(--radius)] bg-[var(--color-surface-muted)]">
+    <dl className="m-0 rounded-[var(--radius)] bg-[var(--color-bg)]">
       {rows.map((row, index) => (
         <div
           key={row.label}

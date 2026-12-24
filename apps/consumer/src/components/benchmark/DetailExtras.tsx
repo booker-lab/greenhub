@@ -18,23 +18,23 @@ import { isFeatureOn } from '@/lib/features';
 import { PUBLIC_BUSINESS_INFO } from '@/lib/publicBusinessInfo';
 import { ReviewPhotoStrip } from './ReviewPhotos';
 
-// 상품 상세의 벤치마킹 비교 기능 묶음(품질 보장·크기·관리 안내·판매자 소개·후기·비슷한 꽃).
+// 상품 상세의 벤치마킹 비교 기능 묶음(품질 보장·크기·판매자 소개·후기·비슷한 꽃).
 // 각 칸은 기능 토글이 켜져 있고 보여줄 값이 있을 때만 그린다.
 // 상품정보제공고시만은 법정 표시라 토글과 상관없이 항상 그린다.
 
 const sectionTitle = {
   color: 'var(--color-text)',
-  fontSize: 'var(--font-size-md)',
-  fontWeight: 'var(--fw-extrabold)',
+  fontFamily: 'var(--font-title)',
+  fontSize: 21,
+  fontWeight: 'var(--fw-bold)',
+  letterSpacing: '-0.03em',
+  lineHeight: 1.4,
   margin: 0,
 } as const;
 
-// ① 외형 유지(UI 교체 P5): Mantine Box·Stack·Text 계산값을 Tailwind로 옮겼다.
-// Text = margin 0·굵기 400(fw 없을 때), size sm = 15px/1.45, size lg = 18px/1.6. 간격 xs 10·sm 12·md 16·lg 20.
-// lineClamp는 Mantine처럼 -webkit-box·줄 수·말줄임이다.
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
-    <section aria-labelledby={id} className="pt-5" style={{ borderTop: 'var(--border)' }}>
+    <section aria-labelledby={id}>
       <h2 id={id} style={sectionTitle}>
         {title}
       </h2>
@@ -50,7 +50,7 @@ function Rows({ rows }: { rows: Array<[string, string]> }) {
         <div
           key={label}
           style={{
-            borderBottom: '1px solid var(--color-surface-muted)',
+            borderBottom: '1px solid var(--color-border)',
             display: 'flex',
             justifyContent: 'space-between',
             paddingBottom: 6,
@@ -77,7 +77,7 @@ function Stars({ value }: { value: number }) {
     <span
       role="img"
       aria-label={`별점 ${value.toFixed(1)}점`}
-      style={{ color: '#F5A524', letterSpacing: 1 }}
+      style={{ color: 'var(--color-primary)', letterSpacing: 1 }}
     >
       {'★'.repeat(full)}
       <span style={{ color: 'var(--color-border)' }}>{'★'.repeat(5 - full)}</span>
@@ -104,7 +104,7 @@ export function ReviewsSection({ productId }: { productId: string }) {
           {shown.map((review) => (
             <div
               key={review.id}
-              style={{ borderBottom: '1px solid var(--color-surface-muted)', paddingBottom: 12 }}
+              style={{ borderBottom: '1px solid var(--color-border)', paddingBottom: 12 }}
             >
               <p className="m-0 p-0 text-sm" style={{ fontWeight: 700 }}>
                 <Stars value={review.rating} /> {review.authorName}
@@ -127,9 +127,10 @@ export function ReviewsSection({ productId }: { productId: string }) {
               type="button"
               onClick={() => setExpanded((v) => !v)}
               style={{
-                background: 'var(--color-surface-muted)',
+                background: 'var(--secondary)',
                 border: 0,
-                borderRadius: 'var(--radius-full)',
+                borderRadius: 'var(--radius)',
+                color: 'var(--secondary-foreground)',
                 cursor: 'pointer',
                 fontSize: 'var(--font-size-sm)',
                 fontWeight: 700,
@@ -159,14 +160,14 @@ export function ProductNoticeSection({
     csPhone: PUBLIC_BUSINESS_INFO.phone,
   });
   return (
-    <section aria-labelledby="notice-title" className="pt-5" style={{ borderTop: 'var(--border)' }}>
+    <section aria-labelledby="notice-title" style={{ borderTop: 'var(--border)', borderBottom: 'var(--border)' }}>
       <details>
-        <summary style={{ cursor: 'pointer', minHeight: 'var(--touch-target)' }}>
-          <h2 id="notice-title" style={{ ...sectionTitle, display: 'inline' }}>
+        <summary className="cursor-pointer py-3.5">
+          <h2 id="notice-title" style={{ ...sectionTitle, display: 'inline', fontSize: 18 }}>
             상품 정보 고시
           </h2>
         </summary>
-        <div className="mt-3">
+        <div className="pb-4">
           <Rows rows={PRODUCT_NOTICE_FIELDS.map((field) => [field.label, notice[field.key]])} />
         </div>
       </details>
@@ -197,7 +198,7 @@ function Recommendations({ product, round }: { product: Product; round: PublicSa
             href={`/products/${encodeURIComponent(item.productId)}?round=${encodeURIComponent(round.id)}`}
             style={{
               background: 'var(--color-surface-muted)',
-              borderRadius: 'var(--radius-sm)',
+              borderRadius: 'var(--radius)',
               color: 'inherit',
               padding: 12,
               textDecoration: 'none',
@@ -227,12 +228,9 @@ function Recommendations({ product, round }: { product: Product; round: PublicSa
 export default function DetailExtras({
   product,
   round,
-  hideCare = false,
 }: {
   product: Product;
   round: PublicSaleRound | null;
-  /** 상품 상세 새 구성은 품종 도감 우선 키우는 법을 따로 그리므로 기존 관리 안내 카드를 겹치지 않게 뺀다. */
-  hideCare?: boolean;
 }) {
   // 고시의 생산자 칸이 비어 있으면 매장명을 쓰려고 토글과 상관없이 매장 소개를 읽는다.
   const store = useStoreProfile(
@@ -252,14 +250,13 @@ export default function DetailExtras({
   if (isFeatureOn('size-info') && product.placements?.length) {
     placeRows.push(['어울리는 곳', product.placements.map((p) => PLACEMENT_LABELS[p]).join(', ')]);
   }
-  const care = isFeatureOn('care-guide') && !hideCare ? product.careGuide : undefined;
   const producer =
     isFeatureOn('seller-store') && store && (store.intro || store.story) ? store : null;
 
   // 켜진 기능이 하나도 없어도 고시 칸은 항상 그리므로 묶음 전체를 숨기지 않는다.
 
   return (
-    <div className="flex flex-col gap-5 px-4 pb-5">
+    <div className="flex flex-col gap-8 pt-8">
       {guarantee && (
         <section
           aria-labelledby="guarantee-title"
@@ -298,42 +295,6 @@ export default function DetailExtras({
           >
             경매에서 고른 같은 품종이라 실물 크기는 조금 다를 수 있어요.
           </p>
-        </Section>
-      )}
-
-      {care && (
-        <Section id="care-title" title="이렇게 키워 주세요">
-          <div
-            style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}
-          >
-            {(
-              [
-                ['💧', '물 주기', care.watering],
-                ['☀️', '빛', care.light],
-                ['🌡️', '온도', care.temperature],
-                ['🪴', '분갈이', care.repotting],
-              ] as const
-            ).map(([icon, label, text]) => (
-              <div
-                key={label}
-                className="p-3"
-                style={{
-                  background: 'var(--color-surface-muted)',
-                  borderRadius: 'var(--radius-sm)',
-                }}
-              >
-                <p className="m-0 p-0 text-sm" style={{ fontWeight: 800 }}>
-                  <span aria-hidden>{icon}</span> {label}
-                </p>
-                <p
-                  className="m-0 mt-1 p-0 text-sm font-normal"
-                  style={{ color: 'var(--color-text-secondary)' }}
-                >
-                  {text}
-                </p>
-              </div>
-            ))}
-          </div>
         </Section>
       )}
 

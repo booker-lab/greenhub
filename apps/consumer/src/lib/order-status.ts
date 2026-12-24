@@ -69,3 +69,42 @@ const ORDER_TIMELINE_STEP_LABELS: Partial<Record<OrderStatus, string>> = {
 export function orderTimelineStepLabel(status: OrderStatus): string {
   return ORDER_TIMELINE_STEP_LABELS[status] ?? ORDER_STATUS_LABELS[status] ?? status;
 }
+
+// 주문 상세의 큰 제목(화면 전면 개편, ui-redesign-plan.md §3). 화면 상태가 뜻하는 것만 말하고, 언제 오는지·왜 멈췄는지는
+// 도착일 줄과 안내 상자가 말한다. 상태 이름표(위 표)는 제목 아래에 그대로 함께 보인다.
+const ORDER_STATUS_TITLES: Record<OrderDisplayStatus, string> = {
+  PENDING: '결제를 확인하고 있어요',
+  RECRUITING: '공동구매 인원을 모으고 있어요',
+  CONFIRMED: '주문이 확정됐어요',
+  ACCEPTED: '주문을 받았어요',
+  PREPARING: '꽃을 준비하고 있어요',
+  DELIVERING: '꽃이 오고 있어요',
+  DELIVERY_HELD: '배송이 보류됐어요',
+  HUB_ARRIVED: '꽃이 거점에 도착했어요',
+  PICKED_UP: '픽업이 끝났어요',
+  DELIVERED: '꽃이 도착했어요',
+  CANCELLING: ORDER_CANCELLING_TITLE,
+  CANCELLED: '주문이 취소됐어요',
+  REVIEWED: '구매를 확정했어요',
+  CLOSED_UNDELIVERED: '주문이 종결됐어요',
+};
+
+/**
+ * 주문 상세의 큰 제목. holdActive는 아직 풀리지 않은 배송 보류가 있는지다. 재배송비 결제 뒤 상품 준비 중(PREPARING)으로
+ * 돌아온 주문은 배송이 다시 시작되기를 기다리는 중이라 처음 준비하는 주문과 다르게 말한다. 아직 재배송비를 내지 않아
+ * 손님이 지금 결제할 수 있으면(redeliveryFeePayable, lib/order-delivery-hold-notice isRedeliveryFeePayable) 기다리는
+ * 중이 아니라 결제가 필요하다고 말한다(2026-12-23 사용자 결정).
+ * 취소 처리 중(orderDisplayStatus의 CANCELLING)인 주문은 보류나 결제 여부보다 먼저 취소를 말한다(2026-12-24 사용자 결정).
+ */
+export function orderStatusTitle(
+  status: OrderDisplayStatus,
+  {
+    holdActive = false,
+    redeliveryFeePayable = false,
+  }: { holdActive?: boolean; redeliveryFeePayable?: boolean } = {},
+): string {
+  if (status === 'PREPARING' && holdActive) {
+    return redeliveryFeePayable ? '재배송비 결제가 필요해요' : '재배송을 기다리고 있어요';
+  }
+  return ORDER_STATUS_TITLES[status];
+}

@@ -43,7 +43,7 @@ export async function runSteps(page, steps, { apiBase } = {}) {
         .catch(() => {});
       await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
     } else if (step.press) {
-      // 버튼은 접근성 이름으로 누른다(글자가 기호뿐인 버튼·같은 글자가 여러 곳인 버튼). nth로 몇 번째인지 고른다.
+      // 버튼은 접근성 이름으로 누른다(글자가 기호뿐인 버튼·같은 글자가 여러 곳인 버튼). nth로 몇 번째인지 고른다(-1은 마지막).
       const target = page.getByRole('button', { name: step.press, exact: true }).nth(step.nth ?? 0);
       if (!(await appears(target))) return `누를 버튼 없음: ${step.press}`;
       await target.click();

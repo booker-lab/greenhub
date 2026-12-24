@@ -7,7 +7,7 @@ const source = await readFile(new URL('./_delivery-info-edit.tsx', import.meta.u
 
 test('주문 상세는 배송 정보 칸 안에서 회차 주문에만 배송지 변경을 그린다', () => {
   assert.match(clientSource, /import \{ DeliveryInfoEdit \} from '\.\/_delivery-info-edit';/);
-  const start = clientSource.indexOf('{detail.isRoundOrder && (\n            <DeliveryInfoEdit');
+  const start = clientSource.search(/\{detail\.isRoundOrder && \(\s*<DeliveryInfoEdit/);
   assert.notEqual(start, -1);
   const block = clientSource.slice(start, clientSource.indexOf('/>', start));
   // 최신 조회가 아니면 막도록 읽기 상태와 원본 응답, 다시 읽기를 넘긴다.

@@ -7,7 +7,7 @@ import {
 } from '@greenhub/shared';
 import { flowerLookRows, type FlowerLookRow } from '@/lib/dogam-label';
 
-// 상품 상세 새 구성(product-detail-restructure)에서 보여 줄 구역을 고르는 순수 로직.
+// 회차 상품 상세에서 보여 줄 구역을 고르는 순수 로직.
 // 칸이 비면 그 구역만 빼고, 키우는 법은 품종 도감을 먼저 쓰되 도감에 값이 없을 때만 상품 값을 쓴다.
 
 export type CareGuideSource = 'variety' | 'product';
@@ -15,7 +15,6 @@ export type CareGuideSource = 'variety' | 'product';
 export interface CareGuideRow {
   key: string;
   label: string;
-  icon: string;
   text: string;
 }
 
@@ -56,14 +55,14 @@ interface ProductDetailSectionInput {
 }
 
 const VARIETY_CARE_FIELDS = [
-  { key: 'watering', label: '물 주기', icon: '💧' },
-  { key: 'light', label: '빛', icon: '☀️' },
-  { key: 'temperature', label: '온도', icon: '🌡️' },
+  { key: 'watering', label: '물 주기' },
+  { key: 'light', label: '빛' },
+  { key: 'temperature', label: '온도' },
 ] as const;
 
 const PRODUCT_CARE_FIELDS = [
   ...VARIETY_CARE_FIELDS,
-  { key: 'repotting', label: '분갈이', icon: '🪴' },
+  { key: 'repotting', label: '분갈이' },
 ] as const;
 
 function trimmed(value: unknown): string | null {
@@ -91,12 +90,12 @@ export function resolveRoundNote(
 
 function careRows(
   guide: Record<string, unknown> | null | undefined,
-  fields: readonly { key: string; label: string; icon: string }[],
+  fields: readonly { key: string; label: string }[],
 ): CareGuideRow[] {
   if (!guide) return [];
-  return fields.flatMap(({ key, label, icon }) => {
+  return fields.flatMap(({ key, label }) => {
     const text = trimmed(guide[key]);
-    return text ? [{ key, label, icon, text }] : [];
+    return text ? [{ key, label, text }] : [];
   });
 }
 

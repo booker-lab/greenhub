@@ -221,19 +221,28 @@ test('더 이전 방침·약관 공개본도 글자 그대로 보관하고 현�
   assert.doesNotMatch(loadSource('app', 'sitemap.ts'), /\/(privacy|terms)\/20/);
 });
 
-test('법적 문서 제목은 화면 제목 기준 22/800이다', () => {
+test('법적 문서 제목은 다른 손님 화면과 같은 명조 제목이다', () => {
   const source = loadSource('components', 'LegalDocumentPage.tsx');
-  assert.match(source, /<h1\s+style=\{\{\s*fontSize: 22,\s*fontWeight: 'var\(--fw-extrabold\)'/);
+  assert.match(source, /<h1 className="[^"]*text-\[34px\][^"]*" style=\{TITLE_STYLE\}>/);
   assert.doesNotMatch(source, /clamp\(1\.75rem/);
 });
 
-test('현재 방침·약관의 절 제목은 섹션 제목 기준 18/800이다', () => {
-  for (const doc of ['privacy', 'terms']) {
-    const source = loadSource('app', doc, 'page.tsx');
+test('방침·약관(이전 판 포함)의 절 제목은 구역 제목 기준 명조 21px이다', () => {
+  const pages = [
+    ['privacy'],
+    ['privacy', '2026-08-19'],
+    ['privacy', '2026-08-30'],
+    ['privacy', '2026-11-01'],
+    ['privacy', '2026-11-08'],
+    ['terms'],
+    ['terms', '2026-08-19'],
+    ['terms', '2026-08-30'],
+  ];
+  for (const segments of pages) {
     assert.match(
-      source,
-      /const headingStyle = \{\s*fontSize: 'var\(--font-size-lg\)',\s*fontWeight: 'var\(--fw-extrabold\)'/,
-      doc,
+      loadSource('app', ...segments, 'page.tsx'),
+      /const headingStyle = \{[^}]*fontFamily: 'var\(--font-title\)',\s*fontSize: 21,/,
+      segments.join('/'),
     );
   }
 });

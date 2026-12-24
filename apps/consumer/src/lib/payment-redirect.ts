@@ -1,3 +1,5 @@
+import { type PurchaseLine, readPurchaseLines } from '@/lib/checkout-purchase';
+
 /**
  * PortOne V2 결제창의 리다이렉트 복귀 계약.
  *
@@ -21,6 +23,8 @@ const MAX_MESSAGE_LENGTH = 200;
 const MAX_ROUND_ITEMS = 100;
 // 결제창에서 오래 머문 경우까지 고려하되, 남은 기록이 다른 결제의 정리에 쓰이지 않게 제한한다.
 const PENDING_ORDER_PAYMENT_TTL_MS = 2 * 60 * 60 * 1000;
+// 결과를 모르는 결제가 이어져도 앞 결제의 기록을 덮어쓰지 않게 주문마다 따로 둔다. 오래된 것부터 버린다.
+const MAX_PENDING_ORDER_PAYMENTS = 5;
 
 export const DEFAULT_PAYMENT_FAILURE_MESSAGE = '결제가 취소됐거나 완료되지 않았어요.';
 
@@ -34,19 +38,21 @@ export type PaymentRedirectResult =
   | { kind: 'failure'; paymentId: string | null; code: string; message: string | null }
   | { kind: 'success'; paymentId: string };
 
-/** 결제 전에 저장하고 리다이렉트 복귀 뒤 한 번만 소비하는 주문 결제 정보. 결제 시도 ID는 담지 않는다. */
+/** 결제창을 열기 전에 저장하고 결과가 정해지면 지우는 주문 결제 정보. 이 결제가 산 것(CheckoutPurchase)을 담는다. */
 export interface PendingOrderPayment {
   version: 1;
   paymentId: string;
-  /** 결제 성공 뒤 로컬 장바구니에서 뺄 회차 상품(#328과 같은 의미). */
-  roundItemIds: string[];
-  /** 결제 성공 뒤 sessionStorage `checkout_cart`를 비울지 여부. */
-  clearCheckoutCart: boolean;
+  /** 이 결제로 산 회차 상품 줄. 회차가 아닌 주문은 빈 배열, 이전 버전이 남긴 기록은 null(서버 주문에서 읽는다). */
+  lines: PurchaseLine[] | null;
+  /** 주문을 만든 결제 시도 ID. 모르면 null. */
+  attemptId: string | null;
   /** legacy 장바구니에서 이번 결제 뒤 아직 결제되지 않은 상품 수. */
   unpaidItemCount: number;
   /** 실패·취소 뒤 다시 결제할 체크아웃 경로. */
   retryPath: string | null;
   createdAt: number;
+  /** 결과를 모르는 앞 시도의 기록이 있던 주문을 다시 시도했다. 이번 시도를 취소해도 앞 시도가 결제됐을 수 있어 지우지 않는다. */
+  retried?: true;
 }
 
 export type OrderPaymentReturn =
@@ -56,8 +62,6 @@ export type OrderPaymentReturn =
   | {
       kind: 'confirm';
       orderId: string;
-      roundItemIds: string[];
-      clearCheckoutCart: boolean;
       unpaidItemCount: number;
     };
 
@@ -173,18 +177,19 @@ function isRetryPath(value: unknown): value is string {
 
 export function createPendingOrderPayment(input: {
   paymentId: string;
-  roundItemIds?: readonly string[];
-  clearCheckoutCart: boolean;
+  lines?: PurchaseLine[] | null;
+  attemptId?: string | null;
   unpaidItemCount?: number;
   retryPath: string | null;
   now: number;
 }): PendingOrderPayment | null {
-  const roundItemIds = [...(input.roundItemIds ?? [])];
+  const lines = input.lines === undefined ? [] : input.lines;
   const unpaidItemCount = input.unpaidItemCount ?? 0;
   if (
     !isSafePaymentIdentifier(input.paymentId) ||
-    roundItemIds.length > MAX_ROUND_ITEMS ||
-    !roundItemIds.every(isSafePaymentIdentifier) ||
+    (lines !== null &&
+      (lines.length > MAX_ROUND_ITEMS ||
+        !lines.every((line) => isSafePaymentIdentifier(line.roundItemId)))) ||
     !Number.isSafeInteger(unpaidItemCount) ||
     unpaidItemCount < 0 ||
     !Number.isSafeInteger(input.now)
@@ -194,30 +199,18 @@ export function createPendingOrderPayment(input: {
   return {
     version: 1,
     paymentId: input.paymentId,
-    roundItemIds,
-    clearCheckoutCart: input.clearCheckoutCart,
+    lines,
+    attemptId: input.attemptId ?? null,
     unpaidItemCount,
     retryPath: isRetryPath(input.retryPath) ? input.retryPath : null,
     createdAt: input.now,
   };
 }
 
-export function readPendingOrderPayment(
-  raw: string | null,
-  now: number,
-): PendingOrderPayment | null {
-  if (!raw) return null;
-  let value: unknown;
-  try {
-    value = JSON.parse(raw);
-  } catch {
-    return null;
-  }
+function readPendingOrderPayment(value: unknown, now: number): PendingOrderPayment | null {
   if (
     !isRecord(value) ||
     value.version !== 1 ||
-    typeof value.clearCheckoutCart !== 'boolean' ||
-    !Array.isArray(value.roundItemIds) ||
     typeof value.createdAt !== 'number' ||
     !Number.isSafeInteger(value.createdAt) ||
     value.createdAt > now ||
@@ -226,13 +219,31 @@ export function readPendingOrderPayment(
   ) {
     return null;
   }
-  return createPendingOrderPayment({
+  const lines = value.lines == null ? null : readPurchaseLines(value.lines);
+  if (value.lines != null && lines === null) return null;
+  const pending = createPendingOrderPayment({
     paymentId: value.paymentId as string,
-    roundItemIds: value.roundItemIds as string[],
-    clearCheckoutCart: value.clearCheckoutCart,
+    lines,
+    attemptId: typeof value.attemptId === 'string' ? value.attemptId : null,
     unpaidItemCount: value.unpaidItemCount as number,
     retryPath: value.retryPath as string | null,
     now: value.createdAt,
+  });
+  return pending && value.retried === true ? { ...pending, retried: true } : pending;
+}
+
+/** 남아 있는 결제 전 기록(주문마다 하나, 저장한 순서). 이전 버전은 배열이 아니라 기록 하나를 남겼다. */
+export function readPendingOrderPayments(raw: string | null, now: number): PendingOrderPayment[] {
+  if (!raw) return [];
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  return (Array.isArray(value) ? value : [value]).flatMap((entry) => {
+    const pending = readPendingOrderPayment(entry, now);
+    return pending ? [pending] : [];
   });
 }
 
@@ -240,8 +251,8 @@ export function readPendingOrderPayment(
  * 주문 결제 복귀 처리 방침.
  * - 실패·취소: 안내 + 체크아웃으로 돌아가는 길만 준다. 결제 시도 ID는 저장하지 않으므로
  *   다시 결제하면 새 clientOrderRequestId로 주문한다(#328 의미).
- * - 성공 쿼리: 주문 ID(= paymentId)로 서버 상태를 조회해 확정한다. 장바구니 정리는
- *   결제 전에 저장한 기록과 paymentId가 일치할 때만 한다.
+ * - 성공 쿼리: 주문 ID(= paymentId)로 서버 상태를 조회해 확정한다. 장바구니 정리도 서버가 결제를 확인한 뒤
+ *   결제 전에 저장한 기록이 그 주문의 것일 때만 한다(lib/paid-checkout-cleanup settleConfirmedOrder).
  */
 export function resolveOrderPaymentReturn(
   result: PaymentRedirectResult,
@@ -261,8 +272,6 @@ export function resolveOrderPaymentReturn(
   return {
     kind: 'confirm',
     orderId: result.paymentId,
-    roundItemIds: matchesPending ? pending.roundItemIds : [],
-    clearCheckoutCart: matchesPending ? pending.clearCheckoutCart : false,
     unpaidItemCount: matchesPending ? pending.unpaidItemCount : 0,
   };
 }
@@ -340,69 +349,92 @@ export function isRedeliveryPaymentCheckSettled(body: unknown): boolean {
   return typeof status === 'string' && status !== 'PENDING' && status !== 'NONE';
 }
 
+function loadPendingOrderPayments(storage: PaymentStorage | null, now: number) {
+  try {
+    return readPendingOrderPayments(
+      storage?.getItem(PENDING_ORDER_PAYMENT_STORAGE_KEY) ?? null,
+      now,
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writePendingOrderPayments(
+  storage: PaymentStorage | null,
+  records: PendingOrderPayment[],
+): boolean {
+  if (!storage) return false;
+  try {
+    if (records.length === 0) storage.removeItem(PENDING_ORDER_PAYMENT_STORAGE_KEY);
+    else storage.setItem(PENDING_ORDER_PAYMENT_STORAGE_KEY, JSON.stringify(records));
+    return true;
+  } catch {
+    // 저장소가 막혀도 결제는 진행한다.
+    return false;
+  }
+}
+
+/** 결제창을 열기 전에 이 주문의 기록을 남긴다. 다른 주문의 기록은 그대로 둔다. 저장했으면 true다. */
 export function savePendingOrderPayment(
   storage: PaymentStorage | null,
   pending: PendingOrderPayment | null,
-): void {
-  if (!storage) return;
-  try {
-    if (pending) storage.setItem(PENDING_ORDER_PAYMENT_STORAGE_KEY, JSON.stringify(pending));
-    else storage.removeItem(PENDING_ORDER_PAYMENT_STORAGE_KEY);
-  } catch {
-    // 저장소가 막혀도 결제는 진행한다. 복귀 뒤 장바구니 정리만 생략된다.
-  }
+): boolean {
+  if (!pending) return false;
+  const records = loadPendingOrderPayments(storage, pending.createdAt);
+  const others = records.filter((record) => record.paymentId !== pending.paymentId);
+  const saved: PendingOrderPayment =
+    others.length < records.length ? { ...pending, retried: true } : pending;
+  return writePendingOrderPayments(storage, [...others, saved].slice(-MAX_PENDING_ORDER_PAYMENTS));
 }
 
 /**
- * 저장소에 남은 복귀용 기록(raw)이 이번 결제 시도가 저장한 기록(owned)인지 판정한다.
- * 결제 ID와 저장 시각이 모두 같을 때만 같은 시도로 본다. 같은 탭 복귀 뒤 새 결제가 새 기록을
- * 저장했다면 늦게 끝난 이전 결제창의 정리가 새 기록을 지우지 않게 하려는 판단이다.
- * 기록이 손상됐거나 이번 시도가 저장한 기록이 없으면 지우지 않는다.
+ * 이번 결제창이 저장한 기록일 때만 지운다. 저장 시각까지 같아야 같은 시도다. 같은 주문의 결제창을 다시 연 뒤에 늦게 끝난
+ * 이전 결제창이 새 기록을 지우지 않는다. 앞 시도의 결과를 모르는 주문(retried)이면 남긴다.
  */
-export function isOwnPendingOrderPayment(
-  raw: string | null,
-  owned: PendingOrderPayment | null,
-): boolean {
-  if (!raw || !owned) return false;
-  let value: unknown;
-  try {
-    value = JSON.parse(raw);
-  } catch {
-    return false;
-  }
-  return (
-    isRecord(value) && value.paymentId === owned.paymentId && value.createdAt === owned.createdAt
-  );
-}
-
-/** 이번 결제 시도가 저장한 복귀용 기록일 때만 지운다(다른 시도의 기록은 남긴다). */
 export function clearOwnPendingOrderPayment(
   storage: PaymentStorage | null,
   owned: PendingOrderPayment | null,
 ): void {
-  if (!storage || !owned) return;
-  try {
-    if (isOwnPendingOrderPayment(storage.getItem(PENDING_ORDER_PAYMENT_STORAGE_KEY), owned)) {
-      storage.removeItem(PENDING_ORDER_PAYMENT_STORAGE_KEY);
-    }
-  } catch {
-    // 저장소가 막혀도 결제 결과 처리는 이어 간다. 남은 기록은 유효 시간이 지나면 쓰이지 않는다.
-  }
+  if (!owned) return;
+  const records = loadPendingOrderPayments(storage, Date.now());
+  const rest = records.filter(
+    (record) =>
+      record.paymentId !== owned.paymentId ||
+      record.createdAt !== owned.createdAt ||
+      record.retried,
+  );
+  if (rest.length < records.length) writePendingOrderPayments(storage, rest);
 }
 
-/** 저장된 기록을 한 번만 읽고 지운다. */
-export function takePendingOrderPayment(
+/** 이 주문의 기록. 결제 ID를 모르면 마지막 기록이다(다시 결제할 경로를 찾을 때만 쓴다). 지우지 않는다. */
+export function findPendingOrderPayment(
   storage: PaymentStorage | null,
+  paymentId: string | null,
   now: number,
 ): PendingOrderPayment | null {
-  if (!storage) return null;
-  try {
-    const raw = storage.getItem(PENDING_ORDER_PAYMENT_STORAGE_KEY);
-    storage.removeItem(PENDING_ORDER_PAYMENT_STORAGE_KEY);
-    return readPendingOrderPayment(raw, now);
-  } catch {
-    return null;
-  }
+  const records = loadPendingOrderPayments(storage, now);
+  return (
+    (paymentId === null
+      ? records.at(-1)
+      : records.find((record) => record.paymentId === paymentId)) ?? null
+  );
+}
+
+/** 이 주문의 기록을 지우면서 돌려준다. 없거나 지우지 못했으면 null이다(두 번 정리하지 않게). */
+export function takePendingOrderPayment(
+  storage: PaymentStorage | null,
+  paymentId: string,
+): PendingOrderPayment | null {
+  const records = loadPendingOrderPayments(storage, Date.now());
+  const taken = records.find((record) => record.paymentId === paymentId);
+  if (!taken) return null;
+  return writePendingOrderPayments(
+    storage,
+    records.filter((record) => record !== taken),
+  )
+    ? taken
+    : null;
 }
 
 export interface BrowserPaymentContext {

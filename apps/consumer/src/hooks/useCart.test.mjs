@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
+import { createSourceLoader } from '../test-support/load-source.mjs';
 
 const source = await readFile(new URL('./useCart.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, {
@@ -19,6 +20,7 @@ const requireForTest = (specifier) => {
       useSyncExternalStore: () => [],
     };
   }
+  if (specifier === '@/lib/checkout-purchase') return createSourceLoader()(specifier);
   throw new Error(`예상하지 못한 모듈 요청: ${specifier}`);
 };
 
@@ -28,8 +30,7 @@ new Function('require', 'module', 'exports', compiled)(
   cartModule.exports,
 );
 
-const { addCartItem, isRoundCartItem, parseCartSnapshot, removeCartRoundItems } =
-  cartModule.exports;
+const { addCartItem, isRoundCartItem, parseCartSnapshot, subtractPaidLines } = cartModule.exports;
 
 const legacyItem = {
   productId: 'product-1',
@@ -183,22 +184,34 @@ test('저장소에 이미 혼합된 회차 데이터는 구매 가능한 장바�
   assert.deepEqual(parseCartSnapshot(JSON.stringify([legacyItem, roundItem])), []);
 });
 
-test('결제 완료 정리는 결제한 roundItemId만 빼고 나머지 회차 항목은 보존한다', () => {
-  const otherRoundItem = {
-    ...roundItem,
-    productId: 'product-2',
-    roundItemId: 'round-item-2',
-  };
+const paidLine = (roundItemId, quantity = 1, optionChoiceIds = []) => ({
+  roundItemId,
+  optionChoiceIds,
+  quantity,
+});
 
-  assert.deepEqual(removeCartRoundItems([roundItem, otherRoundItem], ['round-item-1']), [
+test('결제 완료 정리는 결제한 회차 상품만 빼고 나머지 회차 항목은 보존한다', () => {
+  const otherRoundItem = { ...roundItem, productId: 'product-2', roundItemId: 'round-item-2' };
+
+  assert.deepEqual(subtractPaidLines([roundItem, otherRoundItem], [paidLine('round-item-1')]), [
     otherRoundItem,
   ]);
-  assert.deepEqual(removeCartRoundItems([roundItem, otherRoundItem], ['round-item-9']), [
+  assert.deepEqual(subtractPaidLines([roundItem, otherRoundItem], [paidLine('round-item-9')]), [
     roundItem,
     otherRoundItem,
   ]);
 });
 
+test('결제 완료 정리는 같은 옵션이면 결제한 수량만 빼고, 옵션이 다르면 남긴다', () => {
+  const three = { ...roundItem, quantity: 3 };
+  assert.deepEqual(subtractPaidLines([three], [paidLine('round-item-1', 2)]), [roundItem]);
+  assert.deepEqual(subtractPaidLines([three], [paidLine('round-item-1', 5)]), []);
+
+  const withOptions = { ...roundItem, optionChoiceIds: ['b', 'a'] };
+  assert.deepEqual(subtractPaidLines([withOptions], [paidLine('round-item-1')]), [withOptions]);
+  assert.deepEqual(subtractPaidLines([withOptions], [paidLine('round-item-1', 1, ['a', 'b'])]), []);
+});
+
 test('결제 완료 정리는 roundItemId가 없는 기존 장바구니 항목을 지우지 않는다', () => {
-  assert.deepEqual(removeCartRoundItems([legacyItem], ['round-item-1']), [legacyItem]);
+  assert.deepEqual(subtractPaidLines([legacyItem], [paidLine('round-item-1')]), [legacyItem]);
 });

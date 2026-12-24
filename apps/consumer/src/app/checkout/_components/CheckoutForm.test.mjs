@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
+import { createRenderer } from '../../../test-support/render.mjs';
 
 const formSource = await readFile(new URL('./CheckoutForm.tsx', import.meta.url), 'utf8');
 const pageSource = await readFile(new URL('../page.tsx', import.meta.url), 'utf8');
@@ -96,7 +97,11 @@ const requireForTest = (specifier) => {
   }
   if (
     specifier === '@greenhub/ui/components/alert' ||
+    specifier === 'lucide-react' ||
+    specifier === '@/components/ProductPhoto' ||
     specifier === '@/components/Button' ||
+    specifier === '@/components/PageFrame' ||
+    specifier === '@/components/PaymentMethodPicker' ||
     specifier === '@greenhub/ui/components/checkbox' ||
     specifier === '@greenhub/ui/components/field' ||
     specifier === '@greenhub/ui/components/input' ||
@@ -173,7 +178,7 @@ test('회차 결제는 상품·가격·회차 변경 확인 전 차단하고 요
   assert.match(formSource, /setRoundDetailsConfirmed\(false\)/);
   assert.match(formSource, /confirmationKey/);
   assert.match(pageSource, /상품·가격·회차 정보가 바뀌어 결제할 수 없어요/);
-  assert.match(formSource, /effectiveCanPay\s*=\s*canPay\s*&&\s*\(!isRoundCheckout\s*\|\|/);
+  assert.match(formSource, /conditionsMet\s*=\s*canPay\s*&&\s*\(!isRoundCheckout\s*\|\|/);
   assert.match(formSource, /disabled=\{!effectiveCanPay\}/);
 });
 
@@ -186,11 +191,8 @@ test('Task 4.14 단일 회차 주문·결제와 완료 후 checkout_cart 삭제 
   assert.match(roundCheckoutSource, /roundItems: cartItems/);
   assert.doesNotMatch(roundCheckoutSource, /for \(const item of cartItems\)/);
   assert.match(roundCheckoutSource, /state !== 'done' \|\| !orderId/);
-  assert.match(roundCheckoutSource, /removeItem\('checkout_cart'\)/);
-  assert.ok(
-    roundCheckoutSource.indexOf("state !== 'done' || !orderId") <
-      roundCheckoutSource.indexOf("removeItem('checkout_cart')"),
-  );
+  // 삭제는 화면이 아니라 usePayment가 결제 성공 직후 한다(lib/paid-checkout-cleanup, usePayment.test.mjs가 실행해 본다).
+  assert.doesNotMatch(roundCheckoutSource, /removeItem\('checkout_cart'\)/);
 });
 
 test('연락처 형식 오류는 칸을 벗어난 뒤에만 보여 준다', () => {
@@ -246,12 +248,21 @@ test('결제 화면 세 곳은 기본 결제수단을 고정하지 않고 선택
   assert.equal(pageSource.match(/useState<PaymentMethod>\(DEFAULT_PAYMENT_METHOD\)/g)?.length, 3);
 });
 
-test('결제 버튼 문구는 고른 결제수단을 따른다', () => {
+test('결제 버튼 문구는 고른 결제수단을 따른다', async () => {
   const { paymentButtonLabel } = loadPaymentMethodOptions({});
   assert.equal(paymentButtonLabel('kakaopay'), '카카오페이로 결제하기');
   assert.equal(paymentButtonLabel('naverpay'), '네이버페이로 결제하기');
   assert.equal(paymentButtonLabel('card'), '카드로 결제하기');
-  assert.match(formSource, /PAYMENT_METHOD_OPTIONS\.map/);
+  // 고르는 칸은 주문 상세와 함께 쓰는 부품이 그린다.
+  const pickerSource = await readFile(
+    new URL('../../../components/PaymentMethodPicker.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(pickerSource, /PAYMENT_METHOD_OPTIONS\.map/);
+  assert.match(
+    formSource,
+    /<PaymentMethodPicker[^>]*value=\{paymentMethod\}\s+onChange=\{onPaymentMethodChange\}/,
+  );
   assert.match(formSource, /paymentButtonLabel\(paymentMethod\)/);
 });
 
@@ -264,17 +275,15 @@ test('회차 결제 버튼이 꺼져 있으면 버튼 바로 위에 빠진 조�
   assert.match(formSource, /detailsConfirmed: roundDetailsConfirmed/);
   assert.match(
     formSource,
-    /isRoundCheckout && roundPayReadiness && !effectiveCanPay && !isLoading/,
+    /isRoundCheckout &&\s+roundPayReadiness &&\s+!conditionsMet &&\s+!isLoading/,
   );
   assert.match(formSource, /결제하려면 아래 내용을 확인해 주세요\./);
   // 안내는 결제 버튼 바로 앞에 그리고 버튼이 안내를 가리킨다.
-  const blockers = formSource.indexOf('{payBlockers.length > 0 && (');
+  const blockers = formSource.indexOf('{!paidNotice && payBlockerList}');
   const button = formSource.indexOf('<LoadingButton');
   assert.ok(blockers >= 0 && blockers < button);
-  assert.match(
-    formSource,
-    /aria-describedby=\{payBlockers\.length > 0 \? payBlockersId : undefined\}/,
-  );
+  assert.match(formSource, /blockersId = payBlockers\.length > 0 \? payBlockersId : undefined/);
+  assert.match(formSource, /aria-describedby=\{blockersId\}/);
   assert.match(
     pageSource,
     /roundPayReadiness=\{\{ phoneValid: deliveryPhoneValid, giftReady, packageLabelReady \}\}/,
@@ -285,9 +294,9 @@ test('회차 마감 안내는 결제 버튼 바로 위에 두고 빠진 조건 �
   assert.match(formSource, /closedNotice\?: ReactNode;/);
   assert.match(
     formSource,
-    /!closedNotice && isRoundCheckout && roundPayReadiness && !effectiveCanPay && !isLoading/,
+    /!closedNotice &&\s+isRoundCheckout &&\s+roundPayReadiness &&\s+!conditionsMet &&\s+!isLoading/,
   );
-  const blockers = formSource.indexOf('{payBlockers.length > 0 && (');
+  const blockers = formSource.indexOf('{!paidNotice && payBlockerList}');
   const notice = formSource.indexOf('{closedNotice}');
   const button = formSource.indexOf('<LoadingButton');
   assert.ok(blockers >= 0 && blockers < notice && notice < button);
@@ -324,11 +333,142 @@ test('주소 검색을 쓸 수 없거나 고객이 고르면 주소·우편번�
 test('회차 결제 필수 고지는 회차 도착 시각으로 배송 약속을 쓴다', () => {
   assert.match(
     formSource,
-    /직접배송만 제공하며 \{formatRoundDeliveryPromise\(roundDeliveryEndAt\)\}\s*합니다\./,
+    /직접배송만 제공하며\s*(?:\{' '\}\s*)?\{formatRoundDeliveryPromise\(roundDeliveryEndAt\)\}\s*합니다\./,
   );
   assert.doesNotMatch(formSource, /제공하며 화요일 오전 9시까지/);
   assert.match(
     pageSource,
     /roundDeliveryEndAt=\{schedule\?\.round\.schedule\.deliveryEndAt \?\? null\}/,
   );
+});
+
+test('주문·결제를 처리하는 동안에는 뒤로 버튼을 누를 수 없다', async () => {
+  const frameSource = await readFile(
+    new URL('../../../components/PageFrame.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(formSource, /<PageFrame [^>]*backDisabled=\{isLoading\}/);
+  assert.match(frameSource, /onClick=\{goBack\} disabled=\{backDisabled\}/);
+  assert.match(frameSource, /onClick=\{onClick\}\s+disabled=\{disabled\}/);
+});
+
+/** 회차 결제 폼을 실제 코드로 그린다. 확인 체크 같은 폼의 상태도 그대로 움직인다. */
+function mountRoundForm(props = {}) {
+  const host = (name) => ({ [name]: name });
+  const { load, mount } = createRenderer({
+    '@greenhub/ui/components/alert': { Alert: 'alert', AlertDescription: 'div' },
+    '@greenhub/ui/components/checkbox': host('Checkbox'),
+    '@greenhub/ui/components/field': { Field: 'div', FieldDescription: 'p', FieldLabel: 'label' },
+    '@greenhub/ui/components/input': host('Input'),
+    '@greenhub/ui/components/textarea': host('Textarea'),
+    '@greenhub/ui/lib/utils': { cn: (...names) => names.filter(Boolean).join(' ') },
+    '@/components/Button': host('Button'),
+    '@/components/LoadingButton': host('LoadingButton'),
+    '@/components/PageFrame': { default: 'main' },
+    '@/components/PaymentMethodPicker': { default: 'picker' },
+    '@/components/ProductPhoto': { default: 'photo' },
+    '@/components/benchmark/GiftFields': { default: 'gift' },
+    '@/components/benchmark/PackageLabelFields': { default: 'label-fields' },
+  });
+  const pays = [];
+  const form = mount(load('@/app/checkout/_components/CheckoutForm').default, {
+    items: [
+      {
+        productId: 'p1',
+        name: '난초',
+        price: 10_000,
+        image: '',
+        quantity: 1,
+        saleType: 'normal',
+        deliveryMethod: 'direct',
+        storeId: 's1',
+        roundId: 'r1',
+        roundItemId: 'i1',
+        roundPrice: 10_000,
+      },
+    ],
+    totalAmount: 10_000,
+    address: { address: '경기도 이천시 창전동 1', addressDetail: '', zipCode: '' },
+    onAddressChange: () => {},
+    deliveryPhone: '010-1234-5678',
+    onDeliveryPhoneChange: () => {},
+    paymentMethod: 'kakaopay',
+    onPaymentMethodChange: () => {},
+    isLoading: false,
+    canPay: true,
+    error: null,
+    onPay: () => pays.push('pay'),
+    roundPayReadiness: { phoneValid: true, giftReady: true, packageLabelReady: true },
+    ...props,
+  });
+  form.start();
+  const find = (type) => form.nodes().find((node) => node.type === type);
+  return {
+    ...form,
+    find,
+    check: (checked) => find('Checkbox').props.onCheckedChange(checked),
+    payButton: () => find('LoadingButton').props,
+    texts: () => form.nodes().map((node) => node.text),
+    pays,
+  };
+}
+
+test('하나 더 결제하기는 결제 버튼과 똑같은 조건일 때만 눌리고, 빠진 조건을 안내 아래에 보인다', () => {
+  const paidNotice = ({ canPay, blockersId }) => ({
+    type: 'again',
+    props: { disabled: !canPay, 'aria-describedby': blockersId },
+  });
+  const blockedBy = (form) => {
+    const nodes = form.nodes();
+    const again = form.find('again').props;
+    const listAt = nodes.findIndex(
+      (node) => node.props.id && node.props.id === again['aria-describedby'],
+    );
+    if (listAt >= 0) {
+      assert.ok(listAt > nodes.findIndex((node) => node.type === 'again'), '안내 아래에 보인다');
+      assert.ok(listAt < nodes.findIndex((node) => node.type === 'LoadingButton'));
+    }
+    return again.disabled ? (nodes[listAt]?.text ?? '이유 없음') : null;
+  };
+
+  // 안내가 있든 없든 같은 조건으로 켜지고 꺼진다.
+  const plain = mountRoundForm();
+  const paid = mountRoundForm({ paidNotice });
+  const same = (blocked) => {
+    assert.equal(plain.payButton().disabled, blocked !== null);
+    if (blocked === null) assert.equal(blockedBy(paid), null);
+    else assert.match(blockedBy(paid), blocked);
+    // 안내가 보이는 동안 원래 결제 버튼은 늘 꺼져 있어, 고르기 전에는 결제가 이어지지 않는다.
+    assert.equal(paid.payButton().disabled, true);
+    paid.payButton().onClick();
+    assert.deepEqual(paid.pays, []);
+  };
+  const both = (change) => {
+    change(plain);
+    change(paid);
+  };
+
+  same(/확인하고 체크해 주세요/);
+  both((form) => form.check(true));
+  same(null);
+  // 체크를 풀면 바로 꺼진다.
+  both((form) => form.check(false));
+  same(/확인하고 체크해 주세요/);
+  both((form) => form.check(true));
+  // 이천시 밖 주소로 바꾸거나 지워도 꺼진다.
+  const address = (value) => ({ address: { address: value, addressDetail: '', zipCode: '' } });
+  both((form) => form.update(address('서울시 강남구 역삼동 1')));
+  same(/경기도 이천시 주소만/);
+  both((form) => form.update(address('')));
+  same(/배송지 주소를/);
+  both((form) => form.update(address('경기도 이천시 부발읍 1')));
+  same(null);
+  // 연락처·라벨처럼 화면이 판단하는 조건도 같다.
+  both((form) =>
+    form.update({
+      canPay: false,
+      roundPayReadiness: { phoneValid: false, giftReady: true, packageLabelReady: false },
+    }),
+  );
+  same(/휴대폰 번호로[\s\S]*포장 라벨 문구/);
 });

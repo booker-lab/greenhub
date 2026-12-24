@@ -21,7 +21,7 @@ test('round_direct 공동구매 직접 진입은 내부 홈 경로로 대체 이
 test('판매 모드 확인 전과 round_direct 이동 중에는 legacy 공동구매 화면을 노출하지 않는다', () => {
   const guardPosition = source.indexOf("storeMode.status !== 'ready'");
   const redirectGuardPosition = source.indexOf("storeMode.salesMode === 'round_direct'");
-  const legacyContentPosition = source.indexOf('⚡ 공동구매');
+  const legacyContentPosition = source.indexOf('>\n            공동구매\n');
 
   assert.ok(guardPosition >= 0);
   assert.ok(redirectGuardPosition >= 0);

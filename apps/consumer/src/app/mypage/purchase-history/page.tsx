@@ -1,11 +1,13 @@
 'use client';
 
-import { Button, ButtonLink } from '@greenhub/ui/components/button';
 import Link from 'next/link';
 import { notFound, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useEffect, useMemo } from 'react';
-import ResilientImage, { PRODUCT_IMAGE_FALLBACK } from '@/components/ResilientImage';
+import { PhotoPending } from '@/components/ProductPhoto';
+import { Button, ButtonLink } from '@/components/Button';
+import { TITLE_STYLE } from '@/components/PageFrame';
+import ResilientImage from '@/components/ResilientImage';
 import { readCreatedAtMillis, useOrders } from '@/hooks/useOrders';
 import { isFeatureOn } from '@/lib/features';
 import { collectPurchaseHistory } from '@/lib/purchase-history';
@@ -39,10 +41,7 @@ function formatPurchaseDay(millis: number) {
     : KST_DAY_WITH_YEAR.format(date);
 }
 
-// ① 외형 유지(UI 교체 P5): Mantine Container sm(720px, 좌우 md 16·위 lg 20·아래 100)·Title h1(줄 높이 1.3)·
-// Text(p, 크기 prop이 없어 줄 높이 1.55, 글자 크기만 style로 바꿈)·Group·Stack(gap sm 12·md 16)·
-// Button(radius xl, default xs = plain xs)과 같은 값.
-const TITLE = 'm-0 text-[22px] leading-[1.3] font-extrabold';
+const TITLE = 'm-0 text-[22px] leading-[1.3]';
 const TEXT = 'm-0 p-0 leading-[1.55]';
 
 const mutedTextStyle = {
@@ -77,7 +76,9 @@ function PurchaseHistoryContent() {
     <div className="mx-auto max-w-[720px] px-4 pt-5 pb-[100px]">
       <div className="flex flex-row flex-nowrap items-center justify-start gap-2.5">
         <MyPageBackButton />
-        <h1 className={TITLE}>구매한 꽃</h1>
+        <h1 className={TITLE} style={TITLE_STYLE}>
+          구매한 꽃
+        </h1>
       </div>
       <p className={`${TEXT} mt-1 mb-4`} style={mutedTextStyle}>
         지금까지 산 꽃을 최근에 산 순서로 모았어요. 취소·환불됐거나 결제가 끝나지 않은 주문은 빼요.
@@ -132,18 +133,22 @@ function PurchaseHistoryContent() {
                   height: 56,
                   flexShrink: 0,
                   overflow: 'hidden',
-                  borderRadius: 12,
+                  borderRadius: 'var(--photo-radius-sm)',
                   background: 'var(--color-surface-muted)',
                 }}
               >
-                <ResilientImage
-                  fill
-                  src={entry.productImageUrl ?? PRODUCT_IMAGE_FALLBACK}
-                  fallbackSrc={PRODUCT_IMAGE_FALLBACK}
-                  alt=""
-                  sizes="56px"
-                  style={{ objectFit: 'cover' }}
-                />
+                {entry.productImageUrl ? (
+                  <ResilientImage
+                    fill
+                    src={entry.productImageUrl}
+                    fallback={<PhotoPending caption={false} />}
+                    alt=""
+                    sizes="56px"
+                    style={{ objectFit: 'cover' }}
+                  />
+                ) : (
+                  <PhotoPending caption={false} />
+                )}
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <Link

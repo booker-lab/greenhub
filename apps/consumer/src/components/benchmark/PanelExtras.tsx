@@ -14,8 +14,7 @@ export default function PanelExtras({ product, item }: { product: Product; item:
   const summary = reviews?.summary;
   if (!drop && !(summary && summary.count > 0)) return null;
   return (
-    // ① 외형 유지(UI 교체 P5): Mantine Group(gap 10·px md·pt 4)·Text sm(15px/1.45) 계산값.
-    <div className="flex flex-wrap items-center justify-start gap-2.5 px-4 pt-1">
+    <div className="flex flex-wrap items-center justify-start gap-2.5 pt-3">
       {drop && (
         <p
           className="m-0 p-0 text-sm"
@@ -27,9 +26,10 @@ export default function PanelExtras({ product, item }: { product: Product; item:
       {summary && summary.count > 0 && (
         <a
           href="#reviews-title"
+          className="inline-flex min-h-11 items-center gap-1"
           style={{ color: 'var(--color-text)', fontSize: 'var(--font-size-sm)', fontWeight: 700 }}
         >
-          <span aria-hidden style={{ color: '#F5A524' }}>
+          <span aria-hidden style={{ color: 'var(--color-primary)' }}>
             ★
           </span>{' '}
           {summary.average.toFixed(1)} · 후기 {summary.count}

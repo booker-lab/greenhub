@@ -57,14 +57,16 @@ test('global-error.tsx: root layout을 대신하므로 html과 body를 직접 �
   assert.doesNotMatch(globalErrorSource, /next\/link/);
 });
 
-test('error.tsx: not-found 화면과 같은 디자인 토큰을 쓴다', () => {
-  const errorSource = source('error.tsx');
-  for (const token of [
-    'var(--color-surface-muted)',
-    'var(--primary)',
-    'var(--touch-target)',
-    'var(--font-size-lg)',
-  ]) {
-    assert.ok(errorSource.includes(token), `${token} 토큰이 없다`);
+test('error.tsx: not-found 화면과 같은 부품(공용 머리·머리 그림·명조 제목·버튼)을 쓴다', () => {
+  for (const name of ['error.tsx', 'not-found.tsx']) {
+    const screen = source(name);
+    for (const part of [
+      '<SiteHeader />',
+      '<EmptyStateIcon icon=',
+      'style={TITLE_STYLE}',
+      '<ButtonLink',
+    ]) {
+      assert.ok(screen.includes(part), `${name}: ${part}이 없다`);
+    }
   }
 });

@@ -16,9 +16,10 @@ const {
   CHECKOUT_ATTEMPT_MAX_AGE_MS,
   CHECKOUT_ATTEMPT_STORAGE_KEY,
   checkoutAttemptFingerprint,
-  clearCheckoutAttempt,
+  clearOwnCheckoutAttempt,
   isCheckoutAttemptEndedRejection,
   loadCheckoutAttemptId,
+  readCheckoutAttemptPaidRejection,
   saveCheckoutAttempt,
 } = loaded.exports;
 
@@ -69,14 +70,17 @@ test('같은 지문·30분 안의 기록만 결제 시도 ID로 돌려주고 지
   );
   // 시계가 거꾸로 가면(저장 시각보다 이른 지금) 믿지 않는다.
   assert.equal(loadCheckoutAttemptId(storage, fingerprint, 500), null);
-  clearCheckoutAttempt(storage);
+  clearOwnCheckoutAttempt(storage, 'attempt-9');
+  clearOwnCheckoutAttempt(storage, null);
+  assert.ok(loadCheckoutAttemptId(storage, fingerprint, 2_000));
+  clearOwnCheckoutAttempt(storage, 'attempt-1');
   assert.equal(loadCheckoutAttemptId(storage, fingerprint, 2_000), null);
 });
 
 test('저장소가 없거나 깨졌거나 접근이 막혀도 던지지 않는다', () => {
   assert.equal(loadCheckoutAttemptId(null, 'f', 0), null);
   saveCheckoutAttempt(null, { id: 'a', fingerprint: 'f', savedAt: 0 });
-  clearCheckoutAttempt(null);
+  clearOwnCheckoutAttempt(null, 'a');
   const broken = memoryStorage();
   broken.setItem(CHECKOUT_ATTEMPT_STORAGE_KEY, '{not json');
   assert.equal(loadCheckoutAttemptId(broken, 'f', 0), null);
@@ -93,7 +97,7 @@ test('저장소가 없거나 깨졌거나 접근이 막혀도 던지지 않는�
   };
   assert.equal(loadCheckoutAttemptId(blocked, 'f', 0), null);
   saveCheckoutAttempt(blocked, { id: 'a', fingerprint: 'f', savedAt: 0 });
-  clearCheckoutAttempt(blocked);
+  clearOwnCheckoutAttempt(blocked, 'a');
 });
 
 test('끝난 시도 거절은 409와 CHECKOUT_ATTEMPT_ENDED 코드가 함께일 때만이다', () => {
@@ -103,11 +107,24 @@ test('끝난 시도 거절은 409와 CHECKOUT_ATTEMPT_ENDED 코드가 함께일 
   assert.equal(isCheckoutAttemptEndedRejection(409, null), false);
 });
 
+test('이미 결제한 시도 거절은 409와 CHECKOUT_ATTEMPT_PAID 코드가 함께일 때만이고 주문 ID를 돌려준다', () => {
+  const body = { code: 'CHECKOUT_ATTEMPT_PAID', orderId: 'order-1' };
+  assert.deepEqual(readCheckoutAttemptPaidRejection(409, body), { orderId: 'order-1' });
+  assert.deepEqual(readCheckoutAttemptPaidRejection(409, { code: body.code }), { orderId: null });
+  assert.equal(readCheckoutAttemptPaidRejection(400, body), null);
+  assert.equal(readCheckoutAttemptPaidRejection(409, { code: 'CHECKOUT_ATTEMPT_ENDED' }), null);
+  assert.equal(readCheckoutAttemptPaidRejection(409, null), null);
+});
+
 test('앱과 API가 같은 코드 문자열을 쓴다', async () => {
   const api = await readFile(
     new URL('../../../api/src/orders/round-order-create.service.ts', import.meta.url),
     'utf8',
   );
-  assert.match(api, /export const CHECKOUT_ATTEMPT_ENDED_CODE = 'CHECKOUT_ATTEMPT_ENDED';/);
-  assert.match(source, /export const CHECKOUT_ATTEMPT_ENDED_CODE = 'CHECKOUT_ATTEMPT_ENDED';/);
+  for (const name of ['CHECKOUT_ATTEMPT_ENDED_CODE', 'CHECKOUT_ATTEMPT_PAID_CODE']) {
+    const declaration = new RegExp(`export const ${name} = '([A-Z_]+)';`);
+    const code = api.match(declaration)?.[1];
+    assert.ok(code, `API에서 ${name}을 찾지 못했다`);
+    assert.equal(source.match(declaration)?.[1], code);
+  }
 });

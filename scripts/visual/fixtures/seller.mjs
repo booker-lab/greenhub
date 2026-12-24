@@ -1,8 +1,17 @@
 // 셀러 앱(어드민 포함) 화면 확인용 고정 데이터.
 // 2026-09-28 프론트 PR #314~#320 육안 확인에 쓴 데이터를 옮겼다. 화면을 추가할 때 경로를 여기에 더한다.
 import { hoursFromNow } from '../clock.mjs';
+import { photoUrls } from '../photos.mjs';
 
 const STORE_ID = 'store-visual-0001';
+
+// 상품 사진(photos.mjs). 소비자 fixture와 같게 빅립은 여러 장, v3는 사진이 없다.
+const PRODUCT_IMAGES = {
+  'product-1': photoUrls(0, 2),
+  'product-2': photoUrls(1),
+  'product-3': [],
+  'product-4': photoUrls(2),
+};
 
 // 겸직(어드민 + 셀러) 계정 — 셀러 화면과 /admin 화면을 한 로그인으로 모두 볼 수 있다.
 export const user = {
@@ -69,7 +78,7 @@ const SELLER_ORDERS = [
         roundItemId: 'round-open-item-1',
         productId: 'product-1',
         productName: '동양란 빅립',
-        productImageUrl: null,
+        productImageUrl: PRODUCT_IMAGES['product-1'][0],
         unitPrice: 43000,
         quantity: 1,
         subtotalAmount: 43000,
@@ -190,7 +199,7 @@ function roundOrder(id, orderNumber, status, items, extra = {}) {
       roundItemId: `round-open-item-${index}`,
       productId: `product-${index}`,
       productName: `동양란 ${name}`,
-      productImageUrl: null,
+      productImageUrl: PRODUCT_IMAGES[`product-${index}`][0] ?? null,
       unitPrice,
       quantity,
       subtotalAmount: unitPrice * quantity,
@@ -617,13 +626,14 @@ function roundItems(round) {
     storeId: STORE_ID,
     productId: `product-${i + 1}`,
     productNameSnapshot: `동양란 ${name}`,
-    productImageUrlSnapshot: null,
+    productImageUrlSnapshot: PRODUCT_IMAGES[`product-${i + 1}`][0] ?? null,
     roundPrice: price,
     saleLimitQuantity: limit,
     reservedQuantity: quantities.reserved[i],
     orderedQuantity: quantities.ordered[i],
     displayOrder: i,
     status: 'ACTIVE',
+    ...(i === 0 ? { roundNote: '꽃대가 두 줄기 이상 곧게 올라온 아이들만 골라 올게요.' } : {}),
     createdAt: round.createdAt,
     updatedAt: round.updatedAt,
   }));
@@ -822,6 +832,7 @@ export const firestoreSeed = {
       createdAt: '2026-08-10T01:00:00.000Z',
     }),
     'product-1': storeProduct('동양란 빅립', 30000, {
+      images: PRODUCT_IMAGES['product-1'],
       createdAt: '2026-09-03T01:00:00.000Z',
       // 비교 기능 상품 추가 정보(소비자 fixture와 같은 값)
       size: { heightCm: 55, widthCm: 40, potDiameterCm: 15, bloomCount: 12 },
@@ -856,12 +867,14 @@ export const firestoreSeed = {
       aliases: ['빅립 동양란', 'Big lip'],
     }),
     'product-2': storeProduct('동양란 만천홍', 25000, {
+      images: PRODUCT_IMAGES['product-2'],
       createdAt: '2026-09-02T01:00:00.000Z',
     }),
     'product-3': storeProduct('동양란 v3', 45000, {
       createdAt: '2026-09-01T01:00:00.000Z',
     }),
     'product-4': storeProduct('오렌지 글로우', 38000, {
+      images: PRODUCT_IMAGES['product-4'],
       isActive: false,
       createdAt: '2026-08-20T01:00:00.000Z',
     }),

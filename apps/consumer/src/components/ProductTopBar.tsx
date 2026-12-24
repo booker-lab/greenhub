@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation';
 import { useCart } from '@/hooks/useCart';
 import { readBackNavigationContext, resolveBackAction } from '@/lib/nav-back';
 
-// ① 외형 유지(UI 교체 P5): Mantine Box(component=header·div)는 스타일이 없는 요소라 같은 요소로 바꿨다.
 export default function ProductTopBar() {
   const router = useRouter();
   const { itemCount } = useCart();
@@ -23,7 +22,7 @@ export default function ProductTopBar() {
         left: 0,
         right: 0,
         zIndex: 100,
-        // ② 홈 흰 머리띠와 같게 아래 1px 선을 두지 않는다(design-direction.md §3.1). 아이콘은 검정.
+        // 바탕과 같은 색이고 아래 선을 두지 않는다.
         backgroundColor: 'var(--color-bg)',
         height: 'calc(52px + env(safe-area-inset-top))',
         paddingTop: 'env(safe-area-inset-top)',

@@ -6,6 +6,7 @@
 //     --set payment-methods  fixtures의 paymentMethodScreens(결제 수단 여러 개, start.mjs --payment-methods all 서버)
 //     --color-scheme dark  브라우저 색 구성(prefers-color-scheme)을 어둡게 해서 찍는다(기본 light). 다크 모드(D5) 촬영용.
 //                      manifest에 남고, 색 구성이 다른 묶음끼리는 이어 찍기·diff·parity를 하지 않는다. label은 따로 둔다.
+//     --viewports      기본은 mobile(390)·tablet(768)·desktop(1280). narrow(360)·pc(1024)·wide(1440)는 고를 때만 찍는다.
 //     --resume         같은 --label의 끊긴 촬영을 이어 찍는다. 기록이 있는 화면은 건너뛰고, --only로 고른 화면은 다시 찍는다.
 //                      기준 시각·화면 폭·--set이 같아야 한다(서버를 다시 띄웠다면 같은 --now로).
 //
@@ -17,10 +18,9 @@
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { APPS, DEV_RESTARTS_FILE, RUNTIME_FILE } from './apps.mjs';
+import { fileURLToPath } from 'node:url';
+import { APPS, DEV_RESTARTS_FILE, harnessSlot, RUNTIME_FILE } from './apps.mjs';
 import { ARIA_EXCLUDED_TAGS, appAriaSnapshot } from './aria-snapshot.mjs';
 import { VISUAL_NOW_ENV } from './clock.mjs';
 import {
@@ -32,6 +32,8 @@ import {
   writeJsonAtomic,
 } from './manifest-store.mjs';
 import { waitForExpectedPath } from './navigation.mjs';
+import { fulfillPhoto, PHOTO_BUCKET_ENV, PHOTO_DIR_ENV } from './photos.mjs';
+import { forgeSessionValue, SESSION_COOKIE } from './session-cookie.mjs';
 import { expectedPathOf, shotProblems } from './soundness.mjs';
 import { runSteps } from './steps.mjs';
 
@@ -48,7 +50,17 @@ const VIEWPORTS = {
   // 판매자 1100px 이하 배치(상단바·메뉴 시트)를 보는 폭.
   tablet: { viewport: { width: 768, height: 1024 }, deviceScaleFactor: 1, hasTouch: true },
   desktop: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 },
+  // 아래 폭은 --viewports로 고를 때만 찍는다: 좁은 휴대폰, PC 배치가 시작되는 폭, 큰 PC.
+  narrow: {
+    viewport: { width: 360, height: 780 },
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+  },
+  pc: { viewport: { width: 1024, height: 768 }, deviceScaleFactor: 1 },
+  wide: { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 },
 };
+const DEFAULT_VIEWPORTS = ['mobile', 'tablet', 'desktop'];
 
 function option(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -64,8 +76,9 @@ if (!app) {
   process.exit(1);
 }
 const base = option('base', `http://127.0.0.1:${app.port}`);
-const runtimeFile = path.join(os.tmpdir(), 'greenhub-visual', appName, RUNTIME_FILE);
-const devRestartsFile = path.join(os.tmpdir(), 'greenhub-visual', appName, DEV_RESTARTS_FILE);
+const { runDir } = harnessSlot(appName);
+const runtimeFile = path.join(runDir, RUNTIME_FILE);
+const devRestartsFile = path.join(runDir, DEV_RESTARTS_FILE);
 /** start.mjs가 센 next dev 메모리 재시작 횟수(파일이 없으면 0). */
 function devRestartCount() {
   try {
@@ -87,7 +100,10 @@ if (!runtime.visualNow) {
 }
 // fixture가 import될 때 서버(start.mjs)와 같은 기준 시각으로 회차 일정을 만든다.
 process.env[VISUAL_NOW_ENV] = runtime.visualNow;
-const viewportNames = option('viewports', Object.keys(VIEWPORTS).join(','))
+// 장바구니처럼 브라우저 저장소에 넣는 사진 주소도 서버와 같은 사진을 가리키게 한다.
+process.env[PHOTO_DIR_ENV] = runtime.photoDir ?? '';
+process.env[PHOTO_BUCKET_ENV] = runtime.photoBucket ?? '';
+const viewportNames = option('viewports', DEFAULT_VIEWPORTS.join(','))
   .split(',')
   .filter(Boolean);
 for (const name of viewportNames) {
@@ -103,7 +119,7 @@ if (!['light', 'dark'].includes(colorScheme)) {
 }
 const label = option('label', 'current');
 const only = option('only', '')?.split(',').filter(Boolean) ?? [];
-const outDir = option('out', path.join(os.tmpdir(), 'greenhub-visual', appName, 'shots', label));
+const outDir = option('out', path.join(runDir, 'shots', label));
 
 const fixture = await import(`./fixtures/${appName}.mjs`);
 const { browserStorage, wishStorage } = fixture;
@@ -168,8 +184,9 @@ async function newContext(browser, viewportName) {
     timezoneId: 'Asia/Seoul',
     colorScheme,
   });
-  // 브라우저에서도 로컬 밖으로 나가는 요청은 막는다.
-  await context.route('**/*', (route) => {
+  // 브라우저에서도 로컬 밖으로 나가는 요청은 막는다. 상품 사진은 가짜 API의 로컬 파일로 답한다.
+  await context.route('**/*', async (route) => {
+    if (await fulfillPhoto(route, apiBase)) return;
     const u = new URL(route.request().url());
     if (['http:', 'https:', 'ws:', 'wss:'].includes(u.protocol) && !allowedHosts.has(u.hostname)) {
       return route.abort();
@@ -179,34 +196,12 @@ async function newContext(browser, viewportName) {
   return context;
 }
 
-// 운영 빌드는 로컬 로그인(Credentials)이 꺼져 있다. 앱의 jwt 콜백이 로그인 직후 만드는 토큰과 같은 모양을
-// start.mjs의 AUTH_SECRET으로 암호화해 세션 쿠키로 넣는다. 앱은 이후 요청마다 가짜 API /auth/session으로
-// 다시 검증한다(revalidateSessionToken). 필드는 세 앱 jwt 콜백의 합집합이다(쓰지 않는 필드는 앱이 무시한다).
-// http 주소라 쿠키 이름에 __Secure- 접두사가 붙지 않는다. Auth.js는 쿠키 이름을 암호화 salt로 쓴다.
-const SESSION_COOKIE = 'authjs.session-token';
+// 운영 빌드는 로컬 로그인(Credentials)이 꺼져 있어 세션 쿠키를 직접 만들어 넣는다(session-cookie.mjs).
 async function forgeSessionCookie(context) {
-  // 앱이 쓰는 next-auth와 같은 설치본을 쓴다(새 의존성 없음).
-  const jwtModule = createRequire(path.join(ROOT, app.dir, 'package.json')).resolve(
-    'next-auth/jwt',
-  );
-  const { encode } = await import(pathToFileURL(jwtModule).href);
-  const { user } = fixture;
-  const token = {
-    name: user.name,
-    email: user.email,
-    sub: user.id,
-    id: user.id,
-    role: user.role,
-    storeId: user.storeId,
-    accessToken: 'mock-access-token',
-    refreshToken: 'mock-refresh-token',
-    accessTokenExpires: Date.now() + 55 * 60 * 1000,
-  };
-  const value = await encode({
-    token,
+  const value = await forgeSessionValue({
+    appDir: path.join(ROOT, app.dir),
+    user: fixture.user,
     secret: runtime.authSecret,
-    salt: SESSION_COOKIE,
-    maxAge: 60 * 60,
   });
   const { hostname } = new URL(base);
   await context.addCookies([
@@ -293,12 +288,17 @@ async function shootOnce(context, screen, viewportName) {
     failed.push(`${new URL(request.url()).pathname} ${text}`);
   });
   // storage: true인 화면은 열기 전에 fixture의 브라우저 저장소 값(장바구니 등)을 넣는다.
-  if (screen.storage && browserStorage) {
+  // 화면이 저장소 객체({ localStorage, sessionStorage })를 주면 그 값으로 바꿔 넣는다(빈 장바구니·품절 상품 등).
+  const initialStorage =
+    typeof screen.storage === 'object' && screen.storage !== null
+      ? screen.storage
+      : screen.storage && browserStorage;
+  if (initialStorage) {
     await page.addInitScript((stored) => {
       for (const [k, v] of Object.entries(stored.localStorage ?? {})) localStorage.setItem(k, v);
       for (const [k, v] of Object.entries(stored.sessionStorage ?? {}))
         sessionStorage.setItem(k, v);
-    }, browserStorage);
+    }, initialStorage);
   }
   // wish: true인 화면은 이번 회차 찜(브라우저 저장)을 넣고 연다.
   if (screen.wish && wishStorage) {
@@ -393,6 +393,12 @@ async function shootOnce(context, screen, viewportName) {
       return { localStorage: dump(localStorage), sessionStorage: dump(sessionStorage) };
     })
     .catch(() => null);
+  // 화면이 따로 준 저장소 값(빈 장바구니·회차가 아닌 상품 등)은 같은 브라우저로 이어 찍는 다음 화면에 남기지 않는다.
+  if (initialStorage && initialStorage !== browserStorage) {
+    await page.evaluate((keys) => {
+      for (const key of keys) localStorage.removeItem(key);
+    }, Object.keys(initialStorage.localStorage ?? {}));
+  }
   const log = await (await fetch(`${apiBase}/__log`)).json();
   // 이 화면에서 앱이 보낸 쓰기 요청(본문 포함). 작업 전·후가 같아야 한다(parity.mjs).
   const writes = log

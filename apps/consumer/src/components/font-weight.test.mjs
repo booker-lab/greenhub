@@ -124,10 +124,9 @@ test('행동이 아닌 글자·점·안내 상자에는 초록을 쓰지 않는�
   const read = (path) => files.find((file) => file.path === path)?.source ?? '';
   assert.doesNotMatch(read('app/products/[id]/_components/ProductInfo.tsx'), /--color-primary/);
   const panel = read('app/products/[id]/_components/RoundPurchasePanel.tsx');
-  assert.match(
-    panel,
-    /background: closed \? 'var\(--color-text-disabled\)' : 'var\(--color-text\)'/,
-  );
+  // 일정 목록의 점은 없앴다. 요약·일정·고지의 글자와 면에도 초록을 쓰지 않는다.
+  assert.ok(panel.length > 0);
+  assert.doesNotMatch(panel, /--color-primary/);
   const detail = read('app/products/[id]/ProductDetailClient.tsx');
   assert.doesNotMatch(detail, /--color-primary-surface/);
   const checkout = read('app/checkout/_components/CheckoutForm.tsx');

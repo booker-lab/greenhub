@@ -47,8 +47,8 @@ const requireForTest = (specifier) => {
     specifier === '@greenhub/ui/components/badge' ||
     specifier === '@/components/Button' ||
     specifier === '@/components/LoadingButton' ||
-    specifier === '@/lib/touch-target' ||
-    specifier === 'lucide-react' ||
+    specifier === '@/components/PageFrame' ||
+    specifier === '../../_back-button' ||
     specifier === 'next-auth/react' ||
     specifier === 'next/navigation'
   ) {

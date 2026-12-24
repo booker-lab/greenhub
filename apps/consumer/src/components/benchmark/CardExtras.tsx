@@ -85,7 +85,7 @@ export function CardMeta({
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
       {showRating && (
         <span style={smallText}>
-          <span aria-hidden style={{ color: '#F5A524' }}>★</span> {review.average.toFixed(1)}{' '}
+          <span aria-hidden style={{ color: 'var(--color-primary)' }}>★</span> {review.average.toFixed(1)}{' '}
           <span style={{ fontWeight: 400 }}>({review.count})</span>
         </span>
       )}
@@ -115,7 +115,7 @@ const tagStyle = {
   padding: '2px 7px',
 } as const;
 
-/** 사진 왼쪽 위 이번 회차 찜 버튼(wishlist). 링크 밖 형제로 겹쳐 둔다. 지난 회차 카드에는 없다. */
+/** 사진 왼쪽 아래 이번 회차 찜 버튼(wishlist). 링크 밖 형제로 겹쳐 둔다. 지난 회차 카드에는 없다. */
 export function CardWishButton({ productId, roundId, name }: { productId: string; roundId: string; name: string }) {
   const ctx = useBenchmarkCard();
   if (!isFeatureOn('wishlist') || !ctx?.wishlist || ctx.wishlist.roundId !== roundId) return null;
@@ -134,11 +134,11 @@ export function CardWishButton({ productId, roundId, name }: { productId: string
         display: 'flex',
         height: 'var(--touch-target)',
         justifyContent: 'center',
-        left: 2,
+        left: 8,
         padding: 0,
         pointerEvents: 'auto',
         position: 'absolute',
-        top: 2,
+        bottom: 8,
         width: 'var(--touch-target)',
       }}
     >

@@ -6,21 +6,13 @@ import { Button } from '@/components/Button';
 import { openInOtherBrowser, useInAppBrowser } from '@/hooks/useInAppBrowser';
 import { isInAppBarClosed, rememberInAppBarClosed } from '@/lib/inapp-browser';
 
-/** 상품 상세 고정 머리글(ProductTopBar)의 높이. */
-const FIXED_HEADER_HEIGHT = 52;
-
 /**
  * 안드로이드 앱 안에서 처음 연 화면(홈·상품 상세) 맨 위의 얇은 띠. 비회원 장바구니는 이 브라우저에만 저장돼
  * 크롬으로 옮겨지지 않으므로, 담기 전에 크롬에서 열게 한다. 닫으면 이번 방문 동안 다시 보이지 않는다.
  *
- * 화면 위에 띄우지 않고 본문을 띠 높이만큼 내린다. 상품 상세는 본문이 고정 머리글만큼 위 여백을 두고 시작하므로,
- * 띠 자리는 본문 앞에 두고 보이는 위치만 머리글 높이만큼 내리면 머리글과 본문 사이에 놓인다.
+ * 화면 위에 띄우지 않고 본문을 띠 높이만큼 내린다. 새 홈과 상품 상세에는 고정 머리글이 없다.
  */
-export default function InAppBrowserBar({
-  belowFixedHeader = false,
-}: {
-  belowFixedHeader?: boolean;
-}) {
+export default function InAppBrowserBar() {
   const kind = useInAppBrowser();
   const [closed, setClosed] = useState(false);
   const [tried, setTried] = useState(false);
@@ -32,9 +24,6 @@ export default function InAppBrowserBar({
       aria-label="크롬에서 열기 안내"
       className="py-1 ps-4 pe-1"
       style={{
-        ...(belowFixedHeader
-          ? { position: 'relative', top: FIXED_HEADER_HEIGHT, zIndex: 1 }
-          : undefined),
         background: 'var(--color-surface-muted)',
         color: 'var(--color-text)',
         fontSize: 'var(--font-size-sm)',

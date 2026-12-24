@@ -7,7 +7,6 @@ import { HideOnErrorImage } from '@/components/ResilientImage';
 export function ReviewPhotoStrip({ urls, label }: { urls?: readonly string[]; label: string }) {
   if (!urls || urls.length === 0) return null;
   return (
-    // ① 외형 유지(UI 교체 P5): Mantine Group(gap 6·mt 6·wrap nowrap) 값.
     <div className="mt-1.5 flex items-center justify-start gap-1.5">
       {urls.map((url, index) => (
         <HideOnErrorImage
@@ -17,7 +16,7 @@ export function ReviewPhotoStrip({ urls, label }: { urls?: readonly string[]; la
           loading="lazy"
           width={72}
           height={72}
-          style={{ borderRadius: 'var(--radius-sm)', height: 72, objectFit: 'cover', width: 72 }}
+          style={{ borderRadius: 'var(--photo-radius)', height: 72, objectFit: 'cover', width: 72 }}
         />
       ))}
     </div>

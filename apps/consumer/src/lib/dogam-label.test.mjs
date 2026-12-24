@@ -16,7 +16,7 @@ new Function('module', 'exports', 'require', compiled)(module, module.exports, (
   assert.equal(name, '@greenhub/shared');
   return shared;
 });
-const { dogamLabel, flowerLookRows } = module.exports;
+const { dogamLabel, dogamTileLabel, flowerLookRows } = module.exports;
 
 test('도감 라벨은 개화·꽃대·향·관리·크기·빛·놓을 곳 순서로 한 줄을 만든다', () => {
   assert.equal(
@@ -34,6 +34,35 @@ test('빈 칸은 건너뛰고 값이 없으면 빈 문자열이다', () => {
   assert.equal(dogamLabel({ size: { heightCm: 45 } }), '높이 약 45cm');
   assert.equal(dogamLabel({}), '');
   assert.equal(dogamLabel(undefined), '');
+});
+
+test('회차 타일 라벨은 개화·높이·관리 셋만 보이고 빈 값은 기존 순서의 다음 속성으로 채운다', () => {
+  const full = {
+    selection: { bloomCondition: 'bud', stemType: '쌍대', fragrance: 'light', careLevel: 'easy' },
+    size: { heightCm: 60, potDiameterCm: 12, bloomCount: 8 },
+    light: 'medium',
+    placements: ['living', 'office'],
+  };
+  // 전부 있음
+  assert.equal(dogamTileLabel(full), '봉오리 · 높이 약 60cm · 관리 쉬움');
+  // 높이 없음: 꽃대로 채운다
+  assert.equal(
+    dogamTileLabel({ ...full, size: { potDiameterCm: 12, bloomCount: 8 } }),
+    '봉오리 · 관리 쉬움 · 쌍대',
+  );
+  // 셋 다 없음: 남은 속성을 순서대로 채운다
+  assert.equal(
+    dogamTileLabel({ ...full, selection: { fragrance: 'light' }, size: { potDiameterCm: 12 } }),
+    '향 은은함 · 화분 지름 12cm · 반그늘',
+  );
+  // 하나만 있음
+  assert.equal(dogamTileLabel({ selection: { careLevel: 'hard' } }), '관리 어려움');
+  assert.equal(dogamTileLabel({ placements: ['living'] }), '거실');
+  // 전부 없음
+  assert.equal(dogamTileLabel({ selection: {}, size: {}, placements: [] }), '');
+  assert.equal(dogamTileLabel({}), '');
+  assert.equal(dogamTileLabel(null), '');
+  assert.equal(dogamTileLabel(undefined), '');
 });
 
 test('"이 꽃의 모습" 표는 개화 상태·향기·관리 난이도 순서로 이름과 값을 만든다', () => {

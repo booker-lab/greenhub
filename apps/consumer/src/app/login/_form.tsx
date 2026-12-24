@@ -1,25 +1,22 @@
 'use client';
 
 import { Alert, AlertDescription } from '@greenhub/ui/components/alert';
-import { Button } from '@greenhub/ui/components/button';
 import { FieldLabel } from '@greenhub/ui/components/field';
 import { Input } from '@greenhub/ui/components/input';
-import { LoadingButton } from '@greenhub/ui/components/loading-button';
 import { PasswordInput } from '@greenhub/ui/components/password-input';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { signIn, useSession } from 'next-auth/react';
 import { useEffect, useId, useState } from 'react';
+import { Button } from '@/components/Button';
+import { LoadingButton } from '@/components/LoadingButton';
 import { captureAcquisition } from '@/lib/acquisition';
 import { isFeatureOn } from '@/lib/features';
 import { PUBLIC_BUSINESS_INFO } from '@/lib/publicBusinessInfo';
 import { hasActiveSession, isSessionExpiredReason, loginErrorMessage } from '@/lib/session-login';
-import { TOUCH_HEIGHT } from '@/lib/touch-target';
 import { isOrderCallback, safeCallbackPath, signedInRedirectPath } from './_callback-url';
 import { InAppLoginCard, InAppLoginNote } from './_inapp-guide';
 
-// ① 외형 유지(UI 교체 P5): Mantine Stack(gap sm 12)·Button lg(radius xl)·Divider(가운데 글자 xs)·
-// TextInput·PasswordInput(sm, radius 16, 라벨 15px·600과 필수 " *")·Alert light red(p sm 12)와 같은 값.
 // 입력칸 묶음은 Field(role="group")를 쓰지 않고 div + 라벨(htmlFor)로 둬 접근성 이름("이메일"·"비밀번호")을 그대로 둔다.
 const DIVIDER =
   "flex items-center text-xs/[1.55] whitespace-nowrap text-ui-gray-6 before:me-2.5 before:h-px before:flex-1 before:border-t before:border-ui-gray-3 before:content-[''] after:ms-2.5 after:h-px after:flex-1 after:border-t after:border-ui-gray-3 after:content-['']";
@@ -115,8 +112,8 @@ export function LoginForm({ showCredentials }: { showCredentials: boolean }) {
       <InAppLoginCard />
       <Button
         type="button"
-        size="lg"
-        className="w-full font-bold"
+        className="h-14 w-full text-[17px]"
+        // 카카오 로그인 버튼의 색과 문구는 카카오 규정 값이다.
         style={{ backgroundColor: '#FEE500', color: '#000000' }}
         onClick={() => signIn('kakao', { callbackUrl: resolveCallbackUrl() })}
       >
@@ -126,7 +123,7 @@ export function LoginForm({ showCredentials }: { showCredentials: boolean }) {
 
       {showCredentials && (
         <>
-          {/* biome-ignore lint/a11y/useSemanticElements: 글자를 품은 구분선이라 hr로 그릴 수 없다(Mantine Divider와 같은 div). */}
+          {/* biome-ignore lint/a11y/useSemanticElements: 글자를 품은 구분선이라 hr로 그릴 수 없다. */}
           <div role="separator">
             <span className={DIVIDER}>또는</span>
           </div>
@@ -144,7 +141,7 @@ export function LoginForm({ showCredentials }: { showCredentials: boolean }) {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="example@email.com"
-                  className={TOUCH_HEIGHT}
+                  className="h-[52px] bg-card text-base"
                 />
               </div>
               <div>
@@ -154,8 +151,8 @@ export function LoginForm({ showCredentials }: { showCredentials: boolean }) {
                 <PasswordInput
                   id={passwordId}
                   size="sm"
-                  // 누르는 높이 44px(design-standard §4). 글자 줄 높이도 칸에 맞춘다.
-                  boxClassName={`${TOUCH_HEIGHT} min-h-11 leading-[42px]`}
+                  // 공용 부품의 모서리(16px)를 이메일 칸과 같은 4px로 맞춘다.
+                  boxClassName="h-[52px] min-h-[52px] bg-card rounded-lg text-base leading-[50px]"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -176,8 +173,8 @@ export function LoginForm({ showCredentials }: { showCredentials: boolean }) {
               <LoadingButton
                 type="submit"
                 loading={loading}
-                size="lg"
-                className="mt-2.5 w-full font-bold"
+                buttonHeight={56}
+                className="mt-2 h-14 w-full text-[17px]"
               >
                 로그인
               </LoadingButton>
@@ -188,12 +185,8 @@ export function LoginForm({ showCredentials }: { showCredentials: boolean }) {
       {isFeatureOn('guest-cart') && (
         <Link
           href="/"
-          style={{
-            color: 'var(--color-text-secondary)',
-            fontSize: 'var(--font-size-sm)',
-            marginTop: 8,
-            textAlign: 'center',
-          }}
+          className="flex min-h-11 items-center justify-center"
+          style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)' }}
         >
           로그인 없이 더 둘러보기
         </Link>

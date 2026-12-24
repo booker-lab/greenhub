@@ -6,10 +6,12 @@ import {
   REVIEW_PHOTO_MAX_COUNT,
   REVIEW_TEXT_MAX_LENGTH,
 } from '@greenhub/shared';
-import { Button } from '@greenhub/ui/components/button';
 import { Textarea } from '@greenhub/ui/components/textarea';
+import { cn } from '@greenhub/ui/lib/utils';
 import { type ChangeEvent, useEffect, useRef, useState } from 'react';
+import { Button } from '@/components/Button';
 import { LoadingButton } from '@/components/LoadingButton';
+import { SECTION_TITLE, TITLE_STYLE } from '@/components/PageFrame';
 import { HideOnErrorImage } from '@/components/ResilientImage';
 import {
   BenchmarkApiError,
@@ -73,7 +75,6 @@ function PhotoPicker({
     if (accepted.length > 0) onChange([...files, ...accepted]);
   };
 
-  // ① 외형 유지(UI 교체 P5): Mantine Group(gap 6)·Button(white compact-xs·default compact-sm) 값.
   return (
     <div>
       <input
@@ -95,7 +96,7 @@ function PhotoPicker({
               width={72}
               height={72}
               style={{
-                borderRadius: 'var(--radius-sm)',
+                borderRadius: 'var(--photo-radius)',
                 height: 72,
                 objectFit: 'cover',
                 width: 72,
@@ -115,7 +116,7 @@ function PhotoPicker({
         ))}
         {total < REVIEW_PHOTO_MAX_COUNT && (
           <Button
-            variant="plain"
+            variant="secondary"
             size="compact-sm"
             className="font-bold"
             disabled={disabled}
@@ -175,9 +176,8 @@ function ReviewForm({
   };
 
   return (
-    // ① 외형 유지(UI 교체 P5): Mantine Stack(gap 6·mt xs)·Group(gap 2)·Textarea(radius 16)·Button 값.
     <div className="mt-2.5 flex flex-col gap-1.5">
-      {/* biome-ignore lint/a11y/useSemanticElements: Mantine Group(role=group div)과 같은 요소를 그린다. fieldset은 테두리·여백이 달라진다. */}
+      {/* biome-ignore lint/a11y/useSemanticElements: fieldset은 브라우저 기본 테두리·여백이 붙어 div에 역할을 준다. */}
       <div
         className="flex flex-wrap items-center justify-start gap-0.5"
         role="group"
@@ -193,7 +193,7 @@ function ReviewForm({
             style={{
               background: 'transparent',
               border: 0,
-              color: value <= rating ? '#F5A524' : 'var(--color-border)',
+              color: value <= rating ? 'var(--color-primary)' : 'var(--color-border)',
               cursor: 'pointer',
               fontSize: 26,
               height: 'var(--touch-target)',
@@ -352,9 +352,13 @@ export default function OrderReviews({
     setWritten((current) => ({ ...current, [productId]: review }));
 
   return (
-    // ① 외형 유지(UI 교체 P5): Mantine Paper(p md)·Text(fw 800·mb xs)·Stack(gap sm)·Group 값.
-    <div className="p-4" style={{ border: 'var(--border)', borderRadius: 'var(--radius)' }}>
-      <p className="m-0 mb-2.5 text-base font-extrabold">후기</p>
+    <div
+      className="p-4"
+      style={{ background: 'var(--color-surface-muted)', borderRadius: 'var(--radius)' }}
+    >
+      <p className={cn(SECTION_TITLE, 'mb-2.5')} style={TITLE_STYLE}>
+        후기
+      </p>
       <div className="flex flex-col gap-3">
         {items.map((item) => {
           const review = written[item.productId];
@@ -372,7 +376,7 @@ export default function OrderReviews({
                 ) : (
                   <Button
                     size="compact-sm"
-                    variant="light"
+                    variant="secondary"
                     className="font-bold"
                     onClick={() => setOpenForm(openForm === item.productId ? null : item.productId)}
                   >

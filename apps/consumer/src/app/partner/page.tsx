@@ -7,19 +7,17 @@ import { LoadingButton } from '@greenhub/ui/components/loading-button';
 import { Textarea } from '@greenhub/ui/components/textarea';
 import { notFound } from 'next/navigation';
 import { useId, useState } from 'react';
+import { TITLE_STYLE } from '@/components/PageFrame';
 import ProductTopBar from '@/components/ProductTopBar';
 import { BenchmarkApiError, createPartnerInquiry } from '@/lib/benchmark-api';
 import { isFeatureOn } from '@/lib/features';
 
-// ① 외형 유지(UI 교체 P5): Mantine Container sm(720px, 안쪽 0, 아래 100)·Stack(gap md 16)·Title h1(줄 높이 1.3)·
-// Text(p, 크기 지정 없으면 md·줄 높이 1.55, sm은 줄 높이 1.45)·TextInput·Textarea(required, radius 16)·Checkbox(sm)·
-// Button(lg, loading)과 같은 값.
-const TITLE = 'm-0 text-[22px] leading-[1.3] font-extrabold';
+const TITLE = 'm-0 text-[22px] leading-[1.3]';
 const TEXT = 'm-0 p-0 leading-[1.55]';
 const SMALL_TEXT = 'm-0 p-0 leading-[1.45]';
 const SMALL = { fontSize: 'var(--font-size-sm)' } as const;
 
-// Mantine TextInput·Textarea(label required + 입력칸)와 같은 구조: 감싸는 상자는 역할 없는 div, 라벨 뒤 " *".
+// 라벨(필수 " *")과 입력칸. 감싸는 상자는 역할이 없다.
 function RequiredField({
   label,
   children,
@@ -64,7 +62,9 @@ function PartnerForm() {
           className="flex flex-col gap-4 px-4"
           style={{ paddingTop: 'calc(76px + env(safe-area-inset-top))' }}
         >
-          <h1 className={TITLE}>문의를 받았어요</h1>
+          <h1 className={TITLE} style={TITLE_STYLE}>
+            문의를 받았어요
+          </h1>
           <p className={TEXT} style={{ fontSize: 'var(--font-size-md)' }}>
             남겨 주신 연락처로 영업일 기준 3일 안에 연락드릴게요.
           </p>
@@ -80,7 +80,9 @@ function PartnerForm() {
         className="flex flex-col gap-4 px-4"
         style={{ paddingTop: 'calc(68px + env(safe-area-inset-top))' }}
       >
-        <h1 className={TITLE}>입점 문의</h1>
+        <h1 className={TITLE} style={TITLE_STYLE}>
+          입점 문의
+        </h1>
         <p className={SMALL_TEXT} style={{ ...SMALL, color: 'var(--color-text-secondary)' }}>
           농가·화원에서 그린러브에 함께하고 싶다면 알려 주세요.
         </p>
@@ -88,6 +90,7 @@ function PartnerForm() {
           {(id) => (
             <Input
               id={id}
+              className="h-11 bg-card"
               required
               maxLength={40}
               value={form.farmName}
@@ -99,6 +102,7 @@ function PartnerForm() {
           {(id) => (
             <Input
               id={id}
+              className="h-11 bg-card"
               required
               maxLength={30}
               placeholder="예) 경기 용인"
@@ -111,6 +115,7 @@ function PartnerForm() {
           {(id) => (
             <Input
               id={id}
+              className="h-11 bg-card"
               required
               maxLength={80}
               placeholder="휴대폰 번호나 이메일"
@@ -123,6 +128,7 @@ function PartnerForm() {
           {(id) => (
             <Textarea
               id={id}
+              className="bg-card"
               required
               maxLength={500}
               autosize

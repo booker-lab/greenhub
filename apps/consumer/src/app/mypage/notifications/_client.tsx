@@ -25,6 +25,7 @@ import { useSession } from 'next-auth/react';
 import { useEffect } from 'react';
 import { Button } from '@/components/Button';
 import EmptyStateIcon from '@/components/EmptyStateIcon';
+import PageFrame from '@/components/PageFrame';
 import { useNotifications } from '@/hooks/useNotifications';
 import { MyPageBackButton } from '../_back-button';
 import { currentMyPageLoginUrl } from '../_login';
@@ -55,13 +56,13 @@ const TEMPLATE_LABELS: Record<NotificationTemplateCode, string> = {
 type NoticeTone = 'neutral' | 'waiting' | 'danger';
 
 const NOTICE_TONE: Record<NoticeTone, { background: string; color: string }> = {
-  // ② 방향(design-standard §5): 초록은 행동에만, 노랑은 마감에만. 일반 알림은 연회색 원 + 검정 아이콘이다.
+  // 일반 알림은 흰 원, 마감 임박은 살구 원, 문제는 연한 빨강 원이다. 초록은 행동에만 쓴다.
   neutral: { background: 'var(--color-surface-muted)', color: 'var(--color-text)' },
   waiting: { background: 'var(--color-deadline-surface)', color: 'var(--color-deadline-text)' },
   danger: { background: 'var(--color-danger-surface)', color: 'var(--color-danger)' },
 };
 
-// 알림 종류별 선 아이콘과 색(디자인 기준: 이모지 대신 색 원 + 선 아이콘)
+// 알림 종류별 선 아이콘과 색
 const TEMPLATE_ICONS: Record<NotificationTemplateCode, { Icon: LucideIcon; tone: NoticeTone }> = {
   ORDER_ACCEPTED: { Icon: CircleCheck, tone: 'neutral' },
   ORDER_PREPARING: { Icon: Package, tone: 'neutral' },
@@ -85,15 +86,8 @@ const TEMPLATE_ICONS: Record<NotificationTemplateCode, { Icon: LucideIcon; tone:
   GROUP_DELIVERED: { Icon: PackageCheck, tone: 'neutral' },
 };
 
-// ① 외형 유지(UI 교체 P5): Mantine Group(gap xs 10, wrap)·Stack·Text(p, 줄 높이 1.55, size xl은 20px·1.65)·
-// Alert light red(안쪽 16)·Button transparent(왼쪽 여백 0)·Button default xs(radius xl)와 같은 값.
-const TEXT = 'm-0 p-0 leading-[1.55]';
-const DEFAULT_BUTTON_XS = { variant: 'plain', size: 'xs' } as const;
-const DISABLED_TEXT_STYLE = {
-  color: 'var(--color-text-secondary)',
-  fontSize: 'var(--font-size-sm)',
-} as const;
-const SMALL_TEXT_STYLE = { fontSize: 'var(--font-size-sm)' } as const;
+const SECONDARY = { color: 'var(--color-text-secondary)' } as const;
+const BOLD = { fontWeight: 'var(--fw-bold)' } as const;
 
 const DEFAULT_ICON = { Icon: Bell, tone: 'neutral' as NoticeTone };
 
@@ -132,84 +126,41 @@ function NotificationItem({
   const productName = extractProductName(notification);
   const date = formatDate(notification.sentAt ?? notification.createdAt);
 
-  const rowStyle = {
-    display: 'flex',
-    gap: 12,
-    padding: '14px 16px',
-    background: 'var(--color-bg)',
-    borderBottom: '1px solid var(--color-border)',
-  } as const;
+  const rowClassName =
+    'flex gap-3.5 border-0 border-b border-solid border-border py-4 text-inherit no-underline';
   const content = (
     <>
-      <div
-        style={{
-          width: 36,
-          height: 36,
-          borderRadius: '50%',
-          ...NOTICE_TONE[tone],
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          flexShrink: 0,
-        }}
+      <span
+        className="flex size-11 shrink-0 items-center justify-center rounded-full"
+        style={NOTICE_TONE[tone]}
         aria-hidden
       >
-        <Icon size={18} strokeWidth={2.2} />
-      </div>
+        <Icon size={20} strokeWidth={1.9} />
+      </span>
 
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div className="flex flex-row flex-wrap items-start justify-between gap-2.5">
-          <p
-            className={TEXT}
-            style={{
-              fontSize: 'var(--font-size-sm)',
-              fontWeight: isRead ? 'var(--fw-regular)' : 'var(--fw-bold)',
-              color: 'var(--color-text)',
-            }}
-          >
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-row items-baseline justify-between gap-2.5">
+          <p className="m-0 min-w-0" style={isRead ? undefined : BOLD}>
             {label}
           </p>
-          <p
-            className={TEXT}
-            style={{
-              fontSize: 'var(--font-size-sm)',
-              color: 'var(--color-text-secondary)',
-              whiteSpace: 'nowrap',
-              flexShrink: 0,
-            }}
-          >
+          <p className="m-0 shrink-0 text-sm whitespace-nowrap tabular-nums" style={SECONDARY}>
             {date}
           </p>
         </div>
         {productName && (
-          <p
-            className={`${TEXT} mt-[3px]`}
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-          >
+          <p className="m-0 mt-0.5 text-sm [overflow-wrap:anywhere]" style={SECONDARY}>
             {productName}
           </p>
         )}
         {notification.orderId && (
-          <p
-            className={`${TEXT} mt-[3px]`}
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-primary-dark)' }}
-          >
+          <p className="m-0 mt-0.5 text-sm" style={{ color: 'var(--color-primary)', ...BOLD }}>
             주문 상세 보기 ›
           </p>
         )}
       </div>
 
       {!isRead && (
-        <div
-          style={{
-            width: 7,
-            height: 7,
-            borderRadius: '50%',
-            background: 'var(--color-text)',
-            flexShrink: 0,
-            marginTop: 6,
-          }}
-        />
+        <span aria-hidden className="mt-[9px] size-[7px] shrink-0 rounded-full bg-primary" />
       )}
     </>
   );
@@ -220,7 +171,7 @@ function NotificationItem({
       <Link
         href={`/mypage/orders/${notification.orderId}`}
         onClick={onRead}
-        style={{ ...rowStyle, color: 'inherit', textDecoration: 'none' }}
+        className={rowClassName}
       >
         {content}
       </Link>
@@ -230,7 +181,7 @@ function NotificationItem({
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: 이동이 없는 줄이라 역할을 주지 않는다. 읽음 처리는 "모두 읽음" 버튼으로도 한다.
     // biome-ignore lint/a11y/useKeyWithClickEvents: 위와 같다.
-    <div onClick={onRead} style={rowStyle}>
+    <div onClick={onRead} className={rowClassName}>
       {content}
     </div>
   );
@@ -258,57 +209,41 @@ export default function NotificationsClient() {
   const unreadCount = notifications.filter((n) => !readIds.has(n.id)).length;
 
   return (
-    <div style={{ maxWidth: 480, margin: '0 auto', paddingBottom: 80 }}>
-      <div
-        className="flex flex-row flex-wrap items-center justify-start gap-2.5 px-4 pt-5 pb-3"
-        style={{
-          position: 'sticky',
-          top: 0,
-          background: 'var(--color-bg)',
-          zIndex: 10,
-          borderBottom: '1px solid var(--color-border)',
-        }}
-      >
-        <MyPageBackButton />
-        {/* 화면 제목은 제목 요소로 둔다(화면 읽기가 제목으로 잡는다). 모양은 그대로다. */}
-        <h1
-          className={TEXT}
-          style={{ fontWeight: 'var(--fw-bold)', fontSize: 'var(--font-size-lg)', flex: 1 }}
-        >
-          알림 내역
-        </h1>
-        {unreadCount > 0 && (
+    <PageFrame
+      title="알림 내역"
+      back={<MyPageBackButton />}
+      column
+      action={
+        unreadCount > 0 && (
           <Button
             type="button"
             variant="ghost"
-            size="xs"
-            className="hover:bg-transparent"
-            style={{ color: 'var(--color-primary-dark)' }}
+            size="compact-sm"
+            className="text-brand-ink"
             onClick={markAllRead}
           >
             모두 읽음
           </Button>
-        )}
-      </div>
-
+        )
+      }
+    >
       {loading && notifications.length === 0 && (
-        <p className={`${TEXT} py-[60px] text-center`} style={DISABLED_TEXT_STYLE}>
+        <p className="m-0 py-[60px] text-center" style={SECONDARY}>
           불러오는 중...
         </p>
       )}
 
       {!loading && error && notifications.length === 0 && (
-        <div className="flex flex-col items-stretch justify-start gap-2.5 p-4">
+        <div className="flex flex-col items-stretch justify-start gap-2.5">
           <Alert role="alert" variant="destructive">
             <AlertDescription>
-              <p className={TEXT} style={SMALL_TEXT_STYLE}>
-                {error}
-              </p>
+              <p className="m-0">{error}</p>
             </AlertDescription>
           </Alert>
           <Button
             type="button"
-            {...DEFAULT_BUTTON_XS}
+            variant="secondary"
+            size="md"
             onClick={refetch}
             data-testid="notifications-retry"
           >
@@ -318,40 +253,34 @@ export default function NotificationsClient() {
       )}
 
       {!loading && !error && notifications.length === 0 && (
-        <div className="flex flex-col items-center justify-start gap-4 px-5 py-[60px]">
+        <div className="flex flex-col items-center justify-start gap-4 py-[60px]">
           <EmptyStateIcon icon={Bell} />
-          <p
-            className={TEXT}
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-          >
+          <p className="m-0" style={SECONDARY}>
             알림 내역이 없어요.
           </p>
         </div>
       )}
 
       {notifications.length > 0 && (
-        <div>
+        <div className="border-0 border-t border-solid border-border">
           {loading && (
-            <p className={`${TEXT} py-3 text-center`} style={DISABLED_TEXT_STYLE}>
+            <p className="m-0 py-3 text-center text-sm" style={SECONDARY}>
               업데이트 중...
             </p>
           )}
           {error && (
-            <div className="p-4">
+            <div className="py-4">
               <Alert role="alert" variant="destructive">
                 <AlertDescription>
                   {/* 실패 안내는 훅이 만든 고객 문구 한 번만 보인다. */}
-                  <p className={TEXT} style={SMALL_TEXT_STYLE}>
-                    {error}
-                  </p>
-                  <p className={`${TEXT} mt-1`} style={SMALL_TEXT_STYLE}>
-                    이전 목록을 보여 드려요.
-                  </p>
+                  <p className="m-0">{error}</p>
+                  <p className="m-0 mt-1">이전 목록을 보여 드려요.</p>
                 </AlertDescription>
               </Alert>
               <Button
                 type="button"
-                {...DEFAULT_BUTTON_XS}
+                variant="secondary"
+                size="md"
                 className="mt-2.5"
                 onClick={refetch}
                 data-testid="notifications-retry"
@@ -370,6 +299,6 @@ export default function NotificationsClient() {
           ))}
         </div>
       )}
-    </div>
+    </PageFrame>
   );
 }

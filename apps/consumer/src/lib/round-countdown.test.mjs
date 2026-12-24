@@ -27,15 +27,9 @@ test('주문 받는 중이면 마감까지, 판매 예정이면 주문 시작까
   });
 });
 
-test('마감·완료·취소·초안 회차는 알약을 숨긴다', () => {
+test('마감·완료·취소·초안 회차는 세지 않는다', () => {
   for (const status of ['CLOSED', 'COMPLETED', 'CANCELLED', 'DRAFT']) {
     assert.equal(countdownTarget(status, schedule), null);
-  }
-});
-
-test('알약 문구는 홈의 "주문 마감" 안내와 겹치지 않는다', () => {
-  for (const status of ['OPEN', 'SCHEDULED']) {
-    assert.doesNotMatch(countdownTarget(status, schedule).label, /주문 마감/);
   }
 });
 

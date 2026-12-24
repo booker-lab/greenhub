@@ -1,19 +1,18 @@
 'use client';
 
-import { Button } from '@greenhub/ui/components/button';
 import Link from 'next/link';
 import { notFound, useParams } from 'next/navigation';
 import { useState } from 'react';
+import { Button } from '@/components/Button';
 import { BenchmarkCardProvider, CardDiscount, CardMeta } from '@/components/benchmark/CardExtras';
 import { useHomeCardContext } from '@/components/HomeProductList';
+import { TITLE_STYLE } from '@/components/PageFrame';
 import ProductTopBar from '@/components/ProductTopBar';
 import { useProducts } from '@/hooks/useProducts';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { isFeatureOn } from '@/lib/features';
 
-// ① 외형 유지(UI 교체 P5): Mantine Container sm(720px, 안쪽 0, 아래 100)·Stack(gap lg 20)·Title h1(줄 높이 1.3)·
-// Text(p, 크기 지정 없으면 md·줄 높이 1.55, sm은 줄 높이 1.45)·Box(md 16·sm 12)·SimpleGrid(2열, 12)·Button outline과 같은 값.
-const TITLE = 'm-0 text-[22px] leading-[1.3] font-extrabold';
+const TITLE = 'm-0 text-[22px] leading-[1.3]';
 const TEXT = 'm-0 p-0 leading-[1.55]';
 const SMALL_TEXT = 'm-0 p-0 leading-[1.45]';
 const MEDIUM = { fontSize: 'var(--font-size-md)' } as const;
@@ -74,7 +73,9 @@ function StoreContent() {
               .filter(Boolean)
               .join(' · ')}
           </p>
-          <h1 className={TITLE}>{profile?.name ?? '판매자'}</h1>
+          <h1 className={TITLE} style={TITLE_STYLE}>
+            {profile?.name ?? '판매자'}
+          </h1>
           {profile?.intro && (
             <p className={`${TEXT} mt-1`} style={MEDIUM}>
               {profile.intro}
@@ -82,7 +83,7 @@ function StoreContent() {
           )}
           {isFeatureOn('reviews') && reviewCount > 0 && (
             <p className={`${SMALL_TEXT} mt-1.5`} style={{ ...SMALL, fontWeight: 700 }}>
-              <span aria-hidden style={{ color: '#F5A524' }}>
+              <span aria-hidden style={{ color: 'var(--color-primary)' }}>
                 ★
               </span>{' '}
               {reviewAverage.toFixed(1)} · 후기 {reviewCount}

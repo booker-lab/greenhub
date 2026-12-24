@@ -158,7 +158,7 @@ test('배송지 이름·주소가 비면 그 자리를 빼고 null 글자를 쓰
   assert.doesNotMatch(allText(noDetail), /null|undefined/);
 });
 
-test('확인창 틀은 닫기(외곽선) + 초록 확정 하나이고 처리 중에는 닫히지 않는다', () => {
+test('확인창 틀은 닫기(보조 버튼) + 초록 확정 하나이고 처리 중에는 닫히지 않는다', () => {
   // 상태는 boolean 여러 개가 아니라 유니온 하나다.
   assert.match(dialogSource, /export type ConfirmDialogState = 'closed' \| 'open' \| 'submitting';/);
   assert.match(dialogSource, /open=\{state !== 'closed'\}/);
@@ -166,10 +166,10 @@ test('확인창 틀은 닫기(외곽선) + 초록 확정 하나이고 처리 중
   assert.match(dialogSource, /if \(!open && state === 'open'\) onClose\(\);/);
   assert.match(dialogSource, /disabled=\{submitting\}/);
   assert.match(dialogSource, /if \(state === 'open'\) onConfirm\(\);/);
-  // 버튼은 닫기(plain) + 기본(초록) 확정뿐이다. 빨간 버튼·체크박스·오른쪽 위 X는 없다.
+  // 버튼은 닫기(secondary) + 기본(초록) 확정뿐이다. 빨간 버튼·체크박스·오른쪽 위 X는 없다.
   assert.equal(dialogSource.match(/<Button\b/g)?.length, 1);
   assert.equal(dialogSource.match(/<LoadingButton\b/g)?.length, 1);
-  assert.match(dialogSource, /variant="plain"[\s\S]*?닫기/);
+  assert.match(dialogSource, /variant="secondary"[\s\S]*?닫기/);
   assert.doesNotMatch(dialogSource, /variant="(destructive|outline-destructive)"|type="checkbox"|Checkbox/);
   assert.doesNotMatch(dialogSource, /DialogClose|CloseIcon/);
   // 첫 초점은 닫기 버튼이다.
@@ -192,20 +192,21 @@ test('주문 취소·배송지 삭제·탈퇴 화면은 브라우저 기본 확�
   assert.doesNotMatch(addressSource, redButton);
   assert.doesNotMatch(withdrawSource, redButton);
   // 주문 상세는 취소 영역만 본다(배송 보류 주문의 재배송비 결제 버튼은 이 변경의 대상이 아니다).
+  const cancelStart = orderSource.indexOf('{showCancelCommand && (');
   const cancelCommand = orderSource.slice(
-    orderSource.indexOf('{showCancelCommand && ('),
-    orderSource.indexOf('{showCancelReconcileWarning && ('),
+    cancelStart,
+    orderSource.indexOf('</section>', cancelStart),
   );
   assert.ok(cancelCommand.includes('onClick={openCancelDialog}'));
   assert.doesNotMatch(cancelCommand, redButton);
   assert.match(orderSource, /<ConfirmDialog\s+state=\{cancelDialog\}/);
   assert.match(addressSource, /<ConfirmDialog\s+state=\{deleteDialog\.state\}/);
-  // 여는 버튼은 이름을 그대로 두고 검정 글자 외곽선(plain)이다.
+  // 여는 버튼은 이름을 그대로 두고 보조 면(secondary)이다. 초록은 확인창의 확정에만 쓴다.
   assert.match(
     orderSource,
-    /variant="plain"\s+loading=\{cancelBusy\}[\s\S]*?onClick=\{openCancelDialog\}\s*>\s*\{detail\.isRoundOrder \? '주문 취소' : '공동구매 참여 취소'\}/,
+    /variant="secondary"\s+loading=\{cancelBusy\}[\s\S]*?onClick=\{openCancelDialog\}\s*>\s*\{cancelling\s*\? ORDER_CANCEL_AGAIN_LABEL\s*: detail\.isRoundOrder\s*\? '주문 취소'\s*: '공동구매 참여 취소'\}/,
   );
-  assert.match(addressSource, /variant="plain" onClick=\{onDelete\}>\s*삭제\s*</);
+  assert.match(addressSource, /variant="secondary" onClick=\{onDelete\}>\s*삭제\s*</);
   // 탈퇴는 화면의 체크박스가 확인 단계다. 창을 더하지 않고 버튼만 초록(기본 변형)이다.
   assert.doesNotMatch(withdrawSource, /ConfirmDialog/);
   const withdrawButton = withdrawSource.slice(
@@ -243,4 +244,26 @@ test('취소·삭제 요청은 확인창의 확정에서만 나가고 본문은 
   assert.match(remove, /await deleteAddress\(addr\.id\);/);
   assert.match(remove, /'삭제하지 못했어요\. 잠시 후 다시 시도해 주세요\.'/);
   assert.match(remove, /finally \{\s*setDeleteDialog\(\{ state: 'closed' \}\);\s*\}/);
+});
+
+test('취소가 이미 진행 중이면 확인창 제목과 확정 버튼도 "취소 다시 요청하기"다(2026-12-24 사용자 결정)', () => {
+  const again = orderCancelConfirmContent({ ...paidOrder, cancelling: true });
+  assert.equal(again.title, '취소 다시 요청하기');
+  assert.equal(again.confirmLabel, '취소 다시 요청하기');
+  // 제목에서 빠진 주문번호는 줄로 남기고, 환불 금액과 되돌릴 수 없음은 그대로 알린다.
+  assert.deepEqual(again.facts, [
+    { label: '주문번호', value: '20261112-000012' },
+    { label: '상품', value: '미니 호접란 외 2개' },
+  ]);
+  const first = orderCancelConfirmContent(paidOrder);
+  assert.deepEqual(again.flow, first.flow);
+  assert.equal(again.warning, first.warning);
+
+  const group = orderCancelConfirmContent({ ...paidOrder, isRoundOrder: false, cancelling: true });
+  assert.equal(group.title, '취소 다시 요청하기');
+  assert.equal(group.confirmLabel, '취소 다시 요청하기');
+  assert.equal(
+    orderCancelConfirmContent({ ...paidOrder, cancelling: false }).confirmLabel,
+    '주문 취소하기',
+  );
 });

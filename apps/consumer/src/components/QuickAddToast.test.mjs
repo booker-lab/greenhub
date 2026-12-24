@@ -43,7 +43,10 @@ test('오프라인 띠가 없으면 담기 알림은 지금처럼 하단 내비 
 
 test('오프라인 띠가 떠 있으면 담기 알림은 띠 높이만큼 올라가 띠 위 12px에 뜬다', () => {
   // 담기 알림은 홈(하단 내비가 있는 화면)에서만 뜬다.
-  assert.equal(offlineNoticeBottomOffset('/'), 'calc(64px + env(safe-area-inset-bottom))');
+  assert.equal(
+    offlineNoticeBottomOffset('/'),
+    'calc(var(--bottom-nav-height, 64px) + env(safe-area-inset-bottom))',
+  );
   for (const measured of [42, 41.4, 64]) {
     const height = offlineNoticeHeightValue(false, measured);
     const bandTop = resolvePx(offlineNoticeBottomOffset('/')) + Number.parseInt(height, 10);

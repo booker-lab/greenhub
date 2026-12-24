@@ -1,11 +1,12 @@
 'use client';
 
-import { Button } from '@greenhub/ui/components/button';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useState } from 'react';
 import type { OrderBenchmarkExtras } from '@/app/mypage/orders/[id]/_detail';
+import { Button } from '@/components/Button';
+import { SECTION_TITLE, TITLE_STYLE } from '@/components/PageFrame';
 import { useCart } from '@/hooks/useCart';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { isFeatureOn } from '@/lib/features';
@@ -73,7 +74,6 @@ export default function OrderDetailExtras({
   }
 
   return (
-    // ① 외형 유지(UI 교체 P5): Mantine Stack(gap md·mb lg)·Paper(p md)·Text sm·Button(outline lg) 값.
     <div className="mb-5 flex flex-col gap-4">
       {(optionLines.length > 0 || showGift || packageLabel) && (
         <div
@@ -128,7 +128,7 @@ export default function OrderDetailExtras({
           className="p-4"
           style={{ background: 'var(--color-surface-muted)', borderRadius: 'var(--radius)' }}
         >
-          <p className="m-0 text-sm font-extrabold" style={{ color: 'var(--color-text)' }}>
+          <p className={SECTION_TITLE} style={TITLE_STYLE}>
             받은 꽃 관리 안내
           </p>
           <div className="mt-1 flex flex-col gap-0.5">
@@ -136,6 +136,7 @@ export default function OrderDetailExtras({
               <Link
                 key={item.id}
                 href={`/products/${encodeURIComponent(item.productId)}#care-title`}
+                className="inline-flex min-h-11 items-center"
                 style={{ color: 'var(--color-text)', fontSize: 'var(--font-size-sm)' }}
               >
                 {nameOf(item.id)} 관리법 보기 →
@@ -149,7 +150,7 @@ export default function OrderDetailExtras({
         <div>
           <Button
             className="w-full font-bold"
-            variant="outline"
+            variant="secondary"
             size="lg"
             disabled={reorderable.length === 0}
             onClick={async () => {

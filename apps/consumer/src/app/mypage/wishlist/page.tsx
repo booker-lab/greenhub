@@ -1,12 +1,13 @@
 'use client';
 
 import type { SaleRoundItem } from '@greenhub/shared';
-import { Button, ButtonLink } from '@greenhub/ui/components/button';
 import Link from 'next/link';
 import { notFound, useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
+import { Button, ButtonLink } from '@/components/Button';
 import KakaoChannelCta from '@/components/benchmark/KakaoChannelCta';
 import { resolveHomeStoreId } from '@/components/home-store-selection';
+import { TITLE_STYLE } from '@/components/PageFrame';
 import { useRoundWishlist } from '@/hooks/useBenchmark';
 import { useCart } from '@/hooks/useCart';
 import { useProducts } from '@/hooks/useProducts';
@@ -16,10 +17,7 @@ import { cartAddFailureMessage, roundItemCartInput, roundProductHref } from '@/l
 import { fetchNeedsOptionChoice } from '@/lib/round-quick-add-options';
 import { MyPageBackButton } from '../_back-button';
 
-// ① 외형 유지(UI 교체 P5): Mantine Container sm(720px, 좌우 md 16·위 lg 20·아래 100)·Title h1(줄 높이 1.3)·
-// Text(p, 크기 지정 없으면 md·줄 높이 1.55, sm은 줄 높이 1.45)·Stack·SimpleGrid(2열, 12)·Box(sm 12)·
-// Button(radius xl, sm = 기본 36·light gray = secondary)과 같은 값.
-const TITLE = 'm-0 text-[22px] leading-[1.3] font-extrabold';
+const TITLE = 'm-0 text-[22px] leading-[1.3]';
 const TEXT = 'm-0 p-0 leading-[1.55]';
 const SMALL_TEXT = 'm-0 p-0 leading-[1.45]';
 const SMALL = { fontSize: 'var(--font-size-sm)' } as const;
@@ -50,7 +48,9 @@ function WishlistContent() {
     <div className="mx-auto max-w-[720px] px-4 pt-5 pb-[100px]">
       <div className="flex flex-row flex-nowrap items-center justify-start gap-2.5">
         <MyPageBackButton />
-        <h1 className={TITLE}>이번 회차 찜</h1>
+        <h1 className={TITLE} style={TITLE_STYLE}>
+          이번 회차 찜
+        </h1>
       </div>
       <p
         className={`${SMALL_TEXT} mt-1 mb-4`}

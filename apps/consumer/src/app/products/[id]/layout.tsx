@@ -20,16 +20,13 @@ export async function generateMetadata({
 }
 
 // PG·카드사 입점 심사는 사업자 정보가 홈뿐 아니라 상품·결제 화면에도 늘 보이길 요구한다.
-// 하단에 고정된 구매 바(ProductCTABar)가 footer 끝을 가리지 않게 아래를 그 높이만큼 띄운다.
+// 하단에 고정된 구매 바(RoundBuyBar·ProductCTABar)가 footer 끝을 가리지 않게 아래를 그 높이만큼 띄운다.
+// PC 넓은 화면의 회차 상품은 구매 버튼이 오른쪽 단에 있어 띄우지 않는다.
 export default function ProductLayout({ children }: { children: React.ReactNode }) {
   return (
     <>
       {children}
-      {/* Mantine Container size="sm" px="md": 최대 720px, 좌우 16px, 가운데 정렬 */}
-      <div
-        className="mx-auto max-w-[720px] px-4"
-        style={{ paddingBottom: 'calc(120px + env(safe-area-inset-bottom))' }}
-      >
+      <div className="mx-auto max-w-[720px] px-4 pb-[calc(120px+env(safe-area-inset-bottom))] pc:max-w-[1280px] pc:px-14 pc:pb-10">
         <BusinessInfoFooter />
       </div>
     </>
