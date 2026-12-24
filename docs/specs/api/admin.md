@@ -77,7 +77,7 @@ GET /admin/work-queue
 | `stalledCancellations` | 멈춘 취소·배송 후 환불·재배송비 환불(아래 기준) | 오래 멈춘 순 |
 | `stalledRounds` | 회차 취소가 `LOCAL_FAILED`이거나, `CANCELLING`인데 소유 기한(5분, 진행 중이면 연장)이 지난 회차. 원인 주문 `failedOrderId`·`failedOrderNumber` 포함 | 오래 멈춘 순 |
 | `openIssues` | 모든 가게의 열린 운영 확인 기록. 판매자 목록과 같은 안전한 필드(`OperationsService.toSafeResponse`)에서 고른다 | 긴급 → 주의 → 참고, 같으면 최근 갱신 순 |
-| `payouts` | `payable`은 `GET /admin/settlements/summary`의 지급 대기와 같은 값(지급 보류 포함), `held`는 그중 결제사 취소·분쟁으로 막힌 금액. 지금 이체할 돈은 `payable - held` | - |
+| `payouts` | `payable`은 `GET /admin/settlements/summary`의 지급 대기와 같은 값(지급 보류 포함), `held`는 그중 결제사 취소·분쟁으로 막힌 금액(둘 다 summary와 같은 함수). 지금 이체할 돈은 `payable - held` | - |
 | `heldOrders` | `DELIVERY_HELD` 주문의 보류 시각·사유 코드·다음 배송 예정 | 오래 보류한 순 |
 | `pendingDrivers` | 승인 대기 기사 건수(기사 목록 `pending`과 같은 판정) | - |
 
@@ -282,7 +282,7 @@ GET /admin/settlements/summary?storeId=<storeId>&from=<YYYY-MM-DD>&to=<YYYY-MM-D
 `from`·`to`는 `YYYY-MM-DD` 형식만 받고 그 밖은 400이다(`AdminSettlementFilterDto`, #578).
 
 - `settledAt DESC`, `limit` 기본 100·상한 500, `cursor`로 이어 받기(`hasMore`·`nextCursor`)
-- 행에 가게 이름·주문번호·회수 필드·보류 사유·지급 대상 행의 정산 계좌를 붙인다. 합계는 summary가 조건 전체로 계산한다(`docs/specs/api/settlements.md` §9)
+- 행에 가게 이름·주문번호·회수 필드·보류 사유·이체 가능 상태와 첫날(`payoutState`·`payableDate`, Q77)·지급 대상 행의 정산 계좌를 붙인다. 합계는 summary가 조건 전체로 계산하고, 지급 대기(`payable`) 중 지급 보류를 `held`로 따로 준다(`docs/specs/api/settlements.md` §6·§9)
 - `status`(선택)는 shared `SETTLEMENT_STATUSES`(`pending`·`confirmed`·`paid`·`cancelled`)만 허용하고, 다른 값은 400. 지정하지 않으면 모든 상태를 돌려준다. 사용하는 복합 인덱스: `status+settledAt DESC`, `storeId+status+settledAt DESC`(`firestore.indexes.json`, 계약 `firestore-indexes.spec.ts`). 직접 증거: `apps/api/src/admin/admin-settlements-status-filter.spec.ts`
 - `{ settlements, total, hasMore, nextCursor }`
 

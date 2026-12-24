@@ -119,6 +119,8 @@ SETTLEMENT_CONFIRM_DELAY_DAYS env
 
 기본 7일은 판매자 배송 후 환불 기간(배송 완료 7일)과 맞춘 값이다. 이 기간 안에는 정산이 `confirmed`가 되지 않으므로 지급(`paid`)도 일어나지 않는다. 결정 배경: `docs/specs/post-delivery-refund-plan.md` §2.3.
 
+실행 시각·대상 경계와 아래 `payableDate`는 `apps/api/src/settlements/_lib/confirm-schedule.ts` 한 곳에서 나온다.
+
 처리:
 
 1. `status == pending`
@@ -132,6 +134,23 @@ SETTLEMENT_CONFIRM_DELAY_DAYS env
 결제사 취소·분쟁 보류: 같은 주문(`orderId`)에 `operationIssues`의 `type == PROVIDER_REVERSAL_DETECTED`, `status == OPEN` 기록이 있으면 자동 확정은 그 정산을 `pending`으로 둔 채 건너뛰고(warn 로그만 남기며 새 운영 기록은 만들지 않음), admin 지급(`markAsPaid`)은 `confirmed`여도 409로 거부한다. 판정은 각 transaction 안에서 동등 조건 조회(`orderId`·`type`·`status`, `limit 1`)로 하므로 복합 인덱스가 필요 없고, `RESOLVED`·`DISMISSED` 기록은 막지 않아 처리 후 다음 배치에서 확정·지급된다. 직접 증거: `settlements-lifecycle.spec.ts`(confirm 보류), `admin-privileged-mutation.spec.ts`(지급 409).
 
 주문 상태 보류: 같은 transaction에서 `orders/{orderId}`를 읽어, 주문이 `CANCELLED`이거나 `cancellation.status`가 `REFUNDING`·`REFUND_FAILED`·`LOCAL_PENDING`·`LOCAL_FAILED`(취소·환불 진행 중)이면 자동 확정은 그 정산을 `pending`으로 둔 채 건너뛰고(warn 로그만, 정산 취소·새 운영 기록 없음), admin 지급은 `confirmed`여도 409로 거부한다. 주문 문서가 없으면 판단 근거가 없으므로 같은 방식으로 막는다(fail closed). 판정은 `isOrderCancelledOrCancelling`(`orders/order-cancellation-state.ts`)을 그대로 쓴다. 환불이 중간에 멈춘 주문이나 주문 취소 뒤 정산 취소가 실패한 주문의 정산이 그대로 확정·지급되는 것을 막는 안전장치이고, 그런 정산을 `cancelled`로 수렴시키는 일은 이 보류가 하지 않는다. 직접 증거: `settlements-lifecycle.spec.ts`(주문 상태 보류·주문 없음·재시도 경합), `admin-privileged-mutation.spec.ts`(취소·진행 중·주문 없음 지급 409).
+
+### 이체할 수 있게 되는 첫날 — `payoutState`·`payableDate` (2026-12-24 사용자 결정 Q77)
+
+판매자에게는 입금 예정일을 약속하지 않고 **"○일부터 입금할 수 있어요"**로 알린다. 실제 이체일을 정하는 값이 없기 때문이다. 판매자·관리자 정산 목록의 각 줄에 다음 두 값을 조회할 때 계산해 싣는다(정산 문서에는 저장하지 않는다).
+
+| 정산 | `payoutState` | `payableDate` |
+|---|---|---|
+| `pending`, 막히지 않음 | `scheduled` | 이체할 수 있게 되는 첫날(KST `YYYY-MM-DD`). `settledAt`이나 확정 대기일을 읽을 수 없으면 `null` |
+| `confirmed`, 막히지 않음 | `ready`(지금 이체할 수 있음) | `null` |
+| `pending`·`confirmed`, 지급 보류 | `held` | `null` |
+| `paid`·`cancelled` | `null` | `null` |
+
+- 첫날은 `settledAt + 확정 대기일`보다 뒤에 오는 첫 04:00(KST) 작업 날이다. 기본 7일이면 12월 24일 03:59에 끝난 주문은 12월 31일, 04:00부터 끝난 주문은 1월 1일이다.
+- 그날의 작업이 이미 지났는데 아직 `pending`이면(보류가 풀렸거나 그날 작업이 실패) 지금부터 첫 작업 날을 준다. 지난 날짜는 주지 않는다.
+- `held`는 위 두 보류 중 열린 결제사 취소·분쟁 기록과 취소·환불 진행 중 주문이다. 줄마다 주문을 읽지 않고 막힌 주문만 두 조회(각 최대 1,000건, 단일 필드 색인)로 읽는다. 지급 전 정산이 없으면 읽지 않는다.
+- 줄마다 주문을 읽지 않으므로 목록이 가리지 못하는 보류가 둘 있다: 주문은 `CANCELLED`인데 정산 취소가 실패해 `pending`·`confirmed`로 남은 경우와 주문 문서가 없는 경우. 이때 목록에 날짜나 `ready`가 보여도 자동 확정은 건너뛰고 지급은 409다.
+- 구현: `apps/api/src/settlements/_lib/payout-state.ts`. 직접 증거: `settlements-payout-schedule.spec.ts`(실제 확정 작업을 날마다 돌려 응답의 날과 대조, 04:00·자정 경계, 대기일 0·1·3·7·10).
 
 ## 7. 취소 반영
 
@@ -225,6 +244,7 @@ cursor?: 앞 응답의 nextCursor (정산 문서 id)
 - 결과는 `settledAt DESC` 최신순이다.
 - `limit + 1`건을 읽어 다음 페이지 여부를 판단하고, cursor 문서 snapshot 기준 `startAfter`로 이어 읽어 같은 `settledAt`도 빠짐·겹침이 없다.
 - 다른 store의 cursor, 없는 cursor, 형식이 틀린 cursor는 목록 조회 전에 400이다.
+- 각 줄에 `payoutState`·`payableDate`를 싣는다(§6).
 - 응답: `{ settlements, total, hasMore, nextCursor }`. `total`은 이번 응답에 담긴 건수이고, `nextCursor`는 `hasMore`일 때만 값이 있다(아니면 `null`).
 
 ### 일별 요약
@@ -267,8 +287,11 @@ GET /admin/settlements/summary?storeId&status&from&to
   응답 `{ settlements, total, hasMore, nextCursor }`(`total`은 이번 응답 건수).
 - 행 보강: `storeName`, `orderNumber`(정산에 없으면 주문 문서), `recoveryRequired`·`recoveryAmount`,
   `holdReason`(지급 전 정산에 열린 `PROVIDER_REVERSAL_DETECTED`가 있으면 `PROVIDER_REVERSAL`),
-  `payoutAccount`(지급 대상 `confirmed` 행에만, 가게 정산 계좌 전체 번호).
+  `payoutState`·`payableDate`(§6, 판매자 목록과 같은 함수), `payoutAccount`(지급 대상 `confirmed` 행에만, 가게 정산 계좌 전체 번호).
+  `holdReason`의 뜻은 그대로라, 취소·환불이 진행 중인 주문은 `holdReason: null`이면서 `payoutState: held`일 수 있다.
 - 합계: 같은 조건의 전체(최대 20,000건, 넘으면 `truncated`)로 `payable`(confirmed)·`paid`·`platformFee`(confirmed+paid)·`recovery`를 서버가 계산한다.
+  `held`는 `payable` 중 `holdReason`이 붙는 행의 건수·금액이고 `payable`에서 빼지 않는다(지금 이체할 돈은 `payable - held`).
+  `GET /admin/work-queue`의 `payouts`가 같은 함수를 쓴다. `truncated`면 `held`도 읽은 범위만 더한 값이다. 타입은 shared `AdminSettlementsSummary`.
 - 구현: `apps/api/src/admin/_lib/admin-settlements-query.ts`. 직접 증거: `admin-settlements-list.spec.ts`, `admin-settlements-status-filter.spec.ts`.
 
 ### 판매자 정산 계좌
@@ -379,6 +402,7 @@ admin 지급 상태 전이는 코드의 transaction 존재만으로 `VERIFIED` �
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-24 | 결정 Q77: 정산 목록 줄에 `payoutState`·`payableDate`(이체할 수 있게 되는 첫날) 추가(§6), 관리자 합계에 지급 보류 `held` 추가(§9) |
 | 2026-10-21 | 주문 상태 보류(§6): 취소됐거나 취소·환불이 진행 중인 주문, 주문 문서 없음의 정산은 자동 확정하지 않고 admin 지급은 409 |
 | 2026-10-21 | 결정 ②④⑤⑦: 가게별 수수료율 반영, 지급 뒤 환불 회수 필요(`SETTLEMENT_RECOVERY_REQUIRED`), 판매자 정산 계좌 API, 관리자 정산 목록 이어받기·행 보강·서버 합계 |
 | 2026-10-10 | seller 정산 API에 `RolesGuard`(seller, admin)를 적용하고, 목록에 `limit`(기본·상한 500)·`cursor` 페이지네이션과 `hasMore`·`nextCursor` 응답 필드를 추가 |

@@ -304,6 +304,7 @@ describe('AdminWorkQueueService', () => {
     });
     const summary = await summarizeAdminSettlements(firestore as never, {});
     expect(payouts.payable).toEqual(summary.payable);
+    expect(payouts.held).toEqual(summary.held);
   });
 
   it('배송 보류는 오래된 순으로 시각·사유 코드·다음 배송 예정만 준다', async () => {

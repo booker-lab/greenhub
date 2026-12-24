@@ -11,6 +11,7 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { sanitizedValidationPipeOptions } from '../common/validation/sanitized-validation';
 import { FirestoreService } from '../firestore/firestore.service';
+import { SettlementsService } from '../settlements/settlements.service';
 import {
   ADMIN_SETTLEMENT_LIST_DEFAULT_LIMIT,
   ADMIN_SETTLEMENT_LIST_MAX_LIMIT,
@@ -87,7 +88,11 @@ describe('GET /admin/settlements 더 보기·행 보강과 /summary 서버 합�
     const memory = createInMemoryFirestore(FIXTURE);
     const module = await Test.createTestingModule({
       controllers: [AdminController],
-      providers: [AdminService, { provide: FirestoreService, useValue: memory.firestore }],
+      providers: [
+        AdminService,
+        { provide: FirestoreService, useValue: memory.firestore },
+        { provide: SettlementsService, useValue: { confirmDelayDays: 7 } },
+      ],
     })
       .useMocker(() => ({}))
       .overrideGuard(JwtAuthGuard)
@@ -215,6 +220,19 @@ describe('GET /admin/settlements 더 보기·행 보강과 /summary 서버 합�
     });
   });
 
+  it('HTTP 응답의 줄에도 이체할 수 있는 상태와 날짜가 실린다', async () => {
+    const res = await list().expect(200);
+    const payout = (id: string) => [
+      row(res.body, id)['payoutState'],
+      row(res.body, id)['payableDate'],
+    ];
+    // 대기일(7일)이 이미 지난 대기 정산은 다음 04:00 확정 작업 날이다.
+    expect(payout('s1')).toEqual(['scheduled', expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)]);
+    expect(payout('s2')).toEqual(['ready', null]);
+    expect(payout('s7')).toEqual(['held', null]);
+    expect(payout('s4')).toEqual([null, null]);
+  });
+
   describe('서버 합계', () => {
     it('목록 페이지와 무관하게 조건 전체의 지급 대기·지급 완료·수수료·회수 필요를 계산한다', async () => {
       const res = await summary().expect(200);
@@ -223,6 +241,8 @@ describe('GET /admin/settlements 더 보기·행 보강과 /summary 서버 합�
         byStatus: { pending: 1, confirmed: 3, paid: 2, cancelled: 1 },
         // confirmed s2·s3·s7
         payable: { count: 3, netAmount: 9500 + 18000 + 9500 },
+        // 그중 결제사 취소·분쟁 확인으로 막힌 s7
+        held: { count: 1, netAmount: 9500 },
         // paid s4·s5
         paid: { count: 2, netAmount: 9500 + 27000 },
         // confirmed + paid 수수료
@@ -237,7 +257,15 @@ describe('GET /admin/settlements 더 보기·행 보강과 /summary 서버 합�
       expect(byStore.body.payable).toEqual({ count: 1, netAmount: 18000 });
       expect(byStore.body.paid).toEqual({ count: 1, netAmount: 27000 });
 
+      // 지급 보류도 같은 가게·기간만 센다.
+      expect(byStore.body.held).toEqual({ count: 0, netAmount: 0 });
+      const heldStore = await summary({ storeId: 'store-1' }).expect(200);
+      expect(heldStore.body.held).toEqual({ count: 1, netAmount: 9500 });
+      const before = await summary({ storeId: 'store-1', to: '2026-10-19' }).expect(200);
+      expect(before.body.held).toEqual({ count: 0, netAmount: 0 });
+
       const paidOnly = await summary({ status: 'paid' }).expect(200);
+      expect(paidOnly.body.held).toEqual({ count: 0, netAmount: 0 });
       expect(paidOnly.body.payable).toEqual({ count: 0, netAmount: 0 });
       expect(paidOnly.body.count).toBe(2);
 
