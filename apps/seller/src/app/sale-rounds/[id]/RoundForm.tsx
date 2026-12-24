@@ -13,6 +13,7 @@ import type {
   SaleRoundItemInput,
   SellerSaleRound,
 } from '@/hooks/useSaleRounds';
+import { useVarieties } from '@/hooks/useVarieties';
 import { Button, LoadingButton } from '../../../components/Button';
 import { Field, FieldLabel } from '../../../components/Field';
 import {
@@ -29,6 +30,7 @@ import {
 } from './RoundForm.draft';
 import {
   buildSaleRoundItemInputs,
+  countEmptyDetailSlots,
   parseKstDateTimeInput,
   readSafeHttpUrl,
   roundEditLockNotice,
@@ -266,6 +268,15 @@ export function RoundForm({
     () => new Map(products.map((product) => [product.id, product.price])),
     [products],
   );
+  // 상품은 이미 읽은 자료로 세고, 품종 도감만 한 번 읽는다. 도감을 읽지 못하면 그 칸은 빼고 센다.
+  const varieties = useVarieties(
+    !readOnly &&
+      products.some((product) => product.varietyId && selectedProductIds.has(product.id)),
+  );
+  const emptyDetailSlots = useMemo(
+    () => countEmptyDetailSlots(products, selectedProductIds, varieties),
+    [products, selectedProductIds, varieties],
+  );
   const representativeUrl = readSafeHttpUrl(carrotLinks.representativeUrl);
 
   const changeDraft = <K extends keyof FormDraft>(key: K, value: FormDraft[K]) => {
@@ -414,6 +425,7 @@ export function RoundForm({
       }
       onUpdate={updateItem}
       marketSummaries={marketSummaries}
+      emptyDetailSlots={emptyDetailSlots}
     />
   );
   const conditionSections = (

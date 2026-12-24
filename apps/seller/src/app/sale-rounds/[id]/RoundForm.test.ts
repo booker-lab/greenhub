@@ -1,9 +1,10 @@
-import type { SaleRoundSchedule } from '@greenhub/shared';
+import type { Product, SaleRoundSchedule, Variety } from '@greenhub/shared';
 import { SALE_ROUND_ITEM_NOTE_MAX_LENGTH } from '@greenhub/shared';
 import { describe, expect, it } from 'vitest';
 import type { CreateSaleRoundInput } from '@/hooks/useSaleRounds';
 import {
   buildSaleRoundItemInputs,
+  countEmptyDetailSlots,
   parseKstDateTimeInput,
   roundEditLockNotice,
   toKstDateTimeInput,
@@ -259,5 +260,40 @@ describe('roundEditLockNotice', () => {
     expect(roundEditLockNotice('2026-02-30T09:00')).toBe(
       '주문 시작 이후에는 회차 내용·가격을 고칠 수 없어요.',
     );
+  });
+});
+
+describe('countEmptyDetailSlots', () => {
+  const full = {
+    id: 'full',
+    varietyId: 'v3',
+    images: ['a', 'b', 'c', 'd', 'e'],
+    photoByKind: { whole: 'a', closeup: 'b', scale: 'c', packed: 'd', placed: 'e' },
+    size: { heightCm: 60, potDiameterCm: 12 },
+    pickCriteria: ['기준'],
+  } as unknown as Product;
+  const oldProduct = { id: 'old', images: ['a'] } as unknown as Product;
+  const selected = new Set(['full', 'old']);
+  const v3 = { id: 'v3', intro: '소개', careGuide: { light: '밝은 곳' } } as Variety;
+
+  it('회차에 넣은 상품만 세고 다 채운 상품은 알리지 않는다', () => {
+    const varieties = { loading: false, byId: new Map([['v3', v3]]) };
+    expect([...countEmptyDetailSlots([full, oldProduct], selected, varieties)]).toEqual([
+      ['old', 8],
+    ]);
+    expect(countEmptyDetailSlots([oldProduct], new Set(), varieties).size).toBe(0);
+  });
+
+  it('도감이 비었으면 한 칸으로 세고, 읽지 못했으면 그 칸을 비었다고 하지 않는다', () => {
+    expect(countEmptyDetailSlots([full], selected, { loading: false, byId: new Map() })).toEqual(
+      new Map([['full', 1]]),
+    );
+    expect(countEmptyDetailSlots([full], selected, { loading: false, byId: null }).size).toBe(0);
+  });
+
+  it('도감을 읽는 동안은 품종이 있는 상품의 수를 미리 보이지 않는다', () => {
+    expect([
+      ...countEmptyDetailSlots([full, oldProduct], selected, { loading: true, byId: null }).keys(),
+    ]).toEqual(['old']);
   });
 });

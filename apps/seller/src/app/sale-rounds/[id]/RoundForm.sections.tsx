@@ -11,8 +11,9 @@ import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/ale
 import { Input } from '@greenhub/ui/components/input';
 import { NumberInput } from '@greenhub/ui/components/number-input';
 import { Switch } from '@greenhub/ui/components/switch';
-import { Copy, ImageOff, PackagePlus, Trash2 } from 'lucide-react';
+import { ChevronRight, Copy, ImageOff, PackagePlus, Trash2 } from 'lucide-react';
 import Image from 'next/image';
+import Link from 'next/link';
 import { type ReactNode, useId } from 'react';
 import { DATE_INPUT, FIELD_INPUT, HINT, INNER_BOX, InfoList } from '@/components/form-parts';
 import { StatusChip } from '@/components/StatusChip';
@@ -244,6 +245,24 @@ function MarketSource({ show }: { show: boolean }) {
   return show ? <p className={HINT}>경매 시세 {MARKET_PRICE_SOURCE}</p> : null;
 }
 
+/** 상세페이지에 빈 칸이 있는 상품을 알리고 채우는 화면으로 잇는다. 고치던 회차는 임시저장으로 남는다. */
+function EmptyDetailNotice({ item, count }: { item: ItemDraft; count: number }) {
+  if (count === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 rounded-[14px] bg-(--chip-prep) px-3.5 text-sm text-(--chip-prep-on)">
+      <span className="py-2.5 font-bold tabular-nums">상세페이지 {count}칸이 비었어요</span>
+      <Link
+        href={`/products/${encodeURIComponent(item.productId)}/detail-page`}
+        aria-label={`${item.name} 상세페이지 채우기`}
+        className="inline-flex min-h-11 items-center gap-0.5 font-bold text-inherit underline underline-offset-4 outline-none focus-visible:outline-2 focus-visible:outline-current"
+      >
+        채우기
+        <ChevronRight className="size-4" aria-hidden />
+      </Link>
+    </div>
+  );
+}
+
 export function ProductsSection({
   items,
   availableProducts,
@@ -253,6 +272,7 @@ export function ProductsSection({
   onRemove,
   onUpdate,
   marketSummaries = {},
+  emptyDetailSlots,
 }: {
   items: ItemDraft[];
   availableProducts: readonly Product[];
@@ -261,6 +281,8 @@ export function ProductsSection({
   busy: boolean;
   /** 상품별 경매 시세(연결한 상품만). 회차 가격 옆에 예상 매입가를 보여 준다. */
   marketSummaries?: MarketSummaries;
+  /** 상품별 상세페이지의 빈 칸 수. 막지 않고 알리기만 한다(Q97). */
+  emptyDetailSlots?: ReadonlyMap<string, number>;
   onAdd: (product: Product) => void;
   onRemove: (key: string) => void;
   onUpdate: (
@@ -309,6 +331,7 @@ export function ProductsSection({
                   제거
                 </Button>
               </div>
+              <EmptyDetailNotice item={item} count={emptyDetailSlots?.get(item.productId) ?? 0} />
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 <NumberField
                   label="회차 가격"

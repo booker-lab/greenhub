@@ -1,6 +1,8 @@
-import { SALE_ROUND_ITEM_NOTE_MAX_LENGTH } from '@greenhub/shared';
+import { type Product, SALE_ROUND_ITEM_NOTE_MAX_LENGTH } from '@greenhub/shared';
 import type { CreateSaleRoundInput, SaleRoundItemInput } from '@/hooks/useSaleRounds';
+import type { VarietiesState } from '@/hooks/useVarieties';
 import { textLength } from '../../../lib/textLength';
+import { detailFill } from '../../products/_components/detailFill';
 import type { ItemDraft } from './RoundForm.sections';
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
@@ -179,7 +181,10 @@ export function validateRoundFormInput(input: CreateSaleRoundInput): string[] {
       item.roundNote !== undefined &&
       textLength(item.roundNote.trim()) > SALE_ROUND_ITEM_NOTE_MAX_LENGTH
     ) {
-      pushUnique(errors, `이번 회차 한마디는 ${SALE_ROUND_ITEM_NOTE_MAX_LENGTH}자까지 쓸 수 있어요.`);
+      pushUnique(
+        errors,
+        `이번 회차 한마디는 ${SALE_ROUND_ITEM_NOTE_MAX_LENGTH}자까지 쓸 수 있어요.`,
+      );
     }
   }
 
@@ -187,4 +192,26 @@ export function validateRoundFormInput(input: CreateSaleRoundInput): string[] {
     errors.push('당근 대표 링크는 http 또는 https URL이어야 합니다.');
   }
   return errors;
+}
+
+/**
+ * 회차에 넣은 상품마다 상세페이지의 빈 칸 수. 빈 칸이 없는 상품은 넣지 않는다.
+ * 도감을 읽는 중이면 숫자가 바뀌어 보이지 않게 그 상품을 기다리고, 읽지 못했으면 도감 칸만 빼고 센다.
+ */
+export function countEmptyDetailSlots(
+  products: readonly Product[],
+  selectedProductIds: ReadonlySet<string>,
+  varieties: VarietiesState,
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const product of products) {
+    if (!selectedProductIds.has(product.id)) continue;
+    if (product.varietyId && varieties.loading) continue;
+    const variety = varieties.byId
+      ? (varieties.byId.get(product.varietyId ?? '') ?? null)
+      : undefined;
+    const { empty } = detailFill(product, variety);
+    if (empty > 0) counts.set(product.id, empty);
+  }
+  return counts;
 }
