@@ -1,3 +1,5 @@
+import { type PurchaseLine, readPurchaseLines } from '@/lib/checkout-purchase';
+
 /**
  * PortOne V2 결제창의 리다이렉트 복귀 계약.
  *
@@ -34,14 +36,14 @@ export type PaymentRedirectResult =
   | { kind: 'failure'; paymentId: string | null; code: string; message: string | null }
   | { kind: 'success'; paymentId: string };
 
-/** 결제 전에 저장하고 리다이렉트 복귀 뒤 한 번만 소비하는 주문 결제 정보. 결제 시도 ID는 담지 않는다. */
+/** 결제창을 열기 전에 저장하고 결과가 정해지면 지우는 주문 결제 정보. 이 결제가 산 것(CheckoutPurchase)을 담는다. */
 export interface PendingOrderPayment {
   version: 1;
   paymentId: string;
-  /** 결제 성공 뒤 로컬 장바구니에서 뺄 회차 상품(#328과 같은 의미). */
-  roundItemIds: string[];
-  /** 결제 성공 뒤 sessionStorage `checkout_cart`를 비울지 여부. */
-  clearCheckoutCart: boolean;
+  /** 이 결제로 산 회차 상품 줄. 회차가 아닌 주문은 빈 배열, 이전 버전이 남긴 기록은 null(서버 주문에서 읽는다). */
+  lines: PurchaseLine[] | null;
+  /** 주문을 만든 결제 시도 ID. 모르면 null. */
+  attemptId: string | null;
   /** legacy 장바구니에서 이번 결제 뒤 아직 결제되지 않은 상품 수. */
   unpaidItemCount: number;
   /** 실패·취소 뒤 다시 결제할 체크아웃 경로. */
@@ -56,8 +58,6 @@ export type OrderPaymentReturn =
   | {
       kind: 'confirm';
       orderId: string;
-      roundItemIds: string[];
-      clearCheckoutCart: boolean;
       unpaidItemCount: number;
     };
 
@@ -173,18 +173,19 @@ function isRetryPath(value: unknown): value is string {
 
 export function createPendingOrderPayment(input: {
   paymentId: string;
-  roundItemIds?: readonly string[];
-  clearCheckoutCart: boolean;
+  lines?: PurchaseLine[] | null;
+  attemptId?: string | null;
   unpaidItemCount?: number;
   retryPath: string | null;
   now: number;
 }): PendingOrderPayment | null {
-  const roundItemIds = [...(input.roundItemIds ?? [])];
+  const lines = input.lines === undefined ? [] : input.lines;
   const unpaidItemCount = input.unpaidItemCount ?? 0;
   if (
     !isSafePaymentIdentifier(input.paymentId) ||
-    roundItemIds.length > MAX_ROUND_ITEMS ||
-    !roundItemIds.every(isSafePaymentIdentifier) ||
+    (lines !== null &&
+      (lines.length > MAX_ROUND_ITEMS ||
+        !lines.every((line) => isSafePaymentIdentifier(line.roundItemId)))) ||
     !Number.isSafeInteger(unpaidItemCount) ||
     unpaidItemCount < 0 ||
     !Number.isSafeInteger(input.now)
@@ -194,8 +195,8 @@ export function createPendingOrderPayment(input: {
   return {
     version: 1,
     paymentId: input.paymentId,
-    roundItemIds,
-    clearCheckoutCart: input.clearCheckoutCart,
+    lines,
+    attemptId: input.attemptId ?? null,
     unpaidItemCount,
     retryPath: isRetryPath(input.retryPath) ? input.retryPath : null,
     createdAt: input.now,
@@ -216,8 +217,6 @@ export function readPendingOrderPayment(
   if (
     !isRecord(value) ||
     value.version !== 1 ||
-    typeof value.clearCheckoutCart !== 'boolean' ||
-    !Array.isArray(value.roundItemIds) ||
     typeof value.createdAt !== 'number' ||
     !Number.isSafeInteger(value.createdAt) ||
     value.createdAt > now ||
@@ -226,10 +225,12 @@ export function readPendingOrderPayment(
   ) {
     return null;
   }
+  const lines = value.lines == null ? null : readPurchaseLines(value.lines);
+  if (value.lines != null && lines === null) return null;
   return createPendingOrderPayment({
     paymentId: value.paymentId as string,
-    roundItemIds: value.roundItemIds as string[],
-    clearCheckoutCart: value.clearCheckoutCart,
+    lines,
+    attemptId: typeof value.attemptId === 'string' ? value.attemptId : null,
     unpaidItemCount: value.unpaidItemCount as number,
     retryPath: value.retryPath as string | null,
     now: value.createdAt,
@@ -240,8 +241,8 @@ export function readPendingOrderPayment(
  * 주문 결제 복귀 처리 방침.
  * - 실패·취소: 안내 + 체크아웃으로 돌아가는 길만 준다. 결제 시도 ID는 저장하지 않으므로
  *   다시 결제하면 새 clientOrderRequestId로 주문한다(#328 의미).
- * - 성공 쿼리: 주문 ID(= paymentId)로 서버 상태를 조회해 확정한다. 장바구니 정리는
- *   결제 전에 저장한 기록과 paymentId가 일치할 때만 한다.
+ * - 성공 쿼리: 주문 ID(= paymentId)로 서버 상태를 조회해 확정한다. 장바구니 정리도 서버가 결제를 확인한 뒤
+ *   결제 전에 저장한 기록이 그 주문의 것일 때만 한다(lib/paid-checkout-cleanup settleConfirmedOrder).
  */
 export function resolveOrderPaymentReturn(
   result: PaymentRedirectResult,
@@ -261,8 +262,6 @@ export function resolveOrderPaymentReturn(
   return {
     kind: 'confirm',
     orderId: result.paymentId,
-    roundItemIds: matchesPending ? pending.roundItemIds : [],
-    clearCheckoutCart: matchesPending ? pending.clearCheckoutCart : false,
     unpaidItemCount: matchesPending ? pending.unpaidItemCount : 0,
   };
 }
@@ -390,18 +389,29 @@ export function clearOwnPendingOrderPayment(
   }
 }
 
-/** 저장된 기록을 한 번만 읽고 지운다. */
-export function takePendingOrderPayment(
+/** 저장된 기록을 지우지 않고 읽는다. 결과를 아직 모르는 결제의 기록은 서버가 결제를 확인할 때까지 남긴다. */
+export function peekPendingOrderPayment(
   storage: PaymentStorage | null,
   now: number,
 ): PendingOrderPayment | null {
   if (!storage) return null;
   try {
-    const raw = storage.getItem(PENDING_ORDER_PAYMENT_STORAGE_KEY);
-    storage.removeItem(PENDING_ORDER_PAYMENT_STORAGE_KEY);
-    return readPendingOrderPayment(raw, now);
+    return readPendingOrderPayment(storage.getItem(PENDING_ORDER_PAYMENT_STORAGE_KEY), now);
   } catch {
     return null;
+  }
+}
+
+/** 이 주문의 기록일 때만 지운다. 결과가 정해진 결제(성공·실패·취소)에만 부른다. */
+export function clearPendingOrderPaymentOf(
+  storage: PaymentStorage | null,
+  paymentId: string,
+): void {
+  if (peekPendingOrderPayment(storage, Date.now())?.paymentId !== paymentId) return;
+  try {
+    storage?.removeItem(PENDING_ORDER_PAYMENT_STORAGE_KEY);
+  } catch {
+    // 남은 기록은 유효 시간이 지나면 쓰이지 않는다.
   }
 }
 

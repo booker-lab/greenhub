@@ -2,6 +2,7 @@
 
 import type { DeliveryMethod, SaleType } from '@greenhub/shared';
 import { useCallback, useSyncExternalStore } from 'react';
+import { isSameProductLine, type PurchaseLine, purchaseLines } from '@/lib/checkout-purchase';
 
 const CART_KEY = 'greenhub_cart';
 const MAX_CART_ID_LENGTH = 128;
@@ -240,13 +241,22 @@ export function addCartItem(currentValue: CartItem[], input: CartItemInput): Car
   };
 }
 
-/** 결제 완료된 회차 상품만 장바구니에서 뺀다. 바로 구매 경로 때문에 다른 항목은 보존한다. */
-export function removeCartRoundItems(
+/**
+ * 결제한 줄만큼 장바구니에서 뺀다. 같은 회차 상품·같은 옵션이면 결제한 수량만 빼고 남으면 남긴다.
+ * 옵션이 다르거나 결제하지 않은 상품은 그대로 둔다(바로 구매·결제하는 사이 다른 탭에서 담거나 바꾼 상품).
+ */
+export function subtractPaidLines(
   currentValue: CartItem[],
-  roundItemIds: readonly string[],
+  paidLines: readonly PurchaseLine[],
 ): CartItem[] {
-  const paid = new Set(roundItemIds);
-  return currentValue.filter((item) => !isRoundCartItem(item) || !paid.has(item.roundItemId));
+  return currentValue.flatMap((item) => {
+    if (!isRoundCartItem(item)) return [item];
+    const [line] = purchaseLines([item]);
+    const paid = paidLines.find((paidLine) => isSameProductLine(paidLine, line));
+    if (!paid) return [item];
+    const quantity = item.quantity - paid.quantity;
+    return quantity > 0 ? [{ ...item, quantity }] : [];
+  });
 }
 
 // SSR에서도 안전한 localStorage 외부 저장소
@@ -288,11 +298,13 @@ function persist(items: CartItem[]) {
   emitChange();
 }
 
-/** 저장된 장바구니에서 결제한 회차 상품만 뺀다. 화면이 사라진 뒤에도 부를 수 있게 훅 밖에 둔다. */
-export function removeStoredRoundItems(roundItemIds: readonly string[]): void {
+/** 저장된 장바구니에서 결제한 줄만큼 뺀다. 화면이 사라진 뒤에도 부를 수 있게 훅 밖에 둔다. */
+export function subtractStoredPaidLines(paidLines: readonly PurchaseLine[]): void {
   const current = getSnapshot();
-  const next = removeCartRoundItems(current, roundItemIds);
-  if (next.length !== current.length) persist(next);
+  const next = subtractPaidLines(current, paidLines);
+  if (next.length !== current.length || next.some((item, index) => item !== current[index])) {
+    persist(next);
+  }
 }
 
 export function useCart() {
@@ -317,8 +329,6 @@ export function useCart() {
     persist(getSnapshot().map((i) => (i.productId === productId ? { ...i, quantity } : i)));
   }, []);
 
-  const removeRoundItems = useCallback(removeStoredRoundItems, []);
-
   const clearCart = useCallback(() => {
     persist([]);
   }, []);
@@ -330,7 +340,6 @@ export function useCart() {
     items,
     addItem,
     removeItem,
-    removeRoundItems,
     updateQuantity,
     clearCart,
     totalAmount,

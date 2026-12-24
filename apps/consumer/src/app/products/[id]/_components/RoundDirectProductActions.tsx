@@ -9,6 +9,7 @@ import KakaoChannelCta from '@/components/benchmark/KakaoChannelCta';
 import OptionSheet, { type OptionSelection } from '@/components/benchmark/OptionSheet';
 import { useRestockSubscriptions, useRoundWishlist } from '@/hooks/useBenchmark';
 import { type RoundCartItem, useCart } from '@/hooks/useCart';
+import { startCheckout } from '@/lib/checkout-start';
 import { fetchOptionAvailability } from '@/lib/benchmark-api';
 import { isFeatureOn } from '@/lib/features';
 import { type OptionAvailabilityMap, toAvailabilityMap } from '@/lib/option-availability';
@@ -125,7 +126,7 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
       roundPrice: roundProduct.item.roundPrice,
     };
     try {
-      sessionStorage.setItem('checkout_cart', JSON.stringify([checkoutItem]));
+      startCheckout([checkoutItem]);
     } catch {
       setCartError('결제 정보를 저장하지 못했어요. 브라우저 저장소 설정을 확인해 주세요.');
       return;

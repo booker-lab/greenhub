@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
+import { createSourceLoader } from '../../../test-support/load-source.mjs';
 
 const source = await readFile(new URL('./page.tsx', import.meta.url), 'utf8');
 const testableSource = `${source}
@@ -16,18 +17,7 @@ const compiled = ts.transpileModule(testableSource, {
   fileName: 'page.tsx',
 }).outputText;
 
-const redirectSource = await readFile(
-  new URL('../../../lib/payment-redirect.ts', import.meta.url),
-  'utf8',
-);
-const redirectModule = { exports: {} };
-new Function(
-  'module',
-  'exports',
-  ts.transpileModule(redirectSource, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText,
-)(redirectModule, redirectModule.exports);
+const redirectModule = { exports: createSourceLoader()('@/lib/payment-redirect') };
 
 const cancelReasonSource = await readFile(
   new URL('../../../lib/order-cancel-reason.ts', import.meta.url),
@@ -142,7 +132,7 @@ const requireForTest = (specifier) => {
   if (specifier === '@/lib/order-card-line') return cardLineModule.exports;
   if (specifier === '@/lib/payment-failure-message') return failureMessageModule.exports;
   if (specifier === '@/lib/payment-checkout-draft') return draftModule.exports;
-  if (specifier === '@/hooks/useCart') return { useCart: () => ({ removeRoundItems: () => {} }) };
+  if (specifier === '@/lib/paid-checkout-cleanup') return {};
   // 벤치마킹 비교 기능 모듈: 이 테스트에서는 꺼진 상태로 둔다.
   if (specifier === '@/components/benchmark/OrderSuccessGuide') return { default: () => null };
   if (specifier === '@/lib/features') return { isFeatureOn: () => false };
@@ -357,12 +347,13 @@ test('모바일 결제 리다이렉트 성공 복귀는 paymentId(= 주문 ID)�
 test('리다이렉트 실패 복귀는 성공 화면 대신 실패 안내와 재시도 경로를, 성공은 서버 조회 화면을 쓴다', () => {
   assert.match(source, /결제가 완료되지 않았어요/);
   assert.match(source, /router\.replace\(retryPath\)/);
-  // 결제 전 기록은 한 번만 꺼내고, 성공 복귀일 때만 결제한 회차 상품과 checkout_cart를 정리한다.
-  assert.match(source, /takePendingOrderPayment\(/);
-  const confirmGuard = source.indexOf("resolved.kind === 'confirm'");
-  const removal = source.indexOf('removeRoundItems(resolved.roundItemIds)');
-  assert.ok(confirmGuard >= 0 && confirmGuard < removal);
-  assert.match(source, /removeItem\('checkout_cart'\)/);
+  // 실패로 끝난 결제의 기록만 여기서 지운다. 성공 복귀의 정리는 서버가 결제를 확인한 뒤에 한다.
+  assert.match(
+    source,
+    /if \(result\.kind === 'failure' && pending\) \{\s*clearPendingOrderPaymentOf\(/,
+  );
+  assert.match(source, /settleConfirmedOrder\(order\);\s*\}, \[order\]\);/);
+  assert.doesNotMatch(source, /removeItem\('checkout_cart'\)|clearCheckoutDraft\(/);
   // 복귀 쿼리가 있으면 orderId가 없어도 홈으로 보내지 않는다.
   assert.match(source, /if \(!orderId && !redirectSearch\) router\.replace\('\/'\)/);
 });
@@ -404,15 +395,6 @@ test('리다이렉트 결제 실패 문구는 PG 원문 코드 대신 고객 문
   );
   assert.equal(failure.kind, 'failure');
   assert.equal(paymentFailureMessage(failure), '결제를 취소했어요. 장바구니는 그대로 남아 있어요.');
-});
-
-test('모바일 결제 성공 복귀는 checkout_cart와 함께 체크아웃 입력값을 지운다', () => {
-  const confirmGuard = source.indexOf("resolved.kind === 'confirm'");
-  const clear = source.indexOf('clearCheckoutDraft(browser?.storage ?? null)');
-  assert.ok(confirmGuard >= 0 && confirmGuard < clear);
-  const cartRemoval = source.indexOf("removeItem('checkout_cart')");
-  assert.ok(cartRemoval < clear);
-  assert.equal(source.match(/clearCheckoutDraft\(/g)?.length, 1);
 });
 
 test('주문 완료 화면은 공용 주문 상태 이름표를 써서 ACCEPTED를 MY·알림과 같은 결제 완료로 부른다', () => {

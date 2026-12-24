@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
+import { createSourceLoader } from '../test-support/load-source.mjs';
 
 const source = await readFile(new URL('./usePayment.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, {
@@ -13,23 +14,14 @@ const compiled = ts.transpileModule(source, {
   fileName: 'usePayment.ts',
 }).outputText;
 
-const redirectSource = await readFile(
-  new URL('../lib/payment-redirect.ts', import.meta.url),
-  'utf8',
-);
-const redirectModule = { exports: {} };
-new Function(
-  'module',
-  'exports',
-  ts.transpileModule(redirectSource, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText,
-)(redirectModule, redirectModule.exports);
+// 결제 기록·정리는 모두 실제 모듈로 한다.
+const loadSource = createSourceLoader();
+const redirectModule = { exports: loadSource('@/lib/payment-redirect') };
 const {
   PENDING_ORDER_PAYMENT_STORAGE_KEY,
   parsePaymentRedirectResult,
   resolveOrderPaymentReturn,
-  takePendingOrderPayment,
+  peekPendingOrderPayment,
 } = redirectModule.exports;
 
 // 결제수단별 채널·결제창 파라미터는 실제 portone-config 모듈로 만든다.
@@ -103,26 +95,8 @@ new Function(
   ).outputText,
 )(holdLimitModule, holdLimitModule.exports);
 
-// 결제한 상품 정리는 실제 paid-checkout-cleanup·useCart·payment-checkout-draft 모듈로 한다.
-const compileModule = async (relative, fileRequire) => {
-  const module = { exports: {} };
-  new Function(
-    'require',
-    'module',
-    'exports',
-    ts.transpileModule(await readFile(new URL(relative, import.meta.url), 'utf8'), {
-      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-    }).outputText,
-  )(fileRequire, module, module.exports);
-  return module.exports;
-};
-const realCart = await compileModule('./useCart.ts', () => ({}));
-const checkoutDraftModule = await compileModule('../lib/payment-checkout-draft.ts', () => ({}));
-const paidCleanupModule = await compileModule('../lib/paid-checkout-cleanup.ts', (specifier) => {
-  if (specifier === '@/hooks/useCart') return realCart;
-  if (specifier === '@/lib/payment-checkout-draft') return checkoutDraftModule;
-  throw new Error(`예상하지 못한 결제 상품 정리 모듈 요청: ${specifier}`);
-});
+const checkoutDraftModule = loadSource('@/lib/payment-checkout-draft');
+const paidCleanupModule = loadSource('@/lib/paid-checkout-cleanup');
 
 // 결제 오류 문구는 실제 checkout-messages 모듈(연결 실패 판정은 load-error-message)로 만든다.
 const loadErrorModule = { exports: {} };
@@ -152,16 +126,7 @@ new Function(
   checkoutMessagesModule.exports,
 );
 
-// 결제 시도 ID 재사용(C-02)은 실제 checkout-attempt 모듈로 만든다.
-const checkoutAttemptModule = { exports: {} };
-new Function(
-  'module',
-  'exports',
-  ts.transpileModule(
-    await readFile(new URL('../lib/checkout-attempt.ts', import.meta.url), 'utf8'),
-    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
-  ).outputText,
-)(checkoutAttemptModule, checkoutAttemptModule.exports);
+const checkoutAttemptModule = { exports: loadSource('@/lib/checkout-attempt') };
 const { CHECKOUT_ATTEMPT_STORAGE_KEY } = checkoutAttemptModule.exports;
 
 // 떠난 화면인지는 실제 useScreenGone 훅으로 판정한다(react만 대역).
@@ -256,7 +221,13 @@ function loadHook({ paymentResponses = [], onPayment } = {}) {
       );
       return screenGoneModule.exports;
     }
-    if (specifier === '@/lib/paid-checkout-cleanup') return paidCleanupModule;
+    if (
+      specifier === '@/lib/paid-checkout-cleanup' ||
+      specifier === '@/lib/checkout-purchase' ||
+      specifier === '@/lib/checkout-start'
+    ) {
+      return loadSource(specifier);
+    }
     if (specifier === '@/lib/payment-redirect') return redirectModule.exports;
     if (specifier === '@/lib/payment-failure-message') return failureMessageModule.exports;
     if (specifier === '@/lib/payment-page-guard') return pageGuardModule.exports;
@@ -339,6 +310,12 @@ const secondRoundItem = {
   quantity: 1,
   roundItemId: 'round-item-2',
 };
+
+/** firstRoundItem·secondRoundItem을 함께 결제했을 때 산 줄. */
+const PAID_LINES = [
+  { roundItemId: 'round-item-1', optionChoiceIds: [], quantity: 2 },
+  { roundItemId: 'round-item-2', optionChoiceIds: [], quantity: 1 },
+];
 
 const successfulRoundResponse = {
   orderId: 'order-1',
@@ -987,11 +964,10 @@ test('브라우저에서는 현재 origin 기준 redirectUrl을 넘기고 PC Pro
     assert.equal(Object.hasOwn(loaded.paymentCalls[0], 'forceRedirect'), false);
     const pending = JSON.parse(pendingDuringPayment);
     assert.equal(pending.paymentId, 'order-1');
-    assert.deepEqual(pending.roundItemIds, ['round-item-1', 'round-item-2']);
-    assert.equal(pending.clearCheckoutCart, true);
+    assert.deepEqual(pending.lines, PAID_LINES);
     assert.equal(pending.retryPath, '/checkout?from=cart');
-    // 결제 시도 ID·연락처·요청사항은 복귀용 기록에 남기지 않는다.
-    assert.equal(pendingDuringPayment.includes(bodies[0].clientOrderRequestId), false);
+    // 이 결제의 시도 ID는 남기고(자기 시도 기록만 지우려고), 연락처·요청사항은 복귀용 기록에 남기지 않는다.
+    assert.equal(pending.attemptId, bodies[0].clientOrderRequestId);
     assert.equal(pendingDuringPayment.includes('010-1234-5678'), false);
     assert.equal(pendingDuringPayment.includes('문 앞에'), false);
     // Promise로 끝났으므로 복귀용 기록은 지운다.
@@ -1026,7 +1002,7 @@ test('모바일 리다이렉트 뒤 실패·취소로 돌아와 다시 결제하
       parsePaymentRedirectResult(
         new URLSearchParams('paymentId=order-1&code=FAILURE_TYPE_PG&message=취소'),
       ),
-      takePendingOrderPayment(browser.sessionStorage, Date.now()),
+      peekPendingOrderPayment(browser.sessionStorage, Date.now()),
     );
     assert.deepEqual(returned, {
       kind: 'failure',
@@ -1083,7 +1059,7 @@ test('모바일 결제사에서 취소하고 돌아와 같은 내용으로 다�
   }
 });
 
-test('모바일 리다이렉트 성공 쿼리는 서버 조회 대상 주문 ID와 결제한 회차 상품만 넘긴다', async () => {
+test('모바일 리다이렉트 성공 쿼리는 서버 조회 대상 주문 ID와 남은 상품 수만 넘기고, 산 줄은 기록에 남긴다', async () => {
   const browser = installBrowser();
   try {
     globalThis.fetch = async () => jsonResponse(successfulRoundResponse);
@@ -1095,15 +1071,14 @@ test('모바일 리다이렉트 성공 쿼리는 서버 조회 대상 주문 ID�
       parsePaymentRedirectResult(
         new URLSearchParams('paymentId=order-1&transactionType=PAYMENT&txId=tx-1'),
       ),
-      takePendingOrderPayment(browser.sessionStorage, Date.now()),
+      peekPendingOrderPayment(browser.sessionStorage, Date.now()),
     );
     assert.deepEqual(returned, {
       kind: 'confirm',
       orderId: 'order-1',
-      roundItemIds: ['round-item-1', 'round-item-2'],
-      clearCheckoutCart: true,
       unpaidItemCount: 0,
     });
+    assert.deepEqual(peekPendingOrderPayment(browser.sessionStorage, Date.now()).lines, PAID_LINES);
     // 성공 쿼리만으로 'done'이 되지 않는다(주문 완료 화면이 서버 상태 조회로 확정).
     assert.notEqual(leaving.stateChanges.at(-1), 'done');
   } finally {
@@ -1267,9 +1242,9 @@ test('같은 탭 복귀 뒤 새 결제의 복귀 기록은 늦게 끝난 이전 
     // 이전 결제창이 늦게 끝나도 새 결제의 복귀 기록(재시도 경로·장바구니 정리)은 남는다.
     resolveFirstPayment({ code: 'FAILURE_TYPE_PG', message: '취소' });
     await settle();
-    const pending = takePendingOrderPayment(browser.sessionStorage, Date.now());
+    const pending = peekPendingOrderPayment(browser.sessionStorage, Date.now());
     assert.equal(pending?.paymentId, 'order-2');
-    assert.deepEqual(pending.roundItemIds, ['round-item-1', 'round-item-2']);
+    assert.deepEqual(pending.lines, PAID_LINES);
     assert.equal(pending.retryPath, '/checkout?from=cart');
   } finally {
     browser.restore();
@@ -1309,7 +1284,7 @@ test('주문 응답을 기다리는 사이 화면을 떠나면 결제창을 열�
     await payment;
 
     assert.equal(loaded.paymentCalls.length, 0);
-    assert.equal(takePendingOrderPayment(browser.sessionStorage, Date.now()), null);
+    assert.equal(peekPendingOrderPayment(browser.sessionStorage, Date.now()), null);
     assert.ok(!loaded.stateChanges.includes('done'));
   } finally {
     browser.restore();
@@ -1466,7 +1441,10 @@ test('떠난 뒤 다른 상품의 결제를 시작했으면 늦게 끝난 결제
   try {
     const finish = await leaveWithOpenWindow();
     const otherAttempt = JSON.stringify({ id: 'other', fingerprint: 'f', savedAt: Date.now() });
-    browser.values.set('checkout_cart', JSON.stringify([thirdRoundItem]));
+    // 새 결제 시작(lib/checkout-start startCheckout).
+    globalThis.sessionStorage = browser.sessionStorage;
+    loadSource('@/lib/checkout-start').startCheckout([thirdRoundItem]);
+    delete globalThis.sessionStorage;
     browser.values.set(DRAFT_KEY, draftOf([thirdRoundItem]));
     browser.values.set(CHECKOUT_ATTEMPT_STORAGE_KEY, otherAttempt);
     await finish(paidResponse);
@@ -1520,7 +1498,7 @@ test('머무른 화면은 정리한 뒤 완료 상태가 되고, 두 번 정리�
     const after = () => [browser.cartIds(), [...browser.values.keys()].sort()];
     const once = after();
     assert.deepEqual(once[0], ['round-item-3']);
-    paidCleanupModule.clearPaidCheckout(['round-item-1', 'round-item-2']);
+    paidCleanupModule.settlePaidPurchase({ orderId: 'order-1', attemptId: null, lines: PAID_LINES });
     assert.deepEqual(after(), once);
   } finally {
     browser.restore();

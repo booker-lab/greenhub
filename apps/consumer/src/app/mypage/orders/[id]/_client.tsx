@@ -24,7 +24,12 @@ import {
 } from '@/hooks/useOrderStatus';
 import { useScreenGone } from '@/hooks/useScreenGone';
 import { getApiBaseUrl } from '@/lib/api-base-url';
-import { isCheckoutAttemptEndedRejection } from '@/lib/checkout-attempt';
+import {
+  CHECKOUT_ALREADY_PAID_MESSAGE,
+  isCheckoutAttemptEndedRejection,
+  readCheckoutAttemptPaidRejection,
+} from '@/lib/checkout-attempt';
+import { type CheckoutPurchase, purchaseLinesOfOrder } from '@/lib/checkout-purchase';
 import { ORDER_CANCEL_AGAIN_LABEL, orderCancelConfirmContent } from '@/lib/confirm-dialog-content';
 import { formatCancelReason } from '@/lib/order-cancel-reason';
 import {
@@ -85,7 +90,7 @@ import {
   ORDER_DEFECT_NOTICE_BODY,
   ORDER_DEFECT_NOTICE_TITLE,
 } from '@/lib/order-support';
-import { clearPaidCheckout } from '@/lib/paid-checkout-cleanup';
+import { settleConfirmedOrder, settlePaidPurchase } from '@/lib/paid-checkout-cleanup';
 import {
   isPaymentWindowFailure,
   isPaymentWindowSuccess,
@@ -373,6 +378,11 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const [redeliveryRedirect, setRedeliveryRedirect] = useState<PaymentRedirectResult | null>(null);
   const redeliveryPaid = detail && !isStaleRead ? detail.redeliveryPayment.paid : undefined;
 
+  // 결과를 받지 못한 결제가 확인되면, 이 주문의 것만 장바구니에서 정리한다(결과 화면과 같은 규칙).
+  useEffect(() => {
+    settleConfirmedOrder(order);
+  }, [order]);
+
   async function handleRetry() {
     setRetrying(true);
     try {
@@ -528,7 +538,12 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     }
     setResumeBusy(true);
     setResumeMessage(null);
-    const roundItemIds = detail.items.map((item) => item.id);
+    // 이 주문이 산 것. 다른 옵션·더 담은 수량·새로 시작한 결제는 남긴다. 주문을 만든 결제 시도 ID는 여기서 알 수 없다.
+    const purchase: CheckoutPurchase = {
+      orderId: detail.id,
+      attemptId: null,
+      lines: purchaseLinesOfOrder(order),
+    };
     let pending: ReturnType<typeof createPendingOrderPayment> = null;
     const browser = readBrowserPaymentContext();
     try {
@@ -545,10 +560,14 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       }
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) {
+        const alreadyPaid = readCheckoutAttemptPaidRejection(response.status, body) !== null;
+        if (alreadyPaid) settlePaidPurchase(purchase);
         setResumeMessage(
-          isCheckoutAttemptEndedRejection(response.status, body)
-            ? RESUME_PAYMENT_ENDED_MESSAGE
-            : RESUME_PAYMENT_NOT_STARTED_MESSAGE,
+          alreadyPaid
+            ? CHECKOUT_ALREADY_PAID_MESSAGE
+            : isCheckoutAttemptEndedRejection(response.status, body)
+              ? RESUME_PAYMENT_ENDED_MESSAGE
+              : RESUME_PAYMENT_NOT_STARTED_MESSAGE,
         );
         // 끝난 주문이면 최신 상태(자동 취소 등)를 다시 읽어 안내를 바꾼다.
         if (response.status === 409) void refetch().catch(() => undefined);
@@ -580,8 +599,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         : null;
       pending = createPendingOrderPayment({
         paymentId: payment.paymentId,
-        roundItemIds,
-        clearCheckoutCart: false,
+        lines: purchase.lines,
         retryPath: browser?.currentPath ?? null,
         now: Date.now(),
       });
@@ -596,13 +614,15 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         ...buildPortonePayMethodRequest(configuration.paymentMethod, { name: session.user.name }),
         ...(redirectUrl ? { redirectUrl } : {}),
       });
+      // 결과를 받았으면 기록을 지운다. 응답이 없거나 결제창이 오류로 끝나면, 주문이 결제된 것을 확인했을 때 정리하도록 남긴다.
+      if (result) clearOwnPendingOrderPayment(browser?.storage ?? null, pending);
       if (isPaymentWindowFailure(result)) {
         // PG 원문 코드·메시지는 쓰지 않고 고객 문구로 바꾼다. 주문은 결제 대기로 남아 다시 이어서 결제할 수 있다.
         setResumeMessage(paymentFailureMessage(result));
         return;
       }
       // 결제창이 성공이라고 한 때만 이 회차 상품을 장바구니에서 뺀다. 응답이 없으면 결과 화면이 주문을 다시 확인한다.
-      if (isPaymentWindowSuccess(result)) clearPaidCheckout(roundItemIds);
+      if (isPaymentWindowSuccess(result)) settlePaidPurchase(purchase);
       // 결제창이 열린 사이 다른 화면으로 떠났으면 그 화면에서 갑자기 옮기지 않는다.
       if (!screenGone.current) {
         router.replace(`/order/success?orderId=${encodeURIComponent(detail.id)}`);
@@ -612,7 +632,6 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       setResumeMessage(RESUME_PAYMENT_NOT_STARTED_MESSAGE);
       void refetch().catch(() => undefined);
     } finally {
-      clearOwnPendingOrderPayment(browser?.storage ?? null, pending);
       setResumeBusy(false);
     }
   }

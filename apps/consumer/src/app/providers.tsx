@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { SessionProvider, useSession, signOut } from 'next-auth/react';
 import { recheckSessionAfterRejection, watchApiAuthorityRejections } from '@greenhub/shared';
 import { getApiBaseUrl } from '@/lib/api-base-url';
+import { clearPaidPurchases } from '@/lib/checkout-purchase';
 import { buildSessionExpiredLoginUrl } from '@/lib/session-login';
 
 // 세션이 끝나면 로그인 화면으로 보내되, 보던 화면을 복귀 주소로 싣고 만료 이유를 알린다.
@@ -14,7 +15,11 @@ function signOutExpired() {
 }
 
 function TokenErrorGuard({ children }: { children: React.ReactNode }) {
-  const { data: session } = useSession();
+  const { data: session, status } = useSession();
+  // 로그아웃(다른 탭·세션 만료 포함)하면 이 브라우저에 남긴 결제 기록을 지운다.
+  useEffect(() => {
+    if (status === 'unauthenticated') clearPaidPurchases();
+  }, [status]);
   useEffect(() => {
     if (session?.user?.tokenError) {
       signOutExpired();

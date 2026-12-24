@@ -1,34 +1,49 @@
-import { parseCartSnapshot, removeCartRoundItems, removeStoredRoundItems } from '@/hooks/useCart';
-import { clearPaidCheckoutDraft, readCheckoutDraftStorage } from '@/lib/payment-checkout-draft';
+import { subtractStoredPaidLines } from '@/hooks/useCart';
+import { clearOwnCheckoutAttempt } from '@/lib/checkout-attempt';
+import {
+  type CheckoutPurchase,
+  isPaidOrder,
+  purchaseLinesOfOrder,
+  recordPaidPurchase,
+} from '@/lib/checkout-purchase';
+import { clearCheckoutOfOrder } from '@/lib/checkout-start';
+import { readCheckoutDraftStorage } from '@/lib/payment-checkout-draft';
+import { clearPendingOrderPaymentOf, peekPendingOrderPayment } from '@/lib/payment-redirect';
 
 /**
- * 결제가 끝난 회차 상품을 이 브라우저의 장바구니·결제 상품(`checkout_cart`)·결제 입력값에서 뺀다.
+ * 결제가 끝난 주문의 것만 정리한다: 장바구니에서 결제한 수량, 이 주문을 만든 결제 상품·입력값·결제 시도 기록.
  *
- * 결제창이 성공을 돌려준 직후 부른다. 화면의 effect에 두면 결제창이 열린 사이 손님이 화면을 떠났을 때 돌지 않아,
- * 결제한 상품이 장바구니에 남고 다시 결제하면 두 번째 주문이 된다.
+ * 화면의 effect가 아니라 결과를 안 자리에서 바로 부른다. effect에 두면 결제창이 열린 사이 손님이 화면을 떠났을 때
+ * 돌지 않아, 결제한 상품이 장바구니에 남는다.
  *
- * - 이번에 결제한 회차 상품만 뺀다. 바로 구매·결제하는 사이 담은 다른 상품, 떠난 뒤 새로 시작한 다른 결제는 남긴다.
- * - 두 번 불러도 결과가 같고, 저장소가 막혀도 던지지 않는다(결제는 이미 끝났으므로 완료 처리를 막지 않는다).
+ * 장바구니에서는 수량을 빼므로 같은 주문을 두 번 빼면 안 된다. 결제한 기록에 이미 있는 주문이면 장바구니는 건드리지
+ * 않는다. 저장소가 막혀도 던지지 않는다(결제는 이미 끝났으므로 완료 처리를 막지 않는다).
  */
-export function clearPaidCheckout(roundItemIds: readonly string[]): void {
-  try {
-    removeStoredRoundItems(roundItemIds);
-  } catch {
-    // 장바구니를 고치지 못해도 아래 결제 상품·입력값 정리는 이어 간다.
+export function settlePaidPurchase(purchase: CheckoutPurchase): void {
+  if (purchase.lines.length > 0 && recordPaidPurchase(purchase)) {
+    try {
+      subtractStoredPaidLines(purchase.lines);
+    } catch {
+      // 장바구니를 고치지 못해도 아래 정리는 이어 간다.
+    }
   }
   const storage = readCheckoutDraftStorage();
-  if (!storage) return;
-  try {
-    const items = parseCartSnapshot(storage.getItem(CHECKOUT_CART_KEY));
-    const rest = removeCartRoundItems(items, roundItemIds);
-    if (rest.length !== items.length) {
-      if (rest.length === 0) storage.removeItem(CHECKOUT_CART_KEY);
-      else storage.setItem(CHECKOUT_CART_KEY, JSON.stringify(rest));
-    }
-  } catch {
-    // 위와 같다.
-  }
-  clearPaidCheckoutDraft(storage, roundItemIds);
+  clearCheckoutOfOrder(purchase.orderId);
+  clearOwnCheckoutAttempt(storage, { id: purchase.attemptId, orderId: purchase.orderId });
+  clearPendingOrderPaymentOf(storage, purchase.orderId);
 }
 
-const CHECKOUT_CART_KEY = 'checkout_cart';
+/**
+ * 서버에서 읽은 주문이 결제를 확인했으면, 결제 전에 남긴 기록이 이 주문의 것일 때 정리한다. 모바일 복귀나 결제창이
+ * 결과를 주지 않은 결제가 여기로 온다. 결제 대기·취소·결제 확인 멈춤이면 아무것도 하지 않고 기록을 남겨 둔다.
+ */
+export function settleConfirmedOrder(order: unknown): void {
+  if (!isPaidOrder(order)) return;
+  const pending = peekPendingOrderPayment(readCheckoutDraftStorage(), Date.now());
+  if (!pending || pending.paymentId !== (order as { id?: unknown }).id) return;
+  settlePaidPurchase({
+    orderId: pending.paymentId,
+    attemptId: pending.attemptId,
+    lines: pending.lines ?? purchaseLinesOfOrder(order),
+  });
+}

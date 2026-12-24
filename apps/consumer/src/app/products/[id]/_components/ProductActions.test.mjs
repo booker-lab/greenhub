@@ -88,8 +88,7 @@ test('round_direct 바로 구매는 단일 회차 스냅샷을 저장하고 회�
 
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
-  assert.match(buyNowSource, /sessionStorage\.setItem\('checkout_cart'/);
-  assert.match(buyNowSource, /JSON\.stringify\(\[checkoutItem\]\)/);
+  assert.match(buyNowSource, /startCheckout\(\[checkoutItem\]\)/);
   assert.match(buyNowSource, /roundId:\s*roundProduct\.item\.roundId/);
   assert.match(buyNowSource, /roundItemId:\s*roundProduct\.item\.id/);
   assert.match(buyNowSource, /roundPrice:\s*roundProduct\.item\.roundPrice/);

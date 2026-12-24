@@ -94,6 +94,8 @@ export interface CheckoutFormProps {
   roundPayReadiness?: { phoneValid: boolean; giftReady: boolean; packageLabelReady: boolean };
   /** 회차 주문이 마감됐을 때 결제 버튼 바로 위에 보일 안내(C-13). 있으면 빠진 조건 목록은 보이지 않는다. */
   closedNotice?: ReactNode;
+  /** 이미 결제한 상품을 다시 결제하려 할 때 결제 버튼 바로 위에 보일 안내. 있으면 빠진 조건 목록은 보이지 않는다. */
+  paidNotice?: ReactNode;
   /** 회차 결제의 문 앞 도착 시각(schedule.deliveryEndAt). 필수 고지의 배송 약속을 이 값으로 쓴다. 없으면 고정 문구. */
   roundDeliveryEndAt?: string | null;
   /** 제목 아래에 둘 화면 안내(회차 정보 새로 확인 중·불러오기 실패). */
@@ -268,6 +270,7 @@ export default function CheckoutForm({
   benchmark,
   roundPayReadiness,
   closedNotice,
+  paidNotice,
   roundDeliveryEndAt,
   notice,
 }: CheckoutFormProps) {
@@ -293,7 +296,12 @@ export default function CheckoutForm({
   // 결제 버튼이 꺼져 있으면 버튼 바로 위에 고객이 채워야 할 조건을 보인다(C-03).
   // 마감 안내가 있으면 입력으로 풀 수 있는 조건이 아니므로 빠진 조건 목록을 보이지 않는다.
   const payBlockers =
-    !closedNotice && isRoundCheckout && roundPayReadiness && !effectiveCanPay && !isLoading
+    !closedNotice &&
+    !paidNotice &&
+    isRoundCheckout &&
+    roundPayReadiness &&
+    !effectiveCanPay &&
+    !isLoading
       ? roundPayBlockers({
           hasAddress: hasDeliveryAddress(address),
           isIcheonAddress,
@@ -716,6 +724,7 @@ export default function CheckoutForm({
             )}
 
             {closedNotice}
+            {paidNotice}
 
             {/* 금액 줄은 위 "주문 정보"와 같은 규칙이다(null이면 확인 중, 0이면 숨김). 확인 중 알림(aria-live)은 위 한 곳만 한다. */}
             {(totalAmount === null || totalAmount > 0) && (
