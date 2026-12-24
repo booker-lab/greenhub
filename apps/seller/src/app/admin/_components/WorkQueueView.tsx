@@ -8,6 +8,7 @@ import { Button, ButtonLink } from '../../../components/Button';
 import { ProblemBox } from '../../../components/StateViews';
 import { StatusChip } from '../../../components/StatusChip';
 import { ADMIN_TEXT_ACTION, AdminListError, AdminListNotice } from './adminList';
+import type { IssueResolveTarget } from './issueResolve';
 import {
   buildWorkQueueSections,
   describeReadAt,
@@ -29,6 +30,8 @@ interface ViewProps {
   onRetry: () => void;
   /** 주문번호를 주문 찾기로 넘긴다. */
   onSearch: (orderNumber: string) => void;
+  /** 운영 기록 닫기 확인창을 연다. */
+  onResolve: (issue: IssueResolveTarget) => void;
 }
 
 type Tone = 'main' | 'plain';
@@ -79,11 +82,12 @@ function Row({
   row,
   tone,
   onSearch,
+  onResolve,
 }: {
   row: WorkQueueRow;
   tone: Tone;
-  onSearch: (orderNumber: string) => void;
-}) {
+} & Pick<ViewProps, 'onSearch' | 'onResolve'>) {
+  const { resolve } = row;
   const quiet = tone === 'main' ? 'text-(--todo-sub)' : 'text-muted-foreground';
   return (
     <li
@@ -112,7 +116,7 @@ function Row({
         {row.detail && <p className="m-0 mt-1 text-sm break-keep">{row.detail}</p>}
         {row.note && <p className="m-0 mt-1 text-sm break-keep">{row.note}</p>}
       </div>
-      {row.actions.length > 0 && (
+      {(row.actions.length > 0 || resolve) && (
         <div className="flex flex-wrap gap-2">
           {row.actions.map((action) => (
             <ActionButton
@@ -123,6 +127,16 @@ function Row({
               onSearch={onSearch}
             />
           ))}
+          {resolve && (
+            <Button
+              variant="plain"
+              className={ACTION_CLASS[tone]}
+              aria-label={`${row.title} 해결로 닫기`}
+              onClick={() => onResolve(resolve)}
+            >
+              해결로 닫기…
+            </Button>
+          )}
         </div>
       )}
     </li>
@@ -133,12 +147,12 @@ function Section({
   section,
   tone,
   onSearch,
+  onResolve,
 }: {
   section: WorkQueueOkSection;
   /** main = 지금 먼저 할 일(초록 카드). 한 화면에 하나만 쓴다. */
   tone: Tone;
-  onSearch: (orderNumber: string) => void;
-}) {
+} & Pick<ViewProps, 'onSearch' | 'onResolve'>) {
   const [open, setOpen] = useState(false);
   const rows = open ? section.rows : section.rows.slice(0, FIRST_ROWS);
   const hidden = section.rows.length - rows.length;
@@ -174,7 +188,7 @@ function Section({
       {rows.length > 0 && (
         <ul aria-label={`${section.title} 목록`} className="m-0 mt-3 list-none p-0">
           {rows.map((row) => (
-            <Row key={row.key} row={row} tone={tone} onSearch={onSearch} />
+            <Row key={row.key} row={row} tone={tone} onSearch={onSearch} onResolve={onResolve} />
           ))}
         </ul>
       )}
@@ -195,7 +209,15 @@ function Section({
   );
 }
 
-export function WorkQueueView({ queue, loading, error, ownStoreId, onRetry, onSearch }: ViewProps) {
+export function WorkQueueView({
+  queue,
+  loading,
+  error,
+  ownStoreId,
+  onRetry,
+  onSearch,
+  onResolve,
+}: ViewProps) {
   if (!queue) {
     return error !== null && !loading ? (
       <AdminListError
@@ -258,6 +280,7 @@ export function WorkQueueView({ queue, loading, error, ownStoreId, onRetry, onSe
             section={section}
             tone={section.key === mainKey ? 'main' : 'plain'}
             onSearch={onSearch}
+            onResolve={onResolve}
           />
         ),
       )}

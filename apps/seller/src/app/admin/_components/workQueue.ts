@@ -15,11 +15,11 @@ import {
   POST_DELIVERY_REFUNDABLE_STATUSES,
 } from '@greenhub/shared';
 import type { ChipTone } from '../../../components/StatusChip';
-import { ADMIN_ONLY_MANUAL_RESOLVE_TYPES } from '../../operations/manual-resolve';
 import { HOLD_REASON_LABEL } from '../../orders/[id]/delivery-hold-form';
 import { describeIssue, ISSUE_LABELS } from '../../orders/[id]/operation-issues';
 import { isRefundable, ORDER_STATUS_TABS } from '../orders/_lib';
 import { formatAdminDate, formatAdminDateTime } from './adminFormat';
+import { type IssueResolveTarget, readIssueResolveTarget } from './issueResolve';
 import type { AdminTodoCount, AdminTodoKey } from './navItems';
 
 export const ADMIN_WORK_QUEUE_PATH = '/admin/work-queue';
@@ -174,6 +174,8 @@ export interface WorkQueueRow {
   actions: WorkQueueAction[];
   /** 버튼만으로 끝나지 않을 때 사람이 할 일. */
   note?: string;
+  /** 이 화면에서 바로 닫을 수 있는 운영 기록. */
+  resolve?: IssueResolveTarget;
 }
 
 export type WorkQueueSectionKey =
@@ -359,18 +361,22 @@ const SETTLEMENT_ISSUES = new Set<string>([
   'SETTLEMENT_RECOVERY_REQUIRED',
 ]);
 
+/** 조치 버튼이 판매자 주문 상세에만 있는 기록(getAllowedOperationAction). 다른 가게면 판매자에게 부탁해야 한다. */
+const SELLER_ACTION_NOTE: Partial<Record<AdminOpenIssueRow['type'], string>> = {
+  AUTO_REFUND_FAILED: '환불 재시도 버튼은 판매자 주문 상세의 운영 기록에 있습니다.',
+  CUSTOMER_NOTICE_FAILED: '문자 재발송 버튼은 판매자 주문 상세의 운영 기록에 있습니다.',
+};
+
 function issueRow(
   row: AdminOpenIssueRow,
   own: boolean,
   orderNumbers: ReadonlyMap<string, string>,
+  stalledOrderIds: ReadonlySet<string>,
 ): WorkQueueRow {
   const orderNumber = row.orderId ? (orderNumbers.get(row.orderId) ?? null) : null;
   let actions: WorkQueueAction[];
   if (own) {
-    actions = [
-      ...(row.orderId ? [sellerOrderAction(row.orderId)] : []),
-      { kind: 'link', href: '/operations', label: '운영 확인 열기' },
-    ];
+    actions = row.orderId ? [sellerOrderAction(row.orderId)] : [];
   } else if (SETTLEMENT_ISSUES.has(row.type) && row.storeId) {
     actions = [
       {
@@ -382,6 +388,11 @@ function issueRow(
   } else {
     actions = findOrderAction({ orderNumber, storeId: row.storeId }, '주문 보기');
   }
+  const resolve = readIssueResolveTarget(
+    row,
+    orderNumber,
+    row.orderId !== null && stalledOrderIds.has(row.orderId),
+  );
   return {
     key: row.id,
     title: ISSUE_LABELS[row.type] ?? '운영 기록',
@@ -397,11 +408,12 @@ function issueRow(
         ? '결제된 주문의 취소·환불이 중간에 멈췄습니다. 환불을 끝낸 뒤 이 기록을 닫습니다.'
         : describeIssue(row.type, 'admin'),
     actions,
-    note: own
-      ? undefined
-      : ADMIN_ONLY_MANUAL_RESOLVE_TYPES.has(row.type)
-        ? '이 기록을 닫는 화면은 어드민에 없습니다. 조치를 마치면 기술 담당자에게 닫아 달라고 알리세요.'
-        : "조치를 마치면 판매자가 '운영 확인'에서 닫습니다.",
+    note: !resolve
+      ? '화면에서 닫을 수 없는 기록입니다. 조치를 마치면 기술 담당자에게 알리세요.'
+      : own
+        ? undefined
+        : SELLER_ACTION_NOTE[row.type],
+    resolve: resolve ?? undefined,
   };
 }
 
@@ -503,7 +515,12 @@ export function buildWorkQueueSections(
   let otherIssues: WorkQueueSection | null = null;
   if (openIssues.status === 'ok') {
     const numbers = collectOrderNumbers(queue);
-    const toRow = (row: AdminOpenIssueRow) => issueRow(row, isOwn(row), numbers);
+    const stalledIds = new Set(
+      stalledCancellations.status === 'ok'
+        ? stalledCancellations.items.map((row) => row.orderId)
+        : [],
+    );
+    const toRow = (row: AdminOpenIssueRow) => issueRow(row, isOwn(row), numbers, stalledIds);
     const critical = openIssues.items.filter((row) => row.severity === 'critical');
     const others = openIssues.items.filter((row) => row.severity !== 'critical');
     // 긴급이 먼저 오므로, 받은 줄에 긴급이 아닌 것이 하나라도 있으면 긴급은 모두 받은 것이다.
@@ -517,7 +534,7 @@ export function buildWorkQueueSections(
           capped,
           more: !criticalComplete,
         },
-        '기록마다 적힌 대로 확인하고 조치한 뒤 닫습니다.',
+        '기록마다 적힌 대로 확인하고 조치한 뒤 닫습니다. 문제가 남아 있으면 닫지 않습니다.',
         critical.map(toRow),
         {
           order: '최근',

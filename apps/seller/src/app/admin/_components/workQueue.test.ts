@@ -235,7 +235,6 @@ describe('갈 곳', () => {
   it('겸직 계정의 자기 가게 일은 처리하는 판매자 화면으로 잇는다', () => {
     const links = new Set(hrefs(everything(OWN), OWN).filter((href) => !href.startsWith('/admin')));
     expect([...links].sort()).toEqual([
-      '/operations',
       '/orders/order-c',
       '/orders/order-h',
       '/orders/order-i',
@@ -301,7 +300,7 @@ describe('갈 곳', () => {
     expect(own.rows[0].note).toBeUndefined();
   });
 
-  it('운영 기록의 주문번호는 같은 응답의 다른 묶음에서 찾고, 닫는 화면이 없으면 적는다', () => {
+  it('운영 기록의 주문번호는 같은 응답의 다른 묶음에서 찾고, 조치가 판매자 화면에만 있으면 적는다', () => {
     const queue = queueOf({
       stalledCancellations: ok([cancellation()]),
       openIssues: ok([
@@ -314,9 +313,9 @@ describe('갈 곳', () => {
     expect(stalled.actions).toEqual([
       { kind: 'search', query: '20261223-000012', label: '주문 보기' },
     ]);
-    expect(stalled.note).toContain('닫는 화면은 어드민에 없습니다');
+    expect(stalled.note).toBeUndefined();
     expect(recovery.actions).toMatchObject([{ href: `/admin/settlements?store=${OTHER}` }]);
-    expect(section(queue, 'otherIssues').rows[0].note).toContain('판매자가');
+    expect(section(queue, 'otherIssues').rows[0].note).toContain('문자 재발송 버튼은 판매자');
   });
 });
 

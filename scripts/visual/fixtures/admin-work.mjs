@@ -310,10 +310,18 @@ export const adminWorkScreens = [
   ['admin-work-none', '처리할 일 · 없음', '/admin', 'admin-work-none'],
   ['admin-work-partial', '처리할 일 · 일부 읽지 못함', '/admin', 'admin-work-partial'],
   ['admin-search', '주문 찾기', '/admin/search'],
-].map(([id, title, path, scenario]) => ({
+  [
+    'admin-work-close',
+    '처리할 일 · 운영 기록 닫기 확인창',
+    '/admin',
+    null,
+    [{ press: '결제사 취소·분쟁 확인 해결로 닫기' }],
+  ],
+].map(([id, title, path, scenario, steps]) => ({
   id,
   group: '어드민',
   title,
   path,
   ...(scenario ? { scenario } : {}),
+  ...(steps ? { steps, viewport: true } : {}),
 }));

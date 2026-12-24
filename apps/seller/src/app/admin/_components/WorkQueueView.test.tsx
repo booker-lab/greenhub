@@ -3,7 +3,7 @@ import type { ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { WorkQueueView } from './WorkQueueView';
-import { cancellation, held, morning, ok, queueOf } from './workQueue.fixture';
+import { cancellation, held, issue, morning, ok, queueOf } from './workQueue.fixture';
 
 const UNAVAILABLE = { status: 'unavailable' } as const;
 const html = (
@@ -18,6 +18,7 @@ const html = (
       ownStoreId={null}
       onRetry={() => {}}
       onSearch={() => {}}
+      onResolve={() => {}}
       {...props}
     />,
   );
@@ -64,6 +65,15 @@ describe('처리할 일 화면', () => {
     expect(stale).toContain('에 읽은 내용입니다');
     expect(stale).toContain('이체할 돈');
     expect(html(null, { loading: true })).toContain('불러오는 중');
+  });
+
+  it('운영 기록 줄에서 바로 닫기를 연다(버튼 이름에 무엇을 닫는지 붙인다)', () => {
+    const page = html(queueOf({ openIssues: ok([issue()]) }));
+    expect(page).toContain('aria-label="환불 재시도 필요 해결로 닫기"');
+    expect(page).toContain('해결로 닫기…');
+    expect(html(queueOf({ openIssues: ok([issue({ storeId: '' })]) }))).not.toContain(
+      '해결로 닫기…',
+    );
   });
 
   it('줄이 많으면 세 줄만 먼저 보이고 나머지는 펼친다', () => {

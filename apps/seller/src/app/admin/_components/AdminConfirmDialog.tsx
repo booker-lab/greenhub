@@ -44,6 +44,8 @@ interface AdminConfirmDialogProps {
   /** 확정 버튼 문구. 금액이나 이름을 넣는다. */
   confirmLabel: string;
   confirmDisabled?: boolean;
+  /** 그만두는 버튼 문구. 확정 동작 이름에 "닫기"가 들어가면 바꾼다. */
+  closeLabel?: string;
   /** 확정 버튼이 꺼져 있을 때 버튼 위에 쓰는 켜는 방법. */
   disabledHint?: ReactNode;
   loading?: boolean;
@@ -72,6 +74,7 @@ export function AdminConfirmDialog({
   check,
   confirmLabel,
   confirmDisabled = false,
+  closeLabel = '닫기',
   disabledHint,
   loading = false,
   initialFocus = 'close',
@@ -133,7 +136,7 @@ export function AdminConfirmDialog({
                 className="h-12 px-5 text-base max-sm:w-full"
                 data-autofocus={initialFocus === 'close' ? true : undefined}
               >
-                닫기
+                {closeLabel}
               </Button>
               <Button
                 onClick={() => {

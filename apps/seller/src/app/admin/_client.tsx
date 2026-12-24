@@ -5,6 +5,7 @@ import { AdminPageHeader } from './_components/adminList';
 import { useAdminWork } from './_components/adminWorkContext';
 import { formatAdminTodoCount } from './_components/navItems';
 import { RefreshButton } from './_components/RefreshButton';
+import { useIssueResolve } from './_components/useIssueResolve';
 import { WorkQueueView } from './_components/WorkQueueView';
 import { describeReadAt, WORK_QUEUE_INTERVAL_MS } from './_components/workQueue';
 
@@ -13,6 +14,7 @@ import { describeReadAt, WORK_QUEUE_INTERVAL_MS } from './_components/workQueue'
 export default function AdminWorkClient() {
   const { data: session } = useSession();
   const { queue, loading, error, reload, counts, openOrderSearch } = useAdminWork();
+  const { openResolve, dialog } = useIssueResolve({ reload });
   const total = formatAdminTodoCount(counts.all);
   return (
     <div>
@@ -36,7 +38,9 @@ export default function AdminWorkClient() {
         ownStoreId={session?.user.storeId ?? null}
         onRetry={reload}
         onSearch={openOrderSearch}
+        onResolve={openResolve}
       />
+      {dialog}
     </div>
   );
 }
