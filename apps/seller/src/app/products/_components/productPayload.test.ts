@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProductFormData } from './productForm.types';
-import { coreProductPayload } from './productPayload';
+import { coreProductPayload, editProductPayload } from './productPayload';
 
 const CORE: Pick<
   ProductFormData,
@@ -55,5 +55,30 @@ describe('coreProductPayload', () => {
     expect(payload).not.toHaveProperty('sellerOverride');
     expect(payload).not.toHaveProperty('careGuide');
     expect(JSON.stringify(payload)).not.toContain('기존');
+  });
+});
+
+describe('editProductPayload', () => {
+  it('사진·크기·고르는 기준을 보내지 않고 꽃대는 저장된 값을 지킨다', () => {
+    const body = editProductPayload(
+      {
+        ...coreProductPayload({ ...CORE, images: ['a'] }),
+        photoByKind: { whole: 'a' },
+        size: { heightCm: 60 },
+        notice: {},
+      },
+      '쌍대',
+    );
+    expect(Object.keys(body).sort()).toEqual([
+      'category',
+      'deliverySize',
+      'name',
+      'notice',
+      'price',
+      'saleType',
+      'selection',
+      'varietyId',
+    ]);
+    expect(body.selection).toEqual({ ...CORE.selection, stemType: '쌍대' });
   });
 });

@@ -173,7 +173,7 @@ export function nextOptionId(prefix: 'g' | 'c', taken: Iterable<string>): string
   return `${prefix}${n}`;
 }
 
-function optionalInt(text: string, label: string, min: number, max: number): number | undefined {
+export function optionalInt(text: string, label: string, min: number, max: number): number | undefined {
   const trimmed = text.trim();
   if (!trimmed) return undefined;
   const value = Number(trimmed);

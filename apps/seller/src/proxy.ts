@@ -20,6 +20,7 @@ function continueWithCsp(request: NextRequest, session?: Session): NextResponse 
     nodeEnv: process.env.NODE_ENV,
     apiUrl: process.env.NEXT_PUBLIC_API_URL,
     firebaseAuthDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
+    consumerAppOrigin: process.env.NEXT_PUBLIC_CONSUMER_APP_ORIGIN,
   });
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-nonce', nonce);

@@ -7,7 +7,7 @@ import { FIELD_INPUT } from '../../../components/form-parts';
 import { WorkCard } from '../../../components/WorkCard';
 import { choiceClass, FieldBlock } from './FormPrimitives';
 
-const STEM_OPTIONS = [
+export const STEM_OPTIONS = [
   { value: '외대', label: '외대', desc: '1줄기' },
   { value: '쌍대', label: '쌍대', desc: '2줄기' },
   { value: '가지', label: '가지', desc: '다분지' },
@@ -71,6 +71,8 @@ interface Props {
   value: SelectionForm;
   onChange: (v: SelectionForm) => void;
   availableStemTypes?: string[];
+  /** 수정 화면은 false다. 꽃대는 상세페이지 화면에서만 고친다. */
+  showStemType?: boolean;
 }
 
 const GROUP = 'flex flex-row flex-wrap items-center justify-start gap-2';
@@ -80,7 +82,12 @@ const GROUP = 'flex flex-row flex-wrap items-center justify-start gap-2';
 const OPTION_BUTTON = 'h-11 min-w-fit flex-1 rounded-[14px] px-2 text-base';
 const STEM_BUTTON = 'h-auto min-h-11 min-w-fit flex-1 rounded-[14px] px-2 py-1.5 text-base';
 
-export default function TouchSelector({ value, onChange, availableStemTypes }: Props) {
+export default function TouchSelector({
+  value,
+  onChange,
+  availableStemTypes,
+  showStemType = true,
+}: Props) {
   function set<K extends keyof SelectionForm>(key: K, val: SelectionForm[K]) {
     onChange({ ...value, [key]: val });
   }
@@ -99,27 +106,29 @@ export default function TouchSelector({ value, onChange, availableStemTypes }: P
   return (
     <WorkCard title="꽃 특징">
       <div className="mt-3 flex flex-col gap-4">
-        <FieldBlock label="출하 형태">
-          <div className={GROUP}>
-            {stemOptions.map(({ value: v, label, desc }) => (
-              <Button
-                key={v}
-                type="button"
-                onClick={() => set('stemType', v as SelectionForm['stemType'])}
-                className={`${STEM_BUTTON} ${choiceClass(value.stemType === v)}`}
-                variant="outline-gray"
-                aria-pressed={value.stemType === v}
-              >
-                <ButtonLabel>
-                  <span className="flex flex-col items-center leading-[1.35]">
-                    <span className="font-bold">{label}</span>
-                    <span className="text-xs font-normal opacity-80">{desc}</span>
-                  </span>
-                </ButtonLabel>
-              </Button>
-            ))}
-          </div>
-        </FieldBlock>
+        {showStemType && (
+          <FieldBlock label="출하 형태">
+            <div className={GROUP}>
+              {stemOptions.map(({ value: v, label, desc }) => (
+                <Button
+                  key={v}
+                  type="button"
+                  onClick={() => set('stemType', v as SelectionForm['stemType'])}
+                  className={`${STEM_BUTTON} ${choiceClass(value.stemType === v)}`}
+                  variant="outline-gray"
+                  aria-pressed={value.stemType === v}
+                >
+                  <ButtonLabel>
+                    <span className="flex flex-col items-center leading-[1.35]">
+                      <span className="font-bold">{label}</span>
+                      <span className="text-xs font-normal opacity-80">{desc}</span>
+                    </span>
+                  </ButtonLabel>
+                </Button>
+              ))}
+            </div>
+          </FieldBlock>
+        )}
 
         <FieldBlock label="색상" note="(복수 선택 가능)">
           <div className={GROUP}>

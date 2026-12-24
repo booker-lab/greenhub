@@ -15,8 +15,8 @@ import { useFirebaseReady } from '@/app/providers';
 import { WorkCard } from '@/components/WorkCard';
 import { FIELD_INPUT } from '../../../components/form-parts';
 import { type ImageBatchResult, PRODUCT_IMAGE_MAX, uploadImageBatch } from './image-batch';
-import { PRODUCT_IMAGE_ENCODE, reencodeImageToJpeg } from './image-reencode';
 import { assignPhotoKind, type PhotoByKind, photoKindOf } from './photoKind';
+import { createProductPhotoUpload } from './product-photo-upload';
 
 const ADD_BUTTON =
   'flex cursor-pointer appearance-none flex-col items-center justify-center gap-1 rounded-[14px] border-2 border-dashed border-input bg-transparent text-sm font-bold text-foreground outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed';
@@ -57,25 +57,10 @@ export default function ImageUpload({
     setUploading(true);
     setResult(null);
     try {
-      const batchId = Date.now();
-      // Storage SDK는 올릴 때만 불러온다.
-      const sdk = Promise.all([
-        import('firebase/storage'),
-        import('@/lib/firebase').then((m) => m.getFirebaseStorage()),
-      ]);
-      // 올릴 사진이 하나도 없으면 아무도 기다리지 않는다. 실패는 사진마다 알린다.
-      sdk.catch(() => {});
       const next = await uploadImageBatch(
         picked,
         PRODUCT_IMAGE_MAX - images.length,
-        async (file, index) => {
-          const [{ getDownloadURL, ref: storageRef, uploadBytes }, storage] = await sdk;
-          // canvas로 다시 그려 EXIF(촬영 위치 등)를 지운 JPEG만 올린다. 원본 파일명도 쓰지 않는다.
-          const jpeg = await reencodeImageToJpeg(file, PRODUCT_IMAGE_ENCODE);
-          const r = storageRef(storage, `products/${storeId}/${batchId}_${index}.jpg`);
-          await uploadBytes(r, jpeg, { contentType: 'image/jpeg' });
-          return getDownloadURL(r);
-        },
+        createProductPhotoUpload(storeId),
       );
       // 올리는 동안 지우거나 순서를 바꾼 사진을 되돌리지 않는다.
       if (next.urls.length > 0) onChange([...imagesRef.current, ...next.urls]);

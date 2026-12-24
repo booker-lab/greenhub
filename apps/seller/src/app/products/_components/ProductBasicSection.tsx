@@ -16,6 +16,8 @@ interface ProductBasicSectionProps {
   form: ProductFormData;
   set: <K extends keyof ProductFormData>(key: K, value: ProductFormData[K]) => void;
   setAvailableStemTypes: (v: string[] | undefined) => void;
+  /** 수정 화면은 false다. 사진은 상세페이지 화면에서만 고친다. */
+  showPhotos: boolean;
 }
 
 /** 상품 등록·수정 한 화면의 기본 구역(사진·상품명·카테고리·품종). */
@@ -25,17 +27,20 @@ export function ProductBasicSection({
   form,
   set,
   setAvailableStemTypes,
+  showPhotos,
 }: ProductBasicSectionProps) {
   const nameId = useId();
   return (
     <div className="flex flex-col gap-3">
-      <ImageUpload
-        storeId={storeId}
-        images={form.images}
-        onChange={(images) => set('images', images)}
-        photoByKind={form.photoByKind}
-        onPhotoByKindChange={(photoByKind) => set('photoByKind', photoByKind)}
-      />
+      {showPhotos && (
+        <ImageUpload
+          storeId={storeId}
+          images={form.images}
+          onChange={(images) => set('images', images)}
+          photoByKind={form.photoByKind}
+          onPhotoByKindChange={(photoByKind) => set('photoByKind', photoByKind)}
+        />
+      )}
       <WorkCard title="기본 정보">
         <div className="mt-3 flex flex-col gap-4">
           {/* 값이 들어가도 무슨 칸인지 보이게 이름을 둔다(placeholder는 E2E가 찾는 값이라 그대로다). */}

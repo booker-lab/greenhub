@@ -74,12 +74,15 @@ export function ProductExtrasSection({
   onChange,
   optionStocks = [],
   optionStocksError = null,
+  showSize = true,
 }: {
   extras: ProductExtrasForm;
   onChange: (next: ProductExtrasForm) => void;
   /** 선택지에 연결할 매장 옵션 재고(직접 출력한 화분 등) */
   optionStocks?: readonly OptionStock[];
   optionStocksError?: string | null;
+  /** 수정 화면은 false다. 크기는 상세페이지 화면에서만 고친다. */
+  showSize?: boolean;
 }) {
   const on = {
     size: isFeatureOn('size-info'),
@@ -94,7 +97,7 @@ export function ProductExtrasSection({
 
   return (
     <div className="flex flex-col gap-3">
-      {on.size && (
+      {on.size && showSize && (
         <FieldCard label="크기">
           <div className="grid grid-cols-2 gap-2.5">
             {numberInput(extras.heightCm, (heightCm) => patch({ heightCm }), '높이', 'cm')}

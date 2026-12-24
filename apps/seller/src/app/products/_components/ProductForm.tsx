@@ -1,9 +1,12 @@
 'use client';
 
+import { Images } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { ERROR_TEXT, FOOTER_SPACE, FooterBar, MAIN_BUTTON } from '@/components/form-parts';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
+import { useLeaveGuard } from '@/components/useLeaveGuard';
+import { LinkCard } from '@/components/WorkCard';
 import { useStoreSalesMode } from '@/hooks/useStoreSalesMode';
 import { Button } from '../../../components/Button';
 import { ProductBasicSection } from './ProductBasicSection';
@@ -19,16 +22,19 @@ const HEADER_BUTTON =
 
 /** 상품 등록·수정 한 화면. 마법사 단계 이동 없이 모든 구역을 한 번에 보여 주고 한 번에 저장한다. */
 export default function ProductForm(props: ProductFormProps) {
-  const { mode, storeId, token } = props;
+  const { mode, productId, storeId, token } = props;
   const router = useRouter();
   const f = useProductForm(props);
   const salesMode = useStoreSalesMode(storeId, token);
+  const isNew = mode === 'create';
+  const guard = useLeaveGuard(f.unsaved && !f.submitting);
 
   return (
     <PageShell>
       <PageHeader
         title={mode === 'create' ? '상품 등록' : '상품 수정'}
         onBack={() => router.back()}
+        beforeBack={guard.leave}
         containerSize="lg"
         right={
           <div className="-mr-2.5 flex shrink-0 items-center">
@@ -55,17 +61,27 @@ export default function ProductForm(props: ProductFormProps) {
       >
         <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2 lg:gap-5">
           <div className="flex min-w-0 flex-col gap-3">
+            {!isNew && productId && (
+              <LinkCard
+                href={`/products/${encodeURIComponent(productId)}/detail-page`}
+                title="상세페이지 채우기"
+                description="사진·크기·꽃대·고르는 기준은 여기에서 고쳐요"
+                icon={<Images className="size-6" aria-hidden />}
+              />
+            )}
             <ProductBasicSection
               storeId={storeId}
               token={token}
               form={f.form}
               set={f.set}
               setAvailableStemTypes={f.setAvailableStemTypes}
+              showPhotos={isNew}
             />
             <TouchSelector
               value={f.form.selection}
               onChange={(s) => f.set('selection', s)}
               availableStemTypes={f.availableStemTypes}
+              showStemType={isNew}
             />
           </div>
           <div className="min-w-0">
@@ -77,6 +93,7 @@ export default function ProductForm(props: ProductFormProps) {
               setGroupConfig={f.setGroupConfig}
               salesMode={salesMode}
               pickCriteriaResetToken={f.draftResetCount}
+              showDetailFields={isNew}
             />
           </div>
         </div>
@@ -93,6 +110,7 @@ export default function ProductForm(props: ProductFormProps) {
           {f.submitting ? '처리 중...' : mode === 'create' ? '등록하기' : '저장하기'}
         </Button>
       </FooterBar>
+      {guard.dialog}
     </PageShell>
   );
 }

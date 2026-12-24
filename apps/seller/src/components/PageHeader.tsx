@@ -25,6 +25,8 @@ interface PageHeaderProps {
    * 이전 화면으로, 주소로 바로 들어왔거나 바로 앞이 다른 사이트면 이 상위 화면으로 보낸다. onBack이 함께 오면 onBack이 우선.
    */
   backHref?: string;
+  /** 뒤로 가기 전에 거친다(저장하지 않은 내용이 있는지 묻는 useLeaveGuard의 leave). */
+  beforeBack?: (goBack: () => void) => void;
   /** 우측 영역 (액션 버튼·상태 표시 등). */
   right?: ReactNode;
   containerSize?: keyof typeof CONTAINER_WIDTH;
@@ -41,6 +43,7 @@ export function PageHeader({
   title,
   onBack,
   backHref,
+  beforeBack,
   right,
   containerSize = 'sm',
   sticky = true,
@@ -77,7 +80,7 @@ export function PageHeader({
                 size="icon-sm"
                 className={ICON_HIT}
                 aria-label="뒤로"
-                onClick={handleBack}
+                onClick={() => (beforeBack ? beforeBack(handleBack) : handleBack())}
               >
                 <ChevronLeft size={20} className="size-5" />
               </Button>

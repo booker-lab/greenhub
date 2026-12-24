@@ -207,6 +207,7 @@ function ProductCard({ product, storeId }: { product: Product; storeId: string |
   }
 
   const editHref = `/products/${product.id}/edit`;
+  const detailPageHref = `/products/${product.id}/detail-page`;
 
   return (
     <div className="flex flex-col overflow-hidden rounded-card bg-card">
@@ -257,6 +258,13 @@ function ProductCard({ product, storeId }: { product: Product; storeId: string |
           </Button>
         )}
 
+        <ButtonLink
+          render={<Link href={detailPageHref} />}
+          variant="light"
+          className="mt-2.5 h-11 w-full rounded-[14px]"
+        >
+          상세페이지 채우기
+        </ButtonLink>
         {/* 수정과 삭제를 잘못 누르지 않게 누르는 영역 44px, 간격 16px로 둔다. */}
         <div className="mt-auto flex items-center justify-between gap-2 pt-1">
           <div className="-ml-3 flex items-center gap-4">

@@ -27,10 +27,19 @@ export const ERROR_TEXT = 'm-0 text-sm break-keep text-(--color-danger)';
  * 늘 닿는 곳에 두는 아래 고정 바. 하단 메뉴 위(PC는 화면 아래)에 붙는다.
  * 쓰는 화면은 본문 아래에 FOOTER_SPACE 만큼 비워 마지막 내용이 가려지지 않게 한다.
  */
-export function FooterBar({ children }: { children: ReactNode }) {
+export function FooterBar({
+  children,
+  containerClassName = 'max-w-[1140px]',
+}: {
+  children: ReactNode;
+  /** 본문과 같은 최대 폭. */
+  containerClassName?: string;
+}) {
   return (
     <div className="fixed right-0 bottom-[calc(var(--bottom-nav-height)+env(safe-area-inset-bottom))] left-0 z-20 bg-card lg:left-(--side-nav-width)">
-      <div className="mx-auto flex max-w-[1140px] flex-col gap-2.5 px-3.5 py-3">{children}</div>
+      <div className={`mx-auto flex flex-col gap-2.5 px-3.5 py-3 ${containerClassName}`}>
+        {children}
+      </div>
     </div>
   );
 }

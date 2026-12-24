@@ -11,7 +11,7 @@
  * - Firebase: lib/firebase.ts(Firestore 구독, Auth 커스텀 토큰 로그인·토큰 갱신, Storage 업로드)
  * - 이미지: 상품·배너·로고 사진(Firebase Storage 다운로드 URL, GCS URL)
  * - 로컬 개발(NODE_ENV=development): Firebase 에뮬레이터(lib/firebase.ts의 고정 주소)
- * - 프레임: Firebase Auth 인증 iframe(NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN)만. 그 밖에 띄우는 외부 화면은 없다.
+ * - 프레임: Firebase Auth 인증 iframe(NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN)과 상세페이지 화면의 손님 앱 미리보기만.
  */
 
 import {
@@ -20,6 +20,8 @@ import {
   COLOR_SCHEME_SCRIPT_CSP_HASH,
   type ContentSecurityPolicyInput,
 } from '@greenhub/shared';
+
+import { resolveConsumerAppOrigin } from './consumer-preview';
 
 export { CSP_REPORT_PATH, createCspNonce } from '@greenhub/shared';
 
@@ -59,12 +61,18 @@ export function firebaseAuthFrameOrigin(authDomain: string | undefined): string 
 }
 
 export function buildContentSecurityPolicy(
-  input: ContentSecurityPolicyInput & { firebaseAuthDomain?: string },
+  input: ContentSecurityPolicyInput & { firebaseAuthDomain?: string; consumerAppOrigin?: string },
 ): string {
-  const { firebaseAuthDomain, ...policyInput } = input;
+  const { firebaseAuthDomain, consumerAppOrigin, ...policyInput } = input;
   const authFrameOrigin = firebaseAuthFrameOrigin(firebaseAuthDomain);
   return buildPolicy(
-    authFrameOrigin ? { ...SELLER_POLICY, frameOrigins: [authFrameOrigin] } : SELLER_POLICY,
+    {
+      ...SELLER_POLICY,
+      frameOrigins: [
+        ...(authFrameOrigin ? [authFrameOrigin] : []),
+        resolveConsumerAppOrigin(consumerAppOrigin),
+      ],
+    },
     policyInput,
   );
 }

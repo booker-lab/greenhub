@@ -182,14 +182,22 @@ describe('원본 용량 한도', () => {
 });
 
 describe('판매자 업로드 배선', () => {
-  const imageUpload = readFileSync(new URL('./ImageUpload.tsx', import.meta.url), 'utf8');
+  const photoUpload = readFileSync(new URL('./product-photo-upload.ts', import.meta.url), 'utf8');
+  // 등록 화면의 사진 카드와 상세페이지 화면의 사진 칸은 같은 업로드 함수만 쓴다.
+  const screens = ['./ImageUpload.tsx', '../[id]/detail-page/PhotoSlots.tsx'].map((file) =>
+    readFileSync(new URL(file, import.meta.url), 'utf8'),
+  );
   const onboarding = readFileSync(new URL('../../onboarding/page.tsx', import.meta.url), 'utf8');
 
   it('상품 사진은 재인코딩한 JPEG만 업로드하고 원본 파일명을 경로에 쓰지 않는다', () => {
-    expect(imageUpload).toContain('reencodeImageToJpeg(file, PRODUCT_IMAGE_ENCODE)');
-    expect(imageUpload).toContain("uploadBytes(r, jpeg, { contentType: 'image/jpeg' })");
-    expect(imageUpload).not.toMatch(/uploadBytes\(r, file/);
-    expect(imageUpload).not.toContain('file.name}');
+    expect(photoUpload).toContain('reencodeImageToJpeg(file, PRODUCT_IMAGE_ENCODE)');
+    expect(photoUpload).toContain("uploadBytes(r, jpeg, { contentType: 'image/jpeg' })");
+    expect(photoUpload).not.toMatch(/uploadBytes\(r, file/);
+    expect(photoUpload).not.toContain('file.name}');
+    for (const screen of screens) {
+      expect(screen).toContain('createProductPhotoUpload(storeId)');
+      expect(screen).not.toContain('uploadBytes');
+    }
   });
 
   it('매장 로고는 재인코딩한 JPEG만 업로드한다', () => {

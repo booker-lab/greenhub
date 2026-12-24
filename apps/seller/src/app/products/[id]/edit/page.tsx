@@ -1,6 +1,6 @@
 'use client';
 
-import { apiPathSegment, readRouteParam, resolvePhotoByKind } from '@greenhub/shared';
+import { apiPathSegment, readRouteParam } from '@greenhub/shared';
 import { useParams, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useEffect, useState } from 'react';
@@ -13,7 +13,6 @@ import { marketRefFormFromProduct } from '@/lib/market-price';
 import { useTokenRef } from '@/lib/use-token-ref';
 import type { ProductFormData } from '../../_components/ProductForm';
 import ProductForm from '../../_components/ProductForm';
-import { pickCriteriaFromProduct } from '../../_components/pickCriteria';
 import { extrasFromProduct } from '../../_components/productExtras';
 import { selectionFromProduct } from '../../_components/TouchSelector';
 
@@ -52,7 +51,6 @@ export default function EditProductPage() {
   const token = session?.user.accessToken ?? '';
 
   const [initialData, setInitialData] = useState<Partial<ProductFormData> | undefined>();
-  const [hasStoredPhotoByKind, setHasStoredPhotoByKind] = useState(false);
   const [notFound, setNotFound] = useState(false);
   // 토큰 갱신만으로 상품을 다시 읽어 수정 중인 폼을 덮지 않는다.
   const { tokenRef, hasToken } = useTokenRef(token);
@@ -75,17 +73,15 @@ export default function EditProductPage() {
           return;
         }
         const data = await res.json();
+        // 사진·고르는 기준·크기·꽃대는 상세페이지 화면이 고친다. 이 화면은 읽지도 보내지도 않는다.
         const mapped: Partial<ProductFormData> = {
           name: data.name ?? '',
           category: data.category ?? 'cut_flower',
           deliverySize: data.deliverySize ?? 'small',
           price: String(data.price ?? ''),
           saleType: data.saleType ?? 'normal',
-          images: data.images ?? [],
-          photoByKind: resolvePhotoByKind(data.images, data.photoByKind),
           varietyId: data.varietyId ?? '',
           selection: selectionFromProduct(data),
-          pickCriteria: pickCriteriaFromProduct(data),
           extras: extrasFromProduct(data),
           marketRef: marketRefFormFromProduct(data.marketRef),
         };
@@ -99,8 +95,6 @@ export default function EditProductPage() {
             groupDeliveryMethod: data.groupConfig.groupDeliveryMethod ?? 'direct',
           };
         }
-        // 사진을 지워 낡은 값만 남았어도 저장된 칸이 있으면 지울 수 있게 원래 값으로 본다.
-        setHasStoredPhotoByKind(data.photoByKind != null);
         setInitialData(mapped);
       })
       .catch(() => setNotFound(true));
@@ -133,7 +127,6 @@ export default function EditProductPage() {
       storeId={storeId}
       token={token}
       initialData={initialData}
-      hasStoredPhotoByKind={hasStoredPhotoByKind}
       onSuccess={() => router.push('/products')}
     />
   );
