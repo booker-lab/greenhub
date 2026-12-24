@@ -19,7 +19,7 @@ import type { SellerSaleRound } from '@/hooks/useSaleRounds';
 import { buildPurchaseProgress } from '@/lib/purchase-progress';
 import { deadlineTarget, formatCountdown } from '@/lib/round-deadline';
 import { countRoundOrders } from '@/lib/round-orders';
-import { shortageHref } from '@/lib/round-packing';
+import { packingHref, shortageHref } from '@/lib/round-packing';
 import { buildRoundPurchaseList } from '@/lib/round-purchase-list';
 import { formatDayTime, resolveTodayStage, TODAY_STAGE_STEP, TODAY_STEPS } from '@/lib/today-stage';
 import { PurchaseCard } from './PurchaseCard';
@@ -148,8 +148,18 @@ export function TodayRoundCard({
           failed={detailFailed}
           onRetry={onRetryDetail}
           onBought={work.setBought}
-          packAction={prepareButton}
-          otherAction={prepareButton}
+          packAction={
+            <>
+              {link(packingHref(round.id), '포장하기')}
+              {prepareButton}
+            </>
+          }
+          otherAction={
+            <>
+              {link(packingHref(round.id), '포장 목록 보기')}
+              {prepareButton}
+            </>
+          }
           shortageHref={(productId) => shortageHref(round.id, productId)}
         />
         <BulkPrepareResult bulk={bulk} />
