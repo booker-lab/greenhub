@@ -1,3 +1,5 @@
+import { isOrderAcquisitionSource } from '@greenhub/shared';
+
 export type SellerOrderReadView = 'list' | 'detail';
 
 type OrderRecord = Record<string, any>;
@@ -122,6 +124,12 @@ export function projectSellerOrder(order: OrderRecord, view: SellerOrderReadView
 
     const deliveryPhone = sellerVisiblePhone(order);
     if (deliveryPhone !== undefined) projected['deliveryPhone'] = deliveryPhone;
+
+    // 손님이 온 곳은 값 하나만 싣는다. 유입 기록의 캠페인·도착 주소·시각은 판매자에게 주지 않는다.
+    const acquisitionSource = order['acquisition']?.['source'];
+    if (isOrderAcquisitionSource(acquisitionSource)) {
+      projected['acquisitionSource'] = acquisitionSource;
+    }
   }
 
   return projected;

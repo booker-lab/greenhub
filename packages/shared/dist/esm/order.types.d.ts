@@ -34,8 +34,15 @@ export interface OrderItemSnapshot {
     /** 고른 옵션(옵션 시트 기능). unitPrice에 이미 더해져 있다. */
     selectedOptions?: SelectedProductOption[];
 }
+/**
+ * 손님이 온 곳. 판매자가 복사하는 링크의 `utm_source`에도 이 값을 그대로 쓴다.
+ * 값을 더하면 주문 API가 먼저 나가야 한다. 예전 API는 모르는 값의 주문을 400으로 거절한다.
+ */
+export declare const ORDER_ACQUISITION_SOURCES: readonly ["carrot", "instagram", "kakao", "direct", "unknown"];
+export type OrderAcquisitionSource = (typeof ORDER_ACQUISITION_SOURCES)[number];
+export declare function isOrderAcquisitionSource(value: unknown): value is OrderAcquisitionSource;
 export interface OrderAcquisitionSnapshot {
-    source: 'carrot' | 'direct' | 'unknown';
+    source: OrderAcquisitionSource;
     campaign: string | null;
     content: string | null;
     landingUrl: string | null;
@@ -105,6 +112,7 @@ export interface Order {
     roundName?: string | null;
     orderItems?: OrderItemSnapshot[];
     acquisition?: OrderAcquisitionSnapshot | null;
+    acquisitionSource?: OrderAcquisitionSource;
     deliveryHold?: DeliveryHoldSnapshot | null;
     redeliveryPayment?: RedeliveryPaymentActionability;
     deliveryPhone?: string | null;
