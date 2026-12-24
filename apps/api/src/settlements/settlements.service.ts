@@ -15,11 +15,17 @@ import {
   QuerySummaryDto,
   SETTLEMENT_CURSOR_PATTERN,
 } from './dto/query-settlements.dto';
+import {
+  confirmCutoff,
+  SETTLEMENT_CONFIRM_CRON,
+  SETTLEMENT_CONFIRM_TIME_ZONE,
+} from './_lib/confirm-schedule';
 import { calcFee, resolveFeeRate } from './_lib/fee-calculator';
 import {
   type OrderPayoutHoldReason,
   readOrderPayoutHoldInTransaction,
 } from './_lib/order-payout-hold';
+import { describePayout, readPayoutHolds } from './_lib/payout-state';
 import { hasOpenProviderReversalInTransaction } from './_lib/provider-reversal-hold';
 import { aggregateSettlements } from './_lib/settlement-aggregator';
 
@@ -60,7 +66,8 @@ const NO_RECOVERY: CancelSettlementResult = { recoveryRequired: false, recoveryA
 export class SettlementsService {
   private readonly logger = new Logger(SettlementsService.name);
   private readonly feeRate: number;
-  private readonly confirmDelayDays: number;
+  /** 배송 완료 뒤 확정까지 기다리는 날수. 관리자 정산 목록도 이 값으로 날짜를 계산한다. */
+  readonly confirmDelayDays: number;
   private readonly issueWriter: OperationIssueWriterService;
 
   constructor(
@@ -171,7 +178,13 @@ export class SettlementsService {
     const limit = resolveSettlementListLimit(dto.limit);
     const snap = await ref.limit(limit + 1).get();
     const docs = snap.docs.slice(0, limit);
-    const settlements = docs.map((d: any) => d.data());
+    const rows: Record<string, unknown>[] = docs.map((d: any) => d.data());
+    const holds = await readPayoutHolds(this.firestore, rows);
+    const nowMs = Date.now();
+    const settlements = rows.map((row) => ({
+      ...row,
+      ...describePayout(row, holds, this.confirmDelayDays, nowMs),
+    }));
     const hasMore = snap.docs.length > limit;
 
     // total = 이번 응답에 담긴 건수. hasMore/nextCursor는 추가 필드라 이전 화면은 무시해도 된다.
@@ -215,9 +228,9 @@ export class SettlementsService {
   // 스펙(settlements.md §2)은 pending→confirmed→paid를 명시하나 confirm 전이 코드가 부재해
   // 전 정산이 pending 고착 → 어드민 "지급처리" 버튼(confirmed에서만 노출) 영구 미표시였음.
   // payments cleanupPendingOrders(쿼리→개별처리) 패턴 동형. 서버 TZ 미설정이라 KST 보정 필수.
-  @Cron('0 4 * * *', { timeZone: 'Asia/Seoul' })
+  @Cron(SETTLEMENT_CONFIRM_CRON, { timeZone: SETTLEMENT_CONFIRM_TIME_ZONE })
   async confirmDueSettlements(): Promise<void> {
-    const cutoff = new Date(Date.now() - this.confirmDelayDays * 24 * 60 * 60 * 1000);
+    const cutoff = confirmCutoff(Date.now(), this.confirmDelayDays);
     const snap = await this.firestore
       .collection('settlements')
       .where('status', '==', 'pending')
