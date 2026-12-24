@@ -16,6 +16,18 @@ import { AppButton } from '@/components/app-button';
 import { text } from '@/components/look';
 import type { BatchPickupConfirmContent } from '../_lib/batch-pickup';
 
+const wrapStyle = {
+  color: 'var(--color-text)',
+  wordBreak: 'keep-all',
+  overflowWrap: 'anywhere',
+} as const;
+
+const strongStyle = {
+  fontWeight: 'var(--fw-bold)',
+  color: 'var(--color-text)',
+  fontVariantNumeric: 'tabular-nums',
+} as const;
+
 interface BatchPickupConfirmDialogProps {
   opened: boolean;
   content: BatchPickupConfirmContent | null;
@@ -28,7 +40,7 @@ interface BatchPickupConfirmDialogProps {
 
 /**
  * 한 번에 수거 확인 창. 상세의 배송 시작 확인 창(StatusConfirmDialog)과 같은 구조로
- * 어느 집들인지(주소 목록), 상품이 모두 몇 개인지, 손님 몇 명에게 알림이 가는지 보이고 확인을 받는다.
+ * 차에 실은 화분과 맞춰 볼 품목별 개수, 어느 곳들인지(배정 전 주문은 지역만), 손님 알림을 보이고 확인을 받는다.
  */
 export function BatchPickupConfirmDialog({
   opened,
@@ -64,37 +76,56 @@ export function BatchPickupConfirmDialog({
               </DialogClose>
               <DialogBody>
                 <div className="flex flex-col gap-4">
+                  {(content.items || content.itemsLine) && (
+                    <div>
+                      {content.items && (
+                        <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                          {content.items.map((item) => (
+                            <li key={item.name} className={cn(text, 'flex justify-between gap-3')}>
+                              <span style={wrapStyle}>{item.name}</span>
+                              <span className="shrink-0" style={strongStyle}>
+                                {item.count}개
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {content.itemsLine && (
+                        <p className={cn(text, content.items && 'mt-1')} style={strongStyle}>
+                          {content.itemsLine}
+                        </p>
+                      )}
+                    </div>
+                  )}
                   <ul className="m-0 flex list-none flex-col gap-1 p-0">
-                    {content.places.map((entry) => (
-                      <li
-                        key={entry.id}
-                        className={text}
-                        style={{
-                          fontWeight: 'var(--fw-bold)',
-                          color: 'var(--color-text)',
-                          wordBreak: 'keep-all',
-                          overflowWrap: 'anywhere',
-                        }}
-                      >
-                        {entry.place}
+                    {content.places.map(({ place, count }) => (
+                      <li key={place} className={text} style={wrapStyle}>
+                        {count > 1 ? `${place} ${count}곳` : place}
                       </li>
                     ))}
                   </ul>
-                  {content.itemsLine && (
+                  {content.otherDayLine && (
                     <p
                       className={text}
                       style={{
+                        ...wrapStyle,
+                        color: 'var(--color-danger)',
                         fontWeight: 'var(--fw-bold)',
-                        color: 'var(--color-text)',
-                        fontVariantNumeric: 'tabular-nums',
                       }}
                     >
-                      {content.itemsLine}
+                      {content.otherDayLine}
                     </p>
                   )}
-                  <p className={text} style={{ color: 'var(--color-text)' }}>
-                    {content.notice}
-                  </p>
+                  <div className="flex flex-col gap-1">
+                    <p className={text} style={{ ...wrapStyle, fontWeight: 'var(--fw-bold)' }}>
+                      {content.notice}
+                    </p>
+                    {content.assignment && (
+                      <p className={text} style={wrapStyle}>
+                        {content.assignment}
+                      </p>
+                    )}
+                  </div>
                   <div className="flex flex-wrap items-center justify-end gap-4">
                     <AppButton tone="default" size="md" className="h-11" onClick={onClose}>
                       취소

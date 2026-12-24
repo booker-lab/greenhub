@@ -1,6 +1,7 @@
 import {
   CorsConfigurationError,
   configuredCorsOrigins,
+  configuredSellerAppOrigin,
   configuredVercelPreviewProjects,
   isAllowedCorsOrigin,
   isAllowedVercelPreviewOrigin,
@@ -59,6 +60,28 @@ describe('Vercel Preview CORS origin', () => {
         projects,
       ),
     ).toBe(false);
+  });
+});
+
+describe('판매자 앱 주소', () => {
+  it('CORS_ORIGIN의 https seller 주소를 쓴다', () => {
+    expect(
+      configuredSellerAppOrigin({
+        CORS_ORIGIN:
+          'https://greenlove.co.kr, https://seller.greenlove.co.kr/, https://driver.greenlove.co.kr',
+      }),
+    ).toBe('https://seller.greenlove.co.kr');
+  });
+
+  it.each([
+    ['설정이 없음', undefined],
+    ['판매자 주소가 없음', 'https://greenlove.co.kr,http://localhost:3001'],
+    ['https가 아님', 'http://seller.greenlove.co.kr'],
+    ['주소가 아닌 값', 'seller.greenlove.co.kr'],
+    ['둘 이상', 'https://seller.a.test,https://seller.b.test'],
+    ['wildcard', '*,https://seller.greenlove.co.kr'],
+  ])('%s이면 null이다', (_name, CORS_ORIGIN) => {
+    expect(configuredSellerAppOrigin({ CORS_ORIGIN })).toBeNull();
   });
 });
 

@@ -1,6 +1,7 @@
 import type { Product, SaleRound, SaleRoundStatus } from '@greenhub/shared';
 import type { SellerSaleRound } from '@/hooks/useSaleRounds';
 import type { RoundFormCarrotLinks } from './RoundForm';
+import { hasStoredRoundEdits, roundDraftStorageKey } from './RoundForm.draft';
 
 const SAFE_IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const CONSUMER_ORIGIN = 'https://greenlove.co.kr';
@@ -26,6 +27,23 @@ export function getRoundAction(status: SaleRoundStatus): RoundAction | null {
 /** 서버는 작성 중·판매 예정이고 취소가 걸리지 않은 회차만 수정을 받는다. 그 밖에는 읽기 전용. */
 export function isRoundEditable(round: Pick<SaleRound, 'status' | 'cancellation'>): boolean {
   return (round.status === 'DRAFT' || round.status === 'SCHEDULED') && round.cancellation == null;
+}
+
+/**
+ * 예약·취소를 보내기 전에 저장하지 않은 입력이 있는지 본다. 상태가 바뀌면 updatedAt도 바뀌어 고치던 입력이 버려지고,
+ * 예약은 저장된 예전 가격·수량으로 된다. 편집할 수 없는 회차(판매 중 등)는 버릴 입력이 없다.
+ */
+export function hasUnsavedRoundEdits(input: {
+  round: SellerSaleRound;
+  /** 폼이 알린 값. 폼이 화면에 없으면 null — 이 기기에 남은 임시저장으로 본다. */
+  formUnsaved: boolean | null;
+  readStored: (key: string) => string | null;
+  now: Date;
+}): boolean {
+  const { round, formUnsaved, readStored, now } = input;
+  if (!isRoundEditable(round)) return false;
+  if (formUnsaved !== null) return formUnsaved;
+  return hasStoredRoundEdits(round, readStored(roundDraftStorageKey(round.storeId, round.id)), now);
 }
 
 /** 서버가 취소를 받는 회차 상태(sale-round-state.contract assertStatusTransition). */

@@ -33,6 +33,26 @@ export function configuredCorsOrigins(values: Record<string, unknown> = process.
   return origins;
 }
 
+/**
+ * 판매자 앱 주소. 따로 둔 설정이 없어 CORS_ORIGIN에 적힌 https `seller.` 주소를 쓴다.
+ * 없거나 둘 이상이면 어느 화면을 열지 알 수 없으므로 null이다.
+ */
+export function configuredSellerAppOrigin(
+  values: Record<string, unknown> = process.env,
+): string | null {
+  const origins = new Set<string>();
+  try {
+    for (const origin of configuredCorsOrigins(values)) {
+      if (!URL.canParse(origin)) continue;
+      const url = new URL(origin);
+      if (url.protocol === 'https:' && url.hostname.startsWith('seller.')) origins.add(url.origin);
+    }
+  } catch {
+    return null;
+  }
+  return origins.size === 1 ? [...origins][0] : null;
+}
+
 export function isAllowedVercelPreviewOrigin(
   origin: string,
   projects = DEFAULT_VERCEL_PROJECTS,

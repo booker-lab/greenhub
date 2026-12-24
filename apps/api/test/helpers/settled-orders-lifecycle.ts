@@ -22,6 +22,7 @@ export function createSettledOrdersLifecycle(
     roundLifecycle,
     driverScope,
     notices,
+    args[8],
   );
   for (const method of ['updateStatus', 'reconcileDeliveryCompletion'] as const) {
     const original = lifecycle[method].bind(lifecycle) as (...input: unknown[]) => Promise<unknown>;
