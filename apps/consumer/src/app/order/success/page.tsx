@@ -25,12 +25,12 @@ import { settleConfirmedOrder } from '@/lib/paid-checkout-cleanup';
 import { paymentFailureMessage } from '@/lib/payment-failure-message';
 import {
   type OrderPaymentReturn,
-  clearPendingOrderPaymentOf,
+  findPendingOrderPayment,
   type PaymentRedirectResult,
   parsePaymentRedirectResult,
   readBrowserPaymentContext,
-  peekPendingOrderPayment,
   resolveOrderPaymentReturn,
+  takePendingOrderPayment,
 } from '@/lib/payment-redirect';
 
 const ORDER_STATUSES = new Set<OrderStatus>([
@@ -350,10 +350,10 @@ function OrderSuccessContent() {
     handledRedirect.current = redirectSearch;
     const storage = readBrowserPaymentContext()?.storage ?? null;
     const result = parsePaymentRedirectResult(new URLSearchParams(redirectSearch));
-    const pending = peekPendingOrderPayment(storage, Date.now());
-    if (result.kind === 'failure' && pending) {
-      clearPendingOrderPaymentOf(storage, result.paymentId ?? pending.paymentId);
-    }
+    const paymentId = 'paymentId' in result ? result.paymentId : null;
+    const pending = findPendingOrderPayment(storage, paymentId, Date.now());
+    // 복귀 주소에 결제 ID가 없으면 어느 결제가 실패했는지 모르므로 아무 기록도 지우지 않는다.
+    if (result.kind === 'failure' && paymentId) takePendingOrderPayment(storage, paymentId);
     setPaymentReturn(resolveOrderPaymentReturn(result, pending));
   }, [redirectSearch]);
 

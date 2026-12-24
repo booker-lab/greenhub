@@ -9,7 +9,7 @@ import {
   checkoutAttemptFingerprint,
   clearOwnCheckoutAttempt,
   isCheckoutAttemptEndedRejection,
-  loadCheckoutAttempt,
+  loadCheckoutAttemptId,
   readCheckoutAttemptPaidRejection,
   saveCheckoutAttempt,
 } from '@/lib/checkout-attempt';
@@ -22,26 +22,20 @@ import {
   checkoutPaymentErrorMessage,
   ORDER_CREATE_FAILED_MESSAGE,
 } from '@/lib/checkout-messages';
-import {
-  type CheckoutPurchase,
-  isPaidOrder,
-  isSameProductLine,
-  type PurchaseLine,
-  purchaseLines,
-  readPaidPurchases,
-} from '@/lib/checkout-purchase';
+import { purchaseLines } from '@/lib/checkout-purchase';
 import {
   isRoundOrderClosedRejection,
   ROUND_ORDER_CLOSED_MESSAGE,
 } from '@/lib/checkout-round-closed';
 import {
+  acknowledgeOrders,
   attachCheckoutOrder,
   type CheckoutStart,
   currentCheckoutStart,
   readCheckoutStart,
   startCheckout,
 } from '@/lib/checkout-start';
-import { settlePaidPurchase } from '@/lib/paid-checkout-cleanup';
+import { settleConfirmedOrder, settlePaidPurchase } from '@/lib/paid-checkout-cleanup';
 import {
   isPaymentWindowFailure,
   isPaymentWindowSuccess,
@@ -55,7 +49,6 @@ import {
   clearOwnPendingOrderPayment,
   createPendingOrderPayment,
   ORDER_PAYMENT_REDIRECT_PATH,
-  peekPendingOrderPayment,
   readBrowserPaymentContext,
   savePendingOrderPayment,
 } from '@/lib/payment-redirect';
@@ -65,6 +58,13 @@ import {
   type PortonePaymentMethod,
   readPortonePaymentConfiguration,
 } from '@/lib/portone-config';
+import {
+  checkPreviousPayment,
+  PREVIOUS_PAYMENT_UNCHECKED_MESSAGE,
+  readSameItemOrders,
+  readServerOrder,
+  type SameItemOrder,
+} from '@/lib/same-item-order';
 
 export type PaymentMethod = PortonePaymentMethod;
 export type PaymentState = 'idle' | 'creating' | 'paying' | 'done' | 'error';
@@ -113,7 +113,12 @@ interface UsePaymentResult {
    */
   checkoutHoldLimited: boolean;
   /**
-   * 회차 결제에서 이미 결제한 줄 모르고 다시 누른 상품(회차 상품 ID). 새 주문은 만들지 않았다. 없으면 null이다.
+   * 같은 상품의 앞 결제가 됐는지 서버에서 확인하지 못해 새 주문을 만들지 않고 멈췄는지. 주문 내역으로 가는 길을 준다.
+   * 다음 결제를 누르면 다시 false가 된다.
+   */
+  previousPaymentUnchecked: boolean;
+  /**
+   * 회차 결제에서 서버가 이미 결제했다고 알려 준 상품(회차 상품 ID). 새 주문은 만들지 않았다. 없으면 null이다.
    * 손님이 하나 더 사겠다고 고르면 buyAgain으로 이어 간다.
    */
   alreadyPaidItemIds: string[] | null;
@@ -305,35 +310,14 @@ function isSettledRejection(status: number): boolean {
   return status >= 400 && status < 500 && status !== 408 && status !== 429;
 }
 
-/** 이 줄들 가운데 이미 결제한 줄과 같은 상품·같은 옵션인 회차 상품 ID. */
-function paidItemIds(lines: readonly PurchaseLine[], paid: readonly PurchaseLine[]): string[] {
-  return lines
-    .filter((line) => paid.some((paidLine) => isSameProductLine(line, paidLine)))
-    .map((line) => line.roundItemId);
+async function readRejection(response: Response): Promise<Record<string, any>> {
+  return response.json().catch(() => ({}));
 }
 
-/** 이 주문이 이 브라우저에서 이미 결제됐는지. */
-function isPaidAttempt(orderId: string | null): boolean {
-  return orderId !== null && readPaidPurchases().some((purchase) => purchase.orderId === orderId);
-}
-
-/**
- * 결과를 받지 못한 앞 결제가 서버에서 결제됐는지 묻는다. 웹훅이 늦을 수 있어 서버에 결제 확인을 먼저 요청한다.
- * 확인하지 못하면 false다(지금처럼 주문을 이어 간다).
- */
-async function isOrderPaidOnServer(orderId: string, accessToken: string): Promise<boolean> {
-  const headers = { Authorization: `Bearer ${accessToken}` };
-  const id = encodeURIComponent(orderId);
-  try {
-    await fetch(`${getApiBaseUrl()}/payments/orders/${id}/check`, {
-      method: 'POST',
-      headers,
-    }).catch(() => undefined);
-    const response = await fetch(`${getApiBaseUrl()}/orders/${id}`, { headers });
-    return response.ok && isPaidOrder(await response.json());
-  } catch {
-    return false;
-  }
+/** 이미 결제했다고 알릴 상품과 그 주문. 하나 더 사겠다고 고르면 이 주문들을 확인 목록에 넣는다. */
+interface AlreadyPaid {
+  orderIds: string[];
+  itemIds: string[];
 }
 
 export function usePayment(options: UsePaymentOptions): UsePaymentResult {
@@ -342,15 +326,14 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
   const [error, setError] = useState<PaymentFailureNotice | null>(null);
   const [roundOrderClosed, setRoundOrderClosed] = useState(false);
   const [checkoutHoldLimited, setCheckoutHoldLimited] = useState(false);
-  const [alreadyPaidItemIds, setAlreadyPaidItemIds] = useState<string[] | null>(null);
-  // 이 화면이 맡은 결제. 시작할 때 이미 있던 결제 기록을 알아, 그 뒤에 끝난 같은 상품의 결제만 알린다.
+  const [previousPaymentUnchecked, setPreviousPaymentUnchecked] = useState(false);
+  const [alreadyPaid, setAlreadyPaid] = useState<AlreadyPaid | null>(null);
+  // 이 화면이 맡은 결제. 손님이 이미 아는 주문(확인 목록)과 이 결제로 만든 주문을 담는다.
   const checkoutStart = useRef<CheckoutStart | null>(null);
   if (options.roundItems !== undefined) checkoutStart.current ??= currentCheckoutStart();
   const paymentAttemptId = useRef<string | null>(null);
   // paymentAttemptId를 만든 주문 내용의 지문. 내용이 바뀌면 같은 ID를 쓰지 않는다(C-02).
   const paymentAttemptFingerprint = useRef<string | null>(null);
-  // paymentAttemptId로 만든 주문. 이미 결제한 기록이 있으면 그 시도를 다시 쓰지 않는다.
-  const paymentAttemptOrderId = useRef<string | null>(null);
   // 페이지 복원 처리(effect)가 최신 주문 종류를 읽도록 ref에 둔다.
   const isRoundOrderRef = useRef(false);
   isRoundOrderRef.current = options.roundItems !== undefined;
@@ -376,7 +359,8 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
           if (!isRoundOrderRef.current) paymentAttemptId.current = null;
           currentState.current = 'idle';
           setCheckoutHoldLimited(false);
-          setAlreadyPaidItemIds(null);
+          setPreviousPaymentUnchecked(false);
+          setAlreadyPaid(null);
           // 결제 화면은 복원되면 결제 상품을 다시 읽는다. 그 상품을 시작한 결제로 맞춘다.
           checkoutStart.current = readCheckoutStart() ?? checkoutStart.current;
           setState('idle');
@@ -390,55 +374,45 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
   function forgetAttempt() {
     paymentAttemptId.current = null;
     paymentAttemptFingerprint.current = null;
-    paymentAttemptOrderId.current = null;
   }
 
   /** 주문을 만들지 않고 이미 결제한 상품이라고 알린다. 화면은 결제 전 상태로 둔다. */
-  function reportAlreadyPaid(itemIds: string[]) {
+  function reportAlreadyPaid(paid: AlreadyPaid) {
     setError(null);
-    setAlreadyPaidItemIds(itemIds);
+    setAlreadyPaid(paid);
     transition('idle');
   }
 
+  /** 이미 결제했다는 주문을 서버에서 읽어, 결제가 확인된 것만 정리한다. 취소·환불 중이거나 읽지 못하면 그대로 둔다. */
+  function settlePaidOrders(orderIds: string[]) {
+    for (const id of orderIds) {
+      void readServerOrder(id, options.accessToken).then(settleConfirmedOrder);
+    }
+  }
+
   async function buyAgain() {
-    if (!options.roundItems || currentState.current !== 'idle') return;
-    // 결제한 시도는 정리할 때 잊었다. 알리기 직전에 만든 결제 대기 주문이 있으면 그 시도를 이어 써 예약을 또 잡지 않는다.
+    if (!options.roundItems || !alreadyPaid || currentState.current !== 'idle') return;
+    const known = [...(checkoutStart.current?.acknowledgedOrderIds ?? []), ...alreadyPaid.orderIds];
     try {
-      // 지금까지의 결제를 알고 새로 시작한 결제다. 같은 상품을 다시 눌러도 앞 결제로 또 막지 않는다.
-      checkoutStart.current = startCheckout(options.roundItems);
+      // 앞 결제를 정리하면서 결제 상품이 지워졌을 수 있어 다시 저장한다. 새 시작이라 늦게 끝난 정리가 지우지 않는다.
+      checkoutStart.current = startCheckout(options.roundItems, known);
     } catch {
-      checkoutStart.current = currentCheckoutStart();
+      checkoutStart.current = acknowledgeOrders(currentCheckoutStart(), known);
     }
     await requestPayment();
   }
 
   async function requestPayment() {
     if (currentState.current !== 'idle' && currentState.current !== 'error') return;
-    const start = checkoutStart.current;
     const lines = options.roundItems ? purchaseLines(options.roundItems) : [];
-    // 이 결제를 시작한 뒤에 결제된 같은 상품(다른 탭, 먼저 열어 둔 결제창). 모르고 다시 누른 것일 수 있어 먼저 알린다.
-    const readJustPaidItemIds = () =>
-      start
-        ? paidItemIds(
-            lines,
-            readPaidPurchases()
-              .filter((purchase) => !start.seenOrderIds.includes(purchase.orderId))
-              .flatMap((purchase) => purchase.lines),
-          )
-        : [];
-    const justPaid = readJustPaidItemIds();
-    if (justPaid.length > 0) {
-      setCheckoutHoldLimited(false);
-      reportAlreadyPaid(justPaid);
-      return;
-    }
     const generation = attemptGeneration.current;
     // 손님이 떠난 화면은 결제창을 열지 않는다. 결제가 돼도 장바구니 정리·완료 화면 이동을 할 화면이 없다. 이미 만든
     // 주문은 결제 대기와 예약으로 남고, 결제 시도 기록도 지우지 않아 돌아와 다시 결제하면 같은 ID로 이어 쓴다(C-02).
     const abandoned = () => generation !== attemptGeneration.current || screenGone.current;
     transition('creating');
     setCheckoutHoldLimited(false);
-    setAlreadyPaidItemIds(null);
+    setPreviousPaymentUnchecked(false);
+    setAlreadyPaid(null);
     setError(null);
     const isRoundOrder = options.roundItems !== undefined;
     const attemptStorage = isRoundOrder ? (readBrowserPaymentContext()?.storage ?? null) : null;
@@ -448,7 +422,8 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
     // - 회차 주문은 결제창을 닫거나 취소해도 주문 내용이 같으면 같은 ID로 기존 주문·예약을 이어 쓴다.
     //   시도마다 예약이 쌓여 한도(3건)에 걸리지 않게 한다. API는 기존 주문이 결제 대기이고 예약이 살아
     //   있을 때만 돌려주고, 끝난 시도면 CHECKOUT_ATTEMPT_ENDED로 거절해 새 ID로 한 번 다시 주문한다.
-    // - 그 주문이 이미 결제됐으면 CHECKOUT_ATTEMPT_PAID다. 새로 주문하지 않고 이미 결제했다고 알린다(2026-12-24).
+    // - 그 주문이 이미 결제됐으면 CHECKOUT_ATTEMPT_PAID, 다른 주문으로 같은 상품을 이미 샀으면
+    //   SAME_ITEM_ORDER_EXISTS다. 새로 주문하지 않고 이미 결제했다고 알린다(2026-12-24).
     let attemptSettled = false;
     // 이 요청이 쓴 결제 시도 ID. 늦게 온 거절이 그사이 새로 시작한 결제의 기록을 지우지 않게 이 값으로만 지운다.
     let attemptId: string | null = null;
@@ -472,47 +447,19 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
         const id = crypto.randomUUID();
         paymentAttemptId.current = id;
         paymentAttemptFingerprint.current = fingerprint;
-        paymentAttemptOrderId.current = null;
         saveCheckoutAttempt(attemptStorage, { id, fingerprint, savedAt: Date.now() });
         return id;
       };
-      if (
-        !paymentAttemptId.current ||
-        paymentAttemptFingerprint.current !== fingerprint ||
-        isPaidAttempt(paymentAttemptOrderId.current)
-      ) {
-        // 앞 시도의 주문이 이미 결제됐고 그 뒤에 새로 시작한 결제면 하나 더 사는 것이다. 새 시도로 주문한다.
-        const stored = loadCheckoutAttempt(attemptStorage, fingerprint, Date.now());
-        if (stored && !isPaidAttempt(stored.orderId)) {
-          paymentAttemptId.current = stored.id;
+      if (!paymentAttemptId.current || paymentAttemptFingerprint.current !== fingerprint) {
+        const storedId = loadCheckoutAttemptId(attemptStorage, fingerprint, Date.now());
+        if (storedId) {
+          paymentAttemptId.current = storedId;
           paymentAttemptFingerprint.current = fingerprint;
-          paymentAttemptOrderId.current = stored.orderId;
         } else {
           beginNewAttempt();
         }
       }
       attemptId = paymentAttemptId.current as string;
-
-      // 결과를 받지 못한 앞 결제가 있는데 요청사항 등을 바꿔 다시 누르면 새 시도 ID가 되어 서버가 같은 결제인지 알 수
-      // 없다. 그 주문이 결제됐는지 먼저 묻고, 됐으면 새로 주문하지 않는다. 내용이 같으면 서버가 시도 ID로 가린다.
-      const unresolved = isRoundOrder ? peekPendingOrderPayment(attemptStorage, Date.now()) : null;
-      if (unresolved?.lines && unresolved.attemptId !== attemptId) {
-        const samePaid = paidItemIds(lines, unresolved.lines);
-        if (
-          samePaid.length > 0 &&
-          !isPaidAttempt(unresolved.paymentId) &&
-          (await isOrderPaidOnServer(unresolved.paymentId, options.accessToken))
-        ) {
-          settlePaidPurchase({
-            orderId: unresolved.paymentId,
-            attemptId: unresolved.attemptId,
-            lines: unresolved.lines,
-          });
-          if (!abandoned()) reportAlreadyPaid(samePaid);
-          return;
-        }
-        if (abandoned()) return;
-      }
 
       let prepared = prepareOrderRequest(options, attemptId);
       const postOrder = () =>
@@ -522,37 +469,80 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${options.accessToken}`,
           },
-          body: JSON.stringify(prepared.body),
+          // 손님이 이미 아는 주문을 함께 보낸다. 주문 내용이 아니므로 결제 시도 지문에는 넣지 않는다.
+          body: JSON.stringify(
+            isRoundOrder
+              ? {
+                  ...prepared.body,
+                  acknowledgedOrderIds: checkoutStart.current?.acknowledgedOrderIds ?? [],
+                }
+              : prepared.body,
+          ),
         });
       let res = await postOrder();
-      let failedBody: Record<string, any> | null = null;
-      if (!res.ok) {
-        failedBody = await res.json().catch(() => ({}));
-        if (isRoundOrder && isCheckoutAttemptEndedRejection(res.status, failedBody)) {
-          if (abandoned()) return;
-          // 이전 시도의 주문이 결제되지 않고 끝났다(취소·만료). 새 ID로 한 번만 다시 주문한다.
-          attemptId = beginNewAttempt();
-          prepared = prepareOrderRequest(options, attemptId);
+      let body = res.ok ? {} : await readRejection(res);
+      if (isRoundOrder && isCheckoutAttemptEndedRejection(res.status, body)) {
+        if (abandoned()) return;
+        // 이전 시도의 주문이 결제되지 않고 끝났다(취소·만료). 새 ID로 한 번만 다시 주문한다.
+        attemptId = beginNewAttempt();
+        prepared = prepareOrderRequest(options, attemptId);
+        res = await postOrder();
+        body = res.ok ? {} : await readRejection(res);
+      }
+      let sameItemOrders = isRoundOrder ? readSameItemOrders(res.status, body) : null;
+      if (sameItemOrders && sameItemOrders.length > 0 && !sameItemOrders.some((it) => it.paid)) {
+        // 같은 상품의 앞 주문이 모두 결제 대기다. 정말 결제되지 않았는지 확인하고, 모두 그렇다면 한 번만 다시 보낸다.
+        if (abandoned()) return;
+        const checked: { order: SameItemOrder; payment: 'paid' | 'unpaid' | 'unknown' }[] =
+          await Promise.all(
+            sameItemOrders.map(async (order) => ({
+              order,
+              payment: await checkPreviousPayment(order.orderId, options.accessToken),
+            })),
+          );
+        if (abandoned()) return;
+        checkoutStart.current = acknowledgeOrders(
+          checkoutStart.current ?? currentCheckoutStart(),
+          checked.filter((it) => it.payment === 'unpaid').map((it) => it.order.orderId),
+        );
+        if (checked.every((it) => it.payment === 'unpaid')) {
           res = await postOrder();
-          failedBody = res.ok ? null : await res.json().catch(() => ({}));
+          body = res.ok ? {} : await readRejection(res);
+          sameItemOrders = readSameItemOrders(res.status, body);
+        } else {
+          sameItemOrders = checked.map((it) => ({ ...it.order, paid: it.payment === 'paid' }));
         }
       }
+      if (sameItemOrders) {
+        const paidOrders = sameItemOrders.filter((order) => order.paid);
+        if (paidOrders.length > 0) {
+          const orderIds = paidOrders.map((order) => order.orderId);
+          if (!abandoned()) {
+            reportAlreadyPaid({
+              orderIds,
+              itemIds: [...new Set(paidOrders.flatMap((order) => order.roundItemIds))],
+            });
+          }
+          settlePaidOrders(orderIds);
+          return;
+        }
+        // 앞 결제가 됐는지 모른다. 새로 주문하면 두 번 결제될 수 있어 멈춘다.
+        setPreviousPaymentUnchecked(true);
+        throw new Error(PREVIOUS_PAYMENT_UNCHECKED_MESSAGE);
+      }
       if (!res.ok) {
-        const body = failedBody ?? {};
         const paidAttempt = isRoundOrder
           ? readCheckoutAttemptPaidRejection(res.status, body)
           : null;
         if (paidAttempt) {
-          // 같은 시도의 주문이 이미 결제됐다. 새로 주문하지 않고 그 주문의 것만 정리한 뒤 알린다.
-          const paidOrderId = paidAttempt.orderId ?? paymentAttemptOrderId.current;
-          if (paidOrderId) {
-            if (start) attachCheckoutOrder(start.id, paidOrderId);
-            settlePaidPurchase({ orderId: paidOrderId, attemptId, lines });
-          }
           // 이 시도는 끝났다. 손님이 하나 더 사겠다고 고르면 새 시도로 주문한다.
           if (paymentAttemptId.current === attemptId) forgetAttempt();
-          clearOwnCheckoutAttempt(attemptStorage, { id: attemptId });
-          if (!abandoned()) reportAlreadyPaid(lines.map((line) => line.roundItemId));
+          clearOwnCheckoutAttempt(attemptStorage, attemptId);
+          const orderIds = paidAttempt.orderId ? [paidAttempt.orderId] : [];
+          if (!abandoned()) {
+            reportAlreadyPaid({ orderIds, itemIds: lines.map((line) => line.roundItemId) });
+          }
+          settlePaidOrders(orderIds);
           return;
         }
         attemptSettled = isSettledRejection(res.status);
@@ -571,31 +561,12 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
       }
       const payment = readOrderPaymentResponse(await res.json(), prepared.expectedAmount);
       setOrderId(payment.orderId);
-      // 이 결제가 산 것. 성공·모바일 복귀·결과 화면이 이 값으로 정리 대상을 가린다.
-      const purchase: CheckoutPurchase = { orderId: payment.orderId, attemptId, lines };
-      if (isRoundOrder) {
-        if (paymentAttemptId.current === attemptId) paymentAttemptOrderId.current = payment.orderId;
-        if (start) attachCheckoutOrder(start.id, payment.orderId);
-        if (loadCheckoutAttempt(attemptStorage, fingerprint, Date.now())?.id === attemptId) {
-          saveCheckoutAttempt(attemptStorage, {
-            id: attemptId,
-            fingerprint,
-            savedAt: Date.now(),
-            orderId: payment.orderId,
-          });
-        }
-      }
+      if (checkoutStart.current) attachCheckoutOrder(checkoutStart.current.id, payment.orderId);
 
       transition('paying');
       const PortOne = await import('@portone/browser-sdk/v2');
       // 결제창을 열기 직전 확인. 여기부터 requestPayment까지는 기다리는 일이 없어야 한다.
       if (abandoned()) return;
-      // 주문을 만드는 사이 같은 상품의 결제가 끝났을 수 있다. 만든 주문은 결제 대기로 남아 저절로 취소된다.
-      const paidMeanwhile = readJustPaidItemIds();
-      if (paidMeanwhile.length > 0) {
-        reportAlreadyPaid(paidMeanwhile);
-        return;
-      }
       // 모바일은 같은 탭에서 결제사로 이동했다가 redirectUrl로 돌아온다(PC는 그대로 Promise).
       // 페이지가 새로 로드되므로 복귀 뒤 정리에 필요한, 이 결제가 산 것만 sessionStorage에 남긴다.
       const browser = readBrowserPaymentContext();
@@ -609,7 +580,7 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
         retryPath: browser?.currentPath ?? null,
         now: Date.now(),
       });
-      savePendingOrderPayment(browser?.storage ?? null, pending);
+      const recorded = savePendingOrderPayment(browser?.storage ?? null, pending);
       const response = await PortOne.requestPayment({
         storeId: configuration.portoneStoreId,
         paymentId: payment.paymentId,
@@ -620,13 +591,14 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
         ...buildPortonePayMethodRequest(configuration.paymentMethod, options.buyer),
         ...(redirectUrl ? { redirectUrl } : {}),
       });
-      // 결과를 받았으면 이 화면이 직접 처리하므로 기록을 지운다(같은 탭 복귀 뒤 새 결제가 저장한 기록은 남긴다).
-      // 응답이 없거나 결제창이 오류로 끝나면 결제됐는지 모른다. 결과 화면이 서버에서 확인하도록 기록을 남겨 둔다.
-      if (response) clearOwnPendingOrderPayment(browser?.storage ?? null, pending);
-      const paid = isPaymentWindowSuccess(response);
       // 결제가 끝났으면 화면이 남아 있는지와 상관없이 여기서 바로 정리한다. 화면의 effect에 맡기면 떠난 뒤에는 돌지 않아
-      // 결제한 상품이 장바구니에 남는다. 취소·실패·결과를 모르는 응답이면 정리하지 않는다.
-      if (paid && isRoundOrder) settlePaidPurchase(purchase);
+      // 결제한 상품이 장바구니에 남는다. 취소·실패면 기록만 지운다. 응답이 없거나 결제창이 오류로 끝나면 결제됐는지
+      // 모르므로, 결과 화면이 서버에서 확인하도록 기록을 남겨 둔다.
+      if (isRoundOrder && isPaymentWindowSuccess(response)) {
+        settlePaidPurchase({ orderId: payment.orderId, attemptId, lines }, recorded);
+      } else if (response) {
+        clearOwnPendingOrderPayment(browser?.storage ?? null, pending);
+      }
       if (generation !== attemptGeneration.current) return;
 
       if (isPaymentWindowFailure(response)) {
@@ -643,7 +615,7 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
       // 회차가 아닌 주문은 결제창 실패 뒤에도 예전처럼 새 ID로 주문한다.
       if (attemptSettled || (paymentWindowFailed && !isRoundOrder)) {
         if (paymentAttemptId.current === attemptId) forgetAttempt();
-        clearOwnCheckoutAttempt(attemptStorage, { id: attemptId });
+        clearOwnCheckoutAttempt(attemptStorage, attemptId);
       }
       setError({ kind: failureKind, message: checkoutPaymentErrorMessage(e) });
       transition('error');
@@ -656,7 +628,8 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
     error,
     roundOrderClosed,
     checkoutHoldLimited,
-    alreadyPaidItemIds,
+    previousPaymentUnchecked,
+    alreadyPaidItemIds: alreadyPaid?.itemIds ?? null,
     requestPayment,
     buyAgain,
   };

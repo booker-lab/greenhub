@@ -18,7 +18,7 @@ const {
   checkoutAttemptFingerprint,
   clearOwnCheckoutAttempt,
   isCheckoutAttemptEndedRejection,
-  loadCheckoutAttempt,
+  loadCheckoutAttemptId,
   readCheckoutAttemptPaidRejection,
   saveCheckoutAttempt,
 } = loaded.exports;
@@ -62,30 +62,28 @@ test('같은 지문·30분 안의 기록만 결제 시도 ID로 돌려주고 지
   const fingerprint = checkoutAttemptFingerprint('store-1', body);
   saveCheckoutAttempt(storage, { id: 'attempt-1', fingerprint, savedAt: 1_000 });
   assert.ok(storage.values.has(CHECKOUT_ATTEMPT_STORAGE_KEY));
-  assert.deepEqual(loadCheckoutAttempt(storage, fingerprint, 2_000), {
-    id: 'attempt-1',
-    orderId: null,
-  });
-  assert.equal(loadCheckoutAttempt(storage, 'other', 2_000), null);
+  assert.equal(loadCheckoutAttemptId(storage, fingerprint, 2_000), 'attempt-1');
+  assert.equal(loadCheckoutAttemptId(storage, 'other', 2_000), null);
   assert.equal(
-    loadCheckoutAttempt(storage, fingerprint, 1_000 + CHECKOUT_ATTEMPT_MAX_AGE_MS + 1),
+    loadCheckoutAttemptId(storage, fingerprint, 1_000 + CHECKOUT_ATTEMPT_MAX_AGE_MS + 1),
     null,
   );
   // 시계가 거꾸로 가면(저장 시각보다 이른 지금) 믿지 않는다.
-  assert.equal(loadCheckoutAttempt(storage, fingerprint, 500), null);
-  clearOwnCheckoutAttempt(storage, { id: 'attempt-9', orderId: 'order-9' });
-  assert.ok(loadCheckoutAttempt(storage, fingerprint, 2_000));
-  clearOwnCheckoutAttempt(storage, { id: 'attempt-1' });
-  assert.equal(loadCheckoutAttempt(storage, fingerprint, 2_000), null);
+  assert.equal(loadCheckoutAttemptId(storage, fingerprint, 500), null);
+  clearOwnCheckoutAttempt(storage, 'attempt-9');
+  clearOwnCheckoutAttempt(storage, null);
+  assert.ok(loadCheckoutAttemptId(storage, fingerprint, 2_000));
+  clearOwnCheckoutAttempt(storage, 'attempt-1');
+  assert.equal(loadCheckoutAttemptId(storage, fingerprint, 2_000), null);
 });
 
 test('저장소가 없거나 깨졌거나 접근이 막혀도 던지지 않는다', () => {
-  assert.equal(loadCheckoutAttempt(null, 'f', 0), null);
+  assert.equal(loadCheckoutAttemptId(null, 'f', 0), null);
   saveCheckoutAttempt(null, { id: 'a', fingerprint: 'f', savedAt: 0 });
-  clearOwnCheckoutAttempt(null, { id: 'a' });
+  clearOwnCheckoutAttempt(null, 'a');
   const broken = memoryStorage();
   broken.setItem(CHECKOUT_ATTEMPT_STORAGE_KEY, '{not json');
-  assert.equal(loadCheckoutAttempt(broken, 'f', 0), null);
+  assert.equal(loadCheckoutAttemptId(broken, 'f', 0), null);
   const blocked = {
     getItem() {
       throw new Error('SecurityError');
@@ -97,9 +95,9 @@ test('저장소가 없거나 깨졌거나 접근이 막혀도 던지지 않는�
       throw new Error('SecurityError');
     },
   };
-  assert.equal(loadCheckoutAttempt(blocked, 'f', 0), null);
+  assert.equal(loadCheckoutAttemptId(blocked, 'f', 0), null);
   saveCheckoutAttempt(blocked, { id: 'a', fingerprint: 'f', savedAt: 0 });
-  clearOwnCheckoutAttempt(blocked, { id: 'a' });
+  clearOwnCheckoutAttempt(blocked, 'a');
 });
 
 test('끝난 시도 거절은 409와 CHECKOUT_ATTEMPT_ENDED 코드가 함께일 때만이다', () => {
@@ -107,20 +105,6 @@ test('끝난 시도 거절은 409와 CHECKOUT_ATTEMPT_ENDED 코드가 함께일 
   assert.equal(isCheckoutAttemptEndedRejection(400, { code: 'CHECKOUT_ATTEMPT_ENDED' }), false);
   assert.equal(isCheckoutAttemptEndedRejection(409, { message: '이전 결제 시도' }), false);
   assert.equal(isCheckoutAttemptEndedRejection(409, null), false);
-});
-
-test('주문을 적은 시도 기록은 시도 ID를 몰라도 그 주문의 것이면 지운다(주문 상세에서 이어서 결제)', () => {
-  const storage = memoryStorage();
-  const attempt = { id: 'attempt-1', fingerprint: 'f', savedAt: 1_000, orderId: 'order-1' };
-  saveCheckoutAttempt(storage, attempt);
-  assert.deepEqual(loadCheckoutAttempt(storage, 'f', 2_000), {
-    id: 'attempt-1',
-    orderId: 'order-1',
-  });
-  clearOwnCheckoutAttempt(storage, { id: null, orderId: 'order-2' });
-  assert.ok(storage.values.has(CHECKOUT_ATTEMPT_STORAGE_KEY));
-  clearOwnCheckoutAttempt(storage, { id: null, orderId: 'order-1' });
-  assert.equal(storage.values.has(CHECKOUT_ATTEMPT_STORAGE_KEY), false);
 });
 
 test('이미 결제한 시도 거절은 409와 CHECKOUT_ATTEMPT_PAID 코드가 함께일 때만이고 주문 ID를 돌려준다', () => {

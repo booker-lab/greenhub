@@ -21,7 +21,7 @@ const {
   PENDING_ORDER_PAYMENT_STORAGE_KEY,
   parsePaymentRedirectResult,
   resolveOrderPaymentReturn,
-  peekPendingOrderPayment,
+  findPendingOrderPayment,
 } = redirectModule.exports;
 
 // 결제수단별 채널·결제창 파라미터는 실제 portone-config 모듈로 만든다.
@@ -224,6 +224,7 @@ function loadHook({ paymentResponses = [], onPayment } = {}) {
     if (
       specifier === '@/lib/paid-checkout-cleanup' ||
       specifier === '@/lib/checkout-purchase' ||
+      specifier === '@/lib/same-item-order' ||
       specifier === '@/lib/checkout-start'
     ) {
       return loadSource(specifier);
@@ -598,6 +599,8 @@ test('이미 결제한 시도라는 409(CHECKOUT_ATTEMPT_PAID)를 받으면 자�
 
   const requestBodies = [];
   globalThis.fetch = async (_url, init) => {
+    // 알린 뒤 그 주문을 읽어 결제가 확인된 것만 정리한다. 여기서는 읽지 못한 것으로 둔다.
+    if (init.method !== 'POST') return jsonResponse({}, false, 500);
     requestBodies.push(JSON.parse(init.body));
     return jsonResponse({ statusCode: 409, code, message, orderId: 'order-1' }, false, 409);
   };
@@ -608,7 +611,10 @@ test('이미 결제한 시도라는 409(CHECKOUT_ATTEMPT_PAID)를 받으면 자�
   assert.equal(requestBodies.length, 1);
   assert.equal(paymentCalls.length, 0);
   assert.equal(stateChanges.at(-1), 'idle');
-  assert.ok(stateChanges.some((change) => Array.isArray(change) && change.length > 0));
+  assert.deepEqual(stateChanges.find((change) => change?.itemIds), {
+    orderIds: ['order-1'],
+    itemIds: ['round-item-1', 'round-item-2'],
+  });
 });
 
 test('서버가 4xx로 확정 거절하면 다음 시도는 새 clientOrderRequestId를 쓴다', async () => {
@@ -987,7 +993,7 @@ test('브라우저에서는 현재 origin 기준 redirectUrl을 넘기고 PC Pro
     assert.equal(bodies[0].requestNote, '문 앞에 놓아 주세요');
     assert.equal(loaded.paymentCalls[0].redirectUrl, 'https://shop.example/order/success');
     assert.equal(Object.hasOwn(loaded.paymentCalls[0], 'forceRedirect'), false);
-    const pending = JSON.parse(pendingDuringPayment);
+    const pending = JSON.parse(pendingDuringPayment)[0];
     assert.equal(pending.paymentId, 'order-1');
     assert.deepEqual(pending.lines, PAID_LINES);
     assert.equal(pending.retryPath, '/checkout?from=cart');
@@ -1027,7 +1033,7 @@ test('모바일 리다이렉트 뒤 실패·취소로 돌아와 다시 결제하
       parsePaymentRedirectResult(
         new URLSearchParams('paymentId=order-1&code=FAILURE_TYPE_PG&message=취소'),
       ),
-      peekPendingOrderPayment(browser.sessionStorage, Date.now()),
+      findPendingOrderPayment(browser.sessionStorage, null, Date.now()),
     );
     assert.deepEqual(returned, {
       kind: 'failure',
@@ -1096,14 +1102,14 @@ test('모바일 리다이렉트 성공 쿼리는 서버 조회 대상 주문 ID�
       parsePaymentRedirectResult(
         new URLSearchParams('paymentId=order-1&transactionType=PAYMENT&txId=tx-1'),
       ),
-      peekPendingOrderPayment(browser.sessionStorage, Date.now()),
+      findPendingOrderPayment(browser.sessionStorage, null, Date.now()),
     );
     assert.deepEqual(returned, {
       kind: 'confirm',
       orderId: 'order-1',
       unpaidItemCount: 0,
     });
-    assert.deepEqual(peekPendingOrderPayment(browser.sessionStorage, Date.now()).lines, PAID_LINES);
+    assert.deepEqual(findPendingOrderPayment(browser.sessionStorage, null, Date.now()).lines, PAID_LINES);
     // 성공 쿼리만으로 'done'이 되지 않는다(주문 완료 화면이 서버 상태 조회로 확정).
     assert.notEqual(leaving.stateChanges.at(-1), 'done');
   } finally {
@@ -1267,7 +1273,7 @@ test('같은 탭 복귀 뒤 새 결제의 복귀 기록은 늦게 끝난 이전 
     // 이전 결제창이 늦게 끝나도 새 결제의 복귀 기록(재시도 경로·장바구니 정리)은 남는다.
     resolveFirstPayment({ code: 'FAILURE_TYPE_PG', message: '취소' });
     await settle();
-    const pending = peekPendingOrderPayment(browser.sessionStorage, Date.now());
+    const pending = findPendingOrderPayment(browser.sessionStorage, null, Date.now());
     assert.equal(pending?.paymentId, 'order-2');
     assert.deepEqual(pending.lines, PAID_LINES);
     assert.equal(pending.retryPath, '/checkout?from=cart');
@@ -1309,7 +1315,7 @@ test('주문 응답을 기다리는 사이 화면을 떠나면 결제창을 열�
     await payment;
 
     assert.equal(loaded.paymentCalls.length, 0);
-    assert.equal(peekPendingOrderPayment(browser.sessionStorage, Date.now()), null);
+    assert.equal(findPendingOrderPayment(browser.sessionStorage, null, Date.now()), null);
     assert.ok(!loaded.stateChanges.includes('done'));
   } finally {
     browser.restore();
@@ -1523,7 +1529,10 @@ test('머무른 화면은 정리한 뒤 완료 상태가 되고, 두 번 정리�
     const after = () => [browser.cartIds(), [...browser.values.keys()].sort()];
     const once = after();
     assert.deepEqual(once[0], ['round-item-3']);
-    paidCleanupModule.settlePaidPurchase({ orderId: 'order-1', attemptId: null, lines: PAID_LINES });
+    paidCleanupModule.settlePaidPurchase(
+      { orderId: 'order-1', attemptId: null, lines: PAID_LINES },
+      true,
+    );
     assert.deepEqual(after(), once);
   } finally {
     browser.restore();
