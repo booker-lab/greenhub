@@ -219,11 +219,8 @@ export const UPLOAD_IMAGE_TYPES: readonly string[] = [
   'image/gif',
 ];
 
-/** 어드민 배너 사진 원본 용량 한도. */
-export const UPLOAD_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
-
 /**
- * 판매자 상품 사진·매장 로고 원본의 안전 한도. 저장소 규칙의 5MB·2MB는 줄인 뒤의 크기(maxBytes)로 지킨다.
+ * 상품 사진·매장 로고·어드민 배너 원본의 안전 한도. 저장소 규칙의 5MB·2MB는 줄인 뒤의 크기(maxBytes)로 지킨다.
  * 4,800만 화소 JPEG가 10~20MB라 그 1.5배로 둔다. 디코드 메모리는 용량이 아니라 화소 한도(위)가 막는다.
  */
 export const SOURCE_IMAGE_MAX_BYTES = 30 * 1024 * 1024;
@@ -231,7 +228,7 @@ export const SOURCE_IMAGE_MAX_BYTES = 30 * 1024 * 1024;
 /** 고른 파일을 받을 수 없으면 사람이 읽을 거절 사유, 받을 수 있으면 null. */
 export function imageFileRejection(
   file: { type: string; size: number },
-  maxBytes = UPLOAD_IMAGE_MAX_BYTES,
+  maxBytes = SOURCE_IMAGE_MAX_BYTES,
 ): string | null {
   if (!UPLOAD_IMAGE_TYPES.includes(file.type)) {
     return 'JPG, PNG, WebP, GIF 파일만 업로드 가능합니다.';

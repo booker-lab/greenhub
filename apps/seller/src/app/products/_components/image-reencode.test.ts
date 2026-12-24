@@ -173,9 +173,11 @@ describe('원본 용량 한도', () => {
     );
   });
 
-  it('한도를 넘기지 않은 곳(어드민 배너)은 5MB 그대로다', () => {
-    expect(imageFileRejection(jpeg(5 * MB))).toBeNull();
-    expect(imageFileRejection(jpeg(5 * MB + 1))).toBe('파일 크기는 5MB 이하만 가능합니다.');
+  it('한도를 따로 넘기지 않아도 같은 안전 한도다(원본을 저장소 한도 5MB로 막지 않는다)', () => {
+    expect(imageFileRejection(jpeg(8 * MB))).toBeNull();
+    expect(imageFileRejection(jpeg(SOURCE_IMAGE_MAX_BYTES + 1))).toBe(
+      '파일 크기는 30MB 이하만 가능합니다.',
+    );
   });
 });
 

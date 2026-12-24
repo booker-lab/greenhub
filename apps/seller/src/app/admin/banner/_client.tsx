@@ -14,6 +14,7 @@ import {
   imageReencodeFailureMessage,
   PRODUCT_IMAGE_ENCODE,
   reencodeImageToJpeg,
+  SOURCE_IMAGE_MAX_BYTES,
 } from '../../products/_components/image-reencode';
 import { AdminListNotice, AdminPageHeader } from '../_components/adminList';
 import { BannerCtaSection } from './_components/BannerCtaSection';
@@ -62,7 +63,7 @@ export default function AdminBannerClient() {
       setUploadError('로그인 정보를 확인하는 중입니다. 잠시 뒤 다시 시도해주세요.');
       return;
     }
-    const rejection = imageFileRejection(file);
+    const rejection = imageFileRejection(file, SOURCE_IMAGE_MAX_BYTES);
     if (rejection) {
       setUploadError(rejection);
       return;

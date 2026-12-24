@@ -3,7 +3,9 @@
 import { Loader } from '@greenhub/ui/components/loader';
 import Image from 'next/image';
 import type React from 'react';
+import { useId } from 'react';
 import { WorkCard } from '../../../../components/WorkCard';
+import { SOURCE_IMAGE_MAX_BYTES } from '../../../products/_components/image-reencode';
 
 interface BannerImageSectionProps {
   imageUrl?: string;
@@ -12,6 +14,7 @@ interface BannerImageSectionProps {
 }
 
 export function BannerImageSection({ imageUrl, uploading, onUpload }: BannerImageSectionProps) {
+  const hintId = useId();
   return (
     <WorkCard title="배경 이미지">
       <div className="mt-3">
@@ -38,8 +41,13 @@ export function BannerImageSection({ imageUrl, uploading, onUpload }: BannerImag
             className="sr-only"
             onChange={onUpload}
             disabled={uploading}
+            aria-describedby={hintId}
           />
         </label>
+        <p id={hintId} className="m-0 mt-2 text-sm break-keep text-muted-foreground">
+          JPG·PNG·WebP·GIF, {SOURCE_IMAGE_MAX_BYTES / (1024 * 1024)}MB까지. 큰 사진은 줄여서
+          올립니다.
+        </p>
       </div>
     </WorkCard>
   );
