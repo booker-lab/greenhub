@@ -26,7 +26,7 @@ export const settlementOrderId = (row: Row) => asString(row['orderId']) ?? asStr
 export const isUnpaidSettlement = (row: Row) =>
   row['status'] === 'pending' || row['status'] === 'confirmed';
 
-export async function readOpenReversalOrderIds(
+async function readOpenReversalOrderIds(
   firestore: Pick<FirestoreService, 'collection'>,
 ): Promise<Set<string>> {
   const snap = await firestore
@@ -64,6 +64,16 @@ export async function readPayoutHolds(
   return { reversalOrderIds, cancellingOrderIds: new Set(cancelling.docs.map((doc) => doc.id)) };
 }
 
+/** 확정·지급이 막힌 정산인지. 목록 줄의 `held`와 관리자 합계의 지급 보류가 함께 쓰는 판정이다. */
+export function isPayoutHeld(row: Row, holds: PayoutHolds): boolean {
+  const orderId = settlementOrderId(row);
+  return (
+    isUnpaidSettlement(row) &&
+    orderId !== null &&
+    (holds.reversalOrderIds.has(orderId) || holds.cancellingOrderIds.has(orderId))
+  );
+}
+
 /** 정산 한 줄의 이체 가능 상태와, 아직 대기 중이면 이체할 수 있게 되는 첫날(사용자 결정 Q77). */
 export function describePayout(
   row: Row,
@@ -72,13 +82,7 @@ export function describePayout(
   nowMs: number,
 ): { payoutState: SettlementPayoutState | null; payableDate: string | null } {
   if (!isUnpaidSettlement(row)) return { payoutState: null, payableDate: null };
-  const orderId = settlementOrderId(row);
-  if (
-    orderId !== null &&
-    (holds.reversalOrderIds.has(orderId) || holds.cancellingOrderIds.has(orderId))
-  ) {
-    return { payoutState: 'held', payableDate: null };
-  }
+  if (isPayoutHeld(row, holds)) return { payoutState: 'held', payableDate: null };
   if (row['status'] === 'confirmed') return { payoutState: 'ready', payableDate: null };
   return {
     payoutState: 'scheduled',

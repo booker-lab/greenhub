@@ -4,8 +4,8 @@ import type { FirestoreService } from '../../firestore/firestore.service';
 import { type PayoutAccount, readPayoutAccounts } from '../../payout-accounts/payout-account.fields';
 import {
   describePayout,
+  isPayoutHeld,
   isUnpaidSettlement,
-  readOpenReversalOrderIds,
   readPayoutHolds,
   settlementOrderId,
 } from '../../settlements/_lib/payout-state';
@@ -181,7 +181,8 @@ async function readSummaryRows(firestore: Firestore, filter: AdminSettlementFilt
 /**
  * 같은 조건의 정산 전체 합계. 지급 대기 = confirmed, 지급 완료 = paid, 수수료 = confirmed+paid
  * (pending·cancelled는 아직·더는 지급 대상이 아니다). 회수 필요는 paid 중 지급 뒤 환불된 건.
- * held는 지급 대기 중 정산 목록이 holdReason을 붙이는 행만 더한 값이다. payable에서 빼지 않는다.
+ * held는 지급 대기 중 정산 목록의 payoutState가 held인 행만 더한 값이다(취소·환불 진행 중 포함). payable에서
+ * 빼지 않으며, 지금 이체할 돈은 payable - held다.
  * truncated면 held도 payable과 같은 범위(읽은 행)만 더한 값이다.
  */
 export async function summarizeAdminSettlements(
@@ -190,9 +191,8 @@ export async function summarizeAdminSettlements(
 ): Promise<AdminSettlementsSummary> {
   const { rows, truncated } = await readSummaryRows(firestore, filter);
   const payableRows = rows.filter((row) => row['status'] === 'confirmed');
-  const reversalOrderIds =
-    payableRows.length > 0 ? await readOpenReversalOrderIds(firestore) : new Set<string>();
-  const heldRows = payableRows.filter((row) => isHeldByReversal(row, reversalOrderIds));
+  const holds = await readPayoutHolds(firestore, payableRows);
+  const heldRows = payableRows.filter((row) => isPayoutHeld(row, holds));
 
   const agg = aggregateSettlements(rows);
   const recoveryRows = rows.filter((row) => row['recoveryRequired'] === true);

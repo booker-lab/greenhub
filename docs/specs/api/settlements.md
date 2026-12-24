@@ -149,7 +149,7 @@ SETTLEMENT_CONFIRM_DELAY_DAYS env
 - 첫날은 `settledAt + 확정 대기일`보다 뒤에 오는 첫 04:00(KST) 작업 날이다. 기본 7일이면 12월 24일 03:59에 끝난 주문은 12월 31일, 04:00부터 끝난 주문은 1월 1일이다.
 - 그날의 작업이 이미 지났는데 아직 `pending`이면(보류가 풀렸거나 그날 작업이 실패) 지금부터 첫 작업 날을 준다. 지난 날짜는 주지 않는다.
 - `held`는 위 두 보류 중 열린 결제사 취소·분쟁 기록과 취소·환불 진행 중 주문이다. 줄마다 주문을 읽지 않고 막힌 주문만 두 조회(각 최대 1,000건, 단일 필드 색인)로 읽는다. 지급 전 정산이 없으면 읽지 않는다.
-- 줄마다 주문을 읽지 않으므로 목록이 가리지 못하는 보류가 둘 있다: 주문은 `CANCELLED`인데 정산 취소가 실패해 `pending`·`confirmed`로 남은 경우와 주문 문서가 없는 경우. 이때 목록에 날짜나 `ready`가 보여도 자동 확정은 건너뛰고 지급은 409다.
+- 줄마다 주문을 읽지 않으므로 목록이 가리지 못하는 보류가 둘 있다: 주문은 `CANCELLED`인데 정산 취소가 실패해 `pending`·`confirmed`로 남은 경우와 주문 문서가 없는 경우. 이때 목록에 날짜나 `ready`가 보여도 자동 확정은 건너뛰고 지급은 409다. 관리자 합계의 `held`(§9)와 "처리할 일"의 `payouts.held`도 같은 판정이라 이 둘을 세지 못하고, 그 금액은 `payable - held`에 남는다. 취소가 끝난 주문만 따로 찾을 색인이 없고 없는 문서는 조회로 찾을 수 없어, 줄마다 주문을 읽어야만 가릴 수 있다.
 - 구현: `apps/api/src/settlements/_lib/payout-state.ts`. 직접 증거: `settlements-payout-schedule.spec.ts`(실제 확정 작업을 날마다 돌려 응답의 날과 대조, 04:00·자정 경계, 대기일 0·1·3·7·10).
 
 ## 7. 취소 반영
@@ -290,9 +290,10 @@ GET /admin/settlements/summary?storeId&status&from&to
   `payoutState`·`payableDate`(§6, 판매자 목록과 같은 함수), `payoutAccount`(지급 대상 `confirmed` 행에만, 가게 정산 계좌 전체 번호).
   `holdReason`의 뜻은 그대로라, 취소·환불이 진행 중인 주문은 `holdReason: null`이면서 `payoutState: held`일 수 있다.
 - 합계: 같은 조건의 전체(최대 20,000건, 넘으면 `truncated`)로 `payable`(confirmed)·`paid`·`platformFee`(confirmed+paid)·`recovery`를 서버가 계산한다.
-  `held`는 `payable` 중 `holdReason`이 붙는 행의 건수·금액이고 `payable`에서 빼지 않는다(지금 이체할 돈은 `payable - held`).
+  `held`는 `payable` 중 목록 줄의 `payoutState`가 `held`인 행(결제사 취소·분쟁, 취소·환불 진행 중)의 건수·금액이다. 두 이유에 모두 걸려도 한 번만 센다.
+  `payable`에서 빼지 않으므로 지금 이체할 돈은 `payable - held`다. 세지 못하는 두 경우는 §6에 있다. 정산 계좌가 없는 가게도 지급은 409지만 보류가 아니므로 `held`에 넣지 않고, 목록의 `payoutAccount: null`로 알린다.
   `GET /admin/work-queue`의 `payouts`가 같은 함수를 쓴다. `truncated`면 `held`도 읽은 범위만 더한 값이다. 타입은 shared `AdminSettlementsSummary`.
-- 구현: `apps/api/src/admin/_lib/admin-settlements-query.ts`. 직접 증거: `admin-settlements-list.spec.ts`, `admin-settlements-status-filter.spec.ts`.
+- 구현: `apps/api/src/admin/_lib/admin-settlements-query.ts`. 직접 증거: `admin-settlements-list.spec.ts`, `admin-settlements-held.spec.ts`(목록·합계·실제 지급 대조), `admin-settlements-status-filter.spec.ts`.
 
 ### 판매자 정산 계좌
 
