@@ -1320,7 +1320,7 @@ test('구매 확정·재배송비 흐름 문구는 내부 표현 대신 고객 �
   assert.match(redeliveryHandler, /message: REDELIVERY_PAYMENT_NEEDS_SUPPORT_MESSAGE/);
   // 공동구매 취소 확인창·안내도 해요체로 말한다.
   // 확인창 글자는 lib/confirm-dialog-content가 만든다(같은 문구를 제목과 빨간 한 줄로 나눠 쓴다).
-  assert.match(confirmContentSource, /title: '공동구매 참여를 취소할까요\?'/);
+  assert.match(confirmContentSource, /title: input\.cancelling \? ORDER_CANCEL_AGAIN_LABEL : '공동구매 참여를 취소할까요\?'/);
   assert.match(confirmContentSource, /warning: '취소하면 되돌릴 수 없어요\.'/);
   assert.match(source, /'모집 중인 공동구매 참여를 취소할 수 있어요\.'/);
   assert.doesNotMatch(source, /하시겠습니까/);
@@ -1454,7 +1454,7 @@ test('결제 확인 중 주문은 배송 현황 단계 대신 결제 안내와 �
 
   // 기존 주문 취소(PENDING·ACCEPTED)는 그대로 유지한다.
   assert.match(helperSource, /new Set<OrderStatus>\(\['PENDING', 'ACCEPTED'\]\)/);
-  assert.match(source, /\{detail\.isRoundOrder \? '주문 취소' : '공동구매 참여 취소'\}/);
+  assert.match(source, /detail\.isRoundOrder\s*\? '주문 취소'\s*: '공동구매 참여 취소'\}/);
 });
 
 test('결제 대기 회차 주문은 주문 상세에서 결제 수단을 골라 이어서 결제하고, 결제창 직전에 API가 다시 확인한다(빠진 기능 2순위)', () => {
@@ -1610,4 +1610,25 @@ test('취소가 진행 중이면 배송 현황·종결 경고·재배송 대기 
   // 보류 사유와 담당자 메모는 취소 중에도 보인다.
   const holdAt = source.indexOf('{detail.deliveryHold && isDeliveryHoldActive(detail) && (');
   assert.ok(holdAt > 0 && source.indexOf('담당자 메모:') > holdAt && source.indexOf('담당자 메모:') < feeAt);
+});
+
+test('취소 중에는 취소 버튼을 "취소 다시 요청하기"로 부르고 어긋난 안내와 다음 연락 날짜를 숨긴다(2026-12-24 사용자 결정)', () => {
+  const start = source.indexOf('{showCancelCommand && (');
+  const section = source.slice(start, source.indexOf('</section>', start));
+  // 버튼은 없애지 않는다. 누르는 동작도 그대로다.
+  assert.match(source, /const showCancelCommand =\s*detail\.canRequestCancellation && !isAuthoritativelyCancelled && cancelOutcome\.kind !== 'done';/);
+  assert.match(section, /onClick=\{openCancelDialog\}/);
+  assert.match(section, /\{cancelling\s*\? ORDER_CANCEL_AGAIN_LABEL\s*: detail\.isRoundOrder/);
+  // 제목·"지금 취소할 수 있어요"·"주문 마감 전까지 취소할 수 있어요"는 한 묶음으로 숨긴다.
+  const guideAt = section.indexOf('{!cancelling && (');
+  assert.ok(guideAt > 0);
+  const guide = section.slice(guideAt, section.indexOf('{isStaleRead && ('));
+  for (const text of ['주문 마감 전 취소', '모집 중인 공동구매 참여를', '필요 없으면 지금 취소', '주문 마감 전까지 취소']) {
+    assert.ok(guide.includes(text), text);
+  }
+  assert.match(section, /aria-label=\{cancelling \? ORDER_CANCEL_AGAIN_LABEL : undefined\}/);
+  // 확인창도 같은 이름을 쓴다.
+  assert.match(source, /orderCancelConfirmContent\(\{[^}]*?cancelling,/);
+  // 보류 안내의 다음 연락 날짜.
+  assert.match(source, /\{!cancelling && detail\.deliveryHold\.nextContactAt && \(\s*<p[^>]*>\s*다음 연락:/);
 });

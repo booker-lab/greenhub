@@ -25,7 +25,7 @@ import {
 } from '@/hooks/useOrderStatus';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 import { isCheckoutAttemptEndedRejection } from '@/lib/checkout-attempt';
-import { orderCancelConfirmContent } from '@/lib/confirm-dialog-content';
+import { ORDER_CANCEL_AGAIN_LABEL, orderCancelConfirmContent } from '@/lib/confirm-dialog-content';
 import { formatCancelReason } from '@/lib/order-cancel-reason';
 import {
   CLOSED_UNDELIVERED_MESSAGE,
@@ -1277,7 +1277,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                     <p className="m-0 text-sm" style={SECONDARY}>
                       담당자 메모: {detail.deliveryHold.reasonMessage}
                     </p>
-                    {detail.deliveryHold.nextContactAt && (
+                    {!cancelling && detail.deliveryHold.nextContactAt && (
                       <p className="m-0 text-sm">
                         다음 연락: {formatDateTime(detail.deliveryHold.nextContactAt)}
                       </p>
@@ -1635,22 +1635,31 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                 )}
 
                 {showCancelCommand && (
-                  <section aria-labelledby="order-cancel-title" className="mt-5">
-                    <h2
-                      id="order-cancel-title"
-                      className="m-0 text-base leading-[1.5]"
-                      style={BOLD}
-                    >
-                      {detail.isRoundOrder ? '주문 마감 전 취소' : '공동구매 모집 중'}
-                    </h2>
-                    <p className="m-0 mt-1 mb-3 text-sm" style={SECONDARY}>
-                      {!detail.isRoundOrder
-                        ? '모집 중인 공동구매 참여를 취소할 수 있어요.'
-                        : isPaymentPendingOrder(detail.status)
-                          ? // 결제를 마치지 않은 시도는 환불할 결제가 없으므로 환불 약속을 하지 않는다(UX 감사 C-06).
-                            '결제를 마치지 않은 주문이에요. 필요 없으면 지금 취소할 수 있어요.'
-                          : '주문 마감 전까지 취소할 수 있어요. 결제한 수단으로 환불돼요.'}
-                    </p>
+                  <section
+                    aria-labelledby={cancelling ? undefined : 'order-cancel-title'}
+                    aria-label={cancelling ? ORDER_CANCEL_AGAIN_LABEL : undefined}
+                    className="mt-5"
+                  >
+                    {/* 취소 중이면 처음 취소할 때의 제목과 안내는 사실과 어긋나 숨기고, 다시 요청하는 버튼만 둔다. */}
+                    {!cancelling && (
+                      <>
+                        <h2
+                          id="order-cancel-title"
+                          className="m-0 text-base leading-[1.5]"
+                          style={BOLD}
+                        >
+                          {detail.isRoundOrder ? '주문 마감 전 취소' : '공동구매 모집 중'}
+                        </h2>
+                        <p className="m-0 mt-1 mb-3 text-sm" style={SECONDARY}>
+                          {!detail.isRoundOrder
+                            ? '모집 중인 공동구매 참여를 취소할 수 있어요.'
+                            : isPaymentPendingOrder(detail.status)
+                              ? // 결제를 마치지 않은 시도는 환불할 결제가 없으므로 환불 약속을 하지 않는다(UX 감사 C-06).
+                                '결제를 마치지 않은 주문이에요. 필요 없으면 지금 취소할 수 있어요.'
+                              : '주문 마감 전까지 취소할 수 있어요. 결제한 수단으로 환불돼요.'}
+                        </p>
+                      </>
+                    )}
                     {isStaleRead && (
                       <p className="m-0 mb-3 text-sm">{ORDER_DETAIL_STALE_MESSAGE}</p>
                     )}
@@ -1670,7 +1679,11 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                       }
                       onClick={openCancelDialog}
                     >
-                      {detail.isRoundOrder ? '주문 취소' : '공동구매 참여 취소'}
+                      {cancelling
+                        ? ORDER_CANCEL_AGAIN_LABEL
+                        : detail.isRoundOrder
+                          ? '주문 취소'
+                          : '공동구매 참여 취소'}
                     </LoadingButton>
                   </section>
                 )}
@@ -1761,6 +1774,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
           orderNumber: detail.orderNumber,
           isRoundOrder: detail.isRoundOrder,
           paymentPending: isPaymentPendingOrder(detail.status),
+          cancelling,
           totalAmount: detail.totalAmount,
           productNames: detail.items.map((item) => item.productName),
         })}

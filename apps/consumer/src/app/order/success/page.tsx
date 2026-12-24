@@ -438,7 +438,7 @@ function OrderSuccessContent() {
               {orderStatusLabel(displayStatus)}
             </StatusDot>
           </p>
-          {validOrder?.status === 'RECRUITING' && (
+          {!cancelling && validOrder?.status === 'RECRUITING' && (
             <p className="m-0 mt-2" style={SECONDARY}>
               공동구매 목표를 달성하면 주문이 확정돼요.
             </p>
@@ -530,9 +530,11 @@ function OrderSuccessContent() {
           <p className="m-0 mt-3" style={{ fontWeight: 'var(--fw-bold)' }}>
             현재 상태: {orderStatusLabel(displayStatus)}
           </p>
-          <p className="m-0 mt-2" style={SECONDARY}>
-            결제가 완료된 주문이에요. 진행 상황은 주문 내역에서 확인해 주세요.
-          </p>
+          {!cancelling && (
+            <p className="m-0 mt-2" style={SECONDARY}>
+              결제가 완료된 주문이에요. 진행 상황은 주문 내역에서 확인해 주세요.
+            </p>
+          )}
           <OrderResultActions
             onOrders={() => router.push('/mypage')}
             onHome={() => router.push('/')}

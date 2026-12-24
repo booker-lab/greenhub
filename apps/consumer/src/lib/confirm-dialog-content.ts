@@ -32,12 +32,17 @@ export function summarizeProductNames(names: readonly unknown[]): string | null 
   return valid.length === 1 ? valid[0] : `${valid[0]} 외 ${valid.length - 1}개`;
 }
 
+/** 취소가 이미 진행 중인 주문의 취소 버튼 이름. 확인창의 제목·확정 버튼도 같은 이름을 쓴다(2026-12-24 사용자 결정). */
+export const ORDER_CANCEL_AGAIN_LABEL = '취소 다시 요청하기';
+
 export interface OrderCancelConfirmInput {
   orderNumber: string;
   /** 회차 직배송 주문이면 true, 공동구매 참여(예전 판매)면 false. */
   isRoundOrder: boolean;
   /** 결제를 마치지 않은 주문(결제 확인 중)이면 true. 환불할 결제가 없다. */
   paymentPending: boolean;
+  /** 취소가 이미 진행 중이면 true. 처음 취소하는 것처럼 묻지 않는다. */
+  cancelling?: boolean;
   totalAmount: number;
   productNames: readonly unknown[];
 }
@@ -46,11 +51,11 @@ export function orderCancelConfirmContent(input: OrderCancelConfirmInput): Confi
   if (!input.isRoundOrder) {
     // 공동구매 참여 취소는 같은 틀에 기존 문구를 그대로 쓴다.
     return {
-      title: '공동구매 참여를 취소할까요?',
+      title: input.cancelling ? ORDER_CANCEL_AGAIN_LABEL : '공동구매 참여를 취소할까요?',
       facts: [],
       flow: [],
       warning: '취소하면 되돌릴 수 없어요.',
-      confirmLabel: '참여 취소하기',
+      confirmLabel: input.cancelling ? ORDER_CANCEL_AGAIN_LABEL : '참여 취소하기',
     };
   }
 
@@ -67,12 +72,15 @@ export function orderCancelConfirmContent(input: OrderCancelConfirmInput): Confi
       value: `${input.totalAmount.toLocaleString('ko-KR')}원 · 결제한 수단`,
     });
   }
+  const facts: ConfirmRow[] = products ? [{ label: '상품', value: products }] : [];
+  if (input.cancelling && orderNumber) facts.unshift({ label: '주문번호', value: orderNumber });
+  const title = orderNumber ? `주문 ${orderNumber} 취소` : '주문 취소';
   return {
-    title: orderNumber ? `주문 ${orderNumber} 취소` : '주문 취소',
-    facts: products ? [{ label: '상품', value: products }] : [],
+    title: input.cancelling ? ORDER_CANCEL_AGAIN_LABEL : title,
+    facts,
     flow,
     warning: '취소한 주문은 되살릴 수 없어요.',
-    confirmLabel: '주문 취소하기',
+    confirmLabel: input.cancelling ? ORDER_CANCEL_AGAIN_LABEL : '주문 취소하기',
   };
 }
 

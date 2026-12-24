@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
@@ -13,6 +14,25 @@ const compiled = ts.transpileModule(source, {
   fileName: 'useOrderStatus.ts',
 }).outputText;
 
+// 취소가 진행 중인지는 화면과 같은 실제 판단(lib/order-delivery-date)으로 읽는다.
+function loadLib(fileName, modules = {}) {
+  const libSource = readFileSync(new URL(`../lib/${fileName}`, import.meta.url), 'utf8');
+  const loaded = { exports: {} };
+  new Function(
+    'require',
+    'module',
+    'exports',
+    ts.transpileModule(libSource, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+      fileName,
+    }).outputText,
+  )((specifier) => modules[specifier], loaded, loaded.exports);
+  return loaded.exports;
+}
+const deliveryDateModule = loadLib('order-delivery-date.ts', {
+  '@/lib/order-delivery-hold-notice': loadLib('order-delivery-hold-notice.ts'),
+});
+
 const originalFetch = globalThis.fetch;
 test.afterEach(() => {
   globalThis.fetch = originalFetch;
@@ -23,6 +43,7 @@ function loadModule(react) {
   new Function('require', 'module', 'exports', compiled)(
     (specifier) => {
       if (specifier === 'react') return react;
+      if (specifier === '@/lib/order-delivery-date') return deliveryDateModule;
       if (specifier === '@/lib/api-base-url') {
         return { getApiBaseUrl: () => 'https://api.example.test' };
       }

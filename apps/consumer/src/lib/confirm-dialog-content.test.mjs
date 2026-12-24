@@ -204,7 +204,7 @@ test('주문 취소·배송지 삭제·탈퇴 화면은 브라우저 기본 확�
   // 여는 버튼은 이름을 그대로 두고 보조 면(secondary)이다. 초록은 확인창의 확정에만 쓴다.
   assert.match(
     orderSource,
-    /variant="secondary"\s+loading=\{cancelBusy\}[\s\S]*?onClick=\{openCancelDialog\}\s*>\s*\{detail\.isRoundOrder \? '주문 취소' : '공동구매 참여 취소'\}/,
+    /variant="secondary"\s+loading=\{cancelBusy\}[\s\S]*?onClick=\{openCancelDialog\}\s*>\s*\{cancelling\s*\? ORDER_CANCEL_AGAIN_LABEL\s*: detail\.isRoundOrder\s*\? '주문 취소'\s*: '공동구매 참여 취소'\}/,
   );
   assert.match(addressSource, /variant="secondary" onClick=\{onDelete\}>\s*삭제\s*</);
   // 탈퇴는 화면의 체크박스가 확인 단계다. 창을 더하지 않고 버튼만 초록(기본 변형)이다.
@@ -244,4 +244,26 @@ test('취소·삭제 요청은 확인창의 확정에서만 나가고 본문은 
   assert.match(remove, /await deleteAddress\(addr\.id\);/);
   assert.match(remove, /'삭제하지 못했어요\. 잠시 후 다시 시도해 주세요\.'/);
   assert.match(remove, /finally \{\s*setDeleteDialog\(\{ state: 'closed' \}\);\s*\}/);
+});
+
+test('취소가 이미 진행 중이면 확인창 제목과 확정 버튼도 "취소 다시 요청하기"다(2026-12-24 사용자 결정)', () => {
+  const again = orderCancelConfirmContent({ ...paidOrder, cancelling: true });
+  assert.equal(again.title, '취소 다시 요청하기');
+  assert.equal(again.confirmLabel, '취소 다시 요청하기');
+  // 제목에서 빠진 주문번호는 줄로 남기고, 환불 금액과 되돌릴 수 없음은 그대로 알린다.
+  assert.deepEqual(again.facts, [
+    { label: '주문번호', value: '20261112-000012' },
+    { label: '상품', value: '미니 호접란 외 2개' },
+  ]);
+  const first = orderCancelConfirmContent(paidOrder);
+  assert.deepEqual(again.flow, first.flow);
+  assert.equal(again.warning, first.warning);
+
+  const group = orderCancelConfirmContent({ ...paidOrder, isRoundOrder: false, cancelling: true });
+  assert.equal(group.title, '취소 다시 요청하기');
+  assert.equal(group.confirmLabel, '취소 다시 요청하기');
+  assert.equal(
+    orderCancelConfirmContent({ ...paidOrder, cancelling: false }).confirmLabel,
+    '주문 취소하기',
+  );
 });

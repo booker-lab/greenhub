@@ -490,3 +490,14 @@ test('취소가 진행 중인 주문의 주문 완료 화면은 완료·접수·
   assert.match(source, /isPending && pollingExpired && \(/);
   assert.match(source, /checkPendingPayment: true/);
 });
+
+test('주문 완료 화면은 취소 중에 진행 상황·공동구매 확정 안내를 숨긴다(2026-12-24 사용자 결정)', () => {
+  assert.match(
+    source,
+    /\{!cancelling && \(\s*<p[^>]*>\s*결제가 완료된 주문이에요\. 진행 상황은 주문 내역에서 확인해 주세요\./,
+  );
+  assert.match(
+    source,
+    /\{!cancelling && validOrder\?\.status === 'RECRUITING' && \(\s*<p[^>]*>\s*공동구매 목표를 달성하면/,
+  );
+});

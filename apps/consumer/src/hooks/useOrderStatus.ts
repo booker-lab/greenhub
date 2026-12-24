@@ -3,11 +3,12 @@
 import type { Order, OrderStatus } from '@greenhub/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getApiBaseUrl } from '@/lib/api-base-url';
+import { isCancellingBeforeArrival } from '@/lib/order-delivery-date';
 
 // NOTE: Firebase SDK의 onSnapshot은 PWA Service Worker와 충돌하여 동작 불가.
 // Firestore REST API 대신 Railway API 폴링 방식으로 대체. 설계 결정: docs/CRITICAL_LOGIC.md [2026-03-27] 참조
 // 폴링은 결제 확인을 기다리는 PENDING 주문만 3초 간격으로 하고 2분이 지나면 멈춘다(IP당 API 요청 한도 보호).
-// 그 밖의 상태는 한 번 읽고 멈추며(배송 진행 자동 확인을 켠 화면의 상품 준비·배송 중 주문은 아래 예외),
+// 그 밖의 상태는 한 번 읽고 멈추며(배송 진행 자동 확인을 켠 화면의 상품 준비·배송 중 주문과 취소가 진행 중인 주문은 아래 예외),
 // 화면의 다시 확인(refetch)이 새로 읽고 2분 창을 다시 연다.
 // 탭이 숨겨져 있으면 다음 확인을 미루고, 다시 보이면 바로 확인한 뒤 같은 2분 창 안에서 이어 간다.
 export const ORDER_STATUS_POLL_INTERVAL_MS = 3000;
@@ -22,6 +23,8 @@ export const ORDER_PAYMENT_CHECK_AFTER_MS = [6_000, 20_000, 45_000] as const;
 // 배송 진행 자동 확인(watchDelivery, 소비자 감사 빠진 기능 8순위, 2026-12-05): 주문 상세를 열어 둔 채
 // 배송을 기다리면 새로고침해야 상태가 바뀌었다. 상품 준비·배송 중 주문은 탭이 보일 때 1분마다 다시 읽는다.
 // 요청 한도를 지키려고 한 번에 30분까지만 하고, 탭으로 돌아오거나 화면의 다시 확인을 누르면 30분을 새로 연다.
+// 취소가 진행 중이고 아직 도착하지 않은 주문은 서버 상태와 화면에 상관없이 같은 규칙(1분마다·30분까지)으로 다시 읽어
+// 취소가 끝나면 화면이 스스로 바뀐다(2026-12-24 사용자 결정). 이미 도착한 주문의 배송 후 환불은 대상이 아니다.
 export const ORDER_DELIVERY_WATCH_INTERVAL_MS = 60_000;
 export const ORDER_DELIVERY_WATCH_MAX_MS = 30 * 60_000;
 export const ORDER_DELIVERY_WATCH_STATUSES: readonly OrderStatus[] = ['PREPARING', 'DELIVERING'];
@@ -49,12 +52,14 @@ export function isDeliveryWatchStatus(lastStatus: OrderStatus | null): boolean {
   return lastStatus !== null && ORDER_DELIVERY_WATCH_STATUSES.includes(lastStatus);
 }
 
-/** 배송 진행 자동 확인을 이어 갈지. elapsedMs는 이번 30분 창을 연 뒤 지난 시간이다. */
+/** 1분마다 다시 읽는 30분 창 안인지. elapsedMs는 이번 창을 연 뒤 지난 시간이다. */
+function isWithinWatchWindow(elapsedMs: number): boolean {
+  return Number.isFinite(elapsedMs) && elapsedMs >= 0 && elapsedMs < ORDER_DELIVERY_WATCH_MAX_MS;
+}
+
+/** 배송 진행 자동 확인을 이어 갈지. */
 export function shouldWatchDelivery(lastStatus: OrderStatus | null, elapsedMs: number): boolean {
-  if (!Number.isFinite(elapsedMs) || elapsedMs < 0 || elapsedMs >= ORDER_DELIVERY_WATCH_MAX_MS) {
-    return false;
-  }
-  return isDeliveryWatchStatus(lastStatus);
+  return isWithinWatchWindow(elapsedMs) && isDeliveryWatchStatus(lastStatus);
 }
 
 /** 결제 확인을 요청할 차례인지. checksMade는 이번 폴링 창에서 이미 보낸 결제 확인 수다. */
@@ -149,6 +154,8 @@ export function useOrderStatus(
     let pollStartedAt = Date.now();
     let watchStartedAt = Date.now();
     let lastStatus: OrderStatus | null = null;
+    // 마지막으로 읽은 주문이 취소 진행 중(도착 전)인지. 그동안은 상태별 규칙 대신 1분마다 다시 읽는다.
+    let cancelling = false;
     // 숨김 탭이라 다음 확인을 미뤘다. 다시 보이면 바로 확인한다.
     let pollDeferredWhileHidden = false;
     // 이번 폴링 창에서 보낸 결제 확인 수와 진행 중인 결제 확인(한 번에 하나만 보낸다).
@@ -192,7 +199,7 @@ export function useOrderStatus(
     function scheduleNextPoll() {
       stopPolling();
       if (cancelled) return;
-      if (shouldPollOrderStatus(lastStatus, Date.now() - pollStartedAt)) {
+      if (!cancelling && shouldPollOrderStatus(lastStatus, Date.now() - pollStartedAt)) {
         if (isDocumentHidden()) {
           pollDeferredWhileHidden = true;
           return;
@@ -200,7 +207,12 @@ export function useOrderStatus(
         pollTimer = setTimeout(() => void fetchOrder(), ORDER_STATUS_POLL_INTERVAL_MS);
         return;
       }
-      if (watchDelivery && shouldWatchDelivery(lastStatus, Date.now() - watchStartedAt)) {
+      const watchElapsed = Date.now() - watchStartedAt;
+      if (
+        cancelling
+          ? isWithinWatchWindow(watchElapsed)
+          : watchDelivery && shouldWatchDelivery(lastStatus, watchElapsed)
+      ) {
         if (isDocumentHidden()) {
           pollDeferredWhileHidden = true;
           return;
@@ -262,6 +274,7 @@ export function useOrderStatus(
         setStatus('found');
         setCheckedAt(Date.now());
         lastStatus = latestOrder.status;
+        cancelling = isCancellingBeforeArrival(latestOrder);
         scheduleNextPoll();
         return latestOrder;
       } catch (e: unknown) {
@@ -295,7 +308,7 @@ export function useOrderStatus(
 
     // 숨김 탭에서는 예약된 확인을 멈춘다. 다시 보이면 미뤄 둔 확인을 바로 하고 폴링을 이어 간다.
     // 폴링을 끝낸 주문(PENDING 아님·404·권한 오류·2분 경과)은 다시 보여도 새로 읽지 않는다.
-    // 배송 진행 자동 확인을 켠 화면은 상품 준비·배송 중 주문이면 다시 보일 때 바로 읽고 30분 창을 새로 연다.
+    // 배송 진행 자동 확인을 켠 화면의 상품 준비·배송 중 주문과 취소 진행 중 주문은 다시 보일 때 바로 읽고 30분 창을 새로 연다.
     function handleVisibilityChange() {
       if (isDocumentHidden()) {
         if (!pollTimer) return;
@@ -304,7 +317,7 @@ export function useOrderStatus(
         return;
       }
       if (cancelled) return;
-      const resumeWatch = watchDelivery && isDeliveryWatchStatus(lastStatus);
+      const resumeWatch = cancelling || (watchDelivery && isDeliveryWatchStatus(lastStatus));
       if (!pollDeferredWhileHidden && !resumeWatch) return;
       if (resumeWatch) watchStartedAt = Date.now();
       void fetchOrder();
