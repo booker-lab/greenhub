@@ -1,0 +1,59 @@
+import { describe, expect, it, vi } from 'vitest';
+import { uploadImageBatch } from './image-batch';
+import { ImageReencodeError } from './image-reencode';
+
+const photo = (name: string, size = 1000, type = 'image/jpeg') => ({ name, size, type }) as File;
+const TOO_BIG = 5 * 1024 * 1024 + 1;
+
+describe('사진 여러 장 올리기', () => {
+  it('큰 사진 한 장이 있어도 나머지는 올리고, 안 올라간 사진과 이유를 알린다', async () => {
+    const upload = vi.fn(async (file: File) => `url:${file.name}`);
+    const result = await uploadImageBatch(
+      [
+        photo('a.jpg'),
+        photo('big.jpg', TOO_BIG),
+        photo('b.jpg'),
+        photo('c.heic', 10, 'image/heic'),
+      ],
+      5,
+      upload,
+    );
+    expect(result.urls).toEqual(['url:a.jpg', 'url:b.jpg']);
+    expect(result.failures).toEqual([
+      { position: 2, name: 'big.jpg', reason: '파일 크기는 5MB 이하만 가능합니다.' },
+      { position: 4, name: 'c.heic', reason: 'JPG, PNG, WebP, GIF 파일만 업로드 가능합니다.' },
+    ]);
+    expect(upload).toHaveBeenCalledTimes(2);
+  });
+
+  it('올리다 한 장이 실패해도 앞뒤 사진은 남긴다', async () => {
+    const result = await uploadImageBatch(
+      [photo('a.jpg'), photo('broken.jpg'), photo('offline.jpg'), photo('b.jpg')],
+      5,
+      async (file) => {
+        if (file.name === 'broken.jpg') throw new ImageReencodeError('DECODE_FAILED');
+        if (file.name === 'offline.jpg') throw new Error('storage/unknown');
+        return `url:${file.name}`;
+      },
+    );
+    expect(result.urls).toEqual(['url:a.jpg', 'url:b.jpg']);
+    expect(result.failures.map(({ position, reason }) => [position, reason])).toEqual([
+      [2, '사진을 읽을 수 없습니다. 다른 사진을 선택해주세요.'],
+      [3, '올리지 못했어요. 인터넷 연결을 확인하고 다시 골라 주세요.'],
+    ]);
+  });
+
+  it('자리가 모자라면 올릴 수 있는 사진부터 채우고, 남은 사진도 알린다', async () => {
+    const result = await uploadImageBatch(
+      [photo('big.jpg', TOO_BIG), photo('a.jpg'), photo('b.jpg'), photo('c.jpg')],
+      2,
+      async (file) => file.name,
+    );
+    // 못 올리는 큰 사진은 자리를 차지하지 않는다.
+    expect(result.urls).toEqual(['a.jpg', 'b.jpg']);
+    expect(result.failures.map(({ name, reason }) => [name, reason])).toEqual([
+      ['big.jpg', '파일 크기는 5MB 이하만 가능합니다.'],
+      ['c.jpg', '사진은 5장까지 올릴 수 있어요.'],
+    ]);
+  });
+});
