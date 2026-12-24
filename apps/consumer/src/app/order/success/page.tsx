@@ -352,8 +352,11 @@ function OrderSuccessContent() {
     const result = parsePaymentRedirectResult(new URLSearchParams(redirectSearch));
     const paymentId = 'paymentId' in result ? result.paymentId : null;
     const pending = findPendingOrderPayment(storage, paymentId, Date.now());
-    // 복귀 주소에 결제 ID가 없으면 어느 결제가 실패했는지 모르므로 아무 기록도 지우지 않는다.
-    if (result.kind === 'failure' && paymentId) takePendingOrderPayment(storage, paymentId);
+    // 복귀 주소에 결제 ID가 없으면 어느 결제가 실패했는지 모르므로 아무 기록도 지우지 않는다. 앞 시도의 결과를 모르는
+    // 주문을 다시 시도한 것이면, 앞 시도가 결제됐을 수 있어 남긴다.
+    if (result.kind === 'failure' && paymentId && !pending?.retried) {
+      takePendingOrderPayment(storage, paymentId);
+    }
     setPaymentReturn(resolveOrderPaymentReturn(result, pending));
   }, [redirectSearch]);
 

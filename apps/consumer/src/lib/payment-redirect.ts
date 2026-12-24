@@ -51,6 +51,8 @@ export interface PendingOrderPayment {
   /** 실패·취소 뒤 다시 결제할 체크아웃 경로. */
   retryPath: string | null;
   createdAt: number;
+  /** 결과를 모르는 앞 시도의 기록이 있던 주문을 다시 시도했다. 이번 시도를 취소해도 앞 시도가 결제됐을 수 있어 지우지 않는다. */
+  retried?: true;
 }
 
 export type OrderPaymentReturn =
@@ -219,7 +221,7 @@ function readPendingOrderPayment(value: unknown, now: number): PendingOrderPayme
   }
   const lines = value.lines == null ? null : readPurchaseLines(value.lines);
   if (value.lines != null && lines === null) return null;
-  return createPendingOrderPayment({
+  const pending = createPendingOrderPayment({
     paymentId: value.paymentId as string,
     lines,
     attemptId: typeof value.attemptId === 'string' ? value.attemptId : null,
@@ -227,6 +229,7 @@ function readPendingOrderPayment(value: unknown, now: number): PendingOrderPayme
     retryPath: value.retryPath as string | null,
     now: value.createdAt,
   });
+  return pending && value.retried === true ? { ...pending, retried: true } : pending;
 }
 
 /** 남아 있는 결제 전 기록(주문마다 하나, 저장한 순서). 이전 버전은 배열이 아니라 기록 하나를 남겼다. */
@@ -378,18 +381,16 @@ export function savePendingOrderPayment(
   pending: PendingOrderPayment | null,
 ): boolean {
   if (!pending) return false;
-  const others = loadPendingOrderPayments(storage, pending.createdAt).filter(
-    (record) => record.paymentId !== pending.paymentId,
-  );
-  return writePendingOrderPayments(
-    storage,
-    [...others, pending].slice(-MAX_PENDING_ORDER_PAYMENTS),
-  );
+  const records = loadPendingOrderPayments(storage, pending.createdAt);
+  const others = records.filter((record) => record.paymentId !== pending.paymentId);
+  const saved: PendingOrderPayment =
+    others.length < records.length ? { ...pending, retried: true } : pending;
+  return writePendingOrderPayments(storage, [...others, saved].slice(-MAX_PENDING_ORDER_PAYMENTS));
 }
 
 /**
  * 이번 결제창이 저장한 기록일 때만 지운다. 저장 시각까지 같아야 같은 시도다. 같은 주문의 결제창을 다시 연 뒤에 늦게 끝난
- * 이전 결제창이 새 기록을 지우지 않는다.
+ * 이전 결제창이 새 기록을 지우지 않는다. 앞 시도의 결과를 모르는 주문(retried)이면 남긴다.
  */
 export function clearOwnPendingOrderPayment(
   storage: PaymentStorage | null,
@@ -398,7 +399,10 @@ export function clearOwnPendingOrderPayment(
   if (!owned) return;
   const records = loadPendingOrderPayments(storage, Date.now());
   const rest = records.filter(
-    (record) => record.paymentId !== owned.paymentId || record.createdAt !== owned.createdAt,
+    (record) =>
+      record.paymentId !== owned.paymentId ||
+      record.createdAt !== owned.createdAt ||
+      record.retried,
   );
   if (rest.length < records.length) writePendingOrderPayments(storage, rest);
 }

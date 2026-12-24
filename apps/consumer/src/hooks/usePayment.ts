@@ -64,7 +64,6 @@ import {
   PREVIOUS_PAYMENT_UNCHECKED_MESSAGE,
   readSameItemOrders,
   readServerOrder,
-  type SameItemOrder,
 } from '@/lib/same-item-order';
 
 export type PaymentMethod = PortonePaymentMethod;
@@ -493,30 +492,36 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
         res = await postOrder();
         body = res.ok ? {} : await readRejection(res);
       }
+      const settledOrderIds = new Set<string>();
       let sameItemOrders = isRoundOrder ? readSameItemOrders(res.status, body) : null;
       if (sameItemOrders && sameItemOrders.length > 0 && !sameItemOrders.some((it) => it.paid)) {
         // 같은 상품의 앞 주문이 모두 결제 대기다. 정말 결제되지 않았는지 확인하고, 모두 그렇다면 한 번만 다시 보낸다.
         if (abandoned()) return;
-        const checked: { order: SameItemOrder; payment: 'paid' | 'unpaid' | 'unknown' }[] =
-          await Promise.all(
-            sameItemOrders.map(async (order) => ({
-              order,
-              payment: await checkPreviousPayment(order.orderId, options.accessToken),
-            })),
-          );
+        const checked = await Promise.all(
+          sameItemOrders.map(async (sameItem) => ({
+            sameItem,
+            ...(await checkPreviousPayment(sameItem.orderId, options.accessToken)),
+          })),
+        );
+        // 결제를 확인하면서 읽은 주문으로 바로 정리한다. 아래에서 같은 주문을 다시 읽지 않는다.
+        for (const { sameItem, payment, order } of checked) {
+          if (payment !== 'paid') continue;
+          settleConfirmedOrder(order);
+          settledOrderIds.add(sameItem.orderId);
+        }
         if (abandoned()) return;
         checkoutStart.current = acknowledgeOrders(
           checkoutStart.current ?? currentCheckoutStart(),
           checked
             .filter((it) => it.payment === 'unpaid')
-            .map((it) => ({ orderId: it.order.orderId, paymentState: 'pending' })),
+            .map((it) => ({ orderId: it.sameItem.orderId, paymentState: 'pending' })),
         );
         if (checked.every((it) => it.payment === 'unpaid')) {
           res = await postOrder();
           body = res.ok ? {} : await readRejection(res);
           sameItemOrders = readSameItemOrders(res.status, body);
         } else {
-          sameItemOrders = checked.map((it) => ({ ...it.order, paid: it.payment === 'paid' }));
+          sameItemOrders = checked.map((it) => ({ ...it.sameItem, paid: it.payment === 'paid' }));
         }
       }
       if (sameItemOrders) {
@@ -529,7 +534,7 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
               itemIds: [...new Set(paidOrders.flatMap((order) => order.roundItemIds))],
             });
           }
-          settlePaidOrders(orderIds);
+          settlePaidOrders(orderIds.filter((id) => !settledOrderIds.has(id)));
           return;
         }
         // 앞 결제가 됐는지 모른다. 새로 주문하면 두 번 결제될 수 있어 멈춘다.
