@@ -19,8 +19,11 @@ export interface DeliveryHoldNoticeInput {
   reasonCode: DeliveryHoldReasonCode;
   customerResponsible: boolean;
   redeliveryFee: number | null;
-  /** 재배송비 결제가 끝났으면 '결제하면 다시 배송해요' 문장을 빼고 결제 완료 안내에 맡긴다. */
-  redeliveryPaid: boolean;
+  /**
+   * 손님이 재배송비를 지금 결제할 수 있는지(isRedeliveryFeePayable). 이미 냈거나, 고객센터 확인이 필요하거나, 취소가 진행
+   * 중이면 '결제하면 다시 배송해요' 문장을 뺀다(2026-12-24 사용자 결정).
+   */
+  redeliveryPayable: boolean;
 }
 
 export interface DeliveryHoldNotice {
@@ -96,23 +99,52 @@ export function deliveryHoldNotice(input: DeliveryHoldNoticeInput): DeliveryHold
   const lines = [copy.sentence];
   if (!feeDue) {
     lines.push(REDELIVERY_FREE_LINE);
-  } else if (!input.redeliveryPaid) {
+  } else if (input.redeliveryPayable) {
     lines.push(redeliveryFeeLine(input.redeliveryFee as number));
   }
   return { title: copy.title, lines };
 }
 
+type RedeliveryPaymentCondition = Pick<
+  RedeliveryPaymentActionability,
+  'required' | 'paid' | 'canPay' | 'requiresRecovery'
+>;
+
 /**
- * 보류 안내의 "다음 배송" 줄 이름. 재배송비를 내야 그날 배송되는 주문은 조건을 앞에 붙인다(2026-12-23 사용자 결정).
- * 결제 버튼이 보이는 조건과 같다: 서버가 지금 결제할 수 있다고 한 상태(결제 전 MISSING, 결제를 마저 할 PENDING)만이다.
- * 고객센터 확인이 필요한 결제나 취소가 진행 중인 주문은 손님이 결제할 수 없으므로 "결제하면"을 쓰지 않는다.
+ * 손님이 재배송비를 지금 결제할 수 있는지. 결제 버튼이 보이는 조건과 같다.
+ * 서버가 지금 결제할 수 있다고 한 상태(결제 전 MISSING, 결제를 마저 할 PENDING)만이다. 고객센터 확인이 필요한 결제나
+ * 취소가 진행 중인 주문은 손님이 결제할 수 없다.
+ */
+export function isRedeliveryFeePayable(payment: RedeliveryPaymentCondition): boolean {
+  return payment.required && !payment.paid && payment.canPay && !payment.requiresRecovery;
+}
+
+/**
+ * 주문 취소가 시작됐지만 끝나지 않은 `cancellation.status` 값. API의 order-cancellation-state.ts와 같은 목록이다
+ * (어긋나면 order-delivery-hold-notice.test.mjs가 실패한다).
+ */
+export const CANCELLATION_IN_PROGRESS_STATUSES: readonly string[] = [
+  'REFUNDING',
+  'LOCAL_PENDING',
+  'LOCAL_FAILED',
+  'REFUND_FAILED',
+];
+
+/**
+ * 보류 안내의 "다음 배송" 줄 이름. 그날 배송되지 않을 수 있으면 null이고, 화면은 날짜까지 줄 전체를 숨긴다.
+ * (2026-12-23 사용자 결정)
+ * - 주문 취소가 진행 중: 재배송비와 상관없이 null
+ * - 재배송비가 없거나 이미 냄: '다음 배송'
+ * - 재배송비를 지금 결제할 수 있음(결제 전 MISSING, 결제를 마저 할 PENDING): '결제하면 다음 배송'. 결제 버튼이 보이는 조건과 같다
+ * - 재배송비를 내지 않았는데 지금 결제할 수도 없음(고객센터 확인 필요, 취소 진행 중이라 결제가 막힘): null
  */
 export function nextDeliveryLabel(
-  payment: Pick<
-    RedeliveryPaymentActionability,
-    'required' | 'paid' | 'canPay' | 'requiresRecovery'
-  >,
-): string {
-  const payable = payment.required && !payment.paid && payment.canPay && !payment.requiresRecovery;
-  return payable ? '결제하면 다음 배송' : '다음 배송';
+  payment: RedeliveryPaymentCondition,
+  cancellationStatus?: string | null,
+): string | null {
+  if (cancellationStatus && CANCELLATION_IN_PROGRESS_STATUSES.includes(cancellationStatus)) {
+    return null;
+  }
+  if (!payment.required || payment.paid) return '다음 배송';
+  return isRedeliveryFeePayable(payment) ? '결제하면 다음 배송' : null;
 }

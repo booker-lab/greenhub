@@ -11,9 +11,9 @@ import {
   type DeliveryHoldReasonCode,
   formatKoreanMonthDayKST,
   isCustomerFaultClosableHoldReason,
-  type OrderStatus,
   redeliveryFeePaymentDeadlineDateKST,
 } from '@greenhub/shared';
+import type { OrderDisplayStatus } from '@/lib/order-status';
 
 export const CLOSED_UNDELIVERED_TITLE = '배송하지 못해 주문이 종결됐어요';
 
@@ -25,7 +25,8 @@ export const RECEIPT_REFUSED_CLOSURE_WARNING = '판매자가 환불 없이 주�
 export interface ClosureWarningInput {
   isRoundOrder: boolean;
   deliveryMethod: 'direct' | 'hub' | 'parcel';
-  status: OrderStatus;
+  /** 화면 상태. 취소 처리 중(CANCELLING)이면 서버가 종결을 막으므로 경고하지 않는다. */
+  status: OrderDisplayStatus;
   deliveryHold: {
     heldAt: string;
     reasonCode: DeliveryHoldReasonCode;

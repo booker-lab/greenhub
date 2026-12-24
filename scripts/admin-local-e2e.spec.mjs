@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -8,6 +9,7 @@ import {
   judgeStats,
   nonLoopbackBases,
   PROJECTS,
+  playwrightCommand,
   SPEC_PATTERN,
 } from './admin-local-e2e.mjs';
 
@@ -42,6 +44,33 @@ describe('judgeStats', () => {
     assert.match(judgeStats({ expected: EXPECTED_TESTS - 1, unexpected: 1 }).join(), /실패 1건/);
     assert.match(judgeStats({ expected: EXPECTED_TESTS - 1 }).join(), /기대 24건/);
     assert.deepEqual(judgeStats(undefined), ['JSON 보고서에 stats가 없음']);
+  });
+});
+
+describe('playwrightCommand', () => {
+  it('셸이나 PATH의 pnpm 없이 지금 Node로 Playwright를 실행한다(Windows ENOENT 회귀)', () => {
+    const { command, args, cwd } = playwrightCommand(ROOT);
+    assert.equal(command, process.execPath);
+    assert.equal(cwd, path.join(ROOT, 'apps/e2e'));
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => key.toUpperCase() !== 'PATH'),
+    );
+    const result = spawnSync(command, [args[0], '--version'], { cwd, env, encoding: 'utf8' });
+    assert.equal(result.error, undefined);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^Version \d+/);
+  });
+
+  it('두 폭을 작업자 1개로, 재시도 없이 돌린다', () => {
+    assert.deepEqual(playwrightCommand(ROOT).args.slice(1), [
+      'test',
+      SPEC_PATTERN,
+      '--project=chromium',
+      '--project=mobile',
+      '--workers=1',
+      '--retries=0',
+      '--reporter=list,json',
+    ]);
   });
 });
 

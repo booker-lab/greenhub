@@ -32,7 +32,10 @@ import {
   type OrderStatus,
   type UpdateStatusDto,
 } from './dto/update-status.dto';
-import { findUnrefundedPaymentInTransaction } from './_lib/unrefunded-payment';
+import {
+  findUnrefundedPaymentInTransaction,
+  hasUnrefundedPaymentInTransaction,
+} from './_lib/unrefunded-payment';
 import { OrderCapacityService } from './order-capacity.service';
 import { DriverOrderScopeService } from './driver-order-scope.service';
 import {
@@ -311,7 +314,7 @@ export class RoundOrderLifecycleService {
     if (localCancellation.needsRefund) {
       await this.processCancellationRefund(input);
       try {
-        localCancellation = await this.applyLocalCancellation(input);
+        localCancellation = await this.applyLocalCancellation(input, { lastAttempt: true });
       } catch (error) {
         await this.recordCancellationState(input, 'LOCAL_FAILED');
         throw error;
@@ -396,12 +399,15 @@ export class RoundOrderLifecycleService {
     );
   }
 
-  private async applyLocalCancellation(input: {
-    storeId: string;
-    orderId: string;
-    reason: string;
-    cancellationClaim?: SaleRoundCancellationClaim;
-  }) {
+  private async applyLocalCancellation(
+    input: {
+      storeId: string;
+      orderId: string;
+      reason: string;
+      cancellationClaim?: SaleRoundCancellationClaim;
+    },
+    options: { lastAttempt?: boolean } = {},
+  ) {
     const now = this.firestore.Timestamp.now();
     // Retry purity: same committed-callback-return-only principle as
     // claimCancellation. Every non-throw path returns its decision; no outer
@@ -442,19 +448,24 @@ export class RoundOrderLifecycleService {
           }
           return { completed: true, needsRefund: false };
         }
-        const cancellationStatus = order['cancellation']?.['status'];
-        if (!['LOCAL_PENDING', 'LOCAL_FAILED'].includes(cancellationStatus)) {
+        // 시작된 취소면 어느 진행 표시든 받는다. 겹친 요청이나 예전 서버가 표시를 REFUND_FAILED로 덮어썼어도
+        // 완료할 수 있는지는 표시가 아니라 위에서 읽은 남은 환불로 정한다.
+        if (!isOrderCancellationInProgress(order)) {
           throw new ConflictException('주문 취소 재시도 상태가 아닙니다.');
         }
         if (refundRemains) {
-          tx.update(orderRef, {
-            cancellation: {
-              status: 'REFUNDING',
-              reason: input.reason,
-              updatedAt: this.toIso(now),
-            },
-            updatedAt: now,
-          });
+          // 이 요청이 환불을 더 하지 않으면(lastAttempt) 표시를 바꾸지 않는다. 다른 요청이 남긴 실패를
+          // REFUNDING으로 가리지 않기 위해서다. 이미 REFUNDING이면 다시 쓰지 않아 멈춘 취소의 기준 시각을 지킨다.
+          if (!options.lastAttempt && order['cancellation']?.['status'] !== 'REFUNDING') {
+            tx.update(orderRef, {
+              cancellation: {
+                status: 'REFUNDING',
+                reason: input.reason,
+                updatedAt: this.toIso(now),
+              },
+              updatedAt: now,
+            });
+          }
           return { completed: false, needsRefund: true };
         }
         // Re-read guard: the cancellation was claimed from a cancellable status.
@@ -539,7 +550,7 @@ export class RoundOrderLifecycleService {
       reason: string;
       cancellationClaim?: SaleRoundCancellationClaim;
     },
-    status: string,
+    requestedStatus: 'LOCAL_PENDING' | 'REFUND_FAILED' | 'LOCAL_FAILED',
     options: { settlementFailed?: boolean } = {},
   ) {
     await this.firestore.runTransaction(async (tx) => {
@@ -562,12 +573,37 @@ export class RoundOrderLifecycleService {
       ) {
         return;
       }
+      const status =
+        requestedStatus === 'LOCAL_FAILED'
+          ? requestedStatus
+          : await this.resolveRefundStageStatus(tx, input.orderId, order, requestedStatus);
+      if (!status) return;
       const now = this.firestore.Timestamp.now();
       tx.update(orderRef, {
         cancellation: { status, reason: input.reason, updatedAt: this.toIso(now) },
         updatedAt: now,
       });
     });
+  }
+
+  /**
+   * 환불 단계의 결과로 남길 표시. 겹친 요청의 늦은 기록일 수 있어 요청이 본 결과가 아니라 같은 트랜잭션에서 읽은
+   * 남은 환불로 정한다. null이면 지금 표시를 그대로 둔다.
+   * - 성공: 환불이 정말 남지 않았을 때만 LOCAL_PENDING. 다른 요청이 아직 환불 중이면 그 요청의 표시를 둔다.
+   * - 실패: 환불이 남았으면 REFUND_FAILED. 모두 끝났으면 환불 실패가 아니므로, 이미 마무리 단계면 두고
+   *   아니면 마무리만 남았다는 LOCAL_FAILED로 남겨 다시 누를 수 있게 한다.
+   */
+  private async resolveRefundStageStatus(
+    tx: any,
+    orderId: string,
+    order: OrderRecord,
+    requestedStatus: 'LOCAL_PENDING' | 'REFUND_FAILED',
+  ): Promise<'LOCAL_PENDING' | 'REFUND_FAILED' | 'LOCAL_FAILED' | null> {
+    const refundRemains = await hasUnrefundedPaymentInTransaction(this.firestore, tx, orderId);
+    if (requestedStatus === 'LOCAL_PENDING') return refundRemains ? null : 'LOCAL_PENDING';
+    if (refundRemains) return 'REFUND_FAILED';
+    const current = order['cancellation']?.['status'];
+    return current === 'LOCAL_PENDING' || current === 'LOCAL_FAILED' ? null : 'LOCAL_FAILED';
   }
 
   /**

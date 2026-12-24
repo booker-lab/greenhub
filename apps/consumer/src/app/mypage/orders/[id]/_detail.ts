@@ -91,6 +91,8 @@ export interface OrderDetailView {
   requestedDeliveryDate: string | null;
   pickupCode: string | null;
   cancelReason: string | null;
+  /** 서버 취소 기록의 진행 상태(`cancellation.status`). 기록이 없거나 모양이 다르면 null. */
+  cancellationStatus: string | null;
   isRoundOrder: boolean;
   items: DetailItem[];
   deliveryHold: DeliveryHoldView | null;
@@ -397,6 +399,10 @@ export function readOrderDetail(value: unknown, requestedOrderId: string): Order
     requestedDeliveryDate,
     pickupCode: typeof value.pickupCode === 'string' ? value.pickupCode : null,
     cancelReason: typeof value.cancelReason === 'string' ? value.cancelReason : null,
+    cancellationStatus:
+      isRecord(value.cancellation) && typeof value.cancellation.status === 'string'
+        ? value.cancellation.status
+        : null,
     isRoundOrder,
     items: items ?? [],
     deliveryHold,

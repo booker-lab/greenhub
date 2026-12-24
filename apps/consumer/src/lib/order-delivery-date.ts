@@ -1,5 +1,7 @@
 // 주문 상세의 배송 예정일 표시. 주문 완료 안내(OrderSuccessGuide)와 같은 '11월 10일(화)' 형식으로 보인다.
 // 저장값은 보통 'YYYY-MM-DD'(달력 날짜 그대로)이고, 시각이 붙은 ISO 값은 한국 시간(Asia/Seoul) 날짜로 읽는다.
+import { CANCELLATION_IN_PROGRESS_STATUSES } from '@/lib/order-delivery-hold-notice';
+
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
 const KST_DATE_PARTS = new Intl.DateTimeFormat('en-US', {
@@ -65,11 +67,30 @@ export interface OrderArrivalSource {
   redeliveryPayment?: unknown;
   /** 실제 배송 완료 시각(ISO). 2026-11에 생긴 필드라 예전 주문에는 없다. */
   deliveredAt?: unknown;
+  /** 서버의 취소 기록. 진행 상태(`cancellation.status`)만 본다. */
+  cancellation?: unknown;
 }
 
 // 오지 않고 끝난 주문. 재배송 날짜로 바꾸지 않고 주문 당시 날짜를 둔다(줄을 숨길지는 화면이 정한다).
 const ENDED_STATUSES: readonly unknown[] = ['CANCELLED', 'CLOSED_UNDELIVERED'];
 const ARRIVED_STATUSES: readonly unknown[] = ['HUB_ARRIVED', 'PICKED_UP', 'DELIVERED', 'REVIEWED'];
+
+/**
+ * 취소가 진행 중이고 아직 도착하지 않은 주문인지. 취소를 되돌리는 경로는 없으므로 그 꽃은 오지 않는다(2026-12-24 사용자 결정).
+ * MY 목록·주문 상세·주문 완료가 이 함수로 도착일을 숨긴다. 배송 후 환불도 같은 진행 상태를 쓰지만 이미 도착한 주문이라
+ * 제외한다. 취소 기록이 없거나 모양이 다르면 진행 중으로 보지 않는다.
+ */
+export function isCancellingBeforeArrival({
+  status,
+  cancellation,
+}: Pick<OrderArrivalSource, 'status' | 'cancellation'>): boolean {
+  if (ENDED_STATUSES.includes(status) || ARRIVED_STATUSES.includes(status)) return false;
+  if (typeof cancellation !== 'object' || cancellation === null || Array.isArray(cancellation)) {
+    return false;
+  }
+  const { status: progress } = cancellation as { status?: unknown };
+  return typeof progress === 'string' && CANCELLATION_IN_PROGRESS_STATUSES.includes(progress);
+}
 
 // 서버가 재배송비를 아직 받지 않았다고 분명히 답한 경우만 true. 값이 없거나 읽을 수 없으면 판단하지 않는다.
 function isRedeliveryUnpaid(redeliveryPayment: unknown): boolean {
@@ -81,6 +102,7 @@ function isRedeliveryUnpaid(redeliveryPayment: unknown): boolean {
 /**
  * "배송 예정일"로 보일 날짜(저장값 그대로). 보일 날짜가 없으면 null이고, 화면은 그 줄을 숨긴다.
  * 배송 보류가 있었던 주문은 원래 도착일에 오지 않으므로 재배송 날짜(`nextDeliveryAt`)만 쓴다(2026-12-23 사용자 결정).
+ * - 취소가 진행 중이고 아직 도착하지 않음: 오지 않으므로 null(2026-12-24 사용자 결정)
  * - 보류가 없던 주문: 원래 도착일
  * - 보류 중, 재배송 날짜가 없거나 읽을 수 없음: null
  * - 출발 전인데 재배송비를 내지 않음: 결제해야 배송이 다시 시작되므로 null. 배송 중이면 서버가 결제를 확인한 뒤라 보지 않는다
@@ -90,6 +112,7 @@ export function orderScheduledDate(
   order: OrderArrivalSource,
   now: Date = new Date(),
 ): string | null {
+  if (isCancellingBeforeArrival(order)) return null;
   const { status, requestedDeliveryDate, deliveryHold } = order;
   if (deliveryHold === null || deliveryHold === undefined || ENDED_STATUSES.includes(status)) {
     return typeof requestedDeliveryDate === 'string' ? requestedDeliveryDate : null;

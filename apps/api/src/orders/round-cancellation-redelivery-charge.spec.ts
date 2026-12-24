@@ -319,7 +319,7 @@ describe('회차 취소와 재배송비 환불', () => {
       expect(world.portone.refund).toHaveBeenCalledTimes(1);
     });
 
-    it('진 쪽의 실패 기록이 이긴 쪽의 완료 직전에 끼면 둘 다 실패하지만 버튼이 있는 재시도 상태로 남는다', async () => {
+    it('진 쪽의 실패 기록이 이긴 쪽의 완료 직전에 껴도 이긴 쪽이 완료한다', async () => {
       const world = makeWorld();
       const posted = defer();
       const release = defer();
@@ -338,7 +338,7 @@ describe('회차 취소와 재배송비 환불', () => {
       });
       const refundCharges = world.payments.refundOrderChargesByOrderId.bind(world.payments);
 
-      const winner = expect(world.cancel(claim)).rejects.toThrow('주문 취소 재시도 상태가 아닙니다');
+      const winner = world.cancel(claim);
       await posted.promise;
       jest
         .spyOn(world.payments, 'refundOrderChargesByOrderId')
@@ -352,11 +352,6 @@ describe('회차 취소와 재배송비 환불', () => {
       loserFailed.resolve();
       await winner;
 
-      expect(world.occ.getData(ORDER_PATH)).toMatchObject({
-        status: 'DELIVERY_HELD',
-        cancellation: { status: 'LOCAL_FAILED' },
-      });
-      await world.cancel(claim);
       expectAllRefunded(world);
       expect(world.portone.refund).toHaveBeenCalledTimes(1);
     });
