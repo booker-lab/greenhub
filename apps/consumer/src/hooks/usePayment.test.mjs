@@ -143,6 +143,12 @@ new Function(
 )(checkoutAttemptModule, checkoutAttemptModule.exports);
 const { CHECKOUT_ATTEMPT_STORAGE_KEY } = checkoutAttemptModule.exports;
 
+// 떠난 화면인지는 실제 useScreenGone 훅으로 판정한다(react만 대역).
+const screenGoneCompiled = ts.transpileModule(
+  await readFile(new URL('./useScreenGone.ts', import.meta.url), 'utf8'),
+  { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
+).outputText;
+
 const originalFetch = globalThis.fetch;
 const originalEnvironment = {
   apiUrl: process.env.NEXT_PUBLIC_API_URL,
@@ -216,6 +222,15 @@ function loadHook({ paymentResponses = [], onPayment } = {}) {
           typeof item?.roundItemId === 'string' &&
           item.roundPrice === item.price,
       };
+    }
+    if (specifier === '@/hooks/useScreenGone') {
+      const screenGoneModule = { exports: {} };
+      new Function('require', 'module', 'exports', screenGoneCompiled)(
+        requireForTest,
+        screenGoneModule,
+        screenGoneModule.exports,
+      );
+      return screenGoneModule.exports;
     }
     if (specifier === '@/lib/payment-redirect') return redirectModule.exports;
     if (specifier === '@/lib/payment-failure-message') return failureMessageModule.exports;
@@ -1231,6 +1246,125 @@ test('같은 탭 복귀 뒤 새 결제의 복귀 기록은 늦게 끝난 이전 
     assert.equal(pending?.paymentId, 'order-2');
     assert.deepEqual(pending.roundItemIds, ['round-item-1', 'round-item-2']);
     assert.equal(pending.retryPath, '/checkout?from=cart');
+  } finally {
+    browser.restore();
+  }
+});
+
+/** 화면이 붙을 때처럼 모은 effect를 모두 돌리고, 화면이 사라질 때 부를 정리 함수를 돌려준다. */
+function mountEffects(loaded) {
+  const cleanups = loaded.effects.map((effect) => effect());
+  return () => {
+    for (const cleanup of cleanups) cleanup?.();
+  };
+}
+
+/** 이행 시점을 테스트가 정하는 Promise. */
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+test('주문 응답을 기다리는 사이 화면을 떠나면 결제창을 열지 않고 복귀 기록도 남기지 않는다', async () => {
+  const browser = installEventWindow();
+  try {
+    const order = deferred();
+    globalThis.fetch = () => order.promise;
+    const loaded = loadHook({ onPayment: () => ({ transactionType: 'PAYMENT' }) });
+    const result = mountRoundPayment(loaded);
+    const unmount = mountEffects(loaded);
+
+    const payment = result.requestPayment();
+    await settle();
+    unmount();
+    order.resolve(jsonResponse(successfulRoundResponse));
+    await payment;
+
+    assert.equal(loaded.paymentCalls.length, 0);
+    assert.equal(takePendingOrderPayment(browser.sessionStorage, Date.now()), null);
+    assert.ok(!loaded.stateChanges.includes('done'));
+  } finally {
+    browser.restore();
+  }
+});
+
+test('떠난 뒤 돌아와 다시 결제하면 같은 결제 시도 ID로 이어 써 주문이 하나로 남는다', async () => {
+  const browser = installEventWindow();
+  try {
+    const bodies = [];
+    const firstOrder = deferred();
+    globalThis.fetch = async (_url, init) => {
+      bodies.push(JSON.parse(init.body));
+      if (bodies.length === 1) await firstOrder.promise;
+      return jsonResponse(successfulRoundResponse);
+    };
+    const left = loadHook({ onPayment: () => ({ transactionType: 'PAYMENT' }) });
+    const leftResult = mountRoundPayment(left);
+    const unmount = mountEffects(left);
+    const leftPayment = leftResult.requestPayment();
+    await settle();
+    unmount();
+    firstOrder.resolve();
+    await leftPayment;
+
+    const returned = loadHook({ onPayment: () => ({ transactionType: 'PAYMENT' }) });
+    const returnedResult = mountRoundPayment(returned);
+    mountEffects(returned);
+    await returnedResult.requestPayment();
+
+    assert.equal(bodies.length, 2);
+    assert.equal(bodies[1].clientOrderRequestId, bodies[0].clientOrderRequestId);
+    assert.equal(left.paymentCalls.length + returned.paymentCalls.length, 1);
+    assert.equal(returned.stateChanges.at(-1), 'done');
+  } finally {
+    browser.restore();
+  }
+});
+
+test('끝난 결제 시도 거절을 받았을 때 이미 떠난 화면이면 새 주문을 만들지 않는다', async () => {
+  const browser = installEventWindow();
+  try {
+    const rejection = deferred();
+    let orderCount = 0;
+    globalThis.fetch = async () => {
+      orderCount += 1;
+      if (orderCount > 1) return jsonResponse(successfulRoundResponse);
+      await rejection.promise;
+      return jsonResponse({ code: 'CHECKOUT_ATTEMPT_ENDED' }, false, 409);
+    };
+    const loaded = loadHook({ onPayment: () => ({ transactionType: 'PAYMENT' }) });
+    const result = mountRoundPayment(loaded);
+    const unmount = mountEffects(loaded);
+
+    const payment = result.requestPayment();
+    await settle();
+    unmount();
+    rejection.resolve();
+    await payment;
+
+    assert.equal(orderCount, 1);
+    assert.equal(loaded.paymentCalls.length, 0);
+  } finally {
+    browser.restore();
+  }
+});
+
+test('StrictMode처럼 effect가 붙임→정리→붙임으로 두 번 돌아도 정상 결제는 결제창을 한 번 열고 끝난다', async () => {
+  const browser = installEventWindow();
+  try {
+    globalThis.fetch = async () => jsonResponse(successfulRoundResponse);
+    const loaded = loadHook({ onPayment: () => ({ transactionType: 'PAYMENT' }) });
+    const result = mountRoundPayment(loaded);
+    mountEffects(loaded)();
+    mountEffects(loaded);
+
+    await result.requestPayment();
+
+    assert.equal(loaded.paymentCalls.length, 1);
+    assert.equal(loaded.stateChanges.at(-1), 'done');
   } finally {
     browser.restore();
   }

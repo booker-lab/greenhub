@@ -79,7 +79,7 @@ export default function PageFrame({
   wide?: boolean;
   /** PC에서 두 단 대신 읽기 좋은 폭(720px)의 한 단으로 둔다. */
   column?: boolean;
-  /** 주문·결제를 처리하는 동안 뒤로 버튼으로 화면을 벗어나지 않게 막는다. */
+  /** 주문·결제를 처리하는 동안 뒤로 버튼·PC 위쪽 메뉴로 화면을 벗어나지 않게 막는다. 메뉴는 모양을 바꾸지 않는다. */
   backDisabled?: boolean;
   children: ReactNode;
 }) {
@@ -92,7 +92,7 @@ export default function PageFrame({
 
   return (
     <div data-pc-layout={wide ? 'wide' : 'narrow'}>
-      <div className="hidden pc:block">
+      <div className="hidden pc:block" inert={backDisabled}>
         <SiteHeader />
       </div>
       <div

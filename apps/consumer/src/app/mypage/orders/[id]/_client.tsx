@@ -23,6 +23,7 @@ import {
   ORDER_STATUS_POLL_MAX_MS,
   useOrderStatus,
 } from '@/hooks/useOrderStatus';
+import { useScreenGone } from '@/hooks/useScreenGone';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 import { isCheckoutAttemptEndedRejection } from '@/lib/checkout-attempt';
 import { ORDER_CANCEL_AGAIN_LABEL, orderCancelConfirmContent } from '@/lib/confirm-dialog-content';
@@ -355,6 +356,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const [resumeBusy, setResumeBusy] = useState(false);
   const [resumeMessage, setResumeMessage] = useState<string | null>(null);
   const { removeRoundItems } = useCart();
+  const screenGone = useScreenGone();
   const [retrying, setRetrying] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const detail = orderId ? readOrderDetail(order, orderId) : null;
@@ -566,6 +568,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         setResumeMessage(RESUME_PAYMENT_NOT_STARTED_MESSAGE);
         return;
       }
+      // 응답을 기다리는 사이 손님이 떠났으면 결제창을 열지 않는다. 주문은 결제 대기로 남아 돌아와 이어서 결제할 수 있다.
+      if (screenGone.current) return;
       // 모바일은 결제사로 이동했다가 결제 완료 화면(/order/success)으로 돌아온다. 그 화면이 결제를 확인하고
       // 이 회차 상품을 장바구니에서 뺀다. PC는 아래에서 직접 처리한다.
       const redirectUrl = browser
@@ -681,6 +685,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         const redirectUrl = browser
           ? buildPaymentRedirectUrl(browser.origin, redeliveryPaymentRedirectPath(detail.id))
           : null;
+        // 응답을 기다리는 사이 손님이 떠났으면 결제창을 열지 않는다. 고정 요청 ID라 돌아와 같은 결제를 이어 간다.
+        if (screenGone.current) return;
         // 여기부터는 결제창이 열려 손님이 결제했을 수 있다.
         stage = 'paying';
         const result = await PortOne.requestPayment({
@@ -1106,7 +1112,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
 
   const holdActive = isDeliveryHoldActive(detail);
   const redeliveryFeePayable = isRedeliveryFeePayable(detail.redeliveryPayment);
-  // 결제·취소를 처리하는 동안에는 뒤로 버튼으로 화면을 벗어나지 않게 막는다. 결제사에서 돌아와 결제 확인만 기다리는
+  // 결제·취소를 처리하는 동안에는 뒤로 버튼·PC 위쪽 메뉴로 화면을 벗어나지 않게 막는다. 결제사에서 돌아와 결제 확인만 기다리는
   // 동안(redeliveryRedirect)은 서버가 확정하므로 막지 않는다.
   const backDisabled = resumeBusy || cancelBusy || (redeliveryBusy && redeliveryRedirect === null);
   // 회차 직배송은 문 앞 사진이 있어야 배송 완료가 된다(API round-order-lifecycle.service).
@@ -1140,7 +1146,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
 
   return (
     <div data-pc-layout="wide">
-      <div className="hidden pc:block">
+      <div className="hidden pc:block" inert={backDisabled}>
         <SiteHeader />
       </div>
       <div className="relative mx-auto max-w-[720px] pb-10 pc:max-w-[1280px] pc:px-14 pc:pb-14">

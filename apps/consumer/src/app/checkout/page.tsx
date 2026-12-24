@@ -28,6 +28,7 @@ import {
   useCart,
 } from '@/hooks/useCart';
 import { type PaymentMethod, usePayment } from '@/hooks/usePayment';
+import { useScreenGone } from '@/hooks/useScreenGone';
 import {
   type PublicSaleRound,
   type SaleRoundsRequestStatus,
@@ -389,6 +390,7 @@ function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
   // 이탈 경고·같은 탭 복귀 판단은 렌더를 기다리지 않고 이 값으로 한다(C-01).
   const phase = useRef<PaymentPagePhase>('idle');
   const attemptGeneration = useRef(0);
+  const screenGone = useScreenGone();
 
   function transition(next: PaymentPagePhase) {
     phase.current = next;
@@ -452,7 +454,11 @@ function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
 
     let lastOrderId: string | null = null;
 
+    // 손님이 떠난 화면은 다음 주문을 만들지도, 결제창을 열지도 않는다.
+    const abandoned = () => generation !== attemptGeneration.current || screenGone.current;
+
     for (const [index, item] of cartItems.entries()) {
+      if (abandoned()) return;
       const itemKey = [
         item.storeId,
         item.productId,
@@ -489,6 +495,7 @@ function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
         return;
       }
       const { orderId, portonePaymentParams } = await res.json();
+      if (abandoned()) return;
       lastOrderId = orderId;
 
       transition('paying');

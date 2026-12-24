@@ -96,6 +96,7 @@ const requireForTest = (specifier) => {
   }
   if (specifier === '@/hooks/useCart') return cartModule.exports;
   if (specifier === '@/hooks/usePayment') return { usePayment: () => ({}) };
+  if (specifier === '@/hooks/useScreenGone') return { useScreenGone: () => ({ current: false }) };
   if (specifier === '@/hooks/useSaleRounds') return { useSaleRounds: () => ({}) };
   if (specifier === '@/lib/acquisition') return { getAcquisitionSnapshot: () => null };
   if (specifier === '@/lib/cartValidation') return { getCartValidationError: () => null };
@@ -501,6 +502,7 @@ function createSingleCheckoutHarness(search) {
       };
     }
     if (specifier === 'next-auth/react') return { useSession: () => ({ data: null }) };
+    if (specifier === '@/hooks/useScreenGone') return { useScreenGone: () => ({ current: false }) };
     if (specifier === '@/hooks/usePayment') {
       return {
         usePayment: () => ({ state: 'idle', orderId: null, error: null, requestPayment: () => {} }),

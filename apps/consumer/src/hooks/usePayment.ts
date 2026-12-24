@@ -3,6 +3,7 @@
 import type { CreateOrderRequest } from '@greenhub/shared';
 import { useEffect, useRef, useState } from 'react';
 import { type CartItem, isRoundCartItem, type RoundCartItem } from '@/hooks/useCart';
+import { useScreenGone } from '@/hooks/useScreenGone';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 import {
   checkoutAttemptFingerprint,
@@ -318,10 +319,14 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
       }),
     [],
   );
+  const screenGone = useScreenGone();
 
   async function requestPayment() {
     if (currentState.current !== 'idle' && currentState.current !== 'error') return;
     const generation = attemptGeneration.current;
+    // 손님이 떠난 화면은 결제창을 열지 않는다. 결제가 돼도 장바구니 정리·완료 화면 이동을 할 화면이 없다. 이미 만든
+    // 주문은 결제 대기와 예약으로 남고, 결제 시도 기록도 지우지 않아 돌아와 다시 결제하면 같은 ID로 이어 쓴다(C-02).
+    const abandoned = () => generation !== attemptGeneration.current || screenGone.current;
     transition('creating');
     setCheckoutHoldLimited(false);
     setError(null);
@@ -377,6 +382,7 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
       if (!res.ok) {
         failedBody = await res.json().catch(() => ({}));
         if (isRoundOrder && isCheckoutAttemptEndedRejection(res.status, failedBody)) {
+          if (abandoned()) return;
           // 이전 시도의 주문이 끝났다(취소·만료·결제 완료). 새 ID로 한 번만 다시 주문한다.
           paymentAttemptId.current = crypto.randomUUID();
           saveCheckoutAttempt(attemptStorage, {
@@ -410,6 +416,8 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
 
       transition('paying');
       const PortOne = await import('@portone/browser-sdk/v2');
+      // 결제창을 열기 직전 확인. 여기부터 requestPayment까지는 기다리는 일이 없어야 한다.
+      if (abandoned()) return;
       // 모바일은 같은 탭에서 결제사로 이동했다가 redirectUrl로 돌아온다(PC는 그대로 Promise).
       // 페이지가 새로 로드되므로 복귀 뒤 장바구니 정리에 필요한 정보만 sessionStorage에 남긴다.
       // 결제 시도 ID는 이 기록에 넣지 않는다. 회차 주문의 ID는 checkout-attempt 저장소가 따로 맡는다(C-02).
