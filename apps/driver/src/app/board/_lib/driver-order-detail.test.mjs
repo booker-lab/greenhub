@@ -318,10 +318,10 @@ test('shared stable code와 동일한 wire 문자열을 소비한다', async () 
 });
 
 // D-16. 상세 뒤로가기: 앱 안 이전 기록이 있을 때만 back, 아니면 상태에 맞는 목록 탭으로 replace.
-test('D-16. 목록 탭: 배송 중·보류는 배송 중 탭, 그 밖은 기본 탭이다', () => {
+test('D-16. 목록 탭: 배송 중·보류는 배송 중 탭, 수거 대기는 수거 대기 탭, 모르면 목록이 정한다', () => {
   assert.equal(driverDetailListHref('DELIVERING'), '/board?tab=delivering');
   assert.equal(driverDetailListHref('DELIVERY_HELD'), '/board?tab=delivering');
-  assert.equal(driverDetailListHref('PREPARING'), '/board');
+  assert.equal(driverDetailListHref('PREPARING'), '/board?tab=preparing');
   assert.equal(driverDetailListHref(undefined), '/board');
 });
 

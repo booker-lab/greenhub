@@ -451,9 +451,10 @@ export function resolveDriverOrderNotFoundScreen(args: { recentlyCompleted: bool
     : { message: DRIVER_ORDER_NOT_FOUND_SCREEN_MESSAGE, listHref: '/board' };
 }
 
-/** 상세에서 목록으로 돌아갈 때 주문 상태에 맞는 탭. 배송 중·보류는 배송 중 탭, 그 밖은 기본(수거 대기) 탭이다. */
+/** 상세에서 목록으로 돌아갈 때 주문 상태에 맞는 탭. 배송 중·보류는 배송 중 탭, 수거 대기는 수거 대기 탭, 모르면 목록이 정한다. */
 export function driverDetailListHref(status: string | null | undefined): string {
-  return status === 'DELIVERING' || status === 'DELIVERY_HELD' ? '/board?tab=delivering' : '/board';
+  if (status === 'DELIVERING' || status === 'DELIVERY_HELD') return '/board?tab=delivering';
+  return status === 'PREPARING' ? '/board?tab=preparing' : '/board';
 }
 
 /**

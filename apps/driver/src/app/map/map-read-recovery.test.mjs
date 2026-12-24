@@ -175,7 +175,7 @@ test('Map navigation is fail-closed on error and stale states', () => {
   assert.match(mapSource, /disabled/);
   assert.match(
     mapSource,
-    /최신 경로 확인에 실패해 길안내를 열 수 없어요\. 다시 시도한 뒤 최신 경로에서/,
+    /최신 배송지를 확인하지 못해 지도를 열 수 없어요\. 다시 시도한 뒤 최신 목록에서/,
   );
 });
 

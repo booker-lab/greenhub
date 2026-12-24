@@ -40,6 +40,7 @@ import {
   runBatchPickup,
   summarizeBatchPickup,
 } from './_lib/batch-pickup';
+import { type BoardTab, landingBoardTab } from './_lib/landing-tab';
 import {
   dismissPendingPhoto,
   failStalePendingPhoto,
@@ -77,7 +78,10 @@ export default function BoardClient() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const { data: session, status: sessionStatus } = useSession();
-  const tab = searchParams.get('tab') ?? 'preparing';
+  const requestedTab = searchParams.get('tab');
+  // 주소에 탭이 없으면 처음 읽은 목록으로 한 번 정한다. 다시 읽어 주문이 바뀌어도 보던 탭을 옮기지 않는다.
+  const [landingTab, setLandingTab] = useState<BoardTab | null>(null);
+  const tab = requestedTab ?? landingTab ?? 'preparing';
 
   const [preparing, setPreparing] = useState<DriverListOrder[]>([]);
   const [delivering, setDelivering] = useState<DriverListOrder[]>([]);
@@ -87,6 +91,13 @@ export default function BoardClient() {
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [hasSuccessfulRead, setHasSuccessfulRead] = useState(false);
+  if (requestedTab !== null || !hasSuccessfulRead) {
+    if (landingTab !== null) setLandingTab(null);
+  } else if (landingTab === null) {
+    setLandingTab(landingBoardTab(delivering));
+  }
+  // 정하기 전에는 어느 탭도 고른 것으로 보이지 않는다.
+  const tabDecided = requestedTab !== null || landingTab !== null || !loading;
   const requestIdRef = useRef(0);
   const hasSuccessfulReadRef = useRef(false);
   // user identity + role + access token scope가 바뀌면 이전 scope의
@@ -483,10 +494,10 @@ export default function BoardClient() {
           <button
             type="button"
             key={key}
-            aria-pressed={tab === key}
+            aria-pressed={tabDecided && tab === key}
             className={cn(
               'flex min-h-12 flex-1 cursor-pointer appearance-none items-center justify-center rounded-[14px] border-0 p-0 text-base',
-              tab === key
+              tabDecided && tab === key
                 ? 'bg-(--driver-tab) font-bold text-(--driver-tab-ink)'
                 : 'bg-card font-normal text-(--driver-text-muted)',
             )}
@@ -605,7 +616,7 @@ export default function BoardClient() {
               </p>
               {tab === 'preparing' && (
                 <AppButton tone="soft" onClick={() => router.push('/map')}>
-                  지도에서 경로 보기
+                  배송지 지도 보기
                 </AppButton>
               )}
             </div>

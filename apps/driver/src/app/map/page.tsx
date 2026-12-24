@@ -264,7 +264,7 @@ export default function MapPage() {
             보류 {heldCount}곳은 배송 목록에서 확인해요.
           </p>
         )}
-        {/* 지도는 없고 길안내는 행의 ‘지도’ 링크로 열린다. 첫 화면에 배송지가 더 보이게 한 줄로만 안내한다. */}
+        {/* 지도는 없고 행의 ‘지도’ 링크가 카카오맵에서 주소를 찾는다. 첫 화면에 배송지가 더 보이게 짧게만 안내한다. */}
         <p
           className={cn(text, 'mt-2')}
           style={{
@@ -273,7 +273,7 @@ export default function MapPage() {
             wordBreak: 'keep-all',
           }}
         >
-          배송지마다 ‘지도’를 누르면 카카오맵에서 길안내가 열려요.
+          배송지마다 ‘지도’를 누르면 카카오맵에서 그 주소를 보여 줘요.
         </p>
       </header>
 
@@ -482,7 +482,7 @@ export default function MapPage() {
                 wordBreak: 'keep-all',
               }}
             >
-              최신 경로 확인에 실패해 길안내를 열 수 없어요. 다시 시도한 뒤 최신 경로에서 열어
+              최신 배송지를 확인하지 못해 지도를 열 수 없어요. 다시 시도한 뒤 최신 목록에서 열어
               주세요.
             </p>
           </div>
