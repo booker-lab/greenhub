@@ -314,7 +314,9 @@ describe('회차 상세의 저장 먼저 배선', () => {
   });
 
   it('확인창도 저장하지 않은 입력이 있으면 열지 않는다', () => {
-    expect(source).toMatch(/if \(blockUnsavedEdits\(\)\) return;\s*if \(blockPastSchedule\(\)\) return;\s+setAction\(availableAction\);/);
+    expect(source).toMatch(
+      /if \(blockUnsavedEdits\(\)\) return;\s*if \(blockPastSchedule\(\)\) return;\s+setAction\(availableAction\);/,
+    );
     expect(source).toMatch(/if \(blockUnsavedEdits\(\)\) return;\s+setCancelOpen\(true\);/);
   });
 });
