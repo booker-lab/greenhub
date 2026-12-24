@@ -308,6 +308,7 @@ BACKLOG `NEXT`의 "파일럿 시작 직후 실제 결제·환불 1건 시험"이
 - 정기 파기는 매일 03:00 KST에 만료 기록을 조회한다.
 - 배송 사진 90일, 마케팅 동의 3년, 환불·분쟁·고객응대 3년, 계약·결제·공급 5년을 적용한다.
 - `disputeStatus=OPEN` 또는 `legalHold=true`는 파기하지 않는다.
+- 같은 작업이 끝난 지 90일 지난 주문의 배송 요청사항(`orders.requestNote`)만 지운다. 분쟁이 있으면 끝날 때까지 남도록 관리자 보존 보류(`PUT /admin/retention/orders/:orderId/legal-hold`)를 건다. 조건과 로그 읽는 법은 `docs/specs/api/orders.md` §5 "배송 요청사항 90일 정리"다.
 - Storage 삭제는 최대 3회 시도하며 최종 실패 시 보관 문서를 유지하고 `RETENTION_DELETE_FAILED`를 연다.
 - 실패한 원본을 수동 삭제하거나 보관 문서만 먼저 삭제하지 않는다.
 - 현재 `RETENTION_DELETE_FAILED`에는 자동 운영 조치가 없고, 배송 사진 failure는 store identity가
