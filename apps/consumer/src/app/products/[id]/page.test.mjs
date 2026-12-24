@@ -125,7 +125,7 @@ test('회차에 없는 상품은 사진·이름·품종 설명을 보이되 원�
   const block = source.slice(start, end);
   assert.match(block, /<RoundProductPhotos /);
   assert.match(block, /\{product\.name\}/);
-  assert.match(block, /<RoundDetailSections sections=\{sections\} \/>/);
+  assert.match(block, /<FlowerIntro flower=\{sections\.flower\}/);
   assert.doesNotMatch(block, /product\.content/);
   assert.match(block, /href="\/"/);
   assert.doesNotMatch(block, /ProductActions/);

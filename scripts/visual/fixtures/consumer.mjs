@@ -241,6 +241,49 @@ const PRODUCTS = PRODUCT_SPECS.map((spec, i) => ({
   ...(spec.extras ?? {}),
 }));
 
+// 상세만 보는 상품(scenario 'detail-products'에서 판매 중 회차에 든다). 목록에는 없어 홈·상품 탭 촬영을 바꾸지 않는다.
+// - product-full: 사진 다섯 종류와 모든 칸을 채운 상품. 예시 사진이 세 장뿐이라 주소에 순번을 붙여 다섯 장으로 만든다.
+// - product-bare: 운영 상품처럼 사진 한 장뿐이고 고르는 기준·크기·품종 글이 없는 상품. 이름도 그때처럼 영문과 숫자다.
+const FULL_PHOTOS = [0, 1, 2, 3, 4].map((slot) => `${photoUrls(slot)[0]}&slot=${slot}`);
+const DETAIL_PRODUCTS = [
+  {
+    ...PRODUCTS[0],
+    id: 'product-full',
+    name: 'K9',
+    images: FULL_PHOTOS,
+    photoByKind: {
+      whole: FULL_PHOTOS[0],
+      closeup: FULL_PHOTOS[1],
+      scale: FULL_PHOTOS[2],
+      packed: FULL_PHOTOS[3],
+      placed: FULL_PHOTOS[4],
+    },
+    selection: { ...PRODUCTS[0].selection, stemType: '쌍대', fragrance: 'none' },
+    size: { heightCm: 60, potDiameterCm: 12, bloomCount: 14 },
+  },
+  {
+    id: 'product-bare',
+    storeId: STORE_ID,
+    name: 'V3',
+    images: photoUrls(2),
+    price: 30000,
+    category: 'orchid',
+    saleType: 'normal',
+    deliverySize: 'medium',
+    isActive: true,
+    createdAt: '2026-08-05T01:00:00.000Z',
+    updatedAt: '2026-09-28T01:00:00.000Z',
+    selection: {
+      colors: ['화이트'],
+      stemType: '가지',
+      fragrance: 'none',
+      bloomCondition: 'half',
+      bundleUnit: '1분',
+    },
+    content: { headline: 'AI 헤드라인', description: 'AI 설명', isEditedByUser: false },
+  },
+];
+
 const PUBLIC_PROFILE = {
   id: STORE_ID,
   name: STORE_NAME,
@@ -338,9 +381,12 @@ const ROUND_ORDERED = [4, 10, 2];
 // 빅립은 3,000원 내린 문구가 보이고, 만천홍은 같은 값이라 아무것도 보이지 않으며, v3는 근거가 없다.
 const PREVIOUS_ROUND_PRICES = { 'product-1': 33000, 'product-2': 25000 };
 // 이번 회차 한마디. 나머지 상품은 비워 한마디가 없는 모양을 본다(API는 빈 한마디의 키를 만들지 않는다).
-const ROUND_NOTES = { 'product-1': '꽃대가 두 줄기 이상 곧게 올라온 아이들만 골라 올게요.' };
-function roundItems(round) {
-  return PRODUCTS.map((product, i) => ({
+const ROUND_NOTES = {
+  'product-1': '꽃대가 두 줄기 이상 곧게 올라온 아이들만 골라 올게요.',
+  'product-full': '꽃대 두 줄기가 곧은 아이들로 골라 올게요.',
+};
+function roundItems(round, products = PRODUCTS) {
+  return products.map((product, i) => ({
     id: `${round.id}-item-${i + 1}`,
     roundId: round.id,
     storeId: STORE_ID,
@@ -350,7 +396,7 @@ function roundItems(round) {
     roundPrice: product.price,
     saleLimitQuantity: 10,
     reservedQuantity: 0,
-    orderedQuantity: round.status === 'OPEN' ? ROUND_ORDERED[i] : 0,
+    orderedQuantity: round.status === 'OPEN' ? (ROUND_ORDERED[i] ?? 0) : 0,
     displayOrder: i,
     status: round.status === 'OPEN' && ROUND_ORDERED[i] >= 10 ? 'SOLD_OUT' : 'ACTIVE',
     ...(ROUND_NOTES[product.id] ? { roundNote: ROUND_NOTES[product.id] } : {}),
@@ -1209,6 +1255,20 @@ export const scenarioRoutes = {
       () => ({ body: { ...PUBLIC_PROFILE, salesMode: 'legacy' } }),
     ],
   ],
+  // 상세만 보는 상품(DETAIL_PRODUCTS)을 판매 중 회차에 넣는다.
+  'detail-products': [
+    [
+      'GET',
+      /^\/stores\/[^/]+\/sale-rounds\/public$/,
+      () => ({
+        body: {
+          items: [
+            { ...ROUND_OPEN, items: roundItems(ROUND_OPEN, [...PRODUCTS, ...DETAIL_PRODUCTS]) },
+          ],
+        },
+      }),
+    ],
+  ],
   scheduled: [
     [
       'GET',
@@ -1412,7 +1472,7 @@ export const routes = [
     'GET',
     /^\/products\/([^/]+)$/,
     ({ params: [id] }) => {
-      const product = PRODUCTS.find((p) => p.id === id);
+      const product = [...PRODUCTS, ...DETAIL_PRODUCTS].find((p) => p.id === id);
       return product ? { body: product } : notFound('상품 없음');
     },
   ],
@@ -1488,6 +1548,22 @@ export const screens = [
     title: '상품 상세 · 마감된 회차',
     path: '/products/product-3?round=round-closed',
     auth: false,
+  },
+  {
+    id: 'product-full',
+    group: '둘러보기',
+    title: '상품 상세 · 사진 다섯 종류와 모든 칸을 채움',
+    path: '/products/product-full?round=round-open',
+    auth: false,
+    scenario: 'detail-products',
+  },
+  {
+    id: 'product-bare',
+    group: '둘러보기',
+    title: '상품 상세 · 사진 한 장뿐이고 글이 없음',
+    path: '/products/product-bare?round=round-open',
+    auth: false,
+    scenario: 'detail-products',
   },
   // 상품 상세의 나머지 모양: 사진 없음, 판매 예정, 방금 마감, 판매 종료, 회차 밖 상품, 조회 실패, 불러오는 중, legacy.
   {

@@ -5,9 +5,12 @@ import {
   type VarietyOccasion,
   VARIETY_OCCASION_LABELS,
 } from '@greenhub/shared';
-import { flowerLookRows, type FlowerLookRow } from '@/lib/dogam-label';
+import { type FlowerLookRow, flowerLookRows } from '@/lib/dogam-label';
+import { isFeatureOn } from '@/lib/features';
+import { type DetailPhotos, resolveDetailPhotos } from './detail-photos';
+import type { SizeDrawingInput } from './size-drawing';
 
-// 회차 상품 상세에서 보여 줄 구역을 고르는 순수 로직.
+// 회차 상품 상세에서 보여 줄 구역을 고르는 로직. 화면 부품은 여기서 나온 값만 받아 그린다.
 // 칸이 비면 그 구역만 빼고, 키우는 법은 품종 도감을 먼저 쓰되 도감에 값이 없을 때만 상품 값을 쓴다.
 
 export type CareGuideSource = 'variety' | 'product';
@@ -23,29 +26,26 @@ export interface CareGuideSection {
   rows: CareGuideRow[];
 }
 
-export interface DetailInfoRow {
-  label: string;
-  value: string;
+export interface SizeSection {
+  /** 이름 아래 한 줄. 값이 있는 칸만 있다. */
+  facts: Array<{ label: string; value: string }>;
+  /** 물병 옆 그림. 키를 모르면 null. */
+  drawing: SizeDrawingInput | null;
 }
 
-export interface ResolvedLookSection {
-  lookRows: FlowerLookRow[];
-  infoRows: DetailInfoRow[];
-  hasContent: boolean;
-}
-
-export interface ResolvedVarietySection {
+export interface FlowerSection {
   intro: string | null;
-  careGuide: CareGuideSection | null;
   occasions: string[];
-  hasContent: boolean;
+  rows: FlowerLookRow[];
 }
 
 export interface ResolvedProductDetailSections {
+  photos: DetailPhotos;
   pickCriteria: string[];
   roundNote: string | null;
-  look: ResolvedLookSection;
-  variety: ResolvedVarietySection;
+  size: SizeSection;
+  flower: FlowerSection;
+  careGuide: CareGuideSection | null;
 }
 
 interface ProductDetailSectionInput {
@@ -139,28 +139,57 @@ export function resolveVarietyOccasions(
   return labels;
 }
 
-function resolveLookSection(
-  product: Pick<Product, 'selection' | 'varietyId' | 'colors'> | null | undefined,
-  variety: Pick<Variety, 'name' | 'bloomDuration'> | null | undefined,
-): ResolvedLookSection {
-  const lookRows = flowerLookRows(product as Pick<Product, 'selection'> | null | undefined);
-  const infoRows: DetailInfoRow[] = [];
-  if (product?.varietyId) {
-    const varietyName = trimmed(variety?.name);
-    if (varietyName) infoRows.push({ label: '품종', value: varietyName });
-    const displayColors = product.selection?.colors ?? product.colors ?? [];
-    if (displayColors.length > 0) infoRows.push({ label: '색상', value: displayColors.join(' · ') });
-    const bloomDuration = trimmed(variety?.bloomDuration);
-    if (bloomDuration) infoRows.push({ label: '추천 관상 기간', value: bloomDuration });
-    const bundleUnit = trimmed(product.selection?.bundleUnit);
-    if (bundleUnit) infoRows.push({ label: '판매 단위', value: bundleUnit });
-    const stemType = trimmed(product.selection?.stemType);
-    if (stemType) infoRows.push({ label: '출하 형태', value: stemType });
-  }
+const STEM_COUNTS: Partial<Record<string, number>> = { 외대: 1, 쌍대: 2, '3대': 3 };
+
+function positive(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/** 키·꽃대·꽃 송이와 크기 그림에 쓸 값. 크기 기능(size-info)이 꺼져 있으면 모두 비운다. */
+export function resolveSize(
+  product: Pick<Product, 'size' | 'selection'> | null | undefined,
+): SizeSection {
+  if (!product || !isFeatureOn('size-info')) return { facts: [], drawing: null };
+  const heightCm = positive(product.size?.heightCm);
+  const bloomCount = positive(product.size?.bloomCount);
+  // "가지"는 꽃대 수를 알 수 없어 뺀다.
+  const stemCount = STEM_COUNTS[product.selection?.stemType ?? ''] ?? null;
+  const facts: SizeSection['facts'] = [];
+  if (heightCm) facts.push({ label: '키', value: `약 ${heightCm}cm` });
+  if (stemCount) facts.push({ label: '꽃대', value: `${stemCount}대` });
+  if (bloomCount) facts.push({ label: '꽃', value: `약 ${bloomCount}송이` });
   return {
-    lookRows,
-    infoRows,
-    hasContent: lookRows.length > 0 || infoRows.length > 0,
+    facts,
+    drawing: heightCm
+      ? {
+          heightCm,
+          potDiameterCm: positive(product.size?.potDiameterCm),
+          stemCount,
+          bloomCount,
+        }
+      : null,
+  };
+}
+
+const FLOWER_ROW_LABELS: Partial<Record<string, string>> = {
+  '개화 상태': '꽃 핀 정도',
+  '관리 난이도': '돌보기',
+};
+
+function resolveFlower(
+  product: Product | null | undefined,
+  variety: Variety | null | undefined,
+): FlowerSection {
+  const rows = flowerLookRows(product).map(({ label, value }) => ({
+    label: FLOWER_ROW_LABELS[label] ?? label,
+    value,
+  }));
+  const bloomDuration = trimmed(variety?.bloomDuration);
+  if (bloomDuration) rows.push({ label: '관상 기간', value: bloomDuration });
+  return {
+    intro: trimmed(variety?.intro),
+    occasions: resolveVarietyOccasions(variety),
+    rows,
   };
 }
 
@@ -169,19 +198,12 @@ export function resolveProductDetailSections({
   variety,
   roundItem,
 }: ProductDetailSectionInput): ResolvedProductDetailSections {
-  const intro = trimmed(variety?.intro);
-  const careGuide = resolveCareGuide(variety, product);
-  const occasions = resolveVarietyOccasions(variety);
-  const look = resolveLookSection(product, variety);
   return {
+    photos: resolveDetailPhotos(product),
     pickCriteria: resolvePickCriteria(product),
     roundNote: resolveRoundNote(roundItem),
-    look,
-    variety: {
-      intro,
-      careGuide,
-      occasions,
-      hasContent: intro !== null || careGuide !== null || occasions.length > 0,
-    },
+    size: resolveSize(product),
+    flower: resolveFlower(product, variety),
+    careGuide: resolveCareGuide(variety, product),
   };
 }

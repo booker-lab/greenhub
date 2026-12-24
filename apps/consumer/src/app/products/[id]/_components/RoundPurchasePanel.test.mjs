@@ -101,7 +101,7 @@ test('상품 상세은 Task 4.8이 검증한 회차 상품 구조를 패널에 �
   assert.match(detailSource, /<RoundScheduleSteps round=\{round\} state=\{state\} \/>/);
   assert.match(
     detailSource,
-    /<RoundArrivalSection deliveryEndAt=\{round\.schedule\.deliveryEndAt\} \/>/,
+    /<RoundPurchaseNotices deliveryEndAt=\{round\.schedule\.deliveryEndAt\} \/>/,
   );
 });
 

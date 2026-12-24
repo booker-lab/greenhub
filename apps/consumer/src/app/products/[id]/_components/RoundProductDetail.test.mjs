@@ -2,37 +2,11 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import test from 'node:test';
-import ts from 'typescript';
+import { createSourceLoader } from '../../../../test-support/load-source.mjs';
 
 const requireFromApp = createRequire(new URL('../../../../../package.json', import.meta.url));
 const React = requireFromApp('react');
 const { renderToStaticMarkup } = requireFromApp('react-dom/server');
-const jsxRuntime = requireFromApp('react/jsx-runtime');
-
-const transpile = (source, fileName) =>
-  ts.transpileModule(source, {
-    compilerOptions: {
-      module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2022,
-      jsx: ts.JsxEmit.ReactJSX,
-    },
-    fileName,
-  }).outputText;
-
-const sharedStub = {
-  LIGHT_LABELS: { bright: '밝은 곳', medium: '반그늘', low: '그늘에서도' },
-  PLACEMENT_LABELS: { living: '거실', office: '사무실', bedroom: '침실', store: '매장·개업' },
-  VARIETY_OCCASION_LABELS: {
-    celebration: '개업·승진 축하',
-    parents: '부모님 선물',
-    interior: '거실·현관 장식',
-    condolence: '조문·근조',
-    holiday: '명절 선물',
-    companion: '반려식물',
-    housewarming: '집들이',
-    anniversary: '생일·기념일',
-  },
-};
 
 const read = (relative) => readFile(new URL(relative, import.meta.url), 'utf8');
 
@@ -41,55 +15,48 @@ const marker = (name) => (props) =>
 const icons = new Proxy({}, { get: (_, name) => marker(String(name)) });
 
 // 순서와 표시 여부를 정하는 파일은 실제 코드로, 조회·담기를 하는 부품은 표시만 남기는 대역으로 그린다.
-const sources = {
-  '@/components/HandwrittenNote': await read('../../../../components/HandwrittenNote.tsx'),
-  '@/lib/dogam-label': await read('../../../../lib/dogam-label.ts'),
-  '@/lib/round-items': await read('../../../../lib/round-items.ts'),
-  '@/lib/round-schedule-label': await read('../../../../lib/round-schedule-label.ts'),
-  '@/lib/round-close-step': await read('../../../../lib/round-close-step.ts'),
-  '../_lib/product-detail-sections': await read('../_lib/product-detail-sections.ts'),
-  './RoundPurchasePanel': await read('./RoundPurchasePanel.tsx'),
-  './RoundDetailSections': await read('./RoundDetailSections.tsx'),
-  './RoundDetailFrame': await read('./RoundDetailFrame.tsx'),
-  './RoundProductDetail': await read('./RoundProductDetail.tsx'),
+const features = new Set();
+const STORE = {
+  id: 's-1',
+  name: '디어 오키드',
+  intro: '매주 경매에서 고르는 꽃집',
+  story: '온실에서 하루 쉬게 해요.',
 };
-const stubs = {
-  react: React,
-  'react/jsx-runtime': jsxRuntime,
-  '@greenhub/shared': sharedStub,
+const load = createSourceLoader({
   'lucide-react': icons,
   'next/navigation': { useRouter: () => ({ push() {}, back() {} }) },
-  '@/components/SiteHeader': { default: marker('SiteHeader') },
-  '@/components/benchmark/DetailExtras': { default: marker('DetailExtras') },
-  '@/components/benchmark/PanelExtras': { default: marker('PanelExtras') },
+  'next/link': {
+    __esModule: true,
+    default: ({ children, ...props }) => React.createElement('a', props, children),
+  },
+  '@/components/ResilientImage': {
+    __esModule: true,
+    default: ({ src, alt }) => React.createElement('img', { src, alt }),
+  },
+  '@/components/SiteHeader': { __esModule: true, default: marker('SiteHeader') },
+  '@/components/benchmark/DetailExtras': {
+    __esModule: true,
+    default: marker('DetailExtras'),
+    ProductNoticeSection: marker('ProductNoticeSection'),
+  },
+  '@/components/benchmark/PanelExtras': { __esModule: true, default: marker('PanelExtras') },
+  '@/hooks/useBenchmark': { useStoreProfile: () => STORE },
   '@/hooks/useCart': { useCart: () => ({ itemCount: 0 }) },
   '@/hooks/useVisibleCartCount': { cartBadgeLabel: String },
-  '@/hooks/useProducts': { useStore: () => ({ store: { name: '디어 오키드' } }) },
+  '@/lib/features': { isFeatureOn: (key) => features.has(key) },
   '@/lib/nav-back': { readBackNavigationContext() {}, resolveBackAction() {} },
-  './ProductActions': { default: marker('ProductActions') },
-  './RoundProductPhotos': { default: marker('RoundProductPhotos') },
-  './RoundSellerInfo': { default: marker('RoundSellerInfo') },
-};
+  './ProductActions': { __esModule: true, default: marker('ProductActions') },
+});
 
-const cache = new Map();
-function load(specifier) {
-  if (Object.hasOwn(stubs, specifier)) return stubs[specifier];
-  if (cache.has(specifier)) return cache.get(specifier);
-  const source = sources[specifier];
-  if (!source) throw new Error(`예상하지 못한 모듈 요청: ${specifier}`);
-  const module = { exports: {} };
-  new Function('require', 'module', 'exports', transpile(source, `${specifier}.tsx`))(
-    load,
-    module,
-    module.exports,
-  );
-  cache.set(specifier, module.exports);
-  return module.exports;
-}
+const RoundProductDetail = load('@/app/products/[id]/_components/RoundProductDetail').default;
 
-const RoundProductDetail = load('./RoundProductDetail').default;
-
-function renderDetail({ product, variety, roundItem = {}, state = 'current', isPurchasable = true }) {
+function renderDetail({
+  product,
+  variety,
+  roundItem = {},
+  state = 'current',
+  isPurchasable = true,
+}) {
   return renderToStaticMarkup(
     React.createElement(RoundProductDetail, {
       product: { id: 'p-1', storeId: 's-1', name: '만천홍', images: [], ...product },
@@ -123,6 +90,15 @@ function renderDetail({ product, variety, roundItem = {}, state = 'current', isP
 
 const fullProduct = {
   id: 'p-1',
+  images: ['1.jpg', '2.jpg', '3.jpg', '4.jpg', '5.jpg'],
+  photoByKind: {
+    whole: '1.jpg',
+    closeup: '2.jpg',
+    scale: '3.jpg',
+    packed: '4.jpg',
+    placed: '5.jpg',
+  },
+  size: { heightCm: 60, potDiameterCm: 12, bloomCount: 14 },
   varietyId: 'v-1',
   pickCriteria: ['꽃대 2대, 곧게 선 것', '진분홍 계열'],
   selection: {
@@ -156,87 +132,134 @@ const fullVariety = {
   occasions: ['parents', 'interior'],
 };
 
-test('새 구성은 정해진 순서로 구역을 그리고 필수 고지와 품종 표시를 보여 준다', () => {
+/** html 안에서 글자들이 이 순서로 나오는지 본다. */
+function assertOrder(html, texts) {
+  let from = 0;
+  for (const text of texts) {
+    const at = html.indexOf(text, from);
+    assert.ok(at >= 0, `"${text}"이(가) 없거나 순서가 달라요`);
+    from = at + text.length;
+  }
+}
+
+test('모든 칸을 채우면 정해진 순서로 구역과 그 구역의 사진을 그린다', () => {
+  features.add('size-info').add('seller-store');
   const html = renderDetail({
     product: fullProduct,
     variety: fullVariety,
     roundItem: { roundNote: '이번 회차는 넉넉히 준비했어요.' },
   });
+  features.clear();
 
-  const headings = [
-    'data-stub="RoundProductPhotos"',
+  assertOrder(html, [
+    '예시 사진',
+    ...['전체', '가까이', '크기', '포장', '집에서'].map((name) => `aria-label="${name} 사진 보기"`),
+    '<h1',
     '12,000원',
-    '디어 오키드 · 만천홍 한마디',
+    '약 60cm',
+    '2대',
+    '약 14송이',
+    '이번 회차는 넉넉히 준비했어요.',
+    '디어 오키드 · 이번 회차 한마디',
+    // 문서 순서는 요약 다음이 구매지만, 휴대폰 화면에서는 고르는 기준이 구매보다 위에 온다(아래 order-*).
+    '주문 마감',
     'data-stub="ProductActions"',
     '이렇게 골라 보내드려요',
-    '이 꽃의 모습',
-    '품종 소개',
-    '이럴 때 좋아요',
-    '키우는 법',
-    '언제 받나요',
-  ];
-  const positions = headings.map((heading) => html.indexOf(heading));
-  assert.ok(positions.every((position) => position >= 0), `빠진 구역: ${JSON.stringify(positions)}`);
-  assert.deepEqual(
-    [...positions].sort((a, b) => a - b),
-    positions,
-    '새 구성 구역 순서가 계획과 달라요',
-  );
-
-  // 문서 순서는 요약 다음이 구매지만, 휴대폰 화면에서는 고르는 기준이 구매보다 위에 온다.
+    'src="2.jpg"',
+    '꽃대 2대, 곧게 선 것',
+    '진분홍 계열',
+    '사진은 예시예요. ',
+    '받아 보시는 크기',
+    'src="3.jpg"',
+    'role="img"',
+    '500ml 물병 옆에 두면 이만해요.',
+    '이렇게 도착해요',
+    'src="4.jpg"',
+    '1월 12일(월) 오전 7시, 경매',
+    '같은 날, 포장',
+    '1월 13일(화) 오전 9시까지, 문 앞',
+    '도착하면 문 앞 사진을 볼 수 있어요',
+    '만천홍은 이런 꽃이에요',
+    'src="5.jpg"',
+    '진분홍 꽃잎이 풍성한 품종이에요.',
+    '부모님 선물',
+    '꽃 핀 정도',
+    '60~90일',
+    'data-stub="DetailExtras"',
+    '오래 보는 법',
+    '도감 물 주기 글',
+    '누가 고르나요',
+    '8년차 난 농부가 꽃 상태를 직접 보고 골라요.',
+    '매주 경매에서 고르는 꽃집',
+    '경기도 이천시 백사면',
+    '주문 전에 확인해 주세요',
+    '경기 이천 직접배송',
+    '기상 상황에 따른 배송 연기',
+    '청약철회 제한 안내',
+    'data-stub="ProductNoticeSection"',
+  ]);
   assert.match(html, /order-4[^>]*>.*data-stub="ProductActions"/s);
   assert.match(html, /order-3[^>]*><section aria-labelledby="pick-criteria-title"/);
+  // 그림은 글로도 읽힌다.
+  assert.match(
+    html,
+    /aria-label="키 약 60cm, 화분 지름 약 12cm인 화분을 높이 약 21cm인 500ml 물병 옆에/,
+  );
 
-  assert.match(html, /꽃대 2대, 곧게 선 것/);
-  assert.match(html, /진분홍 계열/);
-  assert.match(html, /이번 회차는 넉넉히 준비했어요\./);
-  assert.match(html, /개화 상태/);
-  assert.match(html, /만천홍/);
-  assert.match(html, /도감 물 주기 글/);
   assert.doesNotMatch(html, /상품 물 주기 글/);
-  assert.match(html, /부모님 선물/);
-  assert.match(html, /거실·현관 장식/);
-  // 필수 고지 3종은 새 구성에서도 그대로 보인다.
-  assert.match(html, /경기 이천 직접배송/);
-  assert.match(html, /기상 상황에 따른 배송 연기/);
-  assert.match(html, /청약철회 제한 안내/);
-  // AI 문구(content)는 새 구성에서 보여 주지 않는다(Q2).
-  assert.doesNotMatch(html, /AI 헤드라인/);
-  assert.doesNotMatch(html, /AI 설명/);
+  // 겹치는 줄과 확인되지 않은 말, AI 문구는 보이지 않는다(Q2·Q95).
+  assert.doesNotMatch(html, /출하 형태|판매 단위|색상|월요일 경매 당일 매입|눌리지 않게/);
+  assert.doesNotMatch(html, /AI 헤드라인|AI 설명/);
 });
 
-test('칸이 비면 그 구역만 빼고 언제 받나요와 필수 고지는 남긴다', () => {
+test('사진 한 장뿐이고 글이 없으면 그 구역만 빼고, 도착 과정과 고지는 남긴다', () => {
+  features.add('size-info').add('seller-store');
   const html = renderDetail({
-    product: {},
+    product: { images: ['1.jpg'] },
     variety: { name: '', bloomDuration: '', intro: ' ', careGuide: {}, occasions: [] },
     roundItem: { roundNote: '   ' },
   });
-
+  features.clear();
   for (const hidden of [
+    '사진 보기',
     '이렇게 골라 보내드려요',
     '한마디',
-    '이 꽃의 모습',
-    '품종 소개',
-    '키우는 법',
-    '이럴 때 좋아요',
+    '받아 보시는 크기',
+    '이런 꽃이에요',
+    '오래 보는 법',
+    '꽃대',
   ]) {
-    assert.equal(html.includes(hidden), false, `${hidden} 구역이 비었는데 남았어요`);
+    assert.equal(html.includes(hidden), false, `${hidden}: 비었는데 남았어요`);
   }
-  assert.match(html, /언제 받나요/);
-  assert.match(html, /경기 이천 직접배송/);
-  assert.match(html, /기상 상황에 따른 배송 연기/);
-  assert.match(html, /청약철회 제한 안내/);
+  assertOrder(html, [
+    'src="1.jpg"',
+    '12,000원',
+    '이렇게 도착해요',
+    '누가 고르나요',
+    '주문 전에 확인해 주세요',
+    '경기 이천 직접배송',
+    '기상 상황에 따른 배송 연기',
+    '청약철회 제한 안내',
+  ]);
+  // 사진은 큰 사진 한 장뿐이다.
+  assert.equal(html.match(/<img/g).length, 1);
 
-  // 도감 글만 있고 관리법·이럴 때 좋아요가 없으면 소개만 남는다.
+  // 도감 글만 있으면 꽃 소개만 더 나온다.
   const introOnly = renderDetail({
     product: {},
     variety: { intro: '소개 글만 있어요.', careGuide: {}, occasions: [] },
-    roundItem: {},
   });
-  assert.match(introOnly, /품종 소개/);
-  assert.match(introOnly, /소개 글만 있어요\./);
-  assert.doesNotMatch(introOnly, /키우는 법/);
-  assert.doesNotMatch(introOnly, /이럴 때 좋아요/);
+  assertOrder(introOnly, ['만천홍은 이런 꽃이에요', '소개 글만 있어요.']);
+  assert.doesNotMatch(introOnly, /오래 보는 법|이럴 때 좋아요/);
+  // 사진이 없으면 "사진 준비 중"이고 예시 사진 표시를 달지 않는다.
+  assert.match(introOnly, /사진 준비 중/);
+  assert.doesNotMatch(introOnly, /예시 사진/);
+});
+
+test('기능이 꺼져 있으면 크기 값과 가게 소개를 보이지 않고, 크기 사진과 연락처는 남긴다', () => {
+  const html = renderDetail({ product: fullProduct, variety: fullVariety });
+  assert.doesNotMatch(html, /약 60cm|약 14송이|500ml|매주 경매에서 고르는 꽃집|판매자 화면 보기/);
+  assertOrder(html, ['받아 보시는 크기', 'src="3.jpg"', '누가 고르나요', '010-']);
 });
 
 test('도감 관리법이 비면 상품의 기존 관리법을 보여 준다', () => {
@@ -257,7 +280,7 @@ test('도감 관리법이 비면 상품의 기존 관리법을 보여 준다', (
     roundItem: {},
   });
 
-  assert.match(html, /키우는 법/);
+  assert.match(html, /오래 보는 법/);
   assert.match(html, /상품 물 주기 글/);
   assert.match(html, /상품 빛 글/);
   assert.match(html, /상품 온도 글/);
@@ -266,10 +289,20 @@ test('도감 관리법이 비면 상품의 기존 관리법을 보여 준다', (
 });
 
 test('품절·마감이면 도착일 앞에 이유를 붙이고 구매할 수 없는 상태로 표시한다', () => {
-  const soldOut = renderDetail({ product: {}, variety: null, state: 'sold_out', isPurchasable: false });
+  const soldOut = renderDetail({
+    product: {},
+    variety: null,
+    state: 'sold_out',
+    isPurchasable: false,
+  });
   assert.match(soldOut, /<strong[^>]*>품절<\/strong>/);
   assert.match(soldOut, /data-round-state="sold_out" data-round-purchasable="false"/);
-  const closed = renderDetail({ product: {}, variety: null, state: 'closed', isPurchasable: false });
+  const closed = renderDetail({
+    product: {},
+    variety: null,
+    state: 'closed',
+    isPurchasable: false,
+  });
   assert.match(closed, /<strong[^>]*>판매 마감<\/strong>/);
   const open = renderDetail({ product: {}, variety: null });
   assert.doesNotMatch(open, /<strong/);
@@ -283,14 +316,19 @@ test('지운 스위치 값(product-detail-restructure)이 환경 변수에 남�
 
 test('회차 상품은 스위치 없이 늘 새 화면이고 AI 문구(content)를 읽지 않는다', async () => {
   const clientSource = await read('../ProductDetailClient.tsx');
-  const photosSource = await read('./RoundProductPhotos.tsx');
   assert.match(clientSource, /<RoundProductDetail\s+product=\{product\}/);
   assert.doesNotMatch(clientSource, /isFeatureOn/);
-  for (const source of [clientSource, ...Object.values(sources)]) {
+  const names = [
+    'RoundProductDetail',
+    'RoundDetailSections',
+    'RoundPurchasePanel',
+    'RoundSellerInfo',
+  ];
+  const sources = await Promise.all([
+    ...names.map((name) => read(`./${name}.tsx`)),
+    read('../_lib/product-detail-sections.ts'),
+  ]);
+  for (const source of [clientSource, ...sources]) {
     assert.doesNotMatch(source, /\.content\b/);
   }
-  assert.match(photosSource, /예시 사진/);
-  // 사진이 없으면 다른 사진 대신 난초 선 그림을 둔다.
-  assert.match(photosSource, /images\.length === 0/);
-  assert.match(photosSource, /<PhotoPending/);
 });

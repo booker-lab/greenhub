@@ -24,7 +24,7 @@ function TopControls() {
   };
 
   return (
-    <div className="pointer-events-none absolute inset-x-4 top-4 z-10 flex justify-between pc:static pc:mb-2 [&>*]:pointer-events-auto">
+    <div className="pointer-events-none absolute inset-x-4 top-4 z-10 flex justify-between pc:static [&>*]:pointer-events-auto">
       <button
         type="button"
         onClick={goBack}
@@ -87,7 +87,7 @@ export default function RoundDetailFrame({
 
 /**
  * 사진·요약·구매·설명을 놓는 배치. 휴대폰은 한 줄로 쌓고, PC는 왼쪽에 사진과 설명, 오른쪽에 요약과 구매가 따라온다.
- * PC 폭은 1536×730 첫 화면에 사진 전체와 구매 버튼이 함께 들어오게 정했다(왼쪽 580px, 오른쪽 480px).
+ * PC 폭은 1536×730 첫 화면에 큰 사진 전체와 구매 버튼이 함께 들어오게 정했다(왼쪽 580px, 오른쪽 480px).
  * 구매 구역(purchase)은 PC에서 요약과 한 덩어리라 문서 순서는 요약 바로 뒤이고, 휴대폰에서만 고르는 기준 아래로 내린다.
  */
 export function RoundDetailLayout({
@@ -126,7 +126,7 @@ export function RoundDetailSkeleton({ label }: { label: string }) {
         <RoundDetailLayout
           photos={
             <div
-              className="aspect-[390/400] pc:aspect-square"
+              className="aspect-[390/380] pc:aspect-[580/470] pc:rounded-(--photo-radius)"
               style={{ background: 'var(--color-apricot)' }}
             />
           }

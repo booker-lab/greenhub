@@ -1,73 +1,19 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import ts from 'typescript';
+import { createSourceLoader } from '../../../../test-support/load-source.mjs';
 
-const sharedStub = {
-  LIGHT_LABELS: { bright: '밝은 곳', medium: '반그늘', low: '그늘에서도' },
-  PLACEMENT_LABELS: { living: '거실', office: '사무실', bedroom: '침실', store: '매장·개업' },
-  VARIETY_OCCASION_LABELS: {
-    celebration: '개업·승진 축하',
-    parents: '부모님 선물',
-    interior: '거실·현관 장식',
-    condolence: '조문·근조',
-    holiday: '명절 선물',
-    companion: '반려식물',
-    housewarming: '집들이',
-    anniversary: '생일·기념일',
-  },
-};
-
-const transpile = (source, fileName) =>
-  ts.transpileModule(source, {
-    compilerOptions: {
-      module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2022,
-      jsx: ts.JsxEmit.ReactJSX,
-    },
-    fileName,
-  }).outputText;
-
-const dogamSource = await readFile(
-  new URL('../../../../lib/dogam-label.ts', import.meta.url),
-  'utf8',
-);
-const sectionsSource = await readFile(new URL('./product-detail-sections.ts', import.meta.url), 'utf8');
-
-const dogamModule = { exports: {} };
-new Function(
-  'require',
-  'module',
-  'exports',
-  transpile(dogamSource, 'dogam-label.ts'),
-)((specifier) => {
-  assert.equal(specifier, '@greenhub/shared');
-  return sharedStub;
-}, dogamModule, dogamModule.exports);
-
-const sectionsModule = { exports: {} };
-new Function(
-  'require',
-  'module',
-  'exports',
-  transpile(sectionsSource, 'product-detail-sections.ts'),
-)(
-  (specifier) => {
-    if (specifier === '@greenhub/shared') return sharedStub;
-    if (specifier === '@/lib/dogam-label') return dogamModule.exports;
-    throw new Error(`예상하지 못한 모듈 요청: ${specifier}`);
-  },
-  sectionsModule,
-  sectionsModule.exports,
-);
+// 기능 스위치만 대역으로 바꾸고 나머지는 실제 코드로 읽는다.
+const features = new Set();
+const load = createSourceLoader({ '@/lib/features': { isFeatureOn: (key) => features.has(key) } });
 
 const {
   resolveCareGuide,
   resolvePickCriteria,
   resolveProductDetailSections,
   resolveRoundNote,
+  resolveSize,
   resolveVarietyOccasions,
-} = sectionsModule.exports;
+} = load('@/app/products/[id]/_lib/product-detail-sections');
 
 const fullProduct = {
   id: 'p-1',
@@ -138,12 +84,12 @@ test('키우는 법은 품종 도감을 먼저 쓰고 도감 값이 있으면 �
     ],
   );
   // 도감에 한 칸만 있어도 상품의 나머지 칸·분갈이를 섞지 않는다.
-  const partial = resolveCareGuide(
-    { careGuide: { watering: '도감 물 주기 글' } },
-    fullProduct,
-  );
+  const partial = resolveCareGuide({ careGuide: { watering: '도감 물 주기 글' } }, fullProduct);
   assert.equal(partial.source, 'variety');
-  assert.deepEqual(partial.rows.map((row) => row.label), ['물 주기']);
+  assert.deepEqual(
+    partial.rows.map((row) => row.label),
+    ['물 주기'],
+  );
 });
 
 test('도감 키우는 법이 비었을 때만 상품의 기존 관리법으로 넘어간다', () => {
@@ -174,21 +120,16 @@ test('빈 칸은 그 구역만 빼고 AI 문구(content)는 구역 데이터에 
 
   assert.deepEqual(sections.pickCriteria, ['꽃대 2대, 곧게 선 것', '진분홍 계열']);
   assert.equal(sections.roundNote, '이번 회차는 넉넉해요');
-  assert.deepEqual(sections.look.lookRows, [
-    { label: '개화 상태', value: '반개화' },
+  assert.equal(sections.flower.intro, '진분홍 꽃잎이 풍성한 품종이에요.');
+  assert.deepEqual(sections.flower.occasions, ['부모님 선물', '거실·현관 장식']);
+  // 품종·색상·판매 단위·출하 형태 줄은 뺀다(Q95).
+  assert.deepEqual(sections.flower.rows, [
+    { label: '꽃 핀 정도', value: '반개화' },
     { label: '향기', value: '은은함' },
-    { label: '관리 난이도', value: '쉬움' },
+    { label: '돌보기', value: '쉬움' },
+    { label: '관상 기간', value: '60~90일' },
   ]);
-  assert.deepEqual(sections.look.infoRows, [
-    { label: '품종', value: '만천홍' },
-    { label: '색상', value: '핑크 · 로즈' },
-    { label: '추천 관상 기간', value: '60~90일' },
-    { label: '판매 단위', value: '1대' },
-    { label: '출하 형태', value: '쌍대' },
-  ]);
-  assert.equal(sections.variety.intro, '진분홍 꽃잎이 풍성한 품종이에요.');
-  assert.equal(sections.variety.careGuide.source, 'variety');
-  assert.deepEqual(sections.variety.occasions, ['부모님 선물', '거실·현관 장식']);
+  assert.equal(sections.careGuide.source, 'variety');
   assert.equal(JSON.stringify(sections).includes('AI 헤드라인'), false);
   assert.equal(JSON.stringify(sections).includes('AI 설명'), false);
 });
@@ -207,11 +148,37 @@ test('값이 없는 품종·상품은 해당 구역만 비운다', () => {
   });
   assert.deepEqual(none.pickCriteria, []);
   assert.equal(none.roundNote, null);
-  assert.equal(none.look.lookRows.length, 0);
-  assert.equal(none.look.infoRows.length, 0);
-  assert.equal(none.look.hasContent, false);
-  assert.equal(none.variety.intro, null);
-  assert.equal(none.variety.careGuide, null);
-  assert.deepEqual(none.variety.occasions, []);
-  assert.equal(none.variety.hasContent, false);
+  assert.deepEqual(none.flower, { intro: null, occasions: [], rows: [] });
+  assert.equal(none.careGuide, null);
+  assert.deepEqual(none.photos, { slides: [], byKind: {} });
+});
+
+test('크기 한 줄은 값이 있는 칸만 두고, 꽃대는 수를 아는 것만 센다', () => {
+  features.add('size-info');
+  const size = { heightCm: 60, widthCm: 40, potDiameterCm: 12, bloomCount: 14 };
+  const full = resolveSize({ size, selection: { stemType: '쌍대' } });
+  assert.deepEqual(full.facts, [
+    { label: '키', value: '약 60cm' },
+    { label: '꽃대', value: '2대' },
+    { label: '꽃', value: '약 14송이' },
+  ]);
+  assert.deepEqual(full.drawing, {
+    heightCm: 60,
+    potDiameterCm: 12,
+    stemCount: 2,
+    bloomCount: 14,
+  });
+  const stem = (stemType) => resolveSize({ selection: { stemType } }).facts;
+  assert.deepEqual(stem('외대'), [{ label: '꽃대', value: '1대' }]);
+  assert.deepEqual(stem('3대'), [{ label: '꽃대', value: '3대' }]);
+  assert.deepEqual(stem('가지'), []);
+  // 키가 없으면 그림을 그리지 않고, 잘못된 값은 없는 값이다.
+  assert.equal(resolveSize({ size: { potDiameterCm: 12 } }).drawing, null);
+  assert.deepEqual(resolveSize({ size: { heightCm: 0, bloomCount: -1 } }).facts, []);
+  assert.equal(resolveSize({ size: { heightCm: 60 } }).drawing.potDiameterCm, null);
+  features.delete('size-info');
+  assert.deepEqual(resolveSize({ size, selection: { stemType: '쌍대' } }), {
+    facts: [],
+    drawing: null,
+  });
 });

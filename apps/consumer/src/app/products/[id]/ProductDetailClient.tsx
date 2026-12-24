@@ -26,7 +26,13 @@ import RoundDetailFrame, {
   RoundDetailNotice,
   RoundDetailSkeleton,
 } from './_components/RoundDetailFrame';
-import { PickCriteria, RoundDetailSections } from './_components/RoundDetailSections';
+import {
+  CareGuide,
+  FlowerIntro,
+  PickCriteria,
+  SizeDetail,
+  SizeFacts,
+} from './_components/RoundDetailSections';
 import RoundProductDetail from './_components/RoundProductDetail';
 import RoundProductPhotos from './_components/RoundProductPhotos';
 import { resolveProductDetailSections } from './_lib/product-detail-sections';
@@ -228,14 +234,15 @@ function RoundUnavailableProductDetail({
   message: string;
 }) {
   const sections = resolveProductDetailSections({ product, variety, roundItem: null });
+  const { slides, byKind } = sections.photos;
   return (
     <RoundDetailFrame data-sales-mode="round_direct" data-round-state="unavailable">
       <RoundDetailLayout
-        photos={<RoundProductPhotos images={product.images ?? []} name={product.name} />}
+        photos={<RoundProductPhotos photos={slides} name={product.name} />}
         summary={
           <>
             <h1
-              className="m-0 mt-6 text-[34px] leading-[1.26] pc:mt-0 pc:text-[40px]"
+              className="m-0 mt-5 text-[34px] leading-[1.26] pc:mt-0"
               style={{
                 color: 'var(--color-text)',
                 fontFamily: 'var(--font-title)',
@@ -245,6 +252,7 @@ function RoundUnavailableProductDetail({
             >
               {product.name}
             </h1>
+            <SizeFacts facts={sections.size.facts} />
             <div className="mt-4 rounded-lg bg-card p-4" role="status" aria-label={label}>
               <p
                 className="m-0"
@@ -262,10 +270,18 @@ function RoundUnavailableProductDetail({
           </>
         }
         criteria={
-          sections.pickCriteria.length > 0 && <PickCriteria criteria={sections.pickCriteria} />
+          sections.pickCriteria.length > 0 && (
+            <PickCriteria
+              criteria={sections.pickCriteria}
+              photo={byKind.closeup}
+              name={product.name}
+            />
+          )
         }
       >
-        <RoundDetailSections sections={sections} />
+        <SizeDetail drawing={sections.size.drawing} photo={byKind.scale} name={product.name} />
+        <FlowerIntro flower={sections.flower} photo={byKind.placed} name={product.name} />
+        <CareGuide guide={sections.careGuide} />
       </RoundDetailLayout>
     </RoundDetailFrame>
   );

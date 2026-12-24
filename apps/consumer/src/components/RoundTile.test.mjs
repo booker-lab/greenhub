@@ -101,6 +101,6 @@ test('사진 모서리는 토큰으로 정한 16px, 폭 64px 이하 작은 사�
   );
   // 휴대폰에서 화면 양 끝에 닿는 큰 사진은 PC에서만 모서리를 둔다.
   for (const path of ['./HomeRoundHero.tsx', '../app/products/[id]/_components/RoundProductPhotos.tsx']) {
-    assert.match(await read(path), /overflow-hidden (?:pc:aspect-\[3\/2\] )?pc:rounded-\(--photo-radius\)'/, path);
+    assert.match(await read(path), /overflow-hidden (?:pc:aspect-\[\d+\/\d+\] )?pc:rounded-\(--photo-radius\)'/, path);
   }
 });

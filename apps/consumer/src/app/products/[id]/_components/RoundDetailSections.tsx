@@ -1,10 +1,15 @@
+import type { SaleRound } from '@greenhub/shared';
 import { Check, Droplets, Flower2, Sun, Thermometer } from 'lucide-react';
 import type { ReactNode } from 'react';
-import type { ResolvedProductDetailSections } from '../_lib/product-detail-sections';
-import { RoundPurchaseNotices } from './RoundPurchasePanel';
+import ResilientImage from '@/components/ResilientImage';
+import { formatRoundTime } from '@/lib/round-schedule-label';
+import { flowerTopicTitle } from '../_lib/flower-topic';
+import type { CareGuideSection, FlowerSection, SizeSection } from '../_lib/product-detail-sections';
+import { DETAIL_PHOTO_SIZES } from './RoundProductPhotos';
+import SizeDrawing from './SizeDrawing';
 
-// 회차 상품 상세의 설명 구역(ui-redesign-plan.md §3): 고르는 기준 → 이 꽃의 모습 → 품종 소개·이럴 때 좋아요 →
-// 키우는 법 → 언제 받나요. 값이 비면 그 구역만 뺀다.
+// 회차 상품 상세의 설명 구역(product-registration-restructure-plan.md §6). 모두 값만 받아 그리고 조회하지 않는다.
+// 값이 비면 그 구역만, 사진이 없거나 불러오지 못하면 그 사진만 뺀다.
 
 const LINE = { borderTop: '1px solid var(--color-border)' } as const;
 const SECONDARY = { color: 'var(--color-text-secondary)' } as const;
@@ -27,7 +32,7 @@ export function DetailSection({
   children: ReactNode;
 }) {
   return (
-    <section aria-labelledby={id} className="pt-8">
+    <section aria-labelledby={id} className="pt-[34px]">
       <h2
         id={id}
         className="m-0 mb-3 text-[21px] leading-[1.4]"
@@ -45,15 +50,65 @@ export function DetailSection({
   );
 }
 
-export function PickCriteria({ criteria }: { criteria: string[] }) {
+// 비율과 여백을 사진 자체에 둔다. 불러오지 못하면 사진이 통째로 빠져 빈 자리가 남지 않는다.
+function SectionPhoto({ src, alt }: { src: string | undefined; alt: string }) {
+  if (!src) return null;
+  return (
+    <ResilientImage
+      key={src}
+      src={src}
+      alt={alt}
+      width={580}
+      height={387}
+      sizes={DETAIL_PHOTO_SIZES}
+      className="mb-3.5 block aspect-[3/2] h-auto w-full rounded-(--photo-radius) object-cover object-[50%_40%]"
+      style={{ background: 'var(--color-apricot)' }}
+    />
+  );
+}
+
+/** 이름·가격 아래의 크기 한 줄. 값이 있는 칸만 나눠 놓는다. */
+export function SizeFacts({ facts }: { facts: SizeSection['facts'] }) {
+  if (facts.length === 0) return null;
+  return (
+    <dl className="m-0 mt-3.5 flex rounded-lg bg-card py-3 pc:mt-3 pc:py-2">
+      {facts.map(({ label, value }, index) => (
+        <div
+          key={label}
+          className="flex min-w-0 flex-1 flex-col-reverse px-1 text-center"
+          style={index > 0 ? { borderLeft: '1px solid var(--color-border)' } : undefined}
+        >
+          <dt className="text-sm" style={SECONDARY}>
+            {label}
+          </dt>
+          <dd className="m-0 text-[17px] leading-[1.45] tabular-nums" style={BOLD}>
+            {value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export function PickCriteria({
+  criteria,
+  photo,
+  name,
+}: {
+  criteria: string[];
+  photo: string | undefined;
+  name: string;
+}) {
+  if (criteria.length === 0) return null;
   return (
     <DetailSection id="pick-criteria-title" title="이렇게 골라 보내드려요">
+      <SectionPhoto src={photo} alt={`${name} 꽃을 가까이에서 본 모습`} />
       <ul className="m-0 list-none p-0">
         {criteria.map((criterion, index) => (
           <li
             key={`${criterion}-${index}`}
-            className="flex gap-3 py-[13px] text-[17px] leading-[1.5]"
-            style={LINE}
+            className={`flex gap-3 text-[17px] leading-[1.5] ${index > 0 ? 'py-[13px]' : 'pt-1 pb-[13px]'}`}
+            style={index > 0 ? LINE : undefined}
           >
             <Check
               size={24}
@@ -66,102 +121,186 @@ export function PickCriteria({ criteria }: { criteria: string[] }) {
           </li>
         ))}
       </ul>
+      <p className="m-0 pt-3 text-sm" style={{ ...LINE, ...SECONDARY }}>
+        {photo && '사진은 예시예요. '}주문을 마감한 뒤 새벽 경매에서 이 기준에 맞는 화분을 골라요.
+      </p>
     </DetailSection>
   );
 }
 
-// 휴대폰은 이름과 값을 양 끝에 놓고, PC는 두 단으로 나눠 이름 바로 옆에 값을 놓는다.
-function ValueRows({ rows }: { rows: Array<{ label: string; value: string }> }) {
+export function SizeDetail({
+  drawing,
+  photo,
+  name,
+}: {
+  drawing: SizeSection['drawing'];
+  photo: string | undefined;
+  name: string;
+}) {
+  if (!drawing && !photo) return null;
   return (
-    <dl className="m-0 pc:grid pc:grid-cols-2 pc:gap-x-10">
-      {rows.map(({ label, value }) => (
-        <div key={label} className="flex justify-between gap-4 py-[11px] pc:justify-start" style={LINE}>
-          <dt className="shrink-0 pc:w-[104px]" style={SECONDARY}>
-            {label}
-          </dt>
-          <dd className="m-0 text-right pc:text-left" style={BOLD}>
-            {value}
-          </dd>
+    <DetailSection id="size-title" title="받아 보시는 크기">
+      <SectionPhoto src={photo} alt={`${name} 크기를 다른 물건과 비교한 모습`} />
+      {drawing ? (
+        <div className="rounded-(--photo-radius) bg-card px-4 pt-[18px] pb-3.5">
+          <SizeDrawing {...drawing} />
+          <p className="m-0 mt-2 text-sm" style={SECONDARY}>
+            500ml 물병 옆에 두면 이만해요. 살아 있는 꽃이라 조금씩 달라요.
+          </p>
         </div>
-      ))}
-    </dl>
+      ) : (
+        <p className="m-0 text-sm" style={SECONDARY}>
+          살아 있는 꽃이라 크기는 조금씩 달라요.
+        </p>
+      )}
+    </DetailSection>
   );
 }
 
-export function RoundDetailSections({ sections }: { sections: ResolvedProductDetailSections }) {
-  const { look, variety } = sections;
+export function ArrivalSteps({
+  schedule,
+  photo,
+  name,
+}: {
+  schedule: SaleRound['schedule'];
+  photo: string | undefined;
+  name: string;
+}) {
+  const auctionAt = formatRoundTime(schedule.auctionAt);
+  const steps = [
+    {
+      title: auctionAt ? `${auctionAt}, 경매` : '새벽 경매',
+      text: '주문받은 수만큼 직접 골라요',
+    },
+    { title: '같은 날, 포장', text: '같은 날 포장해 배송을 준비해요' },
+    {
+      title: `${formatRoundTime(schedule.deliveryEndAt) ?? '화요일 오전 9시'}까지, 문 앞`,
+      text: '도착하면 문 앞 사진을 볼 수 있어요',
+    },
+  ];
   return (
-    <>
-      {look.hasContent && (
-        <DetailSection id="look-title" title="이 꽃의 모습">
-          <ValueRows rows={[...look.lookRows, ...look.infoRows]} />
-        </DetailSection>
-      )}
+    <DetailSection id="arrival-title" title="이렇게 도착해요">
+      <SectionPhoto src={photo} alt={`${name} 포장한 모습`} />
+      <ol className="m-0 list-none p-0">
+        {steps.map(({ title, text }, index) => (
+          <li
+            key={title}
+            className="relative grid grid-cols-[30px_minmax(0,1fr)] gap-x-3 pb-[18px] last:pb-0"
+          >
+            {index < steps.length - 1 && (
+              <span
+                aria-hidden
+                className="absolute top-[30px] bottom-0 left-[14px] w-0.5"
+                style={{ background: 'var(--color-border)' }}
+              />
+            )}
+            <span
+              aria-hidden
+              className="flex size-[30px] items-center justify-center rounded-full bg-primary text-sm text-primary-foreground"
+              style={BOLD}
+            >
+              {index + 1}
+            </span>
+            <div>
+              <p className="m-0" style={BOLD}>
+                {title}
+              </p>
+              <p className="m-0 text-sm" style={SECONDARY}>
+                {text}
+              </p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </DetailSection>
+  );
+}
 
-      {variety.intro && (
-        <DetailSection id="variety-intro-title" title="품종 소개">
-          <p className="m-0 leading-[1.7] whitespace-pre-line">{variety.intro}</p>
-        </DetailSection>
-      )}
-
-      {variety.occasions.length > 0 && (
-        <DetailSection id="variety-occasions-title" title="이럴 때 좋아요">
-          <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
-            {variety.occasions.map((occasion) => (
+export function FlowerIntro({
+  flower,
+  photo,
+  name,
+}: {
+  flower: FlowerSection;
+  photo: string | undefined;
+  name: string;
+}) {
+  const { intro, occasions, rows } = flower;
+  if (!intro && occasions.length === 0 && rows.length === 0) return null;
+  return (
+    <DetailSection id="flower-title" title={flowerTopicTitle(name)}>
+      <SectionPhoto src={photo} alt={`${name} 집에 둔 모습`} />
+      <div className="flex flex-col gap-4">
+        {intro && <p className="m-0 leading-[1.7] whitespace-pre-line">{intro}</p>}
+        {occasions.length > 0 && (
+          <ul aria-label="이럴 때 좋아요" className="m-0 flex list-none flex-wrap gap-2 p-0">
+            {occasions.map((occasion) => (
               <li
                 key={occasion}
-                className="rounded-sm px-3 py-1.5 text-sm"
+                className="rounded-sm px-3 py-[5px] text-sm"
                 style={{ background: 'var(--color-apricot)', ...BOLD }}
               >
                 {occasion}
               </li>
             ))}
           </ul>
-        </DetailSection>
-      )}
-
-      {variety.careGuide && (
-        <DetailSection id="care-guide-title" title="키우는 법">
-          {/* 칸 수가 셋이든 넷이든 하나만 둘째 줄에 남지 않게 한 줄에 하나씩 놓는다. */}
-          <dl className="m-0 rounded-lg bg-card px-4">
-            {variety.careGuide.rows.map((row, index) => {
-              const Icon = CARE_ICONS[row.key];
-              return (
-                <div
-                  key={row.key}
-                  className="grid grid-cols-[24px_minmax(0,1fr)] gap-x-3 py-3.5"
-                  style={index > 0 ? LINE : undefined}
-                >
-                  <dt className="contents" style={BOLD}>
-                    {Icon ? (
-                      <Icon
-                        size={24}
-                        strokeWidth={1.9}
-                        aria-hidden
-                        style={{ color: 'var(--color-primary)' }}
-                      />
-                    ) : (
-                      <span />
-                    )}
-                    <span>{row.label}</span>
-                  </dt>
-                  <dd className="col-start-2 m-0" style={SECONDARY}>
-                    {row.text}
-                  </dd>
-                </div>
-              );
-            })}
+        )}
+        {rows.length > 0 && (
+          <dl className="m-0 rounded-lg bg-card px-4 py-1">
+            {rows.map(({ label, value }, index) => (
+              <div
+                key={label}
+                className="flex justify-between gap-3 py-3"
+                style={index > 0 ? LINE : undefined}
+              >
+                <dt className="shrink-0" style={BOLD}>
+                  {label}
+                </dt>
+                <dd className="m-0 text-right" style={SECONDARY}>
+                  {value}
+                </dd>
+              </div>
+            ))}
           </dl>
-        </DetailSection>
-      )}
-    </>
+        )}
+      </div>
+    </DetailSection>
   );
 }
 
-export function RoundArrivalSection({ deliveryEndAt }: { deliveryEndAt?: string | null }) {
+export function CareGuide({ guide }: { guide: CareGuideSection | null }) {
+  if (!guide) return null;
   return (
-    <DetailSection id="when-arrive-title" title="언제 받나요">
-      <RoundPurchaseNotices deliveryEndAt={deliveryEndAt} />
+    <DetailSection id="care-guide-title" title="오래 보는 법">
+      <dl className="m-0 rounded-lg bg-card px-4 py-1">
+        {guide.rows.map((row, index) => {
+          const Icon = CARE_ICONS[row.key];
+          return (
+            <div
+              key={row.key}
+              className="grid grid-cols-[24px_minmax(0,1fr)] gap-x-3 gap-y-0.5 py-3.5"
+              style={index > 0 ? LINE : undefined}
+            >
+              <dt className="contents" style={BOLD}>
+                {Icon ? (
+                  <Icon
+                    size={24}
+                    strokeWidth={1.9}
+                    aria-hidden
+                    style={{ color: 'var(--color-primary)' }}
+                  />
+                ) : (
+                  <span />
+                )}
+                <span>{row.label}</span>
+              </dt>
+              <dd className="col-start-2 m-0" style={SECONDARY}>
+                {row.text}
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
     </DetailSection>
   );
 }

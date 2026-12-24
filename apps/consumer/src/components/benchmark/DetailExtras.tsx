@@ -1,26 +1,24 @@
 'use client';
 
 import {
-  LIGHT_LABELS,
-  PLACEMENT_LABELS,
   PRODUCT_NOTICE_FIELDS,
   type Product,
   resolveProductNotice,
   type SaleRoundItem,
+  type StorePublicProfile,
 } from '@greenhub/shared';
 import Link from 'next/link';
 import { type ReactNode, useState } from 'react';
-import { useProductReviews, useStoreProfile } from '@/hooks/useBenchmark';
+import { useProductReviews } from '@/hooks/useBenchmark';
 import { useProducts } from '@/hooks/useProducts';
 import type { PublicSaleRound } from '@/hooks/useSaleRounds';
-import { sizeRows } from '@/lib/benchmark-format';
 import { isFeatureOn } from '@/lib/features';
 import { PUBLIC_BUSINESS_INFO } from '@/lib/publicBusinessInfo';
 import { ReviewPhotoStrip } from './ReviewPhotos';
 
-// 상품 상세의 벤치마킹 비교 기능 묶음(품질 보장·크기·판매자 소개·후기·비슷한 꽃).
+// 상품 상세의 벤치마킹 비교 기능 묶음(품질 보장·후기·비슷한 꽃). 꽃 소개 뒤에 두고,
 // 각 칸은 기능 토글이 켜져 있고 보여줄 값이 있을 때만 그린다.
-// 상품정보제공고시만은 법정 표시라 토글과 상관없이 항상 그린다.
+// 상품정보제공고시(ProductNoticeSection)는 법정 표시라 토글과 상관없이 상세가 따로 그린다.
 
 const sectionTitle = {
   color: 'var(--color-text)',
@@ -85,7 +83,7 @@ function Stars({ value }: { value: number }) {
   );
 }
 
-export function ReviewsSection({ productId }: { productId: string }) {
+function ReviewsSection({ productId }: { productId: string }) {
   const reviews = useProductReviews(productId, isFeatureOn('reviews'));
   const [expanded, setExpanded] = useState(false);
   if (!isFeatureOn('reviews') || !reviews) return null;
@@ -228,35 +226,19 @@ function Recommendations({ product, round }: { product: Product; round: PublicSa
 export default function DetailExtras({
   product,
   round,
+  store,
 }: {
   product: Product;
   round: PublicSaleRound | null;
+  store: StorePublicProfile | null;
 }) {
-  // 고시의 생산자 칸이 비어 있으면 매장명을 쓰려고 토글과 상관없이 매장 소개를 읽는다.
-  const store = useStoreProfile(
-    product.storeId,
-    isFeatureOn('seller-store') ||
-      isFeatureOn('quality-guarantee') ||
-      !product.notice?.producer?.trim(),
-  );
   const guarantee =
     isFeatureOn('quality-guarantee') && product.guaranteed && store?.guarantee?.enabled
       ? store.guarantee
       : null;
-  const size = isFeatureOn('size-info') ? sizeRows(product.size) : [];
-  const placeRows: Array<[string, string]> = [];
-  if (isFeatureOn('size-info') && product.light)
-    placeRows.push(['빛', LIGHT_LABELS[product.light]]);
-  if (isFeatureOn('size-info') && product.placements?.length) {
-    placeRows.push(['어울리는 곳', product.placements.map((p) => PLACEMENT_LABELS[p]).join(', ')]);
-  }
-  const producer =
-    isFeatureOn('seller-store') && store && (store.intro || store.story) ? store : null;
-
-  // 켜진 기능이 하나도 없어도 고시 칸은 항상 그리므로 묶음 전체를 숨기지 않는다.
 
   return (
-    <div className="flex flex-col gap-8 pt-8">
+    <div className="flex flex-col gap-[34px] pt-[34px] empty:hidden">
       {guarantee && (
         <section
           aria-labelledby="guarantee-title"
@@ -286,56 +268,11 @@ export default function DetailExtras({
         </section>
       )}
 
-      {(size.length > 0 || placeRows.length > 0) && (
-        <Section id="size-title" title="크기와 어울리는 곳">
-          <Rows rows={[...size, ...placeRows]} />
-          <p
-            className="m-0 mt-2 p-0 text-sm font-normal"
-            style={{ color: 'var(--color-text-secondary)' }}
-          >
-            경매에서 고른 같은 품종이라 실물 크기는 조금 다를 수 있어요.
-          </p>
-        </Section>
-      )}
-
-      {producer && (
-        <Section id="producer-title" title="누가 골랐나요">
-          <p className="m-0 p-0 text-sm" style={{ fontWeight: 800 }}>
-            {producer.name}
-            {producer.region ? ` · ${producer.region}` : ''}
-            {producer.sinceYear ? ` · ${producer.sinceYear}년부터` : ''}
-          </p>
-          {producer.intro && <p className="m-0 mt-1 p-0 text-sm font-normal">{producer.intro}</p>}
-          {producer.story && (
-            <p
-              className="m-0 mt-2 line-clamp-4 p-0 text-sm font-normal text-ellipsis"
-              style={{ color: 'var(--color-text-secondary)', whiteSpace: 'pre-line' }}
-            >
-              {producer.story}
-            </p>
-          )}
-          <Link
-            href={`/store/${encodeURIComponent(product.storeId)}`}
-            style={{
-              color: 'var(--color-primary-dark)',
-              display: 'inline-block',
-              fontSize: 'var(--font-size-sm)',
-              fontWeight: 700,
-              marginTop: 8,
-            }}
-          >
-            판매자 화면 보기 →
-          </Link>
-        </Section>
-      )}
-
       <ReviewsSection productId={product.id} />
 
       {isFeatureOn('recommendations') && round && (
         <Recommendations product={product} round={round} />
       )}
-
-      <ProductNoticeSection product={product} storeName={store?.name ?? null} />
     </div>
   );
 }

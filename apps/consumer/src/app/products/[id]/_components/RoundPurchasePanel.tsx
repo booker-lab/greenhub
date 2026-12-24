@@ -1,13 +1,14 @@
 import type { SaleRound, SaleRoundItem } from '@greenhub/shared';
 import HandwrittenNote from '@/components/HandwrittenNote';
 import { roundOrderCloseStep } from '@/lib/round-close-step';
-import { homeNoteSource } from '@/lib/round-items';
 import {
   formatRoundDay,
   formatRoundDeliveryPromise,
   formatRoundTime,
   formatRoundWeekdayPart,
 } from '@/lib/round-schedule-label';
+import type { SizeSection } from '../_lib/product-detail-sections';
+import { SizeFacts } from './RoundDetailSections';
 
 type RoundItemState = 'current' | 'closed' | 'sold_out';
 
@@ -16,6 +17,8 @@ interface RoundPurchasePanelProps {
   item: SaleRoundItem;
   state: RoundItemState;
   isPurchasable: boolean;
+  /** 키·꽃대·꽃 송이. 비면 줄째 뺀다. */
+  sizeFacts: SizeSection['facts'];
   /** 이번 회차 한마디. 없으면 손글씨 카드를 뺀다. */
   note: string | null;
   /** 손글씨 카드에 쓸 가게 이름. 아직 모르면 null. */
@@ -31,13 +34,14 @@ function arrivalLabel(deliveryEndAt: string, nowMillis: number): string {
   return `${day}${part ? ` ${part}` : ''} 도착`;
 }
 
-// 상품 상세의 회차 요약(ui-redesign-plan.md §3): 상품명 → 가격과 도착일 한 줄 → 손글씨 한마디.
+// 상품 상세의 회차 요약(ui-redesign-plan.md §3): 상품명 → 가격과 도착일 한 줄 → 크기 한 줄 → 손글씨 한마디.
 // 상품명은 회차에 올린 시점의 이름(productNameSnapshot)을 쓴다. 일정은 RoundScheduleSteps, 필수 고지는 RoundPurchaseNotices.
 export default function RoundPurchasePanel({
   round,
   item,
   state,
   isPurchasable,
+  sizeFacts,
   note,
   storeName,
 }: RoundPurchasePanelProps) {
@@ -57,14 +61,14 @@ export default function RoundPurchasePanel({
 
   return (
     <section
-      className="pt-6 pc:pt-0"
+      className="pt-5 pc:pt-0"
       aria-labelledby="round-purchase-title"
       data-round-state={state}
       data-round-purchasable={isPurchasable}
     >
       <h1
         id="round-purchase-title"
-        className="m-0 text-[34px] leading-[1.26] pc:text-[40px]"
+        className="m-0 text-[34px] leading-[1.26]"
         style={{
           color: 'var(--color-text)',
           fontFamily: 'var(--font-title)',
@@ -75,9 +79,9 @@ export default function RoundPurchasePanel({
       >
         {item.productNameSnapshot}
       </h1>
-      <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3">
+      <div className="mt-1 flex flex-wrap items-baseline gap-x-2">
         <p
-          className="m-0 text-[25px] leading-[1.5] tabular-nums"
+          className="m-0 text-[26px] leading-[1.5] tabular-nums"
           style={{
             color: isPurchasable || notOpenYet ? 'var(--color-text)' : 'var(--color-text-secondary)',
             fontWeight: 'var(--fw-bold)',
@@ -99,11 +103,12 @@ export default function RoundPurchasePanel({
           </span>
         </p>
       </div>
+      <SizeFacts facts={sizeFacts} />
       {note && (
         <HandwrittenNote
           note={note}
-          source={homeNoteSource(item.productNameSnapshot, storeName)}
-          className="mt-5 !rotate-[-0.8deg]"
+          source={`${storeName ? `${storeName} · ` : ''}이번 회차 한마디`}
+          className="mt-5 pc:mt-4 !rotate-[-1.2deg]"
         />
       )}
     </section>
@@ -128,12 +133,12 @@ export function RoundScheduleSteps({ round, state }: { round: SaleRound; state: 
   ].filter((step): step is { label: string; value: string } => step !== null);
 
   return (
-    <div className="mt-8 pc:mt-5">
+    <div className="mt-8 pc:mt-4">
       <ol className="m-0 list-none rounded-lg bg-card px-4 py-1" aria-label="주문부터 배송까지">
         {steps.map((step, index) => (
           <li
             key={step.label}
-            className="flex flex-wrap justify-between gap-x-3 py-2.5 pc:py-2"
+            className="flex flex-wrap justify-between gap-x-3 py-2.5 pc:py-1.5"
             style={index > 0 ? { borderTop: '1px solid var(--color-border)' } : undefined}
           >
             <span style={{ fontWeight: 'var(--fw-bold)' }}>{step.label}</span>
@@ -143,7 +148,7 @@ export function RoundScheduleSteps({ round, state }: { round: SaleRound; state: 
           </li>
         ))}
       </ol>
-      <p className="m-0 mt-2.5 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+      <p className="m-0 mt-2.5 text-sm pc:mt-1.5" style={{ color: 'var(--color-text-secondary)' }}>
         경기도 이천시 직접 배송이에요.{!closed && ' 결제는 이 회차 가격으로 해요.'}
       </p>
     </div>
