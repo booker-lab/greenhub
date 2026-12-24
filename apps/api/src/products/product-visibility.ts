@@ -11,6 +11,7 @@
  * Seller owner/internal reads use the separate owner path and are NOT
  * filtered/projected here.
  */
+import { resolvePhotoByKind } from '@greenhub/shared';
 import { textField } from '../common/text-field';
 
 export interface PublicContent {
@@ -132,6 +133,12 @@ export function pickPublicProductExtras(p: Record<string, unknown>): Record<stri
   return extras;
 }
 
+/** 사진 종류는 같은 응답의 images에 있는 주소만 싣고, 남는 것이 없으면 칸을 뺀다. */
+function publicPhotoByKind(images: unknown, photoByKind: unknown): Record<string, unknown> {
+  const resolved = resolvePhotoByKind(images, photoByKind);
+  return Object.keys(resolved).length > 0 ? { photoByKind: resolved } : {};
+}
+
 /**
  * Public list summary — allowlist only.
  * Never spreads the stored document.
@@ -152,7 +159,11 @@ export function toPublicProductSummary(
     isActive: p['isActive'],
   };
   if (opts.includeStoreId) summary['storeId'] = p['storeId'];
-  Object.assign(summary, pickPublicProductExtras(p));
+  Object.assign(
+    summary,
+    pickPublicProductExtras(p),
+    publicPhotoByKind(summary['images'], p['photoByKind']),
+  );
   if (p['saleType'] === 'group' && groupConfig) {
     summary['groupSummary'] = toPublicGroupSummary(groupConfig);
   }
@@ -188,7 +199,11 @@ export function toPublicProductDetail(
   if (p['colors'] !== undefined) detail['colors'] = p['colors'];
   const content = toPublicContent(p['content']);
   if (content) detail['content'] = content;
-  Object.assign(detail, pickPublicProductExtras(p));
+  Object.assign(
+    detail,
+    pickPublicProductExtras(p),
+    publicPhotoByKind(detail['images'], p['photoByKind']),
+  );
   if (groupConfig) {
     detail['groupConfig'] = toPublicGroupConfig(groupConfig);
   }

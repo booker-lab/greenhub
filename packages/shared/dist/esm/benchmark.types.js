@@ -50,6 +50,33 @@ export function resolveProductNotice(notice, fallback) {
         csPhone: pick(notice?.csPhone, fallback.csPhone),
     };
 }
+/**
+ * 상품 사진의 종류. `images`(첫 번째가 대표 사진)는 그대로 두고, 어떤 사진인지만 따로 알려 준다.
+ * 상세페이지 개편 D1(docs/specs/api/products.md "사진 종류").
+ */
+export const PRODUCT_PHOTO_KINDS = ['whole', 'closeup', 'scale', 'packed', 'placed'];
+export const PRODUCT_PHOTO_KIND_LABELS = {
+    whole: '전체',
+    closeup: '꽃 가까이',
+    scale: '크기 비교',
+    packed: '포장한 모습',
+    placed: '집에 둔 모습',
+};
+/**
+ * `photoByKind`에서 지금 `images`에 있는 주소만 남긴다. 옛 화면이 `images`만 고치면 `photoByKind`가 낡을 수 있어
+ * 읽는 쪽은 저장값 대신 이 결과를 쓴다. 저장 문서를 그대로 넣어도 되고, 남는 것이 없으면 빈 객체다.
+ */
+export function resolvePhotoByKind(images, photoByKind) {
+    const resolved = {};
+    if (!Array.isArray(images) || typeof photoByKind !== 'object' || photoByKind === null)
+        return resolved;
+    for (const kind of PRODUCT_PHOTO_KINDS) {
+        const url = photoByKind[kind];
+        if (typeof url === 'string' && images.includes(url))
+            resolved[kind] = url;
+    }
+    return resolved;
+}
 export const PRODUCT_PICK_CRITERIA_MAX = 8;
 export const PRODUCT_PICK_CRITERION_MAX_LENGTH = 40;
 // ── 후기 ───────────────────────────────────────────────────────

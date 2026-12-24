@@ -84,6 +84,16 @@ interface Selection {
 - **품종 도감(`varieties`):** `intro`(300자), `careGuide { watering?, light?, temperature? }`(항목마다 120자, 모르는 항목은 거부), `occasions`(`VARIETY_OCCASIONS` 목록에서 겹치지 않게). 쓰기는 기존처럼 `admin`만 한다(`POST`/`PATCH /varieties`). `PATCH`에서 `careGuide`는 통째로 바뀐다(보낸 객체가 기존 객체를 대신한다). 보낸 빈 문자열은 그대로 저장된다. 그래서 관리자 도감 화면(판매자 앱 `/admin/varieties`, 개편 T2)은 빈 칸을 빈 문자열로 보내 지우고, `careGuide` 세 칸을 늘 함께 보내며, `occasions`는 빈 배열로 보내 지운다. 읽는 쪽은 빈 문자열·공백만 있는 값을 없는 값으로 본다.
 - **고르는 기준(`products.pickCriteria`):** 문자열 배열, 최대 8개, 항목마다 40자, 빈칸·공백만은 거부. 공개 상품 상세·목록 응답에 그대로 담는다(`PUBLIC_PRODUCT_EXTRA_FIELDS`). 기준에 맞는 꽃은 항상 구할 수 있다는 전제라, 기준 미달 처리 필드는 두지 않는다(2026-12-19 사용자 결정).
 
+## 3.2 사진 종류
+
+상세페이지 개편 D1에서 더한 선택 칸 `photoByKind`다. 상품 사진이 무엇을 찍은 것인지 알려 준다. 타입과 이름표는 `packages/shared/src/benchmark.types.ts`가 정본이다.
+
+- 종류(`PRODUCT_PHOTO_KINDS`): `whole`(전체), `closeup`(꽃 가까이), `scale`(크기 비교), `packed`(포장한 모습), `placed`(집에 둔 모습). 값은 `images`에 있는 주소 하나다. `images`와 첫 번째가 대표 사진인 규칙은 그대로다.
+- 저장(`POST`/`PATCH`): 모르는 종류, `null`, `images`와 같은 주소 규칙에 맞지 않는 값은 400이다. 주소는 같은 요청의 `images`에 있어야 하고(요청에 `images`가 없으면 저장된 `images`와 비교), 한 주소를 두 종류에 쓰지 못한다(400). `PATCH`에서는 통째로 바뀌고 빈 객체는 "지정 없음"으로 저장한다. 칸을 보내지 않으면 저장값을 그대로 둔다.
+- 읽기: `images`만 고치는 옛 화면 때문에 저장값이 낡을 수 있다. 공개 응답은 `resolvePhotoByKind(images, photoByKind)`로 같은 응답의 `images`에 있는 주소만 싣고, 남는 것이 없으면 칸을 뺀다. 목록은 `images`에 대표 사진만 담으므로 대표 사진의 종류만 나온다. 판매자용 상세(`/owner`)는 저장값을 그대로 준다.
+- 배포 순서: 요청 검증이 모르는 칸을 400으로 거절하고 판매자 등록·수정 화면은 이 칸을 늘 보내므로, 서버를 판매자 앱보다 먼저 배포한다.
+- 직접 증거: `apps/api/src/products/products.service.firestore-write.spec.ts`, `apps/api/src/products/product-visibility.spec.ts`, `packages/shared/src/benchmark.types.test.ts`, 판매자 `photoKind.test.ts`·`productDraft.test.ts`·`productPayload.test.ts`.
+
 ## 4. Legacy 공동구매 설정
 
 `groupProductConfig/{productId}`는 `saleType: 'group'` legacy 상품의 추가 설정이다.
@@ -297,6 +307,7 @@ legacy 주문의 기본 계산 helper는 현재 orders domain에 있다.
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-24 | §3.2 사진 종류(`photoByKind`) 추가 — 저장 검증, 공개 응답에서 `images`에 없는 주소 버리기, 서버 먼저 배포(상세페이지 개편 D1) |
 | 2026-12-22 | 품종 도감 빈 값을 저장하고 지우는 방식 명시(개편 T2 관리자 도감 화면) |
 | 2026-12-19 | 품종 도감 필드(`intro`·`careGuide`·`occasions`)와 상품 고르는 기준(`pickCriteria`) 추가(개편 T1) |
 | 2026-12-05 | 공개 목록 30초 응답 캐시와 쓰기 시 비우기, store-scoped 목록의 치운 가게 확인은 캐시 밖(야간 감사 AUTHZ-3·PERF) |

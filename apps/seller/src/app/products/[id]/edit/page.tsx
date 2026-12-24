@@ -1,6 +1,6 @@
 'use client';
 
-import { apiPathSegment, readRouteParam } from '@greenhub/shared';
+import { apiPathSegment, readRouteParam, resolvePhotoByKind } from '@greenhub/shared';
 import { useParams, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useEffect, useState } from 'react';
@@ -78,6 +78,7 @@ export default function EditProductPage() {
           price: String(data.price ?? ''),
           saleType: data.saleType ?? 'normal',
           images: data.images ?? [],
+          photoByKind: resolvePhotoByKind(data.images, data.photoByKind),
           varietyId: data.varietyId ?? '',
           selection: selectionFromProduct(data),
           pickCriteria: pickCriteriaFromProduct(data),

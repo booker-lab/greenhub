@@ -6,6 +6,7 @@ const CORE: Pick<
   ProductFormData,
   | 'name'
   | 'images'
+  | 'photoByKind'
   | 'price'
   | 'category'
   | 'saleType'
@@ -16,6 +17,7 @@ const CORE: Pick<
 > = {
   name: '  장미  ',
   images: [],
+  photoByKind: {},
   price: '23000',
   category: 'cut_flower',
   saleType: 'normal',
@@ -39,6 +41,17 @@ describe('coreProductPayload', () => {
       price: 23000,
       pickCriteria: ['꽃대가 곧게 뻗은 것'],
     });
+  });
+
+  it('사진 종류는 올린 사진 것만 싣고, 고르지 않았으면 빈 객체로 보낸다', () => {
+    expect(coreProductPayload(CORE).photoByKind).toEqual({});
+    expect(
+      coreProductPayload({
+        ...CORE,
+        images: ['b', 'a'],
+        photoByKind: { whole: 'a', closeup: 'gone' },
+      }),
+    ).toMatchObject({ images: ['b', 'a'], photoByKind: { whole: 'a' } });
   });
 
   it('기존 AI 문구·판매자 메모·관리법 칸을 본문에 넣지 않는다', () => {
