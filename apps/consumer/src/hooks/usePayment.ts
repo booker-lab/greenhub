@@ -8,6 +8,7 @@ import { getApiBaseUrl } from '@/lib/api-base-url';
 import {
   checkoutAttemptFingerprint,
   clearCheckoutAttempt,
+  clearOwnCheckoutAttempt,
   isCheckoutAttemptEndedRejection,
   isPaymentOnHoldRejection,
   loadCheckoutAttemptId,
@@ -26,8 +27,10 @@ import {
   isRoundOrderClosedRejection,
   ROUND_ORDER_CLOSED_MESSAGE,
 } from '@/lib/checkout-round-closed';
+import { clearPaidCheckout } from '@/lib/paid-checkout-cleanup';
 import {
   isPaymentWindowFailure,
+  isPaymentWindowSuccess,
   type PaymentFailureKind,
   type PaymentFailureNotice,
   paymentFailureNotice,
@@ -453,6 +456,12 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
         // 같은 탭 복귀 뒤 새 결제가 저장한 기록은 이 시도의 것이 아니므로 남긴다.
         clearOwnPendingOrderPayment(browser?.storage ?? null, pending);
       }
+      const paid = isPaymentWindowSuccess(response);
+      // 결제가 끝났으면 화면이 남아 있는지와 상관없이 여기서 바로 정리한다. 화면의 effect에 맡기면 떠난 뒤에는 돌지 않아
+      // 결제한 상품이 장바구니에 남는다. 취소·실패·결과를 모르는 응답이면 정리하지 않는다.
+      if (paid && options.roundItems) {
+        clearPaidCheckout(options.roundItems.map((item) => item.roundItemId));
+      }
       if (generation !== attemptGeneration.current) return;
 
       if (isPaymentWindowFailure(response)) {
@@ -463,7 +472,7 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
         throw new Error(notice.message);
       }
 
-      clearCheckoutAttempt(attemptStorage);
+      if (paid) clearOwnCheckoutAttempt(attemptStorage, paymentAttemptId.current);
       transition('done');
     } catch (e: unknown) {
       if (generation !== attemptGeneration.current) return;

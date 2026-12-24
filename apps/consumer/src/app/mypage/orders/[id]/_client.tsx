@@ -16,7 +16,6 @@ import PageFrame, { SECTION_TITLE, TITLE_STYLE, TWO_COLUMNS } from '@/components
 import PaymentMethodPicker from '@/components/PaymentMethodPicker';
 import ResilientImage from '@/components/ResilientImage';
 import SiteHeader from '@/components/SiteHeader';
-import { useCart } from '@/hooks/useCart';
 import {
   isDeliveryWatchStatus,
   ORDER_STATUS_POLL_INTERVAL_MS,
@@ -90,7 +89,12 @@ import {
   ORDER_DEFECT_NOTICE_BODY,
   ORDER_DEFECT_NOTICE_TITLE,
 } from '@/lib/order-support';
-import { isPaymentWindowFailure, paymentFailureMessage } from '@/lib/payment-failure-message';
+import { clearPaidCheckout } from '@/lib/paid-checkout-cleanup';
+import {
+  isPaymentWindowFailure,
+  isPaymentWindowSuccess,
+  paymentFailureMessage,
+} from '@/lib/payment-failure-message';
 import { DEFAULT_PAYMENT_METHOD, PAYMENT_METHOD_OPTIONS } from '@/lib/payment-method-options';
 import { PUBLIC_BUSINESS_INFO } from '@/lib/publicBusinessInfo';
 import {
@@ -359,7 +363,6 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const [resumeMethod, setResumeMethod] = useState<PortonePaymentMethod>(DEFAULT_PAYMENT_METHOD);
   const [resumeBusy, setResumeBusy] = useState(false);
   const [resumeMessage, setResumeMessage] = useState<string | null>(null);
-  const { removeRoundItems } = useCart();
   const screenGone = useScreenGone();
   // 화면을 열어 둔 사이 결제가 멈추면 서버가 409로 알린다. 다시 읽기를 기다리지 않고 바로 결제 버튼을 뺀다.
   // 주문·재배송비 모두 '다시 결제하지 마세요'(on-hold)를 한 번 받으면 이 화면에서는 결제를 다시 열지 않는다.
@@ -615,8 +618,12 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         setResumeMessage(paymentFailureMessage(result));
         return;
       }
-      if (roundItemIds.length > 0) removeRoundItems(roundItemIds);
-      router.replace(`/order/success?orderId=${encodeURIComponent(detail.id)}`);
+      // 결제창이 성공이라고 한 때만 이 회차 상품을 장바구니에서 뺀다. 응답이 없으면 결과 화면이 주문을 다시 확인한다.
+      if (isPaymentWindowSuccess(result)) clearPaidCheckout(roundItemIds);
+      // 결제창이 열린 사이 다른 화면으로 떠났으면 그 화면에서 갑자기 옮기지 않는다.
+      if (!screenGone.current) {
+        router.replace(`/order/success?orderId=${encodeURIComponent(detail.id)}`);
+      }
     } catch {
       // 결제창이 열린 뒤의 예상하지 못한 오류는 결제됐을 수 있으므로 주문 상태를 다시 읽는다.
       setResumeMessage(RESUME_PAYMENT_NOT_STARTED_MESSAGE);

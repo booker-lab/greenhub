@@ -190,11 +190,8 @@ test('Task 4.14 단일 회차 주문·결제와 완료 후 checkout_cart 삭제 
   assert.match(roundCheckoutSource, /roundItems: cartItems/);
   assert.doesNotMatch(roundCheckoutSource, /for \(const item of cartItems\)/);
   assert.match(roundCheckoutSource, /state !== 'done' \|\| !orderId/);
-  assert.match(roundCheckoutSource, /removeItem\('checkout_cart'\)/);
-  assert.ok(
-    roundCheckoutSource.indexOf("state !== 'done' || !orderId") <
-      roundCheckoutSource.indexOf("removeItem('checkout_cart')"),
-  );
+  // 삭제는 화면이 아니라 usePayment가 결제 성공 직후 한다(lib/paid-checkout-cleanup, usePayment.test.mjs가 실행해 본다).
+  assert.doesNotMatch(roundCheckoutSource, /removeItem\('checkout_cart'\)/);
 });
 
 test('연락처 형식 오류는 칸을 벗어난 뒤에만 보여 준다', () => {

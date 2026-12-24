@@ -288,6 +288,13 @@ function persist(items: CartItem[]) {
   emitChange();
 }
 
+/** 저장된 장바구니에서 결제한 회차 상품만 뺀다. 화면이 사라진 뒤에도 부를 수 있게 훅 밖에 둔다. */
+export function removeStoredRoundItems(roundItemIds: readonly string[]): void {
+  const current = getSnapshot();
+  const next = removeCartRoundItems(current, roundItemIds);
+  if (next.length !== current.length) persist(next);
+}
+
 export function useCart() {
   const items = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
@@ -310,11 +317,7 @@ export function useCart() {
     persist(getSnapshot().map((i) => (i.productId === productId ? { ...i, quantity } : i)));
   }, []);
 
-  const removeRoundItems = useCallback((roundItemIds: readonly string[]) => {
-    const current = getSnapshot();
-    const next = removeCartRoundItems(current, roundItemIds);
-    if (next.length !== current.length) persist(next);
-  }, []);
+  const removeRoundItems = useCallback(removeStoredRoundItems, []);
 
   const clearCart = useCallback(() => {
     persist([]);

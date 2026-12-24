@@ -46,7 +46,7 @@ const jsonResponse = (body, status = 200) => ({
 });
 
 /** 세 결제 처리가 함께 쓰는 대역. 결제창 호출과 복귀 기록 저장을 센다. */
-function paymentScope(overrides) {
+function paymentScope(overrides, onPayment = () => ({ transactionType: 'PAYMENT' })) {
   const paymentCalls = [];
   const savedPending = [];
   return {
@@ -56,7 +56,7 @@ function paymentScope(overrides) {
       require: () => ({
         requestPayment: async (parameters) => {
           paymentCalls.push(parameters);
-          return { transactionType: 'PAYMENT' };
+          return onPayment();
         },
       }),
       screenGone: { current: false },
@@ -73,39 +73,45 @@ function paymentScope(overrides) {
       createPendingOrderPayment: (value) => value,
       savePendingOrderPayment: (_storage, value) => savedPending.push(value),
       clearOwnPendingOrderPayment: () => {},
-      isPaymentWindowFailure: () => false,
+      isPaymentWindowFailure: (response) => response?.code != null,
+      isPaymentWindowSuccess: (response) => response != null && response.code == null,
       ...overrides,
     },
   };
 }
 
-function legacyCart(fetchOrder, screenGone) {
-  const loaded = paymentScope({
-    fetch: fetchOrder,
-    screenGone,
-    state: 'idle',
-    attemptGeneration: { current: 0 },
-    cartValidationError: null,
-    setError: () => {},
-    transition: () => {},
-    paymentMethod: 'kakaopay',
-    paymentAttemptIds: { current: new Map() },
-    cartItems: ['p1', 'p2'].map((productId) => ({
-      productId,
-      storeId: 's1',
-      quantity: 1,
-      saleType: 'normal',
-      deliveryMethod: 'parcel',
-    })),
-    address: {},
-    deliveryPhone: '010-1234-5678',
-    sessionStorage: { removeItem: () => {} },
-    router: { replace: () => {} },
-    ORDER_PAYMENT_REDIRECT_PATH: '/order/success',
-  });
+function legacyCart(fetchOrder, screenGone, { count = 2, onPayment } = {}) {
+  const navigations = [];
+  const loaded = paymentScope(
+    {
+      fetch: fetchOrder,
+      screenGone,
+      state: 'idle',
+      attemptGeneration: { current: 0 },
+      cartValidationError: null,
+      setError: () => {},
+      transition: () => {},
+      paymentMethod: 'kakaopay',
+      paymentAttemptIds: { current: new Map() },
+      cartItems: ['p1', 'p2'].slice(0, count).map((productId) => ({
+        productId,
+        storeId: 's1',
+        quantity: 1,
+        saleType: 'normal',
+        deliveryMethod: 'parcel',
+      })),
+      address: {},
+      deliveryPhone: '010-1234-5678',
+      sessionStorage: { removeItem: () => {} },
+      router: { replace: (path) => navigations.push(path) },
+      ORDER_PAYMENT_REDIRECT_PATH: '/order/success',
+    },
+    onPayment,
+  );
   const legacy = checkoutSource.slice(checkoutSource.indexOf('function LegacyCartCheckoutContent'));
   return {
     ...loaded,
+    navigations,
     pay: loadHandler(
       sliceSource(legacy, 'async function handlePay()', '\n  return (\n    <CheckoutForm'),
       'handlePay',
@@ -148,34 +154,58 @@ test('예전 장바구니 결제는 화면에 머물면 상품마다 결제창�
   );
 });
 
-function resumePayment(fetchResume, screenGone) {
+test('예전 장바구니 결제는 결제창이 열린 뒤 떠났으면 성공해도 다른 화면으로 옮기지 않는다', async () => {
+  for (const [gone, moved] of [
+    [true, []],
+    [false, ['/order/success?orderId=o1']],
+  ]) {
+    const screenGone = { current: false };
+    const cart = legacyCart(async () => legacyOrder('o1'), screenGone, {
+      count: 1,
+      onPayment: () => {
+        screenGone.current = gone;
+        return { transactionType: 'PAYMENT' };
+      },
+    });
+    await cart.pay();
+    assert.deepEqual(cart.navigations, moved);
+  }
+});
+
+function resumePayment(fetchResume, screenGone, onPayment) {
   const navigations = [];
-  const loaded = paymentScope({
-    fetch: fetchResume,
-    screenGone,
-    detail: {
-      id: 'o1',
-      storeId: 's1',
-      isRoundOrder: true,
-      totalAmount: 1000,
-      items: [{ id: 'i1' }],
+  const cleaned = [];
+  const loaded = paymentScope(
+    {
+      fetch: fetchResume,
+      screenGone,
+      detail: {
+        id: 'o1',
+        storeId: 's1',
+        isRoundOrder: true,
+        totalAmount: 1000,
+        items: [{ id: 'i1' }],
+      },
+      resumeBusy: false,
+      isStaleRead: false,
+      resumeMethod: 'kakaopay',
+      setResumeBusy: () => {},
+      setResumeMessage: () => {},
+      setResumeHeld: () => {},
+      readResumePaymentResponse: (body) => body,
+      refetch: async () => {},
+      clearPaidCheckout: (ids) => cleaned.push(ids),
+      paymentFailureMessage: () => '취소',
+      router: { replace: (path) => navigations.push(path) },
+      ORDER_PAYMENT_REDIRECT_PATH: '/order/success',
+      RESUME_PAYMENT_NOT_STARTED_MESSAGE: '시작하지 못했어요',
     },
-    resumeBusy: false,
-    isStaleRead: false,
-    resumeMethod: 'kakaopay',
-    setResumeBusy: () => {},
-    setResumeMessage: () => {},
-    setResumeHeld: () => {},
-    readResumePaymentResponse: (body) => body,
-    refetch: async () => {},
-    removeRoundItems: () => {},
-    router: { replace: (path) => navigations.push(path) },
-    ORDER_PAYMENT_REDIRECT_PATH: '/order/success',
-    RESUME_PAYMENT_NOT_STARTED_MESSAGE: '시작하지 못했어요',
-  });
+    onPayment,
+  );
   return {
     ...loaded,
     navigations,
+    cleaned,
     pay: loadHandler(
       sliceSource(
         orderDetailSource,
@@ -211,6 +241,38 @@ test('이어서 결제는 화면에 머물면 결제창을 한 번 열고 결제
   await resume.pay();
   assert.equal(resume.paymentCalls.length, 1);
   assert.deepEqual(resume.navigations, ['/order/success?orderId=o1']);
+});
+
+test('이어서 결제는 결제창이 열린 뒤 떠났으면 장바구니만 정리하고 다른 화면으로 옮기지 않는다', async () => {
+  const screenGone = { current: false };
+  const resume = resumePayment(
+    async () => jsonResponse(resumeBody),
+    screenGone,
+    () => {
+      screenGone.current = true;
+      return { transactionType: 'PAYMENT' };
+    },
+  );
+  await resume.pay();
+  assert.deepEqual(resume.cleaned, [['i1']]);
+  assert.deepEqual(resume.navigations, []);
+});
+
+test('이어서 결제는 취소·실패·결과를 모르는 응답이면 장바구니를 정리하지 않는다', async () => {
+  for (const [response, moved] of [
+    [{ code: 'FAILURE_TYPE_PG' }, []],
+    // 응답이 없으면 결과 화면이 서버에서 확인한다.
+    [undefined, ['/order/success?orderId=o1']],
+  ]) {
+    const resume = resumePayment(
+      async () => jsonResponse(resumeBody),
+      { current: false },
+      () => response,
+    );
+    await resume.pay();
+    assert.deepEqual(resume.cleaned, []);
+    assert.deepEqual(resume.navigations, moved);
+  }
 });
 
 function redeliveryPayment(fetchRedelivery, screenGone) {
