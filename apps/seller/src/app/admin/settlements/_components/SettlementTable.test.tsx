@@ -86,3 +86,49 @@ describe('정산 합계', () => {
     expect(out).toMatch(/aria-label="회수할 금액"[\s\S]*?25,200원/);
   });
 });
+
+describe('가게 묶음 합계', () => {
+  const held = {
+    holdReason: 'PROVIDER_REVERSAL',
+    netAmount: 45000,
+    platformFeeRate: 0.05,
+  } as const;
+  /** 카드 머리 글자(첫 정산 행 앞까지). */
+  const head = (settlements: AdminSettlement[]) => {
+    const html = renderToStaticMarkup(
+      <SettlementTable
+        settlements={settlements}
+        loading={false}
+        processingId={null}
+        onPay={() => {}}
+      />,
+    );
+    return html
+      .slice(html.indexOf('<section'), html.indexOf('ORD-'))
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  };
+
+  it('지급 보류를 뺀 합계와 건수·수수료율을 보이고, 빠진 건수와 금액을 옆에 쓴다', () => {
+    const out = head([settlement('A'), settlement('B', held)]);
+    expect(out).toContain('지급 대기 1건 · 전체 2건');
+    expect(out).toContain('29,700원');
+    expect(out).toContain('지급 보류 1건 45,000원 제외');
+    expect(out).toContain('(10%)');
+    expect(out).not.toContain('74,700');
+  });
+
+  it('지급 대기가 모두 보류면 합계 없이 제외 안내만 보인다', () => {
+    const out = head([settlement('A', held)]);
+    expect(out).toContain('지급 대기 없음 · 전체 1건');
+    expect(out).not.toContain('지급 대기 합계');
+    expect(out).toContain('지급 보류 1건 45,000원 제외');
+  });
+
+  it('보류가 없으면 제외 안내를 쓰지 않는다', () => {
+    const out = head([settlement('A')]);
+    expect(out).toContain('29,700원');
+    expect(out).not.toContain('지급 보류');
+  });
+});

@@ -17,6 +17,7 @@ import {
   canPay,
   groupSettlementsByStore,
   HOLD_REASON_LABEL,
+  isTransferable,
   maskAccountNumber,
   orderLabel,
   SETTLEMENT_CHIP_TONE,
@@ -33,7 +34,8 @@ interface SettlementTableProps {
 }
 
 // 지급은 가게별 카드로 묶어 보여 준다(운영자는 가게마다 한 번 이체한다). 카드 머리에 가게 · 정산 계좌(은행 · 가린 번호 ·
-// 예금주 · 복사) · 이체할 돈(지급 대기 행만)을 쓰고, 그 아래 정산 행을 둔다. 지급 완료 기록은 정산 1건 단위다(Q16).
+// 예금주 · 복사) · 이체할 돈(지급 보류를 뺀 지급 대기 행만)을 쓰고, 뺀 지급 보류는 그 아래에
+// 건수와 금액으로 밝힌다. 그 밑에 정산 행을 둔다. 지급 완료 기록은 정산 1건 단위다(Q16).
 // 계좌가 없는 가게는 빨간 "계좌 미등록 · 지급 불가"와 표시만 하는 "계좌 등록 요청 필요"를 둔다(요청 API 없음).
 
 function feeRateLabel(rows: readonly AdminSettlement[]): string | null {
@@ -137,8 +139,19 @@ function groupCountLabel(group: SettlementStoreGroup): string {
     : `지급 대기 없음 · 전체 ${group.rows.length}건`;
 }
 
+/** 묶음 합계에서 뺀 지급 보류 — 합계 바로 아래에 건수와 금액을 쓴다. 없으면 그리지 않는다. */
+function HeldNote({ group }: { group: SettlementStoreGroup }) {
+  if (group.held.count === 0) return null;
+  return (
+    <p className={`${ADMIN_SUB} tabular-nums`}>
+      <span className="whitespace-nowrap">지급 보류 {group.held.count}건</span>{' '}
+      <span className="whitespace-nowrap">{toWon(group.held.netAmount)} 제외</span>
+    </p>
+  );
+}
+
 function GroupHeader({ group }: { group: SettlementStoreGroup }) {
-  const rate = feeRateLabel(group.rows.filter((row) => row.status === 'confirmed'));
+  const rate = feeRateLabel(group.rows.filter(isTransferable));
   return (
     <div className="mb-2 flex flex-wrap items-start justify-between gap-x-6 gap-y-2 break-keep">
       <div className="min-w-0">
@@ -148,11 +161,18 @@ function GroupHeader({ group }: { group: SettlementStoreGroup }) {
         <p className={ADMIN_SUB}>{groupCountLabel(group)}</p>
         <PayoutAccount account={group.payoutAccount} />
       </div>
-      {group.payableCount > 0 && (
+      {(group.payableCount > 0 || group.held.count > 0) && (
         <div className="tabular-nums lg:text-right">
-          <p className={ADMIN_SUB}>지급 대기 합계</p>
-          <p className="m-0 text-[19px] leading-[1.4] font-extrabold">{toWon(group.netAmount)}</p>
-          <p className={ADMIN_SUB}>{formula(group.totalAmount, group.platformFee, rate)}</p>
+          {group.payableCount > 0 && (
+            <>
+              <p className={ADMIN_SUB}>지급 대기 합계</p>
+              <p className="m-0 text-[19px] leading-[1.4] font-extrabold">
+                {toWon(group.netAmount)}
+              </p>
+              <p className={ADMIN_SUB}>{formula(group.totalAmount, group.platformFee, rate)}</p>
+            </>
+          )}
+          <HeldNote group={group} />
         </div>
       )}
     </div>

@@ -28,11 +28,36 @@ test('고를 수 있는 주문은 순수 판정(isBatchPickupSelectable)으로�
     boardSource,
     /const selectedOrders = batchCandidates\.filter\(\(order\) => selectedIds\.has\(order\.id\)\)/,
   );
-  // 고르기 칸은 내 수거 묶음에만 둔다(맡을 수 있는 주문 묶음에는 batch를 넘기지 않는다).
-  const availableAt = boardSource.indexOf('title="맡을 수 있는 주문"');
-  const availableBlock = boardSource.slice(availableAt, boardSource.indexOf('/>', availableAt));
-  assert.doesNotMatch(availableBlock, /batch=/);
-  assert.match(boardSource, /checked: reason === null && batch\.selectedIds\.has\(order\.id\)/);
+  assert.match(
+    boardSource,
+    /const checked = reason === null && batch\.selectedIds\.has\(order\.id\);/,
+  );
+  // "모두 고르기"도 같은 판정으로 고를 수 있는 주문만 바꾼다.
+  const selectAllAt = boardSource.indexOf('function SelectAllButton(');
+  assert.ok(selectAllAt !== -1);
+  assert.match(boardSource.slice(selectAllAt), /isBatchPickupSelectable\(order, \{/);
+});
+
+test('고르기는 오늘 배송 주문을 미리 고르고 배송일마다 묶어 모든 행을 보인다', () => {
+  assert.match(
+    boardSource,
+    /setSelectedIds\(\n\s*defaultBatchPickupSelection\(preparing, new Date\(\), \{ pendingPhotoOrderIds \}\),\n\s*\);\n\s*setBatchMode\(true\);/,
+  );
+  // 미리 고른 주문이 "남은 n곳 더 보기" 뒤에 가려지면 모르고 시작할 수 있다.
+  const batchListAt = boardSource.indexOf('  if (batch) {\n    return groupBatchPickupByDay(');
+  assert.ok(batchListAt !== -1);
+  const batchList = boardSource.slice(batchListAt, boardSource.indexOf('\n  }\n', batchListAt));
+  assert.match(batchList, /orders=\{group\.orders\}/);
+  assert.doesNotMatch(batchList, /takePreparingFirstScreen|ShowMoreButton/);
+});
+
+test('시작한 주문이 있으면 배송 중 탭으로 가서 모든 주소를 보이고, 보내는 동안 화면을 떠나지 말라고 안내한다', () => {
+  assert.match(
+    startBlock,
+    /if \(summary\.started > 0\) router\.replace\('\/board\?tab=delivering'\);/,
+  );
+  assert.match(boardSource, /initiallyExpanded=\{showAllDelivering\}/);
+  assert.match(boardSource, /다른 화면으로 가면 남은 주문은 시작되지 않아요/);
 });
 
 test('실행은 ref 가드로 한 번만 시작하고 runBatchPickup이 차례로 보낸다', () => {
@@ -72,20 +97,27 @@ test('인증 상실이면 보호 목록을 지우고 인증 오류 화면으로 
   assert.match(authBlock, /setPreparing\(\[\]\);/);
   assert.match(authBlock, /setDelivering\(\[\]\);/);
   assert.match(authBlock, /setAuthRequired\(true\);/);
-  assert.match(startBlock, /setBatchSummary\(summarizeBatchPickup\(run\.results\)\);/);
+  assert.match(startBlock, /const summary = summarizeBatchPickup\(run\.results\);/);
+  assert.match(
+    startBlock,
+    /setBatchReport\(\{ summary, failures: buildBatchPickupFailures\(targets, run\.results\) \}\);/,
+  );
   assert.match(startBlock, /retry\(\);/);
   assert.match(startBlock, /if \(!batchStillCurrent\(\)\) return;/);
 });
 
-test('목록이 최신이 아니면 실행·확인을 막고 확인 창은 주소·상품 수·알림을 보인다', () => {
+test('목록이 최신이 아니면 실행·확인을 막고 확인 창은 주소·품목·알림을 보인다', () => {
   assert.match(
     boardSource,
     /const batchListFresh =\s*hasSuccessfulRead && !authRequired && error === null && !loading && !refreshing;/,
   );
   assert.match(startBlock, /!batchListFresh\) return;/);
-  assert.match(boardSource, /buildBatchPickupConfirmContent\(selectedOrders\)/);
+  assert.match(boardSource, /buildBatchPickupConfirmContent\(selectedOrders, new Date\(\)\)/);
   assert.match(dialogSource, /content\.places\.map/);
+  assert.match(dialogSource, /content\.items\.map/);
   assert.match(dialogSource, /content\.itemsLine/);
+  assert.match(dialogSource, /content\.otherDayLine/);
+  assert.match(dialogSource, /content\.assignment/);
   assert.match(dialogSource, /content\.notice/);
   assert.match(boardSource, /여러 주문 한 번에 배송 시작/);
   assert.match(boardSource, /`\$\{selectedOrders\.length\}곳 배송 시작`/);

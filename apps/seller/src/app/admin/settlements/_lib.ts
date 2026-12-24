@@ -94,18 +94,26 @@ export function maskAccountNumber(accountNumber: string): string {
 
 /**
  * 가게별 묶음 — 불러온 정산 행을 가게 단위로 모은다(첫 등장 순서 유지).
- * 묶음 합계는 이체할 돈만 센다: 그 가게의 불러온 지급 대기(confirmed) 행의 합이다. 지급 완료·취소·회차 마감 전 행은 섞지 않는다.
+ * 묶음 합계는 이체할 돈만 센다: 그 가게의 불러온 지급 대기(confirmed) 행 중 지급 보류(holdReason)가 아닌 행의 합이다.
+ * 지급 완료·취소·회차 마감 전 행은 섞지 않고, 뺀 지급 보류는 held에 따로 센다(지급 완료로 기록할 수도 없는 행이다).
  */
 export interface SettlementStoreGroup {
   storeId: string;
   storeName: string;
   payoutAccount: AdminPayoutAccount | null;
   rows: AdminSettlement[];
-  /** 지급 대기(confirmed) 행 수. */
+  /** 이체할 지급 대기(confirmed, 지급 보류 제외) 행 수. */
   payableCount: number;
   totalAmount: number;
   platformFee: number;
   netAmount: number;
+  /** 합계에서 뺀 지급 보류(confirmed + holdReason) 행. */
+  held: { count: number; netAmount: number };
+}
+
+/** 가게 합계에 넣는 행 — 지급 대기(confirmed)이고 지급 보류가 아닌 행. */
+export function isTransferable(s: Pick<AdminSettlement, 'status' | 'holdReason'>): boolean {
+  return s.status === 'confirmed' && !s.holdReason;
 }
 
 export function groupSettlementsByStore(rows: readonly AdminSettlement[]): SettlementStoreGroup[] {
@@ -123,6 +131,7 @@ export function groupSettlementsByStore(rows: readonly AdminSettlement[]): Settl
         totalAmount: 0,
         platformFee: 0,
         netAmount: 0,
+        held: { count: 0, netAmount: 0 },
       };
       groups.set(row.storeId, group);
     }
@@ -134,6 +143,11 @@ export function groupSettlementsByStore(rows: readonly AdminSettlement[]): Settl
     }
     group.payoutAccount ??= row.payoutAccount ?? null;
     if (row.status !== 'confirmed') continue;
+    if (!isTransferable(row)) {
+      group.held.count += 1;
+      group.held.netAmount += row.netAmount;
+      continue;
+    }
     group.payableCount += 1;
     group.totalAmount += row.totalAmount;
     group.platformFee += row.platformFee;
