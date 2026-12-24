@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useMemo } from 'react';
 import { ErrorState } from '@/components/StateViews';
 import { CardLink, WorkCard } from '@/components/WorkCard';
-import { useOrders } from '@/hooks/useOrders';
+import { SELLER_ORDERS_POLL_INTERVAL_MS, useOrders } from '@/hooks/useOrders';
 import {
   buildRoundOrderStats,
   countRoundOrders,
@@ -31,9 +31,12 @@ export function TodayRoundProgress({
   round: SaleRound;
   storeId: string | null;
 }) {
-  const { orders, loading, error, refresh, refreshing } = useOrders(storeId, {
-    roundId: round.id,
-  });
+  // 할 일 카드와 같은 간격으로 다시 받는다. 받지 않으면 단계만 바뀌고 이 숫자는 옛값에 멈춘다.
+  const { orders, loading, error, refresh, refreshing } = useOrders(
+    storeId,
+    { roundId: round.id },
+    { pollIntervalMs: SELLER_ORDERS_POLL_INTERVAL_MS },
+  );
   const counts = useMemo(
     () => countRoundOrders(filterRoundOrders(orders, round.id)),
     [orders, round.id],

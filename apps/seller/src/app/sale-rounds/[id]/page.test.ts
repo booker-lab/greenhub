@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { SellerSaleRound } from '@/hooks/useSaleRounds';
 import {
   buildRoundPageData,
+  findPastSchedule,
   getRoundAction,
   hasUnsavedRoundEdits,
   isRoundCancelConfirmationValid,
@@ -165,6 +166,11 @@ describe('판매 회차 상세 라우트 경계', () => {
     ).toThrow('회차 상품 식별자 응답이 올바르지 않습니다.');
   });
 
+  it('가게에 0원 상품이 있어도 회차 편집을 막지 않는다(서버가 0원 상품을 받는다)', () => {
+    const free = { ...PRODUCT, id: 'product-free', price: 0 };
+    expect(buildRoundPageData(ROUND, [PRODUCT, free]).products).toEqual([PRODUCT, free]);
+  });
+
   it('중복되거나 손상된 현재 스토어 상품을 폼 데이터로 승격하지 않는다', () => {
     expect(() => buildRoundPageData(ROUND, [PRODUCT, { ...PRODUCT }])).toThrow(
       '가게 상품 응답이 올바르지 않습니다.',
@@ -308,7 +314,31 @@ describe('회차 상세의 저장 먼저 배선', () => {
   });
 
   it('확인창도 저장하지 않은 입력이 있으면 열지 않는다', () => {
-    expect(source).toMatch(/if \(blockUnsavedEdits\(\)\) return;\s+setAction\(availableAction\);/);
+    expect(source).toMatch(
+      /if \(blockUnsavedEdits\(\)\) return;\s*if \(blockPastSchedule\(\)\) return;\s+setAction\(availableAction\);/,
+    );
     expect(source).toMatch(/if \(blockUnsavedEdits\(\)\) return;\s+setCancelOpen\(true\);/);
+  });
+});
+
+describe('지난 시각으로 예약하지 않는다', () => {
+  const at = (iso: string) => Date.parse(iso);
+
+  it('지난 일정을 모두, 한국 시간으로 알린다', () => {
+    expect(findPastSchedule(ROUND.schedule, at('2026-07-18T14:59:00.000Z'))).toBeNull();
+    expect(findPastSchedule(ROUND.schedule, at('2026-07-18T15:00:00.000Z'))).toBe(
+      '주문 시작(7월 19일 (일) 00:00)이 이미 지났어요. 일정을 고쳐 저장한 뒤 예약해 주세요.',
+    );
+    expect(findPastSchedule(ROUND.schedule, at('2026-07-19T16:00:00.000Z'))).toBe(
+      '주문 시작(7월 19일 (일) 00:00), 주문 마감(7월 20일 (월) 00:00)이 이미 지났어요. 일정을 고쳐 저장한 뒤 예약해 주세요.',
+    );
+  });
+
+  it('예약 확인창을 열 때와 요청을 보내기 직전에 확인하고, 판매 예정 회차를 저장할 때도 확인한다', () => {
+    const source = readFileSync(new URL('./page.tsx', import.meta.url), 'utf8');
+    expect(source.match(/blockPastSchedule\(\)/g)).toHaveLength(2);
+    expect(source).toMatch(
+      /round\?\.status === 'SCHEDULED' && findPastSchedule\(input\.schedule, Date\.now\(\)\)/,
+    );
   });
 });

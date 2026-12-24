@@ -5,13 +5,9 @@ import { RefreshCcw } from 'lucide-react';
 import Link from 'next/link';
 import type { OrderGroup } from '@/app/orders/_constants';
 import { buildOrdersHref } from '@/app/orders/orders-deep-link';
-import type { Summary } from '@/app/settlements/_constants';
+import { toKRW } from '@/app/settlements/_lib';
 import { CardLink, StatCard, WorkCard } from '@/components/WorkCard';
-import type { DashboardSummaryData } from '@/hooks/useDashboardSummary.recovery';
-import {
-  resolveDashboardSummaryAmountText,
-  resolveDashboardSummaryView,
-} from '@/hooks/useDashboardSummary.recovery';
+import type { UseReceivableResult } from '@/hooks/useReceivable';
 import { Button } from '../../components/Button';
 
 const NOTE = 'm-0 mt-2 text-sm break-keep text-muted-foreground';
@@ -64,52 +60,40 @@ export function OrderStatusCard({
   );
 }
 
-// ─── 정산 카드 ───────────────────────────────────────────────────
-// 정산 조회 실패를 정상 0원으로 표시하지 않는다.
-// 첫 실패는 "—" + 오류 + retry, stale은 이전 금액 + 갱신 실패 표시.
+// ─── 받을 돈 카드 ─────────────────────────────────────────────────
 
-export function SettlementCard({
-  summary,
-  loading,
-  error,
-  hasLoaded,
-  onRetry,
-}: {
-  summary: Summary | null;
-  loading: boolean;
-  error: string | null;
-  hasLoaded?: boolean;
-  onRetry?: () => void;
-}) {
-  const view = resolveDashboardSummaryView({
-    hasLoaded: hasLoaded ?? summary !== null,
-    loading,
-    error,
-  });
-  const amountText = resolveDashboardSummaryAmountText({
-    summary: summary as unknown as DashboardSummaryData | null,
-    view,
-  });
-
+/** 정산 화면과 같은 말·같은 기준의 받을 돈. 받지 못한 금액을 0원으로 보이지 않는다. */
+export function ReceivableSummaryCard({ receivable, loading, error, retry }: UseReceivableResult) {
+  const round = receivable?.round ?? null;
+  const main = receivable && (round ? receivable.current : receivable.earlier);
   return (
-    <WorkCard title="오늘 정산 예정" aside={<CardLink href="/settlements">정산 보기</CardLink>}>
-      <p
-        className={`m-0 mt-1 tabular-nums ${
-          view === 'LOADING'
-            ? 'text-sm text-muted-foreground'
-            : 'text-[28px] leading-[1.3] font-extrabold tracking-[-0.03em]'
-        }`}
-      >
-        {amountText}
-      </p>
-      {(view === 'READ_FAILED' || view === 'STALE') && (
+    <WorkCard
+      title={round || !receivable ? '이번 회차 받을 돈' : '받을 돈'}
+      aside={<CardLink href="/settlements">정산 보기</CardLink>}
+    >
+      {round && <p className="m-0 text-sm break-keep text-muted-foreground">{round.name}</p>}
+      {main ? (
+        <p className="m-0 mt-1 text-[28px] leading-[1.3] font-extrabold tracking-[-0.03em] tabular-nums">
+          {toKRW(main.receivable.net)}
+        </p>
+      ) : (
+        <p className="m-0 mt-1 text-sm text-muted-foreground">
+          {error && !loading ? '받을 돈을 불러오지 못했어요.' : '불러오는 중…'}
+        </p>
+      )}
+      {!!main?.held.count && (
+        <p className={NOTE}>
+          지급 보류 {main.held.count.toLocaleString()}건 {toKRW(main.held.net)}은 뺐어요.
+        </p>
+      )}
+      {error && !loading && (
         <>
-          <p role="alert" className={NOTE}>
-            {view === 'STALE'
-              ? '최신 정보를 확인하지 못했습니다. 이전 정보입니다.'
-              : (error ?? '정산 정보를 불러오지 못했습니다.')}
-          </p>
-          <RetryButton onRetry={onRetry} />
+          {main && (
+            <p role="alert" className={NOTE}>
+              최신 정산을 확인하지 못했어요. 이전 금액이에요.
+            </p>
+          )}
+          <RetryButton onRetry={retry} />
         </>
       )}
     </WorkCard>
@@ -118,22 +102,22 @@ export function SettlementCard({
 
 // ─── PC 숫자 줄 ──────────────────────────────────────────────────
 
-/** 회차의 배송지·꽃·보류와 오늘 정산 예정(PC 전용 한 줄). */
+/** 회차의 배송지·꽃·보류와 받을 돈(PC 전용 한 줄). */
 export function RoundStatRow({
   round,
   heldCount,
-  settlement,
+  receivable,
 }: {
   round: SaleRound;
   /** 이 회차의 배송 보류. 주문을 받지 못했으면 null이고 숫자 대신 '—'로 보인다. */
   heldCount: number | null;
-  /** 정산 금액 글자. 실패·이전 값은 정산 카드가 사유와 함께 보이므로 여기 넣지 않는다(null). */
-  settlement: string | null;
+  /** 이 회차의 받을 돈 글자. 다른 회차의 돈이거나 받지 못했으면 받을 돈 카드가 보이므로 넣지 않는다(null). */
+  receivable: string | null;
 }) {
   const { counters, limits } = round;
   return (
     <div
-      className={`grid gap-3 ${settlement === null ? 'grid-cols-3' : 'grid-cols-[1fr_1fr_1fr_1.35fr]'}`}
+      className={`grid gap-3 ${receivable === null ? 'grid-cols-3' : 'grid-cols-[1fr_1fr_1fr_1.35fr]'}`}
     >
       <StatCard
         label="배송지"
@@ -149,8 +133,8 @@ export function RoundStatRow({
         problem={!!heldCount}
         href={buildOrdersHref({ tab: 'ACTION_REQUIRED', heldOnly: true, roundId: round.id })}
       />
-      {settlement !== null && (
-        <StatCard label="오늘 정산 예정" value={settlement} href="/settlements" />
+      {receivable !== null && (
+        <StatCard label="이번 회차 받을 돈" value={receivable} href="/settlements" />
       )}
     </div>
   );

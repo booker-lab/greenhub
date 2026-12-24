@@ -5,7 +5,8 @@ import { safeCallbackPath } from './login-callback';
 
 /** 어드민 첫 화면 "처리할 일"(Q60). */
 export const ADMIN_HOME_PATH = '/admin';
-export const SELLER_HOME_PATH = '/orders';
+/** 판매자 첫 화면은 "오늘"이다(work-app-convenience-plan.md Q60). public/manifest.json의 start_url과 같다. */
+export const SELLER_HOME_PATH = '/';
 
 type SessionUser = { role?: string; storeId?: string | null } | null | undefined;
 

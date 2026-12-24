@@ -12,28 +12,29 @@ import { StartChecklistCard } from '@/app/_components/StartChecklistCard';
 import {
   OrderStatusCard,
   ProductStatusCard,
+  ReceivableSummaryCard,
   RoundStatRow,
-  SettlementCard,
 } from '@/app/_components/StatusCards';
 import { TodayOrdersTable } from '@/app/_components/TodayOrdersTable';
 import { TodayRoundCard } from '@/app/_components/TodayRoundCard';
 import { TodayRoundProgress } from '@/app/_components/TodayRoundProgress';
 import { TodayTasks } from '@/app/_components/TodayTasks';
 import { useFirebaseReady } from '@/app/providers';
+import { toKRW } from '@/app/settlements/_lib';
 import { ConnectionStatus } from '@/components/ConnectionStatus';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { ErrorState, LoadingState } from '@/components/StateViews';
 import { TodoButtonLink, TodoCard } from '@/components/TodoCard';
 import { LinkCard } from '@/components/WorkCard';
-import { useDashboardSummary } from '@/hooks/useDashboardSummary';
-import {
-  resolveDashboardSummaryAmountText,
-  resolveDashboardSummaryView,
-} from '@/hooks/useDashboardSummary.recovery';
 import { useIsWide } from '@/hooks/useIsWide';
 import { useOrderSummary } from '@/hooks/useOrderSummary';
-import { ACTIVE_SELLER_ORDERS_QUERY, useOrders } from '@/hooks/useOrders';
+import {
+  ACTIVE_SELLER_ORDERS_QUERY,
+  SELLER_ORDERS_POLL_INTERVAL_MS,
+  useOrders,
+} from '@/hooks/useOrders';
+import { useReceivable } from '@/hooks/useReceivable';
 import { useRoundDetails } from '@/hooks/useRoundDetails';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { useStartChecklist } from '@/hooks/useStartChecklist';
@@ -68,8 +69,16 @@ export default function TodayPage() {
     error,
     groupCounts,
     refresh: refreshOrders,
-  } = useOrders(storeId, ACTIVE_SELLER_ORDERS_QUERY);
-  const archivedCounts = useOrderSummary(storeId);
+  } = useOrders(storeId, ACTIVE_SELLER_ORDERS_QUERY, {
+    // 켜 두면 주문과 회차 단계가 스스로 바뀐다. 주문 화면과 같은 1분 간격이고 숨은 탭에서는 쉰다.
+    pollIntervalMs: SELLER_ORDERS_POLL_INTERVAL_MS,
+  });
+  // 배송이 끝나거나 취소된 주문은 진행 중 목록에서 빠진다. 남은 주문 수가 바뀔 때만 끝난 건수와 받을 돈을 다시 읽는다.
+  const [ordersVersion, setOrdersVersion] = useState<string | null>(null);
+  if (!loading && ordersVersion !== String(latestOrders.length)) {
+    setOrdersVersion(String(latestOrders.length));
+  }
+  const archivedCounts = useOrderSummary(storeId, ordersVersion);
   const statusCounts = {
     ...groupCounts,
     DONE: archivedCounts?.DONE ?? null,
@@ -82,15 +91,8 @@ export default function TodayPage() {
     retry: retryProducts,
     hasLoaded: productsHasLoaded,
   } = useStoreProducts(storeId);
-  const {
-    summary,
-    loading: summaryLoading,
-    error: summaryError,
-    hasLoaded: summaryHasLoaded,
-    retry: retrySummary,
-  } = useDashboardSummary();
   const { openIssues } = useStoreOperationIssues();
-  const saleRounds = useSaleRounds();
+  const saleRounds = useSaleRounds({ pollIntervalMs: SELLER_ORDERS_POLL_INTERVAL_MS });
   const startChecklist = useStartChecklist(storeId, session?.user.accessToken, saleRounds);
   const salesMode = useStoreSalesMode(storeId, session?.user.accessToken);
   const productsTrustworthy = areStoreProductCountsTrustworthy({
@@ -124,9 +126,10 @@ export default function TodayPage() {
     storeId,
     accessToken,
     round ? [round.id] : [],
-    round?.updatedAt,
+    round && [round.updatedAt, round.status, round.counters.orderedItemQuantity].join('/'),
   );
   const prep = useMemo(() => aggregatePrep(orders, products), [orders, products]);
+  const receivable = useReceivable(saleRounds, ordersVersion);
 
   // 끝난 회차의 산 개수·포장 체크는 이 기기에서 지운다.
   const userId = session?.user.id;
@@ -148,15 +151,11 @@ export default function TodayPage() {
   const draft = saleRounds.rounds.find((item) => item.status === 'DRAFT');
   const firstSetup = startChecklist.items.find((item) => item.status === 'todo');
 
-  // PC는 정산을 숫자 줄에 넣는다. 받지 못했거나 이전 값이면 사유와 다시 조회가 있는 카드로 보인다.
-  const summaryView = resolveDashboardSummaryView({
-    hasLoaded: summaryHasLoaded,
-    loading: summaryLoading,
-    error: summaryError,
-  });
-  const settlementStat =
-    wide && round && summaryView === 'READY'
-      ? resolveDashboardSummaryAmountText({ summary, view: summaryView })
+  // PC는 카드에 나온 회차의 받을 돈을 숫자 줄에 넣는다. 다른 회차의 돈이거나 받지 못했으면 카드로 보인다.
+  const money = receivable.receivable;
+  const receivableStat =
+    wide && round && !receivable.error && money?.round?.id === round.id
+      ? toKRW(money.current.receivable.net)
       : null;
 
   function renderTodo() {
@@ -299,19 +298,11 @@ export default function TodayPage() {
                     ? roundOrders.filter((order) => order.status === 'DELIVERY_HELD').length
                     : null
                 }
-                settlement={settlementStat}
+                receivable={receivableStat}
               />
             )}
             {wide && ordersReady && <TodayOrdersTable orders={orders} />}
-            {settlementStat === null && (
-              <SettlementCard
-                summary={summary}
-                loading={summaryLoading}
-                error={summaryError}
-                hasLoaded={summaryHasLoaded}
-                onRetry={retrySummary}
-              />
-            )}
+            {receivableStat === null && <ReceivableSummaryCard {...receivable} />}
             {round && <TodayRoundProgress round={round} storeId={storeId} />}
             {otherRounds.map((item) => (
               <LinkCard

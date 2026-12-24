@@ -54,7 +54,12 @@ export function TodayTasks({
   const problems = tasks.filter(isProblemTask);
   const others = tasks.filter((task) => !isProblemTask(task));
   const nothingLeft = tasks.length === 0 && cancellingRounds.length === 0;
-  const showCard = others.length > 0 || !productsTrustworthy || (nothingLeft && ordersReady);
+  // 상품을 확인하는 중에는 다 끝났다고 말하지 않고 카드를 숨겨 둔다.
+  const checkingProducts = !productsTrustworthy && productsError === null;
+  const showCard =
+    others.length > 0 ||
+    productsError !== null ||
+    (nothingLeft && ordersReady && !checkingProducts);
 
   return (
     <>
@@ -78,14 +83,9 @@ export function TodayTasks({
       ))}
       {showCard && (
         <WorkCard title={cardRoundId ? '다른 할 일' : '오늘 할 일'} className="pb-2.5">
-          {!productsTrustworthy && (
-            <p
-              role={productsError ? 'alert' : 'status'}
-              className="m-0 mt-1 text-sm break-keep text-muted-foreground"
-            >
-              {productsError
-                ? '상품 정보를 불러오지 못했습니다. 비활성 상품 점검을 건너뜁니다.'
-                : '상품 상태 확인 중… 비활성 상품 점검을 잠시 건너뜁니다.'}
+          {productsError && (
+            <p role="alert" className="m-0 mt-1 text-sm break-keep text-muted-foreground">
+              상품을 불러오지 못해 판매를 멈춘 상품이 있는지 확인하지 못했어요.
             </p>
           )}
           {nothingLeft && ordersReady && (

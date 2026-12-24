@@ -16,7 +16,8 @@ export function PillTabs<T extends string>({
   size = 'md',
 }: {
   tabs: ReadonlyArray<PillTabItem<T>>;
-  value: T;
+  /** 고른 탭이 없으면 null(주문 검색처럼 모든 탭을 함께 볼 때). */
+  value: T | null;
   onChange: (key: T) => void;
   ariaLabel: string;
   /** sm은 탭 아래에 두는 조건 고르기다. 고른 표시를 옅은 초록으로 낮춰 탭과 구분한다. */

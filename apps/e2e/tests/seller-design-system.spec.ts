@@ -74,7 +74,7 @@ test.describe('셀러 디자인 시스템 — 인증 화면', () => {
   test('정산 관리 — 탭 렌더링', async ({ page }) => {
     await page.goto(`${BASE}/settlements`)
     await expect(page.locator('text=정산 관리')).toBeVisible({ timeout: 10_000 })
-    for (const label of ['일별 요약', '기간별 조회', '주문별 상세']) {
+    for (const label of ['요약', '기간별 조회', '주문별 상세']) {
       await expect(page.locator(`text=${label}`).first()).toBeVisible()
     }
   })

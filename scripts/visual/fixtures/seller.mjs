@@ -265,6 +265,7 @@ const SELLER_SETTLEMENTS = [
   {
     id: 'settle-0001',
     orderId: 'order-settle-0001-abcdef',
+    roundId: 'round-closed',
     totalAmount: 33000,
     platformFee: 3300,
     netAmount: 29700,
@@ -275,6 +276,7 @@ const SELLER_SETTLEMENTS = [
   {
     id: 'settle-0002',
     orderId: 'order-settle-0002-abcdef',
+    roundId: 'round-closed',
     totalAmount: 25000,
     platformFee: 2500,
     netAmount: 22500,
@@ -284,6 +286,7 @@ const SELLER_SETTLEMENTS = [
   {
     id: 'settle-0003',
     orderId: 'order-settle-0003-abcdef',
+    roundId: 'round-closed',
     totalAmount: 18000,
     platformFee: 1800,
     netAmount: 16200,
@@ -293,11 +296,23 @@ const SELLER_SETTLEMENTS = [
   {
     id: 'settle-0004',
     orderId: 'order-settle-0004-abcdef',
+    roundId: 'round-closed',
     totalAmount: 12000,
     platformFee: 1200,
     netAmount: 10800,
     status: 'cancelled',
     settledAt: '2026-09-24T15:00:00.000Z',
+  },
+  // 결제사 확인이 끝나지 않아 지급이 보류된 정산(OPERATION_ISSUES의 issue-visual-hold).
+  {
+    id: 'settle-0006',
+    orderId: 'order-settle-0006-abcdef',
+    roundId: 'round-closed',
+    totalAmount: 30000,
+    platformFee: 3000,
+    netAmount: 27000,
+    status: 'pending',
+    settledAt: '2026-09-24T14:00:00.000Z',
   },
 ];
 // 정산 "더 보기" 다음 쪽. 불러오는 중 모양을 찍도록 늦게 답한다.
@@ -702,6 +717,14 @@ function operationIssue(id, type, severity, status, orderId, updatedAt) {
   };
 }
 const OPERATION_ISSUES = [
+  operationIssue(
+    'issue-visual-hold',
+    'PROVIDER_REVERSAL_DETECTED',
+    'critical',
+    'OPEN',
+    'order-settle-0006-abcdef',
+    '2026-09-28T01:10:00.000Z',
+  ),
   operationIssue(
     'issue-visual-0001',
     'FINALIZATION_REFUND_FAILED',
@@ -1368,8 +1391,10 @@ export const routes = [
         : {
             body: {
               settlements: byStatus(SELLER_SETTLEMENTS, url),
-              hasMore: true,
-              nextCursor: 'visual-more',
+              // "더 보기"는 조건 없는 목록에서만 찍는다. 합계는 기간·상태별로 끝까지 받아 기다리게 된다.
+              ...(url.searchParams.get('from') || url.searchParams.get('status')
+                ? { hasMore: false }
+                : { hasMore: true, nextCursor: 'visual-more' }),
             },
           },
   ],
@@ -2028,7 +2053,7 @@ export const screens = [
     ['large', '큰 금액'],
   ].flatMap(([state, name]) =>
     [
-      ['', '일별 요약', undefined],
+      ['', '요약', undefined],
       ['-orders', '주문별 상세', '주문별 상세'],
     ].map(([suffix, tab, click]) => ({
       id: `settlements-${state}${suffix}`,

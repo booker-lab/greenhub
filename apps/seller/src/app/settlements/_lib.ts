@@ -129,3 +129,19 @@ export function appendSettlementPage(current: Settlement[], next: Settlement[]):
   const seen = new Set(current.map((s) => s.id));
   return [...current, ...next.filter((s) => !seen.has(s.id))];
 }
+
+export type PeriodKey = 'thisWeek' | 'thisMonth' | 'lastMonth';
+
+/** 빠른 기간의 시작일과 끝일(YYYY-MM-DD, 한국 날짜). 한 주는 월요일에 시작한다. */
+export function periodRange(key: PeriodKey, today: string): { from: string; to: string } {
+  const [year, month, day] = today.split('-').map(Number);
+  // 날짜만 셈하므로 UTC 자정으로 계산한다. 브라우저 시간대와 무관하다.
+  const date = (y: number, monthIndex: number, d: number) =>
+    new Date(Date.UTC(y, monthIndex, d)).toISOString().slice(0, 10);
+  if (key === 'thisWeek') {
+    const sinceMonday = (new Date(Date.UTC(year, month - 1, day)).getUTCDay() + 6) % 7;
+    return { from: date(year, month - 1, day - sinceMonday), to: today };
+  }
+  if (key === 'thisMonth') return { from: date(year, month - 1, 1), to: today };
+  return { from: date(year, month - 2, 1), to: date(year, month - 1, 0) };
+}

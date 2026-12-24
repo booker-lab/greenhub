@@ -2,7 +2,7 @@
 
 import type { Order } from '@greenhub/shared';
 import { useSession } from 'next-auth/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { apiJson } from '@/lib/api';
 import { buildSellerOrdersPath } from './useOrders.recovery';
 
@@ -39,19 +39,19 @@ export async function requestOrderPhoneSearch<T>(
 
 interface PhoneSearchState {
   key: string | null;
-  matchIds: ReadonlySet<string> | null;
+  orders: Order[] | null;
   error: boolean;
 }
 
 /**
  * 판매자 주문 목록 전화 검색 — 목록 응답에는 전화가 없으므로 서버에 숫자만 보내
- * 연락처가 맞는 자기 매장 주문 id만 받는다. digits가 null이면 호출하지 않는다.
+ * 연락처가 맞는 자기 매장 주문만 받는다. 아직 받지 않은 끝난 주문도 들어 있다. digits가 null이면 호출하지 않는다.
  */
 export function useOrderPhoneSearch(storeId: string | null, digits: string | null) {
   const { data: session } = useSession();
   const token = session?.user.accessToken;
   const key = storeId && token && digits ? `${storeId}:${digits}` : null;
-  const [state, setState] = useState<PhoneSearchState>({ key: null, matchIds: null, error: false });
+  const [state, setState] = useState<PhoneSearchState>({ key: null, orders: null, error: false });
 
   useEffect(() => {
     if (!key || !storeId || !token || !digits) return;
@@ -61,10 +61,10 @@ export function useOrderPhoneSearch(storeId: string | null, digits: string | nul
         .then((payload) => {
           if (!active) return;
           if (!Array.isArray(payload)) throw new Error('전화 검색 응답 형식이 올바르지 않습니다.');
-          setState({ key, matchIds: new Set(payload.map((order) => order.id)), error: false });
+          setState({ key, orders: payload, error: false });
         })
         .catch(() => {
-          if (active) setState({ key, matchIds: null, error: true });
+          if (active) setState({ key, orders: null, error: true });
         });
     }, DEBOUNCE_MS);
     return () => {
@@ -75,8 +75,14 @@ export function useOrderPhoneSearch(storeId: string | null, digits: string | nul
 
   // 이전 검색어의 결과는 현재 검색어에 쓰지 않는다.
   const current = key !== null && state.key === key;
+  const phoneOrders = current ? state.orders : null;
+  const phoneMatchIds = useMemo(
+    () => (phoneOrders ? new Set(phoneOrders.map((order) => order.id)) : null),
+    [phoneOrders],
+  );
   return {
-    phoneMatchIds: current ? state.matchIds : null,
+    phoneOrders,
+    phoneMatchIds,
     searching: key !== null && !current,
     error: current && state.error,
   };

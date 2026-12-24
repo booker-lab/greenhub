@@ -5,7 +5,7 @@ import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/ale
 import { Input } from '@greenhub/ui/components/input';
 import { Save } from 'lucide-react';
 import { useSession } from 'next-auth/react';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { FIELD_INPUT, FooterBar, MAIN_BUTTON, SUB_BUTTON } from '@/components/form-parts';
 import { useMarketSummaries } from '@/hooks/useMarketPrices';
 import type {
@@ -67,6 +67,11 @@ export interface RoundFormProps {
   readOnly?: boolean;
   /** 새 회차 화면 — 임시저장 키를 'new'로 쓰고 서버 updatedAt과 비교하지 않는다. */
   isNew?: boolean;
+  /**
+   * 새 회차 값을 어디서 가져왔는지 알리는 자리. 남은 임시저장을 불러왔으면 그 안내가 대신 보인다.
+   * discard는 고친 입력과 임시저장을 버린다(다른 값으로 다시 채우기 전에 부른다).
+   */
+  templateNotice?: (discard: () => void) => ReactNode;
   /** 저장하지 않은 입력이 있는지 알린다. 폼이 사라지면 null이다. */
   onUnsavedChange?: (unsaved: boolean | null) => void;
   /** 저장하지 않은 입력 때문에 상태 변경을 막을 때마다 하나씩 는다(0이면 안내 없음) — 안내를 띄우고 저장 버튼으로 데려간다. */
@@ -91,6 +96,7 @@ export function RoundForm({
   disabled = false,
   readOnly = false,
   isNew = false,
+  templateNotice,
   onUnsavedChange,
   saveRequest = 0,
 }: RoundFormProps) {
@@ -485,6 +491,7 @@ export function RoundForm({
       }}
     >
       <div className="flex flex-col gap-3">
+        {draftNotice !== 'restored' && templateNotice?.(discardDraft)}
         {draftNotice === 'restored' && (
           <Alert variant="secondary" role="status">
             <AlertTitle>저장하지 않은 입력을 불러왔어요</AlertTitle>

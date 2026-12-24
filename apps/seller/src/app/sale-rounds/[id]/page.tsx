@@ -34,6 +34,7 @@ import { RoundSalesModeNotice } from '../RoundSalesModeNotice';
 import { CLOSE_REASON_LABEL, formatRoundTime, ROUND_STATUS } from '../round-status';
 import {
   buildRoundPageData,
+  findPastSchedule,
   getRoundAction,
   hasUnsavedRoundEdits,
   isRoundEditable,
@@ -377,6 +378,9 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
     clearOperationError();
     setActionError(null);
     setActionSuccess(null);
+    // 이미 예약한 회차에 지난 시각을 저장하면 서버가 바로 주문을 열거나 마감한다.
+    const past = round?.status === 'SCHEDULED' && findPastSchedule(input.schedule, Date.now());
+    if (past) throw new Error(past);
     const savedRound = await saveRound(roundId, input);
     setRound(savedRound);
   };
@@ -399,12 +403,22 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
     return true;
   };
 
+  // 저장된 일정에 지난 시각이 있으면 예약하지 않고 무엇이 지났는지 알린다. 막았으면 true.
+  const blockPastSchedule = () => {
+    const past = round?.status === 'DRAFT' && findPastSchedule(round.schedule, Date.now());
+    if (!past) return false;
+    setAction(null);
+    setActionError(past);
+    return true;
+  };
+
   const handleAction = async () => {
     if (!round || !action || getRoundAction(round.status) !== action) return;
     clearOperationError();
     setActionError(null);
     setActionSuccess(null);
     if (blockUnsavedEdits()) return;
+    if (blockPastSchedule()) return;
 
     try {
       const updated =
@@ -484,6 +498,7 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
     clearOperationError();
     setActionError(null);
     if (blockUnsavedEdits()) return;
+    if (blockPastSchedule()) return;
     setAction(availableAction);
   };
   const openCancel = () => {

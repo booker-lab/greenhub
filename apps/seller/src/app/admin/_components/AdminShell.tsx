@@ -12,6 +12,7 @@ import { Menu, Search, Store } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { SELLER_HOME_PATH } from '@/lib/admin-landing';
 import { ORDER_SEARCH_PATH } from '../search/_lib';
 import { AdminLogoutButton } from './AdminLogoutButton';
 import { AdminNav } from './AdminNav';
@@ -39,7 +40,7 @@ function Brand() {
 function SellerLink() {
   return (
     <a
-      href="/orders"
+      href={SELLER_HOME_PATH}
       className="flex min-h-11 items-center gap-3 rounded-[14px] px-3.5 text-sm font-bold text-muted-foreground no-underline hover:bg-(--color-surface-muted)"
     >
       <Store className="size-5 shrink-0" aria-hidden />

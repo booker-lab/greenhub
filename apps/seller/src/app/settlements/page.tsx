@@ -4,27 +4,24 @@ import { useState } from 'react';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { PillTabs } from '@/components/PillTabs';
-import { DailySummaryTab } from './_components/DailySummaryTab';
+import { useReceivable } from '@/hooks/useReceivable';
+import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { OrdersTab } from './_components/OrdersTab';
 import { PeriodTab } from './_components/PeriodTab';
+import { SummaryTab } from './_components/SummaryTab';
 import type { SettlementTab } from './_constants';
 import { TABS } from './_constants';
 import { useSettlements } from './_hooks/useSettlements';
 
 export default function SettlementsPage() {
-  const [activeTab, setActiveTab] = useState<SettlementTab>('daily');
+  const [activeTab, setActiveTab] = useState<SettlementTab>('summary');
+  const receivable = useReceivable(useSaleRounds());
   const {
-    selectedDate,
-    setSelectedDate,
-    selectedDateLabel,
     today,
     from,
     setFrom,
     to,
     setTo,
-    summary,
-    summaryLoading,
-    summaryError,
     settlements,
     listLoading,
     listError,
@@ -47,17 +44,7 @@ export default function SettlementsPage() {
           ariaLabel="정산 보기"
         />
 
-        {activeTab === 'daily' && (
-          <DailySummaryTab
-            selectedDate={selectedDate}
-            setSelectedDate={setSelectedDate}
-            selectedDateLabel={selectedDateLabel}
-            today={today}
-            summary={summary}
-            summaryLoading={summaryLoading}
-            summaryError={summaryError}
-          />
-        )}
+        {activeTab === 'summary' && <SummaryTab receivable={receivable} today={today} />}
         {activeTab === 'period' && (
           <PeriodTab
             from={from}

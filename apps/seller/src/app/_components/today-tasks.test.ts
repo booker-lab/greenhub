@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { Order, OrderStatus } from '@greenhub/shared';
 import { describe, expect, it } from 'vitest';
 import { buildTodayTasks } from './today-tasks';
@@ -148,5 +149,23 @@ describe('홈 오늘 할 일', () => {
         buildTodayTasks({ orders: [], openIssueCount: 2, inactiveCount: 1, today: '2026-11-01' }),
       ),
     ).toEqual(['운영 확인 2건 보기', '비활성 상품 1건 점검']);
+  });
+});
+
+describe('상품을 확인하는 동안의 할 일 카드', () => {
+  const source = readFileSync(new URL('./TodayTasks.tsx', import.meta.url), 'utf8');
+
+  it('판매자에게 뜻 없는 점검 문구를 보이지 않고, 확인이 끝날 때까지 다 했다고 말하지 않는다', () => {
+    expect(source).not.toMatch(/상품 상태 확인 중|건너뜁니다/);
+    expect(source).toMatch(/nothingLeft && ordersReady && !checkingProducts/);
+    // 불러오지 못한 것은 숨기지 않는다.
+    expect(source).toContain('판매를 멈춘 상품이 있는지 확인하지 못했어요.');
+  });
+});
+
+describe('"오늘"의 이 회차 주문 숫자', () => {
+  it('할 일 카드와 같은 간격으로 다시 받아 옛 숫자에 멈추지 않는다', () => {
+    const progress = readFileSync(new URL('./TodayRoundProgress.tsx', import.meta.url), 'utf8');
+    expect(progress).toMatch(/pollIntervalMs: SELLER_ORDERS_POLL_INTERVAL_MS/);
   });
 });

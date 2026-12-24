@@ -61,7 +61,6 @@ export default function ProductForm(props: ProductFormProps) {
               form={f.form}
               set={f.set}
               setAvailableStemTypes={f.setAvailableStemTypes}
-              setError={f.setError}
             />
             <TouchSelector
               value={f.form.selection}

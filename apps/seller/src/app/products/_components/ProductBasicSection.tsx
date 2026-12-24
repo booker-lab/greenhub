@@ -16,7 +16,6 @@ interface ProductBasicSectionProps {
   form: ProductFormData;
   set: <K extends keyof ProductFormData>(key: K, value: ProductFormData[K]) => void;
   setAvailableStemTypes: (v: string[] | undefined) => void;
-  setError: (msg: string) => void;
 }
 
 /** 상품 등록·수정 한 화면의 기본 구역(사진·상품명·카테고리·품종). */
@@ -26,7 +25,6 @@ export function ProductBasicSection({
   form,
   set,
   setAvailableStemTypes,
-  setError,
 }: ProductBasicSectionProps) {
   const nameId = useId();
   return (
@@ -35,7 +33,6 @@ export function ProductBasicSection({
         storeId={storeId}
         images={form.images}
         onChange={(images) => set('images', images)}
-        onError={(msg) => setError(msg)}
       />
       <WorkCard title="기본 정보">
         <div className="mt-3 flex flex-col gap-4">

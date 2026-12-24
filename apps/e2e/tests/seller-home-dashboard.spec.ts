@@ -82,9 +82,9 @@ test.describe('셀러 홈 대시보드 — 인증', () => {
     }
   })
 
-  test('정산 현황 — 오늘 정산 예정 표시', async ({ page }) => {
+  test('정산 현황 — 받을 돈 표시', async ({ page }) => {
     await gotoHome(page)
-    await expect(page.locator('text=오늘 정산 예정').first()).toBeVisible()
+    await expect(page.locator('text=받을 돈').first()).toBeVisible()
   })
 
   test('상품 현황 — 판매 중/비활성 표시', async ({ page }) => {
