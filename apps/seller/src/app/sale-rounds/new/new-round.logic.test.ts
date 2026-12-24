@@ -1,12 +1,15 @@
 import type { Product } from '@greenhub/shared';
 import { describe, expect, it } from 'vitest';
-import type { CreateSaleRoundInput } from '@/hooks/useSaleRounds';
+import type { CreateSaleRoundInput, SellerSaleRound } from '@/hooks/useSaleRounds';
 import { validateRoundFormInput } from '../[id]/RoundForm.logic';
 import {
   buildNewRoundTemplate,
+  buildRepeatRoundTemplate,
   DEFAULT_DELIVERY_REGION,
   defaultRoundName,
+  nextCycleSchedule,
   nextRoundSchedule,
+  pickRepeatSource,
 } from './new-round.logic';
 
 // KST 시각을 UTC Date로 만든다.
@@ -105,5 +108,141 @@ describe('새 회차 템플릿', () => {
     };
 
     expect(validateRoundFormInput(input)).toEqual([]);
+  });
+});
+
+describe('지난 회차를 다음 주기로 옮긴다(work-app-convenience-plan.md Q67)', () => {
+  const products = [
+    product({ id: 'p1', name: '만천홍(새 이름)', price: 26000 }),
+    product({ id: 'p2', name: '빅립' }),
+    product({ id: 'inactive', name: '비활성', isActive: false }),
+    product({ id: 'group', name: '공동구매', saleType: 'group' }),
+  ];
+  const base = buildNewRoundTemplate(products, 'store-1', kst('2026-09-28T17:00:00'));
+  const item = (productId: string, name: string, patch: object = {}) => ({
+    ...base.items[0],
+    id: `item-${productId}`,
+    productId,
+    productNameSnapshot: name,
+    roundPrice: 21000,
+    saleLimitQuantity: 7,
+    ...patch,
+  });
+  const source: SellerSaleRound = {
+    ...base,
+    id: 'round-last',
+    name: '10월 7일 배송 회차',
+    status: 'COMPLETED',
+    // 기본 요일과 다른 회차: 수요일 배송.
+    schedule: {
+      orderOpenAt: kst('2026-10-02T09:00:00').toISOString(),
+      orderCloseAt: kst('2026-10-05T22:00:00').toISOString(),
+      auctionAt: kst('2026-10-06T06:30:00').toISOString(),
+      deliveryStartAt: kst('2026-10-07T01:00:00').toISOString(),
+      deliveryEndAt: kst('2026-10-07T10:00:00').toISOString(),
+      timezone: 'Asia/Seoul',
+    },
+    limits: { maxDeliveryAddresses: 22, maxItemQuantity: 44 },
+    carrotLandingUrl: 'https://greenlove.co.kr/?round=round-last',
+    items: [
+      item('p2', '빅립', { displayOrder: 3, roundNote: '이번 주만 싸요' }),
+      item('gone', '지운 꽃', { displayOrder: 4 }),
+      item('p1', '만천홍', { displayOrder: 5, roundPrice: 19000, saleLimitQuantity: 3 }),
+      item('inactive', '비활성', { displayOrder: 6 }),
+      item('group', '공동구매', { displayOrder: 7 }),
+    ],
+  };
+
+  it('요일과 시각을 지키며 한 주 뒤로 옮기고, 이미 지났으면 더 뒤로 옮긴다', () => {
+    const next = nextCycleSchedule(source.schedule, kst('2026-10-07T12:00:00'));
+    expect(toKstLocal(next.orderOpenAt)).toBe('2026-10-09T09:00');
+    expect(toKstLocal(next.orderCloseAt)).toBe('2026-10-12T22:00');
+    expect(toKstLocal(next.auctionAt)).toBe('2026-10-13T06:30');
+    expect(toKstLocal(next.deliveryStartAt)).toBe('2026-10-14T01:00');
+    expect(toKstLocal(next.deliveryEndAt)).toBe('2026-10-14T10:00');
+
+    // 세 주를 쉬었다. 주문 시작까지 한 시간도 안 남은 주기는 건너뛴다.
+    const later = nextCycleSchedule(source.schedule, kst('2026-10-23T08:30:00'));
+    expect(toKstLocal(later.orderOpenAt)).toBe('2026-10-30T09:00');
+    // 아직 오지 않은 회차를 본보기로 써도 같은 주에 겹치지 않는다.
+    const ahead = nextCycleSchedule(source.schedule, kst('2026-09-28T12:00:00'));
+    expect(toKstLocal(ahead.orderOpenAt)).toBe('2026-10-09T09:00');
+  });
+
+  it('해가 바뀌어도 한국 날짜로 옮긴다', () => {
+    const next = nextCycleSchedule(
+      {
+        orderOpenAt: kst('2026-12-24T10:00:00').toISOString(),
+        orderCloseAt: kst('2026-12-28T00:00:00').toISOString(),
+        auctionAt: kst('2026-12-28T07:00:00').toISOString(),
+        deliveryStartAt: kst('2026-12-29T00:00:00').toISOString(),
+        deliveryEndAt: kst('2026-12-29T09:00:00').toISOString(),
+        timezone: 'Asia/Seoul',
+      },
+      kst('2026-12-29T12:00:00'),
+    );
+    expect(toKstLocal(next.deliveryStartAt)).toBe('2027-01-05T00:00');
+    expect(defaultRoundName(next)).toBe('1월 5일 배송 회차');
+  });
+
+  it('가격·수량·한도를 옮기고 한마디와 당근 링크는 비운다', () => {
+    const { round, removedNames } = buildRepeatRoundTemplate(
+      source,
+      products,
+      'store-1',
+      kst('2026-10-07T12:00:00'),
+    );
+    expect(round).toMatchObject({
+      id: 'new',
+      status: 'DRAFT',
+      name: '10월 14일 배송 회차',
+      limits: { maxDeliveryAddresses: 22, maxItemQuantity: 44 },
+      carrotLandingUrl: null,
+      completedAt: null,
+      counters: { orderedItemQuantity: 0, orderedDeliveryAddresses: 0 },
+    });
+    expect(
+      round.items.map((entry) => [
+        entry.productId,
+        entry.productNameSnapshot,
+        entry.roundPrice,
+        entry.saleLimitQuantity,
+        entry.displayOrder,
+        entry.orderedQuantity,
+        entry.roundNote,
+      ]),
+    ).toEqual([
+      ['p2', '빅립', 21000, 7, 0, 0, undefined],
+      ['p1', '만천홍(새 이름)', 19000, 3, 1, 0, undefined],
+    ]);
+    // 지운 상품·비활성 상품·공동구매로 바뀐 상품은 빼고 이름을 알린다.
+    expect(removedNames).toEqual(['지운 꽃', '비활성', '공동구매']);
+  });
+
+  it('배송이 가장 늦은 회차를 본보기로 쓰고 취소·취소 중·작성 중은 쓰지 않는다', () => {
+    const at = (id: string, day: string, patch: object = {}) => ({
+      ...source,
+      id,
+      schedule: { ...source.schedule, deliveryStartAt: kst(`${day}T01:00:00`).toISOString() },
+      ...patch,
+    });
+    const cancelling = {
+      status: 'CANCELLING' as const,
+      reason: '취소',
+      failedOrderId: null,
+      updatedAt: '2026-10-07T00:00:00.000Z',
+      completedAt: null,
+    };
+    expect(
+      pickRepeatSource([
+        at('old', '2026-09-30'),
+        at('last', '2026-10-07', { status: 'CLOSED' }),
+        at('draft', '2026-10-14', { status: 'DRAFT' }),
+        at('cancelled', '2026-10-21', { status: 'CANCELLED' }),
+        at('cancelling', '2026-10-28', { status: 'SCHEDULED', cancellation: cancelling }),
+      ])?.id,
+    ).toBe('last');
+    expect(pickRepeatSource([at('draft', '2026-10-14', { status: 'DRAFT' })])).toBeNull();
+    expect(pickRepeatSource([])).toBeNull();
   });
 });
