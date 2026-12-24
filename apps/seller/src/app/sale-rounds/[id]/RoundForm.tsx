@@ -15,19 +15,22 @@ import type {
 import { Button, LoadingButton } from '../../../components/Button';
 import { Field, FieldLabel } from '../../../components/Field';
 import {
+  createRoundDraft,
   isRoundDraftDirty,
   parseRoundDraft,
   ROUND_DRAFT_SAVE_DELAY_MS,
+  readStoredDraft,
+  removeStoredDraft,
   resolveRoundDraft,
   roundDraftStorageKey,
   serializeRoundDraft,
+  writeStoredDraft,
 } from './RoundForm.draft';
 import {
   buildSaleRoundItemInputs,
   parseKstDateTimeInput,
   readSafeHttpUrl,
   roundEditLockNotice,
-  toKstDateTimeInput,
   validateRoundFormInput,
 } from './RoundForm.logic';
 import {
@@ -42,6 +45,7 @@ import {
   READ_ONLY_INPUT,
   ScheduleSection,
 } from './RoundForm.sections';
+import { SaveFirstNotice } from './SaveFirstNotice';
 
 // ① 외형 유지(UI 교체 P4): Mantine Stack(md 16px)·Alert·TextInput·Button(md, 저장 중 loading)과 같은 값.
 // 저장 중은 LoadingButton measured(글자·아이콘을 숨긴 Mantine Button loading 실측 모양)다.
@@ -66,56 +70,14 @@ export interface RoundFormProps {
   readOnly?: boolean;
   /** 새 회차 화면 — 임시저장 키를 'new'로 쓰고 서버 updatedAt과 비교하지 않는다. */
   isNew?: boolean;
+  /** 저장하지 않은 입력이 있는지 알린다. 폼이 사라지면 null이다. */
+  onUnsavedChange?: (unsaved: boolean | null) => void;
+  /** 저장하지 않은 입력 때문에 상태 변경을 막을 때마다 하나씩 는다(0이면 안내 없음) — 안내를 띄우고 저장 버튼으로 데려간다. */
+  saveRequest?: number;
 }
 
 /** 임시저장 복원 안내: 불러옴 / 서버 회차가 더 새로워 버림. */
 type DraftNotice = 'restored' | 'stale' | null;
-
-// localStorage는 사생활 보호 모드·저장 공간 부족 등으로 던질 수 있어 모두 감싼다.
-function readStoredDraft(key: string): string | null {
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function writeStoredDraft(key: string, value: string) {
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {}
-}
-
-function removeStoredDraft(key: string) {
-  try {
-    window.localStorage.removeItem(key);
-  } catch {}
-}
-
-function createDraft(round: SellerSaleRound): FormDraft {
-  return {
-    name: round.name,
-    orderOpenAt: toKstDateTimeInput(round.schedule.orderOpenAt),
-    orderCloseAt: toKstDateTimeInput(round.schedule.orderCloseAt),
-    auctionAt: toKstDateTimeInput(round.schedule.auctionAt),
-    deliveryStartAt: toKstDateTimeInput(round.schedule.deliveryStartAt),
-    deliveryEndAt: toKstDateTimeInput(round.schedule.deliveryEndAt),
-    deliveryRegionEnabled: round.deliveryRegion.enabled,
-    maxDeliveryAddresses: round.limits.maxDeliveryAddresses,
-    maxItemQuantity: round.limits.maxItemQuantity,
-    items: [...round.items]
-      .sort((left, right) => left.displayOrder - right.displayOrder)
-      .map((item, index) => ({
-        key: `${item.id}:${index}`,
-        productId: item.productId,
-        name: item.productNameSnapshot,
-        roundPrice: item.roundPrice,
-        saleLimitQuantity: item.saleLimitQuantity,
-        displayOrder: item.displayOrder,
-        roundNote: item.roundNote ?? '',
-      })),
-  };
-}
 
 function readInteger(value: NumericValue): number | null {
   const text = String(value);
@@ -132,14 +94,17 @@ export function RoundForm({
   disabled = false,
   readOnly = false,
   isNew = false,
+  onUnsavedChange,
+  saveRequest = 0,
 }: RoundFormProps) {
-  const [draft, setDraft] = useState(() => createDraft(round));
+  const [draft, setDraft] = useState(() => createRoundDraft(round));
   // 입력이 바뀌었는지 비교할 기준(서버 값·새 회차 기본값).
-  const [baseline, setBaseline] = useState(() => createDraft(round));
+  const [baseline, setBaseline] = useState(() => createRoundDraft(round));
   const [draftNotice, setDraftNotice] = useState<DraftNotice>(null);
   // 저장에 성공한 뒤 다시 고치기 전까지는 임시저장·이탈 경고를 쉰다.
   const [draftSuspended, setDraftSuspended] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const saveButtonRef = useRef<HTMLButtonElement | null>(null);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
   const nameId = useId();
   const [saveFeedback, setSaveFeedback] = useState<CopyFeedback | null>(null);
@@ -172,7 +137,7 @@ export function RoundForm({
   useEffect(() => {
     // 회차가 바뀌기 전에 미뤄 둔 임시저장을 먼저 써 두고 다시 읽는다.
     flushDraft();
-    const next = createDraft(round);
+    const next = createRoundDraft(round);
     let initial = next;
     let notice: DraftNotice = null;
     lastStoredRef.current = null;
@@ -249,7 +214,8 @@ export function RoundForm({
   }, [flushDraft]);
 
   // 저장하지 않은 변경이 있으면 브라우저 이탈(새로고침·탭 닫기)을 경고한다. 저장 중·저장 뒤에는 끈다.
-  const warnBeforeUnload = draftEnabled && dirty && !submitting && !draftSuspended;
+  const unsaved = draftEnabled && dirty && !draftSuspended;
+  const warnBeforeUnload = unsaved && !submitting;
   useEffect(() => {
     if (!warnBeforeUnload) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -260,6 +226,19 @@ export function RoundForm({
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [warnBeforeUnload, flushDraft]);
+
+  // 예약·취소 버튼이 저장하지 않은 입력을 버리지 않도록 화면에 알린다.
+  useEffect(() => {
+    onUnsavedChange?.(unsaved);
+  }, [onUnsavedChange, unsaved]);
+  useEffect(() => () => onUnsavedChange?.(null), [onUnsavedChange]);
+
+  // 저장 버튼은 긴 폼의 맨 아래라 화면 가운데로 데려오고 초점도 옮긴다.
+  useEffect(() => {
+    if (saveRequest === 0) return;
+    saveButtonRef.current?.scrollIntoView({ block: 'center' });
+    saveButtonRef.current?.focus({ preventScroll: true });
+  }, [saveRequest]);
 
   const discardDraft = () => {
     cancelPendingDraft();
@@ -553,8 +532,10 @@ export function RoundForm({
             </AlertDescription>
           </Alert>
         )}
+        {saveRequest > 0 && unsaved && <SaveFirstNotice onDiscard={discardDraft} disabled={busy} />}
         {!readOnly && (
           <LoadingButton
+            ref={saveButtonRef}
             measured
             type="submit"
             size="md"

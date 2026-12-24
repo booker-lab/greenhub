@@ -1,15 +1,18 @@
+import { readFileSync } from 'node:fs';
 import type { Product } from '@greenhub/shared';
 import { describe, expect, it } from 'vitest';
 import type { SellerSaleRound } from '@/hooks/useSaleRounds';
 import {
   buildRoundPageData,
   getRoundAction,
+  hasUnsavedRoundEdits,
   isRoundCancelConfirmationValid,
   isRoundEditable,
   readSafeRoundId,
   resolveRoundCancelAction,
   resolveRoundCancellationProgress,
 } from './page.logic';
+import { createRoundDraft, roundDraftStorageKey, serializeRoundDraft } from './RoundForm.draft';
 
 const ROUND: SellerSaleRound = {
   id: 'round-a',
@@ -233,5 +236,79 @@ describe('회차 취소(관리자 전용)', () => {
     expect(isRoundCancelConfirmationValid('11월 10일 배송', '11월 10일 배송 회차')).toBe(false);
     expect(isRoundCancelConfirmationValid('11월10일 배송 회차', '11월 10일 배송 회차')).toBe(false);
     expect(isRoundCancelConfirmationValid('', '')).toBe(false);
+  });
+});
+
+describe('저장하지 않은 입력이 있으면 상태를 바꾸지 않는다', () => {
+  const NOW = new Date('2026-07-18T01:00:00.000Z');
+  const stored = (roundPrice: number, baseUpdatedAt = ROUND.updatedAt, savedAt = NOW) => {
+    const draft = createRoundDraft(ROUND);
+    const raw = serializeRoundDraft(
+      { ...draft, items: [{ ...draft.items[0], roundPrice }] },
+      savedAt,
+      baseUpdatedAt,
+    );
+    return (key: string) => (key === roundDraftStorageKey('store-a', 'round-a') ? raw : null);
+  };
+  const check = (patch: Partial<Parameters<typeof hasUnsavedRoundEdits>[0]>) =>
+    hasUnsavedRoundEdits({
+      round: ROUND,
+      formUnsaved: null,
+      readStored: () => null,
+      now: NOW,
+      ...patch,
+    });
+
+  it('작성 중·판매 예정 회차는 폼이 알린 값을 그대로 따른다', () => {
+    for (const status of ['DRAFT', 'SCHEDULED'] as const) {
+      const round = { ...ROUND, status };
+      expect(check({ round, formUnsaved: true })).toBe(true);
+      // 폼에서 되돌린 직후 아직 지우지 못한 임시저장이 남아 있어도 폼을 따른다.
+      expect(check({ round, formUnsaved: false, readStored: stored(41_000) })).toBe(false);
+    }
+  });
+
+  it('폼이 아직 없으면 이 기기에 남은 임시저장으로 본다', () => {
+    expect(check({ readStored: stored(41_000) })).toBe(true);
+    expect(check({})).toBe(false);
+    // 저장된 회차와 같은 초안, 기준이 달라진 초안, 만료된 초안은 폼도 복원하지 않는다.
+    expect(check({ readStored: stored(39_000) })).toBe(false);
+    expect(check({ readStored: stored(41_000, '2026-07-17T00:00:00.000Z') })).toBe(false);
+    expect(
+      check({ readStored: stored(41_000, ROUND.updatedAt, new Date('2026-07-01T00:00:00.000Z')) }),
+    ).toBe(false);
+  });
+
+  it('편집할 수 없는 회차(판매 중·주문 마감 등)는 마감·완료를 막지 않는다', () => {
+    for (const status of ['OPEN', 'CLOSED', 'COMPLETED', 'CANCELLED'] as const) {
+      const round = { ...ROUND, status };
+      expect(check({ round, formUnsaved: true, readStored: stored(41_000) })).toBe(false);
+    }
+  });
+});
+
+// 화면은 '@/' alias를 써서 vitest에서 직접 그릴 수 없다. 요청을 보내기 전에 막는 순서를 소스에서 고정한다.
+describe('회차 상세의 저장 먼저 배선', () => {
+  const source = readFileSync(new URL('./page.tsx', import.meta.url), 'utf8');
+  const between = (from: string, to: string) => {
+    const start = source.indexOf(from);
+    const end = source.indexOf(to, start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    return source.slice(start, end);
+  };
+
+  it('예약·마감·완료와 회차 취소는 요청 전에 저장하지 않은 입력을 확인한다', () => {
+    expect(between('const handleAction = async', 'await completeRound(')).toContain(
+      'if (blockUnsavedEdits()) return;',
+    );
+    expect(
+      between('const handleCancelRound = async', "changeStatus(roundId, 'CANCELLED')"),
+    ).toContain('if (blockUnsavedEdits()) return;');
+  });
+
+  it('확인창도 저장하지 않은 입력이 있으면 열지 않는다', () => {
+    expect(source).toMatch(/if \(blockUnsavedEdits\(\)\) return;\s+setAction\(availableAction\);/);
+    expect(source).toMatch(/if \(blockUnsavedEdits\(\)\) return;\s+setCancelOpen\(true\);/);
   });
 });
