@@ -5,8 +5,11 @@ import {
   batchPickupBlockLabel,
   batchPickupBlockReason,
   buildBatchPickupConfirmContent,
+  buildBatchPickupFailures,
   buildBatchPickupSummaryText,
   classifyBatchPickupResponse,
+  defaultBatchPickupSelection,
+  groupBatchPickupByDay,
   isBatchPickupSelectable,
   runBatchPickup,
   summarizeBatchPickup,
@@ -63,9 +66,21 @@ describe('한 번에 수거 선택 가능 판정', () => {
     expect(isBatchPickupSelectable(candidate({ schemaVersion: 2, roundId: null }))).toBe(false);
   });
 
-  it('맡을 수 있는 주문(미배정)과 배정 여부를 모르는 이전 응답은 고를 수 없다', () => {
-    expect(batchPickupBlockReason(candidate({ assignedToMe: false }))).toBe('NOT_MINE');
-    expect(batchPickupBlockReason(candidate({ assignedToMe: undefined }))).toBe('NOT_MINE');
+  it('첫 배송처럼 모두 미배정인 회차 직배송 15곳을 모두 고를 수 있다', () => {
+    const orders = Array.from({ length: 15 }, (_, index) =>
+      candidate({ id: `order-${index + 1}`, assignedToMe: false }),
+    );
+    expect(orders.filter((order) => isBatchPickupSelectable(order))).toHaveLength(15);
+  });
+
+  it('미배정(false)은 고를 수 있고 배정 여부를 모르는 이전 응답은 고를 수 없다', () => {
+    expect(batchPickupBlockReason(candidate({ assignedToMe: false }))).toBeNull();
+    expect(batchPickupBlockReason(candidate({ assignedToMe: undefined }))).toBe(
+      'UNKNOWN_ASSIGNMENT',
+    );
+    expect(
+      batchPickupBlockReason(candidate({ assignedToMe: null as unknown as undefined })),
+    ).toBe('UNKNOWN_ASSIGNMENT');
   });
 
   it('재배송비 결제 대기·운영 확인 필요는 고를 수 없다', () => {
@@ -121,8 +136,10 @@ describe('한 번에 수거 선택 가능 판정', () => {
     expect(batchPickupBlockLabel('PENDING_PHOTO')).toBe('처리 중인 사진이 있어 고를 수 없어요');
     // 다른 주문의 항목은 영향을 주지 않는다.
     expect(isBatchPickupSelectable(candidate({ id: 'order-2' }), context)).toBe(true);
-    // 내 주문이 아닌 행은 고르기 칸 자체가 없다(NOT_MINE이 먼저다).
-    expect(batchPickupBlockReason(candidate({ assignedToMe: false }), context)).toBe('NOT_MINE');
+    // 미배정 주문도 같다.
+    expect(batchPickupBlockReason(candidate({ assignedToMe: false }), context)).toBe(
+      'PENDING_PHOTO',
+    );
   });
 
   it('수거 대기가 아니면 고를 수 없다', () => {
@@ -131,55 +148,74 @@ describe('한 번에 수거 선택 가능 판정', () => {
 });
 
 describe('한 번에 수거 응답 판정(상세 규칙과 같다)', () => {
+  const outcomeOf = async (...args: Parameters<typeof classifyBatchPickupResponse>) =>
+    (await classifyBatchPickupResponse(...args)).outcome;
+
+  it('서버가 거절한 까닭은 읽을 수 있는 문장만 싣고 상태 코드가 섞인 문장은 싣지 않는다', async () => {
+    const rejected = (message: unknown) =>
+      classifyBatchPickupResponse(
+        response(409, { code: 'DRIVER_ORDER_STATE_CONFLICT', message }),
+        'a',
+      );
+    expect(await rejected('이미 다른 기사에게 배정된 주문입니다.')).toEqual({
+      outcome: 'ALREADY_CHANGED',
+      reason: '이미 다른 기사에게 배정된 주문입니다.',
+    });
+    expect((await rejected('DELIVERING → DELIVERING 전환은 허용되지 않습니다.')).reason).toBe(
+      undefined,
+    );
+    expect((await rejected(undefined)).reason).toBeUndefined();
+  });
+
   it('ACK orderId·status가 맞으면 시작', async () => {
-    expect(await classifyBatchPickupResponse(ack('a'), 'a')).toBe('STARTED');
+    expect(await outcomeOf(ack('a'), 'a')).toBe('STARTED');
   });
 
   it('ACK 불일치·본문 해석 실패 2xx는 확인 필요', async () => {
-    expect(await classifyBatchPickupResponse(ack('other'), 'a')).toBe('NEEDS_CHECK');
+    expect(await outcomeOf(ack('other'), 'a')).toBe('NEEDS_CHECK');
     expect(
-      await classifyBatchPickupResponse(response(200, { orderId: 'a', status: 'PREPARING' }), 'a'),
+      await outcomeOf(response(200, { orderId: 'a', status: 'PREPARING' }), 'a'),
     ).toBe('NEEDS_CHECK');
-    expect(await classifyBatchPickupResponse(response(200, null, { malformed: true }), 'a')).toBe(
+    expect(await outcomeOf(response(200, null, { malformed: true }), 'a')).toBe(
       'NEEDS_CHECK',
     );
   });
 
   it('401·AUTHORITY_DENIED·코드 없는 403은 인증 상실', async () => {
-    expect(await classifyBatchPickupResponse(response(401), 'a')).toBe('AUTH_LOST');
+    expect(await outcomeOf(response(401), 'a')).toBe('AUTH_LOST');
     expect(
-      await classifyBatchPickupResponse(
+      await outcomeOf(
         response(403, { code: 'DRIVER_ORDER_AUTHORITY_DENIED' }),
         'a',
       ),
     ).toBe('AUTH_LOST');
-    expect(await classifyBatchPickupResponse(response(403, {}), 'a')).toBe('AUTH_LOST');
+    expect(await outcomeOf(response(403, {}), 'a')).toBe('AUTH_LOST');
   });
 
   it('STATE_CONFLICT·NOT_FOUND는 이미 바뀜', async () => {
     expect(
-      await classifyBatchPickupResponse(
+      await outcomeOf(
         response(409, { code: 'DRIVER_ORDER_STATE_CONFLICT' }),
         'a',
       ),
     ).toBe('ALREADY_CHANGED');
     expect(
-      await classifyBatchPickupResponse(
+      await outcomeOf(
         response(403, { code: 'DRIVER_ORDER_STATE_CONFLICT' }),
         'a',
       ),
     ).toBe('ALREADY_CHANGED');
     expect(
-      await classifyBatchPickupResponse(response(404, { code: 'DRIVER_ORDER_NOT_FOUND' }), 'a'),
+      await outcomeOf(response(404, { code: 'DRIVER_ORDER_NOT_FOUND' }), 'a'),
     ).toBe('ALREADY_CHANGED');
   });
 
   it('5xx·코드 없는 404·그 밖 4xx는 확인 필요', async () => {
-    expect(await classifyBatchPickupResponse(response(500, {}), 'a')).toBe('NEEDS_CHECK');
-    expect(await classifyBatchPickupResponse(response(404, null, { malformed: true }), 'a')).toBe(
+    expect(await outcomeOf(response(500, {}), 'a')).toBe('NEEDS_CHECK');
+    expect(await outcomeOf(response(404, null, { malformed: true }), 'a')).toBe(
       'NEEDS_CHECK',
     );
-    expect(await classifyBatchPickupResponse(response(422, {}), 'a')).toBe('NEEDS_CHECK');
+    expect(await outcomeOf(response(422, {}), 'a')).toBe('NEEDS_CHECK');
   });
 });
 
@@ -331,33 +367,129 @@ describe('한 번에 수거 실행', () => {
   });
 });
 
-describe('한 번에 수거 확인 창·요약 문구', () => {
-  it('주소 목록·상품 총 수·손님 알림 수를 보인다', () => {
-    const content = buildBatchPickupConfirmContent([
-      {
-        id: 'a',
-        address: '경기도 이천시 테스트로 1 101동 202호',
-        deliveryAddress: { address: '경기도 이천시 테스트로 1' },
-        items: [{ quantity: 2 }, { quantity: 1 }],
-      },
-      { id: 'b', address: '서울시 중구 1', quantity: 2 },
-    ]);
-    expect(content.title).toBe('2곳 배송을 시작할까요?');
-    expect(content.places).toEqual([
-      { id: 'a', place: '101동 202호 · 경기도 이천시 테스트로 1' },
-      { id: 'b', place: '서울시 중구 1' },
-    ]);
-    expect(content.itemsLine).toBe('상품 총 5개');
-    expect(content.notice).toBe('손님 2명에게 배송 시작 알림이 가요.');
-    expect(content.confirmLabel).toBe('2곳 배송 시작');
+// 2027-01-26(화) 08:00 KST
+const NOW = new Date('2027-01-25T23:00:00.000Z');
+const TODAY = '2027-01-25T15:00:00.000Z';
+const TOMORROW = '2027-01-26T15:00:00.000Z';
+
+describe('한 번에 수거 기본 고르기·날짜 묶음', () => {
+  it('오늘(서울 날짜) 배송인 주문만 미배정·내 주문 모두 미리 고른다', () => {
+    const orders = [
+      candidate({ id: 'unassigned', assignedToMe: false, deliveryDate: TODAY }),
+      candidate({ id: 'mine', deliveryDate: TODAY }),
+      candidate({ id: 'tomorrow', assignedToMe: false, deliveryDate: TOMORROW }),
+      candidate({ id: 'yesterday', deliveryDate: '2027-01-25T14:59:59.000Z' }),
+      candidate({
+        id: 'no-date',
+        deliveryDate: undefined,
+        schemaVersion: 2,
+        roundId: 'r',
+      }),
+    ];
+    expect(orders.every((order) => isBatchPickupSelectable(order))).toBe(true);
+    expect([...defaultBatchPickupSelection(orders, NOW)]).toEqual(['unassigned', 'mine']);
   });
 
-  it('한 주문이라도 수량을 모르면 상품 총 수를 쓰지 않는다', () => {
-    const content = buildBatchPickupConfirmContent([
-      { id: 'a', address: 'x', quantity: 1 },
-      { id: 'b', address: 'y' },
+  it('오늘 배송이어도 고를 수 없는 주문(모름·결제 전·사진 대기)은 미리 고르지 않는다', () => {
+    const orders = [
+      candidate({ id: 'unknown', assignedToMe: undefined, deliveryDate: TODAY }),
+      candidate({ id: 'unpaid', redeliveryPayment: undefined, deliveryDate: TODAY }),
+      candidate({ id: 'photo', assignedToMe: false, deliveryDate: TODAY }),
+      candidate({ id: 'ok', assignedToMe: false, deliveryDate: TODAY }),
+    ];
+    expect([
+      ...defaultBatchPickupSelection(orders, NOW, { pendingPhotoOrderIds: new Set(['photo']) }),
+    ]).toEqual(['ok']);
+  });
+
+  it('날짜가 섞이면 오늘 → 날짜순 → 모름으로 나누고 묶음 안은 내 주문이 먼저다', () => {
+    const groups = groupBatchPickupByDay(
+      [
+        candidate({ id: 'none', deliveryDate: null }),
+        candidate({ id: 'later', deliveryDate: '2027-02-01T15:00:00.000Z' }),
+        candidate({ id: 'tomorrow', deliveryDate: TOMORROW }),
+        candidate({ id: 'today-new', assignedToMe: false, deliveryDate: TODAY }),
+        candidate({ id: 'today-mine', deliveryDate: TODAY }),
+      ],
+      NOW,
+    );
+    expect(groups.map((group) => [group.title, group.orders.map((order) => order.id)])).toEqual([
+      ['오늘 배송', ['today-mine', 'today-new']],
+      ['1월 27일(수) 배송', ['tomorrow']],
+      ['2월 2일(화) 배송', ['later']],
+      ['배송일을 모르는 주문', ['none']],
     ]);
-    expect(content.itemsLine).toBeNull();
+  });
+});
+
+describe('한 번에 수거 확인 창·요약 문구', () => {
+  it('품목별 개수·주소·되돌릴 수 없는 알림을 보인다', () => {
+    const content = buildBatchPickupConfirmContent(
+      [
+        {
+          id: 'a',
+          address: '경기도 이천시 테스트로 1 101동 202호',
+          deliveryAddress: { address: '경기도 이천시 테스트로 1' },
+          items: [
+            { productName: '호접란', quantity: 2 },
+            { productName: '덴파레', quantity: 1 },
+          ],
+          assignedToMe: true,
+          deliveryDate: TODAY,
+        },
+        {
+          id: 'b',
+          address: '서울시 중구 1',
+          items: [{ productName: '호접란', quantity: 2 }],
+          assignedToMe: true,
+          deliveryDate: TODAY,
+        },
+      ],
+      NOW,
+    );
+    expect(content).toEqual({
+      title: '2곳 배송을 시작할까요?',
+      items: [
+        { name: '호접란', count: 4 },
+        { name: '덴파레', count: 1 },
+      ],
+      itemsLine: '상품 총 5개',
+      places: [
+        { place: '101동 202호 · 경기도 이천시 테스트로 1', count: 1 },
+        { place: '서울시 중구 1', count: 1 },
+      ],
+      otherDayLine: null,
+      assignment: null,
+      notice: '손님 2명에게 배송 시작 알림이 바로 가고 되돌릴 수 없어요.',
+      confirmLabel: '2곳 배송 시작',
+    });
+  });
+
+  it('미배정 주문은 지역만 묶어 보이고 배정 안내를, 다른 날 주문은 날짜와 곳 수를 알린다', () => {
+    const order = (id: string, deliveryDate: string) => ({
+      id,
+      address: '경기도 이천시 창전동',
+      items: [{ productName: '호접란', quantity: 1 }],
+      assignedToMe: false,
+      deliveryDate,
+    });
+    const content = buildBatchPickupConfirmContent(
+      [order('a', TODAY), order('b', TODAY), order('c', TOMORROW)],
+      NOW,
+    );
+    expect(content.places).toEqual([{ place: '경기도 이천시 창전동', count: 3 }]);
+    expect(content.assignment).toBe('아직 아무도 맡지 않은 3곳은 시작하면 내 배송으로 배정돼요.');
+    expect(content.otherDayLine).toBe('오늘 배송이 아닌 주문이 있어요: 1월 27일(수) 배송 1곳');
+  });
+
+  it('한 주문이라도 품목·수량을 모르면 품목별 개수·상품 총 수를 쓰지 않는다', () => {
+    const known = { id: 'a', address: 'x', items: [{ productName: '호접란', quantity: 1 }] };
+    const noItems = buildBatchPickupConfirmContent([known, { id: 'b', quantity: 2 }], NOW);
+    expect(noItems.items).toBeNull();
+    expect(noItems.itemsLine).toBe('상품 총 3개');
+    const noCount = buildBatchPickupConfirmContent([known, { id: 'b' }], NOW);
+    expect(noCount.items).toBeNull();
+    expect(noCount.itemsLine).toBeNull();
   });
 
   it('확인 필요가 있으면 배송 중 탭에서 확인하라고 안내한다', () => {
@@ -369,5 +501,51 @@ describe('한 번에 수거 확인 창·요약 문구', () => {
     });
     expect(text.line).toBe('배송 시작 2곳 · 확인 필요 1곳');
     expect(text.notes.join(' ')).toContain('배송 중 탭');
+  });
+
+  it('일부가 실패해도 나머지를 보내고, 실패한 주문만 지역·상품·까닭과 함께 보인다', async () => {
+    const orders = ['a', 'b', 'c', 'd'].map((id) => ({
+      id,
+      address: '경기도 이천시 창전동',
+      items: [{ productName: `화분 ${id}`, quantity: 1 }],
+      assignedToMe: false,
+    }));
+    const run = await runBatchPickup({
+      orders,
+      isCurrent: () => true,
+      send: async (order) => {
+        if (order.id === 'b') {
+          return response(409, {
+            code: 'DRIVER_ORDER_STATE_CONFLICT',
+            message: '이미 다른 기사에게 배정된 주문입니다.',
+          });
+        }
+        if (order.id === 'c') {
+          return response(403, {
+            code: 'DRIVER_ORDER_STATE_CONFLICT',
+            message: 'DELIVERING → DELIVERING 전환은 허용되지 않습니다.',
+          });
+        }
+        if (order.id === 'd') throw new Error('timeout');
+        return ack(order.id);
+      },
+    });
+    expect(summarizeBatchPickup(run.results)).toEqual({
+      started: 1,
+      alreadyChanged: 2,
+      needsCheck: 1,
+      notSent: 0,
+    });
+    const place = '경기도 이천시 창전동';
+    expect(buildBatchPickupFailures(orders, run.results)).toEqual([
+      { id: 'b', place, items: '화분 b · 1개', reason: '이미 다른 기사에게 배정된 주문입니다.' },
+      {
+        id: 'c',
+        place,
+        items: '화분 c · 1개',
+        reason: '다른 기사가 먼저 맡았거나 주문 상태가 먼저 바뀌었어요.',
+      },
+      { id: 'd', place, items: '화분 d · 1개', reason: '처리됐는지 확인이 필요해요.' },
+    ]);
   });
 });
