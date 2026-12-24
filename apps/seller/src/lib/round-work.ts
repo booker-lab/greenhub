@@ -95,6 +95,8 @@ function save(userId: string, rounds: Record<string, RoundWork>) {
   }
   const raw = JSON.stringify({ userId, rounds });
   try {
+    // 주인을 모르면 다른 계정이 썼을 때 지울 수 없으므로 이 화면에서만 쓴다.
+    if (!userId) throw new Error('사용자 ID가 없습니다.');
     window.localStorage.setItem(STORAGE_KEY, raw);
     unsaved = null;
   } catch {

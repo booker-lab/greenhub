@@ -46,6 +46,15 @@ const buy = (roundId: string, bought: Record<string, number>, userId = 'seller-1
   }));
 
 describe('회차 메모(산 개수·포장 체크) 저장', () => {
+  it('누구의 것인지 모르면 저장소에 쓰지 않고 그 화면에서만 쓴다', () => {
+    buy('round-a', { 'product-1': 3 }, '');
+    expect(store.size).toBe(0);
+    expect(work('')['round-a']?.bought).toEqual({ 'product-1': 3 });
+    expect(isRoundWorkUnsaved()).toBe(true);
+    claimRoundWork('seller-1');
+    expect(readRoundWorkSnapshot()).toBeNull();
+  });
+
   it('회차마다 산 개수와 포장 체크를 따로 기억하고, 바뀌면 알린다', () => {
     const changed = vi.fn();
     const stop = subscribeRoundWork(changed);
