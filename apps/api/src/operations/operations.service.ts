@@ -133,6 +133,40 @@ export class OperationsService {
     };
   }
 
+  /**
+   * 모든 가게의 열린 기록(어드민 "처리할 일"). 긴급 → 주의 → 참고, 같은 중요도는 최근 갱신 순이다.
+   * 권한은 부르는 관리자 컨트롤러가 확인한다. 응답 필드는 판매자 목록과 같은 안전한 필드다.
+   */
+  async listOpenIssuesForAdmin(
+    limit: number,
+  ): Promise<{ items: Record<string, unknown>[]; count: number; capped: boolean }> {
+    const open = this.firestore.collection('operationIssues').where('status', '==', 'OPEN');
+    const openSnap = await open.limit(OPERATION_ISSUE_LIST_SCAN_LIMIT).get();
+    const capped = openSnap.docs.length >= OPERATION_ISSUE_LIST_SCAN_LIMIT;
+    const byId = new Map<string, OperationIssue>();
+    for (const doc of openSnap.docs) byId.set(doc.id, doc.data() as OperationIssue);
+    if (capped) {
+      // 훑기 상한은 문서 ID 순서로 자르므로, 긴급 기록이 범위 밖에 남지 않게 따로 읽는다.
+      const criticalSnap = await open
+        .where('severity', '==', 'critical')
+        .limit(OPERATION_ISSUE_LIST_SCAN_LIMIT)
+        .get();
+      for (const doc of criticalSnap.docs) byId.set(doc.id, doc.data() as OperationIssue);
+    }
+    const rank = (issue: OperationIssue) => {
+      const index = ['critical', 'warning', 'info'].indexOf(String(issue['severity']));
+      return index === -1 ? Number.MAX_SAFE_INTEGER : index;
+    };
+    const sorted = [...byId.values()].sort(
+      (left, right) => rank(left) - rank(right) || this.compareIssues(left, right),
+    );
+    return {
+      items: sorted.slice(0, limit).map((issue) => this.toSafeResponse(issue)),
+      count: sorted.length,
+      capped,
+    };
+  }
+
   async getIssueForStore(
     storeId: string,
     issueId: string,
