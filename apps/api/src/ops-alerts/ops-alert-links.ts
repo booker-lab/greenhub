@@ -1,5 +1,5 @@
 // 운영 알림이 여는 판매자 앱(어드민 포함) 화면. 실제로 있는 주소만 적는다.
-// 화면 주소를 바꾸면 이미 보낸 알림의 링크도 끊기므로 여기 적힌 주소를 함께 확인한다(ops-alert-links.spec.ts).
+// 화면 주소를 바꾸면 이미 보낸 알림의 링크도 끊기므로 여기 적힌 주소를 함께 확인한다(ops-alert.spec.ts).
 export type OpsAlertLink = { label: string; path: `/${string}` };
 
 export const OPS_ALERT_LINKS = {
