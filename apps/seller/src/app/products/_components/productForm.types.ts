@@ -1,4 +1,5 @@
 import { defaultMarketRefForm, type MarketRefForm } from '@/lib/market-price';
+import type { PhotoByKind } from './photoKind';
 import { defaultExtras, type ProductExtrasForm } from './productExtras';
 import { defaultSelection, type SelectionForm } from './TouchSelector';
 
@@ -31,6 +32,8 @@ export interface ProductFormData {
   saleType: 'normal' | 'group';
   groupConfig: GroupConfigForm;
   images: string[];
+  /** 사진 종류마다 images에 있는 주소 하나. 순서를 바꿔도 사진을 따라간다. */
+  photoByKind: PhotoByKind;
   varietyId: string;
   selection: SelectionForm;
   /** 고르는 기준. 경매에서 이 기준에 맞는 꽃만 골라 보낸다는 약속이다. */
@@ -50,6 +53,8 @@ export interface ProductFormProps {
   storeId: string;
   token: string;
   initialData?: Partial<ProductFormData>;
+  /** 불러온 상품에 photoByKind가 저장돼 있었는지. 종류를 모두 지웠을 때 빈 객체를 보낼지 정한다. */
+  hasStoredPhotoByKind?: boolean;
   onSuccess: () => void;
 }
 
@@ -69,6 +74,7 @@ export function defaultForm(): ProductFormData {
       groupDeliveryMethod: 'direct',
     },
     images: [],
+    photoByKind: {},
     varietyId: '',
     selection: defaultSelection(),
     pickCriteria: [],
