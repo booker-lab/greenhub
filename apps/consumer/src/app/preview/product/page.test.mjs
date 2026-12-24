@@ -223,3 +223,13 @@ test('검색에 나오지 않는다', async () => {
     assert.doesNotMatch(file, /preview\/|'\/preview/, name);
   }
 });
+
+test('그리다 오류가 나면 머리·링크·조회 없이 다시 보기만 보인다', () => {
+  const { default: PreviewError } = loadStatic('@/app/preview/product/error');
+  const html = renderToStaticMarkup(
+    React.createElement(PreviewError, { error: new Error('x'), retry() {} }),
+  );
+  assert.match(html, /미리보기를 그리지 못했어요/);
+  assert.match(html, /<button[^>]*>다시 보기<\/button>/);
+  assert.doesNotMatch(html, /<a |고객센터/);
+});

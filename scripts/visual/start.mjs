@@ -270,6 +270,8 @@ if (appName === 'consumer') {
     NEXT_PUBLIC_PORTONE_STORE_ID: 'store-visual-harness',
     NEXT_PUBLIC_PORTONE_KAKAOPAY_CHANNEL_KEY: 'channel-key-visual-harness-kakaopay',
     // 상품 상세 미리보기를 여는 판매자 앱. 운영은 shared의 고정 주소만 쓴다(lib/seller-app-origin.ts).
+    // 판매자 하네스의 사진 저장소. next/image가 이 저장소 사진도 받아야 두 앱을 함께 띄워 미리보기를 볼 수 있다.
+    NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: EMULATOR.storageBucket,
     NEXT_PUBLIC_SELLER_APP_ORIGIN: sellerHarnessOrigin(host, phone ? PHONE_PORT_OFFSET : 0),
   });
 }
