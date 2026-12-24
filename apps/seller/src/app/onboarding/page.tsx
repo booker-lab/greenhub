@@ -11,6 +11,7 @@ import { notify } from '@/components/AppToaster';
 import { CARD_BUTTON, ERROR_TEXT, FIELD_INPUT, HINT, SUB_BUTTON } from '@/components/form-parts';
 import { PageHeader } from '@/components/PageHeader';
 import { WorkCard } from '@/components/WorkCard';
+import { SELLER_HOME_PATH } from '@/lib/admin-landing';
 import { ApiError, apiJson } from '@/lib/api';
 import { logout } from '@/lib/logout';
 import { confirmSessionStore } from '@/lib/onboarding-session';
@@ -162,7 +163,7 @@ export default function OnboardingPage() {
   // update({})는 jwt 콜백이 API로 다시 검증하게 하고 갱신된 세션 쿠키를 받는다(클라이언트 값은 쓰지 않는다).
   async function enterSellerHome(storeId: string): Promise<boolean> {
     const confirmed = await confirmSessionStore({ refresh: () => update({}), storeId });
-    if (confirmed) window.location.assign('/orders');
+    if (confirmed) window.location.assign(SELLER_HOME_PATH);
     return confirmed;
   }
 
