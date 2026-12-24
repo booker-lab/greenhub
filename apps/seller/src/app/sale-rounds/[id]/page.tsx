@@ -261,7 +261,6 @@ function RoundEditor({
 function RoundProgress({
   round,
   storeId,
-  accessToken,
   completing,
   operationLoading,
   onComplete,
@@ -270,7 +269,6 @@ function RoundProgress({
 }: {
   round: SellerSaleRound;
   storeId: string | null;
-  accessToken: string | null;
   completing: boolean;
   operationLoading: boolean;
   onComplete: () => Promise<void>;
@@ -304,18 +302,13 @@ function RoundProgress({
           // 주문받는 동안의 품목은 아래 구매 목록에 있다. 마감하면 카드에서 산 꽃을 적는다.
           detail={round.status === 'CLOSED' ? round : null}
           orders={roundOrders}
-          storeId={storeId}
-          accessToken={accessToken}
           completing={completing}
           completeDisabled={operationLoading}
           onComplete={onComplete}
-          onOrdersChanged={refresh}
         />
       )}
       <RoundOrdersSection
         round={round}
-        storeId={storeId}
-        accessToken={accessToken}
         roundOrders={roundOrders}
         waiting={waiting}
         error={error}
@@ -338,7 +331,6 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
   const { data: session } = useSession();
   const role = session?.user.role ?? null;
   const storeId = session?.user.storeId ?? null;
-  const accessToken = session?.user.accessToken ?? null;
   const [round, setRound] = useState<SellerSaleRound | null>(null);
   const [detailLoading, setDetailLoading] = useState(true);
   const [detailError, setDetailError] = useState<string | null>(null);
@@ -561,7 +553,6 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
             <RoundProgress
               round={round}
               storeId={storeId}
-              accessToken={accessToken}
               completing={pendingOperation === 'complete'}
               operationLoading={operationLoading}
               onComplete={handleTodoComplete}

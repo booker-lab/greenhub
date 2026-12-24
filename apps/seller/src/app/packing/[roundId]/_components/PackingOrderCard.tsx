@@ -77,10 +77,10 @@ export function PackingOrderCard({
           className={`flex size-14 shrink-0 cursor-pointer appearance-none items-center justify-center rounded-[16px] border-2 border-solid p-0 outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary ${
             packed
               ? 'border-primary bg-primary text-primary-foreground'
-              : 'border-input bg-card text-muted-foreground hover:bg-frame'
+              : 'border-input bg-card hover:bg-frame'
           }`}
         >
-          <Check className="size-7" strokeWidth={3} aria-hidden />
+          {packed && <Check className="size-7" strokeWidth={3} aria-hidden />}
         </button>
       </div>
 

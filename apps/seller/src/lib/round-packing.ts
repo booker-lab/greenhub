@@ -1,4 +1,5 @@
 import type { OrderStatus, RoundPackingRow } from '@greenhub/shared';
+import type { BulkPrepareOrder } from './round-orders';
 
 // 회차 포장 목록(GET /stores/:storeId/orders/packing-list)을 화면이 쓰는 묶음으로 나눈다
 // (work-app-convenience-plan.md Q56·Q62). 주문 상태는 서버 값만 쓰고, 포장 체크는 이 기기의 메모다.
@@ -44,6 +45,19 @@ export function groupPackingRows(
     else groups.toPack.push(row);
   }
   return groups;
+}
+
+/** 모두 준비 시작에 넘길 주문. 취소 처리 중인 주문은 서버가 준비 시작을 받지 않으므로 뺀다. */
+export function bulkPrepareOrders(rows: readonly RoundPackingRow[]): BulkPrepareOrder[] {
+  return rows
+    .filter((row) => !row.cancelling)
+    .map((row) => ({
+      id: row.orderId,
+      status: row.status,
+      orderNumber: row.orderNumber ?? undefined,
+      buyerName: row.buyerName ?? undefined,
+      createdAt: row.createdAt ?? '',
+    }));
 }
 
 /** 꽃을 받을 분: 선물이면 받는 분, 아니면 주문자. */

@@ -8,12 +8,12 @@ import { buildOrdersHref } from '@/app/orders/orders-deep-link';
 import { ROUND_COMPLETE_CONFIRM } from '@/app/sale-rounds/[id]/page.logic';
 import { ConfirmModal } from '@/components/ConfirmModal';
 import {
-  BulkPrepareConfirm,
-  BulkPrepareResult,
-  bulkPrepareLabel,
-} from '@/components/RoundBulkPrepare';
-import { TodoButton, TodoButtonLink, TodoCard, type TodoCardItem } from '@/components/TodoCard';
-import { useRoundBulkPrepare } from '@/hooks/useRoundBulkPrepare';
+  TodoButton,
+  TodoButtonLink,
+  TodoCard,
+  type TodoCardItem,
+  TodoSubButtonLink,
+} from '@/components/TodoCard';
 import { useRoundWork } from '@/hooks/useRoundWork';
 import type { SellerSaleRound } from '@/hooks/useSaleRounds';
 import { buildPurchaseProgress } from '@/lib/purchase-progress';
@@ -63,12 +63,9 @@ export function TodayRoundCard({
   detailFailed = false,
   onRetryDetail = () => {},
   orders,
-  storeId,
-  accessToken,
   completing,
   completeDisabled,
   onComplete,
-  onOrdersChanged,
 }: {
   round: SaleRound;
   /** 상품별 수량. 아직 받지 못했으면 null이고 품목 줄만 비운다. */
@@ -78,22 +75,13 @@ export function TodayRoundCard({
   onRetryDetail?: () => void;
   /** 이 회차의 진행 중 주문. */
   orders: readonly Order[];
-  storeId: string | null;
-  accessToken: string | null;
   completing: boolean;
   completeDisabled: boolean;
   onComplete: () => Promise<void>;
-  onOrdersChanged: () => void;
 }) {
   const now = useMinuteNow();
   const counts = useMemo(() => countRoundOrders(orders), [orders]);
   const work = useRoundWork(round.id);
-  const bulk = useRoundBulkPrepare({
-    storeId,
-    accessToken,
-    roundOrders: orders,
-    onDone: onOrdersChanged,
-  });
   const [confirmingComplete, setConfirmingComplete] = useState(false);
   const [completeError, setCompleteError] = useState<string | null>(null);
 
@@ -118,13 +106,14 @@ export function TodayRoundCard({
   // 상품별 수량과 합계가 어긋나 보이지 않게, 상세를 받았으면 그 합계를 쓴다.
   const flowers = n(purchase?.orderedTotal ?? round.counters.orderedItemQuantity);
   const roundHref = `/sale-rounds/${encodeURIComponent(round.id)}`;
-  const prepareButton = (
-    <TodoButton onClick={bulk.openConfirm} disabled={bulk.running || !storeId}>
-      {bulkPrepareLabel(bulk)}
-    </TodoButton>
-  );
   const link = (href: string, label: string) => (
     <TodoButtonLink render={<Link href={href} />}>{label}</TodoButtonLink>
+  );
+
+  const packingLink = (
+    <TodoSubButtonLink render={<Link href={packingHref(round.id)} />}>
+      포장 목록 보기
+    </TodoSubButtonLink>
   );
 
   // 마감 뒤 준비 시작 전에는 꽃을 사고 포장한다. 이미 준비 시작했어도 적어 둔 꽃이 모자라면 배송 전까지 이어 적는다.
@@ -135,36 +124,22 @@ export function TodayRoundCard({
     (stage === 'READY' && progress?.recorded && !progress.done)
   ) {
     return (
-      <>
-        <PurchaseCard
-          auctionAt={round.schedule.auctionAt}
-          deliveryStartAt={round.schedule.deliveryStartAt}
-          beforeAuction={stage === 'AUCTION'}
-          progress={progress}
-          images={Object.fromEntries(
-            (detail?.items ?? []).map((item) => [item.productId, item.productImageUrlSnapshot]),
-          )}
-          unsaved={work.unsaved}
-          failed={detailFailed}
-          onRetry={onRetryDetail}
-          onBought={work.setBought}
-          packAction={
-            <>
-              {link(packingHref(round.id), '포장하기')}
-              {prepareButton}
-            </>
-          }
-          otherAction={
-            <>
-              {link(packingHref(round.id), '포장 목록 보기')}
-              {prepareButton}
-            </>
-          }
-          shortageHref={(productId) => shortageHref(round.id, productId)}
-        />
-        <BulkPrepareResult bulk={bulk} />
-        <BulkPrepareConfirm bulk={bulk} />
-      </>
+      <PurchaseCard
+        auctionAt={round.schedule.auctionAt}
+        deliveryStartAt={round.schedule.deliveryStartAt}
+        beforeAuction={stage === 'AUCTION'}
+        progress={progress}
+        images={Object.fromEntries(
+          (detail?.items ?? []).map((item) => [item.productId, item.productImageUrlSnapshot]),
+        )}
+        unsaved={work.unsaved}
+        failed={detailFailed}
+        onRetry={onRetryDetail}
+        onBought={work.setBought}
+        packAction={link(packingHref(round.id), '포장하기')}
+        otherAction={packingLink}
+        shortageHref={(productId) => shortageHref(round.id, productId)}
+      />
     );
   }
 
@@ -205,7 +180,12 @@ export function TodayRoundCard({
           title: `기사가 가져갈 주문 ${n(byBucket.PREPARING)}건`,
           body: `${formatDayTime(round.schedule.deliveryStartAt)}부터 배송해요`,
           items,
-          action: link(buildOrdersHref({ tab: 'WAITING', roundId: round.id }), '포장한 주문 보기'),
+          action: (
+            <div className="flex flex-col gap-2">
+              {link(buildOrdersHref({ tab: 'WAITING', roundId: round.id }), '포장한 주문 보기')}
+              {packingLink}
+            </div>
+          ),
         };
       case 'DELIVERING':
         return {
@@ -214,9 +194,11 @@ export function TodayRoundCard({
             byBucket.PREPARING > 0
               ? `출발 전 ${n(byBucket.PREPARING)}건이 남아 있어요`
               : `${formatDayTime(round.schedule.deliveryEndAt)}까지 배송해요`,
-          action: link(
-            buildOrdersHref({ tab: 'IN_DELIVERY', roundId: round.id }),
-            '배송 상황 보기',
+          action: (
+            <div className="flex flex-col gap-2">
+              {link(buildOrdersHref({ tab: 'IN_DELIVERY', roundId: round.id }), '배송 상황 보기')}
+              {byBucket.PREPARING > 0 && packingLink}
+            </div>
           ),
         };
       case 'HELD':
@@ -266,7 +248,6 @@ export function TodayRoundCard({
       >
         {view.body}
       </TodoCard>
-      <BulkPrepareResult bulk={bulk} />
       {completeError && (
         <Alert variant="destructive" role="alert">
           <AlertTitle>회차를 완료하지 못했어요</AlertTitle>

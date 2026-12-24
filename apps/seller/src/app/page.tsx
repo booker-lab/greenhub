@@ -100,7 +100,7 @@ export default function TodayPage() {
   });
   const [completedName, setCompletedName] = useState<string | null>(null);
 
-  // 로그인 토큰이 갱신되면 목록을 처음부터 다시 받는다. 그 사이 카드가 사라지면 한꺼번에 준비 시작이 중간에 멈추므로
+  // 로그인 토큰이 갱신되면 목록을 처음부터 다시 받는다. 그 사이 카드가 사라지면 적고 있던 산 꽃 칸이 닫히므로
   // 새 목록을 받을 때까지 같은 가게의 마지막 목록을 그대로 쓴다.
   const [snapshot, setSnapshot] = useState<{ storeId: string | null; orders: Order[] } | null>(
     null,
@@ -189,17 +189,11 @@ export default function TodayPage() {
           detailFailed={roundDetails.failed}
           onRetryDetail={roundDetails.retry}
           orders={roundOrders}
-          storeId={storeId}
-          accessToken={accessToken}
           completing={saleRounds.pendingOperation === 'complete'}
           completeDisabled={saleRounds.operationLoading}
           onComplete={async () => {
             await saleRounds.completeRound(round.id);
             setCompletedName(round.name);
-          }}
-          onOrdersChanged={() => {
-            refreshOrders();
-            void saleRounds.refetch();
           }}
         />
       );

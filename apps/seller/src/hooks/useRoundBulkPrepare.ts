@@ -1,8 +1,8 @@
 'use client';
 
-import type { Order } from '@greenhub/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  type BulkPrepareOrder,
   type BulkPrepareOutcome,
   type BulkPrepareTarget,
   listBulkPrepareTargets,
@@ -23,7 +23,7 @@ export interface RoundBulkPrepare {
 }
 
 /**
- * 한 회차의 결제 완료 주문을 한꺼번에 준비 시작한다. 회차 상세와 오늘 화면이 함께 쓴다.
+ * 한 회차의 결제 완료 주문을 한꺼번에 준비 시작한다. 포장 목록 끝에서 쓴다.
  * 확인창을 거쳐 주문마다 기존 단건 요청을 차례로 보낸다.
  */
 export function useRoundBulkPrepare({
@@ -35,7 +35,7 @@ export function useRoundBulkPrepare({
   storeId: string | null;
   accessToken: string | null;
   /** 이 회차의 주문만 넘긴다. */
-  roundOrders: readonly Order[];
+  roundOrders: readonly BulkPrepareOrder[];
   /** 요청을 모두 보낸 뒤(성공·실패 상관없이) 목록을 다시 받는다. */
   onDone: () => void;
 }): RoundBulkPrepare {

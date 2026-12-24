@@ -120,6 +120,19 @@ export function TodoButton({ className = '', ...props }: ComponentProps<typeof B
   return <Button className={`${TODO_BUTTON} ${className}`} {...props} />;
 }
 
+const TODO_SUB_BUTTON =
+  'h-12 rounded-[14px] bg-white/12 text-white hover:bg-white/20 focus-visible:outline-white disabled:bg-white/12 disabled:text-white disabled:opacity-45';
+
+/** 초록 카드 안의 보조 버튼. 주요 버튼(연두)과 겨루지 않게 면을 옅게 둔다. */
+export function TodoSubButton({ className = '', ...props }: ComponentProps<typeof Button>) {
+  return <Button className={`${TODO_SUB_BUTTON} ${className}`} {...props} />;
+}
+
+/** 초록 카드 안의 보조 링크. */
+export function TodoSubButtonLink({ className = '', ...props }: ComponentProps<typeof ButtonLink>) {
+  return <ButtonLink className={`${TODO_SUB_BUTTON} ${className}`} {...props} />;
+}
+
 /** 초록 카드 안의 주요 링크(다른 화면으로 간다). */
 export function TodoButtonLink({ className = '', ...props }: ComponentProps<typeof ButtonLink>) {
   return <ButtonLink className={`${TODO_BUTTON} ${className}`} {...props} />;

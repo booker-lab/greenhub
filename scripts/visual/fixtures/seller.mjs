@@ -192,6 +192,33 @@ const ARCHIVED_ORDERS_MORE = [
   }),
 ];
 
+/** 회차 포장 목록 행(서버 round-packing-read-model과 같은 모양). 결제 대기·취소·종결 주문은 빠진다. */
+function packingRows(orders) {
+  return orders
+    .filter((order) => !['PENDING', 'CANCELLED', 'CLOSED_UNDELIVERED'].includes(order.status))
+    .map((order) => ({
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      status: order.status,
+      cancelling: order.cancelling === true,
+      createdAt: order.createdAt,
+      buyerName: order.buyerName,
+      recipientName: order.gift?.recipientName ?? null,
+      addressLabel: order.deliveryAddress.addressDetail || order.deliveryAddress.address,
+      packageLabel: order.packageLabel ?? null,
+      requestNote: order.requestNote ?? null,
+      items: order.orderItems.map((item) => ({
+        roundItemId: item.roundItemId,
+        productId: item.productId,
+        productName: item.productName,
+        quantity: item.quantity,
+        options: (item.selectedOptions ?? []).map(
+          (option) => `${option.groupName}: ${option.choiceLabel}`,
+        ),
+      })),
+    }));
+}
+
 function roundOrder(id, orderNumber, status, items, extra = {}) {
   const orderItems = items.map(([name, unitPrice, quantity]) => {
     const index = ['빅립', '만천홍', 'v3'].indexOf(name) + 1;
@@ -1230,6 +1257,16 @@ export const routes = [
       ],
     }),
   ],
+  // 회차 포장 목록(판매자 앱 /packing/[회차]). 주문 상세 경로보다 먼저 둔다.
+  [
+    'GET',
+    /^\/stores\/[^/]+\/orders\/packing-list$/,
+    ({ url }) => ({
+      body: packingRows(
+        SELLER_ORDERS.filter((order) => order.roundId === url.searchParams.get('roundId')),
+      ),
+    }),
+  ],
   // 홈의 끝난 주문 건수(완료·취소 탭). 주문 상세 경로보다 먼저 둔다(summary를 주문 id로 읽지 않게).
   [
     'GET',
@@ -1815,23 +1852,58 @@ export const screens = [
   {
     id: 'modal-round-bulk-prepare',
     group: '판매자 · 모달',
-    title: '회차 상세 · 모두 준비 시작 확인',
-    path: '/sale-rounds/round-open',
-    firestore: true,
+    title: '포장 목록 · 모두 준비 시작 확인',
+    path: '/packing/round-today',
+    scenario: 'packing',
     steps: [{ clickSelector: 'button:has-text("모두 준비 시작")' }],
     viewport: true,
   },
   {
     id: 'round-bulk-prepare-submit',
     group: '판매자',
-    title: '회차 상세 · 모두 준비 시작 실행',
-    path: '/sale-rounds/round-open',
-    firestore: true,
+    title: '포장 목록 · 모두 준비 시작 실행',
+    path: '/packing/round-today',
+    scenario: 'packing',
     steps: [
       { clickSelector: 'button:has-text("모두 준비 시작")' },
       { clickSelector: '[role="dialog"] button:has-text("건 준비 시작")' },
     ],
   },
+  {
+    id: 'today-purchase-entry',
+    group: '판매자 · 오늘',
+    title: '오늘 · 산 꽃 적는 중',
+    path: '/',
+    scenario: 'packing',
+    firestore: true,
+    steps: [
+      { clickSelector: 'button:has-text("산 꽃 적기")' },
+      { clickSelector: 'button[aria-label="동양란 빅립 다 샀어요"]' },
+      { clickSelector: 'button[aria-label="동양란 만천홍 하나 더하기"]' },
+    ],
+  },
+  {
+    id: 'shortage',
+    group: '판매자 · 포장',
+    title: '모자란 꽃',
+    path: '/packing/round-today/shortage?product=product-1',
+    scenario: 'packing',
+  },
+  ...[
+    ['mixed', '취소 중·나간 주문 섞임'],
+    ['prepared', '모두 준비 시작한 뒤'],
+    ['empty', '주문 없음'],
+    ['round-cancelled', '취소된 회차'],
+    ['slow', '불러오는 중'],
+    ['error', '조회 오류'],
+  ].map(([state, title]) => ({
+    id: `packing-${state}`,
+    group: '판매자 · 포장',
+    title: `포장 목록 · ${title}`,
+    path: '/packing/round-today',
+    scenario: `packing-${state}`,
+    ...(state === 'error' ? { expectedErrors: ['status of 500'] } : {}),
+  })),
   {
     id: 'sale-round-scheduled',
     group: '판매자',
@@ -2865,6 +2937,12 @@ function stageRoutes(round, statuses) {
         return { body: all ? orders : orders.filter((order) => !final.includes(order)) };
       },
     ],
+    ['GET', /^\/stores\/[^/]+\/orders\/packing-list$/, () => ({ body: packingRows(orders) })],
+    [
+      'GET',
+      /^\/stores\/[^/]+\/orders\/(order-stage-[^/]+)$/,
+      ({ params: [id] }) => ({ body: orders.find((order) => order.id === id) }),
+    ],
     ['GET', /^\/stores\/[^/]+\/operation-issues$/, () => ({ body: { items: [] } })],
   ];
 }
@@ -2888,6 +2966,130 @@ function stageRound(status, [openAt, closeAt, auctionAt, startAt, endAt], ordere
   );
 }
 const ALL_ACCEPTED = Array(6).fill('ACCEPTED');
+
+// ── 산 꽃 적기·모자란 꽃·포장 목록(편의 C2) ── 주문 15건, 품목 3개. 이름·주소·전화는 지어낸 값이다.
+const PACKING_ORDERS = [
+  [
+    '김그린',
+    '101동 1203호',
+    [['빅립', 30000, 1]],
+    { requestNote: '공동현관 비밀번호는 문자로 드릴게요.' },
+  ],
+  ['박화분', '102동 504호', [['만천홍', 25000, 2]]],
+  ['이난초', '103동 201호', [['v3', 45000, 1]], { packageLabel: '祝 개업 이난초' }],
+  [
+    '최하늘',
+    '2층',
+    [
+      ['빅립', 30000, 1],
+      ['만천홍', 25000, 1],
+    ],
+  ],
+  [
+    '정마루',
+    '105동 1102호',
+    [['빅립', 30000, 2]],
+    { requestNote: '문 앞에 놓고 벨은 누르지 말아 주세요. 아기가 자고 있어요.' },
+  ],
+  ['한새벽', '', [['만천홍', 25000, 1]]],
+  [
+    '오시내',
+    '201동 302호',
+    [['v3', 45000, 1]],
+    {
+      gift: {
+        recipientName: '박엄마',
+        recipientPhone: null,
+        senderName: '오시내',
+        cardMessage: null,
+      },
+      packageLabel: '오시내',
+    },
+  ],
+  ['유나무', '202동 1501호', [['빅립', 30000, 1]]],
+  [
+    '강바다',
+    '203동 806호',
+    [
+      ['만천홍', 25000, 1],
+      ['v3', 45000, 1],
+    ],
+  ],
+  ['문가온', '1층 상가', [['빅립', 30000, 1]], { packageLabel: '(주)그린로지스 대표이사 문가온' }],
+  ['서이슬', '301동 407호', [['만천홍', 25000, 1]]],
+  ['윤다온', '302동 1004호', [['v3', 45000, 1]]],
+  [
+    '임보라',
+    '303동 202호',
+    [
+      ['빅립', 30000, 1],
+      ['v3', 45000, 1],
+    ],
+    { requestNote: '경비실에 맡겨 주세요.' },
+  ],
+  ['조아라', '304동 901호', [['만천홍', 25000, 1]]],
+  [
+    '홍시우',
+    '305동 1303호',
+    [
+      ['빅립', 30000, 1],
+      ['만천홍', 25000, 1],
+    ],
+  ],
+];
+const PACKING_OPTIONS = [
+  {
+    groupId: 'g1',
+    groupName: '화분',
+    choiceId: 'c2',
+    choiceLabel: '백자 도자기 화분',
+    priceDelta: 0,
+  },
+];
+/** 회차 하나와 그 주문. change(주문, 순서)로 상태를 바꾸고, null을 주면 취소가 끝난 주문이다(회차 수량에서도 빠진다). */
+function packingRoutes(change = () => ({}), roundChange = {}) {
+  const round = { ...stageRound('CLOSED', [-97, -11, -1, 13, 22], true), ...roundChange };
+  const orders = PACKING_ORDERS.flatMap(([buyerName, addressDetail, items, extra], i) => {
+    const no = String(i + 1).padStart(2, '0');
+    const base = roundOrder(`order-pack-${no}`, `20261001-0002${no}`, 'ACCEPTED', items, {
+      roundId: round.id,
+      buyerName,
+      deliveryAddress: { address: '경기도 이천시 중리천로 115', addressDetail, zipCode: '17379' },
+      requestedDeliveryDate: round.schedule.deliveryEndAt.slice(0, 10),
+      createdAt: hoursFromNow(-90 + i * 5),
+      ...extra,
+    });
+    if (i % 5 === 0) base.orderItems[0].selectedOptions = PACKING_OPTIONS;
+    const patch = change(base, i);
+    return patch === null ? [] : [{ ...base, ...patch }];
+  });
+  const quantity = (productId) =>
+    orders
+      .flatMap((order) => order.orderItems)
+      .reduce((sum, item) => (item.productId === productId ? sum + item.quantity : sum), 0);
+  const items = roundItems({ ...round, status: 'OPEN' }).map((item) => ({
+    ...item,
+    reservedQuantity: 0,
+    orderedQuantity: quantity(item.productId),
+  }));
+  round.counters = {
+    ...round.counters,
+    orderedDeliveryAddresses: orders.length,
+    orderedItemQuantity: items.reduce((sum, item) => sum + item.orderedQuantity, 0),
+  };
+  return [
+    ['GET', /^\/stores\/[^/]+\/sale-rounds$/, () => ({ body: { items: [round] } })],
+    ['GET', /^\/stores\/[^/]+\/sale-rounds\/round-today$/, () => ({ body: { ...round, items } })],
+    ['GET', /^\/stores\/[^/]+\/orders$/, () => ({ body: orders })],
+    ['GET', /^\/stores\/[^/]+\/orders\/packing-list$/, () => ({ body: packingRows(orders) })],
+    [
+      'GET',
+      /^\/stores\/[^/]+\/orders\/(order-pack-[^/]+)$/,
+      ({ params: [id] }) => ({ body: orders.find((order) => order.id === id) }),
+    ],
+    ['GET', /^\/stores\/[^/]+\/operation-issues$/, () => ({ body: { items: [] } })],
+  ];
+}
 
 const EMPTY_SETTLEMENTS_SUMMARY = {
   count: 0,
@@ -2975,6 +3177,31 @@ export const scenarioRoutes = {
     stageRound('CLOSED', [-120, -35, -28, -11, -2], true),
     Array(6).fill('DELIVERED'),
   ),
+  packing: packingRoutes(),
+  // 가장 늦은 주문의 취소·환불이 끝난 뒤.
+  'packing-one-cancelled': packingRoutes((_, i) => (i === 14 ? null : {})),
+  'packing-prepared': packingRoutes(() => ({ status: 'PREPARING' })),
+  // 배송 전 취소 중 1건, 이미 나간 주문 3건(그중 하나는 배송 후 환불 중), 나머지는 포장할 주문.
+  'packing-mixed': packingRoutes(
+    (_, i) =>
+      ({
+        1: { cancelling: true },
+        2: { status: 'DELIVERING' },
+        3: { status: 'DELIVERED', cancelling: true },
+        4: { status: 'DELIVERY_HELD', deliveryHold: STAGE_HOLD },
+        5: { status: 'PREPARING' },
+      })[i] ?? {},
+  ),
+  'packing-empty': packingRoutes(() => null),
+  'packing-round-cancelled': packingRoutes(() => null, { status: 'CANCELLED' }),
+  'packing-slow': [
+    ['GET', /^\/stores\/[^/]+\/orders\/packing-list$/, () => ({ body: [], delay: 8000 })],
+    ...packingRoutes(),
+  ],
+  'packing-error': [
+    ['GET', /^\/stores\/[^/]+\/orders\/packing-list$/, serverError('일시적인 서버 오류입니다.')],
+    ...packingRoutes(),
+  ],
   'today-no-round': stageRoutes(null, []),
   'today-setup': [
     ...stageRoutes(null, []),

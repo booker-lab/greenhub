@@ -4,39 +4,32 @@ import type { Order, SaleRound } from '@greenhub/shared';
 import Link from 'next/link';
 import { useMemo } from 'react';
 import { HINT, SUB_BUTTON } from '@/components/form-parts';
-import {
-  BulkPrepareConfirm,
-  BulkPrepareResult,
-  bulkPrepareLabel,
-} from '@/components/RoundBulkPrepare';
 import { ErrorState, ProblemBox } from '@/components/StateViews';
 import { WorkCard } from '@/components/WorkCard';
-import { useRoundBulkPrepare } from '@/hooks/useRoundBulkPrepare';
 import {
   buildRoundOrderStats,
   canBulkPrepare,
   countRoundOrders,
   hasOrdersHiddenFromDriver,
+  listBulkPrepareTargets,
 } from '@/lib/round-orders';
-import { Button } from '../../../components/Button';
+import { packingHref } from '@/lib/round-packing';
+import { ButtonLink } from '../../../components/Button';
 
-// 회차 상세 "이 회차 주문": 상태별 건수(누르면 그 주문 목록), 결제 완료 주문 한꺼번에 준비 시작,
+// 회차 상세 "이 회차 주문": 상태별 건수(누르면 그 주문 목록), 포장 목록으로 가는 길,
 // 마감 뒤에도 준비 시작 전 주문이 남으면 기사 화면에 안 보인다는 경고.
-// 마감 회차의 준비 시작 버튼은 할 일 카드(TodayRoundCard)에 있고, 여기에는 주문받는 회차의 버튼만 둔다.
+// "모두 준비 시작"은 포장 목록 끝에 있다. 마감 회차는 할 일 카드(TodayRoundCard)가 포장 목록으로 잇고,
+// 여기에는 그 카드가 없는 회차(주문받는 중·취소 처리 중)의 길만 둔다.
 // 문구에 회차 상태 이름("판매 중"·"주문 마감"·"배송 완료")이나 "배송 보류"를 쓰지 않는다
 // (회차 상세 E2E가 그 글자를 한 곳에서만 찾는다).
 export function RoundOrdersSection({
   round,
-  storeId,
-  accessToken,
   roundOrders,
   waiting,
   error,
   onRefresh,
 }: {
   round: Pick<SaleRound, 'id' | 'status' | 'cancellation'>;
-  storeId: string | null;
-  accessToken: string | null;
   /** 이 회차의 주문. */
   roundOrders: readonly Order[];
   /** 아직 한 번도 받지 못했다. */
@@ -46,9 +39,8 @@ export function RoundOrdersSection({
 }) {
   const counts = useMemo(() => countRoundOrders(roundOrders), [roundOrders]);
   const stats = useMemo(() => buildRoundOrderStats(counts, round.id), [counts, round.id]);
-  const bulk = useRoundBulkPrepare({ storeId, accessToken, roundOrders, onDone: onRefresh });
-  const targetCount = bulk.targets.length;
-  const showBulkButton =
+  const targetCount = listBulkPrepareTargets(roundOrders).length;
+  const showPackingLink =
     canBulkPrepare(round.status, targetCount) &&
     (round.status === 'OPEN' || round.cancellation !== null);
 
@@ -119,26 +111,18 @@ export function RoundOrdersSection({
               </div>
             )}
 
-            {showBulkButton && (
-              <div>
-                <Button
-                  variant="light"
-                  className={`${SUB_BUTTON} w-full`}
-                  onClick={bulk.openConfirm}
-                  disabled={bulk.running || !storeId}
-                >
-                  {bulkPrepareLabel(bulk)}
-                </Button>
-                <p className={`${HINT} mt-1.5`}>경매로 사서 포장을 마친 뒤 눌러 주세요.</p>
-              </div>
+            {showPackingLink && (
+              <ButtonLink
+                render={<Link href={packingHref(round.id)} />}
+                variant="light"
+                className={`${SUB_BUTTON} w-full`}
+              >
+                포장 목록 보기
+              </ButtonLink>
             )}
           </>
         )}
-
-        <BulkPrepareResult bulk={bulk} />
       </div>
-
-      <BulkPrepareConfirm bulk={bulk} />
     </WorkCard>
   );
 }

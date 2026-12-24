@@ -3,8 +3,8 @@
 import { Check, Minus, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactNode, useState } from 'react';
-import { Button, ButtonLink } from '../../components/Button';
-import { TodoButton, TodoCard, type TodoCardItem } from '../../components/TodoCard';
+import { ButtonLink } from '../../components/Button';
+import { TodoButton, TodoCard, type TodoCardItem, TodoSubButton } from '../../components/TodoCard';
 import {
   type PurchaseProgress,
   type PurchaseProgressLine,
@@ -14,9 +14,6 @@ import { MAX_BOUGHT } from '../../lib/round-work';
 import { formatDayTime, formatWeekday, TODAY_STAGE_STEP, TODAY_STEPS } from '../../lib/today-stage';
 
 const n = (value: number) => value.toLocaleString();
-
-/** 초록 카드 안의 보조 버튼. 주요 버튼(연두)과 겨루지 않게 면을 옅게 둔다. */
-const SOFT = 'rounded-[14px] bg-white/12 text-white hover:bg-white/20 focus-visible:outline-white';
 
 /**
  * 한 품목에 산 개수를 적는 줄. 경매장에서 한 손으로 누르도록 버튼을 52px로 둔다.
@@ -41,14 +38,14 @@ function BoughtRow({
 
   return (
     <div className="flex items-center gap-2">
-      <Button
-        className={`size-13 shrink-0 p-0 ${SOFT}`}
+      <TodoSubButton
+        className="size-13 shrink-0 p-0"
         aria-label={`${line.productName} 하나 빼기`}
         onClick={() => onBought(Math.max(0, bought - 1))}
         disabled={bought === 0}
       >
         <Minus className="size-6" aria-hidden />
-      </Button>
+      </TodoSubButton>
       <input
         type="text"
         inputMode="numeric"
@@ -64,15 +61,15 @@ function BoughtRow({
           if (event.key === 'Enter') event.currentTarget.blur();
         }}
       />
-      <Button
-        className={`size-13 shrink-0 p-0 ${SOFT}`}
+      <TodoSubButton
+        className="size-13 shrink-0 p-0"
         aria-label={`${line.productName} 하나 더하기`}
         onClick={() => onBought(Math.min(MAX_BOUGHT, bought + 1))}
       >
         <Plus className="size-6" aria-hidden />
-      </Button>
-      <Button
-        className={`h-13 min-w-0 flex-1 px-2 ${SOFT}`}
+      </TodoSubButton>
+      <TodoSubButton
+        className="h-13 min-w-0 flex-1 px-2"
         aria-label={`${line.productName} 다 샀어요`}
         aria-pressed={enough}
         // 더 산 개수를 줄이지 않는다.
@@ -81,7 +78,7 @@ function BoughtRow({
         }}
       >
         {enough && <Check className="size-5" aria-hidden />}다 샀어요
-      </Button>
+      </TodoSubButton>
     </div>
   );
 }
@@ -168,9 +165,7 @@ export function PurchaseCard({
         action={
           <div className="flex flex-col gap-2">
             {packAction}
-            <Button className={`h-12 w-full ${SOFT}`} onClick={() => setEntering(true)}>
-              산 꽃 고치기
-            </Button>
+            <TodoSubButton onClick={() => setEntering(true)}>산 꽃 고치기</TodoSubButton>
           </div>
         }
       >
@@ -209,7 +204,14 @@ export function PurchaseCard({
         ),
         control: (
           <>
-            <BoughtRow line={line} onBought={(count) => onBought(line.productId, count)} />
+            <BoughtRow
+              line={line}
+              onBought={(count) => {
+                // 다른 화면에 다녀온 뒤 마지막 개수를 적어도 줄을 그대로 둔다.
+                setEntering(true);
+                onBought(line.productId, count);
+              }}
+            />
             {line.missing > 0 && (
               <ButtonLink
                 variant="ghost"

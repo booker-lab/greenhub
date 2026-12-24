@@ -5,15 +5,23 @@ import { Progress } from '@greenhub/ui/components/progress';
 import { ChevronDown, CircleAlert, PackageCheck } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 import { STATUS_CHIP, STATUS_LABEL } from '@/app/orders/_constants';
-import { HINT } from '@/components/form-parts';
+import { Button, ButtonLink } from '@/components/Button';
+import { CARD_BUTTON, HINT, SUB_BUTTON } from '@/components/form-parts';
+import {
+  BulkPrepareConfirm,
+  BulkPrepareResult,
+  bulkPrepareLabel,
+} from '@/components/RoundBulkPrepare';
 import { RoundPackageLabelsButton } from '@/components/RoundPackageLabelsButton';
 import { EmptyState } from '@/components/StateViews';
 import { StatusChip } from '@/components/StatusChip';
 import { WorkCard } from '@/components/WorkCard';
+import { useRoundBulkPrepare } from '@/hooks/useRoundBulkPrepare';
 import { useRoundWork } from '@/hooks/useRoundWork';
-import { groupPackingRows, packingRowName } from '@/lib/round-packing';
+import { canBulkPrepare } from '@/lib/round-orders';
+import { bulkPrepareOrders, groupPackingRows, packingRowName } from '@/lib/round-packing';
 import {
   PackingItems,
   PackingOrderCard,
@@ -90,6 +98,49 @@ function RemainingCount({ view }: { view: RoundPackingView }) {
     <span className="shrink-0 text-lg font-extrabold tabular-nums" role="status">
       {toPack.length > 0 ? `${n(toPack.length)}건 남음` : '남은 주문 없음'}
     </span>
+  );
+}
+
+/** 모두 준비 시작(Q66). 포장을 마친 뒤 한 번 누르는 버튼이라 목록 끝에 둔다. */
+function PrepareAll({ view, unpacked }: { view: RoundPackingView; unpacked: number }) {
+  const bulk = useRoundBulkPrepare({
+    storeId: view.storeId,
+    accessToken: view.accessToken,
+    roundOrders: useMemo(() => bulkPrepareOrders(view.rows), [view.rows]),
+    onDone: view.refresh,
+  });
+  const showButton = bulk.running || canBulkPrepare(view.round.status, bulk.targets.length);
+  if (!showButton && !bulk.outcomes) return null;
+
+  return (
+    <section aria-label="모두 준비 시작" className="mt-3 flex flex-col gap-3">
+      <BulkPrepareResult bulk={bulk} />
+      {showButton ? (
+        <div className="lg:self-end">
+          <Button
+            className={CARD_BUTTON}
+            onClick={bulk.openConfirm}
+            disabled={bulk.running || !view.storeId}
+          >
+            {bulkPrepareLabel(bulk)}
+          </Button>
+          <p className={`${HINT} mt-2`}>
+            {unpacked > 0
+              ? `아직 포장하지 않은 주문이 ${n(unpacked)}건 있어요. 모두 포장한 뒤 눌러 주세요.`
+              : '눌러야 기사 화면에 나와요.'}
+          </p>
+        </div>
+      ) : (
+        <ButtonLink
+          render={<Link href="/" />}
+          variant="light"
+          className={`${SUB_BUTTON} lg:self-end`}
+        >
+          오늘로 돌아가기
+        </ButtonLink>
+      )}
+      <BulkPrepareConfirm bulk={bulk} unpacked={unpacked} />
+    </section>
   );
 }
 
@@ -202,6 +253,7 @@ function PackingList({ view }: { view: RoundPackingView }) {
           <ShippedList rows={shipped} />
         </Folded>
       )}
+      <PrepareAll view={view} unpacked={toPack.length} />
     </>
   );
 }

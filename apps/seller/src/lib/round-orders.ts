@@ -117,6 +117,11 @@ export function showsRoundOrders(status: SaleRoundStatus): boolean {
   );
 }
 
+export type BulkPrepareOrder = Pick<
+  Order,
+  'id' | 'status' | 'orderNumber' | 'buyerName' | 'createdAt'
+>;
+
 export interface BulkPrepareTarget {
   id: string;
   /** 결과에 보일 이름 — 주문번호·주문자 */
@@ -124,9 +129,7 @@ export interface BulkPrepareTarget {
 }
 
 /** 준비 시작을 보낼 주문 — 결제 완료 상태만, 먼저 들어온 주문부터. */
-export function listBulkPrepareTargets(
-  orders: ReadonlyArray<Pick<Order, 'id' | 'status' | 'orderNumber' | 'buyerName' | 'createdAt'>>,
-): BulkPrepareTarget[] {
+export function listBulkPrepareTargets(orders: readonly BulkPrepareOrder[]): BulkPrepareTarget[] {
   return orders
     .filter((order) => PREPARABLE_STATUSES.includes(order.status))
     .sort((a, b) => String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')))
@@ -135,6 +138,18 @@ export function listBulkPrepareTargets(
       const buyer = order.buyerName?.trim();
       return { id: order.id, label: buyer ? `주문 ${number} · ${buyer}` : `주문 ${number}` };
     });
+}
+
+/** 모두 준비 시작 확인 창 문구. */
+export function bulkPrepareMessage(count: number, unpacked: number): string {
+  return [
+    `결제 완료 주문 ${count.toLocaleString()}건을 준비 시작으로 바꿔요. 되돌릴 수 없어요.`,
+    '주문마다 고객에게 "상품 준비가 시작되었습니다" 알림톡이 한 번씩 가요.',
+    '준비 시작한 주문은 기사 화면에 보여요.',
+    ...(unpacked > 0
+      ? [`포장했다고 체크하지 않은 주문이 ${unpacked.toLocaleString()}건 있어요.`]
+      : []),
+  ].join('\n');
 }
 
 /** "모두 준비 시작" 버튼: 판매 중이거나 마감된 회차에 준비 시작 대상이 있을 때. */

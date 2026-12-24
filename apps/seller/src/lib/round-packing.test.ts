@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
 import type { OrderStatus, RoundPackingRow } from '@greenhub/shared';
 import { describe, expect, it } from 'vitest';
+import { bulkPrepareMessage, listBulkPrepareTargets } from './round-orders';
 import {
   buildPackingListPath,
+  bulkPrepareOrders,
   findShortageOrders,
   groupPackingRows,
   packingRowName,
@@ -79,6 +82,49 @@ describe('포장 목록 묶음', () => {
     expect(buildPackingListPath('store/1', 'round 1')).toBe(
       '/stores/store%2F1/orders/packing-list?roundId=round%201',
     );
+  });
+});
+
+describe('모두 준비 시작 대상', () => {
+  it('결제 완료 주문만, 취소 처리 중인 주문은 빼고, 먼저 들어온 순서로 보낸다', () => {
+    const targets = listBulkPrepareTargets(
+      bulkPrepareOrders([
+        row(3, 'ACCEPTED'),
+        row(1, 'CONFIRMED'),
+        row(2, 'ACCEPTED', undefined, { cancelling: true }),
+        row(4, 'PREPARING'),
+        row(5, 'DELIVERED'),
+      ]),
+    );
+    expect(targets).toEqual([
+      { id: 'order-1', label: '주문 20261001-000001 · 김이천' },
+      { id: 'order-3', label: '주문 20261001-000003 · 김이천' },
+    ]);
+  });
+
+  it('확인 창은 되돌릴 수 없고 손님에게 알림이 간다는 것과, 아직 포장하지 않은 건수를 밝힌다', () => {
+    const message = bulkPrepareMessage(15, 3);
+    expect(message).toContain('결제 완료 주문 15건');
+    expect(message).toContain('되돌릴 수 없어요');
+    expect(message).toContain('알림톡이 한 번씩 가요');
+    expect(message).toContain('포장했다고 체크하지 않은 주문이 3건');
+    expect(bulkPrepareMessage(15, 0)).not.toContain('체크하지 않은');
+  });
+});
+
+// 화면은 '@/' alias를 써서 vitest에서 직접 그릴 수 없다. 버튼이 있는 곳과 길을 소스에서 고정한다.
+describe('모두 준비 시작이 있는 곳', () => {
+  const source = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+
+  it('포장 목록에만 있고, 오늘 카드와 회차 상세는 포장 목록으로 잇는다', () => {
+    expect(source('../app/packing/[roundId]/page.tsx')).toContain('useRoundBulkPrepare(');
+    for (const path of [
+      '../app/_components/TodayRoundCard.tsx',
+      '../app/sale-rounds/[id]/RoundOrdersSection.tsx',
+    ]) {
+      expect(source(path)).not.toContain('useRoundBulkPrepare');
+      expect(source(path)).toContain('packingHref(round.id)');
+    }
   });
 });
 

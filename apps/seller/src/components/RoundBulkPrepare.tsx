@@ -2,7 +2,7 @@
 
 import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
 import type { RoundBulkPrepare } from '@/hooks/useRoundBulkPrepare';
-import { summarizeBulkPrepare } from '@/lib/round-orders';
+import { bulkPrepareMessage, summarizeBulkPrepare } from '@/lib/round-orders';
 import { ConfirmModal } from './ConfirmModal';
 
 /** 버튼 글자: 보내는 중이면 진행 건수, 아니면 대상 건수. */
@@ -16,13 +16,20 @@ export function bulkPrepareLabel({
 }
 
 /** 한꺼번에 준비 시작하기 전 확인창. */
-export function BulkPrepareConfirm({ bulk }: { bulk: RoundBulkPrepare }) {
+export function BulkPrepareConfirm({
+  bulk,
+  unpacked,
+}: {
+  bulk: RoundBulkPrepare;
+  /** 아직 포장했다고 체크하지 않은 주문 수. */
+  unpacked: number;
+}) {
   const count = bulk.targets.length.toLocaleString();
   return (
     <ConfirmModal
       opened={bulk.confirming}
       title="모두 준비 시작"
-      message={`결제 완료 주문 ${count}건을 한 건씩 준비 시작으로 바꿔요.\n주문마다 고객에게 "상품 준비가 시작되었습니다" 알림톡이 한 번씩 가요.\n준비 시작한 주문은 기사 화면에 보여요.`}
+      message={bulkPrepareMessage(bulk.targets.length, unpacked)}
       confirmLabel={`${count}건 준비 시작`}
       confirmColor="brand"
       onConfirm={bulk.start}
