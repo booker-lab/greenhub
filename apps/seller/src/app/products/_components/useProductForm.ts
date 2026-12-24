@@ -8,6 +8,7 @@ import { isFeatureOn } from '@/lib/features';
 import { marketRefBody } from '@/lib/market-price';
 import { useTokenRef } from '@/lib/use-token-ref';
 import { pickCriteriaBody } from './pickCriteria';
+import { photoByKindBody } from './photoKind';
 import { coreProductPayload } from './productPayload';
 import {
   DRAFT_AUTOSAVE_DELAY_MS,
@@ -44,6 +45,7 @@ export function useProductForm({
   storeId,
   token,
   initialData,
+  hasStoredPhotoByKind = false,
   onSuccess,
 }: ProductFormProps) {
   const draftKey = mode === 'create' ? 'product_draft_new' : `product_draft_${productId}`;
@@ -222,6 +224,7 @@ export function useProductForm({
     // PATCH는 보낸 칸만 바꾸므로 수정 때 기존 저장값이 그대로 남는다.
     const body: Record<string, unknown> = {
       ...coreProductPayload({ ...form, pickCriteria: pickCriteria.criteria }),
+      ...photoByKindBody(form.images, form.photoByKind, hasStoredPhotoByKind),
       notice: notice.body,
     };
     if (marketRef.body || mode === 'edit') body.marketRef = marketRef.body;

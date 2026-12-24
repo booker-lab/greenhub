@@ -1,6 +1,12 @@
 'use client';
 
+import {
+  PRODUCT_PHOTO_KIND_LABELS,
+  PRODUCT_PHOTO_KINDS,
+  type ProductPhotoKind,
+} from '@greenhub/shared';
 import { Loader } from '@greenhub/ui/components/loader';
+import { NativeSelect } from '@greenhub/ui/components/native-select';
 import Image from 'next/image';
 import { useRef, useState } from 'react';
 import { useFirebaseReady } from '@/app/providers';
@@ -11,18 +17,34 @@ import {
   PRODUCT_IMAGE_ENCODE,
   reencodeImageToJpeg,
 } from './image-reencode';
+import { assignPhotoKind, type PhotoByKind, photoKindOf } from './photoKind';
 
 // ① 외형 유지(UI 교체 P2b): Mantine Paper(흰 바탕·모서리 16·그림자 xs·안쪽 16)·Text(p, 여백 0)·Group(간격 10) 값.
 const TEXT = 'm-0 p-0 text-base font-normal';
+
+const PHOTO_KIND_QUESTION = '무엇을 찍은 사진인가요?';
+const PHOTO_KIND_OPTIONS = [
+  { value: '', label: '고르지 않음' },
+  ...PRODUCT_PHOTO_KINDS.map((kind) => ({ value: kind, label: PRODUCT_PHOTO_KIND_LABELS[kind] })),
+];
 
 interface ImageUploadProps {
   storeId: string;
   images: string[];
   onChange: (images: string[]) => void;
+  photoByKind: PhotoByKind;
+  onPhotoByKindChange: (photoByKind: PhotoByKind) => void;
   onError: (msg: string) => void;
 }
 
-export default function ImageUpload({ storeId, images, onChange, onError }: ImageUploadProps) {
+export default function ImageUpload({
+  storeId,
+  images,
+  onChange,
+  photoByKind,
+  onPhotoByKindChange,
+  onError,
+}: ImageUploadProps) {
   // Storage 업로드는 Firebase 로그인이 필요하다. 이 화면에 들어오면 Firebase를 불러와 로그인해 둔다(PERF-5).
   useFirebaseReady();
   const [uploading, setUploading] = useState(false);
@@ -70,6 +92,7 @@ export default function ImageUpload({ storeId, images, onChange, onError }: Imag
   }
 
   function remove(idx: number) {
+    onPhotoByKindChange(assignPhotoKind(photoByKind, images[idx], ''));
     onChange(images.filter((_, i) => i !== idx));
   }
 
@@ -237,6 +260,39 @@ export default function ImageUpload({ storeId, images, onChange, onError }: Imag
           </button>
         )}
       </div>
+      {images.length > 0 && (
+        <div className="mt-2.5 flex flex-col gap-2">
+          <p
+            className={TEXT}
+            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
+          >
+            {PHOTO_KIND_QUESTION}
+          </p>
+          {images.map((url, idx) => (
+            <div key={url} className="flex items-center gap-2.5">
+              <span className="shrink-0" style={{ fontSize: 'var(--font-size-sm)' }}>
+                {idx + 1}번 사진
+              </span>
+              <NativeSelect
+                aria-label={`${idx + 1}번 사진: ${PHOTO_KIND_QUESTION}`}
+                data={PHOTO_KIND_OPTIONS}
+                value={photoKindOf(photoByKind, url)}
+                onChange={(event) =>
+                  onPhotoByKindChange(
+                    assignPhotoKind(
+                      photoByKind,
+                      url,
+                      event.currentTarget.value as ProductPhotoKind | '',
+                    ),
+                  )
+                }
+                size="md"
+                className="rounded-xl"
+              />
+            </div>
+          ))}
+        </div>
+      )}
       <input
         ref={fileInputRef}
         type="file"

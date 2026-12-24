@@ -33,6 +33,8 @@ export function ProductBasicSection({
         storeId={storeId}
         images={form.images}
         onChange={(images) => set('images', images)}
+        photoByKind={form.photoByKind}
+        onPhotoByKindChange={(photoByKind) => set('photoByKind', photoByKind)}
         onError={(msg) => setError(msg)}
       />
       {/* 값이 들어가도 무슨 칸인지 보이게 이름을 둔다(placeholder는 E2E가 찾는 값이라 그대로다). */}
