@@ -240,6 +240,23 @@ export function readDriverOrderStatus(payload: unknown, orderId: string): string
 }
 
 /**
+ * 촬영 화면을 열었을 때 카메라를 바로 켜는가(Q64). 서버가 배송 중이라고 확인한 주문만 켠다.
+ * 완료·보류 등으로 바뀌었거나 확인하지 못했으면(null) 켜지 않고 촬영 버튼을 보인다.
+ */
+export function shouldOpenCameraOnArrival(args: {
+  orderStatus: string | null;
+  /** 이 주문의 사진이 이 기기 대기열에 있는가. */
+  hasPendingPhoto: boolean;
+  /** 이 화면에서 카메라를 이미 켰거나 사진을 고르기 시작했는가. */
+  alreadyUsed: boolean;
+  hidden: boolean;
+}): boolean {
+  return (
+    args.orderStatus === 'DELIVERING' && !args.hasPendingPhoto && !args.alreadyUsed && !args.hidden
+  );
+}
+
+/**
  * 기사 주문 상세 응답에서 같은 주문의 판매자(store) ID만 읽는다.
  * 사진 화면의 명령 경로(`/stores/:storeId/orders/:orderId/...`)는 주소창 쿼리가 아니라
  * 서버가 돌려준 이 값을 쓴다. 경로에 넣기 전 형식 검사·인코딩은 호출 쪽 apiPathSegment가 맡는다.

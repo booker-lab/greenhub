@@ -330,7 +330,7 @@ export const scenarioRoutes = {
 /** 자동 캡처 대상 화면. 지도 화면의 카카오맵은 외부 스크립트라 하네스에서는 그려지지 않는다. */
 export const screens = [
   { id: 'login', group: '기사', title: '로그인', path: '/login', auth: false },
-  { id: 'board', group: '기사', title: '배송판', path: '/board' },
+  { id: 'board', group: '기사', title: '배송판', path: '/board?tab=preparing' },
   {
     id: 'board-preparing',
     group: '기사',
@@ -379,7 +379,7 @@ export const screens = [
     path: '/board?tab=delivering',
     scenario: 'progress-road',
   },
-  { id: 'board-empty', group: '기사', title: '배송 목록 · 없음', path: '/board', scenario: 'empty' },
+  { id: 'board-empty', group: '기사', title: '배송 목록 · 없음', path: '/board?tab=preparing', scenario: 'empty' },
   {
     id: 'board-all-done',
     group: '기사',
@@ -391,7 +391,7 @@ export const screens = [
     id: 'board-error',
     group: '기사',
     title: '배송 목록 · 불러오지 못함',
-    path: '/board',
+    path: '/board?tab=preparing',
     scenario: 'list-error',
     expectedErrors: ['500'],
   },
@@ -433,7 +433,8 @@ export const screens = [
     path: '/board/order-deliv-1/photo/round-direct',
     viewport: true,
   },
-  // 헤드리스 브라우저에는 카메라가 없어 getUserMedia가 거절된다 → 앱이 권한 안내 문구를 띄운다.
+  // 헤드리스 브라우저에는 카메라가 없어 getUserMedia가 거절된다 → 앱이 권한 안내 문구를 띄운다(화면을 열 때 바로 켜 보므로
+  // 위 촬영 화면에도 같은 안내가 보인다).
   {
     id: 'photo-camera-denied',
     group: '기사',
@@ -460,14 +461,14 @@ export const screens = [
     id: 'board-pickup-groups',
     group: '기사',
     title: '배송판 · 수거 대기 탭 · 내 수거·맡을 수 있는 주문',
-    path: '/board',
+    path: '/board?tab=preparing',
     scenario: 'pickup-groups',
   },
   {
     id: 'board-batch-select',
     group: '기사',
     title: '배송판 · 여러 주문 한 번에 배송 시작 · 고르기',
-    path: '/board',
+    path: '/board?tab=preparing',
     scenario: 'pickup-groups',
     steps: [
       { click: '여러 주문 한 번에 배송 시작' },
@@ -480,7 +481,7 @@ export const screens = [
     id: 'modal-batch-start',
     group: '기사',
     title: '여러 주문 한 번에 배송 시작 확인 창',
-    path: '/board',
+    path: '/board?tab=preparing',
     scenario: 'pickup-groups',
     steps: [
       { click: '여러 주문 한 번에 배송 시작' },

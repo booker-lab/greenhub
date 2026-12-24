@@ -25,6 +25,7 @@ import {
   dialogTitle,
   text,
 } from '@/components/look';
+import { clearDeliveryOrder } from '@/lib/delivery-order';
 import { type ActiveDeliverySummary, logoutConfirmMessage } from '@/lib/logout-confirm';
 
 /**
@@ -58,7 +59,7 @@ function LogoutSubmitButton({
  * 내 정보 로그아웃 버튼. 배송 중·보류 주문이나 올리지 못한 사진이 있으면(confirmMessage) 확인 창을 거친 뒤
  * 같은 server action을 제출한다. 확인 문구가 없으면(주문·사진이 없거나 건수를 읽지 못함) 예전처럼 바로 제출한다.
  *
- * 로그아웃은 이 기기의 사진 업로드 대기열을 지운다(세션 만료로 끝난 로그아웃은 지우지 않는다).
+ * 로그아웃은 이 기기의 사진 업로드 대기열과 배송 순서를 지운다(세션 만료로 끝난 로그아웃은 지우지 않는다).
  * 확인 창에서는 지운 뒤 제출하고, 바로 제출할 때는 제출과 함께 지운다(건수를 읽기 전에 누른 경우도 덮는다).
  */
 export function LogoutButton({
@@ -79,6 +80,7 @@ export function LogoutButton({
       action={action}
       onSubmit={() => {
         void clearPendingPhotoQueue();
+        clearDeliveryOrder();
       }}
     >
       <LogoutSubmitButton confirmMessage={confirmMessage} onOpenConfirm={() => setOpened(true)} />

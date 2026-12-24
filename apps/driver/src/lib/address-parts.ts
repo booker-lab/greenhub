@@ -38,6 +38,15 @@ export function splitDeliveryAddress(
 const SHORT_PROVINCES = new Set(
   '서울 부산 대구 인천 광주 대전 울산 세종 경기 강원 충북 충남 전북 전남 경북 경남 제주'.split(' '),
 );
+const PROVINCE_WORD = /(?:특별시|광역시|특별자치시|도)$/;
+
+/** 첫 낱말이 시·도면 뺀 주소. "경기 이천시 …"와 "경기도 이천시 …"를 같은 지역으로 견줄 때 쓴다. */
+export function withoutProvince(address: string): string {
+  const words = address.trim().split(/\s+/);
+  const hasProvince = SHORT_PROVINCES.has(words[0]) || PROVINCE_WORD.test(words[0]);
+  return (hasProvince ? words.slice(1) : words).join(' ');
+}
+
 const REGION_WORD = /^[가-힣]+(?:도|시|군|구|읍|면)$/;
 
 /**

@@ -100,7 +100,7 @@ test('명시적 로그아웃은 이 기기의 사진 업로드 대기열을 지�
     /void clearPendingPhotoQueue\(\)\.finally\(\(\) =>\s*formRef\.current\?\.requestSubmit\(\),?\s*\);/,
   );
   // 바로 제출(확인 문구 없음·건수를 읽기 전)도 제출과 함께 지운다.
-  assert.match(logoutButtonSource, /onSubmit=\{\(\) => \{\s*void clearPendingPhotoQueue\(\);\s*\}\}/);
+  assert.match(logoutButtonSource, /onSubmit=\{\(\) => \{\s*void clearPendingPhotoQueue\(\);/);
   // 세션 만료로 끝나는 로그아웃(providers)은 대기열을 지우지 않는다(사용자 ID에 묶인 채 멈춤).
   assert.doesNotMatch(providersSource, /clearPendingPhotoQueue/);
 });

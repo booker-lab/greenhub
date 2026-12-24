@@ -5,8 +5,10 @@ import { signOut, useSession } from 'next-auth/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppButton } from '@/components/app-button';
 import { actionBar, card, screenTitle, sectionTitle, text } from '@/components/look';
+import { useDeliveryOrder } from '@/hooks/useDeliveryOrder';
 import { isPreAssignmentOrder, preAssignmentNote } from '@/lib/address-parts';
 import { apiRead } from '@/lib/api';
+import { arrangeDeliveries } from '@/lib/delivery-order';
 import {
   buildDriverListScope,
   shouldPreserveDriverListOnReadError,
@@ -206,9 +208,27 @@ export default function MapPage() {
   // 보류 주문은 지도 목록에 올리지 않는다(배송 목록에서 다룬다). 머리에 수만 밝힌다.
   const stops = useMemo(() => orders.filter(isMapStop), [orders]);
   const heldCount = countHeldOrders(orders);
+  // 목록이 최신일 때만 빠진 주문을 정한 순서에서 지운다(useDeliveryOrder).
+  const listFresh = hasSuccessfulRead && !authRequired && error === null && !loading && !refreshing;
+  const savedOrder = useDeliveryOrder(
+    session?.user.id,
+    listFresh
+      ? orders.filter((order) => order.status === 'DELIVERING').map((order) => order.id)
+      : null,
+  );
+  // 배송 중은 배송 목록과 같은 순서(기사가 정한 순서, 없으면 주소순)다. 수거 대기만 가까운 곳끼리 잇는다.
   // O(n²) 정렬이라 목록이 바뀔 때만 다시 계산한다.
-  const sorted = useMemo(() => nearestNeighbor(stops), [stops]);
-  // 좌표가 없어 정렬 결과는 경로 순서가 아니므로 번호 대신 상태로 묶어 보인다(배송 중 → 수거 대기).
+  const sorted = useMemo(
+    () => [
+      ...arrangeDeliveries(
+        stops.filter((order) => order.status === 'DELIVERING'),
+        savedOrder,
+      ),
+      ...nearestNeighbor(stops.filter((order) => order.status === 'PREPARING')),
+    ],
+    [stops, savedOrder],
+  );
+  // 상태로 묶어 보인다(배송 중 → 수거 대기).
   const groups = groupMapStops(sorted);
   // 주문에는 배송지 좌표가 없으므로 여러 곳 경유 길안내 대신
   // 다음 배송지 1곳만 연다. 유효 좌표가 없으면 주소 검색 링크로 연다.
@@ -244,7 +264,7 @@ export default function MapPage() {
             보류 {heldCount}곳은 배송 목록에서 확인해요.
           </p>
         )}
-        {/* 지도는 없고 길안내는 행의 ‘지도’ 링크로 열린다. 첫 화면에 배송지가 더 보이게 한 줄로만 안내한다. */}
+        {/* 지도는 없고 행의 ‘지도’ 링크가 카카오맵에서 주소를 찾는다. 첫 화면에 배송지가 더 보이게 짧게만 안내한다. */}
         <p
           className={cn(text, 'mt-2')}
           style={{
@@ -253,7 +273,7 @@ export default function MapPage() {
             wordBreak: 'keep-all',
           }}
         >
-          배송지마다 ‘지도’를 누르면 카카오맵에서 길안내가 열려요.
+          배송지마다 ‘지도’를 누르면 카카오맵에서 그 주소를 보여 줘요.
         </p>
       </header>
 
@@ -462,7 +482,7 @@ export default function MapPage() {
                 wordBreak: 'keep-all',
               }}
             >
-              최신 경로 확인에 실패해 길안내를 열 수 없어요. 다시 시도한 뒤 최신 경로에서 열어
+              최신 배송지를 확인하지 못해 지도를 열 수 없어요. 다시 시도한 뒤 최신 목록에서 열어
               주세요.
             </p>
           </div>
