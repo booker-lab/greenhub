@@ -26,6 +26,7 @@ import { DRIVER_OPS_CONTACT } from '@/lib/ops-contact';
 import { type DriverOrderItem, orderItemLines, orderItemsLabel } from '@/lib/order-quantity';
 import { readPickupPlace } from '@/lib/pickup-place';
 import { buildOrderMapLink } from '../../map/_lib/map-navigation-link';
+import { HOLD_NOT_SAVED_MESSAGE } from '../_lib/delivery-hold-form';
 import {
   buildDriverOrderDetailScope,
   buildDriverStatusConfirmContent,
@@ -48,6 +49,7 @@ import {
   resolveDriverCommandSuccessMessage,
   resolveDriverDetailBackAction,
   resolveDriverOrderNotFoundScreen,
+  resolveDriverStatusCommandReadback,
   resolveDriverStatusReadbackNotice,
   shouldPreserveDriverOrderOnReadError,
   toDriverOrderNetworkError,
@@ -1181,10 +1183,20 @@ function OrderDetail({ orderId }: { orderId: string }) {
             // HOLD ACK-uncertain: 같은 HOLD를 자동 재전송하지 않고 parent authoritative GET으로
             // 수렴한다. fresh GET 성공이 warning을 해소하기 전에는 fail-closed로 같은 HOLD와
             // 다른 위험 command를 차단하고, manual recovery는 GET(상태 다시 확인)이다.
+            // 보류되지 않은 것이 확인되면 적은 내용이 남아 있다고 알려 다시 열어 저장하게 한다.
             uncertainStatusRef.current = 'DELIVERY_HELD';
             setReadbackWarning(HOLD_UNCERTAIN_READBACK_WARNING);
             const token = session?.user.accessToken;
-            if (token) void readDetail(token);
+            if (!token) return;
+            void readDetail(token).then((readback) => {
+              const result = resolveDriverStatusCommandReadback({
+                requestedStatus: 'DELIVERY_HELD',
+                readback,
+              });
+              if (result === 'NOT_APPLIED') {
+                toast.add({ type: TOAST_WARNING, description: HOLD_NOT_SAVED_MESSAGE });
+              }
+            });
           }}
           onAuthorityLoss={() => {
             // HOLD 401 / 403 + AUTHORITY_DENIED: modal 내부 표시에 그치지 않고
