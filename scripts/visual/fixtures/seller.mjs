@@ -1575,6 +1575,55 @@ export const routes = [
       ),
     }),
   ],
+  [
+    'GET',
+    /^\/varieties\/([^/]+)$/,
+    ({ params: [id] }) => {
+      const variety = VARIETIES.find((v) => v.id === id);
+      return variety ? { body: variety } : { status: 404, body: { message: '품종 없음' } };
+    },
+  ],
+];
+
+// 상세페이지 화면: 여덟 칸을 모두 채운 상품(사진 다섯 칸, 크기, 고르는 기준, 도감). 사진은 예시 사진을 나눠 쓴다.
+const DETAIL_FULL_IMAGES = [0, 1, 2, 0, 1].map((slot, index) => `${photoUrls(slot)}&copy=${index}`);
+const DETAIL_FULL_ROUTES = [
+  [
+    'GET',
+    /^\/stores\/[^/]+\/products\/([^/]+)\/owner$/,
+    ({ params: [id] }) => ({
+      body: {
+        id,
+        ...firestoreSeed.products['product-2'],
+        varietyId: 'variety-mancheonhong',
+        images: DETAIL_FULL_IMAGES,
+        photoByKind: Object.fromEntries(
+          ['whole', 'closeup', 'scale', 'packed', 'placed'].map((kind, index) => [
+            kind,
+            DETAIL_FULL_IMAGES[index],
+          ]),
+        ),
+        size: { heightCm: 60, widthCm: 40, potDiameterCm: 12, bloomCount: 14 },
+        pickCriteria: ['꽃대가 두 줄기인 화분', '잎이 단단하고 반점이 없는 화분'],
+      },
+    }),
+  ],
+  [
+    'GET',
+    /^\/varieties\/([^/]+)$/,
+    () => ({
+      body: {
+        ...VARIETIES[1],
+        intro: '진한 자홍색 꽃이 피는 난이에요. 두 줄기 꽃대에 꽃이 나란히 피어 선물하기 좋아요.',
+        careGuide: {
+          watering: '화분 속이 마르면 아침에 미지근한 물을 흠뻑 주세요.',
+          light: '직사광선만 피하면 어디든 좋아요.',
+          temperature: '낮 21~27도, 밤 16도 이상이 좋아요.',
+        },
+        occasions: ['parents', 'holiday', 'celebration'],
+      },
+    }),
+  ],
 ];
 
 /** 어드민 빈 목록·조회 오류 화면(개편 R8). */
@@ -2009,6 +2058,20 @@ export const screens = [
   { id: 'products', group: '판매자', title: '상품 목록', path: '/products', firestore: true },
   { id: 'product-new', group: '판매자', title: '상품 등록', path: '/products/new' },
   { id: 'product-edit', group: '판매자', title: '상품 수정', path: '/products/product-1/edit' },
+  // 상세페이지 채우기: 운영처럼 이름 없는 사진 1장뿐인 상품, 모두 채운 상품.
+  {
+    id: 'product-detail-page',
+    group: '판매자',
+    title: '상세페이지 채우기 · 이름 없는 사진 1장',
+    path: '/products/product-2/detail-page',
+  },
+  {
+    id: 'product-detail-page-full',
+    group: '판매자',
+    title: '상세페이지 채우기 · 모두 채움',
+    path: '/products/product-2/detail-page',
+    scenario: 'detail-page-full',
+  },
   // 상품 등록 품종 선택 Select 열린 목록(카테고리 난, 묶음·자리표시), 하나 고른 뒤 다시 연 목록(체크·지우기 버튼).
   {
     id: 'product-new-variety-open',
@@ -3331,6 +3394,7 @@ export const scenarioRoutes = {
       () => ({ status: 503, body: { message: '일시적인 서버 오류입니다.' } }),
     ],
   ],
+  'detail-page-full': DETAIL_FULL_ROUTES,
   'rounds-empty': [['GET', /^\/stores\/[^/]+\/sale-rounds$/, () => ({ body: { items: [] } })]],
   // 어드민 목록이 비었을 때·조회에 실패했을 때(개편 R8).
   'admin-empty': [

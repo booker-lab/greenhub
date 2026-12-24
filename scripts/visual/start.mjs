@@ -264,6 +264,13 @@ if (appName === 'consumer') {
     NEXT_PUBLIC_PORTONE_KAKAOPAY_CHANNEL_KEY: 'channel-key-visual-harness-kakaopay',
   });
 }
+// 판매자 상세페이지 화면은 손님 앱의 미리보기를 iframe으로 연다. 운영 주소 대신 같은 하네스의 손님 앱을 연다
+// (띄우지 않았으면 "불러오지 못했어요"가 보인다). 다른 시험 페이지로 볼 때는 셸에서 값을 준다.
+if (appName === 'seller') {
+  env.NEXT_PUBLIC_CONSUMER_APP_ORIGIN =
+    process.env.NEXT_PUBLIC_CONSUMER_APP_ORIGIN ||
+    `http://${host}:${harnessSlot('consumer', { phone }).port}`;
+}
 if (paymentMethods === 'all') {
   if (appName !== 'consumer') fail('--payment-methods는 consumer에서만 씁니다.');
   Object.assign(env, {
