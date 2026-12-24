@@ -164,6 +164,15 @@ FSM 표만 근거로 Firestore 주문 상태를 직접 수정하지 않는다.
 - 응답은 `{ orderId, deliveryAddress, deliveryPhone, requestNote }`(저장된 값)다. 소비자 주문 조회(`GET /orders/:orderId`, 주문자)는 지금 바꿀 수 있는지를 `canChangeDeliveryInfo`로 함께 준다(같은 판정, 회차를 읽지 못하면 false). 소비자 주문 상세는 이 값이 true일 때만 "배송지 변경"을 보인다(`RoundOrderDeliveryInfoService`, `apps/consumer/src/lib/order-delivery-info.ts`).
 - 직접 증거: `apps/api/src/orders/round-order-delivery-info.spec.ts`(허용 변경, 403·404·주문 상태·회차 마감 6경우·회차 없음·지역 밖·휴대폰 아님 거절과 무변경, 같은 값 재요청 무변경, 본문 검증 400, 조회 `canChangeDeliveryInfo`).
 
+배송 요청사항 90일 정리(2026-12-24 사용자 결정 Q71):
+
+- 매일 03:00(KST) 정기 파기(`RetentionService.runScheduledPurge` → `clearExpiredRequestNotes`)가 끝난 지 90일이 지난 주문의 `requestNote`만 `null`로 바꾼다. `updatedAt`을 포함한 다른 칸은 바꾸지 않는다. 화면은 요청사항이 없는 주문과 똑같이 보인다.
+- 끝난 시각: `DELIVERED`·`REVIEWED`는 `deliveredAt`, `CANCELLED`는 `cancellation.completedAt`(배송 후 환불이면 환불 완료 시각), `CLOSED_UNDELIVERED`는 `customerFaultClosure.closedAt`이다. 그 칸이 없는 주문(`PICKED_UP`, 결제 전 시간 초과 취소, 칸이 생기기 전 주문)은 `updatedAt`을 쓴다. 끝난 상태로 바꾸는 쓰기가 모두 `updatedAt`을 바꾸므로 끝난 시각보다 이르지 않다. 값이 있는데 시각으로 읽을 수 없으면 지우지 않고 센다.
+- 지우지 않는 주문: 그 밖의 상태, 취소가 `COMPLETED`가 아닌 주문, 배송 후 환불이나 확정 환불(`finalizationRefund`)이 끝나지 않은 주문, 본 결제나 재배송비에 `refundClaim`이 남은 주문, 취소됐는데 환불되지 않은 결제·재배송비가 있는 주문, 연결된 보관 기록(`deliveryPhotoRecords`·`legalOrderRecords`·`legalDisputeRecords`)에 `disputeStatus=OPEN`이나 `legalHold=true`가 있는 주문.
+- 요청사항이 남은 주문만 단일 필드 조건(`requestNote > ''`)으로 읽고, 대상 주문은 트랜잭션 안에서 위 조건을 모두 다시 읽어 확인한 뒤 지운다. 처리 위치를 저장하지 않으므로 하루 쉬거나 실패하거나 보류가 풀려도 다음 실행이 지운다. 하루 읽기 수는 요청사항이 남은 주문 수(대략 최근 90일 주문 가운데 요청사항을 적은 수)와 그날 확인할 주문마다 7~9건(주문·결제·재배송비·보관 기록 3종, 취소 주문은 미환불 확인 2건 추가. 빈 조회도 1건으로 센다)이다.
+- 로그 `[RetentionScheduler]`의 `requestNotes`에 건수만 남긴다(`scannedCount`·`clearedCount`·`blockedCount`·`unreadableCount`·`failedCount`). 주문 식별자와 내용은 남기지 않는다.
+- 직접 증거: `apps/api/src/retention/request-note-retention.spec.ts`, `apps/api/test/post-delivery-refund.e2e-spec.ts`(실제 배송 후 환불 뒤 89일·91일).
+
 ## 6. 주요 API
 
 ```text
@@ -545,6 +554,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-24 | §5 배송 요청사항 90일 정리 추가(끝난 주문의 `requestNote`만, 취소·환불 진행 중과 분쟁·보존 보류 제외 — 사용자 결정 Q71) |
 | 2026-12-24 | §6 회차 포장 목록 `GET /stores/:storeId/orders/packing-list?roundId=` 추가(주문별 상품·옵션·라벨 문구·요청사항·동·호수, 취소 진행 중 표시, 전화번호 없음 — 사용자 결정 Q56) |
 | 2026-12-06 | §9 배송 사진 업로드가 multipart 본문을 받기 전에 담당 기사·주문을 확인한다(`DeliveryPhotoUploaderGuard`, #907 후속). 담당 기사가 아닌 요청·없는 주문의 사진 바이트를 메모리에 받지 않는다 |
 | 2026-12-06 | 거점(legacy) 사진: 저장된 다운로드 토큰 URL을 응답에서 빼고 상세에서만 경로의 15분 signed URL을 싣는다(§9, 야간 감사 RULES-2) |
