@@ -55,6 +55,7 @@ import {
   readDriverOrderStatus,
   readDriverOrderStoreId,
   resolvePhotoUploadFailure,
+  shouldOpenCameraOnArrival,
 } from './photo-upload-policy';
 import { sendRoundDirectPhoto } from './round-direct-send';
 
@@ -100,12 +101,16 @@ function stopMediaStream(mediaStream: MediaStream | null) {
   });
 }
 
-// 촬영 화면 안내 줄용 주소·받는 분과 그때의 보류 표시. 읽지 못하면 null이고 화면은 안내 줄만 숨긴다.
-async function fetchPhotoOrderSummary(
+// 촬영 화면 안내 줄용 주소·받는 분과 그때의 상태·보류 표시. 읽지 못하면 null이고 화면은 안내 줄을 숨기고 카메라를 바로 켜지 않는다.
+async function readPhotoOrder(
   orderId: string,
   token: string,
   signal: AbortSignal,
-): Promise<{ summary: PhotoOrderSummary | null; holdAt: string | null | undefined } | null> {
+): Promise<{
+  summary: PhotoOrderSummary | null;
+  holdAt: string | null | undefined;
+  status: string | null;
+} | null> {
   try {
     const response = await apiRead(`/driver/orders/${encodeURIComponent(orderId)}`, token, {
       signal,
@@ -114,6 +119,7 @@ async function fetchPhotoOrderSummary(
     const payload: unknown = await response.json();
     return {
       summary: readPhotoOrderSummary(payload, orderId),
+      status: readDriverOrderStatus(payload, orderId),
       holdAt: readDriverOrderHoldAt(payload, orderId),
     };
   } catch {
@@ -166,6 +172,8 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const cameraRequestRef = useRef(0);
+  // 이 화면에서 카메라를 켰거나 사진을 고르기 시작했는가. 자동으로는 한 번만 켠다.
+  const cameraUsedRef = useRef(false);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [frameReady, setFrameReady] = useState(false);
   const [captured, setCaptured] = useState<string | null>(null);
@@ -203,15 +211,17 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
   const orderSummaryLoadedForRef = useRef<string | null>(null);
 
   // 화면을 열 때 기사 주문 조회로 주소·받는 분을 한 번 읽는다. 업로드 때 판매자 ID는 여기 값을 쓰지 않고
-  // 매번 조회 응답에서 다시 확인한다(readOrderStoreId).
+  // 매번 조회 응답에서 다시 확인한다(readOrderStoreId). 배송 중인 것이 확인되면 카메라를 바로 켠다(Q64).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: openCameraOnArrival은 ref와 상태 setter만 쓰므로 매 렌더 새 함수여도 동작이 같다
   useEffect(() => {
     if (!isRoundDirect || !accessToken || orderSummaryLoadedForRef.current === orderId) return;
     setOrderSummary(null);
     const controller = new AbortController();
-    void fetchPhotoOrderSummary(orderId, accessToken, controller.signal).then((loaded) => {
+    void readPhotoOrder(orderId, accessToken, controller.signal).then((loaded) => {
       // 읽지 못하면 안내 줄만 숨긴다. 보류 표시는 업로드 때 판매자 ID 조회 응답에서 대신 읽는다.
       if (controller.signal.aborted || !loaded) return;
       if (loaded.holdAt !== undefined) loadedHoldAtRef.current = loaded.holdAt;
+      void openCameraOnArrival(loaded.status, controller.signal);
       if (!loaded.summary) return;
       orderSummaryLoadedForRef.current = orderId;
       setOrderSummary(loaded.summary);
@@ -319,7 +329,21 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
     }
   }, [hasPendingEntry]);
 
+  async function openCameraOnArrival(orderStatus: string | null, signal: AbortSignal) {
+    // 화면 상태보다 먼저 저장소를 직접 본다(대기열 안내가 그려지기 전일 수 있다).
+    const pending = userId ? await findPendingPhoto(userId, orderId) : null;
+    if (signal.aborted) return;
+    const open = shouldOpenCameraOnArrival({
+      orderStatus,
+      hasPendingPhoto: pending !== null,
+      alreadyUsed: cameraUsedRef.current,
+      hidden: document.visibilityState === 'hidden',
+    });
+    if (open) await startCamera();
+  }
+
   async function startCamera() {
+    cameraUsedRef.current = true;
     setError('');
     if (!navigator.mediaDevices?.getUserMedia) {
       setError(
@@ -854,7 +878,10 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
             </AppButton>
             {isRoundDirect && (
               <AppButton
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => {
+                  cameraUsedRef.current = true;
+                  fileInputRef.current?.click();
+                }}
                 loading={preparing}
                 disabled={preparing}
                 tone="dark-gray"
