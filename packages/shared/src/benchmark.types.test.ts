@@ -3,7 +3,10 @@ import {
   PRODUCT_NOTICE_DEFAULT_CERTIFICATION,
   PRODUCT_NOTICE_DEFAULT_ORIGIN,
   PRODUCT_NOTICE_FIELDS,
+  PRODUCT_PHOTO_KIND_LABELS,
+  PRODUCT_PHOTO_KINDS,
   optionStockRemaining,
+  resolvePhotoByKind,
   resolveProductNotice,
 } from './benchmark.types.js';
 
@@ -47,5 +50,30 @@ describe('옵션 재고 남은 수량', () => {
     expect(optionStockRemaining({ stockQuantity: 4 })).toBe(4);
     expect(optionStockRemaining({ stockQuantity: '4', reservedQuantity: 1 })).toBe(0);
     expect(optionStockRemaining({ stockQuantity: 1, orderedQuantity: 3 })).toBe(0);
+  });
+});
+
+describe('상품 사진 종류', () => {
+  it('다섯 종류를 정해진 순서와 이름으로 둔다', () => {
+    expect(PRODUCT_PHOTO_KINDS.map((kind) => PRODUCT_PHOTO_KIND_LABELS[kind])).toEqual([
+      '전체',
+      '꽃 가까이',
+      '크기 비교',
+      '포장한 모습',
+      '집에 둔 모습',
+    ]);
+  });
+
+  it('images에 있는 주소만 남기고 없는 주소·모르는 종류·문자열이 아닌 값은 버린다', () => {
+    const stored = { whole: 'a', closeup: 'gone', scale: 1, back: 'b', placed: 'b' };
+    expect(resolvePhotoByKind(['a', 'b', 1], stored)).toEqual({ whole: 'a', placed: 'b' });
+    expect(stored.closeup).toBe('gone');
+  });
+
+  it('값이 없거나 모양이 다르면 빈 객체다', () => {
+    for (const value of [undefined, null, 'a', ['a'], {}]) {
+      expect(resolvePhotoByKind(['a'], value)).toEqual({});
+    }
+    expect(resolvePhotoByKind(undefined, { whole: 'a' })).toEqual({});
   });
 });

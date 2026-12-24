@@ -20,6 +20,7 @@ function baseForm(): ProductFormData {
       groupDeliveryMethod: 'direct',
     },
     images: [],
+    photoByKind: {},
     varietyId: '',
     selection: {
       colors: [],
@@ -106,6 +107,13 @@ describe('restoreProductDraft', () => {
     expect(restoreProductDraft(draftSnapshot(form), baseForm())).toEqual(form);
   });
 
+  it('사진 종류를 사진과 함께 복원하고, 사진에 없는 주소와 모르는 종류는 버린다', () => {
+    const form = { ...baseForm(), images: ['a', 'b'], photoByKind: { whole: 'b' } };
+    expect(restoreProductDraft(draftSnapshot(form), baseForm())).toEqual(form);
+    const broken = JSON.stringify({ ...form, photoByKind: { whole: 'gone', back: 'a', scale: 'a' } });
+    expect(restoreProductDraft(broken, baseForm())?.photoByKind).toEqual({ scale: 'a' });
+  });
+
   it('예전 5단계 마법사 임시저장을 읽어도 깨지지 않고 모르는 칸은 버린다', () => {
     const legacy = JSON.stringify({
       name: '예전 장미',
@@ -136,6 +144,7 @@ describe('restoreProductDraft', () => {
       name: '예전 장미',
       price: '23000',
       images: ['https://example.com/a.jpg'],
+      photoByKind: {},
       varietyId: 'var-1',
       pickCriteria: [],
       extras: { heightCm: '60', notice: { origin: '국내산(경기도 이천)' } },
