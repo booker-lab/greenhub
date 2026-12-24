@@ -70,6 +70,7 @@ import {
   ADMIN_ORDER_LIST_DEFAULT_LIMIT,
   ADMIN_ORDER_LIST_MAX_LIMIT,
   ADMIN_STORE_LIST_FIELDS,
+  isPendingDriver,
   pickListFields,
   readAdminListCursor,
   readStoreNames,
@@ -862,7 +863,7 @@ export class AdminService {
     );
 
     if (dto.status === 'pending') {
-      drivers = drivers.filter((d: any) => !d.driverApproved && !d.suspended);
+      drivers = drivers.filter(isPendingDriver);
     } else if (dto.status === 'approved') {
       drivers = drivers.filter((d: any) => d.driverApproved && !d.suspended);
     } else if (dto.status === 'suspended') {
