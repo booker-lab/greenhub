@@ -32,6 +32,7 @@ import {
   attachCheckoutOrder,
   type CheckoutStart,
   currentCheckoutStart,
+  mergeAcknowledged,
   readCheckoutStart,
   startCheckout,
 } from '@/lib/checkout-start';
@@ -392,7 +393,10 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
 
   async function buyAgain() {
     if (!options.roundItems || !alreadyPaid || currentState.current !== 'idle') return;
-    const known = [...(checkoutStart.current?.acknowledgedOrderIds ?? []), ...alreadyPaid.orderIds];
+    const known = mergeAcknowledged(
+      checkoutStart.current?.acknowledgedOrders ?? [],
+      alreadyPaid.orderIds.map((orderId) => ({ orderId, paymentState: 'paid' })),
+    );
     try {
       // 앞 결제를 정리하면서 결제 상품이 지워졌을 수 있어 다시 저장한다. 새 시작이라 늦게 끝난 정리가 지우지 않는다.
       checkoutStart.current = startCheckout(options.roundItems, known);
@@ -469,12 +473,12 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${options.accessToken}`,
           },
-          // 손님이 이미 아는 주문을 함께 보낸다. 주문 내용이 아니므로 결제 시도 지문에는 넣지 않는다.
+          // 손님이 이미 아는 주문을 늘 함께 보낸다(같은 시도를 이어 쓸 때도). 주문 내용이 아니므로 결제 시도 지문에는 넣지 않는다.
           body: JSON.stringify(
             isRoundOrder
               ? {
                   ...prepared.body,
-                  acknowledgedOrderIds: checkoutStart.current?.acknowledgedOrderIds ?? [],
+                  acknowledgedOrders: checkoutStart.current?.acknowledgedOrders ?? [],
                 }
               : prepared.body,
           ),
@@ -503,7 +507,9 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
         if (abandoned()) return;
         checkoutStart.current = acknowledgeOrders(
           checkoutStart.current ?? currentCheckoutStart(),
-          checked.filter((it) => it.payment === 'unpaid').map((it) => it.order.orderId),
+          checked
+            .filter((it) => it.payment === 'unpaid')
+            .map((it) => ({ orderId: it.order.orderId, paymentState: 'pending' })),
         );
         if (checked.every((it) => it.payment === 'unpaid')) {
           res = await postOrder();

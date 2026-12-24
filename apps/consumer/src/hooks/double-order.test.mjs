@@ -90,16 +90,20 @@ function createWorld({ cart = [] } = {}) {
   const optionKey = (line) =>
     [line.roundItemId, ...[...(line.optionChoiceIds ?? [])].sort()].join();
   const refunding = (order) => ['REQUESTED', 'REFUNDING'].includes(order.cancellation?.status);
-  /** 같은 회차 상품·같은 옵션의 다른 주문 가운데 손님이 아직 모르는 것. 취소됐거나 취소 중인 주문은 뺀다. */
-  const sameItemOrders = (body) =>
+  /**
+   * 같은 회차 상품·같은 옵션의 다른 주문 가운데 손님이 아직 모르는 것. 취소됐거나 취소 중인 주문은 뺀다.
+   * 확인은 확인한 상태에서만 유효하다. 결제 대기로 확인한 주문이 그 뒤 결제됐으면 다시 알린다.
+   */
+  const sameItemOrders = (roundItems, ownId, acknowledged) =>
     [...orders.values()].flatMap((order) => {
-      if (order.status === 'CANCELLED' || refunding(order)) return [];
-      if (body.acknowledgedOrderIds.includes(order.id)) return [];
+      if (order.id === ownId || order.status === 'CANCELLED' || refunding(order)) return [];
+      const paymentState = order.status === 'PENDING' ? 'pending' : 'paid';
+      const known = acknowledged.find((it) => it.orderId === order.id)?.paymentState;
+      if (known === 'paid' || known === paymentState) return [];
       const ordered = order.body.roundItems.map(optionKey);
-      const roundItemIds = body.roundItems
+      const roundItemIds = roundItems
         .filter((line) => ordered.includes(optionKey(line)))
         .map((line) => line.roundItemId);
-      const paymentState = order.status === 'PENDING' ? 'pending' : 'paid';
       return roundItemIds.length > 0 ? [{ orderId: order.id, paymentState, roundItemIds }] : [];
     });
   globalThis.fetch = async (url, init = {}) => {
@@ -127,7 +131,7 @@ function createWorld({ cart = [] } = {}) {
       const forced = await gate;
       if (forced) return respond(...forced);
     }
-    const { clientOrderRequestId, acknowledgedOrderIds, ...content } = body;
+    const { clientOrderRequestId, acknowledgedOrders, ...content } = body;
     const existing = orders.get(`order-${clientOrderRequestId}`);
     if (existing) {
       if (JSON.stringify(existing.content) !== JSON.stringify(content)) {
@@ -143,8 +147,10 @@ function createWorld({ cart = [] } = {}) {
         });
       }
     }
-    // 옛 앱처럼 칸이 없으면 이 규칙을 적용하지 않는다.
-    const known = !existing && acknowledgedOrderIds ? sameItemOrders(body) : [];
+    // 옛 앱처럼 칸이 없으면 이 규칙을 적용하지 않는다. 같은 시도를 이어 쓸 때도 본다.
+    const id = `order-${clientOrderRequestId}`;
+    const roundItems = (existing?.body ?? body).roundItems;
+    const known = acknowledgedOrders ? sameItemOrders(roundItems, id, acknowledgedOrders) : [];
     if (known.length > 0) {
       return respond(409, {
         statusCode: 409,
@@ -154,7 +160,6 @@ function createWorld({ cart = [] } = {}) {
         orders: known,
       });
     }
-    const id = `order-${clientOrderRequestId}`;
     if (!existing) orders.set(id, { id, status: 'PENDING', content, body });
     const amount = body.roundItems.reduce((sum, line) => sum + 10_000 * line.quantity, 0);
     return respond(200, { orderId: id, portonePaymentParams: { name: '꽃', amount } });
@@ -321,6 +326,8 @@ function createWorld({ cart = [] } = {}) {
 const paidOrders = (world) =>
   [...world.orders.values()].filter((order) => order.charged).map((order) => order.id);
 const UNCHECKED = '앞에 누른 결제를 확인하지 못했어요. 잠시 뒤 다시 눌러 주세요.';
+const pendingOrder = (orderId) => ({ orderId, paymentState: 'pending' });
+const paidOrder = (orderId) => ({ orderId, paymentState: 'paid' });
 /** 이미 결제했다고 알리고, 주문과 결제창은 하나로 남는다. */
 const assertBlocked = (world, view, itemIds) => {
   assert.deepEqual(view.alreadyPaidItemIds, itemIds);
@@ -419,23 +426,23 @@ test('회차 주문에는 늘 확인 목록을 보내고, 새 결제를 시작�
   const screen = tab.start([item(1)]);
   await screen.press();
   const { paymentId } = world.windows[0];
-  assert.deepEqual(world.posts[0].acknowledgedOrderIds, []);
+  assert.deepEqual(world.posts[0].acknowledgedOrders, []);
   await world.windows[0].finish('cancel');
   // 요청사항을 바꾸면 새 시도다. 앞 주문이 결제되지 않은 것을 확인하고 한 번 다시 보낸다.
   screen.note = '바꾼 요청';
   const view = await screen.press();
   assert.equal(view.state, 'paying');
   assert.deepEqual(
-    world.posts.map((body) => body.acknowledgedOrderIds),
-    [[], [], [paymentId]],
+    world.posts.map((body) => body.acknowledgedOrders),
+    [[], [], [pendingOrder(paymentId)]],
   );
   assert.equal(world.posts[1].clientOrderRequestId, world.posts[2].clientOrderRequestId);
   assert.equal(world.orders.size, 2);
   // 새로고침해도 이 결제의 확인 목록은 남고, 새로 시작하면 비운다.
   await tab.openScreen('바꾼 요청').press();
-  assert.deepEqual(world.posts.at(-1).acknowledgedOrderIds, [paymentId]);
+  assert.deepEqual(world.posts.at(-1).acknowledgedOrders, [pendingOrder(paymentId)]);
   await tab.start([item(2)]).press();
-  assert.deepEqual(world.posts.at(-1).acknowledgedOrderIds, []);
+  assert.deepEqual(world.posts.at(-1).acknowledgedOrders, []);
 });
 
 test('결과를 못 받은 결제: 내용이 같으면 서버가 시도 ID로, 바뀌었으면 앞 주문을 확인해 알린다', async () => {
@@ -525,7 +532,9 @@ test('확인하는 사이 취소됐거나 취소 중인 앞 주문은 확인 목
     };
     screen.note = '바꾼 요청';
     assert.equal((await screen.press()).state, 'paying');
-    assert.deepEqual(world.posts.at(-1).acknowledgedOrderIds, [world.windows[0].paymentId]);
+    assert.deepEqual(world.posts.at(-1).acknowledgedOrders, [
+      pendingOrder(world.windows[0].paymentId),
+    ]);
     assert.equal(world.posts.length, 3);
   }
 });
@@ -545,8 +554,50 @@ test('결제 대기인 앞 주문이 여럿이면 모두 확인하고, 하나라
   assert.equal(world.orders.size, 2);
   world.checkAnswer = null;
   assert.equal((await screen.press()).state, 'paying');
-  assert.deepEqual(world.posts.at(-1).acknowledgedOrderIds, [known, unknown]);
+  assert.deepEqual(world.posts.at(-1).acknowledgedOrders, [known, unknown].map(pendingOrder));
   assert.equal(world.orders.size, 3);
+});
+
+test('① 결제되지 않은 것을 확인한 주문이 다시 보내기 직전에 결제되면 새 주문을 만들지 않고 알린다', async () => {
+  const world = createWorld({ cart: [item(1)] });
+  const screen = world.createTab().start([item(1)]);
+  await screen.press();
+  const { paymentId } = world.windows[0];
+  await world.windows[0].finish('error');
+  screen.note = '바꾼 요청';
+  world.checkAnswer = (order, respond) => {
+    Object.assign(order, { charged: true, status: 'ACCEPTED' });
+    return respond(200, { status: 'PENDING', result: 'not_paid' });
+  };
+  assertBlocked(world, await screen.press(), ['item-1']);
+  assert.deepEqual(world.posts.at(-1).acknowledgedOrders, [pendingOrder(paymentId)]);
+  assert.equal(paidOrders(world).length, 1);
+  // 알고 하나 더 사면 결제한 주문으로 고쳐 보낸다.
+  await screen.buyAgain();
+  assert.deepEqual(world.posts.at(-1).acknowledgedOrders, [paidOrder(paymentId)]);
+  assert.equal(world.windows.length, 2);
+});
+
+test('② 예전 결제 시도로 다시 눌러도, 그사이 다른 탭에서 같은 상품을 결제했으면 결제창을 열지 않고 알린다', async () => {
+  const world = createWorld({ cart: [item(1)] });
+  const first = world.createTab().start([item(1)]);
+  await first.press();
+  await world.windows[0].finish('cancel');
+  const other = world.createTab().start([item(1)]);
+  await other.press();
+  await world.windows[1].finish('success');
+  const view = await first.press();
+  assert.deepEqual(view.alreadyPaidItemIds, ['item-1']);
+  assert.equal(world.windows.length, 2, '결제창을 열지 않는다');
+  assert.equal(world.posts.at(-1).clientOrderRequestId, world.posts[0].clientOrderRequestId);
+  assert.deepEqual(world.posts.at(-1).acknowledgedOrders, []);
+  assert.equal(paidOrders(world).length, 1);
+  // 알고 하나 더 사면 예전 결제 대기 주문을 이어 써 예약을 또 잡지 않는다.
+  await first.buyAgain();
+  assert.equal(world.windows.length, 3);
+  assert.equal(world.windows[2].paymentId, world.windows[0].paymentId);
+  assert.equal(world.orders.size, 2);
+  assert.deepEqual(world.posts.at(-1).acknowledgedOrders, [paidOrder(world.windows[1].paymentId)]);
 });
 
 test('다시 보낸 주문도 거절되면 더 반복하지 않는다', async () => {
