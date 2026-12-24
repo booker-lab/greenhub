@@ -3,6 +3,7 @@ import {
   type LightLevel,
   PLACEMENTS,
   PRODUCT_NOTICE_FIELDS,
+  resolvePhotoByKind,
 } from '@greenhub/shared';
 import { sanitizePickCriteria } from './pickCriteria';
 import type { GroupConfigForm, ProductFormData } from './productForm.types';
@@ -180,6 +181,9 @@ export function restoreProductDraft(raw: string | null, base: ProductFormData): 
     return null;
   }
   if (!isRecord(parsed)) return null;
+  const images = Array.isArray(parsed.images)
+    ? parsed.images.filter((image): image is string => typeof image === 'string')
+    : base.images;
   return {
     name: readString(parsed, 'name', base.name),
     category: oneOf(CATEGORY_VALUES, parsed.category, base.category as (typeof CATEGORY_VALUES)[number]),
@@ -191,9 +195,8 @@ export function restoreProductDraft(raw: string | null, base: ProductFormData): 
     price: readString(parsed, 'price', base.price),
     saleType: oneOf(['normal', 'group'] as const, parsed.saleType, base.saleType),
     groupConfig: readGroupConfig(parsed.groupConfig, base.groupConfig),
-    images: Array.isArray(parsed.images)
-      ? parsed.images.filter((image): image is string => typeof image === 'string')
-      : base.images,
+    images,
+    photoByKind: resolvePhotoByKind(images, parsed.photoByKind),
     varietyId: readString(parsed, 'varietyId', base.varietyId),
     selection: readSelection(parsed.selection, base.selection),
     pickCriteria: sanitizePickCriteria(parsed.pickCriteria),

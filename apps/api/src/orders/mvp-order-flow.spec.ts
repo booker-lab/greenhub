@@ -350,6 +350,102 @@ describe('MVP 회차 주문 흐름 계약', () => {
     });
   });
 
+  describe('이미 결제한 시도는 끝난 시도와 다른 코드로 거절한다(두 번 결제 방지)', () => {
+    async function rejectionsAfter(change: RecordData) {
+      const { firestore, records } = makeFirestore(seedRoundRecords());
+      const capacity = new (require('./order-capacity.service').OrderCapacityService)(firestore);
+      const service = new RoundOrderCreateService(firestore as never, capacity, {
+        saveRecord: jest.fn().mockResolvedValue({}),
+      } as never);
+      const created = await service.create('store-round', 'user-1', roundOrderRequest());
+      const orderId = created.orderId as string;
+      records.set(`orders/${orderId}`, { ...records.get(`orders/${orderId}`), ...change });
+      const before = new Map(records);
+      const rejection = (request: Promise<unknown>) =>
+        request.then(
+          () => null,
+          (error: ConflictException) => error.getResponse(),
+        );
+      const responses = [
+        await rejection(service.create('store-round', 'user-1', roundOrderRequest())),
+        await rejection(service.resumePayment('store-round', orderId, 'user-1')),
+      ];
+      // 거절은 읽기만 한다.
+      expect(records).toEqual(before);
+      return { service, orderId, responses, rejection };
+    }
+
+    const refunding = (status: string) => ({ cancellation: { status, reason: '고객 요청' } });
+
+    it.each<[string, RecordData]>([
+      ['결제 완료', { status: 'ACCEPTED' }],
+      ['상품 준비 중', { status: 'PREPARING' }],
+      ['배송 중', { status: 'DELIVERING' }],
+      ['배송 보류', { status: 'DELIVERY_HELD' }],
+      ['배송 완료', { status: 'DELIVERED' }],
+      ['구매 확정', { status: 'REVIEWED' }],
+      ['취소 진행 중', { status: 'PREPARING', ...refunding('REFUNDING') }],
+      ['환불은 끝났고 취소를 마무리하는 중', { status: 'ACCEPTED', ...refunding('LOCAL_PENDING') }],
+      ['취소 중 환불이 실패함', { status: 'ACCEPTED', ...refunding('REFUND_FAILED') }],
+      ['주문 확정 전에 취소돼 환불 중', { status: 'PENDING', ...refunding('REFUNDING') }],
+      ['취소된 뒤 확인된 결제를 환불 중', { status: 'CANCELLED', ...refunding('REFUND_FAILED') }],
+      [
+        '확정하지 못한 결제를 환불 중',
+        { status: 'CANCELLED', cancelReason: 'timeout', finalizationRefund: { status: 'CLAIMED' } },
+      ],
+    ])('%s: CHECKOUT_ATTEMPT_PAID와 주문 ID를 준다', async (_label, change) => {
+      const { orderId, responses } = await rejectionsAfter(change);
+      for (const response of responses) {
+        expect(response).toEqual({
+          statusCode: 409,
+          error: 'Conflict',
+          code: 'CHECKOUT_ATTEMPT_PAID',
+          message: '이미 결제를 마친 주문이에요. 주문 내역에서 확인해 주세요.',
+          orderId,
+        });
+      }
+    });
+
+    it.each<[string, RecordData]>([
+      ['시간 초과 취소', { status: 'CANCELLED', cancelReason: 'timeout' }],
+      ['환불까지 끝난 취소', { status: 'CANCELLED', ...refunding('COMPLETED') }],
+      [
+        '확정하지 못한 결제의 환불이 끝남',
+        { status: 'CANCELLED', finalizationRefund: { status: 'REFUNDED' } },
+      ],
+      ['미배송 종결', { status: 'CLOSED_UNDELIVERED' }],
+    ])('%s: 지금처럼 CHECKOUT_ATTEMPT_ENDED이고 주문 ID는 없다', async (_label, change) => {
+      const { responses } = await rejectionsAfter(change);
+      for (const response of responses) {
+        expect(response).toMatchObject({ statusCode: 409, code: 'CHECKOUT_ATTEMPT_ENDED' });
+        expect(response).not.toHaveProperty('orderId');
+      }
+    });
+
+    it('내용이 다른 재요청과 다른 고객에게는 결제 여부와 주문 ID를 알리지 않는다', async () => {
+      const { service, orderId, rejection } = await rejectionsAfter({ status: 'ACCEPTED' });
+
+      const responses = [
+        await rejection(
+          service.create(
+            'store-round',
+            'user-1',
+            roundOrderRequest({ requestNote: '문 앞에 놓아 주세요' }),
+          ),
+        ),
+        await rejection(service.resumePayment('store-round', orderId, 'user-2')),
+      ];
+
+      expect(responses[0]).toMatchObject({
+        statusCode: 409,
+        message: '같은 결제 시도 ID에 다른 주문 내용이 요청되었습니다.',
+      });
+      expect(responses[1]).toMatchObject({ statusCode: 403 });
+      expect(JSON.stringify(responses)).not.toMatch(/CHECKOUT_ATTEMPT_PAID|orderId/);
+      expect(JSON.stringify(responses)).not.toContain(orderId);
+    });
+  });
+
   it('같은 결제 시도 ID에 다른 payload가 들어오면 충돌로 거부한다', async () => {
     const { firestore } = makeFirestore(seedRoundRecords());
     const capacity = new (require('./order-capacity.service').OrderCapacityService)(firestore);

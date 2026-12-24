@@ -33,6 +33,8 @@ export function ProductBasicSection({
         storeId={storeId}
         images={form.images}
         onChange={(images) => set('images', images)}
+        photoByKind={form.photoByKind}
+        onPhotoByKindChange={(photoByKind) => set('photoByKind', photoByKind)}
       />
       <WorkCard title="기본 정보">
         <div className="mt-3 flex flex-col gap-4">

@@ -157,6 +157,37 @@ export function resolveProductNotice(
   }
 }
 
+/**
+ * 상품 사진의 종류. `images`(첫 번째가 대표 사진)는 그대로 두고, 어떤 사진인지만 따로 알려 준다.
+ * 상세페이지 개편 D1(docs/specs/api/products.md "사진 종류").
+ */
+export const PRODUCT_PHOTO_KINDS = ['whole', 'closeup', 'scale', 'packed', 'placed'] as const
+export type ProductPhotoKind = (typeof PRODUCT_PHOTO_KINDS)[number]
+export const PRODUCT_PHOTO_KIND_LABELS: Record<ProductPhotoKind, string> = {
+  whole: '전체',
+  closeup: '꽃 가까이',
+  scale: '크기 비교',
+  packed: '포장한 모습',
+  placed: '집에 둔 모습',
+}
+
+/**
+ * `photoByKind`에서 지금 `images`에 있는 주소만 남긴다. 옛 화면이 `images`만 고치면 `photoByKind`가 낡을 수 있어
+ * 읽는 쪽은 저장값 대신 이 결과를 쓴다. 저장 문서를 그대로 넣어도 되고, 남는 것이 없으면 빈 객체다.
+ */
+export function resolvePhotoByKind(
+  images: unknown,
+  photoByKind: unknown,
+): Partial<Record<ProductPhotoKind, string>> {
+  const resolved: Partial<Record<ProductPhotoKind, string>> = {}
+  if (!Array.isArray(images) || typeof photoByKind !== 'object' || photoByKind === null) return resolved
+  for (const kind of PRODUCT_PHOTO_KINDS) {
+    const url = (photoByKind as Record<string, unknown>)[kind]
+    if (typeof url === 'string' && images.includes(url)) resolved[kind] = url
+  }
+  return resolved
+}
+
 export interface ProductExtras {
   size?: ProductSize
   light?: LightLevel
@@ -174,6 +205,8 @@ export interface ProductExtras {
    * 손님 상세페이지 "이렇게 골라 보내드려요"에 그대로 나간다. 기준에 맞는 꽃은 항상 구할 수 있다는 전제다.
    */
   pickCriteria?: string[]
+  /** 사진 종류마다 `images`에 있는 주소 하나. 읽을 때는 `resolvePhotoByKind`를 거친다. */
+  photoByKind?: Partial<Record<ProductPhotoKind, string>>
 }
 
 export const PRODUCT_PICK_CRITERIA_MAX = 8
