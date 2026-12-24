@@ -121,11 +121,14 @@ function setup(orders: Record<string, Data> = {}) {
       roundId: 'round-1',
       roundItems: [{ roundItemId: 'round-item-1', quantity: 1 }],
       clientOrderRequestId: requestId,
-      acknowledgedOrderIds: [],
+      acknowledgedOrders: [],
       ...overrides,
     }) as Promise<{ orderId: string; reservationId: string }>;
   return { occ, queried, reserve, saveRecord, create };
 }
+
+const paid = (orderId: string) => ({ orderId, paymentState: 'paid' });
+const pending = (orderId: string) => ({ orderId, paymentState: 'pending' });
 
 async function rejection(promise: Promise<unknown>): Promise<ConflictException> {
   const error = await promise.then(
@@ -258,31 +261,28 @@ describe('같은 회차에서 같은 상품을 다시 주문할 때(SAME_ITEM_OR
 
     await expectSameItem(create('attempt-new', { roundItems }), [a, b]);
     await expectSameItem(
-      create('attempt-new', { roundItems, acknowledgedOrderIds: ['order-a'] }),
+      create('attempt-new', { roundItems, acknowledgedOrders: [paid('order-a')] }),
       [b],
     );
     await expect(
-      create('attempt-new', { roundItems, acknowledgedOrderIds: ['order-a', 'order-b'] }),
+      create('attempt-new', { roundItems, acknowledgedOrders: [paid('order-a'), pending('order-b')] }),
     ).resolves.toHaveProperty('orderId');
   });
 
   it('칸이 없는 요청(옛 앱)은 주문을 조회하지도 막지도 않는다', async () => {
     const { queried, create } = setup({ 'order-a': existingOrder() });
     await expect(
-      create('attempt-new', { acknowledgedOrderIds: undefined }),
+      create('attempt-new', { acknowledgedOrders: undefined }),
     ).resolves.toHaveProperty('orderId');
     expect(queried).not.toContain('orders');
   });
 
   it('같은 결제 시도 ID의 기존 주문이 있으면 지금 규칙이 먼저다', async () => {
     const { occ, create } = setup({ 'order-a': existingOrder() });
-    const first = await create('attempt-1', { acknowledgedOrderIds: ['order-a'] });
+    const first = await create('attempt-1', { acknowledgedOrders: [paid('order-a')] });
+    expect(occ.getData(`orders/${first.orderId}`)).not.toHaveProperty('acknowledgedOrders');
 
-    // 확인 목록만 달라진 재요청은 내용이 다른 요청이 아니라 같은 주문이다.
-    await expect(create('attempt-1', { acknowledgedOrderIds: [] })).resolves.toEqual(first);
-    await expect(create('attempt-1', { acknowledgedOrderIds: undefined })).resolves.toEqual(first);
-    expect(occ.getData(`orders/${first.orderId}`)).not.toHaveProperty('acknowledgedOrderIds');
-
+    // 확인하지 않은 같은 상품 주문(order-a)이 있어도 자기 주문의 결제·종료를 먼저 알린다.
     occ.updateOutsideTransaction(`orders/${first.orderId}`, { status: 'ACCEPTED' });
     expect((await rejection(create('attempt-1'))).getResponse()).toMatchObject({
       code: 'CHECKOUT_ATTEMPT_PAID',
@@ -291,6 +291,124 @@ describe('같은 회차에서 같은 상품을 다시 주문할 때(SAME_ITEM_OR
     occ.updateOutsideTransaction(`orders/${first.orderId}`, { status: 'CANCELLED' });
     expect((await rejection(create('attempt-1'))).getResponse()).toMatchObject({
       code: 'CHECKOUT_ATTEMPT_ENDED',
+    });
+  });
+
+  describe('확인은 확인한 때의 결제 상태에서만 유효하다', () => {
+    it('결제 대기로 확인한 주문이 다시 보내기 전에 결제되면 paid로 다시 알린다', async () => {
+      const { occ, create } = setup();
+      const old = await create('attempt-old');
+      const overlap = (paymentState: string) => [
+        { orderId: old.orderId, paymentState, roundItemIds: ['round-item-1'] },
+      ];
+      await expectSameItem(create('attempt-new'), overlap('pending'));
+
+      occ.updateOutsideTransaction(`orders/${old.orderId}`, { status: 'ACCEPTED' });
+
+      await expectSameItem(
+        create('attempt-new', { acknowledgedOrders: [pending(old.orderId)] }),
+        overlap('paid'),
+      );
+      expect(occ.listData('orders/')).toHaveLength(1);
+      await expect(
+        create('attempt-new', { acknowledgedOrders: [paid(old.orderId)] }),
+      ).resolves.toHaveProperty('orderId');
+    });
+
+    it('조회와 저장 사이에 결제돼도 재시도에서 다시 알린다', async () => {
+      const { occ, create } = setup();
+      const old = await create('attempt-old');
+      occ.setBeforeCommit(() => {
+        occ.updateOutsideTransaction(`orders/${old.orderId}`, { status: 'ACCEPTED' });
+      });
+
+      await expectSameItem(
+        create('attempt-new', { acknowledgedOrders: [pending(old.orderId)] }),
+        [{ orderId: old.orderId, paymentState: 'paid', roundItemIds: ['round-item-1'] }],
+      );
+      expect(occ.listData('orders/')).toHaveLength(1);
+    });
+
+    it('결제 대기 주문은 어느 상태로 확인했든 넘어간다', async () => {
+      for (const acknowledge of [paid, pending]) {
+        const { create } = setup({ 'order-a': existingOrder({ status: 'PENDING' }) });
+        await expect(
+          create('attempt-new', { acknowledgedOrders: [acknowledge('order-a')] }),
+        ).resolves.toHaveProperty('orderId');
+      }
+    });
+
+    it('겹친 주문이 21건이어도 모두 확인하면 주문된다', async () => {
+      const ids = Array.from({ length: 21 }, (_, index) => `order-${index}`);
+      const { create } = setup(Object.fromEntries(ids.map((id) => [id, existingOrder()])));
+
+      await expectSameItem(
+        create('attempt-new', { acknowledgedOrders: ids.slice(1).map(paid) }),
+        [{ orderId: 'order-0', paymentState: 'paid', roundItemIds: ['round-item-1'] }],
+      );
+      await expect(
+        create('attempt-new', { acknowledgedOrders: ids.map(paid) }),
+      ).resolves.toHaveProperty('orderId');
+    });
+  });
+
+  describe('같은 결제 시도 ID를 이어 쓸 때', () => {
+    it('그사이 다른 탭에서 같은 상품을 결제했으면 결제 정보를 주지 않고 알린다', async () => {
+      const { occ, create } = setup();
+      const first = await create('attempt-tab-1');
+      const other = await create('attempt-tab-2', {
+        acknowledgedOrders: [pending(first.orderId)],
+      });
+      occ.updateOutsideTransaction(`orders/${other.orderId}`, { status: 'ACCEPTED' });
+      const before = occ.listData('');
+      const overlap = [
+        { orderId: other.orderId, paymentState: 'paid', roundItemIds: ['round-item-1'] },
+      ];
+
+      await expectSameItem(create('attempt-tab-1'), overlap);
+      await expectSameItem(
+        create('attempt-tab-1', { acknowledgedOrders: [pending(other.orderId)] }),
+        overlap,
+      );
+      await expect(
+        create('attempt-tab-1', { acknowledgedOrders: [paid(other.orderId)] }),
+      ).resolves.toEqual(first);
+      expect(occ.listData('')).toEqual(before);
+    });
+
+    it('자기 주문은 겹친 주문으로 세지 않는다', async () => {
+      const { create } = setup();
+      const first = await create('attempt-1');
+      await expect(create('attempt-1')).resolves.toEqual(first);
+    });
+
+    it('기존 주문에 저장된 옵션으로 비교한다', async () => {
+      const { occ, create } = setup();
+      const pick = (...optionChoiceIds: string[]) => ({
+        roundItems: [{ roundItemId: 'round-item-3', quantity: 1, optionChoiceIds }],
+      });
+      const first = await create('attempt-1', pick('white', 'none'));
+      const seedOther = (selectedOptions: Data[]) =>
+        occ.seed('orders/order-a', {
+          id: 'order-a',
+          ...existingOrder({
+            orderItems: [{ roundItemId: 'round-item-3', quantity: 1, selectedOptions }],
+          }),
+        });
+
+      seedOther([BLACK, NO_TOPPER]);
+      await expect(create('attempt-1', pick('white', 'none'))).resolves.toEqual(first);
+      seedOther([NO_TOPPER, WHITE]);
+      await expectSameItem(create('attempt-1', pick('white', 'none')), [
+        { orderId: 'order-a', paymentState: 'paid', roundItemIds: ['round-item-3'] },
+      ]);
+    });
+
+    it('칸이 없는 요청(옛 앱)은 조회 없이 지금처럼 기존 주문을 돌려준다', async () => {
+      const { queried, create } = setup({ 'order-a': existingOrder() });
+      const first = await create('attempt-1', { acknowledgedOrders: undefined });
+      await expect(create('attempt-1', { acknowledgedOrders: undefined })).resolves.toEqual(first);
+      expect(queried).not.toContain('orders');
     });
   });
 

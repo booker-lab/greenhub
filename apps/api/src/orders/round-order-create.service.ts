@@ -54,9 +54,9 @@ export const CHECKOUT_ATTEMPT_PAID_MESSAGE =
   '이미 결제를 마친 주문이에요. 주문 내역에서 확인해 주세요.';
 
 /**
- * 새 결제 시도인데 같은 회차에서 같은 상품·옵션을 이미 주문했을 때의 409 코드(2026-12-24). 새로고침·다른 기기처럼
- * 결제 시도 ID가 바뀐 재주문은 위 두 코드로 막지 못한다. 겹친 주문을 `orders`에 모두 실어 앱이 손님에게 확인받고,
- * 확인한 주문 ID를 `acknowledgedOrderIds`로 다시 보내면 주문한다.
+ * 같은 회차에 같은 상품·옵션의 다른 주문이 있을 때의 409 코드(2026-12-24). 새로고침·다른 기기처럼 결제 시도 ID가
+ * 바뀐 재주문과, 다른 탭에서 결제한 뒤 예전 시도를 이어 쓰는 요청은 위 두 코드로 막지 못한다. 겹친 주문을 `orders`에 모두 실어 앱이 손님에게 확인받고,
+ * 확인한 주문과 그때의 결제 상태를 `acknowledgedOrders`로 다시 보내면 주문한다.
  */
 export const SAME_ITEM_ORDER_EXISTS_CODE = 'SAME_ITEM_ORDER_EXISTS';
 export const SAME_ITEM_ORDER_EXISTS_MESSAGE =
@@ -144,6 +144,12 @@ export class RoundOrderCreateService {
         }
         // 주문 ID는 고객 ID로 만들므로(stableId) 여기까지 온 주문은 이 고객의 것이다.
         await this.assertCheckoutAttemptReusable(tx, orderId, existing);
+        // 처음 주문한 뒤 다른 탭에서 같은 상품을 결제했을 수 있어, 결제 정보를 주기 전에 다시 본다.
+        await this.assertNoUnacknowledgedSameItemOrder(
+          tx,
+          { orderId, storeId, userId, roundId: dto.roundId!, items: existing['orderItems'] },
+          dto.acknowledgedOrders,
+        );
         result = this.response(existing);
         return;
       }
@@ -160,7 +166,20 @@ export class RoundOrderCreateService {
       };
       // 옵션 확인은 읽기 단계에서 끝낸다(예약이 쓰기를 시작하면 더 읽을 수 없다).
       const optionPricing = await this.readOptionPricing(tx, storeId, dto);
-      await this.assertNoUnacknowledgedSameItemOrder(tx, storeId, userId, dto, optionPricing);
+      await this.assertNoUnacknowledgedSameItemOrder(
+        tx,
+        {
+          orderId,
+          storeId,
+          userId,
+          roundId: dto.roundId!,
+          items: dto.roundItems!.map(({ roundItemId }) => ({
+            roundItemId,
+            selectedOptions: optionPricing.byRoundItemId.get(roundItemId)?.selected,
+          })),
+        },
+        dto.acknowledgedOrders,
+      );
       const reservation = await this.capacity.reserveCheckoutInTransaction(tx, {
         storeId,
         roundId: dto.roundId!,
@@ -323,32 +342,41 @@ export class RoundOrderCreateService {
 
   /**
    * 같은 고객·가게·회차의 다른 주문에 같은 회차 상품·옵션이 있고 손님이 아직 확인하지 않았으면 거절한다.
-   * 예약보다 먼저, 읽기 단계에서 부른다. 이 시도의 주문은 아직 없으므로 조회에 걸린 주문은 모두 다른 시도다.
-   * 동시에 들어온 다른 시도는 주문번호 카운터와 회차 문서를 함께 읽고 쓰므로 뒤엣것이 재시도에서 앞 주문을 본다.
+   * 새 주문은 요청한 상품으로, 같은 시도를 이어 쓸 때는 기존 주문의 상품으로 부른다. 읽기 단계에서 예약보다 먼저
+   * 부른다. 동시에 들어온 다른 시도는 주문번호 카운터와 회차 문서를 함께 읽고 쓰므로 뒤엣것이 재시도에서 앞 주문을 본다.
    */
   private async assertNoUnacknowledgedSameItemOrder(
     tx: any,
-    storeId: string,
-    userId: string,
-    dto: CreateOrderDto,
-    optionPricing: Awaited<ReturnType<RoundOrderCreateService['readOptionPricing']>>,
+    target: {
+      orderId: string;
+      storeId: string;
+      userId: string;
+      roundId: string;
+      items: ReadonlyArray<{
+        roundItemId: string;
+        selectedOptions?: Parameters<typeof roundItemOptionKey>[1];
+      }>;
+    },
+    acknowledgedOrders: CreateOrderDto['acknowledgedOrders'],
   ) {
     // 칸이 없는 요청(옛 앱)은 새 거절을 처리하지 못하므로 조회도 하지 않는다.
-    if (dto.acknowledgedOrderIds === undefined) return;
-    const acknowledged = new Set(dto.acknowledgedOrderIds);
-    const requested = dto.roundItems!.map(({ roundItemId }) => ({
+    if (acknowledgedOrders === undefined) return;
+    const acknowledged = new Set(acknowledgedOrders.map(({ orderId }) => orderId));
+    const acknowledgedAsPaid = new Set(
+      acknowledgedOrders
+        .filter(({ paymentState }) => paymentState === 'paid')
+        .map(({ orderId }) => orderId),
+    );
+    const requested = target.items.map(({ roundItemId, selectedOptions }) => ({
       roundItemId,
-      key: roundItemOptionKey(
-        roundItemId,
-        optionPricing.byRoundItemId.get(roundItemId)?.selected,
-      ),
+      key: roundItemOptionKey(roundItemId, selectedOptions),
     }));
     // 동등 조건만 써서 복합 색인이 필요 없다.
     const snap = await tx.get(
       this.firestore
         .collection('orders')
-        .where('userId', '==', userId)
-        .where('roundId', '==', dto.roundId),
+        .where('userId', '==', target.userId)
+        .where('roundId', '==', target.roundId),
     );
     const orders: Array<{
       orderId: string;
@@ -357,9 +385,11 @@ export class RoundOrderCreateService {
     }> = [];
     for (const doc of snap.docs) {
       const order = doc.data() as Record<string, any>;
-      if (order['storeId'] !== storeId || acknowledged.has(doc.id)) continue;
+      if (doc.id === target.orderId || order['storeId'] !== target.storeId) continue;
       const paymentState = liveOrderPaymentState(order);
       if (!paymentState) continue;
+      // 결제 대기로 확인한 주문이 그 뒤 결제됐으면 손님은 아직 모른다. 결제됨으로 확인한 것만 넘어간다.
+      if ((paymentState === 'paid' ? acknowledgedAsPaid : acknowledged).has(doc.id)) continue;
       const ordered = new Set(
         ((order['orderItems'] ?? []) as Array<Record<string, any>>).map((item) =>
           roundItemOptionKey(item['roundItemId'], item['selectedOptions']),
@@ -461,7 +491,7 @@ export class RoundOrderCreateService {
       .slice(0, 32);
   }
 
-  // acknowledgedOrderIds는 넣지 않는다. 확인한 주문만 늘려 같은 시도로 다시 보내도 같은 주문 내용이다.
+  // acknowledgedOrders는 넣지 않는다. 확인한 주문만 늘려 같은 시도로 다시 보내도 같은 주문 내용이다.
   private payloadHash(storeId: string, userId: string, dto: CreateOrderDto) {
     const requestNote = normalizeRequestNote(dto.requestNote);
     return createHash('sha256')

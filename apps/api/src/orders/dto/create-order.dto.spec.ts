@@ -202,29 +202,39 @@ describe('공동구매 동의 시각', () => {
   });
 });
 
-describe('이미 확인한 주문(acknowledgedOrderIds) 입력 계약', () => {
-  const errors = async (acknowledgedOrderIds: unknown) =>
+describe('이미 확인한 주문(acknowledgedOrders) 입력 계약', () => {
+  const errors = async (acknowledgedOrders: unknown) =>
     (
-      await validate(plainToInstance(CreateOrderDto, { ...roundOrder, acknowledgedOrderIds }), {
+      await validate(plainToInstance(CreateOrderDto, { ...roundOrder, acknowledgedOrders }), {
         whitelist: true,
         forbidNonWhitelisted: true,
       })
-    ).filter((error) => error.property === 'acknowledgedOrderIds');
-  const ids = (count: number) => Array.from({ length: count }, (_, index) => `order-${index}`);
+    ).filter((error) => error.property === 'acknowledgedOrders');
+  const orders = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      orderId: `order-${index}`,
+      paymentState: index % 2 === 0 ? 'paid' : 'pending',
+    }));
 
-  it('없거나 빈 배열이거나 20개까지면 받는다', async () => {
+  it('없거나 빈 배열이거나 100개까지면 받는다', async () => {
     await expect(errors(undefined)).resolves.toHaveLength(0);
     await expect(errors([])).resolves.toHaveLength(0);
-    await expect(errors(ids(20))).resolves.toHaveLength(0);
+    await expect(errors(orders(100))).resolves.toHaveLength(0);
   });
 
   it.each([
-    ['21개', ids(21)],
-    ['배열이 아님', 'order-1'],
+    ['101개', orders(101)],
+    ['배열이 아님', orders(1)[0]],
     ['null', null],
-    ['문자열이 아닌 값', [1]],
-    ['빈 문자열', ['']],
-    ['경로 문자', ['orders/order-1']],
+    ['null이 든 배열', [null]],
+    ['배열이 든 배열', [[]]],
+    ['문자열이 든 배열', ['order-1']],
+    ['빈 객체', [{}]],
+    ['주문 ID 없음', [{ paymentState: 'paid' }]],
+    ['결제 상태 없음', [{ orderId: 'order-1' }]],
+    ['모르는 결제 상태', [{ orderId: 'order-1', paymentState: 'not_paid' }]],
+    ['경로 문자', [{ orderId: 'orders/order-1', paymentState: 'paid' }]],
+    ['모르는 칸', [{ orderId: 'order-1', paymentState: 'paid', extra: 1 }]],
   ])('%s이면 거부한다', async (_label, value) => {
     await expect(errors(value)).resolves.not.toHaveLength(0);
   });
