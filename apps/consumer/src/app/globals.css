@@ -124,9 +124,13 @@
      폭 64px 이하 작은 사진은 -sm을 쓴다. 휴대폰에서 화면 양 끝에 닿는 큰 사진에는 두지 않는다. */
   --photo-radius: 16px;
   --photo-radius-sm: 8px;
-  --radius: 4px;
-  --radius-sm: 4px;
-  --radius-tag: 4px;
+  /* 버튼·입력칸·마감 띠·흰 상자·대화상자의 모서리(2026-12-24 사용자 결정 Q51). 손님 화면의 모서리는 이 두 값에서만 바꾼다.
+     태그·칩·작은 표시처럼 낮은 것(32px 안팎 이하)은 알약처럼 보이지 않게 -low를 쓴다. */
+  --corner: 12px;
+  --corner-low: 8px;
+  --radius: var(--corner);
+  --radius-sm: var(--corner-low);
+  --radius-tag: var(--corner-low);
   --bar-shadow: 0 -1px 0 #ead9cc;
 
   /* 글꼴 */
@@ -134,12 +138,12 @@
   --font-hand: "Nanum Pen Script", "Pretendard Variable", Pretendard, cursive;
 }
 
-/* Tailwind 모서리 유틸리티(@theme inline이라 값이 바로 들어간다)도 4px로 맞춘다. */
+/* Tailwind 모서리 유틸리티와 공용 부품(packages/ui)도 위 두 값을 따른다. rounded-sm은 낮은 것, 나머지는 모두 같은 12px이다. */
 @theme inline {
-  --radius-sm: 4px;
-  --radius-md: 4px;
-  --radius-lg: 4px;
-  --radius-xl: 4px;
+  --radius-sm: var(--corner-low);
+  --radius-md: var(--corner);
+  --radius-lg: var(--corner);
+  --radius-xl: var(--corner);
 }
 
 /* PC 넓은 배치(1024px 이상): 휴대폰 폭 틀을 풀고 하단 메뉴 대신 공용 머리(SiteHeader)의 메뉴를 쓴다(ui-redesign-plan.md §3.4).

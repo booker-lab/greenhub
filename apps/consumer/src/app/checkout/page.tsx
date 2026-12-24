@@ -792,7 +792,7 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
             </p>
           )}
           {saleRounds.isStale && (
-            <div className="mb-4 rounded-[4px] bg-card p-4" role="alert">
+            <div className="mb-4 rounded-lg bg-card p-4" role="alert">
               <p className="m-0 font-bold">최신 회차 정보를 불러오지 못했어요.</p>
               {staleDetail && (
                 <p className="m-0 mt-1 text-sm text-muted-foreground">{staleDetail}</p>

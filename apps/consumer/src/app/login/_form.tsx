@@ -143,7 +143,7 @@ export function LoginForm({ showCredentials }: { showCredentials: boolean }) {
                   id={passwordId}
                   size="sm"
                   // 공용 부품의 모서리(16px)를 이메일 칸과 같은 4px로 맞춘다.
-                  boxClassName="h-[52px] min-h-[52px] bg-card rounded-[4px] text-base leading-[50px]"
+                  boxClassName="h-[52px] min-h-[52px] bg-card rounded-lg text-base leading-[50px]"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}

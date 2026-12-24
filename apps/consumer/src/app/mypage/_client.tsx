@@ -292,7 +292,7 @@ export default function MyPageClient() {
         {/* 내 정보: 계정과 나머지 메뉴 */}
         <section
           aria-labelledby="mypage-account-title"
-          className="pc:rounded-[4px] pc:bg-card pc:p-6 pc:pb-3"
+          className="pc:rounded-lg pc:bg-card pc:p-6 pc:pb-3"
         >
           <h2 id="mypage-account-title" className={`${SECTION_TITLE} mb-3`} style={TITLE_STYLE}>
             내 정보

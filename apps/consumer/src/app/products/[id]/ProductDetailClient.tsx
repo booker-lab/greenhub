@@ -245,7 +245,7 @@ function RoundUnavailableProductDetail({
             >
               {product.name}
             </h1>
-            <div className="mt-4 bg-card p-4" role="status" aria-label={label}>
+            <div className="mt-4 rounded-lg bg-card p-4" role="status" aria-label={label}>
               <p
                 className="m-0"
                 style={{ color: 'var(--color-text)', fontWeight: 'var(--fw-bold)' }}
@@ -383,7 +383,7 @@ function RoundDirectProductDetail({
   let notice: ReactNode = null;
   if (saleRounds.isStale) {
     notice = (
-      <div className="mt-5 bg-card p-4 pc:mt-0 pc:mb-5" role="alert">
+      <div className="mt-5 rounded-lg bg-card p-4 pc:mt-0 pc:mb-5" role="alert">
         <p className="m-0" style={{ color: 'var(--color-text)', fontWeight: 'var(--fw-bold)' }}>
           {saleRounds.error ?? saleRoundsErrorMessage(null)}
         </p>

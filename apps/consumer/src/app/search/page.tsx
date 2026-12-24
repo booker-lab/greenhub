@@ -26,7 +26,7 @@ const EMPTY_STACK = 'flex flex-col items-center justify-start gap-4 py-16';
 const QUERY_STYLE = { fontWeight: 'var(--fw-bold)', color: 'var(--color-text)' } as const;
 // 지우기(✕) 버튼: 눌리는 영역 44×44px(design-standard §4). 입력칸 오른쪽 칸도 같은 폭으로 둔다.
 const CLEAR_BUTTON =
-  'flex size-11 cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent p-0 text-base leading-none';
+  'flex size-11 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-base leading-none';
 
 // 검색어는 주소의 ?q=와 맞춘다. 결과에서 상세로 갔다가 뒤로 오거나 /search?q=호접란 링크로 들어와도
 // 검색어와 결과가 남는다. useSearchParams는 정적 화면에서 Suspense 경계가 있어야 하므로(Next 16)
@@ -113,7 +113,7 @@ function SearchView({ urlQuery }: { urlQuery: string }) {
               data-slot="input"
               className={cn(
                 inputClassName,
-                'h-[52px] rounded-[4px] bg-card ps-12 text-base',
+                'h-[52px] rounded-lg bg-card ps-12 text-base',
                 query && 'pe-12',
               )}
             />

@@ -16,7 +16,7 @@ export function ReviewPhotoStrip({ urls, label }: { urls?: readonly string[]; la
           loading="lazy"
           width={72}
           height={72}
-          style={{ borderRadius: 'var(--radius-sm)', height: 72, objectFit: 'cover', width: 72 }}
+          style={{ borderRadius: 'var(--photo-radius)', height: 72, objectFit: 'cover', width: 72 }}
         />
       ))}
     </div>

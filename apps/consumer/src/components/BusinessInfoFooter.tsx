@@ -74,7 +74,7 @@ export default function BusinessInfoFooter() {
   return (
     <footer
       role="contentinfo"
-      className="px-4 pt-7 pb-8 pc:grid pc:grid-cols-[344px_minmax(0,1fr)] pc:gap-x-14 pc:p-8"
+      className="rounded-lg px-4 pt-7 pb-8 pc:grid pc:grid-cols-[344px_minmax(0,1fr)] pc:gap-x-14 pc:p-8"
       style={{ background: 'var(--color-surface-muted)', marginTop: 40 }}
       aria-labelledby="business-info-title"
     >

@@ -57,7 +57,10 @@ export default function HomeSkeleton({ label }: { label: string }) {
         </div>
       </div>
       <div className="mx-auto mt-7 max-w-[1280px] px-5 pc:mt-9 pc:px-14">
-        <div className="mb-4 h-7 w-[110px]" style={BLOCK} />
+        <div
+          className="mb-4 h-7 w-[110px]"
+          style={{ ...BLOCK, borderRadius: 'var(--radius-sm)' }}
+        />
         <TileGridSkeleton />
       </div>
     </div>

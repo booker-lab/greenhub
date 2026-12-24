@@ -22,7 +22,7 @@ export default function LegalArchiveNotice({
     <div
       style={{
         background: 'var(--color-apricot)',
-        borderRadius: 'var(--radius-sm)',
+        borderRadius: 'var(--radius)',
         marginBottom: 24,
         padding: 16,
       }}

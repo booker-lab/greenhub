@@ -29,7 +29,7 @@ export default function PaymentMethodPicker({
           <label
             key={method}
             className={cn(
-              'relative flex min-h-14 items-center gap-2.5 rounded-[4px] border-2 border-solid bg-card px-4 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary has-focus-visible:outline-solid',
+              'relative flex min-h-14 items-center gap-2.5 rounded-lg border-2 border-solid bg-card px-4 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary has-focus-visible:outline-solid',
               isSelected ? 'border-primary font-bold' : 'border-border',
               disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
             )}

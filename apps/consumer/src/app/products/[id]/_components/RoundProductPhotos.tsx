@@ -50,7 +50,7 @@ export default function RoundProductPhotos({ images, name }: { images: string[];
 
       {/* 실제 받는 꽃과 다를 수 있음을 알린다(product-registration-restructure-plan.md §2). */}
       <span
-        className="absolute bottom-3 left-4 rounded-[4px] bg-background px-2 py-0.5 text-[13px] leading-5 text-foreground"
+        className="absolute bottom-3 left-4 rounded-sm bg-background px-2 py-0.5 text-[13px] leading-5 text-foreground"
         style={{ fontWeight: 'var(--fw-bold)' }}
       >
         예시 사진

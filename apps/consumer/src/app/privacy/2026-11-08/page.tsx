@@ -36,7 +36,7 @@ const listStyle = {
 
 const cardStyle = {
   background: 'var(--color-surface-muted)',
-  borderRadius: 'var(--radius-sm)',
+  borderRadius: 'var(--radius)',
   marginTop: 12,
   padding: 16,
 } as const;

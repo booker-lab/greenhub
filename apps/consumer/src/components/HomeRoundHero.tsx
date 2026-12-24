@@ -148,7 +148,7 @@ export default function HomeRoundHero({ round, nextRoundNotice, storeName }: Pro
               </summary>
               {/* PC에서는 아래로 뜨는 카드다. 펼쳐도 세로 가운데에 놓인 글과 사진이 움직이지 않는다. */}
               <dl
-                className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 pb-1 text-sm pc:absolute pc:inset-x-0 pc:top-full pc:z-10 pc:rounded-[4px] pc:border pc:border-solid pc:border-border pc:bg-card pc:p-4"
+                className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 pb-1 text-sm pc:absolute pc:inset-x-0 pc:top-full pc:z-10 pc:rounded-lg pc:border pc:border-solid pc:border-border pc:bg-card pc:p-4"
                 style={{ fontVariantNumeric: 'tabular-nums' }}
               >
                 {hero.steps.map((step) => (

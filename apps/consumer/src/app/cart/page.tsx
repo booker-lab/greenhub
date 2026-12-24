@@ -371,7 +371,7 @@ function validationRetryState(validation: ValidationState): 'hidden' | 'checking
 }
 // 수량 조절 버튼: 네모난 44px 누르는 영역(ui-redesign-plan.md §3.3).
 const QUANTITY_BUTTON =
-  'm-0 inline-flex size-11 cursor-pointer appearance-none items-center justify-center rounded-[4px] border-0 bg-transparent p-0 text-[19px] leading-none font-bold text-foreground select-none [font-family:inherit] [-webkit-tap-highlight-color:transparent] active:translate-y-px [@media(hover:hover)]:hover:bg-accent';
+  'm-0 inline-flex size-11 cursor-pointer appearance-none items-center justify-center rounded-lg border-0 bg-transparent p-0 text-[19px] leading-none font-bold text-foreground select-none [font-family:inherit] [-webkit-tap-highlight-color:transparent] active:translate-y-px [@media(hover:hover)]:hover:bg-accent';
 // 꺼진 수량 버튼: 꺼진 글자색, 누름·마우스 올림 반응 없음.
 const QUANTITY_BUTTON_DISABLED =
   'disabled:cursor-default disabled:text-[var(--color-text-disabled)] disabled:active:translate-y-0 [@media(hover:hover)]:disabled:hover:bg-transparent';
@@ -538,7 +538,7 @@ export default function CartPage() {
                 )}
               </div>
               {isGuest && !roundOrderClosed && (
-                <p className="m-0 bg-card px-4 py-3 text-sm font-bold">
+                <p className="m-0 rounded-lg bg-card px-4 py-3 text-sm font-bold">
                   로그인하면 구매 가능 여부와 최신 가격을 확인하고 바로 주문할 수 있어요.
                 </p>
               )}
@@ -621,7 +621,7 @@ export default function CartPage() {
                             </p>
                           )}
                           {soldOut && (
-                            <span className="ml-1.5 inline-block rounded-[4px] bg-secondary px-[7px] py-0.5 text-[13px] leading-[1.4] font-bold">
+                            <span className="ml-1.5 inline-block rounded-sm bg-secondary px-[7px] py-0.5 text-[13px] leading-[1.4] font-bold">
                               품절
                             </span>
                           )}
@@ -630,7 +630,7 @@ export default function CartPage() {
                       ) : (
                         <>
                           {item.saleType === 'group' && (
-                            <Badge size="xs" variant="light" className="mt-1">
+                            <Badge size="xs" variant="light" className="mt-1 rounded-sm">
                               공동구매
                             </Badge>
                           )}
@@ -672,7 +672,7 @@ export default function CartPage() {
                       )}
                     </div>
                     <div className="col-span-2 mt-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                      <div className="flex items-center rounded-[4px] border border-solid border-input bg-card">
+                      <div className="flex items-center rounded-lg border border-solid border-input bg-card">
                         {/* 수량 1에서 줄이면 확인 없이 상품이 빠지므로 막는다. 빼기는 "삭제" 버튼으로만 한다. */}
                         <button
                           type="button"
@@ -742,7 +742,7 @@ export default function CartPage() {
           )}
         </div>
         {/* PC 오른쪽 단: 금액과 결제 버튼이 스크롤을 따라온다. 휴대폰에서는 상자가 없는 것처럼 두어 바가 화면 아래에 붙는다. */}
-        <div className="contents pc:sticky pc:top-6 pc:block pc:rounded-[4px] pc:bg-card pc:p-6">
+        <div className="contents pc:sticky pc:top-6 pc:block pc:rounded-lg pc:bg-card pc:p-6">
           {/* 상품 금액은 회차 장바구니에만 보인다. 회차가 아닌 장바구니는 상품 수만 보이던 그대로다(Q11). */}
           <div className="mb-5 flex items-baseline justify-between gap-4 tabular-nums">
             <p className="m-0" style={{ color: 'var(--color-text-secondary)' }}>

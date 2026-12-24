@@ -110,7 +110,7 @@ export function RoundDetailSections({ sections }: { sections: ResolvedProductDet
             {variety.occasions.map((occasion) => (
               <li
                 key={occasion}
-                className="rounded-[4px] px-3 py-1.5 text-sm"
+                className="rounded-sm px-3 py-1.5 text-sm"
                 style={{ background: 'var(--color-apricot)', ...BOLD }}
               >
                 {occasion}
@@ -123,7 +123,7 @@ export function RoundDetailSections({ sections }: { sections: ResolvedProductDet
       {variety.careGuide && (
         <DetailSection id="care-guide-title" title="키우는 법">
           {/* 칸 수가 셋이든 넷이든 하나만 둘째 줄에 남지 않게 한 줄에 하나씩 놓는다. */}
-          <dl className="m-0 bg-card px-4">
+          <dl className="m-0 rounded-lg bg-card px-4">
             {variety.careGuide.rows.map((row, index) => {
               const Icon = CARE_ICONS[row.key];
               return (

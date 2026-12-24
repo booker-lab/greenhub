@@ -29,7 +29,7 @@ import {
 
 // 수량 줄이기·늘리기 버튼(상품 상세와 같다). 눌리는 영역은 44px이다.
 const QUANTITY_BUTTON =
-  'relative m-0 inline-flex size-11 min-h-11 min-w-11 cursor-pointer appearance-none items-center justify-center overflow-hidden rounded-[4px] border border-solid border-transparent bg-transparent p-0 text-left leading-none text-ui-dark-light-text no-underline select-none [font-family:inherit] [font-size:inherit] [font-weight:inherit] [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid active:translate-y-px enabled:[@media(hover:hover)]:hover:bg-ui-dark-light-hover disabled:cursor-not-allowed disabled:bg-ui-gray-2 disabled:text-ui-gray-5 disabled:active:translate-y-0';
+  'relative m-0 inline-flex size-11 min-h-11 min-w-11 cursor-pointer appearance-none items-center justify-center overflow-hidden rounded-lg border border-solid border-transparent bg-transparent p-0 text-left leading-none text-ui-dark-light-text no-underline select-none [font-family:inherit] [font-size:inherit] [font-weight:inherit] [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid active:translate-y-px enabled:[@media(hover:hover)]:hover:bg-ui-dark-light-hover disabled:cursor-not-allowed disabled:bg-ui-gray-2 disabled:text-ui-gray-5 disabled:active:translate-y-0';
 const TEXT_SM = 'm-0 p-0 text-[length:var(--font-size-sm)] leading-[1.45]';
 const TEXT_MD = 'm-0 p-0 text-[length:var(--font-size-md)] leading-[1.55]';
 const TEXT_LG = 'm-0 p-0 text-[length:var(--font-size-lg)] leading-[1.6]';
@@ -128,7 +128,7 @@ export default function OptionSheet({
           initialFocus={closeRef}
           data-slot="sheet-content"
           data-side="bottom"
-          className="fixed inset-x-0 bottom-0 z-[200] mx-auto flex h-auto w-full max-w-[560px] max-h-[85dvh] flex-col overflow-y-auto rounded-t-[4px] bg-popover text-ui-ink shadow-[0_1px_3px_rgba(0,0,0,0.05),rgba(0,0,0,0.05)_0_36px_28px_-7px,rgba(0,0,0,0.04)_0_17px_17px_-7px] transition duration-200 ease-in-out outline-none data-ending-style:translate-y-10 data-ending-style:opacity-0 data-starting-style:translate-y-10 data-starting-style:opacity-0"
+          className="fixed inset-x-0 bottom-0 z-[200] mx-auto flex h-auto w-full max-w-[560px] max-h-[85dvh] flex-col overflow-y-auto rounded-t-lg bg-popover text-ui-ink shadow-[0_1px_3px_rgba(0,0,0,0.05),rgba(0,0,0,0.05)_0_36px_28px_-7px,rgba(0,0,0,0.04)_0_17px_17px_-7px] transition duration-200 ease-in-out outline-none data-ending-style:translate-y-10 data-ending-style:opacity-0 data-starting-style:translate-y-10 data-starting-style:opacity-0"
         >
           <SheetHeader>
             <SheetTitle className="text-lg leading-none font-extrabold">옵션 고르기</SheetTitle>
@@ -158,7 +158,7 @@ export default function OptionSheet({
                               ? 'var(--color-primary-surface)'
                               : 'var(--color-bg)',
                             border: selected ? '2px solid var(--color-primary)' : 'var(--border)',
-                            borderRadius: 'var(--radius-sm)',
+                            borderRadius: 'var(--radius)',
                             color: soldOut ? 'var(--color-text-disabled)' : 'var(--color-text)',
                             cursor: soldOut ? 'not-allowed' : 'pointer',
                             display: 'flex',

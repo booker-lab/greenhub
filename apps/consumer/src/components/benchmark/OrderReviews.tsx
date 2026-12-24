@@ -96,7 +96,7 @@ function PhotoPicker({
               width={72}
               height={72}
               style={{
-                borderRadius: 'var(--radius-sm)',
+                borderRadius: 'var(--photo-radius)',
                 height: 72,
                 objectFit: 'cover',
                 width: 72,

@@ -29,7 +29,7 @@ interface Props {
 
 // 수량 줄이기·늘리기 버튼. 눌리는 영역은 44px이다.
 const QUANTITY_BUTTON =
-  'relative m-0 inline-flex size-11 min-h-11 min-w-11 cursor-pointer appearance-none items-center justify-center overflow-hidden rounded-[4px] border border-solid border-input bg-background p-0 text-left leading-none text-ui-ink no-underline select-none [font-family:inherit] [font-size:inherit] [font-weight:inherit] [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid active:translate-y-px [@media(hover:hover)]:hover:bg-ui-gray-0';
+  'relative m-0 inline-flex size-11 min-h-11 min-w-11 cursor-pointer appearance-none items-center justify-center overflow-hidden rounded-lg border border-solid border-input bg-background p-0 text-left leading-none text-ui-ink no-underline select-none [font-family:inherit] [font-size:inherit] [font-weight:inherit] [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid active:translate-y-px [@media(hover:hover)]:hover:bg-ui-gray-0';
 
 function StoreInitialAvatar({ name }: { name: string }) {
   return (
@@ -84,7 +84,7 @@ function GroupCountdownBadge({ deadline }: { deadline: string | undefined }) {
   return (
     <Badge
       variant="destructive-filled"
-      className="rounded-[4px]"
+      className="rounded-sm"
       style={{ fontFamily: 'monospace', fontSize: 13 }}
     >
       {countdown}
@@ -178,7 +178,7 @@ export default function LegacyProductActions({ product }: Props) {
       {/* 공동구매 실시간 현황 */}
       {isGroup && groupConfig && (
         <div
-          className="mb-5 block rounded-[4px] p-5"
+          className="mb-5 block rounded-lg p-5"
           style={{
             border: `2px solid ${isGroupUnavailable ? 'var(--color-border)' : 'var(--color-primary)'}`,
             background: isGroupUnavailable
@@ -199,7 +199,7 @@ export default function LegacyProductActions({ product }: Props) {
               공동구매 현황
             </p>
             {isGroupUnavailable ? (
-              <Badge className="rounded-[4px] bg-ui-gray-6 text-white">{unavailableLabel}</Badge>
+              <Badge className="rounded-sm bg-ui-gray-6 text-white">{unavailableLabel}</Badge>
             ) : (
               <GroupCountdownBadge deadline={groupConfig?.recruitDeadline} />
             )}
@@ -240,7 +240,7 @@ export default function LegacyProductActions({ product }: Props) {
 
           <Progress
             value={Math.min((groupConfig.currentQuantity / groupConfig.minQuantity) * 100, 100)}
-            className="mb-4 h-4 rounded-[4px]"
+            className="mb-4 h-4 rounded-sm"
             indicatorClassName={isGroupUnavailable ? 'bg-ui-gray-6' : undefined}
           />
 
@@ -290,7 +290,7 @@ export default function LegacyProductActions({ product }: Props) {
       {/* group config read failure: missing과 구분되는 recovery 상태. 구매 CTA는 fail-closed. */}
       {isGroupReadError && (
         <div
-          className="mb-5 block rounded-[4px] p-4"
+          className="mb-5 block rounded-lg p-4"
           data-testid="group-config-error"
           style={{
             background: 'var(--color-caution-bg)',
@@ -315,7 +315,7 @@ export default function LegacyProductActions({ product }: Props) {
           </p>
           <Button
             variant="plain"
-            className="min-h-11 rounded-[4px]"
+            className="min-h-11 rounded-lg"
             data-testid="group-config-retry"
             onClick={retryGroupConfig}
           >
@@ -325,7 +325,7 @@ export default function LegacyProductActions({ product }: Props) {
       )}
 
       <div
-        className="mb-4 block rounded-[4px] p-4"
+        className="mb-4 block rounded-lg p-4"
         style={{ background: 'var(--color-surface-muted)' }}
       >
         <p
@@ -343,7 +343,7 @@ export default function LegacyProductActions({ product }: Props) {
             <Button
               key={method}
               variant={deliveryMethod === method ? 'default' : 'plain'}
-              className="min-h-11 flex-1 rounded-[4px]"
+              className="min-h-11 flex-1 rounded-lg"
               onClick={() => setDeliveryMethod(method)}
             >
               {deliveryLabels[method]}
@@ -362,7 +362,7 @@ export default function LegacyProductActions({ product }: Props) {
       )}
 
       <div
-        className="mb-5 block rounded-[4px] p-4"
+        className="mb-5 block rounded-lg p-4"
         style={{ background: 'var(--color-surface-muted)' }}
       >
         <p
@@ -412,7 +412,7 @@ export default function LegacyProductActions({ product }: Props) {
 
       {isGroup && (
         <div
-          className="mb-5 block rounded-[4px] p-4"
+          className="mb-5 block rounded-lg p-4"
           style={{
             background: 'var(--color-caution-bg)',
             border: '1px solid var(--color-caution-border)',

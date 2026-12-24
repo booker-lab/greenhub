@@ -58,7 +58,7 @@ export default function GlobalError({
               minHeight: 56,
               padding: '0 32px',
               border: 'none',
-              borderRadius: 4,
+              borderRadius: 12, // --corner
               backgroundColor: '#1F5B3C', // --primary
               color: '#FFFFFF',
               fontSize: 17,

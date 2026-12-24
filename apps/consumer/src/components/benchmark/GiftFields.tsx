@@ -39,7 +39,7 @@ function GiftBlock({ title, children }: { title: string; children: ReactNode }) 
   return (
     <div
       className="p-3"
-      style={{ background: 'var(--color-surface-muted)', borderRadius: 'var(--radius-sm)' }}
+      style={{ background: 'var(--color-surface-muted)', borderRadius: 'var(--radius)' }}
     >
       <p className="m-0 mb-2 p-0 text-sm font-extrabold">{title}</p>
       <div className="flex flex-col gap-2.5">{children}</div>

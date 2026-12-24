@@ -350,7 +350,7 @@ export default function CheckoutForm({
       <div className={cn(TWO_COLUMNS, 'pt-1 pc:grid-rows-[auto_1fr] pc:pt-0')}>
         <section
           aria-labelledby="checkout-summary-title"
-          className="rounded-[4px] bg-card p-4 pc:col-start-2 pc:row-start-1 pc:p-6"
+          className="rounded-lg bg-card p-4 pc:col-start-2 pc:row-start-1 pc:p-6"
         >
           <div className="flex flex-wrap items-baseline justify-between gap-x-4">
             <h2 id="checkout-summary-title" className={SECTION_TITLE} style={TITLE_STYLE}>
@@ -619,7 +619,7 @@ export default function CheckoutForm({
 
           {isRoundCheckout && (
             <CheckoutSection id="checkout-notice-title" title="주문 전에 꼭 읽어 주세요">
-              <div className="rounded-[4px] bg-card p-4">
+              <div className="rounded-lg bg-card p-4">
                 <p className="m-0 mb-2.5 text-sm" style={{ fontWeight: 'var(--fw-bold)' }}>
                   필수 고지
                 </p>
@@ -671,7 +671,7 @@ export default function CheckoutForm({
         </div>
 
         {/* PC 오른쪽 단: 금액과 결제 버튼이 스크롤을 따라온다. 휴대폰에서는 상자가 없는 것처럼 두어 바가 화면 아래에 붙는다. */}
-        <div className="contents pc:sticky pc:top-6 pc:col-start-2 pc:row-start-2 pc:mt-4 pc:block pc:rounded-[4px] pc:bg-card pc:p-6">
+        <div className="contents pc:sticky pc:top-6 pc:col-start-2 pc:row-start-2 pc:mt-4 pc:block pc:rounded-lg pc:bg-card pc:p-6">
           {payBlockers.length > 0 && (
             <div id={payBlockersId} className="mb-5">
               <p className="m-0 text-sm leading-[1.55]" style={{ fontWeight: 'var(--fw-bold)' }}>

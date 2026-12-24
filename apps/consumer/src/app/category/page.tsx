@@ -265,7 +265,7 @@ function RoundDirectCategory({
       )}
       {isStale && (
         <div
-          className="bg-card p-4"
+          className="rounded-lg bg-card p-4"
           role="alert"
         >
           <p

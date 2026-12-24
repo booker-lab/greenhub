@@ -68,7 +68,7 @@ export default async function HeroBanner() {
                 color: 'var(--color-text-secondary)',
                 backgroundColor: 'color-mix(in srgb, var(--background) 70%, transparent)',
                 padding: '2px 10px',
-                borderRadius: 'var(--radius)',
+                borderRadius: 'var(--radius-sm)',
                 marginBottom: 8,
               }}
             >

@@ -198,7 +198,7 @@ function Recommendations({ product, round }: { product: Product; round: PublicSa
             href={`/products/${encodeURIComponent(item.productId)}?round=${encodeURIComponent(round.id)}`}
             style={{
               background: 'var(--color-surface-muted)',
-              borderRadius: 'var(--radius-sm)',
+              borderRadius: 'var(--radius)',
               color: 'inherit',
               padding: 12,
               textDecoration: 'none',

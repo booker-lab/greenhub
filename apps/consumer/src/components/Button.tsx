@@ -17,7 +17,7 @@ function Button({ size = 'default', className, ...props }: React.ComponentProps<
   return (
     <UiButton
       size={size}
-      className={cn(touchButtonClassName(size), 'font-bold', 'rounded-[4px]', className)}
+      className={cn(touchButtonClassName(size), 'font-bold', 'rounded-lg', className)}
       {...props}
     />
   );
@@ -31,7 +31,7 @@ function ButtonLink({
   return (
     <UiButtonLink
       size={size}
-      className={cn(touchButtonClassName(size), 'font-bold', 'rounded-[4px]', className)}
+      className={cn(touchButtonClassName(size), 'font-bold', 'rounded-lg', className)}
       {...props}
     />
   );

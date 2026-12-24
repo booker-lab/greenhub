@@ -1221,7 +1221,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               )}
 
               {pendingPaymentGuide && (
-                <div className="mt-5 rounded-[4px] bg-card p-4" data-testid="order-pending-payment">
+                <div className="mt-5 rounded-lg bg-card p-4" data-testid="order-pending-payment">
                   <p className="m-0" style={BOLD}>
                     {pendingPaymentGuide.autoCancelNotice}
                   </p>
@@ -1360,7 +1360,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               )}
 
               {showPickupCode && (
-                <div className="mt-6 rounded-[4px] bg-card p-5 text-center">
+                <div className="mt-6 rounded-lg bg-card p-5 text-center">
                   <p className="m-0" style={BOLD}>
                     픽업 코드
                   </p>
@@ -1417,7 +1417,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
           <div className="min-w-0 px-5 pc:px-0">
             <section
               aria-labelledby="order-items-title"
-              className={`${LINE} py-6 pc:rounded-[4px] pc:border-0 pc:bg-card pc:p-6`}
+              className={`${LINE} py-6 pc:rounded-lg pc:border-0 pc:bg-card pc:p-6`}
             >
               <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4">
                 <h2 id="order-items-title" className={SECTION_TITLE} style={TITLE_STYLE}>
@@ -1701,7 +1701,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               </h2>
               {/* 배송 완료 주문은 하자 반품을 카카오톡 사진 접수로 안내한다(빠진 기능 3순위, 2026-12-05 결정). */}
               {POST_DELIVERY_REFUNDABLE_STATUSES.includes(detail.status) && (
-                <div className="mt-3 rounded-[4px] bg-card p-4" data-testid="order-defect-notice">
+                <div className="mt-3 rounded-lg bg-card p-4" data-testid="order-defect-notice">
                   <p className="m-0" style={BOLD}>
                     {ORDER_DEFECT_NOTICE_TITLE}
                   </p>
@@ -1742,7 +1742,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                 상담 시간 {PUBLIC_BUSINESS_INFO.supportHours}
               </p>
               <a
-                className="mt-4 flex h-[50px] w-full items-center justify-center rounded-[4px] no-underline"
+                className="mt-4 flex h-[50px] w-full items-center justify-center rounded-lg no-underline"
                 href={kakaoChannelChatUrl(PUBLIC_BUSINESS_INFO.kakaoChannel.url)}
                 target="_blank"
                 rel="noopener noreferrer"

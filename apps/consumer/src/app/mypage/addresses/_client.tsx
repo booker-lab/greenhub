@@ -54,7 +54,7 @@ function AddressCard({
   onSetDefault: () => void;
 }) {
   return (
-    <div className="rounded-[4px] bg-card p-4 pc:p-5">
+    <div className="rounded-lg bg-card p-4 pc:p-5">
       <div className="mb-1 flex flex-row items-center justify-between gap-2.5">
         <p
           className="m-0 min-w-0 text-[19px] leading-[1.4] [overflow-wrap:anywhere]"
@@ -63,7 +63,7 @@ function AddressCard({
           {addr.label}
         </p>
         {addr.isDefault && (
-          <span className="shrink-0 rounded-[4px] bg-[var(--color-apricot)] px-2 text-[13px] leading-6 font-bold text-foreground">
+          <span className="shrink-0 rounded-sm bg-[var(--color-apricot)] px-2 text-[13px] leading-6 font-bold text-foreground">
             기본
           </span>
         )}
@@ -150,7 +150,7 @@ function AddressFormModal({
         >
           <DialogPopup
             data-slot="dialog-content"
-            className="pointer-events-auto relative flex max-h-[90dvh] w-[440px] max-w-full flex-col overflow-y-auto rounded-[4px] bg-popover text-ui-ink shadow-[0_1px_3px_rgba(0,0,0,0.05),rgba(0,0,0,0.05)_0_36px_28px_-7px,rgba(0,0,0,0.04)_0_17px_17px_-7px] outline-none will-change-[opacity] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+            className="pointer-events-auto relative flex max-h-[90dvh] w-[440px] max-w-full flex-col overflow-y-auto rounded-lg bg-popover text-ui-ink shadow-[0_1px_3px_rgba(0,0,0,0.05),rgba(0,0,0,0.05)_0_36px_28px_-7px,rgba(0,0,0,0.04)_0_17px_17px_-7px] outline-none will-change-[opacity] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
           >
             <DialogClose
               data-slot="dialog-close"
@@ -240,7 +240,7 @@ function AddressField({
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="h-[52px] rounded-[4px] bg-card text-base"
+        className="h-[52px] rounded-lg bg-card text-base"
       />
     </div>
   );

@@ -125,7 +125,7 @@ export function CartUpsell({ round, items }: { round: PublicSaleRound; items: Ca
             className="p-3"
             style={{
               background: 'var(--color-surface-muted)',
-              borderRadius: 'var(--radius-sm)',
+              borderRadius: 'var(--radius)',
               flex: '0 0 150px',
             }}
           >

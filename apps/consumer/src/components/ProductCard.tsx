@@ -150,7 +150,7 @@ export default function ProductCard({ product }: ProductCardProps) {
                     : `${currentQuantity}/${targetQuantity}개 모집 중`;
             return (
               <>
-                <Progress value={pct} className="mt-1.5 h-[5px] rounded-[4px]" />
+                <Progress value={pct} className="mt-1.5 h-[5px] rounded-sm" />
                 <p
                   style={{
                     fontSize: 'var(--font-size-sm)',

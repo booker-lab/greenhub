@@ -179,3 +179,28 @@ test('본문 글은 낱말 단위로 줄을 바꾸고 짧은 끝 줄을 피한�
   // anywhere는 최소 폭을 한 글자로 줄여 좁은 줄의 금액이 중간에서 끊긴다.
   assert.doesNotMatch(rules, /overflow-wrap: anywhere/);
 });
+
+test('손님 화면의 모서리는 --corner(12px)·--corner-low(8px) 두 값에서만 바꾼다(2026-12-24 사용자 결정 Q51)', async () => {
+  assert.match(css, /--corner: 12px;/);
+  assert.match(css, /--corner-low: 8px;/);
+  assert.match(css, /--radius: var\(--corner\);/);
+  for (const name of ['--radius-sm', '--radius-tag']) {
+    assert.ok(css.includes(`${name}: var(--corner-low);`), name);
+  }
+  // 공용 부품(packages/ui)이 쓰는 Tailwind 유틸리티도 같은 값을 따른다.
+  for (const name of ['--radius-md', '--radius-lg', '--radius-xl']) {
+    assert.ok(css.includes(`${name}: var(--corner);`), name);
+  }
+  // 화면에 값을 직접 적으면 한 곳에서 바꿀 수 없다. global-error는 globals.css 없이 그려져 예외다.
+  const { readdir } = await import('node:fs/promises');
+  const root = new URL('../', import.meta.url);
+  for (const file of await readdir(root, { recursive: true })) {
+    const path = file.replaceAll('\\', '/');
+    if (!path.endsWith('.tsx') || path === 'app/global-error.tsx') continue;
+    const source = await readFile(new URL(path.replaceAll('[', '%5B').replaceAll(']', '%5D'), root), 'utf8');
+    assert.doesNotMatch(source, /rounded-(?:[a-z]+-)?\[(?:4|8|12)px\]|borderRadius: \d/, path);
+  }
+  // 손글씨 카드는 각진 종이 그대로다.
+  const note = await readFile(new URL('components/HandwrittenNote.tsx', root), 'utf8');
+  assert.doesNotMatch(note, /rounded|borderRadius/);
+});

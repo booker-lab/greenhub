@@ -149,7 +149,7 @@ function MarketingChannelCard({
             {channel.description}
           </p>
         </div>
-        <Badge variant="secondary" className="shrink-0">
+        <Badge variant="secondary" className="shrink-0 rounded-sm">
           {agreed ? '동의함' : '동의하지 않음'}
         </Badge>
       </div>
@@ -270,7 +270,7 @@ function LegacyNotificationSettingsPage() {
 
   return (
     <SettingsFrame onBack={() => router.back()}>
-      <div className="rounded-[4px] p-4" style={{ background: 'var(--color-surface-muted)' }}>
+      <div className="rounded-lg p-4" style={{ background: 'var(--color-surface-muted)' }}>
         <p className={`${TEXT_SM} mb-1`} style={BOLD}>
           정보성 연락은 계속 제공됩니다
         </p>

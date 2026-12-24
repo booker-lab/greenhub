@@ -48,7 +48,7 @@ function buildCalendar(year: number, month: number): (string | null)[][] {
  */
 // 달 넘기기 버튼. 눌리는 영역은 44px이다.
 const MONTH_NAV_BUTTON =
-  'relative m-0 inline-flex size-11 min-h-11 min-w-11 cursor-pointer appearance-none items-center justify-center overflow-hidden rounded-[4px] border border-solid border-transparent bg-transparent p-0 text-left leading-none text-ui-gray-9 no-underline select-none [font-family:inherit] [font-size:inherit] [font-weight:inherit] [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid active:translate-y-px enabled:[@media(hover:hover)]:hover:bg-ui-gray-2 disabled:cursor-not-allowed disabled:bg-ui-gray-2 disabled:text-ui-gray-5 disabled:active:translate-y-0';
+  'relative m-0 inline-flex size-11 min-h-11 min-w-11 cursor-pointer appearance-none items-center justify-center overflow-hidden rounded-lg border border-solid border-transparent bg-transparent p-0 text-left leading-none text-ui-gray-9 no-underline select-none [font-family:inherit] [font-size:inherit] [font-weight:inherit] [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid active:translate-y-px enabled:[@media(hover:hover)]:hover:bg-ui-gray-2 disabled:cursor-not-allowed disabled:bg-ui-gray-2 disabled:text-ui-gray-5 disabled:active:translate-y-0';
 
 export default function DeliveryDatePicker({ storeId, value, onChange }: Props) {
   const todayStr = todayKST();
@@ -89,7 +89,7 @@ export default function DeliveryDatePicker({ storeId, value, onChange }: Props) 
 
   return (
     <div
-      className="mb-4 block rounded-[4px] p-4"
+      className="mb-4 block rounded-lg p-4"
       style={{ background: 'var(--color-surface-muted)' }}
     >
       <p
@@ -256,7 +256,7 @@ export default function DeliveryDatePicker({ storeId, value, onChange }: Props) 
                     alignItems: 'center',
                     padding: '6px 0',
                     border: 'none',
-                    borderRadius: 4,
+                    borderRadius: 'var(--radius-sm)',
                     opacity: available ? 1 : 0.35,
                     cursor: available ? 'pointer' : 'not-allowed',
                     background: isSelected ? 'var(--color-primary)' : 'transparent',

@@ -54,7 +54,7 @@ export function BackButton({
         overPhoto
           ? 'border border-solid border-border bg-card pc:border-0 pc:bg-transparent'
           : 'border-0 bg-transparent'
-      } ${inline ? 'pc:-ml-2 pc:w-auto pc:gap-1 pc:rounded-[4px] pc:px-2' : 'pc:hidden'}`}
+      } ${inline ? 'pc:-ml-2 pc:w-auto pc:gap-1 pc:rounded-lg pc:px-2' : 'pc:hidden'}`}
     >
       <ChevronLeft size={24} strokeWidth={1.9} aria-hidden />
       {inline && <span className="hidden pc:inline">뒤로</span>}
