@@ -448,7 +448,8 @@ export default function CheckoutForm({
           )}
         </section>
 
-        <div className="pb-8 pc:col-start-1 pc:row-span-2 pc:row-start-1 pc:pb-0">
+        {/* PC에서 입력칸과 안내를 단 폭(712px)까지 늘리지 않는다. */}
+        <div className="pb-8 pc:col-start-1 pc:row-span-2 pc:row-start-1 pc:max-w-[600px] pc:pb-0">
           <CheckoutSection id="checkout-address-title" title="어디로 보낼까요" first>
             <div className="flex flex-wrap items-end justify-start gap-2.5">
               <TextInput

@@ -87,6 +87,7 @@ export default function RoundDetailFrame({
 
 /**
  * 사진·요약·구매·설명을 놓는 배치. 휴대폰은 한 줄로 쌓고, PC는 왼쪽에 사진과 설명, 오른쪽에 요약과 구매가 따라온다.
+ * PC 폭은 1536×730 첫 화면에 사진 전체와 구매 버튼이 함께 들어오게 정했다(왼쪽 580px, 오른쪽 480px).
  * 구매 구역(purchase)은 PC에서 요약과 한 덩어리라 문서 순서는 요약 바로 뒤이고, 휴대폰에서만 고르는 기준 아래로 내린다.
  */
 export function RoundDetailLayout({
@@ -103,7 +104,7 @@ export function RoundDetailLayout({
   children?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col pc:grid pc:grid-cols-[minmax(0,1fr)_400px] pc:items-start pc:gap-x-14">
+    <div className="flex flex-col pc:grid pc:grid-cols-[minmax(0,1fr)_400px] pc:items-start pc:justify-between pc:gap-x-12 pc:min-[1240px]:grid-cols-[580px_480px]">
       <div className="order-1 pc:col-start-1">{photos}</div>
       <div className="contents pc:sticky pc:top-6 pc:col-start-2 pc:row-span-3 pc:row-start-1 pc:block">
         <div className="order-2 px-5 pc:px-0">{summary}</div>

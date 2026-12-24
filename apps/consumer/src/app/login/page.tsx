@@ -19,12 +19,12 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
         <SiteHeader />
       </div>
       {/* 하단 메뉴를 뺀 화면 높이의 가운데에 둔다. */}
-      <div className="mx-auto flex min-h-[calc(100dvh-var(--bottom-nav-height,64px))] max-w-[440px] items-center px-5 py-8 pc:min-h-[calc(100dvh-160px)]">
-        <div className="flex w-full flex-col items-stretch justify-start gap-7">
+      <div className="mx-auto flex min-h-[calc(100dvh-var(--bottom-nav-height,64px))] max-w-[440px] items-center px-5 py-8 pc:py-5 pc:min-h-[calc(100dvh-160px)]">
+        <div className="flex w-full flex-col items-stretch justify-start gap-7 pc:gap-5">
           <div className="flex flex-col items-center justify-start">
             <div
               aria-hidden
-              className="mb-6 flex h-[150px] w-[118px] items-center justify-center rounded-t-[59px] rounded-b-[4px] bg-[var(--color-apricot)]"
+              className="mb-6 flex h-[150px] w-[118px] pc:mb-4 pc:h-[116px] items-center justify-center rounded-t-[59px] rounded-b-[4px] bg-[var(--color-apricot)]"
             >
               <OrchidDrawing className="mt-3 w-[84px]" />
             </div>

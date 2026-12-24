@@ -6,6 +6,7 @@ const source = await readFile(new URL('./HomeProductList.tsx', import.meta.url),
 const tileSource = await readFile(new URL('./RoundTile.tsx', import.meta.url), 'utf8');
 const heroSource = await readFile(new URL('./HomeRoundHero.tsx', import.meta.url), 'utf8');
 const stripSource = await readFile(new URL('./DeadlineStrip.tsx', import.meta.url), 'utf8');
+const skeletonSource = await readFile(new URL('./HomeSkeleton.tsx', import.meta.url), 'utf8');
 const bannerSource = await readFile(new URL('./HeroBanner.tsx', import.meta.url), 'utf8');
 const sliceRoundDirect = () =>
   source.slice(
@@ -39,8 +40,8 @@ test('round_direct 홈은 useSaleRounds 정본과 요구된 안내 순서를 사
   inOrder(roundDirectSource.slice(roundDirectSource.indexOf('<HomeRoundHero')), [
     '<HomeRoundHero',
     '이번 주 판매',
-    '<RoundItems round={currentRound} onQuickAdd={handleQuickAdd} />',
-    '<RoundBannerSlot banner={banner} />',
+    // 배너는 타일·품절 목록 다음 자리(after)로 넘긴다. PC에서 타일이 적으면 오른쪽 빈 칸에 놓인다(RoundTileGrid).
+    '<RoundItems round={currentRound} onQuickAdd={handleQuickAdd} after={bannerSlot} />',
     '지난 회차',
   ]);
   // 첫 구역: 큰 사진 → 손글씨 카드 → 제목 → 배송 날짜 → 배송 지역 → 마감 띠 → 단계별 날짜.
@@ -100,7 +101,7 @@ test('운영 배너는 회차 홈에서 타일 아래 흰 종이 면이고, 예�
     /backgroundColor: 'var\(--home-banner-surface, var\(--color-primary-surface\)\)'/,
   );
   // 배너가 꺼져 있으면(HeroBanner가 null) 빈 자리를 숨긴다.
-  assert.match(source, /className="empty:hidden \[&>\*\]:mb-0"/);
+  assert.match(source, /className=\{`empty:hidden pc:@container \[&>\*\]:mb-0 \$\{className\}`\}/);
   // 판매 방식을 알기 전과 회차 홈에서는 위쪽에 그리지 않는다.
   assert.match(
     source,
@@ -177,4 +178,15 @@ test('주문이 끝난 회차 아래에 받아 둔 회차 목록의 다음 회�
     roundDirectSource,
     /isFeatureOn\('open-alert'\) && \(currentRound\?\.status === 'SCHEDULED' \|\| nextRoundNotice\) && \(\s*<div className="mb-4">\s*<KakaoChannelCta \/>/,
   );
+});
+
+test('PC 홈 첫 구역은 본문 안에 머물고 불러오는 중 자리도 같은 틀을 쓴다', () => {
+  // 화면 끝까지 닿는 사진을 만들던 음수 여백·화면 폭 계산을 쓰지 않는다.
+  assert.doesNotMatch(heroSource, /100vw\)\/2|pc:mr-\[/);
+  assert.match(heroSource, /max-w-\[1280px\] pc:grid [^']*pc:items-center pc:px-14/);
+  assert.match(heroSource, /pc:min-\[1200px\]:grid-cols-\[minmax\(0,1fr\)_620px\]/);
+  assert.match(heroSource, /pc:aspect-\[3\/2\]/);
+  for (const name of ['HERO_FRAME', 'HERO_MEDIA', 'HERO_PHOTO', 'HERO_NOTE', 'HERO_TEXT']) {
+    assert.match(skeletonSource, new RegExp(`\\$?\\{${name}\\}`), name);
+  }
 });

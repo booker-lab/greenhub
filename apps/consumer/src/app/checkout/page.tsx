@@ -843,10 +843,18 @@ function CartCheckoutContent() {
       <PageFrame title="결제">
         <div className="mx-auto flex min-h-[50vh] max-w-[400px] flex-col justify-center gap-2 text-center">
           <p className="m-0 mb-4">결제할 상품 정보가 없어요. 장바구니에서 다시 결제해 주세요.</p>
-          <Button className="h-14 w-full text-[17px]" onClick={() => router.push('/cart')}>
+          <Button
+            className="h-14 w-full text-[17px] pc:mx-auto pc:w-[240px]"
+            onClick={() => router.push('/cart')}
+          >
             장바구니로 가기
           </Button>
-          <Button variant="ghost" size="md" className="w-full" onClick={() => router.push('/')}>
+          <Button
+            variant="ghost"
+            size="md"
+            className="w-full pc:mx-auto pc:w-[240px]"
+            onClick={() => router.push('/')}
+          >
             홈으로
           </Button>
         </div>

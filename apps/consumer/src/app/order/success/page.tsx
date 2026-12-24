@@ -235,7 +235,7 @@ function StatusMark({ icon }: { icon: 'success' | keyof typeof STATUS_ICON }) {
   return (
     <div
       aria-hidden
-      className="mb-5 flex h-[100px] w-20 items-center justify-center rounded-t-[40px] rounded-b-[4px]"
+      className="mb-5 flex h-[100px] w-20 pc:mb-4 pc:h-20 items-center justify-center rounded-t-[40px] rounded-b-[4px]"
       style={{
         background: 'var(--color-apricot)',
         color: icon === 'waiting' ? 'var(--color-text)' : 'var(--color-danger)',
@@ -254,7 +254,10 @@ const TITLE_FONT = {
 } as const;
 const RESULT_TITLE = 'm-0 text-[34px] leading-[1.26] pc:text-[42px]';
 const SECONDARY = { color: 'var(--color-text-secondary)' } as const;
-const PRIMARY_ACTION = 'h-14 w-full text-[17px]';
+// PC에서는 버튼을 글 폭만큼 늘리지 않고 왼쪽 글 아래에 나란히 둔다.
+const ACTIONS = 'flex flex-col gap-2 pc:flex-row pc:items-center';
+const PRIMARY_ACTION = 'h-14 w-full text-[17px] pc:w-[240px]';
+const HOME_ACTION = 'w-full pc:w-auto pc:px-5';
 
 /** 주문 완료 화면의 틀. PC는 공용 머리와 읽기 좋은 폭의 한 단이다. */
 function ResultFrame({ children }: { children: ReactNode }) {
@@ -263,21 +266,21 @@ function ResultFrame({ children }: { children: ReactNode }) {
       <div className="hidden pc:block">
         <SiteHeader />
       </div>
-      <div className="mx-auto max-w-[600px] px-5 pt-12 pb-10 pc:pt-14 pc:pb-20">{children}</div>
+      <div className="mx-auto max-w-[600px] px-5 pt-12 pb-10 pc:pt-4 pc:pb-20">{children}</div>
     </div>
   );
 }
 
 function OrderResultActions({ onOrders, onHome }: { onOrders: () => void; onHome: () => void }) {
   return (
-    <>
-      <Button className={`mt-8 ${PRIMARY_ACTION}`} onClick={onOrders}>
+    <div className={`mt-8 ${ACTIONS}`}>
+      <Button className={PRIMARY_ACTION} onClick={onOrders}>
         주문 내역 보기
       </Button>
-      <Button variant="ghost" size="md" className="mt-2 w-full" onClick={onHome}>
+      <Button variant="ghost" size="md" className={HOME_ACTION} onClick={onHome}>
         홈으로
       </Button>
-    </>
+    </div>
   );
 }
 
@@ -553,19 +556,19 @@ function OrderSuccessContent() {
           )}
           {/* 결제 실패 화면 유지(payment-fail-stay): 홈으로 보내는 대신 장바구니에서 다시 결제할 길을 준다. */}
           {isFeatureOn('payment-fail-stay') && (
-            <>
-              <Button className={`mt-8 ${PRIMARY_ACTION}`} onClick={() => router.push('/cart')}>
+            <div className={`mt-8 ${ACTIONS}`}>
+              <Button className={PRIMARY_ACTION} onClick={() => router.push('/cart')}>
                 장바구니에서 다시 결제하기
               </Button>
               <Button
                 variant="ghost"
                 size="md"
-                className="mt-2 w-full"
+                className={HOME_ACTION}
                 onClick={() => router.push('/')}
               >
                 홈으로
               </Button>
-            </>
+            </div>
           )}
         </>
       )}
@@ -580,19 +583,22 @@ function OrderSuccessContent() {
             {/* 복귀 쿼리의 code·message는 PG 원문이라 고객 문구로 바꿔 보인다. */}
             {paymentFailureMessage(paymentFailure)}
           </p>
-          {retryPath && (
-            <Button className={`mt-8 ${PRIMARY_ACTION}`} onClick={() => router.replace(retryPath)}>
-              다시 결제하기
+          <div className={`${retryPath ? 'mt-8' : 'mt-2'} ${ACTIONS}`}>
+            {retryPath && (
+              <Button className={PRIMARY_ACTION} onClick={() => router.replace(retryPath)}>
+                다시 결제하기
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="md"
+              // 다시 결제하기가 없으면 버튼 글자를 위 안내 글의 왼쪽 선에 맞춘다.
+              className={`${HOME_ACTION} ${retryPath ? '' : 'pc:-ml-5'}`}
+              onClick={() => router.push('/')}
+            >
+              홈으로
             </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="md"
-            className="mt-2 w-full"
-            onClick={() => router.push('/')}
-          >
-            홈으로
-          </Button>
+          </div>
         </>
       )}
 

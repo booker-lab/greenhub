@@ -70,15 +70,16 @@ export function PickCriteria({ criteria }: { criteria: string[] }) {
   );
 }
 
+// 휴대폰은 이름과 값을 양 끝에 놓고, PC는 두 단으로 나눠 이름 바로 옆에 값을 놓는다.
 function ValueRows({ rows }: { rows: Array<{ label: string; value: string }> }) {
   return (
-    <dl className="m-0">
+    <dl className="m-0 pc:grid pc:grid-cols-2 pc:gap-x-10">
       {rows.map(({ label, value }) => (
-        <div key={label} className="flex justify-between gap-4 py-[11px]" style={LINE}>
-          <dt className="shrink-0" style={SECONDARY}>
+        <div key={label} className="flex justify-between gap-4 py-[11px] pc:justify-start" style={LINE}>
+          <dt className="shrink-0 pc:w-[104px]" style={SECONDARY}>
             {label}
           </dt>
-          <dd className="m-0 text-right" style={BOLD}>
+          <dd className="m-0 text-right pc:text-left" style={BOLD}>
             {value}
           </dd>
         </div>

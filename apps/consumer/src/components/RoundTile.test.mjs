@@ -7,15 +7,27 @@ const source = await readFile(new URL('./RoundTile.tsx', import.meta.url), 'utf8
 const archSource = await readFile(new URL('./ArchPhoto.tsx', import.meta.url), 'utf8');
 const extrasSource = await readFile(new URL('./benchmark/CardExtras.tsx', import.meta.url), 'utf8');
 
-test('타일은 모두 같은 크기로 두 줄, PC 넓은 화면에서만 네 줄(3개 이하이면 세 줄)이다', () => {
-  assert.match(source, /const TILE_GRID =\s*'grid grid-cols-2 /);
-  assert.match(source, /const FEW_TILES = 3;/);
-  assert.match(
-    source,
-    /count <= FEW_TILES \? 'pc:grid-cols-3' : 'pc:grid-cols-4'/,
-  );
-  assert.match(source, /<div className=\{tileGridClass\(tiles\.length\)\}>/);
-  assert.doesNotMatch(source, /col-span-2|isFeatureTile/);
+test('타일은 두 칸, PC 넓은 화면에서는 개수와 상관없이 네 칸 기준 폭이다', () => {
+  assert.match(source, /const TILE_GRID = 'grid grid-cols-2 /);
+  assert.match(source, /export const FULL_TILE_GRID = `\$\{TILE_GRID\} pc:grid-cols-4`;/);
+  // 3개 이하이면 타일은 자기 수만큼의 칸만 쓰고 나머지 칸을 오른쪽 단이 쓴다(합이 늘 네 칸).
+  for (const count of [1, 2, 3]) {
+    assert.match(
+      source,
+      new RegExp(
+        `${count}: \\{ tiles: 'pc:col-span-${count} pc:grid-cols-${count}', aside: 'pc:col-span-${4 - count}' \\}`,
+      ),
+    );
+  }
+  assert.match(source, /\(min-width: 1280px\) 274px, \(min-width: 1024px\) 22vw/);
+});
+
+test('PC에서 타일이 적으면 품절 목록과 홈 안내 상자가 오른쪽 빈 칸에 들어간다', () => {
+  const grid = source.slice(source.indexOf('export default function RoundTileGrid('));
+  const few = grid.slice(grid.lastIndexOf('return ('));
+  assert.match(few, /<div className="pc:grid pc:grid-cols-4 pc:gap-x-6">\s*\{grid\}/);
+  assert.match(few, /\$\{few\.aside\}`\}>\{rest\}<\/div>/);
+  assert.ok(grid.indexOf('unavailable.map') < grid.indexOf('{after}'), '품절 목록이 안내 상자보다 앞선다');
 });
 
 test('도감 라벨은 타일용 짧은 라벨을 쓰고 줄 수로 자르지 않는다', () => {

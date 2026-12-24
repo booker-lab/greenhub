@@ -138,19 +138,24 @@ function RoundItems({
   round,
   isPast = false,
   onQuickAdd,
+  after,
 }: {
   round: PublicSaleRound;
   isPast?: boolean;
   onQuickAdd?: (item: SaleRoundItem) => void;
+  after?: ReactNode;
 }) {
   const items = visibleRoundItems(round);
   if (items.length === 0) {
     return (
-      <div className={`${CENTER_STACK} py-8`}>
-        <p className={TEXT_SM} style={DISABLED_COLOR}>
-          공개된 회차 상품이 없어요.
-        </p>
-      </div>
+      <>
+        <div className={`${CENTER_STACK} py-8`}>
+          <p className={TEXT_SM} style={DISABLED_COLOR}>
+            공개된 회차 상품이 없어요.
+          </p>
+        </div>
+        {after}
+      </>
     );
   }
 
@@ -161,6 +166,7 @@ function RoundItems({
       isPast={isPast}
       tileLabel={isPast ? (item) => `지난 회차 ${round.name} ${item.productNameSnapshot}` : undefined}
       onQuickAdd={onQuickAdd}
+      after={after}
     />
   );
 }
@@ -174,14 +180,15 @@ const sectionTitleStyle = {
 } as const;
 
 // 회차 홈의 운영 배너 자리: 현재 회차 타일 아래, 흰 종이 면(HeroBanner의 --home-banner-surface를 이 자리에서만 바꾼다).
+// PC에서 타일이 적으면 RoundTileGrid가 오른쪽 빈 칸에 놓는다.
 // 배너가 꺼져 있으면(HeroBanner가 null) 빈 자리가 간격을 차지하지 않게 숨긴다.
 const ROUND_BANNER_STYLE = {
   '--home-banner-surface': 'var(--color-surface-muted)',
 } as CSSProperties;
 
-function RoundBannerSlot({ banner }: { banner?: ReactNode }) {
+function RoundBannerSlot({ banner, className = '' }: { banner?: ReactNode; className?: string }) {
   return (
-    <div className="empty:hidden [&>*]:mb-0" style={ROUND_BANNER_STYLE}>
+    <div className={`empty:hidden pc:@container [&>*]:mb-0 ${className}`} style={ROUND_BANNER_STYLE}>
       {banner}
     </div>
   );
@@ -250,6 +257,8 @@ function RoundDirectHome({
   const nextRound = findNextRoundAfterClose(rounds, currentRound, Date.now());
   const nextRoundNotice = nextRound ? formatNextRoundNotice(nextRound) : null;
 
+  const bannerSlot = <RoundBannerSlot banner={banner} className="mt-9 pc:mt-14" />;
+
   return (
     <div>
       {(isRefreshing || isStale) && (
@@ -292,7 +301,7 @@ function RoundDirectHome({
         nextRoundNotice={nextRoundNotice}
         storeName={storeName}
       />
-      <div className={`${GUTTER} mt-7 flex flex-col items-stretch justify-start gap-9 pc:mt-10 pc:gap-14`}>
+      <div className={`${GUTTER} mt-7 flex flex-col items-stretch justify-start gap-9 pc:mt-9 pc:gap-14`}>
         <section aria-labelledby="current-round-title">
           <div className="mb-4 flex flex-row flex-wrap items-baseline justify-between gap-x-2.5">
             <h2 id="current-round-title" className="m-0 leading-[1.35]" style={sectionTitleStyle}>
@@ -312,19 +321,20 @@ function RoundDirectHome({
           )}
 
           {currentRound ? (
-            <RoundItems round={currentRound} onQuickAdd={handleQuickAdd} />
+            <RoundItems round={currentRound} onQuickAdd={handleQuickAdd} after={bannerSlot} />
           ) : (
-            <div className={`${CENTER_STACK} py-10`}>
-              <p className={TEXT_SM} style={SECONDARY_COLOR}>
-                {isEmpty
-                  ? '준비된 판매 회차가 없어요.'
-                  : '지금 판매 중이거나 예정된 회차가 없어요.'}
-              </p>
-            </div>
+            <>
+              <div className={`${CENTER_STACK} py-10`}>
+                <p className={TEXT_SM} style={SECONDARY_COLOR}>
+                  {isEmpty
+                    ? '준비된 판매 회차가 없어요.'
+                    : '지금 판매 중이거나 예정된 회차가 없어요.'}
+                </p>
+              </div>
+              {bannerSlot}
+            </>
           )}
         </section>
-
-        <RoundBannerSlot banner={banner} />
 
         {!(isFeatureOn('hide-empty-past') && pastRounds.length === 0) && (
           <section

@@ -384,7 +384,7 @@ export default function AddressesClient() {
 
       <UiButton
         type="button"
-        className="h-14 w-full text-[17px]"
+        className={`h-14 w-full text-[17px] pc:w-[240px] ${addresses.length === 0 ? 'pc:mx-auto pc:flex' : ''}`}
         onClick={() => openModal({ mode: 'add' })}
       >
         + 배송지 추가

@@ -5,18 +5,18 @@ import {
   HERO_PHOTO,
   HERO_TEXT,
 } from '@/components/HomeRoundHero';
-import { tileGridClass } from '@/components/RoundTile';
+import { FULL_TILE_GRID } from '@/components/RoundTile';
 
 const BLOCK = { background: 'var(--color-apricot)', borderRadius: 'var(--radius)' } as const;
 
 /** 아치 타일이 뜰 자리. 홈과 상품 탭이 함께 쓴다. */
 export function TileGridSkeleton() {
   return (
-    <div className={tileGridClass(4)}>
+    <div className={FULL_TILE_GRID}>
       {['a', 'b', 'c', 'd'].map((key) => (
         <div key={key}>
           <div
-            className="aspect-[0.786] rounded-t-full pc:aspect-[0.945]"
+            className="aspect-[0.786] rounded-t-full pc:aspect-square"
             style={{ background: 'var(--color-apricot)' }}
           />
           <div className="mt-3 h-[52px] w-3/5" style={BLOCK} />
@@ -43,7 +43,7 @@ export default function HomeSkeleton({ label }: { label: string }) {
         </div>
         <div className={HERO_TEXT}>
           <div
-            className="h-[86px] w-[250px] pc:h-[127px] pc:w-[370px]"
+            className="h-[86px] w-[250px] pc:h-[107px] pc:w-[320px] pc:min-[1200px]:h-[127px] pc:min-[1200px]:w-[370px]"
             style={BLOCK}
           />
           <div
@@ -51,12 +51,12 @@ export default function HomeSkeleton({ label }: { label: string }) {
             style={BLOCK}
           />
           <div
-            className="mt-[18px] mb-[52px] h-[52px] pc:mt-[26px] pc:w-[360px]"
+            className="mt-[18px] mb-[52px] h-[52px] pc:mt-[26px] pc:mb-[52px] pc:w-[360px]"
             style={BLOCK}
           />
         </div>
       </div>
-      <div className="mx-auto mt-7 max-w-[1280px] px-5 pc:mt-10 pc:px-14">
+      <div className="mx-auto mt-7 max-w-[1280px] px-5 pc:mt-9 pc:px-14">
         <div className="mb-4 h-7 w-[110px]" style={BLOCK} />
         <TileGridSkeleton />
       </div>

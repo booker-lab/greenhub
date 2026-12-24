@@ -41,5 +41,5 @@ test('배너는 상품 목록에 넘기고, 운영 관계 안내는 상품 목�
 });
 
 test('고정 하단 navigation 위에서 footer 마지막 줄까지 접근할 여백을 둔다', () => {
-  assert.match(pageSource, /overflow-x-clip pb-24/);
+  assert.match(pageSource, /overflow-x-clip pb-24 pc:overflow-x-visible pc:pb-10/);
 });

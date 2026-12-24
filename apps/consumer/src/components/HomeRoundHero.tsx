@@ -17,17 +17,15 @@ const SECONDARY = { color: 'var(--color-text-secondary)' } as const;
 const STRONG = { color: 'var(--color-text)', fontWeight: 'var(--fw-bold)' } as const;
 
 // 휴대폰은 사진 → 카드 → 제목 순서로 쌓고, PC는 왼쪽 글·오른쪽 사진이다. 불러오는 중 자리(HomeSkeleton)도 같은 틀을 쓴다.
+// PC에서는 글과 사진 모두 본문(안쪽 1168px) 안에 머물고 세로 가운데를 맞춘다. 사진은 3:2이고 1200px부터 620px 폭이다.
 export const HERO_FRAME =
-  'mx-auto w-full max-w-[1280px] pc:grid pc:grid-cols-[480px_minmax(0,1fr)]';
-// PC 사진은 화면 오른쪽 끝까지 닿는다. 본문 폭(1280px)보다 넓은 화면에서는 남는 만큼 밖으로 늘린다.
-export const HERO_MEDIA =
-  'relative pc:col-start-2 pc:row-start-1 pc:self-start pc:mr-[min(0px,calc((1280px-100vw)/2))]';
-export const HERO_PHOTO =
-  'relative overflow-hidden pc:aspect-auto pc:h-[470px] pc:rounded-l-[235px]';
+  'mx-auto w-full max-w-[1280px] pc:grid pc:grid-cols-[minmax(0,1fr)_500px] pc:items-center pc:px-14 pc:pt-3 pc:min-[1200px]:grid-cols-[minmax(0,1fr)_620px]';
+export const HERO_MEDIA = 'relative pc:col-start-2 pc:row-start-1';
+export const HERO_PHOTO = 'relative overflow-hidden pc:aspect-[3/2] pc:rounded-[4px]';
+// 카드는 사진 왼쪽 아래에 걸친다. 글 단의 제목·마감 띠(360px)까지 닿지 않게 왼쪽으로 나오는 폭을 정했다.
 export const HERO_NOTE =
-  'relative z-[1] -mt-[50px] mr-5 ml-11 pc:absolute pc:bottom-[34px] pc:-left-10 pc:m-0 pc:w-[330px]';
-export const HERO_TEXT =
-  'px-5 pt-7 pc:col-start-1 pc:row-start-1 pc:pt-[52px] pc:pr-0 pc:pl-14';
+  'relative z-[1] -mt-[50px] mr-5 ml-11 pc:absolute pc:bottom-6 pc:-left-6 pc:m-0 pc:w-[300px] pc:min-[1200px]:-left-10 pc:min-[1200px]:w-[330px]';
+export const HERO_TEXT = 'px-5 pt-7 pc:col-start-1 pc:row-start-1 pc:p-0';
 
 interface Props {
   round: PublicSaleRound | null;
@@ -42,10 +40,17 @@ interface Props {
 export default function HomeRoundHero({ round, nextRoundNotice, storeName }: Props) {
   const now = Date.now();
   const hero = homeRoundHeroState(round, now);
-  // 판매 예정·마감 뒤 제목은 글자가 많아 PC에서 52px이면 네 줄이 된다.
+  // 판매 예정·마감 뒤 제목은 글자가 많아 PC에서 더 작게 써야 두 줄에 들어간다.
   const longTitle = hero.kind === 'scheduled' || hero.kind === 'closed';
   const feature = pickHomeFeature(round);
-  const pending = <PhotoPending caption={feature !== null} drawingClassName="h-[64%] w-auto" />;
+  const pending = (
+    <PhotoPending
+      caption={feature !== null}
+      // PC에서는 왼쪽 아래 손글씨 카드가 "사진 준비 중"을 가리지 않게 그림을 오른쪽으로 민다.
+      className={feature?.note ? 'pc:pl-[35%]' : ''}
+      drawingClassName="h-[64%] w-auto"
+    />
+  );
 
   return (
     <section aria-labelledby={TITLE_ID} className={HERO_FRAME}>
@@ -59,7 +64,7 @@ export default function HomeRoundHero({ round, nextRoundNotice, storeName }: Pro
               src={feature.imageUrl}
               fallback={pending}
               alt={feature.productName}
-              sizes="(min-width: 1024px) calc(100vw - 480px), (max-width: 430px) 100vw, 430px"
+              sizes="(min-width: 1200px) 620px, (min-width: 1024px) 500px, (max-width: 430px) 100vw, 430px"
               style={{ objectFit: 'cover', objectPosition: '50% 25%' }}
             />
           ) : (
@@ -78,7 +83,7 @@ export default function HomeRoundHero({ round, nextRoundNotice, storeName }: Pro
       <div className={HERO_TEXT}>
         <h2
           id={TITLE_ID}
-          className={`m-0 text-[34px] leading-[1.26] pc:leading-[1.22] ${longTitle ? 'pc:text-[42px]' : 'pc:text-[52px]'}`}
+          className={`m-0 text-[34px] leading-[1.26] pc:leading-[1.22] ${longTitle ? 'pc:text-[38px] pc:min-[1200px]:text-[42px]' : 'pc:text-[44px] pc:min-[1200px]:text-[52px]'}`}
           style={{
             color: 'var(--color-text)',
             fontFamily: 'var(--font-title)',
@@ -111,7 +116,7 @@ export default function HomeRoundHero({ round, nextRoundNotice, storeName }: Pro
             </p>
           )}
           {hero.steps.length > 0 && (
-            <details className="group">
+            <details className="group relative">
               {/* 지금 단계만 초록이고 나머지는 보조 글자색이다. */}
               <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
                 <span
@@ -141,8 +146,9 @@ export default function HomeRoundHero({ round, nextRoundNotice, storeName }: Pro
                   />
                 </span>
               </summary>
+              {/* PC에서는 아래로 뜨는 카드다. 펼쳐도 세로 가운데에 놓인 글과 사진이 움직이지 않는다. */}
               <dl
-                className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 pb-1 text-sm"
+                className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 pb-1 text-sm pc:absolute pc:inset-x-0 pc:top-full pc:z-10 pc:rounded-[4px] pc:border pc:border-solid pc:border-border pc:bg-card pc:p-4"
                 style={{ fontVariantNumeric: 'tabular-nums' }}
               >
                 {hero.steps.map((step) => (

@@ -83,7 +83,7 @@ export default function WithdrawClient() {
         {/* 확인 단계는 위 체크박스다. 확정 버튼은 초록 한 가지다(빨간 채움 버튼 금지). */}
         <LoadingButton
           type="button"
-          className="h-14 w-full text-[17px]"
+          className="h-14 w-full text-[17px] pc:w-[240px]"
           buttonHeight={56}
           disabled={!confirmed}
           loading={submitting}

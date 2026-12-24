@@ -3,6 +3,7 @@
 import type { SaleRoundItem } from '@greenhub/shared';
 import { Plus } from 'lucide-react';
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 import ArchPhoto, { PhotoPending } from '@/components/ArchPhoto';
 import ResilientImage from '@/components/ResilientImage';
 import type { PublicSaleRound } from '@/hooks/useSaleRounds';
@@ -19,26 +20,24 @@ import {
 } from './benchmark/CardExtras';
 
 // 회차 상품 타일(ui-redesign-plan.md §3.3). 홈·상품 탭이 함께 쓴다.
-// - 두 줄(PC 넓은 화면은 네 줄, 타일이 3개 이하이면 세 줄)로 놓는 아치 사진, 그 아래에 이름 → 가격(+ 남은 수량) → 도감 라벨.
+// - 두 칸(PC 넓은 화면은 네 칸)으로 놓는 사진, 그 아래에 이름 → 가격(+ 남은 수량) → 도감 라벨.
 // - 품절과 열린 회차 안의 판매 종료 상품은 타일에서 빼 아래 한 줄 목록으로 모은다(lib/round-items).
 //   지난 회차는 회차 전체가 끝난 기록이라 그대로 타일에 둔다.
+// - PC에서 타일이 3개 이하이면 타일을 키우지 않고, 남는 오른쪽 칸에 그 목록과 화면이 준 내용(홈 안내 상자)을 놓는다.
 
 const TILE_GRID = 'grid grid-cols-2 gap-x-3.5 gap-y-[26px] pc:gap-x-6 pc:gap-y-9';
-const FEW_TILES = 3;
-
-/** 타일 수에 맞는 그리드. PC에서 타일이 적을 때 오른쪽이 크게 비지 않게 세 줄로 놓는다. */
-export function tileGridClass(count: number) {
-  return `${TILE_GRID} ${count <= FEW_TILES ? 'pc:grid-cols-3' : 'pc:grid-cols-4'}`;
-}
-
-const NARROW_SIZES = '(max-width: 430px) 50vw, 192px';
+export const FULL_TILE_GRID = `${TILE_GRID} pc:grid-cols-4`;
 
 /** 타일 사진의 실제 폭. */
-function tileSizes(count: number) {
-  return count <= FEW_TILES
-    ? `(min-width: 1280px) 374px, (min-width: 1024px) 30vw, ${NARROW_SIZES}`
-    : `(min-width: 1280px) 274px, (min-width: 1024px) 22vw, ${NARROW_SIZES}`;
-}
+const TILE_SIZES =
+  '(min-width: 1280px) 274px, (min-width: 1024px) 22vw, (max-width: 430px) 50vw, 192px';
+
+/** PC에서 타일이 적은 줄: 타일은 네 칸 기준 폭을 지키고 나머지 칸을 오른쪽 단이 쓴다. */
+const FEW_TILES: Partial<Record<number, { tiles: string; aside: string }>> = {
+  1: { tiles: 'pc:col-span-1 pc:grid-cols-1', aside: 'pc:col-span-3' },
+  2: { tiles: 'pc:col-span-2 pc:grid-cols-2', aside: 'pc:col-span-2' },
+  3: { tiles: 'pc:col-span-3 pc:grid-cols-3', aside: 'pc:col-span-1' },
+};
 
 function roundItemHref(item: SaleRoundItem, round: PublicSaleRound) {
   return `/products/${encodeURIComponent(item.productId)}?round=${encodeURIComponent(round.id)}`;
@@ -89,21 +88,19 @@ function RoundTile({
   item,
   round,
   isPast,
-  sizes,
   ariaLabel,
   onQuickAdd,
 }: {
   item: SaleRoundItem;
   round: PublicSaleRound;
   isPast: boolean;
-  sizes: string;
   ariaLabel?: string;
   onQuickAdd?: (item: SaleRoundItem) => void;
 }) {
   const quickAdd = onQuickAdd && canQuickAdd(item, round.status, isPast) ? onQuickAdd : null;
 
   return (
-    <div className="relative min-w-0 pc:[--arch:0.945]">
+    <div className="relative min-w-0 pc:[--arch:1]">
       <Link
         href={roundItemHref(item, round)}
         aria-label={ariaLabel}
@@ -113,7 +110,7 @@ function RoundTile({
         <ArchPhoto
           src={item.productImageUrlSnapshot}
           alt={item.productNameSnapshot}
-          sizes={sizes}
+          sizes={TILE_SIZES}
           dimmed={isPast}
         />
         <CardSellerLine />
@@ -255,6 +252,7 @@ export default function RoundTileGrid({
   isPast = false,
   tileLabel,
   onQuickAdd,
+  after,
 }: {
   items: SaleRoundItem[];
   round: PublicSaleRound;
@@ -262,26 +260,28 @@ export default function RoundTileGrid({
   /** 타일 링크의 접근 이름. 없으면 링크 안 글자로 읽는다. */
   tileLabel?: (item: SaleRoundItem) => string | undefined;
   onQuickAdd?: (item: SaleRoundItem) => void;
+  /** 품절 목록 다음에 놓을 내용(홈 안내 상자). PC에서 타일이 적으면 오른쪽 빈 칸에 들어간다. */
+  after?: ReactNode;
 }) {
   const { tiles, unavailable } = splitRoundItems(items, round, isPast);
+  const few = FEW_TILES[tiles.length];
 
-  return (
+  const grid = tiles.length > 0 && (
+    <div className={few ? `${TILE_GRID} ${few.tiles}` : FULL_TILE_GRID}>
+      {tiles.map((item) => (
+        <RoundTile
+          key={item.id}
+          item={item}
+          round={round}
+          isPast={isPast}
+          ariaLabel={tileLabel?.(item)}
+          onQuickAdd={onQuickAdd}
+        />
+      ))}
+    </div>
+  );
+  const rest = (
     <>
-      {tiles.length > 0 && (
-        <div className={tileGridClass(tiles.length)}>
-          {tiles.map((item) => (
-            <RoundTile
-              key={item.id}
-              item={item}
-              round={round}
-              isPast={isPast}
-              sizes={tileSizes(tiles.length)}
-              ariaLabel={tileLabel?.(item)}
-              onQuickAdd={onQuickAdd}
-            />
-          ))}
-        </div>
-      )}
       {unavailable.length > 0 && (
         <ul className={`m-0 flex list-none flex-col gap-2 p-0 ${tiles.length > 0 ? 'mt-6' : ''}`}>
           {unavailable.map(({ item, label }) => (
@@ -289,6 +289,22 @@ export default function RoundTileGrid({
           ))}
         </ul>
       )}
+      {after}
     </>
+  );
+
+  if (!few) {
+    return (
+      <>
+        {grid}
+        {rest}
+      </>
+    );
+  }
+  return (
+    <div className="pc:grid pc:grid-cols-4 pc:gap-x-6">
+      {grid}
+      <div className={`pc:flex pc:flex-col pc:gap-6 pc:[&>*]:mt-0 ${few.aside}`}>{rest}</div>
+    </div>
   );
 }

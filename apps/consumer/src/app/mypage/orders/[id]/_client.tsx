@@ -260,7 +260,7 @@ function OrderPhoto({ src, dimmed }: { src: string | null; dimmed: boolean }) {
   const pending = <PhotoPending drawingClassName="h-[64%] w-auto" />;
   return (
     <div
-      className={`relative overflow-hidden pc:aspect-[712/440] pc:rounded-[4px] ${src ? 'aspect-[390/300]' : 'aspect-[390/220]'}`}
+      className={`relative overflow-hidden pc:aspect-[712/320] pc:rounded-[4px] ${src ? 'aspect-[390/300]' : 'aspect-[390/220]'}`}
       style={{ background: 'var(--color-apricot)' }}
     >
       {src ? (
@@ -289,6 +289,8 @@ const BOLD = { fontWeight: 'var(--fw-bold)' } as const;
 const LINE = 'border-0 border-t border-solid border-border';
 const PRIMARY_ACTION = 'h-14 w-full text-[17px]';
 const SECONDARY_ACTION = 'h-[50px] w-full text-base';
+// PC 왼쪽 넓은 단의 버튼은 단 폭만큼 늘리지 않는다.
+const WIDE_COLUMN_ACTION = 'pc:w-[280px]';
 
 /** 불러오는 중·조회 실패·없는 주문. 보여 줄 주문이 없을 때의 틀이다. */
 function OrderNotice({
@@ -1239,7 +1241,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                         />
                       )}
                       <LoadingButton
-                        className={`mt-3 ${PRIMARY_ACTION}`}
+                        className={`mt-3 ${PRIMARY_ACTION} ${WIDE_COLUMN_ACTION}`}
                         buttonHeight={56}
                         loading={resumeBusy}
                         disabled={resumeBusy || isStaleRead}
@@ -1255,7 +1257,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                     </div>
                   )}
                   <ButtonLink
-                    className={`mt-2 ${SECONDARY_ACTION}`}
+                    className={`mt-2 ${SECONDARY_ACTION} ${WIDE_COLUMN_ACTION}`}
                     variant="secondary"
                     render={<Link href={pendingPaymentGuide.cartHref} />}
                   >
@@ -1315,7 +1317,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                             )}
                             {/* 결제는 행동이라 기본 초록(--primary)이다. 빨강은 둘레의 보류 안내에만 쓴다. */}
                             <LoadingButton
-                              className={PRIMARY_ACTION}
+                              className={`${PRIMARY_ACTION} ${WIDE_COLUMN_ACTION}`}
                               buttonHeight={56}
                               loading={redeliveryBusy}
                               disabled={redeliveryBusy || isStaleRead}
@@ -1352,7 +1354,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                   <img
                     src={detail.deliveryPhotoUrl}
                     alt="배송 완료 사진"
-                    className="block max-h-[420px] w-full rounded-[4px] object-cover pc:max-h-[520px]"
+                    className="block max-h-[420px] w-full rounded-[4px] object-cover pc:max-h-[440px] pc:w-auto pc:max-w-full"
                   />
                 </section>
               )}
