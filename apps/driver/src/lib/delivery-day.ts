@@ -27,6 +27,12 @@ function seoulDay(millis: number): SeoulDay {
   };
 }
 
+/** 서울 날짜 열쇠("2027-01-26"). 글자 순서가 날짜 순서와 같다. 읽을 수 없으면 null. */
+export function seoulDayKey(value: unknown): string | null {
+  const millis = toMillis(value);
+  return millis === null ? null : new Date(millis + SEOUL_OFFSET_MS).toISOString().slice(0, 10);
+}
+
 /** 두 시각이 서울 날짜로 같은 날인지. 하나라도 읽을 수 없으면 false. */
 export function isSameSeoulDay(a: unknown, b: unknown): boolean {
   const left = toMillis(a);
