@@ -232,3 +232,36 @@ export interface RoundPackageLabelRow {
     options: string[]
   }>
 }
+
+/**
+ * 회차 포장 목록 행(판매자 전용, `GET /stores/:storeId/orders/packing-list?roundId=`).
+ * 포장 라벨과 같은 주문에 라벨 문구가 없는 주문과 취소가 진행 중인 주문까지 담는다.
+ * 전화번호는 싣지 않는다. 필요하면 그 주문의 상세에서 읽는다.
+ */
+export interface RoundPackingRow {
+  orderId: string
+  orderNumber: string | null
+  status: OrderStatus
+  /** 취소·환불이 진행 중(아직 CANCELLED가 아님). 포장하지 않는다. */
+  cancelling: boolean
+  /** 주문이 들어온 시각(ISO 문자열). 꽃이 모자랄 때 늦게 들어온 순서로 보이는 데 쓴다. */
+  createdAt: string | null
+  /** 주문서의 주문자 이름 */
+  buyerName: string | null
+  /** 선물 주문의 받는 분 이름. 선물이 아니면 null */
+  recipientName: string | null
+  /** 상세주소(동·호수). 비어 있으면 기본 주소. 둘 다 없으면 null */
+  addressLabel: string | null
+  /** 포장 겉면 라벨 문구. 없으면 null */
+  packageLabel: string | null
+  /** 요청사항. 없으면 null */
+  requestNote: string | null
+  items: Array<{
+    roundItemId: string | null
+    productId: string | null
+    productName: string
+    quantity: number
+    /** 고른 옵션 선택지 이름(예: "화분: 백자"). package-labels와 같은 모양 */
+    options: string[]
+  }>
+}
