@@ -3,7 +3,7 @@
 import { Progress } from '@greenhub/ui/components/progress';
 import Link from 'next/link';
 import { getGroupBuyStatus, type Product } from '@greenhub/shared';
-import ArchPhoto from '@/components/ArchPhoto';
+import ProductPhoto from '@/components/ProductPhoto';
 import { TITLE_STYLE } from '@/components/PageFrame';
 import { dogamLabel } from '@/lib/dogam-label';
 
@@ -17,7 +17,7 @@ const categoryLabels: Record<string, string> = {
   foliage: '관엽',
 };
 
-// 검색 결과와 예전 판매 방식 목록의 상품 카드. 회차 상품 타일(RoundTile)과 같은 아치 사진·명조 이름을 쓴다.
+// 검색 결과와 예전 판매 방식 목록의 상품 카드. 회차 상품 타일(RoundTile)과 같은 사진·명조 이름을 쓴다.
 const CARD_LINK =
   'relative block text-ui-ink no-underline touch-manipulation [-webkit-tap-highlight-color:transparent]';
 
@@ -31,10 +31,11 @@ export default function ProductCard({ product }: ProductCardProps) {
         textDecoration: 'none',
       }}
     >
-      <ArchPhoto
+      <ProductPhoto
         src={product.images?.[0]}
         alt={product.name}
         size="row"
+        className="pc:[--photo-ratio:1]"
         sizes="(min-width: 1024px) 280px, 50vw"
       />
 

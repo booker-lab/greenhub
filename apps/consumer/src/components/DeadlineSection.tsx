@@ -51,7 +51,7 @@ function DeadlineCard({ product }: { product: Product }) {
       <div
         style={{
           aspectRatio: '4/5',
-          borderRadius: 'var(--radius-sm)',
+          borderRadius: 'var(--photo-radius)',
           overflow: 'hidden',
           background: 'var(--color-border)',
           position: 'relative',

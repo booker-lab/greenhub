@@ -97,7 +97,7 @@ const requireForTest = (specifier) => {
   if (
     specifier === '@greenhub/ui/components/alert' ||
     specifier === 'lucide-react' ||
-    specifier === '@/components/ArchPhoto' ||
+    specifier === '@/components/ProductPhoto' ||
     specifier === '@/components/Button' ||
     specifier === '@/components/PageFrame' ||
     specifier === '@/components/PaymentMethodPicker' ||

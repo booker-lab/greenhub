@@ -115,7 +115,7 @@ const tagStyle = {
   padding: '2px 7px',
 } as const;
 
-/** 사진 왼쪽 아래 이번 회차 찜 버튼(wishlist, 위쪽 모서리는 아치라 사진 밖이다). 링크 밖 형제로 겹쳐 둔다. 지난 회차 카드에는 없다. */
+/** 사진 왼쪽 아래 이번 회차 찜 버튼(wishlist). 링크 밖 형제로 겹쳐 둔다. 지난 회차 카드에는 없다. */
 export function CardWishButton({ productId, roundId, name }: { productId: string; roundId: string; name: string }) {
   const ctx = useBenchmarkCard();
   if (!isFeatureOn('wishlist') || !ctx?.wishlist || ctx.wishlist.roundId !== roundId) return null;

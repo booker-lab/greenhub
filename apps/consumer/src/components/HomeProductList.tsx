@@ -435,7 +435,7 @@ function LegacyHomeProductList({
                       aspectRatio: '4/5',
                       overflow: 'hidden',
                       background: 'var(--color-border)',
-                      borderRadius: 'var(--radius)',
+                      borderRadius: 'var(--photo-radius)',
                       marginBottom: 6,
                       position: 'relative',
                     }}

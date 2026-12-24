@@ -166,7 +166,7 @@ function roundCardLabel(round: PublicSaleRound, isPast: boolean): string {
   return '이번 주 회차';
 }
 
-/** 불러오는 동안의 자리. 구역 제목·마감 띠·아치 타일이 뜰 자리와 크기가 같다. */
+/** 불러오는 동안의 자리. 구역 제목·마감 띠·상품 타일이 뜰 자리와 크기가 같다. */
 function RoundCategorySkeleton({ label }: { label: string }) {
   const block = { background: 'var(--color-apricot)', borderRadius: 'var(--radius)' } as const;
   return (

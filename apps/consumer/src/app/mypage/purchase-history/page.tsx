@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { notFound, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useEffect, useMemo } from 'react';
-import { PhotoPending } from '@/components/ArchPhoto';
+import { PhotoPending } from '@/components/ProductPhoto';
 import { Button, ButtonLink } from '@/components/Button';
 import { TITLE_STYLE } from '@/components/PageFrame';
 import ResilientImage from '@/components/ResilientImage';
@@ -133,7 +133,7 @@ function PurchaseHistoryContent() {
                   height: 56,
                   flexShrink: 0,
                   overflow: 'hidden',
-                  borderRadius: 4,
+                  borderRadius: 'var(--photo-radius-sm)',
                   background: 'var(--color-surface-muted)',
                 }}
               >

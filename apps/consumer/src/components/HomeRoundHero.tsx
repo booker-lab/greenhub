@@ -2,7 +2,7 @@
 
 import { ChevronDown } from 'lucide-react';
 import { Fragment } from 'react';
-import { PhotoPending } from '@/components/ArchPhoto';
+import { PhotoPending } from '@/components/ProductPhoto';
 import DeadlineStrip from '@/components/DeadlineStrip';
 import HandwrittenNote from '@/components/HandwrittenNote';
 import ResilientImage from '@/components/ResilientImage';
@@ -21,7 +21,7 @@ const STRONG = { color: 'var(--color-text)', fontWeight: 'var(--fw-bold)' } as c
 export const HERO_FRAME =
   'mx-auto w-full max-w-[1280px] pc:grid pc:grid-cols-[minmax(0,1fr)_500px] pc:items-center pc:px-14 pc:pt-3 pc:min-[1200px]:grid-cols-[minmax(0,1fr)_620px]';
 export const HERO_MEDIA = 'relative pc:col-start-2 pc:row-start-1';
-export const HERO_PHOTO = 'relative overflow-hidden pc:aspect-[3/2] pc:rounded-[4px]';
+export const HERO_PHOTO = 'relative overflow-hidden pc:aspect-[3/2] pc:rounded-(--photo-radius)';
 // 카드는 사진 왼쪽 아래에 걸친다. 글 단의 제목·마감 띠(360px)까지 닿지 않게 왼쪽으로 나오는 폭을 정했다.
 export const HERO_NOTE =
   'relative z-[1] -mt-[50px] mr-5 ml-11 pc:absolute pc:bottom-6 pc:-left-6 pc:m-0 pc:w-[300px] pc:min-[1200px]:-left-10 pc:min-[1200px]:w-[330px]';

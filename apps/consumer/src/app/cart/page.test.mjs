@@ -70,7 +70,7 @@ const requireForTest = (specifier) => {
     specifier === '@greenhub/ui/components/alert' ||
     specifier === '@greenhub/ui/components/badge' ||
     specifier === '@greenhub/ui/components/status-dot' ||
-    specifier === '@/components/ArchPhoto' ||
+    specifier === '@/components/ProductPhoto' ||
     specifier === '@/components/Button' ||
     specifier === '@/components/DeadlineStrip' ||
     specifier === '@/components/EmptyStateIcon' ||

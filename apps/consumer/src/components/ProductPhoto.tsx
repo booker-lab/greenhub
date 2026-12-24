@@ -1,12 +1,11 @@
 import ResilientImage from '@/components/ResilientImage';
 
-// 위가 둥근 아치 사진(ui-redesign-plan.md §3.3). 모양은 가로÷세로 비율(--arch) 하나로 정해진다. 위쪽 모서리는 폭의
-// 절반(반원)이고 아래는 4px이다. 화면 폭에 따라 비율을 바꾸려면 className으로 --arch를 준다(예: 'lg:[--arch:0.945]').
-const ARCH = 'var(--arch, 0.786)';
-const ARCH_STYLE = {
-  aspectRatio: ARCH,
+// 상품 사진(ui-redesign-plan.md §3.3). 모서리는 --photo-radius(globals.css)이고, 폭 64px 이하로 쓰는 곳은 className으로
+// '[--photo-radius:var(--photo-radius-sm)]'을 준다. 가로÷세로 비율은 --photo-ratio이고 className으로 바꾼다(예: 'pc:[--photo-ratio:1]').
+const PHOTO_STYLE = {
+  aspectRatio: 'var(--photo-ratio, 0.786)',
   background: 'var(--color-apricot)',
-  borderRadius: `50% 50% 4px 4px / calc(${ARCH} * 50%) calc(${ARCH} * 50%) 4px 4px`,
+  borderRadius: 'var(--photo-radius)',
 } as const;
 
 /** 난초 선 그림. 사진이 없는 자리에만 쓴다. 다른 상품의 사진이나 지어낸 사진을 대신 넣지 않는다. */
@@ -66,12 +65,12 @@ export function PhotoPending({
 // 사진이 없는 자리의 여백. tile은 + 버튼 자리(아래 52px)를 비워 글자가 가려지지 않게 하고, 작은 thumb는 글자 없이 그림만 둔다.
 const PENDING_LAYOUT = {
   tile: { className: 'pt-3 pb-[52px]', caption: true, drawing: 'w-[46%]' },
-  row: { className: 'pt-3 pb-1.5', caption: true, drawing: 'w-[46%]' },
-  thumb: { className: 'pt-2', caption: false, drawing: 'w-[70%]' },
+  row: { className: '', caption: true, drawing: 'w-[46%]' },
+  thumb: { className: '', caption: false, drawing: 'w-[70%]' },
 } as const;
 
-/** 상품 아치 사진. 사진이 없거나 불러오지 못하면 난초 선 그림을 보인다. */
-export default function ArchPhoto({
+/** 상품 사진. 사진이 없거나 불러오지 못하면 난초 선 그림을 보인다. */
+export default function ProductPhoto({
   src,
   alt,
   sizes,
@@ -97,7 +96,7 @@ export default function ArchPhoto({
     />
   );
   return (
-    <span className={`relative block overflow-hidden ${className ?? ''}`} style={ARCH_STYLE}>
+    <span className={`relative block overflow-hidden ${className ?? ''}`} style={PHOTO_STYLE}>
       {src ? (
         <ResilientImage
           key={src}

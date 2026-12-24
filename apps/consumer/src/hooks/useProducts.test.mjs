@@ -11,7 +11,7 @@ import ts from 'typescript';
 // - active UI retry가 실제 hook refetch에 연결되는지
 
 const hookSource = await readFile(new URL('./useProducts.ts', import.meta.url), 'utf8');
-const searchSource = await readFile(new URL('../app/search/page.tsx', import.meta.url), 'utf8');
+const sephotoSource = await readFile(new URL('../app/search/page.tsx', import.meta.url), 'utf8');
 const categorySource = await readFile(
   new URL('../app/category/page.tsx', import.meta.url),
   'utf8',
@@ -425,22 +425,22 @@ test('refetch trigger가 fetch effect에 연결되어 dead tick이 아니다', (
 });
 
 test('search 화면은 상품 조회 실패에 실제 동작하는 retry를 제공한다', () => {
-  assert.match(searchSource, /const\s*\{\s*products,\s*loading,\s*error,\s*refetch\s*\}\s*=\s*useProducts\(\)/);
-  assert.match(searchSource, /data-testid="products-retry"/);
-  assert.match(searchSource, /onClick=\{refetch\}/);
-  assert.match(searchSource, /다시 시도/);
+  assert.match(sephotoSource, /const\s*\{\s*products,\s*loading,\s*error,\s*refetch\s*\}\s*=\s*useProducts\(\)/);
+  assert.match(sephotoSource, /data-testid="products-retry"/);
+  assert.match(sephotoSource, /onClick=\{refetch\}/);
+  assert.match(sephotoSource, /다시 시도/);
 });
 
 test('search 화면은 h1이 있고, 결과 없음은 조회 실패와 겹치지 않으며 다음 행동 버튼을 늘 둔다', () => {
-  assert.match(searchSource, /<h1 className="sr-only">상품 검색<\/h1>/);
-  assert.match(searchSource, /!loading && !error && hasQuery && filtered\.length === 0/);
-  assert.match(searchSource, /에 맞는 상품이 없어요\./);
-  assert.doesNotMatch(searchSource, /검색 결과가 없습니다/);
+  assert.match(sephotoSource, /<h1 className="sr-only">상품 검색<\/h1>/);
+  assert.match(sephotoSource, /!loading && !error && hasQuery && filtered\.length === 0/);
+  assert.match(sephotoSource, /에 맞는 상품이 없어요\./);
+  assert.doesNotMatch(sephotoSource, /검색 결과가 없습니다/);
   // 상품 요청 상자(product-request 토글) 밖에 둔다: 토글이 꺼져도 둘러보기 버튼은 있다.
-  const browse = searchSource.indexOf('<ButtonLink render={<Link href="/category" />}');
-  const request = searchSource.indexOf("isFeatureOn('product-request') && (");
+  const browse = sephotoSource.indexOf('<ButtonLink render={<Link href="/category" />}');
+  const request = sephotoSource.indexOf("isFeatureOn('product-request') && (");
   assert.ok(browse > 0 && request > browse);
-  assert.match(searchSource, /<ButtonLabel>상품 둘러보기<\/ButtonLabel>/);
+  assert.match(sephotoSource, /<ButtonLabel>상품 둘러보기<\/ButtonLabel>/);
 });
 
 test('category 화면은 scope 조회 실패에 실제 동작하는 retry를 제공한다', () => {

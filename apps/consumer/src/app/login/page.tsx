@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import { OrchidDrawing } from '@/components/ArchPhoto';
+import { OrchidDrawing } from '@/components/ProductPhoto';
 import SiteHeader from '@/components/SiteHeader';
 import { shouldShowEmailLoginForm } from './_email-login-visibility';
 import { LoginForm } from './_form';
@@ -24,9 +24,9 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           <div className="flex flex-col items-center justify-start">
             <div
               aria-hidden
-              className="mb-6 flex h-[150px] w-[118px] pc:mb-4 pc:h-[116px] items-center justify-center rounded-t-[59px] rounded-b-[4px] bg-[var(--color-apricot)]"
+              className="mb-6 flex h-[150px] w-[118px] pc:mb-4 pc:h-[116px] items-center justify-center rounded-(--photo-radius) bg-[var(--color-apricot)]"
             >
-              <OrchidDrawing className="mt-3 w-[84px]" />
+              <OrchidDrawing className="w-[84px]" />
             </div>
             <h1
               className="m-0 text-center text-[42px] leading-[1.2]"

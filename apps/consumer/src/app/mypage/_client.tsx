@@ -9,7 +9,7 @@ import { useRouter } from 'next/navigation';
 import { signOut, useSession } from 'next-auth/react';
 import { type ReactNode, useEffect } from 'react';
 import A2HSButton from '@/components/A2HSButton';
-import ArchPhoto from '@/components/ArchPhoto';
+import ProductPhoto from '@/components/ProductPhoto';
 import { Button, ButtonLink } from '@/components/Button';
 import { SECTION_TITLE, TITLE_STYLE, TWO_COLUMNS } from '@/components/PageFrame';
 import SiteHeader from '@/components/SiteHeader';
@@ -122,13 +122,13 @@ function OrderCard({ order, onClick }: { order: Order; onClick: () => void }) {
       data-testid="order-card"
       className="flex w-full cursor-pointer items-start gap-4 border-0 border-t border-solid border-border bg-transparent px-0 py-[18px] text-start text-inherit"
     >
-      <ArchPhoto
+      <ProductPhoto
         src={summary?.representativeImageUrl}
         alt=""
         size="row"
         sizes="120px"
         dimmed={ENDED_STATUSES.has(order.status)}
-        className="w-24 shrink-0 [--arch:0.825] min-[380px]:w-[104px] pc:w-[120px]"
+        className="w-24 shrink-0 [--photo-ratio:0.825] min-[380px]:w-[104px] pc:w-[120px]"
       />
       <div className="min-w-0 flex-1">
         <div className="flex flex-row flex-wrap items-center justify-between gap-x-3">
@@ -244,7 +244,7 @@ export default function MyPageClient() {
           {/* 빈 상태는 "구매한 꽃" 화면과 같은 관례(안내 + 이번 회차 보러 가기)로 다음 행동을 준다. */}
           {!loading && !error && orders.length === 0 && (
             <div className="flex flex-col items-center gap-5 py-6 pc:items-start pc:py-0">
-              <ArchPhoto src={null} alt="" size="thumb" sizes="112px" className="w-28" />
+              <ProductPhoto src={null} alt="" size="thumb" sizes="112px" className="w-28" />
               <p className="m-0" style={SECONDARY}>
                 아직 주문한 꽃이 없어요.
               </p>

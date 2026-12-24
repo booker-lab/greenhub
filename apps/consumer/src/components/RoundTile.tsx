@@ -4,7 +4,7 @@ import type { SaleRoundItem } from '@greenhub/shared';
 import { Plus } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import ArchPhoto, { PhotoPending } from '@/components/ArchPhoto';
+import ProductPhoto, { PhotoPending } from '@/components/ProductPhoto';
 import ResilientImage from '@/components/ResilientImage';
 import type { PublicSaleRound } from '@/hooks/useSaleRounds';
 import { dogamTileLabel } from '@/lib/dogam-label';
@@ -100,14 +100,14 @@ function RoundTile({
   const quickAdd = onQuickAdd && canQuickAdd(item, round.status, isPast) ? onQuickAdd : null;
 
   return (
-    <div className="relative min-w-0 pc:[--arch:1]">
+    <div className="relative min-w-0 pc:[--photo-ratio:1]">
       <Link
         href={roundItemHref(item, round)}
         aria-label={ariaLabel}
         className="block min-w-0"
         style={{ color: 'inherit', textDecoration: 'none' }}
       >
-        <ArchPhoto
+        <ProductPhoto
           src={item.productImageUrlSnapshot}
           alt={item.productNameSnapshot}
           sizes={TILE_SIZES}
@@ -145,7 +145,7 @@ function RoundTile({
       {/* 사진 위에 찜·담기 버튼을 겹친다(링크 안에 버튼을 넣지 않기 위해 형제로 둔다). */}
       <div
         className="pointer-events-none absolute inset-x-0 top-0"
-        style={{ aspectRatio: 'var(--arch, 0.786)' }}
+        style={{ aspectRatio: 'var(--photo-ratio, 0.786)' }}
       >
         <CardWishButton
           productId={item.productId}
@@ -195,7 +195,7 @@ function UnavailableRow({
           style={{
             width: 44,
             height: 44,
-            borderRadius: 'var(--radius-tag)',
+            borderRadius: 'var(--photo-radius-sm)',
             background: 'var(--color-apricot)',
             opacity: 0.6,
           }}

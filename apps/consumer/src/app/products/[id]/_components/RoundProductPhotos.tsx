@@ -1,11 +1,11 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { PhotoPending } from '@/components/ArchPhoto';
+import { PhotoPending } from '@/components/ProductPhoto';
 import ResilientImage from '@/components/ResilientImage';
 
 // 회차 상품 상세의 큰 사진. 390×844 첫 화면에 "이렇게 골라 보내드려요"가 보이도록 높이를 잡았다(ui-redesign-plan.md §3).
-const FRAME = 'relative overflow-hidden pc:rounded-[4px]';
+const FRAME = 'relative overflow-hidden pc:rounded-(--photo-radius)';
 const SIZES = '(min-width: 1240px) 580px, (min-width: 1024px) calc(100vw - 560px), 430px';
 
 export default function RoundProductPhotos({ images, name }: { images: string[]; name: string }) {

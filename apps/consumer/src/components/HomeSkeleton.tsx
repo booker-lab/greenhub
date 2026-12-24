@@ -9,14 +9,14 @@ import { FULL_TILE_GRID } from '@/components/RoundTile';
 
 const BLOCK = { background: 'var(--color-apricot)', borderRadius: 'var(--radius)' } as const;
 
-/** 아치 타일이 뜰 자리. 홈과 상품 탭이 함께 쓴다. */
+/** 상품 타일이 뜰 자리. 홈과 상품 탭이 함께 쓴다. */
 export function TileGridSkeleton() {
   return (
     <div className={FULL_TILE_GRID}>
       {['a', 'b', 'c', 'd'].map((key) => (
         <div key={key}>
           <div
-            className="aspect-[0.786] rounded-t-full pc:aspect-square"
+            className="aspect-[0.786] rounded-(--photo-radius) pc:aspect-square"
             style={{ background: 'var(--color-apricot)' }}
           />
           <div className="mt-3 h-[52px] w-3/5" style={BLOCK} />
@@ -26,7 +26,7 @@ export function TileGridSkeleton() {
   );
 }
 
-// 회차 홈을 불러오는 동안의 자리. 큰 사진·손글씨 카드·제목·마감 띠·아치 타일이 뜰 자리와 크기가 같다.
+// 회차 홈을 불러오는 동안의 자리. 큰 사진·손글씨 카드·제목·마감 띠·상품 타일이 뜰 자리와 크기가 같다.
 export default function HomeSkeleton({ label }: { label: string }) {
   return (
     <div role="status" aria-label={label}>

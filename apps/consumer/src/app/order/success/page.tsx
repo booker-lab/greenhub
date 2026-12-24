@@ -6,7 +6,7 @@ import { CircleAlert, CircleX, Clock } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
-import { OrchidDrawing } from '@/components/ArchPhoto';
+import { OrchidDrawing } from '@/components/ProductPhoto';
 import { Button } from '@/components/Button';
 import OrderSuccessGuide from '@/components/benchmark/OrderSuccessGuide';
 import SiteHeader from '@/components/SiteHeader';
@@ -226,7 +226,7 @@ function isReceivedStatus(status: OrderStatus): boolean {
   );
 }
 
-// 결과 화면 맨 위의 아치 그림(ui-redesign-plan.md §3.3): 주문이 됐으면 난초 선 그림, 아니면 상태 아이콘이다.
+// 결과 화면 맨 위의 그림(ui-redesign-plan.md §3.3): 주문이 됐으면 난초 선 그림, 아니면 상태 아이콘이다.
 // 뜻은 바로 아래 제목이 전하므로 보조 기술에는 숨긴다.
 const STATUS_ICON = { waiting: Clock, danger: CircleX, alert: CircleAlert };
 
@@ -235,13 +235,13 @@ function StatusMark({ icon }: { icon: 'success' | keyof typeof STATUS_ICON }) {
   return (
     <div
       aria-hidden
-      className="mb-5 flex h-[100px] w-20 pc:mb-4 pc:h-20 items-center justify-center rounded-t-[40px] rounded-b-[4px]"
+      className="mb-5 flex h-[100px] w-20 pc:mb-4 pc:h-20 items-center justify-center rounded-(--photo-radius)"
       style={{
         background: 'var(--color-apricot)',
         color: icon === 'waiting' ? 'var(--color-text)' : 'var(--color-danger)',
       }}
     >
-      {Icon ? <Icon size={34} strokeWidth={1.9} /> : <OrchidDrawing className="mt-2 w-14" />}
+      {Icon ? <Icon size={34} strokeWidth={1.9} /> : <OrchidDrawing className="w-14" />}
     </div>
   );
 }

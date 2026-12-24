@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { signIn, useSession } from 'next-auth/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import ArchPhoto from '@/components/ArchPhoto';
+import ProductPhoto from '@/components/ProductPhoto';
 import { Button, ButtonLabel, ButtonLink } from '@/components/Button';
 import { CartArrivalLine, CartUpsell, IcheonPrecheck } from '@/components/benchmark/CartExtras';
 import DeadlineStrip from '@/components/DeadlineStrip';
@@ -573,12 +573,12 @@ export default function CartPage() {
                     aria-label={item.name}
                     className="block w-24 shrink-0 min-[380px]:w-[104px] pc:w-[120px]"
                   >
-                    <ArchPhoto
+                    <ProductPhoto
                       src={item.image}
                       alt={item.name}
                       size="row"
                       sizes="120px"
-                      className="[--arch:0.825]"
+                      className="[--photo-ratio:0.825]"
                     />
                   </Link>
                   {/* 첫 줄은 이름과 44px "삭제", 둘째 줄은 가격·상태, 셋째 줄은 수량과 금액이다. 긴 이름은 자르지 않고 줄을 나눈다. */}

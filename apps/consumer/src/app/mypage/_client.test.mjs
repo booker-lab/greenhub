@@ -56,7 +56,7 @@ const requireForTest = (specifier) => {
     specifier === 'next/link' ||
     specifier === '@/hooks/useOrders' ||
     specifier === '@/components/A2HSButton' ||
-    specifier === '@/components/ArchPhoto' ||
+    specifier === '@/components/ProductPhoto' ||
     specifier === '@/components/PageFrame' ||
     specifier === '@/components/SiteHeader' ||
     specifier === '@/lib/publicBusinessInfo'

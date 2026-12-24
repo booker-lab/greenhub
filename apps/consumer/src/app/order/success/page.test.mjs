@@ -150,7 +150,7 @@ const requireForTest = (specifier) => {
     return { Fragment: Symbol('Fragment'), jsx: () => null, jsxs: () => null };
   }
   if (
-    specifier === '@/components/ArchPhoto' ||
+    specifier === '@/components/ProductPhoto' ||
     specifier === '@/components/Button' ||
     specifier === '@/components/SiteHeader' ||
     specifier === '@greenhub/ui/components/status-dot' ||

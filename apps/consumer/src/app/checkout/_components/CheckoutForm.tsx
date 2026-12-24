@@ -19,7 +19,7 @@ import {
   useId,
   useState,
 } from 'react';
-import ArchPhoto from '@/components/ArchPhoto';
+import ProductPhoto from '@/components/ProductPhoto';
 import { Button } from '@/components/Button';
 import GiftFields, { type GiftState } from '@/components/benchmark/GiftFields';
 import PackageLabelFields, {
@@ -367,12 +367,12 @@ export default function CheckoutForm({
               {items.map((item) => (
                 <li key={item.productId} className="flex items-center gap-3.5">
                   {/* 이름이 바로 옆에 있어 사진은 꾸밈으로 둔다. */}
-                  <ArchPhoto
+                  <ProductPhoto
                     src={item.image}
                     alt=""
                     size="thumb"
                     sizes="58px"
-                    className="w-[58px] shrink-0 [--arch:0.829]"
+                    className="w-[58px] shrink-0 [--photo-radius:var(--photo-radius-sm)] [--photo-ratio:0.829]"
                   />
                   <div className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-4">
                     <div className="min-w-0 flex-1 basis-[110px]">

@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { type ReactNode, use, useEffect, useId, useState } from 'react';
-import { PhotoPending } from '@/components/ArchPhoto';
+import { PhotoPending } from '@/components/ProductPhoto';
 import { Button, ButtonLink } from '@/components/Button';
 import OrderDetailExtras from '@/components/benchmark/OrderDetailExtras';
 import { ConfirmDialog, type ConfirmDialogState } from '@/components/ConfirmDialog';
@@ -260,7 +260,7 @@ function OrderPhoto({ src, dimmed }: { src: string | null; dimmed: boolean }) {
   const pending = <PhotoPending drawingClassName="h-[64%] w-auto" />;
   return (
     <div
-      className={`relative overflow-hidden pc:aspect-[712/320] pc:rounded-[4px] ${src ? 'aspect-[390/300]' : 'aspect-[390/220]'}`}
+      className={`relative overflow-hidden pc:aspect-[712/320] pc:rounded-(--photo-radius) ${src ? 'aspect-[390/300]' : 'aspect-[390/220]'}`}
       style={{ background: 'var(--color-apricot)' }}
     >
       {src ? (
@@ -1354,7 +1354,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                   <img
                     src={detail.deliveryPhotoUrl}
                     alt="배송 완료 사진"
-                    className="block max-h-[420px] w-full rounded-[4px] object-cover pc:max-h-[440px] pc:w-auto pc:max-w-full"
+                    className="block max-h-[420px] w-full rounded-(--photo-radius) object-cover pc:max-h-[440px] pc:w-auto pc:max-w-full"
                   />
                 </section>
               )}
