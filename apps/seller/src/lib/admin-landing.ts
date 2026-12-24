@@ -3,7 +3,8 @@
 
 import { safeCallbackPath } from './login-callback';
 
-export const ADMIN_HOME_PATH = '/admin/stores';
+/** 어드민 첫 화면 "처리할 일"(Q60). */
+export const ADMIN_HOME_PATH = '/admin';
 export const SELLER_HOME_PATH = '/orders';
 
 type SessionUser = { role?: string; storeId?: string | null } | null | undefined;

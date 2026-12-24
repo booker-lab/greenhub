@@ -83,23 +83,21 @@ describe('판매자 proxy 로그인 검사', () => {
     expect(location.searchParams.get('callbackUrl')).toBeNull();
   });
 
-  it('storeId 없는 판매자는 /onboarding으로, 순수 관리자의 /onboarding은 /admin/stores로 보낸다', async () => {
+  it('storeId 없는 판매자는 /onboarding으로, 순수 관리자의 /onboarding은 /admin으로 보낸다', async () => {
     state.session = { user: { role: 'seller' } };
     expect((await run('/products')).headers.get('location')).toBe(
       'https://seller.example.test/onboarding',
     );
     state.session = { user: { role: 'admin' } };
     expect((await run('/onboarding')).headers.get('location')).toBe(
-      'https://seller.example.test/admin/stores',
+      'https://seller.example.test/admin',
     );
   });
 
-  it('순수 관리자는 판매자 경로에서 /admin/stores로 가고, 관리자 경로는 그대로 통과한다', async () => {
+  it('순수 관리자는 판매자 경로에서 /admin으로 가고, 관리자 경로는 그대로 통과한다', async () => {
     state.session = { user: { role: 'admin' } };
     for (const path of ['/', '/orders', '/products', '/settings']) {
-      expect((await run(path)).headers.get('location')).toBe(
-        'https://seller.example.test/admin/stores',
-      );
+      expect((await run(path)).headers.get('location')).toBe('https://seller.example.test/admin');
     }
     for (const path of ['/admin', '/admin/stores', '/admin/partner-inquiries']) {
       const response = await run(path);

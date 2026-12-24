@@ -5,6 +5,7 @@ import {
   History,
   Image as ImageIcon,
   LayoutGrid,
+  ListTodo,
   type LucideIcon,
   MessageSquareText,
   ReceiptText,
@@ -26,6 +27,7 @@ import {
 } from './navItems';
 
 const ICONS: Record<string, LucideIcon> = {
+  '/admin': ListTodo,
   '/admin/search': Search,
   '/admin/orders': ReceiptText,
   '/admin/settlements': Banknote,
@@ -56,7 +58,7 @@ export function AdminNav({
 }) {
   const pathname = usePathname();
   return (
-    <nav aria-label="관리자 메뉴" className="flex flex-col gap-3">
+    <nav aria-label="관리자 메뉴" className="flex flex-col gap-1.5">
       {groups.map((group) => (
         <div key={group.label} className="flex flex-col">
           <p className="m-0 px-3.5 pb-1 text-xs font-bold text-muted-foreground">{group.label}</p>

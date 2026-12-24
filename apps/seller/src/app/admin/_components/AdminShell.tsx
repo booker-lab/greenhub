@@ -10,14 +10,16 @@ import {
 } from '@greenhub/ui/components/sheet';
 import { Menu, Search, Store } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { type ReactNode, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { ORDER_SEARCH_PATH } from '../search/_lib';
 import { AdminLogoutButton } from './AdminLogoutButton';
 import { AdminNav } from './AdminNav';
 import { ADMIN_CONTROLS } from './adminList';
-import { AdminTodoCountsContext } from './adminTodoContext';
+import { AdminWorkContext } from './adminWorkContext';
 import type { AdminNavGroup } from './navItems';
-import { useAdminTodoCounts } from './useAdminTodoCounts';
+import { useAdminWorkQueue } from './useAdminWorkQueue';
+import { countAdminWork } from './workQueue';
 
 // 어드민 틀(ui-redesign-plan.md §5.6·§5.7): 1024px 이상은 판매자와 같은 216px 흰 왼쪽 메뉴와 넓은 본문,
 // 그보다 좁으면 위쪽 막대의 메뉴 버튼이 같은 메뉴를 왼쪽 시트로 연다.
@@ -57,8 +59,25 @@ export function AdminShell({
   children: ReactNode;
 }) {
   const pathname = usePathname();
-  const counts = useAdminTodoCounts(pathname);
+  const router = useRouter();
+  const { queue, loading, error, reload } = useAdminWorkQueue(pathname);
+  // 마지막 읽기가 실패하면 메뉴에는 옛 수를 쓰지 않는다(첫 화면은 언제 읽은 값인지 함께 보인다).
+  const counts = useMemo(
+    () => (queue && error === null ? countAdminWork(queue) : {}),
+    [queue, error],
+  );
   const [menuOpen, setMenuOpen] = useState(false);
+  const [orderSearch, setOrderSearch] = useState<string | null>(null);
+
+  // 주문 찾기를 떠나면 넘긴 주문번호를 지운다. 메뉴로 다시 열면 빈 칸에서 시작한다.
+  useEffect(() => {
+    if (pathname !== ORDER_SEARCH_PATH) setOrderSearch(null);
+  }, [pathname]);
+
+  const openOrderSearch = (orderNumber: string) => {
+    setOrderSearch(orderNumber);
+    router.push(ORDER_SEARCH_PATH);
+  };
 
   return (
     <div className="min-h-dvh bg-frame text-foreground lg:pl-[216px]">
@@ -96,7 +115,7 @@ export function AdminShell({
         <div className="flex items-center gap-1 text-sm">
           {/* 1024px 이상은 왼쪽 메뉴에 늘 보인다. 좁은 화면은 메뉴를 열지 않고 바로 간다. */}
           <Link
-            href="/admin/search"
+            href={ORDER_SEARCH_PATH}
             aria-label="주문 찾기"
             className="flex size-11 items-center justify-center rounded-[14px] text-foreground outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
           >
@@ -105,12 +124,12 @@ export function AdminShell({
           <AdminLogoutButton className="whitespace-nowrap text-muted-foreground" />
         </div>
       </header>
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[216px] flex-col overflow-y-auto bg-card px-3.5 py-5 lg:flex">
-        <div className="mb-3 flex min-h-11 items-center px-3.5">
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[216px] flex-col overflow-y-auto bg-card px-3.5 py-2 lg:flex">
+        <div className="mb-1 flex min-h-11 items-center px-3.5">
           <Brand />
         </div>
         <AdminNav groups={groups} counts={counts} />
-        <div className="mt-auto flex flex-col pt-4">
+        <div className="mt-auto flex flex-col pt-2">
           {showSellerLink && <SellerLink />}
           <AdminLogoutButton
             icon
@@ -121,7 +140,11 @@ export function AdminShell({
       <main
         className={`mx-auto w-full max-w-[1320px] px-3.5 pt-4 pb-10 lg:px-7 lg:pt-6 ${ADMIN_CONTROLS}`}
       >
-        <AdminTodoCountsContext.Provider value={counts}>{children}</AdminTodoCountsContext.Provider>
+        <AdminWorkContext.Provider
+          value={{ queue, loading, error, reload, counts, orderSearch, openOrderSearch }}
+        >
+          {children}
+        </AdminWorkContext.Provider>
       </main>
     </div>
   );

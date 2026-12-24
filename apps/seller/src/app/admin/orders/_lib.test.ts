@@ -175,30 +175,29 @@ describe('행 동작 — 처리가 필요한 행만 글자 버튼, 나머지는 
 });
 
 describe('확인할 일 줄', () => {
-  it('배송 보류는 서버 건수, 환불 실패(취소 마무리 실패 포함)는 불러온 행에서 센다', () => {
-    expect(
-      describeOrderAttention({ count: 2, more: false }, [
-        { cancellationStatus: 'REFUND_FAILED' },
-        { cancellationStatus: 'LOCAL_FAILED' },
-        { cancellationStatus: 'REFUNDING' },
-        {},
-      ]),
-    ).toEqual({ held: 2, heldMore: false, refundFailed: 2, total: 4 });
-  });
-
-  it('배송 보류 건수를 아직 모르면 그 부분을 빼고, 쓸 것이 없으면 null', () => {
-    expect(describeOrderAttention(undefined, [{ cancellationStatus: 'REFUND_FAILED' }])).toEqual({
-      held: null,
-      heldMore: false,
-      refundFailed: 1,
-      total: 1,
+  it('첫 화면·메뉴와 같은 수를 쓴다', () => {
+    const counts = {
+      orders: { count: 3, more: false },
+      stalled: { count: 1, more: false },
+      held: { count: 2, more: false },
+    };
+    expect(describeOrderAttention(counts)).toEqual({
+      total: '3건',
+      parts: ['멈춘 취소·환불 1건', '배송 보류 2건'],
+      hasHeld: true,
     });
-    expect(describeOrderAttention({ count: 0, more: false }, [{}])).toBeNull();
-    expect(describeOrderAttention(null, [])).toBeNull();
   });
 
-  it('서버가 더 있다고 알리면 표시용 "더 있음"을 넘긴다', () => {
-    expect(describeOrderAttention({ count: 100, more: true }, [])?.heldMore).toBe(true);
+  it('모르거나 0인 쪽은 빼고, 쓸 것이 없으면 null', () => {
+    expect(
+      describeOrderAttention({
+        orders: { count: 1, more: true },
+        stalled: { count: 1, more: false },
+        held: null,
+      }),
+    ).toEqual({ total: '1건+', parts: ['멈춘 취소·환불 1건'], hasHeld: false });
+    expect(describeOrderAttention({ orders: { count: 0, more: false } })).toBeNull();
+    expect(describeOrderAttention({})).toBeNull();
   });
 });
 

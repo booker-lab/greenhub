@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { describeSearchResult } from './_lib';
+import { describeSearchResult, ORDER_SEARCH_PATH } from './_lib';
 
 const client = readFileSync(new URL('./_client.tsx', import.meta.url), 'utf8');
 const shell = readFileSync(new URL('../_components/AdminShell.tsx', import.meta.url), 'utf8');
@@ -70,6 +70,7 @@ describe('주문 찾기 화면 배선', () => {
   });
 
   it('좁은 화면 위쪽 막대에서도 바로 간다', () => {
-    expect(shell).toMatch(/href="\/admin\/search"\s+aria-label="주문 찾기"/);
+    expect(shell).toMatch(/href=\{ORDER_SEARCH_PATH\}\s+aria-label="주문 찾기"/);
+    expect(ORDER_SEARCH_PATH).toBe('/admin/search');
   });
 });

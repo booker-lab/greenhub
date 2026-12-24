@@ -2,6 +2,7 @@
 // 2026-09-28 프론트 PR #314~#320 육안 확인에 쓴 데이터를 옮겼다. 화면을 추가할 때 경로를 여기에 더한다.
 import { hoursFromNow } from '../clock.mjs';
 import { photoUrls } from '../photos.mjs';
+import { adminWorkFixtures, adminWorkScreens } from './admin-work.mjs';
 
 const STORE_ID = 'store-visual-0001';
 
@@ -21,6 +22,8 @@ export const user = {
   role: 'admin',
   storeId: STORE_ID,
 };
+
+const adminWork = adminWorkFixtures({ storeId: STORE_ID });
 
 // ── 셀러 주문 ──
 function sellerOrder(id, orderNumber, extra) {
@@ -1221,6 +1224,7 @@ const benchmarkRoutes = [
 ];
 
 export const routes = [
+  ...adminWork.routes,
   ...benchmarkRoutes,
   [
     'GET',
@@ -2051,6 +2055,7 @@ export const screens = [
     path: '/settings/daily-caps',
   },
   { id: 'hubs', group: '판매자', title: '거점', path: '/hubs' },
+  ...adminWorkScreens,
   { id: 'admin-orders', group: '어드민', title: '주문', path: '/admin/orders' },
   { id: 'admin-settlements', group: '어드민', title: '정산', path: '/admin/settlements' },
   { id: 'admin-users', group: '어드민', title: '소비자', path: '/admin/users' },
@@ -2059,8 +2064,7 @@ export const screens = [
   { id: 'admin-drivers', group: '어드민', title: '기사', path: '/admin/drivers' },
   { id: 'admin-banner', group: '어드민', title: '배너', path: '/admin/banner' },
   // 2026-10-30 UI 교체 P0.5: 촬영 목록에 없던 화면을 채운다(ui-stack-migration-plan.md P0.5-1).
-  // /admin은 /admin/stores로 넘어가는 주소라, 기능 플래그가 꺼진 후기·입점 문의·고객 반응·가게 소개는
-  // 지금 404라 넣지 않는다(기능을 켠 모양은 benchmarkScreens).
+  // 기능 플래그가 꺼진 후기·입점 문의·고객 반응·가게 소개는 지금 404라 넣지 않는다(기능을 켠 모양은 benchmarkScreens).
   { id: 'admin-audit', group: '어드민', title: '감사 기록', path: '/admin/audit' },
   {
     id: 'admin-varieties',
@@ -3154,6 +3158,7 @@ const LONG_ROUND = {
 
 /** 화면별 상황(shots.mjs가 화면을 열 때 /__scenario로 고른다). 그 경로를 기본 경로 앞에 끼운다. */
 export const scenarioRoutes = {
+  ...adminWork.scenarioRoutes(user),
   'today-scheduled': stageRoutes(stageRound('SCHEDULED', [23, 109, 116, 133, 142], false), []),
   'today-open': stageRoutes(stageRound('OPEN', [-49, 13, 20, 37, 46], true), ALL_ACCEPTED),
   'today-auction': stageRoutes(stageRound('CLOSED', [-97, -11, 20, 37, 46], true), ALL_ACCEPTED),

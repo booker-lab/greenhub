@@ -5,7 +5,7 @@ import { useAdminOrders, useAdminStores } from '@/hooks/useAdmin';
 import { Button } from '../../../components/Button';
 import { PillTabs } from '../../../components/PillTabs';
 import { AdminAttentionLine, AdminPageHeader, ProblemCount } from '../_components/adminList';
-import { useAdminTodoCountsValue } from '../_components/adminTodoContext';
+import { useAdminWork } from '../_components/adminWorkContext';
 import { LoadMoreFooter } from '../_components/LoadMoreFooter';
 import { RefreshButton } from '../_components/RefreshButton';
 import { useAdminUrlFilters } from '../_components/useAdminUrlFilters';
@@ -42,15 +42,16 @@ export default function AdminOrdersClient() {
     storeId: storeFilter || undefined,
     status: statusFilter || undefined,
   });
+  const work = useAdminWork();
   const { processingIds, openRefund, openDeliveredRefund, dialogs } = useOrderRefunds({
     forceRefund,
     postDeliveryRefund,
+    onSettled: work.reload,
   });
 
   const storeOptions = buildStoreOptions(stores);
   const storeName = storeOptions.find((option) => option.value === storeFilter)?.label;
-  const todo = useAdminTodoCountsValue();
-  const attention = describeOrderAttention(todo.orders, !loading && error === null ? orders : []);
+  const attention = describeOrderAttention(work.counts);
   const loadedLabel = `불러온 ${orders.length}건${hasMore ? ' · 더 있음' : ''}`;
 
   return (
@@ -78,8 +79,7 @@ export default function AdminOrdersClient() {
       {attention && (
         <AdminAttentionLine
           action={
-            attention.held !== null &&
-            attention.held > 0 &&
+            attention.hasHeld &&
             statusFilter !== 'DELIVERY_HELD' && (
               <Button variant="plain" onClick={() => setStatusFilter('DELIVERY_HELD')}>
                 배송 보류만 보기
@@ -88,23 +88,9 @@ export default function AdminOrdersClient() {
           }
         >
           <p className="m-0 text-base font-bold text-(--color-danger)">
-            확인할 주문{' '}
-            <ProblemCount>
-              {attention.total}
-              {attention.heldMore ? '+' : ''}
-            </ProblemCount>
-            건
+            확인할 일 <ProblemCount>{attention.total}</ProblemCount>
           </p>
-          <p className="m-0">
-            {[
-              attention.held !== null &&
-                `배송 보류 ${attention.held}${attention.heldMore ? '+' : ''}`,
-              attention.refundFailed > 0 &&
-                `환불 실패 ${attention.refundFailed} (불러온 ${orders.length}건 기준)`,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </p>
+          <p className="m-0">{attention.parts.join(' · ')}</p>
         </AdminAttentionLine>
       )}
       <div className="mb-3">

@@ -1,5 +1,6 @@
 import { type OrderStatus, POST_DELIVERY_REFUNDABLE_STATUSES } from '@greenhub/shared';
 import type { ChipTone } from '../../../components/StatusChip';
+import { type AdminTodoCount, formatAdminTodoCount } from '../_components/navItems';
 import { readStoreParam } from '../_components/urlFilters';
 
 // 주문 상태 라벨/색 — orders 탭 표현 SSOT(테이블·카드·필터 공용).
@@ -175,21 +176,25 @@ export function cancellationState(
   return status ? (CANCELLATION_STATE[status] ?? null) : null;
 }
 
-// 확인할 일 줄(2026-11-01 조정 결정): 배송 보류는 사이드바와 같은 서버 건수(GET /admin/orders?status=DELIVERY_HELD),
-// 환불 실패(취소 마무리 실패 포함)는 상태 필터가 없어 불러온 행에서 센다. 배송 보류 건수를 아직 모르거나(조회 중·실패)
-// 둘 다 0이면 그 부분을 쓰지 않고, 쓸 것이 없으면 null(줄을 그리지 않음).
-export function describeOrderAttention(
-  heldCount: { count: number; more: boolean } | null | undefined,
-  orders: ReadonlyArray<{ cancellationStatus?: string | null }>,
-): { held: number | null; heldMore: boolean; refundFailed: number; total: number } | null {
-  let refundFailed = 0;
-  for (const order of orders) {
-    if (cancellationState(order.cancellationStatus)?.tone === 'problem') refundFailed += 1;
-  }
-  const held = heldCount ? heldCount.count : null;
-  const total = (held ?? 0) + refundFailed;
-  if (total === 0) return null;
-  return { held, heldMore: heldCount?.more === true, refundFailed, total };
+// 확인할 일 줄: 첫 화면·메뉴와 같은 조회(처리할 일)의 배송 보류·멈춘 취소·환불 건수를 쓴다. 불러온 행으로 세지 않으므로
+// 거르기나 "더 보기"에 따라 달라지지 않는다. 모르거나 0인 쪽은 쓰지 않고, 쓸 것이 없으면 null(줄을 그리지 않음)이다.
+export function describeOrderAttention(counts: {
+  orders?: AdminTodoCount | null;
+  held?: AdminTodoCount | null;
+  stalled?: AdminTodoCount | null;
+}): { total: string; parts: string[]; hasHeld: boolean } | null {
+  const total = formatAdminTodoCount(counts.orders);
+  if (total === null) return null;
+  const stalled = formatAdminTodoCount(counts.stalled);
+  const held = formatAdminTodoCount(counts.held);
+  return {
+    total,
+    parts: [
+      ...(stalled ? [`멈춘 취소·환불 ${stalled}`] : []),
+      ...(held ? [`배송 보류 ${held}`] : []),
+    ],
+    hasHeld: held !== null,
+  };
 }
 
 // 행 동작(design-direction.md §5 어드민 "행 동작"·"적용 때 정한 것"):

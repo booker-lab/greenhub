@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import type { ReactNode } from 'react';
 import { useStoreSalesMode } from '@/hooks/useStoreSalesMode';
+import { ADMIN_HOME_PATH } from '@/lib/admin-landing';
 import { isFeatureOn } from '@/lib/features';
 import { logout } from '@/lib/logout';
 import { benchmarkSettingsLinks, operationSettingsFor } from '../settings-links';
@@ -72,7 +73,7 @@ export function SettingsSections() {
       {isDualRole && (
         <SettingsLinkSection
           label="관리자"
-          links={[{ href: '/admin/stores', label: '관리자 콘솔로 이동' }]}
+          links={[{ href: ADMIN_HOME_PATH, label: '관리자 콘솔로 이동' }]}
         />
       )}
 

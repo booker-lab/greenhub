@@ -2,7 +2,7 @@
 
 import { Input } from '@greenhub/ui/components/input';
 import { useSession } from 'next-auth/react';
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { type AdminOrder, useAdminOrderSearch } from '@/hooks/useAdmin';
 import {
   ADMIN_ORDER_SEARCH_QUERY_MAX_LENGTH,
@@ -10,6 +10,7 @@ import {
 } from '@/hooks/useAdmin.orderSearch.read';
 import { LoadingButton } from '../../../components/Button';
 import { AdminListError, AdminListNotice, AdminPageHeader } from '../_components/adminList';
+import { useAdminWork } from '../_components/adminWorkContext';
 import { OrdersTable } from '../orders/_components/OrdersTable';
 import { useOrderRefunds } from '../orders/_components/useOrderRefunds';
 import { describeSearchResult } from './_lib';
@@ -19,16 +20,27 @@ import { describeSearchResult } from './_lib';
 export default function AdminOrderSearchClient() {
   const { data: session } = useSession();
   const ownStoreId = session?.user.storeId ?? null;
-  const { result, loading, error, search, reload, forceRefund, postDeliveryRefund } =
+  const work = useAdminWork();
+  const { ready, result, loading, error, search, reload, forceRefund, postDeliveryRefund } =
     useAdminOrderSearch();
-  const [input, setInput] = useState('');
+  const [input, setInput] = useState(work.orderSearch ?? '');
   const [tooShort, setTooShort] = useState(false);
   const inputId = useId();
   const hintId = useId();
   const { processingIds, openRefund, openDeliveredRefund, dialogs } = useOrderRefunds({
     forceRefund,
     postDeliveryRefund,
+    onSettled: work.reload,
   });
+
+  // 처리할 일에서 주문번호를 넘겨받아 열리면 바로 찾는다.
+  const handedOver = useRef(work.orderSearch);
+  useEffect(() => {
+    if (!ready || !handedOver.current) return;
+    const orderNumber = handedOver.current;
+    handedOver.current = null;
+    void search(orderNumber);
+  }, [ready, search]);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();

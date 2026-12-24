@@ -19,7 +19,14 @@ type RefundCommands = Pick<ReturnType<typeof useAdminOrders>, 'forceRefund' | 'p
  * 주문 환불 한 벌(확인창 → 처리 중 잠금 → 결과 알림). 주문 목록과 주문 찾기가 같은 규칙을 쓴다.
  * `dialogs`는 화면 끝에 한 번 그린다.
  */
-export function useOrderRefunds({ forceRefund, postDeliveryRefund }: RefundCommands) {
+export function useOrderRefunds({
+  forceRefund,
+  postDeliveryRefund,
+  onSettled,
+}: RefundCommands & {
+  /** 요청이 끝난 뒤(성공·실패 모두) 처리할 일을 다시 읽어 건수를 맞춘다. */
+  onSettled: () => unknown;
+}) {
   const [refundTarget, setRefundTarget] = useState<AdminOrder | null>(null);
   const [refundReason, setRefundReason] = useState('');
   const [deliveredTarget, setDeliveredTarget] = useState<AdminOrder | null>(null);
@@ -87,6 +94,7 @@ export function useOrderRefunds({ forceRefund, postDeliveryRefund }: RefundComma
     } finally {
       inFlightRef.current.delete(target.id);
       setProcessingIds(new Set(inFlightRef.current));
+      void onSettled();
     }
   };
 

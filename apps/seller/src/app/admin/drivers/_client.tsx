@@ -12,7 +12,7 @@ import {
 import { PillTabs } from '../../../components/PillTabs';
 import { AdminConfirmDialog } from '../_components/AdminConfirmDialog';
 import { AdminPageHeader } from '../_components/adminList';
-import { useAdminTodoCountsValue } from '../_components/adminTodoContext';
+import { useAdminWork } from '../_components/adminWorkContext';
 import { LoadMoreFooter } from '../_components/LoadMoreFooter';
 import { RefreshButton } from '../_components/RefreshButton';
 import { useAdminUrlFilters } from '../_components/useAdminUrlFilters';
@@ -54,7 +54,7 @@ export default function DriversClient() {
 
   const drivers = useMemo(() => filterByTab(allDrivers, tab), [allDrivers, tab]);
   const pendingDrivers = useMemo(() => filterByTab(allDrivers, 'pending'), [allDrivers]);
-  const todo = useAdminTodoCountsValue();
+  const { counts: todo } = useAdminWork();
 
   const runPending = async () => {
     if (!pending) return;

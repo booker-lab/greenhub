@@ -16,8 +16,8 @@ describe('순수 관리자 판정과 로그인 뒤 경로', () => {
     expect(isPureAdmin(null)).toBe(false);
   });
 
-  it('순수 관리자는 관리자 콘솔로, 겸직·판매자는 주문 화면으로', () => {
-    expect(postLoginPath({ role: 'admin' })).toBe('/admin/stores');
+  it('순수 관리자는 어드민 첫 화면(처리할 일)으로, 겸직·판매자는 판매자 홈으로', () => {
+    expect(postLoginPath({ role: 'admin' })).toBe('/admin');
     expect(postLoginPath({ role: 'admin', storeId: 'store-1' })).toBe('/orders');
     expect(postLoginPath({ role: 'seller', storeId: 'store-1' })).toBe('/orders');
     expect(postLoginPath(undefined)).toBe('/orders');
@@ -46,7 +46,7 @@ describe('순수 관리자 판정과 로그인 뒤 경로', () => {
     expect(postLoginPath(pureAdmin, '/admin/partner-inquiries?page=2')).toBe(
       '/admin/partner-inquiries?page=2',
     );
-    expect(postLoginPath(pureAdmin, '/orders/abc')).toBe('/admin/stores');
+    expect(postLoginPath(pureAdmin, '/orders/abc')).toBe('/admin');
 
     // 겸직 계정은 판매자·관리자 경로 모두 그대로 쓴다.
     expect(postLoginPath(dual, '/orders/abc')).toBe('/orders/abc');
@@ -55,7 +55,7 @@ describe('순수 관리자 판정과 로그인 뒤 경로', () => {
     // 검증을 통과하지 못한 값은 버리고 기본 경로로 간다.
     for (const bad of ['//evil.example', 'https://evil.example', '/login', '/api/auth/signout']) {
       expect(postLoginPath(seller, bad)).toBe('/orders');
-      expect(postLoginPath(pureAdmin, bad)).toBe('/admin/stores');
+      expect(postLoginPath(pureAdmin, bad)).toBe('/admin');
     }
     expect(postLoginPath(seller, null)).toBe('/orders');
   });
