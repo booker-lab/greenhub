@@ -147,6 +147,12 @@ FSM 표만 근거로 Firestore 주문 상태를 직접 수정하지 않는다.
 
 `CreateOrderDto`는 legacy와 회차 주문을 함께 수용한다. DTO 통과만으로 주문 가능하지 않으며 상품·회차·배송지역·한도·가격·소유권·판매모드·멱등성을 service에서 검증한다.
 
+손님이 온 곳(`acquisition.source`, 2026-12-25 사용자 결정 Q115):
+
+- 값은 `carrot`·`instagram`·`kakao`·`direct`·`unknown`이고 `@greenhub/shared` `ORDER_ACQUISITION_SOURCES`가 정한다. 그 밖의 값은 400이다. `acquisition`은 선택 칸이라 없어도 주문을 받고, 이미 저장된 `carrot` 기록과 값이 없는 예전 주문은 그대로 읽는다.
+- 판매자 공유 링크의 `utm_source`는 이 값을 그대로 쓴다. 소비자 앱(`apps/consumer/src/lib/acquisition.ts`)은 흔한 다른 표기(`daangn`·`당근`, `ig`, `kakaotalk`)도 같은 곳으로 읽어 탭 저장소에 두고, 다른 곳의 링크로 다시 들어오면 마지막 값으로 바꾼다.
+- 배포 순서: 값을 더하면 API가 소비자 앱보다 먼저 나간다. 예전 API는 새 값의 주문을 400으로 거절한다. 되돌릴 때는 소비자 앱을 먼저 되돌린다.
+
 회차 주문 결제 시도 ID(`clientOrderRequestId`) 재요청(2026-12-05, C-02):
 
 - 주문 문서 ID는 가게·고객·결제 시도 ID로 정해진다. 같은 ID 재요청은 주문 내용 해시가 다르면 409로 거절한다(기존 계약).
@@ -241,6 +247,9 @@ PATCH /stores/:storeId/orders/:orderId/hub-confirm
 - seller frontend의 주문 raw Firestore `onSnapshot` 경로는 현재 사용하지 않는다. `userId`,
   `driverId`, reservation·payment 내부 필드, marketing metadata 등은 seller projection에 넣지
   않는다.
+- 손님이 온 곳은 seller 상세에만 `acquisitionSource` 값 하나로 싣는다(2026-12-25). 유입 기록(`acquisition`)의
+  캠페인·도착 주소·시각은 싣지 않고, 기록이 없거나 정해지지 않은 값이면 칸을 만들지 않는다. 목록과 손님·기사
+  응답은 바뀌지 않는다.
 - driver는 기존 CLOSED `SEC-02` API 경계와 배송 업무 projection을 사용한다. 이 문서는 driver
   authorization을 재설계하지 않는다.
 - Firestore Rules는 #402부터 `orders` 원문 직접 읽기·쓰기를 판매자·관리자·기사를 포함한 모든
@@ -565,6 +574,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-25 | §5 `acquisition.source`에 `instagram`·`kakao` 추가(API 먼저 배포), §7 판매자 상세에 온 곳 값 하나 `acquisitionSource` 추가 — 사용자 결정 Q115 |
 | 2026-12-24 | §5 회차 주문 생성에 선택 칸 `acknowledgedOrders`(주문 ID와 확인한 때의 결제 상태)와 409 `SAME_ITEM_ORDER_EXISTS` 추가 — 시도 ID가 바뀐 재주문, 확인한 뒤 결제된 주문, 예전 시도를 이어 쓰는 재요청에서 같은 상품을 두 번 결제하는 일을 막음(칸이 없는 옛 앱에는 미적용, 서버 먼저 배포) |
 | 2026-12-24 | 회차 주문 결제 시도 재요청과 이어서 결제에서 이미 결제한 주문을 409 `CHECKOUT_ATTEMPT_PAID`(`orderId` 포함)로 구분 — 앱이 자동으로 새 주문을 만들어 두 번 결제되는 일을 막음 |
 | 2026-12-24 | §5 배송 요청사항 90일 정리 추가(끝난 주문의 `requestNote`만, 취소·환불 진행 중과 분쟁·보존 보류 제외 — 사용자 결정 Q71) |
