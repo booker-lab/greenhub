@@ -22,6 +22,9 @@ function compact(value: string): string {
   return value.replace(/\s+/g, '').toLowerCase();
 }
 
+/** 검색 중인지. 빈칸만 있으면 검색이 아니다. */
+export const isOrderSearch = (query: string): boolean => compact(query) !== '';
+
 /**
  * 통합 검색 한 칸 — 손님 이름·주문번호는 목록 데이터로 바로 비교하고,
  * 전화는 서버가 찾아 준 주문 id(phoneMatchIds)에 들어 있는지로 판단한다.
@@ -45,6 +48,6 @@ export function filterOrdersBySearch<T extends Pick<Order, 'id' | 'buyerName' | 
   query: string,
   phoneMatchIds?: ReadonlySet<string> | null,
 ): T[] {
-  if (!compact(query)) return orders;
+  if (!isOrderSearch(query)) return orders;
   return orders.filter((order) => matchesOrderSearch(order, query, phoneMatchIds));
 }

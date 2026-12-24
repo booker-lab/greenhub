@@ -6,8 +6,10 @@ import {
   getDateRange,
   getOrderDate,
   groupOrdersByDate,
+  LIST_TABS,
   type OrderGroup,
   type OrderListScope,
+  type OrderListTab,
   STATUS_GROUP_MAP,
   scopeIncludesGroup,
 } from './_constants';
@@ -16,7 +18,7 @@ import {
   type OrderPriorityCounts,
   shouldShowActionRequiredOrder,
 } from './order-priority';
-import { filterOrdersBySearch } from './order-search';
+import { filterOrdersBySearch, isOrderSearch } from './order-search';
 
 /** IN_DELIVERY 탭 하위 필터 — page의 subFilter state와 동일한 vocabulary */
 export type InDeliverySubFilter = 'ALL' | 'DELIVERING' | 'HUB_ARRIVED';
@@ -233,6 +235,21 @@ export function splitProblemOrders(groups: readonly DateGroup[]): {
   };
 }
 
+export interface TabGroup {
+  tab: OrderListTab;
+  label: string;
+  orders: Order[];
+}
+
+/** 검색 결과를 어느 탭의 주문인지로 묶는다. 탭 순서를 따르고, 묶음 안에서는 받은 순서 그대로다. */
+export function groupOrdersByTab(orders: readonly Order[]): TabGroup[] {
+  return LIST_TABS.map(({ key, label, groups }) => ({
+    tab: key,
+    label,
+    orders: orders.filter((order) => groups.includes(STATUS_GROUP_MAP[order.status])),
+  })).filter((group) => group.orders.length > 0);
+}
+
 /** page의 파생 계산 전체를 같은 순서로 조합한다 */
 export function deriveOrdersFetchInput(
   orders: Order[],
@@ -249,7 +266,7 @@ export function deriveOrdersFetchInput(
 /**
  * PHASE_2 — 이미 scope된 동일 참조에서 counts와 filtered를 함께 파생한다.
  * 뱃지와 목록이 서로 다른 scope 배열에서 계산되는 구조적 불일치가 불가능하다.
- * 검색은 탭 뱃지와 목록에 함께 적용해 다른 탭의 검색 결과 수를 보여 준다.
+ * 검색 중에는 탭·상태·날짜 조건을 쓰지 않고 모든 탭에서 찾는다(목록은 groupOrdersByTab으로 묶는다).
  * 업무 우선순위 집계는 검색과 무관한 판매 유형 전체 기준이다(우선순위 진입 시 검색을 비운다).
  */
 export function buildOrdersScopedViewModel(input: OrdersScopedViewInput): OrdersScopedView {
@@ -269,13 +286,16 @@ export function buildOrdersScopedViewModel(input: OrdersScopedViewInput): Orders
   const searchedOrders = search
     ? filterOrdersBySearch(saleTypeOrders, search.query, search.phoneMatchIds)
     : saleTypeOrders;
-  const filteredOrders = filterOrdersForView(searchedOrders, {
-    activeTab,
-    subFilter,
-    heldOnly,
-    dateRange,
-    groupConfigMap,
-  });
+  const filteredOrders =
+    search && isOrderSearch(search.query)
+      ? searchedOrders
+      : filterOrdersForView(searchedOrders, {
+          activeTab,
+          subFilter,
+          heldOnly,
+          dateRange,
+          groupConfigMap,
+        });
   return {
     priorityCounts: getOrderPriorityCounts(saleTypeOrders),
     scopedGroupCounts: countOrdersByGroup(searchedOrders),

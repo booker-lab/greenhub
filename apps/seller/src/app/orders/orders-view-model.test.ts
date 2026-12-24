@@ -16,6 +16,7 @@ import {
   filterOrdersByRound,
   filterOrdersForView,
   groupFilteredOrdersByDate,
+  groupOrdersByTab,
   isCustomRangeInvalid,
   mergeActiveAndArchivedOrders,
   resolveOrdersDateRange,
@@ -606,7 +607,51 @@ describe('통합 검색', () => {
     expect(vm.priorityCounts).toEqual(unsearched.priorityCounts);
     expect(vm.scopedGroupCounts.ACTION_REQUIRED).toBe(1);
     expect(vm.scopedGroupCounts.DONE).toBe(1);
-    expect(vm.filteredOrders.map((o) => o.buyerName)).toEqual(['김손님']);
+    // 지금 탭에 없는 주문도 함께 찾는다.
+    expect(vm.filteredOrders).toHaveLength(2);
+  });
+
+  it('검색하면 탭·상태·날짜 조건과 무관하게 모든 탭에서 찾고, 어느 탭의 주문인지 묶는다', () => {
+    const orders = [
+      makeOrder({ id: 'done', status: 'DELIVERED', buyerName: '김하나' }),
+      makeOrder({ id: 'held', status: 'DELIVERY_HELD', buyerName: '김둘' }),
+      makeOrder({
+        id: 'moving',
+        status: 'DELIVERING',
+        buyerName: '김셋',
+        requestedDeliveryDate: isoDaysFromToday(30),
+      }),
+      makeOrder({ id: 'other', status: 'DELIVERED', buyerName: '박넷' }),
+      makeOrder({ id: 'cancelled', status: 'CANCELLED', buyerName: '김다섯' }),
+    ];
+    const vm = buildOrdersViewModel({
+      ...base,
+      activeTab: 'IN_DELIVERY',
+      subFilter: 'HUB_ARRIVED',
+      datePreset: 'today',
+      orders,
+      search: { query: '김' },
+    });
+    expect(
+      groupOrdersByTab(vm.filteredOrders).map(({ tab, label, orders: found }) => [
+        tab,
+        label,
+        found.map((order) => order.id),
+      ]),
+    ).toEqual([
+      ['TODO', '할 일', ['held']],
+      ['IN_DELIVERY', '배송 중', ['moving']],
+      ['ENDED', '끝난 주문', ['done', 'cancelled']],
+    ]);
+    // 빈 검색어는 검색이 아니다. 지금 탭과 조건을 그대로 따른다.
+    const idle = buildOrdersViewModel({
+      ...base,
+      activeTab: 'IN_DELIVERY',
+      datePreset: DEFAULT_DATE_PRESET,
+      orders,
+      search: { query: '  ' },
+    });
+    expect(idle.filteredOrders.map((order) => order.id)).toEqual(['moving']);
   });
 
   it('전화 검색 결과 id에 든 주문만 남긴다', () => {
