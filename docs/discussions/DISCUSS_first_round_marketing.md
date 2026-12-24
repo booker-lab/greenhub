@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: decided
 created: 2026-12-25
 scope: 첫 판매 회차 마케팅 수단과 시작 순서
 ---
