@@ -6,6 +6,7 @@ import { createSourceLoader } from '../../test-support/load-source.mjs';
 
 const loadSource = createSourceLoader();
 const cartModule = { exports: loadSource('@/hooks/useCart') };
+const sameItemModule = loadSource('@/lib/same-item-order');
 
 // 회차 마감 판정은 실제 checkout-round-closed 모듈(일정 판정은 round-schedule-label)로 만든다.
 const libCompilerOptions = { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 };
@@ -78,6 +79,7 @@ const requireForTest = (specifier) => {
   if (specifier === '@/hooks/useCart') return cartModule.exports;
   if (specifier === '@/lib/checkout-attempt') return loadSource(specifier);
   if (specifier === '@/lib/checkout-start') return {};
+  if (specifier === '@/lib/same-item-order') return sameItemModule;
   if (specifier === '@/hooks/usePayment') return { usePayment: () => ({}) };
   if (specifier === '@/hooks/useScreenGone') return { useScreenGone: () => ({ current: false }) };
   if (specifier === '@/hooks/useSaleRounds') return { useSaleRounds: () => ({}) };
@@ -845,17 +847,19 @@ test('이미 결제한 상품 안내는 주문 내역 보기와 하나 더 결�
   const props = {
     itemNames: [],
     canPay: true,
+    blockersId: undefined,
     onOrders: () => picks.push('orders'),
     onBuyAgain: () => picks.push('again'),
   };
   const all = renderNotice('AlreadyPaidNotice', props);
   assert.ok(all.elements.some((element) => element.props?.role === 'alert'));
-  assert.ok(
-    all.elements.some(
-      (element) => element.text === '이미 결제를 마친 주문이에요. 주문 내역에서 확인해 주세요.',
-    ),
-  );
-  assert.ok(!all.elements.some((element) => element.text.includes('결제한 상품')));
+  for (const text of [
+    '이미 결제한 상품이에요.',
+    '주문 내역에서 확인할 수 있어요. 하나 더 사려면 ‘하나 더 결제하기’를 눌러 주세요.',
+  ]) {
+    assert.ok(all.elements.some((element) => element.text === text));
+  }
+  assert.ok(!all.elements.some((element) => element.text.includes('결제한 상품:')));
   assert.deepEqual(
     all.buttons.map((button) => button.text),
     ['주문 내역 보기', '하나 더 결제하기'],
@@ -863,17 +867,16 @@ test('이미 결제한 상품 안내는 주문 내역 보기와 하나 더 결�
   for (const button of all.buttons) button.props.onClick();
   assert.deepEqual(picks, ['orders', 'again']);
 
-  // 배송지 등 결제 조건이 빠지면 하나 더 결제하기는 누를 수 없다.
+  // 결제 버튼과 같은 조건이 빠지면 누를 수 없고, 빠진 조건 목록을 가리킨다.
   const partial = renderNotice('AlreadyPaidNotice', {
     ...props,
     canPay: false,
+    blockersId: 'blockers',
     itemNames: ['난초'],
   });
   assert.equal(partial.buttons[1].props.disabled, true);
+  assert.equal(partial.buttons[1].props['aria-describedby'], 'blockers');
   assert.ok(partial.elements.some((element) => element.text === '결제한 상품: 난초'));
-
-  // 안내가 보이는 동안 원래 결제 버튼은 꺼서, 고르기 전에는 결제가 이어지지 않는다.
-  assert.match(source, /canPay=\{readyToPay && !alreadyPaidItemIds\}/);
 });
 
 test('회차 checkout은 마감 거절 응답·지나간 마감 시각에 결제 버튼을 끄고 마감 안내를 보인다(C-13)', () => {
@@ -936,7 +939,7 @@ test('회차 checkout은 결제 예약 한도 거절이면 오류 안내 아래�
   // 오류 문구가 보일 때(마감 안내로 가려지지 않았을 때)만, 한도 거절일 때만 버튼을 둔다.
   assert.match(
     roundCheckoutSource,
-    /errorAction=\{[\s\S]*?formError && formError === error && checkoutHoldLimited \? \([\s\S]*?onClick=\{\(\) => router\.push\(CHECKOUT_HOLD_LIMIT_ORDERS_PATH\)\}[\s\S]*?\{CHECKOUT_HOLD_LIMIT_ORDERS_LABEL\}[\s\S]*?\) : undefined\s*\}/,
+    /errorAction=\{[\s\S]*?formError && formError === error && \(checkoutHoldLimited \|\| previousPaymentUnchecked\) \? \([\s\S]*?onClick=\{\(\) => router\.push\(CHECKOUT_HOLD_LIMIT_ORDERS_PATH\)\}[\s\S]*?\{CHECKOUT_HOLD_LIMIT_ORDERS_LABEL\}[\s\S]*?\) : undefined\s*\}/,
   );
   // 단일 상품 결제(예약 한도 없음)에는 버튼을 두지 않는다.
   assert.equal(source.match(/errorAction=/g)?.length, 1);

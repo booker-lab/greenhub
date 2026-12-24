@@ -308,14 +308,15 @@ test('이어서 결제는 취소·실패·결과를 모르는 응답이면 장�
   }
 });
 
-test('이어서 결제는 이미 결제한 주문이라고 거절되면 결제창 대신 알리고 그 주문의 것을 정리한다', async () => {
+test('이어서 결제는 이미 결제한 주문이라고 거절되면 결제창 대신 알리고, 정리는 새로 읽은 주문에 맡긴다', async () => {
   const resume = resumePayment(
     async () => jsonResponse({ code: 'CHECKOUT_ATTEMPT_PAID', orderId: 'o1' }, 409),
     { current: false },
   );
   await resume.pay();
   assert.equal(resume.paymentCalls.length, 0);
-  assert.deepEqual(resume.cleaned, [resumePurchase]);
+  assert.deepEqual(resume.cleaned, []);
+  assert.match(orderDetailSource, /useEffect\(\(\) => \{\s*settleConfirmedOrder\(order\);/);
   assert.equal(resume.messages.at(-1), CHECKOUT_ALREADY_PAID_MESSAGE);
 });
 

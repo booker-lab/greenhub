@@ -559,7 +559,6 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       attemptId: null,
       lines: purchaseLinesOfOrder(order),
     };
-    let pending: ReturnType<typeof createPendingOrderPayment> = null;
     const browser = readBrowserPaymentContext();
     try {
       // 결제창을 열기 직전에 API가 주문자·결제 대기·예약 유효를 다시 확인한다.
@@ -578,7 +577,6 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         const onHold = isPaymentOnHoldRejection(response.status, body);
         if (onHold) setResumeHeld(true);
         const alreadyPaid = readCheckoutAttemptPaidRejection(response.status, body) !== null;
-        if (alreadyPaid) settlePaidPurchase(purchase);
         setResumeMessage(
           onHold
             ? PAYMENT_ON_HOLD_NOTICE
@@ -588,7 +586,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               ? RESUME_PAYMENT_ENDED_MESSAGE
               : RESUME_PAYMENT_NOT_STARTED_MESSAGE,
         );
-        // 끝난 주문이면 최신 상태(자동 취소 등)를 다시 읽어 안내를 바꾼다.
+        // 끝난 주문이면 최신 상태(자동 취소 등)를 다시 읽어 안내를 바꾼다. 이미 결제한 주문이면 새로 읽은 주문이 결제를
+        // 확인했을 때만 위의 effect가 정리한다(취소·환불 중이면 그대로 둔다).
         if (response.status === 409) void refetch().catch(() => undefined);
         return;
       }
@@ -616,13 +615,13 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       const redirectUrl = browser
         ? buildPaymentRedirectUrl(browser.origin, ORDER_PAYMENT_REDIRECT_PATH)
         : null;
-      pending = createPendingOrderPayment({
+      const pending = createPendingOrderPayment({
         paymentId: payment.paymentId,
         lines: purchase.lines,
         retryPath: browser?.currentPath ?? null,
         now: Date.now(),
       });
-      savePendingOrderPayment(browser?.storage ?? null, pending);
+      const recorded = savePendingOrderPayment(browser?.storage ?? null, pending);
       const result = await PortOne.requestPayment({
         storeId: configuration.portoneStoreId,
         paymentId: payment.paymentId,
@@ -633,15 +632,15 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         ...buildPortonePayMethodRequest(configuration.paymentMethod, { name: session.user.name }),
         ...(redirectUrl ? { redirectUrl } : {}),
       });
-      // 결과를 받았으면 기록을 지운다. 응답이 없거나 결제창이 오류로 끝나면, 주문이 결제된 것을 확인했을 때 정리하도록 남긴다.
-      if (result) clearOwnPendingOrderPayment(browser?.storage ?? null, pending);
+      // 응답이 없거나 결제창이 오류로 끝나면, 주문이 결제된 것을 확인했을 때 정리하도록 기록을 남긴다.
       if (isPaymentWindowFailure(result)) {
+        clearOwnPendingOrderPayment(browser?.storage ?? null, pending);
         // PG 원문 코드·메시지는 쓰지 않고 고객 문구로 바꾼다. 주문은 결제 대기로 남아 다시 이어서 결제할 수 있다.
         setResumeMessage(paymentFailureMessage(result));
         return;
       }
       // 결제창이 성공이라고 한 때만 이 회차 상품을 장바구니에서 뺀다. 응답이 없으면 결과 화면이 주문을 다시 확인한다.
-      if (isPaymentWindowSuccess(result)) settlePaidPurchase(purchase);
+      if (isPaymentWindowSuccess(result)) settlePaidPurchase(purchase, recorded);
       // 결제창이 열린 사이 다른 화면으로 떠났으면 그 화면에서 갑자기 옮기지 않는다.
       if (!screenGone.current) {
         router.replace(`/order/success?orderId=${encodeURIComponent(detail.id)}`);

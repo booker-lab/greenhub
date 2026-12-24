@@ -11,16 +11,15 @@ const {
   buildPaymentRedirectUrl,
   clearOwnPendingOrderPayment,
   createPendingOrderPayment,
-  isOwnPendingOrderPayment,
   parsePaymentRedirectResult,
-  readPendingOrderPayment,
+  readPendingOrderPayments,
   redeliveryPaymentRedirectPath,
   resolveOrderPaymentReturn,
   resolveRedeliveryPaymentReturn,
   savePendingOrderPayment,
   shouldRecheckRedeliveryPayment,
-  clearPendingOrderPaymentOf,
-  peekPendingOrderPayment,
+  findPendingOrderPayment,
+  takePendingOrderPayment,
   REDELIVERY_PAYMENT_CHECK_AFTER_MS,
   shouldCheckRedeliveryPayment,
   redeliveryPaymentCheckPath,
@@ -141,7 +140,7 @@ test('결제 전 기록은 이 결제가 산 줄과 결제 시도 ID를 담고, 
     retryPath: '/checkout?from=cart',
     createdAt: NOW,
   });
-  assert.deepEqual(readPendingOrderPayment(JSON.stringify(pending), NOW + 1000), pending);
+  assert.deepEqual(readPendingOrderPayments(JSON.stringify([pending]), NOW + 1000), [pending]);
 
   // 주문 상세에서 이어서 결제한 경우 그 주문 상세로 돌아간다(빠진 기능 2순위).
   assert.equal(
@@ -181,35 +180,30 @@ test('결제 전 기록은 이 결제가 산 줄과 결제 시도 ID를 담고, 
   );
 });
 
-test('오래됐거나 손상된 결제 전 기록은 쓰지 않는다', () => {
+test('오래됐거나 손상된 결제 전 기록은 쓰지 않고, 나머지 기록은 그대로 읽는다', () => {
   const pending = createPendingOrderPayment({
     paymentId: 'order-1',
     retryPath: '/checkout?from=cart',
     now: NOW,
   });
-  assert.equal(readPendingOrderPayment(JSON.stringify(pending), NOW + 3 * 60 * 60 * 1000), null);
-  assert.equal(readPendingOrderPayment(JSON.stringify(pending), NOW - 1), null);
-  assert.equal(readPendingOrderPayment('{깨짐', NOW), null);
-  assert.equal(readPendingOrderPayment(JSON.stringify({ ...pending, version: 2 }), NOW), null);
-  assert.equal(
-    readPendingOrderPayment(
-      JSON.stringify({ ...pending, lines: [{ ...LINE_1, roundItemId: 'a/b' }] }),
-      NOW,
-    ),
+  const read = (value, now = NOW) => readPendingOrderPayments(JSON.stringify(value), now);
+  assert.deepEqual(read([pending], NOW + 3 * 60 * 60 * 1000), []);
+  assert.deepEqual(read([pending], NOW - 1), []);
+  for (const raw of [null, '', '{깨짐', 'null', '3']) {
+    assert.deepEqual(readPendingOrderPayments(raw, NOW), []);
+  }
+  const good = { ...pending, paymentId: 'order-2' };
+  for (const broken of [
     null,
-  );
-  assert.equal(
-    readPendingOrderPayment(JSON.stringify({ ...pending, lines: [{ roundItemId: 'a' }] }), NOW),
-    null,
-  );
-  // 이전 버전이 남긴 기록에는 산 줄이 없다. 서버 주문에서 읽도록 null로 둔다.
+    { ...pending, version: 2 },
+    { ...pending, lines: [{ ...LINE_1, roundItemId: 'a/b' }] },
+    { ...pending, lines: [{ roundItemId: 'a' }] },
+  ]) {
+    assert.deepEqual(read([broken, good]), [good]);
+  }
+  // 이전 버전은 배열이 아니라 기록 하나를, 산 줄 없이 남겼다. 서버 주문에서 읽도록 null로 둔다.
   const { lines: _lines, attemptId: _attemptId, ...legacy } = pending;
-  assert.deepEqual(readPendingOrderPayment(JSON.stringify(legacy), NOW), {
-    ...pending,
-    lines: null,
-    attemptId: null,
-  });
-  assert.equal(readPendingOrderPayment(null, NOW), null);
+  assert.deepEqual(read(legacy), [{ ...pending, lines: null, attemptId: null }]);
 });
 
 test('복귀 실패·취소는 안내와 체크아웃 복귀만 하고 장바구니는 건드리지 않는다', () => {
@@ -271,103 +265,87 @@ test('복귀 성공 쿼리는 서버 조회 대상 주문 ID만 넘기고, 장�
   );
 });
 
-test('결제 전 기록은 sessionStorage에 저장하고 읽어도 남기고, 그 주문의 것일 때만 지운다', () => {
-  const storage = memoryStorage();
-  const pending = createPendingOrderPayment({
-    paymentId: 'order-1',
+const blockedStorage = {
+  getItem() {
+    throw new Error('blocked');
+  },
+  setItem() {
+    throw new Error('blocked');
+  },
+  removeItem() {
+    throw new Error('blocked');
+  },
+};
+/** 방금(실제 시각) 저장한 기록. 지우는 함수는 지금 시각으로 유효한 기록만 본다. */
+const recentPending = (paymentId, ageMs = 1_000) =>
+  createPendingOrderPayment({
+    paymentId,
     lines: [LINE_1],
     retryPath: '/checkout?from=cart',
-    now: NOW,
+    now: Date.now() - ageMs,
   });
-  savePendingOrderPayment(storage, pending);
-  assert.ok(storage.values.has(PENDING_ORDER_PAYMENT_STORAGE_KEY));
-  assert.deepEqual(peekPendingOrderPayment(storage, NOW + 10), pending);
-  assert.deepEqual(peekPendingOrderPayment(storage, NOW + 10), pending);
 
-  const current = { ...pending, createdAt: Date.now() - 1 };
-  savePendingOrderPayment(storage, current);
-  clearPendingOrderPaymentOf(storage, 'order-2');
-  assert.ok(storage.values.has(PENDING_ORDER_PAYMENT_STORAGE_KEY));
-  clearPendingOrderPaymentOf(storage, 'order-1');
+test('결제 전 기록은 주문마다 따로 두고, 그 주문의 것만 지우면서 한 번 돌려준다', () => {
+  const storage = memoryStorage();
+  const [first, second] = [recentPending('order-1', 2_000), recentPending('order-2')];
+  assert.equal(savePendingOrderPayment(storage, first), true);
+  assert.equal(savePendingOrderPayment(storage, second), true);
+  assert.deepEqual(findPendingOrderPayment(storage, 'order-1', Date.now()), first);
+  assert.deepEqual(findPendingOrderPayment(storage, 'order-2', Date.now()), second);
+  // 결제 ID를 모르면 마지막 기록을 읽기만 한다.
+  assert.deepEqual(findPendingOrderPayment(storage, null, Date.now()), second);
+
+  assert.equal(takePendingOrderPayment(storage, 'order-3'), null);
+  assert.deepEqual(takePendingOrderPayment(storage, 'order-1'), first);
+  assert.equal(takePendingOrderPayment(storage, 'order-1'), null);
+  assert.deepEqual(findPendingOrderPayment(storage, 'order-2', Date.now()), second);
+  assert.deepEqual(takePendingOrderPayment(storage, 'order-2'), second);
   assert.equal(storage.values.has(PENDING_ORDER_PAYMENT_STORAGE_KEY), false);
-
-  savePendingOrderPayment(storage, pending);
-  savePendingOrderPayment(storage, null);
-  assert.equal(storage.values.has(PENDING_ORDER_PAYMENT_STORAGE_KEY), false);
-
-  const blocked = {
-    getItem() {
-      throw new Error('blocked');
-    },
-    setItem() {
-      throw new Error('blocked');
-    },
-    removeItem() {
-      throw new Error('blocked');
-    },
-  };
-  assert.doesNotThrow(() => savePendingOrderPayment(blocked, pending));
-  assert.equal(peekPendingOrderPayment(blocked, NOW), null);
-  assert.equal(peekPendingOrderPayment(null, NOW), null);
+  assert.equal(savePendingOrderPayment(storage, null), false);
 });
 
-test('결제 시도가 끝나면 그 시도가 저장한 복귀 기록만 지우고 새 시도의 기록은 남긴다', () => {
+test('결제 전 기록은 최근 다섯 건만 남기고, 같은 주문은 새 기록으로 바꾼다', () => {
   const storage = memoryStorage();
-  const previous = createPendingOrderPayment({
-    paymentId: 'order-1',
-    retryPath: '/checkout?from=cart',
-    now: NOW,
-  });
-  const next = createPendingOrderPayment({
-    paymentId: 'order-2',
-    retryPath: '/checkout?from=cart',
-    now: NOW + 1_000,
-  });
+  for (let i = 1; i <= 7; i += 1) {
+    savePendingOrderPayment(storage, recentPending(`order-${i}`, 10_000 - i));
+  }
+  const ids = () =>
+    JSON.parse(storage.getItem(PENDING_ORDER_PAYMENT_STORAGE_KEY)).map((it) => it.paymentId);
+  assert.deepEqual(ids(), ['order-3', 'order-4', 'order-5', 'order-6', 'order-7']);
+  savePendingOrderPayment(storage, recentPending('order-4', 1));
+  assert.deepEqual(ids(), ['order-3', 'order-5', 'order-6', 'order-7', 'order-4']);
+});
 
-  // 이번 시도가 저장한 기록이면 지운다.
+test('늦게 끝난 결제창은 같은 주문의 새 기록이나 다른 주문의 기록을 지우지 않는다', () => {
+  const storage = memoryStorage();
+  const previous = recentPending('order-1', 5_000);
+  const other = recentPending('order-2', 4_000);
+  const again = recentPending('order-1', 1_000);
   savePendingOrderPayment(storage, previous);
-  assert.equal(
-    isOwnPendingOrderPayment(storage.getItem(PENDING_ORDER_PAYMENT_STORAGE_KEY), previous),
-    true,
-  );
+  savePendingOrderPayment(storage, other);
+  savePendingOrderPayment(storage, again);
   clearOwnPendingOrderPayment(storage, previous);
-  assert.equal(storage.values.has(PENDING_ORDER_PAYMENT_STORAGE_KEY), false);
-
-  // 같은 탭 복귀 뒤 새 결제가 새 기록을 저장했으면 늦게 끝난 이전 시도는 지우지 않는다.
-  savePendingOrderPayment(storage, previous);
-  savePendingOrderPayment(storage, next);
-  clearOwnPendingOrderPayment(storage, previous);
-  assert.deepEqual(peekPendingOrderPayment(storage, NOW + 2_000), next);
-
-  // 결제 ID가 같아도 저장 시각이 다르면 다른 시도의 기록이다.
-  const samePaymentLater = { ...previous, createdAt: NOW + 5_000 };
-  savePendingOrderPayment(storage, samePaymentLater);
-  clearOwnPendingOrderPayment(storage, previous);
-  assert.deepEqual(peekPendingOrderPayment(storage, NOW + 6_000), samePaymentLater);
-
-  // 기록이 없거나 손상됐거나, 이번 시도가 저장한 기록이 없으면 지우지 않는다.
-  assert.equal(isOwnPendingOrderPayment(null, previous), false);
-  assert.equal(isOwnPendingOrderPayment('{', previous), false);
-  assert.equal(isOwnPendingOrderPayment('[]', previous), false);
-  assert.equal(isOwnPendingOrderPayment(JSON.stringify(previous), null), false);
-  savePendingOrderPayment(storage, next);
   clearOwnPendingOrderPayment(storage, null);
-  assert.ok(storage.values.has(PENDING_ORDER_PAYMENT_STORAGE_KEY));
+  assert.deepEqual(findPendingOrderPayment(storage, 'order-1', Date.now()), again);
+  clearOwnPendingOrderPayment(storage, again);
+  assert.equal(findPendingOrderPayment(storage, 'order-1', Date.now()), null);
+  assert.deepEqual(findPendingOrderPayment(storage, 'order-2', Date.now()), other);
+});
 
-  // 저장소가 막혀도 결제 결과 처리를 멈추지 않는다.
-  const blocked = {
-    getItem() {
-      throw new Error('blocked');
-    },
-    setItem() {
-      throw new Error('blocked');
-    },
-    removeItem() {
-      throw new Error('blocked');
-    },
+test('저장소가 막히면 저장하지 못했다고 알리고, 결제 처리는 멈추지 않는다', () => {
+  const pending = recentPending('order-1');
+  for (const storage of [blockedStorage, null]) {
+    assert.equal(savePendingOrderPayment(storage, pending), false);
+    assert.equal(findPendingOrderPayment(storage, 'order-1', Date.now()), null);
+    assert.equal(takePendingOrderPayment(storage, 'order-1'), null);
+    assert.doesNotThrow(() => clearOwnPendingOrderPayment(storage, pending));
+  }
+  // 읽을 수는 있지만 지우지 못하면 또 정리할 수 있으므로 돌려주지 않는다.
+  const readOnly = {
+    ...blockedStorage,
+    getItem: () => JSON.stringify([pending]),
   };
-  assert.doesNotThrow(() => clearOwnPendingOrderPayment(blocked, previous));
-  assert.doesNotThrow(() => clearOwnPendingOrderPayment(null, previous));
+  assert.equal(takePendingOrderPayment(readOnly, 'order-1'), null);
 });
 
 test('재배송비 복귀는 서버 paid 확인 전까지 완료로 보지 않는다', () => {

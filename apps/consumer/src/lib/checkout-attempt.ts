@@ -17,10 +17,9 @@ export const CHECKOUT_ATTEMPT_STORAGE_KEY = 'greenhub:checkout-attempt:v1';
 export const CHECKOUT_ATTEMPT_ENDED_CODE = 'CHECKOUT_ATTEMPT_ENDED';
 // API `CHECKOUT_ATTEMPT_PAID_CODE`와 같은 문자열이다. 이미 결제한 줄 모르고 다시 누른 것이라 새로 주문하지 않는다.
 export const CHECKOUT_ATTEMPT_PAID_CODE = 'CHECKOUT_ATTEMPT_PAID';
-// API가 이 거절에 싣는 문구와 같다. 이 브라우저의 결제 기록으로 먼저 알아봤을 때도 같은 문장을 보인다.
+// API가 이 거절에 싣는 문구와 같다. 주문 상세의 이어서 결제가 쓴다(결제 화면의 안내는 lib/same-item-order).
 export const CHECKOUT_ALREADY_PAID_MESSAGE =
   '이미 결제를 마친 주문이에요. 주문 내역에서 확인해 주세요.';
-export const CHECKOUT_BUY_AGAIN_LABEL = '하나 더 결제하기';
 // 예약은 15분 뒤 만료된다. 그보다 오래된 기록은 API가 어차피 거절하므로 읽지 않는다.
 export const CHECKOUT_ATTEMPT_MAX_AGE_MS = 30 * 60_000;
 
@@ -34,8 +33,6 @@ interface StoredCheckoutAttempt {
   id: string;
   fingerprint: string;
   savedAt: number;
-  /** 이 시도로 만든 주문. 주문 응답을 받은 뒤에 적는다. */
-  orderId?: string;
 }
 
 function sortedJson(value: unknown): unknown {
@@ -60,12 +57,12 @@ export function checkoutAttemptFingerprint(storeId: string, body: Record<string,
   return JSON.stringify(sortedJson({ storeId, body: rest }));
 }
 
-/** 같은 내용으로 이 탭에 남긴 결제 시도. 없거나 내용이 다르거나 오래됐으면 null이다. */
-export function loadCheckoutAttempt(
+/** 같은 내용으로 이 탭에 남긴 결제 시도 ID. 없거나 내용이 다르거나 오래됐으면 null이다. */
+export function loadCheckoutAttemptId(
   storage: CheckoutAttemptStorage | null,
   fingerprint: string,
   now: number,
-): { id: string; orderId: string | null } | null {
+): string | null {
   if (!storage) return null;
   try {
     const raw = storage.getItem(CHECKOUT_ATTEMPT_STORAGE_KEY);
@@ -81,7 +78,7 @@ export function loadCheckoutAttempt(
     ) {
       return null;
     }
-    return { id: stored.id, orderId: typeof stored.orderId === 'string' ? stored.orderId : null };
+    return stored.id;
   } catch {
     return null;
   }
@@ -102,17 +99,14 @@ export function saveCheckoutAttempt(
 /** 이 결제가 남긴 기록일 때만 지운다. 떠난 뒤 새로 시작한 다른 결제의 기록은 남긴다. */
 export function clearOwnCheckoutAttempt(
   storage: CheckoutAttemptStorage | null,
-  own: { id: string | null; orderId?: string },
+  id: string | null,
 ): void {
-  if (!storage) return;
+  if (!storage || id === null) return;
   try {
     const raw = storage.getItem(CHECKOUT_ATTEMPT_STORAGE_KEY);
     if (!raw) return;
     const stored = JSON.parse(raw) as Partial<StoredCheckoutAttempt>;
-    const isOwn =
-      (own.id !== null && stored.id === own.id) ||
-      (own.orderId !== undefined && stored.orderId === own.orderId);
-    if (isOwn) storage.removeItem(CHECKOUT_ATTEMPT_STORAGE_KEY);
+    if (stored.id === id) storage.removeItem(CHECKOUT_ATTEMPT_STORAGE_KEY);
   } catch {
     // 읽거나 지우지 못해도 다음 시도에서 API가 끝난 시도를 거절한다.
   }

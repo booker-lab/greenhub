@@ -349,10 +349,10 @@ test('모바일 결제 리다이렉트 성공 복귀는 paymentId(= 주문 ID)�
 test('리다이렉트 실패 복귀는 성공 화면 대신 실패 안내와 재시도 경로를, 성공은 서버 조회 화면을 쓴다', () => {
   assert.match(source, /결제가 완료되지 않았어요/);
   assert.match(source, /router\.replace\(retryPath\)/);
-  // 실패로 끝난 결제의 기록만 여기서 지운다. 성공 복귀의 정리는 서버가 결제를 확인한 뒤에 한다.
+  // 실패로 끝난 결제의 기록만 여기서 지운다. 결제 ID가 없으면 어느 결제인지 몰라 지우지 않는다. 성공 복귀의 정리는 서버가 결제를 확인한 뒤에 한다.
   assert.match(
     source,
-    /if \(result\.kind === 'failure' && pending\) \{\s*clearPendingOrderPaymentOf\(/,
+    /if \(result\.kind === 'failure' && paymentId\) takePendingOrderPayment\(storage, paymentId\);/,
   );
   assert.match(source, /settleConfirmedOrder\(order\);\s*\}, \[order\]\);/);
   assert.doesNotMatch(source, /removeItem\('checkout_cart'\)|clearCheckoutDraft\(/);

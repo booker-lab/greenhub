@@ -94,8 +94,11 @@ export interface CheckoutFormProps {
   roundPayReadiness?: { phoneValid: boolean; giftReady: boolean; packageLabelReady: boolean };
   /** 회차 주문이 마감됐을 때 결제 버튼 바로 위에 보일 안내(C-13). 있으면 빠진 조건 목록은 보이지 않는다. */
   closedNotice?: ReactNode;
-  /** 이미 결제한 상품을 다시 결제하려 할 때 결제 버튼 바로 위에 보일 안내. 있으면 빠진 조건 목록은 보이지 않는다. */
-  paidNotice?: ReactNode;
+  /**
+   * 이미 결제한 상품을 다시 결제하려 할 때 결제 버튼 바로 위에 보일 안내. 있으면 결제 버튼은 꺼지고, 안내 안의 "하나 더
+   * 결제하기"가 결제 버튼과 같은 조건(canPay)으로 켜진다. 빠진 조건 목록은 안내 바로 아래에 보이고 blockersId로 가리킨다.
+   */
+  paidNotice?: (pay: { canPay: boolean; blockersId: string | undefined }) => ReactNode;
   /** 회차 결제의 문 앞 도착 시각(schedule.deliveryEndAt). 필수 고지의 배송 약속을 이 값으로 쓴다. 없으면 고정 문구. */
   roundDeliveryEndAt?: string | null;
   /** 제목 아래에 둘 화면 안내(회차 정보 새로 확인 중·불러오기 실패). */
@@ -291,17 +294,13 @@ export default function CheckoutForm({
         )
         .join('|')
     : '';
-  const effectiveCanPay =
-    canPay && (!isRoundCheckout || (isIcheonAddress && roundDetailsConfirmed));
+  // 결제 버튼과 "하나 더 결제하기"가 함께 쓰는 조건.
+  const conditionsMet = canPay && (!isRoundCheckout || (isIcheonAddress && roundDetailsConfirmed));
+  const effectiveCanPay = conditionsMet && !paidNotice;
   // 결제 버튼이 꺼져 있으면 버튼 바로 위에 고객이 채워야 할 조건을 보인다(C-03).
   // 마감 안내가 있으면 입력으로 풀 수 있는 조건이 아니므로 빠진 조건 목록을 보이지 않는다.
   const payBlockers =
-    !closedNotice &&
-    !paidNotice &&
-    isRoundCheckout &&
-    roundPayReadiness &&
-    !effectiveCanPay &&
-    !isLoading
+    !closedNotice && isRoundCheckout && roundPayReadiness && !conditionsMet && !isLoading
       ? roundPayBlockers({
           hasAddress: hasDeliveryAddress(address),
           isIcheonAddress,
@@ -312,6 +311,25 @@ export default function CheckoutForm({
         })
       : [];
   const payBlockersId = useId();
+  const blockersId = payBlockers.length > 0 ? payBlockersId : undefined;
+  const payBlockerList = payBlockers.length > 0 && (
+    <div id={payBlockersId} className={paidNotice ? 'mb-3' : 'mb-5'}>
+      <p className="m-0 text-sm leading-[1.55]" style={{ fontWeight: 'var(--fw-bold)' }}>
+        결제하려면 아래 내용을 확인해 주세요.
+      </p>
+      <ul className="m-0 mt-1 flex list-none flex-col gap-0.5 p-0">
+        {payBlockers.map((blocker) => (
+          <li
+            key={blocker}
+            className="m-0 text-sm leading-[1.55]"
+            style={{ color: 'var(--color-text-secondary)' }}
+          >
+            · {blocker}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 
   useEffect(() => {
     if (confirmationKey) setRoundDetailsConfirmed(false);
@@ -680,25 +698,7 @@ export default function CheckoutForm({
 
         {/* PC 오른쪽 단: 금액과 결제 버튼이 스크롤을 따라온다. 휴대폰에서는 상자가 없는 것처럼 두어 바가 화면 아래에 붙는다. */}
         <div className="contents pc:sticky pc:top-6 pc:col-start-2 pc:row-start-2 pc:mt-4 pc:block pc:rounded-lg pc:bg-card pc:p-6">
-          {payBlockers.length > 0 && (
-            <div id={payBlockersId} className="mb-5">
-              <p className="m-0 text-sm leading-[1.55]" style={{ fontWeight: 'var(--fw-bold)' }}>
-                결제하려면 아래 내용을 확인해 주세요.
-              </p>
-              <ul className="m-0 mt-1 flex list-none flex-col gap-0.5 p-0">
-                {payBlockers.map((blocker) => (
-                  <li
-                    key={blocker}
-                    className="m-0 text-sm leading-[1.55]"
-                    style={{ color: 'var(--color-text-secondary)' }}
-                  >
-                    · {blocker}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
+          {!paidNotice && payBlockerList}
           {/* 하단 고정 바(design-standard §5 "하단 고정 결제 버튼", 2026-11-20 사용자 결정 Q1-A): 폼을 읽는 동안 화면 아래에
           붙어 결제 금액과 결제 버튼이 늘 보이고, 폼 끝에서는 제자리(사업자 정보 위)에 놓인다. 결제 오류와 마감 안내는
           어디서 눌러도 보이게 바 안에 둔다. 빠진 조건 목록은 바 바로 앞 본문에 두고 버튼이 가리킨다. */}
@@ -724,7 +724,8 @@ export default function CheckoutForm({
             )}
 
             {closedNotice}
-            {paidNotice}
+            {paidNotice?.({ canPay: conditionsMet, blockersId })}
+            {paidNotice && payBlockerList}
 
             {/* 금액 줄은 위 "주문 정보"와 같은 규칙이다(null이면 확인 중, 0이면 숨김). 확인 중 알림(aria-live)은 위 한 곳만 한다. */}
             {(totalAmount === null || totalAmount > 0) && (
@@ -756,7 +757,7 @@ export default function CheckoutForm({
               className="h-14 w-full text-[17px]"
               disabled={!effectiveCanPay}
               loading={isLoading}
-              aria-describedby={payBlockers.length > 0 ? payBlockersId : undefined}
+              aria-describedby={blockersId}
               onClick={() => {
                 if (effectiveCanPay) onPay();
               }}
