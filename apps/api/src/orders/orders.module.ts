@@ -11,6 +11,7 @@ import { DeliveryPhotosService } from './delivery-photos.service';
 import { OrderCapacityModule } from './order-capacity.module';
 import { OrderChargesService } from './order-charges.service';
 import { OrderNoticeDispatcher } from './order-notice-dispatcher';
+import { OrderOpsAlertsService } from './order-ops-alerts.service';
 import { OrdersController, OrdersPublicController } from './orders.controller';
 import { OrdersService } from './orders.service';
 import { OrdersCreateService } from './orders-create.service';
@@ -50,6 +51,7 @@ import { DriverOrderScopeService } from './driver-order-scope.service';
     RoundOrderLifecycleService,
     DriverOrderScopeService,
     OrderNoticeDispatcher,
+    OrderOpsAlertsService,
     OrderChargesService,
     DeliveryPhotosService,
     PostDeliveryRefundService,

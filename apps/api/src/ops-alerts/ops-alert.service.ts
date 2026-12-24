@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { configuredSellerAppOrigin } from '../common/cors-origin';
 import { resolveDeploymentEnvironmentName } from '../config/runtime-config';
+import type { OpsAlertLink } from './ops-alert-links';
 
 // 운영자 휴대폰 알림(텔레그램 봇). 알리고(고객 알림톡)와 다른 경로라 알리고 잔액·IP 문제도 알릴 수 있다.
 // OPS_TELEGRAM_BOT_TOKEN·OPS_TELEGRAM_CHAT_ID가 둘 다 있을 때만 보내고, 없으면 아무것도 하지 않는다.
@@ -26,6 +28,7 @@ export class OpsAlertService {
   private readonly chatId: string;
   private readonly disabledReason: string | null;
   private readonly environmentLabel: string;
+  private readonly sellerOrigin: string | null;
   private readonly recent = new Map<string, number>();
 
   constructor(
@@ -52,6 +55,9 @@ export class OpsAlertService {
       RAILWAY_ENVIRONMENT_NAME: config.get<string>('RAILWAY_ENVIRONMENT_NAME', ''),
     });
     this.environmentLabel = environment && environment !== 'production' ? ` [${environment}]` : '';
+    this.sellerOrigin = configuredSellerAppOrigin({
+      CORS_ORIGIN: config.get<string>('CORS_ORIGIN', ''),
+    });
   }
 
   get enabled(): boolean {
@@ -60,12 +66,14 @@ export class OpsAlertService {
 
   /**
    * 알림 한 건. dedupeKey가 같으면 기본 30분 안에는 한 번만 보낸다(같은 장애가 매분 반복될 때).
+   * links는 처리할 화면이다. 끝에 한 줄씩 붙고, 판매자 앱 주소 설정이 없으면 링크 없이 보낸다.
    * 절대 throw하지 않는다.
    */
   async send(input: {
     level: OpsAlertLevel;
     title: string;
     lines?: string[];
+    links: readonly OpsAlertLink[];
     dedupeKey?: string;
     dedupeWindowMs?: number;
   }): Promise<boolean> {
@@ -77,12 +85,16 @@ export class OpsAlertService {
       this.recent.set(input.dedupeKey, this.now());
       if (this.recent.size > 500) this.recent.delete(this.recent.keys().next().value as string);
     }
-    const text = [
+    const linkText = this.sellerOrigin
+      ? input.links.map((link) => `\n${link.label}: ${this.sellerOrigin}${link.path}`).join('')
+      : '';
+    const body = [
       `${LEVEL_MARK[input.level]} 그린러브${this.environmentLabel} · ${input.title}`,
       ...(input.lines ?? []),
     ]
       .join('\n')
-      .slice(0, MAX_TEXT_LENGTH);
+      .slice(0, MAX_TEXT_LENGTH - linkText.length);
+    const text = `${body}${linkText}`;
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);

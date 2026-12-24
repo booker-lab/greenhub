@@ -993,10 +993,10 @@ describe('새 주문 운영 알림', () => {
         '· 호접란 × 1',
         '결제 금액: 100,000원',
       ],
+      links: [{ label: '주문 보기', path: '/orders/order-1' }],
     });
     const sent = JSON.stringify(fixture.opsAlert.send.mock.calls);
     for (const forbidden of [
-      'order-1',
       'store-1',
       'user-1',
       'round-1',
@@ -1045,6 +1045,7 @@ describe('새 주문 운영 알림', () => {
       level: 'info',
       title: '공동구매 참여',
       lines: ['· 심비디움 공동구매 × 3', '결제 금액: 100,000원'],
+      links: [{ label: '주문 보기', path: '/orders/order-1' }],
     });
   });
 
