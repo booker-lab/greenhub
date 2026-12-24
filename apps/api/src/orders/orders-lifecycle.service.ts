@@ -19,6 +19,7 @@ import {
 import type { OrderStatus, UpdateStatusDto } from './dto/update-status.dto';
 import { OrderCapacityService } from './order-capacity.service';
 import { OrderNoticeDispatcher } from './order-notice-dispatcher';
+import { OrderOpsAlertsService } from './order-ops-alerts.service';
 import { DriverOrderScopeService } from './driver-order-scope.service';
 import {
   deliveryTransitionViolation,
@@ -95,6 +96,7 @@ export class OrdersLifecycleService {
     private readonly roundLifecycle: RoundOrderLifecycleService,
     driverScope?: DriverOrderScopeService,
     noticeDispatcher?: OrderNoticeDispatcher,
+    private readonly orderAlerts?: OrderOpsAlertsService,
   ) {
     this.driverScope = driverScope ?? new DriverOrderScopeService(firestore);
     this.noticeDispatcher = noticeDispatcher ?? new OrderNoticeDispatcher();
@@ -196,6 +198,7 @@ export class OrdersLifecycleService {
         requesterId,
         requesterRole: role,
       });
+      this.alertDriverHold(role, dto, order, orderId);
       if (nextStatus === 'DELIVERED') {
         await this.reconcileDeliveryCompletion(storeId, orderId);
       } else {
@@ -438,6 +441,7 @@ export class OrdersLifecycleService {
       await this.settlements.createSettlement(order, 'DELIVERED');
     }
 
+    this.alertDriverHold(role, dto, order, orderId);
     // 알림 발송(응답 뒤)
     await this.notifyTransitionAfterCommit(
       order,
@@ -482,6 +486,7 @@ export class OrdersLifecycleService {
     if (order['userId'] !== userId) throw new ForbiddenException();
     if (order['schemaVersion'] === 2 && order['roundId']) {
       const result = await this.roundLifecycle.cancelByConsumer({ storeId, orderId, userId, reason });
+      void this.orderAlerts?.customerCancelled(order, orderId);
       // 소비자 직접 취소도 ORDER_CANCELLED 거래성 알림을 보낸다(2026-09-28 정책 결정).
       // 결제 전(PENDING) 주문은 접수 알림을 받은 적이 없고, 이미 취소돼 있던 주문은 이전 취소에서
       // 알림을 보냈으므로 제외한다. 사유는 자유 입력 대신 고정 문구를 쓰고, 같은 취소의 재호출은
@@ -581,6 +586,7 @@ export class OrdersLifecycleService {
       throw error;
     }
 
+    void this.orderAlerts?.customerCancelled(order, orderId);
     return { orderId, status: 'CANCELLED' };
   }
 
@@ -1222,6 +1228,18 @@ export class OrdersLifecycleService {
       return (value as { toDate: () => Date }).toDate().toISOString();
     }
     return new Date(value as string | number).toISOString();
+  }
+
+  // 기사가 보류한 주문만 운영자에게 알린다(판매자·관리자가 직접 한 보류는 이미 안다). 응답을 늦추지 않게
+  // 기다리지 않는다. 상태 변경이 커밋된 뒤에만 부른다.
+  private alertDriverHold(
+    role: string | undefined,
+    dto: UpdateStatusDto,
+    order: Record<string, unknown>,
+    orderId: string,
+  ) {
+    if (role !== 'driver' || dto.status !== 'DELIVERY_HELD') return;
+    void this.orderAlerts?.deliveryHeldByDriver(order, orderId, dto.deliveryHold?.reasonCode);
   }
 
   // 상태 변경이 커밋된 뒤 고객 알림을 응답과 분리해 보낸다. 같은 주문은 순서대로, 예외는 짧게 다시

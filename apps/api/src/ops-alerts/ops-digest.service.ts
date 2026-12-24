@@ -2,6 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { acquireJobLease, completeJobLease, seoulDailySlotKey } from '../common/job-lease';
 import { FirestoreService } from '../firestore/firestore.service';
+import { PROVIDER_REVERSAL_ISSUE_TYPE } from '../settlements/_lib/provider-reversal-hold';
+import { OPS_ALERT_LINKS, type OpsAlertLink } from './ops-alert-links';
 import { OpsAlertService } from './ops-alert.service';
 
 const STALE_PENDING_MS = 20 * 60_000;
@@ -27,7 +29,10 @@ export interface OpsDigest {
   openIssues: { critical: number; warning: number; info: number };
   stalePendingOrders: number;
   heldOrders: number;
+  /** 지급할 정산. 지급 보류는 뺀다(어드민 정산 화면의 가게 합계와 같은 기준). */
   confirmedSettlements: { count: number; netAmount: number };
+  /** 결제사 취소·분쟁 확인이 끝나지 않아 지급이 막힌 정산(어드민 정산 화면의 holdReason과 같은 조건). */
+  heldSettlements: { count: number; netAmount: number };
 }
 
 // 매일 아침 운영 요약(건수만, 개인정보 없음). 이상이 없어도 보내 알림 경로가 살아 있음을 확인한다.
@@ -48,8 +53,10 @@ export class OpsDigestService {
       this.firestore.collection('settlements').where('status', '==', 'confirmed').get(),
     ]);
     const openIssues = { critical: 0, warning: 0, info: 0 };
+    const reversalOrderIds = new Set<unknown>();
     for (const doc of issues.docs) {
-      const severity = doc.data()['severity'];
+      const { severity, type, orderId } = doc.data();
+      if (type === PROVIDER_REVERSAL_ISSUE_TYPE && orderId) reversalOrderIds.add(orderId);
       if (severity === 'critical' || severity === 'warning' || severity === 'info') {
         openIssues[severity] += 1;
       }
@@ -58,34 +65,57 @@ export class OpsDigestService {
       const created = millis(doc.data()['createdAt']);
       return created !== null && nowMillis - created > STALE_PENDING_MS;
     }).length;
-    const netAmount = confirmed.docs.reduce(
-      (sum: number, doc: any) => sum + (Number(doc.data()['netAmount']) || 0),
-      0,
-    );
+    const confirmedSettlements = { count: 0, netAmount: 0 };
+    const heldSettlements = { count: 0, netAmount: 0 };
+    for (const doc of confirmed.docs) {
+      const settlement = doc.data();
+      const held = reversalOrderIds.has(settlement['orderId'] || doc.id);
+      const total = held ? heldSettlements : confirmedSettlements;
+      total.count += 1;
+      total.netAmount += Number(settlement['netAmount']) || 0;
+    }
     return {
       openIssues,
       stalePendingOrders,
       heldOrders: held.size,
-      confirmedSettlements: { count: confirmed.size, netAmount },
+      confirmedSettlements,
+      heldSettlements,
     };
   }
 
-  static format(digest: OpsDigest): { level: 'critical' | 'warning' | 'info'; lines: string[] } {
-    const { openIssues } = digest;
+  static format(digest: OpsDigest): {
+    level: 'critical' | 'warning' | 'info';
+    lines: string[];
+    links: OpsAlertLink[];
+  } {
+    const { openIssues, confirmedSettlements, heldSettlements } = digest;
     const totalIssues = openIssues.critical + openIssues.warning + openIssues.info;
     const lines = [
       `운영 확인 필요 ${totalIssues}건 (긴급 ${openIssues.critical} · 주의 ${openIssues.warning})`,
       `결제 대기 20분 넘은 주문 ${digest.stalePendingOrders}건`,
       `배송 보류 주문 ${digest.heldOrders}건`,
-      `지급 대기 정산 ${digest.confirmedSettlements.count}건 · ${digest.confirmedSettlements.netAmount.toLocaleString('ko-KR')}원`,
+      `지급 대기 정산 ${confirmedSettlements.count}건 · ${confirmedSettlements.netAmount.toLocaleString('ko-KR')}원`,
     ];
+    if (heldSettlements.count > 0) {
+      lines.push(
+        `지급 보류 ${heldSettlements.count}건 · ${heldSettlements.netAmount.toLocaleString('ko-KR')}원`,
+      );
+    }
+    // 할 일이 있는 화면만 잇는다. 아무 일도 없으면 홈 하나를 둔다.
+    const links: OpsAlertLink[] = [];
+    if (totalIssues > 0) links.push(OPS_ALERT_LINKS.operations);
+    if (digest.stalePendingOrders > 0 || digest.heldOrders > 0) links.push(OPS_ALERT_LINKS.orders);
+    if (confirmedSettlements.count > 0 || heldSettlements.count > 0) {
+      links.push(OPS_ALERT_LINKS.adminSettlements);
+    }
+    if (links.length === 0) links.push(OPS_ALERT_LINKS.home);
     const level =
       openIssues.critical > 0 || digest.stalePendingOrders > 0
         ? 'critical'
         : totalIssues > 0 || digest.heldOrders > 0
           ? 'warning'
           : 'info';
-    return { level, lines };
+    return { level, lines, links };
   }
 
   // 인스턴스가 여럿 떠 있어도(배포 겹침·복제본) 하루 한 번만 보내도록 회차 lease를 잡는다.
@@ -105,8 +135,10 @@ export class OpsDigestService {
       return;
     }
     try {
-      const { level, lines } = OpsDigestService.format(await this.collect());
-      await this.alerts.send({ level, title: '아침 운영 요약', lines });
+      await this.alerts.send({
+        ...OpsDigestService.format(await this.collect()),
+        title: '아침 운영 요약',
+      });
     } catch (error) {
       this.logger.error(
         `[OpsDigest] 요약 실패: ${error instanceof Error ? error.message : String(error)}`,
@@ -124,6 +156,7 @@ export class OpsDigestService {
       level: 'warning',
       title: '아침 운영 요약을 만들지 못했습니다',
       lines: ['서버 로그를 확인하세요.'],
+      links: [OPS_ALERT_LINKS.home],
     });
   }
 }

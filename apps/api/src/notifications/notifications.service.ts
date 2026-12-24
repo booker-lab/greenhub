@@ -4,6 +4,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { toFirestoreData } from '../common/firestore/firestore-data';
 import { FirestoreService } from '../firestore/firestore.service';
 import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
+import { OPS_ALERT_LINKS } from '../ops-alerts/ops-alert-links';
 import { OpsAlertService } from '../ops-alerts/ops-alert.service';
 import { PaymentsService } from '../payments/payments.service';
 import { AligoClient, normalizeAligoRecipientPhone, type ProviderOutcome } from './aligo.client';
@@ -942,6 +943,7 @@ export class NotificationsService {
       level: 'critical',
       title: `알림톡 발송 막힘: ${guide.title}`,
       lines: [guide.action, '고객 알림이 모두 실패하고 있을 수 있습니다.'],
+      links: [OPS_ALERT_LINKS.operations],
       dedupeKey: `aligo-account:${reason}`,
       dedupeWindowMs: 60 * 60_000,
     });

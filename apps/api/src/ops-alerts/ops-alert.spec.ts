@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { createInMemoryFirestore } from '../../test/helpers/in-memory-firestore';
 import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
+import { OPS_ALERT_LINKS, orderAlertLink } from './ops-alert-links';
 import { OpsAlertService } from './ops-alert.service';
 import { OpsDigestService } from './ops-digest.service';
 
@@ -29,7 +30,7 @@ describe('OpsAlertService', () => {
       const fetchImpl = okFetch();
       const service = new OpsAlertService(config(values), fetchImpl as never);
       expect(service.enabled).toBe(false);
-      await expect(service.send({ level: 'info', title: 't' })).resolves.toBe(false);
+      await expect(service.send({ level: 'info', title: 't', links: [] })).resolves.toBe(false);
       expect(fetchImpl).not.toHaveBeenCalled();
     }
   });
@@ -41,7 +42,12 @@ describe('OpsAlertService', () => {
       fetchImpl as never,
     );
     await expect(
-      service.send({ level: 'critical', title: '알리고 잔액 부족', lines: ['충전하세요.'] }),
+      service.send({
+        level: 'critical',
+        title: '알리고 잔액 부족',
+        lines: ['충전하세요.'],
+        links: [],
+      }),
     ).resolves.toBe(true);
     const [url, init] = fetchImpl.mock.calls[0];
     expect(url).toBe('https://api.telegram.org/botbot-token/sendMessage');
@@ -55,7 +61,7 @@ describe('OpsAlertService', () => {
     await new OpsAlertService(
       config({ ...configured, GREENHUB_ENVIRONMENT_NAME: 'staging' }),
       stagingFetch as never,
-    ).send({ level: 'info', title: '확인' });
+    ).send({ level: 'info', title: '확인', links: [] });
     expect(JSON.parse(stagingFetch.mock.calls[0][1].body).text).toBe(
       '🟢 그린러브 [staging] · 확인',
     );
@@ -64,7 +70,7 @@ describe('OpsAlertService', () => {
     await new OpsAlertService(
       config({ ...configured, GREENHUB_ENVIRONMENT_NAME: 'production' }),
       productionFetch as never,
-    ).send({ level: 'info', title: '확인' });
+    ).send({ level: 'info', title: '확인', links: [] });
     expect(JSON.parse(productionFetch.mock.calls[0][1].body).text).toBe('🟢 그린러브 · 확인');
   });
 
@@ -72,11 +78,11 @@ describe('OpsAlertService', () => {
     const fetchImpl = okFetch();
     let now = 1_000_000;
     const service = new OpsAlertService(config(configured), fetchImpl as never, () => now);
-    await service.send({ level: 'warning', title: 'a', dedupeKey: 'k' });
-    await service.send({ level: 'warning', title: 'a', dedupeKey: 'k' });
+    await service.send({ level: 'warning', title: 'a', links: [], dedupeKey: 'k' });
+    await service.send({ level: 'warning', title: 'a', links: [], dedupeKey: 'k' });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     now += 31 * 60_000;
-    await service.send({ level: 'warning', title: 'a', dedupeKey: 'k' });
+    await service.send({ level: 'warning', title: 'a', links: [], dedupeKey: 'k' });
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
@@ -87,12 +93,78 @@ describe('OpsAlertService', () => {
         throw new Error('network');
       }) as never,
     );
-    await expect(failing.send({ level: 'info', title: 't' })).resolves.toBe(false);
+    await expect(failing.send({ level: 'info', title: 't', links: [] })).resolves.toBe(false);
     const rejected = new OpsAlertService(
       config(configured),
       jest.fn(async () => new Response('', { status: 401 })) as never,
     );
-    await expect(rejected.send({ level: 'info', title: 't' })).resolves.toBe(false);
+    await expect(rejected.send({ level: 'info', title: 't', links: [] })).resolves.toBe(false);
+  });
+});
+
+describe('운영 알림의 처리할 화면 링크', () => {
+  const sellerOrigins = {
+    CORS_ORIGIN: 'https://shop.example.test, https://seller.example.test',
+  };
+
+  async function sentText(
+    values: Record<string, string>,
+    input: Partial<Parameters<OpsAlertService['send']>[0]> = {},
+  ) {
+    const fetchImpl = okFetch();
+    await new OpsAlertService(config({ ...configured, ...values }), fetchImpl as never).send({
+      level: 'info',
+      title: '새 주문',
+      lines: ['· 호접란 × 1'],
+      links: [orderAlertLink('order-1')],
+      ...input,
+    });
+    return JSON.parse(fetchImpl.mock.calls[0][1].body).text as string;
+  }
+
+  it('판매자 앱 주소를 붙여 끝에 싣는다', async () => {
+    await expect(sentText(sellerOrigins)).resolves.toBe(
+      '🟢 그린러브 · 새 주문\n· 호접란 × 1\n주문 보기: https://seller.example.test/orders/order-1',
+    );
+    await expect(
+      sentText(sellerOrigins, { links: [OPS_ALERT_LINKS.operations, OPS_ALERT_LINKS.orders] }),
+    ).resolves.toMatch(
+      /\n운영 확인: https:\/\/seller\.example\.test\/operations\n주문 목록: https:\/\/seller\.example\.test\/orders$/,
+    );
+  });
+
+  it('판매자 앱 주소 설정이 없으면 링크 없이 지금처럼 보낸다', async () => {
+    await expect(sentText({ CORS_ORIGIN: '' })).resolves.toBe(
+      '🟢 그린러브 · 새 주문\n· 호접란 × 1',
+    );
+    await expect(sentText({ CORS_ORIGIN: 'https://shop.example.test' })).resolves.not.toContain(
+      'http',
+    );
+  });
+
+  it('본문이 길어 잘려도 링크는 남는다', async () => {
+    const text = await sentText(sellerOrigins, { lines: ['가'.repeat(5_000)] });
+    expect(text).toHaveLength(3_500);
+    expect(text.endsWith('\n주문 보기: https://seller.example.test/orders/order-1')).toBe(true);
+  });
+
+  it('주문 ID가 없으면 목록으로 잇고, 있으면 주소에 맞게 바꿔 쓴다', () => {
+    expect(orderAlertLink('')).toBe(OPS_ALERT_LINKS.orders);
+    expect(orderAlertLink(undefined, OPS_ALERT_LINKS.operations)).toBe(OPS_ALERT_LINKS.operations);
+    expect(orderAlertLink('a/b?c').path).toBe('/orders/a%2Fb%3Fc');
+  });
+
+  it('링크가 여는 화면이 판매자 앱에 실제로 있다', () => {
+    const { existsSync } = require('node:fs') as typeof import('node:fs');
+    const { join } = require('node:path') as typeof import('node:path');
+    const app = join(__dirname, '../../../seller/src/app');
+    const paths = [...Object.values(OPS_ALERT_LINKS).map((link) => link.path), '/orders/[id]'];
+    for (const path of paths) {
+      expect({ path, exists: existsSync(join(app, path, 'page.tsx')) }).toEqual({
+        path,
+        exists: true,
+      });
+    }
   });
 });
 
@@ -148,7 +220,14 @@ describe('운영 기록이 열릴 때 알림', () => {
     expect(alerts.send).not.toHaveBeenCalled();
   });
 
-  it('알림에는 제목·메시지·유형만 싣고 주문·결제 식별자와 스냅샷의 고객 정보는 싣지 않는다', async () => {
+  it('주문이 없는 기록은 운영 확인 목록으로 잇는다', async () => {
+    const { writer, alerts } = setup();
+    await writer.createOrMergeIssue({ ...issue, orderId: '', idempotencyKey: 'no-order-1' });
+    await flush();
+    expect(alerts.send.mock.calls[0][0].links).toEqual([OPS_ALERT_LINKS.operations]);
+  });
+
+  it('알림에는 제목·메시지·유형·주문 링크만 싣고 결제 식별자와 스냅샷의 고객 정보는 싣지 않는다', async () => {
     const { writer, alerts } = setup();
     await writer.createOrMergeIssue({
       ...issue,
@@ -162,15 +241,12 @@ describe('운영 기록이 열릴 때 알림', () => {
       },
     });
     await flush();
+    // 주문 ID는 주문 상세 링크에만 있다.
+    const { links, ...body } = alerts.send.mock.calls[0][0];
+    expect(links).toEqual([{ label: '주문 보기', path: '/orders/order-1' }]);
+    expect(JSON.stringify(body)).not.toContain('order-1');
     const sent = JSON.stringify(alerts.send.mock.calls[0][0]);
-    for (const leaked of [
-      'order-1',
-      'payment-secret-1',
-      '홍길동',
-      '010-1234-5678',
-      '이천시',
-      'store-1',
-    ]) {
+    for (const leaked of ['payment-secret-1', '홍길동', '010-1234-5678', '이천시', 'store-1']) {
       expect(sent).not.toContain(leaked);
     }
   });
@@ -241,22 +317,59 @@ describe('아침 운영 요약', () => {
       stalePendingOrders: 1,
       heldOrders: 1,
       confirmedSettlements: { count: 2, netAmount: 52250 },
+      heldSettlements: { count: 0, netAmount: 0 },
     });
     const formatted = OpsDigestService.format(digest);
     expect(formatted.level).toBe('critical');
     expect(formatted.lines[0]).toBe('운영 확인 필요 2건 (긴급 1 · 주의 1)');
     expect(formatted.lines[3]).toBe('지급 대기 정산 2건 · 52,250원');
+    expect(formatted.lines).toHaveLength(4);
+    expect(formatted.links.map((link) => link.path)).toEqual([
+      '/operations',
+      '/orders',
+      '/admin/settlements',
+    ]);
   });
 
-  it('이상이 없으면 info 수준으로 보낸다', () => {
-    expect(
-      OpsDigestService.format({
-        openIssues: { critical: 0, warning: 0, info: 0 },
-        stalePendingOrders: 0,
-        heldOrders: 0,
-        confirmedSettlements: { count: 0, netAmount: 0 },
-      }).level,
-    ).toBe('info');
+  it('결제사 취소·분쟁이 열려 있는 지급 대기 정산은 지급 보류로 따로 센다', async () => {
+    const reversal = { type: 'PROVIDER_REVERSAL_DETECTED', severity: 'critical' };
+    const memory = createInMemoryFirestore({
+      'operationIssues/open': { ...reversal, status: 'OPEN', orderId: 's1' },
+      // 해결된 기록, 다른 유형, 확정 전 정산은 지급 보류가 아니다.
+      'operationIssues/closed': { ...reversal, status: 'RESOLVED', orderId: 's2' },
+      'operationIssues/other': {
+        type: 'CUSTOMER_NOTICE_FAILED',
+        severity: 'warning',
+        status: 'OPEN',
+        orderId: 's2',
+      },
+      'operationIssues/pending': { ...reversal, status: 'OPEN', orderId: 's3' },
+      'settlements/s1': { orderId: 's1', status: 'confirmed', netAmount: 36900 },
+      'settlements/s2': { orderId: 's2', status: 'confirmed', netAmount: 23750 },
+      'settlements/s3': { orderId: 's3', status: 'pending', netAmount: 1000 },
+    });
+    const service = new OpsDigestService(memory.firestore as never, { enabled: true } as never);
+    const digest = await service.collect();
+    expect(digest).toMatchObject({
+      confirmedSettlements: { count: 1, netAmount: 23750 },
+      heldSettlements: { count: 1, netAmount: 36900 },
+    });
+    expect(OpsDigestService.format(digest).lines.slice(3)).toEqual([
+      '지급 대기 정산 1건 · 23,750원',
+      '지급 보류 1건 · 36,900원',
+    ]);
+  });
+
+  it('이상이 없으면 info 수준으로 보내고 홈을 잇는다', () => {
+    const formatted = OpsDigestService.format({
+      openIssues: { critical: 0, warning: 0, info: 0 },
+      stalePendingOrders: 0,
+      heldOrders: 0,
+      confirmedSettlements: { count: 0, netAmount: 0 },
+      heldSettlements: { count: 0, netAmount: 0 },
+    });
+    expect(formatted.level).toBe('info');
+    expect(formatted.links).toEqual([OPS_ALERT_LINKS.home]);
   });
 
   it('알림이 꺼져 있으면 조회하지 않는다', async () => {
@@ -286,6 +399,7 @@ describe('알리고 계정 수준 실패 알림', () => {
       expect.objectContaining({
         level: 'critical',
         title: `알림톡 발송 막힘: ${title}`,
+        links: [OPS_ALERT_LINKS.operations],
         dedupeKey: `aligo-account:${reason}`,
         dedupeWindowMs: 60 * 60_000,
       }),
