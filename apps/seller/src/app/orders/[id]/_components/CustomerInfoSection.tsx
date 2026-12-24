@@ -1,6 +1,7 @@
 'use client';
 
 import type { Order } from '@greenhub/shared';
+import { orderAcquisitionLabel } from '../../../../lib/acquisition-source';
 import { ButtonLink } from '../../../../components/Button';
 import { displayBuyerName, displayBuyerPhone, displayRequestNote, toTelHref } from '../_lib';
 import { Row } from './OrderRow';
@@ -30,6 +31,7 @@ export function CustomerInfoSection({ order }: { order: Order }) {
       <div className="flex flex-col gap-1.5">
         <Row label="주문자" value={displayBuyerName(order)} />
         <Row label="연락처" value={phone ?? '연락처 없음'} />
+        <Row label="온 곳" value={orderAcquisitionLabel(order)} />
         {requestNote && (
           <div className="mt-1 flex flex-col gap-0.5">
             <p
