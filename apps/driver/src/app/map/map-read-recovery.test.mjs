@@ -204,7 +204,11 @@ test('Map nearestNeighbor implementation is preserved', () => {
   assert.match(mapSource, /visited\.has\(o\.id\)/);
   assert.match(mapSource, /if \(!o\.lat \|\| !o\.lng \|\| !current\.lat \|\| !current\.lng\)/);
   // O(n²) 정렬은 렌더마다가 아니라 목록이 바뀔 때만 계산한다.
-  assert.match(mapSource, /const sorted = useMemo\(\(\) => nearestNeighbor\(stops\), \[stops\]\);/);
+  // 배송 중은 기사가 정한 순서를 따르고(delivery-order-board.test.mjs) 수거 대기에만 쓴다.
+  assert.match(
+    mapSource,
+    /\.\.\.nearestNeighbor\(stops\.filter\(\(order\) => order\.status === 'PREPARING'\)\),\s*\],\s*\[stops, savedOrder\],/,
+  );
   // 보류 주문은 정렬·목록에 넣지 않고 수만 센다.
   assert.match(mapSource, /const stops = useMemo\(\(\) => orders\.filter\(isMapStop\), \[orders\]\);/);
 });

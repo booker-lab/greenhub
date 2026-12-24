@@ -10,9 +10,11 @@ import { AppButton } from '@/components/app-button';
 import { actionBar, card, screenTitle, sectionTitle, text } from '@/components/look';
 import OrderCard, { type DriverListOrder, type OrderRowSelection } from '@/components/OrderCard';
 import { PendingPhotoBadge, PendingPhotoBadgeProvider } from '@/components/pending-photo-notice';
+import { useDeliveryOrder } from '@/hooks/useDeliveryOrder';
 import { apiFetch, apiRead } from '@/lib/api';
 import { groupDeliveringOrders, takeDeliveringFirstScreen } from '@/lib/delivering-groups';
 import { isSameSeoulDay } from '@/lib/delivery-day';
+import { arrangeDeliveries, clearDeliveryOrder, saveDeliveryOrder } from '@/lib/delivery-order';
 import {
   buildDriverListScope,
   shouldPreserveDriverListOnReadError,
@@ -22,6 +24,7 @@ import {
 import { readDriverSummaryCompletedToday } from '@/lib/driver-summary';
 import { groupPreparingOrders, takePreparingFirstScreen } from '@/lib/preparing-groups';
 import { BatchPickupConfirmDialog } from './_components/BatchPickupConfirmDialog';
+import { DeliveryReorder } from './_components/DeliveryReorder';
 import {
   BATCH_PICKUP_TARGET_STATUS,
   type BatchPickupFailure,
@@ -99,6 +102,8 @@ export default function BoardClient() {
   const [batchRunning, setBatchRunning] = useState(false);
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
   const [batchReport, setBatchReport] = useState<BatchReport | null>(null);
+  // 배송 중 탭에서 배송 순서를 바꾸는 중인가.
+  const [reordering, setReordering] = useState(false);
   // 실행 권한은 React state가 아니라 ref다. 같은 프레임의 두 번 누름도 두 번째 실행을 막는다.
   const batchInFlightRef = useRef(false);
   // 실행 세대. 화면 이탈·scope 전환·인증 상실이 올리면 이전 실행은 남은 요청을 보내지 않고 화면에 쓰지 않는다.
@@ -287,7 +292,6 @@ export default function BoardClient() {
     };
   }, [session?.user.id, session?.user.role, session?.user.accessToken, sessionStatus, reloadKey]);
 
-  const orders = tab === 'preparing' ? preparing : delivering;
   const retry = () => setReloadKey((key) => key + 1);
 
   // 사진 업로드 대기열(Y3): 배송 중 행에는 배지, 목록에 배송 중으로 없는 주문의 사진은 위쪽 안내로 보인다.
@@ -338,6 +342,23 @@ export default function BoardClient() {
   const selectedOrders = batchCandidates.filter((order) => selectedIds.has(order.id));
   const batchListFresh =
     hasSuccessfulRead && !authRequired && error === null && !loading && !refreshing;
+  // 배송 순서(Q61): 기사가 정한 순서, 없으면 주소순. "다음 배송지"와 지도 탭도 이 순서를 따른다.
+  const savedOrder = useDeliveryOrder(session?.user.id, batchListFresh ? [...deliveringIds] : null);
+  const deliveringInOrder = arrangeDeliveries(delivering, savedOrder);
+  const orders = tab === 'preparing' ? preparing : deliveringInOrder;
+  const reorderVisible =
+    reordering &&
+    tab === 'delivering' &&
+    hasSuccessfulRead &&
+    !authRequired &&
+    !loading &&
+    !batchRunning &&
+    deliveringIds.size >= 2;
+  if (reordering && !reorderVisible) setReordering(false);
+  const reorder = {
+    customized: savedOrder !== null,
+    onStart: () => setReordering(true),
+  };
   const batchEntryVisible =
     tab === 'preparing' && !batchMode && batchCandidates.length >= 2 && batchListFresh;
   // 보내는 중에는 배송 중 탭으로 옮겨도 진행 수와 안내를 계속 보인다.
@@ -478,8 +499,17 @@ export default function BoardClient() {
       </div>
 
       {/* 주문 목록 */}
+      {reorderVisible && session?.user.id && (
+        <DeliveryReorder
+          stops={deliveringInOrder.filter((order) => order.status === 'DELIVERING')}
+          customized={savedOrder !== null}
+          onChange={(orderIds) => saveDeliveryOrder(session.user.id, orderIds)}
+          onReset={clearDeliveryOrder}
+          onDone={() => setReordering(false)}
+        />
+      )}
       <PendingPhotoBadgeProvider value={pendingBadges}>
-        <main className="flex-1 px-3.5 pb-6">
+        <main className="flex-1 px-3.5 pb-6" hidden={reorderVisible}>
           {pendingBannerVisible && session?.user.id && (
             <PendingPhotoBanner
               entries={pendingUnlisted}
@@ -553,6 +583,7 @@ export default function BoardClient() {
                   tab={tab}
                   batch={batchSelection}
                   initiallyExpanded={showAllDelivering}
+                  reorder={reorder}
                 />
               </div>
             )
@@ -608,6 +639,7 @@ export default function BoardClient() {
                 tab={tab}
                 batch={batchSelection}
                 initiallyExpanded={showAllDelivering}
+                reorder={reorder}
               />
             </div>
           )}
@@ -875,6 +907,7 @@ function OrderList({
   tab,
   batch = null,
   initiallyExpanded = false,
+  reorder,
 }: {
   orders: DriverListOrder[];
   tab: string;
@@ -882,6 +915,8 @@ function OrderList({
   batch?: BatchSelection | null;
   /** 처음부터 모든 행을 보인다. */
   initiallyExpanded?: boolean;
+  /** 배송 중 탭의 순서 안내와 바꾸기. */
+  reorder: { customized: boolean; onStart: () => void };
 }) {
   const [expanded, setExpanded] = useState(initiallyExpanded);
   // 고르기 모드는 배송일마다 묶고 모든 행을 보인다. 미리 고른 주문이 "더 보기" 뒤에 가려지지 않게 한다.
@@ -925,14 +960,26 @@ function OrderList({
     );
   }
 
-  // 배송 중 탭에서는 보류가 아닌 첫 배송지를 "다음 배송지"로 크게 보인다. 순서는 목록 응답 순서다.
+  // 배송 중 탭에서는 보류가 아닌 첫 배송지를 "다음 배송지"로 크게 보인다. 순서는 정한 순서, 없으면 주소순이다.
   // 보류 주문이 있으면 "배송할 주문"과 "보류" 묶음으로 나누고, 보류 묶음은 첫 화면 행 수를 따로 센다.
   const delivering = tab === 'delivering' ? groupDeliveringOrders(orders) : null;
   if (delivering) {
     const shown = expanded
       ? { ...delivering, hidden: 0 }
       : takeDeliveringFirstScreen(delivering, FIRST_SCREEN_ROWS);
-    const nextCard = shown.next && <OrderCard order={shown.next} tab={tab} variant="next" />;
+    const nextCard = shown.next && (
+      <>
+        <OrderCard order={shown.next} tab={tab} variant="next" />
+        {delivering.rest.length > 0 && (
+          <div className="flex items-center justify-between gap-3 px-1">
+            <p className={cn(text, 'tabular-nums')} style={messageStyle}>
+              그다음 {delivering.rest.length}곳 · {reorder.customized ? '내가 정한 순서' : '주소순'}
+            </p>
+            <TextButton onClick={reorder.onStart}>순서 바꾸기</TextButton>
+          </div>
+        )}
+      </>
+    );
     const toDeliverTotal = delivering.rest.length + (delivering.next ? 1 : 0);
     if (delivering.held.length > 0) {
       // 더 보기는 가려진 행이 있는 묶음 끝에 그 묶음의 가려진 수로 둔다. 보류 묶음 밑에 두면 누른 뒤

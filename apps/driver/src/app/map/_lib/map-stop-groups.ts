@@ -2,8 +2,8 @@ import { splitDeliveryAddress } from '../../../lib/address-parts';
 import { groupPreparingOrders } from '../../../lib/preparing-groups';
 
 /**
- * 기사 지도 탭 목록 묶음. 주문에 배송지 좌표가 없어 목록 순서는 경로 순서가 아니므로
- * 번호 대신 상태로 묶는다(배송 중 → 수거 대기). 묶음 안 순서는 들어온 순서 그대로다.
+ * 기사 지도 탭 목록 묶음. 상태로 묶는다(배송 중 → 수거 대기). 묶음 안 순서는 들어온 순서 그대로이고,
+ * 배송 중은 화면이 배송 목록과 같은 순서로 놓아 넘긴다(lib/delivery-order.ts).
  * 수거 대기는 배송 목록처럼 assignedToMe로 "내 수거"와 "맡을 수 있는 주문"을 나눈다.
  * 배정 여부를 모르는 주문이 하나라도 있으면(이전 API 응답) 나누지 않고 한 묶음이다.
  * 보류(DELIVERY_HELD) 주문은 지도 목록에 올리지 않고 수만 센다.
