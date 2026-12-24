@@ -3,10 +3,6 @@
 import type { RoundPackingRow, SaleRound } from '@greenhub/shared';
 import { useSession } from 'next-auth/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  type OrderOperationIssue,
-  readStoreOperationIssueList,
-} from '@/app/orders/[id]/operation-issues';
 import type {
   Settlement,
   SettlementListQuery,
@@ -18,7 +14,7 @@ import {
   settlementListPath,
 } from '@/app/settlements/_lib';
 import { apiJson } from '@/lib/api';
-import { buildReceivable, type Receivable, roundIdsToCheck } from '@/lib/receivable';
+import { buildReceivable, countUnfinishedOrders, type Receivable } from '@/lib/receivable';
 import { buildPackingListPath } from '@/lib/round-packing';
 
 /** 조건에 맞는 정산을 끝까지 받는다. 일부만 더한 금액을 합계로 보이지 않기 위해서다. */
@@ -46,53 +42,31 @@ export async function fetchAllSettlements(
   return all;
 }
 
-async function loadReceivable(storeId: string, token: string) {
-  const [recent, issues] = await Promise.all([
-    apiJson<SettlementListResponse>(settlementListPath(storeId, {}), token).then(
-      readSettlementPage,
-    ),
-    apiJson(`/stores/${encodeURIComponent(storeId)}/operation-issues`, token).then((payload) =>
-      readStoreOperationIssueList(payload, storeId),
-    ),
-  ]);
-  let settlements = recent.settlements;
+async function loadSettlements(storeId: string, token: string): Promise<Settlement[]> {
+  const recent = readSettlementPage(
+    await apiJson<SettlementListResponse>(settlementListPath(storeId, {}), token),
+  );
+  if (!recent.hasMore) return recent.settlements;
   // 최근 정산만으로는 오래전에 못 받은 돈이 빠질 수 있다. 그때만 못 받은 정산을 상태별로 끝까지 받는다.
-  if (recent.hasMore) {
-    const unpaid = await Promise.all(
-      (['pending', 'confirmed'] as const).map((status) =>
-        fetchAllSettlements(storeId, token, { status }),
-      ),
-    );
-    settlements = unpaid.reduce(appendSettlementPage, settlements);
-  }
-  const rows = new Map(
-    await Promise.all(
-      roundIdsToCheck(settlements).map(async (roundId) => {
-        const payload = await apiJson<RoundPackingRow[]>(
-          buildPackingListPath(storeId, roundId),
-          token,
-        );
-        if (!Array.isArray(payload)) throw new Error('회차 주문 응답 형식이 올바르지 않습니다.');
-        return [roundId, payload] as const;
-      }),
+  const unpaid = await Promise.all(
+    (['pending', 'confirmed'] as const).map((status) =>
+      fetchAllSettlements(storeId, token, { status }),
     ),
   );
-  return { settlements, rows, issues };
+  return unpaid.reduce(appendSettlementPage, recent.settlements);
 }
 
 interface LoadState {
   storeId: string | null;
-  data: {
-    settlements: Settlement[];
-    rows: Map<string, RoundPackingRow[]>;
-    issues: OrderOperationIssue[];
-  } | null;
+  settlements: Settlement[] | null;
   error: string | null;
 }
 
 export interface UseReceivableResult {
   /** 받기 전이거나 한 번도 받지 못했으면 null이다. 0원으로 보이지 않는다. */
   receivable: Receivable | null;
+  /** 이번 회차에서 배송이 끝나지 않은 주문 수. 받는 중이거나 회차를 모르면 null, 받지 못했으면 'failed'. */
+  unfinished: number | 'failed' | null;
   loading: boolean;
   /** 값이 있는데 error도 있으면 이전에 받은 값이다. */
   error: string | null;
@@ -100,8 +74,8 @@ export interface UseReceivableResult {
 }
 
 /**
- * 이번 회차 받을 돈. 정산·회차 주문·운영 기록을 모두 받아야 보류를 가릴 수 있으므로 하나라도 실패하면
- * 금액을 새로 정하지 않는다. version이 바뀌면(주문이 배송 완료되는 등) 다시 읽고, null인 동안은 기다린다.
+ * 이번 회차 받을 돈. 보류와 입금할 수 있는 날은 정산 줄에 함께 온다. 회차 주문은 배송이 끝나지 않은 건수에만
+ * 쓰므로 받지 못해도 금액은 보인다. version이 바뀌면(주문이 배송 완료되는 등) 다시 읽고, null인 동안은 기다린다.
  */
 export function useReceivable(
   {
@@ -124,7 +98,14 @@ export function useReceivable(
   const ready = Boolean(storeId && token);
   const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [state, setState] = useState<LoadState>({ storeId, data: null, error: null });
+  const [state, setState] = useState<LoadState>({
+    storeId,
+    settlements: null,
+    error: null,
+  });
+  const [unfinished, setUnfinished] = useState<{ key: string; count: number | 'failed' } | null>(
+    null,
+  );
 
   useEffect(() => {
     void attempt;
@@ -132,16 +113,16 @@ export function useReceivable(
     if (version === null || !ready || !storeId || !accessToken) return;
     let cancelled = false;
     setLoading(true);
-    loadReceivable(storeId, accessToken)
+    loadSettlements(storeId, accessToken)
       .then(
-        (data) => {
-          if (!cancelled) setState({ storeId, data, error: null });
+        (settlements) => {
+          if (!cancelled) setState({ storeId, settlements, error: null });
         },
         (cause: unknown) => {
           if (cancelled) return;
           setState((current) => ({
             storeId,
-            data: current.storeId === storeId ? current.data : null,
+            settlements: current.storeId === storeId ? current.settlements : null,
             error: cause instanceof Error ? cause.message : '정산 정보를 불러오지 못했습니다.',
           }));
         },
@@ -155,15 +136,39 @@ export function useReceivable(
   }, [ready, storeId, attempt, version]);
 
   const current = state.storeId === storeId ? state : null;
-  const data = current?.data ?? null;
+  const settlements = current?.settlements ?? null;
   // 회차를 한 번도 받지 못했으면 어느 회차의 돈인지 모른다.
   const roundsUnknown = rounds.length === 0 && (roundsLoading || roundsError !== null);
   const receivable = useMemo(
-    () => (data && !roundsUnknown ? buildReceivable({ rounds, ...data }) : null),
-    [data, rounds, roundsUnknown],
+    () => (settlements && !roundsUnknown ? buildReceivable(rounds, settlements) : null),
+    [settlements, rounds, roundsUnknown],
   );
+
+  // 정산을 다시 받을 때마다(settlements가 새 값) 이번 회차 주문도 다시 센다.
+  const roundId = receivable?.round?.id ?? null;
+  const roundKey = `${storeId}/${roundId}`;
+  useEffect(() => {
+    const accessToken = tokenRef.current;
+    if (!settlements || !storeId || !roundId || !accessToken) return;
+    let cancelled = false;
+    const key = `${storeId}/${roundId}`;
+    apiJson<RoundPackingRow[]>(buildPackingListPath(storeId, roundId), accessToken)
+      .then((rows) => {
+        if (!Array.isArray(rows)) throw new Error('회차 주문 응답 형식이 올바르지 않습니다.');
+        return countUnfinishedOrders(rows);
+      })
+      .catch(() => 'failed' as const)
+      .then((count) => {
+        if (!cancelled) setUnfinished({ key, count });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [settlements, storeId, roundId]);
+
   return {
     receivable,
+    unfinished: roundId && unfinished?.key === roundKey ? unfinished.count : null,
     loading: loading || (roundsUnknown && roundsLoading),
     error: current?.error ?? (roundsUnknown ? roundsError : null),
     retry: useCallback(() => setAttempt((value) => value + 1), []),

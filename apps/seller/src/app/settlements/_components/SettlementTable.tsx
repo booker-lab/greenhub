@@ -6,6 +6,7 @@ import { type DataColumn, DataTable } from '@/components/DataTable';
 import { StatusChip } from '@/components/StatusChip';
 import { WorkCard } from '@/components/WorkCard';
 import { useIsWide } from '@/hooks/useIsWide';
+import { payoutText } from '@/lib/receivable';
 import type { Settlement } from '../_constants';
 import { STATUS_LABEL } from '../_constants';
 import { feeText, toDateStr, toKRW } from '../_lib';
@@ -33,6 +34,12 @@ const COLUMNS: ReadonlyArray<DataColumn<Settlement>> = [
         <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
       </Link>
     ),
+  },
+  {
+    key: 'payout',
+    label: '입금',
+    className: 'whitespace-nowrap tabular-nums',
+    cell: (s) => payoutText(s) ?? '–',
   },
   {
     key: 'settledAt',
@@ -72,7 +79,10 @@ function SettlementCard({ settlement: s }: { settlement: Settlement }) {
       className="block rounded-card bg-card p-[18px] text-foreground no-underline outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
     >
       <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <StatusCell settlement={s} />
+        <span className="flex flex-wrap items-center gap-x-2">
+          <StatusCell settlement={s} />
+          <span className="text-sm whitespace-nowrap tabular-nums">{payoutText(s)}</span>
+        </span>
         <span className="ml-auto text-xl font-extrabold tracking-[-0.02em] [overflow-wrap:anywhere] tabular-nums">
           {toKRW(s.netAmount)}
         </span>

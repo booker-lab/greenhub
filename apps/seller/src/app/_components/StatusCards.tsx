@@ -5,6 +5,7 @@ import { RefreshCcw } from 'lucide-react';
 import Link from 'next/link';
 import type { OrderGroup } from '@/app/orders/_constants';
 import { buildOrdersHref } from '@/app/orders/orders-deep-link';
+import { PayoutLines } from '@/app/settlements/_components/PayoutLines';
 import { toKRW } from '@/app/settlements/_lib';
 import { CardLink, StatCard, WorkCard } from '@/components/WorkCard';
 import type { UseReceivableResult } from '@/hooks/useReceivable';
@@ -81,6 +82,7 @@ export function ReceivableSummaryCard({ receivable, loading, error, retry }: Use
           {error && !loading ? '받을 돈을 불러오지 못했어요.' : '불러오는 중…'}
         </p>
       )}
+      {main && <PayoutLines totals={main} className="mt-0.5 text-sm font-bold" />}
       {!!main?.held.count && (
         <p className={NOTE}>
           지급 보류 {main.held.count.toLocaleString()}건 {toKRW(main.held.net)}은 뺐어요.

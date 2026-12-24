@@ -1,10 +1,11 @@
-import type { RoundPackingRow } from '@greenhub/shared';
+import type { RoundPackingRow, SettlementPayoutState } from '@greenhub/shared';
 import { describe, expect, it } from 'vitest';
 import {
   buildReceivable,
-  findHeldOrderIds,
+  countUnfinishedOrders,
+  payoutLines,
+  payoutText,
   type ReceivableSettlement,
-  roundIdsToCheck,
   summarizeSettlements,
 } from './receivable';
 
@@ -13,6 +14,7 @@ const settlement = (
   status: ReceivableSettlement['status'],
   netAmount: number,
   roundId: string | null = 'round-now',
+  payout: Partial<ReceivableSettlement> = {},
 ): ReceivableSettlement => ({
   id,
   orderId: `order-${id}`,
@@ -21,48 +23,111 @@ const settlement = (
   totalAmount: netAmount + 1000,
   platformFee: 1000,
   netAmount,
+  payoutState:
+    ({ pending: 'scheduled', confirmed: 'ready' } as Record<string, SettlementPayoutState>)[
+      status
+    ] ?? null,
+  payableDate: status === 'pending' ? '2027-02-03' : null,
+  ...payout,
 });
+const held = { payoutState: 'held', payableDate: null } as const;
 const row = (orderId: string, status: RoundPackingRow['status'], cancelling = false) =>
   ({ orderId, status, cancelling }) as RoundPackingRow;
-const round = (id: string, day: string, status = 'CLOSED') => ({
+const round = (id: string, day: string) => ({
   id,
   name: `${id} 회차`,
-  status: status as 'CLOSED',
   schedule: { deliveryStartAt: `${day}T00:00:00.000Z` },
 });
 
 describe('정산을 받을 돈·받은 돈·지급 보류·취소로 가른다(work-app-convenience-plan.md Q59)', () => {
-  it('지급 보류와 취소는 받을 돈에 넣지 않고 따로 센다', () => {
-    const list = [
+  it('서버가 보류라고 알린 정산과 취소는 받을 돈에 넣지 않고 따로 센다', () => {
+    const totals = summarizeSettlements([
       settlement('a', 'pending', 10_000),
       settlement('b', 'confirmed', 20_000),
       settlement('c', 'paid', 30_000),
       settlement('d', 'cancelled', 40_000),
-      settlement('e', 'pending', 50_000),
-      settlement('f', 'paid', 60_000),
-    ];
-    // 이미 지급한 정산은 나중에 보류 사유가 생겨도 받은 돈이다.
-    const totals = summarizeSettlements(list, new Set(['order-e', 'order-f']));
+      settlement('e', 'pending', 50_000, 'round-now', held),
+      settlement('f', 'confirmed', 60_000, 'round-now', held),
+    ]);
     expect(totals.receivable).toEqual({ count: 2, net: 30_000 });
     expect(totals.pending).toEqual({ count: 1, net: 10_000 });
     expect(totals.confirmed).toEqual({ count: 1, net: 20_000 });
-    expect(totals.paid).toEqual({ count: 2, net: 90_000 });
-    expect(totals.held).toEqual({ count: 1, net: 50_000 });
+    expect(totals.paid).toEqual({ count: 1, net: 30_000 });
+    expect(totals.held).toEqual({ count: 2, net: 110_000 });
     expect(totals.cancelled).toEqual({ count: 1, net: 40_000 });
     // 매출과 수수료도 보류·취소를 뺀 같은 주문으로 센다(매출 − 수수료 = 정산액).
-    expect(totals.counted).toEqual({ count: 4, sales: 124_000, fee: 4_000, net: 120_000 });
+    expect(totals.counted).toEqual({ count: 3, sales: 63_000, fee: 3_000, net: 60_000 });
+  });
+});
+
+describe('입금할 수 있는 날(Q77)', () => {
+  const on = (id: string, payableDate: string | null, net = 10_000) =>
+    settlement(id, 'pending', net, 'round-now', { payableDate });
+  const lines = (list: ReceivableSettlement[]) => payoutLines(summarizeSettlements(list));
+
+  it('날짜가 하나면 그날부터, 여럿이면 가장 이른 날부터 차례로라고 쓴다', () => {
+    expect(lines([on('a', '2027-02-03'), on('b', '2027-02-03')])).toEqual([
+      { text: '2월 3일(수)부터 입금할 수 있어요', net: null },
+    ]);
+    expect(lines([on('a', '2027-02-10'), on('b', '2027-02-02'), on('c', '2027-02-03')])).toEqual([
+      { text: '2월 2일(화)부터 차례로 입금할 수 있어요', net: null },
+    ]);
   });
 
-  it('서버가 지급을 막는 두 경우를 보류로 본다: 열린 결제사 취소 기록, 취소·환불이 진행 중인 주문', () => {
-    const held = findHeldOrderIds(
-      [row('order-refunding', 'DELIVERED', true), row('order-fine', 'DELIVERED')],
-      [
-        { orderId: 'order-dispute', type: 'PROVIDER_REVERSAL_DETECTED', status: 'OPEN' },
-        { orderId: 'order-resolved', type: 'PROVIDER_REVERSAL_DETECTED', status: 'RESOLVED' },
-        { orderId: 'order-notice', type: 'CUSTOMER_NOTICE_FAILED', status: 'OPEN' },
-      ],
-    );
-    expect([...held].sort()).toEqual(['order-dispute', 'order-refunding']);
+  it('모두 확정이면 지금, 섞이면 금액과 함께 나눠 쓴다', () => {
+    expect(lines([settlement('a', 'confirmed', 20_000)])).toEqual([
+      { text: '지금 입금할 수 있어요', net: null },
+    ]);
+    expect(lines([settlement('a', 'confirmed', 20_000), on('b', '2027-02-03', 7_000)])).toEqual([
+      { text: '지금 입금할 수 있어요', net: 20_000 },
+      { text: '2월 3일(수)부터 입금할 수 있어요', net: 7_000 },
+    ]);
+  });
+
+  it('날짜를 모르는 정산은 확인 중이라고 쓰고, 읽을 수 없는 날짜를 지어내지 않는다', () => {
+    const unknown = { text: '입금할 수 있는 날을 확인하고 있어요', net: null };
+    expect(lines([on('a', null)])).toEqual([unknown]);
+    expect(lines([on('a', '2027-02-31')])).toEqual([unknown]);
+    expect(lines([on('a', '곧')])).toEqual([unknown]);
+    expect(lines([on('a', null, 3_000), on('b', '2027-02-03', 7_000)])).toEqual([
+      { text: '2월 3일(수)부터 입금할 수 있어요', net: 7_000 },
+      { text: '입금할 수 있는 날을 확인하고 있어요', net: 3_000 },
+    ]);
+  });
+
+  it('보류·지급 완료·취소만 있거나 정산이 없으면 날짜를 쓰지 않는다', () => {
+    expect(
+      lines([
+        settlement('a', 'pending', 1, 'round-now', held),
+        settlement('b', 'paid', 1),
+        settlement('c', 'cancelled', 1),
+      ]),
+    ).toEqual([]);
+    expect(lines([])).toEqual([]);
+  });
+
+  it('새 칸이 없는 이전 서버의 정산은 "지금"으로 잘못 보이지 않고 날짜 없이 금액만 센다', () => {
+    const old = (id: string, status: ReceivableSettlement['status']) =>
+      settlement(id, status, 10_000, 'round-now', {
+        payoutState: undefined,
+        payableDate: undefined,
+      });
+    const list = [old('a', 'confirmed'), old('b', 'pending')];
+    expect(summarizeSettlements(list).receivable).toEqual({ count: 2, net: 20_000 });
+    expect(lines(list)).toEqual([]);
+    expect(payoutText(old('a', 'confirmed'))).toBeNull();
+  });
+
+  it('주문별 목록 한 줄에 짧게 쓴다', () => {
+    expect(payoutText(on('a', '2027-02-03'))).toBe('2월 3일부터');
+    expect(payoutText(on('a', null))).toBe('날짜 확인 중');
+    expect(payoutText(settlement('a', 'confirmed', 1))).toBe('지금 가능');
+    expect(payoutText(settlement('a', 'confirmed', 1, null, held))).toBe('지급 보류');
+    // 한국 시각으로 2월 5일 새벽에 지급했다.
+    const paidAt = '2027-02-04T16:00:00.000Z';
+    expect(payoutText({ ...settlement('a', 'paid', 1), paidAt })).toBe('2월 5일 지급');
+    expect(payoutText({ ...settlement('a', 'paid', 1), paidAt: null })).toBeNull();
+    expect(payoutText(settlement('a', 'cancelled', 1))).toBeNull();
   });
 });
 
@@ -70,55 +135,36 @@ describe('이번 회차 받을 돈', () => {
   const rounds = [
     round('round-old', '2026-12-08'),
     round('round-now', '2026-12-15'),
-    round('round-next', '2026-12-22', 'OPEN'),
+    round('round-next', '2026-12-22'),
   ];
 
   it('배송이 끝난 주문이 있는 가장 늦은 회차를 이번 회차로 본다', () => {
-    const result = buildReceivable({
-      rounds,
-      settlements: [
-        settlement('a', 'pending', 10_000),
-        settlement('b', 'confirmed', 20_000, 'round-old'),
-        settlement('c', 'paid', 5_000, 'round-old'),
-        settlement('d', 'pending', 7_000, null),
-      ],
-      rows: new Map([
-        [
-          'round-now',
-          [
-            row('order-a', 'DELIVERED'),
-            row('x', 'DELIVERING'),
-            row('y', 'DELIVERY_HELD'),
-            row('z', 'PREPARING', true),
-          ],
-        ],
-      ]),
-      issues: [],
-    });
+    const result = buildReceivable(rounds, [
+      settlement('b', 'confirmed', 20_000, 'round-old'),
+      settlement('a', 'pending', 10_000),
+      settlement('c', 'paid', 5_000, 'round-old'),
+      settlement('d', 'pending', 7_000, null),
+    ]);
     expect(result.round).toEqual({ id: 'round-now', name: 'round-now 회차' });
     expect(result.current.receivable).toEqual({ count: 1, net: 10_000 });
-    // 배송이 끝나지 않은 주문은 금액에 섞지 않고 건수만 알린다. 취소 처리 중인 주문은 세지 않는다.
-    expect(result.unfinishedCount).toBe(2);
     // 지난 회차에서 아직 받지 못한 돈과 회차를 모르는 옛 정산은 따로 보인다.
     expect(result.earlier.receivable).toEqual({ count: 2, net: 27_000 });
   });
 
   it('정산이 아직 없으면 0원이고 회차도 정하지 않는다', () => {
-    const result = buildReceivable({ rounds, settlements: [], rows: new Map(), issues: [] });
+    const result = buildReceivable(rounds, []);
     expect(result.round).toBeNull();
     expect(result.current.receivable).toEqual({ count: 0, net: 0 });
-    expect(result.unfinishedCount).toBeNull();
   });
 
-  it('보류를 가리려고 읽을 회차는 아직 받지 못한 정산이 있는 회차와 가장 최근 정산의 회차다', () => {
+  it('배송이 끝나지 않은 주문을 센다. 취소 처리 중인 주문은 세지 않는다', () => {
     expect(
-      roundIdsToCheck([
-        settlement('a', 'paid', 1, 'round-now'),
-        settlement('b', 'confirmed', 1, 'round-old'),
-        settlement('c', 'pending', 1, 'round-old'),
-        settlement('d', 'paid', 1, 'round-older'),
-        settlement('e', 'pending', 1, null),
+      countUnfinishedOrders([
+        row('order-a', 'DELIVERED'),
+        row('x', 'DELIVERING'),
+        row('y', 'DELIVERY_HELD'),
+        row('z', 'PREPARING', true),
       ]),
-    ).toEqual(['round-now', 'round-old']);
+    ).toBe(2);
   });
 });

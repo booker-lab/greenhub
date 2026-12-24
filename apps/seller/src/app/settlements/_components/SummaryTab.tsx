@@ -37,14 +37,14 @@ export function SummaryTab({
   const quick = PERIODS.find((item) => item.key === period);
   const { from, to } = quick ? periodRange(quick.key, today) : { from: period, to: period };
   const { settlements, loading, error, retry } = usePeriodSettlements(from, to);
-  const held = receivable.receivable?.heldOrderIds;
-  const totals = settlements && held ? summarizeSettlements(settlements, held) : null;
+  const totals = settlements && summarizeSettlements(settlements);
 
   return (
     <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2 lg:gap-5">
       <div className="flex min-w-0 flex-col gap-3">
         <ReceivableCard
           receivable={receivable.receivable}
+          unfinished={receivable.unfinished}
           loading={receivable.loading}
           error={receivable.error}
           onRetry={receivable.retry}
@@ -70,9 +70,9 @@ export function SummaryTab({
         </div>
         {error ? (
           <ErrorState text={error} onRetry={retry} />
-        ) : loading || (!totals && receivable.loading) ? (
+        ) : loading || !totals ? (
           <LoadingState />
-        ) : totals ? (
+        ) : (
           <WorkCard title={quick ? `${quick.label} 정산액` : `${dayText(from)} 정산액`}>
             {quick && (
               <p className={`${HINT} tabular-nums`}>
@@ -105,9 +105,6 @@ export function SummaryTab({
               ]}
             />
           </WorkCard>
-        ) : (
-          // 보류를 가리지 못하면 합계도 정하지 않는다. 다시 부르는 버튼은 받을 돈 카드에 있다.
-          <p className={`${HINT} px-1`}>받을 돈을 불러온 뒤에 합계를 보여 드려요.</p>
         )}
       </section>
     </div>
