@@ -754,7 +754,7 @@ export class AdminService {
   // 목록은 "더 보기"로 이어 받고(hasMore·nextCursor), 행에 가게 이름·주문번호·보류 사유·회수 필드,
   // 지급 대상(confirmed) 행에는 정산 계좌를 붙인다. 합계는 getSettlementsSummary가 같은 조건 전체로 계산한다.
   getSettlements(dto: QueryAdminSettlementsDto) {
-    return listAdminSettlements(this.firestore, dto);
+    return listAdminSettlements(this.firestore, dto, this.settlements.confirmDelayDays);
   }
 
   getSettlementsSummary(dto: AdminSettlementFilterDto) {
