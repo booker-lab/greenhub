@@ -6,6 +6,7 @@
 // 저장소의 firestore.rules가 그대로 적용된다(운영과 같은 읽기 규칙).
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
 import net from 'node:net';
 import { toFirestoreFields } from '../dev/local/seed-seller-orders.mjs';
 
@@ -41,9 +42,33 @@ export async function assertEmulatorPortsFree() {
   }
 }
 
+/**
+ * firebase CLI를 찾는다. dev:local(scripts/dev/local/launcher.mjs)과 같은 순서다:
+ * GREENHUB_FIREBASE_COMMAND → 저장소 scripts에 설치된 것 → PATH의 firebase.
+ * Windows는 셸로 실행하므로 전체 경로는 공백에서 끊기지 않게 따옴표로 싼다.
+ */
+export function resolveFirebaseCommand({
+  root,
+  env = process.env,
+  platform = process.platform,
+  fileExists = fs.existsSync,
+}) {
+  const windows = platform === 'win32';
+  const bundled = path.join(
+    root,
+    'scripts',
+    'node_modules',
+    '.bin',
+    windows ? 'firebase.CMD' : 'firebase',
+  );
+  const configured = env.GREENHUB_FIREBASE_COMMAND || (fileExists(bundled) ? bundled : null);
+  if (configured) return windows ? `"${configured}"` : configured;
+  return windows ? 'firebase.cmd' : 'firebase';
+}
+
 /** firebase CLI로 Auth·Firestore 에뮬레이터를 띄운다. 반환값의 stop()으로 프로세스 트리를 끈다. */
 export function startEmulators({ root, logFile }) {
-  const command = process.platform === 'win32' ? 'firebase.cmd' : 'firebase';
+  const command = resolveFirebaseCommand({ root });
   const child = spawn(
     command,
     ['emulators:start', '--only', 'auth,firestore', '--project', EMULATOR.projectId],
