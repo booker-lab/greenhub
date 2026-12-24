@@ -67,9 +67,17 @@ function SectionPhoto({ src, alt }: { src: string | undefined; alt: string }) {
   );
 }
 
-/** 이름·가격 아래의 크기 한 줄. 값이 있는 칸만 나눠 놓는다. */
+/** 이름·가격 아래의 크기 한 줄. 값이 있는 칸만 나눠 놓고, 하나뿐이면 상자 없이 글로 쓴다("꽃대 2대"). */
 export function SizeFacts({ facts }: { facts: SizeSection['facts'] }) {
   if (facts.length === 0) return null;
+  if (facts.length === 1) {
+    return (
+      <p className="m-0 mt-1 tabular-nums" style={SECONDARY}>
+        {facts[0].label}{' '}
+        <span style={{ color: 'var(--color-text)', ...BOLD }}>{facts[0].value}</span>
+      </p>
+    );
+  }
   return (
     <dl className="m-0 mt-3.5 flex rounded-lg bg-card py-3 pc:mt-3 pc:py-2">
       {facts.map(({ label, value }, index) => (
@@ -172,7 +180,7 @@ export function ArrivalSteps({
       title: auctionAt ? `${auctionAt}, 경매` : '새벽 경매',
       text: '주문받은 수만큼 직접 골라요',
     },
-    { title: '같은 날, 포장', text: '같은 날 포장해 배송을 준비해요' },
+    { title: '같은 날, 포장', text: '포장해서 배송을 준비해요' },
     {
       title: `${formatRoundTime(schedule.deliveryEndAt) ?? '화요일 오전 9시'}까지, 문 앞`,
       text: '도착하면 문 앞 사진을 볼 수 있어요',

@@ -243,7 +243,8 @@ const PRODUCTS = PRODUCT_SPECS.map((spec, i) => ({
 
 // 상세만 보는 상품(scenario 'detail-products'에서 판매 중 회차에 든다). 목록에는 없어 홈·상품 탭 촬영을 바꾸지 않는다.
 // - product-full: 사진 다섯 종류와 모든 칸을 채운 상품. 예시 사진이 세 장뿐이라 주소에 순번을 붙여 다섯 장으로 만든다.
-// - product-bare: 운영 상품처럼 사진 한 장뿐이고 고르는 기준·크기·품종 글이 없는 상품. 이름도 그때처럼 영문과 숫자다.
+// - product-bare: 운영 상품처럼 사진 한 장뿐이고 고르는 기준·크기·한마디·품종 글이 없는 상품.
+//   꽃대 수만 알 수 있어 크기 한 줄이 한 칸이다. AI 문구(content)는 있지만 화면에 나오면 안 된다.
 const FULL_PHOTOS = [0, 1, 2, 3, 4].map((slot) => `${photoUrls(slot)[0]}&slot=${slot}`);
 const DETAIL_PRODUCTS = [
   {
@@ -275,10 +276,11 @@ const DETAIL_PRODUCTS = [
     updatedAt: '2026-09-28T01:00:00.000Z',
     selection: {
       colors: ['화이트'],
-      stemType: '가지',
+      stemType: '쌍대',
       fragrance: 'none',
       bloomCondition: 'half',
       bundleUnit: '1분',
+      careLevel: 'normal',
     },
     content: { headline: 'AI 헤드라인', description: 'AI 설명', isEditedByUser: false },
   },

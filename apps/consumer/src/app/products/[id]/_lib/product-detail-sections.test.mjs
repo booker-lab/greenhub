@@ -124,7 +124,7 @@ test('빈 칸은 그 구역만 빼고 AI 문구(content)는 구역 데이터에 
   assert.deepEqual(sections.flower.occasions, ['부모님 선물', '거실·현관 장식']);
   // 품종·색상·판매 단위·출하 형태 줄은 뺀다(Q95).
   assert.deepEqual(sections.flower.rows, [
-    { label: '꽃 핀 정도', value: '반개화' },
+    { label: '꽃 핀 정도', value: '반쯤 핀 상태' },
     { label: '향기', value: '은은함' },
     { label: '돌보기', value: '쉬움' },
     { label: '관상 기간', value: '60~90일' },

@@ -256,6 +256,28 @@ test('사진 한 장뿐이고 글이 없으면 그 구역만 빼고, 도착 과�
   assert.doesNotMatch(introOnly, /예시 사진/);
 });
 
+test('운영 상품처럼 꽃대 수만 알면 상자 대신 "꽃대 2대" 한 줄로 쓰고 AI 문구는 보이지 않는다', () => {
+  features.add('size-info');
+  const html = renderDetail({
+    product: {
+      images: ['1.jpg'],
+      selection: {
+        stemType: '쌍대',
+        fragrance: 'none',
+        bloomCondition: 'half',
+        careLevel: 'normal',
+      },
+      content: { headline: 'AI 헤드라인', description: 'AI 설명' },
+    },
+    variety: null,
+  });
+  features.clear();
+  const line = html.match(/<p[^>]*>꽃대 <span[^>]*>2대<\/span><\/p>/);
+  assert.ok(line);
+  assertOrder(html, ['12,000원', line[0], '주문 마감', '꽃 핀 정도', '반쯤 핀 상태', '보통']);
+  assert.doesNotMatch(html, /<dt[^>]*>꽃대|받아 보시는 크기|AI 헤드라인|AI 설명/);
+});
+
 test('기능이 꺼져 있으면 크기 값과 가게 소개를 보이지 않고, 크기 사진과 연락처는 남긴다', () => {
   const html = renderDetail({ product: fullProduct, variety: fullVariety });
   assert.doesNotMatch(html, /약 60cm|약 14송이|500ml|매주 경매에서 고르는 꽃집|판매자 화면 보기/);

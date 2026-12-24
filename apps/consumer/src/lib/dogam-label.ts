@@ -11,9 +11,9 @@ export const FRAGRANCE_LABEL: Record<string, string> = {
   strong: '진함',
 };
 export const BLOOM_LABEL: Record<string, string> = {
-  bud: '봉오리',
-  half: '반개화',
-  full: '활짝 핌',
+  bud: '봉오리 상태',
+  half: '반쯤 핀 상태',
+  full: '활짝 핀 상태',
 };
 export const CARE_LABEL: Record<string, string> = {
   easy: '쉬움',
@@ -94,13 +94,13 @@ export function dogamLabelParts(product: DogamSource | undefined | null): string
   return orderedParts(product, LABEL_ORDER);
 }
 
-/** "봉오리 · 쌍대 · 높이 약 60cm". 값이 하나도 없으면 빈 문자열. */
+/** "봉오리 상태 · 쌍대 · 높이 약 60cm". 값이 하나도 없으면 빈 문자열. */
 export function dogamLabel(product: DogamSource | undefined | null): string {
   return dogamLabelParts(product).join(' · ');
 }
 
 /**
- * 회차 타일용 짧은 라벨. "반개화 · 높이 약 55cm · 관리 쉬움"처럼 최대 3개다.
+ * 회차 타일용 짧은 라벨. "반쯤 핀 상태 · 높이 약 55cm · 관리 쉬움"처럼 최대 3개다.
  * 셋 중 빈 값이 있으면 꽃대 → 향 → 화분 지름 → 송이 수 → 빛 → 놓을 곳 순서로 뒤를 채운다.
  */
 export function dogamTileLabel(product: DogamSource | undefined | null): string {

@@ -26,7 +26,7 @@ test('도감 라벨은 개화·꽃대·향·관리·크기·빛·놓을 곳 순�
       light: 'medium',
       placements: ['living', 'office'],
     }),
-    '봉오리 · 쌍대 · 향 은은함 · 관리 쉬움 · 높이 약 60cm · 화분 지름 12cm · 약 8송이 · 반그늘 · 거실, 사무실',
+    '봉오리 상태 · 쌍대 · 향 은은함 · 관리 쉬움 · 높이 약 60cm · 화분 지름 12cm · 약 8송이 · 반그늘 · 거실, 사무실',
   );
 });
 
@@ -44,11 +44,11 @@ test('회차 타일 라벨은 개화·높이·관리 셋만 보이고 빈 값은
     placements: ['living', 'office'],
   };
   // 전부 있음
-  assert.equal(dogamTileLabel(full), '봉오리 · 높이 약 60cm · 관리 쉬움');
+  assert.equal(dogamTileLabel(full), '봉오리 상태 · 높이 약 60cm · 관리 쉬움');
   // 높이 없음: 꽃대로 채운다
   assert.equal(
     dogamTileLabel({ ...full, size: { potDiameterCm: 12, bloomCount: 8 } }),
-    '봉오리 · 관리 쉬움 · 쌍대',
+    '봉오리 상태 · 관리 쉬움 · 쌍대',
   );
   // 셋 다 없음: 남은 속성을 순서대로 채운다
   assert.equal(
@@ -71,7 +71,7 @@ test('"이 꽃의 모습" 표는 개화 상태·향기·관리 난이도 순서�
       selection: { bloomCondition: 'half', fragrance: 'light', careLevel: 'easy' },
     }),
     [
-      { label: '개화 상태', value: '반개화' },
+      { label: '개화 상태', value: '반쯤 핀 상태' },
       { label: '향기', value: '은은함' },
       { label: '관리 난이도', value: '쉬움' },
     ],
@@ -81,11 +81,11 @@ test('"이 꽃의 모습" 표는 개화 상태·향기·관리 난이도 순서�
 test('"이 꽃의 모습" 표는 값이 없는 줄을 빼고, 하나도 없으면 줄이 없다', () => {
   // 개화만 있음
   assert.deepEqual(flowerLookRows({ selection: { bloomCondition: 'bud' } }), [
-    { label: '개화 상태', value: '봉오리' },
+    { label: '개화 상태', value: '봉오리 상태' },
   ]);
   // 가운데(향기)만 빠짐: 구분자나 빈 줄 없이 두 줄
   assert.deepEqual(flowerLookRows({ selection: { bloomCondition: 'full', careLevel: 'hard' } }), [
-    { label: '개화 상태', value: '활짝 핌' },
+    { label: '개화 상태', value: '활짝 핀 상태' },
     { label: '관리 난이도', value: '어려움' },
   ]);
   // 셋 다 없음
