@@ -1,4 +1,5 @@
 import type { SaleRound, SaleRoundItem } from '@greenhub/shared';
+import type { ReactNode } from 'react';
 import HandwrittenNote from '@/components/HandwrittenNote';
 import { roundOrderCloseStep } from '@/lib/round-close-step';
 import {
@@ -17,11 +18,8 @@ interface RoundPurchasePanelProps {
   item: SaleRoundItem;
   state: RoundItemState;
   isPurchasable: boolean;
-  /** 키·꽃대·꽃 송이. 비면 줄째 뺀다. */
   sizeFacts: SizeSection['facts'];
-  /** 이번 회차 한마디. 없으면 손글씨 카드를 뺀다. */
   note: string | null;
-  /** 손글씨 카드에 쓸 가게 이름. 아직 모르면 null. */
   storeName: string | null;
 }
 
@@ -34,8 +32,80 @@ function arrivalLabel(deliveryEndAt: string, nowMillis: number): string {
   return `${day}${part ? ` ${part}` : ''} 도착`;
 }
 
-// 상품 상세의 회차 요약(ui-redesign-plan.md §3): 상품명 → 가격과 도착일 한 줄 → 크기 한 줄 → 손글씨 한마디.
-// 상품명은 회차에 올린 시점의 이름(productNameSnapshot)을 쓴다. 일정은 RoundScheduleSteps, 필수 고지는 RoundPurchaseNotices.
+/**
+ * 상품 상세의 요약(ui-redesign-plan.md §3): 상품명 → 가격과 도착일 한 줄 → 크기 한 줄 → 손글씨 한마디.
+ * 값만 받아 그린다. 판매자 미리보기는 도착일 없이 쓰고, 아직 가격이 없으면 가격 줄을 뺀다.
+ */
+export function RoundSummary({
+  name,
+  price,
+  priceMuted = false,
+  arrival,
+  sizeFacts,
+  note,
+  storeName,
+}: {
+  name: string;
+  price: number | null;
+  /** 끝난 회차·품절처럼 살 수 없는 가격을 옅게 쓴다. */
+  priceMuted?: boolean;
+  arrival?: ReactNode;
+  /** 키·꽃대·꽃 송이. 비면 줄째 뺀다. */
+  sizeFacts: SizeSection['facts'];
+  /** 이번 회차 한마디. 없으면 손글씨 카드를 뺀다. */
+  note: string | null;
+  /** 손글씨 카드에 쓸 가게 이름. 아직 모르면 null. */
+  storeName: string | null;
+}) {
+  return (
+    <>
+      <h1
+        id="round-purchase-title"
+        className="m-0 text-[34px] leading-[1.26]"
+        style={{
+          color: 'var(--color-text)',
+          fontFamily: 'var(--font-title)',
+          fontWeight: 'var(--fw-bold)',
+          letterSpacing: '-0.03em',
+          textWrap: 'balance',
+        }}
+      >
+        {name}
+      </h1>
+      {(price !== null || arrival) && (
+        <div className="mt-1 flex flex-wrap items-baseline gap-x-2">
+          {price !== null && (
+            <p
+              className="m-0 text-[26px] leading-[1.5] tabular-nums"
+              style={{
+                color: priceMuted ? 'var(--color-text-secondary)' : 'var(--color-text)',
+                fontWeight: 'var(--fw-bold)',
+              }}
+            >
+              {price.toLocaleString('ko-KR')}원
+            </p>
+          )}
+          {arrival && (
+            <p className="m-0" style={{ color: 'var(--color-text-secondary)' }}>
+              {arrival}
+            </p>
+          )}
+        </div>
+      )}
+      <SizeFacts facts={sizeFacts} />
+      {note && (
+        <HandwrittenNote
+          note={note}
+          source={`${storeName ? `${storeName} · ` : ''}이번 회차 한마디`}
+          className="mt-5 pc:mt-4 !rotate-[-1.2deg]"
+        />
+      )}
+    </>
+  );
+}
+
+// 회차 상품의 요약. 상품명은 회차에 올린 시점의 이름(productNameSnapshot), 가격은 회차 가격(roundPrice)을 쓴다.
+// 일정은 RoundScheduleSteps, 필수 고지는 RoundPurchaseNotices.
 export default function RoundPurchasePanel({
   round,
   item,
@@ -66,51 +136,29 @@ export default function RoundPurchasePanel({
       data-round-state={state}
       data-round-purchasable={isPurchasable}
     >
-      <h1
-        id="round-purchase-title"
-        className="m-0 text-[34px] leading-[1.26]"
-        style={{
-          color: 'var(--color-text)',
-          fontFamily: 'var(--font-title)',
-          fontWeight: 'var(--fw-bold)',
-          letterSpacing: '-0.03em',
-          textWrap: 'balance',
-        }}
-      >
-        {item.productNameSnapshot}
-      </h1>
-      <div className="mt-1 flex flex-wrap items-baseline gap-x-2">
-        <p
-          className="m-0 text-[26px] leading-[1.5] tabular-nums"
-          style={{
-            color: isPurchasable || notOpenYet ? 'var(--color-text)' : 'var(--color-text-secondary)',
-            fontWeight: 'var(--fw-bold)',
-          }}
-        >
-          {item.roundPrice.toLocaleString('ko-KR')}원
-        </p>
-        <p className="m-0" style={{ color: 'var(--color-text-secondary)' }}>
-          {statusLabel && (
-            <>
-              <strong style={{ color: 'var(--color-text)', fontWeight: 'var(--fw-bold)' }}>
-                {statusLabel}
-              </strong>
-              {'\u00a0· '}
-            </>
-          )}
-          <span className="whitespace-nowrap">
-            {arrivalLabel(round.schedule.deliveryEndAt, Date.now())}
-          </span>
-        </p>
-      </div>
-      <SizeFacts facts={sizeFacts} />
-      {note && (
-        <HandwrittenNote
-          note={note}
-          source={`${storeName ? `${storeName} · ` : ''}이번 회차 한마디`}
-          className="mt-5 pc:mt-4 !rotate-[-1.2deg]"
-        />
-      )}
+      <RoundSummary
+        name={item.productNameSnapshot}
+        price={item.roundPrice}
+        priceMuted={!isPurchasable && !notOpenYet}
+        arrival={
+          <>
+            {statusLabel && (
+              <>
+                <strong style={{ color: 'var(--color-text)', fontWeight: 'var(--fw-bold)' }}>
+                  {statusLabel}
+                </strong>
+                {'\u00a0· '}
+              </>
+            )}
+            <span className="whitespace-nowrap">
+              {arrivalLabel(round.schedule.deliveryEndAt, Date.now())}
+            </span>
+          </>
+        }
+        sizeFacts={sizeFacts}
+        note={note}
+        storeName={storeName}
+      />
     </section>
   );
 }

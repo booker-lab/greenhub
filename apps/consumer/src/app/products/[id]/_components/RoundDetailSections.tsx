@@ -170,11 +170,12 @@ export function ArrivalSteps({
   photo,
   name,
 }: {
-  schedule: SaleRound['schedule'];
+  /** 회차가 없으면 null이고 날짜 없이 순서만 쓴다. */
+  schedule: SaleRound['schedule'] | null;
   photo: string | undefined;
   name: string;
 }) {
-  const auctionAt = formatRoundTime(schedule.auctionAt);
+  const auctionAt = schedule && formatRoundTime(schedule.auctionAt);
   const steps = [
     {
       title: auctionAt ? `${auctionAt}, 경매` : '새벽 경매',
@@ -182,7 +183,9 @@ export function ArrivalSteps({
     },
     { title: '같은 날, 포장', text: '포장해서 배송을 준비해요' },
     {
-      title: `${formatRoundTime(schedule.deliveryEndAt) ?? '화요일 오전 9시'}까지, 문 앞`,
+      title: schedule
+        ? `${formatRoundTime(schedule.deliveryEndAt) ?? '화요일 오전 9시'}까지, 문 앞`
+        : '문 앞 도착',
       text: '도착하면 문 앞 사진을 볼 수 있어요',
     },
   ];

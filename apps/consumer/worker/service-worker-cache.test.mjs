@@ -47,6 +47,9 @@ async function loadConfigModule() {
   return module.exports;
 }
 
+const { getPathMatch } = createRequire(import.meta.url)(
+  'next/dist/shared/lib/router/utils/path-match',
+);
 const {
   networkOnlyRuntimeCaching,
   BASE_CSP_HEADER_SOURCE,
@@ -75,6 +78,82 @@ test('보안 헤더와 이미지 최적화 허용 범위를 고정한다', async
   assert.doesNotMatch(csp, /script-src|style-src|connect-src|default-src|form-action/);
 });
 
+const COMMON_HEADERS = {
+  'X-Frame-Options': 'SAMEORIGIN',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Strict-Transport-Security': 'max-age=63072000; includeSubDomains; preload',
+};
+const BASE_CSP = "object-src 'none'; base-uri 'self'; frame-ancestors 'self'";
+
+/** 이 경로의 응답에 붙는 헤더. Vercel은 대소문자를 가리고 next start는 가리지 않는다. */
+async function headersFor(path, { sensitive }) {
+  const result = {};
+  for (const { source, headers } of await nextConfig.headers()) {
+    if (
+      getPathMatch(source, { removeUnnamedParams: true, strict: true, sensitive })(path) === false
+    )
+      continue;
+    for (const { key, value } of headers) result[key] = value;
+  }
+  return result;
+}
+
+test('판매자 앱의 틀 안에 뜨는 것은 /preview/product 하나이고 나머지 경로의 헤더는 그대로다', async () => {
+  for (const sensitive of [true, false]) {
+    const at = (path) => headersFor(path, { sensitive });
+    // proxy가 nonce CSP를 다는 화면에는 강제 CSP가 없다.
+    for (const path of [
+      '/login',
+      '/cart',
+      '/mypage',
+      '/mypage/orders/o-1',
+      '/checkout',
+      '/checkout/success',
+      '/order/success',
+    ]) {
+      assert.deepEqual(await at(path), COMMON_HEADERS, path);
+    }
+    for (const path of [
+      '/',
+      '/products/x',
+      '/category',
+      '/privacy',
+      '/api/auth/session',
+      '/_next/static/chunks/main.js',
+      '/sw.js',
+      '/login/extra',
+      '/preview',
+      '/preview/',
+      '/preview/product/',
+      '/preview/product/x',
+      '/preview/products',
+      '/x/preview/product',
+      '//preview/product',
+      '/preview%2Fproduct',
+      '/%70review/product',
+    ]) {
+      assert.deepEqual(
+        await at(path),
+        { ...COMMON_HEADERS, 'Content-Security-Policy': BASE_CSP },
+        path,
+      );
+    }
+    const { 'X-Frame-Options': _dropped, ...rest } = COMMON_HEADERS;
+    assert.deepEqual(await at('/preview/product'), {
+      ...rest,
+      'Content-Security-Policy':
+        "object-src 'none'; base-uri 'self'; frame-ancestors https://seller.greenlove.co.kr",
+    });
+  }
+  // 대소문자가 다른 주소는 없는 화면이다. 운영(Vercel)에서는 다른 경로와 헤더가 같다.
+  assert.deepEqual(await headersFor('/Preview/Product', { sensitive: true }), {
+    ...COMMON_HEADERS,
+    'Content-Security-Policy': BASE_CSP,
+  });
+});
+
 function matchingRule(href, headers = {}) {
   const url = new URL(href);
   const request = new Request(href, { headers });
@@ -91,6 +170,9 @@ test('API·인증·세션·배송 사진 요청은 NetworkOnly 규칙이 먼저 
     [`${API}/orders/my?limit=20`],
     ['https://other-api.example.test/notifications/me', { Authorization: 'Bearer t' }],
     [`${APP}/api/auth/session`],
+    // 판매자 앱 안에 뜨는 미리보기 화면은 캐시하지 않는다.
+    [`${APP}/preview/product`],
+    [`${APP}/preview/product?_rsc=1`],
     [
       'https://storage.googleapis.com/bucket/orders/o1/p1.jpg?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Signature=abc',
     ],

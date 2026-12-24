@@ -4,6 +4,7 @@
 // 화면을 추가할 때 경로를 여기에 더한다.
 import { hoursFromNow, visualNow } from '../clock.mjs';
 import { photoUrls } from '../photos.mjs';
+import { PREVIEW_PARENT_PATH } from '../preview-parent.mjs';
 
 const STORE_ID = 'store-visual-0001';
 const STORE_NAME = '디어 오키드';
@@ -1522,9 +1523,25 @@ export const routes = [
 // (apps/consumer/src/app/checkout/_components/CheckoutForm.tsx의 Checkbox label).
 const CHECKOUT_CONFIRM = '주문 상품·수량·회차 가격을 확인했어요(필수)';
 
+// ── 판매자 앱이 여는 상품 상세 미리보기: 저장 전 값(packages/shared/src/product-preview.ts) ──
+export const PREVIEW_FULL = {
+  product: DETAIL_PRODUCTS[0],
+  variety: VARIETY,
+  roundNote: null,
+  storeName: STORE_NAME,
+};
+// 막 등록하기 시작한 상품: 사진 한 장뿐이고 이름과 가격이 비었다.
+export const PREVIEW_BARE = {
+  product: { name: '', price: 0, images: DETAIL_PRODUCTS[1].images },
+  variety: null,
+  roundNote: null,
+  storeName: STORE_NAME,
+};
+
 /**
  * 자동 캡처 대상 화면. id는 파일 이름, group은 보고서 묶음이다.
  * auth: false면 로그인 없이 연다.
+ * preview: 판매자 앱 역할의 시험 페이지가 상품 상세 미리보기를 iframe으로 열고 보낼 값(preview-parent.mjs).
  * devLogin: true는 하네스 전용 이메일 로그인 칸(E2E_TEST)을 쓰는 화면이다. 운영 빌드(--prod)에는 그 칸이 없어
  * 정상 판정에서 빠진다(셀러 firestore: true 화면과 같은 처리). dev 촬영으로 비교한다.
  */
@@ -1641,6 +1658,29 @@ export const screens = [
     path: '/products/product-1',
     auth: false,
     scenario: 'legacy-store',
+  },
+  {
+    id: 'preview-full',
+    group: '둘러보기',
+    title: '상품 상세 미리보기 · 모든 칸을 채움',
+    path: PREVIEW_PARENT_PATH,
+    auth: false,
+    preview: { data: PREVIEW_FULL, height: 4480 },
+  },
+  {
+    id: 'preview-bare',
+    group: '둘러보기',
+    title: '상품 상세 미리보기 · 사진 한 장, 이름과 가격 없음',
+    path: PREVIEW_PARENT_PATH,
+    auth: false,
+    preview: { data: PREVIEW_BARE, height: 1780 },
+  },
+  {
+    id: 'preview-direct',
+    group: '둘러보기',
+    title: '상품 상세 미리보기 · 판매자 앱 밖에서 직접 엶',
+    path: '/preview/product',
+    auth: false,
   },
   {
     id: 'login',

@@ -3,18 +3,19 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const source = readFileSync(new URL('./DetailExtras.tsx', import.meta.url), 'utf8');
-const detailSource = readFileSync(
-  new URL('../../app/products/[id]/_components/RoundProductDetail.tsx', import.meta.url),
-  'utf8',
-);
+const detailDirectory = '../../app/products/[id]/_components';
+const readDetail = (name) =>
+  readFileSync(new URL(`${detailDirectory}/${name}.tsx`, import.meta.url), 'utf8');
 
 test('상품 정보 고시 칸은 기능 토글 검사 없이 항상 그린다', () => {
-  const line = detailSource.split('\n').find((row) => row.includes('<ProductNoticeSection'));
+  const line = readDetail('RoundDetailContent')
+    .split('\n')
+    .find((row) => row.includes('<ProductNoticeSection'));
   assert.ok(line, '회차 상품 상세가 ProductNoticeSection을 그려야 한다');
   // `{조건 && <ProductNoticeSection …` 처럼 조건을 걸면 줄이 태그로 시작하지 않는다.
   assert.match(line.trim(), /^<ProductNoticeSection /, '고시 칸에 조건을 걸면 안 된다');
   // 생산자 칸이 비었을 때 쓸 매장명도 토글과 상관없이 읽는다.
-  assert.match(detailSource, /useStoreProfile\(product\.storeId \?\? null\)/);
+  assert.match(readDetail('RoundProductDetail'), /useStoreProfile\(product\.storeId \?\? null\)/);
   assert.match(line, /storeName=\{store\?\.name \?\? null\}/);
 });
 

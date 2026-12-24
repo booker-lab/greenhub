@@ -1,6 +1,5 @@
 import {
   type Product,
-  type SaleRoundItem,
   type Variety,
   type VarietyOccasion,
   VARIETY_OCCASION_LABELS,
@@ -48,10 +47,19 @@ export interface ResolvedProductDetailSections {
   careGuide: CareGuideSection | null;
 }
 
+/** 구역이 읽는 상품·품종의 칸. 저장 전 값(판매자 미리보기)도 같은 모양으로 넘긴다. */
+type DetailProduct = Pick<
+  Product,
+  'images' | 'photoByKind' | 'pickCriteria' | 'size' | 'selection' | 'careGuide'
+>;
+type DetailVariety = Partial<
+  Pick<Variety, 'intro' | 'careGuide' | 'occasions' | 'bloomDuration'>
+>;
+
 interface ProductDetailSectionInput {
-  product: Product | null | undefined;
-  variety: Variety | null | undefined;
-  roundItem?: Pick<SaleRoundItem, 'roundNote'> | null | undefined;
+  product: DetailProduct | null | undefined;
+  variety: DetailVariety | null | undefined;
+  roundItem?: { roundNote?: string | null } | null | undefined;
 }
 
 const VARIETY_CARE_FIELDS = [
@@ -83,7 +91,7 @@ export function resolvePickCriteria(product: Pick<Product, 'pickCriteria'> | nul
 
 /** 회차 품목 이번 회차 한마디. 비어 있으면 null. */
 export function resolveRoundNote(
-  item: Pick<SaleRoundItem, 'roundNote'> | null | undefined,
+  item: { roundNote?: string | null } | null | undefined,
 ): string | null {
   return trimmed(item?.roundNote);
 }
@@ -104,7 +112,7 @@ function careRows(
  * 도감에 값이 하나도 없을 때만 상품의 기존 `careGuide`를 쓴다. 둘 다 비면 null.
  */
 export function resolveCareGuide(
-  variety: Pick<Variety, 'careGuide'> | null | undefined,
+  variety: Pick<DetailVariety, 'careGuide'> | null | undefined,
   product: Pick<Product, 'careGuide'> | null | undefined,
 ): CareGuideSection | null {
   const varietyRows = careRows(
@@ -124,7 +132,7 @@ export function resolveCareGuide(
 
 /** 품종 도감 "이럴 때 좋아요"를 정해진 표시 이름으로 바꾸고 알 수 없는 값·중복은 뺀다. */
 export function resolveVarietyOccasions(
-  variety: Pick<Variety, 'occasions'> | null | undefined,
+  variety: Pick<DetailVariety, 'occasions'> | null | undefined,
 ): string[] {
   const raw = Array.isArray(variety?.occasions) ? variety.occasions : [];
   const seen = new Set<string>();
@@ -177,8 +185,8 @@ const FLOWER_ROW_LABELS: Partial<Record<string, string>> = {
 };
 
 function resolveFlower(
-  product: Product | null | undefined,
-  variety: Variety | null | undefined,
+  product: DetailProduct | null | undefined,
+  variety: DetailVariety | null | undefined,
 ): FlowerSection {
   const rows = flowerLookRows(product).map(({ label, value }) => ({
     label: FLOWER_ROW_LABELS[label] ?? label,

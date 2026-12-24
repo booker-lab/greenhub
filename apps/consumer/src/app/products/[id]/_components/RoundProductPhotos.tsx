@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { PhotoPending } from '@/components/ProductPhoto';
 import ResilientImage from '@/components/ResilientImage';
 import type { DetailPhoto } from '../_lib/detail-photos';
@@ -19,8 +19,25 @@ export default function RoundProductPhotos({
   photos: DetailPhoto[];
   name: string;
 }) {
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [activeSrc, setActiveSrc] = useState(photos[0]?.src);
   const carouselRef = useRef<HTMLDivElement>(null);
+  const activeIndex = Math.max(
+    0,
+    photos.findIndex(({ src }) => src === activeSrc),
+  );
+  // 판매자 미리보기처럼 보는 중에 사진이 늘거나 순서가 바뀌어도 고른 사진에 머문다. 그 사진이 빠졌으면 지금 자리의 사진이다.
+  const order = photos.map(({ src }) => src).join('\n');
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 사진을 고를 때가 아니라 사진 목록이 바뀔 때만 자리를 맞춘다.
+  useLayoutEffect(() => {
+    const carousel = carouselRef.current;
+    if (!carousel) return;
+    const shown = Math.round(carousel.scrollLeft / carousel.offsetWidth) || 0;
+    if (!photos.some(({ src }) => src === activeSrc)) {
+      setActiveSrc(photos[Math.min(shown, photos.length - 1)]?.src);
+    } else if (shown !== activeIndex) {
+      carousel.scrollTo({ left: activeIndex * carousel.offsetWidth, behavior: 'instant' });
+    }
+  }, [order]);
   const pending = <PhotoPending drawingClassName="h-[64%] w-auto" />;
 
   // 사진이 없으면 다른 사진을 대신 쓰지 않고 낮은 자리에 난초 선 그림만 둔다.
@@ -37,7 +54,7 @@ export default function RoundProductPhotos({
           tabIndex={-1}
           onScroll={(event) => {
             const { scrollLeft, offsetWidth } = event.currentTarget;
-            setActiveIndex(Math.round(scrollLeft / offsetWidth));
+            setActiveSrc(photos[Math.round(scrollLeft / offsetWidth)]?.src);
           }}
           className="flex h-full snap-x snap-mandatory overflow-x-auto [scrollbar-width:none]"
           style={{ background: 'var(--color-apricot)' }}
@@ -80,7 +97,7 @@ export default function RoundProductPhotos({
                 aria-current={active ? 'true' : undefined}
                 onClick={() => {
                   const carousel = carouselRef.current;
-                  setActiveIndex(index);
+                  setActiveSrc(src);
                   carousel?.scrollTo({ left: index * carousel.offsetWidth, behavior: 'smooth' });
                 }}
                 className="block min-h-11 min-w-0 cursor-pointer rounded-(--photo-radius-sm) border-0 bg-transparent p-0 text-center text-[13px] leading-[1.5]"

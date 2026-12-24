@@ -109,7 +109,7 @@ test('preflight 대신 채우는 초기화(테두리·여백·모양)는 새 컴
 });
 
 test('layout·providers는 Mantine을 쓰지 않는다(CSS·ColorSchemeScript·MantineProvider)', async () => {
-  for (const name of ['layout.tsx', 'providers.tsx']) {
+  for (const name of ['layout.tsx', 'providers.tsx', '../components/AppShell.tsx']) {
     const source = await read(name);
     assert.ok(!source.includes('@mantine/'), name);
     assert.ok(!source.includes('MantineProvider'), name);

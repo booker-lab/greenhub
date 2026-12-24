@@ -4,10 +4,13 @@ import { isFeatureOn } from '@/lib/features';
 import { PUBLIC_BUSINESS_INFO } from '@/lib/publicBusinessInfo';
 import { DetailSection } from './RoundDetailSections';
 
+/** 화면이 쓰는 가게 정보. 미리보기는 이름만 안다. */
+export type SellerInfo = Pick<StorePublicProfile, 'id' | 'name' | 'intro' | 'story'>;
+
 const SECONDARY = { color: 'var(--color-text-secondary)' } as const;
 
 /** 누가 고르나요: 가게 이름과 고르는 사람, 판매자 연락처. 가게 소개 글은 기능(seller-store)이 켜졌을 때만 보인다. */
-export default function RoundSellerInfo({ store }: { store: StorePublicProfile | null }) {
+export default function RoundSellerInfo({ store }: { store: SellerInfo | null }) {
   if (!store) return null;
   const intro = isFeatureOn('seller-store') ? store.intro?.trim() : null;
   const story = isFeatureOn('seller-store') ? store.story?.trim() : null;

@@ -20,7 +20,13 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { APPS, DEV_RESTARTS_FILE, harnessSlot, RUNTIME_FILE } from './apps.mjs';
+import {
+  APPS,
+  DEV_RESTARTS_FILE,
+  harnessSlot,
+  PHONE_PORT_OFFSET,
+  RUNTIME_FILE,
+} from './apps.mjs';
 import { resolveVisualNow, VISUAL_NOW_ENV } from './clock.mjs';
 import {
   assertEmulatorPortsFree,
@@ -33,6 +39,7 @@ import {
 } from './firebase-emulator.mjs';
 import { LOGIN_MAX_AGE, startMockApi } from './mock-api.mjs';
 import { DEFAULT_PHOTO_BUCKET, listPhotos, PHOTO_BUCKET_ENV, PHOTO_DIR_ENV } from './photos.mjs';
+import { sellerHarnessOrigin } from './preview-parent.mjs';
 import { forgeSessionValue, SESSION_COOKIE } from './session-cookie.mjs';
 import { selfSignedCertificate } from './tls-cert.mjs';
 
@@ -262,6 +269,8 @@ if (appName === 'consumer') {
   Object.assign(env, {
     NEXT_PUBLIC_PORTONE_STORE_ID: 'store-visual-harness',
     NEXT_PUBLIC_PORTONE_KAKAOPAY_CHANNEL_KEY: 'channel-key-visual-harness-kakaopay',
+    // 상품 상세 미리보기를 여는 판매자 앱. 운영은 shared의 고정 주소만 쓴다(lib/seller-app-origin.ts).
+    NEXT_PUBLIC_SELLER_APP_ORIGIN: sellerHarnessOrigin(host, phone ? PHONE_PORT_OFFSET : 0),
   });
 }
 if (paymentMethods === 'all') {

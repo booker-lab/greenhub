@@ -4,7 +4,7 @@ import { createSourceLoader } from '../../../../test-support/load-source.mjs';
 
 const load = createSourceLoader();
 const { resolveDetailPhotos } = load('@/app/products/[id]/_lib/detail-photos');
-const { resolvePhotoByKind } = load('@/lib/product-photo-kind');
+const { resolvePhotoByKind } = load('@greenhub/shared');
 const { flowerTopicTitle } = load('@/app/products/[id]/_lib/flower-topic');
 
 test('종류를 고른 사진은 정해진 순서와 짧은 이름으로, 나머지는 올린 순서로 뒤에 온다', () => {

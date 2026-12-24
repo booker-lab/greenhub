@@ -7,7 +7,7 @@ const pageSource = await readFile(new URL('../ProductDetailClient.tsx', import.m
 const detailSource = await readFile(new URL('./RoundProductDetail.tsx', import.meta.url), 'utf8');
 
 test('회차 가격은 상품 원본 가격이 아니라 SaleRoundItem.roundPrice를 사용한다', () => {
-  assert.match(panelSource, /item\.roundPrice\.toLocaleString\('ko-KR'\)/);
+  assert.match(panelSource, /price=\{item\.roundPrice\}/);
   assert.doesNotMatch(panelSource, /product\.price/);
 });
 
@@ -99,10 +99,7 @@ test('상품 상세은 Task 4.8이 검증한 회차 상품 구조를 패널에 �
     /<RoundPurchasePanel\s+round=\{round\}\s+item=\{item\}\s+state=\{state\}\s+isPurchasable=\{isPurchasable\}/,
   );
   assert.match(detailSource, /<RoundScheduleSteps round=\{round\} state=\{state\} \/>/);
-  assert.match(
-    detailSource,
-    /<RoundPurchaseNotices deliveryEndAt=\{round\.schedule\.deliveryEndAt\} \/>/,
-  );
+  assert.match(detailSource, /schedule=\{round\.schedule\}/);
 });
 
 test('상세 첫 화면은 명조 34px 이름 아래에 가격과 도착일을 한 줄로 쓴다', () => {

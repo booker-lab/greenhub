@@ -1,9 +1,9 @@
-import type { Product } from '@greenhub/shared';
 import {
+  type Product,
   PRODUCT_PHOTO_KINDS,
   type ProductPhotoKind,
   resolvePhotoByKind,
-} from '@/lib/product-photo-kind';
+} from '@greenhub/shared';
 
 // 상세의 사진 줄과 구역별 사진을 고른다(product-registration-restructure-plan.md §6).
 
@@ -30,7 +30,7 @@ export interface DetailPhotos {
 }
 
 export function resolveDetailPhotos(
-  product: (Pick<Product, 'images'> & { photoByKind?: unknown }) | null | undefined,
+  product: Pick<Product, 'images' | 'photoByKind'> | null | undefined,
 ): DetailPhotos {
   const images = [...new Set(product?.images ?? [])];
   const byKind = resolvePhotoByKind(images, product?.photoByKind);

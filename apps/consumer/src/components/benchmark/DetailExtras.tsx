@@ -144,7 +144,7 @@ export function ProductNoticeSection({
   product,
   storeName,
 }: {
-  product: Product;
+  product: Pick<Product, 'name' | 'notice'>;
   storeName: string | null;
 }) {
   const notice = resolveProductNotice(product.notice, {
