@@ -42,6 +42,11 @@ export const ADMIN_DRIVER_LIST_FIELDS = [
   'createdAt',
 ] as const;
 
+/** 승인 대기 기사. 승인 표시가 없는 예전 기사 문서도 대기로 본다. */
+export function isPendingDriver(driver: Record<string, unknown>): boolean {
+  return !driver['driverApproved'] && !driver['suspended'];
+}
+
 export function pickListFields(data: Record<string, unknown>, fields: readonly string[]) {
   const picked: Record<string, unknown> = {};
   for (const field of fields) {

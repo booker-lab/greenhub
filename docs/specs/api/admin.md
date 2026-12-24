@@ -64,6 +64,40 @@ https://seller.greenlove.co.kr/admin
 
 로컬 seller 포트는 실행 방식에 따라 달라질 수 있으므로 `docs/URLS.md`를 확인한다.
 
+## 2A. 처리할 일
+
+```text
+GET /admin/work-queue
+```
+
+어드민 첫 화면이 한 번에 읽는 관리자 전용 읽기 조회다(2026-12-24 결정 Q60). 쓰기와 외부 요청이 없다. 응답 타입은 `packages/shared/src/admin-work-queue.types.ts` `AdminWorkQueue`가 정본이고, 코드는 `apps/api/src/admin/admin-work-queue.service.ts`다.
+
+| 묶음 | 들어가는 것 | 순서 |
+|---|---|---|
+| `stalledCancellations` | 멈춘 취소·배송 후 환불·재배송비 환불(아래 기준) | 오래 멈춘 순 |
+| `stalledRounds` | 회차 취소가 `LOCAL_FAILED`이거나, `CANCELLING`인데 소유 기한(5분, 진행 중이면 연장)이 지난 회차. 원인 주문 `failedOrderId`·`failedOrderNumber` 포함 | 오래 멈춘 순 |
+| `openIssues` | 모든 가게의 열린 운영 확인 기록. 판매자 목록과 같은 안전한 필드(`OperationsService.toSafeResponse`)에서 고른다 | 긴급 → 주의 → 참고, 같으면 최근 갱신 순 |
+| `payouts` | `payable`은 `GET /admin/settlements/summary`의 지급 대기와 같은 값(지급 보류 포함), `held`는 그중 결제사 취소·분쟁으로 막힌 금액. 지금 이체할 돈은 `payable - held` | - |
+| `heldOrders` | `DELIVERY_HELD` 주문의 보류 시각·사유 코드·다음 배송 예정 | 오래 보류한 순 |
+| `pendingDrivers` | 승인 대기 기사 건수(기사 목록 `pending`과 같은 판정) | - |
+
+목록 묶음은 `count`와 최대 20줄(`items`), 더 있으면 `more: true`다. 한 번에 읽는 상한(묶음 조회마다 500건, 정산은 합계와 같은 20,000건)에 닿으면 `capped: true`이고 실제 건수는 `count`보다 많을 수 있다. 묶음 하나를 읽지 못하면 그 묶음만 `{ status: 'unavailable' }`이고 나머지는 준다. 0건(`status: 'ok'`, `count: 0`)과 다르게 보여야 한다.
+
+멈춘 취소의 기준:
+
+- `cancellation.status`가 `REFUND_FAILED`·`LOCAL_FAILED`면 바로 넣는다.
+- `REFUNDING`은 10분 작업의 멈춘 취소 알림과 같은 판정이다(`payments.md` §8 `멈춘 취소 알림`): `refundClaim.expiresAt` + 10분, 없으면 `cancellation.updatedAt` + 30분.
+- `LOCAL_PENDING`은 환불 뒤 같은 요청 안에서 끝나는 단계라 소유 기한이 없다. `cancellation.updatedAt` + 30분으로 본다.
+- 배송 후 환불은 같은 `cancellation.status`에 기록되므로 함께 찾고 `kind: 'post_delivery_refund'`로 구분한다.
+- 재배송비 환불은 주문이 아니라 `orderCharges.refundClaim`에 남는다. 10분 작업이 사람에게 넘겼거나(`expiresAt` 비움) 기한 뒤 10분이 지나도 `PAID`면 `kind: 'redelivery_charge_refund'`로 넣는다. 주문 취소도 멈춘 주문이면 줄은 하나다(주문 취소를 다시 누르면 재배송비도 환불한다).
+- 취소가 끝난 주문의 본 결제 환불(`payments.refundClaim`)과 확정 환불(`orders.finalizationRefund`)이 멈춘 것은 `AUTO_REFUND_FAILED`·`FINALIZATION_REFUND_FAILED` 운영 기록으로 `openIssues`에 보인다.
+
+고객 이름·전화·주소·요청사항·메모와 자유 입력 사유(취소 사유, 보류 사유 문구, 운영 기록 본문)는 어느 묶음에도 싣지 않는다.
+
+읽기 비용: 할 일이 하나도 없으면 문서 7건 + 로그인 확인 1건이다. 있으면 진행 중인 취소, 환불 표시가 있는 재배송비, 취소 중인 회차, 열린 운영 기록, 지급 대기 정산, 보류 주문, 기사 전체의 문서 수에 줄에 나온 가게·원인 주문 수를 더한 만큼이다. 새 복합 색인은 필요 없다(기존 `settlements (status, settledAt DESC)`, `users (role, createdAt DESC)`와 자동 단일 필드 색인만 쓴다).
+
+직접 증거: `apps/api/src/admin/admin-work-queue.service.spec.ts`, HTTP 권한 경계 `admin-work-queue.controller.spec.ts`.
+
 ## 3. Store 관리
 
 ### 목록
@@ -156,6 +190,26 @@ GET /admin/orders?storeId=<storeId>&status=<OrderStatus>
 - 선택적 store/status filter
 - `createdAt DESC`
 - `limit` 기본 50·상한 100, `cursor`로 이어 받기(`hasMore`·`nextCursor`, `apps/api/src/admin/admin-lists.ts`)
+
+### 검색
+
+```text
+POST /admin/orders/search   { query }
+```
+
+관리자 전용 읽기 조회다. 이름과 전화번호가 URL과 접속 로그에 남지 않게 본문으로 받는다(판매자 `phone-search`와 같은 이유). 검색어는 로그에 남기지 않고, 400 응답도 적은 값을 되돌려 주지 않는다. `query`는 50자 이하이고 공백이 아닌 글자가 두 개 이상이어야 한다. 코드는 `apps/api/src/admin/admin-order-search.service.ts`, 응답 타입은 shared `AdminOrderSearchResult`다.
+
+| 검색어 | 찾는 방법 |
+|---|---|
+| 온전한 주문번호(14자리, 하이픈 생략 가능) | 같음 조회 1번. 최근 주문을 훑지 않는다(`searchedCount: 0`) |
+| 숫자 | 주문번호 끝자리. 4자리 이상이면 전화번호에서도 찾는다(판매자 조회의 `normalizeSellerPhoneSearch`·`sellerVisiblePhone` 규칙) |
+| 온전한 휴대폰 번호(`+82` 허용) | 위에 더해 기간과 상관없이 같은 번호의 주문 |
+| 글자 | 주문자 이름의 일부. 저장된 이름과 똑같으면 기간과 상관없이 찾는다 |
+
+- Firestore에는 부분 검색이 없어 일부만 맞는 주문은 최근 500건(`ADMIN_ORDER_SEARCH_SCAN_LIMIT`) 안에서만 찾는다. 검색 한 번의 읽기는 501건 + 정확히 맞는 조회(최대 51건씩, 전화는 두 번) + 결과에 나온 가게 수다. 새 색인은 필요 없다.
+- `searchedCount`는 훑은 주문 수, `oldestSearchedAt`은 그중 가장 오래된 주문 시각, `truncated`는 더 오래된 주문이 남았는지다. 결과가 비었을 때 `truncated: false`면 "없음", `true`면 "더 오래된 주문은 찾지 않음"이다.
+- 결과 줄은 주문 목록과 같은 `toAdminOrderRow`다. 최신순 최대 50줄이고 더 맞으면 `moreMatches: true`다. 전화번호는 싣지 않는다.
+- 직접 증거: `apps/api/src/admin/admin-order-search.service.spec.ts`, `admin-work-queue.controller.spec.ts`.
 
 ### 관리자 환불
 
@@ -502,6 +556,7 @@ settlement 지급처럼 금전 상태를 변경하는 admin mutation은 정상·
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-24 | "처리할 일" 조회(§2A `GET /admin/work-queue`)와 주문 검색(§5 `POST /admin/orders/search`) 추가 |
 | 2026-10-24 | 코드 대조: 소비자 목록 허용 필드·탈퇴 제외, 정지 대상 제한·자기 정지 400(#578·#594), 정산 지급의 주문 보류 409(#603), 정산 날짜 `YYYY-MM-DD`·배너 URL 제약(#578), 후기·입점 문의 관리 경로(#555·#590) 반영 |
 | 2026-10-23 | 주문·기사 목록 커서 이어받기, 치운 판매자 숨김·주문 차단과 복구 상태(#593)를 §3·§5·§7·§11에 반영 |
 | 2026-10-21 | 관리자 배송 후 환불(§5) endpoint와 행동 기록 `admin.order.post_delivery_refunded` 추가. 지급 뒤 환불의 회수 완료는 운영 기록(`SETTLEMENT_RECOVERY_REQUIRED`) 닫기로 처리 |
