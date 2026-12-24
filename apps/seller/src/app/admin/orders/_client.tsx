@@ -15,6 +15,8 @@ import { PillTabs } from '../../../components/PillTabs';
 import { AdminAttentionLine, AdminPageHeader, ProblemCount } from '../_components/adminList';
 import { useAdminTodoCountsValue } from '../_components/adminTodoContext';
 import { LoadMoreFooter } from '../_components/LoadMoreFooter';
+import { RefreshButton } from '../_components/RefreshButton';
+import { useAdminUrlFilters } from '../_components/useAdminUrlFilters';
 import { OrdersFilters } from './_components/OrdersFilters';
 import { OrdersTable } from './_components/OrdersTable';
 import { PostDeliveryRefundModal } from './_components/PostDeliveryRefundModal';
@@ -25,11 +27,15 @@ import {
   describeRefundTarget,
   normalizeRefundReason,
   ORDER_STATUS_TABS,
+  readOrderFilters,
 } from './_lib';
 
 export default function AdminOrdersClient() {
-  const [storeFilter, setStoreFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'' | OrderStatus>('');
+  // 가게·상태는 주소에 남겨 새로고침하거나 돌아와도 그대로다.
+  const [{ store: storeFilter, status: statusFilter }, setFilters] =
+    useAdminUrlFilters(readOrderFilters);
+  const setStoreFilter = (store: string) => setFilters({ store });
+  const setStatusFilter = (status: '' | OrderStatus) => setFilters({ status });
   // 가게는 판매자 목록에서 이름으로 고른다(겹친 응답은 훅이 최신만 반영).
   const { stores } = useAdminStores();
   const {
@@ -134,11 +140,14 @@ export default function AdminOrdersClient() {
           </>
         }
         action={
-          <OrdersFilters
-            storeFilter={storeFilter}
-            storeOptions={storeOptions}
-            onStoreChange={setStoreFilter}
-          />
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
+            <OrdersFilters
+              storeFilter={storeFilter}
+              storeOptions={storeOptions}
+              onStoreChange={setStoreFilter}
+            />
+            <RefreshButton loading={loading} onClick={reload} />
+          </div>
         }
       />
 

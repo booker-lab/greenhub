@@ -14,6 +14,8 @@ import { AdminConfirmDialog } from '../_components/AdminConfirmDialog';
 import { AdminPageHeader } from '../_components/adminList';
 import { useAdminTodoCountsValue } from '../_components/adminTodoContext';
 import { LoadMoreFooter } from '../_components/LoadMoreFooter';
+import { RefreshButton } from '../_components/RefreshButton';
+import { useAdminUrlFilters } from '../_components/useAdminUrlFilters';
 import { ActiveDeliveryNotice } from './_components/ActiveDeliveryNotice';
 import { DriverList } from './_components/DriverList';
 import { PendingDrivers } from './_components/PendingDrivers';
@@ -25,10 +27,13 @@ import {
   describeDriverConfirm,
   filterByTab,
   type PendingAction,
+  readDriverFilters,
 } from './_lib';
 
 export default function DriversClient() {
-  const [tab, setTab] = useState<DriverTableTab>('all');
+  // 탭은 주소에 남겨 새로고침하거나 돌아와도 그대로다.
+  const [{ tab }, setFilters] = useAdminUrlFilters(readDriverFilters);
+  const setTab = (next: DriverTableTab) => setFilters({ tab: next });
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [reason, setReason] = useState('');
@@ -121,6 +126,7 @@ export default function DriversClient() {
             </>
           ) : undefined
         }
+        action={<RefreshButton loading={loading} onClick={reload} />}
       />
 
       {ready && (

@@ -1,11 +1,12 @@
 'use client';
 
 import { useSession } from 'next-auth/react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { apiJson } from '@/lib/api';
 import { ErrorState } from '../../../components/StateViews';
 import { AdminTable } from '../_components/AdminTable';
 import { ADMIN_SUB, AdminListNotice, AdminPageHeader } from '../_components/adminList';
+import { RefreshButton } from '../_components/RefreshButton';
 import {
   type AdminAuditLog,
   actionLabel,
@@ -55,30 +56,33 @@ export default function AdminAuditPage() {
   const [logs, setLogs] = useState<AdminAuditLog[] | null>(null);
   const [failed, setFailed] = useState(false);
 
-  useEffect(() => {
+  const load = useCallback(async () => {
     if (!token) return;
-    apiJson<AdminAuditLog[]>('/admin/audit-logs', token).then(
-      (items) => {
-        setLogs(items);
-        setFailed(false);
-      },
-      () => {
-        setLogs([]);
-        setFailed(true);
-      },
-    );
+    setLogs(null);
+    setFailed(false);
+    try {
+      setLogs(await apiJson<AdminAuditLog[]>('/admin/audit-logs', token));
+    } catch {
+      setLogs([]);
+      setFailed(true);
+    }
   }, [token]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   return (
     <div>
       <AdminPageHeader
         title="감사 기록"
         subline="관리자가 바꾼 내용을 최근 100건까지 보여 줘요. 기록은 고칠 수 없어요."
+        action={<RefreshButton loading={logs === null} onClick={load} />}
       />
       {logs === null ? (
         <AdminListNotice>불러오는 중...</AdminListNotice>
       ) : failed ? (
-        <ErrorState text="기록을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요." />
+        <ErrorState text="기록을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요." onRetry={load} />
       ) : logs.length === 0 ? (
         <AdminListNotice>아직 기록이 없어요</AdminListNotice>
       ) : (

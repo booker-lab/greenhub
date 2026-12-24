@@ -40,7 +40,7 @@ describe('DriversClient read recovery wiring', () => {
 
   it('retry 시 현재 탭을 유지한다(reload가 tab 상태를 건드리지 않는다)', () => {
     // 탭 상태는 _client가 소유하고 retry(reload)는 tab setter를 호출하지 않는다.
-    expect(source).toContain("useState<DriverTableTab>('all')");
+    expect(source).toContain('useAdminUrlFilters(readDriverFilters)');
     expect(source).toContain('setTab');
     expect(source).not.toMatch(/reload\(\);\s*\n?\s*setTab/);
     expect(source).not.toMatch(/onRetry=\{[^}]*setTab/);

@@ -9,6 +9,7 @@ import { ApiError, apiJson } from '@/lib/api';
 import { isFeatureOn } from '@/lib/features';
 import { AdminFetchError } from '../_components/AdminFetchError';
 import { AdminListNotice, AdminPageHeader } from '../_components/adminList';
+import { RefreshButton } from '../_components/RefreshButton';
 import { HiddenReviewCard } from './_components/HiddenReviewCard';
 import { UnhideConfirmModal } from './_components/UnhideConfirmModal';
 
@@ -81,6 +82,7 @@ export default function AdminReviewsPage() {
       <AdminPageHeader
         title="숨긴 후기"
         subline="숨긴 후기는 고객 화면과 별점에서 빠져 있어요. 사유에 맞지 않게 숨긴 후기는 다시 보이게 해 주세요."
+        action={<RefreshButton loading={items === null && !loadFailed} onClick={load} />}
       />
       <div className="flex flex-col gap-3">
         {loadFailed ? (

@@ -9,6 +9,7 @@ import { isFeatureOn } from '@/lib/features';
 import { AdminConfirmDialog } from '../_components/AdminConfirmDialog';
 import { AdminFetchError } from '../_components/AdminFetchError';
 import { AdminListNotice, AdminPageHeader } from '../_components/adminList';
+import { RefreshButton } from '../_components/RefreshButton';
 import { PartnerInquiryCard } from './_components/PartnerInquiryCard';
 import { formatInquiryDate } from './_lib';
 
@@ -92,6 +93,7 @@ export default function AdminPartnerInquiriesPage() {
       <AdminPageHeader
         title="입점 문의"
         subline="받은 날부터 1년 동안만 보관해요. 연락처는 입점 상담에만 써 주세요. 문의한 분이 지워 달라고 하면 바로 삭제해 주세요."
+        action={<RefreshButton loading={items === null && !loadFailed} onClick={load} />}
       />
       <div className="flex flex-col gap-3">
         {loadFailed ? (

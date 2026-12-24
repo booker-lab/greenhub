@@ -12,7 +12,7 @@ interface OrdersFiltersProps {
 // 상태는 표 위 탭이 맡고, 제목 오른쪽에는 가게 선택만 둔다.
 export function OrdersFilters({ storeFilter, storeOptions, onStoreChange }: OrdersFiltersProps) {
   return (
-    <div className="w-full sm:w-[260px]">
+    <div className="min-w-0 flex-1 sm:w-[260px] sm:flex-none">
       <SearchableSelect
         aria-label="가게 선택"
         value={storeFilter}

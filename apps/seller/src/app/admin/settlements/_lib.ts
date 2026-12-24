@@ -6,6 +6,7 @@ import type {
   AdminSettlementHoldReason,
 } from '@/hooks/useAdmin';
 import type { ChipTone } from '../../../components/StatusChip';
+import { readDateParam, readStoreParam } from '../_components/urlFilters';
 
 /**
  * 정산일시 표기 포매터 — 브라우저 시간대와 무관하게 항상 KST(Asia/Seoul)로 표시.
@@ -62,6 +63,22 @@ export const ADMIN_SETTLEMENT_FILTER_TABS: { key: AdminSettlementFilterKey; labe
     .filter((status) => SETTLEMENT_STATUSES.includes(status))
     .map((status) => ({ key: status, label: ADMIN_SETTLEMENT_STATUS_LABEL[status] })),
 ];
+
+/** 주소에 남기는 거르기(`?status=&store=&from=&to=`). 이상한 값은 "전체"로 읽는다. */
+export function readSettlementFilters(params: URLSearchParams): {
+  status: AdminSettlementFilterKey;
+  store: string;
+  from: string;
+  to: string;
+} {
+  const status = params.get('status');
+  return {
+    status: ADMIN_SETTLEMENT_FILTER_TABS.find((tab) => tab.key === status)?.key ?? 'all',
+    store: readStoreParam(params),
+    from: readDateParam(params, 'from'),
+    to: readDateParam(params, 'to'),
+  };
+}
 
 /** 금액 표기 — "48,000원". */
 export function toWon(n: number): string {

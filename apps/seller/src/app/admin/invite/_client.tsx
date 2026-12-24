@@ -5,6 +5,7 @@ import { notify } from '@/components/AppToaster';
 import { describeListCap, type IssuedInvite, useAdminInvite } from '@/hooks/useAdmin';
 import { AdminConfirmDialog } from '../_components/AdminConfirmDialog';
 import { AdminPageHeader } from '../_components/adminList';
+import { RefreshButton } from '../_components/RefreshButton';
 import { InviteGenerator } from './_components/InviteGenerator';
 import { InviteHistoryTable } from './_components/InviteHistoryTable';
 import { ManualCopyModal } from './_components/ManualCopyModal';
@@ -82,7 +83,11 @@ export default function AdminInviteClient() {
 
   return (
     <div>
-      <AdminPageHeader title="초대" subline="판매자 초대 링크를 만들고 발급한 링크를 확인합니다." />
+      <AdminPageHeader
+        title="초대"
+        subline="판매자 초대 링크를 만들고 발급한 링크를 확인합니다."
+        action={<RefreshButton loading={loading} onClick={reload} />}
+      />
 
       <InviteGenerator
         generating={generating}

@@ -1,6 +1,5 @@
 'use client';
 
-import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { notify } from '@/components/AppToaster';
 import {
@@ -13,6 +12,8 @@ import { Button } from '../../../components/Button';
 import { PillTabs } from '../../../components/PillTabs';
 import { ProblemBox } from '../../../components/StateViews';
 import { AdminPageHeader } from '../_components/adminList';
+import { RefreshButton } from '../_components/RefreshButton';
+import { useAdminUrlFilters } from '../_components/useAdminUrlFilters';
 import { LoadMoreButton } from './_components/LoadMoreButton';
 import { PayConfirmDialog } from './_components/PayConfirmDialog';
 import { SettlementFilters } from './_components/SettlementFilters';
@@ -21,16 +22,15 @@ import { SummaryCards } from './_components/SummaryCards';
 import {
   ADMIN_SETTLEMENT_FILTER_TABS,
   type AdminSettlementFilterKey,
+  readSettlementFilters,
   toStoreOptions,
 } from './_lib';
 
 export default function AdminSettlementsClient() {
-  const [statusFilter, setStatusFilter] = useState<AdminSettlementFilterKey>('all');
-  // 판매자 화면 ⋮ "정산 보기"는 ?store=<가게 id>로 그 가게를 골라 연다.
-  const initialStore = useSearchParams().get('store') ?? '';
-  const [storeFilter, setStoreFilter] = useState(initialStore);
-  const [fromFilter, setFromFilter] = useState('');
-  const [toFilter, setToFilter] = useState('');
+  // 상태·가게·기간은 주소에 남겨 새로고침하거나 돌아와도 그대로다.
+  // 판매자 화면 ⋮ "정산 보기"(?store=<가게 id>)와 처리할 일의 "정산 열기"(?status=confirmed)도 이 주소로 연다.
+  const [filters, setFilters] = useAdminUrlFilters(readSettlementFilters);
+  const { status: statusFilter, store: storeFilter, from: fromFilter, to: toFilter } = filters;
   const { stores, loading: storesLoading } = useAdminStores();
   const {
     settlements,
@@ -91,6 +91,7 @@ export default function AdminSettlementsClient() {
             지급 완료 기록은 돈을 보내지 않습니다. 은행 앱에서 이체를 마친 뒤 기록하세요.
           </>
         }
+        action={<RefreshButton loading={loading} onClick={reload} />}
       />
 
       {(error === null || loading) && (
@@ -106,7 +107,7 @@ export default function AdminSettlementsClient() {
         <PillTabs<AdminSettlementFilterKey>
           tabs={ADMIN_SETTLEMENT_FILTER_TABS}
           value={statusFilter}
-          onChange={setStatusFilter}
+          onChange={(status) => setFilters({ status })}
           ariaLabel="정산 상태"
         />
       </div>
@@ -117,9 +118,9 @@ export default function AdminSettlementsClient() {
         storesLoading={storesLoading}
         fromFilter={fromFilter}
         toFilter={toFilter}
-        onStoreChange={setStoreFilter}
-        onFromChange={setFromFilter}
-        onToChange={setToFilter}
+        onStoreChange={(store) => setFilters({ store })}
+        onFromChange={(from) => setFilters({ from })}
+        onToChange={(to) => setFilters({ to })}
       />
 
       {error !== null && !loading ? (

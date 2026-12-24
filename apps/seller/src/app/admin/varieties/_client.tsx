@@ -6,6 +6,7 @@ import { notify } from '@/components/AppToaster';
 import { useAdminList } from '@/hooks/useAdmin';
 import { ApiError, apiJson } from '@/lib/api';
 import { AdminPageHeader } from '../_components/adminList';
+import { RefreshButton } from '../_components/RefreshButton';
 import { VarietiesTable } from './_components/VarietiesTable';
 import { VarietyEditor } from './_components/VarietyEditor';
 import {
@@ -87,6 +88,7 @@ export default function AdminVarietiesClient() {
       <AdminPageHeader
         title="품종 도감"
         subline="품종마다 한 번 쓰는 소개·키우는 법·이럴 때 좋아요입니다. 저장한 내용은 같은 품종을 쓰는 상품의 고객 상세페이지에 함께 보입니다."
+        action={<RefreshButton loading={loading} onClick={reload} />}
       />
       <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(240px,340px)_minmax(0,1fr)]">
         <section aria-label="품종 목록" className="min-w-0">

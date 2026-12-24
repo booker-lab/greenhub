@@ -1,5 +1,6 @@
 import { type OrderStatus, POST_DELIVERY_REFUNDABLE_STATUSES } from '@greenhub/shared';
 import type { ChipTone } from '../../../components/StatusChip';
+import { readStoreParam } from '../_components/urlFilters';
 
 // 주문 상태 라벨/색 — orders 탭 표현 SSOT(테이블·카드·필터 공용).
 // Record<OrderStatus>라 공유 상태가 늘면 라벨 누락을 컴파일 단계에서 잡는다.
@@ -48,6 +49,18 @@ export const ORDER_STATUS_TABS: ReadonlyArray<{ key: '' | OrderStatus; label: st
   { key: 'DELIVERED', label: '배송 완료' },
   { key: 'CANCELLED', label: '취소' },
 ];
+
+/** 주소에 남기는 거르기(`?status=&store=`). 목록에 없는 상태나 이상한 가게 값은 "전체"로 읽는다. */
+export function readOrderFilters(params: URLSearchParams): {
+  store: string;
+  status: '' | OrderStatus;
+} {
+  const status = params.get('status');
+  return {
+    store: readStoreParam(params),
+    status: ORDER_STATUS_TABS.find((tab) => tab.key === status)?.key ?? '',
+  };
+}
 
 // 강제환불 버튼 노출 — 서버(admin.service forceRefund)가 허용하는 상태와 같게 유지한다.
 // 회차 주문(schemaVersion 2 + roundId): round-order-lifecycle.service claimCancellation 허용 상태.
