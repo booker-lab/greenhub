@@ -10,11 +10,13 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { signIn, useSession } from 'next-auth/react';
 import { useEffect, useId, useState } from 'react';
+import { captureAcquisition } from '@/lib/acquisition';
 import { isFeatureOn } from '@/lib/features';
 import { PUBLIC_BUSINESS_INFO } from '@/lib/publicBusinessInfo';
 import { hasActiveSession, isSessionExpiredReason, loginErrorMessage } from '@/lib/session-login';
 import { TOUCH_HEIGHT } from '@/lib/touch-target';
 import { isOrderCallback, safeCallbackPath, signedInRedirectPath } from './_callback-url';
+import { InAppLoginCard, InAppLoginNote } from './_inapp-guide';
 
 // ① 외형 유지(UI 교체 P5): Mantine Stack(gap sm 12)·Button lg(radius xl)·Divider(가운데 글자 xs)·
 // TextInput·PasswordInput(sm, radius 16, 라벨 15px·600과 필수 " *")·Alert light red(p sm 12)와 같은 값.
@@ -75,6 +77,11 @@ export function LoginForm({ showCredentials }: { showCredentials: boolean }) {
   // 카카오 로그인이 거부되거나 실패해 Auth.js가 돌려보낸 경우(auth.ts pages.error): 실패를 알린다. 만료 안내보다 앞선다.
   const loginError = loginErrorMessage(searchParams.get('error'), PUBLIC_BUSINESS_INFO.phone);
 
+  // 앱 안 브라우저에서 크롬으로 옮겨 오면 이 화면이 첫 화면이다. 주소에 실린 온 곳을 저장한다.
+  useEffect(() => {
+    captureAcquisition();
+  }, []);
+
   // 이미 로그인한 손님이 로그인 화면에 오면 복귀 주소(없으면 홈)로 바로 보낸다.
   // 서버 컴포넌트에서 auth()로 확인하면 토큰을 갱신해도 새 쿠키를 저장할 수 없어(proxy.ts 주석)
   // 세션 조회(useSession)가 끝난 뒤 화면에서 판정한다.
@@ -105,6 +112,7 @@ export function LoginForm({ showCredentials }: { showCredentials: boolean }) {
           </p>
         )
       )}
+      <InAppLoginCard />
       <Button
         type="button"
         size="lg"
@@ -114,6 +122,7 @@ export function LoginForm({ showCredentials }: { showCredentials: boolean }) {
       >
         카카오로 시작하기
       </Button>
+      <InAppLoginNote />
 
       {showCredentials && (
         <>
