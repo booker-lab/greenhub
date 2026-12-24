@@ -1,6 +1,6 @@
 'use client';
 
-import type { SaleRound, SaleRoundSchedule } from '@greenhub/shared';
+import type { SaleRound } from '@greenhub/shared';
 import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
 import {
   Dialog,
@@ -32,66 +32,15 @@ import { useIsWide } from '@/hooks/useIsWide';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { Button, ButtonLink, LoadingButton } from '../../components/Button';
 import { Field, FieldLabel } from '../../components/Field';
-import { copyFormFieldChange } from './copy-form';
+import {
+  buildCopiedSchedule,
+  type CopyFormState,
+  copiedRoundName,
+  copyFormFieldChange,
+  createCopyForm,
+} from './copy-form';
 import { RoundSalesModeNotice } from './RoundSalesModeNotice';
 import { CLOSE_REASON_LABEL, formatRoundTime, groupRounds, ROUND_STATUS } from './round-status';
-
-const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
-const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-
-interface CopyFormState {
-  source: SaleRound;
-  name: string;
-  orderOpenAt: string;
-  orderCloseAt: string;
-}
-
-function toKstDateTimeInput(value: string) {
-  return new Date(new Date(value).getTime() + KST_OFFSET_MS).toISOString().slice(0, 16);
-}
-
-function addOneWeek(value: string) {
-  return new Date(new Date(value).getTime() + ONE_WEEK_MS).toISOString();
-}
-
-function parseKstDateTimeInput(value: string) {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return null;
-  const parsed = new Date(`${value}:00+09:00`).getTime();
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-function buildCopiedSchedule(
-  source: SaleRoundSchedule,
-  orderOpenAtInput: string,
-  orderCloseAtInput: string,
-): SaleRoundSchedule | null {
-  const orderOpenAt = parseKstDateTimeInput(orderOpenAtInput);
-  const orderCloseAt = parseKstDateTimeInput(orderCloseAtInput);
-  const sourceCloseAt = new Date(source.orderCloseAt).getTime();
-  const auctionOffset = new Date(source.auctionAt).getTime() - sourceCloseAt;
-  const deliveryStartOffset = new Date(source.deliveryStartAt).getTime() - sourceCloseAt;
-  const deliveryEndOffset = new Date(source.deliveryEndAt).getTime() - sourceCloseAt;
-
-  if (
-    orderOpenAt === null ||
-    orderCloseAt === null ||
-    orderOpenAt >= orderCloseAt ||
-    auctionOffset < 0 ||
-    deliveryStartOffset < auctionOffset ||
-    deliveryEndOffset <= deliveryStartOffset
-  ) {
-    return null;
-  }
-
-  return {
-    orderOpenAt: new Date(orderOpenAt).toISOString(),
-    orderCloseAt: new Date(orderCloseAt).toISOString(),
-    auctionAt: new Date(orderCloseAt + auctionOffset).toISOString(),
-    deliveryStartAt: new Date(orderCloseAt + deliveryStartOffset).toISOString(),
-    deliveryEndAt: new Date(orderCloseAt + deliveryEndOffset).toISOString(),
-    timezone: 'Asia/Seoul',
-  };
-}
 
 const roundHref = (round: Pick<SaleRound, 'id'>) => `/sale-rounds/${encodeURIComponent(round.id)}`;
 
@@ -351,7 +300,7 @@ export default function SaleRoundsPage() {
     copyRound,
     clearOperationError,
   } = useSaleRounds();
-  const [copyForm, setCopyForm] = useState<CopyFormState | null>(null);
+  const [copyForm, setCopyForm] = useState<CopyFormState<SaleRound> | null>(null);
   const [copyValidationError, setCopyValidationError] = useState<string | null>(null);
   const [copySuccess, setCopySuccess] = useState<{ message: string; roundId: string } | null>(null);
   const copying = pendingOperation === 'copy';
@@ -363,12 +312,7 @@ export default function SaleRoundsPage() {
     clearOperationError();
     setCopyValidationError(null);
     setCopySuccess(null);
-    setCopyForm({
-      source,
-      name: `${source.name} 복사`,
-      orderOpenAt: toKstDateTimeInput(addOneWeek(source.schedule.orderOpenAt)),
-      orderCloseAt: toKstDateTimeInput(addOneWeek(source.schedule.orderCloseAt)),
-    });
+    setCopyForm(createCopyForm(source, new Date()));
   };
 
   const closeCopyModal = () => {
@@ -380,18 +324,18 @@ export default function SaleRoundsPage() {
 
   const handleCopy = async () => {
     if (!copyForm) return;
-    const name = copyForm.name.trim();
+    const name = copiedRoundName(copyForm).trim();
     const schedule = buildCopiedSchedule(
       copyForm.source.schedule,
       copyForm.orderOpenAt,
       copyForm.orderCloseAt,
     );
-    if (!name) {
-      setCopyValidationError('회차 이름을 입력해 주세요.');
-      return;
-    }
     if (!schedule) {
       setCopyValidationError('주문 시작은 마감보다 빨라야 하며 기존 운영 일정이 유지돼야 합니다.');
+      return;
+    }
+    if (!name) {
+      setCopyValidationError('회차 이름을 입력해 주세요.');
       return;
     }
 
@@ -548,7 +492,7 @@ export default function SaleRoundsPage() {
                   <Input
                     id={`${copyFieldId}-name`}
                     className={FIELD_INPUT}
-                    value={copyForm.name}
+                    value={copiedRoundName(copyForm)}
                     onChange={copyFormFieldChange(setCopyForm, 'name')}
                     disabled={copying}
                     required

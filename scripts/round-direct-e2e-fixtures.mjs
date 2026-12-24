@@ -262,7 +262,13 @@ export function buildFixtureManifest({ runId, project, accounts }) {
   const roundDefinitions = [
     ['round-open', 'OPEN', {}],
     ['seller-round-copy-source-completed', 'COMPLETED', {}],
-    ['seller-round-schedule-draft', 'DRAFT', {}],
+    // 판매자 화면은 지난 시각으로 예약하지 않는다. 예약할 회차는 앞으로의 일정이어야 한다.
+    ['seller-round-schedule-draft', 'DRAFT', {
+      schedule: {
+        ...scheduleFor('OPEN'),
+        orderOpenAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      },
+    }],
     // 소비자 앱은 orderOpenAt 최신 OPEN 회차를 현재 회차로 고른다. 호출마다 Date.now()가
     // 달라 round-open보다 늦게 찍히면 round-open이 가려지므로 한 시간 이르게 고정한다.
     ['seller-round-close-open', 'OPEN', {

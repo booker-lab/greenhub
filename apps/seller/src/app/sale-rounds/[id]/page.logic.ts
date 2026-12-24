@@ -1,5 +1,6 @@
-import type { Product, SaleRound, SaleRoundStatus } from '@greenhub/shared';
+import type { Product, SaleRound, SaleRoundSchedule, SaleRoundStatus } from '@greenhub/shared';
 import type { SellerSaleRound } from '@/hooks/useSaleRounds';
+import { formatRoundTime } from '../round-status';
 import type { RoundFormCarrotLinks } from './RoundForm';
 import { hasStoredRoundEdits, roundDraftStorageKey } from './RoundForm.draft';
 
@@ -51,6 +52,27 @@ export function hasUnsavedRoundEdits(input: {
   if (!isRoundEditable(round)) return false;
   if (formUnsaved !== null) return formUnsaved;
   return hasStoredRoundEdits(round, readStored(roundDraftStorageKey(round.storeId, round.id)), now);
+}
+
+const SCHEDULE_LABEL = [
+  ['orderOpenAt', '주문 시작'],
+  ['orderCloseAt', '주문 마감'],
+  ['auctionAt', '경매 시각'],
+  ['deliveryStartAt', '배송 시작'],
+  ['deliveryEndAt', '배송 종료'],
+] as const;
+
+/**
+ * 이미 지난 일정이 있으면 무엇이 지났는지 알리는 문장, 없으면 null.
+ * 서버는 지난 일정의 예약을 받고 바로 주문을 열거나 마감하므로 화면이 보내기 전에 막는다.
+ */
+export function findPastSchedule(schedule: SaleRoundSchedule, nowMs: number): string | null {
+  const past = SCHEDULE_LABEL.filter(([key]) => Date.parse(schedule[key]) <= nowMs).map(
+    ([key, label]) => `${label}(${formatRoundTime(schedule[key])})`,
+  );
+  return past.length > 0
+    ? `${past.join(', ')}이 이미 지났어요. 일정을 고쳐 저장한 뒤 예약해 주세요.`
+    : null;
 }
 
 /** 서버가 취소를 받는 회차 상태(sale-round-state.contract assertStatusTransition). */
@@ -142,7 +164,8 @@ function isUsableProduct(product: Product, storeId: string): boolean {
     product.name.trim().length > 0 &&
     !hasControlCharacter(product.name) &&
     Number.isSafeInteger(product.price) &&
-    product.price > 0 &&
+    // 서버는 0원 상품을 받는다. 한 상품 때문에 회차 편집 전체를 막지 않는다(회차 가격은 1원 이상만 저장된다).
+    product.price >= 0 &&
     typeof product.isActive === 'boolean'
   );
 }
