@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { ORDER_ACQUISITION_SOURCES } from '@greenhub/shared';
 import {
   ACQUISITION_STORAGE_KEY,
   captureAcquisition,
@@ -158,4 +159,69 @@ test('명시적으로 지우면 현재 탭의 당근 유입 수명주기가 끝�
 
   assert.equal(storage.rawValue(), null);
   assert.equal(getAcquisitionSnapshot(storage), null);
+});
+
+test('온 곳 값은 utm_source로 그대로 읽혀 주문용 스냅샷까지 이어진다', () => {
+  for (const source of ['carrot', 'instagram', 'kakao', 'direct', 'unknown']) {
+    assert.ok(ORDER_ACQUISITION_SOURCES.includes(source));
+    const storage = createStorage();
+    const captured = captureAcquisition(
+      `https://greenlove.co.kr/products/product-1?round=round-1&utm_source=${source}`,
+      { storage },
+    );
+
+    assert.equal(captured?.source, source);
+    assert.deepEqual(getAcquisitionSnapshot(storage), captured);
+  }
+});
+
+test('흔한 다른 표기도 같은 곳으로 읽는다', () => {
+  for (const [value, source] of [
+    ['daangn', 'carrot'],
+    ['당근', 'carrot'],
+    ['ig', 'instagram'],
+    ['IG', 'instagram'],
+    ['Instagram', 'instagram'],
+    ['kakaotalk', 'kakao'],
+    [' KakaoTalk ', 'kakao'],
+  ]) {
+    const url = new URL('https://greenlove.co.kr/');
+    url.searchParams.set('utm_source', value);
+    assert.equal(captureAcquisition(url, { storage: createStorage() })?.source, source, value);
+  }
+});
+
+test('인스타그램이 링크 뒤에 utm_source를 덧붙여도 판매자 링크의 값을 읽는다', () => {
+  const captured = captureAcquisition(
+    'https://greenlove.co.kr/?round=round-1&utm_source=instagram&utm_source=ig&utm_medium=social&utm_content=link_in_bio&fbclid=secret',
+    { storage: createStorage() },
+  );
+
+  assert.equal(captured?.source, 'instagram');
+  assert.equal(captured?.landingUrl, 'https://greenlove.co.kr/?round=round-1');
+});
+
+test('정해지지 않은 값은 온 곳으로 읽지 않는다', () => {
+  for (const value of ['newsletter', 'constructor', '__proto__', 'carrot2', '']) {
+    const storage = createStorage();
+    assert.equal(
+      captureAcquisition(`https://greenlove.co.kr/?utm_source=${value}`, { storage }),
+      null,
+      value,
+    );
+    assert.equal(storage.rawValue(), null);
+  }
+
+  const storage = createStorage(
+    JSON.stringify({ source: 'newsletter', capturedAt: '2026-12-25T00:00:00.000Z' }),
+  );
+  assert.equal(getAcquisitionSnapshot(storage), null);
+  assert.equal(storage.rawValue(), null);
+});
+
+test('다른 곳의 링크로 다시 들어오면 마지막에 온 곳이 남는다', () => {
+  const storage = createStorage();
+  captureAcquisition('https://greenlove.co.kr/?utm_source=carrot', { storage });
+  captureAcquisition('https://greenlove.co.kr/?utm_source=kakao', { storage });
+  assert.equal(getAcquisitionSnapshot(storage)?.source, 'kakao');
 });
