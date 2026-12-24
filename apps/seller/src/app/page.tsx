@@ -29,7 +29,11 @@ import { TodoButtonLink, TodoCard } from '@/components/TodoCard';
 import { LinkCard } from '@/components/WorkCard';
 import { useIsWide } from '@/hooks/useIsWide';
 import { useOrderSummary } from '@/hooks/useOrderSummary';
-import { ACTIVE_SELLER_ORDERS_QUERY, useOrders } from '@/hooks/useOrders';
+import {
+  ACTIVE_SELLER_ORDERS_QUERY,
+  SELLER_ORDERS_POLL_INTERVAL_MS,
+  useOrders,
+} from '@/hooks/useOrders';
 import { useReceivable } from '@/hooks/useReceivable';
 import { useRoundDetails } from '@/hooks/useRoundDetails';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
@@ -65,8 +69,16 @@ export default function TodayPage() {
     error,
     groupCounts,
     refresh: refreshOrders,
-  } = useOrders(storeId, ACTIVE_SELLER_ORDERS_QUERY);
-  const archivedCounts = useOrderSummary(storeId);
+  } = useOrders(storeId, ACTIVE_SELLER_ORDERS_QUERY, {
+    // 켜 두면 주문과 회차 단계가 스스로 바뀐다. 주문 화면과 같은 1분 간격이고 숨은 탭에서는 쉰다.
+    pollIntervalMs: SELLER_ORDERS_POLL_INTERVAL_MS,
+  });
+  // 배송이 끝나거나 취소된 주문은 진행 중 목록에서 빠진다. 남은 주문 수가 바뀔 때만 끝난 건수와 받을 돈을 다시 읽는다.
+  const [ordersVersion, setOrdersVersion] = useState<string | null>(null);
+  if (!loading && ordersVersion !== String(latestOrders.length)) {
+    setOrdersVersion(String(latestOrders.length));
+  }
+  const archivedCounts = useOrderSummary(storeId, ordersVersion);
   const statusCounts = {
     ...groupCounts,
     DONE: archivedCounts?.DONE ?? null,
@@ -80,7 +92,7 @@ export default function TodayPage() {
     hasLoaded: productsHasLoaded,
   } = useStoreProducts(storeId);
   const { openIssues } = useStoreOperationIssues();
-  const saleRounds = useSaleRounds();
+  const saleRounds = useSaleRounds({ pollIntervalMs: SELLER_ORDERS_POLL_INTERVAL_MS });
   const startChecklist = useStartChecklist(storeId, session?.user.accessToken, saleRounds);
   const salesMode = useStoreSalesMode(storeId, session?.user.accessToken);
   const productsTrustworthy = areStoreProductCountsTrustworthy({
@@ -114,14 +126,10 @@ export default function TodayPage() {
     storeId,
     accessToken,
     round ? [round.id] : [],
-    round?.updatedAt,
+    round && [round.updatedAt, round.status, round.counters.orderedItemQuantity].join('/'),
   );
   const prep = useMemo(() => aggregatePrep(orders, products), [orders, products]);
-  // 배송이 끝난 주문은 진행 중 목록에서 빠지므로, 남은 주문 수가 바뀌면 받을 돈을 다시 읽는다.
-  const receivable = useReceivable(
-    saleRounds,
-    loading && !ordersReady ? null : String(orders.length),
-  );
+  const receivable = useReceivable(saleRounds, ordersVersion);
 
   // 끝난 회차의 산 개수·포장 체크는 이 기기에서 지운다.
   const userId = session?.user.id;
