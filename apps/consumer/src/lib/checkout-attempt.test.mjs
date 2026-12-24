@@ -121,6 +121,10 @@ test('앱과 API가 같은 코드 문자열을 쓴다', async () => {
     new URL('../../../api/src/orders/round-order-create.service.ts', import.meta.url),
     'utf8',
   );
-  assert.match(api, /export const CHECKOUT_ATTEMPT_ENDED_CODE = 'CHECKOUT_ATTEMPT_ENDED';/);
-  assert.match(source, /export const CHECKOUT_ATTEMPT_ENDED_CODE = 'CHECKOUT_ATTEMPT_ENDED';/);
+  for (const name of ['CHECKOUT_ATTEMPT_ENDED_CODE', 'CHECKOUT_ATTEMPT_PAID_CODE']) {
+    const declaration = new RegExp(`export const ${name} = '([A-Z_]+)';`);
+    const code = api.match(declaration)?.[1];
+    assert.ok(code, `API에서 ${name}을 찾지 못했다`);
+    assert.equal(source.match(declaration)?.[1], code);
+  }
 });
