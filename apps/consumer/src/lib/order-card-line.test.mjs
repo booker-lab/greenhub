@@ -15,8 +15,13 @@ async function loadModule(fileName, requireForTest) {
 }
 
 // 날짜 글자는 실제 order-delivery-date 모듈로 만든다.
-const deliveryDateModule = await loadModule('order-delivery-date.ts', () => {
+const holdNoticeModule = await loadModule('order-delivery-hold-notice.ts', () => {
   throw new Error('예상하지 못한 모듈 요청');
+});
+const { CANCELLATION_IN_PROGRESS_STATUSES } = holdNoticeModule;
+const deliveryDateModule = await loadModule('order-delivery-date.ts', (specifier) => {
+  if (specifier === '@/lib/order-delivery-hold-notice') return holdNoticeModule;
+  throw new Error(`예상하지 못한 모듈 요청: ${specifier}`);
 });
 const { orderCardHeadline, orderCardMethodLine, orderCardOrderedLabel } = await loadModule(
   'order-card-line.ts',
@@ -385,4 +390,60 @@ test('완료 시각이 없거나 읽을 수 없으면 재배송 날짜 규칙을
     heldHeadline('DELIVERING', hold(REDELIVERY_ON_17), { deliveredAt: '2026-11-11T00:30:00.000Z' }),
     '11월 17일(화) 도착 예정',
   );
+});
+
+test('취소가 진행 중이고 아직 도착하지 않은 주문의 첫 줄은 취소된 주문과 같다', () => {
+  const shapes = [
+    {},
+    { deliveryHold: hold({ nextDeliveryAt: '2026-11-16T15:00:00.000Z' }) },
+    { requestedDeliveryDate: null },
+    { deliveryMethod: 'parcel' },
+    { deliveryMethod: 'hub' },
+    { saleType: 'group' },
+  ];
+  for (const cancellationStatus of CANCELLATION_IN_PROGRESS_STATUSES) {
+    const cancellation = { status: cancellationStatus };
+    for (const status of [...UPCOMING, 'RECRUITING', 'CONFIRMED', 'DELIVERY_HELD']) {
+      const name = `${cancellationStatus}/${status}`;
+      // 숨긴 자리에 수령 방식("직배송")이 대신 나오지 않는다.
+      assert.equal(orderCardHeadline(roundOrder(status, { cancellation }), NOW), null, name);
+      for (const shape of shapes) {
+        assert.equal(
+          orderCardHeadline(roundOrder(status, { ...shape, cancellation }), NOW),
+          orderCardHeadline(roundOrder('CANCELLED', shape), NOW),
+          `${name}/${JSON.stringify(shape)}`,
+        );
+      }
+    }
+  }
+});
+
+test('배송 후 환불 중인 주문은 "… 도착" 줄을 그대로 둔다', () => {
+  for (const cancellationStatus of CANCELLATION_IN_PROGRESS_STATUSES) {
+    const cancellation = { status: cancellationStatus };
+    for (const status of ARRIVED) {
+      assert.equal(
+        orderCardHeadline(roundOrder(status, { cancellation }), NOW),
+        '11월 10일(화) 도착',
+        `${cancellationStatus}/${status}`,
+      );
+    }
+  }
+});
+
+test('취소 기록이 없거나 끝났거나 모양이 다르면 도착 예정 줄을 그대로 둔다', () => {
+  for (const cancellation of [
+    undefined,
+    null,
+    'REFUNDING',
+    ['REFUNDING'],
+    {},
+    { status: 'COMPLETED' },
+  ]) {
+    assert.equal(
+      orderCardHeadline(roundOrder('PREPARING', { cancellation }), NOW),
+      '11월 10일(화) 도착 예정',
+      JSON.stringify(cancellation),
+    );
+  }
 });

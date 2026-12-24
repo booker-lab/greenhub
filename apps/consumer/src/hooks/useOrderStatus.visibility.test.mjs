@@ -51,7 +51,7 @@ function loadHook() {
 }
 
 // 다시 확인은 결제 확인 전(PENDING) 주문만 setTimeout으로 하나씩 예약한다.
-function installFakeBrowser({ hidden = false, orderStatus = 'PENDING' } = {}) {
+function installFakeBrowser({ hidden = false, orderStatus = 'PENDING', cancellation } = {}) {
   const listeners = new Map();
   const timers = new Map();
   let nextTimerId = 1;
@@ -75,10 +75,13 @@ function installFakeBrowser({ hidden = false, orderStatus = 'PENDING' } = {}) {
   Date.now = () => current.now;
   globalThis.fetch = async (url) => {
     fetchCalls.push(url);
-    return new Response(JSON.stringify({ id: 'order-1', status: current.orderStatus }), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    return new Response(
+      JSON.stringify({ id: 'order-1', status: current.orderStatus, cancellation }),
+      {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      },
+    );
   };
   globalThis.setTimeout = (fn, ms) => {
     const id = nextTimerId++;
@@ -328,6 +331,30 @@ test('배송 진행 자동 확인을 켜지 않은 화면은 배송 중 주문�
     browser.setVisibility('visible');
     await flush();
     assert.equal(browser.fetchCalls.length, 1);
+    cleanup();
+  } finally {
+    browser.restore();
+  }
+});
+
+test('취소가 진행 중이어도 준비 중 주문을 1분마다 다시 읽어, 취소가 끝나면 화면이 스스로 바뀐다', async () => {
+  // 다시 읽을지는 서버의 주문 상태로만 정한다. 취소 중이라고 안내 글을 숨겨도(주문 상세) 확인은 멈추지 않는다.
+  const browser = installFakeBrowser({
+    orderStatus: 'PREPARING',
+    cancellation: { status: 'REFUNDING' },
+  });
+  try {
+    const { hook, effects } = loadHook();
+    runOrderStatusEffectHost(hook, 'order-1', 'access-token', { watchDelivery: true });
+    const cleanup = effects[0]();
+    await flush();
+    assert.equal(browser.fetchCalls.length, 1);
+    assert.equal([...browser.timers.values()][0].ms, 60_000);
+    browser.current.orderStatus = 'CANCELLED';
+    browser.tick();
+    await flush();
+    assert.equal(browser.fetchCalls.length, 2);
+    assert.equal(browser.timers.size, 0, '취소 완료를 읽으면 멈춘다');
     cleanup();
   } finally {
     browser.restore();

@@ -3,26 +3,33 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
 
-const source = await readFile(new URL('./order-delivery-date.ts', import.meta.url), 'utf8');
-const compiled = ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  fileName: 'order-delivery-date.ts',
-}).outputText;
-const dateModule = { exports: {} };
-new Function('require', 'module', 'exports', compiled)(
-  () => {
-    throw new Error('예상하지 못한 모듈 요청');
-  },
-  dateModule,
-  dateModule.exports,
-);
+async function loadModule(fileName, requireForTest) {
+  const source = await readFile(new URL(`./${fileName}`, import.meta.url), 'utf8');
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    fileName,
+  }).outputText;
+  const loaded = { exports: {} };
+  new Function('require', 'module', 'exports', compiled)(requireForTest, loaded, loaded.exports);
+  return loaded.exports;
+}
+
+// 취소 진행 상태 목록은 실제 order-delivery-hold-notice 모듈의 것을 쓴다.
+const holdNoticeModule = await loadModule('order-delivery-hold-notice.ts', () => {
+  throw new Error('예상하지 못한 모듈 요청');
+});
+const { CANCELLATION_IN_PROGRESS_STATUSES } = holdNoticeModule;
 const {
   formatOrderDeliveryDate,
   formatOrderDeliveryNotice,
+  isCancellingBeforeArrival,
   ORDER_DELIVERY_NOTICE_FALLBACK,
   orderArrivalDate,
   orderScheduledDate,
-} = dateModule.exports;
+} = await loadModule('order-delivery-date.ts', (specifier) => {
+  if (specifier === '@/lib/order-delivery-hold-notice') return holdNoticeModule;
+  throw new Error(`예상하지 못한 모듈 요청: ${specifier}`);
+});
 
 const detailSource = await readFile(
   new URL('../app/mypage/orders/[id]/_client.tsx', import.meta.url),
@@ -71,6 +78,7 @@ test('주문 상세 배송 예정일은 ISO 원문 대신 이 형식으로 보�
   // 읽을 수 없는 보류도 '보류가 있었다'는 사실이 남게 서버 응답의 보류를 그대로 넘긴다.
   assert.match(detailSource, /deliveryHold: order\?\.deliveryHold,/);
   assert.match(detailSource, /redeliveryPayment: detail\.redeliveryPayment,/);
+  assert.match(detailSource, /cancellation: \{ status: detail\.cancellationStatus \},/);
   assert.match(
     detailSource,
     /deliveredAt: \(order as OrderArrivalSource \| null\)\?\.deliveredAt,/,
@@ -167,4 +175,88 @@ test('재배송비를 내기 전에는 배송 예정일도 숨긴다', () => {
     redeliveryPayment: { required: true, paid: false, status: 'MISSING' },
   };
   assert.equal(orderScheduledDate(order, new Date('2026-11-12T03:00:00.000Z')), null);
+});
+
+// 아직 오지 않은 주문의 상태. 이 상태에서 취소가 시작되면 그 꽃은 오지 않는다.
+const BEFORE_ARRIVAL = [
+  'PENDING',
+  'RECRUITING',
+  'CONFIRMED',
+  'ACCEPTED',
+  'PREPARING',
+  'DELIVERING',
+  'DELIVERY_HELD',
+];
+
+test('취소가 진행 중이고 아직 도착하지 않은 주문은 배송 예정일과 도착일이 없다', () => {
+  const now = new Date('2026-11-12T03:00:00.000Z');
+  assert.equal(CANCELLATION_IN_PROGRESS_STATUSES.length, 4);
+  for (const cancellationStatus of CANCELLATION_IN_PROGRESS_STATUSES) {
+    for (const status of BEFORE_ARRIVAL) {
+      for (const deliveryHold of [null, { nextDeliveryAt: '2026-11-16T22:00:00.000Z' }]) {
+        const order = {
+          status,
+          requestedDeliveryDate: '2026-11-17',
+          deliveryHold,
+          cancellation: { status: cancellationStatus },
+        };
+        const name = `${cancellationStatus}/${status}/${deliveryHold ? '보류 있음' : '보류 없음'}`;
+        assert.equal(isCancellingBeforeArrival(order), true, name);
+        assert.equal(orderScheduledDate(order, now), null, name);
+        assert.equal(orderArrivalDate(order, now), null, name);
+      }
+    }
+  }
+});
+
+test('배송 후 환불 중인 주문은 이미 도착했으므로 날짜를 그대로 둔다', () => {
+  // 배송 후 환불(post-delivery-refund.service)도 cancellation.status에 REFUNDING 등을 쓴다.
+  const now = new Date('2026-11-18T03:00:00.000Z');
+  for (const cancellationStatus of CANCELLATION_IN_PROGRESS_STATUSES) {
+    for (const status of ['HUB_ARRIVED', 'PICKED_UP', 'DELIVERED', 'REVIEWED']) {
+      const order = {
+        status,
+        requestedDeliveryDate: '2026-11-10',
+        cancellation: { status: cancellationStatus },
+      };
+      const name = `${cancellationStatus}/${status}`;
+      assert.equal(isCancellingBeforeArrival(order), false, name);
+      assert.equal(orderScheduledDate(order, now), '2026-11-10', name);
+      assert.equal(orderArrivalDate(order, now), '2026-11-10', name);
+      const redelivered = {
+        ...order,
+        deliveryHold: { nextDeliveryAt: '2026-11-16T22:00:00.000Z' },
+        deliveredAt: '2026-11-17T00:30:00.000Z',
+      };
+      assert.equal(orderArrivalDate(redelivered, now), '2026-11-17T00:30:00.000Z', name);
+    }
+  }
+});
+
+test('취소 기록이 없거나 끝났거나 모양이 다르면 취소 진행 중으로 보지 않는다', () => {
+  const values = [
+    undefined,
+    null,
+    'REFUNDING',
+    ['REFUNDING'],
+    Object.assign([], { status: 'REFUNDING' }),
+    {},
+    { status: null },
+    { status: ['REFUNDING'] },
+    { status: 'COMPLETED' },
+    { status: 'UNKNOWN' },
+  ];
+  for (const cancellation of values) {
+    const order = { status: 'PREPARING', requestedDeliveryDate: '2026-11-17', cancellation };
+    assert.equal(isCancellingBeforeArrival(order), false, JSON.stringify(cancellation));
+    assert.equal(orderScheduledDate(order), '2026-11-17', JSON.stringify(cancellation));
+  }
+  // 이미 끝난 주문은 진행 중이 아니다. 줄을 숨길지는 지금처럼 화면이 상태로 정한다.
+  for (const status of ['CANCELLED', 'CLOSED_UNDELIVERED']) {
+    assert.equal(
+      isCancellingBeforeArrival({ status, cancellation: { status: 'REFUNDING' } }),
+      false,
+      status,
+    );
+  }
 });

@@ -1,8 +1,8 @@
 'use client';
 
-import type { Order, OrderStatus } from '@greenhub/shared';
+import type { Order } from '@greenhub/shared';
 import { Alert, AlertDescription } from '@greenhub/ui/components/alert';
-import { StatusDot, type StatusDotTone } from '@greenhub/ui/components/status-dot';
+import { StatusDot } from '@greenhub/ui/components/status-dot';
 import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -15,19 +15,14 @@ import { useOrders } from '@/hooks/useOrders';
 import { isFeatureOn } from '@/lib/features';
 import { orderCardHeadline, orderCardOrderedLabel } from '@/lib/order-card-line';
 import { orderListPendingPaymentNotice } from '@/lib/order-pending-payment';
-import { ORDER_STATUS_LABELS as STATUS_LABELS } from '@/lib/order-status';
+import {
+  orderDisplayStatus,
+  orderStatusLabel,
+  orderStatusTone,
+  ORDER_STATUS_LABELS as STATUS_LABELS,
+} from '@/lib/order-status';
 import { PUBLIC_BUSINESS_INFO } from '@/lib/publicBusinessInfo';
 import { currentMyPageLoginUrl } from './_login';
-
-// ② 방향(design-standard §5, 판매자 주문 상태와 같은 규칙): 상태는 배지 면 없이 점 + 글자. 문제=빨강, 끝났거나 멈춘 상태=회색, 나머지 검정.
-const STATUS_TONES: Partial<Record<OrderStatus, StatusDotTone>> = {
-  PENDING: 'done',
-  DELIVERY_HELD: 'problem',
-  DELIVERED: 'done',
-  CANCELLED: 'done',
-  REVIEWED: 'done',
-  CLOSED_UNDELIVERED: 'done',
-};
 
 // ① 외형 유지(UI 교체 P5): Mantine Container size sm(720px·좌우 md 16)·Stack·Group(gap md 16 기본, wrap)·
 // Title order 1·2(줄 높이 1.3·1.35)·Text(p, 줄 높이 1.55)·UnstyledButton·Button default xs(radius xl)와 같은 값.
@@ -116,11 +111,13 @@ function readOrderListSummary(value: unknown): OrderListSummary | null {
 }
 
 function OrderCard({ order, onClick }: { order: Order; onClick: () => void }) {
-  const tone = STATUS_TONES[order.status] ?? 'default';
-  const label = STATUS_LABELS[order.status] ?? order.status;
+  // ② 방향(design-standard §5): 상태는 배지 면 없이 점 + 글자. 이름과 색은 주문 상세와 같은 함수가 정한다.
+  const displayStatus = orderDisplayStatus(order);
+  const tone = orderStatusTone(displayStatus);
+  const label = orderStatusLabel(displayStatus);
   const summary = readOrderListSummary(order);
   // 결제 확인 중 주문은 결제를 끝내지 않은 시도일 수 있어 실제 접수된 주문과 구분되게 설명 한 줄을 붙인다.
-  const pendingNotice = orderListPendingPaymentNotice(order.status);
+  const pendingNotice = orderListPendingPaymentNotice(displayStatus);
   // 굵은 첫 줄은 "언제 오는지"(도착일), 오른쪽 위는 "n월 n일 주문"이다(design-standard §5, lib/order-card-line.ts).
   const headline = orderCardHeadline(order);
   const orderedLabel = orderCardOrderedLabel(order.createdAt);
