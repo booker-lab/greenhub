@@ -164,6 +164,38 @@ describe('배송지·유입 태그 길이 상한', () => {
     const over = await orderErrors(acquisition('a'.repeat(ACQUISITION_TAG_MAX_LENGTH + 1)));
     expect(errorPaths(over).sort()).toEqual(['acquisition.campaign', 'acquisition.content']);
   });
+
+  describe('손님이 온 곳', () => {
+    const from = (source: unknown) => ({
+      acquisition: { source, capturedAt: '2026-12-25T00:00:00.000Z' },
+    });
+
+    it.each(['carrot', 'instagram', 'kakao', 'direct', 'unknown'])(
+      '%s에서 온 주문을 받는다',
+      async (source) => {
+        await expect(orderErrors(from(source))).resolves.toHaveLength(0);
+      },
+    );
+
+    it('예전 소비자 앱이 보내는 당근 주문과 온 곳이 없는 주문을 그대로 받는다', async () => {
+      await expect(
+        orderErrors({
+          acquisition: {
+            source: 'carrot',
+            campaign: null,
+            content: null,
+            landingUrl: 'https://greenlove.co.kr/?round=round-1',
+            capturedAt: '2026-12-25T00:00:00.000Z',
+          },
+        }),
+      ).resolves.toHaveLength(0);
+      await expect(orderErrors({})).resolves.toHaveLength(0);
+    });
+
+    it.each(['ig', 'newsletter', '', null])('정해지지 않은 값 %s는 거부한다', async (source) => {
+      expect(errorPaths(await orderErrors(from(source)))).toEqual(['acquisition.source']);
+    });
+  });
 });
 
 describe('문서 식별자 형식', () => {
