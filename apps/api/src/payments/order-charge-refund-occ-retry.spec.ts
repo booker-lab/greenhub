@@ -64,8 +64,8 @@ describe('OrderCharge refund OCC retry purity', () => {
       '주문 취소',
       expect.stringMatching(/^ghr-order-charge-refund-/),
     );
-    // Claim + completeRefund, each one committed attempt.
-    expect(commits).toHaveLength(2);
+    // Claim + request permission + completeRefund, each one committed attempt.
+    expect(commits).toHaveLength(3);
     expect(occ.getData('orderCharges/c-normal-1')).toMatchObject({
       status: 'REFUNDED',
       refundClaim: null,
@@ -199,7 +199,8 @@ describe('OrderCharge refund OCC retry purity', () => {
     const arm = (): void => {
       occ.setBeforeCommit(() => {
         commits.push('commit');
-        if (commits.length === 2) {
+        // claim=1, request permission=2, UNKNOWN persist=3.
+        if (commits.length === 3) {
           occ.updateOutsideTransaction(chargePath, {
             refundClaim: { token: 'newer-foreign', expiresAt: Date.now() + 300000 },
           });
@@ -215,7 +216,7 @@ describe('OrderCharge refund OCC retry purity', () => {
     occ.clearHooks();
 
     expect(refund).toHaveBeenCalledTimes(1);
-    expect(commits).toHaveLength(3);
+    expect(commits).toHaveLength(4);
     expect(occ.getData(chargePath)?.['refundClaim']).toEqual({
       token: 'newer-foreign',
       expiresAt: expect.any(Number),

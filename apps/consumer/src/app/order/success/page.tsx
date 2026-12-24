@@ -16,6 +16,7 @@ import { isFeatureOn } from '@/lib/features';
 import { formatCancelReason } from '@/lib/order-cancel-reason';
 import { orderCardHeadline } from '@/lib/order-card-line';
 import { formatOrderDeliveryDate, formatOrderDeliveryNotice } from '@/lib/order-delivery-date';
+import { isPaymentOnHold, PAYMENT_ON_HOLD_NOTICE } from '@/lib/order-pending-payment';
 import {
   ORDER_CANCELLING_TITLE,
   orderDisplayStatus,
@@ -364,15 +365,17 @@ function OrderSuccessContent() {
   }, [redirectSearch, removeRoundItems]);
 
   useEffect(() => {
-    if (validOrder?.status !== 'CANCELLED') return;
+    if (validOrder?.status !== 'CANCELLED' || validOrder.paymentOnHold === true) return;
     // 결제 실패 화면 유지(payment-fail-stay): 다시 결제하기를 누를 수 있게 자동으로 홈에 보내지 않는다.
     if (isFeatureOn('payment-fail-stay')) return;
     const timer = setTimeout(() => router.replace('/'), 4000);
     return () => clearTimeout(timer);
-  }, [router, validOrder?.status]);
+  }, [router, validOrder?.status, validOrder?.paymentOnHold]);
 
+  // 손님은 결제했지만 서버가 확정을 멈췄다. 취소로 끝난 주문이어도 다시 결제하게 하지 않는다.
+  const onHold = !error && isPaymentOnHold(validOrder);
   const isPending = !error && validOrder?.status === 'PENDING';
-  const isCancelled = !error && validOrder?.status === 'CANCELLED';
+  const isCancelled = !error && !onHold && validOrder?.status === 'CANCELLED';
   const isReceived = !loading && !error && !!validOrder && isReceivedStatus(validOrder.status);
   const responseError =
     !loading &&
@@ -397,24 +400,28 @@ function OrderSuccessContent() {
 
   return (
     <ResultFrame>
-      {!!orderId && !errorMessage && (loading || isPending) && (
+      {!!orderId && !errorMessage && (loading || isPending || onHold) && (
         <>
           <StatusMark icon="waiting" />
           <h1 className={RESULT_TITLE} style={TITLE_FONT}>
             {cancelling ? ORDER_CANCELLING_TITLE : '결제 확인 중...'}
           </h1>
           {/* 결제 전 주문이 취소 중이면 결제를 기다리라는 안내 대신 상태 이름을 보인다. */}
-          {cancelling && displayStatus ? (
+          {cancelling && displayStatus && (
             <p className="m-0 mt-3">
               <StatusDot tone={orderStatusTone(displayStatus)} className="font-bold">
                 {orderStatusLabel(displayStatus)}
               </StatusDot>
             </p>
-          ) : (
+          )}
+          {/* 결제 확인이 멈춘 주문은 취소 중이어도 다시 결제하지 말라는 안내를 남긴다. */}
+          {(onHold || !cancelling) && (
             <p className="m-0 mt-2" style={SECONDARY}>
-              {isPending && pollingExpired
-                ? '결제 확인이 늦어지고 있어요. 잠시 후 다시 확인해 주세요.'
-                : '잠시만 기다려 주세요. 결제가 확인되면 화면이 자동으로 바뀌어요.'}
+              {onHold
+                ? PAYMENT_ON_HOLD_NOTICE
+                : isPending && pollingExpired
+                  ? '결제 확인이 늦어지고 있어요. 잠시 후 다시 확인해 주세요.'
+                  : '잠시만 기다려 주세요. 결제가 확인되면 화면이 자동으로 바뀌어요.'}
             </p>
           )}
           {isPending && pollingExpired && (

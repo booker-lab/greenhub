@@ -10,6 +10,13 @@ interface PortonePaymentData {
   method?: { type: string };
   /** PG사 결제 영수증 주소. PG사·결제 상태에 따라 없을 수 있다. */
   receiptUrl?: string;
+  // PortOne V2 PaidPayment 필수 필드. 확정 전 상점·통화·채널 확인에 쓴다
+  // (portone-payment-context.ts). 다른 상태나 E2E stub 응답에는 없을 수 있다.
+  storeId?: string;
+  currency?: string;
+  channel?: { type?: string };
+  /** 취소 내역. CANCELLED·PARTIAL_CANCELLED 응답에 있다. */
+  cancellations?: Array<{ id?: string; status?: string; cancelledAt?: string }>;
 }
 
 const WEBHOOK_TOLERANCE_SECONDS = 5 * 60;
@@ -251,6 +258,14 @@ export class PortoneClient {
         400,
         'INVALID_IDEMPOTENCY_KEY',
         'PortOne idempotency key 형식이 올바르지 않습니다.',
+      );
+    }
+    // PortOne은 금액이 빠진 취소 요청을 전액 취소로 처리한다. 금액을 모르면 요청하지 않는다.
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      throw new PortoneError(
+        400,
+        'INVALID_REFUND_AMOUNT',
+        '환불 금액이 올바르지 않아 PortOne에 요청하지 않았습니다.',
       );
     }
     const headers: Record<string, string> = {

@@ -116,6 +116,8 @@ describe('운영 기록 수동 닫기 화면 계약', () => {
     'FINALIZATION_REFUND_FAILED',
     'SETTLEMENT_RECOVERY_REQUIRED',
     'ORDER_CANCELLATION_STALLED',
+    'PAYMENT_CONTEXT_HELD',
+    'PAYMENT_CONTEXT_REFUNDED',
   ])('%s 기록은 관리자에게만 닫기 버튼을 보인다', (type) => {
     const [issue] = parse({ items: [{ ...baseItem, type }] });
 

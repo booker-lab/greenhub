@@ -23,6 +23,7 @@ export default function OrderDetailExtras({
   storeId,
   status,
   isRoundOrder,
+  paymentOnHold,
   items,
   extras,
 }: {
@@ -30,6 +31,8 @@ export default function OrderDetailExtras({
   storeId: string;
   status: string;
   isRoundOrder: boolean;
+  /** 결제 확인이 멈춘 주문이면 다시 주문하기를 숨긴다(이중 결제 방지). */
+  paymentOnHold: boolean;
   items: Array<{ id: string; productName: string }>;
   extras: OrderBenchmarkExtras;
 }) {
@@ -38,7 +41,7 @@ export default function OrderDetailExtras({
   const token = session?.user?.accessToken ?? null;
   const { addItem } = useCart();
   const reviewsOn = isFeatureOn('reviews') && REVIEWABLE.has(status);
-  const reorderOn = isFeatureOn('reorder') && isRoundOrder;
+  const reorderOn = isFeatureOn('reorder') && isRoundOrder && !paymentOnHold;
   const { currentRound } = useSaleRounds(reorderOn ? storeId : null);
   const [reorderMessage, setReorderMessage] = useState<string | null>(null);
 

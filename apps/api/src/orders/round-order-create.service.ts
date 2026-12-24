@@ -11,6 +11,9 @@ import { parseFeatureFlags } from '@greenhub/shared';
 import { createHash } from 'crypto';
 import { toFirestoreData } from '../common/firestore/firestore-data';
 import { FirestoreService } from '../firestore/firestore.service';
+import { isPaymentHeld } from '../payments/_lib/payment-context-hold';
+import { paymentOnHoldRejection } from '../payments/_lib/payment-on-hold-rejection';
+import { isProviderCancelled } from '../payments/_lib/provider-cancellation';
 import {
   INVISIBLE_FORMAT_CHARACTERS,
   toSingleLineText,
@@ -218,11 +221,16 @@ export class RoundOrderCreateService {
 
   /**
    * 기존 주문을 이어 쓸 수 있는지 확인한다(C-02). 결제 대기 주문이고 예약이 HELD·만료 전이어야 한다.
+   * 확정이 멈춘 주문은 취소됐어도 손님 돈이 잡혀 있을 수 있어, 새로 주문하라는 답 대신 `PAYMENT_ON_HOLD`로 거절한다.
    * 읽기만 하므로 트랜잭션의 읽기 단계에서 부른다.
    */
   private async assertCheckoutAttemptReusable(tx: any, existing: Record<string, any>) {
+    if (isPaymentHeld(existing)) throw paymentOnHoldRejection();
     const reservationId = existing['reservationId'];
-    let reusable = existing['status'] === 'PENDING' && typeof reservationId === 'string';
+    let reusable =
+      existing['status'] === 'PENDING' &&
+      !isProviderCancelled(existing) &&
+      typeof reservationId === 'string';
     if (reusable) {
       const reservationSnap = await tx.get(
         this.firestore.doc(`checkoutReservations/${reservationId}`),

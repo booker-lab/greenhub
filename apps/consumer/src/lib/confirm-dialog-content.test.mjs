@@ -86,6 +86,16 @@ test('결제를 마치지 않은 주문은 환불 줄 대신 "결제 전 주문�
   assert.equal(content.confirmLabel, '주문 취소하기');
 });
 
+test('결제 확인이 멈춘 주문은 결제 전이라고도, 환불된다고도 하지 않는다', () => {
+  const content = orderCancelConfirmContent({
+    ...paidOrder,
+    paymentPending: true,
+    paymentOnHold: true,
+  });
+  assert.deepEqual(content.flow, [{ label: '결제', value: '결제를 확인하고 있어요' }]);
+  assert.doesNotMatch(allText(content), /환불|결제 전/);
+});
+
 test('7자리 금액은 쉼표로 끊어 쓰고, 읽을 수 없는 금액은 환불 줄을 뺀다', () => {
   assert.deepEqual(orderCancelConfirmContent({ ...paidOrder, totalAmount: 1234500 }).flow, [
     { label: '환불', value: '1,234,500원 · 결제한 수단' },

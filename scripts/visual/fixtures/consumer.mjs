@@ -561,8 +561,35 @@ const REDELIVERY_ORDERS = [
     { deliveredAt: after(HELD_AT, 45, 50), updatedAt: after(HELD_AT, 45, 50) },
   ),
 ];
+// 손님은 결제했지만 서버가 확정을 멈춘 주문(#829). MY 목록은 scenario 'mypage-payment-on-hold'로 본다.
+const PAYMENT_ON_HOLD_ORDERS = [
+  roundOrder('order-hold-pending', '000051', ROUND_OPEN, 'PENDING', [[1, 1]], {
+    paymentOnHold: true,
+    createdAt: after(OPEN_ORDER_OPEN_AT, 1, 5),
+    updatedAt: after(OPEN_ORDER_OPEN_AT, 1, 5),
+  }),
+  roundOrder('order-hold-cancelled', '000052', ROUND_OPEN, 'CANCELLED', [[1, 1]], {
+    paymentOnHold: true,
+    cancelReason: 'timeout',
+    createdAt: after(OPEN_ORDER_OPEN_AT, 1, 5),
+    updatedAt: after(OPEN_ORDER_OPEN_AT, 1, 25),
+  }),
+  redeliveryOrder('order-hold-redelivery', '000053', 'PREPARING', 'PENDING', REDELIVERY_AT, {
+    redeliveryPayment: {
+      required: true,
+      holdAt: HELD_AT,
+      chargeId: 'charge-order-hold-redelivery',
+      status: 'PENDING',
+      canPay: false,
+      paid: false,
+      requiresRecovery: false,
+      onHold: true,
+    },
+  }),
+];
 const DETAIL_ONLY_ORDERS = [
   ...REDELIVERY_ORDERS,
+  ...PAYMENT_ON_HOLD_ORDERS,
   roundOrder('order-round-held', '000040', ROUND_CLOSED, 'DELIVERY_HELD', [[2, 1]], {
     createdAt: after(CLOSED_ORDER_OPEN_AT, 52, 40),
     updatedAt: HELD_AT,
@@ -1135,6 +1162,8 @@ export const scenarioRoutes = {
   'mypage-empty': [['GET', /^\/orders$/, () => ({ body: [] })]],
   // 배송 보류가 있었던 주문만 모은 MY 목록: 상태마다 카드 첫 줄의 도착일이 어떻게 다른지 본다.
   'mypage-redelivery': [['GET', /^\/orders$/, () => ({ body: REDELIVERY_ORDERS })]],
+  // 결제 확정이 멈춘 주문과 재배송비가 멈춘 주문만 모은 MY 목록.
+  'mypage-payment-on-hold': [['GET', /^\/orders$/, () => ({ body: PAYMENT_ON_HOLD_ORDERS })]],
   'mypage-error': [['GET', /^\/orders$/, () => ({ status: 500, body: { message: '서버 오류' } })]],
   'addresses-empty': [['GET', /^\/auth\/me$/, () => ({ body: { ...ME, savedAddresses: [] } })]],
   'addresses-error': [['GET', /^\/auth\/me$/, () => ({ status: 500, body: { message: '서버 오류' } })]],
@@ -1895,6 +1924,31 @@ export const screens = [
     group: 'MY',
     title: '주문 상세 · 재배송 완료(예정일과 완료일이 다름)',
     path: '/mypage/orders/order-redelivery-delivered',
+  },
+  {
+    id: 'mypage-payment-on-hold',
+    group: 'MY',
+    title: 'MY · 결제 확인이 멈춘 주문',
+    path: '/mypage',
+    scenario: 'mypage-payment-on-hold',
+  },
+  {
+    id: 'order-hold-pending',
+    group: 'MY',
+    title: '주문 상세 · 결제 확인 멈춤(결제 대기)',
+    path: '/mypage/orders/order-hold-pending',
+  },
+  {
+    id: 'order-hold-cancelled',
+    group: 'MY',
+    title: '주문 상세 · 결제 확인 멈춤(취소됨)',
+    path: '/mypage/orders/order-hold-cancelled',
+  },
+  {
+    id: 'order-hold-redelivery',
+    group: 'MY',
+    title: '주문 상세 · 재배송비 결제 확인 멈춤',
+    path: '/mypage/orders/order-hold-redelivery',
   },
   { id: 'mypage-empty', group: 'MY', title: 'MY · 주문 없음', path: '/mypage', scenario: 'mypage-empty' },
   {

@@ -74,7 +74,7 @@
 | 매분 | 결제 안 된 주문 15분 뒤 풀기(`PaymentsService.cleanupPendingOrders`) | **실행 lease 없음.** 같은 프로세스 안 중복만 막는다. 두 서버 동시 실행 안전성은 확인 안 됨 |
 | 매분 | 공동구매 마감 확정·취소 | 처리 직전 트랜잭션 lease |
 | 10분마다 | 공동구매 마감 2시간 전 알림 | lease 없음(두 번 갈 수 있음) |
-| 03:00 | 보관 기한 지난 개인정보 파기(알림 기록 90일, 찾는 상품 제안 180일 포함) | `jobLeases` 하루 1회 |
+| 03:00 | 보관 기한 지난 개인정보 파기(알림 기록 90일, 찾는 상품 제안 180일, 끝난 주문의 배송 요청사항 90일 포함) | `jobLeases` 하루 1회 |
 | 03:20 | 입점 문의 파기 | `jobLeases` 하루 1회 |
 | 04:00 | 정산 확정(pending → confirmed) | lease 없음. 건별로 아직 pending인지 보고 바꾼다 |
 | 08:30 | 운영 아침 요약(텔레그램) | `jobLeases` 하루 1회 |
@@ -82,7 +82,7 @@
 ### 환경 변수 (이름만. 값은 Railway production에만 있다)
 
 - **필수·운영 동작**: `NODE_ENV`, `PORT`, `FIREBASE_PROJECT_ID`, `FIREBASE_SERVICE_ACCOUNT_JSON`, `FIREBASE_STORAGE_BUCKET`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `JWT_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_IN`, `CORS_ORIGIN`, `CORS_ALLOW_VERCEL_PREVIEWS`, `TRUST_PROXY_HOPS`, `GREENHUB_SCHEDULES_ENABLED`, `GREENHUB_FEATURES`, `PLATFORM_FEE_RATE`, `SETTLEMENT_CONFIRM_DELAY_DAYS`
-- **결제**: `PORTONE_V2_SECRET`, `PORTONE_WEBHOOK_SECRET`, `PORTONE_STORE_ID`(코드는 안 읽고 운영 설정 점검이 확인)
+- **결제**: `PORTONE_V2_SECRET`, `PORTONE_WEBHOOK_SECRET`, `PORTONE_STORE_ID`(결제 확정 때 PortOne 상점과 비교한다. 틀리면 결제가 확정되지 않고 멈추고, 비면 비교만 건너뛴다. 운영 설정 점검도 확인)
 - **알림**: `ALIGO_API_KEY`, `ALIGO_USER_ID`, `ALIGO_SENDER_KEY`, `ALIGO_SENDER_PHONE`, `ALIGO_TEMPLATE_CODES_JSON`, `ALIGO_OUTBOUND_PROXY_URL`, `OPS_TELEGRAM_BOT_TOKEN`, `OPS_TELEGRAM_CHAT_ID`
 - **기타 외부**: `KAKAO_ADMIN_KEY`, `KAKAO_APP_ID`, `GEMINI_API_KEY`
 - **배포 환경 표식**: Railway가 넣는 `RAILWAY_ENVIRONMENT_NAME`·`RAILWAY_GIT_COMMIT_SHA`

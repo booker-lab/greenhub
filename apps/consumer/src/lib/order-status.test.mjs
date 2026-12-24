@@ -36,7 +36,7 @@ const {
     '@/lib/order-delivery-hold-notice': holdNoticeModule,
   }),
 });
-const { orderDetailPendingPaymentGuide, orderListPendingPaymentNotice } = await loadModule(
+const { orderDetailPendingPaymentGuide, orderListPendingPaymentNotice, PAYMENT_ON_HOLD_NOTICE } = await loadModule(
   'order-pending-payment.ts',
 );
 
@@ -155,6 +155,8 @@ test('취소가 진행 중인 도착 전 주문은 화면에서 "취소 처리 �
       // 상태를 보고 뜨는 결제 확인 중 안내(자동 취소·이어서 결제)도 함께 빠진다.
       assert.equal(orderListPendingPaymentNotice(display), null, name);
       assert.equal(orderDetailPendingPaymentGuide(display, { cancelled: false }), null, name);
+      // 결제 확인이 멈춘 주문이면 상태 이름은 그대로 두고 다시 결제하지 말라는 안내만 남는다.
+      assert.equal(orderListPendingPaymentNotice(display, true), PAYMENT_ON_HOLD_NOTICE, name);
     }
   }
 });

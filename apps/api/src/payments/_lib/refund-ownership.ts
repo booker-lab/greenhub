@@ -8,15 +8,24 @@ export const FINALIZATION_REFUND_OWNER = 'payment-finalization';
 
 export type FinalizationRefundReasonClass =
   | 'amount_mismatch'
+  | 'payment_context_mismatch'
   | 'late_capacity_round'
   | 'late_capacity_legacy';
 
 // 환불 사유 분류별 PortOne 사유. 같은 환불 키의 재요청은 본문도 같아야 하므로 표시의 분류에서 정한다.
 export const FINALIZATION_REFUND_PROVIDER_REASONS: Record<FinalizationRefundReasonClass, string> = {
   amount_mismatch: '금액 위변조 감지',
+  payment_context_mismatch: '결제 상점·통화·채널 불일치',
   late_capacity_round: '결제 만료 후 회차 한도 마감',
   late_capacity_legacy: '결제 만료 후 일일 배송 용량 재확보 실패',
 };
+
+/** 받을 수 없는 결제라 돌려주는 환불. 끝나면 PENDING 주문을 이 사유로 닫고, 늦은 결제 환불로 기록하지 않는다. */
+export function isMismatchRefund(
+  reason: FinalizationRefundReasonClass | null | undefined,
+): reason is 'amount_mismatch' | 'payment_context_mismatch' {
+  return reason === 'amount_mismatch' || reason === 'payment_context_mismatch';
+}
 
 export type FinalizationRefundMarker = {
   token: string;

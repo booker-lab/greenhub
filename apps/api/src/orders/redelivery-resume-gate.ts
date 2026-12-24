@@ -1,5 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import type { RedeliveryPaymentActionability, RedeliveryPaymentState } from '@greenhub/shared';
+import { isPaymentHeld } from '../payments/_lib/payment-context-hold';
+import { isProviderCancelled } from '../payments/_lib/provider-cancellation';
 import { throwDriverOrderStateConflict } from './driver-order-error';
 import { isOrderCancellationInProgress } from './order-cancellation-state';
 
@@ -34,6 +36,19 @@ export function isCurrentRedeliveryChargeLinked(
   );
 }
 
+/**
+ * 운영에서 받을 수 없는 결제(TEST 채널·KRW가 아닌 통화)로 기록돼 환불하는 청구인지. PAID로 남아 있는 동안에도
+ * 재배송비를 낸 것으로 보지 않는다.
+ */
+export function isMismatchedChargePayment(charge: OrderRecord): boolean {
+  return Boolean(charge['paymentContextMismatch']);
+}
+
+/** 결제된 뒤 결제사 쪽에서 전액 취소된 청구인지. PAID로 남아 있어도 재배송비를 낸 것으로 보지 않는다. */
+function isReversedChargePayment(charge: OrderRecord): boolean {
+  return charge['status'] === 'PAID' && isProviderCancelled(charge);
+}
+
 export function isChargeForCurrentHold(
   order: OrderRecord,
   charge: OrderRecord,
@@ -44,6 +59,8 @@ export function isChargeForCurrentHold(
   const fee = hold?.['redeliveryFee'];
   return (
     isCurrentRedeliveryPaymentRequired(order) &&
+    !isMismatchedChargePayment(charge) &&
+    !isReversedChargePayment(charge) &&
     typeof holdAt === 'string' &&
     charge['id'] === chargeId &&
     charge['orderId'] === order['id'] &&
@@ -113,7 +130,9 @@ export function resolveRedeliveryPaymentActionability(input: {
   const cancelling = isOrderCancellationInProgress(order);
   const holdAt = currentHoldAt(order);
   const chargeId = typeof order['redeliveryChargeId'] === 'string' ? order['redeliveryChargeId'] : null;
-  const base = { holdAt, chargeId, required: true };
+  // 손님은 결제했지만 우리 결제인지 확인이 멈췄다. 다시 결제하게 하지 않는다. 멈춘 이유는 알리지 않는다.
+  const onHold = Boolean(chargeId && charge && isPaymentHeld(charge));
+  const base = { holdAt, chargeId, required: true, ...(onHold ? { onHold } : {}) };
 
   if (!isCurrentRedeliveryPaymentRequired(order)) {
     return {
@@ -159,7 +178,7 @@ export function resolveRedeliveryPaymentActionability(input: {
   return {
     ...base,
     status,
-    canPay: status === 'PENDING' && !cancelling,
+    canPay: status === 'PENDING' && !cancelling && !onHold,
     paid: status === 'PAID',
     requiresRecovery: status === 'FAILED' || status === 'REFUNDED' || status === 'MISMATCHED',
   };

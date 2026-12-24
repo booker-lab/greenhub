@@ -205,6 +205,13 @@ BACKLOG `NEXT`의 "파일럿 시작 직후 실제 결제·환불 1건 시험"이
 
 `PAYMENT_LOOKUP_FAILED`에는 현재 운영 화면의 자동 조치가 없다. 상태를 추정해 `DISMISSED` 또는 해결 처리하지 말고 기술 담당자에게 에스컬레이션한다.
 
+열린 `PAYMENT_CONTEXT_HELD`는 손님이 결제했지만 우리 상점의 결제인지 확인하지 못해 확정도 환불도 하지 않은 것이다(`docs/specs/api/payments.md` §6 "멈춤").
+
+1. PortOne 콘솔에서 같은 `paymentId`의 상점과 채널을 본다.
+2. 우리 상점의 LIVE 결제면 서버의 `PORTONE_STORE_ID`가 틀린 것이다. 운영 변수 변경 승인을 받아 고친다. 15분이 지난 `PENDING` 주문은 1~2분 안에 확정되고 기록이 닫힌다.
+3. 돌려줘야 하는 결제면 PortOne 콘솔에서 취소한다. 주문과 기록이 자동으로 닫힌다.
+4. PortOne 응답에 값이 없어 멈췄거나 고칠 설정이 없으면 기록을 닫지 않고 기술 담당자에게 전달한다.
+
 ### 6.2 늦은 결제와 자동 환불 실패
 
 - timeout 뒤 PortOne `PAID`가 확인되면 서버는 회차 한도 재확보를 시도한다.
@@ -294,7 +301,7 @@ BACKLOG `NEXT`의 "파일럿 시작 직후 실제 결제·환불 1건 시험"이
 
 운영자는 추가로 다음을 모두 확인한 뒤에만 완료한다.
 
-- `PAYMENT_LOOKUP_FAILED`, `AUTO_REFUND_FAILED`, `ORDER_CANCELLATION_STALLED`, `CUSTOMER_NOTICE_FAILED`, `REDELIVERY_FAILED` 관련 `OPEN` 예외 검토
+- `PAYMENT_LOOKUP_FAILED`, `AUTO_REFUND_FAILED`, `ORDER_CANCELLATION_STALLED`, `PAYMENT_CONTEXT_HELD`, `CUSTOMER_NOTICE_FAILED`, `REDELIVERY_FAILED` 관련 `OPEN` 예외 검토
 - 모든 `DELIVERED` 회차 주문의 연결 사진 증거
 - 고객 책임 재배송비의 `PAID|CANCELLED|REFUNDED` 최종 상태
 - 취소 주문의 본 결제와 재배송비 환불 상태
@@ -308,6 +315,7 @@ BACKLOG `NEXT`의 "파일럿 시작 직후 실제 결제·환불 1건 시험"이
 - 정기 파기는 매일 03:00 KST에 만료 기록을 조회한다.
 - 배송 사진 90일, 마케팅 동의 3년, 환불·분쟁·고객응대 3년, 계약·결제·공급 5년을 적용한다.
 - `disputeStatus=OPEN` 또는 `legalHold=true`는 파기하지 않는다.
+- 같은 작업이 끝난 지 90일 지난 주문의 배송 요청사항(`orders.requestNote`)만 지운다. 분쟁이 있으면 끝날 때까지 남도록 관리자 보존 보류(`PUT /admin/retention/orders/:orderId/legal-hold`)를 건다. 조건과 로그 읽는 법은 `docs/specs/api/orders.md` §5 "배송 요청사항 90일 정리"다.
 - Storage 삭제는 최대 3회 시도하며 최종 실패 시 보관 문서를 유지하고 `RETENTION_DELETE_FAILED`를 연다.
 - 실패한 원본을 수동 삭제하거나 보관 문서만 먼저 삭제하지 않는다.
 - 현재 `RETENTION_DELETE_FAILED`에는 자동 운영 조치가 없고, 배송 사진 failure는 store identity가
@@ -537,6 +545,32 @@ node scripts/enable-dear-orchid-round-direct.mjs --dry-run --target-mode=legacy
 3. CORS(선택, `firebase deploy`로 반영되지 않음): 적용 전 `gsutil cors get gs://<운영 버킷>`으로 현재 값을 남기고, `gsutil cors set cors.json gs://<운영 버킷>`으로 GET·HEAD만 허용한다. 버킷 이름은 운영 `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET` 값으로 확인한다.
 4. 적용 직후 판매자 상품 이미지 업로드와 기사 배송 사진 업로드·표시를 한 번씩 확인한다. 업로드가 CORS로 막히면 3에서 남긴 값으로 즉시 되돌린다(이전 저장소 값: `git show 0bcceaea:cors.json`).
 
+### 결제 확정 검증(#829) 배포와 되돌리기
+
+이전 버전 서버는 결제 멈춤과 `payment_context_mismatch` 환불을 모른다. 새 서버와 함께 도는 동안 멈춘 주문을 확정하거나 자동 환불을 중단시킬 수 있어, 새 결제가 없는 시간에만 바꾼다. 두 단계로 나눠 배포하지 않는다(`docs/specs/api/payments.md` §6 "배포 주의").
+
+배포:
+
+- [ ] 주문을 받는 회차가 없다(`OPEN` 회차 0건)
+- [ ] `PENDING` 주문과 `PENDING` 재배송비(`orderCharges`)가 0건이다
+- [ ] 늦은 결제를 확인했다(아래 "배포·되돌리기 전 공통")
+- [ ] 새 버전이 뜬 뒤 이전 인스턴스가 모두 내려간 것을 확인하고 나서 회차를 연다
+
+배포·되돌리기 전 공통:
+
+- [ ] 최근 72시간 안에 `timeout`·`payment_failed`로 취소된 주문과 `FAILED` 재배송비의 결제가 PortOne 콘솔에 `PAID`로 남아 있지 않다. 이런 결제는 완료 웹훅이 늦게 올 수 있어, 버전이 바뀌는 동안 도착하면 이전 버전이 처리할 수 있다. 남아 있으면 지금 버전이 확정하거나 환불해 끝낼 때까지 기다린다
+
+되돌리기(이전 버전 재배포) 전에 다음이 모두 0건인지 확인한다. 남아 있으면 새 버전에서 먼저 끝낸다.
+
+- [ ] `orders`·`orderCharges`의 `paymentContextHold.status = HELD`: §6.1의 `PAYMENT_CONTEXT_HELD` 순서대로 설정을 고치거나 PortOne 콘솔에서 취소한다
+- [ ] `paymentContextMismatch`가 있고 `status = PAID`인 `orderCharges`: 10분 작업이 환불을 끝내 `REFUNDED`가 될 때까지 기다린다
+- [ ] `status = PAID`이면서 `providerCancelledAt`이 있는 `orderCharges`: 이전 버전은 이 표시를 몰라 취소된 재배송비로 배송을 재개할 수 있다. 재배송을 기다리는 주문이면 관리자 주문 목록에서 환불해 끝낸다(본 결제도 환불되며, 청구는 요청 없이 `REFUNDED`가 된다). 이미 재배송을 출발했거나 끝난 주문의 청구는 이전 버전도 다시 쓰지 않으므로, PortOne 콘솔에서 취소를 확인했으면 남아 있어도 된다
+- [ ] `finalizationRefund.reason = payment_context_mismatch`이고 `finalizationRefund.status`가 `REFUNDED`가 아닌 `orders`: 위와 같다. 사람에게 넘어온 건(`autoRetryExhaustedAt`)은 §6.2에 따라 확인한다
+
+확정된 주문(`ACCEPTED` 이후)의 `providerCancelledAt`은 확인하지 않아도 된다. 이전 버전은 이 표시를 읽지 않고, 정산을 보류하는 `PROVIDER_REVERSAL_DETECTED` 기록은 이전 버전도 그대로 따른다.
+
+멈춘 재배송비가 있는 회차를 취소하면 그 주문의 취소가 `REFUND_FAILED`가 될 수 있다. 설정을 고친 뒤 회차 취소를 다시 실행한다. 다시 실행해야 같은 환불 키로 재배송비가 환불되고 취소가 끝난다.
+
 ### 출시 후 첫 두 회차
 
 - [ ] 첫 회차 주문 오픈 1시간 안 실결제·환불 1건 시험(§4.3)
@@ -559,6 +593,8 @@ node scripts/enable-dear-orchid-round-direct.mjs --dry-run --target-mode=legacy
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-24 | §10 결제 확정 검증(#829)에 늦은 결제 확인과 멈춘 재배송비가 있는 회차 취소의 재실행, 결제사에서 취소된 재배송비 확인 추가 |
+| 2026-12-23 | §10에 결제 확정 검증(#829) 배포·되돌리기 확인 목록 추가 |
 | 2026-12-22 | §7.2 비상 중단 담당을 사용자 본인으로 기록하고, §4.3 첫 회차 오픈 직후 실결제·환불 시험 절차(카카오페이가 나중에 붙으면 1건 더)를 더함(사용자 결정) |
 | 2026-11-13 | §6.4 고객 사유 종결: 두 번째 보류는 `REDELIVERY_FAILED` 운영 확인, 종결 뒤 되돌리기·강제 환불 없음(§8.3 관리자 수동), `PENDING` 재배송비 PortOne 확인·확인 못 하면 거절, 회차 취소 중 종결 불가, "정산 다시 맞추기" |
 | 2026-11-13 | §6.4 고객 사유 종결(환불 없음, 수동·연락 메모 필수, 재배송비 결제 완료·진행 중이면 불가)과 약관 개정안(법무 검토 전, 미게시) 추가, §6.6 완료 규칙에 `CLOSED_UNDELIVERED` 반영 — 배포 전 법무 검토 필요 |

@@ -110,7 +110,7 @@ function OrderCard({ order, onClick }: { order: Order; onClick: () => void }) {
   const label = orderStatusLabel(displayStatus);
   const summary = readOrderListSummary(order);
   // 결제 확인 중 주문은 결제를 끝내지 않은 시도일 수 있어 실제 접수된 주문과 구분되게 설명 한 줄을 붙인다.
-  const pendingNotice = orderListPendingPaymentNotice(displayStatus);
+  const pendingNotice = orderListPendingPaymentNotice(displayStatus, order.paymentOnHold);
   // 굵은 첫 줄은 "언제 오는지"(도착일), 오른쪽 위는 "n월 n일 주문"이다(design-standard §5, lib/order-card-line.ts).
   const headline = orderCardHeadline(order);
   const orderedLabel = orderCardOrderedLabel(order.createdAt);

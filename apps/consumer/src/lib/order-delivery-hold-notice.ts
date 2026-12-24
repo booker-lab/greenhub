@@ -107,16 +107,22 @@ export function deliveryHoldNotice(input: DeliveryHoldNoticeInput): DeliveryHold
 
 type RedeliveryPaymentCondition = Pick<
   RedeliveryPaymentActionability,
-  'required' | 'paid' | 'canPay' | 'requiresRecovery'
+  'required' | 'paid' | 'canPay' | 'requiresRecovery' | 'onHold'
 >;
 
 /**
  * 손님이 재배송비를 지금 결제할 수 있는지. 주문 상세의 제목·"다음 배송" 줄·결제 버튼이 이 조건 하나를 같이 쓴다.
  * 서버가 지금 결제할 수 있다고 한 상태(결제 전 MISSING, 결제를 마저 할 PENDING)만이다. 고객센터 확인이 필요한 결제나
- * 취소가 진행 중인 주문은 손님이 결제할 수 없다.
+ * 취소가 진행 중인 주문은 손님이 결제할 수 없다. 이미 결제했지만 확인이 멈춘 재배송비(onHold)도 다시 결제하지 않는다.
  */
 export function isRedeliveryFeePayable(payment: RedeliveryPaymentCondition): boolean {
-  return payment.required && !payment.paid && payment.canPay && !payment.requiresRecovery;
+  return (
+    payment.required &&
+    !payment.paid &&
+    payment.canPay &&
+    !payment.requiresRecovery &&
+    payment.onHold !== true
+  );
 }
 
 /**

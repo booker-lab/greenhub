@@ -7,6 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import type { Payment } from '@greenhub/shared';
 import { FirestoreService } from '../firestore/firestore.service';
 import {
   operationIssueId,
@@ -26,6 +27,18 @@ import {
   RefundInFlightException,
 } from './_lib/refund-ownership';
 import {
+  isPaymentHeld,
+  PAYMENT_HELD_STATUS,
+  PAYMENT_HOLD_STATUS_FIELD,
+} from './_lib/payment-context-hold';
+import {
+  isProviderCancelled,
+  lastCancellationId,
+  PROVIDER_CANCELLED_REASON,
+  ProviderCancellationNotSettledError,
+} from './_lib/provider-cancellation';
+import { isRefundOwnedLocally, orderReversalIssue } from './_lib/provider-reversal';
+import {
   isStalledRefundingCancellation,
   ORDER_CANCELLATION_STALLED_TYPE,
   stalledCancellationAttemptId,
@@ -44,7 +57,6 @@ const PROVIDER_CANCELLATION_EVENTS = new Set([
   'Transaction.CancelPending',
 ]);
 const PROVIDER_DISPUTE_EVENTS = new Set(['Transaction.DisputeCreated']);
-const PROVIDER_REVERSAL_ISSUE_TYPE = 'PROVIDER_REVERSAL_DETECTED';
 
 // 매분 도는 PENDING 정리 cron의 PortOne 동시 호출 수.
 const CLEANUP_CONCURRENCY = 4;
@@ -83,6 +95,8 @@ const LATE_PAYMENT_LOOKBACK_MS = 72 * 60 * 60 * 1000;
 // 같은 주문을 다시 조회하는 간격 하한(여러 서버·겹친 실행에서도 트랜잭션 기록으로 지킨다).
 const LATE_PAYMENT_RECHECK_MS = 30 * 60 * 1000;
 const LATE_PAYMENT_BATCH_LIMIT = 50;
+// 멈춘 취소 주문은 조회 기한이 없어 따로 센다. 많아도 기한이 있는 일반 취소 주문의 자리를 줄이지 않는다.
+const HELD_PAYMENT_BATCH_LIMIT = 20;
 const LATE_PAYMENT_CONCURRENCY = 4;
 // 멈춘 확정 환불과 본 결제 환불을 이어받는 10분 작업의 한 실행 상한(각각).
 const REFUND_RESUME_BATCH_LIMIT = 50;
@@ -96,7 +110,7 @@ const PAYMENT_ABSENT_404_TYPES = new Set(['PAYMENT_NOT_FOUND', 'E2E_PAYMENT_OUT_
  * - not_paid: PortOne에 결제가 없거나 PAID가 아니라 아무것도 바꾸지 않았다.
  * - lookup_failed: PortOne 조회가 실패·시간 초과돼 아무것도 바꾸지 않았다.
  * - finalized: PortOne이 PAID라 기존 결제 확정 경로(확정 또는 환불)를 거쳤다.
- * - finalize_failed: 확정 경로가 오류를 냈다(다음 간격에 다시 본다).
+ * - finalize_failed: 확정 경로나 결제사 취소 처리가 오류를 냈다(취소 주문이면 다음 간격에 다시 본다).
  */
 export type CancelledOrderPaymentCheckResult =
   | 'skipped'
@@ -109,7 +123,7 @@ export type CancelledOrderPaymentCheckResult =
  * 손님 결제 확인 요청 결과.
  * - not_pending: 이미 확정·취소된 주문이라 PortOne을 조회하지 않았다.
  * - throttled: 같은 주문을 방금 조회해 이번에는 조회하지 않았다.
- * - not_paid: PortOne이 아직 결제 완료가 아니라고 답해 아무것도 바꾸지 않았다.
+ * - not_paid: PortOne이 결제 완료가 아니라고 답했다. 전액 취소가 아니면 아무것도 바꾸지 않았다.
  * - lookup_failed: PortOne 조회가 실패·시간 초과돼 아무것도 바꾸지 않았다.
  * - finalized: PortOne이 PAID라 기존 결제 확정 경로를 거쳤다.
  */
@@ -119,6 +133,26 @@ export type OrderPaymentCheckResult =
   | 'not_paid'
   | 'lookup_failed'
   | 'finalized';
+
+/** 결제 조회 응답. 공통 타입 Payment의 필드만 싣는다. 환불 소유 표시(키 포함) 같은 내부 기록은 내보내지 않는다. */
+function paymentResponse(payment: Record<string, any>): Record<keyof Payment, unknown> {
+  return {
+    id: payment['id'],
+    orderId: payment['orderId'],
+    userId: payment['userId'],
+    storeId: payment['storeId'],
+    amount: payment['amount'],
+    payMethod: payment['payMethod'],
+    status: payment['status'],
+    portonePaymentId: payment['portonePaymentId'],
+    portoneTransactionId: payment['portoneTransactionId'],
+    refundAmount: payment['refundAmount'],
+    refundedAt: payment['refundedAt'],
+    refundReason: payment['refundReason'],
+    createdAt: payment['createdAt'],
+    updatedAt: payment['updatedAt'],
+  };
+}
 
 @Injectable()
 export class PaymentsService {
@@ -152,7 +186,7 @@ export class PaymentsService {
     }
     if (dto.type !== 'Transaction.Paid') {
       if (dto.type === 'Transaction.Cancelled') {
-        await this.settleFinalizationRefundOnProviderCancel(orderId, order);
+        return this.settleProviderCancelled(orderId, 'payment_failed', dto.data.cancellationId);
       }
       await this.finalization.cancelPendingOrder(orderId, 'payment_failed');
       if (
@@ -164,33 +198,61 @@ export class PaymentsService {
       return { ok: true };
     }
 
-    const paymentData = await this.portone.getPayment(orderId);
+    const paymentData = await this.readProviderPayment(orderId, 'payment_failed');
     if (order['status'] === 'CANCELLED' && paymentData.status !== 'PAID') {
       return { ok: true, reason: 'payment_not_paid' };
     }
+    if (paymentData.status === 'CANCELLED') return { ok: true, reason: PROVIDER_CANCELLED_REASON };
     return this.finalization.finalizePaidOrder(orderId, paymentData);
   }
 
   /**
-   * 확정 환불이 끝나지 않은 주문에 결제사 취소 웹훅이 오면(이 서버의 환불 요청이나 콘솔 수동 환불) PortOne을
-   * 다시 읽어 환불을 마무리한다. 환불을 요청한 시도가 아직 처리 중이면 그 시도에 맡긴다.
+   * 본 결제를 PortOne에서 읽는 공용 함수. 전액 취소를 읽으면 취소 웹훅과 같은 처리를 끝낸 뒤 돌려준다. 읽고도
+   * 남기지 않으면 취소 전에 읽은 PAID 응답이 늦게 와 취소된 결제를 확정한다. 새 조회도 이 함수를 쓴다.
+   * 조회는 됐는데 처리가 실패하면 ProviderCancellationNotSettledError를 던진다.
    */
-  private async settleFinalizationRefundOnProviderCancel(
+  private async readProviderPayment(orderId: string, cancelReason: string) {
+    const paymentData = await this.portone.getPayment(orderId);
+    if (paymentData.status === 'CANCELLED') {
+      try {
+        // 취소 웹훅과 같은 취소 ID를 써 같은 운영 기록에 합쳐지게 한다.
+        await this.settleProviderCancelled(orderId, cancelReason, lastCancellationId(paymentData));
+      } catch (error) {
+        throw new ProviderCancellationNotSettledError(error);
+      }
+    }
+    return paymentData;
+  }
+
+  /**
+   * 결제사가 전액 취소한 본 결제를 끝낸다. 취소 사실(이미 확정된 주문이면 되돌림 기록도)을 먼저 남기고, 끝나지 않은
+   * 확정 환불은 PortOne을 다시 읽어 마무리한다. 환불을 요청하는 시도가 처리 중이면 그 시도에 맡긴다.
+   */
+  private async settleProviderCancelled(
     orderId: string,
-    order: Record<string, any>,
-  ) {
-    if (!isFinalizationRefundUnfinished(order)) return;
+    cancelReason: string,
+    cancellationId: string | undefined,
+  ): Promise<{ ok: true; reason?: string }> {
+    const outcome = await this.finalization.closeProviderCancelledOrder(
+      orderId,
+      cancelReason,
+      cancellationId,
+    );
     try {
       await this.finalization.resumeFinalizationRefund(orderId);
     } catch (error) {
       if (!(error instanceof RefundInFlightException)) throw error;
     }
+    if (outcome === 'reversed') return { ok: true, reason: 'provider_reversal_recorded' };
+    if (outcome === 'refund_owned') return { ok: true, reason: 'refund_owned_locally' };
+    return { ok: true };
   }
 
   /**
    * 결제 완료 화면이 기다리는 동안 손님(주문 당사자)이 부르는 결제 확인.
    * 웹훅이 늦거나 빠져도 PortOne이 이미 PAID라고 답하면 웹훅·scheduler와 같은
-   * finalizePaidOrder로 확정한다. PAID가 아니면 아무것도 바꾸지 않는다(취소는 15분 scheduler만 한다).
+   * finalizePaidOrder로 확정한다. 결제사에서 전액 취소됐으면 취소 웹훅처럼 닫는다. 그 밖에는 아무것도
+   * 바꾸지 않는다(시간 초과 취소는 15분 scheduler만 한다).
    */
   async checkOrderPayment(
     orderId: string,
@@ -229,9 +291,10 @@ export class PaymentsService {
     );
     if (claim.result) return { status: claim.status, result: claim.result };
 
+    const latestStatus = async () => String((await orderRef.get()).data()?.['status'] ?? 'PENDING');
     let paymentData: Awaited<ReturnType<PortoneClient['getPayment']>>;
     try {
-      paymentData = await this.portone.getPayment(orderId);
+      paymentData = await this.readProviderPayment(orderId, 'payment_failed');
     } catch (error) {
       // 결제창이 아직 진행 중이면 PortOne에 결제가 없을 수 있다. 일시 오류·시간 초과도 주문을 바꾸지 않는다.
       // 운영 확인 기록(PAYMENT_LOOKUP_FAILED)은 15분 scheduler의 최종 조회만 남긴다.
@@ -243,7 +306,13 @@ export class PaymentsService {
         return { status: 'PENDING', result: 'not_paid' };
       }
       this.logPaymentCheckError(orderId, error);
+      if (error instanceof ProviderCancellationNotSettledError) {
+        return { status: await latestStatus(), result: 'not_paid' };
+      }
       return { status: 'PENDING', result: 'lookup_failed' };
+    }
+    if (paymentData.status === 'CANCELLED') {
+      return { status: await latestStatus(), result: 'not_paid' };
     }
     if (paymentData.status !== 'PAID') return { status: 'PENDING', result: 'not_paid' };
 
@@ -253,8 +322,7 @@ export class PaymentsService {
       // 다른 시도가 환불을 처리 중이다. 손님에게 오류로 알리지 않고 현재 주문 상태를 돌려준다.
       if (!(error instanceof RefundInFlightException)) throw error;
     }
-    const latest = (await orderRef.get()).data() as Record<string, any> | undefined;
-    return { status: String(latest?.['status'] ?? 'PENDING'), result: 'finalized' };
+    return { status: await latestStatus(), result: 'finalized' };
   }
 
   /**
@@ -304,12 +372,12 @@ export class PaymentsService {
     const snap = await this.firestore.doc(`payments/${paymentId}`).get();
     if (!snap.exists) throw new BadRequestException('결제 내역을 찾을 수 없습니다.');
     const payment = snap.data()!;
-    if (payment['userId'] === requesterId) return payment;
+    if (payment['userId'] === requesterId) return paymentResponse(payment);
 
     const userData = (await this.firestore.doc(`users/${requesterId}`).get()).data();
-    if (userData?.['role'] === 'admin') return payment;
+    if (userData?.['role'] === 'admin') return paymentResponse(payment);
     if (userData?.['role'] === 'seller' && userData?.['storeId'] === payment['storeId']) {
-      return payment;
+      return paymentResponse(payment);
     }
     throw new ForbiddenException();
   }
@@ -329,7 +397,7 @@ export class PaymentsService {
       .limit(1)
       .get();
     if (snap.empty) throw new BadRequestException('결제 내역을 찾을 수 없습니다.');
-    return snap.docs[0].data();
+    return paymentResponse(snap.docs[0].data());
   }
 
   async refundOrder(storeId: string, orderId: string, requesterId: string, reason?: string) {
@@ -417,7 +485,7 @@ export class PaymentsService {
       }
       let paymentData: Awaited<ReturnType<PortoneClient['getPayment']>>;
       try {
-        paymentData = await this.portone.getPayment(doc.id);
+        paymentData = await this.readProviderPayment(doc.id, 'timeout');
       } catch (error) {
         if (
           error instanceof PortoneError &&
@@ -425,6 +493,11 @@ export class PaymentsService {
           error.type === 'PAYMENT_NOT_FOUND'
         ) {
           await this.finalization.cancelPendingOrder(doc.id, 'timeout');
+          return;
+        }
+        // 조회는 됐다. 주문이 아직 PENDING이면 다음 실행이 다시 본다.
+        if (error instanceof ProviderCancellationNotSettledError) {
+          this.logCleanupFinalizeError(doc.id, error);
           return;
         }
         await this.finalization.recordPaymentLookupFailure(doc.id, error);
@@ -441,11 +514,14 @@ export class PaymentsService {
         }
         return;
       }
+      // 결제사에서 취소된 결제는 조회할 때 이미 닫았다.
+      if (paymentData.status === 'CANCELLED') return;
       try {
+        // 멈춘 주문은 cancelPendingOrder가 거른다.
         await this.finalization.cancelPendingOrder(doc.id, 'timeout');
       } catch (error) {
-        await this.finalization.recordPaymentLookupFailure(doc.id, error);
-        this.logCleanupError(doc.id, error);
+        // 조회는 됐다. 주문이 PENDING으로 남아 다음 실행이 다시 취소한다.
+        this.logCleanupFinalizeError(doc.id, error);
       }
     });
     this.logger.log(`[PaymentsScheduler] PENDING 타임아웃 확인 ${snap.size}건`);
@@ -708,20 +784,28 @@ export class PaymentsService {
   private async runReconcileCancelledOrderPayments() {
     const nowMs = Date.now();
     const since = new Date(nowMs - LATE_PAYMENT_LOOKBACK_MS);
-    const snap = await this.firestore
-      .collection('orders')
-      .where('status', '==', 'CANCELLED')
-      .where('cancelReason', 'in', [...LATE_PAYMENT_CANCEL_REASONS])
-      .where('updatedAt', '>=', this.firestore.Timestamp.fromDate(since))
-      .get();
-    if (snap.empty) return;
+    const orders = this.firestore.collection('orders');
+    // 멈춘 결제는 취소 사유·기간과 상관없이 다시 확인한다. 웹훅에는 200으로 답해 재전송이 없다.
+    const [recent, held] = await Promise.all([
+      orders
+        .where('status', '==', 'CANCELLED')
+        .where('cancelReason', 'in', [...LATE_PAYMENT_CANCEL_REASONS])
+        .where('updatedAt', '>=', this.firestore.Timestamp.fromDate(since))
+        .get(),
+      orders.where(PAYMENT_HOLD_STATUS_FIELD, '==', PAYMENT_HELD_STATUS).get(),
+    ]);
+    const docs = [...new Map([...recent.docs, ...held.docs].map((doc) => [doc.id, doc])).values()];
+    if (docs.length === 0) return;
 
     // 조회한 적 없는 주문부터, 그다음 오래전에 조회한 주문 순으로 상한만큼만 본다.
-    const due = snap.docs
+    const candidates = docs
       .map((doc: any) => ({ id: String(doc.id), data: doc.data() as Record<string, any> }))
       .filter(({ data }) => isLatePaymentCheckDue(data, nowMs))
-      .sort((a, b) => latePaymentCheckedAtMs(a.data) - latePaymentCheckedAtMs(b.data))
-      .slice(0, LATE_PAYMENT_BATCH_LIMIT);
+      .sort((a, b) => latePaymentCheckedAtMs(a.data) - latePaymentCheckedAtMs(b.data));
+    const due = [
+      ...candidates.filter(({ data }) => !isPaymentHeld(data)).slice(0, LATE_PAYMENT_BATCH_LIMIT),
+      ...candidates.filter(({ data }) => isPaymentHeld(data)).slice(0, HELD_PAYMENT_BATCH_LIMIT),
+    ];
     if (due.length === 0) return;
 
     const counts: Record<string, number> = {};
@@ -730,7 +814,7 @@ export class PaymentsService {
       counts[result] = (counts[result] ?? 0) + 1;
     });
     this.logger.log(
-      `[LatePaymentScheduler] 취소 주문 늦은 결제 확인 ${due.length}건(대상 ${snap.size}건) ${Object.entries(
+      `[LatePaymentScheduler] 취소 주문 늦은 결제 확인 ${due.length}건(대상 ${docs.length}건) ${Object.entries(
         counts,
       )
         .map(([key, value]) => `${key}=${value}`)
@@ -755,7 +839,7 @@ export class PaymentsService {
 
     let paymentData: Awaited<ReturnType<PortoneClient['getPayment']>>;
     try {
-      paymentData = await this.portone.getPayment(orderId);
+      paymentData = await this.readProviderPayment(orderId, 'timeout');
     } catch (error) {
       if (
         error instanceof PortoneError &&
@@ -763,6 +847,10 @@ export class PaymentsService {
         PAYMENT_ABSENT_404_TYPES.has(error.type)
       ) {
         return 'not_paid';
+      }
+      if (error instanceof ProviderCancellationNotSettledError) {
+        this.logLatePaymentError('결제사 취소 처리 보류', orderId, error);
+        return 'finalize_failed';
       }
       this.logLatePaymentError('결제 조회 보류', orderId, error);
       return 'lookup_failed';
@@ -800,8 +888,9 @@ export class PaymentsService {
   }
 
   /**
-   * 결제가 확정된(PENDING이 아닌) 주문에 결제사 쪽 취소·부분 취소·분쟁 웹훅이 오면
+   * 결제가 확정된(PENDING이 아닌) 주문에 결제사 쪽 부분 취소·취소 대기·분쟁 웹훅이 오면
    * 운영 확인 기록을 남긴다. 주문·결제·정산 문서는 바꾸지 않는다(정산 보류 상태가 아직 없다).
+   * 전액 취소는 closeProviderCancelledOrder가 취소 사실과 함께 남긴다.
    * 같은 웹훅이 다시 와도 같은 idempotencyKey로 하나의 기록에 합쳐진다.
    */
   private async reconcileProviderReversal(orderId: string, dto: PortoneWebhookDto) {
@@ -818,44 +907,28 @@ export class PaymentsService {
     if (!isDispute) {
       // 우리 쪽 취소·환불 흐름이 만든 취소 웹훅은 정상 결과이므로 기록하지 않는다.
       if (orderStatus === 'CANCELLED') return { ok: true, reason: 'order_cancelled' };
-      if (
-        payment?.['status'] === 'CANCELLED' ||
-        payment?.['refundedAt'] ||
-        payment?.['refundClaim'] ||
-        order['finalizationRefund']
-      ) {
+      if (isRefundOwnedLocally(order, payment)) {
         return { ok: true, reason: 'refund_owned_locally' };
       }
     }
 
     const providerStatus = await this.lookupProviderStatus(orderId);
     const settlementSnap = await this.firestore.doc(`settlements/${orderId}`).get();
-    const settlementStatus = settlementSnap.exists
-      ? ((settlementSnap.data() as Record<string, unknown>)['status'] ?? null)
+    const settlement = settlementSnap.exists
+      ? (settlementSnap.data() as Record<string, any>)
       : null;
-    const cancellationId = dto.data.cancellationId ?? null;
 
     await this.issueWriter.createOrMergeIssue(
-      {
-        storeId: String(order['storeId'] ?? ''),
+      orderReversalIssue({
         orderId,
-        paymentId: orderId,
-        type: PROVIDER_REVERSAL_ISSUE_TYPE,
-        severity: 'critical',
-        title: isDispute ? '결제사 분쟁 접수' : '결제사 쪽 결제 취소 감지',
-        message: isDispute
-          ? '결제가 확정된 주문에 결제사 분쟁이 접수됐습니다. 정산 지급 전에 PortOne 콘솔에서 확인하세요.'
-          : '결제가 확정된 주문이 결제사 쪽에서 취소됐습니다. 정산 지급 전에 PortOne 콘솔에서 확인하세요.',
-        idempotencyKey: `provider-reversal:${orderId}:${dto.type}:${cancellationId ?? '-'}`,
-        latestSnapshot: {
-          orderStatus,
-          paymentStatus: typeof payment?.['status'] === 'string' ? payment['status'] : null,
-          providerStatus,
-          providerEvent: dto.type,
-          settlementStatus,
-          failureStage: 'provider_reversal',
-        },
-      },
+        order,
+        payment,
+        settlement,
+        event: dto.type,
+        cancellationId: dto.data.cancellationId,
+        providerStatus,
+        isDispute,
+      }),
       undefined,
       // 같은 결제사 이벤트의 재전송은 새 사건이 아니다. 관리자가 확인하고 닫은 기록을 다시 열면
       // 정산 확정·지급이 다시 보류되고 알림이 또 간다. 새 취소·분쟁은 cancellationId·이벤트 유형이
@@ -863,15 +936,15 @@ export class PaymentsService {
       { keepClosed: true },
     );
     this.logger.warn(
-      `[PaymentsWebhook] 결제사 되돌림 감지 orderId=${orderId} event=${dto.type} orderStatus=${orderStatus} providerStatus=${providerStatus} settlementStatus=${textField(settlementStatus, 'null')}`,
+      `[PaymentsWebhook] 결제사 되돌림 감지 orderId=${orderId} event=${dto.type} orderStatus=${orderStatus} providerStatus=${providerStatus} settlementStatus=${textField(settlement?.['status'], 'null')}`,
     );
     return { ok: true, reason: 'provider_reversal_recorded' };
   }
 
   private async lookupProviderStatus(orderId: string): Promise<string> {
+    let paymentData: Awaited<ReturnType<PortoneClient['getPayment']>>;
     try {
-      const paymentData = await this.portone.getPayment(orderId);
-      return typeof paymentData.status === 'string' ? paymentData.status.slice(0, 40) : 'UNKNOWN';
+      paymentData = await this.portone.getPayment(orderId);
     } catch (error) {
       const label =
         error instanceof PortoneError
@@ -880,6 +953,15 @@ export class PaymentsService {
       this.logger.error(`[PaymentsWebhook] 되돌림 확인 결제 조회 실패 orderId=${orderId} ${label}`);
       return 'LOOKUP_FAILED';
     }
+    // 이 웹훅의 기록과 별개로 전액 취소를 남긴다. 뒤에 올 취소 웹훅과 같은 기록이다.
+    if (paymentData.status === 'CANCELLED') {
+      await this.finalization.closeProviderCancelledOrder(
+        orderId,
+        'payment_failed',
+        lastCancellationId(paymentData),
+      );
+    }
+    return typeof paymentData.status === 'string' ? paymentData.status.slice(0, 40) : 'UNKNOWN';
   }
 
   private logReceiptLookupError(orderId: string, error: unknown) {
@@ -903,7 +985,7 @@ export class PaymentsService {
       error instanceof PortoneError
         ? `status=${error.status} type=${error.type}`
         : `error=${error instanceof Error ? error.message.replace(/[\r\n\t]/g, ' ').slice(0, 300) : 'unknown'}`;
-    this.logger.error(`[PaymentsScheduler] 결제 확정·환불 보류 orderId=${orderId} ${detail}`);
+    this.logger.error(`[PaymentsScheduler] 결제 확정·환불·취소 보류 orderId=${orderId} ${detail}`);
   }
 
   private logCleanupError(orderId: string, error: unknown) {
@@ -935,10 +1017,15 @@ function hasExhaustedAutoRefundRetries(order: Record<string, any>): boolean {
   );
 }
 
-// 늦은 결제 확인 대상: 최근 timeout·payment_failed 취소 주문 중 환불·취소 처리가 이미 시작되지 않았고
-// 마지막 조회 뒤 간격 하한이 지난 주문.
+// 늦은 결제 확인 대상: 최근 timeout·payment_failed 취소 주문 중 환불·취소 처리가 이미 시작되지 않았거나,
+// 결제 확정이 멈춘 취소 주문. 마지막 조회 뒤 간격 하한이 지나야 한다. 멈춘 PENDING 주문은 매분 정리 작업이 본다.
 function isLatePaymentCheckDue(order: Record<string, any>, nowMs: number): boolean {
   if (order['status'] !== 'CANCELLED') return false;
+  // 결제사에서 이미 취소된 결제는 다시 PAID가 되지 않는다. 멈춘 확정 환불은 환불 이어받기가 다시 확인한다.
+  if (isProviderCancelled(order) || isFinalizationRefundUnfinished(order)) return false;
+  if (isPaymentHeld(order)) {
+    return nowMs - latePaymentCheckedAtMs(order) >= LATE_PAYMENT_RECHECK_MS;
+  }
   if (!(LATE_PAYMENT_CANCEL_REASONS as readonly string[]).includes(order['cancelReason'])) {
     return false;
   }

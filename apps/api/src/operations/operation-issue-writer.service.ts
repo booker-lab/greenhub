@@ -23,6 +23,8 @@ export type CreateOperationIssueOptions = {
    * 기본값(false)은 지금처럼 다시 연다(같은 원인이 다시 생긴 경우).
    */
   keepClosed?: boolean;
+  /** 자동 알림을 끈다. 알림이 나갔는지까지 확인해야 하는 호출자가 `alertIssue`로 직접 보낸다. */
+  skipAlert?: boolean;
   /** 확인 조건을 쓰는 호출은 `ConditionalOperationIssueOptions`로 받는다(결과가 null일 수 있다). */
   precondition?: never;
 };
@@ -141,17 +143,29 @@ export class OperationIssueWriterService {
     if (!result) throw new Error('운영 예외 저장 결과를 확인할 수 없습니다.');
     // 새로 열린(또는 해결 뒤 다시 열린) 기록만 알린다. 같은 기록이 매분 합쳐질 때는 보내지 않는다.
     // 호출자 트랜잭션 안의 기록은 커밋 여부를 여기서 알 수 없어 보내지 않는다.
-    if (opened && !transaction) void this.alertOpened(result);
+    if (opened && !transaction && !options.skipAlert) {
+      void this.sendAlert(result, `issue:${issueId}`);
+    }
     return result;
   }
 
-  private async alertOpened(issue: OperationIssueRecord) {
-    if (!this.opsAlerts?.enabled) return;
+  /** 운영 알림이 설정돼 있는지. 꺼진 환경에서 전송을 기다리며 다시 시도하지 않게 먼저 본다. */
+  get alertsEnabled(): boolean {
+    return this.opsAlerts?.enabled ?? false;
+  }
+
+  /** 운영 기록 한 건을 알리고 실제로 나갔는지 돌려준다. 실패하면 호출자가 간격을 두고 다시 부른다. */
+  async alertIssue(issue: OperationIssueRecord): Promise<boolean> {
+    return this.sendAlert(issue);
+  }
+
+  private async sendAlert(issue: OperationIssueRecord, dedupeKey?: string): Promise<boolean> {
+    if (!this.opsAlerts?.enabled) return false;
     const severity = issue['severity'];
-    if (severity !== 'critical' && severity !== 'warning') return;
+    if (severity !== 'critical' && severity !== 'warning') return false;
     const title = typeof issue['title'] === 'string' ? issue['title'] : '운영 확인 필요';
     const message = typeof issue['message'] === 'string' ? issue['message'] : null;
-    await this.opsAlerts.send({
+    return this.opsAlerts.send({
       level: severity,
       title: `운영 확인: ${title}`,
       links: [orderAlertLink(issue['orderId'], OPS_ALERT_LINKS.operations)],
@@ -160,7 +174,7 @@ export class OperationIssueWriterService {
         `유형 ${textField(issue['type'], '-')}`,
         '판매자 앱 > 홈 "운영 확인"에서 보고 주문 화면에서 처리하세요.',
       ],
-      dedupeKey: `issue:${issue.id}`,
+      ...(dedupeKey ? { dedupeKey } : {}),
     });
   }
 

@@ -73,6 +73,7 @@ export interface RedeliveryPaymentActionability {
     canPay: boolean;
     paid: boolean;
     requiresRecovery: boolean;
+    onHold?: boolean;
 }
 export interface MarketingConsentInput {
     agreed: boolean;
@@ -107,6 +108,7 @@ export interface Order {
     acquisition?: OrderAcquisitionSnapshot | null;
     deliveryHold?: DeliveryHoldSnapshot | null;
     redeliveryPayment?: RedeliveryPaymentActionability;
+    paymentOnHold?: boolean;
     deliveryPhone?: string | null;
     requestNote?: string | null;
     deliveryPhotoIds?: string[];
