@@ -29,6 +29,7 @@ const render = (
       failed={failed}
       onRetry={() => {}}
       onBought={() => {}}
+      shortageHref={(productId) => `/shortage/${productId}`}
     />,
   );
 
@@ -62,6 +63,12 @@ describe('오늘 카드 — 산 꽃 적기', () => {
     expect(html).toContain('포장할 꽃 6개');
     expect(html).toContain('5단계 중 3단계 포장·준비');
     expect(html).toContain('산 꽃 고치기');
+  });
+
+  it('덜 산 품목에만 "이 꽃을 구할 수 없어요"가 있고 그 꽃이 든 주문으로 간다', () => {
+    const html = render({ 'product-1': 4, 'product-2': 1 });
+    expect(html.match(/이 꽃을 구할 수 없어요<\/span>/g)).toHaveLength(1);
+    expect(html).toContain('href="/shortage/product-2"');
   });
 
   it('필요한 것보다 많이 샀으면 남는 개수를 알린다', () => {

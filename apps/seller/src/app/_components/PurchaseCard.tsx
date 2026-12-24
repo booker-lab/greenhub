@@ -1,8 +1,9 @@
 'use client';
 
 import { Check, Minus, Plus } from 'lucide-react';
+import Link from 'next/link';
 import { type ReactNode, useState } from 'react';
-import { Button } from '../../components/Button';
+import { Button, ButtonLink } from '../../components/Button';
 import { TodoButton, TodoCard, type TodoCardItem } from '../../components/TodoCard';
 import {
   type PurchaseProgress,
@@ -105,6 +106,7 @@ export function PurchaseCard({
   onBought,
   packAction,
   otherAction,
+  shortageHref,
 }: {
   auctionAt: string;
   deliveryStartAt: string;
@@ -123,6 +125,8 @@ export function PurchaseCard({
   packAction?: ReactNode;
   /** 다 사기 전에도 갈 수 있는 다음 길. */
   otherAction?: ReactNode;
+  /** 그 꽃이 든 주문을 보는 주소. */
+  shortageHref: (productId: string) => string;
 }) {
   const [entering, setEntering] = useState(false);
   const common = { steps: TODAY_STEPS };
@@ -203,7 +207,21 @@ export function PurchaseCard({
           line.missing > 0 ? `${n(line.missing)}개 더` : (surplusText(line) ?? '다 샀어요'),
           `주문 ${n(line.needed)}개`,
         ),
-        control: <BoughtRow line={line} onBought={(count) => onBought(line.productId, count)} />,
+        control: (
+          <>
+            <BoughtRow line={line} onBought={(count) => onBought(line.productId, count)} />
+            {line.missing > 0 && (
+              <ButtonLink
+                variant="ghost"
+                className="mt-1 h-11 px-1 text-sm text-(--todo-sub) underline underline-offset-4 hover:bg-white/10 hover:text-white focus-visible:outline-white"
+                aria-label={`${line.productName}, 이 꽃을 구할 수 없어요`}
+                render={<Link href={shortageHref(line.productId)} />}
+              >
+                이 꽃을 구할 수 없어요
+              </ButtonLink>
+            )}
+          </>
+        ),
       }))}
       hint={
         unsaved ? '이 기기에 저장하지 못했어요. 화면을 닫으면 적은 개수가 사라져요.' : undefined

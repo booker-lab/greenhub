@@ -3,7 +3,7 @@
 import { readRouteParam } from '@greenhub/shared';
 import { useParams, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConfirmModal } from '@/components/ConfirmModal';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
@@ -32,6 +32,7 @@ import {
 import { useOrderDetailActions } from './_hooks/useOrderDetailActions';
 import { useOrderOperations } from './_hooks/useOrderOperations';
 import { describeSellerCancelRefund, READONLY_STATUSES } from './_lib';
+import { wantsCancel } from './cancel-link';
 import { holdReleaseMessage, resolveOrderDetailActions } from './order-actions';
 
 const CONTAINER = 'mx-auto max-w-[1140px] px-3.5';
@@ -141,6 +142,16 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
   useEffect(() => {
     if (!isStale && !refreshing) setMutationConfirmed(false);
   }, [isStale, refreshing]);
+
+  // 모자란 꽃 화면의 "주문 취소"로 들어오면 취소 창을 한 번 연다. 취소할 수 없는 상태면 열지 않는다.
+  const cancelLinkRead = useRef(false);
+  useEffect(() => {
+    if (!order || cancelLinkRead.current) return;
+    cancelLinkRead.current = true;
+    if (!wantsCancel(window.location.search)) return;
+    window.history.replaceState(null, '', window.location.pathname);
+    if (resolveOrderDetailActions(order).cancel) setShowCancelModal(true);
+  }, [order, setShowCancelModal]);
 
   if (view === 'LOADING') {
     return <LoadingState fullPage />;

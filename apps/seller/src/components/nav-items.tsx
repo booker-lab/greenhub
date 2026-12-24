@@ -24,7 +24,7 @@ const TODAY: SellerNavItem = {
   href: '/',
   label: '오늘',
   icon: 'today',
-  extraPaths: ['/prep', '/operations'],
+  extraPaths: ['/prep', '/packing', '/operations'],
 };
 const ORDERS: SellerNavItem = { href: '/orders', label: '주문', icon: 'orders' };
 const PRODUCTS: SellerNavItem = { href: '/products', label: '상품', icon: 'products' };
