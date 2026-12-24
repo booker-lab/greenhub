@@ -2,6 +2,7 @@ import {
   ImageReencodeError,
   imageFileRejection,
   imageReencodeFailureMessage,
+  SOURCE_IMAGE_MAX_BYTES,
 } from './image-reencode';
 
 /** 상품 한 개에 올릴 수 있는 사진 수. */
@@ -32,7 +33,7 @@ export async function uploadImageBatch(
   for (const [index, file] of files.entries()) {
     const fail = (reason: string) =>
       result.failures.push({ position: index + 1, name: file.name, reason });
-    const rejection = imageFileRejection(file);
+    const rejection = imageFileRejection(file, SOURCE_IMAGE_MAX_BYTES);
     if (rejection) {
       fail(rejection);
       continue;

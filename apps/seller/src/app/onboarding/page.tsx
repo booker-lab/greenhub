@@ -23,6 +23,7 @@ import {
   imageReencodeFailureMessage,
   LOGO_IMAGE_ENCODE,
   reencodeImageToJpeg,
+  SOURCE_IMAGE_MAX_BYTES,
 } from '../products/_components/image-reencode';
 
 /** 라벨 → 입력칸. 필수면 라벨 뒤에 빨간 *를 붙인다. */
@@ -113,8 +114,9 @@ export default function OnboardingPage() {
       setError('JPG, PNG, WebP 파일만 업로드 가능합니다.');
       return;
     }
-    if (file.size > 2 * 1024 * 1024) {
-      setError('로고 파일 크기는 2MB 이하만 가능합니다.');
+    // 저장소 한도(2MB)는 줄인 뒤의 크기로 지킨다(LOGO_IMAGE_ENCODE). 원본은 안전 한도만 본다.
+    if (file.size > SOURCE_IMAGE_MAX_BYTES) {
+      setError(`로고 파일 크기는 ${SOURCE_IMAGE_MAX_BYTES / (1024 * 1024)}MB 이하만 가능합니다.`);
       return;
     }
 
