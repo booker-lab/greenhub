@@ -24,6 +24,7 @@ export function buildAdminNavGroups(features: {
     {
       label: '오늘 할 일',
       items: [
+        { href: '/admin/search', label: '주문 찾기' },
         { href: '/admin/orders', label: '주문', todo: 'orders' },
         { href: '/admin/settlements', label: '정산', todo: 'settlements' },
         { href: '/admin/drivers', label: '기사', todo: 'drivers' },

@@ -225,3 +225,17 @@ describe.each(WIDTHS)('Admin OrdersTable 주문 칸 — %s', (_name, isWide) => 
     expect(out).toContain('주문번호 없음');
   });
 });
+
+describe('주문 상세 링크', () => {
+  it.each(WIDTHS)('%s: 주소를 넘긴 주문만 주문번호가 링크다', (_, isWide) => {
+    wide.value = isWide;
+    const orders = [order('mine', '20261224-000001'), order('other', '20261224-000002')];
+    const linked = html({
+      orders,
+      detailHref: (row) => (row.id === 'mine' ? '/orders/mine' : null),
+    });
+    expect(count(linked, 'href="/orders/')).toBe(1);
+    expect(linked).toContain('href="/orders/mine"');
+    expect(html({ orders })).not.toContain('href="/orders/');
+  });
+});

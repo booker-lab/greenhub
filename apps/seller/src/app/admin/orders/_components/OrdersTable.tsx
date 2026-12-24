@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import type { AdminOrder } from '@/hooks/useAdmin';
 import { StatusChip } from '../../../../components/StatusChip';
 import { AdminCard, type AdminColumn, AdminTable } from '../../_components/AdminTable';
@@ -38,6 +39,8 @@ interface OrdersTableProps {
   onPostDeliveryRefund?: (order: AdminOrder) => void;
   /** 조회 실패 시 재시도 — hook의 reload()에 연결된다. */
   onRetry: () => void;
+  /** 주문 상세 주소. 이 계정이 열 수 없는 주문은 null이고, 주문번호를 링크로 만들지 않는다. */
+  detailHref?: (order: AdminOrder) => string | null;
 }
 
 /** 주문번호 — 없는 옛 주문은 잘린 id 대신 "주문번호 없음"(전체 id는 확인창에서 보인다). */
@@ -48,14 +51,25 @@ function orderNumberLabel(order: AdminOrder): string {
 /** 보통 번호(20자 이하)는 하이픈에서도 꺾지 않고, 그보다 긴 옛 번호만 칸을 넘칠 때 줄을 바꾼다. */
 const LONG_ORDER_NUMBER = 20;
 
-function OrderNumber({ order }: { order: AdminOrder }) {
+function OrderNumber({ order, href }: { order: AdminOrder; href?: string | null }) {
   const label = orderNumberLabel(order);
-  return (
+  const number = (
     <span
       className={`tabular-nums ${label.length > LONG_ORDER_NUMBER ? '[overflow-wrap:anywhere]' : 'whitespace-nowrap'}`}
     >
       {label}
     </span>
+  );
+  if (!href) return number;
+  // 줄 높이는 그대로 두고 누르는 영역만 위아래로 넓힌다(ADMIN_PHONE과 같은 방식).
+  return (
+    <Link
+      href={href}
+      className="relative font-bold text-(--color-primary-dark) underline underline-offset-4 after:absolute after:inset-x-0 after:-inset-y-3 after:content-['']"
+    >
+      {number}
+      <span className="whitespace-nowrap"> 상세</span>
+    </Link>
   );
 }
 
@@ -100,6 +114,7 @@ export function OrdersTable({
   onRefund,
   onPostDeliveryRefund,
   onRetry,
+  detailHref,
 }: OrdersTableProps) {
   const readState = getAdminOrdersReadState({ loading, error, orders });
 
@@ -154,7 +169,7 @@ export function OrdersTable({
         <>
           <p className="m-0 font-bold">{productLabel(order)}</p>
           <p className={ADMIN_SUB}>
-            <OrderNumber order={order} />
+            <OrderNumber order={order} href={detailHref?.(order)} />
           </p>
           <RequestNote note={order.requestNote} />
         </>
@@ -214,7 +229,7 @@ export function OrdersTable({
               value={formatWon(order.totalAmount)}
             >
               <p className="m-0">
-                <OrderNumber order={order} />
+                <OrderNumber order={order} href={detailHref?.(order)} />
                 {buyer && <span className="whitespace-nowrap"> · {buyer}</span>}
               </p>
               <p className="m-0">

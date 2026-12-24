@@ -8,7 +8,8 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@greenhub/ui/components/sheet';
-import { Menu, Store } from 'lucide-react';
+import { Menu, Search, Store } from 'lucide-react';
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { type ReactNode, useState } from 'react';
 import { AdminLogoutButton } from './AdminLogoutButton';
@@ -92,7 +93,15 @@ export function AdminShell({
           </Sheet>
           <Brand />
         </div>
-        <div className="flex items-center gap-3 text-sm">
+        <div className="flex items-center gap-1 text-sm">
+          {/* 1024px 이상은 왼쪽 메뉴에 늘 보인다. 좁은 화면은 메뉴를 열지 않고 바로 간다. */}
+          <Link
+            href="/admin/search"
+            aria-label="주문 찾기"
+            className="flex size-11 items-center justify-center rounded-[14px] text-foreground outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+          >
+            <Search className="size-6" aria-hidden />
+          </Link>
           <AdminLogoutButton className="whitespace-nowrap text-muted-foreground" />
         </div>
       </header>

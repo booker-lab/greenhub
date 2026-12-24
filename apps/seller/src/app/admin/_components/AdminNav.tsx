@@ -8,6 +8,7 @@ import {
   type LucideIcon,
   MessageSquareText,
   ReceiptText,
+  Search,
   Star,
   Store,
   Truck,
@@ -25,6 +26,7 @@ import {
 } from './navItems';
 
 const ICONS: Record<string, LucideIcon> = {
+  '/admin/search': Search,
   '/admin/orders': ReceiptText,
   '/admin/settlements': Banknote,
   '/admin/drivers': Truck,
