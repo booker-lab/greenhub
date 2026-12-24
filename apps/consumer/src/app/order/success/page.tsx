@@ -15,7 +15,12 @@ import { formatCancelReason } from '@/lib/order-cancel-reason';
 import { orderCardHeadline } from '@/lib/order-card-line';
 import { formatOrderDeliveryDate, formatOrderDeliveryNotice } from '@/lib/order-delivery-date';
 import { isPaymentOnHold, PAYMENT_ON_HOLD_NOTICE } from '@/lib/order-pending-payment';
-import { ORDER_STATUS_LABELS } from '@/lib/order-status';
+import {
+  ORDER_CANCELLING_TITLE,
+  orderDisplayStatus,
+  orderStatusLabel,
+  orderStatusTone,
+} from '@/lib/order-status';
 import { clearCheckoutDraft } from '@/lib/payment-checkout-draft';
 import { paymentFailureMessage } from '@/lib/payment-failure-message';
 import {
@@ -311,6 +316,10 @@ function OrderSuccessContent() {
   );
   const validOrder = orderId ? readOrderRecord(order, orderId) : null;
   const successOrder = !loading && !error && orderId ? readSuccessOrder(order, orderId) : null;
+  // 화면 상태는 MY·주문 상세와 같은 함수가 정한다. 취소가 진행 중인 주문은 제목·상태 이름이 취소를 말하고,
+  // 오지 않으므로 도착 약속(아래 배송 안내)을 보이지 않는다.
+  const displayStatus = validOrder ? orderDisplayStatus(validOrder) : null;
+  const cancelling = displayStatus === 'CANCELLING';
   // 주문 완료의 굵은 도착일 줄. 날짜를 읽을 수 있을 때만 MY 주문 카드와 같은 표기를 쓴다("11월 24일(화) 도착 예정").
   const arrivalHeadline =
     validOrder && formatOrderDeliveryDate(order?.requestedDeliveryDate)
@@ -393,18 +402,29 @@ function OrderSuccessContent() {
           <>
             <StatusMark tone="waiting" icon="waiting" />
             <h1 className="m-0 leading-[1.3]" style={resultTitleStyle}>
-              결제 확인 중...
+              {cancelling ? ORDER_CANCELLING_TITLE : '결제 확인 중...'}
             </h1>
-            <p
-              className="m-0 text-center leading-[1.55] break-keep"
-              style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)' }}
-            >
-              {onHold
-                ? PAYMENT_ON_HOLD_NOTICE
-                : isPending && pollingExpired
-                  ? '결제 확인이 늦어지고 있어요. 잠시 후 다시 확인해 주세요.'
-                  : '잠시만 기다려 주세요. 결제가 확인되면 화면이 자동으로 바뀌어요.'}
-            </p>
+            {/* 결제 전 주문이 취소 중이면 결제를 기다리라는 안내 대신 상태 이름을 보인다. */}
+            {cancelling && displayStatus && (
+              <p className="m-0">
+                <StatusDot tone={orderStatusTone(displayStatus)} className="font-bold">
+                  {orderStatusLabel(displayStatus)}
+                </StatusDot>
+              </p>
+            )}
+            {/* 결제 확인이 멈춘 주문은 취소 중이어도 다시 결제하지 말라는 안내를 남긴다. */}
+            {(onHold || !cancelling) && (
+              <p
+                className="m-0 text-center leading-[1.55] break-keep"
+                style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)' }}
+              >
+                {onHold
+                  ? PAYMENT_ON_HOLD_NOTICE
+                  : isPending && pollingExpired
+                    ? '결제 확인이 늦어지고 있어요. 잠시 후 다시 확인해 주세요.'
+                    : '잠시만 기다려 주세요. 결제가 확인되면 화면이 자동으로 바뀌어요.'}
+              </p>
+            )}
             {isPending && pollingExpired && (
               <Button size="lg" className="mt-4 w-full" onClick={() => void refetch()}>
                 다시 확인
@@ -413,18 +433,20 @@ function OrderSuccessContent() {
           </>
         )}
 
-        {successOrder && validOrder && (
+        {successOrder && displayStatus && (
           <>
             <StatusMark tone="success" icon="success" />
             <h1 className="m-0 leading-[1.3]" style={resultTitleStyle}>
-              주문이 완료됐어요
+              {cancelling ? ORDER_CANCELLING_TITLE : '주문이 완료됐어요'}
             </h1>
             {/* 상태는 초록 글자가 아니라 점 + 글자다(design-standard §5). 문단의 글자는 상태 이름 하나다(회차 E2E 계약). */}
             <p className="m-0">
               {/* 상태 이름은 MY·주문 상세·알림과 같은 공용 표를 써서 같은 주문을 같은 이름(결제 완료 등)으로 부른다. */}
-              <StatusDot className="font-bold">{ORDER_STATUS_LABELS[validOrder.status]}</StatusDot>
+              <StatusDot tone={orderStatusTone(displayStatus)} className="font-bold">
+                {orderStatusLabel(displayStatus)}
+              </StatusDot>
             </p>
-            {validOrder.status === 'RECRUITING' && (
+            {validOrder?.status === 'RECRUITING' && (
               <p
                 className="m-0 leading-[1.55]"
                 style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)' }}
@@ -443,7 +465,7 @@ function OrderSuccessContent() {
               <>
                 {/* 도착일이 주문 상품보다 먼저 읽히게 주문번호 바로 아래에 둔다(2026-11-20 사용자 결정 Q2-A).
                     굵은 첫 줄은 MY 주문 카드와 같은 도착일 표기이고, 날짜를 읽지 못하면 "배송 안내"다. */}
-                {!isFeatureOn('order-success-guide') && (
+                {!cancelling && !isFeatureOn('order-success-guide') && (
                   <div
                     className="mt-5 w-full p-4"
                     style={{
@@ -521,7 +543,7 @@ function OrderSuccessContent() {
                   </div>
                 </div>
 
-                {isFeatureOn('order-success-guide') && (
+                {!cancelling && isFeatureOn('order-success-guide') && (
                   <OrderSuccessGuide requestedDeliveryDate={order?.requestedDeliveryDate ?? null} />
                 )}
               </>
@@ -534,17 +556,17 @@ function OrderSuccessContent() {
           </>
         )}
 
-        {isReceived && validOrder && !errorMessage && (
+        {isReceived && displayStatus && !errorMessage && (
           <>
             <StatusMark tone="success" icon="success" />
             <h1 className="m-0 leading-[1.3]" style={resultTitleStyle}>
-              주문이 접수됐어요
+              {cancelling ? ORDER_CANCELLING_TITLE : '주문이 접수됐어요'}
             </h1>
             <p
               className="m-0 text-base"
               style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-primary-dark)' }}
             >
-              현재 상태: {ORDER_STATUS_LABELS[validOrder.status] ?? '주문 진행 중'}
+              현재 상태: {orderStatusLabel(displayStatus)}
             </p>
             <p
               className="m-0 text-center leading-[1.55]"

@@ -2,7 +2,7 @@
 
 import { type OrderStatus, POST_DELIVERY_REFUNDABLE_STATUSES } from '@greenhub/shared';
 import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
-import { StatusDot, type StatusDotTone } from '@greenhub/ui/components/status-dot';
+import { StatusDot } from '@greenhub/ui/components/status-dot';
 import { ChevronLeft } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -30,6 +30,7 @@ import {
 } from '@/lib/order-closure-notice';
 import {
   deliveryHoldNotice,
+  isRedeliveryFeePayable,
   nextDeliveryLabel,
   REDELIVERY_UNPAID_NOTICE,
 } from '@/lib/order-delivery-hold-notice';
@@ -71,7 +72,12 @@ import {
   redeliveryPaymentFailureMessage,
   redeliveryPaymentUnexpectedFailure,
 } from '@/lib/order-redelivery-message';
-import { ORDER_STATUS_LABELS as STATUS_LABELS, orderTimelineStepLabel } from '@/lib/order-status';
+import {
+  orderDisplayStatus,
+  orderStatusLabel,
+  orderStatusTone,
+  orderTimelineStepLabel,
+} from '@/lib/order-status';
 import {
   copyOrderNumber,
   kakaoChannelChatUrl,
@@ -1024,13 +1030,19 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   }
 
   const isCancelled = isAuthoritativelyCancelled || cancelOutcome.kind === 'done';
+  // 화면 상태. 취소가 진행 중인 도착 전 주문은 '취소 처리 중'이다. 상태를 보고 보일 말을 고를 때는 detail.status 대신 쓴다.
+  const displayStatus = orderDisplayStatus({
+    status: detail.status,
+    cancellation: { status: detail.cancellationStatus },
+  });
+  const cancelling = displayStatus === 'CANCELLING';
   // 결제 확인 중(PENDING)은 결제를 끝내지 않은 시도일 수도 있어 배송 현황 단계 대신 안내와 다음 행동을 보인다.
-  const pendingPaymentGuide = orderDetailPendingPaymentGuide(detail.status, {
+  const pendingPaymentGuide = orderDetailPendingPaymentGuide(displayStatus, {
     cancelled: isCancelled,
   });
   const cancelReasonText = formatCancelReason(detail.cancelReason);
   // 제목 아래 굵은 도착일 줄(design-standard §5: 주문 상세의 주인공은 도착일과 상태). MY 주문 카드와 같은 규칙을 쓴다:
-  // 진행 중 "11월 24일(화) 도착 예정", 도착 뒤 "… 도착", 취소·배송 종결은 줄 없음. 도착일 대신 수령 방식이 나오는
+  // 진행 중 "11월 24일(화) 도착 예정", 도착 뒤 "… 도착", 취소(진행 중 포함)·배송 종결은 줄 없음. 도착일 대신 수령 방식이 나오는
   // 주문(택배·거점·공동구매, 날짜 없음)은 아래 "배송 방식" 줄이 이미 말하므로 그리지 않는다.
   const headlineSource = {
     status: isCancelled ? 'CANCELLED' : detail.status,
@@ -1041,6 +1053,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     deliveryHold: order?.deliveryHold,
     redeliveryPayment: detail.redeliveryPayment,
     deliveredAt: (order as OrderArrivalSource | null)?.deliveredAt,
+    cancellation: { status: detail.cancellationStatus },
   };
   // 배송 예정일은 '11월 10일(화)'(한국 시간)로 보인다. 형식을 읽지 못한 드문 값만 날짜 부분을 그대로 둔다.
   // 보류가 있었던 주문은 재배송 날짜를 쓰고, 없으면 줄을 숨긴다. 이름이 예정일이므로 실제 완료일은 넣지 않는다.
@@ -1092,6 +1105,11 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const paymentIsDone = detail.redeliveryPayment.paid;
   // 재배송비를 결제했지만 확인이 멈췄다. 결제 버튼과 결제를 재촉하는 안내를 모두 뺀다.
   const redeliveryOnHold = detail.redeliveryPayment.onHold;
+  // 재배송비 칸. 취소 중이면 배송이 다시 시작되지 않으므로 고객센터 확인 안내나 다시 결제하지 말라는 안내가 필요한
+  // 주문에만 보인다.
+  const showRedeliveryFee =
+    detail.redeliveryPayment.required &&
+    (!cancelling || detail.redeliveryPayment.requiresRecovery || redeliveryOnHold);
   const deliveryWatchNote = orderDeliveryWatchNote({
     watching: isDeliveryWatchStatus(detail.status),
     isStaleRead,
@@ -1104,32 +1122,20 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         reasonCode: detail.deliveryHold.reasonCode,
         customerResponsible: detail.deliveryHold.customerResponsible,
         redeliveryFee: detail.deliveryHold.redeliveryFee,
-        redeliveryPaid: paymentIsDone || redeliveryOnHold,
+        redeliveryPayable: isRedeliveryFeePayable(detail.redeliveryPayment),
       })
     : null;
   // 고객 책임 보류에서 재배송비를 기다리는 동안 환불 없는 종결 가능성을 미리 알린다.
   const closureWarning = customerFaultClosureWarning({
     isRoundOrder: detail.isRoundOrder,
     deliveryMethod: detail.deliveryMethod,
-    status: detail.status,
+    status: displayStatus,
     deliveryHold: detail.deliveryHold,
     redeliveryPaid: paymentIsDone || redeliveryOnHold,
     // 고객 사유 종결 기능이 꺼져 있으면(API customerFaultClosureEnabled가 true가 아님) 알리지 않는다.
     closureEnabled: detail.customerFaultClosureEnabled,
   });
   const isClosedUndelivered = detail.status === 'CLOSED_UNDELIVERED';
-  // 배송 보류·취소는 문제 상태라 빨강 계열 배지로 보인다
-  // ② 방향(design-standard §5): 상태는 점 + 글자. 배송 보류=빨강, 취소·결제 대기·완료=회색, 나머지 검정.
-  const statusTone: StatusDotTone =
-    detail.status === 'DELIVERY_HELD'
-      ? 'problem'
-      : detail.status === 'CANCELLED' ||
-          detail.status === 'PENDING' ||
-          detail.status === 'DELIVERED' ||
-          detail.status === 'REVIEWED' ||
-          detail.status === 'CLOSED_UNDELIVERED'
-        ? 'done'
-        : 'default';
 
   return (
     // ① 외형 유지(UI 교체 P5): Mantine Container(sm·px md·pt lg·pb 80)·Paper·Group·Stack·Text·Title·Alert·
@@ -1183,8 +1189,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         </div>
         {/* 접근성 트리의 문단(p)을 유지한다. */}
         <p className="m-0 shrink-0 leading-[1.55]">
-          <StatusDot tone={statusTone} className="font-extrabold">
-            {STATUS_LABELS[detail.status]}
+          <StatusDot tone={orderStatusTone(displayStatus)} className="font-extrabold">
+            {orderStatusLabel(displayStatus)}
           </StatusDot>
         </p>
       </div>
@@ -1414,7 +1420,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                 {closureWarning}
               </p>
             )}
-            {detail.redeliveryPayment.required && (
+            {showRedeliveryFee && (
               <div className="mt-2.5 flex flex-col gap-1.5">
                 {paymentIsDone && (
                   <p className="m-0 text-sm" style={{ fontWeight: 'var(--fw-bold)' }}>
@@ -1667,7 +1673,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         </DetailAlert>
       )}
 
-      {!isCancelled && detail.status !== 'DELIVERY_HELD' && !isClosedUndelivered && (
+      {/* 취소 중이면 단계와 자동 확인 안내만 숨긴다. 1분마다 다시 읽는 동작(useOrderStatus)은 그대로라 취소가 끝나면 바뀐다. */}
+      {!cancelling && !isCancelled && detail.status !== 'DELIVERY_HELD' && !isClosedUndelivered && (
         <div>
           <p className="m-0 mb-4 text-sm" style={{ fontWeight: 'var(--fw-bold)' }}>
             배송 현황

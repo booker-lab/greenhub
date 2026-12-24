@@ -111,3 +111,16 @@ test('종결 안내는 환불되지 않는 이유와 상품 처리를 알린다'
     '고객 사유(수령 거부·재배송비 미결제)로 배송하지 못해 주문이 종결됐어요. 살아 있는 꽃이라 다시 판매할 수 없어 결제 금액은 환불되지 않고, 상품은 판매자가 처리해요.',
   );
 });
+
+test('취소가 진행 중인 주문에는 환불 없는 종결 경고를 하지 않는다', () => {
+  // 화면은 주문 상태 대신 화면 상태(lib/order-status orderDisplayStatus)를 넘긴다. 서버도 취소 중에는 종결을 막는다.
+  assert.equal(customerFaultClosureWarning({ ...base, status: 'CANCELLING' }), null);
+  assert.equal(
+    customerFaultClosureWarning({
+      ...base,
+      status: 'CANCELLING',
+      deliveryHold: { ...base.deliveryHold, reasonCode: 'RECEIPT_REFUSED' },
+    }),
+    null,
+  );
+});
