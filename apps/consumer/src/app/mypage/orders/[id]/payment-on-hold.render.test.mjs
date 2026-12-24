@@ -21,6 +21,7 @@ process.env.NEXT_PUBLIC_API_URL ??= 'https://api.example.test';
 const NOTICE = '결제를 확인하고 있어요. 다시 결제하지 마세요.';
 
 let order = null;
+let pollingExpired = false;
 let searchParams = new URLSearchParams();
 const effects = [];
 const stubs = {
@@ -53,7 +54,7 @@ const useOrderStatus = () => ({
   error: null,
   status: 'ready',
   checkedAt: null,
-  pollingExpired: false,
+  pollingExpired,
   refetch: async () => order,
 });
 
@@ -213,10 +214,27 @@ for (const [name, state, label] of heldStates) {
     assert.equal(times(view.text, NOTICE), 1);
     assert.equal(times(view.html, '<h1'), 1);
     noPayAction(view);
+    // 휴대폰 결과 화면에는 하단 메뉴가 없어, 갈 곳은 이 버튼 하나다.
+    assert.deepEqual(view.actions, ['주문 내역 보기']);
+    assert.ok(view.text.indexOf(NOTICE) < view.text.indexOf('주문 내역 보기'));
     assert.doesNotMatch(view.text, /잠시 후 홈 화면으로|주문이 취소됐어요/);
     if (label === '취소 처리 중') assert.ok(view.text.includes(label));
   });
 }
+
+test('결과 화면은 확인이 늦어진 멈춘 주문에 주문 내역 보기와 다시 확인만, 멈추지 않은 주문에는 다시 확인만 둔다', () => {
+  pollingExpired = true;
+  try {
+    assert.deepEqual(renderResult({ ...baseOrder, paymentOnHold: true }).actions, [
+      '주문 내역 보기',
+      '다시 확인',
+    ]);
+    assert.deepEqual(renderResult(baseOrder).actions, ['다시 확인']);
+  } finally {
+    pollingExpired = false;
+  }
+  assert.deepEqual(renderResult(baseOrder).actions, []);
+});
 
 test('결과 화면은 멈춘 취소 주문을 홈으로 보내지 않고, 멈추지 않은 취소 주문만 보낸다', () => {
   const originalSetTimeout = globalThis.setTimeout;

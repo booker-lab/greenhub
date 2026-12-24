@@ -424,10 +424,24 @@ function OrderSuccessContent() {
                   : '잠시만 기다려 주세요. 결제가 확인되면 화면이 자동으로 바뀌어요.'}
             </p>
           )}
-          {isPending && pollingExpired && (
-            <Button className={`mt-8 ${PRIMARY_ACTION}`} onClick={() => void refetch()}>
-              다시 확인
-            </Button>
+          {/* 멈춘 주문은 기다려도 이 화면이 바뀌지 않을 수 있어 주문 내역으로 가는 길을 둔다. 다시 결제로 잇지 않는다. */}
+          {(onHold || (isPending && pollingExpired)) && (
+            <div className={`mt-8 ${ACTIONS}`}>
+              {onHold && (
+                <Button className={PRIMARY_ACTION} onClick={() => router.push('/mypage')}>
+                  주문 내역 보기
+                </Button>
+              )}
+              {isPending && pollingExpired && (
+                <Button
+                  variant={onHold ? 'secondary' : undefined}
+                  className={PRIMARY_ACTION}
+                  onClick={() => void refetch()}
+                >
+                  다시 확인
+                </Button>
+              )}
+            </div>
           )}
         </>
       )}
