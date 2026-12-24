@@ -201,3 +201,31 @@ describe('공동구매 동의 시각', () => {
     expect(errorPaths(errors)).toEqual(['groupBuyConsent.agreedAt']);
   });
 });
+
+describe('이미 확인한 주문(acknowledgedOrderIds) 입력 계약', () => {
+  const errors = async (acknowledgedOrderIds: unknown) =>
+    (
+      await validate(plainToInstance(CreateOrderDto, { ...roundOrder, acknowledgedOrderIds }), {
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      })
+    ).filter((error) => error.property === 'acknowledgedOrderIds');
+  const ids = (count: number) => Array.from({ length: count }, (_, index) => `order-${index}`);
+
+  it('없거나 빈 배열이거나 20개까지면 받는다', async () => {
+    await expect(errors(undefined)).resolves.toHaveLength(0);
+    await expect(errors([])).resolves.toHaveLength(0);
+    await expect(errors(ids(20))).resolves.toHaveLength(0);
+  });
+
+  it.each([
+    ['21개', ids(21)],
+    ['배열이 아님', 'order-1'],
+    ['null', null],
+    ['문자열이 아닌 값', [1]],
+    ['빈 문자열', ['']],
+    ['경로 문자', ['orders/order-1']],
+  ])('%s이면 거부한다', async (_label, value) => {
+    await expect(errors(value)).resolves.not.toHaveLength(0);
+  });
+});

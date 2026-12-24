@@ -36,6 +36,8 @@ export const DELIVERY_ADDRESS_MAX_LENGTH = 200;
 export const DELIVERY_ADDRESS_DETAIL_MAX_LENGTH = 100;
 export const DELIVERY_ZIP_CODE_MAX_LENGTH = 10;
 export const ACQUISITION_TAG_MAX_LENGTH = 128;
+// 손님이 이미 확인한 같은 상품 주문(acknowledgedOrderIds) 수 상한.
+export const ACKNOWLEDGED_ORDER_IDS_MAX = 20;
 // 문서 ID로 경로를 만드는 식별자. '/'가 들어가면 Firestore 경로가 깨져 500이 나므로 형식으로 막는다.
 const DOCUMENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const DOCUMENT_ID_MESSAGE = '식별자 형식이 올바르지 않습니다.';
@@ -155,6 +157,15 @@ export class CreateOrderDto {
     message: 'clientOrderRequestId는 8~128자의 안전한 식별자여야 합니다.',
   })
   clientOrderRequestId?: string;
+
+  // 회차 주문: 손님이 이미 알고 있거나 결제되지 않은 것을 확인한 주문. 칸이 있으면(빈 배열 포함) 같은 상품
+  // 주문이 있을 때 SAME_ITEM_ORDER_EXISTS로 거절한다. 칸이 없는 옛 앱 요청에는 적용하지 않는다.
+  // null이 "칸 없음"으로 통해 확인을 건너뛰지 않도록 undefined만 생략으로 본다.
+  @ValidateIf((o) => o.acknowledgedOrderIds !== undefined)
+  @IsArray()
+  @ArrayMaxSize(ACKNOWLEDGED_ORDER_IDS_MAX)
+  @Matches(DOCUMENT_ID_PATTERN, { each: true, message: DOCUMENT_ID_MESSAGE })
+  acknowledgedOrderIds?: string[];
 
   @IsString()
   @Matches(DOCUMENT_ID_PATTERN, { message: DOCUMENT_ID_MESSAGE })
