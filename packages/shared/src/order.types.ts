@@ -54,8 +54,26 @@ export interface OrderItemSnapshot {
   selectedOptions?: SelectedProductOption[]
 }
 
+/**
+ * 손님이 온 곳. 판매자가 복사하는 링크의 `utm_source`에도 이 값을 그대로 쓴다.
+ * 값을 더하면 주문 API가 먼저 나가야 한다. 예전 API는 모르는 값의 주문을 400으로 거절한다.
+ */
+export const ORDER_ACQUISITION_SOURCES = [
+  'carrot',
+  'instagram',
+  'kakao',
+  'direct',
+  'unknown',
+] as const
+
+export type OrderAcquisitionSource = (typeof ORDER_ACQUISITION_SOURCES)[number]
+
+export function isOrderAcquisitionSource(value: unknown): value is OrderAcquisitionSource {
+  return (ORDER_ACQUISITION_SOURCES as readonly unknown[]).includes(value)
+}
+
 export interface OrderAcquisitionSnapshot {
-  source: 'carrot' | 'direct' | 'unknown'
+  source: OrderAcquisitionSource
   campaign: string | null
   content: string | null
   landingUrl: string | null
@@ -154,6 +172,7 @@ export interface Order {
   roundName?: string | null
   orderItems?: OrderItemSnapshot[]
   acquisition?: OrderAcquisitionSnapshot | null
+  acquisitionSource?: OrderAcquisitionSource // 판매자 주문 상세 응답에만 — 온 곳 값 하나(캠페인·도착 주소·시각 없음), 모르면 키가 없다
   deliveryHold?: DeliveryHoldSnapshot | null
   redeliveryPayment?: RedeliveryPaymentActionability
   deliveryPhone?: string | null
