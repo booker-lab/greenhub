@@ -8,6 +8,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { BaseExceptionFilter } from '@nestjs/core';
+import { OPS_ALERT_LINKS } from '../../ops-alerts/ops-alert-links';
 import { OpsAlertService } from '../../ops-alerts/ops-alert.service';
 
 /**
@@ -119,6 +120,7 @@ export class FirestoreRetryableErrorFilter extends BaseExceptionFilter {
       level: 'critical',
       title: `서버 오류 ${status}`,
       lines: [`요청: ${route}`, `오류: ${name}`],
+      links: [OPS_ALERT_LINKS.operations],
       dedupeKey: `server-error:${route}:${name}`,
     });
   }

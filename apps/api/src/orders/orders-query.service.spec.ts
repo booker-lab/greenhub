@@ -1157,3 +1157,237 @@ describe('회차 포장 라벨 목록(getRoundPackageLabels)', () => {
     },
   );
 });
+
+describe('회차 포장 목록(getRoundPackingList)', () => {
+  const base = {
+    storeId: 'store-1',
+    roundId: 'round-1',
+    userId: 'consumer-secret',
+    status: 'ACCEPTED',
+    buyerName: '김손님',
+    buyerPhone: '010-1111-2222',
+    deliveryPhone: '010-3333-4444',
+    sellerPhone: '031-555-6666',
+    paymentId: 'payment-secret',
+    reservationId: 'reservation-secret',
+    driverId: 'driver-secret',
+    createdAt: '2026-12-20T01:00:00.000Z',
+    deliveryAddress: {
+      address: '경기도 이천시 중리천로 1',
+      addressDetail: ' 101동 1001호 ',
+      zipCode: '17373',
+    },
+  };
+  const stores: RecordMap = {
+    'stores/store-1': { ownerId: 'seller-1' },
+    'stores/store-2': { ownerId: 'seller-2' },
+  };
+  const seller = requester('seller-1', 'seller');
+  const listOf = (orders: RecordMap) =>
+    new OrdersQueryService(makeFirestore({ ...stores, ...orders }) as never).getRoundPackingList(
+      'store-1',
+      'round-1',
+      seller,
+    );
+
+  it('주문별 상품·옵션·라벨·요청사항·동·호수를 계약의 칸으로만 돌려준다', async () => {
+    const rows = await listOf({
+      'orders/o-1': {
+        ...base,
+        orderNumber: '20261220-000001',
+        packageLabel: ' (주)그린 ',
+        requestNote: ' 문 앞에 놓아 주세요 ',
+        orderItems: [
+          {
+            roundItemId: 'item-1',
+            productId: 'product-1',
+            productName: '빅립',
+            quantity: 2,
+            unitPrice: 20000,
+            selectedOptions: [
+              { groupName: '화분', choiceLabel: '백자', stockId: 'stock-1' },
+              { groupName: '', choiceLabel: '리본' },
+            ],
+          },
+          { roundItemId: null, productName: '만천홍', quantity: 1 },
+        ],
+      },
+    });
+
+    expect(rows).toEqual([
+      {
+        orderId: 'o-1',
+        orderNumber: '20261220-000001',
+        status: 'ACCEPTED',
+        cancelling: false,
+        createdAt: '2026-12-20T01:00:00.000Z',
+        buyerName: '김손님',
+        recipientName: null,
+        addressLabel: '101동 1001호',
+        packageLabel: '(주)그린',
+        requestNote: '문 앞에 놓아 주세요',
+        items: [
+          {
+            roundItemId: 'item-1',
+            productId: 'product-1',
+            productName: '빅립',
+            quantity: 2,
+            options: ['화분: 백자', '리본'],
+          },
+          {
+            roundItemId: null,
+            productId: null,
+            productName: '만천홍',
+            quantity: 1,
+            options: [],
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('선물 주문은 받는 분 이름과 실제 배송지(deliveryAddress)의 동·호수를 준다', async () => {
+    const [row] = await listOf({
+      'orders/o-gift': {
+        ...base,
+        gift: { recipientName: '성춘향', recipientPhone: '010-7777-8888', senderName: '이몽룡' },
+        packageLabel: '이몽룡',
+      },
+    });
+
+    expect(row).toMatchObject({
+      buyerName: '김손님',
+      recipientName: '성춘향',
+      addressLabel: '101동 1001호',
+      packageLabel: '이몽룡',
+    });
+  });
+
+  it('전화번호·결제 식별자·사용자 id·기사 id는 응답에 없다', async () => {
+    const rows = await listOf({
+      'orders/o-gift': {
+        ...base,
+        gift: { recipientName: '성춘향', recipientPhone: '010-7777-8888', senderName: '이몽룡' },
+        cancellation: { status: 'REFUNDING', requestedBy: 'canceller-secret' },
+        orderItems: [{ productName: '빅립', quantity: 1 }],
+      },
+    });
+
+    expect(rows).toHaveLength(1);
+    expect(Object.keys(rows[0]).sort()).toEqual(
+      [
+        'orderId',
+        'orderNumber',
+        'status',
+        'cancelling',
+        'createdAt',
+        'buyerName',
+        'recipientName',
+        'addressLabel',
+        'packageLabel',
+        'requestNote',
+        'items',
+      ].sort(),
+    );
+    expect(JSON.stringify(rows)).not.toMatch(/010-|031-|secret/);
+  });
+
+  it('결제 전·취소·미배송 종결과 다른 회차·다른 가게 주문은 빼고 주문번호(없으면 id) 순으로 준다', async () => {
+    const rows = await listOf({
+      'orders/z-no-number': { ...base },
+      'orders/o-delivered': { ...base, orderNumber: '20261220-000003', status: 'DELIVERED' },
+      'orders/o-delivering': { ...base, orderNumber: '20261220-000002', status: 'DELIVERING' },
+      'orders/o-accepted': { ...base, orderNumber: '20261220-000001' },
+      'orders/o-pending': { ...base, status: 'PENDING' },
+      'orders/o-cancelled': { ...base, status: 'CANCELLED' },
+      'orders/o-closed': { ...base, status: 'CLOSED_UNDELIVERED' },
+      'orders/o-other-round': { ...base, roundId: 'round-2' },
+      'orders/o-other-store': { ...base, storeId: 'store-2' },
+    });
+
+    expect(rows.map(({ orderId, status }) => [orderId, status])).toEqual([
+      ['o-accepted', 'ACCEPTED'],
+      ['o-delivering', 'DELIVERING'],
+      ['o-delivered', 'DELIVERED'],
+      ['z-no-number', 'ACCEPTED'],
+    ]);
+  });
+
+  it.each([
+    ['REFUNDING', true],
+    ['LOCAL_PENDING', true],
+    ['LOCAL_FAILED', true],
+    ['REFUND_FAILED', true],
+    ['COMPLETED', false],
+  ])('취소 진행 상태 %s이면 주문을 빼지 않고 cancelling은 %s다', async (status, cancelling) => {
+    const rows = await listOf({ 'orders/o-1': { ...base, cancellation: { status } } });
+
+    expect(rows).toEqual([expect.objectContaining({ status: 'ACCEPTED', cancelling })]);
+  });
+
+  const instant = new Date('2026-12-20T01:00:00.000Z');
+  it.each([
+    ['Firestore Timestamp', { toDate: () => instant }, instant.toISOString()],
+    ['ISO 문자열', '2026-12-20T10:00:00+09:00', instant.toISOString()],
+    ['읽을 수 없는 문자열', '어제', null],
+    ['잘못된 Timestamp', { toDate: () => new Date(Number.NaN) }, null],
+    ['다른 객체', { seconds: 1 }, null],
+    ['숫자', 1, null],
+    ['null', null, null],
+    ['없음', undefined, null],
+  ])('createdAt이 %s이면 ISO 문자열이나 null로 준다', async (_label, createdAt, expected) => {
+    const [row] = await listOf({ 'orders/o-1': { ...base, createdAt } });
+
+    expect(row.createdAt).toBe(expected);
+  });
+
+  it.each([
+    ['상세주소가 공백이면 기본 주소', { address: ' 이천시 1 ', addressDetail: '  ' }, '이천시 1'],
+    ['둘 다 비면 null', { address: '', addressDetail: '' }, null],
+    ['주소가 없으면 null', undefined, null],
+  ])('%s', async (_label, deliveryAddress, expected) => {
+    const [row] = await listOf({ 'orders/o-1': { ...base, deliveryAddress } });
+
+    expect(row.addressLabel).toBe(expected);
+  });
+
+  it('비어 있는 이름·라벨·요청사항은 null이고 상품이 없으면 빈 배열이다', async () => {
+    const [row] = await listOf({
+      'orders/o-1': { ...base, buyerName: ' ', packageLabel: ' ', requestNote: '' },
+    });
+
+    expect(row).toMatchObject({
+      orderNumber: null,
+      buyerName: null,
+      recipientName: null,
+      packageLabel: null,
+      requestNote: null,
+      items: [],
+    });
+  });
+
+  it.each([
+    ['다른 가게 판매자', requester('seller-2', 'seller')],
+    ['기사', requester('driver-1', 'driver')],
+    ['소비자', requester('consumer-secret', 'consumer')],
+  ])('%s는 볼 수 없고 주문을 읽지도 않는다', async (_label, who) => {
+    const firestore = makeFirestore({ ...stores, 'orders/o-1': base });
+    const service = new OrdersQueryService(firestore as never);
+
+    await expect(service.getRoundPackingList('store-1', 'round-1', who)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(firestore.collection).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, '', 'round/../x', ['round-1']])(
+    'roundId %p는 400으로 거절한다',
+    async (roundId) => {
+      const service = new OrdersQueryService(makeFirestore(stores) as never);
+
+      await expect(service.getRoundPackingList('store-1', roundId, seller)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    },
+  );
+});

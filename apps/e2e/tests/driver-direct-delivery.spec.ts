@@ -131,7 +131,7 @@ test.describe('드라이버 회차 직배송 화면 계약', () => {
     ).toHaveCount(0);
   });
 
-  // 한 번에 수거: 내 수거 회차 직배송 주문을 골라 확인 창에서 주소·알림을 본다. 상태를 바꾸지 않도록 확인하지 않고 닫는다
+  // 한 번에 수거: fixture 회차는 배송일이 오늘이 아니라 미리 고른 주문이 없다. 회차 직배송 주문을 골라 확인 창에서 주소·알림을 본다. 상태를 바꾸지 않도록 확인하지 않고 닫는다
   // (배송 시작 요청 자체는 아래 상세 배송 시작 테스트와 같은 상태 변경 경로다). 위 배송 시작 테스트보다 먼저 돌아
   // 고를 수 있는 내 수거 주문(BOARD_DIRECT·START_PREPARING)이 2건 있다.
   test('수거 대기에서 여러 주문을 골라 한 번에 배송 시작 확인 창을 연다', async ({
@@ -148,7 +148,7 @@ test.describe('드라이버 회차 직배송 화면 계약', () => {
     await page.getByRole('button', { name: '1곳 배송 시작', exact: true }).click();
 
     const batchDialog = page.getByRole('dialog', { name: '1곳 배송을 시작할까요?' });
-    await expect(batchDialog.getByText('손님 1명에게 배송 시작 알림이 가요.')).toBeVisible();
+    await expect(batchDialog.getByText('손님 1명에게 배송 시작 알림이 바로 가고 되돌릴 수 없어요.')).toBeVisible();
     await expect(batchDialog.getByText('경기도 이천시 테스트로 1', { exact: true })).toBeVisible();
     await batchDialog.getByRole('button', { name: '취소' }).click();
     await expect(batchDialog).toHaveCount(0);

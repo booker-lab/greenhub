@@ -6,7 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { RoundPackageLabelRow } from '@greenhub/shared';
+import type { RoundPackageLabelRow, RoundPackingRow } from '@greenhub/shared';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import {
   CUSTOMER_FAULT_CLOSURE_ENABLED_ENV,
@@ -22,7 +22,6 @@ import {
 import { legacyDeliveryPhotoPathForOrder } from './delivery-photo-url';
 import { projectDriverOrder } from './driver-order-read-model';
 import { DriverOrderScopeService } from './driver-order-scope.service';
-import { isOrderCancelledOrCancelling } from './order-cancellation-state';
 import {
   isDeliveryInfoChangeableOrder,
   isRoundOpenForDeliveryInfoChange,
@@ -33,12 +32,17 @@ import {
   resolveRedeliveryPaymentActionability,
 } from './redelivery-resume-gate';
 import {
+  projectRoundPackageLabel,
+  projectRoundPackingRow,
+  type RoundOrderDocument,
+  selectPackableRoundOrders,
+} from './round-packing-read-model';
+import {
   matchesSellerPhoneSearch,
   normalizeSellerPhoneSearch,
   projectSellerOrder,
   SELLER_PHONE_SEARCH_MIN_DIGITS,
 } from './seller-order-read-model';
-import { textField } from '../common/text-field';
 
 type OrderRequester = Pick<JwtPayload, 'sub' | 'role'>;
 type OrderRequesterInput = OrderRequester | string;
@@ -64,9 +68,6 @@ export function resolveStoreOrderPageLimit(raw: unknown): number {
 }
 
 export type ArchivedOrderStatus = (typeof STORE_ORDER_ARCHIVED_STATUSES)[number];
-
-// 포장 라벨을 출력하지 않는 상태: 결제 전, 취소, 미배송 종결.
-const PACKAGE_LABEL_EXCLUDED_STATUSES = new Set(['PENDING', 'CANCELLED', 'CLOSED_UNDELIVERED']);
 
 @Injectable()
 export class OrdersQueryService {
@@ -102,6 +103,29 @@ export class OrdersQueryService {
     roundId: unknown,
     requesterInput: OrderRequesterInput,
   ): Promise<RoundPackageLabelRow[]> {
+    const orders = await this.readPackableRoundOrders(storeId, roundId, requesterInput);
+    return orders.map(projectRoundPackageLabel).filter((row) => row !== null);
+  }
+
+  /**
+   * 회차 포장 목록(판매자·관리자). 포장 라벨과 같은 주문을 라벨 문구가 없어도 모두 주고, 취소가 진행 중인
+   * 주문은 빼지 않고 cancelling으로 알린다. 전화번호는 싣지 않는다(주문 상세에서 읽는다). 주문번호 순.
+   */
+  async getRoundPackingList(
+    storeId: string,
+    roundId: unknown,
+    requesterInput: OrderRequesterInput,
+  ): Promise<RoundPackingRow[]> {
+    const orders = await this.readPackableRoundOrders(storeId, roundId, requesterInput);
+    return orders.map(projectRoundPackingRow);
+  }
+
+  /** 포장 라벨·포장 목록이 같이 쓰는 회차 주문 읽기: 매장 권한·roundId 확인, 제외 상태, 정렬. */
+  private async readPackableRoundOrders(
+    storeId: string,
+    roundId: unknown,
+    requesterInput: OrderRequesterInput,
+  ): Promise<RoundOrderDocument[]> {
     const requester = this.normalizeRequester(requesterInput);
     await this.assertStoreOrderReadAccess(storeId, requester);
     if (typeof roundId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(roundId)) {
@@ -113,41 +137,8 @@ export class OrdersQueryService {
       .where('storeId', '==', storeId)
       .where('roundId', '==', roundId)
       .get();
-    const rows: RoundPackageLabelRow[] = [];
-    for (const doc of snap.docs as Array<{ id: string; data(): Record<string, any> }>) {
-      const order = doc.data();
-      if (PACKAGE_LABEL_EXCLUDED_STATUSES.has(order['status'])) continue;
-      if (isOrderCancelledOrCancelling(order)) continue;
-      const packageLabel =
-        typeof order['packageLabel'] === 'string' ? order['packageLabel'].trim() : '';
-      if (!packageLabel) continue;
-      const gift = order['gift'] as Record<string, unknown> | null | undefined;
-      const items = Array.isArray(order['orderItems']) ? order['orderItems'] : [];
-      rows.push({
-        orderId: doc.id,
-        orderNumber: typeof order['orderNumber'] === 'string' ? order['orderNumber'] : null,
-        buyerName: typeof order['buyerName'] === 'string' ? order['buyerName'] : null,
-        recipientName:
-          gift && typeof gift['recipientName'] === 'string' ? gift['recipientName'] : null,
-        packageLabel,
-        items: items.map((item: Record<string, any>) => ({
-          productName: String(item['productName'] ?? ''),
-          quantity: Number(item['quantity'] ?? 0),
-          options: Array.isArray(item['selectedOptions'])
-            ? item['selectedOptions']
-                .filter((option: Record<string, unknown>) => option && option['choiceLabel'])
-                .map((option: Record<string, unknown>) =>
-                  option['groupName']
-                    ? `${textField(option['groupName'])}: ${textField(option['choiceLabel'])}`
-                    : textField(option['choiceLabel']),
-                )
-            : [],
-        })),
-      });
-    }
-    return rows.sort((a, b) =>
-      (a.orderNumber ?? a.orderId).localeCompare(b.orderNumber ?? b.orderId),
-    );
+    const docs = snap.docs as Array<{ id: string; data(): Record<string, any> }>;
+    return selectPackableRoundOrders(docs.map((doc) => ({ id: doc.id, order: doc.data() })));
   }
 
   async getOrders(storeId: string, requesterInput: OrderRequesterInput, query: StoreOrdersQuery) {

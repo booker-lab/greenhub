@@ -427,6 +427,66 @@ describe('회차 직배송 서버 전체 흐름 통합 계약', () => {
       .expect(200);
   });
 
+  it('포장 목록은 매장 판매자·관리자에게만 결제된 주문을 주고 전화번호를 싣지 않는다', async () => {
+    const { roundId, roundItemId } = await createOpenRound();
+    const created = await asUser(
+      request(app.getHttpServer()).post('/stores/store-1/orders'),
+      'consumer-1',
+      'consumer',
+    )
+      .send({ ...orderInput(roundId, roundItemId, 'checkout-packing-1'), requestNote: '문 앞에' })
+      .expect(201);
+    const orderId = created.body.orderId as string;
+    const packingList = () =>
+      request(app.getHttpServer()).get(`/stores/store-1/orders/packing-list?roundId=${roundId}`);
+
+    const beforePayment = await asUser(packingList(), 'seller-1', 'seller').expect(200);
+    expect(beforePayment.body).toEqual([]);
+    await paidWebhook(orderId, 'webhook-packing-paid-1');
+
+    const { orderNumber } = fixture.read(`orders/${orderId}`) as { orderNumber: string };
+    for (const [userId, role] of [
+      ['seller-1', 'seller'],
+      ['admin-1', 'admin'],
+    ]) {
+      const response = await asUser(packingList(), userId, role).expect(200);
+      expect(response.body).toEqual([
+        {
+          orderId,
+          orderNumber,
+          status: 'ACCEPTED',
+          cancelling: false,
+          createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/),
+          buyerName: '구매자',
+          recipientName: null,
+          addressLabel: '101호',
+          packageLabel: null,
+          requestNote: '문 앞에',
+          items: [
+            {
+              roundItemId,
+              productId: 'product-1',
+              productName: '호접란',
+              quantity: 1,
+              options: [],
+            },
+          ],
+        },
+      ]);
+      expect(response.text).not.toMatch(/010-?1111|consumer-1|031-000/);
+    }
+
+    await packingList().expect(401);
+    await asUser(packingList(), 'seller-2', 'seller').expect(403);
+    await asUser(packingList(), 'driver-1', 'driver').expect(403);
+    await asUser(packingList(), 'consumer-1', 'consumer').expect(403);
+    await asUser(
+      request(app.getHttpServer()).get('/stores/store-1/orders/packing-list'),
+      'seller-1',
+      'seller',
+    ).expect(400);
+  });
+
   it('회차 한도 초과와 늦은 결제를 실제 예약 재확보 실패 후 한 번만 환불한다', async () => {
     const { roundId, roundItemId } = await createOpenRound(1, 1);
     await asUser(

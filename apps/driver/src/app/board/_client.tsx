@@ -1,6 +1,7 @@
 'use client';
 
 import { apiPathSegment } from '@greenhub/shared';
+import { cn } from '@greenhub/ui/lib/utils';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { signOut, useSession } from 'next-auth/react';
@@ -11,6 +12,7 @@ import OrderCard, { type DriverListOrder, type OrderRowSelection } from '@/compo
 import { PendingPhotoBadge, PendingPhotoBadgeProvider } from '@/components/pending-photo-notice';
 import { apiFetch, apiRead } from '@/lib/api';
 import { groupDeliveringOrders, takeDeliveringFirstScreen } from '@/lib/delivering-groups';
+import { isSameSeoulDay } from '@/lib/delivery-day';
 import {
   buildDriverListScope,
   shouldPreserveDriverListOnReadError,
@@ -22,11 +24,15 @@ import { groupPreparingOrders, takePreparingFirstScreen } from '@/lib/preparing-
 import { BatchPickupConfirmDialog } from './_components/BatchPickupConfirmDialog';
 import {
   BATCH_PICKUP_TARGET_STATUS,
+  type BatchPickupFailure,
   type BatchPickupSummary,
   batchPickupBlockLabel,
   batchPickupBlockReason,
   buildBatchPickupConfirmContent,
+  buildBatchPickupFailures,
   buildBatchPickupSummaryText,
+  defaultBatchPickupSelection,
+  groupBatchPickupByDay,
   isBatchPickupSelectable,
   runBatchPickup,
   summarizeBatchPickup,
@@ -52,10 +58,14 @@ import {
 type BatchSelection = {
   selectedIds: ReadonlySet<string>;
   disabled: boolean;
-  onToggle: (orderId: string) => void;
+  /** 주문들을 함께 고르거나 푼다. */
+  onChange: (orderIds: readonly string[], checked: boolean) => void;
   /** 사진 업로드 대기열에 항목이 있는 주문 ID. 이 주문은 고를 수 없다. */
   pendingPhotoOrderIds: ReadonlySet<string>;
 };
+
+/** 한 번에 수거 결과: 곳 수 요약과 시작하지 못한 주문. */
+type BatchReport = { summary: BatchPickupSummary; failures: BatchPickupFailure[] };
 
 /** 복귀 재조회 묶음 간격. focus·visibilitychange가 이 간격 안에 겹치면 목록을 한 번만 다시 조회한다. */
 const REVALIDATE_COALESCE_MS = 1_500;
@@ -88,7 +98,7 @@ export default function BoardClient() {
   const [batchConfirmOpen, setBatchConfirmOpen] = useState(false);
   const [batchRunning, setBatchRunning] = useState(false);
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
-  const [batchSummary, setBatchSummary] = useState<BatchPickupSummary | null>(null);
+  const [batchReport, setBatchReport] = useState<BatchReport | null>(null);
   // 실행 권한은 React state가 아니라 ref다. 같은 프레임의 두 번 누름도 두 번째 실행을 막는다.
   const batchInFlightRef = useRef(false);
   // 실행 세대. 화면 이탈·scope 전환·인증 상실이 올리면 이전 실행은 남은 요청을 보내지 않고 화면에 쓰지 않는다.
@@ -122,7 +132,7 @@ export default function BoardClient() {
     setBatchConfirmOpen(false);
     setBatchRunning(false);
     setBatchProgress(null);
-    setBatchSummary(null);
+    setBatchReport(null);
   };
 
   // focus 복귀·visibility 복귀 시 새 read를 수행한다. listener 누적 방지를 위해 cleanup한다.
@@ -320,7 +330,7 @@ export default function BoardClient() {
   );
   const showProgress = hasSuccessfulRead && !authRequired;
 
-  // 한 번에 수거: 내 수거 중 회차 직배송이고 배송 시작이 허용되고 storeId가 있는 주문만 고를 수 있다.
+  // 한 번에 수거: 내 수거와 맡을 수 있는 주문 중 회차 직배송이고 배송 시작이 허용되고 storeId가 있는 주문만 고를 수 있다.
   // 목록이 최신이 아니면(조회 실패로 이전 목록 표시 중·다시 읽는 중) 보내지 않는다(상세 commandsAllowed와 같은 fail-closed).
   const batchCandidates = preparing.filter((order) =>
     isBatchPickupSelectable(order, { pendingPhotoOrderIds }),
@@ -330,25 +340,33 @@ export default function BoardClient() {
     hasSuccessfulRead && !authRequired && error === null && !loading && !refreshing;
   const batchEntryVisible =
     tab === 'preparing' && !batchMode && batchCandidates.length >= 2 && batchListFresh;
-  const batchBarVisible = batchMode && tab === 'preparing' && !authRequired;
+  // 보내는 중에는 배송 중 탭으로 옮겨도 진행 수와 안내를 계속 보인다.
+  const batchBarVisible = batchMode && !authRequired && (tab === 'preparing' || batchRunning);
+  const hasOtherDayCandidate = batchCandidates.some(
+    (order) => !isSameSeoulDay(order.deliveryDate, new Date()),
+  );
   const batchConfirmVisible =
     batchConfirmOpen && batchMode && selectedOrders.length > 0 && batchListFresh && !batchRunning;
   // 조회로 고른 주문이 빠지거나 목록 신뢰도가 떨어지면 창을 닫고 버린다(다시 조건이 맞아도 저절로 뜨지 않게).
   if (batchConfirmOpen && !batchConfirmVisible) setBatchConfirmOpen(false);
   const batchConfirmContent = batchConfirmVisible
-    ? buildBatchPickupConfirmContent(selectedOrders)
+    ? buildBatchPickupConfirmContent(selectedOrders, new Date())
     : null;
+  // 한 번에 시작한 뒤에는 방금 배정된 주소를 모두 보여 "더 보기"를 누르지 않게 한다.
+  const showAllDelivering = tab === 'delivering' && (batchReport?.summary.started ?? 0) > 0;
   const batchSelection: BatchSelection | null =
     batchMode && tab === 'preparing'
       ? {
           selectedIds,
           disabled: batchRunning,
           pendingPhotoOrderIds,
-          onToggle: (orderId) =>
+          onChange: (orderIds, checked) =>
             setSelectedIds((current) => {
               const next = new Set(current);
-              if (next.has(orderId)) next.delete(orderId);
-              else next.add(orderId);
+              for (const orderId of orderIds) {
+                if (checked) next.add(orderId);
+                else next.delete(orderId);
+              }
               return next;
             }),
         }
@@ -367,7 +385,7 @@ export default function BoardClient() {
       mountedRef.current && seq === batchSeqRef.current && liveListScopeRef.current === startScope;
     batchInFlightRef.current = true;
     setBatchConfirmOpen(false);
-    setBatchSummary(null);
+    setBatchReport(null);
     setBatchRunning(true);
     setBatchProgress({ done: 0, total: targets.length });
     try {
@@ -403,9 +421,12 @@ export default function BoardClient() {
         setRefreshing(false);
         return;
       }
-      setBatchSummary(summarizeBatchPickup(run.results));
+      const summary = summarizeBatchPickup(run.results);
+      setBatchReport({ summary, failures: buildBatchPickupFailures(targets, run.results) });
       setBatchMode(false);
       setSelectedIds(new Set());
+      // 시작한 주문이 있으면 이제 볼 곳은 배송 중 탭이다. 결과 요약은 탭과 관계없이 목록 위에 보인다.
+      if (summary.started > 0) router.replace('/board?tab=delivering');
       // 결과는 목록을 다시 읽어 확인한다(시작한 주문은 배송 중 탭으로 옮겨 간다).
       retry();
     } finally {
@@ -504,14 +525,15 @@ export default function BoardClient() {
               now={pendingNow}
             />
           )}
-          {batchSummary && !authRequired && (
-            <BatchSummaryPanel summary={batchSummary} onClose={() => setBatchSummary(null)} />
+          {batchReport && !authRequired && (
+            <BatchSummaryPanel report={batchReport} onClose={() => setBatchReport(null)} />
           )}
           {/* 고르기 모드 안내와 취소는 목록 상태(이전 목록 표시 중·빈 목록 포함)와 관계없이 늘 보여 모드에 갇히지 않게 한다. */}
           {batchBarVisible && (
             <div className="mb-3 flex items-center justify-between gap-3">
               <p className={text} style={messageStyle}>
-                배송을 시작할 내 수거 주문을 골라 주세요.
+                배송을 시작할 주문을 골라 주세요.
+                {hasOtherDayCandidate && ' 오늘 배송이 아닌 주문은 골라 두지 않았어요.'}
               </p>
               <TextButton
                 disabled={batchRunning}
@@ -570,7 +592,13 @@ export default function BoardClient() {
                     다시 시도
                   </AppButton>
                 </div>
-                <OrderList key={tab} orders={orders} tab={tab} batch={batchSelection} />
+                <OrderList
+                  key={tab}
+                  orders={orders}
+                  tab={tab}
+                  batch={batchSelection}
+                  initiallyExpanded={showAllDelivering}
+                />
               </div>
             )
           ) : refreshing && hasSuccessfulRead && orders.length === 0 ? (
@@ -624,15 +652,23 @@ export default function BoardClient() {
               {batchEntryVisible && (
                 <TextButton
                   onClick={() => {
-                    setBatchSummary(null);
-                    setSelectedIds(new Set());
+                    setBatchReport(null);
+                    setSelectedIds(
+                      defaultBatchPickupSelection(preparing, new Date(), { pendingPhotoOrderIds }),
+                    );
                     setBatchMode(true);
                   }}
                 >
                   여러 주문 한 번에 배송 시작
                 </TextButton>
               )}
-              <OrderList key={tab} orders={orders} tab={tab} batch={batchSelection} />
+              <OrderList
+                key={tab}
+                orders={orders}
+                tab={tab}
+                batch={batchSelection}
+                initiallyExpanded={showAllDelivering}
+              />
             </div>
           )}
         </main>
@@ -649,6 +685,11 @@ export default function BoardClient() {
             boxShadow: 'var(--driver-bar-shadow)',
           }}
         >
+          {batchRunning && (
+            <p className={cn(text, 'mb-2')} style={{ ...messageStyle, wordBreak: 'keep-all' }}>
+              끝날 때까지 이 화면에 있어 주세요. 다른 화면으로 가면 남은 주문은 시작되지 않아요.
+            </p>
+          )}
           <AppButton
             fullWidth
             size="xl"
@@ -708,12 +749,12 @@ function TextButton({
   );
 }
 
-/** 한 번에 수거 결과 요약. 시작·이미 바뀜·확인 필요 수를 보이고 닫을 수 있다. */
+/** 한 번에 수거 결과 요약. 시작·이미 바뀜·확인 필요 수와 시작하지 못한 주문의 까닭을 보이고 닫을 수 있다. */
 function BatchSummaryPanel({
-  summary,
+  report: { summary, failures },
   onClose,
 }: {
-  summary: BatchPickupSummary;
+  report: BatchReport;
   onClose: () => void;
 }) {
   const { line, notes } = buildBatchPickupSummaryText(summary);
@@ -725,6 +766,8 @@ function BatchSummaryPanel({
       style={{
         // 문제 결과가 있으면 빨강 연한 면 + 검정 글자(상세 문제 면과 같다), 아니면 연회색 면.
         backgroundColor: problem ? 'var(--color-danger-surface)' : 'var(--color-surface-muted)',
+        wordBreak: 'keep-all',
+        overflowWrap: 'anywhere',
       }}
     >
       <p
@@ -737,6 +780,20 @@ function BatchSummaryPanel({
       >
         {line}
       </p>
+      {failures.length > 0 && (
+        <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+          {failures.map((failure) => (
+            <li key={failure.id}>
+              <p className={text} style={{ color: 'var(--color-text)' }}>
+                {failure.items ? `${failure.place} · ${failure.items}` : failure.place}
+              </p>
+              <p className={text} style={{ ...messageStyle, color: 'var(--color-text)' }}>
+                {failure.reason}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
       {notes.map((note) => (
         <p key={note} className={text} style={{ ...messageStyle, color: 'var(--color-text)' }}>
           {note}
@@ -873,25 +930,38 @@ function OrderList({
   orders,
   tab,
   batch = null,
+  initiallyExpanded = false,
 }: {
   orders: DriverListOrder[];
   tab: string;
-  /** 한 번에 수거 고르기 모드. 내 수거 행에만 고르기 칸을 둔다. */
+  /** 한 번에 수거 고르기 모드. 모든 행에 고르기 칸을 둔다. */
   batch?: BatchSelection | null;
+  /** 처음부터 모든 행을 보인다. */
+  initiallyExpanded?: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(initiallyExpanded);
+  // 고르기 모드는 배송일마다 묶고 모든 행을 보인다. 미리 고른 주문이 "더 보기" 뒤에 가려지지 않게 한다.
+  if (batch) {
+    return groupBatchPickupByDay(orders, new Date()).map((group) => (
+      <OrderGroup
+        key={group.key}
+        title={group.title}
+        action={<SelectAllButton orders={group.orders} batch={batch} />}
+        total={group.orders.length}
+        orders={group.orders}
+        tab={tab}
+        batch={batch}
+      />
+    ));
+  }
   // 수거 대기 탭은 내게 배정된 주문과 아직 아무도 맡지 않은 주문을 나눠 보인다.
   // 배정 여부가 없는 이전 API 응답이면 groupPreparingOrders가 null을 돌려 예전처럼 한 묶음이다.
   const groups = tab === 'preparing' ? groupPreparingOrders(orders) : null;
   if (groups) {
     // 두 묶음을 합쳐 첫 화면 5행이다. 내 수거가 먼저 채우고, 더 보기는 가려진 전체 수를 보인다.
-    // 고르기 모드에서는 내 수거를 모두 보여 가려진 주문을 고르지 못하는 일이 없게 한다.
     const shown = expanded
       ? { mine: groups.mine, available: groups.available, hidden: 0 }
-      : takePreparingFirstScreen(
-          groups,
-          batch ? Math.max(FIRST_SCREEN_ROWS, groups.mine.length) : FIRST_SCREEN_ROWS,
-        );
+      : takePreparingFirstScreen(groups, FIRST_SCREEN_ROWS);
     return (
       <>
         {shown.mine.length > 0 && (
@@ -900,7 +970,6 @@ function OrderList({
             total={groups.mine.length}
             orders={shown.mine}
             tab={tab}
-            batch={batch}
           />
         )}
         {shown.available.length > 0 && (
@@ -973,9 +1042,26 @@ function OrderList({
   );
 }
 
+/** 날짜 묶음의 고를 수 있는 주문을 한 번에 고르거나 푼다. 고를 수 있는 주문이 2건 이상일 때만 보인다. */
+function SelectAllButton({ orders, batch }: { orders: DriverListOrder[]; batch: BatchSelection }) {
+  const ids = orders
+    .filter((order) =>
+      isBatchPickupSelectable(order, { pendingPhotoOrderIds: batch.pendingPhotoOrderIds }),
+    )
+    .map((order) => order.id);
+  if (ids.length < 2) return null;
+  const allSelected = ids.every((id) => batch.selectedIds.has(id));
+  return (
+    <TextButton disabled={batch.disabled} onClick={() => batch.onChange(ids, !allSelected)}>
+      {allSelected ? '모두 풀기' : '모두 고르기'}
+    </TextButton>
+  );
+}
+
 function OrderGroup({
   title,
   hint,
+  action,
   lead,
   footer,
   total,
@@ -985,6 +1071,8 @@ function OrderGroup({
 }: {
   title: string;
   hint?: string;
+  /** 제목 줄 오른쪽에 두는 버튼. */
+  action?: ReactNode;
   /** 행 목록 앞에 두는 카드(배송 중 탭의 "다음 배송지"). */
   lead?: ReactNode;
   /** 행 목록 뒤에 두는 것(이 묶음의 "남은 n곳 더 보기"). */
@@ -997,20 +1085,23 @@ function OrderGroup({
 }) {
   return (
     <section className="flex flex-col gap-1" aria-label={title}>
-      <h2
-        className="m-0"
-        style={{
-          fontSize: 'var(--font-size-md)',
-          fontWeight: 'var(--fw-bold)',
-          color: 'var(--color-text)',
-          lineHeight: 1.4,
-        }}
-      >
-        {title}
-        <span className="ml-1.5" style={{ fontVariantNumeric: 'tabular-nums' }}>
-          {total}
-        </span>
-      </h2>
+      <div className="flex items-center justify-between gap-3">
+        <h2
+          className="m-0"
+          style={{
+            fontSize: 'var(--font-size-md)',
+            fontWeight: 'var(--fw-bold)',
+            color: 'var(--color-text)',
+            lineHeight: 1.4,
+          }}
+        >
+          {title}
+          <span className="ml-1.5" style={{ fontVariantNumeric: 'tabular-nums' }}>
+            {total}
+          </span>
+        </h2>
+        {action}
+      </div>
       {hint && (
         <p className={text} style={messageStyle}>
           {hint}
@@ -1023,16 +1114,17 @@ function OrderGroup({
   );
 }
 
-/** 한 번에 수거 고르기 칸. 고를 수 없는 내 수거 주문은 꺼진 칸과 까닭을 보인다. */
+/** 한 번에 수거 고르기 칸. 고를 수 없는 주문은 꺼진 칸과 까닭을 보인다. */
 function toRowSelection(order: DriverListOrder, batch: BatchSelection): OrderRowSelection {
   const reason = batchPickupBlockReason(order, {
     pendingPhotoOrderIds: batch.pendingPhotoOrderIds,
   });
+  const checked = reason === null && batch.selectedIds.has(order.id);
   return {
-    checked: reason === null && batch.selectedIds.has(order.id),
+    checked,
     disabled: batch.disabled || reason !== null,
     onToggle: () => {
-      if (reason === null) batch.onToggle(order.id);
+      if (reason === null) batch.onChange([order.id], !checked);
     },
     note: batchPickupBlockLabel(reason),
   };

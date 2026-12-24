@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { FirestoreService } from '../firestore/firestore.service';
+import { OPS_ALERT_LINKS, orderAlertLink } from '../ops-alerts/ops-alert-links';
 import { OpsAlertService } from '../ops-alerts/ops-alert.service';
 import { textField } from '../common/text-field';
 
@@ -167,6 +168,7 @@ export class OperationIssueWriterService {
     return this.opsAlerts.send({
       level: severity,
       title: `운영 확인: ${title}`,
+      links: [orderAlertLink(issue['orderId'], OPS_ALERT_LINKS.operations)],
       lines: [
         ...(message ? [message] : []),
         `유형 ${textField(issue['type'], '-')}`,

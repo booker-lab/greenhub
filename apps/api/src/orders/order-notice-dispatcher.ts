@@ -1,4 +1,5 @@
 import { BeforeApplicationShutdown, Injectable, Logger, Optional } from '@nestjs/common';
+import { orderAlertLink } from '../ops-alerts/ops-alert-links';
 import { OpsAlertService } from '../ops-alerts/ops-alert.service';
 
 // 상태 전이 고객 알림을 응답 뒤에 보낸다. 알림톡 발송·멱등 기록(Firestore 트랜잭션 여러 번)과
@@ -101,6 +102,7 @@ export class OrderNoticeDispatcher implements BeforeApplicationShutdown {
           `오류 ${reason}`,
           '주문 상태는 바뀌었고 고객 알림만 못 갔을 수 있습니다. 알림 기록을 확인하세요.',
         ],
+        links: [orderAlertLink(orderId)],
         dedupeKey: `order-notice:${orderId}:${label}`,
       })
       .catch(() => undefined);
