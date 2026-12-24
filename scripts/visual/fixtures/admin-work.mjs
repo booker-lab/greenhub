@@ -3,6 +3,8 @@
 import { hoursFromNow } from '../clock.mjs';
 
 const OTHER_STORE = { storeId: 'store-pending-0002', storeName: '새싹 농원' };
+// 정산 계좌를 등록하지 않은 가게. 이체할 돈에 들어 있지만 보낼 수 없다.
+const NO_ACCOUNT_STORE = { storeId: 'store-no-account', storeName: '봄빛 화원' };
 
 const ok = (items, extra = {}) => ({
   status: 'ok',
@@ -104,16 +106,12 @@ export function adminWorkFixtures({ storeId }) {
     pendingDrivers: { status: 'ok', count: 0, capped: false },
     ...extra,
   });
-  const MORNING_PAYOUTS = {
-    status: 'ok',
-    payable: { count: 4, netAmount: 166_500 },
-    held: { count: 1, netAmount: 36_900 },
-    capped: false,
-  };
+  // 정산 화면의 합계와 같은 자료로 계산해 두 화면의 숫자가 어긋나지 않게 한다.
+  const morningPayouts = () => ({ status: 'ok', ...payoutTotals(SETTLEMENTS), capped: false });
   const morning = () =>
     queue({
       stalledCancellations: ok([stalled()]),
-      payouts: MORNING_PAYOUTS,
+      payouts: morningPayouts(),
       heldOrders: ok(HELD),
     });
   const busy = () =>
@@ -170,7 +168,7 @@ export function adminWorkFixtures({ storeId }) {
         issue('issue-2', 'PROVIDER_REVERSAL_DETECTED', 'critical', OTHER_STORE, 'work-order-x', 20),
         issue('issue-3', 'CUSTOMER_NOTICE_FAILED', 'warning', OTHER_STORE, 'work-order-held-2', 26),
       ]),
-      payouts: MORNING_PAYOUTS,
+      payouts: morningPayouts(),
       heldOrders: ok([
         ...HELD,
         ...Array.from({ length: 21 }, (_, i) =>
@@ -217,6 +215,8 @@ export function adminWorkFixtures({ storeId }) {
     settledAt: hoursFromNow(-24 * 6),
     confirmedAt: hoursFromNow(-24 * 2),
     paidAt: null,
+    payoutState: 'ready',
+    payableDate: null,
     payoutAccount: {
       bankName: '국민은행',
       accountHolder: '디어오키드',
@@ -228,9 +228,33 @@ export function adminWorkFixtures({ storeId }) {
     settlement(1, 52_200),
     settlement(2, 38_700),
     settlement(3, 38_700),
-    settlement(4, 36_900, { ...OTHER_STORE, holdReason: 'PROVIDER_REVERSAL', payoutAccount: null }),
-    settlement(5, 27_000, { status: 'paid', paidAt: hoursFromNow(-30), payoutAccount: null }),
+    settlement(4, 36_900, {
+      ...OTHER_STORE,
+      holdReason: 'PROVIDER_REVERSAL',
+      payoutState: 'held',
+      payoutAccount: null,
+    }),
+    // 취소·환불이 진행 중인 주문. 결제사 기록이 없어 holdReason은 비어 있다.
+    settlement(6, 10_800, { payoutState: 'held' }),
+    settlement(7, 24_300, { ...NO_ACCOUNT_STORE, payoutAccount: null }),
+    settlement(5, 27_000, {
+      status: 'paid',
+      paidAt: hoursFromNow(-30),
+      payoutState: null,
+      payoutAccount: null,
+    }),
   ];
+  const sumOf = (list) => ({
+    count: list.length,
+    netAmount: list.reduce((sum, row) => sum + row.netAmount, 0),
+  });
+  const payoutTotals = (rows) => {
+    const payable = rows.filter((row) => row.status === 'confirmed');
+    return {
+      payable: sumOf(payable),
+      held: sumOf(payable.filter((row) => row.payoutState === 'held')),
+    };
+  };
   const byQuery = (rows, url) => {
     const status = url.searchParams.get('status');
     const store = url.searchParams.get('storeId');
@@ -256,15 +280,11 @@ export function adminWorkFixtures({ storeId }) {
       /^\/admin\/settlements\/summary$/,
       ({ url }) => {
         const rows = byQuery(SETTLEMENTS, url);
-        const total = (list) => ({
-          count: list.length,
-          netAmount: list.reduce((sum, row) => sum + row.netAmount, 0),
-        });
         return {
           body: {
             count: rows.length,
-            payable: total(rows.filter((row) => row.status === 'confirmed')),
-            paid: total(rows.filter((row) => row.status === 'paid')),
+            ...payoutTotals(rows),
+            paid: sumOf(rows.filter((row) => row.status === 'paid')),
             platformFee: rows.reduce((sum, row) => sum + row.platformFee, 0),
             recovery: { count: 0, amount: 0 },
             truncated: false,

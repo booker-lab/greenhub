@@ -261,6 +261,26 @@ function roundOrder(id, orderNumber, status, items, extra = {}) {
 }
 
 // ── 셀러 정산 ──
+/** 고정 시각에서 days일 뒤의 한국 날짜(YYYY-MM-DD). 서버가 주는 payableDate와 같은 모양이다. */
+const kstDay = (days) =>
+  new Date(Date.parse(hoursFromNow(24 * days)) + 9 * 3600_000).toISOString().slice(0, 10);
+/** 서버처럼 정산 줄에 이체할 수 있는 상태와 첫날을 붙인다(docs/specs/api/settlements.md §6). */
+const withPayout = (row) => {
+  const held = row.payoutState === 'held' || Boolean(row.holdReason);
+  const unpaid = row.status === 'pending' || row.status === 'confirmed';
+  const payoutState = !unpaid
+    ? null
+    : held
+      ? 'held'
+      : row.status === 'confirmed'
+        ? 'ready'
+        : 'scheduled';
+  return {
+    ...row,
+    payoutState,
+    payableDate: payoutState === 'scheduled' ? (row.payableDate ?? kstDay(5)) : null,
+  };
+};
 const SELLER_SETTLEMENTS = [
   {
     id: 'settle-0001',
@@ -271,6 +291,7 @@ const SELLER_SETTLEMENTS = [
     netAmount: 29700,
     status: 'paid',
     settledAt: '2026-09-27T15:00:00.000Z',
+    paidAt: '2026-10-06T02:00:00.000Z',
   },
   // UI 교체 P4: 상태별 배지 색(대기·확정·취소)과 "더 보기"를 찍는다.
   {
@@ -312,9 +333,10 @@ const SELLER_SETTLEMENTS = [
     platformFee: 3000,
     netAmount: 27000,
     status: 'pending',
+    payoutState: 'held',
     settledAt: '2026-09-24T14:00:00.000Z',
   },
-];
+].map(withPayout);
 // 정산 "더 보기" 다음 쪽. 불러오는 중 모양을 찍도록 늦게 답한다.
 const SELLER_SETTLEMENTS_MORE = [
   {
@@ -326,7 +348,7 @@ const SELLER_SETTLEMENTS_MORE = [
     status: 'paid',
     settledAt: '2026-09-23T15:00:00.000Z',
   },
-];
+].map(withPayout);
 
 // ── 어드민 주문: 회차(R-)·일반(L-) 주문을 상태별로 한 건씩 ──
 function adminOrder(num, status, round) {
@@ -455,7 +477,7 @@ const ADMIN_SETTLEMENTS = [
     status: 'cancelled',
     settledAt: '2026-09-18T15:00:00.000Z',
   },
-];
+].map(withPayout);
 // 정산 "더 보기" 다음 쪽. 불러오는 중 모양을 찍도록 늦게 답한다.
 const ADMIN_SETTLEMENTS_MORE = [
   {
@@ -470,7 +492,7 @@ const ADMIN_SETTLEMENTS_MORE = [
     settledAt: '2026-09-10T15:00:00.000Z',
     paidAt: '2026-09-12T01:00:00.000Z',
   },
-];
+].map(withPayout);
 
 const ADMIN_USERS = [
   {
@@ -1075,10 +1097,12 @@ function adminSettlementsSummary() {
   const sum = (list, key) => list.reduce((total, s) => total + (s[key] ?? 0), 0);
   const payable = ADMIN_SETTLEMENTS.filter((s) => s.status === 'confirmed');
   const paid = ADMIN_SETTLEMENTS.filter((s) => s.status === 'paid');
+  const held = payable.filter((s) => s.payoutState === 'held');
   const recovery = ADMIN_SETTLEMENTS.filter((s) => (s.recoveryAmount ?? 0) > 0);
   return {
     count: ADMIN_SETTLEMENTS.length,
     payable: { count: payable.length, netAmount: sum(payable, 'netAmount') },
+    held: { count: held.length, netAmount: sum(held, 'netAmount') },
     paid: { count: paid.length, netAmount: sum(paid, 'netAmount') },
     platformFee: sum(ADMIN_SETTLEMENTS, 'platformFee'),
     recovery: { count: recovery.length, amount: sum(recovery, 'recoveryAmount') },
@@ -2065,6 +2089,19 @@ export const screens = [
       ...(state === 'error' ? { expectedErrors: ['status of 500'] } : {}),
     })),
   ),
+  ...[
+    ['one-date', '입금할 수 있는 날 하나'],
+    ['many-dates', '입금할 수 있는 날 여럿'],
+    ['ready', '지금 입금할 수 있음'],
+    ['waiting', '배송이 끝나지 않은 주문만'],
+    ['old-api', '날짜를 모르는 이전 API'],
+  ].map(([state, name]) => ({
+    id: `settlements-${state}`,
+    group: '판매자 · 상태',
+    title: `정산 · 요약 · ${name}`,
+    path: '/settlements',
+    scenario: `settlements-${state}`,
+  })),
   { id: 'more', group: '판매자', title: '더보기', path: '/more' },
   { id: 'settings', group: '판매자', title: '설정', path: '/settings' },
   {
@@ -3123,6 +3160,7 @@ function packingRoutes(change = () => ({}), roundChange = {}) {
 const EMPTY_SETTLEMENTS_SUMMARY = {
   count: 0,
   payable: { count: 0, netAmount: 0 },
+  held: { count: 0, netAmount: 0 },
   paid: { count: 0, netAmount: 0 },
   platformFee: 0,
   recovery: { count: 0, amount: 0 },
@@ -3167,6 +3205,26 @@ const LARGE_SETTLEMENTS = SELLER_SETTLEMENTS.slice(0, 3).map((item, i) => ({
   platformFee: 128_450_000 - i * 9_876_500,
   netAmount: 1_156_050_000 - i * 88_888_500,
 }));
+// 입금할 수 있는 날(Q77)의 상황. 이번 회차(round-closed)의 정산 줄만 바꾼다.
+const payoutSettlements = (rows) =>
+  rows.map((row, i) =>
+    withPayout({
+      ...SELLER_SETTLEMENTS[1],
+      id: `settle-payout-${i}`,
+      orderId: `order-payout-${i}`,
+      ...row,
+    }),
+  );
+const SCHEDULED_ONE = [
+  { status: 'pending', payableDate: kstDay(5) },
+  {
+    status: 'pending',
+    totalAmount: 46_000,
+    platformFee: 4_600,
+    netAmount: 41_400,
+    payableDate: kstDay(5),
+  },
+];
 const LONG_ROUND = {
   ...stageRound('OPEN', [-49, 13, 20, 37, 46], true, 128),
   id: 'round-long',
@@ -3310,6 +3368,38 @@ export const scenarioRoutes = {
   'round-long': stageRoutes(LONG_ROUND, ALL_ACCEPTED),
   'settlements-empty': settlementRoutes([]),
   'settlements-large': settlementRoutes(LARGE_SETTLEMENTS),
+  'settlements-one-date': settlementRoutes(payoutSettlements(SCHEDULED_ONE)),
+  'settlements-many-dates': settlementRoutes(
+    payoutSettlements([...SCHEDULED_ONE, { status: 'pending', payableDate: kstDay(4) }]),
+  ),
+  'settlements-ready': settlementRoutes(
+    payoutSettlements([
+      { status: 'confirmed' },
+      { status: 'confirmed', totalAmount: 46_000, platformFee: 4_600, netAmount: 41_400 },
+    ]),
+  ),
+  // 받을 돈은 없고 배송이 끝나지 않은 주문만 남았다.
+  'settlements-waiting': [
+    ...settlementRoutes(payoutSettlements([{ status: 'paid', paidAt: hoursFromNow(-30) }])),
+    [
+      'GET',
+      /^\/stores\/[^/]+\/orders\/packing-list$/,
+      () => ({
+        body: packingRows(
+          SELLER_ORDERS.filter((order) => order.orderItems).map((order) => ({
+            ...order,
+            status: 'DELIVERING',
+          })),
+        ),
+      }),
+    ],
+  ],
+  // 날짜 칸을 모르는 이전 API. 날짜 없이 금액만 보여야 한다.
+  'settlements-old-api': settlementRoutes(
+    payoutSettlements(SCHEDULED_ONE).map(
+      ({ payoutState: _state, payableDate: _date, ...row }) => row,
+    ),
+  ),
   'settlements-error': [
     [
       'GET',
