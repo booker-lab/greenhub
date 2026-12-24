@@ -2,8 +2,9 @@
 
 import type { Order } from '@greenhub/shared';
 import { Phone } from 'lucide-react';
-import { WorkCard } from '@/components/WorkCard';
 import { ButtonLink } from '../../../../components/Button';
+import { WorkCard } from '../../../../components/WorkCard';
+import { orderAcquisitionLabel } from '../../../../lib/acquisition-source';
 import { displayBuyerName, displayBuyerPhone, displayRequestNote, toTelHref } from '../_lib';
 import { Row } from './OrderRow';
 
@@ -17,6 +18,7 @@ export function CustomerInfoSection({ order }: { order: Order }) {
       <div className="mt-2 flex flex-col gap-1.5">
         <Row label="주문자" value={displayBuyerName(order)} highlight />
         <Row label="연락처" value={phone ?? '연락처 없음'} highlight={phone !== null} />
+        <Row label="온 곳" value={orderAcquisitionLabel(order)} />
         {requestNote && (
           <div className="mt-1.5 rounded-[14px] bg-(--color-deadline-surface) px-3.5 py-2.5 text-(--color-deadline-text)">
             <p className="m-0 text-sm font-bold">요청사항</p>

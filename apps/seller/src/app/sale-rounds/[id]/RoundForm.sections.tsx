@@ -14,16 +14,18 @@ import { Switch } from '@greenhub/ui/components/switch';
 import { ChevronRight, Copy, ImageOff, PackagePlus, Trash2 } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { type ReactNode, useId } from 'react';
-import { DATE_INPUT, FIELD_INPUT, HINT, INNER_BOX, InfoList } from '@/components/form-parts';
-import { StatusChip } from '@/components/StatusChip';
-import { WorkCard } from '@/components/WorkCard';
+import { type ReactNode, useId, useState } from 'react';
 import { checkRoundPrice, MARKET_PRICE_SOURCE, roundPriceCheckText } from '@/lib/market-price';
 import { Button } from '../../../components/Button';
 import { Field, FieldLabel } from '../../../components/Field';
+import { DATE_INPUT, FIELD_INPUT, HINT, INNER_BOX, InfoList } from '../../../components/form-parts';
+import { StatusChip } from '../../../components/StatusChip';
+import { WorkCard } from '../../../components/WorkCard';
+import { ACQUISITION_SOURCE_LABEL } from '../../../lib/acquisition-source';
 import { textLength } from '../../../lib/textLength';
 import { formatRoundTime } from '../round-status';
 import { parseKstDateTimeInput } from './RoundForm.logic';
+import { type ShareChannel, ShareChannelTabs, withShareChannel } from './ShareChannel';
 
 export type NumericValue = number | string;
 
@@ -575,20 +577,30 @@ export function CarrotLinksSection({
   getProductLink: (productId: string) => string | null;
   onCopy: (url: string, label: string) => Promise<void>;
 }) {
+  const [channel, setChannel] = useState<ShareChannel>('carrot');
+  const channelLabel = ACQUISITION_SOURCE_LABEL[channel];
   return (
-    <WorkCard title="당근 공유 링크">
+    <WorkCard title="공유 링크">
       <p className={`${HINT} mt-0.5`}>
-        당근 게시글에 붙여 넣을 회차·상품 링크입니다. 복사해서 쓰세요.
+        링크를 올릴 곳을 고르고 복사해서 쓰세요. 손님이 어디서 왔는지 주문 상세에 남습니다.
       </p>
+      <div className="mt-2.5">
+        <ShareChannelTabs value={channel} onChange={setChannel} />
+      </div>
       <div className="mt-1.5">
-        <LinkRow label="당근 대표 링크" url={representativeUrl} disabled={busy} onCopy={onCopy} />
+        <LinkRow
+          label={`${channelLabel} 대표 링크`}
+          url={withShareChannel(representativeUrl, channel)}
+          disabled={busy}
+          onCopy={onCopy}
+        />
         {items.map((item) => (
           <LinkRow
             key={`link:${item.key}`}
             label={`${item.name} 상품 링크`}
-            url={getProductLink(item.productId)}
+            url={withShareChannel(getProductLink(item.productId), channel)}
             disabled={busy}
-            onCopy={onCopy}
+            onCopy={(url, label) => onCopy(url, `${channelLabel} ${label}`)}
           />
         ))}
       </div>
