@@ -80,7 +80,10 @@ export interface AdminWorkQueuePayouts {
     status: 'ok';
     /** 지급 대기(confirmed) 전체. `GET /admin/settlements/summary`의 payable과 같고 지급 보류를 포함한다. */
     payable: AdminPayoutTotal;
-    /** 위 금액 중 결제사 취소·분쟁 확인으로 지급이 막힌 것. 지금 이체할 돈은 payable - held다. */
+    /**
+     * 위 금액 중 지급이 막힌 것(결제사 취소·분쟁 확인, 취소·환불 진행 중). 정산 목록에서 `payoutState`가 `held`인
+     * 지급 대기 줄의 합과 같다. 지금 이체할 돈은 payable - held다.
+     */
     held: AdminPayoutTotal;
     /** 합계 계산 상한에 닿아 일부만 더했다 */
     capped: boolean;

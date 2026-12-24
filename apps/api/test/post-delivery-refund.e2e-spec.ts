@@ -184,6 +184,23 @@ describe('배송 후 환불 HTTP 통합 회귀', () => {
     );
   });
 
+  it('환불로 끝난 주문의 요청사항은 환불 완료 90일 뒤 정리에서만 지우고 다른 칸은 그대로 둔다', async () => {
+    seedDelivered(fixture, { withCharge: true });
+    const orderPath = `orders/${ORDER_ID}`;
+    fixture.records.set(orderPath, { ...fixture.read(orderPath), requestNote: '문 앞에 두세요' });
+    await as(request(app.getHttpServer()).post(sellerPath), 'seller-1', 'seller')
+      .send(BODY)
+      .expect(200);
+    const refunded = fixture.read(orderPath);
+    const clearAfterDays = (days: number) =>
+      fixture.retention.clearExpiredRequestNotes({ now: new Date(Date.now() + days * DAY_MS) });
+
+    await expect(clearAfterDays(89)).resolves.toMatchObject({ clearedCount: 0, blockedCount: 0 });
+    expect(fixture.read(orderPath)).toEqual(refunded);
+    await expect(clearAfterDays(91)).resolves.toMatchObject({ clearedCount: 1, failedCount: 0 });
+    expect(fixture.read(orderPath)).toEqual({ ...refunded, requestNote: null });
+  });
+
   it.each([
     ['다른 판매자', 'seller-2', 'seller', 403],
     ['소비자', 'consumer-1', 'consumer', 403],
