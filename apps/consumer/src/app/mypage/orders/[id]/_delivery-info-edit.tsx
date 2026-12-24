@@ -259,7 +259,7 @@ export function DeliveryInfoEdit({
           </FieldBlock>
           <FieldBlock
             label="요청사항 (선택)"
-            description={`받는 분 성함, 배송 요청을 적어 주세요. (${form.requestNote.length}/${ORDER_REQUEST_NOTE_MAX_LENGTH})`}
+            description={`공동현관 출입 방법, 받는 분 성함, 배송 요청을 적어 주세요. (${form.requestNote.length}/${ORDER_REQUEST_NOTE_MAX_LENGTH})`}
             error={errors.requestNote}
           >
             {({ id, describedBy }) => (

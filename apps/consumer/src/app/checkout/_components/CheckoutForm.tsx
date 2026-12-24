@@ -587,17 +587,17 @@ export default function CheckoutForm({
                 label="요청사항 (선택)"
                 description={
                   benchmark?.gift
-                    ? `배송 요청을 적어 주세요. 선물 받는 분·카드 문구는 위 선물 칸에 적어요. (${
+                    ? `공동현관 출입 방법이나 배송 요청을 적어 주세요. 선물 받는 분·카드 문구는 위 선물 칸에 적어요. (${
                         requestNote?.length ?? 0
                       }/${ORDER_REQUEST_NOTE_MAX_LENGTH})`
-                    : `받는 분 성함·연락처, 선물 문구, 배송 요청을 적어 주세요. (${
+                    : `공동현관 출입 방법, 받는 분 성함·연락처, 선물 문구, 배송 요청을 적어 주세요. (${
                         requestNote?.length ?? 0
                       }/${ORDER_REQUEST_NOTE_MAX_LENGTH})`
                 }
                 placeholder={
                   benchmark?.gift
-                    ? '예) 경비실에 맡겨 주세요'
-                    : '예) 받는 분 김그린 010-0000-0000 / 문구: 개업을 축하합니다'
+                    ? '예) 공동현관 #1234, 경비실에 맡겨 주세요'
+                    : '예) 공동현관 #1234 / 받는 분 김그린 010-0000-0000'
                 }
                 value={requestNote ?? ''}
                 onChange={(e) => onRequestNoteChange(e.target.value)}
