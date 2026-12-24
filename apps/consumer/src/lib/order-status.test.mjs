@@ -3,20 +3,42 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
 
-const source = await readFile(new URL('./order-status.ts', import.meta.url), 'utf8');
-const compiled = ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  fileName: 'order-status.ts',
-}).outputText;
-const statusModule = { exports: {} };
-new Function('require', 'module', 'exports', compiled)(
-  () => {
-    throw new Error('예상하지 못한 모듈 요청');
-  },
-  statusModule,
-  statusModule.exports,
+// 이름표·점 색·취소 진행 판단은 실제 모듈을 이어 붙여 읽는다. modules에 없는 모듈을 부르면 실패한다.
+async function loadModule(fileName, modules = {}) {
+  const source = await readFile(new URL(`./${fileName}`, import.meta.url), 'utf8');
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    fileName,
+  }).outputText;
+  const loaded = { exports: {} };
+  new Function('require', 'module', 'exports', compiled)(
+    (specifier) => {
+      if (Object.hasOwn(modules, specifier)) return modules[specifier];
+      throw new Error(`예상하지 못한 모듈 요청: ${specifier}`);
+    },
+    loaded,
+    loaded.exports,
+  );
+  return loaded.exports;
+}
+const holdNoticeModule = await loadModule('order-delivery-hold-notice.ts');
+const { CANCELLATION_IN_PROGRESS_STATUSES } = holdNoticeModule;
+const {
+  ORDER_CANCELLING_TITLE,
+  ORDER_STATUS_LABELS,
+  orderDisplayStatus,
+  orderStatusLabel,
+  orderStatusTitle,
+  orderStatusTone,
+  orderTimelineStepLabel,
+} = await loadModule('order-status.ts', {
+  '@/lib/order-delivery-date': await loadModule('order-delivery-date.ts', {
+    '@/lib/order-delivery-hold-notice': holdNoticeModule,
+  }),
+});
+const { orderDetailPendingPaymentGuide, orderListPendingPaymentNotice } = await loadModule(
+  'order-pending-payment.ts',
 );
-const { ORDER_STATUS_LABELS, orderStatusTitle, orderTimelineStepLabel } = statusModule.exports;
 
 const mypageSource = await readFile(new URL('../app/mypage/_client.tsx', import.meta.url), 'utf8');
 const detailSource = await readFile(
@@ -108,36 +130,93 @@ test('재배송비를 지금 결제할 수 있는 준비 중 주문만 제목이
   assert.equal(orderStatusTitle('DELIVERY_HELD'), '배송이 보류됐어요');
 });
 
-test('취소가 진행 중이고 아직 도착하지 않은 주문의 제목은 다른 제목보다 먼저 취소를 말한다(2026-12-24 사용자 결정)', () => {
-  for (const status of [
-    'PENDING',
-    'RECRUITING',
-    'CONFIRMED',
-    'ACCEPTED',
-    'PREPARING',
-    'DELIVERING',
-    'DELIVERY_HELD',
-  ]) {
-    for (const holdActive of [true, false]) {
-      for (const redeliveryFeePayable of [true, false]) {
-        assert.equal(
-          orderStatusTitle(status, { cancelling: true, holdActive, redeliveryFeePayable }),
-          '주문을 취소하고 있어요',
-          `${status}/${holdActive}/${redeliveryFeePayable}`,
-        );
-      }
+const ALL_STATUSES = Object.keys(ORDER_STATUS_LABELS);
+const BEFORE_ARRIVAL = [
+  'PENDING',
+  'RECRUITING',
+  'CONFIRMED',
+  'ACCEPTED',
+  'PREPARING',
+  'DELIVERING',
+  'DELIVERY_HELD',
+];
+
+test('취소가 진행 중인 도착 전 주문은 화면에서 "취소 처리 중" 상태 하나로 보인다(2026-12-24 사용자 결정)', () => {
+  assert.equal(ORDER_CANCELLING_TITLE, '주문을 취소하고 있어요');
+  assert.equal(CANCELLATION_IN_PROGRESS_STATUSES.length, 4);
+  for (const progress of CANCELLATION_IN_PROGRESS_STATUSES) {
+    for (const status of BEFORE_ARRIVAL) {
+      const display = orderDisplayStatus({ status, cancellation: { status: progress } });
+      const name = `${progress}/${status}`;
+      assert.equal(display, 'CANCELLING', name);
+      assert.equal(orderStatusLabel(display), '취소 처리 중', name);
+      // 점 색은 취소된 주문과 같은 회색이다.
+      assert.equal(orderStatusTone(display), orderStatusTone('CANCELLED'), name);
+      // 상태를 보고 뜨는 결제 확인 중 안내(자동 취소·이어서 결제)도 함께 빠진다.
+      assert.equal(orderListPendingPaymentNotice(display), null, name);
+      assert.equal(orderDetailPendingPaymentGuide(display, { cancelled: false }), null, name);
     }
-  }
-  // 진행 중이 아니면 모든 제목이 그대로다.
-  for (const status of Object.keys(ORDER_STATUS_LABELS)) {
-    assert.equal(orderStatusTitle(status, { cancelling: false }), orderStatusTitle(status), status);
   }
 });
 
-test('주문 상세는 도착일과 같은 규칙으로 취소 진행 중 제목을 고른다', () => {
-  // 배송 후 환불 중인 도착 주문과 이미 취소된 주문은 이 함수가 false를 준다(lib/order-delivery-date 테스트).
+test('배송 후 환불 중인 도착 주문과 이미 끝난 주문은 상태 이름과 점 색이 그대로다', () => {
+  for (const progress of CANCELLATION_IN_PROGRESS_STATUSES) {
+    for (const status of ALL_STATUSES.filter((value) => !BEFORE_ARRIVAL.includes(value))) {
+      const display = orderDisplayStatus({ status, cancellation: { status: progress } });
+      assert.equal(display, status, `${progress}/${status}`);
+      assert.equal(orderStatusLabel(display), ORDER_STATUS_LABELS[status], status);
+    }
+  }
+});
+
+test('취소 중이 아닌 주문의 상태 이름과 점 색은 그대로다', () => {
+  for (const status of ALL_STATUSES) {
+    for (const cancellation of [undefined, null, 'REFUNDING', {}, { status: 'COMPLETED' }]) {
+      assert.equal(orderDisplayStatus({ status, cancellation }), status, status);
+    }
+    assert.equal(orderStatusLabel(status), ORDER_STATUS_LABELS[status], status);
+  }
+  const tones = Object.fromEntries(ALL_STATUSES.map((status) => [status, orderStatusTone(status)]));
+  assert.deepEqual(tones, {
+    PENDING: 'done',
+    RECRUITING: 'default',
+    CONFIRMED: 'default',
+    ACCEPTED: 'default',
+    PREPARING: 'default',
+    DELIVERING: 'default',
+    DELIVERY_HELD: 'problem',
+    HUB_ARRIVED: 'default',
+    PICKED_UP: 'default',
+    DELIVERED: 'done',
+    CANCELLED: 'done',
+    REVIEWED: 'done',
+    CLOSED_UNDELIVERED: 'done',
+  });
+});
+
+test('MY 목록과 주문 상세는 상태 이름·점 색·결제 확인 중 안내에 같은 화면 상태를 쓴다', () => {
+  assert.match(mypageSource, /const displayStatus = orderDisplayStatus\(order\);/);
   assert.match(
     detailSource,
-    /orderStatusTitle\(isCancelled \? 'CANCELLED' : detail\.status, \{\s*cancelling: isCancellingBeforeArrival\(headlineSource\),/,
+    /const displayStatus = orderDisplayStatus\(\{\s*status: detail\.status,\s*cancellation: \{ status: detail\.cancellationStatus \},\s*\}\);/,
   );
+  for (const screen of [mypageSource, detailSource]) {
+    assert.match(screen, /orderStatusTone\(displayStatus\)/);
+    assert.match(screen, /orderStatusLabel\(displayStatus\)/);
+    assert.match(screen, /PendingPayment(?:Notice|Guide)\(displayStatus/);
+  }
+});
+
+test('취소 처리 중인 주문의 제목은 보류나 재배송비 결제보다 먼저 취소를 말한다(2026-12-24 사용자 결정)', () => {
+  for (const holdActive of [true, false]) {
+    for (const redeliveryFeePayable of [true, false]) {
+      assert.equal(
+        orderStatusTitle('CANCELLING', { holdActive, redeliveryFeePayable }),
+        ORDER_CANCELLING_TITLE,
+        `${holdActive}/${redeliveryFeePayable}`,
+      );
+    }
+  }
+  // 서버가 이미 취소했다고 한 주문은 "주문이 취소됐어요"다.
+  assert.match(detailSource, /orderStatusTitle\(isCancelled \? 'CANCELLED' : displayStatus, \{/);
 });

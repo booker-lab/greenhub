@@ -68,19 +68,6 @@ new Function(
   }).outputText,
 )(draftModule, draftModule.exports);
 
-const orderStatusSource = await readFile(
-  new URL('../../../lib/order-status.ts', import.meta.url),
-  'utf8',
-);
-const orderStatusModule = { exports: {} };
-new Function(
-  'module',
-  'exports',
-  ts.transpileModule(orderStatusSource, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText,
-)(orderStatusModule, orderStatusModule.exports);
-
 const holdNoticeSource = await readFile(
   new URL('../../../lib/order-delivery-hold-notice.ts', import.meta.url),
   'utf8',
@@ -107,6 +94,21 @@ new Function(
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText,
 )(() => holdNoticeModule.exports, deliveryDateModule, deliveryDateModule.exports);
+
+// 상태 이름표와 화면 상태도 실제 lib/order-status를 쓴다(그 모듈은 order-delivery-date만 불러온다).
+const orderStatusSource = await readFile(
+  new URL('../../../lib/order-status.ts', import.meta.url),
+  'utf8',
+);
+const orderStatusModule = { exports: {} };
+new Function(
+  'require',
+  'module',
+  'exports',
+  ts.transpileModule(orderStatusSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText,
+)(() => deliveryDateModule.exports, orderStatusModule, orderStatusModule.exports);
 
 // 도착일 줄은 실제 lib/order-card-line을 쓴다(그 모듈은 order-delivery-date만 불러온다).
 const cardLineSource = await readFile(
@@ -302,10 +304,10 @@ test('회차 성공 화면은 주문의 배송 예정일로 만든 문 앞 배�
   // 상태는 초록 글자가 아니라 점 + 글자다.
   assert.match(
     source,
-    /<StatusDot className="font-bold">\{ORDER_STATUS_LABELS\[validOrder\.status\]\}<\/StatusDot>/,
+    /<StatusDot tone=\{orderStatusTone\(displayStatus\)\} className="font-bold">\s*\{orderStatusLabel\(displayStatus\)\}\s*<\/StatusDot>/,
   );
   // 취소가 진행 중인 주문은 오지 않으므로 도착 약속 상자를 그리지 않는다(MY·주문 상세와 같은 규칙).
-  assert.match(source, /const cancelling = isCancellingBeforeArrival\(\{/);
+  assert.match(source, /const cancelling = displayStatus === 'CANCELLING';/);
   assert.match(source, /\{!cancelling && !isFeatureOn\('order-success-guide'\) && \(/);
   assert.match(source, /\{!cancelling && isFeatureOn\('order-success-guide'\) && \(/);
   assert.doesNotMatch(source, /화요일/);
@@ -332,7 +334,7 @@ test('결제 확인·성공·취소 외 유효 상태는 접수 안내 화면으
   // 진행 상태 주문도 성공 응답 판정에서 제외되어 오류 화면으로 가지 않는다.
   assert.equal(readSuccessOrder({ ...roundOrder, status: 'PREPARING' }, 'round-order-1'), null);
   assert.match(source, /주문이 접수됐어요/);
-  assert.match(source, /isReceived && validOrder && !errorMessage/);
+  assert.match(source, /isReceived && displayStatus && !errorMessage/);
   assert.equal(source.match(/<OrderResultActions/g)?.length, 2);
 });
 
@@ -416,12 +418,8 @@ test('모바일 결제 성공 복귀는 checkout_cart와 함께 체크아웃 입
 test('주문 완료 화면은 공용 주문 상태 이름표를 써서 ACCEPTED를 MY·알림과 같은 결제 완료로 부른다', () => {
   const { ORDER_STATUS_LABELS } = orderStatusModule.exports;
   assert.equal(ORDER_STATUS_LABELS.ACCEPTED, '결제 완료');
-  assert.match(source, /import \{ ORDER_STATUS_LABELS \} from '@\/lib\/order-status'/);
-  assert.match(source, /\{ORDER_STATUS_LABELS\[validOrder\.status\]\}/);
-  assert.match(
-    source,
-    /현재 상태: \{ORDER_STATUS_LABELS\[validOrder\.status\] \?\? '주문 진행 중'\}/,
-  );
+  assert.match(source, /import \{[^}]*orderStatusLabel,[^}]*\} from '@\/lib\/order-status'/);
+  assert.match(source, /현재 상태: \{orderStatusLabel\(displayStatus\)\}/);
   // 화면 안에 따로 상태 이름표를 두지 않아 '주문 접수 완료' 같은 다른 이름이 다시 생기지 않는다.
   assert.doesNotMatch(source, /Partial<Record<OrderStatus, string>>\s*=\s*\{/);
   assert.doesNotMatch(source, /ACCEPTED:\s*'/);
@@ -471,4 +469,24 @@ test('주문 완료 화면 문구는 해요체로 통일하고 합니다체·내
   assert.doesNotMatch(source, /주문 응답/);
   // 오류 제목과 훅의 일시 실패 문구('주문 정보를 불러오지 못했어요…')가 같은 말을 반복하지 않는다.
   assert.doesNotMatch(source, /주문 정보를 불러올 수 없/);
+});
+
+test('취소가 진행 중인 주문의 주문 완료 화면은 완료·접수·결제 확인 중 대신 취소를 말한다(2026-12-24 사용자 결정)', () => {
+  assert.match(
+    source,
+    /const displayStatus = validOrder \? orderDisplayStatus\(validOrder\) : null;/,
+  );
+  // 결제 확인 중(PENDING)·완료(ACCEPTED·RECRUITING)·접수(그 뒤 상태) 세 제목이 모두 같은 값을 쓴다.
+  for (const title of ['결제 확인 중...', '주문이 완료됐어요', '주문이 접수됐어요']) {
+    assert.ok(source.includes(`{cancelling ? ORDER_CANCELLING_TITLE : '${title}'}`), title);
+  }
+  // 결제가 확인되면 바뀐다는 안내는 취소 중에 내지 않는다. 다시 확인 버튼과 자동 확인은 그대로다.
+  const pendingAt = source.indexOf("'결제 확인 중...'");
+  const waiting = source.slice(pendingAt, source.indexOf('잠시만 기다려 주세요.', pendingAt));
+  assert.match(
+    waiting,
+    /\{cancelling && displayStatus \? \([\s\S]*orderStatusLabel\(displayStatus\)[\s\S]*\) : \(/,
+  );
+  assert.match(source, /isPending && pollingExpired && \(/);
+  assert.match(source, /checkPendingPayment: true/);
 });

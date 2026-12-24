@@ -2,7 +2,7 @@
 
 import { type OrderStatus, POST_DELIVERY_REFUNDABLE_STATUSES } from '@greenhub/shared';
 import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
-import { StatusDot, type StatusDotTone } from '@greenhub/ui/components/status-dot';
+import { StatusDot } from '@greenhub/ui/components/status-dot';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
@@ -41,7 +41,6 @@ import {
 import { orderCardHeadline, orderCardMethodLine } from '@/lib/order-card-line';
 import {
   formatOrderDeliveryDate,
-  isCancellingBeforeArrival,
   type OrderArrivalSource,
   orderScheduledDate,
 } from '@/lib/order-delivery-date';
@@ -74,8 +73,10 @@ import {
   redeliveryPaymentUnexpectedFailure,
 } from '@/lib/order-redelivery-message';
 import {
-  ORDER_STATUS_LABELS as STATUS_LABELS,
+  orderDisplayStatus,
+  orderStatusLabel,
   orderStatusTitle,
+  orderStatusTone,
   orderTimelineStepLabel,
 } from '@/lib/order-status';
 import {
@@ -998,8 +999,14 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   }
 
   const isCancelled = isAuthoritativelyCancelled || cancelOutcome.kind === 'done';
+  // 화면 상태. 취소가 진행 중인 도착 전 주문은 '취소 처리 중'이다. 상태를 보고 보일 말을 고를 때는 detail.status 대신 쓴다.
+  const displayStatus = orderDisplayStatus({
+    status: detail.status,
+    cancellation: { status: detail.cancellationStatus },
+  });
+  const cancelling = displayStatus === 'CANCELLING';
   // 결제 확인 중(PENDING)은 결제를 끝내지 않은 시도일 수도 있어 배송 현황 단계 대신 안내와 다음 행동을 보인다.
-  const pendingPaymentGuide = orderDetailPendingPaymentGuide(detail.status, {
+  const pendingPaymentGuide = orderDetailPendingPaymentGuide(displayStatus, {
     cancelled: isCancelled,
   });
   const cancelReasonText = formatCancelReason(detail.cancelReason);
@@ -1065,6 +1072,9 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const currentStep =
     detail.status === 'REVIEWED' ? steps.length : Math.max(0, steps.indexOf(detail.status));
   const paymentIsDone = detail.redeliveryPayment.paid;
+  // 재배송비 칸. 취소 중이면 배송이 다시 시작되지 않으므로 고객센터 확인 안내가 필요한 주문에만 보인다.
+  const showRedeliveryFee =
+    detail.redeliveryPayment.required && (!cancelling || detail.redeliveryPayment.requiresRecovery);
   const deliveryWatchNote = orderDeliveryWatchNote({
     watching: isDeliveryWatchStatus(detail.status),
     isStaleRead,
@@ -1084,24 +1094,13 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const closureWarning = customerFaultClosureWarning({
     isRoundOrder: detail.isRoundOrder,
     deliveryMethod: detail.deliveryMethod,
-    status: detail.status,
+    status: displayStatus,
     deliveryHold: detail.deliveryHold,
     redeliveryPaid: paymentIsDone,
     // 고객 사유 종결 기능이 꺼져 있으면(API customerFaultClosureEnabled가 true가 아님) 알리지 않는다.
     closureEnabled: detail.customerFaultClosureEnabled,
   });
   const isClosedUndelivered = detail.status === 'CLOSED_UNDELIVERED';
-  // 상태는 점 + 글자다. 배송 보류=빨강, 취소·결제 대기·완료=보조 글자 색, 나머지는 본문 색.
-  const statusTone: StatusDotTone =
-    detail.status === 'DELIVERY_HELD'
-      ? 'problem'
-      : detail.status === 'CANCELLED' ||
-          detail.status === 'PENDING' ||
-          detail.status === 'DELIVERED' ||
-          detail.status === 'REVIEWED' ||
-          detail.status === 'CLOSED_UNDELIVERED'
-        ? 'done'
-        : 'default';
 
   const holdActive = isDeliveryHoldActive(detail);
   const redeliveryFeePayable = isRedeliveryFeePayable(detail.redeliveryPayment);
@@ -1160,8 +1159,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               >
                 <span className="sr-only">주문 상세 </span>
                 <span>
-                  {orderStatusTitle(isCancelled ? 'CANCELLED' : detail.status, {
-                    cancelling: isCancellingBeforeArrival(headlineSource),
+                  {orderStatusTitle(isCancelled ? 'CANCELLED' : displayStatus, {
                     holdActive,
                     redeliveryFeePayable,
                   })}
@@ -1169,8 +1167,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               </h1>
               {/* 접근성 트리의 문단(p)을 유지한다. 글자는 상태 이름 하나다(회차 E2E 계약). */}
               <p className="m-0 mt-2.5 leading-[1.55]">
-                <StatusDot tone={statusTone} className="font-bold">
-                  {STATUS_LABELS[detail.status]}
+                <StatusDot tone={orderStatusTone(displayStatus)} className="font-bold">
+                  {orderStatusLabel(displayStatus)}
                 </StatusDot>
               </p>
               {arrivalHeadline && (
@@ -1292,7 +1290,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                         {closureWarning}
                       </p>
                     )}
-                    {detail.redeliveryPayment.required && (
+                    {showRedeliveryFee && (
                       <div className="mt-2 flex flex-col gap-2">
                         {paymentIsDone && (
                           <p className="m-0 text-sm" style={BOLD}>
@@ -1376,7 +1374,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                 </div>
               )}
 
-              {!isCancelled && detail.status !== 'DELIVERY_HELD' && !isClosedUndelivered && (
+              {/* 취소 중이면 단계와 자동 확인 안내만 숨긴다. 1분마다 다시 읽는 동작(useOrderStatus)은 그대로라 취소가 끝나면 바뀐다. */}
+              {!cancelling && !isCancelled && detail.status !== 'DELIVERY_HELD' && !isClosedUndelivered && (
                 <section aria-labelledby="order-steps-title" className="pt-7">
                   <h2
                     id="order-steps-title"

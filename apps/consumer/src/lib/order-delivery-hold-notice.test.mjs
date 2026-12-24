@@ -271,7 +271,7 @@ test('주문 상세의 제목과 결제 버튼은 같은 결제 가능 조건을
   );
   assert.match(
     detailSource,
-    /orderStatusTitle\(isCancelled \? 'CANCELLED' : detail\.status, \{[^}]*holdActive,\s*redeliveryFeePayable,?\s*\}\)/,
+    /orderStatusTitle\(isCancelled \? 'CANCELLED' : displayStatus, \{\s*holdActive,\s*redeliveryFeePayable,?\s*\}\)/,
   );
   assert.match(detailSource, /\{redeliveryFeePayable && \(\s*<>[\s\S]*?'재배송비 결제'\}/);
   assert.doesNotMatch(detailSource, /redeliveryPayment\.canPay/);
