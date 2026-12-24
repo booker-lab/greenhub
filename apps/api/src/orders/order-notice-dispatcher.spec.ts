@@ -130,6 +130,7 @@ describe('OrderNoticeDispatcher — 상태 전이 고객 알림을 응답 뒤에
     expect(opsAlerts.send).toHaveBeenCalledWith(
       expect.objectContaining({
         level: 'warning',
+        links: [{ label: '주문 보기', path: '/orders/order-1' }],
         dedupeKey: 'order-notice:order-1:PREPARING→DELIVERY_HELD',
       }),
     );

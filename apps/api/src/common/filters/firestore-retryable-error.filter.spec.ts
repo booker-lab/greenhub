@@ -121,6 +121,7 @@ describe('FirestoreRetryableErrorFilter 서버 오류 알림', () => {
       level: 'critical',
       title: '서버 오류 500',
       lines: ['요청: POST /stores/:storeId/orders', '오류: TypeError'],
+      links: [{ label: '운영 확인', path: '/operations' }],
       dedupeKey: 'server-error:POST /stores/:storeId/orders:TypeError',
     });
     await Promise.resolve();

@@ -16,11 +16,13 @@ import { RolesGuard } from '../../src/common/guards/roles.guard';
 import { FirestoreService } from '../../src/firestore/firestore.service';
 import { StorageService } from '../../src/firestore/storage.service';
 import { OperationIssueWriterService } from '../../src/operations/operation-issue-writer.service';
+import { OpsAlertService } from '../../src/ops-alerts/ops-alert.service';
 import { DeliveryPhotosController } from '../../src/orders/delivery-photos.controller';
 import { DeliveryPhotosService } from '../../src/orders/delivery-photos.service';
 import { DriverOrderScopeService } from '../../src/orders/driver-order-scope.service';
 import { OrderCapacityService } from '../../src/orders/order-capacity.service';
 import { OrderChargesService } from '../../src/orders/order-charges.service';
+import { OrderOpsAlertsService } from '../../src/orders/order-ops-alerts.service';
 import { OrdersController, OrdersPublicController } from '../../src/orders/orders.controller';
 import { OrdersService } from '../../src/orders/orders.service';
 import { OrdersCreateService } from '../../src/orders/orders-create.service';
@@ -117,7 +119,21 @@ export async function createMvpSalesRoundFixture() {
   };
   const firebaseApp = { storage: () => ({ bucket: () => bucket }) };
   const storage = new StorageService(firebaseApp as never, firestore);
-  const issueWriter = new OperationIssueWriterService(firestore);
+  // 운영 알림은 실제 서비스를 쓰고 텔레그램 호출만 가짜다(밖으로 나가지 않는다). ConfigService는 process.env의
+  // 외부 발송 차단 값을 먼저 읽어 알림을 끄므로, 여기서는 고정 값만 돌려주는 설정을 쓴다.
+  const telegram = jest.fn(
+    async (_url: string, _init: { body: string }) => new Response('{}', { status: 200 }),
+  );
+  const alertConfig: Record<string, string> = {
+    OPS_TELEGRAM_BOT_TOKEN: 'fake-token',
+    OPS_TELEGRAM_CHAT_ID: '1',
+    CORS_ORIGIN: 'https://shop.example.test,https://seller.example.test',
+  };
+  const opsAlerts = new OpsAlertService(
+    { get: (key: string, fallback: string) => alertConfig[key] ?? fallback } as never,
+    telegram as never,
+  );
+  const issueWriter = new OperationIssueWriterService(firestore, opsAlerts);
   const retention = new RetentionService(firestore, storage, issueWriter);
   const capacity = new OrderCapacityService(firestore);
 
@@ -163,6 +179,7 @@ export async function createMvpSalesRoundFixture() {
     issueWriter,
     retention,
     refunds,
+    opsAlerts,
   );
   const payments = new PaymentsService(
     firestore,
@@ -180,6 +197,9 @@ export async function createMvpSalesRoundFixture() {
     settlements,
     capacity,
     roundLifecycle,
+    undefined,
+    undefined,
+    new OrderOpsAlertsService(firestore, opsAlerts),
   );
   const driverScope = new DriverOrderScopeService(firestore);
   const postDeliveryRefunds = new PostDeliveryRefundService(
@@ -258,6 +278,7 @@ export async function createMvpSalesRoundFixture() {
     portone,
     notifications,
     audit,
+    telegram,
     deliveredNotificationKeys,
     reset() {
       memory.records.clear();

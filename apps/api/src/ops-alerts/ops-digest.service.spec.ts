@@ -68,6 +68,7 @@ describe('아침 운영 요약 회차 lease', () => {
       level: 'warning',
       title: '아침 운영 요약을 만들지 못했습니다',
       lines: ['서버 로그를 확인하세요.'],
+      links: [{ label: '판매자 홈', path: '/' }],
     });
   });
 

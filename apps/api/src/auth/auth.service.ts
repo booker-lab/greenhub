@@ -18,6 +18,7 @@ import { randomUUID } from 'node:crypto';
 import { FirestoreService } from '../firestore/firestore.service';
 import { AuditService } from '../common/audit/audit.service';
 import { toFirestoreData } from '../common/firestore/firestore-data';
+import { OPS_ALERT_LINKS } from '../ops-alerts/ops-alert-links';
 import { OpsAlertService } from '../ops-alerts/ops-alert.service';
 import {
   WITHDRAWAL_ACTIVE_ORDER_MESSAGE,
@@ -900,6 +901,7 @@ export class AuthService {
             ? 'KAKAO_ADMIN_KEY가 없어 연결 끊기를 건너뛰었습니다. 탈퇴 처리는 끝났습니다.'
             : '카카오 API 호출이 실패했습니다. 탈퇴 처리는 끝났습니다.',
         ],
+        links: [OPS_ALERT_LINKS.adminUsers],
         dedupeKey: `auth.withdraw.kakao_unlink.${kakaoUnlink}`,
       });
     }
