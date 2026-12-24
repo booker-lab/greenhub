@@ -83,63 +83,58 @@ function Stars({ value }: { value: number }) {
   );
 }
 
+/** 후기. 하나도 없으면 다른 빈 구역처럼 뺀다. */
 function ReviewsSection({ productId }: { productId: string }) {
   const reviews = useProductReviews(productId, isFeatureOn('reviews'));
   const [expanded, setExpanded] = useState(false);
-  if (!isFeatureOn('reviews') || !reviews) return null;
+  if (!isFeatureOn('reviews') || !reviews || reviews.summary.count === 0) return null;
   const shown = expanded ? reviews.items : reviews.items.slice(0, 3);
   return (
     <Section id="reviews-title" title={`후기 ${reviews.summary.count}`}>
-      {reviews.summary.count === 0 ? (
-        <p className="m-0 p-0 text-sm font-normal" style={{ color: 'var(--color-text-secondary)' }}>
-          아직 후기가 없어요. 배송을 받은 뒤 MY 주문 내역에서 첫 후기를 남겨 주세요.
+      <div className="flex flex-col gap-4">
+        <p className="m-0 p-0 text-lg" style={{ fontWeight: 800 }}>
+          <Stars value={reviews.summary.average} /> {reviews.summary.average.toFixed(1)}
         </p>
-      ) : (
-        <div className="flex flex-col gap-4">
-          <p className="m-0 p-0 text-lg" style={{ fontWeight: 800 }}>
-            <Stars value={reviews.summary.average} /> {reviews.summary.average.toFixed(1)}
-          </p>
-          {shown.map((review) => (
-            <div
-              key={review.id}
-              style={{ borderBottom: '1px solid var(--color-border)', paddingBottom: 12 }}
-            >
-              <p className="m-0 p-0 text-sm" style={{ fontWeight: 700 }}>
-                <Stars value={review.rating} /> {review.authorName}
-                <span
-                  className="m-0 p-0 text-sm"
-                  style={{ fontWeight: 400, color: 'var(--color-text-secondary)' }}
-                >
-                  {' '}
-                  · {review.createdAt.slice(0, 10).replace(/-/g, '.')}
-                </span>
-              </p>
-              <p className="m-0 mt-1 p-0 text-sm font-normal" style={{ whiteSpace: 'pre-line' }}>
-                {review.text}
-              </p>
-              <ReviewPhotoStrip urls={review.photoUrls} label={`${review.authorName} 후기`} />
-            </div>
-          ))}
-          {reviews.items.length > 3 && (
-            <button
-              type="button"
-              onClick={() => setExpanded((v) => !v)}
-              style={{
-                background: 'var(--secondary)',
-                border: 0,
-                borderRadius: 'var(--radius)',
-                color: 'var(--secondary-foreground)',
-                cursor: 'pointer',
-                fontSize: 'var(--font-size-sm)',
-                fontWeight: 700,
-                minHeight: 'var(--touch-target)',
-              }}
-            >
-              {expanded ? '접기' : `후기 ${reviews.items.length - 3}개 더 보기`}
-            </button>
-          )}
-        </div>
-      )}
+        {shown.map((review) => (
+          <div
+            key={review.id}
+            style={{ borderBottom: '1px solid var(--color-border)', paddingBottom: 12 }}
+          >
+            <p className="m-0 p-0 text-sm" style={{ fontWeight: 700 }}>
+              <Stars value={review.rating} /> {review.authorName}
+              <span
+                className="m-0 p-0 text-sm"
+                style={{ fontWeight: 400, color: 'var(--color-text-secondary)' }}
+              >
+                {' '}
+                · {review.createdAt.slice(0, 10).replace(/-/g, '.')}
+              </span>
+            </p>
+            <p className="m-0 mt-1 p-0 text-sm font-normal" style={{ whiteSpace: 'pre-line' }}>
+              {review.text}
+            </p>
+            <ReviewPhotoStrip urls={review.photoUrls} label={`${review.authorName} 후기`} />
+          </div>
+        ))}
+        {reviews.items.length > 3 && (
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            style={{
+              background: 'var(--secondary)',
+              border: 0,
+              borderRadius: 'var(--radius)',
+              color: 'var(--secondary-foreground)',
+              cursor: 'pointer',
+              fontSize: 'var(--font-size-sm)',
+              fontWeight: 700,
+              minHeight: 'var(--touch-target)',
+            }}
+          >
+            {expanded ? '접기' : `후기 ${reviews.items.length - 3}개 더 보기`}
+          </button>
+        )}
+      </div>
     </Section>
   );
 }
@@ -158,7 +153,10 @@ export function ProductNoticeSection({
     csPhone: PUBLIC_BUSINESS_INFO.phone,
   });
   return (
-    <section aria-labelledby="notice-title" style={{ borderTop: 'var(--border)', borderBottom: 'var(--border)' }}>
+    <section
+      aria-labelledby="notice-title"
+      style={{ borderTop: 'var(--border)', borderBottom: 'var(--border)' }}
+    >
       <details>
         <summary className="cursor-pointer py-3.5">
           <h2 id="notice-title" style={{ ...sectionTitle, display: 'inline', fontSize: 18 }}>

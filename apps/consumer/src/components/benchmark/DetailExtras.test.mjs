@@ -30,3 +30,12 @@ test('고시는 접힌 칸으로 그리고 빈 값은 상품 이름·매장명·
   assert.match(section, /storeName\?\.trim\(\) \|\| PUBLIC_BUSINESS_INFO\.businessName/);
   assert.match(section, /csPhone: PUBLIC_BUSINESS_INFO\.phone/);
 });
+
+test('후기가 하나도 없으면 "후기 0" 대신 구역을 뺀다', () => {
+  const section = source.slice(source.indexOf('function ReviewsSection'));
+  assert.match(
+    section,
+    /if \(!isFeatureOn\('reviews'\) \|\| !reviews \|\| reviews\.summary\.count === 0\) return null;/,
+  );
+  assert.doesNotMatch(source, /아직 후기가 없어요/);
+});
