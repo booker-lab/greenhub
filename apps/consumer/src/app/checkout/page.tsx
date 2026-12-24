@@ -25,7 +25,6 @@ import {
   isRoundCartItem,
   parseCartSnapshot,
   type RoundCartItem,
-  useCart,
 } from '@/hooks/useCart';
 import { type PaymentMethod, usePayment } from '@/hooks/usePayment';
 import { useScreenGone } from '@/hooks/useScreenGone';
@@ -57,7 +56,6 @@ import { isKoreanMobilePhone, ROUND_DELIVERY_PHONE_ERROR } from '@/lib/korean-mo
 import { CONNECTION_UNSTABLE_MESSAGE } from '@/lib/load-error-message';
 import {
   checkoutDraftCartKey,
-  clearCheckoutDraft,
   loadCheckoutDraft,
   readCheckoutDraftStorage,
   saveCheckoutDraft,
@@ -540,7 +538,8 @@ function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
 
     sessionStorage.removeItem('checkout_cart');
     transition('done');
-    if (lastOrderId) router.replace(`/order/success?orderId=${lastOrderId}`);
+    // 결제창이 열린 사이 다른 화면으로 떠났으면 그 화면에서 갑자기 옮기지 않는다.
+    if (lastOrderId && !screenGone.current) router.replace(`/order/success?orderId=${lastOrderId}`);
   }
 
   return (
@@ -589,7 +588,6 @@ function RoundClosedNotice({ onCart, onHome }: { onCart: () => void; onHome: () 
 function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] }) {
   const { data: session } = useSession();
   const router = useRouter();
-  const { removeRoundItems } = useCart();
   // 결제사 화면에서 뒤로 오거나 "다시 결제하기"로 돌아오면 같은 장바구니에서 쓰던 입력값을 복원한다(C-05).
   // 기록은 계정에 묶여 있어, 로그인한 계정이 확인된 뒤에 그 계정의 기록만 복원한다.
   const userId = session?.user?.id ?? '';
@@ -690,18 +688,11 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
       buyer: { name: session?.user?.name, phone: deliveryPhone.trim() },
     });
 
+  // 장바구니·결제 상품·입력값은 usePayment가 결제 성공 직후 정리했다. 여기서는 완료 화면으로만 옮긴다.
   useEffect(() => {
     if (state !== 'done' || !orderId) return;
-    sessionStorage.removeItem('checkout_cart');
-    clearCheckoutDraft(readCheckoutDraftStorage());
-    try {
-      // 바로 구매로 들어온 경우 장바구니의 다른 상품은 남겨야 하므로 결제한 회차 상품만 뺀다.
-      removeRoundItems(cartItems.map((item) => item.roundItemId));
-    } catch {
-      // 저장소 접근이 막혀도 결제 완료 화면 이동은 막지 않는다.
-    }
     router.replace(`/order/success?orderId=${orderId}`);
-  }, [cartItems, orderId, removeRoundItems, router, state]);
+  }, [orderId, router, state]);
 
   // 화면을 연 채 주문 마감 시각이 지나면 그 시각에 다시 그려 마감을 알아본다(C-13).
   // 타이머가 이르게 끝나 아직 마감 전이면 tick이 바뀌어 남은 시간만큼 다시 건다.

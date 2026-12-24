@@ -28,6 +28,16 @@ export function isPaymentWindowFailure<T extends { code?: string | null }>(
   return response != null && response.code != null;
 }
 
+/**
+ * PortOne 결제창 Promise 응답이 성공인지 판정한다. 응답이 없으면(SDK 타입 `undefined`) 결과를 모르는 것이라 성공도
+ * 실패도 아니다. 장바구니에서 결제한 상품을 빼는 일은 이 값이 참일 때만 한다.
+ */
+export function isPaymentWindowSuccess(
+  response: { code?: string | null } | null | undefined,
+): boolean {
+  return response != null && response.code == null;
+}
+
 // 고객이 결제창을 닫은 경우만 취소로 본다. code·pgCode의 취소 코드(PAY_PROCESS_CANCELED, USER_CANCEL 등),
 // 메시지 앞 대괄호 코드("[PAY_PROCESS_CANCELED] ..."), "사용자가 취소"·"결제를 취소" 문장이 그 신호다.
 // "취소된 카드입니다"·"거래 취소 불가"처럼 고객이 닫지 않은 PG 실패는 '취소'라는 글자가 있어도 취소로 보지 않는다.
@@ -36,7 +46,9 @@ const BRACKETED_CANCEL_CODE_PATTERN = /\[[^\]]*CANCEL[^\]]*\]/i;
 const USER_CANCEL_SENTENCE_PATTERN = /결제를\s*취소|사용자가?\s*취소/;
 
 export function isPaymentCanceled({ code, message, pgCode }: PaymentFailureInput): boolean {
-  if ([code, pgCode].some((value) => typeof value === 'string' && CANCEL_CODE_PATTERN.test(value))) {
+  if (
+    [code, pgCode].some((value) => typeof value === 'string' && CANCEL_CODE_PATTERN.test(value))
+  ) {
     return true;
   }
   return (

@@ -1478,7 +1478,8 @@ test('결제 대기 회차 주문은 주문 상세에서 결제 수단을 골라
   // 모바일은 결제 완료 화면으로 돌아와 그 화면이 장바구니를 정리하고, PC 성공은 여기서 정리한 뒤 완료 화면으로 간다.
   assert.match(handler, /buildPaymentRedirectUrl\(browser\.origin, ORDER_PAYMENT_REDIRECT_PATH\)/);
   assert.match(handler, /createPendingOrderPayment\(\{[\s\S]*roundItemIds,[\s\S]*clearCheckoutCart: false/);
-  assert.match(handler, /removeRoundItems\(roundItemIds\)[\s\S]*router\.replace\(`\/order\/success\?orderId=/);
+  assert.match(handler, /if \(isPaymentWindowSuccess\(result\)\) clearPaidCheckout\(roundItemIds\);/);
+  assert.match(handler, /clearPaidCheckout\(roundItemIds\)[\s\S]*if \(!screenGone\.current\) \{\s*router\.replace\(`\/order\/success\?orderId=/);
   // 결제창 취소·실패는 PG 원문 대신 고객 문구다.
   assert.match(handler, /setResumeMessage\(paymentFailureMessage\(result\)\)/);
 });

@@ -99,6 +99,21 @@ export function clearCheckoutAttempt(storage: CheckoutAttemptStorage | null): vo
   }
 }
 
+/** 이 결제 시도가 남긴 기록일 때만 지운다. 떠난 뒤 새로 시작한 다른 결제의 기록은 남긴다. */
+export function clearOwnCheckoutAttempt(
+  storage: CheckoutAttemptStorage | null,
+  id: string | null,
+): void {
+  if (!storage || !id) return;
+  try {
+    const raw = storage.getItem(CHECKOUT_ATTEMPT_STORAGE_KEY);
+    if (raw && (JSON.parse(raw) as Partial<StoredCheckoutAttempt>).id !== id) return;
+  } catch {
+    // 읽지 못한 기록은 쓸 수 없으니 아래에서 지운다.
+  }
+  clearCheckoutAttempt(storage);
+}
+
 /** 이전 결제 시도가 끝나 기존 주문을 이어 쓸 수 없다는 거절인지(409 + 코드). */
 export function isCheckoutAttemptEndedRejection(status: number, body: unknown): boolean {
   return (

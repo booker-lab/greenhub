@@ -181,6 +181,26 @@ export function clearCheckoutDraft(storage: CheckoutDraftStorage | null): void {
   }
 }
 
+/**
+ * 결제한 회차 상품의 입력값만 지운다. 결제창이 열린 사이 떠나 다른 상품의 결제를 시작했다면 그 입력값은 남긴다.
+ * 회차 상품 ID는 회차마다 따로라 회차 상품 목록만 같으면 같은 결제다.
+ */
+export function clearPaidCheckoutDraft(
+  storage: CheckoutDraftStorage | null,
+  roundItemIds: readonly string[],
+): void {
+  if (!storage) return;
+  try {
+    const raw = storage.getItem(CHECKOUT_DRAFT_STORAGE_KEY);
+    const value: unknown = raw ? JSON.parse(raw) : null;
+    if (!isRecord(value) || typeof value.cartKey !== 'string') return;
+    if (!value.cartKey.endsWith(`:${[...roundItemIds].sort().join(',')}`)) return;
+    storage.removeItem(CHECKOUT_DRAFT_STORAGE_KEY);
+  } catch {
+    // 저장소가 막혀도 결제 완료 처리는 막지 않는다.
+  }
+}
+
 /** 브라우저 탭 저장소. 브라우저 밖이거나 접근이 막히면 null. */
 export function readCheckoutDraftStorage(): CheckoutDraftStorage | null {
   if (typeof window === 'undefined') return null;

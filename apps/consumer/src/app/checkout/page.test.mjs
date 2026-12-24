@@ -122,7 +122,6 @@ const requireForTest = (specifier) => {
   if (specifier === '@/lib/payment-checkout-draft') {
     return {
       checkoutDraftCartKey: () => '',
-      clearCheckoutDraft: () => {},
       loadCheckoutDraft: () => null,
       readCheckoutDraftStorage: () => null,
       saveCheckoutDraft: () => {},
@@ -343,30 +342,22 @@ test('회차 장바구니는 usePayment 회차 계약과 단일 주문 ID 완료
   assert.match(roundCheckoutSource, /roundItems: cartItems/);
   assert.doesNotMatch(roundCheckoutSource, /for \(const item of cartItems\)/);
   assert.match(roundCheckoutSource, /state !== 'done' \|\| !orderId/);
-  assert.match(roundCheckoutSource, /removeItem\('checkout_cart'\)/);
   assert.match(roundCheckoutSource, /\/order\/success\?orderId=\$\{orderId\}/);
   assert.doesNotMatch(roundCheckoutSource, /marketingConsent|marketingAgreedAt/);
-  assert.ok(
-    roundCheckoutSource.indexOf("state !== 'done' || !orderId") <
-      roundCheckoutSource.indexOf("removeItem('checkout_cart')"),
-  );
 });
 
-test('회차 결제 완료 뒤 결제한 회차 상품만 로컬 장바구니에서 제거한다', () => {
+test('회차 결제 완료 화면은 정리를 직접 하지 않고 이동만 한다(정리는 usePayment가 결제 성공 직후 한다)', () => {
   const start = source.indexOf('function RoundCartCheckoutContent');
   const end = source.indexOf('function CartCheckoutContent', start);
   const roundCheckoutSource = source.slice(start, end);
 
-  assert.match(roundCheckoutSource, /const \{ removeRoundItems \} = useCart\(\)/);
-  assert.match(
+  assert.doesNotMatch(
     roundCheckoutSource,
-    /removeRoundItems\(cartItems\.map\(\(item\) => item\.roundItemId\)\)/,
+    /clearCart|removeRoundItems|removeItem\('checkout_cart'\)|clearCheckoutDraft/,
   );
-  assert.doesNotMatch(roundCheckoutSource, /clearCart/);
   const doneGuard = roundCheckoutSource.indexOf("state !== 'done' || !orderId");
-  const removal = roundCheckoutSource.indexOf('removeRoundItems(cartItems');
   const redirect = roundCheckoutSource.indexOf('router.replace(`/order/success');
-  assert.ok(doneGuard < removal && removal < redirect);
+  assert.ok(doneGuard > 0 && doneGuard < redirect);
 });
 
 test('회차 checkout은 mount 뒤 재검증한 유입 스냅샷만 주문 요청에 포함한다', () => {
@@ -772,10 +763,7 @@ test('회차 checkout은 같은 계정·장바구니의 입력값을 복원하�
     roundCheckoutSource,
     /setDeliveryPhone\(\(current\) => prefillPhone\(current, prefill\)\)/,
   );
-  // 결제가 끝나면 checkout_cart와 함께 지운다.
-  const done = roundCheckoutSource.indexOf("state !== 'done' || !orderId");
-  const clear = roundCheckoutSource.indexOf('clearCheckoutDraft(readCheckoutDraftStorage())');
-  assert.ok(done >= 0 && done < clear);
+  // 결제가 끝나면 checkout_cart와 함께 usePayment가 지운다(usePayment.test.mjs).
 });
 
 test('회차 확인 안내는 같은 뜻을 괄호로 반복하지 않고 해요체 한 문장으로 보인다', () => {
