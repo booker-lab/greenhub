@@ -11,7 +11,7 @@ import {
 
 type ArrivalPhase = 'upcoming' | 'arrived' | 'hidden';
 
-// 상태 묶음은 카드의 상태 점(mypage/_client.tsx STATUS_TONES)과 같이 주문 상태(order.status) 하나로 정한다.
+// 상태 묶음은 카드의 상태 점(lib/order-status.ts ORDER_STATUS_TONES)과 같이 주문 상태(order.status) 하나로 정한다.
 // - upcoming: 아직 도착 전(결제 확인 중·결제 완료·준비·배송 중) → "도착 예정"
 // - arrived: 도착함(배송 완료·구매 확정) → "도착"
 // - hidden: 취소·배송 종결(고객 사유로 환불 없이 끝남) 주문은 오지 않으므로 줄을 숨긴다(2026-11-19 사용자 결정).

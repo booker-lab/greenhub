@@ -26,7 +26,9 @@ new Function(
   'exports',
   transpileForTest(statusLabelSource, 'order-status.ts'),
 )(
-  () => {
+  (specifier) => {
+    // 취소 진행 판단(lib/order-delivery-date.ts, 자체 테스트가 따로 있다). 여기서는 이름표만 쓴다.
+    if (specifier === '@/lib/order-delivery-date') return {};
     throw new Error('예상하지 못한 주문 상태 이름표 모듈 요청');
   },
   statusLabelModule,
@@ -249,7 +251,7 @@ test('결제 확인 중 주문 카드는 공용 판단 함수로 자동 취소 �
     source,
     /import \{ orderListPendingPaymentNotice \} from '@\/lib\/order-pending-payment'/,
   );
-  assert.match(source, /const pendingNotice = orderListPendingPaymentNotice\(order\.status\)/);
+  assert.match(source, /const pendingNotice = orderListPendingPaymentNotice\(displayStatus\)/);
   const start = source.indexOf('data-testid="order-card-pending-notice"');
   assert.ok(start > 0);
   const notice = source.slice(source.lastIndexOf('{pendingNotice && (', start), source.indexOf(')}', start));

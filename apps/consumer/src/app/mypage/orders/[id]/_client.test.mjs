@@ -1425,7 +1425,7 @@ test('결제 확인 중 주문은 배송 현황 단계 대신 결제 안내와 �
   // 고객이 취소한 뒤에는 결제 안내를 내지 않도록 화면의 취소 판단(isCancelled)을 함께 넘긴다.
   assert.match(
     source,
-    /const pendingPaymentGuide = orderDetailPendingPaymentGuide\(detail\.status, \{\s+cancelled: isCancelled,\s+\}\);/,
+    /const pendingPaymentGuide = orderDetailPendingPaymentGuide\(displayStatus, \{\s+cancelled: isCancelled,\s+\}\);/,
   );
   const guideStart = source.indexOf('data-testid="order-pending-payment"');
   assert.ok(guideStart > 0);
@@ -1441,7 +1441,7 @@ test('결제 확인 중 주문은 배송 현황 단계 대신 결제 안내와 �
   // 배송 현황 단계는 결제 확인 중일 때 그리지 않고 안내 문장으로 바꾼다.
   const timeline = source.slice(
     source.indexOf(
-      "{!isCancelled && detail.status !== 'DELIVERY_HELD' && !isClosedUndelivered && (",
+      "{!cancelling && !isCancelled && detail.status !== 'DELIVERY_HELD' && !isClosedUndelivered && (",
     ),
     source.indexOf('data-testid="order-support"'),
   );
@@ -1544,4 +1544,29 @@ test('결제 금액 아래 영수증 보기는 결제가 끝난 주문에만 있
   assert.match(source, /const receiptUrl = response\.ok \? readOrderReceiptUrl\(body\) : null;/);
   assert.match(source, /popup\.opener = null;/);
   assert.match(source, /data-testid="order-receipt"/);
+});
+
+test('취소가 진행 중이면 배송 현황·종결 경고·재배송 대기 안내를 숨기고 보류 사유는 남긴다(2026-12-24 사용자 결정)', () => {
+  assert.match(source, /const cancelling = displayStatus === 'CANCELLING';/);
+  // 배송 현황 단계와 1분마다 새로 확인한다는 줄은 같은 묶음 안에 있다. 다시 읽는 동작(useOrderStatus)은 그대로다.
+  const timelineAt = source.indexOf(
+    "{!cancelling && !isCancelled && detail.status !== 'DELIVERY_HELD' && !isClosedUndelivered && (",
+  );
+  assert.ok(timelineAt > 0);
+  assert.ok(source.indexOf('<DeliverySteps active') > timelineAt);
+  assert.ok(source.indexOf('data-testid="order-delivery-watch"') > timelineAt);
+  assert.match(source, /watchDelivery: true/);
+  // 종결 경고는 화면 상태를 받아 취소 중이면 null이다.
+  assert.match(source, /customerFaultClosureWarning\(\{[^}]*status: displayStatus,/);
+  // 재배송비 칸은 취소 중이면 고객센터 확인 안내만 남는다. 결제를 마친 주문의 "기다리고 있어요"는 이 칸 안에 있다.
+  assert.match(
+    source,
+    /const showRedeliveryFee =\s*detail\.redeliveryPayment\.required &&\s*\(!cancelling \|\| detail\.redeliveryPayment\.requiresRecovery\);/,
+  );
+  const feeAt = source.indexOf('{showRedeliveryFee && (');
+  assert.ok(feeAt > 0);
+  assert.ok(source.indexOf('재배송비 결제가 완료됐어요. 배송이 다시') > feeAt);
+  // 보류 사유와 담당자 메모는 취소 중에도 보인다.
+  const holdAt = source.indexOf('{detail.deliveryHold && isDeliveryHoldActive(detail) && (');
+  assert.ok(holdAt > 0 && source.indexOf('담당자 메모:') > holdAt && source.indexOf('담당자 메모:') < feeAt);
 });
