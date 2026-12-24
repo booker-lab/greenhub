@@ -14,6 +14,8 @@ export interface TodoCardItem {
   note?: string | null;
   /** 상품 사진. null이면 사진 없음 자리, 넘기지 않으면 사진 칸을 그리지 않는다. */
   imageUrl?: string | null;
+  /** 줄 아래에 두는 입력(산 꽃 적기). */
+  control?: ReactNode;
 }
 
 export function TodoCard({
@@ -66,35 +68,40 @@ export function TodoCard({
       {items.length > 0 && (
         <div className="mt-3">
           {items.map((item) => (
-            <div key={item.id} className="flex items-center gap-3 py-2">
-              {item.imageUrl !== undefined &&
-                (item.imageUrl ? (
-                  <Image
-                    width={48}
-                    height={48}
-                    src={item.imageUrl}
-                    alt=""
-                    className="size-12 shrink-0 rounded-[14px] object-cover"
-                  />
-                ) : (
-                  <span
-                    aria-hidden
-                    className="flex size-12 shrink-0 items-center justify-center rounded-[14px] bg-white/10 text-(--todo-sub)"
-                  >
-                    <ImageOff className="size-5" />
+            <div key={item.id} className="py-2">
+              <div className="flex items-center gap-3">
+                {item.imageUrl !== undefined &&
+                  (item.imageUrl ? (
+                    <Image
+                      width={48}
+                      height={48}
+                      src={item.imageUrl}
+                      alt=""
+                      className="size-12 shrink-0 rounded-[14px] object-cover"
+                    />
+                  ) : (
+                    <span
+                      aria-hidden
+                      className="flex size-12 shrink-0 items-center justify-center rounded-[14px] bg-white/10 text-(--todo-sub)"
+                    >
+                      <ImageOff className="size-5" />
+                    </span>
+                  ))}
+                <span className="min-w-0 flex-1">
+                  <span className="block font-bold break-keep [overflow-wrap:anywhere]">
+                    {item.name}
                   </span>
-                ))}
-              <span className="min-w-0 flex-1">
-                <span className="block font-bold break-keep [overflow-wrap:anywhere]">
-                  {item.name}
+                  {item.note && (
+                    <span className="block text-sm text-(--todo-sub) tabular-nums">
+                      {item.note}
+                    </span>
+                  )}
                 </span>
-                {item.note && (
-                  <span className="block text-sm text-(--todo-sub) tabular-nums">{item.note}</span>
-                )}
-              </span>
-              <span className="shrink-0 text-[21px] font-bold whitespace-nowrap tabular-nums">
-                {item.value}
-              </span>
+                <span className="shrink-0 text-[21px] font-bold whitespace-nowrap tabular-nums">
+                  {item.value}
+                </span>
+              </div>
+              {item.control && <div className="mt-2.5">{item.control}</div>}
             </div>
           ))}
         </div>

@@ -14,17 +14,14 @@ import {
 } from '@/components/RoundBulkPrepare';
 import { TodoButton, TodoButtonLink, TodoCard, type TodoCardItem } from '@/components/TodoCard';
 import { useRoundBulkPrepare } from '@/hooks/useRoundBulkPrepare';
+import { useRoundWork } from '@/hooks/useRoundWork';
 import type { SellerSaleRound } from '@/hooks/useSaleRounds';
+import { buildPurchaseProgress } from '@/lib/purchase-progress';
 import { deadlineTarget, formatCountdown } from '@/lib/round-deadline';
 import { countRoundOrders } from '@/lib/round-orders';
 import { buildRoundPurchaseList } from '@/lib/round-purchase-list';
-import {
-  formatDayTime,
-  formatWeekday,
-  resolveTodayStage,
-  TODAY_STAGE_STEP,
-  TODAY_STEPS,
-} from '@/lib/today-stage';
+import { formatDayTime, resolveTodayStage, TODAY_STAGE_STEP, TODAY_STEPS } from '@/lib/today-stage';
+import { PurchaseCard } from './PurchaseCard';
 
 const n = (value: number) => value.toLocaleString();
 
@@ -62,6 +59,8 @@ function useMinuteNow() {
 export function TodayRoundCard({
   round,
   detail,
+  detailFailed = false,
+  onRetryDetail = () => {},
   orders,
   storeId,
   accessToken,
@@ -73,6 +72,9 @@ export function TodayRoundCard({
   round: SaleRound;
   /** 상품별 수량. 아직 받지 못했으면 null이고 품목 줄만 비운다. */
   detail: SellerSaleRound | null;
+  /** 상품별 수량을 받지 못했다. */
+  detailFailed?: boolean;
+  onRetryDetail?: () => void;
   /** 이 회차의 진행 중 주문. */
   orders: readonly Order[];
   storeId: string | null;
@@ -84,6 +86,7 @@ export function TodayRoundCard({
 }) {
   const now = useMinuteNow();
   const counts = useMemo(() => countRoundOrders(orders), [orders]);
+  const work = useRoundWork(round.id);
   const bulk = useRoundBulkPrepare({
     storeId,
     accessToken,
@@ -122,7 +125,36 @@ export function TodayRoundCard({
   const link = (href: string, label: string) => (
     <TodoButtonLink render={<Link href={href} />}>{label}</TodoButtonLink>
   );
-  const prepareHint = '꽃을 사서 포장까지 마친 뒤 눌러 주세요. 눌러야 기사 화면에 나와요.';
+
+  // 마감 뒤 준비 시작 전에는 꽃을 사고 포장한다. 이미 준비 시작했어도 적어 둔 꽃이 모자라면 배송 전까지 이어 적는다.
+  const progress = purchase && buildPurchaseProgress(purchase.lines, work.bought);
+  if (
+    stage === 'AUCTION' ||
+    stage === 'PREPARE' ||
+    (stage === 'READY' && progress?.recorded && !progress.done)
+  ) {
+    return (
+      <>
+        <PurchaseCard
+          auctionAt={round.schedule.auctionAt}
+          deliveryStartAt={round.schedule.deliveryStartAt}
+          beforeAuction={stage === 'AUCTION'}
+          progress={progress}
+          images={Object.fromEntries(
+            (detail?.items ?? []).map((item) => [item.productId, item.productImageUrlSnapshot]),
+          )}
+          unsaved={work.unsaved}
+          failed={detailFailed}
+          onRetry={onRetryDetail}
+          onBought={work.setBought}
+          packAction={prepareButton}
+          otherAction={prepareButton}
+        />
+        <BulkPrepareResult bulk={bulk} />
+        <BulkPrepareConfirm bulk={bulk} />
+      </>
+    );
+  }
 
   const describe = (): {
     title: string;
@@ -155,21 +187,6 @@ export function TodayRoundCard({
           ),
           items,
           action: link(buildOrdersHref({ tab: 'ACTION_REQUIRED', roundId: round.id }), '주문 보기'),
-        };
-      case 'AUCTION':
-        return {
-          title: `${formatWeekday(round.schedule.auctionAt)} 경매에서 살 꽃 ${flowers}개`,
-          items,
-          action: prepareButton,
-          hint: prepareHint,
-        };
-      case 'PREPARE':
-        return {
-          title: `포장할 꽃 ${flowers}개`,
-          body: `${formatDayTime(round.schedule.deliveryStartAt)}부터 배송해요`,
-          items,
-          action: prepareButton,
-          hint: prepareHint,
         };
       case 'READY':
         return {
@@ -238,7 +255,6 @@ export function TodayRoundCard({
         {view.body}
       </TodoCard>
       <BulkPrepareResult bulk={bulk} />
-      <BulkPrepareConfirm bulk={bulk} />
       {completeError && (
         <Alert variant="destructive" role="alert">
           <AlertTitle>회차를 완료하지 못했어요</AlertTitle>

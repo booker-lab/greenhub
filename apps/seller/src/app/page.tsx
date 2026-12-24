@@ -43,6 +43,7 @@ import { areStoreProductCountsTrustworthy } from '@/hooks/useStoreProducts.recov
 import { useStoreSalesMode } from '@/hooks/useStoreSalesMode';
 import { aggregatePrep } from '@/lib/prep';
 import { filterRoundOrders } from '@/lib/round-orders';
+import { pruneRoundWork } from '@/lib/round-work';
 import { formatDayTime, isRoundCancelling, orderTodayRounds } from '@/lib/today-stage';
 
 const ROUND_NOTE: Record<string, string> = {
@@ -119,13 +120,20 @@ export default function TodayPage() {
     [orders, round],
   );
   // 주문이 바뀌면 상품별 수량도 바뀌므로 회차 집계 값이 달라질 때 다시 읽는다.
-  const { details } = useRoundDetails(
+  const roundDetails = useRoundDetails(
     storeId,
     accessToken,
     round ? [round.id] : [],
     round?.updatedAt,
   );
   const prep = useMemo(() => aggregatePrep(orders, products), [orders, products]);
+
+  // 끝난 회차의 산 개수·포장 체크는 이 기기에서 지운다.
+  const userId = session?.user.id;
+  useEffect(() => {
+    if (userId && !saleRounds.loading && !saleRounds.error)
+      pruneRoundWork(userId, saleRounds.rounds);
+  }, [userId, saleRounds.loading, saleRounds.error, saleRounds.rounds]);
 
   useEffect(() => {
     if (status === 'unauthenticated') router.replace('/login');
@@ -177,7 +185,9 @@ export default function TodayPage() {
         <TodayRoundCard
           key={round.id}
           round={round}
-          detail={details.find((item) => item.id === round.id) ?? null}
+          detail={roundDetails.details.find((item) => item.id === round.id) ?? null}
+          detailFailed={roundDetails.failed}
+          onRetryDetail={roundDetails.retry}
           orders={roundOrders}
           storeId={storeId}
           accessToken={accessToken}

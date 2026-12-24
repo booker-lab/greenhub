@@ -301,7 +301,8 @@ function RoundProgress({
       {stage && (
         <TodayRoundCard
           round={round}
-          detail={null}
+          // 주문받는 동안의 품목은 아래 구매 목록에 있다. 마감하면 카드에서 산 꽃을 적는다.
+          detail={round.status === 'CLOSED' ? round : null}
           orders={roundOrders}
           storeId={storeId}
           accessToken={accessToken}

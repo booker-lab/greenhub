@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { apiJson } from '@/lib/api';
 import { readRoundDetail, type SellerSaleRound } from './useSaleRounds';
 
@@ -22,6 +22,7 @@ export function useRoundDetails(
   version = '',
 ) {
   const idsKey = roundIds.join(',');
+  const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<RoundDetailsResult>({
     key: '',
     details: [],
@@ -30,6 +31,7 @@ export function useRoundDetails(
 
   useEffect(() => {
     void version;
+    void attempt;
     if (!storeId || !token) return;
     let cancelled = false;
     const ids = idsKey ? idsKey.split(',') : [];
@@ -56,7 +58,12 @@ export function useRoundDetails(
     return () => {
       cancelled = true;
     };
-  }, [idsKey, storeId, token, version]);
+  }, [idsKey, storeId, token, version, attempt]);
 
-  return { details: result.details, failed: result.failed, loaded: result.key === idsKey };
+  return {
+    details: result.details,
+    failed: result.failed,
+    loaded: result.key === idsKey,
+    retry: useCallback(() => setAttempt((current) => current + 1), []),
+  };
 }
