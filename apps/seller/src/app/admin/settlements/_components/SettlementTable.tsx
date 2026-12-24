@@ -16,12 +16,13 @@ import {
   ADMIN_SETTLEMENT_STATUS_LABEL,
   canPay,
   groupSettlementsByStore,
-  HOLD_REASON_LABEL,
+  holdReasonText,
   isTransferable,
   maskAccountNumber,
   orderLabel,
   SETTLEMENT_CHIP_TONE,
   type SettlementStoreGroup,
+  settlementStoreAnchor,
   toDateOnly,
   toWon,
 } from '../_lib';
@@ -85,6 +86,7 @@ function PayoutAccount({ account }: { account: AdminPayoutAccount | null }) {
 }
 
 function RowStatus({ s }: { s: AdminSettlement }) {
+  const hold = holdReasonText(s);
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
       <StatusChip tone={SETTLEMENT_CHIP_TONE[s.status] ?? 'done'}>
@@ -93,12 +95,10 @@ function RowStatus({ s }: { s: AdminSettlement }) {
       {s.recoveryRequired && (
         <StatusChip tone="problem">회수 필요 {toWon(s.recoveryAmount ?? s.netAmount)}</StatusChip>
       )}
-      {s.holdReason && (
+      {hold && (
         <>
           <StatusChip tone="prep">지급 보류</StatusChip>
-          <span className="text-xs break-keep text-muted-foreground">
-            {HOLD_REASON_LABEL[s.holdReason] ?? s.holdReason}
-          </span>
+          <span className="text-xs break-keep text-muted-foreground">{hold}</span>
         </>
       )}
     </span>
@@ -255,8 +255,10 @@ export function SettlementTable({
       {groupSettlementsByStore(settlements).map((group) => (
         <section
           key={group.storeId}
+          id={settlementStoreAnchor(group.storeId)}
+          tabIndex={-1}
           aria-label={group.storeName}
-          className="rounded-card bg-card p-[18px]"
+          className="scroll-mt-20 rounded-card bg-card p-[18px] outline-none focus-visible:outline-2 focus-visible:outline-primary"
         >
           <GroupHeader group={group} />
           <AdminTable

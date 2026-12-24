@@ -22,7 +22,9 @@ const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(va
 /** 페이지 응답. hasMore·nextCursor가 없는 옛 응답은 이번 응답이 전부인 것으로 본다. */
 export function readAdminSettlementPage(body: unknown): AdminSettlementPage {
   const data = record(body);
-  const settlements = Array.isArray(data.settlements) ? (data.settlements as AdminSettlement[]) : [];
+  const settlements = Array.isArray(data.settlements)
+    ? (data.settlements as AdminSettlement[])
+    : [];
   const nextCursor = typeof data.nextCursor === 'string' ? data.nextCursor : null;
   return { settlements, hasMore: data.hasMore === true && nextCursor !== null, nextCursor };
 }
@@ -30,11 +32,16 @@ export function readAdminSettlementPage(body: unknown): AdminSettlementPage {
 export function readAdminSettlementsSummary(body: unknown): AdminSettlementsSummary {
   const data = record(body);
   const payable = record(data.payable);
+  const held = record(data.held);
   const paid = record(data.paid);
   const recovery = record(data.recovery);
   return {
     count: num(data.count),
     payable: { count: num(payable.count), netAmount: num(payable.netAmount) },
+    held:
+      typeof held.count === 'number' && typeof held.netAmount === 'number'
+        ? { count: held.count, netAmount: held.netAmount }
+        : null,
     paid: { count: num(paid.count), netAmount: num(paid.netAmount) },
     platformFee: num(data.platformFee),
     recovery: { count: num(recovery.count), amount: num(recovery.amount) },

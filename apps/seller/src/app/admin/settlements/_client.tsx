@@ -100,6 +100,8 @@ export default function AdminSettlementsClient() {
           loading={summaryLoading}
           error={summaryError}
           loadedRows={settlements}
+          rowsLoading={loading}
+          hasMore={hasMore}
         />
       )}
 

@@ -93,7 +93,7 @@ describe('묶음 순서와 건수', () => {
     const payouts = section(morning(), 'payouts');
     expect(payouts).toMatchObject({ count: 3, countLabel: '3건', value: '150,000원' });
     expect(payouts.notes).toEqual([
-      '지급 보류 1건 50,000원은 뺐습니다. 결제사 취소·분쟁을 확인할 때까지 이체하지 않습니다.',
+      '지급 보류 1건 50,000원은 뺐습니다. 결제사 취소·분쟁 확인이나 취소·환불이 끝날 때까지 이체하지 않습니다.',
     ]);
     expect(payouts.action).toMatchObject({ href: '/admin/settlements?status=confirmed' });
     expect(payouts.guide).toContain('기록은 돈을 보내지 않습니다');

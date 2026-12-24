@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { AdminSettlement, AdminSettlementsSummary } from '@/hooks/useAdmin';
+import { readAdminSettlementsSummary } from '../../../../hooks/useAdmin.settlements.read';
+import { transferablePayout } from '../_lib';
 import { SettlementTable } from './SettlementTable';
 import { SummaryCards } from './SummaryCards';
 
@@ -32,6 +34,7 @@ function settlement(id: string, overrides: Partial<AdminSettlement> = {}): Admin
 const rows = [
   settlement('PAY'),
   settlement('HOLD', { holdReason: 'PROVIDER_REVERSAL' }),
+  settlement('CANCELLING', { payoutState: 'held' }),
   settlement('NOACC', { storeId: 'store-2', storeName: '계좌 없는 가게', payoutAccount: null }),
   settlement('BACK', {
     status: 'paid',
@@ -62,28 +65,67 @@ describe.each([
     expect(out).toContain('***-***-7654');
     expect(out).not.toContain('123-456-7654');
     expect(out).toContain('결제사 취소·분쟁 확인 중');
+    // holdReason이 없는 보류는 취소·환불이 진행 중인 주문이다.
+    expect(out).toContain('취소·환불 진행 중');
     expect(out).toContain('회수 필요 25,200원');
     expect(out).toContain('계좌 미등록 · 지급 불가');
   });
 });
 
 describe('정산 합계', () => {
-  it('지급할 금액만 초록 카드이고, 보류·계좌 없음은 불러온 행 기준이라고 밝힌다', () => {
-    const summary = {
-      count: 4,
-      payable: { count: 3, netAmount: 89100 },
-      paid: { count: 1, netAmount: 29700 },
-      platformFee: 13200,
-      recovery: { count: 1, amount: 25200 },
-      truncated: false,
-    } as AdminSettlementsSummary;
-    const out = renderToStaticMarkup(
-      <SummaryCards summary={summary} loading={false} error={null} loadedRows={rows} />,
+  const base = {
+    count: 4,
+    payable: { count: 3, netAmount: 89100 },
+    held: { count: 1, netAmount: 29700 },
+    paid: { count: 1, netAmount: 29700 },
+    platformFee: 13200,
+    recovery: { count: 1, amount: 25200 },
+    truncated: false,
+  } satisfies AdminSettlementsSummary;
+  const render = (summary: Partial<AdminSettlementsSummary> = {}, hasMore = false) =>
+    renderToStaticMarkup(
+      <SummaryCards
+        summary={{ ...base, ...summary }}
+        loading={false}
+        error={null}
+        loadedRows={rows}
+        rowsLoading={false}
+        hasMore={hasMore}
+      />,
     );
+
+  it('초록 카드는 지급 보류를 뺀 "이체할 돈"이고, 보류는 서버 합계다', () => {
+    const out = render();
     expect(out.match(/bg-\(--todo\)/g)).toHaveLength(1);
-    expect(out).toMatch(/aria-label="지급할 금액"[\s\S]*?89,100원[\s\S]*?계좌 없음·지급 보류 포함/);
-    expect(out.match(/1건 · 불러온 4건 기준/g)).toHaveLength(2);
+    expect(out).toMatch(/aria-label="이체할 돈"[\s\S]*?59,400원[\s\S]*?2건/);
+    expect(out).toMatch(/aria-label="지급 보류"[\s\S]*?29,700원[\s\S]*?1건/);
+    expect(out).not.toContain('지급할 금액');
     expect(out).toMatch(/aria-label="회수할 금액"[\s\S]*?25,200원/);
+  });
+
+  it('"처리할 일"의 이체할 돈과 같은 계산이다', () => {
+    expect(render()).toContain(`${transferablePayout(base).netAmount.toLocaleString()}원`);
+  });
+
+  it('이체할 돈에 든 계좌 없는 가게의 금액을 알리고 그 가게로 가는 버튼을 둔다', () => {
+    const all = render();
+    expect(all).toMatch(/계좌가 없어[\s\S]*?29,700원/);
+    expect(all).toMatch(/<button[^>]*>계좌 없는 가게 29,700원/);
+    expect(all).not.toContain('불러온 5건 기준');
+    // 목록이 더 남아 있으면 전체를 모르므로 기준을 밝힌다.
+    expect(render({}, true)).toContain('불러온 5건 기준');
+  });
+
+  it('보류 합계를 주지 않는 이전 서버면 뺀 금액인 척하지 않고 이전 이름으로 보인다', () => {
+    const out = render({ held: null });
+    expect(out).toMatch(/aria-label="지급할 금액"[\s\S]*?89,100원[\s\S]*?지급 보류 포함/);
+    expect(out).toMatch(/aria-label="지급 보류"[\s\S]*?불러온 5건 기준/);
+    expect(out).not.toContain('이체할 돈');
+  });
+
+  it('서버 합계를 읽을 때 보류가 없으면 0원으로 채우지 않는다', () => {
+    expect(readAdminSettlementsSummary({ ...base, held: undefined }).held).toBeNull();
+    expect(readAdminSettlementsSummary(base).held).toEqual(base.held);
   });
 });
 

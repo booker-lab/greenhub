@@ -18,6 +18,7 @@ import type { ChipTone } from '../../../components/StatusChip';
 import { HOLD_REASON_LABEL } from '../../orders/[id]/delivery-hold-form';
 import { describeIssue, ISSUE_LABELS } from '../../orders/[id]/operation-issues';
 import { isRefundable, ORDER_STATUS_TABS } from '../orders/_lib';
+import { transferablePayout } from '../settlements/_lib';
 import { formatAdminDate, formatAdminDateTime } from './adminFormat';
 import { type IssueResolveTarget, readIssueResolveTarget } from './issueResolve';
 import type { AdminTodoCount, AdminTodoKey } from './navItems';
@@ -101,17 +102,6 @@ export function describeReadAt(generatedAt: string, now: Date = new Date()): str
 }
 
 // ── 건수 ──────────────────────────────────────────────────────────
-
-/** 지금 이체할 돈 = 지급 대기 - 지급 보류. */
-export function transferablePayout(payouts: {
-  payable: { count: number; netAmount: number };
-  held: { count: number; netAmount: number };
-}): { count: number; netAmount: number } {
-  return {
-    count: Math.max(0, payouts.payable.count - payouts.held.count),
-    netAmount: Math.max(0, payouts.payable.netAmount - payouts.held.netAmount),
-  };
-}
 
 /** 여러 묶음의 합. 하나라도 읽지 못했거나 상한에 닿았으면 "더 있음"이고, 하나도 읽지 못했으면 null(모름)이다. */
 function sumCounts(parts: ReadonlyArray<AdminTodoCount | null>): AdminTodoCount | null {
@@ -574,7 +564,7 @@ export function buildWorkQueueSections(
       notes: [
         ...(payouts.held.count > 0
           ? [
-              `지급 보류 ${payouts.held.count}건 ${won(payouts.held.netAmount)}은 뺐습니다. 결제사 취소·분쟁을 확인할 때까지 이체하지 않습니다.`,
+              `지급 보류 ${payouts.held.count}건 ${won(payouts.held.netAmount)}은 뺐습니다. 결제사 취소·분쟁 확인이나 취소·환불이 끝날 때까지 이체하지 않습니다.`,
             ]
           : []),
         ...(payouts.capped ? ['정산이 많아 일부만 더한 값입니다.'] : []),

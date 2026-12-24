@@ -111,7 +111,7 @@ export function maskAccountNumber(accountNumber: string): string {
 
 /**
  * 가게별 묶음 — 불러온 정산 행을 가게 단위로 모은다(첫 등장 순서 유지).
- * 묶음 합계는 이체할 돈만 센다: 그 가게의 불러온 지급 대기(confirmed) 행 중 지급 보류(holdReason)가 아닌 행의 합이다.
+ * 묶음 합계는 이체할 돈만 센다: 그 가게의 불러온 지급 대기(confirmed) 행 중 지급 보류가 아닌 행의 합이다.
  * 지급 완료·취소·회차 마감 전 행은 섞지 않고, 뺀 지급 보류는 held에 따로 센다(지급 완료로 기록할 수도 없는 행이다).
  */
 export interface SettlementStoreGroup {
@@ -124,13 +124,34 @@ export interface SettlementStoreGroup {
   totalAmount: number;
   platformFee: number;
   netAmount: number;
-  /** 합계에서 뺀 지급 보류(confirmed + holdReason) 행. */
+  /** 합계에서 뺀 지급 보류(confirmed) 행. */
   held: { count: number; netAmount: number };
 }
 
+type HoldFields = Pick<AdminSettlement, 'holdReason' | 'payoutState'>;
+
+/** 확정·지급이 막힌 정산. 서버의 보류 판정(payoutState)을 그대로 쓰고, 이전 API면 holdReason만 본다. */
+export function isPayoutHeld(s: HoldFields): boolean {
+  return s.payoutState === 'held' || Boolean(s.holdReason);
+}
+
 /** 가게 합계에 넣는 행 — 지급 대기(confirmed)이고 지급 보류가 아닌 행. */
-export function isTransferable(s: Pick<AdminSettlement, 'status' | 'holdReason'>): boolean {
-  return s.status === 'confirmed' && !s.holdReason;
+export function isTransferable(s: Pick<AdminSettlement, 'status'> & HoldFields): boolean {
+  return s.status === 'confirmed' && !isPayoutHeld(s);
+}
+
+/** 지금 이체할 돈 = 지급 대기 - 지급 보류. 정산 화면과 "처리할 일"이 함께 쓴다. */
+export function transferablePayout({
+  payable,
+  held,
+}: {
+  payable: { count: number; netAmount: number };
+  held: { count: number; netAmount: number };
+}): { count: number; netAmount: number } {
+  return {
+    count: Math.max(0, payable.count - held.count),
+    netAmount: Math.max(0, payable.netAmount - held.netAmount),
+  };
 }
 
 export function groupSettlementsByStore(rows: readonly AdminSettlement[]): SettlementStoreGroup[] {
@@ -173,7 +194,10 @@ export function groupSettlementsByStore(rows: readonly AdminSettlement[]): Settl
   return [...groups.values()];
 }
 
-/** 합계 카드의 불러온 행 기준 칸 — 계좌가 없어 못 보내는 지급 대기, 결제사 취소 확인 중인 지급 보류. */
+/** 가게 묶음의 자리 이름. 합계 아래 "계좌 없는 가게" 버튼이 이 자리로 옮겨 간다. */
+export const settlementStoreAnchor = (storeId: string) => `settlement-store-${storeId}`;
+
+/** 합계 카드의 불러온 행 기준 칸 — 계좌가 없어 못 보내는 지급 대기, 지급 보류(이전 API일 때만 쓴다). */
 export function summarizeLoadedBlocks(rows: readonly AdminSettlement[]): {
   noAccount: { count: number; netAmount: number };
   held: { count: number; netAmount: number };
@@ -182,7 +206,7 @@ export function summarizeLoadedBlocks(rows: readonly AdminSettlement[]): {
   const held = { count: 0, netAmount: 0 };
   for (const row of rows) {
     if (row.status !== 'confirmed') continue;
-    if (row.holdReason) {
+    if (isPayoutHeld(row)) {
       held.count += 1;
       held.netAmount += row.netAmount;
     } else if (!row.payoutAccount) {
@@ -198,6 +222,12 @@ export const HOLD_REASON_LABEL: Record<AdminSettlementHoldReason, string> = {
   PROVIDER_REVERSAL: '결제사 취소·분쟁 확인 중',
 };
 
+/** 지급 보류 사유 글자. 서버가 사유를 주지 않은 보류는 취소·환불이 끝나지 않은 주문이다. 보류가 아니면 null. */
+export function holdReasonText(s: HoldFields): string | null {
+  if (s.holdReason) return HOLD_REASON_LABEL[s.holdReason] ?? s.holdReason;
+  return isPayoutHeld(s) ? '취소·환불 진행 중' : null;
+}
+
 /** 가게 표시 — 잘린 시스템 id를 보여 주지 않는다(D7 "식별"). 이름이 없으면 "이름 없는 가게". */
 export function storeLabel(s: Pick<AdminSettlement, 'storeId' | 'storeName'>): string {
   return s.storeName || '이름 없는 가게';
@@ -212,10 +242,8 @@ export function orderLabel(s: Pick<AdminSettlement, 'orderId' | 'orderNumber'>):
  * 지급 완료로 기록할 수 있는지. 확정(confirmed)이고 보류 사유가 없으며 정산 계좌가 있어야 한다.
  * 계좌 없이 다른 수단으로 지급하는 것은 허용하지 않는다(2026-10-30 사용자 결정). 서버 markAsPaid도 같은 조건으로 거절한다.
  */
-export function canPay(
-  s: Pick<AdminSettlement, 'status' | 'holdReason' | 'payoutAccount'>,
-): boolean {
-  return s.status === 'confirmed' && !s.holdReason && Boolean(s.payoutAccount);
+export function canPay(s: Pick<AdminSettlement, 'status' | 'payoutAccount'> & HoldFields): boolean {
+  return isTransferable(s) && Boolean(s.payoutAccount);
 }
 
 /** 가게 선택 목록 — 이름순, 이름이 없으면 ID. */
@@ -259,6 +287,7 @@ export function describePayConfirm(
     | 'payoutAccount'
     | 'status'
     | 'holdReason'
+    | 'payoutState'
   >,
 ): PayConfirmView {
   const store = s.storeName?.trim();
@@ -278,6 +307,7 @@ export function describePayConfirm(
   let blocked: string | null = null;
   if (s.status !== 'confirmed') blocked = '지급 대기 정산만 지급 완료로 기록할 수 있습니다.';
   else if (s.holdReason) blocked = '결제사 취소·분쟁을 확인하는 중이라 기록할 수 없습니다.';
+  else if (isPayoutHeld(s)) blocked = '주문의 취소·환불이 끝나지 않아 기록할 수 없습니다.';
   else if (!account) {
     blocked =
       '입금할 계좌가 없어 지급 완료로 기록할 수 없습니다. 판매자에게 앱 설정 > 정산 계좌 등록을 요청하세요.';
