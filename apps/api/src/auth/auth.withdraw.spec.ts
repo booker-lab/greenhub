@@ -219,6 +219,9 @@ describe('AuthService.withdraw', () => {
 
     expect(occ.getData(`users/${UID}`)).toHaveProperty('withdrawnAt');
     expect(opsAlert.send).toHaveBeenCalledTimes(1);
+    expect(opsAlert.send.mock.calls[0][0].links).toEqual([
+      { label: '고객 목록', path: '/admin/users' },
+    ]);
     const alertText = JSON.stringify(opsAlert.send.mock.calls[0][0]);
     expect(alertText).not.toContain(UID);
     expect(alertText).not.toContain(KAKAO_ID);

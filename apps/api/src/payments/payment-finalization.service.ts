@@ -9,6 +9,8 @@ import {
 } from '../notifications/refund-notice-reasons';
 import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
 import { OpsAlertService } from '../ops-alerts/ops-alert.service';
+import { orderAlertLink } from '../ops-alerts/ops-alert-links';
+import { orderAlertItemLines } from '../ops-alerts/order-alert-items';
 import {
   LatePaymentCapacityError,
   OrderCapacityService,
@@ -315,7 +317,7 @@ export class PaymentFinalizationService {
     if (decision.kind !== 'applied') return { ok: true, reason: 'already_processed' };
 
     // 결제가 확정된 주문 한 건에 한 번만 오는 자리. 손님 알림을 늦추지 않게 기다리지 않는다.
-    void this.sendNewOrderAlert(order, paymentData, newStatus);
+    void this.sendNewOrderAlert(orderId, order, paymentData, newStatus);
     await this.notifications.sendToUser(
       order['userId'],
       newStatus === 'ACCEPTED' ? 'ORDER_ACCEPTED' : 'GROUP_JOINED',
@@ -430,10 +432,11 @@ export class PaymentFinalizationService {
 
   /**
    * 운영자 텔레그램에 새 주문을 알린다. 회차 이름·상품명과 수량·결제 금액만 싣는다.
-   * 주문·결제 ID, storeId, 주문번호, 손님 이름·전화·주소, 요청사항, 옵션은 싣지 않는다.
+   * 결제 ID, storeId, 주문번호, 손님 이름·전화·주소, 요청사항, 옵션은 싣지 않는다(주문 ID는 링크 주소에만 있다).
    * 알림 실패는 결제 확정 결과를 바꾸지 않는다(절대 throw하지 않음).
    */
   private async sendNewOrderAlert(
+    orderId: string,
     order: Record<string, any>,
     paymentData: PaymentData,
     status: 'ACCEPTED' | 'RECRUITING',
@@ -443,19 +446,14 @@ export class PaymentFinalizationService {
       const lines: string[] = [];
       const roundName = await this.readRoundName(order['roundId']);
       if (roundName) lines.push(`회차: ${roundName}`);
-      const items = this.newOrderAlertItems(order);
-      for (const item of items.slice(0, NEW_ORDER_ALERT_MAX_ITEMS)) {
-        lines.push(`· ${item.name} × ${item.quantity}`);
-      }
-      if (items.length > NEW_ORDER_ALERT_MAX_ITEMS) {
-        lines.push(`· 외 ${items.length - NEW_ORDER_ALERT_MAX_ITEMS}개`);
-      }
+      lines.push(...orderAlertItemLines(order, NEW_ORDER_ALERT_MAX_ITEMS));
       const amount = paymentData.amount.total;
       if (typeof amount === 'number') lines.push(`결제 금액: ${amount.toLocaleString('ko-KR')}원`);
       await this.opsAlert.send({
         level: 'info',
         title: status === 'RECRUITING' ? '공동구매 참여' : '새 주문',
         lines,
+        links: [orderAlertLink(orderId)],
       });
     } catch (error) {
       this.logger.warn(
@@ -474,24 +472,6 @@ export class PaymentFinalizationService {
     } catch {
       return null;
     }
-  }
-
-  // 회차 주문은 orderItems, 옛 단일 상품 주문(공동구매 포함)은 productName·quantity를 쓴다.
-  // 옵션(selectedOptions)은 손님이 고른 값이 섞일 수 있어 싣지 않는다.
-  private newOrderAlertItems(
-    order: Record<string, any>,
-  ): Array<{ name: string; quantity: number }> {
-    const source: Array<Record<string, any>> =
-      Array.isArray(order['orderItems']) && order['orderItems'].length > 0
-        ? order['orderItems']
-        : [{ productName: order['productName'], quantity: order['quantity'] }];
-    return source.map((item) => ({
-      name:
-        typeof item['productName'] === 'string' && item['productName'].trim()
-          ? item['productName'].trim()
-          : '상품',
-      quantity: typeof item['quantity'] === 'number' ? item['quantity'] : 1,
-    }));
   }
 
   // 결제는 됐지만 회차 한도가 없어 자동 환불한 주문. 고객은 접수 알림을 받지 못했으므로

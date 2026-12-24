@@ -21,10 +21,11 @@ import { OrdersController } from './orders.controller';
 import { OrdersService } from './orders.service';
 
 describe('판매자 매장 주문 조회 권한', () => {
-  it('목록·상세·전화 검색은 인증 후 판매자 또는 관리자 역할만 통과한다', () => {
+  it('목록·상세·포장 목록·전화 검색은 인증 후 판매자 또는 관리자 역할만 통과한다', () => {
     for (const handler of [
       OrdersController.prototype.getOrders,
       OrdersController.prototype.getOrderSummary,
+      OrdersController.prototype.getRoundPackingList,
       OrdersController.prototype.getOrder,
       OrdersController.prototype.searchOrdersByPhone,
     ]) {
@@ -60,6 +61,7 @@ describe('매장 주문 HTTP 입력 검증', () => {
     getOrder: jest.fn(),
     getArchivedOrders: jest.fn(),
     getArchivedOrderCounts: jest.fn(),
+    getRoundPackingList: jest.fn(),
     createOrder: jest.fn(),
     cancelOrder: jest.fn(),
     confirmPickup: jest.fn(),
@@ -236,6 +238,18 @@ describe('매장 주문 HTTP 입력 검증', () => {
         archivedStatusCounts: { DELIVERED: 1, PICKED_UP: 0, REVIEWED: 2, CANCELLED: 3 },
       });
       expect(ordersService.getArchivedOrderCounts).toHaveBeenCalledWith('store-1', user);
+      expect(ordersService.getOrder).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('GET packing-list', () => {
+    it('회차 id를 넘기고, 주문 상세(:orderId)로 잡히지 않는다', async () => {
+      ordersService.getRoundPackingList.mockResolvedValue([{ orderId: 'order-1' }]);
+      const response = await http()
+        .get('/stores/store-1/orders/packing-list?roundId=round-1')
+        .expect(200);
+      expect(response.body).toEqual([{ orderId: 'order-1' }]);
+      expect(ordersService.getRoundPackingList).toHaveBeenCalledWith('store-1', 'round-1', user);
       expect(ordersService.getOrder).not.toHaveBeenCalled();
     });
   });
