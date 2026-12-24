@@ -115,6 +115,21 @@ export class OrdersController {
     return this.ordersService.getRoundPackageLabels(storeId, roundId, user);
   }
 
+  /**
+   * 회차 포장 목록. 주문별 상품·옵션·라벨 문구·요청사항·동·호수를 한 번에 준다(전화번호 없음).
+   * `:orderId`보다 먼저 선언해야 'packing-list'가 주문 id로 잡히지 않는다.
+   */
+  @Get('packing-list')
+  @UseGuards(RolesGuard)
+  @Roles('seller', 'admin')
+  getRoundPackingList(
+    @Param('storeId') storeId: string,
+    @Query('roundId') roundId: unknown,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.ordersService.getRoundPackingList(storeId, roundId, user);
+  }
+
   /** 끝난 주문(완료·취소) 상태별 건수. `:orderId`보다 먼저 선언해야 'summary'가 주문 id로 잡히지 않는다. */
   @Get('summary')
   @UseGuards(RolesGuard)
