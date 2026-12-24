@@ -151,12 +151,20 @@ FSM 표만 근거로 Firestore 주문 상태를 직접 수정하지 않는다.
 
 - 주문 문서 ID는 가게·고객·결제 시도 ID로 정해진다. 같은 ID 재요청은 주문 내용 해시가 다르면 409로 거절한다(기존 계약).
 - 내용이 같아도 기존 주문을 돌려주는 것은 주문이 `PENDING`이고 그 예약(`checkoutReservations/{reservationId}`)이 `HELD`·만료 전일 때뿐이다. 이미 결제한 주문은 아래 `CHECKOUT_ATTEMPT_PAID`, 그 밖(결제 실패·시간 초과로 취소, 예약 반환·만료, 미배송 종결)은 409와 `code: CHECKOUT_ATTEMPT_ENDED`로 거절하고 아무것도 쓰지 않는다(`round-order-create.service.ts` `assertCheckoutAttemptReusable`). 끝난 주문을 돌려줘 그 주문에 결제가 승인되고 자동 환불되는 일을 막는다.
-- 이미 결제한 주문은 409 `code: CHECKOUT_ATTEMPT_PAID`(문구 "이미 결제를 마친 주문이에요. 주문 내역에서 확인해 주세요.", 그 주문의 `orderId`)로 거절하고 아무것도 쓰지 않는다(2026-12-24). `CHECKOUT_ATTEMPT_ENDED`를 받은 앱은 자동으로 새 주문을 만들므로, 결제한 줄 모르고 다시 누른 손님이 두 번 결제하지 않게 구분한다. 손님이 스스로 하나 더 사는 것(새 시도 ID)은 막지 않는다.
+- 이미 결제한 주문은 409 `code: CHECKOUT_ATTEMPT_PAID`(문구 "이미 결제를 마친 주문이에요. 주문 내역에서 확인해 주세요.", 그 주문의 `orderId`)로 거절하고 아무것도 쓰지 않는다(2026-12-24). `CHECKOUT_ATTEMPT_ENDED`를 받은 앱은 자동으로 새 주문을 만들므로, 결제한 줄 모르고 다시 누른 손님이 두 번 결제하지 않게 구분한다. 새 시도 ID로 같은 상품을 다시 주문하는 경우는 아래 `SAME_ITEM_ORDER_EXISTS`가 확인받는다.
   - 대상: 주문 상태가 `PENDING`·`CANCELLED`·`CLOSED_UNDELIVERED`가 아닌 주문(취소 진행 중 포함), 그리고 상태가 `PENDING`·`CANCELLED`여도 환불이 끝나지 않은 주문(`cancellation.status`가 `REFUNDING`·`REFUND_FAILED`, 또는 끝나지 않은 `finalizationRefund`).
   - `orderId`는 요청한 고객의 주문일 때만 싣는다. 내용이 다른 재요청은 위의 기존 409, 다른 고객의 이어서 결제는 403이라 결제 여부도 알리지 않는다.
+- 같은 회차에 같은 상품의 다른 주문이 있는데 손님이 확인하지 않았으면 409 `code: SAME_ITEM_ORDER_EXISTS`(문구 "이미 결제한 상품이에요. 주문 내역에서 확인해 주세요.")로 거절하고 아무것도 쓰지 않는다(2026-12-24). 새로고침이나 다른 기기에서는 시도 ID가 바뀌고, 예전 탭은 그사이 다른 탭에서 결제한 것을 모르므로 위 두 코드로 막지 못한다. 손님이 확인하면 하나 더 살 수 있다.
+  - 요청의 선택 칸 `acknowledgedOrders: [{ orderId, paymentState: 'paid' | 'pending' }]`(최대 100)은 손님이 이미 알고 있거나 결제되지 않은 것을 확인한 주문과 확인한 때의 결제 상태다. 칸이 있으면(빈 배열 포함) 확인하고, 칸이 없는 요청(옛 앱)은 조회도 거절도 하지 않는다. `null`과 모르는 값은 400이다. 주문 내용 해시에 넣지 않고 주문에 저장하지 않는다.
+  - 같은 고객·가게·회차의 다른 주문에 같은 회차 상품·같은 옵션(순서 무관, 수량은 보지 않음)이 있고 손님이 확인하지 않았으면 거절한다. 겹친 주문을 모두 `orders: [{ orderId, paymentState, roundItemIds }]`로 주며 `roundItemIds`는 겹친 상품만이다.
+  - 확인은 확인한 상태에서만 유효하다. 지금 `pending`인 주문은 목록에 있으면 넘어가고, 지금 `paid`인 주문은 `paid`로 확인한 것만 넘어간다. `pending`으로 확인한 주문이 그 뒤 결제됐으면 다시 409로 알린다.
+  - `paymentState`는 결제됐고 살아 있는 주문이면 `paid`, 결제 대기면 예약이 만료됐어도 `pending`이다(늦게 결제가 확인될 수 있다). 취소됨·미배송 종결·취소나 환불이 시작된 주문은 뺀다.
+  - 같은 시도 ID의 기존 주문이 있으면 내용 불일치 409와 `CHECKOUT_ATTEMPT_PAID`·`CHECKOUT_ATTEMPT_ENDED`가 먼저다. 이어 쓸 수 있는 주문이면 결제 정보를 돌려주기 전에 자기 자신을 뺀 주문에 같은 규칙을 적용한다(기존 주문의 `orderItems`로 비교). 주문 상세 이어서 결제(`payment-resume`)에는 적용하지 않는다.
+  - 배포 순서: 요청 검증이 모르는 칸을 400으로 거절하므로 서버를 소비자 앱보다 먼저 배포한다. 서버를 이 칸이 없는 버전으로 되돌리려면 앱을 먼저 되돌린다.
+  - 남는 틈(막지 않음): 손님이 결제창 두 개를 동시에 열어 둘 다 결제하는 경우, 주문 상세에서 예전 결제 대기 주문을 이어서 결제하는 경우, `pending`으로 확인한 직후 결제사가 승인했는데 서버가 확정하기 전에 다시 보낸 요청이 도착하는 경우. 마지막은 서버가 결제사에 다시 물어도 묻는 직후의 승인을 막지 못해 그대로 둔다.
 - 소비자 앱은 결제창을 닫거나 취소해도 주문 내용이 같으면 같은 ID를 다시 보낸다(모바일 복귀를 위해 탭 `sessionStorage`에 둔다, `apps/consumer/src/lib/checkout-attempt.ts`). 그래서 시도마다 예약이 쌓여 같은 회차 활성 결제 예약 한도(3건)에 걸리지 않는다. `CHECKOUT_ATTEMPT_ENDED`를 받으면 새 ID로 한 번만 다시 주문한다. 2026-10-04 결정(재시도해도 이전 시도의 예약은 반환하지 않음)과 늦은 결제 재확보·자동 환불 흐름은 바꾸지 않는다.
 - 주문 상세 이어서 결제(2026-12-05, 빠진 기능 2순위): `POST /stores/:storeId/orders/:orderId/payment-resume`은 주문자만(아니면 403, 다른 가게·없는 주문·회차가 아닌 주문은 404) 위와 같은 조건(주문 `PENDING`·예약 `HELD`·만료 전)일 때 주문 생성과 같은 응답(`orderId`·`orderNumber`·`reservationId`·`portonePaymentParams`)을 돌려준다. 이미 결제한 주문은 위와 같은 409 `CHECKOUT_ATTEMPT_PAID`, 그 밖은 409 `CHECKOUT_ATTEMPT_ENDED`다. 읽기만 한다(`RoundOrderCreateService.resumePayment`). 소비자 주문 상세는 결제창을 열기 직전에 이 경로를 부르고, PortOne `paymentId`는 주문 ID다.
-- 직접 증거: `apps/api/src/orders/mvp-order-flow.spec.ts`(취소·예약 반환·만료 처리·만료 시각 경과 4경우 거절과 무변경, 살아 있는 예약은 기존 주문 반환, 이미 결제한 시도의 `CHECKOUT_ATTEMPT_PAID`와 끝난 시도 구분), `apps/consumer/src/hooks/usePayment.test.mjs`(결제창 취소 뒤 같은 ID, 내용 변경 시 새 ID, 거절 뒤 새 ID로 1회 재주문, `CHECKOUT_ATTEMPT_PAID`에는 재주문하지 않음, 모바일 복귀 뒤 같은 ID·완료 뒤 삭제).
+- 직접 증거: `apps/api/src/orders/mvp-order-flow.spec.ts`(취소·예약 반환·만료 처리·만료 시각 경과 4경우 거절과 무변경, 살아 있는 예약은 기존 주문 반환, 이미 결제한 시도의 `CHECKOUT_ATTEMPT_PAID`와 끝난 시도 구분), `apps/api/src/orders/same-item-order-guard.spec.ts`(`SAME_ITEM_ORDER_EXISTS` 상태별 판정·옵션 비교·확인한 주문 제외·확인 뒤 결제된 주문·같은 시도 이어 쓰기·옛 앱 미적용·쓰기 없음·동시 시도), `apps/consumer/src/hooks/usePayment.test.mjs`(결제창 취소 뒤 같은 ID, 내용 변경 시 새 ID, 거절 뒤 새 ID로 1회 재주문, `CHECKOUT_ATTEMPT_PAID`에는 재주문하지 않음, 모바일 복귀 뒤 같은 ID·완료 뒤 삭제).
 
 회차 주문 뒤 배송지·연락처 변경(2026-12-05, 소비자 감사 빠진 기능 6순위):
 
@@ -557,6 +565,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-24 | §5 회차 주문 생성에 선택 칸 `acknowledgedOrders`(주문 ID와 확인한 때의 결제 상태)와 409 `SAME_ITEM_ORDER_EXISTS` 추가 — 시도 ID가 바뀐 재주문, 확인한 뒤 결제된 주문, 예전 시도를 이어 쓰는 재요청에서 같은 상품을 두 번 결제하는 일을 막음(칸이 없는 옛 앱에는 미적용, 서버 먼저 배포) |
 | 2026-12-24 | 회차 주문 결제 시도 재요청과 이어서 결제에서 이미 결제한 주문을 409 `CHECKOUT_ATTEMPT_PAID`(`orderId` 포함)로 구분 — 앱이 자동으로 새 주문을 만들어 두 번 결제되는 일을 막음 |
 | 2026-12-24 | §5 배송 요청사항 90일 정리 추가(끝난 주문의 `requestNote`만, 취소·환불 진행 중과 분쟁·보존 보류 제외 — 사용자 결정 Q71) |
 | 2026-12-24 | §6 회차 포장 목록 `GET /stores/:storeId/orders/packing-list?roundId=` 추가(주문별 상품·옵션·라벨 문구·요청사항·동·호수, 취소 진행 중 표시, 전화번호 없음 — 사용자 결정 Q56) |
