@@ -5,6 +5,13 @@ import { FirestoreService } from '../firestore/firestore.service';
 import { StorageService } from '../firestore/storage.service';
 import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
 import { textField } from '../common/text-field';
+import { findUnrefundedPaymentInTransaction } from '../orders/_lib/unrefunded-payment';
+import {
+  decideRequestNoteRetention,
+  hasOpenRefundClaim,
+  REQUEST_NOTE_RETENTION_DAYS,
+  type RequestNoteDecision,
+} from './request-note-retention';
 
 type RetentionPurpose = 'DELIVERY_PHOTO' | 'MARKETING_CONSENT' | 'LEGAL_ORDER' | 'LEGAL_DISPUTE';
 
@@ -46,6 +53,35 @@ interface RetentionTransaction {
 interface LegalHoldTransaction {
   get(refOrQuery: unknown): Promise<unknown>;
   update(ref: unknown, data: RetentionMetadata): unknown;
+}
+
+interface RequestNoteDocument {
+  id: string;
+  data(): RetentionMetadata;
+}
+
+interface RequestNoteQuery {
+  limit(count: number): RequestNoteQuery;
+  startAfter(cursor: RequestNoteDocument): RequestNoteQuery;
+  get(): Promise<{ docs: RequestNoteDocument[] }>;
+}
+
+interface RequestNoteTransaction {
+  get(refOrQuery: unknown): Promise<unknown>;
+  update(ref: unknown, data: RetentionMetadata): unknown;
+}
+
+/** 요청사항 정리 결과. 건수만 담는다(주문 식별자·요청사항 내용 없음). */
+interface RequestNoteClearResult {
+  /** 요청사항이 남아 있어 읽은 주문 수 */
+  scannedCount: number;
+  clearedCount: number;
+  /** 90일이 지났지만 취소·환불이 끝나지 않았거나 분쟁·보존 보류가 있어 남긴 수 */
+  blockedCount: number;
+  /** 끝난 시각을 읽을 수 없어 남긴 수 */
+  unreadableCount: number;
+  /** 확인하거나 지우다 실패해 다음 날 다시 볼 수 */
+  failedCount: number;
 }
 
 /** 객체 삭제 결과. 이미 없는 객체(NOT_FOUND)는 삭제된 것으로 본다. */
@@ -160,7 +196,7 @@ type StorageErrorShape = {
   response?: { status?: unknown } | null;
 };
 
-function describeStorageDeleteError(error: unknown): StorageDeleteFailureCause {
+function describeErrorCause(error: unknown): StorageDeleteFailureCause {
   if (typeof error !== 'object' || error === null) {
     return { errorName: typeof error, errorCode: null };
   }
@@ -327,6 +363,114 @@ export class RetentionService {
   }
 
   /**
+   * 끝난 지 90일이 지난 주문의 배송 요청사항(`orders.requestNote`)만 지운다. 다른 칸은 `updatedAt`도 바꾸지 않는다.
+   * 요청사항이 남은 주문만 읽는다(단일 필드 범위 조회라 복합 색인이 필요 없다). 지운 주문과 요청사항이 없는
+   * 주문은 조회에 나오지 않고, 처리 위치를 저장하지 않으므로 며칠 쉬거나 실패하거나 보류가 풀려도 다음 실행이
+   * 빠짐없이 지운다.
+   */
+  async clearExpiredRequestNotes(input: { now: Date }): Promise<RequestNoteClearResult> {
+    const cutoffMillis = addUtcDays(input.now, -REQUEST_NOTE_RETENTION_DAYS).getTime();
+    const result: RequestNoteClearResult = {
+      scannedCount: 0,
+      clearedCount: 0,
+      blockedCount: 0,
+      unreadableCount: 0,
+      failedCount: 0,
+    };
+    const count = (decision: RequestNoteDecision) => {
+      if (decision === 'BLOCKED') result.blockedCount += 1;
+      if (decision === 'UNREADABLE') result.unreadableCount += 1;
+    };
+
+    // 지우면서 읽으면 쪽 위치가 흔들리므로 먼저 끝까지 읽고 대상 주문 ID만 모은다.
+    const dueOrderIds: string[] = [];
+    const query = this.firestore
+      .collection('orders')
+      .where('requestNote', '>', '')
+      .orderBy('requestNote') as unknown as RequestNoteQuery;
+    let cursor: RequestNoteDocument | undefined;
+    do {
+      const page = query.limit(RETENTION_BATCH_SIZE);
+      const { docs } = await (cursor ? page.startAfter(cursor) : page).get();
+      for (const document of docs) {
+        result.scannedCount += 1;
+        const decision = decideRequestNoteRetention(document.data(), cutoffMillis);
+        if (decision === 'DUE') dueOrderIds.push(document.id);
+        else count(decision);
+      }
+      cursor = docs.length === RETENTION_BATCH_SIZE ? docs[docs.length - 1] : undefined;
+    } while (cursor);
+
+    for (const orderId of dueOrderIds) {
+      try {
+        const decision = await this.clearRequestNote(orderId, cutoffMillis);
+        if (decision === 'DUE') result.clearedCount += 1;
+        else count(decision);
+      } catch (error) {
+        // 한 주문의 실패가 나머지를 막지 않는다. 주문 식별자·오류 메시지는 로그에 남기지 않는다.
+        result.failedCount += 1;
+        const cause = describeErrorCause(error);
+        this.retentionLogger.error(
+          `[RequestNoteRetention] 요청사항 정리 실패: errorName=${cause.errorName} errorCode=${cause.errorCode ?? 'none'}`,
+        );
+      }
+    }
+    if (result.unreadableCount > 0) {
+      this.retentionLogger.warn(
+        `[RequestNoteRetention] 끝난 시각을 읽을 수 없어 요청사항을 남긴 주문: count=${result.unreadableCount}`,
+      );
+    }
+    return result;
+  }
+
+  /**
+   * 주문 하나를 트랜잭션 안에서 다시 확인하고 요청사항을 지운다(DUE를 돌려주면 지운 것이다). 조회한 뒤 배송 후
+   * 환불이나 보존 보류가 시작돼도, 여기서 읽은 문서가 바뀌면 트랜잭션이 다시 실행돼 지우지 않는다.
+   */
+  private async clearRequestNote(
+    orderId: string,
+    cutoffMillis: number,
+  ): Promise<RequestNoteDecision> {
+    const orderRef = this.firestore.doc(`orders/${orderId}`);
+    return this.firestore.runTransaction(async (rawTx) => {
+      const tx = rawTx as unknown as RequestNoteTransaction;
+      const orderSnap = (await tx.get(orderRef)) as {
+        exists: boolean;
+        data(): RetentionMetadata;
+      };
+      const order = orderSnap.exists ? orderSnap.data() : null;
+      if (!order?.['requestNote']) return 'NOT_DUE';
+      const decision = decideRequestNoteRetention(order, cutoffMillis);
+      if (decision !== 'DUE') return decision;
+
+      const paymentSnap = (await tx.get(this.firestore.doc(`payments/${orderId}`))) as {
+        data(): RetentionMetadata | undefined;
+      };
+      const related = await Promise.all(
+        ['orderCharges', ...LEGAL_HOLD_COLLECTIONS].map(
+          async (collection) =>
+            (await tx.get(
+              this.firestore.collection(collection).where('orderId', '==', orderId),
+            )) as RetentionQuerySnapshot,
+        ),
+      );
+      const [charges, ...records] = related.map(({ docs }) => docs.map((doc) => doc.data()));
+      if ([paymentSnap.data(), ...charges].some(hasOpenRefundClaim)) return 'BLOCKED';
+      // 만료 기록 파기와 같은 분쟁·보존 보류 판정(canPurge)을 쓴다.
+      if (records.flat().some((data) => !this.canPurge(data))) return 'BLOCKED';
+      if (
+        order['status'] === 'CANCELLED' &&
+        (await findUnrefundedPaymentInTransaction(this.firestore, tx, orderId)) !== null
+      ) {
+        return 'BLOCKED';
+      }
+
+      tx.update(orderRef, { requestNote: null });
+      return 'DUE';
+    });
+  }
+
+  /**
    * 주문에 연결된 보관 기록(배송 사진·계약/결제·환불/분쟁)의 보존 보류를 설정하거나 해제한다.
    * 보류가 설정된 기록은 만료일이 지나도 파기하지 않는다(canPurge).
    */
@@ -405,7 +549,13 @@ export class RetentionService {
       const records = await this.purgeExpiredRecords({ now });
       const notificationsDeletedCount = await this.purgeExpiredNotifications({ now });
       const productRequestsDeletedCount = await this.purgeExpiredProductRequests({ now });
-      const result = { ...records, notificationsDeletedCount, productRequestsDeletedCount };
+      const requestNotes = await this.clearExpiredRequestNotes({ now });
+      const result = {
+        ...records,
+        notificationsDeletedCount,
+        productRequestsDeletedCount,
+        requestNotes,
+      };
       // 무엇을 몇 건 지웠는지 남긴다(문서 내용·경로는 남기지 않는다).
       this.retentionLogger.log(`[RetentionScheduler] ${JSON.stringify(result)}`);
       await completeJobLease(this.firestore, acquired.lease, {
@@ -470,7 +620,7 @@ export class RetentionService {
       }
     }
 
-    const cause = describeStorageDeleteError(lastError);
+    const cause = describeErrorCause(lastError);
     // 경로에는 주문 식별자가 들어 있어 로그에는 컬렉션과 오류 종류·코드만 남긴다.
     this.retentionLogger.error(
       `[RetentionPurge] 보관 객체 삭제 최종 실패: collection=${collection} attempts=${STORAGE_DELETE_ATTEMPTS} errorName=${cause.errorName} errorCode=${cause.errorCode ?? 'none'}`,

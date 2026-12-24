@@ -92,6 +92,9 @@ function makeService(initial: Record<string, Data> = {}) {
         queries.push({ collection: name, field, op, value });
         return query;
       },
+      orderBy() {
+        return query;
+      },
       limit(count: number) {
         limitCount = count;
         return query;
