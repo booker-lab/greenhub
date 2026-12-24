@@ -25,6 +25,7 @@ import {
   resolvePackageLabel,
   resolveSelectedOptions,
 } from './_lib/round-order-extras';
+import { isFinalizationRefundUnfinished } from '../payments/_lib/refund-ownership';
 import { assertStoreAcceptsOrders } from '../stores/store-availability';
 
 /**
@@ -32,13 +33,37 @@ import { assertStoreAcceptsOrders } from '../stores/store-availability';
  *
  * 앱은 결제창을 닫거나 취소해도 주문 내용이 같으면 같은 결제 시도 ID를 다시 보낸다(예약이 시도마다
  * 쌓이지 않게). 기존 주문이 결제 대기(PENDING)이고 예약이 HELD·만료 전일 때만 그 주문을 돌려준다.
- * 이미 취소·만료됐거나 결제가 끝난 주문을 돌려주면 그 주문에 결제가 승인돼 자동 환불되거나 같은 결제를
- * 다시 시도하게 되므로, 이 코드로 거절하고 앱이 새 결제 시도 ID로 한 번 다시 주문한다.
+ * 이미 취소·만료된 주문을 돌려주면 그 주문에 결제가 승인돼 자동 환불되므로, 이 코드로 거절하고 앱이 새 결제
+ * 시도 ID로 한 번 다시 주문한다. 이미 결제한 주문은 `CHECKOUT_ATTEMPT_PAID`다.
  * 소비자 앱 `apps/consumer/src/lib/checkout-attempt.ts`가 같은 문자열을 쓴다.
  */
 export const CHECKOUT_ATTEMPT_ENDED_CODE = 'CHECKOUT_ATTEMPT_ENDED';
 export const CHECKOUT_ATTEMPT_ENDED_MESSAGE =
   '이전 결제 시도가 끝나 새로 주문해야 합니다. 다시 결제해 주세요.';
+
+/**
+ * 같은 결제 시도의 주문이 이미 결제돼 있을 때의 409 코드(2026-12-24). `CHECKOUT_ATTEMPT_ENDED`로 답하면 앱이
+ * 자동으로 새 주문을 만들어, 결제한 줄 모르고 다시 누른 손님이 두 번 결제한다.
+ */
+export const CHECKOUT_ATTEMPT_PAID_CODE = 'CHECKOUT_ATTEMPT_PAID';
+export const CHECKOUT_ATTEMPT_PAID_MESSAGE =
+  '이미 결제를 마친 주문이에요. 주문 내역에서 확인해 주세요.';
+
+/** 결제 전이거나, 손님에게 남은 것 없이 끝난 주문 상태. */
+const UNPAID_OR_ENDED_STATUSES: readonly unknown[] = ['PENDING', 'CANCELLED', 'CLOSED_UNDELIVERED'];
+/** 취소가 환불 단계에 있다. 결제한 주문만 이 단계를 거친다(round-order-lifecycle.service.ts). */
+const REFUND_IN_PROGRESS_STATUSES: readonly unknown[] = ['REFUNDING', 'REFUND_FAILED'];
+
+/**
+ * 결제한 돈이 주문에 남아 있는지. 주문이 살아 있거나, 상태는 결제 대기·취소여도 환불이 끝나지 않았으면 그렇다.
+ */
+function isPaidAndUnfinished(order: Record<string, any>): boolean {
+  return (
+    !UNPAID_OR_ENDED_STATUSES.includes(order['status']) ||
+    REFUND_IN_PROGRESS_STATUSES.includes(order['cancellation']?.['status']) ||
+    isFinalizationRefundUnfinished(order)
+  );
+}
 
 @Injectable()
 export class RoundOrderCreateService {
@@ -83,7 +108,8 @@ export class RoundOrderCreateService {
         if (existing['clientOrderPayloadHash'] !== payloadHash) {
           throw new ConflictException('같은 결제 시도 ID에 다른 주문 내용이 요청되었습니다.');
         }
-        await this.assertCheckoutAttemptReusable(tx, existing);
+        // 주문 ID는 고객 ID로 만들므로(stableId) 여기까지 온 주문은 이 고객의 것이다.
+        await this.assertCheckoutAttemptReusable(tx, orderId, existing);
         result = this.response(existing);
         return;
       }
@@ -197,7 +223,7 @@ export class RoundOrderCreateService {
   /**
    * 결제를 마치지 않은 회차 주문의 결제를 주문 상세에서 이어서 한다(빠진 기능 2순위, 2026-12-05).
    * 주문자만, 주문이 결제 대기이고 예약이 HELD·만료 전일 때만 주문 생성과 같은 결제 정보를 돌려준다.
-   * 그 밖은 같은 결제 시도 재요청과 같은 409 `CHECKOUT_ATTEMPT_ENDED`다. 읽기만 한다.
+   * 그 밖은 같은 결제 시도 재요청과 같은 409(`CHECKOUT_ATTEMPT_PAID`·`CHECKOUT_ATTEMPT_ENDED`)다. 읽기만 한다.
    */
   async resumePayment(storeId: string, orderId: string, userId: string) {
     let result: Record<string, unknown> | null = null;
@@ -210,7 +236,7 @@ export class RoundOrderCreateService {
       if (order['userId'] !== userId) {
         throw new ForbiddenException('주문자만 결제를 이어서 할 수 있습니다.');
       }
-      await this.assertCheckoutAttemptReusable(tx, order);
+      await this.assertCheckoutAttemptReusable(tx, orderId, order);
       result = this.response(order);
     });
     return result!;
@@ -218,9 +244,23 @@ export class RoundOrderCreateService {
 
   /**
    * 기존 주문을 이어 쓸 수 있는지 확인한다(C-02). 결제 대기 주문이고 예약이 HELD·만료 전이어야 한다.
+   * 거절 응답에 주문 ID가 실릴 수 있으므로 요청한 고객의 주문인지 먼저 확인하고 부른다.
    * 읽기만 하므로 트랜잭션의 읽기 단계에서 부른다.
    */
-  private async assertCheckoutAttemptReusable(tx: any, existing: Record<string, any>) {
+  private async assertCheckoutAttemptReusable(
+    tx: any,
+    orderId: string,
+    existing: Record<string, any>,
+  ) {
+    if (isPaidAndUnfinished(existing)) {
+      throw new ConflictException({
+        statusCode: 409,
+        message: CHECKOUT_ATTEMPT_PAID_MESSAGE,
+        error: 'Conflict',
+        code: CHECKOUT_ATTEMPT_PAID_CODE,
+        orderId,
+      });
+    }
     const reservationId = existing['reservationId'];
     let reusable = existing['status'] === 'PENDING' && typeof reservationId === 'string';
     if (reusable) {
