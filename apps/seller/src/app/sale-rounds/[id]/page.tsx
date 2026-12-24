@@ -6,7 +6,7 @@ import { CalendarDays } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { type ReactNode, use, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TodayRoundCard } from '@/app/_components/TodayRoundCard';
 import { type ConfirmColor, ConfirmModal } from '@/components/ConfirmModal';
 import { FOOTER_SPACE, HINT, SUB_BUTTON } from '@/components/form-parts';
@@ -35,6 +35,7 @@ import { CLOSE_REASON_LABEL, formatRoundTime, ROUND_STATUS } from '../round-stat
 import {
   buildRoundPageData,
   getRoundAction,
+  hasUnsavedRoundEdits,
   isRoundEditable,
   ROUND_COMPLETE_CONFIRM,
   type RoundAction,
@@ -45,7 +46,9 @@ import {
 } from './page.logic';
 import { RoundCancelModal } from './RoundCancelModal';
 import { RoundForm } from './RoundForm';
+import { readStoredDraft, removeStoredDraft, roundDraftStorageKey } from './RoundForm.draft';
 import { RoundOrdersSection } from './RoundOrdersSection';
+import { SaveFirstNotice } from './SaveFirstNotice';
 
 const ACTION_META: Record<
   RoundAction,
@@ -186,11 +189,15 @@ function RoundEditor({
   disabled,
   onSave,
   onRetry,
+  onUnsavedChange,
+  saveRequest,
 }: {
   round: SellerSaleRound;
   disabled: boolean;
   onSave: (input: CreateSaleRoundInput) => Promise<void>;
   onRetry: () => void;
+  onUnsavedChange: (unsaved: boolean | null) => void;
+  saveRequest: number;
 }) {
   const { products, loading, error, retry: retryProducts } = useStoreProducts(round.storeId);
 
@@ -243,6 +250,8 @@ function RoundEditor({
         onSave={onSave}
         disabled={disabled}
         readOnly={!isRoundEditable(round)}
+        onUnsavedChange={onUnsavedChange}
+        saveRequest={saveRequest}
       />
     </div>
   );
@@ -336,6 +345,17 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
+  // 폼이 알린 저장하지 않은 입력 여부. 폼이 아직 없으면(상품을 불러오는 중·실패) null이다.
+  const [formUnsaved, setFormUnsaved] = useState<boolean | null>(null);
+  // 저장하지 않은 입력 때문에 상태 변경을 막은 횟수. 늘 때마다 폼이 저장 버튼으로 데려간다.
+  const [saveRequest, setSaveRequest] = useState(0);
+  const lastFormUnsaved = useRef<boolean | null>(null);
+  const handleUnsavedChange = useCallback((unsaved: boolean | null) => {
+    // 저장·버리기로 입력이 정리되면 안내도 끝낸다. 폼이 막 열렸을 때(null → false)는 초안을 복원하기 전이라 그대로 둔다.
+    if (unsaved === false && lastFormUnsaved.current === true) setSaveRequest(0);
+    lastFormUnsaved.current = unsaved;
+    setFormUnsaved(unsaved);
+  }, []);
   const requestId = useRef(0);
 
   useEffect(() => {
@@ -368,11 +388,30 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
     setRound(savedRound);
   };
 
+  const hasUnsavedEdits = () =>
+    round !== null &&
+    hasUnsavedRoundEdits({
+      round,
+      formUnsaved,
+      readStored: readStoredDraft,
+      now: new Date(),
+    });
+
+  // 저장하지 않은 입력이 있으면 상태를 바꾸지 않고 저장부터 하게 한다. 막았으면 true.
+  const blockUnsavedEdits = () => {
+    if (!hasUnsavedEdits()) return false;
+    setAction(null);
+    setCancelOpen(false);
+    setSaveRequest((current) => current + 1);
+    return true;
+  };
+
   const handleAction = async () => {
     if (!round || !action || getRoundAction(round.status) !== action) return;
     clearOperationError();
     setActionError(null);
     setActionSuccess(null);
+    if (blockUnsavedEdits()) return;
 
     try {
       const updated =
@@ -410,6 +449,7 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
     clearOperationError();
     setActionError(null);
     setActionSuccess(null);
+    if (blockUnsavedEdits()) return;
     try {
       const updated = await changeStatus(roundId, 'CANCELLED');
       setRound((current) => (current ? mergeRoundSummary(current, updated) : current));
@@ -450,11 +490,13 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
   const openAction = () => {
     clearOperationError();
     setActionError(null);
+    if (blockUnsavedEdits()) return;
     setAction(availableAction);
   };
   const openCancel = () => {
     clearOperationError();
     setActionError(null);
+    if (blockUnsavedEdits()) return;
     setCancelOpen(true);
   };
   const statusButton = availableAction && availableAction !== 'schedule' && (
@@ -552,12 +594,23 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
         <div
           className={`flex min-w-0 flex-col gap-3 ${isRoundEditable(round) ? FOOTER_SPACE : ''}`}
         >
+          {/* 폼이 없을 때만 여기에 보인다. 폼이 있으면 아래 고정된 저장 버튼 바로 위에 보인다. */}
+          {saveRequest > 0 && formUnsaved === null && hasUnsavedEdits() && (
+            <SaveFirstNotice
+              onDiscard={() => {
+                removeStoredDraft(roundDraftStorageKey(round.storeId, round.id));
+                setSaveRequest(0);
+              }}
+            />
+          )}
           <RoundEditor
             key={round.storeId}
             round={round}
             disabled={operationLoading}
             onSave={handleSave}
             onRetry={onRetry}
+            onUnsavedChange={handleUnsavedChange}
+            saveRequest={saveRequest}
           />
           {/* 취소는 환불을 동반해 되돌릴 수 없으므로 다른 버튼과 떨어뜨린다. */}
           {cancelAction === 'cancel' && (
