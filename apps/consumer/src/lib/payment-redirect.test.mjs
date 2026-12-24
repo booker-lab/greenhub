@@ -326,10 +326,31 @@ test('늦게 끝난 결제창은 같은 주문의 새 기록이나 다른 주문
   savePendingOrderPayment(storage, again);
   clearOwnPendingOrderPayment(storage, previous);
   clearOwnPendingOrderPayment(storage, null);
-  assert.deepEqual(findPendingOrderPayment(storage, 'order-1', Date.now()), again);
-  clearOwnPendingOrderPayment(storage, again);
-  assert.equal(findPendingOrderPayment(storage, 'order-1', Date.now()), null);
+  assert.deepEqual(findPendingOrderPayment(storage, 'order-1', Date.now()), {
+    ...again,
+    retried: true,
+  });
+  takePendingOrderPayment(storage, 'order-1');
   assert.deepEqual(findPendingOrderPayment(storage, 'order-2', Date.now()), other);
+});
+
+test('앞 시도의 결과를 모르는 주문을 다시 시도한 기록은 취소해도 남기고, 처음 만든 기록은 지운다', () => {
+  const storage = memoryStorage();
+  const only = recentPending('order-1', 3_000);
+  savePendingOrderPayment(storage, only);
+  clearOwnPendingOrderPayment(storage, only);
+  assert.equal(findPendingOrderPayment(storage, 'order-1', Date.now()), null);
+
+  savePendingOrderPayment(storage, recentPending('order-1', 2_000));
+  const again = recentPending('order-1', 1_000);
+  savePendingOrderPayment(storage, again);
+  clearOwnPendingOrderPayment(storage, again);
+  // 모바일 실패 복귀도 이 표시를 보고 남긴다.
+  assert.deepEqual(findPendingOrderPayment(storage, 'order-1', Date.now()), {
+    ...again,
+    retried: true,
+  });
+  assert.equal(takePendingOrderPayment(storage, 'order-1')?.paymentId, 'order-1');
 });
 
 test('저장소가 막히면 저장하지 못했다고 알리고, 결제 처리는 멈추지 않는다', () => {

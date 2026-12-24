@@ -23,7 +23,7 @@ export const CHECKOUT_BUY_AGAIN_LABEL = '하나 더 결제하기';
 export const PREVIOUS_PAYMENT_UNCHECKED_MESSAGE =
   '앞에 누른 결제를 확인하지 못했어요. 잠시 뒤 다시 눌러 주세요.';
 
-export type PreviousPayment = 'paid' | 'unpaid' | 'held' | 'unknown';
+type PreviousPayment = 'paid' | 'unpaid' | 'held' | 'unknown';
 
 export interface SameItemOrder {
   orderId: string;
@@ -75,11 +75,12 @@ export async function readServerOrder(orderId: string, accessToken: string): Pro
  * 결제 대기인 앞 주문이 정말 결제되지 않았는지 서버에 묻는다. 서버가 결제사에 직접 확인한다.
  * 확실히 결제되지 않았거나 취소·종결된 주문만 unpaid다. held는 손님이 결제했지만 확정이 멈춘 주문이다.
  * 확인하지 못하면 unknown이다. held·unknown이면 새 주문을 만들면 안 된다.
+ * 확인하면서 주문을 읽었으면 함께 돌려줘, 부르는 쪽이 다시 읽지 않고 그 주문으로 정리하게 한다.
  */
 export async function checkPreviousPayment(
   orderId: string,
   accessToken: string,
-): Promise<PreviousPayment> {
+): Promise<{ payment: PreviousPayment; order?: unknown }> {
   let result: unknown;
   try {
     const response = await fetch(
@@ -89,12 +90,12 @@ export async function checkPreviousPayment(
     const body: unknown = response.ok ? await response.json() : null;
     result = isRecord(body) ? body.result : null;
   } catch {
-    return 'unknown';
+    return { payment: 'unknown' };
   }
-  if (result === 'not_paid') return 'unpaid';
-  if (result !== 'finalized' && result !== 'not_pending') return 'unknown';
+  if (result === 'not_paid') return { payment: 'unpaid' };
+  if (result !== 'finalized' && result !== 'not_pending') return { payment: 'unknown' };
   const order = await readServerOrder(orderId, accessToken);
-  if (isPaymentOnHold(order)) return 'held';
-  if (isPaidOrder(order)) return 'paid';
-  return isClosedOrder(order) ? 'unpaid' : 'unknown';
+  if (isPaymentOnHold(order)) return { payment: 'held', order };
+  if (isPaidOrder(order)) return { payment: 'paid', order };
+  return { payment: isClosedOrder(order) ? 'unpaid' : 'unknown', order };
 }
