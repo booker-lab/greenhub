@@ -151,7 +151,8 @@ webhook-signature
   - `PENDING` + `REFUND_FAILED` 주문: 결제 예약(legacy는 일일 한도)을 `decrementHeld: false`로 돌려주고 `CANCELLED`·`cancellation.status = COMPLETED`로 닫는다. 원래 취소 사유를 지킨다.
   - 이미 `CANCELLED`이고 `owner: 'payment-finalization'`인 진행 기록: `COMPLETED`로 닫는다.
   - 그 밖(다른 소유자의 진행 중 취소, 배송 후 주문 등): 정산 정리·재배송비 환불까지 그 소유자가 맡으므로 건드리지 않는다.
-- 직접 증거: `p0-002-race.spec.ts`.
+- 손님 안내: 결제 전에 취소된 주문(`PENDING`, `cancelReason: payment_failed`, `cancelledBeforePaymentAt`)의 결제를 환불했으면 `LATE_PAYMENT` 사유의 `ORDER_CANCELLED` 안내를 주문당 한 번 보낸다(키 `refund-notice:LATE_PAYMENT:{orderId}`). 결제한 뒤 취소한 주문은 취소 소유자가 안내하므로 보내지 않는다. 환불이 실패하면 보내지 않고, 환불을 끝낸 시도가 보낸다.
+- 직접 증거: `p0-002-race.spec.ts`, `cancelled-before-payment.spec.ts`.
 
 ## 6. 결제 성공 최종화
 
@@ -278,7 +279,9 @@ legacy 비택배 주문은 취소 시 daily cap을 반환하고, `schemaVersion:
 
 위 늦은 결제 처리는 결제 완료 웹훅이나 손님 결제 확인 요청이 와야 시작된다. 주문이 `timeout`(15분 수렴)이나 `payment_failed`(결제 실패 웹훅)로 먼저 취소된 뒤 결제가 늦게 완료되고 웹훅까지 빠지면, 손님 돈은 빠져나갔는데 주문은 취소된 채 남는다(2026-11-28 야간 감사 MONEY-2). `PaymentsService.reconcileCancelledOrderPayments()`가 10분마다(`@Cron`, Cloud Run에서는 Cloud Scheduler 작업 `payments-reconcile-cancelled-orders`) 이 주문을 PortOne에 다시 묻는다.
 
-- 대상: `status == 'CANCELLED'`, `cancelReason`이 `timeout`·`payment_failed`, `updatedAt`이 72시간 안인 주문(`orders` `status`·`cancelReason`·`updatedAt` 복합 인덱스). `latePaymentRefundedAt`·`finalizationRefund`·`cancellation`이 있는 주문은 그 경로가 소유하므로 보지 않는다.
+- 대상 두 가지. 어느 쪽이든 `latePaymentRefundedAt`·`finalizationRefund`가 있거나 취소가 진행 중인 주문은 그 경로가 소유하므로 보지 않는다.
+  - `status == 'CANCELLED'`, `cancelReason`이 `timeout`·`payment_failed`, `updatedAt`이 72시간 안인 주문(`orders` `status`·`cancelReason`·`updatedAt` 복합 인덱스).
+  - 손님·가게·관리자·회차 취소로 결제 전(`PENDING`)에 끝난 회차 주문. 취소를 끝낸 트랜잭션이 남긴 `cancelledBeforePaymentAt`이 72시간 안인 것만 본다(단일 필드 조건, 이 필드가 없는 예전 취소는 찾지 않는다). `PAID`면 취소 주문의 결제로 환불한다.
 - 주문별 조회 간격 하한 30분. 대상 확인과 조회 시각(`orders/{orderId}.latePaymentCheckedAtMs`, epoch ms) 기록을 한 트랜잭션에서 해 여러 서버·겹친 실행에서도 지킨다. `status`·`cancelReason`·`updatedAt`은 바꾸지 않는다.
 - 실행당 최대 50건(조회한 적 없는 주문부터), PortOne 동시 4건, 같은 프로세스에서 이전 실행이 끝나기 전의 다음 실행은 건너뛴다.
 - PortOne이 `PAID`면 웹훅과 같은 `finalizePaidOrder()`로 넘긴다. 확정 로직을 따로 두지 않는다. 그래서 `timeout`은 위 늦은 결제 처리(한도 재확보 → 확정, 실패 → 환불)를, `payment_failed`는 취소 주문 결제 환불(`cancelled_paid_refunded`)을 그대로 따른다. 웹훅과 겹쳐도 finalize 트랜잭션의 상태 확인으로 한 번만 반영된다.
@@ -678,6 +681,7 @@ export interface Payment {
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-25 | 10분 작업이 결제 전에 취소된 회차 주문의 늦은 결제도 찾아 환불함(§8). 이미 취소된 주문의 결제를 환불하면 `LATE_PAYMENT` 안내를 한 번 보냄(§5) |
 | 2026-12-25 | 결제 실패·취소 웹훅은 PortOne을 다시 읽어 실패·취소로 끝난 결제만 닫음(§5·§10). 지금 보류에 필요한 재배송비는 실패해도, 이미 `FAILED`여도 다시 결제할 수 있음 |
 | 2026-12-23 | 주문 확정과 확정 환불을 배타적으로 만들고 한 결제의 환불 키를 하나로 고정(§6). 다른 시도가 처리 중이면 환불 완료 대신 `503`, 중단된 확정 환불과 취소가 끝난 주문의 본 결제 환불은 10분 작업이 같은 키로 최대 5회 이어받아 끝냄(§8). 두 표시의 키가 다르거나 읽을 수 없는 표시는 환불하지 않고 운영 기록으로 넘김. 자동 환불은 소유권 트랜잭션에서 최신 주문으로 대상을 다시 확인하고, 취소 호출자는 다른 시도가 환불 중이면 취소를 끝내지 않음(§9 상태별 표) |
 | 2026-12-05 | #904 후속 — 취소 주문 결제 환불을 첫 요청부터 `verifyProviderFirst`로 보냄. 환불 실패는 기존 `cancellation`을 지키며 `REFUND_FAILED`·`autoRefundFailures`만 갱신. 재시도 환불 성공 시 `PENDING`+`REFUND_FAILED` 주문을 `CANCELLED`·`COMPLETED`로 닫고 결제 예약 반환. `PENDING` 정리 작업은 finalization 실패를 `PAYMENT_LOOKUP_FAILED`로 기록하지 않고, 자동 재시도 5회 뒤 건너뜀 |

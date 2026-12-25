@@ -16,7 +16,10 @@ import {
   OrderCapacityService,
 } from '../orders/order-capacity.service';
 import { collectOptionStockLines } from '../orders/_lib/round-order-extras';
-import { isOrderCancellationInProgress } from '../orders/order-cancellation-state';
+import {
+  isCancelledBeforePayment,
+  isOrderCancellationInProgress,
+} from '../orders/order-cancellation-state';
 import { RetentionService } from '../retention/retention.service';
 import { createPortoneRefundIdempotencyKey, PortoneClient } from './portone.client';
 import { createReadyRefundClaim, PaymentRefundService } from './payment-refund.service';
@@ -426,7 +429,9 @@ export class PaymentFinalizationService {
     if (refund === 'claim_in_flight') throw new RefundInFlightException();
     if (refund === 'auto_retry_stopped') return { ok: true, reason: 'refund_auto_retry_stopped' };
     if (refund === 'not_automatic_target') return { ok: true, reason: 'not_automatic_target' };
-    await this.completeCancellationAfterRefund(orderId);
+    const { paidAfterCancellation } = await this.completeCancellationAfterRefund(orderId);
+    // 결제 전에 취소된 주문은 취소 때 환불 안내가 나가지 않았다.
+    if (paidAfterCancellation) await this.sendLatePaymentRefundNotice(order, orderId);
     return { ok: false, reason: 'cancelled_paid_refunded' };
   }
 
@@ -474,8 +479,8 @@ export class PaymentFinalizationService {
     }
   }
 
-  // 결제는 됐지만 회차 한도가 없어 자동 환불한 주문. 고객은 접수 알림을 받지 못했으므로
-  // 왜 돈이 돌아왔는지 알려 준다. 안내 실패는 환불 결과를 바꾸지 않는다.
+  // 결제는 됐지만 회차 한도가 없거나 이미 취소돼 자동 환불한 주문. 고객은 접수 알림을 받지 못했으므로
+  // 왜 돈이 돌아왔는지 알려 준다. 같은 주문에는 멱등 키로 한 번만 나간다. 안내 실패는 환불 결과를 바꾸지 않는다.
   private async sendLatePaymentRefundNotice(order: Record<string, any>, orderId: string) {
     if (typeof order['userId'] !== 'string') return;
     try {
@@ -535,17 +540,23 @@ export class PaymentFinalizationService {
    * - 이미 CANCELLED인 주문: 이 경로가 만든(owner 'payment-finalization') 진행 기록만 COMPLETED로 바꾼다.
    *   다른 소유자의 진행 중 취소는 그 소유자가 정산 정리까지 마치므로 건드리지 않는다.
    * 정산 정리·재배송비 환불이 필요한 결제 후 주문(ACCEPTED 등)은 취소 소유자 재시도가 맡는다.
+   * @returns paidAfterCancellation 결제가 환불됐고, 결제 전에 취소된 주문이다.
    */
-  private async completeCancellationAfterRefund(orderId: string) {
+  private async completeCancellationAfterRefund(
+    orderId: string,
+  ): Promise<{ paidAfterCancellation: boolean }> {
     const orderRef = this.firestore.doc(`orders/${orderId}`);
     const paymentRef = this.firestore.doc(`payments/${orderId}`);
-    await this.firestore.runTransaction(async (tx) => {
+    return this.firestore.runTransaction(async (tx) => {
       const orderSnap = await tx.get(orderRef);
-      if (!orderSnap.exists) return;
+      if (!orderSnap.exists) return { paidAfterCancellation: false };
       const order = orderSnap.data() as Record<string, any>;
       const paymentSnap = await tx.get(paymentRef);
       const payment = paymentSnap.exists ? (paymentSnap.data() as Record<string, any>) : null;
-      if (!payment || (payment['status'] !== 'CANCELLED' && !payment['refundedAt'])) return;
+      if (!payment || (payment['status'] !== 'CANCELLED' && !payment['refundedAt'])) {
+        return { paidAfterCancellation: false };
+      }
+      const result = { paidAfterCancellation: isCancelledBeforePayment(order) };
       const existing = (order['cancellation'] ?? null) as Record<string, any> | null;
       const now = this.firestore.Timestamp.now();
       const nowIso = new Date(Date.now()).toISOString();
@@ -579,7 +590,7 @@ export class PaymentFinalizationService {
           },
           updatedAt: now,
         });
-        return;
+        return result;
       }
 
       if (
@@ -592,6 +603,7 @@ export class PaymentFinalizationService {
           updatedAt: now,
         });
       }
+      return result;
     });
   }
 

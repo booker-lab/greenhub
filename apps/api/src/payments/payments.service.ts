@@ -18,6 +18,7 @@ import { PaymentFinalizationService } from './payment-finalization.service';
 import { type PaymentRefundRunResult, PaymentRefundService } from './payment-refund.service';
 import { PortoneClient, PortoneError } from './portone.client';
 import { textField } from '../common/text-field';
+import { CANCELLED_BEFORE_PAYMENT_FIELD } from '../orders/order-cancellation-state';
 import {
   finalizationRefundExpiresAt,
   isFinalizationRefundQueryable,
@@ -77,7 +78,8 @@ export function readReceiptUrl(value: unknown): string | null {
 // 늦은 결제 수렴(MONEY-2): 결제 시간 초과(timeout)·결제 실패 웹훅(payment_failed)으로 먼저 취소한 주문에
 // 그 뒤 결제가 완료되고 결제 완료 웹훅까지 빠지면 아무도 맞추지 않는다. 최근 취소 주문을 PortOne에 다시 물어
 // PAID면 웹훅과 같은 finalizePaidOrder로 넘긴다(timeout은 한도를 다시 잡아 확정하거나 자리가 없으면 환불,
-// payment_failed는 환불). PAID가 아니면 아무것도 바꾸지 않는다.
+// payment_failed는 환불). PAID가 아니면 아무것도 바꾸지 않는다. 결제 전에 손님·가게·회차가 취소한 주문
+// (cancelledBeforePaymentAt)도 같은 틈이 있어 함께 본다. 결제되면 취소 주문의 결제로 환불한다.
 export const LATE_PAYMENT_CANCEL_REASONS = ['timeout', 'payment_failed'] as const;
 // 취소 뒤 이 기간 안의 주문만 본다. 결제창에서 늦게 승인되는 경우는 분 단위라 넉넉하게 잡았다.
 const LATE_PAYMENT_LOOKBACK_MS = 72 * 60 * 60 * 1000;
@@ -731,16 +733,25 @@ export class PaymentsService {
   private async runReconcileCancelledOrderPayments() {
     const nowMs = Date.now();
     const since = new Date(nowMs - LATE_PAYMENT_LOOKBACK_MS);
-    const snap = await this.firestore
-      .collection('orders')
-      .where('status', '==', 'CANCELLED')
-      .where('cancelReason', 'in', [...LATE_PAYMENT_CANCEL_REASONS])
-      .where('updatedAt', '>=', this.firestore.Timestamp.fromDate(since))
-      .get();
-    if (snap.empty) return;
+    const orders = this.firestore.collection('orders');
+    const sinceTimestamp = this.firestore.Timestamp.fromDate(since);
+    const [expired, cancelledBeforePayment] = await Promise.all([
+      orders
+        .where('status', '==', 'CANCELLED')
+        .where('cancelReason', 'in', [...LATE_PAYMENT_CANCEL_REASONS])
+        .where('updatedAt', '>=', sinceTimestamp)
+        .get(),
+      orders.where(CANCELLED_BEFORE_PAYMENT_FIELD, '>=', sinceTimestamp).get(),
+    ]);
+    const docs = [
+      ...new Map(
+        [...expired.docs, ...cancelledBeforePayment.docs].map((doc) => [doc.id, doc]),
+      ).values(),
+    ];
+    if (docs.length === 0) return;
 
     // 조회한 적 없는 주문부터, 그다음 오래전에 조회한 주문 순으로 상한만큼만 본다.
-    const due = snap.docs
+    const due = docs
       .map((doc: any) => ({ id: String(doc.id), data: doc.data() as Record<string, any> }))
       .filter(({ data }) => isLatePaymentCheckDue(data, nowMs))
       .sort((a, b) => latePaymentCheckedAtMs(a.data) - latePaymentCheckedAtMs(b.data))
@@ -753,7 +764,7 @@ export class PaymentsService {
       counts[result] = (counts[result] ?? 0) + 1;
     });
     this.logger.log(
-      `[LatePaymentScheduler] 취소 주문 늦은 결제 확인 ${due.length}건(대상 ${snap.size}건) ${Object.entries(
+      `[LatePaymentScheduler] 취소 주문 늦은 결제 확인 ${due.length}건(대상 ${docs.length}건) ${Object.entries(
         counts,
       )
         .map(([key, value]) => `${key}=${value}`)
@@ -958,19 +969,28 @@ function hasExhaustedAutoRefundRetries(order: Record<string, any>): boolean {
   );
 }
 
-// 늦은 결제 확인 대상: 최근 timeout·payment_failed 취소 주문 중 환불·취소 처리가 이미 시작되지 않았고
-// 마지막 조회 뒤 간격 하한이 지난 주문.
+// 늦은 결제 확인 대상: 최근 timeout·payment_failed로 닫혔거나 결제 전에 취소를 끝낸 주문 중 환불·취소 처리가
+// 진행 중이지 않고 마지막 조회 뒤 간격 하한이 지난 주문.
 function isLatePaymentCheckDue(order: Record<string, any>, nowMs: number): boolean {
   if (order['status'] !== 'CANCELLED') return false;
-  if (!(LATE_PAYMENT_CANCEL_REASONS as readonly string[]).includes(order['cancelReason'])) {
+  const cancelledBeforePaymentAtMs = toMillis(order[CANCELLED_BEFORE_PAYMENT_FIELD]);
+  if (
+    cancelledBeforePaymentAtMs === null &&
+    !(LATE_PAYMENT_CANCEL_REASONS as readonly string[]).includes(order['cancelReason'])
+  ) {
     return false;
   }
   // 늦은 결제 환불·확정 환불·취소 환불 재시도는 각자의 경로가 소유한다.
-  if (order['latePaymentRefundedAt'] || order['finalizationRefund'] || order['cancellation']) {
+  if (order['latePaymentRefundedAt'] || order['finalizationRefund']) return false;
+  // 결제 전 취소는 끝난 취소 기록이 늘 있다. 환불 실패 등으로 다시 진행 중이 된 취소는 보지 않는다.
+  if (
+    order['cancellation'] &&
+    !(cancelledBeforePaymentAtMs !== null && order['cancellation']['status'] === 'COMPLETED')
+  ) {
     return false;
   }
-  const updatedAtMs = toMillis(order['updatedAt']);
-  if (updatedAtMs === null || nowMs - updatedAtMs > LATE_PAYMENT_LOOKBACK_MS) return false;
+  const cancelledAtMs = cancelledBeforePaymentAtMs ?? toMillis(order['updatedAt']);
+  if (cancelledAtMs === null || nowMs - cancelledAtMs > LATE_PAYMENT_LOOKBACK_MS) return false;
   return nowMs - latePaymentCheckedAtMs(order) >= LATE_PAYMENT_RECHECK_MS;
 }
 

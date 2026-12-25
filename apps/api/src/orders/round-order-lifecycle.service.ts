@@ -40,6 +40,7 @@ import { OrderCapacityService } from './order-capacity.service';
 import { DriverOrderScopeService } from './driver-order-scope.service';
 import {
   CANCELLABLE_ORDER_STATUSES,
+  CANCELLED_BEFORE_PAYMENT_FIELD,
   isOrderCancellationInProgress,
 } from './order-cancellation-state';
 import { readDeliveryHoldCount } from './order-transition-notice';
@@ -506,6 +507,8 @@ export class RoundOrderLifecycleService {
             updatedAt: this.toIso(now),
           },
           updatedAt: now,
+          // 결제 전에 취소했다는 표시. 뒤늦게 결제되면 10분 작업이 이 표시로 찾아 환불하고 손님에게 알린다.
+          ...(order['status'] === 'PENDING' ? { [CANCELLED_BEFORE_PAYMENT_FIELD]: now } : {}),
         };
         // Close any open delivery hold so a cancelled order no longer asks for
         // a redelivery fee payment.

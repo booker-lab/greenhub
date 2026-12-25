@@ -36,3 +36,18 @@ export function isOrderCancellationInProgress(order: OrderRecord | null | undefi
 export function isOrderCancelledOrCancelling(order: OrderRecord | null | undefined): boolean {
   return order?.['status'] === 'CANCELLED' || isOrderCancellationInProgress(order);
 }
+
+/** 결제 전에 취소를 끝낸 시각. 결제한 주문의 취소에는 없다. */
+export const CANCELLED_BEFORE_PAYMENT_FIELD = 'cancelledBeforePaymentAt';
+
+/**
+ * 결제가 확정되기 전에 취소된(취소 중인) 주문인지. 이런 주문에 확인된 결제는 손님에게 따로 알려야 한다.
+ * 결제 시간 초과(timeout)는 확정하거나 확정 환불로 가므로 여기 들지 않는다.
+ */
+export function isCancelledBeforePayment(order: OrderRecord): boolean {
+  if (order['status'] === 'PENDING') return true;
+  return (
+    order['status'] === 'CANCELLED' &&
+    (order['cancelReason'] === 'payment_failed' || Boolean(order[CANCELLED_BEFORE_PAYMENT_FIELD]))
+  );
+}
