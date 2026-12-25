@@ -379,7 +379,7 @@ test('결제 확인 자동 갱신이 멈추면 늦어진다는 안내와 다시 
 test('결제 완료 화면은 결제 확인 중이 이어지면 서버 결제 확인을 켠 주문 상태 조회를 쓴다', () => {
   assert.match(
     source,
-    /useOrderStatus\(\s*orderId,\s*session\?\.user\?\.accessToken,\s*\{ checkPendingPayment: true \},\s*\)/,
+    /useOrderStatus\(\s*orderId,\s*accessToken,\s*\{\s*checkPendingPayment: true,?\s*\},?\s*\)/,
   );
 });
 
@@ -485,8 +485,8 @@ test('주문 완료 화면은 취소 중에 진행 상황·공동구매 확정 �
   );
 });
 
-// 화면을 실제 코드로 그려 버튼을 본다. 주문 조회 결과만 바꿔 넣는다.
-function renderSuccess({ search, orderStatus }) {
+// 화면을 실제 코드로 그려 버튼을 본다. 주문 조회 결과만 바꿔 넣는다. orderStatus가 null이면 조회도 실제 코드로 돌린다.
+function renderSuccess({ search, orderStatus, session }) {
   const pushes = [];
   const tag = (name) => (props) => ({ type: name, props, key: undefined });
   const { load, mount } = createRenderer({
@@ -494,30 +494,35 @@ function renderSuccess({ search, orderStatus }) {
       useRouter: () => ({ push: (path) => pushes.push(path), replace: () => {} }),
       useSearchParams: () => new URLSearchParams(search),
     },
-    'next-auth/react': { useSession: () => ({ data: { user: { accessToken: 't' } } }) },
+    'next-auth/react': {
+      useSession: () => session ?? { data: { user: { accessToken: 't' } }, status: 'authenticated' },
+    },
     'lucide-react': { CircleAlert: () => null, CircleX: () => null, Clock: () => null },
     '@greenhub/ui/components/status-dot': { StatusDot: tag('span') },
     '@/components/ProductPhoto': { OrchidDrawing: () => null },
     '@/components/Button': { Button: tag('button') },
     '@/components/benchmark/OrderSuccessGuide': { default: () => null },
     '@/components/SiteHeader': { default: () => null },
-    '@/hooks/useOrderStatus': {
-      useOrderStatus: () => ({
-        order: null,
-        loading: false,
-        error: null,
-        pollingExpired: false,
-        refetch: async () => undefined,
-        ...orderStatus,
-      }),
-    },
+    ...(orderStatus !== null && {
+      '@/hooks/useOrderStatus': {
+        useOrderStatus: () => ({
+          order: null,
+          loading: false,
+          error: null,
+          pollingExpired: false,
+          refetch: async () => undefined,
+          ...orderStatus,
+        }),
+      },
+    }),
   });
   const page = load('@/app/order/success/page').default;
   const Content = page().props.children.type;
   const view = mount(Content, {});
   view.start();
   const buttons = () => view.nodes().filter((node) => node.type === 'button');
-  return { pushes, buttons, labels: () => buttons().map((node) => node.text) };
+  const title = () => view.nodes().find((node) => node.type === 'h1')?.text;
+  return { pushes, title, buttons, labels: () => buttons().map((node) => node.text) };
 }
 
 test('결제 결과나 주문을 읽지 못하면 주문 내역으로 가는 버튼을 먼저 보인다', () => {
@@ -531,6 +536,25 @@ test('결제 결과나 주문을 읽지 못하면 주문 내역으로 가는 버
     view.buttons()[0].props.onClick();
     assert.deepEqual(view.pushes, ['/mypage']);
   }
+});
+
+test('로그인이 끝난 채 열면 결제 확인 중에 머물지 않고, 로그인을 확인하는 동안에는 기다린다', () => {
+  const search = 'orderId=order-1';
+  const signedOut = renderSuccess({
+    search,
+    orderStatus: null,
+    session: { data: null, status: 'unauthenticated' },
+  });
+  assert.equal(signedOut.title(), '주문 정보를 확인할 수 없어요');
+  assert.deepEqual(signedOut.labels(), ['주문 내역 보기', '홈으로']);
+
+  const checking = renderSuccess({
+    search,
+    orderStatus: null,
+    session: { data: undefined, status: 'loading' },
+  });
+  assert.equal(checking.title(), '결제 확인 중...');
+  assert.deepEqual(checking.labels(), []);
 });
 
 test('결제 확인이 늦어지면 다시 확인과 함께 주문 내역으로 가는 버튼을 보인다', () => {

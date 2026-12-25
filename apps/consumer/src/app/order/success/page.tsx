@@ -310,18 +310,18 @@ function ErrorState({
 function OrderSuccessContent() {
   const params = useSearchParams();
   const router = useRouter();
-  const { data: session } = useSession();
+  const { data: session, status: sessionStatus } = useSession();
+  // 로그인하지 않은 것이 확인되면 null을 넘겨 기다리지 않는다. 확인하는 동안(undefined)에는 기다린다.
+  const accessToken = sessionStatus === 'unauthenticated' ? null : session?.user?.accessToken;
   const redirectResult = parsePaymentRedirectResult(params);
   const redirectSearch = redirectResult.kind === 'none' ? null : params.toString();
   const orderId = resolveSuccessOrderId(params.getAll('orderId'), redirectResult);
   const [paymentReturn, setPaymentReturn] = useState<OrderPaymentReturn | null>(null);
   const handledRedirect = useRef<string | null>(null);
   // 결제 확인 중(PENDING)이 이어지면 서버가 PortOne에 직접 결제를 확인한다(웹훅 지연·누락 대비).
-  const { order, loading, error, pollingExpired, refetch } = useOrderStatus(
-    orderId,
-    session?.user?.accessToken,
-    { checkPendingPayment: true },
-  );
+  const { order, loading, error, pollingExpired, refetch } = useOrderStatus(orderId, accessToken, {
+    checkPendingPayment: true,
+  });
   const validOrder = orderId ? readOrderRecord(order, orderId) : null;
   const successOrder = !loading && !error && orderId ? readSuccessOrder(order, orderId) : null;
   // 화면 상태는 MY·주문 상세와 같은 함수가 정한다. 취소가 진행 중인 주문은 제목·상태 이름이 취소를 말하고,
