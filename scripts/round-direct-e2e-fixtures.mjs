@@ -49,16 +49,30 @@ export function validateFixtureEnvironment(env, { requireServiceAccount = false 
   };
 }
 
+const HOUR = 60 * 60 * 1000;
+const SEOUL_OFFSET = 9 * HOUR;
+
+/**
+ * 그 시각이 속한 한국 날짜의 배송 시간대(09:00~18:00). 결제 화면은 배송 시작과 끝이 같은 날인 회차만 받으므로
+ * 실행 시각에서 바로 더하지 않는다(오후에 돌리면 끝이 다음 날로 넘어간다).
+ */
+function deliveryWindowOn(time) {
+  const midnight = Math.floor((time + SEOUL_OFFSET) / (24 * HOUR)) * 24 * HOUR - SEOUL_OFFSET;
+  return {
+    deliveryStartAt: new Date(midnight + 9 * HOUR).toISOString(),
+    deliveryEndAt: new Date(midnight + 18 * HOUR).toISOString(),
+  };
+}
+
 function scheduleFor(status) {
   const now = Date.now();
-  const day = 24 * 60 * 60 * 1000;
+  const day = 24 * HOUR;
   if (status === 'OPEN') {
     return {
       orderOpenAt: new Date(now - day).toISOString(),
       orderCloseAt: new Date(now + day).toISOString(),
       auctionAt: new Date(now + day * 2).toISOString(),
-      deliveryStartAt: new Date(now + day * 3).toISOString(),
-      deliveryEndAt: new Date(now + day * 3 + 9 * 60 * 60 * 1000).toISOString(),
+      ...deliveryWindowOn(now + day * 3),
       timezone: 'Asia/Seoul',
     };
   }
@@ -66,8 +80,7 @@ function scheduleFor(status) {
     orderOpenAt: new Date(now - day * 7).toISOString(),
     orderCloseAt: new Date(now - day * 3).toISOString(),
     auctionAt: new Date(now - day * 2).toISOString(),
-    deliveryStartAt: new Date(now - day).toISOString(),
-    deliveryEndAt: new Date(now - day + 9 * 60 * 60 * 1000).toISOString(),
+    ...deliveryWindowOn(now - day),
     timezone: 'Asia/Seoul',
   };
 }
@@ -838,6 +851,41 @@ function assertManifest(manifest) {
   }
 }
 
+// 소비자 결제 시험이 화면에서 주문을 만들면 API가 주문 ID로 남기는 기록. 문서 번호 채번(orderCounters)은 날짜별
+// 공용이라 지우지 않는다.
+const CREATED_ORDER_RECORD_COLLECTIONS = [
+  'payments',
+  'notifications',
+  'notificationDeliveries',
+  'legalOrderRecords',
+  'legalDisputeRecords',
+  'operationIssues',
+  'settlements',
+];
+
+/** 이번 실행의 가게에 화면 시험이 새로 만든 주문(seed 표식이 없는 주문). */
+async function findCreatedOrders(adapter, manifest) {
+  if (manifest.fixtureKind === 'generic-preview') return [];
+  const orders = await adapter.findDocs('orders', 'storeId', manifest.storeId);
+  return orders.filter(({ data }) => !data?._e2e);
+}
+
+async function deleteCreatedOrders(adapter, manifest) {
+  for (const { path: orderPath, data } of await findCreatedOrders(adapter, manifest)) {
+    const orderId = orderPath.split('/')[1];
+    for (const collection of CREATED_ORDER_RECORD_COLLECTIONS) {
+      for (const record of await adapter.findDocs(collection, 'orderId', orderId)) {
+        await adapter.deleteDoc(record.path);
+      }
+    }
+    if (typeof data.reservationId === 'string' && data.reservationId) {
+      await adapter.deleteDoc(`checkoutReservations/${data.reservationId}`);
+    }
+    // 주문을 마지막에 지운다. 중간에 멈춰도 다시 실행하면 같은 주문을 찾아 이어서 지운다.
+    await adapter.deleteDoc(orderPath);
+  }
+}
+
 export async function seedFixture(adapter, manifest) {
   assertManifest(manifest);
   const runOwnedDocuments = new Set(manifest.ownership.RUN_OWNED_MUTABLE.documents);
@@ -889,6 +937,9 @@ export async function verifyFixture(adapter, manifest, { expectAbsent = false } 
       specOwnedDocuments.has(documentPath))) {
       if (await adapter.getDoc(entry.path)) remainingDocuments.push(entry.path);
     }
+    for (const { path: orderPath } of await findCreatedOrders(adapter, manifest)) {
+      remainingDocuments.push(orderPath);
+    }
   }
   const missingObjects = [];
   const remainingObjects = [];
@@ -922,6 +973,7 @@ export async function cleanupFixture(adapter, manifest) {
   const runOwnedStorageObjects = new Set(manifest.ownership.RUN_OWNED_MUTABLE.storageObjects);
   const specOwnedDocuments = new Set(manifest.ownership.SPEC_OWNED_TEMPORARY.documents);
   const specOwnedStorageObjects = new Set(manifest.ownership.SPEC_OWNED_TEMPORARY.storageObjects);
+  await deleteCreatedOrders(adapter, manifest);
   for (const objectName of [
     ...(manifest.storageObjects ?? []),
     ...(manifest.generatedStorageObjects ?? []),

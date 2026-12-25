@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it, mock } from 'node:test';
 import {
   buildFixtureManifest,
   buildGenericPreviewFixtureManifest,
@@ -43,6 +43,11 @@ function memoryAdapter({ failAfter = Number.POSITIVE_INFINITY } = {}) {
     deletedObjects,
     async getDoc(docPath) {
       return docs.get(docPath) ?? null;
+    },
+    async findDocs(collection, field, value) {
+      return [...docs]
+        .filter(([docPath, data]) => docPath.startsWith(`${collection}/`) && data[field] === value)
+        .map(([docPath, data]) => ({ path: docPath, data }));
     },
     async setDoc(docPath, data) {
       writes += 1;
@@ -117,6 +122,36 @@ describe('회차 E2E fixture manifest 계약', () => {
     assert.equal([...chromiumPaths].some((docPath) => mobilePaths.has(docPath)), false);
     assert.notEqual(chromium.storeId, mobile.storeId);
     assert.notDeepEqual(chromium.accountEmails, mobile.accountEmails);
+  });
+
+  it('배송 시간대는 언제 만들어도 한국 시각 같은 날 09~18시이고 경매 뒤다', () => {
+    try {
+      for (const now of [
+        '2026-12-25T00:01:00+09:00',
+        '2026-12-25T14:59:00+09:00',
+        '2026-12-25T15:01:00+09:00',
+        '2026-12-25T23:59:00+09:00',
+      ]) {
+        mock.timers.enable({ apis: ['Date'], now: new Date(now) });
+        const manifest = buildFixtureManifest({ runId, project: 'chromium', accounts });
+        mock.timers.reset();
+        const rounds = manifest.documents.filter(({ path: docPath }) =>
+          docPath.startsWith('saleRounds/'),
+        );
+        assert.ok(rounds.length > 0);
+        for (const { path: docPath, data } of rounds) {
+          const seoul = (value) => new Date(Date.parse(value) + 9 * 60 * 60 * 1000).toISOString();
+          const start = seoul(data.schedule.deliveryStartAt);
+          const end = seoul(data.schedule.deliveryEndAt);
+          assert.equal(start.slice(0, 10), end.slice(0, 10), `${docPath} ${now}`);
+          assert.equal(start.slice(11, 16), '09:00');
+          assert.equal(end.slice(11, 16), '18:00');
+          assert.ok(Date.parse(data.schedule.auctionAt) < Date.parse(data.schedule.deliveryStartAt));
+        }
+      }
+    } finally {
+      mock.timers.reset();
+    }
   });
 
   it('별도 round_direct store와 회차·상품·계정·주문·사진 metadata를 포함한다', () => {
@@ -306,6 +341,39 @@ describe('회차 E2E fixture seed·verify·cleanup 계약', () => {
     );
     assert.equal(adapter.docs.has(generatedDocument.path), false);
     assert.equal(adapter.docs.has(refreshTokenDocument.path), false);
+  });
+});
+
+describe('화면 시험이 만든 주문의 cleanup 계약', () => {
+  it('이번 가게의 새 주문과 딸린 기록만 지우고 남으면 준비되지 않은 것으로 본다', async () => {
+    const manifest = buildFixtureManifest({ runId, project: 'chromium', accounts });
+    const adapter = memoryAdapter();
+    await seedFixture(adapter, manifest);
+    const created = {
+      'orders/new-order': { storeId: manifest.storeId, reservationId: 'hold-1' },
+      'checkoutReservations/hold-1': { orderId: 'new-order' },
+      'payments/new-order': { orderId: 'new-order' },
+      'notifications/notice-1': { orderId: 'new-order' },
+      'notificationDeliveries/delivery-1': { orderId: 'new-order' },
+      'legalOrderRecords/legal-1': { orderId: 'new-order' },
+    };
+    const unrelated = {
+      'orders/other-order': { storeId: 'other-store', reservationId: 'hold-2' },
+      'checkoutReservations/hold-2': { orderId: 'other-order' },
+      'payments/other-order': { orderId: 'other-order' },
+      'orderCounters/20270117': { value: 3 },
+    };
+    for (const [docPath, data] of Object.entries({ ...created, ...unrelated })) {
+      adapter.docs.set(docPath, data);
+    }
+
+    const before = await verifyFixture(adapter, manifest, { expectAbsent: true });
+    assert.ok(before.remainingDocuments.includes('orders/new-order'));
+    await cleanupFixture(adapter, manifest);
+    const after = await verifyFixture(adapter, manifest, { expectAbsent: true });
+    assert.equal(after.ready, true);
+    for (const docPath of Object.keys(created)) assert.equal(adapter.docs.has(docPath), false);
+    for (const docPath of Object.keys(unrelated)) assert.equal(adapter.docs.has(docPath), true);
   });
 });
 
