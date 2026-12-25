@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { forwardRef, Inject, Injectable, Optional } from '@nestjs/common';
+import { forwardRef, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { AlertOnJobFailure } from '../common/job-failure-alert';
 import { toFirestoreData } from '../common/firestore/firestore-data';
 import { FirestoreService } from '../firestore/firestore.service';
 import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
-import { OPS_ALERT_LINKS } from '../ops-alerts/ops-alert-links';
+import { OPS_ALERT_LINKS, orderAlertLink } from '../ops-alerts/ops-alert-links';
 import { OpsAlertService } from '../ops-alerts/ops-alert.service';
 import { PaymentsService } from '../payments/payments.service';
 import { AligoClient, normalizeAligoRecipientPhone, type ProviderOutcome } from './aligo.client';
@@ -76,8 +76,12 @@ function notificationDeliveryLeaseExpiryMillis(
   return Number.NaN;
 }
 
-// 알리고 계정 수준 오류(모든 발송이 막힘)와 운영자가 할 일.
+// 알리고 계정·연결 수준 오류(모든 발송이 막힘)와 운영자가 할 일.
 const ALIGO_ACCOUNT_FAILURE_GUIDE: Record<string, { title: string; action: string }> = {
+  PROVIDER_UNREACHABLE: {
+    title: '알리고 연결 실패',
+    action: '고정 IP 중계 서버(Fixie)의 상태와 사용량, 알리고 장애를 확인하세요.',
+  },
   INSUFFICIENT_BALANCE: { title: '알리고 잔액 부족', action: '알리고 관리자에서 충전하세요.' },
   UNAUTHORIZED_IP: {
     title: '알리고 허용 IP 아님',
@@ -92,6 +96,8 @@ const ALIGO_ACCOUNT_FAILURE_GUIDE: Record<string, { title: string; action: strin
 
 @Injectable()
 export class NotificationsService {
+  private readonly logger = new Logger(NotificationsService.name);
+
   constructor(
     @Inject(FirestoreService)
     private readonly firestore: FirestoreService,
@@ -164,6 +170,13 @@ export class NotificationsService {
     let observedOutcome: ProviderOutcome | null = null;
     let observedReceipt: string | null = null;
     let observedAttemptId: string | null = null;
+    let unverifiedReported = false;
+    // 보냈는지 알 수 없는 알림은 다시 보내지 않으므로 사람이 확인하게 남긴다. 한 번만 한다.
+    const reportUnverified = async (notificationId: string | null) => {
+      if (unverifiedReported) return;
+      unverifiedReported = true;
+      await this.reportUnverifiedNotice(orderId ?? null, templateCode, notificationId);
+    };
 
     try {
       const orderSnap = orderId ? await this.firestore.doc(`orders/${orderId}`).get() : null;
@@ -250,6 +263,7 @@ export class NotificationsService {
           providerReceipt,
           attemptId,
         });
+        await reportUnverified(notificationId);
         return;
       }
 
@@ -262,7 +276,11 @@ export class NotificationsService {
         return;
       }
 
-      await this.alertAccountLevelFailure(classification.permanentErrorReason);
+      await this.alertAccountLevelFailure(
+        raw['providerUnreachable'] === true
+          ? 'PROVIDER_UNREACHABLE'
+          : classification.permanentErrorReason,
+      );
       if (orderId) {
         await this.createCustomerNoticeFailedIssue(orderId, templateCode, notificationId);
       }
@@ -286,6 +304,7 @@ export class NotificationsService {
           providerReceipt: observedReceipt,
           attemptId: observedAttemptId,
         }).catch(() => undefined);
+        await reportUnverified(null);
         throw error;
       }
       await this.finishNotificationDelivery(idempotencyKey, 'FAILED', leaseId).catch(
@@ -975,6 +994,58 @@ export class NotificationsService {
         notificationId,
         failureStage: 'sms_fallback',
       },
+    });
+  }
+
+  /**
+   * 보냈는지 확인할 수 없는 고객 알림을 운영 기록으로 연다(기록이 열리면 텔레그램이 간다). 주문이 없거나
+   * 기록을 남기지 못하면 텔레그램으로 바로 알린다. 같은 멱등 키로는 다시 시도되지 않으므로 throw하지 않는다.
+   */
+  async reportUnverifiedNotice(
+    orderId: string | null,
+    templateCode: string,
+    notificationId: string | null,
+  ): Promise<void> {
+    if (orderId) {
+      try {
+        const orderSnap = await this.firestore.doc(`orders/${orderId}`).get();
+        const order = orderSnap.exists ? orderSnap.data()! : {};
+        await this.issueWriter.createOrMergeIssue({
+          storeId: (order['storeId'] as string | undefined) ?? '',
+          orderId,
+          paymentId: null,
+          type: 'CUSTOMER_NOTICE_FAILED',
+          status: 'OPEN',
+          severity: 'warning',
+          title: '고객 안내 확인 필요',
+          message:
+            '고객 알림을 보냈는지 확인할 수 없습니다. 알리고 전송 내역을 보고, 안 갔으면 다시 알려 주세요.',
+          idempotencyKey: `customer-notice-failed:${orderId}:${templateCode}`,
+          latestSnapshot: {
+            orderStatus: order['status'] ?? null,
+            templateCode,
+            notificationId,
+            failureStage: 'delivery_unknown',
+          },
+        });
+        return;
+      } catch (error) {
+        this.logger.error(
+          `확인이 필요한 고객 알림을 기록하지 못했습니다 (orderId=${orderId}, ${templateCode}, error=${error instanceof Error ? error.name : 'unknown'})`,
+        );
+      }
+    }
+    if (!this.opsAlerts?.enabled) return;
+    await this.opsAlerts.send({
+      level: 'warning',
+      title: '고객 안내 확인 필요',
+      lines: [
+        '고객 알림을 보냈는지 확인할 수 없습니다.',
+        `알림 ${templateCode}`,
+        '알리고 전송 내역을 확인하세요.',
+      ],
+      links: [orderAlertLink(orderId, OPS_ALERT_LINKS.operations)],
+      dedupeKey: `notice-unverified:${orderId ?? '-'}:${templateCode}`,
     });
   }
 

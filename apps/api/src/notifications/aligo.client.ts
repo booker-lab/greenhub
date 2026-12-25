@@ -48,6 +48,49 @@ function aligoTimeoutMessage(channelLabel: string): string {
   return `${channelLabel} 요청이 ${ALIGO_REQUEST_TIMEOUT_MS}ms 안에 끝나지 않아 접수 여부를 확인할 수 없습니다. blind retry 없이 수동 확인이 필요합니다.`;
 }
 
+// 연결 단계에서만 나는 오류 코드. 요청을 보내기 전에 끊겼다는 뜻이다.
+const NOT_CONNECTED_ERROR_CODES: ReadonlySet<string> = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
+// 연결된 뒤에도 날 수 있어 connect 호출에서 났을 때만 연결 전 실패로 보는 코드.
+const CONNECT_ONLY_ERROR_CODES: ReadonlySet<string> = new Set([
+  'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+]);
+// undici ProxyAgent가 CONNECT 거절(407·402·429 등)에 던지는 문구. 터널이 열리지 않아 ALIGO에 닿지 않는다.
+const PROXY_REJECTED_PATTERN = /^Proxy response \((\d{3})\) !== 200 when HTTP Tunneling$/;
+
+/**
+ * 요청이 ALIGO에 닿기 전에 끊긴 것이 확실하면 그 이유를 돌려주고, 닿았는지 모르면 null을 돌려준다.
+ * 이유에는 오류 코드와 중계 서버 응답 번호만 담는다(프록시 주소·인증 정보는 담지 않는다).
+ */
+export function aligoNotReachedReason(error: unknown): string | null {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current && typeof current === 'object'; depth += 1) {
+    const { code, syscall, message, cause } = current as {
+      code?: unknown;
+      syscall?: unknown;
+      message?: unknown;
+      cause?: unknown;
+    };
+    const rejected = typeof message === 'string' ? PROXY_REJECTED_PATTERN.exec(message) : null;
+    if (rejected) return `중계 서버가 연결을 거절했습니다(${rejected[1]}).`;
+    if (
+      typeof code === 'string' &&
+      (NOT_CONNECTED_ERROR_CODES.has(code) ||
+        (CONNECT_ONLY_ERROR_CODES.has(code) && syscall === 'connect'))
+    ) {
+      return `연결하지 못했습니다(${code}).`;
+    }
+    current = cause;
+  }
+  return null;
+}
+
 /**
  * 수신번호를 ALIGO에 보낼 단일 국내 휴대폰 번호(숫자만)로 정규화한다. 공백·하이픈·괄호는
  * 제거하고 +82 국가번호는 0으로 바꾼다. 쉼표 등으로 여러 번호를 이은 값이나 휴대폰 형식이
@@ -270,9 +313,13 @@ export type NotificationDeliveryResult = {
   errorMessage?: string;
   // 최종 실패를 만든 ALIGO 영구 사유. 영구 사유가 아니거나 성공이면 없음/null.
   permanentErrorReason?: AligoPermanentErrorReason | null;
+  // 알림톡과 문자가 모두 ALIGO에 닿기 전에 끊겨 실패했다(중계 서버·네트워크 문제라 모든 발송이 막힌다).
+  providerUnreachable?: boolean;
 };
 
 type ProviderAttemptResult = {
+  // 요청이 ALIGO에 닿기 전에 끊긴 것이 확실하다. 다시 보내도 겹치지 않는다.
+  notReached?: boolean;
   outcome: ProviderOutcome;
   providerReceipt: string | null;
   errorMessage?: string;
@@ -419,6 +466,7 @@ export class AligoClient {
     let alimtalkAttemptsUsed = 0;
     let lastErrorClass: ProviderErrorClass = 'RETRYABLE';
     let alimtalkPermanentReason: AligoPermanentErrorReason | null = null;
+    let alimtalkNotReached = false;
 
     for (
       let attempt = 0;
@@ -462,6 +510,7 @@ export class AligoClient {
       }
       lastErrorClass = result.errorClass ?? 'RETRYABLE';
       alimtalkPermanentReason = result.permanentReason ?? null;
+      alimtalkNotReached = result.notReached === true;
       this.recordProviderAttemptError('alimtalk', result);
       errorMessage = result.errorMessage ?? errorMessage;
       const hasNextAttempt =
@@ -542,6 +591,7 @@ export class AligoClient {
       needsVerify: false,
       errorMessage: smsResult.errorMessage ?? errorMessage,
       permanentErrorReason: smsResult.permanentReason ?? null,
+      providerUnreachable: alimtalkNotReached && smsResult.notReached === true,
     };
   }
 
@@ -747,6 +797,16 @@ export class AligoClient {
       }
       return { outcome: 'ACCEPTED', providerReceipt: parseAlimtalkReceipt(json) };
     } catch (e) {
+      const notReached = timeout.signal.aborted ? null : aligoNotReachedReason(e);
+      if (notReached) {
+        return {
+          outcome: 'REJECTED',
+          notReached: true,
+          providerReceipt: null,
+          errorClass: 'RETRYABLE',
+          errorMessage: `알림톡 요청이 알리고에 닿지 않았습니다. ${notReached}`,
+        };
+      }
       return {
         outcome: 'UNKNOWN',
         providerReceipt: null,
@@ -827,6 +887,16 @@ export class AligoClient {
       }
       return { outcome: 'ACCEPTED', providerReceipt: parseSmsReceipt(json) };
     } catch (e) {
+      const notReached = timeout.signal.aborted ? null : aligoNotReachedReason(e);
+      if (notReached) {
+        return {
+          outcome: 'REJECTED',
+          notReached: true,
+          providerReceipt: null,
+          errorClass: 'RETRYABLE',
+          errorMessage: `문자 요청이 알리고에 닿지 않았습니다. ${notReached}`,
+        };
+      }
       return {
         outcome: 'UNKNOWN',
         providerReceipt: null,

@@ -183,7 +183,8 @@ provider 응답은 `classifyAlimtalkProviderError()`/`classifySmsProviderError()
 - `RATE_LIMITED`: HTTP 429 또는 발송·요청·호출 한도/제한/초과 문구. 같은 채널을 `rateLimitBackoffMs` 이상 쉬게 한 뒤 재시도한다.
 - `RETRYABLE`: 일시/시간 초과/5xx 등 일시 오류. bounded backoff 뒤 같은 채널을 재시도한다.
 - `PERMANENT`: 명시적 요청 오류. 같은 채널 재시도를 멈춘다. 원인별로 SMS fallback 여부가 다르다(`ALIGO_PERMANENT_ERROR_SMS_FALLBACK`): 잔액 부족·송신 IP 미인증·계정 인증 오류·발신번호 미등록처럼 SMS도 같은 원인으로 실패하는 경우는 SMS를 건너뛰고, 템플릿·발신 프로필 오류처럼 알림톡에만 해당하는 경우는 SMS fallback 1회로 넘긴다. ALIGO는 `-99` 하나에 여러 원인을 담으므로 확인된 문구와 `-101`만 영구 사유로 분류하고, 사유를 알 수 없는 `-99`는 기존 재시도를 유지한다. 발송 기록에 `errorClass`·`permanentErrorReason`을 남긴다(#357).
-- `UNKNOWN`: 응답 파싱·transport 불확실. 재시도하지 않고 수동 확인 대상(`needsVerify`)으로 남긴다.
+- `RETRYABLE`(연결 전 실패): 요청이 ALIGO에 닿기 전에 끊긴 것이 확실한 경우(연결 거부, 주소 조회 실패, 연결 시간 초과, 고정 IP 중계 서버의 CONNECT 거절)다. 겹칠 일이 없으므로 다시 보내고 SMS fallback까지 시도한다. 알림톡과 문자가 모두 닿지 못하면 결과에 `providerUnreachable`을 싣고 "알림톡 발송 막힘: 알리고 연결 실패" 긴급 알림을 보낸다(`aligoNotReachedReason()`).
+- `UNKNOWN`: 응답 파싱·transport 불확실, 8초 시간 초과. 닿았는지 모르므로 재시도하지 않고 수동 확인 대상(`needsVerify`)으로 남긴다. 주문 알림이면 운영 기록(`CUSTOMER_NOTICE_FAILED`, "고객 안내 확인 필요", `failureStage=delivery_unknown`)을 열어 텔레그램이 가게 하고, 주문이 없거나 기록을 남기지 못하면 텔레그램으로 바로 알린다.
 
 `UNKNOWN` 결과는 접수 여부가 불확실하므로 SMS fallback을 포함한 blind 재발송을 하지 않는다. 위 4~7의 시도 상한은 유지되지만, `PERMANENT`는 3회를 다 채우지 않을 수 있다.
 
@@ -417,6 +418,7 @@ state → withdrawal → retention evidence → sender gating의 lifecycle을 �
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-25 | 연결 전 실패는 다시 보내고, 보냈는지 알 수 없는 결과는 운영 기록과 텔레그램으로 남긴다 |
 | 2026-10-24 | 코드 대조: 판매자 입력 변수의 링크·전화번호 고정 문구 대체와 취소 사유 입력 거부, 상태 전이 알림 멱등 키 형식과 보류 3회차 알림 상한(#549) 반영 |
 | 2026-10-21 | 주문 상태 전이 고객 알림을 응답 뒤 발송(`OrderNoticeDispatcher`: 주문별 순서, 예외 재시도 2회, 최종 예외 운영 알림, 종료 시 30초 대기)으로 변경 |
 | 2026-10-09 | 알림 본문 변수 한 줄 정리·변수별 길이 상한(이름 링크 차단), 수신번호 단일 휴대폰 형식 강제, legacy 공동구매 처리 lease·알림 멱등 키 반영 |
