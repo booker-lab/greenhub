@@ -44,9 +44,9 @@ export interface RedeliveryFeeCommand {
 /** 손님이 이미 결제해 거절할 때 붙이는 코드. */
 export const REDELIVERY_FEE_ALREADY_PAID = 'REDELIVERY_FEE_ALREADY_PAID';
 
-export const FEE_ALREADY_PAID_MESSAGE = '손님이 이미 결제했어요. 재배송비를 바꿀 수 없어요.';
+export const FEE_ALREADY_PAID_MESSAGE = '고객이 이미 결제했어요. 재배송비를 바꿀 수 없어요.';
 export const FEE_PAYMENT_IN_PROGRESS_MESSAGE =
-  '손님이 결제하고 있어요. 잠시 뒤 다시 시도해 주세요.';
+  '고객이 결제하고 있어요. 잠시 뒤 다시 시도해 주세요.';
 export const FEE_ORDER_CHANGED_MESSAGE =
   '그사이 주문이 바뀌었어요. 지금 상태를 확인한 뒤 다시 시도해 주세요.';
 export const FEE_NOT_ADJUSTABLE_MESSAGE = '지금은 재배송비를 바꿀 수 없어요.';
