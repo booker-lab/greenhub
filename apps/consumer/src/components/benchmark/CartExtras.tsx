@@ -41,6 +41,7 @@ export function isIcheonAddress(value: string): boolean {
 /** 결제 전에 배송 지역을 미리 확인(icheon-precheck). 주소 찾기 창으로 고른 주소만 판정한다. */
 export function IcheonPrecheck() {
   const [result, setResult] = useState<{ address: string; ok: boolean } | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
   if (!isFeatureOn('icheon-precheck')) return null;
   return (
     <div className="p-4" style={{ border: 'var(--border)', borderRadius: 'var(--radius)' }}>
@@ -62,6 +63,8 @@ export function IcheonPrecheck() {
           type="button"
           onClick={() => {
             const daum = (window as unknown as { daum?: Window['daum'] }).daum;
+            // 주소 찾기는 화면이 다 뜬 뒤에 받는다. 아직 없으면 눌러도 열 수 없다고 알린다.
+            setUnavailable(!daum?.Postcode);
             if (!daum?.Postcode) return;
             new daum.Postcode({
               oncomplete(data) {
@@ -85,6 +88,15 @@ export function IcheonPrecheck() {
           주소로 확인
         </button>
       </div>
+      {unavailable && (
+        <p
+          role="alert"
+          className="m-0 mt-3 p-0 text-sm font-bold"
+          style={{ color: 'var(--color-danger)' }}
+        >
+          주소 찾기를 불러오지 못했어요. 잠시 뒤 다시 눌러 주세요.
+        </p>
+      )}
       {result && (
         <p
           role="status"

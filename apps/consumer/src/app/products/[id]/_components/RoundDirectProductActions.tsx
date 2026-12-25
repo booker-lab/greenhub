@@ -61,10 +61,22 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
   const showWish = isFeatureOn('wishlist') && wishRoundId !== null;
   const wishlist = useRoundWishlist(wishRoundId, isFeatureOn('wishlist'));
   const restock = useRestockSubscriptions(isFeatureOn('restock-alert'));
+  const [restockError, setRestockError] = useState<string | null>(null);
   const showRestock = isFeatureOn('restock-alert') && !roundProduct.isPurchasable;
   const totalAmount = roundProduct.item.roundPrice * quantity;
   const notOpenYet = roundProduct.state === 'current' && roundProduct.round?.status === 'SCHEDULED';
   const soldOut = roundProduct.state === 'sold_out';
+
+  async function handleRestock() {
+    const subscribed = restock.ids.has(product.id);
+    setRestockError(null);
+    if ((await restock.toggle(product.id)) !== 'error') return;
+    setRestockError(
+      subscribed
+        ? '알림 신청을 취소하지 못했어요. 다시 눌러 주세요.'
+        : '알림을 신청하지 못했어요. 다시 눌러 주세요.',
+    );
+  }
 
   function optionFields(selection?: OptionSelection) {
     return selection
@@ -219,7 +231,7 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
               variant={restock.ids.has(product.id) ? 'default' : 'outline'}
               className="flex-[2]"
               aria-pressed={restock.ids.has(product.id)}
-              onClick={() => void restock.toggle(product.id)}
+              onClick={() => void handleRestock()}
             >
               {restock.ids.has(product.id)
                 ? '다음 회차 알림 신청함'
@@ -234,6 +246,11 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
           style={{ color: 'var(--color-text-secondary)' }}
         >
           찜은 이 휴대폰에만 남고, 이번 회차가 끝나면 비워져요.
+        </p>
+      )}
+      {showRestock && restockError && (
+        <p role="alert" className="m-0 mt-1.5 p-0 text-sm" style={{ color: 'var(--color-danger)' }}>
+          {restockError}
         </p>
       )}
       {showRestock && (

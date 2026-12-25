@@ -60,6 +60,11 @@ export function isOrderCallback(raw: string | null | undefined, origin?: string)
   return /^\/(cart|checkout)(\/|\?|#|$)/.test(safeCallbackPath(raw, origin));
 }
 
+/** 복귀 주소가 결제 화면인지. 장바구니 없이 "바로 구매"로 온 손님도 고른 상품이 있다. */
+export function isCheckoutCallback(raw: string | null | undefined, origin?: string): boolean {
+  return /^\/checkout(\/|\?|#|$)/.test(safeCallbackPath(raw, origin));
+}
+
 /**
  * 이미 로그인한 손님을 로그인 화면에서 보낼 곳. 복귀 주소가 로그인 화면 자신이면(`/login?callbackUrl=%2Flogin`)
  * 같은 화면으로 다시 보내 빈 화면에 갇히므로 홈으로 보낸다.
