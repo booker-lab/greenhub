@@ -24,7 +24,6 @@ import {
 import {
   cancellationLeaseExpiryMillis,
   type SaleRoundRecord,
-  timestampMillis,
 } from '../sale-rounds/sale-round-state.contract';
 import { summarizeAdminPayouts } from './_lib/admin-settlements-query';
 import { isoOrNull } from './_lib/iso-or-null';

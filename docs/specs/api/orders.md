@@ -485,6 +485,10 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
   authoritative GET으로 현재 상태를 확인한다.
   `GET` 성공 시 현재 authoritative state를 사용하고,
   `GET` 실패 시 상태 확인 경고 + 위험 command 제한 + 수동 재확인을 따른다.
+- 판매자 앱(2026-12-25)은 상태 변경·보류·배송 후 환불·고객 사유 종결에서 연결 끊김·시간 초과(40초)·`5xx`를
+  "결과 모름"으로 다룬다(`apps/seller/src/hooks/useOrderStatusUpdate.outcome.ts`, 어드민과 같은 구분). 같은 명령을
+  다시 보내지 않고 주문을 다시 읽어 실제 상태를 보이며, 다시 읽지도 못하면 다시 확인할 때까지 명령 버튼을 막는다.
+  처리 중에는 확인 창이 닫히지 않고, 실패 이유는 창을 닫아도 화면에 남는다.
 - `delivery-hold`는 별도의 replay/idempotency 시스템을 만들지 않는다.
   held 상태에서 동일 hold 또는 다른 reason hold 재요청은 sequential `403`,
   동시 race loser는 `409`이다.
@@ -579,6 +583,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-25 | §12.1 판매자 앱이 결과를 모르는 명령 뒤에 주문을 다시 읽어 보이고, 처리 중에는 확인 창을 닫지 않음 |
 | 2026-12-25 | §7 판매자 목록·상세에 취소 진행 상태 `cancellationProgress`(처리 중·멈춤) 추가. 판매자 앱은 그 주문에 준비 시작·포장을 권하지 않음 |
 | 2026-12-25 | §5 `acquisition.source`에 `instagram`·`kakao` 추가(API 먼저 배포), §7 판매자 상세에 온 곳 값 하나 `acquisitionSource` 추가 — 사용자 결정 Q115 |
 | 2026-12-24 | §5 회차 주문 생성에 선택 칸 `acknowledgedOrders`(주문 ID와 확인한 때의 결제 상태)와 409 `SAME_ITEM_ORDER_EXISTS` 추가 — 시도 ID가 바뀐 재주문, 확인한 뒤 결제된 주문, 예전 시도를 이어 쓰는 재요청에서 같은 상품을 두 번 결제하는 일을 막음(칸이 없는 옛 앱에는 미적용, 서버 먼저 배포) |

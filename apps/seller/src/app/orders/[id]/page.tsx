@@ -4,11 +4,12 @@ import { readRouteParam } from '@greenhub/shared';
 import { useParams, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import type { ReactNode } from 'react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConfirmModal } from '@/components/ConfirmModal';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { EmptyState, LoadingState } from '@/components/StateViews';
+import { describeOrderCommandFailure } from '@/hooks/useOrderStatusUpdate.outcome';
 import { isCancellationStopped } from '@/lib/order-cancellation';
 import { Button } from '../../../components/Button';
 import { CancelOrderModal } from './_components/CancelOrderModal';
@@ -109,6 +110,7 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
     view,
     refresh,
     reconcile,
+    reload,
   } = useOrderDetail(orderId);
   // 직전 mutation command 성공 여부를 기억한다.
   // PATCH 성공 + 재조회 실패를 command 실패로 잘못 표현하지 않기 위한 최소 구분이다.
@@ -119,8 +121,8 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
   }, [reconcile]);
   const {
     actionLoading,
-    actionError,
-    setActionError,
+    actionFailure,
+    setActionFailure,
     showPrepareForm,
     setShowPrepareForm,
     preparedAt,
@@ -138,7 +140,7 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
     handleShipParcel,
     handleHold,
     handleReleaseHold,
-  } = useOrderDetailActions(storeId, orderId, handleReconciled);
+  } = useOrderDetailActions(storeId, orderId, reload, handleReconciled);
   const {
     issues,
     unreadableCount,
@@ -152,6 +154,12 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
   useEffect(() => {
     if (!isStale && !refreshing) setMutationConfirmed(false);
   }, [isStale, refreshing]);
+
+  // 실패 안내는 화면 위쪽에 있고 버튼은 아래에 있어, 새 안내가 생기면 보이는 곳으로 옮긴다.
+  const failureRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (actionFailure) failureRef.current?.scrollIntoView({ block: 'center' });
+  }, [actionFailure]);
 
   if (view === 'LOADING') {
     return <LoadingState fullPage />;
@@ -281,6 +289,10 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
   // 폼을 연 사이 취소가 시작됐으면 준비 시작을 더 권하지 않는다.
   const prepareFormOpen = showPrepareForm && canPrepare;
   const cancelLabel = isHeld ? '주문 취소·환불' : '주문 취소';
+  // 창 안에는 서버가 거절한 이유만 보인다. 결과를 모르면 창을 닫고 화면에서 알린다.
+  const actionError = actionFailure?.kind === 'rejected' ? actionFailure.message : null;
+  // 결과도 지금 상태도 모르면 같은 명령을 다시 보내지 않게 막는다. 다시 확인에 성공하면 풀린다.
+  const commandLocked = actionLoading || (actionFailure?.kind === 'unknown' && isStale);
   const showFooter =
     !isReadonly &&
     !prepareFormOpen &&
@@ -353,6 +365,20 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
               </button>
             </div>
           )}
+          {actionFailure && (
+            <p
+              ref={failureRef}
+              role="alert"
+              className={`${TEXT} rounded-[8px] p-3`}
+              style={{
+                fontSize: 'var(--font-size-sm)',
+                color: 'var(--color-danger)',
+                backgroundColor: 'var(--color-danger-surface)',
+              }}
+            >
+              {describeOrderCommandFailure(actionFailure, isStale)}
+            </p>
+          )}
           <OrderInfoSection order={order} productName={productName} groupConfig={groupConfig} />
           <OrderOperationsSection
             order={order}
@@ -365,15 +391,6 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
             onAction={executeAction}
             role={session?.user.role ?? null}
           />
-
-          {actionError && (
-            <p
-              className={`${TEXT} text-center`}
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-danger)' }}
-            >
-              {actionError}
-            </p>
-          )}
 
           {prepareFormOpen && (
             <PrepareForm
@@ -395,6 +412,9 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
             storeId={storeId}
             orderId={orderId}
             order={order}
+            locked={commandLocked}
+            reloadOrder={reload}
+            onUnknown={setActionFailure}
             onClosed={handleReconciled}
           />
 
@@ -403,6 +423,9 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
               storeId={storeId}
               orderId={orderId}
               status={order.status}
+              locked={commandLocked}
+              reloadOrder={reload}
+              onUnknown={setActionFailure}
               onRefunded={handleReconciled}
             />
           )}
@@ -426,12 +449,15 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
             <div className="flex flex-col gap-2.5">
               {canPrepare && (
                 <Button
-                  onClick={() => setShowPrepareForm(true)}
-                  disabled={actionLoading}
+                  onClick={() => {
+                    setActionFailure(null);
+                    setShowPrepareForm(true);
+                  }}
+                  disabled={commandLocked}
                   size="md"
                   className="h-11 w-full"
                   style={{
-                    backgroundColor: 'var(--primary)',
+                    backgroundColor: commandLocked ? undefined : 'var(--primary)',
                     fontWeight: 'var(--fw-bold)',
                   }}
                 >
@@ -441,11 +467,11 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
               {canShipParcel && (
                 <Button
                   onClick={handleShipParcel}
-                  disabled={actionLoading}
+                  disabled={commandLocked}
                   size="md"
                   className="h-11 w-full"
                   style={{
-                    backgroundColor: 'var(--primary)',
+                    backgroundColor: commandLocked ? undefined : 'var(--primary)',
                     fontWeight: 'var(--fw-bold)',
                   }}
                 >
@@ -455,14 +481,14 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
               {actions.releaseHold && (
                 <Button
                   onClick={() => {
-                    setActionError(null);
+                    setActionFailure(null);
                     setShowReleaseConfirm(true);
                   }}
-                  disabled={actionLoading}
+                  disabled={commandLocked}
                   size="md"
                   className="h-11 w-full"
                   style={{
-                    backgroundColor: 'var(--primary)',
+                    backgroundColor: commandLocked ? undefined : 'var(--primary)',
                     fontWeight: 'var(--fw-bold)',
                   }}
                 >
@@ -472,10 +498,10 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
               {actions.hold && (
                 <Button
                   onClick={() => {
-                    setActionError(null);
+                    setActionFailure(null);
                     setShowHoldModal(true);
                   }}
-                  disabled={actionLoading}
+                  disabled={commandLocked}
                   size="md"
                   variant="outline-gray"
                   className="h-11 w-full"
@@ -486,8 +512,11 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
               {/* 취소는 환불을 동반해 되돌릴 수 없으므로 주 행동과 같은 무게로 두지 않고 작은 보조 버튼으로 낮춘다. */}
               {canCancel && (
                 <Button
-                  onClick={() => setShowCancelModal(true)}
-                  disabled={actionLoading}
+                  onClick={() => {
+                    setActionFailure(null);
+                    setShowCancelModal(true);
+                  }}
+                  disabled={commandLocked}
                   size="sm"
                   variant="subtle-destructive"
                   className="h-11 self-center"
@@ -511,7 +540,6 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
         onClose={() => {
           setShowCancelModal(false);
           setCancelReason('');
-          setActionError(null);
         }}
         onConfirm={handleCancel}
       />
@@ -522,7 +550,6 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
         actionError={actionError}
         onClose={() => {
           setShowHoldModal(false);
-          setActionError(null);
         }}
         onSubmit={handleHold}
       />

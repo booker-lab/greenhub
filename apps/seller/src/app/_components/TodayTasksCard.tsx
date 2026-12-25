@@ -24,7 +24,7 @@ function ReadStateLine({ name, read }: { name: string; read: HomeReadState }) {
   if (read.error === null && read.hasLoaded) return null;
   const failed = read.error !== null;
   return (
-    <div className="flex min-h-11 flex-row flex-nowrap items-center justify-between gap-2.5">
+    <div className="mb-1.5 flex min-h-11 flex-row flex-nowrap items-center justify-between gap-2.5">
       <p
         className={`${TEXT} break-keep`}
         role={failed ? 'alert' : 'status'}
