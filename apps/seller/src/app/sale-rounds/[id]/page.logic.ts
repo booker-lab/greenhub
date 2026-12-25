@@ -92,6 +92,23 @@ export function resolveRoundCancellationProgress(
   return Number.isFinite(leaseExpiresAt) && leaseExpiresAt > nowMs ? 'RUNNING' : 'STUCK';
 }
 
+/** 회차 목록 카드의 문제 상자에 쓸 말. 회차 취소가 멈췄으면 그 말이 제목이고, 배송 보류는 있을 때만 아래 줄에 쓴다. */
+export function describeRoundAttention(
+  round: Pick<SaleRound, 'status' | 'cancellation' | 'counters'>,
+  nowMs: number,
+): { title: string; detail: string | null; cancellationStuck: boolean } {
+  const heldOrderCount = round.counters.heldOrderCount;
+  const heldOrders = `배송 보류 ${heldOrderCount.toLocaleString()}건`;
+  if (resolveRoundCancellationProgress(round, nowMs) !== 'STUCK') {
+    return { title: heldOrders, detail: null, cancellationStuck: false };
+  }
+  return {
+    title: '회차 취소가 끝나지 않았어요',
+    detail: heldOrderCount > 0 ? heldOrders : null,
+    cancellationStuck: true,
+  };
+}
+
 /** 회차 취소 버튼 — 관리자 계정만 본다(사용자 결정). 멈춘 취소는 "다시 진행"으로 보인다. */
 export function resolveRoundCancelAction(
   round: Pick<SaleRound, 'status' | 'cancellation'>,

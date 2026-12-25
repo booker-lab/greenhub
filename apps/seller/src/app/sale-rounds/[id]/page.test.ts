@@ -5,6 +5,7 @@ import type { SellerSaleRound } from '@/hooks/useSaleRounds';
 import {
   applyQuietRefresh,
   buildRoundPageData,
+  describeRoundAttention,
   getRoundAction,
   hasUnsavedRoundEdits,
   isRoundCancelConfirmationValid,
@@ -351,5 +352,49 @@ describe('회차 상세를 켜 두면 조용히 다시 읽는다', () => {
     );
     expect(refresh.match(/!canRefreshRef\.current\(\)/g)).toHaveLength(2);
     expect(refresh).not.toContain('setDetailLoading');
+  });
+});
+
+describe('회차 목록 카드의 문제 상자', () => {
+  const NOW = Date.parse('2026-11-09T01:00:00.000Z');
+  const stuck: SellerSaleRound = {
+    ...ROUND,
+    status: 'CLOSED',
+    cancellation: {
+      status: 'LOCAL_FAILED',
+      reason: '판매 회차 취소',
+      failedOrderId: null,
+      updatedAt: '2026-11-09T00:59:00.000Z',
+      completedAt: null,
+    },
+  };
+  const held = (round: SellerSaleRound) => ({
+    ...round,
+    counters: { ...round.counters, heldOrderCount: 2 },
+  });
+
+  it('회차 취소가 멈췄으면 그 말을 제목으로 쓰고 0건인 배송 보류는 쓰지 않는다', () => {
+    expect(describeRoundAttention(stuck, NOW)).toEqual({
+      title: '회차 취소가 끝나지 않았어요',
+      detail: null,
+      cancellationStuck: true,
+    });
+    expect(describeRoundAttention(held(stuck), NOW).detail).toBe('배송 보류 2건');
+  });
+
+  it('취소가 멈추지 않았으면 배송 보류 건수가 제목이다', () => {
+    expect(describeRoundAttention(held(ROUND), NOW)).toEqual({
+      title: '배송 보류 2건',
+      detail: null,
+      cancellationStuck: false,
+    });
+  });
+
+  it('멈춘 취소는 회차 화면으로, 배송 보류는 주문 목록으로 보낸다', () => {
+    const list = readFileSync(new URL('../page.tsx', import.meta.url), 'utf8');
+    expect(list).toMatch(
+      /\{cancellationStuck && \(\s+<ButtonLink\s+render=\{<Link href=\{`\/sale-rounds\//,
+    );
+    expect(list).toMatch(/\{hasHeldOrders && \(\s+<ButtonLink\s+render=\{<Link href="\/orders/);
   });
 });
