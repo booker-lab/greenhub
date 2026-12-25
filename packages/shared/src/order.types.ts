@@ -147,6 +147,9 @@ export interface MarketingConsentInput {
   agreedAt?: string // ISO8601
 }
 
+/** 끝나지 않은 취소·환불. in_progress = 처리 중, stopped = 멈춰서 확인이 필요함 */
+export type OrderCancellationProgress = 'in_progress' | 'stopped'
+
 export interface Order {
   id: string
   orderNumber?: string               // YYYYMMDD-NNNNNN. 신규 발급분만 존재 — 기존 주문은 undefined (폴백 표시)
@@ -182,6 +185,7 @@ export interface Order {
   packageLabel?: string | null       // 포장 겉면 라벨 문구 — 회차 주문만, 선물이면 보내는 분 이름, 없으면 키가 없다
   postDeliveryRefund?: PostDeliveryRefundRecord | null // 배송 후 환불 기록 — 환불한 주문만 존재
   customerFaultClosure?: CustomerFaultClosureRecord | null // 고객 사유 종결 기록 — 종결한 주문만 존재
+  cancellationProgress?: OrderCancellationProgress // 판매자 주문 응답에만 — 취소·환불이 끝나지 않은 주문만, 없으면 키가 없다
   createdAt: string // ISO8601
   updatedAt: string // ISO8601
   // Denormalized fields — 드라이버 앱 실시간 표시용

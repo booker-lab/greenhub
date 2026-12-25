@@ -9,6 +9,7 @@ import { ConfirmModal } from '@/components/ConfirmModal';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { EmptyState, LoadingState } from '@/components/StateViews';
+import { isCancellationStopped } from '@/lib/order-cancellation';
 import { Button } from '../../../components/Button';
 import { CancelOrderModal } from './_components/CancelOrderModal';
 import { CustomerFaultClosureSection } from './_components/CustomerFaultClosureSection';
@@ -276,9 +277,12 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
   const canShipParcel = actions.shipParcel;
   // 상품 파손 보류는 재배송 준비 버튼이 없어도 보류 주문이다(취소 버튼 문구·확인 창 제목에 쓴다).
   const isHeld = order.status === 'DELIVERY_HELD';
+  // 폼을 연 사이 취소가 시작됐으면 준비 시작을 더 권하지 않는다.
+  const prepareFormOpen = showPrepareForm && canPrepare;
+  const cancelLabel = isHeld ? '주문 취소·환불' : '주문 취소';
   const showFooter =
     !isReadonly &&
-    !showPrepareForm &&
+    !prepareFormOpen &&
     (canPrepare || canCancel || canShipParcel || actions.hold || actions.releaseHold);
   const deliveryDate =
     order.saleType === 'normal'
@@ -369,7 +373,7 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
             </p>
           )}
 
-          {showPrepareForm && (
+          {prepareFormOpen && (
             <PrepareForm
               order={order}
               deliveryDate={deliveryDate}
@@ -486,7 +490,7 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
                   variant="subtle-destructive"
                   className="h-11 self-center"
                 >
-                  {isHeld ? '주문 취소·환불' : '주문 취소'}
+                  {isCancellationStopped(order) ? '취소 다시 시도' : cancelLabel}
                 </Button>
               )}
             </div>

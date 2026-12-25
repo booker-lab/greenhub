@@ -87,6 +87,8 @@ export interface MarketingConsentInput {
     copyVersion: string;
     agreedAt?: string;
 }
+/** 끝나지 않은 취소·환불. in_progress = 처리 중, stopped = 멈춰서 확인이 필요함 */
+export type OrderCancellationProgress = 'in_progress' | 'stopped';
 export interface Order {
     id: string;
     orderNumber?: string;
@@ -122,6 +124,7 @@ export interface Order {
     packageLabel?: string | null;
     postDeliveryRefund?: PostDeliveryRefundRecord | null;
     customerFaultClosure?: CustomerFaultClosureRecord | null;
+    cancellationProgress?: OrderCancellationProgress;
     createdAt: string;
     updatedAt: string;
     productName?: string;
