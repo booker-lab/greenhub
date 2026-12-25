@@ -3,9 +3,9 @@
  * 운영 배포 기록을 GitHub Release로 남긴다. `.github/workflows/production-deploy.yml`의 `record` job이
  * 배포 job 뒤에 부른다. 배포 기록 PR(docs/memory.md)을 손으로 쓰던 일을 대신한다.
  *
- *   node scripts/release/release-record.mjs --sha=<40자리> --scope=<deploy-plan.mjs의 범위> \
+ *   node scripts/release/release-record.mjs --sha=<40자리> --scope=<deploy-scopes.mjs의 범위> \
  *     --api-platform=<railway|cloudrun> --e2e-run-id=<회차 E2E run ID> --run-id=<배포 run ID> \
- *     --results=<배포 결과 파일> [--outcome=<배포 job 결과, 기본 success>]
+ *     --results=<배포 결과 파일> [--outcome=<배포 job 결과, 기본 success>] [--run-attempt=<배포 job의 실행 번호, 기본 1>]
  *
  * - 결과 파일은 한 줄에 `단계<TAB>JSON`이다(배포 job이 production-deploy.mjs 출력을 모은 것).
  * - tag는 `prod-<KST 날짜>-<SHA 앞 8자리>`. 같은 이름이 이미 있으면 뒤에 run ID를 붙인다.
@@ -16,17 +16,18 @@
  * - 본문 첫 줄에 기계용 범위 표식(`<!-- release-scope: api -->`)을 남긴다. 표식이 없는 옛 Release는
  *   이름의 `범위 <scope>`로 읽고, 그것도 없으면 all로 본다.
  * - outcome이 success가 아니면 "부분 배포"다. 결과 파일에 있는 끝난 대상만 표식(`<!-- release-targets: api,seller -->`)과
- *   함께 남기고, 뒤의 배포도 그 대상만 이 기록을 직전 배포로 본다. 끝난 대상이 없으면 남기지 않는다.
+ *   함께 남기고, 뒤의 배포도 그 대상만 이 기록을 직전 배포로 본다. API는 `/health`가 지정 SHA를 답한 것까지, 생략한 앱은
+ *   운영 내용이 지정 SHA와 같은 것까지 확인된 때만 끝난 것으로 센다. 시작한 단계가 없으면 남기지 않는다.
  * - 범위가 all이고 끝까지 성공했을 때만 Latest로 표시한다. 일부 범위·부분 배포는 기록만 남긴다.
- * - 같은 배포 run의 Release가 이미 있으면 새로 만들지 않는다(job 재실행). 부분 배포 뒤 같은 run을 다시 실행해
- *   결과가 달라졌으면 새로 만든다.
+ * - 같은 배포 run의 같은 실행(run attempt)이 이미 있으면 새로 만들지 않는다. 같은 run을 다시 실행해 또 배포했으면
+ *   새로 만든다. record job만 다시 돌 때는 실행 번호가 그대로이도록 배포 job이 넘긴 번호를 쓴다.
  *
  * 자격 증명: GITHUB_TOKEN(contents:write). 출력하지 않는다. JSON 한 줄을 출력하고, 실패하면 exit 1.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { SCOPE_TARGETS, SCOPES } from './deploy-plan.mjs';
+import { assertScope, SCOPE_TARGETS, SCOPES } from './deploy-scopes.mjs';
 import { assertSha, FRONTEND_APPS, REPO_NAME, REPO_ORG } from './production-deploy.mjs';
 
 export const TAG_PREFIX = 'prod-';
@@ -49,7 +50,8 @@ const MAX_BODY_LENGTH = 120_000;
 
 export const runUrl = (runId) => `${REPO_URL}/actions/runs/${runId}`;
 /** 본문에서 배포 run을 찾는 줄. 줄 끝까지 맞춰 run 123이 run 1234와 겹치지 않게 한다. */
-const runLine = (runId) => `- 배포 run: ${runUrl(runId)}`;
+const runLine = (runId, runAttempt = '1') =>
+  `- 배포 run: ${runUrl(runId)}${Number(runAttempt) > 1 ? `/attempts/${runAttempt}` : ''}`;
 /** 본문 첫 줄의 기계용 범위 표식. 화면에는 보이지 않는다. */
 export const scopeMark = (scope) => `<!-- release-scope: ${scope} -->`;
 
@@ -70,7 +72,7 @@ const targetsMark = (targets) => `<!-- release-targets: ${targets.join(',')} -->
 
 /** 부분 배포 기록이면 끝난 대상, 아니면 null. */
 function partialTargets(release) {
-  const mark = /^<!-- release-targets: ([a-z,]+) -->$/m.exec(release?.body ?? '');
+  const mark = /^<!-- release-targets: ([a-z,]*) -->$/m.exec(release?.body ?? '');
   return mark ? mark[1].split(',').filter((target) => Object.hasOwn(TARGETS, target)) : null;
 }
 
@@ -79,14 +81,17 @@ export function releaseTargets(release) {
   return partialTargets(release) ?? SCOPE_TARGETS[releaseScope(release)];
 }
 
-/** 배포 결과에서 끝난 대상을 고른다. 예비 서버는 운영 대상이 아니라 세지 않는다. */
-function completedTargets(results, scope) {
+/** 배포 결과에서 끝난 것이 확인된 대상을 고른다. 예비 서버는 운영 대상이 아니라 세지 않는다. */
+function completedTargets({ results, scope, sha }) {
   const done = new Set();
   for (const { step, result } of results) {
     if (!result || result.ok === false) continue;
-    if (step === 'railway' || step === 'cloudrun') done.add('api');
-    else if (step === 'vercel') done.add(result.app);
-    else done.add(step);
+    // API는 배포 명령이 끝난 것만으로는 부족하고, 운영 /health가 지정 SHA를 답해야 한다.
+    if (step === 'health' && result.commit === sha) done.add('api');
+    if (step === 'vercel' && (result.status !== 'skipped' || result.sameContentAs)) {
+      done.add(result.app);
+    }
+    if (step === 'indexes' || step === 'rules') done.add(step);
   }
   return SCOPE_TARGETS[scope].filter((target) => done.has(target));
 }
@@ -200,7 +205,7 @@ export function describeResult({ step, result, raw }) {
         label: `${result.app}(Vercel)`,
         value:
           result.status === 'skipped'
-            ? `빌드 생략 ${code(result.deploymentId)} — ${result.reason ?? ''} 운영은 직전 배포 그대로`
+            ? `빌드 생략 — ${result.reason ?? ''}. 운영은 ${code(result.servedDeploymentId)} 그대로`
             : code(result.deploymentId),
       };
     case 'rules':
@@ -269,6 +274,12 @@ export function renderChanges({ previous, segments, notes }) {
 }
 
 function partialLine({ scope, outcome, targets }) {
+  if (targets.length === 0) {
+    return (
+      `- **부분 배포**: 배포 run이 끝까지 성공하지 못했고(결과 ${code(outcome)}) 끝난 것이 확인된 대상이 없다. ` +
+      '아래 표의 대상은 이미 바뀌었을 수 있으니 배포 run과 운영 상태를 본다.'
+    );
+  }
   const left = SCOPE_TARGETS[scope].filter((target) => !targets.includes(target));
   const detail = left.length
     ? `끝나지 않은 대상: ${targetNames(left)}. 이 대상은 중간 상태일 수 있으니 배포 run을 본다.`
@@ -282,6 +293,7 @@ export function buildReleaseBody({
   apiPlatform,
   e2eRunId,
   runId,
+  runAttempt,
   results,
   previous,
   changes,
@@ -297,9 +309,9 @@ export function buildReleaseBody({
     ...(partial ? [partialLine({ scope, outcome, targets })] : []),
     `- SHA: ${code(sha)}`,
     `- 범위: ${code(scope)} · API: ${code(apiPlatform)}`,
-    runLine(runId),
+    runLine(runId, runAttempt),
     `- 원격 회차 E2E run: ${runUrl(e2eRunId)}`,
-    previousLine(previous),
+    ...(targets.length ? [previousLine(previous)] : []),
     '',
     '### 배포 결과',
     '',
@@ -314,7 +326,10 @@ export function buildReleaseBody({
     lines.push('배포 결과가 전달되지 않았다. 배포 run 요약을 본다.');
   }
   lines.push('', '### 변경', '');
-  lines.push(changes?.trim() || '직전 배포 Release가 없어 변경 목록을 생략했다.');
+  const noChanges = targets.length
+    ? '직전 배포 Release가 없어 변경 목록을 생략했다.'
+    : '끝난 것이 확인된 대상이 없어 변경 목록을 생략했다.';
+  lines.push(changes?.trim() || noChanges);
   const body = `${lines.join('\n')}\n`;
   return body.length > MAX_BODY_LENGTH
     ? `${body.slice(0, MAX_BODY_LENGTH)}\n\n(길이 한도로 잘림. 배포 run 요약을 본다.)\n`
@@ -345,6 +360,7 @@ export async function recordRelease({
   apiPlatform,
   e2eRunId,
   runId,
+  runAttempt = '1',
   results,
   outcome = 'success',
   token,
@@ -352,29 +368,29 @@ export async function recordRelease({
   now = new Date(),
 }) {
   assertSha(sha);
-  if (!SCOPES.includes(scope)) throw new Error(`scope는 ${SCOPES.join('|')} 중 하나여야 합니다.`);
+  assertScope(scope);
   if (!API_PLATFORMS.includes(apiPlatform)) {
     throw new Error(`api-platform은 ${API_PLATFORMS.join('|')} 중 하나여야 합니다.`);
   }
   for (const [name, value] of [
     ['e2e-run-id', e2eRunId],
     ['run-id', runId],
+    ['run-attempt', runAttempt],
   ]) {
     if (!/^\d+$/.test(String(value ?? ''))) throw new Error(`${name}은(는) 숫자여야 합니다.`);
   }
   if (!token) throw new Error('GITHUB_TOKEN이 없어 실행을 멈춥니다.');
   const partial = outcome !== 'success';
-  const targets = partial ? completedTargets(results, scope) : SCOPE_TARGETS[scope];
-  if (targets.length === 0) return { status: 'nothing-deployed' };
+  const targets = partial ? completedTargets({ results, scope, sha }) : SCOPE_TARGETS[scope];
+  if (partial && !results.some(({ step }) => step !== 'cloudrun-standby'))
+    return { status: 'nothing-deployed' };
   const call = (options) => github({ token, fetchImpl, ...options });
 
   // 배포 기록은 하루 몇 건이라 첫 쪽(100건)만 본다.
   const releases = (await call({ path: '/releases?per_page=100' })) ?? [];
-  const existing = releases.find((release) => {
-    if (!release.body?.split('\n').includes(runLine(runId))) return false;
-    const recorded = partialTargets(release);
-    return !recorded || (partial && recorded.join() === targets.join());
-  });
+  const existing = releases.find((release) =>
+    release.body?.split('\n').includes(runLine(runId, runAttempt)),
+  );
   if (existing) {
     return { status: 'exists', tag: existing.tag_name, url: existing.html_url };
   }
@@ -418,6 +434,7 @@ export async function recordRelease({
         apiPlatform,
         e2eRunId,
         runId,
+        runAttempt,
         results,
         previous,
         changes,
@@ -463,6 +480,7 @@ export async function main(
     apiPlatform: options['api-platform'],
     e2eRunId: options['e2e-run-id'],
     runId: options['run-id'],
+    runAttempt: options['run-attempt'] || '1',
     results: options.results ? parseResults(readFile(options.results)) : [],
     outcome: options.outcome || 'success',
     token: env.GITHUB_TOKEN?.trim(),

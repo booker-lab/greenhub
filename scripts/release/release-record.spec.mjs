@@ -24,7 +24,7 @@ const RESULTS = [
   'cloudrun-standby\t{"ok":true,"service":"greenhub-api","revision":"greenhub-api-00007","previous":"greenhub-api-00006","image":"img"}',
   'health\t{"ok":true,"commit":"7563488a1b2c3d4e5f60718293a4b5c6d7e8f901"}',
   'vercel\t{"ok":true,"app":"consumer","status":"deployed","deploymentId":"dpl_Consumer1","url":"c.vercel.app"}',
-  'vercel\t{"ok":true,"app":"seller","status":"skipped","deploymentId":"dpl_Seller1","reason":"앱 변경 없음(빌드 생략)"}',
+  'vercel\t{"ok":true,"app":"seller","status":"skipped","deploymentId":"dpl_Seller1","servedDeploymentId":"dpl_SellerLive","sameContentAs":"951044f200000000000000000000000000000000","reason":"앱 변경 없음(빌드 생략)"}',
   'rules\t{"status":"deployed"}',
 ].join('\n');
 
@@ -133,7 +133,7 @@ test('본문: 배포 ID·직전 배포·변경 목록을 담는다', () => {
   assert.match(body, /\| consumer\(Vercel\) \| `dpl_Consumer1` \|/);
   assert.match(
     body,
-    /\| seller\(Vercel\) \| 빌드 생략 `dpl_Seller1` — .* 운영은 직전 배포 그대로 \|/,
+    /\| seller\(Vercel\) \| 빌드 생략 — 앱 변경 없음\(빌드 생략\)\. 운영은 `dpl_SellerLive` 그대로 \|/,
   );
   assert.match(body, /\| Firestore·Storage 규칙 \| 배포됨 \|/);
   assert.match(body, /### 변경\n\n\* fix in #639/);
@@ -567,33 +567,66 @@ test('부분 배포: 끝난 대상이 없으면 Release를 만들지 않는다',
   }
 });
 
-test('부분 배포를 다시 실행해 끝까지 성공하면 새 Release를 Latest로 남긴다', async () => {
+test('부분 배포: API는 /health SHA 확인까지, 생략한 앱은 같은 내용이 확인된 때만 끝난 대상이다', async () => {
+  const [, railway, , health, consumer] = RESULTS.split('\n');
+  const targetsOf = async (lines) => {
+    const { impl, calls } = githubFetch({ releases: [R263], notes: historyNotes });
+    await recordRelease({
+      ...base,
+      results: parseResults(lines.join('\n')),
+      outcome: 'failure',
+      fetchImpl: impl,
+    });
+    return { targets: releaseTargets(createCall(calls).body), body: createdBody(calls) };
+  };
+  assert.deepEqual((await targetsOf([railway, health])).targets, ['api']);
+  // 배포는 됐지만 확인되지 않은 API: 완료로 세지 않되 흔적은 남긴다.
+  const unconfirmed = await targetsOf([railway]);
+  assert.deepEqual(unconfirmed.targets, []);
+  assert.match(unconfirmed.body, /끝난 것이 확인된 대상이 없다/);
+  assert.match(unconfirmed.body, /API\(Railway\) \| 배포 `faa88380-1`/);
+  assert.deepEqual((await targetsOf([consumer, railway])).targets, ['consumer']);
+  const other = `health\t{"ok":true,"commit":"${'0'.repeat(40)}"}`;
+  assert.deepEqual((await targetsOf([consumer, railway, other])).targets, ['consumer']);
+  const skipped = 'vercel\t{"ok":true,"app":"seller","status":"skipped","deploymentId":"dpl_S"}';
+  assert.deepEqual((await targetsOf([consumer, skipped])).targets, ['consumer']);
+});
+
+test('같은 run을 다시 실행하면 실행마다 남기고, 같은 실행은 한 번만 남긴다', async () => {
   const first = githubFetch();
-  await recordRelease({
-    ...base,
-    results: parseResults(RESULTS.split('\n')[1]),
-    outcome: 'failure',
-    fetchImpl: first.impl,
-  });
-  const partial = { ...createCall(first.calls).body, html_url: 'https://github.test/r/partial' };
+  await recordRelease({ ...base, runAttempt: '1', fetchImpl: first.impl });
+  const release = { ...createCall(first.calls).body, html_url: 'https://github.test/r/1' };
+  assert.ok(release.body.includes(`- 배포 run: ${runUrl('40000000001')}\n`));
 
-  // 같은 부분 결과를 다시 기록하지는 않는다.
-  const again = githubFetch({ releases: [partial] });
-  const repeated = await recordRelease({
-    ...base,
-    results: parseResults(RESULTS.split('\n')[1]),
-    outcome: 'failure',
-    fetchImpl: again.impl,
-  });
-  assert.equal(repeated.status, 'exists');
+  // record job만 다시 돌면 deploy의 실행 번호는 그대로다.
+  const again = githubFetch({ releases: [release] });
+  const same = await recordRelease({ ...base, runAttempt: '1', fetchImpl: again.impl });
+  assert.equal(same.status, 'exists');
 
-  // tag가 두 개까지 겹쳐도 비어 있는 이름을 찾는다.
-  const taken = `${partial.tag_name}-${base.runId}`;
-  const retry = githubFetch({ releases: [partial], existingTags: [taken] });
-  const done = await recordRelease({ ...base, fetchImpl: retry.impl });
-  assert.equal(done.status, 'created');
-  assert.equal(done.tag, `${taken}-2`);
-  assert.equal(createCall(retry.calls).body.make_latest, 'true');
+  // 끝까지 성공한 뒤 다시 실행한 배포도, 같은 단계에서 또 실패한 배포도 새 실행이면 남긴다.
+  for (const outcome of ['success', 'failure']) {
+    const retry = githubFetch({
+      releases: [release],
+      existingTags: [`${release.tag_name}-${base.runId}`],
+    });
+    const done = await recordRelease({ ...base, outcome, runAttempt: '2', fetchImpl: retry.impl });
+    assert.equal(done.status, 'created');
+    assert.equal(done.tag, `${release.tag_name}-${base.runId}-2`);
+    const body = createdBody(retry.calls);
+    assert.ok(body.includes(`- 배포 run: ${runUrl('40000000001')}/attempts/2\n`));
+    const third = githubFetch({ releases: [{ ...createCall(retry.calls).body }, release] });
+    const repeated = await recordRelease({
+      ...base,
+      outcome,
+      runAttempt: '2',
+      fetchImpl: third.impl,
+    });
+    assert.equal(repeated.status, 'exists');
+  }
+  await assert.rejects(
+    recordRelease({ ...base, runAttempt: 'x', fetchImpl: first.impl }),
+    /run-attempt/,
+  );
 });
 
 test('workflow: 실패·취소된 배포도 끝난 단계의 결과를 넘기고 기록한다', () => {
@@ -610,4 +643,9 @@ test('workflow: 실패·취소된 배포도 끝난 단계의 결과를 넘기고
   );
   assert.match(record, /OUTCOME: \$\{\{ needs\.deploy\.result \}\}/);
   assert.match(record, /--outcome="\$OUTCOME"/);
+  // record job만 다시 돌면 github.run_attempt가 늘어나므로 deploy job이 넘긴 실행 번호를 쓴다.
+  const deploy = source.slice(source.indexOf('\n  deploy:'), source.indexOf('\n  record:'));
+  assert.match(deploy, /\n {6}attempt: \$\{\{ github\.run_attempt \}\}/);
+  assert.match(record, /RUN_ATTEMPT: \$\{\{ needs\.deploy\.outputs\.attempt \}\}/);
+  assert.match(record, /--run-attempt="\$RUN_ATTEMPT"/);
 });

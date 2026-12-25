@@ -22,11 +22,19 @@ const HOSTS = {
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
 
 /** 운영 상태 흉내: api는 /health commit(null이면 응답 없음), 앱은 운영 도메인이 가리키는 SHA(null이면 403). */
-function production({ api, apiStatus = 200, consumer = LIVE, seller = LIVE, driver = LIVE }) {
+function production({
+  api,
+  apiStatus = 200,
+  consumer = LIVE,
+  seller = LIVE,
+  driver = LIVE,
+  failFirst = 0,
+}) {
   const apps = { consumer, seller, driver };
   const calls = [];
   const fetchImpl = async (url) => {
     calls.push(url);
+    if (calls.length <= failFirst) throw new Error('일시 오류');
     const { pathname } = new URL(url);
     if (pathname === '/health') {
       if (api === null) throw new Error('fetch failed');
@@ -42,8 +50,17 @@ function production({ api, apiStatus = 200, consumer = LIVE, seller = LIVE, driv
   return { fetchImpl, calls };
 }
 
-const plan = (state, sha, scope) =>
-  planDeploy({ sha, scope, token: 't', fetchImpl: production(state).fetchImpl, isAncestor });
+const sleep = async () => {};
+const plan = (state, sha, scope, order) =>
+  planDeploy({
+    sha,
+    scope,
+    order,
+    token: 't',
+    fetchImpl: production(state).fetchImpl,
+    isAncestor,
+    sleep,
+  });
 
 test('새 버전이나 같은 버전을 낼 때는 API가 먼저이고 Vercel을 읽지 않는다', async () => {
   for (const sha of [NEXT, LIVE, SIDE]) {
@@ -53,6 +70,7 @@ test('새 버전이나 같은 버전을 낼 때는 API가 먼저이고 Vercel을
       scope: 'all',
       apps: ['consumer', 'seller', 'driver'],
       order: 'api-first',
+      decidedBy: 'auto',
       runningApi: LIVE,
     });
     assert.equal(calls.length, 1);
@@ -103,32 +121,80 @@ test('앱만 내는 범위는 운영 상태를 읽지 않는다', async () => {
   }
 });
 
-test('API 버전을 읽지 못하면 되돌리기로 보고 앱 버전으로 정한다', async () => {
-  const newer = { api: null, consumer: NEXT, seller: NEXT, driver: NEXT };
-  assert.equal((await plan(newer, LIVE, 'all')).order, 'apps-first');
-  await assert.rejects(plan(newer, LIVE, 'api'), /버전을 읽지 못함.*먼저/);
-  assert.equal((await plan({ api: null }, NEXT, 'all')).order, 'api-first');
-  // 이력에 없는 commit이 떠 있어도 같은 길을 탄다.
-  assert.equal((await plan({ api: '9'.repeat(40) }, NEXT, 'api')).order, 'api-first');
+test('API 버전을 모르면 순서를 추측하지 않고 멈춘다', async () => {
+  for (const scope of ['all', 'work', 'api']) {
+    // 응답 없음, commit 없음, 이력에 없는 commit.
+    for (const api of [null, undefined, '9'.repeat(40)]) {
+      await assert.rejects(
+        plan({ api }, NEXT, scope),
+        /운영 API 버전.*아무것도 배포하지 않았습니다.*order/,
+        `${scope} ${api}`,
+      );
+    }
+  }
   // /health가 503이어도 본문의 commit은 쓴다.
   assert.equal((await plan({ api: LIVE, apiStatus: 503 }, NEXT, 'api')).runningApi, LIVE);
 });
 
-test('되돌리기인데 앱 버전을 읽지 못하면 더 새것으로 본다', async () => {
-  assert.equal((await plan({ api: NEXT, consumer: null }, LIVE, 'all')).order, 'apps-first');
-  await assert.rejects(
-    plan({ api: NEXT, consumer: null }, LIVE, 'api'),
-    /consumer 버전을 읽지 못함\(.*HTTP 403/,
-  );
+test('되돌리기인데 앱 버전을 모르면 멈춘다', async () => {
+  for (const scope of ['all', 'api']) {
+    await assert.rejects(
+      plan({ api: NEXT, consumer: null }, LIVE, scope),
+      /consumer 앱 버전.*HTTP 403.*아무것도 배포하지 않았습니다.*order/,
+    );
+    await assert.rejects(
+      plan({ api: NEXT, consumer: '9'.repeat(40) }, LIVE, scope),
+      /consumer 앱 버전/,
+    );
+  }
   await assert.rejects(
     planDeploy({
       sha: LIVE,
       scope: 'api',
       fetchImpl: production({ api: NEXT }).fetchImpl,
       isAncestor,
+      sleep,
     }),
-    /VERCEL_PRODUCTION_TOKEN 없음/,
+    /VERCEL_PRODUCTION_TOKEN/,
   );
+});
+
+test('일시적인 조회 실패는 몇 번 다시 읽는다', async () => {
+  assert.equal((await plan({ api: LIVE, failFirst: 2 }, NEXT, 'all')).order, 'api-first');
+  await assert.rejects(plan({ api: LIVE, failFirst: 3 }, NEXT, 'all'), /운영 API 버전/);
+  // 앱 조회의 실패도 다시 읽는다.
+  const state = production({ api: NEXT, consumer: NEXT });
+  let aliasFailures = 2;
+  const result = await planDeploy({
+    sha: LIVE,
+    scope: 'all',
+    token: 't',
+    isAncestor,
+    sleep,
+    fetchImpl: async (url) => {
+      if (url.includes('/v4/aliases/') && aliasFailures-- > 0) throw new Error('일시 오류');
+      return state.fetchImpl(url);
+    },
+  });
+  assert.equal(result.order, 'apps-first');
+});
+
+test('사람이 순서를 고르면 운영 상태를 읽지 않고 그대로 따른다', async () => {
+  for (const order of ['api-first', 'apps-first']) {
+    const { fetchImpl, calls } = production({ api: null, consumer: null });
+    const result = await planDeploy({
+      sha: LIVE,
+      scope: 'all',
+      order,
+      fetchImpl,
+      isAncestor,
+      sleep,
+    });
+    assert.equal(result.order, order);
+    assert.equal(result.decidedBy, 'manual');
+    assert.equal(calls.length, 0);
+  }
+  await assert.rejects(plan({ api: LIVE }, NEXT, 'all', 'first'), /order/);
 });
 
 test('main: 인자를 확인하고 status는 세 앱의 운영 SHA를 돌려준다', async () => {
@@ -188,6 +254,23 @@ test('workflow: 입력 선택지와 단계 조건이 범위표와 같다', () =>
   const smoke = stepOf('배포 뒤 확인(post-deploy-smoke)');
   const expected = [...smoke.matchAll(/"\$SCOPE" == '([a-z-]+)'/g)].map((match) => match[1]).sort();
   assert.deepEqual(expected, scopesWith('api'));
+});
+
+test('workflow: 순서 입력은 auto가 기본이고 계획에 그대로 넘긴다', () => {
+  const input = /\n {6}order:\n[\s\S]*?options:\n((?:\s+- [a-z-]+\n)+)/.exec(source);
+  assert.deepEqual(input[1].match(/[a-z][a-z-]*/g), ['auto', 'api-first', 'apps-first']);
+  assert.match(input[0], /default: auto/);
+  assert.match(source, /ORDER: \$\{\{ inputs\.order \}\}/);
+  assert.match(stepOf('배포 순서 정하기'), /--order="\$ORDER"/);
+});
+
+test('workflow: smoke에 범위를 넘기고, 범위 밖 실패는 배포를 막지 않고 알린다', () => {
+  assert.match(stepOf('배포 뒤 확인(post-deploy-smoke)'), /--scope="\$SCOPE"/);
+  const notice = stepOf('범위 밖 검사 실패 알림');
+  assert.match(notice, /if: always\(\) && !cancelled\(\) && steps\.smoke\.outputs\.warnings != ''/);
+  assert.match(notice, /::warning/);
+  assert.match(notice, /sendMessage/);
+  assert.doesNotMatch(notice, /\n\s+exit 1\b/);
 });
 
 test('workflow: 순서를 먼저 정하고, 앱은 정한 순서대로 API 앞이나 뒤에 한 번만 배포한다', () => {

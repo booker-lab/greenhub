@@ -2,7 +2,8 @@
 /**
  * 운영 배포의 범위와 순서를 정한다(읽기 전용). `.github/workflows/production-deploy.yml`이 배포 전에 부른다.
  *
- *   node scripts/release/deploy-plan.mjs plan --sha=<40자리> --scope=<범위> [--api-base=<운영 API 주소>]
+ *   node scripts/release/deploy-plan.mjs plan --sha=<40자리> --scope=<범위> [--order=auto|api-first|apps-first] \
+ *     [--api-base=<운영 API 주소>]
  *   node scripts/release/deploy-plan.mjs status
  *
  * plan: 평소에는 API가 앱보다 먼저 나간다(새 앱이 보내는 칸을 예전 API가 거절하기 때문이다).
@@ -10,7 +11,8 @@
  *   - 운영 API가 지정 SHA 이전(또는 같은) 버전이면 `api-first`.
  *   - 아니면 되돌리기로 보고 세 앱의 운영 버전을 읽는다. 지정 SHA보다 새 앱이 이번 범위 안에 있으면 `apps-first`,
  *     범위 밖에 있으면 아무것도 배포하지 않고 먼저 배포할 범위를 알린다.
- *   - 운영 API 버전을 읽지 못해도 되돌리기로 본다(장애 때 되돌리는 경우가 여기에 든다).
+ *   - 판단에 필요한 버전을 몇 번 읽어도 모르면 추측하지 않고 멈춘다. 장애 때 되돌리기가 막히지 않게 사람이
+ *     `--order`로 순서를 고를 수 있고, 그때는 운영 상태를 읽지 않고 그대로 따른다.
  * status: 세 앱의 운영 도메인이 가리키는 배포의 SHA를 적는다. 배포 도구가 이 값을 읽을 수 있는지 미리 볼 때도 쓴다.
  *
  * git 이력이 있어야 한다(checkout fetch-depth: 0). 자격 증명은 VERCEL_PRODUCTION_TOKEN 하나이고 출력하지 않는다.
@@ -20,6 +22,7 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
+import { assertScope, SCOPE_TARGETS, SCOPES } from './deploy-scopes.mjs';
 import {
   assertSha,
   FRONTEND_APPS,
@@ -27,19 +30,11 @@ import {
   resolveProductionApiBase,
 } from './production-deploy.mjs';
 
-/** 범위가 배포하는 대상. 순서는 기록 표기 순서다. production-deploy.yml의 단계 조건과 같다(spec이 확인). */
-export const SCOPE_TARGETS = Object.freeze({
-  all: Object.freeze(['api', 'consumer', 'seller', 'driver', 'indexes', 'rules']),
-  // 손님 앱을 뺀 서버와 업무 앱. 손님 화면을 그대로 두어야 할 때 쓴다.
-  work: Object.freeze(['api', 'seller', 'driver']),
-  indexes: Object.freeze(['indexes']),
-  api: Object.freeze(['api']),
-  frontends: Object.freeze(['consumer', 'seller', 'driver']),
-  consumer: Object.freeze(['consumer']),
-  'work-apps': Object.freeze(['seller', 'driver']),
-  rules: Object.freeze(['rules']),
-});
-export const SCOPES = Object.freeze(Object.keys(SCOPE_TARGETS));
+export { SCOPE_TARGETS, SCOPES };
+/** 배포 순서를 정하는 방법. auto가 정하지 못할 때만 사람이 고른다(회차 런북 §11.2). */
+export const ORDERS = Object.freeze(['auto', 'api-first', 'apps-first']);
+const READ_ATTEMPTS = 3;
+const READ_INTERVAL_MS = 5_000;
 
 async function gitIsAncestor(ancestor, descendant) {
   try {
@@ -51,14 +46,29 @@ async function gitIsAncestor(ancestor, descendant) {
   }
 }
 
-/** 운영 API가 알려 주는 commit. `/health`가 503이어도 본문의 commit은 읽는다. 못 읽으면 null. */
+/** 운영 API가 알려 주는 commit. `/health`가 503이어도 본문의 commit은 읽는다. */
 async function readRunningApiSha({ apiBase, fetchImpl }) {
-  try {
-    const res = await fetchImpl(`${apiBase}/health`, { signal: AbortSignal.timeout(15_000) });
-    return assertSha((await res.json())?.commit);
-  } catch {
-    return null;
+  const res = await fetchImpl(`${apiBase}/health`, { signal: AbortSignal.timeout(15_000) });
+  const commit = (await res.json())?.commit;
+  if (!commit) throw new Error(`/health에 commit이 없음(HTTP ${res.status})`);
+  return assertSha(commit);
+}
+
+/** 일시적인 조회 실패는 몇 번 다시 읽고, 끝내 모르면 배포 전에 멈추게 던진다. */
+async function readOrStop({ label, read, sleep }) {
+  let reason;
+  for (let attempt = 1; attempt <= READ_ATTEMPTS; attempt += 1) {
+    if (attempt > 1) await sleep(READ_INTERVAL_MS);
+    try {
+      return await read();
+    } catch (error) {
+      reason = error instanceof Error ? error.message : String(error);
+    }
   }
+  throw new Error(
+    `${label}을(를) 확인하지 못해 배포 순서를 정할 수 없습니다(${reason}). 아무것도 배포하지 않았습니다. ` +
+      '잠시 뒤 다시 실행하고, 장애 때문에 기다릴 수 없으면 회차 런북 §11.2를 보고 order 입력으로 순서를 직접 고르세요.',
+  );
 }
 
 /** 이 앱들만 먼저 배포할 수 있는 가장 좁은 범위. */
@@ -70,56 +80,57 @@ function scopeForApps(apps) {
 export async function planDeploy({
   sha,
   scope,
+  order = 'auto',
   apiBase = resolveProductionApiBase(),
   token,
   fetchImpl = fetch,
   isAncestor = gitIsAncestor,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }) {
   assertSha(sha);
-  if (!SCOPES.includes(scope)) throw new Error(`scope는 ${SCOPES.join('|')} 중 하나여야 합니다.`);
-  const targets = SCOPE_TARGETS[scope];
+  const targets = SCOPE_TARGETS[assertScope(scope)];
+  if (!ORDERS.includes(order)) throw new Error(`order는 ${ORDERS.join('|')} 중 하나여야 합니다.`);
   const apps = FRONTEND_APPS.filter((app) => targets.includes(app));
-  if (!targets.includes('api')) return { scope, apps, order: 'api-first', runningApi: null };
+  const plan = (chosen, runningApi = null) => ({
+    scope,
+    apps,
+    order: chosen,
+    decidedBy: order === 'auto' ? 'auto' : 'manual',
+    runningApi,
+  });
+  if (order !== 'auto') return plan(order);
+  if (!targets.includes('api')) return plan('api-first');
 
-  // 비교할 수 없는 commit(이력에 없음)은 지정 SHA에 들어 있지 않은 것으로 본다.
-  const included = async (running) => {
-    if (running === sha) return true;
-    try {
-      return await isAncestor(running, sha);
-    } catch {
-      return false;
-    }
-  };
-  const runningApi = await readRunningApiSha({ apiBase, fetchImpl });
-  if (runningApi && (await included(runningApi))) {
-    return { scope, apps, order: 'api-first', runningApi };
-  }
+  // 지정 SHA가 떠 있는 버전을 담고 있는지까지 한 번에 읽는다. 이력에 없는 commit이면 비교할 수 없어 멈춘다.
+  const inspect = (label, readSha) =>
+    readOrStop({
+      label,
+      sleep,
+      read: async () => {
+        const running = await readSha();
+        return { running, included: running === sha || (await isAncestor(running, sha)) };
+      },
+    });
+  const api = await inspect('운영 API 버전', () => readRunningApiSha({ apiBase, fetchImpl }));
+  if (api.included) return plan('api-first', api.running);
 
   const newer = [];
-  const reasons = [];
   for (const app of FRONTEND_APPS) {
-    let running;
-    try {
+    const { running, included } = await inspect(`${app} 앱 버전`, () => {
       if (!token) throw new Error('VERCEL_PRODUCTION_TOKEN 없음');
-      running = await readDomainSha({ app, token, fetchImpl });
-    } catch (error) {
-      newer.push(app);
-      reasons.push(`${app} 버전을 읽지 못함(${error instanceof Error ? error.message : error})`);
-      continue;
-    }
-    if (await included(running)) continue;
-    newer.push(app);
-    reasons.push(`${app} ${running.slice(0, 8)}`);
+      return readDomainSha({ app, token, fetchImpl });
+    });
+    if (!included) newer.push({ app, running });
   }
-  const outside = newer.filter((app) => !apps.includes(app));
-  if (outside.length > 0) {
+  if (newer.some(({ app }) => !apps.includes(app))) {
+    const list = newer.map(({ app, running }) => `${app} ${running.slice(0, 8)}`).join(', ');
     throw new Error(
-      `운영 API(${runningApi ?? '버전을 읽지 못함'})를 지정 SHA로 되돌리는 배포인데, 이 범위(${scope}) 밖에 더 새 앱이 있습니다: ` +
-        `${reasons.join(', ')}. 앱을 먼저 되돌려야 합니다. 같은 SHA를 범위 ${scopeForApps(newer)}(으)로 먼저 배포한 뒤 ` +
+      `운영 API(${api.running.slice(0, 8)})를 지정 SHA로 되돌리는 배포인데, 이 범위(${scope}) 밖에 더 새 앱이 있습니다: ` +
+        `${list}. 앱을 먼저 되돌려야 합니다. 같은 SHA를 범위 ${scopeForApps(newer.map(({ app }) => app))}(으)로 먼저 배포한 뒤 ` +
         `${scope}을(를) 다시 실행하세요. 아무것도 배포하지 않았습니다.`,
     );
   }
-  return { scope, apps, order: newer.length > 0 ? 'apps-first' : 'api-first', runningApi };
+  return plan(newer.length > 0 ? 'apps-first' : 'api-first', api.running);
 }
 
 /** 세 앱의 운영 도메인이 서비스하는 SHA. */
@@ -134,7 +145,7 @@ export async function main(argv, { env = process.env, fetchImpl = fetch, isAnces
   const [command, ...rest] = argv;
   const options = {};
   for (const arg of rest) {
-    const match = /^--(sha|scope|api-base)=(.*)$/.exec(arg);
+    const match = /^--(sha|scope|order|api-base)=(.*)$/.exec(arg);
     if (!match) throw new Error(`알 수 없는 인자: ${arg}`);
     options[match[1]] = match[2];
   }
@@ -144,6 +155,7 @@ export async function main(argv, { env = process.env, fetchImpl = fetch, isAnces
   return planDeploy({
     sha: options.sha,
     scope: options.scope,
+    order: options.order || 'auto',
     apiBase: resolveProductionApiBase(options['api-base']),
     token,
     fetchImpl,
