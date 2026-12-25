@@ -329,4 +329,26 @@ describe('결제 전에 취소된 주문의 늦은 결제', () => {
       expect(roundCounters()).toMatchObject({ reservedDeliveryAddresses: 0 });
     });
   });
+
+  it('환불이 끝난 뒤 늦게 도착한 실패 기록은 끝난 취소를 되돌리지 않는다', async () => {
+    const orderId = await world.placeOrder();
+    await cancelByConsumer(orderId);
+    world.provider.set(orderId, 'PAID');
+    // 앞 시도의 환불 요청이 시간 초과로 끝나기 전에 다른 시도가 환불을 끝낸다.
+    const refunds = world.payments['finalization']['refunds'];
+    const refundByOrderId = refunds.refundByOrderId.bind(refunds);
+    jest.spyOn(refunds, 'refundByOrderId').mockImplementationOnce(async (...args) => {
+      await refundByOrderId(...args);
+      throw new Error('timeout');
+    });
+
+    await expect(world.webhook('Transaction.Paid', orderId)).rejects.toThrow('timeout');
+
+    expect(world.occ.getData(`payments/${orderId}`)).toMatchObject({ status: 'CANCELLED' });
+    expect(world.order(orderId)).toMatchObject({
+      status: 'CANCELLED',
+      cancellation: { status: 'COMPLETED' },
+    });
+    expect(world.order(orderId)['cancellation']).not.toHaveProperty('autoRefundFailures');
+  });
 });

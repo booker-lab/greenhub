@@ -518,6 +518,7 @@ export class PaymentFinalizationService {
    * 취소 주문 결제 환불이 실패했을 때 남기는 기록. 취소 소유자가 남긴 cancellation 값(사유·처리자 등)을
    * 덮어쓰지 않고 상태만 REFUND_FAILED로 바꾼 뒤 자동 재시도 횟수를 센다. 이 경로가 처음 만든 기록이면
    * owner를 FINALIZATION_REFUND_OWNER('payment-finalization')로 남겨 환불 성공 뒤 이 경로가 마무리할 수 있게 한다.
+   * 그사이 다른 시도가 환불을 끝냈으면(결제 문서가 환불됨) 늦게 도착한 실패이므로 아무것도 쓰지 않는다.
    */
   private async recordCancelledOrderRefundFailure(orderId: string, reason: string) {
     const orderRef = this.firestore.doc(`orders/${orderId}`);
@@ -525,6 +526,9 @@ export class PaymentFinalizationService {
       const snap = await tx.get(orderRef);
       if (!snap.exists) return;
       const order = snap.data() as Record<string, any>;
+      const paymentSnap = await tx.get(this.firestore.doc(`payments/${orderId}`));
+      const payment = paymentSnap.exists ? (paymentSnap.data() as Record<string, any>) : null;
+      if (payment?.['status'] === 'CANCELLED' || payment?.['refundedAt']) return;
       const existing = (order['cancellation'] ?? null) as Record<string, any> | null;
       const now = this.firestore.Timestamp.now();
       const failures =

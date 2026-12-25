@@ -146,7 +146,7 @@ webhook-signature
 
 이 환불은 첫 요청부터 `verifyProviderFirst`(§9)로 PortOne을 먼저 읽는다. 웹훅 재전송·정리 작업이 같은 결제를 다시 부르거나 배송 후 환불·콘솔 수동 환불이 먼저 끝난 결제에는 요청하지 않고 로컬만 `CANCELLED`로 맞춘다.
 
-- 환불 실패 기록: 기존 `cancellation` 값(사유·처리자 등)을 지킨 채 `status`만 `REFUND_FAILED`로 바꾸고 `autoRefundFailures`를 1 올린다. 취소 기록이 없거나 이미 `COMPLETED`였으면 `owner: 'payment-finalization'`을 남긴다. 진행 중 취소는 원래 소유자를 그대로 둔다.
+- 환불 실패 기록: 기존 `cancellation` 값(사유·처리자 등)을 지킨 채 `status`만 `REFUND_FAILED`로 바꾸고 `autoRefundFailures`를 1 올린다. 취소 기록이 없거나 이미 `COMPLETED`였으면 `owner: 'payment-finalization'`을 남긴다. 진행 중 취소는 원래 소유자를 그대로 둔다. 같은 트랜잭션에서 읽은 결제가 이미 환불됐으면 늦게 도착한 실패이므로 아무것도 쓰지 않는다.
 - 환불 성공 뒤 마무리(결제 문서가 `CANCELLED`이거나 `refundedAt`이 있을 때만):
   - `PENDING` + `REFUND_FAILED` 주문: 결제 예약(legacy는 일일 한도)을 `decrementHeld: false`로 돌려주고 `CANCELLED`·`cancellation.status = COMPLETED`로 닫는다. 원래 취소 사유를 지킨다.
   - 이미 `CANCELLED`이고 `owner: 'payment-finalization'`인 진행 기록: `COMPLETED`로 닫는다.
