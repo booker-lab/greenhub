@@ -317,6 +317,46 @@ export type NotificationDeliveryResult = {
   providerUnreachable?: boolean;
 };
 
+/** 알림톡 대체문자의 제목(긴 문자로 갈 때만 보인다). */
+export const ALIMTALK_FAILOVER_SUBJECT = '그린러브 주문 안내';
+
+/** 접수된 알림톡의 실제 전송 결과. 수신번호·본문은 담지 않는다. */
+export type AlimtalkResult =
+  | { state: 'DELIVERED'; reason?: undefined }
+  | { state: 'FAILED'; reason: string | null; smsFallbackSent: boolean }
+  /** 아직 전송 중이거나 결과가 오지 않았다. */
+  | { state: 'PENDING'; reason?: undefined }
+  /** 조회하지 못했다. */
+  | { state: 'UNAVAILABLE'; reason: string | null };
+
+const ALIMTALK_RESULT_REASON_MAX_LENGTH = 100;
+
+/**
+ * 결과 조회(`/akv10/history/detail/`) 응답을 읽는다. 공식 문서는 `rslt`를 "상태", `rslt_message`를 "사유"로만
+ * 적고 성공 값을 밝히지 않는다. 카카오 공통 성공 코드(0)나 성공 문구만 전달로 보고, 다른 값은 실패로 본다.
+ */
+export function parseAlimtalkResult(json: unknown): AlimtalkResult {
+  const record = (json && typeof json === 'object' ? json : {}) as Record<string, unknown>;
+  const text = (value: unknown) =>
+    typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
+  if (Number(record['code'] ?? Number.NaN) !== 0) {
+    return { state: 'UNAVAILABLE', reason: text(record['message']) || null };
+  }
+  const list = record['list'];
+  const row = (Array.isArray(list) ? list[0] : null) as Record<string, unknown> | null | undefined;
+  if (!row || text(row['msgid']).startsWith('Q')) return { state: 'PENDING' };
+  const rslt = text(row['rslt']);
+  const message = text(row['rslt_message']).slice(0, ALIMTALK_RESULT_REASON_MAX_LENGTH);
+  if (/^0+$/.test(rslt) || /^(전송\s*)?(성공|정상)/.test(message)) return { state: 'DELIVERED' };
+  if (!rslt) return { state: 'PENDING' };
+  const smid = text(row['smid']);
+  return {
+    state: 'FAILED',
+    reason: message || `결과 코드 ${rslt}`,
+    smsFallbackSent: smid !== '' && !/^0+$/.test(smid),
+  };
+}
+
 type ProviderAttemptResult = {
   // 요청이 ALIGO에 닿기 전에 끊긴 것이 확실하다. 다시 보내도 겹치지 않는다.
   notReached?: boolean;
@@ -686,6 +726,29 @@ export class AligoClient {
     };
   }
 
+  /** 접수된 알림톡이 실제로 전달됐는지 메시지 ID로 묻는다. 아무것도 보내지 않으며 throw하지 않는다. */
+  async fetchAlimtalkResult(mid: string): Promise<AlimtalkResult> {
+    if (this.outboundDenied || !this.apiKey || !this.userId || !this.aligoFetch) {
+      return { state: 'UNAVAILABLE', reason: '알리고 조회 설정이 없습니다.' };
+    }
+    const timeout = startAligoRequestTimeout();
+    try {
+      const res = await this.aligoFetch('https://kakaoapi.aligo.in/akv10/history/detail/', {
+        method: 'POST',
+        body: new URLSearchParams({ apikey: this.apiKey, userid: this.userId, mid }),
+        signal: timeout.signal,
+      });
+      return parseAlimtalkResult(await res.json());
+    } catch (error) {
+      return {
+        state: 'UNAVAILABLE',
+        reason: aligoNotReachedReason(error) ?? '조회 응답을 받지 못했습니다.',
+      };
+    } finally {
+      timeout.clear();
+    }
+  }
+
   private renderMessage(
     templateCode: ApiNotificationTemplateCode,
     variables: Record<string, string>,
@@ -746,6 +809,11 @@ export class AligoClient {
         receiver_1: phone,
         subject_1: '알림',
         message_1: message,
+        // 접수된 뒤 카카오 전달이 실패하면 알리고가 같은 본문을 문자로 보낸다. 접수가 거절되면 대체문자도
+        // 없으므로 그때만 sendAlimtalk이 문자를 따로 보낸다(두 문자가 겹치지 않는다).
+        failover: 'Y',
+        fsubject_1: ALIMTALK_FAILOVER_SUBJECT,
+        fmessage_1: message,
       });
 
       const res = await this.requireAligoFetch()('https://kakaoapi.aligo.in/akv10/alimtalk/send/', {

@@ -168,6 +168,16 @@ ALIGO는 등록된 송신 IP의 호출만 허용한다(`code=-99 인증되지 �
 6. 성공 채널과 시도 횟수를 결과로 반환한다.
 7. 알림톡과 SMS가 모두 실패하면 최종 실패를 반환한다.
 
+### 대체문자와 실제 결과 확인 (2026-12-25 결정)
+
+ALIGO의 `code=0`은 접수일 뿐이고 카카오 전달은 그 뒤에 실패할 수 있다([공식 문서](https://smartsms.aligo.in/alimapi.html)).
+
+- 알림톡 요청에 대체문자(`failover=Y`, `fsubject_1`, 알림톡과 같은 본문의 `fmessage_1`)를 싣는다. 접수된 뒤 전달이 실패하면 ALIGO가 문자를 보낸다(실패한 건만 문자 요금). 접수가 거절되면 대체문자도 없으므로 그때만 위 5의 SMS를 코드가 보낸다. 두 문자는 겹치지 않는다.
+- 접수된 알림톡은 `notifications.resultCheck`에 `PENDING`으로 남기고, 10분 감시 작업(`NoticeWatchService.checkAlimtalkResults`)이 3분·10분·30분·2시간·8시간·26시간 뒤 최대 여섯 번 `/akv10/history/detail/`로 결과를 묻는다. 끝난 상태는 `DELIVERED`, `SMS_FALLBACK`(대체문자 번호 `smid`가 있음), `FAILED`, `UNCONFIRMED`다.
+- `FAILED`면 운영 기록(`CUSTOMER_NOTICE_FAILED`, `failureStage=alimtalk_result`)을 연다. `SMS_FALLBACK`은 사유만 6시간에 한 번 텔레그램으로 알린다. `UNCONFIRMED`는 건수만 텔레그램으로 알린다. 조회가 모두 실패하면 정기 작업 실패로 드러난다.
+- 공식 문서가 성공일 때의 `rslt` 값을 밝히지 않아, `0`이거나 성공 문구일 때만 전달로 본다. 대체문자 자체의 도착 여부는 확인하지 않는다.
+- 직접 근거: `apps/api/src/notifications/alimtalk-result-watch.spec.ts`.
+
 ### 재시도 backoff와 provider 오류 분류 — `NOTIFICATION_RETRY_BACKOFF_POLICY`
 
 `apps/api/src/notifications/aligo.client.ts`의 `NOTIFICATION_RETRY_BACKOFF_POLICY`가 retry 상한과 지연 범위를 소유한다.
@@ -255,6 +265,7 @@ provider 응답은 `classifyAlimtalkProviderError()`/`classifySmsProviderError()
 - 최종 실패이고 주문이 있으면 `CUSTOMER_NOTICE_FAILED` 계열 운영 이슈를 생성한다.
 - idempotency key가 주어진 알림은 `notificationDeliveries`를 사용해 `PROCESSING`/`SENT` 중복 전달을 차단한다.
 - 실패한 전달은 `FAILED`로 닫히며 후속 운영 처리 대상이 될 수 있다.
+- 서버가 꺼져 `PROCESSING`에 멈춘 전달은 소유 기한(5분)이 지나면 10분 감시 작업이 `NEEDS_VERIFY`로 닫고 "고객 안내 확인 필요" 운영 기록을 연다. 보냈는지 모르므로 다시 보내지 않는다. 접수까지 확인된 것(`lastOutcome=ACCEPTED`)은 `SENT`로 닫는다.
 
 ### 주문 상태 전이 알림은 응답 뒤에 보낸다
 
@@ -418,6 +429,7 @@ state → withdrawal → retention evidence → sender gating의 lifecycle을 �
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-25 | 알림톡 대체문자(`failover`)와 실제 결과 확인, 보내다 멈춘 전달 정리 |
 | 2026-12-25 | 연결 전 실패는 다시 보내고, 보냈는지 알 수 없는 결과는 운영 기록과 텔레그램으로 남긴다 |
 | 2026-10-24 | 코드 대조: 판매자 입력 변수의 링크·전화번호 고정 문구 대체와 취소 사유 입력 거부, 상태 전이 알림 멱등 키 형식과 보류 3회차 알림 상한(#549) 반영 |
 | 2026-10-21 | 주문 상태 전이 고객 알림을 응답 뒤 발송(`OrderNoticeDispatcher`: 주문별 순서, 예외 재시도 2회, 최종 예외 운영 알림, 종료 시 30초 대기)으로 변경 |
