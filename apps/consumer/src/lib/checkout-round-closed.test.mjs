@@ -33,6 +33,7 @@ new Function(
 const {
   ROUND_ORDER_CLOSED_MESSAGE,
   isCheckoutRoundClosed,
+  isPendingItemLimitMessage,
   isRoundOrderClosedRejection,
   msUntilRoundOrderClose,
 } = closedModule.exports;
@@ -108,6 +109,33 @@ test('마감으로 보는 문구는 API 회차 주문 창 계약에 실제로 �
     );
     assert.equal(isRoundOrderClosedRejection(409, { message }), true);
   }
+});
+
+test('1인 상한 거절은 결제 대기 수량이 섞였을 때만 내 주문이 잡은 것으로 본다(API 문구 그대로)', async () => {
+  const capacitySource = await readFile(
+    new URL('../../../api/src/orders/order-capacity.service.ts', import.meta.url),
+    'utf8',
+  );
+  const start = capacitySource.indexOf('function perCustomerItemLimitMessage(');
+  const end = capacitySource.indexOf('\n}\n', start) + 2;
+  assert.ok(start >= 0 && end > start, 'API의 1인 상한 문구 함수');
+  // API가 실제로 만드는 문장으로 확인한다. API 문구가 바뀌면 이 시험이 깨진다.
+  const limitMessage = new Function(
+    `${transpile(capacitySource.slice(start, end))}\nreturn perCustomerItemLimitMessage;`,
+  )();
+  for (const owned of [
+    { held: 3, paid: 0 },
+    { held: 3, paid: 2 },
+  ]) {
+    assert.equal(isPendingItemLimitMessage(limitMessage('호접란', 5, owned)), true);
+  }
+  for (const owned of [
+    { held: 0, paid: 0 },
+    { held: 0, paid: 3 },
+  ]) {
+    assert.equal(isPendingItemLimitMessage(limitMessage('호접란', 5, owned)), false);
+  }
+  assert.equal(isPendingItemLimitMessage(undefined), false);
 });
 
 test('주문 마감 시각까지 남은 시간을 타이머로 걸 수 있을 때만 돌려준다', () => {

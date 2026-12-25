@@ -49,7 +49,9 @@ import {
 } from '@/lib/checkout-messages';
 import { pickCheckoutPrefill, prefillAddress, prefillPhone } from '@/lib/checkout-prefill';
 import {
+  canReorderAfterCancel,
   isCheckoutRoundClosed,
+  isPendingItemLimitMessage,
   isRoundCapacityMessage,
   msUntilRoundOrderClose,
   ROUND_ORDER_CLOSED_MESSAGE,
@@ -83,6 +85,8 @@ import {
 } from '@/lib/payment-redirect';
 import {
   PENDING_ROUND_ORDER_DETAIL,
+  PENDING_ROUND_ORDER_KEPT_NOTICE,
+  PENDING_ROUND_ORDER_REORDER_NOTICE,
   PENDING_ROUND_ORDER_TITLE,
   pendingRoundOrderPath,
 } from '@/lib/pending-round-order';
@@ -607,8 +611,17 @@ function RoundClosedNotice({ onCart, onHome }: { onCart: () => void; onHome: () 
   );
 }
 
-/** 마감으로 보이지만 내 결제 대기 주문이 자리를 잡고 있을 때, 마감 안내 대신 그 주문을 이어서 결제하게 한다. */
-function PendingOrderNotice({ onResume, onCart }: { onResume: () => void; onCart: () => void }) {
+/** 내 결제 대기 주문이 자리나 1인 상한을 잡고 있을 때, 마감·거절 안내 대신 그 주문을 이어서 결제하게 한다. */
+function PendingOrderNotice({
+  canReorder,
+  onResume,
+  onCart,
+}: {
+  /** 그 주문을 취소하면 고친 내용으로 다시 주문할 수 있는지. */
+  canReorder: boolean;
+  onResume: () => void;
+  onCart: () => void;
+}) {
   return (
     <div
       className="mb-3 p-3"
@@ -620,6 +633,10 @@ function PendingOrderNotice({ onResume, onCart }: { onResume: () => void; onCart
         {PENDING_ROUND_ORDER_TITLE}
       </p>
       <p className="m-0 mt-1 text-sm leading-[1.55]">{PENDING_ROUND_ORDER_DETAIL}</p>
+      <p className="m-0 mt-1 text-sm leading-[1.55]">
+        {PENDING_ROUND_ORDER_KEPT_NOTICE}
+        {canReorder && ` ${PENDING_ROUND_ORDER_REORDER_NOTICE}`}
+      </p>
       <div className="mt-3 flex gap-2">
         <Button className="flex-1" onClick={onResume}>
           {RESUME_PAYMENT_LABEL}
@@ -824,10 +841,14 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
   });
   const scheduleError = resolveRoundScheduleError(saleRounds.status, saleRounds.error, !!schedule);
   const staleDetail = staleRoundsDetail(saleRounds.error);
-  // 내 결제 대기 주문이 마지막 자리를 잡고 있어 마감·품절로 보이는 것일 수 있다. 그러면 그 주문을 이어서 결제하게 한다.
+  // 내 결제 대기 주문이 마지막 자리나 1인 상한을 잡고 있어 막힌 것일 수 있다. 그러면 그 주문을 이어서 결제하게 한다.
   const pendingOrder = usePendingRoundOrder({
     enabled:
-      !isLoading && state !== 'done' && (roundClosed || isRoundCapacityMessage(error?.message)),
+      !isLoading &&
+      state !== 'done' &&
+      (roundClosed ||
+        isRoundCapacityMessage(error?.message) ||
+        isPendingItemLimitMessage(error?.message)),
     items: cartItems,
     user: session?.user,
     sessionLoading: sessionStatus === 'loading',
@@ -914,6 +935,7 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
       closedNotice={
         resumeOrder ? (
           <PendingOrderNotice
+            canReorder={canReorderAfterCancel(schedule?.round ?? null, Date.now())}
             onResume={() => router.push(pendingRoundOrderPath(resumeOrder))}
             onCart={() => router.push('/cart')}
           />

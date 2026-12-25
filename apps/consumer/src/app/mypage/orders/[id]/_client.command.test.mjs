@@ -190,6 +190,23 @@ test('결제를 마치지 않은 주문은 마감 뒤 취소 버튼만 없애고
   assert.ok(pending.has('결제를 마치지 않았다면 잠시 뒤 자동으로 취소돼요.'));
 });
 
+test('결제를 마치지 않은 주문도 마감 전에는 이어서 결제하는 버튼과 함께 취소할 수 있다', async () => {
+  const pending = { ...order, status: 'PENDING', canCancel: true };
+  const view = openOrder(pending);
+  assert.ok(view.find('button', '이어서 결제하기'));
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    sent.push(`${init?.method} ${new URL(String(url), 'https://api.test').pathname}`);
+    return { ok: true, status: 200, json: async () => ({ orderId: 'order-1', status: 'CANCELLED' }) };
+  };
+  await view.press('주문 취소');
+  view.server.latest = { ...pending, status: 'CANCELLED', canCancel: false };
+  await view.confirmCancel();
+  assert.equal(sent.filter((call) => call.endsWith('/order-1/cancel')).length, 1);
+  assert.ok(view.has('주문이 취소됐어요'));
+  assert.equal(view.find('button', '이어서 결제하기'), undefined);
+});
+
 test('화면을 열어 둔 사이 마감돼 취소가 거절되면 다시 읽어 버튼 대신 마감 안내를 보인다', async () => {
   const view = openOrder({ ...order, canCancel: true });
   globalThis.fetch = async () => ({

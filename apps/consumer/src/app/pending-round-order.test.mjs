@@ -340,3 +340,58 @@ test('결제 화면: 열린 회차에서 자리가 없다고 거절됐을 때도
   );
   assert.ok(!other.calls.includes('GET /orders'));
 });
+
+const KEPT = '앞 주문은 처음 적은 내용 그대로예요.';
+const REORDER = '바꾸려면 주문 상세에서 그 주문을 취소하고 다시 주문해 주세요.';
+
+test('결제 화면: 1인 상한에 내 결제 대기 주문이 걸리면 그 주문으로 보내고, 못 찾으면 서버 문장을 그대로 둔다', async () => {
+  const round = { ...closedRound, status: 'OPEN', closeReason: null };
+  const head = "'상품 1' 상품은 이번 회차에 한 분당 5개까지 주문할 수 있어요. 결제 중이거나 이미 주문한 수량(3개)이 있어 2개까지만 더 주문할 수 있어요.";
+  const held = {
+    kind: 'failed',
+    message: `${head} 결제를 마치지 않은 이전 결제 시도는 15분 안에 자동으로 풀려요.`,
+  };
+  const mine = await openCheckout({ orders: [myPendingOrder], round }, { state: 'error', error: held });
+  assert.ok(mine.has('결제를 마치지 않은 주문이 있어요.'));
+  assert.ok(mine.has(KEPT));
+  assert.ok(mine.has(REORDER));
+  assert.equal(mine.form().error, null);
+  assert.equal(mine.form().canPay, false);
+  mine.press('이어서 결제하기');
+  assert.deepEqual(mine.pushes, ['/mypage/orders/order-1']);
+
+  const none = await openCheckout({ orders: [], round }, { state: 'error', error: held });
+  assert.equal(none.form().error, held);
+  // 결제한 수량만으로 상한에 닿았으면 주문을 찾지 않는다.
+  const paidOnly = { kind: 'failed', message: head };
+  const paid = await openCheckout(
+    { orders: [myPendingOrder], round },
+    { state: 'error', error: paidOnly },
+  );
+  assert.equal(paid.form().error, paidOnly);
+  assert.ok(!paid.calls.includes('GET /orders'));
+});
+
+test('결제 화면: 앞 주문이 고치기 전 내용이라고 늘 알리고, 다시 주문할 수 있을 때만 취소하고 다시 주문하라고 한다', async () => {
+  // 자리가 차서 닫힌 회차는 취소하면 자리가 풀려 다시 열린다.
+  const full = await openCheckout({ orders: [myPendingOrder] });
+  assert.ok(full.has(KEPT) && full.has(REORDER));
+  for (const round of [
+    { ...closedRound, closeReason: 'MANUAL' },
+    {
+      ...closedRound,
+      closeReason: 'SCHEDULE_ENDED',
+      schedule: { ...closedRound.schedule, orderCloseAt: '2020-01-02T00:00:00.000Z' },
+    },
+  ]) {
+    const closed = await openCheckout({ orders: [myPendingOrder], round });
+    assert.ok(closed.has(KEPT), round.closeReason);
+    assert.ok(!closed.has(REORDER), round.closeReason);
+  }
+  const cart = await openCart({
+    items: [cartItem(1)],
+    orders: [myPendingOrder],
+    soldOut: ['item-1'],
+  });
+  assert.ok(cart.has('결제를 마치지 않은 주문이 있어요.') && !cart.has(KEPT));
+});

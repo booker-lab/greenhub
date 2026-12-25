@@ -34,6 +34,17 @@ export function isRoundCapacityMessage(message: string | undefined): boolean {
   return message !== undefined && ROUND_CAPACITY_MESSAGES.has(message.trim());
 }
 
+/**
+ * 1인 상한(한 분당 n개) 거절 문장의 끝에, 결제 대기 수량이 섞였을 때만 API가 붙이는 문장
+ * (order-capacity.service.ts perCustomerItemLimitMessage). 앞부분은 상품 이름과 개수에 따라 바뀌므로 이 끝만 본다.
+ */
+const PENDING_ITEM_LIMIT_HINT = '결제를 마치지 않은 이전 결제 시도는 15분 안에 자동으로 풀려요.';
+
+/** 결제 화면에 보인 주문 거절 문구가, 내 결제 대기 주문의 수량까지 합쳐 1인 상한을 넘었다는 것인지. */
+export function isPendingItemLimitMessage(message: string | undefined): boolean {
+  return message !== undefined && message.trim().endsWith(PENDING_ITEM_LIMIT_HINT);
+}
+
 /** setTimeout이 받을 수 있는 가장 긴 지연(약 24.8일). 이보다 먼 마감은 타이머를 걸지 않는다. */
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
@@ -67,6 +78,15 @@ export interface CheckoutRoundClosedInput {
   closedByOrderResponse: boolean;
   /** 주문 생성·결제창 진행 중이면 결과를 기다린다(이미 만든 주문의 결제가 끝날 수 있다). */
   paymentInFlight: boolean;
+}
+
+/** 내 결제 대기 주문을 취소하면 같은 회차에 다시 주문할 수 있는지. 자리가 차서 닫힌 회차는 자리가 풀리면 다시 열린다. */
+export function canReorderAfterCancel(
+  round: Pick<SaleRound, 'status' | 'closeReason' | 'schedule'> | null,
+  nowMillis: number,
+): boolean {
+  if (!round || !(Date.parse(round.schedule.orderCloseAt) > nowMillis)) return false;
+  return round.status === 'OPEN' || (round.status === 'CLOSED' && round.closeReason === 'CAPACITY');
 }
 
 /** 체크아웃에 회차 마감 안내를 보이고 결제 버튼을 끌지. */

@@ -18,6 +18,10 @@ import { isCancellingBeforeArrival } from '@/lib/order-delivery-date';
 
 export const PENDING_ROUND_ORDER_TITLE = '결제를 마치지 않은 주문이 있어요.';
 export const PENDING_ROUND_ORDER_DETAIL = '상품을 잠시 맡아 뒀어요. 이어서 결제해 주세요.';
+// 결제 화면에서 여기까지 온 손님은 배송지·수량·요청사항을 고친 것이다. 앞 주문은 고치기 전 내용이라 함께 알린다.
+export const PENDING_ROUND_ORDER_KEPT_NOTICE = '앞 주문은 처음 적은 내용 그대로예요.';
+export const PENDING_ROUND_ORDER_REORDER_NOTICE =
+  '바꾸려면 주문 상세에서 그 주문을 취소하고 다시 주문해 주세요.';
 export const PENDING_ROUND_ORDER_ITEM_LABEL = '결제를 기다리고 있어요';
 
 // 한 손님이 같은 회차에 잡아 둘 수 있는 결제 대기 주문은 3건이다(lib/checkout-hold-limit). 예약이 끝났지만 아직 정리되지
