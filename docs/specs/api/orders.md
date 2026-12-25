@@ -308,6 +308,9 @@ PATCH /stores/:storeId/orders/:orderId/hub-confirm
   `apps/api/src/orders/consumer-order-read-model.ts`가 소유하고, 주문 문서에 새 칸이 생겨도 저절로 실리지 않는다.
   손님 앱이 새 칸을 읽으려면 먼저 이 목록에 더하고 API를 앱보다 먼저 배포한다. 취소 기록은 `cancellation.status`만,
   배송 후 환불 기록은 `reasonCode`·`amount`·`requestedAt`·`completedAt`만 싣는다. 내부 메모와 처리자는 싣지 않는다.
+  시간이 지나 닫힌 뒤 늦게 확인된 결제를 환불한 주문(`cancelReason: timeout`, `latePaymentRefundedAt` 있음)은 손님
+  응답의 `cancelReason`만 "결제가 늦게 확인돼 주문을 받지 못했고 결제한 금액은 모두 환불했어요"로 바꿔 싣는다. 저장된
+  값과 판매자·관리자 응답은 `timeout` 그대로다. 직접 증거: `consumer-order-read-model.spec.ts`.
 - 취소·환불이 끝나지 않은 주문은 seller 목록·상세에 `cancellationProgress`(`in_progress` 처리 중 / `stopped` 멈춤)
   하나로 싣는다(2026-12-25). 멈춤은 어드민 "처리할 일"과 같은 `isStoppedCancellation`으로 판정한다. 내부 상태 이름·
   오류 문구·요청자는 싣지 않고, 취소가 없거나 끝났으면 칸을 만들지 않는다. 판매자 앱은 이 칸이 있으면 주문 상태
@@ -642,6 +645,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-25 | §7 손님 응답에서 늦게 확인된 결제를 환불한 시간 초과 주문의 취소 사유를 환불했다는 문장으로 바꿔 실음(저장값·판매자 응답 그대로) |
 | 2026-12-25 | §5 결제 확정·결제 대기 주문 닫기·회차 주문 취소도 주문 만들기와 같은 줄에 세움. 결제 확정이 먼저이고, 환불 뒤 마무리는 오래 기다려도 끝냄 |
 | 2026-12-25 | §4·§6 결제 전 재배송비를 판매자·관리자가 고치거나, 받지 않거나, 다시 요청하는 요청 셋과 판매자 상세 `redeliveryFeeActions` 추가 |
 | 2026-12-25 | §4 재배송비 상한을 50,000원에서 10,000원으로 내림(새로 매기거나 고칠 때만) |

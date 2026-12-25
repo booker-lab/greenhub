@@ -79,9 +79,19 @@ const NESTED_FIELDS: Readonly<Record<string, readonly string[]>> = {
   postDeliveryRefund: ['reasonCode', 'amount', 'requestedAt', 'completedAt'],
 };
 
+/**
+ * 시간이 지나 닫힌 뒤 늦게 확인된 결제를 환불한 주문의 취소 사유. 저장된 사유(`timeout`)만으로는 돈을 돌려줬다는
+ * 것을 알 수 없어 손님 응답에서만 바꿔 싣는다. 손님 앱은 모르는 사유를 그대로 보이므로 문장으로 보낸다.
+ */
+const LATE_PAYMENT_REFUNDED_REASON =
+  '결제가 늦게 확인돼 주문을 받지 못했고 결제한 금액은 모두 환불했어요';
+
 /** 손님 주문 응답. 조회용으로 정리한 주문(normalizeOrder·withRedeliveryPayment 결과)을 받는다. */
 export function projectConsumerOrder(order: OrderRecord): OrderRecord {
   const projected = pickFields(order, ORDER_FIELDS);
+  if (order['cancelReason'] === 'timeout' && order['latePaymentRefundedAt']) {
+    projected['cancelReason'] = LATE_PAYMENT_REFUNDED_REASON;
+  }
   for (const [field, nestedFields] of Object.entries(NESTED_FIELDS)) {
     if (isRecord(order[field])) projected[field] = pickFields(order[field], nestedFields);
   }
