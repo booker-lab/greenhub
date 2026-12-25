@@ -392,6 +392,11 @@ test('Y3: 토큰은 저장하지 않고 실행마다 getSession()으로 새로 �
   assert.doesNotMatch(pendingPolicySource, /accessToken/);
   assert.doesNotMatch(pendingStoreSource, /accessToken/);
   assert.match(pendingClientSource, /await getSession\(\{ broadcast: false \}\)/);
+  // 옛 토큰을 돌려받았으면(갱신 응답을 잃음) 앱의 세션 재확인에 맡긴다. 여기서 따로 되풀이하지 않는다.
+  assert.match(
+    pendingClientSource,
+    /if \(probedAccessToken\(user\) === null\) requestSessionRecheck\(\);/,
+  );
   // Service Worker·Background Sync를 쓰지 않는다.
   for (const source of [pendingClientSource, pendingRunnerSource, pendingUploaderSource]) {
     assert.doesNotMatch(codeOnly(source), /serviceWorker|SyncManager|sync\.register/);

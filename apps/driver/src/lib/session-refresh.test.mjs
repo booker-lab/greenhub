@@ -5,6 +5,7 @@ import { revalidateSessionToken } from '../../../../packages/shared/src/session-
 import {
   isAccessTokenRefreshOverdue,
   probedAccessToken,
+  requestSessionRecheck,
   retryReadOnceOnUnauthorized,
   SESSION_KEEPALIVE_INTERVAL_MS,
   SESSION_KEEPALIVE_RETRY_MS,
@@ -285,7 +286,10 @@ test('세션 유지: 갱신할 때가 지난 옛 토큰을 돌려받으면 성�
   const tick = async (ms) => {
     elapsed += ms;
     t.mock.timers.tick(ms);
-    for (let index = 0; index < 5; index += 1) await flush();
+    // 토큰 지문 계산(crypto)은 걸리는 시간이 일정하지 않으므로 확인이 시작된 뒤 끝날 때까지 기다린다.
+    await flush();
+    await probing;
+    await flush();
   };
   const now = () => startedAt + elapsed;
   let cookie = { accessToken: 'token-a', refreshToken: 'refresh-a', accessTokenExpires: now() };
@@ -302,18 +306,23 @@ test('세션 유지: 갱신할 때가 지난 옛 토큰을 돌려받으면 성�
     return { ...token, accessToken: 'token-b', accessTokenExpires: now() + 55 * 60_000 };
   };
   let current = 'token-a';
+  let probing = Promise.resolve(null);
+  const probe = async () => {
+    cookie = await revalidateSessionToken(cookie, {
+      verify: async () => ({ kind: 'ok' }),
+      refresh,
+      now,
+    });
+    if (!cookie) return null;
+    return probedAccessToken({
+      accessToken: cookie.accessToken,
+      refreshOverdue: isAccessTokenRefreshOverdue(cookie.accessTokenExpires, now()),
+    });
+  };
   const stop = startSessionKeepAlive({
-    probeAccessToken: async () => {
-      cookie = await revalidateSessionToken(cookie, {
-        verify: async () => ({ kind: 'ok' }),
-        refresh,
-        now,
-      });
-      if (!cookie) return null;
-      return probedAccessToken({
-        accessToken: cookie.accessToken,
-        refreshOverdue: isAccessTokenRefreshOverdue(cookie.accessTokenExpires, now()),
-      });
+    probeAccessToken: () => {
+      probing = probe();
+      return probing;
     },
     currentAccessToken: () => current,
     syncSession: () => {
@@ -358,6 +367,50 @@ test('세션 유지: 화면을 연 세션이 이미 갱신할 때를 넘겼으�
   await flush();
   assert.equal(probeCalls, 1);
   stopFresh();
+});
+
+test('세션 유지: 다른 곳이 청한 재확인은 한 번으로 묶고, 되풀이해 청해도 주기마다 한 번뿐이다', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  let probeCalls = 0;
+  let syncCalls = 0;
+  let next = null;
+  const tick = async (ms) => {
+    t.mock.timers.tick(ms);
+    await flush();
+  };
+  const stop = startSessionKeepAlive({
+    probeAccessToken: async () => {
+      probeCalls += 1;
+      return next;
+    },
+    currentAccessToken: () => 'token-a',
+    syncSession: () => {
+      syncCalls += 1;
+    },
+  });
+  // 대기열이 잇달아 청해도 20초 뒤 한 번 확인하고 새 토큰을 화면에 반영한다.
+  next = 'token-b';
+  requestSessionRecheck();
+  requestSessionRecheck();
+  await tick(SESSION_KEEPALIVE_RETRY_MS);
+  assert.equal(probeCalls, 1);
+  assert.equal(syncCalls, 1);
+
+  // 주기 확인의 재확인과 겹치면 하나만 한다. 그것도 실패했으면 다음 주기까지 더 하지 않는다.
+  next = null;
+  await tick(SESSION_KEEPALIVE_INTERVAL_MS - SESSION_KEEPALIVE_RETRY_MS);
+  assert.equal(probeCalls, 2);
+  requestSessionRecheck();
+  await tick(SESSION_KEEPALIVE_RETRY_MS);
+  assert.equal(probeCalls, 3);
+  requestSessionRecheck();
+  await tick(SESSION_KEEPALIVE_RETRY_MS * 2);
+  assert.equal(probeCalls, 3);
+
+  stop();
+  requestSessionRecheck();
+  await tick(SESSION_KEEPALIVE_INTERVAL_MS);
+  assert.equal(probeCalls, 3);
 });
 
 test('세션은 갱신할 때가 지났는지를 서버 시각으로 싣고, 확인은 그것으로 성공을 가린다', () => {

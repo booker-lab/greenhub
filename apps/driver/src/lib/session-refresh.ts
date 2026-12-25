@@ -92,6 +92,16 @@ export function shouldSyncSessionAccessToken(
   return token !== null && token !== current;
 }
 
+let requestActiveRecheck: (() => void) | null = null;
+
+/**
+ * 세션을 직접 받은 곳(사진 대기열)이 쓸 토큰을 얻지 못했을 때(probedAccessToken이 null) 부른다. 켜져 있는 세션 유지가
+ * SESSION_KEEPALIVE_RETRY_MS 뒤 한 번 확인한다. 이미 예약했거나 이번 주기에 했으면 더 하지 않는다.
+ */
+export function requestSessionRecheck(): void {
+  requestActiveRecheck?.();
+}
+
 /**
  * 주기적으로 세션을 다시 확인한다. 확인이 끝나기 전에는 다음 확인을 겹쳐 보내지 않고,
  * 실패·기한 초과·빈 토큰이면 화면 세션은 그대로 두고 SESSION_KEEPALIVE_RETRY_MS 뒤 한 번만 더 확인한다
@@ -118,19 +128,27 @@ export function startSessionKeepAlive(args: {
   let probing = false;
   let stopped = false;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  // 재확인은 주기마다 한 번이다. 주기·복귀 확인을 새로 하거나 확인에 성공하면 다시 할 수 있다.
+  let rechecked = false;
+  const scheduleRecheck = () => {
+    if (stopped || rechecked) return;
+    rechecked = true;
+    retryTimer = setTimeout(() => probe(false), SESSION_KEEPALIVE_RETRY_MS);
+  };
   const probe = (retryOnFailure: boolean) => {
     if (stopped || probing) return;
     probing = true;
     clearTimeout(retryTimer);
+    if (retryOnFailure) rechecked = false;
     void settleWithin(args.probeAccessToken, args.probeTimeoutMs ?? SESSION_REFRESH_TIMEOUT_MS)
       .then((probed) => {
         if (stopped) return;
         if (usableAccessToken(probed) === null) {
           // 화면이 숨어 있어도 다시 확인한다. 잃은 회전 응답은 유예 안에서만 되찾을 수 있다.
-          if (retryOnFailure)
-            retryTimer = setTimeout(() => probe(false), SESSION_KEEPALIVE_RETRY_MS);
+          if (retryOnFailure) scheduleRecheck();
           return;
         }
+        rechecked = false;
         if (shouldSyncSessionAccessToken(probed, args.currentAccessToken())) args.syncSession();
       })
       .catch(() => undefined)
@@ -138,9 +156,8 @@ export function startSessionKeepAlive(args: {
         probing = false;
       });
   };
-  if (args.refreshOverdue) {
-    retryTimer = setTimeout(() => probe(false), SESSION_KEEPALIVE_RETRY_MS);
-  }
+  if (args.refreshOverdue) scheduleRecheck();
+  requestActiveRecheck = scheduleRecheck;
   const timer = setInterval(() => {
     if (args.isHidden?.()) return;
     probe(true);
@@ -148,6 +165,7 @@ export function startSessionKeepAlive(args: {
   const unsubscribeVisible = args.subscribeVisible?.(() => probe(true));
   return () => {
     stopped = true;
+    if (requestActiveRecheck === scheduleRecheck) requestActiveRecheck = null;
     clearInterval(timer);
     clearTimeout(retryTimer);
     unsubscribeVisible?.();
