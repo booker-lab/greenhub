@@ -308,7 +308,8 @@ export function needsPendingPhotoOrderRead(entry: PendingPhotoSummary): boolean 
 /**
  * 서버에서 읽은 가장 최근 보류(holdAt)와 사진을 찍은 때를 견준다.
  * - usable: 보류가 없었거나 보류 뒤에 찍었다.
- * - before-hold: 보류 전에 찍었다. 다시 배송 중이어도 이 사진으로 완료하지 않는다.
+ * - before-hold: 보류 전에 찍었거나, 찍은 때를 모르는 이전 항목인데 보류 이력이 있다(저장한 때로 대신하면 보류 전
+ *   사진을 가리지 못한다). 다시 배송 중이어도 이 사진으로 완료하지 않는다.
  * - unknown: 보류 이력을 읽지 못했다. 보내지도 지우지도 않는다.
  */
 export function comparePhotoToHold(
@@ -318,7 +319,8 @@ export function comparePhotoToHold(
   if (holdAt === null) return 'usable';
   const heldAt = holdAt === undefined ? Number.NaN : Date.parse(holdAt);
   if (Number.isNaN(heldAt)) return 'unknown';
-  return heldAt >= (entry.capturedAt ?? entry.createdAt) ? 'before-hold' : 'usable';
+  if (entry.capturedAt === undefined) return 'before-hold';
+  return heldAt >= entry.capturedAt ? 'before-hold' : 'usable';
 }
 
 export function isPendingPhotoExpired(entry: PendingPhotoSummary, now: number): boolean {

@@ -197,6 +197,7 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
     try {
       // 판매자 ID나 촬영 때 보류 표시를 모르는 항목(신호 없이 저장한 사진)은 지금 확인한다.
       let storeId = entry.storeId;
+      let { expectedHoldAt } = entry;
       if (needsPendingPhotoOrderRead(entry)) {
         const read = await deps.readOrder(orderId, session.accessToken);
         const stop = async (failure: 'STALE_HOLD' | 'NOT_FOUND' | 'AUTHORITY') => {
@@ -223,6 +224,7 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
           if (compared === 'unknown') return await wait('ORDER_UNKNOWN');
           storeId = read.storeId;
           const resolved = storeId;
+          if (holdUnknown) expectedHoldAt = holdAt;
           entry =
             (await update((current) => ({
               ...current,
@@ -233,12 +235,13 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
           return await stop(read.kind === 'absent' ? 'NOT_FOUND' : 'AUTHORITY');
         }
         // 보낸 적이 있는 사진은 이미 완료돼 주문이 안 보일 수 있다(기사 조회는 완료 주문을 숨긴다).
-        // 같은 키로 다시 보내면 서버가 완료 ACK나 거절로 답한다.
+        // 같은 키로 다시 보내면 서버가 완료 ACK나 거절로 답한다. 보류 이력을 확인하지 못했으므로 "보류 없음"을 실어,
+        // 완료되지 않았는데 보류가 있었던 주문이면 서버가 거절하게 한다.
+        expectedHoldAt ??= null;
       }
 
       const bytes = entry.bytes;
       const idempotencyKey = entry.idempotencyKey;
-      const expectedHoldAt = entry.expectedHoldAt;
       if (bytes === null) return 'busy';
       // 저장한 바이트 그대로 보낸다(다시 인코딩하지 않는다).
       const send = (token: string) =>

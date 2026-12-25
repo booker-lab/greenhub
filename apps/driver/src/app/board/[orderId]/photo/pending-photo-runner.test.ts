@@ -844,14 +844,40 @@ describe('저장부터 하고 실행기 하나가 보낸다', () => {
     expect(harness.sent).toHaveLength(0);
   });
 
-  it('보낸 적이 있는데 주문이 안 보이면 이미 완료됐을 수 있어 같은 사진으로 결과를 확인한다', async () => {
-    const harness = makeHarness({
-      entries: [makeEntry({ expectedHoldAt: undefined, attempts: 1 })],
-      orderRead: { kind: 'absent' },
-      responses: [ack()],
+  it('찍은 때를 모르는 이전 사진은 보류 이력이 없을 때만 보내고, 있으면 다시 찍게 한다', async () => {
+    const legacy = makeEntry({ expectedHoldAt: undefined, attempts: 1 });
+    const read = (holdAt: string | null): PendingPhotoOrderRead => ({
+      kind: 'ok',
+      storeId: 'store-1',
+      status: 'DELIVERING',
+      holdAt,
     });
-    await expect(harness.runner.runOrder('order-1')).resolves.toBe('done');
-    expect(harness.sent.map((request) => request.idempotencyKey)).toEqual([KEY]);
+    const held = makeHarness({
+      entries: [legacy],
+      orderRead: read(new Date(NOW - 7_200_000).toISOString()),
+    });
+    await expect(held.runner.runOrder('order-1')).resolves.toBe('failed');
+    expect(held.sent).toHaveLength(0);
+    expect(held.failed.map((entry) => entry.lastFailure)).toEqual(['STALE_HOLD']);
+
+    const never = makeHarness({ entries: [legacy], orderRead: read(null), responses: [ack()] });
+    await expect(never.runner.runOrder('order-1')).resolves.toBe('done');
+    expect(never.sent.map((request) => request.expectedHoldAt)).toEqual(['none']);
+  });
+
+  it('보낸 적이 있는데 주문이 안 보이면 "보류 없음"을 실어 결과를 확인한다(완료면 ACK, 보류가 있었으면 서버가 거절)', async () => {
+    for (const [response, result] of [
+      [ack(), 'done'],
+      [json(409, { code: 'DELIVERY_PHOTO_STALE_HOLD' }), 'failed'],
+    ] as const) {
+      const harness = makeHarness({
+        entries: [makeEntry({ expectedHoldAt: undefined, attempts: 1 })],
+        orderRead: { kind: 'absent' },
+        responses: [response],
+      });
+      await expect(harness.runner.runOrder('order-1')).resolves.toBe(result);
+      expect(harness.sent).toMatchObject([{ idempotencyKey: KEY, expectedHoldAt: 'none' }]);
+    }
   });
 
   it('다른 키의 사진이 이미 연결된 채 완료만 빠졌으면 한 번 마무리하고 완료로 끝낸다', async () => {

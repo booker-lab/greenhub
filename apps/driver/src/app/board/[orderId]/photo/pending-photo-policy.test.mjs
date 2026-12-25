@@ -128,9 +128,10 @@ test('보류와 견주는 시각은 저장한 때가 아니라 찍은 때다', (
   assert.equal(comparePhotoToHold(late, iso(NOW - 300_000)), 'before-hold');
   assert.equal(comparePhotoToHold(late, iso(NOW - 900_000)), 'usable');
   assert.equal(comparePhotoToHold(late, null), 'usable');
-  // 찍은 때가 없는 이전 항목은 저장한 때로 본다.
+  // 찍은 때를 모르는 이전 항목은 저장한 때로 대신하지 않는다. 보류 이력이 없을 때만 쓴다.
+  assert.equal(comparePhotoToHold(entry(), iso(NOW - 900_000)), 'before-hold');
   assert.equal(comparePhotoToHold(entry(), iso(NOW + 1)), 'before-hold');
-  assert.equal(comparePhotoToHold(entry(), iso(NOW - 1)), 'usable');
+  assert.equal(comparePhotoToHold(entry(), null), 'usable');
   // 확인하지 못하면 쓸 수 있다고 보지 않는다.
   for (const holdAt of [undefined, 'not-a-date']) {
     assert.equal(comparePhotoToHold(late, holdAt), 'unknown', String(holdAt));
