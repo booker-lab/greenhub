@@ -33,6 +33,16 @@ describe('AdminVarietiesClient 배선', () => {
     expect(source).toContain('failure instanceof ApiError');
   });
 
+  it('쓰던 글이 있으면 다른 품종을 고르거나 화면을 떠나기 전에 묻는다', () => {
+    expect(source).toContain('useLeaveGuard(hasVarietyDogamEdits(form, savedForm))');
+    expect(source).toMatch(/guard\.leave\(\(\) => \{\s+setSelectedId\(variety\.id\)/);
+    expect(source).toContain('{guard.dialog}');
+  });
+
+  it('저장하는 사이 다른 품종을 골랐으면 늦게 온 결과로 그 칸을 채우지 않는다', () => {
+    expect(source).toContain('if (selectedIdRef.current === selected.id) fillForm(saved);');
+  });
+
   it('페이지는 클라이언트를 동적 로드한다', () => {
     expect(pageSource).toContain("import('./_client')");
   });
