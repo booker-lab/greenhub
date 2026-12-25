@@ -38,9 +38,8 @@ export default function HomePage() {
       <Suspense fallback={null}>
         <HomeStoreHint />
       </Suspense>
-      <Suspense fallback={null}>
-        <HomeProductList banner={<HeroBanner />} />
-      </Suspense>
+      {/* 불러오는 중 자리까지 첫 HTML에 바로 담는다. Suspense로 감싸면 그 자리와 PC 넓은 틀이 늦게 나타나 화면이 밀린다. */}
+      <HomeProductList banner={<HeroBanner />} />
       <div className="mx-auto mt-10 max-w-[1280px] px-5 pc:px-14">
         <BusinessRelationshipNotice />
         <BusinessInfoFooter />

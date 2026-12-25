@@ -84,12 +84,12 @@ test('API 오류·연결 실패·시간 초과는 단서 없음(null)으로 끝�
   assert.equal(await loadHomeStoreHint(), null);
 });
 
-test('홈 페이지는 단서 조회를 상품 목록과 다른 Suspense에 두어 상품 목록 하이드레이션을 막지 않는다', () => {
+test('홈 페이지는 단서 조회만 Suspense에 두어 상품 목록의 첫 HTML과 하이드레이션을 막지 않는다', () => {
   assert.match(pageSource, /const storeId = await loadHomeStoreHint\(\);/);
   assert.match(pageSource, /<HomeStorePrefetch storeId=\{storeId\} \/>/);
   assert.match(
     pageSource,
-    /<Suspense fallback=\{null\}>\s*<HomeStoreHint \/>\s*<\/Suspense>\s*<Suspense fallback=\{null\}>\s*<HomeProductList /,
+    /<Suspense fallback=\{null\}>\s*<HomeStoreHint \/>\s*<\/Suspense>[\s\S]*<HomeProductList /,
   );
   // 페이지 자체는 단서를 기다리지 않는다.
   assert.match(pageSource, /export default function HomePage\(\)/);
