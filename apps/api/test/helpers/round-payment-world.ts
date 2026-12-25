@@ -186,12 +186,12 @@ export function createRoundPaymentWorld() {
       roundItems: [{ roundItemId: 'i', quantity: 1 }],
       clientOrderRequestId: attempt,
       ...(options.sameItemAgain ? {} : { acknowledgedOrders: [] }),
-    } as never)) as Data;
+    })) as Data;
     return created['orderId'] as string;
   }
 
   const webhook = (type: string, paymentId: string) =>
-    payments.handleWebhook({ type, data: { paymentId, storeId: 'portone-store' } } as never);
+    payments.handleWebhook({ type, data: { paymentId, storeId: 'portone-store' } });
 
   /** 결제까지 끝난 주문. 접수 알림은 지워 이후 알림만 세게 한다. */
   async function placePaidOrder(): Promise<string> {
@@ -225,7 +225,7 @@ export function createRoundPaymentWorld() {
 
   const redeliveryPayment = (orderId: string) => {
     const current = { ...order(orderId), id: orderId } as Data;
-    const charge = occ.getData(`orderCharges/${current['redeliveryChargeId']}`) as Data | undefined;
+    const charge = occ.getData(`orderCharges/${current['redeliveryChargeId']}`);
     return resolveRedeliveryPaymentActionability({
       order: current,
       chargeExists: charge !== undefined,
