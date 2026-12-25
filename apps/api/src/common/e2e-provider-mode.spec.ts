@@ -180,4 +180,20 @@ describe('PortOne E2E 대역 계약', () => {
       type: 'E2E_PAYMENT_OUT_OF_SCOPE',
     });
   });
+
+  it.each(['requested', 'failed'])(
+    '취소 응답 상태가 %s면 실제 PortOne과 같은 오류로 끝나고 결제는 그대로다',
+    async (refundResult) => {
+      const portone = client({
+        ROUND_DIRECT_E2E_PORTONE_FIXTURES_JSON: JSON.stringify({
+          [paymentId]: { amount: 12000, status: 'PAID', refundResult },
+        }),
+      });
+
+      await expect(portone.refund(paymentId, 12000, '테스트 환불')).rejects.toMatchObject({
+        type: 'PORTONE_CANCELLATION_NOT_CONFIRMED',
+      });
+      await expect(portone.getPayment(paymentId)).resolves.toMatchObject({ status: 'PAID' });
+    },
+  );
 });

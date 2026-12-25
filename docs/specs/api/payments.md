@@ -357,7 +357,7 @@ legacy 비택배 주문은 취소 시 daily cap을 반환하고, `schemaVersion:
 4. PortOne `/payments/{paymentId}/cancel`을 claim에 고정된 `Idempotency-Key`(`providerKey`)와 함께 호출한다. 헤더 값은 PortOne 문서(RFC 8941)대로 큰따옴표로 감싸고, 저장하는 키에는 따옴표를 넣지 않는다.
 5. 성공 시 payment를 `CANCELLED`, `refundAmount/refundedAt/refundReason` 기록으로 갱신한다.
 6. 법정 분쟁·고객지원 보존 record를 생성한다.
-7. provider 결과가 불명확(throw·시간 초과·로컬 완료 실패 포함)하면 claim을 해제하지 않고 같은 `providerKey`를 유지한 `UNKNOWN`으로 남기며 `AUTO_REFUND_FAILED` 운영 이슈를 생성한다. 다음 시도는 PortOne 재조회로 `CANCELLED`면 로컬만 수렴하고, 여전히 `PAID`·금액 일치일 때만 같은 key로 다시 요청하며, 그 밖의 상태는 요청 없이 실패로 닫는다.
+7. PortOne은 접수만 됐거나(`REQUESTED`) 실패한(`FAILED`) 취소에도 200으로 답한다. 응답 본문의 `cancellation.status`가 `SUCCEEDED`일 때만 환불 완료로 적고, 아니면(본문을 읽지 못한 때 포함) `PORTONE_CANCELLATION_NOT_CONFIRMED` 오류로 결과 불명확과 같게 다룬다. 확정 환불·재배송비 환불도 같다. provider 결과가 불명확(throw·시간 초과·로컬 완료 실패 포함)하면 claim을 해제하지 않고 같은 `providerKey`를 유지한 `UNKNOWN`으로 남기며 `AUTO_REFUND_FAILED` 운영 이슈를 생성한다. 다음 시도는 PortOne 재조회로 `CANCELLED`면 로컬만 수렴하고, 여전히 `PAID`·금액 일치일 때만 같은 key로 다시 요청하며, 그 밖의 상태는 요청 없이 실패로 닫는다.
 
 이미 `CANCELLED`, `refundedAt` 존재, 다른 유효 claim이 존재하는 경우 외부 환불을 중복 호출하지 않는다. 다른 유효 claim 때문에 끝내지 못한 호출은 `claim_in_flight`를 돌려준다. 결제 확정 경로는 이를 `503`으로, 관리자 환불과 손님·판매자·공동구매 취소는 기존 처리 중 응답(`409`)으로 바꾸고 취소를 완료하지 않는다. 회차 취소·배송 후 환불·`RETRY_REFUND`는 완료 전에 결제를 다시 읽어 `PAID`면 완료하지 않는다. PortOne 요청 뒤 소유권을 잃어 완료를 커밋하지 못한 호출도 결제가 이미 환불됐을 때만 완료로, 아니면 `claim_in_flight`로 답한다.
 
@@ -681,6 +681,7 @@ export interface Payment {
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-25 | PortOne 취소 응답의 `cancellation.status`가 `SUCCEEDED`일 때만 환불 완료로 적음(§9) |
 | 2026-12-25 | 10분 작업이 결제 전에 취소된 회차 주문의 늦은 결제도 찾아 환불함(§8). 이미 취소된 주문의 결제를 환불하면 `LATE_PAYMENT` 안내를 한 번 보냄(§5) |
 | 2026-12-25 | 결제 실패·취소 웹훅은 PortOne을 다시 읽어 실패·취소로 끝난 결제만 닫음(§5·§10). 지금 보류에 필요한 재배송비는 실패해도, 이미 `FAILED`여도 다시 결제할 수 있음 |
 | 2026-12-23 | 주문 확정과 확정 환불을 배타적으로 만들고 한 결제의 환불 키를 하나로 고정(§6). 다른 시도가 처리 중이면 환불 완료 대신 `503`, 중단된 확정 환불과 취소가 끝난 주문의 본 결제 환불은 10분 작업이 같은 키로 최대 5회 이어받아 끝냄(§8). 두 표시의 키가 다르거나 읽을 수 없는 표시는 환불하지 않고 운영 기록으로 넘김. 자동 환불은 소유권 트랜잭션에서 최신 주문으로 대상을 다시 확인하고, 취소 호출자는 다른 시도가 환불 중이면 취소를 끝내지 않음(§9 상태별 표) |

@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { resolveE2EProviderMode } from '../common/e2e-provider-mode';
-import { PortoneError } from './portone.client';
+import { assertCancellationSucceeded, PortoneError } from './portone.client';
 
 const ORDER_CHARGE_PAYMENT_ID_PREFIX = 'order-charge-';
 
@@ -10,7 +10,8 @@ type E2EPaymentFixture = {
   amount: number;
   status?: 'PAID' | 'READY' | 'PENDING' | 'FAILED' | 'CANCELLED';
   lookupStatuses?: Array<'PAID' | 'READY' | 'PENDING' | 'FAILED' | 'CANCELLED'>;
-  refundResult?: 'success' | 'failure';
+  // failure는 요청 자체의 오류, requested·failed는 200으로 답한 취소의 상태다.
+  refundResult?: 'success' | 'failure' | 'requested' | 'failed';
 };
 
 type PaymentData = {
@@ -112,6 +113,12 @@ export class E2EPortoneClient {
     if (fixture.refundResult === 'failure') {
       this.record('refund', paymentId, 'failure');
       throw new PortoneError(503, 'E2E_REFUND_FAILED', 'E2E 환불 실패 fixture입니다.');
+    }
+    if (fixture.refundResult === 'requested' || fixture.refundResult === 'failed') {
+      this.record('refund', paymentId, fixture.refundResult);
+      assertCancellationSucceeded({
+        cancellation: { status: fixture.refundResult.toUpperCase() },
+      });
     }
     this.cancelled.add(paymentId);
     this.record('refund', paymentId, 'success');
