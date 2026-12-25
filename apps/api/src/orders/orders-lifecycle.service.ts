@@ -493,7 +493,8 @@ export class OrdersLifecycleService {
       // 멱등 키로 한 번만 발송한다.
       const previousStatus = order['status'] as OrderStatus;
       if (previousStatus !== 'PENDING' && previousStatus !== 'CANCELLED') {
-        await this.sendTransitionNotification(
+        // 취소·환불은 끝났으므로 알림 예외가 취소 응답을 실패로 바꾸지 않게 응답 뒤에 보낸다.
+        await this.notifyTransitionAfterCommit(
           order,
           previousStatus,
           'CANCELLED',

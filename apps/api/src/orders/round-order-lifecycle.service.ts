@@ -36,6 +36,7 @@ import {
   findUnrefundedPaymentInTransaction,
   hasUnrefundedPaymentInTransaction,
 } from './_lib/unrefunded-payment';
+import { OrderNoticeDispatcher } from './order-notice-dispatcher';
 import { OrderCapacityService } from './order-capacity.service';
 import { DriverOrderScopeService } from './driver-order-scope.service';
 import {
@@ -67,6 +68,7 @@ export class RoundOrderLifecycleService {
     private readonly capacity: OrderCapacityService,
     driverScope?: DriverOrderScopeService,
     @Optional() private readonly notifications?: NotificationsService,
+    @Optional() private readonly notices: OrderNoticeDispatcher = new OrderNoticeDispatcher(),
   ) {
     this.driverScope = driverScope ?? new DriverOrderScopeService(firestore);
   }
@@ -273,9 +275,11 @@ export class RoundOrderLifecycleService {
     orderId: string,
     kind: RefundNoticeKind,
   ) {
-    if (!this.notifications || typeof order['userId'] !== 'string') return;
-    try {
-      await this.notifications.sendToUser(
+    const { notifications } = this;
+    if (!notifications || typeof order['userId'] !== 'string') return;
+    // 안내 실패가 이미 끝난 환불·취소를 되돌리지 않는다. 예외는 디스패처가 다시 시도하고 운영 알림으로 남긴다.
+    await this.notices.dispatch(orderId, `${kind} 환불 안내`, () =>
+      notifications.sendToUser(
         order['userId'],
         'ORDER_CANCELLED',
         {
@@ -284,10 +288,8 @@ export class RoundOrderLifecycleService {
         },
         orderId,
         refundNoticeIdempotencyKey(kind, orderId),
-      );
-    } catch {
-      // 안내 실패가 이미 끝난 환불·취소를 되돌리지 않는다. 발송 실패는 알림 서비스가 운영 이슈로 남긴다.
-    }
+      ),
+    );
   }
 
   private async cancel(input: {

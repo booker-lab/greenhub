@@ -16,6 +16,7 @@ import {
   OrderCapacityService,
 } from '../orders/order-capacity.service';
 import { collectOptionStockLines } from '../orders/_lib/round-order-extras';
+import { OrderNoticeDispatcher } from '../orders/order-notice-dispatcher';
 import { isOrderCancellationInProgress } from '../orders/order-cancellation-state';
 import { RetentionService } from '../retention/retention.service';
 import { createPortoneRefundIdempotencyKey, PortoneClient } from './portone.client';
@@ -116,6 +117,7 @@ export class PaymentFinalizationService {
     private readonly retention: RetentionService,
     private readonly refunds: PaymentRefundService,
     @Optional() @Inject(OpsAlertService) private readonly opsAlert?: OpsAlertService,
+    @Optional() private readonly notices: OrderNoticeDispatcher = new OrderNoticeDispatcher(),
   ) {}
 
   async recordPaymentLookupFailure(orderId: string, error: unknown) {
@@ -318,16 +320,20 @@ export class PaymentFinalizationService {
 
     // 결제가 확정된 주문 한 건에 한 번만 오는 자리. 손님 알림을 늦추지 않게 기다리지 않는다.
     void this.sendNewOrderAlert(orderId, order, paymentData, newStatus);
-    await this.notifications.sendToUser(
-      order['userId'],
-      newStatus === 'ACCEPTED' ? 'ORDER_ACCEPTED' : 'GROUP_JOINED',
-      newStatus === 'ACCEPTED'
-        ? {
-            orderId: customerOrderLabel(order, orderId),
-            name: this.resolveBuyerDisplayName(order),
-          }
-        : { orderId: customerOrderLabel(order, orderId) },
-      orderId,
+    const acceptedTemplate = newStatus === 'ACCEPTED' ? 'ORDER_ACCEPTED' : 'GROUP_JOINED';
+    await this.notices.dispatch(orderId, acceptedTemplate, () =>
+      this.notifications.sendToUser(
+        order['userId'],
+        acceptedTemplate,
+        newStatus === 'ACCEPTED'
+          ? {
+              orderId: customerOrderLabel(order, orderId),
+              name: this.resolveBuyerDisplayName(order),
+            }
+          : { orderId: customerOrderLabel(order, orderId) },
+        orderId,
+        `payment-confirmed:${orderId}`,
+      ),
     );
     return { ok: true, status: newStatus };
   }
@@ -478,8 +484,8 @@ export class PaymentFinalizationService {
   // 왜 돈이 돌아왔는지 알려 준다. 안내 실패는 환불 결과를 바꾸지 않는다.
   private async sendLatePaymentRefundNotice(order: Record<string, any>, orderId: string) {
     if (typeof order['userId'] !== 'string') return;
-    try {
-      await this.notifications.sendToUser(
+    await this.notices.dispatch(orderId, 'LATE_PAYMENT 환불 안내', () =>
+      this.notifications.sendToUser(
         order['userId'],
         'ORDER_CANCELLED',
         {
@@ -488,10 +494,8 @@ export class PaymentFinalizationService {
         },
         orderId,
         refundNoticeIdempotencyKey('LATE_PAYMENT', orderId),
-      );
-    } catch {
-      // 발송 실패는 알림 서비스가 운영 이슈로 남긴다.
-    }
+      ),
+    );
   }
 
   /**

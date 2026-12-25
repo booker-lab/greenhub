@@ -275,7 +275,7 @@ provider 응답은 `classifyAlimtalkProviderError()`/`classifySmsProviderError()
 - 알림 작업이 예외로 끝나면(Firestore 일시 오류 등) 1초·4초 뒤 같은 멱등 키로 최대 2번 더 시도한다. `notificationDeliveries`가 `SENT`·`NEEDS_VERIFY`·접수 확인(`lastOutcome=ACCEPTED`) 상태면 다시 보내지 않으므로 재시도로 중복 발송되지 않는다. 알리고 거절·연락처 없음은 예외가 아니라 위 최종 실패 처리(운영 이슈)로 간다.
 - 끝까지 예외면 주문 id·전이·오류 종류만 오류 로그로 남기고 운영 알림(`docs/specs/ops/ops-alerts.md`)을 보낸다. 상태 변경 요청의 결과는 바뀌지 않는다(예전에는 알림 예외가 상태 변경 뒤 500 응답으로 번졌다).
 - 서버 종료 신호(`enableShutdownHooks`)를 받으면 남은 알림을 최대 30초 기다리고, 그 뒤에 끝나는 요청은 알림을 응답 전에 보낸다(Nest는 진행 중 요청을 마무리한 다음 Firestore 연결을 닫는다). 그 사이 프로세스가 강제 종료되면 응답 전 동기 발송 때와 같이 그 알림은 보내지 못할 수 있다(`PROCESSING` 발송 기록이 남는다).
-- 소비자 직접 취소(`cancelOrder`)와 결제·환불 경로의 알림은 이번 변경 대상이 아니며 기존처럼 응답 전에 보낸다.
+- 결제 확정(접수), 늦은 결제 환불, 회차 취소, 관리자 환불, 배송 후 환불, 회차 주문의 소비자 직접 취소 안내도 같은 디스패처로 보낸다(2026-12-25). 접수 안내의 멱등 키는 `payment-confirmed:{orderId}`이고 나머지는 §4의 키 그대로다. 디스패처는 `OrderNoticeModule`의 한 인스턴스를 주문·결제·관리자 모듈이 함께 쓴다. legacy 공동구매 소비자 취소(`GROUP_CANCELLED_SELF`)만 예전처럼 응답 전에 보낸다.
 - 멱등 키(#549, `apps/api/src/orders/order-transition-notice.ts`): 취소는 `order-transition:{orderId}:CANCELLED`(주문당 한 번), 배송 보류 회차에 묶인 전이(보류 진입·보류에서 재개·준비 중에서 배송 시작)는 보류가 있었으면 `order-transition:{orderId}:{from}:{to}:hold-{N}`, 그 밖은 `order-transition:{orderId}:{from}:{to}`다.
 - 보류 회차 상한: 보류 회차 번호가 3(`MAX_NOTIFIED_DELIVERY_HOLDS`)을 넘으면 그 회차의 보류·재배송·재개 알림은 보내지 않는다. 상태 전이는 막지 않고, 배송 완료·취소·거점 도착 알림은 주문당 한 번 보낸다.
 - 직접 근거: `apps/api/src/orders/order-notice-dispatcher.spec.ts`(순서·재시도·운영 알림·종료 대기), `apps/api/src/orders/orders-lifecycle-completion.spec.ts`(응답이 알림을 기다리지 않음, 예외 뒤 같은 키로 재시도). 상태 전이 알림 내용을 단언하는 주문 스펙은 `apps/api/test/helpers/settled-orders-lifecycle.ts`로 명령 뒤 알림 처리 완료를 기다린 다음 단언한다.
@@ -429,6 +429,7 @@ state → withdrawal → retention evidence → sender gating의 lifecycle을 �
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-25 | 접수·환불·소비자 취소 안내를 `OrderNoticeDispatcher`로 보내고 접수 안내에 멱등 키를 둔다 |
 | 2026-12-25 | 알림톡 대체문자(`failover`)와 실제 결과 확인, 보내다 멈춘 전달 정리 |
 | 2026-12-25 | 연결 전 실패는 다시 보내고, 보냈는지 알 수 없는 결과는 운영 기록과 텔레그램으로 남긴다 |
 | 2026-10-24 | 코드 대조: 판매자 입력 변수의 링크·전화번호 고정 문구 대체와 취소 사유 입력 거부, 상태 전이 알림 멱등 키 형식과 보류 3회차 알림 상한(#549) 반영 |
