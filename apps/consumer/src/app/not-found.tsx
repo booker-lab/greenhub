@@ -27,7 +27,7 @@ export default function NotFound() {
           <br />
           홈에서 이번 주 상품을 확인해 주세요.
         </p>
-        <ButtonLink render={<Link href="/" />} className="mt-7 h-14 px-8 text-[17px]">
+        <ButtonLink render={<Link href="/" />} className="mt-7 min-h-14 px-8 text-[17px]">
           홈으로 가기
         </ButtonLink>
       </div>

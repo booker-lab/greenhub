@@ -105,7 +105,7 @@ function WishlistContent() {
                 {canBuy && item.status === 'ACTIVE' && (
                   <LoadingButton
                     loading={pendingIds.has(item.id)}
-                    className="font-bold"
+                    className="px-1 font-bold"
                     onClick={() => quickAdd(item)}
                   >
                     장바구니 담기
@@ -113,7 +113,7 @@ function WishlistContent() {
                 )}
                 <Button
                   variant="secondary"
-                  className="font-bold"
+                  className="px-1 font-bold"
                   onClick={() => wishlist.toggle(item.productId)}
                 >
                   찜 해제

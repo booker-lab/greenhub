@@ -121,7 +121,7 @@ export function LoginForm({ showCredentials }: { showCredentials: boolean }) {
       <InAppLoginCard forCheckout={forCheckout} />
       <Button
         type="button"
-        className="h-14 w-full text-[17px]"
+        className="min-h-14 w-full text-[17px]"
         // 카카오 로그인 버튼의 색과 문구는 카카오 규정 값이다.
         style={{ backgroundColor: '#FEE500', color: '#000000' }}
         onClick={() => signIn('kakao', { callbackUrl: resolveCallbackUrl() })}
@@ -183,7 +183,7 @@ export function LoginForm({ showCredentials }: { showCredentials: boolean }) {
                 type="submit"
                 loading={loading}
                 buttonHeight={56}
-                className="mt-2 h-14 w-full text-[17px]"
+                className="mt-2 min-h-14 w-full text-[17px]"
               >
                 로그인
               </LoadingButton>

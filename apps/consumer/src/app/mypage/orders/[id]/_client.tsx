@@ -123,7 +123,6 @@ import {
   type PortonePaymentMethod,
   readPortonePaymentConfiguration,
 } from '@/lib/portone-config';
-import { BUTTON_TEXT_WRAP } from '@/lib/touch-target';
 import { DeliveryInfoEdit } from './_delivery-info-edit';
 import {
   type CommandOutcome,
@@ -305,8 +304,8 @@ const BOLD = { fontWeight: 'var(--fw-bold)' } as const;
 // 구역 사이 선. 휴대폰은 선으로, PC 오른쪽 단의 첫 구역(금액)은 흰 종이로 나눈다.
 const LINE = 'border-0 border-t border-solid border-border';
 // 글자가 커져도 잘리지 않게 높이는 최소값만 정한다.
-const PRIMARY_ACTION = `min-h-14 w-full text-[17px] ${BUTTON_TEXT_WRAP}`;
-const SECONDARY_ACTION = `min-h-[50px] w-full text-base ${BUTTON_TEXT_WRAP}`;
+const PRIMARY_ACTION = 'min-h-14 w-full text-[17px] leading-[1.25]';
+const SECONDARY_ACTION = 'min-h-[50px] w-full text-base leading-[1.25]';
 // PC 왼쪽 넓은 단의 버튼은 단 폭만큼 늘리지 않는다.
 const WIDE_COLUMN_ACTION = 'pc:w-[280px]';
 // 자리가 모자라면 전화번호 앞에서 줄을 나누고, 번호는 나누지 않는다.
@@ -1056,7 +1055,6 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     <Button
       variant="secondary"
       size="md"
-      className={`min-h-11 ${BUTTON_TEXT_WRAP}`}
       onClick={backToList}
     >
       주문 목록으로 돌아가기

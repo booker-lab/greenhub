@@ -599,8 +599,8 @@ function RoundClosedNotice({ onCart, onHome }: { onCart: () => void; onHome: () 
       <p className="m-0 text-base leading-[1.55]" style={{ fontWeight: 'var(--fw-bold)' }}>
         {ROUND_ORDER_CLOSED_MESSAGE}
       </p>
-      <div className="mt-3 flex gap-2">
-        <Button className="flex-1" onClick={onCart}>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button className="flex-auto" onClick={onCart}>
           장바구니로 가기
         </Button>
         <Button variant="ghost" onClick={onHome}>
@@ -684,7 +684,7 @@ function AlreadyPaidNotice({
       )}
       <p className="m-0 mt-1 text-sm leading-[1.55]">{ALREADY_PAID_ITEM_DETAIL}</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button className="flex-1" onClick={onOrders}>
+        <Button className="flex-auto" onClick={onOrders}>
           {CHECKOUT_HOLD_LIMIT_ORDERS_LABEL}
         </Button>
         <Button
@@ -1019,7 +1019,7 @@ function CartCheckoutContent() {
         <div className="mx-auto flex min-h-[50vh] max-w-[400px] flex-col justify-center gap-2 text-center">
           <p className="m-0 mb-4">결제할 상품 정보가 없어요. 장바구니에서 다시 결제해 주세요.</p>
           <Button
-            className="h-14 w-full text-[17px] pc:mx-auto pc:w-[240px]"
+            className="min-h-14 w-full text-[17px] pc:mx-auto pc:w-[240px]"
             onClick={() => router.push('/cart')}
           >
             장바구니로 가기

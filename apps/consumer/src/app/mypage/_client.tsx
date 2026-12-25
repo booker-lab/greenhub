@@ -248,7 +248,7 @@ export default function MyPageClient() {
               <p className="m-0" style={SECONDARY}>
                 아직 주문한 꽃이 없어요.
               </p>
-              <ButtonLink render={<Link href="/" />} className="h-14 px-8 text-[17px]">
+              <ButtonLink render={<Link href="/" />} className="min-h-14 px-8 text-[17px]">
                 이번 회차 보러 가기
               </ButtonLink>
             </div>

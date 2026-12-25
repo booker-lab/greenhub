@@ -48,12 +48,12 @@ export default function ErrorPage({
         </p>
         <div className="mt-7 flex w-full max-w-[320px] flex-col gap-2">
           {/* retry는 서버 데이터를 다시 받아 화면을 다시 그린다(reset은 다시 그리기만 한다) */}
-          <Button type="button" className="h-14 w-full text-[17px]" onClick={() => retry()}>
+          <Button type="button" className="min-h-14 w-full text-[17px]" onClick={() => retry()}>
             다시 시도
           </Button>
           <ButtonLink
             variant="secondary"
-            className="h-[50px] w-full text-base"
+            className="min-h-[50px] w-full text-base"
             render={<Link href="/" />}
           >
             홈으로 가기

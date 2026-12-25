@@ -183,7 +183,7 @@ export function DeliveryInfoEdit({
         </p>
       )}
       {form === null && canOpen && (
-        <Button variant="secondary" className="mt-1 h-[50px] w-full text-base" onClick={openForm}>
+        <Button variant="secondary" className="mt-1 min-h-[50px] w-full text-base" onClick={openForm}>
           {DELIVERY_INFO_CHANGE_LABEL}
         </Button>
       )}
@@ -280,10 +280,10 @@ export function DeliveryInfoEdit({
             )}
           </FieldBlock>
           {isStaleRead && <p className="m-0 text-sm">{ORDER_DETAIL_STALE_MESSAGE}</p>}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <LoadingButton
               type="submit"
-              className="h-[50px] flex-1 text-base"
+              className="min-h-[50px] flex-auto text-base"
               buttonHeight={50}
               loading={busy}
               disabled={busy || isStaleRead}
@@ -293,7 +293,7 @@ export function DeliveryInfoEdit({
             <Button
               type="button"
               variant="secondary"
-              className="h-[50px] px-6 text-base"
+              className="min-h-[50px] px-6 text-base"
               disabled={busy}
               onClick={() => {
                 setForm(null);

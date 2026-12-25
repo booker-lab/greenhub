@@ -256,7 +256,7 @@ const RESULT_TITLE = 'm-0 text-[34px] leading-[1.26] pc:text-[42px]';
 const SECONDARY = { color: 'var(--color-text-secondary)' } as const;
 // PC에서는 버튼을 글 폭만큼 늘리지 않고 왼쪽 글 아래에 나란히 둔다.
 const ACTIONS = 'flex flex-col gap-2 pc:flex-row pc:items-center';
-const PRIMARY_ACTION = 'h-14 w-full text-[17px] pc:w-[240px]';
+const PRIMARY_ACTION = 'min-h-14 w-full text-[17px] pc:w-[240px]';
 const HOME_ACTION = 'w-full pc:w-auto pc:px-5';
 
 /** 주문 완료 화면의 틀. PC는 공용 머리와 읽기 좋은 폭의 한 단이다. */

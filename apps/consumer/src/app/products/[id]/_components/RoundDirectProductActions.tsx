@@ -215,11 +215,11 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
       />
 
       {(showWish || showRestock) && (
-        <div className="mt-5 flex flex-row flex-nowrap items-center justify-start gap-2">
+        <div className="mt-5 flex flex-row flex-wrap items-stretch justify-start gap-2">
           {showWish && (
             <Button
               variant={wishlist.ids.has(product.id) ? 'default' : 'outline'}
-              className="flex-1"
+              className="min-w-min flex-1"
               aria-pressed={wishlist.ids.has(product.id)}
               onClick={() => wishlist.toggle(product.id)}
             >
@@ -229,7 +229,7 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
           {showRestock && (
             <Button
               variant={restock.ids.has(product.id) ? 'default' : 'outline'}
-              className="flex-[2]"
+              className="min-w-min flex-[2]"
               aria-pressed={restock.ids.has(product.id)}
               onClick={() => void handleRestock()}
             >

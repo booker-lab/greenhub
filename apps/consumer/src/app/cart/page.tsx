@@ -525,7 +525,7 @@ export default function CartPage() {
           <p className="m-0" style={{ color: 'var(--color-text-secondary)' }}>
             장바구니가 비어 있어요.
           </p>
-          <ButtonLink render={<Link href="/" />} className="h-14 min-w-[200px] text-[17px]">
+          <ButtonLink render={<Link href="/" />} className="min-h-14 min-w-[200px] text-[17px]">
             <ButtonLabel>쇼핑하러 가기</ButtonLabel>
           </ButtonLink>
         </div>
@@ -659,7 +659,8 @@ export default function CartPage() {
                     <Button
                       variant="ghost"
                       size="compact-sm"
-                      className="-mt-[9px] -mr-2 text-muted-foreground"
+                      // 이름이 여러 줄이어도 첫 줄에 남는다. 오른쪽 음수 여백만큼 칸보다 넓다.
+                      className="-mt-[9px] -mr-2 max-w-none self-start text-muted-foreground"
                       aria-label={`${item.name} 삭제`}
                       onClick={() => removeItem(item.productId)}
                     >
@@ -871,7 +872,7 @@ export default function CartPage() {
                   </p>
                 )}
                 <Button
-                  className="h-14 w-full text-[17px]"
+                  className="min-h-14 w-full text-[17px]"
                   disabled={roundOrderClosed}
                   onClick={handleCheckout}
                 >
@@ -879,12 +880,12 @@ export default function CartPage() {
                 </Button>
               </>
             ) : resumeOnly ? (
-              <Button className="h-14 w-full px-2 text-[17px]" onClick={goResume}>
+              <Button className="min-h-14 w-full px-2 text-[17px]" onClick={goResume}>
                 {RESUME_PAYMENT_LABEL}
               </Button>
             ) : (
               <Button
-                className="h-14 w-full px-2 text-[17px]"
+                className="min-h-14 w-full px-2 text-[17px]"
                 disabled={checkoutItems.length === 0 || isChecking || hasLegacyValidationIssues}
                 onClick={handleCheckout}
               >
