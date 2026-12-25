@@ -20,6 +20,7 @@ import DeadlineSection from '@/components/DeadlineSection';
 import EmptyStateIcon from '@/components/EmptyStateIcon';
 import HomeRoundHero from '@/components/HomeRoundHero';
 import HomeSkeleton from '@/components/HomeSkeleton';
+import { LoadFailure } from '@/components/LoadState';
 import ProductCard from '@/components/ProductCard';
 import QuickAddToast, { type QuickAddToastState } from '@/components/QuickAddToast';
 import ResilientImage, { PRODUCT_IMAGE_FALLBACK } from '@/components/ResilientImage';
@@ -62,6 +63,7 @@ interface StoreModeState {
   /** 같은 매장 정보에 들어 있는 가게 이름(홈 손글씨 카드). */
   storeName: string | null;
   status: StoreModeStatus;
+  refetch: () => void;
 }
 
 interface LegacyHomeProductListProps {
@@ -74,13 +76,16 @@ interface LegacyHomeProductListProps {
 }
 
 function useStoreMode(storeId: string | null, productsLoading: boolean): StoreModeState {
-  const [state, setState] = useState<StoreModeState>({
+  const [state, setState] = useState<Omit<StoreModeState, 'refetch'>>({
     storeId: null,
     salesMode: 'legacy',
     storeName: null,
     status: 'loading',
   });
+  const [attempt, setAttempt] = useState(0);
+  const refetch = useCallback(() => setAttempt((count) => count + 1), []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt는 다시 읽기 신호다.
   useEffect(() => {
     if (productsLoading) {
       setState({ storeId, salesMode: 'legacy', storeName: null, status: 'loading' });
@@ -117,9 +122,9 @@ function useStoreMode(storeId: string | null, productsLoading: boolean): StoreMo
     return () => {
       active = false;
     };
-  }, [productsLoading, storeId]);
+  }, [productsLoading, storeId, attempt]);
 
-  return state;
+  return { ...state, refetch };
 }
 
 // 블록 안에 놓인 버튼에는 align-middle을 준다(기본값 baseline이면 아래에 빈 줄이 생긴다).
@@ -239,15 +244,8 @@ function RoundDirectHome({
   if (status === 'error') {
     return (
       <div className={GUTTER}>
-        <div className={ALERT_STACK} role="alert">
-          {/* error는 useSaleRounds가 만든 고객 문구다(연결 안내 또는 "판매 회차를 불러오지 못했어요"). */}
-          <p className={TEXT_SM} style={SECONDARY_COLOR}>
-            {error ?? saleRoundsErrorMessage(null)}
-          </p>
-          <Button type="button" variant="light" onClick={refetch}>
-            다시 시도
-          </Button>
-        </div>
+        {/* error는 useSaleRounds가 만든 고객 문구다(연결 안내 또는 "판매 회차를 불러오지 못했어요"). */}
+        <LoadFailure message={error ?? saleRoundsErrorMessage(null)} onRetry={refetch} />
         <RoundBannerSlot banner={banner} />
       </div>
     );
@@ -603,11 +601,10 @@ function HomeProductListBody({
     content = <HomeSkeleton label="판매 정보 불러오는 중" />;
   } else if (storeMode.status !== 'ready') {
     content = (
-      <div className={`${CENTER_STACK} py-12`} role="alert">
-        <p className={TEXT_SM} style={SECONDARY_COLOR}>
-          {storeProfileFailureMessage(storeMode.status)}
-        </p>
-      </div>
+      <LoadFailure
+        message={storeProfileFailureMessage(storeMode.status)}
+        onRetry={storeMode.status === 'error' ? storeMode.refetch : undefined}
+      />
     );
   } else if (storeMode.salesMode === 'round_direct') {
     content = (

@@ -4,8 +4,9 @@ import type { Product, SaleRoundItem, SalesMode, Variety } from '@greenhub/share
 import { normalizeSalesMode } from '@greenhub/shared';
 import Link from 'next/link';
 import { notFound, usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { Button, ButtonLink } from '@/components/Button';
+import { LoadFailureBody } from '@/components/LoadState';
 import ProductTopBar from '@/components/ProductTopBar';
 import {
   loadPublicSaleRoundsState,
@@ -107,9 +108,15 @@ async function fetchVariety(varietyId: string, signal: AbortSignal): Promise<Var
   }
 }
 
-function useProductDetail(id: string, hintVarietyId: string | null): DetailState {
+function useProductDetail(
+  id: string,
+  hintVarietyId: string | null,
+): { detail: DetailState; refetch: () => void } {
   const [detail, setDetail] = useState<DetailState>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+  const refetch = useCallback(() => setAttempt((count) => count + 1), []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt는 다시 읽기 신호다.
   useEffect(() => {
     const controller = new AbortController();
     setDetail({ status: 'loading' });
@@ -137,18 +144,21 @@ function useProductDetail(id: string, hintVarietyId: string | null): DetailState
       });
 
     return () => controller.abort();
-  }, [id, hintVarietyId]);
+  }, [id, hintVarietyId, attempt]);
 
-  return detail;
+  return { detail, refetch };
 }
 
-function useStoreMode(storeId: string | null): StoreModeState {
+function useStoreMode(storeId: string | null): StoreModeState & { refetch: () => void } {
   const [storeMode, setStoreMode] = useState<StoreModeState>({
     status: 'loading',
     storeId: null,
     salesMode: 'legacy',
   });
+  const [attempt, setAttempt] = useState(0);
+  const refetch = useCallback(() => setAttempt((count) => count + 1), []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt는 다시 읽기 신호다.
   useEffect(() => {
     if (!storeId) {
       setStoreMode({ status: 'loading', storeId: null, salesMode: 'legacy' });
@@ -179,9 +189,9 @@ function useStoreMode(storeId: string | null): StoreModeState {
     return () => {
       active = false;
     };
-  }, [storeId]);
+  }, [storeId, attempt]);
 
-  return storeMode;
+  return { ...storeMode, refetch };
 }
 
 function resolveRoundProduct(
@@ -348,10 +358,10 @@ function RoundDirectProductDetail({
     return (
       <RoundDetailNotice label="판매 회차 조회 실패">
         {/* error는 useSaleRounds가 만든 고객 문구다(연결 안내 또는 "판매 회차를 불러오지 못했어요"). */}
-        <p className="m-0">{saleRounds.error ?? saleRoundsErrorMessage(null)}</p>
-        <Button variant="light" onClick={saleRounds.refetch}>
-          다시 시도
-        </Button>
+        <LoadFailureBody
+          message={saleRounds.error ?? saleRoundsErrorMessage(null)}
+          onRetry={saleRounds.refetch}
+        />
       </RoundDetailNotice>
     );
   }
@@ -435,7 +445,7 @@ function RoundDirectProductDetail({
 
 export default function ProductDetailClient({ id, hint }: ProductDetailClientProps) {
   const validHint = hint?.id === id ? hint : null;
-  const detail = useProductDetail(id, validHint?.varietyId ?? null);
+  const { detail, refetch: refetchDetail } = useProductDetail(id, validHint?.varietyId ?? null);
   const readyProduct = detail.status === 'ready' ? detail.product : null;
   // 매장 판매 방식도 서버 단서로 상품 조회와 함께 읽는다. 아래에서 최신 상품의 매장과 같은지 다시 확인한다.
   const storeMode = useStoreMode(readyProduct?.storeId ?? validHint?.storeId ?? null);
@@ -455,7 +465,10 @@ export default function ProductDetailClient({ id, hint }: ProductDetailClientPro
   if (detail.status === 'error') {
     return (
       <RoundDetailNotice label="상품 조회 실패">
-        <p className="m-0">상품 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</p>
+        <LoadFailureBody
+          message="상품 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
+          onRetry={refetchDetail}
+        />
       </RoundDetailNotice>
     );
   }
@@ -467,7 +480,10 @@ export default function ProductDetailClient({ id, hint }: ProductDetailClientPro
   if (!product.storeId) {
     return (
       <RoundDetailNotice label="판매 정보 조회 실패">
-        <p className="m-0">판매 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</p>
+        <LoadFailureBody
+          message="판매 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
+          onRetry={refetchDetail}
+        />
       </RoundDetailNotice>
     );
   }
@@ -477,7 +493,10 @@ export default function ProductDetailClient({ id, hint }: ProductDetailClientPro
     if (storeMode.status === 'error') {
       return (
         <RoundDetailNotice label="판매 정보 조회 실패">
-          <p className="m-0">판매 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</p>
+          <LoadFailureBody
+            message="판매 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
+            onRetry={storeMode.refetch}
+          />
         </RoundDetailNotice>
       );
     }

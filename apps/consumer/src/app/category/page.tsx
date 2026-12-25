@@ -16,6 +16,7 @@ import BlockSkeleton from '@/components/BlockSkeleton';
 import { Button } from '@/components/Button';
 import DeadlineStrip from '@/components/DeadlineStrip';
 import EmptyStateIcon from '@/components/EmptyStateIcon';
+import { LoadFailure } from '@/components/LoadState';
 import ProductCard from '@/components/ProductCard';
 import QuickAddToast, { type QuickAddToastState } from '@/components/QuickAddToast';
 import RoundTileGrid from '@/components/RoundTile';
@@ -93,6 +94,7 @@ interface StoreModeState {
   storeId: string | null;
   salesMode: SalesMode;
   status: StoreModeStatus;
+  refetch: () => void;
 }
 
 function findSingleStoreId(products: Product[]) {
@@ -103,12 +105,15 @@ function findSingleStoreId(products: Product[]) {
 }
 
 function useStoreMode(storeId: string | null, discoveryPending: boolean): StoreModeState {
-  const [state, setState] = useState<StoreModeState>({
+  const [state, setState] = useState<Omit<StoreModeState, 'refetch'>>({
     storeId: null,
     salesMode: 'legacy',
     status: 'loading',
   });
+  const [attempt, setAttempt] = useState(0);
+  const refetch = useCallback(() => setAttempt((count) => count + 1), []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt는 다시 읽기 신호다.
   useEffect(() => {
     if (discoveryPending) {
       setState({ storeId, salesMode: 'legacy', status: 'loading' });
@@ -140,9 +145,9 @@ function useStoreMode(storeId: string | null, discoveryPending: boolean): StoreM
     return () => {
       active = false;
     };
-  }, [discoveryPending, storeId]);
+  }, [discoveryPending, storeId, attempt]);
 
-  return state;
+  return { ...state, refetch };
 }
 
 function visibleOrchidItems(round: PublicSaleRound, productById: Map<string, Product>) {
@@ -221,17 +226,8 @@ function RoundDirectCategory({
   }
 
   if (status === 'error') {
-    return (
-      <div className={ALERT_STACK} role="alert">
-        {/* error는 useSaleRounds가 만든 고객 문구다(연결 안내 또는 "판매 회차를 불러오지 못했어요"). */}
-        <p className={TEXT_SM} style={{ color: 'var(--color-text-secondary)' }}>
-          {error ?? saleRoundsErrorMessage(null)}
-        </p>
-        <Button type="button" variant="light" onClick={refetch}>
-          다시 시도
-        </Button>
-      </div>
-    );
+    // error는 useSaleRounds가 만든 고객 문구다(연결 안내 또는 "판매 회차를 불러오지 못했어요").
+    return <LoadFailure message={error ?? saleRoundsErrorMessage(null)} onRetry={refetch} />;
   }
 
   const productById = new Map(products.map((product) => [product.id, product]));
@@ -534,11 +530,12 @@ export default function CategoryPage() {
   );
   const isDiscoveryQuery = selectedTab === 0 && selectedColors.length === 0;
 
+  // 조회에 실패하면 매장을 정하지 않는다. 다시 시도해 상품을 읽은 뒤에 정해야 그 매장의 판매 방식으로 그린다.
   useEffect(() => {
-    if (discoveredStoreId === undefined && isDiscoveryQuery && !loading) {
+    if (discoveredStoreId === undefined && isDiscoveryQuery && !loading && !error) {
       setDiscoveredStoreId(findSingleStoreId(products));
     }
-  }, [discoveredStoreId, isDiscoveryQuery, loading, products]);
+  }, [discoveredStoreId, error, isDiscoveryQuery, loading, products]);
 
   const storeMode = useStoreMode(discoveredStoreId ?? null, discoveredStoreId === undefined);
   const saleRounds = useSaleRounds(
@@ -563,15 +560,16 @@ export default function CategoryPage() {
       refetch={refetch}
     />
   );
-  if (storeMode.status === 'loading') {
+  if (discoveredStoreId === undefined && !loading && error) {
+    content = <LoadFailure message={error} onRetry={refetch} />;
+  } else if (storeMode.status === 'loading') {
     content = <RoundCategorySkeleton label="판매 정보 불러오는 중" />;
   } else if (storeMode.status !== 'ready') {
     content = (
-      <div className="flex flex-col items-center justify-start gap-4 py-12" role="alert">
-        <p className={TEXT_SM} style={{ color: 'var(--color-text-secondary)' }}>
-          {storeProfileFailureMessage(storeMode.status)}
-        </p>
-      </div>
+      <LoadFailure
+        message={storeProfileFailureMessage(storeMode.status)}
+        onRetry={storeMode.status === 'error' ? storeMode.refetch : undefined}
+      />
     );
   } else if (storeMode.salesMode === 'round_direct') {
     content = <RoundDirectCategory products={products} {...saleRounds} />;

@@ -7,12 +7,14 @@ import { useMemo, useState } from 'react';
 import { Button, ButtonLink } from '@/components/Button';
 import KakaoChannelCta from '@/components/benchmark/KakaoChannelCta';
 import { resolveHomeStoreId } from '@/components/home-store-selection';
+import LoadState from '@/components/LoadState';
 import { TITLE_STYLE } from '@/components/PageFrame';
 import { useRoundWishlist } from '@/hooks/useBenchmark';
 import { useCart } from '@/hooks/useCart';
 import { useProducts } from '@/hooks/useProducts';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { isFeatureOn } from '@/lib/features';
+import { combineLoads, saleRoundsLoad } from '@/lib/load-state';
 import { cartAddFailureMessage, roundItemCartInput, roundProductHref } from '@/lib/round-quick-add';
 import { fetchNeedsOptionChoice } from '@/lib/round-quick-add-options';
 import { MyPageBackButton } from '../_back-button';
@@ -30,14 +32,16 @@ export default function WishlistPage() {
 }
 
 function WishlistContent() {
-  const { products, loading: productsLoading } = useProducts();
+  const productList = useProducts();
+  const { products } = productList;
   const storeId = useMemo(() => resolveHomeStoreId(products, null), [products]);
-  const { currentRound, loading: roundsLoading } = useSaleRounds(storeId);
+  const saleRounds = useSaleRounds(storeId);
+  const { currentRound } = saleRounds;
+  const load = combineLoads(productList, saleRoundsLoad(saleRounds));
   const wishlist = useRoundWishlist(currentRound?.id ?? null, true);
   const { addItem } = useCart();
   const router = useRouter();
   const [message, setMessage] = useState<string | null>(null);
-  const loading = productsLoading || roundsLoading;
 
   const items = (currentRound?.items ?? []).filter((item: SaleRoundItem) =>
     wishlist.ids.has(item.productId),
@@ -59,19 +63,23 @@ function WishlistContent() {
         {currentRound ? `${currentRound.name} · ` : ''}이 휴대폰에만 남고, 회차가 끝나면 비워져요.
       </p>
 
-      {!loading && items.length === 0 ? (
-        <div className="flex flex-col items-center gap-4 py-10">
-          <p
-            className={TEXT}
-            style={{ fontSize: 'var(--font-size-md)', color: 'var(--color-text-secondary)' }}
-          >
-            이번 회차에 찜한 꽃이 없어요.
-          </p>
-          <ButtonLink render={<Link href="/" />} className="font-bold">
-            이번 회차 보러 가기
-          </ButtonLink>
-        </div>
-      ) : (
+      <LoadState
+        load={load}
+        isEmpty={items.length === 0}
+        empty={
+          <div className="flex flex-col items-center gap-4 py-10">
+            <p
+              className={TEXT}
+              style={{ fontSize: 'var(--font-size-md)', color: 'var(--color-text-secondary)' }}
+            >
+              이번 회차에 찜한 꽃이 없어요.
+            </p>
+            <ButtonLink render={<Link href="/" />} className="font-bold">
+              이번 회차 보러 가기
+            </ButtonLink>
+          </div>
+        }
+      >
         <div className="grid grid-cols-2 gap-3">
           {items.map((item) => (
             <div
@@ -126,7 +134,7 @@ function WishlistContent() {
             </div>
           ))}
         </div>
-      )}
+      </LoadState>
 
       {message && (
         <p
