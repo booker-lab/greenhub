@@ -28,8 +28,10 @@ test('고시는 접힌 칸으로 그리고 빈 값은 상품 이름·매장명·
   assert.match(section, /상품 정보 고시/);
   assert.match(section, /resolveProductNotice\(product\.notice/);
   assert.match(section, /itemName: product\.name/);
+  assert.match(section, /category: product\.category/);
   assert.match(section, /storeName\?\.trim\(\) \|\| PUBLIC_BUSINESS_INFO\.businessName/);
   assert.match(section, /csPhone: PUBLIC_BUSINESS_INFO\.phone/);
+  assert.match(section, /PRODUCT_NOTICE_FIELDS\.filter\(\(field\) => notice\[field\.key\]\)/);
 });
 
 test('후기가 하나도 없으면 "후기 0" 대신 구역을 뺀다', () => {

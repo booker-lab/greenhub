@@ -147,7 +147,7 @@ describe('restoreProductDraft', () => {
       photoByKind: {},
       varietyId: 'var-1',
       pickCriteria: [],
-      extras: { heightCm: '60', notice: { origin: '국내산(경기도 이천)' } },
+      extras: { heightCm: '60', notice: { origin: '국내 재배' } },
       marketRef: { flowerGubn: '1', pumName: '장미', unitsPerItem: '1' },
     });
     expect(restored?.selection.colors).toEqual(['레드']);
@@ -158,6 +158,16 @@ describe('restoreProductDraft', () => {
     expect(restored).not.toHaveProperty('unknownTopLevel');
     expect(restored?.extras).not.toHaveProperty('careGuide');
     expect(restored?.extras).not.toHaveProperty('removedField');
+  });
+
+  it('임시저장의 원산지는 예전 자동 채움만 지금 기본값으로 바꾸고 직접 쓴 값은 그대로 둔다', () => {
+    const restoredOrigin = (origin: string) =>
+      restoreProductDraft(
+        JSON.stringify({ name: '장미', category: 'orchid', extras: { notice: { origin } } }),
+        baseForm(),
+      )?.extras.notice.origin;
+    expect(restoredOrigin('국내산(경기도 이천)')).toBe('국내 재배');
+    expect(restoredOrigin('국내산(경기도 여주)')).toBe('국내산(경기도 여주)');
   });
 
   it('임시저장의 고르는 기준은 공백을 걷고 상한 밖 값은 버린다', () => {

@@ -139,7 +139,7 @@ function ReviewsSection({ productId }: { productId: string }) {
   );
 }
 
-/** 상품정보제공고시("기타 재화"). 접힌 채로 그리고, 판매자가 비운 칸은 기본값으로 채운다. */
+/** 상품정보제공고시("기타 재화"). 접힌 채로 그리고, 판매자가 비운 칸은 기본값으로 채운다. 기본값도 없으면 줄을 뺀다. */
 export function ProductNoticeSection({
   product,
   storeName,
@@ -149,6 +149,7 @@ export function ProductNoticeSection({
 }) {
   const notice = resolveProductNotice(product.notice, {
     itemName: product.name,
+    category: product.category,
     producer: storeName?.trim() || PUBLIC_BUSINESS_INFO.businessName,
     csPhone: PUBLIC_BUSINESS_INFO.phone,
   });
@@ -164,7 +165,12 @@ export function ProductNoticeSection({
           </h2>
         </summary>
         <div className="pb-4">
-          <Rows rows={PRODUCT_NOTICE_FIELDS.map((field) => [field.label, notice[field.key]])} />
+          <Rows
+            rows={PRODUCT_NOTICE_FIELDS.filter((field) => notice[field.key]).map((field) => [
+              field.label,
+              notice[field.key],
+            ])}
+          />
         </div>
       </details>
     </section>

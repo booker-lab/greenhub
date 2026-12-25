@@ -1,4 +1,5 @@
 import {
+  defaultNoticeOrigin,
   LIGHT_LEVELS,
   type LightLevel,
   PLACEMENTS,
@@ -126,7 +127,10 @@ function readOptionGroups(value: unknown): OptionGroupForm[] | null {
   return groups;
 }
 
-function readExtras(value: unknown, base: ProductExtrasForm): ProductExtrasForm {
+/** 예전 화면이 원산지 칸에 저절로 채우던 값. 판매자가 적은 값이 아니라 지금 기본값으로 바꿔 읽는다. */
+const PREVIOUS_AUTO_ORIGIN = '국내산(경기도 이천)';
+
+function readExtras(value: unknown, base: ProductExtrasForm, category: string): ProductExtrasForm {
   if (!isRecord(value)) return base;
   const light: '' | LightLevel = LIGHT_LEVELS.includes(value.light as LightLevel)
     ? (value.light as LightLevel)
@@ -141,6 +145,7 @@ function readExtras(value: unknown, base: ProductExtrasForm): ProductExtrasForm 
       const next = value.notice[field.key];
       if (typeof next === 'string') notice[field.key] = next;
     }
+    if (notice.origin === PREVIOUS_AUTO_ORIGIN) notice.origin = defaultNoticeOrigin(category);
   }
   return {
     heightCm: readString(value, 'heightCm', base.heightCm),
@@ -184,9 +189,10 @@ export function restoreProductDraft(raw: string | null, base: ProductFormData): 
   const images = Array.isArray(parsed.images)
     ? parsed.images.filter((image): image is string => typeof image === 'string')
     : base.images;
+  const category = oneOf(CATEGORY_VALUES, parsed.category, base.category as (typeof CATEGORY_VALUES)[number]);
   return {
     name: readString(parsed, 'name', base.name),
-    category: oneOf(CATEGORY_VALUES, parsed.category, base.category as (typeof CATEGORY_VALUES)[number]),
+    category,
     deliverySize: oneOf(
       DELIVERY_SIZE_VALUES,
       parsed.deliverySize,
@@ -200,7 +206,7 @@ export function restoreProductDraft(raw: string | null, base: ProductFormData): 
     varietyId: readString(parsed, 'varietyId', base.varietyId),
     selection: readSelection(parsed.selection, base.selection),
     pickCriteria: sanitizePickCriteria(parsed.pickCriteria),
-    extras: readExtras(parsed.extras, base.extras),
+    extras: readExtras(parsed.extras, base.extras, category),
     marketRef: readMarketRef(parsed.marketRef, base.marketRef),
   };
 }
