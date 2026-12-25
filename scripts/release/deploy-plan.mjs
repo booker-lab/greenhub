@@ -3,7 +3,7 @@
  * 운영 배포의 범위와 순서를 정한다(읽기 전용). `.github/workflows/production-deploy.yml`이 배포 전에 부른다.
  *
  *   node scripts/release/deploy-plan.mjs plan --sha=<40자리> --scope=<범위> [--order=auto|api-first|apps-first] \
- *     [--api-base=<운영 API 주소>]
+ *     [--api-base=<운영 API 주소>] [--target-dir=<지정 SHA를 checkout한 폴더>]
  *   node scripts/release/deploy-plan.mjs status
  *
  * plan: 평소에는 API가 앱보다 먼저 나간다(새 앱이 보내는 칸을 예전 API가 거절하기 때문이다).
@@ -11,6 +11,8 @@
  *   - 운영 API가 지정 SHA 이전(또는 같은) 버전이면 `api-first`.
  *   - 아니면 되돌리기로 보고 세 앱의 운영 버전을 읽는다. 지정 SHA보다 새 앱이 이번 범위 안에 있으면 `apps-first`,
  *     범위 밖에 있으면 아무것도 배포하지 않고 먼저 배포할 범위를 알린다.
+ *   - 앱 내용이 지정 SHA와 같으면 SHA가 달라도 새 앱으로 보지 않는다(범위 안팎 모두). 그런 앱은 배포해도 빌드가 생략돼
+ *     운영 SHA가 그대로라서, 먼저 내라고 하면 같은 안내가 되풀이된다.
  *   - 판단에 필요한 버전을 몇 번 읽어도 모르면 추측하지 않고 멈춘다. 장애 때 되돌리기가 막히지 않게 사람이
  *     `--order`로 순서를 고를 수 있고, 그때는 운영 상태를 읽지 않고 그대로 따른다.
  * status: 세 앱의 운영 도메인이 가리키는 배포의 SHA를 적는다. 배포 도구가 이 값을 읽을 수 있는지 미리 볼 때도 쓴다.
@@ -25,6 +27,7 @@ import { promisify } from 'node:util';
 import { assertScope, SCOPE_TARGETS, SCOPES } from './deploy-scopes.mjs';
 import {
   assertSha,
+  compareAppContent,
   FRONTEND_APPS,
   readDomainSha,
   resolveProductionApiBase,
@@ -85,6 +88,7 @@ export async function planDeploy({
   token,
   fetchImpl = fetch,
   isAncestor = gitIsAncestor,
+  isSameContent = compareAppContent,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }) {
   assertSha(sha);
@@ -120,7 +124,13 @@ export async function planDeploy({
       if (!token) throw new Error('VERCEL_PRODUCTION_TOKEN 없음');
       return readDomainSha({ app, token, fetchImpl });
     });
-    if (!included) newer.push({ app, running });
+    if (included) continue;
+    const same = await readOrStop({
+      label: `${app} 앱 내용이 지정 SHA와 같은지`,
+      sleep,
+      read: () => isSameContent({ app, from: running, to: sha }),
+    });
+    if (!same) newer.push({ app, running });
   }
   if (newer.some(({ app }) => !apps.includes(app))) {
     const list = newer.map(({ app, running }) => `${app} ${running.slice(0, 8)}`).join(', ');
@@ -145,7 +155,7 @@ export async function main(argv, { env = process.env, fetchImpl = fetch, isAnces
   const [command, ...rest] = argv;
   const options = {};
   for (const arg of rest) {
-    const match = /^--(sha|scope|order|api-base)=(.*)$/.exec(arg);
+    const match = /^--(sha|scope|order|api-base|target-dir)=(.*)$/.exec(arg);
     if (!match) throw new Error(`알 수 없는 인자: ${arg}`);
     options[match[1]] = match[2];
   }
@@ -160,6 +170,8 @@ export async function main(argv, { env = process.env, fetchImpl = fetch, isAnces
     token,
     fetchImpl,
     isAncestor,
+    isSameContent: (input) =>
+      compareAppContent({ ...input, targetRoot: options['target-dir'] || undefined }),
   });
 }
 

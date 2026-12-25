@@ -51,7 +51,8 @@ function production({
 }
 
 const sleep = async () => {};
-const plan = (state, sha, scope, order) =>
+/** same: 지정 SHA와 내용이 같은 앱 목록, 또는 직접 만든 비교 함수. */
+const plan = (state, sha, scope, order, same = []) =>
   planDeploy({
     sha,
     scope,
@@ -59,6 +60,7 @@ const plan = (state, sha, scope, order) =>
     token: 't',
     fetchImpl: production(state).fetchImpl,
     isAncestor,
+    isSameContent: typeof same === 'function' ? same : async ({ app }) => same.includes(app),
     sleep,
   });
 
@@ -106,6 +108,51 @@ test('범위 밖의 앱이 더 새것이면 멈추고 먼저 낼 범위를 알�
     plan({ api: NEXT, seller: NEXT }, LIVE, 'api'),
     /범위 work-apps\(으\)로 먼저/,
   );
+});
+
+test('범위 밖 앱의 내용이 지정 SHA와 같으면 SHA가 더 새것이어도 되돌리기를 막지 않는다', async () => {
+  const state = { api: NEXT, consumer: NEXT, seller: NEXT, driver: NEXT };
+  // 서버만 바뀐 버전을 되돌린다. 세 앱은 배포해도 빌드가 생략돼 운영 SHA가 NEXT 그대로라서, 먼저 내라고 하면 되풀이된다.
+  const all = ['consumer', 'seller', 'driver'];
+  for (const scope of ['work', 'api', 'all']) {
+    assert.equal((await plan(state, LIVE, scope, 'auto', all)).order, 'api-first', scope);
+  }
+  // 손님 앱만 같으면 work로 되돌리고, 내용이 다른 판매자·기사 앱은 여전히 API보다 먼저다.
+  assert.equal((await plan(state, LIVE, 'work', 'auto', ['consumer'])).order, 'apps-first');
+  assert.equal(
+    (await plan(state, LIVE, 'work', 'auto', ['consumer', 'seller'])).order,
+    'apps-first',
+  );
+  // 내용이 다른 앱이 범위 밖에 있으면 그 앱만 먼저 내라고 한다.
+  await assert.rejects(
+    plan(state, LIVE, 'api', 'auto', ['consumer']),
+    (error) => /범위 work-apps\(으\)로 먼저/.test(error.message) && !/consumer/.test(error.message),
+  );
+  // 운영 SHA에서 지정 SHA로 비교하고, 이미 지정 SHA에 담긴 앱은 비교하지 않는다.
+  const compared = [];
+  await plan({ ...state, seller: LIVE, driver: OLD }, LIVE, 'work', 'auto', async (input) => {
+    compared.push(input);
+    return true;
+  });
+  assert.deepEqual(compared, [{ app: 'consumer', from: NEXT, to: LIVE }]);
+});
+
+test('갈라진 버전에서 새 버전으로 갈 때 내용이 같은 앱 때문에 다른 앱이 API보다 먼저 나가지 않는다', async () => {
+  // 판매자 앱은 SIDE로 떠 있지만 내용은 NEXT와 같고, 기사 앱은 NEXT에서 새로 바뀐다.
+  const state = { api: SIDE, seller: SIDE };
+  assert.equal((await plan(state, NEXT, 'all', 'auto', ['seller'])).order, 'api-first');
+});
+
+test('앱 내용을 비교하지 못하면 배포 전에 멈춘다', async () => {
+  const broken = async () => {
+    throw new Error('bad object');
+  };
+  for (const scope of ['work', 'api', 'all']) {
+    await assert.rejects(
+      plan({ api: NEXT, consumer: NEXT }, LIVE, scope, 'auto', broken),
+      /consumer 앱 내용.*bad object.*아무것도 배포하지 않았습니다.*order/,
+    );
+  }
 });
 
 test('앱을 먼저 되돌린 뒤에는 api만 되돌릴 수 있다', async () => {
@@ -170,6 +217,7 @@ test('일시적인 조회 실패는 몇 번 다시 읽는다', async () => {
     scope: 'all',
     token: 't',
     isAncestor,
+    isSameContent: async () => false,
     sleep,
     fetchImpl: async (url) => {
       if (url.includes('/v4/aliases/') && aliasFailures-- > 0) throw new Error('일시 오류');
@@ -262,6 +310,8 @@ test('workflow: 순서 입력은 auto가 기본이고 계획에 그대로 넘긴
   assert.match(input[0], /default: auto/);
   assert.match(source, /ORDER: \$\{\{ inputs\.order \}\}/);
   assert.match(stepOf('배포 순서 정하기'), /--order="\$ORDER"/);
+  // 앱 내용 비교는 배포 단계와 같은 지정 SHA checkout을 본다.
+  assert.match(stepOf('배포 순서 정하기'), /--target-dir=target/);
 });
 
 test('workflow: smoke에 범위를 넘기고, 범위 밖 실패는 배포를 막지 않고 알린다', () => {

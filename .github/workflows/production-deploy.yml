@@ -263,7 +263,7 @@ jobs:
           set -euo pipefail
           api_base=()
           if [[ "$API_PLATFORM" == 'cloudrun' ]]; then api_base=(--api-base="$CLOUD_RUN_API_BASE"); fi
-          plan="$(node scripts/release/deploy-plan.mjs plan --sha="$SHA" --scope="$SCOPE" --order="$ORDER" "${api_base[@]}")"
+          plan="$(node scripts/release/deploy-plan.mjs plan --sha="$SHA" --scope="$SCOPE" --order="$ORDER" --target-dir=target "${api_base[@]}")"
           echo "$plan"
           echo "- 배포 순서: \`$plan\`" >> "$GITHUB_STEP_SUMMARY"
           jq -r '"apps=\(.apps | join(" "))", "apps_first=\(.order == "apps-first")"' <<< "$plan" >> "$GITHUB_OUTPUT"
