@@ -3,8 +3,9 @@
  *
  * next-auth의 SessionProvider는 세션 조회가 실패해도(네트워크 오류·5xx) 빈 세션을 받은 것과 똑같이 비로그인으로
  * 바꾸고 다시 묻지 않는다. 그러면 로그인한 손님도 새로고침하기 전까지 로그아웃된 것처럼 보인다. 그래서 세션 조회의
- * 응답을 직접 보고, 정상인 빈 응답만 비로그인으로 판정하며, 첫 조회가 실패했으면 잠시 다시 확인한다.
+ * 응답을 직접 보고, 정상인 빈 응답만 비로그인으로 판정하며, 첫 조회가 실패했으면 답을 받을 때까지 다시 확인한다.
  */
+import { classifySessionResponse, type SessionRead } from '@greenhub/shared';
 
 const SESSION_PATH = '/api/auth/session';
 
@@ -12,17 +13,14 @@ const SESSION_PATH = '/api/auth/session';
 export const SESSION_READ_TIMEOUT_MS = 15_000;
 
 /**
- * 첫 조회가 실패했을 때 다시 확인하는 간격. 서버가 토큰을 갱신했는데 그 응답만 잃었으면 60초 안에 다시 물어야
- * 되찾으므로(docs/specs/api/auth.md) 그 안에 모두 시작한다.
+ * 첫 조회가 실패했을 때 다시 확인하는 간격(앞 조회가 끝난 뒤부터 센다). 서버가 토큰을 갱신했는데 그 응답만 잃었으면
+ * 60초 안에 다시 물어야 되찾는다(docs/specs/api/auth.md). 조회마다 대기 한도를 다 쓰면 다시 확인은 첫 조회부터
+ * 16·34·56·86초에 시작하므로, 그 안에 세 번 묻는다.
  */
 export const SESSION_RECOVERY_DELAYS_MS = [1_000, 3_000, 7_000, 15_000, 30_000];
 
-export type SessionRead<S> =
-  | { kind: 'session'; session: S }
-  /** 서버가 정상으로 답했고 세션이 없다(손님·끝난 세션). */
-  | { kind: 'empty' }
-  /** 네트워크 오류·5xx·시간 초과·읽을 수 없는 응답. 로그인 여부를 모른다. */
-  | { kind: 'failed' };
+/** 위 간격을 다 쓴 뒤 화면이 보이는 동안 다시 확인하는 간격. */
+export const SESSION_RECOVERY_STEADY_MS = 30_000;
 
 export type SessionView<S> =
   | { status: 'unread' | 'recovering' | 'unauthenticated'; session: null }
@@ -53,17 +51,6 @@ export function nextSessionView<S extends { user?: unknown }>(
         : { status: 'unauthenticated', session: null };
     case 'failed':
       return view.status === 'unread' ? { status: 'recovering', session: null } : view;
-  }
-}
-
-async function classify<S>(response: Response): Promise<SessionRead<S>> {
-  if (!response.ok) return { kind: 'failed' };
-  try {
-    const body: unknown = await response.clone().json();
-    const signedIn = typeof body === 'object' && body !== null && 'user' in body && !!body.user;
-    return signedIn ? { kind: 'session', session: body as S } : { kind: 'empty' };
-  } catch {
-    return { kind: 'failed' };
   }
 }
 
@@ -124,7 +111,7 @@ export function watchSessionReads<S>({
         input,
         timeout ? { ...init, signal: timeout.signal } : init,
       );
-      report(await classify<S>(response));
+      report(await classifySessionResponse<S>(response));
       return response;
     } catch (error) {
       report({ kind: 'failed' });
@@ -143,15 +130,18 @@ export function watchSessionReads<S>({
 }
 
 /**
- * 로그인 여부를 모르는 동안 세션을 다시 확인한다. 정한 간격을 다 쓰면 멈추고, 연결이 돌아오거나 화면이 다시
- * 보이면(subscribeWake) 바로 확인한 뒤 처음 간격부터 다시 한다. 답을 받으면 부른 쪽이 stop으로 끝낸다.
+ * 로그인 여부를 모르는 동안 세션을 다시 확인한다. 정한 간격을 다 쓴 뒤에는 화면이 보이는 동안만 30초마다 이어
+ * 간다(서버만 잠깐 멈췄으면 연결·화면 복귀 신호가 오지 않는다). 연결이 돌아오거나 화면이 다시 보이면
+ * (subscribeWake) 바로 확인한 뒤 처음 간격부터 다시 한다. 답을 받으면 부른 쪽이 stop으로 끝낸다.
  */
 export function startSessionRecovery({
   recover,
+  isHidden,
   subscribeWake,
   delaysMs = SESSION_RECOVERY_DELAYS_MS,
 }: {
   recover: () => Promise<unknown>;
+  isHidden: () => boolean;
   subscribeWake: (onWake: () => void) => () => void;
   delaysMs?: readonly number[];
 }): () => void {
@@ -160,11 +150,6 @@ export function startSessionRecovery({
   let attempt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const schedule = () => {
-    if (stopped || attempt >= delaysMs.length) return;
-    timer = setTimeout(run, delaysMs[attempt]);
-    attempt += 1;
-  };
   const run = () => {
     if (stopped || running) return;
     running = true;
@@ -175,6 +160,18 @@ export function startSessionRecovery({
         running = false;
         schedule();
       });
+  };
+  const schedule = () => {
+    if (stopped) return;
+    if (attempt < delaysMs.length) {
+      timer = setTimeout(run, delaysMs[attempt]);
+      attempt += 1;
+      return;
+    }
+    timer = setTimeout(() => {
+      // 숨은 화면은 쉰다. 다시 보이면 subscribeWake가 이어 간다.
+      if (!isHidden()) run();
+    }, SESSION_RECOVERY_STEADY_MS);
   };
 
   schedule();
