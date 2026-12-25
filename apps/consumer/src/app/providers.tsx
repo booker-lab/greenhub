@@ -76,6 +76,7 @@ function SessionRecovery({ children }: { children: React.ReactNode }) {
     if (view.status !== 'recovering') return;
     return startSessionRecovery({
       recover: async () => updateRef.current?.(),
+      isHidden: () => document.visibilityState === 'hidden',
       subscribeWake,
     });
   }, [view.status]);

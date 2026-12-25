@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import test from 'node:test';
 import ts from 'typescript';
 
@@ -10,7 +11,11 @@ async function load() {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const module = { exports: {} };
-  new Function('module', 'exports', compiled)(module, module.exports);
+  new Function('module', 'exports', 'require', compiled)(
+    module,
+    module.exports,
+    createRequire(import.meta.url),
+  );
   return module.exports;
 }
 
@@ -48,6 +53,7 @@ test('세션 조회: 정상 응답의 세션, 정상인 빈 응답, 조회 실�
     ['빈 응답({})', (call) => call.resolve(json({})), { kind: 'empty' }],
     ['네트워크 오류', (call) => call.reject(new TypeError('Failed to fetch')), { kind: 'failed' }],
     ['5xx', (call) => call.resolve(json(null, 503)), { kind: 'failed' }],
+    ['사용자 없는 오류 본문', (call) => call.resolve(json({ error: 'x' })), { kind: 'failed' }],
     ['JSON이 아닌 응답', (call) => call.resolve(new Response('<html>')), { kind: 'failed' }],
   ];
   for (const [name, answer, expected] of cases) {
@@ -164,7 +170,7 @@ const flush = async () => {
 async function recovery(t, delaysMs) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { startSessionRecovery } = await load();
-  const state = { calls: 0, settle: null, wake: null, unsubscribed: false };
+  const state = { calls: 0, hidden: false, settle: null, wake: null, unsubscribed: false };
   state.stop = startSessionRecovery({
     recover: () => {
       state.calls += 1;
@@ -172,6 +178,7 @@ async function recovery(t, delaysMs) {
         state.settle = resolve;
       });
     },
+    isHidden: () => state.hidden,
     subscribeWake: (onWake) => {
       state.wake = onWake;
       return () => {
@@ -191,7 +198,7 @@ async function recovery(t, delaysMs) {
   return state;
 }
 
-test('되살리기: 짧은 간격으로 정해진 횟수만 다시 확인한다', async (t) => {
+test('되살리기: 짧은 간격을 다 쓴 뒤에도 화면이 보이는 동안은 30초마다 계속 확인한다', async (t) => {
   const state = await recovery(t, [1_000, 3_000]);
   await state.advance(999);
   assert.equal(state.calls, 0);
@@ -203,16 +210,40 @@ test('되살리기: 짧은 간격으로 정해진 횟수만 다시 확인한다'
   await state.fail();
   await state.advance(3_000);
   assert.equal(state.calls, 2);
+  for (let calls = 3; calls <= 12; calls += 1) {
+    await state.fail();
+    await state.advance(29_999);
+    assert.equal(state.calls, calls - 1);
+    await state.advance(1);
+    assert.equal(state.calls, calls);
+  }
+});
+
+test('되살리기: 짧은 간격을 다 쓴 뒤 화면이 숨으면 쉬고, 다시 보이면 바로 이어 간다', async (t) => {
+  const state = await recovery(t, [1_000]);
+  state.hidden = true;
+  // 짧은 간격의 확인은 숨어 있어도 한다. 잃은 갱신 응답은 60초 안에만 되찾을 수 있다.
+  await state.advance(1_000);
+  assert.equal(state.calls, 1);
   await state.fail();
+  await state.advance(30_000);
   await state.advance(600_000);
+  assert.equal(state.calls, 1);
+  state.hidden = false;
+  state.wake();
   assert.equal(state.calls, 2);
+  await state.fail();
+  await state.advance(1_000);
+  await state.fail();
+  await state.advance(30_000);
+  assert.equal(state.calls, 4);
 });
 
 test('되살리기: 연결이 돌아오거나 화면이 다시 보이면 바로, 처음 간격부터 다시 확인한다', async (t) => {
   const state = await recovery(t, [1_000]);
   await state.advance(1_000);
   await state.fail();
-  await state.advance(600_000);
+  await state.advance(10_000);
   assert.equal(state.calls, 1);
   state.wake();
   assert.equal(state.calls, 2);
@@ -233,10 +264,40 @@ test('되살리기: 멈추면 예약한 확인과 깨움을 모두 거둔다', a
   assert.equal(state.unsubscribed, true);
 });
 
-test('되살리기: 기본 간격은 응답을 잃은 토큰 갱신을 되찾을 수 있는 60초 안에 끝난다', async () => {
-  const { SESSION_RECOVERY_DELAYS_MS } = await load();
-  assert.ok(SESSION_RECOVERY_DELAYS_MS.length >= 3);
-  assert.ok(SESSION_RECOVERY_DELAYS_MS.reduce((sum, delay) => sum + delay, 0) < 60_000);
+test('되살리기: 조회마다 한도까지 매달려도 잃은 갱신 응답을 되찾을 60초 안에 세 번 다시 확인한다', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  const { startSessionRecovery, watchSessionReads } = await load();
+  const startedAt = [];
+  // 답이 없는 서버. 조회는 watchSessionReads의 대기 한도가 끊을 때만 끝난다.
+  const target = {
+    location: { origin: 'https://shop.example.test' },
+    fetch: (_input, init) => {
+      startedAt.push(Date.now());
+      return new Promise((_resolve, reject) => {
+        init.signal.addEventListener('abort', () => reject(init.signal.reason));
+      });
+    },
+  };
+  let stop = null;
+  const recover = () => target.fetch(SESSION_PATH);
+  watchSessionReads({
+    target,
+    onRead: () => {
+      stop ??= startSessionRecovery({
+        recover,
+        isHidden: () => false,
+        subscribeWake: () => () => {},
+      });
+    },
+  });
+  void recover().catch(() => {});
+  for (let second = 0; second < 90; second += 1) {
+    t.mock.timers.tick(1_000);
+    await flush();
+  }
+  stop();
+  assert.deepEqual(startedAt, [0, 16_000, 34_000, 56_000, 86_000]);
+  assert.equal(startedAt.slice(1).filter((at) => at < 60_000).length, 3);
 });
 
 test('소비자 앱 연결: 화면은 판정한 세션을 쓰고, 로그인한 동안만 세션을 유지한다', async () => {
@@ -245,6 +306,10 @@ test('소비자 앱 연결: 화면은 판정한 세션을 쓰고, 로그인한 �
   assert.doesNotMatch(providers, /refetchInterval=/);
   assert.match(providers, /<SessionContext\.Provider value=\{value\}>/);
   assert.match(providers, /if \(view\.status !== 'recovering'\) return;/);
+  assert.match(
+    providers,
+    /startSessionRecovery\(\{[^}]*isHidden: \(\) => document\.visibilityState === 'hidden'/,
+  );
   assert.match(providers, /addEventListener\('online', onWake\)/);
   assert.match(providers, /removeEventListener\('online', onWake\)/);
   assert.match(providers, /<SessionKeepAlive \/>/);
