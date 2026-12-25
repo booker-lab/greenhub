@@ -1,13 +1,17 @@
 'use client';
 
-import { recheckSessionAfterRejection, watchApiAuthorityRejections } from '@greenhub/shared';
+import {
+  probedAccessToken,
+  recheckSessionAfterRejection,
+  startSessionKeepAlive,
+  watchApiAuthorityRejections,
+} from '@greenhub/shared';
 import type { Session } from 'next-auth';
 import { getSession, SessionProvider, signOut, useSession } from 'next-auth/react';
 import { createContext, useContext, useEffect, useMemo, useRef } from 'react';
 import { AppToaster } from '@/components/AppToaster';
 import { useFirebaseAuth } from '@/hooks/useFirebaseAuth';
 import { getApiBaseUrl } from '@/lib/api-base-url';
-import { probedAccessToken, startSessionKeepAlive } from '@/lib/session-keepalive';
 
 const FirebaseReadyContext = createContext<{ ready: boolean; request: () => void }>({
   ready: false,
@@ -58,7 +62,7 @@ function SessionKeepAlive() {
 
   useEffect(() => {
     if (status !== 'authenticated') return;
-    return startSessionKeepAlive({
+    const { stop } = startSessionKeepAlive({
       probeAccessToken: async () => probedAccessToken((await getSession({ broadcast: false }))?.user),
       currentAccessToken: () => accessTokenRef.current,
       refreshOverdue: refreshOverdueRef.current,
@@ -66,11 +70,15 @@ function SessionKeepAlive() {
         void updateRef.current();
       },
       isHidden: () => document.visibilityState === 'hidden',
-      subscribeVisibilityChange: (onChange) => {
-        document.addEventListener('visibilitychange', onChange);
-        return () => document.removeEventListener('visibilitychange', onChange);
+      subscribeVisible: (onVisible) => {
+        const handleVisibility = () => {
+          if (document.visibilityState === 'visible') onVisible();
+        };
+        document.addEventListener('visibilitychange', handleVisibility);
+        return () => document.removeEventListener('visibilitychange', handleVisibility);
       },
     });
+    return stop;
   }, [status]);
 
   return null;
