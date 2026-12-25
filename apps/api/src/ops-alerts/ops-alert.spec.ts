@@ -368,6 +368,7 @@ describe('아침 운영 요약', () => {
       openIssues: { critical: 1, warning: 1, info: 0 },
       stalePendingOrders: 1,
       heldOrders: 1,
+      redeliveryPaymentOrders: 0,
       confirmedSettlements: { count: 2, netAmount: 52250 },
       heldSettlements: { count: 0, netAmount: 0 },
     });
@@ -412,11 +413,32 @@ describe('아침 운영 요약', () => {
     ]);
   });
 
+  it('재배송비를 기다리며 준비 중으로 돌아온 주문도 배송 보류로 센다', async () => {
+    const hold = { customerResponsible: true, redeliveryFee: 5000, resolvedAt: null };
+    const memory = createInMemoryFirestore({
+      'orders/waiting': { status: 'PREPARING', deliveryHold: hold },
+      'orders/resolved': {
+        status: 'PREPARING',
+        deliveryHold: { ...hold, resolvedAt: '2027-01-26T01:00:00.000Z' },
+      },
+      'orders/free': { status: 'PREPARING', deliveryHold: { ...hold, redeliveryFee: 0 } },
+      'orders/first': { status: 'PREPARING' },
+      'orders/held': { status: 'DELIVERY_HELD', deliveryHold: hold },
+    });
+    const service = new OpsDigestService(memory.firestore as never, { enabled: true } as never);
+    const digest = await service.collect();
+    expect(digest).toMatchObject({ heldOrders: 2, redeliveryPaymentOrders: 1 });
+    expect(OpsDigestService.format(digest).lines[2]).toBe(
+      '배송 보류 주문 2건 (재배송비 대기 1건 포함)',
+    );
+  });
+
   it('이상이 없으면 info 수준으로 보내고 홈을 잇는다', () => {
     const formatted = OpsDigestService.format({
       openIssues: { critical: 0, warning: 0, info: 0 },
       stalePendingOrders: 0,
       heldOrders: 0,
+      redeliveryPaymentOrders: 0,
       confirmedSettlements: { count: 0, netAmount: 0 },
       heldSettlements: { count: 0, netAmount: 0 },
     });

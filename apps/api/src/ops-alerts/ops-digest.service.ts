@@ -3,6 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import { AlertOnJobFailure } from '../common/job-failure-alert';
 import { acquireJobLease, completeJobLease, seoulDailySlotKey } from '../common/job-lease';
 import { FirestoreService } from '../firestore/firestore.service';
+import { isCurrentRedeliveryPaymentRequired } from '../orders/redelivery-resume-gate';
 import { PROVIDER_REVERSAL_ISSUE_TYPE } from '../settlements/_lib/provider-reversal-hold';
 import { OPS_ALERT_LINKS, type OpsAlertLink } from './ops-alert-links';
 import { OpsAlertService } from './ops-alert.service';
@@ -29,7 +30,10 @@ function millis(value: unknown): number | null {
 export interface OpsDigest {
   openIssues: { critical: number; warning: number; info: number };
   stalePendingOrders: number;
+  /** 배송 보류 주문. 재배송비를 기다리며 준비 중으로 돌아온 주문도 회차 완료를 막으므로 함께 센다. */
   heldOrders: number;
+  /** heldOrders 가운데 준비 중으로 돌아와 재배송비 결제를 기다리는 주문. */
+  redeliveryPaymentOrders: number;
   /** 지급할 정산. 지급 보류는 뺀다(어드민 정산 화면의 가게 합계와 같은 기준). */
   confirmedSettlements: { count: number; netAmount: number };
   /** 결제사 취소·분쟁 확인이 끝나지 않아 지급이 막힌 정산(어드민 정산 화면의 holdReason과 같은 조건). */
@@ -47,10 +51,11 @@ export class OpsDigestService {
   ) {}
 
   async collect(nowMillis = Date.now()): Promise<OpsDigest> {
-    const [issues, pending, held, confirmed] = await Promise.all([
+    const [issues, pending, held, preparing, confirmed] = await Promise.all([
       this.firestore.collection('operationIssues').where('status', '==', 'OPEN').get(),
       this.firestore.collection('orders').where('status', '==', 'PENDING').get(),
       this.firestore.collection('orders').where('status', '==', 'DELIVERY_HELD').get(),
+      this.firestore.collection('orders').where('status', '==', 'PREPARING').get(),
       this.firestore.collection('settlements').where('status', '==', 'confirmed').get(),
     ]);
     const openIssues = { critical: 0, warning: 0, info: 0 };
@@ -75,10 +80,14 @@ export class OpsDigestService {
       total.count += 1;
       total.netAmount += Number(settlement['netAmount']) || 0;
     }
+    const redeliveryPaymentOrders = preparing.docs.filter((doc) =>
+      isCurrentRedeliveryPaymentRequired(doc.data()),
+    ).length;
     return {
       openIssues,
       stalePendingOrders,
-      heldOrders: held.size,
+      heldOrders: held.size + redeliveryPaymentOrders,
+      redeliveryPaymentOrders,
       confirmedSettlements,
       heldSettlements,
     };
@@ -94,7 +103,11 @@ export class OpsDigestService {
     const lines = [
       `운영 확인 필요 ${totalIssues}건 (긴급 ${openIssues.critical} · 주의 ${openIssues.warning})`,
       `결제 대기 20분 넘은 주문 ${digest.stalePendingOrders}건`,
-      `배송 보류 주문 ${digest.heldOrders}건`,
+      `배송 보류 주문 ${digest.heldOrders}건${
+        digest.redeliveryPaymentOrders > 0
+          ? ` (재배송비 대기 ${digest.redeliveryPaymentOrders}건 포함)`
+          : ''
+      }`,
       `지급 대기 정산 ${confirmedSettlements.count}건 · ${confirmedSettlements.netAmount.toLocaleString('ko-KR')}원`,
     ];
     if (heldSettlements.count > 0) {
