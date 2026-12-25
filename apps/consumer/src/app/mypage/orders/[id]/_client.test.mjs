@@ -1522,7 +1522,7 @@ test('결제 대기 회차 주문은 주문 상세에서 결제 수단을 골라
   assert.match(handler, /buildPaymentRedirectUrl\(browser\.origin, ORDER_PAYMENT_REDIRECT_PATH\)/);
   assert.match(handler, /createPendingOrderPayment\(\{[\s\S]*lines: purchase\.lines,/);
   assert.match(handler, /if \(isPaymentWindowSuccess\(result\)\) settlePaidPurchase\(purchase, recorded\);/);
-  assert.match(handler, /settlePaidPurchase\(purchase, recorded\);[\s\S]*if \(!screenGone\.current\) \{\s*router\.replace\(`\/order\/success\?orderId=/);
+  assert.match(handler, /settlePaidPurchase\(purchase, recorded\);[\s\S]*if \(!screenGone\.current && generation === paymentGeneration\.current\) \{\s*router\.replace\(`\/order\/success\?orderId=/);
   // 결제창 취소·실패는 PG 원문 대신 고객 문구다.
   assert.match(handler, /setResumeMessage\(paymentFailureMessage\(result\)\)/);
 });

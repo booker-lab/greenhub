@@ -5,6 +5,9 @@ import { createRenderer } from '../../../../test-support/render.mjs';
 // 주문 상세를 실제 코드로 그려, 취소·구매 확정·재배송비 뒤의 버튼과 안내를 손님이 보는 순서대로 본다.
 // 서버 응답(주문 조회·요청 결과)과 화면 부품만 대역이다.
 
+process.env.NEXT_PUBLIC_PORTONE_STORE_ID = 'store-test';
+process.env.NEXT_PUBLIC_PORTONE_KAKAOPAY_CHANNEL_KEY = 'channel-test';
+
 const originalFetch = globalThis.fetch;
 test.afterEach(() => {
   globalThis.fetch = originalFetch;
@@ -42,10 +45,15 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 /** latest: 다음에 주문을 읽으면 돌려줄 값(undefined면 읽기 실패). */
 function openOrder(first, { rounds = [] } = {}) {
-  const server = { order: first, latest: first, reads: 0, roundStores: [] };
+  const server = { order: first, latest: first, reads: 0, roundStores: [], windows: [], moves: [] };
+  const listeners = new Map();
   const { load, mount } = createRenderer({
     'next/link': { __esModule: true, default: tag('a') },
-    'next/navigation': { useRouter: () => ({ push() {}, replace() {} }) },
+    'next/navigation': { useRouter: () => ({ push() {}, replace: (href) => server.moves.push(href) }) },
+    // 결제창은 시험이 끝낼 때까지 기다린다.
+    '@portone/browser-sdk/v2': {
+      requestPayment: () => new Promise((resolve) => server.windows.push(resolve)),
+    },
     'next-auth/react': {
       useSession: () => ({
         data: { user: { accessToken: 'token', name: '손님' } },
@@ -99,10 +107,12 @@ function openOrder(first, { rounds = [] } = {}) {
       }),
     },
     './_delivery-info-edit': { DeliveryInfoEdit: () => null },
-    '../../_back-button': { MyPageBackButton: () => null },
+    '../../_back-button': { MyPageBackButton: tag('nav') },
     '../../_login': { currentMyPageLoginUrl: () => '/login' },
   });
   globalThis.window = {
+    addEventListener: (type, listener) => listeners.set(type, listener),
+    removeEventListener: (type) => listeners.delete(type),
     location: { origin: 'https://shop.test', pathname: '/mypage/orders/order-1', search: '' },
     sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
   };
@@ -126,6 +136,16 @@ function openOrder(first, { rounds = [] } = {}) {
       assert.ok(button, `${text} 버튼이 있어야 한다`);
       await button.props.onClick();
       await settle();
+    },
+    /** 결제사로 옮겨 갔다가 뒤로 와 이 화면이 메모리에서 그대로 복원된다. */
+    async restore(persisted = true) {
+      listeners.get('pageshow')?.({ persisted });
+      await settle();
+    },
+    /** 결제창이 열린 데까지 누른다. 결제창이 끝나기를 기다리지 않는다. */
+    async openPayment(text) {
+      void find('button', text).props.onClick();
+      for (let i = 0; i < 5; i += 1) await settle();
     },
     async confirmCancel() {
       await redraw()
@@ -254,9 +274,9 @@ test('구매 확정 결과도 다시 확인하면 끝났는지 아직인지 말�
   }
 });
 
-test('재배송비는 결제가 확인되면 안내를 지우고, 아직이면 다시 확인을 남긴다', async () => {
-  const heldAt = '2027-01-26T01:00:00.000Z';
-  const held = (paid) => ({
+const heldAt = '2027-01-26T01:00:00.000Z';
+function held(paid) {
+  return {
     ...order,
     status: 'DELIVERY_HELD',
     canCancel: false,
@@ -279,7 +299,10 @@ test('재배송비는 결제가 확인되면 안내를 지우고, 아직이면 �
       paid,
       requiresRecovery: false,
     },
-  });
+  };
+}
+
+test('재배송비는 결제가 확인되면 안내를 지우고, 아직이면 다시 확인을 남긴다', async () => {
   const view = openOrder(held(false));
   globalThis.fetch = async () => {
     throw new TypeError('Failed to fetch');
@@ -322,4 +345,98 @@ test('마감 전이면 준비 중인 주문도 서버가 허락할 때 취소할
   assert.ok(openOrder({ ...preparing, canCancel: true }).find('button', '주문 취소'));
   assert.equal(openOrder({ ...preparing, canCancel: false }).find('button', '주문 취소'), undefined);
   assert.equal(openOrder(preparing).find('button', '주문 취소'), undefined);
+});
+
+/** 결제사로 옮겨 가는 두 결제. serve: 결제를 시작하는 서버 응답. */
+const PAYMENTS = [
+  {
+    button: '이어서 결제하기',
+    first: { ...order, status: 'PENDING', canCancel: true },
+    paid: { ...order, canCancel: true },
+    serve: { orderId: 'order-1', portonePaymentParams: { name: '호접란', amount: 50000 } },
+  },
+  {
+    button: '재배송비 결제 계속하기',
+    first: held(false),
+    paid: held(true),
+    serve: {
+      id: 'charge-1',
+      orderId: 'order-1',
+      storeId: 'store-1',
+      type: 'REDELIVERY_FEE',
+      status: 'PENDING',
+      customerResponsible: true,
+      amount: 5000,
+      portonePaymentId: 'order-charge-charge-1',
+      portonePaymentParams: {
+        paymentId: 'order-charge-charge-1',
+        name: '재배송비',
+        amount: 5000,
+      },
+    },
+  },
+];
+
+async function leaveForPayment({ first, button, serve }) {
+  const view = openOrder(first);
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => serve });
+  await view.openPayment(button);
+  assert.equal(view.server.windows.length, 1, '결제창이 열려야 한다');
+  assert.equal(view.find('button', button).props.disabled, true);
+  assert.equal(view.redraw().find((node) => node.type === 'nav').props.disabled, true);
+  return view;
+}
+
+test('결제사에서 뒤로 와 화면이 복원되면 결제 전으로 되돌리고 주문을 바로 다시 읽는다', async () => {
+  for (const payment of PAYMENTS) {
+    const view = await leaveForPayment(payment);
+    await view.restore();
+    assert.equal(view.server.reads, 1, payment.button);
+    const button = view.find('button', payment.button);
+    assert.equal(button.props.disabled, false, payment.button);
+    assert.equal(button.props.loading, false, payment.button);
+    assert.equal(view.redraw().find((node) => node.type === 'nav').props.disabled, false);
+    assert.deepEqual(view.alerts(), openOrder(payment.first).alerts());
+
+    // 그사이 결제됐으면 다시 읽은 주문이 결제 버튼을 없앤다.
+    const paid = await leaveForPayment(payment);
+    paid.server.latest = payment.paid;
+    await paid.restore();
+    assert.equal(paid.find('button', payment.button), undefined, payment.button);
+  }
+});
+
+test('메모리에서 복원된 것이 아니거나 결제 중이 아니면 되돌리지 않는다', async () => {
+  for (const payment of PAYMENTS) {
+    const view = await leaveForPayment(payment);
+    await view.restore(false);
+    assert.equal(view.server.reads, 0);
+    assert.equal(view.find('button', payment.button).props.disabled, true);
+
+    const idle = openOrder(payment.first);
+    await idle.restore();
+    assert.equal(idle.server.reads, 0);
+  }
+});
+
+test('복원된 뒤 늦게 온 앞 결제창의 결과는 화면을 옮기거나 안내와 새 결제를 덮지 않는다', async () => {
+  for (const payment of PAYMENTS) {
+    for (const late of [
+      { transactionType: 'PAYMENT', txId: 'tx', paymentId: 'order-1' },
+      { code: 'FAILURE_TYPE_PG', message: '[PAY_PROCESS_CANCELED] 취소' },
+    ]) {
+      const view = await leaveForPayment(payment);
+      await view.restore();
+      // 손님이 다시 결제를 시작했다.
+      await view.openPayment(payment.button);
+      assert.equal(view.server.windows.length, 2);
+      const reads = view.server.reads;
+      view.server.windows[0](late);
+      for (let i = 0; i < 5; i += 1) await settle();
+      assert.deepEqual(view.server.moves, [], payment.button);
+      assert.deepEqual(view.alerts(), openOrder(payment.first).alerts(), payment.button);
+      assert.equal(view.server.reads, reads);
+      assert.equal(view.find('button', payment.button).props.disabled, true, payment.button);
+    }
+  }
 });

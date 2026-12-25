@@ -66,6 +66,9 @@ function paymentScope(overrides, onPayment = () => ({ transactionType: 'PAYMENT'
         },
       }),
       screenGone: { current: false },
+      // 뒤로 와 복원된 적이 없는 화면(복원은 _client.command.test.mjs가 본다).
+      paymentPhase: { current: 'idle' },
+      paymentGeneration: { current: 0 },
       session: { user: { accessToken: 'token', name: '손님' } },
       API_URL: 'https://api.example.test',
       readPortonePaymentConfiguration: () => ({

@@ -6,7 +6,7 @@ import { StatusDot } from '@greenhub/ui/components/status-dot';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { type ReactNode, use, useEffect, useId, useState } from 'react';
+import { type ReactNode, use, useEffect, useId, useRef, useState } from 'react';
 import { PhotoPending } from '@/components/ProductPhoto';
 import { Button, ButtonLink } from '@/components/Button';
 import OrderDetailExtras from '@/components/benchmark/OrderDetailExtras';
@@ -100,6 +100,7 @@ import {
   paymentFailureMessage,
 } from '@/lib/payment-failure-message';
 import { DEFAULT_PAYMENT_METHOD, PAYMENT_METHOD_OPTIONS } from '@/lib/payment-method-options';
+import { attachPaymentPageGuard, type PaymentPagePhase } from '@/lib/payment-page-guard';
 import { PUBLIC_BUSINESS_INFO } from '@/lib/publicBusinessInfo';
 import {
   buildPaymentRedirectUrl,
@@ -378,6 +379,28 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const [resumeBusy, setResumeBusy] = useState(false);
   const [resumeMessage, setResumeMessage] = useState<string | null>(null);
   const screenGone = useScreenGone();
+  // 결제창을 연 결제(이어서 결제·재배송비). 휴대폰은 같은 탭으로 결제사에 가므로, 뒤로 와 이 화면이 메모리에서 그대로
+  // 복원되면 결제 전 상태로 되돌리고 그사이 결제됐는지 바로 다시 읽는다(결제 화면의 usePayment와 같은 규칙).
+  const paymentPhase = useRef<PaymentPagePhase>('idle');
+  // 되돌릴 때마다 올라간다. 끝나지 않은 앞 결제창의 결과가 늦게 와도 화면과 안내를 바꾸지 않는다.
+  const paymentGeneration = useRef(0);
+  useEffect(
+    () =>
+      attachPaymentPageGuard(window, {
+        getPhase: () => paymentPhase.current,
+        onRestore: () => {
+          paymentGeneration.current += 1;
+          paymentPhase.current = 'idle';
+          setResumeBusy(false);
+          setResumeMessage(null);
+          setRedeliveryOutcome((current) =>
+            current.kind === 'executing' ? IDLE_COMMAND_OUTCOME : current,
+          );
+          void refetch().catch(() => undefined);
+        },
+      }),
+    [refetch],
+  );
   const [retrying, setRetrying] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const readDetail = orderId ? readOrderDetail(order, orderId) : null;
@@ -613,6 +636,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       lines: purchaseLinesOfOrder(order),
     };
     const browser = readBrowserPaymentContext();
+    const generation = paymentGeneration.current;
     try {
       // 결제창을 열기 직전에 API가 주문자·결제 대기·예약 유효를 다시 확인한다.
       let response: Response;
@@ -671,6 +695,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         now: Date.now(),
       });
       const recorded = savePendingOrderPayment(browser?.storage ?? null, pending);
+      paymentPhase.current = 'paying';
       const result = await PortOne.requestPayment({
         storeId: configuration.portoneStoreId,
         paymentId: payment.paymentId,
@@ -684,6 +709,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       // 응답이 없거나 결제창이 오류로 끝나면, 주문이 결제된 것을 확인했을 때 정리하도록 기록을 남긴다.
       if (isPaymentWindowFailure(result)) {
         clearOwnPendingOrderPayment(browser?.storage ?? null, pending);
+        if (generation !== paymentGeneration.current) return;
         // PG 원문 코드·메시지는 쓰지 않고 고객 문구로 바꾼다. 주문은 결제 대기로 남아 다시 이어서 결제할 수 있다.
         setResumeMessage(paymentFailureMessage(result));
         return;
@@ -691,15 +717,19 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       // 결제창이 성공이라고 한 때만 이 회차 상품을 장바구니에서 뺀다. 응답이 없으면 결과 화면이 주문을 다시 확인한다.
       if (isPaymentWindowSuccess(result)) settlePaidPurchase(purchase, recorded);
       // 결제창이 열린 사이 다른 화면으로 떠났으면 그 화면에서 갑자기 옮기지 않는다.
-      if (!screenGone.current) {
+      if (!screenGone.current && generation === paymentGeneration.current) {
         router.replace(`/order/success?orderId=${encodeURIComponent(detail.id)}`);
       }
     } catch {
+      if (generation !== paymentGeneration.current) return;
       // 결제창이 열린 뒤의 예상하지 못한 오류는 결제됐을 수 있으므로 주문 상태를 다시 읽는다.
       setResumeMessage(RESUME_PAYMENT_NOT_STARTED_MESSAGE);
       void refetch().catch(() => undefined);
     } finally {
-      setResumeBusy(false);
+      if (generation === paymentGeneration.current) {
+        paymentPhase.current = 'idle';
+        setResumeBusy(false);
+      }
     }
   }
 
@@ -722,6 +752,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     setActionError(null);
     // 예상하지 못한 예외가 결제창을 열기 전인지 뒤인지 가르기 위해 진행 단계를 적어 둔다.
     let stage: RedeliveryPaymentStage = 'requesting';
+    const generation = paymentGeneration.current;
     try {
       let response: Response;
       try {
@@ -782,6 +813,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         if (screenGone.current) return;
         // 여기부터는 결제창이 열려 손님이 결제했을 수 있다.
         stage = 'paying';
+        paymentPhase.current = 'paying';
         const result = await PortOne.requestPayment({
           storeId: configuration.portoneStoreId,
           paymentId: payment.paymentId,
@@ -794,6 +826,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
           }),
           ...(redirectUrl ? { redirectUrl } : {}),
         });
+        if (generation !== paymentGeneration.current) return;
+        paymentPhase.current = 'idle';
         if (isPaymentWindowFailure(result)) {
           // PG 원문 코드·메시지는 화면에 쓰지 않고 고객 문구로 바꾼다.
           throw {
@@ -817,6 +851,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       }
       setRedeliveryOutcome({ kind: 'done' });
     } catch (caught) {
+      if (generation !== paymentGeneration.current) return;
+      paymentPhase.current = 'idle';
       if (isRecord(caught) && typeof caught.message === 'string') {
         if (caught.kind === 'rejected') {
           setRedeliveryOutcome({ kind: 'rejected', message: caught.message });
