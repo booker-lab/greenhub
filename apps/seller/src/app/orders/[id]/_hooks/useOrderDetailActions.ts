@@ -7,6 +7,7 @@ import type {
   OrderCommandOutcome,
 } from '@/hooks/useOrderStatusUpdate.outcome';
 import type { DeliveryHoldPayload } from '../delivery-hold-form';
+import type { RedeliveryFeeCommand } from '../redelivery-fee';
 import { shouldReconcileOrderDetailAfterMutation } from './useOrderDetail.recovery';
 
 export { shouldReconcileOrderDetailAfterMutation } from './useOrderDetail.recovery';
@@ -33,6 +34,8 @@ export interface UseOrderDetailActionsResult {
   handleShipParcel: () => Promise<void>;
   handleHold: (deliveryHold: DeliveryHoldPayload) => Promise<boolean>;
   handleReleaseHold: () => Promise<void>;
+  /** 결제 전 재배송비 고치기·받지 않기·다시 요청. 성공하면 true. */
+  handleRedeliveryFee: (heldAt: string, command: RedeliveryFeeCommand) => Promise<boolean>;
 }
 
 /**
@@ -50,7 +53,7 @@ export function useOrderDetailActions(
   reloadOrder: () => Promise<unknown>,
   onReconciled?: () => void,
 ): UseOrderDetailActionsResult {
-  const { actionLoading, actionFailure, setActionFailure, updateStatus, holdDelivery } =
+  const { actionLoading, actionFailure, setActionFailure, updateStatus, holdDelivery, adjustRedeliveryFee } =
     useOrderStatusUpdate(storeId, orderId, reloadOrder);
   const [showPrepareForm, setShowPrepareForm] = useState(false);
   const [preparedAt, setPreparedAt] = useState<string | null>(null);
@@ -105,6 +108,14 @@ export function useOrderDetailActions(
     reconcileAfterCommand(result);
   }
 
+  // 거절은 그사이 결제했거나 주문이 바뀐 것이라 주문을 다시 읽어 지금 상태를 보인다.
+  async function handleRedeliveryFee(heldAt: string, command: RedeliveryFeeCommand) {
+    const result = await adjustRedeliveryFee(heldAt, command);
+    if (result === 'rejected') void reloadOrder();
+    reconcileAfterCommand(result);
+    return result === 'confirmed';
+  }
+
   return {
     actionLoading,
     actionFailure,
@@ -126,5 +137,6 @@ export function useOrderDetailActions(
     handleShipParcel,
     handleHold,
     handleReleaseHold,
+    handleRedeliveryFee,
   };
 }
