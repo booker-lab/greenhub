@@ -40,14 +40,14 @@ export default function RoundBuyBar({
         <div className="flex flex-wrap gap-2.5">
           <Button
             variant="outline"
-            className="h-auto min-h-14 min-w-[118px] flex-none px-2 text-[17px]"
+            className="min-h-14 min-w-[118px] flex-none px-2 text-[17px]"
             disabled={!canAddToCart}
             onClick={onAddToCart}
           >
             장바구니
           </Button>
           <Button
-            className="h-auto min-h-14 min-w-min flex-1 px-2 py-1 text-[17px] tabular-nums"
+            className="min-h-14 min-w-min flex-1 px-2 py-1 text-[17px] tabular-nums"
             disabled={!canBuy}
             onClick={onBuyNow}
           >

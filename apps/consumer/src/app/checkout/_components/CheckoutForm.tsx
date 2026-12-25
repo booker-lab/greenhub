@@ -490,7 +490,7 @@ export default function CheckoutForm({
           <CheckoutSection id="checkout-address-title" title="어디로 보낼까요" first>
             <div className="flex flex-wrap items-end justify-start gap-2.5">
               <TextInput
-                style={{ flex: 1 }}
+                style={{ flex: '1 1 10em' }}
                 label={isRoundCheckout ? '이천시 배송 가능 주소' : undefined}
                 aria-label={isRoundCheckout ? undefined : '주소'}
                 placeholder={
@@ -519,7 +519,7 @@ export default function CheckoutForm({
               />
               <Button
                 variant="secondary"
-                className="h-[52px] px-4 text-base"
+                className="min-h-[52px] px-4 text-base"
                 onClick={openAddressSearch}
               >
                 주소 검색
@@ -535,7 +535,7 @@ export default function CheckoutForm({
                 type="button"
                 className={cn(
                   // 눌리는 높이 44px(design-standard §4). 글자 크기와 밑줄은 그대로다.
-                  'm-0 inline-flex items-center self-start border-0 bg-transparent p-0 text-sm underline',
+                  'm-0 inline-flex items-center self-start border-0 bg-transparent p-0 text-start text-sm underline',
                   TOUCH_HEIGHT,
                 )}
                 style={{ color: 'var(--color-text-secondary)' }}
@@ -776,7 +776,7 @@ export default function CheckoutForm({
 
             <LoadingButton
               buttonHeight={56}
-              className="h-14 w-full text-[17px]"
+              className="min-h-14 w-full text-[17px]"
               disabled={!effectiveCanPay}
               loading={isLoading}
               aria-describedby={blockersId}

@@ -151,7 +151,7 @@ export default function RoundPurchasePanel({
                 {'\u00a0· '}
               </>
             )}
-            <span className="whitespace-nowrap">
+            <span className="inline-block max-w-full">
               {arrivalLabel(round.schedule.deliveryEndAt, Date.now())}
             </span>
           </>

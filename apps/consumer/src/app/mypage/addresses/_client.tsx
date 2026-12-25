@@ -202,7 +202,7 @@ function AddressFormModal({
 
                   <LoadingButton
                     type="submit"
-                    className="mt-2 h-14 w-full text-[17px]"
+                    className="mt-2 min-h-14 w-full text-[17px]"
                     buttonHeight={56}
                     loading={saving}
                   >
@@ -384,7 +384,7 @@ export default function AddressesClient() {
 
       <UiButton
         type="button"
-        className={`h-14 w-full text-[17px] pc:w-[240px] ${addresses.length === 0 ? 'pc:mx-auto pc:flex' : ''}`}
+        className={`min-h-14 w-full text-[17px] pc:w-[240px] ${addresses.length === 0 ? 'pc:mx-auto pc:flex' : ''}`}
         onClick={() => openModal({ mode: 'add' })}
       >
         + 배송지 추가

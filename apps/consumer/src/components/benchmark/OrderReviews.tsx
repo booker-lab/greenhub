@@ -360,8 +360,8 @@ export default function OrderReviews({
                 : reviews?.find(({ productId }) => productId === item.productId);
             return (
               <div key={item.id}>
-                <div className="flex items-center justify-between gap-4">
-                  <p className="m-0 text-sm font-bold">{item.productName}</p>
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                  <p className="m-0 min-w-0 flex-[1_1_8em] text-sm font-bold">{item.productName}</p>
                   {review ? (
                     <p
                       className="m-0 text-sm font-bold"

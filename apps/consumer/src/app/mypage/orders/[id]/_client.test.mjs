@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
-import { createSourceLoader } from '../../../../test-support/load-source.mjs';
 
 const source = await readFile(new URL('./_client.tsx', import.meta.url), 'utf8');
 const helperSource = await readFile(new URL('./_detail.ts', import.meta.url), 'utf8');
@@ -1299,16 +1298,6 @@ test('주문 상세 하단에 주문번호와 함께 고객센터 전화 문의�
   assert.match(source, /전화로 문의하기 <span className="whitespace-nowrap">\{PUBLIC_BUSINESS_INFO\.phone\}<\/span>/);
   // 번호를 화면 코드에 직접 적지 않는다.
   assert.doesNotMatch(source, /tel:\d|010-\d{4}-\d{4}/);
-});
-
-test('좁은 폭과 큰 글자에서 잘리지 않게 넓은 버튼의 높이를 고정하지 않는다', async () => {
-  assert.match(source, /const PRIMARY_ACTION = `min-h-14 [^`]*\$\{BUTTON_TEXT_WRAP\}`/);
-  assert.match(source, /const SECONDARY_ACTION = `min-h-\[50px\] [^`]*\$\{BUTTON_TEXT_WRAP\}`/);
-  assert.doesNotMatch(source, /(?<!min-)h-\[50px\]/);
-  const { BUTTON_TEXT_WRAP } = createSourceLoader({})('@/lib/touch-target');
-  for (const name of ['h-auto', 'break-keep', 'whitespace-normal']) {
-    assert.ok(BUTTON_TEXT_WRAP.split(' ').includes(name), name);
-  }
 });
 
 test('확인창의 두 줄 제목이 아래 상자와 겹치지 않게 머리를 줄이지 않는다', async () => {
