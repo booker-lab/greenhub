@@ -1,4 +1,5 @@
 import { createMemoryFirestore } from '../common/testing/memory-firestore';
+import { projectConsumerOrder } from './consumer-order-read-model';
 import { OrdersQueryService } from './orders-query.service';
 
 const CREATED_AT = '2027-01-17T01:00:00.000Z';
@@ -152,6 +153,25 @@ describe('손님 주문 응답에 싣는 칸', () => {
       expect(order['postDeliveryRefund']).toEqual(visibleNested.postDeliveryRefund);
     }
   });
+
+  it.each([true, false])('결제 확인이 멈췄는지는 참·거짓(%s)이면 그대로 싣는다', (onHold) => {
+    expect(
+      projectConsumerOrder({ paymentOnHold: onHold, redeliveryPayment: { paid: false, onHold } }),
+    ).toEqual({ paymentOnHold: onHold, redeliveryPayment: { paid: false, onHold } });
+  });
+
+  it.each([[{ field: INTERNAL }], ['true'], [1], [null], [undefined]])(
+    '결제 확인이 멈췄는지가 참·거짓이 아니면(%j) 칸을 만들지 않는다',
+    (onHold) => {
+      const order = projectConsumerOrder({
+        paymentOnHold: onHold,
+        redeliveryPayment: { paid: false, onHold },
+      });
+
+      expect(order).not.toHaveProperty('paymentOnHold');
+      expect(order['redeliveryPayment']).toStrictEqual({ paid: false });
+    },
+  );
 
   it('관리자 상세는 배송 후 환불 메모와 처리자를 계속 볼 수 있다', async () => {
     const detail = await service().getOrderById('order-1', { sub: 'admin-1', role: 'admin' });

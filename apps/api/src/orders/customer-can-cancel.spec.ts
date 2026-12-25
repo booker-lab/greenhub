@@ -113,6 +113,30 @@ describe('주문 상세의 직접 취소 가능 여부(canCancel)', () => {
     expect(accepted).toBe(expected);
   });
 
+  // 뜻한 예외: 손님에게는 끝난 주문이라 false지만, 취소 요청은 남은 마무리를 이어서 받아 준다.
+  it.each<[string, Data, Data | null]>([
+    ['마감 뒤 회차 주문', roundOrder('CANCELLED', progress('LOCAL_FAILED')), round(AFTER_CLOSE)],
+    ['옛 공동구매', { saleType: 'group', status: 'CANCELLED', ...progress('LOCAL_FAILED') }, null],
+  ])(
+    '이미 취소됐고 마무리만 남은 %s은 요청을 받아 줘도 false다',
+    async (_name, order, roundData) => {
+      const world = makeWorld(order, roundData);
+
+      expect(await world.read()).toBe(false);
+      await expect(world.cancel()).resolves.toMatchObject({ status: 'CANCELLED' });
+    },
+  );
+
+  it('상태가 문자열이 아닌 주문은 false이고 취소 요청도 거절한다', async () => {
+    const world = makeWorld(
+      { ...roundOrder('ACCEPTED'), status: ['ACCEPTED'] },
+      round(BEFORE_CLOSE),
+    );
+
+    expect(await world.read()).toBe(false);
+    await expect(world.cancel()).rejects.toThrow('취소할 수 없는 주문 상태입니다.');
+  });
+
   it('이미 취소된 주문은 false다', async () => {
     const cancelled = roundOrder('CANCELLED', progress('COMPLETED'));
 

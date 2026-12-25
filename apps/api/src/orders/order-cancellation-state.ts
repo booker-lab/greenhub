@@ -47,9 +47,10 @@ const RESUMABLE_ROUND_CANCELLATION_STATUSES: readonly unknown[] = [
   'LOCAL_FAILED',
 ];
 
-/** 회차 주문의 취소를 새로 시작할 수 있는 상태인지. */
+/** 회차 주문의 취소를 새로 시작할 수 있는 상태인지. 상태가 문자열이 아니면 false다. */
 export function isCancellableOrderStatus(order: OrderRecord): boolean {
-  return CANCELLABLE_ORDER_STATUSES.includes(String(order['status']));
+  const status = order['status'];
+  return typeof status === 'string' && CANCELLABLE_ORDER_STATUSES.includes(status);
 }
 
 /** 손님이 직접 취소할 수 있는 때(회차 주문 마감 시각 전)인지. 마감 시각을 읽을 수 없으면 마감으로 본다. */
@@ -88,6 +89,8 @@ export function needsRoundForCustomerCancel(order: OrderRecord): boolean {
 /**
  * 손님이 지금 이 주문을 직접 취소할 수 있는지(표시용). 취소 요청(`PATCH .../cancel`)이 트랜잭션에서 쓰는 것과 같은
  * 조건으로 정한다. 이미 시작한 취소를 다시 눌러 이어서 끝낼 수 있는 주문도 true다. 회차 주문이면 회차를 함께 넘긴다.
+ * 이미 `CANCELLED`인 주문은 남은 마무리가 있어도 false다. 취소 요청은 받아 주지만 손님에게는 끝난 주문이고, 남은
+ * 마무리는 매장·관리자 쪽(멈춘 취소 알림, 환불 재시도)이 맡는다.
  */
 export function canCustomerCancelOrder(
   order: OrderRecord,

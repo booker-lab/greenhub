@@ -29,8 +29,6 @@ const ORDER_FIELDS = [
   'deliveredAt',
   // 저장된 주소가 아니라 상세 조회가 새로 만든 서명 URL이다(orders-query.service withDeliveryPhotoUrl).
   'deliveryPhotoUrl',
-  // 결제 확인이 멈춘 주문인지(참·거짓). 서버가 계산한 주문에만 있고, 없으면 칸이 없다.
-  'paymentOnHold',
 ] as const;
 
 const ORDER_ITEM_FIELDS = [
@@ -74,8 +72,6 @@ const NESTED_FIELDS: Readonly<Record<string, readonly string[]>> = {
     'canPay',
     'paid',
     'requiresRecovery',
-    // 결제 확인이 멈춘 재배송비인지(참·거짓). 서버가 계산한 응답에만 있다.
-    'onHold',
   ],
   // 취소가 어디까지 진행됐는지만 알린다. 손님에게 보일 사유는 cancelReason이다.
   cancellation: ['status'],
@@ -88,6 +84,14 @@ export function projectConsumerOrder(order: OrderRecord): OrderRecord {
   const projected = pickFields(order, ORDER_FIELDS);
   for (const [field, nestedFields] of Object.entries(NESTED_FIELDS)) {
     if (isRecord(order[field])) projected[field] = pickFields(order[field], nestedFields);
+  }
+  // 결제 확인이 멈췄는지(주문·재배송비). 서버가 계산한 참·거짓만 싣고, 없거나 다른 모양이면 칸을 만들지 않는다.
+  if (typeof order['paymentOnHold'] === 'boolean') {
+    projected['paymentOnHold'] = order['paymentOnHold'];
+  }
+  const redeliveryOnHold = order['redeliveryPayment']?.['onHold'];
+  if (typeof redeliveryOnHold === 'boolean') {
+    projected['redeliveryPayment']['onHold'] = redeliveryOnHold;
   }
   if (Array.isArray(order['orderItems'])) {
     projected['orderItems'] = order['orderItems'].filter(isRecord).map((item) => {

@@ -87,8 +87,9 @@ type OrderStatus =
 - 손님의 `GET /orders/:orderId`는 지금 직접 취소할 수 있는지를 `canCancel`(참·거짓)로 준다. 목록(`GET /orders`)에는 없다. 취소 요청(`PATCH /stores/:storeId/orders/:orderId/cancel`)과 같은 조건 함수를 쓴다(`apps/api/src/orders/order-cancellation-state.ts` `canCustomerCancelOrder`).
 - 회차 주문: 취소할 수 있는 상태(`CANCELLABLE_ORDER_STATUSES`)이고 같은 매장 회차의 `orderCloseAt` 전이면 true다. 마감 전이면 `PREPARING`·`DELIVERY_HELD`도 true다. 환불·마무리 단계까지 간 취소(`REFUNDING`·`LOCAL_PENDING`·`LOCAL_FAILED`)는 다시 눌러 이어서 끝낼 수 있어 마감 뒤에도 true다.
 - 옛 일반 주문: 공동구매 모집 중(`RECRUITING`)이고 다른 취소 요청이 처리 중이 아니면 true다.
+- 이미 `CANCELLED`인 주문은 남은 마무리가 있어도(예: 환불은 끝났고 정산 마무리만 실패한 `LOCAL_FAILED`) false다. 취소 요청은 받아 주지만 손님에게는 끝난 주문이고, 남은 마무리는 매장·관리자 쪽(멈춘 취소 알림, 환불 재시도)이 맡는다.
 - 회차를 읽지 못하면 칸을 싣지 않는다. 화면은 칸이 없으면(예전 API 포함) 예전처럼 주문 상태로 정한다. 표시용 값이고, 취소 요청은 트랜잭션에서 다시 판정한다.
-- 직접 증거: `apps/api/src/orders/customer-can-cancel.spec.ts`(상태·마감·진행 중 취소마다 `canCancel`과 실제 취소 요청의 결과가 같음, 회차 읽기 실패).
+- 직접 증거: `apps/api/src/orders/customer-can-cancel.spec.ts`(상태·마감·진행 중 취소마다 `canCancel`과 실제 취소 요청의 결과가 같음, 이미 `CANCELLED`인데 마무리만 남은 주문은 뜻한 예외, 회차 읽기 실패).
 
 ### Admin
 
