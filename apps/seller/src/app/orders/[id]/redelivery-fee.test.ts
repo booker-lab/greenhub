@@ -7,8 +7,10 @@ import {
   FEE_AMOUNT_RANGE_HINT,
   FEE_SAME_AMOUNT_HINT,
   hasRedeliveryFeeActions,
+  REDELIVERY_FEE_DONE_MESSAGE,
   redeliveryFeeLabel,
   redeliveryFeePaidLabel,
+  requestsLeftMessage,
 } from './redelivery-fee';
 
 const HELD_AT = '2027-01-26T00:00:00.000Z';
@@ -65,6 +67,17 @@ describe('새 재배송비 입력', () => {
 
   it('바꾸기 전에 지금 금액과 새 금액을 함께 보인다', () => {
     expect(changeFeeConfirmMessage(5000, 3000)).toContain('5,000원에서 3,000원으로');
+  });
+});
+
+describe('결제 다시 요청 안내', () => {
+  it('발송 결과를 모르므로 보냈다고 말하지 않고, 실패를 볼 수 있는 곳을 알린다', () => {
+    expect(REDELIVERY_FEE_DONE_MESSAGE.request).toBe(
+      '결제 요청을 보내고 있어요. 보내지 못하면 아래 연락·환불·분쟁 기록에 남아요.',
+    );
+    expect(requestsLeftMessage(0)).toBe(
+      '오늘은 결제 요청을 더 보낼 수 없어요. 내일 다시 보낼 수 있어요.',
+    );
   });
 });
 
