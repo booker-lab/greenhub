@@ -41,7 +41,8 @@ test('round_direct 홈은 useSaleRounds 정본과 요구된 안내 순서를 사
     '<HomeRoundHero',
     '이번 주 판매',
     // 배너는 타일·품절 목록 다음 자리(after)로 넘긴다. PC에서 타일이 적으면 오른쪽 빈 칸에 놓인다(RoundTileGrid).
-    '<RoundItems round={currentRound} onQuickAdd={handleQuickAdd} after={bannerSlot} />',
+    '<RoundItems\n              round={currentRound}\n              onQuickAdd={quickAdd}',
+    'after={bannerSlot}',
     '지난 회차',
   ]);
   // 첫 구역: 큰 사진 → 손글씨 카드 → 제목 → 배송 날짜 → 배송 지역 → 마감 띠 → 단계별 날짜.

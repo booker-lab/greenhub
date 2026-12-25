@@ -118,11 +118,11 @@ export function RoundDetailLayout({
 
 const BLOCK = { background: 'var(--color-apricot)', borderRadius: 'var(--radius)' } as const;
 
-/** 불러오는 동안의 자리. 사진·이름·가격이 뜰 자리와 크기가 같다. */
+/** 불러오는 동안의 자리. 사진·이름·가격이 뜰 자리와 크기가 같고, 아래 사업자 정보가 보였다 밀려나지 않게 화면 높이를 채운다. */
 export function RoundDetailSkeleton({ label }: { label: string }) {
   return (
     <RoundDetailFrame>
-      <div role="status" aria-label={label}>
+      <div role="status" aria-label={label} className="min-h-dvh">
         <RoundDetailLayout
           photos={
             <div

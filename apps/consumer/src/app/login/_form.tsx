@@ -10,11 +10,17 @@ import { signIn, useSession } from 'next-auth/react';
 import { useEffect, useId, useState } from 'react';
 import { Button } from '@/components/Button';
 import { LoadingButton } from '@/components/LoadingButton';
+import { useCart } from '@/hooks/useCart';
 import { captureAcquisition } from '@/lib/acquisition';
 import { isFeatureOn } from '@/lib/features';
 import { PUBLIC_BUSINESS_INFO } from '@/lib/publicBusinessInfo';
 import { hasActiveSession, isSessionExpiredReason, loginErrorMessage } from '@/lib/session-login';
-import { isOrderCallback, safeCallbackPath, signedInRedirectPath } from './_callback-url';
+import {
+  isCheckoutCallback,
+  isOrderCallback,
+  safeCallbackPath,
+  signedInRedirectPath,
+} from './_callback-url';
 import { InAppLoginCard, InAppLoginNote } from './_inapp-guide';
 
 // 입력칸 묶음은 Field(role="group")를 쓰지 않고 div + 라벨(htmlFor)로 둬 접근성 이름("이메일"·"비밀번호")을 그대로 둔다.
@@ -69,6 +75,9 @@ export function LoginForm({ showCredentials }: { showCredentials: boolean }) {
   const [origin, setOrigin] = useState<string>();
   useEffect(() => setOrigin(window.location.origin), []);
   const forOrder = isFeatureOn('guest-cart') && isOrderCallback(rawCallbackUrl, origin);
+  const forCheckout = isCheckoutCallback(rawCallbackUrl, origin);
+  // "바로 구매"로 온 손님은 장바구니가 비어 있을 수 있다. 담은 것이 있을 때만 남아 있다고 말한다.
+  const hasCart = useCart().items.length > 0;
   // 세션이 끝나 로그아웃된 경우(providers.tsx): 이유와 복귀를 알려 준다. 주문 안내보다 앞선다.
   const expired = isSessionExpiredReason(searchParams.get('reason'));
   // 카카오 로그인이 거부되거나 실패해 Auth.js가 돌려보낸 경우(auth.ts pages.error): 실패를 알린다. 만료 안내보다 앞선다.
@@ -105,11 +114,11 @@ export function LoginForm({ showCredentials }: { showCredentials: boolean }) {
       ) : (
         forOrder && (
           <p role="status" className="m-0 text-center leading-[1.55]" style={NOTICE_STYLE}>
-            주문하려면 로그인이 필요해요. 장바구니는 그대로 남아 있어요.
+            주문하려면 로그인이 필요해요.{hasCart && ' 장바구니는 그대로 남아 있어요.'}
           </p>
         )
       )}
-      <InAppLoginCard />
+      <InAppLoginCard forCheckout={forCheckout} />
       <Button
         type="button"
         className="h-14 w-full text-[17px]"
@@ -119,7 +128,7 @@ export function LoginForm({ showCredentials }: { showCredentials: boolean }) {
       >
         카카오로 시작하기
       </Button>
-      <InAppLoginNote />
+      <InAppLoginNote forCheckout={forCheckout} />
 
       {showCredentials && (
         <>

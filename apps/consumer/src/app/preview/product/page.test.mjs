@@ -68,7 +68,8 @@ test('손님 상세와 같은 구역을 그리고 날짜 안내는 한 번만 �
     '30,000원',
     '약 60cm',
     '날짜는 회차에 넣으면 나와요.',
-    '30,000원 바로 구매',
+    '30,000원',
+    '바로 구매',
     '이렇게 골라 보내드려요',
     '받아 보시는 크기',
     '이렇게 도착해요',
@@ -109,7 +110,7 @@ test('다른 화면으로 가는 링크가 없고, 구매 버튼은 inert 안에
     const html = draw(data);
     assert.doesNotMatch(html, /<a[\s>]|<form/);
     const bar = html.match(
-      /<div inert="">[\s\S]*?바로 구매<\/button><\/div><\/div><\/div><\/div>/,
+      /<div inert="">[\s\S]*?바로 구매(?:<\/span>)*<\/button><\/div><\/div><\/div><\/div>/,
     )?.[0];
     assert.ok(bar, '구매 줄이 inert가 아니다');
     // 나머지 버튼은 사진 고르기뿐이다.
@@ -126,6 +127,7 @@ function openPreview({ framed = true } = {}) {
   const listeners = new Set();
   const parent = { postMessage: (message, target) => sent.push([message, target]) };
   const window = {
+    location: { hash: '' },
     addEventListener: (type, listener) => type === 'message' && listeners.add(listener),
     removeEventListener: (type, listener) => type === 'message' && listeners.delete(listener),
   };

@@ -12,12 +12,13 @@ import { type ChangeEvent, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/Button';
 import { LoadingButton } from '@/components/LoadingButton';
 import { SECTION_TITLE, TITLE_STYLE } from '@/components/PageFrame';
+import LoadState from '@/components/LoadState';
 import { HideOnErrorImage } from '@/components/ResilientImage';
+import { useOrderReviews } from '@/hooks/useBenchmark';
 import {
   BenchmarkApiError,
   createReview,
   deleteReview,
-  fetchOrderReviews,
   uploadReviewPhotos,
 } from '@/lib/benchmark-api';
 import { hiddenReviewNotice } from '@/lib/benchmark-format';
@@ -331,25 +332,16 @@ export default function OrderReviews({
   token: string;
   items: Array<{ id: string; productId: string; productName: string }>;
 }) {
-  const [written, setWritten] = useState<Record<string, OwnReview>>({});
+  // 이 화면에서 쓰거나 지운 후기. 지운 것은 null이고, 없으면 읽어 온 후기를 쓴다.
+  const [changed, setChanged] = useState<Record<string, OwnReview | null>>({});
   const [openForm, setOpenForm] = useState<string | null>(null);
   const [notice, setNotice] = useState<Record<string, string>>({});
 
-  useEffect(() => {
-    let active = true;
-    fetchOrderReviews(orderId, token)
-      .then((list) => {
-        if (active)
-          setWritten(Object.fromEntries(list.map((review) => [review.productId, review])));
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [orderId, token]);
+  // 이미 쓴 후기를 읽기 전에는 "후기 쓰기"를 보이지 않는다. 읽지 못하면 다시 시도하게 한다.
+  const { reviews, load } = useOrderReviews(orderId, token);
 
-  const save = (productId: string, review: OwnReview) =>
-    setWritten((current) => ({ ...current, [productId]: review }));
+  const save = (productId: string, review: OwnReview | null) =>
+    setChanged((current) => ({ ...current, [productId]: review }));
 
   return (
     <div
@@ -359,70 +351,77 @@ export default function OrderReviews({
       <p className={cn(SECTION_TITLE, 'mb-2.5')} style={TITLE_STYLE}>
         후기
       </p>
-      <div className="flex flex-col gap-3">
-        {items.map((item) => {
-          const review = written[item.productId];
-          return (
-            <div key={item.id}>
-              <div className="flex items-center justify-between gap-4">
-                <p className="m-0 text-sm font-bold">{item.productName}</p>
-                {review ? (
+      <LoadState load={load} className="py-2">
+        <div className="flex flex-col gap-3">
+          {items.map((item) => {
+            const review =
+              item.productId in changed
+                ? changed[item.productId]
+                : reviews?.find(({ productId }) => productId === item.productId);
+            return (
+              <div key={item.id}>
+                <div className="flex items-center justify-between gap-4">
+                  <p className="m-0 text-sm font-bold">{item.productName}</p>
+                  {review ? (
+                    <p
+                      className="m-0 text-sm font-bold"
+                      style={{ color: 'var(--color-primary-dark)' }}
+                    >
+                      ★ {review.rating} 남김
+                    </p>
+                  ) : (
+                    <Button
+                      size="compact-sm"
+                      variant="secondary"
+                      className="font-bold"
+                      onClick={() =>
+                        setOpenForm(openForm === item.productId ? null : item.productId)
+                      }
+                    >
+                      후기 쓰기
+                    </Button>
+                  )}
+                </div>
+                {review && (
+                  <WrittenReview
+                    review={review}
+                    productName={item.productName}
+                    token={token}
+                    onChange={(next) => save(item.productId, next)}
+                    onDeleted={() => {
+                      save(item.productId, null);
+                      setNotice(({ [item.productId]: _old, ...rest }) => rest);
+                    }}
+                  />
+                )}
+                {!review && openForm === item.productId && (
+                  <ReviewForm
+                    orderId={orderId}
+                    productId={item.productId}
+                    productName={item.productName}
+                    token={token}
+                    onDone={(created, message) => {
+                      save(item.productId, created);
+                      setOpenForm(null);
+                      if (message)
+                        setNotice((current) => ({ ...current, [item.productId]: message }));
+                    }}
+                  />
+                )}
+                {notice[item.productId] && (
                   <p
-                    className="m-0 text-sm font-bold"
-                    style={{ color: 'var(--color-primary-dark)' }}
+                    role="status"
+                    className="m-0 mt-1 text-sm"
+                    style={{ color: 'var(--color-text-secondary)' }}
                   >
-                    ★ {review.rating} 남김
+                    {notice[item.productId]}
                   </p>
-                ) : (
-                  <Button
-                    size="compact-sm"
-                    variant="secondary"
-                    className="font-bold"
-                    onClick={() => setOpenForm(openForm === item.productId ? null : item.productId)}
-                  >
-                    후기 쓰기
-                  </Button>
                 )}
               </div>
-              {review && (
-                <WrittenReview
-                  review={review}
-                  productName={item.productName}
-                  token={token}
-                  onChange={(next) => save(item.productId, next)}
-                  onDeleted={() => {
-                    setWritten(({ [item.productId]: _removed, ...rest }) => rest);
-                    setNotice(({ [item.productId]: _old, ...rest }) => rest);
-                  }}
-                />
-              )}
-              {!review && openForm === item.productId && (
-                <ReviewForm
-                  orderId={orderId}
-                  productId={item.productId}
-                  productName={item.productName}
-                  token={token}
-                  onDone={(created, message) => {
-                    save(item.productId, created);
-                    setOpenForm(null);
-                    if (message)
-                      setNotice((current) => ({ ...current, [item.productId]: message }));
-                  }}
-                />
-              )}
-              {notice[item.productId] && (
-                <p
-                  role="status"
-                  className="m-0 mt-1 text-sm"
-                  style={{ color: 'var(--color-text-secondary)' }}
-                >
-                  {notice[item.productId]}
-                </p>
-              )}
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      </LoadState>
     </div>
   );
 }

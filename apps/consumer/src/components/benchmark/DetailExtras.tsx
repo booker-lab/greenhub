@@ -9,6 +9,7 @@ import {
 } from '@greenhub/shared';
 import Link from 'next/link';
 import { type ReactNode, useState } from 'react';
+import { LoadFailure } from '@/components/LoadState';
 import { useProductReviews } from '@/hooks/useBenchmark';
 import { useProducts } from '@/hooks/useProducts';
 import type { PublicSaleRound } from '@/hooks/useSaleRounds';
@@ -83,10 +84,17 @@ function Stars({ value }: { value: number }) {
   );
 }
 
-/** 후기. 하나도 없으면 다른 빈 구역처럼 뺀다. */
+/** 후기. 하나도 없으면 다른 빈 구역처럼 빼고, 읽지 못했으면 읽지 못했다고 쓴다. */
 function ReviewsSection({ productId }: { productId: string }) {
-  const reviews = useProductReviews(productId, isFeatureOn('reviews'));
+  const { reviews, load } = useProductReviews(productId, isFeatureOn('reviews'));
   const [expanded, setExpanded] = useState(false);
+  if (load.error) {
+    return (
+      <Section id="reviews-title" title="후기">
+        <LoadFailure message={load.error} onRetry={load.refetch} className="py-4" />
+      </Section>
+    );
+  }
   if (!isFeatureOn('reviews') || !reviews || reviews.summary.count === 0) return null;
   const shown = expanded ? reviews.items : reviews.items.slice(0, 3);
   return (

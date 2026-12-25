@@ -40,6 +40,18 @@ test('배너는 상품 목록에 넘기고, 운영 관계 안내는 상품 목�
   assert.ok(noticeIndex < footerIndex);
 });
 
+test('상품 목록 자리는 첫 HTML에 바로 담고, 불러오는 동안 화면 높이를 채운다', () => {
+  // Suspense로 감싸 빈 자리를 먼저 보이면 PC 넓은 틀(data-pc-layout)이 늦게 켜지고 사업자 정보가 밀려난다.
+  assert.doesNotMatch(pageSource, /<Suspense[^>]*>\s*<HomeProductList/);
+  for (const path of [
+    '../components/HomeSkeleton.tsx',
+    'products/[id]/_components/RoundDetailFrame.tsx',
+  ]) {
+    const skeleton = readFileSync(join(testDirectory, path), 'utf8');
+    assert.match(skeleton, /role="status" aria-label=\{label\} className="min-h-dvh"/, path);
+  }
+});
+
 test('고정 하단 navigation 위에서 footer 마지막 줄까지 접근할 여백을 둔다', () => {
   assert.match(pageSource, /overflow-x-clip pb-24 pc:overflow-x-visible pc:pb-10/);
 });

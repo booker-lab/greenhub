@@ -149,7 +149,8 @@ export default withBundleAnalyzer(withPWA({
   dest: "public",
   cacheOnFrontEndNav: false,
   aggressiveFrontEndNavCaching: false,
-  reloadOnOnline: true,
+  // 연결이 돌아와도 화면을 새로 열지 않는다. 쓰던 후기·배송지와 열린 결제창이 사라지지 않게 하고, 연결 상태는 OfflineNotice가 알린다.
+  reloadOnOnline: false,
   disable: process.env.NODE_ENV === "development",
   // 위 NetworkOnly 규칙을 앞에 두고, 정적 자산 등 나머지 기본 규칙은 그대로 유지한다
   extendDefaultRuntimeCaching: true,

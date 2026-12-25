@@ -470,5 +470,9 @@ export function useSaleRounds(storeId: string | null): UseSaleRoundsResult {
     return () => clearTimeout(timer);
   }, [state, visibilityTick, refetch]);
 
+  // 매장을 막 알게 된(또는 바꾼) 첫 그리기에는 아직 이전 매장의 상태다. 그것을 "회차 없음"으로 보이지 않게 불러오는 중으로 본다.
+  if (storeId && scopeRef.current !== storeId) {
+    return { ...createLoadingSaleRoundsState(), refetch };
+  }
   return { ...state, refetch };
 }

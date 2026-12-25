@@ -4,24 +4,23 @@ import type {
   Category,
   ColorOption,
   Product,
-  SaleRoundItem,
   SaleType,
   SalesMode,
 } from '@greenhub/shared';
 import { normalizeSalesMode } from '@greenhub/shared';
 import { Sprout } from 'lucide-react';
-import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import BlockSkeleton from '@/components/BlockSkeleton';
 import { Button } from '@/components/Button';
 import DeadlineStrip from '@/components/DeadlineStrip';
 import EmptyStateIcon from '@/components/EmptyStateIcon';
+import { LoadFailure } from '@/components/LoadState';
 import ProductCard from '@/components/ProductCard';
-import QuickAddToast, { type QuickAddToastState } from '@/components/QuickAddToast';
+import QuickAddToast from '@/components/QuickAddToast';
 import RoundTileGrid from '@/components/RoundTile';
 import SiteHeader from '@/components/SiteHeader';
-import { useCart } from '@/hooks/useCart';
 import { useProducts } from '@/hooks/useProducts';
+import { useQuickAdd } from '@/hooks/useQuickAdd';
 import {
   type PublicSaleRound,
   saleRoundsErrorMessage,
@@ -38,8 +37,6 @@ import ProductRequestBox from '@/components/benchmark/ProductRequestBox';
 import { useHomeCardContext } from '@/components/HomeProductList';
 import { TileGridSkeleton } from '@/components/HomeSkeleton';
 import { isFeatureOn } from '@/lib/features';
-import { cartAddFailureMessage, roundItemCartInput, roundProductHref } from '@/lib/round-quick-add';
-import { fetchNeedsOptionChoice } from '@/lib/round-quick-add-options';
 import { roundDeadline } from '@/lib/round-deadline';
 import { formatRoundDeliveryPromise } from '@/lib/round-schedule-label';
 
@@ -93,6 +90,7 @@ interface StoreModeState {
   storeId: string | null;
   salesMode: SalesMode;
   status: StoreModeStatus;
+  refetch: () => void;
 }
 
 function findSingleStoreId(products: Product[]) {
@@ -103,12 +101,15 @@ function findSingleStoreId(products: Product[]) {
 }
 
 function useStoreMode(storeId: string | null, discoveryPending: boolean): StoreModeState {
-  const [state, setState] = useState<StoreModeState>({
+  const [state, setState] = useState<Omit<StoreModeState, 'refetch'>>({
     storeId: null,
     salesMode: 'legacy',
     status: 'loading',
   });
+  const [attempt, setAttempt] = useState(0);
+  const refetch = useCallback(() => setAttempt((count) => count + 1), []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt는 다시 읽기 신호다.
   useEffect(() => {
     if (discoveryPending) {
       setState({ storeId, salesMode: 'legacy', status: 'loading' });
@@ -140,9 +141,9 @@ function useStoreMode(storeId: string | null, discoveryPending: boolean): StoreM
     return () => {
       active = false;
     };
-  }, [discoveryPending, storeId]);
+  }, [discoveryPending, storeId, attempt]);
 
-  return state;
+  return { ...state, refetch };
 }
 
 function visibleOrchidItems(round: PublicSaleRound, productById: Map<string, Product>) {
@@ -193,45 +194,15 @@ function RoundDirectCategory({
 }: ReturnType<typeof useSaleRounds> & { products: Product[] }) {
   const card = useHomeCardContext(currentRound?.storeId ?? null, products, currentRound?.id ?? null);
   // 타일의 + 담기(design-standard §5 "상품 탭 회차 목록도 같은 타일", 2026-11-21 사용자 결정 Q2-A).
-  // 처리는 홈(HomeProductList의 RoundDirectHome)과 같다: 같은 헬퍼로 담고 같은 안내(QuickAddToast)를 보인다.
-  const { addItem } = useCart();
-  const router = useRouter();
-  const [toast, setToast] = useState<QuickAddToastState | null>(null);
-  const closeToast = useCallback(() => setToast(null), []);
-  const handleQuickAdd = useCallback(
-    (item: SaleRoundItem) => {
-      void (async () => {
-        // 옵션(화분 등)을 골라야 하는 상품은 담지 않고 상품 화면의 옵션 시트로 보낸다.
-        if (await fetchNeedsOptionChoice(item.productId)) {
-          router.push(roundProductHref(item));
-          return;
-        }
-        const result = addItem(roundItemCartInput(item));
-        setToast({
-          id: Date.now(),
-          tone: result.ok ? 'success' : 'error',
-          message: result.ok ? '장바구니에 담았어요' : cartAddFailureMessage(result.reason),
-        });
-      })();
-    },
-    [addItem, router],
-  );
+  // 처리와 안내는 홈과 같다(useQuickAdd, QuickAddToast).
+  const { quickAdd, pendingIds, toast, closeToast } = useQuickAdd();
   if (loading) {
     return <RoundCategorySkeleton label="판매 회차 불러오는 중" />;
   }
 
   if (status === 'error') {
-    return (
-      <div className={ALERT_STACK} role="alert">
-        {/* error는 useSaleRounds가 만든 고객 문구다(연결 안내 또는 "판매 회차를 불러오지 못했어요"). */}
-        <p className={TEXT_SM} style={{ color: 'var(--color-text-secondary)' }}>
-          {error ?? saleRoundsErrorMessage(null)}
-        </p>
-        <Button type="button" variant="light" onClick={refetch}>
-          다시 시도
-        </Button>
-      </div>
-    );
+    // error는 useSaleRounds가 만든 고객 문구다(연결 안내 또는 "판매 회차를 불러오지 못했어요").
+    return <LoadFailure message={error ?? saleRoundsErrorMessage(null)} onRetry={refetch} />;
   }
 
   const productById = new Map(products.map((product) => [product.id, product]));
@@ -326,7 +297,8 @@ function RoundDirectCategory({
               items={currentItems}
               round={currentRound}
               tileLabel={(item) => `${roundCardLabel(currentRound, false)} ${item.productNameSnapshot}`}
-              onQuickAdd={handleQuickAdd}
+              onQuickAdd={quickAdd}
+              quickAddPendingIds={pendingIds}
             />
         ) : (
           <p className={`${TEXT_SM} py-4`} style={{ color: 'var(--color-text-secondary)' }}>
@@ -534,11 +506,12 @@ export default function CategoryPage() {
   );
   const isDiscoveryQuery = selectedTab === 0 && selectedColors.length === 0;
 
+  // 조회에 실패하면 매장을 정하지 않는다. 다시 시도해 상품을 읽은 뒤에 정해야 그 매장의 판매 방식으로 그린다.
   useEffect(() => {
-    if (discoveredStoreId === undefined && isDiscoveryQuery && !loading) {
+    if (discoveredStoreId === undefined && isDiscoveryQuery && !loading && !error) {
       setDiscoveredStoreId(findSingleStoreId(products));
     }
-  }, [discoveredStoreId, isDiscoveryQuery, loading, products]);
+  }, [discoveredStoreId, error, isDiscoveryQuery, loading, products]);
 
   const storeMode = useStoreMode(discoveredStoreId ?? null, discoveredStoreId === undefined);
   const saleRounds = useSaleRounds(
@@ -563,15 +536,16 @@ export default function CategoryPage() {
       refetch={refetch}
     />
   );
-  if (storeMode.status === 'loading') {
+  if (discoveredStoreId === undefined && !loading && error) {
+    content = <LoadFailure message={error} onRetry={refetch} />;
+  } else if (storeMode.status === 'loading') {
     content = <RoundCategorySkeleton label="판매 정보 불러오는 중" />;
   } else if (storeMode.status !== 'ready') {
     content = (
-      <div className="flex flex-col items-center justify-start gap-4 py-12" role="alert">
-        <p className={TEXT_SM} style={{ color: 'var(--color-text-secondary)' }}>
-          {storeProfileFailureMessage(storeMode.status)}
-        </p>
-      </div>
+      <LoadFailure
+        message={storeProfileFailureMessage(storeMode.status)}
+        onRetry={storeMode.status === 'error' ? storeMode.refetch : undefined}
+      />
     );
   } else if (storeMode.salesMode === 'round_direct') {
     content = <RoundDirectCategory products={products} {...saleRounds} />;

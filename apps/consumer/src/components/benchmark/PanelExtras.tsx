@@ -7,7 +7,7 @@ import { isFeatureOn } from '@/lib/features';
 
 // 상세 회차 가격 아래 지난 회차 대비 가격(card-discount)과 별점 요약(reviews).
 export default function PanelExtras({ product, item }: { product: Product; item: SaleRoundItem }) {
-  const reviews = useProductReviews(product.id, isFeatureOn('reviews'));
+  const { reviews } = useProductReviews(product.id, isFeatureOn('reviews'));
   const drop = isFeatureOn('card-discount')
     ? priceDropFromPreviousRound(item.previousRoundPrice, item.roundPrice)
     : null;

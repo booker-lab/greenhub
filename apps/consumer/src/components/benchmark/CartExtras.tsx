@@ -2,14 +2,12 @@
 
 import type { SaleRoundItem } from '@greenhub/shared';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import Script from 'next/script';
 import { useState } from 'react';
-import { type CartItem, useCart } from '@/hooks/useCart';
+import type { CartItem } from '@/hooks/useCart';
+import { useQuickAdd } from '@/hooks/useQuickAdd';
 import type { PublicSaleRound } from '@/hooks/useSaleRounds';
 import { isFeatureOn } from '@/lib/features';
-import { cartAddFailureMessage, roundItemCartInput, roundProductHref } from '@/lib/round-quick-add';
-import { fetchNeedsOptionChoice } from '@/lib/round-quick-add-options';
 import { formatRoundTime } from '@/lib/round-schedule-label';
 
 // 장바구니의 벤치마킹 비교 기능(도착 시각·배송 지역 미리 확인·추가 제안).
@@ -43,6 +41,7 @@ export function isIcheonAddress(value: string): boolean {
 /** 결제 전에 배송 지역을 미리 확인(icheon-precheck). 주소 찾기 창으로 고른 주소만 판정한다. */
 export function IcheonPrecheck() {
   const [result, setResult] = useState<{ address: string; ok: boolean } | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
   if (!isFeatureOn('icheon-precheck')) return null;
   return (
     <div className="p-4" style={{ border: 'var(--border)', borderRadius: 'var(--radius)' }}>
@@ -64,6 +63,8 @@ export function IcheonPrecheck() {
           type="button"
           onClick={() => {
             const daum = (window as unknown as { daum?: Window['daum'] }).daum;
+            // 주소 찾기는 화면이 다 뜬 뒤에 받는다. 아직 없으면 눌러도 열 수 없다고 알린다.
+            setUnavailable(!daum?.Postcode);
             if (!daum?.Postcode) return;
             new daum.Postcode({
               oncomplete(data) {
@@ -87,6 +88,15 @@ export function IcheonPrecheck() {
           주소로 확인
         </button>
       </div>
+      {unavailable && (
+        <p
+          role="alert"
+          className="m-0 mt-3 p-0 text-sm font-bold"
+          style={{ color: 'var(--color-danger)' }}
+        >
+          주소 찾기를 불러오지 못했어요. 잠시 뒤 다시 눌러 주세요.
+        </p>
+      )}
       {result && (
         <p
           role="status"
@@ -104,9 +114,9 @@ export function IcheonPrecheck() {
 
 /** 장바구니에 없는 이번 회차 상품 제안(cart-upsell). */
 export function CartUpsell({ round, items }: { round: PublicSaleRound; items: CartItem[] }) {
-  const { addItem } = useCart();
-  const router = useRouter();
-  const [message, setMessage] = useState<string | null>(null);
+  const { quickAdd, pendingIds, toast } = useQuickAdd(
+    (item) => `${item.productNameSnapshot}을 담았어요`,
+  );
   if (!isFeatureOn('cart-upsell') || round.status !== 'OPEN') return null;
   const inCart = new Set(items.map((item) => item.roundItemId));
   const candidates = round.items
@@ -141,19 +151,8 @@ export function CartUpsell({ round, items }: { round: PublicSaleRound; items: Ca
             </p>
             <button
               type="button"
-              onClick={async () => {
-                // 옵션(화분 등)을 골라야 하는 상품은 담지 않고 상품 화면의 옵션 시트로 보낸다.
-                if (await fetchNeedsOptionChoice(item.productId)) {
-                  router.push(roundProductHref(item));
-                  return;
-                }
-                const result = addItem(roundItemCartInput(item));
-                setMessage(
-                  result.ok
-                    ? `${item.productNameSnapshot}을 담았어요`
-                    : cartAddFailureMessage(result.reason),
-                );
-              }}
+              aria-disabled={pendingIds.has(item.id) || undefined}
+              onClick={() => quickAdd(item)}
               style={{
                 background: 'var(--color-bg)',
                 border: 'var(--border)',
@@ -166,18 +165,18 @@ export function CartUpsell({ round, items }: { round: PublicSaleRound; items: Ca
                 width: '100%',
               }}
             >
-              + 담기
+              {pendingIds.has(item.id) ? '담는 중…' : '+ 담기'}
             </button>
           </div>
         ))}
       </div>
-      {message && (
+      {toast && (
         <p
           role="status"
           className="m-0 mt-1.5 p-0 text-sm font-normal"
           style={{ color: 'var(--color-primary-dark)' }}
         >
-          {message}
+          {toast.message}
         </p>
       )}
     </section>

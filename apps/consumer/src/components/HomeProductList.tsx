@@ -4,7 +4,7 @@ import type { Product, SaleRoundItem, SalesMode } from '@greenhub/shared';
 import { getGroupBuyStatus, normalizeSalesMode } from '@greenhub/shared';
 import { Sprout } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import {
   type CSSProperties,
   type ReactNode,
@@ -20,11 +20,12 @@ import DeadlineSection from '@/components/DeadlineSection';
 import EmptyStateIcon from '@/components/EmptyStateIcon';
 import HomeRoundHero from '@/components/HomeRoundHero';
 import HomeSkeleton from '@/components/HomeSkeleton';
+import { LoadFailure } from '@/components/LoadState';
 import ProductCard from '@/components/ProductCard';
-import QuickAddToast, { type QuickAddToastState } from '@/components/QuickAddToast';
+import QuickAddToast from '@/components/QuickAddToast';
 import ResilientImage, { PRODUCT_IMAGE_FALLBACK } from '@/components/ResilientImage';
-import { useCart } from '@/hooks/useCart';
 import { useProducts } from '@/hooks/useProducts';
+import { useQuickAdd } from '@/hooks/useQuickAdd';
 import {
   type PublicSaleRound,
   saleRoundsErrorMessage,
@@ -38,12 +39,6 @@ import {
   storeProfileFailureMessage,
 } from '@/lib/public-store-profile';
 import { visibleRoundItems } from '@/lib/round-items';
-import {
-  cartAddFailureMessage,
-  roundItemCartInput,
-  roundProductHref,
-} from '@/lib/round-quick-add';
-import { fetchNeedsOptionChoice } from '@/lib/round-quick-add-options';
 import { roundSectionTitle } from '@/lib/round-schedule-label';
 import { findNextRoundAfterClose, formatNextRoundNotice } from '@/lib/round-next-notice';
 import { homePrefetchStoreId, useHomeStorePrefetch } from './home-store-prefetch';
@@ -62,6 +57,7 @@ interface StoreModeState {
   /** 같은 매장 정보에 들어 있는 가게 이름(홈 손글씨 카드). */
   storeName: string | null;
   status: StoreModeStatus;
+  refetch: () => void;
 }
 
 interface LegacyHomeProductListProps {
@@ -74,13 +70,16 @@ interface LegacyHomeProductListProps {
 }
 
 function useStoreMode(storeId: string | null, productsLoading: boolean): StoreModeState {
-  const [state, setState] = useState<StoreModeState>({
+  const [state, setState] = useState<Omit<StoreModeState, 'refetch'>>({
     storeId: null,
     salesMode: 'legacy',
     storeName: null,
     status: 'loading',
   });
+  const [attempt, setAttempt] = useState(0);
+  const refetch = useCallback(() => setAttempt((count) => count + 1), []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt는 다시 읽기 신호다.
   useEffect(() => {
     if (productsLoading) {
       setState({ storeId, salesMode: 'legacy', storeName: null, status: 'loading' });
@@ -117,9 +116,9 @@ function useStoreMode(storeId: string | null, productsLoading: boolean): StoreMo
     return () => {
       active = false;
     };
-  }, [productsLoading, storeId]);
+  }, [productsLoading, storeId, attempt]);
 
-  return state;
+  return { ...state, refetch };
 }
 
 // 블록 안에 놓인 버튼에는 align-middle을 준다(기본값 baseline이면 아래에 빈 줄이 생긴다).
@@ -138,11 +137,13 @@ function RoundItems({
   round,
   isPast = false,
   onQuickAdd,
+  quickAddPendingIds,
   after,
 }: {
   round: PublicSaleRound;
   isPast?: boolean;
   onQuickAdd?: (item: SaleRoundItem) => void;
+  quickAddPendingIds?: ReadonlySet<string>;
   after?: ReactNode;
 }) {
   const items = visibleRoundItems(round);
@@ -166,6 +167,7 @@ function RoundItems({
       isPast={isPast}
       tileLabel={isPast ? (item) => `지난 회차 ${round.name} ${item.productNameSnapshot}` : undefined}
       onQuickAdd={onQuickAdd}
+      quickAddPendingIds={quickAddPendingIds}
       after={after}
     />
   );
@@ -211,43 +213,15 @@ function RoundDirectHome({
   storeName: string | null;
   banner?: ReactNode;
 }) {
-  const { addItem } = useCart();
-  const router = useRouter();
-  const [toast, setToast] = useState<QuickAddToastState | null>(null);
-  const closeToast = useCallback(() => setToast(null), []);
-  const handleQuickAdd = useCallback(
-    (item: SaleRoundItem) => {
-      void (async () => {
-        // 옵션(화분 등)을 골라야 하는 상품은 담지 않고 상품 화면의 옵션 시트로 보낸다.
-        if (await fetchNeedsOptionChoice(item.productId)) {
-          router.push(roundProductHref(item));
-          return;
-        }
-        const result = addItem(roundItemCartInput(item));
-        setToast({
-          id: Date.now(),
-          tone: result.ok ? 'success' : 'error',
-          message: result.ok ? '장바구니에 담았어요' : cartAddFailureMessage(result.reason),
-        });
-      })();
-    },
-    [addItem, router],
-  );
+  const { quickAdd, pendingIds, toast, closeToast } = useQuickAdd();
 
   if (loading) return <HomeSkeleton label="판매 회차 불러오는 중" />;
 
   if (status === 'error') {
     return (
       <div className={GUTTER}>
-        <div className={ALERT_STACK} role="alert">
-          {/* error는 useSaleRounds가 만든 고객 문구다(연결 안내 또는 "판매 회차를 불러오지 못했어요"). */}
-          <p className={TEXT_SM} style={SECONDARY_COLOR}>
-            {error ?? saleRoundsErrorMessage(null)}
-          </p>
-          <Button type="button" variant="light" onClick={refetch}>
-            다시 시도
-          </Button>
-        </div>
+        {/* error는 useSaleRounds가 만든 고객 문구다(연결 안내 또는 "판매 회차를 불러오지 못했어요"). */}
+        <LoadFailure message={error ?? saleRoundsErrorMessage(null)} onRetry={refetch} />
         <RoundBannerSlot banner={banner} />
       </div>
     );
@@ -321,7 +295,12 @@ function RoundDirectHome({
           )}
 
           {currentRound ? (
-            <RoundItems round={currentRound} onQuickAdd={handleQuickAdd} after={bannerSlot} />
+            <RoundItems
+              round={currentRound}
+              onQuickAdd={quickAdd}
+              quickAddPendingIds={pendingIds}
+              after={bannerSlot}
+            />
           ) : (
             <>
               <div className={`${CENTER_STACK} py-10`}>
@@ -603,11 +582,10 @@ function HomeProductListBody({
     content = <HomeSkeleton label="판매 정보 불러오는 중" />;
   } else if (storeMode.status !== 'ready') {
     content = (
-      <div className={`${CENTER_STACK} py-12`} role="alert">
-        <p className={TEXT_SM} style={SECONDARY_COLOR}>
-          {storeProfileFailureMessage(storeMode.status)}
-        </p>
-      </div>
+      <LoadFailure
+        message={storeProfileFailureMessage(storeMode.status)}
+        onRetry={storeMode.status === 'error' ? storeMode.refetch : undefined}
+      />
     );
   } else if (storeMode.salesMode === 'round_direct') {
     content = (

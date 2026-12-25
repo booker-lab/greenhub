@@ -55,7 +55,7 @@ test('round_direct는 isPurchasable이 거짓이면 두 구매 동작을 모두 
   assert.match(roundSource, /<RoundBuyBar/);
   assert.match(
     buyBarSource,
-    /\{canBuy \? `\$\{totalAmount\.toLocaleString\(\)\}원 바로 구매` : unavailableLabel\}/,
+    /\{totalAmount\.toLocaleString\(\)\}원<\/span>\{' '\}\s*<span className=\"whitespace-nowrap\">바로 구매<\/span>[\s\S]*?\) : \(\s*unavailableLabel/,
   );
   assert.match(buyBarSource, />\s*장바구니\s*<\/Button>/);
   assert.match(roundSource, /const soldOut = roundProduct\.state === 'sold_out'/);

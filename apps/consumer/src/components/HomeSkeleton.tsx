@@ -27,9 +27,10 @@ export function TileGridSkeleton() {
 }
 
 // 회차 홈을 불러오는 동안의 자리. 큰 사진·손글씨 카드·제목·마감 띠·상품 타일이 뜰 자리와 크기가 같다.
+// 아래 사업자 정보가 첫 화면에 보였다가 밀려나지 않게 화면 높이만큼은 늘 차지한다.
 export default function HomeSkeleton({ label }: { label: string }) {
   return (
-    <div role="status" aria-label={label}>
+    <div role="status" aria-label={label} className="min-h-dvh">
       <div className={HERO_FRAME}>
         <div className={HERO_MEDIA}>
           <div

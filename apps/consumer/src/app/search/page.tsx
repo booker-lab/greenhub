@@ -6,20 +6,26 @@ import { Search, SearchX } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, ButtonLabel, ButtonLink } from '@/components/Button';
+import { ButtonLabel, ButtonLink } from '@/components/Button';
 import ProductRequestBox from '@/components/benchmark/ProductRequestBox';
 import EmptyStateIcon from '@/components/EmptyStateIcon';
+import { resolveHomeStoreId } from '@/components/home-store-selection';
+import LoadState from '@/components/LoadState';
 import ProductCard from '@/components/ProductCard';
 import SiteHeader from '@/components/SiteHeader';
+import { useStoreProfileLoad } from '@/hooks/useBenchmark';
 import { useProducts } from '@/hooks/useProducts';
+import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { matchesPlantQuery } from '@/lib/benchmark-format';
 import { isFeatureOn } from '@/lib/features';
+import { combineLoads, saleRoundsLoad } from '@/lib/load-state';
 import {
   buildSearchHref,
   normalizeSearchQuery,
   readSearchQuery,
   SEARCH_URL_SYNC_DELAY_MS,
 } from '@/lib/nav-search-query';
+import { roundSearchOffer } from '@/lib/search-offer';
 
 const SECONDARY = { color: 'var(--color-text-secondary)' } as const;
 const EMPTY_STACK = 'flex flex-col items-center justify-start gap-4 py-16';
@@ -46,7 +52,15 @@ function SearchFromUrl() {
 
 function SearchView({ urlQuery }: { urlQuery: string }) {
   const [query, setQuery] = useState(urlQuery);
-  const { products, loading, error, refetch } = useProducts();
+  const productList = useProducts();
+  const { products } = productList;
+  // 회차로 파는 매장은 상품 기본 가격이 아니라 이번 회차의 가격·품절을 보인다. 판매 방식과 회차를 알기 전이나
+  // 읽지 못한 때에는 결과를 보이지 않는다(틀린 가격을 먼저 보이지 않게).
+  const storeId = useMemo(() => resolveHomeStoreId(products, null), [products]);
+  const store = useStoreProfileLoad(storeId);
+  const roundStoreId = store.profile?.salesMode === 'round_direct' ? storeId : null;
+  const saleRounds = useSaleRounds(roundStoreId);
+  const load = combineLoads(productList, store.load, saleRoundsLoad(saleRounds));
 
   // 마지막으로 주소에 맞춘 검색어. 주소가 밖에서 바뀌면(링크·앞뒤 이동) 입력을 그 값으로 바꾼다.
   const syncedQueryRef = useRef(urlQuery);
@@ -135,75 +149,62 @@ function SearchView({ urlQuery }: { urlQuery: string }) {
 
         {/* 결과 영역: 입력 직후 결과를 누르면 상세로 가기 전에 주소부터 맞춘다. */}
         <div className="pt-3" onClickCapture={syncUrl}>
-          {loading && (
-            <p className="m-0 py-12 text-center" style={SECONDARY}>
-              불러오는 중...
-            </p>
-          )}
-
-          {!loading && error && (
-            <div className="flex flex-col items-center justify-start gap-3 py-12" role="alert">
-              <p className="m-0 text-center" style={SECONDARY}>
-                {error}
-              </p>
-              <Button
-                type="button"
-                variant="secondary"
-                size="md"
-                onClick={refetch}
-                data-testid="products-retry"
-              >
-                다시 시도
-              </Button>
-            </div>
-          )}
-
-          {!loading && !error && !hasQuery && (
-            <div className={EMPTY_STACK}>
-              <EmptyStateIcon icon={Search} />
-              <p className="m-0" style={SECONDARY}>
-                찾고 싶은 상품을 검색해보세요.
-              </p>
-            </div>
-          )}
-
-          {/* 조회 실패 중에는 결과 없음을 함께 쓰지 않는다(위 오류 안내와 "다시 시도"만 보인다). */}
-          {!loading && !error && hasQuery && filtered.length === 0 && (
-            <div className={EMPTY_STACK}>
-              <EmptyStateIcon icon={SearchX} />
-              <p className="m-0 text-center" style={SECONDARY}>
-                <span style={QUERY_STYLE}>"{query}"</span>에 맞는 상품이 없어요.
-                <br />
-                다른 이름으로 찾아보거나 전체 상품을 둘러보세요.
-              </p>
-              {/* 다음 행동: 기능 토글과 관계없이 늘 하나는 있다(상품 요청 상자는 product-request가 켜진 가게만). */}
-              <ButtonLink render={<Link href="/category" />} size="md" variant="secondary">
-                <ButtonLabel>상품 둘러보기</ButtonLabel>
-              </ButtonLink>
-              {isFeatureOn('product-request') && (
-                <div className="mt-4 w-full">
-                  <ProductRequestBox
-                    key={query}
-                    storeId={products[0]?.storeId ?? null}
-                    initialText={query.trim()}
-                  />
-                </div>
-              )}
-            </div>
-          )}
-
-          {!loading && hasQuery && filtered.length > 0 && (
-            <>
-              <p className="m-0 mb-4" style={SECONDARY}>
-                <span style={QUERY_STYLE}>"{query}"</span> 검색 결과 {filtered.length}개
-              </p>
-              <div className="grid grid-cols-2 gap-x-3.5 gap-y-[26px] pc:grid-cols-4 pc:gap-x-6">
-                {filtered.map((product) => (
-                  <ProductCard key={product.id} product={product} />
-                ))}
+          {/* 조회 실패 중에는 결과 없음을 함께 쓰지 않는다(오류 안내와 "다시 시도"만 보인다). */}
+          <LoadState load={load}>
+            {!hasQuery && (
+              <div className={EMPTY_STACK}>
+                <EmptyStateIcon icon={Search} />
+                <p className="m-0" style={SECONDARY}>
+                  찾고 싶은 상품을 검색해보세요.
+                </p>
               </div>
-            </>
-          )}
+            )}
+
+            {hasQuery && filtered.length === 0 && (
+              <div className={EMPTY_STACK}>
+                <EmptyStateIcon icon={SearchX} />
+                <p className="m-0 text-center" style={SECONDARY}>
+                  <span style={QUERY_STYLE}>"{query}"</span>에 맞는 상품이 없어요.
+                  <br />
+                  다른 이름으로 찾아보거나 전체 상품을 둘러보세요.
+                </p>
+                {/* 다음 행동: 기능 토글과 관계없이 늘 하나는 있다(상품 요청 상자는 product-request가 켜진 가게만). */}
+                <ButtonLink render={<Link href="/category" />} size="md" variant="secondary">
+                  <ButtonLabel>상품 둘러보기</ButtonLabel>
+                </ButtonLink>
+                {isFeatureOn('product-request') && (
+                  <div className="mt-4 w-full">
+                    <ProductRequestBox
+                      key={query}
+                      storeId={products[0]?.storeId ?? null}
+                      initialText={query.trim()}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {hasQuery && filtered.length > 0 && (
+              <>
+                <p className="m-0 mb-4" style={SECONDARY}>
+                  <span style={QUERY_STYLE}>"{query}"</span> 검색 결과 {filtered.length}개
+                </p>
+                <div className="grid grid-cols-2 gap-x-3.5 gap-y-[26px] pc:grid-cols-4 pc:gap-x-6">
+                  {filtered.map((product) => (
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                      offer={
+                        product.storeId === roundStoreId
+                          ? roundSearchOffer(product, saleRounds.currentRound, Date.now())
+                          : undefined
+                      }
+                    />
+                  ))}
+                </div>
+              </>
+            )}
+          </LoadState>
         </div>
       </div>
     </div>

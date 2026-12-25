@@ -17,7 +17,7 @@ new Function('require', 'module', 'exports', compiled)(
   mod,
   mod.exports,
 );
-const { safeCallbackPath, isOrderCallback, signedInRedirectPath } = mod.exports;
+const { safeCallbackPath, isCheckoutCallback, isOrderCallback, signedInRedirectPath } = mod.exports;
 
 const ORIGIN = 'https://shop.example.test';
 
@@ -106,6 +106,15 @@ test('주문 흐름 판정: 다른 경로·다른 출처·출처 모름은 주�
   assert.equal(isOrderCallback('https://evil.example/cart', ORIGIN), false);
   assert.equal(isOrderCallback(`${ORIGIN}/cart`), false);
   assert.equal(isOrderCallback('//evil.example/cart', ORIGIN), false);
+});
+
+test('결제 화면 판정: 결제로 돌아갈 때만 참이다', () => {
+  for (const raw of ['/checkout', '/checkout?from=cart', `${ORIGIN}/checkout?from=cart`]) {
+    assert.equal(isCheckoutCallback(raw, ORIGIN), true, raw);
+  }
+  for (const raw of ['/cart', '/checkouts', '/', null, 'https://evil.example/checkout']) {
+    assert.equal(isCheckoutCallback(raw, ORIGIN), false, String(raw));
+  }
 });
 
 test('로그인한 손님은 복귀 주소가 로그인 화면 자신이면 홈으로 보낸다', () => {

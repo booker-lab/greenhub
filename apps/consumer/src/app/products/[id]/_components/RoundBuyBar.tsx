@@ -15,7 +15,8 @@ interface Props {
 }
 
 // 회차 상품의 구매 버튼(ui-redesign-plan.md §3). 휴대폰은 화면 아래 고정 바이고, PC는 오른쪽 단 안에 그대로 놓인다.
-// 장바구니 폭은 고정하고 주 버튼이 남은 폭을 쓴다.
+// 장바구니는 118px(글자가 크면 글자만큼)이고 주 버튼이 남은 폭을 쓴다. 폭이 좁거나 글자가 크면 금액과 "바로 구매"를 두 줄로,
+// 그래도 모자라면 버튼을 위아래로 놓아 글자가 잘리지 않게 한다.
 export default function RoundBuyBar({
   totalAmount,
   canBuy,
@@ -36,21 +37,28 @@ export default function RoundBuyBar({
             {error}
           </p>
         )}
-        <div className="flex gap-2.5">
+        <div className="flex flex-wrap gap-2.5">
           <Button
             variant="outline"
-            className="h-14 w-[118px] flex-none px-0 text-[17px]"
+            className="h-auto min-h-14 min-w-[118px] flex-none px-2 text-[17px]"
             disabled={!canAddToCart}
             onClick={onAddToCart}
           >
             장바구니
           </Button>
           <Button
-            className="h-14 min-w-0 flex-1 px-2 text-[17px] tabular-nums"
+            className="h-auto min-h-14 min-w-min flex-1 px-2 py-1 text-[17px] tabular-nums"
             disabled={!canBuy}
             onClick={onBuyNow}
           >
-            {canBuy ? `${totalAmount.toLocaleString()}원 바로 구매` : unavailableLabel}
+            {canBuy ? (
+              <span className="text-center leading-[1.25] whitespace-normal">
+                <span className="whitespace-nowrap">{totalAmount.toLocaleString()}원</span>{' '}
+                <span className="whitespace-nowrap">바로 구매</span>
+              </span>
+            ) : (
+              unavailableLabel
+            )}
           </Button>
         </div>
       </div>
