@@ -8,7 +8,7 @@ import { AlertOnJobFailure, describeJobError } from './job-failure-alert';
 
 @Injectable()
 class SampleJobs {
-  failure: unknown = null;
+  failure: Error | null = null;
 
   @Cron('0 0 1 1 *', { name: 'sample' })
   @AlertOnJobFailure('시험 작업')

@@ -47,7 +47,7 @@ export class NoticeWatchService {
       .get();
     const nowMs = Date.now();
     const due = snap.docs
-      .map((doc) => ({ id: doc.id, notice: doc.data() as Data }))
+      .map((doc) => ({ id: doc.id, notice: doc.data() }))
       .filter(({ notice }) => Number(notice['resultCheck']['nextAtMs']) <= nowMs)
       .sort((a, b) => a.notice['resultCheck']['nextAtMs'] - b.notice['resultCheck']['nextAtMs'])
       .slice(0, RESULT_CHECK_LIMIT);

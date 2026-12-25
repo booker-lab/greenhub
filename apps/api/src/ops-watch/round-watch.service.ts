@@ -145,7 +145,7 @@ export class RoundWatchService {
 
   private async readOrders(roundId: string): Promise<OrderData[]> {
     const snap = await this.firestore.collection('orders').where('roundId', '==', roundId).get();
-    return snap.docs.map((doc) => doc.data() as OrderData);
+    return snap.docs.map((doc) => doc.data());
   }
 
   // 텔레그램에 닿았을 때만 끝난 것으로 적는다. 못 보냈거나 알릴 것이 없으면 다음 실행이 다시 본다.
