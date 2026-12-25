@@ -141,6 +141,7 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
   } = useOrderDetailActions(storeId, orderId, handleReconciled);
   const {
     issues,
+    unreadableCount,
     loading: operationsLoading,
     actionIssueId,
     error: operationsError,
@@ -356,6 +357,7 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
           <OrderOperationsSection
             order={order}
             issues={issues}
+            unreadableCount={unreadableCount}
             loading={operationsLoading}
             actionIssueId={actionIssueId}
             error={operationsError}

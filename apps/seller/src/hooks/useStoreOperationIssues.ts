@@ -8,7 +8,10 @@ import {
   normalizeManualResolveMemo,
   type StoreOperationIssue,
 } from '@/app/operations/manual-resolve';
-import { readStoreOperationIssueList } from '@/app/orders/[id]/operation-issues';
+import {
+  countUnreadableOperationIssues,
+  readStoreOperationIssueList,
+} from '@/app/orders/[id]/operation-issues';
 import { apiJson } from '@/lib/api';
 
 // 가게 전체 운영 기록(환불·결제·연락·사진 확인 필요 등). 환불 재시도·문자 재발송은 주문 상세에서 하고,
@@ -19,6 +22,7 @@ export function useStoreOperationIssues() {
   const token = session?.user.accessToken ?? '';
   const role = session?.user.role ?? null;
   const [issues, setIssues] = useState<StoreOperationIssue[]>([]);
+  const [unreadableCount, setUnreadableCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -36,6 +40,7 @@ export function useStoreOperationIssues() {
         token,
       );
       setIssues(attachManualResolutions(payload, readStoreOperationIssueList(payload, storeId)));
+      setUnreadableCount(countUnreadableOperationIssues(payload, { storeId }));
       setHasLoaded(true);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : '운영 기록을 불러오지 못했습니다.');
@@ -71,5 +76,15 @@ export function useStoreOperationIssues() {
   );
 
   const openIssues = issues.filter((issue) => issue.status === 'OPEN');
-  return { issues, openIssues, loading, error, hasLoaded, reload, resolveIssue, role };
+  return {
+    issues,
+    openIssues,
+    unreadableCount,
+    loading,
+    error,
+    hasLoaded,
+    reload,
+    resolveIssue,
+    role,
+  };
 }

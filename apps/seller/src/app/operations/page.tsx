@@ -5,7 +5,12 @@ import { StatusDot } from '@greenhub/ui/components/status-dot';
 import { ChevronRight, RefreshCcw, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
-import { describeIssue, ISSUE_LABELS } from '@/app/orders/[id]/operation-issues';
+import {
+  describeIssue,
+  issueOrderText,
+  issueTitle,
+  unreadableIssuesMessage,
+} from '@/app/orders/[id]/operation-issues';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { SegmentedTabs } from '@/components/SegmentedTabs';
@@ -76,7 +81,7 @@ function IssueRow({
               {open ? severity.label : STATUS_LABELS[issue.status]}
             </StatusDot>
             <p className={TEXT} style={{ fontWeight: 'var(--fw-bold)' }}>
-              {ISSUE_LABELS[issue.type]}
+              {issueTitle(issue)}
             </p>
           </div>
           <p
@@ -89,6 +94,7 @@ function IssueRow({
             className={TEXT}
             style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
           >
+            {issue.type === 'UNKNOWN' && `${issueOrderText(issue)} · `}
             {formatDateTime(issue.updatedAt)}
           </p>
           {resolution && (
@@ -113,10 +119,12 @@ function IssueRow({
           )}
         </div>
         <div className="-mb-2 flex flex-row flex-wrap items-center justify-start gap-x-5">
-          <Link href={`/orders/${encodeURIComponent(issue.orderId)}`} className={ROW_ACTION}>
-            주문 보기
-            <ChevronRight className="size-3.5" aria-hidden />
-          </Link>
+          {issue.orderId && (
+            <Link href={`/orders/${encodeURIComponent(issue.orderId)}`} className={ROW_ACTION}>
+              주문 보기
+              <ChevronRight className="size-3.5" aria-hidden />
+            </Link>
+          )}
           {canResolve && (
             <button type="button" className={ROW_ACTION} onClick={() => onResolve(issue)}>
               해결로 닫기
@@ -131,8 +139,17 @@ function IssueRow({
 type IssueTab = 'OPEN' | 'ALL';
 
 export default function OperationsPage() {
-  const { issues, openIssues, loading, error, hasLoaded, reload, resolveIssue, role } =
-    useStoreOperationIssues();
+  const {
+    issues,
+    openIssues,
+    unreadableCount,
+    loading,
+    error,
+    hasLoaded,
+    reload,
+    resolveIssue,
+    role,
+  } = useStoreOperationIssues();
   const [tab, setTab] = useState<IssueTab>('OPEN');
   const [resolving, setResolving] = useState<StoreOperationIssue | null>(null);
   const visible = tab === 'OPEN' ? openIssues : issues;
@@ -187,7 +204,12 @@ export default function OperationsPage() {
             </Alert>
           )}
           {loading && !hasLoaded && <LoadingState />}
-          {hasLoaded && visible.length === 0 && (
+          {unreadableCount > 0 && (
+            <Alert variant="destructive" role="alert">
+              <AlertDescription>{unreadableIssuesMessage(unreadableCount)}</AlertDescription>
+            </Alert>
+          )}
+          {hasLoaded && visible.length === 0 && unreadableCount === 0 && (
             <EmptyState
               icon={<ShieldCheck size={48} strokeWidth={1.5} />}
               text={tab === 'OPEN' ? '확인할 운영 기록이 없어요' : '운영 기록이 없어요'}

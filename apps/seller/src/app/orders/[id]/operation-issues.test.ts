@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  countUnreadableOperationIssues,
   describeIssue,
   getAllowedOperationAction,
   ISSUE_DESCRIPTIONS,
   ISSUE_LABELS,
+  issueOrderText,
+  issueTitle,
   readOperationIssue,
   readOperationIssueList,
   readStoreOperationIssueList,
@@ -268,6 +271,71 @@ describe('가게 전체 운영 기록 목록', () => {
     expect(issues[0]?.latestSnapshot).not.toHaveProperty('token');
     expect(issues[0]?.latestSnapshot).not.toHaveProperty('memo');
     if (issues[0]) expect(getAllowedOperationAction(issues[0])).toBeNull();
+  });
+
+  it('모르는 종류·조치·긴급 정도의 기록과 주문이 없는 기록도 버리지 않는다', () => {
+    const action = {
+      actorId: 'admin-1',
+      actionType: 'NEW_ACTION',
+      performedAt: '2026-07-18T03:00:00.000Z',
+      status: 'SUCCEEDED',
+    };
+    const payload = {
+      items: [
+        {
+          ...baseIssue,
+          id: 'new-type',
+          type: 'NEW_TYPE',
+          severity: 'critical',
+          title: '결제 확정 멈춤',
+          orderNumber: '20270117-000001',
+          actions: [action],
+        },
+        { ...baseIssue, id: 'no-order', type: 'NEW_TYPE', orderId: null, severity: 'urgent' },
+        { ...baseIssue, id: 'known', title: '서버 제목' },
+      ],
+    };
+    const issues = readStoreOperationIssueList(payload, 'store-1');
+    const byId = new Map(issues.map((issue) => [issue.id, issue]));
+
+    expect(issues[0]?.id).toBe('new-type');
+    expect(byId.get('new-type')).toMatchObject({
+      type: 'UNKNOWN',
+      severity: 'critical',
+      actions: [{ actionType: 'UNKNOWN', status: 'SUCCEEDED' }],
+    });
+    expect(byId.get('no-order')).toMatchObject({ type: 'UNKNOWN', severity: 'warning' });
+    expect(countUnreadableOperationIssues(payload, { storeId: 'store-1' })).toBe(0);
+
+    const texts = ['new-type', 'no-order', 'known'].map((id) => {
+      const issue = byId.get(id);
+      if (!issue) throw new Error(id);
+      if (issue.type === 'UNKNOWN') expect(getAllowedOperationAction(issue)).toBeNull();
+      return [issueTitle(issue), issueOrderText(issue)];
+    });
+    expect(texts).toEqual([
+      ['확인이 필요한 기록: 결제 확정 멈춤', '주문 20270117-000001'],
+      ['확인이 필요한 기록', '연결된 주문 없음'],
+      ['환불 재시도 필요', '주문 #ORDER-1'],
+    ]);
+  });
+
+  it('형식이 깨진 기록은 세어서 알리고, 닫힌 기록과 다른 가게·주문의 기록은 세지 않는다', () => {
+    const payload = {
+      items: [
+        baseIssue,
+        null,
+        { ...baseIssue, id: 'bad-time', updatedAt: 'x' },
+        { ...baseIssue, id: 'bad-other-order', updatedAt: 'x', orderId: 'order-2' },
+        { ...baseIssue, id: 'bad-closed', updatedAt: 'x', status: 'RESOLVED' },
+        { ...baseIssue, id: 'bad-other-store', updatedAt: 'x', storeId: 'store-2' },
+      ],
+    };
+    expect(readStoreOperationIssueList(payload, 'store-1')).toHaveLength(1);
+    expect(countUnreadableOperationIssues(payload, { storeId: 'store-1' })).toBe(3);
+    expect(
+      countUnreadableOperationIssues(payload, { storeId: 'store-1', orderId: 'order-1' }),
+    ).toBe(2);
   });
 
   it('응답 모양이 다르면 빈 목록으로 위장하지 않는다', () => {

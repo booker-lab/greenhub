@@ -685,7 +685,7 @@ describe('운영 예외 목록 한도와 주문 필터', () => {
     for (const issue of issues) occ.seed(`operationIssues/${String(issue['id'])}`, issue);
     const collection = jest.spyOn(occ.firestore, 'collection');
     const service = new OperationsServiceClass(occ.firestore as never, {} as never, {} as never);
-    return { collection, service };
+    return { collection, occ, service };
   }
 
   const list = (service: OperationsServiceClass, options?: ListOperationIssuesOptions) =>
@@ -703,7 +703,7 @@ describe('운영 예외 목록 한도와 주문 필터', () => {
 
     expect(result.items).toHaveLength(100);
     expect(result.hasMore).toBe(true);
-    // 기존 항목 모양은 그대로다(hasMore와 수동 닫기 경위 resolution만 추가).
+    // 기존 항목 모양은 그대로다(hasMore, 수동 닫기 경위 resolution, 제목 title만 추가).
     expect(Object.keys(result.items[0]).sort()).toEqual([
       'actions',
       'createdAt',
@@ -716,9 +716,31 @@ describe('운영 예외 목록 한도와 주문 필터', () => {
       'severity',
       'status',
       'storeId',
+      'title',
       'type',
       'updatedAt',
     ]);
+  });
+
+  it('제목을 싣고, 열린 기록에는 같은 가게 주문의 주문번호를 싣는다', async () => {
+    const { occ, service } = makeListService([
+      issueDoc('open', { status: 'OPEN', resolvedAt: null, orderId: 'o-1', title: '새 기록' }),
+      issueDoc('open-other', { status: 'OPEN', resolvedAt: null, orderId: 'o-2' }),
+      issueDoc('open-gone', { status: 'OPEN', resolvedAt: null, orderId: 'o-3' }),
+      issueDoc('open-none', { status: 'OPEN', resolvedAt: null, orderId: null }),
+      issueDoc('closed', { orderId: 'o-1' }),
+    ]);
+    occ.seed('orders/o-1', { storeId: 'store-1', orderNumber: '20270117-000001', buyerName: '손님' });
+    occ.seed('orders/o-2', { storeId: 'store-2', orderNumber: '20270117-000002' });
+
+    const { items } = await list(service);
+    const byId = new Map(items.map((item) => [item['id'], item]));
+
+    expect(byId.get('open')).toMatchObject({ title: '새 기록', orderNumber: '20270117-000001' });
+    for (const id of ['open-other', 'open-gone', 'open-none', 'closed']) {
+      expect(byId.get(id)).not.toHaveProperty('orderNumber');
+    }
+    expect(JSON.stringify(items)).not.toContain('손님');
   });
 
   it('쿼리 문자열 한도를 받고 최대 200건으로 제한한다', async () => {
