@@ -9,12 +9,19 @@
  *    명령(PATCH·POST)은 절대 다시 보내지 않는다. 명령은 응답이 불확실하면 상태를 다시 조회해
  *    수렴한다(#379).
  * 2) 앱을 켜 둔 동안 2분마다 세션을 다시 확인해 jwt callback이 토큰을 미리 갱신하게 한다.
- *    화면이 숨어 있는 동안은 건너뛰고 다시 보이면 즉시 한 번 확인한다. 확인 실패는 무시하고(약한 전파에서 세션을 비로그인으로 바꾸지 않는다), 새 토큰을 받았을
- *    때만 화면 세션을 갱신한다.
+ *    화면이 숨어 있는 동안은 건너뛰고 다시 보이면 즉시 한 번 확인한다. 확인이 실패해도 세션을
+ *    비로그인으로 바꾸지 않고(약한 전파) 20초 뒤 한 번 더 확인하며, 새 토큰을 받았을 때만 화면 세션을 갱신한다.
  */
 
 /** 세션 다시 확인 주기. API 토큰 1시간·jwt callback 갱신 기준 55분 사이에 여러 번 들어간다. */
 export const SESSION_KEEPALIVE_INTERVAL_MS = 120_000;
+
+/**
+ * 확인이 실패했을 때 한 번 더 확인하기까지의 시간. 서버가 토큰을 회전했는데 그 응답만 잃었으면 다음 확인은
+ * 직전 refresh token을 보낸다. 서버는 회전 뒤 60초까지만 그 토큰을 받으므로(docs/specs/api/auth.md) 확인
+ * 주기(2분)를 기다리지 않는다. 대기 한도(15초)를 다 쓴 뒤 다시 확인해도 60초 안이다.
+ */
+export const SESSION_KEEPALIVE_RETRY_MS = 20_000;
 
 /** 세션 다시 받기 대기 한도. 조회 시간 제한(api-timeout.ts API_READ_TIMEOUT_MS)과 같다. */
 export const SESSION_REFRESH_TIMEOUT_MS = 15_000;
@@ -72,7 +79,8 @@ export function shouldSyncSessionAccessToken(
 
 /**
  * 주기적으로 세션을 다시 확인한다. 확인이 끝나기 전에는 다음 확인을 겹쳐 보내지 않고,
- * 실패·기한 초과·빈 토큰은 무시한다. 돌려준 함수를 부르면 멈춘다.
+ * 실패·기한 초과·빈 토큰이면 화면 세션은 그대로 두고 SESSION_KEEPALIVE_RETRY_MS 뒤 한 번만 더 확인한다
+ * (그것도 실패하면 다음 주기를 기다린다). 돌려준 함수를 부르면 멈춘다.
  *
  * 화면이 숨어 있으면(isHidden) 주기 확인을 건너뛰어 휴대폰을 깨우지 않는다. 다시 보이게 되면
  * (subscribeVisible) 즉시 한 번 확인한다. 명령(PATCH)은 401을 다시 보내지 않으므로, 오래 숨어
@@ -91,14 +99,20 @@ export function startSessionKeepAlive(args: {
 }): () => void {
   let probing = false;
   let stopped = false;
-  const probe = () => {
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  const probe = (retryOnFailure: boolean) => {
     if (stopped || probing) return;
     probing = true;
+    clearTimeout(retryTimer);
     void settleWithin(args.probeAccessToken, args.probeTimeoutMs ?? SESSION_REFRESH_TIMEOUT_MS)
       .then((probed) => {
-        if (!stopped && shouldSyncSessionAccessToken(probed, args.currentAccessToken())) {
-          args.syncSession();
+        if (stopped) return;
+        if (usableAccessToken(probed) === null) {
+          // 화면이 숨어 있어도 다시 확인한다. 잃은 회전 응답은 유예 안에서만 되찾을 수 있다.
+          if (retryOnFailure) retryTimer = setTimeout(() => probe(false), SESSION_KEEPALIVE_RETRY_MS);
+          return;
         }
+        if (shouldSyncSessionAccessToken(probed, args.currentAccessToken())) args.syncSession();
       })
       .catch(() => undefined)
       .finally(() => {
@@ -107,12 +121,13 @@ export function startSessionKeepAlive(args: {
   };
   const timer = setInterval(() => {
     if (args.isHidden?.()) return;
-    probe();
+    probe(true);
   }, args.intervalMs ?? SESSION_KEEPALIVE_INTERVAL_MS);
-  const unsubscribeVisible = args.subscribeVisible?.(probe);
+  const unsubscribeVisible = args.subscribeVisible?.(() => probe(true));
   return () => {
     stopped = true;
     clearInterval(timer);
+    clearTimeout(retryTimer);
     unsubscribeVisible?.();
   };
 }

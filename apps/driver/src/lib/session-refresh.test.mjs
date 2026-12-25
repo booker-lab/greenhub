@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   retryReadOnceOnUnauthorized,
   SESSION_KEEPALIVE_INTERVAL_MS,
+  SESSION_KEEPALIVE_RETRY_MS,
   SESSION_REFRESH_TIMEOUT_MS,
   shouldSyncSessionAccessToken,
   startSessionKeepAlive,
@@ -228,6 +229,68 @@ test('세션 유지: 확인 실패는 무시하고 끝나지 않은 확인과 �
   await flush();
   assert.equal(probeCalls, 3);
   stop();
+});
+
+// 토큰을 회전한 응답을 잃어도 서버는 직전 토큰을 60초 동안만 받는다(docs/specs/api/auth.md 회전 유예).
+test('세션 유지: 확인이 실패하면 60초 안에 한 번만 더 확인하고 새 토큰이면 갱신한다', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  // 응답을 받기까지 걸리는 시간 + 다시 확인할 때까지의 시간이 유예보다 짧다.
+  assert.ok(SESSION_REFRESH_TIMEOUT_MS + SESSION_KEEPALIVE_RETRY_MS < 60_000);
+  const probes = [null, 'token-b', null, new Error('offline')];
+  let probeCalls = 0;
+  let syncCalls = 0;
+  const stop = startSessionKeepAlive({
+    probeAccessToken: async () => {
+      probeCalls += 1;
+      const next = probes.shift();
+      if (next instanceof Error) throw next;
+      return next;
+    },
+    currentAccessToken: () => 'token-a',
+    syncSession: () => {
+      syncCalls += 1;
+    },
+  });
+
+  t.mock.timers.tick(SESSION_KEEPALIVE_INTERVAL_MS);
+  await flush();
+  assert.equal(probeCalls, 1);
+  t.mock.timers.tick(SESSION_KEEPALIVE_RETRY_MS);
+  await flush();
+  assert.equal(probeCalls, 2);
+  assert.equal(syncCalls, 1);
+
+  // 다시 한 확인도 실패하면 더 되풀이하지 않고 다음 주기를 기다린다.
+  t.mock.timers.tick(SESSION_KEEPALIVE_INTERVAL_MS - SESSION_KEEPALIVE_RETRY_MS);
+  await flush();
+  assert.equal(probeCalls, 3);
+  t.mock.timers.tick(SESSION_KEEPALIVE_RETRY_MS);
+  await flush();
+  assert.equal(probeCalls, 4);
+  t.mock.timers.tick(SESSION_KEEPALIVE_RETRY_MS * 2);
+  await flush();
+  assert.equal(probeCalls, 4);
+  stop();
+});
+
+test('세션 유지: 멈추면 예약한 다시 확인도 보내지 않는다', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  let probeCalls = 0;
+  const stop = startSessionKeepAlive({
+    probeAccessToken: async () => {
+      probeCalls += 1;
+      return null;
+    },
+    currentAccessToken: () => 'token-a',
+    syncSession: () => {},
+  });
+  t.mock.timers.tick(SESSION_KEEPALIVE_INTERVAL_MS);
+  await flush();
+  assert.equal(probeCalls, 1);
+  stop();
+  t.mock.timers.tick(SESSION_KEEPALIVE_RETRY_MS);
+  await flush();
+  assert.equal(probeCalls, 1);
 });
 
 test('세션 유지: 멈춘 뒤 도착한 확인 결과로는 갱신하지 않는다', async (t) => {
