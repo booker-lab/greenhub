@@ -49,8 +49,9 @@ export function IcheonPrecheck() {
         src="https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js"
         strategy="lazyOnload"
       />
-      <div className="flex flex-nowrap items-center justify-between gap-3">
-        <div style={{ minWidth: 0 }}>
+      {/* 글이 열 글자 폭도 못 쓰면(큰 글자) 버튼이 아래로 내려간다. */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex-[1_1_10em]" style={{ minWidth: 0 }}>
           <p className="m-0 p-0 text-sm font-extrabold">우리 집도 배송되나요?</p>
           <p
             className="m-0 p-0 text-sm font-normal"

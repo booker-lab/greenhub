@@ -490,7 +490,7 @@ export default function CheckoutForm({
           <CheckoutSection id="checkout-address-title" title="어디로 보낼까요" first>
             <div className="flex flex-wrap items-end justify-start gap-2.5">
               <TextInput
-                style={{ flex: 1 }}
+                style={{ flex: '1 1 10em' }}
                 label={isRoundCheckout ? '이천시 배송 가능 주소' : undefined}
                 aria-label={isRoundCheckout ? undefined : '주소'}
                 placeholder={

@@ -43,7 +43,7 @@ export default function ProductRequestBox({
               setState('error');
             }
           }}
-          style={{ display: 'flex', gap: 8 }}
+          style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}
         >
           <input
             value={text}
@@ -54,7 +54,7 @@ export default function ProductRequestBox({
             style={{
               border: 'var(--border)',
               borderRadius: 'var(--radius)',
-              flex: 1,
+              flex: '1 1 8em',
               fontSize: 'var(--font-size-md)',
               minHeight: 'var(--touch-target)',
               minWidth: 0,

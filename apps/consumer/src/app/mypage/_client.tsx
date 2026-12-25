@@ -297,8 +297,8 @@ export default function MyPageClient() {
           <h2 id="mypage-account-title" className={`${SECTION_TITLE} mb-3`} style={TITLE_STYLE}>
             내 정보
           </h2>
-          <div className="flex flex-row items-center justify-between gap-4 pb-3">
-            <div className="min-w-0">
+          <div className="flex flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2 pb-3">
+            <div className="min-w-0 flex-[1_1_8em]">
               <p className="m-0 [overflow-wrap:anywhere]" style={BOLD}>
                 {session.user?.name ?? '사용자'}
               </p>

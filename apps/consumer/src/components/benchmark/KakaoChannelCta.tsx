@@ -23,12 +23,14 @@ export default function KakaoChannelCta({
         background: 'var(--color-surface-muted)',
         borderRadius: 'var(--radius)',
         display: 'flex',
+        flexWrap: 'wrap',
         gap: 12,
         justifyContent: 'space-between',
       }}
     >
-      {/* 좁은 폭에서 "알려드려 / 요"처럼 낱말 중간에서 줄이 바뀌지 않게 낱말 단위로 줄을 바꾼다. */}
-      <div className="break-keep" style={{ minWidth: 0 }}>
+      {/* 좁은 폭에서 "알려드려 / 요"처럼 낱말 중간에서 줄이 바뀌지 않게 낱말 단위로 줄을 바꾼다.
+          글이 열 글자 폭도 못 쓰면(큰 글자) 버튼이 아래로 내려간다. */}
+      <div className="flex-[1_1_10em] break-keep" style={{ minWidth: 0 }}>
         <p
           className="m-0 p-0 leading-[1.55]"
           style={{
