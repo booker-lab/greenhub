@@ -5,6 +5,11 @@ type PaymentData = Awaited<ReturnType<PortoneClient['getPayment']>>;
 // 다시 결제되지 않는 한 돈이 잡히지 않는 끝난 상태. 이때만 주문이나 청구를 닫을 수 있다.
 const ENDED_PROVIDER_STATUSES = new Set(['FAILED', 'CANCELLED']);
 
+/** 결제 시도가 실패·취소로 끝났는지. 결제를 시도한 적이 없거나 진행 중이면 false다. */
+export function isEndedProviderPayment(payment: Pick<PaymentData, 'status'>): boolean {
+  return ENDED_PROVIDER_STATUSES.has(payment.status);
+}
+
 /**
  * PortOne이 지금 말하는 결제 상태.
  * - paid: 결제됐다. 확정 경로로 보낸다.
@@ -39,7 +44,7 @@ export async function readProviderPaymentOutcome(
     };
   }
   if (payment.status === 'PAID') return { kind: 'paid', payment };
-  return ENDED_PROVIDER_STATUSES.has(payment.status)
+  return isEndedProviderPayment(payment)
     ? { kind: 'ended', status: payment.status }
     : { kind: 'open', status: payment.status };
 }

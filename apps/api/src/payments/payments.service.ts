@@ -29,7 +29,7 @@ import {
   isFinalizationRefundUnfinished,
   RefundInFlightException,
 } from './_lib/refund-ownership';
-import { readProviderPaymentOutcome } from './_lib/provider-payment-outcome';
+import { isEndedProviderPayment, readProviderPaymentOutcome } from './_lib/provider-payment-outcome';
 import {
   isStoppedCancellation,
   ORDER_CANCELLATION_STALLED_TYPE,
@@ -78,7 +78,7 @@ export function readReceiptUrl(value: unknown): string | null {
   }
 }
 
-// 늦은 결제 수렴(MONEY-2): 결제 시간 초과(timeout)·결제 실패 웹훅(payment_failed)으로 먼저 취소한 주문에
+// 늦은 결제 수렴(MONEY-2): 결제 시간 초과(timeout)·결제 실패(payment_failed)로 먼저 취소한 주문에
 // 그 뒤 결제가 완료되고 결제 완료 웹훅까지 빠지면 아무도 맞추지 않는다. 최근 취소 주문을 PortOne에 다시 물어
 // PAID면 웹훅과 같은 finalizePaidOrder로 넘긴다(timeout은 한도를 다시 잡아 확정하거나 자리가 없으면 환불,
 // payment_failed는 환불). PAID가 아니면 아무것도 바꾸지 않는다. 결제 전에 손님·가게·회차가 취소한 주문
@@ -475,7 +475,11 @@ export class PaymentsService {
         return;
       }
       try {
-        await this.finalization.cancelPendingOrder(doc.id, 'timeout');
+        // 결제를 시도했다가 실패한 주문(실패 웹훅이 오지 않은 경우)은 결제하지 않고 시간이 지난 주문과 구분한다.
+        await this.finalization.cancelPendingOrder(
+          doc.id,
+          isEndedProviderPayment(paymentData) ? 'payment_failed' : 'timeout',
+        );
       } catch (error) {
         await this.finalization.recordPaymentLookupFailure(doc.id, error);
         this.logCleanupError(doc.id, error);

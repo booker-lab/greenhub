@@ -244,7 +244,8 @@ PortOne 조회는 최대 4건씩만 동시에 보내고, 같은 프로세스에�
 | 원격 결과 | 처리 |
 |---|---|
 | `PAID` | 정상 finalization 시도 |
-| 명확한 비결제 상태 | `timeout` 취소 |
+| `FAILED`·`CANCELLED`(결제를 시도했지만 실패·취소로 끝남) | `payment_failed` 취소. 실패 웹훅이 오지 않은 경우다 |
+| 그 밖의 비결제 상태(`READY`·`PAY_PENDING` 등) | `timeout` 취소 |
 | `404 + PAYMENT_NOT_FOUND` | `timeout` 취소 |
 | 인증/네트워크/기타 조회 오류 | 주문 상태를 추측해 취소하지 않고 `PAYMENT_LOOKUP_FAILED` 운영 이슈 기록 |
 
@@ -254,7 +255,7 @@ PortOne 조회는 최대 4건씩만 동시에 보내고, 같은 프로세스에�
 
 자동 재시도 상한: `cancellation.status = REFUND_FAILED`이고 `autoRefundFailures`가 `AUTO_REFUND_RETRY_LIMIT`(5) 이상인 주문은 PortOne 조회 없이 건너뛴다. 그 뒤로는 운영 조치(`AUTO_REFUND_FAILED`의 `RETRY_REFUND`)나 PortOne 웹훅 재전송이 맡는다. 직접 증거: `payments.service.spec.ts`의 `PENDING 정리 작업의 취소 뒤 환불 실패 처리` 블록.
 
-legacy 비택배 주문은 취소 시 daily cap을 반환하고, `schemaVersion: 2` 회차 주문은 reservation을 `EXPIRED` 처리해 확보량을 반환한다.
+legacy 비택배 주문은 취소 시 daily cap을 반환하고, `schemaVersion: 2` 회차 주문은 reservation을 `timeout`이면 `EXPIRED`, `payment_failed`면 `RELEASED` 처리해 확보량을 반환한다. 직접 증거: `pending-cleanup-cancel-reason.spec.ts`.
 
 ## 8. 늦은 결제
 
@@ -277,7 +278,7 @@ legacy 비택배 주문은 취소 시 daily cap을 반환하고, `schemaVersion:
 
 ### 웹훅 밖 늦은 결제 수렴(`reconcileCancelledOrderPayments`)
 
-위 늦은 결제 처리는 결제 완료 웹훅이나 손님 결제 확인 요청이 와야 시작된다. 주문이 `timeout`(15분 수렴)이나 `payment_failed`(결제 실패 웹훅)로 먼저 취소된 뒤 결제가 늦게 완료되고 웹훅까지 빠지면, 손님 돈은 빠져나갔는데 주문은 취소된 채 남는다(2026-11-28 야간 감사 MONEY-2). `PaymentsService.reconcileCancelledOrderPayments()`가 10분마다(`@Cron`, Cloud Run에서는 Cloud Scheduler 작업 `payments-reconcile-cancelled-orders`) 이 주문을 PortOne에 다시 묻는다.
+위 늦은 결제 처리는 결제 완료 웹훅이나 손님 결제 확인 요청이 와야 시작된다. 주문이 `timeout`(15분 수렴)이나 `payment_failed`(결제 실패 웹훅이나 15분 수렴)로 먼저 취소된 뒤 결제가 늦게 완료되고 웹훅까지 빠지면, 손님 돈은 빠져나갔는데 주문은 취소된 채 남는다(2026-11-28 야간 감사 MONEY-2). `PaymentsService.reconcileCancelledOrderPayments()`가 10분마다(`@Cron`, Cloud Run에서는 Cloud Scheduler 작업 `payments-reconcile-cancelled-orders`) 이 주문을 PortOne에 다시 묻는다.
 
 - 대상 두 가지. 어느 쪽이든 `latePaymentRefundedAt`·`finalizationRefund`가 있거나 취소가 진행 중인 주문은 그 경로가 소유하므로 보지 않는다.
   - `status == 'CANCELLED'`, `cancelReason`이 `timeout`·`payment_failed`, `updatedAt`이 72시간 안인 주문(`orders` `status`·`cancelReason`·`updatedAt` 복합 인덱스).
@@ -690,6 +691,7 @@ export interface Payment {
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-25 | 15분 정리가 PortOne에서 실패·취소로 끝난 결제를 보면 `timeout`이 아니라 `payment_failed`로 닫음(§7) |
 | 2026-12-25 | 운영 조치 `RETRY_REFUND`가 진행 중인 주문 취소까지 끝내고, 주문이 끝나지 않았으면 기록을 닫지 않음(§14) |
 | 2026-12-25 | 멈춘 취소 알림이 `REFUNDING`뿐 아니라 `REFUND_FAILED`·`LOCAL_PENDING`·`LOCAL_FAILED`도 봄(§8) |
 | 2026-12-25 | PortOne 취소 응답의 `cancellation.status`가 `SUCCEEDED`일 때만 환불 완료로 적음(§9) |

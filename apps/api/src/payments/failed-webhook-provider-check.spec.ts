@@ -93,7 +93,10 @@ describe('결제 실패 웹훅의 PortOne 확인', () => {
       world.provider.set(orderId, 'FAILED');
       world.patchOrder(orderId, { createdAt: new Date(Date.now() - 16 * 60 * 1000) });
       await world.payments.cleanupPendingOrders();
-      expect(world.order(orderId)).toMatchObject({ status: 'CANCELLED', cancelReason: 'timeout' });
+      expect(world.order(orderId)).toMatchObject({
+        status: 'CANCELLED',
+        cancelReason: 'payment_failed',
+      });
     });
   });
 
