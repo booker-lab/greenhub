@@ -15,13 +15,14 @@ export function isEndedProviderPayment(payment: Pick<PaymentData, 'status'>): bo
  * - paid: 결제됐다. 확정 경로로 보낸다.
  * - ended: 실패·취소로 끝났다. 주문이나 청구를 닫아도 된다.
  * - open: 결제창이 열려 있거나 결과를 기다리는 중이거나 일부만 취소됐다. 닫지 않는다.
- * - unknown: 조회하지 못했거나 PortOne에 아직 결제가 없다. 닫지 않고 정기 작업에 맡긴다.
+ * - unknown: 조회하지 못했거나 PortOne에 아직 결제가 없다. 닫지 않고 정기 작업에 맡긴다. `notFound`는 조회는 됐고
+ *   결제를 시도한 적이 없는 경우다.
  */
 export type ProviderPaymentOutcome =
   | { kind: 'paid'; payment: PaymentData }
   | { kind: 'ended'; status: string }
   | { kind: 'open'; status: string }
-  | { kind: 'unknown'; label: string };
+  | { kind: 'unknown'; label: string; notFound: boolean };
 
 /**
  * 실패·취소 웹훅 한 통으로 주문이나 재배송비를 닫기 전에 묻는 공용 판단. 앞선 시도의 웹훅이 늦게 오거나 다시
@@ -37,6 +38,10 @@ export async function readProviderPaymentOutcome(
   } catch (error) {
     return {
       kind: 'unknown',
+      notFound:
+        error instanceof PortoneError &&
+        error.status === 404 &&
+        error.type === 'PAYMENT_NOT_FOUND',
       label:
         error instanceof PortoneError
           ? `status=${error.status} type=${error.type}`

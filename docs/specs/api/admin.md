@@ -500,11 +500,12 @@ POST   /admin/reviews/:reviewId/unhide
 | `admin.settlement.paid` | settlement | `status` | - |
 | `admin.banner.updated` | banner `main_hero` | 바꾼 칸만 | - |
 | `store.payout_account.updated` | store | `bankName`·`accountNumberLast4`(예금주·전체 번호 없음) | - |
+| `store.redelivery_fee.changed` / `store.redelivery_fee.waived` | order | `redeliveryFee`(받지 않으면 0)·`heldAt` | - |
 
 문서 필드: `id`, `action`, `actorId`, `targetType`, `targetId`, `before`, `after`, `reason`, `createdAt`.
 
 - 고객 이름·전화·주소는 넣지 않는다. 대상은 ID로만 가리킨다.
-- 정산 지급과 정산 계좌 저장(판매자도 남긴다)만 같은 transaction에 기록한다. 나머지는 작업이 성공한 뒤 기록하고, 기록이 실패하면 error 로그만 남긴다(이미 끝난 작업을 되돌리지 않는다).
+- 정산 지급, 정산 계좌 저장, 재배송비 변경(뒤의 둘은 판매자도 남긴다)만 같은 transaction에 기록한다. 나머지는 작업이 성공한 뒤 기록하고, 기록이 실패하면 error 로그만 남긴다(이미 끝난 작업을 되돌리지 않는다).
 - 실패한 작업(없는 대상, 환불 실패 등)은 기록하지 않는다.
 - 초대 발급·취소(`createdBy`·`revokedBy`), 후기 복구(`moderationLog`), legal hold(`legalHoldUpdatedBy`)는 각 문서에 이미 처리자를 남기므로 이 기록 대상이 아니다.
 - 조회: `GET /admin/audit-logs`는 `createdAt` 내림차순 최근 100건을 돌려준다. 단일 필드 정렬이라 복합 인덱스가 필요 없다. seller 앱 `/admin/audit`("기록" 탭)이 읽기 전용으로 보여 준다.

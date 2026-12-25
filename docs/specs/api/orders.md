@@ -126,7 +126,7 @@ FSM 표만 근거로 Firestore 주문 상태를 직접 수정하지 않는다.
 - `WEATHER`는 고객 책임 유료 재배송으로 취급하지 않는다.
 - `WEATHER` 외 보류는 고객 책임이면 0원보다 큰 재배송비가 있어야 하고, 고객 책임이 아니면 재배송비를 둘 수 없다. 어긋나면 API가 `400`으로 거절한다(`delivery-hold-policy.ts`).
 - 재배송비는 한 번에 10,000원까지다(2026-12-25 사용자 결정, `@greenhub/shared` `MAX_REDELIVERY_FEE_KRW`를 서버 검사와 기사·판매자 보류 창이 함께 쓴다). 넘으면 `400`이다. 새로 매기거나 고칠 때만 적용한다. 상한을 내리기 전에 저장된 보류(50,000원까지)는 그대로 읽고 그 금액으로 결제한다.
-- `RECEIPT_REFUSED`(수령 거부)는 고객 책임으로만 받는다. 고객 책임이 아니거나 재배송비가 없으면 `400`이다.
+- `RECEIPT_REFUSED`(수령 거부) 보류는 고객 책임으로만 남길 수 있다. 고객 책임이 아니거나 재배송비가 없으면 `400`이다.
 - `PRODUCT_DAMAGED`(상품 파손)는 `customerResponsible === false`, 재배송비 없음만 받고 새 배송 시각은 요구하지 않는다. 배송 중(`DELIVERING`)인 기사 요청만 받고 판매자·관리자·`PREPARING` 보류는 `400`이다(`assertDeliveryHoldOrigin`).
 - 재배송하지 않는 보류(`@greenhub/shared` `NON_REDELIVERABLE_HOLD_REASONS`, 현재 `PRODUCT_DAMAGED`)에서는 `→ CANCELLED` 외 전이를 모든 역할에서 거절한다(판매자·관리자 `403`, 기사 `DRIVER_ORDER_STATE_CONFLICT`, `orders.helpers.ts` `deliveryTransitionViolation`). 취소는 기존 판매자 취소 경로로 본 결제와 결제된 재배송비를 전액 환불한다.
 - 고객 책임 첫 배송 실패에 양수 재배송비가 필요하면 주문자 본인이 `REDELIVERY_FEE` charge를 생성·결제한다.
@@ -136,11 +136,28 @@ FSM 표만 근거로 Firestore 주문 상태를 직접 수정하지 않는다.
 - 결제 요청 알림을 받은 동안 소비자가 실제 결제 endpoint/UI를 사용할 수 있어야 한다.
 - 유료 재배송까지 실패하면 자동 환불을 추측하지 않고 `REDELIVERY_FAILED` 운영 이슈로 이관한다. 재배송비를 낸 주문이 다시 고객 책임으로 보류되면 그 보류를 저장하는 트랜잭션에서 기록과 `requiresOperationalReview`·`redeliveryFailureIssueId`·`redeliveryFailureHoldAt`을 함께 남기고 커밋 뒤 알린다(주문당 기록 하나, 사람이 닫은 기록은 새 보류에서만 다시 연다). 재배송비가 없는 보류(기상·판매자 책임)는 결제 없이 다시 배송하므로 남기지 않는다. 직접 증거: `redelivery-failed-again.spec.ts`.
 
+결제 전 재배송비 바꾸기(2026-12-25, `RedeliveryFeeAdjustmentService`):
+
+매장 주인 판매자와 관리자는 손님이 아직 결제하지 않은 재배송비를 세 가지로 바꿀 수 있다. 본문에는 보고 있던 보류의 `heldAt`을 싣고, 그사이 다른 보류로 바뀌었거나 이미 처리됐으면 `409`다.
+
+| 요청 | 하는 일 |
+|---|---|
+| `PATCH …/redelivery-fee` `{ heldAt, amount }` | 1원~10,000원의 정수로 바꾼다. 주문에서 옛 청구를 떼고 다음 결제는 새 결제 ID를 쓴다. 같은 금액이면 아무것도 쓰지 않는다. 손님에게 저절로 알리지 않는다 |
+| `POST …/redelivery-fee/waive` `{ heldAt }` | 받지 않는다. 보류를 `customerResponsible: false`, `redeliveryFee: null`로 바꾸고 옛 청구를 뗀다. 처음부터 고객 책임이 아닌 보류와 같아져 결제 없이 재배송하고 손님 화면의 결제 버튼이 사라진다. `PREPARING`이면 보류도 풀고(`resolvedAt`) 회차 보류 수를 1 줄인다. 수령 거부 보류도 이 요청으로는 고객 책임이 아니게 된다 |
+| `POST …/redelivery-fee/request` `{ heldAt }` | `ORDER_REDELIVERY_PAYMENT_REQUESTED`를 다시 보낸다. 같은 보류에서 서울 날짜 하루 3번까지(`redeliveryFeeRequest`에 셈)이고 넘으면 `409`다. 판매자가 직접 누른 것이라 밤 21:00~07:00에도 보낸다 |
+
+- 받는 때: 회차 주문이 `DELIVERY_HELD`나 `PREPARING`이고 지금 보류에 재배송비 결제가 필요하며 취소가 진행 중이 아닐 때다. 재배송비를 낸 재배송이 다시 고객 책임으로 보류된 주문은 손님이 또 결제할 수 없으므로 받지 않기만 되고, 이미 낸 재배송비는 그대로 둔다.
+- 결제사에 만들어진 청구가 있으면 먼저 PortOne을 다시 읽는다. 결제됐으면 확정한 뒤 `409 REDELIVERY_FEE_ALREADY_PAID`로 거절하고, 승인·입금을 기다리는 중이거나 확인하지 못하면 `409`로 거절하고 바꾸지 않는다(판단 표는 `payments.md` §10). 이미 결제한 재배송비는 이 요청으로 바꾸지 않는다.
+- 금액 변경과 받지 않기는 같은 트랜잭션에서 행동 기록 `store.redelivery_fee.changed`·`store.redelivery_fee.waived`(누가·언제·얼마에서 얼마로)를 남긴다.
+- 판매자·관리자의 주문 상세 응답은 결제가 필요한 보류가 있으면 `redeliveryFeeActions`(`canChangeAmount`·`canWaive`·`canRequestPayment`·`requestsLeftToday`)를 싣는다. 표시용이고 요청 때 다시 판정한다. 판매자 앱은 이 칸이 없으면(예전 API) 버튼을 보이지 않는다. 손님·기사 응답은 바뀌지 않는다.
+- 직접 증거: `redelivery-fee-adjustment.spec.ts`, `redelivery-fee-adjustment.controller.spec.ts`.
+
 현재 알림 매핑:
 
 - `PREPARING|DELIVERING → DELIVERY_HELD` → `ORDER_DELIVERY_HELD`
 - `DELIVERY_HELD → PREPARING` → `ORDER_REDELIVERY_PAYMENT_REQUESTED`(손님이 그 재배송비를 지금 결제할 수 있을 때만. 이미 결제했거나 유료 재배송 뒤 다시 보류한 주문에는 보내지 않는다)
 - `DELIVERY_HELD → DELIVERING` → `ORDER_REDELIVERY_SCHEDULED`
+- 상태 변경 없이 판매자가 다시 요청 → `ORDER_REDELIVERY_PAYMENT_REQUESTED`(위 표)
 
 이 매핑은 현재 코드 사실이다. `RoundOrderLifecycleService`와 `OrdersLifecycleService`는 회차 주문의
 각 `DELIVERING` 전환 직전에 공통 `assertPaidRedeliveryResume`를 호출한다. 현재 배송 보류와 charge의
@@ -242,6 +259,9 @@ PATCH /stores/:storeId/orders/:orderId/delivery-hold
 POST  /stores/:storeId/orders/:orderId/payment-resume
 PATCH /stores/:storeId/orders/:orderId/delivery-info
 POST  /stores/:storeId/orders/:orderId/redelivery-fee
+PATCH /stores/:storeId/orders/:orderId/redelivery-fee
+POST  /stores/:storeId/orders/:orderId/redelivery-fee/waive
+POST  /stores/:storeId/orders/:orderId/redelivery-fee/request
 PATCH /stores/:storeId/orders/:orderId/delivery-photo
 PATCH /stores/:storeId/orders/:orderId/review
 PATCH /stores/:storeId/orders/:orderId/pickup-confirm
@@ -623,6 +643,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 | 날짜 | 내용 |
 |---|---|
 | 2026-12-25 | §5 결제 확정·결제 대기 주문 닫기·회차 주문 취소도 주문 만들기와 같은 줄에 세움. 결제 확정이 먼저이고, 환불 뒤 마무리는 오래 기다려도 끝냄 |
+| 2026-12-25 | §4·§6 결제 전 재배송비를 판매자·관리자가 고치거나, 받지 않거나, 다시 요청하는 요청 셋과 판매자 상세 `redeliveryFeeActions` 추가 |
 | 2026-12-25 | §4 재배송비 상한을 50,000원에서 10,000원으로 내림(새로 매기거나 고칠 때만) |
 | 2026-12-25 | §12.1 판매자 앱이 결과를 모르는 명령 뒤에 주문을 다시 읽어 보이고, 처리 중에는 확인 창을 닫지 않음 |
 | 2026-12-25 | §7 판매자 목록·상세에 취소 진행 상태 `cancellationProgress`(처리 중·멈춤) 추가. 판매자 앱은 그 주문에 준비 시작·포장을 권하지 않음 |
