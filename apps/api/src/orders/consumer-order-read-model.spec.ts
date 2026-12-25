@@ -1,0 +1,188 @@
+import { createMemoryFirestore } from '../common/testing/memory-firestore';
+import { OrdersQueryService } from './orders-query.service';
+
+const CREATED_AT = '2027-01-17T01:00:00.000Z';
+const HELD_AT = '2027-01-26T00:00:00.000Z';
+const INTERNAL = 'internal-only';
+
+// 손님 앱이 읽는 칸. 값까지 그대로 나가야 한다.
+const visible = {
+  id: 'order-1',
+  storeId: 'store-1',
+  orderNumber: '20270117-000001',
+  schemaVersion: 2,
+  roundId: 'round-1',
+  productId: 'product-1',
+  productName: '시험 난',
+  quantity: 2,
+  saleType: 'normal',
+  status: 'CANCELLED',
+  deliveryMethod: 'direct',
+  deliveryFee: 0,
+  totalAmount: 60000,
+  requestedDeliveryDate: '2027-01-26',
+  deliveryPhone: '010-0000-0000',
+  requestNote: '문 앞에 놓아 주세요',
+  packageLabel: '축하해요',
+  pickupCode: null,
+  cancelReason: '배송 후 환불(기타)',
+  createdAt: CREATED_AT,
+  deliveredAt: HELD_AT,
+};
+const visibleItem = {
+  roundItemId: 'item-1',
+  productId: 'product-1',
+  productName: '시험 난',
+  productImageUrl: 'https://example.invalid/a.jpg',
+  unitPrice: 30000,
+  quantity: 2,
+  subtotalAmount: 60000,
+};
+const visibleOption = {
+  groupId: 'pot',
+  groupName: '화분',
+  choiceId: 'white',
+  choiceLabel: '백자',
+  priceDelta: 0,
+  text: '문구',
+};
+const visibleNested = {
+  deliveryAddress: { address: '시험로 1', addressDetail: '101호', zipCode: '00000' },
+  gift: {
+    recipientName: '받는 분',
+    recipientPhone: '010-0000-0001',
+    senderName: '보내는 분',
+    cardMessage: '축하해요',
+  },
+  deliveryHold: {
+    heldAt: HELD_AT,
+    reasonCode: 'WEATHER',
+    reasonMessage: '눈',
+    customerResponsible: false,
+    redeliveryFee: null,
+    nextContactAt: null,
+    nextDeliveryAt: '2027-01-27',
+    resolvedAt: HELD_AT,
+  },
+  cancellation: { status: 'COMPLETED' },
+  customerFaultClosure: {
+    reasonCode: 'RECEIPT_REFUSED',
+    heldAt: HELD_AT,
+    redeliveryFee: 5000,
+    closedAt: HELD_AT,
+  },
+  postDeliveryRefund: {
+    reasonCode: 'OTHER',
+    amount: 60000,
+    requestedAt: HELD_AT,
+    completedAt: HELD_AT,
+  },
+};
+
+const internalRecord = { memo: INTERNAL, actorId: INTERNAL, actorRole: INTERNAL };
+
+function storedOrder() {
+  return {
+    ...visible,
+    ...visibleNested,
+    orderItems: [
+      {
+        ...visibleItem,
+        selectedOptions: [{ ...visibleOption, stockId: INTERNAL }],
+        cost: INTERNAL,
+      },
+    ],
+    cancellation: { ...visibleNested.cancellation, reason: INTERNAL, refundClaim: INTERNAL },
+    deliveryHold: { ...visibleNested.deliveryHold, ...internalRecord },
+    customerFaultClosure: { ...visibleNested.customerFaultClosure, ...internalRecord },
+    postDeliveryRefund: { ...visibleNested.postDeliveryRefund, ...internalRecord },
+    userId: 'consumer-1',
+    driverId: INTERNAL,
+    reservationId: INTERNAL,
+    clientOrderPayloadHash: INTERNAL,
+    acquisition: { source: 'direct', campaign: INTERNAL },
+    finalizationRefund: { providerKey: INTERNAL },
+    fieldAddedLater: INTERNAL,
+  };
+}
+
+function service(order: Record<string, unknown> = storedOrder()) {
+  const { firestore } = createMemoryFirestore({ 'orders/order-1': order });
+  return new OrdersQueryService(firestore as never);
+}
+
+const consumer = { sub: 'consumer-1', role: 'consumer' as const };
+
+describe('손님 주문 응답에 싣는 칸', () => {
+  const expected = {
+    ...visible,
+    ...visibleNested,
+    orderItems: [{ ...visibleItem, selectedOptions: [visibleOption] }],
+    redeliveryPayment: {
+      required: false,
+      holdAt: null,
+      chargeId: null,
+      status: 'NOT_REQUIRED',
+      canPay: false,
+      paid: false,
+      requiresRecovery: false,
+    },
+  };
+
+  it('목록은 손님 앱이 읽는 칸을 그대로 싣고 그 밖의 칸은 싣지 않는다', async () => {
+    const [order] = await service().getMyOrders('consumer-1');
+
+    expect(order).toEqual(expected);
+  });
+
+  it('상세는 목록의 칸에 화면용 참·거짓 값만 더한다', async () => {
+    const detail = await service().getOrderById('order-1', consumer);
+
+    expect(detail).toMatchObject(expected);
+    const extra = Object.keys(detail).filter((key) => !(key in expected));
+    expect(extra.every((key) => typeof detail[key] === 'boolean')).toBe(true);
+    expect(JSON.stringify(detail)).not.toContain(INTERNAL);
+  });
+
+  it('배송 후 환불 기록은 사유·금액·시각만 싣고 메모와 처리자는 싣지 않는다', async () => {
+    const detail = await service().getOrderById('order-1', consumer);
+    const [listed] = await service().getMyOrders('consumer-1');
+
+    for (const order of [detail, listed]) {
+      expect(order['postDeliveryRefund']).toEqual(visibleNested.postDeliveryRefund);
+    }
+  });
+
+  it('관리자 상세는 배송 후 환불 메모와 처리자를 계속 볼 수 있다', async () => {
+    const detail = await service().getOrderById('order-1', { sub: 'admin-1', role: 'admin' });
+
+    expect(detail).toMatchObject({ postDeliveryRefund: internalRecord });
+  });
+
+  it('상품 줄이 없는 예전 주문도 상품 줄을 만들어 싣고 없는 칸은 만들지 않는다', async () => {
+    const [order] = await service({
+      storeId: 'store-1',
+      userId: 'consumer-1',
+      productId: 'product-1',
+      productName: '시험 난',
+      quantity: 1,
+      totalAmount: 10000,
+      status: 'DELIVERED',
+      deliveryHold: null,
+    }).getMyOrders('consumer-1');
+
+    expect(order['orderItems']).toEqual([
+      {
+        productId: 'product-1',
+        productName: '시험 난',
+        productImageUrl: null,
+        unitPrice: 10000,
+        quantity: 1,
+        subtotalAmount: 10000,
+      },
+    ]);
+    expect(order).not.toHaveProperty('gift');
+    expect(order).not.toHaveProperty('userId');
+    expect(order['deliveryHold'] ?? null).toBeNull();
+  });
+});

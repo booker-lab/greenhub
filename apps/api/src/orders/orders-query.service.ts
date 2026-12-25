@@ -19,6 +19,7 @@ import {
   STORE_ORDER_ARCHIVED_STATUSES,
   STORE_ORDER_ID_PATTERN,
 } from './dto/query-orders.dto';
+import { projectConsumerOrder } from './consumer-order-read-model';
 import { legacyDeliveryPhotoPathForOrder } from './delivery-photo-url';
 import { projectDriverOrder } from './driver-order-read-model';
 import { DriverOrderScopeService } from './driver-order-scope.service';
@@ -327,7 +328,7 @@ export class OrdersQueryService {
     // 주문 뒤 배송지 변경(빠진 기능 6순위). 손님 화면은 이 값이 true일 때만 "배송지 변경"을 보인다.
     const canChangeDeliveryInfo = await this.canChangeDeliveryInfo(order, requester);
     return {
-      ...withoutInternalClosureFields(detail),
+      ...projectConsumerOrder(detail),
       customerFaultClosureEnabled,
       canChangeDeliveryInfo,
     };
@@ -358,7 +359,7 @@ export class OrdersQueryService {
     const snap = await this.firestore.collection('orders').where('userId', '==', requesterId).get();
     return Promise.all(
       snap.docs.map(async (d: any) =>
-        withoutInternalClosureFields(await this.withRedeliveryPayment({ id: d.id, ...d.data() })),
+        projectConsumerOrder(await this.withRedeliveryPayment({ id: d.id, ...d.data() })),
       ),
     );
   }
@@ -534,15 +535,4 @@ export class OrdersQueryService {
     const url = await this.storage.createLegacyDeliveryPhotoReadUrl(path);
     return { ...normalized, deliveryPhotoUrl: url };
   }
-}
-
-/**
- * 손님 응답에서 고객 사유 종결의 내부 기록(판매자 연락 메모·처리자)을 뺀다.
- * 종결 사유·보류 시각·재배송비·종결 시각만 남긴다.
- */
-function withoutInternalClosureFields<T extends Record<string, any>>(order: T): T {
-  const closure = order['customerFaultClosure'];
-  if (!closure || typeof closure !== 'object') return order;
-  const { memo: _memo, actorId: _actorId, actorRole: _actorRole, ...visible } = closure;
-  return { ...order, customerFaultClosure: visible };
 }

@@ -250,6 +250,10 @@ PATCH /stores/:storeId/orders/:orderId/hub-confirm
 - 손님이 온 곳은 seller 상세에만 `acquisitionSource` 값 하나로 싣는다(2026-12-25). 유입 기록(`acquisition`)의
   캠페인·도착 주소·시각은 싣지 않고, 기록이 없거나 정해지지 않은 값이면 칸을 만들지 않는다. 목록과 손님·기사
   응답은 바뀌지 않는다.
+- 손님 응답(`GET /orders`, 손님의 `GET /orders/:orderId`)도 보여 줄 칸 목록만 싣는다(2026-12-25). 목록은
+  `apps/api/src/orders/consumer-order-read-model.ts`가 소유하고, 주문 문서에 새 칸이 생겨도 저절로 실리지 않는다.
+  손님 앱이 새 칸을 읽으려면 먼저 이 목록에 더하고 API를 앱보다 먼저 배포한다. 취소 기록은 `cancellation.status`만,
+  배송 후 환불 기록은 `reasonCode`·`amount`·`requestedAt`·`completedAt`만 싣는다. 내부 메모와 처리자는 싣지 않는다.
 - driver는 기존 CLOSED `SEC-02` API 경계와 배송 업무 projection을 사용한다. 이 문서는 driver
   authorization을 재설계하지 않는다.
 - Firestore Rules는 #402부터 `orders` 원문 직접 읽기·쓰기를 판매자·관리자·기사를 포함한 모든
@@ -574,6 +578,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-25 | §7 손님 주문 응답을 보여 줄 칸 목록으로 바꿈(`consumer-order-read-model.ts`), 배송 후 환불 기록은 사유·금액·시각만 |
 | 2026-12-25 | §5 `acquisition.source`에 `instagram`·`kakao` 추가(API 먼저 배포), §7 판매자 상세에 온 곳 값 하나 `acquisitionSource` 추가 — 사용자 결정 Q115 |
 | 2026-12-24 | §5 회차 주문 생성에 선택 칸 `acknowledgedOrders`(주문 ID와 확인한 때의 결제 상태)와 409 `SAME_ITEM_ORDER_EXISTS` 추가 — 시도 ID가 바뀐 재주문, 확인한 뒤 결제된 주문, 예전 시도를 이어 쓰는 재요청에서 같은 상품을 두 번 결제하는 일을 막음(칸이 없는 옛 앱에는 미적용, 서버 먼저 배포) |
 | 2026-12-24 | 회차 주문 결제 시도 재요청과 이어서 결제에서 이미 결제한 주문을 409 `CHECKOUT_ATTEMPT_PAID`(`orderId` 포함)로 구분 — 앱이 자동으로 새 주문을 만들어 두 번 결제되는 일을 막음 |
