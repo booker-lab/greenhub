@@ -6,7 +6,7 @@ import { ChevronRight, RefreshCcw, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import {
-  describeIssue,
+  issueDescription,
   issueOrderText,
   issueTitle,
   unreadableIssuesMessage,
@@ -88,7 +88,7 @@ function IssueRow({
             className={TEXT}
             style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
           >
-            {describeIssue(issue.type, role)}
+            {issueDescription(issue, role)}
           </p>
           <p
             className={TEXT}

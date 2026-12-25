@@ -743,6 +743,19 @@ describe('운영 예외 목록 한도와 주문 필터', () => {
     expect(JSON.stringify(items)).not.toContain('손님');
   });
 
+  it('고객 안내 실패 기록에만 본문을 싣는다', async () => {
+    const { service } = makeListService([
+      issueDoc('notice', { type: 'CUSTOMER_NOTICE_FAILED', message: '전달되지 않았어요.' }),
+      issueDoc('refund', { type: 'AUTO_REFUND_FAILED', message: '내부 본문' }),
+    ]);
+
+    const { items } = await list(service);
+    const byId = new Map(items.map((item) => [item['id'], item]));
+
+    expect(byId.get('notice')).toMatchObject({ message: '전달되지 않았어요.' });
+    expect(byId.get('refund')).not.toHaveProperty('message');
+  });
+
   it('쿼리 문자열 한도를 받고 최대 200건으로 제한한다', async () => {
     const { service } = makeListService(manyResolved(205));
 

@@ -581,6 +581,10 @@ export class OperationsService {
       type: issue['type'],
       // 코드가 정한 고정 문구다. 앱이 모르는 종류일 때 무슨 기록인지 알려 준다.
       title: typeof issue['title'] === 'string' ? issue['title'] : null,
+      // 고객 안내 실패는 경우마다 할 일이 달라 고정 본문을 함께 싣는다. 다른 종류의 본문은 싣지 않는다.
+      ...(issue['type'] === 'CUSTOMER_NOTICE_FAILED' && typeof issue['message'] === 'string'
+        ? { message: issue['message'] }
+        : {}),
       severity: issue['severity'],
       status: issue.status,
       createdAt: issue['createdAt'],

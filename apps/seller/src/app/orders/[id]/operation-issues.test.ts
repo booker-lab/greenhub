@@ -5,6 +5,7 @@ import {
   getAllowedOperationAction,
   ISSUE_DESCRIPTIONS,
   ISSUE_LABELS,
+  issueDescription,
   issueOrderText,
   issueTitle,
   readOperationIssue,
@@ -366,6 +367,26 @@ describe('describeIssue', () => {
       ISSUE_DESCRIPTIONS.FINALIZATION_REFUND_FAILED,
     );
     expect(describeIssue('PROVIDER_REVERSAL_DETECTED', 'admin')).toContain('PortOne');
+  });
+
+  it('고객 연락 실패는 서버가 준 제목·설명을 쓰고, 없으면 고정 설명을 쓴다', () => {
+    const notice = { ...baseIssue, type: 'CUSTOMER_NOTICE_FAILED' };
+    const unknown = requireIssue({
+      ...notice,
+      title: '고객 안내 확인 필요',
+      message: '고객 알림을 보냈는지 확인할 수 없어요.',
+    });
+    expect(issueTitle(unknown)).toBe('고객 안내 확인 필요');
+    expect(issueDescription(unknown, 'seller')).toBe('고객 알림을 보냈는지 확인할 수 없어요.');
+
+    const legacy = requireIssue(notice);
+    expect(issueTitle(legacy)).toBe('고객 연락 실패');
+    expect(issueDescription(legacy, 'seller')).toBe(ISSUE_DESCRIPTIONS.CUSTOMER_NOTICE_FAILED);
+
+    // 다른 종류의 서버 제목·본문은 화면 문구를 바꾸지 않는다.
+    const refund = requireIssue({ ...baseIssue, title: '내부 제목', message: '내부 본문' });
+    expect(issueTitle(refund)).toBe('환불 재시도 필요');
+    expect(issueDescription(refund, 'seller')).toBe(ISSUE_DESCRIPTIONS.AUTO_REFUND_FAILED);
   });
 
   it('판매자 문장이 따로 없는 기록은 역할과 관계없이 같은 문장이다', () => {

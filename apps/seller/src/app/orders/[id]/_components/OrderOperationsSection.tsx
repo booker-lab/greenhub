@@ -10,10 +10,11 @@ import { LoadingButton } from '../../../../components/Button';
 import { STATUS_LABEL } from '../../_constants';
 import { HOLD_REASON_LABEL } from '../delivery-hold-form';
 import {
-  describeIssue,
   getAllowedOperationAction,
+  issueDescription,
   issueTitle,
   type OrderOperationIssue,
+  RESEND_SMS_CHECK_GUIDE,
   type ReadableActionType,
   unreadableIssuesMessage,
 } from '../operation-issues';
@@ -182,7 +183,7 @@ function IssueCard({
             className={TEXT}
             style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
           >
-            {describeIssue(issue.type, role)}
+            {issueDescription(issue, role)}
           </p>
         </div>
         <StatusDot tone={TONE[issueColor(issue)]}>{STATUS_LABELS[issue.status]}</StatusDot>
@@ -238,6 +239,14 @@ function IssueCard({
 
       {allowedAction && (
         <>
+          {allowedAction === 'RESEND_SMS' && (
+            <p
+              className={`${TEXT} mt-3 break-keep`}
+              style={{ fontSize: 'var(--font-size-sm)', fontWeight: 'var(--fw-bold)' }}
+            >
+              {RESEND_SMS_CHECK_GUIDE}
+            </p>
+          )}
           <LoadingButton
             measured
             variant={actionVariant}

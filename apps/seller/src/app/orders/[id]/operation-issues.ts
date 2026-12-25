@@ -128,8 +128,10 @@ export interface OrderOperationIssue {
   orderNumber: string | null;
   paymentId: string | null;
   type: ReadableIssueType;
-  /** 서버가 정한 기록 제목. 모르는 종류를 설명할 때만 쓴다. */
+  /** 서버가 정한 기록 제목. 모르는 종류와 고객 연락 실패에 쓴다. */
   title: string | null;
+  /** 서버가 정한 설명. 고객 연락 실패에만 온다(예전 서버는 null). */
+  message: string | null;
   status: OperationIssueStatus;
   severity: OperationIssueSeverity;
   createdAt: string;
@@ -260,6 +262,7 @@ export function readOperationIssue(value: unknown): OrderOperationIssue | null {
       ? (value.type as OperationIssueType)
       : 'UNKNOWN',
     title: readSafeText(value.title, 80),
+    message: readSafeText(value.message, 300),
     status: value.status as OperationIssueStatus,
     severity: ISSUE_SEVERITIES.has(value.severity as OperationIssueSeverity)
       ? (value.severity as OperationIssueSeverity)
@@ -301,11 +304,24 @@ export function unreadableIssuesMessage(count: number): string {
   return `운영 기록 ${count.toLocaleString()}건을 읽지 못했어요. 새로고침해도 그대로면 관리자에게 알려 주세요.`;
 }
 
-/** 기록 이름. 모르는 종류는 서버가 준 제목을 붙인다. */
+/** 기록 이름. 모르는 종류는 서버가 준 제목을 붙이고, 고객 연락 실패는 경우마다 다른 서버 제목을 그대로 쓴다. */
 export function issueTitle(issue: Pick<OrderOperationIssue, 'type' | 'title'>): string {
   const label = ISSUE_LABELS[issue.type];
+  if (issue.type === 'CUSTOMER_NOTICE_FAILED') return issue.title ?? label;
   return issue.type === 'UNKNOWN' && issue.title ? `${label}: ${issue.title}` : label;
 }
+
+/** 기록 설명. 고객 연락 실패는 서버가 준 설명을 쓰고, 없으면 종류별 고정 설명을 쓴다. */
+export function issueDescription(
+  issue: Pick<OrderOperationIssue, 'type' | 'message'>,
+  role: string | null | undefined,
+): string {
+  if (issue.type === 'CUSTOMER_NOTICE_FAILED' && issue.message) return issue.message;
+  return describeIssue(issue.type, role);
+}
+
+/** 문자를 다시 보내기 전에 보일 안내. */
+export const RESEND_SMS_CHECK_GUIDE = '누르기 전에 알리고에서 이미 갔는지 봐 주세요.';
 
 /** 모르는 종류의 기록이 가리키는 주문. 주문번호가 없으면 주문 화면과 같은 대체 표기를 쓴다. */
 export function issueOrderText(
