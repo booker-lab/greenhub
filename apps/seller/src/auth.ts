@@ -1,5 +1,6 @@
 import {
   authUpstreamSignal,
+  isAccessTokenRefreshOverdue,
   isLoopbackApiUrl,
   isTestCredentialsProviderEnabled,
   revalidateSessionToken,
@@ -20,7 +21,6 @@ import {
   SIGN_IN_ERROR_PATH,
   signInErrorPath,
 } from '@/lib/seller-invite';
-import { isAccessTokenRefreshOverdue } from '@/lib/session-keepalive';
 
 const API = getApiBaseUrl();
 const ACCESS_TOKEN_TTL = 55 * 60 * 1000;
