@@ -82,7 +82,7 @@ GitHub Release가 생기기 전(2026-09-28 ~ 2026-10-24) 운영 배포 이력 �
 
 ## 검증 상태
 
-- 원격 회차 E2E 판정 기준은 66건(소비자·셀러·드라이버 33건 × chromium·mobile, #850부터) + 세션 수명주기 12건이다. 그 앞에서 E2E 프로젝트의 Firestore 인덱스가 빠졌는지 먼저 본다(`docs/specs/ops/mvp-sales-round-e2e-environment.md` 4.1절). 셀러 상품 등록·수정·삭제(`seller-product-lifecycle`)는 원격 Preview에서 통과할 수 없어 뺐다(BACKLOG `SELLER-PRODUCT-E2E-REMOTE-FIREBASE`).
+- 원격 회차 E2E 판정 기준은 68건(소비자·셀러·드라이버 34건 × chromium·mobile, 새 손님 화면 가지부터. 그 전에는 66건) + 세션 수명주기 12건이다. 손님 결제 시험은 화면에서 만든 주문까지 확정하므로, 이 가지의 결제 대역이 든 API가 스테이징에 있어야 통과한다. 그 앞에서 E2E 프로젝트의 Firestore 인덱스가 빠졌는지 먼저 본다(`docs/specs/ops/mvp-sales-round-e2e-environment.md` 4.1절). 셀러 상품 등록·수정·삭제(`seller-product-lifecycle`)는 원격 Preview에서 통과할 수 없어 뺐다(BACKLOG `SELLER-PRODUCT-E2E-REMOTE-FIREBASE`).
 - 최근 run은 GitHub Actions `Round direct E2E` 기록과 각 Release의 E2E run이 소유한다. 2026-11-22 기록: #876 뒤 원격 회차 E2E 3회(run `44932901485`·`44934378626`·`44936097221`)가 세션 12건을 재실행 없이 통과했고, 2026-12-05까지 같은 결과가 이어져 BACKLOG `AUTH-SIGNOUT-SESSION-RESURRECTION-FLAKE`를 닫았다(남는 틈은 그 항목에 기록).
 - 운영 배포 대기: 현재 운영 SHA(Latest Release) 뒤 `main`에 병합된 변경은 원격 회차 E2E로 판정하지 않았고 운영에 나가지 않았다(`git log <운영 SHA>..origin/main`). 운영에 나갈 SHA가 바뀌면 그 SHA로 다시 판정한다.
 - 과거 run을 현재 release 증거로 확장하지 않는다. 2026-10-10 결제·인증·규칙 재대조의 남은 일 가운데 열린 것은 BACKLOG `PORTONE-CHANNEL-CHECK`·`STORAGE-CORS-APPLY`다(`docs/reports/REPORT_payments_auth_rules_reaudit_20261010.md`).

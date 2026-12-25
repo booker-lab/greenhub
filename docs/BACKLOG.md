@@ -155,6 +155,7 @@ deployment·activation·live round·actual payment/notification을 주장하지 
 상태: `DECISION_REQUIRED` — 2026-11-07 소비자 UX 감사(#826 병합) 뒤 남은 사람 결정·확인. 자료: `docs/ux-audit/consumer/plan.md` 3·10·11절. C-28·재주문·우선순위는 결정됐고, C-01 실기기 확인과 그 결과에 따른 C-02 판단이 남았다.
 
 - [ ] C-01 실기기 확인(사용자, 운영 반영 뒤): Android Chrome·카카오톡 인앱에서 결제창 이동·취소·복귀(10절 체크리스트 A~H)
+- [ ] 카카오톡 인앱 실기기 확인(사용자, 새 손님 화면 반영 뒤): 카톡 링크로 연 상품에서 바로 구매 → 로그인 → 크롬으로 열기 안내를 눌렀을 때 같은 상품과 로그인 화면이 이어지는지 본다. 데스크톱 브라우저 시험으로는 인앱 전환을 확인할 수 없다.
 - [x] C-28 배송 보류 안내: 2026-11-07 사용자 승인으로 10절 초안 확정·구현(사유 코드별 고정 문구, 직접 입력은 "담당자 메모", 미결제 안내). 11절
 - [x] 재주문(`reorder` 기능 토글) 켜기: 2026-11-07 사용자 승인으로 Vercel consumer Production 값에 추가. 2026-11-07 `4043c49` 운영 배포 뒤 운영 meta에 `reorder`가 있는 것을 확인했다
 - [x] 빠진 기능 우선순위: 2026-11-07 사용자 승인으로 확정(11절 표). 1순위 주소 직접 입력 대체 수단(plan.md 12절)과 4순위 주문 문의(카카오톡 상담·주문번호 복사, 13절)는 구현했다. 3순위 하자 접수는 2026-12-05 사용자 결정으로 카카오톡 사진 접수 안내 + 판매자 앱 배송 후 환불로 처리한다(13절). 2순위 결제 미완료 주문 이어서 결제는 2026-12-05 주문 상세 "이어서 결제하기"로 구현했다(15절). 6순위 주문 후 배송지 변경·7순위 영수증 조회·8순위 배송 진행 자동 확인은 2026-12-05 구현했다(16절)
@@ -204,7 +205,7 @@ deployment·activation·live round·actual payment/notification을 주장하지 
 - [x] **`LEGAL-LATE-PAYMENT-REFUND-TERMS`**: `/terms` 제7조에 반영(2026-11-01 시행).
 - [x] **`LEGAL-REVISION-EFFECTIVE-DATE`**: 2026-10-12 `55ed02d9` 운영 배포로 개정판이 시행일(2026-11-01) 전에 게시됐다.
 - [x] `OPS-ALERT-NO-PII-TEST`: 2026-10-12 `apps/api/src/ops-alerts/ops-alert.spec.ts`에 고정. 알림 payload에 주문·결제 ID와 스냅샷의 이름·전화·주소가 없음을 확인하고, 운영 기록을 만드는 모든 호출의 `title`·`message`가 고정 문자열(또는 고정 문자열 두 개 중 하나를 고르는 조건식)인지 소스에서 검사한다.
-- [ ] **`LEGAL-PRIVACY-REQUEST-NOTE-DATE`**: `/privacy` 개정판 시행일 2027-01-17은 2027-01-10까지 운영에 배포된다는 전제다. 배포 전에 시행일이 배포일 7일 뒤 이후인지 보고, 아니면 `apps/consumer/src/lib/privacyPolicyRevision.ts`의 날짜를 다시 정한다. API의 요청사항 90일 정리와 함께 나가야 한다(`docs/specs/legal/consumer-legal-documents.md` §11).
+- [ ] **`LEGAL-PRIVACY-REQUEST-NOTE-DATE`**: `/privacy` 개정판과 같은 날 시행하는 `/terms` 개정판의 시행일 2027-01-17은 2027-01-10까지 운영에 배포된다는 전제다. 배포 전에 시행일이 배포일 7일 뒤 이후인지 보고, 아니면 `apps/consumer/src/lib/privacyPolicyRevision.ts`의 날짜를 다시 정한다. API의 요청사항 90일 정리와 함께 나가야 한다(`docs/specs/legal/consumer-legal-documents.md` §11).
 - [x] Pilot `MARKETING_NOT_USED_IN_PILOT` 정책과 공개 legal/source wording 정합화 — 2026-10-10 대조(위 DOC_DELTA)
 - [x] exact release SHA와 필요한 release verification — 개정판은 2026-10-12 `55ed02d9` 운영 배포로 게시됐다(위 `LEGAL-REVISION-EFFECTIVE-DATE`). 2026-12-06 운영 공개 화면(Release `prod-20261206-2b57184f`)을 읽어 `main`의 현재 판과 대조했다: `/terms` 시행일 2026년 11월 1일·제7조 늦은 결제 환불 문구, `/privacy` 시행일 2026년 11월 28일(그 뒤 개정판, `docs/specs/legal/README.md` `변경 이력`)·9절 개인정보 보호책임자·4절 카카오맵 길 안내 고지, 홈 footer 통신판매업 신고번호. 로그인 뒤 화면과 문서의 법적 적정성 판단은 이 확인의 범위가 아니다.
 
