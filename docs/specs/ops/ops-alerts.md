@@ -22,6 +22,7 @@
 | 배송 전날 20:00 KST에 준비를 시작하지 않은 주문이 있음. 건수만 | API `RoundWatchService` | 주의, 회차마다 한 번 | 회차 상세 |
 | 배송 시간이 끝났는데 끝나지 않은 주문이 있음. 건수만 | API `RoundWatchService` | 긴급, 회차마다 한 번 | 회차 상세, 주문 목록 |
 | 알림톡 대신 문자가 나감 / 하루가 지나도 알림톡 결과가 없음 | API `NoticeWatchService` | 🟢 정보, 6시간에 한 번 / 주의 | 운영 확인 |
+| 알림톡 결과 값을 읽지 못함. 받은 값·사유와 건수만 | API `NoticeWatchService` | 주의, 09:00~21:00에 하루 한 번 묶어서 | 운영 확인 |
 | 서버 오류(5xx 응답, 의도된 503 제외). 메서드·경로 패턴·오류 이름만 싣는다 | API `FirestoreRetryableErrorFilter` | 긴급, 같은 경로·오류는 30분에 한 번 | 운영 확인 |
 | 서비스 응답 이상(API `/health`(Firestore 읽기 확인 포함), 소비자 홈, 판매자·기사 로그인) | GitHub `uptime.yml`, 15분마다 | 긴급 | GitHub 실행 기록 |
 

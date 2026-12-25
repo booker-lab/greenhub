@@ -1,4 +1,6 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { acquireJobLease, completeJobLease, seoulDailySlotKey } from '../common/job-lease';
+import { kstHour } from '../common/kst-clock';
 import { FirestoreService } from '../firestore/firestore.service';
 import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
 import { OPS_ALERT_LINKS } from '../ops-alerts/ops-alert-links';
@@ -19,6 +21,12 @@ const RESULT_CHECK_LIMIT = 30;
 const STUCK_SCAN_LIMIT = 100;
 // 외부 예약 호출의 요청 시간 한도(60초) 안에 끝내려고 이 시간이 지나면 남은 조회를 다음 실행으로 미룬다.
 const RESULT_CHECK_BUDGET_MS = 25_000;
+// 읽지 못한 결과 값은 하루 한 번, 사람이 볼 수 있는 시간(서울)에만 묶어 알린다.
+const UNREADABLE_ALERT_JOB = 'ops-watch-alimtalk-unreadable';
+const UNREADABLE_ALERT_HOURS = { from: 9, to: 21 };
+const UNREADABLE_ALERT_LEASE_TTL_MS = 5 * 60_000;
+const UNREADABLE_SCAN_LIMIT = 500;
+const UNREADABLE_MAX_LINES = 5;
 const SMS_FALLBACK_ALERT_WINDOW_MS = 6 * 60 * 60_000;
 
 /**
@@ -69,6 +77,7 @@ export class NoticeWatchService {
         links: [OPS_ALERT_LINKS.operations],
       });
     }
+    await this.alertUnreadableResults(nowMs);
     // 조회가 한 건도 되지 않으면 결과 확인 자체가 멈춘 것이다.
     if (checked > 0 && unavailable === checked) {
       throw new Error('알림톡 결과 조회가 모두 실패했습니다.');
@@ -101,6 +110,14 @@ export class NoticeWatchService {
       await this.openFailedResultIssue(id, notice);
       return this.close(id, 'FAILED', attempts, result.reason ?? null);
     }
+    // 모르는 값은 실패로 보지 않는다. 대체문자 번호가 늦게 붙는지만 한 번 더 보고, 받은 값을 남기고 닫는다.
+    if (result.state === 'UNREADABLE' && attempts > 1) {
+      await this.close(id, 'UNCONFIRMED', attempts, result.reason, {
+        rslt: result.rslt,
+        alertPending: true,
+      });
+      return 'UNREADABLE';
+    }
     const nextDelay = ALIMTALK_RESULT_CHECK_DELAYS_MS[attempts];
     if (nextDelay === undefined) {
       return this.close(id, 'UNCONFIRMED', attempts, result.reason ?? null);
@@ -116,11 +133,59 @@ export class NoticeWatchService {
     status: AlimtalkResultCheck['status'],
     attempts: number,
     reason: string | null,
+    extra: { rslt?: string; alertPending?: boolean } = {},
   ): Promise<string> {
     await this.firestore.doc(`notifications/${id}`).update({
-      resultCheck: { status, attempts, reason, checkedAt: this.firestore.Timestamp.now() },
+      resultCheck: { status, attempts, reason, ...extra, checkedAt: this.firestore.Timestamp.now() },
     });
     return status;
+  }
+
+  /** 읽지 못한 결과 값을 값·사유별 건수로 묶어 하루 한 번 알린다. 텔레그램에 닿았을 때만 알린 것으로 적는다. */
+  private async alertUnreadableResults(nowMs: number): Promise<void> {
+    const hour = kstHour(nowMs);
+    if (hour < UNREADABLE_ALERT_HOURS.from || hour >= UNREADABLE_ALERT_HOURS.to) return;
+    if (!this.opsAlerts?.enabled) return;
+    const snap = await this.firestore
+      .collection('notifications')
+      .where('resultCheck.alertPending', '==', true)
+      .limit(UNREADABLE_SCAN_LIMIT)
+      .get();
+    if (snap.docs.length === 0) return;
+    const acquired = await acquireJobLease(this.firestore, {
+      jobName: UNREADABLE_ALERT_JOB,
+      slotKey: seoulDailySlotKey(new Date(nowMs)),
+      ttlMs: UNREADABLE_ALERT_LEASE_TTL_MS,
+      logger: this.logger,
+    });
+    if (acquired.status === 'UNAVAILABLE') throw new Error('알림톡 결과 알림 기록을 읽지 못했습니다.');
+    if (acquired.status !== 'ACQUIRED') return;
+
+    const counts = new Map<string, number>();
+    for (const doc of snap.docs) {
+      const { rslt, reason } = doc.data()['resultCheck'] as { rslt: string; reason: string | null };
+      const label = reason ? `값 '${rslt}' (사유 '${reason}')` : `값 '${rslt}' (사유 없음)`;
+      counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    const groups = [...counts].sort((a, b) => b[1] - a[1]);
+    const rest = groups.slice(UNREADABLE_MAX_LINES).reduce((sum, [, count]) => sum + count, 0);
+    const succeeded = await this.opsAlerts.send({
+      level: 'warning',
+      title: '알림톡 결과 값을 읽지 못했어요',
+      lines: [
+        ...groups.slice(0, UNREADABLE_MAX_LINES).map(([label, count]) => `${label} ${count}건`),
+        ...(rest > 0 ? [`그 밖의 값 ${rest}건`] : []),
+        '알리고 전송 내역에서 실제로 갔는지 확인하세요.',
+      ],
+      links: [OPS_ALERT_LINKS.operations],
+    });
+    await completeJobLease(this.firestore, acquired.lease, { succeeded, logger: this.logger });
+    if (!succeeded) return;
+    for (const doc of snap.docs) {
+      await this.firestore
+        .doc(`notifications/${doc.id}`)
+        .update({ 'resultCheck.alertPending': false });
+    }
   }
 
   private async openFailedResultIssue(notificationId: string, notice: Data): Promise<void> {

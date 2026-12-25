@@ -324,16 +324,26 @@ export const ALIMTALK_FAILOVER_SUBJECT = '그린러브 주문 안내';
 export type AlimtalkResult =
   | { state: 'DELIVERED'; reason?: undefined }
   | { state: 'FAILED'; reason: string | null; smsFallbackSent: boolean }
+  /** 결과는 왔지만 전달인지 실패인지 알 수 없는 값이다. 받은 값을 그대로 돌려준다. */
+  | { state: 'UNREADABLE'; rslt: string; reason: string | null }
   /** 아직 전송 중이거나 결과가 오지 않았다. */
   | { state: 'PENDING'; reason?: undefined }
   /** 조회하지 못했다. */
   | { state: 'UNAVAILABLE'; reason: string | null };
 
 const ALIMTALK_RESULT_REASON_MAX_LENGTH = 100;
+const ALIMTALK_RESULT_CODE_MAX_LENGTH = 20;
+// 분명한 실패 문구. 공식 문서 예시는 "메시지가 템플릿과 일치하지않음"이다.
+const ALIMTALK_FAILURE_PATTERN = /실패|않음|않습|차단|불가|없음|없습|오류|초과|거부|만료/;
+// "오류 없음"처럼 문제가 없다는 문구는 실패로 읽지 않는다.
+const ALIMTALK_NO_PROBLEM_PATTERN = /(오류|이상|문제|실패)\s*(가|이)?\s*없/;
+// 받은 값에 번호가 섞여 와도 기록·알림에 남기지 않는다.
+const PHONE_LIKE_PATTERN = /\d[\d\s-]{6,}\d/g;
 
 /**
  * 결과 조회(`/akv10/history/detail/`) 응답을 읽는다. 공식 문서는 `rslt`를 "상태", `rslt_message`를 "사유"로만
- * 적고 성공 값을 밝히지 않는다. 카카오 공통 성공 코드(0)나 성공 문구만 전달로 보고, 다른 값은 실패로 본다.
+ * 적고 성공 값을 밝히지 않는다. 카카오 공통 성공 코드(0)나 성공 문구만 전달로 보고, 대체문자가 나갔거나 분명한
+ * 실패 문구일 때만 실패로 본다. 나머지는 모르는 값(UNREADABLE)이다.
  */
 export function parseAlimtalkResult(json: unknown): AlimtalkResult {
   const record = (json && typeof json === 'object' ? json : {}) as Record<string, unknown>;
@@ -346,14 +356,22 @@ export function parseAlimtalkResult(json: unknown): AlimtalkResult {
   const row = (Array.isArray(list) ? list[0] : null) as Record<string, unknown> | null | undefined;
   if (!row || text(row['msgid']).startsWith('Q')) return { state: 'PENDING' };
   const rslt = text(row['rslt']);
-  const message = text(row['rslt_message']).slice(0, ALIMTALK_RESULT_REASON_MAX_LENGTH);
+  const message = text(row['rslt_message'])
+    .replace(PHONE_LIKE_PATTERN, '***')
+    .slice(0, ALIMTALK_RESULT_REASON_MAX_LENGTH);
   if (/^0+$/.test(rslt) || /^(전송\s*)?(성공|정상)/.test(message)) return { state: 'DELIVERED' };
-  if (!rslt) return { state: 'PENDING' };
   const smid = text(row['smid']);
+  if (smid !== '' && !/^0+$/.test(smid)) {
+    return { state: 'FAILED', reason: message || null, smsFallbackSent: true };
+  }
+  if (!rslt) return { state: 'PENDING' };
+  if (ALIMTALK_FAILURE_PATTERN.test(message) && !ALIMTALK_NO_PROBLEM_PATTERN.test(message)) {
+    return { state: 'FAILED', reason: message, smsFallbackSent: false };
+  }
   return {
-    state: 'FAILED',
-    reason: message || `결과 코드 ${rslt}`,
-    smsFallbackSent: smid !== '' && !/^0+$/.test(smid),
+    state: 'UNREADABLE',
+    rslt: rslt.replace(PHONE_LIKE_PATTERN, '***').slice(0, ALIMTALK_RESULT_CODE_MAX_LENGTH),
+    reason: message || null,
   };
 }
 

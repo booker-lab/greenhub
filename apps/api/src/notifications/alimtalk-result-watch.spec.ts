@@ -81,6 +81,28 @@ describe('알림톡 대체문자와 결과 조회 요청', () => {
       detail({ msgid: '9', rslt: 'K', rslt_message: '카카오톡 미사용', smid: '123' }),
       { state: 'FAILED', smsFallbackSent: true },
     ],
+    [
+      '사유를 알 수 없어도 대체문자가 나갔으면 실패',
+      detail({ msgid: '9', rslt: 'Z', rslt_message: '', smid: '123' }),
+      { state: 'FAILED', smsFallbackSent: true },
+    ],
+    ...['수신 차단', '전송 실패', '카카오톡 미가입자 없음', '유효시간 초과', '발신 프로필 만료'].map(
+      (reason): [string, unknown, Partial<AlimtalkResult>] => [
+        reason,
+        detail({ msgid: '9', rslt: 'M', rslt_message: reason, smid: '0' }),
+        { state: 'FAILED', reason, smsFallbackSent: false },
+      ],
+    ),
+    [
+      '모르는 값',
+      detail({ msgid: '9', rslt: 'R', rslt_message: '수신확인 010-1234-5678', smid: '0' }),
+      { state: 'UNREADABLE', rslt: 'R', reason: '수신확인 ***' },
+    ],
+    [
+      '문제가 없다는 문구는 실패가 아니다',
+      detail({ msgid: '9', rslt: 'R', rslt_message: '오류 없음', smid: '0' }),
+      { state: 'UNREADABLE' },
+    ],
     ['조회 거절', { code: -101, message: '인증오류입니다.' }, { state: 'UNAVAILABLE' }],
   ])('결과 조회 응답을 읽는다: %s', async (_label, reply, expected) => {
     const { client, calls } = clientWith(() => reply);
@@ -140,10 +162,13 @@ describe('보낸 알림톡의 실제 결과 확인', () => {
       await watch.checkAlimtalkResults();
       await new Promise((resolve) => setImmediate(resolve));
     };
+    const send = (key: string) =>
+      notifications.sendToUser('user-1', 'ORDER_ACCEPTED', variables, 'order-1', key);
     return {
       alerts,
       fetchAlimtalkResult,
       at,
+      send,
       notice: () => list('notifications/')[0],
       issues: () => list('operationIssues/'),
     };
@@ -212,6 +237,59 @@ describe('보낸 알림톡의 실제 결과 확인', () => {
     expect(h.issues()).toHaveLength(0);
     expect(h.alerts.send).toHaveBeenCalledTimes(1);
     expect(h.alerts.send.mock.calls[0][0].title).toBe('알림톡 결과를 확인하지 못했어요');
+  });
+
+  it('모르는 결과 값은 운영 기록 없이 받은 값을 남기고, 텔레그램은 하루 한 번 묶어 보낸다', async () => {
+    const h = await setup();
+    h.fetchAlimtalkResult.mockResolvedValue({ state: 'UNREADABLE', rslt: 'R', reason: '수신확인' });
+    // 첫 조회 뒤 대체문자 번호가 늦게 붙을 수 있어 한 번 더 본다.
+    await h.at(5 * MINUTE);
+    expect(h.alerts.send).not.toHaveBeenCalled();
+    await h.at(20 * MINUTE);
+    expect(h.issues()).toHaveLength(0);
+    expect(h.notice()['resultCheck']).toMatchObject({
+      status: 'UNCONFIRMED',
+      rslt: 'R',
+      reason: '수신확인',
+    });
+    const texts = () => h.alerts.send.mock.calls.map(([input]) => input);
+    expect(texts()).toHaveLength(1);
+    expect(texts()[0]).toMatchObject({
+      title: '알림톡 결과 값을 읽지 못했어요',
+      lines: ["값 'R' (사유 '수신확인') 1건", '알리고 전송 내역에서 실제로 갔는지 확인하세요.'],
+    });
+
+    // 같은 날 더 생긴 것은 다음 날 아침에 한 번에 보낸다.
+    for (const id of ['late-1', 'late-2', 'late-3']) {
+      await h.send(id);
+    }
+    h.fetchAlimtalkResult.mockImplementation(async () => ({
+      state: 'UNREADABLE',
+      rslt: h.fetchAlimtalkResult.mock.calls.length % 2 ? 'R' : 'T',
+      reason: null,
+    }));
+    for (let elapsed = 30 * MINUTE; elapsed <= 22 * HOUR; elapsed += 10 * MINUTE) {
+      await h.at(elapsed);
+    }
+    expect(texts()).toHaveLength(1);
+    await h.at(23 * HOUR);
+    await h.at(25 * HOUR);
+    expect(texts()).toHaveLength(2);
+    const counts = (texts()[1].lines as string[]).slice(0, -1).map((line) => /(\d+)건$/.exec(line)?.[1]);
+    expect(counts.reduce((sum, count) => sum + Number(count), 0)).toBe(3);
+    expect(JSON.stringify(texts())).not.toMatch(/본문|010\d{8}/);
+    expect(h.issues()).toHaveLength(0);
+  });
+
+  it('모르는 결과 값 알림이 닿지 않으면 다음 실행이 다시 보낸다', async () => {
+    const h = await setup();
+    h.fetchAlimtalkResult.mockResolvedValue({ state: 'UNREADABLE', rslt: 'R', reason: null });
+    h.alerts.send.mockResolvedValueOnce(false);
+    await h.at(5 * MINUTE);
+    await h.at(20 * MINUTE);
+    await h.at(30 * MINUTE);
+    await h.at(40 * MINUTE);
+    expect(h.alerts.send).toHaveBeenCalledTimes(2);
   });
 
   it('조회가 모두 거절되면 작업 실패로 드러낸다', async () => {
