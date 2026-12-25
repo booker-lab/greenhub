@@ -21,6 +21,7 @@ import {
   isPendingPhotoDue,
   isPendingPhotoLeaseActive,
   isPendingPhotoOlderThanHold,
+  isPendingPhotoStaleForOrderStatus,
   needsPendingPhotoOrderRead,
   nextPendingPhotoWakeAt,
   PENDING_PHOTO_BACKOFF_MS,
@@ -42,9 +43,12 @@ export interface PendingPhotoSession {
   accessToken: string;
 }
 
-/** 보내기 전 주문 확인 결과(기사 주문 조회). holdAt은 가장 최근 보류 표시이고 모르면 undefined다. */
-export type PendingPhotoStoreIdRead =
-  | { kind: 'ok'; storeId: string; holdAt?: string | null }
+/**
+ * 지금 서버에서 읽은 주문(기사 주문 조회). holdAt은 가장 최근 보류 표시이고 모르면 undefined다.
+ * 사진을 지우거나 보낼지는 화면이 전에 읽어 둔 값이 아니라 이 결과로만 정한다.
+ */
+export type PendingPhotoOrderRead =
+  | { kind: 'ok'; storeId: string; status: string | null; holdAt: string | null | undefined }
   // 주문이 보이지 않는다(404): 보낼 수 없다.
   | { kind: 'absent' }
   // 권한 없음(403).
@@ -68,7 +72,7 @@ export interface PendingPhotoRunnerDeps {
   /** 실행마다 새로 받는 세션. 없거나 쓸 수 없으면 null. */
   getSession: () => Promise<PendingPhotoSession | null>;
   post: RoundDirectPhotoPost;
-  readStoreId: (orderId: string, token: string) => Promise<PendingPhotoStoreIdRead>;
+  readOrder: (orderId: string, token: string) => Promise<PendingPhotoOrderRead>;
   /**
    * 상태 충돌이 확정된 주문을 다시 읽어, 사진이 연결된 채 배송 중이면 완료를 한 번 마무리한다.
    * 완료했으면 true. 던지지 않는다.
@@ -96,8 +100,10 @@ export type PendingPhotoRunResult =
   | 'not-due'
   | 'offline'
   | 'paused'
-  // 주문 조회가 보류·수거 대기로 보여 대기 중인 사진을 멈췄다(failStalePhoto).
-  | 'stale';
+  // 다시 읽은 주문이 보류·수거 대기라 대기 중인 사진을 멈췄다(failStalePhoto).
+  | 'stale'
+  // 다시 읽은 주문이 보류·수거 대기가 아니거나 확인하지 못해 사진을 남겼다(failStalePhoto).
+  | 'kept';
 
 export interface PendingPhotoRunner {
   /** 한 주문의 항목을 보낸다. manual이면 재시도 간격을 건너뛴다(불확실한 요청 뒤 30초는 지킨다). */
@@ -108,9 +114,10 @@ export interface PendingPhotoRunner {
    */
   runAll(options?: { manual?: boolean }): Promise<number | null>;
   /**
-   * 주문 조회(상세·목록)가 이 주문을 보류·수거 대기로 보였을 때 대기 중인 사진을 멈춘다(STALE_HOLD,
-   * 사진 바이트 삭제). 이 탭·다른 탭이 지금 보내는 중이면(탭 안 표시·탭 사이 잠금·보내는 중 표시)
-   * 건드리지 않고 'busy'를 돌려준다. 세션 없이 사용자 ID로 항목을 찾는다.
+   * 화면의 주문(상세·목록)이 보류·수거 대기로 보일 때, 그 주문을 서버에서 다시 읽어 정말 그러면 대기 중인
+   * 사진을 멈춘다(STALE_HOLD, 사진 바이트 삭제). 화면 값은 사진을 저장하기 전에 읽은 것일 수 있어 근거로
+   * 쓰지 않는다. 배송 중이거나 확인하지 못하면 남긴다('kept').
+   * 이 탭·다른 탭이 지금 보내는 중이면(탭 안 표시·탭 사이 잠금·보내는 중 표시) 건드리지 않고 'busy'다.
    */
   failStalePhoto(userId: string, orderId: string): Promise<PendingPhotoRunResult>;
 }
@@ -191,7 +198,7 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
       // 판매자 ID나 촬영 때 보류 표시를 모르는 항목(신호 없이 저장한 사진)은 지금 확인한다.
       let storeId = entry.storeId;
       if (needsPendingPhotoOrderRead(entry)) {
-        const read = await deps.readStoreId(orderId, session.accessToken);
+        const read = await deps.readOrder(orderId, session.accessToken);
         if (read.kind === 'ok' && isPendingPhotoOlderThanHold(entry, read.holdAt)) {
           // 사진을 저장한 뒤에 보류됐다. 다시 배송 중이어도 예전 사진으로 완료하지 않는다.
           const failed = await update((current) => failPendingPhoto(current, 'STALE_HOLD'));
@@ -371,14 +378,13 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
   async function failStaleWithLock(
     userId: string,
     orderId: string,
+    photo: string,
     lockHeld: boolean,
   ): Promise<PendingPhotoRunResult> {
     const key = pendingPhotoKey(userId, orderId);
-    const found = await deps.store.get(key);
-    if (!found) return 'none';
     let busy = false;
-    const failed = await deps.store.update(key, found.idempotencyKey, (current) => {
-      if (current.userId !== userId || current.state === 'failed') return null;
+    const failed = await deps.store.update(key, photo, (current) => {
+      if (current.state === 'failed') return null;
       // 다른 탭이 보내는 중이면(잠금이 없을 때의 보내는 중 표시) 건드리지 않는다.
       if (isPendingPhotoLeaseActive(current, deps.now()) && !lockHeld) {
         busy = true;
@@ -433,16 +439,28 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
     async failStalePhoto(userId, orderId) {
       // 보내는 중인 이 탭의 실행·다른 탭의 잠금과 겹치지 않는다(보내는 중에는 멈추지 않는다).
       if (inFlight.has(orderId)) return 'busy';
+      // 사진을 먼저 확인하고 그 뒤에 주문을 읽는다. 그래서 읽은 상태는 늘 이 사진을 저장한 뒤의 것이다.
+      const found = await deps.store.get(pendingPhotoKey(userId, orderId));
+      if (!found || found.state === 'failed') return 'none';
+      if (!deps.isOnline()) return 'kept';
+      const session = await currentSession();
+      if (session?.userId !== userId) return 'kept';
+      const read = await deps
+        .readOrder(orderId, session.accessToken)
+        .catch((): PendingPhotoOrderRead => ({ kind: 'unknown' }));
+      if (read.kind !== 'ok' || !isPendingPhotoStaleForOrderStatus(read.status)) return 'kept';
+      const photo = found.idempotencyKey;
+      if (inFlight.has(orderId)) return 'busy';
       inFlight.add(orderId);
       try {
         if (deps.locks) {
           return await deps.locks.request(
             pendingPhotoLockName(orderId),
             { ifAvailable: true },
-            async (lock) => (lock ? failStaleWithLock(userId, orderId, true) : 'busy'),
+            async (lock) => (lock ? failStaleWithLock(userId, orderId, photo, true) : 'busy'),
           );
         }
-        return await failStaleWithLock(userId, orderId, false);
+        return await failStaleWithLock(userId, orderId, photo, false);
       } catch {
         return 'busy';
       } finally {

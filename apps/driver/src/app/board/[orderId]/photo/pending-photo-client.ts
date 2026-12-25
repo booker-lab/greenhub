@@ -29,7 +29,7 @@ import {
   type PendingPhotoLockManager,
   type PendingPhotoRunner,
   type PendingPhotoRunResult,
-  type PendingPhotoStoreIdRead,
+  type PendingPhotoOrderRead,
 } from './pending-photo-runner';
 import {
   createFallbackPendingPhotoStore,
@@ -43,7 +43,11 @@ import {
   deliveryPhotoFailedMessage,
   type PhotoOrderSummary,
 } from './photo-order-summary';
-import { readDriverOrderHoldAt, readDriverOrderStoreId } from './photo-upload-policy';
+import {
+  readDriverOrderHoldAt,
+  readDriverOrderStatus,
+  readDriverOrderStoreId,
+} from './photo-upload-policy';
 
 const CHANNEL_NAME = 'greenhub-driver-pending-photos';
 
@@ -108,10 +112,7 @@ export function getPendingPhotoStore(): FallbackPendingPhotoStore | null {
   return storeSingleton;
 }
 
-async function readStoreIdForQueue(
-  orderId: string,
-  token: string,
-): Promise<PendingPhotoStoreIdRead> {
+async function readOrderForQueue(orderId: string, token: string): Promise<PendingPhotoOrderRead> {
   try {
     const response = await apiRead(`/driver/orders/${encodeURIComponent(orderId)}`, token);
     if (response.status === 404) return { kind: 'absent' };
@@ -121,7 +122,12 @@ async function readStoreIdForQueue(
     const payload: unknown = await response.json();
     const storeId = readDriverOrderStoreId(payload, orderId);
     return isSafeApiPathSegment(storeId)
-      ? { kind: 'ok', storeId, holdAt: readDriverOrderHoldAt(payload, orderId) }
+      ? {
+          kind: 'ok',
+          storeId,
+          status: readDriverOrderStatus(payload, orderId),
+          holdAt: readDriverOrderHoldAt(payload, orderId),
+        }
       : { kind: 'unknown' };
   } catch {
     return { kind: 'unknown' };
@@ -178,7 +184,7 @@ export function getPendingPhotoRunner(): PendingPhotoRunner | null {
       return { userId: user.id, accessToken: user.accessToken };
     },
     post: (path, token, init) => apiFetch(path, token, init),
-    readStoreId: readStoreIdForQueue,
+    readOrder: readOrderForQueue,
     finishAttached: finishAttachedPhotoDelivery,
     now: () => Date.now(),
     random: () => Math.random(),
@@ -226,8 +232,8 @@ export async function runPendingPhotoNow(orderId: string): Promise<PendingPhotoR
 }
 
 /**
- * 주문 조회(상세·목록)가 이 주문을 보류·수거 대기로 보였을 때 대기 중인 예전 사진을 멈춘다.
- * 보내는 중이면(이 탭·다른 탭) 건드리지 않는다. 저장소를 쓸 수 없으면 아무것도 하지 않는다.
+ * 화면의 주문(상세·목록)이 보류·수거 대기로 보일 때 부른다. 실행기가 주문을 서버에서 다시 읽어 정말 그러면
+ * 대기 중인 예전 사진을 멈춘다. 보내는 중이면(이 탭·다른 탭) 건드리지 않는다. 저장소를 쓸 수 없으면 아무것도 하지 않는다.
  */
 export async function failStalePendingPhoto(
   userId: string,

@@ -344,7 +344,8 @@ export default function BoardClient() {
   // 대기열이 사진을 올려 완료로 수렴하면 목록을 다시 읽는다(그 주문은 배송 중에서 빠진다).
   useEffect(() => subscribePendingPhotoCompleted(() => setReloadKey((key) => key + 1)), []);
 
-  // 최신 목록이 대기 사진의 주문을 보류·수거 대기로 보이면 그 예전 사진을 멈춘다(사진 바이트 삭제).
+  // 목록이 대기 사진의 주문을 보류·수거 대기로 보이면 실행기가 그 주문을 서버에서 다시 읽어, 정말 그러면 예전 사진을
+  // 멈춘다(사진 바이트 삭제). 상세를 앱 안에서 연 동안 뒤에 남은 목록은 사진을 찍기 전에 읽은 것일 수 있다.
   // 다시 배송 중이 되어도 그 사진이 새 배송을 완료하지 않게 한다. 보내는 중이면 실행기가 건드리지 않는다.
   const staleListSettled =
     hasSuccessfulRead && !authRequired && error === null && !loading && !refreshing;

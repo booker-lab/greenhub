@@ -12,7 +12,7 @@ import {
   type PendingPhotoLockManager,
   type PendingPhotoRunnerDeps,
   type PendingPhotoSession,
-  type PendingPhotoStoreIdRead,
+  type PendingPhotoOrderRead,
 } from './pending-photo-runner';
 import {
   createFallbackPendingPhotoStore,
@@ -76,7 +76,7 @@ function makeHarness(
     entries?: PendingPhotoEntry[];
     responses?: Array<Response | Error | (() => Promise<Response>)>;
     sessions?: Array<PendingPhotoSession | null>;
-    storeIdRead?: PendingPhotoStoreIdRead;
+    orderRead?: PendingPhotoOrderRead;
     finishAttached?: PendingPhotoRunnerDeps['finishAttached'];
     locks?: PendingPhotoLockManager | null;
     online?: boolean;
@@ -94,7 +94,7 @@ function makeHarness(
   const pending: Array<Promise<void>> = [];
   const completed: PendingPhotoEntry[] = [];
   const failed: PendingPhotoEntry[] = [];
-  const storeIdReads: string[] = [];
+  const orderReads: string[] = [];
   let now = options.now ?? NOW;
   let sessionCalls = 0;
 
@@ -132,9 +132,11 @@ function makeHarness(
       return sessions.length > 0 ? (sessions.shift() ?? null) : lastSession;
     },
     post,
-    readStoreId: async (orderId) => {
-      storeIdReads.push(orderId);
-      return options.storeIdRead ?? { kind: 'ok', storeId: 'store-1' };
+    readOrder: async (orderId) => {
+      orderReads.push(orderId);
+      return (
+        options.orderRead ?? { kind: 'ok', storeId: 'store-1', status: 'DELIVERING', holdAt: null }
+      );
     },
     finishAttached: options.finishAttached,
     now: () => now,
@@ -152,7 +154,7 @@ function makeHarness(
     sent,
     completed,
     failed,
-    storeIdReads,
+    orderReads,
     get sessionCalls() {
       return sessionCalls;
     },
@@ -354,7 +356,7 @@ describe('사진 업로드 대기열 실행기', () => {
       post: async () => {
         throw new Error('보내면 안 된다');
       },
-      readStoreId: async () => ({ kind: 'unknown' }),
+      readOrder: async () => ({ kind: 'unknown' }),
       now: () => NOW,
       random: () => 0,
       isOnline: () => true,
@@ -440,20 +442,20 @@ describe('사진 업로드 대기열 실행기', () => {
 
     const ok = makeHarness({
       entries: [preSend],
-      storeIdRead: { kind: 'ok', storeId: 'store-9' },
+      orderRead: { kind: 'ok', storeId: 'store-9', status: 'DELIVERING', holdAt: null },
       responses: [ack()],
     });
     await expect(ok.runner.runOrder('order-1')).resolves.toBe('done');
     expect(ok.sent[0].path).toBe('/stores/store-9/orders/order-1/delivery-photos');
 
-    const absent = makeHarness({ entries: [preSend], storeIdRead: { kind: 'absent' } });
+    const absent = makeHarness({ entries: [preSend], orderRead: { kind: 'absent' } });
     await expect(absent.runner.runOrder('order-1')).resolves.toBe('failed');
     expect((absent.store.raw.get('driver-1:order-1') as PendingPhotoEntry).lastFailure).toBe(
       'NOT_FOUND',
     );
     expect(absent.sent).toHaveLength(0);
 
-    const unknown = makeHarness({ entries: [preSend], storeIdRead: { kind: 'unknown' } });
+    const unknown = makeHarness({ entries: [preSend], orderRead: { kind: 'unknown' } });
     await expect(unknown.runner.runOrder('order-1')).resolves.toBe('retry');
     const waiting = unknown.store.raw.get('driver-1:order-1') as PendingPhotoEntry;
     expect(waiting.lastFailure).toBe('ORDER_UNKNOWN');
@@ -562,21 +564,67 @@ describe('촬영 뒤 새 보류(Y3 at-most-once)', () => {
     expect(harness.sent).toHaveLength(1);
   });
 
-  it('주문 조회가 보류로 보이면 기다리는 항목을 STALE_HOLD로 멈추고 바이트를 지운다', async () => {
-    const harness = makeHarness({ entries: [makeEntry({ nextAttemptAt: NOW + 60_000 })] });
+  const HELD: PendingPhotoOrderRead = {
+    kind: 'ok',
+    storeId: 'store-1',
+    status: 'DELIVERY_HELD',
+    holdAt: new Date(NOW).toISOString(),
+  };
+
+  it('화면이 보류로 보이면 주문을 다시 읽어, 정말 보류일 때만 STALE_HOLD로 멈추고 바이트를 지운다', async () => {
+    const harness = makeHarness({
+      entries: [makeEntry({ nextAttemptAt: NOW + 60_000 })],
+      orderRead: HELD,
+    });
 
     await expect(harness.runner.failStalePhoto('driver-1', 'order-1')).resolves.toBe('stale');
+    expect(harness.orderReads).toEqual(['order-1']);
 
     const entry = harness.store.raw.get('driver-1:order-1') as PendingPhotoEntry;
     expect(entry.state).toBe('failed');
     expect(entry.lastFailure).toBe('STALE_HOLD');
     expect(entry.bytes).toBeNull();
-    // 다른 사용자 키·없는 항목·이미 멈춘 항목은 건드리지 않는다.
+    // 다른 사용자 키·없는 항목·이미 멈춘 항목은 건드리지 않고 묻지도 않는다.
     await expect(harness.runner.failStalePhoto('driver-2', 'order-1')).resolves.toBe('none');
     await expect(harness.runner.failStalePhoto('driver-1', 'order-1')).resolves.toBe('none');
+    expect(harness.orderReads).toHaveLength(1);
     harness.advance(60_000);
     await harness.runner.runAll();
     expect(harness.sent).toHaveLength(0);
+  });
+
+  it('사진을 저장하기 전에 읽어 둔 화면(수거 대기·보류)은 근거가 아니다: 지금 배송 중이거나 확인하지 못하면 남긴다', async () => {
+    const reads: PendingPhotoOrderRead[] = [
+      { kind: 'ok', storeId: 'store-1', status: 'DELIVERING', holdAt: null },
+      { kind: 'ok', storeId: 'store-1', status: null, holdAt: undefined },
+      { kind: 'absent' },
+      { kind: 'authority' },
+      { kind: 'unauthorized' },
+      { kind: 'unknown' },
+    ];
+    for (const orderRead of reads) {
+      const harness = makeHarness({ entries: [makeEntry()], orderRead });
+      await expect(harness.runner.failStalePhoto('driver-1', 'order-1')).resolves.toBe('kept');
+      expect(harness.store.raw.get('driver-1:order-1')).toEqual(makeEntry());
+    }
+    for (const harness of [
+      makeHarness({ entries: [makeEntry()], orderRead: HELD, online: false }),
+      makeHarness({ entries: [makeEntry()], orderRead: HELD, sessions: [null] }),
+    ]) {
+      await expect(harness.runner.failStalePhoto('driver-1', 'order-1')).resolves.toBe('kept');
+      expect(harness.orderReads).toHaveLength(0);
+    }
+  });
+
+  it('다시 읽는 사이 다른 사진으로 바뀌었으면 새 사진은 남긴다', async () => {
+    const newer = makeEntry({ idempotencyKey: OTHER_KEY });
+    const harness = makeHarness({ entries: [makeEntry()] });
+    harness.deps.readOrder = async () => {
+      harness.store.raw.set('driver-1:order-1', newer);
+      return HELD;
+    };
+    await expect(harness.runner.failStalePhoto('driver-1', 'order-1')).resolves.toBe('none');
+    expect(harness.store.raw.get('driver-1:order-1')).toBe(newer);
   });
 
   it('이 탭이 보내는 중이면 멈추지 않고, 보낸 결과(ACK)로 끝낸다', async () => {
@@ -598,14 +646,18 @@ describe('촬영 뒤 새 보류(Y3 at-most-once)', () => {
 
   it('다른 탭이 보내는 중(잠금 없음: 살아 있는 보내는 중 표시, 잠금 있음: 잠금을 쥠)이면 멈추지 않는다', async () => {
     const leased = makeEntry({ state: 'sending', leaseUntil: NOW + PENDING_PHOTO_LEASE_MS });
-    const noLocks = makeHarness({ entries: [leased] });
+    const noLocks = makeHarness({ entries: [leased], orderRead: HELD });
     await expect(noLocks.runner.failStalePhoto('driver-1', 'order-1')).resolves.toBe('busy');
     expect((noLocks.store.raw.get('driver-1:order-1') as PendingPhotoEntry).state).toBe('sending');
 
     const heldElsewhere: PendingPhotoLockManager = {
       request: async (_name, _options, callback) => callback(null),
     };
-    const locked = makeHarness({ entries: [makeEntry()], locks: heldElsewhere });
+    const locked = makeHarness({
+      entries: [makeEntry()],
+      locks: heldElsewhere,
+      orderRead: HELD,
+    });
     await expect(locked.runner.failStalePhoto('driver-1', 'order-1')).resolves.toBe('busy');
     expect((locked.store.raw.get('driver-1:order-1') as PendingPhotoEntry).state).toBe('waiting');
 
@@ -613,7 +665,7 @@ describe('촬영 뒤 새 보류(Y3 at-most-once)', () => {
     const free: PendingPhotoLockManager = {
       request: async (_name, _options, callback) => callback({}),
     };
-    const closedTab = makeHarness({ entries: [leased], locks: free });
+    const closedTab = makeHarness({ entries: [leased], locks: free, orderRead: HELD });
     await expect(closedTab.runner.failStalePhoto('driver-1', 'order-1')).resolves.toBe('stale');
   });
 });
@@ -726,20 +778,21 @@ describe('저장부터 하고 실행기 하나가 보낸다', () => {
     const holdAt = new Date(NOW - 3_600_000).toISOString();
     const harness = makeHarness({
       entries: [fresh({ expectedHoldAt: undefined })],
-      storeIdRead: { kind: 'ok', storeId: 'store-1', holdAt },
+      orderRead: { kind: 'ok', storeId: 'store-1', status: 'DELIVERING', holdAt },
       responses: [ack()],
     });
     await expect(harness.runner.runOrder('order-1')).resolves.toBe('done');
-    expect(harness.storeIdReads).toEqual(['order-1']);
+    expect(harness.orderReads).toEqual(['order-1']);
     expect(harness.sent[0].expectedHoldAt).toBe(holdAt);
   });
 
   it('사진을 저장한 뒤 보류된 주문이면 보내지 않고 멈춘다', async () => {
     const harness = makeHarness({
       entries: [fresh({ expectedHoldAt: undefined })],
-      storeIdRead: {
+      orderRead: {
         kind: 'ok',
         storeId: 'store-1',
+        status: 'DELIVERING',
         holdAt: new Date(NOW + 60_000).toISOString(),
       },
     });
