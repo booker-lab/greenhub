@@ -248,6 +248,26 @@ test('장바구니: 다른 상품은 그대로 결제할 수 있고, 잡아 둔 
   assert.ok(!view.has('결제 대상에서'));
 });
 
+test('장바구니: 회차에서 품절로 보여도 내 주문이 잡아 둔 상품에는 품절 표시를 달지 않는다', async () => {
+  const round = {
+    ...closedRound,
+    status: 'OPEN',
+    closeReason: null,
+    items: closedRound.items.map((item) => ({ ...item, status: 'SOLD_OUT' })),
+  };
+  const held = await openCart({
+    items: [cartItem(1)],
+    orders: [myPendingOrder],
+    soldOut: ['item-1'],
+    round,
+  });
+  assert.ok(held.has('결제를 기다리고 있어요'));
+  assert.ok(!held.has('품절'));
+
+  const gone = await openCart({ items: [cartItem(1)], orders: [], soldOut: ['item-1'], round });
+  assert.ok(gone.has('품절'));
+});
+
 test('장바구니: 내 결제 대기 주문이 없으면 지금처럼 마감을 알리고, 살 수 있으면 주문을 조회하지 않는다', async () => {
   const closed = await openCart({ items: [cartItem(1)], orders: [], soldOut: ['item-1'] });
   assert.ok(closed.has('이번 회차 주문이 마감됐어요.'));

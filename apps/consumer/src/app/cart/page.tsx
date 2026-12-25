@@ -617,9 +617,12 @@ export default function CartPage() {
               const itemValidation = roundItem
                 ? validation.items[cartItemKey(roundItem)]
                 : undefined;
+              const held = roundItem !== null && heldByPendingOrder(roundItem);
               // 공개 회차가 품절로 보이는 상품은 이유를 알 수 있게 태그를 단다(결제 제외는 서버 검증이 정한다).
+              // 내 결제 대기 주문이 잡아 둔 상품은 살 수 있으므로 달지 않는다.
               const soldOut =
                 roundItem !== null &&
+                !held &&
                 cartRound?.items.some(
                   (candidate) =>
                     candidate.id === roundItem.roundItemId && candidate.status === 'SOLD_OUT',
@@ -688,7 +691,7 @@ export default function CartPage() {
                             </span>
                           )}
                           {!isGuest &&
-                            (heldByPendingOrder(roundItem) ? (
+                            (held ? (
                               <p className="m-0 mt-0.5 flex p-0">
                                 <StatusDot size={13} className="leading-[1.4] font-bold">
                                   {PENDING_ROUND_ORDER_ITEM_LABEL}
