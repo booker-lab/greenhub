@@ -28,6 +28,7 @@ import { SettlementsService } from '../settlements/settlements.service';
 import { OrderCapacityService } from './order-capacity.service';
 import { isOrderCancellationInProgress } from './order-cancellation-state';
 import {
+  chargePaymentActivityMs,
   isCurrentRedeliveryChargeLinked,
   isCurrentRedeliveryPaymentRequired,
   isDeliveryHoldUnresolved,
@@ -59,7 +60,7 @@ export function applyCustomerFaultClosureSwitch(
   return { ...decision, eligible: false, reason: 'FEATURE_DISABLED' };
 }
 
-/** 결제를 시작한 재배송비(PENDING)를 진행 중으로 보는 시간. 지나면 버려진 결제로 보고 종결을 허용한다. */
+/** 손님이 마지막으로 결제하려 한 재배송비(PENDING)를 진행 중으로 보는 시간(chargePaymentActivityMs부터). 지나면 버려진 결제로 보고 종결을 허용한다. */
 export const REDELIVERY_PAYMENT_IN_PROGRESS_MS = 24 * 60 * 60 * 1000;
 
 export const CUSTOMER_FAULT_CLOSED_STATUS = 'CLOSED_UNDELIVERED' as const;
@@ -188,9 +189,9 @@ function classifyCharge(
       return 'PAID';
     case 'FAILED':
     case 'PENDING': {
-      const createdAtMs = timestampMillis(charge.data['createdAt']);
-      if (!Number.isFinite(createdAtMs)) return 'NEEDS_REVIEW';
-      return nowMs - createdAtMs < REDELIVERY_PAYMENT_IN_PROGRESS_MS ? 'IN_PROGRESS' : 'ALLOWED';
+      const activityMs = chargePaymentActivityMs(charge.data);
+      if (!Number.isFinite(activityMs)) return 'NEEDS_REVIEW';
+      return nowMs - activityMs < REDELIVERY_PAYMENT_IN_PROGRESS_MS ? 'IN_PROGRESS' : 'ALLOWED';
     }
     default:
       return 'NEEDS_REVIEW';

@@ -406,9 +406,11 @@ order-charge-{chargeId}
 REDELIVERY_FEE
 ```
 
-`Transaction.Paid`가 아닌 웹훅은 본 결제와 같이 PortOne을 다시 읽는다. `PAID`면 확정하고, 실패·취소로 끝났으면 아래 `웹훅 밖 수렴`과 같은 기준(다시 필요해질 수 없는 청구이고 만든 지 24시간이 지남)일 때만 `FAILED`로 닫는다. 지금 보류에 필요한 청구는 실패해도 `PENDING`으로 남아 같은 결제 ID로 다시 결제할 수 있다. 진행 중이거나 조회하지 못하면 바꾸지 않고 매분 작업에 맡긴다.
+`Transaction.Paid`가 아닌 웹훅은 본 결제와 같이 PortOne을 다시 읽는다. `PAID`면 확정하고, 실패·취소로 끝났으면 아래 `웹훅 밖 수렴`과 같은 기준(다시 필요해질 수 없는 청구이고 손님이 마지막으로 결제하려 한 지 24시간이 지남)일 때만 `FAILED`로 닫는다. 지금 보류에 필요한 청구는 실패해도 `PENDING`으로 남아 같은 결제 ID로 다시 결제할 수 있다. 진행 중이거나 조회하지 못하면 바꾸지 않고 매분 작업에 맡긴다.
 
 이미 `FAILED`인 청구도 지금 보류에 필요하면 다시 결제할 수 있다. 주문 응답의 `redeliveryPayment`는 `PENDING`·`canPay: true`로 답하고, 손님이 결제를 요청하면 청구를 `PENDING`으로 되돌린다(그래야 매분 작업과 손님 결제 확인이 웹훅 없이도 결제를 찾는다). 고객 사유 종결도 `FAILED`를 `PENDING`과 같게 다룬다(24시간 보호, 종결 직전 PortOne 확인).
+
+손님에게 `PENDING`·`FAILED` 청구의 결제 정보를 다시 줄 때마다 청구에 `paymentRequestedAt`을 남긴다. 닫기와 종결의 24시간, 매분 작업의 5분·1시간 조회 간격은 `createdAt`과 이 시각 가운데 늦은 쪽부터 센다(`chargePaymentActivityMs()`). 오래된 청구를 막 다시 연 손님의 결제창이 끝나기 전에 닫혀 늦은 승인의 환불이 빠지는 일을 막는다. 응답에는 싣지 않는다. 직접 증거: `redelivery-fee-reopened.spec.ts`.
 
 `OrderChargePaymentService`는 `Transaction.Paid` webhook에서 다음을 검증한다.
 
@@ -441,7 +443,7 @@ REDELIVERY_FEE
 |---|---|
 | `PAID` | 웹훅과 같은 `finalizePaid()`로 확정한다. 필요 없는 결제(취소 주문·보류 해소·교체·주문 없음)는 기존대로 `PAID`(+`unneededPaidAt`) 기록 뒤 환불한다. 웹훅과 겹쳐도 finalize 트랜잭션의 상태 확인과 환불 claim으로 반영·환불은 한 번이다. 검증 불일치(금액 등)는 확정하지 않고 오류 로그만 남긴다 |
 | `READY`·`FAILED`·`404 + PAYMENT_NOT_FOUND`, 현재 보류에 필요한 청구 | 바꾸지 않는다. 이 작업은 `FAILED`를 다시 조회하지 않으므로 같은 결제 ID로 다시 결제한 것을 찾을 수 있게 `PENDING`으로 둔다 |
-| `READY`·`FAILED`·`404 + PAYMENT_NOT_FOUND`, 다시 필요해질 수 없는 청구(주문 없음·주문 `CANCELLED`·현재 보류와 불일치)이고 만든 지 24시간이 지남 | `closeUnneededCharge()`로 `FAILED`. 필요 여부는 같은 트랜잭션에서 주문을 다시 읽어 판정한다. 그 뒤 PortOne `Transaction.Paid`가 와도 `finalizePaid()`가 `FAILED`를 받아 기록·환불한다 |
+| `READY`·`FAILED`·`404 + PAYMENT_NOT_FOUND`, 다시 필요해질 수 없는 청구(주문 없음·주문 `CANCELLED`·현재 보류와 불일치)이고 손님이 마지막으로 결제하려 한 지 24시간이 지남 | `closeUnneededCharge()`로 `FAILED`. 필요 여부는 같은 트랜잭션에서 주문을 다시 읽어 판정한다. 그 뒤 PortOne `Transaction.Paid`가 와도 `finalizePaid()`가 `FAILED`를 받아 기록·환불한다 |
 | `CANCELLED`·`PARTIAL_CANCELLED`·가상계좌 발급·결제 대기 등 그 밖의 상태 | 바꾸지 않고 다음 조회로 남긴다 |
 | 인증·네트워크·시간 초과 등 그 밖의 오류 | 상태를 바꾸지 않는다. 오류 로그(`[OrderChargeScheduler]`, 상태·유형만)와 `PAYMENT_LOOKUP_FAILED`(critical, `chargeId`, `paymentId: null`, 키 `charge-payment-lookup-failed:{chargeId}`) 운영 기록을 남긴다. 같은 청구는 하나로 합쳐지고 새로 열릴 때만 알리며, 조회 간격 때문에 매분 기록되지 않는다 |
 
@@ -695,6 +697,7 @@ export interface Payment {
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-25 | 재배송비를 닫는 24시간을 손님이 마지막으로 결제 정보를 받아 간 때(`paymentRequestedAt`)부터 셈(§10) |
 | 2026-12-25 | 사람이 적은 취소 사유와 시스템이 닫은 사유를 구분하고(`systemCloseReason()`), 결제 전 취소는 어느 경로가 끝내도 `cancelledBeforePaymentAt`을 남김(§7·§8) |
 | 2026-12-25 | 15분 정리가 PortOne에서 실패·취소로 끝난 결제를 보면 `timeout`이 아니라 `payment_failed`로 닫음(§7) |
 | 2026-12-25 | 운영 조치 `RETRY_REFUND`가 진행 중인 주문 취소까지 끝내고, 주문이 끝나지 않았으면 기록을 닫지 않음(§14) |

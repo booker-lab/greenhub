@@ -1772,7 +1772,12 @@ describe('MVP 회차 주문 흐름 계약', () => {
       idempotencyKey: 'redelivery:order-1:retry',
     });
 
-    const chargeWrites = writes.filter((write) => write.path.startsWith('orderCharges/'));
+    // 다시 받아 간 때는 같은 청구에 그 시각만 남긴다.
+    const chargePaths = writes.map((write) => write.path).filter((p) => p.startsWith('orderCharges/'));
+    expect(new Set(chargePaths).size).toBe(1);
+    const chargeWrites = writes.filter(
+      (write) => write.path.startsWith('orderCharges/') && write.op === 'set',
+    );
     expect(chargeWrites).toHaveLength(1);
     expect(chargeWrites[0].data).toMatchObject({
       type: 'REDELIVERY_FEE',

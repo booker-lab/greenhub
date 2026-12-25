@@ -16,6 +16,7 @@ import {
   isOrderCancelledOrCancelling,
 } from '../orders/order-cancellation-state';
 import {
+  chargePaymentActivityMs,
   isChargeForCurrentHold,
   isCurrentRedeliveryChargeLinked,
   isCurrentRedeliveryPaymentRequired,
@@ -43,11 +44,12 @@ const PENDING_CHARGE_MIN_AGE_MS = 15 * 60 * 1000;
 const PENDING_CHARGE_CONCURRENCY = 4;
 const PENDING_CHARGE_BATCH_LIMIT = 50;
 // 같은 청구를 다시 조회하는 간격. 결제창을 다시 열 수 있는 PENDING이 오래 남아도 PortOne 호출이
-// 매분 쌓이지 않게, 만든 지 하루가 지난 청구는 한 시간에 한 번만 본다.
+// 매분 쌓이지 않게, 손님이 결제하려 한 지 하루가 지난 청구는 한 시간에 한 번만 본다.
 const PENDING_CHARGE_RECHECK_MS = 5 * 60 * 1000;
 const PENDING_CHARGE_SLOW_RECHECK_AFTER_MS = 24 * 60 * 60 * 1000;
 const PENDING_CHARGE_SLOW_RECHECK_MS = 60 * 60 * 1000;
-// 필요 없어진 청구를 FAILED로 닫기 전에 기다리는 최소 나이. 막 열린 결제창이 끝날 시간을 남긴다.
+// 필요 없어진 청구를 FAILED로 닫기 전에, 손님이 마지막으로 결제하려 한 때부터 기다리는 시간. 막 열린 결제창이
+// 끝날 시간을 남긴다.
 const UNNEEDED_CHARGE_FAIL_MIN_AGE_MS = 24 * 60 * 60 * 1000;
 // 조회 시각(epoch ms). 여러 서버·겹친 실행이 같은 청구를 간격 안에 다시 조회하지 않게 트랜잭션으로 남긴다.
 const PROVIDER_CHECK_FIELD = 'providerCheckedAtMs';
@@ -595,7 +597,7 @@ export class OrderChargePaymentService {
     const createdAtMs = toMillis(charge['createdAt']);
     if (createdAtMs === null || nowMs - createdAtMs < PENDING_CHARGE_MIN_AGE_MS) return false;
     const interval =
-      nowMs - createdAtMs >= PENDING_CHARGE_SLOW_RECHECK_AFTER_MS
+      nowMs - chargePaymentActivityMs(charge) >= PENDING_CHARGE_SLOW_RECHECK_AFTER_MS
         ? PENDING_CHARGE_SLOW_RECHECK_MS
         : PENDING_CHARGE_RECHECK_MS;
     return nowMs - this.providerCheckedAtMs(charge) >= interval;
@@ -793,9 +795,9 @@ export class OrderChargePaymentService {
     return response;
   }
 
-  /** 돈이 잡혀 있지 않은 청구를 FAILED로 닫는다. 만든 지 24시간이 지났고 주문에 더는 필요 없는 청구만 닫는다. */
+  /** 돈이 잡혀 있지 않은 청구를 FAILED로 닫는다. 손님이 마지막으로 결제하려 한 지 24시간이 지났고 주문에 더는 필요 없는 청구만 닫는다. */
   private async closeUnneededCharge(chargeId: string, paymentId: string) {
-    const createdBeforeMs = Date.now() - UNNEEDED_CHARGE_FAIL_MIN_AGE_MS;
+    const activeBeforeMs = Date.now() - UNNEEDED_CHARGE_FAIL_MIN_AGE_MS;
     // Retry purity: the post-transaction decision must come only from the
     // committed attempt's return value. An outer `let result` would leak an
     // aborted attempt's decision across OCC retry.
@@ -812,8 +814,8 @@ export class OrderChargePaymentService {
           return { ok: true, reason: 'already_processed' };
         }
         // 매분 작업은 FAILED를 다시 조회하지 않으므로, 손님이 다시 결제할 수 있는 청구는 닫지 않는다.
-        const createdAtMs = toMillis(charge['createdAt']);
-        if (createdAtMs === null || createdAtMs >= createdBeforeMs) {
+        const activityMs = chargePaymentActivityMs(charge);
+        if (!Number.isFinite(activityMs) || activityMs >= activeBeforeMs) {
           return { ok: true, reason: 'charge_too_recent' };
         }
         const orderSnap = await tx.get(this.firestore.doc(`orders/${charge['orderId']}`));

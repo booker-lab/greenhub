@@ -1,5 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import type { RedeliveryPaymentActionability, RedeliveryPaymentState } from '@greenhub/shared';
+import { timestampMillis } from '../sale-rounds/sale-round-state.contract';
 import { throwDriverOrderStateConflict } from './driver-order-error';
 import { isOrderCancellationInProgress } from './order-cancellation-state';
 
@@ -159,6 +160,19 @@ export function resolveRedeliveryPaymentActionability(input: {
     paid: status === 'PAID',
     requiresRecovery: status === 'REFUNDED' || status === 'MISMATCHED',
   };
+}
+
+/** 손님이 이 청구의 결제 정보를 마지막으로 받아 간 시각(Timestamp). 받아 간 적이 만든 때뿐이면 없다. */
+export const CHARGE_PAYMENT_REQUESTED_FIELD = 'paymentRequestedAt';
+
+/**
+ * 손님이 이 청구를 마지막으로 결제하려 한 시각(epoch ms): 만든 때와 결제 정보를 다시 받아 간 때 가운데 늦은 쪽.
+ * 필요 없어진 청구를 닫는 24시간과 환불 없는 종결의 24시간을 여기서부터 센다. 만든 때를 읽을 수 없으면 NaN이다.
+ */
+export function chargePaymentActivityMs(charge: OrderRecord): number {
+  const createdAtMs = timestampMillis(charge['createdAt']);
+  const requestedAtMs = timestampMillis(charge[CHARGE_PAYMENT_REQUESTED_FIELD]);
+  return Number.isFinite(requestedAtMs) ? Math.max(createdAtMs, requestedAtMs) : createdAtMs;
 }
 
 function currentHoldAt(order: OrderRecord): string | null {
