@@ -804,8 +804,8 @@ export class OrderCapacityService {
    * - orphan HELD (same deterministic id): consume it (reserved->ordered)
    * - capacity full / missing / window / city => LatePaymentCapacityError
    *   (caller converges to late-payment refund policy, no orphan).
-   * - 1인 상한(resolvePerCustomerItemLimit)은 보지 않는다. 결제가 이미 확인된 주문을 1인 상한
-   *   때문에 환불하지 않기 위해서다. 상한은 결제 전 예약(reserveCheckoutInTransaction)에서만 막는다.
+   * - 1인 상한: 같은 고객이 이 회차에서 이미 결제한 수량(CONSUMED)과 합쳐 상한을 넘으면 자리가 없는 때와 같다.
+   *   결제하지 않은 예약(HELD)은 세지 않는다. 결제될지 모르는 예약 때문에 이미 낸 돈을 돌려보내지 않는다.
    */
   async reacquireAndConsumeLatePaymentInTransaction(
     tx: any,
@@ -914,6 +914,18 @@ export class OrderCapacityService {
       });
     } catch {
       throw new LatePaymentCapacityError('결제 만료 후 회차 한도 마감');
+    }
+    const customerReservations = (await tx.get(this.customerRoundReservationsQuery(input))).docs;
+    try {
+      this.assertPerCustomerItemLimits(
+        itemRecords,
+        customerReservations.filter((doc: any) => doc.data()?.['status'] === 'CONSUMED'),
+        { storeId: input.storeId, idempotencyKey },
+        reservationId,
+        nowMillis,
+      );
+    } catch {
+      throw new LatePaymentCapacityError('결제 만료 후 1인 상한 초과');
     }
     itemRecords.forEach((item) => {
       this.assertFiniteCounter(item.data['reservedQuantity'], 'item');

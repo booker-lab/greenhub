@@ -280,6 +280,8 @@ legacy 비택배 주문은 취소 시 daily cap을 반환하고, `schemaVersion:
 2. 재확보 성공 → 새 reservation을 consume하며 정상 주문으로 최종화한다.
 3. 재확보 실패 → PortOne 전액 환불 후 `latePaymentRefundedAt`과 `CANCELLED` payment 기록으로 수렴한다.
 
+재확보는 1인 상한도 본다. 같은 손님이 그 회차에서 이미 결제한 같은 상품의 수량(`CONSUMED` 예약)과 합쳐 상한을 넘으면 자리가 없는 때와 같이 환불하고 `LATE_PAYMENT` 안내를 한 번 보낸다. 결제하지 않은 다른 예약(`HELD`)은 세지 않는다. 직접 증거: `late-payment-customer-limit.spec.ts`.
+
 아직 `PENDING`인 회차 주문의 결제가 `PAID`인데 결제 예약(15분)이 만료 시각을 지난 경우(웹훅 지연·누락, 생성 15분 뒤만 보는 scheduler)에는 그 예약이 아직 `HELD`라면 그대로 소비해 `ACCEPTED`로 확정한다. 해제된 적 없는 `HELD` 예약은 한도를 계속 차지하고 있어 소비해도 한도를 넘지 않는다. 해제 뒤 재확보하면 그 사이 다른 주문이 자리를 가져가 결제 고객이 환불될 수 있어 쓰지 않는다. 결제 확인 없는 일반 consume은 만료 예약을 계속 거부한다.
 
 따라서 “timeout 뒤 webhook은 무조건 무시” 또는 “timeout 주문은 무조건 삭제”는 잘못된 구현 가정이다.
@@ -703,6 +705,7 @@ export interface Payment {
 | 날짜 | 내용 |
 |---|---|
 | 2026-12-25 | 결제 확정과 결제 대기 주문 닫기를 주문 만들기와 같은 줄에 세움(확정이 먼저). 확정 transaction의 왕복을 세 번으로 줄임. 15분 정리는 잠시 닫지 못한 주문을 조회 실패로 기록하지 않음(§6·§7) |
+| 2026-12-25 | 늦은 결제로 자리를 다시 잡을 때 이미 결제한 수량과 합쳐 1인 상한을 넘으면 환불하고 안내함(§8) |
 | 2026-12-25 | 취소가 끝난 주문의 `ORDER_CANCELLATION_STALLED` 기록을 10분 작업이 자동으로 닫음. Timestamp로 적힌 시도도 구분함(§8) |
 | 2026-12-25 | 재배송비를 닫는 24시간을 손님이 마지막으로 결제 정보를 받아 간 때(`paymentRequestedAt`)부터 셈(§10) |
 | 2026-12-25 | 사람이 적은 취소 사유와 시스템이 닫은 사유를 구분하고(`systemCloseReason()`), 결제 전 취소는 어느 경로가 끝내도 `cancelledBeforePaymentAt`을 남김(§7·§8) |
