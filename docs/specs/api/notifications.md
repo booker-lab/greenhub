@@ -282,6 +282,17 @@ provider 응답은 `classifyAlimtalkProviderError()`/`classifySmsProviderError()
 - 보류 회차 상한: 보류 회차 번호가 3(`MAX_NOTIFIED_DELIVERY_HOLDS`)을 넘으면 그 회차의 보류·재배송·재개 알림은 보내지 않는다. 상태 전이는 막지 않고, 배송 완료·취소·거점 도착 알림은 주문당 한 번 보낸다.
 - 직접 근거: `apps/api/src/orders/order-notice-dispatcher.spec.ts`(순서·재시도·운영 알림·종료 대기), `apps/api/src/orders/orders-lifecycle-completion.spec.ts`(응답이 알림을 기다리지 않음, 예외 뒤 같은 키로 재시도). 상태 전이 알림 내용을 단언하는 주문 스펙은 `apps/api/test/helpers/settled-orders-lifecycle.ts`로 명령 뒤 알림 처리 완료를 기다린 다음 단언한다.
 
+### 빠진 접수 안내 찾기
+
+결제 확정 직후 발송 기록을 만들기 전에 서버가 꺼지면 접수 안내가 흔적 없이 빠진다. 10분 감시 작업의 `MissingAcceptedNoticeService`가 최근 24시간 안에 확정된 `ACCEPTED` 회차 주문 가운데 다음을 모두 만족하는 것을 찾아 같은 멱등 키 `payment-confirmed:{orderId}`로 보낸다.
+
+- 확정된 지 10분이 지났다. 확정 시각은 같은 트랜잭션이 만든 `payments/{orderId}.createdAt`으로 본다.
+- `payment-confirmed:{orderId}` 발송 기록이 없다. 실패했거나 확인이 필요한 기록이 있으면 다시 보내지 않는다.
+- 그 주문의 `ORDER_ACCEPTED` 알림 기록이 없다(멱등 키 없이 보내던 때의 주문에 두 번 보내지 않는다).
+- 취소가 진행 중이 아니다.
+
+직접 근거: `apps/api/src/ops-watch/missing-accepted-notice.spec.ts`.
+
 ### 밤 시간 고객 알림 (2026-12-25 사용자 결정)
 
 서울 시각 21:00~07:00에는 자는 고객을 깨우지 않게 다음처럼 한다. 07:00~21:00은 바로 보낸다. 코드: `apps/api/src/orders/night-notice.ts`.
@@ -446,6 +457,7 @@ state → withdrawal → retention evidence → sender gating의 lifecycle을 �
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-25 | 읽지 못한 알림톡 결과 값은 실패로 보지 않고 하루 한 번 묶어 알린다. 빠진 접수 안내를 감시 작업이 찾아 보낸다 |
 | 2026-12-25 | 밤 시간(21:00~07:00) 배송 시작 알림 생략, 완료 알림 아침 7시 발송 |
 | 2026-12-25 | 접수·환불·소비자 취소 안내를 `OrderNoticeDispatcher`로 보내고 접수 안내에 멱등 키를 둔다 |
 | 2026-12-25 | 알림톡 대체문자(`failover`)와 실제 결과 확인, 보내다 멈춘 전달 정리 |

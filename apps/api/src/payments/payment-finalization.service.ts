@@ -39,6 +39,10 @@ import {
   RefundInFlightException,
 } from './_lib/refund-ownership';
 import { customerOrderLabel } from '../notifications/customer-order-label';
+import {
+  orderAcceptedVariables,
+  paymentConfirmedNoticeKey,
+} from '../notifications/order-accepted-notice';
 import { textField } from '../common/text-field';
 
 type PaymentData = Awaited<ReturnType<PortoneClient['getPayment']>>;
@@ -326,13 +330,10 @@ export class PaymentFinalizationService {
         order['userId'],
         acceptedTemplate,
         newStatus === 'ACCEPTED'
-          ? {
-              orderId: customerOrderLabel(order, orderId),
-              name: this.resolveBuyerDisplayName(order),
-            }
+          ? orderAcceptedVariables(order, orderId)
           : { orderId: customerOrderLabel(order, orderId) },
         orderId,
-        `payment-confirmed:${orderId}`,
+        paymentConfirmedNoticeKey(orderId),
       ),
     );
     return { ok: true, status: newStatus };
@@ -1146,12 +1147,6 @@ export class PaymentFinalizationService {
       },
       transaction: tx,
     });
-  }
-
-  private resolveBuyerDisplayName(order: Record<string, any>): string {
-    const userId = String(order['userId'] ?? '');
-    const buyerName = typeof order['buyerName'] === 'string' ? order['buyerName'].trim() : '';
-    return buyerName && buyerName !== userId ? buyerName : '고객';
   }
 
   private safeLookupFailure(error: unknown) {

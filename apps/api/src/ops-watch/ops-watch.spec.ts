@@ -148,6 +148,7 @@ describe('10분 감시 작업', () => {
       checkAlimtalkResults: jest.fn().mockResolvedValue(undefined),
     };
     const rounds = { run: jest.fn().mockResolvedValue(undefined) };
+    const accepted = { run: jest.fn().mockResolvedValue(undefined) };
     const morning = { run: jest.fn().mockResolvedValue(undefined) };
     const digest = { sendDailyDigest: jest.fn().mockResolvedValue(undefined) };
     const create = () =>
@@ -157,8 +158,9 @@ describe('10분 감시 작업', () => {
         rounds as never,
         digest as never,
         morning as never,
+        accepted as never,
       );
-    return { notices, rounds, digest, create };
+    return { notices, rounds, digest, accepted, create };
   }
 
   it('여러 서버가 겹쳐 떠 있어도 같은 10분에는 한 번만 돈다', async () => {
@@ -176,6 +178,7 @@ describe('10분 감시 작업', () => {
     const failure = new Error('query failed');
     h.rounds.run.mockRejectedValue(failure);
     await expect(h.create().run()).rejects.toBe(failure);
+    expect(h.accepted.run).toHaveBeenCalledTimes(1);
     expect(h.notices.closeStuckDeliveries).toHaveBeenCalledTimes(1);
     expect(h.notices.checkAlimtalkResults).toHaveBeenCalledTimes(1);
     expect(h.digest.sendDailyDigest).toHaveBeenCalledTimes(1);
