@@ -259,6 +259,18 @@ export function PhotoCaptureScreen({
   }, [insideDetail, isRoundDirect, accessToken, orderId, applyLoadedOrder, readKey]);
   useRevalidateOnReturn(() => setReadKey((key) => key + 1));
 
+  // 촬영 뒤 보류로 거절된 사진이면 그때 알던 보류 표시도 옛것이다. 잊고 주문을 다시 읽어, 이 화면에서 바로 다시 찍은
+  // 사진이 같은 까닭으로 또 거절되지 않게 한다. 다시 읽지 못했으면 대기열 실행기가 보내기 전에 확인한다.
+  const rejectedByHold = pendingEntry?.lastFailure === 'STALE_HOLD';
+  const rejectedHoldAt = pendingEntry?.expectedHoldAt;
+  useEffect(() => {
+    if (!rejectedByHold) return;
+    if (knownHoldRef.current.holdAt === rejectedHoldAt) {
+      knownHoldRef.current = { holdAt: undefined, readAt: 0 };
+    }
+    setReadKey((key) => key + 1);
+  }, [rejectedByHold, rejectedHoldAt]);
+
   // 배송 중이 아니면(판매자가 보류함 등) 문 앞에 두고 찍기 전에 까닭을 보인다. 찍어 둔 사진은 그대로 둔다.
   let blockedMessage: string | null = null;
   if (isRoundDirect && !showPendingPanel) {

@@ -182,6 +182,11 @@ export function OrderDetail({
       }),
     [orderId],
   );
+  // 사진이 촬영 뒤 보류로 거절됐으면 이 화면의 보류 표시가 옛것이다. 다시 읽어 새로 찍는 사진에 지금 표시를 묶는다.
+  const rejectedByHold = pendingPhoto?.lastFailure === 'STALE_HOLD';
+  useEffect(() => {
+    if (rejectedByHold) setReadKey((key) => key + 1);
+  }, [rejectedByHold]);
   // 조회한 주문이 보류·수거 대기로 보이면 실행기가 서버에서 다시 읽어, 정말 그러면 예전 사진을 멈춘다(사진 바이트 삭제).
   // 다시 배송 중이 되어도 그 사진이 새 배송을 완료하지 않게 한다. 보내는 중이면 실행기가 건드리지 않는다.
   const staleUserId = session?.user.id;

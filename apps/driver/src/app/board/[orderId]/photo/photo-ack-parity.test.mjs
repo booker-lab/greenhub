@@ -36,6 +36,7 @@ const attachedFinishSource = await readFile(
 );
 const providersSource = await readFile(new URL('../../../providers.tsx', import.meta.url), 'utf8');
 
+const detailSource = await readFile(new URL('../order-detail.tsx', import.meta.url), 'utf8');
 const queueFn = photoCaptureSource.slice(
   photoCaptureSource.indexOf('async function queueRoundDirectPhoto('),
   photoCaptureSource.indexOf('async function uploadPendingNow('),
@@ -239,6 +240,26 @@ test('사진에는 찍은 때와 그때 알던 보류 표시를 묶고, 저장�
   );
   assert.match(queueFn, /expectedHoldAt: captureMarkRef\.current\.holdAt/);
   assert.match(queueFn, /capturedAt: captureMarkRef\.current\.capturedAt/);
+});
+
+test('보류로 거절된 사진을 확인하면 거절된 보류 표시를 잊고 주문을 다시 읽는다', () => {
+  assert.match(
+    photoCaptureSource,
+    /const rejectedByHold = pendingEntry\?\.lastFailure === 'STALE_HOLD';/,
+  );
+  const effectAt = photoCaptureSource.indexOf('if (!rejectedByHold) return;');
+  const effect = photoCaptureSource.slice(effectAt, photoCaptureSource.indexOf('}, [', effectAt));
+  // 그 사이 새로 읽은 표시는 지우지 않는다.
+  assert.match(
+    effect,
+    /if \(knownHoldRef\.current\.holdAt === rejectedHoldAt\) \{\s*knownHoldRef\.current = \{ holdAt: undefined, readAt: 0 \};/,
+  );
+  assert.match(effect, /setReadKey\(\(key\) => key \+ 1\)/);
+  // 상세 안에서 연 촬영 화면은 상세가 읽은 주문을 쓰므로 상세도 다시 읽는다.
+  assert.match(
+    detailSource,
+    /const rejectedByHold = pendingPhoto\?\.lastFailure === 'STALE_HOLD';\s*useEffect\(\(\) => \{\s*if \(rejectedByHold\) setReadKey\(\(key\) => key \+ 1\);\s*\}, \[rejectedByHold\]\);/,
+  );
 });
 
 // D-06: 미리보기 상태 버튼은 세로로 쌓아 확정 버튼을 한 줄 전체 폭으로 둔다.
