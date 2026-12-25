@@ -144,7 +144,7 @@ export function ProductNoticeSection({
   product,
   storeName,
 }: {
-  product: Pick<Product, 'name' | 'notice'>;
+  product: Pick<Product, 'name' | 'notice'> & Partial<Pick<Product, 'category'>>;
   storeName: string | null;
 }) {
   const notice = resolveProductNotice(product.notice, {

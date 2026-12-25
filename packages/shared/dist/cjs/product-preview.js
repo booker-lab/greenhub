@@ -63,6 +63,8 @@ function parseProductPreviewUpdate(message) {
             name: text(product.name) ?? '',
             price: typeof price === 'number' && Number.isFinite(price) && price > 0 ? price : 0,
             images,
+            // 원산지를 비웠을 때 보일 값을 정한다(defaultNoticeOrigin). 모르는 분류면 화면이 그 줄을 뺀다.
+            category: (text(product.category) ?? undefined),
             photoByKind: (0, benchmark_types_js_1.resolvePhotoByKind)(images, product.photoByKind),
             pickCriteria: texts(product.pickCriteria),
             size: positiveFields(product.size, ['heightCm', 'widthCm', 'potDiameterCm', 'bloomCount']),
