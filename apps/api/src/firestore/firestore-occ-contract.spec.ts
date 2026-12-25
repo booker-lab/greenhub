@@ -289,7 +289,7 @@ describe('canonical harness high-risk regression proofs', () => {
     expect(occ.getData(`settlements/${orderId}`)?.['status']).toBe('cancelled');
   });
 
-  it('R3. concurrent markFailed converges to one FAILED plus one already_processed', async () => {
+  it('R3. concurrent closeUnneededCharge converges to one FAILED plus one already_processed', async () => {
     const occ = createOccFirestore();
     occ.seed('orderCharges/c1', {
       id: 'c1',
@@ -298,13 +298,15 @@ describe('canonical harness high-risk regression proofs', () => {
       type: 'REDELIVERY_FEE',
       amount: 3000,
       portonePaymentId: 'order-charge-c1',
+      // 주문이 없어 더는 필요 없고, 만든 지 하루가 지난 청구만 닫는다.
+      createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
     });
     const portone = { getPayment: jest.fn(), refund: jest.fn() };
     const charges = new OrderChargePaymentService(occ.firestore as never, portone as never);
 
     const results = await Promise.all([
-      charges['markFailed']('c1', 'order-charge-c1'),
-      charges['markFailed']('c1', 'order-charge-c1'),
+      charges['closeUnneededCharge']('c1', 'order-charge-c1'),
+      charges['closeUnneededCharge']('c1', 'order-charge-c1'),
     ]);
 
     // One winner commits FAILED via the OCC retry path; the loser retries,
