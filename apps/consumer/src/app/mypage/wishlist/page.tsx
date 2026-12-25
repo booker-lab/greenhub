@@ -2,21 +2,20 @@
 
 import type { SaleRoundItem } from '@greenhub/shared';
 import Link from 'next/link';
-import { notFound, useRouter } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { notFound } from 'next/navigation';
+import { useMemo } from 'react';
 import { Button, ButtonLink } from '@/components/Button';
 import KakaoChannelCta from '@/components/benchmark/KakaoChannelCta';
 import { resolveHomeStoreId } from '@/components/home-store-selection';
+import { LoadingButton } from '@/components/LoadingButton';
 import LoadState from '@/components/LoadState';
 import { TITLE_STYLE } from '@/components/PageFrame';
 import { useRoundWishlist } from '@/hooks/useBenchmark';
-import { useCart } from '@/hooks/useCart';
 import { useProducts } from '@/hooks/useProducts';
+import { useQuickAdd } from '@/hooks/useQuickAdd';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { isFeatureOn } from '@/lib/features';
 import { combineLoads, saleRoundsLoad } from '@/lib/load-state';
-import { cartAddFailureMessage, roundItemCartInput, roundProductHref } from '@/lib/round-quick-add';
-import { fetchNeedsOptionChoice } from '@/lib/round-quick-add-options';
 import { MyPageBackButton } from '../_back-button';
 
 const TITLE = 'm-0 text-[22px] leading-[1.3]';
@@ -39,9 +38,9 @@ function WishlistContent() {
   const { currentRound } = saleRounds;
   const load = combineLoads(productList, saleRoundsLoad(saleRounds));
   const wishlist = useRoundWishlist(currentRound?.id ?? null, true);
-  const { addItem } = useCart();
-  const router = useRouter();
-  const [message, setMessage] = useState<string | null>(null);
+  const { quickAdd, pendingIds, toast } = useQuickAdd(
+    (item) => `${item.productNameSnapshot}을 담았어요`,
+  );
 
   const items = (currentRound?.items ?? []).filter((item: SaleRoundItem) =>
     wishlist.ids.has(item.productId),
@@ -104,24 +103,13 @@ function WishlistContent() {
               </p>
               <div className="mt-2 flex flex-col gap-1.5">
                 {canBuy && item.status === 'ACTIVE' && (
-                  <Button
+                  <LoadingButton
+                    loading={pendingIds.has(item.id)}
                     className="font-bold"
-                    onClick={async () => {
-                      // 옵션(화분 등)을 골라야 하는 상품은 담지 않고 상품 화면의 옵션 시트로 보낸다.
-                      if (await fetchNeedsOptionChoice(item.productId)) {
-                        router.push(roundProductHref(item));
-                        return;
-                      }
-                      const result = addItem(roundItemCartInput(item));
-                      setMessage(
-                        result.ok
-                          ? `${item.productNameSnapshot}을 담았어요`
-                          : cartAddFailureMessage(result.reason),
-                      );
-                    }}
+                    onClick={() => quickAdd(item)}
                   >
                     장바구니 담기
-                  </Button>
+                  </LoadingButton>
                 )}
                 <Button
                   variant="secondary"
@@ -136,13 +124,13 @@ function WishlistContent() {
         </div>
       </LoadState>
 
-      {message && (
+      {toast && (
         <p
           role="status"
           className={`${SMALL_TEXT} mt-3`}
           style={{ ...SMALL, color: 'var(--color-primary-dark)' }}
         >
-          {message}
+          {toast.message}
         </p>
       )}
 

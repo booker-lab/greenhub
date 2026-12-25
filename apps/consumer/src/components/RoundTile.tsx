@@ -1,7 +1,7 @@
 'use client';
 
 import type { SaleRoundItem } from '@greenhub/shared';
-import { Plus } from 'lucide-react';
+import { LoaderCircle, Plus } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import ProductPhoto, { PhotoPending } from '@/components/ProductPhoto';
@@ -90,12 +90,14 @@ function RoundTile({
   isPast,
   ariaLabel,
   onQuickAdd,
+  quickAddPending = false,
 }: {
   item: SaleRoundItem;
   round: PublicSaleRound;
   isPast: boolean;
   ariaLabel?: string;
   onQuickAdd?: (item: SaleRoundItem) => void;
+  quickAddPending?: boolean;
 }) {
   const quickAdd = onQuickAdd && canQuickAdd(item, round.status, isPast) ? onQuickAdd : null;
 
@@ -156,15 +158,26 @@ function RoundTile({
           <button
             type="button"
             aria-label={`${item.productNameSnapshot} 장바구니에 담기`}
+            // 처리하는 동안 다시 누른 것은 useQuickAdd가 받지 않는다. 초점을 잃지 않게 disabled는 쓰지 않는다.
+            aria-disabled={quickAddPending || undefined}
             onClick={() => quickAdd(item)}
-            className="pointer-events-auto absolute right-2 bottom-2 flex size-11 cursor-pointer items-center justify-center border-0 p-0 active:opacity-80"
+            className="pointer-events-auto absolute right-2 bottom-2 flex size-11 cursor-pointer items-center justify-center border-0 p-0 active:opacity-80 aria-disabled:cursor-default"
             style={{
               background: 'var(--color-primary)',
               borderRadius: 'var(--radius-full)',
               color: 'var(--primary-foreground)',
             }}
           >
-            <Plus size={22} strokeWidth={1.9} aria-hidden />
+            {quickAddPending ? (
+              <LoaderCircle
+                size={22}
+                strokeWidth={1.9}
+                aria-hidden
+                className="animate-spin motion-reduce:animate-none"
+              />
+            ) : (
+              <Plus size={22} strokeWidth={1.9} aria-hidden />
+            )}
           </button>
         )}
       </div>
@@ -252,6 +265,7 @@ export default function RoundTileGrid({
   isPast = false,
   tileLabel,
   onQuickAdd,
+  quickAddPendingIds,
   after,
 }: {
   items: SaleRoundItem[];
@@ -260,6 +274,8 @@ export default function RoundTileGrid({
   /** 타일 링크의 접근 이름. 없으면 링크 안 글자로 읽는다. */
   tileLabel?: (item: SaleRoundItem) => string | undefined;
   onQuickAdd?: (item: SaleRoundItem) => void;
+  /** 담는 중인 회차 상품. 그 버튼에 도는 원을 보인다. */
+  quickAddPendingIds?: ReadonlySet<string>;
   /** 품절 목록 다음에 놓을 내용(홈 안내 상자). PC에서 타일이 적으면 오른쪽 빈 칸에 들어간다. */
   after?: ReactNode;
 }) {
@@ -276,6 +292,7 @@ export default function RoundTileGrid({
           isPast={isPast}
           ariaLabel={tileLabel?.(item)}
           onQuickAdd={onQuickAdd}
+          quickAddPending={quickAddPendingIds?.has(item.id)}
         />
       ))}
     </div>

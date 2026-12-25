@@ -4,7 +4,7 @@ import type { Product, SaleRoundItem, SalesMode } from '@greenhub/shared';
 import { getGroupBuyStatus, normalizeSalesMode } from '@greenhub/shared';
 import { Sprout } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import {
   type CSSProperties,
   type ReactNode,
@@ -22,10 +22,10 @@ import HomeRoundHero from '@/components/HomeRoundHero';
 import HomeSkeleton from '@/components/HomeSkeleton';
 import { LoadFailure } from '@/components/LoadState';
 import ProductCard from '@/components/ProductCard';
-import QuickAddToast, { type QuickAddToastState } from '@/components/QuickAddToast';
+import QuickAddToast from '@/components/QuickAddToast';
 import ResilientImage, { PRODUCT_IMAGE_FALLBACK } from '@/components/ResilientImage';
-import { useCart } from '@/hooks/useCart';
 import { useProducts } from '@/hooks/useProducts';
+import { useQuickAdd } from '@/hooks/useQuickAdd';
 import {
   type PublicSaleRound,
   saleRoundsErrorMessage,
@@ -39,12 +39,6 @@ import {
   storeProfileFailureMessage,
 } from '@/lib/public-store-profile';
 import { visibleRoundItems } from '@/lib/round-items';
-import {
-  cartAddFailureMessage,
-  roundItemCartInput,
-  roundProductHref,
-} from '@/lib/round-quick-add';
-import { fetchNeedsOptionChoice } from '@/lib/round-quick-add-options';
 import { roundSectionTitle } from '@/lib/round-schedule-label';
 import { findNextRoundAfterClose, formatNextRoundNotice } from '@/lib/round-next-notice';
 import { homePrefetchStoreId, useHomeStorePrefetch } from './home-store-prefetch';
@@ -143,11 +137,13 @@ function RoundItems({
   round,
   isPast = false,
   onQuickAdd,
+  quickAddPendingIds,
   after,
 }: {
   round: PublicSaleRound;
   isPast?: boolean;
   onQuickAdd?: (item: SaleRoundItem) => void;
+  quickAddPendingIds?: ReadonlySet<string>;
   after?: ReactNode;
 }) {
   const items = visibleRoundItems(round);
@@ -171,6 +167,7 @@ function RoundItems({
       isPast={isPast}
       tileLabel={isPast ? (item) => `지난 회차 ${round.name} ${item.productNameSnapshot}` : undefined}
       onQuickAdd={onQuickAdd}
+      quickAddPendingIds={quickAddPendingIds}
       after={after}
     />
   );
@@ -216,28 +213,7 @@ function RoundDirectHome({
   storeName: string | null;
   banner?: ReactNode;
 }) {
-  const { addItem } = useCart();
-  const router = useRouter();
-  const [toast, setToast] = useState<QuickAddToastState | null>(null);
-  const closeToast = useCallback(() => setToast(null), []);
-  const handleQuickAdd = useCallback(
-    (item: SaleRoundItem) => {
-      void (async () => {
-        // 옵션(화분 등)을 골라야 하는 상품은 담지 않고 상품 화면의 옵션 시트로 보낸다.
-        if (await fetchNeedsOptionChoice(item.productId)) {
-          router.push(roundProductHref(item));
-          return;
-        }
-        const result = addItem(roundItemCartInput(item));
-        setToast({
-          id: Date.now(),
-          tone: result.ok ? 'success' : 'error',
-          message: result.ok ? '장바구니에 담았어요' : cartAddFailureMessage(result.reason),
-        });
-      })();
-    },
-    [addItem, router],
-  );
+  const { quickAdd, pendingIds, toast, closeToast } = useQuickAdd();
 
   if (loading) return <HomeSkeleton label="판매 회차 불러오는 중" />;
 
@@ -319,7 +295,12 @@ function RoundDirectHome({
           )}
 
           {currentRound ? (
-            <RoundItems round={currentRound} onQuickAdd={handleQuickAdd} after={bannerSlot} />
+            <RoundItems
+              round={currentRound}
+              onQuickAdd={quickAdd}
+              quickAddPendingIds={pendingIds}
+              after={bannerSlot}
+            />
           ) : (
             <>
               <div className={`${CENTER_STACK} py-10`}>
