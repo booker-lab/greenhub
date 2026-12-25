@@ -314,7 +314,7 @@ test('Y3: 이 주문 사진이 대기열에 있으면 새 키로 보내지 않�
     '대기열 확인이 새 키보다 앞서야 한다',
   );
   assert.match(photoCaptureSource, /\{!showPendingPanel && !stream && !captured && \(/);
-  assert.match(photoCaptureSource, /\{!showPendingPanel && isRoundDirect && \(\s*<input/);
+  assert.match(photoCaptureSource, /\{!showPendingPanel && isRoundDirect && \(\s*<>\s*<input/);
   assert.match(photoCaptureSource, /\{!showPendingPanel && captured && \(/);
   // "지금 올리기"는 자동 실행과 같은 함수(같은 잠금)를 쓴다.
   assert.match(photoCaptureSource, /await runPendingPhotoNow\(orderId\)/);

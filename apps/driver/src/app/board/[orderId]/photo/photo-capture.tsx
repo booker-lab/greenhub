@@ -189,7 +189,8 @@ export function PhotoCaptureScreen({
   const router = useRouter();
   const goToList = useGoToList();
   const videoRef = useRef<HTMLVideoElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraAppInputRef = useRef<HTMLInputElement>(null);
+  const albumInputRef = useRef<HTMLInputElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const cameraRequestRef = useRef(0);
   const [stream, setStream] = useState<MediaStream | null>(null);
@@ -368,7 +369,7 @@ export function PhotoCaptureScreen({
     if (!navigator.mediaDevices?.getUserMedia) {
       setError(
         isRoundDirect
-          ? '카메라를 사용할 수 없어요. 카메라 앱으로 찍거나 사진을 선택해 계속해 주세요.'
+          ? '카메라를 사용할 수 없어요. 카메라 앱으로 찍거나 앨범에서 골라 주세요.'
           : '카메라를 사용할 수 없어요.',
       );
       return;
@@ -394,7 +395,7 @@ export function PhotoCaptureScreen({
       if (cameraRequestRef.current !== requestId) return;
       setError(
         isRoundDirect
-          ? '카메라 접근 권한이 필요해요. 카메라 앱으로 찍거나 사진을 선택해 계속해 주세요.'
+          ? '카메라 접근 권한이 필요해요. 카메라 앱으로 찍거나 앨범에서 골라 주세요.'
           : '카메라 접근 권한이 필요해요.',
       );
     }
@@ -758,15 +759,26 @@ export function PhotoCaptureScreen({
           />
         )}
         {!showPendingPanel && isRoundDirect && (
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/jpeg"
-            capture="environment"
-            onChange={selectPhoto}
-            aria-label="카메라 앱으로 찍기·사진 선택"
-            style={{ display: 'none' }}
-          />
+          <>
+            <input
+              ref={cameraAppInputRef}
+              type="file"
+              accept="image/jpeg"
+              capture="environment"
+              onChange={selectPhoto}
+              aria-label="카메라 앱으로 찍기"
+              style={{ display: 'none' }}
+            />
+            {/* capture가 있으면 휴대폰이 앨범 대신 카메라만 연다. 앨범 쪽에는 두지 않는다. */}
+            <input
+              ref={albumInputRef}
+              type="file"
+              accept="image/jpeg"
+              onChange={selectPhoto}
+              aria-label="앨범에서 고르기"
+              style={{ display: 'none' }}
+            />
+          </>
         )}
         {!showPendingPanel && !stream && !captured && (
           <div
@@ -798,17 +810,29 @@ export function PhotoCaptureScreen({
               {isRoundDirect ? '카메라 촬영' : '사진 촬영'}
             </AppButton>
             {isRoundDirect && (
-              <AppButton
-                onClick={() => fileInputRef.current?.click()}
-                loading={preparing}
-                disabled={preparing}
-                tone="white-outline"
-                size="md"
-                className="h-12 w-full max-w-[calc(100%-64px)]"
-                style={{ color: CAMERA_ON }}
-              >
-                카메라 앱으로 찍기·사진 선택
-              </AppButton>
+              <>
+                <AppButton
+                  onClick={() => cameraAppInputRef.current?.click()}
+                  loading={preparing}
+                  disabled={preparing}
+                  tone="white-outline"
+                  size="md"
+                  className="h-12 w-full max-w-[calc(100%-64px)]"
+                  style={{ color: CAMERA_ON }}
+                >
+                  카메라 앱으로 찍기
+                </AppButton>
+                <AppButton
+                  onClick={() => albumInputRef.current?.click()}
+                  disabled={preparing}
+                  tone="white-outline"
+                  size="md"
+                  className="h-12 w-full max-w-[calc(100%-64px)]"
+                  style={{ color: CAMERA_ON }}
+                >
+                  앨범에서 고르기
+                </AppButton>
+              </>
             )}
             {error && (
               <p

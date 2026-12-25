@@ -483,7 +483,7 @@ test('Pilot 사진 화면은 JPEG 파일 대체 경로와 기존 업로드 계�
   assert.match(photoEncodeSource, /canvas\.toBlob/);
   assert.match(photoCaptureSource, /encodeDeliveryJpeg\(/);
   assert.match(photoCaptureSource, /type="file"/);
-  assert.match(photoCaptureSource, /isRoundDirect\s*&&\s*\(\s*<input/);
+  assert.match(photoCaptureSource, /isRoundDirect\s*&&\s*\(\s*<>\s*<input/);
   assert.match(photoCaptureSource, /accept="image\/jpeg"/);
   assert.match(photoCaptureSource, /capture="environment"/);
   assert.match(photoCaptureSource, /file\.type\s*!==\s*['"]image\/jpeg['"]/);
@@ -508,8 +508,17 @@ test('밤 촬영: 카메라는 후면·FHD를 청하고, 파일 입력은 플래
   );
   // 최소 해상도를 강제하지 않는다(지원하지 않는 기기에서 카메라가 아예 안 열리면 안 된다).
   assert.doesNotMatch(photoCaptureSource, /(min|exact):\s*\d/);
-  assert.match(photoCaptureSource, /aria-label="카메라 앱으로 찍기·사진 선택"/);
-  assert.match(photoCaptureSource, />\s*카메라 앱으로 찍기·사진 선택\s*</);
+  for (const label of ['카메라 앱으로 찍기', '앨범에서 고르기']) {
+    assert.match(photoCaptureSource, new RegExp(`aria-label="${label}"`));
+    assert.match(photoCaptureSource, new RegExp(`>\\s*${label}\\s*<`));
+  }
+  // capture가 있으면 휴대폰이 앨범을 열지 않는다. 카메라 앱 쪽에만 둔다.
+  const inputs = photoCaptureSource.match(/<input[\s\S]*?\/>/g) ?? [];
+  assert.equal(inputs.length, 2);
+  for (const input of inputs) {
+    assert.match(input, /accept="image\/jpeg"/);
+    assert.equal(input.includes('capture="environment"'), input.includes('카메라 앱으로 찍기'));
+  }
   assert.doesNotMatch(photoCaptureSource, /사진 파일 선택/);
 });
 
