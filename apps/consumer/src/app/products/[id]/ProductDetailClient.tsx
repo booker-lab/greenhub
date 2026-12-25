@@ -343,12 +343,12 @@ function RoundDirectProductDetail({
       : null;
   const unlistedRound = usePublicSaleRound(product.storeId, unlistedRoundId);
 
-  // 연결한 회차를 주소에도 남겨 공유·새로고침 때 같은 회차가 열리게 한다(당근 유입 값 등 다른 쿼리는 보존).
+  // 연결한 회차를 주소에도 남겨 공유·새로고침 때 같은 회차가 열리게 한다(당근 유입 값 등 다른 쿼리와 #자리는 보존).
   useEffect(() => {
     if (!linkedRoundId) return;
     const query = new URLSearchParams(window.location.search);
     query.set('round', linkedRoundId);
-    router.replace(`${pathname}?${query.toString()}`, { scroll: false });
+    router.replace(`${pathname}?${query.toString()}${window.location.hash}`, { scroll: false });
   }, [linkedRoundId, pathname, router]);
 
   if (saleRounds.status === 'loading' || unlistedRound.status === 'loading') {

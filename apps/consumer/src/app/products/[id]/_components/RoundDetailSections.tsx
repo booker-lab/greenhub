@@ -1,10 +1,11 @@
 import type { SaleRound } from '@greenhub/shared';
 import { Check, Droplets, Flower2, Sun, Thermometer } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import ResilientImage from '@/components/ResilientImage';
 import { formatRoundTime } from '@/lib/round-schedule-label';
 import { flowerTopicTitle } from '../_lib/flower-topic';
 import type { CareGuideSection, FlowerSection, SizeSection } from '../_lib/product-detail-sections';
+import { CARE_GUIDE_SECTION_ID } from '../_lib/section-ids';
 import { DETAIL_PHOTO_SIZES } from './RoundProductPhotos';
 import SizeDrawing from './SizeDrawing';
 
@@ -31,11 +32,15 @@ export function DetailSection({
   title: string;
   children: ReactNode;
 }) {
+  // 본문은 조회가 끝난 뒤 그려져, 브라우저가 주소의 #자리를 찾을 때는 아직 없다. 그려진 다음 그 자리로 옮긴다.
+  useEffect(() => {
+    if (window.location.hash === `#${id}`) document.getElementById(id)?.scrollIntoView();
+  }, [id]);
   return (
     <section aria-labelledby={id} className="pt-[34px]">
       <h2
         id={id}
-        className="m-0 mb-3 text-[21px] leading-[1.4]"
+        className="m-0 mb-3 scroll-mt-4 text-[21px] leading-[1.4]"
         style={{
           color: 'var(--color-text)',
           fontFamily: 'var(--font-title)',
@@ -282,7 +287,7 @@ export function FlowerIntro({
 export function CareGuide({ guide }: { guide: CareGuideSection | null }) {
   if (!guide) return null;
   return (
-    <DetailSection id="care-guide-title" title="오래 보는 법">
+    <DetailSection id={CARE_GUIDE_SECTION_ID} title="오래 보는 법">
       <dl className="m-0 rounded-lg bg-card px-4 py-1">
         {guide.rows.map((row, index) => {
           const Icon = CARE_ICONS[row.key];

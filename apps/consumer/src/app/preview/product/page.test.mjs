@@ -126,6 +126,7 @@ function openPreview({ framed = true } = {}) {
   const listeners = new Set();
   const parent = { postMessage: (message, target) => sent.push([message, target]) };
   const window = {
+    location: { hash: '' },
     addEventListener: (type, listener) => type === 'message' && listeners.add(listener),
     removeEventListener: (type, listener) => type === 'message' && listeners.delete(listener),
   };

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useState } from 'react';
 import type { OrderBenchmarkExtras } from '@/app/mypage/orders/[id]/_detail';
+import { CARE_GUIDE_SECTION_ID } from '@/app/products/[id]/_lib/section-ids';
 import { Button } from '@/components/Button';
 import { SECTION_TITLE, TITLE_STYLE } from '@/components/PageFrame';
 import { useCart } from '@/hooks/useCart';
@@ -135,7 +136,7 @@ export default function OrderDetailExtras({
             {extras.items.map((item) => (
               <Link
                 key={item.id}
-                href={`/products/${encodeURIComponent(item.productId)}#care-title`}
+                href={`/products/${encodeURIComponent(item.productId)}#${CARE_GUIDE_SECTION_ID}`}
                 className="inline-flex min-h-11 items-center"
                 style={{ color: 'var(--color-text)', fontSize: 'var(--font-size-sm)' }}
               >

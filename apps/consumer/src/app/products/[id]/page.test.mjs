@@ -91,7 +91,7 @@ test('판매 모드와 회차 확인 전에는 상세 본문을 노출하지 않
   assert.equal(navigations.length, 1);
   assert.match(
     source,
-    /router\.replace\(`\$\{pathname\}\?\$\{query\.toString\(\)\}`, \{ scroll: false \}\)/,
+    /router\.replace\(`\$\{pathname\}\?\$\{query\.toString\(\)\}\$\{window\.location\.hash\}`, \{ scroll: false \}\)/,
   );
 });
 
