@@ -187,3 +187,25 @@ export function photoBlockedMessage(orderStatus: string | null): string | null {
   }
   return '배송 중인 주문이 아니라 사진을 올릴 수 없어요. 주문 화면에서 상태를 확인해 주세요.';
 }
+
+/** 화면이 읽어 둔 보류 표시와 그것을 읽은 때(기기 시각). 아직 모르면 holdAt이 undefined다. */
+export type KnownHold = { holdAt: string | null | undefined; readAt: number };
+
+/** 고른 사진 파일을 찍은 때. 파일에 남은 시각을 쓰고, 없거나 미래면 고른 때로 본다. */
+export function photoFileCapturedAt(lastModified: unknown, now: number): number {
+  return typeof lastModified === 'number' && lastModified > 0 && lastModified <= now
+    ? lastModified
+    : now;
+}
+
+/**
+ * 사진을 찍을 때 알던 보류 표시. 그 뒤에 읽은 보류면 보류 전에 찍은 사진일 수 있어 모른다(undefined)고 두고,
+ * 대기열 실행기가 보내기 전에 찍은 때와 견준다. 읽은 때까지 보류가 없었으면(null) 그 전에도 없었다.
+ */
+export function holdKnownAtCapture(args: {
+  capturedAt: number;
+  known: KnownHold;
+}): string | null | undefined {
+  const { capturedAt, known } = args;
+  return known.holdAt === null || known.readAt <= capturedAt ? known.holdAt : undefined;
+}

@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   claimPendingPhotoLease,
+  comparePhotoToHold,
   createPendingPhotoEntry,
   decidePendingPhotoOutcome,
   expirePendingPhoto,
   isPendingPhotoDue,
-  isPendingPhotoOlderThanHold,
   isPendingPhotoStaleForOrderStatus,
   isUncertainPendingSendFailure,
   needsPendingPhotoOrderRead,
@@ -91,12 +91,14 @@ test('새 항목은 찍은 사진·키를 그대로 두고, 보낸 적이 없으
     idempotencyKey: KEY,
     bytes: photo,
     now: NOW,
+    capturedAt: NOW - 5_000,
   };
   const created = createPendingPhotoEntry(base);
   assert.ok(created);
   assert.equal(created.bytes, photo);
   assert.equal(created.idempotencyKey, KEY);
   assert.equal(created.createdAt, NOW);
+  assert.equal(created.capturedAt, NOW - 5_000);
   assert.equal(created.attempts, 0);
   assert.equal(created.lastAttemptAt, 0);
   assert.equal(created.lastFailure, null);
@@ -110,19 +112,30 @@ test('새 항목은 찍은 사진·키를 그대로 두고, 보낸 적이 없으
   assert.equal(createPendingPhotoEntry({ ...base, idempotencyKey: 'x' }), null);
 });
 
-test('판매자 ID를 모르거나, 보낸 적 없이 촬영 때 보류 표시를 몰랐던 항목만 보내기 전에 주문을 확인한다', () => {
-  assert.equal(needsPendingPhotoOrderRead(entry({ storeId: null })), true);
+test('판매자 ID나 촬영 때 보류 표시를 모르는 항목은 보내기 전에 주문을 확인한다', () => {
+  assert.equal(needsPendingPhotoOrderRead(entry({ storeId: null, expectedHoldAt: null })), true);
   assert.equal(needsPendingPhotoOrderRead(entry({ attempts: 0 })), true);
+  // 이미 보냈던 항목도 보류 표시를 모르면 서버가 보류를 가리지 못하므로 확인한다.
+  assert.equal(needsPendingPhotoOrderRead(entry({ attempts: 1 })), true);
   assert.equal(needsPendingPhotoOrderRead(entry({ attempts: 0, expectedHoldAt: null })), false);
-  // 이미 보낸 항목은 처음 보낸 내용 그대로 다시 보낸다.
-  assert.equal(needsPendingPhotoOrderRead(entry({ attempts: 1 })), false);
 });
 
-test('사진을 저장한 뒤에 생긴 보류만 예전 사진으로 본다', () => {
-  assert.equal(isPendingPhotoOlderThanHold(entry(), new Date(NOW + 1).toISOString()), true);
-  assert.equal(isPendingPhotoOlderThanHold(entry(), new Date(NOW - 1).toISOString()), false);
-  for (const holdAt of [null, undefined, 'not-a-date']) {
-    assert.equal(isPendingPhotoOlderThanHold(entry(), holdAt), false, String(holdAt));
+test('보류와 견주는 시각은 저장한 때가 아니라 찍은 때다', () => {
+  const iso = (at) => new Date(at).toISOString();
+  // 10분 전에 찍고, 5분 전에 보류됐고, 지금 저장했다.
+  const late = entry({ createdAt: NOW, capturedAt: NOW - 600_000 });
+  assert.equal(comparePhotoToHold(late, iso(NOW - 300_000)), 'before-hold');
+  assert.equal(comparePhotoToHold(late, iso(NOW - 900_000)), 'usable');
+  assert.equal(comparePhotoToHold(late, null), 'usable');
+  // 찍은 때가 없는 이전 항목은 저장한 때로 본다.
+  assert.equal(comparePhotoToHold(entry(), iso(NOW + 1)), 'before-hold');
+  assert.equal(comparePhotoToHold(entry(), iso(NOW - 1)), 'usable');
+  // 확인하지 못하면 쓸 수 있다고 보지 않는다.
+  for (const holdAt of [undefined, 'not-a-date']) {
+    assert.equal(comparePhotoToHold(late, holdAt), 'unknown', String(holdAt));
+  }
+  for (const broken of [-1, Number.NaN, '1']) {
+    assert.equal(readPendingPhotoEntry(entry({ capturedAt: broken })), null, String(broken));
   }
 });
 

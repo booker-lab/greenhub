@@ -47,8 +47,11 @@ import {
   readPhotoOrderSummary,
 } from './photo-order-summary';
 import {
+  holdKnownAtCapture,
+  type KnownHold,
   photoBlockedMessage,
   photoEncodeFailureMessage,
+  photoFileCapturedAt,
   readDriverOrderHoldAt,
   readDriverOrderStatus,
   readDriverOrderStoreId,
@@ -98,6 +101,9 @@ function stopMediaStream(mediaStream: MediaStream | null) {
     track.stop();
   });
 }
+
+/** 사진 하나에 묶는 촬영 때 정보. */
+type CaptureMark = { capturedAt: number; holdAt: string | null | undefined };
 
 type LoadedPhotoOrder = {
   /** 안내 줄용 주소·받는 분. */
@@ -203,10 +209,10 @@ export function PhotoCaptureScreen({
   // 화면을 열 때 읽은 판매자 ID와 주문 보류 표시(deliveryHoldAt). 읽지 못했으면 null·undefined이고,
   // 대기열 실행기가 보내기 전에 확인한다.
   const loadedStoreIdRef = useRef<string | null>(null);
-  const loadedHoldAtRef = useRef<string | null | undefined>(undefined);
-  // 이 사진을 찍을 때 본 보류 표시. 서버는 이 값과 지금 보류 표시가 다르면(촬영 뒤 보류 → 다시 배송 중)
-  // 예전 사진을 거절한다.
-  const photoHoldAtRef = useRef<string | null | undefined>(undefined);
+  const knownHoldRef = useRef<KnownHold>({ holdAt: undefined, readAt: 0 });
+  // 이 사진을 찍은 때와 그때 알던 보류 표시. 서버는 이 표시와 지금 보류 표시가 다르면(촬영 뒤 보류 → 다시 배송 중)
+  // 예전 사진을 거절하고, 표시를 몰랐으면 대기열 실행기가 찍은 때로 가린다.
+  const captureMarkRef = useRef<CaptureMark>({ capturedAt: 0, holdAt: undefined });
   const uploadInFlightRef = useRef(false);
   // 사진 업로드 대기열(회차 직배송만). 이 주문의 항목이 있으면 재촬영을 막고 상태와 "지금 올리기"를 보인다.
   const userId = session?.user?.id ?? null;
@@ -226,7 +232,9 @@ export function PhotoCaptureScreen({
   // 읽지 못한 값은 앞서 읽은 값을 지우지 않는다. 판매자 ID·보류 표시를 끝내 모르면 대기열 실행기가 보내기 전에 읽는다.
   const applyLoadedOrder = useCallback((loaded: LoadedPhotoOrder) => {
     if (loaded.storeId !== null) loadedStoreIdRef.current = loaded.storeId;
-    if (loaded.holdAt !== undefined) loadedHoldAtRef.current = loaded.holdAt;
+    if (loaded.holdAt !== undefined && loaded.holdAt !== knownHoldRef.current.holdAt) {
+      knownHoldRef.current = { holdAt: loaded.holdAt, readAt: Date.now() };
+    }
     if (loaded.summary) setOrderSummary(loaded.summary);
     if (loaded.status !== null) setOrderStatus(loaded.status);
   }, []);
@@ -424,10 +432,11 @@ export function PhotoCaptureScreen({
     if (preparingRef.current) return;
     preparingRef.current = true;
     setPreparing(true);
+    const mark = markCapture(Date.now());
     try {
       // 카메라 프레임도 파일 선택과 같은 축소·재인코딩 경로를 탄다.
       const nextBlob = await encodeDeliveryJpeg(video, video.videoWidth, video.videoHeight);
-      showPhoto(nextBlob);
+      showPhoto(nextBlob, mark);
       stopStream();
     } catch (cause) {
       setError(encodeErrorMessage(cause));
@@ -437,9 +446,14 @@ export function PhotoCaptureScreen({
     }
   }
 
-  function showPhoto(nextBlob: Blob) {
+  /** 사진을 만들기 전에 부른다. 만드는 동안 화면이 다시 읽은 값이 섞이지 않는다. */
+  function markCapture(capturedAt: number): CaptureMark {
+    return { capturedAt, holdAt: holdKnownAtCapture({ capturedAt, known: knownHoldRef.current }) };
+  }
+
+  function showPhoto(nextBlob: Blob, mark: CaptureMark) {
     setError('');
-    photoHoldAtRef.current = loadedHoldAtRef.current;
+    captureMarkRef.current = mark;
     setBlob(nextBlob);
     setCaptured(URL.createObjectURL(nextBlob));
   }
@@ -461,12 +475,13 @@ export function PhotoCaptureScreen({
     preparingRef.current = true;
     setPreparing(true);
     setError('');
+    const mark = markCapture(photoFileCapturedAt(file.lastModified, Date.now()));
     let decoded: DecodedPhoto | null = null;
     try {
       // 원본 카메라 사진은 서버 한도(5MB)를 넘기 쉬워 항상 축소해서 올린다.
       decoded = await loadImageSource(file);
       const nextBlob = await encodeDeliveryJpeg(decoded.source, decoded.width, decoded.height);
-      showPhoto(nextBlob);
+      showPhoto(nextBlob, mark);
     } catch (cause) {
       setError(encodeErrorMessage(cause));
     } finally {
@@ -511,7 +526,8 @@ export function PhotoCaptureScreen({
       idempotencyKey: globalThis.crypto.randomUUID(),
       bytes: await photo.arrayBuffer(),
       now: Date.now(),
-      expectedHoldAt: photoHoldAtRef.current,
+      capturedAt: captureMarkRef.current.capturedAt,
+      expectedHoldAt: captureMarkRef.current.holdAt,
     });
     // 이 주문의 사진이 이미 있으면(다른 탭) 그 사진을 덮지 않고 그 사진의 안내로 바꾼다.
     const saved = entry ? await enqueuePendingPhoto(entry, orderSummary) : 'failed';

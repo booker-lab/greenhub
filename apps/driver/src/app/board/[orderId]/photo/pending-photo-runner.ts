@@ -14,13 +14,13 @@
 
 import {
   claimPendingPhotoLease,
+  comparePhotoToHold,
   decidePendingPhotoOutcome,
   deferPendingPhoto,
   expirePendingPhoto,
   failPendingPhoto,
   isPendingPhotoDue,
   isPendingPhotoLeaseActive,
-  isPendingPhotoOlderThanHold,
   isPendingPhotoStaleForOrderStatus,
   needsPendingPhotoOrderRead,
   nextPendingPhotoWakeAt,
@@ -199,47 +199,41 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
       let storeId = entry.storeId;
       if (needsPendingPhotoOrderRead(entry)) {
         const read = await deps.readOrder(orderId, session.accessToken);
-        if (read.kind === 'ok' && isPendingPhotoOlderThanHold(entry, read.holdAt)) {
-          // 사진을 저장한 뒤에 보류됐다. 다시 배송 중이어도 예전 사진으로 완료하지 않는다.
-          const failed = await update((current) => failPendingPhoto(current, 'STALE_HOLD'));
+        const stop = async (failure: 'STALE_HOLD' | 'NOT_FOUND' | 'AUTHORITY') => {
+          const failed = await update((current) => failPendingPhoto(current, failure));
           settled = true;
           changed();
           if (failed) deps.onFailed?.(failed);
-          return 'failed';
-        }
+          return 'failed' as const;
+        };
+        const wait = async (failure: 'SESSION' | 'ORDER_UNKNOWN') => {
+          await update((current) => deferPendingPhoto(current, failure, deps.now(), deps.random()));
+          settled = true;
+          changed();
+          return failure === 'SESSION' ? ('paused' as const) : ('retry' as const);
+        };
+        if (read.kind === 'unauthorized') return await wait('SESSION');
+        if (read.kind === 'unknown') return await wait('ORDER_UNKNOWN');
         if (read.kind === 'ok') {
+          const { holdAt } = read;
+          const holdUnknown = entry.expectedHoldAt === undefined;
+          const compared = holdUnknown ? comparePhotoToHold(entry, holdAt) : 'usable';
+          // 보류 전에 찍은 사진이다. 다시 배송 중이어도 이 사진으로 완료하지 않고 다시 찍게 한다.
+          if (compared === 'before-hold') return await stop('STALE_HOLD');
+          if (compared === 'unknown') return await wait('ORDER_UNKNOWN');
           storeId = read.storeId;
           const resolved = storeId;
-          const { holdAt } = read;
           entry =
             (await update((current) => ({
               ...current,
               storeId: resolved,
-              ...(current.expectedHoldAt === undefined && holdAt !== undefined
-                ? { expectedHoldAt: holdAt }
-                : {}),
+              ...(holdUnknown ? { expectedHoldAt: holdAt } : {}),
             }))) ?? entry;
-        } else if (read.kind === 'absent' || read.kind === 'authority') {
-          const failed = await update((current) =>
-            failPendingPhoto(current, read.kind === 'absent' ? 'NOT_FOUND' : 'AUTHORITY'),
-          );
-          settled = true;
-          changed();
-          if (failed) deps.onFailed?.(failed);
-          return 'failed';
-        } else {
-          await update((current) =>
-            deferPendingPhoto(
-              current,
-              read.kind === 'unauthorized' ? 'SESSION' : 'ORDER_UNKNOWN',
-              deps.now(),
-              deps.random(),
-            ),
-          );
-          settled = true;
-          changed();
-          return read.kind === 'unauthorized' ? 'paused' : 'retry';
+        } else if (storeId === null || entry.attempts === 0) {
+          return await stop(read.kind === 'absent' ? 'NOT_FOUND' : 'AUTHORITY');
         }
+        // 보낸 적이 있는 사진은 이미 완료돼 주문이 안 보일 수 있다(기사 조회는 완료 주문을 숨긴다).
+        // 같은 키로 다시 보내면 서버가 완료 ACK나 거절로 답한다.
       }
 
       const bytes = entry.bytes;
@@ -255,7 +249,7 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
           orderId,
           idempotencyKey,
           photo: new Blob([bytes], { type: 'image/jpeg' }),
-          // 촬영 때 본 보류 표시. 모르던 항목(undefined)은 싣지 않는다.
+          // 촬영 때 본(또는 위에서 확인한) 보류 표시.
           expectedHoldAt,
         });
 

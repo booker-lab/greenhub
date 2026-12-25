@@ -46,6 +46,7 @@ function makeEntry(overrides: Partial<PendingPhotoEntry> = {}): PendingPhotoEntr
     state: 'waiting',
     nextAttemptAt: NOW - 1,
     leaseUntil: 0,
+    expectedHoldAt: null,
     ...overrides,
   };
 }
@@ -520,12 +521,12 @@ describe('사진 업로드 대기열 실행기', () => {
 });
 
 describe('촬영 뒤 새 보류(Y3 at-most-once)', () => {
-  it('항목에 남은 보류 표시를 그대로 싣고(없음은 none), 모르던 이전 항목은 싣지 않는다', async () => {
+  it('항목에 남은 보류 표시를 그대로 싣고(없음은 none), 모르던 항목은 서버에서 확인해 싣는다', async () => {
     const harness = makeHarness({
       entries: [
         makeEntry({ orderId: 'order-1', expectedHoldAt: '2026-11-13T08:00:00.000Z' }),
         makeEntry({ orderId: 'order-2', expectedHoldAt: null }),
-        makeEntry({ orderId: 'order-3' }),
+        makeEntry({ orderId: 'order-3', expectedHoldAt: undefined }),
       ],
       responses: [ack('order-1'), ack('order-2'), ack('order-3')],
     });
@@ -535,8 +536,9 @@ describe('촬영 뒤 새 보류(Y3 at-most-once)', () => {
     expect(harness.sent.map((request) => request.expectedHoldAt)).toEqual([
       '2026-11-13T08:00:00.000Z',
       'none',
-      null,
+      'none',
     ]);
+    expect(harness.orderReads).toEqual(['order-3']);
   });
 
   it('409 DELIVERY_PHOTO_STALE_HOLD면 다시 보내지 않고 바이트를 지운 채 멈춘다', async () => {
@@ -731,6 +733,7 @@ describe('저장부터 하고 실행기 하나가 보낸다', () => {
       idempotencyKey: KEY,
       bytes: photoBytes(),
       now: NOW,
+      capturedAt: NOW,
       expectedHoldAt: null,
       ...overrides,
     });
@@ -803,6 +806,52 @@ describe('저장부터 하고 실행기 하나가 보낸다', () => {
     expect(entry.bytes).toBeNull();
     expect(harness.sent).toHaveLength(0);
     expect(harness.failed).toHaveLength(1);
+  });
+
+  it('보류 전에 찍어 두고 보류 뒤에 저장한 사진은 보내지 않고 다시 찍게 한다(이미 보낸 적이 있어도)', async () => {
+    for (const attempts of [0, 2]) {
+      const harness = makeHarness({
+        entries: [
+          makeEntry({
+            expectedHoldAt: undefined,
+            attempts,
+            createdAt: NOW - 1_000,
+            capturedAt: NOW - 3_600_000,
+          }),
+        ],
+        orderRead: {
+          kind: 'ok',
+          storeId: 'store-1',
+          status: 'DELIVERING',
+          holdAt: new Date(NOW - 1_800_000).toISOString(),
+        },
+      });
+      await expect(harness.runner.runOrder('order-1')).resolves.toBe('failed');
+      expect(harness.sent).toHaveLength(0);
+      expect(harness.failed.map((entry) => entry.lastFailure)).toEqual(['STALE_HOLD']);
+    }
+  });
+
+  it('보류 이력을 확인하지 못하면 보내지도 지우지도 않고 다시 기다린다', async () => {
+    const harness = makeHarness({
+      entries: [fresh({ expectedHoldAt: undefined })],
+      orderRead: { kind: 'ok', storeId: 'store-1', status: 'DELIVERING', holdAt: undefined },
+    });
+    await expect(harness.runner.runOrder('order-1')).resolves.toBe('retry');
+    const entry = harness.store.raw.get('driver-1:order-1') as PendingPhotoEntry;
+    expect(entry).toMatchObject({ state: 'waiting', lastFailure: 'ORDER_UNKNOWN', attempts: 0 });
+    expect(entry.bytes).not.toBeNull();
+    expect(harness.sent).toHaveLength(0);
+  });
+
+  it('보낸 적이 있는데 주문이 안 보이면 이미 완료됐을 수 있어 같은 사진으로 결과를 확인한다', async () => {
+    const harness = makeHarness({
+      entries: [makeEntry({ expectedHoldAt: undefined, attempts: 1 })],
+      orderRead: { kind: 'absent' },
+      responses: [ack()],
+    });
+    await expect(harness.runner.runOrder('order-1')).resolves.toBe('done');
+    expect(harness.sent.map((request) => request.idempotencyKey)).toEqual([KEY]);
   });
 
   it('다른 키의 사진이 이미 연결된 채 완료만 빠졌으면 한 번 마무리하고 완료로 끝낸다', async () => {

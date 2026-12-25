@@ -8,9 +8,11 @@ import {
   DELIVERY_PHOTO_TARGET_MAX_BYTES,
   isDeliveryPhotoAck,
   JPEG_ENCODE_STEPS,
+  holdKnownAtCapture,
   photoBlockedMessage,
   photoEncodeFailureMessage,
   planNextEncodeStep,
+  photoFileCapturedAt,
   readDriverOrderHoldAt,
   readDriverOrderStatus,
   readDriverOrderStoreId,
@@ -211,4 +213,27 @@ test('배송 중이 아닌 주문은 상태마다 까닭을 알리고, 배송 �
   assert.equal(new Set(messages).size, 3);
   assert.match(messages[0], /보류된 주문/);
   assert.match(messages[1], /아직 배송을 시작하지 않은 주문/);
+});
+
+test('파일의 찍은 때는 파일에 남은 시각이고, 없거나 미래면 고른 때다', () => {
+  assert.equal(photoFileCapturedAt(1_000, 5_000), 1_000);
+  for (const broken of [0, -1, Number.NaN, 9_000, undefined]) {
+    assert.equal(photoFileCapturedAt(broken, 5_000), 5_000, String(broken));
+  }
+});
+
+test('찍을 때 알던 보류 표시만 사진에 남긴다. 그 뒤에 알게 된 보류는 모르는 것으로 둔다', () => {
+  const hold = '2026-11-13T08:00:00.000Z';
+  assert.equal(holdKnownAtCapture({ capturedAt: 200, known: { holdAt: hold, readAt: 100 } }), hold);
+  // 앨범의 예전 사진: 이 보류를 읽기 전에 찍었으므로 보류 전 사진일 수 있다.
+  assert.equal(
+    holdKnownAtCapture({ capturedAt: 50, known: { holdAt: hold, readAt: 100 } }),
+    undefined,
+  );
+  // 읽은 때까지 보류가 한 번도 없었으면 그 전에 찍었어도 보류 이력은 없었다.
+  assert.equal(holdKnownAtCapture({ capturedAt: 50, known: { holdAt: null, readAt: 100 } }), null);
+  assert.equal(
+    holdKnownAtCapture({ capturedAt: 200, known: { holdAt: undefined, readAt: 0 } }),
+    undefined,
+  );
 });

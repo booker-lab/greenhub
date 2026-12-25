@@ -41,7 +41,7 @@ export async function sendRoundDirectPhoto(args: {
   photo: Blob;
   /**
    * 촬영 때 본 주문 보류 표시. 문자열은 그 heldAt, null은 보류 이력 없음('none'으로 싣는다).
-   * undefined면 싣지 않는다(이전 대기열 항목·보류 표시를 모르는 경우: 서버가 확인하지 않는다).
+   * undefined면 싣지 않는다(이미 보낸 이전 항목의 결과를 확인할 때만: 서버가 보류를 견주지 않는다).
    */
   expectedHoldAt?: string | null;
 }): Promise<RoundDirectPhotoSendResult> {

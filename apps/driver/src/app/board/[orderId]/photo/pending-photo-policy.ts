@@ -126,10 +126,12 @@ export interface PendingPhotoEntry {
   leaseUntil: number;
   /**
    * 촬영 때 본 주문 보류 표시(기사 상세 deliveryHoldAt). 문자열은 그 heldAt, null은 보류 이력 없음.
-   * 없으면(이 값을 모르던 항목·이전 항목) 사진 요청에 싣지 않는다(서버가 확인하지 않는 이전 동작).
+   * 없으면(찍을 때 몰랐음·이전 항목) 보내기 전에 서버에서 읽어 확인한다(comparePhotoToHold).
    * 항목 형식 버전(v)은 그대로다: 이 필드가 없는 이전 항목도 그대로 읽는다.
    */
   expectedHoldAt?: string | null;
+  /** 사진을 찍은 때(기기 시각). 저장한 때(createdAt)보다 이를 수 있다. 이전 항목에는 없다. */
+  capturedAt?: number;
 }
 
 /** 화면 표시용 요약. 사진 바이트를 들고 다니지 않는다. */
@@ -213,7 +215,8 @@ export function readPendingPhotoEntry(
     return null;
   }
   if (storageKey !== undefined && storageKey !== pendingPhotoKey(userId, orderId)) return null;
-  const { expectedHoldAt } = entry;
+  const { expectedHoldAt, capturedAt } = entry;
+  if (capturedAt !== undefined && !isFiniteNonNegative(capturedAt)) return null;
   if (
     expectedHoldAt !== undefined &&
     expectedHoldAt !== null &&
@@ -238,6 +241,7 @@ export function readPendingPhotoEntry(
     nextAttemptAt,
     leaseUntil,
     ...(expectedHoldAt === undefined ? {} : { expectedHoldAt }),
+    ...(capturedAt === undefined ? {} : { capturedAt }),
   };
 }
 
@@ -269,6 +273,8 @@ export function createPendingPhotoEntry(args: {
   idempotencyKey: string;
   bytes: ArrayBuffer;
   now: number;
+  /** 사진을 찍은 때. */
+  capturedAt: number;
   /** 촬영 때 본 보류 표시. 모르면 undefined이고 보내기 전에 실행기가 확인한다. */
   expectedHoldAt?: string | null;
 }): PendingPhotoEntry | null {
@@ -286,24 +292,33 @@ export function createPendingPhotoEntry(args: {
     state: 'waiting',
     nextAttemptAt: args.now,
     leaseUntil: 0,
+    capturedAt: args.capturedAt,
     ...(args.expectedHoldAt === undefined ? {} : { expectedHoldAt: args.expectedHoldAt }),
   });
 }
 
 /**
- * 보내기 전에 주문을 다시 확인해야 하는가. 판매자 ID를 모르거나, 아직 보낸 적이 없는데 촬영 때 보류 표시를
- * 몰랐던 항목(신호 없이 연 주문)이다. 이미 보낸 항목은 처음 보낸 내용 그대로 다시 보낸다.
+ * 보내기 전에 주문을 다시 확인해야 하는가. 판매자 ID나 촬영 때 보류 표시를 모르는 항목(신호 없이 연 주문·앨범의
+ * 예전 사진·이전 항목)이다. 보류 표시 없이 보내면 서버가 보류 전 사진인지 가리지 못한다.
  */
 export function needsPendingPhotoOrderRead(entry: PendingPhotoSummary): boolean {
-  return entry.storeId === null || (entry.attempts === 0 && entry.expectedHoldAt === undefined);
+  return entry.storeId === null || entry.expectedHoldAt === undefined;
 }
 
-/** 확인한 주문의 가장 최근 보류가 이 사진을 저장한 뒤에 생겼는가. 시각을 읽지 못하면 아니라고 본다. */
-export function isPendingPhotoOlderThanHold(
+/**
+ * 서버에서 읽은 가장 최근 보류(holdAt)와 사진을 찍은 때를 견준다.
+ * - usable: 보류가 없었거나 보류 뒤에 찍었다.
+ * - before-hold: 보류 전에 찍었다. 다시 배송 중이어도 이 사진으로 완료하지 않는다.
+ * - unknown: 보류 이력을 읽지 못했다. 보내지도 지우지도 않는다.
+ */
+export function comparePhotoToHold(
   entry: PendingPhotoSummary,
   holdAt: string | null | undefined,
-): boolean {
-  return typeof holdAt === 'string' && Date.parse(holdAt) > entry.createdAt;
+): 'usable' | 'before-hold' | 'unknown' {
+  if (holdAt === null) return 'usable';
+  const heldAt = holdAt === undefined ? Number.NaN : Date.parse(holdAt);
+  if (Number.isNaN(heldAt)) return 'unknown';
+  return heldAt >= (entry.capturedAt ?? entry.createdAt) ? 'before-hold' : 'usable';
 }
 
 export function isPendingPhotoExpired(entry: PendingPhotoSummary, now: number): boolean {

@@ -224,16 +224,21 @@ test('촬영 화면 주소 안내는 기사 주문 조회 응답에서 같은 �
 });
 
 // 촬영 뒤 새 보류(Y3): 화면을 열 때 본 보류 표시를 사진 요청과 대기열 항목에 싣는다.
-test('촬영 화면은 열 때 본 보류 표시를 사진 요청·대기열 항목에 싣는다', () => {
+test('사진에는 찍은 때와 그때 알던 보류 표시를 묶고, 저장할 때의 값으로 바꾸지 않는다', () => {
   assert.match(photoCaptureSource, /holdAt: readDriverOrderHoldAt\(payload, orderId\)/);
-  assert.match(photoCaptureSource, /loadedHoldAtRef\.current = loaded\.holdAt/);
-  // 사진을 만든 순간의 값을 그 사진에 묶는다. 그 뒤 화면이 다시 읽은 값으로 바꾸지 않는다.
-  const showAt = photoCaptureSource.indexOf('function showPhoto(');
-  assert.match(
-    photoCaptureSource.slice(showAt, showAt + 200),
-    /photoHoldAtRef\.current = loadedHoldAtRef\.current;/,
+  const captureFn = photoCaptureSource.slice(
+    photoCaptureSource.indexOf('async function capture()'),
+    photoCaptureSource.indexOf('function showPhoto('),
   );
-  assert.match(queueFn, /expectedHoldAt: photoHoldAtRef\.current/);
+  // 사진을 만드는 데 걸리는 시간 동안 바뀐 값을 쓰지 않도록 만들기 전에 정한다.
+  const markAt = captureFn.indexOf('const mark = markCapture(Date.now());');
+  assert.ok(markAt !== -1 && markAt < captureFn.indexOf('encodeDeliveryJpeg('));
+  assert.match(
+    photoCaptureSource,
+    /markCapture\(photoFileCapturedAt\(file\.lastModified, Date\.now\(\)\)\)/,
+  );
+  assert.match(queueFn, /expectedHoldAt: captureMarkRef\.current\.holdAt/);
+  assert.match(queueFn, /capturedAt: captureMarkRef\.current\.capturedAt/);
 });
 
 // D-06: 미리보기 상태 버튼은 세로로 쌓아 확정 버튼을 한 줄 전체 폭으로 둔다.
