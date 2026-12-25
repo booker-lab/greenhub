@@ -9,7 +9,7 @@ import { AppToaster } from '@/components/app-toaster';
 import { useFirebaseAuth } from '@/hooks/useFirebaseAuth';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 import { buildDriverLoginPath } from '@/lib/login-redirect';
-import { startSessionKeepAlive } from '@/lib/session-refresh';
+import { probedAccessToken, startSessionKeepAlive } from '@/lib/session-refresh';
 
 // 세션이 끝나 로그아웃시킬 때 보낼 로그인 화면 주소. 보던 화면 경로를 callbackUrl로 싣고
 // "로그인이 끝났어요" 안내(reason=expired)를 붙인다. 로그인 화면 자신 등 허용하지 않는 경로는 싣지 않는다.
@@ -42,14 +42,17 @@ function SessionKeepAlive() {
   const { data: session, status, update } = useSession();
   const accessTokenRef = useRef(session?.user?.accessToken);
   accessTokenRef.current = session?.user?.accessToken;
+  const refreshOverdueRef = useRef(false);
+  refreshOverdueRef.current = session?.user?.refreshOverdue === true;
   const updateRef = useRef(update);
   updateRef.current = update;
 
   useEffect(() => {
     if (status !== 'authenticated') return;
     return startSessionKeepAlive({
-      probeAccessToken: async () => (await getSession({ broadcast: false }))?.user?.accessToken,
+      probeAccessToken: async () => probedAccessToken((await getSession({ broadcast: false }))?.user),
       currentAccessToken: () => accessTokenRef.current,
+      refreshOverdue: refreshOverdueRef.current,
       syncSession: () => {
         void updateRef.current();
       },

@@ -68,6 +68,21 @@ export async function retryReadOnceOnUnauthorized(args: {
   return args.read(refreshed);
 }
 
+/** 토큰을 갱신할 때(Auth.js jwt callback 기준)가 지났는가. 갱신에 성공했으면 만료 시각이 늘어 false다. */
+export function isAccessTokenRefreshOverdue(accessTokenExpires: unknown, now: number): boolean {
+  return typeof accessTokenExpires === 'number' && now >= accessTokenExpires;
+}
+
+/**
+ * 세션 확인 응답에서 쓸 토큰. 서버가 토큰을 바꾼 응답을 Auth.js가 잃으면 옛 토큰이 든 세션이 정상 응답으로
+ * 온다. 만료 시각이 늘지 않은(refreshOverdue) 세션은 실패로 보아 회전 유예 안에 한 번 더 확인하게 한다.
+ */
+export function probedAccessToken(
+  user: { accessToken?: string; refreshOverdue?: boolean } | null | undefined,
+): string | null {
+  return user && user.refreshOverdue !== true ? usableAccessToken(user.accessToken) : null;
+}
+
 /** 다시 확인한 세션의 토큰이 화면 세션과 다를 때만 화면 세션을 갱신한다. */
 export function shouldSyncSessionAccessToken(
   probed: unknown,
@@ -80,7 +95,8 @@ export function shouldSyncSessionAccessToken(
 /**
  * 주기적으로 세션을 다시 확인한다. 확인이 끝나기 전에는 다음 확인을 겹쳐 보내지 않고,
  * 실패·기한 초과·빈 토큰이면 화면 세션은 그대로 두고 SESSION_KEEPALIVE_RETRY_MS 뒤 한 번만 더 확인한다
- * (그것도 실패하면 다음 주기를 기다린다). 돌려준 함수를 부르면 멈춘다.
+ * (그것도 실패하면 다음 주기를 기다린다). 화면을 연 세션이 이미 갱신할 때를 넘겼으면(refreshOverdue: 화면 요청이
+ * 회전 응답을 잃었을 수 있다) 시작한 뒤에도 같은 간격으로 한 번 확인한다. 돌려준 함수를 부르면 멈춘다.
  *
  * 화면이 숨어 있으면(isHidden) 주기 확인을 건너뛰어 휴대폰을 깨우지 않는다. 다시 보이게 되면
  * (subscribeVisible) 즉시 한 번 확인한다. 명령(PATCH)은 401을 다시 보내지 않으므로, 오래 숨어
@@ -92,6 +108,8 @@ export function startSessionKeepAlive(args: {
   syncSession: () => void;
   intervalMs?: number;
   probeTimeoutMs?: number;
+  /** 시작할 때 화면 세션이 갱신할 때를 넘겼는지. */
+  refreshOverdue?: boolean;
   /** 화면이 숨어 있는지. 생략하면 항상 보이는 것으로 본다. */
   isHidden?: () => boolean;
   /** 화면이 다시 보일 때 부를 함수를 등록하고, 등록을 푸는 함수를 돌려준다. */
@@ -109,7 +127,8 @@ export function startSessionKeepAlive(args: {
         if (stopped) return;
         if (usableAccessToken(probed) === null) {
           // 화면이 숨어 있어도 다시 확인한다. 잃은 회전 응답은 유예 안에서만 되찾을 수 있다.
-          if (retryOnFailure) retryTimer = setTimeout(() => probe(false), SESSION_KEEPALIVE_RETRY_MS);
+          if (retryOnFailure)
+            retryTimer = setTimeout(() => probe(false), SESSION_KEEPALIVE_RETRY_MS);
           return;
         }
         if (shouldSyncSessionAccessToken(probed, args.currentAccessToken())) args.syncSession();
@@ -119,6 +138,9 @@ export function startSessionKeepAlive(args: {
         probing = false;
       });
   };
+  if (args.refreshOverdue) {
+    retryTimer = setTimeout(() => probe(false), SESSION_KEEPALIVE_RETRY_MS);
+  }
   const timer = setInterval(() => {
     if (args.isHidden?.()) return;
     probe(true);
