@@ -91,6 +91,9 @@ async function open(path, down, { props = {}, wish = [], features } = {}) {
     addEventListener() {},
     removeEventListener() {},
     dispatchEvent() {},
+    // 검색은 입력이 멈춘 뒤 주소를 맞춘다. 이 시험은 주소를 보지 않는다.
+    setTimeout() {},
+    clearTimeout() {},
   };
   const plain = (type) => (all) => ({ type, props: all });
   const { load, mount } = createRenderer({
@@ -101,7 +104,7 @@ async function open(path, down, { props = {}, wish = [], features } = {}) {
       },
       useParams: () => ({ storeId: STORE }),
       useRouter: () => ({ push() {}, replace() {}, back() {} }),
-      useSearchParams: () => new URLSearchParams(),
+      useSearchParams: () => new URLSearchParams({ q: '만천홍' }),
       usePathname: () => '/',
     },
     'next-auth/react': {
@@ -117,7 +120,8 @@ async function open(path, down, { props = {}, wish = [], features } = {}) {
       ButtonLabel: plain('span'),
     },
     '@/components/LoadingButton': { LoadingButton: plain('button') },
-    '@/components/ProductCard': { __esModule: true, default: () => null },
+    '@greenhub/ui/components/progress': { Progress: () => null },
+    '@greenhub/ui/components/input': { InputSection: plain('div'), inputClassName: '' },
     '@/components/ProductPhoto': {
       __esModule: true,
       default: () => null,
@@ -217,6 +221,14 @@ const SCREENS = [
     path: '@/app/category/page',
     none: '공동구매',
     shown: '이번 주 회차',
+    fails: ['products', 'profile', 'rounds'],
+  },
+  {
+    // 상품 기본 가격(9,000원)은 회차 판매가가 아니므로 어느 때에도 보이지 않는다.
+    name: '검색',
+    path: '@/app/search/page',
+    none: '9,000원',
+    shown: '12,000원',
     fails: ['products', 'profile', 'rounds'],
   },
   {
