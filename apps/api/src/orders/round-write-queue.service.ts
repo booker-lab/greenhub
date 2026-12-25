@@ -21,7 +21,8 @@ export class RoundWriteQueueService {
   /** 앞줄. 비어 있을 때만 `waiting`의 차례가 온다. */
   private readonly waitingFirst: Array<() => void> = [];
   private readonly waiting: Array<() => void> = [];
-  private readonly insideTask = new AsyncLocalStorage<true>();
+  /** 지금 줄 안인지. 줄 안에서 등록해 뒤에 도는 작업도 이 값을 물려받으므로, 일이 끝나면 `active`를 끈다. */
+  private readonly currentTask = new AsyncLocalStorage<{ active: boolean }>();
   private busy = false;
 
   /**
@@ -33,13 +34,22 @@ export class RoundWriteQueueService {
     task: () => Promise<T>,
     options: { first?: boolean; startWhenLate?: boolean } = {},
   ): Promise<T> {
-    if (this.insideTask.getStore()) {
+    if (this.currentTask.getStore()?.active) {
       return Promise.reject(new Error('회차 쓰기 줄 안에서 다시 줄을 설 수 없습니다.'));
     }
     const line = options.first ? this.waitingFirst : this.waiting;
     return new Promise<T>((resolve, reject) => {
-      const perform = () =>
-        this.insideTask.run(true, () => Promise.resolve().then(task).then(resolve, reject));
+      const perform = () => {
+        const current = { active: true };
+        return this.currentTask.run(current, () =>
+          Promise.resolve()
+            .then(task)
+            .finally(() => {
+              current.active = false;
+            })
+            .then(resolve, reject),
+        );
+      };
       const start = () => {
         let released = false;
         const release = () => {

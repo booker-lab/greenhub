@@ -126,6 +126,16 @@ describe('회차 쓰기 줄(RoundWriteQueueService)', () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
+  it('줄 안에서 등록했어도 그 일이 끝난 뒤에 도는 작업은 줄을 설 수 있다', async () => {
+    const queue = new RoundWriteQueueService();
+    let later!: Promise<string>;
+    await queue.run(async () => {
+      later = sleep(100).then(() => queue.run(async () => '뒤에 한 일'));
+    });
+    await jest.advanceTimersByTimeAsync(100);
+    await expect(later).resolves.toBe('뒤에 한 일');
+  });
+
   it('멈추면 안 되는 마무리는 기다림이 상한을 넘으면 거절하지 않고 바로 한다', async () => {
     const queue = new RoundWriteQueueService();
     const stuck = Promise.allSettled(
