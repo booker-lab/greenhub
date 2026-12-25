@@ -372,7 +372,17 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 - [x] **2026-10-15 사용자 콘솔 확인: 켜져 있다.** 운영 `green-e4fe3` `(default)` 재해 복구 화면: PITR 사용 설정, 보관 7일, 가장 이른 버전 2026-10-08 23:46 KST. 예약 백업 일일, 보관 14일(주간 백업 없음). 같은 날 Google Cloud 콘솔 백업 목록 확인: 2026-10-09부터 10-15까지 매일 새벽(약 00:30~01:20 KST) 백업 7개가 생성돼 있고 각각 14일 뒤 만료된다. 남은 일: 비운영 프로젝트(또는 새 데이터베이스)로 복구 연습 1회. 이전 기록: 운영 Firestore 백업은 손으로 돌리는 `scripts/backup-firestore.mjs`(로컬 JSON)뿐이었다. **2026-10-09 결정: 켠다.** PITR과 일일 관리형 백업을 GCP 콘솔에서 사용자가 켠다(이 저장소 작업 환경에는 GCP 권한이 없다). 켠 뒤 비운영 프로젝트 복구 연습을 한 번 한다.
 
 ### ROUND-HOLD-ABUSE-LIMITS
+- [ ] **2026-12-25 보강, 운영 배포 뒤 확인만 남음**: 같은 회차에서 결제하지 않은 예약이 3번 만료된 손님은 마지막 만료부터 1시간 동안 새 주문을 받지 않는다(`docs/specs/api/orders.md` §5). 결제 전 예약이 섞인 채 회차가 한도로 마감되면 운영 텔레그램이 온다. 받은 뒤 할 일은 회차 런북 §6.9다. 첫 회차에서 정상 손님이 이 제한에 걸리지 않는지 본다.
 - [x] **2026-10-10 결정**: 결제 없이 자리를 묶어 두지 못하게 상한을 건다. **2026-10-12 구현 완료(2026-10-13 운영 반영)**: 주문 요청 수량·회차 품목 수 입력 상한(#422), 같은 고객의 같은 회차 활성 결제 예약 최대 3건(#427, `ROUND-PAYMENT-RETRY-DOUBLE-HOLD`의 이전 예약 유지는 그대로, `checkout-hold-per-user.spec.ts`), 운영에서 판매자 초대 가입 외 `POST /auth/register` 403(#474, `auth.service.ts` `register`). **2026-10-18 결정으로 운영은 판매자 초대 가입을 포함한 이메일 가입과 이메일 로그인을 모두 403으로 거부하도록 바뀌었다**(`docs/specs/api/auth.md` §7, 2026-10-20 `71085566` 운영 반영). 운영 외 환경의 register·login은 그대로 열려 있다.
+
+### ROUND-ORDER-QUEUE-FINALIZE
+- [ ] 결제 확정·취소·만료도 회차 주문 만들기와 같은 줄에 세운다. 지금은 주문 만들기만 줄을 서고, 나머지가 같은 회차 문서에서 겹치면 Firestore 트랜잭션 재시도에 기댄다. 한도와 금액은 트랜잭션이 지키므로 겹칠 때의 지연과 실패를 줄이는 일이다.
+
+### ALIMTALK-RESULT-SUCCESS-VALUES
+- [ ] 첫 실제 알림톡이 나간 뒤 그 알림 기록의 `notifications.resultCheck`에서 `status`와 `rslt`를 본다. `UNCONFIRMED`면 알리고가 돌려준 값을 성공 규칙(`parseAlimtalkResult`)이 아직 모르는 것이다. 휴대폰 도착을 확인하고 그 값을 규칙에 더한다.
+
+### SELLER-HOME-OPEN-ISSUES-ONLY
+- [ ] (급하지 않음) 판매자 홈의 운영 기록 조회가 쌓이면 열린 기록만 읽게 한다. 지금은 닫힌 기록도 함께 읽는다.
 
 ### OPERATION-ISSUE-MANUAL-RESOLVE
 - [x] **2026-10-13 #510 구현(2026-10-13 `098affbc` 운영 반영)**: 판매자·관리자가 메모와 함께 운영 기록을 `RESOLVED`로 닫는다. 정산 보류·환불 미확정 유형 3종은 관리자만 닫는다(판매자 운영 화면 `ResolveIssueModal`, 계약은 `docs/specs/mvp-sales-round-direct-delivery.md` `operationIssues`). 이전 기록: 환불 재시도·문자 재발송 외의 운영 기록은 닫을 방법이 없어 홈 경고와 아침 텔레그램 요약에 계속 남는다. **2026-10-10 결정**: 판매자·관리자가 메모를 남기고 닫는다. 운영 기록 API를 고치는 병행 PR #436 병합 뒤 구현한다.
@@ -424,6 +434,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
   2. (사용자) Vercel consumer Production의 결제 채널 키 공개 환경 변수를 LIVE가 나온 수단만 LIVE 채널 키로 바꾸고, 아직 LIVE가 없는 수단의 키는 지운다(카드만 LIVE면 `NEXT_PUBLIC_PORTONE_CARD_CHANNEL_KEY`=LIVE 키, `NEXT_PUBLIC_PORTONE_KAKAOPAY_CHANNEL_KEY` 삭제). TEST 키를 남기면 그 수단이 선택지에 보이고, #829 배포 뒤에는 그 결제가 확정되지 않고 환불된다. 공개 변수는 빌드 때 굳으므로 Redeploy에서 "Use project's Ignore Build Step"을 꺼야 새 키로 빌드된다.
   3. ~~운영 설정 점검 재실행~~ **완료**: 사용자가 2026-10-13 Railway에 `PORTONE_STORE_ID`를 넣었고, run `38407326491`(main `1c703a5b`)에서 `portone_store_id_set`·`portone_store_id_matches_consumer`를 포함한 전 항목 PASS(success).
   4. (보안 세션) #426과 결제 정합성 PR 병합 → 배포. 이어서 `payments.service.spec.ts:311` ESLint 1건 수정과 CI eslint 단계 추가(`API-LINT-BASELINE`).
+     - **#829를 합칠 때 유지할 것(2026-12-25)**: 결제 실패 웹훅을 받으면 PortOne을 다시 읽고 끝난 결제만 닫는 판단, 필요 없어진 재배송비만 닫는 `closeUnneededCharge`, 다른 저장과 함께 운영 기록을 여는 `stageIssue`. #829에서 트랜잭션 안에서 `createOrMergeIssue`를 부르는 곳은 커밋된 뒤 알림을 따로 보내게 고친다.
   5. 첫 회차를 열기 전에 시험용 회차에서 실제 결제·환불 1건 시험(NEXT 항목, 런북 §4.3).
   이전 기록: 2026-10-13 운영 설정 점검(#503, run `38386740268`)에서 Railway API에 `PORTONE_STORE_ID`가 없었다(FAIL). 그 전 기록: 결제 확정은 PortOne 결제의 상태와 금액만 확인한다. 상점·통화·채널 확인 PR #426은 아직 병합되지 않았다(2026-10-10 기준 열림). 소비자 앱은 `channelKey`를 공개 환경 변수에서 넘기므로, 운영 PortOne 상점에 TEST 채널이 함께 있으면 테스트 결제로 금액만 맞춘 `PAID`가 실제 주문을 확정할 수 있다. 파일럿 전에 PortOne 콘솔에서 운영 상점의 TEST 채널 유무를 확인하고(사용자), #426 병합 여부를 정한다. #426(보안 세션)이 이 항목을 소유한다. 병합 전 조건: 운영 결제 채널 키가 LIVE, API `PORTONE_STORE_ID`와 consumer `NEXT_PUBLIC_PORTONE_STORE_ID` 일치, `RAILWAY_ENVIRONMENT_NAME=production`(아니면 결제가 자동 환불·취소된다).
 
