@@ -7,6 +7,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
+import path from 'node:path';
 import { toFirestoreFields } from '../dev/local/seed-seller-orders.mjs';
 
 export const EMULATOR = {
@@ -41,17 +42,22 @@ export async function assertEmulatorPortsFree() {
   }
 }
 
+/** 전역 설치 없이 lockfile에 고정된 scripts devDependency를 쓴다(scripts/test-rules.mjs와 같다). */
+const FIREBASE_ENTRY = 'scripts/node_modules/firebase-tools/lib/bin/firebase.js';
+
 /** firebase CLI로 Auth·Firestore 에뮬레이터를 띄운다. 반환값의 stop()으로 프로세스 트리를 끈다. */
 export function startEmulators({ root, logFile }) {
-  const command = process.platform === 'win32' ? 'firebase.cmd' : 'firebase';
+  const entry = path.join(root, FIREBASE_ENTRY);
+  if (!fs.existsSync(entry)) {
+    throw new Error('firebase-tools가 없습니다. pnpm install을 먼저 실행하세요.');
+  }
   const child = spawn(
-    command,
-    ['emulators:start', '--only', 'auth,firestore', '--project', EMULATOR.projectId],
+    process.execPath,
+    [entry, 'emulators:start', '--only', 'auth,firestore', '--project', EMULATOR.projectId],
     {
       cwd: root,
       // 하네스의 node-guard(NODE_OPTIONS)는 next dev 전용이라 에뮬레이터에는 넘기지 않는다.
       env: { ...process.env, NODE_OPTIONS: '' },
-      shell: process.platform === 'win32',
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
