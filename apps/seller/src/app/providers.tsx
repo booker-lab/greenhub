@@ -7,7 +7,7 @@ import { createContext, useContext, useEffect, useMemo, useRef } from 'react';
 import { AppToaster } from '@/components/AppToaster';
 import { useFirebaseAuth } from '@/hooks/useFirebaseAuth';
 import { getApiBaseUrl } from '@/lib/api-base-url';
-import { startSessionKeepAlive } from '@/lib/session-keepalive';
+import { probedAccessToken, startSessionKeepAlive } from '@/lib/session-keepalive';
 
 const FirebaseReadyContext = createContext<{ ready: boolean; request: () => void }>({
   ready: false,
@@ -43,20 +43,25 @@ function TokenErrorGuard({ children }: { children: React.ReactNode }) {
 
 // 주문·준비 화면을 켜 둔 동안 2분마다 세션을 다시 확인해 jwt callback이 API 토큰을 만료 전에
 // 갱신하게 한다. SessionProvider의 refetchInterval은 확인이 한 번만 실패해도(약한 전파) 세션을
-// 비로그인으로 바꾸므로 쓰지 않는다. 실패는 무시하고, 새 토큰을 받았을 때만 update()로 바꾼다.
-// 숨은 탭에서는 주기 확인을 건너뛰고, 다시 보이게 되면 즉시 1회 확인한다.
+// 비로그인으로 바꾸므로 쓰지 않는다. 창 복귀 확인(refetchOnWindowFocus)도 같은 까닭으로 끈다. 실패하면 세션을
+// 그대로 두고 20초 뒤 한 번 더 확인하고, 새 토큰을 받았을 때만 update()로 바꾼다.
+// 숨은 탭에서는 주기 확인을 건너뛰고, 다시 보이게 되면 즉시 1회 확인한다. 정말 끝난 세션은 API가 거절할 때
+// 아래 SessionAuthorityRecheck가 로그아웃시킨다.
 function SessionKeepAlive() {
   const { data: session, status, update } = useSession();
   const accessTokenRef = useRef(session?.user?.accessToken);
   accessTokenRef.current = session?.user?.accessToken;
+  const refreshOverdueRef = useRef(false);
+  refreshOverdueRef.current = session?.user?.refreshOverdue === true;
   const updateRef = useRef(update);
   updateRef.current = update;
 
   useEffect(() => {
     if (status !== 'authenticated') return;
     return startSessionKeepAlive({
-      probeAccessToken: async () => (await getSession({ broadcast: false }))?.user?.accessToken,
+      probeAccessToken: async () => probedAccessToken((await getSession({ broadcast: false }))?.user),
       currentAccessToken: () => accessTokenRef.current,
+      refreshOverdue: refreshOverdueRef.current,
       syncSession: () => {
         void updateRef.current();
       },
@@ -108,7 +113,7 @@ export default function Providers({
 }) {
   return (
     <AppToaster>
-      <SessionProvider session={session}>
+      <SessionProvider session={session} refetchOnWindowFocus={false}>
         <SessionKeepAlive />
         <SessionAuthorityRecheck />
         <TokenErrorGuard>{children}</TokenErrorGuard>
