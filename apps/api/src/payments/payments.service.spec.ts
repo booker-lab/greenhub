@@ -621,8 +621,17 @@ describe('재배송비 결제 수명주기', () => {
     });
   });
 
-  it('재배송비 실패 웹훅과 중복 웹훅은 FAILED 상태로 한 번만 수렴한다', async () => {
+  it('필요 없어진 재배송비의 실패 웹훅과 중복 웹훅은 FAILED 상태로 한 번만 수렴한다', async () => {
     const fixture = makeChargePayment();
+    fixture.records.set('orderCharges/charge-1', {
+      ...fixture.records.get('orderCharges/charge-1')!,
+      createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
+    });
+    fixture.records.set('orders/order-1', {
+      ...fixture.records.get('orders/order-1')!,
+      status: 'CANCELLED',
+    });
+    fixture.portone.getPayment.mockResolvedValue({ status: 'FAILED', amount: { total: 5000 } });
     const facade = new PaymentsService(
       fixture.firestore as never,
       fixture.portone as never,
@@ -645,7 +654,7 @@ describe('재배송비 결제 수명주기', () => {
       status: 'FAILED',
       failedAt: expect.anything(),
     });
-    expect(fixture.portone.getPayment).not.toHaveBeenCalled();
+    expect(fixture.portone.getPayment).toHaveBeenCalledTimes(1);
   });
 
   it('재배송비 결제 금액이나 주문 관계가 다르면 확정하지 않는다', async () => {
@@ -790,7 +799,6 @@ describe('결제 확정 뒤 결제사 되돌림 웹훅', () => {
   });
 
   it.each<[string, Record<string, Data>]>([
-    ['PENDING 주문', { 'orders/order-1': { ...acceptedOrder, status: 'PENDING' } }],
     ['우리 쪽에서 취소한 주문', { 'orders/order-1': { ...acceptedOrder, status: 'CANCELLED' } }],
     [
       '환불 claim이 걸린 결제',
@@ -814,12 +822,24 @@ describe('결제 확정 뒤 결제사 되돌림 웹훅', () => {
       data: { paymentId: 'order-1', storeId: 'portone-store' },
     });
 
+    expect(fixture.finalization.cancelPendingOrder).not.toHaveBeenCalled();
+    expect(fixture.issueWriter.createOrMergeIssue).not.toHaveBeenCalled();
+    expect(fixture.portone.getPayment).not.toHaveBeenCalled();
+  });
+
+  it('결제 대기 주문의 취소 웹훅은 PortOne에서도 취소됐을 때 닫고 되돌림 기록을 남기지 않는다', async () => {
+    const fixture = makeFacade({ 'orders/order-1': { ...acceptedOrder, status: 'PENDING' } });
+
+    await fixture.service.handleWebhook({
+      type: 'Transaction.Cancelled',
+      data: { paymentId: 'order-1', storeId: 'portone-store' },
+    });
+
     expect(fixture.finalization.cancelPendingOrder).toHaveBeenCalledWith(
       'order-1',
       'payment_failed',
     );
     expect(fixture.issueWriter.createOrMergeIssue).not.toHaveBeenCalled();
-    expect(fixture.portone.getPayment).not.toHaveBeenCalled();
   });
 
   it('결제 실패 웹훅은 확정 주문에서 기존처럼 아무 기록도 남기지 않는다', async () => {

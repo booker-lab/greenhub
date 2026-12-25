@@ -173,7 +173,7 @@ describe('legacy daily capacity 정책', () => {
     const fixture = makeFinalization();
     const service = new PaymentsService(
       fixture.firestore as never,
-      {} as never,
+      { getPayment: jest.fn().mockResolvedValue({ status: 'FAILED' }) } as never,
       fixture.service,
       {} as never,
       { isOrderChargePaymentId: jest.fn().mockReturnValue(false) } as never,

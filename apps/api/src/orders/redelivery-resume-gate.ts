@@ -5,12 +5,7 @@ import { isOrderCancellationInProgress } from './order-cancellation-state';
 
 type OrderRecord = Record<string, any>;
 
-const CHARGE_STATUSES = new Set<RedeliveryPaymentState>([
-  'PENDING',
-  'PAID',
-  'FAILED',
-  'REFUNDED',
-]);
+const CHARGE_STATUSES = new Set<RedeliveryPaymentState>(['PENDING', 'PAID', 'REFUNDED']);
 
 export function isCurrentRedeliveryPaymentRequired(order: OrderRecord): boolean {
   const hold = order['deliveryHold'] as OrderRecord | null | undefined;
@@ -153,15 +148,16 @@ export function resolveRedeliveryPaymentActionability(input: {
     return { ...base, status: 'MISMATCHED', canPay: false, paid: false, requiresRecovery: true };
   }
 
-  const status = CHARGE_STATUSES.has(charge['status'])
-    ? (charge['status'] as RedeliveryPaymentState)
-    : 'MISMATCHED';
+  // 실패로 닫힌 청구도 지금 보류에 필요하면 다시 결제할 수 있다. 결제를 요청하면 PENDING으로 돌아가므로 응답도
+  // PENDING으로 답한다(손님 앱은 FAILED와 canPay를 함께 받지 않는다).
+  const stored = charge['status'] === 'FAILED' ? 'PENDING' : charge['status'];
+  const status = CHARGE_STATUSES.has(stored) ? (stored as RedeliveryPaymentState) : 'MISMATCHED';
   return {
     ...base,
     status,
     canPay: status === 'PENDING' && !cancelling,
     paid: status === 'PAID',
-    requiresRecovery: status === 'FAILED' || status === 'REFUNDED' || status === 'MISMATCHED',
+    requiresRecovery: status === 'REFUNDED' || status === 'MISMATCHED',
   };
 }
 

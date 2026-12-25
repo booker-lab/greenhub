@@ -1,0 +1,45 @@
+import { type PortoneClient, PortoneError } from '../portone.client';
+
+type PaymentData = Awaited<ReturnType<PortoneClient['getPayment']>>;
+
+// 다시 결제되지 않는 한 돈이 잡히지 않는 끝난 상태. 이때만 주문이나 청구를 닫을 수 있다.
+const ENDED_PROVIDER_STATUSES = new Set(['FAILED', 'CANCELLED']);
+
+/**
+ * PortOne이 지금 말하는 결제 상태.
+ * - paid: 결제됐다. 확정 경로로 보낸다.
+ * - ended: 실패·취소로 끝났다. 주문이나 청구를 닫아도 된다.
+ * - open: 결제창이 열려 있거나 결과를 기다리는 중이거나 일부만 취소됐다. 닫지 않는다.
+ * - unknown: 조회하지 못했거나 PortOne에 아직 결제가 없다. 닫지 않고 정기 작업에 맡긴다.
+ */
+export type ProviderPaymentOutcome =
+  | { kind: 'paid'; payment: PaymentData }
+  | { kind: 'ended'; status: string }
+  | { kind: 'open'; status: string }
+  | { kind: 'unknown'; label: string };
+
+/**
+ * 실패·취소 웹훅 한 통으로 주문이나 재배송비를 닫기 전에 묻는 공용 판단. 앞선 시도의 웹훅이 늦게 오거나 다시
+ * 올 수 있어, 웹훅 종류가 아니라 이 결과를 따른다. 조회 오류를 던지지 않는다.
+ */
+export async function readProviderPaymentOutcome(
+  portone: PortoneClient,
+  paymentId: string,
+): Promise<ProviderPaymentOutcome> {
+  let payment: PaymentData;
+  try {
+    payment = await portone.getPayment(paymentId);
+  } catch (error) {
+    return {
+      kind: 'unknown',
+      label:
+        error instanceof PortoneError
+          ? `status=${error.status} type=${error.type}`
+          : `error=${error instanceof Error ? error.name : 'unknown'}`,
+    };
+  }
+  if (payment.status === 'PAID') return { kind: 'paid', payment };
+  return ENDED_PROVIDER_STATUSES.has(payment.status)
+    ? { kind: 'ended', status: payment.status }
+    : { kind: 'open', status: payment.status };
+}

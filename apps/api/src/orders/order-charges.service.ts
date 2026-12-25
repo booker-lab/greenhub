@@ -83,7 +83,9 @@ export class OrderChargesService {
           ) {
             throw new ConflictException('현재 배송 보류와 기존 결제 기록이 일치하지 않습니다.');
           }
-          result = this.withPaymentParams(previousCharge);
+          result = this.withPaymentParams(
+            this.reopenFailedCharge(tx, previousChargeId, previousCharge),
+          );
           return;
         }
         result = await this.escalateRepeatedFailure(tx, orderRef, order, input, heldAt);
@@ -97,7 +99,7 @@ export class OrderChargesService {
         if (!isChargeForCurrentHold({ ...order, id: input.orderId }, existingCharge, chargeId)) {
           throw new ConflictException('기존 결제 기록이 현재 배송 보류와 일치하지 않습니다.');
         }
-        result = this.withPaymentParams(existingCharge);
+        result = this.withPaymentParams(this.reopenFailedCharge(tx, chargeId, existingCharge));
         tx.update(orderRef, {
           redeliveryChargeId: chargeId,
           redeliveryChargeHoldAt: heldAt,
@@ -140,6 +142,21 @@ export class OrderChargesService {
       });
     });
     return result!;
+  }
+
+  /**
+   * 실패로 닫힌 청구를 손님이 다시 결제하려 하면 PENDING으로 되돌린다. PENDING이어야 매분 작업과 손님 결제 확인이
+   * 웹훅 없이도 결제를 찾는다. PortOne은 결제가 끝나지 않은 결제 ID로 다시 결제할 수 있어 ID는 그대로 쓴다.
+   */
+  private reopenFailedCharge(tx: any, chargeId: string, charge: Record<string, any>) {
+    if (charge['status'] !== 'FAILED') return charge;
+    const reopened = {
+      status: 'PENDING',
+      failedAt: null,
+      updatedAt: this.firestore.Timestamp.now(),
+    };
+    tx.update(this.firestore.doc(`orderCharges/${chargeId}`), reopened);
+    return { ...charge, ...reopened };
   }
 
   private async escalateRepeatedFailure(

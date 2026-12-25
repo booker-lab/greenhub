@@ -25,6 +25,7 @@ import {
   isFinalizationRefundUnfinished,
   RefundInFlightException,
 } from './_lib/refund-ownership';
+import { readProviderPaymentOutcome } from './_lib/provider-payment-outcome';
 import {
   isStalledRefundingCancellation,
   ORDER_CANCELLATION_STALLED_TYPE,
@@ -154,11 +155,8 @@ export class PaymentsService {
       if (dto.type === 'Transaction.Cancelled') {
         await this.settleFinalizationRefundOnProviderCancel(orderId, order);
       }
-      await this.finalization.cancelPendingOrder(orderId, 'payment_failed');
-      if (
-        order['status'] !== 'PENDING' &&
-        (PROVIDER_CANCELLATION_EVENTS.has(dto.type) || PROVIDER_DISPUTE_EVENTS.has(dto.type))
-      ) {
+      if (order['status'] === 'PENDING') return this.settlePendingOrderByProvider(orderId);
+      if (PROVIDER_CANCELLATION_EVENTS.has(dto.type) || PROVIDER_DISPUTE_EVENTS.has(dto.type)) {
         return this.reconcileProviderReversal(orderId, dto);
       }
       return { ok: true };
@@ -169,6 +167,31 @@ export class PaymentsService {
       return { ok: true, reason: 'payment_not_paid' };
     }
     return this.finalization.finalizePaidOrder(orderId, paymentData);
+  }
+
+  /**
+   * 결제 대기 주문에 완료가 아닌 웹훅이 왔을 때. 웹훅만 보고 닫지 않고 PortOne을 다시 읽어 실패·취소로 끝났을
+   * 때만 닫는다. 결제됐으면 확정하고, 진행 중이거나 읽지 못하면 그대로 두어 15분 정리가 본다.
+   */
+  private async settlePendingOrderByProvider(orderId: string) {
+    const fresh = (await this.firestore.doc(`orders/${orderId}`).get()).data();
+    // 끝나지 않은 확정 환불이 있으면 그 환불을 끝낸 시도가 주문을 닫는다.
+    if (fresh?.['status'] !== 'PENDING' || isFinalizationRefundUnfinished(fresh)) {
+      return { ok: true };
+    }
+    const outcome = await readProviderPaymentOutcome(this.portone, orderId);
+    if (outcome.kind === 'paid') {
+      return this.finalization.finalizePaidOrder(orderId, outcome.payment);
+    }
+    if (outcome.kind === 'ended') {
+      await this.finalization.cancelPendingOrder(orderId, 'payment_failed');
+      return { ok: true };
+    }
+    if (outcome.kind === 'unknown') {
+      this.logger.warn(`[PaymentsWebhook] 결제 상태 확인 보류 orderId=${orderId} ${outcome.label}`);
+      return { ok: true, reason: 'payment_lookup_deferred' };
+    }
+    return { ok: true, reason: 'payment_in_progress' };
   }
 
   /**

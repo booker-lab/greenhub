@@ -128,7 +128,7 @@ webhook-signature
 1. `paymentId`가 `order-charge-` prefix이면 재배송비 결제 경로로 분기한다.
 2. 본 결제라면 `orders/{paymentId}`를 조회한다.
 3. `Transaction.Ready`는 상태 변경 없이 무시한다.
-4. `Transaction.Paid`가 아닌 이벤트는 아직 처리 가능한 `PENDING` 주문을 `payment_failed`로 취소·release하는 경로로 보낸다. 끝나지 않은 확정 환불(`finalizationRefund`)이 있는 주문은 여기서 취소하지 않는다(§6 "확정과 확정 환불의 배타성"). `Transaction.Cancelled`는 그 환불을 PortOne 재조회로 먼저 마무리해 본다.
+4. `Transaction.Paid`가 아닌 이벤트가 `PENDING` 주문에 오면 웹훅 종류만 보고 닫지 않고 PortOne을 다시 읽는다(`readProviderPaymentOutcome()`, 재배송비와 공용). 실패·취소(`FAILED`·`CANCELLED`)로 끝났을 때만 `payment_failed`로 취소·release하고, `PAID`면 `finalizePaidOrder()`로 확정한다. 진행 중(`READY`·`PAY_PENDING`·부분 취소 등)이거나 조회하지 못하거나 결제가 아직 없으면 그대로 두고 200으로 답하며 §7의 15분 정리가 본다. `PENDING`이 아니면 PortOne을 읽지 않는다. 직접 증거: `failed-webhook-provider-check.spec.ts`. 끝나지 않은 확정 환불(`finalizationRefund`)이 있는 주문은 여기서 취소하지 않는다(§6 "확정과 확정 환불의 배타성"). `Transaction.Cancelled`는 그 환불을 PortOne 재조회로 먼저 마무리해 본다.
    `PENDING`이 아닌 주문에 `Transaction.Cancelled`·`Transaction.PartialCancelled`·`Transaction.CancelPending`·`Transaction.DisputeCreated`가 오면
    주문·결제·정산 문서는 바꾸지 않고 결제사 상태·정산 상태를 담은 `PROVIDER_REVERSAL_DETECTED` critical 운영 기록을 남긴다.
    취소 계열은 우리 쪽 취소·환불 흐름이 소유한 경우(주문 `CANCELLED`, 결제 `CANCELLED`/`refundedAt`/`refundClaim`, `finalizationRefund`)를 제외하고, 분쟁은 항상 기록한다. 재전송은 같은 기록에 합치고, 관리자가 이미 닫은 기록은 다시 열지 않는다(최신 상태 정보만 합치고 알림·정산 보류를 다시 만들지 않는다, 2026-10-25). 새 취소·분쟁은 `cancellationId`·이벤트 유형이 달라 다른 기록이 된다.
@@ -398,10 +398,14 @@ order-charge-{chargeId}
 REDELIVERY_FEE
 ```
 
-`OrderChargePaymentService`는 webhook에서 다음을 검증한다.
+`Transaction.Paid`가 아닌 웹훅은 본 결제와 같이 PortOne을 다시 읽는다. `PAID`면 확정하고, 실패·취소로 끝났으면 아래 `웹훅 밖 수렴`과 같은 기준(다시 필요해질 수 없는 청구이고 만든 지 24시간이 지남)일 때만 `FAILED`로 닫는다. 지금 보류에 필요한 청구는 실패해도 `PENDING`으로 남아 같은 결제 ID로 다시 결제할 수 있다. 진행 중이거나 조회하지 못하면 바꾸지 않고 매분 작업에 맡긴다.
+
+이미 `FAILED`인 청구도 지금 보류에 필요하면 다시 결제할 수 있다. 주문 응답의 `redeliveryPayment`는 `PENDING`·`canPay: true`로 답하고, 손님이 결제를 요청하면 청구를 `PENDING`으로 되돌린다(그래야 매분 작업과 손님 결제 확인이 웹훅 없이도 결제를 찾는다). 고객 사유 종결도 `FAILED`를 `PENDING`과 같게 다룬다(24시간 보호, 종결 직전 PortOne 확인).
+
+`OrderChargePaymentService`는 `Transaction.Paid` webhook에서 다음을 검증한다.
 
 - charge 존재
-- 상태가 `PENDING` 또는 `FAILED`(실패 webhook 뒤 실제 결제가 확정된 경우)
+- 상태가 `PENDING` 또는 `FAILED`(닫힌 뒤 실제 결제가 확정된 경우)
 - type이 `REDELIVERY_FEE`
 - 저장된 `portonePaymentId`와 webhook payment ID 일치
 - PortOne 원격 상태 `PAID`
@@ -428,12 +432,12 @@ REDELIVERY_FEE
 | 원격 결과 | 처리 |
 |---|---|
 | `PAID` | 웹훅과 같은 `finalizePaid()`로 확정한다. 필요 없는 결제(취소 주문·보류 해소·교체·주문 없음)는 기존대로 `PAID`(+`unneededPaidAt`) 기록 뒤 환불한다. 웹훅과 겹쳐도 finalize 트랜잭션의 상태 확인과 환불 claim으로 반영·환불은 한 번이다. 검증 불일치(금액 등)는 확정하지 않고 오류 로그만 남긴다 |
-| `READY`·`FAILED`·`404 + PAYMENT_NOT_FOUND`, 현재 보류에 필요한 청구 | 바꾸지 않는다. `FAILED`는 손님 화면에서 결제 버튼을 닫고 복구 필요로 바꾸므로(`resolveRedeliveryPaymentActionability`) 같은 결제 ID로 다시 시도할 수 있게 `PENDING`으로 둔다 |
-| `READY`·`FAILED`·`404 + PAYMENT_NOT_FOUND`, 다시 필요해질 수 없는 청구(주문 없음·주문 `CANCELLED`·현재 보류와 불일치)이고 만든 지 24시간이 지남 | 기존 `markFailed()`로 `FAILED`. 필요 여부는 같은 트랜잭션에서 주문을 다시 읽어 판정한다. 그 뒤 PortOne `Transaction.Paid`가 와도 `finalizePaid()`가 `FAILED`를 받아 기록·환불한다 |
+| `READY`·`FAILED`·`404 + PAYMENT_NOT_FOUND`, 현재 보류에 필요한 청구 | 바꾸지 않는다. 이 작업은 `FAILED`를 다시 조회하지 않으므로 같은 결제 ID로 다시 결제한 것을 찾을 수 있게 `PENDING`으로 둔다 |
+| `READY`·`FAILED`·`404 + PAYMENT_NOT_FOUND`, 다시 필요해질 수 없는 청구(주문 없음·주문 `CANCELLED`·현재 보류와 불일치)이고 만든 지 24시간이 지남 | `closeUnneededCharge()`로 `FAILED`. 필요 여부는 같은 트랜잭션에서 주문을 다시 읽어 판정한다. 그 뒤 PortOne `Transaction.Paid`가 와도 `finalizePaid()`가 `FAILED`를 받아 기록·환불한다 |
 | `CANCELLED`·`PARTIAL_CANCELLED`·가상계좌 발급·결제 대기 등 그 밖의 상태 | 바꾸지 않고 다음 조회로 남긴다 |
 | 인증·네트워크·시간 초과 등 그 밖의 오류 | 상태를 바꾸지 않는다. 오류 로그(`[OrderChargeScheduler]`, 상태·유형만)와 `PAYMENT_LOOKUP_FAILED`(critical, `chargeId`, `paymentId: null`, 키 `charge-payment-lookup-failed:{chargeId}`) 운영 기록을 남긴다. 같은 청구는 하나로 합쳐지고 새로 열릴 때만 알리며, 조회 간격 때문에 매분 기록되지 않는다 |
 
-새 상태는 만들지 않는다. 확정·실패 기록은 각각 기존 `finalizePaid()`·`markFailed()`만 거치므로 그 경로의 검증(#540 병합 뒤 채널·통화 검증 포함)이 그대로 적용된다. E2E 가짜 PortOne(`e2e-portone.client.ts`)은 `order-charge-` 접두어를 뗀 chargeId가 이번 실행 범위일 때만 fixture대로 답하고, 범위 밖 재배송비 결제에는 닿지 않는다(`404 E2E_PAYMENT_OUT_OF_SCOPE`, 상태 변경 없음).
+새 상태는 만들지 않는다. 확정·실패 기록은 각각 `finalizePaid()`·`closeUnneededCharge()`만 거치므로 그 경로의 검증(#540 병합 뒤 채널·통화 검증 포함)이 그대로 적용된다. E2E 가짜 PortOne(`e2e-portone.client.ts`)은 `order-charge-` 접두어를 뗀 chargeId가 이번 실행 범위일 때만 fixture대로 답하고, 범위 밖 재배송비 결제에는 닿지 않는다(`404 E2E_PAYMENT_OUT_OF_SCOPE`, 상태 변경 없음).
 
 확정 뒤 환불이 멈춘 `PAID` 재배송비(취소 주문·`unneededPaidAt`)는 웹훅 재전송이 없어도 10분 작업이 이어받는다(§8 "중단된 환불 마무리"). 매분 경로는 `PENDING`만 훑는다. 손님 화면의 즉시 확인은 §11 "재배송비 결제 확인"이 맡는다.
 
@@ -479,7 +483,7 @@ REDELIVERY_FEE
 
 - `Transaction.Paid`에서 원격 결제를 재조회하고 `PAID` 상태·금액·charge/order 연결 관계 검증
 - 식별자·금액 불일치 시 charge를 확정하지 않음, 현재 보류에 필요 없는 승인 결제는 기록 후 환불
-- 실패 webhook 중복 시 `FAILED`로 한 번 수렴
+- 실패 webhook은 PortOne 상태를 따름: 필요한 청구는 `PENDING` 유지·재결제 가능, 필요 없어진 24시간 넘은 청구만 `FAILED`로 한 번 수렴(`failed-webhook-provider-check.spec.ts`)
 - 손님 재배송비 결제 확인: 주문 당사자만, 연결된 `PENDING` 청구만 조회, 청구별 10초 간격 하한(동시 요청도 1회 조회), 원격 `PAID`면 `finalizePaid()`로 확정(취소 주문은 환불 1회), 비`PAID`·404·조회 오류는 청구 불변·운영 기록 없음, 웹훅·scheduler와 겹쳐도 반영 1회(`order-charge-payment-check.spec.ts`, `test/mvp-sales-round.e2e-spec.ts`)
 - 웹훅 밖 수렴: 15분 넘은 `PENDING`만 조회, 원격 `PAID`면 `finalizePaid()`로 확정(필요 없는 결제는 기록 뒤 환불 1회), 웹훅과 동시 실행에서 반영·환불 1회, 원격 비`PAID`·404는 현재 보류에 필요한 청구를 바꾸지 않음, 다시 필요해질 수 없는 24시간 넘은 청구만 `FAILED`, 조회 오류·시간 초과는 상태 불변·청구별 합쳐지는 기록, 조회 간격·실행 겹침·한 실행 50건·동시 4건 상한(`order-charge-pending-reconcile.spec.ts`), 웹훅 없이 재배송비가 확정돼 재배송이 재개되는 통합 흐름(`test/mvp-sales-round.e2e-spec.ts`)
 - paid 재배송비 환불의 동시 호출·완료 후 재시도에서 PortOne 환불 1회
@@ -674,6 +678,7 @@ export interface Payment {
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-25 | 결제 실패·취소 웹훅은 PortOne을 다시 읽어 실패·취소로 끝난 결제만 닫음(§5·§10). 지금 보류에 필요한 재배송비는 실패해도, 이미 `FAILED`여도 다시 결제할 수 있음 |
 | 2026-12-23 | 주문 확정과 확정 환불을 배타적으로 만들고 한 결제의 환불 키를 하나로 고정(§6). 다른 시도가 처리 중이면 환불 완료 대신 `503`, 중단된 확정 환불과 취소가 끝난 주문의 본 결제 환불은 10분 작업이 같은 키로 최대 5회 이어받아 끝냄(§8). 두 표시의 키가 다르거나 읽을 수 없는 표시는 환불하지 않고 운영 기록으로 넘김. 자동 환불은 소유권 트랜잭션에서 최신 주문으로 대상을 다시 확인하고, 취소 호출자는 다른 시도가 환불 중이면 취소를 끝내지 않음(§9 상태별 표) |
 | 2026-12-05 | #904 후속 — 취소 주문 결제 환불을 첫 요청부터 `verifyProviderFirst`로 보냄. 환불 실패는 기존 `cancellation`을 지키며 `REFUND_FAILED`·`autoRefundFailures`만 갱신. 재시도 환불 성공 시 `PENDING`+`REFUND_FAILED` 주문을 `CANCELLED`·`COMPLETED`로 닫고 결제 예약 반환. `PENDING` 정리 작업은 finalization 실패를 `PAYMENT_LOOKUP_FAILED`로 기록하지 않고, 자동 재시도 5회 뒤 건너뜀 |
 | 2026-12-23 | 10분 작업에 멈춘 취소 알림(`ORDER_CANCELLATION_STALLED`) 추가(§8) |

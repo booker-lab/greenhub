@@ -1,0 +1,233 @@
+// 회차 주문의 결제·취소·재배송비를 실제 서비스끼리 이어 보는 시험 세계.
+// 외부(PortOne·알림·텔레그램)만 가짜이고 Firestore는 OCC 하네스를 쓴다.
+import { OperationIssueWriterService } from '../../src/operations/operation-issue-writer.service';
+import { OrderCapacityService } from '../../src/orders/order-capacity.service';
+import { OrderChargesService } from '../../src/orders/order-charges.service';
+import { resolveRedeliveryPaymentActionability } from '../../src/orders/redelivery-resume-gate';
+import { RoundOrderCreateService } from '../../src/orders/round-order-create.service';
+import { RoundOrderLifecycleService } from '../../src/orders/round-order-lifecycle.service';
+import { OrderChargePaymentService } from '../../src/payments/order-charge-payment.service';
+import { PaymentFinalizationService } from '../../src/payments/payment-finalization.service';
+import { PaymentRefundService } from '../../src/payments/payment-refund.service';
+import { PaymentsService } from '../../src/payments/payments.service';
+import { PortoneError } from '../../src/payments/portone.client';
+import { SettlementsService } from '../../src/settlements/settlements.service';
+import { createOccFirestore } from './firestore-occ-fake';
+
+type Data = Record<string, any>;
+
+export const ROUND_PRICE = 30000;
+export const REDELIVERY_FEE = 5000;
+export const HELD_AT = '2027-01-26T00:00:00.000Z';
+
+export function customerFaultHold(heldAt: string, overrides: Data = {}): Data {
+  return {
+    heldAt,
+    reasonCode: 'CUSTOMER_UNREACHABLE',
+    reasonMessage: '연락이 닿지 않음',
+    customerResponsible: true,
+    redeliveryFee: REDELIVERY_FEE,
+    nextContactAt: null,
+    nextDeliveryAt: null,
+    resolvedAt: null,
+    ...overrides,
+  };
+}
+
+export function createRoundPaymentWorld() {
+  const occ = createOccFirestore();
+  occ.seed('stores/s', { id: 's', salesMode: 'round_direct', ownerId: 'seller' });
+  occ.seed('users/u', { id: 'u', name: '고객' });
+  occ.seed('products/p', { id: 'p', storeId: 's' });
+  occ.seed('saleRounds/r', {
+    id: 'r',
+    storeId: 's',
+    status: 'OPEN',
+    closeReason: null,
+    cancellation: null,
+    schedule: {
+      orderOpenAt: '2026-01-01T00:00:00.000Z',
+      orderCloseAt: '2099-01-01T00:00:00.000Z',
+      timezone: 'Asia/Seoul',
+    },
+    deliveryRegion: { city: '이천시' },
+    limits: { maxDeliveryAddresses: 15, maxItemQuantity: 30 },
+    counters: {
+      reservedDeliveryAddresses: 0,
+      reservedItemQuantity: 0,
+      orderedDeliveryAddresses: 0,
+      orderedItemQuantity: 0,
+      heldOrderCount: 0,
+    },
+  });
+  occ.seed('saleRoundItems/i', {
+    id: 'i',
+    roundId: 'r',
+    storeId: 's',
+    productId: 'p',
+    productNameSnapshot: '난',
+    productImageUrlSnapshot: null,
+    roundPrice: ROUND_PRICE,
+    saleLimitQuantity: 10,
+    reservedQuantity: 0,
+    orderedQuantity: 0,
+    displayOrder: 0,
+    status: 'ACTIVE',
+  });
+
+  // PortOne 쪽 결제 상태. 없으면 404 PAYMENT_NOT_FOUND다.
+  const provider = new Map<string, string>();
+  const amounts = new Map<string, number>();
+  const portone = {
+    getPayment: jest.fn(async (id: string) => {
+      const status = provider.get(id);
+      if (!status) throw new PortoneError(404, 'PAYMENT_NOT_FOUND', '없는 결제');
+      return {
+        id,
+        status,
+        amount: { total: amounts.get(id) ?? ROUND_PRICE },
+        method: { type: 'CARD' },
+        transactionId: `tx-${id}`,
+      };
+    }),
+    refund: jest.fn(async (id: string, ..._rest: unknown[]) => {
+      provider.set(id, 'CANCELLED');
+    }),
+  };
+
+  const firestore = occ.firestore as never;
+  const opsAlerts = { enabled: true, send: jest.fn().mockResolvedValue(true) };
+  const issueWriter = new OperationIssueWriterService(firestore, opsAlerts as never);
+  const retention = { saveRecord: jest.fn().mockResolvedValue({}) } as never;
+  const notifications = { sendToUser: jest.fn().mockResolvedValue(undefined) };
+  const capacity = new OrderCapacityService(firestore);
+  const refunds = new PaymentRefundService(firestore, portone as never, issueWriter, retention);
+  const chargePayments = new OrderChargePaymentService(firestore, portone as never, issueWriter);
+  const payments = new PaymentsService(
+    firestore,
+    portone as never,
+    new PaymentFinalizationService(
+      firestore,
+      portone as never,
+      notifications as never,
+      { log: jest.fn() } as never,
+      capacity,
+      issueWriter,
+      retention,
+      refunds,
+    ),
+    refunds,
+    chargePayments,
+    issueWriter,
+  );
+  const settlements = new SettlementsService(
+    firestore,
+    { get: () => undefined } as never,
+    issueWriter,
+  );
+  const lifecycle = new RoundOrderLifecycleService(
+    firestore,
+    payments,
+    settlements,
+    capacity,
+    undefined,
+    notifications as never,
+  );
+  const create = new RoundOrderCreateService(firestore, capacity, retention);
+  const charges = new OrderChargesService(firestore, issueWriter);
+
+  const order = (orderId: string) => occ.getData(`orders/${orderId}`) as Data;
+  const patchOrder = (orderId: string, patch: Data) =>
+    occ.seed(`orders/${orderId}`, { ...order(orderId), ...patch });
+
+  async function placeOrder(attempt = 'attempt-0001'): Promise<string> {
+    const created = (await create.create('s', 'u', {
+      productId: 'p',
+      quantity: 1,
+      saleType: 'normal',
+      deliveryMethod: 'direct',
+      deliveryAddress: { address: '경기도 이천시 중리천로 1', addressDetail: '1', zipCode: '1' },
+      deliveryPhone: '010-1234-5678',
+      roundId: 'r',
+      roundItems: [{ roundItemId: 'i', quantity: 1 }],
+      clientOrderRequestId: attempt,
+      acknowledgedOrders: [],
+    } as never)) as Data;
+    return created['orderId'] as string;
+  }
+
+  const webhook = (type: string, paymentId: string) =>
+    payments.handleWebhook({ type, data: { paymentId, storeId: 'portone-store' } } as never);
+
+  /** 결제까지 끝난 주문. 접수 알림은 지워 이후 알림만 세게 한다. */
+  async function placePaidOrder(): Promise<string> {
+    const orderId = await placeOrder();
+    provider.set(orderId, 'PAID');
+    await webhook('Transaction.Paid', orderId);
+    notifications.sendToUser.mockClear();
+    return orderId;
+  }
+
+  /** 고객 책임으로 보류돼 재배송비를 기다리는 주문. */
+  async function placeHeldOrder(): Promise<string> {
+    const orderId = await placePaidOrder();
+    patchOrder(orderId, { status: 'DELIVERY_HELD', deliveryHold: customerFaultHold(HELD_AT) });
+    const round = occ.getData('saleRounds/r') as Data;
+    occ.seed('saleRounds/r', { ...round, counters: { ...round['counters'], heldOrderCount: 1 } });
+    return orderId;
+  }
+
+  /** 손님이 재배송비 결제 버튼을 누를 때 서버가 하는 일. */
+  async function requestRedeliveryFee(orderId: string): Promise<Data> {
+    const charge = (await charges.createRedeliveryFeeCharge({
+      storeId: 's',
+      orderId,
+      requesterId: 'u',
+      idempotencyKey: `redelivery:${orderId}:first`,
+    })) as Data;
+    amounts.set(charge['portonePaymentId'], REDELIVERY_FEE);
+    return charge;
+  }
+
+  const redeliveryPayment = (orderId: string) => {
+    const current = { ...order(orderId), id: orderId } as Data;
+    const charge = occ.getData(`orderCharges/${current['redeliveryChargeId']}`) as Data | undefined;
+    return resolveRedeliveryPaymentActionability({
+      order: current,
+      chargeExists: charge !== undefined,
+      charge,
+    });
+  };
+
+  const issues = (type?: string) =>
+    occ
+      .listData('operationIssues/')
+      .filter((issue) => !type || issue['type'] === type) as Data[];
+
+  return {
+    occ,
+    firestore,
+    provider,
+    portone,
+    payments,
+    chargePayments,
+    capacity,
+    settlements,
+    lifecycle,
+    charges,
+    issueWriter,
+    opsAlerts,
+    notifications,
+    order,
+    patchOrder,
+    placeOrder,
+    placePaidOrder,
+    placeHeldOrder,
+    requestRedeliveryFee,
+    redeliveryPayment,
+    webhook,
+    issues,
+  };
+}
+
+export type RoundPaymentWorld = ReturnType<typeof createRoundPaymentWorld>;

@@ -25,6 +25,7 @@ import {
   PortoneError,
   createPortoneRefundIdempotencyKey,
 } from './portone.client';
+import { readProviderPaymentOutcome } from './_lib/provider-payment-outcome';
 
 type PaymentData = Awaited<ReturnType<PortoneClient['getPayment']>>;
 
@@ -77,7 +78,7 @@ export type OrderChargePaymentCheckResult =
 
 /**
  * 고객 사유 종결 직전 재배송비 확인 결과.
- * - not_pending: 청구가 없거나 PENDING이 아니어서 PortOne을 조회하지 않았다(트랜잭션이 기존 판정표로 다시 본다).
+ * - not_pending: 청구가 없거나 다시 결제할 수 있는 상태(PENDING·FAILED)가 아니어서 PortOne을 조회하지 않았다(트랜잭션이 기존 판정표로 다시 본다).
  * - not_paid: PortOne이 결제 없음·결제 전(READY)·실패·취소라고 답했다. 돈이 잡혀 있지 않다.
  * - finalized: PortOne이 PAID라 웹훅과 같은 finalizePaid로 확정했다(재배송을 해야 하므로 종결 불가).
  * - inconclusive: 조회 실패·시간 초과·간격 안 재조회·가상계좌 대기 등 결제 여부를 확정하지 못했다(종결 불가).
@@ -88,16 +89,11 @@ export type ClosureChargeCheckResult = 'not_pending' | 'not_paid' | 'finalized' 
 // 가상계좌 발급·결제 대기·부분 취소 등은 결제 여부를 확정할 수 없어 종결을 막는다.
 const CLOSURE_PROVIDER_NOT_PAID_STATUSES = new Set(['READY', 'FAILED', 'CANCELLED']);
 
-type MarkFailedOptions = {
-  // 웹훅 밖 수렴 전용: 만든 지 충분히 지났고 주문에 더는 필요 없는 청구만 FAILED로 닫는다.
-  onlyIfUnneededCreatedBeforeMs?: number;
-};
-
 /**
  * 웹훅 밖 재배송비 확인 한 건의 결과.
  * - skipped: 이미 확정됐거나 간격 안에 다른 실행이 조회해 이번에는 조회하지 않았다.
  * - finalized: PortOne이 PAID라 웹훅과 같은 finalizePaid를 거쳤다.
- * - failed: 주문에 필요 없어진 오래된 청구이고 PortOne에 돈이 없어 기존 markFailed로 닫았다.
+ * - failed: 주문에 필요 없어진 오래된 청구이고 PortOne에 돈이 없어 FAILED로 닫았다.
  * - left_pending: PAID가 아니어서 그대로 두었다(손님이 같은 결제를 다시 시도할 수 있다).
  * - lookup_failed: PortOne 조회 실패·시간 초과. 상태를 바꾸지 않았다.
  * - finalize_failed: 확정·환불 경로가 오류로 끝났다(검증 불일치·환불 진행 중 등).
@@ -272,11 +268,37 @@ export class OrderChargePaymentService {
       return { ok: true, reason: 'transaction_ready_ignored' };
     }
     if (type !== 'Transaction.Paid') {
-      return this.markFailed(chargeId, paymentId);
+      return this.settlePendingChargeByProvider(chargeId, paymentId);
     }
 
     const paymentData = await this.portone.getPayment(paymentId);
     return this.finalizePaid(chargeId, paymentId, paymentData);
+  }
+
+  /**
+   * 완료가 아닌 웹훅이 왔을 때. 본 결제와 같이 PortOne을 다시 읽어 그 상태를 따른다. 실패로 끝났어도 지금 보류에
+   * 필요한 청구는 PENDING으로 두어 같은 결제 ID로 다시 결제할 수 있게 한다(매분 작업과 같은 기준). 진행 중이거나
+   * 읽지 못하면 그대로 두고 매분 작업에 맡긴다.
+   */
+  private async settlePendingChargeByProvider(chargeId: string, paymentId: string) {
+    const snap = await this.firestore.doc(`orderCharges/${chargeId}`).get();
+    if (!snap.exists) return { ok: false, reason: 'charge_not_found' };
+    const charge = snap.data() as Record<string, any>;
+    if (charge['portonePaymentId'] !== paymentId) {
+      throw new BadRequestException('재배송비 결제 정보가 일치하지 않습니다.');
+    }
+    if (charge['status'] !== 'PENDING') return { ok: true, reason: 'already_processed' };
+
+    const outcome = await readProviderPaymentOutcome(this.portone, paymentId);
+    if (outcome.kind === 'paid') return this.finalizePaid(chargeId, paymentId, outcome.payment);
+    if (outcome.kind === 'ended') return this.closeUnneededCharge(chargeId, paymentId);
+    if (outcome.kind === 'unknown') {
+      this.logger.warn(
+        `[PaymentsWebhook] 재배송비 결제 상태 확인 보류 chargeId=${chargeId} ${outcome.label}`,
+      );
+      return { ok: true, reason: 'payment_lookup_deferred' };
+    }
+    return { ok: true, reason: 'payment_in_progress' };
   }
 
   /**
@@ -378,7 +400,8 @@ export class OrderChargePaymentService {
           const snap = await tx.get(chargeRef);
           if (!snap.exists) return 'not_pending';
           const charge = snap.data() as Record<string, any>;
-          if (charge['status'] !== 'PENDING') return 'not_pending';
+          // FAILED도 손님이 다시 결제할 수 있으므로 PENDING과 같이 PortOne에 묻는다.
+          if (!['PENDING', 'FAILED'].includes(charge['status'])) return 'not_pending';
           if (charge['type'] !== 'REDELIVERY_FEE' || charge['portonePaymentId'] !== paymentId) {
             return 'inconclusive';
           }
@@ -442,7 +465,7 @@ export class OrderChargePaymentService {
    * 웹훅이 빠져도 재배송비 결제가 PENDING에 남지 않게 하는 매분 확인.
    * 15분보다 오래된 PENDING 청구를 PortOne에 직접 조회해 PAID면 웹훅과 같은 finalizePaid로 확정한다
    * (필요 없어진 결제면 기존 로직대로 기록 뒤 환불). PAID가 아니면 손님이 같은 결제를 다시 시도할 수
-   * 있게 그대로 두고, 주문에 더는 필요 없는 오래된 청구만 기존 markFailed로 닫는다.
+   * 있게 그대로 두고, 주문에 더는 필요 없는 오래된 청구만 closeUnneededCharge로 닫는다.
    */
   @Cron(CronExpression.EVERY_MINUTE)
   async reconcilePendingCharges() {
@@ -553,9 +576,7 @@ export class OrderChargePaymentService {
       return 'left_pending';
     }
     try {
-      const result = await this.markFailed(chargeId, paymentId, {
-        onlyIfUnneededCreatedBeforeMs: Date.now() - UNNEEDED_CHARGE_FAIL_MIN_AGE_MS,
-      });
+      const result = await this.closeUnneededCharge(chargeId, paymentId);
       return result['status'] === 'FAILED' ? 'failed' : 'left_pending';
     } catch (error) {
       this.logPendingChargeError('실패 기록 보류', chargeId, error);
@@ -772,7 +793,9 @@ export class OrderChargePaymentService {
     return response;
   }
 
-  private async markFailed(chargeId: string, paymentId: string, options: MarkFailedOptions = {}) {
+  /** 돈이 잡혀 있지 않은 청구를 FAILED로 닫는다. 만든 지 24시간이 지났고 주문에 더는 필요 없는 청구만 닫는다. */
+  private async closeUnneededCharge(chargeId: string, paymentId: string) {
+    const createdBeforeMs = Date.now() - UNNEEDED_CHARGE_FAIL_MIN_AGE_MS;
     // Retry purity: the post-transaction decision must come only from the
     // committed attempt's return value. An outer `let result` would leak an
     // aborted attempt's decision across OCC retry.
@@ -788,17 +811,15 @@ export class OrderChargePaymentService {
         if (charge['status'] !== 'PENDING') {
           return { ok: true, reason: 'already_processed' };
         }
-        if (options.onlyIfUnneededCreatedBeforeMs !== undefined) {
-          // FAILED는 손님 화면에서 결제 버튼을 닫으므로(복구 필요) 현재 보류에 필요한 청구는 닫지 않는다.
-          const createdAtMs = toMillis(charge['createdAt']);
-          if (createdAtMs === null || createdAtMs >= options.onlyIfUnneededCreatedBeforeMs) {
-            return { ok: true, reason: 'charge_too_recent' };
-          }
-          const orderSnap = await tx.get(this.firestore.doc(`orders/${charge['orderId']}`));
-          const order = orderSnap.exists ? (orderSnap.data() as Record<string, any>) : undefined;
-          if (!this.isChargePermanentlyUnneeded(order, charge, chargeId)) {
-            return { ok: true, reason: 'charge_still_needed' };
-          }
+        // 매분 작업은 FAILED를 다시 조회하지 않으므로, 손님이 다시 결제할 수 있는 청구는 닫지 않는다.
+        const createdAtMs = toMillis(charge['createdAt']);
+        if (createdAtMs === null || createdAtMs >= createdBeforeMs) {
+          return { ok: true, reason: 'charge_too_recent' };
+        }
+        const orderSnap = await tx.get(this.firestore.doc(`orders/${charge['orderId']}`));
+        const order = orderSnap.exists ? (orderSnap.data() as Record<string, any>) : undefined;
+        if (!this.isChargePermanentlyUnneeded(order, charge, chargeId)) {
+          return { ok: true, reason: 'charge_still_needed' };
         }
         const now = this.firestore.Timestamp.now();
         tx.update(chargeRef, { status: 'FAILED', failedAt: now, updatedAt: now });
