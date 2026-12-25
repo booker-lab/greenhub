@@ -22,8 +22,7 @@ export const OrderCard = memo(function OrderCard({ order }: { order: Order }) {
 
   // 취소가 끝나지 않은 주문은 원래 상태 이름 대신 취소 진행을 보이고 준비 시작을 권하지 않는다.
   const cancelLabel = cancellationLabel(order);
-  const canPrepare =
-    !cancelLabel && (order.status === 'ACCEPTED' || order.status === 'CONFIRMED');
+  const canPrepare = !cancelLabel && (order.status === 'ACCEPTED' || order.status === 'CONFIRMED');
   const productSummary = summarizeOrderProducts(order);
   const detailHref = `/orders/${order.id}`;
   // 수량: 주문 전체 수량. 상품이 여러 종이면 "총"을 붙인다. 숫자가 아니면 그리지 않는다.

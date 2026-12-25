@@ -36,9 +36,7 @@ const BEFORE_DELIVERY: ReadonlySet<Order['status']> = new Set<Order['status']>([
 ]);
 
 /** 주문 상세의 안내 문장. 취소가 없거나 끝났으면 null. */
-export function cancellationGuide(
-  order: CancellationOrder & Pick<Order, 'status'>,
-): string | null {
+export function cancellationGuide(order: CancellationOrder & Pick<Order, 'status'>): string | null {
   if (!isCancellationUnfinished(order)) return null;
   const packing = BEFORE_DELIVERY.has(order.status) ? '준비하거나 포장하지 마세요. ' : '';
   return isCancellationStopped(order)

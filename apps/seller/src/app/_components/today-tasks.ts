@@ -54,19 +54,20 @@ function stoppedCancelHref([first, ...rest]: ReadonlyArray<Pick<Order, 'id' | 's
 export function buildTodayTasks({
   orders,
   openIssueCount = 0,
+  unreadableIssueCount = 0,
   inactiveCount = 0,
   today = todayKey(),
 }: {
   orders: readonly Order[];
   openIssueCount?: number;
+  /** 형식이 깨져 읽지 못한 열린 운영 기록 수 */
+  unreadableIssueCount?: number;
   /** 비활성 상품 수 — 상품 집계를 믿을 수 없으면 0을 넘긴다. */
   inactiveCount?: number;
   today?: string;
 }): TaskRow[] {
   const tomorrow = addDays(today, 1);
-  const roundAwaitingPrep = orders.filter(
-    (order) => isRoundOrder(order) && awaitsPrepare(order),
-  );
+  const roundAwaitingPrep = orders.filter((order) => isRoundOrder(order) && awaitsPrepare(order));
   const roundAwaitingDelivery = orders.filter((order) => {
     if (!isRoundOrder(order) || !ROUND_DELIVERY_STATUSES.includes(order.status)) return false;
     if (isCancellationUnfinished(order)) return false;
@@ -89,6 +90,13 @@ export function buildTodayTasks({
       key: 'operations',
       dot: DOT_PROBLEM,
       label: `운영 확인 ${openIssueCount}건 보기`,
+      href: '/operations',
+    });
+  if (unreadableIssueCount > 0)
+    tasks.push({
+      key: 'operations-unreadable',
+      dot: DOT_PROBLEM,
+      label: `읽지 못한 운영 기록 ${unreadableIssueCount}건 확인`,
       href: '/operations',
     });
   if (stoppedCancels.length > 0)

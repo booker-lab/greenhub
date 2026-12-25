@@ -1,7 +1,7 @@
 'use client';
 
 import { useSession } from 'next-auth/react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   attachManualResolutions,
   isValidManualResolveMemo,
@@ -13,9 +13,12 @@ import {
   readStoreOperationIssueList,
 } from '@/app/orders/[id]/operation-issues';
 import { apiJson } from '@/lib/api';
+import { startVisiblePolling } from '@/lib/visible-polling';
+import { SELLER_ORDERS_POLL_INTERVAL_MS } from './useOrders.freshness';
 
 // 가게 전체 운영 기록(환불·결제·연락·사진 확인 필요 등). 환불 재시도·문자 재발송은 주문 상세에서 하고,
 // 자동으로 닫히지 않는 기록은 여기서 메모와 함께 "해결로 닫기"를 한다.
+// 화면이 보이는 동안 주문과 같은 간격으로 조용히 다시 읽는다(불러오는 중 표시를 켜지 않는다).
 export function useStoreOperationIssues() {
   const { data: session } = useSession();
   const storeId = session?.user.storeId ?? null;
@@ -27,31 +30,57 @@ export function useStoreOperationIssues() {
   const [error, setError] = useState<string | null>(null);
   const [hasLoaded, setHasLoaded] = useState(false);
 
-  const reload = useCallback(async () => {
-    if (!storeId || !token) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    try {
-      const payload = await apiJson(
-        `/stores/${encodeURIComponent(storeId)}/operation-issues`,
-        token,
-      );
-      setIssues(attachManualResolutions(payload, readStoreOperationIssueList(payload, storeId)));
-      setUnreadableCount(countUnreadableOperationIssues(payload, { storeId }));
-      setHasLoaded(true);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : '운영 기록을 불러오지 못했습니다.');
-    } finally {
-      setLoading(false);
-    }
-  }, [storeId, token]);
+  const requestIdRef = useRef(0);
+  const inFlightRef = useRef(false);
+
+  const load = useCallback(
+    async (background: boolean) => {
+      requestIdRef.current += 1;
+      const requestId = requestIdRef.current;
+      const isCurrent = () => requestIdRef.current === requestId;
+      if (!storeId || !token) {
+        inFlightRef.current = false;
+        setLoading(false);
+        return;
+      }
+      inFlightRef.current = true;
+      if (!background) {
+        setLoading(true);
+        setError(null);
+      }
+      try {
+        const payload = await apiJson(
+          `/stores/${encodeURIComponent(storeId)}/operation-issues`,
+          token,
+        );
+        if (!isCurrent()) return;
+        setIssues(attachManualResolutions(payload, readStoreOperationIssueList(payload, storeId)));
+        setUnreadableCount(countUnreadableOperationIssues(payload, { storeId }));
+        setHasLoaded(true);
+        setError(null);
+      } catch (caught) {
+        if (!isCurrent()) return;
+        setError(caught instanceof Error ? caught.message : '운영 기록을 불러오지 못했습니다.');
+      } finally {
+        if (isCurrent()) {
+          inFlightRef.current = false;
+          setLoading(false);
+        }
+      }
+    },
+    [storeId, token],
+  );
+
+  const reload = useCallback(() => load(false), [load]);
 
   useEffect(() => {
     void reload();
-  }, [reload]);
+    return startVisiblePolling(
+      () => void load(true),
+      () => inFlightRef.current,
+      SELLER_ORDERS_POLL_INTERVAL_MS,
+    );
+  }, [load, reload]);
 
   /** 메모와 함께 기록을 닫고 목록을 다시 읽는다. 실패하면 서버 메시지를 담은 오류를 던진다. */
   const resolveIssue = useCallback(

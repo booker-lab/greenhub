@@ -40,18 +40,21 @@ describe('취소가 끝나지 않은 주문의 표시', () => {
   it.each([
     ['in_progress', '취소 처리 중', '환불을 처리하고 있어요'],
     ['stopped', '취소가 멈췄어요', '관리자에게 알려 주세요'],
-  ] as const)('%s이면 상태 대신 "%s"를 보이고 준비 시작을 권하지 않는다', (progress, label, guide) => {
-    const listed = card({ cancellationProgress: progress });
-    expect(listed).toContain(label);
-    expect(listed).not.toContain('결제 완료');
-    expect(listed).not.toContain('준비 시작');
+  ] as const)(
+    '%s이면 상태 대신 "%s"를 보이고 준비 시작을 권하지 않는다',
+    (progress, label, guide) => {
+      const listed = card({ cancellationProgress: progress });
+      expect(listed).toContain(label);
+      expect(listed).not.toContain('결제 완료');
+      expect(listed).not.toContain('준비 시작');
 
-    const detail = info({ cancellationProgress: progress });
-    expect(detail).toContain(label);
-    expect(detail).not.toContain('결제 완료');
-    expect(detail).toContain('준비하거나 포장하지 마세요');
-    expect(detail).toContain(guide);
-  });
+      const detail = info({ cancellationProgress: progress });
+      expect(detail).toContain(label);
+      expect(detail).not.toContain('결제 완료');
+      expect(detail).toContain('준비하거나 포장하지 마세요');
+      expect(detail).toContain(guide);
+    },
+  );
 
   it('이미 배송한 주문의 환불에는 포장 안내를 하지 않는다', () => {
     const detail = info({ status: 'DELIVERED', cancellationProgress: 'stopped' });
