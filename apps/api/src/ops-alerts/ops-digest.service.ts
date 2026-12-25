@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
+import { AlertOnJobFailure } from '../common/job-failure-alert';
 import { acquireJobLease, completeJobLease, seoulDailySlotKey } from '../common/job-lease';
 import { FirestoreService } from '../firestore/firestore.service';
 import { PROVIDER_REVERSAL_ISSUE_TYPE } from '../settlements/_lib/provider-reversal-hold';
@@ -122,6 +123,7 @@ export class OpsDigestService {
   // 텔레그램에 실제로 닿았을 때만 그날 요약을 끝난 것으로 적는다. 못 보냈거나 08:30에 서버가 꺼져 있었으면
   // 10분 감시 작업(OpsWatchService)이 오전 안에 다시 부른다.
   @Cron('30 8 * * *', { timeZone: 'Asia/Seoul' })
+  @AlertOnJobFailure('아침 운영 요약')
   async sendDailyDigest(): Promise<void> {
     if (!this.alerts.enabled) return;
     const acquired = await acquireJobLease(this.firestore, {

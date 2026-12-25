@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { forwardRef, Inject, Injectable, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import { AlertOnJobFailure } from '../common/job-failure-alert';
 import { toFirestoreData } from '../common/firestore/firestore-data';
 import { FirestoreService } from '../firestore/firestore.service';
 import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
@@ -444,6 +445,7 @@ export class NotificationsService {
   // ── 스케줄러: 공동구매 자동 확정·취소 (매 1분) ──
   // isProcessed: true인 항목은 쿼리에서 제외하고, 처리 직전 트랜잭션 lease로 중복 처리를 막는다.
   @Cron(CronExpression.EVERY_MINUTE)
+  @AlertOnJobFailure('공동구매 마감')
   async processGroupBuyDeadlines() {
     const now = new Date();
 
@@ -470,6 +472,7 @@ export class NotificationsService {
 
   // ── 스케줄러: 마감 2시간 전 알림 (매 10분) ──
   @Cron('*/10 * * * *')
+  @AlertOnJobFailure('공동구매 마감 임박 안내')
   async notifyDeadlineSoon() {
     const in2h = new Date(Date.now() + 2 * 60 * 60 * 1000);
     const in2h10 = new Date(Date.now() + 2 * 60 * 60 * 1000 + 10 * 60 * 1000);
