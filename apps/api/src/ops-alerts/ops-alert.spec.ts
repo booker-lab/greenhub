@@ -210,7 +210,7 @@ describe('운영 알림의 처리할 화면 링크', () => {
     const { existsSync } = require('node:fs') as typeof import('node:fs');
     const { join } = require('node:path') as typeof import('node:path');
     const app = join(__dirname, '../../../seller/src/app');
-    const paths = [...Object.values(OPS_ALERT_LINKS).map((link) => link.path), '/orders/[id]'];
+    const paths = [...Object.values(OPS_ALERT_LINKS).map((link) => link.path), '/orders/[id]', '/sale-rounds/[id]'];
     for (const path of paths) {
       expect({ path, exists: existsSync(join(app, path, 'page.tsx')) }).toEqual({
         path,
