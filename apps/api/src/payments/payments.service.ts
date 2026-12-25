@@ -385,6 +385,11 @@ export class PaymentsService {
     return this.refunds.refundByOrderId(orderId, reason, options);
   }
 
+  /** 결제 전에 취소된 주문에 뒤늦게 확인된 결제의 멈춘 환불을 사람이 다시 시도한다(취소 마무리·안내 포함). */
+  async retryCancelledOrderRefund(orderId: string): Promise<void> {
+    await this.finalization.retryCancelledOrderRefund(orderId);
+  }
+
   /** 주문 상세 화면의 재배송비 결제 확인(주문 당사자만). */
   async checkOrderChargePayment(orderId: string, requesterId: string) {
     return this.orderChargePayments.checkOrderChargePayment(orderId, requesterId);

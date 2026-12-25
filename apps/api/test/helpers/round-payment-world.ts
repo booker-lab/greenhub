@@ -1,9 +1,11 @@
 // 회차 주문의 결제·취소·재배송비를 실제 서비스끼리 이어 보는 시험 세계.
 // 외부(PortOne·알림·텔레그램)만 가짜이고 Firestore는 OCC 하네스를 쓴다.
 import { OperationIssueWriterService } from '../../src/operations/operation-issue-writer.service';
+import { OperationsService } from '../../src/operations/operations.service';
 import { OrderCapacityService } from '../../src/orders/order-capacity.service';
 import { OrderChargesService } from '../../src/orders/order-charges.service';
 import { resolveRedeliveryPaymentActionability } from '../../src/orders/redelivery-resume-gate';
+import { PostDeliveryRefundService } from '../../src/orders/post-delivery-refund.service';
 import { RoundOrderCreateService } from '../../src/orders/round-order-create.service';
 import { RoundOrderLifecycleService } from '../../src/orders/round-order-lifecycle.service';
 import { OrderChargePaymentService } from '../../src/payments/order-charge-payment.service';
@@ -136,6 +138,20 @@ export function createRoundPaymentWorld() {
   );
   const create = new RoundOrderCreateService(firestore, capacity, retention);
   const charges = new OrderChargesService(firestore, issueWriter);
+  const postDeliveryRefunds = new PostDeliveryRefundService(
+    firestore,
+    payments,
+    settlements,
+    notifications as never,
+  );
+  const operations = new OperationsService(
+    firestore,
+    payments,
+    notifications as never,
+    issueWriter,
+    lifecycle,
+    postDeliveryRefunds,
+  );
 
   const order = (orderId: string) => occ.getData(`orders/${orderId}`) as Data;
   const patchOrder = (orderId: string, patch: Data) =>
@@ -216,6 +232,8 @@ export function createRoundPaymentWorld() {
     settlements,
     lifecycle,
     charges,
+    postDeliveryRefunds,
+    operations,
     issueWriter,
     opsAlerts,
     notifications,

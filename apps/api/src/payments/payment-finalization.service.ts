@@ -365,6 +365,19 @@ export class PaymentFinalizationService {
   }
 
   /**
+   * 이 경로가 맡은 취소 주문의 본 결제 환불을 사람이 다시 시도한다. 10분 작업의 이어받기와 같은 일을 하되 자동
+   * 재시도 상한을 보지 않는다. 다른 소유자가 진행 중인 취소면 아무것도 하지 않는다.
+   */
+  async retryCancelledOrderRefund(orderId: string) {
+    const orderSnap = await this.firestore.doc(`orders/${orderId}`).get();
+    const order = orderSnap.exists ? (orderSnap.data() as Record<string, any>) : null;
+    if (!order || !isAutomaticRefundTarget(order)) {
+      return { ok: true, reason: 'not_automatic_target' };
+    }
+    return this.refundCancelledOrderPayment(orderId, order);
+  }
+
+  /**
    * 확정 환불을 시작하거나 이어받아 끝내고, 환불이 실제로 끝났을 때만 주문을 닫거나 손님에게 알린다.
    * 다른 시도가 처리 중이면 RefundInFlightException을 던진다.
    */

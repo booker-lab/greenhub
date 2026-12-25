@@ -652,9 +652,18 @@ export interface Payment {
 - `PROVIDER_REVERSAL_DETECTED`: 확정된 주문에 결제사 쪽 취소·부분 취소·취소 대기·분쟁 웹훅 수신
 - `ORDER_CANCELLATION_STALLED`: 주문 취소가 끝나지 않고 멈춤(환불 중·환불 실패·마무리 전·마무리 실패, §8 "멈춘 취소 알림", 조치 버튼 없음)
 
-`AUTO_REFUND_FAILED`의 `RETRY_REFUND` 조치는 기존 환불 경로를 부른 뒤 결제 문서를 다시 읽어 `CANCELLED`/`REFUNDED`일 때만 `RESOLVED`로 바꾼다. 그 밖에는 `OPEN`을 유지하고 `failureCode`(`REFUND_PENDING`·`REFUND_NOT_CONFIRMED`·`PAYMENT_NOT_FOUND`·`PAYMENT_ORDER_MISMATCH` 등)를 남긴 뒤 `409`로 응답한다.
+`AUTO_REFUND_FAILED`의 `RETRY_REFUND` 조치는 환불만 하지 않고 진행 중이던 주문 취소(`isOrderCancellationInProgress()`)까지 끝낸다. 취소를 맡은 경로를 그대로 이어 가므로 처음 사유·환불 키를 쓰고, 이미 환불된 결제는 다시 요청하지 않는다.
 
-재배송비 환불 결과가 불명확하면 `AUTO_REFUND_FAILED`를 charge의 `storeId`, `paymentId: null`, `chargeId`로 기록한다. 그래서 가게 범위 운영 기록 목록에 보이고, `RETRY_REFUND`는 기록이 가리키는 `orderCharges/{chargeId}` 한 건만 `retryOrderChargeRefund()`로 다시 환불하고 charge가 `REFUNDED`일 때만 해결로 바꾼다. 취소된(취소 중인) 주문이나 필요 없어진 결제인지 최신 주문으로 확인하고, 아니면 환불하지 않고 `CHARGE_REFUND_NOT_ELIGIBLE`과 이유를 남긴다(`order-charge-refund-provider-ambiguity.spec.ts` C8, `operations.service.spec.ts` 재배송비 환불 기록 블록). 수정 전에 빈 `storeId`로 남은 기록은 가게 범위 조회로 닿지 않는다(BACKLOG `CHARGE-REFUND-ISSUE-ROUTING`).
+| 주문 | 이어 가는 경로 |
+|---|---|
+| 결제 전에 취소된 주문의 늦은 결제(§5) | `retryCancelledOrderRefund()`. 끝나면 `LATE_PAYMENT` 안내 |
+| 배송 후 환불을 시작한 주문 | `PostDeliveryRefundService.refund()`(처음 사유·메모·처리자) |
+| 그 밖의 회차 주문 | `cancelForRound()`. 자리·재배송비·정산까지 정리하고 결제된 주문이면 `ADMIN_REFUND` 안내 |
+| 예전 방식 주문(회차 아님) | 환불만 한다. 취소는 주문 화면에서 끝낸다 |
+
+그 뒤 결제 문서와 주문을 다시 읽어, 결제가 `CANCELLED`/`REFUNDED`이고 주문도 끝났을 때만 `RESOLVED`로 바꾼다(본 결제 기록은 주문이 `CANCELLED`, 재배송비 기록은 진행 중인 취소가 없음). 환불은 됐지만 주문이 끝나지 않았으면 `ORDER_CANCELLATION_INCOMPLETE`로 `OPEN`을 유지한다. 직접 증거: `operations-refund-retry-completes-order.spec.ts`. 그 밖에도 `OPEN`을 유지하고 `failureCode`(`REFUND_PENDING`·`REFUND_NOT_CONFIRMED`·`PAYMENT_NOT_FOUND`·`PAYMENT_ORDER_MISMATCH` 등)를 남긴 뒤 `409`로 응답한다.
+
+재배송비 환불 결과가 불명확하면 `AUTO_REFUND_FAILED`를 charge의 `storeId`, `paymentId: null`, `chargeId`로 기록한다. 그래서 가게 범위 운영 기록 목록에 보이고, `RETRY_REFUND`는 기록이 가리키는 `orderCharges/{chargeId}` 한 건을 `retryOrderChargeRefund()`로 다시 환불하고, 주문 취소가 진행 중이면 위와 같이 취소까지 끝낸 뒤 charge가 `REFUNDED`일 때만 해결로 바꾼다. 취소된(취소 중인) 주문이나 필요 없어진 결제인지 최신 주문으로 확인하고, 아니면 환불하지 않고 `CHARGE_REFUND_NOT_ELIGIBLE`과 이유를 남긴다(`order-charge-refund-provider-ambiguity.spec.ts` C8, `operations.service.spec.ts` 재배송비 환불 기록 블록). 수정 전에 빈 `storeId`로 남은 기록은 가게 범위 조회로 닿지 않는다(BACKLOG `CHARGE-REFUND-ISSUE-ROUTING`).
 
 이 이슈가 열려 있으면 상태를 추측하거나 PortOne 콘솔에서 반복 환불하지 않는다. 운영 조치는 `docs/specs/ops/mvp-sales-round-runbook.md`를 따른다.
 
@@ -681,6 +690,7 @@ export interface Payment {
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-25 | 운영 조치 `RETRY_REFUND`가 진행 중인 주문 취소까지 끝내고, 주문이 끝나지 않았으면 기록을 닫지 않음(§14) |
 | 2026-12-25 | 멈춘 취소 알림이 `REFUNDING`뿐 아니라 `REFUND_FAILED`·`LOCAL_PENDING`·`LOCAL_FAILED`도 봄(§8) |
 | 2026-12-25 | PortOne 취소 응답의 `cancellation.status`가 `SUCCEEDED`일 때만 환불 완료로 적음(§9) |
 | 2026-12-25 | 10분 작업이 결제 전에 취소된 회차 주문의 늦은 결제도 찾아 환불함(§8). 이미 취소된 주문의 결제를 환불하면 `LATE_PAYMENT` 안내를 한 번 보냄(§5) |
