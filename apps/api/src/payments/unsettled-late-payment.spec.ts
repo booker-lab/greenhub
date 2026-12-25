@@ -34,8 +34,8 @@ describe('결제를 확인했지만 끝내지 못한 닫힌 주문', () => {
   const webhook = (orderId: string) => world.webhook('Transaction.Paid', orderId);
   const notices = () => world.notifications.sendToUser.mock.calls.map((call) => call[4]);
   /** 주문이 닫힌 시각. 시험 세계의 문서 시각은 실제 시각이라 지금을 0시간으로 본다. */
-  async function placeExpired() {
-    const orderId = await world.placeOrder();
+  async function placeExpired(attempt?: string) {
+    const orderId = await world.placeOrder(attempt);
     world.patchOrder(orderId, { createdAt: new Date(Date.now() - 16 * MINUTE) });
     await world.payments.cleanupPendingOrders();
     expect(world.order(orderId)['cancelReason']).toBe('timeout');
@@ -144,6 +144,88 @@ describe('결제를 확인했지만 끝내지 못한 닫힌 주문', () => {
     await reconcile();
 
     expect(world.order(orderId)['status']).toBe('ACCEPTED');
+  });
+
+  describe('표시를 남기는 저장이 실패하고', () => {
+    /** `orderId`에 표시를 남기는 저장을 `times`번 실패시킨다. 지우는 저장과 다른 주문은 그대로 둔다. */
+    const failMark = (orderId: string, times: number) => {
+      const run = world.occ.firestore.runTransaction;
+      let left = times;
+      jest.spyOn(world.occ.firestore, 'runTransaction').mockImplementation((callback) =>
+        run((tx) =>
+          callback({
+            ...tx,
+            update: (ref, data) => {
+              if (left > 0 && ref.path === `orders/${orderId}` && data[MARK]) {
+                left -= 1;
+                throw new Error('표시 저장 실패');
+              }
+              tx.update(ref, data);
+            },
+          }),
+        ),
+      );
+    };
+    const failFinalizeOf = (orderId: string) => {
+      const finalization = world.payments['finalization'];
+      const finalize = finalization.finalizePaidOrder.bind(finalization);
+      jest.spyOn(finalization, 'finalizePaidOrder').mockImplementation((id, ...rest) =>
+        id === orderId ? Promise.reject(waitLimit()) : finalize(id, ...rest),
+      );
+    };
+
+    it('확정도 503이면 표시를 한 번 더 남겨 72시간이 지난 뒤에도 이어받는다', async () => {
+      const orderId = await placeExpired();
+      world.provider.set(orderId, 'PAID');
+      offset = LAST_CHECK;
+      failMark(orderId, 1);
+      failOnce(waitLimit());
+      await expect(reconcile()).resolves.toBeUndefined();
+      expect(world.order(orderId)[MARK]).toBeTruthy();
+
+      offset = LAST_CHECK + 30 * MINUTE;
+      await reconcile();
+      expect(world.order(orderId)).toMatchObject({ status: 'ACCEPTED', [MARK]: null });
+    });
+
+    it('두 번째 저장도 실패하면 나머지 주문을 처리한 뒤 작업 실패로 알린다', async () => {
+      const stuck = await placeExpired('attempt-stuck');
+      const others = [await placeExpired('attempt-1'), await placeExpired('attempt-2')];
+      for (const id of [stuck, ...others]) world.provider.set(id, 'PAID');
+      failMark(stuck, 2);
+      failFinalizeOf(stuck);
+      const alerts = { enabled: true, send: jest.fn().mockResolvedValue(true) };
+      Object.assign(world.payments, { __jobFailureOpsAlerts: alerts });
+
+      await expect(reconcile()).rejects.toThrow('확인한 결제를 다시 볼 표시를 남기지 못했습니다.');
+
+      expect(others.map((id) => world.order(id)['status'])).toEqual(['ACCEPTED', 'ACCEPTED']);
+      expect(world.order(stuck)['status']).toBe('CANCELLED');
+      expect(alerts.send).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(alerts.send.mock.calls)).toContain('멈춘 환불·늦은 결제 확인');
+    });
+
+    it('웹훅이면 확정의 오류를 그대로 답해 PortOne이 다시 보내게 한다', async () => {
+      const orderId = await placeExpired();
+      world.provider.set(orderId, 'PAID');
+      failMark(orderId, 2);
+      failOnce(waitLimit());
+      await expect(webhook(orderId)).rejects.toMatchObject({ status: 503 });
+
+      await webhook(orderId);
+      expect(world.order(orderId)).toMatchObject({ status: 'ACCEPTED', [MARK]: null });
+    });
+
+    it('환불 경로가 맡은 주문이면 표시를 다시 남기지 않고 작업도 실패로 보지 않는다', async () => {
+      const orderId = await placeCancelled();
+      world.provider.set(orderId, 'PAID');
+      failMark(orderId, 1);
+      world.portone.refund.mockRejectedValueOnce(new Error('응답 없음'));
+
+      await expect(reconcile()).resolves.toBeUndefined();
+      expect(world.order(orderId)[MARK]).toBeFalsy();
+      expect(world.order(orderId)['cancellation']).toMatchObject({ status: 'REFUND_FAILED' });
+    });
   });
 
   it.each([

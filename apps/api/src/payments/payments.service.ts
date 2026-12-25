@@ -112,13 +112,15 @@ const PAYMENT_ABSENT_404_TYPES = new Set(['PAYMENT_NOT_FOUND', 'E2E_PAYMENT_OUT_
  * - lookup_failed: PortOne 조회가 실패·시간 초과돼 아무것도 바꾸지 않았다.
  * - finalized: PortOne이 PAID라 기존 결제 확정 경로(확정 또는 환불)를 거쳤다.
  * - finalize_failed: 확정 경로가 오류를 냈다(다음 간격에 다시 본다).
+ * - finalize_failed_unmarked: 확정이 실패했고 다시 볼 표시도 남기지 못했다. 조회 기한이 지나면 아무도 보지 않을 수 있다.
  */
 export type CancelledOrderPaymentCheckResult =
   | 'skipped'
   | 'not_paid'
   | 'lookup_failed'
   | 'finalized'
-  | 'finalize_failed';
+  | 'finalize_failed'
+  | 'finalize_failed_unmarked';
 
 /**
  * 손님 결제 확인 요청 결과.
@@ -870,6 +872,10 @@ export class PaymentsService {
         .map(([key, value]) => `${key}=${value}`)
         .join(' ')}`,
     );
+    // 나머지 주문을 모두 처리한 뒤 이 실행을 실패로 끝내 작업 실패 알림이 나가게 한다.
+    if (counts['finalize_failed_unmarked']) {
+      throw new Error('확인한 결제를 다시 볼 표시를 남기지 못했습니다.');
+    }
   }
 
   /** 최근 취소 주문 한 건의 늦은 결제를 PortOne 조회로 수렴시킨다. 오류를 밖으로 던지지 않는다. */
@@ -933,11 +939,18 @@ export class PaymentsService {
       return 'not_paid';
     }
 
+    let unmarked = false;
     try {
-      const outcome = await this.finalizeClosedOrder(orderId, () =>
-        this.finalization.finalizePaidOrder(orderId, paymentData, {
-          autoRetryLimit: AUTO_REFUND_RETRY_LIMIT,
-        }),
+      const outcome = await this.finalizeClosedOrder(
+        orderId,
+        () =>
+          this.finalization.finalizePaidOrder(orderId, paymentData, {
+            autoRetryLimit: AUTO_REFUND_RETRY_LIMIT,
+          }),
+        () => {
+          // 앞선 확인이 남긴 표시가 있으면 그 표시로 다시 본다.
+          unmarked = !unsettled;
+        },
       );
       this.logger.warn(
         `[LatePaymentScheduler] 취소 뒤 결제 확인 orderId=${orderId} reason=${textField(
@@ -949,15 +962,37 @@ export class PaymentsService {
       return 'finalized';
     } catch (error) {
       this.logLatePaymentError('확정 보류', orderId, error);
-      return 'finalize_failed';
+      return unmarked ? 'finalize_failed_unmarked' : 'finalize_failed';
     }
   }
 
   /**
    * 닫힌 주문에 확인된 결제를 확정하거나 환불한다. 시작하기 전에 표시를 남겨, 실패하거나 도중에 멈추면 10분 작업이
    * 조회 기한과 상관없이 이어받게 한다. 결과가 나왔거나 환불 경로가 맡았으면 표시를 지운다.
+   * @param onUnmarked 확정이 실패했는데 표시를 두 번 다 남기지 못했을 때 부른다. 확정의 오류는 그대로 던진다.
    */
-  private async finalizeClosedOrder<T>(orderId: string, finalize: () => Promise<T>): Promise<T> {
+  private async finalizeClosedOrder<T>(
+    orderId: string,
+    finalize: () => Promise<T>,
+    onUnmarked?: () => void,
+  ): Promise<T> {
+    // 표시를 남기지 못해도 확정은 해 본다.
+    const marked = await this.markUnsettledLatePayment(orderId);
+    let settled = false;
+    try {
+      const outcome = await finalize();
+      settled = true;
+      return outcome;
+    } catch (error) {
+      if (!marked && !(await this.markUnsettledLatePayment(orderId))) onUnmarked?.();
+      throw error;
+    } finally {
+      await this.clearUnsettledLatePayment(orderId, { settled });
+    }
+  }
+
+  /** 다른 경로가 맡았거나 끝난 주문에는 남기지 않는다. @returns 저장하지 못했으면 false. */
+  private async markUnsettledLatePayment(orderId: string): Promise<boolean> {
     const orderRef = this.firestore.doc(`orders/${orderId}`);
     try {
       await this.firestore.runTransaction(async (tx) => {
@@ -966,17 +1001,10 @@ export class PaymentsService {
         if (!order || order[LATE_PAYMENT_UNSETTLED_FIELD] || !isUnownedClosedOrder(order)) return;
         tx.update(orderRef, { [LATE_PAYMENT_UNSETTLED_FIELD]: this.firestore.Timestamp.now() });
       });
+      return true;
     } catch (error) {
-      // 표시를 남기지 못해도 확정은 해 본다.
       this.logLatePaymentError('끝내지 못한 결제 표시', orderId, error);
-    }
-    let settled = false;
-    try {
-      const outcome = await finalize();
-      settled = true;
-      return outcome;
-    } finally {
-      await this.clearUnsettledLatePayment(orderId, { settled });
+      return false;
     }
   }
 
