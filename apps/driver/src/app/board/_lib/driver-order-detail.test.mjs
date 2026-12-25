@@ -28,6 +28,7 @@ import {
   resolveDriverOrderNotFoundScreen,
   toDriverOrderNetworkError,
   toDriverOrderReadError,
+  isDriverPhotoEntryAllowed,
 } from './driver-order-detail.ts';
 
 test('404은 NOT_FOUND로 분류한다', () => {
@@ -670,11 +671,22 @@ test('상품 파손 보류는 배송 재개 대상이 아니고, 상세는 재�
     DRIVER_NON_REDELIVERABLE_HOLD_MESSAGE,
     '상품을 가게로 돌려주세요. 판매자가 확인한 뒤 주문을 취소·환불해요.',
   );
-  const pageSource = await readFile(new URL('../[orderId]/page.tsx', import.meta.url), 'utf8');
+  const pageSource = await readFile(new URL('../[orderId]/order-detail.tsx', import.meta.url), 'utf8');
   const noticeAt = pageSource.indexOf('!isDriverHoldResumable(order.deliveryHold) && (');
   const resumeGuardAt = pageSource.indexOf('isDriverHoldResumable(order.deliveryHold) &&', noticeAt + 1);
   const resumeButtonAt = pageSource.indexOf("openStatusConfirm('RESUME')");
   assert.ok(noticeAt !== -1, '파손 보류 안내가 있다');
   assert.ok(resumeGuardAt > noticeAt && resumeGuardAt < resumeButtonAt, '재개 버튼은 재개 가능한 보류에만');
   assert.ok(pageSource.includes('{DRIVER_NON_REDELIVERABLE_HOLD_MESSAGE}'));
+});
+
+test('촬영은 최신 조회만 실패했으면(신호 없음) 열고, 권한을 잃었거나 방금 보낸 변경이 불확실하면 열지 않는다', () => {
+  const allowed = (readErrorKind, hasReadbackWarning = false) =>
+    isDriverPhotoEntryAllowed({ readErrorKind, hasReadbackWarning });
+  assert.equal(allowed(null), true);
+  assert.equal(allowed('FETCH_ERROR'), true);
+  assert.equal(allowed('AUTH_ERROR'), false);
+  assert.equal(allowed('NOT_FOUND'), false);
+  assert.equal(allowed(null, true), false);
+  assert.equal(allowed('FETCH_ERROR', true), false);
 });

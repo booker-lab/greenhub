@@ -5,11 +5,15 @@ import test from 'node:test';
 const boardSource = await readFile(new URL('./_client.tsx', import.meta.url), 'utf8');
 const boardPageSource = await readFile(new URL('./page.tsx', import.meta.url), 'utf8');
 const proxySource = await readFile(new URL('../../proxy.ts', import.meta.url), 'utf8');
+const inPlaceSource = await readFile(
+  new URL('./_lib/in-place-navigation.tsx', import.meta.url),
+  'utf8',
+);
 const cardSource = await readFile(
   new URL('../../components/OrderCard.tsx', import.meta.url),
   'utf8',
 );
-const detailSource = await readFile(new URL('./[orderId]/page.tsx', import.meta.url), 'utf8');
+const detailSource = await readFile(new URL('./[orderId]/order-detail.tsx', import.meta.url), 'utf8');
 const mapSource = await readFile(new URL('../map/page.tsx', import.meta.url), 'utf8');
 const paymentSource = await readFile(
   new URL('./_lib/redelivery-payment.ts', import.meta.url),
@@ -292,7 +296,6 @@ test('사진 화면은 heading과 촬영·최종 완료 버튼의 접근 가능�
 });
 
 test('직배송 사진 링크는 정확한 Pilot 경로로 분리하고 legacy 링크를 보존한다', () => {
-  assert.match(detailSource, /\/photo\/round-direct`\)/);
   assert.doesNotMatch(detailSource, /flow=round-direct/);
   assert.match(detailSource, /\/photo`\)/);
   // 사진 화면은 판매자 ID를 주문 조회 응답에서 읽으므로 링크 쿼리에 싣지 않는다.
@@ -340,12 +343,40 @@ test('Driver Permissions-Policy는 앱 전체에서 카메라만 자기 출처�
   assert.doesNotMatch(driverConfigSource, /source:\s*['"]\/board\/:orderId\/photo/);
 });
 
-test('직배송 촬영 화면은 앱 안 이동으로 열어 세션·화면 준비를 유지한다', () => {
-  assert.match(
-    detailSource,
-    /router\.push\(`\/board\/\$\{encodeURIComponent\(orderId\)\}\/photo\/round-direct`\)/,
+// 서버에서 화면을 받는 이동은 신호가 없으면 Next가 전체 이동으로 바꿔 브라우저 오류 화면이 남는다.
+test('배송 목록 → 상세 → 촬영 화면은 서버 이동 없이 주소 기록만 더해 열고, 같은 방법으로 목록에 돌아간다', () => {
+  // 목록: 카드 링크는 앱 안에서 열고, 상세를 목록 화면 안에서 그린다.
+  assert.equal(
+    (cardSource.match(/onClick=\{\(event\) => openOrder\(event, order\.id\)\}/g) ?? []).length,
+    2,
   );
+  assert.match(boardSource, /pushInPlace\(openOrderHref\(window\.location\.href, orderId\)\)/);
+  assert.match(boardSource, /<OrderDetail\s+key=\{openOrderId\}/);
+  // 상세: 촬영 화면을 상세 안에서 그린다. 상세를 다시 읽는 중(로딩)에도 찍은 사진을 잃지 않게 로딩보다 먼저 본다.
+  assert.match(detailSource, /pushInPlace\(openPhotoHref\(window\.location\.href\)\)/);
+  const photoAt = detailSource.indexOf('if (photoOpen)');
+  assert.ok(photoAt !== -1 && photoAt < detailSource.indexOf('if (readLoading) {\n    return'));
   assert.doesNotMatch(detailSource, /window\.location\.assign/);
+  // 여닫힘은 Next의 쿼리가 아니라 해시로 읽는다. 쿼리는 Next가 화면 구조로 기억해, 새로고침한 뒤 뒤로 가면 서버에
+  // 화면을 다시 청한다.
+  assert.match(boardSource, /readOpenOrderId\(useInPlaceParams\(\)\)/);
+  assert.match(detailSource, /isPhotoOpen\(useInPlaceParams\(\)\)/);
+  assert.doesNotMatch(detailSource, /useSearchParams/);
+  // 목록으로 돌아가기: 목록 안이면 주소만 바꾸고, 바로 연 화면이면 신호가 없을 때 이동하지 않는다.
+  assert.match(inPlaceSource, /window\.history\.pushState\(\{ greenhubInPlace: true \}, '', href\)/);
+  assert.match(
+    inPlaceSource,
+    /if \(insideList\) \{\s*replaceInPlace\(href\);\s*\} else if \(navigator\.onLine === false\) \{\s*toast\.add/,
+  );
+});
+
+test('목록에서 받아 둔 주문은 휴대폰에 저장하지 않고, 상세 조회 전에는 상태 변경을 막는다', () => {
+  assert.match(detailSource, /toListPreviewOrder\(listOrder\)/);
+  assert.match(detailSource, /hasOrder: order !== null && !order\.listPreview/);
+  assert.match(detailSource, /hasOrder: !order\.listPreview/);
+  for (const source of [boardSource, detailSource, inPlaceSource]) {
+    assert.doesNotMatch(source, /localStorage|sessionStorage|indexedDB/);
+  }
 });
 
 test('Driver 서비스워커는 API·인증 요청을 캐시하지 않고 온라인 복구 자동 새로고침을 끈다', () => {
@@ -461,9 +492,9 @@ test('밤 촬영: 카메라는 후면·FHD를 청하고, 파일 입력은 플래
 });
 
 test('배송을 마치면 남은 배송을 보도록 배송 중 탭으로 돌아간다', () => {
-  assert.match(photoCaptureSource, /router\.replace\('\/board\?tab=delivering'\)/);
+  assert.match(photoCaptureSource, /goToList\('\/board\?tab=delivering'\)/);
   assert.equal(
-    (detailSource.match(/router\.replace\('\/board\?tab=delivering'\)/g) ?? []).length,
+    (detailSource.match(/goToList\('\/board\?tab=delivering'\)/g) ?? []).length,
     3,
   );
   for (const source of [detailSource, photoCaptureSource]) {

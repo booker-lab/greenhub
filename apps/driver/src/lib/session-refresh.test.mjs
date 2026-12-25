@@ -15,7 +15,7 @@ const apiSource = await read('./api.ts');
 const providersSource = await read('../app/providers.tsx');
 const boardSource = await read('../app/board/_client.tsx');
 const mapSource = await read('../app/map/page.tsx');
-const detailSource = await read('../app/board/[orderId]/page.tsx');
+const detailSource = await read('../app/board/[orderId]/order-detail.tsx');
 const photoCaptureSource = await read('../app/board/[orderId]/photo/photo-capture.tsx');
 const holdModalSource = await read('../app/board/[orderId]/_components/DeliveryHoldModal.tsx');
 

@@ -5,7 +5,7 @@ import { cn } from '@greenhub/ui/lib/utils';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { signOut, useSession } from 'next-auth/react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AppButton } from '@/components/app-button';
 import { text } from '@/components/look';
 import OrderCard, { type DriverListOrder, type OrderRowSelection } from '@/components/OrderCard';
@@ -37,6 +37,15 @@ import {
   runBatchPickup,
   summarizeBatchPickup,
 } from './_lib/batch-pickup';
+import {
+  InsideListProvider,
+  OpenOrderProvider,
+  pushInPlace,
+  useInPlaceParams,
+  useOpenOrderClick,
+} from './_lib/in-place-navigation';
+import { openOrderHref, readOpenOrderId } from './_lib/in-place-path';
+import { OrderDetail } from './[orderId]/order-detail';
 import {
   dismissPendingPhoto,
   failStalePendingPhoto,
@@ -76,6 +85,8 @@ export default function BoardClient() {
   const router = useRouter();
   const { data: session, status: sessionStatus } = useSession();
   const tab = searchParams.get('tab') ?? 'preparing';
+  // 앱 안에서 연 주문 상세·촬영 화면(주소로 안다). 이 화면은 떠 있는 채로 목록 대신 상세를 그린다.
+  const openOrderId = readOpenOrderId(useInPlaceParams());
 
   const [preparing, setPreparing] = useState<DriverListOrder[]>([]);
   const [delivering, setDelivering] = useState<DriverListOrder[]>([]);
@@ -156,6 +167,25 @@ export default function BoardClient() {
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, []);
+
+  // 목록에서 주문을 연다. 목록과 받아 둔 주문은 그대로 두므로 신호가 없어도 열리고 돌아온다.
+  const listScrollRef = useRef(0);
+  const openOrder = (orderId: string) => {
+    listScrollRef.current = window.scrollY;
+    pushInPlace(openOrderHref(window.location.href, orderId));
+  };
+  // 열면 상세 맨 위부터, 닫으면 보던 자리에서 목록을 다시 읽는다(실패하면 받아 둔 목록이 남는다).
+  const wasOrderOpenRef = useRef(false);
+  useLayoutEffect(() => {
+    if (openOrderId !== null) {
+      wasOrderOpenRef.current = true;
+      window.scrollTo(0, 0);
+    } else if (wasOrderOpenRef.current) {
+      wasOrderOpenRef.current = false;
+      window.scrollTo(0, listScrollRef.current);
+      setReloadKey((key) => key + 1);
+    }
+  }, [openOrderId]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reloadKey is an intentional manual-refresh trigger for the error-state retry button
   useEffect(() => {
@@ -441,6 +471,18 @@ export default function BoardClient() {
     }
   }
 
+  if (openOrderId !== null) {
+    return (
+      <InsideListProvider value={true}>
+        <OrderDetail
+          key={openOrderId}
+          orderId={openOrderId}
+          listOrder={[...preparing, ...delivering].find((order) => order.id === openOrderId)}
+        />
+      </InsideListProvider>
+    );
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100dvh' }}>
       {/* 머리: 로고 + 제목 한 줄, 배송지 점 띠와 진행 한 줄, 탭(design-direction.md §6). 틀은 흰 바탕·검정 글자다.
@@ -520,6 +562,7 @@ export default function BoardClient() {
       </header>
 
       {/* 주문 목록 */}
+      <OpenOrderProvider value={openOrder}>
       <PendingPhotoBadgeProvider value={pendingBadges}>
         <main style={{ flex: 1, padding: '16px' }}>
           {pendingBannerVisible && session?.user.id && (
@@ -679,6 +722,7 @@ export default function BoardClient() {
           )}
         </main>
       </PendingPhotoBadgeProvider>
+      </OpenOrderProvider>
 
       {/* 한 번에 수거: 고른 주문 수를 이름에 쓴 주요 버튼 하나를 하단 바 위에 고정한다(상세 주요 버튼과 같은 자리·크기). */}
       {batchBarVisible && (
@@ -829,6 +873,7 @@ function PendingPhotoBanner({
   now: number;
 }) {
   const [running, setRunning] = useState(false);
+  const openOrder = useOpenOrderClick();
   const waiting = entries.filter((entry) => entry.state !== 'failed');
   const failed = entries.filter((entry) => entry.state === 'failed');
   return (
@@ -877,6 +922,7 @@ function PendingPhotoBanner({
             <Link
               href={`/board/${encodeURIComponent(entry.orderId)}`}
               prefetch={false}
+              onClick={(event) => openOrder(event, entry.orderId)}
               className="inline-flex min-h-11 items-center underline underline-offset-4"
               style={{
                 fontSize: 'var(--font-size-md)',

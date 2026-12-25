@@ -9,7 +9,7 @@ const cardSource = await readFile(
   new URL('../../components/OrderCard.tsx', import.meta.url),
   'utf8',
 );
-const detailSource = await readFile(new URL('./[orderId]/page.tsx', import.meta.url), 'utf8');
+const detailSource = await readFile(new URL('./[orderId]/order-detail.tsx', import.meta.url), 'utf8');
 const dialogSource = await readFile(
   new URL('./_components/BatchPickupConfirmDialog.tsx', import.meta.url),
   'utf8',

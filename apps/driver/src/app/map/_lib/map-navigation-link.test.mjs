@@ -243,7 +243,7 @@ test('본인 배정 주문과 배정 여부가 없는 이전 응답은 지금처
 
 test('주문 상세의 지도 링크는 배정 여부를 넘겨 배정 전 주문의 링크를 숨긴다', async () => {
   const detailSource = await readFile(
-    new URL('../../board/[orderId]/page.tsx', import.meta.url),
+    new URL('../../board/[orderId]/order-detail.tsx', import.meta.url),
     'utf8',
   );
   assert.match(

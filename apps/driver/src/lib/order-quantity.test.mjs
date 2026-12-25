@@ -5,7 +5,7 @@ import { orderItemLines, orderItemsLabel, orderItemsSummary } from './order-quan
 
 const cardSource = await readFile(new URL('../components/OrderCard.tsx', import.meta.url), 'utf8');
 const detailSource = await readFile(
-  new URL('../app/board/[orderId]/page.tsx', import.meta.url),
+  new URL('../app/board/[orderId]/order-detail.tsx', import.meta.url),
   'utf8',
 );
 

@@ -5,7 +5,7 @@ import { cn } from '@greenhub/ui/lib/utils';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { type ChangeEvent, useEffect, useRef, useState } from 'react';
+import { type ChangeEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { AppButton } from '@/components/app-button';
 import { text } from '@/components/look';
 import { Spinner } from '@/components/spinner';
@@ -14,6 +14,8 @@ import {
   readDriverDetailBackContext,
   resolveDriverDetailBackAction,
 } from '../../_lib/driver-order-detail';
+import { closeInPlace, useGoToList } from '../../_lib/in-place-navigation';
+import { closePhotoHref } from '../../_lib/in-place-path';
 import { uploadLegacyHubPhoto } from './legacy-hub-photo';
 import {
   dismissPendingPhoto,
@@ -55,6 +57,14 @@ type PhotoCaptureProps = {
   mode: PhotoMode;
 };
 
+type PhotoCaptureScreenProps = PhotoCaptureProps & {
+  /**
+   * 주문 상세 안에서 열었을 때 상세가 읽은 주문. 이 화면은 주문을 따로 조회하지 않는다. 상세가 다시 읽는
+   * 중이면 null이다. 주소로 바로 연 화면이면 undefined이고 스스로 한 번 조회한다.
+   */
+  order?: unknown;
+};
+
 // 다크 모드(D5): 촬영 화면은 두 구성 모두 검정 바탕(#000)이므로 그 위 글자·셔터 면은 흰색으로 고정한다(--color-bg는 어둠에서 어두워진다).
 const CAMERA_ON = '#ffffff';
 // 촬영 화면의 흰 버튼(tone white, 두 구성 모두 흰 면) 위 글자. 밝음 --color-text 값으로 고정한다.
@@ -83,27 +93,33 @@ function stopMediaStream(mediaStream: MediaStream | null) {
   });
 }
 
-// 촬영 화면 안내 줄용 주소·받는 분과 그때의 보류 표시·판매자 ID. 읽지 못하면 null이고 화면은 안내 줄만 숨긴다.
-async function fetchPhotoOrderSummary(
+type LoadedPhotoOrder = {
+  /** 안내 줄용 주소·받는 분. */
+  summary: PhotoOrderSummary | null;
+  /** 그때의 보류 표시. 모르면 undefined. */
+  holdAt: string | null | undefined;
+  storeId: string | null;
+};
+
+function toLoadedPhotoOrder(payload: unknown, orderId: string): LoadedPhotoOrder {
+  return {
+    summary: readPhotoOrderSummary(payload, orderId),
+    holdAt: readDriverOrderHoldAt(payload, orderId),
+    storeId: readDriverOrderStoreId(payload, orderId),
+  };
+}
+
+// 주소로 바로 연 촬영 화면이 읽는 주문. 읽지 못하면 null이고 화면은 안내 줄만 숨긴다.
+async function fetchPhotoOrder(
   orderId: string,
   token: string,
   signal: AbortSignal,
-): Promise<{
-  summary: PhotoOrderSummary | null;
-  holdAt: string | null | undefined;
-  storeId: string | null;
-} | null> {
+): Promise<LoadedPhotoOrder | null> {
   try {
     const response = await apiRead(`/driver/orders/${encodeURIComponent(orderId)}`, token, {
       signal,
     });
-    if (!response.ok) return null;
-    const payload: unknown = await response.json();
-    return {
-      summary: readPhotoOrderSummary(payload, orderId),
-      holdAt: readDriverOrderHoldAt(payload, orderId),
-      storeId: readDriverOrderStoreId(payload, orderId),
-    };
+    return response.ok ? toLoadedPhotoOrder(await response.json(), orderId) : null;
   } catch {
     return null;
   }
@@ -147,7 +163,8 @@ export default function PhotoCapture({ orderId: rawOrderId, mode }: PhotoCapture
   return <PhotoCaptureScreen orderId={orderId} mode={mode} />;
 }
 
-function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
+export function PhotoCaptureScreen({ orderId, mode, order }: PhotoCaptureScreenProps) {
+  const insideDetail = order !== undefined;
   const isRoundDirect = mode === 'round-direct';
   const { data: session } = useSession();
   // 새로고침·직접 진입 등으로 세션을 다시 받는 동안에는 완료 버튼을 막는다
@@ -155,6 +172,7 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
   const sessionReady = Boolean(session?.user?.accessToken);
   const accessToken = session?.user?.accessToken;
   const router = useRouter();
+  const goToList = useGoToList();
   const videoRef = useRef<HTMLVideoElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -189,22 +207,31 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
   // 안내 줄을 읽어 온 주문 ID. 다른 주문으로 바뀌면 이전 주문의 주소를 남기지 않고 다시 읽는다.
   const orderSummaryLoadedForRef = useRef<string | null>(null);
 
-  // 화면을 열 때 기사 주문 조회로 주소·받는 분을 한 번 읽는다.
+  // 읽지 못한 값은 앞서 읽은 값을 지우지 않는다. 판매자 ID·보류 표시를 끝내 모르면 대기열 실행기가 보내기 전에 읽는다.
+  const applyLoadedOrder = useCallback((loaded: LoadedPhotoOrder) => {
+    if (loaded.storeId !== null) loadedStoreIdRef.current = loaded.storeId;
+    if (loaded.holdAt !== undefined) loadedHoldAtRef.current = loaded.holdAt;
+    if (loaded.summary) setOrderSummary(loaded.summary);
+  }, []);
+
+  // 주문 상세 안에서 열었으면 상세가 읽은 주문을 쓴다(상세가 새로 읽을 때마다 다시 받는다).
   useEffect(() => {
-    if (!isRoundDirect || !accessToken || orderSummaryLoadedForRef.current === orderId) return;
+    if (order !== undefined && order !== null) applyLoadedOrder(toLoadedPhotoOrder(order, orderId));
+  }, [order, orderId, applyLoadedOrder]);
+
+  // 주소로 바로 열었으면 기사 주문 조회로 주소·받는 분을 한 번 읽는다.
+  useEffect(() => {
+    if (insideDetail || !isRoundDirect || !accessToken) return;
+    if (orderSummaryLoadedForRef.current === orderId) return;
     setOrderSummary(null);
     const controller = new AbortController();
-    void fetchPhotoOrderSummary(orderId, accessToken, controller.signal).then((loaded) => {
-      // 읽지 못하면 안내 줄만 숨긴다. 판매자 ID·보류 표시는 대기열 실행기가 보내기 전에 대신 읽는다.
+    void fetchPhotoOrder(orderId, accessToken, controller.signal).then((loaded) => {
       if (controller.signal.aborted || !loaded) return;
-      loadedStoreIdRef.current = loaded.storeId;
-      if (loaded.holdAt !== undefined) loadedHoldAtRef.current = loaded.holdAt;
-      if (!loaded.summary) return;
-      orderSummaryLoadedForRef.current = orderId;
-      setOrderSummary(loaded.summary);
+      applyLoadedOrder(loaded);
+      if (loaded.summary) orderSummaryLoadedForRef.current = orderId;
     });
     return () => controller.abort();
-  }, [isRoundDirect, accessToken, orderId]);
+  }, [insideDetail, isRoundDirect, accessToken, orderId, applyLoadedOrder]);
 
   useEffect(() => {
     if (!stream) {
@@ -281,9 +308,9 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
   useEffect(() => {
     if (!isRoundDirect) return;
     return subscribePendingPhotoCompleted((completedOrderId) => {
-      if (completedOrderId === orderId) router.replace('/board?tab=delivering');
+      if (completedOrderId === orderId) goToList('/board?tab=delivering');
     });
-  }, [isRoundDirect, orderId, router]);
+  }, [isRoundDirect, orderId, goToList]);
 
   // 대기열 안내를 보이는 동안 카메라는 끈다(재촬영으로 새 키를 만들지 않는다).
   // biome-ignore lint/correctness/useExhaustiveDependencies: stopStream은 ref와 상태 setter만 쓰므로 매 렌더 새 함수여도 동작이 같다
@@ -571,6 +598,10 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
           aria-label="뒤로가기"
           onClick={() => {
             stopStream();
+            if (insideDetail) {
+              closeInPlace(closePhotoHref(window.location.href));
+              return;
+            }
             // 앱 안 이전 기록이 있을 때만 브라우저 뒤로, 없으면(새 탭·앱 재시작 뒤 복원) 그 주문 상세로 바꿔 보낸다(R-03).
             if (resolveDriverDetailBackAction(readDriverDetailBackContext(window)) === 'back') {
               router.back();
@@ -647,7 +678,7 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
               setBlob(null);
               setError('');
             }}
-            onList={() => router.replace('/board?tab=delivering')}
+            onList={() => goToList('/board?tab=delivering')}
           />
         )}
         {!showPendingPanel && isRoundDirect && (
