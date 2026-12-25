@@ -12,7 +12,7 @@ import { OrderChargePaymentService } from '../../src/payments/order-charge-payme
 import { PaymentFinalizationService } from '../../src/payments/payment-finalization.service';
 import { PaymentRefundService } from '../../src/payments/payment-refund.service';
 import { PaymentsService } from '../../src/payments/payments.service';
-import { PortoneError } from '../../src/payments/portone.client';
+import { assertCancellationSucceeded, PortoneError } from '../../src/payments/portone.client';
 import { SettlementsService } from '../../src/settlements/settlements.service';
 import { createOccFirestore } from './firestore-occ-fake';
 
@@ -20,6 +20,8 @@ type Data = Record<string, any>;
 
 export const ROUND_PRICE = 30000;
 export const REDELIVERY_FEE = 5000;
+// PortOne은 같은 멱등 키의 끝난 요청에 이 시간 동안 앞선 응답을 그대로 돌려준다.
+const IDEMPOTENT_REPLY_MS = 3 * 60 * 60 * 1000;
 export const HELD_AT = '2027-01-26T00:00:00.000Z';
 
 export function customerFaultHold(heldAt: string, overrides: Data = {}): Data {
@@ -80,6 +82,9 @@ export function createRoundPaymentWorld() {
   // PortOne 쪽 결제 상태. 없으면 404 PAYMENT_NOT_FOUND다.
   const provider = new Map<string, string>();
   const amounts = new Map<string, number>();
+  // 다음 새 취소 요청들의 cancellation.status. 비어 있으면 SUCCEEDED다. 같은 키의 재요청은 새 요청이 아니다.
+  const cancellationStatuses: string[] = [];
+  const cancellationReplies = new Map<string, { status: string; at: number }>();
   const portone = {
     getPayment: jest.fn(async (id: string) => {
       const status = provider.get(id);
@@ -92,8 +97,16 @@ export function createRoundPaymentWorld() {
         transactionId: `tx-${id}`,
       };
     }),
-    refund: jest.fn(async (id: string, ..._rest: unknown[]) => {
-      provider.set(id, 'CANCELLED');
+    refund: jest.fn(async (id: string, ...rest: unknown[]) => {
+      const replyKey = `${id}:${String(rest[2])}`;
+      const reply = cancellationReplies.get(replyKey);
+      const replayed = reply && Date.now() - reply.at < IDEMPOTENT_REPLY_MS;
+      const status = replayed ? reply.status : (cancellationStatuses.shift() ?? 'SUCCEEDED');
+      if (!replayed) {
+        cancellationReplies.set(replyKey, { status, at: Date.now() });
+        if (status === 'SUCCEEDED') provider.set(id, 'CANCELLED');
+      }
+      assertCancellationSucceeded({ cancellation: { status } });
     }),
   };
 
@@ -229,6 +242,7 @@ export function createRoundPaymentWorld() {
     occ,
     firestore,
     provider,
+    cancellationStatuses,
     portone,
     payments,
     chargePayments,

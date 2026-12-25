@@ -360,7 +360,7 @@ legacy 비택배 주문은 취소 시 daily cap을 반환하고, `schemaVersion:
 1. 주문에 연결된 payment를 찾는다.
 2. `PAID`이면서 아직 환불되지 않은 경우에만 refund claim을 획득한다. 10분 작업의 호출(`autoRetryLimit`)은 같은 트랜잭션에서 주문을 다시 읽어 자동 환불 대상(`isAutomaticRefundTarget()`)이 아니면 아무것도 쓰지 않고 끝낸다.
 3. claim TTL은 5분이다.
-4. PortOne `/payments/{paymentId}/cancel`을 claim에 고정된 `Idempotency-Key`(`providerKey`)와 함께 호출한다. 헤더 값은 PortOne 문서(RFC 8941)대로 큰따옴표로 감싸고, 저장하는 키에는 따옴표를 넣지 않는다.
+4. PortOne `/payments/{paymentId}/cancel`을 claim에 고정된 `Idempotency-Key`(`providerKey`)와 함께 호출한다. 헤더 값은 PortOne 문서(RFC 8941)대로 큰따옴표로 감싸고, 저장하는 키에는 따옴표를 넣지 않는다. PortOne은 끝난 요청을 같은 키로 다시 받으면 3시간(문서상 바뀔 수 있음) 동안 앞선 응답을 그대로 돌려준다. 그래서 취소가 `FAILED`로 끝난 뒤 3시간 안의 재시도는 자동이든 사람이 누르든 같은 실패를 받을 수 있다. 결제를 다시 읽어 결제사에서 이미 취소됐으면 그대로 끝낸다. 급하면 PortOne 콘솔에서 환불한 뒤 다시 누르고, 아니면 3시간 뒤에 다시 누른다. 새 키로 바꿔 요청하지 않는다. 시험용 가짜 PortOne도 같은 키에 같은 응답을 준다(`refund-cancellation-status.spec.ts`).
 5. 성공 시 payment를 `CANCELLED`, `refundAmount/refundedAt/refundReason` 기록으로 갱신한다.
 6. 법정 분쟁·고객지원 보존 record를 생성한다.
 7. PortOne은 접수만 됐거나(`REQUESTED`) 실패한(`FAILED`) 취소에도 200으로 답한다. 응답 본문의 `cancellation.status`가 `SUCCEEDED`일 때만 환불 완료로 적고, 아니면(본문을 읽지 못한 때 포함) `PORTONE_CANCELLATION_NOT_CONFIRMED` 오류로 결과 불명확과 같게 다룬다. 확정 환불·재배송비 환불도 같다. provider 결과가 불명확(throw·시간 초과·로컬 완료 실패 포함)하면 claim을 해제하지 않고 같은 `providerKey`를 유지한 `UNKNOWN`으로 남기며 `AUTO_REFUND_FAILED` 운영 이슈를 생성한다. 다음 시도는 PortOne 재조회로 `CANCELLED`면 로컬만 수렴하고, 여전히 `PAID`·금액 일치일 때만 같은 key로 다시 요청하며, 그 밖의 상태는 요청 없이 실패로 닫는다.

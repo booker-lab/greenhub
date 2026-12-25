@@ -82,16 +82,23 @@ describe('PortOne 취소 응답 상태', () => {
       expect(world.order(orderId)['status']).toBe('CANCELLED');
     });
 
-    it('취소가 아직 끝나지 않았으면 같은 환불 키로만 다시 요청한다', async () => {
+    it('실패한 취소는 같은 환불 키로만 다시 요청하고, PortOne이 앞선 응답을 돌려주는 3시간 뒤에 끝난다', async () => {
       const orderId = await world.placePaidOrder();
-      world.portone.refund.mockImplementationOnce(notConfirmed);
+      world.cancellationStatuses.push('FAILED');
+      const startedAt = Date.now();
+      const now = jest.spyOn(Date, 'now').mockReturnValue(startedAt);
       await expect(cancel(orderId)).rejects.toMatchObject(NOT_CONFIRMED);
 
+      await expect(cancel(orderId)).rejects.toMatchObject(NOT_CONFIRMED);
+      expect(world.order(orderId)['status']).toBe('ACCEPTED');
+
+      now.mockReturnValue(startedAt + 3 * 60 * 60 * 1000);
       await cancel(orderId);
 
+      expect(world.order(orderId)['status']).toBe('CANCELLED');
       const keys = world.portone.refund.mock.calls.map((call) => call[3]);
-      expect(keys).toHaveLength(2);
-      expect(keys[1]).toBe(keys[0]);
+      expect(keys).toHaveLength(3);
+      expect(new Set(keys).size).toBe(1);
     });
   });
 });
