@@ -138,6 +138,10 @@ describe('결제하지 않은 예약의 반복 만료 제한', () => {
   it.each([
     ['결제가 확인돼 확정된', { status: 'ACCEPTED' }],
     ['결제가 확인돼 환불된', { finalizationRefund: { status: 'REFUNDED' } }],
+    [
+      '결제가 확인돼 환불된(환불 시각만 남은 예전 기록)',
+      { latePaymentRefundedAt: new Date(START) },
+    ],
     ['확정된 뒤 취소된', { cancellation: { status: 'COMPLETED' } }],
   ])('닫힌 뒤 %s 주문은 세지 않는다', async (_label, change) => {
     const { memory, create, close } = setup();
@@ -156,6 +160,26 @@ describe('결제하지 않은 예약의 반복 만료 제한', () => {
       status: 'CLOSED',
       closeReason: 'MANUAL',
     });
+    await expect(create()).rejects.toThrow('현재 주문 가능한 회차가 아닙니다.');
+  });
+
+  it('줄을 서는 동안 마감과 세 번째 만료가 함께 생겨도 마감 안내가 먼저다', async () => {
+    const { memory, create, close, finalization } = setup();
+    await close();
+    await close();
+    const old = await create();
+    jest.setSystemTime(Date.now() + 16 * MINUTE);
+    const run = memory.firestore.runTransaction;
+    jest.spyOn(memory.firestore, 'runTransaction').mockImplementationOnce(async (callback) => {
+      await finalization.cancelPendingOrder(old.orderId, 'timeout');
+      memory.records.set('saleRounds/round-1', {
+        ...memory.read('saleRounds/round-1'),
+        status: 'CLOSED',
+        closeReason: 'MANUAL',
+      });
+      return run(callback);
+    });
+
     await expect(create()).rejects.toThrow('현재 주문 가능한 회차가 아닙니다.');
   });
 

@@ -18,7 +18,7 @@ describe('회차 쓰기 줄(RoundWriteQueueService)', () => {
     jest.restoreAllMocks();
   });
 
-  it('온 순서대로 한 건씩 하고, 앞 건이 실패해도 다음 건을 한다', async () => {
+  it('줄에 선 순서대로 한 건씩 하고, 앞 건이 실패해도 다음 건을 한다', async () => {
     const queue = new RoundWriteQueueService();
     const log: string[] = [];
     const task = (name: string, fail = false) => () => {

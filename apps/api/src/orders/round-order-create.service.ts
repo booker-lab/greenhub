@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   Injectable,
   NotFoundException,
   Optional,
@@ -104,13 +105,18 @@ function liveOrderPaymentState(order: Record<string, any>): 'paid' | 'pending' |
   return isPaidAndUnfinished(order) ? 'paid' : null;
 }
 
-/** 결제 없이 시간이 지나 닫힌 주문인지. 닫힌 뒤 결제가 확인되면 상태가 살아나거나 환불·취소 기록이 남는다. */
+/**
+ * 결제 없이 시간이 지나 닫힌 주문인지. 닫힌 뒤 결제가 확인되면 상태가 살아나거나 환불·취소 기록이 남는다.
+ * 보는 기록은 늦은 결제 확인(payments.service.ts `isLatePaymentCheckDue`)과 같다. `latePaymentRefundedAt`만
+ * 남은 주문은 `finalizationRefund`가 생기기 전의 환불이다.
+ */
 function isUnpaidTimeout(order: Record<string, any>): boolean {
   return (
     order['status'] === 'CANCELLED' &&
     order['cancelReason'] === 'timeout' &&
     order['cancellation'] == null &&
-    readFinalizationRefund(order) === null
+    readFinalizationRefund(order) === null &&
+    !order['latePaymentRefundedAt']
   );
 }
 
@@ -179,6 +185,7 @@ export class RoundOrderCreateService {
           ...this.ownDocumentRefs(request),
           ...reservationRefs.own,
           ...prechecked.productRefs,
+          ...prechecked.expiredOrderRefs,
         ]);
         const existingSnap = await reads.get(orderRef);
         if (existingSnap.exists) {
@@ -219,11 +226,15 @@ export class RoundOrderCreateService {
           ...counter,
           seq: (counterSnap.exists ? counterSnap.data()?.['seq'] : 0) + 1,
         };
-        await this.assertUnpaidExpiryLimit(reads, request, customerReservations);
         const reservation = await this.capacity.reserveCheckoutInTransaction(
           tx,
           this.reservationInput(request, optionStock),
-          { reads, customerReservations },
+          {
+            reads,
+            customerReservations,
+            // 마감·한도 안내가 먼저 보이도록 예약 판정 뒤, 쓰기 전에 본다.
+            beforeWrite: () => this.assertUnpaidExpiryLimit(reads, request, customerReservations),
+          },
         );
         const roundItems = reservation.items.map((item) => {
           const option = optionPricing.byRoundItemId.get(item.roundItemId);
@@ -330,9 +341,26 @@ export class RoundOrderCreateService {
       this.readCustomerOrders(reads, request),
       this.readCustomerReservations(reads, request),
     ]);
-    if ((await reads.get(request.orderRef)).exists) {
-      return { existing: true, productRefs: [], optionStock: [] };
+    const existing = { existing: true, productRefs: [], expiredOrderRefs: [], optionStock: [] };
+    if ((await reads.get(request.orderRef)).exists) return existing;
+    try {
+      return {
+        existing: false,
+        ...(await this.precheckNewOrder(reads, request, customerOrders, customerReservations)),
+      };
+    } catch (error) {
+      // 주문을 읽은 뒤 같은 시도의 앞 요청이 마지막 자리를 잡고 끝났으면, 거절하지 않고 그 주문을 돌려준다.
+      if (error instanceof HttpException && (await request.orderRef.get()).exists) return existing;
+      throw error;
     }
+  }
+
+  private async precheckNewOrder(
+    reads: DocumentReads,
+    request: CheckoutRequest,
+    customerOrders: CustomerOrderDocs | null,
+    customerReservations: CustomerReservationDocs,
+  ) {
     const { optionPricing, optionStock } = await this.resolveCheckout(
       reads,
       request,
@@ -346,7 +374,9 @@ export class RoundOrderCreateService {
     // 마감·한도 안내가 먼저 보이도록 예약 판정 뒤에 본다.
     await this.assertUnpaidExpiryLimit(reads, request, customerReservations);
     return {
-      existing: false,
+      expiredOrderRefs: this.expiredCheckouts(request, customerReservations).map(
+        ({ orderRef }) => orderRef,
+      ),
       productRefs: optionPricing.productIds.map((id) => this.firestore.doc(`products/${id}`)),
       optionStock,
     };
@@ -358,10 +388,30 @@ export class RoundOrderCreateService {
    */
   private async assertUnpaidExpiryLimit(
     reads: DocumentReads,
+    request: CheckoutRequest,
+    customerReservations: CustomerReservationDocs,
+  ) {
+    const expired = this.expiredCheckouts(request, customerReservations);
+    if (expired.length < UNPAID_EXPIRY_LIMIT) return;
+    await reads.load(expired.map(({ orderRef }) => orderRef));
+    const unpaidExpiredAt: number[] = [];
+    for (const { expiredAt, orderRef } of expired) {
+      const orderSnap = await reads.get(orderRef);
+      if (orderSnap.exists && isUnpaidTimeout(orderSnap.data())) unpaidExpiredAt.push(expiredAt);
+    }
+    if (unpaidExpiredAt.length < UNPAID_EXPIRY_LIMIT) return;
+    const now = this.toDate(this.firestore.Timestamp.now()).getTime();
+    if (now < Math.max(...unpaidExpiredAt) + UNPAID_EXPIRY_BLOCK_MS) {
+      throw new ConflictException(UNPAID_EXPIRY_LIMIT_MESSAGE);
+    }
+  }
+
+  /** 시간 초과로 닫힌 결제 예약의 만료 시각과 주문 문서. */
+  private expiredCheckouts(
     { storeId, userId }: CheckoutRequest,
     customerReservations: CustomerReservationDocs,
   ) {
-    const expired = customerReservations
+    return customerReservations
       .map((doc) => doc.data() as Record<string, any>)
       .filter(
         (reservation) =>
@@ -375,18 +425,6 @@ export class RoundOrderCreateService {
           `orders/${this.stableId(storeId, userId, String(reservation['idempotencyKey']).slice(CHECKOUT_KEY_PREFIX.length))}`,
         ),
       }));
-    if (expired.length < UNPAID_EXPIRY_LIMIT) return;
-    await reads.load(expired.map(({ orderRef }) => orderRef));
-    const unpaidExpiredAt: number[] = [];
-    for (const { expiredAt, orderRef } of expired) {
-      const orderSnap = await reads.get(orderRef);
-      if (orderSnap.exists && isUnpaidTimeout(orderSnap.data())) unpaidExpiredAt.push(expiredAt);
-    }
-    if (unpaidExpiredAt.length < UNPAID_EXPIRY_LIMIT) return;
-    const now = this.toDate(this.firestore.Timestamp.now()).getTime();
-    if (now < Math.max(...unpaidExpiredAt) + UNPAID_EXPIRY_BLOCK_MS) {
-      throw new ConflictException(UNPAID_EXPIRY_LIMIT_MESSAGE);
-    }
   }
 
   /** 가게·옵션·같은 상품 확인을 한다. 필요한 문서는 `reads`에 미리 읽혀 있어야 왕복이 늘지 않는다. */

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { ConflictException } from '@nestjs/common';
 import { createOccFirestore } from '../../test/helpers/firestore-occ-fake';
 import type { CreateOrderDto } from './dto/create-order.dto';
@@ -6,7 +7,7 @@ import { RoundOrderCreateService } from './round-order-create.service';
 
 type Data = Record<string, any>;
 
-// 여러 손님이 몇 초 안에 겹쳐 주문해도 먼저 온 순서대로 자리가 남은 만큼 성공해야 한다.
+// 여러 손님이 몇 초 안에 겹쳐 주문해도 사전 확인이 끝난 순서대로 자리가 남은 만큼 성공해야 한다.
 // 왕복 하나를 RTT로 두고 가짜 시계로 재서, 트랜잭션 안의 왕복이 다시 늘어나면 실패하게 한다.
 
 const RTT = 140;
@@ -144,19 +145,46 @@ function setup({ seats = SEATS, servers = 1, rtt = 0 } = {}) {
 describe('회차 주문이 몰릴 때', () => {
   afterEach(() => jest.useRealTimers());
 
-  it('트랜잭션은 왕복 세 번(내 문서, 함께 고치는 문서, 저장)으로 끝난다', async () => {
-    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
-    const { create, transactionMs } = setup({ rtt: RTT });
-    const order = create(0);
-    while (transactionMs.length === 0) {
-      await jest.advanceTimersByTimeAsync(RTT / 2);
-      await new Promise((resolve) => setImmediate(resolve));
-    }
-    await order;
-    expect(transactionMs[0]).toBeLessThanOrEqual(RTT * 3 + RTT / 2);
-  });
+  it.each([
+    ['처음 온 손님', 0],
+    ['예전에 만료된 예약이 있는 손님', 3],
+  ])(
+    '%s의 트랜잭션은 왕복 세 번(내 문서, 함께 고치는 문서, 저장)으로 끝난다',
+    async (_label, expiredCount) => {
+      jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
+      const { occ, create, transactionMs } = setup({ rtt: RTT });
+      for (let i = 0; i < expiredCount; i += 1) {
+        const orderId = createHash('sha256')
+          .update(`store-1:user-0:old-${i}`)
+          .digest('hex')
+          .slice(0, 32);
+        occ.seed(`orders/${orderId}`, {
+          storeId: 'store-1',
+          userId: 'user-0',
+          roundId: 'round-1',
+          status: 'CANCELLED',
+          cancelReason: 'timeout',
+        });
+        occ.seed(`checkoutReservations/old-${i}`, {
+          storeId: 'store-1',
+          userId: 'user-0',
+          roundId: 'round-1',
+          status: 'EXPIRED',
+          idempotencyKey: `checkout:old-${i}`,
+          expiresAt: new Date(Date.now() - 2 * 60 * 60_000).toISOString(),
+        });
+      }
+      const order = create(0);
+      while (transactionMs.length === 0) {
+        await jest.advanceTimersByTimeAsync(RTT / 2);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      await order;
+      expect(transactionMs[0]).toBeLessThanOrEqual(RTT * 3 + RTT / 2);
+    },
+  );
 
-  it('한꺼번에 온 주문을 온 순서대로 자리만큼 받고, 나머지는 마감으로 거절한다', async () => {
+  it('한꺼번에 온 주문을 사전 확인이 끝난 순서대로 자리만큼 받고, 나머지는 마감으로 거절한다', async () => {
     const { occ, create, transactionCount } = setup();
     const results = await Promise.allSettled(
       Array.from({ length: SEATS + 5 }, (_, user) => create(user)),
@@ -180,6 +208,24 @@ describe('회차 주문이 몰릴 때', () => {
     const before = transactionCount();
     await expect(create(99)).rejects.toThrow('현재 주문 가능한 회차가 아닙니다.');
     expect(transactionCount()).toBe(before);
+  });
+
+  it('사전 확인 도중 같은 시도의 앞 요청이 마지막 자리를 잡아도 그 주문을 돌려준다', async () => {
+    const { occ, create } = setup({ seats: 1 });
+    const roundRef = occ.firestore.doc('saleRounds/round-1');
+    const readRound = roundRef.get;
+    let first: unknown;
+    // 뒤 요청이 "주문 없음"을 읽은 뒤, 회차를 읽기 전에 앞 요청이 끝난다.
+    jest.spyOn(roundRef, 'get').mockImplementationOnce(async () => {
+      first = await create(0);
+      return readRound();
+    });
+
+    const second = await create(0);
+
+    expect(first).toBeDefined();
+    expect(second).toEqual(first);
+    expect(occ.listData('orders/')).toHaveLength(1);
   });
 
   it('새 주문을 저장한 뒤에만 회차 마감 알림을 확인하고, 재요청과 거절에서는 하지 않는다', async () => {

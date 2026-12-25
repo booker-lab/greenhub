@@ -203,16 +203,20 @@ export class OrderCapacityService {
 
   /**
    * 결제 예약을 만든다. 한도·1인 상한·중복은 항상 이 트랜잭션에서 읽은 값으로 판정한다.
-   * `preloaded`는 같은 트랜잭션에서 미리 한꺼번에 읽은 문서와 예약 목록이다.
+   * `preloaded`는 같은 트랜잭션에서 미리 한꺼번에 읽은 문서와 예약 목록이다. `beforeWrite`는 예약할 수 있다고
+   * 판정한 뒤 첫 쓰기 전에 부르므로 더 읽거나 거절할 수 있다.
    */
   async reserveCheckoutInTransaction(
     tx: any,
     input: CheckoutReservationInput,
-    preloaded: { reads: DocumentReader; customerReservations?: CustomerReservationDocs } = {
-      reads: tx,
-    },
+    preloaded: {
+      reads: DocumentReader;
+      customerReservations?: CustomerReservationDocs;
+      beforeWrite?: () => Promise<void>;
+    } = { reads: tx },
   ): Promise<ReservationRecord> {
     const plan = await this.planCheckout(preloaded.reads, input, preloaded.customerReservations);
+    await preloaded.beforeWrite?.();
     if ('existing' in plan) return plan.existing;
     plan.write(tx);
     return plan.reservation;
