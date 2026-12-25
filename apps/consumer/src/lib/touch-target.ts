@@ -51,6 +51,13 @@ export function touchButtonHeight(size: string | null | undefined): number | und
   return touchButtonClassName(size) ? TOUCH_TARGET_PX : undefined;
 }
 
+/**
+ * 글자가 길거나 커서 한 줄에 들어가지 않으면 낱말 단위로 줄을 나누는 버튼. 높이를 고정하지 않으므로 최소 높이(min-h-*)와
+ * 함께, 글자 크기 클래스 뒤에 쓴다. 한 줄에 들어가면 모양이 그대로다. 공용 버튼의 글자 칸은 한 줄로 자르므로 함께 푼다.
+ */
+export const BUTTON_TEXT_WRAP =
+  'h-auto max-w-full py-2 text-center leading-[1.25] break-keep whitespace-normal [&_[data-slot=button-label]]:overflow-visible [&_[data-slot=button-label]]:whitespace-normal';
+
 // 체크박스(@greenhub/ui Checkbox)는 보이는 네모(20px)를 키우지 않고, 라벨까지 포함한 눌리는 줄을 44px로 만든다.
 // 라벨 위아래에 12px 누름 영역을 더하고(20 + 12 + 12 = 44), 네모는 첫 줄에 맞춰 12px 내린 뒤, 줄 전체를 위아래로 12px 당겨
 // 화면 배치는 그대로 둔다. 네모 둘레 12px(네모 기준 44×44px)도 눌린다.

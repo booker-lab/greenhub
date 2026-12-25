@@ -13,6 +13,7 @@ import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { isFeatureOn } from '@/lib/features';
 import { roundItemCartInput } from '@/lib/round-quick-add';
 import { fetchNeedsOptionChoice } from '@/lib/round-quick-add-options';
+import { BUTTON_TEXT_WRAP } from '@/lib/touch-target';
 import OrderReviews from './OrderReviews';
 
 // MY 주문 상세의 벤치마킹 비교 기능: 옵션·선물 표시, 후기 쓰기, 다시 주문하기, 관리 안내.
@@ -205,7 +206,7 @@ export default function OrderDetailExtras({
       {reorderOn && (
         <div>
           <LoadingButton
-            className="w-full font-bold"
+            className={`min-h-[50px] w-full font-bold ${BUTTON_TEXT_WRAP}`}
             variant="secondary"
             size="lg"
             disabled={reorderable.length === 0}
@@ -213,7 +214,7 @@ export default function OrderDetailExtras({
             onClick={reorder}
           >
             {reorderable.length > 0
-              ? `이번 회차로 다시 주문하기 (${reorderable.length}개 상품)`
+              ? `이번 회차로 다시 주문하기 (${reorderable.length}개\u00a0상품)`
               : '이번 회차에는 같은 상품이 없어요'}
           </LoadingButton>
           {reorderMessage && (

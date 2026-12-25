@@ -122,6 +122,7 @@ import {
   type PortonePaymentMethod,
   readPortonePaymentConfiguration,
 } from '@/lib/portone-config';
+import { BUTTON_TEXT_WRAP } from '@/lib/touch-target';
 import { DeliveryInfoEdit } from './_delivery-info-edit';
 import {
   type CommandOutcome,
@@ -302,10 +303,17 @@ const SECONDARY = { color: 'var(--color-text-secondary)' } as const;
 const BOLD = { fontWeight: 'var(--fw-bold)' } as const;
 // 구역 사이 선. 휴대폰은 선으로, PC 오른쪽 단의 첫 구역(금액)은 흰 종이로 나눈다.
 const LINE = 'border-0 border-t border-solid border-border';
-const PRIMARY_ACTION = 'h-14 w-full text-[17px]';
-const SECONDARY_ACTION = 'h-[50px] w-full text-base';
+// 글자가 커져도 잘리지 않게 높이는 최소값만 정한다.
+const PRIMARY_ACTION = `min-h-14 w-full text-[17px] ${BUTTON_TEXT_WRAP}`;
+const SECONDARY_ACTION = `min-h-[50px] w-full text-base ${BUTTON_TEXT_WRAP}`;
 // PC 왼쪽 넓은 단의 버튼은 단 폭만큼 늘리지 않는다.
 const WIDE_COLUMN_ACTION = 'pc:w-[280px]';
+// 자리가 모자라면 전화번호 앞에서 줄을 나누고, 번호는 나누지 않는다.
+const PHONE_ACTION_LABEL = (
+  <span>
+    전화로 문의하기 <span className="whitespace-nowrap">{PUBLIC_BUSINESS_INFO.phone}</span>
+  </span>
+);
 
 /** 불러오는 중·조회 실패·없는 주문. 보여 줄 주문이 없을 때의 틀이다. */
 function OrderNotice({
@@ -1009,7 +1017,12 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
 
   const backToList = () => router.push('/mypage');
   const backToListButton = (
-    <Button variant="secondary" size="md" onClick={backToList}>
+    <Button
+      variant="secondary"
+      size="md"
+      className={`min-h-11 ${BUTTON_TEXT_WRAP}`}
+      onClick={backToList}
+    >
       주문 목록으로 돌아가기
     </Button>
   );
@@ -1753,7 +1766,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                       variant="secondary"
                       href={PUBLIC_BUSINESS_INFO.phoneHref}
                     >
-                      전화로 문의하기 {PUBLIC_BUSINESS_INFO.phone}
+                      {PHONE_ACTION_LABEL}
                     </ButtonLink>
                   </section>
                 )}
@@ -1866,7 +1879,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                 상담 시간 {PUBLIC_BUSINESS_INFO.supportHours}
               </p>
               <a
-                className="mt-4 flex h-[50px] w-full items-center justify-center rounded-lg no-underline"
+                className="mt-4 flex min-h-[50px] w-full items-center justify-center rounded-lg px-4 py-2 text-center leading-[1.25] break-keep no-underline"
                 href={kakaoChannelChatUrl(PUBLIC_BUSINESS_INFO.kakaoChannel.url)}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -1885,7 +1898,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                 variant="secondary"
                 href={PUBLIC_BUSINESS_INFO.phoneHref}
               >
-                전화로 문의하기 {PUBLIC_BUSINESS_INFO.phone}
+                {PHONE_ACTION_LABEL}
               </ButtonLink>
             </section>
           </div>
