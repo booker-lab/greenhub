@@ -220,12 +220,24 @@ test('vercel: 운영 대상·Git 원본 SHA로 배포 본문을 만든다', () =
   assert.throws(() => buildVercelProductionBody({ app: 'api', sha: SHA }), /알 수 없는 앱/);
 });
 
-function vercelFetch(states, { target = 'production', gitSha = SHA } = {}) {
+// domain: 운영 도메인을 조회할 때마다 차례로 돌려줄 배포 ID(마지막 값은 계속). latest: 마지막으로 READY가 된 운영 배포.
+function vercelFetch(
+  states,
+  { target = 'production', gitSha = SHA, domain = ['dpl_abc'], latest = 'dpl_abc' } = {},
+) {
   let poll = 0;
+  let domainReads = 0;
   const calls = [];
   const impl = async (url, init = {}) => {
     calls.push({ url, method: init.method ?? 'GET' });
     if (init.method === 'POST') return json({ id: 'dpl_abc', readyState: 'QUEUED' });
+    if (url.includes('/v4/aliases/')) {
+      const deploymentId = domain[Math.min(domainReads++, domain.length - 1)];
+      return deploymentId ? json({ deploymentId }) : json({ error: { code: 'forbidden' } }, 403);
+    }
+    if (url.includes('/v7/deployments')) {
+      return json({ deployments: latest ? [{ uid: latest }] : [] });
+    }
     return json({
       id: 'dpl_abc',
       readyState: states[Math.min(poll++, states.length - 1)],
@@ -249,6 +261,69 @@ test('vercel: READY와 SHA·운영 대상을 확인한다', async () => {
   assert.equal(result.status, 'deployed');
   assert.equal(result.deploymentId, 'dpl_abc');
   assert.match(calls[0].url, /teamId=team_/);
+});
+
+test('vercel: 운영 도메인이 새 배포를 가리킬 때까지 기다린 뒤에만 배포됨으로 끝낸다', async () => {
+  const { impl, calls } = vercelFetch(['READY'], { domain: ['dpl_old', null, 'dpl_abc'] });
+  const result = await deployVercel({
+    app: 'seller',
+    sha: SHA,
+    token: 't',
+    fetchImpl: impl,
+    sleep: noSleep,
+  });
+  assert.equal(result.status, 'deployed');
+  const reads = calls.filter((call) => call.url.includes('/v4/aliases/'));
+  assert.equal(reads.length, 3);
+  assert.match(reads[0].url, /\/v4\/aliases\/seller\.greenlove\.co\.kr\?teamId=team_/);
+  assert.ok(reads.every((call) => call.method === 'GET'));
+});
+
+test('vercel: 운영 도메인이 끝내 다른 배포를 가리키면 실패하고 할 일을 알린다', async () => {
+  const deploy = (options) =>
+    deployVercel({
+      app: 'consumer',
+      sha: SHA,
+      token: 't',
+      fetchImpl: vercelFetch(['READY'], options).impl,
+      sleep: noSleep,
+      domainTimeoutMs: -1,
+    });
+  await assert.rejects(
+    deploy({ domain: ['dpl_old'] }),
+    /greenlove\.co\.kr.*dpl_abc.*dpl_old.*Promote to Production/,
+  );
+  // 조회하지 못해도 반영됐다고 보지 않는다.
+  await assert.rejects(deploy({ domain: [null] }), /greenlove\.co\.kr.*HTTP 403/);
+});
+
+test('vercel: 빌드를 생략했으면 운영 도메인이 마지막 운영 배포를 가리키는지 본다', async () => {
+  const deploy = (options) => {
+    const { impl, calls } = vercelFetch(['CANCELED'], options);
+    return {
+      calls,
+      result: deployVercel({
+        app: 'driver',
+        sha: SHA,
+        token: 't',
+        fetchImpl: impl,
+        sleep: noSleep,
+        domainTimeoutMs: -1,
+      }),
+    };
+  };
+  const same = deploy({ latest: 'dpl_last', domain: ['dpl_last'] });
+  assert.equal((await same.result).status, 'skipped');
+  const query = new URL(same.calls.find((call) => call.url.includes('/v7/')).url).searchParams;
+  assert.equal(query.get('projectId'), 'prj_e3OU9YIAGTkDcrWQdpTvkbHnJ4XW');
+  assert.equal(query.get('target'), 'production');
+  assert.equal(query.get('state'), 'READY');
+  // 예전 배포로 되돌려 둔 상태면 생략을 "이미 최신"으로 읽지 않는다.
+  await assert.rejects(
+    deploy({ latest: 'dpl_last', domain: ['dpl_old'] }).result,
+    /dpl_last.*dpl_old.*Promote to Production/,
+  );
+  await assert.rejects(deploy({ latest: null }).result, /마지막 운영 배포를 찾지 못했습니다/);
 });
 
 test('vercel: --require-build일 때만 생성 요청이 빌드 생략 규칙을 건너뛴다', async () => {

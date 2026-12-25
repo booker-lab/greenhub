@@ -16,7 +16,7 @@
  * - verify-e2e: GITHUB_TOKEN(actions:read)
  * - railway: RAILWAY_TOKEN(운영 환경 project token), RAILWAY_API_SERVICE_ID
  * - cloudrun: gcloud가 이미 인증돼 있어야 한다(workflow는 Workload Identity Federation, 키 파일 없음).
- * - vercel: VERCEL_PRODUCTION_TOKEN(팀 범위)
+ * - vercel: VERCEL_PRODUCTION_TOKEN(팀 범위). 배포 뒤 운영 도메인이 그 배포를 가리키는지도 읽어 확인한다.
  *
  * 각 명령은 JSON 한 줄을 출력하고, 실패하면 exit 1.
  */
@@ -46,6 +46,7 @@ const SHA_PATTERN = /^[0-9a-f]{40}$/;
 const POLL_INTERVAL_MS = 10_000;
 const DEPLOY_TIMEOUT_MS = 25 * 60_000;
 const HEALTH_TIMEOUT_MS = 5 * 60_000;
+const DOMAIN_TIMEOUT_MS = 3 * 60_000;
 
 const RAILWAY_PENDING = new Set(['QUEUED', 'WAITING', 'INITIALIZING', 'BUILDING', 'DEPLOYING']);
 const VERCEL_PENDING = new Set(['QUEUED', 'INITIALIZING', 'BUILDING']);
@@ -458,10 +459,95 @@ export function buildVercelProductionBody({ app, sha }) {
   };
 }
 
+async function vercelGet({ path, params = {}, token, fetchImpl, label }) {
+  const query = new URLSearchParams({ teamId: VERCEL_TEAM_ID, ...params });
+  return readJson(
+    await fetchImpl(`${VERCEL_API_ORIGIN}${path}?${query}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+    label,
+  );
+}
+
+/** 앱의 운영 도메인이 지금 가리키는 Vercel 배포 ID. */
+export async function readDomainDeploymentId({ app, token, fetchImpl = fetch }) {
+  const { hostname } = new URL(PRODUCTION_TARGETS[app]);
+  const alias = await vercelGet({
+    path: `/v4/aliases/${hostname}`,
+    token,
+    fetchImpl,
+    label: `Vercel ${app} 운영 도메인 조회`,
+  });
+  return alias.deploymentId ?? alias.deployment?.id ?? null;
+}
+
+/** 앱의 운영 도메인이 지금 서비스하는 배포의 Git SHA. */
+export async function readDomainSha({ app, token, fetchImpl = fetch }) {
+  const deploymentId = await readDomainDeploymentId({ app, token, fetchImpl });
+  if (!deploymentId) throw new Error(`Vercel ${app} 운영 도메인에 연결된 배포가 없습니다.`);
+  const deployment = await vercelGet({
+    path: `/v13/deployments/${deploymentId}`,
+    token,
+    fetchImpl,
+    label: `Vercel ${app} 배포 조회`,
+  });
+  return assertSha(deployment.meta?.githubCommitSha ?? deployment.gitSource?.sha);
+}
+
+/**
+ * 운영 도메인이 기대한 배포를 가리킬 때까지 기다린다. READY는 빌드가 끝났다는 뜻일 뿐이고, 대시보드에서
+ * 즉시 되돌리기(Instant Rollback)를 쓴 뒤에는 새 배포가 운영 도메인에 저절로 연결되지 않는다.
+ */
+async function waitDomainDeployment({
+  app,
+  deploymentId,
+  token,
+  fetchImpl,
+  sleep,
+  timeoutMs,
+  intervalMs,
+}) {
+  const { hostname } = new URL(PRODUCTION_TARGETS[app]);
+  const deadline = Date.now() + timeoutMs;
+  let last;
+  for (;;) {
+    try {
+      const current = await readDomainDeploymentId({ app, token, fetchImpl });
+      if (current === deploymentId) return;
+      last = current ?? '연결된 배포 없음';
+    } catch (error) {
+      last = error instanceof Error ? error.message : String(error);
+    }
+    if (Date.now() > deadline) {
+      throw new Error(
+        `Vercel ${app} 운영 도메인 ${hostname}이(가) ${deploymentId}을(를) 가리키는지 확인하지 못했습니다` +
+          `(지금: ${last}). 손님·판매자·기사에게는 아직 이 배포가 보이지 않을 수 있습니다. ` +
+          `Vercel 대시보드의 Deployments에서 ${deploymentId}을(를) Promote to Production한 뒤 같은 범위를 다시 실행하세요.`,
+      );
+    }
+    await sleep(intervalMs);
+  }
+}
+
+/** 마지막으로 빌드가 끝난(READY) 운영 배포 ID. */
+async function readLatestProductionDeploymentId({ app, projectId, token, fetchImpl }) {
+  const { deployments = [] } = await vercelGet({
+    path: '/v7/deployments',
+    params: { projectId, target: 'production', state: 'READY', limit: '1' },
+    token,
+    fetchImpl,
+    label: `Vercel ${app} 운영 배포 목록 조회`,
+  });
+  const id = deployments[0]?.uid ?? deployments[0]?.id;
+  if (!id) throw new Error(`Vercel ${app}의 마지막 운영 배포를 찾지 못했습니다.`);
+  return id;
+}
+
 /**
  * Vercel 운영 배포를 지정 SHA의 Git 원본으로 만들고 끝날 때까지 기다린다.
  * CANCELED는 앱 빌드 생략 규칙(`scripts/vercel/ignore-build.mjs`)이 "이 앱은 바뀐 것이 없다"고 판단한 경우라
  * 기존 운영 배포가 계속 서비스한다. 결과에 `skipped`로 남긴다.
+ * 두 경우 모두 운영 도메인이 그 배포(생략이면 마지막 운영 배포)를 가리키는지 확인한 뒤에만 성공으로 끝낸다.
  * `requireBuild`면 생성 요청에 `skipIgnoreBuildStep=1`을 붙여 생략 규칙을 건너뛰고 반드시 새로 빌드한다.
  */
 export async function deployVercel({
@@ -472,9 +558,20 @@ export async function deployVercel({
   fetchImpl = fetch,
   sleep = defaultSleep,
   timeoutMs = DEPLOY_TIMEOUT_MS,
+  domainTimeoutMs = DOMAIN_TIMEOUT_MS,
   intervalMs = POLL_INTERVAL_MS,
 }) {
   const body = buildVercelProductionBody({ app, sha });
+  const confirmDomain = (deploymentId) =>
+    waitDomainDeployment({
+      app,
+      deploymentId,
+      token,
+      fetchImpl,
+      sleep,
+      timeoutMs: domainTimeoutMs,
+      intervalMs,
+    });
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
   const createQuery = new URLSearchParams({
     teamId: VERCEL_TEAM_ID,
@@ -513,6 +610,7 @@ export async function deployVercel({
       }
       const gitSha = deployment.meta?.githubCommitSha ?? deployment.gitSource?.sha ?? null;
       if (gitSha !== sha) throw new Error(`Vercel ${app} 배포 SHA 불일치: ${gitSha}`);
+      await confirmDomain(deploymentId);
       return { app, status: 'deployed', deploymentId, url: deployment.url ?? null };
     }
     if (state === 'CANCELED') {
@@ -522,6 +620,9 @@ export async function deployVercel({
           `Vercel ${app} 빌드가 생략됐습니다(${deploymentId}). --require-build는 새 빌드가 필요해 실패로 봅니다.`,
         );
       }
+      await confirmDomain(
+        await readLatestProductionDeploymentId({ app, projectId: body.project, token, fetchImpl }),
+      );
       return { app, status: 'skipped', deploymentId, reason: '앱 변경 없음(빌드 생략)' };
     }
     if (!VERCEL_PENDING.has(state)) {
