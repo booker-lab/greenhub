@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import LegalDocumentPage from '@/components/LegalDocumentPage';
+import { TERMS_EFFECTIVE_DATE } from '@/lib/privacyPolicyRevision';
 import { PUBLIC_BUSINESS_INFO } from '@/lib/publicBusinessInfo';
 
 export const metadata: Metadata = {
@@ -8,8 +9,6 @@ export const metadata: Metadata = {
   description: '디어 오키드가 운영하는 그린러브의 이용약관입니다.',
   alternates: { canonical: '/terms' },
 };
-
-const EFFECTIVE_DATE = '2026년 11월 1일';
 
 // 절 제목은 손님 화면의 구역 제목(명조 21px, ui-redesign-plan.md §3.2)이다. 글자·순서·항목 번호는 바꾸지 않는다.
 const headingStyle = {
@@ -50,7 +49,7 @@ export default function TermsPage() {
     <LegalDocumentPage
       title="이용약관"
       description="이 약관은 디어 오키드가 운영하는 그린러브 서비스의 이용 조건과 회사·이용자의 권리 및 책임을 정합니다."
-      effectiveDate={EFFECTIVE_DATE}
+      effectiveDate={TERMS_EFFECTIVE_DATE}
     >
       <Section title="제1조 목적과 운영자">
         <p>
@@ -82,17 +81,20 @@ export default function TermsPage() {
         </p>
       </Section>
 
-      <Section title="제4조 약관의 효력과 변경">
+      {/* footer 개정 안내(PolicyChangeNotice)가 #changes로 이 조를 연다. */}
+      <Section id="changes" title="제4조 약관의 효력과 변경">
         <p>
           이 약관은 서비스 화면에 게시한 시행일부터 적용됩니다. 회사는 관계 법령을 위반하지 않는
           범위에서 약관을 변경할 수 있고 적용일, 변경 이유와 주요 내용을 시행 전에 알립니다.
           이용자에게 불리한 중요한 변경에는 합리적인 사전 고지기간을 둡니다.
-          이번 개정은 결제 확인이 늦어 주문을 접수하지 못한 경우의 환불(제7조)을 추가로 알립니다.
-          이번 개정 전 공개본의 시행일은 2026년 8월 30일이고, 그 전 공개본의 시행일은 2026년 8월
-          19일입니다.
+          이번 개정은 환불 기한과 늦어질 때의 지연배상금, 미성년자의 구매 취소(제8조), 재배송비
+          금액(제9조)을 추가로 알립니다. 이번 개정 전 공개본의 시행일은 2026년 11월 1일(결제 확인이
+          늦어 주문을 접수하지 못한 경우의 환불 추가)이고, 그 전 공개본의 시행일은 2026년 8월 30일,
+          2026년 8월 19일입니다.
         </p>
         <p>
-          이전 약관은 <a href="/terms/2026-08-30">2026년 8월 30일 시행</a>,{' '}
+          이전 약관은 <a href="/terms/2026-11-01">2026년 11월 1일 시행</a>,{' '}
+          <a href="/terms/2026-08-30">2026년 8월 30일 시행</a>,{' '}
           <a href="/terms/2026-08-19">2026년 8월 19일 시행</a> 이용약관에서 확인할 수 있습니다.
         </p>
       </Section>
@@ -158,7 +160,15 @@ export default function TermsPage() {
           결제 전 주문은 예약·용량을 반환한 뒤 취소로 정리하고, 결제가 확인된 주문은 회사가
           PortOne과 결제사업자의 환불 경로를 통해 환불을 요청한 뒤 로컬 주문·결제·정산 상태를
           정리합니다. 외부 결제사업자의 응답이나 운영 오류가 있으면 즉시 환불 또는 즉시 취소가
-          완료되지 않고 확인·재처리 상태로 남을 수 있습니다.
+          완료되지 않고 확인·재처리 상태로 남을 수 있습니다. 이 경우에도 아래의 환불 기한과
+          지연배상금은 그대로 적용합니다.
+        </p>
+        <p>
+          회사는 취소를 요청한 날(회사가 취소한 경우에는 취소한 날, 상품을 돌려받는 경우에는 돌려받은
+          날)부터 3영업일 이내에 결제 금액을 환불합니다. 카드와 간편결제는 결제사업자에 결제 취소를
+          요청하는 방법으로 환불하며, 카드 내역 등에 취소가 보이는 날은 결제사업자에 따라 다를 수
+          있습니다. 회사가 환불을 늦추면 늦어진 기간에 대해 전자상거래법에서 정한 지연배상금을
+          지급합니다.
         </p>
         <p>
           판매자 또는 회사의 권한 있는 운영자는 재고·품질·배송·결제 오류 등 운영상 사유로 허용된
@@ -170,6 +180,10 @@ export default function TermsPage() {
           청약철회, 반품과 환급은 전자상거래법 등 강행규정에 따르며 소비자의 법정 권리를 일률적으로
           제한하지 않습니다. 신선화훼의 가치 감소나 소비자 책임으로 인한 제한을 적용하는 경우에는
           거래 전에 상품별 사유와 방법을 화면에 안내합니다.
+        </p>
+        <p>
+          미성년자가 법정대리인의 동의 없이 상품을 산 경우에는 미성년자 본인이나 법정대리인이 구매를
+          취소할 수 있습니다.
         </p>
       </Section>
 
@@ -187,6 +201,10 @@ export default function TermsPage() {
           배송 보류에 중복 청구하지 않으며, 재배송비 결제가 결제사업자에서 확인되기 전에는 유료
           재배송을 다시 시작하지 않습니다. 결제 실패·연결 불일치·운영 확인이 필요한 경우 배송은
           보류되고 자동으로 재개되지 않습니다.
+        </p>
+        <p>
+          부재, 주소 오류, 수령 거부 등 고객 책임으로 다시 배송할 때의 재배송비는 10,000원이며, 이
+          금액을 넘겨 청구하지 않습니다.
         </p>
         <p>
           배송이 완료되면 배송 완료 상태로 기록합니다. 배송 보류와 재배송비의 상태는 주문 상세와
@@ -225,7 +243,7 @@ export default function TermsPage() {
           </li>
           <li>상담가능시간: {PUBLIC_BUSINESS_INFO.supportHours}</li>
         </ul>
-        <p>이 약관은 {EFFECTIVE_DATE}부터 시행합니다.</p>
+        <p>이 약관은 {TERMS_EFFECTIVE_DATE}부터 시행합니다.</p>
       </Section>
     </LegalDocumentPage>
   );

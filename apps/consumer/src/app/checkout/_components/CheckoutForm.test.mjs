@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
+import * as purchaseNotices from '../../../lib/purchase-notices.ts';
 import { createRenderer } from '../../../test-support/render.mjs';
 
 const formSource = await readFile(new URL('./CheckoutForm.tsx', import.meta.url), 'utf8');
@@ -119,6 +120,7 @@ const requireForTest = (specifier) => {
   if (specifier === '@/lib/payment-method-options') return loadPaymentMethodOptions({});
   if (specifier === '@/lib/payment-readiness') return readinessModule.exports;
   if (specifier === '@/lib/checkout-address') return checkoutAddressModule.exports;
+  if (specifier === '@/lib/purchase-notices') return purchaseNotices;
   // 필수 고지의 배송 약속(회차 도착 시각). 값이 없으면 실제 모듈처럼 고정 문구를 돌려준다.
   if (specifier === '@/lib/round-schedule-label') {
     return {

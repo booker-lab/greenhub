@@ -8,7 +8,14 @@ import {
   PRIVACY_EFFECTIVE_DATE,
   PRIVACY_EFFECTIVE_MONTH_DAY,
   PRIVACY_PREVIOUS_END_DATE,
+  TERMS_EFFECTIVE_DATE,
+  TERMS_PREVIOUS_END_DATE,
 } from '../lib/privacyPolicyRevision.ts';
+import {
+  MINOR_CANCEL_NOTICE,
+  REDELIVERY_FEE_NOTICE,
+  REFUND_DEADLINE_NOTICE,
+} from '../lib/purchase-notices.ts';
 
 const appDirectory = dirname(fileURLToPath(import.meta.url));
 const consumerSourceDirectory = join(appDirectory, '..');
@@ -107,7 +114,13 @@ test('이용약관은 파일럿의 주문·취소·배송 계약을 설명한다
   const requiredPhrases = [
     '이용약관',
     '디어 오키드',
-    '2026년 11월 1일',
+    '이 약관은 {TERMS_EFFECTIVE_DATE}부터 시행합니다',
+    '이번 개정 전 공개본의 시행일은 2026년 11월 1일',
+    // 환불 기한·지연배상금, 미성년자 취소, 재배송비 금액
+    '날)부터 3영업일 이내에 결제 금액을 환불합니다',
+    '늦어진 기간에 대해 전자상거래법에서 정한 지연배상금을 지급합니다',
+    '미성년자가 법정대리인의 동의 없이 상품을 산 경우에는 미성년자 본인이나 법정대리인이 구매를 취소할 수 있습니다',
+    '고객 책임으로 다시 배송할 때의 재배송비는 10,000원이며, 이 금액을 넘겨 청구하지 않습니다',
     '주문을 접수하지 않고 결제 금액을 결제사업자를 통해 환불',
     '통제된 공개 파일럿',
     '경기도 이천시',
@@ -180,6 +193,39 @@ test('개정 전 개인정보처리방침(2026-11-28 시행판)을 글자 그대
   );
 });
 
+test('개정 전 이용약관(2026-11-01 시행판)을 보관하고 현재 약관에서 연결한다', () => {
+  const archive = normalizeWhitespace(loadSource('app', 'terms', '2026-11-01', 'page.tsx'));
+  assert.match(archive, /const EFFECTIVE_DATE = '2026년 11월 1일'/);
+  assert.match(archive, /canonical: '\/terms\/2026-11-01'/);
+  assert.match(archive, /robots: \{ index: false, follow: true \}/);
+  assert.match(archive, /period=\{`2026년 11월 1일부터 \$\{TERMS_PREVIOUS_END_DATE\}까지`\}/);
+  assert.match(archive, /nextEffectiveDate=\{TERMS_EFFECTIVE_DATE\} nextIsCurrent/);
+  // 이번에 더한 내용은 보관본에 없다.
+  assert.doesNotMatch(archive, /3영업일|미성년자|10,000원/);
+
+  const current = normalizeWhitespace(loadSource('app', 'terms', 'page.tsx'));
+  assert.match(current, /<Section id="changes" title="제4조 약관의 효력과 변경">/);
+  assert.match(current, /<a href="\/terms\/2026-11-01">2026년 11월 1일 시행<\/a>/);
+  assert.equal(TERMS_EFFECTIVE_DATE, PRIVACY_EFFECTIVE_DATE);
+  assert.equal(TERMS_PREVIOUS_END_DATE, PRIVACY_PREVIOUS_END_DATE);
+});
+
+test('결제 전 고지는 상품·결제 화면이 같은 글을 쓰고 약관과 내용이 같다', () => {
+  assert.match(REDELIVERY_FEE_NOTICE, /부재·주소 오류·수령 거부로 다시 배송하면 재배송비 10,000원/);
+  assert.match(REFUND_DEADLINE_NOTICE, /3영업일 이내/);
+  assert.match(REFUND_DEADLINE_NOTICE, /지연배상금/);
+  assert.match(MINOR_CANCEL_NOTICE, /미성년자가 법정대리인 동의 없이 산 것은 본인이나 법정대리인이 취소할 수 있어요/);
+
+  const checkout = loadSource('app', 'checkout', '_components', 'CheckoutForm.tsx');
+  for (const name of ['REDELIVERY_FEE_NOTICE', 'REFUND_DEADLINE_NOTICE', 'MINOR_CANCEL_NOTICE']) {
+    assert.match(checkout, new RegExp(`\\{${name}\\}`), name);
+  }
+  assert.match(
+    loadSource('app', 'products', '[id]', '_components', 'RoundPurchasePanel.tsx'),
+    /\{REDELIVERY_FEE_NOTICE\}/,
+  );
+});
+
 test('방침 시행일은 한 곳에서 정하고 표시 날짜를 모두 그 값에서 만든다', () => {
   assert.equal(PRIVACY_EFFECTIVE_AT_MS, Date.parse('2027-01-17T00:00:00+09:00'));
   assert.equal(PRIVACY_EFFECTIVE_DATE, '2027년 1월 17일');
@@ -188,6 +234,8 @@ test('방침 시행일은 한 곳에서 정하고 표시 날짜를 모두 그 �
   for (const segments of [
     ['app', 'privacy', 'page.tsx'],
     ['app', 'privacy', '2026-11-28', 'page.tsx'],
+    ['app', 'terms', 'page.tsx'],
+    ['app', 'terms', '2026-11-01', 'page.tsx'],
     ['components', 'PolicyChangeNotice.tsx'],
   ]) {
     assert.doesNotMatch(loadSource(...segments), /2027|1월 1[67]일/, segments.join('/'));
@@ -203,6 +251,8 @@ test('방침 개정 안내는 시행 전에만 브라우저에서 보인다', ()
   assert.match(source, /setVisible\(Date\.now\(\) < PRIVACY_EFFECTIVE_AT_MS\)/);
   assert.match(source, /href="\/privacy#changes"/);
   assert.match(source, /개인정보처리방침 개정\(\{PRIVACY_EFFECTIVE_MONTH_DAY\} 시행\)/);
+  assert.match(source, /href="\/terms#changes"/);
+  assert.match(source, /이용약관 개정\(\{PRIVACY_EFFECTIVE_MONTH_DAY\} 시행\)/);
   assert.match(source, /minHeight: 'var\(--touch-target\)'/);
 
   const footer = loadSource('components', 'BusinessInfoFooter.tsx');
@@ -287,7 +337,9 @@ test('방침·약관(이전 판 포함)의 절 제목은 구역 제목 기준 �
     ['privacy', '2026-08-30'],
     ['privacy', '2026-11-01'],
     ['privacy', '2026-11-08'],
+    ['privacy', '2026-11-28'],
     ['terms'],
+    ['terms', '2026-11-01'],
     ['terms', '2026-08-19'],
     ['terms', '2026-08-30'],
   ];

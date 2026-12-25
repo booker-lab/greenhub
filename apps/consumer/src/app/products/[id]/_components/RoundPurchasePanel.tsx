@@ -1,6 +1,7 @@
 import type { SaleRound, SaleRoundItem } from '@greenhub/shared';
 import type { ReactNode } from 'react';
 import HandwrittenNote from '@/components/HandwrittenNote';
+import { REDELIVERY_FEE_NOTICE } from '@/lib/purchase-notices';
 import { roundOrderCloseStep } from '@/lib/round-close-step';
 import {
   formatRoundDay,
@@ -212,7 +213,7 @@ const NOTICE_TITLE = { color: 'var(--color-text)', fontWeight: 'var(--fw-bold)' 
 const NOTICE_TEXT = { color: 'var(--color-text-secondary)' } as const;
 
 /**
- * 회차 상품의 필수 고지(배송 지역·기상 연기·청약철회). 상품 설명 아래에 둔다.
+ * 회차 상품의 필수 고지(배송 지역·기상 연기·재배송비·청약철회). 상품 설명 아래에 둔다.
  * 배송 약속은 그 회차의 문 앞 도착 시각(deliveryEndAt)으로 쓰고, 읽지 못할 때만 "화요일 오전 9시까지"(2026-11-26 사용자 결정).
  */
 export function RoundPurchaseNotices({ deliveryEndAt }: { deliveryEndAt?: string | null }) {
@@ -236,6 +237,11 @@ export function RoundPurchaseNotices({ deliveryEndAt }: { deliveryEndAt?: string
           안전한 배송이 어려운 기상 상황에는 배송이 연기될 수 있습니다. 판매자 책임으로 재배송비
           없이 새 배송 일정을 안내합니다.
         </p>
+      </div>
+
+      <div>
+        <p style={NOTICE_TITLE}>다시 배송할 때의 재배송비</p>
+        <p style={NOTICE_TEXT}>{REDELIVERY_FEE_NOTICE}</p>
       </div>
 
       <div className="flex flex-col gap-2">

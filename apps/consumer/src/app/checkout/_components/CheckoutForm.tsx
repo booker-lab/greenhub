@@ -48,6 +48,11 @@ import {
 import type { PaymentFailureNotice } from '@/lib/payment-failure-message';
 import { paymentButtonLabel } from '@/lib/payment-method-options';
 import { roundPayBlockers } from '@/lib/payment-readiness';
+import {
+  MINOR_CANCEL_NOTICE,
+  REDELIVERY_FEE_NOTICE,
+  REFUND_DEADLINE_NOTICE,
+} from '@/lib/purchase-notices';
 import { formatRoundDeliveryPromise, formatRoundTime } from '@/lib/round-schedule-label';
 import { TOUCH_CHECKBOX, TOUCH_HEIGHT } from '@/lib/touch-target';
 
@@ -664,12 +669,21 @@ export default function CheckoutForm({
                     재배송비 없이 새 배송 일정을 안내합니다.
                   </p>
                   <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                    {REDELIVERY_FEE_NOTICE}
+                  </p>
+                  <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
                     호접란은 경매 직후 가장 신선한 상태로 보내 드리는 살아 있는 꽃이라 받으신 뒤
                     시간이 지날수록 상품 가치가 현저히 감소하므로, 단순 변심에 의한
                     교환·반품(청약철회)은 할 수 없습니다. 주문 마감 후에는 주문 수량대로 경매에서
                     매입해 배송을 준비합니다. 상품 불량·오배송·배송 중 파손처럼 표시·광고 또는 계약
                     내용과 다르게 이행된 경우는 받은 날부터 3개월(그 사실을 안 날부터 30일) 이내에
                     판매자 부담으로 교환·반품할 수 있습니다.
+                  </p>
+                  <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                    {REFUND_DEADLINE_NOTICE}
+                  </p>
+                  <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                    {MINOR_CANCEL_NOTICE}
                   </p>
                 </div>
               </div>

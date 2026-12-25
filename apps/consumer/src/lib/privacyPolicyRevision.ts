@@ -28,3 +28,10 @@ export const PRIVACY_EFFECTIVE_DATE = `${effective.year} ${effective.monthDay}`;
 export const PRIVACY_EFFECTIVE_MONTH_DAY = effective.monthDay;
 /** 직전 판이 적용되는 마지막 날: "2027년 1월 16일" */
 export const PRIVACY_PREVIOUS_END_DATE = `${previousEnd.year} ${previousEnd.monthDay}`;
+
+/**
+ * 이용약관 현재 판의 시행일. 방침 개정판과 같은 배포로 나가므로 같은 날에 시행한다.
+ * 약관만 따로 바꿀 때는 여기에 날짜를 따로 둔다.
+ */
+export const TERMS_EFFECTIVE_DATE = PRIVACY_EFFECTIVE_DATE;
+export const TERMS_PREVIOUS_END_DATE = PRIVACY_PREVIOUS_END_DATE;
