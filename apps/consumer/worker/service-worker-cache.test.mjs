@@ -56,6 +56,12 @@ const {
   default: nextConfig,
 } = await loadConfigModule();
 
+test('연결이 돌아와도 보던 화면을 새로 열지 않는다', async () => {
+  // next-pwa는 이 값을 화면에 넣는 등록 코드의 __PWA_RELOAD_ON_ONLINE__로 바꾼다. 기본값이 켬이라 꺼 둔 값을 고정한다.
+  const source = await readFile(new URL('../next.config.ts', import.meta.url), 'utf8');
+  assert.match(source, /\breloadOnOnline: false,/);
+});
+
 test('보안 헤더와 이미지 최적화 허용 범위를 고정한다', async () => {
   assert.equal(nextConfig.poweredByHeader, false);
   assert.deepEqual(
