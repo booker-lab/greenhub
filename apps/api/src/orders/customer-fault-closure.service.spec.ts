@@ -1086,7 +1086,7 @@ describe('종결 뒤 다른 흐름과의 정합성', () => {
 
     const charges = new OrderChargesService(
       occ.firestore as never,
-      { createOrMergeIssue: jest.fn() } as never,
+      { alertIfOpened: jest.fn() } as never,
     );
     await expect(
       charges.createRedeliveryFeeCharge({

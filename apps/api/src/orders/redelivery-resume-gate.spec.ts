@@ -265,7 +265,7 @@ describe('유료 재배송 서버 불변식', () => {
       omitCharge: true,
     });
     const charges = new OrderChargesService(context.firestore, {
-      createOrMergeIssue: jest.fn(),
+      alertIfOpened: jest.fn(),
     } as never);
 
     const first = await charges.createRedeliveryFeeCharge({

@@ -9,7 +9,10 @@ import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
 import { dateRangeKST, todayKST } from '@greenhub/shared';
 import { FirestoreService } from '../firestore/firestore.service';
-import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
+import {
+  OperationIssueWriterService,
+  type StagedOperationIssue,
+} from '../operations/operation-issue-writer.service';
 import {
   QuerySettlementsDto,
   QuerySummaryDto,
@@ -320,7 +323,10 @@ export class SettlementsService {
   //   이미 회수 표시가 된 정산은 다시 쓰지 않는다(관리자가 닫은 기록을 다시 열지 않음).
   async cancelSettlement(orderId: string): Promise<CancelSettlementResult> {
     const ref = this.firestore.doc(`settlements/${orderId}`);
-    return this.firestore.runTransaction(async (t): Promise<CancelSettlementResult> => {
+    // 알릴 기록은 커밋된 시도의 반환값으로만 정한다.
+    const { recoveryIssue, ...result } = await this.firestore.runTransaction(async (
+      t,
+    ): Promise<CancelSettlementResult & { recoveryIssue?: StagedOperationIssue }> => {
       const snap = await t.get(ref);
       if (!snap.exists) return NO_RECOVERY;
       const data = snap.data() ?? {};
@@ -334,7 +340,7 @@ export class SettlementsService {
             recoveryAmount: typeof recorded === 'number' ? recorded : paidNet,
           };
         }
-        await this.issueWriter.createOrMergeIssue(
+        const recoveryIssue = await this.issueWriter.stageIssue(
           {
             storeId: String(data['storeId'] ?? ''),
             orderId,
@@ -352,6 +358,7 @@ export class SettlementsService {
           },
           t,
         );
+        recoveryIssue.write();
         const now = this.firestore.Timestamp.now();
         t.update(ref, {
           recoveryRequired: true,
@@ -362,7 +369,7 @@ export class SettlementsService {
         this.logger.warn(
           `[cancelSettlement] paid 정산 ${orderId} 환불 — paid 유지, 판매자 회수 필요 ${paidNet}원 기록`,
         );
-        return { recoveryRequired: true, recoveryAmount: paidNet };
+        return { recoveryRequired: true, recoveryAmount: paidNet, recoveryIssue };
       }
       if (status === 'cancelled') return NO_RECOVERY; // 멱등
       t.update(ref, {
@@ -371,6 +378,8 @@ export class SettlementsService {
       });
       return NO_RECOVERY;
     });
+    if (recoveryIssue) this.issueWriter.alertIfOpened(recoveryIssue);
+    return result;
   }
 
   private async readListCursor(storeId: string, cursor: unknown) {

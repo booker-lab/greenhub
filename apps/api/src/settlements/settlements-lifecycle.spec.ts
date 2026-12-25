@@ -1,3 +1,4 @@
+import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
 import { SettlementsService } from './settlements.service';
 import { createSettledOrdersLifecycle } from '../../test/helpers/settled-orders-lifecycle';
 
@@ -1012,11 +1013,41 @@ describe('SettlementsService 정산 lifecycle 회귀', () => {
       expect(firestore.getData(issuePath)?.['status']).toBe('RESOLVED');
     });
 
+    it('지급 후 환불 기록이 열리면 커밋 뒤에 한 번 알린다', async () => {
+      const firestore = new FakeFirestore();
+      const orderId = 'order-paid-alert-1';
+      const alerts = {
+        enabled: true,
+        // 알림을 보낼 때는 이미 정산이 저장돼 있다.
+        send: jest.fn(async () => {
+          expect(firestore.getData(`settlements/${orderId}`)?.['recoveryRequired']).toBe(true);
+          return true;
+        }),
+      };
+      const service = new SettlementsService(
+        firestore as never,
+        { get: jest.fn(() => undefined) } as never,
+        new OperationIssueWriterService(firestore as never, alerts as never),
+      );
+      firestore.seed(`settlements/${orderId}`, makeSettlement(orderId, 'paid'));
+
+      await expect(service.cancelSettlement(orderId)).resolves.toEqual({
+        recoveryRequired: true,
+        recoveryAmount: 9500,
+      });
+      await service.cancelSettlement(orderId);
+
+      expect(alerts.send).toHaveBeenCalledTimes(1);
+      expect(alerts.send).toHaveBeenCalledWith(
+        expect.objectContaining({ level: 'critical', title: expect.stringContaining('지급 후 환불') }),
+      );
+    });
+
     it('회수 기록 쓰기가 실패하면 정산도 바뀌지 않는다(같은 트랜잭션)', async () => {
       const firestore = new FakeFirestore();
       const configService = { get: jest.fn(() => undefined) };
       const issueWriter = {
-        createOrMergeIssue: jest.fn().mockRejectedValue(new Error('운영 기록 실패')),
+        stageIssue: jest.fn().mockRejectedValue(new Error('운영 기록 실패')),
       };
       const service = new SettlementsService(
         firestore as never,
@@ -1030,7 +1061,7 @@ describe('SettlementsService 정산 lifecycle 회귀', () => {
       await expect(service.cancelSettlement(orderId)).rejects.toThrow('운영 기록 실패');
 
       expect(firestore.getData(`settlements/${orderId}`)).toEqual(original);
-      expect(issueWriter.createOrMergeIssue).toHaveBeenCalledWith(
+      expect(issueWriter.stageIssue).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'SETTLEMENT_RECOVERY_REQUIRED' }),
         expect.anything(),
       );

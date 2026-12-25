@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
 import { getAllowedTransitions, NOTIFICATION_MAP } from './orders.helpers';
 import { OrdersCreateService } from './orders-create.service';
 import { OrdersQueryService } from './orders-query.service';
@@ -1755,9 +1756,8 @@ describe('MVP 회차 주문 흐름 계약', () => {
         },
       }),
     );
-    const { OperationsService } = require('../operations/operations.service');
-    const operations = new OperationsService(firestore, {}, {});
-    const service = new OrderChargesService(firestore, operations);
+    const issueWriter = new OperationIssueWriterService(firestore as never);
+    const service = new OrderChargesService(firestore, issueWriter);
 
     const first = await service.createRedeliveryFeeCharge({
       storeId: 'store-round',
@@ -1826,8 +1826,7 @@ describe('MVP 회차 주문 흐름 계약', () => {
         },
       }),
     );
-    const { OperationsService } = require('../operations/operations.service');
-    const service = new OrderChargesService(firestore, new OperationsService(firestore, {}, {}));
+    const service = new OrderChargesService(firestore, new OperationIssueWriterService(firestore as never));
 
     await expect(
       service.createRedeliveryFeeCharge({
@@ -1995,9 +1994,8 @@ describe('MVP 회차 주문 흐름 계약', () => {
         },
       }),
     );
-    const { OperationsService } = require('../operations/operations.service');
-    const operations = new OperationsService(firestore, {}, {});
-    const service = new OrderChargesService(firestore, operations);
+    const issueWriter = new OperationIssueWriterService(firestore as never);
+    const service = new OrderChargesService(firestore, issueWriter);
     await service.createRedeliveryFeeCharge({
       storeId: 'store-round',
       orderId: 'order-1',
@@ -2059,9 +2057,8 @@ describe('MVP 회차 주문 흐름 계약', () => {
         },
       }),
     );
-    const { OperationsService } = require('../operations/operations.service');
-    const operations = new OperationsService(firestore, {}, {});
-    const service = new OrderChargesService(firestore, operations);
+    const issueWriter = new OperationIssueWriterService(firestore as never);
+    const service = new OrderChargesService(firestore, issueWriter);
 
     await expect(
       service.createRedeliveryFeeCharge({
@@ -2091,9 +2088,8 @@ describe('MVP 회차 주문 흐름 계약', () => {
         },
       }),
     );
-    const { OperationsService } = require('../operations/operations.service');
-    const operations = new OperationsService(firestore, {}, {});
-    const service = new OrderChargesService(firestore, operations);
+    const issueWriter = new OperationIssueWriterService(firestore as never);
+    const service = new OrderChargesService(firestore, issueWriter);
 
     await expect(
       service.createRedeliveryFeeCharge({

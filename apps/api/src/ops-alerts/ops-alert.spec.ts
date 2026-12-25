@@ -210,6 +210,29 @@ describe('운영 기록이 열릴 때 알림', () => {
     expect(alerts.send).toHaveBeenCalledTimes(2);
   });
 
+  it('호출자 트랜잭션에서 준비한 기록은 커밋 뒤 alertIfOpened로 한 번 알린다', async () => {
+    const { writer, alerts, memory } = setup();
+    const save = () =>
+      memory.firestore.runTransaction(async (tx: any) => {
+        const staged = await writer.stageIssue({ ...issue, idempotencyKey: 'staged-1' }, tx);
+        staged.write();
+        return staged;
+      });
+
+    const first = await save();
+    expect(alerts.send).not.toHaveBeenCalled();
+    writer.alertIfOpened(first);
+    writer.alertIfOpened(await save());
+    writer.alertIfOpened(null);
+    await flush();
+
+    expect(alerts.send).toHaveBeenCalledTimes(1);
+    expect(memory.records.get(`operationIssues/${first.issue.id}`)).toMatchObject({
+      status: 'OPEN',
+      title: issue.title,
+    });
+  });
+
   it('info 기록과 호출자 트랜잭션 안의 기록은 알리지 않는다', async () => {
     const { writer, alerts, memory } = setup();
     await writer.createOrMergeIssue({ ...issue, severity: 'info', idempotencyKey: 'info-1' });
@@ -269,7 +292,7 @@ describe('운영 기록이 열릴 때 알림', () => {
     let calls = 0;
     for (const file of files) {
       const source = readFileSync(file, 'utf8');
-      for (const match of source.matchAll(/createOrMergeIssue\(\s*\{([\s\S]*?)\n\s*\}/g)) {
+      for (const match of source.matchAll(/(?:createOrMergeIssue|stageIssue)\(\s*\{([\s\S]*?)\n\s*\}/g)) {
         calls += 1;
         const body = match[1];
         for (const field of ['title', 'message']) {

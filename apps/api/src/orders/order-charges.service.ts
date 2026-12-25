@@ -8,7 +8,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { FirestoreService } from '../firestore/firestore.service';
-import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
+import {
+  OperationIssueWriterService,
+  type StagedOperationIssue,
+} from '../operations/operation-issue-writer.service';
+import { redeliveryFailurePatch, stageRedeliveryFailure } from './_lib/redelivery-failure';
 import { isAllowedRedeliveryFee } from './dto/update-status.dto';
 import { isOrderCancellationInProgress } from './order-cancellation-state';
 import {
@@ -35,7 +39,10 @@ export class OrderChargesService {
     const chargeId = this.chargeId(input);
     const orderRef = this.firestore.doc(`orders/${input.orderId}`);
     let result: Record<string, unknown> | null = null;
+    let failureIssue: StagedOperationIssue | null = null;
     await this.firestore.runTransaction(async (tx: any) => {
+      // 재시도되면 앞 시도의 결과를 남기지 않는다.
+      failureIssue = null;
       const orderSnap = await tx.get(orderRef);
       if (!orderSnap.exists || orderSnap.data()?.['storeId'] !== input.storeId) {
         throw new NotFoundException('주문을 찾을 수 없습니다.');
@@ -88,7 +95,18 @@ export class OrderChargesService {
           );
           return;
         }
-        result = await this.escalateRepeatedFailure(tx, orderRef, order, input, heldAt);
+        // 보류를 저장할 때 이미 남긴 기록이다. 그 기록이 없는 예전 보류만 여기서 새로 남긴다.
+        failureIssue = await stageRedeliveryFailure(this.issueWriter, tx, {
+          order,
+          orderId: input.orderId,
+          heldAt,
+        });
+        failureIssue.write();
+        tx.update(orderRef, {
+          ...redeliveryFailurePatch(failureIssue, heldAt),
+          updatedAt: this.firestore.Timestamp.now(),
+        });
+        result = failureIssue.issue;
         return;
       }
 
@@ -141,6 +159,7 @@ export class OrderChargesService {
         updatedAt: now,
       });
     });
+    this.issueWriter.alertIfOpened(failureIssue);
     return result!;
   }
 
@@ -157,47 +176,6 @@ export class OrderChargesService {
     };
     tx.update(this.firestore.doc(`orderCharges/${chargeId}`), reopened);
     return { ...charge, ...reopened };
-  }
-
-  private async escalateRepeatedFailure(
-    tx: any,
-    orderRef: any,
-    order: Record<string, unknown>,
-    input: {
-      storeId: string;
-      orderId: string;
-      requesterId: string;
-      idempotencyKey: string;
-    },
-    heldAt: string,
-  ) {
-    const now = this.firestore.Timestamp.now();
-    const issue = await this.issueWriter.createOrMergeIssue(
-      {
-        storeId: input.storeId,
-        orderId: input.orderId,
-        paymentId: null,
-        type: 'REDELIVERY_FAILED',
-        status: 'OPEN',
-        severity: 'warning',
-        title: '고객 사유 재배송 실패',
-        message: '유료 재배송까지 실패하여 운영 확인이 필요합니다.',
-        idempotencyKey: `redelivery-failed:${input.orderId}`,
-        latestSnapshot: {
-          orderStatus: order['status'],
-          redeliveryChargeId: order['redeliveryChargeId'],
-          failureStage: 'paid_redelivery_failed',
-        },
-      },
-      tx,
-    );
-    tx.update(orderRef, {
-      redeliveryFailureIssueId: issue.id,
-      redeliveryFailureHoldAt: heldAt,
-      requiresOperationalReview: true,
-      updatedAt: now,
-    });
-    return issue;
   }
 
   private chargeId(input: {
