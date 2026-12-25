@@ -81,11 +81,13 @@ export function waiveFeeConfirmMessage(current: number): string {
 export function requestsLeftMessage(left: number): string {
   return left > 0
     ? `결제 요청 알림톡은 오늘 ${left}번 더 보낼 수 있어요.`
-    : '오늘 보낼 수 있는 결제 요청을 모두 보냈어요. 내일 다시 보낼 수 있어요.';
+    : '오늘은 결제 요청을 더 보낼 수 없어요. 내일 다시 보낼 수 있어요.';
 }
 
 export const REDELIVERY_FEE_DONE_MESSAGE: Record<RedeliveryFeeCommand['kind'], string> = {
   change: '재배송비를 바꿨어요.',
   waive: '재배송비를 받지 않기로 했어요. 결제 없이 다시 배송할 수 있어요.',
-  request: '고객에게 결제 요청을 다시 보냈어요.',
+  // 서버는 발송을 맡기고 바로 답한다. 알림톡과 문자가 모두 실패하면 그 주문의 운영 기록이 열린다.
+  request:
+    '결제 요청을 보내고 있어요. 보내지 못하면 아래 연락·환불·분쟁 기록에 남아요.',
 };

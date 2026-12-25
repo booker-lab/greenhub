@@ -144,7 +144,7 @@ FSM 표만 근거로 Firestore 주문 상태를 직접 수정하지 않는다.
 |---|---|
 | `PATCH …/redelivery-fee` `{ heldAt, amount }` | 1원~10,000원의 정수로 바꾼다. 주문에서 옛 청구를 떼고 다음 결제는 새 결제 ID를 쓴다. 같은 금액이면 아무것도 쓰지 않는다. 손님에게 저절로 알리지 않는다 |
 | `POST …/redelivery-fee/waive` `{ heldAt }` | 받지 않는다. 보류를 `customerResponsible: false`, `redeliveryFee: null`로 바꾸고 옛 청구를 뗀다. 처음부터 고객 책임이 아닌 보류와 같아져 결제 없이 재배송하고 손님 화면의 결제 버튼이 사라진다. `PREPARING`이면 보류도 풀고(`resolvedAt`) 회차 보류 수를 1 줄인다. 수령 거부 보류도 이 요청으로는 고객 책임이 아니게 된다 |
-| `POST …/redelivery-fee/request` `{ heldAt }` | `ORDER_REDELIVERY_PAYMENT_REQUESTED`를 다시 보낸다. 같은 보류에서 서울 날짜 하루 3번까지(`redeliveryFeeRequest`에 셈)이고 넘으면 `409`다. 판매자가 직접 누른 것이라 밤 21:00~07:00에도 보낸다 |
+| `POST …/redelivery-fee/request` `{ heldAt }` | `ORDER_REDELIVERY_PAYMENT_REQUESTED`를 다시 보낸다. 같은 보류에서 서울 날짜 하루 3번까지(`redeliveryFeeRequest`에 셈)이고 넘으면 `409`다. 판매자가 직접 누른 것이라 밤 21:00~07:00에도 보낸다. 발송을 맡기고 바로 답하므로 횟수는 요청할 때 센다. 알림톡과 문자가 모두 실패했거나 갔는지 모르면 `CUSTOMER_NOTICE_FAILED` 운영 기록이 열려 판매자 주문 상세의 "연락·환불·분쟁 기록"에 보인다. 발송 처리 자체가 예외로 끝나면 운영 텔레그램으로만 알린다 |
 
 - 받는 때: 회차 주문이 `DELIVERY_HELD`나 `PREPARING`이고 지금 보류에 재배송비 결제가 필요하며 취소가 진행 중이 아닐 때다. 재배송비를 낸 재배송이 다시 고객 책임으로 보류된 주문은 손님이 또 결제할 수 없으므로 받지 않기만 되고, 이미 낸 재배송비는 그대로 둔다.
 - 결제사에 만들어진 청구가 있으면 먼저 PortOne을 다시 읽는다. 결제됐으면 확정한 뒤 `409 REDELIVERY_FEE_ALREADY_PAID`로 거절하고, 승인·입금을 기다리는 중이거나 확인하지 못하면 `409`로 거절하고 바꾸지 않는다(판단 표는 `payments.md` §10). 이미 결제한 재배송비는 이 요청으로 바꾸지 않는다.

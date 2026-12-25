@@ -52,7 +52,8 @@ export const FEE_ORDER_CHANGED_MESSAGE =
 export const FEE_NOT_ADJUSTABLE_MESSAGE = '지금은 재배송비를 바꿀 수 없어요.';
 export const FEE_ORDER_CANCELLING_MESSAGE =
   '주문 취소가 진행 중이어서 재배송비를 바꿀 수 없어요.';
-export const FEE_REQUEST_LIMIT_MESSAGE = `오늘은 결제 요청을 ${REDELIVERY_FEE_REQUEST_DAILY_LIMIT}번 보냈어요. 내일 다시 보낼 수 있어요.`;
+export const FEE_REQUEST_LIMIT_MESSAGE =
+  '오늘은 결제 요청을 더 보낼 수 없어요. 내일 다시 보낼 수 있어요.';
 
 function alreadyPaid(): ConflictException {
   return new ConflictException({
@@ -158,7 +159,10 @@ export class RedeliveryFeeAdjustmentService {
     return { orderId: input.orderId, redeliveryFee: null };
   }
 
-  /** 손님에게 결제 요청 알림을 다시 보낸다. 판매자가 직접 누른 것이라 밤에도 보낸다. */
+  /**
+   * 손님에게 결제 요청 알림을 다시 보낸다. 판매자가 직접 누른 것이라 밤에도 보낸다. 발송은 응답 뒤에 끝나므로 횟수는
+   * 요청할 때 세고, 보내지 못했거나 보냈는지 모르면 알림 서비스가 CUSTOMER_NOTICE_FAILED 운영 기록을 연다.
+   */
   async requestPayment(input: RedeliveryFeeCommand) {
     const checkedChargeId = await this.confirmUnpaid(input);
     const sent = await this.firestore.runTransaction(async (tx) => {
