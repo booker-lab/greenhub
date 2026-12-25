@@ -39,7 +39,7 @@
 - 브랜치 없는 exact Preview는 Vercel의 **브랜치 미지정 Preview env**를 쓴다. driver 프로젝트의 이 env에는 `ROUND_DIRECT_E2E_ENABLED=true`, GitHub `round-direct-e2e`와 같은 `ROUND_DIRECT_E2E_SHARED_SECRET`, `ROUND_DIRECT_E2E_DRIVER_EMAIL_{CHROMIUM,MOBILE}`과 같은 `ROUND_DIRECT_E2E_DRIVER_EMAILS`가 있어야 한다. fixture는 매 실행 GitHub secret의 이메일로 계정을 만들므로 허용목록과 어긋나면 driver 로그인이 API 호출 전에 거부된다.
 - workflow 입력값은 지정 SHA와 세 deployment ID(`dpl_…`)다. 배포 metadata 확인은 GitHub Environment secret `ROUND_DIRECT_E2E_VERCEL_READ_TOKEN`을 쓰며, 토큰이 만료되면 세 앱 모두 `VERCEL_API_HTTP_403`으로 실행 전에 멈춘다.
 - API는 스테이징(`ROUND_DIRECT_E2E_API_ORIGIN`)이며 `main`에서만 배포된다. API 변경은 병합 뒤 스테이징 배포 성공을 확인한 다음 실행한다.
-- readiness가 스테이징 API `/health`의 commit을 읽는다. 지정 SHA와 같거나, 두 commit 사이에 `apps/api`·`packages/shared`·`pnpm-lock.yaml` 차이가 없을 때만 통과한다. 다르거나 확인하지 못하면 `STAGING_API_SOURCE_MISMATCH`·`STAGING_API_REVISION_UNKNOWN`으로 멈춘다. 스크립트는 지정 SHA의 것을 쓰므로 이 확인이 생기기 전 SHA로 돌리면 확인하지 않는다. 그때는 사람이 스테이징 commit을 대조한다.
+- readiness가 스테이징 API `/health`의 commit을 읽는다. 지정 SHA와 같거나, 두 commit 사이에 API 이미지를 바꾸는 입력(`apps/api`·`packages/shared`·lockfile·`Dockerfile` 등, 목록은 `scripts/check-round-direct-e2e-readiness.mjs`의 `API_SOURCE_PATHS`) 차이가 없을 때만 통과한다. 다르거나 확인하지 못하면 `STAGING_API_SOURCE_MISMATCH`·`STAGING_API_REVISION_UNKNOWN`으로 멈춘다. 스크립트는 지정 SHA의 것을 쓰므로 이 확인이 생기기 전 SHA로 돌리면 확인하지 않는다. 그때는 사람이 스테이징 commit을 대조한다.
 
 ## 3. 필수 E2E mode
 

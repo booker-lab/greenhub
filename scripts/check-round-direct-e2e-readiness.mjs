@@ -14,7 +14,16 @@ const MAX_JPEG_BYTES = 5 * 1024 * 1024;
 const SHA_PATTERN = /^[0-9a-f]{40}$/;
 const RUN_ID_PATTERN = /^[a-z0-9][a-z0-9-]{6,46}[a-z0-9]$/;
 // 배포되는 API를 정하는 소스. 스테이징 API의 commit이 지정 SHA와 달라도 이 경로가 같으면 같은 API로 본다.
-export const API_SOURCE_PATHS = Object.freeze(['apps/api', 'packages/shared', 'pnpm-lock.yaml']);
+// Dockerfile이 이미지에 넣는 경로와 이미지를 만드는 방법(Dockerfile·.dockerignore)이다. spec이 COPY와 대조한다.
+export const API_SOURCE_PATHS = Object.freeze([
+  'apps/api',
+  'packages/shared',
+  'package.json',
+  'pnpm-lock.yaml',
+  'pnpm-workspace.yaml',
+  'Dockerfile',
+  '.dockerignore',
+]);
 const STAGING_HEALTH_ATTEMPTS = 3;
 const DEPLOYMENT_APPS = ['consumer', 'seller', 'driver'];
 // 로컬 대상 모드: Vercel Preview 대신 같은 SHA를 로컬 `next build && next start`로 띄운 세 앱.

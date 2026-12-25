@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import {
+  API_SOURCE_PATHS,
   evaluateReadiness,
   evaluateTargetReadiness,
   inspectFirebaseServiceAccount,
@@ -210,6 +212,29 @@ describe('스테이징 API 버전 확인', () => {
     });
     assert.deepEqual(differs, { commit: OTHER, changedFiles: ['pnpm-lock.yaml'], error: null });
     assert.deepEqual(calls, [[OTHER, SHA]]);
+  });
+
+  it('API 이미지를 바꾸는 입력을 모두 비교한다(Dockerfile COPY와 같은 목록)', () => {
+    const root = new URL('../', import.meta.url);
+    const copied = readFileSync(new URL('Dockerfile', root), 'utf8')
+      .replace(/\\\r?\n/g, ' ')
+      .split('\n')
+      .filter((line) => /^\s*(COPY|ADD)\s/.test(line) && !line.includes('--from='))
+      .flatMap((line) =>
+        line
+          .trim()
+          .split(/\s+/)
+          .slice(1, -1)
+          .filter((part) => !part.startsWith('--')),
+      )
+      .map((source) => source.replace(/\/$/, ''));
+    assert.ok(copied.length > 0);
+    const inputs = [...copied, 'Dockerfile', '.dockerignore'];
+    // 저장소에 생기면 설치 결과를 바꾸는 파일.
+    for (const file of ['.npmrc', '.pnpmfile.cjs']) {
+      if (existsSync(new URL(file, root))) inputs.push(file);
+    }
+    assert.deepEqual([...API_SOURCE_PATHS].sort(), inputs.sort());
   });
 
   it('응답이 없거나 commit이 없거나 비교하지 못하면 모름으로 남긴다', async () => {
