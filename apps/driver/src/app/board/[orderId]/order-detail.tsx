@@ -13,6 +13,7 @@ import { text } from '@/components/look';
 import type { DriverListOrder } from '@/components/OrderCard';
 import { PendingPhotoNotice } from '@/components/pending-photo-notice';
 import { Spinner } from '@/components/spinner';
+import { useRevalidateOnReturn } from '@/hooks/useRevalidateOnReturn';
 import { isPreAssignmentOrder, preAssignmentNote, splitDeliveryAddress } from '@/lib/address-parts';
 import { apiFetch, apiRead } from '@/lib/api';
 import { isApiTimeoutError } from '@/lib/api-timeout';
@@ -357,6 +358,13 @@ export function OrderDetail({
     listPreview,
   ]);
 
+  // 카카오맵·전화에 다녀오면 다시 읽는다. 그 사이 판매자가 보류한 주문을 배송 중으로 보지 않게 한다.
+  // 상태 변경을 보내는 중이면 그 결과 조회와 겹치지 않게 건너뛴다.
+  useRevalidateOnReturn(() => {
+    if (inFlightRef.current || recheckingRef.current) return;
+    setReadKey((key) => key + 1);
+  });
+
   // 주문이 사라지면(권한 상실·주문 없음·scope 전환) 열어 둔 확인 창도 버린다. 다시 불러온 주문 위에 저절로 뜨지 않게 한다.
   useEffect(() => {
     if (order === null) setConfirmKind(null);
@@ -609,7 +617,16 @@ export function OrderDetail({
   }
 
   // 상세를 다시 읽는 동안에도(로그인 갱신 등) 촬영 화면과 찍은 사진을 그대로 둔다.
-  if (photoOpen) return <PhotoCaptureScreen orderId={orderId} mode="round-direct" order={order} />;
+  if (photoOpen) {
+    return (
+      <PhotoCaptureScreen
+        orderId={orderId}
+        mode="round-direct"
+        order={order}
+        orderMissing={readError?.kind === 'NOT_FOUND'}
+      />
+    );
+  }
 
   if (readLoading) {
     return (
@@ -886,7 +903,9 @@ export function OrderDetail({
             readError && (
               <ProblemPanel>
                 <p className={text} style={problemText}>
-                  {order.listPreview ? LIST_PREVIEW_MESSAGE : `${readError.message} (이전 정보 표시 중)`}
+                  {order.listPreview
+                    ? LIST_PREVIEW_MESSAGE
+                    : `${readError.message} (이전 정보 표시 중)`}
                 </p>
                 {readError.kind === 'FETCH_ERROR' && (
                   <AppButton tone="brand-outline" onClick={() => setReadKey((key) => key + 1)}>

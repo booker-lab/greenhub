@@ -172,3 +172,18 @@ export function readDriverOrderHoldAt(
   }
   return undefined;
 }
+
+/**
+ * 배송 중이 아니라 완료 사진을 받을 수 없는 주문의 까닭. 배송 중이거나 상태를 모르면(아직 읽지 못함·신호 없음)
+ * null이고 촬영을 막지 않는다. 상태를 모르고 찍은 사진은 서버가 받을 때 다시 확인한다.
+ */
+export function photoBlockedMessage(orderStatus: string | null): string | null {
+  if (orderStatus === null || orderStatus === 'DELIVERING') return null;
+  if (orderStatus === 'DELIVERY_HELD') {
+    return '배송이 보류된 주문이라 사진을 올릴 수 없어요. 주문 화면에서 보류 내용을 확인해 주세요.';
+  }
+  if (orderStatus === 'PREPARING') {
+    return '아직 배송을 시작하지 않은 주문이에요. 주문 화면에서 배송을 시작한 뒤 찍어 주세요.';
+  }
+  return '배송 중인 주문이 아니라 사진을 올릴 수 없어요. 주문 화면에서 상태를 확인해 주세요.';
+}

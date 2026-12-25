@@ -9,13 +9,16 @@ import { type ChangeEvent, useCallback, useEffect, useRef, useState } from 'reac
 import { AppButton } from '@/components/app-button';
 import { text } from '@/components/look';
 import { Spinner } from '@/components/spinner';
+import { useRevalidateOnReturn } from '@/hooks/useRevalidateOnReturn';
 import { apiFetch, apiRead } from '@/lib/api';
 import {
   readDriverDetailBackContext,
   resolveDriverDetailBackAction,
+  resolveDriverOrderNotFoundScreen,
 } from '../../_lib/driver-order-detail';
 import { closeInPlace, useGoToList } from '../../_lib/in-place-navigation';
 import { closePhotoHref } from '../../_lib/in-place-path';
+import { wasOrderRecentlyCompleted } from '../../_lib/recent-completion';
 import { uploadLegacyHubPhoto } from './legacy-hub-photo';
 import {
   dismissPendingPhoto,
@@ -45,8 +48,10 @@ import {
   readPhotoOrderSummary,
 } from './photo-order-summary';
 import {
+  photoBlockedMessage,
   photoEncodeFailureMessage,
   readDriverOrderHoldAt,
+  readDriverOrderStatus,
   readDriverOrderStoreId,
 } from './photo-upload-policy';
 
@@ -63,6 +68,8 @@ type PhotoCaptureScreenProps = PhotoCaptureProps & {
    * 중이면 null이다. 주소로 바로 연 화면이면 undefined이고 스스로 한 번 조회한다.
    */
   order?: unknown;
+  /** 상세 조회가 "없는 주문"(404: 끝났거나 다른 기사가 맡음)으로 끝났는가. */
+  orderMissing?: boolean;
 };
 
 // 다크 모드(D5): 촬영 화면은 두 구성 모두 검정 바탕(#000)이므로 그 위 글자·셔터 면은 흰색으로 고정한다(--color-bg는 어둠에서 어두워진다).
@@ -99,6 +106,7 @@ type LoadedPhotoOrder = {
   /** 그때의 보류 표시. 모르면 undefined. */
   holdAt: string | null | undefined;
   storeId: string | null;
+  status: string | null;
 };
 
 function toLoadedPhotoOrder(payload: unknown, orderId: string): LoadedPhotoOrder {
@@ -106,19 +114,21 @@ function toLoadedPhotoOrder(payload: unknown, orderId: string): LoadedPhotoOrder
     summary: readPhotoOrderSummary(payload, orderId),
     holdAt: readDriverOrderHoldAt(payload, orderId),
     storeId: readDriverOrderStoreId(payload, orderId),
+    status: readDriverOrderStatus(payload, orderId),
   };
 }
 
-// 주소로 바로 연 촬영 화면이 읽는 주문. 읽지 못하면 null이고 화면은 안내 줄만 숨긴다.
+// 주소로 바로 연 촬영 화면이 읽는 주문. 없는 주문(404)이면 'missing', 읽지 못하면 null이고 화면은 안내 줄만 숨긴다.
 async function fetchPhotoOrder(
   orderId: string,
   token: string,
   signal: AbortSignal,
-): Promise<LoadedPhotoOrder | null> {
+): Promise<LoadedPhotoOrder | 'missing' | null> {
   try {
     const response = await apiRead(`/driver/orders/${encodeURIComponent(orderId)}`, token, {
       signal,
     });
+    if (response.status === 404) return 'missing';
     return response.ok ? toLoadedPhotoOrder(await response.json(), orderId) : null;
   } catch {
     return null;
@@ -160,10 +170,15 @@ export default function PhotoCapture({ orderId: rawOrderId, mode }: PhotoCapture
       </div>
     );
   }
-  return <PhotoCaptureScreen orderId={orderId} mode={mode} />;
+  return <PhotoCaptureScreen key={orderId} orderId={orderId} mode={mode} />;
 }
 
-export function PhotoCaptureScreen({ orderId, mode, order }: PhotoCaptureScreenProps) {
+export function PhotoCaptureScreen({
+  orderId,
+  mode,
+  order,
+  orderMissing = false,
+}: PhotoCaptureScreenProps) {
   const insideDetail = order !== undefined;
   const isRoundDirect = mode === 'round-direct';
   const { data: session } = useSession();
@@ -204,14 +219,16 @@ export function PhotoCaptureScreen({ orderId, mode, order }: PhotoCaptureScreenP
   const showPendingPanel = isRoundDirect && (pendingEntry !== null || queuedNow);
   // 촬영 화면 제목 아래 "어느 집" 안내(회차 직배송만). 읽지 못하면 null이고 안내 줄만 숨긴다.
   const [orderSummary, setOrderSummary] = useState<PhotoOrderSummary | null>(null);
-  // 안내 줄을 읽어 온 주문 ID. 다른 주문으로 바뀌면 이전 주문의 주소를 남기지 않고 다시 읽는다.
-  const orderSummaryLoadedForRef = useRef<string | null>(null);
+  const [orderStatus, setOrderStatus] = useState<string | null>(null);
+  const [loadedMissing, setLoadedMissing] = useState(false);
+  const [readKey, setReadKey] = useState(0);
 
   // 읽지 못한 값은 앞서 읽은 값을 지우지 않는다. 판매자 ID·보류 표시를 끝내 모르면 대기열 실행기가 보내기 전에 읽는다.
   const applyLoadedOrder = useCallback((loaded: LoadedPhotoOrder) => {
     if (loaded.storeId !== null) loadedStoreIdRef.current = loaded.storeId;
     if (loaded.holdAt !== undefined) loadedHoldAtRef.current = loaded.holdAt;
     if (loaded.summary) setOrderSummary(loaded.summary);
+    if (loaded.status !== null) setOrderStatus(loaded.status);
   }, []);
 
   // 주문 상세 안에서 열었으면 상세가 읽은 주문을 쓴다(상세가 새로 읽을 때마다 다시 받는다).
@@ -219,19 +236,32 @@ export function PhotoCaptureScreen({ orderId, mode, order }: PhotoCaptureScreenP
     if (order !== undefined && order !== null) applyLoadedOrder(toLoadedPhotoOrder(order, orderId));
   }, [order, orderId, applyLoadedOrder]);
 
-  // 주소로 바로 열었으면 기사 주문 조회로 주소·받는 분을 한 번 읽는다.
+  // 주소로 바로 열었으면 기사 주문 조회로 주소·받는 분·상태를 읽고, 다른 앱에 다녀오면 다시 읽는다.
+  // 상세 안에서는 상세가 같은 때 다시 읽는다.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: readKey는 돌아왔을 때 다시 읽게 하는 신호다
   useEffect(() => {
     if (insideDetail || !isRoundDirect || !accessToken) return;
-    if (orderSummaryLoadedForRef.current === orderId) return;
-    setOrderSummary(null);
     const controller = new AbortController();
     void fetchPhotoOrder(orderId, accessToken, controller.signal).then((loaded) => {
       if (controller.signal.aborted || !loaded) return;
-      applyLoadedOrder(loaded);
-      if (loaded.summary) orderSummaryLoadedForRef.current = orderId;
+      setLoadedMissing(loaded === 'missing');
+      if (loaded !== 'missing') applyLoadedOrder(loaded);
     });
     return () => controller.abort();
-  }, [insideDetail, isRoundDirect, accessToken, orderId, applyLoadedOrder]);
+  }, [insideDetail, isRoundDirect, accessToken, orderId, applyLoadedOrder, readKey]);
+  useRevalidateOnReturn(() => setReadKey((key) => key + 1));
+
+  // 배송 중이 아니면(판매자가 보류함 등) 문 앞에 두고 찍기 전에 까닭을 보인다. 찍어 둔 사진은 그대로 둔다.
+  let blockedMessage: string | null = null;
+  if (isRoundDirect && !showPendingPanel) {
+    blockedMessage =
+      orderMissing || loadedMissing
+        ? resolveDriverOrderNotFoundScreen({
+            recentlyCompleted: wasOrderRecentlyCompleted({ orderId, userId }),
+          }).message
+        : photoBlockedMessage(orderStatus);
+  }
+  const cameraClosed = showPendingPanel || blockedMessage !== null;
 
   useEffect(() => {
     if (!stream) {
@@ -312,11 +342,11 @@ export function PhotoCaptureScreen({ orderId, mode, order }: PhotoCaptureScreenP
     });
   }, [isRoundDirect, orderId, goToList]);
 
-  // 대기열 안내를 보이는 동안 카메라는 끈다(재촬영으로 새 키를 만들지 않는다).
+  // 대기열 안내나 찍을 수 없는 까닭을 보이는 동안 카메라는 끈다(재촬영으로 새 키를 만들지 않는다).
   // biome-ignore lint/correctness/useExhaustiveDependencies: stopStream은 ref와 상태 setter만 쓰므로 매 렌더 새 함수여도 동작이 같다
   useEffect(() => {
-    if (showPendingPanel && streamRef.current) stopStream();
-  }, [showPendingPanel]);
+    if (cameraClosed && stream) stopStream();
+  }, [cameraClosed, stream]);
 
   // 보이던 항목이 저장소에서 사라지면(완료·삭제) "방금 넣음" 표시를 내린다.
   // 넣은 직후 저장소를 다시 읽기 전(아직 항목이 안 보이는 때)에는 내리지 않는다.
@@ -567,6 +597,61 @@ export function PhotoCaptureScreen({ orderId, mode, order }: PhotoCaptureScreenP
     }
   }
 
+  // 앱 안 이전 기록이 있을 때만 브라우저 뒤로, 없으면(새 탭·앱 재시작 뒤 복원) 그 주문 상세로 바꿔 보낸다(R-03).
+  function goToOrder() {
+    if (insideDetail) {
+      closeInPlace(closePhotoHref(window.location.href));
+      return;
+    }
+    if (resolveDriverDetailBackAction(readDriverDetailBackContext(window)) === 'back') {
+      router.back();
+      return;
+    }
+    router.replace(`/board/${encodeURIComponent(orderId)}`);
+  }
+
+  if (blockedMessage !== null) {
+    return (
+      <div
+        role="status"
+        style={{
+          position: 'fixed',
+          inset: 0,
+          zIndex: 200,
+          backgroundColor: '#000',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 16,
+          padding: 24,
+        }}
+      >
+        <p
+          className={cn(text, 'text-center')}
+          style={{
+            color: CAMERA_ON,
+            fontSize: 'var(--font-size-md)',
+            fontWeight: 'var(--fw-bold)',
+            wordBreak: 'keep-all',
+            overflowWrap: 'anywhere',
+          }}
+        >
+          {blockedMessage}
+        </p>
+        <AppButton
+          onClick={goToOrder}
+          tone="white"
+          size="lg"
+          fullWidth
+          style={{ color: CAMERA_BUTTON_INK }}
+        >
+          주문 화면으로
+        </AppButton>
+      </div>
+    );
+  }
+
   return (
     <div
       style={{
@@ -598,16 +683,7 @@ export function PhotoCaptureScreen({ orderId, mode, order }: PhotoCaptureScreenP
           aria-label="뒤로가기"
           onClick={() => {
             stopStream();
-            if (insideDetail) {
-              closeInPlace(closePhotoHref(window.location.href));
-              return;
-            }
-            // 앱 안 이전 기록이 있을 때만 브라우저 뒤로, 없으면(새 탭·앱 재시작 뒤 복원) 그 주문 상세로 바꿔 보낸다(R-03).
-            if (resolveDriverDetailBackAction(readDriverDetailBackContext(window)) === 'back') {
-              router.back();
-              return;
-            }
-            router.replace(`/board/${encodeURIComponent(orderId)}`);
+            goToOrder();
           }}
           style={{
             color: CAMERA_ON,

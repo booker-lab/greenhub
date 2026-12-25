@@ -252,18 +252,36 @@ test('미리보기 하단 버튼은 세로로 쌓고 확정 버튼은 전체 폭
 });
 
 test('R-03: 사진 화면 뒤로가기는 상세와 같은 판정을 쓰고 기록이 없으면 주문 상세로 replace한다', () => {
-  const start = photoCaptureSource.indexOf('aria-label="뒤로가기"');
-  assert.ok(start !== -1);
-  const slice = photoCaptureSource.slice(start, photoCaptureSource.indexOf('</button>', start));
-  const stop = slice.indexOf('stopStream()');
+  const button = photoCaptureSource.slice(photoCaptureSource.indexOf('aria-label="뒤로가기"'));
+  assert.match(
+    button.slice(0, 200),
+    /stopStream\(\);\s*goToOrder\(\);/,
+    '스트림 정리가 먼저여야 한다',
+  );
+  const start = photoCaptureSource.indexOf('function goToOrder() {');
+  const slice = photoCaptureSource.slice(start, photoCaptureSource.indexOf('\n  }\n', start));
+  // 상세 안에서 열었으면 촬영만 닫는다(서버 이동 없음).
+  const inside = slice.indexOf('closeInPlace(closePhotoHref(window.location.href))');
   const decide = slice.indexOf(
     'resolveDriverDetailBackAction(readDriverDetailBackContext(window))',
   );
   const back = slice.indexOf('router.back()');
   // biome-ignore lint/suspicious/noTemplateCurlyInString: 소스 글자를 그대로 찾는다.
   const replace = slice.indexOf('router.replace(`/board/${encodeURIComponent(orderId)}`)');
-  assert.ok(stop !== -1 && stop < decide, '스트림 정리가 먼저여야 한다');
+  assert.ok(inside !== -1 && decide > inside);
   assert.ok(back > decide && replace > back, '기록 있으면 back, 없으면 상세 replace');
+});
+
+test('배송 중이 아니면 촬영 대신 까닭을 보이고, 대기열 안내가 있으면 그것이 먼저다', () => {
+  assert.match(
+    photoCaptureSource,
+    /if \(isRoundDirect && !showPendingPanel\) \{\s*blockedMessage =/,
+  );
+  assert.match(
+    photoCaptureSource,
+    /if \(cameraClosed && stream\) stopStream\(\);\s*\}, \[cameraClosed, stream\]\);/,
+  );
+  assert.match(photoCaptureSource, /if \(blockedMessage !== null\) \{\s*return \(/);
 });
 
 test('R-09: 사진 화면 안내 글은 낱말 중간에서 끊지 않는다', () => {

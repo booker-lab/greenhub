@@ -8,6 +8,7 @@ import {
   DELIVERY_PHOTO_TARGET_MAX_BYTES,
   isDeliveryPhotoAck,
   JPEG_ENCODE_STEPS,
+  photoBlockedMessage,
   photoEncodeFailureMessage,
   planNextEncodeStep,
   readDriverOrderHoldAt,
@@ -201,4 +202,13 @@ test('기사 상세 응답의 보류 표시는 같은 주문일 때만 읽고, �
   assert.equal(readDriverOrderHoldAt({ id: 'o2', deliveryHoldAt: null }, 'o1'), undefined);
   assert.equal(readDriverOrderHoldAt({ id: 'o1', deliveryHoldAt: '' }, 'o1'), undefined);
   assert.equal(readDriverOrderHoldAt(null, 'o1'), undefined);
+});
+
+test('배송 중이 아닌 주문은 상태마다 까닭을 알리고, 배송 중이거나 상태를 모르면 촬영을 막지 않는다', () => {
+  assert.equal(photoBlockedMessage('DELIVERING'), null);
+  assert.equal(photoBlockedMessage(null), null);
+  const messages = ['DELIVERY_HELD', 'PREPARING', 'CANCELLED'].map(photoBlockedMessage);
+  assert.equal(new Set(messages).size, 3);
+  assert.match(messages[0], /보류된 주문/);
+  assert.match(messages[1], /아직 배송을 시작하지 않은 주문/);
 });

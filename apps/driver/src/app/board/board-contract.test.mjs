@@ -5,6 +5,10 @@ import test from 'node:test';
 const boardSource = await readFile(new URL('./_client.tsx', import.meta.url), 'utf8');
 const boardPageSource = await readFile(new URL('./page.tsx', import.meta.url), 'utf8');
 const proxySource = await readFile(new URL('../../proxy.ts', import.meta.url), 'utf8');
+const revalidateSource = await readFile(
+  new URL('../../hooks/useRevalidateOnReturn.ts', import.meta.url),
+  'utf8',
+);
 const inPlaceSource = await readFile(
   new URL('./_lib/in-place-navigation.tsx', import.meta.url),
   'utf8',
@@ -341,6 +345,24 @@ test('Driver Permissions-Policy는 앱 전체에서 카메라만 자기 출처�
   assert.doesNotMatch(driverConfigSource, /camera=\*/);
   assert.doesNotMatch(driverConfigSource, /microphone=\(self\)|geolocation=\(self\)/);
   assert.doesNotMatch(driverConfigSource, /source:\s*['"]\/board\/:orderId\/photo/);
+});
+
+test('상세·지도·촬영 화면은 다른 앱에 다녀오면 다시 읽고, 상태 변경을 보내는 중에는 건너뛴다', () => {
+  assert.match(
+    detailSource,
+    /useRevalidateOnReturn\(\(\) => \{\s*if \(inFlightRef\.current \|\| recheckingRef\.current\) return;\s*setReadKey/,
+  );
+  assert.match(mapSource, /useRevalidateOnReturn\(\(\) => setReloadKey\(\(key\) => key \+ 1\)\)/);
+  assert.match(
+    photoCaptureSource,
+    /useRevalidateOnReturn\(\(\) => setReadKey\(\(key\) => key \+ 1\)\)/,
+  );
+  // focus·visibilitychange가 겹쳐 와도 한 번만 읽고, 화면을 떠나면 듣지 않는다.
+  assert.match(revalidateSource, /if \(now - lastAt < COALESCE_MS\) return;/);
+  for (const event of ['focus', 'visibilitychange']) {
+    assert.match(revalidateSource, new RegExp(`addEventListener\\('${event}'`));
+    assert.match(revalidateSource, new RegExp(`removeEventListener\\('${event}'`));
+  }
 });
 
 // 서버에서 화면을 받는 이동은 신호가 없으면 Next가 전체 이동으로 바꿔 브라우저 오류 화면이 남는다.

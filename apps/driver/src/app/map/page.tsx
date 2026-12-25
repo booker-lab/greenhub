@@ -5,6 +5,7 @@ import { signOut, useSession } from 'next-auth/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppButton } from '@/components/app-button';
 import { text, titleH4 } from '@/components/look';
+import { useRevalidateOnReturn } from '@/hooks/useRevalidateOnReturn';
 import { isPreAssignmentOrder, preAssignmentNote } from '@/lib/address-parts';
 import { apiRead } from '@/lib/api';
 import {
@@ -84,6 +85,9 @@ export default function MapPage() {
   // user identity + role + access token scope가 바뀌면 이전 scope의
   // protected route를 새 fetch 완료 전에 동기적으로 제거한다.
   const listScopeRef = useRef<string | null>(null);
+
+  // 카카오맵에 다녀오면 다시 읽는다. 그 사이 보류되거나 끝난 곳이 다음 배송지로 남지 않게 한다.
+  useRevalidateOnReturn(() => setReloadKey((key) => key + 1));
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reloadKey is an intentional manual-refresh trigger for the error-state retry button
   useEffect(() => {
