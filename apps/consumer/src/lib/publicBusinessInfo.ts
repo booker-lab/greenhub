@@ -3,6 +3,8 @@ export const PUBLIC_BUSINESS_INFO = {
   businessName: '디어 오키드',
   representative: '조정연',
   registrationNumber: '505-28-01702',
+  // 공정거래위원회 통신판매 사업자정보 조회. 뒤 숫자는 하이픈을 뺀 사업자등록번호다.
+  ftcVerifyUrl: 'https://www.ftc.go.kr/bizCommPop.do?wrkr_no=5052801702',
   address: '경기도 이천시 백사면 도지리 543-2',
   phone: '010-4452-2104',
   phoneHref: 'tel:01044522104',
