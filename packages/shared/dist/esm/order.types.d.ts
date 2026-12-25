@@ -1,6 +1,7 @@
 import type { GiftInfo, SelectedProductOption } from './benchmark.types.js';
 import type { CustomerFaultClosureRecord } from './customer-fault-closure.js';
 import type { PostDeliveryRefundRecord } from './post-delivery-refund.js';
+import type { RedeliveryFeeActions } from './redelivery-fee.js';
 import type { ClientOrderRequestId } from './sale-round.types.js';
 export type OrderStatus = 'PENDING' | 'RECRUITING' | 'CONFIRMED' | 'ACCEPTED' | 'PREPARING' | 'DELIVERING' | 'DELIVERY_HELD' | 'HUB_ARRIVED' | 'PICKED_UP' | 'DELIVERED' | 'CANCELLED' | 'REVIEWED'
 /**
@@ -117,6 +118,7 @@ export interface Order {
     acquisitionSource?: OrderAcquisitionSource;
     deliveryHold?: DeliveryHoldSnapshot | null;
     redeliveryPayment?: RedeliveryPaymentActionability;
+    redeliveryFeeActions?: RedeliveryFeeActions;
     deliveryPhone?: string | null;
     requestNote?: string | null;
     deliveryPhotoIds?: string[];

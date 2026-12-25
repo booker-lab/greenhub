@@ -125,6 +125,7 @@ FSM 표만 근거로 Firestore 주문 상태를 직접 수정하지 않는다.
 
 - `WEATHER`는 고객 책임 유료 재배송으로 취급하지 않는다.
 - `WEATHER` 외 보류는 고객 책임이면 0원보다 큰 재배송비가 있어야 하고, 고객 책임이 아니면 재배송비를 둘 수 없다. 어긋나면 API가 `400`으로 거절한다(`delivery-hold-policy.ts`).
+- 재배송비는 한 번에 10,000원까지다(2026-12-25 사용자 결정, `@greenhub/shared` `MAX_REDELIVERY_FEE_KRW`를 서버 검사와 기사·판매자 보류 창이 함께 쓴다). 넘으면 `400`이다. 새로 매기거나 고칠 때만 적용한다. 상한을 내리기 전에 저장된 보류(50,000원까지)는 그대로 읽고 그 금액으로 결제한다.
 - `RECEIPT_REFUSED`(수령 거부)는 고객 책임으로만 받는다. 고객 책임이 아니거나 재배송비가 없으면 `400`이다.
 - `PRODUCT_DAMAGED`(상품 파손)는 `customerResponsible === false`, 재배송비 없음만 받고 새 배송 시각은 요구하지 않는다. 배송 중(`DELIVERING`)인 기사 요청만 받고 판매자·관리자·`PREPARING` 보류는 `400`이다(`assertDeliveryHoldOrigin`).
 - 재배송하지 않는 보류(`@greenhub/shared` `NON_REDELIVERABLE_HOLD_REASONS`, 현재 `PRODUCT_DAMAGED`)에서는 `→ CANCELLED` 외 전이를 모든 역할에서 거절한다(판매자·관리자 `403`, 기사 `DRIVER_ORDER_STATE_CONFLICT`, `orders.helpers.ts` `deliveryTransitionViolation`). 취소는 기존 판매자 취소 경로로 본 결제와 결제된 재배송비를 전액 환불한다.
@@ -622,6 +623,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 | 날짜 | 내용 |
 |---|---|
 | 2026-12-25 | §5 결제 확정·결제 대기 주문 닫기·회차 주문 취소도 주문 만들기와 같은 줄에 세움. 결제 확정이 먼저이고, 환불 뒤 마무리는 오래 기다려도 끝냄 |
+| 2026-12-25 | §4 재배송비 상한을 50,000원에서 10,000원으로 내림(새로 매기거나 고칠 때만) |
 | 2026-12-25 | §12.1 판매자 앱이 결과를 모르는 명령 뒤에 주문을 다시 읽어 보이고, 처리 중에는 확인 창을 닫지 않음 |
 | 2026-12-25 | §7 판매자 목록·상세에 취소 진행 상태 `cancellationProgress`(처리 중·멈춤) 추가. 판매자 앱은 그 주문에 준비 시작·포장을 권하지 않음 |
 | 2026-12-25 | §3 손님 주문 상세에 직접 취소 가능 여부 `canCancel` 추가(취소 요청과 같은 조건) |

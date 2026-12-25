@@ -13,7 +13,7 @@ import {
   type StagedOperationIssue,
 } from '../operations/operation-issue-writer.service';
 import { redeliveryFailurePatch, stageRedeliveryFailure } from './_lib/redelivery-failure';
-import { isAllowedRedeliveryFee } from './dto/update-status.dto';
+import { isPayableStoredRedeliveryFee } from './dto/update-status.dto';
 import { isOrderCancellationInProgress } from './order-cancellation-state';
 import {
   CHARGE_PAYMENT_REQUESTED_FIELD,
@@ -126,8 +126,8 @@ export class OrderChargesService {
         });
         return;
       }
-      const amount = Number(hold['redeliveryFee'] ?? 0);
-      if (!Number.isFinite(amount) || amount <= 0 || !isAllowedRedeliveryFee(amount)) {
+      const amount: unknown = hold['redeliveryFee'];
+      if (!isPayableStoredRedeliveryFee(amount)) {
         throw new BadRequestException('재배송비 금액이 올바르지 않습니다.');
       }
       const now = this.firestore.Timestamp.now();
