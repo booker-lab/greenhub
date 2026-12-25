@@ -21,9 +21,11 @@ import { textField } from '../common/text-field';
 import {
   CANCELLATION_IN_PROGRESS_STATUSES,
   CANCELLED_BEFORE_PAYMENT_FIELD,
+  isOrderCancellationInProgress,
   SYSTEM_CLOSE_REASONS,
   systemCloseReason,
 } from '../orders/order-cancellation-state';
+import { isSettlementCancellationFinished } from '../settlements/_lib/settlement-cancellation';
 import {
   finalizationRefundExpiresAt,
   isFinalizationRefundQueryable,
@@ -506,6 +508,7 @@ export class PaymentsService {
         ['취소 환불 이어받기', () => this.runResumeCancelledOrderRefunds()],
         ['재배송비 환불 이어받기', () => this.runResumeOrderChargeRefunds()],
         ['멈춘 취소 알림', () => this.runReportStalledCancellations()],
+        ['끝난 취소 기록 닫기', () => this.runCloseFinishedStalledCancellations()],
         ['늦은 결제 확인', () => this.runReconcileCancelledOrderPayments()],
       ];
       let firstError: { error: unknown } | null = null;
@@ -691,6 +694,64 @@ export class PaymentsService {
     this.logger.warn(
       `[LatePaymentScheduler] 멈춘 취소 확인 ${fresh.length}건(대상 ${snap.size}건)`,
     );
+  }
+
+  /**
+   * 열린 멈춘 취소 기록 가운데 그 주문의 취소가 끝난 것을 닫는다. 알리지 않고 닫은 까닭만 남긴다. 다른 종류의
+   * 기록과 사람이 닫은 기록은 건드리지 않는다. 동등 조건만 써서 복합 인덱스가 필요 없다.
+   */
+  private async runCloseFinishedStalledCancellations() {
+    const snap = await this.firestore
+      .collection('operationIssues')
+      .where('type', '==', ORDER_CANCELLATION_STALLED_TYPE)
+      .where('status', '==', 'OPEN')
+      .get();
+    if (snap.empty) return;
+    let closed = 0;
+    await runWithConcurrency(snap.docs, LATE_PAYMENT_CONCURRENCY, async (doc: any) => {
+      const orderId = textField(doc.data()['orderId']);
+      try {
+        if (orderId && (await this.closeFinishedStalledCancellation(String(doc.id), orderId))) {
+          closed += 1;
+        }
+      } catch (error) {
+        this.logLatePaymentError('끝난 취소 기록 닫기', orderId, error);
+      }
+    });
+    if (closed > 0) {
+      this.logger.log(`[LatePaymentScheduler] 끝난 취소의 멈춤 기록 ${closed}건을 닫음`);
+    }
+  }
+
+  private async closeFinishedStalledCancellation(issueId: string, orderId: string) {
+    return this.firestore.runTransaction(async (tx): Promise<boolean> => {
+      const issueRef = this.firestore.doc(`operationIssues/${issueId}`);
+      const issueSnap = await tx.get(issueRef);
+      const issue = issueSnap.exists ? (issueSnap.data() as Record<string, any>) : null;
+      if (issue?.['status'] !== 'OPEN') return false;
+      const orderSnap = await tx.get(this.firestore.doc(`orders/${orderId}`));
+      const order = orderSnap.exists ? (orderSnap.data() as Record<string, any>) : null;
+      if (order?.['status'] !== 'CANCELLED' || isOrderCancellationInProgress(order)) return false;
+      const settlementSnap = await tx.get(this.firestore.doc(`settlements/${orderId}`));
+      if (!isSettlementCancellationFinished(settlementSnap.exists ? settlementSnap.data() : null)) {
+        return false;
+      }
+      const now = this.firestore.Timestamp.now();
+      const resolution = {
+        method: 'AUTO',
+        reason: '주문 취소가 끝난 것을 확인해 자동으로 닫음',
+        resolvedAt: now,
+      };
+      const history = Array.isArray(issue['resolutionHistory']) ? issue['resolutionHistory'] : [];
+      tx.update(issueRef, {
+        status: 'RESOLVED',
+        resolvedAt: now,
+        updatedAt: now,
+        resolution,
+        resolutionHistory: [...history, resolution],
+      });
+      return true;
+    });
   }
 
   private async operationIssueExists(idempotencyKey: string): Promise<boolean> {

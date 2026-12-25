@@ -543,6 +543,10 @@ export class PaymentFinalizationService {
           status: 'REFUND_FAILED',
           reason: existing?.['reason'] ?? reason,
           autoRefundFailures: failures + 1,
+          // 자동 재시도가 거듭 실패해도 멈춘 취소 알림이 한 시도로 보게 한다. 사람이 다시 취소하면 새로 쓰인다.
+          attemptStartedAt: ownedHere
+            ? now
+            : (existing['attemptStartedAt'] ?? existing['updatedAt'] ?? now),
           updatedAt: now,
         },
         updatedAt: now,

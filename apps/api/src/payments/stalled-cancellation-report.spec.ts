@@ -4,6 +4,7 @@
 
 import { Logger } from '@nestjs/common';
 import { createOccFirestore } from '../../test/helpers/firestore-occ-fake';
+import { createRoundPaymentWorld } from '../../test/helpers/round-payment-world';
 import { OperationIssueWriterService, operationIssueId } from '../operations/operation-issue-writer.service';
 import {
   isStalledRefundingCancellation,
@@ -34,6 +35,11 @@ const SECRET_PII = {
 
 function iso(ms: number) {
   return new Date(ms).toISOString();
+}
+
+/** Firestore가 돌려주는 Timestamp 모양. */
+function firestoreTimestamp(ms: number) {
+  return { toMillis: () => ms, toDate: () => new Date(ms) };
 }
 
 function makeWorld(occ: Occ = createOccFirestore()) {
@@ -474,6 +480,122 @@ describe('REFUNDING에 멈춘 취소 운영 기록', () => {
     expect(issues(world.occ)).toHaveLength(4);
     expect(world.opsAlerts.send).toHaveBeenCalledTimes(4);
     expect(new Set(issues(world.occ).map((issue) => issue['idempotencyKey'])).size).toBe(4);
+  });
+
+  it.each([
+    ['문자열', (ms: number) => iso(ms)],
+    ['Timestamp', (ms: number) => firestoreTimestamp(ms)],
+  ])('마지막 기록 시각이 %s이어도 다른 시도로 구분한다', async (_label, at) => {
+    const world = makeWorld();
+    const stop = (ms: number) => ({
+      cancellation: { status: 'REFUND_FAILED', reason: '판매자 취소', updatedAt: at(ms) },
+    });
+    seedOrder(world.occ, 'order-1', roundShape(stop(NOW - 2 * HOUR)));
+    await world.payments.reconcileCancelledOrderPayments();
+    await world.payments.reconcileCancelledOrderPayments();
+    expect(issues(world.occ)).toHaveLength(1);
+
+    world.occ.updateOutsideTransaction('orders/order-1', stop(NOW - HOUR));
+    await world.payments.reconcileCancelledOrderPayments();
+
+    expect(issues(world.occ)).toHaveLength(2);
+    for (const issue of issues(world.occ)) {
+      expect(issue['idempotencyKey']).not.toContain('unknown');
+    }
+  });
+
+  it('자동 재시도가 또 실패해도 같은 취소면 기록을 새로 만들지 않는다', async () => {
+    const world = createRoundPaymentWorld();
+    const orderId = await world.placeOrder();
+    await world.lifecycle.cancelByConsumer({ storeId: 's', orderId, userId: 'u' });
+    world.provider.set(orderId, 'PAID');
+    world.portone.refund.mockRejectedValue(new Error('timeout'));
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await expect(world.webhook('Transaction.Paid', orderId)).rejects.toThrow('timeout');
+      now += MINUTE;
+      await world.payments.reconcileCancelledOrderPayments().catch(() => undefined);
+    }
+
+    expect(world.order(orderId)['cancellation']).toMatchObject({
+      status: 'REFUND_FAILED',
+      autoRefundFailures: 3,
+    });
+    expect(world.issues(ORDER_CANCELLATION_STALLED_TYPE)).toHaveLength(1);
+  });
+
+  describe('취소가 끝난 뒤', () => {
+    const completed = {
+      status: 'CANCELLED',
+      cancellation: { status: 'COMPLETED', reason: '판매자 취소', updatedAt: iso(NOW) },
+    };
+
+    async function openedIssue(order: Data = roundShape()) {
+      const world = makeWorld();
+      seedOrder(world.occ, 'order-1', order);
+      await world.payments.reconcileCancelledOrderPayments();
+      const issuePath = `operationIssues/${issues(world.occ)[0]['id']}`;
+      world.opsAlerts.send.mockClear();
+      return { world, issuePath };
+    }
+
+    it('열린 기록을 까닭과 함께 저절로 닫고 알리지 않는다', async () => {
+      const { world, issuePath } = await openedIssue();
+      world.occ.updateOutsideTransaction('orders/order-1', completed);
+
+      await world.payments.reconcileCancelledOrderPayments();
+
+      expect(world.occ.getData(issuePath)).toMatchObject({
+        status: 'RESOLVED',
+        resolvedAt: expect.anything(),
+        resolution: { method: 'AUTO', reason: expect.stringContaining('취소가 끝') },
+      });
+      expect(world.opsAlerts.send).not.toHaveBeenCalled();
+
+      const version = world.occ.getVersion(issuePath);
+      await world.payments.reconcileCancelledOrderPayments();
+      expect(world.occ.getVersion(issuePath)).toBe(version);
+    });
+
+    it('아직 끝나지 않았거나 다른 종류의 기록이면 닫지 않는다', async () => {
+      const { world, issuePath } = await openedIssue();
+      world.occ.seed('operationIssues/other', {
+        id: 'other',
+        orderId: 'order-2',
+        type: 'AUTO_REFUND_FAILED',
+        status: 'OPEN',
+      });
+      world.occ.seed('orders/order-2', { id: 'order-2', storeId: 'store-1', ...completed });
+
+      await world.payments.reconcileCancelledOrderPayments();
+
+      expect(world.occ.getData(issuePath)).toMatchObject({ status: 'OPEN' });
+      expect(world.occ.getData('operationIssues/other')).toMatchObject({ status: 'OPEN' });
+    });
+
+    it('정산 취소가 남았으면 닫지 않고, 정산까지 끝나면 닫는다', async () => {
+      const { world, issuePath } = await openedIssue(postDeliveryShape());
+      world.occ.updateOutsideTransaction('orders/order-1', completed);
+      world.occ.seed('settlements/order-1', { id: 'order-1', status: 'pending' });
+
+      await world.payments.reconcileCancelledOrderPayments();
+      expect(world.occ.getData(issuePath)).toMatchObject({ status: 'OPEN' });
+
+      world.occ.updateOutsideTransaction('settlements/order-1', { status: 'cancelled' });
+      await world.payments.reconcileCancelledOrderPayments();
+      expect(world.occ.getData(issuePath)).toMatchObject({ status: 'RESOLVED' });
+    });
+
+    it('닫기 직전에 사람이 닫았으면 그 기록을 덮지 않는다', async () => {
+      const { world, issuePath } = await openedIssue();
+      world.occ.updateOutsideTransaction('orders/order-1', completed);
+      const manual = { status: 'RESOLVED', resolution: { method: 'MANUAL', memo: '확인함' } };
+      world.occ.setBeforeCommit(() => world.occ.updateOutsideTransaction(issuePath, manual));
+
+      await world.payments.reconcileCancelledOrderPayments();
+
+      expect(world.occ.getData(issuePath)).toMatchObject(manual);
+    });
   });
 
   const finished = {

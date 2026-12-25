@@ -20,10 +20,11 @@ function readRefundClaim(order: OrderRecord | null | undefined): Record<string, 
   return value && typeof value === 'object' ? (value as Record<string, any>) : null;
 }
 
+/** 취소 기록의 시각. 취소 경로는 ISO 문자열로, 결제 확정 경로는 Timestamp로 적으므로 둘 다 읽는다. */
 export function parseStalledCancellationUpdatedAt(value: unknown): number | null {
-  if (typeof value !== 'string' || value.trim() === '') return null;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? null : parsed;
+  if (typeof value === 'number') return null;
+  const parsed = timestampMillis(value);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 function readRefundClaimExpiresAt(order: OrderRecord | null | undefined): number | null {
@@ -95,13 +96,19 @@ export function stalledCancellationPath(order: OrderRecord): StalledCancellation
   return 'legacy_cancel';
 }
 
-/** 같은 취소 시도인지 가르는 값. 토큰 원문은 기록에 남기지 않도록 해시한다. */
+/**
+ * 같은 취소 시도인지 가르는 값. 토큰 원문은 기록에 남기지 않도록 해시한다. 자동 재시도는 실패할 때마다 `updatedAt`을
+ * 바꾸므로, 결제 확정 경로가 남긴 시도 시작 시각(`attemptStartedAt`)이 있으면 그 값을 쓴다.
+ */
 export function stalledCancellationAttemptId(order: OrderRecord): string {
   const token = readRefundClaim(order)?.['token'];
   if (typeof token === 'string' && token.length > 0) {
     return `token:${createHash('sha256').update(token).digest('hex')}`;
   }
-  const updatedAtMs = parseStalledCancellationUpdatedAt(readCancellation(order)?.['updatedAt']);
+  const cancellation = readCancellation(order);
+  const updatedAtMs = parseStalledCancellationUpdatedAt(
+    cancellation?.['attemptStartedAt'] ?? cancellation?.['updatedAt'],
+  );
   const updatedAt = updatedAtMs === null ? 'unknown' : new Date(updatedAtMs).toISOString();
   return `updated:${updatedAt}`;
 }

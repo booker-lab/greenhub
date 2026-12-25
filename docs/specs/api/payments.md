@@ -333,10 +333,11 @@ legacy 비택배 주문은 취소 시 daily cap을 반환하고, `schemaVersion:
 같은 10분 작업이 끝나지 않고 멈춘 취소를 찾아 운영 기록 `ORDER_CANCELLATION_STALLED`(critical, 관리자만 닫기)를 남겨 알린다. 위의 이어받기는 다른 소유자가 진행 중인 취소를 건드리지 않으므로, 이 단계가 없으면 손님이 문의해야 알 수 있다. 판정은 어드민 "처리할 일"과 같은 `isStoppedCancellation()`이다(`_lib/stalled-cancellation.ts`).
 
 - 기준: `REFUND_FAILED`·`LOCAL_FAILED`는 바로. `REFUNDING`은 `refundClaim.expiresAt`이 숫자면 그 시각에서 10분, 없거나 읽을 수 없으면 `cancellation.updatedAt`에서 30분이 지난 것. `LOCAL_PENDING`(환불은 끝났고 마무리 전)은 `updatedAt`에서 30분. `updatedAt`도 읽을 수 없으면 멈춘 것으로 본다. 환불 실패는 `AUTO_REFUND_FAILED` 기록도 따로 있다(그 기록은 환불, 이 기록은 주문 취소가 끝났는지를 본다). `orders`의 `cancellation.status` 단일 조건으로 찾아 복합 인덱스가 필요 없다.
-- 한 번만: 주문과 취소 시도(`refundClaim.token`의 해시, 없으면 `updatedAt`)마다 기록 하나다. 이미 있으면 다시 쓰지 않고, 사람이 닫은 기록을 다시 열지 않는다. 새 시도가 멈추면 새 기록이 된다. 다만 `refundClaim`이 없는 회차 취소·배송 후 환불을 `REFUNDING`에서 다시 실행하면 `updatedAt`이 바뀌지 않아, 그 실행이 또 멈춰도 같은 시도로 본다.
+- 한 번만: 주문과 취소 시도(`refundClaim.token`의 해시, 없으면 자동 재시도의 첫 실패 시각 `attemptStartedAt`, 그것도 없으면 `updatedAt`. 시각은 ISO 문자열과 Timestamp를 모두 읽는다)마다 기록 하나다. 이미 있으면 다시 쓰지 않고, 사람이 닫은 기록을 다시 열지 않는다. 새 시도가 멈추면 새 기록이 된다. 다만 `refundClaim`이 없는 회차 취소·배송 후 환불을 `REFUNDING`에서 다시 실행하면 `updatedAt`이 바뀌지 않아, 그 실행이 또 멈춰도 같은 시도로 본다.
 - 기록이 없는 건만 오래 멈춘 순서로 실행당 최대 50건, 동시 4건. 기록과 같은 트랜잭션에서 주문과 기존 기록을 다시 읽어, 취소가 끝났거나 다른 시도로 바뀌었거나 다른 서버가 먼저 남겼으면 쓰지 않는다.
+- 자동으로 닫기: 열린 기록의 주문이 `CANCELLED`이고 취소가 진행 중이 아니며 정산 취소도 끝났으면(`isSettlementCancellationFinished()`) `RESOLVED`로 닫고 `resolution`에 `method: 'AUTO'`와 까닭을 남긴다. 알리지 않는다. 그전에 사람(관리자)이 닫아도 된다. `operationIssues`의 `type`·`status` 동등 조건으로 찾아 복합 인덱스가 필요 없다.
 - 자동 조치 없음: 주문·결제·정산을 바꾸지 않고 PortOne에 요청하지 않는다. 스냅샷은 주문 상태·결제 상태·취소 경로(`cancellationPath`)만 담는다.
-- 사람이 할 일: PortOne에서 본 결제와 재배송비가 각각 환불됐는지 확인한 뒤 아래 방법으로 이어 가고, 끝나면 기록을 닫는다. 기록은 자동으로 닫히지 않는다.
+- 사람이 할 일: PortOne에서 본 결제와 재배송비가 각각 환불됐는지 확인한 뒤 아래 방법으로 이어 간다. 취소가 끝나면 다음 10분 작업이 기록을 닫는다.
 
 | 멈춘 취소 | 이어 가는 방법 |
 |---|---|
@@ -697,6 +698,7 @@ export interface Payment {
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-25 | 취소가 끝난 주문의 `ORDER_CANCELLATION_STALLED` 기록을 10분 작업이 자동으로 닫음. Timestamp로 적힌 시도도 구분함(§8) |
 | 2026-12-25 | 재배송비를 닫는 24시간을 손님이 마지막으로 결제 정보를 받아 간 때(`paymentRequestedAt`)부터 셈(§10) |
 | 2026-12-25 | 사람이 적은 취소 사유와 시스템이 닫은 사유를 구분하고(`systemCloseReason()`), 결제 전 취소는 어느 경로가 끝내도 `cancelledBeforePaymentAt`을 남김(§7·§8) |
 | 2026-12-25 | 15분 정리가 PortOne에서 실패·취소로 끝난 결제를 보면 `timeout`이 아니라 `payment_failed`로 닫음(§7) |
