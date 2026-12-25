@@ -185,7 +185,7 @@ function RoundTile({
   );
 }
 
-/** 그리드 아래 한 줄: 작은 그림 · "품절 · 상품명 · 가격" · "다음 회차에 다시 올라와요". */
+/** 그리드 아래 한 줄: 작은 그림 · "품절 · 상품명 · 가격" · 지금 살 수 없는 까닭. 다시 올라온다고 약속하지 않는다. */
 function UnavailableRow({
   item,
   round,
@@ -251,7 +251,7 @@ function UnavailableRow({
               lineHeight: 1.45,
             }}
           >
-            다음 회차에 다시 올라와요
+            {label === '품절' ? '지금은 품절이에요' : '이번 회차 판매가 끝났어요'}
           </span>
         </span>
       </Link>
