@@ -12,11 +12,13 @@ import {
 import type { OperationIssueType, OrderStatus, PostDeliveryRefundRecord } from '@greenhub/shared';
 import { FirestoreService } from '../firestore/firestore.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { isRoundCancellationStarted } from '../orders/customer-fault-closure.service';
 import { isOrderCancellationInProgress } from '../orders/order-cancellation-state';
 import { PostDeliveryRefundService } from '../orders/post-delivery-refund.service';
 import { RoundOrderLifecycleService } from '../orders/round-order-lifecycle.service';
 import { isAutomaticRefundTarget } from '../payments/_lib/refund-ownership';
 import { PaymentsService } from '../payments/payments.service';
+import { isSettlementCancellationFinished } from '../settlements/_lib/settlement-cancellation';
 import {
   OPERATION_ISSUE_LIST_DEFAULT_LIMIT,
   OPERATION_ISSUE_LIST_MAX_LIMIT,
@@ -304,7 +306,7 @@ export class OperationsService {
       if (
         !this.refundTargetFailure(issue, payment) &&
         this.isRefunded(payment) &&
-        !this.isOrderLeftOpen(issue, order)
+        !(await this.isOrderLeftOpen(issue, order))
       ) {
         return this.recordSuccess(issueRef, issue, input, true);
       }
@@ -366,18 +368,18 @@ export class OperationsService {
         };
       }
     } else if (
-      !isOrderCancellationInProgress(await this.readRelatedDocument('orders', issue.orderId))
+      !this.canFinishCancellation(await this.readRelatedDocument('orders', issue.orderId))
     ) {
       await this.payments.processRefundByOrderId(String(issue.orderId), REFUND_RETRY_REASON);
     }
-    await this.finishCancellationInProgress(String(issue.orderId));
+    await this.finishStoppedCancellation(String(issue.orderId));
 
     const fresh = await this.readRefundTarget(issue);
     const freshTargetFailure = this.refundTargetFailure(issue, fresh);
     if (freshTargetFailure) return freshTargetFailure;
     if (this.isRefunded(fresh)) {
       const order = await this.readRelatedDocument('orders', issue.orderId);
-      if (!this.isOrderLeftOpen(issue, order)) return { resolved: true };
+      if (!(await this.isOrderLeftOpen(issue, order))) return { resolved: true };
       return {
         resolved: false,
         failureCode: 'ORDER_CANCELLATION_INCOMPLETE',
@@ -400,13 +402,39 @@ export class OperationsService {
   }
 
   /**
-   * 진행 중인 주문 취소를 그 취소를 맡은 경로로 이어서 끝낸다(환불 포함, 이미 환불된 결제는 다시 요청하지 않는다).
-   * 진행 중인 취소가 없거나 이 경로로 끝낼 수 없는 예전 방식 주문이면 아무것도 하지 않는다.
+   * finishStoppedCancellation이 환불까지 맡아 끝낼 수 있는, 취소가 진행 중인 주문인지. 회차가 없는 예전 방식 주문의
+   * 취소는 끝내지 못하므로 환불만 따로 한다.
    */
-  private async finishCancellationInProgress(orderId: string): Promise<void> {
+  private canFinishCancellation(order: Record<string, unknown> | null): boolean {
+    if (!order || !isOrderCancellationInProgress(order)) return false;
+    return (
+      isAutomaticRefundTarget(order) ||
+      Boolean(order['postDeliveryRefund']) ||
+      (order['schemaVersion'] === 2 && Boolean(order['roundId']))
+    );
+  }
+
+  /** 배송 후 환불에서 돈과 주문은 끝났지만 정산 취소와 손님 안내가 남았는지. */
+  private async isPostDeliverySettlementLeft(order: Record<string, unknown>): Promise<boolean> {
+    if (!order['postDeliveryRefund'] || order['status'] !== 'CANCELLED') return false;
+    return !isSettlementCancellationFinished(
+      await this.readRelatedDocument('settlements', String(order['id'] ?? '')),
+    );
+  }
+
+  /**
+   * 멈춘 주문 취소를 그 취소를 맡은 경로로 이어서 끝낸다(환불 포함, 이미 환불된 결제는 다시 요청하지 않는다).
+   * 배송 후 환불은 정산 취소만 남았어도 이어 간다. 그 밖에 진행 중인 취소가 없거나 이 경로로 끝낼 수 없는 예전 방식
+   * 주문이면 아무것도 하지 않는다.
+   */
+  private async finishStoppedCancellation(orderId: string): Promise<void> {
     let order = await this.readRelatedDocument('orders', orderId);
-    if (!order || !isOrderCancellationInProgress(order)) return;
-    if (isAutomaticRefundTarget(order)) {
+    if (!order) return;
+    order = { ...order, id: orderId };
+    if (!isOrderCancellationInProgress(order) && !(await this.isPostDeliverySettlementLeft(order))) {
+      return;
+    }
+    if (!order['postDeliveryRefund'] && isAutomaticRefundTarget(order)) {
       // 결제 전에 취소된 주문에 뒤늦게 확인된 결제다. 결제 확정 경로가 환불·마무리·안내를 맡는다.
       await this.payments.retryCancelledOrderRefund(orderId);
       order = await this.readRelatedDocument('orders', orderId);
@@ -437,17 +465,27 @@ export class OperationsService {
         typeof cancellation.reason === 'string' && cancellation.reason
           ? cancellation.reason
           : REFUND_RETRY_REASON,
-      customerNotice: 'ADMIN_REFUND',
+      // 회차 취소가 시작한(또는 곧 이어서 처리할) 취소면 그 안내와 같은 종류·키를 써서 한 번만 가게 한다.
+      customerNotice: isRoundCancellationStarted(
+        (await this.readRelatedDocument('saleRounds', String(order['roundId']))) ?? undefined,
+      )
+        ? 'ROUND_CANCELLED'
+        : 'ADMIN_REFUND',
     });
   }
 
   /**
-   * 환불됐어도 기록을 닫으면 안 되는 주문인지. 취소가 진행 중이거나, 본 결제를 돌려줬는데 주문이 취소되지 않았다.
+   * 환불됐어도 기록을 닫으면 안 되는 주문인지. 취소가 진행 중이거나, 배송 후 환불의 정산 취소가 남았거나, 본 결제를
+   * 돌려줬는데 주문이 취소되지 않았다.
    * 필요 없어진 재배송비의 환불은 주문을 취소하지 않으므로 진행 중인 취소만 본다.
    */
-  private isOrderLeftOpen(issue: OperationIssue, order: Record<string, unknown> | null): boolean {
+  private async isOrderLeftOpen(
+    issue: OperationIssue,
+    order: Record<string, unknown> | null,
+  ): Promise<boolean> {
     if (!order) return false;
     if (isOrderCancellationInProgress(order)) return true;
+    if (await this.isPostDeliverySettlementLeft({ ...order, id: issue.orderId })) return true;
     return !this.isChargeIssue(issue) && order['status'] !== 'CANCELLED';
   }
 

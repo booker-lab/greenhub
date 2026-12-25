@@ -2,8 +2,10 @@
 import { Logger } from '@nestjs/common';
 import {
   createRoundPaymentWorld,
+  ROUND_PRICE,
   type RoundPaymentWorld,
 } from '../../test/helpers/round-payment-world';
+import { REFUND_NOTICE_REASONS } from '../notifications/refund-notice-reasons';
 
 const ADMIN_NOTICE = '운영 확인 후 전액 환불했습니다';
 const LATE_PAYMENT_NOTICE = '결제 확인이 늦어 주문을 받을 수 없어 전액 환불했습니다';
@@ -227,5 +229,165 @@ describe('환불 재시도와 주문 취소', () => {
         expect.objectContaining({ failureCode: 'ORDER_CANCELLATION_INCOMPLETE' }),
       ],
     });
+  });
+
+  describe('이 경로가 끝낼 수 없는 예전 방식 주문', () => {
+    const seedLegacy = async (cancellation: Record<string, unknown>) => {
+      world.occ.seed('orders/legacy', {
+        id: 'legacy',
+        storeId: 's',
+        userId: 'u',
+        status: 'ACCEPTED',
+        totalAmount: ROUND_PRICE,
+        cancellation,
+      });
+      world.occ.seed('payments/legacy', {
+        id: 'legacy',
+        orderId: 'legacy',
+        storeId: 's',
+        userId: 'u',
+        portonePaymentId: 'legacy',
+        amount: ROUND_PRICE,
+        status: 'PAID',
+        refundedAt: null,
+      });
+      world.provider.set('legacy', 'PAID');
+      await world.issueWriter.createOrMergeIssue({
+        storeId: 's',
+        orderId: 'legacy',
+        paymentId: 'legacy',
+        type: 'AUTO_REFUND_FAILED',
+        severity: 'critical',
+        idempotencyKey: 'auto-refund-failed:legacy',
+      });
+    };
+
+    it.each(['REFUNDING', 'REFUND_FAILED'])(
+      '취소가 %s에 멈췄어도 돈은 환불하고, 주문이 남았다고 답한다',
+      async (status) => {
+        await seedLegacy({ status, reason: '판매자 취소', updatedAt: new Date().toISOString() });
+
+        await expect(retry()).rejects.toMatchObject({
+          status: 409,
+          message: expect.stringContaining('주문 취소가 끝나지 않았습니다'),
+        });
+
+        expect(world.portone.refund).toHaveBeenCalledTimes(1);
+        expect(world.occ.getData('payments/legacy')).toMatchObject({ status: 'CANCELLED' });
+        expect(refundIssue()).toMatchObject({
+          status: 'OPEN',
+          actions: [expect.objectContaining({ failureCode: 'ORDER_CANCELLATION_INCOMPLETE' })],
+        });
+
+        // 환불은 끝났으므로 다시 눌러도 결제사에 요청하지 않는다.
+        await expect(retry()).rejects.toMatchObject({ status: 409 });
+        expect(world.portone.refund).toHaveBeenCalledTimes(1);
+      },
+    );
+  });
+
+  describe('배송 후 환불에서 정산 취소만 남았을 때', () => {
+    const refundAfterDelivery = (orderId: string) =>
+      world.postDeliveryRefunds.refund({
+        storeId: 's',
+        orderId,
+        reasonCode: 'BROKEN',
+        memo: '화분 깨짐',
+        actorRole: 'seller',
+        actorId: 'seller',
+      });
+
+    /** 첫 환불이 실패해 기록이 열렸고, 다시 눌러 돈과 주문은 끝났지만 정산 취소가 실패했다. */
+    const stopBeforeSettlement = async (settlement: Record<string, unknown>) => {
+      const orderId = await world.placePaidOrder();
+      world.patchOrder(orderId, { status: 'DELIVERED' });
+      world.occ.seed(`settlements/${orderId}`, {
+        id: orderId,
+        orderId,
+        storeId: 's',
+        status: 'pending',
+        netAmount: 28500,
+        settledAt: new Date(),
+      });
+      failRefundOnce();
+      await expect(refundAfterDelivery(orderId)).rejects.toThrow('timeout');
+      jest
+        .spyOn(world.settlements, 'cancelSettlement')
+        .mockRejectedValueOnce(new Error('settlement down'));
+      await expect(refundAfterDelivery(orderId)).rejects.toThrow('settlement down');
+      world.occ.seed(`settlements/${orderId}`, {
+        ...world.occ.getData(`settlements/${orderId}`),
+        ...settlement,
+      });
+      expect(world.order(orderId)).toMatchObject({
+        status: 'CANCELLED',
+        cancellation: { status: 'COMPLETED' },
+      });
+      expect(world.notifications.sendToUser).not.toHaveBeenCalled();
+      world.portone.refund.mockClear();
+      return orderId;
+    };
+
+    it('환불 재시도가 추가 환불 없이 정산 취소와 안내까지 끝낸 뒤 닫는다', async () => {
+      const orderId = await stopBeforeSettlement({ status: 'pending' });
+
+      await expect(retry()).resolves.toMatchObject({ status: 'RESOLVED' });
+
+      expect(world.portone.refund).not.toHaveBeenCalled();
+      expect(world.occ.getData(`settlements/${orderId}`)).toMatchObject({ status: 'cancelled' });
+      expect(notices()).toEqual([['ORDER_CANCELLED', '상품 파손으로 전액 환불했습니다']]);
+    });
+
+    it('이미 지급한 정산이면 회수 기록까지 남긴 뒤 닫는다', async () => {
+      const orderId = await stopBeforeSettlement({ status: 'paid' });
+
+      await expect(retry()).resolves.toMatchObject({ status: 'RESOLVED' });
+
+      expect(world.occ.getData(`settlements/${orderId}`)).toMatchObject({
+        status: 'paid',
+        recoveryRequired: true,
+      });
+      expect(world.issues('SETTLEMENT_RECOVERY_REQUIRED')).toHaveLength(1);
+    });
+
+    it('정산 취소가 또 실패하면 기록을 열어 둔다', async () => {
+      await stopBeforeSettlement({ status: 'pending' });
+      jest
+        .spyOn(world.settlements, 'cancelSettlement')
+        .mockRejectedValueOnce(new Error('settlement down'));
+
+      await expect(retry()).rejects.toThrow('settlement down');
+
+      expect(refundIssue()).toMatchObject({ status: 'OPEN', actionClaim: null });
+      await expect(retry()).resolves.toMatchObject({ status: 'RESOLVED' });
+    });
+  });
+
+  it.each([
+    ['취소됨', { status: 'CANCELLED' }],
+    ['취소 중', { cancellation: { status: 'CANCELLING' } }],
+    ['취소 실패', { cancellation: { status: 'LOCAL_FAILED' } }],
+  ])('회차가 %s이면 회차 취소로 한 번만 안내한다', async (_label, round) => {
+    const orderId = await world.placePaidOrder();
+    const cancelForRound = () =>
+      world.lifecycle.cancelForRound({
+        storeId: 's',
+        orderId,
+        expectedStatus: 'ACCEPTED',
+        reason: '판매 회차 취소',
+        customerNotice: 'ROUND_CANCELLED',
+      });
+    failRefundOnce();
+    await expect(cancelForRound()).rejects.toThrow('timeout');
+    world.occ.seed('saleRounds/r', { ...world.occ.getData('saleRounds/r'), ...round });
+
+    await expect(retry()).resolves.toMatchObject({ status: 'RESOLVED' });
+    // 회차 취소를 다시 눌러도 같은 안내 키라 한 번만 간다.
+    await cancelForRound();
+
+    expect(notices()).toEqual([['ORDER_CANCELLED', REFUND_NOTICE_REASONS.ROUND_CANCELLED]]);
+    expect(world.notifications.sendToUser.mock.calls[0][4]).toBe(
+      `refund-notice:ROUND_CANCELLED:${orderId}`,
+    );
   });
 });

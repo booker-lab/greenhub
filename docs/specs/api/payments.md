@@ -658,11 +658,11 @@ export interface Payment {
 | 주문 | 이어 가는 경로 |
 |---|---|
 | 결제 전에 취소된 주문의 늦은 결제(§5) | `retryCancelledOrderRefund()`. 끝나면 `LATE_PAYMENT` 안내 |
-| 배송 후 환불을 시작한 주문 | `PostDeliveryRefundService.refund()`(처음 사유·메모·처리자) |
-| 그 밖의 회차 주문 | `cancelForRound()`. 자리·재배송비·정산까지 정리하고 결제된 주문이면 `ADMIN_REFUND` 안내 |
-| 예전 방식 주문(회차 아님) | 환불만 한다. 취소는 주문 화면에서 끝낸다 |
+| 배송 후 환불을 시작한 주문 | `PostDeliveryRefundService.refund()`(처음 사유·메모·처리자). 돈과 주문은 끝나고 정산 취소만 남았어도 이어 가 정산과 안내까지 끝낸다 |
+| 그 밖의 회차 주문 | `cancelForRound()`. 자리·재배송비·정산까지 정리하고 결제된 주문이면 안내한다. 회차가 취소됐거나 취소 중이면 회차 취소와 같은 `ROUND_CANCELLED`, 아니면 `ADMIN_REFUND` |
+| 예전 방식 주문(회차 아님) | 환불만 한다(취소가 진행 중이어도 환불한다). 취소는 주문 화면에서 끝낸다 |
 
-그 뒤 결제 문서와 주문을 다시 읽어, 결제가 `CANCELLED`/`REFUNDED`이고 주문도 끝났을 때만 `RESOLVED`로 바꾼다(본 결제 기록은 주문이 `CANCELLED`, 재배송비 기록은 진행 중인 취소가 없음). 환불은 됐지만 주문이 끝나지 않았으면 `ORDER_CANCELLATION_INCOMPLETE`로 `OPEN`을 유지한다. 직접 증거: `operations-refund-retry-completes-order.spec.ts`. 그 밖에도 `OPEN`을 유지하고 `failureCode`(`REFUND_PENDING`·`REFUND_NOT_CONFIRMED`·`PAYMENT_NOT_FOUND`·`PAYMENT_ORDER_MISMATCH` 등)를 남긴 뒤 `409`로 응답한다.
+그 뒤 결제 문서와 주문을 다시 읽어, 결제가 `CANCELLED`/`REFUNDED`이고 주문도 끝났을 때만 `RESOLVED`로 바꾼다(본 결제 기록은 주문이 `CANCELLED`, 재배송비 기록은 진행 중인 취소가 없음, 배송 후 환불 주문은 `isSettlementCancellationFinished()`까지). 환불은 됐지만 주문이 끝나지 않았으면 `ORDER_CANCELLATION_INCOMPLETE`로 `OPEN`을 유지한다. 직접 증거: `operations-refund-retry-completes-order.spec.ts`. 그 밖에도 `OPEN`을 유지하고 `failureCode`(`REFUND_PENDING`·`REFUND_NOT_CONFIRMED`·`PAYMENT_NOT_FOUND`·`PAYMENT_ORDER_MISMATCH` 등)를 남긴 뒤 `409`로 응답한다.
 
 재배송비 환불 결과가 불명확하면 `AUTO_REFUND_FAILED`를 charge의 `storeId`, `paymentId: null`, `chargeId`로 기록한다. 그래서 가게 범위 운영 기록 목록에 보이고, `RETRY_REFUND`는 기록이 가리키는 `orderCharges/{chargeId}` 한 건을 `retryOrderChargeRefund()`로 다시 환불하고, 주문 취소가 진행 중이면 위와 같이 취소까지 끝낸 뒤 charge가 `REFUNDED`일 때만 해결로 바꾼다. 취소된(취소 중인) 주문이나 필요 없어진 결제인지 최신 주문으로 확인하고, 아니면 환불하지 않고 `CHARGE_REFUND_NOT_ELIGIBLE`과 이유를 남긴다(`order-charge-refund-provider-ambiguity.spec.ts` C8, `operations.service.spec.ts` 재배송비 환불 기록 블록). 수정 전에 빈 `storeId`로 남은 기록은 가게 범위 조회로 닿지 않는다(BACKLOG `CHARGE-REFUND-ISSUE-ROUTING`).
 
