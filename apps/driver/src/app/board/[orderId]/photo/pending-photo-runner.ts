@@ -225,12 +225,14 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
           storeId = read.storeId;
           const resolved = storeId;
           if (holdUnknown) expectedHoldAt = holdAt;
-          entry =
-            (await update((current) => ({
-              ...current,
-              storeId: resolved,
-              ...(holdUnknown ? { expectedHoldAt: holdAt } : {}),
-            }))) ?? entry;
+          const resolvedEntry = await update((current) => ({
+            ...current,
+            storeId: resolved,
+            ...(holdUnknown ? { expectedHoldAt: holdAt } : {}),
+          }));
+          // 확인한 값을 적지 못했으면(저장소 쓰기 실패·그 사이 지워짐) 이번에는 보내지 않는다.
+          if (!resolvedEntry) return await wait('ORDER_UNKNOWN');
+          entry = resolvedEntry;
         } else if (storeId === null || entry.attempts === 0) {
           return await stop(read.kind === 'absent' ? 'NOT_FOUND' : 'AUTHORITY');
         }

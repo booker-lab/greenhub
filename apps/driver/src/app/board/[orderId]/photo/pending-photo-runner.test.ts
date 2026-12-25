@@ -844,6 +844,33 @@ describe('저장부터 하고 실행기 하나가 보낸다', () => {
     expect(harness.sent).toHaveLength(0);
   });
 
+  it('확인한 보류 표시를 저장소에 적지 못하면 보내지 않고 다음 차례로 미룬다', async () => {
+    const holdAt = new Date(NOW - 7_200_000).toISOString();
+    const harness = makeHarness({
+      entries: [makeEntry({ expectedHoldAt: undefined, capturedAt: NOW - 60_000 })],
+      orderRead: { kind: 'ok', storeId: 'store-1', status: 'DELIVERING', holdAt },
+      responses: [ack()],
+    });
+    const { update } = harness.store;
+    let broken = true;
+    harness.store.update = (key, photo, mutate) =>
+      update(key, photo, (current) => {
+        const next = mutate(current);
+        return broken && next?.expectedHoldAt !== undefined ? null : next;
+      });
+
+    await expect(harness.runner.runOrder('order-1')).resolves.toBe('retry');
+    expect(harness.sent).toHaveLength(0);
+    const waiting = harness.store.raw.get('driver-1:order-1') as PendingPhotoEntry;
+    expect(waiting).toMatchObject({ state: 'waiting', lastFailure: 'ORDER_UNKNOWN' });
+    expect(waiting.bytes).not.toBeNull();
+
+    broken = false;
+    harness.advance(60_000);
+    await expect(harness.runner.runOrder('order-1')).resolves.toBe('done');
+    expect(harness.sent.map((request) => request.expectedHoldAt)).toEqual([holdAt]);
+  });
+
   it('찍은 때를 모르는 이전 사진은 보류 이력이 없을 때만 보내고, 있으면 다시 찍게 한다', async () => {
     const legacy = makeEntry({ expectedHoldAt: undefined, attempts: 1 });
     const read = (holdAt: string | null): PendingPhotoOrderRead => ({
