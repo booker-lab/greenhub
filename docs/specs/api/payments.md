@@ -232,7 +232,7 @@ PortOne payment.amount.total === orders.totalAmount
 - reservation이 없으면 정상 결제 최종화를 완료하지 않는다.
 - 주문/결제/capacity가 한 transaction 경계에서 중복 적용되지 않도록 처리한다.
 - 확정 transaction은 주문 만들기와 같은 회차 쓰기 줄에 선다(orders.md §5). 이미 낸 돈이라 기다리는 주문 만들기보다 앞이다. 줄을 짧게 잡도록 왕복은 세 번이다: 이 주문의 문서(주문·결제·예약), 여러 주문이 함께 고치는 문서(회차·회차 상품·옵션 재고), 저장.
-- 15초를 기다려도 차례가 오지 않으면 아무것도 쓰지 않고 `503`(`retryable: true`)이 된다. 환불하지 않고 주문도 그대로이므로 다음 확인이 처음부터 다시 한다. 웹훅은 `503`으로 답해 PortOne이 다시 보내고, 손님 화면은 다음 결제 확인을 보내며, 둘 다 없어도 15분 정리(§7)가, `timeout`으로 닫힌 주문이면 10분 작업(§8)이 확정한다. 직접 증거: `round-write-line.spec.ts`.
+- 15초를 기다려도 차례가 오지 않으면 아무것도 쓰지 않고 `503`(`retryable: true`)이 된다. 환불하지 않고 주문도 그대로이므로 다음 확인이 처음부터 다시 한다. 웹훅은 `503`으로 답해 PortOne이 다시 보내고, 손님 화면은 다음 결제 확인을 보내며, 둘 다 없어도 15분 정리(§7)가, `timeout`으로 닫힌 주문이면 10분 작업(§8, 닫힌 지 72시간이 지났어도)이 확정한다. 직접 증거: `round-write-line.spec.ts`.
 
 ## 7. 15분 `PENDING` 수렴
 
@@ -293,6 +293,10 @@ legacy 비택배 주문은 취소 시 daily cap을 반환하고, `schemaVersion:
 - 대상 두 가지. 어느 쪽이든 `latePaymentRefundedAt`·`finalizationRefund`가 있거나 취소가 진행 중인 주문은 그 경로가 소유하므로 보지 않는다.
   - 시스템이 `timeout`·`payment_failed`로 닫았고(`systemCloseReason()`) `updatedAt`이 72시간 안인 주문(`orders` `status`·`cancelReason`·`updatedAt` 복합 인덱스).
   - 손님·가게·관리자·회차 취소로 결제 전에 끝난 주문. 취소를 끝낸 트랜잭션이 남긴 `cancelledBeforePaymentAt`이 72시간 안인 것만 본다. 취소가 진행 중일 때 실패 웹훅이나 15분 정리가 먼저 닫아도 같은 트랜잭션에서 그 취소의 사유로 닫고 취소와 이 표시를 함께 끝낸다(자리는 한 번만 돌려준다)(단일 필드 조건, 이 필드가 없는 예전 취소는 찾지 않는다). `PAID`면 취소 주문의 결제로 환불한다.
+- 결제된 것을 확인했지만 끝내지 못한 주문은 72시간과 상관없이 이어받는다. `CANCELLED` 주문의 `PAID`를 확인하면(이 작업, 닫힌 주문에 온 늦은 웹훅) 확정을 시작하기 전에 `orders/{orderId}.latePaymentUnsettledAt`을 남기고, 확정·환불 결과가 나오면 `null`로 지운다. 확정이 `503`(회차 쓰기 줄, §6)이나 다른 오류로 실패하거나 도중에 멈추면 표시가 남아 다음 실행이 다시 처리한다(단일 필드 조건, 간격은 아래 30분).
+  - 확정 환불(`finalizationRefund`)·진행 중인 취소처럼 다른 경로가 맡았거나, 주문이 `CANCELLED`가 아니거나, PortOne에서 결제가 취소됐으면 표시를 지우고 더 보지 않는다. 자동 재시도를 멈춘 환불도 결과가 나온 것이라 지운다.
+  - 닫힌 지 72시간이 넘었는데 또 실패하면 운영 기록 `PAYMENT_LOOKUP_FAILED`(critical, 키 `late-payment-unsettled:{orderId}`)를 주문당 한 번만 남긴다. 다시 시도는 계속한다. 나중에 처리돼도 기록은 저절로 닫지 않는다.
+  - 직접 증거: `unsettled-late-payment.spec.ts`.
 - 주문별 조회 간격 하한 30분. 대상 확인과 조회 시각(`orders/{orderId}.latePaymentCheckedAtMs`, epoch ms) 기록을 한 트랜잭션에서 해 여러 서버·겹친 실행에서도 지킨다. `status`·`cancelReason`·`updatedAt`은 바꾸지 않는다.
 - 실행당 최대 50건(조회한 적 없는 주문부터), PortOne 동시 4건, 같은 프로세스에서 이전 실행이 끝나기 전의 다음 실행은 건너뛴다.
 - PortOne이 `PAID`면 웹훅과 같은 `finalizePaidOrder()`로 넘긴다. 확정 로직을 따로 두지 않는다. 그래서 `timeout`은 위 늦은 결제 처리(한도 재확보 → 확정, 실패 → 환불)를, `payment_failed`는 취소 주문 결제 환불(`cancelled_paid_refunded`)을 그대로 따른다. 웹훅과 겹쳐도 finalize 트랜잭션의 상태 확인으로 한 번만 반영된다.
@@ -660,7 +664,7 @@ export interface Payment {
 
 결제 계열 주요 운영 이슈:
 
-- `PAYMENT_LOOKUP_FAILED`: timeout reconciliation 중 원격 결제 상태를 신뢰성 있게 조회하지 못함(재배송비는 `chargeId`·`paymentId: null`로 기록, 조치 버튼 없음)
+- `PAYMENT_LOOKUP_FAILED`: timeout reconciliation 중 원격 결제 상태를 신뢰성 있게 조회하지 못함(재배송비는 `chargeId`·`paymentId: null`로 기록, 조치 버튼 없음). 닫힌 주문의 결제를 확인하고도 72시간 넘게 확정·환불을 끝내지 못한 때에도 쓴다(`failureStage: late_payment_finalization`, §8)
 - `AUTO_REFUND_FAILED`: 자동 환불 provider 호출 결과 불명확(본 결제·재배송비)
 - `FINALIZATION_REFUND_FAILED`: 금액 불일치·늦은 결제 확정 환불의 결과 불명확
 - `PROVIDER_REVERSAL_DETECTED`: 확정된 주문에 결제사 쪽 취소·부분 취소·취소 대기·분쟁 웹훅 수신
@@ -704,6 +708,7 @@ export interface Payment {
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-25 | 닫힌 주문의 결제를 확인하고도 확정·환불을 끝내지 못하면 `latePaymentUnsettledAt`을 남겨 72시간 뒤에도 10분 작업이 이어받음. 72시간이 넘으면 운영 기록을 한 번 남김(§8) |
 | 2026-12-25 | 결제 확정과 결제 대기 주문 닫기를 주문 만들기와 같은 줄에 세움(확정이 먼저). 확정 transaction의 왕복을 세 번으로 줄임. 15분 정리는 잠시 닫지 못한 주문을 조회 실패로 기록하지 않음(§6·§7) |
 | 2026-12-25 | 늦은 결제로 자리를 다시 잡을 때 이미 결제한 수량과 합쳐 1인 상한을 넘으면 환불하고 안내함(§8) |
 | 2026-12-25 | 취소가 끝난 주문의 `ORDER_CANCELLATION_STALLED` 기록을 10분 작업이 자동으로 닫음. Timestamp로 적힌 시도도 구분함(§8) |
