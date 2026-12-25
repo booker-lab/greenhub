@@ -151,7 +151,7 @@ export default function BusinessInfoFooter() {
             </>
           )}
         </nav>
-        {/* 방침 개정 시행 전에만 보이는 한 줄(브라우저 시각 기준, 한국 시간 2026-11-27까지). */}
+        {/* 방침 개정 시행 전에만 보이는 한 줄(브라우저 시각 기준, 시행일은 lib/privacyPolicyRevision.ts). */}
         <PolicyChangeNotice />
 
         <h2
