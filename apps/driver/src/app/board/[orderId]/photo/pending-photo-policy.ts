@@ -536,6 +536,15 @@ export function pendingPhotoUploadingOrderIds(
   return new Set(entries.filter((entry) => entry.state !== 'failed').map((entry) => entry.orderId));
 }
 
+/** 전에 올라가기를 기다리다가 지금은 대기열에 항목이 없는 주문(올라가 완료됨). 멈춘 항목은 남아 있으므로 넣지 않는다. */
+export function ordersLeftPendingQueue(
+  before: ReadonlySet<string>,
+  entries: readonly PendingPhotoSummary[],
+): string[] {
+  const queued = new Set(entries.map((entry) => entry.orderId));
+  return [...before].filter((orderId) => !queued.has(orderId));
+}
+
 /** 로그인한 사용자 항목과 다른 사용자 항목으로 나눈다. 실행은 내 항목만 하고 다른 사용자 항목은 지운다. */
 export function partitionPendingPhotosByUser<T extends { userId: string }>(
   entries: readonly T[],

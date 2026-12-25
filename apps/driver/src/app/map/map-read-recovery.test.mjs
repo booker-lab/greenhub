@@ -396,3 +396,19 @@ test('Map auth state offers only re-login, not same-token retry', () => {
   assert.match(authBranch, /다시 로그인/);
   assert.doesNotMatch(authBranch, /다시 시도|setReloadKey/);
 });
+
+test('사진이 올라가 대기열에서 빠진 집은 목록을 다시 읽을 때까지 다음 배송지로 되돌리지 않는다', () => {
+  assert.match(mapSource, /const left = ordersLeftPendingQueue\(queuedIdsRef\.current, queued\);/);
+  assert.match(
+    mapSource,
+    /setFinishedIds\(\(ids\) => new Set\(\[\.\.\.ids, \.\.\.left\]\)\);\s*setReloadKey\(\(key\) => key \+ 1\);/,
+  );
+  assert.match(
+    mapSource,
+    /const uploadingIds = new Set\(\[\.\.\.pendingPhotoUploadingOrderIds\(queued\), \.\.\.finishedIds\]\);/,
+  );
+  // 새로 읽은 목록이 그 뒤를 정한다. 읽지 못하면 그대로 둔다.
+  assert.equal((mapSource.match(/setFinishedIds\(new Set\(\)\)/g) ?? []).length, 1);
+  const success = mapSource.slice(mapSource.indexOf('.then((driverOrders) => {'), mapSource.indexOf('.catch((cause'));
+  assert.match(success, /if \(!isCurrent\(\)\) return;[\s\S]*setFinishedIds\(new Set\(\)\)/);
+});

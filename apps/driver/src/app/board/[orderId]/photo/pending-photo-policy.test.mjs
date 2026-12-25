@@ -10,6 +10,7 @@ import {
   isPendingPhotoStaleForOrderStatus,
   isUncertainPendingSendFailure,
   needsPendingPhotoOrderRead,
+  ordersLeftPendingQueue,
   nextPendingPhotoWakeAt,
   PENDING_PHOTO_BACKOFF_MS,
   PENDING_PHOTO_LEASE_MS,
@@ -480,6 +481,17 @@ test('올라가기를 기다리는 사진의 주문만 "사진 올리는 중"이
     entry({ orderId: 'failed', state: 'failed', bytes: null, lastFailure: 'TOO_LARGE' }),
   ]);
   assert.deepEqual([...uploading], ['waiting', 'sending']);
+});
+
+test('대기열에서 빠진 사진의 주문을 찾는다(완료). 멈춘 사진은 다시 찍어야 하므로 아니다', () => {
+  const before = new Set(['done', 'failed', 'waiting']);
+  const now = [
+    entry({ orderId: 'failed', state: 'failed', bytes: null, lastFailure: 'STALE_HOLD' }),
+    entry({ orderId: 'waiting' }),
+    entry({ orderId: 'new' }),
+  ];
+  assert.deepEqual(ordersLeftPendingQueue(before, now), ['done']);
+  assert.deepEqual(ordersLeftPendingQueue(new Set(), now), []);
 });
 
 test('보내기 직전 기록은 보내는 중 항목에만 보낸 횟수·마지막 보낸 시각을 남긴다', () => {
