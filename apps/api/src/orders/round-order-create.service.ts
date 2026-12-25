@@ -20,6 +20,7 @@ import { RetentionService } from '../retention/retention.service';
 import type { CreateOrderDto } from './dto/create-order.dto';
 import { isOrderCancelledOrCancelling } from './order-cancellation-state';
 import { type CustomerReservationDocs, OrderCapacityService } from './order-capacity.service';
+import { OrderOpsAlertsService } from './order-ops-alerts.service';
 import { RoundWriteQueueService } from './round-write-queue.service';
 import { normalizeKoreanMobilePhone } from './_lib/korean-mobile-phone';
 import {
@@ -121,6 +122,7 @@ export class RoundOrderCreateService {
     // 설정이 없으면(테스트 생성 등) 비교 기능은 모두 꺼진 것으로 본다.
     @Optional() private readonly config?: ConfigService,
     @Optional() private readonly queue: RoundWriteQueueService = new RoundWriteQueueService(),
+    @Optional() private readonly orderOpsAlerts?: OrderOpsAlertsService,
   ) {}
 
   async create(storeId: string, userId: string, dto: CreateOrderDto) {
@@ -142,6 +144,7 @@ export class RoundOrderCreateService {
     const orderRef = this.firestore.doc(`orders/${orderId}`);
     const request: CheckoutRequest = { storeId, userId, orderId, orderRef, dto };
     let result: Record<string, unknown> | null = null;
+    let created = false;
 
     const prechecked = await this.precheck(request);
     const write = () =>
@@ -170,6 +173,7 @@ export class RoundOrderCreateService {
             dto.acknowledgedOrders,
           );
           result = this.response(existing);
+          created = false;
           return;
         }
 
@@ -272,11 +276,14 @@ export class RoundOrderCreateService {
           transaction: tx,
         });
         result = this.response(order);
+        created = true;
       });
 
     // 이미 만든 주문을 돌려주는 요청은 회차 문서를 고치지 않으므로 줄을 서지 않는다.
     if (prechecked.existing) await write();
     else await this.queue.run(write);
+    // 저장이 끝난 뒤에 알리고 응답은 기다리지 않는다(실패해도 throw하지 않는다).
+    if (created) void this.orderOpsAlerts?.roundFilledWithUnpaidHolds(dto.roundId!);
 
     return result!;
   }

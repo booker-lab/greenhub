@@ -106,12 +106,18 @@ function setup({ seats = SEATS, servers = 1, rtt = 0 } = {}) {
     return result;
   };
   const firestore = { ...occ.firestore, runTransaction: delayed } as never;
+  const roundFilledWithUnpaidHolds = jest.fn().mockResolvedValue(undefined);
   const services = Array.from(
     { length: servers },
     () =>
-      new RoundOrderCreateService(firestore, new OrderCapacityService(firestore), {
-        saveRecord: jest.fn().mockResolvedValue({}),
-      } as never),
+      new RoundOrderCreateService(
+        firestore,
+        new OrderCapacityService(firestore),
+        { saveRecord: jest.fn().mockResolvedValue({}) } as never,
+        undefined,
+        undefined,
+        { roundFilledWithUnpaidHolds } as never,
+      ),
   );
   const create = (user: number) =>
     services[user % servers].create('store-1', `user-${user}`, {
@@ -126,7 +132,13 @@ function setup({ seats = SEATS, servers = 1, rtt = 0 } = {}) {
       clientOrderRequestId: `attempt-${user}`,
       acknowledgedOrders: [],
     } as unknown as CreateOrderDto);
-  return { occ, create, transactionMs, transactionCount: () => transactions };
+  return {
+    occ,
+    create,
+    transactionMs,
+    transactionCount: () => transactions,
+    roundFilledWithUnpaidHolds,
+  };
 }
 
 describe('회차 주문이 몰릴 때', () => {
@@ -168,6 +180,15 @@ describe('회차 주문이 몰릴 때', () => {
     const before = transactionCount();
     await expect(create(99)).rejects.toThrow('현재 주문 가능한 회차가 아닙니다.');
     expect(transactionCount()).toBe(before);
+  });
+
+  it('새 주문을 저장한 뒤에만 회차 마감 알림을 확인하고, 재요청과 거절에서는 하지 않는다', async () => {
+    const { create, roundFilledWithUnpaidHolds } = setup({ seats: 1 });
+    await create(0);
+    expect(roundFilledWithUnpaidHolds.mock.calls).toEqual([['round-1']]);
+    await create(0);
+    await expect(create(1)).rejects.toThrow('현재 주문 가능한 회차가 아닙니다.');
+    expect(roundFilledWithUnpaidHolds).toHaveBeenCalledTimes(1);
   });
 
   it('서버가 두 대여서 줄이 따로여도 한도를 넘지 않는다', async () => {
