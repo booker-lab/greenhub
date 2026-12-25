@@ -82,6 +82,14 @@ type OrderStatus =
 - `DELIVERED → REVIEWED`
 - `PICKED_UP → REVIEWED`
 
+직접 취소 가능 여부(2026-12-25):
+
+- 손님의 `GET /orders/:orderId`는 지금 직접 취소할 수 있는지를 `canCancel`(참·거짓)로 준다. 목록(`GET /orders`)에는 없다. 취소 요청(`PATCH /stores/:storeId/orders/:orderId/cancel`)과 같은 조건 함수를 쓴다(`apps/api/src/orders/order-cancellation-state.ts` `canCustomerCancelOrder`).
+- 회차 주문: 취소할 수 있는 상태(`CANCELLABLE_ORDER_STATUSES`)이고 같은 매장 회차의 `orderCloseAt` 전이면 true다. 마감 전이면 `PREPARING`·`DELIVERY_HELD`도 true다. 환불·마무리 단계까지 간 취소(`REFUNDING`·`LOCAL_PENDING`·`LOCAL_FAILED`)는 다시 눌러 이어서 끝낼 수 있어 마감 뒤에도 true다.
+- 옛 일반 주문: 공동구매 모집 중(`RECRUITING`)이고 다른 취소 요청이 처리 중이 아니면 true다.
+- 회차를 읽지 못하면 칸을 싣지 않는다. 화면은 칸이 없으면(예전 API 포함) 예전처럼 주문 상태로 정한다. 표시용 값이고, 취소 요청은 트랜잭션에서 다시 판정한다.
+- 직접 증거: `apps/api/src/orders/customer-can-cancel.spec.ts`(상태·마감·진행 중 취소마다 `canCancel`과 실제 취소 요청의 결과가 같음, 회차 읽기 실패).
+
 ### Admin
 
 helper 수준에서는 seller·driver 전이의 합집합과 seller 취소 가능 상태를 허용한다. 실제 endpoint별 추가 불변식은 별도 확인한다.
@@ -578,6 +586,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-25 | §3 손님 주문 상세에 직접 취소 가능 여부 `canCancel` 추가(취소 요청과 같은 조건) |
 | 2026-12-25 | §7 손님 주문 응답을 보여 줄 칸 목록으로 바꿈(`consumer-order-read-model.ts`), 배송 후 환불 기록은 사유·금액·시각만 |
 | 2026-12-25 | §5 `acquisition.source`에 `instagram`·`kakao` 추가(API 먼저 배포), §7 판매자 상세에 온 곳 값 하나 `acquisitionSource` 추가 — 사용자 결정 Q115 |
 | 2026-12-24 | §5 회차 주문 생성에 선택 칸 `acknowledgedOrders`(주문 ID와 확인한 때의 결제 상태)와 409 `SAME_ITEM_ORDER_EXISTS` 추가 — 시도 ID가 바뀐 재주문, 확인한 뒤 결제된 주문, 예전 시도를 이어 쓰는 재요청에서 같은 상품을 두 번 결제하는 일을 막음(칸이 없는 옛 앱에는 미적용, 서버 먼저 배포) |
