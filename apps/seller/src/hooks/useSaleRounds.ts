@@ -11,6 +11,7 @@ import type {
 import { useSession } from 'next-auth/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiJson } from '@/lib/api';
+import { shouldPollSellerOrders } from './useOrders.freshness';
 
 const SALE_ROUND_STATUSES = new Set<SaleRoundStatus>([
   'DRAFT',
@@ -65,6 +66,8 @@ export interface UseSaleRoundsResult {
   operationError: string | null;
   refetch: () => Promise<void>;
   getRound: (roundId: string) => Promise<SellerSaleRound>;
+  /** 진행 표시·버튼 잠금 없이 상세를 다시 읽는다. 그사이 다른 회차 작업이 있었으면 null이다. */
+  refreshRound: (roundId: string) => Promise<SellerSaleRound | null>;
   createRound: (input: CreateSaleRoundInput) => Promise<SellerSaleRound>;
   saveRound: (roundId: string, input: UpdateSaleRoundInput) => Promise<SellerSaleRound>;
   copyRound: (input: CopySaleRoundInput) => Promise<SellerSaleRound>;
@@ -243,8 +246,14 @@ function errorMessage(error: unknown, fallback: string): string {
  * 셀러 소유 스토어의 회차 API 경계.
  * 목록 재조회는 늦게 도착한 이전 요청을 폐기하며, mutation 성공 응답을 먼저 반영한 뒤
  * 서버 목록을 다시 조회한다. 재조회 실패 시 확인된 mutation 결과는 유지하고 `error`에 남긴다.
+ * pollIntervalMs를 넘기면 화면이 보이는 동안 그 간격으로, 화면에 돌아오면 바로 목록을 조용히 다시 읽는다
+ * (불러오는 중 표시로 되돌리지 않고, 실패하면 이전 목록을 그대로 둔다).
  */
-export function useSaleRounds(): UseSaleRoundsResult {
+export function useSaleRounds({
+  pollIntervalMs = 0,
+}: {
+  pollIntervalMs?: number;
+} = {}): UseSaleRoundsResult {
   const { data: session, status: sessionStatus } = useSession();
   const storeId = session?.user.storeId;
   const accessToken = session?.user.accessToken;
@@ -255,6 +264,7 @@ export function useSaleRounds(): UseSaleRoundsResult {
   const [pendingOperation, setPendingOperation] = useState<SaleRoundOperation | null>(null);
   const [operationError, setOperationError] = useState<string | null>(null);
   const listRequestId = useRef(0);
+  const listInFlight = useRef(false);
   const operationRef = useRef<SaleRoundOperation | null>(null);
   // 지금 진행 중인 작업의 번호. 앞선 상세 조회가 새 상세 조회로 대체됐을 때, 늦게 끝난
   // 앞선 조회가 새 조회의 진행 표시·오류를 지우거나 덮지 않게 한다.
@@ -282,47 +292,79 @@ export function useSaleRounds(): UseSaleRoundsResult {
   }, [storeId, hasAccessToken]);
 
   // 목록도 같은 이유로 토큰은 ref로 읽어, 스토어·토큰 유무가 바뀔 때만 다시 받는다.
-  const loadRounds = useCallback(async () => {
-    const currentRequestId = ++listRequestId.current;
-    if (sessionPending) {
-      setLoading(true);
-      return;
-    }
-    const accessToken = accessTokenRef.current;
-    if (!storeId || !hasAccessToken || !accessToken) {
-      setRounds([]);
-      setLoading(false);
-      setError('판매자 가게 정보를 확인할 수 없습니다.');
-      return;
-    }
-
-    setLoading(true);
-    setError(null);
-    try {
-      const payload = await apiJson(
-        `/stores/${encodeURIComponent(storeId)}/sale-rounds`,
-        accessToken,
-      );
-      const nextRounds = readRoundList(payload, storeId);
-      if (listRequestId.current === currentRequestId) setRounds(nextRounds);
-    } catch (requestError) {
-      if (listRequestId.current === currentRequestId) {
-        setError(errorMessage(requestError, '회차 목록을 불러오지 못했습니다.'));
+  const requestRounds = useCallback(
+    async (quiet: boolean) => {
+      const currentRequestId = ++listRequestId.current;
+      if (sessionPending) {
+        setLoading(true);
+        return;
       }
-    } finally {
-      if (listRequestId.current === currentRequestId) setLoading(false);
-    }
-  }, [sessionPending, storeId, hasAccessToken]);
+      const accessToken = accessTokenRef.current;
+      if (!storeId || !hasAccessToken || !accessToken) {
+        setRounds([]);
+        setLoading(false);
+        setError('판매자 가게 정보를 확인할 수 없습니다.');
+        return;
+      }
+
+      listInFlight.current = true;
+      if (!quiet) {
+        setLoading(true);
+        setError(null);
+      }
+      try {
+        const payload = await apiJson(
+          `/stores/${encodeURIComponent(storeId)}/sale-rounds`,
+          accessToken,
+        );
+        const nextRounds = readRoundList(payload, storeId);
+        if (listRequestId.current === currentRequestId) {
+          setRounds(nextRounds);
+          setError(null);
+        }
+      } catch (requestError) {
+        if (listRequestId.current === currentRequestId && !quiet) {
+          setError(errorMessage(requestError, '회차 목록을 불러오지 못했습니다.'));
+        }
+      } finally {
+        if (listRequestId.current === currentRequestId) {
+          listInFlight.current = false;
+          setLoading(false);
+        }
+      }
+    },
+    [sessionPending, storeId, hasAccessToken],
+  );
+  const loadRounds = useCallback(() => requestRounds(false), [requestRounds]);
 
   useEffect(() => {
     void loadRounds();
     return () => {
       listRequestId.current += 1;
+      listInFlight.current = false;
     };
   }, [loadRounds]);
   // 목록 재조회는 세션 대기 상태에도 묶여 있으므로 요청 함수 정체성에 섞지 않는다.
   const loadRoundsRef = useRef(loadRounds);
   loadRoundsRef.current = loadRounds;
+
+  // 읽는 중이거나 회차를 바꾸는 중이면 건너뛴다. 바꾼 뒤에는 그 작업이 목록을 다시 읽는다.
+  useEffect(() => {
+    if (pollIntervalMs <= 0) return;
+    const revalidate = () => {
+      const hidden = document.visibilityState === 'hidden';
+      const inFlight = listInFlight.current || operationRef.current !== null;
+      if (shouldPollSellerOrders({ hidden, inFlight })) void requestRounds(true);
+    };
+    const timer = setInterval(revalidate, pollIntervalMs);
+    window.addEventListener('focus', revalidate);
+    document.addEventListener('visibilitychange', revalidate);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', revalidate);
+      document.removeEventListener('visibilitychange', revalidate);
+    };
+  }, [pollIntervalMs, requestRounds]);
 
   const runOperation = useCallback(
     async <T>(
@@ -375,6 +417,22 @@ export function useSaleRounds(): UseSaleRoundsResult {
         return readRoundDetail(payload, context.storeId, roundId);
       }),
     [runOperation],
+  );
+
+  const refreshRound = useCallback(
+    async (roundId: string) => {
+      if (operationRef.current !== null) return null;
+      const owner = operationOwnerRef.current;
+      const context = getApiContext();
+      const payload = await apiJson(
+        `${context.basePath}/${requireIdentifier(roundId, '회차 ID')}`,
+        context.accessToken,
+      );
+      const round = readRoundDetail(payload, context.storeId, roundId);
+      // 읽는 사이에 저장·상태 변경이 시작됐으면 그 결과보다 옛 값일 수 있어 버린다.
+      return operationOwnerRef.current === owner ? round : null;
+    },
+    [getApiContext],
   );
 
   const createRound = useCallback(
@@ -476,6 +534,7 @@ export function useSaleRounds(): UseSaleRoundsResult {
     operationError,
     refetch: loadRounds,
     getRound,
+    refreshRound,
     createRound,
     saveRound,
     copyRound,

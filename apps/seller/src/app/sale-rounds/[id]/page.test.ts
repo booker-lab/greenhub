@@ -3,6 +3,7 @@ import type { Product } from '@greenhub/shared';
 import { describe, expect, it } from 'vitest';
 import type { SellerSaleRound } from '@/hooks/useSaleRounds';
 import {
+  applyQuietRefresh,
   buildRoundPageData,
   getRoundAction,
   hasUnsavedRoundEdits,
@@ -321,5 +322,34 @@ describe('회차 저장은 읽은 뒤 바뀐 회차를 덮어쓰지 않는다', 
     expect(page).toContain('saveRound(roundId, { ...input, expectedUpdatedAt: round?.updatedAt })');
     expect(page).toContain('onReload={onRetry}');
     expect(form).toContain('conflict: isSaveConflict(error)');
+  });
+});
+
+describe('회차 상세를 켜 두면 조용히 다시 읽는다', () => {
+  it('주문을 받는 회차는 새로 읽은 수량으로 바꾼다', () => {
+    const open: SellerSaleRound = { ...ROUND, status: 'OPEN' };
+    const latest = { ...open, items: [{ ...open.items[0], orderedQuantity: 7 }] };
+    expect(applyQuietRefresh(open, latest)).toBe(latest);
+  });
+
+  it('고칠 수 있는 회차는 서버에서 바뀌었을 때만 바꾼다', () => {
+    expect(applyQuietRefresh(ROUND, { ...ROUND })).toBe(ROUND);
+    const moved = { ...ROUND, updatedAt: '2026-07-18T02:00:00.000Z' };
+    expect(applyQuietRefresh(ROUND, moved)).toBe(moved);
+    const opened: SellerSaleRound = { ...ROUND, status: 'OPEN' };
+    expect(applyQuietRefresh(ROUND, opened)).toBe(opened);
+  });
+
+  it('고치는 중인 입력이나 열린 확인창이 있으면 읽기 전과 뒤 모두 건너뛴다', () => {
+    const page = readFileSync(new URL('./page.tsx', import.meta.url), 'utf8');
+    expect(page).toContain(
+      'round !== null && action === null && !cancelOpen && !hasUnsavedEdits()',
+    );
+    const refresh = page.slice(
+      page.indexOf('useVisibleRefresh(async'),
+      page.indexOf('const handleSave'),
+    );
+    expect(refresh.match(/!canRefreshRef\.current\(\)/g)).toHaveLength(2);
+    expect(refresh).not.toContain('setDetailLoading');
   });
 });

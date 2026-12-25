@@ -21,11 +21,13 @@ import {
   useSaleRounds,
 } from '@/hooks/useSaleRounds';
 import { useStoreProducts } from '@/hooks/useStoreProducts';
+import { useVisibleRefresh } from '@/hooks/useVisibleRefresh';
 import { showsRoundOrders } from '@/lib/round-orders';
 import { isPurchaseListRound } from '@/lib/round-purchase-list';
 import { Button, ButtonLink } from '../../../components/Button';
 import { RoundSalesModeNotice } from '../RoundSalesModeNotice';
 import {
+  applyQuietRefresh,
   buildRoundPageData,
   getRoundAction,
   hasUnsavedRoundEdits,
@@ -365,6 +367,7 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
     pendingOperation,
     operationLoading,
     getRound,
+    refreshRound,
     saveRound,
     changeStatus,
     completeRound,
@@ -373,6 +376,8 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
   const { data: session } = useSession();
   const role = session?.user.role ?? null;
   const [round, setRound] = useState<SellerSaleRound | null>(null);
+  // 화면의 회차를 서버에서 읽은 시각. 구매 목록에 "몇 시 기준"으로 보인다.
+  const [readAt, setReadAt] = useState(() => Date.now());
   const [detailLoading, setDetailLoading] = useState(true);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [action, setAction] = useState<RoundAction | null>(null);
@@ -398,7 +403,9 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
     setDetailError(null);
     void getRound(roundId)
       .then((loadedRound) => {
-        if (requestId.current === currentRequestId) setRound(loadedRound);
+        if (requestId.current !== currentRequestId) return;
+        setRound(loadedRound);
+        setReadAt(Date.now());
       })
       .catch((loadError) => {
         if (requestId.current === currentRequestId) {
@@ -414,12 +421,27 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
     };
   }, [getRound, roundId]);
 
+  // 켜 둔 화면을 조용히 다시 읽는다. 고치는 중인 입력이나 열린 확인창이 있으면 화면을 바꾸지 않는다.
+  const canRefreshRef = useRef<() => boolean>(() => false);
+  useVisibleRefresh(async () => {
+    if (!canRefreshRef.current()) return;
+    try {
+      const latest = await refreshRound(roundId);
+      if (!latest || !canRefreshRef.current()) return;
+      setRound((current) => applyQuietRefresh(current, latest));
+      setReadAt(Date.now());
+    } catch {
+      // 읽지 못하면 이전 값과 읽은 시각을 그대로 둔다.
+    }
+  });
+
   const handleSave = async (input: CreateSaleRoundInput) => {
     clearOperationError();
     setActionError(null);
     setActionSuccess(null);
     const savedRound = await saveRound(roundId, { ...input, expectedUpdatedAt: round?.updatedAt });
     setRound(savedRound);
+    setReadAt(Date.now());
   };
 
   const hasUnsavedEdits = () =>
@@ -430,6 +452,9 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
       readStored: readStoredDraft,
       now: new Date(),
     });
+
+  canRefreshRef.current = () =>
+    round !== null && action === null && !cancelOpen && !hasUnsavedEdits();
 
   // 저장하지 않은 입력이 있으면 상태를 바꾸지 않고 저장부터 하게 한다. 막았으면 true.
   const blockUnsavedEdits = () => {
@@ -483,6 +508,7 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
       // 실패해도 서버의 취소 진행 상태가 바뀌었을 수 있어 다시 읽는다(멈춤이면 "다시 진행"이 보인다).
       try {
         setRound(await getRound(roundId));
+        setReadAt(Date.now());
       } catch {
         // 다시 읽기 실패는 위 오류 안내로 충분하다.
       }
@@ -514,7 +540,7 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
         <RoundDeadlineStrip round={round} rounded />
         <RoundSummary round={round} />
         {showsRoundOrders(round.status) && <RoundOrdersSection round={round} />}
-        {isPurchaseListRound(round) && <RoundPurchaseListCard round={round} />}
+        {isPurchaseListRound(round) && <RoundPurchaseListCard round={round} readAt={readAt} />}
         {isPurchaseListRound(round) && <RoundPackageLabelsButton round={round} />}
         {actionSuccess && (
           <Alert role="status">
