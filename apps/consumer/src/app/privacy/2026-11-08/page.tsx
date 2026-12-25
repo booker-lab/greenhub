@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import LegalArchiveNotice from '@/components/LegalArchiveNotice';
 import LegalDocumentPage from '@/components/LegalDocumentPage';
 import { PUBLIC_BUSINESS_INFO } from '@/lib/publicBusinessInfo';
 
@@ -57,15 +58,12 @@ export default function PrivacyArchive20261108Page() {
       description="디어 오키드(이하 ‘회사’)는 그린러브 서비스를 운영하며 이용자의 개인정보를 보호합니다."
       effectiveDate={EFFECTIVE_DATE}
     >
-      <div style={{ ...cardStyle, marginTop: 0, marginBottom: 24 }}>
-        <p style={{ fontWeight: 'var(--fw-bold)', margin: 0 }}>
-          이전 버전의 개인정보처리방침입니다.
-        </p>
-        <p style={{ margin: '4px 0 0' }}>
-          2026년 11월 8일부터 11월 27일까지 적용됩니다. 2026년 11월 28일부터는{' '}
-          <a href="/privacy">현재 개인정보처리방침</a>이 적용됩니다.
-        </p>
-      </div>
+      <LegalArchiveNotice
+        documentName="개인정보처리방침"
+        currentHref="/privacy"
+        period="2026년 11월 8일부터 11월 27일까지"
+        nextEffectiveDate="2026년 11월 28일"
+      />
       <p>
         회사는 개인정보 보호법 등 관계 법령을 준수하고, 개인정보를 필요한 범위에서 적법하고 안전하게
         처리합니다. 이 방침은 그린러브 consumer 웹과 연결된 GreenLove API에 적용됩니다.

@@ -8,7 +8,7 @@ export declare const PRODUCT_PREVIEW_PATH = "/preview/product";
 export declare const PRODUCT_PREVIEW_READY = "greenhub:product-preview-ready";
 /** 판매자 앱 → 손님 앱: 지금 채운 값. 바뀔 때마다 전체를 다시 보낸다. */
 export declare const PRODUCT_PREVIEW_UPDATE = "greenhub:product-preview-update";
-type PreviewProduct = Pick<Product, 'name' | 'price' | 'images'> & Partial<Pick<Product, 'selection' | 'size' | 'pickCriteria' | 'photoByKind' | 'careGuide' | 'notice'>>;
+type PreviewProduct = Pick<Product, 'name' | 'price' | 'images'> & Partial<Pick<Product, 'category' | 'selection' | 'size' | 'pickCriteria' | 'photoByKind' | 'careGuide' | 'notice'>>;
 type PreviewVariety = Partial<Pick<Variety, 'name' | 'intro' | 'careGuide' | 'occasions' | 'bloomDuration' | 'careLevel'>>;
 export interface ProductPreviewData {
     /** 아직 가격을 적지 않았으면 price는 0이다. */

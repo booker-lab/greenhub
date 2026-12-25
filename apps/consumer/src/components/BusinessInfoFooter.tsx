@@ -61,6 +61,18 @@ const escrowMarkLinkStyle = {
   minWidth: 'var(--touch-target)',
 } as const;
 
+// 글자 줄(약 22px) 안에 두되 눌리는 높이만 44px로 늘리고, 늘어난 만큼 위아래를 당겨 줄 간격은 그대로 둔다.
+const ftcLinkStyle = {
+  alignItems: 'center',
+  color: 'var(--color-text)',
+  display: 'inline-flex',
+  margin: '-11px 0',
+  minHeight: 'var(--touch-target)',
+  textDecoration: 'underline',
+  textUnderlineOffset: 3,
+  verticalAlign: 'middle',
+} as const;
+
 const legalLinkStyle = {
   alignItems: 'center',
   color: 'var(--color-text-secondary)',
@@ -151,7 +163,7 @@ export default function BusinessInfoFooter() {
             </>
           )}
         </nav>
-        {/* 방침 개정 시행 전에만 보이는 한 줄(브라우저 시각 기준, 한국 시간 2026-11-27까지). */}
+        {/* 방침 개정 시행 전에만 보이는 한 줄(브라우저 시각 기준, 시행일은 lib/privacyPolicyRevision.ts). */}
         <PolicyChangeNotice />
 
         <h2
@@ -171,7 +183,18 @@ export default function BusinessInfoFooter() {
           </div>
           <div style={itemStyle}>
             <dt style={termStyle}>사업자등록번호</dt>
-            <dd style={detailStyle}>{PUBLIC_BUSINESS_INFO.registrationNumber}</dd>
+            <dd style={detailStyle}>
+              {PUBLIC_BUSINESS_INFO.registrationNumber}{' '}
+              <a
+                href={PUBLIC_BUSINESS_INFO.ftcVerifyUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="공정거래위원회 사업자정보 확인(새 창)"
+                style={ftcLinkStyle}
+              >
+                사업자정보 확인
+              </a>
+            </dd>
           </div>
           {PUBLIC_BUSINESS_INFO.mailOrderRegistrationNumber ? (
             <div style={itemStyle}>

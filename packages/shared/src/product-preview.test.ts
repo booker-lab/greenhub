@@ -11,6 +11,7 @@ describe('parseProductPreviewUpdate', () => {
         product: {
           name: 'V3',
           price: 45000,
+          category: 'orchid',
           images: [photo],
           photoByKind: { whole: photo, closeup: 'https://example.test/gone.jpg' },
           pickCriteria: ['꽃대가 두 줄기인 화분', ' '],
@@ -26,6 +27,7 @@ describe('parseProductPreviewUpdate', () => {
     expect(data).toEqual({
       product: {
         name: 'V3',
+        category: 'orchid',
         price: 45000,
         images: [photo],
         photoByKind: { whole: photo },

@@ -101,7 +101,11 @@ test('비어 있으면 이름 자리만 두고 가격 줄과 빈 구역을 뺀�
   });
   assert.match(html, /상품 이름<\/h1>/);
   assert.match(html, /사진 준비 중/);
-  assert.doesNotMatch(html, /\d원|이런 꽃이에요|이렇게 골라|받아 보시는 크기|누가 고르나요/);
+  // 재배송비 금액은 늘 있는 고지라 상품 가격 줄과 구분한다.
+  assert.doesNotMatch(
+    html.replace('재배송비 10,000원', ''),
+    /\d원|이런 꽃이에요|이렇게 골라|받아 보시는 크기|누가 고르나요/,
+  );
   assert.match(html, /이렇게 도착해요/);
 });
 
