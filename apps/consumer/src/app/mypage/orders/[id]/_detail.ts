@@ -441,7 +441,8 @@ export function readOrderDetail(value: unknown, requestedOrderId: string): Order
     ...(isRoundOrder
       ? readRoundCancellation(value, status)
       : {
-          canRequestCancellation: status === 'RECRUITING',
+          canRequestCancellation:
+            typeof value.canCancel === 'boolean' ? value.canCancel : status === 'RECRUITING',
           cancelClosed: false,
           cancelNeedsRoundClose: false,
         }),

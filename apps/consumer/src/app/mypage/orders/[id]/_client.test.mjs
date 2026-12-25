@@ -267,6 +267,15 @@ test('서버가 직접 취소할 수 있는지 알려 주면 그 값을 따르�
   assert.deepEqual(read({ canChangeDeliveryInfo: false }), [false, true, false]);
   assert.deepEqual(read({ status: 'PENDING', canChangeDeliveryInfo: false }), [true, false, true]);
   assert.deepEqual(read({ cancellation, canChangeDeliveryInfo: false }), [true, false, false]);
+  // 옛 공동구매 주문도 서버 값을 따르고, 없으면 모집 중일 때만 취소할 수 있다.
+  const group = {
+    schemaVersion: undefined,
+    roundId: undefined,
+    saleType: 'group',
+    status: 'RECRUITING',
+  };
+  assert.deepEqual(read(group), [true, false, false]);
+  assert.deepEqual(read({ ...group, canCancel: false }), [false, false, false]);
 });
 
 test('해제된 배송 보류는 경고로 남기지 않고 결제 후 배송 재개 대기 보류는 유지한다', () => {

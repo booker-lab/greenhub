@@ -294,3 +294,31 @@ test('재배송비는 결제가 확인되면 안내를 지우고, 아직이면 �
   assert.equal(view.find('button', '상태 다시 확인'), undefined);
   assert.ok(!view.has('재배송비 결제가 아직 확인되지 않았어요.'));
 });
+
+test('시작했다가 멈춘 취소는 취소 처리 중이라고 먼저 알리고, 버튼은 다시 요청하기로 부른다', () => {
+  for (const status of ['ACCEPTED', 'PREPARING']) {
+    for (const progress of ['REFUNDING', 'REFUND_FAILED', 'LOCAL_PENDING', 'LOCAL_FAILED']) {
+      const view = openOrder({
+        ...order,
+        status,
+        canCancel: true,
+        cancellation: { status: progress },
+      });
+      const nodes = view.redraw();
+      const label = nodes.findIndex((node) => node.type === 'span' && node.text === '취소 처리 중');
+      const button = nodes.findIndex(
+        (node) => node.type === 'button' && node.text.trim() === '취소 다시 요청하기',
+      );
+      assert.ok(label >= 0 && button > label, `${status} ${progress}`);
+      assert.equal(view.find('button', '주문 취소'), undefined);
+      assert.ok(!view.has('주문 마감 전까지 취소할 수 있어요.'));
+    }
+  }
+});
+
+test('마감 전이면 준비 중인 주문도 서버가 허락할 때 취소할 수 있다', () => {
+  const preparing = { ...order, status: 'PREPARING' };
+  assert.ok(openOrder({ ...preparing, canCancel: true }).find('button', '주문 취소'));
+  assert.equal(openOrder({ ...preparing, canCancel: false }).find('button', '주문 취소'), undefined);
+  assert.equal(openOrder(preparing).find('button', '주문 취소'), undefined);
+});
