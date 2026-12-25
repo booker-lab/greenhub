@@ -60,7 +60,7 @@ API/runner에서 다음 의미가 유지돼야 한다.
 - 세 Preview deployment SHA는 `ROUND_DIRECT_E2E_EXPECTED_SHA`와 일치해야 한다.
 - fixture namespace는 실행 ID와 Playwright project(`chromium`/`mobile`)를 포함한다.
 - chromium과 mobile은 계정·store·round·상품·주문·사진 metadata를 공유하지 않는다.
-- fixture가 만든 정확한 문서/Storage 객체만 manifest에 기록하고 cleanup한다. 소비자 결제 시험이 화면에서 만든 주문은 manifest에 없으므로, cleanup이 이번 실행 fixture 가게의 주문과 그 주문 ID로 남은 기록(결제·자리 예약·알림·법정 기록 등)을 찾아 함께 지운다. 날짜별 주문 번호 채번(`orderCounters`)은 공용이라 남긴다.
+- fixture가 만든 정확한 문서/Storage 객체만 manifest에 기록하고 cleanup한다. 소비자 결제 시험이 화면에서 만든 주문은 manifest에 없으므로, cleanup이 이번 실행 fixture 가게의 주문과 그 주문 ID로 남은 기록(결제·자리 예약·알림·법정 기록 등)을 찾아 함께 지운다. 판매자·기사 시험이 시드 주문을 움직여 남긴 알림·발송·정산 기록도 이번 실행의 주문 ID로 찾아 지운다. 날짜별 주문 번호 채번(`orderCounters`)은 공용이라 남긴다.
 - fixture 회차의 배송 시간대는 실행 시각과 관계없이 한국 시각 같은 날 09~18시다.
 - 운영 store·운영 주문·운영 bucket 경로는 seed·cleanup 대상이 아니다.
 

@@ -863,6 +863,31 @@ const CREATED_ORDER_RECORD_COLLECTIONS = [
   'settlements',
 ];
 
+// 판매자·기사 시험이 시드 주문을 움직이면 API가 그 주문 ID로 남기는 기록.
+const SEEDED_ORDER_RECORD_COLLECTIONS = ['notifications', 'notificationDeliveries', 'settlements'];
+
+/**
+ * 이번 실행이 시드한 주문에 딸려 생긴 기록의 경로. 주문 ID가 이번 실행 namespace인 것만 찾고, 가게가 적혀 있으면
+ * 이번 실행의 가게인 것만 고른다. manifest가 직접 만든 문서는 아래 문서 정리가 맡는다.
+ */
+async function findSeededOrderRecords(adapter, manifest) {
+  const runOwned = new Set(manifest.ownership.RUN_OWNED_MUTABLE.documents);
+  const orderIds = [...runOwned]
+    .filter((docPath) => docPath.startsWith(`orders/${manifest.namespace}-`))
+    .map((docPath) => docPath.split('/')[1]);
+  const records = [];
+  for (const orderId of orderIds) {
+    for (const collection of SEEDED_ORDER_RECORD_COLLECTIONS) {
+      for (const { path: docPath, data } of await adapter.findDocs(collection, 'orderId', orderId)) {
+        if (runOwned.has(docPath)) continue;
+        if (data?.storeId && data.storeId !== manifest.storeId) continue;
+        records.push(docPath);
+      }
+    }
+  }
+  return records;
+}
+
 /** 이번 실행의 가게에 화면 시험이 새로 만든 주문(seed 표식이 없는 주문). */
 async function findCreatedOrders(adapter, manifest) {
   if (manifest.fixtureKind === 'generic-preview') return [];
@@ -940,6 +965,7 @@ export async function verifyFixture(adapter, manifest, { expectAbsent = false } 
     for (const { path: orderPath } of await findCreatedOrders(adapter, manifest)) {
       remainingDocuments.push(orderPath);
     }
+    remainingDocuments.push(...(await findSeededOrderRecords(adapter, manifest)));
   }
   const missingObjects = [];
   const remainingObjects = [];
@@ -974,6 +1000,9 @@ export async function cleanupFixture(adapter, manifest) {
   const specOwnedDocuments = new Set(manifest.ownership.SPEC_OWNED_TEMPORARY.documents);
   const specOwnedStorageObjects = new Set(manifest.ownership.SPEC_OWNED_TEMPORARY.storageObjects);
   await deleteCreatedOrders(adapter, manifest);
+  for (const docPath of await findSeededOrderRecords(adapter, manifest)) {
+    await adapter.deleteDoc(docPath);
+  }
   for (const objectName of [
     ...(manifest.storageObjects ?? []),
     ...(manifest.generatedStorageObjects ?? []),

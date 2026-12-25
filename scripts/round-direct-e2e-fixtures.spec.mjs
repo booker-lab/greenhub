@@ -377,6 +377,41 @@ describe('화면 시험이 만든 주문의 cleanup 계약', () => {
   });
 });
 
+describe('시드 주문에 딸려 생긴 기록의 cleanup 계약', () => {
+  it('이번 실행의 시드 주문 기록만 지우고 남으면 준비되지 않은 것으로 본다', async () => {
+    const manifest = buildFixtureManifest({ runId, project: 'chromium', accounts });
+    const adapter = memoryAdapter();
+    await seedFixture(adapter, manifest);
+    const orderId = `${manifest.namespace}-driver-round-direct-start-preparing`;
+    assert.ok(adapter.docs.has(`orders/${orderId}`));
+    const mobileOrderId = orderId.replace('-chromium-', '-mobile-');
+    const own = {
+      'notifications/notice-1': { orderId, userId: manifest.storeId },
+      'notificationDeliveries/delivery-1': { orderId },
+      [`settlements/${orderId}`]: { orderId, storeId: manifest.storeId },
+    };
+    const unrelated = {
+      'notifications/notice-2': { orderId: mobileOrderId },
+      'notifications/notice-3': { orderId: null },
+      'notificationDeliveries/delivery-2': { orderId: 'other-order' },
+      'settlements/other-order': { orderId: 'other-order', storeId: 'other-store' },
+      // 이번 실행 주문을 가리켜도 다른 가게의 정산이면 건드리지 않는다.
+      'settlements/mismatch': { orderId, storeId: 'other-store' },
+    };
+    for (const [docPath, data] of Object.entries({ ...own, ...unrelated })) {
+      adapter.docs.set(docPath, data);
+    }
+
+    const before = await verifyFixture(adapter, manifest, { expectAbsent: true });
+    for (const docPath of Object.keys(own)) assert.ok(before.remainingDocuments.includes(docPath));
+    await cleanupFixture(adapter, manifest);
+    const after = await verifyFixture(adapter, manifest, { expectAbsent: true });
+    assert.equal(after.ready, true);
+    for (const docPath of Object.keys(own)) assert.equal(adapter.docs.has(docPath), false, docPath);
+    for (const docPath of Object.keys(unrelated)) assert.equal(adapter.docs.has(docPath), true, docPath);
+  });
+});
+
 describe('generic Preview fixture manifest 계약', () => {
   const genericAccounts = {
     consumer: { email: 'consumer-generic@example.test', passwordHash: 'hash-consumer' },
