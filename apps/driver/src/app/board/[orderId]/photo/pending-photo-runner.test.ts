@@ -16,12 +16,14 @@ import {
 } from './pending-photo-runner';
 import {
   createFallbackPendingPhotoStore,
+  createIndexedDbPendingPhotoStore,
   createMemoryPendingPhotoStore,
 } from './pending-photo-store';
 import { sendRoundDirectPhoto } from './round-direct-send';
 
 const NOW = Date.UTC(2026, 10, 13, 9, 0, 0);
 const KEY = '0f8c2a4e-6d1b-4c3a-9e2f-7a5b8c9d0e1f';
+const OTHER_KEY = '9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d';
 
 function photoBytes(seed = 7, size = 64): ArrayBuffer {
   const view = new Uint8Array(size);
@@ -836,44 +838,155 @@ describe('메모리 저장소', () => {
 
   it('update는 있을 때만 바꾸고 형식이 맞지 않는 결과는 쓰지 않는다', async () => {
     const store = createMemoryPendingPhotoStore();
-    await expect(store.update('driver-1:order-1', (current) => current)).resolves.toBeNull();
+    await expect(store.update('driver-1:order-1', KEY, (current) => current)).resolves.toBeNull();
     expect(store.raw.size).toBe(0);
-    await expect(store.put(makeEntry())).resolves.toBe(true);
+    await expect(store.add(makeEntry())).resolves.toBe('added');
     await expect(
-      store.update('driver-1:order-1', (current) => ({ ...current, bytes: null })),
+      store.update('driver-1:order-1', KEY, (current) => ({ ...current, bytes: null })),
     ).resolves.toBeNull();
     expect((store.raw.get('driver-1:order-1') as PendingPhotoEntry).bytes).not.toBeNull();
-    await expect(store.put({ ...makeEntry(), idempotencyKey: 'x' })).resolves.toBe(false);
+    await expect(store.add({ ...makeEntry(), idempotencyKey: 'x' })).resolves.toBe('failed');
+  });
+});
+
+/** 대기열이 쓰는 만큼만 흉내 낸 IndexedDB. 쓰기 거래는 앞 거래가 끝난 뒤에 시작한다(브라우저와 같다). */
+function fakeIndexedDb(): { factory: IDBFactory; values: Map<string, unknown> } {
+  const values = new Map<string, unknown>();
+  let tail: Promise<void> = Promise.resolve();
+  const transaction = () => {
+    const tx: Record<string, unknown> = {};
+    const before = tail;
+    let finish!: () => void;
+    tail = new Promise((resolve) => (finish = resolve));
+    let open = 0;
+    const settle = () =>
+      setTimeout(() => {
+        if (open > 0) return;
+        (tx.oncomplete as (() => void) | undefined)?.();
+        finish();
+      }, 0);
+    const request = (run: () => unknown) => {
+      const req: Record<string, unknown> = {};
+      open += 1;
+      void before.then(() => {
+        req.result = run();
+        (req.onsuccess as (() => void) | undefined)?.();
+        open -= 1;
+        settle();
+      });
+      return req;
+    };
+    tx.objectStore = () => ({
+      get: (key: string) => request(() => values.get(key)),
+      getAll: () => request(() => [...values.values()]),
+      getAllKeys: () => request(() => [...values.keys()]),
+      put: (value: unknown, key: string) => request(() => values.set(key, value)),
+      delete: (key: string) => request(() => values.delete(key)),
+      clear: () => request(() => values.clear()),
+    });
+    return tx;
+  };
+  const factory = {
+    open: () => {
+      const req: Record<string, unknown> = { result: { transaction, close: () => undefined } };
+      setTimeout(() => (req.onsuccess as () => void)(), 0);
+      return req;
+    },
+  };
+  return { factory: factory as unknown as IDBFactory, values };
+}
+
+describe('같은 주문에 다른 사진이 있을 때', () => {
+  const second = () =>
+    makeEntry({ idempotencyKey: OTHER_KEY, bytes: photoBytes(99), createdAt: NOW });
+  const stores = {
+    메모리: () => {
+      const store = createMemoryPendingPhotoStore();
+      return [store, store];
+    },
+    // 탭 두 개가 같은 IndexedDB를 연다.
+    '휴대폰 저장소': () => {
+      const { factory } = fakeIndexedDb();
+      return [createIndexedDbPendingPhotoStore(factory), createIndexedDbPendingPhotoStore(factory)];
+    },
+    '메모리 대체 저장소': () => {
+      const store = createFallbackPendingPhotoStore(null);
+      return [store, store];
+    },
+  };
+
+  for (const [name, open] of Object.entries(stores)) {
+    it(`${name}: 비었을 때만 넣고, 바꾸기·지우기는 그 사진의 키가 같을 때만 한다`, async () => {
+      const [one, two] = open();
+      const added = await Promise.all([one.add(makeEntry()), two.add(second())]);
+      expect(added).toEqual(['added', 'exists']);
+      const key = 'driver-1:order-1';
+      expect((await two.get(key))?.idempotencyKey).toBe(KEY);
+
+      await expect(
+        two.update(key, OTHER_KEY, (current) => ({ ...current, attempts: 9 })),
+      ).resolves.toBeNull();
+      await expect(two.delete(key, OTHER_KEY)).resolves.toBe(false);
+      expect((await one.get(key))?.attempts).toBe(1);
+      await expect(one.delete(key, KEY)).resolves.toBe(true);
+      await expect(two.add(second())).resolves.toBe('added');
+    });
+  }
+
+  it('먼저 보낸 요청의 늦은 결과(완료·거절·불확실)는 그 뒤 저장한 다른 사진을 지우거나 바꾸지 않는다', async () => {
+    for (const late of [ack(), json(404, {}), json(503, {}), json(401, {})]) {
+      let release!: (response: Response) => void;
+      const harness = makeHarness({
+        entries: [makeEntry()],
+        responses: [() => new Promise<Response>((resolve) => (release = resolve))],
+      });
+      const run = harness.runner.runOrder('order-1');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await harness.store.clear();
+      await expect(harness.store.add(second())).resolves.toBe('added');
+      const saved = harness.store.raw.get('driver-1:order-1');
+      release(late);
+      await run;
+      expect(harness.store.raw.get('driver-1:order-1')).toEqual(saved);
+      expect(harness.failed).toHaveLength(0);
+    }
+  });
+
+  it('깨진 값이 있던 자리에는 새 사진을 넣는다', async () => {
+    const { factory, values } = fakeIndexedDb();
+    values.set('driver-1:order-1', { v: 1 });
+    const store = createIndexedDbPendingPhotoStore(factory);
+    await expect(store.add(makeEntry())).resolves.toBe('added');
+    await expect(store.list()).resolves.toHaveLength(1);
   });
 });
 
 describe('휴대폰 저장소를 쓸 수 없을 때', () => {
-  it('저장하지 못한 사진은 메모리에 두고 알리며, 저장되면 메모리에 남기지 않는다', async () => {
+  it('저장하지 못한 사진은 메모리에 두고 알리며, 같은 규칙으로 바꾸고 지운다', async () => {
     const phone = createMemoryPendingPhotoStore();
-    let full = true;
-    const store = createFallbackPendingPhotoStore({
-      ...phone,
-      put: async (entry) => (full ? false : phone.put(entry)),
-    });
-    await expect(store.put(makeEntry())).resolves.toBe(true);
+    const store = createFallbackPendingPhotoStore({ ...phone, add: async () => 'failed' });
+    await expect(store.add(makeEntry())).resolves.toBe('added');
     expect(store.isMemoryOnly('driver-1:order-1')).toBe(true);
     expect(phone.raw.size).toBe(0);
     await expect(
-      store.update('driver-1:order-1', (current) => ({ ...current, attempts: 5 })),
+      store.update('driver-1:order-1', KEY, (current) => ({ ...current, attempts: 5 })),
     ).resolves.toMatchObject({ attempts: 5 });
     expect((await store.list()).map((entry) => entry.attempts)).toEqual([5]);
-
-    full = false;
-    await store.put(makeEntry());
-    expect(store.isMemoryOnly('driver-1:order-1')).toBe(false);
-    await expect(store.list()).resolves.toHaveLength(1);
-    await store.delete('driver-1:order-1');
+    await store.delete('driver-1:order-1', KEY);
     await expect(store.get('driver-1:order-1')).resolves.toBeNull();
+  });
+
+  it('휴대폰에 저장되면 메모리에 남기지 않는다', async () => {
+    const phone = createMemoryPendingPhotoStore();
+    const store = createFallbackPendingPhotoStore(phone);
+    await expect(store.add(makeEntry())).resolves.toBe('added');
+    expect(store.isMemoryOnly('driver-1:order-1')).toBe(false);
+    expect(phone.raw.size).toBe(1);
   });
 
   it('저장소가 아예 없어도 같은 방법으로 담고 지운다', async () => {
     const store = createFallbackPendingPhotoStore(null);
-    await expect(store.put(makeEntry())).resolves.toBe(true);
+    await expect(store.add(makeEntry())).resolves.toBe('added');
     await expect(store.list()).resolves.toHaveLength(1);
     await store.clear();
     await expect(store.list()).resolves.toEqual([]);

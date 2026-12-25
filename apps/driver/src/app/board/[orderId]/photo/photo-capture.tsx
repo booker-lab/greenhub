@@ -23,7 +23,6 @@ import { uploadLegacyHubPhoto } from './legacy-hub-photo';
 import {
   dismissPendingPhoto,
   enqueuePendingPhoto,
-  findPendingPhoto,
   isPendingPhotoMemoryOnly,
   runPendingPhotoNow,
   subscribePendingPhotoCompleted,
@@ -504,11 +503,6 @@ export function PhotoCaptureScreen({
       setError(PHOTO_QUEUE_FAILED_MESSAGE);
       return;
     }
-    // 이 주문의 사진이 이미 대기열에 있으면 새 키를 만들지 않는다(대기열 안내가 "지금 올리기"를 맡는다).
-    if (await findPendingPhoto(userId, orderId)) {
-      setQueuedNow(true);
-      return;
-    }
     // 멱등 키는 저장한 사진 하나에 하나다. 다시 보낼 때도 이 키와 이 바이트를 그대로 쓴다(인코딩은 결정적이지 않다).
     const entry = createPendingPhotoEntry({
       userId,
@@ -519,11 +513,13 @@ export function PhotoCaptureScreen({
       now: Date.now(),
       expectedHoldAt: photoHoldAtRef.current,
     });
-    if (entry && (await enqueuePendingPhoto(entry, orderSummary))) {
-      setQueuedNow(true);
+    // 이 주문의 사진이 이미 있으면(다른 탭) 그 사진을 덮지 않고 그 사진의 안내로 바꾼다.
+    const saved = entry ? await enqueuePendingPhoto(entry, orderSummary) : 'failed';
+    if (saved === 'failed') {
+      setError(PHOTO_QUEUE_FAILED_MESSAGE);
       return;
     }
-    setError(PHOTO_QUEUE_FAILED_MESSAGE);
+    setQueuedNow(true);
   }
 
   // 대기열 안내의 "지금 올리기". 자동 실행과 같은 함수·같은 잠금을 쓴다(새 키·새 사진을 만들지 않는다).
@@ -749,7 +745,7 @@ export function PhotoCaptureScreen({
             onUploadNow={() => void uploadPendingNow()}
             onDismiss={() => {
               // 멈춘 사진을 확인하면 그 키·사진은 버리고 새로 찍게 한다.
-              if (userId) void dismissPendingPhoto(userId, orderId);
+              if (pendingEntry) void dismissPendingPhoto(pendingEntry);
               setQueuedNow(false);
               setCaptured(null);
               setBlob(null);

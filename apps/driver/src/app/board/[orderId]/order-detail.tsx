@@ -172,7 +172,7 @@ export function OrderDetail({
   const pendingPhoto = pendingPhotos.entries.find((entry) => entry.orderId === orderId) ?? null;
   const pendingPhotoNotice =
     pendingPhoto && session?.user.id ? (
-      <PendingPhotoNotice entry={pendingPhoto} userId={session.user.id} />
+      <PendingPhotoNotice entry={pendingPhoto} />
     ) : null;
   // 대기열이 이 주문을 완료로 수렴하면 다시 조회한다(완료 주문은 "배송을 마친 주문이에요"로 바뀐다).
   useEffect(

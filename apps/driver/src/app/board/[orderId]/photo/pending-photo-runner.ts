@@ -149,8 +149,12 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
     const now = deps.now();
     const found = await deps.store.get(key);
     if (!found || found.userId !== session.userId) return 'none';
+    // 이 실행은 지금 읽은 사진 하나만 다룬다. 그 사이 다른 사진으로 바뀌었으면 결과를 쓰지 않는다.
+    const photo = found.idempotencyKey;
+    const update = (mutate: (current: PendingPhotoEntry) => PendingPhotoEntry | null) =>
+      deps.store.update(key, photo, mutate);
 
-    const expired = await deps.store.update(key, (current) => expirePendingPhoto(current, now));
+    const expired = await update((current) => expirePendingPhoto(current, now));
     if (expired) {
       changed();
       deps.onFailed?.(expired);
@@ -163,7 +167,7 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
       const readyAt = pendingPhotoManualReadyAt(found);
       if (readyAt > now) {
         // 지금은 보내지 않고 가장 이른 시각으로 당겨 둔다(자동 실행이 그때 보낸다).
-        const moved = await deps.store.update(key, (current) =>
+        const moved = await update((current) =>
           current.state === 'waiting' && current.nextAttemptAt > readyAt
             ? { ...current, nextAttemptAt: readyAt }
             : null,
@@ -176,7 +180,7 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
     }
     if (!deps.isOnline()) return 'offline';
 
-    let entry = await deps.store.update(key, (current) =>
+    let entry = await update((current) =>
       claimPendingPhotoLease(current, deps.now(), { lockHeld }),
     );
     if (!entry || entry.bytes === null) return 'busy';
@@ -190,9 +194,7 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
         const read = await deps.readStoreId(orderId, session.accessToken);
         if (read.kind === 'ok' && isPendingPhotoOlderThanHold(entry, read.holdAt)) {
           // 사진을 저장한 뒤에 보류됐다. 다시 배송 중이어도 예전 사진으로 완료하지 않는다.
-          const failed = await deps.store.update(key, (current) =>
-            failPendingPhoto(current, 'STALE_HOLD'),
-          );
+          const failed = await update((current) => failPendingPhoto(current, 'STALE_HOLD'));
           settled = true;
           changed();
           if (failed) deps.onFailed?.(failed);
@@ -203,7 +205,7 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
           const resolved = storeId;
           const { holdAt } = read;
           entry =
-            (await deps.store.update(key, (current) => ({
+            (await update((current) => ({
               ...current,
               storeId: resolved,
               ...(current.expectedHoldAt === undefined && holdAt !== undefined
@@ -211,7 +213,7 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
                 : {}),
             }))) ?? entry;
         } else if (read.kind === 'absent' || read.kind === 'authority') {
-          const failed = await deps.store.update(key, (current) =>
+          const failed = await update((current) =>
             failPendingPhoto(current, read.kind === 'absent' ? 'NOT_FOUND' : 'AUTHORITY'),
           );
           settled = true;
@@ -219,7 +221,7 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
           if (failed) deps.onFailed?.(failed);
           return 'failed';
         } else {
-          await deps.store.update(key, (current) =>
+          await update((current) =>
             deferPendingPhoto(
               current,
               read.kind === 'unauthorized' ? 'SESSION' : 'ORDER_UNKNOWN',
@@ -253,9 +255,7 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
       // 보내기 전에 이번 전송을 저장소에 먼저 기록한다(보내는 도중 탭이 닫혀도 30초 간격·409 확인 판단이 남는다).
       // 판단(decidePendingPhotoOutcome)에는 세기 전 항목을 준다.
       const beforeSend = entry;
-      const recorded = await deps.store.update(key, (current) =>
-        recordPendingPhotoSend(current, deps.now()),
-      );
+      const recorded = await update((current) => recordPendingPhotoSend(current, deps.now()));
       // 그 사이 지워졌거나(로그아웃) 멈췄으면(보류로 멈춤) 보내지 않는다.
       if (!recorded) {
         settled = true;
@@ -276,7 +276,7 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
           // 첫 401 전송도 보낸 횟수로 센다.
           counted = { ...beforeSend, attempts: beforeSend.attempts + 1, lastAttemptAt: deps.now() };
           const renewed = deps.now() + PENDING_PHOTO_LEASE_MS;
-          const resent = await deps.store.update(key, (current) => {
+          const resent = await update((current) => {
             const again = recordPendingPhotoSend(current, deps.now());
             return again ? { ...again, leaseUntil: renewed } : null;
           });
@@ -300,13 +300,13 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
         (await deps.finishAttached?.({ orderId, storeId: storeId as string, token })) === true;
       settled = true;
       if (outcome.action === 'done' || finished) {
-        await deps.store.delete(key);
+        await deps.store.delete(key, photo);
         changed();
         deps.onCompleted?.(counted);
         return 'done';
       }
       // 그 사이 로그아웃 등으로 항목이 지워졌으면 되살리지 않는다(update는 있을 때만 쓴다).
-      const written = await deps.store.update(key, () => outcome.entry);
+      const written = await update(() => outcome.entry);
       changed();
       if (outcome.action === 'fail') {
         if (written) deps.onFailed?.(written);
@@ -315,7 +315,7 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
       return outcome.entry.lastFailure === 'SESSION' ? 'paused' : 'retry';
     } finally {
       if (!settled) {
-        await deps.store.update(key, (current) =>
+        await update((current) =>
           current.state === 'sending' ? releasePendingPhotoLease(current) : null,
         );
         changed();
@@ -358,6 +358,7 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
       if (!expirePendingPhoto(entry, now)) continue;
       const failed = await deps.store.update(
         pendingPhotoKey(entry.userId, entry.orderId),
+        entry.idempotencyKey,
         (current) => expirePendingPhoto(current, now),
       );
       if (failed) {
@@ -373,8 +374,10 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
     lockHeld: boolean,
   ): Promise<PendingPhotoRunResult> {
     const key = pendingPhotoKey(userId, orderId);
+    const found = await deps.store.get(key);
+    if (!found) return 'none';
     let busy = false;
-    const failed = await deps.store.update(key, (current) => {
+    const failed = await deps.store.update(key, found.idempotencyKey, (current) => {
       if (current.userId !== userId || current.state === 'failed') return null;
       // 다른 탭이 보내는 중이면(잠금이 없을 때의 보내는 중 표시) 건드리지 않는다.
       if (isPendingPhotoLeaseActive(current, deps.now()) && !lockHeld) {
@@ -410,7 +413,7 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
     if (others.length > 0) {
       // 다른 사용자가 로그인했다: 이전 사용자의 사진은 보내지 않고 지운다.
       for (const entry of others)
-        await deps.store.delete(pendingPhotoKey(entry.userId, entry.orderId));
+        await deps.store.delete(pendingPhotoKey(entry.userId, entry.orderId), entry.idempotencyKey);
       changed();
     }
     for (const entry of mine) {

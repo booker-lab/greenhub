@@ -7,6 +7,8 @@
  * - IndexedDB가 막혀 있거나(사생활 보호 모드·저장소 차단) 실패해도 화면으로 예외를 던지지 않는다.
  *   읽기는 빈 값, 쓰기는 false로 돌려준다. 이때 새 사진은 앱 메모리에만 두고 같은 실행기로 보낸다
  *   (createFallbackPendingPhotoStore).
+ * - 주문 하나에 사진 하나다. 넣기는 비었을 때만 하고, 바꾸기·지우기는 주문뿐 아니라 그 사진의 멱등 키까지 같을 때만
+ *   한다. 확인과 쓰기는 한 거래(transaction)다. 먼저 보낸 요청의 늦은 결과나 다른 탭이 새 사진을 지우거나 덮지 않는다.
  */
 
 import {
@@ -18,21 +20,25 @@ import {
   readPendingPhotoEntry,
 } from './pending-photo-policy';
 
+export type PendingPhotoAddResult = 'added' | 'exists' | 'failed';
+
 export interface PendingPhotoStore {
   /** 형식이 맞는 모든 항목(모든 사용자). 깨진 항목은 지운다. 읽지 못하면 []. */
   list(): Promise<PendingPhotoEntry[]>;
   get(key: string): Promise<PendingPhotoEntry | null>;
-  /** 새 항목을 쓴다. 쓰지 못하면 false. */
-  put(entry: PendingPhotoEntry): Promise<boolean>;
+  /** 이 주문의 사진이 없을 때만 넣는다. 이미 있으면 그대로 두고 'exists', 쓰지 못하면 'failed'. */
+  add(entry: PendingPhotoEntry): Promise<PendingPhotoAddResult>;
   /**
-   * 항목이 있을 때만 한 거래(transaction) 안에서 바꾼다. mutate가 null이면 바꾸지 않는다.
-   * 바꾼 항목, 없거나 바꾸지 않았거나 실패하면 null. (지운 항목을 되살리지 않는다.)
+   * 그 사진(멱등 키)이 있을 때만 한 거래 안에서 바꾼다. mutate가 null이면 바꾸지 않는다.
+   * 바꾼 항목, 없거나 다른 사진이거나 바꾸지 않았거나 실패하면 null. (지운 항목을 되살리지 않는다.)
    */
   update(
     key: string,
+    idempotencyKey: string,
     mutate: (current: PendingPhotoEntry) => PendingPhotoEntry | null,
   ): Promise<PendingPhotoEntry | null>;
-  delete(key: string): Promise<void>;
+  /** 그 사진(멱등 키)일 때만 지운다. 지웠으면 true. */
+  delete(key: string, idempotencyKey: string): Promise<boolean>;
   clear(): Promise<void>;
 }
 
@@ -64,15 +70,17 @@ export function createMemoryPendingPhotoStore(
     async get(key) {
       return read(key);
     },
-    async put(entry) {
+    async add(entry) {
       const checked = readPendingPhotoEntry(entry);
-      if (!checked) return false;
-      raw.set(pendingPhotoEntryKey(checked), checked);
-      return true;
+      if (!checked) return 'failed';
+      const key = pendingPhotoEntryKey(checked);
+      if (read(key)) return 'exists';
+      raw.set(key, checked);
+      return 'added';
     },
-    async update(key, mutate) {
+    async update(key, idempotencyKey, mutate) {
       const current = read(key);
-      if (!current) return null;
+      if (current?.idempotencyKey !== idempotencyKey) return null;
       const next = mutate(current);
       if (!next) return null;
       const checked = readPendingPhotoEntry(next, key);
@@ -80,8 +88,9 @@ export function createMemoryPendingPhotoStore(
       raw.set(key, checked);
       return checked;
     },
-    async delete(key) {
-      raw.delete(key);
+    async delete(key, idempotencyKey) {
+      if (read(key)?.idempotencyKey !== idempotencyKey) return false;
+      return raw.delete(key);
     },
     async clear() {
       raw.clear();
@@ -110,21 +119,18 @@ export function createFallbackPendingPhotoStore(
     async get(key) {
       return (await memory.get(key)) ?? (await primary?.get(key)) ?? null;
     },
-    async put(entry) {
-      const key = pendingPhotoEntryKey(entry);
-      if (await primary?.put(entry)) {
-        await memory.delete(key);
-        return true;
-      }
-      return memory.put(entry);
+    async add(entry) {
+      if (await memory.get(pendingPhotoEntryKey(entry))) return 'exists';
+      const saved = (await primary?.add(entry)) ?? 'failed';
+      return saved === 'failed' ? memory.add(entry) : saved;
     },
-    async update(key, mutate) {
-      if (memory.raw.has(key)) return memory.update(key, mutate);
-      return (await primary?.update(key, mutate)) ?? null;
+    async update(key, idempotencyKey, mutate) {
+      if (memory.raw.has(key)) return memory.update(key, idempotencyKey, mutate);
+      return (await primary?.update(key, idempotencyKey, mutate)) ?? null;
     },
-    async delete(key) {
-      await memory.delete(key);
-      await primary?.delete(key);
+    async delete(key, idempotencyKey) {
+      if (await memory.delete(key, idempotencyKey)) return true;
+      return (await primary?.delete(key, idempotencyKey)) ?? false;
     },
     async clear() {
       await memory.clear();
@@ -201,6 +207,15 @@ export function createIndexedDbPendingPhotoStore(factory: IDBFactory): PendingPh
     return result;
   };
 
+  /** 깨진 값만 지운다. 읽은 뒤 다른 탭이 새 사진을 넣었을 수 있어 지우기 직전에 다시 본다. */
+  const deleteBroken = (keys: readonly IDBValidKey[]) =>
+    withStore('readwrite', async (store) => {
+      for (const key of keys) {
+        const value = await requestResult(store.get(key));
+        if (value !== undefined && !readPendingPhotoEntry(value, key)) store.delete(key);
+      }
+    }).catch(() => undefined);
+
   return {
     async list() {
       try {
@@ -218,11 +233,7 @@ export function createIndexedDbPendingPhotoStore(factory: IDBFactory): PendingPh
           });
           return result;
         });
-        if (broken.length > 0) {
-          await withStore('readwrite', async (store) => {
-            for (const key of broken) store.delete(key);
-          }).catch(() => undefined);
-        }
+        if (broken.length > 0) await deleteBroken(broken);
         return entries;
       } catch {
         return [];
@@ -233,38 +244,31 @@ export function createIndexedDbPendingPhotoStore(factory: IDBFactory): PendingPh
         const value = await withStore('readonly', (store) => requestResult(store.get(key)));
         if (value === undefined) return null;
         const entry = readPendingPhotoEntry(value, key);
-        if (!entry) {
-          await withStore('readwrite', async (store) => {
-            store.delete(key);
-          }).catch(() => undefined);
-        }
+        if (!entry) await deleteBroken([key]);
         return entry;
       } catch {
         return null;
       }
     },
-    async put(entry) {
+    async add(entry) {
       const checked = readPendingPhotoEntry(entry);
-      if (!checked) return false;
-      try {
-        await withStore('readwrite', async (store) => {
-          store.put(checked, pendingPhotoEntryKey(checked));
-        });
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    async update(key, mutate) {
+      if (!checked) return 'failed';
+      const key = pendingPhotoEntryKey(checked);
       try {
         return await withStore('readwrite', async (store) => {
-          const value = await requestResult(store.get(key));
-          if (value === undefined) return null;
-          const current = readPendingPhotoEntry(value, key);
-          if (!current) {
-            store.delete(key);
-            return null;
-          }
+          if (readPendingPhotoEntry(await requestResult(store.get(key)), key)) return 'exists';
+          store.put(checked, key);
+          return 'added';
+        });
+      } catch {
+        return 'failed';
+      }
+    },
+    async update(key, idempotencyKey, mutate) {
+      try {
+        return await withStore('readwrite', async (store) => {
+          const current = readPendingPhotoEntry(await requestResult(store.get(key)), key);
+          if (current?.idempotencyKey !== idempotencyKey) return null;
           const next = mutate(current);
           if (!next) return null;
           const checked = readPendingPhotoEntry(next, key);
@@ -276,13 +280,17 @@ export function createIndexedDbPendingPhotoStore(factory: IDBFactory): PendingPh
         return null;
       }
     },
-    async delete(key) {
+    async delete(key, idempotencyKey) {
       try {
-        await withStore('readwrite', async (store) => {
+        return await withStore('readwrite', async (store) => {
+          const current = readPendingPhotoEntry(await requestResult(store.get(key)), key);
+          if (current?.idempotencyKey !== idempotencyKey) return false;
           store.delete(key);
+          return true;
         });
       } catch {
         // 지우지 못하면 다음 실행·만료가 다시 정리한다.
+        return false;
       }
     },
     async clear() {

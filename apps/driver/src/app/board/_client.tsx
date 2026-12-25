@@ -566,11 +566,7 @@ export default function BoardClient() {
       <PendingPhotoBadgeProvider value={pendingBadges}>
         <main style={{ flex: 1, padding: '16px' }}>
           {pendingBannerVisible && session?.user.id && (
-            <PendingPhotoBanner
-              entries={pendingUnlisted}
-              userId={session.user.id}
-              now={pendingNow}
-            />
+            <PendingPhotoBanner entries={pendingUnlisted} now={pendingNow} />
           )}
           {batchReport && !authRequired && (
             <BatchSummaryPanel report={batchReport} onClose={() => setBatchReport(null)} />
@@ -865,11 +861,9 @@ const messageStyle = {
  */
 function PendingPhotoBanner({
   entries,
-  userId,
   now,
 }: {
   entries: PendingPhotoSummary[];
-  userId: string;
   now: number;
 }) {
   const [running, setRunning] = useState(false);
@@ -932,7 +926,7 @@ function PendingPhotoBanner({
             >
               주문 보기
             </Link>
-            <TextButton onClick={() => void dismissPendingPhoto(userId, entry.orderId)}>
+            <TextButton onClick={() => void dismissPendingPhoto(entry)}>
               확인했어요
             </TextButton>
           </div>

@@ -35,6 +35,8 @@ import {
   createFallbackPendingPhotoStore,
   createIndexedDbPendingPhotoStore,
   type FallbackPendingPhotoStore,
+  type PendingPhotoAddResult,
+  pendingPhotoEntryKey,
 } from './pending-photo-store';
 import {
   deliveryCompletedMessage,
@@ -190,37 +192,27 @@ export function getPendingPhotoRunner(): PendingPhotoRunner | null {
 }
 
 /**
- * 항목을 대기열에 넣고 실행기를 깨운다. 휴대폰에 저장하지 못하면 앱 메모리에 둔다. 넣지 못했으면 false.
+ * 이 주문의 사진이 대기열에 없을 때만 넣고 실행기를 깨운다. 이미 있으면(다른 탭이 먼저 저장) 그 사진을 그대로 두고
+ * 'exists'. 휴대폰에 저장하지 못하면 앱 메모리에 두고, 넣지 못했으면 'failed'.
  * summary는 완료·실패 알림에 쓸 "어느 집"이고 저장하지 않는다.
  */
 export async function enqueuePendingPhoto(
   entry: PendingPhotoEntry,
   summary: PhotoOrderSummary | null,
-): Promise<boolean> {
+): Promise<PendingPhotoAddResult> {
   const store = getPendingPhotoStore();
-  if (!store) return false;
-  const saved = await store.put(entry);
-  if (!saved) return false;
+  if (!store) return 'failed';
+  const saved = await store.add(entry);
+  if (saved === 'failed') return 'failed';
   if (summary) summaryByOrderId.set(entry.orderId, summary);
   notifyChanged();
   emit(kickListeners);
-  return true;
+  return saved;
 }
 
 /** 이 사진이 휴대폰에 저장되지 못하고 앱 메모리에만 있는가. */
 export function isPendingPhotoMemoryOnly(userId: string, orderId: string): boolean {
   return getPendingPhotoStore()?.isMemoryOnly(pendingPhotoKey(userId, orderId)) ?? false;
-}
-
-/** 이 사용자·주문의 대기열 항목(사진 바이트 없이). 없거나 읽지 못하면 null. */
-export async function findPendingPhoto(
-  userId: string,
-  orderId: string,
-): Promise<PendingPhotoSummary | null> {
-  const store = getPendingPhotoStore();
-  if (!store) return null;
-  const entry = await store.get(pendingPhotoKey(userId, orderId));
-  return entry ? toPendingPhotoSummary(entry) : null;
 }
 
 /** 이 주문의 사진을 지금 올린다(사진 화면·상세의 "지금 올리기"). 자동 실행과 같은 함수·잠금을 쓴다. */
@@ -254,15 +246,11 @@ export async function runAllPendingPhotosNow(): Promise<void> {
   emit(kickListeners);
 }
 
-/** 멈춘(failed) 항목을 기사가 확인해 지운다. 기다리는 항목은 지우지 않는다. */
-export async function dismissPendingPhoto(userId: string, orderId: string): Promise<void> {
+/** 기사가 확인한 멈춘(failed) 사진을 지운다. 화면에 보인 그 사진만 지우고, 그 사이 바뀐 사진은 그대로 둔다. */
+export async function dismissPendingPhoto(photo: PendingPhotoSummary): Promise<void> {
   const store = getPendingPhotoStore();
-  if (!store) return;
-  const key = pendingPhotoKey(userId, orderId);
-  const entry = await store.get(key);
-  if (entry?.state !== 'failed') return;
-  await store.delete(key);
-  notifyChanged();
+  if (!store || photo.state !== 'failed') return;
+  if (await store.delete(pendingPhotoEntryKey(photo), photo.idempotencyKey)) notifyChanged();
 }
 
 /** 로그아웃: 이 기기의 대기열을 모두 지운다. */

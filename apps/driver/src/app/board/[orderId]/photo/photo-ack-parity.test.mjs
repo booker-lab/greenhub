@@ -296,7 +296,6 @@ function codeOnly(source) {
 }
 
 test('Y3: 회차 직배송 사진은 보내지 않고 먼저 저장하며, 찍은 바이트와 새 키를 그대로 넣는다', () => {
-  assert.match(queueFn, /await enqueuePendingPhoto\(entry, orderSummary\)/);
   assert.match(queueFn, /bytes: await photo\.arrayBuffer\(\)/);
   assert.match(queueFn, /idempotencyKey: globalThis\.crypto\.randomUUID\(\)/);
   assert.doesNotMatch(queueFn, /encodeDeliveryJpeg|apiFetch|apiRead|navigator\.onLine/);
@@ -308,10 +307,16 @@ test('Y3: 회차 직배송 사진은 보내지 않고 먼저 저장하며, 찍�
 });
 
 test('Y3: 이 주문 사진이 대기열에 있으면 새 키로 보내지 않고 재촬영을 막는다', () => {
-  assert.match(queueFn, /if \(await findPendingPhoto\(userId, orderId\)\) \{/);
-  assert.ok(
-    queueFn.indexOf('findPendingPhoto(') < queueFn.indexOf('randomUUID('),
-    '대기열 확인이 새 키보다 앞서야 한다',
+  // 확인과 저장을 나누지 않는다. 저장소가 한 거래 안에서 비었을 때만 넣고, 이미 있으면 그 사진의 안내를 보인다.
+  assert.match(
+    queueFn,
+    /const saved = entry \? await enqueuePendingPhoto\(entry, orderSummary\) : 'failed';/,
+  );
+  assert.match(queueFn, /if \(saved === 'failed'\) \{\s*setError\(PHOTO_QUEUE_FAILED_MESSAGE\)/);
+  // 확인하고 지우는 것도 화면에 보인 그 사진뿐이다.
+  assert.match(
+    pendingClientSource,
+    /store\.delete\(pendingPhotoEntryKey\(photo\), photo\.idempotencyKey\)/,
   );
   assert.match(photoCaptureSource, /\{!showPendingPanel && !stream && !captured && \(/);
   assert.match(photoCaptureSource, /\{!showPendingPanel && isRoundDirect && \(\s*<>\s*<input/);
@@ -352,7 +357,7 @@ test('Y3: 대기열 완료 알림·최근 완료 기억은 같은 키 재전송 
   assert.ok(doneAt !== -1);
   assert.match(
     pendingRunnerSource.slice(doneAt, doneAt + 200),
-    /await deps\.store\.delete\(key\);[\s\S]*deps\.onCompleted\?\.\(counted\);/,
+    /await deps\.store\.delete\(key, photo\);[\s\S]*deps\.onCompleted\?\.\(counted\);/,
   );
   assert.equal((pendingRunnerSource.match(/deps\.onCompleted\?\.\(/g) ?? []).length, 1);
 });
