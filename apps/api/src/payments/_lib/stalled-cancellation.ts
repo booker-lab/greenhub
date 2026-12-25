@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { timestampMillis } from '../../sale-rounds/sale-round-state.contract';
 
 type OrderRecord = Record<string, any>;
 
@@ -54,6 +55,37 @@ export function isStalledRefundingCancellation(
 ): boolean {
   const dueAtMs = stalledCancellationDueAtMs(order);
   return dueAtMs !== null && nowMs >= dueAtMs;
+}
+
+/**
+ * 사람이 봐야 하는 취소인지. 어드민 "처리할 일"과 10분 작업의 멈춘 취소 알림이 함께 쓴다.
+ * - REFUND_FAILED·LOCAL_FAILED: 실패로 멈췄다.
+ * - REFUNDING: isStalledRefundingCancellation(환불 소유 기한 + 10분, 없으면 마지막 기록 + 30분).
+ * - LOCAL_PENDING: 환불 뒤 같은 요청 안에서 끝나는 단계라 소유 기한이 없다. 위와 같이 마지막 기록 + 30분으로 본다.
+ */
+export function isStoppedCancellation(order: OrderRecord, nowMs: number): boolean {
+  const cancellation = readCancellation(order);
+  switch (cancellation?.['status']) {
+    case 'REFUND_FAILED':
+    case 'LOCAL_FAILED':
+      return true;
+    case 'REFUNDING':
+      return isStalledRefundingCancellation(order, nowMs);
+    case 'LOCAL_PENDING': {
+      const updatedAt = timestampMillis(cancellation['updatedAt']);
+      return !(nowMs < updatedAt + STALLED_CANCELLATION_UPDATED_AT_GRACE_MS);
+    }
+    default:
+      return false;
+  }
+}
+
+/** 오래 멈춘 순서로 세울 때 쓰는 시각. 읽을 수 없으면 0(가장 먼저). */
+export function stoppedCancellationSinceMs(order: OrderRecord): number {
+  const dueAtMs = stalledCancellationDueAtMs(order);
+  if (dueAtMs !== null) return dueAtMs;
+  const updatedAtMs = timestampMillis(readCancellation(order)?.['updatedAt']);
+  return Number.isFinite(updatedAtMs) ? updatedAtMs : 0;
 }
 
 /** 주문 문서의 모양으로 취소를 시작한 경로를 거칠게 나눈다. 개인정보·사유·메모는 보지 않는다. */

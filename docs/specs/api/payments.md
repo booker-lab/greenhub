@@ -325,9 +325,9 @@ legacy 비택배 주문은 취소 시 daily cap을 반환하고, `schemaVersion:
 
 ### 멈춘 취소 알림
 
-같은 10분 작업이 결제된 주문의 취소가 `cancellation.status = 'REFUNDING'`에 멈추면 운영 기록 `ORDER_CANCELLATION_STALLED`(critical, 관리자만 닫기)를 남겨 알린다. 위의 이어받기는 다른 소유자의 `REFUNDING`을 건드리지 않으므로, 이 단계가 없으면 손님이 문의해야 알 수 있다.
+같은 10분 작업이 끝나지 않고 멈춘 취소를 찾아 운영 기록 `ORDER_CANCELLATION_STALLED`(critical, 관리자만 닫기)를 남겨 알린다. 위의 이어받기는 다른 소유자가 진행 중인 취소를 건드리지 않으므로, 이 단계가 없으면 손님이 문의해야 알 수 있다. 판정은 어드민 "처리할 일"과 같은 `isStoppedCancellation()`이다(`_lib/stalled-cancellation.ts`).
 
-- 기준: `refundClaim.expiresAt`이 숫자면 그 시각에서 10분, 없거나 읽을 수 없으면 `cancellation.updatedAt`에서 30분이 지난 것. `updatedAt`도 읽을 수 없으면 멈춘 것으로 본다. `orders`의 `cancellation.status` 단일 조건으로 찾아 복합 인덱스가 필요 없다.
+- 기준: `REFUND_FAILED`·`LOCAL_FAILED`는 바로. `REFUNDING`은 `refundClaim.expiresAt`이 숫자면 그 시각에서 10분, 없거나 읽을 수 없으면 `cancellation.updatedAt`에서 30분이 지난 것. `LOCAL_PENDING`(환불은 끝났고 마무리 전)은 `updatedAt`에서 30분. `updatedAt`도 읽을 수 없으면 멈춘 것으로 본다. 환불 실패는 `AUTO_REFUND_FAILED` 기록도 따로 있다(그 기록은 환불, 이 기록은 주문 취소가 끝났는지를 본다). `orders`의 `cancellation.status` 단일 조건으로 찾아 복합 인덱스가 필요 없다.
 - 한 번만: 주문과 취소 시도(`refundClaim.token`의 해시, 없으면 `updatedAt`)마다 기록 하나다. 이미 있으면 다시 쓰지 않고, 사람이 닫은 기록을 다시 열지 않는다. 새 시도가 멈추면 새 기록이 된다. 다만 `refundClaim`이 없는 회차 취소·배송 후 환불을 `REFUNDING`에서 다시 실행하면 `updatedAt`이 바뀌지 않아, 그 실행이 또 멈춰도 같은 시도로 본다.
 - 기록이 없는 건만 오래 멈춘 순서로 실행당 최대 50건, 동시 4건. 기록과 같은 트랜잭션에서 주문과 기존 기록을 다시 읽어, 취소가 끝났거나 다른 시도로 바뀌었거나 다른 서버가 먼저 남겼으면 쓰지 않는다.
 - 자동 조치 없음: 주문·결제·정산을 바꾸지 않고 PortOne에 요청하지 않는다. 스냅샷은 주문 상태·결제 상태·취소 경로(`cancellationPath`)만 담는다.
@@ -650,7 +650,7 @@ export interface Payment {
 - `AUTO_REFUND_FAILED`: 자동 환불 provider 호출 결과 불명확(본 결제·재배송비)
 - `FINALIZATION_REFUND_FAILED`: 금액 불일치·늦은 결제 확정 환불의 결과 불명확
 - `PROVIDER_REVERSAL_DETECTED`: 확정된 주문에 결제사 쪽 취소·부분 취소·취소 대기·분쟁 웹훅 수신
-- `ORDER_CANCELLATION_STALLED`: 결제된 주문의 취소가 `REFUNDING`에 멈춤(§8 "멈춘 취소 알림", 조치 버튼 없음)
+- `ORDER_CANCELLATION_STALLED`: 주문 취소가 끝나지 않고 멈춤(환불 중·환불 실패·마무리 전·마무리 실패, §8 "멈춘 취소 알림", 조치 버튼 없음)
 
 `AUTO_REFUND_FAILED`의 `RETRY_REFUND` 조치는 기존 환불 경로를 부른 뒤 결제 문서를 다시 읽어 `CANCELLED`/`REFUNDED`일 때만 `RESOLVED`로 바꾼다. 그 밖에는 `OPEN`을 유지하고 `failureCode`(`REFUND_PENDING`·`REFUND_NOT_CONFIRMED`·`PAYMENT_NOT_FOUND`·`PAYMENT_ORDER_MISMATCH` 등)를 남긴 뒤 `409`로 응답한다.
 
@@ -681,6 +681,7 @@ export interface Payment {
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-25 | 멈춘 취소 알림이 `REFUNDING`뿐 아니라 `REFUND_FAILED`·`LOCAL_PENDING`·`LOCAL_FAILED`도 봄(§8) |
 | 2026-12-25 | PortOne 취소 응답의 `cancellation.status`가 `SUCCEEDED`일 때만 환불 완료로 적음(§9) |
 | 2026-12-25 | 10분 작업이 결제 전에 취소된 회차 주문의 늦은 결제도 찾아 환불함(§8). 이미 취소된 주문의 결제를 환불하면 `LATE_PAYMENT` 안내를 한 번 보냄(§5) |
 | 2026-12-25 | 결제 실패·취소 웹훅은 PortOne을 다시 읽어 실패·취소로 끝난 결제만 닫음(§5·§10). 지금 보류에 필요한 재배송비는 실패해도, 이미 `FAILED`여도 다시 결제할 수 있음 |

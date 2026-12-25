@@ -5,9 +5,9 @@ import { OperationsService } from '../operations/operations.service';
 import { summarizeAdminSettlements } from './_lib/admin-settlements-query';
 import {
   AdminWorkQueueService,
-  isStoppedCancellation,
   isStoppedChargeRefund,
 } from './admin-work-queue.service';
+import { isStoppedCancellation } from '../payments/_lib/stalled-cancellation';
 
 type Row = Record<string, any>;
 

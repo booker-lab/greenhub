@@ -351,9 +351,17 @@ describe('REFUNDING에 멈춘 취소 운영 기록', () => {
     );
     seedOrder(
       world.occ,
-      'not-refunding',
+      'local-pending-recent',
       roundShape({
-        cancellation: { status: 'REFUND_FAILED', reason: '판매자 취소', updatedAt: iso(NOW - 10 * HOUR) },
+        cancellation: { status: 'LOCAL_PENDING', reason: '판매자 취소', updatedAt: iso(NOW - 30 * MINUTE + 1) },
+      }),
+    );
+    seedOrder(
+      world.occ,
+      'completed',
+      roundShape({
+        status: 'CANCELLED',
+        cancellation: { status: 'COMPLETED', reason: '판매자 취소', updatedAt: iso(NOW - 10 * HOUR) },
       }),
     );
 
@@ -361,6 +369,36 @@ describe('REFUNDING에 멈춘 취소 운영 기록', () => {
 
     expect(issues(world.occ)).toHaveLength(0);
     expect(world.opsAlerts.send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['환불이 실패한 취소', 'REFUND_FAILED', 'PAID', 0],
+    ['환불 뒤 마무리 전에 멈춘 취소', 'LOCAL_PENDING', 'CANCELLED', 30 * MINUTE],
+    ['환불 뒤 마무리에 실패한 취소', 'LOCAL_FAILED', 'CANCELLED', 0],
+  ])('%s도 한 번 기록하고 알린다', async (_label, status, paymentStatus, age) => {
+    const world = makeWorld();
+    seedOrder(
+      world.occ,
+      'order-1',
+      roundShape({ cancellation: { status, reason: '판매자 취소', updatedAt: iso(NOW - age) } }),
+      paymentStatus,
+    );
+
+    await world.payments.reconcileCancelledOrderPayments();
+    await world.payments.reconcileCancelledOrderPayments();
+
+    expect(issues(world.occ)).toEqual([
+      expect.objectContaining({
+        type: ORDER_CANCELLATION_STALLED_TYPE,
+        orderId: 'order-1',
+        severity: 'critical',
+        title: '주문 취소가 끝나지 않음',
+        latestSnapshot: expect.objectContaining({ orderStatus: 'ACCEPTED', paymentStatus }),
+      }),
+    ]);
+    expect(world.opsAlerts.send).toHaveBeenCalledTimes(1);
+    expect(world.portone.getPayment).not.toHaveBeenCalled();
+    expect(world.portone.refund).not.toHaveBeenCalled();
   });
 
   it('10분 작업을 여러 번 돌려도 기록 하나와 알림 한 번만 남기고 기록을 다시 쓰지 않는다', async () => {

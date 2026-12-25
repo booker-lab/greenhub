@@ -18,7 +18,10 @@ import { PaymentFinalizationService } from './payment-finalization.service';
 import { type PaymentRefundRunResult, PaymentRefundService } from './payment-refund.service';
 import { PortoneClient, PortoneError } from './portone.client';
 import { textField } from '../common/text-field';
-import { CANCELLED_BEFORE_PAYMENT_FIELD } from '../orders/order-cancellation-state';
+import {
+  CANCELLATION_IN_PROGRESS_STATUSES,
+  CANCELLED_BEFORE_PAYMENT_FIELD,
+} from '../orders/order-cancellation-state';
 import {
   finalizationRefundExpiresAt,
   isFinalizationRefundQueryable,
@@ -28,12 +31,12 @@ import {
 } from './_lib/refund-ownership';
 import { readProviderPaymentOutcome } from './_lib/provider-payment-outcome';
 import {
-  isStalledRefundingCancellation,
+  isStoppedCancellation,
   ORDER_CANCELLATION_STALLED_TYPE,
   stalledCancellationAttemptId,
-  stalledCancellationDueAtMs,
   stalledCancellationIssueKey,
   stalledCancellationSnapshot,
+  stoppedCancellationSinceMs,
 } from './_lib/stalled-cancellation';
 
 const REFUNDABLE_STATUSES = ['ACCEPTED', 'RECRUITING', 'CONFIRMED', 'PREPARING'];
@@ -628,7 +631,8 @@ export class PaymentsService {
   }
 
   /**
-   * `cancellation.status == 'REFUNDING'`에 멈춘 주문을 찾아 운영 기록(ORDER_CANCELLATION_STALLED)을 남긴다.
+   * 끝나지 않고 멈춘 취소(환불 중·환불 실패·마무리 전·마무리 실패)를 찾아 운영 기록(ORDER_CANCELLATION_STALLED)을
+   * 남긴다. 판정은 어드민 "처리할 일"과 같다(isStoppedCancellation).
    * 주문·결제·정산 문서는 바꾸지 않고 PortOne에 요청하지 않는다. 같은 시도(토큰 또는 updatedAt)에는 기록이
    * 하나이고, 이미 기록이 있으면 다시 쓰지 않는다. 그 기록이 50건 자리를 차지해 새 기록이 밀리지 않게
    * 기존 기록을 거른 뒤 오래 멈춘 것부터 최대 50건만 처리한다.
@@ -637,18 +641,18 @@ export class PaymentsService {
     const nowMs = Date.now();
     const snap = await this.firestore
       .collection('orders')
-      .where('cancellation.status', '==', 'REFUNDING')
+      .where('cancellation.status', 'in', [...CANCELLATION_IN_PROGRESS_STATUSES])
       .get();
     if (snap.empty) return;
 
     const due = snap.docs
       .map((doc: any) => ({ id: String(doc.id), data: doc.data() as Record<string, any> }))
-      .filter(({ data }) => isStalledRefundingCancellation(data, nowMs))
-      .sort((a, b) => {
-        const left = stalledCancellationDueAtMs(a.data) ?? 0;
-        const right = stalledCancellationDueAtMs(b.data) ?? 0;
-        return left - right || a.id.localeCompare(b.id);
-      });
+      .filter(({ data }) => isStoppedCancellation(data, nowMs))
+      .sort(
+        (a, b) =>
+          stoppedCancellationSinceMs(a.data) - stoppedCancellationSinceMs(b.data) ||
+          a.id.localeCompare(b.id),
+      );
     if (due.length === 0) return;
 
     const fresh: Array<{ id: string; data: Record<string, any>; key: string }> = [];
@@ -694,6 +698,7 @@ export class PaymentsService {
     const payment = paymentSnap.exists ? (paymentSnap.data() as Record<string, any>) : null;
     const paymentStatus = typeof payment?.['status'] === 'string' ? payment['status'] : null;
     const attemptId = stalledCancellationAttemptId(order);
+    const refunding = order['cancellation']?.['status'] === 'REFUNDING';
 
     // 호출자 트랜잭션을 넘기지 않는다. 넘기면 작성기가 알림을 보내지 않는다.
     // title·message는 알림 본문으로 그대로 나가므로 고정 문장만 쓴다. 경로별 방법은 payments.md §8 표에 있다.
@@ -705,7 +710,7 @@ export class PaymentsService {
         type: ORDER_CANCELLATION_STALLED_TYPE,
         idempotencyKey,
         severity: 'critical',
-        title: '주문 취소가 환불 중에 멈춤',
+        title: refunding ? '주문 취소가 환불 중에 멈춤' : '주문 취소가 끝나지 않음',
         message:
           '결제된 주문의 취소·환불이 중간에 멈췄습니다. 먼저 PortOne에서 본 결제와 재배송비가 각각 환불됐는지 확인하세요. 배송 완료 주문은 관리자 주문 목록에서 배송 후 환불을 누르세요. 재배송비도 함께 환불합니다. 그 밖의 주문은 관리자 주문 목록에서 환불을 누르세요. 본 결제가 이미 환불됐어도 남은 재배송비를 환불하고 취소를 끝냅니다. 실패하면 두 번까지 더 누르세요. 버튼이 없거나 그래도 끝나지 않으면 기술 담당자에게 알리세요.',
         latestSnapshot: stalledCancellationSnapshot(order, paymentStatus),
@@ -722,7 +727,7 @@ export class PaymentsService {
           const fresh = orderSnap.exists ? (orderSnap.data() as Record<string, any>) : null;
           return (
             fresh !== null &&
-            isStalledRefundingCancellation(fresh, nowMs) &&
+            isStoppedCancellation(fresh, nowMs) &&
             stalledCancellationAttemptId(fresh) === attemptId
           );
         },
