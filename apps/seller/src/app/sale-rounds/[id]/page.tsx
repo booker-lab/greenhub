@@ -354,6 +354,7 @@ function RoundEditor({
         readOnly={!isRoundEditable(round)}
         onUnsavedChange={onUnsavedChange}
         saveRequest={saveRequest}
+        onReload={onRetry}
       />
     </div>
   );
@@ -417,7 +418,7 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
     clearOperationError();
     setActionError(null);
     setActionSuccess(null);
-    const savedRound = await saveRound(roundId, input);
+    const savedRound = await saveRound(roundId, { ...input, expectedUpdatedAt: round?.updatedAt });
     setRound(savedRound);
   };
 

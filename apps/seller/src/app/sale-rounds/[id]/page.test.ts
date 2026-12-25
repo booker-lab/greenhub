@@ -312,3 +312,14 @@ describe('회차 상세의 저장 먼저 배선', () => {
     expect(source).toMatch(/if \(blockUnsavedEdits\(\)\) return;\s+setCancelOpen\(true\);/);
   });
 });
+
+describe('회차 저장은 읽은 뒤 바뀐 회차를 덮어쓰지 않는다', () => {
+  const page = readFileSync(new URL('./page.tsx', import.meta.url), 'utf8');
+  const form = readFileSync(new URL('./RoundForm.tsx', import.meta.url), 'utf8');
+
+  it('편집을 시작한 회차의 updatedAt을 함께 보내고, 거절되면 새로 불러올 수 있다', () => {
+    expect(page).toContain('saveRound(roundId, { ...input, expectedUpdatedAt: round?.updatedAt })');
+    expect(page).toContain('onReload={onRetry}');
+    expect(form).toContain('conflict: isSaveConflict(error)');
+  });
+});

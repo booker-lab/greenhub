@@ -41,7 +41,10 @@ export interface CreateSaleRoundInput {
   carrotLandingUrl?: string;
 }
 
-export type UpdateSaleRoundInput = Partial<CreateSaleRoundInput>;
+export type UpdateSaleRoundInput = Partial<CreateSaleRoundInput> & {
+  /** 편집을 시작한 회차의 updatedAt. 그 뒤 다른 곳에서 바뀌었으면 서버가 409로 거절한다. */
+  expectedUpdatedAt?: string;
+};
 
 export interface CopySaleRoundInput {
   sourceRoundId: string;
