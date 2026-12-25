@@ -1311,6 +1311,14 @@ test('좁은 폭과 큰 글자에서 잘리지 않게 넓은 버튼의 높이를
   }
 });
 
+test('확인창의 두 줄 제목이 아래 상자와 겹치지 않게 머리를 줄이지 않는다', async () => {
+  const dialog = await readFile(
+    new URL('../../../../components/ConfirmDialog.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(dialog, /<DialogHeader className="shrink-0 [^"]*">/);
+});
+
 test('문의하기에 카카오톡 채널 상담과 주문번호 복사를 둔다(빠진 기능 4순위)', () => {
   const support = source.slice(source.indexOf('data-testid="order-support"'));
   assert.match(source, /import \{\s*copyOrderNumber,\s*kakaoChannelChatUrl,[\s\S]*?\} from '@\/lib\/order-support'/);

@@ -63,7 +63,8 @@ export function ConfirmDialog({
             initialFocus={closeRef}
             className="pointer-events-auto relative flex max-h-[90dvh] w-[440px] max-w-full flex-col overflow-y-auto rounded-lg bg-popover text-ui-ink shadow-[0_1px_3px_rgba(0,0,0,0.05),rgba(0,0,0,0.05)_0_36px_28px_-7px,rgba(0,0,0,0.04)_0_17px_17px_-7px] outline-none will-change-[opacity] duration-100 [overflow-wrap:anywhere] [word-break:keep-all] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
           >
-            <DialogHeader className="pr-4">
+            {/* 내용이 창보다 길어도 머리를 줄이지 않는다. 줄이면 두 줄 제목이 아래 상자와 겹친다. */}
+            <DialogHeader className="shrink-0 pr-4">
               <DialogTitle
                 className="leading-[1.4]"
                 style={{
