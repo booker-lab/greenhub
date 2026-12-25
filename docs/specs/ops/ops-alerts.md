@@ -55,3 +55,15 @@
 
 - Actions → Uptime check → Run workflow로 수동 실행해 정상이면 초록, 이상이면 텔레그램이 온다.
 - 다음 날 08:30에 아침 요약이 오지 않으면 Railway 변수나 정기 작업(`GREENHUB_SCHEDULES_ENABLED`)을 확인한다.
+
+## 4. 헬스 확인 경로와 Railway 재시작
+
+| 경로 | 보는 것 | 쓰는 곳 |
+|---|---|---|
+| `GET /health/live` | 프로세스가 응답하는지만 | Railway 배포·상시 헬스체크(`apps/api/railway.toml`) |
+| `GET /health` | Firestore 문서 한 건 읽기, 실행 중인 commit | 외부 가동 점검, 배포 도구의 SHA 확인 |
+
+- Railway는 배포 뒤에도 헬스체크를 계속하고, 실패가 이어지면 재시작 정책에 따라 다시 켠다([Continuous healthchecks](https://docs.railway.com/deployments/healthchecks)). Firestore 장애는 재시작으로 낫지 않으므로 Railway가 보는 경로에 섞지 않는다.
+- 재시작 정책은 `ALWAYS`다. 횟수 상한이 있는 `ON_FAILURE`는 장애가 길면 상한을 다 쓰고 꺼진 채 남을 수 있다([Restart policy](https://docs.railway.com/deployments/restart-policy)).
+- 종료 대기(`drainingSeconds`)는 60초다. 값이 없으면 종료 신호 직후 강제 종료되어, 남은 고객 알림을 기다리는 시간(최대 30초, `docs/specs/api/notifications.md` §8)이 주어지지 않는다.
+- 배포 때 Firestore 연결 확인은 배포 도구가 부르는 `/health`(200과 commit)가 맡는다.
