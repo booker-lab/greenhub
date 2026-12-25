@@ -516,8 +516,12 @@ test('첫 화면 세션은 proxy가 확인한 값을 쓰고 세션 유지·토�
       gate.indexOf('continueWithCsp(request, session)'),
   );
   // Providers는 받은 세션을 SessionProvider 첫 값으로만 넘긴다. 주기 조회는 여전히 쓰지 않는다.
-  assert.match(providersSource, /<SessionProvider session=\{session\}>/);
-  assert.doesNotMatch(providersSource, /refetchInterval=|refetchOnWindowFocus=/);
+  // SessionProvider의 복귀 확인도 실패하면 세션을 지우므로 끈다. 복귀 확인은 SessionKeepAlive가 한다.
+  assert.match(
+    providersSource,
+    /<SessionProvider session=\{session\} refetchOnWindowFocus=\{false\}>/,
+  );
+  assert.doesNotMatch(providersSource, /refetchInterval=/);
   assert.match(
     providersSource,
     /if \(session\?\.user\?\.tokenError\) \{\s*signOut\(\{ callbackUrl: sessionEndedLoginUrl\(\) \}\);/,
