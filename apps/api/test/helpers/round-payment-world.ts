@@ -8,6 +8,7 @@ import { resolveRedeliveryPaymentActionability } from '../../src/orders/redelive
 import { PostDeliveryRefundService } from '../../src/orders/post-delivery-refund.service';
 import { RoundOrderCreateService } from '../../src/orders/round-order-create.service';
 import { RoundOrderLifecycleService } from '../../src/orders/round-order-lifecycle.service';
+import { RoundWriteQueueService } from '../../src/orders/round-write-queue.service';
 import { OrderChargePaymentService } from '../../src/payments/order-charge-payment.service';
 import { PaymentFinalizationService } from '../../src/payments/payment-finalization.service';
 import { PaymentRefundService } from '../../src/payments/payment-refund.service';
@@ -118,6 +119,8 @@ export function createRoundPaymentWorld() {
   // 실제로는 응답 뒤에 보내지만, 시험은 보낸 결과를 바로 보려고 끝날 때까지 기다린다.
   const notices = { dispatch: (_orderId: string, _label: string, task: () => Promise<void>) => task() };
   const capacity = new OrderCapacityService(firestore);
+  // 실제 앱처럼 주문 만들기·결제 확정·취소가 같은 줄을 쓴다.
+  const queue = new RoundWriteQueueService();
   const refunds = new PaymentRefundService(firestore, portone as never, issueWriter, retention);
   const chargePayments = new OrderChargePaymentService(firestore, portone as never, issueWriter);
   const payments = new PaymentsService(
@@ -134,6 +137,7 @@ export function createRoundPaymentWorld() {
       refunds,
       undefined,
       notices as never,
+      queue,
     ),
     refunds,
     chargePayments,
@@ -153,8 +157,9 @@ export function createRoundPaymentWorld() {
     notifications as never,
     notices as never,
     issueWriter,
+    queue,
   );
-  const create = new RoundOrderCreateService(firestore, capacity, retention);
+  const create = new RoundOrderCreateService(firestore, capacity, retention, undefined, queue);
   const charges = new OrderChargesService(firestore, issueWriter);
   const postDeliveryRefunds = new PostDeliveryRefundService(
     firestore,
@@ -178,9 +183,9 @@ export function createRoundPaymentWorld() {
   /** 같은 상품을 또 주문할 때는 `sameItemAgain`으로 같은 상품 확인을 건너뛴다(확인 칸이 없는 예전 앱과 같다). */
   async function placeOrder(
     attempt = 'attempt-0001',
-    options: { sameItemAgain?: boolean } = {},
+    options: { sameItemAgain?: boolean; userId?: string } = {},
   ): Promise<string> {
-    const created = (await create.create('s', 'u', {
+    const created = (await create.create('s', options.userId ?? 'u', {
       productId: 'p',
       quantity: 1,
       saleType: 'normal',
@@ -252,6 +257,7 @@ export function createRoundPaymentWorld() {
     payments,
     chargePayments,
     capacity,
+    queue,
     settlements,
     lifecycle,
     charges,

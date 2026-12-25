@@ -7,6 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import { isRetryableUnavailable } from '../common/filters/firestore-retryable-error.filter';
 import { AlertOnJobFailure } from '../common/job-failure-alert';
 import { FirestoreService } from '../firestore/firestore.service';
 import {
@@ -24,6 +25,7 @@ import {
   CANCELLED_BEFORE_PAYMENT_FIELD,
   isOrderCancellationInProgress,
   SYSTEM_CLOSE_REASONS,
+  type SystemCloseReason,
   systemCloseReason,
 } from '../orders/order-cancellation-state';
 import { isSettlementCancellationFinished } from '../settlements/_lib/settlement-cancellation';
@@ -463,7 +465,7 @@ export class PaymentsService {
           error.status === 404 &&
           error.type === 'PAYMENT_NOT_FOUND'
         ) {
-          await this.finalization.cancelPendingOrder(doc.id, 'timeout');
+          await this.closeUnpaidOrder(doc.id, 'timeout');
           return;
         }
         await this.finalization.recordPaymentLookupFailure(doc.id, error);
@@ -482,7 +484,7 @@ export class PaymentsService {
       }
       try {
         // 결제를 시도했다가 실패한 주문(실패 웹훅이 오지 않은 경우)은 결제하지 않고 시간이 지난 주문과 구분한다.
-        await this.finalization.cancelPendingOrder(
+        await this.closeUnpaidOrder(
           doc.id,
           isEndedProviderPayment(paymentData) ? 'payment_failed' : 'timeout',
         );
@@ -492,6 +494,16 @@ export class PaymentsService {
       }
     });
     this.logger.log(`[PaymentsScheduler] PENDING 타임아웃 확인 ${snap.size}건`);
+  }
+
+  /** 주문이 몰려 닫지 못했으면 주문은 그대로다. 결제 조회 실패나 작업 실패로 알리지 않고 다음 실행이 다시 닫는다. */
+  private async closeUnpaidOrder(orderId: string, reason: SystemCloseReason) {
+    try {
+      await this.finalization.cancelPendingOrder(orderId, reason);
+    } catch (error) {
+      if (!isRetryableUnavailable(error)) throw error;
+      this.logger.warn(`[PaymentsScheduler] 주문 닫기 미룸 orderId=${orderId}`);
+    }
   }
 
   @Cron(CronExpression.EVERY_10_MINUTES)

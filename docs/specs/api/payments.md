@@ -231,6 +231,8 @@ PortOne payment.amount.total === orders.totalAmount
 - 정상 `PENDING` 결제는 기존 `checkoutReservation`을 transaction에서 consume한다.
 - reservation이 없으면 정상 결제 최종화를 완료하지 않는다.
 - 주문/결제/capacity가 한 transaction 경계에서 중복 적용되지 않도록 처리한다.
+- 확정 transaction은 주문 만들기와 같은 회차 쓰기 줄에 선다(orders.md §5). 이미 낸 돈이라 기다리는 주문 만들기보다 앞이다. 줄을 짧게 잡도록 왕복은 세 번이다: 이 주문의 문서(주문·결제·예약), 여러 주문이 함께 고치는 문서(회차·회차 상품·옵션 재고), 저장.
+- 15초를 기다려도 차례가 오지 않으면 아무것도 쓰지 않고 `503`(`retryable: true`)이 된다. 환불하지 않고 주문도 그대로이므로 다음 확인이 처음부터 다시 한다. 웹훅은 `503`으로 답해 PortOne이 다시 보내고, 손님 화면은 다음 결제 확인을 보내며, 둘 다 없어도 15분 정리(§7)가, `timeout`으로 닫힌 주문이면 10분 작업(§8)이 확정한다. 직접 증거: `round-write-line.spec.ts`.
 
 ## 7. 15분 `PENDING` 수렴
 
@@ -248,6 +250,8 @@ PortOne 조회는 최대 4건씩만 동시에 보내고, 같은 프로세스에�
 | 그 밖의 비결제 상태(`READY`·`PAY_PENDING` 등) | `timeout` 취소 |
 | `404 + PAYMENT_NOT_FOUND` | `timeout` 취소 |
 | 인증/네트워크/기타 조회 오류 | 주문 상태를 추측해 취소하지 않고 `PAYMENT_LOOKUP_FAILED` 운영 이슈 기록 |
+
+주문을 닫는 transaction이 회차 쓰기 줄에서 차례를 얻지 못하거나 Firestore 일시 오류로 끝나면 주문은 `PENDING` 그대로다. 조회 실패가 아니므로 `PAYMENT_LOOKUP_FAILED`나 작업 실패 알림을 남기지 않고, 나머지 주문을 계속 처리한 뒤 다음 실행(1분 뒤)이 다시 닫는다. 결제 실패 웹훅이 닫지 못한 주문도 여기서 닫는다.
 
 `PAID` 주문의 finalization 실패(취소 뒤 환불 실패 포함)는 조회 실패가 아니므로 `PAYMENT_LOOKUP_FAILED`로 기록하지 않고 로그만 남긴다. 환불 실패는 환불 경로가 `AUTO_REFUND_FAILED`로 따로 기록한다.
 
@@ -698,6 +702,7 @@ export interface Payment {
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-25 | 결제 확정과 결제 대기 주문 닫기를 주문 만들기와 같은 줄에 세움(확정이 먼저). 확정 transaction의 왕복을 세 번으로 줄임. 15분 정리는 잠시 닫지 못한 주문을 조회 실패로 기록하지 않음(§6·§7) |
 | 2026-12-25 | 취소가 끝난 주문의 `ORDER_CANCELLATION_STALLED` 기록을 10분 작업이 자동으로 닫음. Timestamp로 적힌 시도도 구분함(§8) |
 | 2026-12-25 | 재배송비를 닫는 24시간을 손님이 마지막으로 결제 정보를 받아 간 때(`paymentRequestedAt`)부터 셈(§10) |
 | 2026-12-25 | 사람이 적은 취소 사유와 시스템이 닫은 사유를 구분하고(`systemCloseReason()`), 결제 전 취소는 어느 경로가 끝내도 `cancelledBeforePaymentAt`을 남김(§7·§8) |

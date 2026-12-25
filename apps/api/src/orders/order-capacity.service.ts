@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { createHash } from 'crypto';
+import { DocumentReads } from '../common/firestore/document-reads';
 import { FirestoreService } from '../firestore/firestore.service';
 import {
   assertOrderWindowOpen,
@@ -544,6 +545,8 @@ export class OrderCapacityService {
       orderId: string;
       paymentId?: string | null;
       allowLapsedHold?: boolean;
+      /** 같은 트랜잭션에서 먼저 읽어 둔 문서. */
+      reads?: DocumentReads;
     },
   ): Promise<ReservationRecord> {
     return this.moveReservationInTransaction(
@@ -551,7 +554,7 @@ export class OrderCapacityService {
       input.reservationId,
       'CONSUMED',
       { orderId: input.orderId, paymentId: input.paymentId ?? null },
-      { allowLapsedHold: input.allowLapsedHold === true },
+      { allowLapsedHold: input.allowLapsedHold === true, reads: input.reads },
     );
   }
 
@@ -1002,10 +1005,11 @@ export class OrderCapacityService {
     reservationId: string,
     nextStatus: Exclude<ReservationStatus, 'HELD'>,
     patch: { orderId?: string | null; paymentId?: string | null },
-    options: { allowLapsedHold?: boolean } = {},
+    options: { allowLapsedHold?: boolean; reads?: DocumentReads } = {},
   ): Promise<ReservationRecord> {
+    const reads = options.reads ?? DocumentReads.inTransaction(tx);
     const reservationRef = this.firestore.doc(`checkoutReservations/${reservationId}`);
-    const reservationSnap = await tx.get(reservationRef);
+    const reservationSnap = await reads.get(reservationRef);
     if (!reservationSnap.exists) throw new NotFoundException('결제 예약을 찾을 수 없습니다.');
 
     const reservation = reservationSnap.data() as ReservationRecord;
@@ -1050,8 +1054,15 @@ export class OrderCapacityService {
     }
 
     // All reads before any writes (Firestore read-before-write rule).
+    // 여러 주문이 함께 고치는 문서는 한 번에 읽어 짧게 잡는다.
     const roundRef = this.firestore.doc(`saleRounds/${reservation.roundId}`);
-    const roundSnap = await tx.get(roundRef);
+    const optionStockLines = this.normalizeOptionStockLines(reservation.optionStock ?? []);
+    await reads.load([
+      roundRef,
+      ...reservation.items.map((item) => this.firestore.doc(`saleRoundItems/${item.roundItemId}`)),
+      ...optionStockLines.map((line) => this.firestore.doc(optionStockPath(line.stockId))),
+    ]);
+    const roundSnap = await reads.get(roundRef);
     if (!roundSnap.exists || roundSnap.data()?.['storeId'] !== reservation.storeId) {
       throw new NotFoundException('회차를 찾을 수 없습니다.');
     }
@@ -1059,7 +1070,7 @@ export class OrderCapacityService {
     const round = roundSnap.data() as Record<string, any>;
     const itemSnaps = await Promise.all(
       reservation.items.map((item) =>
-        tx.get(this.firestore.doc(`saleRoundItems/${item.roundItemId}`)),
+        reads.get(this.firestore.doc(`saleRoundItems/${item.roundItemId}`)),
       ),
     );
     // Explicit missing/corrupt projection guard: never let undefined data()
@@ -1082,9 +1093,9 @@ export class OrderCapacityService {
       return { expected, data };
     });
     const optionStockRecords = await this.readOptionStocks(
-      tx,
+      reads,
       reservation.storeId,
-      this.normalizeOptionStockLines(reservation.optionStock ?? []),
+      optionStockLines,
       () => {
         throw new NotFoundException(OPTION_STOCK_NOT_FOUND_MESSAGE);
       },

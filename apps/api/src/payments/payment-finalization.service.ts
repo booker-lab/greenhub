@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { forwardRef, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { AuditService } from '../common/audit/audit.service';
+import { DocumentReads } from '../common/firestore/document-reads';
 import { FirestoreService } from '../firestore/firestore.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
@@ -17,6 +18,7 @@ import {
 } from '../orders/order-capacity.service';
 import { collectOptionStockLines } from '../orders/_lib/round-order-extras';
 import { OrderNoticeDispatcher } from '../orders/order-notice-dispatcher';
+import { RoundWriteQueueService } from '../orders/round-write-queue.service';
 import {
   CANCELLED_BEFORE_PAYMENT_FIELD,
   isCancelledBeforePayment,
@@ -127,6 +129,7 @@ export class PaymentFinalizationService {
     private readonly refunds: PaymentRefundService,
     @Optional() @Inject(OpsAlertService) private readonly opsAlert?: OpsAlertService,
     @Optional() private readonly notices: OrderNoticeDispatcher = new OrderNoticeDispatcher(),
+    @Optional() private readonly queue: RoundWriteQueueService = new RoundWriteQueueService(),
   ) {}
 
   async recordPaymentLookupFailure(orderId: string, error: unknown) {
@@ -193,11 +196,20 @@ export class PaymentFinalizationService {
     const newStatus = order['saleType'] === 'group' ? 'RECRUITING' : 'ACCEPTED';
     const now = this.firestore.Timestamp.now();
     let decision: FinalizeSettleDecision;
-    try {
-      decision = await this.firestore.runTransaction(async (tx): Promise<FinalizeSettleDecision> => {
+    const settle = () =>
+      this.firestore.runTransaction(async (tx): Promise<FinalizeSettleDecision> => {
         const orderRef = this.firestore.doc(`orders/${orderId}`);
         const paymentRef = this.firestore.doc(`payments/${orderId}`);
-        const freshSnap = await tx.get(orderRef);
+        // 줄을 짧게 잡도록 이 주문만 쓰는 문서를 한 번에 읽는다. 회차 문서는 예약을 소비할 때 한 번에 읽는다.
+        const reads = DocumentReads.inTransaction(tx);
+        await reads.load([
+          orderRef,
+          paymentRef,
+          ...(order['schemaVersion'] === 2 && order['reservationId']
+            ? [this.firestore.doc(`checkoutReservations/${order['reservationId']}`)]
+            : []),
+        ]);
+        const freshSnap = await reads.get(orderRef);
         if (!freshSnap.exists) return { kind: 'noop' };
         const freshOrder = freshSnap.data() as Record<string, any>;
         const settlesCancellation = this.isCancellationSettlementCandidate(freshOrder);
@@ -206,7 +218,7 @@ export class PaymentFinalizationService {
         // 문서를 읽고 주문에 쓰므로, 겹치면 먼저 커밋한 쪽만 남는다.
         if (readFinalizationRefund(freshOrder)) return { kind: 'finalization_refund_owned' };
         if (settlesCancellation) {
-          const paymentSnap = await tx.get(paymentRef);
+          const paymentSnap = await reads.get(paymentRef);
           const payment = paymentSnap.exists ? (paymentSnap.data() as Record<string, any>) : null;
           if (payment?.['status'] !== 'CANCELLED' && !payment?.['refundedAt']) {
             if (payment?.['status'] !== 'PAID') {
@@ -227,7 +239,7 @@ export class PaymentFinalizationService {
           return { kind: 'noop' };
         }
         // 결제 문서는 아래 capacity·주문 write보다 먼저 읽는다(트랜잭션은 읽기가 쓰기보다 앞선다).
-        const existingPaymentSnap = await tx.get(paymentRef);
+        const existingPaymentSnap = await reads.get(paymentRef);
         const existingPayment = existingPaymentSnap.exists
           ? (existingPaymentSnap.data() as Record<string, any>)
           : null;
@@ -278,6 +290,7 @@ export class PaymentFinalizationService {
               orderId,
               paymentId: orderId,
               allowLapsedHold: true,
+              reads,
             });
           }
         }
@@ -298,6 +311,10 @@ export class PaymentFinalizationService {
         );
         return { kind: 'applied' };
       });
+    try {
+      // 이미 낸 돈이라 기다리는 주문 만들기보다 앞에 선다. 503이 되면 아무것도 쓰지 않았으므로 웹훅 재전송, 손님
+      // 결제 확인, 15분 정리(닫힌 주문은 10분 작업)가 처음부터 다시 한다.
+      decision = await this.queue.run(settle, { first: true });
     } catch (error) {
       if (error instanceof LatePaymentCapacityError) {
         return this.settleFinalizationRefund(
@@ -451,7 +468,10 @@ export class PaymentFinalizationService {
     if (refund === 'claim_in_flight') throw new RefundInFlightException();
     if (refund === 'auto_retry_stopped') return { ok: true, reason: 'refund_auto_retry_stopped' };
     if (refund === 'not_automatic_target') return { ok: true, reason: 'not_automatic_target' };
-    const { paidAfterCancellation } = await this.completeCancellationAfterRefund(orderId);
+    const { paidAfterCancellation } = await this.completeCancellationAfterRefund(
+      orderId,
+      order['status'] === 'PENDING',
+    );
     // 결제 전에 취소된 주문은 취소 때 환불 안내가 나가지 않았다.
     if (paidAfterCancellation) await this.sendLatePaymentRefundNotice(order, orderId);
     return { ok: false, reason: 'cancelled_paid_refunded' };
@@ -568,14 +588,17 @@ export class PaymentFinalizationService {
    * - 이미 CANCELLED인 주문: 이 경로가 만든(owner 'payment-finalization') 진행 기록만 COMPLETED로 바꾼다.
    *   다른 소유자의 진행 중 취소는 그 소유자가 정산 정리까지 마치므로 건드리지 않는다.
    * 정산 정리·재배송비 환불이 필요한 결제 후 주문(ACCEPTED 등)은 취소 소유자 재시도가 맡는다.
+   * @param mayReleaseSeat 환불 전에 읽은 주문이 PENDING이었는지. CANCELLED 주문은 PENDING으로 돌아가지 않으므로 이때만
+   *   회차 수량이 바뀔 수 있다.
    * @returns paidAfterCancellation 결제가 환불됐고, 결제 전에 취소된 주문이다.
    */
   private async completeCancellationAfterRefund(
     orderId: string,
+    mayReleaseSeat: boolean,
   ): Promise<{ paidAfterCancellation: boolean }> {
     const orderRef = this.firestore.doc(`orders/${orderId}`);
     const paymentRef = this.firestore.doc(`payments/${orderId}`);
-    return this.firestore.runTransaction(async (tx) => {
+    const complete = () => this.firestore.runTransaction(async (tx) => {
       const orderSnap = await tx.get(orderRef);
       if (!orderSnap.exists) return { paidAfterCancellation: false };
       const order = orderSnap.data() as Record<string, any>;
@@ -633,6 +656,10 @@ export class PaymentFinalizationService {
       }
       return result;
     });
+    // 환불은 이미 끝났다. 여기서 멈추면 손님 환불 안내를 다시 보낼 곳이 없어 오래 기다렸어도 끝낸다.
+    return mayReleaseSeat
+      ? this.queue.run(complete, { first: true, startWhenLate: true })
+      : complete();
   }
 
   /**
@@ -660,7 +687,7 @@ export class PaymentFinalizationService {
     reason: string,
   ): Promise<'closed' | 'skipped' | 'refund_first'> {
     const now = this.firestore.Timestamp.now();
-    return this.firestore.runTransaction(async (tx): Promise<
+    const close = () => this.firestore.runTransaction(async (tx): Promise<
       'closed' | 'skipped' | 'refund_first'
     > => {
       const orderRef = this.firestore.doc(`orders/${orderId}`);
@@ -716,6 +743,8 @@ export class PaymentFinalizationService {
       });
       return 'closed';
     });
+    // 503이 되면 주문은 PENDING 그대로다. 매분 도는 15분 정리가 다시 닫는다.
+    return this.queue.run(close);
   }
 
   /**
