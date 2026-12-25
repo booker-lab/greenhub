@@ -172,6 +172,13 @@ FSM 표만 근거로 Firestore 주문 상태를 직접 수정하지 않는다.
 - 주문 상세 이어서 결제(2026-12-05, 빠진 기능 2순위): `POST /stores/:storeId/orders/:orderId/payment-resume`은 주문자만(아니면 403, 다른 가게·없는 주문·회차가 아닌 주문은 404) 위와 같은 조건(주문 `PENDING`·예약 `HELD`·만료 전)일 때 주문 생성과 같은 응답(`orderId`·`orderNumber`·`reservationId`·`portonePaymentParams`)을 돌려준다. 이미 결제한 주문은 위와 같은 409 `CHECKOUT_ATTEMPT_PAID`, 그 밖은 409 `CHECKOUT_ATTEMPT_ENDED`다. 읽기만 한다(`RoundOrderCreateService.resumePayment`). 소비자 주문 상세는 결제창을 열기 직전에 이 경로를 부르고, PortOne `paymentId`는 주문 ID다.
 - 직접 증거: `apps/api/src/orders/mvp-order-flow.spec.ts`(취소·예약 반환·만료 처리·만료 시각 경과 4경우 거절과 무변경, 살아 있는 예약은 기존 주문 반환, 이미 결제한 시도의 `CHECKOUT_ATTEMPT_PAID`와 끝난 시도 구분), `apps/api/src/orders/same-item-order-guard.spec.ts`(`SAME_ITEM_ORDER_EXISTS` 상태별 판정·옵션 비교·확인한 주문 제외·확인 뒤 결제된 주문·같은 시도 이어 쓰기·옛 앱 미적용·쓰기 없음·동시 시도), `apps/consumer/src/hooks/usePayment.test.mjs`(결제창 취소 뒤 같은 ID, 내용 변경 시 새 ID, 거절 뒤 새 ID로 1회 재주문, `CHECKOUT_ATTEMPT_PAID`에는 재주문하지 않음, 모바일 복귀 뒤 같은 ID·완료 뒤 삭제).
 
+결제하지 않은 예약의 반복 만료 제한(2026-12-25 사용자 결정):
+
+- 같은 고객이 같은 회차에서 결제 없이 만료된 예약이 3번(`UNPAID_EXPIRY_LIMIT`) 쌓이면 마지막 만료 시각부터 1시간(`UNPAID_EXPIRY_BLOCK_MS`) 동안 새 예약을 409와 "결제하지 않은 주문이 여러 번 만료돼 잠시 주문할 수 없어요. 1시간 뒤에 다시 시도하거나 전화로 문의해 주세요."로 거절한다. 아무것도 쓰지 않는다. 1시간이 지난 뒤 다시 만료되면 그 만료부터 다시 1시간이다.
+- 세는 것은 시간 초과로 닫힌 예약(`EXPIRED`)과 그 주문(`cancelReason: timeout`)이다. 결제 실패(`payment_failed`)와 손님이 스스로 한 취소(`RELEASED`), 닫힌 뒤 결제가 확인된 주문, 다른 회차는 세지 않는다. 만료 시각이 지났지만 아직 정리되지 않은 예약도 세지 않는다.
+- 회차 마감과 활성 예약 3건 안내가 이 안내보다 먼저다. 이미 잡은 살아 있는 예약의 결제는 막지 않는다. 소비자 앱은 문구를 그대로 보여 준다.
+- 직접 증거: `apps/api/src/orders/unpaid-expiry-limit.spec.ts`.
+
 회차 주문이 몰릴 때(2026-12-25, `RoundOrderCreateService.create`·`RoundWriteQueueService`):
 
 - 주문을 받으면 트랜잭션 없이 같은 판정을 먼저 해 본다(`precheck`). 마감·한도·1인 상한처럼 받을 수 없는 주문은 여기서 같은 오류로 끝나고 회차 문서를 잠그지 않는다.
@@ -582,7 +589,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 | 날짜 | 내용 |
 |---|---|
-| 2026-12-25 | §5 회차 주문 만들기를 서버 안에서 한 줄로 세우고 트랜잭션 왕복을 세 번으로 줄임. 받을 수 없는 주문은 줄을 서기 전에 거절 |
+| 2026-12-25 | §5 회차 주문 만들기를 서버 안에서 한 줄로 세우고 트랜잭션 왕복을 세 번으로 줄임. 받을 수 없는 주문은 줄을 서기 전에 거절. 결제 없이 만료된 예약이 3번 쌓인 고객은 1시간 동안 새 예약을 막음 |
 | 2026-12-25 | §5 `acquisition.source`에 `instagram`·`kakao` 추가(API 먼저 배포), §7 판매자 상세에 온 곳 값 하나 `acquisitionSource` 추가 — 사용자 결정 Q115 |
 | 2026-12-24 | §5 회차 주문 생성에 선택 칸 `acknowledgedOrders`(주문 ID와 확인한 때의 결제 상태)와 409 `SAME_ITEM_ORDER_EXISTS` 추가 — 시도 ID가 바뀐 재주문, 확인한 뒤 결제된 주문, 예전 시도를 이어 쓰는 재요청에서 같은 상품을 두 번 결제하는 일을 막음(칸이 없는 옛 앱에는 미적용, 서버 먼저 배포) |
 | 2026-12-24 | 회차 주문 결제 시도 재요청과 이어서 결제에서 이미 결제한 주문을 409 `CHECKOUT_ATTEMPT_PAID`(`orderId` 포함)로 구분 — 앱이 자동으로 새 주문을 만들어 두 번 결제되는 일을 막음 |

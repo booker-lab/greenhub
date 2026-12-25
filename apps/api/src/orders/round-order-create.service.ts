@@ -66,6 +66,18 @@ export const SAME_ITEM_ORDER_EXISTS_CODE = 'SAME_ITEM_ORDER_EXISTS';
 export const SAME_ITEM_ORDER_EXISTS_MESSAGE =
   '이미 결제한 상품이에요. 주문 내역에서 확인해 주세요.';
 
+/**
+ * 결제하지 않은 예약의 반복 만료 제한(2026-12-25). 같은 고객이 같은 회차에서 결제 없이 만료된 예약이 이 수만큼
+ * 쌓이면, 마지막 만료부터 정한 시간 동안 새 예약을 잡지 못한다. 카드 실패와 스스로 한 취소는 세지 않는다.
+ */
+export const UNPAID_EXPIRY_LIMIT = 3;
+export const UNPAID_EXPIRY_BLOCK_MS = 60 * 60_000;
+export const UNPAID_EXPIRY_LIMIT_MESSAGE =
+  '결제하지 않은 주문이 여러 번 만료돼 잠시 주문할 수 없어요. 1시간 뒤에 다시 시도하거나 전화로 문의해 주세요.';
+
+/** 결제 시도 키(`checkout:<결제 시도 ID>`)의 앞부분. 늦은 결제가 다시 잡은 예약은 이 모양이 아니다. */
+const CHECKOUT_KEY_PREFIX = 'checkout:';
+
 /** 결제 전이거나, 손님에게 남은 것 없이 끝난 주문 상태. */
 const UNPAID_OR_ENDED_STATUSES: readonly unknown[] = ['PENDING', 'CANCELLED', 'CLOSED_UNDELIVERED'];
 /** 취소가 환불 단계에 있다. 결제한 주문만 이 단계를 거친다(round-order-lifecycle.service.ts). */
@@ -90,6 +102,16 @@ function liveOrderPaymentState(order: Record<string, any>): 'paid' | 'pending' |
   if (isOrderCancelledOrCancelling(order) || readFinalizationRefund(order)) return null;
   if (order['status'] === 'PENDING') return 'pending';
   return isPaidAndUnfinished(order) ? 'paid' : null;
+}
+
+/** 결제 없이 시간이 지나 닫힌 주문인지. 닫힌 뒤 결제가 확인되면 상태가 살아나거나 환불·취소 기록이 남는다. */
+function isUnpaidTimeout(order: Record<string, any>): boolean {
+  return (
+    order['status'] === 'CANCELLED' &&
+    order['cancelReason'] === 'timeout' &&
+    order['cancellation'] == null &&
+    readFinalizationRefund(order) === null
+  );
 }
 
 /** 회차 상품과 고른 옵션을 비교하는 값. 옵션 순서와 수량은 보지 않는다. */
@@ -197,6 +219,7 @@ export class RoundOrderCreateService {
           ...counter,
           seq: (counterSnap.exists ? counterSnap.data()?.['seq'] : 0) + 1,
         };
+        await this.assertUnpaidExpiryLimit(reads, request, customerReservations);
         const reservation = await this.capacity.reserveCheckoutInTransaction(
           tx,
           this.reservationInput(request, optionStock),
@@ -320,11 +343,50 @@ export class RoundOrderCreateService {
       this.reservationInput(request, optionStock),
       customerReservations,
     );
+    // 마감·한도 안내가 먼저 보이도록 예약 판정 뒤에 본다.
+    await this.assertUnpaidExpiryLimit(reads, request, customerReservations);
     return {
       existing: false,
       productRefs: optionPricing.productIds.map((id) => this.firestore.doc(`products/${id}`)),
       optionStock,
     };
+  }
+
+  /**
+   * 결제 없이 만료된 예약이 쌓인 고객의 새 예약을 잠시 막는다. 시간 초과로 닫힌 예약(`EXPIRED`)만 세고, 그 뒤 결제가
+   * 확인된 주문은 뺀다. 만료 시각이 지났어도 아직 정리되지 않은 예약은 결제 여부를 몰라 세지 않는다.
+   */
+  private async assertUnpaidExpiryLimit(
+    reads: DocumentReads,
+    { storeId, userId }: CheckoutRequest,
+    customerReservations: CustomerReservationDocs,
+  ) {
+    const expired = customerReservations
+      .map((doc) => doc.data() as Record<string, any>)
+      .filter(
+        (reservation) =>
+          reservation['storeId'] === storeId &&
+          reservation['status'] === 'EXPIRED' &&
+          String(reservation['idempotencyKey']).startsWith(CHECKOUT_KEY_PREFIX),
+      )
+      .map((reservation) => ({
+        expiredAt: Date.parse(String(reservation['expiresAt'])),
+        orderRef: this.firestore.doc(
+          `orders/${this.stableId(storeId, userId, String(reservation['idempotencyKey']).slice(CHECKOUT_KEY_PREFIX.length))}`,
+        ),
+      }));
+    if (expired.length < UNPAID_EXPIRY_LIMIT) return;
+    await reads.load(expired.map(({ orderRef }) => orderRef));
+    const unpaidExpiredAt: number[] = [];
+    for (const { expiredAt, orderRef } of expired) {
+      const orderSnap = await reads.get(orderRef);
+      if (orderSnap.exists && isUnpaidTimeout(orderSnap.data())) unpaidExpiredAt.push(expiredAt);
+    }
+    if (unpaidExpiredAt.length < UNPAID_EXPIRY_LIMIT) return;
+    const now = this.toDate(this.firestore.Timestamp.now()).getTime();
+    if (now < Math.max(...unpaidExpiredAt) + UNPAID_EXPIRY_BLOCK_MS) {
+      throw new ConflictException(UNPAID_EXPIRY_LIMIT_MESSAGE);
+    }
   }
 
   /** 가게·옵션·같은 상품 확인을 한다. 필요한 문서는 `reads`에 미리 읽혀 있어야 왕복이 늘지 않는다. */
@@ -369,7 +431,7 @@ export class RoundOrderCreateService {
       storeId,
       roundId: dto.roundId!,
       userId,
-      idempotencyKey: `checkout:${dto.clientOrderRequestId!}`,
+      idempotencyKey: `${CHECKOUT_KEY_PREFIX}${dto.clientOrderRequestId!}`,
       deliveryAddress: dto.deliveryAddress,
       items: dto.roundItems!,
       optionStock,
