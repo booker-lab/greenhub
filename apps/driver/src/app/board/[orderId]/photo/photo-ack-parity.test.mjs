@@ -430,3 +430,17 @@ test('Y3: 세션이 없거나 쓸 수 없어도 앱 열기·화면 복귀 때 12
   assert.match(effect, /addEventListener\('visibilitychange', expire\)/);
   assert.match(effect, /removeEventListener\('visibilitychange', expire\)/);
 });
+
+test('화면은 대기열을 읽지 못했을 때 마지막으로 알던 상태를 두고 다시 읽는다(목록·지도·상세 공용)', () => {
+  const at = pendingClientSource.indexOf('export function usePendingPhotos(');
+  const hook = pendingClientSource.slice(at, pendingClientSource.indexOf('\n}\n', at));
+  assert.match(hook, /unread \? keepKnownPendingPhotos\(saved, mine\) : mine/);
+  // 앱 메모리에만 있던 사진은 메모리를 그대로 읽으므로 "마지막으로 알던 저장 사진"에 넣지 않는다.
+  assert.match(hook, /if \(!unread\) \{\s*saved = mine\.filter\(/);
+  assert.match(hook, /if \(unread\) wakeAt\.push\(PENDING_PHOTO_BACKOFF_MS\[0\]\)/);
+  const countAt = pendingClientSource.indexOf('export function usePendingPhotoCount(');
+  assert.match(
+    pendingClientSource.slice(countAt),
+    /unread \? Math\.max\(known, entries\.length\) : entries\.length/,
+  );
+});

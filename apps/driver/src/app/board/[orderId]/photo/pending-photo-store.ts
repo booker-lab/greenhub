@@ -5,7 +5,7 @@
  * - 저장하는 값은 pending-photo-policy의 항목뿐이다(토큰·주소·받는 분 같은 개인정보는 넣지 않는다).
  * - 읽을 때 형식이 맞지 않는 항목은 버리고 지운다(fail-closed).
  * - IndexedDB가 막혀 있거나(사생활 보호 모드·저장소 차단) 실패해도 화면으로 예외를 던지지 않는다.
- *   읽기는 빈 값, 쓰기는 false로 돌려준다. 이때 새 사진은 앱 메모리에만 두고 같은 실행기로 보낸다
+ *   읽기는 읽지 못했다는 표시(unread)와 함께, 쓰기는 실패로 돌려준다. 이때 새 사진은 앱 메모리에만 두고 같은 실행기로 보낸다
  *   (createFallbackPendingPhotoStore).
  * - 주문 하나에 사진 하나다. 넣기는 비었을 때만 하고, 바꾸기·지우기는 주문뿐 아니라 그 사진의 멱등 키까지 같을 때만
  *   한다. 확인과 쓰기는 한 거래(transaction)다. 먼저 보낸 요청의 늦은 결과나 다른 탭이 새 사진을 지우거나 덮지 않는다.
@@ -22,9 +22,15 @@ import {
 
 export type PendingPhotoAddResult = 'added' | 'exists' | 'failed';
 
+export interface PendingPhotoListing {
+  entries: PendingPhotoEntry[];
+  /** 휴대폰 저장소를 읽지 못했다. entries에 없는 사진이 있을 수 있으므로 비었거나 올라갔다고 보지 않는다. */
+  unread: boolean;
+}
+
 export interface PendingPhotoStore {
-  /** 형식이 맞는 모든 항목(모든 사용자). 깨진 항목은 지운다. 읽지 못하면 []. */
-  list(): Promise<PendingPhotoEntry[]>;
+  /** 형식이 맞는 모든 항목(모든 사용자). 깨진 항목은 지운다. */
+  list(): Promise<PendingPhotoListing>;
   get(key: string): Promise<PendingPhotoEntry | null>;
   /** 이 주문의 사진이 없을 때만 넣는다. 이미 있으면 그대로 두고 'exists', 쓰지 못하면 'failed'. */
   add(entry: PendingPhotoEntry): Promise<PendingPhotoAddResult>;
@@ -65,7 +71,7 @@ export function createMemoryPendingPhotoStore(
         const entry = read(key);
         if (entry) entries.push(entry);
       }
-      return entries;
+      return { entries, unread: false };
     },
     async get(key) {
       return read(key);
@@ -114,7 +120,8 @@ export function createFallbackPendingPhotoStore(
   return {
     isMemoryOnly: (key) => memory.raw.has(key),
     async list() {
-      return [...((await primary?.list()) ?? []), ...(await memory.list())];
+      const saved = (await primary?.list()) ?? { entries: [], unread: false };
+      return { ...saved, entries: [...saved.entries, ...(await memory.list()).entries] };
     },
     async get(key) {
       return (await memory.get(key)) ?? (await primary?.get(key)) ?? null;
@@ -157,7 +164,7 @@ function transactionDone(transaction: IDBTransaction): Promise<void> {
 
 /**
  * IndexedDB 저장소. factory를 얻지 못하면 null(대기열 없이 예전 동작).
- * 모든 동작은 예외를 삼키고 빈 값·false를 돌려준다.
+ * 모든 동작은 예외를 삼키고 실패를 값으로 돌려준다.
  */
 export function createIndexedDbPendingPhotoStore(factory: IDBFactory): PendingPhotoStore {
   let opening: Promise<IDBDatabase> | null = null;
@@ -234,9 +241,9 @@ export function createIndexedDbPendingPhotoStore(factory: IDBFactory): PendingPh
           return result;
         });
         if (broken.length > 0) await deleteBroken(broken);
-        return entries;
+        return { entries, unread: false };
       } catch {
-        return [];
+        return { entries: [], unread: true };
       }
     },
     async get(key) {

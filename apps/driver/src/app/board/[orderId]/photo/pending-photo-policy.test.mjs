@@ -9,6 +9,7 @@ import {
   isPendingPhotoDue,
   isPendingPhotoStaleForOrderStatus,
   isUncertainPendingSendFailure,
+  keepKnownPendingPhotos,
   needsPendingPhotoOrderRead,
   ordersLeftPendingQueue,
   nextPendingPhotoWakeAt,
@@ -482,6 +483,23 @@ test('올라가기를 기다리는 사진의 주문만 "사진 올리는 중"이
     entry({ orderId: 'failed', state: 'failed', bytes: null, lastFailure: 'TOO_LARGE' }),
   ]);
   assert.deepEqual([...uploading], ['waiting', 'sending']);
+});
+
+test('대기열을 읽지 못했으면 마지막으로 알던 사진을 그대로 두고, 새로 읽은 사진은 더한다', () => {
+  const known = [entry({ orderId: 'a' }), entry({ orderId: 'b' })];
+  const memory = [entry({ orderId: 'c' })];
+  assert.deepEqual(keepKnownPendingPhotos(known, []), known);
+  assert.deepEqual(
+    keepKnownPendingPhotos(known, memory).map((item) => item.orderId),
+    ['c', 'a', 'b'],
+  );
+  const newer = entry({ orderId: 'a', attempts: 7 });
+  assert.deepEqual(keepKnownPendingPhotos(known, [newer]), [newer, known[1]]);
+  // 그래서 지도는 읽기 실패를 "모두 올라감"으로 보지 않는다.
+  assert.deepEqual(
+    ordersLeftPendingQueue(new Set(['a', 'b']), keepKnownPendingPhotos(known, [])),
+    [],
+  );
 });
 
 test('대기열에서 빠진 사진의 주문을 찾는다(완료). 멈춘 사진은 다시 찍어야 하므로 아니다', () => {

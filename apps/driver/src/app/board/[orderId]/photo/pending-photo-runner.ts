@@ -398,10 +398,13 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
     return 'stale';
   }
 
+  const retrySoon = () => deps.now() + PENDING_PHOTO_BACKOFF_MS[0];
+
   async function runAllOnce(manual: boolean): Promise<number | null> {
     // 대기열이 비어 있으면(대부분의 경우) 세션도 묻지 않고 끝낸다.
-    const entries = await deps.store.list();
-    if (entries.length === 0) return null;
+    const { entries, unread } = await deps.store.list();
+    // 읽지 못했으면 비었다고 보지 않고 잠시 뒤 다시 읽는다.
+    if (entries.length === 0) return unread ? retrySoon() : null;
     // 12시간 만료와 사진 바이트 삭제는 세션과 무관하게 먼저 한다(로그아웃 상태로 앱을 열어도
     // 손님 문 앞 사진이 기기에 남지 않게). 멈춘 항목은 지금처럼 메타데이터만 남는다.
     await expireAllPendingPhotos(entries);
@@ -409,8 +412,9 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
     // 세션이 없으면(만료 포함) 만료 정리 말고는 아무것도 지우거나 보내지 않는다. 항목은 사용자 ID에 묶여 남는다.
     // 약한 신호로 세션 확인만 실패했을 수 있으므로 기다리는 사진이 있으면 잠시 뒤 다시 본다.
     if (!session) {
-      const waiting = (await deps.store.list()).some((entry) => entry.state !== 'failed');
-      return waiting ? deps.now() + PENDING_PHOTO_BACKOFF_MS[0] : null;
+      const listing = await deps.store.list();
+      const waiting = listing.entries.some((entry) => entry.state !== 'failed');
+      return waiting || listing.unread ? retrySoon() : null;
     }
     // 연결이 없으면 보내지 않는다. 연결 복구('online')가 다시 깨운다.
     const online = deps.isOnline();
@@ -430,8 +434,11 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
       await runOrderWith(session, entry.orderId, manual);
     }
     if (!online) return null;
-    const remaining = partitionPendingPhotosByUser(await deps.store.list(), session.userId).mine;
-    return nextPendingPhotoWakeAt(remaining);
+    const remaining = await deps.store.list();
+    const next = nextPendingPhotoWakeAt(
+      partitionPendingPhotosByUser(remaining.entries, session.userId).mine,
+    );
+    return remaining.unread ? Math.min(next ?? Number.POSITIVE_INFINITY, retrySoon()) : next;
   }
 
   return {

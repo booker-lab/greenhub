@@ -986,7 +986,7 @@ describe('메모리 저장소', () => {
       ['driver-1:order-2', { v: 1, userId: 'driver-1' }],
       ['driver-1:order-3', makeEntry({ orderId: 'order-9' })],
     ]);
-    const entries = await store.list();
+    const { entries } = await store.list();
     expect(entries.map((entry) => entry.orderId)).toEqual(['order-1']);
     expect([...store.raw.keys()]).toEqual(['driver-1:order-1']);
   });
@@ -1112,11 +1112,40 @@ describe('같은 주문에 다른 사진이 있을 때', () => {
     values.set('driver-1:order-1', { v: 1 });
     const store = createIndexedDbPendingPhotoStore(factory);
     await expect(store.add(makeEntry())).resolves.toBe('added');
-    await expect(store.list()).resolves.toHaveLength(1);
+    expect((await store.list()).entries).toHaveLength(1);
   });
 });
 
 describe('휴대폰 저장소를 쓸 수 없을 때', () => {
+  it('읽지 못한 것과 빈 것을 가른다. 읽지 못해도 앱 메모리의 사진은 돌려준다', async () => {
+    const { factory } = fakeIndexedDb();
+    const phone = createIndexedDbPendingPhotoStore(factory);
+    await expect(phone.list()).resolves.toEqual({ entries: [], unread: false });
+
+    const blocked = createIndexedDbPendingPhotoStore({
+      open: () => {
+        throw new Error('blocked');
+      },
+    } as unknown as IDBFactory);
+    await expect(blocked.list()).resolves.toEqual({ entries: [], unread: true });
+    const store = createFallbackPendingPhotoStore(blocked);
+    await expect(store.add(makeEntry())).resolves.toBe('added');
+    const listing = await store.list();
+    expect(listing.unread).toBe(true);
+    expect(listing.entries).toHaveLength(1);
+  });
+
+  it('대기열을 읽지 못하면 비었다고 보지 않고 잠시 뒤 다시 읽는다', async () => {
+    const harness = makeHarness({ entries: [makeEntry()], responses: [ack()] });
+    const { list } = harness.store;
+    harness.store.list = async () => ({ entries: [], unread: true });
+    await expect(harness.runner.runAll()).resolves.toBe(NOW + 30_000);
+    expect(harness.sent).toHaveLength(0);
+    harness.store.list = list;
+    await expect(harness.runner.runAll()).resolves.toBeNull();
+    expect(harness.sent).toHaveLength(1);
+  });
+
   it('저장하지 못한 사진은 메모리에 두고 알리며, 같은 규칙으로 바꾸고 지운다', async () => {
     const phone = createMemoryPendingPhotoStore();
     const store = createFallbackPendingPhotoStore({ ...phone, add: async () => 'failed' });
@@ -1126,7 +1155,7 @@ describe('휴대폰 저장소를 쓸 수 없을 때', () => {
     await expect(
       store.update('driver-1:order-1', KEY, (current) => ({ ...current, attempts: 5 })),
     ).resolves.toMatchObject({ attempts: 5 });
-    expect((await store.list()).map((entry) => entry.attempts)).toEqual([5]);
+    expect((await store.list()).entries.map((entry) => entry.attempts)).toEqual([5]);
     await store.delete('driver-1:order-1', KEY);
     await expect(store.get('driver-1:order-1')).resolves.toBeNull();
   });
@@ -1142,9 +1171,9 @@ describe('휴대폰 저장소를 쓸 수 없을 때', () => {
   it('저장소가 아예 없어도 같은 방법으로 담고 지운다', async () => {
     const store = createFallbackPendingPhotoStore(null);
     await expect(store.add(makeEntry())).resolves.toBe('added');
-    await expect(store.list()).resolves.toHaveLength(1);
+    expect((await store.list()).entries).toHaveLength(1);
     await store.clear();
-    await expect(store.list()).resolves.toEqual([]);
+    await expect(store.list()).resolves.toEqual({ entries: [], unread: false });
   });
 });
 

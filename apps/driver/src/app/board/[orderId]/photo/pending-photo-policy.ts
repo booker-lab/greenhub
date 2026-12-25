@@ -538,6 +538,15 @@ export function pendingPhotoUploadingOrderIds(
   return new Set(entries.filter((entry) => entry.state !== 'failed').map((entry) => entry.orderId));
 }
 
+/** 휴대폰 저장소를 읽지 못했을 때 보일 항목: 이번에 읽은 항목(앱 메모리)에 마지막으로 알던 저장 항목을 더한다. */
+export function keepKnownPendingPhotos(
+  saved: readonly PendingPhotoSummary[],
+  entries: readonly PendingPhotoSummary[],
+): PendingPhotoSummary[] {
+  const read = new Set(entries.map((entry) => entry.orderId));
+  return [...entries, ...saved.filter((entry) => !read.has(entry.orderId))];
+}
+
 /** 전에 올라가기를 기다리다가 지금은 대기열에 항목이 없는 주문(올라가 완료됨). 멈춘 항목은 남아 있으므로 넣지 않는다. */
 export function ordersLeftPendingQueue(
   before: ReadonlySet<string>,

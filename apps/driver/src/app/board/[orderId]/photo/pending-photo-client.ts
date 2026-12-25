@@ -19,6 +19,8 @@ import { probedAccessToken, requestSessionRecheck } from '@/lib/session-refresh'
 import { rememberCompletedOrder } from '../../_lib/recent-completion';
 import { finishAttachedPhotoDelivery } from './attached-photo-finish';
 import {
+  keepKnownPendingPhotos,
+  PENDING_PHOTO_BACKOFF_MS,
   PENDING_PHOTO_MESSAGES,
   type PendingPhotoEntry,
   type PendingPhotoSummary,
@@ -309,17 +311,24 @@ export function usePendingPhotos(userId: string | null | undefined): PendingPhot
     }
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // 마지막으로 읽은 휴대폰 저장 항목. 읽기에 실패하면 올라간 것으로 보지 않고 이 상태를 그대로 보인다.
+    let saved: PendingPhotoSummary[] = [];
     const load = () => {
-      void store.list().then((entries) => {
+      void store.list().then(({ entries, unread }) => {
         if (!active) return;
         const mine = entries.filter((entry) => entry.userId === userId).map(toPendingPhotoSummary);
-        setView({ ready: true, entries: mine });
-        // 보내는 중 표시가 끝나면(닫힌 탭의 흔적) "대기"로 다시 그린다.
+        if (!unread) {
+          saved = mine.filter((entry) => !store.isMemoryOnly(pendingPhotoEntryKey(entry)));
+        }
+        const shown = unread ? keepKnownPendingPhotos(saved, mine) : mine;
+        setView((view) => ({ ready: view.ready || !unread, entries: shown }));
+        // 보내는 중 표시가 끝나면(닫힌 탭의 흔적) "대기"로 다시 그린다. 읽지 못했으면 잠시 뒤 다시 읽는다.
         clearTimeout(timer);
-        const leaseEnds = mine
+        const wakeAt = shown
           .filter((entry) => entry.state === 'sending')
           .map((entry) => entry.leaseUntil - Date.now());
-        if (leaseEnds.length > 0) timer = setTimeout(load, Math.max(1_000, Math.min(...leaseEnds)));
+        if (unread) wakeAt.push(PENDING_PHOTO_BACKOFF_MS[0]);
+        if (wakeAt.length > 0) timer = setTimeout(load, Math.max(1_000, Math.min(...wakeAt)));
       });
     };
     load();
@@ -346,8 +355,10 @@ export function usePendingPhotoCount(): number {
     if (!store) return;
     let active = true;
     const load = () => {
-      void store.list().then((entries) => {
-        if (active) setCount(entries.length);
+      void store.list().then(({ entries, unread }) => {
+        // 읽지 못했으면 알던 수를 줄이지 않는다.
+        if (active)
+          setCount((known) => (unread ? Math.max(known, entries.length) : entries.length));
       });
     };
     load();
