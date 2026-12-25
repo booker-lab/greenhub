@@ -183,7 +183,7 @@ export function createRoundPaymentWorld() {
   /** 같은 상품을 또 주문할 때는 `sameItemAgain`으로 같은 상품 확인을 건너뛴다(확인 칸이 없는 예전 앱과 같다). */
   async function placeOrder(
     attempt = 'attempt-0001',
-    options: { sameItemAgain?: boolean; userId?: string } = {},
+    options: { sameItemAgain?: boolean; userId?: string; roundItemId?: string } = {},
   ): Promise<string> {
     const created = (await create.create('s', options.userId ?? 'u', {
       productId: 'p',
@@ -193,7 +193,7 @@ export function createRoundPaymentWorld() {
       deliveryAddress: { address: '경기도 이천시 중리천로 1', addressDetail: '1', zipCode: '1' },
       deliveryPhone: '010-1234-5678',
       roundId: 'r',
-      roundItems: [{ roundItemId: 'i', quantity: 1 }],
+      roundItems: [{ roundItemId: options.roundItemId ?? 'i', quantity: 1 }],
       clientOrderRequestId: attempt,
       ...(options.sameItemAgain ? {} : { acknowledgedOrders: [] }),
     })) as Data;
