@@ -637,8 +637,9 @@ function PendingOrderNotice({
         {PENDING_ROUND_ORDER_KEPT_NOTICE}
         {canReorder && ` ${PENDING_ROUND_ORDER_REORDER_NOTICE}`}
       </p>
-      <div className="mt-3 flex gap-2">
-        <Button className="flex-1" onClick={onResume}>
+      {/* 글자를 크게 쓰는 손님은 두 버튼이 한 줄에 들어가지 않는다. 글자가 잘리지 않게 줄을 바꾼다. */}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button className="flex-auto" onClick={onResume}>
           {RESUME_PAYMENT_LABEL}
         </Button>
         <Button variant="ghost" onClick={onCart}>
