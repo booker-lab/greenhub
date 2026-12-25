@@ -149,8 +149,12 @@ test('다음 배송지: 경로에서 처음 나오는 배송 중 주문만 고�
   assert.equal(pickNextDeliveryStop(route)?.id, 'mine-1');
   assert.equal(pickNextDeliveryStop([{ id: 'a', status: 'PREPARING' }]), null);
   assert.equal(pickNextDeliveryStop([]), null);
+  // 이미 찍어 사진이 올라가기를 기다리는 곳은 건너뛴다(배송 목록의 "다음 배송지"와 같은 규칙).
+  assert.equal(pickNextDeliveryStop(route, new Set(['mine-1']))?.id, 'mine-2');
+  assert.equal(pickNextDeliveryStop(route, new Set(['mine-1', 'mine-2'])), null);
   // 지도 탭은 이 판단으로 다음 배송지를 고르고, 없으면 안내만 보인다.
-  assert.match(mapSource, /const nextStop = pickNextDeliveryStop\(sorted\)/);
+  assert.match(mapSource, /const nextStop = pickNextDeliveryStop\(sorted, uploadingIds\)/);
+  assert.match(mapSource, /남은 배송지가 없어요\. 찍은 사진을 올리고 있어요\./);
   assert.match(mapSource, /아직 배송 중인 주문이 없어요/);
 });
 

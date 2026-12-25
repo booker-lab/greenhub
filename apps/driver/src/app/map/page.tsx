@@ -13,6 +13,8 @@ import {
   toDriverListReadError,
   toDriverListReadErrorKind,
 } from '@/lib/driver-list-read';
+import { usePendingPhotos } from '../board/[orderId]/photo/pending-photo-client';
+import { pendingPhotoUploadingOrderIds } from '../board/[orderId]/photo/pending-photo-policy';
 import { buildOrderMapLink, pickNextDeliveryStop } from './_lib/map-navigation-link';
 import {
   countHeldOrders,
@@ -202,12 +204,14 @@ export default function MapPage() {
   const heldCount = countHeldOrders(orders);
   // O(n²) 정렬이라 목록이 바뀔 때만 다시 계산한다.
   const sorted = useMemo(() => nearestNeighbor(stops), [stops]);
+  // 이미 찍어 사진이 올라가기를 기다리는 곳은 배송 목록과 같이 다음 배송지에서 빼고 따로 묶는다.
+  const uploadingIds = pendingPhotoUploadingOrderIds(usePendingPhotos(session?.user.id).entries);
   // 좌표가 없어 정렬 결과는 경로 순서가 아니므로 번호 대신 상태로 묶어 보인다(배송 중 → 수거 대기).
-  const groups = groupMapStops(sorted);
+  const groups = groupMapStops(sorted, uploadingIds);
   // 주문에는 배송지 좌표가 없으므로 여러 곳 경유 길안내 대신
   // 다음 배송지 1곳만 연다. 유효 좌표가 없으면 주소 검색 링크로 연다.
   // 다음 배송지는 이미 수거해 배송 중인 내 주문에서만 고른다.
-  const nextStop = pickNextDeliveryStop(sorted);
+  const nextStop = pickNextDeliveryStop(sorted, uploadingIds);
   const nextStopLink = nextStop ? buildOrderMapLink(nextStop) : null;
 
   return (
@@ -466,7 +470,9 @@ export default function MapPage() {
                     textAlign: 'center',
                   }}
                 >
-                  아직 배송 중인 주문이 없어요. 수거하고 배송을 시작하면 열 수 있어요.
+                  {stops.some((order) => uploadingIds.has(order.id))
+                    ? '남은 배송지가 없어요. 찍은 사진을 올리고 있어요.'
+                    : '아직 배송 중인 주문이 없어요. 수거하고 배송을 시작하면 열 수 있어요.'}
                 </p>
               )}
             </div>

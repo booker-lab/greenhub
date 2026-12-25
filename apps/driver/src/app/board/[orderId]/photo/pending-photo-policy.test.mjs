@@ -25,6 +25,7 @@ import {
   pendingPhotoManualReadyAt,
   pendingPhotoStaleOrderIds,
   pendingPhotoStatusMessage,
+  pendingPhotoUploadingOrderIds,
   readPendingPhotoEntry,
   recordPendingPhotoSend,
   toPendingPhotoSummary,
@@ -457,6 +458,15 @@ test('주문 조회가 보류·수거 대기로 보인 대기 항목만 멈출 �
     ]),
     ['held', 'prep'],
   );
+});
+
+test('올라가기를 기다리는 사진의 주문만 "사진 올리는 중"이다(멈춘 사진은 다시 찍어야 하므로 아니다)', () => {
+  const uploading = pendingPhotoUploadingOrderIds([
+    entry({ orderId: 'waiting' }),
+    entry({ orderId: 'sending', state: 'sending', leaseUntil: NOW + 1 }),
+    entry({ orderId: 'failed', state: 'failed', bytes: null, lastFailure: 'TOO_LARGE' }),
+  ]);
+  assert.deepEqual([...uploading], ['waiting', 'sending']);
 });
 
 test('보내기 직전 기록은 보내는 중 항목에만 보낸 횟수·마지막 보낸 시각을 남긴다', () => {

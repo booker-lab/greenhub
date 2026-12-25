@@ -511,6 +511,14 @@ export function pendingPhotoStaleOrderIds(
     .map((entry) => entry.orderId);
 }
 
+/**
+ * 문 앞 사진을 찍었고 올라가기를 기다리는 주문. 기사가 이미 다녀온 곳이므로 "다음 배송지"에서 빼고
+ * "사진 올리는 중"으로 묶는다(배송 목록·지도 공용). 멈춘 항목은 다시 찍어야 하므로 넣지 않는다.
+ */
+export function pendingPhotoUploadingOrderIds(entries: readonly PendingPhotoSummary[]): Set<string> {
+  return new Set(entries.filter((entry) => entry.state !== 'failed').map((entry) => entry.orderId));
+}
+
 /** 로그인한 사용자 항목과 다른 사용자 항목으로 나눈다. 실행은 내 항목만 하고 다른 사용자 항목은 지운다. */
 export function partitionPendingPhotosByUser<T extends { userId: string }>(
   entries: readonly T[],

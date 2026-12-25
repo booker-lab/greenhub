@@ -52,6 +52,7 @@ import {
   pendingPhotoBannerTitle,
   pendingPhotoStaleOrderIds,
   pendingPhotoStatusMessage,
+  pendingPhotoUploadingOrderIds,
 } from './[orderId]/photo/pending-photo-policy';
 
 /** 한 번에 수거 고르기 행 상태. null이면 고르기 모드가 아니다. */
@@ -306,6 +307,8 @@ export default function BoardClient() {
       pendingUnlisted.push(entry);
     }
   }
+  // 이미 찍어 사진이 올라가기를 기다리는 주문은 다녀온 곳이라 "다음 배송지"에서 빼고 따로 묶는다(지도 탭도 같다).
+  const uploadingIds = pendingPhotoUploadingOrderIds(pendingPhotos.entries);
   const pendingBannerVisible = !loading && !authRequired && pendingUnlisted.length > 0;
 
   // 대기열이 사진을 올려 완료로 수렴하면 목록을 다시 읽는다(그 주문은 배송 중에서 빠진다).
@@ -481,6 +484,7 @@ export default function BoardClient() {
           <DeliveryProgress
             preparing={preparing}
             delivering={delivering}
+            uploadingIds={uploadingIds}
             completedToday={completedToday}
           />
         )}
@@ -598,6 +602,7 @@ export default function BoardClient() {
                   tab={tab}
                   batch={batchSelection}
                   initiallyExpanded={showAllDelivering}
+                  uploadingIds={uploadingIds}
                 />
               </div>
             )
@@ -668,6 +673,7 @@ export default function BoardClient() {
                 tab={tab}
                 batch={batchSelection}
                 initiallyExpanded={showAllDelivering}
+                uploadingIds={uploadingIds}
               />
             </div>
           )}
@@ -931,6 +937,7 @@ function OrderList({
   tab,
   batch = null,
   initiallyExpanded = false,
+  uploadingIds,
 }: {
   orders: DriverListOrder[];
   tab: string;
@@ -938,6 +945,8 @@ function OrderList({
   batch?: BatchSelection | null;
   /** 처음부터 모든 행을 보인다. */
   initiallyExpanded?: boolean;
+  /** 문 앞 사진이 올라가기를 기다리는 주문 ID. */
+  uploadingIds: ReadonlySet<string>;
 }) {
   const [expanded, setExpanded] = useState(initiallyExpanded);
   // 고르기 모드는 배송일마다 묶고 모든 행을 보인다. 미리 고른 주문이 "더 보기" 뒤에 가려지지 않게 한다.
@@ -987,18 +996,19 @@ function OrderList({
   }
 
   // 배송 중 탭에서는 보류가 아닌 첫 배송지를 "다음 배송지"로 크게 보인다. 순서는 목록 응답 순서다.
-  // 보류 주문이 있으면 "배송할 주문"과 "보류" 묶음으로 나누고, 보류 묶음은 첫 화면 행 수를 따로 센다.
-  const delivering = tab === 'delivering' ? groupDeliveringOrders(orders) : null;
+  // 사진이 올라가기를 기다리거나 보류된 주문이 있으면 "배송할 주문"·"사진 올리는 중"·"보류"로 나누고, 뒤 두 묶음은 첫 화면 행 수를 따로 센다.
+  const delivering = tab === 'delivering' ? groupDeliveringOrders(orders, uploadingIds) : null;
   if (delivering) {
     const shown = expanded
       ? { ...delivering, hidden: 0 }
       : takeDeliveringFirstScreen(delivering, FIRST_SCREEN_ROWS);
     const nextCard = shown.next && <OrderCard order={shown.next} tab={tab} variant="next" />;
     const toDeliverTotal = delivering.rest.length + (delivering.next ? 1 : 0);
-    if (delivering.held.length > 0) {
+    if (delivering.held.length > 0 || delivering.uploading.length > 0) {
       // 더 보기는 가려진 행이 있는 묶음 끝에 그 묶음의 가려진 수로 둔다. 보류 묶음 밑에 두면 누른 뒤
       // 위쪽 "배송할 주문"에 행이 늘어 어디가 펼쳐졌는지 찾아야 한다.
       const restHidden = delivering.rest.length - shown.rest.length;
+      const uploadingHidden = delivering.uploading.length - shown.uploading.length;
       const heldHidden = delivering.held.length - shown.held.length;
       return (
         <>
@@ -1012,13 +1022,25 @@ function OrderList({
               footer={<ShowMoreButton hidden={restHidden} onClick={() => setExpanded(true)} />}
             />
           )}
-          <OrderGroup
-            title="보류"
-            total={delivering.held.length}
-            orders={shown.held}
-            tab={tab}
-            footer={<ShowMoreButton hidden={heldHidden} onClick={() => setExpanded(true)} />}
-          />
+          {delivering.uploading.length > 0 && (
+            <OrderGroup
+              title="사진 올리는 중"
+              hint="이미 다녀온 곳이에요. 사진이 올라가면 배송이 끝나요."
+              total={delivering.uploading.length}
+              orders={shown.uploading}
+              tab={tab}
+              footer={<ShowMoreButton hidden={uploadingHidden} onClick={() => setExpanded(true)} />}
+            />
+          )}
+          {delivering.held.length > 0 && (
+            <OrderGroup
+              title="보류"
+              total={delivering.held.length}
+              orders={shown.held}
+              tab={tab}
+              footer={<ShowMoreButton hidden={heldHidden} onClick={() => setExpanded(true)} />}
+            />
+          )}
         </>
       );
     }
@@ -1185,14 +1207,20 @@ function ShowMoreButton({ hidden, onClick }: { hidden: number; onClick: () => vo
 function DeliveryProgress({
   preparing,
   delivering,
+  uploadingIds,
   completedToday,
 }: {
   preparing: DriverListOrder[];
   delivering: DriverListOrder[];
+  /** 문 앞 사진이 올라가기를 기다리는 주문 ID. 남은 배송에서 빼고 따로 센다. */
+  uploadingIds: ReadonlySet<string>;
   completedToday: number | null;
 }) {
   const held = delivering.filter((order) => order.status === 'DELIVERY_HELD').length;
-  const toDeliver = delivering.length - held;
+  const uploading = delivering.filter(
+    (order) => order.status === 'DELIVERING' && uploadingIds.has(order.id),
+  ).length;
+  const toDeliver = delivering.length - held - uploading;
   // 배정 여부를 알면 수거는 내 주문만 세고, 아무도 맡지 않은 주문은 따로 센다.
   const preparingGroups = groupPreparingOrders(preparing);
   // 점 띠에는 내 수거만 그린다. 배정 여부를 모르는 이전 응답이면 예전처럼 수거 대기 전체를 그린다.
@@ -1232,6 +1260,12 @@ function DeliveryProgress({
         }}
       >
         <span className="whitespace-nowrap">남은 배송 {toDeliver}곳</span>
+        {uploading > 0 && (
+          <>
+            {' · '}
+            <span className="whitespace-nowrap">사진 올리는 중 {uploading}곳</span>
+          </>
+        )}
         {held > 0 && (
           <>
             {' · '}
