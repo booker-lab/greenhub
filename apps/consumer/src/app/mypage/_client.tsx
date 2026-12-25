@@ -158,7 +158,7 @@ function OrderCard({ order, onClick }: { order: Order; onClick: () => void }) {
               ? `상품 ${summary.productCount}종 · 총 수량 ${summary.totalQuantity}개`
               : `수량 ${order.quantity}개`}
           </p>
-          <p className="m-0 whitespace-nowrap tabular-nums" style={BOLD}>
+          <p className="m-0 max-w-full min-w-0 tabular-nums [overflow-wrap:anywhere]" style={BOLD}>
             {order.totalAmount.toLocaleString('ko-KR')}원
           </p>
         </div>

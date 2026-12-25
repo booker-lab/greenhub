@@ -512,7 +512,7 @@ function OrderSuccessContent() {
                       결제 금액
                     </p>
                     <p
-                      className="m-0 text-[24px] leading-[1.4]"
+                      className="m-0 max-w-full min-w-0 text-end text-[24px] leading-[1.4] [overflow-wrap:anywhere]"
                       style={{ fontWeight: 'var(--fw-bold)' }}
                     >
                       {successOrder.totalAmount.toLocaleString()}원

@@ -694,7 +694,7 @@ export default function CartPage() {
                           {!isGuest &&
                             (held ? (
                               <p className="m-0 mt-0.5 flex p-0">
-                                <StatusDot size={13} className="leading-[1.4] font-bold">
+                                <StatusDot size={13} className="leading-[1.4] font-bold whitespace-normal">
                                   {PENDING_ROUND_ORDER_ITEM_LABEL}
                                 </StatusDot>
                               </p>
@@ -781,7 +781,7 @@ export default function CartPage() {
                         </button>
                       </div>
                       <p
-                        className="m-0 ml-auto text-[19px] leading-[1.5] whitespace-nowrap tabular-nums"
+                        className="m-0 ml-auto max-w-full min-w-0 text-end text-[19px] leading-[1.5] tabular-nums [overflow-wrap:anywhere]"
                         style={{ fontWeight: 'var(--fw-bold)' }}
                       >
                         {(item.price * item.quantity).toLocaleString('ko-KR')}원

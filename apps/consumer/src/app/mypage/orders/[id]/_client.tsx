@@ -1599,7 +1599,10 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                   <p className="m-0 text-[18px]" style={TITLE_STYLE}>
                     결제 금액
                   </p>
-                  <p className="m-0 text-[24px] leading-[1.4]" style={BOLD}>
+                  <p
+                    className="m-0 max-w-full min-w-0 text-end text-[24px] leading-[1.4] [overflow-wrap:anywhere]"
+                    style={BOLD}
+                  >
                     {detail.totalAmount.toLocaleString('ko-KR')}원
                   </p>
                 </div>

@@ -44,9 +44,9 @@ export default function DeadlineStrip({ deadline }: { deadline: RoundDeadline })
       <span className="whitespace-pre-line">{label}</span>
       {countdownAt && (
         // 마운트 전에도 한 줄 자리를 잡아 둔다.
-        <span className="ml-auto whitespace-nowrap">{timeLeft ?? '\u00a0'}</span>
+        <span className="ml-auto text-end">{timeLeft ?? '\u00a0'}</span>
       )}
-      {detail && <span className="ml-auto whitespace-nowrap">{detail}</span>}
+      {detail && <span className="ml-auto text-end">{detail}</span>}
     </div>
   );
 }
