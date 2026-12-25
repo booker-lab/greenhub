@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
+import { createSourceLoader } from '../../../../test-support/load-source.mjs';
 
 const source = await readFile(new URL('./_client.tsx', import.meta.url), 'utf8');
 const helperSource = await readFile(new URL('./_detail.ts', import.meta.url), 'utf8');
@@ -1294,9 +1295,20 @@ test('주문 상세 하단에 주문번호와 함께 고객센터 전화 문의�
   assert.match(support, />\s*문의하기\s*</);
   assert.match(support, /주문번호 \{detail\.orderNumber\}/);
   assert.match(support, /<ButtonLink[^>]*href=\{PUBLIC_BUSINESS_INFO\.phoneHref\}/);
-  assert.match(support, /전화로 문의하기 \{PUBLIC_BUSINESS_INFO\.phone\}/);
+  assert.match(support, /\{PHONE_ACTION_LABEL\}/);
+  assert.match(source, /전화로 문의하기 <span className="whitespace-nowrap">\{PUBLIC_BUSINESS_INFO\.phone\}<\/span>/);
   // 번호를 화면 코드에 직접 적지 않는다.
   assert.doesNotMatch(source, /tel:\d|010-\d{4}-\d{4}/);
+});
+
+test('좁은 폭과 큰 글자에서 잘리지 않게 넓은 버튼의 높이를 고정하지 않는다', async () => {
+  assert.match(source, /const PRIMARY_ACTION = `min-h-14 [^`]*\$\{BUTTON_TEXT_WRAP\}`/);
+  assert.match(source, /const SECONDARY_ACTION = `min-h-\[50px\] [^`]*\$\{BUTTON_TEXT_WRAP\}`/);
+  assert.doesNotMatch(source, /(?<!min-)h-\[50px\]/);
+  const { BUTTON_TEXT_WRAP } = createSourceLoader({})('@/lib/touch-target');
+  for (const name of ['h-auto', 'break-keep', 'whitespace-normal']) {
+    assert.ok(BUTTON_TEXT_WRAP.split(' ').includes(name), name);
+  }
 });
 
 test('문의하기에 카카오톡 채널 상담과 주문번호 복사를 둔다(빠진 기능 4순위)', () => {
@@ -1308,7 +1320,7 @@ test('문의하기에 카카오톡 채널 상담과 주문번호 복사를 둔�
   assert.match(support, />\s*주문번호 복사\s*</);
   assert.match(support, /copyOrderNumber\([\s\S]*detail\.orderNumber/);
   // 카카오톡 상담이 전화보다 먼저 보인다.
-  assert.ok(support.indexOf('카카오톡으로 문의하기') < support.indexOf('전화로 문의하기'));
+  assert.ok(support.indexOf('카카오톡으로 문의하기') < support.indexOf('{PHONE_ACTION_LABEL}'));
   // 채널 주소를 화면 코드에 직접 적지 않는다.
   assert.doesNotMatch(source, /pf\.kakao\.com/);
 });

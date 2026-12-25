@@ -13,6 +13,7 @@ import { useRef, useState } from 'react';
 import { Button } from '@/components/Button';
 import { LoadingButton } from '@/components/LoadingButton';
 import type { ConfirmDialogContent, ConfirmRow } from '@/lib/confirm-dialog-content';
+import { BUTTON_TEXT_WRAP } from '@/lib/touch-target';
 
 /** 확인창 상태. 닫힘 → 열림 → 처리 중(확정을 누른 뒤 요청이 끝날 때까지) 중 하나다. */
 export type ConfirmDialogState = 'closed' | 'open' | 'submitting';
@@ -93,7 +94,7 @@ export function ConfirmDialog({
                     type="button"
                     variant="secondary"
                     size="md"
-                    className="max-sm:w-full"
+                    className={`min-h-11 max-sm:w-full ${BUTTON_TEXT_WRAP}`}
                     disabled={submitting}
                     onClick={onClose}
                     data-autofocus
@@ -103,7 +104,7 @@ export function ConfirmDialog({
                   <LoadingButton
                     type="button"
                     size="md"
-                    className="max-sm:w-full"
+                    className={`min-h-11 max-sm:w-full ${BUTTON_TEXT_WRAP}`}
                     loading={submitting}
                     onClick={() => {
                       if (state === 'open') onConfirm();

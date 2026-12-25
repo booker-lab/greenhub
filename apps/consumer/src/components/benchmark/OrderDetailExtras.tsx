@@ -3,21 +3,25 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { OrderBenchmarkExtras } from '@/app/mypage/orders/[id]/_detail';
 import { CARE_GUIDE_SECTION_ID } from '@/app/products/[id]/_lib/section-ids';
-import { Button } from '@/components/Button';
+import { LoadingButton } from '@/components/LoadingButton';
 import { SECTION_TITLE, TITLE_STYLE } from '@/components/PageFrame';
 import { useCart } from '@/hooks/useCart';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { isFeatureOn } from '@/lib/features';
 import { roundItemCartInput } from '@/lib/round-quick-add';
 import { fetchNeedsOptionChoice } from '@/lib/round-quick-add-options';
+import { BUTTON_TEXT_WRAP } from '@/lib/touch-target';
 import OrderReviews from './OrderReviews';
 
 // MY 주문 상세의 벤치마킹 비교 기능: 옵션·선물 표시, 후기 쓰기, 다시 주문하기, 관리 안내.
 
 const REVIEWABLE = new Set(['DELIVERED', 'PICKED_UP', 'REVIEWED']);
+
+/** 옵션 확인이 아주 빨리 끝나도 이만큼은 다시 받지 않는다(hooks/useQuickAdd와 같은 값). */
+const MIN_LOCK_MS = 600;
 
 export default function OrderDetailExtras({
   orderId,
@@ -42,6 +46,9 @@ export default function OrderDetailExtras({
   const reorderOn = isFeatureOn('reorder') && isRoundOrder;
   const { currentRound } = useSaleRounds(reorderOn ? storeId : null);
   const [reorderMessage, setReorderMessage] = useState<string | null>(null);
+  // 누름은 다시 그리기보다 빨리 이어질 수 있어 잠금은 ref로 판단하고, 화면에는 상태로 보인다(hooks/useQuickAdd와 같다).
+  const reorderLocked = useRef(false);
+  const [reordering, setReordering] = useState(false);
 
   const nameOf = (id: string) => items.find((item) => item.id === id)?.productName ?? '상품';
   const optionLines = isFeatureOn('option-sheet')
@@ -72,6 +79,55 @@ export default function OrderDetailExtras({
     !(isFeatureOn('care-guide') && REVIEWABLE.has(status))
   ) {
     return null;
+  }
+
+  /** 담을 수 있는 상품을 담는다. 모두 담았으면 장바구니로 옮기고 true, 아니면 이유를 알리고 false. */
+  async function addReorderItems(): Promise<boolean> {
+    // 옵션(화분 등)을 골라야 하는 상품은 옵션 없이 담지 않는다. 상품 화면에서 골라 담게 안내한다.
+    const needsOptions = await Promise.all(
+      reorderable.map((entry) => fetchNeedsOptionChoice(entry.roundItem!.productId)),
+    );
+    let added = 0;
+    let skipped = 0;
+    let failure: string | null = null;
+    reorderable.forEach((entry, index) => {
+      if (needsOptions[index]) {
+        skipped += 1;
+        return;
+      }
+      const result = addItem(roundItemCartInput(entry.roundItem!, entry.item.quantity));
+      if (result.ok) added += 1;
+      else failure = '장바구니에 다른 회차 상품이 있어 담지 못했어요.';
+    });
+    if (added > 0 && skipped === 0) {
+      router.push('/cart');
+      return true;
+    }
+    setReorderMessage(
+      skipped > 0
+        ? `${added > 0 ? `${added}개 상품을 담았어요. ` : ''}화분 등 옵션을 골라야 하는 상품 ${skipped}개는 상품 화면에서 옵션을 골라 담아 주세요.`
+        : (failure ?? '담을 상품이 없어요.'),
+    );
+    return false;
+  }
+
+  async function reorder() {
+    if (reorderLocked.current) return;
+    reorderLocked.current = true;
+    setReordering(true);
+    setReorderMessage(null);
+    const minimum = new Promise((resolve) => setTimeout(resolve, MIN_LOCK_MS));
+    let leaving = false;
+    try {
+      leaving = await addReorderItems();
+    } catch {
+      setReorderMessage('장바구니에 담지 못했어요. 다시 눌러 주세요.');
+    }
+    // 장바구니로 옮겨 가는 동안에는 이 화면이 닫힐 때까지 잠가 둔다.
+    if (leaving) return;
+    await minimum;
+    reorderLocked.current = false;
+    setReordering(false);
   }
 
   return (
@@ -149,45 +205,18 @@ export default function OrderDetailExtras({
 
       {reorderOn && (
         <div>
-          <Button
-            className="w-full font-bold"
+          <LoadingButton
+            className={`min-h-[50px] w-full font-bold ${BUTTON_TEXT_WRAP}`}
             variant="secondary"
             size="lg"
             disabled={reorderable.length === 0}
-            onClick={async () => {
-              // 옵션(화분 등)을 골라야 하는 상품은 옵션 없이 담지 않는다. 상품 화면에서 골라 담게 안내한다.
-              const needsOptions = await Promise.all(
-                reorderable.map((entry) => fetchNeedsOptionChoice(entry.roundItem!.productId)),
-              );
-              let added = 0;
-              let skipped = 0;
-              let failure: string | null = null;
-              reorderable.forEach((entry, index) => {
-                if (needsOptions[index]) {
-                  skipped += 1;
-                  return;
-                }
-                const result = addItem(roundItemCartInput(entry.roundItem!, entry.item.quantity));
-                if (result.ok) added += 1;
-                else failure = '장바구니에 다른 회차 상품이 있어 담지 못했어요.';
-              });
-              if (added > 0 && skipped === 0) {
-                router.push('/cart');
-                return;
-              }
-              if (skipped > 0) {
-                setReorderMessage(
-                  `${added > 0 ? `${added}개 상품을 담았어요. ` : ''}화분 등 옵션을 골라야 하는 상품 ${skipped}개는 상품 화면에서 옵션을 골라 담아 주세요.`,
-                );
-                return;
-              }
-              setReorderMessage(failure ?? '담을 상품이 없어요.');
-            }}
+            loading={reordering}
+            onClick={reorder}
           >
             {reorderable.length > 0
-              ? `이번 회차로 다시 주문하기 (${reorderable.length}개 상품)`
+              ? `이번 회차로 다시 주문하기 (${reorderable.length}개\u00a0상품)`
               : '이번 회차에는 같은 상품이 없어요'}
-          </Button>
+          </LoadingButton>
           {reorderMessage && (
             <p role="alert" className="m-0 mt-1.5 text-sm" style={{ color: 'var(--color-danger)' }}>
               {reorderMessage}
