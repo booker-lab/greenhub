@@ -6,8 +6,10 @@ import {
   decidePendingPhotoOutcome,
   expirePendingPhoto,
   isPendingPhotoDue,
+  isPendingPhotoOlderThanHold,
   isPendingPhotoStaleForOrderStatus,
   isUncertainPendingSendFailure,
+  needsPendingPhotoOrderRead,
   nextPendingPhotoWakeAt,
   PENDING_PHOTO_BACKOFF_MS,
   PENDING_PHOTO_LEASE_MS,
@@ -25,10 +27,8 @@ import {
   pendingPhotoStatusMessage,
   readPendingPhotoEntry,
   recordPendingPhotoSend,
-  shouldEnqueuePendingPhoto,
   toPendingPhotoSummary,
 } from './pending-photo-policy.ts';
-import { isUncertainPhotoUploadFailure, PHOTO_UPLOAD_MESSAGES } from './photo-upload-policy.ts';
 
 const NOW = Date.UTC(2026, 10, 13, 9, 0, 0);
 const KEY = '0f8c2a4e-6d1b-4c3a-9e2f-7a5b8c9d0e1f';
@@ -71,84 +71,58 @@ test('저장 키·잠금 이름은 사용자·주문 단위다', () => {
   assert.equal(pendingPhotoLockName('order-1'), 'pending-photo:order-1');
 });
 
-test('대기열에는 보내기 전 실패와 불확실한 결과만 넣는다(확정 거절은 화면 안내 그대로)', () => {
-  assert.equal(shouldEnqueuePendingPhoto({ phase: 'pre-send', reason: 'OFFLINE' }), true);
-  assert.equal(shouldEnqueuePendingPhoto({ phase: 'pre-send', reason: 'ORDER_UNKNOWN' }), true);
+test('결과가 불확실한 실패는 네트워크·서버·응답 미확인뿐이다', () => {
   for (const kind of ALL_KINDS) {
     assert.equal(
-      shouldEnqueuePendingPhoto({ phase: 'sent', failure: kind }),
+      isUncertainPendingSendFailure(kind),
       ['NETWORK', 'SERVER', 'ACK_UNCONFIRMED'].includes(kind),
       kind,
     );
-    // 불확실 판정은 사진 화면 판정(photo-upload-policy)과 같다.
-    assert.equal(isUncertainPendingSendFailure(kind), isUncertainPhotoUploadFailure(kind), kind);
   }
 });
 
-test('새 항목은 보낸 키·바이트를 그대로 두고 불확실 결과면 30초 이후에 처음 다시 보낸다', () => {
+test('새 항목은 찍은 사진·키를 그대로 두고, 보낸 적이 없으며 바로 보낼 차례다', () => {
   const photo = bytes(32);
-  const sent = createPendingPhotoEntry({
+  const base = {
     userId: 'driver-1',
     orderId: 'order-1',
     storeId: 'store-1',
     idempotencyKey: KEY,
     bytes: photo,
     now: NOW,
-    random: 0,
-    input: { phase: 'sent', failure: 'NETWORK' },
-  });
-  assert.ok(sent);
-  assert.equal(sent.bytes, photo);
-  assert.equal(sent.idempotencyKey, KEY);
-  assert.equal(sent.attempts, 1);
-  assert.equal(sent.lastAttemptAt, NOW);
-  assert.equal(sent.state, 'waiting');
-  assert.equal(sent.nextAttemptAt, NOW + 30_000);
-  assert.equal(sent.leaseUntil, 0);
-
-  const offline = createPendingPhotoEntry({
-    userId: 'driver-1',
-    orderId: 'order-1',
-    storeId: null,
-    idempotencyKey: KEY,
-    bytes: photo,
-    now: NOW,
-    random: 0.5,
-    input: { phase: 'pre-send', reason: 'OFFLINE' },
-  });
-  assert.equal(offline.storeId, null);
-  assert.equal(offline.attempts, 0);
-  assert.equal(offline.lastAttemptAt, 0);
-  assert.equal(offline.nextAttemptAt, NOW);
-
-  // 확정 거절은 항목을 만들지 않는다.
-  assert.equal(
-    createPendingPhotoEntry({
-      userId: 'driver-1',
-      orderId: 'order-1',
-      storeId: 'store-1',
-      idempotencyKey: KEY,
-      bytes: photo,
-      now: NOW,
-      random: 0,
-      input: { phase: 'sent', failure: 'STATE_CONFLICT' },
-    }),
-    null,
-  );
+  };
+  const created = createPendingPhotoEntry(base);
+  assert.ok(created);
+  assert.equal(created.bytes, photo);
+  assert.equal(created.idempotencyKey, KEY);
+  assert.equal(created.createdAt, NOW);
+  assert.equal(created.attempts, 0);
+  assert.equal(created.lastAttemptAt, 0);
+  assert.equal(created.lastFailure, null);
+  assert.equal(created.state, 'waiting');
+  assert.equal(created.leaseUntil, 0);
+  assert.equal(isPendingPhotoDue(created, NOW), true);
+  // 신호 없이 연 주문은 판매자 ID를 모른 채 저장한다.
+  assert.equal(createPendingPhotoEntry({ ...base, storeId: null })?.storeId, null);
   // 형식이 맞지 않는 키·주문 ID면 만들지 않는다.
-  assert.equal(
-    createPendingPhotoEntry({
-      userId: 'driver-1',
-      orderId: 'order/1',
-      storeId: 'store-1',
-      idempotencyKey: KEY,
-      bytes: photo,
-      now: NOW,
-      random: 0,
-      input: { phase: 'sent', failure: 'NETWORK' },
-    }),
-    null,
-  );
+  assert.equal(createPendingPhotoEntry({ ...base, orderId: 'order/1' }), null);
+  assert.equal(createPendingPhotoEntry({ ...base, idempotencyKey: 'x' }), null);
+});
+
+test('판매자 ID를 모르거나, 보낸 적 없이 촬영 때 보류 표시를 몰랐던 항목만 보내기 전에 주문을 확인한다', () => {
+  assert.equal(needsPendingPhotoOrderRead(entry({ storeId: null })), true);
+  assert.equal(needsPendingPhotoOrderRead(entry({ attempts: 0 })), true);
+  assert.equal(needsPendingPhotoOrderRead(entry({ attempts: 0, expectedHoldAt: null })), false);
+  // 이미 보낸 항목은 처음 보낸 내용 그대로 다시 보낸다.
+  assert.equal(needsPendingPhotoOrderRead(entry({ attempts: 1 })), false);
+});
+
+test('사진을 저장한 뒤에 생긴 보류만 예전 사진으로 본다', () => {
+  assert.equal(isPendingPhotoOlderThanHold(entry(), new Date(NOW + 1).toISOString()), true);
+  assert.equal(isPendingPhotoOlderThanHold(entry(), new Date(NOW - 1).toISOString()), false);
+  for (const holdAt of [null, undefined, 'not-a-date']) {
+    assert.equal(isPendingPhotoOlderThanHold(entry(), holdAt), false, String(holdAt));
+  }
 });
 
 test('재시도 간격은 30초·1분·2분·5분 상한이고 흔들림은 더하기만 한다', () => {
@@ -233,9 +207,9 @@ test('ACK는 끝, 불확실은 간격을 두고 다시(보낸 횟수 증가), �
 
   const terminal = [
     [{ failure: 'AUTHORITY', status: 403 }, 'AUTHORITY', PENDING_PHOTO_MESSAGES.AUTHORITY],
-    [{ failure: 'NOT_FOUND', status: 404 }, 'NOT_FOUND', PHOTO_UPLOAD_MESSAGES.NOT_FOUND],
-    [{ failure: 'TOO_LARGE', status: 413 }, 'TOO_LARGE', PHOTO_UPLOAD_MESSAGES.TOO_LARGE],
-    [{ failure: 'REJECTED', status: 400 }, 'REJECTED', PHOTO_UPLOAD_MESSAGES.REJECTED],
+    [{ failure: 'NOT_FOUND', status: 404 }, 'NOT_FOUND', PENDING_PHOTO_MESSAGES.NOT_FOUND],
+    [{ failure: 'TOO_LARGE', status: 413 }, 'TOO_LARGE', PENDING_PHOTO_MESSAGES.TOO_LARGE],
+    [{ failure: 'REJECTED', status: 400 }, 'REJECTED', PENDING_PHOTO_MESSAGES.REJECTED],
   ];
   for (const [result, failure, message] of terminal) {
     const outcome = decidePendingPhotoOutcome({
@@ -405,10 +379,6 @@ test('배지·안내 문구', () => {
   assert.equal(PENDING_PHOTO_MESSAGES.COMPLETED, '배송 완료 사진을 올렸어요');
   assert.equal(pendingPhotoBannerTitle(3), '처리 중인 사진 3건');
   assert.equal(pendingPhotoStatusMessage(entry(), NOW), PENDING_PHOTO_MESSAGES.WAITING);
-  // 화면 안내와 같은 문구를 쓴다.
-  assert.equal(PENDING_PHOTO_MESSAGES.NOT_FOUND, PHOTO_UPLOAD_MESSAGES.NOT_FOUND);
-  assert.equal(PENDING_PHOTO_MESSAGES.TOO_LARGE, PHOTO_UPLOAD_MESSAGES.TOO_LARGE);
-  assert.equal(PENDING_PHOTO_MESSAGES.REJECTED, PHOTO_UPLOAD_MESSAGES.REJECTED);
 });
 
 test('촬영 때 본 보류 표시(expectedHoldAt)는 항목에 남고, 없는 이전 항목은 그대로 읽는다(형식 버전 그대로)', () => {
@@ -430,8 +400,6 @@ test('촬영 때 본 보류 표시(expectedHoldAt)는 항목에 남고, 없는 �
     idempotencyKey: KEY,
     bytes: bytes(),
     now: NOW,
-    random: 0,
-    input: { phase: 'sent', failure: 'NETWORK' },
     expectedHoldAt: null,
   });
   assert.equal(created?.expectedHoldAt, null);
@@ -442,8 +410,6 @@ test('촬영 때 본 보류 표시(expectedHoldAt)는 항목에 남고, 없는 �
     idempotencyKey: KEY,
     bytes: bytes(),
     now: NOW,
-    random: 0,
-    input: { phase: 'pre-send', reason: 'OFFLINE' },
   });
   assert.equal(unknown && 'expectedHoldAt' in unknown, false);
 });
@@ -465,7 +431,6 @@ test('촬영 뒤 새 보류로 거절(STALE_HOLD)되면 다시 보내지 않고 
     pendingPhotoStatusMessage(outcome.entry, NOW),
     '보류 뒤 다시 배송 중이라 예전 사진은 쓸 수 없어요. 사진을 다시 찍어 주세요.',
   );
-  assert.equal(PENDING_PHOTO_MESSAGES.STALE_HOLD, PHOTO_UPLOAD_MESSAGES.STALE_HOLD);
 });
 
 test('주문 조회가 보류·수거 대기로 보인 대기 항목만 멈출 대상이다(완료·배송 중·멈춘 항목은 아니다)', () => {

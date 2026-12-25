@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApiTimeoutError } from '../../../../lib/api-timeout';
 import {
+  createPendingPhotoEntry,
   PENDING_PHOTO_LEASE_MS,
   PENDING_PHOTO_MAX_AGE_MS,
   type PendingPhotoEntry,
@@ -13,7 +14,10 @@ import {
   type PendingPhotoSession,
   type PendingPhotoStoreIdRead,
 } from './pending-photo-runner';
-import { createMemoryPendingPhotoStore } from './pending-photo-store';
+import {
+  createFallbackPendingPhotoStore,
+  createMemoryPendingPhotoStore,
+} from './pending-photo-store';
 import { sendRoundDirectPhoto } from './round-direct-send';
 
 const NOW = Date.UTC(2026, 10, 13, 9, 0, 0);
@@ -71,6 +75,7 @@ function makeHarness(
     responses?: Array<Response | Error | (() => Promise<Response>)>;
     sessions?: Array<PendingPhotoSession | null>;
     storeIdRead?: PendingPhotoStoreIdRead;
+    finishAttached?: PendingPhotoRunnerDeps['finishAttached'];
     locks?: PendingPhotoLockManager | null;
     online?: boolean;
     now?: number;
@@ -129,6 +134,7 @@ function makeHarness(
       storeIdReads.push(orderId);
       return options.storeIdRead ?? { kind: 'ok', storeId: 'store-1' };
     },
+    finishAttached: options.finishAttached,
     now: () => now,
     random: () => 0,
     isOnline: () => options.online ?? true,
@@ -238,7 +244,8 @@ describe('사진 업로드 대기열 실행기', () => {
       sessions: [null],
     });
 
-    await expect(harness.runner.runAll()).resolves.toBeNull();
+    // 약한 신호로 세션 확인만 실패했을 수 있어 기다리는 사진이 있으면 30초 뒤 다시 본다.
+    await expect(harness.runner.runAll()).resolves.toBe(NOW + 30_000);
     await expect(harness.runner.runOrder('order-1')).resolves.toBe('no-session');
     expect(harness.sent).toHaveLength(0);
     expect(harness.store.raw.size).toBe(2);
@@ -661,6 +668,130 @@ describe('보내기 직전 시도 기록(탭이 보내는 도중 닫혀도 남�
   });
 });
 
+describe('저장부터 하고 실행기 하나가 보낸다', () => {
+  const fresh = (overrides: { expectedHoldAt?: string | null; storeId?: string | null } = {}) => {
+    const entry = createPendingPhotoEntry({
+      userId: 'driver-1',
+      orderId: 'order-1',
+      storeId: 'store-1',
+      idempotencyKey: KEY,
+      bytes: photoBytes(),
+      now: NOW,
+      expectedHoldAt: null,
+      ...overrides,
+    });
+    if (!entry) throw new Error('항목을 만들지 못함');
+    return entry;
+  };
+
+  it('방금 저장한 사진은 바로 보내고, 겹친 실행이 와도 완료 요청은 한 번이다', async () => {
+    const harness = makeHarness({ entries: [fresh()], responses: [ack()] });
+
+    await Promise.all([
+      harness.runner.runAll(),
+      harness.runner.runOrder('order-1', { manual: true }),
+      harness.runner.runAll(),
+    ]);
+
+    expect(harness.sent).toHaveLength(1);
+    expect(harness.completed).toHaveLength(1);
+    expect(harness.store.raw.size).toBe(0);
+  });
+
+  it('처음 보낼 때 로그인이 만료됐어도 사진은 남고, 새 세션이 생기면 같은 사진으로 끝낸다', async () => {
+    const harness = makeHarness({
+      entries: [fresh()],
+      sessions: [
+        { userId: 'driver-1', accessToken: 'expired' },
+        { userId: 'driver-1', accessToken: 'expired' },
+        { userId: 'driver-1', accessToken: 'renewed' },
+      ],
+      responses: [json(401, {}), ack()],
+    });
+
+    await expect(harness.runner.runOrder('order-1')).resolves.toBe('paused');
+    const waiting = harness.store.raw.get('driver-1:order-1') as PendingPhotoEntry;
+    expect(waiting.lastFailure).toBe('SESSION');
+    expect(waiting.bytes).not.toBeNull();
+
+    harness.advance(60_000);
+    await expect(harness.runner.runOrder('order-1')).resolves.toBe('done');
+    expect(harness.sent.map((request) => request.idempotencyKey)).toEqual([KEY, KEY]);
+    expect(harness.completed).toHaveLength(1);
+  });
+
+  it('촬영 때 보류 표시를 몰랐으면 보내기 전에 확인해 함께 싣는다', async () => {
+    const holdAt = new Date(NOW - 3_600_000).toISOString();
+    const harness = makeHarness({
+      entries: [fresh({ expectedHoldAt: undefined })],
+      storeIdRead: { kind: 'ok', storeId: 'store-1', holdAt },
+      responses: [ack()],
+    });
+    await expect(harness.runner.runOrder('order-1')).resolves.toBe('done');
+    expect(harness.storeIdReads).toEqual(['order-1']);
+    expect(harness.sent[0].expectedHoldAt).toBe(holdAt);
+  });
+
+  it('사진을 저장한 뒤 보류된 주문이면 보내지 않고 멈춘다', async () => {
+    const harness = makeHarness({
+      entries: [fresh({ expectedHoldAt: undefined })],
+      storeIdRead: {
+        kind: 'ok',
+        storeId: 'store-1',
+        holdAt: new Date(NOW + 60_000).toISOString(),
+      },
+    });
+    harness.advance(120_000);
+    await expect(harness.runner.runOrder('order-1')).resolves.toBe('failed');
+    const entry = harness.store.raw.get('driver-1:order-1') as PendingPhotoEntry;
+    expect(entry.lastFailure).toBe('STALE_HOLD');
+    expect(entry.bytes).toBeNull();
+    expect(harness.sent).toHaveLength(0);
+    expect(harness.failed).toHaveLength(1);
+  });
+
+  it('다른 키의 사진이 이미 연결된 채 완료만 빠졌으면 한 번 마무리하고 완료로 끝낸다', async () => {
+    const calls: unknown[] = [];
+    const conflict = () => json(409, { code: 'DRIVER_ORDER_STATE_CONFLICT' });
+    const harness = makeHarness({
+      entries: [fresh()],
+      responses: [conflict()],
+      finishAttached: async (args) => {
+        calls.push(args);
+        return true;
+      },
+    });
+    await expect(harness.runner.runOrder('order-1')).resolves.toBe('done');
+    expect(calls).toEqual([{ orderId: 'order-1', storeId: 'store-1', token: 'token-1' }]);
+    expect(harness.completed).toHaveLength(1);
+
+    // 마무리하지 못했으면(배송 중이 아님·거절·불확실) 멈춘다.
+    const stuck = makeHarness({
+      entries: [fresh()],
+      responses: [conflict()],
+      finishAttached: async () => false,
+    });
+    await expect(stuck.runner.runOrder('order-1')).resolves.toBe('failed');
+    expect(stuck.completed).toHaveLength(0);
+  });
+
+  it('마무리는 상태 충돌이 확정됐을 때만 하고 다른 실패에는 하지 않는다', async () => {
+    for (const response of [json(503, {}), json(403, {}), json(404, {}), json(401, {})]) {
+      let calls = 0;
+      const harness = makeHarness({
+        entries: [fresh()],
+        responses: [response],
+        finishAttached: async () => {
+          calls += 1;
+          return true;
+        },
+      });
+      await harness.runner.runOrder('order-1');
+      expect(calls).toBe(0);
+    }
+  });
+});
+
 describe('세션 없이도 하는 12시간 만료 정리', () => {
   it('로그아웃 상태로 앱을 열어도 12시간 지난 항목은 바이트를 지운 채 멈추고, 그 밖의 항목은 그대로 둔다', async () => {
     const harness = makeHarness({
@@ -676,7 +807,7 @@ describe('세션 없이도 하는 12시간 만료 정리', () => {
       sessions: [null],
     });
 
-    await expect(harness.runner.runAll()).resolves.toBeNull();
+    await expect(harness.runner.runAll()).resolves.toBe(NOW + 30_000);
 
     for (const key of ['driver-1:old', 'driver-2:old-2']) {
       const entry = harness.store.raw.get(key) as PendingPhotoEntry;
@@ -716,7 +847,40 @@ describe('메모리 저장소', () => {
   });
 });
 
-describe('회차 직배송 사진 보내기(화면·대기열 공용)', () => {
+describe('휴대폰 저장소를 쓸 수 없을 때', () => {
+  it('저장하지 못한 사진은 메모리에 두고 알리며, 저장되면 메모리에 남기지 않는다', async () => {
+    const phone = createMemoryPendingPhotoStore();
+    let full = true;
+    const store = createFallbackPendingPhotoStore({
+      ...phone,
+      put: async (entry) => (full ? false : phone.put(entry)),
+    });
+    await expect(store.put(makeEntry())).resolves.toBe(true);
+    expect(store.isMemoryOnly('driver-1:order-1')).toBe(true);
+    expect(phone.raw.size).toBe(0);
+    await expect(
+      store.update('driver-1:order-1', (current) => ({ ...current, attempts: 5 })),
+    ).resolves.toMatchObject({ attempts: 5 });
+    expect((await store.list()).map((entry) => entry.attempts)).toEqual([5]);
+
+    full = false;
+    await store.put(makeEntry());
+    expect(store.isMemoryOnly('driver-1:order-1')).toBe(false);
+    await expect(store.list()).resolves.toHaveLength(1);
+    await store.delete('driver-1:order-1');
+    await expect(store.get('driver-1:order-1')).resolves.toBeNull();
+  });
+
+  it('저장소가 아예 없어도 같은 방법으로 담고 지운다', async () => {
+    const store = createFallbackPendingPhotoStore(null);
+    await expect(store.put(makeEntry())).resolves.toBe(true);
+    await expect(store.list()).resolves.toHaveLength(1);
+    await store.clear();
+    await expect(store.list()).resolves.toEqual([]);
+  });
+});
+
+describe('회차 직배송 사진 보내기', () => {
   const photo = new Blob([photoBytes()], { type: 'image/jpeg' });
   const send = (response: Response | Error) =>
     sendRoundDirectPhoto({

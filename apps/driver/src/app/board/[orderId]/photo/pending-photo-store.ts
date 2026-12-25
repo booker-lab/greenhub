@@ -5,7 +5,8 @@
  * - 저장하는 값은 pending-photo-policy의 항목뿐이다(토큰·주소·받는 분 같은 개인정보는 넣지 않는다).
  * - 읽을 때 형식이 맞지 않는 항목은 버리고 지운다(fail-closed).
  * - IndexedDB가 막혀 있거나(사생활 보호 모드·저장소 차단) 실패해도 화면으로 예외를 던지지 않는다.
- *   읽기는 빈 값, 쓰기는 false로 돌려주고, 화면은 대기열 없이 예전 동작·예전 안내로 남는다.
+ *   읽기는 빈 값, 쓰기는 false로 돌려준다. 이때 새 사진은 앱 메모리에만 두고 같은 실행기로 보낸다
+ *   (createFallbackPendingPhotoStore).
  */
 
 import {
@@ -39,7 +40,7 @@ export function pendingPhotoEntryKey(entry: Pick<PendingPhotoEntry, 'userId' | '
   return pendingPhotoKey(entry.userId, entry.orderId);
 }
 
-/** 테스트용 메모리 저장소. 깨진 값도 그대로 넣어 볼 수 있게 raw로 둔다. */
+/** 메모리 저장소(휴대폰 저장소를 쓸 수 없을 때·테스트). 깨진 값도 그대로 넣어 볼 수 있게 raw로 둔다. */
 export function createMemoryPendingPhotoStore(
   initial: Iterable<[string, unknown]> = [],
 ): PendingPhotoStore & { raw: Map<string, unknown> } {
@@ -84,6 +85,50 @@ export function createMemoryPendingPhotoStore(
     },
     async clear() {
       raw.clear();
+    },
+  };
+}
+
+export interface FallbackPendingPhotoStore extends PendingPhotoStore {
+  /** 이 항목이 휴대폰에 저장되지 못하고 앱 메모리에만 있는가. */
+  isMemoryOnly(key: string): boolean;
+}
+
+/**
+ * 휴대폰 저장소(primary)에 쓰지 못한 항목만 앱 메모리에 둔다. 저장소가 막힌 휴대폰에서도 보내는 길을
+ * 실행기 하나로 유지한다. 메모리 항목은 앱을 닫으면 사라지므로 화면이 그 사실을 알린다.
+ */
+export function createFallbackPendingPhotoStore(
+  primary: PendingPhotoStore | null,
+): FallbackPendingPhotoStore {
+  const memory = createMemoryPendingPhotoStore();
+  return {
+    isMemoryOnly: (key) => memory.raw.has(key),
+    async list() {
+      return [...((await primary?.list()) ?? []), ...(await memory.list())];
+    },
+    async get(key) {
+      return (await memory.get(key)) ?? (await primary?.get(key)) ?? null;
+    },
+    async put(entry) {
+      const key = pendingPhotoEntryKey(entry);
+      if (await primary?.put(entry)) {
+        await memory.delete(key);
+        return true;
+      }
+      return memory.put(entry);
+    },
+    async update(key, mutate) {
+      if (memory.raw.has(key)) return memory.update(key, mutate);
+      return (await primary?.update(key, mutate)) ?? null;
+    },
+    async delete(key) {
+      await memory.delete(key);
+      await primary?.delete(key);
+    },
+    async clear() {
+      await memory.clear();
+      await primary?.clear();
     },
   };
 }

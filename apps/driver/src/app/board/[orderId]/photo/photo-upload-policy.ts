@@ -3,8 +3,7 @@
  *
  * - 사진 축소 크기 계산과 JPEG 재인코딩 단계 판단
  * - 업로드 실패 원인 분류 (크기·상태 충돌·권한·없음·네트워크·서버·응답 미확인)
- * - 멱등 키 재사용/새로 만들기 판단
- * - 실패 뒤 주문 상태 재조회 결과로 다음 행동 결정
+ * - 기사 주문 상세 응답에서 상태·판매자 ID·보류 표시 읽기
  *
  * 서버 계약 (apps/api/src/orders/delivery-photos.service.ts):
  * - photoId = hash(orderId + idempotencyKey). 같은 키·같은 사진 재전송은 멱등 성공이다.
@@ -119,104 +118,6 @@ export function classifyPhotoUploadFailure(input: PhotoUploadFailureInput): Phot
   // 코드 없는 403은 기존 기사 명령과 같이 권한 쪽으로 닫는다.
   if (status === 403) return 'AUTHORITY';
   return 'REJECTED';
-}
-
-export function isUncertainPhotoUploadFailure(kind: PhotoUploadFailureKind): boolean {
-  return kind === 'NETWORK' || kind === 'SERVER' || kind === 'ACK_UNCONFIRMED';
-}
-
-/**
- * 이번 업로드에 쓸 멱등 키를 새로 만들지 판단한다.
- * - 키가 없거나 사진이 바뀌었으면(재촬영·다른 파일) 새 키: 같은 키에 다른 사진은 서버가 409로 거절한다.
- * - 직전 실패가 확정 거절(4xx)이면 새 키.
- * - 직전 실패가 불확실(네트워크·5xx·응답 미확인)이면 같은 키: 서버가 이미 처리했을 수 있어
- *   같은 키·같은 사진 재전송만 멱등하게 수렴한다.
- */
-export function decideIdempotencyKey(args: {
-  hasKey: boolean;
-  photoChanged: boolean;
-  lastFailure: PhotoUploadFailureKind | null;
-}): 'reuse' | 'renew' {
-  if (!args.hasKey || args.photoChanged) return 'renew';
-  if (args.lastFailure !== null && !isUncertainPhotoUploadFailure(args.lastFailure)) {
-    return 'renew';
-  }
-  return 'reuse';
-}
-
-export const PHOTO_UPLOAD_MESSAGES = {
-  TOO_LARGE: '사진 용량이 너무 커요. 다시 촬영하거나 다른 사진을 선택해 주세요.',
-  NETWORK: '네트워크 연결이 불안정해요. 재촬영하지 말고 같은 사진으로 다시 시도해 주세요.',
-  SERVER: '서버 응답을 확인하지 못했어요. 재촬영하지 말고 같은 사진으로 다시 시도해 주세요.',
-  AUTHORITY: '이 주문을 처리할 권한이 없거나 로그인이 만료됐어요. 다시 로그인한 뒤 확인해 주세요.',
-  NOT_FOUND: '주문을 찾을 수 없어요. 판매자 또는 운영팀에 연락해 주세요.',
-  REJECTED: '사진을 등록하지 못했어요. 다시 촬영해 주세요.',
-  STALE_HOLD: '보류 뒤 다시 배송 중이라 예전 사진은 쓸 수 없어요. 사진을 다시 찍어 주세요.',
-  STATE_CONFLICT_STUCK:
-    '이 주문에는 이미 배송 사진이 연결돼 있어 배송 완료를 마치지 못했어요. 판매자 또는 운영팀에 연락해 주세요.',
-  STATUS_CHANGED:
-    '주문 상태가 바뀌어 배송 완료를 할 수 없어요. 주문 화면에서 상태를 확인해 주세요.',
-  STATUS_UNKNOWN_SUFFIX: ' (주문 상태도 확인하지 못했어요.)',
-} as const;
-
-export function photoUploadFailureMessage(kind: PhotoUploadFailureKind): string {
-  switch (kind) {
-    case 'TOO_LARGE':
-      return PHOTO_UPLOAD_MESSAGES.TOO_LARGE;
-    case 'NETWORK':
-      return PHOTO_UPLOAD_MESSAGES.NETWORK;
-    case 'SERVER':
-    case 'ACK_UNCONFIRMED':
-      return PHOTO_UPLOAD_MESSAGES.SERVER;
-    case 'AUTHORITY':
-      return PHOTO_UPLOAD_MESSAGES.AUTHORITY;
-    case 'NOT_FOUND':
-      return PHOTO_UPLOAD_MESSAGES.NOT_FOUND;
-    case 'STATE_CONFLICT':
-      return PHOTO_UPLOAD_MESSAGES.STATE_CONFLICT_STUCK;
-    case 'STALE_HOLD':
-      return PHOTO_UPLOAD_MESSAGES.STALE_HOLD;
-    default:
-      return PHOTO_UPLOAD_MESSAGES.REJECTED;
-  }
-}
-
-export type PhotoUploadResolution =
-  | { action: 'complete' }
-  | { action: 'finish-delivery' }
-  | { action: 'show'; message: string };
-
-/**
- * 업로드 실패 뒤 주문 상태를 다시 읽은 결과로 다음 행동을 정한다.
- * - DELIVERED: 서버가 이미 완료했다(응답 유실 등) → 성공처럼 보드로.
- * - DELIVERING + 사진 연결 충돌: 사진은 연결됐는데 완료 전이만 빠졌을 수 있다
- *   → 한 번만 PATCH status=DELIVERED로 마무리를 시도한다 (서버는 사진 미연결이면 거절).
- * - DELIVERING + 그 외: 원인별 안내.
- * - 다른 상태: 상태가 바뀌었다는 안내.
- * - 조회 실패(null): 원인별 안내 + 상태 미확인 표시.
- */
-export function resolvePhotoUploadFailure(args: {
-  failure: PhotoUploadFailureKind;
-  orderStatus: string | null;
-  finishAttempted: boolean;
-}): PhotoUploadResolution {
-  const { failure, orderStatus, finishAttempted } = args;
-  if (orderStatus === 'DELIVERED') return { action: 'complete' };
-  if (orderStatus === null) {
-    return {
-      action: 'show',
-      message: photoUploadFailureMessage(failure) + PHOTO_UPLOAD_MESSAGES.STATUS_UNKNOWN_SUFFIX,
-    };
-  }
-  if (orderStatus !== 'DELIVERING') {
-    return { action: 'show', message: PHOTO_UPLOAD_MESSAGES.STATUS_CHANGED };
-  }
-  if (failure === 'STATE_CONFLICT') {
-    return finishAttempted
-      ? { action: 'show', message: PHOTO_UPLOAD_MESSAGES.STATE_CONFLICT_STUCK }
-      : { action: 'finish-delivery' };
-  }
-  return { action: 'show', message: photoUploadFailureMessage(failure) };
 }
 
 /** 배송 사진 업로드 성공 응답(semantic ACK). */

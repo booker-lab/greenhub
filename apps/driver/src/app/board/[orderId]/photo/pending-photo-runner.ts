@@ -1,8 +1,10 @@
 /**
- * 사진 업로드 대기열 실행기. 앱이 열려 있는 동안 기다리는 사진을 같은 키·같은 바이트로 다시 보낸다.
+ * 사진 업로드 대기열 실행기. 회차 직배송 완료 사진을 보내는 길은 여기 하나뿐이다. 앱이 열려 있는 동안
+ * 기다리는 사진을 같은 키·같은 바이트로 보내고 다시 보낸다.
  * DOM·next-auth에 직접 기대지 않고 의존성을 받아(테스트는 가짜 fetch·메모리 저장소) 동작한다.
  *
- * - 보내는 요청은 사진 업로드 POST 하나(sendRoundDirectPhoto)뿐이다. PATCH DELIVERED는 보내지 않는다.
+ * - 보내는 요청은 사진 업로드 POST 하나(sendRoundDirectPhoto)다. 다른 키의 사진이 이미 연결돼 상태 충돌이
+ *   확정됐을 때만 finishAttached로 완료를 한 번 마무리한다(서버는 연결된 사진이 없으면 거절한다).
  * - 실행마다 세션을 새로 받아(getSession) 그 사용자의 항목만 보낸다. 다른 사용자 항목은 지운다.
  * - 같은 주문은 한 번에 하나만 보낸다: 탭 사이 잠금(Web Locks, 있으면) + 탭 안 표시 + 저장소의
  *   보내는 중 표시(leaseUntil). 사진 화면의 "지금 올리기"도 같은 함수·같은 잠금을 쓴다.
@@ -18,7 +20,10 @@ import {
   failPendingPhoto,
   isPendingPhotoDue,
   isPendingPhotoLeaseActive,
+  isPendingPhotoOlderThanHold,
+  needsPendingPhotoOrderRead,
   nextPendingPhotoWakeAt,
+  PENDING_PHOTO_BACKOFF_MS,
   PENDING_PHOTO_LEASE_MS,
   type PendingPhotoEntry,
   type PendingPhotoSendResult,
@@ -37,9 +42,9 @@ export interface PendingPhotoSession {
   accessToken: string;
 }
 
-/** 판매자 ID 확인 결과(기사 주문 조회). */
+/** 보내기 전 주문 확인 결과(기사 주문 조회). holdAt은 가장 최근 보류 표시이고 모르면 undefined다. */
 export type PendingPhotoStoreIdRead =
-  | { kind: 'ok'; storeId: string }
+  | { kind: 'ok'; storeId: string; holdAt?: string | null }
   // 주문이 보이지 않는다(404): 보낼 수 없다.
   | { kind: 'absent' }
   // 권한 없음(403).
@@ -64,6 +69,11 @@ export interface PendingPhotoRunnerDeps {
   getSession: () => Promise<PendingPhotoSession | null>;
   post: RoundDirectPhotoPost;
   readStoreId: (orderId: string, token: string) => Promise<PendingPhotoStoreIdRead>;
+  /**
+   * 상태 충돌이 확정된 주문을 다시 읽어, 사진이 연결된 채 배송 중이면 완료를 한 번 마무리한다.
+   * 완료했으면 true. 던지지 않는다.
+   */
+  finishAttached?: (args: { orderId: string; storeId: string; token: string }) => Promise<boolean>;
   now: () => number;
   random: () => number;
   isOnline: () => boolean;
@@ -174,16 +184,32 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
 
     let settled = false;
     try {
-      // 판매자 ID를 아직 확인하지 못한 항목(보내기 전 실패)은 지금 확인한다.
+      // 판매자 ID나 촬영 때 보류 표시를 모르는 항목(신호 없이 저장한 사진)은 지금 확인한다.
       let storeId = entry.storeId;
-      if (storeId === null) {
+      if (needsPendingPhotoOrderRead(entry)) {
         const read = await deps.readStoreId(orderId, session.accessToken);
+        if (read.kind === 'ok' && isPendingPhotoOlderThanHold(entry, read.holdAt)) {
+          // 사진을 저장한 뒤에 보류됐다. 다시 배송 중이어도 예전 사진으로 완료하지 않는다.
+          const failed = await deps.store.update(key, (current) =>
+            failPendingPhoto(current, 'STALE_HOLD'),
+          );
+          settled = true;
+          changed();
+          if (failed) deps.onFailed?.(failed);
+          return 'failed';
+        }
         if (read.kind === 'ok') {
           storeId = read.storeId;
           const resolved = storeId;
+          const { holdAt } = read;
           entry =
-            (await deps.store.update(key, (current) => ({ ...current, storeId: resolved }))) ??
-            entry;
+            (await deps.store.update(key, (current) => ({
+              ...current,
+              storeId: resolved,
+              ...(current.expectedHoldAt === undefined && holdAt !== undefined
+                ? { expectedHoldAt: holdAt }
+                : {}),
+            }))) ?? entry;
         } else if (read.kind === 'absent' || read.kind === 'authority') {
           const failed = await deps.store.update(key, (current) =>
             failPendingPhoto(current, read.kind === 'absent' ? 'NOT_FOUND' : 'AUTHORITY'),
@@ -236,7 +262,8 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
         changed();
         return 'none';
       }
-      let result: PendingPhotoSendResult = await send(session.accessToken);
+      let token = session.accessToken;
+      let result: PendingPhotoSendResult = await send(token);
       let counted: PendingPhotoEntry = beforeSend;
       if (result.kind === 'failure' && result.status === 401) {
         // 세션을 한 번 다시 받아 같은 사용자의 새 토큰이면 한 번만 다시 보낸다.
@@ -253,7 +280,10 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
             const again = recordPendingPhotoSend(current, deps.now());
             return again ? { ...again, leaseUntil: renewed } : null;
           });
-          if (resent) result = await send(refreshed.accessToken);
+          if (resent) {
+            token = refreshed.accessToken;
+            result = await send(token);
+          }
         }
       }
 
@@ -263,8 +293,13 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
         now: deps.now(),
         random: deps.random(),
       });
+      // 다른 키의 사진이 이미 연결된 채 완료만 빠진 주문은 여기서 마무리한다(예전 사진의 키를 잃은 경우).
+      const finished =
+        outcome.action === 'fail' &&
+        outcome.entry.lastFailure === 'STATE_CONFLICT' &&
+        (await deps.finishAttached?.({ orderId, storeId: storeId as string, token })) === true;
       settled = true;
-      if (outcome.action === 'done') {
+      if (outcome.action === 'done' || finished) {
         await deps.store.delete(key);
         changed();
         deps.onCompleted?.(counted);
@@ -364,7 +399,11 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
     await expireAllPendingPhotos(entries);
     const session = await currentSession();
     // 세션이 없으면(만료 포함) 만료 정리 말고는 아무것도 지우거나 보내지 않는다. 항목은 사용자 ID에 묶여 남는다.
-    if (!session) return null;
+    // 약한 신호로 세션 확인만 실패했을 수 있으므로 기다리는 사진이 있으면 잠시 뒤 다시 본다.
+    if (!session) {
+      const waiting = (await deps.store.list()).some((entry) => entry.state !== 'failed');
+      return waiting ? deps.now() + PENDING_PHOTO_BACKOFF_MS[0] : null;
+    }
     // 연결이 없으면 보내지 않는다. 연결 복구('online')가 다시 깨운다.
     const online = deps.isOnline();
     const { mine, others } = partitionPendingPhotosByUser(entries, session.userId);

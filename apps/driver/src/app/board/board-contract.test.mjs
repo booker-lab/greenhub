@@ -304,22 +304,19 @@ test('직배송 사진 링크는 정확한 Pilot 경로로 분리하고 legacy �
 
 test('사진 화면은 명령 경로의 판매자 ID를 주소창이 아니라 주문 조회 응답에서 읽는다', () => {
   assert.doesNotMatch(photoCaptureSource, /useSearchParams|searchParams/);
-  assert.match(photoCaptureSource, /const storeId = readDriverOrderStoreId\(payload, orderId\);/);
-  // 사진·명령을 보내기 전에 판매자 ID를 확인한다. 확인하지 못하면 아무 명령도 보내지 않는다.
-  // 거점: upload()가 먼저 읽는다.
+  // 거점: 사진·명령을 보내기 전에 판매자 ID를 확인한다. 확인하지 못하면 아무 명령도 보내지 않는다.
+  assert.match(
+    photoCaptureSource,
+    /const storeId = readDriverOrderStoreId\(await response\.json\(\), orderId\);/,
+  );
   const uploadAt = photoCaptureSource.indexOf('async function upload()');
   const readAt = photoCaptureSource.indexOf('await readOrderStoreId(token)', uploadAt);
   const legacyAt = photoCaptureSource.indexOf('uploadLegacyHubPhoto(orderId', uploadAt);
   assert.ok(uploadAt !== -1 && readAt > uploadAt, 'upload()가 판매자 ID를 먼저 읽어야 한다');
   assert.ok(readAt < legacyAt, '판매자 ID 확인이 거점 업로드보다 앞서야 한다');
-  // 회차 직배송: uploadRoundDirect가 보내기 전에 읽는다. 같은 키 재전송만 그 요청 때 확인한 값을 다시 쓴다.
-  const roundStart = photoCaptureSource.indexOf('async function uploadRoundDirect(');
-  const roundEnd = photoCaptureSource.indexOf('async function uploadPendingNow(', roundStart);
-  const round = photoCaptureSource.slice(roundStart, roundEnd);
-  const roundReadAt = round.indexOf('await readOrderStoreId(token)');
-  const sendAt = round.indexOf('sendRoundDirectPhoto(');
-  assert.ok(roundStart !== -1 && roundReadAt !== -1 && roundReadAt < sendAt);
-  assert.match(round, /let storeId = uncertainStoreIdRef\.current;/);
+  // 회차 직배송: 주문 조회에서 읽은 값을 대기열에 넣고, 모르면 실행기가 보내기 전에 확인한다.
+  assert.match(photoCaptureSource, /storeId: readDriverOrderStoreId\(payload, orderId\)/);
+  assert.match(photoCaptureSource, /storeId: loadedStoreIdRef\.current/);
 });
 
 test('기사 명령 경로의 ID 조각은 apiPathSegment로 검사·인코딩한다', () => {
@@ -440,7 +437,6 @@ test('Pilot 사진 화면은 JPEG 파일 대체 경로와 기존 업로드 계�
   assert.match(photoCaptureSource, /loadImageSource\(file\)/);
   assert.match(photoCaptureSource, /URL\.createObjectURL\(nextBlob\)/);
   assert.match(photoCaptureSource, /URL\.revokeObjectURL\(captured\)/);
-  assert.match(photoCaptureSource, /sendRoundDirectPhoto\(\{/);
   assert.match(roundDirectSendSource, /form\.append\(['"]photo['"],\s*args\.photo/);
   assert.match(roundDirectSendSource, /form\.append\(['"]idempotencyKey['"]/);
   assert.match(roundDirectSendSource, /isDeliveryPhotoAck\(result,\s*orderId\)/);
