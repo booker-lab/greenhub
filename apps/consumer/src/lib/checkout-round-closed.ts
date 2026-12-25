@@ -19,6 +19,21 @@ const ROUND_ORDER_WINDOW_CLOSED_MESSAGES: ReadonlySet<string> = new Set([
   '주문 마감된 회차입니다.',
 ]);
 
+/**
+ * 남은 자리가 없어 주문이 거절됐을 때 API가 주는 문구(apps/api/src/orders/order-capacity.service.ts).
+ * API는 이 거절도 409와 문구로만 구분한다. 회차는 열려 있지만 이번 상품·배송지의 자리가 없다.
+ */
+const ROUND_CAPACITY_MESSAGES: ReadonlySet<string> = new Set([
+  '회차 상품 수량이 마감되었습니다.',
+  '이번 회차 상품 수량 한도가 마감되었습니다.',
+  '이번 회차 배송지 한도가 마감되었습니다.',
+]);
+
+/** 결제 화면에 보인 주문 거절 문구가 자리가 없다는 것인지. */
+export function isRoundCapacityMessage(message: string | undefined): boolean {
+  return message !== undefined && ROUND_CAPACITY_MESSAGES.has(message.trim());
+}
+
 /** setTimeout이 받을 수 있는 가장 긴 지연(약 24.8일). 이보다 먼 마감은 타이머를 걸지 않는다. */
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 

@@ -1,0 +1,322 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createRenderer } from '../test-support/render.mjs';
+
+// 마지막 자리를 내 결제 대기 주문이 잡고 있을 때 장바구니와 결제 화면을 실제 코드로 그려 본다.
+// 서버 응답과 화면 부품만 대역이다.
+
+const originalFetch = globalThis.fetch;
+test.afterEach(() => {
+  globalThis.fetch = originalFetch;
+  delete globalThis.window;
+  delete globalThis.sessionStorage;
+});
+
+const tag = (name) => (props) => ({ type: name, props, key: undefined });
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+const cartItem = (n) => ({
+  productId: `product-${n}`,
+  name: `호접란 ${n}`,
+  price: 10000 * n,
+  image: '',
+  quantity: 1,
+  saleType: 'normal',
+  deliveryMethod: 'direct',
+  storeId: 'store-1',
+  roundId: 'round-1',
+  roundItemId: `item-${n}`,
+  roundPrice: 10000 * n,
+});
+const closedRound = {
+  id: 'round-1',
+  storeId: 'store-1',
+  status: 'CLOSED',
+  closeReason: 'CAPACITY',
+  schedule: {
+    orderOpenAt: '2020-01-01T00:00:00.000Z',
+    orderCloseAt: '2999-01-01T00:00:00.000Z',
+    auctionAt: '2999-01-01T07:00:00.000Z',
+    deliveryStartAt: '2999-01-01T15:00:00.000Z',
+    deliveryEndAt: '2999-01-02T00:00:00.000Z',
+    timezone: 'Asia/Seoul',
+  },
+  items: [1, 2].map((n) => ({
+    id: `item-${n}`,
+    roundId: 'round-1',
+    storeId: 'store-1',
+    productId: `product-${n}`,
+    roundPrice: 10000 * n,
+    status: 'ACTIVE',
+  })),
+};
+const myPendingOrder = {
+  id: 'order-1',
+  storeId: 'store-1',
+  roundId: 'round-1',
+  status: 'PENDING',
+  orderItems: [{ roundItemId: 'item-1', quantity: 1 }],
+};
+
+/** soldOut: 장바구니 확인이 거절하는 회차 상품. orders: 내 주문 목록. */
+function serve({ orders, soldOut = [] }) {
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const path = new URL(url).pathname;
+    calls.push(`${init.method ?? 'GET'} ${path}`);
+    const reply = (body, status = 200) => ({
+      ok: status < 400,
+      status,
+      json: async () => body,
+    });
+    if (path === '/orders') return reply(orders);
+    if (path.endsWith('/payment-resume')) {
+      return reply({ orderId: 'order-1', portonePaymentParams: { name: '난', amount: 10000 } });
+    }
+    if (path.endsWith('/validate-cart')) {
+      const lines = JSON.parse(init.body).roundItems;
+      if (lines.some((line) => soldOut.includes(line.roundItemId))) {
+        return reply({ message: '회차 상품 수량이 마감되었습니다.' }, 409);
+      }
+      const items = lines.map(({ roundItemId, quantity }) => {
+        const item = cartItem(Number(roundItemId.slice(5)));
+        return {
+          roundItemId,
+          productId: item.productId,
+          quantity,
+          unitPrice: item.price,
+          subtotalAmount: item.price * quantity,
+        };
+      });
+      return reply({
+        ok: true,
+        salesMode: 'round_direct',
+        roundId: 'round-1',
+        items,
+        itemQuantityTotal: items.reduce((sum, it) => sum + it.quantity, 0),
+        totalAmount: items.reduce((sum, it) => sum + it.subtotalAmount, 0),
+      });
+    }
+    return reply({});
+  };
+  return calls;
+}
+
+const session = {
+  data: { user: { id: 'user-1', accessToken: 'token', name: '손님' } },
+  status: 'authenticated',
+};
+
+function open(page, { items, round, stubs = {} }) {
+  const pushes = [];
+  const storage = new Map([['checkout_cart', JSON.stringify(items)]]);
+  const sessionStorage = {
+    getItem: (key) => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+    removeItem: (key) => storage.delete(key),
+  };
+  globalThis.sessionStorage = sessionStorage;
+  globalThis.window = {
+    location: { origin: 'https://shop.test', pathname: '/', search: '' },
+    addEventListener() {},
+    removeEventListener() {},
+    setTimeout: () => 0,
+    clearTimeout() {},
+    sessionStorage,
+  };
+  const saleRounds = {
+    rounds: [round],
+    currentRound: round,
+    pastRounds: [],
+    status: 'success',
+    error: null,
+    isRefreshing: false,
+    isStale: false,
+    refetch() {},
+  };
+  const router = { push: (path) => pushes.push(path), replace() {} };
+  const { load, mount } = createRenderer({
+    'next/link': { __esModule: true, default: tag('a') },
+    'next/script': { __esModule: true, default: () => null },
+    'next/navigation': {
+      useRouter: () => router,
+      useSearchParams: () => new URLSearchParams('from=cart'),
+    },
+    'next-auth/react': { useSession: () => session, signIn() {} },
+    'lucide-react': { ShoppingBag: () => null },
+    '@greenhub/ui/components/alert': { Alert: tag('div') },
+    '@greenhub/ui/components/badge': { Badge: tag('span') },
+    '@greenhub/ui/components/status-dot': { StatusDot: tag('span') },
+    '@/components/ProductPhoto': { __esModule: true, default: () => null },
+    '@/components/Button': { Button: tag('button'), ButtonLabel: tag('span'), ButtonLink: tag('a') },
+    '@/components/benchmark/CartExtras': {
+      CartArrivalLine: () => null,
+      CartUpsell: () => null,
+      IcheonPrecheck: () => null,
+    },
+    '@/components/benchmark/GiftFields': { EMPTY_GIFT: { enabled: false }, giftPayload: () => null },
+    '@/components/benchmark/PackageLabelFields': {
+      EMPTY_PACKAGE_LABEL: {},
+      packageLabelPayload: () => null,
+    },
+    '@/components/DeadlineStrip': {
+      __esModule: true,
+      default: function DeadlineStrip({ deadline }) {
+        return { type: 'div', props: { children: deadline.label } };
+      },
+    },
+    '@/components/EmptyStateIcon': { __esModule: true, default: () => null },
+    '@/components/PageFrame': {
+      __esModule: true,
+      default: tag('main'),
+      PURCHASE_BAR: '',
+      TITLE_STYLE: {},
+      TWO_COLUMNS: '',
+    },
+    '@/hooks/useSaleRounds': { useSaleRounds: () => saleRounds },
+    ...stubs,
+  });
+  const view = mount(load(page).default, {});
+  view.start();
+  const redraw = () => view.update({});
+  return {
+    pushes,
+    storage,
+    redraw,
+    has: (text) => redraw().some((node) => node.text.includes(text)),
+    buttons: () =>
+      redraw()
+        .filter((node) => node.type === 'button')
+        .map((node) => node.text.trim()),
+    press: (text) =>
+      redraw()
+        .find((node) => node.type === 'button' && node.text.trim() === text)
+        .props.onClick(),
+    async wait() {
+      for (let i = 0; i < 4; i += 1) {
+        await settle();
+        redraw();
+      }
+    },
+  };
+}
+
+async function openCart(options) {
+  const { items } = options;
+  const calls = serve(options);
+  const view = open('@/app/cart/page', {
+    items,
+    round: options.round ?? closedRound,
+    stubs: {
+      '@/hooks/useCart': {
+        isRoundCartItem: (item) => typeof item?.roundItemId === 'string',
+        useCart: () => ({ items, updateQuantity() {}, removeItem() {}, clearCart() {} }),
+      },
+    },
+  });
+  await view.wait();
+  return { ...view, calls };
+}
+
+test('장바구니: 내 결제 대기 주문이 자리를 잡고 있으면 마감 대신 이어서 결제하기로 보낸다', async () => {
+  const view = await openCart({
+    items: [cartItem(1)],
+    orders: [myPendingOrder],
+    soldOut: ['item-1'],
+  });
+  assert.ok(view.has('결제를 마치지 않은 주문이 있어요.'));
+  assert.ok(view.has('결제를 기다리고 있어요'));
+  for (const text of ['마감됐어요', '구매할 수 없어요', '결제 대상에서']) {
+    assert.ok(!view.has(text), text);
+  }
+  // 하단 버튼 하나가 이어서 결제하기이고 금액은 그 주문의 금액이다. 새 결제를 시작하지 않는다.
+  assert.equal(view.buttons().filter((label) => label === '이어서 결제하기').length, 1);
+  assert.ok(view.has('10,000원'));
+  view.press('이어서 결제하기');
+  assert.deepEqual(view.pushes, ['/mypage/orders/order-1']);
+});
+
+test('장바구니: 다른 상품은 그대로 결제할 수 있고, 잡아 둔 상품만 이어서 결제한다', async () => {
+  const view = await openCart({
+    items: [cartItem(1), cartItem(2)],
+    orders: [myPendingOrder],
+    soldOut: ['item-1'],
+    round: { ...closedRound, status: 'OPEN', closeReason: null },
+  });
+  assert.ok(view.buttons().includes('이어서 결제하기'));
+  assert.ok(view.buttons().includes('1개 상품 한 번에 결제'));
+  assert.ok(!view.has('결제 대상에서'));
+});
+
+test('장바구니: 내 결제 대기 주문이 없으면 지금처럼 마감을 알리고, 살 수 있으면 주문을 조회하지 않는다', async () => {
+  const closed = await openCart({ items: [cartItem(1)], orders: [], soldOut: ['item-1'] });
+  assert.ok(closed.has('이번 회차 주문이 마감됐어요.'));
+  assert.ok(closed.has('결제 대상에서 빠졌어요.'));
+  assert.ok(!closed.buttons().includes('이어서 결제하기'));
+
+  const sellable = await openCart({
+    items: [cartItem(1)],
+    orders: [myPendingOrder],
+    round: { ...closedRound, status: 'OPEN', closeReason: null },
+  });
+  assert.ok(sellable.buttons().includes('1개 상품 한 번에 결제'));
+  assert.ok(!sellable.calls.includes('GET /orders'));
+});
+
+async function openCheckout(options, payment = {}) {
+  const calls = serve(options);
+  const forms = [];
+  const view = open('@/app/checkout/page', {
+    items: [cartItem(1)],
+    round: options.round ?? closedRound,
+    stubs: {
+      '@/hooks/usePayment': {
+        usePayment: () => ({ state: 'idle', orderId: null, error: null, ...payment }),
+      },
+      './_components/CheckoutForm': {
+        __esModule: true,
+        default: (props) => {
+          forms.push(props);
+          return { type: 'form', props: { children: props.closedNotice } };
+        },
+      },
+    },
+  });
+  await view.wait();
+  view.redraw();
+  return { ...view, calls, form: () => forms.at(-1) };
+}
+
+test('결제 화면: 마감으로 보여도 내 결제 대기 주문이 있으면 이어서 결제하기로 보낸다', async () => {
+  const view = await openCheckout({ orders: [myPendingOrder] });
+  assert.ok(view.has('결제를 마치지 않은 주문이 있어요.'));
+  assert.ok(!view.has('이번 회차 주문이 마감됐어요.'));
+  // 새 주문은 만들 수 없다. 같은 주문의 결제만 이어 간다.
+  assert.equal(view.form().canPay, false);
+  view.press('이어서 결제하기');
+  assert.deepEqual(view.pushes, ['/mypage/orders/order-1']);
+});
+
+test('결제 화면: 결제 대기 주문이 없거나 이미 결제한 상품이면 마감 안내를 그대로 보인다', async () => {
+  for (const orders of [[], [myPendingOrder, { ...myPendingOrder, id: 'paid', status: 'ACCEPTED' }]]) {
+    const view = await openCheckout({ orders });
+    assert.ok(view.has('이번 회차 주문이 마감됐어요.'));
+    assert.deepEqual(view.buttons(), ['장바구니로 가기', '홈으로']);
+  }
+});
+
+test('결제 화면: 열린 회차에서 자리가 없다고 거절됐을 때도 내 주문이 잡은 자리면 이어서 결제하게 한다', async () => {
+  const round = { ...closedRound, status: 'OPEN', closeReason: null };
+  const error = { kind: 'failed', message: '회차 상품 수량이 마감되었습니다.' };
+  const mine = await openCheckout({ orders: [myPendingOrder], round }, { state: 'error', error });
+  assert.ok(mine.has('결제를 마치지 않은 주문이 있어요.'));
+  assert.equal(mine.form().error, null);
+  const none = await openCheckout({ orders: [], round }, { state: 'error', error });
+  assert.equal(none.form().error, error);
+  // 다른 오류는 주문을 찾지 않는다.
+  const other = await openCheckout(
+    { orders: [myPendingOrder], round },
+    { state: 'error', error: { kind: 'canceled', message: '결제를 취소했어요.' } },
+  );
+  assert.ok(!other.calls.includes('GET /orders'));
+});

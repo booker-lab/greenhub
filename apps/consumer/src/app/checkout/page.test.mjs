@@ -83,6 +83,12 @@ const requireForTest = (specifier) => {
   if (specifier === '@/hooks/usePayment') return { usePayment: () => ({}) };
   if (specifier === '@/hooks/useScreenGone') return { useScreenGone: () => ({ current: false }) };
   if (specifier === '@/hooks/useSaleRounds') return { useSaleRounds: () => ({}) };
+  if (specifier === '@/hooks/usePendingRoundOrder') {
+    return { usePendingRoundOrder: () => ({ checking: false, order: null }) };
+  }
+  if (specifier === '@/lib/pending-round-order' || specifier === '@/lib/order-payment-resume') {
+    return loadSource(specifier);
+  }
   if (specifier === '@/lib/acquisition') return { getAcquisitionSnapshot: () => null };
   if (specifier === '@/lib/cartValidation') return { getCartValidationError: () => null };
   if (specifier === '@/lib/checkout-address') return checkoutAddressModule.exports;
@@ -890,10 +896,10 @@ test('회차 checkout은 마감 거절 응답·지나간 마감 시각에 결제
   assert.match(roundCheckoutSource, /const canPay =\s*!roundClosed &&/);
   assert.match(
     roundCheckoutSource,
-    /const formError = roundClosed\s*\? null\s*: scheduleError\s*\? failedPaymentNotice\(scheduleError\)\s*: error;/,
+    /const formError =\s*roundClosed \|\| resumeOrder\s*\? null\s*: scheduleError\s*\? failedPaymentNotice\(scheduleError\)\s*: error;/,
   );
   assert.match(roundCheckoutSource, /error=\{formError\}/);
-  assert.match(roundCheckoutSource, /closedNotice=\{\s*roundClosed \? \(\s*<RoundClosedNotice/);
+  assert.match(roundCheckoutSource, /closedNotice=\{[\s\S]*?\) : roundClosed \? \(\s*<RoundClosedNotice/);
   assert.match(roundCheckoutSource, /onCart=\{\(\) => router\.push\('\/cart'\)\}/);
   assert.match(roundCheckoutSource, /onHome=\{\(\) => router\.push\('\/'\)\}/);
 });

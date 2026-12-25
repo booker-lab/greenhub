@@ -27,6 +27,7 @@ import {
   type RoundCartItem,
 } from '@/hooks/useCart';
 import { type PaymentMethod, usePayment } from '@/hooks/usePayment';
+import { usePendingRoundOrder } from '@/hooks/usePendingRoundOrder';
 import { useScreenGone } from '@/hooks/useScreenGone';
 import {
   type PublicSaleRound,
@@ -49,6 +50,7 @@ import {
 import { pickCheckoutPrefill, prefillAddress, prefillPhone } from '@/lib/checkout-prefill';
 import {
   isCheckoutRoundClosed,
+  isRoundCapacityMessage,
   msUntilRoundOrderClose,
   ROUND_ORDER_CLOSED_MESSAGE,
 } from '@/lib/checkout-round-closed';
@@ -56,6 +58,7 @@ import { attachCheckoutOrder, currentCheckoutStart } from '@/lib/checkout-start'
 import { isFeatureOn } from '@/lib/features';
 import { isKoreanMobilePhone, ROUND_DELIVERY_PHONE_ERROR } from '@/lib/korean-mobile-phone';
 import { CONNECTION_UNSTABLE_MESSAGE } from '@/lib/load-error-message';
+import { RESUME_PAYMENT_LABEL } from '@/lib/order-payment-resume';
 import {
   checkoutDraftCartKey,
   loadCheckoutDraft,
@@ -78,6 +81,11 @@ import {
   readBrowserPaymentContext,
   savePendingOrderPayment,
 } from '@/lib/payment-redirect';
+import {
+  PENDING_ROUND_ORDER_DETAIL,
+  PENDING_ROUND_ORDER_TITLE,
+  pendingRoundOrderPath,
+} from '@/lib/pending-round-order';
 import {
   buildPortonePayMethodRequest,
   readPortonePaymentConfiguration,
@@ -599,6 +607,31 @@ function RoundClosedNotice({ onCart, onHome }: { onCart: () => void; onHome: () 
   );
 }
 
+/** 마감으로 보이지만 내 결제 대기 주문이 자리를 잡고 있을 때, 마감 안내 대신 그 주문을 이어서 결제하게 한다. */
+function PendingOrderNotice({ onResume, onCart }: { onResume: () => void; onCart: () => void }) {
+  return (
+    <div
+      className="mb-3 p-3"
+      role="alert"
+      data-testid="checkout-pending-order"
+      style={{ background: 'var(--color-apricot)', borderRadius: 'var(--radius)' }}
+    >
+      <p className="m-0 text-base leading-[1.55]" style={{ fontWeight: 'var(--fw-bold)' }}>
+        {PENDING_ROUND_ORDER_TITLE}
+      </p>
+      <p className="m-0 mt-1 text-sm leading-[1.55]">{PENDING_ROUND_ORDER_DETAIL}</p>
+      <div className="mt-3 flex gap-2">
+        <Button className="flex-1" onClick={onResume}>
+          {RESUME_PAYMENT_LABEL}
+        </Button>
+        <Button variant="ghost" onClick={onCart}>
+          장바구니로 가기
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 /**
  * 이미 결제한 줄 모르고 다시 눌렀을 때 결제 버튼 바로 위에 보이는 안내. 새 주문은 만들지 않았다.
  * 하나 더 사는 것은 막지 않으므로, 알고도 사려는 손님은 여기서 이어 간다.
@@ -650,7 +683,7 @@ function AlreadyPaidNotice({
 }
 
 function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] }) {
-  const { data: session } = useSession();
+  const { data: session, status: sessionStatus } = useSession();
   const router = useRouter();
   // 결제사 화면에서 뒤로 오거나 "다시 결제하기"로 돌아오면 같은 장바구니에서 쓰던 입력값을 복원한다(C-05).
   // 기록은 계정에 묶여 있어, 로그인한 계정이 확인된 뒤에 그 계정의 기록만 복원한다.
@@ -791,11 +824,21 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
   });
   const scheduleError = resolveRoundScheduleError(saleRounds.status, saleRounds.error, !!schedule);
   const staleDetail = staleRoundsDetail(saleRounds.error);
+  // 내 결제 대기 주문이 마지막 자리를 잡고 있어 마감·품절로 보이는 것일 수 있다. 그러면 그 주문을 이어서 결제하게 한다.
+  const pendingOrder = usePendingRoundOrder({
+    enabled:
+      !isLoading && state !== 'done' && (roundClosed || isRoundCapacityMessage(error?.message)),
+    items: cartItems,
+    user: session?.user,
+    sessionLoading: sessionStatus === 'loading',
+  });
+  const resumeOrder = pendingOrder.order;
   // 마감 안내가 보이면 같은 뜻의 오류(API 거절 문구·회차 확인 안내)를 겹쳐 보이지 않는다.
-  const formError = roundClosed ? null : scheduleError ? failedPaymentNotice(scheduleError) : error;
+  const formError = roundClosed || resumeOrder ? null : scheduleError ? failedPaymentNotice(scheduleError) : error;
   const deliveryPhoneValid = isKoreanMobilePhone(deliveryPhone.trim());
   const canPay =
     !roundClosed &&
+    !resumeOrder &&
     !isLoading &&
     !!schedule &&
     !saleRounds.isStale &&
@@ -869,7 +912,16 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
       }
       roundPayReadiness={{ phoneValid: deliveryPhoneValid, giftReady, packageLabelReady }}
       closedNotice={
-        roundClosed ? (
+        resumeOrder ? (
+          <PendingOrderNotice
+            onResume={() => router.push(pendingRoundOrderPath(resumeOrder))}
+            onCart={() => router.push('/cart')}
+          />
+        ) : roundClosed && pendingOrder.checking ? (
+          <p className="m-0 mb-3 text-center text-sm text-muted-foreground" role="status">
+            구매 가능 여부 확인 중
+          </p>
+        ) : roundClosed ? (
           <RoundClosedNotice onCart={() => router.push('/cart')} onHome={() => router.push('/')} />
         ) : undefined
       }

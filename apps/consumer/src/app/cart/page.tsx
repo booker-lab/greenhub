@@ -14,11 +14,20 @@ import DeadlineStrip from '@/components/DeadlineStrip';
 import EmptyStateIcon from '@/components/EmptyStateIcon';
 import PageFrame, { PURCHASE_BAR, TITLE_STYLE, TWO_COLUMNS } from '@/components/PageFrame';
 import { type CartItem, isRoundCartItem, type RoundCartItem, useCart } from '@/hooks/useCart';
+import { usePendingRoundOrder } from '@/hooks/usePendingRoundOrder';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 import { getCartItemValidationIssues, getCartValidationError } from '@/lib/cartValidation';
+import { isSameProductLine, purchaseLines } from '@/lib/checkout-purchase';
 import { startCheckout } from '@/lib/checkout-start';
 import { isFeatureOn } from '@/lib/features';
+import { RESUME_PAYMENT_LABEL } from '@/lib/order-payment-resume';
+import {
+  PENDING_ROUND_ORDER_DETAIL,
+  PENDING_ROUND_ORDER_ITEM_LABEL,
+  PENDING_ROUND_ORDER_TITLE,
+  pendingRoundOrderPath,
+} from '@/lib/pending-round-order';
 import {
   formatOrderCloseLabel,
   formatRoundNearTime,
@@ -370,6 +379,13 @@ function validationRetryState(validation: ValidationState): 'hidden' | 'checking
   if (!unverified) return 'hidden';
   return validation.status === 'ready' ? 'ready' : 'checking';
 }
+// 서버가 살 수 없다고 답한 상품이 있는지. 확인 요청 자체가 실패한 상품은 "다시 확인"이 맡는다.
+function hasUnavailableItem(items: RoundCartItem[], validation: ValidationState): boolean {
+  return items.some((item) => {
+    const result = validation.items[cartItemKey(item)];
+    return result?.status === 'unavailable' && result.reason !== UNVERIFIED_REASON;
+  });
+}
 // 수량 조절 버튼: 네모난 44px 누르는 영역(ui-redesign-plan.md §3.3).
 const QUANTITY_BUTTON =
   'm-0 inline-flex size-11 cursor-pointer appearance-none items-center justify-center rounded-lg border-0 bg-transparent p-0 text-[19px] leading-none font-bold text-foreground select-none [font-family:inherit] [-webkit-tap-highlight-color:transparent] active:translate-y-px [@media(hover:hover)]:hover:bg-accent';
@@ -438,7 +454,6 @@ export default function CartPage() {
   const checkoutItems = selectCheckoutItems(items, validation.items);
   const checkoutAmount = checkoutItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const checkoutCount = checkoutItems.reduce((sum, item) => sum + item.quantity, 0);
-  const excludedCount = isRoundCart ? items.length - checkoutItems.length : 0;
   const legacyItems = items.filter((item) => !isRoundCartItem(item));
   const legacyValidationError = getCartValidationError(legacyItems);
   const hasLegacyValidationIssues = legacyValidationError !== null;
@@ -467,6 +482,34 @@ export default function CartPage() {
     : null;
   const roundOrderClosed =
     isRoundCart && itemsRound !== null && isRoundOrderClosed(itemsRound, Date.now());
+  // 마감·품절로 보이는 상품을 내 결제 대기 주문이 잡고 있으면, 마감 대신 그 주문을 이어서 결제하게 한다.
+  const roundItems = items.filter(isRoundCartItem);
+  const pendingOrder = usePendingRoundOrder({
+    enabled:
+      isRoundCart && !isGuest && (roundOrderClosed || hasUnavailableItem(roundItems, validation)),
+    items: roundItems,
+    user: session?.user,
+    sessionLoading: sessionStatus === 'loading',
+  });
+  const resumeOrder = pendingOrder.order;
+  const heldByPendingOrder = (item: RoundCartItem) =>
+    resumeOrder !== null &&
+    validation.items[cartItemKey(item)]?.status === 'unavailable' &&
+    purchaseLines([item]).some((line) =>
+      resumeOrder.lines.some((held) => isSameProductLine(held, line)),
+    );
+  const excludedCount = isRoundCart
+    ? items.length - checkoutItems.length - roundItems.filter(heldByPendingOrder).length
+    : 0;
+  // 지금 결제할 상품이 없으면 하단 버튼이 이어서 결제하기가 되고, 금액도 그 주문의 금액이다.
+  const resumeOnly = resumeOrder !== null && checkoutItems.length === 0;
+  const payCount = resumeOnly
+    ? resumeOrder.lines.reduce((sum, line) => sum + line.quantity, 0)
+    : checkoutCount;
+  const payAmount = resumeOnly ? resumeOrder.amount : isGuest ? guestAmount : checkoutAmount;
+  const goResume = () => {
+    if (resumeOrder) router.push(pendingRoundOrderPath(resumeOrder));
+  };
   const deadlineNotice = roundOrderClosed
     ? '이번 회차 주문이 마감됐어요.'
     : cartRound
@@ -508,7 +551,25 @@ export default function CartPage() {
         <div className="pt-1 pc:pt-0">
           {isRoundCart && (
             <div className="mb-5 flex flex-col gap-3">
-              {deadlineNotice && (
+              {resumeOrder && (
+                <div
+                  className="p-4"
+                  role="alert"
+                  data-testid="cart-pending-order"
+                  style={{ background: 'var(--color-apricot)', borderRadius: 'var(--radius)' }}
+                >
+                  <p className="m-0" style={{ fontWeight: 'var(--fw-bold)' }}>
+                    {PENDING_ROUND_ORDER_TITLE}
+                  </p>
+                  <p className="m-0 mt-1 text-sm">{PENDING_ROUND_ORDER_DETAIL}</p>
+                  {!resumeOnly && (
+                    <Button variant="outline" className="mt-3 w-full" onClick={goResume}>
+                      {RESUME_PAYMENT_LABEL}
+                    </Button>
+                  )}
+                </div>
+              )}
+              {deadlineNotice && !(roundOrderClosed && (resumeOrder || pendingOrder.checking)) && (
                 <DeadlineStrip
                   deadline={{
                     label: deadlineNotice,
@@ -626,7 +687,23 @@ export default function CartPage() {
                               품절
                             </span>
                           )}
-                          {!isGuest && <RoundValidationNotice validation={itemValidation} />}
+                          {!isGuest &&
+                            (heldByPendingOrder(roundItem) ? (
+                              <p className="m-0 mt-0.5 flex p-0">
+                                <StatusDot size={13} className="leading-[1.4] font-bold">
+                                  {PENDING_ROUND_ORDER_ITEM_LABEL}
+                                </StatusDot>
+                              </p>
+                            ) : (
+                              <RoundValidationNotice
+                                // 내 결제 대기 주문이 잡은 자리인지 확인하는 동안에는 구매할 수 없다고 단정하지 않는다.
+                                validation={
+                                  pendingOrder.checking && itemValidation?.status === 'unavailable'
+                                    ? undefined
+                                    : itemValidation
+                                }
+                              />
+                            ))}
                         </>
                       ) : (
                         <>
@@ -712,7 +789,7 @@ export default function CartPage() {
             })}
           </div>
           {extrasRound && <CartUpsell round={extrasRound} items={items} />}
-          {excludedCount > 0 && !isGuest && (
+          {excludedCount > 0 && !isGuest && !pendingOrder.checking && (
             <div
               className="mb-5 p-4"
               role="alert"
@@ -748,11 +825,11 @@ export default function CartPage() {
           <div className="mb-5 flex items-baseline justify-between gap-4 tabular-nums">
             <p className="m-0" style={{ color: 'var(--color-text-secondary)' }}>
               {isRoundCart && !isGuest ? '결제할 상품' : '상품'}{' '}
-              {isGuest ? items.reduce((sum, item) => sum + item.quantity, 0) : checkoutCount}개
+              {isGuest ? items.reduce((sum, item) => sum + item.quantity, 0) : payCount}개
             </p>
             {isRoundCart && (
               <p className="m-0">
-                {(isGuest ? guestAmount : checkoutAmount).toLocaleString('ko-KR')}원
+                {payAmount.toLocaleString('ko-KR')}원
               </p>
             )}
           </div>
@@ -767,7 +844,7 @@ export default function CartPage() {
                 className="m-0 min-w-0 text-[24px] leading-[34px] tabular-nums"
                 style={{ fontWeight: 'var(--fw-bold)' }}
               >
-                {(isGuest ? guestAmount : checkoutAmount).toLocaleString('ko-KR')}원
+                {payAmount.toLocaleString('ko-KR')}원
               </p>
             </div>
             {hasLegacyValidationIssues && (
@@ -798,13 +875,17 @@ export default function CartPage() {
                   로그인하고 주문하기
                 </Button>
               </>
+            ) : resumeOnly ? (
+              <Button className="h-14 w-full px-2 text-[17px]" onClick={goResume}>
+                {RESUME_PAYMENT_LABEL}
+              </Button>
             ) : (
               <Button
                 className="h-14 w-full px-2 text-[17px]"
                 disabled={checkoutItems.length === 0 || isChecking || hasLegacyValidationIssues}
                 onClick={handleCheckout}
               >
-                {isChecking
+                {isChecking || (pendingOrder.checking && checkoutItems.length === 0)
                   ? '구매 가능 여부 확인 중'
                   : isRoundCart
                     ? `${checkoutCount}개 상품 한 번에 결제`

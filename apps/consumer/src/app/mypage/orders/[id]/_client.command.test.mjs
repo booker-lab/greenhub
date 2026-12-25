@@ -44,7 +44,7 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 function openOrder(first, { rounds = [] } = {}) {
   const server = { order: first, latest: first, reads: 0, roundStores: [] };
   const { load, mount } = createRenderer({
-    'next/link': { default: tag('a') },
+    'next/link': { __esModule: true, default: tag('a') },
     'next/navigation': { useRouter: () => ({ push() {}, replace() {} }) },
     'next-auth/react': {
       useSession: () => ({
@@ -66,15 +66,16 @@ function openOrder(first, { rounds = [] } = {}) {
         state === 'open' ? { type: 'dialog', props: { onConfirm }, key: undefined } : null,
     },
     '@/components/PageFrame': {
+      __esModule: true,
       default: tag('main'),
       SECTION_TITLE: '',
       TITLE_STYLE: {},
       TWO_COLUMNS: '',
     },
-    '@/components/PaymentMethodPicker': { default: () => null },
-    '@/components/ResilientImage': { default: () => null },
-    '@/components/SiteHeader': { default: () => null },
-    '@/components/benchmark/OrderDetailExtras': { default: () => null },
+    '@/components/PaymentMethodPicker': { __esModule: true, default: () => null },
+    '@/components/ResilientImage': { __esModule: true, default: () => null },
+    '@/components/SiteHeader': { __esModule: true, default: () => null },
+    '@/components/benchmark/OrderDetailExtras': { __esModule: true, default: () => null },
     '@/hooks/useSaleRounds': {
       useSaleRounds: (storeId) => {
         server.roundStores.push(storeId);

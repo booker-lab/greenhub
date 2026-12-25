@@ -4,6 +4,7 @@ import { createSourceLoader } from './load-source.mjs';
 // 문자열 이름의 요소를 순서대로 모은다. 배치와 색은 보지 않는다(그것은 브라우저 확인이 맡는다).
 
 const Fragment = Symbol('Fragment');
+const passThrough = ({ children }) => children;
 
 export function createRenderer(stubs = {}) {
   let current = null;
@@ -21,6 +22,7 @@ export function createRenderer(stubs = {}) {
   };
   const react = {
     Fragment,
+    Suspense: passThrough,
     // 이미 풀린 값만 받는다(화면의 params).
     use: (value) => value,
     useCallback: (callback) => callback,

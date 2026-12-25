@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
+import { createSourceLoader } from '../../test-support/load-source.mjs';
 
 const source = await readFile(new URL('./page.tsx', import.meta.url), 'utf8');
 const testableSource = `${source}
@@ -46,6 +47,16 @@ const requireForTest = (specifier) => {
         item.roundPrice === item.price,
       useCart: () => ({ items: [] }),
     };
+  }
+  if (specifier === '@/hooks/usePendingRoundOrder') {
+    return { usePendingRoundOrder: () => ({ checking: false, order: null }) };
+  }
+  if (
+    specifier === '@/lib/checkout-purchase' ||
+    specifier === '@/lib/pending-round-order' ||
+    specifier === '@/lib/order-payment-resume'
+  ) {
+    return createSourceLoader()(specifier);
   }
   if (specifier === '@/lib/cartValidation') {
     return {
