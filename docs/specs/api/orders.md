@@ -124,12 +124,12 @@ FSM 표만 근거로 Firestore 주문 상태를 직접 수정하지 않는다.
 - **유료 재배송은 결제 완료 전 실제 배송을 다시 시작하면 안 된다.**
 - 해소되지 않은 유료 재배송 보류(결제 전, 또는 결제 후 배송 재개 전)가 열린 `PREPARING` 주문(재배송 준비로 돌린 주문)의 `→ DELIVERY_HELD`는 `409`(기사 요청은 `DRIVER_ORDER_STATE_CONFLICT`)다. 같은 주문이 회차 보류 건수에 두 번 세어지고 재배송비 결제 연결이 끊기는 것을 막는다.
 - 결제 요청 알림을 받은 동안 소비자가 실제 결제 endpoint/UI를 사용할 수 있어야 한다.
-- 유료 재배송까지 실패하면 자동 환불을 추측하지 않고 `REDELIVERY_FAILED` 운영 이슈로 이관한다.
+- 유료 재배송까지 실패하면 자동 환불을 추측하지 않고 `REDELIVERY_FAILED` 운영 이슈로 이관한다. 재배송비를 낸 주문이 다시 고객 책임으로 보류되면 그 보류를 저장하는 트랜잭션에서 기록과 `requiresOperationalReview`·`redeliveryFailureIssueId`·`redeliveryFailureHoldAt`을 함께 남기고 커밋 뒤 알린다(주문당 기록 하나, 사람이 닫은 기록은 새 보류에서만 다시 연다). 재배송비가 없는 보류(기상·판매자 책임)는 결제 없이 다시 배송하므로 남기지 않는다. 직접 증거: `redelivery-failed-again.spec.ts`.
 
 현재 알림 매핑:
 
 - `PREPARING|DELIVERING → DELIVERY_HELD` → `ORDER_DELIVERY_HELD`
-- `DELIVERY_HELD → PREPARING` → `ORDER_REDELIVERY_PAYMENT_REQUESTED`
+- `DELIVERY_HELD → PREPARING` → `ORDER_REDELIVERY_PAYMENT_REQUESTED`(손님이 그 재배송비를 지금 결제할 수 있을 때만. 이미 결제했거나 유료 재배송 뒤 다시 보류한 주문에는 보내지 않는다)
 - `DELIVERY_HELD → DELIVERING` → `ORDER_REDELIVERY_SCHEDULED`
 
 이 매핑은 현재 코드 사실이다. `RoundOrderLifecycleService`와 `OrdersLifecycleService`는 회차 주문의

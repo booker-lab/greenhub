@@ -54,4 +54,75 @@ describe('유료 재배송 뒤 다시 보류', () => {
       expect.objectContaining({ level: 'warning', title: '운영 확인: 고객 사유 재배송 실패' }),
     );
   });
+
+  const holdAgain = (orderId: string, hold: Record<string, unknown> = {}) =>
+    world.lifecycle.updateStatus({
+      storeId: 's',
+      orderId,
+      expectedStatus: 'DELIVERING',
+      dto: { status: 'DELIVERY_HELD', deliveryHold: customerFaultHold('무시됨', hold) } as never,
+      requesterId: 'seller',
+      requesterRole: 'seller',
+    });
+
+  it('보류 저장과 함께 기록을 남기고 커밋 뒤 한 번 알리며, 손님이 결제를 요청해도 다시 만들지 않는다', async () => {
+    const orderId = await redelivering();
+    world.opsAlerts.send.mockClear();
+
+    await holdAgain(orderId);
+
+    const [issue] = world.issues('REDELIVERY_FAILED');
+    expect(issue).toMatchObject({
+      status: 'OPEN',
+      orderId,
+      latestSnapshot: { orderStatus: 'DELIVERY_HELD', failureStage: 'paid_redelivery_failed' },
+    });
+    const held = world.order(orderId);
+    expect(held).toMatchObject({
+      status: 'DELIVERY_HELD',
+      requiresOperationalReview: true,
+      redeliveryFailureIssueId: issue['id'],
+      redeliveryFailureHoldAt: held['deliveryHold']['heldAt'],
+    });
+    expect(world.redeliveryPayment(orderId)).toMatchObject({ canPay: false });
+    expect(world.occ.getData('saleRounds/r')).toMatchObject({ counters: { heldOrderCount: 1 } });
+
+    // 사람이 닫은 뒤 같은 보류에서 손님이 다시 요청해도 열거나 알리지 않는다.
+    world.occ.seed(`operationIssues/${issue['id']}`, { ...issue, status: 'RESOLVED' });
+    await world.requestRedeliveryFee(orderId);
+    expect(world.issues('REDELIVERY_FAILED')).toEqual([
+      expect.objectContaining({ status: 'RESOLVED' }),
+    ]);
+    expect(world.opsAlerts.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('보류가 저장되지 않으면 기록도 알림도 남지 않는다', async () => {
+    const orderId = await redelivering();
+    world.opsAlerts.send.mockClear();
+    world.occ.deleteOutsideTransaction('saleRounds/r');
+
+    await expect(holdAgain(orderId)).rejects.toThrow('회차를 찾을 수 없습니다');
+
+    expect(world.issues('REDELIVERY_FAILED')).toEqual([]);
+    expect(world.opsAlerts.send).not.toHaveBeenCalled();
+  });
+
+  it('재배송비를 다시 받지 않는 날씨 보류는 기록하지 않는다', async () => {
+    const orderId = await redelivering();
+    await holdAgain(orderId, {
+      reasonCode: 'WEATHER',
+      customerResponsible: false,
+      redeliveryFee: null,
+      nextDeliveryAt: '2027-01-28T00:00:00.000Z',
+    });
+    expect(world.issues('REDELIVERY_FAILED')).toEqual([]);
+  });
+
+  it('첫 고객 책임 보류는 기록하지 않는다', async () => {
+    const orderId = await world.placePaidOrder();
+    world.patchOrder(orderId, { status: 'DELIVERING', driverId: 'driver' });
+    await holdAgain(orderId);
+    expect(world.issues('REDELIVERY_FAILED')).toEqual([]);
+    expect(world.redeliveryPayment(orderId)).toMatchObject({ status: 'MISSING', canPay: true });
+  });
 });

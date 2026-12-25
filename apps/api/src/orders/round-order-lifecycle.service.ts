@@ -19,6 +19,7 @@ import {
   type RefundNoticeKind,
   refundNoticeIdempotencyKey,
 } from '../notifications/refund-notice-reasons';
+import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
 import { FINALIZATION_REFUND_OWNER } from '../payments/_lib/refund-ownership';
 import { PaymentsService } from '../payments/payments.service';
 import { isSettlementCancellationFinished } from '../settlements/_lib/settlement-cancellation';
@@ -32,6 +33,11 @@ import {
   type OrderStatus,
   type UpdateStatusDto,
 } from './dto/update-status.dto';
+import {
+  isPaidRedeliveryFailed,
+  redeliveryFailurePatch,
+  stageRedeliveryFailure,
+} from './_lib/redelivery-failure';
 import {
   findUnrefundedPaymentInTransaction,
   hasUnrefundedPaymentInTransaction,
@@ -60,6 +66,7 @@ type OrderRecord = Record<string, any>;
 @Injectable()
 export class RoundOrderLifecycleService {
   private readonly driverScope: DriverOrderScopeService;
+  private readonly issueWriter: OperationIssueWriterService;
 
   constructor(
     private readonly firestore: FirestoreService,
@@ -68,8 +75,10 @@ export class RoundOrderLifecycleService {
     private readonly capacity: OrderCapacityService,
     driverScope?: DriverOrderScopeService,
     @Optional() private readonly notifications?: NotificationsService,
+    @Optional() issueWriter?: OperationIssueWriterService,
   ) {
     this.driverScope = driverScope ?? new DriverOrderScopeService(firestore);
+    this.issueWriter = issueWriter ?? new OperationIssueWriterService(firestore);
   }
 
   async updateStatus(input: {
@@ -89,7 +98,7 @@ export class RoundOrderLifecycleService {
     }
 
     const now = this.firestore.Timestamp.now();
-    await this.firestore.runTransaction(async (tx) => {
+    const failureIssue = await this.firestore.runTransaction(async (tx) => {
       const orderRef = this.firestore.doc(`orders/${input.orderId}`);
       const orderSnap = await tx.get(orderRef);
       if (!orderSnap.exists || orderSnap.data()?.['storeId'] !== input.storeId) {
@@ -187,6 +196,17 @@ export class RoundOrderLifecycleService {
       }
 
       const update = this.buildStatusUpdate(order, input.dto, input.requesterId, now);
+      // 재배송비를 낸 재배송이 또 보류되면 손님은 다시 결제할 수 없다. 보류와 함께 운영 기록을 남긴다.
+      const held = { ...order, ...update };
+      const heldAt = String(held['deliveryHold']?.['heldAt'] ?? '');
+      const redeliveryFailure =
+        input.dto.status === 'DELIVERY_HELD' && isPaidRedeliveryFailed(held)
+          ? await stageRedeliveryFailure(this.issueWriter, tx, {
+              order: held,
+              orderId: input.orderId,
+              heldAt,
+            })
+          : null;
       const currentPaymentRequired = isCurrentRedeliveryPaymentRequired(order);
       const heldOrderDelta =
         input.dto.status === 'DELIVERY_HELD'
@@ -207,8 +227,14 @@ export class RoundOrderLifecycleService {
           driverOrder: input.requesterRole === 'driver',
         });
       }
-      tx.update(orderRef, update);
+      redeliveryFailure?.write();
+      tx.update(orderRef, {
+        ...update,
+        ...(redeliveryFailure ? redeliveryFailurePatch(redeliveryFailure, heldAt) : {}),
+      });
+      return redeliveryFailure;
     });
+    if (failureIssue) this.issueWriter.alertIfOpened(failureIssue);
     return { orderId: input.orderId, status: input.dto.status };
   }
 

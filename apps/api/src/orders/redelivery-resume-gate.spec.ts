@@ -397,8 +397,19 @@ describe('재배송 준비(HELD → PREPARING) 결제 요청 알림', () => {
         orderOverrides: { redeliveryChargeId: null, redeliveryChargeHoldAt: null },
       },
     ],
-    ['연결된 charge 문서가 없음', { omitCharge: true }],
     ['charge가 PENDING', { chargeStatus: 'PENDING' as const }],
+    ['charge가 FAILED(다시 결제할 수 있음)', { chargeStatus: 'FAILED' as const }],
+  ])('%s이면 결제 요청 알림을 보낸다', async (_label, options) => {
+    const context = makeContext(options);
+
+    await expect(releaseHold(context)).resolves.toMatchObject({ status: 'PREPARING' });
+
+    expect(context.notifications.sendToUser).toHaveBeenCalledTimes(1);
+    expect(context.notifications.sendToUser).toHaveBeenCalledWith(...paymentRequested);
+  });
+
+  it.each([
+    ['연결된 charge 문서가 없음', { omitCharge: true }],
     [
       '이전 hold의 PAID charge',
       {
@@ -411,13 +422,12 @@ describe('재배송 준비(HELD → PREPARING) 결제 요청 알림', () => {
       '현재 hold와 금액이 다른 PAID charge',
       { chargeStatus: 'PAID' as const, chargeOverrides: { amount: 3_000 } },
     ],
-  ])('%s이면 결제 요청 알림을 보낸다', async (_label, options) => {
+  ])('%s이라 손님이 결제할 수 없으면 결제 요청 알림을 보내지 않는다', async (_label, options) => {
     const context = makeContext(options);
 
     await expect(releaseHold(context)).resolves.toMatchObject({ status: 'PREPARING' });
 
-    expect(context.notifications.sendToUser).toHaveBeenCalledTimes(1);
-    expect(context.notifications.sendToUser).toHaveBeenCalledWith(...paymentRequested);
+    expect(context.notifications.sendToUser).not.toHaveBeenCalled();
   });
 
   it('charge 조회가 실패하면 결제 요청 알림을 그대로 보내고 고객 정보 없이 경고를 남긴다', async () => {
