@@ -10,6 +10,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import type { OperationIssueType, OrderStatus, PostDeliveryRefundRecord } from '@greenhub/shared';
+import { textField } from '../common/text-field';
 import { FirestoreService } from '../firestore/firestore.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { isRoundCancellationStarted } from '../orders/customer-fault-closure.service';
@@ -418,7 +419,7 @@ export class OperationsService {
   private async isPostDeliverySettlementLeft(order: Record<string, unknown>): Promise<boolean> {
     if (!order['postDeliveryRefund'] || order['status'] !== 'CANCELLED') return false;
     return !isSettlementCancellationFinished(
-      await this.readRelatedDocument('settlements', String(order['id'] ?? '')),
+      await this.readRelatedDocument('settlements', textField(order['id'])),
     );
   }
 
@@ -441,7 +442,7 @@ export class OperationsService {
       if (!order || !isOrderCancellationInProgress(order)) return;
     }
 
-    const storeId = String(order['storeId'] ?? '');
+    const storeId = textField(order['storeId']);
     const started = order['postDeliveryRefund'] as PostDeliveryRefundRecord | null | undefined;
     if (started) {
       // 처음 기록한 사유·처리자로 이어서 끝낸다.
@@ -467,7 +468,7 @@ export class OperationsService {
           : REFUND_RETRY_REASON,
       // 회차 취소가 시작한(또는 곧 이어서 처리할) 취소면 그 안내와 같은 종류·키를 써서 한 번만 가게 한다.
       customerNotice: isRoundCancellationStarted(
-        (await this.readRelatedDocument('saleRounds', String(order['roundId']))) ?? undefined,
+        (await this.readRelatedDocument('saleRounds', textField(order['roundId']))) ?? undefined,
       )
         ? 'ROUND_CANCELLED'
         : 'ADMIN_REFUND',
