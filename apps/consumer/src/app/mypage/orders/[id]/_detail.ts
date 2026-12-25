@@ -28,6 +28,7 @@ const ORDER_STATUSES = new Set<OrderStatus>([
 // (round-order-lifecycle.service `assertRoundOpen`). 회차 주문은 saleType 'normal'이라
 // RECRUITING·CONFIRMED가 없고, PREPARING·DELIVERY_HELD는 마감 뒤 준비·배송 단계에서만
 // 생기므로 버튼을 노출하면 항상 거절된다. 마감 전에 존재하는 상태만 남긴다.
+// 서버가 직접 취소할 수 있는지(`canCancel`)를 주면 그 값이 먼저다.
 const ROUND_CANCELLABLE_STATUSES = new Set<OrderStatus>(['PENDING', 'ACCEPTED']);
 const DELIVERY_HOLD_REASONS = new Set<string>([
   'WEATHER',
@@ -94,11 +95,19 @@ export interface OrderDetailView {
   /** 서버 취소 기록의 진행 상태(`cancellation.status`). 기록이 없거나 모양이 다르면 null. */
   cancellationStatus: string | null;
   isRoundOrder: boolean;
+  roundId: string | null;
   items: DetailItem[];
   deliveryHold: DeliveryHoldView | null;
   deliveryPhotoUrl: string | null;
   redeliveryPayment: RedeliveryPaymentActionability;
   canRequestCancellation: boolean;
+  /**
+   * 회차 주문이 취소할 수 있는 단계인데 주문이 마감돼 손님이 직접 취소할 수 없는지. 화면은 취소 버튼 대신
+   * 전화 문의를 보인다. 취소가 이미 진행 중이면 false다.
+   */
+  cancelClosed: boolean;
+  /** 서버가 `canCancel`을 주지 않아(예전 API·회차 읽기 실패) 회차 마감 시각으로 한 번 더 볼 주문인지. */
+  cancelNeedsRoundClose: boolean;
   /** 고객 사유 종결(CLOSED_UNDELIVERED) 주문만 있다. 기록이 없거나 모양이 다르면 null. */
   customerFaultClosure: CustomerFaultClosureView | null;
   /**
@@ -325,6 +334,26 @@ function readCustomerFaultClosure(value: unknown): CustomerFaultClosureView | nu
   return { reasonCode: value.reasonCode, closedAt: closedAt ?? null };
 }
 
+/**
+ * 손님이 직접 취소할 수 있는지. 서버의 `canCancel`을 그대로 따르고, 없으면 주문 상태로 정하되 마감 전에만 참인
+ * `canChangeDeliveryInfo`가 false인 결제 완료 주문은 마감된 것으로 본다. 취소가 진행 중인 주문은 다시 요청할 수
+ * 있어야 하므로 그 값으로 막지 않는다.
+ */
+function readRoundCancellation(value: Record<string, unknown>, status: OrderStatus) {
+  const cancelling = isRecord(value.cancellation) && typeof value.cancellation.status === 'string';
+  const stage = ROUND_CANCELLABLE_STATUSES.has(status);
+  const answered = typeof value.canCancel === 'boolean';
+  const canRequestCancellation = answered
+    ? value.canCancel === true
+    : stage && !(status === 'ACCEPTED' && !cancelling && value.canChangeDeliveryInfo === false);
+  return {
+    canRequestCancellation,
+    cancelClosed: stage && !cancelling && !canRequestCancellation,
+    cancelNeedsRoundClose:
+      !answered && canRequestCancellation && !cancelling && value.canChangeDeliveryInfo !== true,
+  };
+}
+
 function readAddress(value: unknown) {
   if (!isRecord(value) || !isNonEmptyString(value.address)) return null;
   if (value.addressDetail !== undefined && typeof value.addressDetail !== 'string') return null;
@@ -404,13 +433,18 @@ export function readOrderDetail(value: unknown, requestedOrderId: string): Order
         ? value.cancellation.status
         : null,
     isRoundOrder,
+    roundId: isRoundOrder ? (value.roundId as string) : null,
     items: items ?? [],
     deliveryHold,
     deliveryPhotoUrl: rawPhotoUrl,
     redeliveryPayment,
-    canRequestCancellation: isRoundOrder
-      ? ROUND_CANCELLABLE_STATUSES.has(status)
-      : status === 'RECRUITING',
+    ...(isRoundOrder
+      ? readRoundCancellation(value, status)
+      : {
+          canRequestCancellation: status === 'RECRUITING',
+          cancelClosed: false,
+          cancelNeedsRoundClose: false,
+        }),
     customerFaultClosure:
       status === 'CLOSED_UNDELIVERED' ? readCustomerFaultClosure(value.customerFaultClosure) : null,
     customerFaultClosureEnabled: value.customerFaultClosureEnabled === true,

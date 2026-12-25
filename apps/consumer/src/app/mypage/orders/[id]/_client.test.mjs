@@ -247,6 +247,28 @@ test('회차 주문 직접 취소는 주문 마감 전에만 존재하는 PENDIN
   });
 });
 
+test('서버가 직접 취소할 수 있는지 알려 주면 그 값을 따르고, 없으면 주문 상태와 배송지 변경 가능 여부로 정한다', () => {
+  const read = (extra) => {
+    const detail = readOrderDetail({ ...activeOrder, ...extra }, activeOrder.id);
+    return [detail.canRequestCancellation, detail.cancelClosed, detail.cancelNeedsRoundClose];
+  };
+  assert.deepEqual(read({ canCancel: true, canChangeDeliveryInfo: true }), [true, false, false]);
+  assert.deepEqual(read({ canCancel: false, canChangeDeliveryInfo: false }), [false, true, false]);
+  assert.deepEqual(read({ status: 'PENDING', canCancel: false }), [false, true, false]);
+  assert.deepEqual(read({ status: 'PREPARING', canCancel: false }), [false, false, false]);
+  assert.deepEqual(read({ status: 'PREPARING', canCancel: true }), [true, false, false]);
+  // 취소가 진행 중이면 서버가 다시 요청할 수 있다고 할 때만 버튼을 두고, 마감 안내는 하지 않는다.
+  const cancellation = { status: 'REFUNDING' };
+  assert.deepEqual(read({ cancellation, canCancel: true }), [true, false, false]);
+  assert.deepEqual(read({ cancellation, canCancel: false }), [false, false, false]);
+  // 예전 API: canCancel이 없다.
+  assert.deepEqual(read({}), [true, false, true]);
+  assert.deepEqual(read({ canChangeDeliveryInfo: true }), [true, false, false]);
+  assert.deepEqual(read({ canChangeDeliveryInfo: false }), [false, true, false]);
+  assert.deepEqual(read({ status: 'PENDING', canChangeDeliveryInfo: false }), [true, false, true]);
+  assert.deepEqual(read({ cancellation, canChangeDeliveryInfo: false }), [true, false, false]);
+});
+
 test('해제된 배송 보류는 경고로 남기지 않고 결제 후 배송 재개 대기 보류는 유지한다', () => {
   const baseHold = {
     heldAt: '2026-07-21T01:00:00.000Z',
@@ -972,7 +994,7 @@ test('주문 상세 화면은 not-found와 일시 실패를 같은 의미로 수
 });
 
 test('이전 데이터가 있는 refresh 실패는 stale을 유지하고 재시도를 노출한다', () => {
-  assert.match(source, /const detail = orderId \? readOrderDetail\(order, orderId\) : null/);
+  assert.match(source, /const readDetail = orderId \? readOrderDetail\(order, orderId\) : null/);
   assert.match(source, /최신 정보를 불러오지 못했어요/);
   assert.match(source, /보이는 정보가 최신이 아닐 수 있어요/);
   assert.match(source, /\(status === 'network' \|\| status === 'server'\)/);

@@ -21,6 +21,8 @@ export function createRenderer(stubs = {}) {
   };
   const react = {
     Fragment,
+    // 이미 풀린 값만 받는다(화면의 params).
+    use: (value) => value,
     useCallback: (callback) => callback,
     useEffect: effect,
     useLayoutEffect: effect,

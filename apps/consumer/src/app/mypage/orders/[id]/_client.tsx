@@ -22,6 +22,7 @@ import {
   ORDER_STATUS_POLL_MAX_MS,
   useOrderStatus,
 } from '@/hooks/useOrderStatus';
+import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { useScreenGone } from '@/hooks/useScreenGone';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 import {
@@ -32,6 +33,7 @@ import {
 import { type CheckoutPurchase, purchaseLinesOfOrder } from '@/lib/checkout-purchase';
 import { ORDER_CANCEL_AGAIN_LABEL, orderCancelConfirmContent } from '@/lib/confirm-dialog-content';
 import { formatCancelReason } from '@/lib/order-cancel-reason';
+import { ORDER_CANCEL_CLOSED_MESSAGE, ORDER_CANCEL_CLOSED_TITLE } from '@/lib/order-cancel-closed';
 import {
   CLOSED_UNDELIVERED_MESSAGE,
   CLOSED_UNDELIVERED_TITLE,
@@ -367,7 +369,18 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const screenGone = useScreenGone();
   const [retrying, setRetrying] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const detail = orderId ? readOrderDetail(order, orderId) : null;
+  const readDetail = orderId ? readOrderDetail(order, orderId) : null;
+  // 서버가 직접 취소할 수 있는지 알려 주지 않을 때만 공개 회차의 주문 마감 시각으로 판정한다.
+  const closeCheckRounds = useSaleRounds(
+    readDetail?.cancelNeedsRoundClose ? readDetail.storeId : null,
+  );
+  const closeCheckRound = readDetail?.cancelNeedsRoundClose
+    ? closeCheckRounds.rounds.find((round) => round.id === readDetail.roundId)
+    : undefined;
+  const detail =
+    readDetail && closeCheckRound && Date.parse(closeCheckRound.schedule.orderCloseAt) <= Date.now()
+      ? { ...readDetail, canRequestCancellation: false, cancelClosed: true }
+      : readDetail;
   const isStaleRead = detail !== null && isStaleOrderRead(status);
   const isAuthoritativelyCancelled = hasAuthoritativeOrderStatus(detail, 'CANCELLED');
   const isAuthoritativelyReviewed = hasAuthoritativeOrderStatus(detail, 'REVIEWED');
@@ -479,6 +492,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         if (caught.kind === 'rejected') {
           setCancelOutcome({ kind: 'rejected', message: caught.message });
           setActionError(caught.message);
+          // 화면을 열어 둔 사이 마감됐거나 상태가 바뀌었을 수 있다. 다시 읽어 취소 버튼과 안내를 맞춘다.
+          void refetch().catch(() => undefined);
           return;
         }
         if (caught.kind === 'uncertain') {
@@ -1076,6 +1091,12 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     !isAuthoritativelyCancelled && cancelOutcome.kind === 'reconcile-failed';
   const showCancelCommand =
     detail.canRequestCancellation && !isAuthoritativelyCancelled && cancelOutcome.kind !== 'done';
+  // 결제를 마치지 않은 주문은 위 안내가 곧 저절로 취소된다고 알리므로 전화 문의로 보내지 않는다.
+  const showCancelClosed =
+    detail.cancelClosed &&
+    !isPaymentPendingOrder(detail.status) &&
+    !isCancelled &&
+    !showCancelReconcileWarning;
   const isReviewable =
     !isAuthoritativelyReviewed &&
     (detail.status === 'DELIVERED' || detail.status === 'PICKED_UP') &&
@@ -1581,6 +1602,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
             {(actionErrorNotice ||
               showReviewSection ||
               showCancelCommand ||
+              showCancelClosed ||
               showCancelReconcileWarning) && (
               <div className="flex flex-col pb-7 [&>*:first-child]:mt-0">
                 {!redeliveryFailed && actionErrorNotice}
@@ -1663,6 +1685,32 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                       </p>
                     )}
                   </div>
+                )}
+
+                {showCancelClosed && (
+                  <section
+                    aria-labelledby="order-cancel-closed-title"
+                    className="mt-5"
+                    data-testid="order-cancel-closed"
+                  >
+                    <h2
+                      id="order-cancel-closed-title"
+                      className="m-0 text-base leading-[1.5]"
+                      style={BOLD}
+                    >
+                      {ORDER_CANCEL_CLOSED_TITLE}
+                    </h2>
+                    <p className="m-0 mt-1 mb-3 text-sm" style={SECONDARY}>
+                      {ORDER_CANCEL_CLOSED_MESSAGE}
+                    </p>
+                    <ButtonLink
+                      className={SECONDARY_ACTION}
+                      variant="secondary"
+                      href={PUBLIC_BUSINESS_INFO.phoneHref}
+                    >
+                      전화로 문의하기 {PUBLIC_BUSINESS_INFO.phone}
+                    </ButtonLink>
+                  </section>
                 )}
 
                 {showCancelCommand && (
