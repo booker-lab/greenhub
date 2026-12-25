@@ -443,6 +443,23 @@ REDELIVERY_FEE
 
 만료된 `CLAIMED`나 `UNKNOWN`을 이어받은 시도는 실행하는 동안 표시를 5분 기한의 `CLAIMED`로 둔다. 응답이 늦는 사이 웹훅·`RETRY_REFUND`·배송 후 환불·취소가 끼어들면 요청하지 않고 처리 중으로 답한다. 표시가 있던 환불은 요청 전에 항상 PortOne을 먼저 읽는다. 실패하거나 결과가 불명확해지면 `UNKNOWN`이 되어 기한을 기다리지 않고 바로 다시 할 수 있다. 실행 중에 서버가 멈추면 기한이 지난 뒤에 이어받는다.
 
+### 결제 전 금액 변경과 받지 않기
+
+판매자가 결제 전 재배송비를 고치거나 받지 않기로 하면(`orders.md` §4) 옛 청구는 주문에서 떨어지고 `supersededAt`이 남는다. 상태는 `PENDING`·`FAILED` 그대로다.
+
+- 새 금액의 청구 ID에는 주문의 `redeliveryChargeRevision`을 섞는다. 손님 앱이 늘 같은 멱등 키를 보내도 옛 결제 ID를 다시 쓰지 않는다. 한 번도 고치지 않은 주문의 청구 ID는 예전과 같다.
+- 손님이 열어 둔 옛 결제창에서 결제하면 웹훅·매분 작업이 위 "필요 없는 결제"로 기록하고 환불한다. 금액이 다시 같아져도 `supersededAt`이 있는 청구는 지금 보류의 청구로 보지 않는다. 결제되지 않으면 아래 `closeUnneededCharge()` 기준으로 닫는다.
+- 바꾸기 직전에 `checkChargeBeforeFeeChange()`가 PortOne을 읽는다. 확인한 뒤에 결제가 확정되거나 청구가 새로 생기면 바꾸는 트랜잭션이 청구를 다시 읽어 거절한다.
+
+| 원격 결과 | 처리 |
+|---|---|
+| `PAID` | `finalizePaid()`로 확정하고 바꾸지 않는다 |
+| `READY`·`FAILED`·`CANCELLED`·`404 + PAYMENT_NOT_FOUND` | 바꾼다 |
+| `PAY_PENDING`·`VIRTUAL_ACCOUNT_ISSUED` | 결제 중으로 보고 바꾸지 않는다 |
+| `PARTIAL_CANCELLED` 등 그 밖의 상태, 조회 오류·시간 초과 | 확인하지 못한 것으로 보고 바꾸지 않는다 |
+
+직접 증거: `apps/api/src/orders/redelivery-fee-adjustment.spec.ts`.
+
 ### 웹훅 밖 수렴(`reconcilePendingCharges`)
 
 웹훅이 빠지면 손님이 돈을 냈는데 charge가 `PENDING`에 남아 재배송이 재개되지 않는다. `OrderChargePaymentService.reconcilePendingCharges()`가 매분(`@Cron`, Cloud Run에서는 Cloud Scheduler 작업 `payments-reconcile-pending-charges`) PortOne을 직접 조회해 수렴시킨다.
@@ -712,6 +729,7 @@ export interface Payment {
 | 2026-12-25 | 닫힌 주문의 결제를 확인하고도 확정·환불을 끝내지 못하면 `latePaymentUnsettledAt`을 남겨 72시간 뒤에도 10분 작업이 이어받음. 72시간이 넘으면 운영 기록을 한 번 남김(§8) |
 | 2026-12-25 | 결제 확정과 결제 대기 주문 닫기를 주문 만들기와 같은 줄에 세움(확정이 먼저). 확정 transaction의 왕복을 세 번으로 줄임. 15분 정리는 잠시 닫지 못한 주문을 조회 실패로 기록하지 않음(§6·§7) |
 | 2026-12-25 | 늦은 결제로 자리를 다시 잡을 때 이미 결제한 수량과 합쳐 1인 상한을 넘으면 환불하고 안내함(§8) |
+| 2026-12-25 | 결제 전 재배송비를 고치거나 받지 않으면 옛 청구를 떼고 새 결제 ID를 씀. 옛 결제창의 늦은 결제는 환불(§10) |
 | 2026-12-25 | 취소가 끝난 주문의 `ORDER_CANCELLATION_STALLED` 기록을 10분 작업이 자동으로 닫음. Timestamp로 적힌 시도도 구분함(§8) |
 | 2026-12-25 | 재배송비를 닫는 24시간을 손님이 마지막으로 결제 정보를 받아 간 때(`paymentRequestedAt`)부터 셈(§10) |
 | 2026-12-25 | 사람이 적은 취소 사유와 시스템이 닫은 사유를 구분하고(`systemCloseReason()`), 결제 전 취소는 어느 경로가 끝내도 `cancelledBeforePaymentAt`을 남김(§7·§8) |

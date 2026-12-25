@@ -24,6 +24,8 @@ import { RoundOrderDeliveryInfoController } from './round-order-delivery-info.co
 import { RoundOrderDeliveryInfoService } from './round-order-delivery-info.service';
 import { RoundOrderLifecycleService } from './round-order-lifecycle.service';
 import { DriverOrderScopeService } from './driver-order-scope.service';
+import { RedeliveryFeeAdjustmentController } from './redelivery-fee-adjustment.controller';
+import { RedeliveryFeeAdjustmentService } from './redelivery-fee-adjustment.service';
 
 @Module({
   imports: [
@@ -42,6 +44,7 @@ import { DriverOrderScopeService } from './driver-order-scope.service';
     PostDeliveryRefundController,
     CustomerFaultClosureController,
     RoundOrderDeliveryInfoController,
+    RedeliveryFeeAdjustmentController,
   ],
   providers: [
     OrdersService,
@@ -57,6 +60,7 @@ import { DriverOrderScopeService } from './driver-order-scope.service';
     PostDeliveryRefundService,
     CustomerFaultClosureService,
     RoundOrderDeliveryInfoService,
+    RedeliveryFeeAdjustmentService,
   ],
   exports: [
     OrdersService,

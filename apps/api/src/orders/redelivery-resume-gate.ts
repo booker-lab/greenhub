@@ -50,7 +50,9 @@ export function isChargeForCurrentHold(
     charge['holdAt'] === holdAt &&
     charge['amount'] === fee &&
     typeof charge['portonePaymentId'] === 'string' &&
-    charge['portonePaymentId'].length > 0
+    charge['portonePaymentId'].length > 0 &&
+    // 판매자가 금액을 고치거나 받지 않기로 해 물러난 청구다. 금액이 다시 같아져도 되살리지 않는다.
+    (charge[CHARGE_SUPERSEDED_FIELD] === undefined || charge[CHARGE_SUPERSEDED_FIELD] === null)
   );
 }
 
@@ -160,6 +162,22 @@ export function resolveRedeliveryPaymentActionability(input: {
     paid: status === 'PAID',
     requiresRecovery: status === 'REFUNDED' || status === 'MISMATCHED',
   };
+}
+
+/** 판매자가 재배송비를 고치거나 받지 않기로 해 이 청구가 더는 쓰이지 않게 된 시각. 늦게 결제되면 환불한다. */
+export const CHARGE_SUPERSEDED_FIELD = 'supersededAt';
+
+/**
+ * 주문의 재배송비 청구를 새로 만들게 한 횟수. 손님 앱은 늘 같은 멱등 키를 보내므로 이 번호를 청구 ID에 섞어
+ * 물러난 청구와 결제 ID가 겹치지 않게 한다. 한 번도 고치지 않은 주문에는 없다(0).
+ */
+export const CHARGE_REVISION_FIELD = 'redeliveryChargeRevision';
+
+export function readChargeRevision(order: OrderRecord): number {
+  const revision = order[CHARGE_REVISION_FIELD];
+  return typeof revision === 'number' && Number.isSafeInteger(revision) && revision > 0
+    ? revision
+    : 0;
 }
 
 /** 손님이 이 청구의 결제 정보를 마지막으로 받아 간 시각(Timestamp). 받아 간 적이 만든 때뿐이면 없다. */

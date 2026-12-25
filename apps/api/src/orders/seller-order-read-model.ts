@@ -1,5 +1,6 @@
 import { isOrderAcquisitionSource, type OrderCancellationProgress } from '@greenhub/shared';
 import { isStoppedCancellation } from '../payments/_lib/stalled-cancellation';
+import { resolveRedeliveryFeeActions } from './_lib/redelivery-fee-actions';
 import { isOrderCancellationInProgress } from './order-cancellation-state';
 
 export type SellerOrderReadView = 'list' | 'detail';
@@ -142,6 +143,12 @@ export function projectSellerOrder(
 
     const payment = projectFields(order['redeliveryPayment'], PAYMENT_FIELDS);
     if (payment) projected['redeliveryPayment'] = payment;
+
+    // 결제가 필요한 보류가 있을 때만 싣는다. 판매자 앱은 이 칸으로 재배송비 버튼을 보인다.
+    const feeActions = order['redeliveryPayment']
+      ? resolveRedeliveryFeeActions(order, order['redeliveryPayment'], nowMs)
+      : null;
+    if (feeActions) projected['redeliveryFeeActions'] = feeActions;
 
     const deliveryPhone = sellerVisiblePhone(order);
     if (deliveryPhone !== undefined) projected['deliveryPhone'] = deliveryPhone;

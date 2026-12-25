@@ -93,6 +93,18 @@ export type ClosureChargeCheckResult = 'not_pending' | 'not_paid' | 'finalized' 
 const CLOSURE_PROVIDER_NOT_PAID_STATUSES = new Set(['READY', 'FAILED', 'CANCELLED']);
 
 /**
+ * 재배송비를 고치거나 다시 요청하기 직전 확인 결과.
+ * - unpaid: 돈이 잡혀 있지 않다(결제 시도 없음·결제창만 열림·실패·취소).
+ * - paid: 결제됐다. 아직 기록되지 않았으면 웹훅과 같은 finalizePaid로 확정했다.
+ * - in_progress: 결제사 승인이나 입금을 기다리는 중이다.
+ * - unknown: 결제 여부를 확인하지 못했다.
+ */
+export type FeeChangeChargeCheckResult = 'unpaid' | 'paid' | 'in_progress' | 'unknown';
+
+// 결제가 곧 끝날 수 있는 상태. READY(결제창만 열림)는 들지 않는다. 그 창에서 늦게 결제하면 환불한다.
+const PROVIDER_AWAITING_STATUSES = new Set(['PAY_PENDING', 'VIRTUAL_ACCOUNT_ISSUED']);
+
+/**
  * 웹훅 밖 재배송비 확인 한 건의 결과.
  * - skipped: 이미 확정됐거나 간격 안에 다른 실행이 조회해 이번에는 조회하지 않았다.
  * - finalized: PortOne이 PAID라 웹훅과 같은 finalizePaid를 거쳤다.
@@ -454,6 +466,49 @@ export class OrderChargePaymentService {
       }
     }
     return CLOSURE_PROVIDER_NOT_PAID_STATUSES.has(paymentData.status) ? 'not_paid' : 'inconclusive';
+  }
+
+  /**
+   * 판매자가 재배송비를 고치거나, 받지 않거나, 다시 요청하기 직전의 결제 확인. 결제됐으면 확정까지 끝낸다.
+   * 결과는 확인한 순간의 값이므로 호출자는 트랜잭션에서 청구를 다시 읽어야 한다. 오류를 던지지 않는다.
+   */
+  async checkChargeBeforeFeeChange(chargeId: string): Promise<FeeChangeChargeCheckResult> {
+    if (!ORDER_ID_PATTERN.test(chargeId)) return 'unknown';
+    const paymentId = `${PAYMENT_ID_PREFIX}${chargeId}`;
+    try {
+      const snap = await this.firestore.doc(`orderCharges/${chargeId}`).get();
+      const charge = snap.data() as Record<string, any> | undefined;
+      if (charge?.['status'] === 'PAID') return 'paid';
+      if (
+        !charge ||
+        !['PENDING', 'FAILED'].includes(charge['status']) ||
+        charge['portonePaymentId'] !== paymentId
+      ) {
+        return 'unknown';
+      }
+      const outcome = await readProviderPaymentOutcome(this.portone, paymentId);
+      switch (outcome.kind) {
+        case 'paid':
+          await this.finalizePaid(chargeId, paymentId, outcome.payment);
+          return 'paid';
+        case 'ended':
+          return 'unpaid';
+        case 'open':
+          if (outcome.status === 'READY') return 'unpaid';
+          return PROVIDER_AWAITING_STATUSES.has(outcome.status) ? 'in_progress' : 'unknown';
+        case 'unknown':
+          if (outcome.notFound) return 'unpaid';
+          this.logger.warn(
+            `[RedeliveryFeeChange] 결제 조회 보류 chargeId=${chargeId} ${outcome.label}`,
+          );
+          return 'unknown';
+      }
+    } catch (error) {
+      this.logger.warn(
+        `[RedeliveryFeeChange] 결제 확인 보류 chargeId=${chargeId} error=${error instanceof Error ? error.name : 'unknown'}`,
+      );
+      return 'unknown';
+    }
   }
 
   private logClosureCheck(stage: string, chargeId: string, error: unknown) {

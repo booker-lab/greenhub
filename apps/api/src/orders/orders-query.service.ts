@@ -14,6 +14,7 @@ import {
 } from '../config/runtime-config';
 import { FirestoreService } from '../firestore/firestore.service';
 import { StorageService } from '../firestore/storage.service';
+import { resolveRedeliveryFeeActions } from './_lib/redelivery-fee-actions';
 import {
   STORE_ORDER_ACTIVE_STATUSES,
   STORE_ORDER_ARCHIVED_STATUSES,
@@ -92,7 +93,13 @@ export class OrdersQueryService {
       const withPayment = await this.withRedeliveryPayment({ id: orderId, ...order });
       return projectSellerOrder(withPayment, 'detail');
     }
-    return this.withReadModel(orderId, order, requester);
+    const model: Record<string, any> = await this.withReadModel(orderId, order, requester);
+    const feeActions = resolveRedeliveryFeeActions(
+      { ...order, id: orderId },
+      model['redeliveryPayment'],
+      Date.now(),
+    );
+    return feeActions ? { ...model, redeliveryFeeActions: feeActions } : model;
   }
 
   /**
