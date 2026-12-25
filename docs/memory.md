@@ -26,7 +26,7 @@
 
 - 회차 직배송 MVP는 `main` 통합 완료. consumer 구매, seller 회차·주문, driver 직배송, 결제·환불·재배송비·보류·사진·운영 예외 흐름이 있다.
 - 카카오 비즈니스 채널 승인 완료. ALIGO 템플릿·실발송 상태는 아래 `ALIGO 상태`.
-- 운영 배포 `DONE`(2026-09-28 출시 SHA `197f84a4`), activation `DONE`(2026-09-29 사용자 승인으로 디어 오키드 `salesMode`를 `legacy → round_direct`로 전환). **현재 운영 SHA와 배포 이력은 GitHub Release(Latest, tag `prod-<KST 날짜>-<SHA 8자리>`, 범위 `all`)가 소유한다.**
+- 운영 배포 `DONE`(2026-09-28 출시 SHA `197f84a4`), activation `DONE`(2026-09-29 사용자 승인으로 디어 오키드 `salesMode`를 `legacy → round_direct`로 전환). **현재 운영 SHA와 배포 이력은 GitHub Release(Latest, tag `prod-<KST 날짜>-<SHA 8자리>`, 범위 `all`)가 소유한다.** 범위를 나눠 배포한 뒤에는 대상마다 운영 SHA가 다르고 Latest가 가리키지 않는다. 이때는 대상별로 본다(런북 §11.1).
 - 첫 회차(`e8ca686f-a9db-4c6b-8ebf-2bf190351a3c`) 상태: **"1월 26일 배송 회차", `SCHEDULED`** — 주문 2027-01-17(일) 10:00 자동 오픈 ~ 01-25(월) 00:00, 경매 01-25 07:00, 배송 01-26(화) 00:00~09:00 KST, 상품·한도 불변. 2026-12-20 사용자 결정으로 "1월 12일 배송 회차"(주문 1/3)에서 14일 더 미뤘다(LIVE 채널 미확보, check run `50635144669`, reschedule run `50635247796`, 다시 읽기 check run `50635374966`). 2026-12-05 사용자 결정으로 "12월 29일 배송 회차"(주문 12/20)에서 14일 더 미뤘다(LIVE 채널 미확보·연말연시 회피, check run `47479575654`, reschedule run `47479701732`). 2026-11-20 `ops-reschedule-round` check(run `44666242788`)에서 이미 "12월 15일 배송 회차"(주문 12/6)로 옮겨져 있었고(이동 기록 없음), 같은 날 사용자 결정으로 14일 더 미뤘다(reschedule run `44685214617`). 11/22에는 열리지 않았다. 1/13(수) 18:00 KST까지 LIVE 채널이 없으면 같은 도구로 다시 미룬다(2026-12-22 사용자 결정. 이 도구는 미루기만 하고 앞당기지 않는다. 주문 없는 `SCHEDULED` 회차는 판매자 앱 회차 수정 화면에서 사용자 계정으로 바꿀 수 있다). `SCHEDULED` 회차는 `orderOpenAt`이 지나면 저장값과 상관없이 `OPEN`으로 계산된다(`apps/api/src/sale-rounds/sale-round-state.contract.ts` `resolveAutomaticState`).
 - 결제 채널: 운영 consumer의 카카오페이·카드 채널 키는 모두 TEST다(2026-10-30 기록). LIVE 채널은 토스페이먼츠 카드 1개가 있고 국내 카드사 9곳의 심사가 모두 승인됐다(2026-12-24 사용자 확인). 카카오페이가 심사 중에는 현재 상태를 유지해 달라고 해서, **심사가 끝날 때까지 LIVE로 바꾸지 않는다**(2026-12-24 사용자 결정 Q83). 상점·채널 확인 PR(#426 → #540을 대체한 #829, 초안)은 채널 키를 LIVE로 바꾸는 배포 때까지 병합 보류다. 이 상태로 회차가 열리면 TEST 채널 결제로 주문이 확정된다. 진행 상황과 순서는 BACKLOG `PORTONE-CHANNEL-CHECK`가 소유한다.
 - 파일럿 준비: 파일럿용 기사 계정은 2026-10-31 사업자 휴대폰으로 기사 가입 → 관리자 승인 → 기사 앱 로그인까지 마쳤다(사용자 확인. 기사 앱은 기사 역할만 허용하므로 관리자 계정과 다른 계정이다, #381). 디어 오키드 매장 판매자 연결은 BACKLOG `DEAR-ORCHID-STORE-OWNER-LINK`.
@@ -54,7 +54,7 @@
 
 상태: production deployment `DONE`(2026-09-28) / activation `DONE`(2026-09-29) / live round·실제 결제: 위 `제품 현재 상태`의 첫 회차 항목.
 
-GitHub Release가 생기기 전(2026-09-28 ~ 2026-10-24) 운영 배포 이력 — 배포 ID·되돌리기 대상·배포 뒤 확인·activation 기록 — 은 [`docs/archive/memory_archive_20261128.md`](archive/memory_archive_20261128.md)의 `5. Production activation`으로 옮겼다. 그 뒤 이력과 현재 운영 SHA는 `production-deploy.yml`의 `record` job이 배포마다 남기는 GitHub Release를 따른다. 되돌리기·비상 신규 주문 중단은 `docs/specs/ops/mvp-sales-round-runbook.md` §7을 따른다(2026-11-10 결정: 회차 마감·취소로 멈추고, `legacy` 전환은 비상 수단이 아니다 — §7.2·§7.4).
+GitHub Release가 생기기 전(2026-09-28 ~ 2026-10-24) 운영 배포 이력 — 배포 ID·되돌리기 대상·배포 뒤 확인·activation 기록 — 은 [`docs/archive/memory_archive_20261128.md`](archive/memory_archive_20261128.md)의 `5. Production activation`으로 옮겼다. 그 뒤 이력과 현재 운영 SHA는 `production-deploy.yml`의 `record` job이 배포마다 남기는 GitHub Release를 따른다. 배포 되돌리기와 급한 수정은 `docs/specs/ops/mvp-sales-round-runbook.md` §11, 비상 신규 주문 중단은 §7을 따른다(2026-11-10 결정: 회차 마감·취소로 멈추고, `legacy` 전환은 비상 수단이 아니다 — §7.2·§7.4).
 
 6절(소비자 직접 취소 `ORDER_CANCELLED`, `RESOLVED`)·7절(Pilot marketing wording, `VERIFIED`)은 닫혀 뺐다. 정본은 BACKLOG `Consumer self-cancel ORDER_CANCELLED notification`·DOC_DELTA `Pilot marketing contract`와 `docs/specs/api/notifications.md`다.
 
@@ -106,10 +106,23 @@ GitHub Release가 생기기 전(2026-09-28 ~ 2026-10-24) 운영 배포 이력 �
 
 ## 다음 작업
 
-1. 2027-01-17 첫 회차 오픈 전 판단(사용자, 기한 1/13(수) 18:00 KST — 2026-12-22 결정): 토스 카드는 LIVE 채널과 국내 카드사 9곳 승인을 2026-12-24에 확인했다. 카카오페이 심사가 끝날 때까지 결제 전환과 손님 화면이 바뀌는 배포를 하지 않는다(Q83). 1/13까지 심사가 끝나지 않으면 첫 회차를 미룬다. 심사용 회차(1/10 21:00 종료)와 계정(2027-02-22까지)을 포함한 조건은 BACKLOG `PORTONE-CHANNEL-CHECK`에 있다. 심사가 끝나면 #829 병합·운영 배포 뒤 consumer 채널 키를 교체하고(먼저 나온 수단만으로 연다 — 2026-12-20 결정, 카드만 LIVE면 카카오페이 키를 지운다), 없으면 오픈 전에 회차를 다시 미룬다. 이 배포는 그 시점의 `main`을 T2~T4까지 포함해 내고 T4 기능 스위치는 끈 채로 둔다(상품 개편 계획 Q3 예외). 진행은 BACKLOG `PORTONE-CHANNEL-CHECK`가 소유한다. 파일럿 시작 직후 실결제 1건 시험(결제 → 접수 알림톡 → 소비자 취소·환불 → 취소 알림톡)은 런북 §4.3 절차를 따르고, 기록은 BACKLOG `NEXT` `외부·권한 gate`가 소유한다.
+1. 2027-01-17 첫 회차 오픈 전 판단(사용자, 기한 1/13(수) 18:00 KST — 2026-12-22 결정): 토스 카드는 LIVE 채널과 국내 카드사 9곳 승인을 2026-12-24에 확인했다. 카카오페이 심사가 끝날 때까지 결제 전환과 손님 화면이 바뀌는 배포를 하지 않는다(Q83). 1/13까지 심사가 끝나지 않으면 첫 회차를 미룬다. 심사용 회차(1/10 21:00 종료)와 계정(2027-02-22까지)을 포함한 조건은 BACKLOG `PORTONE-CHANNEL-CHECK`에 있다. 심사가 끝나면 #829 병합·운영 배포 뒤 consumer 채널 키를 교체하고(먼저 나온 수단만으로 연다 — 2026-12-20 결정, 카드만 LIVE면 카카오페이 키를 지운다), 없으면 오픈 전에 회차를 다시 미룬다. 이 배포는 그 시점의 `main`을 T2~T4까지 포함해 내고 T4 기능 스위치는 끈 채로 둔다(상품 개편 계획 Q3 예외). 진행은 BACKLOG `PORTONE-CHANNEL-CHECK`가 소유한다. 실결제 1건 시험(결제 → 접수 알림톡 → 소비자 취소·환불 → 취소 알림톡)은 첫 회차를 열기 전 시험용 회차에서 런북 §4.3 절차로 하고(Q75), 기록은 BACKLOG `NEXT` `외부·권한 gate`가 소유한다.
 2. **운영 Railway 변수를 바꾸면 검증된 SHA로 곧바로 다시 배포하거나 운영 배포와 함께 넣는다.** 2026-10-08 변수 변경이 Railway 재배포를 일으켜 검증 안 된 `main` HEAD가 나갔고, 곧바로 검증 SHA `f259b433`으로 다시 배포했다.
-3. 운영 배포 순서: 검증된 SHA를 지정해 `.github/workflows/production-deploy.yml`로 한다(사용자가 채팅에서 SHA를 지정해 승인한 뒤 dispatch). 같은 SHA 회차 E2E run 확인 → Firestore 인덱스(READY 대기) → API(Railway 또는 Cloud Run, `/health` commit 확인) → 프런트 3개 → Firestore·Storage 규칙 → `post-deploy-smoke`를 한 번에 하고, `scope`로 일부만 다시 할 수 있다. Railway UI "Deploy"는 `main` HEAD를 배포하므로 병합 후 미검증 코드가 나갈 수 있다.
+3. 운영 배포 순서: 검증된 SHA를 지정해 `.github/workflows/production-deploy.yml`로 한다(사용자가 채팅에서 SHA를 지정해 승인한 뒤 dispatch). 같은 SHA 회차 E2E run 확인 → Firestore 인덱스(READY 대기) → API(Railway 또는 Cloud Run, `/health` commit 확인) → 앱(운영 도메인 연결 확인) → Firestore·Storage 규칙 → `post-deploy-smoke`를 한 번에 하고, `scope`로 나눠 낼 수 있다(`work` = API + 판매자·기사 앱, 손님 앱 제외. 표는 런북 §11.1). `approval` 입력은 실행하는 쪽이 고르는 값이고, `production` Environment의 사람 승인(Required reviewers)은 아직 켜지 않았다(BACKLOG `GITHUB-ENVIRONMENT-PROTECTION`). Railway UI "Deploy"는 `main` HEAD를 배포하므로 병합 후 미검증 코드가 나갈 수 있다.
    - 배포 전 `node scripts/release/pre-deploy-check.mjs`(읽기 전용)는 workflow에 없어 따로 돌린다. 새 복합 인덱스가 READY가 아니면 그 쿼리를 쓰는 API가 실패하고, 규칙이 새 쿼리 조건을 요구하면(예: #469 `dailyCaps` 목록 조회 limit) 그 조건을 보내는 프런트가 규칙보다 먼저 나가야 한다(2026-10-13 `bd159830`에 적용한 원칙).
+   - **대기 중인 배포의 조건(2026-12-25 정리, 운영 `8c703592` 뒤의 변경)**. 배포 도구가 지켜 주는 것은 2번과 6번의 순서뿐이고 나머지는 사람이 확인한다.
+     1. #1001은 주문을 받는 회차가 없을 때 낸다. 지금 일정으로는 1/10(일) 21:00(심사용 회차 끝)부터 1/17(일) 10:00(첫 회차 시작)까지다.
+     2. API가 앱보다 먼저 나간다(#1025·#1026·#1029).
+     3. API와 판매자 앱을 함께 낸다(#1003·#1004).
+     4. #1018이 나가면 다음 03:00부터 끝난 지 90일 지난 주문의 배송 요청사항이 지워지고 되돌릴 수 없다. 처리방침 개정판(#1020)은 그 뒤에 낸다.
+     5. 기능 스위치 `product-detail-restructure`는 끈 채로 둔다.
+     6. 되돌릴 때는 앱을 API보다 먼저 되돌린다(런북 §11.2).
+     7. 카카오페이 심사 중에는 손님 앱을 내지 않는다(Q83). 스위치를 꺼도 손님 화면이 바뀌는 변경이 `main`에 있다(#1006·#1008·#1011·#1028). 그래서 `all`·`frontends`·`consumer`를 쓰지 않는다.
+   - **배포 계획(2026-12-25). 실행할 때마다 다시 승인받는다.**
+     - 1/10(일) 21:00 뒤: `work`로 API와 판매자·기사 앱을 낸다. 심사용 회차를 이어야 하면(1/8에 정함) 그 사이를 비워 이 배포를 먼저 한다. 배포 전에 `Production config check`를 돌려 "세 앱 운영 버전 조회"가 되는지 본다.
+     - 1/13(수) 18:00: 카카오페이 심사가 끝나지 않았으면 첫 회차를 미룬다. 회차 이름의 날짜도 함께 바꾼다.
+     - 1/14~1/16(심사가 끝났을 때만): 심사용 회차를 정리하고(런북 §5.5) 새 손님 화면(#1000)과 #829를 낸 뒤, 결제를 LIVE로 바꿔 실결제 1건을 시험한다(§4.3). 이어서 사진 → 상품 글 → 회차 저장 순서로 입력한다(§5.1).
+     - 1/17(일) 10:00: 첫 회차 주문 시작. 그 뒤 1/26 배송이 끝날 때까지 `main`에는 수정만 병합한다.
 4. 열린 사용자·운영 작업은 BACKLOG가 소유한다: `PORTONE-CHANNEL-CHECK`, `STORAGE-CORS-APPLY`(`cors.json` 미적용), `DEAR-ORCHID-OWNER-PHONE`, `CONSUMER-UX-AUDIT-FOLLOWUPS`(C-01 실기기).
 5. 배포 뒤 확인 기록이 없는 항목(사용자, 운영 읽기 전용, 2026-10-13 배포분):
    - `bd159830`: 첫 cron 실행 때 운영 Firestore에 `jobLeases` 문서 2개가 생겼는지(#491, 일일 운영 요약·보관 파기를 하루 1회로 제한. 아침 운영 요약 자체는 2026-10-24 도착, BACKLOG `OPS-ALERTING`). 상품 문구 생성이 `@google/genai` SDK로 바뀌었으므로(#493) 판매자 앱에서 한 번 생성해 실제 응답을 보고, Railway 운영 변수에 `GOOGLE_GEMINI_BASE_URL`이 없는지 본다(SDK가 이 값을 읽으면 호출 주소가 바뀐다).

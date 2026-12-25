@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * 운영 배포 실행기. `.github/workflows/production-deploy.yml`이 단계마다 부른다.
- * 사람이 채팅·콘솔에서 하던 "검증된 SHA → API → 프런트 3개" 배포를 같은 순서·같은 확인으로 자동화한다.
+ * 사람이 채팅·콘솔에서 하던 "검증된 SHA → API → 앱" 배포를 같은 순서·같은 확인으로 자동화한다.
  *
  *   node scripts/release/production-deploy.mjs verify-e2e --sha=<40자리> --run-id=<E2E run ID>
  *   node scripts/release/production-deploy.mjs railway    --sha=<40자리>
