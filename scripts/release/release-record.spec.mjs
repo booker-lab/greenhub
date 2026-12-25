@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   baseTag,
   buildReleaseBody,
@@ -9,6 +11,7 @@ import {
   recordRelease,
   releaseName,
   releaseScope,
+  releaseTargets,
   runUrl,
 } from './release-record.mjs';
 
@@ -24,6 +27,15 @@ const RESULTS = [
   'vercel\t{"ok":true,"app":"seller","status":"skipped","deploymentId":"dpl_Seller1","reason":"앱 변경 없음(빌드 생략)"}',
   'rules\t{"status":"deployed"}',
 ].join('\n');
+
+const NONE = {
+  api: null,
+  consumer: null,
+  seller: null,
+  driver: null,
+  indexes: null,
+  rules: null,
+};
 
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -98,7 +110,7 @@ test('본문: 배포 ID·직전 배포·변경 목록을 담는다', () => {
   const body = buildReleaseBody({
     ...base,
     previous: Object.fromEntries(
-      ['api', 'frontends', 'indexes', 'rules'].map((target) => [
+      ['api', 'consumer', 'seller', 'driver', 'indexes', 'rules'].map((target) => [
         target,
         { tag_name: 'prod-20261023-951044f2', html_url: 'https://github.test/r/prev' },
       ]),
@@ -131,7 +143,7 @@ test('본문: 직전 Release·결과가 없으면 그렇다고 적고, 표 칸�
   const body = buildReleaseBody({
     ...base,
     results: parseResults('odd\ta|b'),
-    previous: { api: null, frontends: null, indexes: null, rules: null },
+    previous: NONE,
     changes: null,
   });
   assert.match(body, /직전 배포: Release 기록 없음/);
@@ -150,7 +162,7 @@ test('첫 기록: 직전 prod Release가 없으면 변경 목록 없이 만들�
     status: 'created',
     tag: 'prod-20261024-7563488a',
     url: 'https://github.test/releases/prod-20261024-7563488a',
-    previous: { api: null, frontends: null, indexes: null, rules: null },
+    previous: NONE,
   });
   assert.ok(!calls.some((call) => call.url.endsWith('/generate-notes')));
   const create = calls.find((call) => call.method === 'POST' && call.url.endsWith('/releases'));
@@ -222,7 +234,7 @@ test('직전 배포는 목록 순서가 아니라 Release를 만든 시각(publi
     ],
   });
   const result = await recordRelease({ ...base, fetchImpl: impl });
-  assert.equal(result.previous.frontends, 'prod-20261024-7ad5b07b');
+  assert.equal(result.previous.consumer, 'prod-20261024-7ad5b07b');
   const notes = calls.find((call) => call.url.endsWith('/generate-notes'));
   assert.equal(notes.body.previous_tag_name, 'prod-20261024-7ad5b07b');
   const create = calls.find((call) => call.method === 'POST' && call.url.endsWith('/releases'));
@@ -295,7 +307,11 @@ test('이력: api 배포 뒤 frontends 배포는 api 배포를 건너뛰고 마�
   const sha = '7a028753'.padEnd(40, '0');
   const result = await recordRelease({ ...base, sha, scope: 'frontends', fetchImpl: impl });
   // 68b0ef54(api)에는 프런트 배포 ID가 없다. 롤백 기준이 거기로 잡히면 안 된다.
-  assert.deepEqual(result.previous, { frontends: R263.tag_name });
+  assert.deepEqual(result.previous, {
+    consumer: R263.tag_name,
+    seller: R263.tag_name,
+    driver: R263.tag_name,
+  });
   assert.deepEqual(notesCalls(calls), [
     { tag_name: result.tag, target_commitish: sha, previous_tag_name: R263.tag_name },
   ]);
@@ -310,7 +326,9 @@ test('이력: 다음 API·프런트 배포는 대상별 기준·롤백을 따로
   const result = await recordRelease({ ...base, sha, scope: 'all', fetchImpl: impl });
   assert.deepEqual(result.previous, {
     api: R68B.tag_name,
-    frontends: R7A0.tag_name,
+    consumer: R7A0.tag_name,
+    seller: R7A0.tag_name,
+    driver: R7A0.tag_name,
     indexes: R263.tag_name,
     rules: R263.tag_name,
   });
@@ -343,10 +361,8 @@ test('직전 배포 기록이 없는 대상은 그 전 변경을 생략했다고
   const { impl, calls } = githubFetch({ releases: [R68B], notes: historyNotes });
   const result = await recordRelease({ ...base, scope: 'all', fetchImpl: impl });
   assert.deepEqual(result.previous, {
+    ...NONE,
     api: R68B.tag_name,
-    frontends: null,
-    indexes: null,
-    rules: null,
   });
   const body = createdBody(calls);
   assert.match(
@@ -444,4 +460,154 @@ test('main: 인자와 결과 파일을 읽어 기록한다', async () => {
   const create = calls.find((call) => call.method === 'POST' && call.url.endsWith('/releases'));
   assert.match(create.body.body, /dpl_Consumer1/);
   await assert.rejects(main(['--sha'], { env: {}, fetchImpl: impl }), /알 수 없는 인자/);
+});
+
+// ── 앱별 범위(work 등)와 부분 배포 ────────────────────────────────────────────
+
+const RWORK = {
+  tag_name: 'prod-20270110-aaaa1111',
+  name: '운영 배포 2027-01-10 · aaaa1111 · 범위 work',
+  html_url: 'https://github.test/r/work',
+  body: '<!-- release-scope: work -->\n## 운영 배포 기록\n',
+  published_at: '2027-01-10T12:30:00Z',
+};
+const createCall = (calls) =>
+  calls.find((call) => call.method === 'POST' && call.url.endsWith('/releases'));
+
+test('범위 work: 서버와 판매자·기사 앱만 기록하고 Latest로 표시하지 않는다', async () => {
+  assert.equal(releaseScope(RWORK), 'work');
+  assert.equal(releaseScope({ name: '운영 배포 · 범위 work-apps' }), 'work-apps');
+  assert.deepEqual(releaseTargets(RWORK), ['api', 'seller', 'driver']);
+
+  const { impl, calls } = githubFetch({ releases: [R263], notes: historyNotes });
+  const result = await recordRelease({ ...base, scope: 'work', fetchImpl: impl });
+  assert.deepEqual(Object.keys(result.previous), ['api', 'seller', 'driver']);
+  assert.equal(createCall(calls).body.make_latest, 'false');
+  assert.match(createCall(calls).body.name, / · 범위 work$/);
+});
+
+test('work 뒤의 all 배포는 손님 앱의 직전 배포를 따로 잡고, 손님 앱에 처음 나가는 변경을 나눠 적는다', async () => {
+  const { impl, calls } = githubFetch({ releases: [RWORK, R263], notes: historyNotes });
+  const result = await recordRelease({ ...base, scope: 'all', fetchImpl: impl });
+  assert.equal(result.previous.consumer, R263.tag_name);
+  assert.equal(result.previous.seller, RWORK.tag_name);
+  const body = createdBody(calls);
+  assert.match(body, /API \[prod-20270110-aaaa1111\]\S* · 손님 앱 \[prod-20261031-263a0a74\]/);
+  assert.match(
+    body,
+    /판매자 앱 \[prod-20270110-aaaa1111\]\S* · 기사 앱 \[prod-20270110-aaaa1111\]/,
+  );
+  assert.match(
+    body,
+    /#### \[prod-20261031-263a0a74\]\S* → \[prod-20270110-aaaa1111\]\S* · 손님 앱, 인덱스, 규칙/,
+  );
+});
+
+test('부분 배포: 실패한 배포는 끝난 대상만 기록하고 Latest로 표시하지 않는다', async () => {
+  const { impl, calls } = githubFetch({ releases: [R263], notes: historyNotes });
+  const partial = parseResults(RESULTS.split('\n').slice(0, 5).join('\n')); // 인덱스·API·손님 앱까지
+  const result = await recordRelease({
+    ...base,
+    results: partial,
+    outcome: 'failure',
+    fetchImpl: impl,
+  });
+  assert.deepEqual(result.previous, {
+    api: R263.tag_name,
+    consumer: R263.tag_name,
+    indexes: R263.tag_name,
+  });
+  const created = createCall(calls).body;
+  assert.equal(created.make_latest, 'false');
+  assert.match(created.name, / · 부분 배포$/);
+  assert.ok(
+    created.body.startsWith(
+      '<!-- release-scope: all -->\n<!-- release-targets: api,consumer,indexes -->\n## 운영 배포 기록\n',
+    ),
+  );
+  assert.match(created.body, /부분 배포.*`failure`.*끝나지 않은 대상: 판매자 앱, 기사 앱, 규칙/);
+
+  // 다음 배포는 끝난 대상만 이 기록을 직전 배포로 본다.
+  const release = {
+    ...created,
+    html_url: 'https://github.test/r/partial',
+    published_at: '2026-12-01T00:00:00Z',
+  };
+  assert.deepEqual(releaseTargets(release), ['api', 'consumer', 'indexes']);
+  const next = githubFetch({ releases: [release, R263], notes: historyNotes });
+  const after = await recordRelease({ ...base, runId: '40000000002', fetchImpl: next.impl });
+  assert.equal(after.previous.api, release.tag_name);
+  assert.equal(after.previous.seller, R263.tag_name);
+});
+
+test('부분 배포: 모든 대상이 나갔고 배포 뒤 확인만 실패하면 그렇게 적는다', async () => {
+  const { impl, calls } = githubFetch();
+  await recordRelease({
+    ...base,
+    results: parseResults(
+      `${RESULTS}\nvercel\t{"ok":true,"app":"driver","status":"deployed","deploymentId":"dpl_D"}`,
+    ),
+    outcome: 'failure',
+    fetchImpl: impl,
+  });
+  assert.match(createdBody(calls), /모든 대상이 나갔지만 배포 뒤 확인이 통과하지 못했다/);
+});
+
+test('부분 배포: 끝난 대상이 없으면 Release를 만들지 않는다', async () => {
+  for (const text of ['', 'cloudrun-standby\t{"ok":false,"stage":"auth"}']) {
+    const { impl, calls } = githubFetch();
+    const result = await recordRelease({
+      ...base,
+      results: parseResults(text),
+      outcome: 'cancelled',
+      fetchImpl: impl,
+    });
+    assert.deepEqual(result, { status: 'nothing-deployed' });
+    assert.equal(calls.length, 0);
+  }
+});
+
+test('부분 배포를 다시 실행해 끝까지 성공하면 새 Release를 Latest로 남긴다', async () => {
+  const first = githubFetch();
+  await recordRelease({
+    ...base,
+    results: parseResults(RESULTS.split('\n')[1]),
+    outcome: 'failure',
+    fetchImpl: first.impl,
+  });
+  const partial = { ...createCall(first.calls).body, html_url: 'https://github.test/r/partial' };
+
+  // 같은 부분 결과를 다시 기록하지는 않는다.
+  const again = githubFetch({ releases: [partial] });
+  const repeated = await recordRelease({
+    ...base,
+    results: parseResults(RESULTS.split('\n')[1]),
+    outcome: 'failure',
+    fetchImpl: again.impl,
+  });
+  assert.equal(repeated.status, 'exists');
+
+  // tag가 두 개까지 겹쳐도 비어 있는 이름을 찾는다.
+  const taken = `${partial.tag_name}-${base.runId}`;
+  const retry = githubFetch({ releases: [partial], existingTags: [taken] });
+  const done = await recordRelease({ ...base, fetchImpl: retry.impl });
+  assert.equal(done.status, 'created');
+  assert.equal(done.tag, `${taken}-2`);
+  assert.equal(createCall(retry.calls).body.make_latest, 'true');
+});
+
+test('workflow: 실패·취소된 배포도 끝난 단계의 결과를 넘기고 기록한다', () => {
+  const source = readFileSync(
+    fileURLToPath(new URL('../../.github/workflows/production-deploy.yml', import.meta.url)),
+    'utf8',
+  );
+  const collect = source.slice(source.indexOf('- name: 배포 결과 모으기'));
+  assert.match(collect.slice(0, collect.indexOf('run: |')), /if: always\(\)/);
+  const record = source.slice(source.indexOf('\n  record:'));
+  assert.match(
+    record,
+    /if: \$\{\{ always\(\) && needs\.deploy\.result != 'skipped' && \(needs\.deploy\.result == 'success' \|\| needs\.deploy\.outputs\.results != ''\) \}\}/,
+  );
+  assert.match(record, /OUTCOME: \$\{\{ needs\.deploy\.result \}\}/);
+  assert.match(record, /--outcome="\$OUTCOME"/);
 });

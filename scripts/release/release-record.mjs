@@ -1,48 +1,47 @@
 #!/usr/bin/env node
 /**
  * 운영 배포 기록을 GitHub Release로 남긴다. `.github/workflows/production-deploy.yml`의 `record` job이
- * 배포 job 성공 뒤에 부른다. 배포 기록 PR(docs/memory.md)을 손으로 쓰던 일을 대신한다.
+ * 배포 job 뒤에 부른다. 배포 기록 PR(docs/memory.md)을 손으로 쓰던 일을 대신한다.
  *
- *   node scripts/release/release-record.mjs --sha=<40자리> --scope=<all|indexes|api|frontends|rules> \
+ *   node scripts/release/release-record.mjs --sha=<40자리> --scope=<deploy-plan.mjs의 범위> \
  *     --api-platform=<railway|cloudrun> --e2e-run-id=<회차 E2E run ID> --run-id=<배포 run ID> \
- *     --results=<배포 결과 파일>
+ *     --results=<배포 결과 파일> [--outcome=<배포 job 결과, 기본 success>]
  *
  * - 결과 파일은 한 줄에 `단계<TAB>JSON`이다(배포 job이 production-deploy.mjs 출력을 모은 것).
  * - tag는 `prod-<KST 날짜>-<SHA 앞 8자리>`. 같은 이름이 이미 있으면 뒤에 run ID를 붙인다.
- * - 범위에 든 대상(API·프런트·인덱스·규칙)마다 그 대상을 마지막으로 배포한 `prod-` Release를 직전 배포로 본다.
+ * - 범위에 든 대상(API·앱 셋·인덱스·규칙)마다 그 대상을 마지막으로 배포한 `prod-` Release를 직전 배포로 본다.
  *   일부 범위 배포가 끼면 대상마다 직전 배포가 다르다. 직전 배포 링크(되돌릴 기준)는 대상별로 적고,
  *   변경 목록은 직전 배포들을 경계로 구간을 나눠 각 구간이 어느 대상에 처음 나가는지 적는다.
  *   직전 배포 기록이 없는 대상은 그 전 변경을 생략한다.
  * - 본문 첫 줄에 기계용 범위 표식(`<!-- release-scope: api -->`)을 남긴다. 표식이 없는 옛 Release는
  *   이름의 `범위 <scope>`로 읽고, 그것도 없으면 all로 본다.
- * - 범위가 all일 때만 Latest로 표시한다. 일부 범위 배포는 기록만 남긴다.
- * - 같은 배포 run의 Release가 이미 있으면 새로 만들지 않는다(job 재실행).
+ * - outcome이 success가 아니면 "부분 배포"다. 결과 파일에 있는 끝난 대상만 표식(`<!-- release-targets: api,seller -->`)과
+ *   함께 남기고, 뒤의 배포도 그 대상만 이 기록을 직전 배포로 본다. 끝난 대상이 없으면 남기지 않는다.
+ * - 범위가 all이고 끝까지 성공했을 때만 Latest로 표시한다. 일부 범위·부분 배포는 기록만 남긴다.
+ * - 같은 배포 run의 Release가 이미 있으면 새로 만들지 않는다(job 재실행). 부분 배포 뒤 같은 run을 다시 실행해
+ *   결과가 달라졌으면 새로 만든다.
  *
  * 자격 증명: GITHUB_TOKEN(contents:write). 출력하지 않는다. JSON 한 줄을 출력하고, 실패하면 exit 1.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { assertSha, REPO_NAME, REPO_ORG } from './production-deploy.mjs';
+import { SCOPE_TARGETS, SCOPES } from './deploy-plan.mjs';
+import { assertSha, FRONTEND_APPS, REPO_NAME, REPO_ORG } from './production-deploy.mjs';
 
 export const TAG_PREFIX = 'prod-';
-export const SCOPES = Object.freeze(['all', 'indexes', 'api', 'frontends', 'rules']);
 export const API_PLATFORMS = Object.freeze(['railway', 'cloudrun']);
 /** 배포 대상과 본문에 쓰는 이름. 순서는 본문 표기 순서다. */
 export const TARGETS = Object.freeze({
   api: 'API',
-  frontends: '프런트',
+  consumer: '손님 앱',
+  seller: '판매자 앱',
+  driver: '기사 앱',
   indexes: '인덱스',
   rules: '규칙',
 });
-/** 범위가 배포하는 대상. production-deploy.yml 각 step의 `if:`와 같다. */
-export const SCOPE_TARGETS = Object.freeze({
-  all: Object.freeze(['api', 'frontends', 'indexes', 'rules']),
-  indexes: Object.freeze(['indexes']),
-  api: Object.freeze(['api']),
-  frontends: Object.freeze(['frontends']),
-  rules: Object.freeze(['rules']),
-});
+/** 세 앱의 기준이 같을 때 한 이름으로 묶어 쓴다. */
+const ALL_APPS_LABEL = '프런트';
 const REPO_URL = `https://github.com/${REPO_ORG}/${REPO_NAME}`;
 const API = `https://api.github.com/repos/${REPO_ORG}/${REPO_NAME}`;
 // GitHub Release 본문 한도(125,000자)보다 여유를 둔다.
@@ -59,11 +58,37 @@ export const scopeMark = (scope) => `<!-- release-scope: ${scope} -->`;
  * 이름에 범위가 없던 것은 all 배포였다(releaseName은 all일 때 범위를 적지 않는다).
  */
 export function releaseScope(release) {
-  const mark = /^<!-- release-scope: ([a-z]+) -->$/m.exec(release?.body ?? '');
+  const mark = /^<!-- release-scope: ([a-z-]+) -->$/m.exec(release?.body ?? '');
   if (mark && SCOPES.includes(mark[1])) return mark[1];
-  const named = /(?:^| · )범위 ([a-z]+)(?: · |$)/.exec(release?.name ?? '');
+  const named = /(?:^| · )범위 ([a-z-]+)(?: · |$)/.exec(release?.name ?? '');
   if (named && SCOPES.includes(named[1])) return named[1];
   return 'all';
+}
+
+/** 부분 배포에서 끝난 대상의 기계용 표식. */
+const targetsMark = (targets) => `<!-- release-targets: ${targets.join(',')} -->`;
+
+/** 부분 배포 기록이면 끝난 대상, 아니면 null. */
+function partialTargets(release) {
+  const mark = /^<!-- release-targets: ([a-z,]+) -->$/m.exec(release?.body ?? '');
+  return mark ? mark[1].split(',').filter((target) => Object.hasOwn(TARGETS, target)) : null;
+}
+
+/** 이미 있는 Release가 실제로 배포한 대상. */
+export function releaseTargets(release) {
+  return partialTargets(release) ?? SCOPE_TARGETS[releaseScope(release)];
+}
+
+/** 배포 결과에서 끝난 대상을 고른다. 예비 서버는 운영 대상이 아니라 세지 않는다. */
+function completedTargets(results, scope) {
+  const done = new Set();
+  for (const { step, result } of results) {
+    if (!result || result.ok === false) continue;
+    if (step === 'railway' || step === 'cloudrun') done.add('api');
+    else if (step === 'vercel') done.add(result.app);
+    else done.add(step);
+  }
+  return SCOPE_TARGETS[scope].filter((target) => done.has(target));
 }
 
 const byPublishedDesc = (a, b) =>
@@ -74,14 +99,14 @@ const byPublishedDesc = (a, b) =>
  * 목록 순서는 배포 순서가 아니다(같은 날 tag는 이름 역순으로 온다). created_at도 대상 커밋 날짜라
  * 쓸 수 없고, record job이 Release를 만든 시각인 published_at이 늦을수록 나중 배포로 본다.
  */
-export function previousByTarget({ releases, scope }) {
+export function previousByTarget({ releases, targets }) {
   const published = releases
     .filter((release) => release.tag_name?.startsWith(TAG_PREFIX) && !release.draft)
     .sort(byPublishedDesc);
   return Object.fromEntries(
-    SCOPE_TARGETS[scope].map((target) => [
+    targets.map((target) => [
       target,
-      published.find((release) => SCOPE_TARGETS[releaseScope(release)].includes(target)) ?? null,
+      published.find((release) => releaseTargets(release).includes(target)) ?? null,
     ]),
   );
 }
@@ -117,10 +142,11 @@ export function baseTag({ sha, now }) {
   return `${TAG_PREFIX}${kstDate(now).replaceAll('-', '')}-${sha.slice(0, 8)}`;
 }
 
-export function releaseName({ sha, scope, apiPlatform, now }) {
+export function releaseName({ sha, scope, apiPlatform, now, partial = false }) {
   const parts = [`운영 배포 ${kstDate(now)} · ${sha.slice(0, 8)}`];
   if (scope !== 'all') parts.push(`범위 ${scope}`);
   if (apiPlatform !== 'railway') parts.push(`API ${apiPlatform}`);
+  if (partial) parts.push('부분 배포');
   return parts.join(' · ');
 }
 
@@ -185,7 +211,22 @@ export function describeResult({ step, result, raw }) {
 }
 
 const releaseLink = (release) => `[${release.tag_name}](${release.html_url})`;
-const targetNames = (targets) => targets.map((target) => TARGETS[target]).join(', ');
+/** 대상을 이름으로 묶는다. 세 앱이 모두 있고 sameKey가 같으면 하나로 묶는다. */
+function labelled(targets, sameKey = () => '') {
+  const together =
+    FRONTEND_APPS.every((app) => targets.includes(app)) &&
+    new Set(FRONTEND_APPS.map(sameKey)).size === 1;
+  return targets
+    .filter((target) => !together || !FRONTEND_APPS.includes(target) || target === FRONTEND_APPS[0])
+    .map((target) => ({
+      target,
+      label: together && target === FRONTEND_APPS[0] ? ALL_APPS_LABEL : TARGETS[target],
+    }));
+}
+const targetNames = (targets) =>
+  labelled(targets)
+    .map(({ label }) => label)
+    .join(', ');
 
 /** 직전 배포 줄. 대상마다 직전 배포가 다르면 대상별로 적는다(되돌릴 때 대상마다 기준이 다르다). */
 function previousLine(previous) {
@@ -197,9 +238,9 @@ function previousLine(previous) {
       ? `- 직전 배포: ${releaseLink(release)} — 되돌릴 때는 직전 배포의 배포 ID를 쓴다.`
       : '- 직전 배포: Release 기록 없음. 그 전 이력은 `docs/memory.md` 5절.';
   }
-  const parts = entries.map(
-    ([target, release]) =>
-      `${TARGETS[target]} ${release ? releaseLink(release) : 'Release 기록 없음'}`,
+  const parts = labelled(Object.keys(previous), (app) => previous[app]?.tag_name ?? '').map(
+    ({ target, label }) =>
+      `${label} ${previous[target] ? releaseLink(previous[target]) : 'Release 기록 없음'}`,
   );
   return `- 직전 배포(대상별): ${parts.join(' · ')} — 되돌릴 때는 대상마다 그 직전 배포의 배포 ID를 쓴다.`;
 }
@@ -227,6 +268,14 @@ export function renderChanges({ previous, segments, notes }) {
   return lines.join('\n').trim() || null;
 }
 
+function partialLine({ scope, outcome, targets }) {
+  const left = SCOPE_TARGETS[scope].filter((target) => !targets.includes(target));
+  const detail = left.length
+    ? `끝나지 않은 대상: ${targetNames(left)}. 이 대상은 중간 상태일 수 있으니 배포 run을 본다.`
+    : '모든 대상이 나갔지만 배포 뒤 확인이 통과하지 못했다.';
+  return `- **부분 배포**: 배포 run이 끝까지 성공하지 못했다(결과 ${code(outcome)}). ${detail}`;
+}
+
 export function buildReleaseBody({
   sha,
   scope,
@@ -236,11 +285,16 @@ export function buildReleaseBody({
   results,
   previous,
   changes,
+  outcome = 'success',
+  targets = SCOPE_TARGETS[scope],
 }) {
+  const partial = outcome !== 'success';
   const lines = [
     scopeMark(scope),
+    ...(partial ? [targetsMark(targets)] : []),
     '## 운영 배포 기록',
     '',
+    ...(partial ? [partialLine({ scope, outcome, targets })] : []),
     `- SHA: ${code(sha)}`,
     `- 범위: ${code(scope)} · API: ${code(apiPlatform)}`,
     runLine(runId),
@@ -292,6 +346,7 @@ export async function recordRelease({
   e2eRunId,
   runId,
   results,
+  outcome = 'success',
   token,
   fetchImpl = fetch,
   now = new Date(),
@@ -308,21 +363,32 @@ export async function recordRelease({
     if (!/^\d+$/.test(String(value ?? ''))) throw new Error(`${name}은(는) 숫자여야 합니다.`);
   }
   if (!token) throw new Error('GITHUB_TOKEN이 없어 실행을 멈춥니다.');
+  const partial = outcome !== 'success';
+  const targets = partial ? completedTargets(results, scope) : SCOPE_TARGETS[scope];
+  if (targets.length === 0) return { status: 'nothing-deployed' };
   const call = (options) => github({ token, fetchImpl, ...options });
 
   // 배포 기록은 하루 몇 건이라 첫 쪽(100건)만 본다.
   const releases = (await call({ path: '/releases?per_page=100' })) ?? [];
-  const existing = releases.find((release) => release.body?.split('\n').includes(runLine(runId)));
+  const existing = releases.find((release) => {
+    if (!release.body?.split('\n').includes(runLine(runId))) return false;
+    const recorded = partialTargets(release);
+    return !recorded || (partial && recorded.join() === targets.join());
+  });
   if (existing) {
     return { status: 'exists', tag: existing.tag_name, url: existing.html_url };
   }
-  const previous = previousByTarget({ releases, scope });
+  const previous = previousByTarget({ releases, targets });
 
+  const taken = async (name) =>
+    releases.some((release) => release.tag_name === name) ||
+    (await call({ path: `/git/ref/tags/${name}`, allow404: true })) !== null;
   let tag = baseTag({ sha, now });
-  const taken =
-    releases.some((release) => release.tag_name === tag) ||
-    (await call({ path: `/git/ref/tags/${tag}`, allow404: true })) !== null;
-  if (taken) tag = `${tag}-${runId}`;
+  if (await taken(tag)) {
+    const withRun = `${tag}-${runId}`;
+    tag = withRun;
+    for (let n = 2; await taken(tag); n += 1) tag = `${withRun}-${n}`;
+  }
 
   // 구간마다 GitHub가 변경 목록을 만든다. 마지막 구간의 끝은 새 tag(아직 없음), 나머지는 이미 있는 tag다.
   const segments = changeSegments(previous);
@@ -345,7 +411,7 @@ export async function recordRelease({
     body: {
       tag_name: tag,
       target_commitish: sha,
-      name: releaseName({ sha, scope, apiPlatform, now }),
+      name: releaseName({ sha, scope, apiPlatform, now, partial }),
       body: buildReleaseBody({
         sha,
         scope,
@@ -355,8 +421,10 @@ export async function recordRelease({
         results,
         previous,
         changes,
+        outcome,
+        targets,
       }),
-      make_latest: scope === 'all' ? 'true' : 'false',
+      make_latest: scope === 'all' && !partial ? 'true' : 'false',
     },
   });
   return {
@@ -396,6 +464,7 @@ export async function main(
     e2eRunId: options['e2e-run-id'],
     runId: options['run-id'],
     results: options.results ? parseResults(readFile(options.results)) : [],
+    outcome: options.outcome || 'success',
     token: env.GITHUB_TOKEN?.trim(),
     fetchImpl,
     now,
