@@ -148,6 +148,7 @@ describe('10분 감시 작업', () => {
       checkAlimtalkResults: jest.fn().mockResolvedValue(undefined),
     };
     const rounds = { run: jest.fn().mockResolvedValue(undefined) };
+    const morning = { run: jest.fn().mockResolvedValue(undefined) };
     const digest = { sendDailyDigest: jest.fn().mockResolvedValue(undefined) };
     const create = () =>
       new OpsWatchService(
@@ -155,6 +156,7 @@ describe('10분 감시 작업', () => {
         notices as never,
         rounds as never,
         digest as never,
+        morning as never,
       );
     return { notices, rounds, digest, create };
   }

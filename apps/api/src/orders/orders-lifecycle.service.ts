@@ -36,6 +36,7 @@ import {
   throwDriverOrderStateConflict,
 } from './driver-order-error';
 import { randomUUID } from 'node:crypto';
+import { nightNoticeDecision } from './night-notice';
 import {
   exceedsDeliveryHoldNoticeLimit,
   groupTransitionNoticeScope,
@@ -45,6 +46,7 @@ import {
   transitionHoldCycle,
 } from './order-transition-notice';
 import { RoundOrderLifecycleService } from './round-order-lifecycle.service';
+import { timestampMillis } from '../sale-rounds/sale-round-state.contract';
 import { releaseLegacyDailyCapacityInTransaction } from '../payments/_lib/legacy-daily-capacity';
 import { releaseLegacyGroupQuantityInTransaction } from './_lib/legacy-group-quantity';
 import { customerOrderLabel } from '../notifications/customer-order-label';
@@ -86,6 +88,8 @@ export class OrdersLifecycleService {
   private readonly logger = new Logger(OrdersLifecycleService.name);
   private readonly driverScope: DriverOrderScopeService;
   private readonly noticeDispatcher: OrderNoticeDispatcher;
+  /** 밤 시간 알림 판단에 쓰는 시계. 시험이 실행 시각에 좌우되지 않게 바꿔 낄 수 있다. */
+  noticeClock: () => number = () => Date.now();
 
   constructor(
     private readonly firestore: FirestoreService,
@@ -1254,6 +1258,14 @@ export class OrdersLifecycleService {
     idempotencyKey?: string,
     extraVariables: Record<string, string> = {},
   ): Promise<void> {
+    // 밤 시간에는 배송 시작 알림을 보내지 않고 배송 완료 알림은 아침 감시 작업에 맡긴다(night-notice.ts).
+    const night = nightNoticeDecision(order, to, timestampMillis(order['deliveredAt']), this.noticeClock());
+    if (night !== 'send') {
+      this.logger.log(
+        `밤 시간이라 고객 알림을 지금 보내지 않습니다 (orderId=${orderId}, ${from}→${to}, ${night})`,
+      );
+      return Promise.resolve();
+    }
     return this.noticeDispatcher.dispatch(orderId, `${from}→${to}`, () =>
       this.sendTransitionNotification(order, from, to, orderId, idempotencyKey, extraVariables),
     );

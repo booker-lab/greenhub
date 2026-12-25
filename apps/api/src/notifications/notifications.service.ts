@@ -294,6 +294,14 @@ export class NotificationsService {
     }
   }
 
+  /** 이 멱등 키로 발송을 시도한 기록이 있는지(결과와 상관없이). */
+  async hasDeliveryRecord(idempotencyKey: string): Promise<boolean> {
+    const snap = await this.firestore
+      .doc(`notificationDeliveries/${this.notificationDeliveryId(idempotencyKey)}`)
+      .get();
+    return snap.exists;
+  }
+
   async resendSms(issue: Record<string, unknown>) {
     const snapshot = (issue['latestSnapshot'] as Record<string, unknown> | undefined) ?? {};
     const notificationId = snapshot['notificationId'];

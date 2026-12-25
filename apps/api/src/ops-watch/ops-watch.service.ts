@@ -6,6 +6,7 @@ import { kstHour } from '../common/kst-clock';
 import { FirestoreService } from '../firestore/firestore.service';
 import { NoticeWatchService } from '../notifications/notice-watch.service';
 import { OpsDigestService } from '../ops-alerts/ops-digest.service';
+import { MorningDeliveryNoticeService } from './morning-delivery-notice.service';
 import { RoundWatchService } from './round-watch.service';
 
 const JOB_NAME = 'ops-watch';
@@ -27,6 +28,7 @@ export class OpsWatchService {
     private readonly notices: NoticeWatchService,
     private readonly rounds: RoundWatchService,
     private readonly digest: OpsDigestService,
+    private readonly morningNotices: MorningDeliveryNoticeService,
   ) {}
 
   @Cron(CronExpression.EVERY_10_MINUTES)
@@ -43,6 +45,7 @@ export class OpsWatchService {
     if (acquired.status !== 'ACQUIRED') return;
 
     const stages: Array<[name: string, run: () => Promise<void>]> = [
+      ['밤사이 배송 완료 알림', () => this.morningNotices.run(nowMs)],
       ['회차 일정 알림', () => this.rounds.run(nowMs)],
       ['보내다 멈춘 알림', () => this.notices.closeStuckDeliveries()],
       ['알림톡 결과 확인', () => this.notices.checkAlimtalkResults()],
