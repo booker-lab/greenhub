@@ -178,7 +178,7 @@ test('회차 결제는 상품·가격·회차 변경 확인 전 차단하고 요
   assert.match(formSource, /setRoundDetailsConfirmed\(false\)/);
   assert.match(formSource, /confirmationKey/);
   assert.match(pageSource, /상품·가격·회차 정보가 바뀌어 결제할 수 없어요/);
-  assert.match(formSource, /conditionsMet\s*=\s*canPay\s*&&\s*\(!isRoundCheckout\s*\|\|/);
+  assert.match(formSource, /conditionsMet\s*=\s*canPay\s*&&\s*!detailError\s*&&\s*\(!isRoundCheckout\s*\|\|/);
   assert.match(formSource, /disabled=\{!effectiveCanPay\}/);
 });
 
@@ -300,6 +300,13 @@ test('회차 마감 안내는 결제 버튼 바로 위에 두고 빠진 조건 �
   const notice = formSource.indexOf('{closedNotice}');
   const button = formSource.indexOf('<LoadingButton');
   assert.ok(blockers >= 0 && blockers < notice && notice < button);
+});
+
+test('상세 주소 칸은 서버와 같은 길이까지만 받고, 넘친 값은 칸 아래에서 알린다', () => {
+  assert.match(
+    formSource,
+    /aria-label="상세 주소"\s+placeholder="상세 주소"\s+value=\{address\.addressDetail\}\s+maxLength=\{ADDRESS_DETAIL_MAX_LENGTH\}\s+error=\{detailError\}/,
+  );
 });
 
 test('이천시 밖 주소 오류는 해요체로 보인다', () => {

@@ -43,7 +43,8 @@ import {
 } from '@/lib/checkout-hold-limit';
 import {
   CHECKOUT_PAYMENT_UNAVAILABLE_MESSAGE,
-  ORDER_CREATE_FAILED_MESSAGE,
+  orderCreateRejectionMessage,
+  PAYMENT_WINDOW_FAILED_MESSAGE,
 } from '@/lib/checkout-messages';
 import { pickCheckoutPrefill, prefillAddress, prefillPhone } from '@/lib/checkout-prefill';
 import {
@@ -448,7 +449,14 @@ function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
       transition('error');
       return;
     }
-    const PortOne = await import('@portone/browser-sdk/v2');
+    let PortOne: typeof import('@portone/browser-sdk/v2');
+    try {
+      PortOne = await import('@portone/browser-sdk/v2');
+    } catch {
+      setError(failedPaymentNotice(PAYMENT_WINDOW_FAILED_MESSAGE));
+      transition('error');
+      return;
+    }
     // 모바일은 같은 탭 리다이렉트로 결과가 오므로 첫 결제 뒤 이 반복문은 이어지지 않는다.
     // 복귀 화면이 남은 미결제 상품 수를 안내할 수 있게 결제 전 기록에 남긴다.
     const browser = readBrowserPaymentContext();
@@ -494,7 +502,7 @@ function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        setError(failedPaymentNotice(body.message ?? ORDER_CREATE_FAILED_MESSAGE));
+        setError(failedPaymentNotice(orderCreateRejectionMessage(body)));
         transition('error');
         return;
       }

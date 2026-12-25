@@ -7,9 +7,12 @@ import { Textarea } from '@greenhub/ui/components/textarea';
 import { type ReactNode, useId, useState } from 'react';
 import { Button } from '@/components/Button';
 import { LoadingButton } from '@/components/LoadingButton';
-import { ADDRESS_MAX_LENGTH, MANUAL_ADDRESS_PLACEHOLDER } from '@/lib/checkout-address';
 import {
   ADDRESS_DETAIL_MAX_LENGTH,
+  ADDRESS_MAX_LENGTH,
+  MANUAL_ADDRESS_PLACEHOLDER,
+} from '@/lib/checkout-address';
+import {
   buildDeliveryInfoRequest,
   DELIVERY_INFO_CHANGE_LABEL,
   DELIVERY_INFO_CHANGE_UNCERTAIN_MESSAGE,

@@ -181,7 +181,7 @@ function lastNoticeKind(changes) {
   return noticeChanges(changes).at(-1)?.kind;
 }
 
-function loadHook({ paymentResponses = [], onPayment } = {}) {
+function loadHook({ paymentResponses = [], onPayment, onLoadModule } = {}) {
   const paymentCalls = [];
   const stateChanges = [];
   const effects = [];
@@ -241,6 +241,7 @@ function loadHook({ paymentResponses = [], onPayment } = {}) {
     }
     if (specifier === '@/lib/portone-config') return portoneConfigModule.exports;
     if (specifier === '@portone/browser-sdk/v2') {
+      onLoadModule?.();
       return {
         requestPayment: async (parameters) => {
           paymentCalls.push(parameters);
@@ -833,7 +834,7 @@ test('동시에 반복 클릭해도 주문과 결제는 한 번만 시작한다'
 
   const first = result.requestPayment();
   const repeated = result.requestPayment();
-  await Promise.resolve();
+  await settle();
   assert.equal(fetchCount, 1);
 
   resolveFetch(jsonResponse(successfulRoundResponse));
@@ -1610,7 +1611,7 @@ test('결제 설정·연결 실패·주문 응답 손상은 원문 대신 해요
 });
 
 test('결제 훅이 화면에 내는 문구에 합니다체·서버·영문 원문이 남지 않는다', () => {
-  const messages = [...source.matchAll(/new Error\(\s*'([^']*)'/g)].map((match) => match[1]);
+  const messages = [...source.matchAll(/new CheckoutMessageError\(\s*'([^']*)'/g)].map((match) => match[1]);
   const constants = [...source.matchAll(/_MESSAGE =\s*'([^']*)'/g)].map((match) => match[1]);
   assert.ok(messages.length >= 4);
   assert.ok(constants.length >= 2);
@@ -1618,4 +1619,63 @@ test('결제 훅이 화면에 내는 문구에 합니다체·서버·영문 원�
     assert.doesNotMatch(message, /니다|서버|[A-Za-z]/, message);
   }
   assert.doesNotMatch(source, /'주문 생성 실패'|'오류가 발생했습니다\.'/);
+});
+
+test('결제 모듈은 화면이 열릴 때 미리 받고, 받지 못하면 주문을 만들지 않고 다시 누르라고 안내한다', async () => {
+  let loads = 0;
+  let broken = true;
+  let fetchCount = 0;
+  globalThis.fetch = async () => {
+    fetchCount += 1;
+    return jsonResponse(successfulRoundResponse);
+  };
+  const browser = installBrowser();
+  Object.assign(globalThis.window, { addEventListener() {}, removeEventListener() {} });
+  try {
+    const { result, stateChanges, effects, paymentCalls } = createRoundHook(undefined, {
+      onLoadModule: () => {
+        loads += 1;
+        if (broken) {
+          throw new Error('Loading chunk 1970 failed. (error: https://shop.test/chunks/1970.js)');
+        }
+      },
+    });
+    for (const effect of effects) effect();
+    await settle();
+    assert.equal(loads, 1);
+    assert.deepEqual(noticeMessages(stateChanges), []);
+
+    await result.requestPayment();
+    assert.equal(fetchCount, 0);
+    assert.deepEqual(noticeMessages(stateChanges), ['결제창을 열지 못했어요. 다시 눌러 주세요.']);
+
+    // 다시 누르면 모듈을 다시 받아 이어 간다.
+    broken = false;
+    await result.requestPayment();
+    assert.equal(fetchCount, 1);
+    assert.equal(paymentCalls.length, 1);
+  } finally {
+    browser.restore();
+  }
+});
+
+test('결제창이 원문 오류로 멈추거나 입력 검증 목록으로 거절되면 원문 대신 정한 문구를 보인다', async () => {
+  globalThis.fetch = async () => jsonResponse(successfulRoundResponse);
+  const crashed = createRoundHook(undefined, {
+    onPayment: () => {
+      throw new Error('5 NOT_FOUND: {"code":"x"}');
+    },
+  });
+  await crashed.result.requestPayment();
+  assert.deepEqual(noticeMessages(crashed.stateChanges), [
+    '결제창을 열지 못했어요. 다시 눌러 주세요.',
+  ]);
+
+  globalThis.fetch = async () =>
+    jsonResponse({ message: ['addressDetail must be shorter than or equal to 100'] }, false, 400);
+  const rejected = createRoundHook();
+  await rejected.result.requestPayment();
+  assert.deepEqual(noticeMessages(rejected.stateChanges), [
+    '주문을 만들지 못했어요. 잠시 후 다시 시도해 주세요.',
+  ]);
 });

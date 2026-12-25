@@ -36,8 +36,10 @@ import PaymentMethodPicker from '@/components/PaymentMethodPicker';
 import { type CartItem, isRoundCartItem } from '@/hooks/useCart';
 import type { PaymentMethod } from '@/hooks/usePayment';
 import {
+  ADDRESS_DETAIL_MAX_LENGTH,
   ADDRESS_MAX_LENGTH,
   ADDRESS_SEARCH_UNAVAILABLE_MESSAGE,
+  addressDetailError,
   hasDeliveryAddress,
   isIcheonAddressPrefix,
   MANUAL_ADDRESS_PLACEHOLDER,
@@ -286,6 +288,8 @@ export default function CheckoutForm({
   // 선물하기(gift)를 켜면 배송 연락처(받는 분 휴대폰)를 선물 칸의 "받는 분" 묶음으로 옮긴다.
   const giftOn = isRoundCheckout && Boolean(benchmark?.gift?.value.enabled);
   const isIcheonAddress = isIcheonDeliveryAddress(address.address);
+  // 저장된 배송지·복원한 입력값은 입력칸의 글자 수 제한을 거치지 않으므로 길이를 따로 본다.
+  const detailError = addressDetailError(address.addressDetail);
   const confirmationKey = isRoundCheckout
     ? items
         .map(
@@ -295,7 +299,8 @@ export default function CheckoutForm({
         .join('|')
     : '';
   // 결제 버튼과 "하나 더 결제하기"가 함께 쓰는 조건.
-  const conditionsMet = canPay && (!isRoundCheckout || (isIcheonAddress && roundDetailsConfirmed));
+  const conditionsMet =
+    canPay && !detailError && (!isRoundCheckout || (isIcheonAddress && roundDetailsConfirmed));
   const effectiveCanPay = conditionsMet && !paidNotice;
   // 결제 버튼이 꺼져 있으면 버튼 바로 위에 고객이 채워야 할 조건을 보인다(C-03).
   // 마감 안내가 있으면 입력으로 풀 수 있는 조건이 아니므로 빠진 조건 목록을 보이지 않는다.
@@ -308,6 +313,7 @@ export default function CheckoutForm({
           giftReady: roundPayReadiness.giftReady,
           packageLabelReady: roundPayReadiness.packageLabelReady,
           detailsConfirmed: roundDetailsConfirmed,
+          addressDetailError: detailError,
         })
       : [];
   const payBlockersId = useId();
@@ -537,6 +543,8 @@ export default function CheckoutForm({
               aria-label="상세 주소"
               placeholder="상세 주소"
               value={address.addressDetail}
+              maxLength={ADDRESS_DETAIL_MAX_LENGTH}
+              error={detailError}
               onChange={(e) => onAddressChange({ ...address, addressDetail: e.target.value })}
             />
             <TextInput

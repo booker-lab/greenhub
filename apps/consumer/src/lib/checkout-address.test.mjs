@@ -64,3 +64,10 @@ test('우편번호 스크립트가 없거나 형태가 다르면 검색 대신 �
   function Postcode() {}
   assert.equal(readPostcodeConstructor({ daum: { Postcode } }), Postcode);
 });
+
+test('상세 주소는 서버 상한(100자)까지만 받고, 넘으면 고칠 점을 알린다', () => {
+  const { addressDetailError } = loaded.exports;
+  assert.equal(addressDetailError(''), null);
+  assert.equal(addressDetailError('가'.repeat(100)), null);
+  assert.equal(addressDetailError('가'.repeat(101)), '상세 주소는 100자까지 적을 수 있어요.');
+});

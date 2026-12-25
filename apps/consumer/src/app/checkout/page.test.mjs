@@ -93,13 +93,7 @@ const requireForTest = (specifier) => {
       CHECKOUT_HOLD_LIMIT_ORDERS_PATH: '/mypage',
     };
   }
-  if (specifier === '@/lib/checkout-messages') {
-    return {
-      CHECKOUT_PAYMENT_UNAVAILABLE_MESSAGE:
-        '지금은 결제를 시작할 수 없어요. 잠시 후 다시 시도해 주세요.',
-      ORDER_CREATE_FAILED_MESSAGE: '주문을 만들지 못했어요. 잠시 후 다시 시도해 주세요.',
-    };
-  }
+  if (specifier === '@/lib/checkout-messages') return loadSource(specifier);
   if (specifier === '@/lib/checkout-prefill') {
     return { pickCheckoutPrefill: () => ({}), prefillAddress: (c) => c, prefillPhone: (c) => c };
   }
@@ -916,7 +910,7 @@ test('결제 화면 문구는 해요체이고 결제 설정 원문 대신 고객
   assert.doesNotMatch(legacyCheckoutSource, /caught\.message/);
   assert.match(
     legacyCheckoutSource,
-    /setError\(failedPaymentNotice\(body\.message \?\? ORDER_CREATE_FAILED_MESSAGE\)\)/,
+    /setError\(failedPaymentNotice\(orderCreateRejectionMessage\(body\)\)\)/,
   );
   // 화면에 그리는 문자열 상수·안내에 합니다체가 남지 않는다.
   const quoted = [...source.matchAll(/'([^'\n]*[가-힣][^'\n]*)'/g)].map((match) => match[1]);

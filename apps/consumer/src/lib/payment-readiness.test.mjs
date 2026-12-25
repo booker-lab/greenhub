@@ -66,3 +66,14 @@ test('안내 문구는 해요체 고객 문구이고 내부 표현·영문 코�
     assert.doesNotMatch(message, /서버|파일럿|[A-Za-z]/);
   }
 });
+
+test('상세 주소가 너무 길면 고칠 점을 배송지 다음에 보인다', () => {
+  assert.deepEqual(
+    roundPayBlockers({
+      ...ready,
+      phoneValid: false,
+      addressDetailError: '상세 주소는 100자까지 적을 수 있어요.',
+    }),
+    ['상세 주소는 100자까지 적을 수 있어요.', PAY_BLOCKER_MESSAGES.phone],
+  );
+});
