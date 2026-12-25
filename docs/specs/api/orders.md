@@ -149,7 +149,7 @@ FSM 표만 근거로 Firestore 주문 상태를 직접 수정하지 않는다.
 - 받는 때: 회차 주문이 `DELIVERY_HELD`나 `PREPARING`이고 지금 보류에 재배송비 결제가 필요하며 취소가 진행 중이 아닐 때다. 재배송비를 낸 재배송이 다시 고객 책임으로 보류된 주문은 손님이 또 결제할 수 없으므로 받지 않기만 되고, 이미 낸 재배송비는 그대로 둔다.
 - 결제사에 만들어진 청구가 있으면 먼저 PortOne을 다시 읽는다. 결제됐으면 확정한 뒤 `409 REDELIVERY_FEE_ALREADY_PAID`로 거절하고, 승인·입금을 기다리는 중이거나 확인하지 못하면 `409`로 거절하고 바꾸지 않는다(판단 표는 `payments.md` §10). 이미 결제한 재배송비는 이 요청으로 바꾸지 않는다.
 - 금액 변경과 받지 않기는 같은 트랜잭션에서 행동 기록 `store.redelivery_fee.changed`·`store.redelivery_fee.waived`(누가·언제·얼마에서 얼마로)를 남긴다.
-- 판매자·관리자의 주문 상세 응답은 결제가 필요한 보류가 있으면 `redeliveryFeeActions`(`canChangeAmount`·`canWaive`·`canRequestPayment`·`requestsLeftToday`)를 싣는다. 표시용이고 요청 때 다시 판정한다. 판매자 앱은 이 칸이 없으면(예전 API) 버튼을 보이지 않는다. 손님·기사 응답은 바뀌지 않는다.
+- 판매자·관리자의 주문 상세 응답(가게 경로와 `GET /orders/:orderId` 모두)은 결제가 필요한 보류가 있으면 `redeliveryFeeActions`(`canChangeAmount`·`canWaive`·`canRequestPayment`·`requestsLeftToday`)를 싣는다. 표시용이고 요청 때 다시 판정한다. 판매자 앱은 이 칸이 없으면(예전 API) 버튼을 보이지 않는다. 손님·기사 응답은 바뀌지 않는다.
 - 직접 증거: `redelivery-fee-adjustment.spec.ts`, `redelivery-fee-adjustment.controller.spec.ts`.
 
 현재 알림 매핑:

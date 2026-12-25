@@ -344,6 +344,55 @@ describe('OrdersQueryService 조회 권한', () => {
     expect(mine).not.toHaveProperty('acquisitionSource');
   });
 
+  it('재배송비로 할 수 있는 일은 판매자·관리자 상세의 두 경로에 같게 싣고 손님·기사에게는 싣지 않는다', async () => {
+    const heldAt = '2027-01-26T00:00:00.000Z';
+    const service = new OrdersQueryService(
+      makeFirestore({
+        'users/driver-1': { id: 'driver-1', role: 'driver', driverApproved: true },
+        'stores/store-1': { ownerId: 'seller-1', salesMode: 'round_direct' },
+        'saleRounds/round-1': { id: 'round-1', storeId: 'store-1' },
+        'orders/order-1': {
+          schemaVersion: 2,
+          roundId: 'round-1',
+          storeId: 'store-1',
+          userId: 'consumer-1',
+          driverId: 'driver-1',
+          deliveryMethod: 'direct',
+          status: 'DELIVERY_HELD',
+          deliveryHold: {
+            heldAt,
+            reasonCode: 'CUSTOMER_UNREACHABLE',
+            reasonMessage: '연락이 닿지 않음',
+            customerResponsible: true,
+            redeliveryFee: 5000,
+            resolvedAt: null,
+          },
+        },
+      }) as never,
+    );
+    const actions = {
+      canChangeAmount: true,
+      canWaive: true,
+      canRequestPayment: true,
+      requestsLeftToday: 3,
+    };
+
+    for (const actor of [requester('seller-1', 'seller'), requester('admin-1', 'admin')]) {
+      const byStore = await service.getOrder('store-1', 'order-1', actor);
+      const byId = await service.getOrderById('order-1', actor);
+      expect(byStore).toMatchObject({ redeliveryFeeActions: actions });
+      expect(byId).toMatchObject({ redeliveryFeeActions: actions });
+    }
+    for (const actor of [
+      requester('consumer-1', 'consumer'),
+      requester('driver-1', 'driver'),
+    ]) {
+      const detail = await service.getOrderById('order-1', actor);
+      expect(detail).toMatchObject({ status: 'DELIVERY_HELD' });
+      expect(detail).not.toHaveProperty('redeliveryFeeActions');
+    }
+  });
+
   it('판매자 목록은 상품 줄이 저장되지 않은 예전 주문에 상품 줄을 만들지 않는다', async () => {
     const service = new OrdersQueryService(makeFirestore(records) as never);
 
