@@ -93,13 +93,11 @@ export class OrdersQueryService {
       const withPayment = await this.withRedeliveryPayment({ id: orderId, ...order });
       return projectSellerOrder(withPayment, 'detail');
     }
-    const model: Record<string, any> = await this.withReadModel(orderId, order, requester);
-    const feeActions = resolveRedeliveryFeeActions(
-      { ...order, id: orderId },
-      model['redeliveryPayment'],
-      Date.now(),
+    return this.withAdminActions(
+      orderId,
+      order,
+      await this.withReadModel(orderId, order, requester),
     );
-    return feeActions ? { ...model, redeliveryFeeActions: feeActions } : model;
   }
 
   /**
@@ -332,13 +330,29 @@ export class OrdersQueryService {
       this.config,
       CUSTOMER_FAULT_CLOSURE_ENABLED_ENV,
     );
-    if (requester.role === 'admin') return { ...detail, customerFaultClosureEnabled };
+    if (requester.role === 'admin') {
+      return { ...this.withAdminActions(orderId, order, detail), customerFaultClosureEnabled };
+    }
     const actions = await this.readCustomerActions(order);
     return {
       ...projectConsumerOrder(detail),
       customerFaultClosureEnabled,
       ...actions,
     };
+  }
+
+  /** 관리자 상세에 재배송비로 할 수 있는 일을 싣는다(판매자 상세는 projectSellerOrder가 싣는다). */
+  private withAdminActions(
+    orderId: string,
+    order: Record<string, any>,
+    detail: Record<string, any>,
+  ): Record<string, any> {
+    const feeActions = resolveRedeliveryFeeActions(
+      { ...order, id: orderId },
+      detail['redeliveryPayment'],
+      Date.now(),
+    );
+    return feeActions ? { ...detail, redeliveryFeeActions: feeActions } : detail;
   }
 
   /**
