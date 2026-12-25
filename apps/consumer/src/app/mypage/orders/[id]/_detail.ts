@@ -556,6 +556,45 @@ export function hasAuthoritativeOrderStatus(
   return detail !== null && detail.status === expected;
 }
 
+export const CANCEL_NOT_DONE_MESSAGE = '아직 취소되지 않았어요.';
+export const REVIEW_NOT_DONE_MESSAGE = '아직 구매 확정이 되지 않았어요. 다시 눌러 주세요.';
+export const REDELIVERY_NOT_PAID_MESSAGE =
+  '재배송비 결제가 아직 확인되지 않았어요. 결제하셨다면 잠시 뒤 다시 확인해 주세요.';
+
+type OrderCommand = 'cancel' | 'review' | 'redelivery';
+type SettledOrderView = Pick<OrderDetailView, 'status' | 'redeliveryPayment'>;
+
+/** 새로 읽은 주문에서 이 요청이 끝난 것을 확인했는지. */
+export function isCommandSettled(command: OrderCommand, latest: SettledOrderView): boolean {
+  if (command === 'cancel') return latest.status === 'CANCELLED';
+  if (command === 'review') return latest.status === 'REVIEWED';
+  return latest.redeliveryPayment.paid;
+}
+
+/**
+ * 결과를 모르던 요청이 '상태 다시 확인'으로 새로 읽은 주문에서 어떻게 됐는지. 바꿀 것이 없으면 null이다.
+ * - 끝났으면 done. 취소가 진행 중이면 화면 제목이 그렇게 말하므로 안내만 지운다(idle).
+ * - 아직이면 아직이라고 말한다. 취소·구매 확정은 다시 눌러도 되므로 rejected로 두고, 재배송비는 이미 결제했을 수
+ *   있어 '상태 다시 확인'을 남긴다(uncertain).
+ * - 서버가 접수했다고 답한 요청(reconcile-failed)은 아직 안 보여도 접수 안내를 그대로 둔다.
+ */
+export function outcomeAfterRecheck(
+  command: OrderCommand,
+  outcome: CommandOutcome,
+  latest: SettledOrderView,
+  options: { cancelling: boolean },
+): CommandOutcome | null {
+  if (outcome.kind !== 'uncertain' && outcome.kind !== 'reconcile-failed') return null;
+  if (isCommandSettled(command, latest)) return { kind: 'done' };
+  if (command === 'cancel' && options.cancelling) return IDLE_COMMAND_OUTCOME;
+  if (outcome.kind === 'reconcile-failed') return null;
+  if (command === 'redelivery') return { kind: 'uncertain', message: REDELIVERY_NOT_PAID_MESSAGE };
+  return {
+    kind: 'rejected',
+    message: command === 'cancel' ? CANCEL_NOT_DONE_MESSAGE : REVIEW_NOT_DONE_MESSAGE,
+  };
+}
+
 /** 벤치마킹 비교 기능(후기·다시 주문·옵션·선물)이 주문 상세에서 읽는 값. 기존 상세 계약과 따로 둔다. */
 export interface OrderBenchmarkExtras {
   items: Array<{ id: string; productId: string; roundItemId: string | null; quantity: number; optionLabel: string | null }>;

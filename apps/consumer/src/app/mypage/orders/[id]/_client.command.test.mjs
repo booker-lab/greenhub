@@ -183,3 +183,114 @@ test('화면을 열어 둔 사이 마감돼 취소가 거절되면 다시 읽어
   assert.equal(view.find('button', '주문 취소'), undefined);
   assert.ok(view.has('이제 직접 취소할 수 없어요.'));
 });
+
+/** 응답을 받지 못한 요청 하나를 보낸 화면. */
+async function loseCancelResponse(first = { ...order, canCancel: true }) {
+  const view = openOrder(first);
+  globalThis.fetch = async () => {
+    throw new TypeError('Failed to fetch');
+  };
+  await view.press('주문 취소');
+  await view.confirmCancel();
+  assert.ok(view.has('취소가 처리됐는지 아직 확인하지 못했어요.'));
+  assert.ok(view.find('button', '상태 다시 확인'));
+  return view;
+}
+
+test('취소 결과를 다시 확인해 취소된 것을 읽으면 확인하지 못했다는 안내와 버튼을 지운다', async () => {
+  const view = await loseCancelResponse();
+  view.server.latest = { ...order, status: 'CANCELLED', canCancel: false };
+  await view.press('상태 다시 확인');
+  assert.ok(view.has('주문이 취소됐어요'));
+  assert.deepEqual(view.alerts(), []);
+  assert.equal(view.find('button', '상태 다시 확인'), undefined);
+});
+
+test('취소가 진행 중이면 안내를 지우고, 아직 취소 전이면 그렇게 말하고 다시 누를 수 있게 한다', async () => {
+  const running = await loseCancelResponse();
+  running.server.latest = { ...order, canCancel: true, cancellation: { status: 'REFUNDING' } };
+  await running.press('상태 다시 확인');
+  assert.deepEqual(running.alerts(), []);
+  assert.ok(running.find('button', '취소 다시 요청하기'));
+
+  const waiting = await loseCancelResponse();
+  await waiting.press('상태 다시 확인');
+  assert.deepEqual(waiting.alerts(), ['아직 취소되지 않았어요.']);
+  assert.equal(waiting.find('button', '상태 다시 확인'), undefined);
+  assert.equal(waiting.find('button', '주문 취소').props.disabled, false);
+});
+
+test('다시 읽기가 실패하면 확인하지 못했다는 안내를 그대로 둔다', async () => {
+  const view = await loseCancelResponse();
+  view.server.latest = undefined;
+  await view.press('상태 다시 확인');
+  assert.ok(view.has('취소가 처리됐는지 아직 확인하지 못했어요.'));
+  assert.ok(view.find('button', '상태 다시 확인'));
+});
+
+test('자동으로 다시 읽은 주문이 취소돼 있어도 안내를 지운다', async () => {
+  const view = await loseCancelResponse();
+  view.server.order = { ...order, status: 'CANCELLED', canCancel: false };
+  view.redraw();
+  assert.deepEqual(view.alerts(), []);
+});
+
+test('구매 확정 결과도 다시 확인하면 끝났는지 아직인지 말한다', async () => {
+  const delivered = { ...order, status: 'DELIVERED', canCancel: false };
+  for (const [latest, alerts] of [
+    [{ ...delivered, status: 'REVIEWED' }, []],
+    [delivered, ['아직 구매 확정이 되지 않았어요. 다시 눌러 주세요.']],
+  ]) {
+    const view = openOrder(delivered);
+    globalThis.fetch = async () => {
+      throw new TypeError('Failed to fetch');
+    };
+    await view.press('구매 확정');
+    assert.ok(view.has('구매 확정이 처리됐는지 아직 확인하지 못했어요.'));
+    view.server.latest = latest;
+    await view.press('상태 다시 확인');
+    assert.deepEqual(view.alerts(), alerts);
+  }
+});
+
+test('재배송비는 결제가 확인되면 안내를 지우고, 아직이면 다시 확인을 남긴다', async () => {
+  const heldAt = '2027-01-26T01:00:00.000Z';
+  const held = (paid) => ({
+    ...order,
+    status: 'DELIVERY_HELD',
+    canCancel: false,
+    deliveryHold: {
+      heldAt,
+      reasonCode: 'CUSTOMER_UNREACHABLE',
+      reasonMessage: '연락이 닿지 않음',
+      customerResponsible: true,
+      redeliveryFee: 5000,
+      nextContactAt: null,
+      nextDeliveryAt: null,
+      resolvedAt: null,
+    },
+    redeliveryPayment: {
+      required: true,
+      holdAt: heldAt,
+      chargeId: 'charge-1',
+      status: paid ? 'PAID' : 'PENDING',
+      canPay: !paid,
+      paid,
+      requiresRecovery: false,
+    },
+  });
+  const view = openOrder(held(false));
+  globalThis.fetch = async () => {
+    throw new TypeError('Failed to fetch');
+  };
+  await view.press('재배송비 결제 계속하기');
+  assert.ok(view.find('button', '상태 다시 확인'));
+  await view.press('상태 다시 확인');
+  assert.ok(
+    view.has('재배송비 결제가 아직 확인되지 않았어요. 결제하셨다면 잠시 뒤 다시 확인해 주세요.'),
+  );
+  view.server.latest = held(true);
+  await view.press('상태 다시 확인');
+  assert.equal(view.find('button', '상태 다시 확인'), undefined);
+  assert.ok(!view.has('재배송비 결제가 아직 확인되지 않았어요.'));
+});

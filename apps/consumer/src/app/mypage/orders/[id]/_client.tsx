@@ -48,6 +48,7 @@ import {
 import { orderCardHeadline, orderCardMethodLine } from '@/lib/order-card-line';
 import {
   formatOrderDeliveryDate,
+  isCancellingBeforeArrival,
   type OrderArrivalSource,
   orderScheduledDate,
 } from '@/lib/order-delivery-date';
@@ -128,12 +129,14 @@ import {
   formatDateTime,
   hasAuthoritativeOrderStatus,
   IDLE_COMMAND_OUTCOME,
+  isCommandSettled,
   isDeliveryHoldActive,
   isNonEmptyString,
   isRecord,
   isSafeIdentifier,
   isStaleOrderRead,
   type OrderDetailView,
+  outcomeAfterRecheck,
   readCommandConfirmation,
   readOrderBenchmarkExtras,
   readOrderDetail,
@@ -396,13 +399,55 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     settleConfirmedOrder(order);
   }, [order]);
 
+  // 다시 누르지 않아도 자동으로 다시 읽은 주문에서 끝난 것이 확인되면 "확인하지 못했어요" 안내를 지운다.
+  const unsettled = (outcome: CommandOutcome) =>
+    outcome.kind === 'uncertain' || outcome.kind === 'reconcile-failed';
+  const settledCommand =
+    !detail || isStaleRead
+      ? null
+      : unsettled(cancelOutcome) && isCommandSettled('cancel', detail)
+        ? 'cancel'
+        : unsettled(reviewOutcome) && isCommandSettled('review', detail)
+          ? 'review'
+          : unsettled(redeliveryOutcome) && isCommandSettled('redelivery', detail)
+            ? 'redelivery'
+            : null;
+  useEffect(() => {
+    if (!settledCommand) return;
+    const done: CommandOutcome = { kind: 'done' };
+    if (settledCommand === 'cancel') setCancelOutcome(done);
+    if (settledCommand === 'review') setReviewOutcome(done);
+    if (settledCommand === 'redelivery') setRedeliveryOutcome(done);
+    setActionError(null);
+  }, [settledCommand]);
+
   async function handleRetry() {
     setRetrying(true);
     try {
-      await refetch();
+      const latest = await refetch();
+      const latestDetail = latest && orderId ? readOrderDetail(latest, orderId) : null;
+      if (latestDetail) applyRecheck(latestDetail, isCancellingBeforeArrival(latest ?? {}));
     } finally {
       setRetrying(false);
     }
+  }
+
+  // 새로 읽은 주문으로, 결과를 모르던 요청의 안내를 지우거나 "아직"으로 바꾼다. 다시 읽는 사이 손님이 새로 요청했으면
+  // 그 요청의 상태와 안내는 건드리지 않는다.
+  function applyRecheck(latest: OrderDetailView, latestCancelling: boolean) {
+    const shownError = actionError;
+    let nextError = shownError === ORDER_DETAIL_STALE_MESSAGE ? null : shownError;
+    for (const [command, outcome, setOutcome] of [
+      ['cancel', cancelOutcome, setCancelOutcome],
+      ['review', reviewOutcome, setReviewOutcome],
+      ['redelivery', redeliveryOutcome, setRedeliveryOutcome],
+    ] as const) {
+      const next = outcomeAfterRecheck(command, outcome, latest, { cancelling: latestCancelling });
+      if (!next) continue;
+      setOutcome((current) => (current === outcome ? next : current));
+      nextError = 'message' in next ? next.message : null;
+    }
+    setActionError((current) => (current === shownError ? nextError : current));
   }
 
   // 취소 버튼: 취소할 수 있는 상태인지 본 뒤 확인창을 연다. 요청은 확인창의 확정(handleCancel)이 보낸다.
