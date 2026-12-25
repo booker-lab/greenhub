@@ -54,6 +54,22 @@ describe('아침 운영 요약 회차 lease', () => {
     expect(alerts.send.mock.calls[1][0]).toMatchObject({ level: 'info', title: '아침 운영 요약' });
   });
 
+  it('텔레그램에 닿지 않으면 끝난 것으로 적지 않고, 다시 부르면 보낸다', async () => {
+    const memory = createInMemoryFirestore();
+    const alerts = enabledAlerts();
+    alerts.send.mockResolvedValueOnce(false);
+    const service = new OpsDigestService(memory.firestore as never, alerts as never);
+
+    await service.sendDailyDigest();
+    expect(memory.read(LEASE_PATH)).toMatchObject({ holderId: null });
+    expect(memory.read(LEASE_PATH)?.['lastCompletedSlot']).toBeUndefined();
+
+    await service.sendDailyDigest();
+    await service.sendDailyDigest();
+    expect(alerts.send).toHaveBeenCalledTimes(2);
+    expect(memory.read(LEASE_PATH)).toMatchObject({ lastCompletedSlot: '2026-11-02' });
+  });
+
   it('요약 집계가 실패하면 기존처럼 실패 알림을 한 번 보내고 그 회차를 마친다', async () => {
     const memory = createInMemoryFirestore();
     const alerts = enabledAlerts();

@@ -2,7 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import { createInMemoryFirestore } from '../../test/helpers/in-memory-firestore';
 import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
 import { OPS_ALERT_LINKS, orderAlertLink } from './ops-alert-links';
-import { OpsAlertService } from './ops-alert.service';
+import { OPS_ALERT_RETRY_DELAYS_MS, OpsAlertService } from './ops-alert.service';
 import { OpsDigestService } from './ops-digest.service';
 
 function config(values: Record<string, string>) {
@@ -92,6 +92,8 @@ describe('OpsAlertService', () => {
       jest.fn(async () => {
         throw new Error('network');
       }) as never,
+      Date.now,
+      async () => undefined,
     );
     await expect(failing.send({ level: 'info', title: 't', links: [] })).resolves.toBe(false);
     const rejected = new OpsAlertService(
@@ -99,6 +101,56 @@ describe('OpsAlertService', () => {
       jest.fn(async () => new Response('', { status: 401 })) as never,
     );
     await expect(rejected.send({ level: 'info', title: 't', links: [] })).resolves.toBe(false);
+  });
+
+  it('잠깐 실패하면 짧게 쉬고 다시 보내 한 번만 도착한다', async () => {
+    const sleeps: number[] = [];
+    const fetchImpl = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('network'))
+      .mockResolvedValueOnce(new Response('', { status: 502 }))
+      .mockResolvedValue(new Response('{}', { status: 200 }));
+    const service = new OpsAlertService(
+      config(configured),
+      fetchImpl as never,
+      Date.now,
+      async (ms) => void sleeps.push(ms),
+    );
+    await expect(service.send({ level: 'info', title: 't', links: [] })).resolves.toBe(true);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(sleeps).toEqual([...OPS_ALERT_RETRY_DELAYS_MS]);
+  });
+
+  it('설정 오류(4xx)는 다시 보내지 않는다', async () => {
+    const fetchImpl = jest.fn(async () => new Response('', { status: 400 }));
+    const service = new OpsAlertService(config(configured), fetchImpl as never);
+    await expect(service.send({ level: 'info', title: 't', links: [] })).resolves.toBe(false);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('끝내 실패한 알림은 보낸 것으로 치지 않아 같은 알림이 다음에 나간다', async () => {
+    let up = false;
+    const fetchImpl = jest.fn(async () => new Response('{}', { status: up ? 200 : 503 }));
+    const service = new OpsAlertService(
+      config(configured),
+      fetchImpl as never,
+      () => 1_000_000,
+      async () => undefined,
+    );
+    const alert = { level: 'warning', title: 'a', links: [], dedupeKey: 'k' } as const;
+    await expect(service.send(alert)).resolves.toBe(false);
+    up = true;
+    await expect(service.send(alert)).resolves.toBe(true);
+    await expect(service.send(alert)).resolves.toBe(false);
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+  });
+
+  it('같은 dedupeKey를 보내는 중이면 겹쳐 보내지 않는다', async () => {
+    const fetchImpl = okFetch();
+    const service = new OpsAlertService(config(configured), fetchImpl as never);
+    const alert = { level: 'warning', title: 'a', links: [], dedupeKey: 'k' } as const;
+    await Promise.all([service.send(alert), service.send(alert)]);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });
 
