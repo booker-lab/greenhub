@@ -284,7 +284,15 @@ function OrderResultActions({ onOrders, onHome }: { onOrders: () => void; onHome
   );
 }
 
-function ErrorState({ message, onHome }: { message: string; onHome: () => void }) {
+function ErrorState({
+  message,
+  onOrders,
+  onHome,
+}: {
+  message: string;
+  onOrders: () => void;
+  onHome: () => void;
+}) {
   return (
     <>
       <StatusMark icon="alert" />
@@ -294,9 +302,7 @@ function ErrorState({ message, onHome }: { message: string; onHome: () => void }
       <p className="m-0 mt-2" style={SECONDARY}>
         {message}
       </p>
-      <Button className={`mt-8 ${PRIMARY_ACTION}`} onClick={onHome}>
-        홈으로
-      </Button>
+      <OrderResultActions onOrders={onOrders} onHome={onHome} />
     </>
   );
 }
@@ -415,9 +421,19 @@ function OrderSuccessContent() {
             </p>
           )}
           {isPending && pollingExpired && (
-            <Button className={`mt-8 ${PRIMARY_ACTION}`} onClick={() => void refetch()}>
-              다시 확인
-            </Button>
+            <div className={`mt-8 ${ACTIONS}`}>
+              <Button className={PRIMARY_ACTION} onClick={() => void refetch()}>
+                다시 확인
+              </Button>
+              <Button
+                variant="ghost"
+                size="md"
+                className={HOME_ACTION}
+                onClick={() => router.push('/mypage')}
+              >
+                주문 내역 보기
+              </Button>
+            </div>
           )}
         </>
       )}
@@ -608,7 +624,13 @@ function OrderSuccessContent() {
         </p>
       )}
 
-      {errorMessage && <ErrorState message={errorMessage} onHome={() => router.push('/')} />}
+      {errorMessage && (
+        <ErrorState
+          message={errorMessage}
+          onOrders={() => router.push('/mypage')}
+          onHome={() => router.push('/')}
+        />
+      )}
     </ResultFrame>
   );
 }

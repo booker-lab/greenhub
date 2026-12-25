@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
 import { createSourceLoader } from '../../../test-support/load-source.mjs';
+import { createRenderer } from '../../../test-support/render.mjs';
 
 const source = await readFile(new URL('./page.tsx', import.meta.url), 'utf8');
 const testableSource = `${source}
@@ -325,7 +326,7 @@ test('결제 확인·성공·취소 외 유효 상태는 접수 안내 화면으
   assert.equal(readSuccessOrder({ ...roundOrder, status: 'PREPARING' }, 'round-order-1'), null);
   assert.match(source, /주문이 접수됐어요/);
   assert.match(source, /isReceived && displayStatus && !errorMessage/);
-  assert.equal(source.match(/<OrderResultActions/g)?.length, 2);
+  assert.equal(source.match(/<OrderResultActions/g)?.length, 3);
 });
 
 test('모바일 결제 리다이렉트 성공 복귀는 paymentId(= 주문 ID)로 서버 주문 상태를 조회한다', () => {
@@ -482,4 +483,62 @@ test('주문 완료 화면은 취소 중에 진행 상황·공동구매 확정 �
     source,
     /\{!cancelling && validOrder\?\.status === 'RECRUITING' && \(\s*<p[^>]*>\s*공동구매 목표를 달성하면/,
   );
+});
+
+// 화면을 실제 코드로 그려 버튼을 본다. 주문 조회 결과만 바꿔 넣는다.
+function renderSuccess({ search, orderStatus }) {
+  const pushes = [];
+  const tag = (name) => (props) => ({ type: name, props, key: undefined });
+  const { load, mount } = createRenderer({
+    'next/navigation': {
+      useRouter: () => ({ push: (path) => pushes.push(path), replace: () => {} }),
+      useSearchParams: () => new URLSearchParams(search),
+    },
+    'next-auth/react': { useSession: () => ({ data: { user: { accessToken: 't' } } }) },
+    'lucide-react': { CircleAlert: () => null, CircleX: () => null, Clock: () => null },
+    '@greenhub/ui/components/status-dot': { StatusDot: tag('span') },
+    '@/components/ProductPhoto': { OrchidDrawing: () => null },
+    '@/components/Button': { Button: tag('button') },
+    '@/components/benchmark/OrderSuccessGuide': { default: () => null },
+    '@/components/SiteHeader': { default: () => null },
+    '@/hooks/useOrderStatus': {
+      useOrderStatus: () => ({
+        order: null,
+        loading: false,
+        error: null,
+        pollingExpired: false,
+        refetch: async () => undefined,
+        ...orderStatus,
+      }),
+    },
+  });
+  const page = load('@/app/order/success/page').default;
+  const Content = page().props.children.type;
+  const view = mount(Content, {});
+  view.start();
+  const buttons = () => view.nodes().filter((node) => node.type === 'button');
+  return { pushes, buttons, labels: () => buttons().map((node) => node.text) };
+}
+
+test('결제 결과나 주문을 읽지 못하면 주문 내역으로 가는 버튼을 먼저 보인다', () => {
+  for (const input of [
+    { search: 'paymentId=order-1&transactionType=UNKNOWN&code=' },
+    { search: 'orderId=order-1', orderStatus: { error: '주문 정보를 불러오지 못했어요.' } },
+    { search: 'orderId=order-1', orderStatus: { order: { id: 'other', status: 'ACCEPTED' } } },
+  ]) {
+    const view = renderSuccess(input);
+    assert.deepEqual(view.labels(), ['주문 내역 보기', '홈으로'], input.search);
+    view.buttons()[0].props.onClick();
+    assert.deepEqual(view.pushes, ['/mypage']);
+  }
+});
+
+test('결제 확인이 늦어지면 다시 확인과 함께 주문 내역으로 가는 버튼을 보인다', () => {
+  const view = renderSuccess({
+    search: 'orderId=order-1',
+    orderStatus: { order: { id: 'order-1', status: 'PENDING' }, pollingExpired: true },
+  });
+  assert.deepEqual(view.labels(), ['다시 확인', '주문 내역 보기']);
+  view.buttons()[1].props.onClick();
+  assert.deepEqual(view.pushes, ['/mypage']);
 });
