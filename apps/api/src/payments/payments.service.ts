@@ -21,6 +21,8 @@ import { textField } from '../common/text-field';
 import {
   CANCELLATION_IN_PROGRESS_STATUSES,
   CANCELLED_BEFORE_PAYMENT_FIELD,
+  SYSTEM_CLOSE_REASONS,
+  systemCloseReason,
 } from '../orders/order-cancellation-state';
 import {
   finalizationRefundExpiresAt,
@@ -83,7 +85,7 @@ export function readReceiptUrl(value: unknown): string | null {
 // PAID면 웹훅과 같은 finalizePaidOrder로 넘긴다(timeout은 한도를 다시 잡아 확정하거나 자리가 없으면 환불,
 // payment_failed는 환불). PAID가 아니면 아무것도 바꾸지 않는다. 결제 전에 손님·가게·회차가 취소한 주문
 // (cancelledBeforePaymentAt)도 같은 틈이 있어 함께 본다. 결제되면 취소 주문의 결제로 환불한다.
-export const LATE_PAYMENT_CANCEL_REASONS = ['timeout', 'payment_failed'] as const;
+
 // 취소 뒤 이 기간 안의 주문만 본다. 결제창에서 늦게 승인되는 경우는 분 단위라 넉넉하게 잡았다.
 const LATE_PAYMENT_LOOKBACK_MS = 72 * 60 * 60 * 1000;
 // 같은 주문을 다시 조회하는 간격 하한(여러 서버·겹친 실행에서도 트랜잭션 기록으로 지킨다).
@@ -752,7 +754,7 @@ export class PaymentsService {
     const [expired, cancelledBeforePayment] = await Promise.all([
       orders
         .where('status', '==', 'CANCELLED')
-        .where('cancelReason', 'in', [...LATE_PAYMENT_CANCEL_REASONS])
+        .where('cancelReason', 'in', [...SYSTEM_CLOSE_REASONS])
         .where('updatedAt', '>=', sinceTimestamp)
         .get(),
       orders.where(CANCELLED_BEFORE_PAYMENT_FIELD, '>=', sinceTimestamp).get(),
@@ -988,12 +990,7 @@ function hasExhaustedAutoRefundRetries(order: Record<string, any>): boolean {
 function isLatePaymentCheckDue(order: Record<string, any>, nowMs: number): boolean {
   if (order['status'] !== 'CANCELLED') return false;
   const cancelledBeforePaymentAtMs = toMillis(order[CANCELLED_BEFORE_PAYMENT_FIELD]);
-  if (
-    cancelledBeforePaymentAtMs === null &&
-    !(LATE_PAYMENT_CANCEL_REASONS as readonly string[]).includes(order['cancelReason'])
-  ) {
-    return false;
-  }
+  if (cancelledBeforePaymentAtMs === null && systemCloseReason(order) === null) return false;
   // 늦은 결제 환불·확정 환불·취소 환불 재시도는 각자의 경로가 소유한다.
   if (order['latePaymentRefundedAt'] || order['finalizationRefund']) return false;
   // 결제 전 취소는 끝난 취소 기록이 늘 있다. 환불 실패 등으로 다시 진행 중이 된 취소는 보지 않는다.

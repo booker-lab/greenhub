@@ -151,7 +151,7 @@ webhook-signature
   - `PENDING` + `REFUND_FAILED` 주문: 결제 예약(legacy는 일일 한도)을 `decrementHeld: false`로 돌려주고 `CANCELLED`·`cancellation.status = COMPLETED`로 닫는다. 원래 취소 사유를 지킨다.
   - 이미 `CANCELLED`이고 `owner: 'payment-finalization'`인 진행 기록: `COMPLETED`로 닫는다.
   - 그 밖(다른 소유자의 진행 중 취소, 배송 후 주문 등): 정산 정리·재배송비 환불까지 그 소유자가 맡으므로 건드리지 않는다.
-- 손님 안내: 결제 전에 취소된 주문(`PENDING`, `cancelReason: payment_failed`, `cancelledBeforePaymentAt`)의 결제를 환불했으면 `LATE_PAYMENT` 사유의 `ORDER_CANCELLED` 안내를 주문당 한 번 보낸다(키 `refund-notice:LATE_PAYMENT:{orderId}`). 결제한 뒤 취소한 주문은 취소 소유자가 안내하므로 보내지 않는다. 환불이 실패하면 보내지 않고, 환불을 끝낸 시도가 보낸다.
+- 손님 안내: 결제 전에 취소된 주문(`PENDING`, 시스템이 `payment_failed`로 닫음, `cancelledBeforePaymentAt`)의 결제를 환불했으면 `LATE_PAYMENT` 사유의 `ORDER_CANCELLED` 안내를 주문당 한 번 보낸다(키 `refund-notice:LATE_PAYMENT:{orderId}`). 결제한 뒤 취소한 주문은 취소 소유자가 안내하므로 보내지 않는다. 환불이 실패하면 보내지 않고, 환불을 끝낸 시도가 보낸다.
 - 직접 증거: `p0-002-race.spec.ts`, `cancelled-before-payment.spec.ts`.
 
 ## 6. 결제 성공 최종화
@@ -251,6 +251,8 @@ PortOne 조회는 최대 4건씩만 동시에 보내고, 같은 프로세스에�
 
 `PAID` 주문의 finalization 실패(취소 뒤 환불 실패 포함)는 조회 실패가 아니므로 `PAYMENT_LOOKUP_FAILED`로 기록하지 않고 로그만 남긴다. 환불 실패는 환불 경로가 `AUTO_REFUND_FAILED`로 따로 기록한다.
 
+취소가 진행 중인데 이미 확인된 결제(`PAID` 기록)가 남은 주문은 바로 닫지 않는다. PortOne 상태에 맞춰 그 환불을 먼저 끝내고(`retryCancelledOrderRefund()`) 그 경로가 주문까지 닫는다.
+
 끝나지 않은 확정 환불이 있는 주문은 PortOne 조회·취소 없이 건너뛴다. §8의 10분 작업이 환불을 끝내고 닫는다. 10분 작업의 조회 조건에 걸리지 않는 표시(`status` 없음)는 이 정리 작업이 운영 기록으로 한 번 넘긴다.
 
 자동 재시도 상한: `cancellation.status = REFUND_FAILED`이고 `autoRefundFailures`가 `AUTO_REFUND_RETRY_LIMIT`(5) 이상인 주문은 PortOne 조회 없이 건너뛴다. 그 뒤로는 운영 조치(`AUTO_REFUND_FAILED`의 `RETRY_REFUND`)나 PortOne 웹훅 재전송이 맡는다. 직접 증거: `payments.service.spec.ts`의 `PENDING 정리 작업의 취소 뒤 환불 실패 처리` 블록.
@@ -264,7 +266,9 @@ legacy 비택배 주문은 취소 시 daily cap을 반환하고, `schemaVersion:
 현재 `canFinalize()`은 다음 주문을 다시 수렴 대상으로 허용한다.
 
 - `PENDING`
-- `CANCELLED`이면서 `cancelReason === 'timeout'`이고 아직 late-payment refund가 확정되지 않은 주문
+- 시스템이 `timeout`으로 닫았고(`systemCloseReason()`) 아직 late-payment refund가 확정되지 않은 `CANCELLED` 주문
+
+사람이 취소할 때 적은 사유도 같은 `cancelReason` 칸에 들어가므로 값만 보지 않는다. `systemCloseReason()`(`order-cancellation-state.ts`)은 `cancellation` 기록과 `cancelledBeforePaymentAt` 표시가 모두 없을 때만 시스템이 닫은 주문으로 본다(닫은 뒤 확인된 결제의 환불 실패로 결제 확정 경로가 새로 만든 기록은 예외). 하나라도 있으면 사람이 취소한 주문이고, 늦은 결제는 주문을 되살리지 않고 환불한다. 시간 초과로 닫힌 주문을 손님이 다시 취소한 경우도 같다.
 
 회차(`schemaVersion: 2`) timeout 취소 주문의 늦은 결제 처리:
 
@@ -281,8 +285,8 @@ legacy 비택배 주문은 취소 시 daily cap을 반환하고, `schemaVersion:
 위 늦은 결제 처리는 결제 완료 웹훅이나 손님 결제 확인 요청이 와야 시작된다. 주문이 `timeout`(15분 수렴)이나 `payment_failed`(결제 실패 웹훅이나 15분 수렴)로 먼저 취소된 뒤 결제가 늦게 완료되고 웹훅까지 빠지면, 손님 돈은 빠져나갔는데 주문은 취소된 채 남는다(2026-11-28 야간 감사 MONEY-2). `PaymentsService.reconcileCancelledOrderPayments()`가 10분마다(`@Cron`, Cloud Run에서는 Cloud Scheduler 작업 `payments-reconcile-cancelled-orders`) 이 주문을 PortOne에 다시 묻는다.
 
 - 대상 두 가지. 어느 쪽이든 `latePaymentRefundedAt`·`finalizationRefund`가 있거나 취소가 진행 중인 주문은 그 경로가 소유하므로 보지 않는다.
-  - `status == 'CANCELLED'`, `cancelReason`이 `timeout`·`payment_failed`, `updatedAt`이 72시간 안인 주문(`orders` `status`·`cancelReason`·`updatedAt` 복합 인덱스).
-  - 손님·가게·관리자·회차 취소로 결제 전(`PENDING`)에 끝난 회차 주문. 취소를 끝낸 트랜잭션이 남긴 `cancelledBeforePaymentAt`이 72시간 안인 것만 본다(단일 필드 조건, 이 필드가 없는 예전 취소는 찾지 않는다). `PAID`면 취소 주문의 결제로 환불한다.
+  - 시스템이 `timeout`·`payment_failed`로 닫았고(`systemCloseReason()`) `updatedAt`이 72시간 안인 주문(`orders` `status`·`cancelReason`·`updatedAt` 복합 인덱스).
+  - 손님·가게·관리자·회차 취소로 결제 전에 끝난 주문. 취소를 끝낸 트랜잭션이 남긴 `cancelledBeforePaymentAt`이 72시간 안인 것만 본다. 취소가 진행 중일 때 실패 웹훅이나 15분 정리가 먼저 닫아도 같은 트랜잭션에서 그 취소의 사유로 닫고 취소와 이 표시를 함께 끝낸다(자리는 한 번만 돌려준다)(단일 필드 조건, 이 필드가 없는 예전 취소는 찾지 않는다). `PAID`면 취소 주문의 결제로 환불한다.
 - 주문별 조회 간격 하한 30분. 대상 확인과 조회 시각(`orders/{orderId}.latePaymentCheckedAtMs`, epoch ms) 기록을 한 트랜잭션에서 해 여러 서버·겹친 실행에서도 지킨다. `status`·`cancelReason`·`updatedAt`은 바꾸지 않는다.
 - 실행당 최대 50건(조회한 적 없는 주문부터), PortOne 동시 4건, 같은 프로세스에서 이전 실행이 끝나기 전의 다음 실행은 건너뛴다.
 - PortOne이 `PAID`면 웹훅과 같은 `finalizePaidOrder()`로 넘긴다. 확정 로직을 따로 두지 않는다. 그래서 `timeout`은 위 늦은 결제 처리(한도 재확보 → 확정, 실패 → 환불)를, `payment_failed`는 취소 주문 결제 환불(`cancelled_paid_refunded`)을 그대로 따른다. 웹훅과 겹쳐도 finalize 트랜잭션의 상태 확인으로 한 번만 반영된다.
@@ -691,6 +695,7 @@ export interface Payment {
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-25 | 사람이 적은 취소 사유와 시스템이 닫은 사유를 구분하고(`systemCloseReason()`), 결제 전 취소는 어느 경로가 끝내도 `cancelledBeforePaymentAt`을 남김(§7·§8) |
 | 2026-12-25 | 15분 정리가 PortOne에서 실패·취소로 끝난 결제를 보면 `timeout`이 아니라 `payment_failed`로 닫음(§7) |
 | 2026-12-25 | 운영 조치 `RETRY_REFUND`가 진행 중인 주문 취소까지 끝내고, 주문이 끝나지 않았으면 기록을 닫지 않음(§14) |
 | 2026-12-25 | 멈춘 취소 알림이 `REFUNDING`뿐 아니라 `REFUND_FAILED`·`LOCAL_PENDING`·`LOCAL_FAILED`도 봄(§8) |

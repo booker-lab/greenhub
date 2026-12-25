@@ -463,7 +463,12 @@ export class RoundOrderLifecycleService {
             return { completed: false, needsRefund: true };
           }
           if (order['cancellation']?.['status'] !== 'COMPLETED') {
+            // 시간 초과·결제 실패로 먼저 닫힌 주문의 취소도 결제 기록이 없으면 결제 전에 취소한 것이다.
+            const paymentSnap = await tx.get(this.firestore.doc(`payments/${input.orderId}`));
+            const cancelledBeforePayment =
+              !paymentSnap.exists && !order[CANCELLED_BEFORE_PAYMENT_FIELD];
             tx.update(orderRef, {
+              ...(cancelledBeforePayment ? { [CANCELLED_BEFORE_PAYMENT_FIELD]: now } : {}),
               cancellation: {
                 status: 'COMPLETED',
                 reason: input.reason,

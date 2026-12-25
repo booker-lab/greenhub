@@ -157,7 +157,11 @@ export function createRoundPaymentWorld() {
   const patchOrder = (orderId: string, patch: Data) =>
     occ.seed(`orders/${orderId}`, { ...order(orderId), ...patch });
 
-  async function placeOrder(attempt = 'attempt-0001'): Promise<string> {
+  /** 같은 상품을 또 주문할 때는 `sameItemAgain`으로 같은 상품 확인을 건너뛴다(확인 칸이 없는 예전 앱과 같다). */
+  async function placeOrder(
+    attempt = 'attempt-0001',
+    options: { sameItemAgain?: boolean } = {},
+  ): Promise<string> {
     const created = (await create.create('s', 'u', {
       productId: 'p',
       quantity: 1,
@@ -168,7 +172,7 @@ export function createRoundPaymentWorld() {
       roundId: 'r',
       roundItems: [{ roundItemId: 'i', quantity: 1 }],
       clientOrderRequestId: attempt,
-      acknowledgedOrders: [],
+      ...(options.sameItemAgain ? {} : { acknowledgedOrders: [] }),
     } as never)) as Data;
     return created['orderId'] as string;
   }

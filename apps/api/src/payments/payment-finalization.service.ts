@@ -17,8 +17,10 @@ import {
 } from '../orders/order-capacity.service';
 import { collectOptionStockLines } from '../orders/_lib/round-order-extras';
 import {
+  CANCELLED_BEFORE_PAYMENT_FIELD,
   isCancelledBeforePayment,
   isOrderCancellationInProgress,
+  systemCloseReason,
 } from '../orders/order-cancellation-state';
 import { RetentionService } from '../retention/retention.service';
 import { createPortoneRefundIdempotencyKey, PortoneClient } from './portone.client';
@@ -400,7 +402,7 @@ export class PaymentFinalizationService {
       if (settled.reason === 'refund_auto_retry_stopped') {
         await this.handOverFinalizationRefund(orderId);
       }
-      if (reason === 'amount_mismatch') await this.cancelPendingOrder(orderId, reason);
+      if (reason === 'amount_mismatch') await this.closePendingOrder(orderId, reason);
       return settled;
     }
     if (result.outcome === 'order_finalized' || result.outcome === 'auto_retry_stopped') {
@@ -413,7 +415,7 @@ export class PaymentFinalizationService {
       };
     }
     if (result.reason === 'amount_mismatch') {
-      await this.cancelPendingOrder(orderId, 'amount_mismatch');
+      await this.closePendingOrder(orderId, 'amount_mismatch');
       return { ok: false, reason: 'amount_mismatch' };
     }
     if (result.outcome === 'refunded') await this.sendLatePaymentRefundNotice(order, orderId);
@@ -620,31 +622,86 @@ export class PaymentFinalizationService {
     });
   }
 
-  async cancelPendingOrder(orderId: string, reason: string) {
+  /**
+   * PortOne에 결제가 남아 있지 않은 PENDING 주문을 닫는다. 이미 확인된 결제의 취소가 진행 중이면 닫는 대신 그
+   * 환불을 PortOne 상태에 맞춰 끝내고, 그 경로가 주문까지 닫는다.
+   */
+  async cancelPendingOrder(orderId: string, reason: string): Promise<boolean> {
+    const result = await this.closePendingOrder(orderId, reason);
+    if (result !== 'refund_first') return result === 'closed';
+    try {
+      await this.retryCancelledOrderRefund(orderId);
+    } catch (error) {
+      // 환불 경로가 운영 기록과 재시도 횟수를 남겼다. 15분 정리가 상한까지 다시 본다.
+      this.logger.warn(
+        `[PendingOrder] 취소 중인 주문의 환불 확인 보류 orderId=${orderId} error=${
+          error instanceof Error ? error.name : 'unknown'
+        }`,
+      );
+    }
+    return false;
+  }
+
+  private async closePendingOrder(
+    orderId: string,
+    reason: string,
+  ): Promise<'closed' | 'skipped' | 'refund_first'> {
     const now = this.firestore.Timestamp.now();
-    return this.firestore.runTransaction(async (tx): Promise<boolean> => {
+    return this.firestore.runTransaction(async (tx): Promise<
+      'closed' | 'skipped' | 'refund_first'
+    > => {
       const orderRef = this.firestore.doc(`orders/${orderId}`);
       const orderSnap = await tx.get(orderRef);
-      if (!orderSnap.exists || orderSnap.data()?.['status'] !== 'PENDING') return false;
+      if (!orderSnap.exists || orderSnap.data()?.['status'] !== 'PENDING') return 'skipped';
       const order = orderSnap.data() as Record<string, any>;
       // 확정 환불이 끝나지 않은 주문은 그 환불을 끝낸 시도가 닫는다.
-      if (isFinalizationRefundUnfinished(order)) return false;
+      if (isFinalizationRefundUnfinished(order)) return 'skipped';
+      const cancelling = isOrderCancellationInProgress(order);
+      const cancellation = (order['cancellation'] ?? null) as Record<string, any> | null;
+      if (cancelling) {
+        // 취소가 시작된 뒤 확인된 결제가 아직 환불되지 않았으면 그 환불을 끝낸 시도가 주문까지 닫는다.
+        const paymentSnap = await tx.get(this.firestore.doc(`payments/${orderId}`));
+        const payment = paymentSnap.exists ? (paymentSnap.data() as Record<string, any>) : null;
+        if (payment?.['status'] === 'PAID' && !payment['refundedAt']) return 'refund_first';
+      }
       // 환불은 끝났는데 주문을 닫기 전에 멈췄다. 닫는 호출자의 사유가 아니라 저장된 환불 사유로 닫는다.
+      // 사람이 시작한 취소가 마무리 전이면 그 취소의 사유로 닫고 취소도 함께 끝낸다.
       const cancelReason =
-        readFinalizationRefundMarker(order)?.reason === 'amount_mismatch' ? 'amount_mismatch' : reason;
+        readFinalizationRefundMarker(order)?.reason === 'amount_mismatch'
+          ? 'amount_mismatch'
+          : cancelling
+            ? textField(cancellation?.['reason'], reason)
+            : reason;
       if (order['schemaVersion'] === 2) {
         if (order['reservationId']) {
           await this.capacity.releaseReservationInTransaction(
             tx,
             order['reservationId'],
-            cancelReason === 'timeout' ? 'EXPIRED' : 'RELEASED',
+            !cancelling && cancelReason === 'timeout' ? 'EXPIRED' : 'RELEASED',
           );
         }
       } else {
         await releaseLegacyDailyCapacityInTransaction(this.firestore, tx, orderId, cancelReason);
       }
-      tx.update(orderRef, { status: 'CANCELLED', cancelReason, updatedAt: now });
-      return true;
+      const nowIso = new Date(Date.now()).toISOString();
+      tx.update(orderRef, {
+        status: 'CANCELLED',
+        cancelReason,
+        ...(cancelling
+          ? {
+              cancellation: {
+                ...cancellation,
+                status: 'COMPLETED',
+                completedAt: nowIso,
+                updatedAt: nowIso,
+              },
+              // 취소 쪽이 끝냈을 때와 같은 표시. 뒤늦게 결제되면 10분 작업이 찾아 환불한다.
+              [CANCELLED_BEFORE_PAYMENT_FIELD]: now,
+            }
+          : {}),
+        updatedAt: now,
+      });
+      return 'closed';
     });
   }
 
@@ -1079,9 +1136,7 @@ export class PaymentFinalizationService {
   private canFinalize(order: Record<string, any>) {
     return (
       order['status'] === 'PENDING' ||
-      (order['status'] === 'CANCELLED' &&
-        order['cancelReason'] === 'timeout' &&
-        !order['latePaymentRefundedAt'])
+      (systemCloseReason(order) === 'timeout' && !order['latePaymentRefundedAt'])
     );
   }
 
@@ -1089,24 +1144,19 @@ export class PaymentFinalizationService {
   // REFUND_FAILED도 환불 재시도 대기 중인 취소이므로 정상 접수(ACCEPTED)로 확정하지 않는다.
   private isCancellationSettlementCandidate(order: Record<string, any>) {
     return (
-      (order['status'] === 'CANCELLED' && order['cancelReason'] !== 'timeout') ||
+      (order['status'] === 'CANCELLED' && systemCloseReason(order) !== 'timeout') ||
       isOrderCancellationInProgress(order)
     );
   }
 
   private isLegacyTimeoutPaymentCandidate(order: Record<string, any>) {
-    return (
-      order['status'] === 'CANCELLED' &&
-      order['cancelReason'] === 'timeout' &&
-      isLegacyDailyCapacityEligible(order)
-    );
+    return systemCloseReason(order) === 'timeout' && isLegacyDailyCapacityEligible(order);
   }
 
   private isRoundLatePaymentCandidate(order: Record<string, any>) {
     return (
       order['schemaVersion'] === 2 &&
-      order['status'] === 'CANCELLED' &&
-      order['cancelReason'] === 'timeout' &&
+      systemCloseReason(order) === 'timeout' &&
       !order['latePaymentRefundedAt']
     );
   }

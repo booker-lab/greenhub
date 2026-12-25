@@ -167,4 +167,166 @@ describe('결제 전에 취소된 주문의 늦은 결제', () => {
     expect(world.occ.getData(`payments/${orderId}`)).toMatchObject({ status: 'CANCELLED' });
     expect(world.notifications.sendToUser).not.toHaveBeenCalled();
   });
+
+  describe.each(['timeout', 'payment_failed'])('손님이 적은 사유가 %s여도', (reason) => {
+    const cancelWithReason = (orderId: string) =>
+      world.lifecycle.cancelByConsumer({ storeId: 's', orderId, userId: 'u', reason });
+
+    it.each([
+      ['완료 웹훅', (orderId: string) => world.webhook('Transaction.Paid', orderId)],
+      ['10분 작업', () => world.payments.reconcileCancelledOrderPayments()],
+    ])('%s로 확인된 늦은 결제는 주문을 되살리지 않고 환불한다', async (_label, confirm) => {
+      const orderId = await world.placeOrder();
+      await cancelWithReason(orderId);
+      world.provider.set(orderId, 'PAID');
+
+      await confirm(orderId);
+      await confirm(orderId);
+
+      expectRefundedOnceWithNotice(orderId);
+      expect(world.occ.getData('saleRounds/r')).toMatchObject({
+        counters: { orderedDeliveryAddresses: 0, reservedDeliveryAddresses: 0 },
+      });
+    });
+
+    it('결제한 주문의 취소는 늦은 결제로 보지 않는다', async () => {
+      const orderId = await world.placePaidOrder();
+      await cancelWithReason(orderId);
+      world.portone.getPayment.mockClear();
+      world.portone.refund.mockClear();
+
+      await world.payments.reconcileCancelledOrderPayments();
+      await world.webhook('Transaction.Paid', orderId);
+
+      expect(world.order(orderId)['status']).toBe('CANCELLED');
+      expect(world.portone.refund).not.toHaveBeenCalled();
+      expect(world.notifications.sendToUser).not.toHaveBeenCalled();
+    });
+  });
+
+  it('시간이 지나 닫힌 주문을 손님이 취소하면 그 뒤 결제는 되살리지 않고 환불한다', async () => {
+    const orderId = await world.placeOrder();
+    world.patchOrder(orderId, { createdAt: new Date(Date.now() - 16 * MINUTE) });
+    await world.payments.cleanupPendingOrders();
+    expect(world.order(orderId)).toMatchObject({ status: 'CANCELLED', cancelReason: 'timeout' });
+    await cancelByConsumer(orderId);
+    world.provider.set(orderId, 'PAID');
+
+    await world.payments.reconcileCancelledOrderPayments();
+
+    expectRefundedOnceWithNotice(orderId);
+  });
+
+  describe('취소가 진행 중일 때 다른 길이 먼저 주문을 닫으면', () => {
+    const roundCounters = () => world.occ.getData('saleRounds/r')?.['counters'];
+    const closers: Array<[string, (orderId: string) => Promise<unknown>]> = [
+      ['실패 웹훅', (orderId) => world.webhook('Transaction.Failed', orderId)],
+      [
+        '15분 정리',
+        async (orderId) => {
+          world.patchOrder(orderId, { createdAt: new Date(Date.now() - 16 * MINUTE) });
+          await world.payments.cleanupPendingOrders();
+        },
+      ],
+    ];
+
+    it.each(closers)('%s: 취소 사유와 표시를 남기고 자리는 한 번만 돌려준다', async (_label, close) => {
+      const other = await world.placeOrder('attempt-other');
+      const orderId = await world.placeOrder('attempt-0001', { sameItemAgain: true });
+      world.provider.set(orderId, 'FAILED');
+      // 취소를 시작한 뒤 마무리하기 전에 다른 길이 끼어든다.
+      const finishLocally = world.lifecycle['applyLocalCancellation'].bind(world.lifecycle);
+      jest
+        .spyOn(world.lifecycle as never, 'applyLocalCancellation')
+        .mockImplementationOnce((async (...args: Parameters<typeof finishLocally>) => {
+          await close(orderId);
+          return finishLocally(...args);
+        }) as never);
+
+      await expect(cancelByConsumer(orderId)).resolves.toMatchObject({ status: 'CANCELLED' });
+
+      expect(world.order(orderId)).toMatchObject({
+        status: 'CANCELLED',
+        cancelReason: '소비자 취소',
+        cancellation: { status: 'COMPLETED', reason: '소비자 취소' },
+        cancelledBeforePaymentAt: expect.anything(),
+      });
+      expect(world.order(other)['status']).toBe('PENDING');
+      expect(roundCounters()).toMatchObject({
+        reservedDeliveryAddresses: 1,
+        reservedItemQuantity: 1,
+        orderedDeliveryAddresses: 0,
+      });
+
+      world.provider.set(orderId, 'PAID');
+      await world.payments.reconcileCancelledOrderPayments();
+      expectRefundedOnceWithNotice(orderId);
+    });
+
+    it('취소가 마무리 전에 멈춘 채 실패 웹훅이 닫아도 늦은 결제를 찾아 환불한다', async () => {
+      const orderId = await world.placeOrder();
+      world.patchOrder(orderId, {
+        cancellation: {
+          status: 'LOCAL_PENDING',
+          reason: '소비자 취소',
+          updatedAt: new Date().toISOString(),
+        },
+      });
+      world.provider.set(orderId, 'FAILED');
+      await world.webhook('Transaction.Failed', orderId);
+      world.provider.set(orderId, 'PAID');
+
+      await world.payments.reconcileCancelledOrderPayments();
+
+      expectRefundedOnceWithNotice(orderId);
+      expect(world.issues()).toEqual([]);
+    });
+
+    it('예전 서버가 표시 없이 닫아 둔 취소를 끝낼 때도 표시를 남긴다', async () => {
+      const orderId = await world.placeOrder();
+      world.patchOrder(orderId, {
+        status: 'CANCELLED',
+        cancelReason: 'payment_failed',
+        cancellation: {
+          status: 'LOCAL_PENDING',
+          reason: '소비자 취소',
+          updatedAt: new Date().toISOString(),
+        },
+      });
+
+      await cancelByConsumer(orderId);
+
+      expect(world.order(orderId)).toMatchObject({
+        cancellation: { status: 'COMPLETED' },
+        cancelledBeforePaymentAt: expect.anything(),
+      });
+    });
+
+    it('이미 확인된 결제가 결제사에서 취소됐으면 결제 기록까지 맞춘 뒤 닫는다', async () => {
+      const orderId = await world.placeOrder();
+      world.patchOrder(orderId, {
+        cancellation: {
+          status: 'LOCAL_PENDING',
+          reason: '소비자 취소',
+          updatedAt: new Date().toISOString(),
+        },
+      });
+      world.provider.set(orderId, 'PAID');
+      world.portone.refund.mockRejectedValueOnce(new Error('timeout'));
+      await expect(world.webhook('Transaction.Paid', orderId)).rejects.toThrow('timeout');
+      // 결제사 화면에서 직접 환불했다.
+      world.provider.set(orderId, 'CANCELLED');
+      world.portone.refund.mockClear();
+      await world.webhook('Transaction.Cancelled', orderId);
+
+      expect(world.portone.refund).not.toHaveBeenCalled();
+
+      expect(world.order(orderId)).toMatchObject({
+        status: 'CANCELLED',
+        cancellation: { status: 'COMPLETED' },
+      });
+      expect(world.occ.getData(`payments/${orderId}`)).toMatchObject({ status: 'CANCELLED' });
+      expect(roundCounters()).toMatchObject({ reservedDeliveryAddresses: 0 });
+    });
+  });
 });
