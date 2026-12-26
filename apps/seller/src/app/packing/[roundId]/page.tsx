@@ -5,10 +5,11 @@ import { Progress } from '@greenhub/ui/components/progress';
 import { ChevronDown, CircleAlert, PackageCheck } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { type ReactNode, useEffect, useMemo, useRef } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { STATUS_CHIP, STATUS_LABEL } from '@/app/orders/_constants';
 import { Button, ButtonLink } from '@/components/Button';
 import { CARD_BUTTON, HINT, SUB_BUTTON } from '@/components/form-parts';
+import { PillTabs } from '@/components/PillTabs';
 import {
   BulkPrepareConfirm,
   BulkPrepareResult,
@@ -20,6 +21,12 @@ import { StatusChip } from '@/components/StatusChip';
 import { WorkCard } from '@/components/WorkCard';
 import { useRoundBulkPrepare } from '@/hooks/useRoundBulkPrepare';
 import { useRoundWork } from '@/hooks/useRoundWork';
+import {
+  type PackingSort,
+  packingSortUrl,
+  readPackingSort,
+  sortPackingRows,
+} from '@/lib/packing-order';
 import { canBulkPrepare } from '@/lib/round-orders';
 import { bulkPrepareOrders, groupPackingRows, packingRowName } from '@/lib/round-packing';
 import {
@@ -34,6 +41,10 @@ const n = (value: number) => value.toLocaleString();
 const GRID = 'grid grid-cols-1 items-start gap-3 lg:grid-cols-2';
 /** 체크하면 다음 주문이 그 자리로 올라온다. 두 번 눌린 손가락이 다음 주문까지 체크하지 않게 잠깐 쉰다. */
 const DOUBLE_TAP_MS = 400;
+const SORT_TABS: ReadonlyArray<{ key: PackingSort; label: string }> = [
+  { key: 'number', label: '주문번호순' },
+  { key: 'address', label: '주소순' },
+];
 
 function Folded({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -147,7 +158,9 @@ function PrepareAll({ view, unpacked }: { view: RoundPackingView; unpacked: numb
 function PackingList({ view }: { view: RoundPackingView }) {
   const { round, rows } = view;
   const work = useRoundWork(round.id);
-  const groups = groupPackingRows(rows, work.packed);
+  // 목록은 주문을 받은 뒤 브라우저에서만 그리므로 주소를 바로 읽어도 된다.
+  const [sort, setSort] = useState(() => readPackingSort(window.location.search));
+  const groups = groupPackingRows(sortPackingRows(rows, sort), work.packed);
   const { toPack, packed, cancelling, shipped } = groups;
   const lastPackedAt = useRef(0);
   const focusNext = useRef<string | null>(null);
@@ -212,6 +225,20 @@ function PackingList({ view }: { view: RoundPackingView }) {
           </p>
         )}
       </WorkCard>
+
+      {/* 기본 주소를 싣지 않는 예전 API면 주소순을 만들 수 없어 고르기를 보이지 않는다. */}
+      {rows.some((row) => row.address) && (
+        <PillTabs
+          ariaLabel="주문 순서"
+          size="sm"
+          tabs={SORT_TABS}
+          value={sort}
+          onChange={(next) => {
+            setSort(next);
+            window.history.replaceState(null, '', packingSortUrl(window.location.pathname, next));
+          }}
+        />
+      )}
 
       {cancelling.length > 0 && (
         <section aria-label="포장하지 말 주문" className={GRID}>
