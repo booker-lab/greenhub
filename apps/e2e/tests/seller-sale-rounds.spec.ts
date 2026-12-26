@@ -87,8 +87,9 @@ test.describe('Seller 회차 운영 화면 계약', () => {
     await page.waitForTimeout(700);
     await page.getByRole('button', { name: '예약하고 바로 열기' }).click();
 
-    await expect(page.getByRole('button', { name: '판매 예정으로 예약' })).toHaveCount(0);
-    await expect(page.getByText('판매 예정', { exact: true })).toBeVisible();
+    // 주문 마감 시각도 이미 지나 있어, 다시 읽은 회차는 바로 마감돼 있다.
+    await expect(page.getByText('주문 마감 시각이 지나 회차가 바로 마감됐습니다.')).toBeVisible();
+    await expect(page.getByText('일정 마감', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '판매 예정으로 예약' })).toHaveCount(0);
   });
 
