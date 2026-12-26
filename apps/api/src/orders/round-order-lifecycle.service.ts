@@ -55,7 +55,11 @@ import {
   isOrderCancellationInProgress,
 } from './order-cancellation-state';
 import { readDeliveryHoldCount } from './order-transition-notice';
-import { type CancelRefundNoticeKind, claimRefundNotice } from './refund-notice-claim';
+import {
+  type CancelRefundNoticeKind,
+  claimRefundNotice,
+  isRefundNoticeClaimed,
+} from './refund-notice-claim';
 import {
   assertPaidRedeliveryResume,
   isCurrentRedeliveryPaymentRequired,
@@ -275,8 +279,9 @@ export class RoundOrderLifecycleService {
     }
     const order = orderSnap.data() as OrderRecord;
     if (order['userId'] !== input.userId) throw new ForbiddenException();
-    // 이미 끝난 취소를 다시 부르면 줄을 서지 않고 같은 답을 준다.
+    // 이미 끝난 취소를 다시 부르면 줄을 서지 않고 같은 답을 준다. 이 취소로 알리기로 한 안내는 다시 맡긴다.
     if (await this.isCancellationFinished(order, input.orderId)) {
+      if (isRefundNoticeClaimed(order, 'CUSTOMER_CANCEL')) await input.onRefunded?.(order);
       return { orderId: input.orderId, status: 'CANCELLED' };
     }
     return this.cancel({
@@ -354,7 +359,12 @@ export class RoundOrderLifecycleService {
     notice?: { kind: CancelRefundNoticeKind; send: OnRefunded };
   }) {
     const claimed = await this.claimCancellation(input);
-    if (claimed.done) return { orderId: input.orderId, status: 'CANCELLED' };
+    if (claimed.done) {
+      if (input.notice && claimed.order && isRefundNoticeClaimed(claimed.order, input.notice.kind)) {
+        await input.notice.send(claimed.order);
+      }
+      return { orderId: input.orderId, status: 'CANCELLED' };
+    }
 
     if (claimed.needsRefund) {
       await this.processCancellationRefund(input);
@@ -415,7 +425,12 @@ export class RoundOrderLifecycleService {
     // attempt's return value only. An outer `let result` mutated inside the
     // callback would leak an aborted attempt's done/needsRefund decision into
     // the committed retry.
-    const claim = () => this.firestore.runTransaction<{ done: boolean; needsRefund: boolean }>(
+    const claim = () => this.firestore.runTransaction<{
+      done: boolean;
+      needsRefund: boolean;
+      /** 이미 닫힌 주문이면 읽은 그대로. */
+      order?: OrderRecord;
+    }>(
       async (tx) => {
         const orderRef = this.firestore.doc(`orders/${input.orderId}`);
         const paymentRef = this.firestore.doc(`payments/${input.orderId}`);
@@ -435,6 +450,7 @@ export class RoundOrderLifecycleService {
           return {
             done: order['cancellation']?.['status'] === 'COMPLETED' && !paymentIsPaid,
             needsRefund: paymentIsPaid,
+            order,
           };
         }
         const cancellationStatus = order['cancellation']?.['status'] as string | undefined;
