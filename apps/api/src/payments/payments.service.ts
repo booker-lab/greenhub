@@ -500,6 +500,11 @@ export class PaymentsService {
         }
         return;
       }
+      // 일부만 환불된 결제에는 돈이 남아 있다. 결제가 없던 주문처럼 닫지 않고 사람에게 알린다.
+      if (paymentData.status === 'PARTIAL_CANCELLED') {
+        await this.reportPartlyCancelledPendingPayment(doc.id, doc.data() as Record<string, any>);
+        return;
+      }
       try {
         // 결제를 시도했다가 실패한 주문(실패 웹훅이 오지 않은 경우)은 결제하지 않고 시간이 지난 주문과 구분한다.
         await this.closeUnpaidOrder(
@@ -512,6 +517,36 @@ export class PaymentsService {
       }
     });
     this.logger.log(`[PaymentsScheduler] PENDING 타임아웃 확인 ${snap.size}건`);
+  }
+
+  /**
+   * 확정하기 전에 결제사에서 일부만 환불된 결제를 한 번 알린다. 주문은 그대로 두고, 결제사에서 나머지까지 환불하면
+   * 다음 정리가 결제 실패로 닫는다.
+   */
+  private async reportPartlyCancelledPendingPayment(orderId: string, order: Record<string, any>) {
+    const idempotencyKey = `provider-reversal:${orderId}:pending-partial`;
+    if (await this.operationIssueExists(idempotencyKey)) return;
+    await this.issueWriter.createOrMergeIssue(
+      {
+        storeId: String(order['storeId'] ?? ''),
+        orderId,
+        paymentId: orderId,
+        type: PROVIDER_REVERSAL_ISSUE_TYPE,
+        severity: 'critical',
+        title: '확정 전 결제가 일부만 환불됨',
+        message:
+          '주문이 확정되기 전에 결제사 쪽에서 결제가 일부만 환불됐습니다. 남은 금액이 있어 주문을 닫지 않았습니다. PortOne 콘솔에서 나머지를 환불하면 주문이 저절로 닫힙니다.',
+        idempotencyKey,
+        latestSnapshot: {
+          orderStatus: order['status'] ?? null,
+          paymentStatus: null,
+          providerStatus: 'PARTIAL_CANCELLED',
+          failureStage: 'provider_reversal',
+        },
+      },
+      undefined,
+      { keepClosed: true },
+    );
   }
 
   /** 주문이 몰려 닫지 못했으면 주문은 그대로다. 결제 조회 실패나 작업 실패로 알리지 않고 다음 실행이 다시 닫는다. */

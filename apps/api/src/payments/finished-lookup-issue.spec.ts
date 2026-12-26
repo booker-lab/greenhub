@@ -34,6 +34,18 @@ const customerCancelled = {
   cancelledBeforePaymentAt: new Date(),
 };
 
+const amountMismatch = (status: string) => ({
+  status: 'CANCELLED',
+  cancelReason: 'amount_mismatch',
+  finalizationRefund: {
+    owner: 'payment-finalization',
+    reason: 'amount_mismatch',
+    token: 'token-1',
+    status,
+    expiresAt: 0,
+  },
+});
+
 describe('끝난 결제 조회의 기록 닫기', () => {
   beforeEach(() => {
     for (const level of ['log', 'warn', 'error'] as const) {
@@ -52,6 +64,7 @@ describe('끝난 결제 조회의 기록 닫기', () => {
       '손님이 취소했고 늦은 결제를 환불한 주문',
       { order: customerCancelled, payment: { status: 'CANCELLED', refundedAt: new Date() } },
     ],
+    ['금액이 달라 확정하지 않고 환불을 끝낸 주문', { order: amountMismatch('REFUNDED') }],
   ])('%s이면 까닭을 남기고 닫는다', async (_label, overrides) => {
     const { occ, close } = seed(overrides);
     await expect(close()).resolves.toBe(true);
@@ -70,6 +83,8 @@ describe('끝난 결제 조회의 기록 닫기', () => {
       { order: customerCancelled, payment: { status: 'PAID' } },
     ],
     ['취소가 끝나지 않은 주문', { order: { cancellation: { status: 'LOCAL_FAILED' } } }],
+    ['금액이 달라 환불하는 중인 주문', { order: amountMismatch('CLAIMED') }],
+    ['금액이 달라 환불했는지 모르는 주문', { order: amountMismatch('UNKNOWN') }],
     ['사람이 닫은 기록', { issue: { status: 'RESOLVED', resolution: { method: 'MANUAL' } } }],
     ['다른 종류의 기록', { issue: { type: 'AUTO_REFUND_FAILED' } }],
     [

@@ -48,6 +48,29 @@ describe('15분 정리가 닫는 사유', () => {
     expect(world.issues()).toEqual([]);
   });
 
+  it('일부만 환불된 결제는 닫지 않고 한 번 알리며, 나머지까지 환불하면 닫는다', async () => {
+    const orderId = await closeByCleanup('PARTIAL_CANCELLED');
+    await world.payments.cleanupPendingOrders();
+
+    expect(world.order(orderId)['status']).toBe('PENDING');
+    expect(world.issues()).toEqual([
+      expect.objectContaining({
+        type: 'PROVIDER_REVERSAL_DETECTED',
+        status: 'OPEN',
+        orderId,
+        severity: 'critical',
+      }),
+    ]);
+
+    world.provider.set(orderId, 'CANCELLED');
+    await world.payments.cleanupPendingOrders();
+    expect(world.order(orderId)).toMatchObject({
+      status: 'CANCELLED',
+      cancelReason: 'payment_failed',
+    });
+    expect(world.issues()).toHaveLength(1);
+  });
+
   describe.each([
     ['결제 완료 웹훅', (orderId: string) => world.webhook('Transaction.Paid', orderId)],
     ['10분 작업', () => world.payments.reconcileCancelledOrderPayments()],
