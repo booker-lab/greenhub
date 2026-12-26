@@ -391,8 +391,9 @@ test('배지·안내 문구', () => {
   );
   assert.equal(
     PENDING_PHOTO_MESSAGES.ENQUEUED,
-    '사진을 휴대폰에 저장했어요. 신호가 잡히면 앱이 자동으로 올려요. 앱을 열어 두면 더 빨리 올라가요.',
+    '사진을 휴대폰에 저장했어요. 앱을 열어 둔 동안 올라가요. 오늘 안에 앱을 다시 열어 확인해 주세요.',
   );
+  assert.equal(PENDING_PHOTO_MESSAGES.WAITING, PENDING_PHOTO_MESSAGES.ENQUEUED);
   assert.equal(PENDING_PHOTO_MESSAGES.COMPLETED, '배송 완료 사진을 올렸어요');
   assert.equal(pendingPhotoBannerTitle(3), '처리 중인 사진 3건');
   assert.equal(pendingPhotoStatusMessage(entry(), NOW), PENDING_PHOTO_MESSAGES.WAITING);

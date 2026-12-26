@@ -388,7 +388,7 @@ test('배송 목록 → 상세 → 촬영 화면은 서버 이동 없이 주소 
   assert.match(inPlaceSource, /window\.history\.pushState\(\{ greenhubInPlace: true \}, '', href\)/);
   assert.match(
     inPlaceSource,
-    /if \(insideList\) \{\s*replaceInPlace\(href\);\s*\} else if \(navigator\.onLine === false\) \{\s*toast\.add/,
+    /if \(insideList\) replaceInPlace\(href\);\s*else router\.replace\(href\);/,
   );
 });
 
@@ -893,14 +893,14 @@ test('12. AUTH_ERROR는 성공 기록이 있어도 절대 stale 유지하지 않
   assert.equal(shouldPreserveDriverListOnReadError('FETCH_ERROR', false), false);
 });
 
-test('13. 목록 scope는 user identity + role + access token이다 (runtime)', () => {
+test('13. 목록 scope는 user identity + role이고 같은 사용자의 토큰 갱신으로는 바뀌지 않는다 (runtime)', () => {
   const scopeA = buildDriverListScope({ userId: 'user-a', role: 'driver', token: 'token-a' });
   assert.equal(scopeA, buildDriverListScope({ userId: 'user-a', role: 'driver', token: 'token-a' }));
   assert.notEqual(scopeA, buildDriverListScope({ userId: 'user-b', role: 'driver', token: 'token-a' }));
-  assert.notEqual(scopeA, buildDriverListScope({ userId: 'user-a', role: 'driver', token: 'token-b' }));
+  assert.equal(scopeA, buildDriverListScope({ userId: 'user-a', role: 'driver', token: 'token-b' }));
   assert.notEqual(scopeA, buildDriverListScope({ userId: 'user-a', role: 'admin', token: 'token-a' }));
-  // user/role 누락 시에도 token이 scope에 남는다.
-  assert.match(buildDriverListScope({ token: 'token-a' }), /token-a/);
+  // 사용자를 모르면 같은 사람인지 알 수 없으므로 토큰이 바뀔 때 다른 범위로 본다.
+  assert.notEqual(buildDriverListScope({ token: 'token-a' }), buildDriverListScope({ token: 'token-b' }));
 });
 
 test('14. success → 401이면 Board protected rows를 즉시 clear하고 auth 상태로 전환한다', () => {
@@ -991,6 +991,19 @@ test('17. user/token A → B 전환은 새 fetch 완료 전에 A 데이터를 �
   assert.deepEqual(sim.orders, []);
   assert.equal(sim.hasSuccess, false);
   assert.equal(sim.authRequired, false);
+});
+
+test('같은 사용자의 토큰만 바뀌면 목록을 두고 뒤에서 다시 읽으며, 실패해도 남긴다', () => {
+  const before = buildDriverListScope({ userId: 'user-a', role: 'driver', token: 'token-a' });
+  const after = buildDriverListScope({ userId: 'user-a', role: 'driver', token: 'token-b' });
+  const sim = applyListSuccess(createListSim(), [{ id: 'a-order' }]);
+  applyListScopeChange(sim, before, after);
+  applyListFailure(sim, { network: true });
+  assert.deepEqual(sim.orders, [{ id: 'a-order' }]);
+  assert.equal(sim.error, 'stale');
+  applyListFailure(sim, { status: 401 });
+  assert.deepEqual(sim.orders, []);
+  assert.equal(sim.authRequired, true);
 });
 
 test('18. scope B read 실패는 A 데이터를 재노출하지 않는다', () => {

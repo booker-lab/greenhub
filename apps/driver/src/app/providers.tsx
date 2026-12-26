@@ -34,8 +34,8 @@ function TokenErrorGuard({ children }: { children: React.ReactNode }) {
 // 앱을 켜 둔 동안 2분마다 세션을 다시 확인해 jwt callback이 API 토큰을 만료 전에 갱신하게 한다.
 // 화면이 숨어 있는 동안(잠금·앱 전환)은 확인을 건너뛰고, 다시 보이면 즉시 한 번 확인한다.
 // SessionProvider의 refetchInterval은 확인이 한 번만 실패해도(약한 전파) 세션을 비로그인으로 바꾸고
-// 그 뒤 다시 확인하지 않아 쓰지 않는다. 실패하면 세션을 그대로 두고 20초 뒤 한 번 더 확인하고, 새 토큰을 받았을 때만 화면 세션을
-// update()로 바꾼다(update는 실패하면 기존 세션을 그대로 둔다).
+// 그 뒤 다시 확인하지 않아 쓰지 않는다. 실패하면 세션을 그대로 두고 15초 간격으로 세 번까지, 연결이 돌아오면 바로 더 확인하고,
+// 새 토큰을 받았을 때만 화면 세션을 update()로 바꾼다(update는 실패하면 기존 세션을 그대로 둔다).
 // 다른 앱에 다녀올 때 SessionProvider가 하는 확인(refetchOnWindowFocus)도 같은 까닭으로 끈다. 신호 없이 돌아오면
 // 로그인 안내로 바뀌어 촬영을 잇지 못한다. 정말 끝난 세션은 API가 거절할 때 아래 SessionAuthorityRecheck가 로그아웃시킨다.
 function SessionKeepAlive() {

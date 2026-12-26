@@ -1,8 +1,8 @@
 import { ColorSchemeSetting } from '@greenhub/ui/components/color-scheme-setting';
 import { cn } from '@greenhub/ui/lib/utils';
 import Image from 'next/image';
-import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { AppLink } from '@/app/board/_lib/in-place-navigation';
 import { auth, signOut } from '@/auth';
 import { card, screenTitle, text } from '@/components/look';
 import { getApiBaseUrl } from '@/lib/api-base-url';
@@ -172,7 +172,7 @@ export default async function ProfilePage() {
 
           {/* 오늘 완료 내역: 손님 문의에 답할 때 오늘 마친 배송과 완료 사진을 다시 본다. */}
           <section className={card}>
-            <Link
+            <AppLink
               href="/board/completed"
               prefetch={false}
               className="flex min-h-14 items-center justify-between gap-4 px-[18px] py-4 no-underline"
@@ -197,7 +197,7 @@ export default async function ProfilePage() {
                   d="M9 5l7 7-7 7"
                 />
               </svg>
-            </Link>
+            </AppLink>
           </section>
 
           {/* 운영팀 연락(소비자 고객센터와 같은 번호, ops-contact.ts) */}

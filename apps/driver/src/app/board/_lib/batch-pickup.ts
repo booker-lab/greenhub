@@ -16,7 +16,7 @@
  */
 
 import type { RedeliveryPaymentActionability } from '@greenhub/shared';
-import { isSafeApiPathSegment } from '@greenhub/shared';
+import { isNightNoticeTime, isSafeApiPathSegment } from '@greenhub/shared';
 // vitest에서 `@/` 별칭 없이 읽히도록 상대 경로로 둔다.
 import { splitDeliveryAddress } from '../../../lib/address-parts';
 import { formatDeliveryDayLabel, isSameSeoulDay, seoulDayKey } from '../../../lib/delivery-day';
@@ -435,7 +435,10 @@ export function buildBatchPickupConfirmContent(
       unassigned > 0
         ? `아직 아무도 맡지 않은 ${unassigned}곳은 시작하면 내 배송으로 배정돼요.`
         : null,
-    notice: `손님 ${count}명에게 배송 시작 알림이 바로 가고 되돌릴 수 없어요.`,
+    // 고를 수 있는 주문은 회차 직배송뿐이라 서버의 밤 시간 알림 규칙을 모두 따른다.
+    notice: isNightNoticeTime(now.getTime())
+      ? '밤에는 손님에게 시작 알림이 가지 않아요. 시작하면 되돌릴 수 없어요.'
+      : `손님 ${count}명에게 배송 시작 알림이 바로 가고 되돌릴 수 없어요.`,
     confirmLabel: `${count}곳 배송 시작`,
   };
 }
