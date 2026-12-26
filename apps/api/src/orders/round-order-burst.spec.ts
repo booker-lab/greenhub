@@ -305,7 +305,7 @@ describe('회차 주문이 몰릴 때', () => {
       await finishedAt(many, 20_000);
       const refused = (await many).filter((result) => result.status === 'rejected');
       expect(refused).toHaveLength(60 - ROUND_WRITE_QUEUE_CUSTOMER_LIMIT);
-      for (const { reason } of refused as PromiseRejectedResult[]) {
+      for (const { reason } of refused) {
         expect(reason.getStatus()).toBe(429);
         expect(reason.message).toBe('요청이 너무 많아요. 잠시 후 다시 시도해 주세요.');
       }
@@ -322,7 +322,7 @@ describe('회차 주문이 몰릴 때', () => {
       expect(before).toBe(ROUND_WRITE_QUEUE_CUSTOMER_LIMIT);
       // 활성 예약 3건 제한에 걸리지 않게 앞 예약을 비운다.
       for (const reservation of occ.listData('checkoutReservations/')) {
-        occ.seed(`checkoutReservations/${reservation['id']}`, {
+        occ.seed(`checkoutReservations/${String(reservation['id'])}`, {
           ...reservation,
           status: 'RELEASED',
         });

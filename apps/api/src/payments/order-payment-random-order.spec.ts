@@ -43,8 +43,8 @@ async function runRound(seed: number) {
 
   // 다시 시도는 아래 runTransaction이 실제 SDK처럼 쉬었다가 한다.
   const occ = createOccFirestore({ maxAttempts: 1 });
-  const rows = (prefix: string) => occ.listData(prefix) as Data[];
-  const read = (path: string) => occ.getData(path) as Data | undefined;
+  const rows = (prefix: string): Data[] => occ.listData(prefix);
+  const read = (path: string): Data | undefined => occ.getData(path);
   const seats = random.int(2, 5);
   const quantityLimit = random.int(3, 8);
   occ.seed('stores/s', { id: 's', salesMode: 'round_direct', ownerId: 'seller' });
@@ -132,7 +132,7 @@ async function runRound(seed: number) {
     for (let attempt = 1; attempt <= 5; attempt += 1) {
       try {
         const data = { paymentId, storeId: 'ps' };
-        await random.pick(servers).payments.handleWebhook({ type, data } as never);
+        await random.pick(servers).payments.handleWebhook({ type, data });
         return;
       } catch {
         await sleep(random.int(20, 90) * 1_000 * attempt);
@@ -212,7 +212,7 @@ async function runRound(seed: number) {
         checkCounts();
         // 저장은 됐지만 답을 잃었다. SDK는 같은 일을 처음부터 다시 한다.
         if (fail(0.01)) throw unavailable();
-        return result as T;
+        return result;
       } catch (error: any) {
         // 실제 Firestore의 한 트랜잭션은 한 시점을 읽는다. 읽는 사이 문서가 바뀌었으면 충돌로 보고 다시 한다.
         const stale = [...versions].some(([path, version]) => occ.getVersion(path) !== version);
