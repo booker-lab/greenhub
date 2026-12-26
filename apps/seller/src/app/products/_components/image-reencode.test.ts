@@ -191,6 +191,8 @@ describe('판매자 업로드 배선', () => {
     expect(photoUpload).toContain("uploadBytes(r, jpeg, { contentType: 'image/jpeg' })");
     expect(photoUpload).not.toMatch(/uploadBytes\(r, file/);
     expect(photoUpload).not.toContain('file.name}');
+    // 저장소는 로그인한 판매자만 받는다. 로그인이 끝난 뒤 올린다.
+    expect(photoUpload).toContain('m.waitForFirebaseSignIn()');
     expect(screen).toContain('createProductPhotoUpload(storeId)');
     expect(screen).not.toContain('uploadBytes');
   });

@@ -39,6 +39,11 @@ describe('AdminVarietiesClient 배선', () => {
     expect(source).toContain('{guard.dialog}');
   });
 
+  it('품종을 고르면 화면 밖에 있던 편집 칸으로 옮겨 보인다', () => {
+    expect(source).toContain('ref={editorRef}');
+    expect(source).toMatch(/editor\.scrollIntoView\([^)]*\);\s+\}, \[selectedId\]\);/);
+  });
+
   it('저장하는 사이 다른 품종을 골랐으면 늦게 온 결과로 그 칸을 채우지 않는다', () => {
     expect(source).toContain('if (selectedIdRef.current === selected.id) fillForm(saved);');
   });
