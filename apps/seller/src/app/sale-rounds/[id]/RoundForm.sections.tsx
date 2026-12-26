@@ -6,6 +6,7 @@ import {
   SALE_ROUND_ITEM_NOTE_MAX_LENGTH,
   type SaleRoundDeliveryRegion,
   type SaleRoundItem,
+  type SaleRoundSchedule,
 } from '@greenhub/shared';
 import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
 import { Input } from '@greenhub/ui/components/input';
@@ -23,6 +24,7 @@ import { DATE_INPUT, FIELD_INPUT, HINT, INNER_BOX, InfoList } from '../../../com
 import { StatusChip } from '../../../components/StatusChip';
 import { WorkCard } from '../../../components/WorkCard';
 import { ACQUISITION_SOURCE_LABEL } from '../../../lib/acquisition-source';
+import { holidayNotice } from '../../../lib/holidays';
 import { textLength } from '../../../lib/textLength';
 import { formatDayTime, midnightText } from '../../../lib/today-stage';
 import { parseKstDateTimeInput, perCustomerLimit } from './RoundForm.logic';
@@ -98,6 +100,25 @@ export function CloseHint({ input }: { input: string }) {
   return night && <p className={`${HINT} mt-1`}>손님에게는 {night}로 보여요.</p>;
 }
 
+/** 경매일이나 배송일이 설·추석 연휴와 겹친다고 알린다. 막지 않는다. */
+export function HolidayNotice({
+  schedule,
+}: {
+  schedule: Pick<SaleRoundSchedule, 'auctionAt' | 'deliveryStartAt' | 'deliveryEndAt'>;
+}) {
+  const text = holidayNotice(schedule);
+  return (
+    text && (
+      <p
+        role="status"
+        className="m-0 rounded-[14px] bg-(--chip-prep) px-3.5 py-2.5 text-sm font-bold break-keep text-(--chip-prep-on)"
+      >
+        {text}
+      </p>
+    )
+  );
+}
+
 export function ScheduleSection({
   draft,
   busy,
@@ -133,6 +154,13 @@ export function ScheduleSection({
           </Field>
         ))}
       </div>
+      <HolidayNotice
+        schedule={{
+          auctionAt: parseKstDateTimeInput(draft.auctionAt) ?? '',
+          deliveryStartAt: parseKstDateTimeInput(draft.deliveryStartAt) ?? '',
+          deliveryEndAt: parseKstDateTimeInput(draft.deliveryEndAt) ?? '',
+        }}
+      />
     </FormSection>
   );
 }

@@ -35,7 +35,7 @@ import { formatDayTime } from '@/lib/today-stage';
 import { Button, ButtonLink, LoadingButton } from '../../components/Button';
 import { Field, FieldLabel } from '../../components/Field';
 import { describeRoundAttention } from './[id]/page.logic';
-import { CloseHint } from './[id]/RoundForm.sections';
+import { CloseHint, HolidayNotice } from './[id]/RoundForm.sections';
 import {
   buildCopiedSchedule,
   type CopyFormState,
@@ -321,6 +321,11 @@ export default function SaleRoundsPage() {
   const wide = useIsWide();
   const { active, draft, finished } = groupRounds(rounds);
 
+  // 경매와 배송은 고른 마감에 맞춰 옮겨지므로 창에 칸이 없다. 연휴와 겹치면 여기서 알린다.
+  const copiedSchedule =
+    copyForm &&
+    buildCopiedSchedule(copyForm.source.schedule, copyForm.orderOpenAt, copyForm.orderCloseAt);
+
   const openCopyModal = (source: SaleRound) => {
     clearOperationError();
     setCopyValidationError(null);
@@ -543,6 +548,7 @@ export default function SaleRoundsPage() {
                   />
                   <CloseHint input={copyForm.orderCloseAt} />
                 </Field>
+                {copiedSchedule && <HolidayNotice schedule={copiedSchedule} />}
                 {(copyValidationError || operationError) && (
                   <Alert variant="destructive" role="alert">
                     <AlertTitle>회차를 복사할 수 없습니다</AlertTitle>
