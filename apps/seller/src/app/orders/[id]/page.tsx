@@ -120,6 +120,25 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
     reconcile();
   }, [reconcile]);
   const {
+    issues,
+    unreadableCount,
+    loading: operationsLoading,
+    actionIssueId,
+    error: operationsError,
+    reload: reloadOperations,
+    refreshQuietly: refreshOperations,
+    executeAction,
+  } = useOrderOperations(storeId, orderId, refresh);
+  // 종결·배송 후 환불 영역은 스스로 요청을 보낸다. 끝나면 주문과 운영 기록을 함께 다시 읽는다.
+  const reloadAll = () => {
+    void refreshOperations();
+    return reload();
+  };
+  const handleSectionDone = () => {
+    handleReconciled();
+    void refreshOperations();
+  };
+  const {
     actionLoading,
     actionFailure,
     setActionFailure,
@@ -141,16 +160,7 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
     handleHold,
     handleReleaseHold,
     handleRedeliveryFee,
-  } = useOrderDetailActions(storeId, orderId, reload, handleReconciled);
-  const {
-    issues,
-    unreadableCount,
-    loading: operationsLoading,
-    actionIssueId,
-    error: operationsError,
-    reload: reloadOperations,
-    executeAction,
-  } = useOrderOperations(storeId, orderId);
+  } = useOrderDetailActions(storeId, orderId, reload, handleReconciled, refreshOperations);
 
   useEffect(() => {
     if (!isStale && !refreshing) setMutationConfirmed(false);
@@ -420,9 +430,9 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
             orderId={orderId}
             order={order}
             locked={commandLocked}
-            reloadOrder={reload}
+            reloadOrder={reloadAll}
             onUnknown={setActionFailure}
-            onClosed={handleReconciled}
+            onClosed={handleSectionDone}
           />
 
           {isReadonly && order.status !== 'CANCELLED' && order.status !== 'CLOSED_UNDELIVERED' && (
@@ -431,9 +441,9 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
               orderId={orderId}
               status={order.status}
               locked={commandLocked}
-              reloadOrder={reload}
+              reloadOrder={reloadAll}
               onUnknown={setActionFailure}
-              onRefunded={handleReconciled}
+              onRefunded={handleSectionDone}
             />
           )}
         </div>
