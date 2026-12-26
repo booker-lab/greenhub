@@ -299,9 +299,9 @@ provider 응답은 `classifyAlimtalkProviderError()`/`classifySmsProviderError()
 
 | 알림 | 21:00~07:00 |
 |---|---|
-| 배송 시작(`ORDER_DELIVERING`), 보류 뒤 다시 배송 시작(`ORDER_REDELIVERY_SCHEDULED`) | 보내지 않는다. 나중에도 보내지 않는다 |
+| 배송 시작(`ORDER_DELIVERING`, 보류 뒤 다시 배송 시작 포함) | 보내지 않는다. 나중에도 보내지 않는다 |
 | 배송 완료(`ORDER_DELIVERED`) | 아침 7시부터 보낸다 |
-| 배송 보류(`ORDER_DELIVERY_HELD`)와 그 밖의 알림 | 바로 보낸다 |
+| 배송 보류(`ORDER_DELIVERY_HELD`), 재배송비 결제 안내(`ORDER_REDELIVERY_PAYMENT_REQUESTED`)와 그 밖의 알림 | 바로 보낸다 |
 
 - 아침 발송은 예약을 메모리에 두지 않는다. 10분 감시 작업의 `MorningDeliveryNoticeService`가 07:00~21:00에 "지난밤에 완료됐고 완료 알림 기록(`notificationDeliveries`)이 없는 주문"을 찾아 평소와 같은 멱등 키 `order-transition:{orderId}:DELIVERING:DELIVERED`로 보낸다. 서버가 다시 켜져도 빠지거나 겹치지 않는다. 실패했거나 확인이 필요한 기록이 있으면 다시 보내지 않는다(운영 기록이 맡는다). 한 건씩 차례로 보내고, 보냈는지 알 수 없는 안내가 나오면 그 실행은 멈춘다. 나머지는 다음 10분 실행이 이어서 보낸다.
 - 그사이 취소·환불되었거나 고객이 후기를 남긴 주문에는 보내지 않는다.

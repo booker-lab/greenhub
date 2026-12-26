@@ -556,7 +556,7 @@ describe('MVP 회차 주문 흐름 계약', () => {
     expect(NOTIFICATION_MAP.PREPARING?.DELIVERY_HELD).toBe('ORDER_DELIVERY_HELD');
     expect(NOTIFICATION_MAP.DELIVERING?.DELIVERY_HELD).toBe('ORDER_DELIVERY_HELD');
     expect(NOTIFICATION_MAP.DELIVERY_HELD?.PREPARING).toBe('ORDER_REDELIVERY_PAYMENT_REQUESTED');
-    expect(NOTIFICATION_MAP.DELIVERY_HELD?.DELIVERING).toBe('ORDER_REDELIVERY_SCHEDULED');
+    expect(NOTIFICATION_MAP.DELIVERY_HELD?.DELIVERING).toBe('ORDER_DELIVERING');
   });
 
   function makeLifecycle(firestore: Record<string, unknown>) {
@@ -1181,6 +1181,15 @@ describe('MVP 회차 주문 흐름 계약', () => {
       'reason',
       '공동현관 출입 불가',
     );
+    const paymentRequested = [
+      'user-1',
+      'ORDER_REDELIVERY_PAYMENT_REQUESTED',
+      { orderId: 'order-1' },
+      'order-1',
+      'order-transition:order-1:DELIVERY_HELD:PREPARING:hold-1',
+    ];
+    expect(notifications.sendToUser).toHaveBeenCalledTimes(2);
+    expect(notifications.sendToUser).toHaveBeenLastCalledWith(...paymentRequested);
     await service.updateStatus(
       'store-round',
       'order-1',
@@ -1195,13 +1204,8 @@ describe('MVP 회차 주문 흐름 계약', () => {
       heldAt: expect.any(String),
       resolvedAt: null,
     });
-    expect(notifications.sendToUser).toHaveBeenLastCalledWith(
-      'user-1',
-      'ORDER_REDELIVERY_PAYMENT_REQUESTED',
-      { orderId: 'order-1' },
-      'order-1',
-      'order-transition:order-1:DELIVERY_HELD:PREPARING:hold-1',
-    );
+    // 재배송 준비로 돌릴 때도 같은 멱등 키를 써서, 보류 때 보낸 안내가 다시 나가지 않는다.
+    expect(notifications.sendToUser).toHaveBeenLastCalledWith(...paymentRequested);
   });
 
   it('알 수 없는 배송 보류 사유 코드는 상태 저장 전에 거부한다', async () => {

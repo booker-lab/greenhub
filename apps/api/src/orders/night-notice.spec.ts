@@ -97,7 +97,11 @@ describe('새벽 배송의 완료 알림은 아침 7시부터 한 번만 나간�
       { createOrMergeIssue: jest.fn() } as never,
     );
     // 서버가 다시 켜진 것처럼 매번 새로 만든다.
-    const change = async (status: OrderStatus) => {
+    const change = async (
+      status: OrderStatus,
+      hold: Record<string, unknown> = { reasonCode: 'WEATHER', reasonMessage: '눈' },
+      later: Record<string, unknown> = {},
+    ) => {
       const notices = new OrderNoticeDispatcher();
       const lifecycle = new OrdersLifecycleService(
         memory.firestore as never,
@@ -112,6 +116,10 @@ describe('새벽 배송의 완료 알림은 아침 7시부터 한 번만 나간�
               status,
               updatedAt: now,
               ...(status === 'DELIVERED' ? { deliveredAt: now } : {}),
+              ...(status === 'DELIVERY_HELD'
+                ? { deliveryHold: { ...hold, resolvedAt: null }, deliveryHoldCount: 1 }
+                : {}),
+              ...later,
             });
             return { orderId: 'order-1', status };
           }),
@@ -126,7 +134,7 @@ describe('새벽 배송의 완료 알림은 아침 7시부터 한 번만 나간�
         {
           status,
           ...(status === 'DELIVERY_HELD'
-            ? { deliveryHold: { reasonCode: 'WEATHER', reasonMessage: '눈' } }
+            ? { deliveryHold: hold }
             : {}),
         } as never,
         'admin',
@@ -205,6 +213,57 @@ describe('새벽 배송의 완료 알림은 아침 7시부터 한 번만 나간�
     jest.setSystemTime(at('2027-01-26T04:00:00'));
     await h.change('DELIVERY_HELD');
     expect(h.sent()).toEqual(['ORDER_DELIVERY_HELD']);
+  });
+
+  describe('재배송비가 있는 보류', () => {
+    const paidHold = {
+      reasonCode: 'CUSTOMER_UNREACHABLE',
+      reasonMessage: '부재',
+      customerResponsible: true,
+      redeliveryFee: 10_000,
+    };
+    const heldAt = '2027-01-25T18:00:00.000Z';
+
+    it('밤에도 보류 안내에 이어 결제 안내를 한 번 보내고, 재배송 준비로 돌려도 다시 보내지 않는다', async () => {
+      const h = setup();
+      await h.change('DELIVERY_HELD', { ...paidHold, heldAt });
+      expect(h.sent()).toEqual(['ORDER_DELIVERY_HELD', 'ORDER_REDELIVERY_PAYMENT_REQUESTED']);
+      expect(h.aligo.sendAlimtalk.mock.calls[1][2]).toEqual({ orderId: '20270117-000001' });
+      await h.change('PREPARING');
+      expect(h.sent()).toHaveLength(2);
+    });
+
+    it('판매자가 이 보류에서 결제를 다시 요청했으면 재배송 준비로 돌릴 때 보내지 않는다', async () => {
+      const h = setup();
+      await h.memory.firestore.doc('orders/order-1').update({
+        status: 'DELIVERY_HELD',
+        deliveryHold: { ...paidHold, heldAt, resolvedAt: null },
+        deliveryHoldCount: 1,
+        redeliveryFeeRequest: { holdAt: heldAt, date: '2027-01-26', count: 1 },
+      });
+      await h.change('PREPARING');
+      expect(h.sent()).toEqual([]);
+    });
+
+    it('재배송비가 없거나 손님이 이미 재배송비를 낸 뒤 다시 보류했으면 보류 안내만 보낸다', async () => {
+      const free = setup();
+      await free.change('DELIVERY_HELD', { reasonCode: 'WEATHER', reasonMessage: '눈', heldAt });
+      expect(free.sent()).toEqual(['ORDER_DELIVERY_HELD']);
+
+      const again = setup();
+      await again.memory.firestore.doc('orders/order-1').update({
+        redeliveryChargeId: 'charge-1',
+        redeliveryChargeHoldAt: '2027-01-24T18:00:00.000Z',
+      });
+      await again.change('DELIVERY_HELD', { ...paidHold, heldAt });
+      expect(again.sent()).toEqual(['ORDER_DELIVERY_HELD']);
+    });
+
+    it('안내를 보내기 전에 주문이 취소됐으면 결제 안내를 보내지 않는다', async () => {
+      const h = setup();
+      await h.change('DELIVERY_HELD', { ...paidHold, heldAt }, { status: 'CANCELLED' });
+      expect(h.sent()).toEqual(['ORDER_DELIVERY_HELD']);
+    });
   });
 
   it('낮에 끝난 배송은 바로 보내고 아침 작업이 다시 보내지 않는다', async () => {

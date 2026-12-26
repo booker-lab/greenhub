@@ -161,7 +161,7 @@ describe('유료 재배송 서버 불변식', () => {
     expect(context.memory.read('saleRounds/round-1')?.counters.heldOrderCount).toBe(0);
     expect(context.notifications.sendToUser).toHaveBeenCalledWith(
       'consumer-1',
-      'ORDER_REDELIVERY_SCHEDULED',
+      'ORDER_DELIVERING',
       { orderId: 'order-1' },
       'order-1',
       'order-transition:order-1:DELIVERY_HELD:DELIVERING:hold-1',
@@ -215,7 +215,7 @@ describe('유료 재배송 서버 불변식', () => {
     expect(context.memory.read('saleRounds/round-1')?.counters.heldOrderCount).toBe(0);
     expect(context.notifications.sendToUser).toHaveBeenLastCalledWith(
       'consumer-1',
-      'ORDER_REDELIVERY_SCHEDULED',
+      'ORDER_DELIVERING',
       { orderId: 'order-1' },
       'order-1',
       'order-transition:order-1:PREPARING:DELIVERING:hold-1',

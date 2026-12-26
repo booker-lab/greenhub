@@ -154,9 +154,9 @@ FSM 표만 근거로 Firestore 주문 상태를 직접 수정하지 않는다.
 
 현재 알림 매핑:
 
-- `PREPARING|DELIVERING → DELIVERY_HELD` → `ORDER_DELIVERY_HELD`
-- `DELIVERY_HELD → PREPARING` → `ORDER_REDELIVERY_PAYMENT_REQUESTED`(손님이 그 재배송비를 지금 결제할 수 있을 때만. 이미 결제했거나 유료 재배송 뒤 다시 보류한 주문에는 보내지 않는다)
-- `DELIVERY_HELD → DELIVERING` → `ORDER_REDELIVERY_SCHEDULED`
+- `PREPARING|DELIVERING → DELIVERY_HELD` → `ORDER_DELIVERY_HELD`. 손님이 지금 결제할 수 있는 재배송비가 있는 보류면 이어서 `ORDER_REDELIVERY_PAYMENT_REQUESTED`도 보낸다(2026-12-26 사용자 결정). 둘 다 밤에도 바로 보낸다. 재배송비가 없는 보류나 유료 재배송 뒤 다시 보류한 주문에는 결제 안내를 보내지 않는다
+- `DELIVERY_HELD → PREPARING` → `ORDER_REDELIVERY_PAYMENT_REQUESTED`(손님이 그 재배송비를 지금 결제할 수 있을 때만. 이미 결제했거나 유료 재배송 뒤 다시 보류한 주문에는 보내지 않는다). 보류할 때 보낸 결제 안내와 멱등 키(`order-transition:{orderId}:DELIVERY_HELD:PREPARING:hold-n`)가 같고, 판매자가 이 보류에서 결제를 다시 요청한 적이 있어도 보내지 않으므로 한 보류에서 거듭 가지 않는다
+- `DELIVERY_HELD → DELIVERING`, 유료 재배송의 `PREPARING → DELIVERING` → `ORDER_DELIVERING`(2026-12-26 사용자 결정). `ORDER_REDELIVERY_SCHEDULED`는 템플릿만 남아 있고 지금 보내지 않는다
 - 상태 변경 없이 판매자가 다시 요청 → `ORDER_REDELIVERY_PAYMENT_REQUESTED`(위 표)
 
 이 매핑은 현재 코드 사실이다. `RoundOrderLifecycleService`와 `OrdersLifecycleService`는 회차 주문의
