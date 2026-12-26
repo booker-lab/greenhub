@@ -8,6 +8,7 @@ import type { CartItem } from '@/hooks/useCart';
 import { useQuickAdd } from '@/hooks/useQuickAdd';
 import type { PublicSaleRound } from '@/hooks/useSaleRounds';
 import { isFeatureOn } from '@/lib/features';
+import { addedToCartMessage } from '@/lib/korean-particle';
 import { formatRoundTime } from '@/lib/round-schedule-label';
 
 // 장바구니의 벤치마킹 비교 기능(도착 시각·배송 지역 미리 확인·추가 제안).
@@ -115,8 +116,8 @@ export function IcheonPrecheck() {
 
 /** 장바구니에 없는 이번 회차 상품 제안(cart-upsell). */
 export function CartUpsell({ round, items }: { round: PublicSaleRound; items: CartItem[] }) {
-  const { quickAdd, pendingIds, toast } = useQuickAdd(
-    (item) => `${item.productNameSnapshot}을 담았어요`,
+  const { quickAdd, pendingIds, toast } = useQuickAdd((item) =>
+    addedToCartMessage(item.productNameSnapshot),
   );
   if (!isFeatureOn('cart-upsell') || round.status !== 'OPEN') return null;
   const inCart = new Set(items.map((item) => item.roundItemId));

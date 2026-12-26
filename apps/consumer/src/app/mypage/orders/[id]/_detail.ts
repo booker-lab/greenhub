@@ -488,14 +488,6 @@ export function readRedeliveryPaymentResponse(
   };
 }
 
-export function formatDateTime(value: string) {
-  return new Intl.DateTimeFormat('ko-KR', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: 'Asia/Seoul',
-  }).format(new Date(value));
-}
-
 // ---------------------------------------------------------------------------
 // Consumer order detail command / authoritative-read reconciliation contract
 //

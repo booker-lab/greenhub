@@ -20,7 +20,7 @@ export default function RoundSellerInfo({ store }: { store: SellerInfo | null })
         {store.name}
       </p>
       <p className="m-0" style={SECONDARY}>
-        8년차 난 농부가 꽃 상태를 직접 보고 골라요.
+        8년 차 난 농부가 꽃 상태를 직접 보고 골라요.
       </p>
       {intro && <p className="m-0 mt-3">{intro}</p>}
       {story && (

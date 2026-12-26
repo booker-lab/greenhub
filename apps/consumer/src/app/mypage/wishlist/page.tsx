@@ -15,6 +15,7 @@ import { useProducts } from '@/hooks/useProducts';
 import { useQuickAdd } from '@/hooks/useQuickAdd';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { isFeatureOn } from '@/lib/features';
+import { addedToCartMessage } from '@/lib/korean-particle';
 import { combineLoads, saleRoundsLoad } from '@/lib/load-state';
 import { MyPageBackButton } from '../_back-button';
 
@@ -38,8 +39,8 @@ function WishlistContent() {
   const { currentRound } = saleRounds;
   const load = combineLoads(productList, saleRoundsLoad(saleRounds));
   const wishlist = useRoundWishlist(currentRound?.id ?? null, true);
-  const { quickAdd, pendingIds, toast } = useQuickAdd(
-    (item) => `${item.productNameSnapshot}을 담았어요`,
+  const { quickAdd, pendingIds, toast } = useQuickAdd((item) =>
+    addedToCartMessage(item.productNameSnapshot),
   );
 
   const items = (currentRound?.items ?? []).filter((item: SaleRoundItem) =>
