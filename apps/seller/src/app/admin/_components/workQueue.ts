@@ -412,8 +412,19 @@ function issueRow(
   };
 }
 
-function heldOrderRow(row: AdminHeldOrderRow, own: boolean): WorkQueueRow {
+/** 고객 책임 재배송비 상태. 이 칸을 주지 않는 서버의 응답이면 없다. */
+export type HeldOrderRowWithFee = AdminHeldOrderRow & {
+  redeliveryFeeState?: 'WAITING' | 'PAID' | null;
+};
+
+const REDELIVERY_FEE_CHIP: Record<string, { tone: ChipTone; label: string }> = {
+  WAITING: { tone: 'prep', label: '재배송비 결제 대기' },
+  PAID: { tone: 'paid', label: '결제됨 · 재배송 필요' },
+};
+
+function heldOrderRow(row: HeldOrderRowWithFee, own: boolean): WorkQueueRow {
   const next = formatAdminDateTime(row.nextDeliveryAt);
+  const feeChip = REDELIVERY_FEE_CHIP[row.redeliveryFeeState ?? ''];
   return {
     key: row.orderId,
     title: orderText(row.orderNumber),
@@ -424,6 +435,7 @@ function heldOrderRow(row: AdminHeldOrderRow, own: boolean): WorkQueueRow {
     ]),
     chips: [
       { tone: 'problem', label: row.reasonCode ? HOLD_REASON_LABEL[row.reasonCode] : '사유 없음' },
+      ...(feeChip ? [feeChip] : []),
     ],
     actions: own
       ? [sellerOrderAction(row.orderId)]

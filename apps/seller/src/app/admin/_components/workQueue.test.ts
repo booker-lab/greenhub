@@ -371,3 +371,22 @@ describe('배선', () => {
     expect(page).toContain("import('./_client')");
   });
 });
+
+describe('배송 보류 줄의 재배송비 상태', () => {
+  const chips = (extra: Parameters<typeof held>[0]) =>
+    section(queueOf({ heldOrders: ok([held(extra)]) }), 'heldOrders').rows[0].chips.map(
+      (chip) => chip.label,
+    );
+  const reason = chips({})[0];
+
+  it('결제를 기다리는 주문과 결제돼 재배송만 남은 주문을 나눠 보인다', () => {
+    expect(chips({ redeliveryFeeState: 'WAITING' })).toEqual([reason, '재배송비 결제 대기']);
+    expect(chips({ redeliveryFeeState: 'PAID' })).toEqual([reason, '결제됨 · 재배송 필요']);
+  });
+
+  it('재배송비가 없거나 서버가 칸을 주지 않으면 사유만 보인다', () => {
+    expect(chips({ redeliveryFeeState: null })).toEqual([reason]);
+    expect(chips({})).toEqual([reason]);
+    expect(chips({ redeliveryFeeState: 'LATER' as never })).toEqual([reason]);
+  });
+});

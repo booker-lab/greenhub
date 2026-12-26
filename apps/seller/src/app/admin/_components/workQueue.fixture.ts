@@ -6,6 +6,7 @@ import type {
   AdminWorkQueue,
   AdminWorkQueueListSection,
 } from '@greenhub/shared';
+import type { HeldOrderRowWithFee } from './workQueue';
 
 // "처리할 일" 테스트 자료(테스트에서만 쓴다).
 
@@ -58,7 +59,7 @@ export const issue = (extra: Partial<AdminOpenIssueRow> = {}): AdminOpenIssueRow
   ...extra,
 });
 
-export const held = (extra: Partial<AdminHeldOrderRow> = {}): AdminHeldOrderRow => ({
+export const held = (extra: Partial<HeldOrderRowWithFee> = {}): HeldOrderRowWithFee => ({
   orderId: 'order-h',
   orderNumber: '20261221-000007',
   storeId: OTHER,
