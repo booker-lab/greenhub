@@ -61,21 +61,35 @@ function setup() {
     saveRecord: jest.fn().mockResolvedValue({}),
   } as never);
   const unused = {} as never;
+  const refund = async (orderId: string) => {
+    await memory.firestore
+      .doc(`payments/${orderId}`)
+      .update({ status: 'CANCELLED', refundedAt: new Date() });
+    return 'handled';
+  };
   const finalization = new PaymentFinalizationService(
     firestore,
     unused,
-    unused,
+    { sendToUser: jest.fn().mockResolvedValue(undefined) } as never,
     unused,
     capacity,
     unused,
-    unused,
-    unused,
+    { saveRecord: jest.fn().mockResolvedValue({}) } as never,
+    { refundByOrderId: refund } as never,
   );
+  /** 결제사가 승인한 결제를 확인한다. */
+  const confirmPaid = (orderId: string) =>
+    finalization.finalizePaidOrder(orderId, {
+      id: orderId,
+      status: 'PAID',
+      amount: { total: memory.read(`orders/${orderId}`)!['totalAmount'] },
+      method: { type: 'CARD' },
+      transactionId: `tx-${orderId}`,
+    });
   const lifecycle = new RoundOrderLifecycleService(
     firestore,
     {
-      processRefundByOrderId: async (orderId: string) =>
-        memory.firestore.doc(`payments/${orderId}`).update({ status: 'CANCELLED' }),
+      processRefundByOrderId: refund,
       refundOrderChargesByOrderId: async () => ({ unsettledCount: 0 }),
     } as never,
     { cancelSettlement: jest.fn().mockResolvedValue({}) } as never,
@@ -110,7 +124,7 @@ function setup() {
     await cancel(orderId, user);
     return orderId;
   };
-  return { memory, create, close, finalization, lifecycle, cancel, holdThenCancel };
+  return { memory, create, close, finalization, confirmPaid, lifecycle, cancel, holdThenCancel };
 }
 
 describe('결제하지 않은 예약의 반복 만료 제한', () => {
@@ -334,6 +348,54 @@ describe('결제하지 않고 오래 잡았다가 스스로 취소한 예약의 
     const { cancelledUnpaidByCustomer: _drop, ...rest } = old[1];
     memory.records.set('checkoutReservations/old', { ...rest, id: 'old' });
 
+    await expect(create()).resolves.toBeDefined();
+  });
+
+  it('취소한 뒤 결제가 확인돼 환불된 주문은 세지 않는다', async () => {
+    const { memory, create, confirmPaid, holdThenCancel } = setup();
+    for (let i = 0; i < 5; i += 1) await holdThenCancel(LONG);
+    const orderId = await holdThenCancel(LONG);
+    await expect(create()).rejects.toThrow(UNPAID_CANCEL_LIMIT_MESSAGE);
+
+    await confirmPaid(orderId);
+
+    expect(memory.read(`payments/${orderId}`)).toMatchObject({ status: 'CANCELLED' });
+    await expect(create()).resolves.toBeDefined();
+  });
+
+  it('결제가 확인된 뒤 취소해 환불된 주문은 세지 않는다', async () => {
+    const { memory, create, cancel, confirmPaid, holdThenCancel } = setup();
+    for (let i = 0; i < 5; i += 1) await holdThenCancel(LONG);
+    const { orderId } = await create();
+    jest.setSystemTime(Date.now() + LONG);
+    await confirmPaid(orderId);
+    await cancel(orderId);
+
+    expect(memory.read(`payments/${orderId}`)).toMatchObject({ status: 'CANCELLED' });
+    await expect(create()).resolves.toBeDefined();
+  });
+
+  it('취소를 시작하고 끝내기 전에 결제가 확인돼 환불된 주문은 세지 않는다', async () => {
+    const { memory, create, cancel, confirmPaid, holdThenCancel } = setup();
+    for (let i = 0; i < 5; i += 1) await holdThenCancel(LONG);
+    const { orderId } = await create();
+    jest.setSystemTime(Date.now() + LONG);
+    const run = memory.firestore.runTransaction;
+    jest
+      .spyOn(memory.firestore, 'runTransaction')
+      .mockImplementationOnce(run)
+      .mockImplementationOnce(async (callback) => {
+        expect(memory.read(`orders/${orderId}`)).toMatchObject({
+          status: 'PENDING',
+          cancellation: { status: 'LOCAL_PENDING' },
+        });
+        await confirmPaid(orderId);
+        return run(callback);
+      });
+    await cancel(orderId);
+
+    expect(memory.read(`orders/${orderId}`)).toMatchObject({ status: 'CANCELLED' });
+    expect(memory.read(`payments/${orderId}`)).toMatchObject({ status: 'CANCELLED' });
     await expect(create()).resolves.toBeDefined();
   });
 
