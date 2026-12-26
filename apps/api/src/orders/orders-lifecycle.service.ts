@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { FirestoreService } from '../firestore/firestore.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { sendIfUnrecorded } from '../notifications/unrecorded-notice';
 import { PaymentsService } from '../payments/payments.service';
 import { SettlementsService } from '../settlements/settlements.service';
 import { assertDeliveryHoldOrigin, assertDeliveryHoldPolicy } from './delivery-hold-policy';
@@ -520,20 +521,27 @@ export class OrdersLifecycleService {
     if (order['userId'] !== userId) throw new ForbiddenException();
     if (order['schemaVersion'] === 2 && order['roundId']) {
       // 소비자 직접 취소도 환불된 주문이면 ORDER_CANCELLED 거래성 알림을 보낸다(2026-09-28 정책 결정). 사유는 자유
-      // 입력 대신 고정 문구를 쓰고, 같은 취소의 재호출은 멱등 키로 한 번만 발송한다.
+      // 입력 대신 고정 문구를 쓰고, 같은 취소의 재호출은 이 키의 발송 기록이 없을 때만 발송한다.
+      const noticeKey = `round-consumer-cancel:${orderId}`;
       const result = await this.roundLifecycle.cancelByConsumer({
         storeId,
         orderId,
         userId,
         reason,
         onRefunded: (cancelled) =>
-          this.notifyTransitionAfterCommit(
-            cancelled,
-            'ACCEPTED',
-            'CANCELLED',
+          this.noticeDispatcher.dispatch(
             orderId,
-            `round-consumer-cancel:${orderId}`,
-            { reason: refundedCancelReason(ROUND_CONSUMER_CANCEL_NOTIFICATION_REASON) },
+            'ACCEPTED→CANCELLED',
+            sendIfUnrecorded(this.firestore, noticeKey, () =>
+              this.sendTransitionNotification(
+                cancelled,
+                'ACCEPTED',
+                'CANCELLED',
+                orderId,
+                noticeKey,
+                { reason: refundedCancelReason(ROUND_CONSUMER_CANCEL_NOTIFICATION_REASON) },
+              ),
+            ),
           ),
       });
       void this.orderAlerts?.customerCancelled(order, orderId);

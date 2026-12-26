@@ -19,6 +19,7 @@ import {
   type RefundNoticeKind,
   refundNoticeIdempotencyKey,
 } from '../notifications/refund-notice-reasons';
+import { sendIfUnrecorded } from '../notifications/unrecorded-notice';
 import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
 import { FINALIZATION_REFUND_OWNER } from '../payments/_lib/refund-ownership';
 import { PaymentsService } from '../payments/payments.service';
@@ -333,16 +334,21 @@ export class RoundOrderLifecycleService {
     const { notifications } = this;
     if (!notifications || typeof order['userId'] !== 'string') return;
     // 안내 실패가 이미 끝난 환불·취소를 되돌리지 않는다. 예외는 디스패처가 다시 시도하고 운영 알림으로 남긴다.
-    await this.notices.dispatch(orderId, `${kind} 환불 안내`, () =>
-      notifications.sendToUser(
-        order['userId'],
-        'ORDER_CANCELLED',
-        {
-          orderId: customerOrderLabel(order, orderId),
-          reason: REFUND_NOTICE_REASONS[kind],
-        },
-        orderId,
-        refundNoticeIdempotencyKey(kind, orderId),
+    const key = refundNoticeIdempotencyKey(kind, orderId);
+    await this.notices.dispatch(
+      orderId,
+      `${kind} 환불 안내`,
+      sendIfUnrecorded(this.firestore, key, () =>
+        notifications.sendToUser(
+          order['userId'],
+          'ORDER_CANCELLED',
+          {
+            orderId: customerOrderLabel(order, orderId),
+            reason: REFUND_NOTICE_REASONS[kind],
+          },
+          orderId,
+          key,
+        ),
       ),
     );
   }
