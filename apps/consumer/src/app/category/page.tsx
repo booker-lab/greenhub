@@ -38,7 +38,7 @@ import { useHomeCardContext } from '@/components/HomeProductList';
 import { TileGridSkeleton } from '@/components/HomeSkeleton';
 import { isFeatureOn } from '@/lib/features';
 import { roundDeadline } from '@/lib/round-deadline';
-import { formatRoundDeliveryPromise } from '@/lib/round-schedule-label';
+import { roundDeliveryLine, roundNameSuffix, roundPhase } from '@/lib/round-schedule-label';
 
 const TABS: { label: string; value: Category | undefined; saleType?: SaleType }[] = [
   { label: '전체', value: undefined },
@@ -206,6 +206,7 @@ function RoundDirectCategory({
   }
 
   const productById = new Map(products.map((product) => [product.id, product]));
+  const currentPhase = currentRound ? roundPhase(currentRound, Date.now()) : null;
   const currentItems = currentRound ? visibleOrchidItems(currentRound, productById) : [];
   const pastRoundItems = pastRounds
     .map((round) => ({ round, items: visibleOrchidItems(round, productById) }))
@@ -270,14 +271,14 @@ function RoundDirectCategory({
             >
               {currentRound?.status === 'SCHEDULED' ? '판매 예정 회차' : '이번 주 회차'}
             </h2>
-            {currentRound && currentItems.length > 0 && (
+            {currentRound && currentPhase && currentItems.length > 0 && (
               <div className="mt-1" style={{ color: 'var(--color-text-secondary)' }}>
                 <p className={TEXT_SM}>
                   {currentRound.name}
-                  {currentRound.status === 'CLOSED' ? ' · 주문 마감' : ''}
+                  {roundNameSuffix(currentPhase)}
                 </p>
                 <p className={TEXT_SM}>
-                  {formatRoundDeliveryPromise(currentRound.schedule.deliveryEndAt)}
+                  {roundDeliveryLine(currentRound.schedule.deliveryEndAt, currentPhase)}
                 </p>
               </div>
             )}

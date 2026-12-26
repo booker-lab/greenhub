@@ -39,7 +39,7 @@ import {
   storeProfileFailureMessage,
 } from '@/lib/public-store-profile';
 import { visibleRoundItems } from '@/lib/round-items';
-import { roundSectionTitle } from '@/lib/round-schedule-label';
+import { roundNameSuffix, roundPhase, roundSectionTitle } from '@/lib/round-schedule-label';
 import { findNextRoundAfterClose, formatNextRoundNotice } from '@/lib/round-next-notice';
 import { homePrefetchStoreId, useHomeStorePrefetch } from './home-store-prefetch';
 import { resolveHomeStoreId } from './home-store-selection';
@@ -284,7 +284,7 @@ function RoundDirectHome({
             {currentRound && (
               <p className={TEXT_SM} style={SECONDARY_COLOR}>
                 {currentRound.name}
-                {currentRound.status === 'CLOSED' ? ' · 주문 마감' : ''}
+                {roundNameSuffix(roundPhase(currentRound, Date.now()))}
               </p>
             )}
           </div>

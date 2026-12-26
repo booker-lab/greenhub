@@ -2,6 +2,7 @@ import type { Product, SaleRoundItem } from '@greenhub/shared';
 import type { PublicSaleRound } from '@/hooks/useSaleRounds';
 import { roundProductHref } from '@/lib/round-quick-add';
 import { resolveRoundProductAvailability } from '@/lib/round-product-state';
+import { ROUND_FULL_LABEL } from '@/lib/round-schedule-label';
 
 /** 회차로만 파는 매장의 상품을 검색 결과에 보이는 값. 상품 기본 가격은 회차 판매가가 아니라 쓰지 않는다. */
 export type SearchOffer =
@@ -16,6 +17,7 @@ function statusLabel(
   const { state, isPurchasable } = resolveRoundProductAvailability(round, item, nowMillis);
   if (isPurchasable) return null;
   if (state === 'sold_out') return '품절';
+  if (state === 'full') return ROUND_FULL_LABEL;
   return state === 'closed' ? '판매 마감' : '판매 예정';
 }
 

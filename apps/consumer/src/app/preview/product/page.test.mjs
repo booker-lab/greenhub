@@ -47,6 +47,9 @@ const loadStatic = createSourceLoader({
   '@/components/Button': {
     Button: ({ children }) => React.createElement('button', { type: 'button' }, children),
   },
+  '@/components/LoadingButton': {
+    LoadingButton: ({ children }) => React.createElement('button', { type: 'button' }, children),
+  },
   '@/components/ResilientImage': {
     __esModule: true,
     default: ({ src, alt }) => React.createElement('img', { src, alt }),
@@ -143,6 +146,9 @@ function openPreview({ framed = true } = {}) {
     'next/link': { __esModule: true, default: 'a' },
     'lucide-react': new Proxy({}, { get: () => icon }),
     '@/components/Button': { Button: ({ children }) => ({ type: 'button', props: { children } }) },
+    '@/components/LoadingButton': {
+      LoadingButton: ({ children }) => ({ type: 'button', props: { children } }),
+    },
     '@/components/ResilientImage': { __esModule: true, default: image },
     '@/components/SiteHeader': { __esModule: true, default: icon },
   });

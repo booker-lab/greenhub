@@ -2,7 +2,7 @@ import type { SaleRound } from '@greenhub/shared';
 import { Check, Droplets, Flower2, Sun, Thermometer } from 'lucide-react';
 import { type ReactNode, useEffect } from 'react';
 import ResilientImage from '@/components/ResilientImage';
-import { formatRoundTime } from '@/lib/round-schedule-label';
+import { formatRoundTime, isRoundDelivered } from '@/lib/round-schedule-label';
 import { flowerTopicTitle } from '../_lib/flower-topic';
 import type { CareGuideSection, FlowerSection, SizeSection } from '../_lib/product-detail-sections';
 import { CARE_GUIDE_SECTION_ID } from '../_lib/section-ids';
@@ -189,7 +189,7 @@ export function ArrivalSteps({
     { title: '같은 날, 포장', text: '포장해서 배송을 준비해요' },
     {
       title: schedule
-        ? `${formatRoundTime(schedule.deliveryEndAt) ?? '화요일 오전 9시'}까지, 문 앞`
+        ? `${formatRoundTime(schedule.deliveryEndAt) ?? '화요일 오전 9시'}${isRoundDelivered(schedule.deliveryEndAt, Date.now()) ? '' : '까지'}, 문 앞`
         : '문 앞 도착',
       text: '도착하면 문 앞 사진을 볼 수 있어요',
     },

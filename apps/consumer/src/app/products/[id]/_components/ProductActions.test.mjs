@@ -57,15 +57,14 @@ test('round_direct는 isPurchasable이 거짓이면 두 구매 동작을 모두 
     buyBarSource,
     /\{totalAmount\.toLocaleString\(\)\}원<\/span>\{' '\}\s*<span className=\"whitespace-nowrap\">바로 구매<\/span>[\s\S]*?\) : \(\s*unavailableLabel/,
   );
-  assert.match(buyBarSource, />\s*장바구니\s*<\/Button>/);
-  assert.match(roundSource, /const soldOut = roundProduct\.state === 'sold_out'/);
+  assert.match(buyBarSource, />\s*장바구니\s*<\/LoadingButton>/);
   assert.match(
     roundSource,
-    /unavailableLabel=\{soldOut \? '품절' : notOpenYet \? '주문 시작 전' : '주문 마감'\}/,
+    /unavailableLabel=\{roundBuyUnavailableLabel\(roundProduct\.state, roundProduct\.round\?\.status\)\}/,
   );
   for (const bar of [buyBarSource, ctaSource]) {
-    assert.match(bar, /disabled=\{!canAddToCart\}/);
-    assert.match(bar, /disabled=\{!canBuy\}/);
+    assert.match(bar, /disabled=\{!canAddToCart(?: \|\| pending === 'buy')?\}/);
+    assert.match(bar, /disabled=\{!canBuy(?: \|\| pending === 'cart')?\}/);
   }
 });
 
@@ -89,9 +88,8 @@ test('round_direct 바로 구매는 단일 회차 스냅샷을 저장하고 회�
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   assert.match(buyNowSource, /startCheckout\(\[checkoutItem\]\)/);
-  assert.match(buyNowSource, /roundId:\s*roundProduct\.item\.roundId/);
-  assert.match(buyNowSource, /roundItemId:\s*roundProduct\.item\.id/);
-  assert.match(buyNowSource, /roundPrice:\s*roundProduct\.item\.roundPrice/);
+  // 담기와 같은 함수로 회차 상품 값을 만든다.
+  assert.match(buyNowSource, /const checkoutItem = roundCartItem\(selection, chosenQuantity\)/);
   assert.match(buyNowSource, /const checkoutUrl = '\/checkout\?from=cart'/);
   assert.match(buyNowSource, /catch/);
   assert.match(buyNowSource, /setCartError/);

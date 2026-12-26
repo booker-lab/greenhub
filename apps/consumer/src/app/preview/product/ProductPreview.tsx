@@ -98,6 +98,7 @@ export function PreviewDetail({ data }: { data: ProductPreviewData }) {
                 canBuy={price > 0}
                 canAddToCart={price > 0}
                 unavailableLabel="바로 구매"
+                pending={null}
                 error={null}
                 onAddToCart={noop}
                 onBuyNow={noop}

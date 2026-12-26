@@ -13,6 +13,7 @@ import { CartArrivalLine, CartUpsell, IcheonPrecheck } from '@/components/benchm
 import DeadlineStrip from '@/components/DeadlineStrip';
 import EmptyStateIcon from '@/components/EmptyStateIcon';
 import PageFrame, { PURCHASE_BAR, TITLE_STYLE, TWO_COLUMNS } from '@/components/PageFrame';
+import RoundFullNotice from '@/components/RoundFullNotice';
 import { type CartItem, isRoundCartItem, type RoundCartItem, useCart } from '@/hooks/useCart';
 import { usePendingRoundOrder } from '@/hooks/usePendingRoundOrder';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
@@ -32,7 +33,10 @@ import {
   formatOrderCloseLabel,
   formatRoundNearTime,
   formatRoundTime,
+  isRoundFull,
   isRoundOrderClosed,
+  ROUND_FULL_LABEL,
+  roundPhase,
 } from '@/lib/round-schedule-label';
 
 const API_URL = getApiBaseUrl();
@@ -56,6 +60,8 @@ const OPTION_REQUIRED_REASON =
   '옵션을 골라야 하는 상품이에요. 상품 화면에서 옵션을 고른 뒤 다시 담아 주세요.';
 // 서버 안내 중 해결 방법이 문장에 들어 있는 것(옵션 재고, 한 분당 수량, 이전 결제 시도)은 그대로 보여 준다.
 const ACTIONABLE_SERVER_REASON = /골라 주세요|한 분당|남았어요|다 팔렸어요|이전 결제 시도/;
+/** 회차 주문 창이 닫혀 살 수 없다는 상품별 안내. */
+const ROUND_CLOSED_REASON = '판매가 마감됐어요.';
 const HANGUL = /[가-힣]/;
 const MAX_SERVER_REASON_LENGTH = 160;
 // 확인 요청이 실패했거나 응답을 믿을 수 없을 때 보이는 고객 문구. 내부 용어("서버")를 쓰지 않는다.
@@ -86,7 +92,7 @@ function unavailableReason(message?: string) {
   // 해결 방법이 없는데 내부 용어가 든 안내는 일반 문구로 바꾼다.
   if (INTERNAL_TERM.test(trimmed)) return UNVERIFIED_REASON;
   if (/수량|한도|품절/.test(trimmed)) return '요청한 수량을 구매할 수 없어요.';
-  if (/마감|현재 주문 가능한 회차|구매할 수 없는/.test(trimmed)) return '판매가 마감됐어요.';
+  if (/마감|현재 주문 가능한 회차|구매할 수 없는/.test(trimmed)) return ROUND_CLOSED_REASON;
   if (/찾을 수 없/.test(trimmed)) return '지금 구매할 수 없는 상품이에요.';
   // 그 밖의 한국어 안내는 손님에게 보여 주려고 쓴 문장이라 그대로 보인다. 검증 기술 메시지(영문)나
   // 지나치게 긴 응답은 일반 문구로 바꾼다.
@@ -393,6 +399,18 @@ const QUANTITY_BUTTON =
 const QUANTITY_BUTTON_DISABLED =
   'disabled:cursor-default disabled:text-[var(--color-text-disabled)] disabled:active:translate-y-0 [@media(hover:hover)]:disabled:hover:bg-transparent';
 
+/** 자리가 모두 찬 회차의 상품은 마감이 아니라 자리가 찼다고 말한다. */
+function withRoundFullReason(
+  validation: RoundCartValidation | undefined,
+  roundFull: boolean,
+): RoundCartValidation | undefined {
+  return roundFull &&
+    validation?.status === 'unavailable' &&
+    validation.reason === ROUND_CLOSED_REASON
+    ? { ...validation, reason: `${ROUND_FULL_LABEL}.` }
+    : validation;
+}
+
 function RoundValidationNotice({ validation }: { validation: RoundCartValidation | undefined }) {
   if (!validation) {
     return (
@@ -482,6 +500,33 @@ export default function CartPage() {
     : null;
   const roundOrderClosed =
     isRoundCart && itemsRound !== null && isRoundOrderClosed(itemsRound, Date.now());
+  // 자리가 모두 찬 회차는 마감이 아니다. 자리가 나면 다시 열리므로 담은 상품을 두고 기다릴 수 있게 안내한다.
+  const roundFull = isRoundCart && itemsRound !== null && isRoundFull(itemsRound, Date.now());
+  // 회차가 다시 열리거나 품절이 풀리면(또는 그 반대면) 상품별 확인을 새로 한다.
+  const roundSignature = itemsRound
+    ? [
+        roundPhase(itemsRound, Date.now()),
+        ...itemsRound.items.filter((item) => item.status === 'SOLD_OUT').map((item) => item.id),
+      ].join()
+    : null;
+  const seenSignature = useRef(roundSignature);
+  useEffect(() => {
+    const previous = seenSignature.current;
+    seenSignature.current = roundSignature;
+    if (previous !== null && roundSignature !== null && previous !== roundSignature) {
+      retryValidation();
+    }
+  }, [roundSignature, retryValidation]);
+  // 상품 확인은 마감이라는데 가진 회차 정보는 주문을 받는 중이면 회차를 새로 읽어 마감인지 자리가 찬 것인지 가린다.
+  const refetchRounds = saleRounds.refetch;
+  const roundLooksOpen = itemsRound !== null && !roundOrderClosed;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 새 확인 결과마다 한 번만 읽는다. 회차가 바뀔 때는 위에서 다시 확인한다.
+  useEffect(() => {
+    const closedByServer = Object.values(validation.items).some(
+      (item) => item?.status === 'unavailable' && item.reason === ROUND_CLOSED_REASON,
+    );
+    if (validation.status === 'ready' && closedByServer && roundLooksOpen) refetchRounds();
+  }, [validation]);
   // 마감·품절로 보이는 상품을 내 결제 대기 주문이 잡고 있으면, 마감 대신 그 주문을 이어서 결제하게 한다.
   const roundItems = items.filter(isRoundCartItem);
   const pendingOrder = usePendingRoundOrder({
@@ -510,11 +555,15 @@ export default function CartPage() {
   const goResume = () => {
     if (resumeOrder) router.push(pendingRoundOrderPath(resumeOrder));
   };
-  const deadlineNotice = roundOrderClosed
-    ? '이번 회차 주문이 마감됐어요.'
-    : cartRound
-      ? cartDeadlineLabel(cartRound.schedule, Date.now())
-      : null;
+  // 자리가 모두 찬 회차는 띠 대신 RoundFullNotice가 말한다.
+  const deadlineNotice = roundFull
+    ? null
+    : roundOrderClosed
+      ? '이번 회차 주문이 마감됐어요.'
+      : cartRound
+        ? cartDeadlineLabel(cartRound.schedule, Date.now())
+        : null;
+  const showRoundFull = roundFull && !resumeOrder && !pendingOrder.checking;
   const extrasRound = roundExtrasRound(cartRound, roundOrderClosed);
 
   if (items.length === 0) {
@@ -568,6 +617,16 @@ export default function CartPage() {
                     </Button>
                   )}
                 </div>
+              )}
+              {showRoundFull && (
+                <RoundFullNotice
+                  checking={saleRounds.isRefreshing || (!isGuest && isChecking)}
+                  error={saleRounds.isStale ? saleRounds.error : null}
+                  onRetry={() => {
+                    refetchRounds();
+                    retryValidation();
+                  }}
+                />
               )}
               {deadlineNotice && !(roundOrderClosed && (resumeOrder || pendingOrder.checking)) && (
                 <DeadlineStrip
@@ -704,7 +763,7 @@ export default function CartPage() {
                                 validation={
                                   pendingOrder.checking && itemValidation?.status === 'unavailable'
                                     ? undefined
-                                    : itemValidation
+                                    : withRoundFullReason(itemValidation, roundFull)
                                 }
                               />
                             ))}
@@ -793,7 +852,7 @@ export default function CartPage() {
             })}
           </div>
           {extrasRound && <CartUpsell round={extrasRound} items={items} />}
-          {excludedCount > 0 && !isGuest && !pendingOrder.checking && (
+          {excludedCount > 0 && !isGuest && !pendingOrder.checking && !showRoundFull && (
             <div
               className="mb-5 p-4"
               role="alert"
@@ -868,7 +927,9 @@ export default function CartPage() {
                     className="m-0 mb-2.5 p-0 text-center text-sm font-normal"
                     style={{ color: 'var(--color-text-secondary)' }}
                   >
-                    이번 회차 주문이 마감돼서 지금은 주문할 수 없어요.
+                    {roundFull
+                      ? '자리가 모두 차서 지금은 주문할 수 없어요.'
+                      : '이번 회차 주문이 마감돼서 지금은 주문할 수 없어요.'}
                   </p>
                 )}
                 <Button
@@ -891,9 +952,11 @@ export default function CartPage() {
               >
                 {isChecking || (pendingOrder.checking && checkoutItems.length === 0)
                   ? '구매 가능 여부 확인 중'
-                  : isRoundCart
-                    ? `${checkoutCount}개 상품 한 번에 결제`
-                    : '결제하기'}
+                  : showRoundFull && checkoutItems.length === 0
+                    ? ROUND_FULL_LABEL
+                    : isRoundCart
+                      ? `${checkoutCount}개 상품 한 번에 결제`
+                      : '결제하기'}
               </Button>
             )}
           </div>

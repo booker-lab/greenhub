@@ -106,3 +106,26 @@ export function addressDeleteConfirmContent(
     confirmLabel: '삭제하기',
   };
 }
+
+/** 담아 둔 상품을 다른 옵션으로 다시 담을 때의 확인창. 장바구니는 같은 회차 상품을 한 가지 옵션으로만 담는다. */
+export function optionReplaceConfirmContent(
+  current: { optionLabel?: string; quantity: number },
+  next: { optionLabel?: string; quantity: number; price: number },
+): ConfirmDialogContent {
+  const line = (item: { optionLabel?: string; quantity: number }) =>
+    `${item.optionLabel ?? '옵션 없음'}, ${item.quantity}개`;
+  const quantity = current.quantity + next.quantity;
+  return {
+    title: '담아 둔 옵션을 바꿀까요?',
+    facts: [
+      { label: '담아 둔 것', value: line(current) },
+      { label: '지금 고른 것', value: line(next) },
+    ],
+    flow: [
+      { label: '바꾼 뒤', value: line({ ...next, quantity }) },
+      { label: '금액', value: `${(next.price * quantity).toLocaleString('ko-KR')}원` },
+    ],
+    warning: '같은 상품은 한 가지 옵션으로만 담을 수 있어요.',
+    confirmLabel: '바꿔 담기',
+  };
+}

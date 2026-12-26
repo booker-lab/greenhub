@@ -123,6 +123,7 @@ test('회차가 없거나 완료·취소·초안이면 주문받는 회차가 �
       kind: 'none',
       title: ['지금은 주문받는', '회차가 없어요'],
       delivery: null,
+      note: null,
       steps: [],
     });
   }

@@ -22,7 +22,7 @@ test('주문 마감은 회차 schedule.orderCloseAt을 Asia\\/Seoul 기준 공�
   );
   // 마감 줄은 공용 판정(isRoundOrderClosed)·표기를 쓰는 roundOrderCloseStep으로 그린다.
   assert.match(panelSource, /import \{ roundOrderCloseStep \} from '@\/lib\/round-close-step'/);
-  assert.match(panelSource, /roundOrderCloseStep\(round, Date\.now\(\)\)/);
+  assert.match(panelSource, /roundOrderCloseStep\(round, now\)/);
   assert.match(stepSource, /formatOrderCloseLabel\(closeAt\)/);
   assert.match(stepSource, /isRoundOrderClosed\(round, nowMillis\)/);
   assert.match(labelSource, /timeZone: 'Asia\/Seoul'/);
@@ -66,7 +66,7 @@ test('현재와 마감 상태를 구분하고 구매 불가 상태를 구매 가
 });
 
 test('수량이 찬 현재 회차 상품은 판매 마감이 아니라 품절로 표시한다', async () => {
-  assert.match(panelSource, /type RoundItemState = 'current' \| 'closed' \| 'sold_out'/);
+  assert.match(panelSource, /state: RoundProductState;/);
   assert.match(panelSource, /const soldOut = state === 'sold_out'/);
   assert.match(panelSource, /soldOut\s*\?\s*'품절'/);
   // 품절은 회차가 끝난 것이 아니므로 제목은 현재·예정 회차 문구를 유지한다.
@@ -108,13 +108,13 @@ test('상세 첫 화면은 명조 34px 이름 아래에 가격과 도착일을 �
   assert.match(panelSource, /formatRoundDay\(deliveryEndAt\)/);
   assert.match(panelSource, /return '화요일 오전 9시까지 문 앞 도착'/);
   // 도착 시각이 지난 회차는 앞으로 올 일로 읽히지 않게 "배송일"로 쓴다.
-  assert.match(panelSource, /Date\.parse\(deliveryEndAt\) <= nowMillis\) return `배송일/);
+  assert.match(panelSource, /isRoundDelivered\(deliveryEndAt, nowMillis\)\) return `배송일/);
   // 배송 지역과 회차 가격 안내는 주문을 받는 회차의 버튼 위에 둔다. 배송 지역은 아래 고지에도 있다.
   assert.match(
     panelSource,
-    /\{!closed && !notOpenYet && \([\s\S]*?경기도 이천시 직접 배송이에요\. 결제는 이 회차 가격으로/,
+    /\{!closed && !notOpenYet && !full && \([\s\S]*?경기도 이천시 직접 배송이에요\. 결제는 이 회차 가격으로/,
   );
-  assert.equal(panelSource.match(/경기도 이천시 직접\s?배송/g).length, 2);
+  assert.equal(panelSource.match(/경기도 이천시 직접\s?배송/g).length, 3);
   // 제목 위 상태 태그·회차 이름 라벨은 두지 않는다.
   assert.doesNotMatch(panelSource, /round\.name/);
 });
@@ -124,7 +124,7 @@ test('상품 상세 필수 고지는 회차 도착 시각으로 배송 약속을
   assert.match(panelSource, /export function RoundPurchaseNotices\(\{ deliveryEndAt \}/);
   assert.match(
     panelSource,
-    /직접배송만 제공하며, \{formatRoundDeliveryPromise\(deliveryEndAt\)\}합니다\./,
+    /직접배송만 제공하며, \$\{formatRoundDeliveryPromise\(deliveryEndAt\)\}합니다\./,
   );
   assert.doesNotMatch(panelSource, /제공하며, 화요일 오전 9시까지/);
 });

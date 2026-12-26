@@ -3,19 +3,27 @@
 import type { Product } from '@greenhub/shared';
 import { useRouter } from 'next/navigation';
 import { signIn, useSession } from 'next-auth/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/Button';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import KakaoChannelCta from '@/components/benchmark/KakaoChannelCta';
 import OptionSheet, { type OptionSelection } from '@/components/benchmark/OptionSheet';
 import { useRestockSubscriptions, useRoundWishlist } from '@/hooks/useBenchmark';
-import { type RoundCartItem, useCart } from '@/hooks/useCart';
+import { cartItemWithOtherOption, type RoundCartItem, useCart } from '@/hooks/useCart';
 import { startCheckout } from '@/lib/checkout-start';
 import { fetchOptionAvailability } from '@/lib/benchmark-api';
+import { optionReplaceConfirmContent } from '@/lib/confirm-dialog-content';
 import { isFeatureOn } from '@/lib/features';
 import { type OptionAvailabilityMap, toAvailabilityMap } from '@/lib/option-availability';
+import {
+  MAX_ITEM_QUANTITY,
+  perCustomerItemLimit,
+  perCustomerItemLimitLabel,
+} from '@/lib/round-item-limit';
+import { roundBuyUnavailableLabel } from '@/lib/round-product-state';
 import { cartAddFailureMessage } from '@/lib/round-quick-add';
 import type { RoundProductActionContext } from './ProductActions';
-import RoundBuyBar from './RoundBuyBar';
+import RoundBuyBar, { type RoundBuyPending } from './RoundBuyBar';
 
 interface Props {
   product: Product;
@@ -29,9 +37,41 @@ const QUANTITY_BUTTON =
 export default function RoundDirectProductActions({ product, roundProduct }: Props) {
   const router = useRouter();
   const { data: session } = useSession();
-  const { addItem } = useCart();
-  const [quantity, setQuantity] = useState(1);
+  const { items: cartItems, addItem } = useCart();
+  const [chosen, setQuantity] = useState(1);
+  // 한 분이 살 수 있는 개수를 넘겨 고르지 못하게 한다. 회차를 다시 읽어 상한이 줄면 고른 수량도 줄인다.
+  const personLimit = perCustomerItemLimit(roundProduct.item);
+  const maxQuantity = Math.min(personLimit ?? MAX_ITEM_QUANTITY, MAX_ITEM_QUANTITY);
+  const quantity = Math.min(chosen, maxQuantity);
   const [cartError, setCartError] = useState<string | null>(null);
+  // 담기·바로 구매는 화면이 바뀔 때까지 한 번만 받는다. 누름은 다시 그리기보다 빨리 이어질 수 있어 잠금은 ref로 판단하고,
+  // 버튼에는 같은 값을 상태로 보인다.
+  const locked = useRef(false);
+  const [pending, setPending] = useState<RoundBuyPending>(null);
+  function lock(action: Exclude<RoundBuyPending, null>): boolean {
+    if (locked.current) return false;
+    locked.current = true;
+    setPending(action);
+    return true;
+  }
+  function unlock() {
+    locked.current = false;
+    setPending(null);
+  }
+  // 로그인 화면에 갔다가 뒤로 와 이 화면이 그대로 복원되면 다시 누를 수 있게 한다.
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      locked.current = false;
+      setPending(null);
+    };
+    window.addEventListener('pageshow', handlePageShow);
+    return () => window.removeEventListener('pageshow', handlePageShow);
+  }, []);
+  // 담아 둔 상품의 옵션이 바뀌는 담기. 확인받은 뒤에만 담는다.
+  const [replacing, setReplacing] = useState<{ current: RoundCartItem; next: RoundCartItem } | null>(
+    null,
+  );
   // 옵션 시트(option-sheet): 옵션이 있는 상품은 담기·바로 구매 전에 시트에서 옵션을 고른다.
   const optionGroups = isFeatureOn('option-sheet') ? (product.options ?? []) : [];
   const [sheetIntent, setSheetIntent] = useState<'cart' | 'buy' | null>(null);
@@ -62,10 +102,13 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
   const wishlist = useRoundWishlist(wishRoundId, isFeatureOn('wishlist'));
   const restock = useRestockSubscriptions(isFeatureOn('restock-alert'));
   const [restockError, setRestockError] = useState<string | null>(null);
-  const showRestock = isFeatureOn('restock-alert') && !roundProduct.isPurchasable;
   const totalAmount = roundProduct.item.roundPrice * quantity;
   const notOpenYet = roundProduct.state === 'current' && roundProduct.round?.status === 'SCHEDULED';
-  const soldOut = roundProduct.state === 'sold_out';
+  // 다음 회차 알림 신청은 이번 회차에 살 길이 없는 상품(마감·품절)에만 둔다. 시작 전이거나 자리가 나면 살 수 있는 상품에는 두지 않는다.
+  const showRestock =
+    isFeatureOn('restock-alert') &&
+    !notOpenYet &&
+    (roundProduct.state === 'closed' || roundProduct.state === 'sold_out');
 
   async function handleRestock() {
     const subscribed = restock.ids.has(product.id);
@@ -78,15 +121,28 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
     );
   }
 
-  function optionFields(selection?: OptionSelection) {
-    return selection
-      ? {
-          price: roundProduct.item.roundPrice + selection.priceDelta,
-          optionChoiceIds: selection.choiceIds,
-          optionLabel: selection.label,
-          optionPriceDelta: selection.priceDelta,
-        }
-      : { price: roundProduct.item.roundPrice };
+  function roundCartItem(
+    selection: OptionSelection | undefined,
+    chosenQuantity: number,
+  ): RoundCartItem {
+    return {
+      productId: product.id,
+      name: product.name,
+      image: product.images?.[0] ?? '',
+      quantity: chosenQuantity,
+      saleType: 'normal',
+      deliveryMethod: 'direct',
+      storeId: product.storeId,
+      roundId: roundProduct.item.roundId,
+      roundItemId: roundProduct.item.id,
+      roundPrice: roundProduct.item.roundPrice,
+      price: roundProduct.item.roundPrice + (selection?.priceDelta ?? 0),
+      ...(selection && {
+        optionChoiceIds: selection.choiceIds,
+        optionLabel: selection.label,
+        optionPriceDelta: selection.priceDelta,
+      }),
+    };
   }
 
   function handleAddToCart(selection?: OptionSelection, chosenQuantity = quantity) {
@@ -96,20 +152,19 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
       return;
     }
 
-    const result = addItem({
-      productId: product.id,
-      name: product.name,
-      image: product.images?.[0] ?? '',
-      saleType: 'normal',
-      deliveryMethod: 'direct',
-      storeId: product.storeId,
-      quantity: chosenQuantity,
-      roundId: roundProduct.item.roundId,
-      roundItemId: roundProduct.item.id,
-      roundPrice: roundProduct.item.roundPrice,
-      ...optionFields(selection),
-    });
+    if (locked.current) return;
+    const next = roundCartItem(selection, chosenQuantity);
+    const current = cartItemWithOtherOption(cartItems, next);
+    if (current) setReplacing({ current, next });
+    else addToCart(next);
+  }
+
+  function addToCart(item: RoundCartItem) {
+    if (!lock('cart')) return;
+    const result = addItem(item);
     if (!result.ok) {
+      unlock();
+      setReplacing(null);
       setCartError(cartAddFailureMessage(result.reason));
       return;
     }
@@ -124,22 +179,12 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
       return;
     }
 
-    const checkoutItem: RoundCartItem = {
-      productId: product.id,
-      name: product.name,
-      ...optionFields(selection),
-      image: product.images?.[0] ?? '',
-      quantity: chosenQuantity,
-      saleType: 'normal',
-      deliveryMethod: 'direct',
-      storeId: product.storeId,
-      roundId: roundProduct.item.roundId,
-      roundItemId: roundProduct.item.id,
-      roundPrice: roundProduct.item.roundPrice,
-    };
+    if (!lock('buy')) return;
+    const checkoutItem = roundCartItem(selection, chosenQuantity);
     try {
       startCheckout([checkoutItem]);
     } catch {
+      unlock();
       setCartError('결제 정보를 저장하지 못했어요. 브라우저 저장소 설정을 확인해 주세요.');
       return;
     }
@@ -147,7 +192,10 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
     setCartError(null);
     const checkoutUrl = '/checkout?from=cart';
     if (!session) {
-      signIn(undefined, { callbackUrl: checkoutUrl });
+      void Promise.resolve(signIn(undefined, { callbackUrl: checkoutUrl })).catch(() => {
+        unlock();
+        setCartError('로그인 화면을 열지 못했어요. 다시 눌러 주세요.');
+      });
       return;
     }
     router.push(checkoutUrl);
@@ -159,15 +207,22 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
         className="mt-5 flex flex-row flex-nowrap items-center justify-between gap-4 py-3"
         style={{ borderTop: 'var(--border)', borderBottom: 'var(--border)' }}
       >
-        <p
-          className="m-0 p-0 leading-[1.55]"
-          style={{
-            fontWeight: 'var(--fw-bold)',
-            color: 'var(--color-text)',
-          }}
-        >
-          수량
-        </p>
+        <div>
+          <p
+            className="m-0 p-0 leading-[1.55]"
+            style={{
+              fontWeight: 'var(--fw-bold)',
+              color: 'var(--color-text)',
+            }}
+          >
+            수량
+          </p>
+          {personLimit !== null && roundProduct.isPurchasable && (
+            <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+              {perCustomerItemLimitLabel(personLimit)}
+            </p>
+          )}
+        </div>
         <div
           className="flex flex-row flex-nowrap items-center justify-start gap-1 px-1"
           style={{ background: 'var(--color-surface-muted)', borderRadius: 'var(--radius)' }}
@@ -196,8 +251,8 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
             type="button"
             className={QUANTITY_BUTTON}
             aria-label="수량 늘리기"
-            disabled={!roundProduct.isPurchasable}
-            onClick={() => setQuantity(Math.min(99, quantity + 1))}
+            disabled={!roundProduct.isPurchasable || quantity >= maxQuantity}
+            onClick={() => setQuantity(Math.min(maxQuantity, quantity + 1))}
           >
             +
           </button>
@@ -208,7 +263,8 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
         totalAmount={totalAmount}
         canBuy={roundProduct.isPurchasable}
         canAddToCart={roundProduct.isPurchasable}
-        unavailableLabel={soldOut ? '품절' : notOpenYet ? '주문 시작 전' : '주문 마감'}
+        unavailableLabel={roundBuyUnavailableLabel(roundProduct.state, roundProduct.round?.status)}
+        pending={pending}
         error={cartError}
         onAddToCart={() => handleAddToCart()}
         onBuyNow={() => handleBuyNow()}
@@ -261,12 +317,25 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
           신청 수는 판매자가 다음 회차 상품을 고를 때 참고해요. 알림 문자는 아직 보내지 않아요.
         </p>
       )}
-      {(showWish || showRestock) && (
+      {notOpenYet && isFeatureOn('open-alert') && (
+        // 아직 열리지 않은 회차는 홈과 같은 안내로 주문이 열리는 소식을 받게 한다.
+        <div className="mt-3">
+          <KakaoChannelCta />
+        </div>
+      )}
+      {!notOpenYet && (showWish || showRestock) && (
         // 다음 회차 소식은 카카오톡 채널로 받는다(찜·알림 신청은 회차가 바뀌면 이어지지 않는다).
         <div className="mt-3">
           <KakaoChannelCta compact title="다음 회차 소식은 카카오톡 채널로 받아 보세요" />
         </div>
       )}
+
+      <ConfirmDialog
+        state={replacing ? (pending === 'cart' ? 'submitting' : 'open') : 'closed'}
+        content={replacing && optionReplaceConfirmContent(replacing.current, replacing.next)}
+        onConfirm={() => replacing && addToCart(replacing.next)}
+        onClose={() => setReplacing(null)}
+      />
 
       {optionGroups.length > 0 && (
         <OptionSheet
@@ -275,6 +344,7 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
           groups={optionGroups}
           basePrice={roundProduct.item.roundPrice}
           initialQuantity={quantity}
+          personLimit={personLimit}
           intent={sheetIntent ?? 'cart'}
           availability={optionAvailability}
           onConfirm={(selection, chosenQuantity, intent) => {

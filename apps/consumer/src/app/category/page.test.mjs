@@ -31,7 +31,7 @@ test('회차 상품은 홈과 같은 도감 타일로 그리고 링크는 produc
   assert.match(source, /이번 주 회차/);
   // 이번 회차는 홈과 같은 마감 띠와 배송 줄을 회차 일정에서 만들어 보인다(2026-11-21 Q1-A).
   assert.match(source, /<DeadlineStrip\s+deadline=\{roundDeadline\(currentRound, Date\.now\(\)/);
-  assert.match(source, /formatRoundDeliveryPromise\(currentRound\.schedule\.deliveryEndAt\)/);
+  assert.match(source, /roundDeliveryLine\(currentRound\.schedule\.deliveryEndAt, currentPhase\)/);
   // 이번 회차 타일에는 홈과 같은 + 담기를 연결하고 같은 안내를 쓴다(2026-11-21 Q2-A). 지난 회차에는 연결하지 않는다.
   assert.equal(source.match(/onQuickAdd=\{quickAdd\}/g)?.length, 1);
   assert.match(source, /<QuickAddToast toast=\{toast\} onClose=\{closeToast\} \/>/);
