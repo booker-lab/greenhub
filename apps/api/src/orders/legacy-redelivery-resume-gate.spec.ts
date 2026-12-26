@@ -283,7 +283,7 @@ describe.each(variants)('legacy 판매자 경로 유료 재배송 결제 게이�
       expect(heldOrderCount(context)).toBe(expectedHeldCount(variant, true));
       expect(context.notifications.sendToUser).toHaveBeenLastCalledWith(
         'consumer-1',
-        'ORDER_REDELIVERY_SCHEDULED',
+        'ORDER_DELIVERING',
         { orderId: 'order-1' },
         'order-1',
         'order-transition:order-1:PREPARING:DELIVERING:hold-1',
@@ -323,7 +323,7 @@ describe.each(variants)('legacy 판매자 경로 유료 재배송 결제 게이�
       expect(context.notifications.sendToUser).toHaveBeenCalledTimes(1);
       expect(context.notifications.sendToUser).toHaveBeenCalledWith(
         'consumer-1',
-        'ORDER_REDELIVERY_SCHEDULED',
+        'ORDER_DELIVERING',
         { orderId: 'order-1' },
         'order-1',
         'order-transition:order-1:DELIVERY_HELD:DELIVERING:hold-1',

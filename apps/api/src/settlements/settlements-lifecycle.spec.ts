@@ -656,7 +656,10 @@ describe('SettlementsService 정산 lifecycle 회귀', () => {
         Promise.reject(new Error('transaction contention')),
       );
 
-      await expect(withFixedClock(() => service.confirmDueSettlements())).resolves.toBeUndefined();
+      // 나머지를 끝낸 뒤 던져 정기 작업 실패로 드러낸다.
+      await expect(withFixedClock(() => service.confirmDueSettlements())).rejects.toThrow(
+        '정산 1건을 확정하지 못했습니다.',
+      );
 
       const statuses = ['order-batch-1', 'order-batch-2']
         .map((orderId) => firestore.getData(`settlements/${orderId}`)?.['status'])

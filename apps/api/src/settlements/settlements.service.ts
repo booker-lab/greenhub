@@ -312,6 +312,7 @@ export class SettlementsService {
     }
     if (failedIds.length > 0) {
       this.logger.error(`[SettlementScheduler] confirm 실패 정산: ${failedIds.join(', ')}`);
+      throw new Error(`정산 ${failedIds.length}건을 확정하지 못했습니다.`);
     }
   }
 

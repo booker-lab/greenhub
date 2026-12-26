@@ -26,6 +26,7 @@ import {
   getAllowedTransitions,
   NOTIFICATION_MAP,
 } from './orders.helpers';
+import { isPaymentRequestedForCurrentHold } from './_lib/redelivery-fee-actions';
 import {
   assertPaidRedeliveryResume,
   isCurrentRedeliveryPaymentRequired,
@@ -1241,7 +1242,7 @@ export class OrdersLifecycleService {
   // 상태 변경이 커밋된 뒤 고객 알림을 응답과 분리해 보낸다. 같은 주문은 순서대로, 예외는 짧게 다시
   // 시도한 뒤 운영 알림으로 남긴다(OrderNoticeDispatcher). 알림은 멱등 키로 한 번만 나간다.
   // 서버 종료 중에만 알림이 끝날 때까지 기다린다. 알림 예외로 reject하지 않는다.
-  private notifyTransitionAfterCommit(
+  private async notifyTransitionAfterCommit(
     order: Record<string, unknown>,
     from: OrderStatus,
     to: OrderStatus,
@@ -1255,11 +1256,18 @@ export class OrdersLifecycleService {
       this.logger.log(
         `밤 시간이라 고객 알림을 지금 보내지 않습니다 (orderId=${orderId}, ${from}→${to}, ${night})`,
       );
-      return Promise.resolve();
+      return;
     }
-    return this.noticeDispatcher.dispatch(orderId, `${from}→${to}`, () =>
+    await this.noticeDispatcher.dispatch(orderId, `${from}→${to}`, () =>
       this.sendTransitionNotification(order, from, to, orderId, idempotencyKey, extraVariables),
     );
+    if (to !== 'DELIVERY_HELD') return;
+    // 재배송비가 있는 보류는 결제 안내를 이어서 보낸다. 재배송 준비로 돌릴 때와 같은 안내·멱등 키라 한 보류에 한 번만 간다.
+    await this.noticeDispatcher.dispatch(orderId, '보류 뒤 재배송비 결제 안내', async () => {
+      const held = (await this.firestore.doc(`orders/${orderId}`).get()).data();
+      if (held?.['status'] !== 'DELIVERY_HELD' && held?.['status'] !== 'PREPARING') return;
+      await this.sendTransitionNotification(held, 'DELIVERY_HELD', 'PREPARING', orderId);
+    });
   }
 
   private async sendTransitionNotification(
@@ -1283,7 +1291,7 @@ export class OrdersLifecycleService {
     if (
       from === 'DELIVERY_HELD' &&
       to === 'PREPARING' &&
-      !isCurrentRedeliveryPaymentRequired(order)
+      (!isCurrentRedeliveryPaymentRequired(order) || isPaymentRequestedForCurrentHold(order))
     ) {
       return;
     }
@@ -1303,7 +1311,7 @@ export class OrdersLifecycleService {
         (from === 'PREPARING' && isCurrentRedeliveryPaymentRequired(order)));
     const templateCode: string | null =
       isRedeliveryResume
-        ? 'ORDER_REDELIVERY_SCHEDULED'
+        ? 'ORDER_DELIVERING'
         : (isGroup ? GROUP_TEMPLATE_OVERRIDES[from]?.[to] : null) ??
           NOTIFICATION_MAP[from]?.[to] ??
           (to === 'CANCELLED' ? 'ORDER_CANCELLED' : null);

@@ -1,5 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { forwardRef, Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  ConflictException,
+  forwardRef,
+  Inject,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { AlertOnJobFailure } from '../common/job-failure-alert';
 import { toFirestoreData } from '../common/firestore/firestore-data';
@@ -21,6 +28,12 @@ import { textField } from '../common/text-field';
 export type NotificationTemplateCode = ApiNotificationTemplateCode;
 
 export type NotificationDeliveryStatus = 'PROCESSING' | 'SENT' | 'FAILED' | 'NEEDS_VERIFY';
+
+/**
+ * 멱등 키로 본 발송 상태. RETRY는 알리고에 닿지 않은 것이 확실해 다시 보낼 것, UNVERIFIED는 보내는 중이거나
+ * 보냈는지 모르는 것, CLOSED는 보냈거나 실패로 끝나 사람에게 넘어간 것이다.
+ */
+export type NotificationDeliveryState = 'NONE' | 'RETRY' | 'UNVERIFIED' | 'CLOSED';
 
 export { NOTIFICATION_DELIVERY_PROCESSING_LEASE_TTL_MS };
 
@@ -73,6 +86,9 @@ const ALIGO_ACCOUNT_FAILURE_GUIDE: Record<string, { title: string; action: strin
     action: 'ALIGO_SENDER_PHONE이 알리고에 승인된 발신번호인지 확인하세요.',
   },
 };
+
+const RESEND_UNAVAILABLE_MESSAGE =
+  '보낸 기록이 없어 문자로 다시 보낼 수 없어요. 전화로 알려 주세요.';
 
 @Injectable()
 export class NotificationsService {
@@ -127,12 +143,17 @@ export class NotificationsService {
     return snap.data()!['notificationPreferences'] ?? {};
   }
 
+  /**
+   * @param options.retryUnreached 부른 쪽이 같은 멱등 키로 다시 부를 때만 켠다. 알리고에 닿지 않은 실패를 운영
+   *   기록 없이 `RETRY`로 남긴다(기록을 열면 사람이 보낸 문자와 다음 자동 발송이 겹친다).
+   */
   async sendToUser(
     userId: string,
     templateCode: NotificationTemplateCode,
     variables: Record<string, string>,
     orderId?: string,
     idempotencyKey?: string,
+    options: { retryUnreached?: boolean } = {},
   ) {
     let leaseId: string | null = null;
     if (idempotencyKey) {
@@ -216,6 +237,17 @@ export class NotificationsService {
         });
       }
 
+      if (raw['providerUnreachable'] === true && idempotencyKey && options.retryUnreached) {
+        await this.finishNotificationDelivery(idempotencyKey, 'FAILED', leaseId, {
+          outcome,
+          providerReceipt,
+          attemptId,
+          retryUnreached: true,
+        });
+        await this.alertAccountLevelFailure('PROVIDER_UNREACHABLE', true);
+        return;
+      }
+
       const notificationStatus =
         outcome === 'ACCEPTED' ? 'sent' : outcome === 'UNKNOWN' ? 'pending' : 'failed';
       const notificationId = await this.logNotification({
@@ -294,23 +326,29 @@ export class NotificationsService {
     }
   }
 
-  /** 이 멱등 키로 발송을 시도한 기록이 있는지(결과와 상관없이). */
-  async hasDeliveryRecord(idempotencyKey: string): Promise<boolean> {
+  async readDeliveryState(idempotencyKey: string): Promise<NotificationDeliveryState> {
     const snap = await this.firestore
       .doc(`notificationDeliveries/${this.notificationDeliveryId(idempotencyKey)}`)
       .get();
-    return snap.exists;
+    if (!snap.exists) return 'NONE';
+    const delivery = snap.data()!;
+    if (delivery['status'] === 'NEEDS_VERIFY' || delivery['status'] === 'PROCESSING') {
+      return 'UNVERIFIED';
+    }
+    return delivery['status'] === 'FAILED' && delivery['retryUnreached'] === true
+      ? 'RETRY'
+      : 'CLOSED';
   }
 
   async resendSms(issue: Record<string, unknown>) {
     const snapshot = (issue['latestSnapshot'] as Record<string, unknown> | undefined) ?? {};
     const notificationId = snapshot['notificationId'];
     if (typeof notificationId !== 'string') {
-      throw new Error('재발송할 알림 기록을 찾을 수 없습니다.');
+      throw new ConflictException(RESEND_UNAVAILABLE_MESSAGE);
     }
     const notificationSnap = await this.firestore.doc(`notifications/${notificationId}`).get();
     if (!notificationSnap.exists) {
-      throw new Error('재발송할 알림 기록을 찾을 수 없습니다.');
+      throw new ConflictException(RESEND_UNAVAILABLE_MESSAGE);
     }
     const notification = notificationSnap.data()!;
     const phone = notification['phone'];
@@ -322,7 +360,7 @@ export class NotificationsService {
       !variables ||
       typeof variables !== 'object'
     ) {
-      throw new Error('재발송할 알림 정보가 올바르지 않습니다.');
+      throw new ConflictException(RESEND_UNAVAILABLE_MESSAGE);
     }
 
     const raw = (await this.aligo.sendSms(
@@ -914,6 +952,7 @@ export class NotificationsService {
       outcome?: ProviderOutcome | null;
       providerReceipt?: string | null;
       attemptId?: string | null;
+      retryUnreached?: boolean;
     },
   ): Promise<void> {
     if (!idempotencyKey) return;
@@ -933,6 +972,7 @@ export class NotificationsService {
         updatedAt: now,
         completedAt: status === 'SENT' ? now : null,
         needsVerify: status === 'NEEDS_VERIFY',
+        retryUnreached: detail?.retryUnreached === true,
       };
       if (detail) {
         patch['lastAttemptId'] = detail.attemptId ?? null;
@@ -952,14 +992,18 @@ export class NotificationsService {
   }
 
   // 알리고 계정 문제는 모든 고객 알림을 막으므로 주문 단위 기록과 별도로 바로 알린다.
-  private async alertAccountLevelFailure(reason: string | null | undefined) {
+  private async alertAccountLevelFailure(reason: string | null | undefined, willRetry = false) {
     if (!reason || !this.opsAlerts?.enabled) return;
     const guide = ALIGO_ACCOUNT_FAILURE_GUIDE[reason];
     if (!guide) return;
     await this.opsAlerts.send({
       level: 'critical',
       title: `알림톡 발송 막힘: ${guide.title}`,
-      lines: [guide.action, '고객 알림이 모두 실패하고 있을 수 있습니다.'],
+      lines: [
+        guide.action,
+        '고객 알림이 모두 실패하고 있을 수 있습니다.',
+        ...(willRetry ? ['이 안내는 10분마다 다시 보내요. 계속 안 되면 운영 확인에 올려요.'] : []),
+      ],
       links: [OPS_ALERT_LINKS.operations],
       dedupeKey: `aligo-account:${reason}`,
       dedupeWindowMs: 60 * 60_000,
@@ -981,7 +1025,9 @@ export class NotificationsService {
       status: 'OPEN',
       severity: 'warning',
       title: '고객 안내 최종 실패',
-      message: '알림톡 재시도와 문자 대체가 모두 실패하여 운영 확인이 필요합니다.',
+      message: notificationId
+        ? '알림톡과 문자가 모두 실패했어요. 문자로 다시 보내거나 전화로 알려 주세요.'
+        : '안내를 받을 휴대폰 번호가 없어 보내지 못했어요. 주문과 고객 정보를 확인해 주세요.',
       idempotencyKey: `customer-notice-failed:${orderId}:${templateCode}`,
       latestSnapshot: {
         orderStatus: order['status'] ?? null,
@@ -1013,8 +1059,9 @@ export class NotificationsService {
           status: 'OPEN',
           severity: 'warning',
           title: '고객 안내 확인 필요',
-          message:
-            '고객 알림을 보냈는지 확인할 수 없어요. 알리고 전송 내역을 보고, 안 갔으면 다시 알려 주세요.',
+          message: notificationId
+            ? '고객 알림을 보냈는지 확인할 수 없어요. 알리고 전송 내역을 보고, 안 갔으면 문자로 다시 보내거나 전화로 알려 주세요.'
+            : '고객 알림을 보냈는지 확인할 수 없어요. 알리고 전송 내역을 보고, 안 갔으면 전화로 알려 주세요.',
           idempotencyKey: `customer-notice-failed:${orderId}:${templateCode}`,
           latestSnapshot: {
             orderStatus: order['status'] ?? null,

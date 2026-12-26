@@ -81,7 +81,7 @@ API 내부 registry는 판매자용 legacy 코드도 추가로 지원한다.
 
 외부 API 응답에서는 `TimestampInterceptor`에 의해 timestamp가 ISO 문자열로 변환될 수 있다. 클라이언트는 Firestore 내부 객체 형태를 공개 API 계약으로 가정하지 않는다.
 
-보관: 알림 기록은 `createdAt` 기준 90일이 지나면 매일 03:00(KST) 정기 파기(`RetentionService.runScheduledPurge`)에서 지운다. 한 번에 450건씩 최대 20번(9,000건)까지 지우고 남은 것은 다음 날 이어서 지운다. 지운 기록은 운영 이슈의 SMS 재발송(`resendSms`)에서 "재발송할 알림 기록을 찾을 수 없습니다"로 거절된다. 발송 중복 방지 기록(`notificationDeliveries`)은 전화·본문이 없어 지우지 않는다.
+보관: 알림 기록은 `createdAt` 기준 90일이 지나면 매일 03:00(KST) 정기 파기(`RetentionService.runScheduledPurge`)에서 지운다. 한 번에 450건씩 최대 20번(9,000건)까지 지우고 남은 것은 다음 날 이어서 지운다. 지운 기록은 운영 이슈의 SMS 재발송(`resendSms`)에서 `409`("보낸 기록이 없어 문자로 다시 보낼 수 없어요. 전화로 알려 주세요.")로 거절된다. 발송 중복 방지 기록(`notificationDeliveries`)은 전화·본문이 없어 지우지 않는다.
 
 ## 4. 본문 registry와 변수 검증
 
@@ -172,12 +172,12 @@ ALIGO는 등록된 송신 IP의 호출만 허용한다(`code=-99 인증되지 �
 
 ALIGO의 `code=0`은 접수일 뿐이고 카카오 전달은 그 뒤에 실패할 수 있다([공식 문서](https://smartsms.aligo.in/alimapi.html)).
 
-- 알림톡 요청에 대체문자(`failover=Y`, `fsubject_1`, 알림톡과 같은 본문의 `fmessage_1`)를 싣는다. 접수된 뒤 전달이 실패하면 ALIGO가 문자를 보낸다(실패한 건만 문자 요금). 접수가 거절되면 대체문자도 없으므로 그때만 위 5의 SMS를 코드가 보낸다. 두 문자는 겹치지 않는다.
-- 접수된 알림톡은 `notifications.resultCheck`에 `PENDING`으로 남기고, 10분 감시 작업(`NoticeWatchService.checkAlimtalkResults`)이 3분·10분·30분·2시간·8시간·26시간 뒤 최대 여섯 번 `/akv10/history/detail/`로 결과를 묻는다. 끝난 상태는 `DELIVERED`, `SMS_FALLBACK`(대체문자 번호 `smid`가 있음), `FAILED`, `UNCONFIRMED`다.
-- `FAILED`면 운영 기록(`CUSTOMER_NOTICE_FAILED`, `failureStage=alimtalk_result`)을 연다. `SMS_FALLBACK`은 사유만 6시간에 한 번 텔레그램으로 알린다. 26시간이 지나도 결과가 없어 `UNCONFIRMED`로 닫으면 건수만 텔레그램으로 알린다. 조회가 모두 실패하면 정기 작업 실패로 드러난다.
+- 알림톡 요청에 대체문자(`failover=Y`, `fsubject_1`, 알림톡 본문 앞에 `[그린러브] `를 붙인 `fmessage_1`)를 싣는다. 직접 보내는 SMS도 본문 앞에 같은 말을 붙인다. 알림톡 본문과 템플릿, 알림 기록의 본문은 그대로다. 접수된 뒤 전달이 실패하면 ALIGO가 문자를 보낸다(실패한 건만 문자 요금). 접수가 거절되면 대체문자도 없으므로 그때만 위 5의 SMS를 코드가 보낸다. 두 문자는 겹치지 않는다.
+- 접수된 알림톡은 `notifications.resultCheck`에 `PENDING`으로 남기고, 10분 감시 작업(`NoticeWatchService.checkAlimtalkResults`)이 10분·1시간·6시간·26시간 뒤 최대 네 번 `/akv10/history/detail/`로 결과를 묻는다. 끝난 상태는 `DELIVERED`, `SMS_FALLBACK`(대체문자 번호 `smid`가 있음), `FAILED`, `UNCONFIRMED`다.
+- `FAILED`면 운영 기록(`CUSTOMER_NOTICE_FAILED`, `failureStage=alimtalk_result`)을 연다. `SMS_FALLBACK`은 사유만 6시간에 한 번 텔레그램으로 알린다. 26시간이 지나도 결과가 없어 `UNCONFIRMED`로 닫으면 건수만 묶어 텔레그램으로 알린다. 조회가 한 건도 되지 않은 실행이 두 번 이어지면 "알림톡 결과를 조회하지 못하고 있어요"로 알린다(실행 수는 `jobLeases/ops-watch-alimtalk-lookup`). 조회 실패는 정기 작업 실패로 보지 않는다. 두 알림 모두 09:00~21:00에 하루 한 번만 보낸다.
 - 공식 문서가 성공일 때의 `rslt` 값을 밝히지 않아 결과를 셋으로 나눈다. `0`이거나 성공 문구면 전달, 대체문자 번호(`smid`)가 있거나 `rslt_message`가 분명한 실패 문구(실패·않음·차단·불가·없음·오류·초과·거부·만료. "오류 없음" 같은 문구는 뺀다)면 실패, 나머지는 모르는 값이다.
 - 모르는 값은 실패로 보지 않는다. 운영 기록을 열지 않고 `UNCONFIRMED`로 닫으며 받은 `rslt`와 사유를 `resultCheck`에 남긴다. 텔레그램은 09:00~21:00에 값·사유별 건수로 묶어 하루 한 번만 보낸다(그날 뒤에 생긴 것은 다음 날 아침에 보낸다). 번호처럼 보이는 숫자는 지우고 본문은 싣지 않는다.
-- 문자 없는 실패와 모르는 값은 대체문자 번호가 늦게 붙을 수 있어 두 번째 조회에서 확정한다. 대체문자 자체의 도착 여부는 확인하지 않는다.
+- 대체문자 번호가 늦게 붙을 수 있어 첫 조회를 10분 뒤에 한다. 문자 없는 실패와 모르는 값은 그 조회에서 확정한다. 대체문자 자체의 도착 여부는 확인하지 않는다.
 - 직접 근거: `apps/api/src/notifications/alimtalk-result-watch.spec.ts`.
 
 ### 재시도 backoff와 provider 오류 분류 — `NOTIFICATION_RETRY_BACKOFF_POLICY`
@@ -287,11 +287,29 @@ provider 응답은 `classifyAlimtalkProviderError()`/`classifySmsProviderError()
 결제 확정 직후 발송 기록을 만들기 전에 서버가 꺼지면 접수 안내가 흔적 없이 빠진다. 10분 감시 작업의 `MissingAcceptedNoticeService`가 최근 24시간 안에 확정된 `ACCEPTED` 회차 주문 가운데 다음을 모두 만족하는 것을 찾아 같은 멱등 키 `payment-confirmed:{orderId}`로 보낸다.
 
 - 확정된 지 10분이 지났다. 확정 시각은 같은 트랜잭션이 만든 `payments/{orderId}.createdAt`으로 본다.
-- `payment-confirmed:{orderId}` 발송 기록이 없다. 실패했거나 확인이 필요한 기록이 있으면 다시 보내지 않는다.
+- `payment-confirmed:{orderId}` 발송 기록이 없거나, 이 작업이 보내다 알리고에 닿지 않아 다시 보낼 기록(`retryUnreached`)이다. 실패로 끝났거나 확인이 필요한 기록이 있으면 다시 보내지 않는다.
 - 그 주문의 `ORDER_ACCEPTED` 알림 기록이 없다(멱등 키 없이 보내던 때의 주문에 두 번 보내지 않는다).
-- 취소가 진행 중이 아니다.
+- 취소가 진행 중이 아니다. 다시 보내기 전에 준비를 시작한 주문에는 준비 안내가 가므로 보내지 않는다.
 
 직접 근거: `apps/api/src/ops-watch/missing-accepted-notice.spec.ts`.
+
+### 감시 작업이 보내는 안내(아침 완료 안내, 빠진 접수 안내)
+
+두 작업은 `NoticeBatch`(`apps/api/src/ops-watch/notice-batch.ts`)로 한 건씩 차례로 보낸다. 남은 것은 다음 10분 실행이 발송 기록을 보고 이어서 보낸다.
+
+| 한 건의 결과 | 그 건 | 그 실행 |
+|---|---|---|
+| 접수됨 | `SENT` | 다음 건으로 간다 |
+| 알리고가 답으로 거절함(번호·템플릿·잔액 등) | `FAILED`, 운영 기록 | 다음 건으로 간다 |
+| 보냈는지 모름 | `NEEDS_VERIFY`, 운영 기록. 다시 보내지 않는다 | 멈춘다 |
+| 알림톡과 문자가 모두 알리고에 닿지 않음(`providerUnreachable`), 포기 시각 전 | `FAILED`와 `retryUnreached: true`. 다음 실행이 같은 멱등 키로 다시 보낸다 | 멈춘다 |
+| 같은 실패, 포기 시각부터 | `FAILED`, 운영 기록 | 다음 건으로 간다 |
+
+- 포기 시각은 아침 완료 안내가 09:00(서울), 빠진 접수 안내가 결제 확정 2시간 뒤다. 그 뒤에는 자동으로 다시 보내지 않고 사람이 운영 기록에서 문자를 보낸다.
+- 다시 보낼 건은 운영 기록과 `notifications` 기록을 남기지 않는다. 운영 기록을 열면 사람이 보낸 문자와 다음 자동 발송이 겹칠 수 있기 때문이다. 사람은 처음 닿지 않은 때 오는 "알림톡 발송 막힘: 알리고 연결 실패" 긴급 알림(1시간에 한 번)으로 안다.
+- 한 실행은 25초가 지나면 새 건을 시작하지 않는다.
+- 주문 상태를 바꾸거나 결제가 확정될 때 바로 보내는 안내는 이어 보내는 작업이 없으므로, 닿지 않으면 지금처럼 바로 운영 기록을 연다.
+- 직접 근거: `apps/api/src/orders/night-notice.spec.ts`, `apps/api/src/ops-watch/missing-accepted-notice.spec.ts`.
 
 ### 밤 시간 고객 알림 (2026-12-25 사용자 결정)
 
@@ -299,16 +317,20 @@ provider 응답은 `classifyAlimtalkProviderError()`/`classifySmsProviderError()
 
 | 알림 | 21:00~07:00 |
 |---|---|
-| 배송 시작(`ORDER_DELIVERING`), 보류 뒤 다시 배송 시작(`ORDER_REDELIVERY_SCHEDULED`) | 보내지 않는다. 나중에도 보내지 않는다 |
+| 배송 시작(`ORDER_DELIVERING`, 보류 뒤 다시 배송 시작 포함) | 보내지 않는다. 나중에도 보내지 않는다 |
 | 배송 완료(`ORDER_DELIVERED`) | 아침 7시부터 보낸다 |
-| 배송 보류(`ORDER_DELIVERY_HELD`)와 그 밖의 알림 | 바로 보낸다 |
+| 배송 보류(`ORDER_DELIVERY_HELD`), 재배송비 결제 안내(`ORDER_REDELIVERY_PAYMENT_REQUESTED`)와 그 밖의 알림 | 바로 보낸다 |
 
-- 아침 발송은 예약을 메모리에 두지 않는다. 10분 감시 작업의 `MorningDeliveryNoticeService`가 07:00~21:00에 "지난밤에 완료됐고 완료 알림 기록(`notificationDeliveries`)이 없는 주문"을 찾아 평소와 같은 멱등 키 `order-transition:{orderId}:DELIVERING:DELIVERED`로 보낸다. 서버가 다시 켜져도 빠지거나 겹치지 않는다. 실패했거나 확인이 필요한 기록이 있으면 다시 보내지 않는다(운영 기록이 맡는다).
+- 아침 발송은 예약을 메모리에 두지 않는다. 10분 감시 작업의 `MorningDeliveryNoticeService`가 07:00~21:00에 "지난밤에 완료됐고 완료 알림 기록(`notificationDeliveries`)이 없거나 다시 보낼 것(`retryUnreached`)인 주문"을 찾아 평소와 같은 멱등 키 `order-transition:{orderId}:DELIVERING:DELIVERED`로 보낸다. 서버가 다시 켜져도 빠지거나 겹치지 않는다. 실패로 끝났거나 확인이 필요한 기록이 있으면 다시 보내지 않는다(운영 기록이 맡는다). 멈추고 이어 보내는 규칙은 아래 "감시 작업이 보내는 안내"를 따른다.
 - 그사이 취소·환불되었거나 고객이 후기를 남긴 주문에는 보내지 않는다.
 - 공동구매 묶음 알림과 거점 수령 주문에는 적용하지 않는다.
 - 직접 근거: `apps/api/src/orders/night-notice.spec.ts`.
 
 운영 이슈에서 명시적으로 SMS 재발송하는 경로는 기존 실패 알림 기록의 전화번호·template code·variables를 사용해 `AligoClient.sendSms()`를 호출한다.
+
+- 끝난 주문에는 그 끝을 알리는 안내만 다시 보낸다: 배송 완료(`DELIVERED`)는 `ORDER_DELIVERED`·`GROUP_DELIVERED`, 취소(`CANCELLED`)는 `ORDER_CANCELLED`·`GROUP_CANCELLED_LACK`·`GROUP_CANCELLED_SELF`. 고객 사유 종결은 다시 보낼 안내가 없다.
+- 재배송비 결제 안내(`ORDER_REDELIVERY_PAYMENT_REQUESTED`)는 손님의 결제를 기다릴 때만 다시 보낸다.
+- 보낼 수 없으면 `409`와 까닭을 준다: 끝난 주문의 지난 안내, 이미 결제했거나 받을 것이 없는 재배송비의 결제 안내, 다시 보낼 알림 기록이 없음(휴대폰 번호가 없었거나 보관 기간이 지남), 다른 조치가 진행 중. 이미 닫힌 기록은 닫힌 그대로 돌려준다.
 
 ## 9. 사용자 API와 선택 마케팅 동의
 
@@ -457,6 +479,7 @@ state → withdrawal → retention evidence → sender gating의 lifecycle을 �
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-26 | 감시 작업이 보내는 안내는 알리고에 닿지 않으면 멈췄다가 다시 보내고(아침 9시, 확정 2시간 뒤까지) 한 실행을 25초로 제한한다. 재배송비 결제 안내는 결제를 기다릴 때만 문자로 다시 보낸다 |
 | 2026-12-25 | 읽지 못한 알림톡 결과 값은 실패로 보지 않고 하루 한 번 묶어 알린다. 빠진 접수 안내를 감시 작업이 찾아 보낸다 |
 | 2026-12-25 | 밤 시간(21:00~07:00) 배송 시작 알림 생략, 완료 알림 아침 7시 발송 |
 | 2026-12-25 | 접수·환불·소비자 취소 안내를 `OrderNoticeDispatcher`로 보내고 접수 안내에 멱등 키를 둔다 |

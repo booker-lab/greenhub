@@ -16,6 +16,7 @@ import { FirestoreService } from '../firestore/firestore.service';
 import { OperationsService } from '../operations/operations.service';
 import { DELIVERY_HOLD_REASONS } from '../orders/dto/update-status.dto';
 import { CANCELLATION_IN_PROGRESS_STATUSES } from '../orders/order-cancellation-state';
+import { readRedeliveryFeeState } from '../orders/redelivery-fee-state';
 import { isCurrentRedeliveryPaymentRequired } from '../orders/redelivery-resume-gate';
 import {
   isStoppedCancellation,
@@ -256,7 +257,11 @@ export class AdminWorkQueueService {
       isCurrentRedeliveryPaymentRequired(doc.data()),
     );
     const capped = held.capped || preparing.capped;
-    const rows = [...held.docs, ...waitingPayment].map((doc) => {
+    const docs = [...held.docs, ...waitingPayment];
+    const feeStates = await Promise.all(
+      docs.map((doc) => readRedeliveryFeeState(this.firestore, doc.id, doc.data())),
+    );
+    const rows = docs.map((doc, index) => {
       const order = doc.data();
       const hold = order['deliveryHold'] as DocRecord | null | undefined;
       const reasonCode = hold?.['reasonCode'];
@@ -270,6 +275,7 @@ export class AdminWorkQueueService {
           ? (reasonCode as DeliveryHoldReasonCode)
           : null,
         nextDeliveryAt: isoOrNull(hold?.['nextDeliveryAt']),
+        redeliveryFeeState: feeStates[index],
       };
     });
     return this.toSection(rows, (row) => row.heldAt, capped);
