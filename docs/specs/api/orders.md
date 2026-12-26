@@ -254,6 +254,8 @@ GET   /orders/:orderId
 POST  /stores/:storeId/orders/validate-cart
 POST  /stores/:storeId/orders
 GET   /stores/:storeId/orders
+POST  /stores/:storeId/orders/search
+POST  /stores/:storeId/orders/phone-search
 GET   /stores/:storeId/orders/summary
 GET   /stores/:storeId/orders/package-labels?roundId=
 GET   /stores/:storeId/orders/packing-list?roundId=
@@ -280,6 +282,10 @@ PATCH /stores/:storeId/orders/:orderId/hub-confirm
 - `?scope=archive&limit=&cursor=`: 끝난 주문(완료·취소)을 최신순 `limit`건씩(기본 50, 최대 100) `{ orders, hasMore, nextCursor }`로 준다. `cursor`는 앞 응답의 `nextCursor`이며 같은 매장 주문만 받는다.
 - `scope`·`roundId`는 다른 조건(`status`·`saleType`·`userId`)이나 서로와 함께 쓸 수 없고, `limit`·`cursor`는 `scope=archive`에서만 받는다(400).
 - 범위 없이 부르면 기존처럼 모든 기간의 주문 배열이다(이전 화면 호환).
+- `POST /stores/:storeId/orders/search`(판매자·관리자, 200): 본문 `{ query }`(공백을 뺀 2자 이상, 50자 이하)로 전화번호나 배송 주소가 맞는 그 가게의 주문을 찾아 목록과 같은 칸의 배열로 준다. 전화번호와 주소는 서버에서만 견주고 응답·URL·접속 로그에 싣지 않는다.
+  - 전화는 숫자·하이픈·공백·괄호·`+`·`.`만 있고 숫자가 4~20자리일 때, 판매자에게 보이는 연락처의 숫자와 견준다.
+  - 주소는 기본 주소와 상세 주소를 이은 글자를 띄어쓰기와 대소문자를 무시하고 견준다. 숫자로 시작하면 다른 숫자의 중간부터는 맞지 않는다("302호"는 "1302호"를 찾지 않는다). "호"로 끝나면 "101-302"처럼 적은 상세 주소도 찾는다.
+  - `phone-search`(본문 `{ phone }`)는 이미 배포된 판매자 앱이 쓰는 전화 전용 검색이다.
 - `GET /stores/:storeId/orders/summary`: 끝난 주문 상태별 건수 `{ archivedStatusCounts: { DELIVERED, PICKED_UP, REVIEWED, CANCELLED } }`. 목록 없이 Firestore 집계(count)로 센다.
 - `GET /stores/:storeId/orders/package-labels?roundId=`(판매자·관리자): 회차 포장 라벨 일괄 출력용 행 배열(`RoundPackageLabelRow`, 주문번호 순). 포장 라벨 문구(`packageLabel`)가 있고 `PENDING`·`CANCELLED`·`CLOSED_UNDELIVERED`·취소 진행 중이 아닌 주문만 담고, 칸은 주문 id·주문번호·주문자 이름·선물 받는 분 이름·라벨 문구·상품(이름·수량·고른 옵션 이름)뿐이다(주소·전화 없음). `roundId`가 없거나 `[A-Za-z0-9_-]{1,128}`이 아니면 400. 판매자 회차 상세(판매 중·마감)의 "포장 라벨 CSV 내려받기"가 쓴다.
 - `GET /stores/:storeId/orders/packing-list?roundId=`(판매자·관리자): 회차 포장 목록 행 배열(`RoundPackingRow`, 주문번호 오름차순, 없으면 id). 권한·`roundId` 검사·제외 상태(`PENDING`·`CANCELLED`·`CLOSED_UNDELIVERED`)는 `package-labels`와 같은 코드를 쓴다.
@@ -656,6 +662,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-27 | §6 판매자 주문 검색 `POST /stores/:storeId/orders/search`(전화번호·배송 주소) 추가 |
 | 2026-12-27 | §7 판매자 상세에 배송 완료 시각 `deliveredAt`과 도착 사진 `deliveryPhotoUrl` 추가 |
 | 2026-12-26 | §5 결제하지 않은 주문을 셀 때 결제 문서도 확인함 |
 | 2026-12-26 | §5 "주문 처리 밀림" 알림의 30분은 서버마다 따로임을 적음 |

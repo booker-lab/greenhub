@@ -47,6 +47,11 @@ import {
   projectSellerOrder,
   SELLER_PHONE_SEARCH_MIN_DIGITS,
 } from './seller-order-read-model';
+import {
+  SELLER_ORDER_SEARCH_MAX_LENGTH,
+  SELLER_ORDER_SEARCH_MIN_LENGTH,
+  sellerOrderSearchMatcher,
+} from './seller-order-search';
 
 type OrderRequester = Pick<JwtPayload, 'sub' | 'role'>;
 type OrderRequesterInput = OrderRequester | string;
@@ -56,6 +61,8 @@ export interface StoreOrdersQuery {
   status?: string;
   saleType?: string;
   phone?: string;
+  /** 전화번호나 배송 주소로 찾기(목록 응답에 두 값을 싣지 않고 서버에서만 견준다). */
+  search?: string;
   scope?: string;
   roundId?: string;
   limit?: unknown;
@@ -187,6 +194,14 @@ export class OrdersQueryService {
       );
     }
 
+    const matchesSearch =
+      query.search === undefined ? null : sellerOrderSearchMatcher(query.search);
+    if (query.search !== undefined && matchesSearch === null) {
+      throw new BadRequestException(
+        `검색어는 ${SELLER_ORDER_SEARCH_MIN_LENGTH}~${SELLER_ORDER_SEARCH_MAX_LENGTH}자여야 합니다.`,
+      );
+    }
+
     let ref = this.firestore.collection('orders').where('storeId', '==', storeId) as any;
 
     if (query.userId) {
@@ -210,9 +225,11 @@ export class OrdersQueryService {
     }
 
     const snap = await ref.get();
-    const docs = phoneDigits
-      ? snap.docs.filter((d: any) => matchesSellerPhoneSearch(d.data(), phoneDigits))
-      : snap.docs;
+    const docs = snap.docs.filter(
+      (d: any) =>
+        (phoneDigits === null || matchesSellerPhoneSearch(d.data(), phoneDigits)) &&
+        (matchesSearch === null || matchesSearch(d.data())),
+    );
     return this.projectOrderList(docs, requester);
   }
 
@@ -277,7 +294,8 @@ export class OrdersQueryService {
 
   private assertOrderListQuery(query: StoreOrdersQuery) {
     const narrowed = query.scope !== undefined || query.roundId !== undefined;
-    if (narrowed && (query.userId || query.status || query.saleType || query.phone !== undefined)) {
+    const filtered = [query.userId, query.status, query.saleType].some(Boolean);
+    if (narrowed && (filtered || query.phone !== undefined || query.search !== undefined)) {
       throw new BadRequestException('scope·roundId는 다른 조회 조건과 함께 쓸 수 없습니다.');
     }
     if (query.scope !== undefined && query.roundId !== undefined) {

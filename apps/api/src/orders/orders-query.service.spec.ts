@@ -402,6 +402,101 @@ describe('OrdersQueryService 조회 권한', () => {
     for (const order of list) expect(order).not.toHaveProperty('orderItems');
   });
 
+  describe('판매자 주문 검색(전화번호·주소)', () => {
+    const order = (storeId: string, address: string, addressDetail: string, phone: string) => ({
+      storeId,
+      buyerName: '김손님',
+      deliveryPhone: phone,
+      status: 'PREPARING',
+      deliveryAddress: { address, addressDetail, zipCode: '17379' },
+    });
+    const searchRecords: RecordMap = {
+      'stores/store-1': { ownerId: 'seller-1' },
+      'stores/store-2': { ownerId: 'seller-2' },
+      'orders/a-302': order('store-1', '경기도 이천시 증신로 20', '101동 302호', '010-1111-5678'),
+      'orders/b-1302': order('store-1', '경기도 이천시 증신로 20', '101동 1302호', '010-2222-0000'),
+      'orders/c-dash': order(
+        'store-1',
+        '경기도 이천시 부발읍 경충대로 2091',
+        '103-302',
+        '010-3333-0000',
+      ),
+      'orders/d-dong': order('store-1', '경기도 이천시 갈산로 12', '302동 101호', '010-4444-0000'),
+      'orders/e-hub': { storeId: 'store-1', status: 'PREPARING', deliveryMethod: 'hub' },
+      'orders/f-other': order('store-2', '경기도 이천시 증신로 20', '101동 302호', '010-1111-5678'),
+    };
+    const seller = requester('seller-1', 'seller');
+    const makeService = () => new OrdersQueryService(makeFirestore(searchRecords) as never);
+    const find = async (search: string) =>
+      (await makeService().getOrders('store-1', seller, { search })).map(
+        (found: { id: string }) => found.id,
+      );
+
+    it.each([
+      ['302호', ['a-302', 'c-dash']],
+      ['302 호', ['a-302', 'c-dash']],
+      ['101동 302호', ['a-302']],
+      ['101동302호', ['a-302']],
+      ['103동 302호', ['c-dash']],
+      ['103-302', ['c-dash']],
+      ['1302호', ['b-1302']],
+      ['302동', ['d-dong']],
+      ['증신로20', ['a-302', 'b-1302']],
+      ['부발읍', ['c-dash']],
+      ['이천시 갈산', ['d-dong']],
+      // 띄어 쓴 번지와 동을 이은 숫자로는 찾지 않는다("20 101동"의 "2010").
+      ['2010', []],
+      // 정규식 기호는 글자 그대로 견준다.
+      ['.*', []],
+      ['(302', []],
+    ])('주소 "%s"로 찾는다', async (query, expected) => {
+      await expect(find(query)).resolves.toEqual(expected);
+    });
+
+    it('숫자 4자리부터는 전화번호로도 찾고, 글자가 섞이면 전화로 찾지 않는다', async () => {
+      await expect(find('5678')).resolves.toEqual(['a-302']);
+      await expect(find('010-4444-0000')).resolves.toEqual(['d-dong']);
+      await expect(find('김5678')).resolves.toEqual([]);
+      await expect(find('567')).resolves.toEqual([]);
+    });
+
+    it('응답은 주문 목록과 같은 칸이라 주소도 전화번호도 없다', async () => {
+      const [found] = await makeService().getOrders('store-1', seller, { search: '101동 302호' });
+      const listed = await makeService().getOrders('store-1', seller, {});
+      expect(found).toEqual(listed.find((each: { id: string }) => each.id === 'a-302'));
+      expect(JSON.stringify(found)).not.toMatch(/증신로|302호|010-/);
+    });
+
+    it('다른 가게 주문은 나오지 않고, 다른 가게·손님·기사의 검색은 거부한다', async () => {
+      await expect(find('302호')).resolves.not.toContain('f-other');
+      for (const [storeId, user] of [
+        ['store-2', seller],
+        ['store-1', requester('seller-2', 'seller')],
+        ['store-1', requester('consumer-1', 'consumer')],
+        ['store-1', requester('driver-1', 'driver')],
+      ] as const) {
+        await expect(
+          makeService().getOrders(storeId, user, { search: '302호' }),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+      }
+    });
+
+    it('한 글자이거나 너무 길거나 다른 범위와 함께 온 검색은 거부한다', async () => {
+      for (const query of [
+        { search: '' },
+        { search: ' 3 ' },
+        { search: '가'.repeat(51) },
+        { search: '302호', scope: 'active' },
+        { search: '302호', roundId: 'round-1' },
+      ]) {
+        await expect(makeService().getOrders('store-1', seller, query)).rejects.toBeInstanceOf(
+          BadRequestException,
+        );
+      }
+    });
+  });
+
+
   describe('판매자 목록 전화 검색', () => {
     const phoneRecords: RecordMap = {
       'stores/store-1': { ownerId: 'seller-1' },

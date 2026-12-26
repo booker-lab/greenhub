@@ -254,6 +254,36 @@ describe('매장 주문 HTTP 입력 검증', () => {
     });
   });
 
+  describe('POST search', () => {
+    const search = () => http().post('/stores/store-1/orders/search');
+
+    it('검색어를 본문으로 받아 주문 만들기가 아니라 검색으로만 넘긴다', async () => {
+      const response = await search().send({ query: '101동 302호' }).expect(200);
+      expect(response.body).toEqual([{ id: 'order-1' }]);
+      expect(ordersService.getOrders).toHaveBeenCalledWith('store-1', user, {
+        search: '101동 302호',
+      });
+      expect(ordersService.createOrder).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['본문 없음', undefined],
+      ['검색어 없음', {}],
+      ['숫자 검색어', { query: 302 }],
+      ['배열 검색어', { query: ['302호'] }],
+      ['객체 검색어', { query: { $gt: '' } }],
+      ['한 글자', { query: ' 3 ' }],
+      ['너무 긴 검색어', { query: '가'.repeat(51) }],
+      ['다른 필터 동봉', { query: '302호', status: 'PREPARING' }],
+    ])('%s는 400이고 서비스에 닿지 않는다', async (_label, body) => {
+      const req = search();
+      await (body === undefined ? req : req.send(body)).expect(400);
+      expect(ordersService.getOrders).not.toHaveBeenCalled();
+      expect(ordersService.createOrder).not.toHaveBeenCalled();
+    });
+  });
+
+
   describe('POST phone-search', () => {
     const search = () => http().post('/stores/store-1/orders/phone-search');
 
