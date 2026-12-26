@@ -123,6 +123,7 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
     issues,
     unreadableCount,
     loading: operationsLoading,
+    hasLoaded: operationsLoaded,
     actionIssueId,
     error: operationsError,
     reload: reloadOperations,
@@ -396,6 +397,7 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
             issues={issues}
             unreadableCount={unreadableCount}
             loading={operationsLoading}
+            hasLoaded={operationsLoaded}
             actionIssueId={actionIssueId}
             error={operationsError}
             onReload={reloadOperations}
