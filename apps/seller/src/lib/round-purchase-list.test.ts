@@ -1,6 +1,11 @@
 import type { SaleRoundItem } from '@greenhub/shared';
 import { describe, expect, it } from 'vitest';
-import { buildRoundPurchaseList, isPurchaseListRound, isRoundOrder } from './round-purchase-list';
+import {
+  buildRoundPurchaseList,
+  formatPurchaseReadAt,
+  isPurchaseListRound,
+  isRoundOrder,
+} from './round-purchase-list';
 
 function item(
   id: string,
@@ -75,5 +80,16 @@ describe('isRoundOrder', () => {
     expect(isRoundOrder({ roundId: 'round-1' })).toBe(true);
     expect(isRoundOrder({ roundId: null })).toBe(false);
     expect(isRoundOrder({})).toBe(false);
+  });
+});
+
+describe('formatPurchaseReadAt', () => {
+  it('읽은 때를 한국 시간의 날짜와 시각으로 쓴다', () => {
+    expect(formatPurchaseReadAt(Date.parse('2027-01-24T22:02:00.000Z'))).toBe(
+      '1월 25일 07:02 기준',
+    );
+    expect(formatPurchaseReadAt(Date.parse('2027-01-24T15:05:00.000Z'))).toBe(
+      '1월 25일 00:05 기준',
+    );
   });
 });
