@@ -24,6 +24,11 @@ export function getRoundAction(status: SaleRoundStatus): RoundAction | null {
   return null;
 }
 
+/** 예약하자마자 주문이 열리는 회차인지. 서버는 주문 시작 시각이 지난 판매 예정 회차를 바로 연다. */
+export function opensOnSchedule(round: Pick<SaleRound, 'schedule'>, nowMs: number): boolean {
+  return Date.parse(round.schedule.orderOpenAt) <= nowMs;
+}
+
 /** 서버는 작성 중·판매 예정이고 취소가 걸리지 않은 회차만 수정을 받는다. 그 밖에는 읽기 전용. */
 export function isRoundEditable(round: Pick<SaleRound, 'status' | 'cancellation'>): boolean {
   return (round.status === 'DRAFT' || round.status === 'SCHEDULED') && round.cancellation == null;
