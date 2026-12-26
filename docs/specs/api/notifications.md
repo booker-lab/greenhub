@@ -313,7 +313,7 @@ provider 응답은 `classifyAlimtalkProviderError()`/`classifySmsProviderError()
 
 ### 밤 시간 고객 알림 (2026-12-25 사용자 결정)
 
-서울 시각 21:00~07:00에는 자는 고객을 깨우지 않게 다음처럼 한다. 07:00~21:00은 바로 보낸다. 코드: `apps/api/src/orders/night-notice.ts`.
+서울 시각 21:00~07:00에는 자는 고객을 깨우지 않게 다음처럼 한다. 07:00~21:00은 바로 보낸다. 코드: `apps/api/src/orders/night-notice.ts`(시간대는 공용 `packages/shared/src/night-notice.ts`). 기사 앱의 배송 시작·재개 확인 창도 같은 시간대에 "밤에는 손님에게 시작 알림이 가지 않아요."라고 알린다.
 
 | 알림 | 21:00~07:00 |
 |---|---|

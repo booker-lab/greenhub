@@ -148,7 +148,7 @@ test.describe('드라이버 회차 직배송 화면 계약', () => {
     await page.getByRole('button', { name: '1곳 배송 시작', exact: true }).click();
 
     const batchDialog = page.getByRole('dialog', { name: '1곳 배송을 시작할까요?' });
-    await expect(batchDialog.getByText('손님 1명에게 배송 시작 알림이 바로 가고 되돌릴 수 없어요.')).toBeVisible();
+    await expect(batchDialog.getByText(/^(손님 1명에게 배송 시작 알림이 바로 가고|밤에는 손님에게 시작 알림이 가지 않아요\. 시작하면) 되돌릴 수 없어요\.$/)).toBeVisible();
     await expect(batchDialog.getByText('경기도 이천시 테스트로 1', { exact: true })).toBeVisible();
     await batchDialog.getByRole('button', { name: '취소' }).click();
     await expect(batchDialog).toHaveCount(0);
@@ -173,7 +173,7 @@ test.describe('드라이버 회차 직배송 화면 계약', () => {
     await page.getByRole('button', { name: '수거 완료 / 배송 시작' }).click();
     // 손님 알림이 가는 전환이라 확인 창에서 한 번 더 확인한다(D-02). 확인 전에는 요청을 보내지 않는다.
     const startDialog = page.getByRole('dialog', { name: '배송을 시작할까요?' });
-    await expect(startDialog.getByText('손님에게 배송 시작 알림이 가요.')).toBeVisible();
+    await expect(startDialog.getByText(/^(손님에게 배송 시작 알림이 가요|밤에는 손님에게 시작 알림이 가지 않아요)\.$/)).toBeVisible();
     await startDialog.getByRole('button', { name: '배송 시작', exact: true }).click();
 
     await expect(page.getByText('배송 중')).toBeVisible();
@@ -310,7 +310,7 @@ test.describe('드라이버 회차 직배송 화면 계약', () => {
     await expect(page.getByText('재배송비 결제 완료')).toBeVisible();
     await page.getByRole('button', { name: '배송 재개' }).click();
     const resumeDialog = page.getByRole('dialog', { name: '배송을 다시 시작할까요?' });
-    await expect(resumeDialog.getByText('손님에게 재배송 일정 알림이 가요.')).toBeVisible();
+    await expect(resumeDialog.getByText(/^(손님에게 재배송 일정 알림이 가요|밤에는 손님에게 시작 알림이 가지 않아요)\.$/)).toBeVisible();
     await resumeDialog.getByRole('button', { name: '배송 재개', exact: true }).click();
 
     // 재개 PATCH(재배송 알림톡 멱등 기록·발송 포함)와 상세 재조회가 끝나야 배송 중으로 바뀐다.
