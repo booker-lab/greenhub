@@ -522,31 +522,20 @@ test('두 결제수단에 같은 채널 키를 넣으면 FAIL', async () => {
   );
 });
 
-test('앱이 읽지 않는 PORTONE 이름을 알린다', async () => {
-  const typo = prodEnv('env_typo', 'NEXT_PUBLIC_PORTONE_CARD_CHANEL_KEY');
-  const { summary, out, calls } = await runChannels([typo, KAKAO_ENV], { env_kakao: KAKAO_KEY });
-  assert.equal(summary.checks.consumer_payment_env_names_known, null);
-  assert.match(
-    statusLine(out, 'consumer_payment_env_names_known'),
-    /UNKNOWN - 앱이 읽지 않는 이름: NEXT_PUBLIC_PORTONE_CARD_CHANEL_KEY$/,
-  );
-  assert.match(out, /^ {2}카드: 없음$/m);
-  assert.ok(!calls.some(({ url }) => url.includes('/env/env_typo')));
-});
-
-test('변수 이름처럼 보이지 않는 이름은 개수만 알리고 그대로 찍지 않는다', async () => {
-  const names = ['PORTONE_whsec_DUMMY', 'portone_card_dummy1', 'PORTONE_KEY_7F3A'];
-  const strange = names.map((name, index) => prodEnv(`env_strange_${index}`, name));
-  const typo = prodEnv('env_typo', 'NEXT_PUBLIC_PORTONE_CARD_KEY');
-  const { summary, out } = await runChannels([...strange, typo, KAKAO_ENV], {
+test('앱이 읽지 않는 PORTONE 이름은 개수만 알리고 이름은 찍지 않는다', async () => {
+  const names = ['NEXT_PUBLIC_PORTONE_CARD_CHANEL_KEY', 'PORTONE_whsec_DUMMY', 'PORTONE_ABCDXYZ'];
+  const unknown = names.map((name, index) => prodEnv(`env_unknown_${index}`, name));
+  const { summary, out, calls } = await runChannels([...unknown, KAKAO_ENV], {
     env_kakao: KAKAO_KEY,
   });
   assert.equal(summary.checks.consumer_payment_env_names_known, null);
   assert.match(
     statusLine(out, 'consumer_payment_env_names_known'),
-    /이름: NEXT_PUBLIC_PORTONE_CARD_KEY, 모양이 다른 이름 3개\(Vercel에서 확인\)$/,
+    /UNKNOWN - 앱이 읽지 않는 이름 3개\(Vercel에서 확인\)$/,
   );
   for (const name of names) assert.ok(!out.includes(name), name);
+  assert.match(out, /^ {2}카드: 없음$/m);
+  assert.ok(!calls.some(({ url }) => url.includes('/env/env_unknown_')));
 });
 
 test('손님 화면을 만든 뒤에 바뀐 키는 아직 들어가지 않았다고 알리고, 배포한 뒤에는 PASS', async () => {

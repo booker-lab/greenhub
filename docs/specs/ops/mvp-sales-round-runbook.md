@@ -131,7 +131,7 @@ BACKLOG `NEXT`의 "실제 결제·환불 1건 시험"이 이 절차다.
    - 서버(Railway)의 `PORTONE_WEBHOOK_SECRET`은 `V2 실연동` 탭에서 발급한 시크릿이어야 한다. 같은 값인지 모르면 그 탭에서 시크릿을 하나 더 발급해(모드마다 2개까지) 서버에 넣는다. 쓰던 시크릿은 실제 결제의 웹훅이 성공한 뒤에 만료시킨다. 테스트 시크릿은 `PORTONE_WEBHOOK_SECRET_TEST`에 그대로 두고, 첫 회차가 끝난 뒤에 지운다.
    - 서버 변수를 바꾸면 서버가 다시 뜨므로 다음 배포 전에 바꾸고, 바꿨으면 Cloud Run 예비 서버의 같은 비밀값도 맞춘다.
    - 저장한 뒤 같은 탭의 `호출 테스트`를 누르고 서버 로그를 본다. `webhook rejected: reason=signature_mismatch`가 나오면 시크릿이 다른 것이다. `webhook verified`가 나오면 같은 것이다. `reason=missing_credentials`면 서명 없이 온 것이라 이 방법으로는 알 수 없고, 실제 결제의 웹훅 결과로 확인한다.
-4. `Production config check`를 다시 실행해 요약의 "운영 설정 점검"을 본다. 실패가 없고, LIVE로 연 결제수단만 "있음"이며 "마지막 변경"이 방금 바꾼 때여야 한다. `consumer_payment_env_deployed`는 배포 전이라 `UNKNOWN`이 맞다. 앱이 읽지 않는 이름이 나오면 이름을 잘못 적은 것이다.
+4. `Production config check`를 다시 실행해 요약의 "운영 설정 점검"을 본다. 실패가 없고, LIVE로 연 결제수단만 "있음"이며 "마지막 변경"이 방금 바꾼 때여야 한다. `consumer_payment_env_deployed`는 배포 전이라 `UNKNOWN`이 맞다. 앱이 읽지 않는 이름이 있다고 나오면 Vercel 환경 변수 목록에서 이름을 잘못 적은 것을 찾는다.
 5. `Production deploy`로 새 SHA를 배포한다(`scope`는 `all`). 요약에서 손님 앱이 `deployed`인지 본다. `skipped`면 새 키가 들어가지 않은 것이므로 같은 SHA로 `scope`는 `consumer`, `rebuild`를 켜고 다시 실행한다.
 6. `Production config check`에서 `consumer_payment_env_deployed`가 `PASS`인지 본다. 지운 키는 여기에 나오지 않으므로 다음 단계의 화면으로 확인한다.
 7. API 배포 화면에서 이전 서버가 모두 내려간 것을 확인한 뒤 시험용 회차를 연다. 소비자 앱 결제 화면에 LIVE로 연 결제수단만 보이는지, 결제수단마다 결제창이 그 결제사의 창으로 열리는지 본다. 실제로 결제하지 않을 결제수단은 창만 보고 닫는다. 이어서 아래 시험을 한다.

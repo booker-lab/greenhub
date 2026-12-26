@@ -377,9 +377,10 @@ function evaluateChannelKeys({ vercel, deployedAt }) {
   checks.consumer_channel_key_format = judge(malformed, readable.length > 0);
   checks.consumer_channel_keys_distinct = judge(shared, readable.length > 0);
 
+  // 이름 칸에 값을 잘못 붙여 넣은 변수도 여기에 올 수 있고 이 기록은 공개된다. 개수만 보인다.
   checks.consumer_payment_env_names_known =
     vercel.unknownNames.length > 0
-      ? check(UNKNOWN, `앱이 읽지 않는 이름: ${describeUnknownNames(vercel.unknownNames)}`)
+      ? check(UNKNOWN, `앱이 읽지 않는 이름 ${vercel.unknownNames.length}개(Vercel에서 확인)`)
       : check(PASS);
 
   const changed = [
@@ -396,18 +397,6 @@ function evaluateChannelKeys({ vercel, deployedAt }) {
         : check(PASS);
   }
   return checks;
-}
-
-/**
- * 이름 칸에 값을 잘못 붙여 넣은 변수도 여기에 올 수 있고 이 기록은 공개된다. 변수 이름처럼 대문자와 밑줄만 쓴 것만
- * 그대로 보이고, 나머지는 개수만 센다.
- */
-function describeUnknownNames(names) {
-  const plain = names.filter((name) => /^[A-Z_]{1,80}$/.test(name));
-  const rest = names.length - plain.length;
-  return [...plain, ...(rest > 0 ? [`모양이 다른 이름 ${rest}개(Vercel에서 확인)`] : [])].join(
-    ', ',
-  );
 }
 
 /** 결제수단마다 키가 있는지와 마지막으로 바뀐 때. 값은 내지 않는다. */
