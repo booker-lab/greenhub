@@ -35,7 +35,7 @@ function setup({
   order?: Data;
   payment?: 'PAID' | null;
   /** 있으면 실제 알림 서비스가 발송 기록을 남기며 이 발송사로 보낸다. */
-  aligo?: { sendAlimtalk: jest.Mock };
+  aligo?: { sendAlimtalk: jest.Mock; sendSms?: jest.Mock };
 } = {}) {
   const memory = createInMemoryFirestore({
     'orders/order-1': {
@@ -75,6 +75,7 @@ function setup({
   };
   const settlements = { cancelSettlement: jest.fn().mockResolvedValue({}) };
   const notifications = { sendToUser: jest.fn().mockResolvedValue(undefined) };
+  let resendSms: NotificationsService['resendSms'] | undefined;
   if (aligo) {
     const real = new NotificationsService(
       firestore,
@@ -85,6 +86,7 @@ function setup({
     notifications.sendToUser.mockImplementation((...args: Parameters<typeof real.sendToUser>) =>
       real.sendToUser(...args),
     );
+    resendSms = (issue) => real.resendSms(issue);
   }
   const notices = new InstantDispatcher();
   const capacity = new OrderCapacityService(firestore);
@@ -163,6 +165,7 @@ function setup({
       amount: { total: 30000 },
     } as never);
   return {
+    resendSms,
     loseFinishReply,
     confirmPaid,
     memory,
@@ -355,6 +358,67 @@ describe('취소 뒤 환불 안내', () => {
       await act(world);
       await world.sent();
       expect(aligo.sendAlimtalk).not.toHaveBeenCalled();
+    });
+
+    it.each(CASES)('%s: 보내다 멈춘 기록이 있으면 기한이 지나도 보내지 않는다', async (_label, order, act, notice) => {
+      const aligo = provider();
+      const world = setup({ order, aligo });
+      world.loseFinishReply();
+      await expect(act(world)).rejects.toThrow('응답 없음');
+      const id = createHash('sha256').update(notice[1]).digest('hex');
+      await world.memory.firestore.doc(`notificationDeliveries/${id}`).set({
+        status: 'PROCESSING',
+        leaseId: 'stopped',
+        leaseExpiresAt: new Date(Date.now() - 1).toISOString(),
+      });
+      await act(world);
+      await world.sent();
+      expect(aligo.sendAlimtalk).not.toHaveBeenCalled();
+    });
+
+    it.each(CASES)('%s: 실패로 끝난 안내는 문자로 다시 보냈든 아니든 보내지 않는다', async (_label, order, act) => {
+      const aligo = {
+        ...provider({ success: false, outcome: 'REJECTED' }),
+        sendSms: jest.fn().mockResolvedValue(accepted),
+      };
+      const world = setup({ order, aligo });
+      await act(world);
+      await world.sent();
+      await act(world);
+      await world.sent();
+      expect(aligo.sendAlimtalk).toHaveBeenCalledTimes(1);
+
+      const notificationId = [...world.memory.records.keys()]
+        .find((path) => path.startsWith('notifications/'))!
+        .split('/')[1];
+      await world.resendSms!({ latestSnapshot: { notificationId } });
+      await act(world);
+      await world.sent();
+      expect(aligo.sendSms).toHaveBeenCalledTimes(1);
+      expect(aligo.sendAlimtalk).toHaveBeenCalledTimes(1);
+    });
+
+    it('정산이 남아 이어서 끝낸 같은 취소도 실패로 끝난 안내를 다시 보내지 않는다', async () => {
+      const aligo = provider({ success: false, outcome: 'REJECTED' });
+      const world = setup({ aligo });
+      await world.memory.firestore
+        .doc('settlements/order-1')
+        .set({ id: 'order-1', orderId: 'order-1', status: 'pending' });
+      world.settlements.cancelSettlement.mockRejectedValueOnce(new Error('정산 실패'));
+      await expect(world.actors.consumer()).rejects.toThrow('정산 실패');
+      await world.sent();
+      await world.actors.consumer();
+      await world.sent();
+      expect(aligo.sendAlimtalk).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(CASES)('%s: 보내는 처리의 일시 오류는 전처럼 이어서 다시 보낸다', async (_label, order, act) => {
+      const aligo = provider();
+      aligo.sendAlimtalk.mockRejectedValueOnce(new Error('일시 오류'));
+      const world = setup({ order, aligo });
+      await act(world);
+      await world.sent();
+      expect(aligo.sendAlimtalk).toHaveBeenCalledTimes(2);
     });
 
     it('다른 종류로 알리기로 한 주문은 다시 불러도 보내지 않는다', async () => {

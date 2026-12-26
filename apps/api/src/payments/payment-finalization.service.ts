@@ -8,6 +8,7 @@ import {
   REFUND_NOTICE_REASONS,
   refundNoticeIdempotencyKey,
 } from '../notifications/refund-notice-reasons';
+import { sendIfUnrecorded } from '../notifications/unrecorded-notice';
 import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
 import { OpsAlertService } from '../ops-alerts/ops-alert.service';
 import { orderAlertLink } from '../ops-alerts/ops-alert-links';
@@ -534,8 +535,8 @@ export class PaymentFinalizationService {
 
   /**
    * 늦은 결제로 환불을 끝낸 주문에 같은 결제의 확인이나 웹훅이 다시 왔을 때 부른다. 앞 시도가 환불을 저장한 뒤
-   * 안내를 맡기기 전에 멈췄을 수 있어 같은 멱등 키로 다시 맡긴다. 이미 보냈거나 보내는 중이면 키가 막고, 다른
-   * 종류로 알리기로 한 주문에는 보내지 않는다.
+   * 안내를 맡기기 전에 멈췄을 수 있어 같은 멱등 키로 다시 맡긴다. 그 키의 발송 기록이 있으면 보내지 않고, 다른
+   * 종류로 알리기로 한 주문에도 보내지 않는다.
    */
   async resendLatePaymentRefundNotice(orderId: string): Promise<void> {
     const order = (await this.firestore.doc(`orders/${orderId}`).get()).data() as
@@ -553,16 +554,21 @@ export class PaymentFinalizationService {
   // 왜 돈이 돌아왔는지 알려 준다. 같은 주문에는 멱등 키로 한 번만 나간다. 안내 실패는 환불 결과를 바꾸지 않는다.
   private async sendLatePaymentRefundNotice(order: Record<string, any>, orderId: string) {
     if (typeof order['userId'] !== 'string') return;
-    await this.notices.dispatch(orderId, 'LATE_PAYMENT 환불 안내', () =>
-      this.notifications.sendToUser(
-        order['userId'],
-        'ORDER_CANCELLED',
-        {
-          orderId: customerOrderLabel(order, orderId),
-          reason: REFUND_NOTICE_REASONS.LATE_PAYMENT,
-        },
-        orderId,
-        refundNoticeIdempotencyKey('LATE_PAYMENT', orderId),
+    const key = refundNoticeIdempotencyKey('LATE_PAYMENT', orderId);
+    await this.notices.dispatch(
+      orderId,
+      'LATE_PAYMENT 환불 안내',
+      sendIfUnrecorded(this.firestore, key, () =>
+        this.notifications.sendToUser(
+          order['userId'],
+          'ORDER_CANCELLED',
+          {
+            orderId: customerOrderLabel(order, orderId),
+            reason: REFUND_NOTICE_REASONS.LATE_PAYMENT,
+          },
+          orderId,
+          key,
+        ),
       ),
     );
   }

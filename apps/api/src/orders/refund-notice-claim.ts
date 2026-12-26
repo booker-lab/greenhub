@@ -15,7 +15,7 @@ export const REFUND_NOTICE_KIND_FIELD = 'refundNoticeKind';
 /**
  * 환불된 취소를 이 종류로 알릴지 정한다. 취소를 끝내는 트랜잭션에서 읽은 주문으로 부르고 `patch`를 같은
  * 트랜잭션에서 쓴다. 취소 요청 여럿과 늦은 결제 환불이 겹쳐도 먼저 끝낸 쪽만 알린다. 같은 종류가 다시 끝내면
- * 보내기 전에 멈췄을 수 있어 또 보내고, 발송 멱등 키가 중복을 막는다.
+ * 맡기기 전에 멈췄을 수 있어 또 맡기고, 발송 기록이 있으면 보내지 않는다(`sendIfUnrecorded`).
  */
 export function claimRefundNotice(
   order: OrderRecord,
@@ -30,7 +30,7 @@ export function claimRefundNotice(
 
 /**
  * 이미 이 종류로 알리기로 한 주문인지. 취소를 끝낸 뒤 같은 요청이 다시 오면 이 종류만 같은 멱등 키로 다시 맡긴다.
- * 앞 요청이 저장한 뒤 보내기 전에 멈췄을 수 있고, 이미 보냈으면 키가 막는다.
+ * 앞 요청이 저장한 뒤 맡기기 전에 멈췄을 때만 실제로 가고, 그 키의 발송 기록이 있으면 가지 않는다(`sendIfUnrecorded`).
  */
 export function isRefundNoticeClaimed(order: OrderRecord, kind: CancelRefundNoticeKind): boolean {
   return order[REFUND_NOTICE_KIND_FIELD] === kind;
