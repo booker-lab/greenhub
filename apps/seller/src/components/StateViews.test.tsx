@@ -35,11 +35,12 @@ describe('읽지 못한 목록을 없음이나 0으로 보이지 않는 화면',
     );
   });
 
-  it('주문 목록은 읽지 못했으면 건수를 쓰지 않는다', () => {
+  it('주문 목록은 읽거나 찾지 못했으면 건수를 쓰지 않는다', () => {
     const page = read('orders/page.tsx');
     expect(page).toContain('const unread = isUnread(error, base.hasLoaded)');
-    expect(page).toMatch(/const groupCount = [^;]*unread \|\| [^;]*\? undefined/);
-    expect(page).toMatch(/unread\s+\? undefined\s+: priorityCounts\.deliveryHeld/);
+    expect(page).toContain('const countUnknown = unread || (searching && serverSearch.error)');
+    expect(page).toMatch(/const groupCount = [^;]*countUnknown \|\| [^;]*\? undefined/);
+    expect(page).toMatch(/countUnknown\s+\? undefined\s+: priorityCounts\.deliveryHeld/);
   });
 
   it('회차 상세의 주문 건수는 주문과 같은 간격으로 다시 읽고, 읽지 못했으면 쓰지 않는다', () => {

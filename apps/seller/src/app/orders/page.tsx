@@ -273,8 +273,10 @@ export default function OrdersPage() {
     setSearchQuery('');
   };
 
+  // 전화번호·주소로 찾지 못했으면 검색에 맞는 주문이 몇 건인지 모른다.
+  const countUnknown = unread || (searching && serverSearch.error);
   const groupCount = (group: OrderGroup) =>
-    unread || (archiveCountsIncomplete && isArchiveTab(group))
+    countUnknown || (archiveCountsIncomplete && isArchiveTab(group))
       ? undefined
       : scopedGroupCounts[group];
   const statusOption = currentStatusOption(activeTab, statusFilter);
@@ -415,7 +417,7 @@ export default function OrdersPage() {
               ...option,
               count:
                 option.key === 'HELD'
-                  ? unread
+                  ? countUnknown
                     ? undefined
                     : priorityCounts.deliveryHeld
                   : option.group && groupCount(option.group),
