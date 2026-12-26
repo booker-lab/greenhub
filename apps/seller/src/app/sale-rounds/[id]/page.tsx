@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { type ReactNode, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TodayRoundCard } from '@/app/_components/TodayRoundCard';
+import { CloseTime } from '@/components/CloseTime';
 import { type ConfirmColor, ConfirmModal } from '@/components/ConfirmModal';
 import { FOOTER_SPACE, HINT, SUB_BUTTON } from '@/components/form-parts';
 import { PageHeader } from '@/components/PageHeader';
@@ -29,12 +30,7 @@ import { useStoreProducts } from '@/hooks/useStoreProducts';
 import { useVisibleRefresh } from '@/hooks/useVisibleRefresh';
 import { filterRoundOrders, showsRoundOrders } from '@/lib/round-orders';
 import { isPurchaseListRound } from '@/lib/round-purchase-list';
-import {
-  countTodayOrders,
-  formatDayTime,
-  isRoundCancelling,
-  resolveTodayStage,
-} from '@/lib/today-stage';
+import { countTodayOrders, isRoundCancelling, resolveTodayStage } from '@/lib/today-stage';
 import { Button, ButtonLink } from '../../../components/Button';
 import { RoundSalesModeNotice } from '../RoundSalesModeNotice';
 import { CLOSE_REASON_LABEL, ROUND_STATUS } from '../round-status';
@@ -148,8 +144,8 @@ function RoundSummary({
       {/* 라벨은 따로 감싸지 않는다: 회차 E2E가 상태 글자 '주문 마감'을 정확히 일치로 하나만 찾는다(seller-sale-rounds.spec.ts). */}
       <p className="m-0 mt-1 text-sm break-keep text-muted-foreground">
         주문 마감{' '}
-        <span className="font-bold whitespace-nowrap text-foreground tabular-nums">
-          {formatDayTime(round.schedule.orderCloseAt)}
+        <span className="font-bold text-foreground tabular-nums">
+          <CloseTime value={round.schedule.orderCloseAt} />
         </span>
       </p>
       {/* 수가 커지면 겹치지 않고 다음 줄로 내려간다. */}

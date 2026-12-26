@@ -14,6 +14,7 @@ import { Progress } from '@greenhub/ui/components/progress';
 import { CalendarDays, ChevronRight, Copy, Plus, RefreshCcw, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactNode, useId, useState } from 'react';
+import { CloseTime } from '@/components/CloseTime';
 import { type DataColumn, DataTable } from '@/components/DataTable';
 import {
   DATE_INPUT,
@@ -34,6 +35,7 @@ import { formatDayTime } from '@/lib/today-stage';
 import { Button, ButtonLink, LoadingButton } from '../../components/Button';
 import { Field, FieldLabel } from '../../components/Field';
 import { describeRoundAttention } from './[id]/page.logic';
+import { CloseHint } from './[id]/RoundForm.sections';
 import {
   buildCopiedSchedule,
   type CopyFormState,
@@ -155,7 +157,7 @@ function RoundCard({ round, onCopy }: { round: SaleRound; onCopy: (round: SaleRo
           { label: '주문 시작', value: formatDayTime(round.schedule.orderOpenAt) },
           {
             label: '주문 마감',
-            value: formatDayTime(round.schedule.orderCloseAt),
+            value: <CloseTime value={round.schedule.orderCloseAt} />,
             strong: true,
           },
           { label: '배송 지역', value: regionText(round) },
@@ -236,7 +238,9 @@ function roundColumns(onCopy: (round: SaleRound) => void): DataColumn<SaleRound>
           <span className="block text-muted-foreground">
             {formatDayTime(schedule.orderOpenAt)}부터
           </span>
-          <span className="block font-bold">{formatDayTime(schedule.orderCloseAt)} 마감</span>
+          <span className="block font-bold">
+            <CloseTime value={schedule.orderCloseAt} /> 마감
+          </span>
         </>
       ),
     },
@@ -537,6 +541,7 @@ export default function SaleRoundsPage() {
                     disabled={copying}
                     required
                   />
+                  <CloseHint input={copyForm.orderCloseAt} />
                 </Field>
                 {(copyValidationError || operationError) && (
                   <Alert variant="destructive" role="alert">

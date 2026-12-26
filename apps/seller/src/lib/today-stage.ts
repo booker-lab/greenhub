@@ -143,3 +143,18 @@ export function formatDayTime(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '—' : DAY_TIME.format(date);
 }
+
+const HOUR_MS = 60 * 60 * 1000;
+const KST_OFFSET_MS = 9 * HOUR_MS;
+
+/**
+ * 자정과 0시대를 손님 화면처럼 전날 밤으로 읽은 말. 예: 월요일 00:00 → "일요일 밤 12시", 00:30 → "일요일 밤 12시 30분".
+ * 그 밖의 시각이거나 읽지 못하는 값이면 null.
+ */
+export function midnightText(value: string): string | null {
+  const at = Date.parse(value);
+  const kst = new Date(at + KST_OFFSET_MS);
+  if (Number.isNaN(at) || kst.getUTCHours() !== 0) return null;
+  const minute = kst.getUTCMinutes();
+  return `${WEEKDAY.format(at - HOUR_MS)} 밤 12시${minute > 0 ? ` ${minute}분` : ''}`;
+}

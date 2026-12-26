@@ -5,6 +5,7 @@ import {
   countTodayOrders,
   formatDayTime,
   formatWeekday,
+  midnightText,
   orderTodayRounds,
   resolveTodayStage,
   TODAY_STAGE_STEP,
@@ -128,4 +129,13 @@ it('요일과 시각은 한국 시간으로 쓴다', () => {
   expect(formatDayTime('2026-09-30T15:00:00.000Z')).toBe('10월 1일 (목) 00:00');
   expect(formatDayTime('2026-10-02T05:30:00.000Z')).toBe('10월 2일 (금) 14:30');
   expect(formatDayTime('')).toBe('—');
+});
+
+it('자정과 0시대는 손님 화면처럼 전날 밤으로도 읽는다', () => {
+  // 2027-01-25(월) 00:00·00:30·01:00·23:59 KST
+  expect(midnightText('2027-01-24T15:00:00.000Z')).toBe('일요일 밤 12시');
+  expect(midnightText('2027-01-24T15:30:00.000Z')).toBe('일요일 밤 12시 30분');
+  expect(midnightText('2027-01-24T16:00:00.000Z')).toBeNull();
+  expect(midnightText('2027-01-25T14:59:00.000Z')).toBeNull();
+  expect(midnightText('')).toBeNull();
 });

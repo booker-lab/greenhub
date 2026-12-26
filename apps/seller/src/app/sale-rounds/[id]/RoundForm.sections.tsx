@@ -17,13 +17,14 @@ import Link from 'next/link';
 import { type ReactNode, useId, useState } from 'react';
 import { checkRoundPrice, MARKET_PRICE_SOURCE, roundPriceCheckText } from '@/lib/market-price';
 import { Button } from '../../../components/Button';
+import { CloseTime } from '../../../components/CloseTime';
 import { Field, FieldLabel } from '../../../components/Field';
 import { DATE_INPUT, FIELD_INPUT, HINT, INNER_BOX, InfoList } from '../../../components/form-parts';
 import { StatusChip } from '../../../components/StatusChip';
 import { WorkCard } from '../../../components/WorkCard';
 import { ACQUISITION_SOURCE_LABEL } from '../../../lib/acquisition-source';
 import { textLength } from '../../../lib/textLength';
-import { formatDayTime } from '../../../lib/today-stage';
+import { formatDayTime, midnightText } from '../../../lib/today-stage';
 import { parseKstDateTimeInput } from './RoundForm.logic';
 import { type ShareChannel, ShareChannelTabs, withShareChannel } from './ShareChannel';
 
@@ -91,6 +92,12 @@ const SCHEDULE_FIELDS = [
   ['deliveryEndAt', '배송 종료'],
 ] as const;
 
+/** 주문 마감 칸 아래: 자정이면 손님이 읽는 요일을 알린다. */
+export function CloseHint({ input }: { input: string }) {
+  const night = midnightText(parseKstDateTimeInput(input) ?? '');
+  return night && <p className={`${HINT} mt-1`}>손님에게는 {night}로 보여요.</p>;
+}
+
 export function ScheduleSection({
   draft,
   busy,
@@ -122,6 +129,7 @@ export function ScheduleSection({
               disabled={busy}
               required
             />
+            {key === 'orderCloseAt' && <CloseHint input={draft.orderCloseAt} />}
           </Field>
         ))}
       </div>
@@ -512,7 +520,8 @@ export function SavedRoundSections({
               const at = parseKstDateTimeInput(draft[key]);
               return {
                 label: key === 'orderCloseAt' ? '주문 마감 시각' : label,
-                value: formatDayTime(at ?? ''),
+                value:
+                  key === 'orderCloseAt' ? <CloseTime value={at ?? ''} /> : formatDayTime(at ?? ''),
               };
             }),
             {
