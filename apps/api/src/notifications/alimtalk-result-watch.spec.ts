@@ -290,7 +290,7 @@ describe('보낸 알림톡의 실제 결과 확인', () => {
     await h.at(23 * HOUR);
     await h.at(25 * HOUR);
     expect(texts()).toHaveLength(2);
-    const counts = (texts()[1].lines as string[]).slice(0, -1).map((line) => /(\d+)건$/.exec(line)?.[1]);
+    const counts = (texts()[1].lines).slice(0, -1).map((line) => /(\d+)건$/.exec(line)?.[1]);
     expect(counts.reduce((sum, count) => sum + Number(count), 0)).toBe(3);
     expect(JSON.stringify(texts())).not.toMatch(/본문|010\d{8}/);
     expect(h.issues()).toHaveLength(0);
