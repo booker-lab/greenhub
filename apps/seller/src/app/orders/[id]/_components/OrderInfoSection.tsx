@@ -19,7 +19,7 @@ const DATE_TIME = {
   minute: '2-digit',
 } as const;
 
-/** 상태·결제 금액·주문번호. 취소한 주문은 취소 사유를 함께 보인다. */
+/** 상태·주문 시각·주문번호. 금액은 상품 카드에 있다. 취소한 주문은 취소 사유를 함께 보인다. */
 export function OrderSummaryCard({
   order,
   groupConfig,
@@ -45,13 +45,13 @@ export function OrderSummaryCard({
             : toDate(order.createdAt).toLocaleString('ko-KR', DATE_TIME)}
         </span>
       </div>
-      <p className="m-0 mt-2 text-[28px] leading-[1.3] font-extrabold tracking-[-0.03em] tabular-nums">
-        {order.totalAmount.toLocaleString()}원
-      </p>
-      <p className="m-0 mt-0.5 font-bold tabular-nums">주문 {orderNumberText(order)}</p>
-      <p className="m-0 text-sm text-muted-foreground">
-        {order.saleType === 'group' ? '공동구매' : '일반 판매'}
-      </p>
+      <p className="m-0 mt-2 font-bold tabular-nums">주문 {orderNumberText(order)}</p>
+      {/* 회차 주문은 판매 방식이 하나뿐이라 적지 않는다. */}
+      {!order.roundId && (
+        <p className="m-0 text-sm text-muted-foreground">
+          {order.saleType === 'group' ? '공동구매' : '일반 판매'}
+        </p>
+      )}
       {cancelGuide && (
         <div className="mt-3">
           <ProblemBox>
@@ -170,25 +170,13 @@ export function OrderDeliveryCard({ order }: { order: Order }) {
             highlight
           />
         )}
-        {order.deliveryMethod !== 'hub' ? (
-          <>
-            <Row
-              label="주소"
-              value={`${order.deliveryAddress.address} ${order.deliveryAddress.addressDetail}`}
-              highlight
-            />
-            <Row label="우편번호" value={order.deliveryAddress.zipCode} />
-            <Row label="서울·경기" value={order.isMetropolitan ? '해당' : '해당 없음'} />
-          </>
-        ) : (
-          order.pickupCode && (
-            <div className="mt-2 rounded-[14px] bg-(--nav-on) p-3 text-center text-(--nav-on-text)">
-              <p className="m-0 text-sm font-bold">픽업 코드</p>
-              <p className="m-0 text-2xl font-bold tracking-[0.2em] tabular-nums">
-                {order.pickupCode}
-              </p>
-            </div>
-          )
+        {order.deliveryMethod === 'hub' && order.pickupCode && (
+          <div className="mt-2 rounded-[14px] bg-(--nav-on) p-3 text-center text-(--nav-on-text)">
+            <p className="m-0 text-sm font-bold">픽업 코드</p>
+            <p className="m-0 text-2xl font-bold tracking-[0.2em] tabular-nums">
+              {order.pickupCode}
+            </p>
+          </div>
         )}
         {order.preparedAt && (
           <Row

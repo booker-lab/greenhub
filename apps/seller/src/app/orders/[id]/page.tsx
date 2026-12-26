@@ -310,15 +310,16 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
               />
             )}
 
-            <OrderItemsCard order={order} productName={productName} />
-            <OrderBenchmarkSection order={order} />
-            <OrderGroupBuyCard order={order} groupConfig={groupConfig} />
-          </div>
-
-          <div className="flex min-w-0 flex-col gap-3">
+            {/* 전화를 받은 채로 보는 것(누구, 어디, 도착 사진)을 상품과 금액보다 먼저 둔다. */}
             <CustomerInfoSection order={order} />
             <ArrivalPhotoCard key={order.id} order={order} onReload={reload} />
             <OrderDeliveryCard order={order} />
+          </div>
+
+          <div className="flex min-w-0 flex-col gap-3">
+            <OrderItemsCard order={order} productName={productName} />
+            <OrderBenchmarkSection order={order} />
+            <OrderGroupBuyCard order={order} groupConfig={groupConfig} />
             <OrderIssuesSection
               issues={issues}
               unreadableCount={unreadableCount}

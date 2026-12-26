@@ -5,12 +5,19 @@ import { Phone } from 'lucide-react';
 import { ButtonLink } from '../../../../components/Button';
 import { WorkCard } from '../../../../components/WorkCard';
 import { orderAcquisitionLabel } from '../../../../lib/acquisition-source';
-import { displayBuyerName, displayBuyerPhone, displayRequestNote, toTelHref } from '../_lib';
+import {
+  displayBuyerName,
+  displayBuyerPhone,
+  displayDeliveryAddress,
+  displayRequestNote,
+  toTelHref,
+} from '../_lib';
 import { Row } from './OrderRow';
 
 export function CustomerInfoSection({ order }: { order: Order }) {
   const phone = displayBuyerPhone(order);
   const telHref = phone ? toTelHref(phone) : null;
+  const address = displayDeliveryAddress(order);
   const requestNote = displayRequestNote(order);
 
   return (
@@ -18,7 +25,7 @@ export function CustomerInfoSection({ order }: { order: Order }) {
       <div className="mt-2 flex flex-col gap-1.5">
         <Row label="주문자" value={displayBuyerName(order)} highlight />
         <Row label="연락처" value={phone ?? '연락처 없음'} highlight={phone !== null} />
-        <Row label="온 곳" value={orderAcquisitionLabel(order)} />
+        {address && <Row label="주소" value={address} highlight />}
         {requestNote && (
           <div className="mt-1.5 rounded-[14px] bg-(--color-deadline-surface) px-3.5 py-2.5 text-(--color-deadline-text)">
             <p className="m-0 text-sm font-bold">요청사항</p>
@@ -38,6 +45,7 @@ export function CustomerInfoSection({ order }: { order: Order }) {
             전화 걸기
           </ButtonLink>
         )}
+        <Row label="온 곳" value={orderAcquisitionLabel(order)} />
       </div>
     </WorkCard>
   );

@@ -97,6 +97,17 @@ export function displayBuyerPhone(order: Pick<Order, 'deliveryPhone'>): string |
   return order.deliveryPhone?.trim() || null;
 }
 
+/** 받는 곳("기본 주소 동·호수 (우편번호)"). 거점 픽업은 손님 주소로 가지 않으므로 null이다. */
+export function displayDeliveryAddress(
+  order: Pick<Order, 'deliveryMethod' | 'deliveryAddress'>,
+): string | null {
+  if (order.deliveryMethod === 'hub') return null;
+  const { address, addressDetail, zipCode } = order.deliveryAddress ?? {};
+  const place = [address, addressDetail].map((part) => part?.trim()).filter(Boolean);
+  if (place.length === 0) return null;
+  return [...place, zipCode && `(${zipCode})`].filter(Boolean).join(' ');
+}
+
 // 소비자 요청사항(받는 분·선물 문구·배송 요청). 없거나 공백뿐이면 영역을 그리지 않는다.
 export function displayRequestNote(order: Pick<Order, 'requestNote'>): string | null {
   return order.requestNote?.trim() || null;
