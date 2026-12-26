@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, Min } from 'class-validator';
+import { DOCUMENT_ID_MESSAGE, DOCUMENT_ID_PATTERN } from '../../common/document-id';
 
 /** 매장 주문 목록에서 거를 수 있는 주문 상태. 조회 서비스의 허용 목록과 같다. */
 export const STORE_ORDER_QUERY_STATUSES = [
@@ -46,7 +47,7 @@ export const STORE_ORDER_ARCHIVED_STATUSES = [
 export const STORE_ORDER_QUERY_SCOPES = ['active', 'archive'] as const;
 
 /** 회차 id·이어받기 위치(주문 id) 형식. 경로 구분자는 받지 않는다. */
-export const STORE_ORDER_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+export const STORE_ORDER_ID_PATTERN = DOCUMENT_ID_PATTERN;
 
 /**
  * 전화 검색어 형식. 숫자 자릿수(4~20)는 조회 서비스가 판정하고, 여기서는 판매자 화면이
@@ -59,7 +60,7 @@ const PHONE_SEARCH_PATTERN = /^[\d\s\-+().]+$/;
 export class QueryStoreOrdersDto {
   @IsOptional()
   @IsString()
-  @MaxLength(128)
+  @Matches(DOCUMENT_ID_PATTERN, { message: DOCUMENT_ID_MESSAGE })
   userId?: string;
 
   @IsOptional()

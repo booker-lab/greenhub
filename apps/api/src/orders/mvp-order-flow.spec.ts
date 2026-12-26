@@ -1285,6 +1285,7 @@ describe('MVP 회차 주문 흐름 계약', () => {
           createdAt: '2026-07-15T00:00:00.000Z',
           updatedAt: '2026-07-15T00:00:00.000Z',
         },
+        'payments/order-cancel': { id: 'order-cancel', orderId: 'order-cancel', status: 'CANCELLED' },
         'orders/order-cancel': {
           id: 'order-cancel',
           storeId: 'store-round',
@@ -1315,7 +1316,7 @@ describe('MVP 회차 주문 흐름 계약', () => {
     expect(notifications.sendToUser).toHaveBeenCalledWith(
       'user-1',
       'ORDER_CANCELLED',
-      { orderId: 'order-cancel', reason: expected },
+      { orderId: 'order-cancel', reason: `${expected} (전액 환불했습니다)` },
       'order-cancel',
       'order-transition:order-cancel:CANCELLED',
     );
@@ -1369,6 +1370,11 @@ describe('MVP 회차 주문 흐름 계약', () => {
   it('취소 저장 뒤 알림 예외가 나도 요청은 성공하고 상태·사유를 유지하며 알림을 다시 시도한다', async () => {
     const { firestore, records } = makeFirestore(
       seedRoundRecords({
+        'payments/order-notice-failure': {
+          id: 'order-notice-failure',
+          orderId: 'order-notice-failure',
+          status: 'CANCELLED',
+        },
         'orders/order-notice-failure': {
           id: 'order-notice-failure',
           storeId: 'store-round',

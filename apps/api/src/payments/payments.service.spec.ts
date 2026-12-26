@@ -441,6 +441,8 @@ describe('환불 멱등 claim', () => {
         type: 'AUTO_REFUND_FAILED',
         idempotencyKey: 'auto-refund-failed:order-1:payment-1',
       }),
+      undefined,
+      { precondition: expect.any(Function) },
     );
     expect(JSON.stringify(issueWriter.createOrMergeIssue.mock.calls[0][0])).not.toMatch(
       /token|secret|provider-payment-1/i,
@@ -715,6 +717,7 @@ describe('결제 확정 뒤 결제사 되돌림 웹훅', () => {
       finalizePaidOrder: jest.fn(),
       cancelPendingOrder: jest.fn().mockResolvedValue(false),
       recordPaymentLookupFailure: jest.fn(),
+      resendLatePaymentRefundNotice: jest.fn(),
     };
     const issueWriter = { createOrMergeIssue: jest.fn().mockResolvedValue({ id: 'issue-1' }) };
     const service = new PaymentsService(

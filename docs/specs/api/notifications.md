@@ -105,9 +105,11 @@ API 내부 registry는 판매자용 legacy 코드도 추가로 지원한다.
 - `ORDER_CANCELLED.reason`: 서버가 정규화한 취소 사유를 사용한다. 소비자 직접 취소는 자유 입력 사유 대신 고정 문구 `고객 요청`을 사용한다. 판매자 취소 사유는 입력 단계에서 100자·줄바꿈·제어문자와 이메일·전화번호·웹 주소/도메인을 400으로 거부한다(`orders-lifecycle.service.ts`).
 - 판매자가 입력한 값이 들어가는 변수(`reason`·`productName`·`hubAddress`)에 웹 주소·도메인·전화번호가 보이면 본문 렌더 때 고정 문구(`판매자 사정`·`주문 상품`·`주문 상세에서 확인해 주세요`)로 바꾼다(`notification-templates.ts` `NOTIFICATION_SELLER_TEXT_FALLBACKS`, #549). 승인된 템플릿 본문은 바꾸지 않는다.
 
-소비자 직접 취소 알림 정책(2026-09-28 결정): 회차 주문을 소비자가 주문 마감 전에 직접 취소해도 `ORDER_CANCELLED` 거래성 알림을 보낸다. 결제 전(`PENDING`) 주문과 호출 시점에 이미 `CANCELLED`인 주문은 보내지 않으며, 같은 취소의 재호출은 멱등 키 `round-consumer-cancel:<orderId>`로 한 번만 발송한다. 직접 근거: `apps/api/src/orders/legacy-consumer-cancel-convergence.spec.ts` S9~S12.
+소비자 직접 취소 알림 정책(2026-09-28 결정): 회차 주문을 소비자가 주문 마감 전에 직접 취소해도 `ORDER_CANCELLED` 거래성 알림을 보낸다. 취소를 시작할 때의 상태가 아니라 취소를 끝낼 때의 결제 문서로 정한다(2026-12-26). 본 결제가 환불됐으면 보내고 결제하지 않은 주문이면 보내지 않는다. 멱등 키는 `round-consumer-cancel:<orderId>`다. 직접 근거: `apps/api/src/orders/cancel-refund-notice.spec.ts`.
 
-고객이 요청하지 않은 환불 알림 정책(2026-10-09 결정): 회차 전체 취소, 관리자 강제 환불(회차 주문·일반 주문 모두, 일반 주문은 환불과 주문 정리가 끝까지 확정된 뒤에만), 늦은 결제 자동 환불(결제 전에 취소된 주문에 뒤늦게 확인된 결제 포함)도 `ORDER_CANCELLED`를 보낸다. 사유는 `apps/api/src/notifications/refund-notice-reasons.ts`의 상황별 고정 문구이며 파일럿 개시 전 최종 확정한다. 결제 전(`PENDING`)·이미 취소가 끝난 주문은 취소만으로는 보내지 않고(그 뒤 확인된 결제를 환불하면 `LATE_PAYMENT`를 보낸다), 실패했던 취소를 다시 처리할 때는 보낸다. 멱등 키는 `refund-notice:<ROUND_CANCELLED|ADMIN_REFUND|LATE_PAYMENT>:<orderId>`. 안내 실패는 환불·취소 결과를 바꾸지 않는다. 직접 근거: `apps/api/src/notifications/refund-notice.spec.ts`, 일반 주문 관리자 환불은 `apps/api/src/admin/admin.service.spec.ts`.
+고객이 요청하지 않은 환불 알림 정책(2026-10-09 결정): 회차 전체 취소, 관리자 강제 환불(회차 주문·일반 주문 모두, 일반 주문은 환불과 주문 정리가 끝까지 확정된 뒤에만), 늦은 결제 자동 환불(결제 전에 취소된 주문에 뒤늦게 확인된 결제 포함)도 `ORDER_CANCELLED`를 보낸다. 사유는 `apps/api/src/notifications/refund-notice-reasons.ts`의 상황별 고정 문구이며 파일럿 개시 전 최종 확정한다. 회차 주문은 소비자 직접 취소와 같이 취소를 끝낼 때 본 결제가 환불됐는지로 정한다. 결제하지 않은 주문은 취소만으로는 보내지 않고(그 뒤 확인된 결제를 환불하면 `LATE_PAYMENT`를 보낸다), 실패했던 취소를 다시 처리할 때는 보낸다. 멱등 키는 `refund-notice:<ROUND_CANCELLED|ADMIN_REFUND|LATE_PAYMENT>:<orderId>`. 안내 실패는 환불·취소 결과를 바꾸지 않는다. 직접 근거: `apps/api/src/orders/cancel-refund-notice.spec.ts`, `apps/api/src/notifications/refund-notice.spec.ts`, 일반 주문 관리자 환불은 `apps/api/src/admin/admin.service.spec.ts`.
+
+회차 주문의 취소·환불 안내는 주문마다 하나다(2026-12-26). 소비자·판매자·관리자·회차 취소와 늦은 결제 환불이 겹치면 취소나 환불을 먼저 끝낸 쪽이 같은 트랜잭션에서 `orders.refundNoticeKind`에 자기 종류를 남기고, 그 종류만 보낸다(`apps/api/src/orders/refund-notice-claim.ts`). 정산 정리가 실패해도 안내는 먼저 맡긴다. 취소나 환불을 저장한 뒤 답을 잃어 같은 요청(손님·관리자·회차 취소, 결제사 웹훅)이 다시 오면, 남겨 둔 종류와 같은 안내를 그 멱등 키의 발송 기록(`notificationDeliveries`)이 아예 없을 때만 보낸다(`apps/api/src/notifications/unrecorded-notice.ts`). 기록이 있으면 상태와 상관없이(보냄, 실패, 보내다 멈춤, 문자로 다시 보냄) 손대지 않고 감시 작업과 "운영 확인"에 맡긴다. 소비자·판매자 취소의 사유 칸에는 사유 뒤에 "(전액 환불했습니다)"를 붙이고, 100자를 넘으면 사유 쪽을 줄인다. 템플릿 본문은 바꾸지 않는다.
 
 고객 알림 본문의 `#{orderId}`에는 고객이 결제 완료·MY 주문 화면에서 보는 주문번호(`orderNumber`, 예: `20261101-000003`)를 넣는다. 주문번호가 없는 옛 주문만 문서 ID를 쓴다. 발송 기록(`notificationDeliveries.orderId`)·멱등 키·운영 이슈 연결은 계속 문서 ID를 쓴다. 직접 근거: `apps/api/src/notifications/customer-order-label.spec.ts`.
 
@@ -265,7 +267,7 @@ provider 응답은 `classifyAlimtalkProviderError()`/`classifySmsProviderError()
 - 유효한 전화번호가 없고 주문 연계 알림이면 고객 안내 실패 운영 이슈를 만든다.
 - 외부 발송 결과는 `notifications`에 기록한다.
 - 최종 실패이고 주문이 있으면 `CUSTOMER_NOTICE_FAILED` 계열 운영 이슈를 생성한다.
-- idempotency key가 주어진 알림은 `notificationDeliveries`를 사용해 `PROCESSING`/`SENT` 중복 전달을 차단한다.
+- idempotency key가 주어진 알림은 `notificationDeliveries`를 사용해 `PROCESSING`/`SENT` 중복 전달을 차단한다. 서버 여러 대가 같은 키를 동시에 맡으면 소유 기록을 커밋한 한 대만 보낸다. 커밋한 뒤 답을 잃어 트랜잭션이 다시 돌면 저장된 `leaseId`로 자기 소유를 알아보고 보낸다.
 - 실패한 전달은 `FAILED`로 닫히며 후속 운영 처리 대상이 될 수 있다.
 - 서버가 꺼져 `PROCESSING`에 멈춘 전달은 소유 기한(5분)이 지나면 10분 감시 작업이 `NEEDS_VERIFY`로 닫고 "고객 안내 확인 필요" 운영 기록을 연다. 보냈는지 모르므로 다시 보내지 않는다. 접수까지 확인된 것(`lastOutcome=ACCEPTED`)은 `SENT`로 닫는다.
 
@@ -480,6 +482,8 @@ state → withdrawal → retention evidence → sender gating의 lifecycle을 �
 | 날짜 | 내용 |
 |---|---|
 | 2026-12-26 | 감시 작업이 보내는 안내는 알리고에 닿지 않으면 멈췄다가 다시 보내고(아침 9시, 확정 2시간 뒤까지) 한 실행을 25초로 제한한다. 재배송비 결제 안내는 결제를 기다릴 때만 문자로 다시 보낸다 |
+| 2026-12-26 | 끝난 취소·늦은 결제 환불의 요청이 다시 오면 같은 종류의 안내를 발송 기록이 없을 때만 다시 맡김(§4) |
+| 2026-12-26 | 회차 주문 취소 안내를 취소가 끝난 뒤의 결제로 정하고 주문마다 하나만 보냄. 소비자·판매자 취소 사유 뒤에 환불했다는 말을 붙임(§4) |
 | 2026-12-25 | 읽지 못한 알림톡 결과 값은 실패로 보지 않고 하루 한 번 묶어 알린다. 빠진 접수 안내를 감시 작업이 찾아 보낸다 |
 | 2026-12-25 | 밤 시간(21:00~07:00) 배송 시작 알림 생략, 완료 알림 아침 7시 발송 |
 | 2026-12-25 | 접수·환불·소비자 취소 안내를 `OrderNoticeDispatcher`로 보내고 접수 안내에 멱등 키를 둔다 |
