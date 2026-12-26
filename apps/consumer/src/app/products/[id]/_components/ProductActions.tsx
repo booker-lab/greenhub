@@ -2,6 +2,7 @@
 
 import type { Product, SaleRound, SaleRoundItem } from '@greenhub/shared';
 import dynamic from 'next/dynamic';
+import type { RoundProductState } from '@/lib/round-product-state';
 import RoundDirectProductActions from './RoundDirectProductActions';
 
 // 일반 상품 구매 영역은 배송 희망일 선택(useDailyCap)이 Firestore SDK를 끌어온다.
@@ -10,7 +11,7 @@ const LegacyProductActions = dynamic(() => import('./LegacyProductActions'));
 
 export interface RoundProductActionContext {
   item: SaleRoundItem;
-  state: 'current' | 'closed' | 'sold_out';
+  state: RoundProductState;
   isPurchasable: boolean;
   /** 주문 시작 전(SCHEDULED) 안내에 쓴다. */
   round?: Pick<SaleRound, 'status'>;

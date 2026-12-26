@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import DetailExtras from '@/components/benchmark/DetailExtras';
 import PanelExtras from '@/components/benchmark/PanelExtras';
 import { useStoreProfile } from '@/hooks/useBenchmark';
+import type { RoundProductState } from '@/lib/round-product-state';
 import { resolveProductDetailSections } from '../_lib/product-detail-sections';
 import ProductActions from './ProductActions';
 import RoundDetailContent from './RoundDetailContent';
@@ -14,7 +15,7 @@ import RoundPurchasePanel, { RoundScheduleSteps } from './RoundPurchasePanel';
 interface RoundProduct {
   round: SaleRound & { items: SaleRoundItem[] };
   item: SaleRoundItem;
-  state: 'current' | 'closed' | 'sold_out';
+  state: RoundProductState;
   isPurchasable: boolean;
 }
 

@@ -7,7 +7,7 @@ import type { RoundDeadline } from '@/lib/round-deadline';
 // 마감 띠(ui-redesign-plan.md §3.1): 왼쪽에 무엇이 언제인지, 오른쪽에 남은 시간. 문구는 lib/round-deadline이 정한다.
 // 서버 렌더와 첫 화면이 어긋나지 않게 남은 시간은 마운트 뒤에만 센다.
 export default function DeadlineStrip({ deadline }: { deadline: RoundDeadline }) {
-  const { label, countdownAt, detail, closed } = deadline;
+  const { label, countdownAt, detail, note, closed } = deadline;
   const [now, setNow] = useState<number | null>(null);
 
   useEffect(() => {
@@ -47,6 +47,7 @@ export default function DeadlineStrip({ deadline }: { deadline: RoundDeadline })
         <span className="ml-auto text-end">{timeLeft ?? '\u00a0'}</span>
       )}
       {detail && <span className="ml-auto text-end">{detail}</span>}
+      {note && <span className="basis-full text-sm font-normal">{note}</span>}
     </div>
   );
 }

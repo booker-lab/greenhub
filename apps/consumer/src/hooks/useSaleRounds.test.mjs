@@ -1063,7 +1063,7 @@ test('hook: 숨은 탭은 경계 순간에 부르지 않고 화면에 돌아오�
   globalThis.document = {
     visibilityState: 'visible',
     addEventListener: (type, listener) => type === 'visibilitychange' && listeners.add(listener),
-    removeEventListener: (type, listener) => listeners.delete(listener),
+    removeEventListener: (_type, listener) => listeners.delete(listener),
   };
   t.after(() => {
     delete globalThis.document;
@@ -1095,7 +1095,7 @@ function visibleDocument(t) {
   globalThis.document = {
     visibilityState: 'visible',
     addEventListener: (type, listener) => type === 'visibilitychange' && listeners.add(listener),
-    removeEventListener: (type, listener) => listeners.delete(listener),
+    removeEventListener: (_type, listener) => listeners.delete(listener),
   };
   t.after(() => {
     delete globalThis.document;

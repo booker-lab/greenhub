@@ -20,6 +20,7 @@ import {
   packageLabelPayload,
 } from '@/components/benchmark/PackageLabelFields';
 import PageFrame from '@/components/PageFrame';
+import RoundFullNotice from '@/components/RoundFullNotice';
 import {
   type CartItem,
   isRoundCartItem,
@@ -50,7 +51,7 @@ import {
 import { pickCheckoutPrefill, prefillAddress, prefillPhone } from '@/lib/checkout-prefill';
 import {
   canReorderAfterCancel,
-  isCheckoutRoundClosed,
+  checkoutRoundBlock,
   isPendingItemLimitMessage,
   isRoundCapacityMessage,
   msUntilRoundOrderClose,
@@ -242,6 +243,7 @@ function resolveRoundCheckoutSchedule(
 
 const ROUND_STALE_PAY_MESSAGE =
   '최신 회차 정보를 불러오지 못해 지금은 결제할 수 없어요. 다시 시도한 뒤 결제해 주세요.';
+const ROUND_REOPENED_MESSAGE = '지금은 주문할 수 있어요. 결제 버튼을 한 번 더 눌러 주세요.';
 const ROUND_CHANGED_PAY_MESSAGE =
   '상품·가격·회차 정보가 바뀌어 결제할 수 없어요. 장바구니에서 바뀐 내용을 다시 확인해 주세요.';
 
@@ -834,12 +836,24 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
   // 옵션을 고른 상품은 옵션 금액을 더한 price를 쓴다(옵션이 없으면 price === roundPrice).
   const totalAmount = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const isLoading = state === 'creating' || state === 'paying';
-  const roundClosed = isCheckoutRoundClosed({
-    round: schedule?.round ?? null,
+  // 주문이 회차 때문에 거절되면 회차를 새로 읽어 마감인지 자리가 찬 것인지 가린다. 다시 열려 있으면 결제를 막지 않는다.
+  const currentRound = schedule?.round ?? null;
+  const [refusedRound, setRefusedRound] = useState<typeof currentRound>(null);
+  const refetchRounds = saleRounds.refetch;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 거절된 그때 화면이 가진 회차만 기억한다.
+  useEffect(() => {
+    if (!roundOrderClosed) return;
+    setRefusedRound(currentRound);
+    refetchRounds();
+  }, [roundOrderClosed]);
+  const roundBlock = checkoutRoundBlock({
+    round: currentRound,
     nowMillis: Date.now(),
     closedByOrderResponse: roundOrderClosed,
+    rereadAfterResponse: refusedRound !== null && refusedRound !== currentRound,
     paymentInFlight: isLoading || state === 'done',
   });
+  const roundClosed = roundBlock !== null;
   const scheduleError = resolveRoundScheduleError(saleRounds.status, saleRounds.error, !!schedule);
   const staleDetail = staleRoundsDetail(saleRounds.error);
   // 내 결제 대기 주문이 마지막 자리나 1인 상한을 잡고 있어 막힌 것일 수 있다. 그러면 그 주문을 이어서 결제하게 한다.
@@ -856,7 +870,15 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
   });
   const resumeOrder = pendingOrder.order;
   // 마감 안내가 보이면 같은 뜻의 오류(API 거절 문구·회차 확인 안내)를 겹쳐 보이지 않는다.
-  const formError = roundClosed || resumeOrder ? null : scheduleError ? failedPaymentNotice(scheduleError) : error;
+  // 거절된 뒤 회차를 새로 읽어 보니 주문을 받고 있으면 마감 문구 대신 다시 눌러 달라고 한다.
+  const payError =
+    roundOrderClosed && !roundClosed ? failedPaymentNotice(ROUND_REOPENED_MESSAGE) : error;
+  const formError =
+    roundClosed || resumeOrder
+      ? null
+      : scheduleError
+        ? failedPaymentNotice(scheduleError)
+        : payError;
   const deliveryPhoneValid = isKoreanMobilePhone(deliveryPhone.trim());
   const canPay =
     !roundClosed &&
@@ -940,10 +962,22 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
             onResume={() => router.push(pendingRoundOrderPath(resumeOrder))}
             onCart={() => router.push('/cart')}
           />
-        ) : roundClosed && pendingOrder.checking ? (
+        ) : roundClosed &&
+          (pendingOrder.checking || (roundBlock !== 'full' && saleRounds.isRefreshing)) ? (
           <p className="m-0 mb-3 text-center text-sm text-muted-foreground" role="status">
             구매 가능 여부 확인 중
           </p>
+        ) : roundBlock === 'full' ? (
+          <RoundFullNotice
+            className="mb-3"
+            checking={saleRounds.isRefreshing}
+            error={saleRounds.isStale ? saleRounds.error : null}
+            onRetry={refetchRounds}
+          >
+            <Button type="button" variant="ghost" onClick={() => router.push('/cart')}>
+              장바구니로 가기
+            </Button>
+          </RoundFullNotice>
         ) : roundClosed ? (
           <RoundClosedNotice onCart={() => router.push('/cart')} onHome={() => router.push('/')} />
         ) : undefined

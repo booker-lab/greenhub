@@ -428,6 +428,7 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
     setCheckoutHoldLimited(false);
     setPreviousPaymentUnchecked(false);
     setAlreadyPaid(null);
+    setRoundOrderClosed(false);
     setError(null);
     const isRoundOrder = options.roundItems !== undefined;
     const attemptStorage = isRoundOrder ? (readBrowserPaymentContext()?.storage ?? null) : null;

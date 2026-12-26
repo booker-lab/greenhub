@@ -1,5 +1,5 @@
 import type { SaleRound } from '@greenhub/shared';
-import { isRoundOrderClosed } from '@/lib/round-schedule-label';
+import { isRoundFull, isRoundOrderClosed } from '@/lib/round-schedule-label';
 
 // 체크아웃에 머무는 동안 회차 주문이 마감됐는지 판정한다(UX 감사 C-13).
 // 근거는 두 가지다: 결제를 누를 때 받은 주문 생성 거절 응답, 이미 가진 회차 일정·상태.
@@ -72,10 +72,12 @@ export function msUntilRoundOrderClose(orderCloseAt: string, nowMillis: number):
 
 export interface CheckoutRoundClosedInput {
   /** 장바구니와 맞춰 본 회차. 아직 모르면 null. */
-  round: Pick<SaleRound, 'status' | 'schedule'> | null;
+  round: Pick<SaleRound, 'status' | 'schedule' | 'closeReason'> | null;
   nowMillis: number;
   /** 결제를 누를 때 주문 생성 API가 회차 마감으로 거절했는지. */
   closedByOrderResponse: boolean;
+  /** 그 거절 뒤에 회차를 다시 읽었는지. 읽었으면 거절이 아니라 새로 읽은 회차로 판정한다. */
+  rereadAfterResponse?: boolean;
   /** 주문 생성·결제창 진행 중이면 결과를 기다린다(이미 만든 주문의 결제가 끝날 수 있다). */
   paymentInFlight: boolean;
 }
@@ -86,12 +88,21 @@ export function canReorderAfterCancel(
   nowMillis: number,
 ): boolean {
   if (!round || !(Date.parse(round.schedule.orderCloseAt) > nowMillis)) return false;
-  return round.status === 'OPEN' || (round.status === 'CLOSED' && round.closeReason === 'CAPACITY');
+  return round.status === 'OPEN' || isRoundFull(round, nowMillis);
 }
 
-/** 체크아웃에 회차 마감 안내를 보이고 결제 버튼을 끌지. */
-export function isCheckoutRoundClosed(input: CheckoutRoundClosedInput): boolean {
-  if (input.paymentInFlight) return false;
-  if (input.closedByOrderResponse) return true;
-  return input.round !== null && isRoundOrderClosed(input.round, input.nowMillis);
+export type CheckoutRoundBlock = 'closed' | 'full' | null;
+
+/**
+ * 체크아웃에서 결제 버튼을 끄고 보일 회차 안내. closed: 주문 마감, full: 자리가 모두 참(자리가 나면 다시 열린다),
+ * null: 막지 않는다.
+ */
+export function checkoutRoundBlock(input: CheckoutRoundClosedInput): CheckoutRoundBlock {
+  if (input.paymentInFlight) return null;
+  if (input.round !== null && isRoundFull(input.round, input.nowMillis)) return 'full';
+  if (input.round !== null && isRoundOrderClosed(input.round, input.nowMillis)) return 'closed';
+  // API의 거절 문구는 마감과 자리 참을 나누지 않는다. 회차를 다시 읽기 전까지만 마감으로 본다.
+  return input.closedByOrderResponse && !(input.round !== null && input.rereadAfterResponse)
+    ? 'closed'
+    : null;
 }

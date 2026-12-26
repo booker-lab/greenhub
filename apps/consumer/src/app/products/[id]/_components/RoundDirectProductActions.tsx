@@ -13,6 +13,7 @@ import { startCheckout } from '@/lib/checkout-start';
 import { fetchOptionAvailability } from '@/lib/benchmark-api';
 import { isFeatureOn } from '@/lib/features';
 import { type OptionAvailabilityMap, toAvailabilityMap } from '@/lib/option-availability';
+import { roundBuyUnavailableLabel } from '@/lib/round-product-state';
 import { cartAddFailureMessage } from '@/lib/round-quick-add';
 import type { RoundProductActionContext } from './ProductActions';
 import RoundBuyBar from './RoundBuyBar';
@@ -62,10 +63,13 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
   const wishlist = useRoundWishlist(wishRoundId, isFeatureOn('wishlist'));
   const restock = useRestockSubscriptions(isFeatureOn('restock-alert'));
   const [restockError, setRestockError] = useState<string | null>(null);
-  const showRestock = isFeatureOn('restock-alert') && !roundProduct.isPurchasable;
   const totalAmount = roundProduct.item.roundPrice * quantity;
   const notOpenYet = roundProduct.state === 'current' && roundProduct.round?.status === 'SCHEDULED';
-  const soldOut = roundProduct.state === 'sold_out';
+  // 다음 회차 알림 신청은 이번 회차에 살 길이 없는 상품(마감·품절)에만 둔다. 시작 전이거나 자리가 나면 살 수 있는 상품에는 두지 않는다.
+  const showRestock =
+    isFeatureOn('restock-alert') &&
+    !notOpenYet &&
+    (roundProduct.state === 'closed' || roundProduct.state === 'sold_out');
 
   async function handleRestock() {
     const subscribed = restock.ids.has(product.id);
@@ -208,7 +212,7 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
         totalAmount={totalAmount}
         canBuy={roundProduct.isPurchasable}
         canAddToCart={roundProduct.isPurchasable}
-        unavailableLabel={soldOut ? '품절' : notOpenYet ? '주문 시작 전' : '주문 마감'}
+        unavailableLabel={roundBuyUnavailableLabel(roundProduct.state, roundProduct.round?.status)}
         error={cartError}
         onAddToCart={() => handleAddToCart()}
         onBuyNow={() => handleBuyNow()}
@@ -261,7 +265,13 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
           신청 수는 판매자가 다음 회차 상품을 고를 때 참고해요. 알림 문자는 아직 보내지 않아요.
         </p>
       )}
-      {(showWish || showRestock) && (
+      {notOpenYet && isFeatureOn('open-alert') && (
+        // 아직 열리지 않은 회차는 홈과 같은 안내로 주문이 열리는 소식을 받게 한다.
+        <div className="mt-3">
+          <KakaoChannelCta />
+        </div>
+      )}
+      {!notOpenYet && (showWish || showRestock) && (
         // 다음 회차 소식은 카카오톡 채널로 받는다(찜·알림 신청은 회차가 바뀌면 이어지지 않는다).
         <div className="mt-3">
           <KakaoChannelCta compact title="다음 회차 소식은 카카오톡 채널로 받아 보세요" />

@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createRenderer } from '../../../../test-support/render.mjs';
+
+// 회차 상품의 수량·담기·구매를 실제 코드로 그려 눌러 본다. 장바구니도 실제 useCart와 브라우저 저장소(대역)를 쓴다.
+
+test.afterEach(() => {
+  delete globalThis.window;
+  delete globalThis.localStorage;
+  delete globalThis.sessionStorage;
+});
+
+const tag = (name) => (props) => ({ type: name, props, key: undefined });
+
+function storage() {
+  const values = new Map();
+  return {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, String(value)),
+    removeItem: (key) => values.delete(key),
+  };
+}
+
+function open({ state = 'current', status = 'OPEN', item = {}, product = {}, features = [] } = {}) {
+  globalThis.localStorage = storage();
+  globalThis.sessionStorage = storage();
+  globalThis.window = {
+    localStorage: globalThis.localStorage,
+    sessionStorage: globalThis.sessionStorage,
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() {},
+    location: { pathname: '/products/p1', search: '' },
+  };
+  const pushes = [];
+  const stubs = {
+    'next/navigation': { useRouter: () => ({ push: (path) => pushes.push(path) }) },
+    'next-auth/react': {
+      useSession: () => ({ data: { user: { id: 'u1' } }, status: 'authenticated' }),
+      signIn() {},
+    },
+    '@/components/Button': { Button: tag('button') },
+    '@/components/LoadingButton': { LoadingButton: tag('button') },
+    '@/components/ConfirmDialog': {
+      ConfirmDialog: ({ state: dialog, content, onConfirm, onClose }) =>
+        dialog === 'closed' || !content
+          ? null
+          : [
+              { type: 'h2', props: { children: content.title }, key: 'title' },
+              { type: 'p', props: { children: JSON.stringify(content) }, key: 'body' },
+              { type: 'button', props: { children: '닫기', onClick: onClose }, key: 'close' },
+              {
+                type: 'button',
+                props: { children: content.confirmLabel, onClick: onConfirm },
+                key: 'ok',
+              },
+            ],
+    },
+    '@/components/benchmark/OptionSheet': {
+      __esModule: true,
+      default: (props) => ({ type: 'option-sheet', props, key: undefined }),
+    },
+    '@/components/benchmark/KakaoChannelCta': {
+      __esModule: true,
+      default: ({ title = '주문이 열리면' }) => ({ type: 'aside', props: { children: title } }),
+    },
+    '@/hooks/useBenchmark': {
+      useRestockSubscriptions: () => ({ ids: new Set(), toggle: async () => 'on' }),
+      useRoundWishlist: () => ({ ids: new Set(), toggle() {} }),
+    },
+    '@/lib/features': { isFeatureOn: (key) => features.includes(key) },
+  };
+  const { load, mount } = createRenderer(stubs);
+  load('react').useSyncExternalStore = (_subscribe, snapshot) => snapshot();
+  const roundItem = {
+    id: 'i1',
+    roundId: 'r1',
+    storeId: 's1',
+    productId: 'p1',
+    roundPrice: 30000,
+    status: 'ACTIVE',
+    ...item,
+  };
+  const view = mount(load('@/app/products/[id]/_components/RoundDirectProductActions').default, {
+    product: { id: 'p1', name: 'K9', storeId: 's1', images: [], price: 1, ...product },
+    roundProduct: {
+      item: roundItem,
+      state,
+      isPurchasable: state === 'current' && status === 'OPEN',
+      round: { status },
+    },
+  });
+  view.start();
+  const nodes = () => view.update({});
+  const button = (text) =>
+    nodes().find(
+      (node) =>
+        node.type === 'button' && (node.text.trim() === text || node.props['aria-label'] === text),
+    );
+  return {
+    pushes,
+    nodes,
+    button,
+    /** 화면이 다시 그려지기 전에 같은 버튼을 잇달아 누른다. */
+    press(text, times = 1) {
+      const { onClick } = button(text).props;
+      for (let i = 0; i < times; i += 1) onClick();
+    },
+    text: () => nodes().map((node) => node.text).join('\n'),
+    sheet: () => nodes().find((node) => node.type === 'option-sheet'),
+    cart: () => JSON.parse(globalThis.localStorage.getItem('greenhub_cart') ?? '[]'),
+  };
+}
+
+test('다음 회차 알림 신청은 마감·품절 상품에만 보인다', () => {
+  const features = ['restock-alert', 'open-alert', 'wishlist'];
+  const label = '다음 회차에 다시 보고 싶어요';
+  assert.ok(open({ state: 'closed', status: 'CLOSED', features }).button(label));
+  assert.ok(open({ state: 'sold_out', features }).button(label));
+
+  const scheduled = open({ status: 'SCHEDULED', features });
+  assert.equal(scheduled.button(label), undefined);
+  assert.match(scheduled.text(), /주문이 열리면/);
+  assert.doesNotMatch(scheduled.text(), /다음 회차/);
+
+  for (const view of [open({ state: 'full', status: 'CLOSED', features }), open({ features })]) {
+    assert.equal(view.button(label), undefined);
+    assert.doesNotMatch(view.text(), /주문이 열리면/);
+  }
+});
+
+test('자리가 모두 찬 회차의 구매 버튼은 꺼진 채 자리가 찼다고 말한다', () => {
+  const view = open({ state: 'full', status: 'CLOSED' });
+  assert.equal(view.button('자리가 찼어요').props.disabled, true);
+  assert.equal(view.button('장바구니').props.disabled, true);
+  assert.doesNotMatch(view.text(), /마감/);
+});

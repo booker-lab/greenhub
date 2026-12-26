@@ -3,21 +3,26 @@ import type { ReactNode } from 'react';
 import HandwrittenNote from '@/components/HandwrittenNote';
 import { REDELIVERY_FEE_NOTICE } from '@/lib/purchase-notices';
 import { roundOrderCloseStep } from '@/lib/round-close-step';
+import type { RoundProductState } from '@/lib/round-product-state';
 import {
   formatRoundDay,
   formatRoundDeliveryPromise,
   formatRoundTime,
   formatRoundWeekdayPart,
+  isRoundDelivered,
+  ROUND_FULL_DETAIL,
+  ROUND_FULL_LABEL,
+  ROUND_FULL_TITLE,
+  roundDeliveryStepTime,
+  roundPhase,
 } from '@/lib/round-schedule-label';
 import type { SizeSection } from '../_lib/product-detail-sections';
 import { SizeFacts } from './RoundDetailSections';
 
-type RoundItemState = 'current' | 'closed' | 'sold_out';
-
 interface RoundPurchasePanelProps {
   round: SaleRound;
   item: SaleRoundItem;
-  state: RoundItemState;
+  state: RoundProductState;
   isPurchasable: boolean;
   sizeFacts: SizeSection['facts'];
   note: string | null;
@@ -28,7 +33,7 @@ interface RoundPurchasePanelProps {
 function arrivalLabel(deliveryEndAt: string, nowMillis: number): string {
   const day = formatRoundDay(deliveryEndAt);
   if (!day) return '화요일 오전 9시까지 문 앞 도착';
-  if (Date.parse(deliveryEndAt) <= nowMillis) return `배송일 ${day}`;
+  if (isRoundDelivered(deliveryEndAt, nowMillis)) return `배송일 ${day}`;
   const part = formatRoundWeekdayPart(deliveryEndAt)?.split(' ')[1];
   return `${day}${part ? ` ${part}` : ''} 도착`;
 }
@@ -118,17 +123,20 @@ export default function RoundPurchasePanel({
 }: RoundPurchasePanelProps) {
   const closed = state === 'closed';
   const soldOut = state === 'sold_out';
+  const full = state === 'full';
   const notOpenYet = !closed && round.status === 'SCHEDULED';
   // 구매할 수 없을 때만 이유를 도착일 앞에 붙인다(제목 위 상태 태그·회차 이름 라벨은 두지 않는다).
   const statusLabel = isPurchasable
     ? null
     : soldOut
       ? '품절'
-      : closed
-        ? '판매 마감'
-        : notOpenYet
-          ? '판매 예정 회차'
-          : '구매 불가';
+      : full
+        ? ROUND_FULL_LABEL
+        : closed
+          ? '판매 마감'
+          : notOpenYet
+            ? '판매 예정 회차'
+            : '구매 불가';
 
   return (
     <section
@@ -165,19 +173,22 @@ export default function RoundPurchasePanel({
 }
 
 /** 주문부터 배송까지의 일정. 수량·구매 버튼 바로 위에 둔다. 배송 지역은 사기 전에 알아야 하므로 주문을 받는 동안 버튼 위에도 쓴다. */
-export function RoundScheduleSteps({ round, state }: { round: SaleRound; state: RoundItemState }) {
+export function RoundScheduleSteps({ round, state }: { round: SaleRound; state: RoundProductState }) {
+  const now = Date.now();
+  const phase = roundPhase(round, now);
   const closed = state === 'closed';
+  const full = state === 'full';
   const notOpenYet = !closed && round.status === 'SCHEDULED';
   const steps = [
     notOpenYet
       ? { label: '주문 시작', value: formatRoundTime(round.schedule.orderOpenAt) ?? '일정 확인 중' }
       : null,
     // 마감 시각이 지난 회차는 홈과 같이 "~까지" 없이 "주문 마감됨"과 시각만 보인다.
-    roundOrderCloseStep(round, Date.now()),
+    roundOrderCloseStep(round, now),
     { label: '새벽 경매', value: formatRoundTime(round.schedule.auctionAt) ?? '일정 확인 중' },
     {
       label: '문 앞 도착',
-      value: `${formatRoundTime(round.schedule.deliveryEndAt) ?? '화요일 오전 9시'}까지`,
+      value: roundDeliveryStepTime(round.schedule.deliveryEndAt, phase) ?? '화요일 오전 9시까지',
     },
   ].filter((step): step is { label: string; value: string } => step !== null);
 
@@ -197,7 +208,17 @@ export function RoundScheduleSteps({ round, state }: { round: SaleRound; state: 
           </li>
         ))}
       </ol>
-      {!closed && !notOpenYet && (
+      {full && (
+        <div className="mt-3 rounded-lg bg-secondary px-4 py-3" role="status">
+          <p className="m-0" style={{ fontWeight: 'var(--fw-bold)' }}>
+            {ROUND_FULL_TITLE}
+          </p>
+          <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+            {ROUND_FULL_DETAIL}
+          </p>
+        </div>
+      )}
+      {!closed && !notOpenYet && !full && (
         <p
           className="m-0 mt-2.5 text-sm pc:mt-1.5"
           style={{ color: 'var(--color-text-secondary)' }}
@@ -214,7 +235,7 @@ const NOTICE_TEXT = { color: 'var(--color-text-secondary)' } as const;
 
 /**
  * 회차 상품의 필수 고지(배송 지역·기상 연기·재배송비·청약철회). 상품 설명 아래에 둔다.
- * 배송 약속은 그 회차의 문 앞 도착 시각(deliveryEndAt)으로 쓰고, 읽지 못할 때만 "화요일 오전 9시까지"(2026-11-26 사용자 결정).
+ * 배송이 끝난 회차에는 배송 약속을 쓰지 않는다. 배송 약속은 그 회차의 문 앞 도착 시각(deliveryEndAt)으로 쓰고, 읽지 못할 때만 "화요일 오전 9시까지"(2026-11-26 사용자 결정).
  */
 export function RoundPurchaseNotices({ deliveryEndAt }: { deliveryEndAt?: string | null }) {
   return (
@@ -227,7 +248,9 @@ export function RoundPurchaseNotices({ deliveryEndAt }: { deliveryEndAt?: string
           경기 이천 직접배송
         </p>
         <p style={NOTICE_TEXT}>
-          경기도 이천시 직접배송만 제공하며, {formatRoundDeliveryPromise(deliveryEndAt)}합니다.
+          {deliveryEndAt && isRoundDelivered(deliveryEndAt, Date.now())
+            ? '경기도 이천시 직접배송만 제공합니다.'
+            : `경기도 이천시 직접배송만 제공하며, ${formatRoundDeliveryPromise(deliveryEndAt)}합니다.`}
         </p>
       </div>
 

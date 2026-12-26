@@ -32,7 +32,7 @@ new Function(
 );
 const {
   ROUND_ORDER_CLOSED_MESSAGE,
-  isCheckoutRoundClosed,
+  checkoutRoundBlock,
   isPendingItemLimitMessage,
   isRoundOrderClosedRejection,
   msUntilRoundOrderClose,
@@ -153,44 +153,44 @@ test('주문 마감 시각까지 남은 시간을 타이머로 걸 수 있을 �
 test('마감 거절 응답이나 지나간 마감 시각·닫힌 상태면 마감 안내를 보인다', () => {
   const base = { round: openRound, closedByOrderResponse: false, paymentInFlight: false };
 
-  assert.equal(isCheckoutRoundClosed({ ...base, nowMillis: CLOSE_AT_MS - 1 }), false);
-  assert.equal(isCheckoutRoundClosed({ ...base, nowMillis: CLOSE_AT_MS }), true);
+  assert.equal(checkoutRoundBlock({ ...base, nowMillis: CLOSE_AT_MS - 1 }), null);
+  assert.equal(checkoutRoundBlock({ ...base, nowMillis: CLOSE_AT_MS }), 'closed');
   assert.equal(
-    isCheckoutRoundClosed({ ...base, nowMillis: CLOSE_AT_MS - 1, closedByOrderResponse: true }),
-    true,
+    checkoutRoundBlock({ ...base, nowMillis: CLOSE_AT_MS - 1, closedByOrderResponse: true }),
+    'closed',
   );
   for (const status of ['CLOSED', 'COMPLETED', 'CANCELLED']) {
     assert.equal(
-      isCheckoutRoundClosed({
+      checkoutRoundBlock({
         ...base,
         round: { ...openRound, status },
         nowMillis: CLOSE_AT_MS - 1,
       }),
-      true,
+      'closed',
       status,
     );
   }
   // 회차를 아직 모르면 일정으로는 판정하지 않고 거절 응답만 본다.
-  assert.equal(isCheckoutRoundClosed({ ...base, round: null, nowMillis: CLOSE_AT_MS }), false);
+  assert.equal(checkoutRoundBlock({ ...base, round: null, nowMillis: CLOSE_AT_MS }), null);
   assert.equal(
-    isCheckoutRoundClosed({
+    checkoutRoundBlock({
       ...base,
       round: null,
       nowMillis: CLOSE_AT_MS,
       closedByOrderResponse: true,
     }),
-    true,
+    'closed',
   );
 });
 
 test('주문 생성·결제창이 진행 중이면 마감 안내로 바꾸지 않고 결과를 기다린다', () => {
   assert.equal(
-    isCheckoutRoundClosed({
+    checkoutRoundBlock({
       round: openRound,
       nowMillis: CLOSE_AT_MS + 1,
       closedByOrderResponse: true,
       paymentInFlight: true,
     }),
-    false,
+    null,
   );
 });

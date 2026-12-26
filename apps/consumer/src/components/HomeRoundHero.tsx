@@ -40,8 +40,8 @@ interface Props {
 export default function HomeRoundHero({ round, nextRoundNotice, storeName }: Props) {
   const now = Date.now();
   const hero = homeRoundHeroState(round, now);
-  // 판매 예정·마감 뒤 제목은 글자가 많아 PC에서 더 작게 써야 두 줄에 들어간다.
-  const longTitle = hero.kind === 'scheduled' || hero.kind === 'closed';
+  // 판매 예정·자리 참·마감 뒤 제목은 글자가 많아 PC에서 더 작게 써야 두 줄에 들어간다.
+  const longTitle = hero.kind !== 'open' && hero.kind !== 'none';
   const feature = pickHomeFeature(round);
   const pending = (
     <PhotoPending
@@ -100,7 +100,13 @@ export default function HomeRoundHero({ round, nextRoundNotice, storeName }: Pro
         </div>
 
         <div className="mt-[18px] flex flex-col gap-2 pc:mt-[26px] pc:max-w-[360px]">
-          {round && hero.kind !== 'none' && (
+          {/* 자리가 모두 찬 회차는 제목이 상태를 말하므로 띠 대신 설명만 둔다. */}
+          {hero.note && (
+            <p className="m-0" style={STRONG}>
+              {hero.note}
+            </p>
+          )}
+          {round && hero.kind !== 'none' && hero.kind !== 'full' && (
             <DeadlineStrip
               deadline={roundDeadline(round, now, { fullDate: isFeatureOn('countdown-date') })}
             />

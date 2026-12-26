@@ -158,6 +158,7 @@ const requireForTest = (specifier) => {
   if (
     specifier === '@/components/Button' ||
     specifier === '@/components/PageFrame' ||
+    specifier === '@/components/RoundFullNotice' ||
     specifier === 'next/navigation' ||
     specifier === 'next/script' ||
     specifier === 'next-auth/react' ||
@@ -887,7 +888,7 @@ test('회차 checkout은 마감 거절 응답·지나간 마감 시각에 결제
   assert.match(roundCheckoutSource, /const \{[^}]*\broundOrderClosed,[^}]*\} = usePayment\(\{/);
   assert.match(
     roundCheckoutSource,
-    /isCheckoutRoundClosed\(\{\s*round: schedule\?\.round \?\? null,\s*nowMillis: Date\.now\(\),\s*closedByOrderResponse: roundOrderClosed,\s*paymentInFlight: isLoading \|\| state === 'done',\s*\}\)/,
+    /checkoutRoundBlock\(\{\s*round: currentRound,\s*nowMillis: Date\.now\(\),\s*closedByOrderResponse: roundOrderClosed,\s*rereadAfterResponse: [^,]+,\s*paymentInFlight: isLoading \|\| state === 'done',\s*\}\)/,
   );
   // 화면을 연 채 마감 시각이 지나면 그 시각에 다시 그린다.
   assert.match(roundCheckoutSource, /msUntilRoundOrderClose\(orderCloseAt, Date\.now\(\)\)/);
@@ -896,7 +897,7 @@ test('회차 checkout은 마감 거절 응답·지나간 마감 시각에 결제
   assert.match(roundCheckoutSource, /const canPay =\s*!roundClosed &&/);
   assert.match(
     roundCheckoutSource,
-    /const formError =\s*roundClosed \|\| resumeOrder\s*\? null\s*: scheduleError\s*\? failedPaymentNotice\(scheduleError\)\s*: error;/,
+    /const formError =\s*roundClosed \|\| resumeOrder\s*\? null\s*: scheduleError\s*\? failedPaymentNotice\(scheduleError\)\s*: payError;/,
   );
   assert.match(roundCheckoutSource, /error=\{formError\}/);
   assert.match(roundCheckoutSource, /closedNotice=\{[\s\S]*?\) : roundClosed \? \(\s*<RoundClosedNotice/);

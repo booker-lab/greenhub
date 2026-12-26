@@ -3,7 +3,10 @@ import { countdownTarget } from '@/lib/round-countdown';
 import {
   formatRoundNearTime,
   formatRoundTime,
+  isRoundFull,
   isRoundOrderClosed,
+  ROUND_FULL_DETAIL,
+  ROUND_FULL_TITLE,
 } from '@/lib/round-schedule-label';
 
 // 마감 띠의 문구. 회차가 아직 안 열렸으면 주문 시작까지, 주문을 받는 중이면 마감까지 센다.
@@ -16,12 +19,14 @@ export interface RoundDeadline {
   countdownAt: string | null;
   /** 세지 않을 때 오른쪽에 쓰는 글자(마감된 시각). */
   detail: string | null;
+  /** 띠 아래쪽에 한 줄 더 쓰는 설명. 자리가 모두 찬 회차에만 있다. */
+  note?: string;
   closed: boolean;
 }
 
 /** fullDate면 날짜와 요일을 늘 함께 쓴다(기능 토글 countdown-date). */
 export function roundDeadline(
-  round: Pick<SaleRound, 'status' | 'schedule'>,
+  round: Pick<SaleRound, 'status' | 'schedule' | 'closeReason'>,
   nowMillis: number,
   { fullDate = false }: { fullDate?: boolean } = {},
 ): RoundDeadline {
@@ -30,6 +35,16 @@ export function roundDeadline(
     if (typeof value !== 'string') return null;
     return fullDate ? formatRoundTime(value) : formatRoundNearTime(value, nowMillis);
   };
+
+  if (isRoundFull(round, nowMillis)) {
+    return {
+      label: ROUND_FULL_TITLE,
+      countdownAt: null,
+      detail: null,
+      note: ROUND_FULL_DETAIL,
+      closed: true,
+    };
+  }
 
   if (isRoundOrderClosed(round, nowMillis)) {
     return {

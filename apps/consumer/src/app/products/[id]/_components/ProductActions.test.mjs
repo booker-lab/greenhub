@@ -58,10 +58,9 @@ test('round_direct는 isPurchasable이 거짓이면 두 구매 동작을 모두 
     /\{totalAmount\.toLocaleString\(\)\}원<\/span>\{' '\}\s*<span className=\"whitespace-nowrap\">바로 구매<\/span>[\s\S]*?\) : \(\s*unavailableLabel/,
   );
   assert.match(buyBarSource, />\s*장바구니\s*<\/Button>/);
-  assert.match(roundSource, /const soldOut = roundProduct\.state === 'sold_out'/);
   assert.match(
     roundSource,
-    /unavailableLabel=\{soldOut \? '품절' : notOpenYet \? '주문 시작 전' : '주문 마감'\}/,
+    /unavailableLabel=\{roundBuyUnavailableLabel\(roundProduct\.state, roundProduct\.round\?\.status\)\}/,
   );
   for (const bar of [buyBarSource, ctaSource]) {
     assert.match(bar, /disabled=\{!canAddToCart\}/);

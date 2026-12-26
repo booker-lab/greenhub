@@ -18,7 +18,7 @@ import {
 import { captureAcquisition } from '@/lib/acquisition';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 import { classifyStoreProfileFailure, fetchPublicStoreProfile } from '@/lib/public-store-profile';
-import { resolveRoundProductAvailability } from '@/lib/round-product-state';
+import { type RoundProductState, resolveRoundProductAvailability } from '@/lib/round-product-state';
 import ProductActions from './_components/ProductActions';
 import ProductImages from './_components/ProductImages';
 import ProductInfo from './_components/ProductInfo';
@@ -57,7 +57,7 @@ type StoreModeState =
 interface RoundProduct {
   round: PublicSaleRound;
   item: SaleRoundItem;
-  state: 'current' | 'closed' | 'sold_out';
+  state: RoundProductState;
   isPurchasable: boolean;
 }
 
