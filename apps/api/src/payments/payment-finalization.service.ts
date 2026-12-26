@@ -25,7 +25,11 @@ import {
   isOrderCancellationInProgress,
   systemCloseReason,
 } from '../orders/order-cancellation-state';
-import { claimRefundNotice, REFUND_NOTICE_KIND_FIELD } from '../orders/refund-notice-claim';
+import {
+  claimRefundNotice,
+  isRefundNoticeClaimed,
+  REFUND_NOTICE_KIND_FIELD,
+} from '../orders/refund-notice-claim';
 import { RetentionService } from '../retention/retention.service';
 import { createPortoneRefundIdempotencyKey, PortoneClient } from './portone.client';
 import { createReadyRefundClaim, PaymentRefundService } from './payment-refund.service';
@@ -174,6 +178,7 @@ export class PaymentFinalizationService {
       return { ok: true, reason: 'payment_not_paid' };
     }
     if (!this.canFinalize(order) && !this.isCancellationSettlementCandidate(order)) {
+      await this.resendLatePaymentRefundNotice(orderId);
       return { ok: true, reason: 'already_processed' };
     }
 
@@ -345,7 +350,10 @@ export class PaymentFinalizationService {
     if (decision.kind === 'refund_cancelled_order') {
       return this.refundCancelledOrderPayment(orderId, order, autoRetryLimit);
     }
-    if (decision.kind !== 'applied') return { ok: true, reason: 'already_processed' };
+    if (decision.kind !== 'applied') {
+      await this.resendLatePaymentRefundNotice(orderId);
+      return { ok: true, reason: 'already_processed' };
+    }
 
     // 결제가 확정된 주문 한 건에 한 번만 오는 자리. 손님 알림을 늦추지 않게 기다리지 않는다.
     void this.sendNewOrderAlert(orderId, order, paymentData, newStatus);
@@ -524,6 +532,23 @@ export class PaymentFinalizationService {
     }
   }
 
+  /**
+   * 늦은 결제로 환불을 끝낸 주문에 같은 결제의 확인이나 웹훅이 다시 왔을 때 부른다. 앞 시도가 환불을 저장한 뒤
+   * 안내를 맡기기 전에 멈췄을 수 있어 같은 멱등 키로 다시 맡긴다. 이미 보냈거나 보내는 중이면 키가 막고, 다른
+   * 종류로 알리기로 한 주문에는 보내지 않는다.
+   */
+  async resendLatePaymentRefundNotice(orderId: string): Promise<void> {
+    const order = (await this.firestore.doc(`orders/${orderId}`).get()).data() as
+      | Record<string, any>
+      | undefined;
+    if (order?.['status'] !== 'CANCELLED') return;
+    // 확정 경로가 바로 환불한 주문에는 안내 종류 대신 환불 시각이 남는다.
+    const late =
+      isRefundNoticeClaimed(order, 'LATE_PAYMENT') ||
+      (!order[REFUND_NOTICE_KIND_FIELD] && order['latePaymentRefundedAt']);
+    if (late) await this.sendLatePaymentRefundNotice(order, orderId);
+  }
+
   // 결제는 됐지만 회차 한도가 없거나 이미 취소돼 자동 환불한 주문. 고객은 접수 알림을 받지 못했으므로
   // 왜 돈이 돌아왔는지 알려 준다. 같은 주문에는 멱등 키로 한 번만 나간다. 안내 실패는 환불 결과를 바꾸지 않는다.
   private async sendLatePaymentRefundNotice(order: Record<string, any>, orderId: string) {
@@ -613,7 +638,7 @@ export class PaymentFinalizationService {
       // 결제 전에 취소된 주문은 취소 때 환불 안내가 나가지 않았다. 겹친 취소가 이미 알렸으면 보내지 않는다.
       // 저장한 뒤 답을 잃어 다시 도는 중이면 이미 끝난 취소로 보이므로, 남겨 둔 안내 종류로 이어 간다.
       const notice =
-        isCancelledBeforePayment(order) || order[REFUND_NOTICE_KIND_FIELD] === 'LATE_PAYMENT'
+        isCancelledBeforePayment(order) || isRefundNoticeClaimed(order, 'LATE_PAYMENT')
           ? claimRefundNotice(order, 'LATE_PAYMENT')
           : { send: false, patch: {} };
       const result = { notifyLatePayment: notice.send };

@@ -175,6 +175,9 @@ export class PaymentsService {
     if (dto.type !== 'Transaction.Paid') {
       if (dto.type === 'Transaction.Cancelled') {
         await this.settleFinalizationRefundOnProviderCancel(orderId, order);
+        if (order['status'] === 'CANCELLED') {
+          await this.finalization.resendLatePaymentRefundNotice(orderId);
+        }
       }
       if (order['status'] === 'PENDING') return this.settlePendingOrderByProvider(orderId);
       if (PROVIDER_CANCELLATION_EVENTS.has(dto.type) || PROVIDER_DISPUTE_EVENTS.has(dto.type)) {
@@ -185,6 +188,8 @@ export class PaymentsService {
 
     const paymentData = await this.portone.getPayment(orderId);
     if (order['status'] === 'CANCELLED' && paymentData.status !== 'PAID') {
+      // 환불을 끝낸 뒤 다시 온 웹훅이면 PortOne은 이미 취소로 답한다.
+      await this.finalization.resendLatePaymentRefundNotice(orderId);
       return { ok: true, reason: 'payment_not_paid' };
     }
     const finalize = () => this.finalization.finalizePaidOrder(orderId, paymentData);

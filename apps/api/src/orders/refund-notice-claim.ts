@@ -28,6 +28,14 @@ export function claimRefundNotice(
   return { send: true, patch: { [REFUND_NOTICE_KIND_FIELD]: kind } };
 }
 
+/**
+ * 이미 이 종류로 알리기로 한 주문인지. 취소를 끝낸 뒤 같은 요청이 다시 오면 이 종류만 같은 멱등 키로 다시 맡긴다.
+ * 앞 요청이 저장한 뒤 보내기 전에 멈췄을 수 있고, 이미 보냈으면 키가 막는다.
+ */
+export function isRefundNoticeClaimed(order: OrderRecord, kind: CancelRefundNoticeKind): boolean {
+  return order[REFUND_NOTICE_KIND_FIELD] === kind;
+}
+
 export const REFUNDED_REASON_SUFFIX = ' (전액 환불했습니다)';
 /** ORDER_CANCELLED 사유 칸의 최대 글자 수(notification-templates.ts의 reason). */
 const REASON_MAX_LENGTH = 100;

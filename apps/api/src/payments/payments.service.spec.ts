@@ -717,6 +717,7 @@ describe('결제 확정 뒤 결제사 되돌림 웹훅', () => {
       recordPaymentLookupFailure: jest.fn(),
     };
     const issueWriter = { createOrMergeIssue: jest.fn().mockResolvedValue({ id: 'issue-1' }) };
+      resendLatePaymentRefundNotice: jest.fn(),
     const service = new PaymentsService(
       firestore as never,
       portone as never,

@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { createInMemoryFirestore } from '../../test/helpers/in-memory-firestore';
 import { NOTIFICATION_VARIABLE_MAX_LENGTH } from '../notifications/notification-templates';
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   REFUND_NOTICE_REASONS,
   type RefundNoticeKind,
@@ -25,7 +27,16 @@ class InstantDispatcher extends OrderNoticeDispatcher {
   }
 }
 
-function setup({ order = {}, payment = 'PAID' }: { order?: Data; payment?: 'PAID' | null } = {}) {
+function setup({
+  order = {},
+  payment = 'PAID',
+  aligo,
+}: {
+  order?: Data;
+  payment?: 'PAID' | null;
+  /** 있으면 실제 알림 서비스가 발송 기록을 남기며 이 발송사로 보낸다. */
+  aligo?: { sendAlimtalk: jest.Mock };
+} = {}) {
   const memory = createInMemoryFirestore({
     'orders/order-1': {
       id: 'order-1',
@@ -35,6 +46,8 @@ function setup({ order = {}, payment = 'PAID' }: { order?: Data; payment?: 'PAID
       schemaVersion: 2,
       roundId: 'round-1',
       status: 'ACCEPTED',
+      totalAmount: 30000,
+      deliveryPhone: '01012345678',
       ...order,
     },
     'saleRounds/round-1': {
@@ -62,6 +75,17 @@ function setup({ order = {}, payment = 'PAID' }: { order?: Data; payment?: 'PAID
   };
   const settlements = { cancelSettlement: jest.fn().mockResolvedValue({}) };
   const notifications = { sendToUser: jest.fn().mockResolvedValue(undefined) };
+  if (aligo) {
+    const real = new NotificationsService(
+      firestore,
+      aligo as never,
+      {} as never,
+      { createOrMergeIssue: jest.fn().mockResolvedValue({}) } as never,
+    );
+    notifications.sendToUser.mockImplementation((...args: Parameters<typeof real.sendToUser>) =>
+      real.sendToUser(...args),
+    );
+  }
   const notices = new InstantDispatcher();
   const capacity = new OrderCapacityService(firestore);
   const round = new RoundOrderLifecycleService(
@@ -119,7 +143,28 @@ function setup({ order = {}, payment = 'PAID' }: { order?: Data; payment?: 'PAID
     await notices.drain();
     return notifications.sendToUser.mock.calls.map((call) => [call[2].reason, call[4]]);
   };
+  /** 취소·환불을 끝내는 저장이 커밋된 뒤 답을 한 번 잃는다. */
+  const loseFinishReply = () => {
+    const run = memory.firestore.runTransaction;
+    let lost = false;
+    jest.spyOn(memory.firestore, 'runTransaction').mockImplementation(async (callback: any) => {
+      const result = await run(callback);
+      if (!lost && memory.read('orders/order-1')?.['refundNoticeKind']) {
+        lost = true;
+        throw new Error('응답 없음');
+      }
+      return result;
+    });
+  };
+  const confirmPaid = () =>
+    finalization.finalizePaidOrder('order-1', {
+      id: 'order-1',
+      status: 'PAID',
+      amount: { total: 30000 },
+    } as never);
   return {
+    loseFinishReply,
+    confirmPaid,
     memory,
     read,
     pay,
@@ -205,10 +250,10 @@ describe('취소 뒤 환불 안내', () => {
     ]);
     expect(world.payments.processRefundByOrderId.mock.calls.length).toBeGreaterThan(1);
     expect(await world.sent()).toHaveLength(1);
-    // 끝난 뒤 다시 불러도 더 가지 않는다.
+    // 끝난 뒤 다시 불러도 같은 안내를 같은 키로만 맡긴다.
     await world.actors.consumer();
     await world.actors.by('ADMIN_REFUND');
-    expect(await world.sent()).toHaveLength(1);
+    expect(new Set((await world.sent()).map(([, key]) => key)).size).toBe(1);
   });
 
   it('정산 정리가 실패해도 안내는 빠지지 않고, 이어서 끝낸 요청이 또 알리지 않는다', async () => {
@@ -219,7 +264,20 @@ describe('취소 뒤 환불 안내', () => {
       .mockRejectedValueOnce(new Error('정산 실패'))
       .mockImplementationOnce(() => settlement.update({ status: 'cancelled' }));
     await expect(world.actors.consumer()).rejects.toThrow('정산 실패');
+    expect(world.memory.read('orders/order-1')).toMatchObject({
+      status: 'CANCELLED',
+      cancellation: { status: 'LOCAL_FAILED' },
+      refundNoticeKind: 'CUSTOMER_CANCEL',
+    });
+
     await world.actors.by('ADMIN_REFUND');
+
+    expect(world.memory.read('settlements/order-1')).toMatchObject({ status: 'cancelled' });
+    expect(world.memory.read('orders/order-1')).toMatchObject({
+      status: 'CANCELLED',
+      cancellation: { status: 'COMPLETED' },
+      refundNoticeKind: 'CUSTOMER_CANCEL',
+    });
     expect(await world.sent()).toEqual([CONSUMER]);
   });
 
@@ -238,6 +296,84 @@ describe('취소 뒤 환불 안내', () => {
     await expect(world.actors.by('ADMIN_REFUND')).resolves.toEqual({
       orderId: 'order-1',
       status: 'CANCELLED',
+    });
+  });
+
+  describe('끝낸 뒤 답을 잃고 요청이 다시 올 때', () => {
+    const accepted = { success: true, outcome: 'ACCEPTED', attemptId: 'a-1' };
+    const provider = (reply: object = accepted) => ({
+      sendAlimtalk: jest.fn().mockResolvedValue(reply),
+    });
+    const lateOrder = {
+      status: 'CANCELLED',
+      cancelReason: '고객 요청',
+      cancelledBeforePaymentAt: new Date(),
+      cancellation: { status: 'COMPLETED' },
+    };
+    type World = ReturnType<typeof setup>;
+    const CASES: Array<[string, Data | undefined, (world: World) => Promise<unknown>, string[]]> = [
+      ['손님 취소', undefined, (world) => world.actors.consumer(), CONSUMER],
+      ['관리자 환불', undefined, (world) => world.actors.by('ADMIN_REFUND'), fixed('ADMIN_REFUND')],
+      ['늦은 결제 확인', lateOrder, (world) => world.confirmPaid(), fixed('LATE_PAYMENT')],
+    ];
+
+    it.each(CASES)('%s: 같은 키로 한 번 보낸다', async (_label, order, act, notice) => {
+      const aligo = provider();
+      const world = setup({ order, aligo });
+      world.loseFinishReply();
+      await expect(act(world)).rejects.toThrow('응답 없음');
+      expect(await world.sent()).toEqual([]);
+
+      await act(world);
+      expect(await world.sent()).toEqual([notice]);
+      await act(world);
+      await world.sent();
+      expect(aligo.sendAlimtalk).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(CASES)('%s: 보냈는지 모르면 다시 보내지 않는다', async (_label, order, act) => {
+      const aligo = provider({ success: false, outcome: 'UNKNOWN', needsVerify: true });
+      const world = setup({ order, aligo });
+      await act(world);
+      await world.sent();
+      await act(world);
+      await world.sent();
+      expect(aligo.sendAlimtalk).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(CASES)('%s: 다른 서버가 보내는 중이면 보내지 않는다', async (_label, order, act, notice) => {
+      const aligo = provider();
+      const world = setup({ order, aligo });
+      world.loseFinishReply();
+      await expect(act(world)).rejects.toThrow('응답 없음');
+      const id = createHash('sha256').update(notice[1]).digest('hex');
+      await world.memory.firestore.doc(`notificationDeliveries/${id}`).set({
+        status: 'PROCESSING',
+        leaseId: 'other',
+        leaseExpiresAt: new Date(Date.now() + 60_000).toISOString(),
+      });
+      await act(world);
+      await world.sent();
+      expect(aligo.sendAlimtalk).not.toHaveBeenCalled();
+    });
+
+    it('다른 종류로 알리기로 한 주문은 다시 불러도 보내지 않는다', async () => {
+      const world = setup();
+      world.loseFinishReply();
+      await expect(world.actors.by('ROUND_CANCELLED')).rejects.toThrow('응답 없음');
+      await world.actors.consumer();
+      await world.actors.by('ADMIN_REFUND');
+      await world.confirmPaid();
+      expect(await world.sent()).toEqual([]);
+      await world.actors.by('ROUND_CANCELLED');
+      expect(await world.sent()).toEqual([fixed('ROUND_CANCELLED')]);
+    });
+
+    it('결제하지 않은 취소는 다시 불러도 알리지 않는다', async () => {
+      const world = setup({ order: { status: 'PENDING' }, payment: null });
+      await world.actors.consumer();
+      await world.actors.consumer();
+      expect(await world.sent()).toEqual([]);
     });
   });
 
@@ -270,13 +406,6 @@ describe('취소 뒤 환불 안내', () => {
         });
       await world.finalization.retryCancelledOrderRefund('order-1');
       expect(await world.sent()).toEqual([fixed('LATE_PAYMENT')]);
-    });
-
-    expect(world.memory.read('settlements/order-1')).toMatchObject({ status: 'cancelled' });
-    expect(world.memory.read('orders/order-1')).toMatchObject({
-      status: 'CANCELLED',
-      cancellation: { status: 'COMPLETED' },
-      refundNoticeKind: 'CUSTOMER_CANCEL',
     });
 
     it('취소가 환불을 먼저 끝내면 그 안내가 가고 늦은 결제 안내는 가지 않는다', async () => {
