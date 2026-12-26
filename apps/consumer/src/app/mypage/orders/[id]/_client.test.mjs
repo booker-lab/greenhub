@@ -748,7 +748,6 @@ test('재배송비 결제 응답은 서버 스냅샷 금액과 PortOne 식별자
       {
         orderId: 'round-order-held',
         storeId: 'store-1',
-        amount: 5000,
       },
     ),
     {
@@ -775,7 +774,7 @@ test('재배송비 결제 응답은 서버 스냅샷 금액과 PortOne 식별자
         name: '고객 사유 재배송비',
       },
     },
-    { orderId: 'round-order-held', storeId: 'store-1', amount: 5000 },
+    { orderId: 'round-order-held', storeId: 'store-1' },
   );
   assert.equal(paid.status, 'PAID');
 
@@ -814,7 +813,6 @@ test('재배송비 결제 응답은 서버 스냅샷 금액과 PortOne 식별자
       readRedeliveryPaymentResponse(response, {
         orderId: 'round-order-held',
         storeId: 'store-1',
-        amount: 5000,
       }),
     );
   }
@@ -1144,9 +1142,9 @@ test('서버 확정 거부는 실패로 표면화된다', () => {
   assert.equal(classifyCommandFailure({ httpStatus: 422, hasResponse: true }), 'rejected');
 
   assert.match(source, /classifyCommandFailure\(\{ httpStatus: response\.status, hasResponse: true \}\)/);
-  assert.match(source, /'주문을 취소할 수 없어요\.'/);
-  assert.match(source, /'구매 확정을 하지 못했어요\.'/);
-  assert.match(source, /'재배송비 결제를 시작할 수 없어요\.'/);
+  // 서버 글은 읽지 않는다. 문구와 다시 읽기는 lib/request-failure가 함께 정한다.
+  assert.doesNotMatch(source, /body\.message/);
+  assert.equal(source.match(/httpStatus: response\.status,\n\s*message: \w+_REJECTED_MESSAGE,\n\s*reread: refetch/g)?.length, 3);
   assert.match(source, /kind: 'rejected'/);
 });
 

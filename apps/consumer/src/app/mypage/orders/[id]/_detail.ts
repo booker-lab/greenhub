@@ -452,9 +452,10 @@ export function readOrderDetail(value: unknown, requestedOrderId: string): Order
   };
 }
 
+/** 금액은 서버가 정한 값이다. 화면에 보인 금액과 같은지는 결제창을 열기 전에 부른 쪽이 견준다. */
 export function readRedeliveryPaymentResponse(
   value: unknown,
-  expected: { orderId: string; storeId: string; amount: number },
+  expected: { orderId: string; storeId: string },
 ): RedeliveryPayment {
   if (
     !isRecord(value) ||
@@ -465,7 +466,6 @@ export function readRedeliveryPaymentResponse(
     !REDELIVERY_PAYMENT_RESPONSE_STATES.has(value.status as RedeliveryPaymentState) ||
     value.customerResponsible !== true ||
     !isMoney(value.amount) ||
-    value.amount !== expected.amount ||
     !isNonEmptyString(value.portonePaymentId) ||
     value.portonePaymentId !== `order-charge-${value.id}` ||
     !isRecord(value.portonePaymentParams)
@@ -475,14 +475,14 @@ export function readRedeliveryPaymentResponse(
   const params = value.portonePaymentParams;
   if (
     params.paymentId !== value.portonePaymentId ||
-    params.amount !== expected.amount ||
+    params.amount !== value.amount ||
     !isNonEmptyString(params.name)
   ) {
     throw new Error('재배송비 결제 정보가 주문과 일치하지 않습니다.');
   }
   return {
     paymentId: params.paymentId,
-    amount: expected.amount,
+    amount: value.amount,
     name: params.name.trim(),
     status: value.status as Exclude<RedeliveryPaymentState, 'NOT_REQUIRED' | 'MISMATCHED'>,
   };

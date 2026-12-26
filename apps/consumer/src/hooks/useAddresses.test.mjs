@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
+import { createSourceLoader } from '../test-support/load-source.mjs';
 
 const source = await readFile(new URL('./useAddresses.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, {
@@ -175,6 +176,9 @@ function createDriver(initialAddresses, failOverrides = {}) {
     }
     if (specifier === '@/lib/load-error-message') {
       return loadErrorMessageModule.exports;
+    }
+    if (specifier === '@/lib/request-failure') {
+      return createSourceLoader()(specifier);
     }
     if (specifier === '@greenhub/shared') {
       return {};
@@ -376,7 +380,7 @@ test('default 변경 후 최신 default 상태가 reread에 반영된다', async
   assert.equal(driver.get().addresses.find((a) => a.id === 'addr-a').isDefault, false);
 });
 
-test('command 실패는 reread 성공으로 오인하지 않고 local state를 조작하지 않는다', async () => {
+test('command 실패는 성공으로 오인하지 않고 local state를 조작하지 않으며 목록을 다시 읽는다', async () => {
   const driver = createDriver([addrA, addrB]);
   await driver.settle();
   const readsBefore = readCount(driver.fetchCalls);
@@ -387,7 +391,7 @@ test('command 실패는 reread 성공으로 오인하지 않고 local state를 �
     driver.get().addAddress({ label: 'X', address: 'Y', addressDetail: '', zipCode: 'Z' }),
   );
   await driver.settle();
-  assert.equal(readCount(driver.fetchCalls), readsBefore);
+  assert.equal(readCount(driver.fetchCalls), readsBefore + 1);
   assert.deepEqual(driver.get().addresses.map((a) => a.id), beforeIds);
 
   driver.fail.update = true;
@@ -395,20 +399,55 @@ test('command 실패는 reread 성공으로 오인하지 않고 local state를 �
     driver.get().updateAddress('addr-a', { label: 'X', address: 'Y', addressDetail: '', zipCode: 'Z' }),
   );
   await driver.settle();
-  assert.equal(readCount(driver.fetchCalls), readsBefore);
+  assert.equal(readCount(driver.fetchCalls), readsBefore + 2);
   assert.equal(driver.get().addresses.find((a) => a.id === 'addr-a').label, '집');
 
   driver.fail.del = true;
   await assert.rejects(driver.get().deleteAddress('addr-b'));
   await driver.settle();
-  assert.equal(readCount(driver.fetchCalls), readsBefore);
+  assert.equal(readCount(driver.fetchCalls), readsBefore + 3);
   assert.deepEqual(driver.get().addresses.map((a) => a.id), beforeIds);
 
   driver.fail.def = true;
   await assert.rejects(driver.get().setDefaultAddress('addr-b'));
   await driver.settle();
-  assert.equal(readCount(driver.fetchCalls), readsBefore);
+  assert.equal(readCount(driver.fetchCalls), readsBefore + 4);
   assert.equal(driver.get().addresses.find((a) => a.id === 'addr-a').isDefault, true);
+});
+
+test('저장·삭제하다 연결이 끊기면 브라우저 원문 대신 연결 안내를 주고 목록을 다시 읽는다', async () => {
+  const form = { label: 'X', address: 'Y', addressDetail: '', zipCode: '17374' };
+  for (const [name, run] of [
+    ['추가', (hook) => hook.addAddress(form)],
+    ['수정', (hook) => hook.updateAddress('addr-a', form)],
+    ['삭제', (hook) => hook.deleteAddress('addr-b')],
+    ['기본 배송지', (hook) => hook.setDefaultAddress('addr-b')],
+  ]) {
+    const driver = createDriver([addrA, addrB]);
+    await driver.settle();
+    const serve = globalThis.fetch;
+    // 요청은 서버에 닿았고 응답만 잃었다.
+    globalThis.fetch = async (url, init) => {
+      await serve(url, init);
+      if ((init?.method ?? 'GET') !== 'GET') throw new TypeError('Failed to fetch');
+      return serve(url, init);
+    };
+    await assert.rejects(run(driver.get()), {
+      message: '연결이 불안정해요. 잠시 후 다시 시도해 주세요.',
+    });
+    await driver.settle();
+    // 다시 읽은 목록이 서버와 같다.
+    assert.deepEqual(driver.get().addresses, driver.serverAddresses, name);
+  }
+});
+
+test('로그인 확인이 필요하다는 거절은 상태 번호 없이 다시 확인하고 있다고 알린다', async () => {
+  const driver = createDriver([addrA]);
+  await driver.settle();
+  globalThis.fetch = async () => ({ ok: false, status: 401, json: async () => ({}) });
+  await assert.rejects(driver.get().deleteAddress('addr-a'), {
+    message: '로그인을 다시 확인하고 있어요. 잠시 뒤 다시 눌러 주세요.',
+  });
 });
 
 test('refetch 실패와 정상 empty addresses를 구분한다', async () => {

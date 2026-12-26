@@ -5,6 +5,7 @@ import { useSession } from 'next-auth/react';
 import type { SavedAddress } from '@greenhub/shared';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 import { customerLoadErrorMessage } from '@/lib/load-error-message';
+import { settleRequestFailure } from '@/lib/request-failure';
 
 const API_URL = getApiBaseUrl();
 
@@ -77,54 +78,71 @@ export function useAddresses(): UseAddressesResult {
     };
   }, [token, tick]);
 
-  const addAddress = useCallback(
-    async (data: AddressFormData) => {
-      const res = await fetch(`${API_URL}/auth/me/addresses`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify(data),
-      });
-      if (!res.ok) throw new Error('배송지를 추가하지 못했어요. 잠시 후 다시 시도해 주세요.');
-      setTick((t) => t + 1);
+  // 저장·삭제를 보내고 목록을 다시 읽는다. 실패하면 손님 문구를 던진다. 응답만 잃은 요청은 이미 저장됐을 수 있어
+  // 실패해도 다시 읽는다.
+  const send = useCallback(
+    async (path: string, init: { method: string; body?: string }, failedMessage: string) => {
+      const reread = () => setTick((t) => t + 1);
+      let res: Response;
+      try {
+        res = await fetch(`${API_URL}/auth/me/addresses${path}`, {
+          ...init,
+          headers: {
+            ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+            Authorization: `Bearer ${token}`,
+          },
+        });
+      } catch (error: unknown) {
+        throw new Error(settleRequestFailure({ error, message: failedMessage, reread }));
+      }
+      if (!res.ok) {
+        throw new Error(
+          settleRequestFailure({ httpStatus: res.status, message: failedMessage, reread }),
+        );
+      }
+      reread();
     },
     [token],
+  );
+
+  const addAddress = useCallback(
+    (data: AddressFormData) =>
+      send(
+        '',
+        { method: 'POST', body: JSON.stringify(data) },
+        '배송지를 추가하지 못했어요. 잠시 후 다시 시도해 주세요.',
+      ),
+    [send],
   );
 
   const updateAddress = useCallback(
-    async (id: string, data: AddressFormData) => {
-      const res = await fetch(`${API_URL}/auth/me/addresses/${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify(data),
-      });
-      if (!res.ok) throw new Error('배송지를 수정하지 못했어요. 잠시 후 다시 시도해 주세요.');
-      setTick((t) => t + 1);
-    },
-    [token],
+    (id: string, data: AddressFormData) =>
+      send(
+        `/${id}`,
+        { method: 'PATCH', body: JSON.stringify(data) },
+        '배송지를 수정하지 못했어요. 잠시 후 다시 시도해 주세요.',
+      ),
+    [send],
   );
 
   const deleteAddress = useCallback(
-    async (id: string) => {
-      const res = await fetch(`${API_URL}/auth/me/addresses/${id}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) throw new Error('배송지를 삭제하지 못했어요. 잠시 후 다시 시도해 주세요.');
-      setTick((t) => t + 1);
-    },
-    [token],
+    (id: string) =>
+      send(
+        `/${id}`,
+        { method: 'DELETE' },
+        '배송지를 삭제하지 못했어요. 잠시 후 다시 시도해 주세요.',
+      ),
+    [send],
   );
 
   const setDefaultAddress = useCallback(
-    async (id: string) => {
-      const res = await fetch(`${API_URL}/auth/me/addresses/${id}/default`, {
-        method: 'PATCH',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) throw new Error('기본 배송지로 바꾸지 못했어요. 잠시 후 다시 시도해 주세요.');
-      setTick((t) => t + 1);
-    },
-    [token],
+    (id: string) =>
+      send(
+        `/${id}/default`,
+        { method: 'PATCH' },
+        '기본 배송지로 바꾸지 못했어요. 잠시 후 다시 시도해 주세요.',
+      ),
+    [send],
   );
 
   return {

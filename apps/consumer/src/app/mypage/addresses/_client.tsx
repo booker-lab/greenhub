@@ -339,7 +339,8 @@ export default function AddressesClient() {
               </AlertDescription>
             </UiAlert>
           )}
-          {actionError && (
+          {/* 연결이 끊기면 저장 실패와 다시 읽기 실패가 같은 말이라 한 번만 보인다. */}
+          {actionError && actionError !== error && (
             <UiAlert role="alert" variant="destructive">
               <AlertDescription>
                 <p className="m-0 break-keep">{actionError}</p>

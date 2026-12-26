@@ -45,7 +45,7 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 /** latest: 다음에 주문을 읽으면 돌려줄 값(undefined면 읽기 실패). */
 function openOrder(first, { rounds = [] } = {}) {
-  const server = { order: first, latest: first, reads: 0, roundStores: [], windows: [], moves: [] };
+  const server = { order: first, latest: first, reads: 0, roundStores: [], windows: [], moves: [], token: 'token' };
   const listeners = new Map();
   const { load, mount } = createRenderer({
     'next/link': { __esModule: true, default: tag('a') },
@@ -56,7 +56,7 @@ function openOrder(first, { rounds = [] } = {}) {
     },
     'next-auth/react': {
       useSession: () => ({
-        data: { user: { accessToken: 'token', name: '손님' } },
+        data: { user: { accessToken: server.token, name: '손님' } },
         status: 'authenticated',
       }),
     },
@@ -456,4 +456,114 @@ test('복원된 뒤 늦게 온 앞 결제창의 결과는 화면을 옮기거나
       assert.equal(view.find('button', payment.button).props.disabled, true, payment.button);
     }
   }
+});
+
+// 서버가 거절한 요청. 서버 글은 화면에 옮기지 않고, 고정 문구를 보이며 최신 주문을 다시 읽는다.
+const reject = (status, message) => {
+  globalThis.fetch = async () => ({ ok: false, status, json: async () => ({ message }) });
+};
+const delivered = { ...order, status: 'DELIVERED', canCancel: false };
+
+test('이미 확정한 주문을 또 확정하면 다시 읽어 확정된 것으로 보이고 안내를 남기지 않는다', async () => {
+  const view = openOrder(delivered);
+  view.server.latest = { ...delivered, status: 'REVIEWED' };
+  reject(400, '내부 상태 글');
+  await view.press('구매 확정');
+  assert.equal(view.server.reads, 1);
+  assert.deepEqual(view.alerts(), []);
+  assert.equal(view.find('button', '구매 확정').text.trim(), '구매 확정 완료');
+});
+
+test('거절된 요청은 서버 글 대신 고정 문구를 보이고 주문을 다시 읽는다', async () => {
+  const confirm = openOrder(delivered);
+  reject(409, '내부 상태 글');
+  await confirm.press('구매 확정');
+  assert.deepEqual(confirm.alerts(), ['지금은 구매 확정을 할 수 없어요. 주문 상태를 확인해 주세요.']);
+  assert.equal(confirm.server.reads, 1);
+
+  const cancel = openOrder({ ...order, canCancel: true });
+  reject(409, 'Conflict');
+  await cancel.press('주문 취소');
+  await cancel.confirmCancel();
+  assert.deepEqual(cancel.alerts(), ['지금은 주문을 취소할 수 없어요. 주문 상태를 확인해 주세요.']);
+  assert.equal(cancel.server.reads, 1);
+
+  const redelivery = openOrder(held(false));
+  redelivery.server.latest = {
+    ...held(false),
+    deliveryHold: { ...held(false).deliveryHold, customerResponsible: false, redeliveryFee: 0 },
+    redeliveryPayment: {
+      required: false,
+      holdAt: null,
+      chargeId: null,
+      status: 'NOT_REQUIRED',
+      canPay: false,
+      paid: false,
+      requiresRecovery: false,
+    },
+  };
+  reject(409, '내부 상태 글');
+  await redelivery.press('재배송비 결제 계속하기');
+  assert.ok(redelivery.has('지금은 재배송비를 결제할 수 없어요. 주문 상태를 확인해 주세요.'));
+  assert.ok(!redelivery.has('내부 상태 글'));
+  assert.equal(redelivery.server.reads, 1);
+  assert.equal(redelivery.find('button', '재배송비 결제'), undefined);
+});
+
+test('로그인 확인이 필요하다는 거절은 다시 확인하고 있다고 알리고, 로그인이 갱신되면 안내를 지운다', async () => {
+  for (const [first, button] of [
+    [{ ...order, canCancel: true }, '주문 취소'],
+    [delivered, '구매 확정'],
+    [held(false), '재배송비 결제 계속하기'],
+  ]) {
+    const view = openOrder(first);
+    reject(401, 'Unauthorized');
+    await view.press(button);
+    if (button === '주문 취소') await view.confirmCancel();
+    const text = '로그인을 다시 확인하고 있어요. 잠시 뒤 다시 눌러 주세요.';
+    assert.ok(view.has(text), button);
+    assert.ok(!view.has('Unauthorized'), button);
+    // 끝난 토큰으로 다시 읽으면 주문이 화면에서 사라진다. 새 토큰을 받으면 주문 조회가 스스로 다시 읽는다.
+    assert.equal(view.server.reads, 0, button);
+    view.server.token = 'renewed';
+    view.redraw();
+    assert.ok(!view.has(text), button);
+    assert.ok(view.find('button', button), button);
+  }
+});
+
+test('재배송비 금액이 바뀌었으면 결제창을 열지 않고 새 금액을 알린 뒤 그 금액으로 결제하게 한다', async () => {
+  const view = openOrder(held(false));
+  const charge = {
+    id: 'charge-2',
+    orderId: 'order-1',
+    storeId: 'store-1',
+    type: 'REDELIVERY_FEE',
+    status: 'PENDING',
+    customerResponsible: true,
+    amount: 10000,
+    portonePaymentId: 'order-charge-charge-2',
+    portonePaymentParams: {
+      paymentId: 'order-charge-charge-2',
+      amount: 10000,
+      name: '재배송비',
+    },
+  };
+  view.server.latest = {
+    ...held(false),
+    deliveryHold: { ...held(false).deliveryHold, redeliveryFee: 10000 },
+    redeliveryPayment: { ...held(false).redeliveryPayment, chargeId: 'charge-2' },
+  };
+  globalThis.fetch = async () => ({ ok: true, status: 201, json: async () => charge });
+  await view.press('재배송비 결제 계속하기');
+  assert.equal(view.server.windows.length, 0);
+  assert.equal(view.server.reads, 1);
+  assert.ok(
+    view.has('재배송비가 10,000원으로 바뀌었어요. 금액을 확인하고 다시 눌러 주세요.'),
+  );
+  assert.ok(!view.has('재배송비 결제가 됐는지 아직 확인하지 못했어요.'));
+  assert.equal(view.find('button', '상태 다시 확인'), undefined);
+
+  await view.openPayment('재배송비 결제 계속하기');
+  assert.equal(view.server.windows.length, 1);
 });

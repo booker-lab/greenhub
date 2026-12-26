@@ -77,6 +77,7 @@ import {
   REDELIVERY_PAYMENT_NEEDS_SUPPORT_MESSAGE,
   REDELIVERY_PAYMENT_UNCERTAIN_MESSAGE,
   type RedeliveryPaymentStage,
+  redeliveryFeeChangedMessage,
   redeliveryPaymentFailureMessage,
   redeliveryPaymentUnexpectedFailure,
 } from '@/lib/order-redelivery-message';
@@ -123,6 +124,7 @@ import {
   type PortonePaymentMethod,
   readPortonePaymentConfiguration,
 } from '@/lib/portone-config';
+import { SESSION_RECHECK_MESSAGE, settleRequestFailure } from '@/lib/request-failure';
 import { DeliveryInfoEdit } from './_delivery-info-edit';
 import {
   type CommandOutcome,
@@ -152,6 +154,11 @@ const API_URL = getApiBaseUrl();
 const CANCEL_UNCERTAIN_MESSAGE = '취소가 처리됐는지 아직 확인하지 못했어요.';
 // 구매 확정 요청 뒤 결과를 모를 때 보이는 문구. 취소와 같이 '상태 다시 확인' 안내와 함께 보인다.
 const REVIEW_UNCERTAIN_MESSAGE = '구매 확정이 처리됐는지 아직 확인하지 못했어요.';
+// 서버가 거절했을 때 보이는 문구(lib/request-failure). 다시 읽은 주문이 마감·취소 중 같은 까닭을 말한다.
+const CANCEL_REJECTED_MESSAGE = '지금은 주문을 취소할 수 없어요. 주문 상태를 확인해 주세요.';
+const REVIEW_REJECTED_MESSAGE = '지금은 구매 확정을 할 수 없어요. 주문 상태를 확인해 주세요.';
+const REDELIVERY_REJECTED_MESSAGE =
+  '지금은 재배송비를 결제할 수 없어요. 주문 상태를 확인해 주세요.';
 
 // 서버에 재배송비 결제 확인을 요청한다. 웹훅이 늦거나 빠져도 서버가 PortOne에 직접 물어 확정한다.
 // 청구 상태가 바뀌었다고 답하면 true다. 실패·시간 초과는 손님에게 따로 알리지 않는다(false).
@@ -429,9 +436,17 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     settleConfirmedOrder(order);
   }, [order]);
 
-  // 다시 누르지 않아도 자동으로 다시 읽은 주문에서 끝난 것이 확인되면 "확인하지 못했어요" 안내를 지운다.
+  // 로그인이 갱신되면 다시 눌러도 되므로 "다시 확인하고 있어요" 안내를 지운다.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: accessToken이 바뀌는 때에만 돈다
+  useEffect(() => {
+    setActionError((current) => (current === SESSION_RECHECK_MESSAGE ? null : current));
+  }, [accessToken]);
+
+  // 다시 누르지 않아도 다시 읽은 주문에서 끝난 것이 확인되면 "확인하지 못했어요"나 거절 안내를 지운다.
   const unsettled = (outcome: CommandOutcome) =>
-    outcome.kind === 'uncertain' || outcome.kind === 'reconcile-failed';
+    outcome.kind === 'uncertain' ||
+    outcome.kind === 'reconcile-failed' ||
+    outcome.kind === 'rejected';
   const settledCommand =
     !detail || isStaleRead
       ? null
@@ -532,12 +547,14 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) {
         const failure = classifyCommandFailure({ httpStatus: response.status, hasResponse: true });
-        const serverMessage =
-          isRecord(body) && isNonEmptyString(body.message) ? body.message : null;
         if (failure === 'rejected') {
           throw {
             kind: 'rejected',
-            message: serverMessage ?? '주문을 취소할 수 없어요.',
+            message: settleRequestFailure({
+              httpStatus: response.status,
+              message: CANCEL_REJECTED_MESSAGE,
+              reread: refetch,
+            }),
           } satisfies Extract<CommandOutcome, { kind: 'rejected' }>;
         }
         throw {
@@ -567,8 +584,6 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         if (caught.kind === 'rejected') {
           setCancelOutcome({ kind: 'rejected', message: caught.message });
           setActionError(caught.message);
-          // 화면을 열어 둔 사이 마감됐거나 상태가 바뀌었을 수 있다. 다시 읽어 취소 버튼과 안내를 맞춘다.
-          void refetch().catch(() => undefined);
           return;
         }
         if (caught.kind === 'uncertain') {
@@ -775,12 +790,14 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) {
         const failure = classifyCommandFailure({ httpStatus: response.status, hasResponse: true });
-        const serverMessage =
-          isRecord(body) && isNonEmptyString(body.message) ? body.message : null;
         if (failure === 'rejected') {
           throw {
             kind: 'rejected',
-            message: serverMessage ?? '재배송비 결제를 시작할 수 없어요.',
+            message: settleRequestFailure({
+              httpStatus: response.status,
+              message: REDELIVERY_REJECTED_MESSAGE,
+              reread: refetch,
+            }),
           } satisfies Extract<CommandOutcome, { kind: 'rejected' }>;
         }
         throw {
@@ -791,12 +808,21 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       const payment = readRedeliveryPaymentResponse(body, {
         orderId: detail.id,
         storeId: detail.storeId,
-        amount: fee,
       });
       if (payment.status === 'FAILED' || payment.status === 'REFUNDED') {
         throw {
           kind: 'rejected',
           message: REDELIVERY_PAYMENT_NEEDS_SUPPORT_MESSAGE,
+        } satisfies Extract<CommandOutcome, { kind: 'rejected' }>;
+      }
+      // 화면을 열어 둔 사이 판매자가 금액을 고쳤다. 손님이 본 금액이 아니므로 결제창을 열지 않는다.
+      if (payment.status === 'PENDING' && payment.amount !== fee) {
+        throw {
+          kind: 'rejected',
+          message: settleRequestFailure({
+            message: redeliveryFeeChangedMessage(payment.amount),
+            reread: refetch,
+          }),
         } satisfies Extract<CommandOutcome, { kind: 'rejected' }>;
       }
       if (payment.status === 'PENDING') {
@@ -1001,12 +1027,14 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) {
         const failure = classifyCommandFailure({ httpStatus: response.status, hasResponse: true });
-        const serverMessage =
-          isRecord(body) && isNonEmptyString(body.message) ? body.message : null;
         if (failure === 'rejected') {
           throw {
             kind: 'rejected',
-            message: serverMessage ?? '구매 확정을 하지 못했어요.',
+            message: settleRequestFailure({
+              httpStatus: response.status,
+              message: REVIEW_REJECTED_MESSAGE,
+              reread: refetch,
+            }),
           } satisfies Extract<CommandOutcome, { kind: 'rejected' }>;
         }
         throw {
