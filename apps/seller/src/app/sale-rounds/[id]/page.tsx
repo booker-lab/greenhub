@@ -123,7 +123,7 @@ function RoundSummary({
   action,
 }: {
   round: SellerSaleRound;
-  /** 초록 카드에 넣지 않은 상태 변경 버튼(주문 마감·회차 완료). */
+  /** 초록 카드에 넣지 않은 상태 변경 버튼(주문 마감). */
   action?: ReactNode;
 }) {
   const status = ROUND_STATUS[round.status];
@@ -301,12 +301,14 @@ function RoundProgress({
     unknown || isRoundCancelling(round)
       ? null
       : resolveTodayStage(round, counts, Date.now(), cancelling);
-  // 남은 주문이 없으면 회차 완료는 할 일 카드에 있다. 버튼이 옮겨 다니지 않게 주문을 받는 동안에는 그리지 않는다.
-  const buttonInTodo = round.status === 'CLOSED' && (waiting || stage === 'FINISHED');
+  // 회차 완료는 남은 주문이 없을 때 할 일 카드에 크게 나온다. 그 전에는 맨 아래에 작게 둔다(서버가 다시 확인한다).
+  // 버튼이 옮겨 다니지 않게 주문을 받는 동안에는 그리지 않는다.
+  const closed = round.status === 'CLOSED';
+  const completeBelow = closed && !waiting && stage !== 'FINISHED';
 
   return (
     <>
-      <RoundSummary round={round} action={buttonInTodo ? null : statusButton} />
+      <RoundSummary round={round} action={closed ? null : statusButton} />
       {!stage && !waiting && <RoundDeadlineStrip round={round} rounded />}
       {messages}
       {stage && (
@@ -328,6 +330,12 @@ function RoundProgress({
         error={error}
         onRefresh={refresh}
       />
+      {completeBelow && (
+        <div className="flex flex-col items-center">
+          <p className={HINT}>남은 주문이 모두 끝나면 회차를 완료할 수 있어요.</p>
+          {statusButton}
+        </div>
+      )}
     </>
   );
 }
@@ -563,8 +571,8 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
   };
   const statusButton = availableAction && availableAction !== 'schedule' && (
     <Button
-      variant={availableAction === 'close' ? 'outline-dark' : 'outline'}
-      className={`${SUB_BUTTON} w-full`}
+      variant={availableAction === 'close' ? 'outline-dark' : 'ghost'}
+      className={availableAction === 'close' ? `${SUB_BUTTON} w-full` : 'h-11 text-sm'}
       onClick={openAction}
       disabled={operationLoading}
     >
