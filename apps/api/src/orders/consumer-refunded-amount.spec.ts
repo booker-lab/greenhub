@@ -90,7 +90,7 @@ describe('손님 주문 상세의 환불된 금액(refundedAmount)', () => {
     const world = createRoundPaymentWorld();
     const orders = new OrdersQueryService(world.occ.firestore as never);
     const read = async (orderId: string) =>
-      ((await orders.getOrderById(orderId, as('u', 'consumer'))) as Data)['refundedAmount'];
+      ((await orders.getOrderById(orderId, as('u', 'consumer'))))['refundedAmount'];
 
     const cancelled = await world.placePaidOrder();
     expect(await read(cancelled)).toBeUndefined();
