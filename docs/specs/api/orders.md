@@ -316,6 +316,11 @@ PATCH /stores/:storeId/orders/:orderId/hub-confirm
   시간이 지나 닫힌 뒤 늦게 확인된 결제를 환불한 주문(`cancelReason: timeout`, `latePaymentRefundedAt` 있음)은 손님
   응답의 `cancelReason`만 "결제가 늦게 확인돼 주문을 받지 못했고 결제한 금액은 모두 환불했어요"로 바꿔 싣는다. 저장된
   값과 판매자·관리자 응답은 `timeout` 그대로다. 직접 증거: `consumer-order-read-model.spec.ts`.
+- seller 상세는 배송이 끝난 시각 `deliveredAt`과 도착 사진의 15분 signed URL `deliveryPhotoUrl`을 싣는다(2026-12-27).
+  사진 칸은 손님·관리자 상세와 같은 조건(`DELIVERED`·`REVIEWED`, 첫 연결 사진)으로만 만들고, 읽기 권한은 저장소
+  서비스가 가게 주인인지 다시 확인한다. 사진은 있는데 주소를 만들지 못하면 상세 조회를 실패시키지 않고
+  `deliveryPhotoUrl: null`로 준다(판매자 앱은 "사진 다시 불러오기"를 보인다). 사진이 없으면 칸이 없다. 목록에는 두 칸
+  모두 없고 사진 ID는 어디에도 싣지 않는다. 직접 증거: `orders-query.service.spec.ts`.
 - 취소·환불이 끝나지 않은 주문은 seller 목록·상세에 `cancellationProgress`(`in_progress` 처리 중 / `stopped` 멈춤)
   하나로 싣는다(2026-12-25). 멈춤은 어드민 "처리할 일"과 같은 `isStoppedCancellation`으로 판정한다. 내부 상태 이름·
   오류 문구·요청자는 싣지 않고, 취소가 없거나 끝났으면 칸을 만들지 않는다. 판매자 앱은 이 칸이 있으면 주문 상태
@@ -493,7 +498,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 - 멱등 키는 본문에 있어 아직 모른다. 그래서 상태·보류·완료 뒤 재시도 판정과 최종 판정은 서비스가 다시 한다(2026-12-06, 후기 사진 #907과 같은 구조).
 - 직접 증거: `delivery-photos.controller.spec.ts`의 본문 일부만 보낸 HTTP 시험, `delivery-photos.service.spec.ts`의 `assertCanUpload` 블록.
 
-거점(legacy) 주문 사진은 기사 앱이 Firebase SDK로 `deliveryPhotos/<orderId>_<epochMs>.jpg`에 올리고 `getDownloadURL()` 결과(만료 없는 다운로드 토큰 URL)를 `deliveryPhotoUrl`로 저장한다. 조회 응답은 저장된 `deliveryPhotoUrl`을 어떤 경로(목록·상세)에도 그대로 싣지 않는다. 손님·관리자 상세에서 `DELIVERED`·`REVIEWED`이고 저장된 주소가 그 주문의 거점 사진 경로일 때만 그 경로의 15분 signed URL을 싣는다(2026-12-06, 야간 감사 RULES-2). 이미 내보낸 토큰 URL을 무효화하려면 객체의 다운로드 토큰 메타데이터를 지우는 운영 작업이 따로 필요하다.
+거점(legacy) 주문 사진은 기사 앱이 Firebase SDK로 `deliveryPhotos/<orderId>_<epochMs>.jpg`에 올리고 `getDownloadURL()` 결과(만료 없는 다운로드 토큰 URL)를 `deliveryPhotoUrl`로 저장한다. 조회 응답은 저장된 `deliveryPhotoUrl`을 어떤 경로(목록·상세)에도 그대로 싣지 않는다. 손님·판매자·관리자 상세에서 `DELIVERED`·`REVIEWED`이고 저장된 주소가 그 주문의 거점 사진 경로일 때만 그 경로의 15분 signed URL을 싣는다(2026-12-06, 야간 감사 RULES-2). 이미 내보낸 토큰 URL을 무효화하려면 객체의 다운로드 토큰 메타데이터를 지우는 운영 작업이 따로 필요하다.
 
 ## 10. 결제 연결
 
@@ -651,6 +656,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-27 | §7 판매자 상세에 배송 완료 시각 `deliveredAt`과 도착 사진 `deliveryPhotoUrl` 추가 |
 | 2026-12-26 | §5 결제하지 않은 주문을 셀 때 결제 문서도 확인함 |
 | 2026-12-26 | §5 "주문 처리 밀림" 알림의 30분은 서버마다 따로임을 적음 |
 | 2026-12-26 | §5 취소한 뒤 결제가 확인돼 환불된 주문은 스스로 취소한 횟수에 넣지 않음 |

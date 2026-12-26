@@ -183,6 +183,8 @@ export interface Order {
   deliveryPhone?: string | null
   requestNote?: string | null        // 소비자 요청사항 — 회차 주문만, 없으면 null
   deliveryPhotoIds?: string[]
+  deliveredAt?: string               // ISO8601 — 배송 완료 시각. 배송이 끝난 주문만, 없으면 키가 없다
+  deliveryPhotoUrl?: string | null   // 주문 상세에만 — 도착 사진의 15분 서명 URL. null은 사진이 있지만 주소를 만들지 못함(판매자 상세)
   gift?: GiftInfo | null
   packageLabel?: string | null       // 포장 겉면 라벨 문구 — 회차 주문만, 선물이면 보내는 분 이름, 없으면 키가 없다
   postDeliveryRefund?: PostDeliveryRefundRecord | null // 배송 후 환불 기록 — 환불한 주문만 존재

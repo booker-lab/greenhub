@@ -646,6 +646,109 @@ describe('OrdersQueryService 조회 권한', () => {
     });
   });
 
+  describe('판매자 상세의 도착 사진과 완료 시각', () => {
+    const seller = requester('seller-1', 'seller');
+    const delivered = {
+      storeId: 'store-1',
+      userId: 'consumer-1',
+      driverId: 'driver-1',
+      schemaVersion: 2,
+      roundId: 'round-1',
+      deliveryMethod: 'direct',
+      status: 'DELIVERED',
+      deliveredAt: '2027-01-25T21:12:00.000Z',
+      deliveryPhotoIds: ['photo-first', 'photo-second'],
+      totalAmount: 10000,
+      quantity: 1,
+    };
+    const signed = {
+      url: 'https://signed.example.invalid/photo-first',
+      expiresAt: '',
+    };
+    const setup = (
+      order: Record<string, unknown>,
+      createUrl = jest.fn().mockResolvedValue(signed),
+    ) => {
+      const storage = { createDeliveryPhotoReadUrl: createUrl };
+      const service = new OrdersQueryService(
+        makeFirestore({
+          'stores/store-1': { ownerId: 'seller-1' },
+          'orders/order-done': order,
+        }) as never,
+        storage as never,
+      );
+      return { service, createUrl };
+    };
+
+    it.each(['DELIVERED', 'REVIEWED'])(
+      '%s 주문은 두 상세 경로 모두 사진의 서명 URL과 완료 시각을 준다',
+      async (status) => {
+        const { service, createUrl } = setup({ ...delivered, status });
+
+        for (const detail of [
+          await service.getOrder('store-1', 'order-done', seller),
+          await service.getOrderById('order-done', seller),
+        ]) {
+          expect(detail).toMatchObject({
+            deliveredAt: '2027-01-25T21:12:00.000Z',
+            deliveryPhotoUrl: 'https://signed.example.invalid/photo-first',
+          });
+          expect(detail).not.toHaveProperty('deliveryPhotoIds');
+          expect(detail).not.toHaveProperty('driverId');
+        }
+        expect(createUrl).toHaveBeenCalledWith({
+          storeId: 'store-1',
+          orderId: 'order-done',
+          photoId: 'photo-first',
+          requesterId: 'seller-1',
+          requesterRole: 'seller',
+        });
+      },
+    );
+
+    it('목록에는 완료 시각도 사진도 싣지 않는다', async () => {
+      const { service, createUrl } = setup(delivered);
+      const [listed] = await service.getOrders('store-1', seller, {});
+      expect(listed).not.toHaveProperty('deliveredAt');
+      expect(listed).not.toHaveProperty('deliveryPhotoUrl');
+      expect(createUrl).not.toHaveBeenCalled();
+    });
+
+    it('배송이 끝나지 않았거나 사진이 없으면 사진 칸을 만들지 않는다', async () => {
+      const { deliveredAt: _deliveredAt, ...unfinished } = delivered;
+      for (const order of [
+        { ...unfinished, status: 'DELIVERING' },
+        { ...delivered, deliveryPhotoIds: [] },
+      ]) {
+        const { service, createUrl } = setup(order);
+        const detail = await service.getOrder('store-1', 'order-done', seller);
+        expect(detail).not.toHaveProperty('deliveryPhotoUrl');
+        expect(createUrl).not.toHaveBeenCalled();
+      }
+    });
+
+    it('사진 주소를 만들지 못해도 주문 상세는 주고 사진 칸만 null로 알린다', async () => {
+      const { service } = setup(delivered, jest.fn().mockRejectedValue(new Error('storage down')));
+      await expect(service.getOrder('store-1', 'order-done', seller)).resolves.toMatchObject({
+        id: 'order-done',
+        deliveredAt: '2027-01-25T21:12:00.000Z',
+        deliveryPhotoUrl: null,
+      });
+    });
+
+    it('다른 가게 판매자는 사진 주소를 만들기 전에 거부한다', async () => {
+      const { service, createUrl } = setup(delivered);
+      await expect(
+        service.getOrder('store-1', 'order-done', requester('seller-2', 'seller')),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(
+        service.getOrderById('order-done', requester('seller-2', 'seller')),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(createUrl).not.toHaveBeenCalled();
+    });
+  });
+
+
   it('목록과 미완료 상세은 사진 ID가 있어도 서명 URL을 생성하지 않는다', async () => {
     const photoRecords: RecordMap = {
       ...records,

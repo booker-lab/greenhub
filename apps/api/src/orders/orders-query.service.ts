@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
@@ -74,6 +75,8 @@ export type ArchivedOrderStatus = (typeof STORE_ORDER_ARCHIVED_STATUSES)[number]
 
 @Injectable()
 export class OrdersQueryService {
+  private readonly logger = new Logger(OrdersQueryService.name);
+
   constructor(
     private readonly firestore: FirestoreService,
     private readonly storage?: StorageService,
@@ -90,10 +93,7 @@ export class OrdersQueryService {
       throw new NotFoundException('주문을 찾을 수 없습니다.');
     }
     const order = snap.data()!;
-    if (requester.role === 'seller') {
-      const withPayment = await this.withRedeliveryPayment({ id: orderId, ...order });
-      return projectSellerOrder(withPayment, 'detail');
-    }
+    if (requester.role === 'seller') return this.readSellerOrderDetail(orderId, order, requester);
     return this.withAdminActions(
       orderId,
       order,
@@ -316,10 +316,7 @@ export class OrdersQueryService {
     const order = snap.data()!;
 
     await this.assertOrderReadAccess(order['storeId'], order, requester);
-    if (requester.role === 'seller') {
-      const withPayment = await this.withRedeliveryPayment({ id: orderId, ...order });
-      return projectSellerOrder(withPayment, 'detail');
-    }
+    if (requester.role === 'seller') return this.readSellerOrderDetail(orderId, order, requester);
     if (requester.role === 'driver') {
       // Same stage-based contact masking as the driver endpoints.
       const withPayment = await this.withRedeliveryPayment({ id: orderId, ...order });
@@ -409,6 +406,31 @@ export class OrdersQueryService {
         projectConsumerOrder(await this.withRedeliveryPayment({ id: d.id, ...d.data() })),
       ),
     );
+  }
+
+  /**
+   * 판매자 주문 상세. 배송이 끝난 주문은 도착 사진의 서명 URL을 함께 싣는다. 사진은 있는데 주소를 만들지 못하면
+   * `deliveryPhotoUrl: null`로 알리고 주문 상세 조회는 실패시키지 않는다. 사진이 없으면 칸을 싣지 않는다.
+   */
+  private async readSellerOrderDetail(
+    orderId: string,
+    order: Record<string, any>,
+    requester: OrderRequester,
+  ): Promise<Record<string, any>> {
+    const withPayment = await this.withRedeliveryPayment({ id: orderId, ...order });
+    const detail = projectSellerOrder(withPayment, 'detail');
+    try {
+      const { deliveryPhotoUrl } = await this.withDeliveryPhotoUrl(
+        orderId,
+        order,
+        requester,
+        order['deliveryPhotoUrl'],
+      );
+      return deliveryPhotoUrl ? { ...detail, deliveryPhotoUrl } : detail;
+    } catch {
+      this.logger.warn(`판매자 주문 상세의 도착 사진 주소를 만들지 못함: ${orderId}`);
+      return { ...detail, deliveryPhotoUrl: null };
+    }
   }
 
   private async withReadModel(
