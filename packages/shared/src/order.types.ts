@@ -1,6 +1,7 @@
 import type { GiftInfo, SelectedProductOption } from './benchmark.types.js'
 import type { CustomerFaultClosureRecord } from './customer-fault-closure.js'
 import type { PostDeliveryRefundRecord } from './post-delivery-refund.js'
+import type { RedeliveryFeeActions } from './redelivery-fee.js'
 import type { ClientOrderRequestId } from './sale-round.types.js'
 
 export type OrderStatus =
@@ -178,6 +179,7 @@ export interface Order {
   acquisitionSource?: OrderAcquisitionSource // 판매자 주문 상세 응답에만 — 온 곳 값 하나(캠페인·도착 주소·시각 없음), 모르면 키가 없다
   deliveryHold?: DeliveryHoldSnapshot | null
   redeliveryPayment?: RedeliveryPaymentActionability
+  redeliveryFeeActions?: RedeliveryFeeActions // 판매자 주문 상세에만 — 재배송비 결제가 필요한 보류가 없으면 키가 없다
   deliveryPhone?: string | null
   requestNote?: string | null        // 소비자 요청사항 — 회차 주문만, 없으면 null
   deliveryPhotoIds?: string[]

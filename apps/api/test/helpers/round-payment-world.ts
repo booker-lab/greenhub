@@ -252,6 +252,7 @@ export function createRoundPaymentWorld() {
     occ,
     firestore,
     provider,
+    amounts,
     cancellationStatuses,
     portone,
     payments,

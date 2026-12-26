@@ -11,6 +11,7 @@ export * from './settlement.types.js';
 export * from './admin-work-queue.types.js';
 export * from './post-delivery-refund.js';
 export * from './customer-fault-closure.js';
+export * from './redelivery-fee.js';
 export * from './date.js';
 export * from './group-buy.js';
 export * from './features.js';

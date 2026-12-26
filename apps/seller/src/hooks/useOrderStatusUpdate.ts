@@ -5,6 +5,10 @@ import { apiPathSegment } from '@greenhub/shared';
 import { useSession } from 'next-auth/react';
 import { useCallback, useState } from 'react';
 import type { DeliveryHoldPayload } from '@/app/orders/[id]/delivery-hold-form';
+import {
+  buildRedeliveryFeeRequest,
+  type RedeliveryFeeCommand,
+} from '@/app/orders/[id]/redelivery-fee';
 import { apiJson } from '@/lib/api';
 import {
   ORDER_COMMAND_TIMEOUT_MS,
@@ -102,5 +106,21 @@ export function useOrderStatusUpdate(
     [runCommand, orderId],
   );
 
-  return { actionLoading, actionFailure, setActionFailure, updateStatus, holdDelivery };
+  const adjustRedeliveryFee = useCallback(
+    (heldAt: string, command: RedeliveryFeeCommand) =>
+      runCommand(async (sid, t) => {
+        const { path, init } = buildRedeliveryFeeRequest(sid, orderId, heldAt, command);
+        return apiJson(path, t, { ...init, timeoutMs: ORDER_COMMAND_TIMEOUT_MS });
+      }),
+    [runCommand, orderId],
+  );
+
+  return {
+    actionLoading,
+    actionFailure,
+    setActionFailure,
+    updateStatus,
+    holdDelivery,
+    adjustRedeliveryFee,
+  };
 }

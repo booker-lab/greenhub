@@ -140,6 +140,7 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
     handleShipParcel,
     handleHold,
     handleReleaseHold,
+    handleRedeliveryFee,
   } = useOrderDetailActions(storeId, orderId, reload, handleReconciled);
   const {
     issues,
@@ -390,6 +391,12 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
             onReload={reloadOperations}
             onAction={executeAction}
             role={session?.user.role ?? null}
+            feeControls={{
+              busy: actionLoading,
+              locked: commandLocked || refreshing,
+              onCommand: (command) =>
+                handleRedeliveryFee(order.deliveryHold?.heldAt ?? '', command),
+            }}
           />
 
           {prepareFormOpen && (
