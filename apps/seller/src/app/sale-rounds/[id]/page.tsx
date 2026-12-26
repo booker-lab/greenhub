@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { type ReactNode, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TodayRoundCard } from '@/app/_components/TodayRoundCard';
+import { CloseTime } from '@/components/CloseTime';
 import { type ConfirmColor, ConfirmModal } from '@/components/ConfirmModal';
 import { FOOTER_SPACE, HINT, SUB_BUTTON } from '@/components/form-parts';
 import { PageHeader } from '@/components/PageHeader';
@@ -32,7 +33,7 @@ import { isPurchaseListRound } from '@/lib/round-purchase-list';
 import { countTodayOrders, isRoundCancelling, resolveTodayStage } from '@/lib/today-stage';
 import { Button, ButtonLink } from '../../../components/Button';
 import { RoundSalesModeNotice } from '../RoundSalesModeNotice';
-import { CLOSE_REASON_LABEL, formatRoundTime, ROUND_STATUS } from '../round-status';
+import { CLOSE_REASON_LABEL, ROUND_STATUS } from '../round-status';
 import {
   applyQuietRefresh,
   buildRoundPageData,
@@ -122,13 +123,12 @@ function RoundSummary({
   action,
 }: {
   round: SellerSaleRound;
-  /** 초록 카드에 넣지 않은 상태 변경 버튼(주문 마감·회차 완료). */
+  /** 초록 카드에 넣지 않은 상태 변경 버튼(주문 마감). */
   action?: ReactNode;
 }) {
   const status = ROUND_STATUS[round.status];
   const attentionCount =
     round.counters.heldOrderCount + (round.cancellation?.status === 'LOCAL_FAILED' ? 1 : 0);
-  const orderCloseAt = formatRoundTime(round.schedule.orderCloseAt);
 
   return (
     <WorkCard>
@@ -142,14 +142,12 @@ function RoundSummary({
         {round.name}
       </h2>
       {/* 라벨은 따로 감싸지 않는다: 회차 E2E가 상태 글자 '주문 마감'을 정확히 일치로 하나만 찾는다(seller-sale-rounds.spec.ts). */}
-      {orderCloseAt && (
-        <p className="m-0 mt-1 text-sm break-keep text-muted-foreground">
-          주문 마감{' '}
-          <span className="font-bold whitespace-nowrap text-foreground tabular-nums">
-            {orderCloseAt}
-          </span>
-        </p>
-      )}
+      <p className="m-0 mt-1 text-sm break-keep text-muted-foreground">
+        주문 마감{' '}
+        <span className="font-bold text-foreground tabular-nums">
+          <CloseTime value={round.schedule.orderCloseAt} />
+        </span>
+      </p>
       {/* 수가 커지면 겹치지 않고 다음 줄로 내려간다. */}
       <div className="mt-4 flex flex-wrap gap-x-4 gap-y-3">
         <SummaryStat
@@ -303,12 +301,14 @@ function RoundProgress({
     unknown || isRoundCancelling(round)
       ? null
       : resolveTodayStage(round, counts, Date.now(), cancelling);
-  // 남은 주문이 없으면 회차 완료는 할 일 카드에 있다. 버튼이 옮겨 다니지 않게 주문을 받는 동안에는 그리지 않는다.
-  const buttonInTodo = round.status === 'CLOSED' && (waiting || stage === 'FINISHED');
+  // 회차 완료는 남은 주문이 없을 때 할 일 카드에 크게 나온다. 그 전에는 맨 아래에 작게 둔다(서버가 다시 확인한다).
+  // 버튼이 옮겨 다니지 않게 주문을 받는 동안에는 그리지 않는다.
+  const closed = round.status === 'CLOSED';
+  const completeBelow = closed && !waiting && stage !== 'FINISHED';
 
   return (
     <>
-      <RoundSummary round={round} action={buttonInTodo ? null : statusButton} />
+      <RoundSummary round={round} action={closed ? null : statusButton} />
       {!stage && !waiting && <RoundDeadlineStrip round={round} rounded />}
       {messages}
       {stage && (
@@ -330,6 +330,12 @@ function RoundProgress({
         error={error}
         onRefresh={refresh}
       />
+      {completeBelow && (
+        <div className="flex flex-col items-center">
+          <p className={HINT}>남은 주문이 모두 끝나면 회차를 완료할 수 있어요.</p>
+          {statusButton}
+        </div>
+      )}
     </>
   );
 }
@@ -565,8 +571,8 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
   };
   const statusButton = availableAction && availableAction !== 'schedule' && (
     <Button
-      variant={availableAction === 'close' ? 'outline-dark' : 'outline'}
-      className={`${SUB_BUTTON} w-full`}
+      variant={availableAction === 'close' ? 'outline-dark' : 'ghost'}
+      className={availableAction === 'close' ? `${SUB_BUTTON} w-full` : 'h-11 text-sm'}
       onClick={openAction}
       disabled={operationLoading}
     >

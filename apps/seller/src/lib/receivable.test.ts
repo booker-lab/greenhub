@@ -1,5 +1,6 @@
 import type { RoundPackingRow, SettlementPayoutState } from '@greenhub/shared';
 import { describe, expect, it } from 'vitest';
+import type { PayoutAccountStatus } from '../hooks/usePayoutAccountStatus.state';
 import {
   buildReceivable,
   countUnfinishedOrders,
@@ -63,7 +64,8 @@ describe('정산을 받을 돈·받은 돈·지급 보류·취소로 가른다(w
 describe('입금할 수 있는 날(Q77)', () => {
   const on = (id: string, payableDate: string | null, net = 10_000) =>
     settlement(id, 'pending', net, 'round-now', { payableDate });
-  const lines = (list: ReceivableSettlement[]) => payoutLines(summarizeSettlements(list));
+  const lines = (list: ReceivableSettlement[]) =>
+    payoutLines(summarizeSettlements(list), 'registered');
 
   it('날짜가 하나면 그날부터, 여럿이면 가장 이른 날부터 차례로라고 쓴다', () => {
     expect(lines([on('a', '2027-02-03'), on('b', '2027-02-03')])).toEqual([
@@ -115,19 +117,32 @@ describe('입금할 수 있는 날(Q77)', () => {
     const list = [old('a', 'confirmed'), old('b', 'pending')];
     expect(summarizeSettlements(list).receivable).toEqual({ count: 2, net: 20_000 });
     expect(lines(list)).toEqual([]);
-    expect(payoutText(old('a', 'confirmed'))).toBeNull();
+    expect(payoutText(old('a', 'confirmed'), 'registered')).toBeNull();
+  });
+
+  it('정산 계좌가 없거나 확인하지 못했으면 지금 입금할 수 있다고 하지 않는다', () => {
+    const ready = settlement('a', 'confirmed', 20_000);
+    const said = (account: PayoutAccountStatus) => [
+      payoutLines(summarizeSettlements([ready]), account)[0].text,
+      payoutText(ready, account),
+    ];
+    expect(said('missing')).toEqual(['계좌를 등록하면 입금할 수 있어요', '계좌 등록 필요']);
+    expect(said('loading')).toEqual(['정산 계좌를 확인하고 있어요', '계좌 확인 중']);
+    expect(said('error')).toEqual(['정산 계좌를 확인하지 못했어요', '계좌 확인 못 함']);
   });
 
   it('주문별 목록 한 줄에 짧게 쓴다', () => {
-    expect(payoutText(on('a', '2027-02-03'))).toBe('2월 3일부터');
-    expect(payoutText(on('a', null))).toBe('날짜 확인 중');
-    expect(payoutText(settlement('a', 'confirmed', 1))).toBe('지금 가능');
-    expect(payoutText(settlement('a', 'confirmed', 1, null, held))).toBe('지급 보류');
+    expect(payoutText(on('a', '2027-02-03'), 'registered')).toBe('2월 3일부터');
+    expect(payoutText(on('a', null), 'registered')).toBe('날짜 확인 중');
+    expect(payoutText(settlement('a', 'confirmed', 1), 'registered')).toBe('지금 가능');
+    expect(payoutText(settlement('a', 'confirmed', 1, null, held), 'registered')).toBe('지급 보류');
     // 한국 시각으로 2월 5일 새벽에 지급했다.
     const paidAt = '2027-02-04T16:00:00.000Z';
-    expect(payoutText({ ...settlement('a', 'paid', 1), paidAt })).toBe('2월 5일 지급');
-    expect(payoutText({ ...settlement('a', 'paid', 1), paidAt: null })).toBeNull();
-    expect(payoutText(settlement('a', 'cancelled', 1))).toBeNull();
+    expect(payoutText({ ...settlement('a', 'paid', 1), paidAt }, 'registered')).toBe(
+      '2월 5일 지급',
+    );
+    expect(payoutText({ ...settlement('a', 'paid', 1), paidAt: null }, 'registered')).toBeNull();
+    expect(payoutText(settlement('a', 'cancelled', 1), 'registered')).toBeNull();
   });
 });
 

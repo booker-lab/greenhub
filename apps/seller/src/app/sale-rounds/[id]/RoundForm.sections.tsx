@@ -6,25 +6,36 @@ import {
   SALE_ROUND_ITEM_NOTE_MAX_LENGTH,
   type SaleRoundDeliveryRegion,
   type SaleRoundItem,
+  type SaleRoundSchedule,
 } from '@greenhub/shared';
 import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
 import { Input } from '@greenhub/ui/components/input';
 import { NumberInput } from '@greenhub/ui/components/number-input';
 import { Switch } from '@greenhub/ui/components/switch';
-import { ChevronRight, Copy, ImageOff, PackagePlus, Trash2 } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronRight,
+  Copy,
+  ImageOff,
+  PackagePlus,
+  Trash2,
+} from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { type ReactNode, useId, useState } from 'react';
 import { checkRoundPrice, MARKET_PRICE_SOURCE, roundPriceCheckText } from '@/lib/market-price';
 import { Button } from '../../../components/Button';
+import { CloseTime } from '../../../components/CloseTime';
 import { Field, FieldLabel } from '../../../components/Field';
 import { DATE_INPUT, FIELD_INPUT, HINT, INNER_BOX, InfoList } from '../../../components/form-parts';
 import { StatusChip } from '../../../components/StatusChip';
 import { WorkCard } from '../../../components/WorkCard';
 import { ACQUISITION_SOURCE_LABEL } from '../../../lib/acquisition-source';
+import { holidayNotice } from '../../../lib/holidays';
 import { textLength } from '../../../lib/textLength';
-import { formatRoundTime } from '../round-status';
-import { parseKstDateTimeInput } from './RoundForm.logic';
+import { formatDayTime, midnightText } from '../../../lib/today-stage';
+import { parseKstDateTimeInput, perCustomerLimit } from './RoundForm.logic';
 import { type ShareChannel, ShareChannelTabs, withShareChannel } from './ShareChannel';
 
 export type NumericValue = number | string;
@@ -91,6 +102,31 @@ const SCHEDULE_FIELDS = [
   ['deliveryEndAt', '배송 종료'],
 ] as const;
 
+/** 주문 마감 칸 아래: 자정이면 손님이 읽는 요일을 알린다. */
+export function CloseHint({ input }: { input: string }) {
+  const night = midnightText(parseKstDateTimeInput(input) ?? '');
+  return night && <p className={`${HINT} mt-1`}>손님에게는 {night}로 보여요.</p>;
+}
+
+/** 경매일이나 배송일이 설·추석 연휴와 겹친다고 알린다. 막지 않는다. */
+export function HolidayNotice({
+  schedule,
+}: {
+  schedule: Pick<SaleRoundSchedule, 'auctionAt' | 'deliveryStartAt' | 'deliveryEndAt'>;
+}) {
+  const text = holidayNotice(schedule);
+  return (
+    text && (
+      <p
+        role="status"
+        className="m-0 rounded-[14px] bg-(--chip-prep) px-3.5 py-2.5 text-sm font-bold break-keep text-(--chip-prep-on)"
+      >
+        {text}
+      </p>
+    )
+  );
+}
+
 export function ScheduleSection({
   draft,
   busy,
@@ -122,9 +158,17 @@ export function ScheduleSection({
               disabled={busy}
               required
             />
+            {key === 'orderCloseAt' && <CloseHint input={draft.orderCloseAt} />}
           </Field>
         ))}
       </div>
+      <HolidayNotice
+        schedule={{
+          auctionAt: parseKstDateTimeInput(draft.auctionAt) ?? '',
+          deliveryStartAt: parseKstDateTimeInput(draft.deliveryStartAt) ?? '',
+          deliveryEndAt: parseKstDateTimeInput(draft.deliveryEndAt) ?? '',
+        }}
+      />
     </FormSection>
   );
 }
@@ -140,6 +184,7 @@ function NumberField({
   thousandSeparator,
   disabled,
   className = '',
+  note,
   onChange,
 }: {
   label: string;
@@ -148,6 +193,8 @@ function NumberField({
   thousandSeparator?: string;
   disabled: boolean;
   className?: string;
+  /** 칸 아래 안내 글자. */
+  note?: string | null;
   onChange: (value: NumericValue) => void;
 }) {
   const id = useId();
@@ -168,8 +215,15 @@ function NumberField({
         className={`${FIELD_INPUT} pe-7 tabular-nums`}
         required
       />
+      {note && <p className={`${HINT} mt-1 tabular-nums`}>{note}</p>}
     </Field>
   );
+}
+
+/** 상품별 한도 옆에 보이는 한 손님의 한도. 예: "한 분당 5개까지". */
+function perCustomerText(item: Pick<ItemDraft, 'saleLimitQuantity'>): string | null {
+  const limit = perCustomerLimit(item.saleLimitQuantity);
+  return limit === null ? null : `한 분당 ${limit.toLocaleString()}개까지`;
 }
 
 /** 배송 지역과 회차 한도. 이 회차가 주문을 받는 조건이다. */
@@ -272,6 +326,7 @@ export function ProductsSection({
   busy,
   onAdd,
   onRemove,
+  onMove,
   onUpdate,
   marketSummaries = {},
   emptyDetailSlots,
@@ -287,16 +342,18 @@ export function ProductsSection({
   emptyDetailSlots?: ReadonlyMap<string, number>;
   onAdd: (product: Product) => void;
   onRemove: (key: string) => void;
+  /** 손님에게 보이는 순서를 한 칸 위(-1)나 아래(1)로 옮긴다. */
+  onMove: (key: string, step: -1 | 1) => void;
   onUpdate: (
     key: string,
-    field: 'roundPrice' | 'saleLimitQuantity' | 'displayOrder' | 'roundNote',
+    field: 'roundPrice' | 'saleLimitQuantity' | 'roundNote',
     value: NumericValue,
   ) => void;
 }) {
   return (
     <FormSection
       title="회차 상품"
-      description="회차 가격과 상품별 판매 한도는 1 이상, 노출 순서는 0부터 숫자로 적어 주세요(작은 숫자가 먼저 보입니다)."
+      description="회차 가격과 상품별 한도는 1 이상으로 적어 주세요. 손님에게는 위에 있는 상품부터 보여요."
     >
       {items.length === 0 && (
         <Alert variant="warning" role="alert">
@@ -306,22 +363,37 @@ export function ProductsSection({
           </AlertDescription>
         </Alert>
       )}
-      {items.map((item) => {
+      {items.map((item, index) => {
         const basePrice = productPrices?.get(item.productId);
         return (
           <div key={item.key} className={INNER_BOX}>
             <div className="flex flex-col gap-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0 pt-1.5">
-                  <p className="m-0 text-[17px] leading-[1.4] font-bold break-keep [overflow-wrap:anywhere]">
-                    {item.name}
-                  </p>
-                  {basePrice !== undefined && (
-                    <p className="m-0 text-sm text-muted-foreground tabular-nums">
-                      상품 기준가 {basePrice.toLocaleString()}원
-                    </p>
-                  )}
-                </div>
+              <div className="-mb-1.5 flex items-center gap-1">
+                <span className="mr-auto text-sm text-muted-foreground tabular-nums">
+                  {index + 1}번째
+                </span>
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  className="size-11 rounded-[14px]"
+                  aria-label={`${item.name} 위로`}
+                  onClick={() => onMove(item.key, -1)}
+                  disabled={busy || index === 0}
+                >
+                  <ArrowUp className="size-5" aria-hidden />
+                </Button>
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  className="size-11 rounded-[14px]"
+                  aria-label={`${item.name} 아래로`}
+                  onClick={() => onMove(item.key, 1)}
+                  disabled={busy || index === items.length - 1}
+                >
+                  <ArrowDown className="size-5" aria-hidden />
+                </Button>
                 <Button
                   type="button"
                   variant="subtle-destructive"
@@ -333,11 +405,20 @@ export function ProductsSection({
                   제거
                 </Button>
               </div>
+              <div>
+                <p className="m-0 text-[17px] leading-[1.4] font-bold break-keep [overflow-wrap:anywhere]">
+                  {item.name}
+                </p>
+                {basePrice !== undefined && (
+                  <p className="m-0 text-sm text-muted-foreground tabular-nums">
+                    상품 기준가 {basePrice.toLocaleString()}원
+                  </p>
+                )}
+              </div>
               <EmptyDetailNotice item={item} count={emptyDetailSlots?.get(item.productId) ?? 0} />
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <div className="grid grid-cols-2 gap-3">
                 <NumberField
                   label="회차 가격"
-                  className="col-span-2 sm:col-span-1"
                   min={1}
                   thousandSeparator=","
                   value={item.roundPrice}
@@ -348,14 +429,8 @@ export function ProductsSection({
                   label="상품별 한도"
                   min={1}
                   value={item.saleLimitQuantity}
+                  note={perCustomerText(item)}
                   onChange={(value) => onUpdate(item.key, 'saleLimitQuantity', value)}
-                  disabled={busy}
-                />
-                <NumberField
-                  label="노출 순서"
-                  min={0}
-                  value={item.displayOrder}
-                  onChange={(value) => onUpdate(item.key, 'displayOrder', value)}
                   disabled={busy}
                 />
               </div>
@@ -447,6 +522,7 @@ export function SavedRoundSections({
               ({ productId }) => productId === item.productId,
             )?.productImageUrlSnapshot;
             const basePrice = productPrices.get(item.productId);
+            const perCustomer = perCustomerText(item);
             return (
               <div
                 key={item.key}
@@ -478,7 +554,7 @@ export function SavedRoundSections({
                     </p>
                   </div>
                   <p className="m-0 text-sm break-keep text-muted-foreground tabular-nums">
-                    한도 {number(item.saleLimitQuantity)}개 · 노출 순서 {number(item.displayOrder)}
+                    한도 {number(item.saleLimitQuantity)}개{perCustomer && ` · ${perCustomer}`}
                     {basePrice !== undefined && (
                       <>
                         {' · '}
@@ -512,7 +588,8 @@ export function SavedRoundSections({
               const at = parseKstDateTimeInput(draft[key]);
               return {
                 label: key === 'orderCloseAt' ? '주문 마감 시각' : label,
-                value: (at && formatRoundTime(at)) ?? '—',
+                value:
+                  key === 'orderCloseAt' ? <CloseTime value={at ?? ''} /> : formatDayTime(at ?? ''),
               };
             }),
             {

@@ -23,6 +23,7 @@ const draw = (over: Partial<Props>) =>
       setFrom={() => {}}
       setTo={() => {}}
       settlements={[settlement]}
+      account="registered"
       listQuery={JANUARY}
       listLoading={false}
       listError=""

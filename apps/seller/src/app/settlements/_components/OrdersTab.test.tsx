@@ -15,6 +15,7 @@ const draw = (over: Partial<ComponentProps<typeof OrdersTab>>) =>
   renderToStaticMarkup(
     <OrdersTab
       settlements={[]}
+      account="registered"
       listLoading={false}
       listError=""
       fetchSettlements={() => {}}

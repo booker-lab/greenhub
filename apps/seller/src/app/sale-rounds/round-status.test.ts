@@ -1,6 +1,6 @@
 import type { SaleRoundStatus } from '@greenhub/shared';
 import { describe, expect, it } from 'vitest';
-import { formatRoundTime, groupRounds, type RoundListItem } from './round-status';
+import { groupRounds, type RoundListItem } from './round-status';
 
 function round(
   id: string,
@@ -55,12 +55,5 @@ describe('groupRounds', () => {
   it('회차를 빠뜨리지 않는다', () => {
     const { active, draft, finished } = groupRounds(rounds);
     expect(ids([...active, ...draft, ...finished]).sort()).toEqual(ids(rounds).sort());
-  });
-});
-
-describe('formatRoundTime', () => {
-  it('한국 시간으로 쓰고, 읽지 못하면 null이다', () => {
-    expect(formatRoundTime('2026-09-27T15:00:00.000Z')).toMatch(/9월 28일 \(월\)/);
-    expect(formatRoundTime('')).toBeNull();
   });
 });

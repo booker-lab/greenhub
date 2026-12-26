@@ -7,6 +7,8 @@ import {
   countEmptyDetailSlots,
   isSaveConflict,
   parseKstDateTimeInput,
+  moveItem,
+  perCustomerLimit,
   roundEditLockNotice,
   toKstDateTimeInput,
   validateRoundFormInput,
@@ -228,7 +230,7 @@ describe('buildSaleRoundItemInputs', () => {
     });
   });
 
-  it('정수가 아닌 가격·한도·순서는 오류로 돌려준다', () => {
+  it('정수가 아닌 가격·한도는 오류로 돌려준다', () => {
     expect(
       buildSaleRoundItemInputs([
         {
@@ -241,8 +243,48 @@ describe('buildSaleRoundItemInputs', () => {
           roundNote: '',
         },
       ]),
-    ).toEqual({ ok: false, error: '상품 가격·한도·노출 순서는 정수로 입력해 주세요.' });
+    ).toEqual({ ok: false, error: '상품 가격·한도는 정수로 입력해 주세요.' });
   });
+});
+
+describe('회차 상품의 순서', () => {
+  const items = ['a', 'b', 'c'].map((key, index) => ({
+    key,
+    productId: `product-${key}`,
+    name: key,
+    roundPrice: 1000,
+    saleLimitQuantity: 10,
+    displayOrder: index * 10,
+    roundNote: '',
+  }));
+  const moved = (key: string, step: -1 | 1) =>
+    moveItem(items, key, step)
+      .map((item) => item.key)
+      .join('');
+
+  it('한 칸씩 옮기고 끝에서는 그대로다', () => {
+    expect(moved('c', -1)).toBe('acb');
+    expect(moved('a', 1)).toBe('bac');
+    expect(moved('a', -1)).toBe('abc');
+    expect(moved('c', 1)).toBe('abc');
+    expect(moveItem(items, 'c', -1).map((item) => item.displayOrder)).toEqual([0, 1, 2]);
+  });
+
+  it('놓인 순서로 저장한다. 적지 않은 순서가 있어도 막지 않는다', () => {
+    const result = buildSaleRoundItemInputs([
+      { ...items[1], displayOrder: '' },
+      { ...items[0], displayOrder: 7 },
+    ]);
+    expect(result.ok && result.items.map((item) => [item.productId, item.displayOrder])).toEqual([
+      ['product-b', 0],
+      ['product-a', 1],
+    ]);
+  });
+});
+
+it('한 손님의 한도는 서버처럼 상품별 한도의 절반을 올린 값이다', () => {
+  expect([10, 11, '7', 1].map(perCustomerLimit)).toEqual([5, 6, 4, 1]);
+  expect(['', 0, '1.5', '많이'].map(perCustomerLimit)).toEqual([null, null, null, null]);
 });
 
 describe('roundEditLockNotice', () => {

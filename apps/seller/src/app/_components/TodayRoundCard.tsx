@@ -7,6 +7,7 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { STATUS_GROUP_MAP } from '@/app/orders/_constants';
 import { buildOrdersHref } from '@/app/orders/orders-deep-link';
 import { ROUND_COMPLETE_CONFIRM } from '@/app/sale-rounds/[id]/page.logic';
+import { CloseTime } from '@/components/CloseTime';
 import { ConfirmModal } from '@/components/ConfirmModal';
 import {
   TodoButton,
@@ -192,7 +193,9 @@ export function TodayRoundCard({
           title: `지금까지 꽃 ${flowers}개 주문`,
           body: (
             <>
-              <span className="block">{formatDayTime(round.schedule.orderCloseAt)}에 마감해요</span>
+              <span className="block">
+                <CloseTime value={round.schedule.orderCloseAt} />에 마감해요
+              </span>
               <Countdown round={round} />
             </>
           ),
@@ -206,7 +209,7 @@ export function TodayRoundCard({
           items,
           action: (
             <div className="flex flex-col gap-2">
-              {link(buildOrdersHref({ tab: 'WAITING', roundId: round.id }), '포장한 주문 보기')}
+              {link(buildOrdersHref({ tab: 'WAITING', roundId: round.id }), '주문 목록 보기')}
               {packingLink}
               <a
                 href={DRIVER_APP_URL}

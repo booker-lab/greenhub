@@ -14,6 +14,7 @@ import { Progress } from '@greenhub/ui/components/progress';
 import { CalendarDays, ChevronRight, Copy, Plus, RefreshCcw, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactNode, useId, useState } from 'react';
+import { CloseTime } from '@/components/CloseTime';
 import { type DataColumn, DataTable } from '@/components/DataTable';
 import {
   DATE_INPUT,
@@ -30,9 +31,11 @@ import { StatusChip } from '@/components/StatusChip';
 import { CardLink, WorkCard } from '@/components/WorkCard';
 import { useIsWide } from '@/hooks/useIsWide';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
+import { formatDayTime } from '@/lib/today-stage';
 import { Button, ButtonLink, LoadingButton } from '../../components/Button';
 import { Field, FieldLabel } from '../../components/Field';
 import { describeRoundAttention } from './[id]/page.logic';
+import { CloseHint, HolidayNotice } from './[id]/RoundForm.sections';
 import {
   buildCopiedSchedule,
   type CopyFormState,
@@ -42,7 +45,7 @@ import {
 } from './copy-form';
 import { describeShortenedOrderPeriod } from './new/new-round.logic';
 import { RoundSalesModeNotice } from './RoundSalesModeNotice';
-import { CLOSE_REASON_LABEL, formatRoundTime, groupRounds, ROUND_STATUS } from './round-status';
+import { CLOSE_REASON_LABEL, groupRounds, ROUND_STATUS } from './round-status';
 
 const roundHref = (round: Pick<SaleRound, 'id'>) => `/sale-rounds/${encodeURIComponent(round.id)}`;
 
@@ -151,10 +154,10 @@ function RoundCard({ round, onCopy }: { round: SaleRound; onCopy: (round: SaleRo
       <InfoList
         className="mt-1"
         rows={[
-          { label: '주문 시작', value: formatRoundTime(round.schedule.orderOpenAt) ?? '—' },
+          { label: '주문 시작', value: formatDayTime(round.schedule.orderOpenAt) },
           {
             label: '주문 마감',
-            value: formatRoundTime(round.schedule.orderCloseAt) ?? '—',
+            value: <CloseTime value={round.schedule.orderCloseAt} />,
             strong: true,
           },
           { label: '배송 지역', value: regionText(round) },
@@ -233,10 +236,10 @@ function roundColumns(onCopy: (round: SaleRound) => void): DataColumn<SaleRound>
       cell: ({ schedule }) => (
         <>
           <span className="block text-muted-foreground">
-            {formatRoundTime(schedule.orderOpenAt) ?? '—'}부터
+            {formatDayTime(schedule.orderOpenAt)}부터
           </span>
           <span className="block font-bold">
-            {formatRoundTime(schedule.orderCloseAt) ?? '—'} 마감
+            <CloseTime value={schedule.orderCloseAt} /> 마감
           </span>
         </>
       ),
@@ -317,6 +320,11 @@ export default function SaleRoundsPage() {
   const copyFieldId = useId();
   const wide = useIsWide();
   const { active, draft, finished } = groupRounds(rounds);
+
+  // 경매와 배송은 고른 마감에 맞춰 옮겨지므로 창에 칸이 없다. 연휴와 겹치면 여기서 알린다.
+  const copiedSchedule =
+    copyForm &&
+    buildCopiedSchedule(copyForm.source.schedule, copyForm.orderOpenAt, copyForm.orderCloseAt);
 
   const openCopyModal = (source: SaleRound) => {
     clearOperationError();
@@ -538,7 +546,9 @@ export default function SaleRoundsPage() {
                     disabled={copying}
                     required
                   />
+                  <CloseHint input={copyForm.orderCloseAt} />
                 </Field>
+                {copiedSchedule && <HolidayNotice schedule={copiedSchedule} />}
                 {(copyValidationError || operationError) && (
                   <Alert variant="destructive" role="alert">
                     <AlertTitle>회차를 복사할 수 없습니다</AlertTitle>

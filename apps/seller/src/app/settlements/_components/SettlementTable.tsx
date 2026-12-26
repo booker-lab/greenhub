@@ -6,6 +6,7 @@ import { type DataColumn, DataTable } from '@/components/DataTable';
 import { StatusChip } from '@/components/StatusChip';
 import { WorkCard } from '@/components/WorkCard';
 import { useIsWide } from '@/hooks/useIsWide';
+import type { PayoutAccountStatus } from '@/hooks/usePayoutAccountStatus.state';
 import { payoutText } from '@/lib/receivable';
 import type { Settlement } from '../_constants';
 import { STATUS_LABEL } from '../_constants';
@@ -20,7 +21,7 @@ function StatusCell({ settlement: s }: { settlement: Settlement }) {
   return <StatusChip tone={settlementStatusTone(s.status)}>{STATUS_LABEL[s.status]}</StatusChip>;
 }
 
-const COLUMNS: ReadonlyArray<DataColumn<Settlement>> = [
+const columns = (account: PayoutAccountStatus): ReadonlyArray<DataColumn<Settlement>> => [
   { key: 'status', label: '상태', cell: (s) => <StatusCell settlement={s} /> },
   {
     key: 'order',
@@ -39,7 +40,7 @@ const COLUMNS: ReadonlyArray<DataColumn<Settlement>> = [
     key: 'payout',
     label: '입금',
     className: 'whitespace-nowrap tabular-nums',
-    cell: (s) => payoutText(s) ?? '–',
+    cell: (s) => payoutText(s, account) ?? '–',
   },
   {
     key: 'settledAt',
@@ -72,7 +73,13 @@ const COLUMNS: ReadonlyArray<DataColumn<Settlement>> = [
 ];
 
 /** 카드 전체가 그 주문 상세로 가는 링크다. */
-function SettlementCard({ settlement: s }: { settlement: Settlement }) {
+function SettlementCard({
+  settlement: s,
+  account,
+}: {
+  settlement: Settlement;
+  account: PayoutAccountStatus;
+}) {
   return (
     <Link
       href={orderHref(s)}
@@ -81,7 +88,7 @@ function SettlementCard({ settlement: s }: { settlement: Settlement }) {
       <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <span className="flex flex-wrap items-center gap-x-2">
           <StatusCell settlement={s} />
-          <span className="text-sm whitespace-nowrap tabular-nums">{payoutText(s)}</span>
+          <span className="text-sm whitespace-nowrap tabular-nums">{payoutText(s, account)}</span>
         </span>
         <span className="ml-auto text-xl font-extrabold tracking-[-0.02em] [overflow-wrap:anywhere] tabular-nums">
           {toKRW(s.netAmount)}
@@ -102,15 +109,21 @@ function SettlementCard({ settlement: s }: { settlement: Settlement }) {
 }
 
 /** 정산 목록. PC는 표, 좁은 화면은 카드다. */
-export function SettlementTable({ settlements }: { settlements: readonly Settlement[] }) {
+export function SettlementTable({
+  settlements,
+  account,
+}: {
+  settlements: readonly Settlement[];
+  account: PayoutAccountStatus;
+}) {
   const wide = useIsWide();
   const table = (
     <DataTable
       caption="정산 내역"
       rows={settlements}
       rowKey={(s) => s.id}
-      columns={COLUMNS}
-      renderCard={(s) => <SettlementCard settlement={s} />}
+      columns={columns(account)}
+      renderCard={(s) => <SettlementCard settlement={s} account={account} />}
       dense
     />
   );
