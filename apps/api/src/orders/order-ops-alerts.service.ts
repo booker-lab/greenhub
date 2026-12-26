@@ -138,7 +138,7 @@ export class OrderOpsAlertsService {
           `남은 자리: 배송지 ${Math.max(0, seatsLeft)}곳, 상품 ${Math.max(0, itemsLeft)}개`,
           closesFirst
             ? '곧 주문 마감이에요. 마감 뒤에 풀리는 예약 자리는 다시 열리지 않아요.'
-            : '결제하지 않은 예약은 15분 뒤 풀리고 주문이 다시 열려요.',
+            : '결제하지 않은 예약은 15분 뒤 풀려요. 마감 전에 풀리면 주문이 다시 열려요.',
         ],
         links: [OPS_ALERT_LINKS.orders],
         dedupeKey: `round-filled-unpaid:${roundId}`,

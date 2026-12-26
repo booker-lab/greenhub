@@ -141,6 +141,7 @@ export default function PayoutAccountSettingsPage() {
                 <Field>
                   <FieldLabel htmlFor="payout-holder">예금주</FieldLabel>
                   <Input
+                    disabled={saving}
                     id="payout-holder"
                     className="h-11"
                     maxLength={ACCOUNT_HOLDER_MAX_LENGTH}
@@ -151,6 +152,7 @@ export default function PayoutAccountSettingsPage() {
                 <Field>
                   <FieldLabel htmlFor="payout-number">계좌번호</FieldLabel>
                   <Input
+                    disabled={saving}
                     id="payout-number"
                     className="h-11"
                     placeholder="숫자와 하이픈(-)만"
