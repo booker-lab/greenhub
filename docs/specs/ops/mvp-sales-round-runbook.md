@@ -613,7 +613,7 @@ node scripts/enable-dear-orchid-round-direct.mjs --dry-run --target-mode=legacy
 
 규칙은 앱 배포 뒤에 낸다(#402 규칙은 운영 중인 옛 프런트의 직접 조회를 막지 않지만 순서를 지킨다). 모두 운영 Firebase 권한이 있는 사람이 별도 승인으로 실행한다.
 
-0. 배포 전 데이터 점검(읽기 전용): GitHub Actions `Production config check`(`.github/workflows/prod-config-check.yml`)를 실행하고 요약의 "운영 데이터 점검" 표를 본다. 항목마다 건수와 문서 ID, 0건이어야 하는 때가 나온다(이름·전화·주소는 읽지 않고, 계정은 건수만 낸다).
+0. 배포 전 데이터 점검(읽기 전용): GitHub Actions `Production config check`(`.github/workflows/prod-config-check.yml`)를 실행하고 요약의 "운영 데이터 점검" 표를 본다. 항목마다 건수와 0건이어야 하는 때가 나온다. Actions 기록은 공개라 문서 ID는 내지 않는다. 0건이 아닌 줄에는 어디서 찾는지(판매자 앱·관리자 콘솔 화면, 없으면 Firestore 콘솔에서 거르는 칸)가 적힌다. 찾은 주문 번호나 문서 ID를 공개된 곳(Actions, PR, 이슈)에 옮기지 않는다.
    - 모든 배포: "배포 전" 줄이 0건이어야 한다. 취소 진행 중 주문, 범위 밖 재배송비, 판매자가 아닌 매장 소유자, 매장 2개 이상 소유 계정, 판매자 storeId·ownerId 불일치, 자사 bucket 밖 상품 이미지다. 걸리면 배포 전에 정리한다.
    - 결제 확정 검증(#829)을 배포하거나 되돌릴 때, 재배송비 고치기가 없는 서버로 되돌릴 때: 그 이름이 적힌 줄도 0건이어야 한다(§11.2).
    - "참고" 줄은 0건이 아니어도 된다. 최근 72시간에 닫힌 주문·재배송비는 PortOne에서 결제됨인지 확인한다.

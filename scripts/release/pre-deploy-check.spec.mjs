@@ -98,11 +98,15 @@ test('각 위험 데이터를 해당 점검에 문서 ID로 잡는다', () => {
   assert.equal(summarize(findings).ok, false);
 });
 
-test('요약은 걸린 ID를 20개까지만 싣는다', () => {
+test('요약은 건수와 찾는 곳만 싣는다', () => {
   const ids = Array.from({ length: 25 }, (_, index) => `o${index}`);
-  const result = summarize({ cancellationInProgress: ids });
-  assert.equal(result.checks[0].count, 25);
-  assert.equal(result.checks[0].ids.length, 20);
+  const [check] = summarize({ cancellationInProgress: ids }).checks;
+  assert.equal(check.count, 25);
+  assert.deepEqual(Object.keys(check).sort(), ['count', 'find', 'key', 'label', 'ok', 'when']);
+  for (const [key, { find }] of Object.entries(CHECKS)) {
+    assert.match(find, /^(판매자 앱|관리자 콘솔|Firestore) /, key);
+    assert.doesNotMatch(find, /\|/, key);
+  }
 });
 
 const NOW = Date.parse('2027-01-10T12:20:00.000Z');
@@ -217,10 +221,39 @@ test('끝나지 않은 결제·재배송비를 항목마다 문서 ID로 잡는�
   });
 });
 
-test('판정에 쓰는 칸만 읽고, 결과에 개인정보와 계정 ID를 싣지 않는다', async () => {
+test('판정에 쓰는 칸만 읽고, 결과에 개인정보와 문서 ID를 싣지 않는다', async () => {
+  const old = '2020-01-01T00:00:00.000Z';
   const docs = {
-    orders: [{ status: 'PENDING', buyerName: '홍길동', buyerPhone: '01012345678' }],
-    users: [{ role: 'seller', storeId: 'store-x', name: '홍길동' }],
+    orders: [
+      {
+        status: 'PENDING',
+        buyerName: '홍길동',
+        buyerPhone: '01012345678',
+        cancellation: { status: 'REFUNDING' },
+        paymentContextHold: { status: 'HELD' },
+        finalizationRefund: { reason: 'payment_context_mismatch', status: 'REQUESTED' },
+      },
+      { status: 'CANCELLED', cancelReason: 'timeout', updatedAt: hoursAgo(1) },
+      {
+        status: 'DELIVERY_HELD',
+        redeliveryChargeRevision: 1,
+        deliveryHold: { redeliveryFee: 50_001 },
+      },
+    ],
+    orderCharges: [
+      { status: 'PENDING', orderId: 'orders-2', paymentContextHold: { status: 'HELD' } },
+      { status: 'FAILED', orderId: 'orders-2', failedAt: hoursAgo(1) },
+      {
+        status: 'PAID',
+        orderId: 'orders-2',
+        paymentContextMismatch: { field: 'currency' },
+        providerCancelledAt: old,
+      },
+    ],
+    saleRounds: [{ status: 'OPEN' }],
+    stores: [{ ownerId: 'users-9' }, { ownerId: 'users-9' }],
+    users: [{ role: 'seller', storeId: 'stores-0', name: '홍길동' }],
+    products: [{ images: ['https://cdn.example.com/a.jpg'] }],
   };
   const read = [];
   // select()는 고른 칸만 돌려주지만, 여기서는 결과에 새지 않는지까지 보려고 문서를 통째로 준다.
@@ -242,13 +275,24 @@ test('판정에 쓰는 칸만 읽고, 결과에 개인정보와 계정 ID를 싣
     Object.values(READ_FIELDS).flat().join(' '),
     /name|phone|address|note|gift|email|label/i,
   );
-  const mismatch = result.checks.find(({ key }) => key === 'sellerStoreOwnerMismatch');
-  assert.deepEqual([mismatch.count, mismatch.ids], [1, []]);
+  // 모든 항목이 걸린 자료에서도 나가는 글(로그 JSON과 표)에 문서 ID가 없다.
+  assert.ok(result.checks.every(({ count }) => count > 0));
   const output = `${JSON.stringify(result)}${toMarkdown(result)}`;
-  assert.doesNotMatch(output, /홍길동|01012345678|users-0/);
-  assert.match(output, /\| ⚠️ 결제 대기\(PENDING\) 주문 \| 1 \| .* \| `orders-0` \|/);
-  // 모든 항목이 결과에 있다. 자료가 없는 항목은 0건이다.
+  assert.doesNotMatch(output, /홍길동|01012345678|cdn\.example/);
+  assert.doesNotMatch(output, /(?:orders|orderCharges|saleRounds|stores|users|products)-\d/);
+  assert.match(
+    output,
+    /\| ⚠️ 결제 대기\(PENDING\) 주문 \| 1 \| .* \| 관리자 콘솔 주문의 '결제 대기' 탭 \|/,
+  );
+  // 모든 항목이 결과에 있다.
   assert.deepEqual(result.checks.map(({ key }) => key).sort(), Object.keys(CHECKS).sort());
+
+  // 자료가 없으면 모두 0건이고 찾는 곳도 적지 않는다.
+  for (const name of Object.keys(docs)) docs[name] = [{}];
+  docs.stores = [];
+  const empty = await checkData(db, { buckets, nowMs: NOW });
+  assert.ok(empty.checks.every(({ count }) => count === 0));
+  assert.doesNotMatch(toMarkdown(empty), /Firestore|관리자 콘솔/);
 });
 
 test('참고 건수는 0건이 아니어도 걸린 것으로 보지 않는다', () => {

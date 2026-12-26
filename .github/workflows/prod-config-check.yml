@@ -9,8 +9,8 @@ name: Production config check
 # 값은 바꾸지 않고 조회만 한다. 저장소 owner가 main에서 수동 실행할 때만 production Environment 비밀값을 읽는다.
 #   - Firestore composite index·fieldOverrides가 firestore.indexes.json과 같은 모양인지(collectionGroup·필드만 비교,
 #     문서 데이터는 읽지 않음). 차이는 WARN으로만 보고하고 운영 인덱스를 읽지 못할 때만 실패한다.
-#   - 운영 데이터: 배포·되돌리기 전에 0건이어야 하는 주문·결제·재배송비·회차의 건수와 문서 ID(회차 런북 §10·§11.2).
-#     이름·전화·주소는 읽지 않는다. 0건이 아니면 WARN으로만 보고하고, 읽지 못할 때만 실패한다.
+#   - 운영 데이터: 배포·되돌리기 전에 0건이어야 하는 주문·결제·재배송비·회차의 건수와 찾는 곳(회차 런북 §10·§11.2).
+#     이름·전화·주소는 읽지 않고 문서 ID는 내지 않는다. 0건이 아니면 WARN으로만 보고하고, 읽지 못할 때만 실패한다.
 # 비밀값은 production-deploy.yml과 같은 production Environment secret을 쓴다:
 #   RAILWAY_TOKEN, RAILWAY_API_SERVICE_ID, VERCEL_PRODUCTION_TOKEN, FIREBASE_DEPLOY_SERVICE_ACCOUNT_JSON
 
