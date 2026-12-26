@@ -176,6 +176,51 @@ describe('결제하지 않은 예약의 반복 만료 제한', () => {
     await expect(create()).resolves.toBeDefined();
   });
 
+  it('시간 초과로 닫힌 주문은 나중에 취소를 요청해도 시간 초과로 한 번만 센다', async () => {
+    const { memory, create, close, cancel } = setup();
+    const orderIds = [await close(), await close(), await close()];
+    const lastExpiredAt = Date.now() - MINUTE;
+    jest.setSystemTime(Date.now() + 5 * MINUTE);
+    for (const orderId of orderIds) {
+      await cancel(orderId);
+      expect(memory.read(`orders/${orderId}`)).toMatchObject({
+        cancelReason: 'timeout',
+        cancellation: { status: 'COMPLETED' },
+      });
+    }
+    await expect(create()).rejects.toThrow(UNPAID_EXPIRY_LIMIT_MESSAGE);
+    // 스스로 취소한 예약으로는 세지 않고, 막는 시간도 늘지 않는다.
+    expect(
+      [...memory.records.values()].filter((data) => data['cancelledUnpaidByCustomer']),
+    ).toHaveLength(0);
+    jest.setSystemTime(lastExpiredAt + 60 * MINUTE);
+    await expect(create()).resolves.toBeDefined();
+  });
+
+  it('시간 초과로 닫혀 취소까지 요청한 주문이라도 그 뒤 결제가 확인돼 환불됐으면 세지 않는다', async () => {
+    const { memory, create, close, cancel, finalization } = setup();
+    await close();
+    await close();
+    const orderId = await close();
+    await cancel(orderId);
+    memory.records.set(`payments/${orderId}`, { id: orderId, orderId, status: 'CANCELLED' });
+    await (finalization as any).completeCancellationAfterRefund(orderId, false);
+    await expect(create()).resolves.toBeDefined();
+  });
+
+  it('만료 시각이 지났지만 아직 닫히지 않은 주문을 취소하면 스스로 취소한 것으로만 센다', async () => {
+    const { memory, create, close, holdThenCancel } = setup();
+    await close();
+    await close();
+    const orderId = await holdThenCancel(16 * MINUTE);
+    const { reservationId } = memory.read(`orders/${orderId}`)!;
+    expect(memory.read(`checkoutReservations/${reservationId}`)).toMatchObject({
+      status: 'RELEASED',
+      cancelledUnpaidByCustomer: true,
+    });
+    await expect(create()).resolves.toBeDefined();
+  });
+
   it('회차가 마감됐으면 마감 안내가 먼저다', async () => {
     const { memory, create, close } = setup();
     for (let i = 0; i < 3; i += 1) await close();

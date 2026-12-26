@@ -19,9 +19,13 @@ import {
 } from '../notifications/notification-templates';
 import { RetentionService } from '../retention/retention.service';
 import type { CreateOrderDto } from './dto/create-order.dto';
-import { isOrderCancelledOrCancelling } from './order-cancellation-state';
+import {
+  CANCELLED_BEFORE_PAYMENT_FIELD,
+  isOrderCancelledOrCancelling,
+} from './order-cancellation-state';
 import { type CustomerReservationDocs, OrderCapacityService } from './order-capacity.service';
 import { OrderOpsAlertsService } from './order-ops-alerts.service';
+import { REFUND_NOTICE_KIND_FIELD } from './refund-notice-claim';
 import { RoundWriteQueueService } from './round-write-queue.service';
 import { normalizeKoreanMobilePhone } from './_lib/korean-mobile-phone';
 import {
@@ -120,14 +124,24 @@ function liveOrderPaymentState(order: Record<string, any>): 'paid' | 'pending' |
  * 결제 없이 시간이 지나 닫힌 주문인지. 닫힌 뒤 결제가 확인되면 상태가 살아나거나 환불·취소 기록이 남는다.
  * 보는 기록은 늦은 결제 확인(payments.service.ts `isLatePaymentCheckDue`)과 같다. `latePaymentRefundedAt`만
  * 남은 주문은 `finalizationRefund`가 생기기 전의 환불이다.
+ * 닫힌 까닭은 처음 닫힌 때의 것으로 본다. 닫힌 뒤 요청한 취소가 결제 없이 끝났으면 그대로 시간 초과다.
  */
 function isUnpaidTimeout(order: Record<string, any>): boolean {
   return (
     order['status'] === 'CANCELLED' &&
     order['cancelReason'] === 'timeout' &&
-    order['cancellation'] == null &&
+    (order['cancellation'] == null || isCancellationWithoutPayment(order)) &&
     readFinalizationRefund(order) === null &&
     !order['latePaymentRefundedAt']
+  );
+}
+
+/** 결제 전에 끝난 취소이고 그 뒤 환불된 결제도 없는지. 뒤늦게 확인된 결제를 환불하면 안내 종류가 남는다. */
+function isCancellationWithoutPayment(order: Record<string, any>): boolean {
+  return (
+    order['cancellation']?.['status'] === 'COMPLETED' &&
+    Boolean(order[CANCELLED_BEFORE_PAYMENT_FIELD]) &&
+    !order[REFUND_NOTICE_KIND_FIELD]
   );
 }
 
