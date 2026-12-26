@@ -1,7 +1,7 @@
 'use client';
 
 import type { RedeliveryPaymentActionability } from '@greenhub/shared';
-import { apiPathSegment } from '@greenhub/shared';
+import { apiPathSegment, isNightNoticeTime } from '@greenhub/shared';
 import { toast } from '@greenhub/ui/components/toast';
 import { cn } from '@greenhub/ui/lib/utils';
 import { signOut, useSession } from 'next-auth/react';
@@ -771,6 +771,7 @@ export function OrderDetail({
         address: addressParts,
         itemCount: driverOrderItemCount(order.items, order.quantity),
         assignedToMe: order.assignedToMe,
+        nightNotice: isRoundDirect && isNightNoticeTime(Date.now()),
       })
     : null;
   const openStatusConfirm = (kind: DriverStatusConfirmKind) => {

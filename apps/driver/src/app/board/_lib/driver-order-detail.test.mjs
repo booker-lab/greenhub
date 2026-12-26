@@ -591,6 +591,26 @@ test('D-02. 배송 재개 확인 창: 재배송 일정 알림, 배정 안내 없
   assert.equal(content.confirmLabel, '배송 재개');
 });
 
+test('밤에는 배송 시작·재개 확인 창이 시작 알림이 가지 않는다고 알린다', async () => {
+  const base = { address: { base: '경기도 이천시 테스트로 1', detail: null }, itemCount: 1 };
+  for (const kind of ['START', 'RESUME']) {
+    assert.equal(
+      buildDriverStatusConfirmContent({ ...base, kind, nightNotice: true }).notice,
+      '밤에는 손님에게 시작 알림이 가지 않아요.',
+    );
+    assert.doesNotMatch(
+      buildDriverStatusConfirmContent({ ...base, kind, nightNotice: false }).notice,
+      /밤에는/,
+    );
+  }
+  // 서버의 밤 규칙은 거점 수령 주문에 적용되지 않으므로 회차 직배송일 때만 밤 문구를 쓴다.
+  const detailSource = await readFile(
+    new URL('../[orderId]/order-detail.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(detailSource, /nightNotice: isRoundDirect && isNightNoticeTime\(Date\.now\(\)\)/);
+});
+
 test('R-01. 방금 완료한 주문의 주문 없음 화면은 완료 안내와 배송 중 탭으로 보낸다', () => {
   assert.equal(DRIVER_ORDER_COMPLETED_SCREEN_MESSAGE, '배송을 마친 주문이에요.');
   assert.deepEqual(resolveDriverOrderNotFoundScreen({ recentlyCompleted: true }), {
