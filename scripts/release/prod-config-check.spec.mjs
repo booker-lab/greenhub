@@ -534,6 +534,21 @@ test('앱이 읽지 않는 PORTONE 이름을 알린다', async () => {
   assert.ok(!calls.some(({ url }) => url.includes('/env/env_typo')));
 });
 
+test('변수 이름처럼 보이지 않는 이름은 개수만 알리고 그대로 찍지 않는다', async () => {
+  const names = ['PORTONE_whsec_DUMMY', 'portone_card_dummy1', 'PORTONE_KEY_7F3A'];
+  const strange = names.map((name, index) => prodEnv(`env_strange_${index}`, name));
+  const typo = prodEnv('env_typo', 'NEXT_PUBLIC_PORTONE_CARD_KEY');
+  const { summary, out } = await runChannels([...strange, typo, KAKAO_ENV], {
+    env_kakao: KAKAO_KEY,
+  });
+  assert.equal(summary.checks.consumer_payment_env_names_known, null);
+  assert.match(
+    statusLine(out, 'consumer_payment_env_names_known'),
+    /이름: NEXT_PUBLIC_PORTONE_CARD_KEY, 모양이 다른 이름 3개\(Vercel에서 확인\)$/,
+  );
+  for (const name of names) assert.ok(!out.includes(name), name);
+});
+
 test('손님 화면을 만든 뒤에 바뀐 키는 아직 들어가지 않았다고 알리고, 배포한 뒤에는 PASS', async () => {
   const card = { ...CARD_ENV, updatedAt: AFTER_BUILD };
   const waiting = await runChannels([card, KAKAO_ENV], {
@@ -592,9 +607,26 @@ test('웹훅 시크릿은 API가 읽을 수 있는 모양이어야 하고 테스
   assert.equal((await withSecrets(`${WEBHOOK}\n`)).summary.ok, true);
   const same = await withSecrets(WEBHOOK, WEBHOOK);
   assert.equal(same.summary.checks.portone_webhook_secrets_distinct, false);
-  for (const broken of [` ${WEBHOOK}`, `"${WEBHOOK}"`, 'whsec_', 'https://api.example.com/x?y']) {
-    const { summary, out } = await withSecrets(broken);
-    assert.equal(summary.checks.portone_webhook_secret_format, false);
+  // 앞머리나 끝의 `=`가 달라도 API는 같은 키로 읽는다.
+  for (const alias of [WEBHOOK.slice('whsec_'.length), `${WEBHOOK}==`]) {
+    const { summary, out } = await withSecrets(WEBHOOK, alias);
+    assert.equal(summary.checks.portone_webhook_secrets_distinct, false);
     assertNoValues(out);
+  }
+  for (const broken of [
+    ` ${WEBHOOK}`,
+    `"${WEBHOOK}"`,
+    'whsec_',
+    'whsec_A',
+    WEBHOOK.slice(0, 16),
+    'https://api.example.com/x?y',
+  ]) {
+    const { summary, out } = await withSecrets(broken);
+    assert.equal(summary.checks.portone_webhook_secret_format, false, broken);
+    assert.match(statusLine(out, 'portone_webhook_secret_format'), /FAIL - 실연동$/);
+    assertNoValues(out);
+    const testMode = await withSecrets(WEBHOOK, broken);
+    assert.match(statusLine(testMode.out, 'portone_webhook_secret_format'), /FAIL - 테스트$/);
+    assertNoValues(testMode.out);
   }
 });

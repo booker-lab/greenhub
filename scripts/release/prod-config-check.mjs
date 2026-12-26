@@ -33,6 +33,8 @@ export const FAIL = 'FAIL';
 export const UNKNOWN = 'UNKNOWN';
 
 export const MIN_JWT_SECRET_BYTES = 32;
+// PortOne이 발급하는 웹훅 시크릿은 이보다 길다. 더 짧으면 일부만 붙여 넣은 값이다.
+const MIN_WEBHOOK_KEY_BYTES = 16;
 export const CONSUMER_STORE_ID_KEY = 'NEXT_PUBLIC_PORTONE_STORE_ID';
 /** 결제수단별 채널 키. 이름은 소비자 앱 `apps/consumer/src/lib/portone-config.ts`와 같아야 한다. */
 export const CONSUMER_CHANNEL_KEYS = Object.freeze([
@@ -124,13 +126,24 @@ export function trustProxyHopsStatus(value) {
   return /^\d+$/.test(raw) && Number(raw) === EXPECTED_TRUST_PROXY_HOPS ? PASS : FAIL;
 }
 
+function withoutWebhookPrefix(value) {
+  return value.startsWith('whsec_') ? value.slice('whsec_'.length) : value;
+}
+
+/** API(`portone.client.ts`)가 서명에 쓰는 키. 글자가 달라도 같은 키로 읽힐 수 있어 두 시크릿은 이 값으로 비교한다. */
+function webhookKeyBytes(value) {
+  return Buffer.from(withoutWebhookPrefix(value), 'base64');
+}
+
 /**
  * API(`portone.client.ts`)가 서명 키로 읽을 수 있는 모양인가. API는 값이 `whsec_`로 시작할 때만 앞머리를 떼므로,
- * 앞에 공백이나 따옴표가 붙으면 다른 키가 되어 모든 결제 알림을 거절한다.
+ * 앞에 공백이나 따옴표가 붙으면 다른 키가 되어 모든 결제 알림을 거절한다. 일부만 붙여 넣은 짧은 값도 FAIL이다.
  */
 export function webhookSecretFormatStatus(value) {
-  const key = value.startsWith('whsec_') ? value.slice('whsec_'.length) : value;
-  return /^[A-Za-z0-9+/_-]+={0,2}$/.test(key.trimEnd()) ? PASS : FAIL;
+  return /^[A-Za-z0-9+/_-]+={0,2}$/.test(withoutWebhookPrefix(value).trimEnd()) &&
+    webhookKeyBytes(value).length >= MIN_WEBHOOK_KEY_BYTES
+    ? PASS
+    : FAIL;
 }
 
 function escapeCommandData(value) {
@@ -366,7 +379,7 @@ function evaluateChannelKeys({ vercel, deployedAt }) {
 
   checks.consumer_payment_env_names_known =
     vercel.unknownNames.length > 0
-      ? check(UNKNOWN, `앱이 읽지 않는 이름: ${vercel.unknownNames.join(', ')}`)
+      ? check(UNKNOWN, `앱이 읽지 않는 이름: ${describeUnknownNames(vercel.unknownNames)}`)
       : check(PASS);
 
   const changed = [
@@ -383,6 +396,18 @@ function evaluateChannelKeys({ vercel, deployedAt }) {
         : check(PASS);
   }
   return checks;
+}
+
+/**
+ * 이름 칸에 값을 잘못 붙여 넣은 변수도 여기에 올 수 있고 이 기록은 공개된다. 변수 이름처럼 대문자와 밑줄만 쓴 것만
+ * 그대로 보이고, 나머지는 개수만 센다.
+ */
+function describeUnknownNames(names) {
+  const plain = names.filter((name) => /^[A-Z_]{1,80}$/.test(name));
+  const rest = names.length - plain.length;
+  return [...plain, ...(rest > 0 ? [`모양이 다른 이름 ${rest}개(Vercel에서 확인)`] : [])].join(
+    ', ',
+  );
 }
 
 /** 결제수단마다 키가 있는지와 마지막으로 바뀐 때. 값은 내지 않는다. */
@@ -427,13 +452,20 @@ export function evaluate({ railway, vercel, deployedAt = null }) {
     checks.portone_webhook_secret_set = check(isSet(railway.PORTONE_WEBHOOK_SECRET) ? PASS : FAIL);
     const secret = railway.PORTONE_WEBHOOK_SECRET;
     const testSecret = railway.PORTONE_WEBHOOK_SECRET_TEST;
-    checks.portone_webhook_secret_format = isSet(secret)
-      ? check(webhookSecretFormatStatus(secret))
-      : check(UNKNOWN, '값 없음');
+    const malformedSecrets = [
+      ['실연동', secret],
+      ['테스트', testSecret],
+    ].filter(([, value]) => isSet(value) && webhookSecretFormatStatus(value) === FAIL);
+    checks.portone_webhook_secret_format =
+      malformedSecrets.length > 0
+        ? check(FAIL, malformedSecrets.map(([label]) => label).join(', '))
+        : isSet(secret)
+          ? check(PASS)
+          : check(UNKNOWN, '값 없음');
     // 테스트 시크릿은 선택이다. 있으면 실연동 시크릿과 달라야 한다(PortOne은 모드마다 따로 발급한다).
     checks.portone_webhook_secrets_distinct = !isSet(testSecret)
       ? check(PASS, '테스트 시크릿 없음')
-      : isSet(secret) && secret.trim() === testSecret.trim()
+      : isSet(secret) && webhookKeyBytes(secret).equals(webhookKeyBytes(testSecret))
         ? check(FAIL, '실연동과 테스트 시크릿이 같음')
         : check(PASS, '테스트 시크릿 있음');
     // 운영 API는 KAKAO_APP_ID가 없으면 기동을 거부한다(runtime-config PRODUCTION_REQUIRED_KEYS).
