@@ -40,7 +40,7 @@ test('주문 시작 전 회차는 판매 예정 제목과 주문 시작 시각�
 
 test('이천 직접배송과 화요일 배송 및 기상 연기 원칙을 명확히 고지한다', () => {
   assert.match(panelSource, /경기도 이천시 직접배송/);
-  // 배송 약속은 회차 도착 시각에서 만들고, 읽지 못할 때만 "화요일 오전 9시까지"(round-schedule-label 고정 문구, 2026-11-26).
+  // 배송 약속은 회차 도착 시각에서 만들고, 읽지 못하면 시각 없이 "화요일 오전"이다(round-schedule-label 고정 문구, 2026-12-27).
   assert.match(panelSource, /formatRoundDeliveryPromise\(deliveryEndAt\)/);
   assert.match(panelSource, /기상 상황에 따른 배송 연기/);
   // 글은 결제 화면과 함께 쓴다(lib/purchase-notices). 추위·더위로도 미룰 수 있다.
@@ -109,7 +109,7 @@ test('상세 첫 화면은 명조 34px 이름 아래에 가격과 도착일을 �
   assert.match(panelSource, /text-\[34px\]/);
   assert.match(panelSource, /fontFamily: 'var\(--font-title\)'/);
   assert.match(panelSource, /formatRoundDay\(deliveryEndAt\)/);
-  assert.match(panelSource, /return '화요일 오전 9시까지 문 앞 도착'/);
+  assert.match(panelSource, /return '화요일 오전 문 앞 도착'/);
   // 도착 시각이 지난 회차는 앞으로 올 일로 읽히지 않게 "배송일"로 쓴다.
   assert.match(panelSource, /isRoundDelivered\(deliveryEndAt, nowMillis\)\) return `배송일/);
   // 배송 지역과 회차 가격 안내는 주문을 받는 회차의 버튼 위에 둔다. 배송 지역은 아래 고지에도 있다.

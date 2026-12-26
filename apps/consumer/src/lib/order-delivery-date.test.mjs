@@ -120,7 +120,7 @@ test('주문 완료 배송 안내는 회차의 도착 시각을 모르거나 날
 test('주문 완료 배송 안내는 날짜를 읽지 못하면 고정 문구를 쓴다', () => {
   assert.equal(
     ORDER_DELIVERY_NOTICE_FALLBACK,
-    '화요일 오전 9시까지 문 앞에 배송해요. 경기도 이천시 직접배송 주문이에요.',
+    '화요일 오전에 문 앞에 배송해요. 경기도 이천시 직접배송 주문이에요.',
   );
   for (const value of [null, undefined, '', '   ', '2026-02-30', '2026/11/10', 'not-a-date', 20261110]) {
     const text = formatOrderDeliveryNotice(value);

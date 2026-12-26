@@ -67,10 +67,11 @@ export function formatRoundNearTime(value: string, nowMillis: number): string | 
 export function formatRoundWeekdayPart(value: string): string | null {
   const day = roundDayParts(value);
   if (!day) return null;
-  const { hour } = kstParts(new Date(value));
+  const { hour, minute } = kstParts(new Date(value));
   let part = '밤';
   if (hour >= 1 && hour < 5) part = '새벽';
-  else if (hour >= 5 && hour < 11) part = '아침';
+  // 도착은 "…까지"라 오전 11시 정각은 아침으로 읽는다.
+  else if (hour >= 5 && (hour < 11 || (hour === 11 && minute === 0))) part = '아침';
   else if (hour >= 11 && hour < 17) part = '낮';
   else if (hour >= 17 && hour < 21) part = '저녁';
   return `${day.weekday}요일 ${part}`;
@@ -81,8 +82,10 @@ export function formatRoundWeekdayPart(value: string): string | null {
  * 회차가 없거나 시각을 읽지 못하면 평소 일정대로 "아침 경매"다.
  */
 export function roundAuctionLabel(auctionAt: string | null | undefined): string {
-  const part = auctionAt ? formatRoundWeekdayPart(auctionAt) : null;
-  return part && !part.endsWith('아침') ? '경매' : '아침 경매';
+  const at = auctionAt ? new Date(auctionAt) : null;
+  if (!at || Number.isNaN(at.getTime())) return '아침 경매';
+  const { hour } = kstParts(at);
+  return hour >= 5 && hour < 11 ? '아침 경매' : '경매';
 }
 
 /** 그 시각을 읽는 한국 날짜. 자정·0시대는 전날로 읽는다(formatRoundTime과 같은 규칙). 잘못된 값이면 null. */
@@ -105,8 +108,8 @@ export function formatRoundMonthDay(value: string): string | null {
   return day ? `${day.month}월 ${day.day}일` : null;
 }
 
-/** 회차 도착 시각을 읽지 못할 때 홈 제목 구역에 쓰는 고정 문구. */
-export const ROUND_DELIVERY_PROMISE_FALLBACK = '화요일 오전 9시까지 문 앞 배송';
+/** 회차 도착 시각을 읽지 못할 때 쓰는 고정 문구. 회차마다 도착 시각이 달라 시각은 약속하지 않는다. */
+export const ROUND_DELIVERY_PROMISE_FALLBACK = '화요일 오전 문 앞 배송';
 
 /**
  * 홈 제목 구역의 배송 약속 한 줄. 회차 도착 시각(schedule.deliveryEndAt)을 그대로 읽는다.

@@ -11,6 +11,7 @@ const module = { exports: {} };
 new Function('module', 'exports', compiled)(module, module.exports);
 const {
   formatRoundTime,
+  formatRoundWeekdayPart,
   formatRoundDay,
   formatRoundMonthDay,
   formatOrderCloseLabel,
@@ -146,8 +147,15 @@ test('홈 배송 약속은 회차 도착 시각을 그대로 읽어 만든다', 
   );
 });
 
+test('오전 11시까지 오는 배송도 아침으로 읽는다', () => {
+  assert.equal(formatRoundWeekdayPart('2027-01-26T09:00:00+09:00'), '화요일 아침');
+  assert.equal(formatRoundWeekdayPart('2027-01-26T11:00:00+09:00'), '화요일 아침');
+  assert.equal(formatRoundWeekdayPart('2027-01-26T11:01:00+09:00'), '화요일 낮');
+  assert.equal(formatRoundWeekdayPart('2027-01-26T17:00:00+09:00'), '화요일 저녁');
+});
+
 test('홈 배송 약속은 값을 읽지 못하면 고정 문구를 쓰고 null·undefined·NaN 글자를 내지 않는다', () => {
-  assert.equal(ROUND_DELIVERY_PROMISE_FALLBACK, '화요일 오전 9시까지 문 앞 배송');
+  assert.equal(ROUND_DELIVERY_PROMISE_FALLBACK, '화요일 오전 문 앞 배송');
   for (const value of [null, undefined, '', '   ', 'not-a-date', '2026-13-40T00:00:00Z', 0, Number.NaN, {}]) {
     const text = formatRoundDeliveryPromise(value);
     assert.equal(text, ROUND_DELIVERY_PROMISE_FALLBACK, String(value));

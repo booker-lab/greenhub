@@ -13,7 +13,7 @@ export default function OrderSuccessGuide({
   /** 그 회차의 도착 시각. 읽지 못했으면 null이고 날짜만 약속한다. */
   deliveryEndAt: string | null;
 }) {
-  const by = orderDeliveryBy(requestedDeliveryDate, deliveryEndAt) ?? '화요일 오전 9시까지';
+  const by = orderDeliveryBy(requestedDeliveryDate, deliveryEndAt) ?? '화요일 오전에';
   return (
     <div className="mt-3 flex w-full flex-col gap-3">
       <div
