@@ -78,7 +78,7 @@ GET /admin/work-queue
 | `stalledRounds` | 회차 취소가 `LOCAL_FAILED`이거나, `CANCELLING`인데 소유 기한(5분, 진행 중이면 연장)이 지난 회차. 원인 주문 `failedOrderId`·`failedOrderNumber` 포함 | 오래 멈춘 순 |
 | `openIssues` | 모든 가게의 열린 운영 확인 기록. 판매자 목록과 같은 안전한 필드(`OperationsService.toSafeResponse`)에서 고른다 | 긴급 → 주의 → 참고, 같으면 최근 갱신 순 |
 | `payouts` | `payable`은 `GET /admin/settlements/summary`의 지급 대기와 같은 값(지급 보류 포함), `held`는 그중 결제사 취소·분쟁이나 취소·환불 진행 중으로 막힌 금액(둘 다 summary와 같은 함수, 정산 목록의 `payoutState: held`와 같은 판정). 지금 이체할 돈은 `payable - held`(가리지 못하는 두 경우는 `settlements.md` §6) | - |
-| `heldOrders` | `DELIVERY_HELD` 주문과, 재배송비 결제를 기다리며 `PREPARING`으로 돌아온 주문의 보류 시각·사유 코드·다음 배송 예정 | 오래 보류한 순 |
+| `heldOrders` | `DELIVERY_HELD` 주문과, 재배송비 결제를 기다리며 `PREPARING`으로 돌아온 주문의 보류 시각·사유 코드·다음 배송 예정과 `redeliveryFeeState`(재배송비 결제 대기 `WAITING`, 결제돼 재배송만 남음 `PAID`, 그 밖에는 null) | 오래 보류한 순 |
 | `pendingDrivers` | 승인 대기 기사 건수(기사 목록 `pending`과 같은 판정) | - |
 
 목록 묶음은 `count`와 최대 20줄(`items`), 더 있으면 `more: true`다. 한 번에 읽는 상한(묶음 조회마다 500건, 정산은 합계와 같은 20,000건)에 닿으면 `capped: true`이고 실제 건수는 `count`보다 많을 수 있다. 묶음 하나를 읽지 못하면 그 묶음만 `{ status: 'unavailable' }`이고 나머지는 준다. 0건(`status: 'ok'`, `count: 0`)과 다르게 보여야 한다.
@@ -94,7 +94,7 @@ GET /admin/work-queue
 
 고객 이름·전화·주소·요청사항·메모와 자유 입력 사유(취소 사유, 보류 사유 문구, 운영 기록 본문)는 어느 묶음에도 싣지 않는다.
 
-읽기 비용: 할 일이 하나도 없으면 문서 7건 + 로그인 확인 1건이다. 있으면 진행 중인 취소, 환불 표시가 있는 재배송비, 취소 중인 회차, 열린 운영 기록, 지급 대기 정산, 보류 주문, 기사 전체의 문서 수에 줄에 나온 가게·원인 주문 수를 더한 만큼이다. 지급 대기가 있으면 지급 보류를 가리려고 진행 중인 취소 주문을 한 번 더 읽는다(없어도 1건). 멈춘 취소 묶음의 결과를 나눠 쓰지 않는 것은 한 묶음의 실패와 상한(500건)이 다른 묶음으로 번지지 않게 하기 위해서다. 새 복합 색인은 필요 없다(기존 `settlements (status, settledAt DESC)`, `users (role, createdAt DESC)`와 자동 단일 필드 색인만 쓴다).
+읽기 비용: 할 일이 하나도 없으면 문서 7건 + 로그인 확인 1건이다. 있으면 진행 중인 취소, 환불 표시가 있는 재배송비, 취소 중인 회차, 열린 운영 기록, 지급 대기 정산, 보류 주문과 그 재배송비, 기사 전체의 문서 수에 줄에 나온 가게·원인 주문 수를 더한 만큼이다. 지급 대기가 있으면 지급 보류를 가리려고 진행 중인 취소 주문을 한 번 더 읽는다(없어도 1건). 멈춘 취소 묶음의 결과를 나눠 쓰지 않는 것은 한 묶음의 실패와 상한(500건)이 다른 묶음으로 번지지 않게 하기 위해서다. 새 복합 색인은 필요 없다(기존 `settlements (status, settledAt DESC)`, `users (role, createdAt DESC)`와 자동 단일 필드 색인만 쓴다).
 
 직접 증거: `apps/api/src/admin/admin-work-queue.service.spec.ts`, HTTP 권한 경계 `admin-work-queue.controller.spec.ts`.
 

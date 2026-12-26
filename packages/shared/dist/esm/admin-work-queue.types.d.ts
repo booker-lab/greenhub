@@ -71,6 +71,11 @@ export interface AdminHeldOrderRow {
     reasonCode: DeliveryHoldReasonCode | null;
     /** 다음 배송 예정. 정하지 않았으면 null */
     nextDeliveryAt: string | null;
+    /**
+     * 고객 책임 재배송비. 결제를 기다리면 `WAITING`, 결제돼 재배송만 남았으면 `PAID`, 그 밖에는 null.
+     * 이 값을 모르는 서버의 응답에는 없다.
+     */
+    redeliveryFeeState?: 'WAITING' | 'PAID' | null;
 }
 export interface AdminPayoutTotal {
     count: number;
