@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { createHash } from 'crypto';
+import { DocumentReads } from '../common/firestore/document-reads';
 import { FirestoreService } from '../firestore/firestore.service';
 import {
   assertOrderWindowOpen,
@@ -12,10 +13,7 @@ import {
   type SaleRoundRecord,
   timestampMillis,
 } from '../sale-rounds/sale-round-state.contract';
-import {
-  throwDriverOrderNotFound,
-  throwDriverOrderStateConflict,
-} from './driver-order-error';
+import { throwDriverOrderNotFound, throwDriverOrderStateConflict } from './driver-order-error';
 import { optionStockPath } from '../option-stocks/option-stock.fields';
 import type { OptionStockLine } from './_lib/round-order-extras';
 
@@ -46,7 +44,8 @@ const ACTIVE_CHECKOUT_HOLD_LIMIT_MESSAGE =
 
 const ITEM_STATE_INVALID_MESSAGE = '회차 상품 수량 상태가 올바르지 않아 처리할 수 없습니다.';
 
-const OPTION_STOCK_STATE_INVALID_MESSAGE = '옵션 재고 수량 상태가 올바르지 않아 처리할 수 없습니다.';
+const OPTION_STOCK_STATE_INVALID_MESSAGE =
+  '옵션 재고 수량 상태가 올바르지 않아 처리할 수 없습니다.';
 const OPTION_STOCK_NOT_FOUND_MESSAGE = '옵션 재고 품목을 찾을 수 없습니다.';
 
 function optionStockShortageMessage(name: unknown, remaining: number): string {
@@ -160,6 +159,22 @@ type ReservationRecord = {
   updatedAt: string;
 };
 
+type CheckoutReservationInput = {
+  storeId: string;
+  roundId: string;
+  userId: string;
+  idempotencyKey: string;
+  deliveryAddress: DeliveryAddressInput;
+  items: RoundItemInput[];
+  /** 고른 옵션이 쓰는 재고(품목 id별 수량). 회차 한도와 함께 잡고 같은 전이로 돌려준다. */
+  optionStock?: OptionStockLine[];
+};
+
+/** 문서 참조나 쿼리를 읽는 쪽. 트랜잭션이나 `DocumentReads`다. */
+type DocumentReader = { get(target: any): Promise<any> };
+
+export type CustomerReservationDocs = Array<{ id: string; data(): any }>;
+
 /**
  * 배송 주소가 회차 배송 지역(`deliveryRegion.city`) 안인지 확인한다. 결제 예약과 주문 뒤 배송지 변경
  * (round-order-delivery-info.service.ts)이 같은 규칙을 쓴다.
@@ -177,15 +192,7 @@ export function assertRoundDeliveryCity(address: string, city?: string) {
 export class OrderCapacityService {
   constructor(private readonly firestore: FirestoreService) {}
 
-  async reserveCheckout(input: {
-    storeId: string;
-    roundId: string;
-    userId: string;
-    idempotencyKey: string;
-    deliveryAddress: DeliveryAddressInput;
-    items: RoundItemInput[];
-    optionStock?: OptionStockLine[];
-  }): Promise<ReservationRecord> {
+  async reserveCheckout(input: CheckoutReservationInput): Promise<ReservationRecord> {
     let result: ReservationRecord | null = null;
 
     await this.firestore.runTransaction(async (tx: any) => {
@@ -195,22 +202,64 @@ export class OrderCapacityService {
     return result!;
   }
 
+  /**
+   * 결제 예약을 만든다. 한도·1인 상한·중복은 항상 이 트랜잭션에서 읽은 값으로 판정한다.
+   * `preloaded`는 같은 트랜잭션에서 미리 한꺼번에 읽은 문서와 예약 목록이다. `beforeWrite`는 예약할 수 있다고
+   * 판정한 뒤 첫 쓰기 전에 부르므로 더 읽거나 거절할 수 있다.
+   */
   async reserveCheckoutInTransaction(
     tx: any,
-    input: {
-      storeId: string;
-      roundId: string;
-      userId: string;
-      idempotencyKey: string;
-      deliveryAddress: DeliveryAddressInput;
-      items: RoundItemInput[];
-      /** 고른 옵션이 쓰는 재고(품목 id별 수량). 회차 한도와 함께 잡고 같은 전이로 돌려준다. */
-      optionStock?: OptionStockLine[];
-    },
+    input: CheckoutReservationInput,
+    preloaded: {
+      reads: DocumentReader;
+      customerReservations?: CustomerReservationDocs;
+      beforeWrite?: () => Promise<void>;
+    } = { reads: tx },
   ): Promise<ReservationRecord> {
+    const plan = await this.planCheckout(preloaded.reads, input, preloaded.customerReservations);
+    await preloaded.beforeWrite?.();
+    if ('existing' in plan) return plan.existing;
+    plan.write(tx);
+    return plan.reservation;
+  }
+
+  /** 같은 판정을 읽기만으로 해 보고, 예약할 수 없으면 `reserveCheckoutInTransaction`과 같은 오류를 던진다. */
+  async assertCheckoutReservable(
+    reads: DocumentReader,
+    input: CheckoutReservationInput,
+    customerReservations?: CustomerReservationDocs,
+  ): Promise<void> {
+    await this.planCheckout(reads, input, customerReservations);
+  }
+
+  /** 예약 판정에 쓰는 문서 가운데 요청만으로 정해지는 것. 여러 주문이 함께 고치는 문서는 `shared`다. */
+  checkoutDocumentRefs(input: CheckoutReservationInput) {
+    return {
+      own: [
+        this.firestore.doc(
+          `checkoutReservations/${this.reservationId(input.storeId, input.roundId, input.idempotencyKey)}`,
+        ),
+      ],
+      shared: [
+        this.firestore.doc(`saleRounds/${input.roundId}`),
+        ...input.items.map((item) => this.firestore.doc(`saleRoundItems/${item.roundItemId}`)),
+        ...(input.optionStock ?? []).map((line) =>
+          this.firestore.doc(optionStockPath(line.stockId)),
+        ),
+      ],
+    };
+  }
+
+  private async planCheckout(
+    reads: DocumentReader,
+    input: CheckoutReservationInput,
+    preloadedCustomerReservations?: CustomerReservationDocs,
+  ): Promise<
+    { existing: ReservationRecord } | { reservation: ReservationRecord; write: (tx: any) => void }
+  > {
     const reservationId = this.reservationId(input.storeId, input.roundId, input.idempotencyKey);
     const reservationRef = this.firestore.doc(`checkoutReservations/${reservationId}`);
-    const reservationSnap = await tx.get(reservationRef);
+    const reservationSnap = await reads.get(reservationRef);
     if (reservationSnap.exists) {
       const existing = reservationSnap.data() as ReservationRecord;
       // 예약 id는 가게·회차·결제 시도 키로만 정해진다. 다른 고객이 같은 결제 시도 키를 보내면
@@ -219,20 +268,17 @@ export class OrderCapacityService {
       if (existing.userId !== input.userId) {
         throw new ConflictException(RESERVATION_OWNER_MISMATCH_MESSAGE);
       }
-      return existing;
+      return { existing };
     }
 
-    // 같은 고객의 같은 회차 HELD·CONSUMED 예약은 회차 문서보다 먼저 읽는다(회차 문서를 여러
-    // 결제가 다투는 구간을 늘리지 않는다). 동등 조건만 써서 복합 색인이 필요 없다.
-    // 같은 회차의 예약은 모두 회차 문서를 읽고 쓰므로, 동시에 들어온 요청은 충돌 뒤 재시도에서
-    // 먼저 끝난 예약을 이 조회로 본다.
-    const [userHeldSnap, userConsumedSnap] = await Promise.all([
-      tx.get(this.customerRoundReservationsQuery(input, 'HELD')),
-      tx.get(this.customerRoundReservationsQuery(input, 'CONSUMED')),
-    ]);
+    // 동등 조건만 써서 복합 색인이 필요 없다. 같은 회차의 예약은 모두 회차 문서를 읽고 쓰므로,
+    // 동시에 들어온 요청은 충돌 뒤 재시도에서 먼저 끝난 예약을 이 조회로 본다.
+    const customerReservations =
+      preloadedCustomerReservations ??
+      (await reads.get(this.customerRoundReservationsQuery(input))).docs;
 
     const roundRef = this.firestore.doc(`saleRounds/${input.roundId}`);
-    const roundSnap = await tx.get(roundRef);
+    const roundSnap = await reads.get(roundRef);
     if (!roundSnap.exists || roundSnap.data()?.['storeId'] !== input.storeId) {
       throw new NotFoundException('회차를 찾을 수 없습니다.');
     }
@@ -245,7 +291,7 @@ export class OrderCapacityService {
     this.assertDeliveryCity(input.deliveryAddress.address, round['deliveryRegion']?.['city']);
     if (
       this.countActiveCheckoutHolds(
-        userHeldSnap.docs,
+        customerReservations,
         input,
         reservationId,
         timestampMillis(now),
@@ -257,10 +303,10 @@ export class OrderCapacityService {
     const normalizedItems = this.normalizeItems(input.items);
     const itemSnaps = await Promise.all(
       normalizedItems.map((item) =>
-        tx.get(this.firestore.doc(`saleRoundItems/${item.roundItemId}`)),
+        reads.get(this.firestore.doc(`saleRoundItems/${item.roundItemId}`)),
       ),
     );
-    const itemRecords = itemSnaps.map((snap, index) => {
+    const itemRecords = itemSnaps.map((snap: any, index) => {
       if (!snap.exists) throw new NotFoundException('회차 상품을 찾을 수 없습니다.');
       const item = snap.data() as Record<string, any>;
       if (item['roundId'] !== input.roundId || item['storeId'] !== input.storeId) {
@@ -281,16 +327,21 @@ export class OrderCapacityService {
     // 있을 때만 1인 상한 안내를 보여 준다.
     this.assertPerCustomerItemLimits(
       itemRecords,
-      [...userHeldSnap.docs, ...userConsumedSnap.docs],
+      customerReservations,
       input,
       reservationId,
       timestampMillis(now),
     );
     // 옵션 재고는 회차 한도·1인 상한 뒤에 본다(기존 마감 안내를 먼저 보여 준다).
     const optionStockLines = this.normalizeOptionStockLines(input.optionStock ?? []);
-    const optionStockRecords = await this.readOptionStocks(tx, input.storeId, optionStockLines, () => {
-      throw new ConflictException(OPTION_STOCK_NOT_FOUND_MESSAGE);
-    });
+    const optionStockRecords = await this.readOptionStocks(
+      reads,
+      input.storeId,
+      optionStockLines,
+      () => {
+        throw new ConflictException(OPTION_STOCK_NOT_FOUND_MESSAGE);
+      },
+    );
     optionStockRecords.forEach((record) => this.assertOptionStockAvailable(record));
     const nextOptionStockCounters = this.nextOptionStockCounters(optionStockRecords, 'reserve');
 
@@ -338,21 +389,25 @@ export class OrderCapacityService {
       this.assertFiniteCounter(item.data['orderedQuantity'], 'item');
     });
 
-    tx.set(reservationRef, reservation);
-    tx.update(roundRef, {
-      ...statusTransition,
-      counters: nextReserveCounters,
-      updatedAt: nowIso,
-    });
-    itemRecords.forEach((item) => {
-      tx.update(this.firestore.doc(`saleRoundItems/${item.input.roundItemId}`), {
-        reservedQuantity:
-          this.assertFiniteCounter(item.data['reservedQuantity'], 'item') + item.input.quantity,
-        updatedAt: nowIso,
-      });
-    });
-    this.writeOptionStocks(tx, optionStockRecords, nextOptionStockCounters, nowIso);
-    return reservation;
+    return {
+      reservation,
+      write: (tx: any) => {
+        tx.set(reservationRef, reservation);
+        tx.update(roundRef, {
+          ...statusTransition,
+          counters: nextReserveCounters,
+          updatedAt: nowIso,
+        });
+        itemRecords.forEach((item) => {
+          tx.update(this.firestore.doc(`saleRoundItems/${item.input.roundItemId}`), {
+            reservedQuantity:
+              this.assertFiniteCounter(item.data['reservedQuantity'], 'item') + item.input.quantity,
+            updatedAt: nowIso,
+          });
+        });
+        this.writeOptionStocks(tx, optionStockRecords, nextOptionStockCounters, nowIso);
+      },
+    };
   }
 
   /**
@@ -379,15 +434,12 @@ export class OrderCapacityService {
     }).length;
   }
 
-  private customerRoundReservationsQuery(
-    input: { roundId: string; userId: string },
-    status: Extract<ReservationStatus, 'HELD' | 'CONSUMED'>,
-  ) {
+  /** 같은 고객의 같은 회차 예약 전부(상태 무관). 쓰는 쪽이 상태를 거른다. */
+  customerRoundReservationsQuery(input: { roundId: string; userId: string }) {
     return this.firestore
       .collection('checkoutReservations')
       .where('roundId', '==', input.roundId)
-      .where('userId', '==', input.userId)
-      .where('status', '==', status);
+      .where('userId', '==', input.userId);
   }
 
   /**
@@ -493,6 +545,8 @@ export class OrderCapacityService {
       orderId: string;
       paymentId?: string | null;
       allowLapsedHold?: boolean;
+      /** 같은 트랜잭션에서 먼저 읽어 둔 문서. */
+      reads?: DocumentReads;
     },
   ): Promise<ReservationRecord> {
     return this.moveReservationInTransaction(
@@ -500,7 +554,7 @@ export class OrderCapacityService {
       input.reservationId,
       'CONSUMED',
       { orderId: input.orderId, paymentId: input.paymentId ?? null },
-      { allowLapsedHold: input.allowLapsedHold === true },
+      { allowLapsedHold: input.allowLapsedHold === true, reads: input.reads },
     );
   }
 
@@ -614,8 +668,7 @@ export class OrderCapacityService {
     // returns before calling here. If we are here with an already-released
     // reservation but decrementHeld requested, the held guard below still
     // applies fail-closed (corrupt zero => throw).
-    const isReleaseTerminal =
-      reservation.status === 'RELEASED' || reservation.status === 'EXPIRED';
+    const isReleaseTerminal = reservation.status === 'RELEASED' || reservation.status === 'EXPIRED';
     const roundId = reservation.roundId;
     if (input.roundId && input.roundId !== roundId) {
       throw new NotFoundException('회차를 찾을 수 없습니다.');
@@ -751,8 +804,10 @@ export class OrderCapacityService {
    * - orphan HELD (same deterministic id): consume it (reserved->ordered)
    * - capacity full / missing / window / city => LatePaymentCapacityError
    *   (caller converges to late-payment refund policy, no orphan).
-   * - 1인 상한(resolvePerCustomerItemLimit)은 보지 않는다. 결제가 이미 확인된 주문을 1인 상한
-   *   때문에 환불하지 않기 위해서다. 상한은 결제 전 예약(reserveCheckoutInTransaction)에서만 막는다.
+   * - 1인 상한: 같은 고객이 이 회차에서 이미 결제한 수량(CONSUMED)과 합쳐 상한을 넘으면 자리가 없는 때와 같다.
+   *   결제하지 않은 예약(HELD)은 세지 않는다. 결제될지 모르는 예약 때문에 이미 낸 돈을 돌려보내지 않는다.
+   * - 다시 산 주문: 이 주문을 만든 뒤에 같은 고객이 같은 회차 상품을 다시 주문해 결제했으면 자리가 없는 때와 같다.
+   *   취소됐다고 안내받고 새로 산 것이라, 되살리면 두 번 사게 된다. 먼저 결제해 둔 주문은 상한으로만 본다.
    */
   async reacquireAndConsumeLatePaymentInTransaction(
     tx: any,
@@ -766,6 +821,8 @@ export class OrderCapacityService {
       items: RoundItemInput[];
       /** 주문 스냅샷의 옵션 재고(품목 id별 수량). 부족하면 회차 한도와 같이 늦은 결제 환불로 간다. */
       optionStock?: OptionStockLine[];
+      /** 닫힌 주문을 만든 시각. 읽을 수 없으면 다시 산 주문인지 보지 않는다. */
+      orderCreatedAt?: unknown;
       idempotencyKey?: string;
     },
   ): Promise<ReservationRecord> {
@@ -833,7 +890,9 @@ export class OrderCapacityService {
       throw new LatePaymentCapacityError('결제 만료 후 회차 한도 마감');
     }
     const itemSnaps = await Promise.all(
-      normalizedItems.map((item) => tx.get(this.firestore.doc(`saleRoundItems/${item.roundItemId}`))),
+      normalizedItems.map((item) =>
+        tx.get(this.firestore.doc(`saleRoundItems/${item.roundItemId}`)),
+      ),
     );
     const itemRecords = itemSnaps.map((snap, index) => {
       if (!snap.exists) throw new LatePaymentCapacityError('결제 만료 후 회차 한도 마감');
@@ -859,6 +918,23 @@ export class OrderCapacityService {
       });
     } catch {
       throw new LatePaymentCapacityError('결제 만료 후 회차 한도 마감');
+    }
+    const paidReservations = (
+      (await tx.get(this.customerRoundReservationsQuery(input))).docs as CustomerReservationDocs
+    ).filter((doc) => doc.data()?.['status'] === 'CONSUMED');
+    try {
+      this.assertPerCustomerItemLimits(
+        itemRecords,
+        paidReservations,
+        { storeId: input.storeId, idempotencyKey },
+        reservationId,
+        nowMillis,
+      );
+    } catch {
+      throw new LatePaymentCapacityError('결제 만료 후 1인 상한 초과');
+    }
+    if (this.wasReordered(paidReservations, input)) {
+      throw new LatePaymentCapacityError('결제 만료 후 같은 상품을 다시 주문함');
     }
     itemRecords.forEach((item) => {
       this.assertFiniteCounter(item.data['reservedQuantity'], 'item');
@@ -931,6 +1007,24 @@ export class OrderCapacityService {
     return reservation;
   }
 
+  /** 닫힌 주문보다 뒤에 만든 예약 가운데 같은 회차 상품이 하나라도 있는지. 옵션과 배송지는 보지 않는다. */
+  private wasReordered(
+    paidReservations: CustomerReservationDocs,
+    input: { storeId: string; items: RoundItemInput[]; orderCreatedAt?: unknown },
+  ): boolean {
+    const orderCreatedAt = timestampMillis(input.orderCreatedAt);
+    if (!Number.isFinite(orderCreatedAt)) return false;
+    const roundItemIds = new Set(input.items.map((item) => item.roundItemId));
+    return paidReservations.some((doc) => {
+      const reservation = doc.data() as ReservationRecord;
+      return (
+        reservation.storeId === input.storeId &&
+        timestampMillis(reservation.createdAt) > orderCreatedAt &&
+        reservation.items.some((item) => roundItemIds.has(item.roundItemId))
+      );
+    });
+  }
+
   private async moveReservation(
     reservationId: string,
     nextStatus: Exclude<ReservationStatus, 'HELD'>,
@@ -950,10 +1044,11 @@ export class OrderCapacityService {
     reservationId: string,
     nextStatus: Exclude<ReservationStatus, 'HELD'>,
     patch: { orderId?: string | null; paymentId?: string | null },
-    options: { allowLapsedHold?: boolean } = {},
+    options: { allowLapsedHold?: boolean; reads?: DocumentReads } = {},
   ): Promise<ReservationRecord> {
+    const reads = options.reads ?? DocumentReads.inTransaction(tx);
     const reservationRef = this.firestore.doc(`checkoutReservations/${reservationId}`);
-    const reservationSnap = await tx.get(reservationRef);
+    const reservationSnap = await reads.get(reservationRef);
     if (!reservationSnap.exists) throw new NotFoundException('결제 예약을 찾을 수 없습니다.');
 
     const reservation = reservationSnap.data() as ReservationRecord;
@@ -998,8 +1093,15 @@ export class OrderCapacityService {
     }
 
     // All reads before any writes (Firestore read-before-write rule).
+    // 여러 주문이 함께 고치는 문서는 한 번에 읽어 짧게 잡는다.
     const roundRef = this.firestore.doc(`saleRounds/${reservation.roundId}`);
-    const roundSnap = await tx.get(roundRef);
+    const optionStockLines = this.normalizeOptionStockLines(reservation.optionStock ?? []);
+    await reads.load([
+      roundRef,
+      ...reservation.items.map((item) => this.firestore.doc(`saleRoundItems/${item.roundItemId}`)),
+      ...optionStockLines.map((line) => this.firestore.doc(optionStockPath(line.stockId))),
+    ]);
+    const roundSnap = await reads.get(roundRef);
     if (!roundSnap.exists || roundSnap.data()?.['storeId'] !== reservation.storeId) {
       throw new NotFoundException('회차를 찾을 수 없습니다.');
     }
@@ -1007,7 +1109,7 @@ export class OrderCapacityService {
     const round = roundSnap.data() as Record<string, any>;
     const itemSnaps = await Promise.all(
       reservation.items.map((item) =>
-        tx.get(this.firestore.doc(`saleRoundItems/${item.roundItemId}`)),
+        reads.get(this.firestore.doc(`saleRoundItems/${item.roundItemId}`)),
       ),
     );
     // Explicit missing/corrupt projection guard: never let undefined data()
@@ -1030,9 +1132,9 @@ export class OrderCapacityService {
       return { expected, data };
     });
     const optionStockRecords = await this.readOptionStocks(
-      tx,
+      reads,
       reservation.storeId,
-      this.normalizeOptionStockLines(reservation.optionStock ?? []),
+      optionStockLines,
       () => {
         throw new NotFoundException(OPTION_STOCK_NOT_FOUND_MESSAGE);
       },
@@ -1243,14 +1345,14 @@ export class OrderCapacityService {
 
   /** 옵션 재고 문서를 읽는다(쓰기 전 읽기 단계에서만 부른다). 없거나 다른 매장 것이면 onMissing. */
   private async readOptionStocks(
-    tx: any,
+    reads: DocumentReader,
     storeId: string,
     lines: OptionStockLine[],
     onMissing: () => never,
   ): Promise<OptionStockRecord[]> {
     if (lines.length === 0) return [];
     const snaps = await Promise.all(
-      lines.map((line) => tx.get(this.firestore.doc(optionStockPath(line.stockId)))),
+      lines.map((line) => reads.get(this.firestore.doc(optionStockPath(line.stockId)))),
     );
     return snaps.map((snap: any, index) => {
       const data = snap.exists ? (snap.data() as Record<string, any> | undefined) : undefined;

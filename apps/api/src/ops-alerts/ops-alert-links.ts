@@ -10,6 +10,11 @@ export const OPS_ALERT_LINKS = {
   adminUsers: { label: '고객 목록', path: '/admin/users' },
 } as const satisfies Record<string, OpsAlertLink>;
 
+/** 회차 상세 링크. */
+export function saleRoundAlertLink(roundId: string): OpsAlertLink {
+  return { label: '회차 보기', path: `/sale-rounds/${encodeURIComponent(roundId)}` };
+}
+
 /** 주문 상세 링크. 주문 ID가 없으면 `fallback` 목록으로 잇는다. */
 export function orderAlertLink(
   orderId: unknown,

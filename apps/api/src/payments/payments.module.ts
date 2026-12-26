@@ -5,6 +5,7 @@ import { FirestoreService } from '../firestore/firestore.service';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { OperationIssuesModule } from '../operations/operation-issues.module';
 import { OrderCapacityModule } from '../orders/order-capacity.module';
+import { OrderNoticeModule } from '../orders/order-notice.module';
 import { RetentionModule } from '../retention/retention.module';
 import { OrderChargePaymentService } from './order-charge-payment.service';
 import { PaymentFinalizationService } from './payment-finalization.service';
@@ -28,6 +29,7 @@ export function createPortoneProvider(
   imports: [
     forwardRef(() => NotificationsModule),
     OrderCapacityModule,
+    OrderNoticeModule,
     OperationIssuesModule,
     RetentionModule,
   ],

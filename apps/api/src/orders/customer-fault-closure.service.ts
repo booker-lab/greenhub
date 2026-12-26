@@ -28,6 +28,7 @@ import { SettlementsService } from '../settlements/settlements.service';
 import { OrderCapacityService } from './order-capacity.service';
 import { isOrderCancellationInProgress } from './order-cancellation-state';
 import {
+  chargePaymentActivityMs,
   isCurrentRedeliveryChargeLinked,
   isCurrentRedeliveryPaymentRequired,
   isDeliveryHoldUnresolved,
@@ -59,7 +60,7 @@ export function applyCustomerFaultClosureSwitch(
   return { ...decision, eligible: false, reason: 'FEATURE_DISABLED' };
 }
 
-/** 결제를 시작한 재배송비(PENDING)를 진행 중으로 보는 시간. 지나면 버려진 결제로 보고 종결을 허용한다. */
+/** 손님이 마지막으로 결제하려 한 재배송비(PENDING)를 진행 중으로 보는 시간(chargePaymentActivityMs부터). 지나면 버려진 결제로 보고 종결을 허용한다. */
 export const REDELIVERY_PAYMENT_IN_PROGRESS_MS = 24 * 60 * 60 * 1000;
 
 export const CUSTOMER_FAULT_CLOSED_STATUS = 'CLOSED_UNDELIVERED' as const;
@@ -159,8 +160,8 @@ export function decideCustomerFaultClosure(
 
 /**
  * 현재 보류의 재배송비 청구 상태.
- * - 청구 없음·FAILED: 종결 가능.
- * - PENDING 24시간 미만: 진행 중. 24시간 이상: 버려진 결제로 보고 종결 가능(close()는 그 전에 PortOne에
+ * - 청구 없음: 종결 가능.
+ * - PENDING·FAILED(실패해도 다시 결제할 수 있어 같게 본다) 24시간 미만: 진행 중. 24시간 이상: 버려진 결제로 보고 종결 가능(close()는 그 전에 PortOne에
  *   직접 물어 결제되지 않았음을 확인한다. 종결 뒤 결제는 order-charge-payment의 "필요 없어진 결제" 경로가
  *   자동 환불한다).
  * - PAID: 재배송을 해야 하므로 종결 불가.
@@ -187,11 +188,10 @@ function classifyCharge(
     case 'PAID':
       return 'PAID';
     case 'FAILED':
-      return 'ALLOWED';
     case 'PENDING': {
-      const createdAtMs = timestampMillis(charge.data['createdAt']);
-      if (!Number.isFinite(createdAtMs)) return 'NEEDS_REVIEW';
-      return nowMs - createdAtMs < REDELIVERY_PAYMENT_IN_PROGRESS_MS ? 'IN_PROGRESS' : 'ALLOWED';
+      const activityMs = chargePaymentActivityMs(charge.data);
+      if (!Number.isFinite(activityMs)) return 'NEEDS_REVIEW';
+      return nowMs - activityMs < REDELIVERY_PAYMENT_IN_PROGRESS_MS ? 'IN_PROGRESS' : 'ALLOWED';
     }
     default:
       return 'NEEDS_REVIEW';
@@ -403,7 +403,7 @@ export class CustomerFaultClosureService {
   }
 
   /**
-   * 현재 보류에 연결된 재배송비가 PENDING이면 트랜잭션 전에 PortOne에 직접 묻는다(나이와 관계없이).
+   * 현재 보류에 연결된 재배송비가 PENDING이거나 FAILED면 트랜잭션 전에 PortOne에 직접 묻는다(나이와 관계없이).
    * 마감일 늦게 결제했는데 웹훅이 늦거나 빠진 청구를 버려진 결제로 보고 종결하면, 뒤늦은 확정이
    * 재배송비만 돌려주고 주문은 환불 없이 끝난다. PAID면 기존 확정 경로로 확정한 뒤 거절하고(재배송을
    * 해야 한다), 확인하지 못하면 거절한다(fail closed). 결제되지 않았으면 트랜잭션이 청구를 다시 읽어

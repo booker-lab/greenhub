@@ -23,6 +23,7 @@ export const PORTONE_GET_PAYMENT_TIMEOUT_MS = 10_000;
 export const PORTONE_REFUND_TIMEOUT_MS = 15_000;
 export const PORTONE_TIMEOUT_ERROR_STATUS = 504;
 export const PORTONE_TIMEOUT_ERROR_TYPE = 'PORTONE_TIMEOUT';
+export const PORTONE_CANCELLATION_NOT_CONFIRMED_TYPE = 'PORTONE_CANCELLATION_NOT_CONFIRMED';
 
 /**
  * PortOne V2 idempotency contract (PILOT-REFUND-PROVIDER-IDEMPOTENCY-BINDING-28B).
@@ -72,6 +73,29 @@ export class PortoneError extends Error {
     super(message);
     this.name = 'PortoneError';
   }
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 취소 응답 본문의 상태가 SUCCEEDED인지. PortOne은 접수만 됐거나(REQUESTED) 실패한(FAILED) 취소에도 200으로
+ * 답한다. 아니면 결과를 모르는 것으로 던져, 호출부가 UNKNOWN으로 남기고 다음에 결제를 다시 읽게 한다.
+ */
+export function assertCancellationSucceeded(body: unknown): void {
+  const status = (body as { cancellation?: { status?: unknown } } | null)?.cancellation?.status;
+  if (status === 'SUCCEEDED') return;
+  const label = typeof status === 'string' ? status.replace(/[^A-Z_]/g, '').slice(0, 40) : '없음';
+  throw new PortoneError(
+    502,
+    PORTONE_CANCELLATION_NOT_CONFIRMED_TYPE,
+    `환불이 끝났는지 확인하지 못했습니다(취소 상태 ${label}). 잠시 후 결제 상태를 다시 확인하세요.`,
+  );
 }
 
 @Injectable()
@@ -265,7 +289,7 @@ export class PortoneClient {
       `${this.baseUrl}/payments/${encodeURIComponent(paymentId)}/cancel`,
       { method: 'POST', headers, body: JSON.stringify({ reason, amount }) },
       PORTONE_REFUND_TIMEOUT_MS,
-      async () => undefined,
+      async (res) => assertCancellationSucceeded(parseJson(await res.text())),
     );
   }
 }

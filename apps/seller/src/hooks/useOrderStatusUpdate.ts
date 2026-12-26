@@ -5,7 +5,17 @@ import { apiPathSegment } from '@greenhub/shared';
 import { useSession } from 'next-auth/react';
 import { useCallback, useState } from 'react';
 import type { DeliveryHoldPayload } from '@/app/orders/[id]/delivery-hold-form';
+import {
+  buildRedeliveryFeeRequest,
+  type RedeliveryFeeCommand,
+} from '@/app/orders/[id]/redelivery-fee';
 import { apiJson } from '@/lib/api';
+import {
+  ORDER_COMMAND_TIMEOUT_MS,
+  type OrderCommandFailure,
+  type OrderCommandOutcome,
+  settleOrderCommand,
+} from './useOrderStatusUpdate.outcome';
 
 export interface OrderStatusExtra {
   reason?: string;
@@ -29,6 +39,7 @@ export async function requestOrderStatusChange(
     token,
     {
       method: 'PATCH',
+      timeoutMs: ORDER_COMMAND_TIMEOUT_MS,
       body: JSON.stringify({ status, ...extra }),
     },
   );
@@ -46,6 +57,7 @@ export async function requestDeliveryHold(
     token,
     {
       method: 'PATCH',
+      timeoutMs: ORDER_COMMAND_TIMEOUT_MS,
       body: JSON.stringify({ deliveryHold }),
     },
   );
@@ -54,43 +66,61 @@ export async function requestDeliveryHold(
 /**
  * 주문 상태 변경 PATCH의 공통 코어.
  * 상세 페이지의 `useOrderDetailActions`가 이 훅을 사용한다 —
- * fetch·에러 처리는 여기 한 곳, 사유 입력 UI(모달)는 래퍼에서 담당.
+ * fetch·결과 구분은 여기 한 곳, 사유 입력 UI(모달)는 래퍼에서 담당.
+ * 결과를 모르면(연결 끊김·시간 초과·5xx) `reloadOrder`로 주문을 다시 읽을 때까지 처리 중으로 둔다.
  */
-export function useOrderStatusUpdate(storeId: string | null, orderId: string) {
+export function useOrderStatusUpdate(
+  storeId: string | null,
+  orderId: string,
+  reloadOrder: () => Promise<unknown>,
+) {
   const { data: session } = useSession();
   const [actionLoading, setActionLoading] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionFailure, setActionFailure] = useState<OrderCommandFailure | null>(null);
   const token = session?.user.accessToken ?? '';
 
   const runCommand = useCallback(
-    async (request: (storeId: string, token: string) => Promise<unknown>): Promise<boolean> => {
-      if (!storeId) return false;
+    async (
+      request: (storeId: string, token: string) => Promise<unknown>,
+    ): Promise<OrderCommandOutcome['kind']> => {
+      if (!storeId) return 'rejected';
       setActionLoading(true);
-      setActionError(null);
-      try {
-        await request(storeId, token);
-        return true;
-      } catch (e) {
-        setActionError(e instanceof Error ? e.message : '오류가 발생했습니다');
-        return false;
-      } finally {
-        setActionLoading(false);
-      }
+      setActionFailure(null);
+      const outcome = await settleOrderCommand(() => request(storeId, token), reloadOrder);
+      if (outcome.kind !== 'confirmed') setActionFailure(outcome);
+      setActionLoading(false);
+      return outcome.kind;
     },
-    [storeId, token],
+    [storeId, token, reloadOrder],
   );
 
   const updateStatus = useCallback(
-    (status: OrderStatus, extra?: OrderStatusExtra): Promise<boolean> =>
+    (status: OrderStatus, extra?: OrderStatusExtra) =>
       runCommand((sid, t) => requestOrderStatusChange(sid, orderId, t, status, extra)),
     [runCommand, orderId],
   );
 
   const holdDelivery = useCallback(
-    (deliveryHold: DeliveryHoldPayload): Promise<boolean> =>
+    (deliveryHold: DeliveryHoldPayload) =>
       runCommand((sid, t) => requestDeliveryHold(sid, orderId, t, deliveryHold)),
     [runCommand, orderId],
   );
 
-  return { actionLoading, actionError, setActionError, updateStatus, holdDelivery };
+  const adjustRedeliveryFee = useCallback(
+    (heldAt: string, command: RedeliveryFeeCommand) =>
+      runCommand(async (sid, t) => {
+        const { path, init } = buildRedeliveryFeeRequest(sid, orderId, heldAt, command);
+        return apiJson(path, t, { ...init, timeoutMs: ORDER_COMMAND_TIMEOUT_MS });
+      }),
+    [runCommand, orderId],
+  );
+
+  return {
+    actionLoading,
+    actionFailure,
+    setActionFailure,
+    updateStatus,
+    holdDelivery,
+    adjustRedeliveryFee,
+  };
 }

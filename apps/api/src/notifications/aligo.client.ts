@@ -48,6 +48,49 @@ function aligoTimeoutMessage(channelLabel: string): string {
   return `${channelLabel} 요청이 ${ALIGO_REQUEST_TIMEOUT_MS}ms 안에 끝나지 않아 접수 여부를 확인할 수 없습니다. blind retry 없이 수동 확인이 필요합니다.`;
 }
 
+// 연결 단계에서만 나는 오류 코드. 요청을 보내기 전에 끊겼다는 뜻이다.
+const NOT_CONNECTED_ERROR_CODES: ReadonlySet<string> = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
+// 연결된 뒤에도 날 수 있어 connect 호출에서 났을 때만 연결 전 실패로 보는 코드.
+const CONNECT_ONLY_ERROR_CODES: ReadonlySet<string> = new Set([
+  'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+]);
+// undici ProxyAgent가 CONNECT 거절(407·402·429 등)에 던지는 문구. 터널이 열리지 않아 ALIGO에 닿지 않는다.
+const PROXY_REJECTED_PATTERN = /^Proxy response \((\d{3})\) !== 200 when HTTP Tunneling$/;
+
+/**
+ * 요청이 ALIGO에 닿기 전에 끊긴 것이 확실하면 그 이유를 돌려주고, 닿았는지 모르면 null을 돌려준다.
+ * 이유에는 오류 코드와 중계 서버 응답 번호만 담는다(프록시 주소·인증 정보는 담지 않는다).
+ */
+export function aligoNotReachedReason(error: unknown): string | null {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current && typeof current === 'object'; depth += 1) {
+    const { code, syscall, message, cause } = current as {
+      code?: unknown;
+      syscall?: unknown;
+      message?: unknown;
+      cause?: unknown;
+    };
+    const rejected = typeof message === 'string' ? PROXY_REJECTED_PATTERN.exec(message) : null;
+    if (rejected) return `중계 서버가 연결을 거절했습니다(${rejected[1]}).`;
+    if (
+      typeof code === 'string' &&
+      (NOT_CONNECTED_ERROR_CODES.has(code) ||
+        (CONNECT_ONLY_ERROR_CODES.has(code) && syscall === 'connect'))
+    ) {
+      return `연결하지 못했습니다(${code}).`;
+    }
+    current = cause;
+  }
+  return null;
+}
+
 /**
  * 수신번호를 ALIGO에 보낼 단일 국내 휴대폰 번호(숫자만)로 정규화한다. 공백·하이픈·괄호는
  * 제거하고 +82 국가번호는 0으로 바꾼다. 쉼표 등으로 여러 번호를 이은 값이나 휴대폰 형식이
@@ -270,9 +313,71 @@ export type NotificationDeliveryResult = {
   errorMessage?: string;
   // 최종 실패를 만든 ALIGO 영구 사유. 영구 사유가 아니거나 성공이면 없음/null.
   permanentErrorReason?: AligoPermanentErrorReason | null;
+  // 알림톡과 문자가 모두 ALIGO에 닿기 전에 끊겨 실패했다(중계 서버·네트워크 문제라 모든 발송이 막힌다).
+  providerUnreachable?: boolean;
 };
 
+/** 알림톡 대체문자의 제목(긴 문자로 갈 때만 보인다). */
+export const ALIMTALK_FAILOVER_SUBJECT = '그린러브 주문 안내';
+
+/** 접수된 알림톡의 실제 전송 결과. 수신번호·본문은 담지 않는다. */
+export type AlimtalkResult =
+  | { state: 'DELIVERED'; reason?: undefined }
+  | { state: 'FAILED'; reason: string | null; smsFallbackSent: boolean }
+  /** 결과는 왔지만 전달인지 실패인지 알 수 없는 값이다. 받은 값을 그대로 돌려준다. */
+  | { state: 'UNREADABLE'; rslt: string; reason: string | null }
+  /** 아직 전송 중이거나 결과가 오지 않았다. */
+  | { state: 'PENDING'; reason?: undefined }
+  /** 조회하지 못했다. */
+  | { state: 'UNAVAILABLE'; reason: string | null };
+
+const ALIMTALK_RESULT_REASON_MAX_LENGTH = 100;
+const ALIMTALK_RESULT_CODE_MAX_LENGTH = 20;
+// 분명한 실패 문구. 공식 문서 예시는 "메시지가 템플릿과 일치하지않음"이다.
+const ALIMTALK_FAILURE_PATTERN = /실패|않음|않습|차단|불가|없음|없습|오류|초과|거부|만료/;
+// "오류 없음"처럼 문제가 없다는 문구는 실패로 읽지 않는다.
+const ALIMTALK_NO_PROBLEM_PATTERN = /(오류|이상|문제|실패)\s*(가|이)?\s*없/;
+// 받은 값에 번호가 섞여 와도 기록·알림에 남기지 않는다.
+const PHONE_LIKE_PATTERN = /\d[\d\s-]{6,}\d/g;
+
+/**
+ * 결과 조회(`/akv10/history/detail/`) 응답을 읽는다. 공식 문서는 `rslt`를 "상태", `rslt_message`를 "사유"로만
+ * 적고 성공 값을 밝히지 않는다. 카카오 공통 성공 코드(0)나 성공 문구만 전달로 보고, 대체문자가 나갔거나 분명한
+ * 실패 문구일 때만 실패로 본다. 나머지는 모르는 값(UNREADABLE)이다.
+ */
+export function parseAlimtalkResult(json: unknown): AlimtalkResult {
+  const record = (json && typeof json === 'object' ? json : {}) as Record<string, unknown>;
+  const text = (value: unknown) =>
+    typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
+  if (Number(record['code'] ?? Number.NaN) !== 0) {
+    return { state: 'UNAVAILABLE', reason: text(record['message']) || null };
+  }
+  const list = record['list'];
+  const row = (Array.isArray(list) ? list[0] : null) as Record<string, unknown> | null | undefined;
+  if (!row || text(row['msgid']).startsWith('Q')) return { state: 'PENDING' };
+  const rslt = text(row['rslt']);
+  const message = text(row['rslt_message'])
+    .replace(PHONE_LIKE_PATTERN, '***')
+    .slice(0, ALIMTALK_RESULT_REASON_MAX_LENGTH);
+  if (/^0+$/.test(rslt) || /^(전송\s*)?(성공|정상)/.test(message)) return { state: 'DELIVERED' };
+  const smid = text(row['smid']);
+  if (smid !== '' && !/^0+$/.test(smid)) {
+    return { state: 'FAILED', reason: message || null, smsFallbackSent: true };
+  }
+  if (!rslt) return { state: 'PENDING' };
+  if (ALIMTALK_FAILURE_PATTERN.test(message) && !ALIMTALK_NO_PROBLEM_PATTERN.test(message)) {
+    return { state: 'FAILED', reason: message, smsFallbackSent: false };
+  }
+  return {
+    state: 'UNREADABLE',
+    rslt: rslt.replace(PHONE_LIKE_PATTERN, '***').slice(0, ALIMTALK_RESULT_CODE_MAX_LENGTH),
+    reason: message || null,
+  };
+}
+
 type ProviderAttemptResult = {
+  // 요청이 ALIGO에 닿기 전에 끊긴 것이 확실하다. 다시 보내도 겹치지 않는다.
+  notReached?: boolean;
   outcome: ProviderOutcome;
   providerReceipt: string | null;
   errorMessage?: string;
@@ -419,6 +524,7 @@ export class AligoClient {
     let alimtalkAttemptsUsed = 0;
     let lastErrorClass: ProviderErrorClass = 'RETRYABLE';
     let alimtalkPermanentReason: AligoPermanentErrorReason | null = null;
+    let alimtalkNotReached = false;
 
     for (
       let attempt = 0;
@@ -462,6 +568,7 @@ export class AligoClient {
       }
       lastErrorClass = result.errorClass ?? 'RETRYABLE';
       alimtalkPermanentReason = result.permanentReason ?? null;
+      alimtalkNotReached = result.notReached === true;
       this.recordProviderAttemptError('alimtalk', result);
       errorMessage = result.errorMessage ?? errorMessage;
       const hasNextAttempt =
@@ -542,6 +649,7 @@ export class AligoClient {
       needsVerify: false,
       errorMessage: smsResult.errorMessage ?? errorMessage,
       permanentErrorReason: smsResult.permanentReason ?? null,
+      providerUnreachable: alimtalkNotReached && smsResult.notReached === true,
     };
   }
 
@@ -636,6 +744,29 @@ export class AligoClient {
     };
   }
 
+  /** 접수된 알림톡이 실제로 전달됐는지 메시지 ID로 묻는다. 아무것도 보내지 않으며 throw하지 않는다. */
+  async fetchAlimtalkResult(mid: string): Promise<AlimtalkResult> {
+    if (this.outboundDenied || !this.apiKey || !this.userId || !this.aligoFetch) {
+      return { state: 'UNAVAILABLE', reason: '알리고 조회 설정이 없습니다.' };
+    }
+    const timeout = startAligoRequestTimeout();
+    try {
+      const res = await this.aligoFetch('https://kakaoapi.aligo.in/akv10/history/detail/', {
+        method: 'POST',
+        body: new URLSearchParams({ apikey: this.apiKey, userid: this.userId, mid }),
+        signal: timeout.signal,
+      });
+      return parseAlimtalkResult(await res.json());
+    } catch (error) {
+      return {
+        state: 'UNAVAILABLE',
+        reason: aligoNotReachedReason(error) ?? '조회 응답을 받지 못했습니다.',
+      };
+    } finally {
+      timeout.clear();
+    }
+  }
+
   private renderMessage(
     templateCode: ApiNotificationTemplateCode,
     variables: Record<string, string>,
@@ -696,6 +827,11 @@ export class AligoClient {
         receiver_1: phone,
         subject_1: '알림',
         message_1: message,
+        // 접수된 뒤 카카오 전달이 실패하면 알리고가 같은 본문을 문자로 보낸다. 접수가 거절되면 대체문자도
+        // 없으므로 그때만 sendAlimtalk이 문자를 따로 보낸다(두 문자가 겹치지 않는다).
+        failover: 'Y',
+        fsubject_1: ALIMTALK_FAILOVER_SUBJECT,
+        fmessage_1: message,
       });
 
       const res = await this.requireAligoFetch()('https://kakaoapi.aligo.in/akv10/alimtalk/send/', {
@@ -747,6 +883,16 @@ export class AligoClient {
       }
       return { outcome: 'ACCEPTED', providerReceipt: parseAlimtalkReceipt(json) };
     } catch (e) {
+      const notReached = timeout.signal.aborted ? null : aligoNotReachedReason(e);
+      if (notReached) {
+        return {
+          outcome: 'REJECTED',
+          notReached: true,
+          providerReceipt: null,
+          errorClass: 'RETRYABLE',
+          errorMessage: `알림톡 요청이 알리고에 닿지 않았습니다. ${notReached}`,
+        };
+      }
       return {
         outcome: 'UNKNOWN',
         providerReceipt: null,
@@ -827,6 +973,16 @@ export class AligoClient {
       }
       return { outcome: 'ACCEPTED', providerReceipt: parseSmsReceipt(json) };
     } catch (e) {
+      const notReached = timeout.signal.aborted ? null : aligoNotReachedReason(e);
+      if (notReached) {
+        return {
+          outcome: 'REJECTED',
+          notReached: true,
+          providerReceipt: null,
+          errorClass: 'RETRYABLE',
+          errorMessage: `문자 요청이 알리고에 닿지 않았습니다. ${notReached}`,
+        };
+      }
       return {
         outcome: 'UNKNOWN',
         providerReceipt: null,

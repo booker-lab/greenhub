@@ -61,6 +61,14 @@ export function createVarietyDogamForm(
   };
 }
 
+/** 저장하지 않은 도감 글이 있는지. 두 값 모두 createVarietyDogamForm이 만든 모양이라 그대로 비교한다. */
+export function hasVarietyDogamEdits(
+  form: VarietyDogamForm | null,
+  saved: VarietyDogamForm | null,
+): boolean {
+  return JSON.stringify(form) !== JSON.stringify(saved);
+}
+
 /**
  * 표시 순서(VARIETY_OCCASIONS) 기준으로 정리한다.
  * 정해진 목록 밖의 값과 겹친 값은 떨어낸다.

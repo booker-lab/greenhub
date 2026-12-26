@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { revalidateSessionToken } from '../../../../packages/shared/src/session-authority.ts';
 import {
+  isAccessTokenRefreshOverdue,
+  probedAccessToken,
+  requestSessionRecheck,
   retryReadOnceOnUnauthorized,
   SESSION_KEEPALIVE_INTERVAL_MS,
+  SESSION_KEEPALIVE_RETRY_MS,
   SESSION_REFRESH_TIMEOUT_MS,
   shouldSyncSessionAccessToken,
   startSessionKeepAlive,
@@ -11,10 +16,11 @@ import {
 
 const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
 const apiSource = await read('./api.ts');
+const authSource = await read('../auth.ts');
 const providersSource = await read('../app/providers.tsx');
 const boardSource = await read('../app/board/_client.tsx');
 const mapSource = await read('../app/map/page.tsx');
-const detailSource = await read('../app/board/[orderId]/page.tsx');
+const detailSource = await read('../app/board/[orderId]/order-detail.tsx');
 const photoCaptureSource = await read('../app/board/[orderId]/photo/photo-capture.tsx');
 const holdModalSource = await read('../app/board/[orderId]/_components/DeliveryHoldModal.tsx');
 
@@ -228,6 +234,221 @@ test('세션 유지: 확인 실패는 무시하고 끝나지 않은 확인과 �
   await flush();
   assert.equal(probeCalls, 3);
   stop();
+});
+
+// 토큰을 회전한 응답을 잃어도 서버는 직전 토큰을 60초 동안만 받는다(docs/specs/api/auth.md 회전 유예).
+test('세션 유지: 확인이 실패하면 60초 안에 한 번만 더 확인하고 새 토큰이면 갱신한다', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  // 응답을 받기까지 걸리는 시간 + 다시 확인할 때까지의 시간이 유예보다 짧다.
+  assert.ok(SESSION_REFRESH_TIMEOUT_MS + SESSION_KEEPALIVE_RETRY_MS < 60_000);
+  const probes = [null, 'token-b', null, new Error('offline')];
+  let probeCalls = 0;
+  let syncCalls = 0;
+  const stop = startSessionKeepAlive({
+    probeAccessToken: async () => {
+      probeCalls += 1;
+      const next = probes.shift();
+      if (next instanceof Error) throw next;
+      return next;
+    },
+    currentAccessToken: () => 'token-a',
+    syncSession: () => {
+      syncCalls += 1;
+    },
+  });
+
+  t.mock.timers.tick(SESSION_KEEPALIVE_INTERVAL_MS);
+  await flush();
+  assert.equal(probeCalls, 1);
+  t.mock.timers.tick(SESSION_KEEPALIVE_RETRY_MS);
+  await flush();
+  assert.equal(probeCalls, 2);
+  assert.equal(syncCalls, 1);
+
+  // 다시 한 확인도 실패하면 더 되풀이하지 않고 다음 주기를 기다린다.
+  t.mock.timers.tick(SESSION_KEEPALIVE_INTERVAL_MS - SESSION_KEEPALIVE_RETRY_MS);
+  await flush();
+  assert.equal(probeCalls, 3);
+  t.mock.timers.tick(SESSION_KEEPALIVE_RETRY_MS);
+  await flush();
+  assert.equal(probeCalls, 4);
+  t.mock.timers.tick(SESSION_KEEPALIVE_RETRY_MS * 2);
+  await flush();
+  assert.equal(probeCalls, 4);
+  stop();
+});
+
+// 서버는 토큰을 바꿨는데 그 응답을 잃으면 Auth.js는 옛 토큰이 든 세션을 정상 응답으로 돌려준다.
+test('세션 유지: 갱신할 때가 지난 옛 토큰을 돌려받으면 성공으로 보지 않고 60초 안에 한 번 더 확인한다', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const startedAt = 1_000_000_000;
+  let elapsed = 0;
+  const tick = async (ms) => {
+    elapsed += ms;
+    t.mock.timers.tick(ms);
+    // 토큰 지문 계산(crypto)은 걸리는 시간이 일정하지 않으므로 확인이 시작된 뒤 끝날 때까지 기다린다.
+    await flush();
+    await probing;
+    await flush();
+  };
+  const now = () => startedAt + elapsed;
+  let cookie = { accessToken: 'token-a', refreshToken: 'refresh-a', accessTokenExpires: now() };
+  let rotatedAt = null;
+  const refreshes = [];
+  // API: 처음 회전한 응답은 잃고, 유예 60초 안에 같은 토큰이 다시 오면 새 토큰을 준다.
+  const refresh = async (token) => {
+    refreshes.push(now());
+    if (rotatedAt === null) {
+      rotatedAt = now();
+      return { ...token };
+    }
+    if (now() - rotatedAt > 60_000) return null;
+    return { ...token, accessToken: 'token-b', accessTokenExpires: now() + 55 * 60_000 };
+  };
+  let current = 'token-a';
+  let probing = Promise.resolve(null);
+  const probe = async () => {
+    cookie = await revalidateSessionToken(cookie, {
+      verify: async () => ({ kind: 'ok' }),
+      refresh,
+      now,
+    });
+    if (!cookie) return null;
+    return probedAccessToken({
+      accessToken: cookie.accessToken,
+      refreshOverdue: isAccessTokenRefreshOverdue(cookie.accessTokenExpires, now()),
+    });
+  };
+  const stop = startSessionKeepAlive({
+    probeAccessToken: () => {
+      probing = probe();
+      return probing;
+    },
+    currentAccessToken: () => current,
+    syncSession: () => {
+      current = cookie.accessToken;
+    },
+  });
+  await tick(SESSION_KEEPALIVE_INTERVAL_MS);
+  assert.equal(current, 'token-a');
+  await tick(SESSION_KEEPALIVE_RETRY_MS);
+  assert.equal(current, 'token-b');
+  assert.equal(refreshes.length, 2);
+  // 갱신한 뒤에는 토큰이 그대로여도 성공이다(확인을 두 배로 늘리지 않는다).
+  await tick(SESSION_KEEPALIVE_INTERVAL_MS * 3);
+  assert.equal(refreshes.length, 2);
+  stop();
+});
+
+test('세션 유지: 화면을 연 세션이 이미 갱신할 때를 넘겼으면 주기를 기다리지 않고 한 번 확인한다', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  let probeCalls = 0;
+  const start = (refreshOverdue) =>
+    startSessionKeepAlive({
+      probeAccessToken: async () => {
+        probeCalls += 1;
+        return null;
+      },
+      currentAccessToken: () => 'token-a',
+      syncSession: () => {},
+      refreshOverdue,
+    });
+  const stop = start(true);
+  t.mock.timers.tick(SESSION_KEEPALIVE_RETRY_MS);
+  await flush();
+  assert.equal(probeCalls, 1);
+  // 그것도 실패하면 되풀이하지 않고 다음 주기를 기다린다.
+  t.mock.timers.tick(SESSION_KEEPALIVE_RETRY_MS * 2);
+  await flush();
+  assert.equal(probeCalls, 1);
+  stop();
+  const stopFresh = start(false);
+  t.mock.timers.tick(SESSION_KEEPALIVE_RETRY_MS * 2);
+  await flush();
+  assert.equal(probeCalls, 1);
+  stopFresh();
+});
+
+test('세션 유지: 다른 곳이 청한 재확인은 한 번으로 묶고, 되풀이해 청해도 주기마다 한 번뿐이다', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  let probeCalls = 0;
+  let syncCalls = 0;
+  let next = null;
+  const tick = async (ms) => {
+    t.mock.timers.tick(ms);
+    await flush();
+  };
+  const stop = startSessionKeepAlive({
+    probeAccessToken: async () => {
+      probeCalls += 1;
+      return next;
+    },
+    currentAccessToken: () => 'token-a',
+    syncSession: () => {
+      syncCalls += 1;
+    },
+  });
+  // 대기열이 잇달아 청해도 20초 뒤 한 번 확인하고 새 토큰을 화면에 반영한다.
+  next = 'token-b';
+  requestSessionRecheck();
+  requestSessionRecheck();
+  await tick(SESSION_KEEPALIVE_RETRY_MS);
+  assert.equal(probeCalls, 1);
+  assert.equal(syncCalls, 1);
+
+  // 주기 확인의 재확인과 겹치면 하나만 한다. 그것도 실패했으면 다음 주기까지 더 하지 않는다.
+  next = null;
+  await tick(SESSION_KEEPALIVE_INTERVAL_MS - SESSION_KEEPALIVE_RETRY_MS);
+  assert.equal(probeCalls, 2);
+  requestSessionRecheck();
+  await tick(SESSION_KEEPALIVE_RETRY_MS);
+  assert.equal(probeCalls, 3);
+  requestSessionRecheck();
+  await tick(SESSION_KEEPALIVE_RETRY_MS * 2);
+  assert.equal(probeCalls, 3);
+
+  stop();
+  requestSessionRecheck();
+  await tick(SESSION_KEEPALIVE_INTERVAL_MS);
+  assert.equal(probeCalls, 3);
+});
+
+test('세션은 갱신할 때가 지났는지를 서버 시각으로 싣고, 확인은 그것으로 성공을 가린다', () => {
+  assert.equal(isAccessTokenRefreshOverdue(1_000, 1_000), true);
+  assert.equal(isAccessTokenRefreshOverdue(1_001, 1_000), false);
+  assert.equal(isAccessTokenRefreshOverdue(undefined, 1_000), false);
+  assert.equal(probedAccessToken({ accessToken: 'token-a' }), 'token-a');
+  assert.equal(probedAccessToken({ accessToken: 'token-a', refreshOverdue: true }), null);
+  assert.equal(probedAccessToken(undefined), null);
+  assert.match(
+    authSource,
+    /if \(isAccessTokenRefreshOverdue\(token\.accessTokenExpires, Date\.now\(\)\)\) \{\s*session\.user\.refreshOverdue = true;/,
+  );
+  assert.match(
+    providersSource,
+    /probedAccessToken\(\(await getSession\(\{ broadcast: false \}\)\)\?\.user\)/,
+  );
+  assert.match(providersSource, /refreshOverdue: refreshOverdueRef\.current/);
+});
+
+test('세션 유지: 멈추면 예약한 다시 확인도 보내지 않는다', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  let probeCalls = 0;
+  const stop = startSessionKeepAlive({
+    probeAccessToken: async () => {
+      probeCalls += 1;
+      return null;
+    },
+    currentAccessToken: () => 'token-a',
+    syncSession: () => {},
+  });
+  t.mock.timers.tick(SESSION_KEEPALIVE_INTERVAL_MS);
+  await flush();
+  assert.equal(probeCalls, 1);
+  stop();
+  t.mock.timers.tick(SESSION_KEEPALIVE_RETRY_MS);
+  await flush();
+  assert.equal(probeCalls, 1);
 });
 
 test('세션 유지: 멈춘 뒤 도착한 확인 결과로는 갱신하지 않는다', async (t) => {
@@ -453,8 +674,12 @@ test('첫 화면 세션은 proxy가 확인한 값을 쓰고 세션 유지·토�
       gate.indexOf('continueWithCsp(request, session)'),
   );
   // Providers는 받은 세션을 SessionProvider 첫 값으로만 넘긴다. 주기 조회는 여전히 쓰지 않는다.
-  assert.match(providersSource, /<SessionProvider session=\{session\}>/);
-  assert.doesNotMatch(providersSource, /refetchInterval=|refetchOnWindowFocus=/);
+  // SessionProvider의 복귀 확인도 실패하면 세션을 지우므로 끈다. 복귀 확인은 SessionKeepAlive가 한다.
+  assert.match(
+    providersSource,
+    /<SessionProvider session=\{session\} refetchOnWindowFocus=\{false\}>/,
+  );
+  assert.doesNotMatch(providersSource, /refetchInterval=/);
   assert.match(
     providersSource,
     /if \(session\?\.user\?\.tokenError\) \{\s*signOut\(\{ callbackUrl: sessionEndedLoginUrl\(\) \}\);/,

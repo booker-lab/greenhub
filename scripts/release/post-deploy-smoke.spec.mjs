@@ -9,11 +9,18 @@ const targets = {
   driver: 'https://driver.test',
 };
 
-function fakeFetch({ commit = 'abc1234', corsOrigin = (o) => o, driverStatus = 401 } = {}) {
+function fakeFetch({
+  commit = 'abc1234',
+  corsOrigin = (o) => o,
+  driverStatus = 401,
+  down = [],
+} = {}) {
   const calls = [];
   const impl = async (url, init = {}) => {
     calls.push({ url, method: init.method ?? 'GET' });
     const u = new URL(url);
+    if (down.includes(u.host) && init.method !== 'OPTIONS')
+      return new Response('', { status: 500 });
     const json = (body, status = 200) =>
       new Response(JSON.stringify(body), {
         status,
@@ -69,4 +76,42 @@ test('CORS 거부나 비로그인 접근 허용은 실패로 잡는다', async (
     'API CORS 허용: seller',
     '비로그인 기사 API 401',
   ]);
+});
+
+test('범위를 주면 그 범위의 실패만 배포 실패이고, 범위 밖 실패는 경고로 남긴다', async () => {
+  const run = (scope, options) => runSmoke(targets, { scope, fetchImpl: fakeFetch(options).impl });
+  const outside = await run('work', { down: ['consumer.test'] });
+  assert.equal(outside.ok, true);
+  assert.deepEqual(outside.warnings, ['consumer / 200']);
+  assert.equal((await run('work', { down: ['seller.test'] })).ok, false);
+
+  const consumerOnly = await run('consumer', { down: ['api.test', 'driver.test'] });
+  assert.equal(consumerOnly.ok, true);
+  assert.deepEqual(consumerOnly.warnings, [
+    'API /health ok',
+    'driver /login 200',
+    '비로그인 기사 API 401',
+    '비로그인 판매자 주문 API 401',
+  ]);
+  assert.equal((await run('consumer', { down: ['consumer.test'] })).ok, false);
+  // API를 내면 세 앱의 CORS는 모두 그 API의 검사다.
+  assert.equal(
+    (await run('api', { corsOrigin: (o) => (o.includes('consumer') ? null : o) })).ok,
+    false,
+  );
+  assert.equal((await run('rules', { down: ['consumer.test'] })).ok, true);
+});
+
+test('all이거나 범위를 주지 않으면 모든 검사가 필수다', async () => {
+  for (const scope of ['all', undefined]) {
+    for (const host of ['api.test', 'consumer.test', 'seller.test', 'driver.test']) {
+      const summary = await runSmoke(targets, {
+        scope,
+        fetchImpl: fakeFetch({ down: [host] }).impl,
+      });
+      assert.equal(summary.ok, false, `${scope} ${host}`);
+      assert.deepEqual(summary.warnings, []);
+    }
+  }
+  await assert.rejects(runSmoke(targets, { scope: 'web', fetchImpl: fakeFetch().impl }), /scope/);
 });

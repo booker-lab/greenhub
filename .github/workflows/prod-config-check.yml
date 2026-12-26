@@ -5,6 +5,7 @@ name: Production config check
 #   - Railway PORTONE_STORE_ID 존재, consumer Vercel production NEXT_PUBLIC_PORTONE_STORE_ID와 같음
 #     (Vercel 변수가 sensitive라 값을 읽을 수 없으면 UNKNOWN으로 두고 실패로 보지 않는다)
 #   - Railway PORTONE_WEBHOOK_SECRET 존재, GOOGLE_GEMINI_BASE_URL 없음
+#   - Vercel API: 세 앱의 운영 도메인이 서비스하는 commit SHA(보여 주기만 하고 판정하지 않는다. 읽지 못하면 실패)
 # 값은 바꾸지 않고 조회만 한다. 저장소 owner가 main에서 수동 실행할 때만 production Environment 비밀값을 읽는다.
 #   - Firestore composite index·fieldOverrides가 firestore.indexes.json과 같은 모양인지(collectionGroup·필드만 비교,
 #     문서 데이터는 읽지 않음). 차이는 WARN으로만 보고하고 운영 인덱스를 읽지 못할 때만 실패한다.
@@ -78,6 +79,19 @@ jobs:
           VERCEL_PRODUCTION_TOKEN: ${{ secrets.VERCEL_PRODUCTION_TOKEN }}
         # 스크립트가 값을 읽자마자 ::add-mask::를 등록하고, Step summary에는 판정 결과만 남긴다.
         run: node scripts/release/prod-config-check.mjs
+
+      # 앱마다 운영 도메인이 서비스하는 SHA(비밀값 아님). 범위를 나눠 배포하면 앱마다 다르다. production-deploy.yml이
+      # 배포 뒤 같은 조회로 도메인을 확인하므로, 배포 전에 이 토큰으로 읽히는지 미리 보는 데도 쓴다.
+      - name: 세 앱 운영 버전 조회
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          VERCEL_PRODUCTION_TOKEN: ${{ secrets.VERCEL_PRODUCTION_TOKEN }}
+        run: |
+          set -euo pipefail
+          status="$(node scripts/release/deploy-plan.mjs status)"
+          echo "$status"
+          printf '\n세 앱 운영 버전: `%s`\n' "$status" >> "$GITHUB_STEP_SUMMARY"
 
   index-drift:
     name: Firestore 인덱스 비교

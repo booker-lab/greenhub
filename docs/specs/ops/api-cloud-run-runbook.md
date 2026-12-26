@@ -295,6 +295,7 @@ Cloud Run은 서버 안 정기 작업(`@Cron`)을 쓰지 않는다. Cloud Schedu
 | `partner-inquiry-purge` | `20 3 * * *` | `EngagementService.runScheduledPartnerInquiryPurge` |
 | `settlements-confirm-due` | `0 4 * * *` | `SettlementsService.confirmDueSettlements` |
 | `ops-daily-digest` | `30 8 * * *` | `OpsDigestService.sendDailyDigest` |
+| `ops-watch` | `*/10 * * * *` | `OpsWatchService.run` |
 | `market-prices-ingest` | `10 21 * * *` | `MarketPricesService.runScheduledIngest` |
 
 1. **미리 만들어 멈춰 둔다**(전환 전 아무 때나). 이때 Cloud Run에는 두 변수를 넣지 않으므로 호출해도 404다.
@@ -321,6 +322,7 @@ job retention-purge '0 3 * * *'
 job partner-inquiry-purge '20 3 * * *'
 job settlements-confirm-due '0 4 * * *'
 job ops-daily-digest '30 8 * * *'
+job ops-watch '*/10 * * * *'
 job market-prices-ingest '10 21 * * *'
 ```
 

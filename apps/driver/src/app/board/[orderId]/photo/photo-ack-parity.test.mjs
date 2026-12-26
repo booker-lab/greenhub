@@ -30,7 +30,17 @@ const pendingUploaderSource = await readFile(
   new URL('./pending-photo-uploader.tsx', import.meta.url),
   'utf8',
 );
+const attachedFinishSource = await readFile(
+  new URL('./attached-photo-finish.ts', import.meta.url),
+  'utf8',
+);
 const providersSource = await readFile(new URL('../../../providers.tsx', import.meta.url), 'utf8');
+
+const detailSource = await readFile(new URL('../order-detail.tsx', import.meta.url), 'utf8');
+const queueFn = photoCaptureSource.slice(
+  photoCaptureSource.indexOf('async function queueRoundDirectPhoto('),
+  photoCaptureSource.indexOf('async function uploadPendingNow('),
+);
 
 const legacyStart = photoCaptureSource.indexOf('uploadLegacyHubPhoto(orderId');
 assert.ok(legacyStart !== -1, 'legacy-hub upload branch가 있어야 한다');
@@ -120,8 +130,9 @@ test('legacy-hub 중복 dispatch는 ref 기반 in-flight guard로 막는다', ()
 });
 
 test('round-direct keyed ACK 계약 회귀 없음', () => {
-  // 보내기·ACK 판정은 화면·대기열 공용 모듈(round-direct-send)이 맡고 화면은 그 함수를 쓴다.
-  assert.match(photoCaptureSource, /sendRoundDirectPhoto\(\{/);
+  // 보내기·ACK 판정은 round-direct-send가 맡고 대기열 실행기만 그 함수를 쓴다. 화면은 직접 보내지 않는다.
+  assert.match(pendingRunnerSource, /sendRoundDirectPhoto\(\{/);
+  assert.doesNotMatch(photoCaptureSource, /sendRoundDirectPhoto|\/delivery-photos/);
   assert.match(sendSource, /form\.append\(['"]idempotencyKey['"],\s*args\.idempotencyKey\)/);
   // ACK 판정은 순수 함수로 옮겼다: orderId·photoId·DELIVERED를 모두 확인한다.
   assert.match(sendSource, /isDeliveryPhotoAck\(result,\s*orderId\)/);
@@ -130,37 +141,23 @@ test('round-direct keyed ACK 계약 회귀 없음', () => {
   assert.match(photoPolicySource, /ack\.status\s*===\s*['"]DELIVERED['"]/);
 });
 
-const roundDirectSlice = photoCaptureSource.slice(
-  photoCaptureSource.indexOf('async function readOrderStatus'),
-  photoCaptureSource.indexOf('async function upload()'),
-);
-
-test('round-direct 멱등 키는 사진·직전 실패 기준으로 재사용/새로 만들기를 판단한다', () => {
-  assert.ok(roundDirectSlice.includes('async function uploadRoundDirect'));
-  assert.match(roundDirectSlice, /decideIdempotencyKey\(\{/);
-  assert.match(roundDirectSlice, /photoChanged:\s*requestPhotoRef\.current\s*!==\s*blob/);
-  assert.match(roundDirectSlice, /lastFailure:\s*lastFailureRef\.current/);
-  // 화면 수명 동안 키 1개(??=) 방식으로 되돌아가지 않는다.
-  assert.doesNotMatch(photoCaptureSource, /requestIdRef\.current\s*\?\?=/);
-});
-
-test('round-direct 실패는 원인을 분류하고 확정 거절만 주문 상태를 다시 읽어 수렴한다', () => {
+test('실패는 round-direct-send가 원인을 분류하고, 거점 문구를 쓰지 않는다', () => {
   // 기사 명령 공통 코드에 더해 이 경로 전용 코드(촬영 뒤 새 보류)만 읽는다.
   assert.match(sendSource, /readPhotoErrorCode\(response\)/);
   assert.match(sendSource, /readDriverOrderErrorCode\(body\)/);
   assert.match(sendSource, /classifyPhotoUploadFailure\(\{\s*kind:\s*['"]network['"]\s*\}\)/);
   assert.match(sendSource, /classifyPhotoUploadFailure\(\{\s*kind:\s*['"]ack['"]\s*\}\)/);
-  assert.match(
-    roundDirectSlice,
-    /apiRead\(`\/driver\/orders\/\$\{encodeURIComponent\(orderId\)\}`/,
-  );
-  assert.match(roundDirectSlice, /resolvePhotoUploadFailure\(\{/);
-  // 사진 연결 + DELIVERING 마무리는 서버의 사진 전제 DELIVERED 전이를 쓴다(사진 URL 없이).
-  assert.match(roundDirectSlice, /JSON\.stringify\(\{\s*status:\s*['"]DELIVERED['"]\s*\}\)/);
-  // round-direct 경로는 뭉뚱그린 실패 문구를 쓰지 않는다(그 문구는 legacy catch 전용).
-  assert.doesNotMatch(roundDirectSlice, /업로드하지 못했어요\. 다시 시도해 주세요\./);
-  // 성공 판정 전 board 이동 금지: 이동은 upload()의 공통 성공 지점 한 곳뿐이다.
-  assert.doesNotMatch(roundDirectSlice, /router\.(replace|push)/);
+});
+
+test('사진 연결 뒤 완료만 빠진 주문의 마무리는 배송 중을 다시 확인한 뒤 완료 요청을 한 번만 보낸다', () => {
+  const readAt = attachedFinishSource.indexOf('apiRead(`/driver/orders/');
+  const guardAt = attachedFinishSource.search(/!== 'DELIVERING'\)\s*return false/);
+  const patchAt = attachedFinishSource.indexOf("method: 'PATCH'");
+  assert.ok(readAt !== -1 && guardAt > readAt && patchAt > guardAt);
+  assert.equal((attachedFinishSource.match(/apiFetch\(\n/g) ?? []).length, 1);
+  // 서버의 사진 전제 DELIVERED 전이를 쓴다(사진 URL 없이).
+  assert.match(attachedFinishSource, /JSON\.stringify\(\{\s*status:\s*['"]DELIVERED['"]\s*\}\)/);
+  assert.match(attachedFinishSource, /ack\.orderId === orderId && ack\.status === 'DELIVERED'/);
 });
 
 test('사진은 업로드 전에 축소·JPEG 재인코딩되고 카메라·파일 선택이 같은 경로를 탄다', () => {
@@ -195,43 +192,17 @@ test('완료 버튼은 세션(access token)이 준비되기 전까지 비활성�
   assert.match(photoCaptureSource, /disabled=\{!captured \|\| uploading \|\| !sessionReady\}/);
 });
 
-// D-04: 완료 알림은 회차 직배송이 완료로 수렴했을 때(uploadRoundDirect가 true)만, 목록 이동 직전에 띄운다.
-test('완료 알림은 회차 직배송 완료 수렴 뒤에만 띄우고 불확실·실패 경로에서는 띄우지 않는다', () => {
+// D-04·R-01: 완료 알림·최근 완료 기억은 실행기가 완료를 확인한 뒤 pending-photo-client가 남긴다.
+test('사진 화면은 완료 알림·최근 완료 기억을 직접 남기지 않고, 저장한 뒤 결과를 기다리지 않는다', () => {
+  assert.doesNotMatch(photoCaptureSource, /toast\.add\(|rememberCompletedOrder\(/);
   const uploadSlice = photoCaptureSource.slice(
     photoCaptureSource.indexOf('async function upload()'),
   );
-  const gateAt = uploadSlice.indexOf('if (!(await uploadRoundDirect(token, blob))) return;');
-  const toastAt = uploadSlice.indexOf('toast.add({ description: deliveryCompletedMessage(');
+  // 회차 직배송은 저장하고 바로 끝난다. 아래 목록 이동은 거점 도착에만 닿는다.
+  const queueAt = uploadSlice.indexOf('await queueRoundDirectPhoto(blob);\n        return;');
   const legacyAt = uploadSlice.indexOf('uploadLegacyHubPhoto(orderId');
-  const moveAt = uploadSlice.indexOf("router.replace('/board?tab=delivering')");
-  assert.ok(gateAt !== -1 && toastAt > gateAt, '알림은 완료 판정 뒤에 있어야 한다');
-  assert.ok(toastAt < legacyAt && toastAt < moveAt, '알림은 회차 분기 안, 목록 이동 전이어야 한다');
-  assert.equal((photoCaptureSource.match(/toast\.add\(/g) ?? []).length, 1);
-  // 실패 수렴·업로드 판단 구간에서는 알림을 띄우지 않는다.
-  assert.doesNotMatch(roundDirectSlice, /toast\.add\(/);
-});
-
-// R-01: 상세가 "배송을 마친 주문이에요"로 안내하려면 사진 화면이 완료 수렴 뒤에만 기억을 남겨야 한다.
-test('최근 완료 기억은 회차 직배송 완료 수렴 뒤, 목록 이동 전에만 남기고 거점·실패 경로에는 남기지 않는다', () => {
-  const uploadSlice = photoCaptureSource.slice(
-    photoCaptureSource.indexOf('async function upload()'),
-  );
-  const gateAt = uploadSlice.indexOf('if (!(await uploadRoundDirect(token, blob))) return;');
-  const rememberAt = uploadSlice.indexOf(
-    'rememberCompletedOrder({ orderId, userId: session.user.id });',
-  );
-  const legacyAt = uploadSlice.indexOf('uploadLegacyHubPhoto(orderId');
-  const moveAt = uploadSlice.indexOf("router.replace('/board?tab=delivering')");
-  const catchAt = uploadSlice.indexOf('} catch (error) {');
-  assert.ok(gateAt !== -1 && rememberAt > gateAt, '기억은 완료 판정 뒤에 있어야 한다');
-  assert.ok(
-    rememberAt < legacyAt,
-    '기억은 회차 분기 안에 있어야 한다(거점 도착은 배송 완료가 아니다)',
-  );
-  assert.ok(rememberAt < moveAt && moveAt < catchAt, '기억은 목록 이동 전, catch 밖에 있어야 한다');
-  assert.equal((photoCaptureSource.match(/rememberCompletedOrder\(/g) ?? []).length, 1);
+  assert.ok(queueAt !== -1 && legacyAt > queueAt);
   assert.doesNotMatch(legacySlice, /rememberCompletedOrder\(/);
-  assert.doesNotMatch(roundDirectSlice, /rememberCompletedOrder\(/);
 });
 
 // D-21: 받는 형식(JPEG)은 그대로 두고 안내 문구만 할 일 중심으로 바꾼다.
@@ -251,38 +222,51 @@ test('JPEG가 아닌 사진은 형식 이름 대신 카메라 촬영으로 다�
 test('촬영 화면 주소 안내는 기사 주문 조회 응답에서 같은 주문일 때만 읽는다', () => {
   assert.match(photoCaptureSource, /summary: readPhotoOrderSummary\(payload, orderId\)/);
   assert.match(photoCaptureSource, /isRoundDirect && orderSummary && \(/);
-  // 업로드는 여전히 판매자 ID를 조회 응답에서 확인한다(같은 키 재전송만 그 요청 때 확인한 값을 다시 쓴다).
-  assert.match(photoCaptureSource, /const read = await readOrderStoreId\(token\);/);
-  assert.match(photoCaptureSource, /const storeRead = await readOrderStoreId\(token\);/);
 });
 
 // 촬영 뒤 새 보류(Y3): 화면을 열 때 본 보류 표시를 사진 요청과 대기열 항목에 싣는다.
-test('촬영 화면은 열 때 본 보류 표시를 사진 요청·대기열 항목에 싣고, 거절되면 사진을 다시 찍게 한다', () => {
+test('사진에는 찍은 때와 그때 알던 보류 표시를 묶고, 저장할 때의 값으로 바꾸지 않는다', () => {
   assert.match(photoCaptureSource, /holdAt: readDriverOrderHoldAt\(payload, orderId\)/);
-  assert.match(photoCaptureSource, /loadedHoldAtRef\.current = loaded\.holdAt/);
-  // 새 키는 화면을 열 때 본 값으로 시작하고, 모를 때만 판매자 ID 조회 응답 값을 쓴다.
-  assert.match(photoCaptureSource, /requestHoldAtRef\.current = loadedHoldAtRef\.current;/);
+  const captureFn = photoCaptureSource.slice(
+    photoCaptureSource.indexOf('async function capture()'),
+    photoCaptureSource.indexOf('function showPhoto('),
+  );
+  // 사진을 만드는 데 걸리는 시간 동안 바뀐 값을 쓰지 않도록 만들기 전에 정한다.
+  const markAt = captureFn.indexOf('const mark = markCapture(Date.now());');
+  assert.ok(markAt !== -1 && markAt < captureFn.indexOf('encodeDeliveryJpeg('));
   assert.match(
     photoCaptureSource,
-    /if \(requestHoldAtRef\.current === undefined\) requestHoldAtRef\.current = read\.holdAt;/,
+    /markCapture\(photoFileCapturedAt\(file\.lastModified, Date\.now\(\)\)\)/,
   );
-  assert.match(roundDirectSlice, /expectedHoldAt: requestHoldAtRef\.current,\n\s*\}\);/);
-  const queueAt = photoCaptureSource.indexOf('createPendingPhotoEntry({');
-  assert.ok(queueAt !== -1);
+  assert.match(queueFn, /expectedHoldAt: captureMarkRef\.current\.holdAt/);
+  assert.match(queueFn, /capturedAt: captureMarkRef\.current\.capturedAt/);
+});
+
+test('보류로 거절된 사진을 확인하면 거절된 보류 표시를 잊고 주문을 다시 읽는다', () => {
   assert.match(
-    photoCaptureSource.slice(queueAt, photoCaptureSource.indexOf('});', queueAt)),
-    /expectedHoldAt: requestHoldAtRef\.current/,
+    photoCaptureSource,
+    /const rejectedByHold = pendingEntry\?\.lastFailure === 'STALE_HOLD';/,
   );
-  const staleAt = photoCaptureSource.indexOf("if (failure === 'STALE_HOLD') {");
-  assert.ok(staleAt !== -1);
-  const stale = photoCaptureSource.slice(staleAt, photoCaptureSource.indexOf('}', staleAt));
-  assert.match(stale, /setBlob\(null\)/);
-  assert.match(stale, /loadedHoldAtRef\.current = undefined/);
+  const effectAt = photoCaptureSource.indexOf('if (!rejectedByHold) return;');
+  const effect = photoCaptureSource.slice(effectAt, photoCaptureSource.indexOf('}, [', effectAt));
+  // 그 사이 새로 읽은 표시는 지우지 않는다.
+  assert.match(
+    effect,
+    /if \(knownHoldRef\.current\.holdAt === rejectedHoldAt\) \{\s*knownHoldRef\.current = \{ holdAt: undefined, readAt: 0 \};/,
+  );
+  assert.match(effect, /setReadKey\(\(key\) => key \+ 1\)/);
+  // 상세 안에서 연 촬영 화면은 상세가 읽은 주문을 쓰므로 상세도 다시 읽는다.
+  assert.match(
+    detailSource,
+    /const rejectedByHold = pendingPhoto\?\.lastFailure === 'STALE_HOLD';\s*useEffect\(\(\) => \{\s*if \(rejectedByHold\) setReadKey\(\(key\) => key \+ 1\);\s*\}, \[rejectedByHold\]\);/,
+  );
 });
 
 // D-06: 미리보기 상태 버튼은 세로로 쌓아 확정 버튼을 한 줄 전체 폭으로 둔다.
 test('미리보기 하단 버튼은 세로로 쌓고 확정 버튼은 전체 폭이다', () => {
-  const barAt = photoCaptureSource.indexOf('{!showPendingPanel && (captured || isRoundDirect) && (');
+  const barAt = photoCaptureSource.indexOf(
+    '{!showPendingPanel && (captured || isRoundDirect) && (',
+  );
   assert.ok(barAt !== -1);
   const barEnd = photoCaptureSource.indexOf('error && captured && (', barAt);
   assert.ok(barEnd > barAt);
@@ -294,18 +278,36 @@ test('미리보기 하단 버튼은 세로로 쌓고 확정 버튼은 전체 폭
 });
 
 test('R-03: 사진 화면 뒤로가기는 상세와 같은 판정을 쓰고 기록이 없으면 주문 상세로 replace한다', () => {
-  const start = photoCaptureSource.indexOf('aria-label="뒤로가기"');
-  assert.ok(start !== -1);
-  const slice = photoCaptureSource.slice(start, photoCaptureSource.indexOf('</button>', start));
-  const stop = slice.indexOf('stopStream()');
+  const button = photoCaptureSource.slice(photoCaptureSource.indexOf('aria-label="뒤로가기"'));
+  assert.match(
+    button.slice(0, 200),
+    /stopStream\(\);\s*goToOrder\(\);/,
+    '스트림 정리가 먼저여야 한다',
+  );
+  const start = photoCaptureSource.indexOf('function goToOrder() {');
+  const slice = photoCaptureSource.slice(start, photoCaptureSource.indexOf('\n  }\n', start));
+  // 상세 안에서 열었으면 촬영만 닫는다(서버 이동 없음).
+  const inside = slice.indexOf('closeInPlace(closePhotoHref(window.location.href))');
   const decide = slice.indexOf(
     'resolveDriverDetailBackAction(readDriverDetailBackContext(window))',
   );
   const back = slice.indexOf('router.back()');
   // biome-ignore lint/suspicious/noTemplateCurlyInString: 소스 글자를 그대로 찾는다.
   const replace = slice.indexOf('router.replace(`/board/${encodeURIComponent(orderId)}`)');
-  assert.ok(stop !== -1 && stop < decide, '스트림 정리가 먼저여야 한다');
+  assert.ok(inside !== -1 && decide > inside);
   assert.ok(back > decide && replace > back, '기록 있으면 back, 없으면 상세 replace');
+});
+
+test('배송 중이 아니면 촬영 대신 까닭을 보이고, 대기열 안내가 있으면 그것이 먼저다', () => {
+  assert.match(
+    photoCaptureSource,
+    /if \(isRoundDirect && !showPendingPanel\) \{\s*blockedMessage =/,
+  );
+  assert.match(
+    photoCaptureSource,
+    /if \(cameraClosed && stream\) stopStream\(\);\s*\}, \[cameraClosed, stream\]\);/,
+  );
+  assert.match(photoCaptureSource, /if \(blockedMessage !== null\) \{\s*return \(/);
 });
 
 test('R-09: 사진 화면 안내 글은 낱말 중간에서 끊지 않는다', () => {
@@ -319,49 +321,31 @@ function codeOnly(source) {
   return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 }
 
-const roundDirectFnStart = photoCaptureSource.indexOf('async function uploadRoundDirect(');
-const roundDirectFn = photoCaptureSource.slice(
-  roundDirectFnStart,
-  photoCaptureSource.indexOf('async function uploadPendingNow(', roundDirectFnStart),
-);
-const queueFn = photoCaptureSource.slice(
-  photoCaptureSource.indexOf('async function queueOrExplain('),
-  roundDirectFnStart,
-);
-
-test('Y3: 불확실한 결과는 상세 조회(완료 주문은 404)에 기대지 않고 같은 키·같은 사진으로 대기열에 넣는다', () => {
-  const enqueueAt = roundDirectFn.indexOf("shouldEnqueuePendingPhoto({ phase: 'sent', failure })");
-  const recoverAt = roundDirectFn.indexOf('recoverAfterUploadFailure(');
-  assert.ok(enqueueAt !== -1 && recoverAt > enqueueAt, '불확실 분기가 상태 재조회보다 앞서야 한다');
-  const branch = roundDirectFn.slice(enqueueAt, recoverAt);
-  assert.match(branch, /return queueOrExplain\(\{ phase: 'sent', failure \}, storeId, requestId, blob\);/);
-  assert.match(branch, /uncertainStoreIdRef\.current = storeId;/);
-  // 대기열에는 보낸 인코딩 결과 그대로(같은 Blob의 바이트)와 같은 키를 넣는다. 다시 인코딩하지 않는다.
+test('Y3: 회차 직배송 사진은 보내지 않고 먼저 저장하며, 찍은 바이트와 새 키를 그대로 넣는다', () => {
   assert.match(queueFn, /bytes: await photo\.arrayBuffer\(\)/);
-  assert.match(queueFn, /idempotencyKey,/);
-  assert.doesNotMatch(queueFn, /encodeDeliveryJpeg|randomUUID/);
-  // 저장소를 쓸 수 없으면 예전 안내(같은 사진으로 다시 시도)로 남는다.
-  assert.match(queueFn, /photoUploadFailureMessage\(input\.failure\)/);
-  assert.match(queueFn, /ORDER_STORE_UNKNOWN_MESSAGE/);
-});
-
-test('Y3: 보내기 전 실패(오프라인·판매자 ID 확인 실패)는 storeId 없이 대기열에 넣고 주문이 안 보이면(404·403) 넣지 않는다', () => {
-  assert.match(
-    roundDirectFn,
-    /navigator\.onLine === false\) \{\s*return queueOrExplain\(\{ phase: 'pre-send', reason: 'OFFLINE' \}, null, requestId, blob\);/,
-  );
-  assert.match(roundDirectFn, /if \(read\.kind === 'absent'\) \{\s*setError\(ORDER_STORE_UNKNOWN_MESSAGE\);/);
-  assert.match(roundDirectFn, /reason: 'ORDER_UNKNOWN' \},\s*null,\s*requestId,\s*blob/);
+  assert.match(queueFn, /idempotencyKey: globalThis\.crypto\.randomUUID\(\)/);
+  assert.doesNotMatch(queueFn, /encodeDeliveryJpeg|apiFetch|apiRead|navigator\.onLine/);
+  // 화면이 만드는 키는 이 한 곳뿐이다.
+  assert.equal((photoCaptureSource.match(/randomUUID\(/g) ?? []).length, 1);
+  // 저장하지 못하면 사진을 화면에 둔 채 알린다.
+  assert.match(queueFn, /setError\(PHOTO_QUEUE_FAILED_MESSAGE\)/);
+  assert.doesNotMatch(queueFn, /setBlob\(null\)/);
 });
 
 test('Y3: 이 주문 사진이 대기열에 있으면 새 키로 보내지 않고 재촬영을 막는다', () => {
-  assert.match(roundDirectFn, /if \(userId && \(await findPendingPhoto\(userId, orderId\)\)\) \{/);
-  assert.ok(
-    roundDirectFn.indexOf('findPendingPhoto(') < roundDirectFn.indexOf('decideIdempotencyKey('),
-    '대기열 확인이 키 결정보다 앞서야 한다',
+  // 확인과 저장을 나누지 않는다. 저장소가 한 거래 안에서 비었을 때만 넣고, 이미 있으면 그 사진의 안내를 보인다.
+  assert.match(
+    queueFn,
+    /const saved = entry \? await enqueuePendingPhoto\(entry, orderSummary\) : 'failed';/,
+  );
+  assert.match(queueFn, /if \(saved === 'failed'\) \{\s*setError\(PHOTO_QUEUE_FAILED_MESSAGE\)/);
+  // 확인하고 지우는 것도 화면에 보인 그 사진뿐이다.
+  assert.match(
+    pendingClientSource,
+    /store\.delete\(pendingPhotoEntryKey\(photo\), photo\.idempotencyKey\)/,
   );
   assert.match(photoCaptureSource, /\{!showPendingPanel && !stream && !captured && \(/);
-  assert.match(photoCaptureSource, /\{!showPendingPanel && isRoundDirect && \(\s*<input/);
+  assert.match(photoCaptureSource, /\{!showPendingPanel && isRoundDirect && \(\s*<>\s*<input/);
   assert.match(photoCaptureSource, /\{!showPendingPanel && captured && \(/);
   // "지금 올리기"는 자동 실행과 같은 함수(같은 잠금)를 쓴다.
   assert.match(photoCaptureSource, /await runPendingPhotoNow\(orderId\)/);
@@ -383,16 +367,23 @@ test('Y3: 대기열 완료 알림·최근 완료 기억은 같은 키 재전송 
   const at = pendingClientSource.indexOf('function onCompleted(');
   assert.ok(at !== -1);
   const block = pendingClientSource.slice(at, pendingClientSource.indexOf('\n}\n', at));
-  assert.match(block, /toast\.add\(\{ description: PENDING_PHOTO_MESSAGES\.COMPLETED \}\)/);
-  assert.match(block, /rememberCompletedOrder\(\{ orderId: entry\.orderId, userId: entry\.userId \}\)/);
-  assert.equal((pendingClientSource.match(/toast\.add\(/g) ?? []).length, 1);
+  assert.match(
+    block,
+    /summary \? deliveryCompletedMessage\(summary\) : PENDING_PHOTO_MESSAGES\.COMPLETED/,
+  );
+  assert.match(
+    block,
+    /rememberCompletedOrder\(\{ orderId: entry\.orderId, userId: entry\.userId \}\)/,
+  );
+  // 알림은 완료와 멈춤(기사가 떠난 뒤에도 알아야 한다) 두 가지다.
+  assert.equal((pendingClientSource.match(/toast\.add\(/g) ?? []).length, 2);
   assert.equal((pendingClientSource.match(/rememberCompletedOrder\(/g) ?? []).length, 1);
   // 실행기는 완료(ack)에서만 onCompleted를 부른다.
-  const doneAt = pendingRunnerSource.indexOf("if (outcome.action === 'done') {");
+  const doneAt = pendingRunnerSource.indexOf("if (outcome.action === 'done' || finished) {");
   assert.ok(doneAt !== -1);
   assert.match(
     pendingRunnerSource.slice(doneAt, doneAt + 200),
-    /await deps\.store\.delete\(key\);[\s\S]*deps\.onCompleted\?\.\(counted\);/,
+    /await deps\.store\.delete\(key, photo\);[\s\S]*deps\.onCompleted\?\.\(counted\);/,
   );
   assert.equal((pendingRunnerSource.match(/deps\.onCompleted\?\.\(/g) ?? []).length, 1);
 });
@@ -401,6 +392,11 @@ test('Y3: 토큰은 저장하지 않고 실행마다 getSession()으로 새로 �
   assert.doesNotMatch(pendingPolicySource, /accessToken/);
   assert.doesNotMatch(pendingStoreSource, /accessToken/);
   assert.match(pendingClientSource, /await getSession\(\{ broadcast: false \}\)/);
+  // 옛 토큰을 돌려받았으면(갱신 응답을 잃음) 앱의 세션 재확인에 맡긴다. 여기서 따로 되풀이하지 않는다.
+  assert.match(
+    pendingClientSource,
+    /if \(probedAccessToken\(user\) === null\) requestSessionRecheck\(\);/,
+  );
   // Service Worker·Background Sync를 쓰지 않는다.
   for (const source of [pendingClientSource, pendingRunnerSource, pendingUploaderSource]) {
     assert.doesNotMatch(codeOnly(source), /serviceWorker|SyncManager|sync\.register/);
@@ -423,7 +419,9 @@ test('Y3: 업로드 대기열 실행기는 SessionProvider 안에 있고 앱 열
 
 test('Y3: 세션이 없거나 쓸 수 없어도 앱 열기·화면 복귀 때 12시간 만료 정리(runAll)를 돌린다', () => {
   assert.match(pendingUploaderSource, /if \(status === 'loading' \|\| sessionUsable\) return;/);
-  const effectAt = pendingUploaderSource.indexOf("if (status === 'loading' || sessionUsable) return;");
+  const effectAt = pendingUploaderSource.indexOf(
+    "if (status === 'loading' || sessionUsable) return;",
+  );
   const effect = pendingUploaderSource.slice(
     effectAt,
     pendingUploaderSource.indexOf('}, [status, sessionUsable]);', effectAt),
@@ -431,4 +429,18 @@ test('Y3: 세션이 없거나 쓸 수 없어도 앱 열기·화면 복귀 때 12
   assert.match(effect, /void runner\.runAll\(\)/);
   assert.match(effect, /addEventListener\('visibilitychange', expire\)/);
   assert.match(effect, /removeEventListener\('visibilitychange', expire\)/);
+});
+
+test('화면은 대기열을 읽지 못했을 때 마지막으로 알던 상태를 두고 다시 읽는다(목록·지도·상세 공용)', () => {
+  const at = pendingClientSource.indexOf('export function usePendingPhotos(');
+  const hook = pendingClientSource.slice(at, pendingClientSource.indexOf('\n}\n', at));
+  assert.match(hook, /unread \? keepKnownPendingPhotos\(saved, mine\) : mine/);
+  // 앱 메모리에만 있던 사진은 메모리를 그대로 읽으므로 "마지막으로 알던 저장 사진"에 넣지 않는다.
+  assert.match(hook, /if \(!unread\) \{\s*saved = mine\.filter\(/);
+  assert.match(hook, /if \(unread\) wakeAt\.push\(PENDING_PHOTO_BACKOFF_MS\[0\]\)/);
+  const countAt = pendingClientSource.indexOf('export function usePendingPhotoCount(');
+  assert.match(
+    pendingClientSource.slice(countAt),
+    /unread \? Math\.max\(known, entries\.length\) : entries\.length/,
+  );
 });
