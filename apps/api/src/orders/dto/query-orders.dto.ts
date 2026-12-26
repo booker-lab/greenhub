@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, Min } from 'class-validator';
-import { DOCUMENT_ID_PATTERN } from '../../common/document-id';
+import { DOCUMENT_ID_MESSAGE, DOCUMENT_ID_PATTERN } from '../../common/document-id';
 
 /** 매장 주문 목록에서 거를 수 있는 주문 상태. 조회 서비스의 허용 목록과 같다. */
 export const STORE_ORDER_QUERY_STATUSES = [
@@ -60,7 +60,7 @@ const PHONE_SEARCH_PATTERN = /^[\d\s\-+().]+$/;
 export class QueryStoreOrdersDto {
   @IsOptional()
   @IsString()
-  @MaxLength(128)
+  @Matches(DOCUMENT_ID_PATTERN, { message: DOCUMENT_ID_MESSAGE })
   userId?: string;
 
   @IsOptional()
