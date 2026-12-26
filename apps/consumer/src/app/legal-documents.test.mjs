@@ -3,6 +3,12 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import {
+  PRIVACY_EFFECTIVE_AT_MS,
+  PRIVACY_EFFECTIVE_DATE,
+  PRIVACY_EFFECTIVE_MONTH_DAY,
+  PRIVACY_PREVIOUS_END_DATE,
+} from '../lib/privacyPolicyRevision.ts';
 
 const appDirectory = dirname(fileURLToPath(import.meta.url));
 const consumerSourceDirectory = join(appDirectory, '..');
@@ -32,9 +38,23 @@ test('개인정보처리방침은 파일럿의 실제 처리 흐름과 권리 �
   const requiredPhrases = [
     '개인정보처리방침',
     '디어 오키드',
-    "const EFFECTIVE_DATE = '2026년 11월 28일'",
-    '이번 개정 전 공개본의 시행일은 2026년 11월 8일',
-    '그 전은 2026년 11월 1일',
+    'effectiveDate={PRIVACY_EFFECTIVE_DATE}',
+    '이 방침은 {PRIVACY_EFFECTIVE_DATE}부터 시행합니다',
+    '이번 개정 전 공개본의 시행일은 2026년 11월 28일',
+    '그 전은 2026년 11월 8일',
+    // 배송 요청사항(2026-12-24 사용자 결정 Q71·Q72)
+    '배송 요청사항(받는 분 성함·연락처, 선물 문구, 공동현관 출입 방법 등 이용자가 직접 적은 내용), 포장 라벨 문구',
+    '배송 요청사항은 선택 항목이며 적지 않아도 주문할 수 있습니다. 공동현관 출입 방법은 배송에만 씁니다.',
+    '배송 요청사항: 배송 완료 또는 주문 취소 후 90일. 분쟁이 있으면 끝날 때까지',
+    '이번 개정은 결제 화면의 배송 요청사항을 처리 항목에 더하고, 보관 기간과 볼 수 있는 사람을 밝힙니다.',
+    '그린러브 웹사이트와 연결된 그린러브 서버에 적용됩니다',
+    // 코드와 맞춘 사실 세 가지(2026-12-24 사용자 결정 Q80)
+    '배송 담당자는 배정된 회차 주문의 이름·주소·상품·상태와 단계별 연락정보, 배송 요청사항을 처리합니다. 배정되기 전에는 상품·상태와 동 단위의 대략적인 위치만 봅니다.',
+    '알림 발송 기록(받는 번호와 내용): 생성 후 90일',
+    '배송 요청사항과 알림 발송 기록을 뺀 나머지 주문 관련 정보는',
+    '알림 발송 기록의 보유 기간과 배송 담당자가 배정되기 전에 보는 범위도 함께 밝힙니다',
+    '로그인 갱신 토큰 기본 30일',
+    '디어 오키드 내부 판매 담당자 1명과 디어 오키드 배송 담당자 1명이',
     '개인정보 보호책임자: {PUBLIC_BUSINESS_INFO.representative}',
     '회원 탈퇴는 마이페이지의',
     '진행 중인 주문이 있으면 그 주문이 끝난 뒤 탈퇴할 수 있습니다',
@@ -68,6 +88,8 @@ test('개인정보처리방침은 파일럿의 실제 처리 흐름과 권리 �
   assert.doesNotMatch(source, /현재 상용 주문·결제·배송 서비스는 운영하지 않습니다/);
   assert.doesNotMatch(source, /자동으로 즉시 삭제/);
   assert.doesNotMatch(source, /회원 탈퇴 기능은 아직 제공하지 않으며/);
+  assert.doesNotMatch(source, /consumer 웹|GreenLove API|consumer 갱신 토큰|MVP 사용자/);
+  assert.doesNotMatch(source, /배송을 위해 공개된/);
 });
 
 test('이용약관은 파일럿의 주문·취소·배송 계약을 설명한다', () => {
@@ -99,6 +121,7 @@ test('이용약관은 파일럿의 주문·취소·배송 계약을 설명한다
   assert.match(source, /href="\/privacy"/);
   assert.doesNotMatch(source, /교환[·ㆍ\s]*반품 불가/);
   assert.doesNotMatch(source, /공정거래위원회 표준약관/);
+  assert.doesNotMatch(source, /consumer 웹|GreenLove API/);
   assert.doesNotMatch(source, /현재 상용 주문·결제·배송 서비스를 운영하지 않습니다/);
 });
 
@@ -106,7 +129,7 @@ test('파일럿 거래성 주문 알림 8종은 선택 마케팅과 분리되어
   const source = normalizeWhitespace(
     `${loadSource('app', 'terms', 'page.tsx')}\n${loadSource('app', 'privacy', 'page.tsx')}`,
   );
-  // 공개 방침은 알림 8종을 알림 내역 화면과 같은 이름으로 적는다(2026-11-28 시행 개정). 내부 코드는 보이지 않는다.
+  // 공개 방침은 알림 8종을 알림 내역 화면과 같은 이름으로 적는다(2026-11-28 시행 개정부터). 내부 코드는 보이지 않는다.
   const transactionalNames = [
     '결제 완료',
     '상품 준비 중',
@@ -128,35 +151,50 @@ test('파일럿 거래성 주문 알림 8종은 선택 마케팅과 분리되어
   assert.match(source, /선택 마케팅과 별개/);
 });
 
-test('개정 전 개인정보처리방침(2026-11-08 시행판)을 글자 그대로 보관하고 현재 방침에서 연결한다', () => {
-  const archive = normalizeWhitespace(loadSource('app', 'privacy', '2026-11-08', 'page.tsx'));
-  // 보관본은 당시 공개본 그대로라 시행일·알림 표기(내부 코드)가 당시 값이다.
-  assert.match(archive, /const EFFECTIVE_DATE = '2026년 11월 8일'/);
-  assert.match(archive, /<li>ORDER_ACCEPTED<\/li>/);
-  assert.match(archive, /이전 버전의 개인정보처리방침입니다\./);
-  assert.match(archive, /2026년 11월 8일부터 11월 27일까지 적용됩니다\./);
-  assert.match(archive, /<a href="\/privacy">현재 개인정보처리방침<\/a>/);
-  assert.match(archive, /canonical: '\/privacy\/2026-11-08'/);
+test('개정 전 개인정보처리방침(2026-11-28 시행판)을 글자 그대로 보관하고 현재 방침에서 연결한다', () => {
+  const archive = normalizeWhitespace(loadSource('app', 'privacy', '2026-11-28', 'page.tsx'));
+  // 보관본은 당시 공개본 그대로라 시행일·용어·개정 설명이 당시 값이고, 이번에 더한 요청사항은 없다.
+  assert.match(archive, /const EFFECTIVE_DATE = '2026년 11월 28일'/);
+  assert.match(archive, /그린러브 consumer 웹과 연결된 GreenLove API에 적용됩니다/);
+  assert.match(archive, /이번 개정은 거래성 주문 알림 8종을 내부 코드 대신/);
+  assert.doesNotMatch(archive, /배송 요청사항/);
+  assert.match(archive, /canonical: '\/privacy\/2026-11-28'/);
   assert.match(archive, /robots: \{ index: false, follow: true \}/);
+  // 새 판은 시행 전에 게시하므로 직전 판은 시행일 전날까지 적용 중으로 안내한다. 날짜는 시행일 한 곳에서 나온다.
+  assert.match(archive, /period=\{`2026년 11월 28일부터 \$\{PRIVACY_PREVIOUS_END_DATE\}까지`\}/);
+  assert.match(archive, /nextEffectiveDate=\{PRIVACY_EFFECTIVE_DATE\} nextIsCurrent/);
 
   const current = normalizeWhitespace(loadSource('app', 'privacy', 'page.tsx'));
   assert.match(current, /<Section id="changes" title="10\. 방침의 변경">/);
   assert.match(
     current,
-    /<a href="\/privacy\/2026-11-08">2026년 11월 8일 시행 개인정보처리방침<\/a>/,
+    /<a href="\/privacy\/2026-11-28">2026년 11월 28일 시행 개인정보처리방침<\/a>/,
   );
 });
 
-test('방침 개정 안내는 시행 전(한국 시간 2026-11-27까지)에만 브라우저에서 보인다', () => {
+test('방침 시행일은 한 곳에서 정하고 표시 날짜를 모두 그 값에서 만든다', () => {
+  assert.equal(PRIVACY_EFFECTIVE_AT_MS, Date.parse('2027-01-17T00:00:00+09:00'));
+  assert.equal(PRIVACY_EFFECTIVE_DATE, '2027년 1월 17일');
+  assert.equal(PRIVACY_EFFECTIVE_MONTH_DAY, '1월 17일');
+  assert.equal(PRIVACY_PREVIOUS_END_DATE, '2027년 1월 16일');
+  for (const segments of [
+    ['app', 'privacy', 'page.tsx'],
+    ['app', 'privacy', '2026-11-28', 'page.tsx'],
+    ['components', 'PolicyChangeNotice.tsx'],
+  ]) {
+    assert.doesNotMatch(loadSource(...segments), /2027|1월 1[67]일/, segments.join('/'));
+  }
+});
+
+test('방침 개정 안내는 시행 전에만 브라우저에서 보인다', () => {
   const source = loadSource('components', 'PolicyChangeNotice.tsx');
 
   // 홈은 정적으로 만들어지므로 날짜 판단은 브라우저에서 한다. 첫 HTML에는 없다.
   assert.match(source, /^'use client';/);
-  assert.match(source, /Date\.parse\('2026-11-28T00:00:00\+09:00'\)/);
   assert.match(source, /useState\(false\)/);
-  assert.match(source, /setVisible\(Date\.now\(\) < NOTICE_END_MS\)/);
+  assert.match(source, /setVisible\(Date\.now\(\) < PRIVACY_EFFECTIVE_AT_MS\)/);
   assert.match(source, /href="\/privacy#changes"/);
-  assert.match(source, /개인정보처리방침 개정\(11월 28일 시행\)/);
+  assert.match(source, /개인정보처리방침 개정\(\{PRIVACY_EFFECTIVE_MONTH_DAY\} 시행\)/);
   assert.match(source, /minHeight: 'var\(--touch-target\)'/);
 
   const footer = loadSource('components', 'BusinessInfoFooter.tsx');
@@ -166,6 +204,13 @@ test('방침 개정 안내는 시행 전(한국 시간 2026-11-27까지)에만 �
 
 test('더 이전 방침·약관 공개본도 글자 그대로 보관하고 현재 문서에서 연결한다', () => {
   const archives = [
+    [
+      'privacy',
+      '2026-11-08',
+      '2026년 11월 8일',
+      '2026년 11월 8일부터 11월 27일까지',
+      '2026년 11월 28일',
+    ],
     [
       'privacy',
       '2026-11-01',
