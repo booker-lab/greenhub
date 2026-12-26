@@ -135,7 +135,7 @@ export function PickCriteria({
         ))}
       </ul>
       <p className="m-0 pt-3 text-sm" style={{ ...LINE, ...SECONDARY }}>
-        {photo && '사진은 예시예요. '}주문을 마감한 뒤 새벽 경매에서 이 기준에 맞는 화분을 골라요.
+        {photo && '사진은 예시예요. '}주문을 마감한 뒤 아침 경매에서 이 기준에 맞는 화분을 골라요.
       </p>
     </DetailSection>
   );
@@ -183,7 +183,7 @@ export function ArrivalSteps({
   const auctionAt = schedule && formatRoundTime(schedule.auctionAt);
   const steps = [
     {
-      title: auctionAt ? `${auctionAt}, 경매` : '새벽 경매',
+      title: auctionAt ? `${auctionAt}, 경매` : '아침 경매',
       text: '주문받은 수만큼 직접 골라요',
     },
     { title: '같은 날, 포장', text: '포장해서 배송을 준비해요' },
