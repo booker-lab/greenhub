@@ -541,7 +541,7 @@ describe('읽기 실패일 때는 없다고 말하지 않는다', () => {
     const read = { issues: [], openIssues: [], unreadableCount: 0, loading: false, role: 'seller' };
     const text = '확인할 운영 기록이 없어요';
     const counts = (tree: ReactElement<Props>[]) =>
-      (tree.find((element) => element.props.tabs)?.props.tabs as Array<{ count?: number }>).map(
+      (byProps(tree, (props) => Boolean(props.tabs)).tabs as Array<{ count?: number }>).map(
         (tab) => tab.count,
       );
 
@@ -558,7 +558,7 @@ describe('읽기 실패일 때는 없다고 말하지 않는다', () => {
   it('포장 목록: 다시 읽지 못했고 이전 목록이 비었으면 목록 대신 실패를 알린다', async () => {
     const { RoundPackingGate } = await import('./packing/[roundId]/_components/RoundPackingGate');
     const children = vi.fn(() => null);
-    const Page = () => {
+    const drawGate = () => {
       const gate = RoundPackingGate({ roundId: 'round-1', title: '', backHref: '/', children });
       return (gate.type as (props: unknown) => unknown)(gate.props);
     };
@@ -566,11 +566,11 @@ describe('읽기 실패일 때는 없다고 말하지 않는다', () => {
     const read = { data: { round, rows: [] }, notFound: false, refreshing: false };
 
     mocks.packing = { ...read, error: '연결 실패' };
-    const failed = await openPage(Page).draw();
+    const failed = await openPage(drawGate).draw();
     expect(children).not.toHaveBeenCalled();
     expect(failure(failed, '주문을 불러오지 못했어요. 연결 실패')).toBeDefined();
     mocks.packing = { ...read, error: null };
-    await openPage(Page).draw();
+    await openPage(drawGate).draw();
     expect(children).toHaveBeenCalled();
   });
 

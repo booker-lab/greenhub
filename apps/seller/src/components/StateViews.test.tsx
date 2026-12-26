@@ -29,7 +29,7 @@ describe('읽지 못한 목록을 없음이나 0으로 보이지 않는 화면',
   it('준비 물량은 회차와 주문을 모두 읽었을 때만 없다고 한다', () => {
     const page = read('prep/page.tsx');
     expect(page).toContain('isUnread(roundsError, rounds.length > 0)');
-    expect(page).toContain('isUnread(error, hasLoaded)');
+    expect(page).toContain('isUnread(error, hasLoaded && today.length + delayed.length > 0)');
     expect(page).toMatch(
       /!isConnecting &&\s+!roundsLoading &&\s+!readFailure &&\s+today\.length === 0/,
     );
