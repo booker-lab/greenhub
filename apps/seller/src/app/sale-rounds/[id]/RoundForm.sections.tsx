@@ -25,7 +25,7 @@ import { WorkCard } from '../../../components/WorkCard';
 import { ACQUISITION_SOURCE_LABEL } from '../../../lib/acquisition-source';
 import { textLength } from '../../../lib/textLength';
 import { formatDayTime, midnightText } from '../../../lib/today-stage';
-import { parseKstDateTimeInput } from './RoundForm.logic';
+import { parseKstDateTimeInput, perCustomerLimit } from './RoundForm.logic';
 import { type ShareChannel, ShareChannelTabs, withShareChannel } from './ShareChannel';
 
 export type NumericValue = number | string;
@@ -148,6 +148,7 @@ function NumberField({
   thousandSeparator,
   disabled,
   className = '',
+  note,
   onChange,
 }: {
   label: string;
@@ -156,6 +157,8 @@ function NumberField({
   thousandSeparator?: string;
   disabled: boolean;
   className?: string;
+  /** 칸 아래 안내 글자. */
+  note?: string | null;
   onChange: (value: NumericValue) => void;
 }) {
   const id = useId();
@@ -176,8 +179,15 @@ function NumberField({
         className={`${FIELD_INPUT} pe-7 tabular-nums`}
         required
       />
+      {note && <p className={`${HINT} mt-1 tabular-nums`}>{note}</p>}
     </Field>
   );
+}
+
+/** 상품별 한도 옆에 보이는 한 손님의 한도. 예: "한 분당 5개까지". */
+function perCustomerText(item: Pick<ItemDraft, 'saleLimitQuantity'>): string | null {
+  const limit = perCustomerLimit(item.saleLimitQuantity);
+  return limit === null ? null : `한 분당 ${limit.toLocaleString()}개까지`;
 }
 
 /** 배송 지역과 회차 한도. 이 회차가 주문을 받는 조건이다. */
@@ -356,6 +366,7 @@ export function ProductsSection({
                   label="상품별 한도"
                   min={1}
                   value={item.saleLimitQuantity}
+                  note={perCustomerText(item)}
                   onChange={(value) => onUpdate(item.key, 'saleLimitQuantity', value)}
                   disabled={busy}
                 />
@@ -455,6 +466,7 @@ export function SavedRoundSections({
               ({ productId }) => productId === item.productId,
             )?.productImageUrlSnapshot;
             const basePrice = productPrices.get(item.productId);
+            const perCustomer = perCustomerText(item);
             return (
               <div
                 key={item.key}
@@ -486,7 +498,8 @@ export function SavedRoundSections({
                     </p>
                   </div>
                   <p className="m-0 text-sm break-keep text-muted-foreground tabular-nums">
-                    한도 {number(item.saleLimitQuantity)}개 · 노출 순서 {number(item.displayOrder)}
+                    한도 {number(item.saleLimitQuantity)}개{perCustomer && ` · ${perCustomer}`} ·
+                    노출 순서 {number(item.displayOrder)}
                     {basePrice !== undefined && (
                       <>
                         {' · '}

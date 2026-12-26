@@ -68,6 +68,15 @@ function readInteger(value: number | string): number | null {
   return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
+/**
+ * 한 손님이 이 회차에서 살 수 있는 이 상품의 개수. 서버 규칙과 같은 상품별 한도의 절반(올림)이다
+ * (`apps/api/src/orders/order-capacity.service.ts` `resolvePerCustomerItemLimit`). 한도가 1 이상 정수가 아니면 null.
+ */
+export function perCustomerLimit(saleLimitQuantity: number | string): number | null {
+  const limit = readInteger(saleLimitQuantity);
+  return limit ? Math.ceil(limit / 2) : null;
+}
+
 export type SaleRoundItemsBuildResult =
   | { ok: true; items: SaleRoundItemInput[] }
   | { ok: false; error: string };

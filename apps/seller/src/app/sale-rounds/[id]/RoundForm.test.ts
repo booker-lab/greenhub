@@ -7,6 +7,7 @@ import {
   countEmptyDetailSlots,
   isSaveConflict,
   parseKstDateTimeInput,
+  perCustomerLimit,
   roundEditLockNotice,
   toKstDateTimeInput,
   validateRoundFormInput,
@@ -243,6 +244,11 @@ describe('buildSaleRoundItemInputs', () => {
       ]),
     ).toEqual({ ok: false, error: '상품 가격·한도·노출 순서는 정수로 입력해 주세요.' });
   });
+});
+
+it('한 손님의 한도는 서버처럼 상품별 한도의 절반을 올린 값이다', () => {
+  expect([10, 11, '7', 1].map(perCustomerLimit)).toEqual([5, 6, 4, 1]);
+  expect(['', 0, '1.5', '많이'].map(perCustomerLimit)).toEqual([null, null, null, null]);
 });
 
 describe('roundEditLockNotice', () => {
