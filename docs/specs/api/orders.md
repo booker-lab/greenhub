@@ -278,6 +278,11 @@ PATCH /stores/:storeId/orders/:orderId/hub-confirm
   `apps/api/src/orders/consumer-order-read-model.ts`가 소유하고, 주문 문서에 새 칸이 생겨도 저절로 실리지 않는다.
   손님 앱이 새 칸을 읽으려면 먼저 이 목록에 더하고 API를 앱보다 먼저 배포한다. 취소 기록은 `cancellation.status`만,
   배송 후 환불 기록은 `reasonCode`·`amount`·`requestedAt`·`completedAt`만 싣는다. 내부 메모와 처리자는 싣지 않는다.
+- 취소·환불이 끝나지 않은 주문은 seller 목록·상세에 `cancellationProgress`(`in_progress` 처리 중 / `stopped` 멈춤)
+  하나로 싣는다(2026-12-25). 멈춤은 어드민 "처리할 일"과 같은 `isStoppedCancellation`으로 판정한다. 내부 상태 이름·
+  오류 문구·요청자는 싣지 않고, 취소가 없거나 끝났으면 칸을 만들지 않는다. 판매자 앱은 이 칸이 있으면 주문 상태
+  대신 "취소 처리 중"·"취소가 멈췄어요"를 보이고 준비 시작·택배 발송·보류·재배송 준비와 준비 물량에서 뺀다.
+  멈춘 취소만 취소를 다시 누를 수 있다.
 - driver는 기존 CLOSED `SEC-02` API 경계와 배송 업무 projection을 사용한다. 이 문서는 driver
   authorization을 재설계하지 않는다.
 - Firestore Rules는 #402부터 `orders` 원문 직접 읽기·쓰기를 판매자·관리자·기사를 포함한 모든
@@ -508,6 +513,10 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
   authoritative GET으로 현재 상태를 확인한다.
   `GET` 성공 시 현재 authoritative state를 사용하고,
   `GET` 실패 시 상태 확인 경고 + 위험 command 제한 + 수동 재확인을 따른다.
+- 판매자 앱(2026-12-25)은 상태 변경·보류·배송 후 환불·고객 사유 종결에서 연결 끊김·시간 초과(40초)·`5xx`를
+  "결과 모름"으로 다룬다(`apps/seller/src/hooks/useOrderStatusUpdate.outcome.ts`, 어드민과 같은 구분). 같은 명령을
+  다시 보내지 않고 주문을 다시 읽어 실제 상태를 보이며, 다시 읽지도 못하면 다시 확인할 때까지 명령 버튼을 막는다.
+  처리 중에는 확인 창이 닫히지 않고, 실패 이유는 창을 닫아도 화면에 남는다.
 - `delivery-hold`는 별도의 replay/idempotency 시스템을 만들지 않는다.
   held 상태에서 동일 hold 또는 다른 reason hold 재요청은 sequential `403`,
   동시 race loser는 `409`이다.
@@ -602,6 +611,8 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-25 | §12.1 판매자 앱이 결과를 모르는 명령 뒤에 주문을 다시 읽어 보이고, 처리 중에는 확인 창을 닫지 않음 |
+| 2026-12-25 | §7 판매자 목록·상세에 취소 진행 상태 `cancellationProgress`(처리 중·멈춤) 추가. 판매자 앱은 그 주문에 준비 시작·포장을 권하지 않음 |
 | 2026-12-25 | §3 손님 주문 상세에 직접 취소 가능 여부 `canCancel` 추가(취소 요청과 같은 조건) |
 | 2026-12-25 | §7 손님 주문 응답을 보여 줄 칸 목록으로 바꿈(`consumer-order-read-model.ts`), 배송 후 환불 기록은 사유·금액·시각만 |
 | 2026-12-25 | §5 회차 주문 만들기를 서버 안에서 한 줄로 세우고 트랜잭션 왕복을 세 번으로 줄임. 받을 수 없는 주문은 줄을 서기 전에 거절. 결제 없이 만료된 예약이 3번 쌓인 고객은 1시간 동안 새 예약을 막음 |

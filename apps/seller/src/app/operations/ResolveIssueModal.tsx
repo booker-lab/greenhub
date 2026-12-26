@@ -9,7 +9,7 @@ import {
 } from '@greenhub/ui/components/dialog';
 import { Textarea } from '@greenhub/ui/components/textarea';
 import { useEffect, useState } from 'react';
-import { ISSUE_LABELS } from '@/app/orders/[id]/operation-issues';
+import { issueTitle } from '@/app/orders/[id]/operation-issues';
 import { Button, LoadingButton } from '../../components/Button';
 import {
   isValidManualResolveMemo,
@@ -72,7 +72,7 @@ export function ResolveIssueModal({ issue, onClose, onConfirm }: ResolveIssueMod
           <div className="flex flex-col gap-3">
             {issue && (
               <p className={TEXT} style={{ fontWeight: 'var(--fw-bold)' }}>
-                {ISSUE_LABELS[issue.type]}
+                {issueTitle(issue)}
               </p>
             )}
             <p

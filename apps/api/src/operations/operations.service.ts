@@ -127,10 +127,37 @@ export class OperationsService {
       byId.set(doc.id, doc.data() as OperationIssue);
     }
     const sorted = [...byId.values()].sort((left, right) => this.compareIssues(left, right));
+    const listed = sorted.slice(0, limit);
+    const orderNumbers = await this.readOpenIssueOrderNumbers(storeId, listed);
     return {
-      items: sorted.slice(0, limit).map((issue) => this.toSafeResponse(issue)),
+      items: listed.map((issue) => {
+        const orderNumber = issue.status === 'OPEN' && orderNumbers.get(issue.orderId ?? '');
+        return { ...this.toSafeResponse(issue), ...(orderNumber ? { orderNumber } : {}) };
+      }),
       hasMore: sorted.length > limit,
     };
+  }
+
+  /**
+   * 열린 기록의 주문번호. 판매자 앱이 모르는 종류의 기록도 어느 주문인지 보이게 한다.
+   * 읽지 못한 주문은 빼고, 기록 목록은 그대로 돌려준다.
+   */
+  private async readOpenIssueOrderNumbers(storeId: string, issues: OperationIssue[]) {
+    const orderIds = [
+      ...new Set(
+        issues.flatMap((issue) => (issue.status === 'OPEN' && issue.orderId ? [issue.orderId] : [])),
+      ),
+    ];
+    const orders = await Promise.allSettled(
+      orderIds.map((orderId) => this.readRelatedDocument('orders', orderId)),
+    );
+    const numbers = new Map<string, string>();
+    orders.forEach((result, index) => {
+      const order = result.status === 'fulfilled' ? result.value : null;
+      const orderNumber = order?.['storeId'] === storeId ? order['orderNumber'] : null;
+      if (typeof orderNumber === 'string' && orderNumber) numbers.set(orderIds[index], orderNumber);
+    });
+    return numbers;
   }
 
   /**
@@ -552,6 +579,12 @@ export class OperationsService {
       orderId: issue.orderId ?? null,
       paymentId: issue.paymentId ?? null,
       type: issue['type'],
+      // 코드가 정한 고정 문구다. 앱이 모르는 종류일 때 무슨 기록인지 알려 준다.
+      title: typeof issue['title'] === 'string' ? issue['title'] : null,
+      // 고객 안내 실패는 경우마다 할 일이 달라 고정 본문을 함께 싣는다. 다른 종류의 본문은 싣지 않는다.
+      ...(issue['type'] === 'CUSTOMER_NOTICE_FAILED' && typeof issue['message'] === 'string'
+        ? { message: issue['message'] }
+        : {}),
       severity: issue['severity'],
       status: issue.status,
       createdAt: issue['createdAt'],
