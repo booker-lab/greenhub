@@ -122,6 +122,48 @@ describe('운영 기록 조용히 다시 읽기', () => {
     expect(draw().error).toBeNull();
   });
 
+  it('처음 읽는 중에 끼어든 조용한 읽기가 실패해도 처음 읽은 기록을 보인다', async () => {
+    let answer: (value: unknown) => void = () => {};
+    mocks.apiJson.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    expect(draw().hasLoaded).toBe(false);
+    mocks.apiJson.mockRejectedValueOnce(new Error('연결 실패'));
+    await draw().refreshQuietly();
+    // 아직 한 번도 읽지 못했으므로 없다고 할 수 없다.
+    expect(draw().hasLoaded).toBe(false);
+    answer({ items: [issue()], hasMore: false });
+    await vi.waitFor(() => expect(draw().loading).toBe(false));
+    expect(draw().issues).toHaveLength(1);
+    expect(draw().hasLoaded).toBe(true);
+  });
+
+  it('늦게 온 앞선 읽기는 결과도 실패도 새로 읽은 기록을 덮지 않는다', async () => {
+    let fail: (error: Error) => void = () => {};
+    mocks.apiJson.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    draw();
+    mocks.apiJson.mockResolvedValueOnce({ items: [issue()], hasMore: false });
+    await draw().refreshQuietly();
+    fail(new Error('연결 실패'));
+    await vi.waitFor(() => expect(draw().loading).toBe(false));
+    expect(draw().issues).toHaveLength(1);
+    expect(draw().error).toBeNull();
+  });
+
+  it('읽지 못했으면 읽은 적이 없다고 알린다', async () => {
+    mocks.apiJson.mockRejectedValue(new Error('연결 실패'));
+    draw();
+    await vi.waitFor(() => expect(draw().loading).toBe(false));
+    expect(draw().error).toBe('연결 실패');
+    expect(draw().hasLoaded).toBe(false);
+  });
+
   it('조치 중에 읽은 옛 기록이 조치 결과를 덮지 않는다', async () => {
     const screen = await open([issue()]);
     let answer: (value: unknown) => void = () => {};
@@ -149,4 +191,14 @@ it('주문 상세는 조치가 끝나면 주문을, 주문 명령이 끝나면 �
   expect(page).toMatch(/const reloadAll = [^}]*refreshOperations\(\);\s+return reload\(\);/);
   expect(page).toMatch(/const handleSectionDone = [^}]*handleReconciled\(\);\s+void refreshOperations\(\);/);
   expect(page).not.toMatch(/reloadOrder=\{reload\}/);
+});
+
+it('운영 기록은 한 번이라도 읽었을 때만 없다고 한다', () => {
+  const page = readFileSync(new URL('../page.tsx', import.meta.url), 'utf8');
+  const section = readFileSync(
+    new URL('../_components/OrderOperationsSection.tsx', import.meta.url),
+    'utf8',
+  );
+  expect(page).toContain('hasLoaded={operationsLoaded}');
+  expect(section).toMatch(/\{hasLoaded &&\s+!loading &&\s+!error &&\s+issues\.length === 0/);
 });
