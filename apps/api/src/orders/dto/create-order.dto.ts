@@ -27,6 +27,7 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { DOCUMENT_ID_MESSAGE, DOCUMENT_ID_PATTERN } from '../../common/document-id';
 
 // 주문 입력 상한(요청 형태 검증). 실제 판매 한도(품목별 saleLimitQuantity, 회차 maxItemQuantity,
 // 공동구매 maxPerPerson)는 서비스 레이어가 검증한다. 상한은 정상 주문을 막지 않도록 넉넉히 잡는다.
@@ -41,9 +42,6 @@ export const DELIVERY_ZIP_CODE_MAX_LENGTH = 10;
 export const ACQUISITION_TAG_MAX_LENGTH = 128;
 // 손님이 이미 확인한 같은 상품 주문(acknowledgedOrders) 수 상한.
 export const ACKNOWLEDGED_ORDERS_MAX = 100;
-// 문서 ID로 경로를 만드는 식별자. '/'가 들어가면 Firestore 경로가 깨져 500이 나므로 형식으로 막는다.
-const DOCUMENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
-const DOCUMENT_ID_MESSAGE = '식별자 형식이 올바르지 않습니다.';
 // 배송 연락처 형식. 주문 뒤 배송지 변경(update-delivery-info.dto.ts)도 같은 규칙을 쓴다.
 export const DELIVERY_PHONE_PATTERN = /^[0-9+\-\s()]{8,20}$/;
 export const DELIVERY_PHONE_MESSAGE = 'deliveryPhone은 유효한 전화번호 형식이어야 합니다.';

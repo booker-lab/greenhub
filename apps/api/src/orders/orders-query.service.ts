@@ -134,7 +134,7 @@ export class OrdersQueryService {
   ): Promise<RoundOrderDocument[]> {
     const requester = this.normalizeRequester(requesterInput);
     await this.assertStoreOrderReadAccess(storeId, requester);
-    if (typeof roundId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(roundId)) {
+    if (typeof roundId !== 'string' || !STORE_ORDER_ID_PATTERN.test(roundId)) {
       throw new BadRequestException('roundId가 올바르지 않습니다.');
     }
     // 회차 주문 목록과 같은 storeId·roundId 같음 조건(기존 색인)만 쓴다.

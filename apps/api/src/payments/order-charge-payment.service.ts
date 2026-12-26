@@ -9,6 +9,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import { DOCUMENT_ID_PATTERN } from '../common/document-id';
 import { AlertOnJobFailure } from '../common/job-failure-alert';
 import { FirestoreService } from '../firestore/firestore.service';
 import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
@@ -64,7 +65,6 @@ const PROVIDER_NO_MONEY_STATUSES = new Set(['READY', 'FAILED']);
 // PortOne 조회 시간 상한(10초)으로 두어 앞선 조회가 끝나기 전에 같은 청구를 또 조회하지 않게 한다.
 export const ORDER_CHARGE_PAYMENT_CHECK_MIN_INTERVAL_MS = 10_000;
 const ORDER_CHARGE_PAYMENT_CHECK_FIELD = 'paymentCheckRequestedAtMs';
-const ORDER_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
 /**
  * 손님 재배송비 결제 확인 결과.
@@ -328,13 +328,13 @@ export class OrderChargePaymentService {
     orderId: string,
     requesterId: string,
   ): Promise<{ status: string; result: OrderChargePaymentCheckResult }> {
-    if (!ORDER_ID_PATTERN.test(orderId)) throw new NotFoundException('주문을 찾을 수 없습니다.');
+    if (!DOCUMENT_ID_PATTERN.test(orderId)) throw new NotFoundException('주문을 찾을 수 없습니다.');
     const orderSnap = await this.firestore.doc(`orders/${orderId}`).get();
     if (!orderSnap.exists) throw new NotFoundException('주문을 찾을 수 없습니다.');
     const order = orderSnap.data() as Record<string, any>;
     if (!requesterId || order['userId'] !== requesterId) throw new ForbiddenException();
     const chargeId = order['redeliveryChargeId'];
-    if (typeof chargeId !== 'string' || !ORDER_ID_PATTERN.test(chargeId)) {
+    if (typeof chargeId !== 'string' || !DOCUMENT_ID_PATTERN.test(chargeId)) {
       return { status: 'NONE', result: 'not_pending' };
     }
     const paymentId = `${PAYMENT_ID_PREFIX}${chargeId}`;
@@ -408,7 +408,7 @@ export class OrderChargePaymentService {
    * PAID가 아니어도 청구를 FAILED로 닫지 않는다(손님이 같은 결제를 다시 시도할 수 있다). 오류를 밖으로 던지지 않는다.
    */
   async checkPendingChargeBeforeClosure(chargeId: string): Promise<ClosureChargeCheckResult> {
-    if (!ORDER_ID_PATTERN.test(chargeId)) return 'inconclusive';
+    if (!DOCUMENT_ID_PATTERN.test(chargeId)) return 'inconclusive';
     const paymentId = `${PAYMENT_ID_PREFIX}${chargeId}`;
     const chargeRef = this.firestore.doc(`orderCharges/${chargeId}`);
     let claim: ClosureChargeCheckResult | 'claimed';
@@ -476,7 +476,7 @@ export class OrderChargePaymentService {
    * 결과는 확인한 순간의 값이므로 호출자는 트랜잭션에서 청구를 다시 읽어야 한다. 오류를 던지지 않는다.
    */
   async checkChargeBeforeFeeChange(chargeId: string): Promise<FeeChangeChargeCheckResult> {
-    if (!ORDER_ID_PATTERN.test(chargeId)) return 'unknown';
+    if (!DOCUMENT_ID_PATTERN.test(chargeId)) return 'unknown';
     const paymentId = `${PAYMENT_ID_PREFIX}${chargeId}`;
     try {
       const snap = await this.firestore.doc(`orderCharges/${chargeId}`).get();
