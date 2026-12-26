@@ -84,6 +84,7 @@ type OrderStatus =
 
 직접 취소 가능 여부(2026-12-25):
 
+- 손님의 `GET /orders/:orderId`는 취소된 주문의 본 결제에서 환불이 끝난 금액을 `refundedAmount`(원, 양의 정수)로 준다(2026-12-26). 결제 전에 취소했거나, 환불이 아직 끝나지 않았거나, 결제 기록으로 확인되지 않으면 칸이 없다. 늦게 확인된 결제를 환불한 주문에도 있고, 재배송비 환불은 더하지 않는다. `CANCELLED` 주문일 때만 결제 기록을 읽고, 읽지 못하면 칸만 빠진다. 목록(`GET /orders`)과 판매자·기사·관리자 응답에는 없다. 결제 ID·수단·결제사 정보는 싣지 않는다. 직접 증거: `apps/api/src/orders/consumer-refunded-amount.spec.ts`.
 - 손님의 `GET /orders/:orderId`는 지금 직접 취소할 수 있는지를 `canCancel`(참·거짓)로 준다. 목록(`GET /orders`)에는 없다. 취소 요청(`PATCH /stores/:storeId/orders/:orderId/cancel`)과 같은 조건 함수를 쓴다(`apps/api/src/orders/order-cancellation-state.ts` `canCustomerCancelOrder`).
 - 회차 주문: 취소할 수 있는 상태(`CANCELLABLE_ORDER_STATUSES`)이고 같은 매장 회차의 `orderCloseAt` 전이면 true다. 마감 전이면 `PREPARING`·`DELIVERY_HELD`도 true다. 환불·마무리 단계까지 간 취소(`REFUNDING`·`LOCAL_PENDING`·`LOCAL_FAILED`)는 다시 눌러 이어서 끝낼 수 있어 마감 뒤에도 true다.
 - 옛 일반 주문: 공동구매 모집 중(`RECRUITING`)이고 다른 취소 요청이 처리 중이 아니면 true다.
@@ -650,6 +651,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-26 | §3 손님 주문 상세에 환불이 끝난 금액 `refundedAmount` 추가(취소된 주문만) |
 | 2026-12-26 | §6 `validate-cart`가 1인 상한도 확인함(규칙은 mvp-sales-round-direct-delivery.md) |
 | 2026-12-26 | §5 결제하지 않은 채 10분 넘게 잡았다가 스스로 취소한 예약이 6번 쌓인 고객은 1시간 동안 그 회차의 새 예약을 막음 — 사용자 결정 |
 | 2026-12-26 | §8 회차 주문 취소 안내를 취소가 끝난 뒤의 결제로 정하고 주문마다 하나만 보냄 |

@@ -51,6 +51,7 @@ import {
   transitionHoldCycle,
 } from './order-transition-notice';
 import { refundedCancelReason } from './refund-notice-claim';
+import { isPaymentRefunded } from './_lib/unrefunded-payment';
 import { RoundOrderLifecycleService } from './round-order-lifecycle.service';
 import { timestampMillis } from '../sale-rounds/sale-round-state.contract';
 import { releaseLegacyDailyCapacityInTransaction } from '../payments/_lib/legacy-daily-capacity';
@@ -464,7 +465,7 @@ export class OrdersLifecycleService {
 
     this.alertDriverHold(role, dto, order, orderId);
     // 알림 발송(응답 뒤)
-    if (sellerCancelClaim && (await this.isPaymentRefunded(orderId))) {
+    if (sellerCancelClaim && (await this.isOrderPaymentRefunded(orderId))) {
       notificationVariables['reason'] = refundedCancelReason(sellerCancelClaim.reason);
     }
     await this.notifyTransitionAfterCommit(
@@ -480,10 +481,9 @@ export class OrdersLifecycleService {
   }
 
   /** 취소한 주문의 본 결제가 환불됐는지. 손님 안내 문구에만 쓰므로 읽지 못하면 환불을 말하지 않는다. */
-  private async isPaymentRefunded(orderId: string): Promise<boolean> {
+  private async isOrderPaymentRefunded(orderId: string): Promise<boolean> {
     try {
-      const payment = (await this.firestore.doc(`payments/${orderId}`).get()).data();
-      return payment?.['status'] === 'CANCELLED' || Boolean(payment?.['refundedAt']);
+      return isPaymentRefunded((await this.firestore.doc(`payments/${orderId}`).get()).data());
     } catch {
       return false;
     }

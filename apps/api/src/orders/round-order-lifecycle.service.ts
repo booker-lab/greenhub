@@ -41,6 +41,7 @@ import {
 } from './_lib/redelivery-failure';
 import {
   hasUnrefundedPaymentInTransaction,
+  isPaymentRefunded,
   readRefundStateInTransaction,
 } from './_lib/unrefunded-payment';
 import { OrderNoticeDispatcher } from './order-notice-dispatcher';
@@ -497,7 +498,7 @@ export class RoundOrderLifecycleService {
           tx,
           input.orderId,
         );
-        const paymentRefunded = payment?.['status'] === 'CANCELLED' || Boolean(payment?.['refundedAt']);
+        const paymentRefunded = isPaymentRefunded(payment);
         if (input.cancellationClaim) {
           await this.assertRoundCancellationClaimInTransaction(tx, order, input.cancellationClaim);
         }
