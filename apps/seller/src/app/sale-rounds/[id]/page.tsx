@@ -38,6 +38,7 @@ import {
   readSafeRoundId,
   resolveRoundCancelAction,
   resolveRoundCancellationProgress,
+  scheduledMessage,
 } from './page.logic';
 import { RoundCancelModal } from './RoundCancelModal';
 import { RoundForm } from './RoundForm';
@@ -476,6 +477,19 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
     return true;
   };
 
+  // 방금 예약한 회차를 다시 읽어 화면에 반영하고 그 상태를 돌려준다. 읽지 못하면 null.
+  const readScheduledStatus = async () => {
+    try {
+      const latest = await refreshRound(roundId);
+      if (!latest) return null;
+      setRound(latest);
+      setReadAt(Date.now());
+      return latest.status;
+    } catch {
+      return null;
+    }
+  };
+
   const handleAction = async () => {
     if (!round || !action || getRoundAction(round.status) !== action) return;
     clearOperationError();
@@ -497,14 +511,18 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
           ? await completeRound(roundId)
           : await changeStatus(roundId, action === 'schedule' ? 'SCHEDULED' : 'CLOSED');
       setRound((current) => (current ? mergeRoundSummary(current, updated) : current));
-      setActionSuccess(
-        action === 'schedule'
-          ? '회차를 판매 예정으로 예약했습니다.'
-          : action === 'close'
-            ? '회차 주문을 수동 마감했습니다.'
-            : '회차 배송을 완료했습니다.',
-      );
       setAction(null);
+      if (action === 'schedule') {
+        // 응답은 저장된 상태(판매 예정)라, 주문 시작이 지났으면 실제로 열렸는지 다시 읽고 말한다.
+        const status = opensOnSchedule(updated, Date.now())
+          ? await readScheduledStatus()
+          : updated.status;
+        setActionSuccess(scheduledMessage(status));
+        return;
+      }
+      setActionSuccess(
+        action === 'close' ? '회차 주문을 수동 마감했습니다.' : '회차 배송을 완료했습니다.',
+      );
     } catch (requestError) {
       setActionError(errorMessage(requestError, '회차 상태를 변경하지 못했습니다.'));
       setAction(null);
