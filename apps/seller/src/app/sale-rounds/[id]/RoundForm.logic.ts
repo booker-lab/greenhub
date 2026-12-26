@@ -81,18 +81,32 @@ export type SaleRoundItemsBuildResult =
   | { ok: true; items: SaleRoundItemInput[] }
   | { ok: false; error: string };
 
+/** 놓인 순서를 노출 순서로 적는다. 상품을 넣거나 빼거나 옮길 때마다 부른다. */
+export function withDisplayOrder(items: readonly ItemDraft[]): ItemDraft[] {
+  return items.map((item, displayOrder) => ({ ...item, displayOrder }));
+}
+
+/** 상품 하나를 위(-1)나 아래(1)로 한 칸 옮긴다. 끝에서는 그대로다. */
+export function moveItem(items: readonly ItemDraft[], key: string, step: -1 | 1): ItemDraft[] {
+  const from = items.findIndex((item) => item.key === key);
+  const to = from + step;
+  if (from < 0 || to < 0 || to >= items.length) return [...items];
+  const next = [...items];
+  [next[from], next[to]] = [next[to], next[from]];
+  return withDisplayOrder(next);
+}
+
 /**
- * 회차 품목 입력 → 저장 본문. 가격·한도·노출 순서는 정수여야 하고,
+ * 회차 품목 입력 → 저장 본문. 가격·한도는 정수여야 하고, 노출 순서는 놓인 순서다.
  * "이번 회차 한마디"는 앞뒤 공백을 걷어 비면 싣지 않는다.
  */
 export function buildSaleRoundItemInputs(items: readonly ItemDraft[]): SaleRoundItemsBuildResult {
   const parsed: SaleRoundItemInput[] = [];
-  for (const item of items) {
+  for (const [displayOrder, item] of items.entries()) {
     const roundPrice = readInteger(item.roundPrice);
     const saleLimitQuantity = readInteger(item.saleLimitQuantity);
-    const displayOrder = readInteger(item.displayOrder);
-    if (roundPrice === null || saleLimitQuantity === null || displayOrder === null) {
-      return { ok: false, error: '상품 가격·한도·노출 순서는 정수로 입력해 주세요.' };
+    if (roundPrice === null || saleLimitQuantity === null) {
+      return { ok: false, error: '상품 가격·한도는 정수로 입력해 주세요.' };
     }
     const roundNote = item.roundNote.trim();
     if (textLength(roundNote) > SALE_ROUND_ITEM_NOTE_MAX_LENGTH) {

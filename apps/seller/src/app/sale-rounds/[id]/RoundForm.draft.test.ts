@@ -70,6 +70,20 @@ describe('serializeRoundDraft / parseRoundDraft', () => {
     expect(parseRoundDraft(serializeRoundDraft(draft, SAVED_AT, null))?.draft).toEqual(draft);
   });
 
+  it('순서를 숫자로 적던 초안은 적은 순서대로 놓고 비워 둔 상품은 뒤에 둔다', () => {
+    const items = (['', '2', 1] as const).map((displayOrder, index) => ({
+      ...DRAFT.items[0],
+      key: `item:${index}`,
+      displayOrder,
+    }));
+    const raw = serializeRoundDraft({ ...DRAFT, items }, SAVED_AT, null);
+    expect(parseRoundDraft(raw)?.draft.items.map((item) => item.key)).toEqual([
+      'item:2',
+      'item:1',
+      'item:0',
+    ]);
+  });
+
   it('한마디 칸이 없던 예전 초안은 빈 한마디로 읽는다', () => {
     const legacy = JSON.parse(serializeRoundDraft(DRAFT, SAVED_AT, SERVER_UPDATED_AT));
     delete legacy.draft.items[0].roundNote;
@@ -189,7 +203,10 @@ describe('isRoundDraftDirty', () => {
       isRoundDraftDirty({ ...DRAFT, items: [{ ...DRAFT.items[0], roundPrice: 40_000 }] }, DRAFT),
     ).toBe(true);
     expect(
-      isRoundDraftDirty({ ...DRAFT, items: [{ ...DRAFT.items[0], roundNote: '새 한마디' }] }, DRAFT),
+      isRoundDraftDirty(
+        { ...DRAFT, items: [{ ...DRAFT.items[0], roundNote: '새 한마디' }] },
+        DRAFT,
+      ),
     ).toBe(true);
   });
 });

@@ -32,10 +32,12 @@ import {
   buildSaleRoundItemInputs,
   countEmptyDetailSlots,
   isSaveConflict,
+  moveItem,
   parseKstDateTimeInput,
   readSafeHttpUrl,
   roundEditLockNotice,
   validateRoundFormInput,
+  withDisplayOrder,
 } from './RoundForm.logic';
 import {
   CarrotLinksSection,
@@ -296,23 +298,26 @@ export function RoundForm({
 
   const addProduct = (product: Product) => {
     if (!product.isActive || selectedProductIds.has(product.id)) return;
-    changeDraft('items', [
-      ...draft.items,
-      {
-        key: `new:${product.id}`,
-        productId: product.id,
-        name: product.name,
-        roundPrice: '',
-        saleLimitQuantity: '',
-        displayOrder: '',
-        roundNote: '',
-      },
-    ]);
+    changeDraft(
+      'items',
+      withDisplayOrder([
+        ...draft.items,
+        {
+          key: `new:${product.id}`,
+          productId: product.id,
+          name: product.name,
+          roundPrice: '',
+          saleLimitQuantity: '',
+          displayOrder: '',
+          roundNote: '',
+        },
+      ]),
+    );
   };
 
   const updateItem = (
     key: string,
-    field: 'roundPrice' | 'saleLimitQuantity' | 'displayOrder' | 'roundNote',
+    field: 'roundPrice' | 'saleLimitQuantity' | 'roundNote',
     value: NumericValue,
   ) => {
     changeDraft(
@@ -429,11 +434,9 @@ export function RoundForm({
       busy={busy}
       onAdd={addProduct}
       onRemove={(key) =>
-        changeDraft(
-          'items',
-          draft.items.filter((item) => item.key !== key),
-        )
+        changeDraft('items', withDisplayOrder(draft.items.filter((item) => item.key !== key)))
       }
+      onMove={(key, step) => changeDraft('items', moveItem(draft.items, key, step))}
       onUpdate={updateItem}
       marketSummaries={marketSummaries}
       emptyDetailSlots={emptyDetailSlots}
