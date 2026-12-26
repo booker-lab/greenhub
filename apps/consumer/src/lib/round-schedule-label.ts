@@ -129,6 +129,18 @@ export function isRoundOrderClosed(
   return Number.isFinite(closeAt) && closeAt <= nowMillis;
 }
 
+/**
+ * 자리가 모두 찼지만 주문 마감 시각은 남은 회차인지. 결제하지 않은 자리가 풀리면 서버가 다시 연다.
+ * 서버는 마감 시각이 지나도 사유를 CAPACITY로 두므로 시각도 함께 본다. 시각을 읽지 못하면 마감으로 본다.
+ */
+export function isRoundFull(
+  round: Pick<SaleRound, 'status' | 'schedule' | 'closeReason'>,
+  nowMillis: number,
+): boolean {
+  if (round.status !== 'CLOSED' || round.closeReason !== 'CAPACITY') return false;
+  return Date.parse(round.schedule.orderCloseAt) > nowMillis;
+}
+
 /** 주문 시작 전 회차는 "이번 주"가 아니므로 제목을 나눈다. */
 export function roundSectionTitle(status: SaleRoundStatus): string {
   return status === 'SCHEDULED' ? '판매 예정' : '이번 주 판매';

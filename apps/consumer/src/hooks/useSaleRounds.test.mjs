@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
+import { createSourceLoader } from '../test-support/load-source.mjs';
 
 const source = await readFile(new URL('./useSaleRounds.ts', import.meta.url), 'utf8');
 const sharedRequestSource = await readFile(
@@ -47,6 +48,8 @@ new Function(
 const { CONNECTION_UNSTABLE_MESSAGE } = loadErrorMessageModule.exports;
 const SALE_ROUNDS_LOAD_FAILED_MESSAGE = '판매 회차를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.';
 
+const roundScheduleLabelModule = createSourceLoader()('@/lib/round-schedule-label');
+
 const testableSource = `${source.replace(
   "import { getApiBaseUrl } from '@/lib/api-base-url';",
   "const getApiBaseUrl = () => 'https://api.example.test';",
@@ -72,6 +75,7 @@ const saleRoundsRequire = (specifier) => {
   }
   if (specifier === '@/lib/shared-request') return topLevelSharedRequest;
   if (specifier === '@/lib/load-error-message') return loadErrorMessageModule.exports;
+  if (specifier === '@/lib/round-schedule-label') return roundScheduleLabelModule;
   throw new Error(`예상하지 못한 회차 모듈 요청: ${specifier}`);
 };
 new Function('require', 'module', 'exports', compiled)(
@@ -172,6 +176,13 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
+/** 시험이 끝나면 훅이 걸어 둔 다시 조회 예약을 지운다. 남으면 시험 프로세스가 그만큼 늦게 끝난다. */
+const mounted = new Set();
+test.afterEach(() => {
+  for (const unmount of mounted) unmount();
+  mounted.clear();
+});
+
 function mountHook({ storeId = 'store-1', fetchImpl }) {
   globalThis.fetch = fetchImpl;
   const sharedRequestModule = freshSharedRequestModule();
@@ -230,6 +241,7 @@ function mountHook({ storeId = 'store-1', fetchImpl }) {
     }
     if (specifier === '@/lib/shared-request') return sharedRequestModule;
     if (specifier === '@/lib/load-error-message') return loadErrorMessageModule.exports;
+    if (specifier === '@/lib/round-schedule-label') return roundScheduleLabelModule;
     throw new Error(`예상하지 못한 회차 모듈 요청: ${specifier}`);
   };
   new Function('require', 'module', 'exports', compiled)(
@@ -289,6 +301,7 @@ function mountHook({ storeId = 'store-1', fetchImpl }) {
       if (typeof slot?.cleanup === 'function') slot.cleanup();
     }
   };
+  mounted.add(unmount);
   return { get, settle, render, setStoreId, unmount };
 }
 
@@ -500,17 +513,51 @@ test('malformed 응답은 정상 empty로 바꾸지 않고 error를 유지한다
   assert.equal(malformedDetail.isEmpty, false);
 });
 
-test('판매 중 회차가 없으면 현재 시각 이후 가장 가까운 예정 회차를 선택한다', async () => {
+test('판매 중 회차가 없으면 주문 시작이 가장 이른 예정 회차를 선택한다', async () => {
   const now = new Date('2026-07-18T03:00:00.000Z');
-  const pastScheduled = round('round-past', 'SCHEDULED', '2026-07-17T15:00:00.000Z');
   const nearest = round('round-nearest', 'SCHEDULED', '2026-07-19T15:00:00.000Z');
   const later = round('round-later', 'SCHEDULED', '2026-07-26T15:00:00.000Z');
-  const rounds = [later, pastScheduled, nearest];
 
-  const state = await fetchPublicSaleRoundsState('store-1', successFetcherFor(rounds), now);
+  const state = await fetchPublicSaleRoundsState(
+    'store-1',
+    successFetcherFor([later, nearest]),
+    now,
+  );
 
   assert.equal(state.status, 'success');
   assert.equal(state.currentRound?.id, 'round-nearest');
+});
+
+test('서버가 예정이라고 한 회차는 기기 시각이 주문 시작을 지났어도 예정 회차로 남는다', async () => {
+  const scheduled = round('round-scheduled', 'SCHEDULED', '2026-07-18T01:00:00.000Z');
+  const closed = round('round-closed', 'CLOSED', '2026-07-11T01:00:00.000Z');
+
+  const state = await fetchPublicSaleRoundsState(
+    'store-1',
+    successFetcherFor([closed, scheduled]),
+    new Date('2026-07-18T01:03:00.000Z'),
+  );
+
+  assert.equal(state.currentRound?.id, 'round-scheduled');
+  assert.equal(state.currentRound?.status, 'SCHEDULED');
+  assert.deepEqual(
+    state.pastRounds.map((item) => item.id),
+    ['round-closed'],
+  );
+});
+
+test('자리가 모두 찬 이번 회차는 마감 시각 전까지 다음 예정 회차보다 먼저 보인다', async () => {
+  const full = {
+    ...round('round-full', 'CLOSED', '2026-07-13T01:00:00.000Z'),
+    closeReason: 'CAPACITY',
+  };
+  full.schedule = { ...full.schedule, orderCloseAt: '2026-07-19T15:00:00.000Z' };
+  const next = round('round-next', 'SCHEDULED', '2026-07-20T01:00:00.000Z');
+  const at = (now) =>
+    fetchPublicSaleRoundsState('store-1', successFetcherFor([full, next]), new Date(now));
+
+  assert.equal((await at('2026-07-18T03:00:00.000Z')).currentRound?.id, 'round-full');
+  assert.equal((await at('2026-07-19T15:00:00.000Z')).currentRound?.id, 'round-next');
 });
 
 test('4. success → refresh start는 이전 데이터를 유지하고 refreshing을 표현한다', async () => {
@@ -874,6 +921,7 @@ test('판매 중 회차는 주문 마감을 기준으로 하고 시간으로 바
   const now = CLOSE_AT - 60_000;
   assert.equal(roundBoundaryRefetchDelay([windowRound('r', 'OPEN')], now, now, noSpread), 61_000);
   for (const status of ['CLOSED', 'COMPLETED', 'CANCELLED', 'DRAFT']) {
+    // 마감 사유가 없는 마감은 시간이 지나도 다시 열리지 않는다.
     assert.equal(roundBoundaryRefetchDelay([windowRound('r', status)], now, now, noSpread), null);
   }
   const broken = { ...windowRound('r', 'OPEN'), schedule: { orderOpenAt: 'x', orderCloseAt: 'x' } };
@@ -895,29 +943,69 @@ test('24시간보다 먼 경계는 예약하지 않아 setTimeout 상한(약 24.
   assert.ok(withinDay !== null && withinDay < 2 ** 31 - 1);
 });
 
-test('경계 전에 받은 정보는 경계가 지났으면 곧바로, 경계 뒤 정보가 아직 이전 상태면 1분 동안만 다시 확인한다', () => {
-  const rounds = [windowRound('r', 'SCHEDULED')];
-  // 숨은 탭·잠든 기기: 경계 전에 받은 정보는 경계가 한참 지나도 1초 뒤 다시 조회한다.
+test('경계 전에 받은 정보는 경계가 한참 지났어도 1초 뒤 다시 조회한다', () => {
+  // 숨은 탭·잠든 기기.
   assert.equal(
-    roundBoundaryRefetchDelay(rounds, OPEN_AT + 3 * 3600_000, OPEN_AT - 1, noSpread),
+    roundBoundaryRefetchDelay(
+      [windowRound('r', 'SCHEDULED')],
+      OPEN_AT + 3 * 3600_000,
+      OPEN_AT - 1,
+      noSpread,
+    ),
     1000,
-  );
-  // 경계 뒤에 받았는데 아직 판매 예정(기기 시계가 서버보다 빠름): 5초 뒤 다시 확인, 1분이 지나면 멈춘다.
-  assert.equal(roundBoundaryRefetchDelay(rounds, OPEN_AT + 2000, OPEN_AT + 1500, noSpread), 5000);
-  assert.equal(
-    roundBoundaryRefetchDelay(rounds, OPEN_AT + 60_000, OPEN_AT + 59_000, noSpread),
-    null,
   );
 });
 
-test('여러 회차 중 가장 가까운 경계를 쓴다', () => {
-  const now = OPEN_AT - 60_000;
+test('경계 뒤에 받았는데 아직 이전 상태면 2·4·8·15초로 간격을 늘리며 바뀔 때까지 계속 확인한다', () => {
+  for (const [status, boundary] of [
+    ['SCHEDULED', OPEN_AT],
+    ['OPEN', CLOSE_AT],
+  ]) {
+    const rounds = [windowRound('r', status)];
+    const delayAt = (elapsed) =>
+      roundBoundaryRefetchDelay(rounds, boundary + elapsed, boundary + elapsed - 100, noSpread);
+    assert.equal(delayAt(1500), 2000);
+    assert.equal(delayAt(5000), 4000);
+    assert.equal(delayAt(12_000), 8000);
+    assert.equal(delayAt(25_000), 15_000);
+    assert.equal(delayAt(60_000), 15_000);
+    assert.equal(delayAt(30 * 60_000), 15_000);
+  }
+});
+
+test('예정 회차는 주문 시작 5분 전부터 30초마다 확인해 느린 기기 시계에서도 열린 것을 안다', () => {
+  const rounds = [windowRound('r', 'SCHEDULED')];
+  const delayAt = (until) =>
+    roundBoundaryRefetchDelay(rounds, OPEN_AT - until, OPEN_AT - until, noSpread);
+  // 5분보다 멀면 5분 전에 첫 확인을 한다.
+  assert.equal(delayAt(20 * 60_000), 15 * 60_000);
+  assert.equal(delayAt(5 * 60_000), 30_000);
+  assert.equal(delayAt(3 * 60_000), 30_000);
+  assert.equal(delayAt(10_000), 11_000);
+});
+
+test('자리가 모두 찬 회차와 품절 상품이 있는 회차는 마감 시각 전까지 1분마다 확인한다', () => {
+  const now = CLOSE_AT - DAY_MS;
+  const full = { ...windowRound('full', 'CLOSED'), closeReason: 'CAPACITY' };
+  const soldOut = { ...windowRound('open', 'OPEN'), items: [{ status: 'SOLD_OUT' }] };
+  const selling = { ...windowRound('open', 'OPEN'), items: [{ status: 'ACTIVE' }] };
+  assert.equal(roundBoundaryRefetchDelay([full], now, now, noSpread), 60_000);
+  assert.equal(roundBoundaryRefetchDelay([soldOut], now, now, noSpread), 60_000);
+  assert.equal(roundBoundaryRefetchDelay([selling], now, now, noSpread), DAY_MS + 1000);
+  assert.equal(roundBoundaryRefetchDelay([full], CLOSE_AT, CLOSE_AT, noSpread), null);
+  for (const closeReason of ['MANUAL', 'SCHEDULE_ENDED']) {
+    assert.equal(roundBoundaryRefetchDelay([{ ...full, closeReason }], now, now, noSpread), null);
+  }
+});
+
+test('여러 회차 중 가장 가까운 때를 쓴다', () => {
+  const now = OPEN_AT - 10_000;
   const rounds = [
     windowRound('later', 'SCHEDULED', OPEN_AT + 3600_000, CLOSE_AT + DAY_MS),
     windowRound('soon', 'SCHEDULED'),
     windowRound('past', 'COMPLETED'),
   ];
-  assert.equal(roundBoundaryRefetchDelay(rounds, now, now, noSpread), 61_000);
+  assert.equal(roundBoundaryRefetchDelay(rounds, now, now, noSpread), 11_000);
 });
 
 function boundaryServer() {
@@ -1000,4 +1088,148 @@ test('hook: 숨은 탭은 경계 순간에 부르지 않고 화면에 돌아오�
 
   harness.unmount();
   assert.equal(listeners.size, 0);
+});
+
+function visibleDocument(t) {
+  const listeners = new Set();
+  globalThis.document = {
+    visibilityState: 'visible',
+    addEventListener: (type, listener) => type === 'visibilitychange' && listeners.add(listener),
+    removeEventListener: (type, listener) => listeners.delete(listener),
+  };
+  t.after(() => {
+    delete globalThis.document;
+  });
+  return (visibilityState) => {
+    globalThis.document.visibilityState = visibilityState;
+    for (const listener of [...listeners]) listener();
+  };
+}
+
+function roundsServer(currentRounds) {
+  const server = { listCalls: 0 };
+  server.fetch = async () => {
+    server.listCalls += 1;
+    return jsonResponse({ items: currentRounds() });
+  };
+  return server;
+}
+
+async function advance(t, harness, millis, step = 1000) {
+  for (let passed = 0; passed < millis; passed += step) {
+    t.mock.timers.tick(step);
+    await harness.settle(4);
+  }
+}
+
+for (const [name, skew] of [
+  ['3분 빠른', 180_000],
+  ['3분 느린', -180_000],
+]) {
+  test(`hook: 시계가 ${name} 기기에서도 예정을 유지하다가 서버가 열면 판매 중으로 바뀐다`, async (t) => {
+    // 기기 시각 = 서버 시각 + skew
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: OPEN_AT - 240_000 + skew });
+    visibleDocument(t);
+    const serverNow = () => Date.now() - skew;
+    const server = roundsServer(() => [
+      { ...windowRound('r', serverNow() >= OPEN_AT ? 'OPEN' : 'SCHEDULED'), items: [] },
+    ]);
+    const harness = mountHook({ storeId: 'store-1', fetchImpl: server.fetch });
+    await harness.settle();
+
+    while (serverNow() < OPEN_AT) {
+      assert.equal(harness.get().currentRound?.status, 'SCHEDULED');
+      await advance(t, harness, 5000, 5000);
+    }
+    await advance(t, harness, 35_000, 5000);
+    assert.equal(harness.get().currentRound?.status, 'OPEN');
+    harness.unmount();
+  });
+}
+
+test('hook: 화면에 돌아왔을 때 읽은 지 30초가 지났으면 회차 상태와 상관없이 바로 다시 읽는다', async (t) => {
+  for (const status of ['OPEN', 'CLOSED', 'SCHEDULED']) {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: OPEN_AT - 2 * DAY_MS });
+    const setVisibility = visibleDocument(t);
+    const server = roundsServer(() => [{ ...windowRound('r', status), items: [] }]);
+    const harness = mountHook({ storeId: 'store-1', fetchImpl: server.fetch });
+    await harness.settle();
+    assert.equal(server.listCalls, 1);
+
+    setVisibility('hidden');
+    t.mock.timers.tick(20_000);
+    setVisibility('visible');
+    await harness.settle();
+    assert.equal(server.listCalls, 1, `${status}: 방금 읽었으면 다시 읽지 않는다`);
+
+    setVisibility('hidden');
+    t.mock.timers.tick(10_000);
+    setVisibility('visible');
+    await harness.settle();
+    assert.equal(server.listCalls, 2, status);
+    harness.unmount();
+    t.mock.timers.reset();
+  }
+});
+
+test('hook: 자리가 모두 찬 회차를 보는 동안 다시 읽어 자리가 나면 판매 중으로 바꾼다', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: CLOSE_AT - DAY_MS });
+  const setVisibility = visibleDocument(t);
+  let full = true;
+  const server = roundsServer(() => [
+    full
+      ? { ...windowRound('r', 'CLOSED'), closeReason: 'CAPACITY', items: [] }
+      : { ...windowRound('r', 'OPEN'), items: [] },
+  ]);
+  const harness = mountHook({ storeId: 'store-1', fetchImpl: server.fetch });
+  await harness.settle();
+
+  setVisibility('hidden');
+  await advance(t, harness, 5 * 60_000, 10_000);
+  assert.equal(server.listCalls, 1, '가려진 동안에는 읽지 않는다');
+  setVisibility('visible');
+  await harness.settle();
+  assert.equal(server.listCalls, 2);
+  assert.equal(harness.get().currentRound?.status, 'CLOSED');
+
+  full = false;
+  await advance(t, harness, 64_000, 4000);
+  assert.equal(server.listCalls, 3);
+  assert.equal(harness.get().currentRound?.status, 'OPEN');
+  harness.unmount();
+});
+
+test('hook: 저절로 다시 읽는 동안과 실패했을 때 보이던 회차를 그대로 두고 다음 때에 다시 읽는다', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: CLOSE_AT - DAY_MS });
+  visibleDocument(t);
+  let calls = 0;
+  let failing = false;
+  let release = null;
+  const harness = mountHook({
+    storeId: 'store-1',
+    fetchImpl: async () => {
+      calls += 1;
+      if (failing) return jsonResponse({}, 503);
+      if (calls === 2) await new Promise((resolve) => (release = resolve));
+      return jsonResponse({
+        items: [{ ...windowRound('r', 'CLOSED'), closeReason: 'CAPACITY', items: [] }],
+      });
+    },
+  });
+  await harness.settle();
+
+  await advance(t, harness, 64_000, 4000);
+  assert.equal(calls, 2);
+  assert.equal(harness.get().status, 'success', '읽는 중 안내를 띄우지 않는다');
+  release();
+  await harness.settle();
+
+  failing = true;
+  await advance(t, harness, 64_000, 4000);
+  assert.equal(calls, 3);
+  assert.equal(harness.get().status, 'success');
+  assert.equal(harness.get().currentRound?.id, 'r');
+  await advance(t, harness, 64_000, 4000);
+  assert.equal(calls, 4);
+  harness.unmount();
 });
