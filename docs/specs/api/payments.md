@@ -207,7 +207,7 @@ source behavior이며, 전체 release 회귀 통과를 뜻하지 않는다.
 
 #### 환불
 
-`payment.context_mismatch` audit을 남기고, 확정 환불 소유 표시(`payment_context_mismatch`)와 운영 기록 `PAYMENT_CONTEXT_REFUNDED`(warning, 주문당 하나)를 같은 트랜잭션에 쓴 뒤 환불한다. 이후는 금액 불일치와 같다(소유 표시·키·10분 작업의 이어받기·`FINALIZATION_REFUND_FAILED`). 손님에게는 알림을 따로 보내지 않고 주문 상세의 취소 사유로 알린다. 늦은 결제 환불(`latePaymentRefundedAt`)로 기록하지 않는다. 이 기록은 바로 알리지 않는다. 아침 점검과 판매자 앱 "운영 확인"에 보이며 관리자가 결제 채널 설정을 확인하고 닫는다. 운영 PortOne 상점에 LIVE 채널이 없으면 운영의 모든 결제가 이 경로로 환불된다.
+`payment.context_mismatch` audit을 남기고, 확정 환불 소유 표시(`payment_context_mismatch`)와 운영 기록 `PAYMENT_CONTEXT_REFUNDED`(critical, 주문당 하나)를 같은 트랜잭션에 쓴 뒤 환불한다. 이후는 금액 불일치와 같다(소유 표시·키·10분 작업의 이어받기·`FINALIZATION_REFUND_FAILED`). 손님에게는 알림을 따로 보내지 않고 주문 상세의 취소 사유로 알린다. 늦은 결제 환불(`latePaymentRefundedAt`)로 기록하지 않는다. 기록이 커밋되면 운영자에게 바로 알린다(`ops-alerts.md` §1). 결제 설정이 틀리면 결제마다 기록이 열리므로 본 결제와 재배송비의 알림을 한 키로 묶어 30분에 한 번만 보낸다. 커밋 직후 서버가 멈추면 그 알림은 다시 보내지 않고 기록만 남는다. 기록은 아침 점검과 판매자 앱 "운영 확인"에도 보이며 관리자가 결제 채널 설정을 확인하고 닫는다. 운영 PortOne 상점에 LIVE 채널이 없으면 운영의 모든 결제가 이 경로로 환불된다.
 
 소유 표시는 환불을 맡았다는 뜻이고, 요청 허가는 따로다. 확정 환불과 재배송비 환불은 사유와 상관없이 요청 바로 앞의 트랜잭션에서 소유권과 `providerCancelledAt`을 다시 본다. 그 사이 취소 웹훅이 왔으면 요청하지 않고 환불 완료로 기록한다. 불일치 환불은 운영에서 처음 시도와 이어받기 모두 그 전에 PortOne도 다시 읽는다.
 
@@ -526,7 +526,7 @@ REDELIVERY_FEE
 | | 환불(TEST·비KRW) | 멈춤 |
 |---|---|---|
 | 청구 | `PAID` + `paymentContextMismatch { field, amount }` + `refundClaim: READY`로 기록한 뒤 환불해 `REFUNDED` | 상태를 바꾸지 않고 `paymentContextHold`만 남김 |
-| 운영 기록 | `PAYMENT_CONTEXT_REFUNDED`(`chargeId`, 청구와 같은 트랜잭션, 바로 알리지 않음) | `PAYMENT_CONTEXT_HELD`(`chargeId`, 알림이 나갈 때까지 확인) |
+| 운영 기록 | `PAYMENT_CONTEXT_REFUNDED`(`chargeId`, 청구와 같은 트랜잭션, 커밋 뒤 알림. 본 결제와 묶어 30분에 한 번) | `PAYMENT_CONTEXT_HELD`(`chargeId`, 알림이 나갈 때까지 확인) |
 | 웹훅 | `200`, `payment_context_mismatch` | `200`, `payment_context_on_hold` |
 | 고객 사유 종결 전 확인 | `not_pending`(종결은 `REDELIVERY_PAYMENT_NEEDS_REVIEW`로 막힘) | `inconclusive`(종결 불가). 미리보기와 종결 트랜잭션도 최신 청구가 멈춰 있으면 `REDELIVERY_PAYMENT_NEEDS_REVIEW`로 거절 |
 | 중단·이후 | 10분 작업(§8)이 이어받음 | 주기 확인이 계속 보고, 설정을 고치면 확정(취소됐거나 필요 없어졌으면 환불) |
@@ -794,7 +794,7 @@ export interface Payment {
 - `PROVIDER_REVERSAL_DETECTED`: 확정된 주문에 결제사 쪽 취소·부분 취소·취소 대기·분쟁 웹훅 수신, 또는 조회로 취소 확인. 정상 결제된 재배송비의 취소는 `chargeId`로 기록
 - `ORDER_CANCELLATION_STALLED`: 주문 취소가 끝나지 않고 멈춤(환불 중·환불 실패·마무리 전·마무리 실패, §8 "멈춘 취소 알림", 조치 버튼 없음)
 - `PAYMENT_CONTEXT_HELD`: 우리 결제인지 확인하지 못해 확정도 환불도 하지 않음(§6 "멈춤", critical, 처리되면 서버가 닫음, 조치 버튼 없음)
-- `PAYMENT_CONTEXT_REFUNDED`: 운영에서 받을 수 없는 결제를 자동 환불함(§6 "환불", warning, 조치 버튼 없음)
+- `PAYMENT_CONTEXT_REFUNDED`: 운영에서 받을 수 없는 결제를 자동 환불함(§6 "환불", critical, 조치 버튼 없음)
 
 `AUTO_REFUND_FAILED`의 `RETRY_REFUND` 조치는 환불만 하지 않고 진행 중이던 주문 취소(`isOrderCancellationInProgress()`)까지 끝낸다. 취소를 맡은 경로를 그대로 이어 가므로 처음 사유·환불 키를 쓰고, 이미 환불된 결제는 다시 요청하지 않는다.
 
@@ -843,6 +843,7 @@ export interface Payment {
 | 2026-12-25 | 취소가 끝난 주문의 `ORDER_CANCELLATION_STALLED` 기록을 10분 작업이 자동으로 닫음. Timestamp로 적힌 시도도 구분함(§8) |
 | 2026-12-25 | 재배송비를 닫는 24시간을 손님이 마지막으로 결제 정보를 받아 간 때(`paymentRequestedAt`)부터 셈(§10) |
 | 2026-12-25 | 사람이 적은 취소 사유와 시스템이 닫은 사유를 구분하고(`systemCloseReason()`), 결제 전 취소는 어느 경로가 끝내도 `cancelledBeforePaymentAt`을 남김(§7·§8) |
+| 2026-12-26 | 받을 수 없는 결제를 환불한 기록(`PAYMENT_CONTEXT_REFUNDED`)을 critical로 올리고 커밋 뒤 30분에 한 번 알림(#829, §6·§10) |
 | 2026-12-25 | 15분 정리가 PortOne에서 실패·취소로 끝난 결제를 보면 `timeout`이 아니라 `payment_failed`로 닫음(§7) |
 | 2026-12-25 | 운영 조치 `RETRY_REFUND`가 진행 중인 주문 취소까지 끝내고, 주문이 끝나지 않았으면 기록을 닫지 않음(§14) |
 | 2026-12-25 | 멈춘 취소 알림이 `REFUNDING`뿐 아니라 `REFUND_FAILED`·`LOCAL_PENDING`·`LOCAL_FAILED`도 봄(§8) |
