@@ -10,10 +10,15 @@ import type {
   ReviewSummary,
 } from '@greenhub/shared';
 import { getApiBaseUrl } from '@/lib/api-base-url';
+import { isCustomerServerMessage } from '@/lib/load-error-message';
+import { SESSION_RECHECK_MESSAGE } from '@/lib/request-failure';
 import { sharedRequest } from '@/lib/shared-request';
 
 // 팔도감 벤치마킹 비교 기능의 API 호출. 화면은 기능 토글이 켜졌을 때만 이 함수들을 부른다.
 
+const REQUEST_FAILED_MESSAGE = '요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.';
+
+/** message는 화면에 그대로 보여도 되는 손님 문구다. */
 export class BenchmarkApiError extends Error {
   constructor(
     message: string,
@@ -45,12 +50,12 @@ async function request<T>(
   });
   if (!res.ok) {
     const payload = (await res.json().catch(() => null)) as { message?: unknown } | null;
-    const message = Array.isArray(payload?.message)
-      ? String(payload?.message[0])
-      : typeof payload?.message === 'string'
-        ? payload.message
-        : `요청을 처리하지 못했어요 (${res.status})`;
-    throw new BenchmarkApiError(message, res.status);
+    const message = Array.isArray(payload?.message) ? payload.message[0] : payload?.message;
+    if (res.status === 401) throw new BenchmarkApiError(SESSION_RECHECK_MESSAGE, res.status);
+    throw new BenchmarkApiError(
+      isCustomerServerMessage(message) ? message : REQUEST_FAILED_MESSAGE,
+      res.status,
+    );
   }
   return (await res.json().catch(() => null)) as T;
 }

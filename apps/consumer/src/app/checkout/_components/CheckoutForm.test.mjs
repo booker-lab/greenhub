@@ -120,6 +120,7 @@ const requireForTest = (specifier) => {
   if (specifier === '@/lib/payment-method-options') return loadPaymentMethodOptions({});
   if (specifier === '@/lib/payment-readiness') return readinessModule.exports;
   if (specifier === '@/lib/checkout-address') return checkoutAddressModule.exports;
+  if (specifier === '@/lib/checkout-round-closed') return { checkoutErrorText: (text) => text };
   if (specifier === '@/lib/purchase-notices') return purchaseNotices;
   // 필수 고지의 배송 약속(회차 도착 시각). 값이 없으면 실제 모듈처럼 고정 문구를 돌려준다.
   if (specifier === '@/lib/round-schedule-label') {
@@ -320,7 +321,7 @@ test('오류 안내 아래 다음 행동은 오류 상자 안에서 문구 뒤�
   assert.match(formSource, /errorAction\?: ReactNode;/);
   assert.match(
     formSource,
-    /\{error && \([\s\S]*?<Alert\s+variant=\{error\.kind === 'canceled' \? 'secondary' : 'destructive'\}\s+role="alert"[\s\S]*?\{error\.message\}\s*<\/p>\s*\{errorAction\}\s*<\/AlertDescription>/,
+    /\{error && \([\s\S]*?<Alert\s+variant=\{error\.kind === 'canceled' \? 'secondary' : 'destructive'\}\s+role="alert"[\s\S]*?\{checkoutErrorText\(error\.message\)\}\s*<\/p>\s*\{errorAction\}\s*<\/AlertDescription>/,
   );
 });
 

@@ -90,6 +90,8 @@ const TEMPLATE_ICONS: Record<NotificationTemplateCode, { Icon: LucideIcon; tone:
 const SECONDARY = { color: 'var(--color-text-secondary)' } as const;
 const BOLD = { fontWeight: 'var(--fw-bold)' } as const;
 
+// 앱이 모르는 새 알림 종류. 코드 이름은 화면에 내지 않는다.
+const DEFAULT_LABEL = '새 알림';
 const DEFAULT_ICON = { Icon: Bell, tone: 'neutral' as NoticeTone };
 
 function formatDate(iso: string | null): string {
@@ -122,7 +124,7 @@ function NotificationItem({
   isRead: boolean;
   onRead: () => void;
 }) {
-  const label = TEMPLATE_LABELS[notification.templateCode] ?? notification.templateCode;
+  const label = TEMPLATE_LABELS[notification.templateCode] ?? DEFAULT_LABEL;
   const { Icon, tone } = TEMPLATE_ICONS[notification.templateCode] ?? DEFAULT_ICON;
   const productName = extractProductName(notification);
   const date = formatDate(notification.sentAt ?? notification.createdAt);

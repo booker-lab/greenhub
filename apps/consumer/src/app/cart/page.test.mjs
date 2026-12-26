@@ -53,6 +53,7 @@ const requireForTest = (specifier) => {
   }
   if (
     specifier === '@/lib/checkout-purchase' ||
+    specifier === '@/lib/load-error-message' ||
     specifier === '@/lib/pending-round-order' ||
     specifier === '@/lib/order-payment-resume'
   ) {
@@ -269,7 +270,11 @@ test('해결 방법이 든 서버 안내는 그대로, 옵션 미선택은 상�
   ]) {
     assert.equal(reasonOf(message), message);
   }
-  for (const message of ['roundItems.0.quantity must not be greater than 99', '가'.repeat(200)]) {
+  for (const message of [
+    'roundItems.0.quantity must not be greater than 99',
+    '유효하지 않은 인증 토큰입니다.',
+    '가'.repeat(200),
+  ]) {
     assert.equal(reasonOf(message), '구매 가능 여부를 아직 확인하지 못했어요. 잠시 후 다시 시도해 주세요.');
   }
 });
@@ -322,7 +327,7 @@ test('내부 용어("서버")와 해결 방법이 함께 든 안내는 그 문�
   const body = source.slice(source.indexOf('function unavailableReason'));
   assert.ok(
     body.indexOf('ACTIONABLE_SERVER_REASON.test(actionable)') <
-      body.indexOf('INTERNAL_TERM.test(trimmed)'),
+      body.indexOf('hasInternalTerm(trimmed)'),
   );
 });
 

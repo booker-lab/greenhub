@@ -47,6 +47,7 @@ import {
   normalizeManualZipCode,
   readPostcodeConstructor,
 } from '@/lib/checkout-address';
+import { checkoutErrorText } from '@/lib/checkout-round-closed';
 import type { PaymentFailureNotice } from '@/lib/payment-failure-message';
 import { paymentButtonLabel } from '@/lib/payment-method-options';
 import { roundPayBlockers } from '@/lib/payment-readiness';
@@ -748,7 +749,7 @@ export default function CheckoutForm({
               >
                 <AlertDescription>
                   <p className="m-0 leading-[1.55]" style={{ fontSize: 'var(--font-size-sm)' }}>
-                    {error.message}
+                    {checkoutErrorText(error.message)}
                   </p>
                   {errorAction}
                 </AlertDescription>

@@ -67,14 +67,14 @@ export async function encodeReviewPhoto(file: Blob): Promise<Blob> {
       canvas.width = size.width;
       canvas.height = size.height;
       const context = canvas.getContext('2d');
-      if (!context) throw new ReviewPhotoEncodeError('사진을 준비하지 못했어요.');
+      if (!context) throw new ReviewPhotoEncodeError('사진을 준비하지 못했어요. 다른 사진을 골라 주세요.');
       context.drawImage(decoded.source, 0, 0, size.width, size.height);
       const blob = await toJpeg(canvas, step.quality);
       // 큰 캔버스 메모리를 바로 돌려준다(모바일 메모리 한도).
       canvas.width = 0;
       canvas.height = 0;
       if (!blob || blob.type !== 'image/jpeg')
-        throw new ReviewPhotoEncodeError('사진을 준비하지 못했어요.');
+        throw new ReviewPhotoEncodeError('사진을 준비하지 못했어요. 다른 사진을 골라 주세요.');
       const plan = planReviewPhotoEncode(index, blob.size, target);
       if (plan === 'accept') return blob;
       if (plan === 'give-up') break;
