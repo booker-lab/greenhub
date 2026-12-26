@@ -269,6 +269,32 @@ for (const { name, path, none, shown, fails, wish, props } of SCREENS) {
   }
 }
 
+for (const { name, path, none, shown, fails, props } of SCREENS.filter(({ name }) =>
+  ['홈', '상품 상세'].includes(name),
+)) {
+  for (const kind of fails) {
+    test(`${name}: ${kind} 조회가 실패해도 켜 두면 누르지 않고 돌아온다`, async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const down = new Set([kind]);
+      const screen = await open(path, down, { props });
+      await screen.ready();
+      assert.ok(screen.has('그대로 두셔도 저절로 다시 불러와요.'));
+
+      // 아직 돌아오지 않았으면 실패한 채로 다음 차례를 기다린다.
+      t.mock.timers.tick(9_000);
+      await screen.ready();
+      assert.ok(screen.button('다시 시도'));
+
+      down.clear();
+      t.mock.timers.tick(16_000);
+      await screen.ready();
+      assert.ok(screen.has(shown), '저절로 다시 불러온 뒤 내용이 나온다');
+      assert.ok(!screen.has(none));
+      assert.equal(screen.button('다시 시도'), undefined);
+    });
+  }
+}
+
 test('찜한 꽃이 정말 없을 때만 없다고 한다', async () => {
   const screen = await open('@/app/mypage/wishlist/page', new Set());
   await screen.ready();

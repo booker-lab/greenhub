@@ -20,10 +20,11 @@ import DeadlineSection from '@/components/DeadlineSection';
 import EmptyStateIcon from '@/components/EmptyStateIcon';
 import HomeRoundHero from '@/components/HomeRoundHero';
 import HomeSkeleton from '@/components/HomeSkeleton';
-import { LoadFailure } from '@/components/LoadState';
+import { AUTO_RETRY_NOTE, LoadFailure } from '@/components/LoadState';
 import ProductCard from '@/components/ProductCard';
 import QuickAddToast from '@/components/QuickAddToast';
 import ResilientImage, { PRODUCT_IMAGE_FALLBACK } from '@/components/ResilientImage';
+import { useAutoRetry } from '@/hooks/useAutoRetry';
 import { useProducts } from '@/hooks/useProducts';
 import { useQuickAdd } from '@/hooks/useQuickAdd';
 import {
@@ -67,6 +68,7 @@ interface LegacyHomeProductListProps {
   refetch: () => void;
   groupProducts: Product[];
   groupLoading: boolean;
+  autoRetry: boolean;
 }
 
 function useStoreMode(storeId: string | null, productsLoading: boolean): StoreModeState {
@@ -210,7 +212,9 @@ function RoundDirectHome({
   storeName,
   banner,
   heroPhoto,
+  autoRetry,
 }: ReturnType<typeof useSaleRounds> & {
+  autoRetry: boolean;
   storeName: string | null;
   banner?: ReactNode;
   heroPhoto: string | null;
@@ -223,7 +227,11 @@ function RoundDirectHome({
     return (
       <div className={GUTTER}>
         {/* error는 useSaleRounds가 만든 고객 문구다(연결 안내 또는 "판매 회차를 불러오지 못했어요"). */}
-        <LoadFailure message={error ?? saleRoundsErrorMessage(null)} onRetry={refetch} />
+        <LoadFailure
+          message={error ?? saleRoundsErrorMessage(null)}
+          onRetry={refetch}
+          autoRetry={autoRetry}
+        />
         <RoundBannerSlot banner={banner} />
       </div>
     );
@@ -359,6 +367,7 @@ function LegacyHomeProductList({
   refetch,
   groupProducts,
   groupLoading,
+  autoRetry,
 }: LegacyHomeProductListProps) {
   const activeGroupProducts = groupProducts.filter(
     (product) => getGroupBuyStatus(product.groupSummary) === 'open',
@@ -470,8 +479,14 @@ function LegacyHomeProductList({
         )}
         {!loading && error && (
           <div className={ALERT_STACK} role="alert">
-            <p className={TEXT_SM} style={DISABLED_COLOR}>
+            <p className={`${TEXT_SM} text-center`} style={DISABLED_COLOR}>
               {error}
+              {autoRetry && (
+                <>
+                  <br />
+                  {AUTO_RETRY_NOTE}
+                </>
+              )}
             </p>
             <Button type="button" variant="light" onClick={refetch} data-testid="products-retry">
               다시 시도
@@ -583,6 +598,12 @@ function HomeProductListBody({
     storeMode.salesMode === 'round_direct' ? storeMode.storeId : null,
   );
   const isRoundDirect = storeMode.status === 'ready' && storeMode.salesMode === 'round_direct';
+  // 서버나 신호가 잠깐 끊긴 사이에 연 홈이 저절로 돌아오게, 실패한 조회 하나를 다시 부른다.
+  let failedRead: (() => void) | null = null;
+  if (error && !loading) failedRead = refetch;
+  else if (storeMode.status === 'error') failedRead = storeMode.refetch;
+  else if (saleRounds.status === 'error') failedRead = saleRounds.refetch;
+  const autoRetry = useAutoRetry(failedRead);
   const card = useHomeCardContext(
     isRoundDirect ? storeMode.storeId : null,
     products,
@@ -597,6 +618,7 @@ function HomeProductListBody({
       <LoadFailure
         message={storeProfileFailureMessage(storeMode.status)}
         onRetry={storeMode.status === 'error' ? storeMode.refetch : undefined}
+        autoRetry={autoRetry}
       />
     );
   } else if (storeMode.salesMode === 'round_direct') {
@@ -607,6 +629,7 @@ function HomeProductListBody({
           storeName={storeMode.storeName}
           banner={banner}
           heroPhoto={heroPhoto}
+          autoRetry={autoRetry}
         />
       </BenchmarkCardProvider>
     );
@@ -619,6 +642,7 @@ function HomeProductListBody({
         refetch={refetch}
         groupProducts={groupProducts}
         groupLoading={groupLoading}
+        autoRetry={autoRetry}
       />
     );
   }

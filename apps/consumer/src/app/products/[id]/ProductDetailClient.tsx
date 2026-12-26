@@ -8,6 +8,7 @@ import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { Button, ButtonLink } from '@/components/Button';
 import { LoadFailureBody } from '@/components/LoadState';
 import ProductTopBar from '@/components/ProductTopBar';
+import { useAutoRetry } from '@/hooks/useAutoRetry';
 import {
   loadPublicSaleRoundsState,
   type PublicSaleRound,
@@ -345,6 +346,10 @@ function RoundDirectProductDetail({
       ? roundId
       : null;
   const unlistedRound = usePublicSaleRound(product.storeId, unlistedRoundId);
+  let failedRead: (() => void) | null = null;
+  if (saleRounds.status === 'error') failedRead = saleRounds.refetch;
+  else if (unlistedRound.status === 'error') failedRead = unlistedRound.refetch;
+  const autoRetry = useAutoRetry(failedRead);
 
   // 연결한 회차를 주소에도 남겨 공유·새로고침 때 같은 회차가 열리게 한다(당근 유입 값 등 다른 쿼리와 #자리는 보존).
   useEffect(() => {
@@ -364,6 +369,7 @@ function RoundDirectProductDetail({
         <LoadFailureBody
           message={saleRounds.error ?? saleRoundsErrorMessage(null)}
           onRetry={saleRounds.refetch}
+          autoRetry={autoRetry}
         />
       </RoundDetailNotice>
     );
@@ -372,7 +378,11 @@ function RoundDirectProductDetail({
   if (unlistedRound.status === 'error') {
     return (
       <RoundDetailNotice label="판매 회차 조회 실패">
-        <LoadFailureBody message={unlistedRound.error} onRetry={unlistedRound.refetch} />
+        <LoadFailureBody
+          message={unlistedRound.error}
+          onRetry={unlistedRound.refetch}
+          autoRetry={autoRetry}
+        />
       </RoundDetailNotice>
     );
   }
@@ -466,6 +476,12 @@ export default function ProductDetailClient({ id, hint }: ProductDetailClientPro
     ? (resolveDetailPhotos(readyProduct).slides[0]?.src ?? null)
     : (validHint?.photo ?? null);
 
+  // 서버나 신호가 잠깐 끊긴 사이에 연 상품 화면이 저절로 돌아오게, 실패한 조회 하나를 다시 부른다.
+  let failedRead: (() => void) | null = null;
+  if (detail.status === 'error') failedRead = refetchDetail;
+  else if (storeMode.status === 'error') failedRead = storeMode.refetch;
+  const autoRetry = useAutoRetry(failedRead);
+
   useEffect(() => {
     captureAcquisition();
   }, []);
@@ -483,6 +499,7 @@ export default function ProductDetailClient({ id, hint }: ProductDetailClientPro
         <LoadFailureBody
           message="상품 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
           onRetry={refetchDetail}
+          autoRetry={autoRetry}
         />
       </RoundDetailNotice>
     );
@@ -511,6 +528,7 @@ export default function ProductDetailClient({ id, hint }: ProductDetailClientPro
           <LoadFailureBody
             message="판매 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
             onRetry={storeMode.refetch}
+            autoRetry={autoRetry}
           />
         </RoundDetailNotice>
       );

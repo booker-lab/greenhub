@@ -7,12 +7,30 @@ import type { Load } from '@/lib/load-state';
 const MESSAGE = 'm-0 text-center';
 const SECONDARY = { color: 'var(--color-text-secondary)' } as const;
 
+/** 화면이 저절로 다시 부르는 동안(hooks/useAutoRetry) 실패 문구 아래에 붙이는 말. */
+export const AUTO_RETRY_NOTE = '그대로 두셔도 저절로 다시 불러와요.';
+
 /** 실패 문구와 다시 시도 버튼. 이미 role="alert"인 틀 안에서 쓴다. */
-export function LoadFailureBody({ message, onRetry }: { message: string; onRetry?: () => void }) {
+export function LoadFailureBody({
+  message,
+  onRetry,
+  autoRetry = false,
+}: {
+  message: string;
+  onRetry?: () => void;
+  /** 화면이 저절로 다시 부르는 중인지. */
+  autoRetry?: boolean;
+}) {
   return (
     <>
       <p className={MESSAGE} style={SECONDARY}>
         {message}
+        {autoRetry && (
+          <>
+            <br />
+            {AUTO_RETRY_NOTE}
+          </>
+        )}
       </p>
       {onRetry && (
         <Button type="button" variant="light" onClick={onRetry}>
@@ -26,15 +44,17 @@ export function LoadFailureBody({ message, onRetry }: { message: string; onRetry
 export function LoadFailure({
   message,
   onRetry,
+  autoRetry,
   className = 'py-12',
 }: {
   message: string;
   onRetry?: () => void;
+  autoRetry?: boolean;
   className?: string;
 }) {
   return (
     <div role="alert" className={`flex flex-col items-center justify-start gap-3 ${className}`}>
-      <LoadFailureBody message={message} onRetry={onRetry} />
+      <LoadFailureBody message={message} onRetry={onRetry} autoRetry={autoRetry} />
     </div>
   );
 }

@@ -19,6 +19,7 @@ import {
   type PackageLabelState,
   packageLabelPayload,
 } from '@/components/benchmark/PackageLabelFields';
+import { AUTO_RETRY_NOTE } from '@/components/LoadState';
 import PageFrame from '@/components/PageFrame';
 import RoundFullNotice from '@/components/RoundFullNotice';
 import {
@@ -28,6 +29,7 @@ import {
   type RoundCartItem,
   useCart,
 } from '@/hooks/useCart';
+import { useAutoRetry } from '@/hooks/useAutoRetry';
 import { type PaymentMethod, usePayment } from '@/hooks/usePayment';
 import { usePendingRoundOrder } from '@/hooks/usePendingRoundOrder';
 import {
@@ -875,6 +877,9 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
   const currentRound = schedule?.round ?? null;
   const [refusedRound, setRefusedRound] = useState<typeof currentRound>(null);
   const refetchRounds = saleRounds.refetch;
+  // 회차를 한 번도 읽지 못한 화면은 결제할 길이 없다. 서버나 신호가 돌아오면 저절로 다시 읽는다.
+  const roundsUnread = saleRounds.status === 'error';
+  const autoRetry = useAutoRetry(roundsUnread ? refetchRounds : null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: 거절된 그때 화면이 가진 회차만 기억한다.
   useEffect(() => {
     if (!roundOrderClosed) return;
@@ -969,6 +974,17 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
           >
             {CHECKOUT_HOLD_LIMIT_ORDERS_LABEL}
           </Button>
+        ) : formError && roundsUnread ? (
+          <>
+            <Button variant="outline" size="md" className="mt-3 w-full" onClick={refetchRounds}>
+              다시 시도
+            </Button>
+            {autoRetry && (
+              <p className="m-0 mt-2 text-center text-sm text-muted-foreground">
+                {AUTO_RETRY_NOTE}
+              </p>
+            )}
+          </>
         ) : formError && (scheduleError ? roundItemsChanged : needsItemChange(formError.message)) ? (
           // 상품이나 수량을 바꿔야 하는 안내에는 바꾸러 갈 곳을 둔다. 결제 화면에서는 고칠 수 없다.
           <Button

@@ -84,6 +84,8 @@ const requireForTest = (specifier) => {
   if (specifier === '@/hooks/usePayment') return { usePayment: () => ({}) };
   if (specifier === '@/hooks/useScreenGone') return { useScreenGone: () => ({ current: false }) };
   if (specifier === '@/hooks/useSaleRounds') return { useSaleRounds: () => ({}) };
+  if (specifier === '@/hooks/useAutoRetry') return { useAutoRetry: () => false };
+  if (specifier === '@/components/LoadState') return { AUTO_RETRY_NOTE: '' };
   if (specifier === '@/hooks/usePendingRoundOrder') {
     return { usePendingRoundOrder: () => ({ checking: false, order: null }) };
   }
@@ -805,6 +807,15 @@ test('회차 확인 안내는 같은 뜻을 괄호로 반복하지 않고 해요
   assert.doesNotMatch(source, /최신 회차 정보를 불러오지 못했습니다/);
   assert.doesNotMatch(source, /이전 결과로는 결제할 수 없습니다/);
   assert.doesNotMatch(source, /회차 정보가 변경되어 결제할 수 없습니다/);
+});
+
+test('회차를 한 번도 읽지 못한 결제 화면에는 다시 시도 버튼이 있고 저절로 다시 읽는다', () => {
+  assert.match(source, /const roundsUnread = saleRounds\.status === 'error';/);
+  assert.match(source, /useAutoRetry\(roundsUnread \? refetchRounds : null\)/);
+  assert.match(
+    source,
+    /formError && roundsUnread \? \([\s\S]*?onClick=\{refetchRounds\}>\s*다시 시도\s*<\/Button>[\s\S]*?\{autoRetry && \([\s\S]*?\{AUTO_RETRY_NOTE\}/,
+  );
 });
 
 /** 결제 화면의 안내 부품 하나를 그려 화면 요소를 기록한다. */

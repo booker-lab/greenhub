@@ -40,7 +40,7 @@ test('공개 회차 정본으로 상품과 스토어 관계를 모두 검증한�
   // 그 회차를 읽지 못한 것은 없는 상품이 아니므로 다시 시도하게 한다.
   assert.match(
     source,
-    /if \(unlistedRound\.status === 'error'\) \{[\s\S]*?<LoadFailureBody message=\{unlistedRound\.error\} onRetry=\{unlistedRound\.refetch\} \/>/,
+    /if \(unlistedRound\.status === 'error'\) \{[\s\S]*?<LoadFailureBody\s+message=\{unlistedRound\.error\}\s+onRetry=\{unlistedRound\.refetch\}/,
   );
   assert.match(source, /round\.storeId !== product\.storeId/);
   assert.match(source, /item\.roundId === round\.id/);

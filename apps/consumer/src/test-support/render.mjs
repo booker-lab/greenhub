@@ -15,10 +15,13 @@ export function createRenderer(stubs = {}) {
     return slots[index];
   };
   const effect = (run, deps) => {
-    const own = slot(() => ({ deps: null }));
+    const own = slot(() => ({ deps: null, cleanup: null }));
     if (own.deps && deps && deps.every((dep, i) => Object.is(dep, own.deps[i]))) return;
     own.deps = deps ?? null;
-    current.root.effects.push(run);
+    current.root.effects.push(() => {
+      own.cleanup?.();
+      own.cleanup = run();
+    });
   };
   const react = {
     Fragment,
