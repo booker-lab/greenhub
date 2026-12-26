@@ -2,15 +2,23 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { resolveE2EProviderMode } from '../common/e2e-provider-mode';
-import { PortoneError } from './portone.client';
+import { assertCancellationSucceeded, PortoneError } from './portone.client';
 
 const ORDER_CHARGE_PAYMENT_ID_PREFIX = 'order-charge-';
+
+// PortOne은 같은 멱등 키의 끝난 요청에 이 시간 동안 앞선 응답을 그대로 돌려준다.
+const IDEMPOTENT_REPLY_MS = 3 * 60 * 60 * 1000;
+
+type E2ERefundResult = 'success' | 'failure' | 'requested' | 'failed';
 
 type E2EPaymentFixture = {
   amount: number;
   status?: 'PAID' | 'READY' | 'PENDING' | 'FAILED' | 'CANCELLED';
   lookupStatuses?: Array<'PAID' | 'READY' | 'PENDING' | 'FAILED' | 'CANCELLED'>;
-  refundResult?: 'success' | 'failure';
+  // failure는 요청 자체의 오류, requested·failed는 200으로 답한 취소의 상태다.
+  refundResult?: E2ERefundResult;
+  // 새 취소 요청마다 차례로 쓰는 결과. 끝까지 쓰면 마지막 값을 쓴다. 같은 키의 재요청은 새 요청이 아니다.
+  refundResults?: E2ERefundResult[];
 };
 
 type PaymentData = {
@@ -54,6 +62,8 @@ export class E2EPortoneClient {
   private readonly fixtures: Record<string, E2EPaymentFixture>;
   private readonly lookupCounts = new Map<string, number>();
   private readonly cancelled = new Set<string>();
+  private readonly refundCounts = new Map<string, number>();
+  private readonly refundReplies = new Map<string, { result: E2ERefundResult; at: number }>();
   private readonly calls: ProviderCall[] = [];
 
   constructor(config: ConfigService) {
@@ -103,18 +113,45 @@ export class E2EPortoneClient {
     };
   }
 
-  async refund(paymentId: string, amount: number, _reason: string): Promise<void> {
+  async refund(
+    paymentId: string,
+    amount: number,
+    _reason: string,
+    idempotencyKey?: string,
+  ): Promise<void> {
     const fixture = this.getFixture(paymentId);
     if (!Number.isSafeInteger(amount) || amount <= 0 || amount > fixture.amount) {
       this.record('refund', paymentId, 'invalid_amount');
       throw new PortoneError(400, 'E2E_INVALID_REFUND_AMOUNT', 'E2E 환불 금액이 올바르지 않습니다.');
     }
-    if (fixture.refundResult === 'failure') {
+    const result = this.nextRefundResult(paymentId, fixture, idempotencyKey);
+    if (result === 'failure') {
       this.record('refund', paymentId, 'failure');
       throw new PortoneError(503, 'E2E_REFUND_FAILED', 'E2E 환불 실패 fixture입니다.');
     }
+    if (result === 'requested' || result === 'failed') {
+      this.record('refund', paymentId, result);
+      assertCancellationSucceeded({ cancellation: { status: result.toUpperCase() } });
+    }
     this.cancelled.add(paymentId);
     this.record('refund', paymentId, 'success');
+  }
+
+  private nextRefundResult(
+    paymentId: string,
+    fixture: E2EPaymentFixture,
+    idempotencyKey: string | undefined,
+  ): E2ERefundResult {
+    const replyKey = `${paymentId}:${idempotencyKey ?? ''}`;
+    const reply = this.refundReplies.get(replyKey);
+    if (idempotencyKey && reply && Date.now() - reply.at < IDEMPOTENT_REPLY_MS) return reply.result;
+    const count = this.refundCounts.get(paymentId) ?? 0;
+    const results = fixture.refundResults ?? [];
+    const result =
+      results[Math.min(count, results.length - 1)] ?? fixture.refundResult ?? 'success';
+    this.refundCounts.set(paymentId, count + 1);
+    this.refundReplies.set(replyKey, { result, at: Date.now() });
+    return result;
   }
 
   getCallEvidence(): readonly ProviderCall[] {

@@ -37,6 +37,49 @@ export function isOrderCancelledOrCancelling(order: OrderRecord | null | undefin
   return order?.['status'] === 'CANCELLED' || isOrderCancellationInProgress(order);
 }
 
+/** 결제 전에 취소를 끝낸 시각. 결제한 주문의 취소와 시스템이 닫은 주문에는 없다. */
+export const CANCELLED_BEFORE_PAYMENT_FIELD = 'cancelledBeforePaymentAt';
+
+/** 결제 확정 경로가 직접 만든 환불·취소 기록의 소유자. */
+export const FINALIZATION_REFUND_OWNER = 'payment-finalization';
+
+/** 결제를 기다리던 주문을 시스템이 닫을 때 남기는 사유: 15분 시간 초과, 결제 실패. */
+export const SYSTEM_CLOSE_REASONS = ['timeout', 'payment_failed'] as const;
+export type SystemCloseReason = (typeof SYSTEM_CLOSE_REASONS)[number];
+
+/**
+ * 시스템이 결제 전에 닫은 주문이면 그 사유, 아니면 null. 사람이 취소할 때 적은 사유도 같은 `cancelReason` 칸에
+ * 들어가므로 값만 보지 않는다. 사람의 취소에는 취소 기록(`cancellation`)이나 결제 전 취소 표시가 남고, 시스템이
+ * 닫은 주문에는 둘 다 없다. 닫은 뒤 확인된 결제의 환불이 실패해 결제 확정 경로가 새로 만든 기록은 사람의
+ * 취소가 아니다(끝난 취소에 덧붙인 기록에는 `completedAt`이 남아 있다).
+ */
+export function systemCloseReason(
+  order: OrderRecord | null | undefined,
+): SystemCloseReason | null {
+  if (order?.['status'] !== 'CANCELLED' || order[CANCELLED_BEFORE_PAYMENT_FIELD]) return null;
+  const cancellation = order['cancellation'] as OrderRecord | null | undefined;
+  if (
+    cancellation &&
+    (cancellation['owner'] !== FINALIZATION_REFUND_OWNER || cancellation['completedAt'])
+  ) {
+    return null;
+  }
+  return SYSTEM_CLOSE_REASONS.find((reason) => reason === order['cancelReason']) ?? null;
+}
+
+/**
+ * 결제가 확정되기 전에 취소된(취소 중인) 주문인지. 이런 주문에 확인된 결제는 손님에게 따로 알려야 한다.
+ * 결제 시간 초과(timeout)는 확정하거나 확정 환불로 가므로 여기 들지 않는다.
+ */
+export function isCancelledBeforePayment(order: OrderRecord): boolean {
+  if (order['status'] === 'PENDING') return true;
+  return (
+    order['status'] === 'CANCELLED' &&
+    (Boolean(order[CANCELLED_BEFORE_PAYMENT_FIELD]) ||
+      systemCloseReason(order) === 'payment_failed')
+  );
+}
+
 /**
  * 회차 주문에서 환불·마무리 단계까지 간 취소. 같은 취소를 다시 요청하면 주문 상태와 주문 마감을 다시 묻지 않고
  * 이어서 끝낸다. 환불에 실패한 취소(REFUND_FAILED)는 처음 취소할 때처럼 다시 묻는다.

@@ -17,7 +17,12 @@ import {
 } from '../orders/order-capacity.service';
 import { collectOptionStockLines } from '../orders/_lib/round-order-extras';
 import { OrderNoticeDispatcher } from '../orders/order-notice-dispatcher';
-import { isOrderCancellationInProgress } from '../orders/order-cancellation-state';
+import {
+  CANCELLED_BEFORE_PAYMENT_FIELD,
+  isCancelledBeforePayment,
+  isOrderCancellationInProgress,
+  systemCloseReason,
+} from '../orders/order-cancellation-state';
 import { RetentionService } from '../retention/retention.service';
 import { createPortoneRefundIdempotencyKey, PortoneClient } from './portone.client';
 import { createReadyRefundClaim, PaymentRefundService } from './payment-refund.service';
@@ -369,6 +374,19 @@ export class PaymentFinalizationService {
   }
 
   /**
+   * 이 경로가 맡은 취소 주문의 본 결제 환불을 사람이 다시 시도한다. 10분 작업의 이어받기와 같은 일을 하되 자동
+   * 재시도 상한을 보지 않는다. 다른 소유자가 진행 중인 취소면 아무것도 하지 않는다.
+   */
+  async retryCancelledOrderRefund(orderId: string) {
+    const orderSnap = await this.firestore.doc(`orders/${orderId}`).get();
+    const order = orderSnap.exists ? (orderSnap.data() as Record<string, any>) : null;
+    if (!order || !isAutomaticRefundTarget(order)) {
+      return { ok: true, reason: 'not_automatic_target' };
+    }
+    return this.refundCancelledOrderPayment(orderId, order);
+  }
+
+  /**
    * 확정 환불을 시작하거나 이어받아 끝내고, 환불이 실제로 끝났을 때만 주문을 닫거나 손님에게 알린다.
    * 다른 시도가 처리 중이면 RefundInFlightException을 던진다.
    */
@@ -391,7 +409,7 @@ export class PaymentFinalizationService {
       if (settled.reason === 'refund_auto_retry_stopped') {
         await this.handOverFinalizationRefund(orderId);
       }
-      if (reason === 'amount_mismatch') await this.cancelPendingOrder(orderId, reason);
+      if (reason === 'amount_mismatch') await this.closePendingOrder(orderId, reason);
       return settled;
     }
     if (result.outcome === 'order_finalized' || result.outcome === 'auto_retry_stopped') {
@@ -404,7 +422,7 @@ export class PaymentFinalizationService {
       };
     }
     if (result.reason === 'amount_mismatch') {
-      await this.cancelPendingOrder(orderId, 'amount_mismatch');
+      await this.closePendingOrder(orderId, 'amount_mismatch');
       return { ok: false, reason: 'amount_mismatch' };
     }
     if (result.outcome === 'refunded') await this.sendLatePaymentRefundNotice(order, orderId);
@@ -433,7 +451,9 @@ export class PaymentFinalizationService {
     if (refund === 'claim_in_flight') throw new RefundInFlightException();
     if (refund === 'auto_retry_stopped') return { ok: true, reason: 'refund_auto_retry_stopped' };
     if (refund === 'not_automatic_target') return { ok: true, reason: 'not_automatic_target' };
-    await this.completeCancellationAfterRefund(orderId);
+    const { paidAfterCancellation } = await this.completeCancellationAfterRefund(orderId);
+    // 결제 전에 취소된 주문은 취소 때 환불 안내가 나가지 않았다.
+    if (paidAfterCancellation) await this.sendLatePaymentRefundNotice(order, orderId);
     return { ok: false, reason: 'cancelled_paid_refunded' };
   }
 
@@ -481,8 +501,8 @@ export class PaymentFinalizationService {
     }
   }
 
-  // 결제는 됐지만 회차 한도가 없어 자동 환불한 주문. 고객은 접수 알림을 받지 못했으므로
-  // 왜 돈이 돌아왔는지 알려 준다. 안내 실패는 환불 결과를 바꾸지 않는다.
+  // 결제는 됐지만 회차 한도가 없거나 이미 취소돼 자동 환불한 주문. 고객은 접수 알림을 받지 못했으므로
+  // 왜 돈이 돌아왔는지 알려 준다. 같은 주문에는 멱등 키로 한 번만 나간다. 안내 실패는 환불 결과를 바꾸지 않는다.
   private async sendLatePaymentRefundNotice(order: Record<string, any>, orderId: string) {
     if (typeof order['userId'] !== 'string') return;
     await this.notices.dispatch(orderId, 'LATE_PAYMENT 환불 안내', () =>
@@ -503,6 +523,7 @@ export class PaymentFinalizationService {
    * 취소 주문 결제 환불이 실패했을 때 남기는 기록. 취소 소유자가 남긴 cancellation 값(사유·처리자 등)을
    * 덮어쓰지 않고 상태만 REFUND_FAILED로 바꾼 뒤 자동 재시도 횟수를 센다. 이 경로가 처음 만든 기록이면
    * owner를 FINALIZATION_REFUND_OWNER('payment-finalization')로 남겨 환불 성공 뒤 이 경로가 마무리할 수 있게 한다.
+   * 그사이 다른 시도가 환불을 끝냈으면(결제 문서가 환불됨) 늦게 도착한 실패이므로 아무것도 쓰지 않는다.
    */
   private async recordCancelledOrderRefundFailure(orderId: string, reason: string) {
     const orderRef = this.firestore.doc(`orders/${orderId}`);
@@ -510,6 +531,9 @@ export class PaymentFinalizationService {
       const snap = await tx.get(orderRef);
       if (!snap.exists) return;
       const order = snap.data() as Record<string, any>;
+      const paymentSnap = await tx.get(this.firestore.doc(`payments/${orderId}`));
+      const payment = paymentSnap.exists ? (paymentSnap.data() as Record<string, any>) : null;
+      if (payment?.['status'] === 'CANCELLED' || payment?.['refundedAt']) return;
       const existing = (order['cancellation'] ?? null) as Record<string, any> | null;
       const now = this.firestore.Timestamp.now();
       const failures =
@@ -524,6 +548,10 @@ export class PaymentFinalizationService {
           status: 'REFUND_FAILED',
           reason: existing?.['reason'] ?? reason,
           autoRefundFailures: failures + 1,
+          // 자동 재시도가 거듭 실패해도 멈춘 취소 알림이 한 시도로 보게 한다. 사람이 다시 취소하면 새로 쓰인다.
+          attemptStartedAt: ownedHere
+            ? now
+            : (existing['attemptStartedAt'] ?? existing['updatedAt'] ?? now),
           updatedAt: now,
         },
         updatedAt: now,
@@ -540,17 +568,23 @@ export class PaymentFinalizationService {
    * - 이미 CANCELLED인 주문: 이 경로가 만든(owner 'payment-finalization') 진행 기록만 COMPLETED로 바꾼다.
    *   다른 소유자의 진행 중 취소는 그 소유자가 정산 정리까지 마치므로 건드리지 않는다.
    * 정산 정리·재배송비 환불이 필요한 결제 후 주문(ACCEPTED 등)은 취소 소유자 재시도가 맡는다.
+   * @returns paidAfterCancellation 결제가 환불됐고, 결제 전에 취소된 주문이다.
    */
-  private async completeCancellationAfterRefund(orderId: string) {
+  private async completeCancellationAfterRefund(
+    orderId: string,
+  ): Promise<{ paidAfterCancellation: boolean }> {
     const orderRef = this.firestore.doc(`orders/${orderId}`);
     const paymentRef = this.firestore.doc(`payments/${orderId}`);
-    await this.firestore.runTransaction(async (tx) => {
+    return this.firestore.runTransaction(async (tx) => {
       const orderSnap = await tx.get(orderRef);
-      if (!orderSnap.exists) return;
+      if (!orderSnap.exists) return { paidAfterCancellation: false };
       const order = orderSnap.data() as Record<string, any>;
       const paymentSnap = await tx.get(paymentRef);
       const payment = paymentSnap.exists ? (paymentSnap.data() as Record<string, any>) : null;
-      if (!payment || (payment['status'] !== 'CANCELLED' && !payment['refundedAt'])) return;
+      if (!payment || (payment['status'] !== 'CANCELLED' && !payment['refundedAt'])) {
+        return { paidAfterCancellation: false };
+      }
+      const result = { paidAfterCancellation: isCancelledBeforePayment(order) };
       const existing = (order['cancellation'] ?? null) as Record<string, any> | null;
       const now = this.firestore.Timestamp.now();
       const nowIso = new Date(Date.now()).toISOString();
@@ -584,7 +618,7 @@ export class PaymentFinalizationService {
           },
           updatedAt: now,
         });
-        return;
+        return result;
       }
 
       if (
@@ -597,34 +631,90 @@ export class PaymentFinalizationService {
           updatedAt: now,
         });
       }
+      return result;
     });
   }
 
-  async cancelPendingOrder(orderId: string, reason: string) {
+  /**
+   * PortOne에 결제가 남아 있지 않은 PENDING 주문을 닫는다. 이미 확인된 결제의 취소가 진행 중이면 닫는 대신 그
+   * 환불을 PortOne 상태에 맞춰 끝내고, 그 경로가 주문까지 닫는다.
+   */
+  async cancelPendingOrder(orderId: string, reason: string): Promise<boolean> {
+    const result = await this.closePendingOrder(orderId, reason);
+    if (result !== 'refund_first') return result === 'closed';
+    try {
+      await this.retryCancelledOrderRefund(orderId);
+    } catch (error) {
+      // 환불 경로가 운영 기록과 재시도 횟수를 남겼다. 15분 정리가 상한까지 다시 본다.
+      this.logger.warn(
+        `[PendingOrder] 취소 중인 주문의 환불 확인 보류 orderId=${orderId} error=${
+          error instanceof Error ? error.name : 'unknown'
+        }`,
+      );
+    }
+    return false;
+  }
+
+  private async closePendingOrder(
+    orderId: string,
+    reason: string,
+  ): Promise<'closed' | 'skipped' | 'refund_first'> {
     const now = this.firestore.Timestamp.now();
-    return this.firestore.runTransaction(async (tx): Promise<boolean> => {
+    return this.firestore.runTransaction(async (tx): Promise<
+      'closed' | 'skipped' | 'refund_first'
+    > => {
       const orderRef = this.firestore.doc(`orders/${orderId}`);
       const orderSnap = await tx.get(orderRef);
-      if (!orderSnap.exists || orderSnap.data()?.['status'] !== 'PENDING') return false;
+      if (!orderSnap.exists || orderSnap.data()?.['status'] !== 'PENDING') return 'skipped';
       const order = orderSnap.data() as Record<string, any>;
       // 확정 환불이 끝나지 않은 주문은 그 환불을 끝낸 시도가 닫는다.
-      if (isFinalizationRefundUnfinished(order)) return false;
+      if (isFinalizationRefundUnfinished(order)) return 'skipped';
+      const cancelling = isOrderCancellationInProgress(order);
+      const cancellation = (order['cancellation'] ?? null) as Record<string, any> | null;
+      if (cancelling) {
+        // 취소가 시작된 뒤 확인된 결제가 아직 환불되지 않았으면 그 환불을 끝낸 시도가 주문까지 닫는다.
+        const paymentSnap = await tx.get(this.firestore.doc(`payments/${orderId}`));
+        const payment = paymentSnap.exists ? (paymentSnap.data() as Record<string, any>) : null;
+        if (payment?.['status'] === 'PAID' && !payment['refundedAt']) return 'refund_first';
+      }
       // 환불은 끝났는데 주문을 닫기 전에 멈췄다. 닫는 호출자의 사유가 아니라 저장된 환불 사유로 닫는다.
+      // 사람이 시작한 취소가 마무리 전이면 그 취소의 사유로 닫고 취소도 함께 끝낸다.
       const cancelReason =
-        readFinalizationRefundMarker(order)?.reason === 'amount_mismatch' ? 'amount_mismatch' : reason;
+        readFinalizationRefundMarker(order)?.reason === 'amount_mismatch'
+          ? 'amount_mismatch'
+          : cancelling
+            ? textField(cancellation?.['reason'], reason)
+            : reason;
       if (order['schemaVersion'] === 2) {
         if (order['reservationId']) {
           await this.capacity.releaseReservationInTransaction(
             tx,
             order['reservationId'],
-            cancelReason === 'timeout' ? 'EXPIRED' : 'RELEASED',
+            !cancelling && cancelReason === 'timeout' ? 'EXPIRED' : 'RELEASED',
           );
         }
       } else {
         await releaseLegacyDailyCapacityInTransaction(this.firestore, tx, orderId, cancelReason);
       }
-      tx.update(orderRef, { status: 'CANCELLED', cancelReason, updatedAt: now });
-      return true;
+      const nowIso = new Date(Date.now()).toISOString();
+      tx.update(orderRef, {
+        status: 'CANCELLED',
+        cancelReason,
+        ...(cancelling
+          ? {
+              cancellation: {
+                ...cancellation,
+                status: 'COMPLETED',
+                completedAt: nowIso,
+                updatedAt: nowIso,
+              },
+              // 취소 쪽이 끝냈을 때와 같은 표시. 뒤늦게 결제되면 10분 작업이 찾아 환불한다.
+              [CANCELLED_BEFORE_PAYMENT_FIELD]: now,
+            }
+          : {}),
+        updatedAt: now,
+      });
+      return 'closed';
     });
   }
 
@@ -1059,9 +1149,7 @@ export class PaymentFinalizationService {
   private canFinalize(order: Record<string, any>) {
     return (
       order['status'] === 'PENDING' ||
-      (order['status'] === 'CANCELLED' &&
-        order['cancelReason'] === 'timeout' &&
-        !order['latePaymentRefundedAt'])
+      (systemCloseReason(order) === 'timeout' && !order['latePaymentRefundedAt'])
     );
   }
 
@@ -1069,24 +1157,19 @@ export class PaymentFinalizationService {
   // REFUND_FAILED도 환불 재시도 대기 중인 취소이므로 정상 접수(ACCEPTED)로 확정하지 않는다.
   private isCancellationSettlementCandidate(order: Record<string, any>) {
     return (
-      (order['status'] === 'CANCELLED' && order['cancelReason'] !== 'timeout') ||
+      (order['status'] === 'CANCELLED' && systemCloseReason(order) !== 'timeout') ||
       isOrderCancellationInProgress(order)
     );
   }
 
   private isLegacyTimeoutPaymentCandidate(order: Record<string, any>) {
-    return (
-      order['status'] === 'CANCELLED' &&
-      order['cancelReason'] === 'timeout' &&
-      isLegacyDailyCapacityEligible(order)
-    );
+    return systemCloseReason(order) === 'timeout' && isLegacyDailyCapacityEligible(order);
   }
 
   private isRoundLatePaymentCandidate(order: Record<string, any>) {
     return (
       order['schemaVersion'] === 2 &&
-      order['status'] === 'CANCELLED' &&
-      order['cancelReason'] === 'timeout' &&
+      systemCloseReason(order) === 'timeout' &&
       !order['latePaymentRefundedAt']
     );
   }
