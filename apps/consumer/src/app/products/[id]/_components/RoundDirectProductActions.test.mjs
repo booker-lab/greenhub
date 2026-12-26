@@ -191,3 +191,72 @@ test('옵션 시트에도 같은 상한을 넘긴다', () => {
   });
   assert.equal(view.sheet().props.personLimit, 3);
 });
+
+const potOptions = [
+  {
+    id: 'pot',
+    name: '화분',
+    choices: [
+      { id: 'white', label: '흰 화분', priceDelta: 0 },
+      { id: 'black', label: '검정 화분', priceDelta: 8000 },
+    ],
+  },
+];
+const white = { choiceIds: ['white'], label: '화분: 흰 화분', priceDelta: 0 };
+const black = { choiceIds: ['black'], label: '화분: 검정 화분', priceDelta: 8000 };
+
+/** 흰 화분을 하나 담아 둔 채로 같은 상품 화면을 연 상태. */
+function openWithWhitePot() {
+  const view = open({ product: { options: potOptions }, features: ['option-sheet'] });
+  const stored = {
+    productId: 'p1',
+    name: 'K9',
+    price: 30000,
+    image: '',
+    quantity: 1,
+    saleType: 'normal',
+    deliveryMethod: 'direct',
+    storeId: 's1',
+    roundId: 'r1',
+    roundItemId: 'i1',
+    roundPrice: 30000,
+    optionChoiceIds: ['white'],
+    optionLabel: '화분: 흰 화분',
+    optionPriceDelta: 0,
+  };
+  globalThis.localStorage.setItem('greenhub_cart', JSON.stringify([stored]));
+  return view;
+}
+
+test('담아 둔 상품을 다른 옵션으로 담으면 바꾸기 전에 확인받는다', () => {
+  const view = openWithWhitePot();
+  view.sheet().props.onConfirm(black, 1, 'cart');
+  assert.match(view.text(), /담아 둔 옵션을 바꿀까요\?/);
+  assert.match(view.text(), /화분: 흰 화분, 1개/);
+  assert.match(view.text(), /화분: 검정 화분, 2개/);
+  assert.match(view.text(), /76,000원/);
+  assert.deepEqual(view.cart()[0].optionChoiceIds, ['white'], '확인 전에는 바꾸지 않는다');
+
+  view.press('닫기');
+  assert.doesNotMatch(view.text(), /담아 둔 옵션을/);
+  assert.equal(view.cart()[0].quantity, 1);
+  assert.deepEqual(view.pushes, []);
+
+  view.sheet().props.onConfirm(black, 1, 'cart');
+  view.press('바꿔 담기', 2);
+  assert.deepEqual(view.cart()[0].optionChoiceIds, ['black']);
+  assert.equal(view.cart()[0].quantity, 2);
+  assert.deepEqual(view.pushes, ['/cart']);
+});
+
+test('같은 옵션으로 다시 담거나 바로 구매할 때는 묻지 않는다', () => {
+  const same = openWithWhitePot();
+  same.sheet().props.onConfirm(white, 1, 'cart');
+  assert.equal(same.cart()[0].quantity, 2);
+  assert.deepEqual(same.pushes, ['/cart']);
+
+  const buy = openWithWhitePot();
+  buy.sheet().props.onConfirm(black, 1, 'buy');
+  assert.deepEqual(buy.pushes, ['/checkout?from=cart']);
+  assert.deepEqual(buy.cart()[0].optionChoiceIds, ['white']);
+});

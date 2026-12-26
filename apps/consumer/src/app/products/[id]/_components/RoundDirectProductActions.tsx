@@ -5,12 +5,14 @@ import { useRouter } from 'next/navigation';
 import { signIn, useSession } from 'next-auth/react';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/Button';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import KakaoChannelCta from '@/components/benchmark/KakaoChannelCta';
 import OptionSheet, { type OptionSelection } from '@/components/benchmark/OptionSheet';
 import { useRestockSubscriptions, useRoundWishlist } from '@/hooks/useBenchmark';
-import { type RoundCartItem, useCart } from '@/hooks/useCart';
+import { cartItemWithOtherOption, type RoundCartItem, useCart } from '@/hooks/useCart';
 import { startCheckout } from '@/lib/checkout-start';
 import { fetchOptionAvailability } from '@/lib/benchmark-api';
+import { optionReplaceConfirmContent } from '@/lib/confirm-dialog-content';
 import { isFeatureOn } from '@/lib/features';
 import { type OptionAvailabilityMap, toAvailabilityMap } from '@/lib/option-availability';
 import {
@@ -35,7 +37,7 @@ const QUANTITY_BUTTON =
 export default function RoundDirectProductActions({ product, roundProduct }: Props) {
   const router = useRouter();
   const { data: session } = useSession();
-  const { addItem } = useCart();
+  const { items: cartItems, addItem } = useCart();
   const [chosen, setQuantity] = useState(1);
   // 한 분이 살 수 있는 개수를 넘겨 고르지 못하게 한다. 회차를 다시 읽어 상한이 줄면 고른 수량도 줄인다.
   const personLimit = perCustomerItemLimit(roundProduct.item);
@@ -66,6 +68,10 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
     window.addEventListener('pageshow', handlePageShow);
     return () => window.removeEventListener('pageshow', handlePageShow);
   }, []);
+  // 담아 둔 상품의 옵션이 바뀌는 담기. 확인받은 뒤에만 담는다.
+  const [replacing, setReplacing] = useState<{ current: RoundCartItem; next: RoundCartItem } | null>(
+    null,
+  );
   // 옵션 시트(option-sheet): 옵션이 있는 상품은 담기·바로 구매 전에 시트에서 옵션을 고른다.
   const optionGroups = isFeatureOn('option-sheet') ? (product.options ?? []) : [];
   const [sheetIntent, setSheetIntent] = useState<'cart' | 'buy' | null>(null);
@@ -115,15 +121,28 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
     );
   }
 
-  function optionFields(selection?: OptionSelection) {
-    return selection
-      ? {
-          price: roundProduct.item.roundPrice + selection.priceDelta,
-          optionChoiceIds: selection.choiceIds,
-          optionLabel: selection.label,
-          optionPriceDelta: selection.priceDelta,
-        }
-      : { price: roundProduct.item.roundPrice };
+  function roundCartItem(
+    selection: OptionSelection | undefined,
+    chosenQuantity: number,
+  ): RoundCartItem {
+    return {
+      productId: product.id,
+      name: product.name,
+      image: product.images?.[0] ?? '',
+      quantity: chosenQuantity,
+      saleType: 'normal',
+      deliveryMethod: 'direct',
+      storeId: product.storeId,
+      roundId: roundProduct.item.roundId,
+      roundItemId: roundProduct.item.id,
+      roundPrice: roundProduct.item.roundPrice,
+      price: roundProduct.item.roundPrice + (selection?.priceDelta ?? 0),
+      ...(selection && {
+        optionChoiceIds: selection.choiceIds,
+        optionLabel: selection.label,
+        optionPriceDelta: selection.priceDelta,
+      }),
+    };
   }
 
   function handleAddToCart(selection?: OptionSelection, chosenQuantity = quantity) {
@@ -133,22 +152,19 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
       return;
     }
 
+    if (locked.current) return;
+    const next = roundCartItem(selection, chosenQuantity);
+    const current = cartItemWithOtherOption(cartItems, next);
+    if (current) setReplacing({ current, next });
+    else addToCart(next);
+  }
+
+  function addToCart(item: RoundCartItem) {
     if (!lock('cart')) return;
-    const result = addItem({
-      productId: product.id,
-      name: product.name,
-      image: product.images?.[0] ?? '',
-      saleType: 'normal',
-      deliveryMethod: 'direct',
-      storeId: product.storeId,
-      quantity: chosenQuantity,
-      roundId: roundProduct.item.roundId,
-      roundItemId: roundProduct.item.id,
-      roundPrice: roundProduct.item.roundPrice,
-      ...optionFields(selection),
-    });
+    const result = addItem(item);
     if (!result.ok) {
       unlock();
+      setReplacing(null);
       setCartError(cartAddFailureMessage(result.reason));
       return;
     }
@@ -164,19 +180,7 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
     }
 
     if (!lock('buy')) return;
-    const checkoutItem: RoundCartItem = {
-      productId: product.id,
-      name: product.name,
-      ...optionFields(selection),
-      image: product.images?.[0] ?? '',
-      quantity: chosenQuantity,
-      saleType: 'normal',
-      deliveryMethod: 'direct',
-      storeId: product.storeId,
-      roundId: roundProduct.item.roundId,
-      roundItemId: roundProduct.item.id,
-      roundPrice: roundProduct.item.roundPrice,
-    };
+    const checkoutItem = roundCartItem(selection, chosenQuantity);
     try {
       startCheckout([checkoutItem]);
     } catch {
@@ -325,6 +329,13 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
           <KakaoChannelCta compact title="다음 회차 소식은 카카오톡 채널로 받아 보세요" />
         </div>
       )}
+
+      <ConfirmDialog
+        state={replacing ? (pending === 'cart' ? 'submitting' : 'open') : 'closed'}
+        content={replacing && optionReplaceConfirmContent(replacing.current, replacing.next)}
+        onConfirm={() => replacing && addToCart(replacing.next)}
+        onClose={() => setReplacing(null)}
+      />
 
       {optionGroups.length > 0 && (
         <OptionSheet

@@ -204,6 +204,18 @@ function isSameCartItem(left: CartItem, right: CartItem) {
   return !isRoundCartItem(left) && !isRoundCartItem(right) && left.productId === right.productId;
 }
 
+/** 이 상품을 담으면 옵션이 바뀌는, 이미 담아 둔 같은 회차 상품. 없으면 null. */
+export function cartItemWithOtherOption(
+  items: readonly CartItem[],
+  input: RoundCartItem,
+): RoundCartItem | null {
+  const optionKey = (item: RoundCartItem) => [...(item.optionChoiceIds ?? [])].sort().join();
+  const existing = items.find((item) => isSameCartItem(item, input));
+  return existing && isRoundCartItem(existing) && optionKey(existing) !== optionKey(input)
+    ? existing
+    : null;
+}
+
 export function addCartItem(currentValue: CartItem[], input: CartItemInput): CartAddResult {
   const current = normalizeCartArray(currentValue);
   const inputValue = { ...input, quantity: input.quantity ?? 1 };
