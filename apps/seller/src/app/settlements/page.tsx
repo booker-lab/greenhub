@@ -26,6 +26,7 @@ export default function SettlementsPage() {
     summaryLoading,
     summaryError,
     settlements,
+    listQuery,
     listLoading,
     listError,
     hasMore,
@@ -67,6 +68,7 @@ export default function SettlementsPage() {
             to={to}
             setTo={setTo}
             settlements={settlements}
+            listQuery={listQuery}
             listLoading={listLoading}
             listError={listError}
             hasMore={hasMore}
