@@ -3,7 +3,7 @@
  *
  * Server authority를 유지하기 위한 최소 분류만 둔다.
  * - detail HTTP status classification (404 / 401·403 / 그 외·network)
- * - detail scope identity (orderId + user identity + role + access token)
+ * - detail scope identity (orderId + user identity + role)
  * - command 401·403 authority-loss classification (legacy fail-closed fallback)
  * - command status + stable error-code recovery classification
  *   (AUTHORITY_LOSS / STATE_CONFLICT / NOT_FOUND / UNCERTAIN)
@@ -639,12 +639,14 @@ export interface DriverStatusConfirmContent {
   placeBase: string | null;
   /** "상품 총 N개". 수량을 모르면 null. */
   itemsLine: string | null;
-  /** 손님에게 가는 알림. */
+  /** 손님에게 가는 알림. 밤에는 가지 않는다고 알린다. */
   notice: string;
   /** 처음 맡는 주문의 배정 안내. 이미 내 주문이면 null. */
   assignment: string | null;
   confirmLabel: string;
 }
+
+const NIGHT_START_NOTICE = '밤에는 손님에게 시작 알림이 가지 않아요.';
 
 /**
  * 배송 시작·재개 확인 창 문구(D-02). 이 전환은 손님 알림을 보내고(PREPARING → DELIVERING: 배송 시작,
@@ -659,6 +661,8 @@ export function buildDriverStatusConfirmContent(args: {
   address: { base: string; detail: string | null };
   itemCount: number | null;
   assignedToMe?: boolean | null;
+  /** 서버가 밤 시간이라 이 전환의 손님 알림을 보내지 않는가(notifications.md "밤 시간 고객 알림"). */
+  nightNotice?: boolean;
 }): DriverStatusConfirmContent {
   const { kind, address, itemCount } = args;
   const place = address.detail ?? address.base;
@@ -670,7 +674,7 @@ export function buildDriverStatusConfirmContent(args: {
       place,
       placeBase,
       itemsLine,
-      notice: '손님에게 재배송 일정 알림이 가요.',
+      notice: args.nightNotice ? NIGHT_START_NOTICE : '손님에게 재배송 일정 알림이 가요.',
       assignment: null,
       confirmLabel: '배송 재개',
     };
@@ -686,7 +690,7 @@ export function buildDriverStatusConfirmContent(args: {
     place,
     placeBase,
     itemsLine,
-    notice: '손님에게 배송 시작 알림이 가요.',
+    notice: args.nightNotice ? NIGHT_START_NOTICE : '손님에게 배송 시작 알림이 가요.',
     assignment,
     confirmLabel: '배송 시작',
   };
