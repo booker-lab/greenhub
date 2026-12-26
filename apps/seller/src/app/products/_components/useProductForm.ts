@@ -265,6 +265,15 @@ export function useProductForm({
     }
   }
 
+  // 수정 화면은 임시저장이 없어 저장하지 않고 나갈 때 묻는다. 저절로 채운 고시 기본값은 고친 것으로 세지 않는다.
+  const unsaved =
+    mode === 'edit' &&
+    (photosUploading ||
+      draftSnapshot(form) !==
+        draftSnapshot(
+          withNoticeDefaults({ ...defaultForm(), ...initialData }, noticeDefaults.current),
+        ));
+
   return {
     form,
     set,
@@ -275,6 +284,7 @@ export function useProductForm({
     photosUploading,
     setPhotosUploading,
     error,
+    unsaved,
     draftSaved,
     draftResetCount,
     handleDraftSave,
