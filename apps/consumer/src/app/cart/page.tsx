@@ -22,6 +22,7 @@ import { getCartItemValidationIssues, getCartValidationError } from '@/lib/cartV
 import { isSameProductLine, purchaseLines } from '@/lib/checkout-purchase';
 import { startCheckout } from '@/lib/checkout-start';
 import { isFeatureOn } from '@/lib/features';
+import { trackFixedBarHeight } from '@/lib/fixed-bar-height';
 import { RESUME_PAYMENT_LABEL } from '@/lib/order-payment-resume';
 import {
   PENDING_ROUND_ORDER_DETAIL,
@@ -919,6 +920,7 @@ export default function CartPage() {
           </div>
           {/* 하단 고정 바(2026-11-20 사용자 결정 Q1-A): 총 결제 금액과 결제 버튼이 하단 메뉴 바로 위에 붙어 보인다. */}
           <div
+            ref={trackFixedBarHeight}
             data-purchase-bar="cart"
             className={`${PURCHASE_BAR} bottom-[calc(64px+env(safe-area-inset-bottom))] pb-4`}
           >

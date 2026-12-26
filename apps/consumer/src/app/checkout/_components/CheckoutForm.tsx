@@ -47,6 +47,7 @@ import {
   normalizeManualZipCode,
   readPostcodeConstructor,
 } from '@/lib/checkout-address';
+import { trackFixedBarHeight } from '@/lib/fixed-bar-height';
 import type { PaymentFailureNotice } from '@/lib/payment-failure-message';
 import { paymentButtonLabel } from '@/lib/payment-method-options';
 import { roundPayBlockers } from '@/lib/payment-readiness';
@@ -735,6 +736,7 @@ export default function CheckoutForm({
           붙어 결제 금액과 결제 버튼이 늘 보이고, 폼 끝에서는 제자리(사업자 정보 위)에 놓인다. 결제 오류와 마감 안내는
           어디서 눌러도 보이게 바 안에 둔다. 빠진 조건 목록은 바 바로 앞 본문에 두고 버튼이 가리킨다. */}
           <div
+            ref={trackFixedBarHeight}
             data-purchase-bar="checkout"
             className={cn(PURCHASE_BAR, 'bottom-0 pb-[calc(16px+env(safe-area-inset-bottom))]')}
           >

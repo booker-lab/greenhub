@@ -1,6 +1,7 @@
 'use client';
 
 import { LoadingButton } from '@/components/LoadingButton';
+import { trackFixedBarHeight } from '@/lib/fixed-bar-height';
 
 /** 처리 중인 구매 동작. 누른 버튼에 도는 원을 보이고 다른 버튼은 끈다. */
 export type RoundBuyPending = 'cart' | 'buy' | null;
@@ -33,6 +34,7 @@ export default function RoundBuyBar({
 }: Props) {
   return (
     <div
+      ref={trackFixedBarHeight}
       data-buy-bar="round"
       className="fixed inset-x-0 bottom-0 z-[100] bg-[var(--color-bar)] pb-[env(safe-area-inset-bottom)] [box-shadow:var(--bar-shadow)] pc:static pc:mt-5 pc:bg-transparent pc:[box-shadow:none]"
     >

@@ -71,6 +71,7 @@ const requireForTest = (specifier) => {
   if (specifier === '@/components/benchmark/CartExtras') {
     return {};
   }
+  if (specifier === '@/lib/fixed-bar-height') return {};
   if (specifier === '@/lib/api-base-url') {
     return { getApiBaseUrl: () => 'http://localhost:3000' };
   }

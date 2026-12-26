@@ -88,6 +88,7 @@ const requireForTest = (specifier) => {
   if (specifier === 'react/jsx-runtime') {
     return { Fragment: Symbol('Fragment'), jsx: () => null, jsxs: () => null };
   }
+  if (specifier === '@/lib/fixed-bar-height') return {};
   if (specifier === '@/hooks/useCart') {
     return {
       isRoundCartItem: (item) =>
