@@ -413,25 +413,33 @@ export class RoundOrderCreateService {
     customerReservations: CustomerReservationDocs,
   ) {
     await this.assertUnpaidExpiryLimit(reads, request, customerReservations);
-    this.assertUnpaidCancelLimit(request, customerReservations);
+    await this.assertUnpaidCancelLimit(reads, request, customerReservations);
   }
 
-  /** 결제하지 않고 오래 잡았다가 스스로 취소한 예약이 쌓인 고객의 새 예약을 잠시 막는다. 이미 읽은 예약만 본다. */
-  private assertUnpaidCancelLimit(
-    { storeId }: CheckoutRequest,
+  /**
+   * 결제하지 않고 오래 잡았다가 스스로 취소한 예약이 쌓인 고객의 새 예약을 잠시 막는다. 취소한 뒤 결제가 확인돼
+   * 환불된 주문은 뺀다. 주문은 예약이 한도만큼 쌓였을 때만 읽는다.
+   */
+  private async assertUnpaidCancelLimit(
+    reads: DocumentReads,
+    request: CheckoutRequest,
     customerReservations: CustomerReservationDocs,
   ) {
-    const cancelledAt = customerReservations
-      .map((doc) => doc.data() as Record<string, any>)
-      .filter(
-        (reservation) =>
-          reservation['storeId'] === storeId &&
-          reservation['status'] === 'RELEASED' &&
-          reservation['cancelledUnpaidByCustomer'] === true &&
-          Date.parse(reservation['releasedAt']) - Date.parse(reservation['createdAt']) >
-            UNPAID_CANCEL_MIN_HELD_MS,
-      )
-      .map((reservation) => Date.parse(reservation['releasedAt']));
+    const cancelled = this.closedCheckouts(request, customerReservations, 'RELEASED').filter(
+      ({ reservation }) =>
+        reservation['cancelledUnpaidByCustomer'] === true &&
+        Date.parse(reservation['releasedAt']) - Date.parse(reservation['createdAt']) >
+          UNPAID_CANCEL_MIN_HELD_MS,
+    );
+    if (cancelled.length < UNPAID_CANCEL_LIMIT) return;
+    await reads.load(cancelled.map(({ orderRef }) => orderRef));
+    const cancelledAt: number[] = [];
+    for (const { reservation, orderRef } of cancelled) {
+      const orderSnap = await reads.get(orderRef);
+      if (orderSnap.exists && isCancellationWithoutPayment(orderSnap.data())) {
+        cancelledAt.push(Date.parse(reservation['releasedAt']));
+      }
+    }
     if (cancelledAt.length < UNPAID_CANCEL_LIMIT) return;
     const now = this.toDate(this.firestore.Timestamp.now()).getTime();
     if (now < Math.max(...cancelledAt) + UNPAID_CANCEL_BLOCK_MS) {
@@ -465,19 +473,33 @@ export class RoundOrderCreateService {
 
   /** 시간 초과로 닫힌 결제 예약의 만료 시각과 주문 문서. */
   private expiredCheckouts(
+    request: CheckoutRequest,
+    customerReservations: CustomerReservationDocs,
+  ) {
+    return this.closedCheckouts(request, customerReservations, 'EXPIRED').map(
+      ({ reservation, orderRef }) => ({
+        expiredAt: Date.parse(String(reservation['expiresAt'])),
+        orderRef,
+      }),
+    );
+  }
+
+  /** 이 상태로 닫힌 결제 예약과 그 주문 문서. */
+  private closedCheckouts(
     { storeId, userId }: CheckoutRequest,
     customerReservations: CustomerReservationDocs,
+    status: 'EXPIRED' | 'RELEASED',
   ) {
     return customerReservations
       .map((doc) => doc.data() as Record<string, any>)
       .filter(
         (reservation) =>
           reservation['storeId'] === storeId &&
-          reservation['status'] === 'EXPIRED' &&
+          reservation['status'] === status &&
           String(reservation['idempotencyKey']).startsWith(CHECKOUT_KEY_PREFIX),
       )
       .map((reservation) => ({
-        expiredAt: Date.parse(String(reservation['expiresAt'])),
+        reservation,
         orderRef: this.firestore.doc(
           `orders/${this.stableId(storeId, userId, String(reservation['idempotencyKey']).slice(CHECKOUT_KEY_PREFIX.length))}`,
         ),
