@@ -13,7 +13,11 @@ import { PageShell } from '@/components/PageShell';
 import { LoadingState } from '@/components/StateViews';
 import { useDashboardSummary } from '@/hooks/useDashboardSummary';
 import { useOrderSummary } from '@/hooks/useOrderSummary';
-import { ACTIVE_SELLER_ORDERS_QUERY, useOrders } from '@/hooks/useOrders';
+import {
+  ACTIVE_SELLER_ORDERS_QUERY,
+  SELLER_ORDERS_POLL_INTERVAL_MS,
+  useOrders,
+} from '@/hooks/useOrders';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { useStartChecklist } from '@/hooks/useStartChecklist';
 import { useStoreOperationIssues } from '@/hooks/useStoreOperationIssues';
@@ -26,10 +30,22 @@ export default function Home() {
   const storeId = session?.user.storeId ?? null;
   const firebaseReady = useFirebaseReady();
   // 홈은 진행 중 주문만 받고, 완료·취소는 건수만 받는다(끝난 주문 목록을 내려받지 않는다).
-  const { orders, loading, error, groupCounts } = useOrders(storeId, ACTIVE_SELLER_ORDERS_QUERY);
+  const {
+    orders,
+    loading,
+    error,
+    hasLoaded: ordersHasLoaded,
+    groupCounts,
+    refresh: refreshOrders,
+  } = useOrders(storeId, ACTIVE_SELLER_ORDERS_QUERY, {
+    pollIntervalMs: SELLER_ORDERS_POLL_INTERVAL_MS,
+  });
   const archivedCounts = useOrderSummary(storeId);
   const statusCounts = {
-    ...groupCounts,
+    // 주문을 받기 전이거나 받지 못했으면 0건이 아니라 '—'로 보인다.
+    ACTION_REQUIRED: ordersHasLoaded ? groupCounts.ACTION_REQUIRED : null,
+    WAITING: ordersHasLoaded ? groupCounts.WAITING : null,
+    IN_DELIVERY: ordersHasLoaded ? groupCounts.IN_DELIVERY : null,
     DONE: archivedCounts?.DONE ?? null,
     CANCELLED: archivedCounts?.CANCELLED ?? null,
   };
@@ -47,7 +63,7 @@ export default function Home() {
     hasLoaded: summaryHasLoaded,
     retry: retrySummary,
   } = useDashboardSummary();
-  const { openIssues } = useStoreOperationIssues();
+  const operationIssues = useStoreOperationIssues();
   // 새 가게 시작 체크리스트(상품·회차·정산 계좌). 주문 관리 화면과 같은 카드를 맨 위에 둔다.
   const saleRounds = useSaleRounds();
   const startChecklist = useStartChecklist(storeId, session?.user.accessToken, saleRounds);
@@ -89,10 +105,17 @@ export default function Home() {
           <StartChecklistCard checklist={startChecklist} />
           <TodayTasksCard
             orders={orders}
+            ordersRead={{ hasLoaded: ordersHasLoaded, error, onRetry: refreshOrders }}
             products={products}
             productsError={productsError}
             productsTrustworthy={productsTrustworthy}
-            openIssueCount={openIssues.length}
+            openIssueCount={operationIssues.openIssues.length}
+            unreadableIssueCount={operationIssues.unreadableCount}
+            issuesRead={{
+              hasLoaded: operationIssues.hasLoaded,
+              error: operationIssues.error,
+              onRetry: () => void operationIssues.reload(),
+            }}
             startSetupIncomplete={!startChecklist.allDone}
           />
           <OrderStatusCard groupCounts={statusCounts} />

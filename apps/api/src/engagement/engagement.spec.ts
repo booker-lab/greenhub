@@ -208,3 +208,16 @@ describe('다음 회차 알림·찾는 상품·입점 문의(벤치마킹 비교
     expect(audit.logAdmin).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('입점 문의 정기 파기', () => {
+  it('파기가 실패하면 lease를 풀고 작업 실패로 드러낸다', async () => {
+    const { firestore, records } = createMemoryFirestore({});
+    const service = new EngagementService(firestore as never, {} as never);
+    const failure = new Error('query failed');
+    jest.spyOn(service, 'purgeExpiredPartnerInquiries').mockRejectedValue(failure);
+    await expect(service.runScheduledPartnerInquiryPurge()).rejects.toBe(failure);
+    const lease = [...records.entries()].find(([path]) => path.startsWith('jobLeases/'))?.[1];
+    expect(lease).toMatchObject({ holderId: null });
+    expect(lease?.['lastCompletedSlot']).toBeUndefined();
+  });
+});

@@ -113,6 +113,44 @@ describe('OrdersQueryService 조회 권한', () => {
     );
   });
 
+  it.each([
+    ['처리 중', { status: 'REFUNDING', refundClaim: { expiresAt: Date.now() } }, 'in_progress'],
+    ['실패로 멈춤', { status: 'REFUND_FAILED' }, 'stopped'],
+    ['마무리 실패로 멈춤', { status: 'LOCAL_FAILED' }, 'stopped'],
+    ['기한이 지나도록 처리 중', { status: 'REFUNDING', refundClaim: { expiresAt: 0 } }, 'stopped'],
+    ['끝난 취소', { status: 'COMPLETED' }, undefined],
+    ['취소 없음', null, undefined],
+  ])('판매자 목록·상세에 취소 진행 상태만 싣는다: %s', async (_name, cancellation, expected) => {
+    const order = {
+      storeId: 'store-1',
+      status: 'ACCEPTED',
+      totalAmount: 1000,
+      quantity: 1,
+      cancellation: cancellation && {
+        ...cancellation,
+        lastError: 'hidden-error',
+        requestedBy: 'hidden-user',
+      },
+    };
+    const service = new OrdersQueryService(
+      makeFirestore({
+        'stores/store-1': { ownerId: 'seller-1' },
+        'orders/order-1': order,
+      }) as never,
+    );
+    const seller = requester('seller-1', 'seller');
+
+    const [listed] = await service.getOrders('store-1', seller, {});
+    const detail = await service.getOrder('store-1', 'order-1', seller);
+
+    for (const view of [listed, detail]) {
+      expect(view.cancellationProgress).toBe(expected);
+      if (expected === undefined) expect(view).not.toHaveProperty('cancellationProgress');
+      expect(view).not.toHaveProperty('cancellation');
+      expect(JSON.stringify(view)).not.toContain('hidden-');
+    }
+  });
+
   it('판매자 자기 매장 주문만 목록·상세에서 운영 필드 투영으로 조회한다', async () => {
     const sellerOrder = {
       id: 'seller-order',
@@ -694,8 +732,9 @@ describe('OrdersQueryService 조회 권한', () => {
   it.each([
     ['PENDING', { canPay: true, paid: false, requiresRecovery: false }],
     ['PAID', { canPay: false, paid: true, requiresRecovery: false }],
-    ['FAILED', { canPay: false, paid: false, requiresRecovery: true }],
-  ] as const)('%s current charge의 semantic을 그대로 제공한다', async (chargeStatus, expected) => {
+    // 실패로 닫힌 청구도 다시 결제할 수 있다. 손님 앱이 읽을 수 있게 PENDING으로 답한다.
+    ['FAILED', { status: 'PENDING', canPay: true, paid: false, requiresRecovery: false }],
+  ] as const)('%s current charge의 semantic을 제공한다', async (chargeStatus, expected) => {
     const holdAt = '2026-08-26T00:00:00.000Z';
     const paymentRecords: RecordMap = {
       'orders/payment-order': {

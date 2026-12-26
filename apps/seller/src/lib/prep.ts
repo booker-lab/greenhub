@@ -1,4 +1,5 @@
 import type { Order, Product } from '@greenhub/shared';
+import { isCancellationUnfinished } from './order-cancellation';
 import { isRoundOrder } from './round-purchase-list';
 
 /** 셀러가 아직 발송 처리하지 않은 주문 상태 — 준비 물량 집계 대상. */
@@ -21,9 +22,9 @@ export function deliveryDateKey(order: Order): string | null {
   return order.requestedDeliveryDate ? order.requestedDeliveryDate.slice(0, 10) : null;
 }
 
-/** 미발송 상태인지. */
+/** 미발송 상태인지. 취소가 끝나지 않은 주문은 준비할 물량이 아니라 뺀다. */
 export function isUnshipped(order: Order): boolean {
-  return UNSHIPPED_STATUSES.includes(order.status);
+  return UNSHIPPED_STATUSES.includes(order.status) && !isCancellationUnfinished(order);
 }
 
 /**

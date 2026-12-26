@@ -344,7 +344,7 @@ describe('취소 주문의 재배송비 결제 완료 처리', () => {
 
 describe('재배송비 결제 생성 경계', () => {
   function makeChargesService(occ: Occ) {
-    const issueWriter = { createOrMergeIssue: jest.fn() };
+    const issueWriter = { alertIfOpened: jest.fn() };
     return new OrderChargesService(occ.firestore as never, issueWriter as never);
   }
 

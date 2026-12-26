@@ -8,10 +8,15 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { FirestoreService } from '../firestore/firestore.service';
-import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
+import {
+  OperationIssueWriterService,
+  type StagedOperationIssue,
+} from '../operations/operation-issue-writer.service';
+import { redeliveryFailurePatch, stageRedeliveryFailure } from './_lib/redelivery-failure';
 import { isAllowedRedeliveryFee } from './dto/update-status.dto';
 import { isOrderCancellationInProgress } from './order-cancellation-state';
 import {
+  CHARGE_PAYMENT_REQUESTED_FIELD,
   isChargeForCurrentHold,
   isCurrentRedeliveryPaymentRequired,
 } from './redelivery-resume-gate';
@@ -35,7 +40,10 @@ export class OrderChargesService {
     const chargeId = this.chargeId(input);
     const orderRef = this.firestore.doc(`orders/${input.orderId}`);
     let result: Record<string, unknown> | null = null;
+    let failureIssue: StagedOperationIssue | null = null;
     await this.firestore.runTransaction(async (tx: any) => {
+      // 재시도되면 앞 시도의 결과를 남기지 않는다.
+      failureIssue = null;
       const orderSnap = await tx.get(orderRef);
       if (!orderSnap.exists || orderSnap.data()?.['storeId'] !== input.storeId) {
         throw new NotFoundException('주문을 찾을 수 없습니다.');
@@ -83,10 +91,23 @@ export class OrderChargesService {
           ) {
             throw new ConflictException('현재 배송 보류와 기존 결제 기록이 일치하지 않습니다.');
           }
-          result = this.withPaymentParams(previousCharge);
+          result = this.withPaymentParams(
+            this.openChargePayment(tx, previousChargeId, previousCharge),
+          );
           return;
         }
-        result = await this.escalateRepeatedFailure(tx, orderRef, order, input, heldAt);
+        // 보류를 저장할 때 이미 남긴 기록이다. 그 기록이 없는 예전 보류만 여기서 새로 남긴다.
+        failureIssue = await stageRedeliveryFailure(this.issueWriter, tx, {
+          order,
+          orderId: input.orderId,
+          heldAt,
+        });
+        failureIssue.write();
+        tx.update(orderRef, {
+          ...redeliveryFailurePatch(failureIssue, heldAt),
+          updatedAt: this.firestore.Timestamp.now(),
+        });
+        result = failureIssue.issue;
         return;
       }
 
@@ -97,7 +118,7 @@ export class OrderChargesService {
         if (!isChargeForCurrentHold({ ...order, id: input.orderId }, existingCharge, chargeId)) {
           throw new ConflictException('기존 결제 기록이 현재 배송 보류와 일치하지 않습니다.');
         }
-        result = this.withPaymentParams(existingCharge);
+        result = this.withPaymentParams(this.openChargePayment(tx, chargeId, existingCharge));
         tx.update(orderRef, {
           redeliveryChargeId: chargeId,
           redeliveryChargeHoldAt: heldAt,
@@ -139,48 +160,25 @@ export class OrderChargesService {
         updatedAt: now,
       });
     });
+    this.issueWriter.alertIfOpened(failureIssue);
     return result!;
   }
 
-  private async escalateRepeatedFailure(
-    tx: any,
-    orderRef: any,
-    order: Record<string, unknown>,
-    input: {
-      storeId: string;
-      orderId: string;
-      requesterId: string;
-      idempotencyKey: string;
-    },
-    heldAt: string,
-  ) {
+  /**
+   * 손님에게 결제 정보를 다시 줄 때 그 시각을 남긴다. 오래된 청구라도 막 연 결제창이 끝나기 전에 닫거나 종결하지
+   * 않기 위해서다. 실패로 닫힌 청구는 PENDING으로 되돌린다. PENDING이어야 매분 작업과 손님 결제 확인이 웹훅 없이도
+   * 결제를 찾는다. PortOne은 결제가 끝나지 않은 결제 ID로 다시 결제할 수 있어 ID는 그대로 쓴다.
+   */
+  private openChargePayment(tx: any, chargeId: string, charge: Record<string, any>) {
+    if (charge['status'] !== 'PENDING' && charge['status'] !== 'FAILED') return charge;
     const now = this.firestore.Timestamp.now();
-    const issue = await this.issueWriter.createOrMergeIssue(
-      {
-        storeId: input.storeId,
-        orderId: input.orderId,
-        paymentId: null,
-        type: 'REDELIVERY_FAILED',
-        status: 'OPEN',
-        severity: 'warning',
-        title: '고객 사유 재배송 실패',
-        message: '유료 재배송까지 실패하여 운영 확인이 필요합니다.',
-        idempotencyKey: `redelivery-failed:${input.orderId}`,
-        latestSnapshot: {
-          orderStatus: order['status'],
-          redeliveryChargeId: order['redeliveryChargeId'],
-          failureStage: 'paid_redelivery_failed',
-        },
-      },
-      tx,
-    );
-    tx.update(orderRef, {
-      redeliveryFailureIssueId: issue.id,
-      redeliveryFailureHoldAt: heldAt,
-      requiresOperationalReview: true,
-      updatedAt: now,
+    const reopened =
+      charge['status'] === 'FAILED' ? { status: 'PENDING', failedAt: null, updatedAt: now } : {};
+    tx.update(this.firestore.doc(`orderCharges/${chargeId}`), {
+      ...reopened,
+      [CHARGE_PAYMENT_REQUESTED_FIELD]: now,
     });
-    return issue;
+    return { ...charge, ...reopened };
   }
 
   private chargeId(input: {
@@ -196,8 +194,9 @@ export class OrderChargesService {
   }
 
   private withPaymentParams(charge: Record<string, any>) {
+    const { [CHARGE_PAYMENT_REQUESTED_FIELD]: _requestedAt, ...response } = charge;
     return {
-      ...charge,
+      ...response,
       portonePaymentParams: {
         paymentId: charge['portonePaymentId'],
         amount: charge['amount'],

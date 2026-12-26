@@ -130,6 +130,8 @@ export function createMemoryFirestore(initial: Record<string, RecordData> = {}) 
           ? snap(lastSegment(ref.path), read(ref.path))
           : ref.get();
       },
+      getAll: (...refs: Array<{ path: string; get: () => Promise<unknown> }>) =>
+        Promise.all(refs.map((ref) => tx.get(ref))),
       set: (ref: { path: string }, data: RecordData, options?: { merge?: boolean }) => {
         validateWriteData(data);
         wrote = true;

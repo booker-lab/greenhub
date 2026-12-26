@@ -1,16 +1,12 @@
 import { ConflictException } from '@nestjs/common';
 import type { RedeliveryPaymentActionability, RedeliveryPaymentState } from '@greenhub/shared';
+import { timestampMillis } from '../sale-rounds/sale-round-state.contract';
 import { throwDriverOrderStateConflict } from './driver-order-error';
 import { isOrderCancellationInProgress } from './order-cancellation-state';
 
 type OrderRecord = Record<string, any>;
 
-const CHARGE_STATUSES = new Set<RedeliveryPaymentState>([
-  'PENDING',
-  'PAID',
-  'FAILED',
-  'REFUNDED',
-]);
+const CHARGE_STATUSES = new Set<RedeliveryPaymentState>(['PENDING', 'PAID', 'REFUNDED']);
 
 export function isCurrentRedeliveryPaymentRequired(order: OrderRecord): boolean {
   const hold = order['deliveryHold'] as OrderRecord | null | undefined;
@@ -153,16 +149,30 @@ export function resolveRedeliveryPaymentActionability(input: {
     return { ...base, status: 'MISMATCHED', canPay: false, paid: false, requiresRecovery: true };
   }
 
-  const status = CHARGE_STATUSES.has(charge['status'])
-    ? (charge['status'] as RedeliveryPaymentState)
-    : 'MISMATCHED';
+  // 실패로 닫힌 청구도 지금 보류에 필요하면 다시 결제할 수 있다. 결제를 요청하면 PENDING으로 돌아가므로 응답도
+  // PENDING으로 답한다(손님 앱은 FAILED와 canPay를 함께 받지 않는다).
+  const stored = charge['status'] === 'FAILED' ? 'PENDING' : charge['status'];
+  const status = CHARGE_STATUSES.has(stored) ? (stored as RedeliveryPaymentState) : 'MISMATCHED';
   return {
     ...base,
     status,
     canPay: status === 'PENDING' && !cancelling,
     paid: status === 'PAID',
-    requiresRecovery: status === 'FAILED' || status === 'REFUNDED' || status === 'MISMATCHED',
+    requiresRecovery: status === 'REFUNDED' || status === 'MISMATCHED',
   };
+}
+
+/** 손님이 이 청구의 결제 정보를 마지막으로 받아 간 시각(Timestamp). 받아 간 적이 만든 때뿐이면 없다. */
+export const CHARGE_PAYMENT_REQUESTED_FIELD = 'paymentRequestedAt';
+
+/**
+ * 손님이 이 청구를 마지막으로 결제하려 한 시각(epoch ms): 만든 때와 결제 정보를 다시 받아 간 때 가운데 늦은 쪽.
+ * 필요 없어진 청구를 닫는 24시간과 환불 없는 종결의 24시간을 여기서부터 센다. 만든 때를 읽을 수 없으면 NaN이다.
+ */
+export function chargePaymentActivityMs(charge: OrderRecord): number {
+  const createdAtMs = timestampMillis(charge['createdAt']);
+  const requestedAtMs = timestampMillis(charge[CHARGE_PAYMENT_REQUESTED_FIELD]);
+  return Number.isFinite(requestedAtMs) ? Math.max(createdAtMs, requestedAtMs) : createdAtMs;
 }
 
 function currentHoldAt(order: OrderRecord): string | null {

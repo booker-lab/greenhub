@@ -27,6 +27,7 @@ import {
 import { PaymentsService } from '../payments/payments.service';
 import { timestampMillis } from '../sale-rounds/sale-round-state.contract';
 import { SettlementsService } from '../settlements/settlements.service';
+import { OrderNoticeDispatcher } from './order-notice-dispatcher';
 import { hasUnrefundedPaymentInTransaction } from './_lib/unrefunded-payment';
 import { isOrderCancellationInProgress } from './order-cancellation-state';
 
@@ -88,6 +89,7 @@ export class PostDeliveryRefundService {
     private readonly payments: PaymentsService,
     private readonly settlements: SettlementsService,
     @Optional() private readonly notifications?: NotificationsService,
+    @Optional() private readonly notices: OrderNoticeDispatcher = new OrderNoticeDispatcher(),
   ) {}
 
   async getSellerEligibility(storeId: string, orderId: string): Promise<SellerRefundEligibility> {
@@ -268,13 +270,15 @@ export class PostDeliveryRefundService {
   }
 
   private async sendNotice(orderId: string, reasonCode: PostDeliveryRefundReasonCode) {
-    if (!this.notifications) return;
-    const snap = await this.firestore.doc(`orders/${orderId}`).get();
-    const order = snap.data();
-    if (!order || typeof order['userId'] !== 'string') return;
+    const { notifications } = this;
+    if (!notifications) return;
     const kind = NOTICE_KIND[reasonCode];
-    try {
-      await this.notifications.sendToUser(
+    // 안내 실패가 이미 끝난 환불을 되돌리지 않는다. 예외는 디스패처가 다시 시도하고 운영 알림으로 남긴다.
+    await this.notices.dispatch(orderId, `${kind} 환불 안내`, async () => {
+      const snap = await this.firestore.doc(`orders/${orderId}`).get();
+      const order = snap.data();
+      if (!order || typeof order['userId'] !== 'string') return;
+      await notifications.sendToUser(
         order['userId'],
         'ORDER_CANCELLED',
         { orderId: customerOrderLabel(order, orderId), reason: REFUND_NOTICE_REASONS[kind] },
@@ -282,9 +286,7 @@ export class PostDeliveryRefundService {
         // 사유는 시작 기록에서 고정되므로 주문당 한 번만 안내된다(재시도·중복 호출 대비).
         refundNoticeIdempotencyKey(kind, orderId),
       );
-    } catch {
-      // 안내 실패가 이미 끝난 환불을 되돌리지 않는다. 발송 실패는 알림 서비스가 운영 이슈로 남긴다.
-    }
+    });
   }
 
   private sellerBlockReason(

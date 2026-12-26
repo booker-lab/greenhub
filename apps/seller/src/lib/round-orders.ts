@@ -1,6 +1,7 @@
 import type { Order, OrderStatus, SaleRoundStatus } from '@greenhub/shared';
 import type { OrderGroup } from '../app/orders/_constants';
 import { buildOrdersHref } from '../app/orders/orders-deep-link';
+import { isCancellationUnfinished } from './order-cancellation';
 
 // 회차 상세 "이 회차 주문" — 판매자 주문 목록 API 결과를 회차 id로 걸러 상태별로 센다.
 // 기사 화면은 PREPARING·DELIVERING·DELIVERY_HELD 주문만 보여 주므로, 결제 완료(ACCEPTED)에
@@ -123,12 +124,22 @@ export interface BulkPrepareTarget {
   label: string;
 }
 
-/** 준비 시작을 보낼 주문 — 결제 완료 상태만, 먼저 들어온 주문부터. */
+/** 준비 시작을 기다리는 주문인지. 취소가 끝나지 않은 주문은 서버가 거절하므로 뺀다. */
+export function awaitsPrepare(order: Pick<Order, 'status' | 'cancellationProgress'>): boolean {
+  return PREPARABLE_STATUSES.includes(order.status) && !isCancellationUnfinished(order);
+}
+
+/** 준비 시작을 보낼 주문 — 준비 시작을 기다리는 주문만, 먼저 들어온 주문부터. */
 export function listBulkPrepareTargets(
-  orders: ReadonlyArray<Pick<Order, 'id' | 'status' | 'orderNumber' | 'buyerName' | 'createdAt'>>,
+  orders: ReadonlyArray<
+    Pick<
+      Order,
+      'id' | 'status' | 'orderNumber' | 'buyerName' | 'createdAt' | 'cancellationProgress'
+    >
+  >,
 ): BulkPrepareTarget[] {
   return orders
-    .filter((order) => PREPARABLE_STATUSES.includes(order.status))
+    .filter(awaitsPrepare)
     .sort((a, b) => String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')))
     .map((order) => {
       const number = order.orderNumber ?? `#${order.id.slice(-8).toUpperCase()}`;

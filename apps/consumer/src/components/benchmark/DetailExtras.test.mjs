@@ -26,8 +26,10 @@ test('고시는 접힌 칸으로 그리고 빈 값은 상품 이름·매장명·
   assert.match(section, /상품 정보 고시/);
   assert.match(section, /resolveProductNotice\(product\.notice/);
   assert.match(section, /itemName: product\.name/);
+  assert.match(section, /category: product\.category/);
   assert.match(section, /storeName\?\.trim\(\) \|\| PUBLIC_BUSINESS_INFO\.businessName/);
   assert.match(section, /csPhone: PUBLIC_BUSINESS_INFO\.phone/);
+  assert.match(section, /PRODUCT_NOTICE_FIELDS\.filter\(\(field\) => notice\[field\.key\]\)/);
 });
 
 test('생산자 칸이 비어 있으면 토글과 상관없이 매장 소개를 읽어 매장명을 쓴다', () => {

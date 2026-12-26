@@ -1,8 +1,9 @@
 'use client';
 
 import type { Variety } from '@greenhub/shared';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { notify } from '@/components/AppToaster';
+import { useLeaveGuard } from '@/components/useLeaveGuard';
 import { useAdminList } from '@/hooks/useAdmin';
 import { ApiError, apiJson } from '@/lib/api';
 import { AdminPageHeader } from '../_components/adminList';
@@ -11,6 +12,7 @@ import { VarietyEditor } from './_components/VarietyEditor';
 import {
   createVarietyDogamForm,
   describeVarietyDogamValidationError,
+  hasVarietyDogamEdits,
   toggleVarietyOccasion,
   validateVarietyDogam,
   type VarietyDogamForm,
@@ -30,15 +32,32 @@ export default function AdminVarietiesClient() {
   );
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [form, setForm] = useState<VarietyDogamForm | null>(null);
+  // 저장된 내용. 쓰던 글이 남았는지 비교한다.
+  const [savedForm, setSavedForm] = useState<VarietyDogamForm | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const selected = selectedId ? (varieties.find((v) => v.id === selectedId) ?? null) : null;
 
+  // 저장하는 사이 다른 품종을 골랐는지 본다(늦게 온 저장 결과를 새 품종의 칸에 채우지 않게).
+  const selectedIdRef = useRef(selectedId);
+  selectedIdRef.current = selectedId;
+
+  const guard = useLeaveGuard(hasVarietyDogamEdits(form, savedForm));
+
+  const fillForm = (variety: Variety) => {
+    const next = createVarietyDogamForm(variety);
+    setForm(next);
+    setSavedForm(next);
+  };
+
   const handleSelect = (variety: Variety) => {
-    setSelectedId(variety.id);
-    setForm(createVarietyDogamForm(variety));
-    setSaveError(null);
+    if (variety.id === selectedId) return;
+    guard.leave(() => {
+      setSelectedId(variety.id);
+      fillForm(variety);
+      setSaveError(null);
+    });
   };
 
   const handleSave = async () => {
@@ -68,7 +87,7 @@ export default function AdminVarietiesClient() {
           body: JSON.stringify(validated.payload),
         },
       );
-      setForm(createVarietyDogamForm(saved));
+      if (selectedIdRef.current === selected.id) fillForm(saved);
       notify({
         color: 'brand',
         title: '품종 도감 저장',
@@ -131,6 +150,7 @@ export default function AdminVarietiesClient() {
           )}
         </section>
       </div>
+      {guard.dialog}
     </div>
   );
 }
