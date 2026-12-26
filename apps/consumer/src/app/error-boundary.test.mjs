@@ -58,7 +58,7 @@ test('global-error.tsx: root layout을 대신하므로 html과 body를 직접 �
 });
 
 test('error.tsx: not-found 화면과 같은 부품(공용 머리·머리 그림·명조 제목·버튼)을 쓴다', () => {
-  for (const name of ['error.tsx', 'not-found.tsx']) {
+  for (const name of ['error.tsx', '../components/NotFoundScreen.tsx']) {
     const screen = source(name);
     for (const part of [
       '<SiteHeader />',
@@ -69,4 +69,11 @@ test('error.tsx: not-found 화면과 같은 부품(공용 머리·머리 그림�
       assert.ok(screen.includes(part), `${name}: ${part}이 없다`);
     }
   }
+});
+
+test('not-found.tsx: 화면을 클라이언트 부품 하나로 두어 홈의 코드를 다른 화면에 싣지 않는다', () => {
+  // 이 화면의 부품은 모든 화면이 함께 받는다. 홈과 같이 쓰는 부품을 서버에서 바로 그리면 홈의 파일까지 딸려 온다.
+  const imports = [...source('not-found.tsx').matchAll(/^import .* from '(.+)';$/gm)].map(([, from]) => from);
+  assert.deepEqual(imports, ['next', '@/components/NotFoundScreen']);
+  assert.match(source('../components/NotFoundScreen.tsx'), /^'use client';/);
 });
