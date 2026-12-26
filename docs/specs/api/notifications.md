@@ -173,11 +173,11 @@ ALIGO는 등록된 송신 IP의 호출만 허용한다(`code=-99 인증되지 �
 ALIGO의 `code=0`은 접수일 뿐이고 카카오 전달은 그 뒤에 실패할 수 있다([공식 문서](https://smartsms.aligo.in/alimapi.html)).
 
 - 알림톡 요청에 대체문자(`failover=Y`, `fsubject_1`, 알림톡과 같은 본문의 `fmessage_1`)를 싣는다. 접수된 뒤 전달이 실패하면 ALIGO가 문자를 보낸다(실패한 건만 문자 요금). 접수가 거절되면 대체문자도 없으므로 그때만 위 5의 SMS를 코드가 보낸다. 두 문자는 겹치지 않는다.
-- 접수된 알림톡은 `notifications.resultCheck`에 `PENDING`으로 남기고, 10분 감시 작업(`NoticeWatchService.checkAlimtalkResults`)이 3분·10분·30분·2시간·8시간·26시간 뒤 최대 여섯 번 `/akv10/history/detail/`로 결과를 묻는다. 끝난 상태는 `DELIVERED`, `SMS_FALLBACK`(대체문자 번호 `smid`가 있음), `FAILED`, `UNCONFIRMED`다.
-- `FAILED`면 운영 기록(`CUSTOMER_NOTICE_FAILED`, `failureStage=alimtalk_result`)을 연다. `SMS_FALLBACK`은 사유만 6시간에 한 번 텔레그램으로 알린다. 26시간이 지나도 결과가 없어 `UNCONFIRMED`로 닫으면 건수만 텔레그램으로 알린다. 조회가 모두 실패하면 정기 작업 실패로 드러난다.
+- 접수된 알림톡은 `notifications.resultCheck`에 `PENDING`으로 남기고, 10분 감시 작업(`NoticeWatchService.checkAlimtalkResults`)이 10분·1시간·6시간·26시간 뒤 최대 네 번 `/akv10/history/detail/`로 결과를 묻는다. 끝난 상태는 `DELIVERED`, `SMS_FALLBACK`(대체문자 번호 `smid`가 있음), `FAILED`, `UNCONFIRMED`다.
+- `FAILED`면 운영 기록(`CUSTOMER_NOTICE_FAILED`, `failureStage=alimtalk_result`)을 연다. `SMS_FALLBACK`은 사유만 6시간에 한 번 텔레그램으로 알린다. 26시간이 지나도 결과가 없어 `UNCONFIRMED`로 닫으면 건수만 묶어 텔레그램으로 알린다. 조회가 한 건도 되지 않은 실행이 두 번 이어지면 "알림톡 결과를 조회하지 못하고 있어요"로 알린다(실행 수는 `jobLeases/ops-watch-alimtalk-lookup`). 조회 실패는 정기 작업 실패로 보지 않는다. 두 알림 모두 09:00~21:00에 하루 한 번만 보낸다.
 - 공식 문서가 성공일 때의 `rslt` 값을 밝히지 않아 결과를 셋으로 나눈다. `0`이거나 성공 문구면 전달, 대체문자 번호(`smid`)가 있거나 `rslt_message`가 분명한 실패 문구(실패·않음·차단·불가·없음·오류·초과·거부·만료. "오류 없음" 같은 문구는 뺀다)면 실패, 나머지는 모르는 값이다.
 - 모르는 값은 실패로 보지 않는다. 운영 기록을 열지 않고 `UNCONFIRMED`로 닫으며 받은 `rslt`와 사유를 `resultCheck`에 남긴다. 텔레그램은 09:00~21:00에 값·사유별 건수로 묶어 하루 한 번만 보낸다(그날 뒤에 생긴 것은 다음 날 아침에 보낸다). 번호처럼 보이는 숫자는 지우고 본문은 싣지 않는다.
-- 문자 없는 실패와 모르는 값은 대체문자 번호가 늦게 붙을 수 있어 두 번째 조회에서 확정한다. 대체문자 자체의 도착 여부는 확인하지 않는다.
+- 대체문자 번호가 늦게 붙을 수 있어 첫 조회를 10분 뒤에 한다. 문자 없는 실패와 모르는 값은 그 조회에서 확정한다. 대체문자 자체의 도착 여부는 확인하지 않는다.
 - 직접 근거: `apps/api/src/notifications/alimtalk-result-watch.spec.ts`.
 
 ### 재시도 backoff와 provider 오류 분류 — `NOTIFICATION_RETRY_BACKOFF_POLICY`
