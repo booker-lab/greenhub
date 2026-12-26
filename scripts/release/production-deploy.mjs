@@ -12,6 +12,7 @@
  *
  * `--require-build=true`는 환경 변수만 바꾸고 같은 SHA로 다시 배포할 때 쓴다. 앱 빌드 생략 규칙을 건너뛰어
  * (`skipIgnoreBuildStep=1`) 반드시 새로 빌드하고, 그래도 생략되면 실패한다. 없으면 생략 규칙을 따른다.
+ * workflow에서는 `rebuild` 입력이 이 옵션을 켠다.
  *
  * 자격 증명은 환경 변수로만 받고 출력하지 않는다.
  * - verify-e2e: GITHUB_TOKEN(actions:read)
@@ -625,7 +626,7 @@ async function resolveCanceled({
       deploymentId,
       servedDeploymentId: served.deploymentId,
       sameContentAs: served.sha,
-      reason: '앱 변경 없음(빌드 생략)',
+      reason: '앱 변경 없음(빌드 생략). 빌드 값만 바꿨으면 rebuild를 켜고 다시 실행한다',
     };
   }
   let latest = null;
@@ -635,9 +636,13 @@ async function resolveCanceled({
   } catch {
     // 안내를 좁히는 데만 쓰므로 읽지 못해도 아래 일반 안내로 실패한다.
   }
+  // 손님 앱은 결제 키가 빌드에 들어 있어, 내용이 같은 예전 배포라도 키가 지금 설정과 다를 수 있다.
+  const how =
+    app === 'consumer'
+      ? 'workflow의 rebuild를 켜고 같은 범위를 다시 실행하세요(손님 앱은 결제 키가 빌드에 들어 있어 예전 배포를 다시 연결하지 않습니다).'
+      : `Vercel 대시보드의 Deployments에서 ${latest?.deploymentId}을(를) Promote to Production한 뒤 같은 범위를 다시 실행하세요.`;
   const next = latest
-    ? `${latest.deploymentId}(${latest.sha.slice(0, 8)})의 내용이 지정 SHA와 같습니다. 이 버전을 낼 것이면 ` +
-      `Vercel 대시보드의 Deployments에서 ${latest.deploymentId}을(를) Promote to Production한 뒤 같은 범위를 다시 실행하세요.`
+    ? `${latest.deploymentId}(${latest.sha.slice(0, 8)})의 내용이 지정 SHA와 같습니다. 이 버전을 낼 것이면 ${how}`
     : '누가 취소했거나 예전 버전으로 되돌린 상태일 수 있습니다. 어느 버전을 낼지 먼저 정하세요.';
   throw new Error(
     `Vercel ${app}에 바뀐 내용이 있는데 빌드가 취소됐습니다(${deploymentId}). ${now} ${next}`,
