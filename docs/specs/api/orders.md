@@ -133,12 +133,12 @@ FSM 표만 근거로 Firestore 주문 상태를 직접 수정하지 않는다.
 - **유료 재배송은 결제 완료 전 실제 배송을 다시 시작하면 안 된다.**
 - 해소되지 않은 유료 재배송 보류(결제 전, 또는 결제 후 배송 재개 전)가 열린 `PREPARING` 주문(재배송 준비로 돌린 주문)의 `→ DELIVERY_HELD`는 `409`(기사 요청은 `DRIVER_ORDER_STATE_CONFLICT`)다. 같은 주문이 회차 보류 건수에 두 번 세어지고 재배송비 결제 연결이 끊기는 것을 막는다.
 - 결제 요청 알림을 받은 동안 소비자가 실제 결제 endpoint/UI를 사용할 수 있어야 한다.
-- 유료 재배송까지 실패하면 자동 환불을 추측하지 않고 `REDELIVERY_FAILED` 운영 이슈로 이관한다.
+- 유료 재배송까지 실패하면 자동 환불을 추측하지 않고 `REDELIVERY_FAILED` 운영 이슈로 이관한다. 재배송비를 낸 주문이 다시 고객 책임으로 보류되면 그 보류를 저장하는 트랜잭션에서 기록과 `requiresOperationalReview`·`redeliveryFailureIssueId`·`redeliveryFailureHoldAt`을 함께 남기고 커밋 뒤 알린다(주문당 기록 하나, 사람이 닫은 기록은 새 보류에서만 다시 연다). 재배송비가 없는 보류(기상·판매자 책임)는 결제 없이 다시 배송하므로 남기지 않는다. 직접 증거: `redelivery-failed-again.spec.ts`.
 
 현재 알림 매핑:
 
 - `PREPARING|DELIVERING → DELIVERY_HELD` → `ORDER_DELIVERY_HELD`
-- `DELIVERY_HELD → PREPARING` → `ORDER_REDELIVERY_PAYMENT_REQUESTED`
+- `DELIVERY_HELD → PREPARING` → `ORDER_REDELIVERY_PAYMENT_REQUESTED`(손님이 그 재배송비를 지금 결제할 수 있을 때만. 이미 결제했거나 유료 재배송 뒤 다시 보류한 주문에는 보내지 않는다)
 - `DELIVERY_HELD → DELIVERING` → `ORDER_REDELIVERY_SCHEDULED`
 
 이 매핑은 현재 코드 사실이다. `RoundOrderLifecycleService`와 `OrdersLifecycleService`는 회차 주문의
@@ -366,8 +366,8 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 - 역할: `seller`(스토어 `ownerId` 일치) 또는 `admin`. 다른 스토어 판매자는 403, 다른 스토어의 주문은 404.
 - 본문: `memo`(1~200자, 제어문자 금지, 필수) — 판매자가 손님과 연락한 기록. 손님에게 보내거나 손님 주문 응답(`GET /orders/:id`, `GET /orders`)에 싣지 않는다(손님 응답의 `customerFaultClosure`는 `reasonCode`·`heldAt`·`redeliveryFee`·`closedAt`만).
-- POST는 transaction 전에 현재 보류에 연결된 재배송비가 `PENDING`이면(나이와 관계없이) PortOne에 직접 조회한다(`OrderChargePaymentService.checkPendingChargeBeforeClosure`, 손님 결제 확인과 같은 청구별 10초 하한). `PAID`면 웹훅과 같은 `finalizePaid`로 확정하고 409("재배송비가 결제된 주문은 종결할 수 없습니다"), 조회 실패·시간 초과·가상계좌 대기 등 확정할 수 없으면 409("재배송비 결제 상태를 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요."), 결제 없음(404)·`READY`·`FAILED`·`CANCELLED`면 계속한다(청구를 `FAILED`로 닫지 않는다). GET은 PortOne을 부르지 않는다.
-- 한 transaction에서 판정(`decideCustomerFaultClosure`, GET과 같은 규칙): 회차 주문(`schemaVersion 2` + `roundId`) → 직배송 → 취소 진행 중 아님 → `DELIVERY_HELD`(미해소 보류) 또는 `PREPARING` + 미해소 유료 재배송 → 보류 사유가 `WEATHER`·`PRODUCT_DAMAGED`가 아님 → `customerResponsible === true`와 양수 재배송비·유효한 `heldAt` → 현재 보류의 재배송비 청구(`orderCharges/{redeliveryChargeId}`): `PAID` 거절, 연결 손상·청구 없음·`MISMATCHED`·`REFUNDED`·알 수 없는 값 거절(운영 확인) → 결제 기한(`RECEIPT_REFUSED`는 바로, 그 밖에는 `eligibleAt` = 보류일 서울 날짜 + 4일 00:00 KST, 결제는 보류일 + 3일 끝까지 가능) → `PENDING` 생성 24시간 미만이면 거절("재배송비 결제가 진행 중"), 24시간 이상·`FAILED`·청구 없음은 허용. 구조 조건 실패는 403, 상태·시간·결제 조건 실패는 409. 같은 transaction에서 회차가 `CANCELLED`이거나 회차 취소가 시작됐으면(`cancellation.status` `CANCELLING`·`LOCAL_FAILED`) 409("회차 취소가 진행 중이라 종결할 수 없어요.") — 회차 취소가 그 주문을 환불한다.
+- POST는 transaction 전에 현재 보류에 연결된 재배송비가 `PENDING`이거나 `FAILED`면(나이와 관계없이) PortOne에 직접 조회한다(`OrderChargePaymentService.checkPendingChargeBeforeClosure`, 손님 결제 확인과 같은 청구별 10초 하한). `PAID`면 웹훅과 같은 `finalizePaid`로 확정하고 409("재배송비가 결제된 주문은 종결할 수 없습니다"), 조회 실패·시간 초과·가상계좌 대기 등 확정할 수 없으면 409("재배송비 결제 상태를 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요."), 결제 없음(404)·`READY`·`FAILED`·`CANCELLED`면 계속한다(청구를 `FAILED`로 닫지 않는다). GET은 PortOne을 부르지 않는다.
+- 한 transaction에서 판정(`decideCustomerFaultClosure`, GET과 같은 규칙): 회차 주문(`schemaVersion 2` + `roundId`) → 직배송 → 취소 진행 중 아님 → `DELIVERY_HELD`(미해소 보류) 또는 `PREPARING` + 미해소 유료 재배송 → 보류 사유가 `WEATHER`·`PRODUCT_DAMAGED`가 아님 → `customerResponsible === true`와 양수 재배송비·유효한 `heldAt` → 현재 보류의 재배송비 청구(`orderCharges/{redeliveryChargeId}`): `PAID` 거절, 연결 손상·청구 없음·`MISMATCHED`·`REFUNDED`·알 수 없는 값 거절(운영 확인) → 결제 기한(`RECEIPT_REFUSED`는 바로, 그 밖에는 `eligibleAt` = 보류일 서울 날짜 + 4일 00:00 KST, 결제는 보류일 + 3일 끝까지 가능) → `PENDING`·`FAILED`(실패해도 다시 결제할 수 있어 같게 본다)는 손님이 마지막으로 결제하려 한 때(생성과 `paymentRequestedAt` 가운데 늦은 쪽)부터 24시간 미만이면 거절("재배송비 결제가 진행 중"), 24시간 이상·청구 없음은 허용. 구조 조건 실패는 403, 상태·시간·결제 조건 실패는 409. 같은 transaction에서 회차가 `CANCELLED`이거나 회차 취소가 시작됐으면(`cancellation.status` `CANCELLING`·`LOCAL_FAILED`) 409("회차 취소가 진행 중이라 종결할 수 없어요.") — 회차 취소가 그 주문을 환불한다.
 - 쓰기: `status: CLOSED_UNDELIVERED`, `deliveryHold.resolvedAt`, `customerFaultClosure { reasonCode: RECEIPT_REFUSED|REDELIVERY_FEE_UNPAID, heldAt, redeliveryFee, actorRole, actorId, memo, closedAt }`, `adjustHeldOrderCountInTransaction(-1)` 정확히 한 번. 환불·reservation·round/item capacity 반환 없음.
 - 커밋 뒤 `settlements.createSettlement(order, 'CLOSED_UNDELIVERED')`(이미 있으면 그대로). 지급 보류 대상이 아니다(취소·취소 진행이 아니므로). 같은 요청 재시도(이미 `CLOSED_UNDELIVERED`)는 집계·주문을 건드리지 않고 정산만 맞춘다(`alreadyClosed: true`). 정산 생성이 실패하면 GET이 `reason: ALREADY_CLOSED`와 함께 `settlementMissing: true`(정산 문서 없음)를 주고, 판매자 주문 상세가 "정산 다시 맞추기" 버튼으로 같은 POST를 다시 보낸다.
 - 종결 뒤 PortOne이 확정한 재배송비 결제는 `order-charge-payment`의 "필요 없어진 결제"(`unneeded_charge_refund`)로 기록하고 자동 환불한다. 새 재배송비 결제 생성은 보류가 해소돼 409.

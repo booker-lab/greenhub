@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
 import { getAllowedTransitions, NOTIFICATION_MAP } from './orders.helpers';
 import { OrdersCreateService } from './orders-create.service';
 import { OrdersQueryService } from './orders-query.service';
@@ -1756,9 +1757,8 @@ describe('MVP 회차 주문 흐름 계약', () => {
         },
       }),
     );
-    const { OperationsService } = require('../operations/operations.service');
-    const operations = new OperationsService(firestore, {}, {});
-    const service = new OrderChargesService(firestore, operations);
+    const issueWriter = new OperationIssueWriterService(firestore as never);
+    const service = new OrderChargesService(firestore, issueWriter);
 
     const first = await service.createRedeliveryFeeCharge({
       storeId: 'store-round',
@@ -1773,7 +1773,12 @@ describe('MVP 회차 주문 흐름 계약', () => {
       idempotencyKey: 'redelivery:order-1:retry',
     });
 
-    const chargeWrites = writes.filter((write) => write.path.startsWith('orderCharges/'));
+    // 다시 받아 간 때는 같은 청구에 그 시각만 남긴다.
+    const chargePaths = writes.map((write) => write.path).filter((p) => p.startsWith('orderCharges/'));
+    expect(new Set(chargePaths).size).toBe(1);
+    const chargeWrites = writes.filter(
+      (write) => write.path.startsWith('orderCharges/') && write.op === 'set',
+    );
     expect(chargeWrites).toHaveLength(1);
     expect(chargeWrites[0].data).toMatchObject({
       type: 'REDELIVERY_FEE',
@@ -1827,8 +1832,7 @@ describe('MVP 회차 주문 흐름 계약', () => {
         },
       }),
     );
-    const { OperationsService } = require('../operations/operations.service');
-    const service = new OrderChargesService(firestore, new OperationsService(firestore, {}, {}));
+    const service = new OrderChargesService(firestore, new OperationIssueWriterService(firestore as never));
 
     await expect(
       service.createRedeliveryFeeCharge({
@@ -1996,9 +2000,8 @@ describe('MVP 회차 주문 흐름 계약', () => {
         },
       }),
     );
-    const { OperationsService } = require('../operations/operations.service');
-    const operations = new OperationsService(firestore, {}, {});
-    const service = new OrderChargesService(firestore, operations);
+    const issueWriter = new OperationIssueWriterService(firestore as never);
+    const service = new OrderChargesService(firestore, issueWriter);
     await service.createRedeliveryFeeCharge({
       storeId: 'store-round',
       orderId: 'order-1',
@@ -2060,9 +2063,8 @@ describe('MVP 회차 주문 흐름 계약', () => {
         },
       }),
     );
-    const { OperationsService } = require('../operations/operations.service');
-    const operations = new OperationsService(firestore, {}, {});
-    const service = new OrderChargesService(firestore, operations);
+    const issueWriter = new OperationIssueWriterService(firestore as never);
+    const service = new OrderChargesService(firestore, issueWriter);
 
     await expect(
       service.createRedeliveryFeeCharge({
@@ -2092,9 +2094,8 @@ describe('MVP 회차 주문 흐름 계약', () => {
         },
       }),
     );
-    const { OperationsService } = require('../operations/operations.service');
-    const operations = new OperationsService(firestore, {}, {});
-    const service = new OrderChargesService(firestore, operations);
+    const issueWriter = new OperationIssueWriterService(firestore as never);
+    const service = new OrderChargesService(firestore, issueWriter);
 
     await expect(
       service.createRedeliveryFeeCharge({

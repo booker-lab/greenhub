@@ -732,8 +732,9 @@ describe('OrdersQueryService 조회 권한', () => {
   it.each([
     ['PENDING', { canPay: true, paid: false, requiresRecovery: false }],
     ['PAID', { canPay: false, paid: true, requiresRecovery: false }],
-    ['FAILED', { canPay: false, paid: false, requiresRecovery: true }],
-  ] as const)('%s current charge의 semantic을 그대로 제공한다', async (chargeStatus, expected) => {
+    // 실패로 닫힌 청구도 다시 결제할 수 있다. 손님 앱이 읽을 수 있게 PENDING으로 답한다.
+    ['FAILED', { status: 'PENDING', canPay: true, paid: false, requiresRecovery: false }],
+  ] as const)('%s current charge의 semantic을 제공한다', async (chargeStatus, expected) => {
     const holdAt = '2026-08-26T00:00:00.000Z';
     const paymentRecords: RecordMap = {
       'orders/payment-order': {

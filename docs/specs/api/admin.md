@@ -86,7 +86,7 @@ GET /admin/work-queue
 멈춘 취소의 기준:
 
 - `cancellation.status`가 `REFUND_FAILED`·`LOCAL_FAILED`면 바로 넣는다.
-- `REFUNDING`은 10분 작업의 멈춘 취소 알림과 같은 판정이다(`payments.md` §8 `멈춘 취소 알림`): `refundClaim.expiresAt` + 10분, 없으면 `cancellation.updatedAt` + 30분.
+- 아래까지 모두 10분 작업의 멈춘 취소 알림과 같은 판정이다(`isStoppedCancellation()`, `payments.md` §8 `멈춘 취소 알림`). `REFUNDING`은 `refundClaim.expiresAt` + 10분, 없으면 `cancellation.updatedAt` + 30분.
 - `LOCAL_PENDING`은 환불 뒤 같은 요청 안에서 끝나는 단계라 소유 기한이 없다. `cancellation.updatedAt` + 30분으로 본다.
 - 배송 후 환불은 같은 `cancellation.status`에 기록되므로 함께 찾고 `kind: 'post_delivery_refund'`로 구분한다.
 - 재배송비 환불은 주문이 아니라 `orderCharges.refundClaim`에 남는다. 10분 작업이 사람에게 넘겼거나(`expiresAt` 비움) 기한 뒤 10분이 지나도 `PAID`면 `kind: 'redelivery_charge_refund'`로 넣는다. 주문 취소도 멈춘 주문이면 줄은 하나다(주문 취소를 다시 누르면 재배송비도 환불한다).
