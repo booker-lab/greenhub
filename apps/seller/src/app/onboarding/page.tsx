@@ -5,7 +5,7 @@ import { Store } from 'lucide-react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useFirebaseReady } from '@/app/providers';
 import { notify } from '@/components/AppToaster';
 import { PageHeader } from '@/components/PageHeader';
@@ -13,7 +13,7 @@ import { LoadingState, ReadFailedState } from '@/components/StateViews';
 import { ApiError, apiJson } from '@/lib/api';
 import { logout } from '@/lib/logout';
 import { confirmSessionStore } from '@/lib/onboarding-session';
-import { useTokenRef } from '@/lib/use-token-ref';
+import { useStoreDraft } from '@/lib/use-store-draft';
 import { Button } from '../../components/Button';
 import { Field, FieldLabel } from '../../components/Field';
 import {
@@ -51,6 +51,27 @@ function TextField({
   );
 }
 
+const EMPTY_FORM = {
+  name: '',
+  ceoName: '',
+  phone: '',
+  address: '',
+  businessNumber: '',
+  logoUrl: '',
+};
+type ProfileForm = typeof EMPTY_FORM;
+
+function toForm(store: { [K in keyof ProfileForm]?: string | null }): ProfileForm {
+  return {
+    name: store.name ?? '',
+    ceoName: store.ceoName ?? '',
+    phone: store.phone ?? '',
+    address: store.address ?? '',
+    businessNumber: store.businessNumber ?? '',
+    logoUrl: store.logoUrl ?? '',
+  };
+}
+
 export default function OnboardingPage() {
   const { data: session, update } = useSession();
   const router = useRouter();
@@ -58,7 +79,6 @@ export default function OnboardingPage() {
   useFirebaseReady();
   const [loading, setLoading] = useState(false);
   const [logoUploading, setLogoUploading] = useState(false);
-  const [logoPreview, setLogoPreview] = useState('');
   const [error, setError] = useState('');
   // 이 화면에서 방금 만든 가게. 세션에 반영되기 전 다시 저장해 가게가 두 번 생기지 않게 막는다.
   const [createdStoreId, setCreatedStoreId] = useState<string | null>(null);
@@ -66,47 +86,17 @@ export default function OnboardingPage() {
   // 가게가 이미 있으면 설정 > 사업자 프로필 수정으로 들어온 것 — 처음 등록과 제목·버튼·돌아갈 곳이 다르다.
   // 방금 만든 가게가 세션에 실려도 판매자 화면으로 넘어가기 전까지는 등록 화면을 유지한다.
   const isEdit = !!session?.user.storeId && !createdStoreId;
-  const [loaded, setLoaded] = useState(false);
-  const [loadFailed, setLoadFailed] = useState(false);
 
-  const [form, setForm] = useState({
-    name: '',
-    ceoName: '',
-    phone: '',
-    address: '',
-    businessNumber: '',
-    logoUrl: '',
-  });
-
-  // 토큰 갱신만으로 매장 정보를 다시 읽어 고치는 중인 프로필을 덮지 않는다(매장이 바뀌면 다시 읽는다).
-  const { tokenRef, hasToken } = useTokenRef(session?.user.accessToken);
-
-  useEffect(() => {
-    const storeId = session?.user.storeId;
-    const token = tokenRef.current;
-    if (!storeId || !hasToken || loadFailed) return;
-    apiJson<{
-      name?: string;
-      ceoName?: string;
-      phone?: string;
-      address?: string;
-      businessNumber?: string;
-      logoUrl?: string;
-    }>(`/stores/${storeId}`, token)
-      .then((data) => {
-        setForm({
-          name: data.name ?? '',
-          ceoName: data.ceoName ?? '',
-          phone: data.phone ?? '',
-          address: data.address ?? '',
-          businessNumber: data.businessNumber ?? '',
-          logoUrl: data.logoUrl ?? '',
-        });
-        if (data.logoUrl) setLogoPreview(data.logoUrl);
-        setLoaded(true);
-      })
-      .catch(() => setLoadFailed(true));
-  }, [session?.user.storeId, hasToken, tokenRef, loadFailed]);
+  // 가게가 없을 때 쓰는 첫 등록 양식. 가게가 있으면 저장된 정보를 읽어 그 가게의 양식을 쓴다.
+  const [newForm, setNewForm] = useState(EMPTY_FORM);
+  const {
+    draft: savedForm,
+    failed: loadFailed,
+    setDraft: setSavedForm,
+    reload,
+  } = useStoreDraft(session?.user.storeId, session?.user.accessToken, '', toForm);
+  const form = savedForm ?? newForm;
+  const setForm = savedForm ? setSavedForm : setNewForm;
 
   async function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -135,7 +125,6 @@ export default function OnboardingPage() {
       const jpeg = await reencodeImageToJpeg(file, LOGO_IMAGE_ENCODE);
       await uploadBytes(storageRef, jpeg, { contentType: 'image/jpeg' });
       const url = await getDownloadURL(storageRef);
-      setLogoPreview(url);
       setForm((prev) => ({ ...prev, logoUrl: url }));
     } catch (e) {
       setError(
@@ -229,7 +218,7 @@ export default function OnboardingPage() {
   }
 
   // 저장된 정보를 읽기 전에는 고치는 양식을 보이지 않는다. 빈 칸으로 저장하면 원래 정보를 지운다.
-  if (isEdit && !loaded) {
+  if (isEdit && !savedForm) {
     return (
       <main style={{ minHeight: '100vh', backgroundColor: 'var(--frame)' }}>
         <PageHeader
@@ -241,7 +230,7 @@ export default function OnboardingPage() {
           {loadFailed ? (
             <ReadFailedState
               text="사업자 정보를 불러오지 못했어요"
-              onRetry={() => setLoadFailed(false)}
+              onRetry={reload}
               retryLabel="다시 불러오기"
             />
           ) : (
@@ -307,10 +296,10 @@ export default function OnboardingPage() {
                     position: 'relative',
                   }}
                 >
-                  {logoPreview ? (
+                  {form.logoUrl ? (
                     <Image
                       fill
-                      src={logoPreview}
+                      src={form.logoUrl}
                       alt="로고 미리보기"
                       sizes="80px"
                       style={{ objectFit: 'cover' }}

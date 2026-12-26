@@ -89,6 +89,8 @@ export default function DailyCapsPage() {
     // 달을 빨리 넘기면 늦게 온 앞 달의 응답은 버린다.
     let current = true;
     setCaps(null);
+    // 화면에 없는 날짜를 저장하지 않게 고치던 날짜를 닫는다.
+    setEditing(null);
     const mm = String(month + 1).padStart(2, '0');
     const from = `${year}-${mm}-01`;
     const daysInMonth = new Date(year, month + 1, 0).getDate();
@@ -139,7 +141,7 @@ export default function DailyCapsPage() {
         body: JSON.stringify({ totalCap }),
       });
       setCaps((prev) => prev && { ...prev, [date]: { ...prev[date], date, totalCap } });
-      setEditing(null);
+      setEditing((current) => (current === date ? null : current));
     } catch (e) {
       notify({
         color: 'red',

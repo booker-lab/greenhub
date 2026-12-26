@@ -532,7 +532,7 @@ const SALE_ROUNDS = [
   saleRound('round-draft', '11월 10일 배송 회차(작성 중)', 'DRAFT', {
     orderOpenAt: hoursFromNow(154),
     orderCloseAt: hoursFromNow(240),
-    auctionAt: hoursFromNow(247),
+    auctionAt: hoursFromNow(248),
     deliveryStartAt: hoursFromNow(264),
     deliveryEndAt: hoursFromNow(273),
   }),
@@ -581,7 +581,7 @@ const SALE_ROUNDS = [
     {
       orderOpenAt: hoursFromNow(322),
       orderCloseAt: hoursFromNow(408),
-      auctionAt: hoursFromNow(415),
+      auctionAt: hoursFromNow(416),
       deliveryStartAt: hoursFromNow(432),
       deliveryEndAt: hoursFromNow(441),
     },

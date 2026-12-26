@@ -36,7 +36,7 @@ describe('AdminBanner read recovery wiring', () => {
   });
 
   it('read success는 banner에 반영된다', () => {
-    expect(bannerBlock).toContain('setBanner(await apiJson<AdminBanner | null>');
+    expect(bannerBlock).toMatch(/setBanner\(\s*await apiJson<AdminBanner \| null>/);
     expect(clientSource).toContain('hydratedRef');
     expect(clientSource).toContain('hydratedRef.current !== banner');
     expect(clientSource).toContain('setForm((prev) => ({ ...prev, ...banner }))');
