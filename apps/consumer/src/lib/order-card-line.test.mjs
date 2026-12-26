@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
+import { createSourceLoader } from '../test-support/load-source.mjs';
 
 async function loadModule(fileName, requireForTest) {
   const source = await readFile(new URL(`./${fileName}`, import.meta.url), 'utf8');
@@ -21,6 +22,7 @@ const holdNoticeModule = await loadModule('order-delivery-hold-notice.ts', () =>
 const { CANCELLATION_IN_PROGRESS_STATUSES } = holdNoticeModule;
 const deliveryDateModule = await loadModule('order-delivery-date.ts', (specifier) => {
   if (specifier === '@/lib/order-delivery-hold-notice') return holdNoticeModule;
+  if (specifier === '@/lib/round-schedule-label') return createSourceLoader()(specifier);
   throw new Error(`예상하지 못한 모듈 요청: ${specifier}`);
 });
 const { orderCardHeadline, orderCardMethodLine, orderCardOrderedLabel } = await loadModule(

@@ -12,6 +12,7 @@ import OrderSuccessGuide from '@/components/benchmark/OrderSuccessGuide';
 import SiteHeader from '@/components/SiteHeader';
 import { useCart } from '@/hooks/useCart';
 import { useOrderStatus } from '@/hooks/useOrderStatus';
+import { usePublicSaleRound } from '@/hooks/useSaleRounds';
 import { buyAgainPlaceOfOrder } from '@/lib/buy-again-place';
 import { isFeatureOn } from '@/lib/features';
 import { formatCancelReason, isPaymentTimeoutCancelled } from '@/lib/order-cancel-reason';
@@ -324,6 +325,12 @@ function OrderSuccessContent() {
   // 오지 않으므로 도착 약속(아래 배송 안내)을 보이지 않는다.
   const displayStatus = validOrder ? orderDisplayStatus(validOrder) : null;
   const cancelling = displayStatus === 'CANCELLING';
+  // 배송 안내의 도착 시각은 그 회차의 것이다. 회차를 읽지 못하면 날짜만 약속한다.
+  const { round } = usePublicSaleRound(
+    successOrder?.isRoundOrder ? (order?.storeId ?? null) : null,
+    order?.roundId ?? null,
+  );
+  const deliveryEndAt = round?.schedule.deliveryEndAt ?? null;
   // 주문 완료의 굵은 도착일 줄. 날짜를 읽을 수 있을 때만 MY 주문 카드와 같은 표기를 쓴다("11월 24일(화) 도착 예정").
   const arrivalHeadline =
     validOrder && formatOrderDeliveryDate(order?.requestedDeliveryDate)
@@ -533,7 +540,7 @@ function OrderSuccessContent() {
                   )}
                   <p className="m-0" style={SECONDARY}>
                     {/* 날짜는 주문의 배송 예정일에서 읽는다(읽지 못하면 고정 문구). */}
-                    {formatOrderDeliveryNotice(order?.requestedDeliveryDate)}
+                    {formatOrderDeliveryNotice(order?.requestedDeliveryDate, deliveryEndAt)}
                   </p>
                 </div>
               )}
@@ -575,7 +582,10 @@ function OrderSuccessContent() {
               </div>
 
               {!cancelling && isFeatureOn('order-success-guide') && (
-                <OrderSuccessGuide requestedDeliveryDate={order?.requestedDeliveryDate ?? null} />
+                <OrderSuccessGuide
+                  requestedDeliveryDate={order?.requestedDeliveryDate ?? null}
+                  deliveryEndAt={deliveryEndAt}
+                />
               )}
             </>
           )}
@@ -611,23 +621,28 @@ function OrderSuccessContent() {
         </div>
       )}
 
-      {paymentFailure && (
-        <div className={`${retryPath ? 'mt-8' : 'mt-2'} ${ACTIONS}`}>
-          {retryPath && (
-            <Button className={PRIMARY_ACTION} onClick={() => router.replace(retryPath)}>
-              다시 결제하기
-            </Button>
-          )}
+      {paymentFailure && retryPath && (
+        <div className={`mt-8 ${ACTIONS}`}>
+          <Button className={PRIMARY_ACTION} onClick={() => router.replace(retryPath)}>
+            다시 결제하기
+          </Button>
           <Button
             variant="ghost"
             size="md"
-            // 다시 결제하기가 없으면 버튼 글자를 위 안내 글의 왼쪽 선에 맞춘다.
-            className={`${HOME_ACTION} ${retryPath ? '' : 'pc:-ml-5'}`}
+            className={HOME_ACTION}
             onClick={() => router.push('/')}
           >
             홈으로
           </Button>
         </div>
+      )}
+
+      {/* 다른 브라우저로 돌아와 다시 결제할 곳을 모르면, 결제를 이어 갈 수 있는 주문 내역으로 보낸다. */}
+      {paymentReturn?.kind === 'failure' && !retryPath && (
+        <OrderResultActions
+          onOrders={() => router.push('/mypage')}
+          onHome={() => router.push('/')}
+        />
       )}
 
       {unpaidItemCount > 0 && !errorMessage && (

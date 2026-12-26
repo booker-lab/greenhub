@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
+import { createSourceLoader } from '../test-support/load-source.mjs';
 
 async function loadModule(fileName, requireForTest) {
   const source = await readFile(new URL(`./${fileName}`, import.meta.url), 'utf8');
@@ -28,6 +29,7 @@ const {
   orderScheduledDate,
 } = await loadModule('order-delivery-date.ts', (specifier) => {
   if (specifier === '@/lib/order-delivery-hold-notice') return holdNoticeModule;
+  if (specifier === '@/lib/round-schedule-label') return createSourceLoader()(specifier);
   throw new Error(`예상하지 못한 모듈 요청: ${specifier}`);
 });
 
@@ -88,19 +90,29 @@ test('주문 상세 배송 예정일은 ISO 원문 대신 이 형식으로 보�
 
 test('주문 완료 배송 안내는 주문의 배송 예정일로 날짜를 쓴다', () => {
   assert.equal(
-    formatOrderDeliveryNotice('2026-11-10'),
+    formatOrderDeliveryNotice('2026-11-10', '2026-11-10T00:00:00.000Z'),
     '11월 10일(화) 오전 9시까지 문 앞에 배송해요. 경기도 이천시 직접배송 주문이에요.',
   );
   // 수요일 도착 회차
   assert.equal(
-    formatOrderDeliveryNotice('2026-11-11'),
-    '11월 11일(수) 오전 9시까지 문 앞에 배송해요. 경기도 이천시 직접배송 주문이에요.',
+    formatOrderDeliveryNotice('2026-11-11', '2026-11-11T01:30:00.000Z'),
+    '11월 11일(수) 오전 10시 30분까지 문 앞에 배송해요. 경기도 이천시 직접배송 주문이에요.',
   );
   // 시각이 붙은 값은 한국 날짜로 읽는다(UTC 15:00 = 다음 날 한국 0시).
   assert.equal(
-    formatOrderDeliveryNotice('2026-11-09T15:00:00.000Z'),
+    formatOrderDeliveryNotice('2026-11-09T15:00:00.000Z', '2026-11-10T00:00:00.000Z'),
     '11월 10일(화) 오전 9시까지 문 앞에 배송해요. 경기도 이천시 직접배송 주문이에요.',
   );
+});
+
+test('주문 완료 배송 안내는 회차의 도착 시각을 모르거나 날짜가 다르면 시각을 약속하지 않는다', () => {
+  for (const deliveryEndAt of [undefined, null, '', 'not-a-date', '2026-11-17T00:00:00.000Z']) {
+    assert.equal(
+      formatOrderDeliveryNotice('2026-11-10', deliveryEndAt),
+      '11월 10일(화)에 문 앞에 배송해요. 경기도 이천시 직접배송 주문이에요.',
+      String(deliveryEndAt),
+    );
+  }
 });
 
 test('주문 완료 배송 안내는 날짜를 읽지 못하면 고정 문구를 쓴다', () => {

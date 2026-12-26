@@ -1,6 +1,7 @@
 // 주문 상세의 배송 예정일 표시. 주문 완료 안내(OrderSuccessGuide)와 같은 '11월 10일(화)' 형식으로 보인다.
 // 저장값은 보통 'YYYY-MM-DD'(달력 날짜 그대로)이고, 시각이 붙은 ISO 값은 한국 시간(Asia/Seoul) 날짜로 읽는다.
 import { CANCELLATION_IN_PROGRESS_STATUSES } from '@/lib/order-delivery-hold-notice';
+import { formatRoundTime } from '@/lib/round-schedule-label';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
@@ -159,13 +160,33 @@ export const ORDER_DELIVERY_NOTICE_FALLBACK =
   '화요일 오전 9시까지 문 앞에 배송해요. 경기도 이천시 직접배송 주문이에요.';
 
 /**
- * 주문 완료 화면의 배송 안내 본문. 날짜는 주문의 배송 예정일에서 읽는다.
- * 예: "11월 10일(화) 오전 9시까지 문 앞에 배송해요. 경기도 이천시 직접배송 주문이에요."
- * 읽을 수 없으면 고정 문구.
+ * 언제까지 배송하는지. 날짜는 주문의 배송 예정일, 시각은 그 회차의 도착 시각(schedule.deliveryEndAt)이다.
+ * 예: "11월 10일(화) 오전 9시까지". 회차를 읽지 못했거나 도착 시각이 주문의 날짜와 다른 날이면 시각을 약속하지 않고
+ * "11월 10일(화)에"로 쓴다. 배송 예정일을 읽을 수 없으면 null.
  */
-export function formatOrderDeliveryNotice(requestedDeliveryDate: unknown): string {
+export function orderDeliveryBy(
+  requestedDeliveryDate: unknown,
+  deliveryEndAt?: unknown,
+): string | null {
   const day = formatOrderDeliveryDate(requestedDeliveryDate);
-  return day
-    ? `${day} 오전 9시까지 문 앞에 배송해요. 경기도 이천시 직접배송 주문이에요.`
+  if (!day) return null;
+  const time =
+    typeof deliveryEndAt === 'string' && formatOrderDeliveryDate(deliveryEndAt) === day
+      ? formatRoundTime(deliveryEndAt)
+      : null;
+  return time ? `${time}까지` : `${day}에`;
+}
+
+/**
+ * 주문 완료 화면의 배송 안내 본문. 배송 예정일을 읽을 수 없으면 고정 문구.
+ * 예: "11월 10일(화) 오전 9시까지 문 앞에 배송해요. 경기도 이천시 직접배송 주문이에요."
+ */
+export function formatOrderDeliveryNotice(
+  requestedDeliveryDate: unknown,
+  deliveryEndAt?: unknown,
+): string {
+  const by = orderDeliveryBy(requestedDeliveryDate, deliveryEndAt);
+  return by
+    ? `${by} 문 앞에 배송해요. 경기도 이천시 직접배송 주문이에요.`
     : ORDER_DELIVERY_NOTICE_FALLBACK;
 }

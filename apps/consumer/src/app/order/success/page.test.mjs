@@ -149,7 +149,8 @@ const requireForTest = (specifier) => {
     specifier === 'lucide-react' ||
     specifier === 'next/navigation' ||
     specifier === 'next-auth/react' ||
-    specifier === '@/hooks/useOrderStatus'
+    specifier === '@/hooks/useOrderStatus' ||
+    specifier === '@/hooks/useSaleRounds'
   ) {
     return {};
   }
@@ -286,7 +287,7 @@ test('회차 성공 화면은 주문의 배송 예정일로 만든 문 앞 배�
   assert.match(source, /회차 주문번호/);
   assert.match(source, /주문 상품/);
   // 문장과 대체 문구는 lib/order-delivery-date 테스트가 고정한다. 화면은 요일을 직접 쓰지 않는다.
-  assert.match(source, /formatOrderDeliveryNotice\(order\?\.requestedDeliveryDate\)/);
+  assert.match(source, /formatOrderDeliveryNotice\(order\?\.requestedDeliveryDate, deliveryEndAt\)/);
   // 굵은 첫 줄은 MY 주문 카드와 같은 도착일 표기이고, 날짜를 읽지 못할 때만 "배송 안내"를 쓴다(2026-11-20 Q2-A).
   assert.match(source, /orderCardHeadline\(\{/);
   assert.match(source, /\{arrivalHeadline \? \(/);
@@ -327,7 +328,8 @@ test('결제 확인·성공·취소 외 유효 상태는 접수 안내 화면으
   assert.equal(readSuccessOrder({ ...roundOrder, status: 'PREPARING' }, 'round-order-1'), null);
   assert.match(source, /주문이 접수됐어요/);
   assert.match(source, /isReceived && displayStatus && !errorMessage/);
-  assert.equal(source.match(/<OrderResultActions/g)?.length, 3);
+  // 완료, 접수, 다시 결제할 곳을 모르는 결제 실패, 읽지 못함.
+  assert.equal(source.match(/<OrderResultActions/g)?.length, 4);
 });
 
 test('모바일 결제 리다이렉트 성공 복귀는 paymentId(= 주문 ID)로 서버 주문 상태를 조회한다', () => {
@@ -487,7 +489,7 @@ test('주문 완료 화면은 취소 중에 진행 상황·공동구매 확정 �
 });
 
 // 화면을 실제 코드로 그려 버튼을 본다. 주문 조회 결과만 바꿔 넣는다. orderStatus가 null이면 조회도 실제 코드로 돌린다.
-function renderSuccess({ search, orderStatus, session }) {
+function renderSuccess({ search, orderStatus, session, round = () => null }) {
   const pushes = [];
   const tag = (name) => (props) => ({ type: name, props, key: undefined });
   const { load, mount } = createRenderer({
@@ -504,6 +506,7 @@ function renderSuccess({ search, orderStatus, session }) {
     '@/components/Button': { Button: tag('button') },
     '@/components/benchmark/OrderSuccessGuide': { default: () => null },
     '@/components/SiteHeader': { default: () => null },
+    '@/hooks/useSaleRounds': { usePublicSaleRound: (...ids) => ({ round: round(...ids) }) },
     ...(orderStatus !== null && {
       '@/hooks/useOrderStatus': {
         useOrderStatus: () => ({
@@ -632,6 +635,37 @@ test('결제 결과나 주문을 읽지 못하면 주문 내역으로 가는 버
     view.buttons()[0].props.onClick();
     assert.deepEqual(view.pushes, ['/mypage']);
   }
+});
+
+test('다른 브라우저로 돌아와 다시 결제할 곳을 모르면 주문 내역으로 가는 버튼을 먼저 보인다', () => {
+  const view = renderSuccess({ search: 'paymentId=order-1&code=FAILURE_TYPE_PG' });
+  assert.equal(view.title(), '결제가 완료되지 않았어요');
+  assert.deepEqual(view.labels(), ['주문 내역 보기', '홈으로']);
+  view.buttons()[0].props.onClick();
+  assert.deepEqual(view.pushes, ['/mypage']);
+});
+
+test('배송 안내는 그 회차의 도착 시각을 쓰고, 회차를 읽지 못하면 날짜만 말한다', () => {
+  const order = {
+    ...roundOrder,
+    storeId: 'store-1',
+    deliveryMethod: 'direct',
+    requestedDeliveryDate: '2027-01-26',
+  };
+  const asked = [];
+  const open = (round) =>
+    renderSuccess({
+      search: 'orderId=round-order-1',
+      orderStatus: { order },
+      round: (...ids) => {
+        asked.push(ids);
+        return round;
+      },
+    });
+  const ten = open({ schedule: { deliveryEndAt: '2027-01-26T01:00:00.000Z' } });
+  assert.ok(ten.has('1월 26일(화) 오전 10시까지 문 앞에 배송해요.'));
+  assert.deepEqual(asked[0], ['store-1', 'round-1']);
+  assert.ok(open(null).has('1월 26일(화)에 문 앞에 배송해요.'));
 });
 
 test('로그인이 끝난 채 열면 결제 확인 중에 머물지 않고, 로그인을 확인하는 동안에는 기다린다', () => {

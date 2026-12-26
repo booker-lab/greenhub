@@ -1,25 +1,18 @@
 'use client';
 
+import { orderDeliveryBy } from '@/lib/order-delivery-date';
 import KakaoChannelCta from './KakaoChannelCta';
 
 // 주문 완료 안내(order-success-guide): 실제 도착 날짜, 받는 방법, 다음 할 일.
-const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
-
-/** 'YYYY-MM-DD' → '11월 10일(화)'. 형식이 틀리면 null. */
-export function formatDeliveryDay(value: string | null | undefined): string | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? '');
-  if (!match) return null;
-  const [, y, m, d] = match;
-  const weekday = WEEKDAYS[new Date(Date.UTC(Number(y), Number(m) - 1, Number(d))).getUTCDay()];
-  return `${Number(m)}월 ${Number(d)}일(${weekday})`;
-}
-
 export default function OrderSuccessGuide({
   requestedDeliveryDate,
+  deliveryEndAt,
 }: {
   requestedDeliveryDate: string | null;
+  /** 그 회차의 도착 시각. 읽지 못했으면 null이고 날짜만 약속한다. */
+  deliveryEndAt: string | null;
 }) {
-  const day = formatDeliveryDay(requestedDeliveryDate);
+  const by = orderDeliveryBy(requestedDeliveryDate, deliveryEndAt) ?? '화요일 오전 9시까지';
   return (
     <div className="mt-3 flex w-full flex-col gap-3">
       <div
@@ -30,7 +23,7 @@ export default function OrderSuccessGuide({
           className="m-0 p-0 text-base"
           style={{ fontWeight: 'var(--fw-extrabold)', color: 'var(--color-primary-dark)' }}
         >
-          {day ? `${day} 오전 9시까지 문 앞에 둘게요` : '화요일 오전 9시까지 문 앞에 둘게요'}
+          {by} 문 앞에 둘게요
         </p>
         <p className="m-0 mt-1 p-0 text-sm font-normal">
           경기도 이천시 직접배송이에요. 배송을 마치면 문 앞 사진을 MY 주문 내역에 올려 드려요.
