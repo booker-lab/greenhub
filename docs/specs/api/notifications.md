@@ -267,7 +267,7 @@ provider 응답은 `classifyAlimtalkProviderError()`/`classifySmsProviderError()
 - 유효한 전화번호가 없고 주문 연계 알림이면 고객 안내 실패 운영 이슈를 만든다.
 - 외부 발송 결과는 `notifications`에 기록한다.
 - 최종 실패이고 주문이 있으면 `CUSTOMER_NOTICE_FAILED` 계열 운영 이슈를 생성한다.
-- idempotency key가 주어진 알림은 `notificationDeliveries`를 사용해 `PROCESSING`/`SENT` 중복 전달을 차단한다. 서버 여러 대가 같은 키를 동시에 맡으면 소유 기록을 커밋한 한 대만 보낸다.
+- idempotency key가 주어진 알림은 `notificationDeliveries`를 사용해 `PROCESSING`/`SENT` 중복 전달을 차단한다. 서버 여러 대가 같은 키를 동시에 맡으면 소유 기록을 커밋한 한 대만 보낸다. 커밋한 뒤 답을 잃어 트랜잭션이 다시 돌면 저장된 `leaseId`로 자기 소유를 알아보고 보낸다.
 - 실패한 전달은 `FAILED`로 닫히며 후속 운영 처리 대상이 될 수 있다.
 - 서버가 꺼져 `PROCESSING`에 멈춘 전달은 소유 기한(5분)이 지나면 10분 감시 작업이 `NEEDS_VERIFY`로 닫고 "고객 안내 확인 필요" 운영 기록을 연다. 보냈는지 모르므로 다시 보내지 않는다. 접수까지 확인된 것(`lastOutcome=ACCEPTED`)은 `SENT`로 닫는다.
 

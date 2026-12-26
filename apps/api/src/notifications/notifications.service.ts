@@ -736,6 +736,9 @@ export class NotificationsService {
           const fresh = await tx.get(d.ref);
           if (!fresh.exists) return false;
           const freshOrder = fresh.data() as Record<string, unknown>;
+          // 취소를 저장한 뒤 답을 잃고 다시 도는 중이면 이미 미달로 취소돼 있다. 다른 서버가 같은 까닭으로 취소했어도
+          // 안내의 멱등 키가 같아 한 번만 간다.
+          if (freshOrder['status'] === 'CANCELLED' && freshOrder['cancelReason'] === reason) return true;
           if (freshOrder['status'] !== 'RECRUITING') return false;
           if (this.isLegacyCancellationOwned(freshOrder)) return false;
           tx.update(d.ref, { status: 'CANCELLED', cancelReason: reason, updatedAt: now });
@@ -878,7 +881,10 @@ export class NotificationsService {
         // Active lease blocks reclaim. Expired lease (or legacy doc without a
         // parseable expiry, treated as expired to avoid a permanent lock) may
         // be reclaimed with a fresh lease identity.
-        if (Number.isFinite(expiryMillis) && expiryMillis > nowMillis) return null;
+        if (Number.isFinite(expiryMillis) && expiryMillis > nowMillis) {
+          // 저장한 뒤 답을 잃고 다시 도는 중이면 방금 이 호출이 맡은 기록이다.
+          return data?.['leaseId'] === leaseId ? leaseId : null;
+        }
       }
       const leaseExpiresAt = new Date(
         nowMillis + NOTIFICATION_DELIVERY_PROCESSING_LEASE_TTL_MS,
