@@ -28,7 +28,7 @@ interface UseAddressesResult {
 }
 
 export function useAddresses(): UseAddressesResult {
-  const { data: session } = useSession();
+  const { data: session, status } = useSession();
   const [addresses, setAddresses] = useState<SavedAddress[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -41,6 +41,7 @@ export function useAddresses(): UseAddressesResult {
     setActiveToken(token);
     setAddresses([]);
     setError(null);
+    setLoading(Boolean(token));
   }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: tick is an intentional manual-refetch trigger for authoritative GET /auth/me reread
@@ -147,7 +148,8 @@ export function useAddresses(): UseAddressesResult {
 
   return {
     addresses,
-    loading,
+    // 로그인을 확인하는 동안에는 배송지가 없는 것이 아니라 아직 모르는 것이다.
+    loading: loading || status === 'loading',
     error,
     addAddress,
     updateAddress,

@@ -43,7 +43,10 @@ const order = {
 const tag = (name) => (props) => ({ type: name, props, key: undefined });
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-/** latest: 다음에 주문을 읽으면 돌려줄 값(undefined면 읽기 실패). liveRead: 주문 조회도 실제 코드로 돌린다. */
+/**
+ * latest: 다음에 주문을 읽으면 돌려줄 값(undefined면 읽기 실패).
+ * liveRead: 주문 조회와 계정 전환(AccountBoundary)도 실제 코드로 돌린다.
+ */
 function openOrder(first, { rounds = [], arrivalRound = null, liveRead = false } = {}) {
   const server = {
     order: first,
@@ -131,7 +134,13 @@ function openOrder(first, { rounds = [], arrivalRound = null, liveRead = false }
     sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
   };
   const Page = load('@/app/mypage/orders/[id]/_client').default;
-  const view = mount(Page, { params: { id: first.id } });
+  const AccountBoundary = load('@/components/AccountBoundary').default;
+  const Screen = (props) => ({
+    type: AccountBoundary,
+    props: { children: { type: Page, props, key: undefined } },
+    key: undefined,
+  });
+  const view = mount(liveRead ? Screen : Page, { params: { id: first.id } });
   const redraw = () => view.update({});
   view.start();
   const find = (type, text) =>

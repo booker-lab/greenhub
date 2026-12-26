@@ -71,7 +71,10 @@ export function createRenderer(stubs = {}) {
         current = outer;
         return walk(output, id);
       }
-      if (node.type === Fragment) return walk(node.props.children, path);
+      if (node.type === Fragment) {
+        // key가 바뀐 묶음은 새로 뜬 것이라 안의 상태를 잇지 않는다.
+        return walk(node.props.children, node.key === undefined ? path : `${path}#${node.key}`);
+      }
       const entry = { type: node.type, props: node.props, text: '' };
       nodes.push(entry);
       entry.text = walk(node.props.children, `${path}<${node.type}`);

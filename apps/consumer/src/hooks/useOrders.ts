@@ -56,12 +56,11 @@ export function useOrders(): UseOrdersResult {
   const [tick, setTick] = useState(0);
   // 최신 요청 식별자: cleanup된 이전 effect의 stale 응답이 최신 결과를 덮지 않게 한다.
   const requestSequenceRef = useRef(0);
-  // session/user scope: 이전 사용자의 주문이 새 scope 결과로 노출되지 않게 한다.
-  // useAddresses의 token scope 격리와 동일한 계약이다.
+  // 지금 가진 주문을 읽은 손님. 로그인이 끝나거나 바뀌면 비우고, 같은 손님의 로그인이 갱신된 것이면 두고 다시 읽는다.
   const prevScopeRef = useRef<string | null>(null);
   const userId = session?.user?.id;
   const token = session?.user?.accessToken;
-  const scopeKey = userId && token ? `${userId}\0${token}` : null;
+  const scopeKey = userId && token ? userId : null;
 
   const refetch = useCallback(() => {
     setTick((t) => t + 1);

@@ -144,9 +144,8 @@ function mountHook({ orderId = 'order-1', accessToken = 'token-1', fetchImpl, op
   }
 
   /** 로그인이 바뀌어 다시 그린다. 상태를 비우기 전의 첫 그리기가 돌려준 값을 준다. */
-  function signIn(userId, nextToken) {
+  function signIn(nextToken) {
     accessToken = nextToken;
-    options = { ...options, userId };
     render();
     return latest;
   }
@@ -284,50 +283,33 @@ test('일시 실패는 2분 안에서 다시 시도하고 404·권한 오류는 
   }
 });
 
-test('다른 계정으로 바뀌면 새로 읽기 전부터 앞 손님의 주문을 돌려주지 않고, 읽지 못해도 되살리지 않는다', async (t) => {
+test('로그아웃하면 상태를 비우기 전의 첫 그리기부터 읽어 둔 주문을 돌려주지 않는다', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 0 });
   const server = serverReturning('ACCEPTED');
-  const harness = mountHook({ fetchImpl: server.fetch, options: { userId: 'user-a' } });
+  const harness = mountHook({ fetchImpl: server.fetch });
   await harness.settle();
   assert.equal(harness.get().order?.status, 'ACCEPTED');
 
-  server.status = 503;
-  const first = harness.signIn('user-b', 'token-b');
-  assert.deepEqual(
-    [first.order, first.loading, first.status, first.checkedAt],
-    [null, true, 'loading', null],
-  );
-  await harness.settle();
-  assert.deepEqual([harness.get().order, harness.get().status], [null, 'server']);
-
-  // 로그아웃을 거쳐 다른 계정으로 들어와도 같다.
-  server.status = 'ACCEPTED';
-  harness.signIn('user-a', 'token-a2');
-  await harness.settle();
-  assert.equal(harness.get().order?.status, 'ACCEPTED');
-  const signedOut = harness.signIn(undefined, null);
-  assert.deepEqual([signedOut.order, signedOut.loading, signedOut.status], [null, false, 'auth']);
+  const first = harness.signIn(null);
+  assert.deepEqual([first.order, first.loading, first.status], [null, false, 'auth']);
   await harness.settle();
   assert.deepEqual([harness.get().order, harness.get().status], [null, 'auth']);
-  server.status = 503;
-  assert.equal(harness.signIn('user-b', 'token-b2').loading, true);
+
+  // 다시 로그인하면 새로 읽는다.
+  harness.signIn('token-2');
   await harness.settle();
-  assert.equal(harness.get().order, null);
+  assert.equal(harness.get().order?.status, 'ACCEPTED');
   harness.unmount();
 });
 
 test('같은 손님의 로그인이 갱신되거나 확인하는 동안에는 읽어 둔 주문을 그대로 보인다', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 0 });
   const server = serverReturning('ACCEPTED');
-  const harness = mountHook({ fetchImpl: server.fetch, options: { userId: 'user-a' } });
+  const harness = mountHook({ fetchImpl: server.fetch });
   await harness.settle();
   server.status = 503;
-  for (const [userId, token] of [
-    ['user-a', 'token-2'],
-    [undefined, undefined],
-    ['user-a', 'token-3'],
-  ]) {
-    assert.equal(harness.signIn(userId, token).order?.status, 'ACCEPTED');
+  for (const token of ['token-2', undefined, 'token-3']) {
+    assert.equal(harness.signIn(token).order?.status, 'ACCEPTED');
     await harness.settle();
     assert.equal(harness.get().order?.status, 'ACCEPTED');
   }

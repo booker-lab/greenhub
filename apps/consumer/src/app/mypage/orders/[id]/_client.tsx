@@ -373,7 +373,6 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const { order, loading, status, checkedAt, refetch } = useOrderStatus(orderId, accessToken, {
     checkPendingPayment: true,
     watchDelivery: true,
-    userId: session?.user?.id,
   });
   const [cancelOutcome, setCancelOutcome] = useState<CommandOutcome>(IDLE_COMMAND_OUTCOME);
   // 문의하기의 주문번호 복사 결과 문구(빠진 기능 4순위).

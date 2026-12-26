@@ -360,6 +360,24 @@ test('scope 변경 후 실패는 이전 사용자의 주문을 노출하지 않�
   assert.equal(harness.get().loading, false);
 });
 
+test('같은 손님의 로그인이 갱신되면 목록을 비우지 않고 새 토큰으로 다시 읽는다', async () => {
+  const auths = [];
+  const harness = mountHook({
+    session: { user: { id: 'user-1', accessToken: 'token-1' } },
+    fetchImpl: async (_url, init) => {
+      auths.push(init.headers.Authorization);
+      return okResponse([orderA]);
+    },
+  });
+  await harness.settle();
+  harness.setSession({ user: { id: 'user-1', accessToken: 'token-2' } });
+  harness.render();
+  assert.deepEqual(harness.get().orders, [orderA]);
+  await harness.settle();
+  assert.deepEqual(harness.get().orders, [orderA]);
+  assert.deepEqual(auths, ['Bearer token-1', 'Bearer token-2']);
+});
+
 test('session 소멸(logout)은 이전 주문 잔재를 비운다', async () => {
   const userA = { user: { id: 'user-1', accessToken: 'token-1' } };
   const harness = mountHook({

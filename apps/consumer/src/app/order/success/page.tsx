@@ -316,7 +316,6 @@ function OrderSuccessContent() {
   const { order, loading, error, pollingExpired, refetch } = useOrderStatus(orderId, accessToken, {
     checkPendingPayment: true,
     awaitLatePayment: true,
-    userId: session?.user?.id,
   });
   const { items: cartItems } = useCart();
   const buyAgain = buyAgainPlaceOfOrder(cartItems, order);
