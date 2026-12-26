@@ -18,6 +18,7 @@ import { Field, FieldLabel } from '../../../../components/Field';
 import {
   buildDeliveryHoldPayload,
   type DeliveryHoldPayload,
+  deliveryHoldPaymentNotice,
   deliveryHoldResponsibilityFeeHint,
   HOLD_REASON_LABEL,
   type HoldReason,
@@ -33,6 +34,8 @@ interface DeliveryHoldModalProps {
   actionLoading: boolean;
   /** 서버가 거절한 이유(상태 변경·검증 실패) */
   actionError: string | null;
+  /** 앞선 보류의 재배송비를 이미 낸 주문. 재배송비는 한 번만 받으므로 결제 안내가 가지 않는다. */
+  feeAlreadyPaid: boolean;
   onClose: () => void;
   /** 성공하면 true — 부모가 창을 닫고 주문을 다시 읽는다. */
   onSubmit: (deliveryHold: DeliveryHoldPayload) => Promise<boolean>;
@@ -105,6 +108,7 @@ export function DeliveryHoldModal({
   opened,
   actionLoading,
   actionError,
+  feeAlreadyPaid,
   onClose,
   onSubmit,
 }: DeliveryHoldModalProps) {
@@ -127,6 +131,12 @@ export function DeliveryHoldModal({
     reasonCode,
     customerResponsible,
     redeliveryFee,
+  });
+  const paymentNotice = deliveryHoldPaymentNotice({
+    reasonCode,
+    customerResponsible,
+    redeliveryFee,
+    feeAlreadyPaid,
   });
 
   // 창을 새로 열 때마다 빈 입력에서 시작한다.
@@ -262,6 +272,14 @@ export function DeliveryHoldModal({
                 style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-danger)' }}
               >
                 {responsibilityFeeHint}
+              </p>
+            )}
+            {paymentNotice && (
+              <p
+                className={TEXT}
+                style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
+              >
+                {paymentNotice}
               </p>
             )}
             <Field>

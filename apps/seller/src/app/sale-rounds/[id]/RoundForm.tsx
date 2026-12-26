@@ -126,6 +126,8 @@ export function RoundForm({
   const draftKey = roundDraftStorageKey(round.storeId, isNew ? null : round.id);
   const baseUpdatedAt = isNew ? null : round.updatedAt;
   const savingRef = useRef(false);
+  // 방금 저장했는지. 저장된 회차를 다시 받아 폼을 새로 채울 때 "저장 완료"를 한 번 남긴다.
+  const justSavedRef = useRef(false);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingWriteRef = useRef<(() => void) | null>(null);
   // 마지막으로 저장(또는 복원)한 입력. 같은 입력을 다시 쓰지 않고, null이면 저장된 초안이 없다.
@@ -173,7 +175,8 @@ export function RoundForm({
     setDraftNotice(notice);
     setDraftSuspended(false);
     setValidationErrors([]);
-    setSaveFeedback(null);
+    if (justSavedRef.current) justSavedRef.current = false;
+    else setSaveFeedback(null);
     setCopyFeedback(null);
   }, [round, draftEnabled, draftKey, baseUpdatedAt, flushDraft]);
 
@@ -404,6 +407,7 @@ export function RoundForm({
       }
       setDraftSuspended(true);
       setDraftNotice(null);
+      justSavedRef.current = true;
       setSaveFeedback({ kind: 'success', message: '검증된 회차 편집 내용을 저장했습니다.' });
     } catch (error) {
       setSaveFeedback({

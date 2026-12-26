@@ -33,9 +33,11 @@ export function OrdersTab({
 }: OrdersTabProps) {
   const [activeStatus, setActiveStatus] = useState<SettlementFilterKey>('all');
 
+  const fetchStatus = (key: SettlementFilterKey) =>
+    fetchSettlements(undefined, undefined, key === 'all' ? undefined : key);
   const handleChange = (key: SettlementFilterKey) => {
     setActiveStatus(key);
-    fetchSettlements(undefined, undefined, key === 'all' ? undefined : key);
+    fetchStatus(key);
   };
 
   return (
@@ -52,7 +54,10 @@ export function OrdersTab({
         <LoadingState />
       ) : listError ? (
         // 조회 실패를 "내역 없음"으로 보이지 않는다.
-        <ErrorState text={listError} />
+        <ErrorState
+          text="정산 내역을 불러오지 못했어요"
+          onRetry={() => fetchStatus(activeStatus)}
+        />
       ) : settlements.length === 0 ? (
         <EmptyState
           text={activeStatus === 'all' ? '정산 내역이 없습니다' : '이 상태의 정산 내역이 없습니다'}

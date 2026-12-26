@@ -37,22 +37,24 @@ export default function ProductForm(props: ProductFormProps) {
         beforeBack={guard.leave}
         containerSize="lg"
         right={
-          <div className="-mr-2.5 flex shrink-0 items-center">
-            <button
-              type="button"
-              onClick={f.handleDraftReset}
-              className={`${HEADER_BUTTON} text-muted-foreground`}
-            >
-              초기화
-            </button>
-            <button
-              type="button"
-              onClick={f.handleDraftSave}
-              className={`${HEADER_BUTTON} text-(--color-primary-dark)`}
-            >
-              {f.draftSaved ? '저장됨 ✓' : '임시저장'}
-            </button>
-          </div>
+          isNew && (
+            <div className="-mr-2.5 flex shrink-0 items-center">
+              <button
+                type="button"
+                onClick={f.handleDraftReset}
+                className={`${HEADER_BUTTON} text-muted-foreground`}
+              >
+                초기화
+              </button>
+              <button
+                type="button"
+                onClick={f.handleDraftSave}
+                className={`${HEADER_BUTTON} text-(--color-primary-dark)`}
+              >
+                {f.draftSaved ? '저장됨 ✓' : '임시저장'}
+              </button>
+            </div>
+          )
         }
       />
 

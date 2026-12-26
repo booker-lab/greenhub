@@ -21,7 +21,7 @@ import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { PillTabs } from '@/components/PillTabs';
 import { RoundDeadlineStrip } from '@/components/RoundDeadlineStrip';
-import { EmptyState, ErrorState, LoadingState } from '@/components/StateViews';
+import { EmptyState, ErrorState, isUnread, LoadingState } from '@/components/StateViews';
 import { useGroupConfigs } from '@/hooks/useGroupConfigs';
 import { useIsWide } from '@/hooks/useIsWide';
 import { useOrderArchive } from '@/hooks/useOrderArchive';
@@ -129,6 +129,8 @@ export default function OrdersPage() {
   const archiveView = !roundFilter && (isArchiveTab(scope) || searching);
   const archive = useOrderArchive(storeId, archiveView);
   const { loading, refreshing, error } = base;
+  // 한 번도 읽지 못했으면 0건이 아니라 모르는 것이라 건수를 쓰지 않는다.
+  const unread = isUnread(error, base.hasLoaded);
   const phoneSearch = useOrderPhoneSearch(storeId, phoneSearchDigits(searchQuery));
   const { phoneMatchIds, phoneOrders } = phoneSearch;
   const orders = useMemo(() => {
@@ -275,7 +277,9 @@ export default function OrdersPage() {
   };
 
   const groupCount = (group: OrderGroup) =>
-    archiveCountsIncomplete && isArchiveTab(group) ? undefined : scopedGroupCounts[group];
+    unread || (archiveCountsIncomplete && isArchiveTab(group))
+      ? undefined
+      : scopedGroupCounts[group];
   const statusOption = currentStatusOption(activeTab, statusFilter);
   // 검색 중에는 탭·상태·날짜 조건을 쓰지 않으므로 켜진 조건으로도 보이지 않는다.
   const activeFilters = [
@@ -434,7 +438,9 @@ export default function OrdersPage() {
               ...option,
               count:
                 option.key === 'HELD'
-                  ? priorityCounts.deliveryHeld
+                  ? unread
+                    ? undefined
+                    : priorityCounts.deliveryHeld
                   : option.group && groupCount(option.group),
             }))}
             statusKey={statusOption.key}

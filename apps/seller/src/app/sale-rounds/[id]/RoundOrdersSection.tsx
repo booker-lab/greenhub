@@ -4,7 +4,7 @@ import type { Order, SaleRound } from '@greenhub/shared';
 import Link from 'next/link';
 import { useMemo } from 'react';
 import { HINT, SUB_BUTTON } from '@/components/form-parts';
-import { ErrorState, ProblemBox } from '@/components/StateViews';
+import { ErrorState, isUnread, ProblemBox } from '@/components/StateViews';
 import { WorkCard } from '@/components/WorkCard';
 import {
   buildRoundOrderStats,
@@ -48,7 +48,8 @@ export function RoundOrdersSection({
     <WorkCard
       title="이 회차 주문"
       aside={
-        !waiting && (
+        !waiting &&
+        !isUnread(error, roundOrders.length > 0) && (
           <span className="text-sm text-muted-foreground tabular-nums">
             총 {counts.total.toLocaleString()}건
           </span>

@@ -74,7 +74,7 @@ export function RefundConfirmModal({
       warning={
         cancelling
           ? '되돌릴 수 없습니다.'
-          : '결제한 금액 전액을 바로 환불합니다. 되돌릴 수 없습니다.'
+          : '결제한 금액 전액을 바로 환불합니다. 되돌릴 수 없습니다. 결제된 재배송비가 있으면 함께 환불합니다.'
       }
       check={{
         label: '되돌릴 수 없음을 확인했습니다',
