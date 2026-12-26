@@ -15,6 +15,7 @@ import {
 import { FirestoreService } from '../firestore/firestore.service';
 import { StorageService } from '../firestore/storage.service';
 import { resolveRedeliveryFeeActions } from './_lib/redelivery-fee-actions';
+import { refundedPaymentAmount } from './_lib/unrefunded-payment';
 import {
   STORE_ORDER_ACTIVE_STATUSES,
   STORE_ORDER_ARCHIVED_STATUSES,
@@ -134,7 +135,7 @@ export class OrdersQueryService {
   ): Promise<RoundOrderDocument[]> {
     const requester = this.normalizeRequester(requesterInput);
     await this.assertStoreOrderReadAccess(storeId, requester);
-    if (typeof roundId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(roundId)) {
+    if (typeof roundId !== 'string' || !STORE_ORDER_ID_PATTERN.test(roundId)) {
       throw new BadRequestException('roundId가 올바르지 않습니다.');
     }
     // 회차 주문 목록과 같은 storeId·roundId 같음 조건(기존 색인)만 쓴다.
@@ -334,11 +335,30 @@ export class OrdersQueryService {
       return { ...this.withAdminActions(orderId, order, detail), customerFaultClosureEnabled };
     }
     const actions = await this.readCustomerActions(order);
+    const refundedAmount = await this.readRefundedAmount(orderId, order);
     return {
       ...projectConsumerOrder(detail),
       customerFaultClosureEnabled,
       ...actions,
+      ...(refundedAmount === null ? {} : { refundedAmount }),
     };
+  }
+
+  /**
+   * 취소된 주문의 본 결제에서 환불이 끝난 금액. 결제한 주문이었는지 손님 화면이 알 수 있게 한다. 취소되지 않은 주문은
+   * 결제 기록을 읽지 않고, 읽지 못해도 주문 상세 조회는 실패시키지 않는다.
+   */
+  private async readRefundedAmount(
+    orderId: string,
+    order: Record<string, any>,
+  ): Promise<number | null> {
+    if (order['status'] !== 'CANCELLED') return null;
+    try {
+      const snap = await this.firestore.doc(`payments/${orderId}`).get();
+      return refundedPaymentAmount(snap.exists ? snap.data() : null, orderId);
+    } catch {
+      return null;
+    }
   }
 
   /** 관리자 상세에 재배송비로 할 수 있는 일을 싣는다(판매자 상세는 projectSellerOrder가 싣는다). */

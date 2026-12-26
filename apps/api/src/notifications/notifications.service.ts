@@ -731,15 +731,20 @@ export class NotificationsService {
     const cancelledOrderIds = new Set<string>();
     await Promise.all(
       candidates.map(async (d) => {
-        await this.firestore.runTransaction(async (tx) => {
+        // 충돌로 버려진 시도의 판단은 쓰지 않는다. 커밋된 콜백이 돌려준 값만 따른다.
+        const cancelled = await this.firestore.runTransaction(async (tx): Promise<boolean> => {
           const fresh = await tx.get(d.ref);
-          if (!fresh.exists) return;
+          if (!fresh.exists) return false;
           const freshOrder = fresh.data() as Record<string, unknown>;
-          if (freshOrder['status'] !== 'RECRUITING') return;
-          if (this.isLegacyCancellationOwned(freshOrder)) return;
+          // 취소를 저장한 뒤 답을 잃고 다시 도는 중이면 이미 미달로 취소돼 있다. 다른 서버가 같은 까닭으로 취소했어도
+          // 안내의 멱등 키가 같아 한 번만 간다.
+          if (freshOrder['status'] === 'CANCELLED' && freshOrder['cancelReason'] === reason) return true;
+          if (freshOrder['status'] !== 'RECRUITING') return false;
+          if (this.isLegacyCancellationOwned(freshOrder)) return false;
           tx.update(d.ref, { status: 'CANCELLED', cancelReason: reason, updatedAt: now });
-          cancelledOrderIds.add(d.id);
+          return true;
         });
+        if (cancelled) cancelledOrderIds.add(d.id);
       }),
     );
 
@@ -851,32 +856,35 @@ export class NotificationsService {
       `notificationDeliveries/${this.notificationDeliveryId(input.idempotencyKey)}`,
     );
     const leaseId = randomUUID();
-    let acquired: string | null = null;
-    await this.firestore.runTransaction(async (transaction) => {
+    // 다른 서버와 겹쳐 버려진 시도는 소유를 얻지 못했다. 커밋된 콜백이 돌려준 값만 따른다.
+    return this.firestore.runTransaction(async (transaction): Promise<string | null> => {
       const snapshot = await transaction.get(ref);
       const data = snapshot.exists
         ? (snapshot.data() as Record<string, unknown>)
         : null;
       const status = (data?.['status'] as string | null | undefined) ?? null;
       // SENT is provider-accepted terminal (not device DELIVERED). Never re-dispatch.
-      if (status === 'SENT') return;
+      if (status === 'SENT') return null;
       // NEEDS_VERIFY requires manual verification. Lease expiry alone must not
       // trigger blind provider redispatch.
-      if (status === 'NEEDS_VERIFY') return;
-      if (data?.['needsVerify'] === true) return;
+      if (status === 'NEEDS_VERIFY') return null;
+      if (data?.['needsVerify'] === true) return null;
       // ACCEPTED observed but SENT finalize not yet durable (e.g. crash between
       // receipt record and SENT finish). Do not blind-resend; wait for manual
       // verification instead of treating as retryable.
-      if (data?.['lastOutcome'] === 'ACCEPTED') return;
+      if (data?.['lastOutcome'] === 'ACCEPTED') return null;
       const now = this.firestore.Timestamp.now();
       const nowMillis = notificationTimestampMillis(now);
-      if (!Number.isFinite(nowMillis)) return;
+      if (!Number.isFinite(nowMillis)) return null;
       if (status === 'PROCESSING') {
         const expiryMillis = notificationDeliveryLeaseExpiryMillis(data);
         // Active lease blocks reclaim. Expired lease (or legacy doc without a
         // parseable expiry, treated as expired to avoid a permanent lock) may
         // be reclaimed with a fresh lease identity.
-        if (Number.isFinite(expiryMillis) && expiryMillis > nowMillis) return;
+        if (Number.isFinite(expiryMillis) && expiryMillis > nowMillis) {
+          // 저장한 뒤 답을 잃고 다시 도는 중이면 방금 이 호출이 맡은 기록이다.
+          return data?.['leaseId'] === leaseId ? leaseId : null;
+        }
       }
       const leaseExpiresAt = new Date(
         nowMillis + NOTIFICATION_DELIVERY_PROCESSING_LEASE_TTL_MS,
@@ -902,9 +910,8 @@ export class NotificationsService {
         },
         { merge: true },
       );
-      acquired = leaseId;
+      return leaseId;
     });
-    return acquired;
   }
 
   private async recordDeliveryAttempt(

@@ -268,6 +268,10 @@ export class OrdersCreateService {
     const deliveryCity = round['deliveryRegion']?.['city'] as string | undefined;
     this.assertDeliveryCity(dto.deliveryAddress.address, deliveryCity);
 
+    const limitItems: Array<{
+      input: { roundItemId: string; quantity: number };
+      data: Record<string, any>;
+    }> = [];
     const items = await Promise.all(
       dto.roundItems.map(async (input) => {
         if (!Number.isInteger(input.quantity) || input.quantity < 1) {
@@ -293,6 +297,7 @@ export class OrdersCreateService {
           productSnap.exists ? productSnap.data()?.['options'] : undefined,
           input.optionChoiceIds,
         );
+        limitItems.push({ input, data: item });
         const unitPrice = item['roundPrice'] + option.priceDelta;
         return {
           roundItemId: input.roundItemId,
@@ -315,6 +320,12 @@ export class OrdersCreateService {
     if ((counters['reservedItemQuantity'] ?? 0) + (counters['orderedItemQuantity'] ?? 0) + quantityTotal > (limits['maxItemQuantity'] ?? 0)) {
       throw new ConflictException('이번 회차 상품 수량 한도가 마감되었습니다.');
     }
+    // 마감·한도 안내가 먼저 보이도록 주문 만들기와 같이 마지막에 본다.
+    await this.capacity.assertCartWithinCustomerLimits(
+      { storeId, roundId: dto.roundId, userId },
+      limitItems,
+      nowMillis,
+    );
 
     return {
       ok: true,

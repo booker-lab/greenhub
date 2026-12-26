@@ -86,15 +86,40 @@ export function resolvePerCustomerItemLimit(item: Record<string, unknown>): numb
 // 같은 고객이 같은 회차의 한 품목을 이미 가진 수량: 결제 중(만료 전 HELD)과 결제 완료(CONSUMED).
 type CustomerOwnedQuantity = { held: number; paid: number };
 
+/** 소비자 앱 장바구니는 이보다 긴 안내를 그대로 보여 주지 않는다. */
+const CUSTOMER_MESSAGE_MAX_LENGTH = 160;
+
+/** `length`가 상한을 넘으면 글자 단위로 줄이고 끝에 `…`를 붙인다. */
+function shortenToLength(text: string, maxLength: number): string {
+  if (text.length <= maxLength) return text;
+  let shortened = '';
+  for (const character of text) {
+    if (shortened.length + character.length > maxLength - 1) break;
+    shortened += character;
+  }
+  return `${shortened.trimEnd()}…`;
+}
+
+/** 1인 상한 안내. 상품명이 길면 상품명만 줄여 수량과 풀리는 때가 빠지지 않게 한다. */
 function perCustomerItemLimitMessage(
   productName: unknown,
   limit: number,
   owned: CustomerOwnedQuantity,
 ): string {
-  const name =
-    typeof productName === 'string' && productName.trim() !== ''
-      ? `'${productName.trim()}' 상품은`
-      : '이 상품은';
+  const productLabel = typeof productName === 'string' ? productName.trim() : '';
+  if (!productLabel) return describePerCustomerItemLimit('이 상품은', limit, owned);
+  const describe = (label: string) =>
+    describePerCustomerItemLimit(`'${label}' 상품은`, limit, owned);
+  return describe(
+    shortenToLength(productLabel, CUSTOMER_MESSAGE_MAX_LENGTH - describe('').length),
+  );
+}
+
+function describePerCustomerItemLimit(
+  name: string,
+  limit: number,
+  owned: CustomerOwnedQuantity,
+): string {
   const head = `${name} 이번 회차에 한 분당 ${limit}개까지 주문할 수 있어요.`;
   const ownedTotal = owned.held + owned.paid;
   if (ownedTotal <= 0) return `${head} 수량을 줄여 다시 시도해 주세요.`;
@@ -155,6 +180,8 @@ type ReservationRecord = {
   expiresAt: string;
   consumedAt: string | null;
   releasedAt: string | null;
+  /** 손님이 결제하지 않은 주문을 스스로 취소해 풀린 예약. 이 칸이 생기기 전의 예약과 다른 까닭으로 풀린 예약에는 없다. */
+  cancelledUnpaidByCustomer?: true;
   createdAt: string;
   updatedAt: string;
 };
@@ -460,14 +487,59 @@ export class OrderCapacityService {
       nowMillis,
     );
     for (const item of itemRecords) {
-      const limit = resolvePerCustomerItemLimit(item.data);
-      if (limit === null) throw new ConflictException(ITEM_STATE_INVALID_MESSAGE);
-      const alreadyOwned = owned.get(item.input.roundItemId) ?? { held: 0, paid: 0 };
-      if (alreadyOwned.held + alreadyOwned.paid + item.input.quantity > limit) {
-        throw new ConflictException(
-          perCustomerItemLimitMessage(item.data['productNameSnapshot'], limit, alreadyOwned),
+      this.assertWithinCustomerItemLimit(item, owned.get(item.input.roundItemId));
+    }
+  }
+
+  private assertWithinCustomerItemLimit(
+    item: { input: RoundItemInput; data: Record<string, any> },
+    owned: CustomerOwnedQuantity = { held: 0, paid: 0 },
+    resumable = 0,
+  ) {
+    const limit = resolvePerCustomerItemLimit(item.data);
+    if (limit === null) throw new ConflictException(ITEM_STATE_INVALID_MESSAGE);
+    if (owned.held + owned.paid - resumable + item.input.quantity > limit) {
+      throw new ConflictException(
+        perCustomerItemLimitMessage(item.data['productNameSnapshot'], limit, owned),
+      );
+    }
+  }
+
+  /**
+   * 장바구니 확인의 1인 상한. 주문 만들기와 같은 수량·문구로 판정하고 아무것도 쓰지 않는다. 확인 요청에는 결제 시도
+   * ID가 없어 지금 이어 가려는 예약을 가려낼 수 없다. 같은 상품을 같은 수량으로 잡아 둔 결제 대기 예약이 있으면 그
+   * 결제를 이어 가는 것으로 보고 하나를 뺀다. 이어 가는 것이 아니면 주문 만들기가 다시 판정한다. 앱이 묶음과 상품별
+   * 확인의 결과를 맞춰 쓰므로 상품마다 따로 정한다.
+   */
+  async assertCartWithinCustomerLimits(
+    input: { storeId: string; roundId: string; userId: string },
+    items: Array<{ input: RoundItemInput; data: Record<string, any> }>,
+    nowMillis: number,
+  ): Promise<void> {
+    const docs = (await this.customerRoundReservationsQuery(input).get()).docs as Array<{
+      id: string;
+      data(): unknown;
+    }>;
+    const owned = this.customerOwnedItemQuantities(
+      docs,
+      { storeId: input.storeId, idempotencyKey: '' },
+      '',
+      nowMillis,
+    );
+    for (const item of items) {
+      const { roundItemId, quantity } = item.input;
+      const resuming = docs.some((doc) => {
+        const held = doc.data() as Partial<ReservationRecord>;
+        return (
+          held.storeId === input.storeId &&
+          held.status === 'HELD' &&
+          new Date(held.expiresAt ?? '').getTime() > nowMillis &&
+          (held.items ?? []).some(
+            (line) => line.roundItemId === roundItemId && line.quantity === quantity,
+          )
         );
-      }
+      });
+      this.assertWithinCustomerItemLimit(item, owned.get(roundItemId), resuming ? quantity : 0);
     }
   }
 
@@ -637,6 +709,8 @@ export class OrderCapacityService {
       decrementHeld: boolean;
       now?: unknown;
       driverOrder?: boolean;
+      /** 손님이 결제하지 않은 주문을 스스로 취소했다. */
+      cancelledUnpaidByCustomer?: boolean;
     },
   ): Promise<{ reservation: ReservationRecord | null; counters: CapacityCounters | null }> {
     const nowIso = input.now
@@ -777,6 +851,9 @@ export class OrderCapacityService {
       status: 'RELEASED',
       updatedAt: nowIso,
       releasedAt: nowIso,
+      ...(input.cancelledUnpaidByCustomer && !wasConsumed
+        ? { cancelledUnpaidByCustomer: true as const }
+        : {}),
     };
     tx.update(reservationRef, update);
     tx.update(roundRef, { counters: nextCounters, updatedAt: nowIso });
