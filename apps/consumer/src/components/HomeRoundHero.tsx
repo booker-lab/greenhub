@@ -126,7 +126,7 @@ export default function HomeRoundHero({ round, nextRoundNotice, storeName }: Pro
               {/* 지금 단계만 초록이고 나머지는 보조 글자색이다. */}
               <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
                 <span
-                  className="flex min-h-11 flex-row items-center justify-start gap-1.5 text-sm"
+                  className="flex min-h-11 flex-row flex-wrap items-center justify-start gap-x-1.5 text-sm"
                   style={SECONDARY}
                 >
                   {hero.steps.map((step, index) => (
