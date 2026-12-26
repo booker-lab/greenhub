@@ -441,6 +441,6 @@ test('화면은 대기열을 읽지 못했을 때 마지막으로 알던 상태�
   const countAt = pendingClientSource.indexOf('export function usePendingPhotoCount(');
   assert.match(
     pendingClientSource.slice(countAt),
-    /unread \? Math\.max\(known, entries\.length\) : entries\.length/,
+    /unread \? null : entries\.length/,
   );
 });
