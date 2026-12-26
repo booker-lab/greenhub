@@ -12,6 +12,7 @@ import { useRestockSubscriptions, useRoundWishlist } from '@/hooks/useBenchmark'
 import { cartItemWithOtherOption, type RoundCartItem, useCart } from '@/hooks/useCart';
 import { startCheckout } from '@/lib/checkout-start';
 import { fetchOptionAvailability } from '@/lib/benchmark-api';
+import { KAKAO_CHANNEL_NEXT_ROUND_TITLE } from '@/lib/kakao-channel-copy';
 import { optionReplaceConfirmContent } from '@/lib/confirm-dialog-content';
 import { isFeatureOn } from '@/lib/features';
 import { type OptionAvailabilityMap, toAvailabilityMap } from '@/lib/option-availability';
@@ -318,15 +319,15 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
         </p>
       )}
       {notOpenYet && isFeatureOn('open-alert') && (
-        // 아직 열리지 않은 회차는 홈과 같은 안내로 주문이 열리는 소식을 받게 한다.
+        // 아직 열리지 않은 회차는 홈과 같은 안내로 주문이 열리는 소식을 볼 곳을 둔다.
         <div className="mt-3">
           <KakaoChannelCta />
         </div>
       )}
       {!notOpenYet && (showWish || showRestock) && (
-        // 다음 회차 소식은 카카오톡 채널로 받는다(찜·알림 신청은 회차가 바뀌면 이어지지 않는다).
+        // 다음 회차 소식은 카카오톡 채널에서 본다(찜·알림 신청은 회차가 바뀌면 이어지지 않는다).
         <div className="mt-3">
-          <KakaoChannelCta compact title="다음 회차 소식은 카카오톡 채널로 받아 보세요" />
+          <KakaoChannelCta compact title={KAKAO_CHANNEL_NEXT_ROUND_TITLE} />
         </div>
       )}
 

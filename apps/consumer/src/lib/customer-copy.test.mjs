@@ -84,3 +84,17 @@ test('배송 보류의 다음 연락·다음 배송 시각은 회차 일정과 �
   assert.equal(formatRoundTime('2027-01-27T00:00:00.000Z'), '1월 27일(수) 오전 9시');
   assert.equal(formatRoundTime('2027-01-26T15:00:00.000Z'), '1월 26일(화) 밤 12시');
 });
+
+test('카카오톡 채널 안내는 메시지를 보내 준다고 말하지 않고, 글을 한곳에서만 쓴다', async () => {
+  const copy = Object.values(load('@/lib/kakao-channel-copy'));
+  for (const text of copy) assert.doesNotMatch(text, /알려|보내|받아|알림/, text);
+  for (const file of [
+    '../components/benchmark/KakaoChannelCta.tsx',
+    '../components/benchmark/OrderSuccessGuide.tsx',
+    '../app/mypage/wishlist/page.tsx',
+    '../app/products/[id]/_components/RoundDirectProductActions.tsx',
+  ]) {
+    const source = await readFile(new URL(file, import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /(?:title|description)\s*=\s*\{?['"][^'"]*(?:카카오톡|채널)/, file);
+  }
+});

@@ -15,6 +15,7 @@ import { useProducts } from '@/hooks/useProducts';
 import { useQuickAdd } from '@/hooks/useQuickAdd';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { isFeatureOn } from '@/lib/features';
+import { KAKAO_CHANNEL_NEXT_ROUND_TITLE, KAKAO_CHANNEL_WISHLIST_DETAIL } from '@/lib/kakao-channel-copy';
 import { addedToCartMessage } from '@/lib/korean-particle';
 import { combineLoads, saleRoundsLoad } from '@/lib/load-state';
 import { MyPageBackButton } from '../_back-button';
@@ -137,8 +138,8 @@ function WishlistContent() {
 
       <div className="mt-8">
         <KakaoChannelCta
-          title="다음 회차 소식은 카카오톡 채널로 받아 보세요"
-          description="찜은 회차가 바뀌면 이어지지 않아요. 채널을 추가하면 새 회차가 열릴 때 알려드려요."
+          title={KAKAO_CHANNEL_NEXT_ROUND_TITLE}
+          description={KAKAO_CHANNEL_WISHLIST_DETAIL}
         />
       </div>
     </div>

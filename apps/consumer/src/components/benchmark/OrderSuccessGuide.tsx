@@ -1,5 +1,6 @@
 'use client';
 
+import { KAKAO_CHANNEL_NEXT_ROUND_TITLE } from '@/lib/kakao-channel-copy';
 import { orderDeliveryBy } from '@/lib/order-delivery-date';
 import KakaoChannelCta from './KakaoChannelCta';
 
@@ -41,7 +42,7 @@ export default function OrderSuccessGuide({
           <li>꽃이나 잎에 문제가 있으면 사진과 함께 고객센터로 알려 주세요.</li>
         </ol>
       </div>
-      <KakaoChannelCta compact title="배송 소식과 관리 팁을 카카오톡으로 받아요" />
+      <KakaoChannelCta compact title={KAKAO_CHANNEL_NEXT_ROUND_TITLE} />
     </div>
   );
 }
