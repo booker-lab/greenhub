@@ -81,7 +81,7 @@ export interface CheckoutFormProps {
   onPaymentMethodChange: (m: PaymentMethod) => void;
   isLoading: boolean;
   canPay: boolean;
-  /** 결제 버튼 위 안내. kind가 canceled(고객이 결제창을 닫음)면 중립 면, failed면 빨강 면으로 그린다. */
+  /** 결제 버튼 위 안내. kind가 canceled(고객이 결제창을 닫음, 회차가 다시 열림)면 중립 면, failed면 빨강 면으로 그린다. */
   error: PaymentFailureNotice | null;
   /** 오류 안내 아래에 둘 다음 행동(예: 결제 예약 한도로 막혔을 때 주문 내역으로 가기, C-02). 오류가 있을 때만 보인다. */
   errorAction?: ReactNode;

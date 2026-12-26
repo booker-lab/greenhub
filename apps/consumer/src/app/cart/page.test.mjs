@@ -90,7 +90,8 @@ const requireForTest = (specifier) => {
     specifier === 'lucide-react' ||
     specifier === '@/hooks/useSaleRounds' ||
     specifier === '@/lib/checkout-start' ||
-    specifier === '@/lib/round-schedule-label'
+    specifier === '@/lib/round-schedule-label' ||
+    specifier === '@/lib/session-login'
   ) {
     return {};
   }
@@ -531,29 +532,33 @@ test('수량 변경은 마지막 수량만 검증하도록 요청을 잠시 미�
   assert.match(source, /clearTimeout\(timer\)/);
 });
 
-test('확인 요청이 실패한 상품이 있을 때만 "다시 확인"을 보이고, 확인하는 동안은 누를 수 없다', () => {
+test('확인에 실패했거나 자리가 풀리면 살 수 있는 상품이 있을 때만 "다시 확인"을 보이고, 확인하는 동안은 누를 수 없다', () => {
   const unverified = {
     status: 'unavailable',
     reason: '구매 가능 여부를 아직 확인하지 못했어요. 잠시 후 다시 시도해 주세요.',
   };
   const key = cartItemKey(roundItem);
-  assert.equal(validationRetryState({ status: 'ready', items: { [key]: unverified } }), 'ready');
+  const stateOf = (item, roundOrderClosed, status = 'ready') =>
+    validationRetryState({ status, items: item ? { [key]: item } : {} }, roundOrderClosed);
+  assert.equal(stateOf(unverified, false), 'ready');
+  assert.equal(stateOf(unverified, true), 'ready');
   // 다시 확인하는 동안은 앞선 실패 안내를 둔 채 버튼만 "확인 중"으로 막는다.
-  assert.equal(
-    validationRetryState({ status: 'loading', items: { [key]: unverified } }),
-    'checking',
-  );
-  // 실패가 아니거나 다시 확인해도 바뀌지 않는 사유(마감·로그인 필요)면 버튼을 두지 않는다.
+  assert.equal(stateOf(unverified, false, 'loading'), 'checking');
+  // 자리나 수량이 모자란 것은 회차가 끝나기 전까지만 다시 확인할 까닭이 있다.
+  for (const reason of ['판매가 마감됐어요.', '요청한 수량을 구매할 수 없어요.']) {
+    assert.equal(stateOf({ status: 'unavailable', reason }, false), 'ready');
+    assert.equal(stateOf({ status: 'unavailable', reason }, true), 'hidden');
+  }
+  // 실패가 아니거나 다시 확인해도 바뀌지 않는 사유면 버튼을 두지 않는다.
   for (const item of [
     { status: 'eligible', currentUnitPrice: 23000 },
     { status: 'price_changed', currentUnitPrice: 25000, reason: '가격이 바뀌어 확인이 필요해요.' },
-    { status: 'unavailable', reason: '판매가 마감됐어요.' },
     { status: 'unavailable', reason: '로그인 후 구매 가능 여부를 확인해 주세요.' },
   ]) {
-    assert.equal(validationRetryState({ status: 'ready', items: { [key]: item } }), 'hidden');
+    assert.equal(stateOf(item, false), 'hidden');
   }
-  assert.equal(validationRetryState({ status: 'loading', items: {} }), 'hidden');
-  assert.equal(validationRetryState({ status: 'idle', items: {} }), 'hidden');
+  assert.equal(stateOf(null, false, 'loading'), 'hidden');
+  assert.equal(stateOf(null, false, 'idle'), 'hidden');
 });
 
 test('"다시 확인"은 같은 확인을 바로 다시 실행하고, 확인 중에는 다시 보내지 않는다', () => {

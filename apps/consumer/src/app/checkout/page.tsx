@@ -57,6 +57,7 @@ import {
   isPendingItemLimitMessage,
   isRoundCapacityMessage,
   msUntilRoundOrderClose,
+  needsItemChange,
   ROUND_ORDER_CLOSED_MESSAGE,
 } from '@/lib/checkout-round-closed';
 import { attachCheckoutOrder, currentCheckoutStart } from '@/lib/checkout-start';
@@ -895,6 +896,8 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
     !!schedule,
     buyAgainAt.inCart,
   );
+  const roundItemsChanged =
+    scheduleError === ROUND_CHANGED_PAY_MESSAGE || scheduleError === ROUND_CHANGED_BUY_NOW_MESSAGE;
   const staleDetail = staleRoundsDetail(saleRounds.error);
   // 내 결제 대기 주문이 마지막 자리나 1인 상한을 잡고 있어 막힌 것일 수 있다. 그러면 그 주문을 이어서 결제하게 한다.
   const pendingOrder = usePendingRoundOrder({
@@ -911,8 +914,11 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
   const resumeOrder = pendingOrder.order;
   // 마감 안내가 보이면 같은 뜻의 오류(API 거절 문구·회차 확인 안내)를 겹쳐 보이지 않는다.
   // 거절된 뒤 회차를 새로 읽어 보니 주문을 받고 있으면 마감 문구 대신 다시 눌러 달라고 한다.
-  const payError =
-    roundOrderClosed && !roundClosed ? failedPaymentNotice(ROUND_REOPENED_MESSAGE) : error;
+  // 실패가 아니라 다시 살 수 있다는 소식이라 빨강 면이 아닌 중립 면에 둔다.
+  const payError: PaymentFailureNotice | null =
+    roundOrderClosed && !roundClosed
+      ? { kind: 'canceled', message: ROUND_REOPENED_MESSAGE }
+      : error;
   const formError =
     roundClosed || resumeOrder
       ? null
@@ -961,6 +967,16 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
             onClick={() => router.push(CHECKOUT_HOLD_LIMIT_ORDERS_PATH)}
           >
             {CHECKOUT_HOLD_LIMIT_ORDERS_LABEL}
+          </Button>
+        ) : formError && (scheduleError ? roundItemsChanged : needsItemChange(formError.message)) ? (
+          // 상품이나 수량을 바꿔야 하는 안내에는 바꾸러 갈 곳을 둔다. 결제 화면에서는 고칠 수 없다.
+          <Button
+            variant="outline"
+            size="md"
+            className="mt-3 w-full"
+            onClick={() => router.push(buyAgainAt.href)}
+          >
+            {buyAgainAt.label}
           </Button>
         ) : undefined
       }

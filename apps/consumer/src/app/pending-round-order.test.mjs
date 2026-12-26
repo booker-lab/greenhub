@@ -392,6 +392,32 @@ test('결제 화면: 1인 상한에 내 결제 대기 주문이 걸리면 그 �
   assert.ok(!paid.calls.includes('GET /orders'));
 });
 
+test('결제 화면: 상품이나 수량을 바꿔야 하는 안내에는 바꾸러 갈 곳을 둔다', async (t) => {
+  const cart = JSON.stringify([cartItem(1)]);
+  globalThis.localStorage = { getItem: () => cart, setItem() {}, removeItem() {} };
+  t.after(() => {
+    delete globalThis.localStorage;
+  });
+  const limit = "'상품 1' 상품은 이번 회차에 한 분당 5개까지 주문할 수 있어요. 수량을 줄여 다시 시도해 주세요.";
+  const openWith = (message, round = openRound) =>
+    openCheckout(
+      { orders: [], round },
+      message ? { state: 'error', error: { kind: 'failed', message } } : {},
+    );
+  for (const message of [limit, '회차 상품 수량이 마감되었습니다.']) {
+    const { errorAction } = (await openWith(message)).form();
+    assert.equal(errorAction.props.children, '장바구니로 가기', message);
+  }
+  const other = await openWith('주문을 만들지 못했어요. 잠시 후 다시 시도해 주세요.');
+  assert.equal(other.form().errorAction, undefined);
+
+  const changed = await openWith(null, { ...openRound, items: [] });
+  assert.match(changed.form().error.message, /장바구니에서 바뀐 내용을 다시 확인해 주세요/);
+  assert.equal(changed.form().errorAction.props.children, '장바구니로 가기');
+  changed.form().errorAction.props.onClick();
+  assert.deepEqual(changed.pushes, ['/cart']);
+});
+
 test('결제 화면: 앞 주문이 고치기 전 내용이라고 늘 알리고, 다시 주문할 수 있을 때만 취소하고 다시 주문하라고 한다', async () => {
   // 자리가 차서 닫힌 회차는 취소하면 자리가 풀려 다시 열린다.
   const full = await openCheckout({ orders: [myPendingOrder] });
@@ -532,6 +558,76 @@ test('장바구니: 상품 확인은 마감인데 가진 회차 정보가 열려
   assert.equal(view.saleRounds.refetches, 1);
 });
 
+test('장바구니: 수량이 모자란다는데 가진 회차 정보가 판매 중이면 회차를 새로 읽고, 품절이 풀리면 저절로 다시 확인한다', async () => {
+  const soldOut = ['item-1'];
+  const view = await openCart({ items: [cartItem(1)], orders: [], soldOut, round: openRound });
+  assert.ok(view.has('요청한 수량을 구매할 수 없어요.'));
+  assert.equal(view.saleRounds.refetches, 1);
+
+  const soldOutItems = openRound.items.map((item) => ({ ...item, status: 'SOLD_OUT' }));
+  view.setRound({ ...openRound, items: soldOutItems });
+  await view.wait();
+  assert.ok(view.has('품절'));
+  assert.equal(view.saleRounds.refetches, 1, '품절로 읽은 뒤에는 더 읽지 않는다');
+
+  soldOut.length = 0;
+  view.setRound(openRound);
+  await view.wait();
+  assert.ok(view.buttons().includes('1개 상품 한 번에 결제'));
+});
+
+test('장바구니: 회차는 판매 중인데 상품 확인이 거절되면 다시 확인할 수 있고, 마감된 회차에는 두지 않는다', async () => {
+  for (const soldOutMessage of [
+    '현재 주문 가능한 회차가 아닙니다.',
+    '회차 상품 수량이 마감되었습니다.',
+  ]) {
+    const soldOut = ['item-1'];
+    const view = await openCart({
+      items: [cartItem(1)],
+      orders: [],
+      soldOut,
+      soldOutMessage,
+      round: openRound,
+    });
+    soldOut.length = 0;
+    view.press('다시 확인');
+    await view.wait();
+    assert.ok(view.buttons().includes('1개 상품 한 번에 결제'), soldOutMessage);
+  }
+
+  const ended = await openCart({
+    items: [cartItem(1)],
+    orders: [],
+    soldOut: ['item-1'],
+    soldOutMessage: '현재 주문 가능한 회차가 아닙니다.',
+    round: endedRound,
+  });
+  assert.ok(!ended.buttons().includes('다시 확인'));
+  assert.ok(ended.buttons().includes('주문 마감'));
+});
+
+test('장바구니: 화면을 연 채 로그인이 끝나면 다시 로그인하게 하고, 마감된 회차에는 두지 않는다', async (t) => {
+  const signedIn = { ...session };
+  t.after(() => Object.assign(session, signedIn));
+  Object.assign(session, { data: null, status: 'unauthenticated' });
+  const openLoggedOut = async (round) => {
+    const view = await openCart({ items: [cartItem(1)], orders: [], round });
+    Object.assign(globalThis.window.location, { pathname: '/cart' });
+    return view;
+  };
+  // 자리가 모두 찼어도 내 결제 대기 주문이 잡은 자리일 수 있어 로그인할 길을 둔다.
+  for (const round of [openRound, closedRound]) {
+    const view = await openLoggedOut(round);
+    assert.ok(view.has('로그인이 끝났어요.'));
+    assert.ok(!view.has('확인 완료'));
+    view.press('다시 로그인');
+    assert.deepEqual(view.pushes, ['/login?callbackUrl=%2Fcart&reason=expired']);
+  }
+  const ended = await openLoggedOut(endedRound);
+  assert.ok(ended.buttons().includes('주문 마감'));
+  assert.ok(!ended.buttons().includes('다시 로그인'));
+});
+
 test('결제 화면: 자리가 모두 찬 회차는 마감과 나눠 안내하고, 자리가 나면 결제 버튼이 다시 켜진다', async (t) => {
   const cart = JSON.stringify([cartItem(1)]);
   globalThis.localStorage = { getItem: () => cart, setItem() {}, removeItem() {} };
@@ -575,4 +671,5 @@ test('결제 화면: 회차 때문에 거절되면 회차를 새로 읽어 자�
     reopened.form().error.message,
     '지금은 주문할 수 있어요. 결제 버튼을 한 번 더 눌러 주세요.',
   );
+  assert.notEqual(reopened.form().error.kind, 'failed', '실패를 알리는 빨강 면에 두지 않는다');
 });

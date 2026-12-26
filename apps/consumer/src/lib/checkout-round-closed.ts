@@ -45,6 +45,16 @@ export function isPendingItemLimitMessage(message: string | undefined): boolean 
   return message !== undefined && message.trim().endsWith(PENDING_ITEM_LIMIT_HINT);
 }
 
+/** 1인 상한을 넘었다는 거절 문장에 늘 들어가는 말(order-capacity.service.ts perCustomerItemLimitMessage). */
+const ITEM_LIMIT_PATTERN = /한 분당 \d+개까지 주문할 수 있어요/;
+
+/** 결제 화면에 보인 주문 거절이, 상품이나 수량을 바꿔야 풀리는 것(자리·수량 부족, 1인 상한)인지. */
+export function needsItemChange(message: string | undefined): boolean {
+  return (
+    message !== undefined && (isRoundCapacityMessage(message) || ITEM_LIMIT_PATTERN.test(message))
+  );
+}
+
 /** setTimeout이 받을 수 있는 가장 긴 지연(약 24.8일). 이보다 먼 마감은 타이머를 걸지 않는다. */
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 

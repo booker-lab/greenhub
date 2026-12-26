@@ -38,6 +38,7 @@ import {
   ROUND_FULL_LABEL,
   roundPhase,
 } from '@/lib/round-schedule-label';
+import { buildSessionExpiredLoginUrl } from '@/lib/session-login';
 
 const API_URL = getApiBaseUrl();
 type RoundCartValidation =
@@ -62,6 +63,8 @@ const OPTION_REQUIRED_REASON =
 const ACTIONABLE_SERVER_REASON = /골라 주세요|한 분당|남았어요|다 팔렸어요|이전 결제 시도/;
 /** 회차 주문 창이 닫혀 살 수 없다는 상품별 안내. */
 const ROUND_CLOSED_REASON = '판매가 마감됐어요.';
+/** 남은 수량이 모자라 살 수 없다는 상품별 안내. */
+const QUANTITY_REASON = '요청한 수량을 구매할 수 없어요.';
 const HANGUL = /[가-힣]/;
 const MAX_SERVER_REASON_LENGTH = 160;
 // 확인 요청이 실패했거나 응답을 믿을 수 없을 때 보이는 고객 문구. 내부 용어("서버")를 쓰지 않는다.
@@ -91,7 +94,7 @@ function unavailableReason(message?: string) {
   }
   // 해결 방법이 없는데 내부 용어가 든 안내는 일반 문구로 바꾼다.
   if (INTERNAL_TERM.test(trimmed)) return UNVERIFIED_REASON;
-  if (/수량|한도|품절/.test(trimmed)) return '요청한 수량을 구매할 수 없어요.';
+  if (/수량|한도|품절/.test(trimmed)) return QUANTITY_REASON;
   if (/마감|현재 주문 가능한 회차|구매할 수 없는/.test(trimmed)) return ROUND_CLOSED_REASON;
   if (/찾을 수 없/.test(trimmed)) return '지금 구매할 수 없는 상품이에요.';
   // 그 밖의 한국어 안내는 손님에게 보여 주려고 쓴 문장이라 그대로 보인다. 검증 기술 메시지(영문)나
@@ -375,17 +378,25 @@ function useRoundCartValidation(
   return { validation, retry };
 }
 /**
- * "다시 확인" 버튼 상태. 확인 요청이 실패한 상품(일반 실패 문구)이 있을 때만 보이고, 확인하는 동안은
- * 누를 수 없게 "checking"으로 둔다(중복 요청을 막는다).
+ * "다시 확인" 버튼 상태. 확인 요청이 실패한 상품이 있거나, 회차가 아직 끝나지 않았는데 자리나 수량이 모자라
+ * 거절된 상품(결제하지 않은 자리가 풀리면 살 수 있다)이 있을 때만 보인다. 확인하는 동안은 누를 수 없게
+ * "checking"으로 둔다(중복 요청을 막는다).
  */
-function validationRetryState(validation: ValidationState): 'hidden' | 'checking' | 'ready' {
-  const unverified = Object.values(validation.items).some(
-    (item) => item?.status === 'unavailable' && item.reason === UNVERIFIED_REASON,
+function validationRetryState(
+  validation: ValidationState,
+  roundOrderClosed: boolean,
+): 'hidden' | 'checking' | 'ready' {
+  const canRetry = Object.values(validation.items).some(
+    (item) =>
+      item?.status === 'unavailable' &&
+      (item.reason === UNVERIFIED_REASON ||
+        (!roundOrderClosed &&
+          (item.reason === ROUND_CLOSED_REASON || item.reason === QUANTITY_REASON))),
   );
-  if (!unverified) return 'hidden';
+  if (!canRetry) return 'hidden';
   return validation.status === 'ready' ? 'ready' : 'checking';
 }
-// 서버가 살 수 없다고 답한 상품이 있는지. 확인 요청 자체가 실패한 상품은 "다시 확인"이 맡는다.
+// 서버가 살 수 없다고 답한 상품이 있는지. 확인 요청 자체가 실패한 상품은 뺀다.
 function hasUnavailableItem(items: RoundCartItem[], validation: ValidationState): boolean {
   return items.some((item) => {
     const result = validation.items[cartItemKey(item)];
@@ -462,12 +473,13 @@ export default function CartPage() {
   const { items, updateQuantity, removeItem, clearCart } = useCart();
   // 비회원 장바구니(guest-cart): 로그인 전에는 담은 상품만 보여주고, 주문할 때 로그인한다.
   const isGuest = isFeatureOn('guest-cart') && sessionStatus === 'unauthenticated';
+  // 비회원 장바구니가 아닌데 비로그인이면 화면을 연 채 로그인이 끝난 것이다.
+  const loggedOut = !isGuest && sessionStatus === 'unauthenticated';
   const { validation, retry: retryValidation } = useRoundCartValidation(
     items,
     session?.user?.accessToken,
     sessionStatus,
   );
-  const retryState = validationRetryState(validation);
   const isRoundCart = items.length > 0 && items.every(isRoundCartItem);
   const checkoutItems = selectCheckoutItems(items, validation.items);
   const checkoutAmount = checkoutItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
@@ -500,6 +512,7 @@ export default function CartPage() {
     : null;
   const roundOrderClosed =
     isRoundCart && itemsRound !== null && isRoundOrderClosed(itemsRound, Date.now());
+  const retryState = validationRetryState(validation, roundOrderClosed);
   // 자리가 모두 찬 회차는 마감이 아니다. 자리가 나면 다시 열리므로 담은 상품을 두고 기다릴 수 있게 안내한다.
   const roundFull = isRoundCart && itemsRound !== null && isRoundFull(itemsRound, Date.now());
   // 회차가 다시 열리거나 품절이 풀리면(또는 그 반대면) 상품별 확인을 새로 한다.
@@ -517,15 +530,23 @@ export default function CartPage() {
       retryValidation();
     }
   }, [roundSignature, retryValidation]);
-  // 상품 확인은 마감이라는데 가진 회차 정보는 주문을 받는 중이면 회차를 새로 읽어 마감인지 자리가 찬 것인지 가린다.
+  // 상품 확인은 마감이나 수량 부족이라는데 가진 회차 정보는 팔고 있다고 하면 회차를 새로 읽는다. 마감인지 자리가 찬
+  // 것인지 가리고, 품절로 읽히면 풀릴 때까지 회차를 따라간다(hooks/useSaleRounds).
   const refetchRounds = saleRounds.refetch;
   const roundLooksOpen = itemsRound !== null && !roundOrderClosed;
   // biome-ignore lint/correctness/useExhaustiveDependencies: 새 확인 결과마다 한 번만 읽는다. 회차가 바뀔 때는 위에서 다시 확인한다.
   useEffect(() => {
-    const closedByServer = Object.values(validation.items).some(
-      (item) => item?.status === 'unavailable' && item.reason === ROUND_CLOSED_REASON,
-    );
-    if (validation.status === 'ready' && closedByServer && roundLooksOpen) refetchRounds();
+    if (validation.status !== 'ready' || !roundLooksOpen) return;
+    const refusedWhileSelling = items.filter(isRoundCartItem).some((item) => {
+      const result = validation.items[cartItemKey(item)];
+      if (result?.status !== 'unavailable') return false;
+      if (result.reason === ROUND_CLOSED_REASON) return true;
+      return (
+        result.reason === QUANTITY_REASON &&
+        itemsRound?.items.find(({ id }) => id === item.roundItemId)?.status === 'ACTIVE'
+      );
+    });
+    if (refusedWhileSelling) refetchRounds();
   }, [validation]);
   // 마감·품절로 보이는 상품을 내 결제 대기 주문이 잡고 있으면, 마감 대신 그 주문을 이어서 결제하게 한다.
   const roundItems = items.filter(isRoundCartItem);
@@ -648,8 +669,8 @@ export default function CartPage() {
                     이번 회차 상품을 한 번에 결제해요.
                   </p>
                 </div>
-                {/* 비로그인 장바구니(guest-cart)는 서버 확인을 하지 않으므로 확인 표시를 두지 않는다. */}
-                {!isGuest && (
+                {/* 비로그인 장바구니는 서버 확인을 하지 않으므로 확인 표시를 두지 않는다. */}
+                {!isGuest && !loggedOut && (
                   <StatusDot
                     tone={isChecking ? 'done' : 'default'}
                     className="shrink-0 leading-[1.55] font-bold"
@@ -865,7 +886,7 @@ export default function CartPage() {
                 변경·마감·구매 불가 상품 {excludedCount}개는 장바구니에 남아 있고 결제 대상에서
                 빠져요.
               </p>
-              {/* 확인 요청이 실패한 상품이 있으면 새로고침 없이 같은 확인을 다시 실행한다. */}
+              {/* 확인하지 못했거나 자리가 풀리면 살 수 있는 상품이 있으면 새로고침 없이 같은 확인을 다시 실행한다. */}
               {retryState !== 'hidden' && (
                 <Button
                   type="button"
@@ -940,6 +961,27 @@ export default function CartPage() {
                   로그인하고 주문하기
                 </Button>
               </>
+            ) : loggedOut && !(roundOrderClosed && !roundFull) ? (
+              <>
+                <div role="status" className="mb-2.5">
+                  <p className="m-0" style={{ fontWeight: 'var(--fw-bold)' }}>
+                    로그인이 끝났어요.
+                  </p>
+                  <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                    다시 로그인하면 담은 상품 그대로 이 화면으로 돌아와요.
+                  </p>
+                </div>
+                <Button
+                  className="min-h-14 w-full text-[17px]"
+                  onClick={() =>
+                    router.push(
+                      buildSessionExpiredLoginUrl(window.location.pathname, window.location.search),
+                    )
+                  }
+                >
+                  다시 로그인
+                </Button>
+              </>
             ) : resumeOnly ? (
               <Button className="min-h-14 w-full px-2 text-[17px]" onClick={goResume}>
                 {RESUME_PAYMENT_LABEL}
@@ -952,8 +994,10 @@ export default function CartPage() {
               >
                 {isChecking || (pendingOrder.checking && checkoutItems.length === 0)
                   ? '구매 가능 여부 확인 중'
-                  : showRoundFull && checkoutItems.length === 0
-                    ? ROUND_FULL_LABEL
+                  : roundOrderClosed && checkoutItems.length === 0
+                    ? roundFull
+                      ? ROUND_FULL_LABEL
+                      : '주문 마감'
                     : isRoundCart
                       ? `${checkoutCount}개 상품 한 번에 결제`
                       : '결제하기'}
