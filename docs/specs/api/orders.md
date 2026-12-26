@@ -203,7 +203,7 @@ FSM 표만 근거로 Firestore 주문 상태를 직접 수정하지 않는다.
 결제하지 않은 예약의 반복 만료 제한(2026-12-25 사용자 결정):
 
 - 같은 고객이 같은 회차에서 결제 없이 만료된 예약이 3번(`UNPAID_EXPIRY_LIMIT`) 쌓이면 마지막 만료 시각부터 1시간(`UNPAID_EXPIRY_BLOCK_MS`) 동안 새 예약을 409와 "결제하지 않은 주문이 여러 번 만료돼 잠시 주문할 수 없어요. 1시간 뒤에 다시 시도하거나 전화로 문의해 주세요."로 거절한다. 아무것도 쓰지 않는다. 1시간이 지난 뒤 다시 만료되면 그 만료부터 다시 1시간이다.
-- 세는 것은 시간 초과로 닫힌 예약(`EXPIRED`)과 그 주문(`cancelReason: timeout`)이다. 결제 실패(`payment_failed`), 닫힌 뒤 결제가 확인된 주문(다시 확정됐거나 `finalizationRefund`·`latePaymentRefundedAt`·`cancellation` 기록이 있음), 다른 회차는 세지 않는다. 만료 시각이 지났지만 아직 정리되지 않은 예약도 세지 않는다.
+- 세는 것은 시간 초과로 닫힌 예약(`EXPIRED`)과 그 주문(`cancelReason: timeout`)이다. 결제 실패(`payment_failed`), 닫힌 뒤 결제가 확인된 주문(다시 확정됐거나 `finalizationRefund`·`latePaymentRefundedAt` 기록 또는 환불하는 `cancellation` 기록이 있음), 다른 회차는 세지 않는다. 시간 초과로 닫힌 주문은 나중에 취소를 요청해도 시간 초과로 세고, 스스로 취소한 예약으로는 세지 않는다(결제 없이 끝난 취소는 `cancellation`이 `COMPLETED`이고 `cancelledBeforePaymentAt`이 있으며 `refundNoticeKind`가 없다). 만료 시각이 지났지만 아직 정리되지 않은 예약도 세지 않는다.
 - 결제하지 않은 채 10분(`UNPAID_CANCEL_MIN_HELD_MS`) 넘게 잡았다가 손님이 스스로 취소한 예약은 따로 센다(2026-12-26 사용자 결정). 같은 고객이 같은 회차에서 6번(`UNPAID_CANCEL_LIMIT`) 쌓이면 마지막 취소부터 1시간(`UNPAID_CANCEL_BLOCK_MS`) 동안 그 회차의 새 예약을 409와 "결제하지 않은 주문을 여러 번 취소해 잠시 주문할 수 없어요. 1시간 뒤에 다시 시도하거나 전화로 문의해 주세요."로 거절한다. 10분 안에 한 취소(주소를 고쳐 다시 주문하는 경우 등), 결제한 뒤의 취소, 결제 실패, 판매자·관리자·회차 취소는 세지 않는다. 취소할 때 예약에 남기는 `cancelledUnpaidByCustomer`와 예약 시각·풀린 시각으로 판정하므로 더 읽는 문서가 없고, 이 칸이 없는 예전 예약은 세지 않는다.
 - 회차 마감과 활성 예약 3건 안내가 이 안내들보다 먼저다. 이미 잡은 살아 있는 예약의 결제는 막지 않는다. 소비자 앱은 문구를 그대로 보여 준다.
 - 직접 증거: `apps/api/src/orders/unpaid-expiry-limit.spec.ts`.
@@ -651,6 +651,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-26 | §5 시간 초과로 닫힌 주문은 나중에 취소를 요청해도 시간 초과로 셈 |
 | 2026-12-26 | §3 손님 주문 상세에 환불이 끝난 금액 `refundedAmount` 추가(취소된 주문만) |
 | 2026-12-26 | §6 `validate-cart`가 1인 상한도 확인함(규칙은 mvp-sales-round-direct-delivery.md) |
 | 2026-12-26 | §5 결제하지 않은 채 10분 넘게 잡았다가 스스로 취소한 예약이 6번 쌓인 고객은 1시간 동안 그 회차의 새 예약을 막음 — 사용자 결정 |
