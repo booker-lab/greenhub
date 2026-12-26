@@ -163,9 +163,13 @@ export class OperationIssueWriterService {
   /**
    * 새로 열린(또는 해결 뒤 다시 열린) 기록만 알린다. 같은 기록이 매분 합쳐질 때는 보내지 않는다.
    * 커밋된 뒤에만 부른다. 전송을 기다리지 않는다.
+   * @param dedupeKey 원인이 같아 기록이 잇따라 열릴 수 있으면 함께 쓸 키를 준다. 같은 키는 30분에 한 번만 보낸다.
    */
-  alertIfOpened(staged: Pick<StagedOperationIssue, 'issue' | 'opened'> | null | undefined): void {
-    if (staged?.opened) void this.sendAlert(staged.issue, `issue:${staged.issue.id}`);
+  alertIfOpened(
+    staged: Pick<StagedOperationIssue, 'issue' | 'opened'> | null | undefined,
+    dedupeKey?: string,
+  ): void {
+    if (staged?.opened) void this.sendAlert(staged.issue, dedupeKey ?? `issue:${staged.issue.id}`);
   }
 
   /** 운영 알림이 설정돼 있는지. 꺼진 환경에서 전송을 기다리며 다시 시도하지 않게 먼저 본다. */

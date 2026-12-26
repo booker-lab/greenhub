@@ -15,8 +15,8 @@ import { AlertOnJobFailure } from '../common/job-failure-alert';
 import { FirestoreService } from '../firestore/firestore.service';
 import {
   type CreateOperationIssueInput,
-  type OperationIssueRecord,
   OperationIssueWriterService,
+  type StagedOperationIssue,
 } from '../operations/operation-issue-writer.service';
 import {
   isOrderCancellationInProgress,
@@ -50,6 +50,7 @@ import {
   type PaymentHoldDecision,
   preparePaymentHoldRelease,
   recordPaymentHold,
+  REFUNDED_PAYMENT_ALERT_KEY,
   refundedPaymentIssue,
 } from './_lib/payment-context-hold';
 import {
@@ -237,6 +238,8 @@ export type ChargeRefundRunResult =
 type ChargeFinalizeDecision = Record<string, unknown> & {
   refundReason?: string;
   hold?: PaymentHoldDecision & { issue: CreateOperationIssueInput };
+  /** 받을 수 없는 결제로 기록하면서 함께 남긴 운영 기록. 커밋된 뒤 알린다. */
+  refundIssue?: StagedOperationIssue | null;
 };
 
 /**
@@ -959,11 +962,12 @@ export class OrderChargePaymentService {
         };
         if (mismatch) {
           // 받을 수 없는 결제다. 환불할 결제로 기록하고 환불한다. 이 표시가 있는 청구로는 재배송을 재개하지 않는다.
-          await this.issueWriter?.createOrMergeIssue(
+          const staged = await this.issueWriter?.stageIssue(
             refundedPaymentIssue({ ...issueTarget, mismatch }),
             tx,
             { keepClosed: true },
           );
+          staged?.write();
           // 멈춤은 여기서 풀지 않는다. 환불 요청 직전에 다시 읽어 허가할 때 끝낸다.
           tx.update(chargeRef, {
             ...paidUpdate,
@@ -975,6 +979,7 @@ export class OrderChargePaymentService {
             ok: false,
             reason: MISMATCHED_CHARGE_REASON,
             refundReason: MISMATCHED_CHARGE_REFUND_REASON,
+            refundIssue: staged,
           };
         }
         releaseHold();
@@ -1017,7 +1022,8 @@ export class OrderChargePaymentService {
         tx.update(chargeRef, paidUpdate);
         return { ok: true, status: 'PAID' };
       });
-    const { refundReason, hold, ...response } = result;
+    const { refundReason, refundIssue, hold, ...response } = result;
+    if (refundIssue) this.issueWriter?.alertIfOpened(refundIssue, REFUNDED_PAYMENT_ALERT_KEY);
     if (hold?.needsRecord && mismatch && this.issueWriter) {
       await recordPaymentHold(
         this.firestore,
@@ -1053,8 +1059,8 @@ export class OrderChargePaymentService {
     paymentId: string,
   ): Promise<Record<string, unknown>> {
     const now = this.firestore.Timestamp.now();
-    const { opened, ...response } = await this.firestore.runTransaction<
-      Record<string, unknown> & { opened?: OperationIssueRecord | null }
+    const { issue, ...response } = await this.firestore.runTransaction<
+      Record<string, unknown> & { issue?: StagedOperationIssue | null }
     >(async (tx) => {
       const chargeRef = this.firestore.doc(`orderCharges/${chargeId}`);
       const snap = await tx.get(chargeRef);
@@ -1083,18 +1089,18 @@ export class OrderChargePaymentService {
         paymentId,
         now,
       );
-      const opened =
+      const staged =
         reversal && this.issueWriter
-          ? await recordReversalInTransaction(this.firestore, this.issueWriter, tx, reversal)
+          ? await recordReversalInTransaction(this.issueWriter, tx, reversal)
           : null;
       markProviderCancelled(tx, chargeRef, charge, now);
       releaseHold();
-      if (reversal) return { ok: true, reason: CHARGE_REVERSED_REASON, opened };
+      if (reversal) return { ok: true, reason: CHARGE_REVERSED_REASON, issue: staged };
       if (charge['status'] !== 'PENDING') return { ok: true, reason: 'already_processed' };
       tx.update(chargeRef, { status: 'FAILED', failedAt: now, updatedAt: now });
       return { ok: true, status: 'FAILED' };
     });
-    if (opened) void this.issueWriter?.alertIssue(opened);
+    if (issue) this.issueWriter?.alertIfOpened(issue);
     return response;
   }
 

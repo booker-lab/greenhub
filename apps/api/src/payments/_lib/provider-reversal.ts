@@ -1,10 +1,8 @@
 import type { OperationIssueType } from '@greenhub/shared';
-import type { FirestoreService } from '../../firestore/firestore.service';
 import {
   type CreateOperationIssueInput,
-  operationIssueId,
-  type OperationIssueRecord,
   type OperationIssueWriterService,
+  type StagedOperationIssue,
 } from '../../operations/operation-issue-writer.service';
 
 type DocData = Record<string, any>;
@@ -90,17 +88,15 @@ export function chargeReversalIssue(
 
 /**
  * 되돌림 기록을 취소 사실과 같은 트랜잭션에 쓴다. 하나만 남으면 정산이 보류되지 않거나 취소를 모르게 된다.
- * 트랜잭션의 읽기 단계 끝에 부른다. 새로 열린 기록만 돌려주며, 커밋된 뒤 호출자가 알린다. 재전송은 같은 기록에
+ * 트랜잭션의 읽기 단계 끝에 부른다. 커밋된 뒤 호출자가 결과를 `alertIfOpened`에 넘긴다. 재전송은 같은 기록에
  * 합치고 사람이 닫은 기록은 다시 열지 않는다.
  */
 export async function recordReversalInTransaction(
-  firestore: FirestoreService,
   issueWriter: OperationIssueWriterService,
   tx: any,
   issue: CreateOperationIssueInput,
-): Promise<OperationIssueRecord | null> {
-  const issueRef = firestore.doc(`operationIssues/${operationIssueId(issue.idempotencyKey)}`);
-  const existed = Boolean((await tx.get(issueRef)).exists);
-  const record = await issueWriter.createOrMergeIssue(issue, tx, { keepClosed: true });
-  return existed ? null : record;
+): Promise<StagedOperationIssue> {
+  const staged = await issueWriter.stageIssue(issue, tx, { keepClosed: true });
+  staged.write();
+  return staged;
 }

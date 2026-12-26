@@ -126,7 +126,11 @@ function makeFinalization(overrides: Data = {}, configValues?: Record<string, st
       .fn()
       .mockResolvedValue({ id: 'late-reservation-1', status: 'CONSUMED' }),
   };
-  const issueWriter = { createOrMergeIssue: jest.fn().mockResolvedValue({ id: 'issue-1' }) };
+  const issueWriter = {
+    createOrMergeIssue: jest.fn().mockResolvedValue({ id: 'issue-1' }),
+    stageIssue: jest.fn(async (issue: Data) => ({ issue, opened: true, write: jest.fn() })),
+    alertIfOpened: jest.fn(),
+  };
   const retention = { saveRecord: jest.fn().mockResolvedValue({}) };
   const refunds = { refundByOrderId: jest.fn().mockResolvedValue(undefined) };
   const service = new PaymentFinalizationService(
@@ -949,7 +953,12 @@ describe('결제 확정 뒤 결제사 되돌림 웹훅', () => {
     };
     const issueWriter = {
       createOrMergeIssue: jest.fn().mockResolvedValue({ id: 'issue-1' }),
-      alertIssue: jest.fn().mockResolvedValue(true),
+      stageIssue: jest.fn(async (issue: Data, _tx: unknown, _options: unknown) => ({
+        issue,
+        opened: true,
+        write: jest.fn(),
+      })),
+      alertIfOpened: jest.fn(),
     };
     const finalization = new PaymentFinalizationService(
       firestore as never,
@@ -992,9 +1001,9 @@ describe('결제 확정 뒤 결제사 되돌림 웹훅', () => {
     });
     await fixture.service.handleWebhook(webhook);
 
-    expect(fixture.issueWriter.createOrMergeIssue).toHaveBeenCalledTimes(2);
-    const [first] = fixture.issueWriter.createOrMergeIssue.mock.calls[0];
-    const [second] = fixture.issueWriter.createOrMergeIssue.mock.calls[1];
+    expect(fixture.issueWriter.stageIssue).toHaveBeenCalledTimes(2);
+    const [first] = fixture.issueWriter.stageIssue.mock.calls[0];
+    const [second] = fixture.issueWriter.stageIssue.mock.calls[1];
     expect(first).toEqual(
       expect.objectContaining({
         storeId: 'store-1',
@@ -1014,7 +1023,7 @@ describe('결제 확정 뒤 결제사 되돌림 웹훅', () => {
     );
     expect(second.idempotencyKey).toBe(first.idempotencyKey);
     // 재전송은 관리자가 닫은 기록을 다시 열지 않는다.
-    for (const call of fixture.issueWriter.createOrMergeIssue.mock.calls) {
+    for (const call of fixture.issueWriter.stageIssue.mock.calls) {
       expect(call[2]).toEqual({ keepClosed: true });
     }
     // 주문에는 취소 사실만 더하고 결제·정산 문서는 바꾸지 않는다.

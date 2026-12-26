@@ -400,7 +400,7 @@ describe('결제 확정 경로별 PortOne 상점·통화·채널 확인', () => 
         expect(world.capacity.consumeReservationInTransaction).not.toHaveBeenCalled();
         expect(world.capacity.reacquireAndConsumeLatePaymentInTransaction).not.toHaveBeenCalled();
         expect(world.issues('PAYMENT_CONTEXT_REFUNDED')).toEqual([
-          expect.objectContaining({ status: 'OPEN', severity: 'warning', orderId: 'order-1' }),
+          expect.objectContaining({ status: 'OPEN', severity: 'critical', orderId: 'order-1' }),
         ]);
         expect(world.issues('PAYMENT_CONTEXT_HELD')).toHaveLength(0);
         expect(world.audit.log.mock.calls.map(([action]) => action)).toEqual([
@@ -414,8 +414,63 @@ describe('결제 확정 경로별 PortOne 상점·통화·채널 확인', () => 
         await world.tenMinuteJob();
         expect(world.portone.refund).toHaveBeenCalledTimes(1);
         expect(world.issues('PAYMENT_CONTEXT_REFUNDED')).toHaveLength(1);
+        expect(world.alertsFor('PAYMENT_CONTEXT_REFUNDED')).toHaveLength(1);
         expect(world.audit.log).toHaveBeenCalledTimes(1);
       });
+    });
+
+    it('알림은 할 일을 담고, 결제가 되풀이돼도 묶이도록 같은 키로 보낸다', async () => {
+      const world = makeWorld(PRODUCTION, TEST_CHANNEL);
+      seedOrder(world);
+      await world.webhook();
+
+      const [[alert]] = world.alertsFor('PAYMENT_CONTEXT_REFUNDED');
+      expect(alert).toMatchObject({ level: 'critical', dedupeKey: 'payment-context-refunded' });
+      const text = [alert.title, ...alert.lines].join('\n');
+      expect(text).toContain('시험용(TEST) 채널로 결제돼 주문을 받지 않고 전액 환불합니다.');
+      expect(text).toContain('손님 앱의 결제 채널 키를 확인');
+      expect(text).toContain('새 주문을 멈춘');
+      expect(text).toContain('런북 §6.1');
+      expect(text).not.toMatch(/order-1|user-1|store-1|tx-1/);
+    });
+
+    it('기록을 남기는 트랜잭션이 다시 돌아도 커밋된 뒤 한 번만 알린다', async () => {
+      const world = makeWorld(PRODUCTION, TEST_CHANNEL);
+      seedOrder(world);
+      const stage = world.issueWriter.stageIssue.bind(world.issueWriter);
+      const staging = jest
+        .spyOn(world.issueWriter, 'stageIssue')
+        .mockImplementation(async (...args) => {
+          const staged = await stage(...args);
+          if (staging.mock.calls.length === 1) {
+            // 읽은 주문이 커밋 전에 바뀌어 첫 시도는 버려진다.
+            world.occ.updateOutsideTransaction(ORDER, { touched: true });
+          }
+          expect(world.alerts.send).not.toHaveBeenCalled();
+          return staged;
+        });
+
+      await world.webhook();
+
+      expect(staging).toHaveBeenCalledTimes(2);
+      expect(world.portone.refund).toHaveBeenCalledTimes(1);
+      expect(world.alertsFor('PAYMENT_CONTEXT_REFUNDED')).toHaveLength(1);
+    });
+
+    it('기록이 커밋되지 않으면 알리지 않는다', async () => {
+      const world = makeWorld(PRODUCTION, TEST_CHANNEL);
+      seedOrder(world);
+      const stage = world.issueWriter.stageIssue.bind(world.issueWriter);
+      jest.spyOn(world.issueWriter, 'stageIssue').mockImplementation(async (...args) => {
+        await stage(...args);
+        throw new Error('commit failed');
+      });
+
+      await expect(world.webhook()).rejects.toThrow('commit failed');
+
+      expect(world.issues('PAYMENT_CONTEXT_REFUNDED')).toHaveLength(0);
+      expect(world.portone.refund).not.toHaveBeenCalled();
+      expect(world.alerts.send).not.toHaveBeenCalled();
     });
 
     it('환불 요청 전에 멈추면 10분 작업이 같은 키로 한 번만 환불하고 주문을 닫는다', async () => {
@@ -970,6 +1025,9 @@ describe('결제 확정 경로별 PortOne 상점·통화·채널 확인', () => 
 
         await world.chargeWebhook();
         expect(world.portone.refund).toHaveBeenCalledTimes(1);
+        expect(world.alertsFor('PAYMENT_CONTEXT_REFUNDED')).toEqual([
+          [expect.objectContaining({ level: 'critical', dedupeKey: 'payment-context-refunded' })],
+        ]);
       });
     });
 
@@ -1520,10 +1578,10 @@ describe('결제 확정 경로별 PortOne 상점·통화·채널 확인', () => 
     // 되돌림 기록 저장이 실패한 순간. 취소 사실만 남으면 정산이 보류되지 않는다.
     describe('되돌림 기록을 저장하지 못하면 취소 사실도 남기지 않고, 다시 온 웹훅이 둘 다 남긴다', () => {
       function failReversalWrite(world: World) {
-        const write = world.issueWriter.createOrMergeIssue.bind(world.issueWriter) as (
+        const write = world.issueWriter.stageIssue.bind(world.issueWriter) as (
           ...args: unknown[]
         ) => Promise<never>;
-        const spy = jest.spyOn(world.issueWriter, 'createOrMergeIssue');
+        const spy = jest.spyOn(world.issueWriter, 'stageIssue');
         spy.mockImplementation((async (...args: unknown[]) => {
           if ((args[0] as Data)['type'] === 'PROVIDER_REVERSAL_DETECTED') {
             throw new Error('운영 기록 저장 실패');

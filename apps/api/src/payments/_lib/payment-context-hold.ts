@@ -184,18 +184,23 @@ export function heldPaymentIssue(input: MismatchIssueInput): CreateOperationIssu
 }
 
 const REFUND_CAUSES: Partial<Record<PortonePaymentContextField, string>> = {
-  storeId: '상점이 다른',
-  currency: '원화가 아닌',
-  'channel.type': '테스트 채널',
+  storeId: '상점이 다른 결제라',
+  currency: '원화가 아닌 통화로 결제돼',
+  'channel.type': '시험용(TEST) 채널로 결제돼',
 };
+
+/** 결제 설정이 틀리면 결제마다 기록이 열린다. 원인이 하나이므로 알림은 함께 묶어 30분에 한 번만 보낸다. */
+export const REFUNDED_PAYMENT_ALERT_KEY = 'payment-context-refunded';
 
 export function refundedPaymentIssue(input: MismatchIssueInput): CreateOperationIssueInput {
   return {
     ...mismatchIssueBase(input, 'payment_context_refund'),
     type: 'PAYMENT_CONTEXT_REFUNDED' satisfies OperationIssueType,
-    severity: 'warning',
+    severity: 'critical',
     title: input.chargeId ? '받을 수 없는 재배송비 결제를 환불' : '받을 수 없는 결제를 환불',
-    message: `${REFUND_CAUSES[input.mismatch.field] ?? '받을 수 없는'} 결제라 확정하지 않고 자동 환불합니다. 결제 채널 키와 PortOne 채널 설정을 확인하세요. 환불이 끝나지 않으면 따로 기록합니다.`,
+    message: `${REFUND_CAUSES[input.mismatch.field] ?? '받을 수 없는 결제라'} ${
+      input.chargeId ? '재배송비를 받지 않고' : '주문을 받지 않고'
+    } 전액 환불합니다. 지금 손님 앱의 결제 채널 키를 확인하고, 키가 틀렸으면 새 주문을 멈춘 뒤 고치세요(회차 런북 §6.1). 고칠 때까지 같은 결제는 모두 환불되고, 알림은 30분에 한 번만 옵니다. 환불이 끝나지 않으면 따로 알립니다.`,
     idempotencyKey: `payment-context-refunded:${input.portonePaymentId}`,
   };
 }

@@ -11,8 +11,8 @@ import {
 } from '../notifications/refund-notice-reasons';
 import {
   type CreateOperationIssueInput,
-  type OperationIssueRecord,
   OperationIssueWriterService,
+  type StagedOperationIssue,
 } from '../operations/operation-issue-writer.service';
 import { OpsAlertService } from '../ops-alerts/ops-alert.service';
 import { orderAlertLink } from '../ops-alerts/ops-alert-links';
@@ -65,6 +65,7 @@ import {
   type PaymentHoldDecision,
   preparePaymentHoldRelease,
   recordPaymentHold,
+  REFUNDED_PAYMENT_ALERT_KEY,
   refundedPaymentIssue,
 } from './_lib/payment-context-hold';
 import {
@@ -125,6 +126,8 @@ type FinalizationRefundClaim = {
   token: string;
   providerKey: string;
   reason: FinalizationRefundReasonClass;
+  /** 새 환불을 맡으면서 함께 남긴 운영 기록. 커밋된 뒤 알린다. */
+  startIssue?: StagedOperationIssue | null;
 };
 
 // 이 시도가 확정 환불을 직접 요청하지 않는 결과.
@@ -536,7 +539,7 @@ export class PaymentFinalizationService {
     const orderRef = this.firestore.doc(`orders/${orderId}`);
     const close = () => this.firestore.runTransaction<{
       outcome: ProviderCancelOutcome;
-      opened?: OperationIssueRecord | null;
+      issue?: StagedOperationIssue;
     }>(async (tx) => {
       const snap = await tx.get(orderRef);
       const order = snap.exists ? (snap.data() as Record<string, any>) : null;
@@ -559,14 +562,9 @@ export class PaymentFinalizationService {
           providerStatus: 'CANCELLED',
           isDispute: false,
         });
-        const opened = await recordReversalInTransaction(
-          this.firestore,
-          this.issueWriter,
-          tx,
-          issue,
-        );
+        const staged = await recordReversalInTransaction(this.issueWriter, tx, issue);
         markProviderCancelled(tx, orderRef, order, now);
-        return { outcome: 'reversed', opened };
+        return { outcome: 'reversed', issue: staged };
       }
       const closesOrder = order['status'] === 'PENDING' && !refunding;
       const refundFirst =
@@ -588,10 +586,10 @@ export class PaymentFinalizationService {
     });
     // 대기 주문을 닫으면 회차 수량을 돌려주므로 줄을 선다. 다른 상태의 주문은 PENDING으로 돌아가지 않는다.
     const pending = (await orderRef.get()).data()?.['status'] === 'PENDING';
-    const { outcome, opened } = await (pending ? this.queue.run(close, { first: true }) : close());
+    const { outcome, issue } = await (pending ? this.queue.run(close, { first: true }) : close());
     if (outcome === 'reversed') {
       this.logger.warn(`[PaymentsWebhook] 결제사 전액 취소 감지 orderId=${orderId}`);
-      if (opened) void this.issueWriter.alertIssue(opened);
+      if (issue) this.issueWriter.alertIfOpened(issue);
     }
     return outcome;
   }
@@ -1047,6 +1045,9 @@ export class PaymentFinalizationService {
       autoRetryLimit,
       startIssue,
     );
+    if (claim.outcome === 'claimed_fresh' && claim.startIssue) {
+      this.issueWriter.alertIfOpened(claim.startIssue, REFUNDED_PAYMENT_ALERT_KEY);
+    }
     if (claim.outcome === 'in_flight') throw new RefundInFlightException();
     if (claim.outcome === 'unreadable') {
       if (autoRetryLimit !== undefined) return { outcome: 'auto_retry_stopped' };
@@ -1208,9 +1209,10 @@ export class PaymentFinalizationService {
           requestedReason === 'payment_context_mismatch'
             ? () => undefined
             : await preparePaymentHoldRelease(this.firestore, tx, orderRef, order, orderId, now);
-        if (startIssue) {
-          await this.issueWriter.createOrMergeIssue(startIssue, tx, { keepClosed: true });
-        }
+        const staged = startIssue
+          ? await this.issueWriter.stageIssue(startIssue, tx, { keepClosed: true })
+          : null;
+        staged?.write();
         releaseHold();
         tx.update(orderRef, {
           finalizationRefund: {
@@ -1225,7 +1227,13 @@ export class PaymentFinalizationService {
           },
           updatedAt: now,
         });
-        return { outcome: 'claimed_fresh', token, providerKey, reason: requestedReason };
+        return {
+          outcome: 'claimed_fresh',
+          token,
+          providerKey,
+          reason: requestedReason,
+          startIssue: staged,
+        };
       }
       if (retry.status === 'CLAIMED' && retry.expiresAt > nowMs) return { outcome: 'in_flight' };
       // Expired CLAIMED or any UNKNOWN: a prior attempt may already have
