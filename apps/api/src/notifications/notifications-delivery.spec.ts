@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { AligoClient } from './aligo.client';
 import { NotificationsService } from './notifications.service';
@@ -102,7 +103,8 @@ describe('회차 직배송 알림 전달 계약', () => {
     expect(global.fetch).toHaveBeenCalledTimes(4);
     expect(String((global.fetch as jest.Mock).mock.calls[3][0])).toContain('apis.aligo.in/send');
     expect(requestBody(3).get('receiver')).toBe(phone);
-    expect(requestBody(3).get('msg')).toBe(requestBody(0).get('message_1'));
+    expect(requestBody(3).get('msg')).toBe(`[그린러브] ${requestBody(0).get('message_1')}`);
+    expect(requestBody(0).get('message_1')).not.toContain('그린러브');
   });
 
   it('알림톡 설정 키가 누락되면 발송 성공으로 처리하지 않는다', async () => {
@@ -166,7 +168,7 @@ describe('회차 직배송 알림 전달 계약', () => {
     });
     expect(global.fetch).toHaveBeenCalledTimes(1);
     expect(requestBody(0).get('tpl_code')).toBeNull();
-    expect(requestBody(0).get('msg')).toContain('배송이 보류되었습니다');
+    expect(requestBody(0).get('msg')).toMatch(/^\[그린러브\] .*배송이 보류되었습니다/);
   });
 
   describe('최종 실패 운영 예외', () => {
@@ -366,7 +368,14 @@ describe('회차 직배송 알림 전달 계약', () => {
 
       expect(aligo.sendAlimtalk).not.toHaveBeenCalled();
       expect(writes.filter(({ path }) => path.startsWith('notifications/'))).toHaveLength(0);
-      expect(writes.filter(({ path }) => path.startsWith('operationIssues/'))).toHaveLength(1);
+      const issues = writes.filter(({ path }) => path.startsWith('operationIssues/'));
+      expect(issues).toHaveLength(1);
+      expect(issues[0].data).toMatchObject({
+        message: '안내를 받을 휴대폰 번호가 없어 보내지 못했어요. 주문과 고객 정보를 확인해 주세요.',
+      });
+      await expect(service.resendSms(issues[0].data)).rejects.toThrow(
+        new ConflictException('보낸 기록이 없어 문자로 다시 보낼 수 없어요. 전화로 알려 주세요.'),
+      );
     });
 
     it('문자 대체까지 실패하면 CUSTOMER_NOTICE_FAILED 운영 예외를 만든다', async () => {
@@ -384,6 +393,7 @@ describe('회차 직배송 알림 전달 계약', () => {
         type: 'CUSTOMER_NOTICE_FAILED',
         status: 'OPEN',
         idempotencyKey: `customer-notice-failed:order-1:${templateCode}`,
+        message: '알림톡과 문자가 모두 실패했어요. 문자로 다시 보내거나 전화로 알려 주세요.',
       });
       expect(records.get('orders/order-1')).toMatchObject({ status: 'DELIVERY_HELD' });
     });

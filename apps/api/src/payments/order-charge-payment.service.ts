@@ -12,6 +12,8 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { AlertOnJobFailure } from '../common/job-failure-alert';
 import { FirestoreService } from '../firestore/firestore.service';
 import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
+import { OpsAlertService } from '../ops-alerts/ops-alert.service';
+import { redeliveryFeePaidAlert } from '../ops-alerts/redelivery-fee-paid-alert';
 import {
   isOrderCancellationInProgress,
   isOrderCancelledOrCancelling,
@@ -271,6 +273,7 @@ export class OrderChargePaymentService {
     private readonly firestore: FirestoreService,
     private readonly portone: PortoneClient,
     @Optional() private readonly issueWriter?: OperationIssueWriterService,
+    @Optional() private readonly opsAlert?: OpsAlertService,
   ) {}
 
   isOrderChargePaymentId(paymentId: string) {
@@ -751,7 +754,10 @@ export class OrderChargePaymentService {
     // Retry purity: the post-transaction decision must come only from the
     // committed attempt's return value. An outer `let result` would leak an
     // aborted attempt's decision across OCC retry.
-    const result: Record<string, unknown> & { refundReason?: string } =
+    const result: Record<string, unknown> & {
+      refundReason?: string;
+      paidAlert?: ReturnType<typeof redeliveryFeePaidAlert>;
+    } =
       await this.firestore.runTransaction(async (tx) => {
         const chargeSnap = await tx.get(chargeRef);
         if (!chargeSnap.exists) return { ok: false, reason: 'charge_not_found' };
@@ -835,9 +841,11 @@ export class OrderChargePaymentService {
           };
         }
         tx.update(chargeRef, paidUpdate);
-        return { ok: true, status: 'PAID' };
+        return { ok: true, status: 'PAID', paidAlert: redeliveryFeePaidAlert(order, charge) };
       });
-    const { refundReason, ...response } = result;
+    const { refundReason, paidAlert, ...response } = result;
+    // 새 주문 알림과 같이 결제 응답을 기다리게 하지 않는다. send는 throw하지 않는다.
+    if (paidAlert) void this.opsAlert?.send(paidAlert);
     if (refundReason) {
       const refund = await this.refundCharge(chargeRef, { reason: refundReason });
       if (refund === 'claim_in_flight' || refund === 'claim_unreadable') {

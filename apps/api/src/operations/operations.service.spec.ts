@@ -283,6 +283,138 @@ describe('운영 예외 통합과 조치 계약', () => {
     expect(notifications.resendSms).not.toHaveBeenCalled();
   });
 
+  describe('끝난 주문의 문자 재발송', () => {
+    const setup = (status: string, templateCode: string | null) =>
+      makeService({
+        'operationIssues/issue-1': {
+          ...baseIssue,
+          id: 'issue-1',
+          type: 'CUSTOMER_NOTICE_FAILED',
+          status: 'OPEN',
+          actions: [],
+          latestSnapshot: { templateCode, notificationId: 'notification-1' },
+        },
+        'orders/order-1': { id: 'order-1', status },
+      });
+    const resend = { issueId: 'issue-1', actorId: 'seller-1', actionType: 'RESEND_SMS' };
+
+    it.each([
+      ['DELIVERED', 'ORDER_DELIVERED'],
+      ['DELIVERED', 'GROUP_DELIVERED'],
+      ['CANCELLED', 'ORDER_CANCELLED'],
+      ['CANCELLED', 'GROUP_CANCELLED_LACK'],
+      ['CANCELLED', 'GROUP_CANCELLED_SELF'],
+    ])('%s 주문의 %s 안내는 보내고 기록을 닫는다', async (status, templateCode) => {
+      const { service, notifications } = setup(status, templateCode);
+      await expect(service.executeAction(resend)).resolves.toMatchObject({ status: 'RESOLVED' });
+      expect(notifications.resendSms).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['DELIVERED', 'ORDER_DELIVERING'],
+      ['CANCELLED', 'ORDER_DELIVERED'],
+      ['CLOSED_UNDELIVERED', 'ORDER_DELIVERY_HELD'],
+      ['DELIVERED', null],
+    ])('%s 주문의 %s 안내는 보내지 않고 까닭을 답한다', async (status, templateCode) => {
+      const { service, notifications, records } = setup(status, templateCode);
+      const failure = await service.executeAction(resend).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(ConflictException);
+      expect((failure as Error).message).toBe(
+        '배송이 끝났거나 취소된 주문이라 지난 안내는 보내지 않아요. 필요하면 전화로 알려 주세요.',
+      );
+      expect(notifications.resendSms).not.toHaveBeenCalled();
+      expect(records.get('operationIssues/issue-1')).toMatchObject({ status: 'OPEN', actions: [] });
+    });
+  });
+
+  describe('재배송비 결제 안내의 문자 재발송', () => {
+    const heldAt = '2027-01-25T18:00:00.000Z';
+    const setup = (order: Data, charge: Data | null) =>
+      makeService({
+        'operationIssues/issue-1': {
+          ...baseIssue,
+          id: 'issue-1',
+          type: 'CUSTOMER_NOTICE_FAILED',
+          status: 'OPEN',
+          actions: [],
+          latestSnapshot: {
+            templateCode: 'ORDER_REDELIVERY_PAYMENT_REQUESTED',
+            notificationId: 'notification-1',
+          },
+        },
+        'orders/order-1': {
+          id: 'order-1',
+          storeId: 'store-1',
+          userId: 'user-1',
+          status: 'DELIVERY_HELD',
+          deliveryHold: { customerResponsible: true, redeliveryFee: 10_000, heldAt },
+          ...(charge ? { redeliveryChargeId: 'charge-1', redeliveryChargeHoldAt: heldAt } : {}),
+          ...order,
+        },
+        ...(charge
+          ? {
+              'orderCharges/charge-1': {
+                id: 'charge-1',
+                orderId: 'order-1',
+                storeId: 'store-1',
+                userId: 'user-1',
+                type: 'REDELIVERY_FEE',
+                customerResponsible: true,
+                holdAt: heldAt,
+                amount: 10_000,
+                portonePaymentId: 'redelivery-1',
+                ...charge,
+              },
+            }
+          : {}),
+      });
+    const resend = { issueId: 'issue-1', actorId: 'seller-1', actionType: 'RESEND_SMS' };
+    const PAID = '손님이 재배송비를 이미 결제해서 결제 안내를 보내지 않아요.';
+    const NOT_NEEDED = '지금은 받을 재배송비가 없는 주문이라 결제 안내를 보내지 않아요.';
+
+    it.each<[string, Data, Data | null]>([
+      ['아직 결제를 시작하지 않음', {}, null],
+      ['결제 대기', {}, { status: 'PENDING' }],
+      ['재배송 준비로 돌렸지만 결제 대기', { status: 'PREPARING' }, { status: 'PENDING' }],
+    ])('보낸다: %s', async (_label, order, charge) => {
+      const { service, notifications } = setup(order, charge);
+      await expect(service.executeAction(resend)).resolves.toMatchObject({ status: 'RESOLVED' });
+      expect(notifications.resendSms).toHaveBeenCalledTimes(1);
+    });
+
+    it.each<[string, Data, Data | null, string]>([
+      ['이미 결제함', {}, { status: 'PAID' }, PAID],
+      [
+        '받지 않기로 함',
+        { deliveryHold: { customerResponsible: true, redeliveryFee: 0, heldAt } },
+        null,
+        NOT_NEEDED,
+      ],
+      [
+        '재배송을 출발해 보류가 풀림',
+        {
+          status: 'DELIVERING',
+          deliveryHold: {
+            customerResponsible: true,
+            redeliveryFee: 10_000,
+            heldAt,
+            resolvedAt: '2027-01-26T01:00:00.000Z',
+          },
+        },
+        { status: 'PAID' },
+        NOT_NEEDED,
+      ],
+      ['취소하는 중', { cancellation: { status: 'REFUNDING' } }, { status: 'PENDING' }, NOT_NEEDED],
+    ])('보내지 않고 까닭을 답한다: %s', async (_label, order, charge, reason) => {
+      const { service, notifications, records } = setup(order, charge);
+      const failure = await service.executeAction(resend).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(ConflictException);
+      expect((failure as Error).message).toBe(reason);
+      expect(notifications.resendSms).not.toHaveBeenCalled();
+      expect(records.get('operationIssues/issue-1')).toMatchObject({ status: 'OPEN', actions: [] });
+    });
+  });
+
   it.each([
     ['PAYMENT_LOOKUP_FAILED', 'RETRY_REFUND'],
     ['AUTO_REFUND_FAILED', 'RESEND_SMS'],
@@ -342,9 +474,11 @@ describe('운영 예외 통합과 조치 계약', () => {
       actorId: 'seller-2',
       actionType: 'RETRY_REFUND',
     });
-    await new Promise((resolve) => setImmediate(resolve));
+    await expect(second).rejects.toThrow(
+      new ConflictException('진행 중인 운영 조치가 있습니다. 잠시 후 다시 시도하세요.'),
+    );
     release();
-    await Promise.all([first, second]);
+    await first;
 
     expect(payments.processRefundByOrderId).toHaveBeenCalledTimes(1);
   });
