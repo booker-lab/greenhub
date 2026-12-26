@@ -209,13 +209,15 @@ function RoundDirectHome({
   refetch,
   storeName,
   banner,
+  heroPhoto,
 }: ReturnType<typeof useSaleRounds> & {
   storeName: string | null;
   banner?: ReactNode;
+  heroPhoto: string | null;
 }) {
   const { quickAdd, pendingIds, toast, closeToast } = useQuickAdd();
 
-  if (loading) return <HomeSkeleton label="판매 회차 불러오는 중" />;
+  if (loading) return <HomeSkeleton label="판매 회차 불러오는 중" photo={heroPhoto} />;
 
   if (status === 'error') {
     return (
@@ -528,26 +530,36 @@ export function useHomeCardContext(
 
 // 홈은 정적으로 만들어 CDN에 두므로 빌드 때는 주소 쿼리를 알 수 없다. 정적 HTML에는 storeId 없이 그린
 // 첫 화면(불러오는 중 표시)을 두고, 브라우저에서는 주소의 storeId로 다시 그린다.
-export default function HomeProductList({ banner }: { banner?: ReactNode }) {
+// heroPhoto는 storeId 없이 연 홈의 큰 사진이라, 다른 매장을 고른 주소에서는 쓰지 않는다.
+interface HomeProductListProps {
+  banner?: ReactNode;
+  heroPhoto: string | null;
+}
+
+export default function HomeProductList(props: HomeProductListProps) {
   return (
-    <Suspense fallback={<HomeProductListBody banner={banner} requestedStoreId={null} />}>
-      <HomeProductListWithQuery banner={banner} />
+    <Suspense fallback={<HomeProductListBody {...props} requestedStoreId={null} />}>
+      <HomeProductListWithQuery {...props} />
     </Suspense>
   );
 }
 
-function HomeProductListWithQuery({ banner }: { banner?: ReactNode }) {
+function HomeProductListWithQuery({ banner, heroPhoto }: HomeProductListProps) {
   const requestedStoreId = useSearchParams().get('storeId');
-  return <HomeProductListBody banner={banner} requestedStoreId={requestedStoreId} />;
+  return (
+    <HomeProductListBody
+      banner={banner}
+      heroPhoto={requestedStoreId ? null : heroPhoto}
+      requestedStoreId={requestedStoreId}
+    />
+  );
 }
 
 function HomeProductListBody({
   banner,
+  heroPhoto,
   requestedStoreId,
-}: {
-  banner?: ReactNode;
-  requestedStoreId: string | null;
-}) {
+}: HomeProductListProps & { requestedStoreId: string | null }) {
   const { products, loading, error, refetch } = useProducts();
   const { products: groupProducts, loading: groupLoading } = useProducts(
     undefined,
@@ -579,7 +591,7 @@ function HomeProductListBody({
 
   let content: ReactNode;
   if (storeMode.status === 'loading') {
-    content = <HomeSkeleton label="판매 정보 불러오는 중" />;
+    content = <HomeSkeleton label="판매 정보 불러오는 중" photo={heroPhoto} />;
   } else if (storeMode.status !== 'ready') {
     content = (
       <LoadFailure
@@ -590,7 +602,12 @@ function HomeProductListBody({
   } else if (storeMode.salesMode === 'round_direct') {
     content = (
       <BenchmarkCardProvider value={card}>
-        <RoundDirectHome {...saleRounds} storeName={storeMode.storeName} banner={banner} />
+        <RoundDirectHome
+          {...saleRounds}
+          storeName={storeMode.storeName}
+          banner={banner}
+          heroPhoto={heroPhoto}
+        />
       </BenchmarkCardProvider>
     );
   } else {

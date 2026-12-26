@@ -1106,7 +1106,7 @@ function CartCheckoutContent() {
   if (cart.kind === 'loading') {
     return (
       <PageFrame title="결제">
-        <p className="m-0 py-5">결제 상품을 확인하는 중...</p>
+        <p className="m-0 min-h-dvh py-5">결제 상품을 확인하는 중...</p>
       </PageFrame>
     );
   }
@@ -1160,7 +1160,7 @@ export default function CheckoutPage() {
       <Suspense
         fallback={
           <PageFrame title="결제">
-            <p className="m-0 py-5">로딩 중...</p>
+            <p className="m-0 min-h-dvh py-5">로딩 중...</p>
           </PageFrame>
         }
       >

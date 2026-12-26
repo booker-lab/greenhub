@@ -222,6 +222,7 @@ async function openCart(options) {
       '@/hooks/useCart': {
         isRoundCartItem: (item) => typeof item?.roundItemId === 'string',
         useCart: () => ({ items, updateQuantity() {}, removeItem() {}, clearCart() {} }),
+        useCartReady: () => true,
       },
       '@/lib/features': { isFeatureOn: (key) => options.features?.includes(key) ?? false },
     },

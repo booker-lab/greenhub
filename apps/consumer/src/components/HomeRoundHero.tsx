@@ -27,6 +27,16 @@ export const HERO_NOTE =
   'relative z-[1] -mt-[50px] mr-5 ml-11 pc:absolute pc:bottom-6 pc:-left-6 pc:m-0 pc:w-[300px] pc:min-[1200px]:-left-10 pc:min-[1200px]:w-[330px]';
 export const HERO_TEXT = 'px-5 pt-7 pc:col-start-1 pc:row-start-1 pc:p-0';
 
+/** 큰 사진의 크기와 자르는 자리. 불러오는 자리의 사진이 같은 파일을 받아 그대로 이어지게 함께 쓴다. */
+export const HERO_PHOTO_IMAGE = {
+  fill: true,
+  preload: true,
+  fetchPriority: 'high',
+  sizes:
+    '(min-width: 1200px) 620px, (min-width: 1024px) 500px, (max-width: 430px) 100vw, 430px',
+  style: { objectFit: 'cover', objectPosition: '50% 25%' },
+} as const;
+
 interface Props {
   round: PublicSaleRound | null;
   /** 주문이 끝난 회차 다음에 열리는 회차 안내 한 줄(없으면 null). */
@@ -59,13 +69,10 @@ export default function HomeRoundHero({ round, nextRoundNotice, storeName }: Pro
           {feature?.imageUrl ? (
             <ResilientImage
               key={feature.imageUrl}
-              fill
-              preload
+              {...HERO_PHOTO_IMAGE}
               src={feature.imageUrl}
               fallback={pending}
               alt={feature.productName}
-              sizes="(min-width: 1200px) 620px, (min-width: 1024px) 500px, (max-width: 430px) 100vw, 430px"
-              style={{ objectFit: 'cover', objectPosition: '50% 25%' }}
             />
           ) : (
             pending

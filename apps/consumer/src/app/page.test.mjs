@@ -26,7 +26,7 @@ test('배너는 상품 목록에 넘기고, 운영 관계 안내는 상품 목�
     pageSource,
     /import BusinessRelationshipNotice from '@\/components\/BusinessRelationshipNotice';/,
   );
-  assert.match(pageSource, /<HomeProductList banner=\{<HeroBanner \/>\} \/>/);
+  assert.match(pageSource, /<HomeProductList banner=\{<HeroBanner \/>\} heroPhoto=\{heroPhoto\} \/>/);
 
   const headerIndex = pageSource.indexOf('<SiteHeader current="/" />');
   const productListIndex = pageSource.indexOf('<HomeProductList');

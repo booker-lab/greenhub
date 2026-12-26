@@ -7,6 +7,7 @@ import SiteHeader from '@/components/SiteHeader';
 import { useCart } from '@/hooks/useCart';
 import { cartBadgeLabel } from '@/hooks/useVisibleCartCount';
 import { readBackNavigationContext, resolveBackAction } from '@/lib/nav-back';
+import { DetailPhotoPlaceholder } from './RoundProductPhotos';
 
 // 회차 상품 상세의 틀(ui-redesign-plan.md §3). 휴대폰은 사진 위에 둥근 버튼을 얹고, PC는 공용 머리와 두 단 배치다.
 // 상품·불러오는 중·조회 실패·회차 밖 상품이 모두 이 틀을 쓴다.
@@ -119,17 +120,18 @@ export function RoundDetailLayout({
 const BLOCK = { background: 'var(--color-apricot)', borderRadius: 'var(--radius)' } as const;
 
 /** 불러오는 동안의 자리. 사진·이름·가격이 뜰 자리와 크기가 같고, 아래 사업자 정보가 보였다 밀려나지 않게 화면 높이를 채운다. */
-export function RoundDetailSkeleton({ label }: { label: string }) {
+export function RoundDetailSkeleton({
+  label,
+  photo = null,
+}: {
+  label: string;
+  photo?: string | null;
+}) {
   return (
     <RoundDetailFrame>
       <div role="status" aria-label={label} className="min-h-dvh">
         <RoundDetailLayout
-          photos={
-            <div
-              className="aspect-[390/380] pc:aspect-[580/470] pc:rounded-(--photo-radius)"
-              style={{ background: 'var(--color-apricot)' }}
-            />
-          }
+          photos={<DetailPhotoPlaceholder photo={photo} />}
           summary={
             <>
               <div className="mt-6 h-[43px] w-3/5 pc:mt-0" style={BLOCK} />

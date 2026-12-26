@@ -79,8 +79,10 @@ test('손글씨 카드는 대표 상품의 한마디가 있을 때만 그리고,
 });
 
 test('불러오는 중 자리는 두 단계(판매 방식·회차) 모두 회차 홈과 같은 틀을 쓴다', () => {
-  assert.match(source, /<HomeSkeleton label="판매 정보 불러오는 중" \/>/);
-  assert.match(source, /<HomeSkeleton label="판매 회차 불러오는 중" \/>/);
+  assert.match(source, /<HomeSkeleton label="판매 정보 불러오는 중" photo=\{heroPhoto\} \/>/);
+  assert.match(source, /<HomeSkeleton label="판매 회차 불러오는 중" photo=\{heroPhoto\} \/>/);
+  // 서버가 고른 사진은 storeId 없이 연 홈의 것이라, 다른 매장을 고른 주소에서는 쓰지 않는다.
+  assert.match(source, /heroPhoto=\{requestedStoreId \? null : heroPhoto\}/);
 });
 
 test('예전 판매 홈으로 확인됐을 때만 PC 배치를 끈다', () => {

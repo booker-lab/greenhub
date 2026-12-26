@@ -36,6 +36,7 @@ import {
 } from './_components/RoundDetailSections';
 import RoundProductDetail from './_components/RoundProductDetail';
 import RoundProductPhotos from './_components/RoundProductPhotos';
+import { resolveDetailPhotos } from './_lib/detail-photos';
 import { resolveProductDetailSections } from './_lib/product-detail-sections';
 import type { ProductLoadHint } from './product-server';
 
@@ -317,9 +318,11 @@ function LegacyProductDetail({ product, variety }: { product: Product; variety: 
 function RoundDirectProductDetail({
   product,
   variety,
+  photo,
 }: {
   product: Product;
   variety: Variety | null;
+  photo: string | null;
 }) {
   // 상품 화면은 정적으로 만들어지므로 회차 쿼리는 서버가 아니라 브라우저 주소에서 읽는다.
   // 이 화면은 상품·판매 방식 조회가 끝난 뒤에만 그려져 정적 렌더 중에는 쿼리를 읽지 않는다.
@@ -352,7 +355,7 @@ function RoundDirectProductDetail({
   }, [linkedRoundId, pathname, router]);
 
   if (saleRounds.status === 'loading' || unlistedRound.status === 'loading') {
-    return <RoundDetailSkeleton label="판매 회차 불러오는 중" />;
+    return <RoundDetailSkeleton label="판매 회차 불러오는 중" photo={photo} />;
   }
   if (saleRounds.status === 'error') {
     return (
@@ -458,6 +461,10 @@ export default function ProductDetailClient({ id, hint }: ProductDetailClientPro
   // 매장 판매 방식도 서버 단서로 상품 조회와 함께 읽는다. 아래에서 최신 상품의 매장과 같은지 다시 확인한다.
   const storeMode = useStoreMode(readyProduct?.storeId ?? validHint?.storeId ?? null);
   const hintStoreId = validHint?.storeId ?? null;
+  // 불러오는 자리의 사진도 최신 상품이 오면 그 상품의 첫 사진으로 맞춘다.
+  const photo = readyProduct
+    ? (resolveDetailPhotos(readyProduct).slides[0]?.src ?? null)
+    : (validHint?.photo ?? null);
 
   useEffect(() => {
     captureAcquisition();
@@ -481,7 +488,7 @@ export default function ProductDetailClient({ id, hint }: ProductDetailClientPro
     );
   }
   if (detail.status !== 'ready' || detail.product.id !== id) {
-    return <RoundDetailSkeleton label="상품 정보 불러오는 중" />;
+    return <RoundDetailSkeleton label="상품 정보 불러오는 중" photo={photo} />;
   }
 
   const { product, variety } = detail;
@@ -508,12 +515,19 @@ export default function ProductDetailClient({ id, hint }: ProductDetailClientPro
         </RoundDetailNotice>
       );
     }
-    return <RoundDetailSkeleton label="판매 정보 불러오는 중" />;
+    return <RoundDetailSkeleton label="판매 정보 불러오는 중" photo={photo} />;
   }
 
   if (storeMode.salesMode !== 'round_direct') {
     return <LegacyProductDetail product={product} variety={variety} />;
   }
 
-  return <RoundDirectProductDetail key={storeMode.storeId} product={product} variety={variety} />;
+  return (
+    <RoundDirectProductDetail
+      key={storeMode.storeId}
+      product={product}
+      variety={variety}
+      photo={photo}
+    />
+  );
 }
