@@ -3,6 +3,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { QueryAdminOrdersDto } from '../admin/dto/admin.dto';
 import { CreateReviewDto } from '../engagement/dto/engagement.dto';
+import { ListOperationIssuesQueryDto } from '../operations/dto/list-operation-issues.dto';
 import { CreateOrderDto } from '../orders/dto/create-order.dto';
 import { QueryStoreOrdersDto } from '../orders/dto/query-orders.dto';
 import { CopySaleRoundDto, CreateSaleRoundDto } from '../sale-rounds/dto/sale-round.dto';
@@ -44,7 +45,10 @@ const FIELDS: Array<[string, Dto, (id: string) => Record<string, unknown>, strin
   ['후기 상품', CreateReviewDto, (id) => ({ productId: id }), 'productId'],
   ['매장 주문 회차', QueryStoreOrdersDto, (id) => ({ roundId: id }), 'roundId'],
   ['매장 주문 이어받기', QueryStoreOrdersDto, (id) => ({ cursor: id }), 'cursor'],
+  ['매장 주문 고객', QueryStoreOrdersDto, (id) => ({ userId: id }), 'userId'],
+  ['관리자 주문 매장', QueryAdminOrdersDto, (id) => ({ storeId: id }), 'storeId'],
   ['관리자 주문 이어받기', QueryAdminOrdersDto, (id) => ({ cursor: id }), 'cursor'],
+  ['운영 기록 주문', ListOperationIssuesQueryDto, (id) => ({ orderId: id }), 'orderId'],
   ['정산 이어받기', QuerySettlementsDto, (id) => ({ cursor: id }), 'cursor'],
   [
     '회차에 담는 상품',
