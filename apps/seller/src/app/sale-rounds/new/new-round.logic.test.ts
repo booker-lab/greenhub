@@ -7,6 +7,7 @@ import {
   buildRepeatRoundTemplate,
   DEFAULT_DELIVERY_REGION,
   defaultRoundName,
+  describeShortenedOrderPeriod,
   nextCycleSchedule,
   nextRoundSchedule,
   pickRepeatSource,
@@ -167,6 +168,29 @@ describe('지난 회차를 다음 주기로 옮긴다(work-app-convenience-plan.
     // 아직 오지 않은 회차를 본보기로 써도 같은 주에 겹치지 않는다.
     const ahead = nextCycleSchedule(source.schedule, kst('2026-09-28T12:00:00'));
     expect(toKstLocal(ahead.orderOpenAt)).toBe('2026-10-09T09:00');
+  });
+
+  it('주문을 한 주 넘게 받은 회차 뒤에도 한 주를 건너뛰지 않고 주문 시작만 줄인다', () => {
+    const long = {
+      orderOpenAt: kst('2026-10-04T10:00:00').toISOString(),
+      orderCloseAt: kst('2026-10-12T00:00:00').toISOString(),
+      auctionAt: kst('2026-10-12T07:00:00').toISOString(),
+      deliveryStartAt: kst('2026-10-13T00:00:00').toISOString(),
+      deliveryEndAt: kst('2026-10-13T09:00:00').toISOString(),
+      timezone: 'Asia/Seoul' as const,
+    };
+    const next = nextCycleSchedule(long, kst('2026-10-13T15:00:00'));
+    expect(toKstLocal(next.orderOpenAt)).toBe('2026-10-15T10:00');
+    expect(toKstLocal(next.orderCloseAt)).toBe('2026-10-19T00:00');
+    expect(toKstLocal(next.deliveryStartAt)).toBe('2026-10-20T00:00');
+    expect(describeShortenedOrderPeriod(long, next.orderOpenAt)).toBe(
+      '지난 회차는 주문을 한 주 넘게 받았어요. 이번에는 10월 15일 (목) 10:00부터 받게 채웠어요.',
+    );
+    // 꼭 한 주까지는 그대로 옮긴다.
+    const week = { ...long, orderOpenAt: kst('2026-10-05T00:00:00').toISOString() };
+    expect(describeShortenedOrderPeriod(week, week.orderOpenAt)).toBeNull();
+    const kept = nextCycleSchedule(week, kst('2026-10-11T12:00:00'));
+    expect(toKstLocal(kept.orderOpenAt)).toBe('2026-10-12T00:00');
   });
 
   it('해가 바뀌어도 한국 날짜로 옮긴다', () => {

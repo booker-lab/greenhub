@@ -40,6 +40,7 @@ import {
   copyFormFieldChange,
   createCopyForm,
 } from './copy-form';
+import { describeShortenedOrderPeriod } from './new/new-round.logic';
 import { RoundSalesModeNotice } from './RoundSalesModeNotice';
 import { CLOSE_REASON_LABEL, formatRoundTime, groupRounds, ROUND_STATUS } from './round-status';
 
@@ -494,6 +495,9 @@ export default function SaleRoundsPage() {
                   상품·가격·한도와 주문 마감 이후 운영 간격은 그대로 복사합니다. 전체 일정과 상품은
                   복사 후 편집 화면에서 확인해 주세요.
                 </p>
+                {copyForm.shortenedNotice && (
+                  <p className="m-0 text-sm font-bold break-keep">{copyForm.shortenedNotice}</p>
+                )}
                 <Field>
                   <FieldLabel htmlFor={`${copyFieldId}-name`} required>
                     회차 이름

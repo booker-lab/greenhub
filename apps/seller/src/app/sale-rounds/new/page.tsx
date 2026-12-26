@@ -22,6 +22,7 @@ import { RoundSalesModeNotice } from '../RoundSalesModeNotice';
 import {
   buildNewRoundTemplate,
   buildRepeatRoundTemplate,
+  describeShortenedOrderPeriod,
   pickRepeatSource,
 } from './new-round.logic';
 
@@ -111,6 +112,10 @@ export default function NewSaleRoundPage() {
   );
   const fromLast = repeated !== null && !useDefaults;
   const template = fromLast ? repeated.round : defaults;
+  const shortened =
+    fromLast && source
+      ? describeShortenedOrderPeriod(source.schedule, repeated.round.schedule.orderOpenAt)
+      : null;
 
   const onSave = async (input: CreateSaleRoundInput) => {
     const created = await createRound(input);
@@ -130,6 +135,7 @@ export default function NewSaleRoundPage() {
               : '다음 회차 일정(일요일 밤 12시 주문 마감, 화요일 오전 9시까지 배송), 경기도 이천시, 배송지 15곳·판매 수량 30개, 판매 중인 상품의 지금 가격이에요.'}{' '}
             저장해도 고객에게는 아직 보이지 않아요.
           </span>
+          {shortened && <strong className="font-bold">{shortened}</strong>}
           {fromLast && repeated.removedNames.length > 0 && (
             <strong className="font-bold">
               지금 팔지 않는 상품은 뺐어요: {repeated.removedNames.join(', ')}

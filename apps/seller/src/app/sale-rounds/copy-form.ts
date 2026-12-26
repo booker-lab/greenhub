@@ -1,7 +1,11 @@
 import type { SaleRound, SaleRoundSchedule } from '@greenhub/shared';
 import type { Dispatch, SetStateAction } from 'react';
 import { parseKstDateTimeInput, toKstDateTimeInput } from './[id]/RoundForm.logic';
-import { defaultRoundName, nextCycleSchedule } from './new/new-round.logic';
+import {
+  defaultRoundName,
+  describeShortenedOrderPeriod,
+  nextCycleSchedule,
+} from './new/new-round.logic';
 
 export type CopyFormField = 'name' | 'orderOpenAt' | 'orderCloseAt';
 
@@ -11,6 +15,8 @@ export interface CopyFormState<T extends Pick<SaleRound, 'schedule'>> {
   name: string | null;
   orderOpenAt: string;
   orderCloseAt: string;
+  /** 주문 시작을 지난 회차와 다르게 채웠을 때의 안내. */
+  shortenedNotice: string | null;
 }
 
 /** 이전 회차 복사 창의 처음 값. 일정은 요일과 시각 그대로 다음 주기로 옮긴다. */
@@ -24,6 +30,7 @@ export function createCopyForm<T extends Pick<SaleRound, 'schedule'>>(
     name: null,
     orderOpenAt: toKstDateTimeInput(next.orderOpenAt),
     orderCloseAt: toKstDateTimeInput(next.orderCloseAt),
+    shortenedNotice: describeShortenedOrderPeriod(source.schedule, next.orderOpenAt),
   };
 }
 
