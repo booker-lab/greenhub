@@ -235,7 +235,7 @@ function findCurrentRoundIdForProduct(product: Product, currentRound: PublicSale
   return resolveRoundProduct(product, currentRound.id, currentRound, []) ? currentRound.id : null;
 }
 
-/** 끝난 회차의 상품이 지금 열렸거나 열릴 회차에도 있으면 그 회차. 회차가 끝나지 않았거나 그런 회차가 없으면 null. */
+/** 끝난 회차의 상품이 지금 열렸거나 열리거나 자리가 나면 다시 열릴 회차에도 있으면 그 회차. 회차가 끝나지 않았거나 그런 회차가 없으면 null. */
 function findSellingNow(
   product: Product,
   ended: RoundProduct,
@@ -244,8 +244,8 @@ function findSellingNow(
   const now = Date.now();
   if (!isRoundEnded(ended.round, now)) return null;
   const itemIn = (round: PublicSaleRound) => {
-    const item = resolveRoundProduct(product, round.id, round, [])?.item;
-    return item?.status === 'ACTIVE' ? item : null;
+    const found = resolveRoundProduct(product, round.id, round, []);
+    return found?.state === 'current' || found?.state === 'full' ? found.item : null;
   };
   const round = findSellingRound(rounds, ended.round.id, now, (other) => itemIn(other) !== null);
   const item = round && itemIn(round);

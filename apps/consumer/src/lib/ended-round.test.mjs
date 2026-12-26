@@ -18,7 +18,7 @@ test('마감·배송이 끝난 회차만 끝난 것이고, 열림·예정·자�
   }
 });
 
-test('갈 회차는 주문받는 회차, 없으면 가장 먼저 열릴 회차다', () => {
+test('갈 회차는 주문받는 회차, 가장 먼저 열릴 회차, 자리가 모두 찬 회차 순이다', () => {
   const now = Date.now();
   const later = testRound('later', 'scheduled', {
     schedule: { orderOpenAt: new Date(now + 9e8).toISOString(), orderCloseAt: new Date(now + 1e9).toISOString() },
@@ -29,11 +29,15 @@ test('갈 회차는 주문받는 회차, 없으면 가장 먼저 열릴 회차�
   const pick = (rounds, accepts) => findSellingRound(rounds, 'ended', now, accepts)?.id ?? null;
   assert.equal(pick([later, soon, open, ended]), 'open');
   assert.equal(pick([later, soon, ended]), 'soon');
-  assert.equal(pick([ended, testRound('full', 'full'), testRound('old', 'ended')]), null);
+  const full = testRound('full', 'full');
+  assert.equal(pick([full, soon, open, ended]), 'open');
+  assert.equal(pick([full, soon, ended]), 'soon');
+  assert.equal(pick([full, ended]), 'full');
+  assert.equal(pick([ended, testRound('old', 'ended')]), null);
   assert.equal(pick([open, soon], (round) => round.id !== 'open'), 'soon');
 });
 
-test('갈 회차 안내는 팔고 있으면 지금, 열리기 전이면 여는 때를 말한다', () => {
+test('갈 회차 안내는 팔고 있으면 지금, 열리기 전이면 여는 때, 자리가 찼으면 다시 열릴 수 있다고 말한다', () => {
   const now = Date.parse('2027-01-27T00:00:00Z');
   const round = {
     status: 'SCHEDULED',
@@ -51,4 +55,8 @@ test('갈 회차 안내는 팔고 있으면 지금, 열리기 전이면 여는 �
   const open = { ...round, status: 'OPEN' };
   assert.equal(productSellingNotice(open, passed), '지금 2월 2일 배송 회차에서 팔고 있어요');
   assert.equal(roundSellingNotice(open, passed), '지금은 2월 2일 배송 회차 주문을 받고 있어요');
+  const full = { ...round, status: 'CLOSED', closeReason: 'CAPACITY' };
+  const taken = '2월 2일 배송 회차는 지금 자리가 모두 찼어요';
+  assert.equal(productSellingNotice(full, passed), taken);
+  assert.equal(roundSellingNotice(full, passed), `${taken}. 자리가 나면 다시 열려요`);
 });

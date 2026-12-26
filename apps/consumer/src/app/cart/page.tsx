@@ -618,7 +618,7 @@ export default function CartPage() {
         ? cartDeadlineLabel(cartRound.schedule, Date.now())
         : null;
   const showRoundFull = roundFull && !resumeOrder && !pendingOrder.checking;
-  // 끝난 회차에 담아 둔 상품인데 지금 열렸거나 열릴 회차가 따로 있으면, 마감이라고 하지 않고 비우고 그 회차로 가게 한다.
+  // 끝난 회차에 담아 둔 상품인데 갈 회차(열림·예정·자리 참)가 따로 있으면, 마감이라고 하지 않고 비우고 그 회차로 가게 한다.
   const nextRound =
     isRoundCart && itemsRound && isRoundEnded(itemsRound, Date.now())
       ? findSellingRound(saleRounds.rounds, itemsRound.id, Date.now())

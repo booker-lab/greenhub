@@ -1,5 +1,10 @@
 import type { SaleRound } from '@greenhub/shared';
-import { formatRoundMonthDay, formatRoundTime, roundPhase } from '@/lib/round-schedule-label';
+import {
+  formatRoundMonthDay,
+  formatRoundTime,
+  type RoundPhase,
+  roundPhase,
+} from '@/lib/round-schedule-label';
 
 // 끝난 회차에 머문 손님(지난 장바구니·예전 상품 주소)을 지금 회차로 이어 주는 판정과 문구.
 // 회차의 때는 roundPhase 하나로 정한다.
@@ -13,7 +18,7 @@ export function isRoundEnded(round: Omit<RoundSource, 'id'>, nowMillis: number):
 }
 
 /**
- * 끝난 회차 대신 갈 회차. 주문받는 회차가 먼저이고, 없으면 가장 먼저 열릴 회차다. 없으면 null.
+ * 끝난 회차 대신 갈 회차. 주문받는 회차 → 가장 먼저 열릴 회차 → 자리가 모두 찬 회차(자리가 나면 다시 열린다) 순이다. 없으면 null.
  * accepts로 그 상품이 있는 회차만 고를 수 있다.
  */
 export function findSellingRound<T extends RoundSource>(
@@ -23,13 +28,14 @@ export function findSellingRound<T extends RoundSource>(
   accepts: (round: T) => boolean = () => true,
 ): T | null {
   const others = rounds.filter((round) => round.id !== endedRoundId && accepts(round));
-  const open = others.find((round) => roundPhase(round, nowMillis) === 'open');
-  if (open) return open;
+  const inPhase = (phase: RoundPhase) =>
+    others.filter((round) => roundPhase(round, nowMillis) === phase);
   const openAt = (round: T) => Date.parse(round.schedule.orderOpenAt);
   return (
-    others
-      .filter((round) => roundPhase(round, nowMillis) === 'scheduled')
-      .sort((a, b) => openAt(a) - openAt(b))[0] ?? null
+    inPhase('open')[0] ??
+    inPhase('scheduled').sort((a, b) => openAt(a) - openAt(b))[0] ??
+    inPhase('full')[0] ??
+    null
   );
 }
 
@@ -55,13 +61,26 @@ function openingNotice(round: Omit<RoundSource, 'id'>, nowMillis: number): strin
   return `${deliveryRoundName(round)}가 ${time ? `${keepTogether(time)}에` : '곧'} 열려요`;
 }
 
+/** 자리가 모두 찬 회차면 그 말. 예: "2월 2일 배송 회차는 지금 자리가 모두 찼어요". 아니면 null. */
+function fullNotice(round: Omit<RoundSource, 'id'>, nowMillis: number): string | null {
+  return roundPhase(round, nowMillis) === 'full'
+    ? `${deliveryRoundName(round)}는 지금 자리가 모두 찼어요`
+    : null;
+}
+
 /** 같은 상품을 파는 회차 안내. 예: "지금 2월 2일 배송 회차에서 팔고 있어요". */
 export function productSellingNotice(round: Omit<RoundSource, 'id'>, nowMillis: number): string {
-  return openingNotice(round, nowMillis) ?? `지금 ${deliveryRoundName(round)}에서 팔고 있어요`;
+  return (
+    openingNotice(round, nowMillis) ??
+    fullNotice(round, nowMillis) ??
+    `지금 ${deliveryRoundName(round)}에서 팔고 있어요`
+  );
 }
 
 /** 지난 장바구니에서 갈 회차 안내. 담은 상품이 그 회차에도 있다고 읽히지 않게 쓴다. */
 export function roundSellingNotice(round: Omit<RoundSource, 'id'>, nowMillis: number): string {
+  const full = fullNotice(round, nowMillis);
+  if (full) return `${full}. 자리가\u00a0나면 다시 열려요`;
   return openingNotice(round, nowMillis) ?? `지금은 ${deliveryRoundName(round)} 주문을 받고 있어요`;
 }
 

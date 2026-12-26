@@ -83,6 +83,11 @@ test('끝난 회차 주소로 오면 같은 상품을 파는 회차를 알리고
   const next = await openProduct('old', { listed: [testRound('new', 'scheduled')], unlisted: [old] });
   assert.match(plainText(next.sellingNow.notice), /배송 회차가 .+에 열려요$/);
   assert.equal(next.sellingNow.price, null);
+
+  // 자리가 모두 찬 회차도 자리가 나면 살 수 있으므로 잇는다.
+  const full = await openProduct('old', { listed: [testRound('new', 'full'), old] });
+  assert.match(plainText(full.sellingNow.notice), /배송 회차는 지금 자리가 모두 찼어요$/);
+  assert.equal(full.sellingNow.href, '/products/p-1?round=new');
 });
 
 test('새 회차에 그 상품이 없거나 품절이거나, 이 회차가 끝나지 않았으면 지금 화면 그대로다', async () => {

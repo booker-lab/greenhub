@@ -112,6 +112,14 @@ test('새 회차가 예정이면 언제 열리는지 말하고, 목록에 없는
   }
 });
 
+test('새 회차 자리가 모두 찼어도 이번 회차가 마감됐다고 하지 않고 그 회차로 가게 한다', async () => {
+  const view = await openCart({ listed: [testRound('new', 'full'), old] });
+  assert.match(view.text(), /지난 회차에 담은 상품이에요/);
+  assert.match(view.text(), /배송 회차는 지금 자리가 모두 찼어요\. 자리가 나면 다시 열려요\./);
+  assert.doesNotMatch(view.text(), /마감/);
+  assert.ok(view.button(CLEAR));
+});
+
 test('갈 회차가 없거나, 담긴 회차가 자리 참이거나, 회차를 읽지 못했으면 지금처럼 둔다', async () => {
   const none = await openCart({ listed: [old] });
   assert.match(none.text(), /이번 회차 주문이 마감됐어요/);

@@ -345,6 +345,27 @@ test('장바구니에 끝난 회차 상품만 있으면 비우고 담은 뒤 장
   assert.equal(unknown.button('장바구니').props.loading, false);
 });
 
+test('자리가 모두 찬 회차에는 담기지 않고, 장바구니의 지난 회차 상품도 비워지지 않는다', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  const old = testRound('old', 'ended', { storeId: 's1' });
+  const view = open({ state: 'full', status: 'CLOSED' });
+  globalThis.localStorage.setItem(
+    'greenhub_cart',
+    JSON.stringify([cartItemOf(old, { storeId: 's1' })]),
+  );
+  const calls = serveRounds({ listed: [old] });
+  view.press('장바구니');
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(
+    view.cart().map((item) => item.roundId),
+    ['old'],
+  );
+  assert.deepEqual([calls, view.pushes], [[], []]);
+});
+
 test('끝난 회차 상품을 다른 회차에서 팔면 구매 버튼이 그 회차로 보내고, 다음 회차 알림 신청은 두지 않는다', () => {
   const closed = { state: 'closed', status: 'CLOSED', features: ['restock-alert'] };
   const view = open({ ...closed, sellingNowHref: '/products/p1?round=r2' });
