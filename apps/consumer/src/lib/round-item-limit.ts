@@ -1,6 +1,6 @@
 import type { SaleRoundItem } from '@greenhub/shared';
 
-/** 상한을 모를 때 수량 버튼이 멈추는 값. */
+/** 1인 상한과 상관없이 수량 버튼이 멈추는 값. */
 export const MAX_ITEM_QUANTITY = 99;
 
 /**

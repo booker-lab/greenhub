@@ -34,6 +34,7 @@ function open(path, name, stubs, props = {}) {
 }
 
 test('다음 회차 알림을 신청·취소하지 못하면 알리고, 다시 눌러 되면 안내를 지운다', async () => {
+  globalThis.window = { addEventListener() {}, removeEventListener() {} };
   const ids = new Set();
   let answer = 'error';
   const screen = open(
@@ -42,6 +43,7 @@ test('다음 회차 알림을 신청·취소하지 못하면 알리고, 다시 �
     {
       '@/components/benchmark/KakaoChannelCta': nothing,
       '@/components/benchmark/OptionSheet': nothing,
+      '@/components/ConfirmDialog': { ConfirmDialog: () => null },
       './RoundBuyBar': nothing,
       '@/hooks/useBenchmark': {
         useRoundWishlist: () => ({ ids: new Set(), toggle() {} }),

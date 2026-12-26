@@ -41,7 +41,7 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
   const [chosen, setQuantity] = useState(1);
   // 한 분이 살 수 있는 개수를 넘겨 고르지 못하게 한다. 회차를 다시 읽어 상한이 줄면 고른 수량도 줄인다.
   const personLimit = perCustomerItemLimit(roundProduct.item);
-  const maxQuantity = personLimit ?? MAX_ITEM_QUANTITY;
+  const maxQuantity = Math.min(personLimit ?? MAX_ITEM_QUANTITY, MAX_ITEM_QUANTITY);
   const quantity = Math.min(chosen, maxQuantity);
   const [cartError, setCartError] = useState<string | null>(null);
   // 담기·바로 구매는 화면이 바뀔 때까지 한 번만 받는다. 누름은 다시 그리기보다 빨리 이어질 수 있어 잠금은 ref로 판단하고,
