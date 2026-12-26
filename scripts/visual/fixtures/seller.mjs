@@ -493,7 +493,7 @@ const SALE_ROUNDS = [
   saleRound('round-scheduled', '11월 3일 배송 회차', 'SCHEDULED', {
     orderOpenAt: hoursFromNow(-14),
     orderCloseAt: hoursFromNow(72),
-    auctionAt: hoursFromNow(79),
+    auctionAt: hoursFromNow(80),
     deliveryStartAt: hoursFromNow(96),
     deliveryEndAt: hoursFromNow(105),
   }),
@@ -504,7 +504,7 @@ const SALE_ROUNDS = [
     {
       orderOpenAt: '2026-10-01T01:00:00.000Z',
       orderCloseAt: '2026-10-04T15:00:00.000Z',
-      auctionAt: '2026-10-04T22:00:00.000Z',
+      auctionAt: '2026-10-04T23:00:00.000Z',
       deliveryStartAt: '2026-10-05T15:00:00.000Z',
       deliveryEndAt: '2026-10-06T00:00:00.000Z',
     },
@@ -523,7 +523,7 @@ const SALE_ROUNDS = [
     {
       orderOpenAt: '2026-09-24T01:00:00.000Z',
       orderCloseAt: '2026-09-27T15:00:00.000Z',
-      auctionAt: '2026-09-27T22:00:00.000Z',
+      auctionAt: '2026-09-27T23:00:00.000Z',
       deliveryStartAt: '2026-09-28T15:00:00.000Z',
       deliveryEndAt: '2026-09-29T00:00:00.000Z',
     },
