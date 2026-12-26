@@ -284,7 +284,7 @@ PATCH /stores/:storeId/orders/:orderId/hub-confirm
 - 범위 없이 부르면 기존처럼 모든 기간의 주문 배열이다(이전 화면 호환).
 - `POST /stores/:storeId/orders/search`(판매자·관리자, 200): 본문 `{ query }`(공백을 뺀 2자 이상, 50자 이하)로 전화번호나 배송 주소가 맞는 그 가게의 주문을 찾아 목록과 같은 칸의 배열로 준다. 전화번호와 주소는 서버에서만 견주고 응답·URL·접속 로그에 싣지 않는다.
   - 전화는 숫자·하이픈·공백·괄호·`+`·`.`만 있고 숫자가 4~20자리일 때, 판매자에게 보이는 연락처의 숫자와 견준다.
-  - 주소는 기본 주소와 상세 주소를 이은 글자를 띄어쓰기와 대소문자를 무시하고 견준다. 숫자로 시작하면 다른 숫자의 중간부터는 맞지 않는다("302호"는 "1302호"를 찾지 않는다). "호"로 끝나면 "101-302"처럼 적은 상세 주소도 찾는다.
+  - 주소는 기본 주소와 상세 주소를 이은 글자를 띄어쓰기와 대소문자를 무시하고 견준다. 숫자로 시작하면 다른 숫자의 중간부터는 맞지 않는다("302호"는 "1302호"를 찾지 않는다). 쉼표는 띄어쓰기로 본다. 동·호수는 "101동 302호"·"101-302"·"101 302" 가운데 어떻게 적어도 서로 찾고, 맨 앞의 시·도 이름은 "경기"처럼 줄여 써도 된다.
   - `phone-search`(본문 `{ phone }`)는 이미 배포된 판매자 앱이 쓰는 전화 전용 검색이다.
 - `GET /stores/:storeId/orders/summary`: 끝난 주문 상태별 건수 `{ archivedStatusCounts: { DELIVERED, PICKED_UP, REVIEWED, CANCELLED } }`. 목록 없이 Firestore 집계(count)로 센다.
 - `GET /stores/:storeId/orders/package-labels?roundId=`(판매자·관리자): 회차 포장 라벨 일괄 출력용 행 배열(`RoundPackageLabelRow`, 주문번호 순). 포장 라벨 문구(`packageLabel`)가 있고 `PENDING`·`CANCELLED`·`CLOSED_UNDELIVERED`·취소 진행 중이 아닌 주문만 담고, 칸은 주문 id·주문번호·주문자 이름·선물 받는 분 이름·라벨 문구·상품(이름·수량·고른 옵션 이름)뿐이다(주소·전화 없음). `roundId`가 없거나 `[A-Za-z0-9_-]{1,128}`이 아니면 400. 판매자 회차 상세(판매 중·마감)의 "포장 라벨 CSV 내려받기"가 쓴다.
@@ -663,6 +663,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-27 | §6 판매자 주문 검색이 동·호수를 적는 방법, 쉼표, 줄여 쓴 시·도 이름의 차이를 맞춰 찾음 |
 | 2026-12-27 | §6 회차 포장 목록에 기본 주소 `address` 추가 |
 | 2026-12-27 | §6 판매자 주문 검색 `POST /stores/:storeId/orders/search`(전화번호·배송 주소) 추가 |
 | 2026-12-27 | §7 판매자 상세에 배송 완료 시각 `deliveredAt`과 도착 사진 `deliveryPhotoUrl` 추가 |
