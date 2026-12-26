@@ -22,6 +22,7 @@ import {
 import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
 import { FINALIZATION_REFUND_OWNER } from '../payments/_lib/refund-ownership';
 import { PaymentsService } from '../payments/payments.service';
+import { tidyFinishedRefundIssues } from '../payments/_lib/finished-refund-issue';
 import { isSettlementCancellationFinished } from '../settlements/_lib/settlement-cancellation';
 import { SettlementsService } from '../settlements/settlements.service';
 import { assertDeliveryHoldPolicy } from './delivery-hold-policy';
@@ -75,6 +76,8 @@ type LocalCancellationResult = {
   needsRefund: boolean;
   /** 손님에게 환불을 알릴 차례면 취소를 끝낸 주문. */
   noticeOrder?: OrderRecord;
+  /** 끝난 취소의 본 결제가 환불돼 있다. */
+  paymentRefunded?: boolean;
 };
 
 @Injectable()
@@ -393,6 +396,9 @@ export class RoundOrderLifecycleService {
       await this.recordCancellationState(input, 'LOCAL_FAILED', { settlementFailed: true });
       throw error;
     }
+    if (localCancellation.paymentRefunded) {
+      await tidyFinishedRefundIssues(this.firestore, input.orderId);
+    }
     return { orderId: input.orderId, status: 'CANCELLED' };
   }
 
@@ -526,6 +532,7 @@ export class RoundOrderLifecycleService {
             completed: true,
             needsRefund: false,
             noticeOrder: notice?.send ? order : undefined,
+            paymentRefunded,
           };
         }
         // 시작된 취소면 어느 진행 표시든 받는다. 겹친 요청이나 예전 서버가 표시를 REFUND_FAILED로 덮어썼어도
@@ -605,6 +612,7 @@ export class RoundOrderLifecycleService {
           completed: true,
           needsRefund: false,
           noticeOrder: notice?.send ? order : undefined,
+          paymentRefunded,
         };
       },
     );

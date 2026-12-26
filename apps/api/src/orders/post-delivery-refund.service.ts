@@ -28,6 +28,7 @@ import { PaymentsService } from '../payments/payments.service';
 import { timestampMillis } from '../sale-rounds/sale-round-state.contract';
 import { SettlementsService } from '../settlements/settlements.service';
 import { OrderNoticeDispatcher } from './order-notice-dispatcher';
+import { tidyFinishedRefundIssues } from '../payments/_lib/finished-refund-issue';
 import { hasUnrefundedPaymentInTransaction } from './_lib/unrefunded-payment';
 import { isOrderCancellationInProgress } from './order-cancellation-state';
 
@@ -148,6 +149,7 @@ export class PostDeliveryRefundService {
     // 지급 완료 정산이면 paid를 유지하고 판매자 회수 필요(관리자만 닫는 운영 기록)를 남긴다.
     const recovery = await this.settlements.cancelSettlement(input.orderId);
     await this.sendNotice(input.orderId, claim.reasonCode);
+    await tidyFinishedRefundIssues(this.firestore, input.orderId);
     return { orderId: input.orderId, status: 'CANCELLED' as const, ...recovery };
   }
 
