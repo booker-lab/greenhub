@@ -186,6 +186,7 @@ export function createInMemoryFirestore(initial: Record<string, Data> = {}) {
           if (typeof target?.path === 'string') return snapshot(target);
           return target.get();
         },
+        getAll: async (...refs: DocumentRef[]) => refs.map((ref) => snapshot(ref)),
         set: (ref: DocumentRef, data: Data, options?: { merge?: boolean }) =>
           writeSet(ref, data, options),
         update: (ref: DocumentRef, data: Data) => writeUpdate(ref, data),

@@ -85,4 +85,60 @@ describe('OrderOpsAlertsService', () => {
     expect(new Set(reasons).size).toBe(DELIVERY_HOLD_REASONS.length);
     for (const reason of reasons) expect(reason).toMatch(/^사유: [가-힣 ]+$/);
   });
+
+  describe('결제 전 예약이 섞인 회차 마감', () => {
+    const round = (counters: Record<string, number>) => ({
+      name: '1월 26일 배송 회차',
+      limits: { maxDeliveryAddresses: 15, maxItemQuantity: 30 },
+      counters: {
+        reservedDeliveryAddresses: 0,
+        reservedItemQuantity: 0,
+        orderedDeliveryAddresses: 0,
+        orderedItemQuantity: 0,
+        ...counters,
+      },
+    });
+    const MIXED = {
+      orderedDeliveryAddresses: 9,
+      orderedItemQuantity: 12,
+      reservedDeliveryAddresses: 6,
+      reservedItemQuantity: 8,
+    };
+
+    it('결제 완료·결제 전 예약·남은 자리를 알리고 같은 회차는 30분에 한 번만 보낸다', async () => {
+      const { service, texts } = setup({
+        'saleRounds/round-1': round(MIXED),
+        'saleRounds/round-2': round(MIXED),
+      });
+      await service.roundFilledWithUnpaidHolds('round-1');
+      await service.roundFilledWithUnpaidHolds('round-1');
+      expect(texts()).toHaveLength(1);
+      expect(texts()[0]).toContain('결제 전 예약이 섞인 회차 마감');
+      expect(texts()[0]).toContain('회차: 1월 26일 배송 회차');
+      expect(texts()[0]).toContain('결제 완료: 9건');
+      expect(texts()[0]).toContain('결제 전 예약: 6건');
+      expect(texts()[0]).toContain('남은 자리: 배송지 0곳, 상품 10개');
+
+      await service.roundFilledWithUnpaidHolds('round-2');
+      expect(texts()).toHaveLength(2);
+    });
+
+    it.each([
+      ['자리가 남았으면', { ...MIXED, reservedDeliveryAddresses: 5 }],
+      ['모두 결제했으면', { orderedDeliveryAddresses: 15, orderedItemQuantity: 20 }],
+    ])('%s 알리지 않는다', async (_label, counters) => {
+      const { service, texts } = setup({ 'saleRounds/round-1': round(counters) });
+      await service.roundFilledWithUnpaidHolds('round-1');
+      expect(texts()).toEqual([]);
+    });
+
+    it('회차를 읽지 못해도 throw하지 않는다', async () => {
+      const { memory, service, texts } = setup();
+      jest.spyOn(memory.firestore, 'doc').mockImplementation(() => {
+        throw new Error('UNAVAILABLE');
+      });
+      await expect(service.roundFilledWithUnpaidHolds('round-1')).resolves.toBeUndefined();
+      expect(texts()).toEqual([]);
+    });
+  });
 });
