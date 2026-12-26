@@ -61,6 +61,11 @@ function sellerOrder(id, orderNumber, extra) {
 // 상세 주소로만 여는 주문(목록·회차 건수에는 넣지 않는다). 배송 보류 모달처럼 특정 상태가 필요한 화면용.
 const DETAIL_ONLY_ORDERS = [
   roundOrder('order-round-preparing', '20261001-000009', 'PREPARING', [['빅립', 43000, 1]]),
+  // 배송이 끝난 회차 주문: 도착 사진과 완료 시각.
+  roundOrder('order-round-delivered', '20261001-000012', 'DELIVERED', [['빅립', 43000, 1]], {
+    deliveredAt: '2026-10-05T21:12:00.000Z',
+    deliveryPhotoUrl: photoUrls(2)[0],
+  }),
   // 환불이 끝나지 않은 취소: 처리 중과 멈춤.
   roundOrder('order-cancel-progress', '20261001-000010', 'ACCEPTED', [['빅립', 30000, 1]], {
     cancellationProgress: 'in_progress',
@@ -226,6 +231,7 @@ function packingRows(orders) {
       buyerName: order.buyerName,
       recipientName: order.gift?.recipientName ?? null,
       addressLabel: order.deliveryAddress.addressDetail || order.deliveryAddress.address,
+      address: order.deliveryAddress.address,
       packageLabel: order.packageLabel ?? null,
       requestNote: order.requestNote ?? null,
       items: order.orderItems.map((item) => ({
@@ -1301,6 +1307,18 @@ export const routes = [
         : { body: { orders: ARCHIVED_ORDERS, hasMore: true, nextCursor: 'visual-archive-2' } };
     },
   ],
+  // 주문 목록의 전화번호·주소 검색. 응답은 목록과 같은 모양이다.
+  [
+    'POST',
+    /^\/stores\/[^/]+\/orders\/search$/,
+    ({ body }) => {
+      const query = String(JSON.parse(body).query).replace(/\s/g, '');
+      const matches = ({ deliveryPhone, deliveryAddress: { address, addressDetail } }) =>
+        `${address}${addressDetail}`.replace(/\s/g, '').includes(query) ||
+        (deliveryPhone ?? '').includes(query);
+      return { body: [...SELLER_ORDERS, ...ARCHIVED_ORDERS].filter(matches) };
+    },
+  ],
   // 회차 포장 라벨 CSV(회차 상세 "포장 라벨 CSV 내려받기"). 주문 상세 경로보다 먼저 둔다.
   [
     'GET',
@@ -1864,26 +1882,21 @@ export const screens = [
     group: '판매자 · 주문 목록',
     title: '주문 목록 · 검색 결과 없음',
     path: '/orders',
-    steps: [
-      // 좁은 화면은 검색 버튼으로 칸을 열고, PC는 칸이 늘 보인다.
-      {
-        clickSelector: 'button[aria-label="검색"]:visible, input[aria-label="주문 검색"]:visible',
-      },
-      { fill: { label: '주문 검색', value: '없는손님' } },
-    ],
+    steps: [{ fill: { label: '주문 검색', value: '없는손님' } }],
   },
   {
     id: 'orders-search-phone',
     group: '판매자 · 주문 목록',
     title: '주문 목록 · 전화번호 검색(찾지 못함)',
     path: '/orders',
-    steps: [
-      // 좁은 화면은 검색 버튼으로 칸을 열고, PC는 칸이 늘 보인다.
-      {
-        clickSelector: 'button[aria-label="검색"]:visible, input[aria-label="주문 검색"]:visible',
-      },
-      { fill: { label: '주문 검색', value: '010-1234-5678' } },
-    ],
+    steps: [{ fill: { label: '주문 검색', value: '010-9999-0000' } }],
+  },
+  {
+    id: 'orders-search-address',
+    group: '판매자 · 주문 목록',
+    title: '주문 목록 · 동·호수 검색',
+    path: '/orders',
+    steps: [{ fill: { label: '주문 검색', value: '101호' } }],
   },
   {
     id: 'orders-round-filter',
@@ -2286,6 +2299,12 @@ export const screens = [
     group: '판매자 · 주문 상세',
     title: '주문 상세 · 배송 보류(보류 운영·운영 기록)',
     path: '/orders/order-round-held',
+  },
+  {
+    id: 'order-round-delivered',
+    group: '판매자 · 주문 상세',
+    title: '주문 상세 · 도착 사진과 완료 시각',
+    path: '/orders/order-round-delivered',
   },
   {
     id: 'order-cancel-progress',
