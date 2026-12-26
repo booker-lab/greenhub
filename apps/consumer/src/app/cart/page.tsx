@@ -593,6 +593,18 @@ export default function CartPage() {
   const showRoundFull = roundFull && !resumeOrder && !pendingOrder.checking;
   const extrasRound = roundExtrasRound(cartRound, roundOrderClosed);
 
+  // 상품을 지우면 누른 버튼도 사라진다. 초점을 그 자리에 온 다음 상품(없으면 앞 상품, 다 지웠으면 빈 장바구니 안내)으로 옮긴다.
+  const listRef = useRef<HTMLDivElement>(null);
+  const emptyRef = useRef<HTMLParagraphElement>(null);
+  const removedAt = useRef<number | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 담은 상품이 바뀌어 새 목록이 그려진 뒤에 옮긴다.
+  useEffect(() => {
+    if (removedAt.current === null) return;
+    const names = listRef.current?.querySelectorAll<HTMLElement>('[data-cart-item-name]') ?? [];
+    (names[Math.min(removedAt.current, names.length - 1)] ?? emptyRef.current)?.focus();
+    removedAt.current = null;
+  }, [items]);
+
   // 담은 상품을 읽기 전에는 비었다고 말하지 않고, 아래 사업자 정보가 보였다 밀려나지 않게 화면 높이를 채운다.
   if (!cartReady) {
     return (
@@ -608,7 +620,12 @@ export default function CartPage() {
       <PageFrame title="장바구니">
         <div className="flex min-h-[50vh] flex-col items-center justify-center gap-4 pb-14 text-center">
           <EmptyStateIcon icon={ShoppingBag} />
-          <p className="m-0" style={{ color: 'var(--color-text-secondary)' }}>
+          <p
+            ref={emptyRef}
+            tabIndex={-1}
+            className="m-0"
+            style={{ color: 'var(--color-text-secondary)' }}
+          >
             장바구니가 비어 있어요.
           </p>
           <ButtonLink render={<Link href="/" />} className="min-h-14 min-w-[200px] text-[17px]">
@@ -627,7 +644,10 @@ export default function CartPage() {
           variant="ghost"
           size="compact-sm"
           className="text-muted-foreground"
-          onClick={clearCart}
+          onClick={() => {
+            removedAt.current = 0;
+            clearCart();
+          }}
         >
           전체 삭제
         </Button>
@@ -703,8 +723,11 @@ export default function CartPage() {
               <IcheonPrecheck />
             </div>
           )}
-          <div className="mb-5 flex flex-col border-0 border-b border-solid border-border">
-            {items.map((item) => {
+          <div
+            ref={listRef}
+            className="mb-5 flex flex-col border-0 border-b border-solid border-border"
+          >
+            {items.map((item, index) => {
               const roundItem = isRoundCartItem(item) ? item : null;
               const itemIssues = roundItem ? [] : getCartItemValidationIssues(item);
               const productHref = roundItem
@@ -746,6 +769,7 @@ export default function CartPage() {
                   <div className="grid min-h-[126px] min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_1fr_auto] gap-x-1 pc:min-h-[145px]">
                     <Link
                       href={productHref}
+                      data-cart-item-name=""
                       // 누르는 높이 44px: 글자 줄 위아래로 넓히고 같은 만큼 음수 여백으로 배치는 그대로 둔다. 아래 가격 줄에 덮이지 않게 앞으로 올린다.
                       className="relative z-[1] -my-[9px] block min-w-0 justify-self-start py-[9px] text-[19px] leading-[1.4] no-underline [overflow-wrap:anywhere]"
                       style={TITLE_STYLE}
@@ -758,7 +782,10 @@ export default function CartPage() {
                       // 이름이 여러 줄이어도 첫 줄에 남는다. 오른쪽 음수 여백만큼 칸보다 넓다.
                       className="-mt-[9px] -mr-2 max-w-none self-start text-muted-foreground"
                       aria-label={`${item.name} 삭제`}
-                      onClick={() => removeItem(item.productId)}
+                      onClick={() => {
+                        removedAt.current = index;
+                        removeItem(item.productId);
+                      }}
                     >
                       삭제
                     </Button>
@@ -866,6 +893,7 @@ export default function CartPage() {
                         </button>
                         <p
                           className="m-0 min-w-6 text-center tabular-nums"
+                          aria-live="polite"
                           style={{ fontWeight: 'var(--fw-bold)' }}
                         >
                           {item.quantity}
