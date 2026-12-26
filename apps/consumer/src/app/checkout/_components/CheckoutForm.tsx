@@ -17,6 +17,7 @@ import {
   type ReactNode,
   useEffect,
   useId,
+  useRef,
   useState,
 } from 'react';
 import ProductPhoto from '@/components/ProductPhoto';
@@ -357,6 +358,12 @@ export default function CheckoutForm({
     if (confirmationKey) setRoundDetailsConfirmed(false);
   }, [confirmationKey]);
 
+  // 누른 "직접 입력하기"가 사라지고 적을 칸은 그 위에 있으므로, 직접 입력으로 바뀌면 주소 칸으로 초점을 옮긴다.
+  const addressRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (manualAddress) addressRef.current?.focus();
+  }, [manualAddress]);
+
   function startManualAddress(notice: string | null) {
     setManualAddress(true);
     setAddressSearchNotice(notice);
@@ -501,6 +508,7 @@ export default function CheckoutForm({
           <CheckoutSection id="checkout-address-title" title="어디로 보낼까요" first>
             <div className="flex flex-wrap items-end justify-start gap-2.5">
               <TextInput
+                ref={addressRef}
                 style={{ flex: '1 1 10em' }}
                 label={isRoundCheckout ? '이천시 배송 가능 주소' : undefined}
                 aria-label={isRoundCheckout ? undefined : '주소'}
