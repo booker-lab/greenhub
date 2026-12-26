@@ -41,8 +41,7 @@ function openLogin(params, { signedIn = false } = {}) {
     .map((node) => ({ role: node.props.role, text: node.text }));
 }
 
-const RESULT = '로그인하면 결제 결과를 볼 수 있어요. 다시 결제하지 마세요.';
-const FAILED = '결제가 완료되지 않았어요. 로그인하면 주문 내역에서 이어서 결제할 수 있어요.';
+const RESULT = '로그인하면 결제 결과를 볼 수 있어요. 결과를 보기 전에는 다시 결제하지 마세요.';
 
 test('결제하고 돌아온 손님에게 결과를 볼 곳을 먼저 말한다', () => {
   for (const callbackUrl of [
@@ -54,18 +53,20 @@ test('결제하고 돌아온 손님에게 결과를 볼 곳을 먼저 말한다'
   }
 });
 
-test('결제를 마치지 못하고 돌아온 손님에게는 이어서 결제할 곳을 말한다', () => {
-  assert.deepEqual(
-    openLogin({ callbackUrl: '/order/success?paymentId=o1&code=PAY_PROCESS_CANCELED' }),
-    [{ role: 'status', text: FAILED }],
-  );
+// 앞선 시도가 결제됐는데 결과를 모른 채 다시 시도했다가 취소하면, 결제된 주문도 실패 표시를 달고 돌아온다.
+test('실패·취소 표시를 달고 돌아와도 결제가 안 됐다고 말하지 않는다', () => {
+  for (const callbackUrl of [
+    '/order/success?paymentId=o1&code=PAY_PROCESS_CANCELED',
+    '/mypage/orders/o1?paymentId=charge-1&code=FAILURE_TYPE_PG',
+  ]) {
+    assert.deepEqual(openLogin({ callbackUrl }), [{ role: 'status', text: RESULT }], callbackUrl);
+  }
 });
 
-test('로그인이 만료된 채 결제 결과를 열어도 다시 결제하지 말라는 말이 앞선다', () => {
-  assert.deepEqual(
-    openLogin({ callbackUrl: '/order/success?paymentId=o1', reason: 'expired' }),
-    [{ role: 'status', text: RESULT }],
-  );
+test('로그인이 만료된 채 결제 결과를 열어도 결제 안내가 앞선다', () => {
+  assert.deepEqual(openLogin({ callbackUrl: '/order/success?paymentId=o1', reason: 'expired' }), [
+    { role: 'status', text: RESULT },
+  ]);
 });
 
 test('카카오 로그인이 실패하면 실패를 먼저 말하고, 결제와 상관없는 길에는 결제 안내가 없다', () => {

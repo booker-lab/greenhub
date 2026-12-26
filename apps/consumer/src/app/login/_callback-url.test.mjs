@@ -21,7 +21,7 @@ const {
   safeCallbackPath,
   isCheckoutCallback,
   isOrderCallback,
-  paymentReturnState,
+  isPaymentReturnCallback,
   signedInRedirectPath,
 } = mod.exports;
 
@@ -159,24 +159,18 @@ test('결제 화면 판정: 결제로 돌아갈 때만 참이다', () => {
   }
 });
 
-test('결제 복귀 판정: 결제사가 돌려보낸 화면이면 결과를 모르는 것과 실패 표시를 가른다', () => {
+test('결제 복귀 판정: 결제사가 돌려보낸 화면이면 성공·실패 표시와 상관없이 알아본다', () => {
   for (const path of [
     '/order/success?paymentId=o1',
     '/order/success?paymentId=o1&transactionType=PAYMENT&txId=t1',
+    '/order/success?paymentId=o1&code=PAY_PROCESS_CANCELED&message=x',
+    '/order/success?code=FAILURE_TYPE_PG',
     '/order/success?orderId=o1',
     '/mypage/orders/o1?paymentId=charge-1',
-  ]) {
-    assert.equal(paymentReturnState(path), 'unknown', path);
-    assert.equal(paymentReturnState(`${ORIGIN}${path}`, ORIGIN), 'unknown', path);
-  }
-  for (const path of [
-    '/order/success?paymentId=o1&code=FAILURE_TYPE_PG&message=x',
-    '/order/success?code=PAY_PROCESS_CANCELED',
-    '/order/success?paymentId=o1&code=',
     '/mypage/orders/o1?paymentId=charge-1&code=PAY_PROCESS_CANCELED',
   ]) {
-    assert.equal(paymentReturnState(path), 'failed', path);
-    assert.equal(paymentReturnState(`${ORIGIN}${path}`, ORIGIN), 'failed', path);
+    assert.equal(isPaymentReturnCallback(path), true, path);
+    assert.equal(isPaymentReturnCallback(`${ORIGIN}${path}`, ORIGIN), true, path);
   }
 });
 
@@ -195,10 +189,10 @@ test('결제 복귀 판정: 결제 표시가 없거나 다른 화면·다른 출
     null,
     undefined,
   ]) {
-    assert.equal(paymentReturnState(raw, ORIGIN), null, String(raw));
+    assert.equal(isPaymentReturnCallback(raw, ORIGIN), false, String(raw));
   }
   // 출처를 모르는 첫 그리기에서는 절대 주소를 판정하지 않는다.
-  assert.equal(paymentReturnState(`${ORIGIN}/order/success?paymentId=o1`), null);
+  assert.equal(isPaymentReturnCallback(`${ORIGIN}/order/success?paymentId=o1`), false);
 });
 
 test('로그인한 손님은 복귀 주소가 로그인 화면 자신이면 홈으로 보낸다', () => {

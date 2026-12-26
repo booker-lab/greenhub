@@ -74,27 +74,20 @@ export function isCheckoutCallback(raw: string | null | undefined, origin?: stri
   return /^\/checkout(\/|\?|#|$)/.test(safeCallbackPath(raw, origin));
 }
 
-// 결제사가 손님을 돌려보내는 화면(lib/payment-redirect.ts): 주문 결제 결과와 재배송비를 낸 주문 상세.
-const PAYMENT_RESULT_PATH = /^\/order\/success\/?$/;
-const REDELIVERY_RESULT_PATH = /^\/mypage\/orders\/[^/]+\/?$/;
-
 /**
  * 결제하고 돌아오던 길인지. 결제를 시작한 앱이 아닌 다른 브라우저로 돌아오면 로그인이 없어 로그인 화면부터 본다.
- * 주소는 누구나 꾸밀 수 있으므로 결제됐는지는 말하지 않고, 결과를 볼 수 있는 곳만 알리는 데 쓴다.
- * - `failed`: 실패·취소 표시(`code`)를 달고 돌아왔다.
- * - `unknown`: 그 밖의 복귀. 결과는 로그인한 뒤 서버에서 읽는다.
+ * 결제사는 주문 결제를 `/order/success`로, 재배송비를 그 주문 상세로 돌려보낸다(lib/payment-redirect.ts).
+ * PC는 결제창이 닫힌 뒤 주문번호(`orderId`)로 결과 화면을 연다. 실패 표시(`code`)는 가르지 않는다. 같은 주문의 앞선
+ * 시도가 결제됐을 수 있고 주소는 누구나 꾸밀 수 있어, 로그인 화면에서는 결제됐는지를 말할 수 없다.
  */
-export function paymentReturnState(
-  raw: string | null | undefined,
-  origin?: string,
-): 'failed' | 'unknown' | null {
+export function isPaymentReturnCallback(raw: string | null | undefined, origin?: string): boolean {
   const { pathname, searchParams } = new URL(safeCallbackPath(raw, origin), PROBE_ORIGIN);
-  const isOrderResult = PAYMENT_RESULT_PATH.test(pathname);
-  if (!isOrderResult && !REDELIVERY_RESULT_PATH.test(pathname)) return null;
-  if (searchParams.has('code')) return 'failed';
-  // PC는 결제창이 닫힌 뒤 주문번호(`orderId`)로 결과 화면을 연다.
-  const hasPayment = searchParams.has('paymentId') || (isOrderResult && searchParams.has('orderId'));
-  return hasPayment ? 'unknown' : null;
+  const marks = /^\/order\/success\/?$/.test(pathname)
+    ? ['paymentId', 'code', 'orderId']
+    : /^\/mypage\/orders\/[^/]+\/?$/.test(pathname)
+      ? ['paymentId', 'code']
+      : [];
+  return marks.some((name) => searchParams.has(name));
 }
 
 /**
