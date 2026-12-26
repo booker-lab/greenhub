@@ -58,6 +58,7 @@ function openCart(items, { round = null } = {}) {
     },
     '@/hooks/useSaleRounds': {
       useSaleRounds: () => ({ rounds: round ? [round] : [], currentRound: round, refetch() {} }),
+      usePublicSaleRound: () => ({ status: 'idle', round: null }),
     },
     '@/lib/features': { isFeatureOn: () => false },
   });

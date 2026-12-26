@@ -178,7 +178,10 @@ function open(page, { items, round, stubs = {} }) {
       TITLE_STYLE: {},
       TWO_COLUMNS: '',
     },
-    '@/hooks/useSaleRounds': { useSaleRounds: () => saleRounds },
+    '@/hooks/useSaleRounds': {
+      useSaleRounds: () => saleRounds,
+      usePublicSaleRound: () => ({ status: 'idle', round: null }),
+    },
     ...stubs,
   });
   const view = mount(load(page).default, {});

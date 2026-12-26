@@ -9,11 +9,17 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import KakaoChannelCta from '@/components/benchmark/KakaoChannelCta';
 import OptionSheet, { type OptionSelection } from '@/components/benchmark/OptionSheet';
 import { useRestockSubscriptions, useRoundWishlist } from '@/hooks/useBenchmark';
-import { cartItemWithOtherOption, type RoundCartItem, useCart } from '@/hooks/useCart';
+import {
+  type CartAddResult,
+  cartItemWithOtherOption,
+  type RoundCartItem,
+  useCart,
+} from '@/hooks/useCart';
 import { startCheckout } from '@/lib/checkout-start';
 import { fetchOptionAvailability } from '@/lib/benchmark-api';
 import { KAKAO_CHANNEL_NEXT_ROUND_TITLE } from '@/lib/kakao-channel-copy';
 import { optionReplaceConfirmContent } from '@/lib/confirm-dialog-content';
+import { addAfterEndedRound, leavePastRoundClearedNotice } from '@/lib/ended-round-cart';
 import { isFeatureOn } from '@/lib/features';
 import { type OptionAvailabilityMap, toAvailabilityMap } from '@/lib/option-availability';
 import {
@@ -163,12 +169,19 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
   function addToCart(item: RoundCartItem) {
     if (!lock('cart')) return;
     const result = addItem(item);
+    if (result.ok || result.reason !== 'different_round') finishAdd(result);
+    // 담긴 회차가 끝났는지 확인하는 동안에는 처리 중으로 둔다.
+    else void addAfterEndedRound(addItem, item, result).then(finishAdd);
+  }
+
+  function finishAdd(result: CartAddResult) {
     if (!result.ok) {
       unlock();
       setReplacing(null);
       setCartError(cartAddFailureMessage(result.reason));
       return;
     }
+    if (result.clearedEndedRound) leavePastRoundClearedNotice();
     setCartError(null);
     router.push('/cart');
   }

@@ -11,9 +11,10 @@ import { LoadFailure } from '@/components/LoadState';
 import { SECTION_TITLE, TITLE_STYLE } from '@/components/PageFrame';
 import { useCart } from '@/hooks/useCart';
 import { saleRoundsErrorMessage, useSaleRounds } from '@/hooks/useSaleRounds';
+import { addAfterEndedRound, leavePastRoundClearedNotice } from '@/lib/ended-round-cart';
 import { isFeatureOn } from '@/lib/features';
 import { REORDER_CHECKING_LABEL, reorderUnavailableLabel } from '@/lib/reorder-notice';
-import { roundItemCartInput, roundProductHref } from '@/lib/round-quick-add';
+import { cartAddFailureMessage, roundItemCartInput, roundProductHref } from '@/lib/round-quick-add';
 import { fetchNeedsOptionChoice } from '@/lib/round-quick-add-options';
 import OrderReviews from './OrderReviews';
 
@@ -96,15 +97,21 @@ export default function OrderDetailExtras({
     let added = 0;
     const skipped: typeof reorderable = [];
     let failure: string | null = null;
-    reorderable.forEach((entry, index) => {
+    for (const [index, entry] of reorderable.entries()) {
       if (needsOptions[index]) {
         skipped.push(entry);
-        return;
+        continue;
       }
-      const result = addItem(roundItemCartInput(entry.roundItem!, entry.item.quantity));
-      if (result.ok) added += 1;
-      else failure = '장바구니에 다른 회차 상품이 있어 담지 못했어요.';
-    });
+      const input = roundItemCartInput(entry.roundItem!, entry.item.quantity);
+      const first = addItem(input);
+      const result = first.ok ? first : await addAfterEndedRound(addItem, input, first);
+      if (!result.ok) {
+        failure = cartAddFailureMessage(result.reason);
+        continue;
+      }
+      added += 1;
+      if (result.clearedEndedRound) leavePastRoundClearedNotice();
+    }
     if (added > 0 && skipped.length === 0) {
       router.push('/cart');
       return true;
@@ -124,7 +131,8 @@ export default function OrderDetailExtras({
         `${nameOf(item.id)} 옵션 고르기`,
       ]),
     );
-    if (added > 0) links.set('/cart', '장바구니로 가기');
+    // 다른 회차 상품이 있어 담지 못했으면 장바구니에서 비워야 한다.
+    if (added > 0 || (failure && skipped.length === 0)) links.set('/cart', '장바구니로 가기');
     setReorderLinks([...links]);
     return false;
   }

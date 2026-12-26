@@ -93,6 +93,8 @@ const requireForTest = (specifier) => {
     specifier === 'lucide-react' ||
     specifier === '@/hooks/useSaleRounds' ||
     specifier === '@/lib/checkout-start' ||
+    specifier === '@/lib/ended-round' ||
+    specifier === '@/lib/ended-round-cart' ||
     specifier === '@/lib/round-schedule-label' ||
     specifier === '@/lib/session-login'
   ) {

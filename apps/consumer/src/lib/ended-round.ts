@@ -1,0 +1,71 @@
+import type { SaleRound } from '@greenhub/shared';
+import { formatRoundMonthDay, formatRoundTime, roundPhase } from '@/lib/round-schedule-label';
+
+// 끝난 회차에 머문 손님(지난 장바구니·예전 상품 주소)을 지금 회차로 이어 주는 판정과 문구.
+// 회차의 때는 roundPhase 하나로 정한다.
+
+type RoundSource = Pick<SaleRound, 'id' | 'status' | 'schedule' | 'closeReason'>;
+
+/** 주문이 끝나 다시 살 수 없는 회차인지. 자리가 모두 찬 회차는 자리가 나면 다시 열리므로 끝난 것이 아니다. */
+export function isRoundEnded(round: Omit<RoundSource, 'id'>, nowMillis: number): boolean {
+  const phase = roundPhase(round, nowMillis);
+  return phase === 'closed' || phase === 'delivered';
+}
+
+/**
+ * 끝난 회차 대신 갈 회차. 주문받는 회차가 먼저이고, 없으면 가장 먼저 열릴 회차다. 없으면 null.
+ * accepts로 그 상품이 있는 회차만 고를 수 있다.
+ */
+export function findSellingRound<T extends RoundSource>(
+  rounds: readonly T[],
+  endedRoundId: string,
+  nowMillis: number,
+  accepts: (round: T) => boolean = () => true,
+): T | null {
+  const others = rounds.filter((round) => round.id !== endedRoundId && accepts(round));
+  const open = others.find((round) => roundPhase(round, nowMillis) === 'open');
+  if (open) return open;
+  const openAt = (round: T) => Date.parse(round.schedule.orderOpenAt);
+  return (
+    others
+      .filter((round) => roundPhase(round, nowMillis) === 'scheduled')
+      .sort((a, b) => openAt(a) - openAt(b))[0] ?? null
+  );
+}
+
+/** 줄이 바뀔 때 "1월 28일(목)", "오전 10시", "배송 회차"가 갈라지지 않게 잇는다. */
+function keepTogether(text: string): string {
+  return text.replace('(', '\u2060(').replace(/(월|오전|오후|밤|배송) /g, '$1\u00a0');
+}
+
+/** 예: "2월 2일 배송 회차". 배송일을 읽지 못하면 "새 회차". */
+function deliveryRoundName(round: Pick<SaleRound, 'schedule'>): string {
+  const day = formatRoundMonthDay(round.schedule.deliveryEndAt);
+  return day ? keepTogether(`${day} 배송 회차`) : '새 회차';
+}
+
+/**
+ * 아직 열리지 않은 회차면 여는 때. 예: "2월 2일 배송 회차가 1월 28일(목) 오전 10시에 열려요". 주문받는 중이면 null.
+ * 서버가 아직 열지 않았는데 시각이 지났으면(또는 읽지 못하면) "곧"이라고 한다.
+ */
+function openingNotice(round: Omit<RoundSource, 'id'>, nowMillis: number): string | null {
+  if (roundPhase(round, nowMillis) !== 'scheduled') return null;
+  const { orderOpenAt } = round.schedule;
+  const time = Date.parse(orderOpenAt) > nowMillis ? formatRoundTime(orderOpenAt) : null;
+  return `${deliveryRoundName(round)}가 ${time ? `${keepTogether(time)}에` : '곧'} 열려요`;
+}
+
+/** 같은 상품을 파는 회차 안내. 예: "지금 2월 2일 배송 회차에서 팔고 있어요". */
+export function productSellingNotice(round: Omit<RoundSource, 'id'>, nowMillis: number): string {
+  return openingNotice(round, nowMillis) ?? `지금 ${deliveryRoundName(round)}에서 팔고 있어요`;
+}
+
+/** 지난 장바구니에서 갈 회차 안내. 담은 상품이 그 회차에도 있다고 읽히지 않게 쓴다. */
+export function roundSellingNotice(round: Omit<RoundSource, 'id'>, nowMillis: number): string {
+  return openingNotice(round, nowMillis) ?? `지금은 ${deliveryRoundName(round)} 주문을 받고 있어요`;
+}
+
+export const PAST_ROUND_CART_TITLE = '지난 회차에 담은 상품이에요';
+export const PAST_ROUND_CART_ACTION = '비우고 이번 회차 보기';
+/** 새 회차 상품을 담으면서 끝난 회차 상품을 비웠을 때의 알림. */
+export const PAST_ROUND_CLEARED_NOTICE = '지난 회차 상품은 비웠어요';

@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useRef, useState } from 'react';
 import type { QuickAddToastState } from '@/components/QuickAddToast';
 import { useCart } from '@/hooks/useCart';
+import { PAST_ROUND_CLEARED_NOTICE } from '@/lib/ended-round';
+import { addAfterEndedRound } from '@/lib/ended-round-cart';
 import { cartAddFailureMessage, roundItemCartInput, roundProductHref } from '@/lib/round-quick-add';
 import { fetchNeedsOptionChoice } from '@/lib/round-quick-add-options';
 
@@ -39,12 +41,15 @@ export function useQuickAdd(successMessage: (item: SaleRoundItem) => string = ad
         router.push(roundProductHref(item));
         return;
       }
-      const result = addItem(roundItemCartInput(item));
-      setToast({
-        id: Date.now(),
-        tone: result.ok ? 'success' : 'error',
-        message: result.ok ? successMessage(item) : cartAddFailureMessage(result.reason),
-      });
+      const input = roundItemCartInput(item);
+      const first = addItem(input);
+      const result = first.ok ? first : await addAfterEndedRound(addItem, input, first);
+      let message: string;
+      if (!result.ok) message = cartAddFailureMessage(result.reason);
+      else if (result.clearedEndedRound) {
+        message = `${successMessage(item)}. ${PAST_ROUND_CLEARED_NOTICE}`;
+      } else message = successMessage(item);
+      setToast({ id: Date.now(), tone: result.ok ? 'success' : 'error', message });
     } finally {
       await minimum;
       locked.current.delete(item.id);

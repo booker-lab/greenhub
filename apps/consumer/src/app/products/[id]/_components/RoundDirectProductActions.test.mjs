@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRenderer } from '../../../../test-support/render.mjs';
+import { cartItemOf, serveRounds, testRound } from '../../../../test-support/rounds.mjs';
 
 // 회차 상품의 수량·담기·구매를 실제 코드로 그려 눌러 본다. 장바구니도 실제 useCart와 브라우저 저장소(대역)를 쓴다.
 
@@ -45,7 +46,15 @@ function open({ state = 'current', status = 'OPEN', item = {}, product = {}, fea
         throw new Error('로그인 화면을 열지 못함');
       },
     },
-    '@/components/Button': { Button: tag('button') },
+    'next/link': { __esModule: true, default: tag('a') },
+    '@/lib/api-base-url': { getApiBaseUrl: () => 'https://api.test' },
+    '@/components/Button': {
+      Button: tag('button'),
+      ButtonLink: ({ render, children }) => ({
+        type: 'a',
+        props: { ...render.props, children },
+      }),
+    },
     '@/components/LoadingButton': { LoadingButton: tag('button') },
     '@/components/ConfirmDialog': {
       ConfirmDialog: ({ state: dialog, content, onConfirm, onClose }) =>
@@ -105,6 +114,7 @@ function open({ state = 'current', status = 'OPEN', item = {}, product = {}, fea
     );
   return {
     pushes,
+    load,
     /** 브라우저가 이 화면을 뒤로 가기로 다시 보인 것처럼 알린다. */
     pageShow: (persisted) => listeners.get('pageshow')({ persisted }),
     nodes,
@@ -294,4 +304,42 @@ test('같은 옵션으로 다시 담거나 바로 구매할 때는 묻지 않는
   buy.sheet().props.onConfirm(black, 1, 'buy');
   assert.deepEqual(buy.pushes, ['/checkout?from=cart']);
   assert.deepEqual(buy.cart()[0].optionChoiceIds, ['white']);
+});
+
+test('장바구니에 끝난 회차 상품만 있으면 비우고 담은 뒤 장바구니에 알림을 남기고, 모르면 거절하고 남긴다', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+  const old = testRound('old', 'ended', { storeId: 's1' });
+  const held = JSON.stringify([cartItemOf(old, { storeId: 's1' })]);
+
+  const view = open();
+  globalThis.localStorage.setItem('greenhub_cart', held);
+  serveRounds({ listed: [old] });
+  view.press('장바구니', 2);
+  assert.equal(view.button('장바구니').props.loading, true);
+  await settle();
+  assert.deepEqual(
+    view.cart().map((item) => [item.roundId, item.quantity]),
+    [['r1', 1]],
+  );
+  assert.deepEqual(view.pushes, ['/cart']);
+  const { takePastRoundClearedNotice } = view.load('@/lib/ended-round-cart');
+  assert.equal(takePastRoundClearedNotice(), true);
+  assert.equal(takePastRoundClearedNotice(), false);
+
+  const unknown = open();
+  globalThis.localStorage.setItem('greenhub_cart', held);
+  serveRounds({ down: true });
+  unknown.press('장바구니');
+  await settle();
+  assert.deepEqual(
+    unknown.cart().map((item) => item.roundId),
+    ['old'],
+  );
+  assert.deepEqual(unknown.pushes, []);
+  assert.match(unknown.text(), /기존 장바구니를 비운 뒤/);
+  assert.equal(unknown.button('장바구니').props.loading, false);
 });

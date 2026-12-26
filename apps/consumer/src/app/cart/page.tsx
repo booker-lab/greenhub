@@ -22,11 +22,20 @@ import {
   useCartReady,
 } from '@/hooks/useCart';
 import { usePendingRoundOrder } from '@/hooks/usePendingRoundOrder';
-import { useSaleRounds } from '@/hooks/useSaleRounds';
+import { usePublicSaleRound, useSaleRounds } from '@/hooks/useSaleRounds';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 import { getCartItemValidationIssues, getCartValidationError } from '@/lib/cartValidation';
 import { isSameProductLine, purchaseLines } from '@/lib/checkout-purchase';
 import { startCheckout } from '@/lib/checkout-start';
+import {
+  findSellingRound,
+  isRoundEnded,
+  PAST_ROUND_CART_ACTION,
+  PAST_ROUND_CART_TITLE,
+  PAST_ROUND_CLEARED_NOTICE,
+  roundSellingNotice,
+} from '@/lib/ended-round';
+import { takePastRoundClearedNotice } from '@/lib/ended-round-cart';
 import { isFeatureOn } from '@/lib/features';
 import { trackFixedBarHeight } from '@/lib/fixed-bar-height';
 import { hasInternalTerm } from '@/lib/load-error-message';
@@ -523,10 +532,17 @@ export default function CartPage() {
       ? saleRounds.currentRound
       : null;
   // 장바구니 회차의 주문이 끝났는지 공개 회차 정보로 판정한다(로그인 전에도). 다음 회차가 열리면 지금 회차가
-  // 바뀌므로 받은 회차 목록 전체에서 찾는다. 목록에 없으면 알 수 없으므로 막지 않는다(로그인 뒤 서버 검증이 정한다).
-  const itemsRound = firstRoundItem
+  // 바뀌므로 받은 회차 목록 전체에서 찾고, 목록에 없는 오래된 회차는 그 회차만 따로 읽는다. 그래도 없으면 알 수
+  // 없으므로 막지 않는다(로그인 뒤 서버 검증이 정한다).
+  const listedRound = firstRoundItem
     ? (saleRounds.rounds.find((round) => round.id === firstRoundItem.roundId) ?? null)
     : null;
+  const roundsRead = saleRounds.status !== 'loading' && saleRounds.status !== 'error';
+  const unlistedRound = usePublicSaleRound(
+    firstRoundItem?.storeId ?? null,
+    isRoundCart && roundsRead && !listedRound ? (firstRoundItem?.roundId ?? null) : null,
+  );
+  const itemsRound = listedRound ?? unlistedRound.round;
   const roundOrderClosed =
     isRoundCart && itemsRound !== null && isRoundOrderClosed(itemsRound, Date.now());
   const retryState = validationRetryState(validation, roundOrderClosed);
@@ -602,6 +618,24 @@ export default function CartPage() {
         ? cartDeadlineLabel(cartRound.schedule, Date.now())
         : null;
   const showRoundFull = roundFull && !resumeOrder && !pendingOrder.checking;
+  // 끝난 회차에 담아 둔 상품인데 지금 열렸거나 열릴 회차가 따로 있으면, 마감이라고 하지 않고 비우고 그 회차로 가게 한다.
+  const nextRound =
+    isRoundCart && itemsRound && isRoundEnded(itemsRound, Date.now())
+      ? findSellingRound(saleRounds.rounds, itemsRound.id, Date.now())
+      : null;
+  const pastRoundNotice =
+    nextRound && !resumeOrder && !pendingOrder.checking
+      ? roundSellingNotice(nextRound, Date.now())
+      : null;
+  function goToNextRound() {
+    clearCart();
+    router.push('/');
+  }
+  // 새 회차 상품을 담으면서 지난 회차 상품을 비웠으면 옮겨 온 이 화면에서 한 번 알린다.
+  const [pastRoundCleared, setPastRoundCleared] = useState(false);
+  useEffect(() => {
+    if (takePastRoundClearedNotice()) setPastRoundCleared(true);
+  }, []);
   const extrasRound = roundExtrasRound(cartRound, roundOrderClosed);
 
   // 상품을 지우면 누른 버튼도 사라진다. 초점을 그 자리에 온 다음 상품(없으면 앞 상품, 다 지웠으면 빈 장바구니 안내)으로 옮긴다.
@@ -668,6 +702,30 @@ export default function CartPage() {
         <div className="pt-1 pc:pt-0">
           {isRoundCart && (
             <div className="mb-5 flex flex-col gap-3">
+              {pastRoundCleared && (
+                <p role="status" className="m-0 rounded-lg bg-card px-4 py-3 text-sm font-bold">
+                  {PAST_ROUND_CLEARED_NOTICE}.
+                </p>
+              )}
+              {pastRoundNotice && (
+                <div
+                  className="p-4"
+                  role="status"
+                  data-testid="cart-past-round"
+                  style={{ background: 'var(--color-apricot)', borderRadius: 'var(--radius)' }}
+                >
+                  <p className="m-0" style={{ fontWeight: 'var(--fw-bold)' }}>
+                    {PAST_ROUND_CART_TITLE}
+                  </p>
+                  <p className="m-0 mt-1 text-sm">{pastRoundNotice}.</p>
+                  <Button
+                    className="mt-3 min-h-14 w-full text-[17px] pc:w-auto"
+                    onClick={goToNextRound}
+                  >
+                    {PAST_ROUND_CART_ACTION}
+                  </Button>
+                </div>
+              )}
               {resumeOrder && (
                 <div
                   className="p-4"
@@ -696,42 +754,48 @@ export default function CartPage() {
                   }}
                 />
               )}
-              {deadlineNotice && !(roundOrderClosed && (resumeOrder || pendingOrder.checking)) && (
-                <DeadlineStrip
-                  deadline={{
-                    label: deadlineNotice,
-                    countdownAt: null,
-                    detail: null,
-                    closed: roundOrderClosed,
-                  }}
-                />
-              )}
-              {extrasRound && <CartArrivalLine round={extrasRound} />}
-              <div className="flex flex-nowrap items-start justify-between gap-4">
-                <div>
-                  <p className="m-0" style={{ fontWeight: 'var(--fw-bold)' }}>
-                    이번 주 판매
-                  </p>
-                  <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                    이번 회차 상품을 한 번에 결제해요.
-                  </p>
-                </div>
-                {/* 비로그인 장바구니는 서버 확인을 하지 않으므로 확인 표시를 두지 않는다. */}
-                {!isGuest && !loggedOut && (
-                  <StatusDot
-                    tone={isChecking ? 'done' : 'default'}
-                    className="shrink-0 leading-[1.55] font-bold"
-                  >
-                    {isChecking ? '확인 중' : '확인 완료'}
-                  </StatusDot>
+              {deadlineNotice &&
+                !pastRoundNotice &&
+                !(roundOrderClosed && (resumeOrder || pendingOrder.checking)) && (
+                  <DeadlineStrip
+                    deadline={{
+                      label: deadlineNotice,
+                      countdownAt: null,
+                      detail: null,
+                      closed: roundOrderClosed,
+                    }}
+                  />
                 )}
-              </div>
-              {isGuest && !roundOrderClosed && (
-                <p className="m-0 rounded-lg bg-card px-4 py-3 text-sm font-bold">
-                  로그인하면 구매 가능 여부와 최신 가격을 확인하고 바로 주문할 수 있어요.
-                </p>
+              {extrasRound && <CartArrivalLine round={extrasRound} />}
+              {!pastRoundNotice && (
+                <>
+                  <div className="flex flex-nowrap items-start justify-between gap-4">
+                    <div>
+                      <p className="m-0" style={{ fontWeight: 'var(--fw-bold)' }}>
+                        이번 주 판매
+                      </p>
+                      <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                        이번 회차 상품을 한 번에 결제해요.
+                      </p>
+                    </div>
+                    {/* 비로그인 장바구니는 서버 확인을 하지 않으므로 확인 표시를 두지 않는다. */}
+                    {!isGuest && !loggedOut && (
+                      <StatusDot
+                        tone={isChecking ? 'done' : 'default'}
+                        className="shrink-0 leading-[1.55] font-bold"
+                      >
+                        {isChecking ? '확인 중' : '확인 완료'}
+                      </StatusDot>
+                    )}
+                  </div>
+                  {isGuest && !roundOrderClosed && (
+                    <p className="m-0 rounded-lg bg-card px-4 py-3 text-sm font-bold">
+                      로그인하면 구매 가능 여부와 최신 가격을 확인하고 바로 주문할 수 있어요.
+                    </p>
+                  )}
+                  <IcheonPrecheck />
+                </>
               )}
-              <IcheonPrecheck />
             </div>
           )}
           <div
@@ -826,7 +890,9 @@ export default function CartPage() {
                               품절
                             </span>
                           )}
+                          {/* 지난 회차 상품은 위 안내가 까닭을 말한다. */}
                           {!isGuest &&
+                            !pastRoundNotice &&
                             (held ? (
                               <p className="m-0 mt-0.5 flex p-0">
                                 <StatusDot
@@ -933,135 +999,144 @@ export default function CartPage() {
             })}
           </div>
           {extrasRound && <CartUpsell round={extrasRound} items={items} />}
-          {excludedCount > 0 && !isGuest && !pendingOrder.checking && !showRoundFull && (
-            <div
-              className="mb-5 p-4"
-              role="alert"
-              style={{ background: 'var(--color-danger-surface)', borderRadius: 'var(--radius)' }}
-            >
-              <p
-                className="m-0 p-0 text-sm"
-                style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-danger)' }}
+          {excludedCount > 0 &&
+            !isGuest &&
+            !pendingOrder.checking &&
+            !showRoundFull &&
+            !pastRoundNotice && (
+              <div
+                className="mb-5 p-4"
+                role="alert"
+                style={{ background: 'var(--color-danger-surface)', borderRadius: 'var(--radius)' }}
               >
-                변경·마감·구매 불가 상품 {excludedCount}개는 장바구니에 남아 있고 결제 대상에서
-                빠져요.
-              </p>
-              {/* 확인하지 못했거나 자리가 풀리면 살 수 있는 상품이 있으면 새로고침 없이 같은 확인을 다시 실행한다. */}
-              {retryState !== 'hidden' && (
-                <Button
-                  type="button"
-                  variant="light-destructive"
-                  className="mt-2.5"
-                  disabled={retryState === 'checking'}
-                  onClick={() => {
-                    if (retryState === 'ready') retryValidation();
-                  }}
+                <p
+                  className="m-0 p-0 text-sm"
+                  style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-danger)' }}
                 >
-                  {retryState === 'checking' ? '다시 확인하는 중' : '다시 확인'}
+                  변경·마감·구매 불가 상품 {excludedCount}개는 장바구니에 남아 있고 결제 대상에서
+                  빠져요.
+                </p>
+                {/* 확인하지 못했거나 자리가 풀리면 살 수 있는 상품이 있으면 새로고침 없이 같은 확인을 다시 실행한다. */}
+                {retryState !== 'hidden' && (
+                  <Button
+                    type="button"
+                    variant="light-destructive"
+                    className="mt-2.5"
+                    disabled={retryState === 'checking'}
+                    onClick={() => {
+                      if (retryState === 'ready') retryValidation();
+                    }}
+                  >
+                    {retryState === 'checking' ? '다시 확인하는 중' : '다시 확인'}
+                  </Button>
+                )}
+              </div>
+            )}
+        </div>
+        {/* PC 오른쪽 단: 금액과 결제 버튼이 스크롤을 따라온다. 휴대폰에서는 상자가 없는 것처럼 두어 바가 화면 아래에 붙는다. 지난 회차 상품은 결제할 수 없으므로 두지 않는다. */}
+        {!pastRoundNotice && (
+          <div className="contents pc:sticky pc:top-6 pc:block pc:rounded-lg pc:bg-card pc:p-6">
+            {/* 상품 금액은 회차 장바구니에만 보인다. 회차가 아닌 장바구니는 상품 수만 보이던 그대로다(Q11). */}
+            <div className="mb-5 flex items-baseline justify-between gap-4 tabular-nums">
+              <p className="m-0" style={{ color: 'var(--color-text-secondary)' }}>
+                {isRoundCart && !isGuest ? '결제할 상품' : '상품'}{' '}
+                {isGuest ? items.reduce((sum, item) => sum + item.quantity, 0) : payCount}개
+              </p>
+              {isRoundCart && <p className="m-0">{payAmount.toLocaleString('ko-KR')}원</p>}
+            </div>
+            {/* 하단 고정 바(2026-11-20 사용자 결정 Q1-A): 총 결제 금액과 결제 버튼이 하단 메뉴 바로 위에 붙어 보인다. */}
+            <div
+              ref={trackFixedBarHeight}
+              data-purchase-bar="cart"
+              className={`${PURCHASE_BAR} bottom-[calc(64px+env(safe-area-inset-bottom))] pb-4`}
+            >
+              <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-x-4">
+                <p className="m-0">총 결제 금액</p>
+                <p
+                  className="m-0 min-w-0 text-[24px] leading-[34px] tabular-nums"
+                  style={{ fontWeight: 'var(--fw-bold)' }}
+                >
+                  {payAmount.toLocaleString('ko-KR')}원
+                </p>
+              </div>
+              {hasLegacyValidationIssues && (
+                <p
+                  className="m-0 mb-2.5 p-0 text-center text-sm font-normal"
+                  style={{ color: 'var(--color-text-secondary)' }}
+                >
+                  문제 있는 상품을 다시 선택하면 결제할 수 있어요.
+                </p>
+              )}
+              {isGuest ? (
+                // 비로그인 장바구니(guest-cart): 로그인한 뒤 같은 장바구니로 돌아온다.
+                // 회차 주문이 끝났으면 로그인해도 주문할 수 없으므로 버튼을 막고 이유를 보인다.
+                <>
+                  {roundOrderClosed && (
+                    <p
+                      className="m-0 mb-2.5 p-0 text-center text-sm font-normal"
+                      style={{ color: 'var(--color-text-secondary)' }}
+                    >
+                      {roundFull
+                        ? '자리가 모두 차서 지금은 주문할 수 없어요.'
+                        : '이번 회차 주문이 마감돼서 지금은 주문할 수 없어요.'}
+                    </p>
+                  )}
+                  <Button
+                    className="min-h-14 w-full text-[17px]"
+                    disabled={roundOrderClosed}
+                    onClick={handleCheckout}
+                  >
+                    로그인하고 주문하기
+                  </Button>
+                </>
+              ) : loggedOut && !(roundOrderClosed && !roundFull) ? (
+                <>
+                  <div role="status" className="mb-2.5">
+                    <p className="m-0" style={{ fontWeight: 'var(--fw-bold)' }}>
+                      로그인이 끝났어요.
+                    </p>
+                    <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                      다시 로그인하면 담은 상품 그대로 이 화면으로 돌아와요.
+                    </p>
+                  </div>
+                  <Button
+                    className="min-h-14 w-full text-[17px]"
+                    onClick={() =>
+                      router.push(
+                        buildSessionExpiredLoginUrl(
+                          window.location.pathname,
+                          window.location.search,
+                        ),
+                      )
+                    }
+                  >
+                    다시 로그인
+                  </Button>
+                </>
+              ) : resumeOnly ? (
+                <Button className="min-h-14 w-full px-2 text-[17px]" onClick={goResume}>
+                  {RESUME_PAYMENT_LABEL}
+                </Button>
+              ) : (
+                <Button
+                  className="min-h-14 w-full px-2 text-[17px]"
+                  disabled={checkoutItems.length === 0 || isChecking || hasLegacyValidationIssues}
+                  onClick={handleCheckout}
+                >
+                  {isChecking || (pendingOrder.checking && checkoutItems.length === 0)
+                    ? '구매 가능 여부 확인 중'
+                    : roundOrderClosed && checkoutItems.length === 0
+                      ? roundFull
+                        ? ROUND_FULL_LABEL
+                        : '주문 마감'
+                      : isRoundCart
+                        ? `${checkoutCount}개 상품 한 번에 결제`
+                        : '결제하기'}
                 </Button>
               )}
             </div>
-          )}
-        </div>
-        {/* PC 오른쪽 단: 금액과 결제 버튼이 스크롤을 따라온다. 휴대폰에서는 상자가 없는 것처럼 두어 바가 화면 아래에 붙는다. */}
-        <div className="contents pc:sticky pc:top-6 pc:block pc:rounded-lg pc:bg-card pc:p-6">
-          {/* 상품 금액은 회차 장바구니에만 보인다. 회차가 아닌 장바구니는 상품 수만 보이던 그대로다(Q11). */}
-          <div className="mb-5 flex items-baseline justify-between gap-4 tabular-nums">
-            <p className="m-0" style={{ color: 'var(--color-text-secondary)' }}>
-              {isRoundCart && !isGuest ? '결제할 상품' : '상품'}{' '}
-              {isGuest ? items.reduce((sum, item) => sum + item.quantity, 0) : payCount}개
-            </p>
-            {isRoundCart && <p className="m-0">{payAmount.toLocaleString('ko-KR')}원</p>}
           </div>
-          {/* 하단 고정 바(2026-11-20 사용자 결정 Q1-A): 총 결제 금액과 결제 버튼이 하단 메뉴 바로 위에 붙어 보인다. */}
-          <div
-            ref={trackFixedBarHeight}
-            data-purchase-bar="cart"
-            className={`${PURCHASE_BAR} bottom-[calc(64px+env(safe-area-inset-bottom))] pb-4`}
-          >
-            <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-x-4">
-              <p className="m-0">총 결제 금액</p>
-              <p
-                className="m-0 min-w-0 text-[24px] leading-[34px] tabular-nums"
-                style={{ fontWeight: 'var(--fw-bold)' }}
-              >
-                {payAmount.toLocaleString('ko-KR')}원
-              </p>
-            </div>
-            {hasLegacyValidationIssues && (
-              <p
-                className="m-0 mb-2.5 p-0 text-center text-sm font-normal"
-                style={{ color: 'var(--color-text-secondary)' }}
-              >
-                문제 있는 상품을 다시 선택하면 결제할 수 있어요.
-              </p>
-            )}
-            {isGuest ? (
-              // 비로그인 장바구니(guest-cart): 로그인한 뒤 같은 장바구니로 돌아온다.
-              // 회차 주문이 끝났으면 로그인해도 주문할 수 없으므로 버튼을 막고 이유를 보인다.
-              <>
-                {roundOrderClosed && (
-                  <p
-                    className="m-0 mb-2.5 p-0 text-center text-sm font-normal"
-                    style={{ color: 'var(--color-text-secondary)' }}
-                  >
-                    {roundFull
-                      ? '자리가 모두 차서 지금은 주문할 수 없어요.'
-                      : '이번 회차 주문이 마감돼서 지금은 주문할 수 없어요.'}
-                  </p>
-                )}
-                <Button
-                  className="min-h-14 w-full text-[17px]"
-                  disabled={roundOrderClosed}
-                  onClick={handleCheckout}
-                >
-                  로그인하고 주문하기
-                </Button>
-              </>
-            ) : loggedOut && !(roundOrderClosed && !roundFull) ? (
-              <>
-                <div role="status" className="mb-2.5">
-                  <p className="m-0" style={{ fontWeight: 'var(--fw-bold)' }}>
-                    로그인이 끝났어요.
-                  </p>
-                  <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                    다시 로그인하면 담은 상품 그대로 이 화면으로 돌아와요.
-                  </p>
-                </div>
-                <Button
-                  className="min-h-14 w-full text-[17px]"
-                  onClick={() =>
-                    router.push(
-                      buildSessionExpiredLoginUrl(window.location.pathname, window.location.search),
-                    )
-                  }
-                >
-                  다시 로그인
-                </Button>
-              </>
-            ) : resumeOnly ? (
-              <Button className="min-h-14 w-full px-2 text-[17px]" onClick={goResume}>
-                {RESUME_PAYMENT_LABEL}
-              </Button>
-            ) : (
-              <Button
-                className="min-h-14 w-full px-2 text-[17px]"
-                disabled={checkoutItems.length === 0 || isChecking || hasLegacyValidationIssues}
-                onClick={handleCheckout}
-              >
-                {isChecking || (pendingOrder.checking && checkoutItems.length === 0)
-                  ? '구매 가능 여부 확인 중'
-                  : roundOrderClosed && checkoutItems.length === 0
-                    ? roundFull
-                      ? ROUND_FULL_LABEL
-                      : '주문 마감'
-                    : isRoundCart
-                      ? `${checkoutCount}개 상품 한 번에 결제`
-                      : '결제하기'}
-              </Button>
-            )}
-          </div>
-        </div>
+        )}
       </div>
     </PageFrame>
   );

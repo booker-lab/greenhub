@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createSourceLoader } from '../test-support/load-source.mjs';
+import { plainText, testRound } from '../test-support/rounds.mjs';
+
+const { findSellingRound, isRoundEnded, ...notices } = createSourceLoader()('@/lib/ended-round');
+const productSellingNotice = (...args) => plainText(notices.productSellingNotice(...args));
+const roundSellingNotice = (...args) => plainText(notices.roundSellingNotice(...args));
+
+test('마감·배송이 끝난 회차만 끝난 것이고, 열림·예정·자리 참은 아니다', () => {
+  const now = Date.now();
+  assert.equal(isRoundEnded(testRound('a', 'ended'), now), true);
+  // 서버가 아직 닫지 않았어도 주문 마감이 지났으면 끝난 것이다.
+  const late = testRound('a', 'open', { schedule: { orderCloseAt: new Date(now - 1).toISOString() } });
+  assert.equal(isRoundEnded(late, now), true);
+  for (const kind of ['open', 'full', 'scheduled']) {
+    assert.equal(isRoundEnded(testRound('a', kind), now), false, kind);
+  }
+});
+
+test('갈 회차는 주문받는 회차, 없으면 가장 먼저 열릴 회차다', () => {
+  const now = Date.now();
+  const later = testRound('later', 'scheduled', {
+    schedule: { orderOpenAt: new Date(now + 9e8).toISOString(), orderCloseAt: new Date(now + 1e9).toISOString() },
+  });
+  const soon = testRound('soon', 'scheduled');
+  const open = testRound('open', 'open');
+  const ended = testRound('ended', 'ended');
+  const pick = (rounds, accepts) => findSellingRound(rounds, 'ended', now, accepts)?.id ?? null;
+  assert.equal(pick([later, soon, open, ended]), 'open');
+  assert.equal(pick([later, soon, ended]), 'soon');
+  assert.equal(pick([ended, testRound('full', 'full'), testRound('old', 'ended')]), null);
+  assert.equal(pick([open, soon], (round) => round.id !== 'open'), 'soon');
+});
+
+test('갈 회차 안내는 팔고 있으면 지금, 열리기 전이면 여는 때를 말한다', () => {
+  const now = Date.parse('2027-01-27T00:00:00Z');
+  const round = {
+    status: 'SCHEDULED',
+    schedule: {
+      orderOpenAt: '2027-01-28T01:00:00Z',
+      orderCloseAt: '2027-01-31T15:00:00Z',
+      deliveryEndAt: '2027-02-02T00:00:00Z',
+    },
+  };
+  const opening = '2월 2일 배송 회차가 1월 28일(목) 오전 10시에 열려요';
+  assert.equal(productSellingNotice(round, now), opening);
+  assert.equal(roundSellingNotice(round, now), opening);
+  const passed = Date.parse('2027-01-28T01:00:05Z');
+  assert.equal(roundSellingNotice(round, passed), '2월 2일 배송 회차가 곧 열려요');
+  const open = { ...round, status: 'OPEN' };
+  assert.equal(productSellingNotice(open, passed), '지금 2월 2일 배송 회차에서 팔고 있어요');
+  assert.equal(roundSellingNotice(open, passed), '지금은 2월 2일 배송 회차 주문을 받고 있어요');
+});

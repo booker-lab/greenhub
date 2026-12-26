@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRenderer } from '../../test-support/render.mjs';
+import { cartItemOf, memoryStorage, serveRounds, testRound } from '../../test-support/rounds.mjs';
 
 const plain = (type) => (props) => ({ type, props });
 
@@ -308,4 +309,71 @@ test('다시 주문 자리는 회차를 읽은 뒤에만 상품이 없다고 말
   assert.doesNotMatch(failed.text(), /같은 상품이 없어요|준비하고 있어요/);
   failed.press();
   assert.equal(retried, 1);
+});
+
+test('다시 주문하기도 끝난 회차 상품은 비우고 담고, 비우지 않으면 비우라는 말과 장바구니로 가는 길을 준다', async (t) => {
+  const originalFetch = globalThis.fetch;
+  // 앞 시험이 남긴 문서 대역에는 화면 복귀를 듣는 기능이 없다.
+  delete globalThis.document;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    delete globalThis.localStorage;
+    delete globalThis.window;
+  });
+  const fresh = testRound('new', 'open');
+  async function reorderWith(kind) {
+    const old = testRound('old', kind);
+    serveRounds({ listed: [fresh, old] });
+    globalThis.window = {};
+    globalThis.localStorage = memoryStorage({ greenhub_cart: JSON.stringify([cartItemOf(old)]) });
+    const visits = [];
+    const { load, mount } = createRenderer({
+      'next/link': { __esModule: true, default: plain('a') },
+      'next/navigation': { useRouter: () => ({ push: (href) => visits.push(href) }) },
+      'next-auth/react': { useSession: () => ({ data: null }) },
+      '@/components/Button': { Button: plain('button') },
+      '@/components/LoadingButton': { LoadingButton: plain('button') },
+      '@/components/PageFrame': { SECTION_TITLE: '', TITLE_STYLE: {} },
+      '@/lib/api-base-url': { getApiBaseUrl: () => 'https://api.test' },
+      '@/lib/features': { isFeatureOn: (key) => key === 'reorder' },
+      '@/lib/round-quick-add-options': { fetchNeedsOptionChoice: async () => false },
+      './OrderReviews': { __esModule: true, default: () => null },
+    });
+    const screen = mount(load('@/components/benchmark/OrderDetailExtras').default, {
+      orderId: 'o-1',
+      storeId: 's-1',
+      status: 'DELIVERED',
+      isRoundOrder: true,
+      items: [{ id: 'oi-1', productName: '만천홍' }],
+      extras: {
+        items: [{ id: 'oi-1', productId: 'p-1', quantity: 1, optionLabel: null }],
+        gift: null,
+        packageLabel: null,
+      },
+    });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+    screen.start();
+    await settle();
+    screen
+      .update({})
+      .find((node) => node.type === 'button')
+      .props.onClick();
+    await settle();
+    const nodes = screen.update({});
+    return {
+      visits,
+      text: nodes.map((node) => node.text).join(' '),
+      links: nodes.filter((node) => node.type === 'a').map((node) => node.props.href),
+      cart: JSON.parse(globalThis.localStorage.getItem('greenhub_cart')).map((it) => it.roundId),
+      cleared: load('@/lib/ended-round-cart').takePastRoundClearedNotice(),
+    };
+  }
+
+  const ended = await reorderWith('ended');
+  assert.deepEqual([ended.cart, ended.visits, ended.cleared], [['new'], ['/cart'], true]);
+
+  const full = await reorderWith('full');
+  assert.deepEqual([full.cart, full.visits, full.cleared], [['old'], [], false]);
+  assert.match(full.text, /기존 장바구니를 비운 뒤/);
+  assert.deepEqual(full.links, ['/cart']);
 });
