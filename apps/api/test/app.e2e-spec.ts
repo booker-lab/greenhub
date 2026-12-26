@@ -4,6 +4,7 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
 import { AppService } from './../src/app.service';
+import { PATH_ID_NOT_FOUND_MESSAGE } from './../src/common/guards/path-id.guard';
 import { RETRYABLE_FIRESTORE_MESSAGE } from './../src/common/filters/firestore-retryable-error.filter';
 
 describe('AppController (e2e)', () => {
@@ -24,6 +25,19 @@ describe('AppController (e2e)', () => {
 
   it('/ (GET)', () => {
     return request(app.getHttpServer()).get('/').expect(200).expect('Hello World!');
+  });
+
+  it.each([
+    '/products/a%2Fb',
+    '/products/a%2Fb/reviews',
+    '/products/a%2Fb/option-availability',
+    '/stores/a%2Fb/public-profile',
+    '/stores/store-1/sale-rounds/public/a%2Fb',
+    '/varieties/a%2Fb',
+    '/orders/a%2Fb',
+  ])('문서 ID가 될 수 없는 경로는 404다: %s', async (path) => {
+    const res = await request(app.getHttpServer()).get(path).expect(404);
+    expect(res.body).toMatchObject({ message: PATH_ID_NOT_FOUND_MESSAGE });
   });
 });
 

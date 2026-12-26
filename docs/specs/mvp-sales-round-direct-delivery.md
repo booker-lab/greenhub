@@ -61,6 +61,7 @@ proof나 production deployment·activation·first live round를 의미하지 않
 - 결제 성공은 `HELD → CONSUMED`로 예약·주문 카운터를 한 번만 이동한다. 실패·시간 초과는 `HELD` 카운터를, 결제 후 취소는 `CONSUMED` 카운터를 각각 한 번만 반환한다.
 - 같은 `roundItemId`를 한 요청에 두 번 제출하면 합산하지 않고 잘못된 요청으로 거부한다.
 - 같은 고객이 같은 회차에서 동시에 가질 수 있는 만료 전 `HELD` 예약은 3건이다(`MAX_ACTIVE_CHECKOUT_HOLDS_PER_USER_ROUND`, 4번째는 409).
+- 같은 고객이 같은 회차에서 결제 없이 만료된 예약이 3번 쌓이면 마지막 만료부터 1시간 동안 새 예약을 409로 거절한다(2026-12-25 사용자 결정, 세부는 `docs/specs/api/orders.md` §5).
 - 1인 상한(#546): 같은 고객·회차·품목의 만료 전 `HELD`와 `CONSUMED` 예약 수량 합이 상한을 넘으면 409로 거부한다. 상한은 회차 품목 `maxQuantityPerCustomer`(1 이상 정수), 없으면 품목 판매 한도의 절반 올림(최소 1)이다(`apps/api/src/orders/order-capacity.service.ts` `resolvePerCustomerItemLimit`). 결제 재시도 때 이전 `HELD` 예약도 합산되므로 만료(15분) 전에는 재시도가 이 409를 받을 수 있다.
 - 15분 이후 늦은 결제가 확인되면 서버가 회차 상태와 한도를 재검증하고, 수용 불가 시 포트원 취소 API로 전액 환불한다.
 
