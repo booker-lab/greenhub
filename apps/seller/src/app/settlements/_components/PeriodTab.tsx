@@ -1,9 +1,8 @@
 'use client';
 
-import { useState } from 'react';
 import { Button } from '../../../components/Button';
-import type { Settlement } from '../_constants';
-import { downloadCSV } from '../_lib';
+import type { Settlement, SettlementListQuery } from '../_constants';
+import { downloadCSV, isSameSettlementQuery } from '../_lib';
 import { LoadMoreSettlements } from './LoadMoreSettlements';
 import { SettlementListItem } from './SettlementListItem';
 
@@ -13,6 +12,8 @@ interface PeriodTabProps {
   to: string;
   setTo: (v: string) => void;
   settlements: Settlement[];
+  /** 목록·읽는 중·오류가 가리키는 조회 조건. 주문별 탭과 함께 쓴다. */
+  listQuery: SettlementListQuery | null;
   listLoading: boolean;
   listError: string;
   hasMore: boolean;
@@ -34,6 +35,7 @@ export function PeriodTab({
   to,
   setTo,
   settlements,
+  listQuery,
   listLoading,
   listError,
   hasMore,
@@ -42,8 +44,11 @@ export function PeriodTab({
   onSearch,
   onLoadMore,
 }: PeriodTabProps) {
-  // 조회를 누른 뒤에만 "결과 없음"을 알린다(처음 들어온 화면과 0건 조회를 구분한다).
-  const [searched, setSearched] = useState(false);
+  // 지금 고른 기간을 조회한 것만 보인다. 주문별 탭의 목록이나 날짜를 바꾸기 전의 목록은 이 기간의 결과가 아니다.
+  const isThisPeriod = isSameSettlementQuery(listQuery, { from, to });
+  const loading = isThisPeriod && listLoading;
+  const error = isThisPeriod ? listError : '';
+  const readable = isThisPeriod && !listError;
   return (
     <div className="flex flex-col items-stretch justify-start gap-4">
       <div className="block rounded-[16px] bg-card p-5">
@@ -92,29 +97,26 @@ export function PeriodTab({
           />
         </div>
         <Button
-          onClick={() => {
-            setSearched(true);
-            onSearch(from, to);
-          }}
-          disabled={listLoading}
+          onClick={() => onSearch(from, to)}
+          disabled={loading}
           size="md"
           className="h-11 w-full"
           style={{ backgroundColor: 'var(--primary)' }}
         >
-          {listLoading ? '조회 중...' : '조회'}
+          {loading ? '조회 중...' : '조회'}
         </Button>
       </div>
 
-      {listError && (
+      {error && (
         <p
           className={`${TEXT} text-center`}
           style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-danger)' }}
         >
-          {listError}
+          {error}
         </p>
       )}
 
-      {searched && !listLoading && !listError && settlements.length === 0 && (
+      {readable && !loading && settlements.length === 0 && (
         <p
           className={`${TEXT} py-10 text-center`}
           style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
@@ -123,7 +125,7 @@ export function PeriodTab({
         </p>
       )}
 
-      {settlements.length > 0 && (
+      {readable && settlements.length > 0 && (
         <div className="flex flex-col items-stretch justify-start gap-2.5">
           <div className="-my-2.5 flex flex-row flex-wrap items-center justify-between gap-4 px-1">
             <p
