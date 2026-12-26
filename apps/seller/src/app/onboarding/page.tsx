@@ -10,6 +10,7 @@ import { useFirebaseReady } from '@/app/providers';
 import { notify } from '@/components/AppToaster';
 import { CARD_BUTTON, ERROR_TEXT, FIELD_INPUT, HINT, SUB_BUTTON } from '@/components/form-parts';
 import { PageHeader } from '@/components/PageHeader';
+import { ErrorState, LoadingState } from '@/components/StateViews';
 import { WorkCard } from '@/components/WorkCard';
 import { SELLER_HOME_PATH } from '@/lib/admin-landing';
 import { ApiError, apiJson } from '@/lib/api';
@@ -64,6 +65,8 @@ export default function OnboardingPage() {
   // 가게가 이미 있으면 설정 > 사업자 프로필 수정으로 들어온 것 — 처음 등록과 제목·버튼·돌아갈 곳이 다르다.
   // 방금 만든 가게가 세션에 실려도 판매자 화면으로 넘어가기 전까지는 등록 화면을 유지한다.
   const isEdit = !!session?.user.storeId && !createdStoreId;
+  const [loaded, setLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const [form, setForm] = useState({
     name: '',
@@ -80,7 +83,7 @@ export default function OnboardingPage() {
   useEffect(() => {
     const storeId = session?.user.storeId;
     const token = tokenRef.current;
-    if (!storeId || !hasToken) return;
+    if (!storeId || !hasToken || loadFailed) return;
     apiJson<{
       name?: string;
       ceoName?: string;
@@ -99,11 +102,10 @@ export default function OnboardingPage() {
           logoUrl: data.logoUrl ?? '',
         });
         if (data.logoUrl) setLogoPreview(data.logoUrl);
+        setLoaded(true);
       })
-      .catch(() => {
-        // 기존 store GET 실패 시 빈 폼 유지 (silent)
-      });
-  }, [session?.user.storeId, hasToken, tokenRef]);
+      .catch(() => setLoadFailed(true));
+  }, [session?.user.storeId, hasToken, tokenRef, loadFailed]);
 
   async function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -224,6 +226,30 @@ export default function OnboardingPage() {
       setError(e instanceof ApiError ? e.message : '저장에 실패했습니다. 다시 시도해주세요.');
     }
     setLoading(false);
+  }
+
+  // 저장된 정보를 읽기 전에는 고치는 양식을 보이지 않는다. 빈 칸으로 저장하면 원래 정보를 지운다.
+  if (isEdit && !loaded) {
+    return (
+      <main className="min-h-dvh bg-frame">
+        <PageHeader
+          title="사업자 프로필 수정"
+          onBack={() => router.push('/settings')}
+          containerSize="sm"
+        />
+        <div className="mx-auto max-w-[720px] px-3.5 pt-1 pb-8">
+          {loadFailed ? (
+            <ErrorState
+              text="사업자 정보를 불러오지 못했어요"
+              onRetry={() => setLoadFailed(false)}
+              retryLabel="다시 불러오기"
+            />
+          ) : (
+            <LoadingState />
+          )}
+        </div>
+      </main>
+    );
   }
 
   const logo = (

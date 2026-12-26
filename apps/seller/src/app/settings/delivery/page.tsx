@@ -7,10 +7,11 @@ import { useEffect, useState } from 'react';
 import { CARD_BUTTON, ERROR_TEXT, FIELD_INPUT, HINT } from '@/components/form-parts';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
-import { LoadingState } from '@/components/StateViews';
+import { ErrorState, LoadingState } from '@/components/StateViews';
 import { WorkCard } from '@/components/WorkCard';
 import { useResettableTimeout } from '@/hooks/useResettableTimeout';
 import { ApiError, apiJson } from '@/lib/api';
+import { useTokenRef } from '@/lib/use-token-ref';
 import { Button } from '../../../components/Button';
 
 interface DeliveryConfig {
@@ -85,8 +86,8 @@ function FeeCard({
 export default function DeliverySettingsPage() {
   const { data: session } = useSession();
   const router = useRouter();
-  const [config, setConfig] = useState<DeliveryConfig>(DEFAULTS);
-  const [loading, setLoading] = useState(true);
+  const [config, setConfig] = useState<DeliveryConfig | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const savedResetTimer = useResettableTimeout();
@@ -94,27 +95,27 @@ export default function DeliverySettingsPage() {
 
   const storeId = session?.user.storeId;
   const token = session?.user.accessToken;
+  // 토큰 갱신만으로 설정을 다시 읽어 고치던 금액을 덮지 않는다.
+  const { tokenRef, hasToken } = useTokenRef(token);
 
   useEffect(() => {
-    if (!storeId || !token) return;
+    if (!storeId || !hasToken || loadFailed) return;
     // 소유자 확인 경로: 관리자가 가게를 치워 손님 화면에서 숨겨도 판매자 본인은 설정을 본다.
-    apiJson<Partial<DeliveryConfig>>(`/stores/${storeId}/delivery-config/owner`, token)
+    apiJson<Partial<DeliveryConfig>>(`/stores/${storeId}/delivery-config/owner`, tokenRef.current)
       .then((data) => {
         setConfig({ ...DEFAULTS, ...data });
       })
-      .catch(() => {
-        // GET 실패는 silent (DEFAULTS 유지)
-      })
-      .finally(() => setLoading(false));
-  }, [storeId, token]);
+      // 못 읽은 것을 기본값으로 채우면 저장할 때 원래 배송비를 덮는다.
+      .catch(() => setLoadFailed(true));
+  }, [storeId, hasToken, tokenRef, loadFailed]);
 
   function handleNum(field: keyof DeliveryConfig, value: string) {
     const num = parseInt(value, 10);
-    if (!Number.isNaN(num) && num >= 0) setConfig((prev) => ({ ...prev, [field]: num }));
+    if (!Number.isNaN(num) && num >= 0) setConfig((prev) => prev && { ...prev, [field]: num });
   }
 
   async function handleSave() {
-    if (!storeId || !token) return;
+    if (!storeId || !token || !config) return;
     setSaving(true);
     setError('');
     try {
@@ -131,7 +132,24 @@ export default function DeliverySettingsPage() {
     }
   }
 
-  if (loading) return <LoadingState fullPage />;
+  if (!config) {
+    return (
+      <PageShell>
+        <PageHeader title="배송비 설정" onBack={() => router.back()} containerSize="lg" />
+        <div className="mx-auto max-w-[1140px] px-3.5 pt-1 pb-6">
+          {loadFailed ? (
+            <ErrorState
+              text="배송비 설정을 불러오지 못했어요"
+              onRetry={() => setLoadFailed(false)}
+              retryLabel="다시 불러오기"
+            />
+          ) : (
+            <LoadingState />
+          )}
+        </div>
+      </PageShell>
+    );
+  }
 
   return (
     <PageShell>
@@ -167,10 +185,7 @@ export default function DeliverySettingsPage() {
                   aria-label="기상 제한 배송"
                   checked={config.weatherRestrictionActive}
                   onCheckedChange={(checked) =>
-                    setConfig((prev) => ({
-                      ...prev,
-                      weatherRestrictionActive: checked,
-                    }))
+                    setConfig((prev) => prev && { ...prev, weatherRestrictionActive: checked })
                   }
                 />
               </label>
