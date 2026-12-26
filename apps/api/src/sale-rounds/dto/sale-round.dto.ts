@@ -16,6 +16,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { SALE_ROUND_ITEM_NOTE_MAX_LENGTH } from '@greenhub/shared';
+import { DOCUMENT_ID_MESSAGE, DOCUMENT_ID_PATTERN } from '../../common/document-id';
 
 const SALE_ROUND_STATUSES = [
   'DRAFT',
@@ -93,6 +94,7 @@ class SaleRoundLimitsDto {
 class SaleRoundItemInputDto {
   @IsString()
   @IsNotEmpty()
+  @Matches(DOCUMENT_ID_PATTERN, { message: DOCUMENT_ID_MESSAGE })
   productId: string;
 
   @IsInt()
@@ -183,6 +185,7 @@ export class UpdateSaleRoundDto {
 export class CopySaleRoundDto {
   @IsString()
   @IsNotEmpty()
+  @Matches(DOCUMENT_ID_PATTERN, { message: DOCUMENT_ID_MESSAGE })
   sourceRoundId: string;
 
   @IsString()

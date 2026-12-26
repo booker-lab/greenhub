@@ -7,6 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import { DOCUMENT_ID_PATTERN } from '../common/document-id';
 import { isRetryableUnavailable } from '../common/filters/firestore-retryable-error.filter';
 import { AlertOnJobFailure } from '../common/job-failure-alert';
 import { FirestoreService } from '../firestore/firestore.service';
@@ -65,7 +66,6 @@ const CLEANUP_CONCURRENCY = 4;
 // 앞선 조회가 끝나기 전에 같은 주문을 또 조회하지 않게 한다.
 export const ORDER_PAYMENT_CHECK_MIN_INTERVAL_MS = 10_000;
 const ORDER_PAYMENT_CHECK_FIELD = 'paymentCheckRequestedAtMs';
-const ORDER_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
 // 주문 상세 "영수증 보기"(소비자 감사 빠진 기능 7순위, 2026-12-05). PortOne 결제의 PG사 영수증 주소를
 // 주문자에게만 준다. 처음 찾은 주소는 결제 기록(payments/{orderId}.receiptUrl)에 남겨 다시 묻지 않는다.
@@ -238,7 +238,7 @@ export class PaymentsService {
     orderId: string,
     requesterId: string,
   ): Promise<{ status: string; result: OrderPaymentCheckResult }> {
-    if (!ORDER_ID_PATTERN.test(orderId)) throw new NotFoundException('주문을 찾을 수 없습니다.');
+    if (!DOCUMENT_ID_PATTERN.test(orderId)) throw new NotFoundException('주문을 찾을 수 없습니다.');
     const orderRef = this.firestore.doc(`orders/${orderId}`);
     const orderSnap = await orderRef.get();
     if (!orderSnap.exists) throw new NotFoundException('주문을 찾을 수 없습니다.');
@@ -305,7 +305,7 @@ export class PaymentsService {
    * `RECEIPT_LOOKUP_FAILED`이고 결제 기록은 바꾸지 않는다.
    */
   async getOrderReceipt(orderId: string, requesterId: string): Promise<{ receiptUrl: string }> {
-    if (!ORDER_ID_PATTERN.test(orderId)) throw new NotFoundException('결제 내역을 찾을 수 없습니다.');
+    if (!DOCUMENT_ID_PATTERN.test(orderId)) throw new NotFoundException('결제 내역을 찾을 수 없습니다.');
     const paymentRef = this.firestore.doc(`payments/${orderId}`);
     const snap = await paymentRef.get();
     if (!snap.exists) throw new NotFoundException('결제 내역을 찾을 수 없습니다.');
