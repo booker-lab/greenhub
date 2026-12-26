@@ -24,6 +24,28 @@ export function getRoundAction(status: SaleRoundStatus): RoundAction | null {
   return null;
 }
 
+/** 예약하자마자 주문이 열리는 회차인지. 서버는 주문 시작 시각이 지난 판매 예정 회차를 바로 연다. */
+export function opensOnSchedule(round: Pick<SaleRound, 'schedule'>, nowMs: number): boolean {
+  return Date.parse(round.schedule.orderOpenAt) <= nowMs;
+}
+
+/**
+ * 예약한 뒤의 안내. 주문 시작이 지난 회차는 서버가 바로 열거나 마감하므로 다시 읽은 상태로 말한다.
+ * null은 예약은 됐지만 그 뒤 상태를 읽지 못한 것이다.
+ */
+export function scheduledMessage(status: SaleRoundStatus | null): string {
+  switch (status) {
+    case null:
+      return '회차를 예약했습니다. 주문이 열렸는지는 확인하지 못했으니 새로고침해서 확인해 주세요.';
+    case 'OPEN':
+      return '회차 주문을 바로 열었습니다.';
+    case 'CLOSED':
+      return '주문 마감 시각이 지나 회차가 바로 마감됐습니다.';
+    default:
+      return '회차를 판매 예정으로 예약했습니다.';
+  }
+}
+
 /** 서버는 작성 중·판매 예정이고 취소가 걸리지 않은 회차만 수정을 받는다. 그 밖에는 읽기 전용. */
 export function isRoundEditable(round: Pick<SaleRound, 'status' | 'cancellation'>): boolean {
   return (round.status === 'DRAFT' || round.status === 'SCHEDULED') && round.cancellation == null;

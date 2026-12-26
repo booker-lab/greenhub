@@ -10,6 +10,7 @@ import {
   hasUnsavedRoundEdits,
   isRoundCancelConfirmationValid,
   isRoundEditable,
+  opensOnSchedule,
   readSafeRoundId,
   resolveRoundCancelAction,
   resolveRoundCancellationProgress,
@@ -396,5 +397,22 @@ describe('회차 목록 카드의 문제 상자', () => {
       /\{cancellationStuck && \(\s+<ButtonLink\s+render=\{<Link href=\{`\/sale-rounds\//,
     );
     expect(list).toMatch(/\{hasHeldOrders && \(\s+<ButtonLink\s+render=\{<Link href="\/orders/);
+  });
+});
+
+describe('주문 시작이 지난 회차의 예약', () => {
+  it('주문 시작 시각이 됐거나 지났으면 예약하자마자 열린다', () => {
+    const openAt = Date.parse(ROUND.schedule.orderOpenAt);
+    expect(opensOnSchedule(ROUND, openAt - 1)).toBe(false);
+    expect(opensOnSchedule(ROUND, openAt)).toBe(true);
+    expect(opensOnSchedule(ROUND, openAt + 1)).toBe(true);
+  });
+
+  it('예약 확인 뒤 상태를 바꾸기 전에 한 번 더 묻는다', () => {
+    const page = readFileSync(new URL('./page.tsx', import.meta.url), 'utf8');
+    const ask = page.indexOf('opensOnSchedule(round, Date.now())');
+    expect(ask).toBeGreaterThan(page.indexOf('const handleAction'));
+    expect(ask).toBeLessThan(page.indexOf("changeStatus(roundId, action === 'schedule'"));
+    expect(page).toContain('예약하면 바로 주문이 열리고 더는 고칠 수 없어요.');
   });
 });

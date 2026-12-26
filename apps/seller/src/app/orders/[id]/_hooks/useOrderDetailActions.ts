@@ -46,12 +46,14 @@ export interface UseOrderDetailActionsResult {
  * 결과를 모르면 `reloadOrder`로 실제 상태를 다시 읽은 뒤 창을 닫고, 화면이 그 사실을 알린다.
  * 재조회(GET) 실패를 command 실패(`actionFailure`)로 기록하지 않는다 —
  * GET 실패는 detail hook의 stale indication이 소유한다.
+ * 명령은 거절돼도 운영 기록을 남길 수 있어, 끝나면 결과와 상관없이 `onSettled`를 부른다.
  */
 export function useOrderDetailActions(
   storeId: string | null,
   orderId: string,
   reloadOrder: () => Promise<unknown>,
   onReconciled?: () => void,
+  onSettled?: () => void,
 ): UseOrderDetailActionsResult {
   const { actionLoading, actionFailure, setActionFailure, updateStatus, holdDelivery, adjustRedeliveryFee } =
     useOrderStatusUpdate(storeId, orderId, reloadOrder);
@@ -63,6 +65,7 @@ export function useOrderDetailActions(
   const [showReleaseConfirm, setShowReleaseConfirm] = useState(false);
 
   function reconcileAfterCommand(result: OrderCommandOutcome['kind']) {
+    onSettled?.();
     if (shouldReconcileOrderDetailAfterMutation(result === 'confirmed')) onReconciled?.();
   }
 

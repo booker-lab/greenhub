@@ -80,9 +80,16 @@ test.describe('Seller 회차 운영 화면 계약', () => {
     await expect(page.getByText('작성 중', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: '판매 예정으로 예약' }).click();
     await page.getByRole('button', { name: '예약 확인' }).click();
+    // 시험 회차는 주문 시작 시각이 이미 지났다. 예약하면 바로 열리므로 한 번 더 묻는다.
+    await expect(
+      page.getByText('예약하면 바로 주문이 열리고 더는 고칠 수 없어요.'),
+    ).toBeVisible();
+    await page.waitForTimeout(700);
+    await page.getByRole('button', { name: '예약하고 바로 열기' }).click();
 
-    await expect(page.getByRole('button', { name: '판매 예정으로 예약' })).toHaveCount(0);
-    await expect(page.getByText('판매 예정', { exact: true })).toBeVisible();
+    // 주문 마감 시각도 이미 지나 있어, 다시 읽은 회차는 바로 마감돼 있다.
+    await expect(page.getByText('주문 마감 시각이 지나 회차가 바로 마감됐습니다.')).toBeVisible();
+    await expect(page.getByText('일정 마감', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '판매 예정으로 예약' })).toHaveCount(0);
   });
 
@@ -206,7 +213,7 @@ test.describe('Seller 회차 운영 화면 계약', () => {
     // 고객 책임을 고르면 재배송비 기준 금액 10,000원이 미리 채워진다(#841, 2026-11-08 사용자 결정).
     const feeInput = holdDialog.getByLabel('재배송비', { exact: true });
     await holdDialog.getByRole('checkbox', { name: '고객 책임' }).check();
-    await expect(feeInput).toHaveValue('10,000원');
+    await expect(feeInput).toHaveValue('10000');
     await expect(holdDialog.getByText('고객 책임이면 재배송비를 입력해 주세요.')).toHaveCount(0);
     await expect(holdDialog.getByRole('button', { name: '보류 저장' })).toBeEnabled();
     // 고객 책임인데 재배송비를 지우면 저장할 수 없다.
