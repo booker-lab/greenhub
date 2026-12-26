@@ -27,6 +27,7 @@ import { Button } from '@/components/Button';
 import EmptyStateIcon from '@/components/EmptyStateIcon';
 import PageFrame from '@/components/PageFrame';
 import { useNotifications } from '@/hooks/useNotifications';
+import { formatKstMonthDay } from '@/lib/order-delivery-date';
 import { MyPageBackButton } from '../_back-button';
 import { currentMyPageLoginUrl } from '../_login';
 
@@ -100,7 +101,7 @@ function formatDate(iso: string | null): string {
   if (diff < 60_000) return '방금 전';
   if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}분 전`;
   if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}시간 전`;
-  return `${d.getMonth() + 1}월 ${d.getDate()}일`;
+  return formatKstMonthDay(d);
 }
 
 function extractProductName(n: Notification): string | null {

@@ -1,5 +1,6 @@
 import type { OrderStatus } from '@greenhub/shared';
 import {
+  formatKstMonthDay,
   formatOrderDeliveryDate,
   isCancellingBeforeArrival,
   type OrderArrivalSource,
@@ -81,5 +82,5 @@ export function orderCardOrderedLabel(createdAt: unknown): string | null {
   if (typeof createdAt !== 'string' || !createdAt.trim()) return null;
   const date = new Date(createdAt);
   if (Number.isNaN(date.getTime())) return null;
-  return `${date.getMonth() + 1}월 ${date.getDate()}일 주문`;
+  return `${formatKstMonthDay(date)} 주문`;
 }

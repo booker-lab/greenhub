@@ -11,6 +11,13 @@ const KST_DATE_PARTS = new Intl.DateTimeFormat('en-US', {
   day: 'numeric',
 });
 
+/** 시각을 기기 시간대가 아니라 한국 날짜로 읽는다. 예: "11월 6일". 읽을 수 있는 시각에만 쓴다. */
+export function formatKstMonthDay(date: Date): string {
+  const parts = KST_DATE_PARTS.formatToParts(date);
+  const read = (type: 'month' | 'day') => parts.find((part) => part.type === type)?.value;
+  return `${read('month')}월 ${read('day')}일`;
+}
+
 interface CalendarDay {
   year: number;
   month: number;

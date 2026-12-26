@@ -186,9 +186,8 @@ test('긴 상품 이름·큰 금액이 있어도 첫 줄에는 날짜 글자만 
 });
 
 test('오른쪽 위 날짜에는 "주문" 라벨을 붙이고, 읽을 수 없으면 라벨만 남기지 않는다', () => {
-  // 화면은 브라우저 현지 시각으로 쓰므로 현지 시각 정오로 만든다(테스트 시간대와 무관).
-  assert.equal(orderCardOrderedLabel(new Date(2026, 10, 6, 12).toISOString()), '11월 6일 주문');
-  assert.equal(orderCardOrderedLabel(new Date(2027, 0, 1, 12).toISOString()), '1월 1일 주문');
+  assert.equal(orderCardOrderedLabel('2026-11-06T03:00:00.000Z'), '11월 6일 주문');
+  assert.equal(orderCardOrderedLabel('2027-01-01T03:00:00.000Z'), '1월 1일 주문');
   for (const value of [null, undefined, '', '   ', 'not-a-date', 0, Number.NaN, {}, { seconds: 1 }]) {
     assert.equal(orderCardOrderedLabel(value), null, String(value));
   }
