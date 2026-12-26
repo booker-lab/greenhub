@@ -284,24 +284,24 @@ export function loadPublicSaleRoundsState(
   ).catch((error: unknown) => createErrorSaleRoundsState(error));
 }
 
-/** 공개 회차 하나(상품 포함). 없거나 공개되지 않은 회차·읽기 실패는 null. */
+/** 공개 회차 하나(상품 포함). 없거나 공개되지 않은 회차는 null, 연결·서버 문제로 읽지 못하면 던진다. */
 export async function fetchPublicSaleRound(
   storeId: string,
   roundId: string,
   fetcher: FetchPublicSaleRounds = fetch,
 ): Promise<PublicSaleRound | null> {
-  try {
-    const response = await fetcher(`${publicRoundsUrl(storeId)}/${encodeURIComponent(roundId)}`);
-    if (!response.ok) return null;
-    const round = readRoundDetail(await response.json());
-    return round.id === roundId && round.storeId === storeId ? round : null;
-  } catch {
-    return null;
+  const response = await fetcher(`${publicRoundsUrl(storeId)}/${encodeURIComponent(roundId)}`);
+  if (response.status >= 500 || response.status === 408 || response.status === 429) {
+    throw new Error(`판매 회차 조회 오류: ${response.status}`);
   }
+  if (!response.ok) return null;
+  const round = readRoundDetail(await response.json());
+  return round.id === roundId && round.storeId === storeId ? round : null;
 }
 
 export type PublicSaleRoundLookup =
   | { status: 'idle' | 'loading' | 'missing'; round: null }
+  | { status: 'error'; round: null; error: string }
   | { status: 'ready'; round: PublicSaleRound };
 
 /**
@@ -311,26 +311,42 @@ export type PublicSaleRoundLookup =
 export function usePublicSaleRound(
   storeId: string | null,
   roundId: string | null,
-): PublicSaleRoundLookup {
-  const [lookup, setLookup] = useState<{ key: string; round: PublicSaleRound | null } | null>(null);
+): PublicSaleRoundLookup & { refetch: () => void } {
+  const [lookup, setLookup] = useState<{
+    key: string;
+    round: PublicSaleRound | null;
+    error: string | null;
+  } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const refetch = useCallback(() => {
+    setLookup(null);
+    setAttempt((count) => count + 1);
+  }, []);
   const key = storeId && roundId ? `${storeId}/${roundId}` : null;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt는 다시 읽기 신호다.
   useEffect(() => {
     if (!storeId || !roundId || !key) return;
     let active = true;
-    void fetchPublicSaleRound(storeId, roundId).then((round) => {
-      if (active) setLookup({ key, round });
-    });
+    void fetchPublicSaleRound(storeId, roundId).then(
+      (round) => {
+        if (active) setLookup({ key, round, error: null });
+      },
+      (error: unknown) => {
+        if (active) setLookup({ key, round: null, error: saleRoundsErrorMessage(error) });
+      },
+    );
     return () => {
       active = false;
     };
-  }, [storeId, roundId, key]);
+  }, [storeId, roundId, key, attempt]);
 
-  if (!key) return { status: 'idle', round: null };
-  if (lookup?.key !== key) return { status: 'loading', round: null };
+  if (!key) return { status: 'idle', round: null, refetch };
+  if (lookup?.key !== key) return { status: 'loading', round: null, refetch };
+  if (lookup.error !== null) return { status: 'error', round: null, error: lookup.error, refetch };
   return lookup.round
-    ? { status: 'ready', round: lookup.round }
-    : { status: 'missing', round: null };
+    ? { status: 'ready', round: lookup.round, refetch }
+    : { status: 'missing', round: null, refetch };
 }
 
 const ROUND_BOUNDARY_REFETCH_WINDOW_MS = 24 * 60 * 60 * 1000;

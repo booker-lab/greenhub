@@ -366,6 +366,14 @@ function RoundDirectProductDetail({
     );
   }
 
+  if (unlistedRound.status === 'error') {
+    return (
+      <RoundDetailNotice label="판매 회차 조회 실패">
+        <LoadFailureBody message={unlistedRound.error} onRetry={unlistedRound.refetch} />
+      </RoundDetailNotice>
+    );
+  }
+
   const effectiveRoundId = roundId ?? linkedRoundId;
   if (!effectiveRoundId) {
     return (

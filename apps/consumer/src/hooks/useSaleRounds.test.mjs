@@ -402,7 +402,7 @@ test('같은 매장 회차 조회는 화면 사이에서 공유하고, 실패는
   assert.equal(calls, 4, '다른 매장은 따로 보낸다');
 });
 
-test('목록 밖 회차 하나 조회: 같은 매장·같은 회차만 받고 실패는 null이다', async () => {
+test('목록 밖 회차 하나 조회: 같은 매장·같은 회차만 받고, 없는 회차는 null, 읽지 못하면 던진다', async () => {
   const old = round('round-old', 'COMPLETED', '2026-05-01T00:00:00.000Z');
   const requests = [];
   const found = await fetchPublicSaleRound('store-1', 'round-old', async (input) => {
@@ -425,12 +425,17 @@ test('목록 밖 회차 하나 조회: 같은 매장·같은 회차만 받고 �
     await fetchPublicSaleRound('store-1', 'round-old', async () => jsonResponse({}, 404)),
     null,
   );
-  assert.equal(
-    await fetchPublicSaleRound('store-1', 'round-old', async () => {
+  // 읽지 못한 것은 없는 회차가 아니다.
+  for (const fail of [
+    async () => {
       throw new Error('network');
-    }),
-    null,
-  );
+    },
+    async () => jsonResponse({}, 503),
+    async () => jsonResponse({}, 429),
+    async () => jsonResponse({ id: 'round-old' }),
+  ]) {
+    await assert.rejects(fetchPublicSaleRound('store-1', 'round-old', fail));
+  }
 });
 
 test('2. authoritative empty: 공개 회차가 없으면 empty 상태를 제공한다', async () => {
