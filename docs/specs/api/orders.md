@@ -82,6 +82,15 @@ type OrderStatus =
 - `DELIVERED → REVIEWED`
 - `PICKED_UP → REVIEWED`
 
+직접 취소 가능 여부(2026-12-25):
+
+- 손님의 `GET /orders/:orderId`는 지금 직접 취소할 수 있는지를 `canCancel`(참·거짓)로 준다. 목록(`GET /orders`)에는 없다. 취소 요청(`PATCH /stores/:storeId/orders/:orderId/cancel`)과 같은 조건 함수를 쓴다(`apps/api/src/orders/order-cancellation-state.ts` `canCustomerCancelOrder`).
+- 회차 주문: 취소할 수 있는 상태(`CANCELLABLE_ORDER_STATUSES`)이고 같은 매장 회차의 `orderCloseAt` 전이면 true다. 마감 전이면 `PREPARING`·`DELIVERY_HELD`도 true다. 환불·마무리 단계까지 간 취소(`REFUNDING`·`LOCAL_PENDING`·`LOCAL_FAILED`)는 다시 눌러 이어서 끝낼 수 있어 마감 뒤에도 true다.
+- 옛 일반 주문: 공동구매 모집 중(`RECRUITING`)이고 다른 취소 요청이 처리 중이 아니면 true다.
+- 이미 `CANCELLED`인 주문은 남은 마무리가 있어도(예: 환불은 끝났고 정산 마무리만 실패한 `LOCAL_FAILED`) false다. 취소 요청은 받아 주지만 손님에게는 끝난 주문이고, 남은 마무리는 매장·관리자 쪽(멈춘 취소 알림, 환불 재시도)이 맡는다.
+- 회차를 읽지 못하면 칸을 싣지 않는다. 화면은 칸이 없으면(예전 API 포함) 예전처럼 주문 상태로 정한다. 표시용 값이고, 취소 요청은 트랜잭션에서 다시 판정한다.
+- 직접 증거: `apps/api/src/orders/customer-can-cancel.spec.ts`(상태·마감·진행 중 취소마다 `canCancel`과 실제 취소 요청의 결과가 같음, 이미 `CANCELLED`인데 마무리만 남은 주문은 뜻한 예외, 회차 읽기 실패).
+
 ### Admin
 
 helper 수준에서는 seller·driver 전이의 합집합과 seller 취소 가능 상태를 허용한다. 실제 endpoint별 추가 불변식은 별도 확인한다.
@@ -265,6 +274,10 @@ PATCH /stores/:storeId/orders/:orderId/hub-confirm
 - 손님이 온 곳은 seller 상세에만 `acquisitionSource` 값 하나로 싣는다(2026-12-25). 유입 기록(`acquisition`)의
   캠페인·도착 주소·시각은 싣지 않고, 기록이 없거나 정해지지 않은 값이면 칸을 만들지 않는다. 목록과 손님·기사
   응답은 바뀌지 않는다.
+- 손님 응답(`GET /orders`, 손님의 `GET /orders/:orderId`)도 보여 줄 칸 목록만 싣는다(2026-12-25). 목록은
+  `apps/api/src/orders/consumer-order-read-model.ts`가 소유하고, 주문 문서에 새 칸이 생겨도 저절로 실리지 않는다.
+  손님 앱이 새 칸을 읽으려면 먼저 이 목록에 더하고 API를 앱보다 먼저 배포한다. 취소 기록은 `cancellation.status`만,
+  배송 후 환불 기록은 `reasonCode`·`amount`·`requestedAt`·`completedAt`만 싣는다. 내부 메모와 처리자는 싣지 않는다.
 - driver는 기존 CLOSED `SEC-02` API 경계와 배송 업무 projection을 사용한다. 이 문서는 driver
   authorization을 재설계하지 않는다.
 - Firestore Rules는 #402부터 `orders` 원문 직접 읽기·쓰기를 판매자·관리자·기사를 포함한 모든
@@ -589,6 +602,8 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-25 | §3 손님 주문 상세에 직접 취소 가능 여부 `canCancel` 추가(취소 요청과 같은 조건) |
+| 2026-12-25 | §7 손님 주문 응답을 보여 줄 칸 목록으로 바꿈(`consumer-order-read-model.ts`), 배송 후 환불 기록은 사유·금액·시각만 |
 | 2026-12-25 | §5 회차 주문 만들기를 서버 안에서 한 줄로 세우고 트랜잭션 왕복을 세 번으로 줄임. 받을 수 없는 주문은 줄을 서기 전에 거절. 결제 없이 만료된 예약이 3번 쌓인 고객은 1시간 동안 새 예약을 막음 |
 | 2026-12-25 | §5 `acquisition.source`에 `instagram`·`kakao` 추가(API 먼저 배포), §7 판매자 상세에 온 곳 값 하나 `acquisitionSource` 추가 — 사용자 결정 Q115 |
 | 2026-12-24 | §5 회차 주문 생성에 선택 칸 `acknowledgedOrders`(주문 ID와 확인한 때의 결제 상태)와 409 `SAME_ITEM_ORDER_EXISTS` 추가 — 시도 ID가 바뀐 재주문, 확인한 뒤 결제된 주문, 예전 시도를 이어 쓰는 재요청에서 같은 상품을 두 번 결제하는 일을 막음(칸이 없는 옛 앱에는 미적용, 서버 먼저 배포) |
