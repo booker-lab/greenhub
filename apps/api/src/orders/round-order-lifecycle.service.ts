@@ -581,6 +581,7 @@ export class RoundOrderLifecycleService {
             roundId: order['roundId'] ?? null,
             decrementHeld: Boolean(needsHeldExit),
             now,
+            cancelledUnpaidByCustomer: input.customerId !== undefined && !payment,
           });
         }
         const notice =
