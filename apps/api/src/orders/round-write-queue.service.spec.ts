@@ -1,6 +1,7 @@
 import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { RETRYABLE_FIRESTORE_MESSAGE } from '../common/filters/firestore-retryable-error.filter';
 import {
+  ROUND_WRITE_QUEUE_CUSTOMER_LIMIT,
   ROUND_WRITE_QUEUE_HOLD_LIMIT_MS,
   ROUND_WRITE_QUEUE_WAIT_LIMIT_MS,
   RoundWriteQueueService,
@@ -21,14 +22,16 @@ describe('회차 쓰기 줄(RoundWriteQueueService)', () => {
   it('줄에 선 순서대로 한 건씩 하고, 앞 건이 실패해도 다음 건을 한다', async () => {
     const queue = new RoundWriteQueueService();
     const log: string[] = [];
-    const task = (name: string, fail = false) => () => {
-      log.push(`${name} 시작`);
-      return sleep(100).then(() => {
-        log.push(`${name} 끝`);
-        if (fail) throw new Error(name);
-        return name;
-      });
-    };
+    const task =
+      (name: string, fail = false) =>
+      () => {
+        log.push(`${name} 시작`);
+        return sleep(100).then(() => {
+          log.push(`${name} 끝`);
+          if (fail) throw new Error(name);
+          return name;
+        });
+      };
     const settled = Promise.allSettled([
       queue.run(task('a')),
       queue.run(task('b', true)),
@@ -155,5 +158,107 @@ describe('회차 쓰기 줄(RoundWriteQueueService)', () => {
     await stuck;
     expect(finish).toHaveBeenCalledTimes(1);
     await expect(queue.run(async () => '다음')).resolves.toBe('다음');
+  });
+
+  describe('손님마다의 몫', () => {
+    const LIMIT = ROUND_WRITE_QUEUE_CUSTOMER_LIMIT;
+
+    it('같은 손님의 일은 도는 것까지 세 건만 받고, 넘으면 기다리지 않고 429로 거절한다', async () => {
+      const queue = new RoundWriteQueueService();
+      const accepted = Array.from({ length: LIMIT }, () =>
+        queue.run(() => sleep(100), { customerId: 'a' }),
+      );
+      const late = jest.fn(async () => undefined);
+      await expect(queue.run(late, { customerId: 'a' })).rejects.toMatchObject({ status: 429 });
+      expect(late).not.toHaveBeenCalled();
+
+      // 다른 손님과, 손님을 적지 않은 일(결제 확정·정리·판매자 처리)은 세지 않는다.
+      const others = [
+        queue.run(async () => 'b', { customerId: 'b' }),
+        ...Array.from({ length: LIMIT + 2 }, () => queue.run(async () => 'system')),
+      ];
+      await jest.advanceTimersByTimeAsync(100 * LIMIT);
+      await Promise.all([...accepted, ...others]);
+    });
+
+    it('끝나거나 실패하거나 기다리다 거절되면 자리를 돌려준다', async () => {
+      const queue = new RoundWriteQueueService();
+      const fill = () =>
+        Array.from({ length: LIMIT }, () =>
+          queue.run(() => Promise.reject(new Error('실패')), { customerId: 'a' }),
+        );
+      await Promise.allSettled(fill());
+      await Promise.allSettled(fill());
+
+      const stuck = [0, 1, 2].map(() =>
+        queue.run(() => sleep(ROUND_WRITE_QUEUE_WAIT_LIMIT_MS * 2)),
+      );
+      const timedOut = Promise.allSettled(fill());
+      await jest.advanceTimersByTimeAsync(ROUND_WRITE_QUEUE_WAIT_LIMIT_MS);
+      for (const result of await timedOut) {
+        expect((result as PromiseRejectedResult).reason).toBeInstanceOf(
+          ServiceUnavailableException,
+        );
+      }
+      const again = queue.run(async () => 'ok', { customerId: 'a' });
+      await jest.advanceTimersByTimeAsync(ROUND_WRITE_QUEUE_WAIT_LIMIT_MS * 2);
+      await expect(again).resolves.toBe('ok');
+      await Promise.all(stuck);
+    });
+
+    it('돈이 움직인 취소의 마무리는 몫에 세지만 거절하지 않는다', async () => {
+      const queue = new RoundWriteQueueService();
+      const accepted = Array.from({ length: LIMIT }, () =>
+        queue.run(() => sleep(100), { customerId: 'a' }),
+      );
+      const finish = queue.run(() => sleep(100), {
+        customerId: 'a',
+        first: true,
+        startWhenLate: true,
+      });
+      await jest.advanceTimersByTimeAsync(100);
+      // 앞 건이 끝났어도 마무리가 자리를 쓰고 있다.
+      await expect(queue.run(async () => 'x', { customerId: 'a' })).rejects.toMatchObject({
+        status: 429,
+      });
+      await jest.advanceTimersByTimeAsync(100 * LIMIT);
+      await Promise.all([...accepted, finish]);
+    });
+  });
+
+  it('기다리다 503으로 거절하면 무엇이 몰렸는지와 볼 곳을 운영자에게 알린다', async () => {
+    const alerts = { send: jest.fn().mockResolvedValue(true) };
+    const queue = new RoundWriteQueueService(alerts as never);
+    const stuck = [0, 1, 2].map(() => queue.run(() => sleep(ROUND_WRITE_QUEUE_WAIT_LIMIT_MS * 2)));
+    const refused = Promise.allSettled([
+      queue.run(async () => undefined, { customerId: 'a' }),
+      queue.run(async () => undefined, { customerId: 'b' }),
+      queue.run(async () => undefined, { first: true, startWhenLate: true }),
+    ]);
+    expect(alerts.send).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(ROUND_WRITE_QUEUE_WAIT_LIMIT_MS);
+    expect((await refused).map(({ status }) => status)).toEqual([
+      'rejected',
+      'rejected',
+      'fulfilled',
+    ]);
+    // 줄 밖에서 끝낸 마무리는 알리지 않는다. 30분에 한 번으로 줄이는 것은 같은 dedupeKey가 맡는다.
+    expect(alerts.send).toHaveBeenCalledTimes(2);
+    expect(alerts.send.mock.calls[0][0]).toEqual({
+      level: 'warning',
+      title: '주문 처리 밀림',
+      lines: [
+        '15초를 기다려도 차례가 오지 않은 요청을 돌려보냈어요.',
+        '아직 기다리는 요청: 손님 주문·취소 1건, 그 밖 0건',
+        '손님은 다시 누르면 이어서 할 수 있어요. 새 주문이 들어오는지 확인해 주세요.',
+      ],
+      links: [
+        { label: '주문 목록', path: '/orders' },
+        { label: '운영 확인', path: '/operations' },
+      ],
+      dedupeKey: 'round-write-queue-wait-timeout',
+    });
+    await jest.advanceTimersByTimeAsync(ROUND_WRITE_QUEUE_WAIT_LIMIT_MS * 2);
+    await Promise.all(stuck);
   });
 });

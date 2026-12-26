@@ -297,6 +297,11 @@ describe('상품 파손 보류는 취소로만 끝난다', () => {
 
   it('판매자 취소는 전액 환불하고 보류 집계·정산을 정리한 뒤 취소 알림을 보낸다', async () => {
     const context = makeContext(heldOrder(), 1);
+    context.payments.processRefundByOrderId.mockImplementation(async () => {
+      await context.memory.firestore
+        .doc('payments/order-1')
+        .set({ id: 'order-1', orderId: 'order-1', status: 'CANCELLED' });
+    });
 
     await expect(
       context.update('seller-1', 'seller', { status: 'CANCELLED', reason: '상품 파손' }),
@@ -322,7 +327,7 @@ describe('상품 파손 보류는 취소로만 끝난다', () => {
     expect(context.notifications.sendToUser).toHaveBeenCalledWith(
       'consumer-1',
       'ORDER_CANCELLED',
-      expect.objectContaining({ reason: '상품 파손' }),
+      expect.objectContaining({ reason: '상품 파손 (전액 환불했습니다)' }),
       'order-1',
       expect.any(String),
     );

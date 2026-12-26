@@ -11,7 +11,7 @@ import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { RoundDeadlineStrip } from '@/components/RoundDeadlineStrip';
 import { SegmentedTabs } from '@/components/SegmentedTabs';
-import { EmptyState, LoadingState } from '@/components/StateViews';
+import { EmptyState, isUnread, LoadingState } from '@/components/StateViews';
 import { useGroupConfigs } from '@/hooks/useGroupConfigs';
 import { useOrderArchive } from '@/hooks/useOrderArchive';
 import { useOrderPhoneSearch } from '@/hooks/useOrderPhoneSearch';
@@ -171,6 +171,8 @@ export default function OrdersPage() {
   const archiveView = !roundFilter && isArchiveTab(activeTab);
   const archive = useOrderArchive(storeId, archiveView);
   const { loading, refreshing, error } = base;
+  // 한 번도 읽지 못했으면 0건이 아니라 모르는 것이라 건수를 쓰지 않는다.
+  const unread = isUnread(error, base.hasLoaded);
   const orders = useMemo(
     () => (roundFilter ? base.orders : mergeActiveAndArchivedOrders(base.orders, archive.orders)),
     [roundFilter, base.orders, archive.orders],
@@ -373,7 +375,7 @@ export default function OrdersPage() {
 
       {/* 업무 우선순위 — 첫 주문 행이 화면 높이 60% 안에서 시작하도록 제목·설명 없이 두 칸 한 줄로 둔다
           (design-direction §5 휴대폰, 2026-11-20 화면 검수 2장 Q1-A). 같은 건수는 아래 상태 탭에도 있다. */}
-      {!loading && (
+      {!loading && !unread && (
         <div className={`${CONTAINER} pt-4`}>
           <div className="grid grid-cols-2 gap-2.5">
             <PriorityItem
@@ -485,7 +487,7 @@ export default function OrdersPage() {
           key: tab.key,
           label: tab.label,
           count:
-            archiveCountsIncomplete && isArchiveTab(tab.key)
+            unread || (archiveCountsIncomplete && isArchiveTab(tab.key))
               ? undefined
               : scopedGroupCounts[tab.key],
           badgeColor: tab.key === 'ACTION_REQUIRED' ? 'red' : 'gray',

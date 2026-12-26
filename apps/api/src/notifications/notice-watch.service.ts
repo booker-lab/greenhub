@@ -1,5 +1,10 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
-import { acquireJobLease, completeJobLease, seoulDailySlotKey } from '../common/job-lease';
+import {
+  acquireJobLease,
+  completeJobLease,
+  JOB_LEASE_COLLECTION,
+  seoulDailySlotKey,
+} from '../common/job-lease';
 import { kstHour } from '../common/kst-clock';
 import { FirestoreService } from '../firestore/firestore.service';
 import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
@@ -21,12 +26,17 @@ const RESULT_CHECK_LIMIT = 30;
 const STUCK_SCAN_LIMIT = 100;
 // 외부 예약 호출의 요청 시간 한도(60초) 안에 끝내려고 이 시간이 지나면 남은 조회를 다음 실행으로 미룬다.
 const RESULT_CHECK_BUDGET_MS = 25_000;
-// 읽지 못한 결과 값은 하루 한 번, 사람이 볼 수 있는 시간(서울)에만 묶어 알린다.
+// 결과를 읽지 못했거나 끝내 없거나 조회가 안 되는 것은 급하지 않다. 종류마다 하루 한 번, 사람이 볼 수 있는
+// 시간(서울)에만 묶어 알린다.
 const UNREADABLE_ALERT_JOB = 'ops-watch-alimtalk-unreadable';
-const UNREADABLE_ALERT_HOURS = { from: 9, to: 21 };
-const UNREADABLE_ALERT_LEASE_TTL_MS = 5 * 60_000;
-const UNREADABLE_SCAN_LIMIT = 500;
+const MISSING_ALERT_JOB = 'ops-watch-alimtalk-missing';
+const LOOKUP_ALERT_JOB = 'ops-watch-alimtalk-lookup';
+const RESULT_ALERT_HOURS = { from: 9, to: 21 };
+const RESULT_ALERT_LEASE_TTL_MS = 5 * 60_000;
+const RESULT_ALERT_SCAN_LIMIT = 500;
 const UNREADABLE_MAX_LINES = 5;
+// 조회가 한 건도 되지 않은 실행이 이만큼 이어지면 알린다. 한 번은 잠깐 끊긴 것일 수 있다.
+const LOOKUP_FAILURE_ALERT_RUNS = 2;
 const SMS_FALLBACK_ALERT_WINDOW_MS = 6 * 60 * 60_000;
 
 /**
@@ -61,27 +71,32 @@ export class NoticeWatchService {
       .slice(0, RESULT_CHECK_LIMIT);
     let checked = 0;
     let unavailable = 0;
-    let unconfirmed = 0;
     for (const { id, notice } of due) {
       if (Date.now() - nowMs > RESULT_CHECK_BUDGET_MS) break;
       checked += 1;
       const outcome = await this.checkOne(id, notice);
       if (outcome === 'UNAVAILABLE') unavailable += 1;
-      if (outcome === 'UNCONFIRMED') unconfirmed += 1;
     }
-    if (unconfirmed > 0) {
-      await this.opsAlerts?.send({
-        level: 'warning',
-        title: '알림톡 결과를 확인하지 못했어요',
-        lines: [`하루가 지나도 결과가 없는 알림톡 ${unconfirmed}건`, '알리고 전송 내역을 확인하세요.'],
-        links: [OPS_ALERT_LINKS.operations],
-      });
-    }
-    await this.alertUnreadableResults(nowMs);
-    // 조회가 한 건도 되지 않으면 결과 확인 자체가 멈춘 것이다.
-    if (checked > 0 && unavailable === checked) {
-      throw new Error('알림톡 결과 조회가 모두 실패했습니다.');
-    }
+    if (checked > 0) await this.recordLookupRun(unavailable === checked, nowMs);
+    await this.alertPendingResults(nowMs);
+  }
+
+  /** 조회가 한 건도 되지 않은 실행이 이어지는지 센다. 결과 확인만 멈춘 것이라 작업 실패로 던지지 않는다. */
+  private async recordLookupRun(failed: boolean, nowMs: number): Promise<void> {
+    const ref = this.firestore.doc(`${JOB_LEASE_COLLECTION}/${LOOKUP_ALERT_JOB}`);
+    const previous = Number((await ref.get()).data()?.['failedRuns']) || 0;
+    const failedRuns = failed ? previous + 1 : 0;
+    if (failedRuns !== previous) await ref.set({ failedRuns }, { merge: true });
+    if (!failed) return;
+    this.logger.warn(`알림톡 결과 조회가 모두 실패했습니다 (이어진 실행 ${failedRuns}번)`);
+    if (failedRuns < LOOKUP_FAILURE_ALERT_RUNS) return;
+    await this.sendDailyAlert(LOOKUP_ALERT_JOB, nowMs, {
+      title: '알림톡 결과를 조회하지 못하고 있어요',
+      lines: [
+        '보낸 알림톡이 실제로 갔는지 확인하지 못했어요.',
+        '알리고 전송 내역과 중계 서버 상태를 확인하세요.',
+      ],
+    });
   }
 
   private async checkOne(id: string, notice: Data): Promise<string> {
@@ -89,8 +104,7 @@ export class NoticeWatchService {
     const result = await this.aligo.fetchAlimtalkResult(String(notice['providerReceipt']));
     const attempts = check.attempts + 1;
     if (result.state === 'DELIVERED') return this.close(id, 'DELIVERED', attempts, null);
-    // 대체문자 발송 번호는 실패 판정보다 늦게 붙을 수 있어, 첫 조회의 "문자 없는 실패"는 한 번 더 본다.
-    if (result.state === 'FAILED' && (result.smsFallbackSent || attempts > 1)) {
+    if (result.state === 'FAILED') {
       if (result.smsFallbackSent) {
         await this.close(id, 'SMS_FALLBACK', attempts, result.reason ?? null);
         await this.opsAlerts?.send({
@@ -110,8 +124,8 @@ export class NoticeWatchService {
       await this.openFailedResultIssue(id, notice);
       return this.close(id, 'FAILED', attempts, result.reason ?? null);
     }
-    // 모르는 값은 실패로 보지 않는다. 대체문자 번호가 늦게 붙는지만 한 번 더 보고, 받은 값을 남기고 닫는다.
-    if (result.state === 'UNREADABLE' && attempts > 1) {
+    // 모르는 값은 실패로 보지 않고, 받은 값을 남기고 닫는다.
+    if (result.state === 'UNREADABLE') {
       await this.close(id, 'UNCONFIRMED', attempts, result.reason, {
         rslt: result.rslt,
         alertPending: true,
@@ -120,7 +134,7 @@ export class NoticeWatchService {
     }
     const nextDelay = ALIMTALK_RESULT_CHECK_DELAYS_MS[attempts];
     if (nextDelay === undefined) {
-      return this.close(id, 'UNCONFIRMED', attempts, result.reason ?? null);
+      return this.close(id, 'UNCONFIRMED', attempts, result.reason ?? null, { alertPending: true });
     }
     await this.firestore.doc(`notifications/${id}`).update({
       resultCheck: { ...check, attempts, nextAtMs: check.sentAtMs + nextDelay },
@@ -141,51 +155,98 @@ export class NoticeWatchService {
     return status;
   }
 
-  /** 읽지 못한 결과 값을 값·사유별 건수로 묶어 하루 한 번 알린다. 텔레그램에 닿았을 때만 알린 것으로 적는다. */
-  private async alertUnreadableResults(nowMs: number): Promise<void> {
-    const hour = kstHour(nowMs);
-    if (hour < UNREADABLE_ALERT_HOURS.from || hour >= UNREADABLE_ALERT_HOURS.to) return;
-    if (!this.opsAlerts?.enabled) return;
+  /** 값을 읽지 못한 결과와 끝내 없는 결과를 종류마다 묶어 알린다. 텔레그램에 닿은 것만 알린 것으로 적는다. */
+  private async alertPendingResults(nowMs: number): Promise<void> {
+    if (!this.canAlertNow(nowMs)) return;
     const snap = await this.firestore
       .collection('notifications')
       .where('resultCheck.alertPending', '==', true)
-      .limit(UNREADABLE_SCAN_LIMIT)
+      .limit(RESULT_ALERT_SCAN_LIMIT)
       .get();
-    if (snap.docs.length === 0) return;
-    const acquired = await acquireJobLease(this.firestore, {
-      jobName: UNREADABLE_ALERT_JOB,
-      slotKey: seoulDailySlotKey(new Date(nowMs)),
-      ttlMs: UNREADABLE_ALERT_LEASE_TTL_MS,
-      logger: this.logger,
-    });
-    if (acquired.status === 'UNAVAILABLE') throw new Error('알림톡 결과 알림 기록을 읽지 못했습니다.');
-    if (acquired.status !== 'ACQUIRED') return;
+    // 값(rslt)이 있으면 읽지 못한 결과, 없으면 하루가 지나도 오지 않은 결과다.
+    const hasValue = (doc: (typeof snap.docs)[number]) =>
+      typeof doc.data()['resultCheck']['rslt'] === 'string';
+    const unreadable = snap.docs.filter(hasValue);
+    const missing = snap.docs.filter((doc) => !hasValue(doc));
+    if (
+      unreadable.length > 0 &&
+      (await this.sendDailyAlert(UNREADABLE_ALERT_JOB, nowMs, {
+        title: '알림톡 결과 값을 읽지 못했어요',
+        lines: [
+          ...this.unreadableLines(unreadable.map((doc) => doc.data()['resultCheck'])),
+          '알리고 전송 내역에서 실제로 갔는지 확인하세요.',
+        ],
+      }))
+    ) {
+      await this.markAlerted(unreadable);
+    }
+    if (
+      missing.length > 0 &&
+      (await this.sendDailyAlert(MISSING_ALERT_JOB, nowMs, {
+        title: '알림톡 결과를 확인하지 못했어요',
+        lines: [
+          `하루가 지나도 결과가 없는 알림톡 ${missing.length}건`,
+          '알리고 전송 내역을 확인하세요.',
+        ],
+      }))
+    ) {
+      await this.markAlerted(missing);
+    }
+  }
 
+  private unreadableLines(checks: Array<{ rslt: string; reason: string | null }>): string[] {
     const counts = new Map<string, number>();
-    for (const doc of snap.docs) {
-      const { rslt, reason } = doc.data()['resultCheck'] as { rslt: string; reason: string | null };
+    for (const { rslt, reason } of checks) {
       const label = reason ? `값 '${rslt}' (사유 '${reason}')` : `값 '${rslt}' (사유 없음)`;
       counts.set(label, (counts.get(label) ?? 0) + 1);
     }
     const groups = [...counts].sort((a, b) => b[1] - a[1]);
     const rest = groups.slice(UNREADABLE_MAX_LINES).reduce((sum, [, count]) => sum + count, 0);
+    return [
+      ...groups.slice(0, UNREADABLE_MAX_LINES).map(([label, count]) => `${label} ${count}건`),
+      ...(rest > 0 ? [`그 밖의 값 ${rest}건`] : []),
+    ];
+  }
+
+  private async markAlerted(docs: Array<{ id: string }>): Promise<void> {
+    for (const { id } of docs) {
+      await this.firestore
+        .doc(`notifications/${id}`)
+        .update({ 'resultCheck.alertPending': false });
+    }
+  }
+
+  private canAlertNow(nowMs: number): boolean {
+    const hour = kstHour(nowMs);
+    return (
+      this.opsAlerts?.enabled === true &&
+      hour >= RESULT_ALERT_HOURS.from &&
+      hour < RESULT_ALERT_HOURS.to
+    );
+  }
+
+  /** 같은 종류는 하루 한 번만 보낸다. 이번에 텔레그램에 닿았는지 돌려준다. */
+  private async sendDailyAlert(
+    jobName: string,
+    nowMs: number,
+    alert: { title: string; lines: string[] },
+  ): Promise<boolean> {
+    if (!this.opsAlerts || !this.canAlertNow(nowMs)) return false;
+    const acquired = await acquireJobLease(this.firestore, {
+      jobName,
+      slotKey: seoulDailySlotKey(new Date(nowMs)),
+      ttlMs: RESULT_ALERT_LEASE_TTL_MS,
+      logger: this.logger,
+    });
+    if (acquired.status === 'UNAVAILABLE') throw new Error('알림톡 결과 알림 기록을 읽지 못했습니다.');
+    if (acquired.status !== 'ACQUIRED') return false;
     const succeeded = await this.opsAlerts.send({
       level: 'warning',
-      title: '알림톡 결과 값을 읽지 못했어요',
-      lines: [
-        ...groups.slice(0, UNREADABLE_MAX_LINES).map(([label, count]) => `${label} ${count}건`),
-        ...(rest > 0 ? [`그 밖의 값 ${rest}건`] : []),
-        '알리고 전송 내역에서 실제로 갔는지 확인하세요.',
-      ],
+      ...alert,
       links: [OPS_ALERT_LINKS.operations],
     });
     await completeJobLease(this.firestore, acquired.lease, { succeeded, logger: this.logger });
-    if (!succeeded) return;
-    for (const doc of snap.docs) {
-      await this.firestore
-        .doc(`notifications/${doc.id}`)
-        .update({ 'resultCheck.alertPending': false });
-    }
+    return succeeded;
   }
 
   private async openFailedResultIssue(notificationId: string, notice: Data): Promise<void> {

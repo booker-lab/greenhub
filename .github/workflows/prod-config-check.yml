@@ -9,6 +9,8 @@ name: Production config check
 # 값은 바꾸지 않고 조회만 한다. 저장소 owner가 main에서 수동 실행할 때만 production Environment 비밀값을 읽는다.
 #   - Firestore composite index·fieldOverrides가 firestore.indexes.json과 같은 모양인지(collectionGroup·필드만 비교,
 #     문서 데이터는 읽지 않음). 차이는 WARN으로만 보고하고 운영 인덱스를 읽지 못할 때만 실패한다.
+#   - 운영 데이터: 배포·되돌리기 전에 0건이어야 하는 주문·결제·재배송비·회차의 건수와 찾는 곳(회차 런북 §10·§11.2).
+#     이름·전화·주소는 읽지 않고 문서 ID는 내지 않는다. 0건이 아니면 WARN으로만 보고하고, 읽지 못할 때만 실패한다.
 # 비밀값은 production-deploy.yml과 같은 production Environment secret을 쓴다:
 #   RAILWAY_TOKEN, RAILWAY_API_SERVICE_ID, VERCEL_PRODUCTION_TOKEN, FIREBASE_DEPLOY_SERVICE_ACCOUNT_JSON
 
@@ -92,6 +94,47 @@ jobs:
           status="$(node scripts/release/deploy-plan.mjs status)"
           echo "$status"
           printf '\n세 앱 운영 버전: `%s`\n' "$status" >> "$GITHUB_STEP_SUMMARY"
+
+  data-check:
+    name: 운영 데이터 점검
+    needs: gate
+    # 실행자 검사를 job 수준에도 건다. 실패한 job만 다시 실행하면 앞선 검사 job은 다시 돌지 않으므로(CI-3),
+    # 조건 밖에서는 비밀값을 읽는 이 job을 시작하지 않는다.
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      # 운영 비밀값을 쓰는 job이라 의존성 캐시를 쓰지 않는다.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      # scripts 워크스페이스의 운영 의존성(firebase-admin)만 설치한다(이 step에는 비밀값이 없다).
+      - name: 의존성 설치(lockfile 고정)
+        shell: bash
+        run: pnpm install --frozen-lockfile --filter ./scripts --prod
+
+      # Firestore 읽기만 한다. 서비스 계정 키는 이 프로세스의 env로만 넘기고 파일로 만들지 않는다.
+      - name: 운영 데이터 점검
+        shell: bash
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_DEPLOY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ]]; then
+            echo 'production Environment 비밀값이 없습니다: FIREBASE_DEPLOY_SERVICE_ACCOUNT_JSON' >&2; exit 1
+          fi
+          node scripts/release/pre-deploy-check.mjs --warn-only --expect-project=green-e4fe3
 
   index-drift:
     name: Firestore 인덱스 비교

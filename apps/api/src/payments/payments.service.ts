@@ -7,6 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import { DOCUMENT_ID_PATTERN } from '../common/document-id';
 import { isRetryableUnavailable } from '../common/filters/firestore-retryable-error.filter';
 import { AlertOnJobFailure } from '../common/job-failure-alert';
 import { FirestoreService } from '../firestore/firestore.service';
@@ -36,6 +37,11 @@ import {
   isFinalizationRefundUnfinished,
   RefundInFlightException,
 } from './_lib/refund-ownership';
+import {
+  AUTO_REFUND_FAILED_TYPE,
+  autoResolvePatch,
+  closeFinishedRefundIssue,
+} from './_lib/finished-refund-issue';
 import { isEndedProviderPayment, readProviderPaymentOutcome } from './_lib/provider-payment-outcome';
 import {
   isStoppedCancellation,
@@ -65,7 +71,6 @@ const CLEANUP_CONCURRENCY = 4;
 // 앞선 조회가 끝나기 전에 같은 주문을 또 조회하지 않게 한다.
 export const ORDER_PAYMENT_CHECK_MIN_INTERVAL_MS = 10_000;
 const ORDER_PAYMENT_CHECK_FIELD = 'paymentCheckRequestedAtMs';
-const ORDER_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
 // 주문 상세 "영수증 보기"(소비자 감사 빠진 기능 7순위, 2026-12-05). PortOne 결제의 PG사 영수증 주소를
 // 주문자에게만 준다. 처음 찾은 주소는 결제 기록(payments/{orderId}.receiptUrl)에 남겨 다시 묻지 않는다.
@@ -170,6 +175,9 @@ export class PaymentsService {
     if (dto.type !== 'Transaction.Paid') {
       if (dto.type === 'Transaction.Cancelled') {
         await this.settleFinalizationRefundOnProviderCancel(orderId, order);
+        if (order['status'] === 'CANCELLED') {
+          await this.finalization.resendLatePaymentRefundNotice(orderId);
+        }
       }
       if (order['status'] === 'PENDING') return this.settlePendingOrderByProvider(orderId);
       if (PROVIDER_CANCELLATION_EVENTS.has(dto.type) || PROVIDER_DISPUTE_EVENTS.has(dto.type)) {
@@ -180,6 +188,8 @@ export class PaymentsService {
 
     const paymentData = await this.portone.getPayment(orderId);
     if (order['status'] === 'CANCELLED' && paymentData.status !== 'PAID') {
+      // 환불을 끝낸 뒤 다시 온 웹훅이면 PortOne은 이미 취소로 답한다.
+      await this.finalization.resendLatePaymentRefundNotice(orderId);
       return { ok: true, reason: 'payment_not_paid' };
     }
     const finalize = () => this.finalization.finalizePaidOrder(orderId, paymentData);
@@ -238,7 +248,7 @@ export class PaymentsService {
     orderId: string,
     requesterId: string,
   ): Promise<{ status: string; result: OrderPaymentCheckResult }> {
-    if (!ORDER_ID_PATTERN.test(orderId)) throw new NotFoundException('주문을 찾을 수 없습니다.');
+    if (!DOCUMENT_ID_PATTERN.test(orderId)) throw new NotFoundException('주문을 찾을 수 없습니다.');
     const orderRef = this.firestore.doc(`orders/${orderId}`);
     const orderSnap = await orderRef.get();
     if (!orderSnap.exists) throw new NotFoundException('주문을 찾을 수 없습니다.');
@@ -305,7 +315,7 @@ export class PaymentsService {
    * `RECEIPT_LOOKUP_FAILED`이고 결제 기록은 바꾸지 않는다.
    */
   async getOrderReceipt(orderId: string, requesterId: string): Promise<{ receiptUrl: string }> {
-    if (!ORDER_ID_PATTERN.test(orderId)) throw new NotFoundException('결제 내역을 찾을 수 없습니다.');
+    if (!DOCUMENT_ID_PATTERN.test(orderId)) throw new NotFoundException('결제 내역을 찾을 수 없습니다.');
     const paymentRef = this.firestore.doc(`payments/${orderId}`);
     const snap = await paymentRef.get();
     if (!snap.exists) throw new NotFoundException('결제 내역을 찾을 수 없습니다.');
@@ -531,6 +541,7 @@ export class PaymentsService {
         ['재배송비 환불 이어받기', () => this.runResumeOrderChargeRefunds()],
         ['멈춘 취소 알림', () => this.runReportStalledCancellations()],
         ['끝난 취소 기록 닫기', () => this.runCloseFinishedStalledCancellations()],
+        ['끝난 환불 기록 닫기', () => this.runCloseFinishedRefundIssues()],
         ['늦은 결제 확인', () => this.runReconcileCancelledOrderPayments()],
       ];
       let firstError: { error: unknown } | null = null;
@@ -745,6 +756,28 @@ export class PaymentsService {
     }
   }
 
+  /**
+   * 열린 환불 실패 기록 가운데 환불이 끝난 것을 닫는다. 환불을 끝낸 요청이 바로 닫지만, 예전 방식 취소나 정산 정리가
+   * 늦게 끝난 주문, 환불을 끝낸 뒤 늦게 적힌 기록은 여기서 닫는다. 판정은 finished-refund-issue.ts가 한다.
+   */
+  private async runCloseFinishedRefundIssues() {
+    const snap = await this.firestore
+      .collection('operationIssues')
+      .where('type', '==', AUTO_REFUND_FAILED_TYPE)
+      .where('status', '==', 'OPEN')
+      .get();
+    if (snap.empty) return;
+    let closed = 0;
+    await runWithConcurrency(snap.docs, LATE_PAYMENT_CONCURRENCY, async (doc: any) => {
+      try {
+        if (await closeFinishedRefundIssue(this.firestore, String(doc.id))) closed += 1;
+      } catch (error) {
+        this.logLatePaymentError('끝난 환불 기록 닫기', textField(doc.data()['orderId']), error);
+      }
+    });
+    if (closed > 0) this.logger.log(`[LatePaymentScheduler] 끝난 환불의 기록 ${closed}건을 닫음`);
+  }
+
   private async closeFinishedStalledCancellation(issueId: string, orderId: string) {
     return this.firestore.runTransaction(async (tx): Promise<boolean> => {
       const issueRef = this.firestore.doc(`operationIssues/${issueId}`);
@@ -758,20 +791,14 @@ export class PaymentsService {
       if (!isSettlementCancellationFinished(settlementSnap.exists ? settlementSnap.data() : null)) {
         return false;
       }
-      const now = this.firestore.Timestamp.now();
-      const resolution = {
-        method: 'AUTO',
-        reason: '주문 취소가 끝난 것을 확인해 자동으로 닫음',
-        resolvedAt: now,
-      };
-      const history = Array.isArray(issue['resolutionHistory']) ? issue['resolutionHistory'] : [];
-      tx.update(issueRef, {
-        status: 'RESOLVED',
-        resolvedAt: now,
-        updatedAt: now,
-        resolution,
-        resolutionHistory: [...history, resolution],
-      });
+      tx.update(
+        issueRef,
+        autoResolvePatch(
+          issue,
+          this.firestore.Timestamp.now(),
+          '주문 취소가 끝난 것을 확인해 자동으로 닫음',
+        ),
+      );
       return true;
     });
   }

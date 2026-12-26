@@ -255,6 +255,7 @@ export class EngagementService {
       ttlMs: PARTNER_INQUIRY_PURGE_LEASE_TTL_MS,
       logger: this.logger,
     });
+    if (acquired.status === 'UNAVAILABLE') throw new Error('작업 기록을 읽지 못했습니다.');
     if (acquired.status !== 'ACQUIRED') return;
     try {
       const result = await this.purgeExpiredPartnerInquiries(now);

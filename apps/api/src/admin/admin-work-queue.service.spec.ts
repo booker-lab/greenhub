@@ -330,6 +330,7 @@ describe('AdminWorkQueueService', () => {
         heldAt: ago(100),
         reasonCode: null,
         nextDeliveryAt: null,
+        redeliveryFeeState: null,
       },
       expect.objectContaining({ orderId: 'new', reasonCode: 'WEATHER', nextDeliveryAt: ago(-600) }),
     ]);
@@ -366,7 +367,48 @@ describe('AdminWorkQueueService', () => {
     });
     const section = ok(await read(), 'heldOrders');
     expect(section.count).toBe(1);
-    expect(section.items[0]).toMatchObject({ orderId: 'waiting', reasonCode: 'CUSTOMER_UNREACHABLE' });
+    expect(section.items[0]).toMatchObject({
+      orderId: 'waiting',
+      reasonCode: 'CUSTOMER_UNREACHABLE',
+      redeliveryFeeState: 'WAITING',
+    });
+  });
+
+  it('재배송비가 결제된 보류는 결제됨으로 구분한다', async () => {
+    const heldAt = ago(50);
+    const { read } = setup({
+      'orders/paid': order({
+        userId: 'user-1',
+        status: 'DELIVERY_HELD',
+        deliveryHold: {
+          heldAt,
+          reasonCode: 'CUSTOMER_UNREACHABLE',
+          customerResponsible: true,
+          redeliveryFee: 5000,
+          resolvedAt: null,
+        },
+        redeliveryChargeId: 'charge-1',
+        redeliveryChargeHoldAt: heldAt,
+      }),
+      'orderCharges/charge-1': {
+        id: 'charge-1',
+        orderId: 'paid',
+        storeId: 'store-1',
+        userId: 'user-1',
+        type: 'REDELIVERY_FEE',
+        customerResponsible: true,
+        holdAt: heldAt,
+        amount: 5000,
+        portonePaymentId: 'order-charge-charge-1',
+        status: 'PAID',
+      },
+    });
+
+    const section = ok(await read(), 'heldOrders');
+
+    expect(section.items).toEqual([
+      expect.objectContaining({ orderId: 'paid', redeliveryFeeState: 'PAID' }),
+    ]);
   });
 
   it('20줄을 넘으면 건수는 그대로 두고 more로 알린다', async () => {

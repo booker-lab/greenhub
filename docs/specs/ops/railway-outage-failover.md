@@ -101,7 +101,7 @@
   - 대피 때는 생략 규칙을 건너뛰고 다시 배포한다. P5(2026-10-29)에서 확인한 방법은 둘이다.
     - **Vercel 화면**: 배포 상세 `…` → Redeploy → "Use project's Ignore Build Step" 체크를 끈다(기본은 켜져 있다). 켠 채로 누르면 2초 만에 CANCELED된다. 누를 때 Vercel이 **이메일 코드 재인증**을 요구할 수 있다(P5에서 약 1분).
     - **API**: 화면이 보내는 요청과 같다. `POST /v13/deployments?forceNew=1&skipIgnoreBuildStep=1`에 본문 `{"deploymentId":"<기존 배포 ID>","name":"<프로젝트>","meta":{"action":"redeploy"}}`. 기존 배포 대신 `gitSource`(브랜치·SHA)로 새로 만들 때도 같은 쿼리로 생략이 꺼진다. 빌드 로그에 "Ignore Build Step was explicitly skipped for this deployment."가 찍힌다.
-  - `production-deploy.mjs vercel --require-build=true`는 `gitSource` 생성 요청에 이 쿼리를 붙여 생략 규칙을 건너뛰고, 그래도 생략되면 실패로 멈춘다. `--require-build` 없는 평소 배포는 생략 규칙을 그대로 따른다. 이 도구 경로는 운영에서 아직 실행해 보지 않았다(쿼리 동작은 P5 Preview에서 API로 확인).
+  - `production-deploy.mjs vercel --require-build=true`는 `gitSource` 생성 요청에 이 쿼리를 붙여 생략 규칙을 건너뛰고, 그래도 생략되면 실패로 멈춘다. `--require-build` 없는 평소 배포는 생략 규칙을 그대로 따른다. `Production deploy` workflow에서는 `rebuild` 입력을 켜면 같은 옵션을 넘긴다. 이 도구 경로는 운영에서 아직 실행해 보지 않았다(쿼리 동작은 P5 Preview에서 API로 확인).
   - 세 앱 빌드는 한 번에 하나씩 돈다. P5에서 세 앱이 모두 READY 되기까지 약 6분(캐시 없이 앱당 1분 30초~2분 45초).
 - API의 CORS는 세 앱 주소(`greenlove.co.kr`, `seller.`, `driver.`)를 허용한다. API 주소가 바뀌어도 CORS 값은 그대로다.
 
@@ -215,7 +215,7 @@ ALIGO 고정 IP는 Fixie로 어디서든 해결되므로 선택을 가르지 않
 | P5 | **리허설 1회**(시험 환경): 시험용 Cloud Run 대상으로 Preview 세 앱 주소를 바꿔 다시 배포하고 로그인·주문 화면 확인. Vercel "Ignored Build Step 끄고 Redeploy"가 실제로 빌드하는지 함께 확인 | 이전 계획 C3에 묶어서 | 완료(2026-10-29, 아래 "P5 리허설 결과"). 로그인 완료와 주문은 Preview가 Kakao 로그인 완료를 지원하지 않아 인증 화면 진입까지만 봤다 |
 | P6 | 장애 때 쓸 열쇠가 Railway 밖에 있는지 확인: Vercel 운영 토큰, PortOne 콘솔 로그인, GCP 배포 권한(WIF) | 사용자 | 확인 필요 |
 | P7 | 결제 안 된 주문 정리(매분)를 두 서버가 함께 돌려도 안전한지 확인. 안전하면 "정기 작업 켜기" 조건을 풀 수 있다 | 별도 작업(이전 계획 "여러 대 자동 확장"과 같은 확인) | 미착수 |
-| P8 | "정기 작업 켜기" A를 쓸 수 있게 Cloud Scheduler 작업 7개를 미리 만들어 멈춰 둔다(`api-cloud-run-runbook.md` R12 1단계) | 사용자 승인(GCP) | 미착수. 그 전까지는 B로 켠다 |
+| P8 | "정기 작업 켜기" A를 쓸 수 있게 Cloud Scheduler 작업 11개를 미리 만들어 멈춰 둔다(`api-cloud-run-runbook.md` R12 1단계) | 사용자 승인(GCP) | 미착수. 그 전까지는 B로 켠다 |
 
 DNS(가비아)는 이 순서에서 바꾸지 않는다. CORS도 바꿀 것이 없다.
 

@@ -599,10 +599,13 @@ export function pendingPhotoBadgeKind(
   return isPendingPhotoLeaseActive(entry, now) ? 'sending' : 'waiting';
 }
 
+// 앱이 열려 있을 때만 올라간다. 닫은 채 두면 12시간 뒤 지워지므로 오늘 안에 다시 열게 한다.
+const SAVED_ON_PHONE =
+  '사진을 휴대폰에 저장했어요. 앱을 열어 둔 동안 올라가요. 오늘 안에 앱을 다시 열어 확인해 주세요.';
+
 export const PENDING_PHOTO_MESSAGES = {
-  ENQUEUED:
-    '사진을 휴대폰에 저장했어요. 신호가 잡히면 앱이 자동으로 올려요. 앱을 열어 두면 더 빨리 올라가요.',
-  WAITING: '사진을 휴대폰에 저장했어요. 신호가 잡히면 앱이 자동으로 올려요.',
+  ENQUEUED: SAVED_ON_PHONE,
+  WAITING: SAVED_ON_PHONE,
   SENDING: '사진을 올리고 있어요.',
   // 사진 화면에서 올리는 중일 때. 결과를 기다리지 않고 다음 배송지로 가도 된다.
   SENDING_LEAVE: '사진을 올리고 있어요. 목록으로 가도 계속 올려요.',

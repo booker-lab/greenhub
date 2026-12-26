@@ -32,11 +32,13 @@ import {
   getRoundAction,
   hasUnsavedRoundEdits,
   isRoundEditable,
+  opensOnSchedule,
   type RoundAction,
   type RoundPageData,
   readSafeRoundId,
   resolveRoundCancelAction,
   resolveRoundCancellationProgress,
+  scheduledMessage,
 } from './page.logic';
 import { RoundCancelModal } from './RoundCancelModal';
 import { RoundForm } from './RoundForm';
@@ -130,6 +132,14 @@ const ACTION_META: Record<
     color: 'brand',
   },
 };
+
+// 주문 시작 시각이 지난 회차를 예약할 때 예약 확인 뒤에 한 번 더 묻는 창.
+const OPEN_NOW_META = {
+  title: '주문 시작 시각이 지났어요',
+  message: '예약하면 바로 주문이 열리고 더는 고칠 수 없어요.',
+  confirmLabel: '예약하고 바로 열기',
+};
+const DOUBLE_TAP_MS = 600;
 
 function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback;
@@ -381,6 +391,8 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
   const [detailLoading, setDetailLoading] = useState(true);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [action, setAction] = useState<RoundAction | null>(null);
+  // 주문 시작이 지난 회차라 예약을 한 번 더 물은 시각.
+  const [openNowAskedAt, setOpenNowAskedAt] = useState<number | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -465,12 +477,33 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
     return true;
   };
 
+  // 방금 예약한 회차를 다시 읽어 화면에 반영하고 그 상태를 돌려준다. 읽지 못하면 null.
+  const readScheduledStatus = async () => {
+    try {
+      const latest = await refreshRound(roundId);
+      if (!latest) return null;
+      setRound(latest);
+      setReadAt(Date.now());
+      return latest.status;
+    } catch {
+      return null;
+    }
+  };
+
   const handleAction = async () => {
     if (!round || !action || getRoundAction(round.status) !== action) return;
     clearOperationError();
     setActionError(null);
     setActionSuccess(null);
     if (blockUnsavedEdits()) return;
+    if (action === 'schedule' && opensOnSchedule(round, Date.now())) {
+      if (openNowAskedAt === null) {
+        setOpenNowAskedAt(Date.now());
+        return;
+      }
+      // 같은 자리의 버튼을 빠르게 두 번 누른 것은 다시 물은 것에 대한 답으로 보지 않는다.
+      if (Date.now() - openNowAskedAt < DOUBLE_TAP_MS) return;
+    }
 
     try {
       const updated =
@@ -478,14 +511,18 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
           ? await completeRound(roundId)
           : await changeStatus(roundId, action === 'schedule' ? 'SCHEDULED' : 'CLOSED');
       setRound((current) => (current ? mergeRoundSummary(current, updated) : current));
-      setActionSuccess(
-        action === 'schedule'
-          ? '회차를 판매 예정으로 예약했습니다.'
-          : action === 'close'
-            ? '회차 주문을 수동 마감했습니다.'
-            : '회차 배송을 완료했습니다.',
-      );
       setAction(null);
+      if (action === 'schedule') {
+        // 응답은 저장된 상태(판매 예정)라, 주문 시작이 지났으면 실제로 열렸는지 다시 읽고 말한다.
+        const status = opensOnSchedule(updated, Date.now())
+          ? await readScheduledStatus()
+          : updated.status;
+        setActionSuccess(scheduledMessage(status));
+        return;
+      }
+      setActionSuccess(
+        action === 'close' ? '회차 주문을 수동 마감했습니다.' : '회차 배송을 완료했습니다.',
+      );
     } catch (requestError) {
       setActionError(errorMessage(requestError, '회차 상태를 변경하지 못했습니다.'));
       setAction(null);
@@ -529,6 +566,10 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
   }
 
   const availableAction = getRoundAction(round.status);
+  const confirmMeta =
+    action === 'schedule' && openNowAskedAt !== null
+      ? OPEN_NOW_META
+      : ACTION_META[action ?? 'schedule'];
   const now = Date.now();
   const cancelProgress = resolveRoundCancellationProgress(round, now);
   const cancelAction = resolveRoundCancelAction(round, role, now);
@@ -561,6 +602,7 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
             onClick={() => {
               clearOperationError();
               setActionError(null);
+              setOpenNowAskedAt(null);
               if (blockUnsavedEdits()) return;
               setAction(availableAction);
             }}
@@ -624,9 +666,9 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
       {action && (
         <ConfirmModal
           opened
-          title={ACTION_META[action].title}
-          message={ACTION_META[action].message}
-          confirmLabel={ACTION_META[action].confirmLabel}
+          title={confirmMeta.title}
+          message={confirmMeta.message}
+          confirmLabel={confirmMeta.confirmLabel}
           confirmColor={ACTION_META[action].color}
           loading={pendingOperation === (action === 'complete' ? 'complete' : 'status')}
           onConfirm={handleAction}

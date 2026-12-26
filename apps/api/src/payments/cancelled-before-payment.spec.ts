@@ -123,6 +123,68 @@ describe('결제 전에 취소된 주문의 늦은 결제', () => {
     expectRefundedOnceWithNotice(orderId);
   });
 
+  it.each(['Transaction.Paid', 'Transaction.Cancelled'])(
+    '환불을 저장한 답을 잃은 뒤 결제사 웹훅(%s)이 오면 같은 키로 안내한다',
+    async (type) => {
+      const orderId = await world.placeOrder();
+      await cancelByConsumer(orderId);
+      world.provider.set(orderId, 'PAID');
+      const run = world.occ.firestore.runTransaction;
+      let lost = false;
+      const spy = jest
+        .spyOn(world.occ.firestore, 'runTransaction')
+        .mockImplementation(async (callback: any) => {
+          const result = await run(callback);
+          if (!lost && world.order(orderId)['refundNoticeKind']) {
+            lost = true;
+            throw new Error('응답 없음');
+          }
+          return result;
+        });
+      await expect(world.webhook('Transaction.Paid', orderId)).rejects.toThrow('응답 없음');
+      expect(world.notifications.sendToUser).not.toHaveBeenCalled();
+      spy.mockRestore();
+
+      await world.webhook(type, orderId);
+      expectRefundedOnceWithNotice(orderId);
+    },
+  );
+
+  it('자리가 없어 환불한 늦은 결제도 답을 잃은 뒤 웹훅이 오면 같은 키로 안내한다', async () => {
+    const orderId = await world.placeOrder();
+    offset = 16 * MINUTE;
+    await world.payments.cleanupPendingOrders();
+    expect(world.order(orderId)).toMatchObject({ status: 'CANCELLED', cancelReason: 'timeout' });
+    world.occ.seed('saleRounds/r', { ...world.occ.getData('saleRounds/r'), status: 'CLOSED', closeReason: 'MANUAL' });
+    world.provider.set(orderId, 'PAID');
+    const run = world.occ.firestore.runTransaction;
+    let lost = false;
+    const spy = jest
+      .spyOn(world.occ.firestore, 'runTransaction')
+      .mockImplementation(async (callback: any) => {
+        const result = await run(callback);
+        if (!lost && world.order(orderId)['latePaymentRefundedAt']) {
+          lost = true;
+          throw new Error('응답 없음');
+        }
+        return result;
+      });
+    await expect(world.webhook('Transaction.Paid', orderId)).rejects.toThrow('응답 없음');
+    expect(world.notifications.sendToUser).not.toHaveBeenCalled();
+    spy.mockRestore();
+
+    await world.webhook('Transaction.Paid', orderId);
+    expectRefundedOnceWithNotice(orderId);
+  });
+
+  it('손님 취소로 환불한 주문에는 결제사 취소 웹훅이 와도 늦은 결제로 알리지 않는다', async () => {
+    const orderId = await world.placePaidOrder();
+    await cancelByConsumer(orderId);
+    await world.webhook('Transaction.Cancelled', orderId);
+    await world.webhook('Transaction.Paid', orderId);
+    expect(world.notifications.sendToUser).not.toHaveBeenCalled();
+  });
+
   it('완료 웹훅과 10분 작업이 겹쳐도 환불은 한 번이고 안내는 같은 키로 나간다', async () => {
     const orderId = await world.placeOrder();
     await cancelByConsumer(orderId);
