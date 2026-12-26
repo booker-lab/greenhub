@@ -78,6 +78,7 @@ export class MarketPricesService {
       ttlMs: INGEST_LEASE_TTL_MS,
       logger: this.logger,
     });
+    if (acquired.status === 'UNAVAILABLE') throw new Error('작업 기록을 읽지 못했습니다.');
     if (acquired.status !== 'ACQUIRED') return;
     // 일부라도 못 받으면 회차를 완료로 남기지 않아 같은 날 다시 돌 수 있게 한다.
     let succeeded = false;
