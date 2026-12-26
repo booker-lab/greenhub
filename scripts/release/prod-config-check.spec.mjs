@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   CHECK_NAMES,
-  previewOriginStatus,
+  CONSUMER_CHANNEL_KEYS,
+  CONSUMER_STORE_ID_KEY,
   evaluate,
   maskCommands,
-  readConsumerStoreId,
+  previewOriginStatus,
+  readConsumerPaymentEnv,
   readRailwayVariables,
   run,
   summarize,
@@ -16,7 +19,13 @@ const JWT = 'j'.repeat(40);
 const REFRESH = 'r'.repeat(40);
 const STORE = 'store-11111111-2222-3333-4444-555555555555';
 const OTHER_STORE = 'store-99999999-2222-3333-4444-555555555555';
-const WEBHOOK = 'test-webhook-secret-placeholder';
+const WEBHOOK = 'whsec_bGl2ZS1tb2RlLXBsYWNlaG9sZGVy';
+const WEBHOOK_TEST = 'whsec_dGVzdC1tb2RlLXBsYWNlaG9sZGVy';
+const CARD_KEY = 'channel-key-11111111-aaaa-4aaa-8aaa-111111111111';
+const KAKAO_KEY = 'channel-key-22222222-bbbb-4bbb-8bbb-222222222222';
+const BUILT_AT = Date.parse('2027-01-14T02:00:00Z');
+const BEFORE_BUILD = Date.parse('2027-01-14T01:12:00Z');
+const AFTER_BUILD = Date.parse('2027-01-14T03:30:00Z');
 const OTHER_VAR_VALUE = 'unrelated-private-value-should-not-be-read';
 
 const json = (body, status = 200) =>
@@ -38,30 +47,44 @@ const BASE_ENV = {
   VERCEL_PRODUCTION_TOKEN: 'vercel-token',
 };
 
+const prodEnv = (id, key, updatedAt = BEFORE_BUILD) => ({
+  id,
+  key,
+  type: 'encrypted',
+  target: ['production'],
+  updatedAt,
+});
+const STORE_ENV = prodEnv('env_prod', 'NEXT_PUBLIC_PORTONE_STORE_ID');
+const CARD_ENV = prodEnv('env_card', 'NEXT_PUBLIC_PORTONE_CARD_CHANNEL_KEY');
+const KAKAO_ENV = prodEnv('env_kakao', 'NEXT_PUBLIC_PORTONE_KAKAOPAY_CHANNEL_KEY');
+const envValue = (value) => ({ type: 'encrypted', value, decrypted: true });
+
 /**
  * Railway GraphQL·Vercel REST를 흉내 낸다.
- * vercelEnvs: 목록 응답 항목, vercelValues: id → 상세 응답.
+ * vercelEnvs: 목록 응답 항목, vercelValues: id → 상세 응답(기본값에 덮어쓴다), builtAt: 손님 화면을 만든 시각(null이면 조회 실패).
  */
 function fakeFetch({
   railwayVars = BASE_RAILWAY,
   railwayStatus = 200,
   railwayErrors = null,
   vercelEnvs = [
-    {
-      id: 'env_prod',
-      key: 'NEXT_PUBLIC_PORTONE_STORE_ID',
-      type: 'encrypted',
-      target: ['production'],
-    },
+    STORE_ENV,
+    CARD_ENV,
+    KAKAO_ENV,
     { id: 'env_prev', key: 'NEXT_PUBLIC_PORTONE_STORE_ID', type: 'encrypted', target: ['preview'] },
   ],
-  vercelValues = {
-    env_prod: { type: 'encrypted', value: STORE, decrypted: true },
-    env_prev: { type: 'encrypted', value: OTHER_STORE, decrypted: true },
-  },
+  vercelValues = {},
   vercelListStatus = 200,
+  builtAt = BUILT_AT,
 } = {}) {
   const calls = [];
+  const values = {
+    env_prod: envValue(STORE),
+    env_prev: envValue(OTHER_STORE),
+    env_card: envValue(CARD_KEY),
+    env_kakao: envValue(KAKAO_KEY),
+    ...vercelValues,
+  };
   const impl = async (url, init = {}) => {
     calls.push({ url, init });
     if (url === 'https://backboard.railway.com/graphql/v2') {
@@ -89,10 +112,16 @@ function fakeFetch({
       if (vercelListStatus !== 200) return json({ error: { message: 'x' } }, vercelListStatus);
       return json({ envs: vercelEnvs });
     }
+    if (parsed.pathname.startsWith('/v4/aliases/') && builtAt !== null) {
+      return json({ deploymentId: 'dpl_served' });
+    }
+    if (parsed.pathname === '/v13/deployments/dpl_served') {
+      return json({ id: 'dpl_served', createdAt: builtAt });
+    }
     const match = /^\/v1\/projects\/prj_ttIlOxV4e2Xb1sf1xhpSXibzph2w\/env\/([^/]+)$/.exec(
       parsed.pathname,
     );
-    if (match && vercelValues[match[1]]) return json(vercelValues[match[1]]);
+    if (match && values[match[1]]) return json(values[match[1]]);
     return json({ error: { code: 'not_found' } }, 404);
   };
   return { impl, calls };
@@ -132,6 +161,9 @@ function assertNoValues(out) {
     STORE,
     OTHER_STORE,
     WEBHOOK,
+    WEBHOOK_TEST,
+    CARD_KEY,
+    KAKAO_KEY,
     OTHER_VAR_VALUE,
     'short-secret',
   ]) {
@@ -196,7 +228,7 @@ test('JWT 두 값이 같거나 짧으면 FAIL', async () => {
   // 32바이트 경계는 UTF-8 바이트 기준이다(한글 11자 = 33바이트).
   const multibyte = evaluate({
     railway: { ...BASE_RAILWAY, JWT_SECRET: '가'.repeat(11), JWT_REFRESH_SECRET: 'x'.repeat(31) },
-    vercel: { entries: [{ value: STORE, sensitive: false }] },
+    vercel: null,
   });
   assert.equal(multibyte.jwt_secret_min_32_bytes.status, 'PASS');
   assert.equal(multibyte.jwt_refresh_secret_min_32_bytes.status, 'FAIL');
@@ -283,6 +315,7 @@ test('sensitive 변수는 비교 불가(UNKNOWN)로 두고 실패로 보지 않�
         type: 'sensitive',
         target: ['production'],
       },
+      CARD_ENV,
     ],
   });
   assert.equal(listed.summary.checks.consumer_portone_store_id_set, true);
@@ -367,7 +400,7 @@ test('readRailwayVariables는 점검 대상 키만 고른다', async () => {
   assert.ok(!masked.includes(OTHER_VAR_VALUE));
 });
 
-test('readConsumerStoreId는 production·브랜치 없는 항목만 본다', async () => {
+test('readConsumerPaymentEnv는 production·브랜치 없는 결제 항목만 본다', async () => {
   const { impl, calls } = fakeFetch({
     vercelEnvs: [
       { id: 'env_prod', key: 'NEXT_PUBLIC_PORTONE_STORE_ID', type: 'plain', target: 'production' },
@@ -381,12 +414,20 @@ test('readConsumerStoreId는 production·브랜치 없는 항목만 본다', asy
       { id: 'env_other', key: 'NEXT_PUBLIC_API_URL', type: 'plain', target: ['production'] },
     ],
   });
-  const result = await readConsumerStoreId({
+  const result = await readConsumerPaymentEnv({
     token: 'vercel-token',
     fetchImpl: impl,
     mask: () => {},
   });
-  assert.deepEqual(result, { entries: [{ value: STORE, sensitive: false }] });
+  assert.deepEqual(result, {
+    variables: {
+      NEXT_PUBLIC_PORTONE_STORE_ID: [{ value: STORE, sensitive: false, updatedAt: null }],
+      NEXT_PUBLIC_PORTONE_CARD_CHANNEL_KEY: [],
+      NEXT_PUBLIC_PORTONE_KAKAOPAY_CHANNEL_KEY: [],
+      NEXT_PUBLIC_PORTONE_NAVERPAY_CHANNEL_KEY: [],
+    },
+    unknownNames: [],
+  });
   assert.equal(calls.filter(({ url }) => url.includes('/v1/')).length, 1);
 });
 
@@ -406,4 +447,154 @@ test('summarize: UNKNOWN은 null이고 ok를 깨지 않는다', () => {
   const summary = summarize(checks);
   assert.equal(summary.ok, true);
   assert.equal(summary.checks.portone_store_id_matches_consumer, null);
+});
+
+/** 결제수단 키만 바꿔 본 결과. envs는 상점 ID 뒤에 붙는다. */
+const runChannels = (envs, values, options = {}) =>
+  runWith({
+    vercelEnvs: [STORE_ENV, ...envs],
+    vercelValues: Object.fromEntries(
+      Object.entries(values).map(([id, value]) => [id, envValue(value)]),
+    ),
+    ...options,
+  });
+
+test('결제수단별 채널 키: 있는 수단과 마지막 변경 시각을 값 없이 보인다', async () => {
+  const { summary, out, stepSummary } = await runChannels([CARD_ENV], { env_card: CARD_KEY });
+  assert.equal(summary.ok, true);
+  assert.equal(
+    statusLine(out, 'consumer_channel_key_set'),
+    'consumer_channel_key_set: PASS - 카드',
+  );
+  for (const text of [out, stepSummary]) {
+    assert.match(text, /^ {2}카드: 있음, 마지막 변경 2027-01-14 10:12 KST$/m);
+    assert.match(text, /^ {2}카카오페이: 없음$/m);
+    assert.match(text, /^ {2}네이버페이: 없음$/m);
+  }
+  assertNoValues(out);
+});
+
+test('점검하는 이름이 소비자 앱이 읽는 결제 변수와 같다', () => {
+  const source = readFileSync(
+    new URL('../../apps/consumer/src/lib/portone-config.ts', import.meta.url),
+    'utf8',
+  );
+  const used = [...source.matchAll(/process\.env\.(NEXT_PUBLIC_PORTONE_[A-Z_]+)/g)].map(
+    (m) => m[1],
+  );
+  assert.deepEqual(
+    [...new Set(used)].sort(),
+    [CONSUMER_STORE_ID_KEY, ...CONSUMER_CHANNEL_KEYS.map(({ key }) => key)].sort(),
+  );
+});
+
+test('채널 키가 하나도 없거나 빈 값뿐이면 FAIL', async () => {
+  assert.equal((await runChannels([], {})).summary.checks.consumer_channel_key_set, false);
+  const blank = await runChannels([CARD_ENV], { env_card: '' });
+  assert.equal(blank.summary.checks.consumer_channel_key_set, false);
+  assert.equal(blank.summary.ok, false);
+});
+
+test('채널 키 자리에 다른 값이 들어가거나 공백·따옴표가 섞이면 그 결제수단을 알리고 FAIL', async () => {
+  for (const value of [STORE, ` ${CARD_KEY}`, `${CARD_KEY}\n`, `"${CARD_KEY}"`, ' ', 'im_test']) {
+    const { summary, out } = await runChannels([CARD_ENV, KAKAO_ENV], {
+      env_card: value,
+      env_kakao: KAKAO_KEY,
+    });
+    assert.equal(summary.ok, false);
+    assert.equal(
+      statusLine(out, 'consumer_channel_key_format'),
+      'consumer_channel_key_format: FAIL - 카드',
+    );
+    assertNoValues(out);
+  }
+});
+
+test('두 결제수단에 같은 채널 키를 넣으면 FAIL', async () => {
+  const { summary, out } = await runChannels([CARD_ENV, KAKAO_ENV], {
+    env_card: CARD_KEY,
+    env_kakao: CARD_KEY,
+  });
+  assert.equal(summary.ok, false);
+  assert.equal(
+    statusLine(out, 'consumer_channel_keys_distinct'),
+    'consumer_channel_keys_distinct: FAIL - 카드, 카카오페이',
+  );
+});
+
+test('앱이 읽지 않는 PORTONE 이름을 알린다', async () => {
+  const typo = prodEnv('env_typo', 'NEXT_PUBLIC_PORTONE_CARD_CHANEL_KEY');
+  const { summary, out, calls } = await runChannels([typo, KAKAO_ENV], { env_kakao: KAKAO_KEY });
+  assert.equal(summary.checks.consumer_payment_env_names_known, null);
+  assert.match(
+    statusLine(out, 'consumer_payment_env_names_known'),
+    /UNKNOWN - 앱이 읽지 않는 이름: NEXT_PUBLIC_PORTONE_CARD_CHANEL_KEY$/,
+  );
+  assert.match(out, /^ {2}카드: 없음$/m);
+  assert.ok(!calls.some(({ url }) => url.includes('/env/env_typo')));
+});
+
+test('손님 화면을 만든 뒤에 바뀐 키는 아직 들어가지 않았다고 알리고, 배포한 뒤에는 PASS', async () => {
+  const card = { ...CARD_ENV, updatedAt: AFTER_BUILD };
+  const waiting = await runChannels([card, KAKAO_ENV], {
+    env_card: CARD_KEY,
+    env_kakao: KAKAO_KEY,
+  });
+  assert.equal(waiting.summary.ok, true);
+  assert.match(
+    statusLine(waiting.out, 'consumer_payment_env_deployed'),
+    /UNKNOWN - 지금 손님 화면을 만든 뒤에 바뀜\(배포해야 들어간다\): 카드$/,
+  );
+  const deployed = await runChannels(
+    [card, KAKAO_ENV],
+    { env_card: CARD_KEY, env_kakao: KAKAO_KEY },
+    { builtAt: AFTER_BUILD + 60_000 },
+  );
+  assert.equal(deployed.summary.checks.consumer_payment_env_deployed, true);
+});
+
+test('손님 화면을 만든 시각을 읽지 못하면 그 줄만 UNKNOWN', async () => {
+  const { summary, out } = await runWith({ builtAt: null });
+  assert.equal(summary.checks.consumer_payment_env_deployed, null);
+  assert.equal(summary.checks.consumer_channel_key_set, true);
+  assert.equal(summary.ok, true);
+  assert.match(out, /^error: 손님 앱 운영 도메인 조회 실패$/m);
+});
+
+test('sensitive 채널 키는 있다고만 보고 모양과 겹침은 UNKNOWN', async () => {
+  const { summary } = await runChannels([{ ...CARD_ENV, type: 'sensitive' }], {});
+  assert.equal(summary.checks.consumer_channel_key_set, true);
+  assert.equal(summary.checks.consumer_channel_key_format, null);
+  assert.equal(summary.checks.consumer_channel_keys_distinct, null);
+  assert.equal(summary.ok, true);
+});
+
+test('웹훅 시크릿은 API가 읽을 수 있는 모양이어야 하고 테스트 시크릿과 달라야 한다', async () => {
+  const withSecrets = (live, testMode) =>
+    runWith({
+      railwayVars: {
+        ...BASE_RAILWAY,
+        PORTONE_WEBHOOK_SECRET: live,
+        ...(testMode === undefined ? {} : { PORTONE_WEBHOOK_SECRET_TEST: testMode }),
+      },
+    });
+  const none = await withSecrets(WEBHOOK);
+  assert.match(
+    statusLine(none.out, 'portone_webhook_secrets_distinct'),
+    /PASS - 테스트 시크릿 없음/,
+  );
+  const both = await withSecrets(WEBHOOK, WEBHOOK_TEST);
+  assert.match(
+    statusLine(both.out, 'portone_webhook_secrets_distinct'),
+    /PASS - 테스트 시크릿 있음/,
+  );
+  assertNoValues(both.out);
+  assert.equal((await withSecrets(`${WEBHOOK}\n`)).summary.ok, true);
+  const same = await withSecrets(WEBHOOK, WEBHOOK);
+  assert.equal(same.summary.checks.portone_webhook_secrets_distinct, false);
+  for (const broken of [` ${WEBHOOK}`, `"${WEBHOOK}"`, 'whsec_', 'https://api.example.com/x?y']) {
+    const { summary, out } = await withSecrets(broken);
+    assert.equal(summary.checks.portone_webhook_secret_format, false);
+    assertNoValues(out);
+  }
 });
