@@ -62,7 +62,7 @@ export default function CompletedTodayClient() {
   const [hasSuccessfulRead, setHasSuccessfulRead] = useState(false);
   const requestIdRef = useRef(0);
   const hasSuccessfulReadRef = useRef(false);
-  // user identity + role + access token scope가 바뀌면 이전 scope의 완료 내역·사진을
+  // user identity + role scope가 바뀌면 이전 scope의 완료 내역·사진을
   // 새 조회 완료 전에 동기적으로 지운다(작업 보드와 같은 scope 판정).
   const listScopeRef = useRef<string | null>(null);
 
@@ -150,7 +150,7 @@ export default function CompletedTodayClient() {
       token,
     });
     if (listScopeRef.current !== nextScope) {
-      // user/role/token scope 변경: 새 조회를 기다리지 않고 이전 scope의 완료 내역·사진·성공 기록을 지운다.
+      // user/role scope 변경: 새 조회를 기다리지 않고 이전 scope의 완료 내역·사진·성공 기록을 지운다.
       // 진행 중이던 이전 scope 조회는 순번 무효화로 덮어쓰기를 막는다.
       requestIdRef.current += 1;
       listScopeRef.current = nextScope;

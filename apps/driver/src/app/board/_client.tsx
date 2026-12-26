@@ -100,7 +100,7 @@ export default function BoardClient() {
   const [hasSuccessfulRead, setHasSuccessfulRead] = useState(false);
   const requestIdRef = useRef(0);
   const hasSuccessfulReadRef = useRef(false);
-  // user identity + role + access token scope가 바뀌면 이전 scope의
+  // user identity + role scope가 바뀌면 이전 scope의
   // protected rows를 새 fetch 완료 전에 동기적으로 제거한다.
   const listScopeRef = useRef<string | null>(null);
   // 오늘 완료 수(GET /driver/summary). 조회 실패·필드 없음이면 null이고 진행 줄의 그 부분만 숨긴다.
@@ -127,6 +127,10 @@ export default function BoardClient() {
         token: session.user.accessToken,
       })
     : '__no_token__';
+
+  // 한 번에 수거를 보내는 동안 토큰이 갱신되면 남은 주문은 새 토큰으로 보낸다.
+  const liveTokenRef = useRef<string | null>(null);
+  liveTokenRef.current = session?.user.accessToken ?? null;
 
   // 화면을 떠나면 진행 중인 한 번에 수거의 남은 요청을 보내지 않는다.
   useEffect(() => {
@@ -218,7 +222,7 @@ export default function BoardClient() {
       token,
     });
     if (listScopeRef.current !== nextScope) {
-      // user/token scope 변경: 새 fetch 완료를 기다리지 않고 이전 scope의
+      // user/role scope 변경: 새 fetch 완료를 기다리지 않고 이전 scope의
       // protected rows·성공 기록·error/freshness를 동기적으로 제거한다.
       // 진행 중이던 이전 scope read는 sequence 무효화로 덮어쓰기를 막는다.
       requestIdRef.current += 1;
@@ -432,7 +436,7 @@ export default function BoardClient() {
         send: (order) =>
           apiFetch(
             `/stores/${apiPathSegment(order.storeId)}/orders/${apiPathSegment(order.id)}/status`,
-            token,
+            liveTokenRef.current ?? token,
             { method: 'PATCH', body: JSON.stringify({ status: BATCH_PICKUP_TARGET_STATUS }) },
           ),
         onProgress: (done) => {

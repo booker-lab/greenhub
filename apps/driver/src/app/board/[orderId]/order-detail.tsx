@@ -204,7 +204,7 @@ export function OrderDetail({
   const readSeqRef = useRef(0);
   const commandSeqRef = useRef(0);
   const hasOrderRef = useRef(false);
-  // detail scope: order identity + user id + role + access token.
+  // detail scope: order identity + user id + role. 같은 사용자의 토큰 갱신은 화면 자료를 두고 다시 읽는다.
   // orderId·auth scope가 바뀌면 이전 scope의 order/PII를 절대 남기지 않는다.
   const readScopeRef = useRef<string | null>(null);
   // render 중 동기 갱신되는 live scope: command continuation이 effect 실행 전
@@ -326,13 +326,13 @@ export function OrderDetail({
     });
     const firstScope = readScopeRef.current === null;
     if (readScopeRef.current !== nextScope) {
-      // orderId 또는 user/role/token scope 변경: 이전 주문·PII·readError/readback을
+      // orderId 또는 user/role scope 변경: 이전 주문·PII·readError/readback을
       // 새 scope에 남기지 않는다. 진행 중이던 이전 scope read는 seq 무효화로,
       // 이전 scope command는 command sequence 무효화로 덮어쓰기를 막는다.
       readSeqRef.current += 1;
       commandSeqRef.current += 1;
       inFlightRef.current = false;
-      // orderId·user/role/token 전환도 새 scope가 command loading을 소유하고 해제한다.
+      // orderId·user/role 전환도 새 scope가 command loading을 소유하고 해제한다.
       setLoading(false);
       readScopeRef.current = nextScope;
       hasOrderRef.current = false;
@@ -434,6 +434,9 @@ export function OrderDetail({
         { method: 'PATCH', body: JSON.stringify({ status }) },
       );
       if (!isCommandCurrent()) return;
+      // 응답 전에 시작한 조회(보내는 동안 토큰이 갱신됨 등)는 이전 상태를 읽었을 수 있다. 버리고 아래에서 다시 읽는다.
+      readSeqRef.current += 1;
+      setReadRefreshing(false);
       if (!res.ok) {
         // 401은 envelope code와 무관하게 authority loss다. body 파싱 없이 즉시
         // protected order/PII/command authority를 clear하고 AUTH_ERROR로 수렴한다.

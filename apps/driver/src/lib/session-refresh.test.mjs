@@ -635,7 +635,7 @@ test('기사 주문 조회는 apiRead를 쓰고 명령은 apiFetch로 한 번만
   for (const source of [boardSource, detailSource, photoCaptureSource, holdModalSource]) {
     const commandCount = (source.match(/method: '(?:PATCH|POST)'/g) ?? []).length;
     const commandCalls = [
-      ...source.matchAll(/(\w+)\(\s*`[^`]*`,\s*token,\s*\{\s*method: '(?:PATCH|POST)'/g),
+      ...source.matchAll(/(\w+)\(\s*`[^`]*`,\s*(?:liveTokenRef\.current \?\? )?token,\s*\{\s*method: '(?:PATCH|POST)'/g),
     ];
     assert.ok(commandCount > 0);
     assert.equal(commandCalls.length, commandCount);
