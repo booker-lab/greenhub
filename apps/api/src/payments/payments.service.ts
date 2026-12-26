@@ -532,11 +532,11 @@ export class PaymentsService {
         orderId,
         paymentId: orderId,
         type: PROVIDER_REVERSAL_ISSUE_TYPE,
+        idempotencyKey,
         severity: 'critical',
         title: '확정 전 결제가 일부만 환불됨',
         message:
           '주문이 확정되기 전에 결제사 쪽에서 결제가 일부만 환불됐습니다. 남은 금액이 있어 주문을 닫지 않았습니다. PortOne 콘솔에서 나머지를 환불하면 주문이 저절로 닫힙니다.',
-        idempotencyKey,
         latestSnapshot: {
           orderStatus: order['status'] ?? null,
           paymentStatus: null,
