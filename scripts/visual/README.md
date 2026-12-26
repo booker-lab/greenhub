@@ -28,6 +28,7 @@ node scripts/visual/start.mjs driver --prod      # 운영 빌드(next build && n
 - **자료의 날짜:** 로그인하거나 화면을 고를 때마다 fixture를 지금 시각으로 다시 만든다(며칠 켜 두어도 된다). 셀러 fixture에 박힌 날짜는 `phone-dates.mjs`가 주 단위로 오늘 무렵에 맞춰 보인다. `--now`를 주면 기준 시각은 고정된다.
 - **셀러 상품·준비 화면:** 휴대폰이 닿는 Tailscale 주소의 다른 포트(Firestore 8380, Auth 9399)에 에뮬레이터를 띄운다. dev:local·자동 촬영의 에뮬레이터와 함께 뜬다. 앱에 박힌 `127.0.0.1` 주소는 `phone-source-loader.cjs`가 이 미리보기에서만 바꿔 읽는다.
 - **휴대폰 완성본(`--phone --prod`):** `next dev` 대신 운영 빌드로 띄운다. 화면이 바로 열리고 메모리를 훨씬 적게 쓴다(앱마다 첫 빌드 2분쯤). 다시 띄울 때는 `--skip-build`를 더하면 빌드하지 않는다. 화면을 오래 열어 두고 볼 때 쓴다.
+  - 켜 둔 채 새로 빌드하려면 `--build-only`를 준다. 옆 폴더에 빌드만 해 두고, 끈 뒤 `--skip-build`로 띄울 때 바꿔 끼운다(끊기는 시간이 몇 초다). 셀러는 운영과 같은 칸이 보이도록 `NEXT_PUBLIC_GREENHUB_FEATURES`도 준다.
   - 산출물은 `.next/phone-prod`에 둔다. 운영 빌드가 막는 http 가짜 API와 에뮬레이터는 `phone-next.cjs`가 검사 값(`NODE_ENV`)만 바꿔 읽어 연다. 운영 배포 빌드에는 영향이 없다.
   - 서버 캐시를 끈다(`phone-cache-handler.cjs`). 상황을 바꾸면 손님 홈처럼 서버가 그리는 화면도 바로 바뀐다. 타입 검사는 건너뛴다.
   - 빌드가 `apps/seller/public/sw.js`를 고치면 되돌린다(커밋하지 않는다).

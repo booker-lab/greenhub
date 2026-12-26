@@ -11,6 +11,7 @@
 //              가짜 API는 https://127.0.0.2(1회용 자체 서명 인증서)로 연다. README "운영 빌드로 찍기".
 //              --phone과 함께 주면 휴대폰에서 보는 완성본이다: 화면이 바로 열리고 메모리를 적게 쓴다(README "휴대폰 완성본").
 //     --skip-build  --phone --prod로 이미 빌드한 결과를 다시 띄운다(로그인은 새로 해야 한다).
+//     --build-only  켜 둔 완성본을 두고 옆에 새로 빌드만 한다. 끈 뒤 --skip-build로 띄우면 새 빌드로 바뀐다.
 //     --allow-concurrent  다른 앱 하네스가 떠 있어도 판매자를 띄운다(기본은 거부, 아래 "동시 실행").
 //
 // 안전장치: 앱의 .env 파일 값(운영 API·Firebase·비밀값)을 전부 빈 값으로 덮고,
@@ -40,6 +41,10 @@ import { startPage } from './phone-start-page.mjs';
 import { DEFAULT_PHOTO_BUCKET, listPhotos, PHOTO_BUCKET_ENV, PHOTO_DIR_ENV } from './photos.mjs';
 import { forgeSessionValue, SESSION_COOKIE } from './session-cookie.mjs';
 import { selfSignedCertificate } from './tls-cert.mjs';
+
+const { PHONE_NEXT_DIST_DIR, PHONE_PROD_DIST_DIR } = createRequire(import.meta.url)(
+  './phone-next.cjs',
+);
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
@@ -105,7 +110,10 @@ if (!['default', 'all'].includes(paymentMethods)) {
 // 휴대폰 완성본: 운영 빌드를 Tailscale 주소의 http 가짜 API로 띄운다. 막는 검사 값은 phone-next.cjs가 바꿔 읽는다.
 const phoneProd = prod && phone;
 const skipBuild = args.includes('--skip-build');
-if (skipBuild && !phoneProd) fail('--skip-build는 --phone --prod와 함께 씁니다.');
+const buildOnly = args.includes('--build-only');
+if ((skipBuild || buildOnly) && !phoneProd) {
+  fail('--skip-build·--build-only는 --phone --prod와 함께 씁니다.');
+}
 /** 휴대폰 미리보기에 처음 들어갈 때의 상황. 셀러 기본 자료는 날짜가 고정돼 있어, 오늘 기준으로 만드는 회차를 쓴다. */
 const PHONE_DEFAULT_SCENARIO = { seller: 'packing' };
 /** fixture에 날짜로 박힌 자료의 '오늘'(주문받는 중인 10월 6일 회차의 토요일). 휴대폰 미리보기는 실제 오늘 무렵으로 옮긴다. */
@@ -159,6 +167,14 @@ if (otherHarnesses.length) {
 }
 
 const appDir = path.join(ROOT, app.dir);
+// 켜 둔 채 새로 빌드해 둔 결과가 있으면 지금 바꿔 끼운다.
+if (skipBuild) {
+  const built = path.join(appDir, PHONE_NEXT_DIST_DIR);
+  if (fs.existsSync(path.join(built, 'BUILD_ID'))) {
+    fs.rmSync(path.join(appDir, PHONE_PROD_DIST_DIR), { recursive: true, force: true });
+    fs.renameSync(built, path.join(appDir, PHONE_PROD_DIST_DIR));
+  }
+}
 const { port, apiPort, runDir } = harnessSlot(appName, { phone });
 const appUrl = `http://${host}:${port}`;
 const apiUrl = prod && !phone ? `https://${PROD_API_HOST}:${apiPort}` : `http://${host}:${apiPort}`;
@@ -171,7 +187,8 @@ const logs = {
   build: path.join(runDir, 'next-build.log'),
   emulator: path.join(runDir, 'firebase-emulator.log'),
 };
-for (const f of Object.values(logs)) {
+if (buildOnly) logs.build = path.join(runDir, 'next-build-only.log');
+for (const f of buildOnly ? [logs.build] : Object.values(logs)) {
   if (!(skipBuild && f === logs.build)) fs.writeFileSync(f, '');
 }
 
@@ -209,7 +226,7 @@ async function refreshPhoneFixtures() {
 const useEmulator = Boolean(firestoreSeed) && (phone || !prod);
 const emulatorSlot = phone ? phoneEmulator(host) : EMULATOR;
 let emulator = null;
-if (useEmulator) {
+if (useEmulator && !buildOnly) {
   try {
     await assertEmulatorPortsFree(emulatorSlot);
     console.log('⏳ Firebase 에뮬레이터(Auth·Firestore) 기동 중…');
@@ -247,32 +264,38 @@ function apiCertificate() {
 // 세션 쿠키를 만드는 값(하네스 전용 1회용). 운영 빌드는 shots.mjs가 runtime.json에서 읽고, --phone은 로그인 주소가 쓴다.
 const authSecret = randomBytes(32).toString('hex');
 
-const mock = startMockApi({
-  port: apiPort,
-  hosts: [...new Set(['127.0.0.1', host])],
-  allowedOrigins: [appUrl, `http://localhost:${port}`],
-  fixtures: { user, routes, scenarioRoutes },
-  photos,
-  logFile: logs.api,
-  tls: prod && !phone ? { host: PROD_API_HOST, ...apiCertificate() } : null,
-  firebaseToken: useEmulator
-    ? () =>
-        emulatorCustomToken(user.id, firebaseClaims ?? { role: user.role, storeId: user.storeId })
-    : null,
-  browserLogin: phone
-    ? {
-        appUrl,
-        cookieName: SESSION_COOKIE,
-        screens,
-        defaultScenario: PHONE_DEFAULT_SCENARIO[appName],
-        startPage: () => startPage({ appName, screens, host }),
-        refreshFixtures: refreshPhoneFixtures,
-        fixedDates: PHONE_FIXED_DATES[appName],
-        createCookie: () =>
-          forgeSessionValue({ appDir, user, secret: authSecret, maxAge: LOGIN_MAX_AGE }),
-      }
-    : null,
-});
+// --build-only는 켜 둔 완성본의 가짜 API를 그대로 쓴다.
+const mock = buildOnly
+  ? { close() {} }
+  : startMockApi({
+      port: apiPort,
+      hosts: [...new Set(['127.0.0.1', host])],
+      allowedOrigins: [appUrl, `http://localhost:${port}`],
+      fixtures: { user, routes, scenarioRoutes },
+      photos,
+      logFile: logs.api,
+      tls: prod && !phone ? { host: PROD_API_HOST, ...apiCertificate() } : null,
+      firebaseToken: useEmulator
+        ? () =>
+            emulatorCustomToken(
+              user.id,
+              firebaseClaims ?? { role: user.role, storeId: user.storeId },
+            )
+        : null,
+      browserLogin: phone
+        ? {
+            appUrl,
+            cookieName: SESSION_COOKIE,
+            screens,
+            defaultScenario: PHONE_DEFAULT_SCENARIO[appName],
+            startPage: () => startPage({ appName, screens, host }),
+            refreshFixtures: refreshPhoneFixtures,
+            fixedDates: PHONE_FIXED_DATES[appName],
+            createCookie: () =>
+              forgeSessionValue({ appDir, user, secret: authSecret, maxAge: LOGIN_MAX_AGE }),
+          }
+        : null,
+    });
 
 // ── next dev 환경: env 파일 값은 전부 빈 값으로 덮고, 하네스 값만 넣는다 ──
 // Next는 이미 있는 process.env 값을 .env 파일로 덮어쓰지 않는다.
@@ -302,6 +325,7 @@ Object.assign(env, {
     .map((file) => `--require "${path.join(HERE, file).replaceAll('\\', '/')}"`)
     .join(' '),
   VISUAL_PHONE_PROD: phoneProd ? '1' : '',
+  VISUAL_PHONE_DIST: buildOnly ? PHONE_NEXT_DIST_DIR : '',
   VISUAL_GUARD_ALLOW: prod ? `${host},${PROD_API_HOST}` : host,
   VISUAL_GUARD_LOG: logs.guard,
   VISUAL_PHOTO_ORIGIN: `http://127.0.0.1:${apiPort}`,
@@ -360,23 +384,24 @@ if (prod) {
   // 하네스 전용 1회용 비밀값이다. shots.mjs가 runtime.json에서 읽어 x-e2e-test-token 헤더로 보낸다.
   Object.assign(env, { GREENHUB_LOCAL_RUNTIME: '', E2E_TEST: 'true', E2E_TEST_SECRET: e2eSecret });
 }
-fs.writeFileSync(
-  path.join(runDir, RUNTIME_FILE),
-  JSON.stringify({
-    app: appName,
-    appUrl,
-    apiUrl,
-    e2eSecret: !prod && app.credentials === 'e2e-header' ? e2eSecret : null,
-    emulator: useEmulator,
-    prod,
-    authSecret: prod ? authSecret : null,
-    apiCertSpki,
-    visualNow: visualNowIso,
-    photoDir,
-    photoBucket,
-    paymentMethods,
-  }),
-);
+if (!buildOnly)
+  fs.writeFileSync(
+    path.join(runDir, RUNTIME_FILE),
+    JSON.stringify({
+      app: appName,
+      appUrl,
+      apiUrl,
+      e2eSecret: !prod && app.credentials === 'e2e-header' ? e2eSecret : null,
+      emulator: useEmulator,
+      prod,
+      authSecret: prod ? authSecret : null,
+      apiCertSpki,
+      visualNow: visualNowIso,
+      photoDir,
+      photoBucket,
+      paymentMethods,
+    }),
+  );
 
 /**
  * 명령을 비동기로 돌려 출력(stdout·stderr)을 logFile에 쓴다. { proc, done }을 돌려주고 done은 종료 코드로 끝난다.
@@ -424,6 +449,10 @@ if (prod && !skipBuild) {
     mock.close();
     fail(`운영 빌드 실패(code=${buildCode}). 로그: ${logs.build}`);
   }
+}
+if (buildOnly) {
+  console.log(`✅ ${appName} 새 빌드 준비됨. 끈 뒤 --skip-build로 띄우면 바뀝니다.`);
+  process.exit(0);
 }
 const child = spawn(
   process.execPath,

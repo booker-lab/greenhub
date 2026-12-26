@@ -14,6 +14,8 @@ const path = require('node:path');
 const PHONE_DIST_DIR = '.next/phone';
 /** 완성본(--phone --prod)은 산출물 폴더를 따로 둔다. 개발 서버가 떠 있어도 빌드할 수 있다. */
 const PHONE_PROD_DIST_DIR = '.next/phone-prod';
+/** 완성본을 켜 둔 채 새로 빌드하는 자리(--build-only). 다음에 띄울 때 start.mjs가 위 폴더와 바꿔 끼운다. */
+const PHONE_NEXT_DIST_DIR = '.next/phone-prod-next';
 
 /**
  * NODE_ENV를 보고 http 주소나 에뮬레이터를 막는 앱 파일. 완성본은 NODE_ENV가 production이지만 Tailscale 주소의
@@ -69,7 +71,7 @@ const OVERRIDES = [
         const emulator = process.env.VISUAL_PHONE_EMULATOR;
         return {
           ...config,
-          distDir: prod ? PHONE_PROD_DIST_DIR : PHONE_DIST_DIR,
+          distDir: prod ? process.env.VISUAL_PHONE_DIST || PHONE_PROD_DIST_DIR : PHONE_DIST_DIR,
           devIndicators: false,
           ...(emulator || prod
             ? { webpack: withPhoneSources(config.webpack, { emulator, prod }) }
@@ -129,6 +131,7 @@ module.exports = {
   EMULATOR_ADDRESS_FILES,
   overrideExports,
   PHONE_DIST_DIR,
+  PHONE_NEXT_DIST_DIR,
   PHONE_PROD_DIST_DIR,
   RUNTIME_CHECK_FILES,
   withPhoneSources,
