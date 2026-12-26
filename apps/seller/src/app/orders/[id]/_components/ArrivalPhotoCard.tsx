@@ -2,7 +2,7 @@
 
 import type { Order } from '@greenhub/shared';
 import { useState } from 'react';
-import { SUB_BUTTON } from '@/components/form-parts';
+import { HINT, SUB_BUTTON } from '@/components/form-parts';
 import { Button } from '../../../../components/Button';
 import { WorkCard } from '../../../../components/WorkCard';
 import { formatArrivalTime } from '../_lib';
@@ -16,7 +16,10 @@ export function ArrivalPhotoCard({
   order,
   onReload,
 }: {
-  order: Pick<Order, 'deliveredAt' | 'deliveryPhotoUrl'>;
+  order: Pick<Order, 'deliveredAt' | 'deliveryPhotoUrl'> & {
+    /** 사진 보관 기간이 지났다(판매자 주문 상세 응답에만). 지난 뒤에도 남겨 둔 사진은 읽힌다. */
+    deliveryPhotoRetentionEnded?: boolean;
+  };
   /** 주문을 다시 읽어 새 사진 주소를 받는다. */
   onReload: () => Promise<unknown>;
 }) {
@@ -29,6 +32,7 @@ export function ArrivalPhotoCard({
   if (!time && url === undefined) return null;
 
   const src = shownUrl ?? url;
+  const unreadable = url !== undefined && (!src || failed);
   const reload = async () => {
     setReloading(true);
     await onReload();
@@ -51,7 +55,10 @@ export function ArrivalPhotoCard({
           className="mt-3 block max-h-[420px] w-full rounded-[14px] bg-frame object-contain"
         />
       )}
-      {url !== undefined && (!src || failed) && (
+      {unreadable && order.deliveryPhotoRetentionEnded && (
+        <p className={`${HINT} mt-2`}>보관 기간이 지나 사진이 없어요.</p>
+      )}
+      {unreadable && !order.deliveryPhotoRetentionEnded && (
         <Button
           variant="outline-gray"
           className={`${SUB_BUTTON} mt-3 w-full`}
