@@ -348,6 +348,27 @@ describe('AdminWorkQueueService', () => {
     expect(ok(await read(), 'pendingDrivers')).toEqual({ status: 'ok', count: 2, capped: false });
   });
 
+  it('재배송비를 기다리며 준비 중으로 돌아온 주문도 배송 보류에 넣는다', async () => {
+    const hold = {
+      heldAt: ago(50),
+      reasonCode: 'CUSTOMER_UNREACHABLE',
+      customerResponsible: true,
+      redeliveryFee: 5000,
+      resolvedAt: null,
+    };
+    const { read } = setup({
+      'orders/waiting': order({ status: 'PREPARING', deliveryHold: hold }),
+      'orders/resolved': order({
+        status: 'PREPARING',
+        deliveryHold: { ...hold, resolvedAt: ago(1) },
+      }),
+      'orders/first': order({ status: 'PREPARING', deliveryHold: null }),
+    });
+    const section = ok(await read(), 'heldOrders');
+    expect(section.count).toBe(1);
+    expect(section.items[0]).toMatchObject({ orderId: 'waiting', reasonCode: 'CUSTOMER_UNREACHABLE' });
+  });
+
   it('20줄을 넘으면 건수는 그대로 두고 more로 알린다', async () => {
     const records: Record<string, Row> = {};
     for (let i = 0; i < 21; i += 1) {
@@ -442,7 +463,7 @@ describe('AdminWorkQueueService', () => {
 
     await read();
 
-    expect(documentReads()).toBe(7);
+    expect(documentReads()).toBe(8);
     // 정렬이 붙은 조회는 이미 배포된 색인(settlements status+settledAt, users role+createdAt)만 쓴다.
     expect(
       queries

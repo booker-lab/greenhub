@@ -1,3 +1,4 @@
+import { DAYTIME_NOTICE_CLOCK } from '../../test/helpers/settled-orders-lifecycle';
 import { OrderNoticeDispatcher } from './order-notice-dispatcher';
 import { OrdersLifecycleService } from './orders-lifecycle.service';
 
@@ -56,6 +57,7 @@ function makeService(overrides: Data = {}) {
     undefined,
     notices,
   );
+  service.noticeClock = DAYTIME_NOTICE_CLOCK;
 
   return { notices, notifications, order: () => order, service, settlements };
 }

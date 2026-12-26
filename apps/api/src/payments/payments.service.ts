@@ -7,6 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import { AlertOnJobFailure } from '../common/job-failure-alert';
 import { FirestoreService } from '../firestore/firestore.service';
 import {
   operationIssueId,
@@ -413,6 +414,7 @@ export class PaymentsService {
   }
 
   @Cron(CronExpression.EVERY_MINUTE)
+  @AlertOnJobFailure('결제 대기 주문 정리')
   async cleanupPendingOrders() {
     if (this.cleanupInFlight) {
       this.logger.warn(
@@ -493,6 +495,7 @@ export class PaymentsService {
   }
 
   @Cron(CronExpression.EVERY_10_MINUTES)
+  @AlertOnJobFailure('멈춘 환불·늦은 결제 확인')
   async reconcileCancelledOrderPayments() {
     if (this.latePaymentCheckInFlight) {
       this.logger.warn(

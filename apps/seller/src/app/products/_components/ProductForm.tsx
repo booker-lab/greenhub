@@ -64,7 +64,8 @@ export default function ProductForm(props: ProductFormProps) {
             form={f.form}
             set={f.set}
             setAvailableStemTypes={f.setAvailableStemTypes}
-            setError={f.setError}
+            photosUploading={f.photosUploading}
+            setPhotosUploading={f.setPhotosUploading}
           />
           <TouchSelector
             value={f.form.selection}
@@ -91,12 +92,18 @@ export default function ProductForm(props: ProductFormProps) {
           <div className="mt-2.5 flex flex-row flex-wrap items-center justify-start gap-2.5">
             <Button
               onClick={f.handleSubmit}
-              disabled={f.submitting}
+              disabled={f.submitting || f.photosUploading}
               size="lg"
               className="flex-1"
               style={{ backgroundColor: 'var(--primary)', fontWeight: 'var(--fw-bold)' }}
             >
-              {f.submitting ? '처리 중...' : mode === 'create' ? '등록하기' : '저장하기'}
+              {f.photosUploading
+                ? '사진 올리는 중'
+                : f.submitting
+                  ? '처리 중...'
+                  : mode === 'create'
+                    ? '등록하기'
+                    : '저장하기'}
             </Button>
           </div>
         </div>

@@ -115,6 +115,8 @@ export function createRoundPaymentWorld() {
   const issueWriter = new OperationIssueWriterService(firestore, opsAlerts as never);
   const retention = { saveRecord: jest.fn().mockResolvedValue({}) } as never;
   const notifications = { sendToUser: jest.fn().mockResolvedValue(undefined) };
+  // 실제로는 응답 뒤에 보내지만, 시험은 보낸 결과를 바로 보려고 끝날 때까지 기다린다.
+  const notices = { dispatch: (_orderId: string, _label: string, task: () => Promise<void>) => task() };
   const capacity = new OrderCapacityService(firestore);
   const refunds = new PaymentRefundService(firestore, portone as never, issueWriter, retention);
   const chargePayments = new OrderChargePaymentService(firestore, portone as never, issueWriter);
@@ -130,6 +132,8 @@ export function createRoundPaymentWorld() {
       issueWriter,
       retention,
       refunds,
+      undefined,
+      notices as never,
     ),
     refunds,
     chargePayments,
@@ -147,6 +151,7 @@ export function createRoundPaymentWorld() {
     capacity,
     undefined,
     notifications as never,
+    notices as never,
     issueWriter,
   );
   const create = new RoundOrderCreateService(firestore, capacity, retention);

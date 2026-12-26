@@ -36,6 +36,11 @@ import {
   throwDriverOrderStateConflict,
 } from './driver-order-error';
 import { randomUUID } from 'node:crypto';
+import { nightNoticeDecision } from './night-notice';
+import {
+  isLegacyCancellationClaimed,
+  isLegacyCustomerCancellableStatus,
+} from './order-cancellation-state';
 import {
   exceedsDeliveryHoldNoticeLimit,
   groupTransitionNoticeScope,
@@ -45,6 +50,7 @@ import {
   transitionHoldCycle,
 } from './order-transition-notice';
 import { RoundOrderLifecycleService } from './round-order-lifecycle.service';
+import { timestampMillis } from '../sale-rounds/sale-round-state.contract';
 import { releaseLegacyDailyCapacityInTransaction } from '../payments/_lib/legacy-daily-capacity';
 import { releaseLegacyGroupQuantityInTransaction } from './_lib/legacy-group-quantity';
 import { customerOrderLabel } from '../notifications/customer-order-label';
@@ -86,6 +92,8 @@ export class OrdersLifecycleService {
   private readonly logger = new Logger(OrdersLifecycleService.name);
   private readonly driverScope: DriverOrderScopeService;
   private readonly noticeDispatcher: OrderNoticeDispatcher;
+  /** 밤 시간 알림 판단에 쓰는 시계. 시험이 실행 시각에 좌우되지 않게 바꿔 낄 수 있다. */
+  noticeClock: () => number = () => Date.now();
 
   constructor(
     private readonly firestore: FirestoreService,
@@ -493,7 +501,8 @@ export class OrdersLifecycleService {
       // 멱등 키로 한 번만 발송한다.
       const previousStatus = order['status'] as OrderStatus;
       if (previousStatus !== 'PENDING' && previousStatus !== 'CANCELLED') {
-        await this.sendTransitionNotification(
+        // 취소·환불은 끝났으므로 알림 예외가 취소 응답을 실패로 바꾸지 않게 응답 뒤에 보낸다.
+        await this.notifyTransitionAfterCommit(
           order,
           previousStatus,
           'CANCELLED',
@@ -510,7 +519,7 @@ export class OrdersLifecycleService {
 
     // Fast stale guard preserves current 403 contract without side effects.
     // Durable ownership below revalidates fresh state inside transaction before any refund.
-    if (order['status'] !== 'RECRUITING' && order['status'] !== 'CANCELLED') {
+    if (!isLegacyCustomerCancellableStatus(order) && order['status'] !== 'CANCELLED') {
       throw new ForbiddenException('RECRUITING 상태에서만 취소 가능합니다.');
     }
 
@@ -727,25 +736,12 @@ export class OrdersLifecycleService {
 
       let expiredClaim = false;
       if (cancellationStatus === 'REFUNDING') {
-        const refundClaim = cancellation?.['refundClaim'] as
-          | { token?: string; expiresAt?: number }
-          | undefined;
-        if (
-          !refundClaim ||
-          typeof refundClaim.token !== 'string' ||
-          refundClaim.token.length === 0 ||
-          typeof refundClaim.expiresAt !== 'number'
-        ) {
-          return { kind: 'in_progress' };
-        }
-        if (refundClaim.expiresAt > Date.now()) {
-          return { kind: 'in_progress' };
-        }
+        if (isLegacyCancellationClaimed(order, Date.now())) return { kind: 'in_progress' };
         expiredClaim = true;
       }
 
       const retryable = ['LOCAL_FAILED', 'REFUND_FAILED'].includes(cancellationStatus ?? '');
-      const isRecruiting = order['status'] === 'RECRUITING';
+      const isRecruiting = isLegacyCustomerCancellableStatus(order);
       const isCancelledRetry =
         order['status'] === 'CANCELLED' && (retryable || expiredClaim);
       if (!isRecruiting && !isCancelledRetry) {
@@ -1253,6 +1249,14 @@ export class OrdersLifecycleService {
     idempotencyKey?: string,
     extraVariables: Record<string, string> = {},
   ): Promise<void> {
+    // 밤 시간에는 배송 시작 알림을 보내지 않고 배송 완료 알림은 아침 감시 작업에 맡긴다(night-notice.ts).
+    const night = nightNoticeDecision(order, to, timestampMillis(order['deliveredAt']), this.noticeClock());
+    if (night !== 'send') {
+      this.logger.log(
+        `밤 시간이라 고객 알림을 지금 보내지 않습니다 (orderId=${orderId}, ${from}→${to}, ${night})`,
+      );
+      return Promise.resolve();
+    }
     return this.noticeDispatcher.dispatch(orderId, `${from}→${to}`, () =>
       this.sendTransitionNotification(order, from, to, orderId, idempotencyKey, extraVariables),
     );

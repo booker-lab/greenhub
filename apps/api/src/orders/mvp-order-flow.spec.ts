@@ -65,6 +65,7 @@ function makeFirestore(initial: Record<string, RecordData>) {
               ? makeSnap(pending.get(ref.path) ?? records.get(ref.path) ?? null)
               : ref.get(),
           ),
+          getAll: jest.fn((...refs: any[]) => Promise.all(refs.map((ref) => tx.get(ref)))),
           set: jest.fn((ref: { path: string }, data: RecordData, options?: { merge?: boolean }) => {
             if ((ref as { failOrderWrite?: boolean }).failOrderWrite) {
               throw new Error('주문 저장 중단');

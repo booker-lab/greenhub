@@ -28,6 +28,7 @@ import {
 } from './RoundForm.draft';
 import {
   buildSaleRoundItemInputs,
+  isSaveConflict,
   parseKstDateTimeInput,
   readSafeHttpUrl,
   roundEditLockNotice,
@@ -74,6 +75,8 @@ export interface RoundFormProps {
   onUnsavedChange?: (unsaved: boolean | null) => void;
   /** 저장하지 않은 입력 때문에 상태 변경을 막을 때마다 하나씩 는다(0이면 안내 없음) — 안내를 띄우고 저장 버튼으로 데려간다. */
   saveRequest?: number;
+  /** 저장이 409로 거절됐을 때 회차를 새로 불러온다. */
+  onReload?: () => void;
 }
 
 /** 임시저장 복원 안내: 불러옴 / 서버 회차가 더 새로워 버림. */
@@ -96,6 +99,7 @@ export function RoundForm({
   isNew = false,
   onUnsavedChange,
   saveRequest = 0,
+  onReload,
 }: RoundFormProps) {
   const [draft, setDraft] = useState(() => createRoundDraft(round));
   // 입력이 바뀌었는지 비교할 기준(서버 값·새 회차 기본값).
@@ -107,7 +111,9 @@ export function RoundForm({
   const saveButtonRef = useRef<HTMLButtonElement | null>(null);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
   const nameId = useId();
-  const [saveFeedback, setSaveFeedback] = useState<CopyFeedback | null>(null);
+  const [saveFeedback, setSaveFeedback] = useState<(CopyFeedback & { conflict?: boolean }) | null>(
+    null,
+  );
   const [copyFeedback, setCopyFeedback] = useState<CopyFeedback | null>(null);
   const busy = disabled || submitting;
   // 읽기 전용이면 입력을 잠그되 당근 링크 복사는 그대로 쓸 수 있게 둔다.
@@ -392,6 +398,7 @@ export function RoundForm({
       setSaveFeedback({
         kind: 'error',
         message: error instanceof Error ? error.message : '회차를 저장하지 못했습니다.',
+        conflict: isSaveConflict(error),
       });
     } finally {
       savingRef.current = false;
@@ -449,7 +456,17 @@ export function RoundForm({
             role={saveFeedback.kind === 'success' ? 'status' : 'alert'}
           >
             <AlertTitle>{saveFeedback.kind === 'success' ? '저장 완료' : '저장 실패'}</AlertTitle>
-            <AlertDescription>{saveFeedback.message}</AlertDescription>
+            <AlertDescription>
+              {saveFeedback.message}
+              {saveFeedback.conflict && onReload && (
+                <span className="mt-2.5 flex flex-col items-start gap-2.5 break-keep">
+                  <span>새로 불러오면 지금 고친 내용은 사라져요.</span>
+                  <Button type="button" size="xs" variant="light-destructive" onClick={onReload}>
+                    새로 불러오기
+                  </Button>
+                </span>
+              )}
+            </AlertDescription>
           </Alert>
         )}
 

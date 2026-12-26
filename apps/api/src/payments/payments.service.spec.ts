@@ -260,6 +260,7 @@ describe('결제 최종화 경쟁 조건', () => {
       'ORDER_ACCEPTED',
       { orderId: 'order-1', name: expectedName },
       'order-1',
+      'payment-confirmed:order-1',
     );
   });
 
@@ -273,6 +274,7 @@ describe('결제 최종화 경쟁 조건', () => {
       'ORDER_ACCEPTED',
       { orderId: '20261101-000003', name: '홍길동' },
       'order-1',
+      'payment-confirmed:order-1',
     );
   });
 

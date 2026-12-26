@@ -15,7 +15,12 @@ import {
 import { Input } from '@greenhub/ui/components/input';
 import { useCallback, useId, useState } from 'react';
 import { Button } from '../../../../components/Button';
+import { closeWhenIdle } from '../../../../components/dialog-close';
 import { Field, FieldLabel } from '../../../../components/Field';
+import type {
+  OrderCommandFailure,
+  OrderCommandOutcome,
+} from '../../../../hooks/useOrderStatusUpdate.outcome';
 import { useCustomerFaultClosure } from '../_hooks/useCustomerFaultClosure';
 import {
   CUSTOMER_FAULT_CLOSURE_BUTTON_LABEL,
@@ -43,6 +48,12 @@ interface CustomerFaultClosureSectionProps {
   storeId: string | null;
   orderId: string;
   order: ClosureOrder;
+  /** 다른 처리 중이거나 지금 상태를 몰라 새 요청을 막을 때 true. */
+  locked: boolean;
+  /** 결과를 모를 때 주문을 다시 읽는다. */
+  reloadOrder: () => Promise<unknown>;
+  /** 결과를 모르는 채 창을 닫았다는 것을 화면에 알린다. */
+  onUnknown: (failure: OrderCommandFailure) => void;
   /** 종결이 끝난 뒤 주문 상세를 다시 불러온다. */
   onClosed: () => void;
 }
@@ -59,13 +70,16 @@ export function CustomerFaultClosureSection({
   storeId,
   orderId,
   order,
+  locked,
+  reloadOrder,
+  onUnknown,
   onClosed,
 }: CustomerFaultClosureSectionProps) {
   const closed = shouldCheckCustomerFaultClosureSettlement(order);
   // 종결한 주문도 판정을 물어 정산이 없는지(종결 뒤 정산 생성 실패) 확인한다.
   const enabled = closed || shouldCheckCustomerFaultClosure(order);
   const { eligibility, submitting, error, clearError, submit, reconcileSettlement } =
-    useCustomerFaultClosure(storeId, orderId, enabled);
+    useCustomerFaultClosure(storeId, orderId, enabled, reloadOrder);
 
   if (closed) {
     return (
@@ -89,10 +103,12 @@ export function CustomerFaultClosureSection({
       submitting={submitting}
       error={error}
       onClearError={clearError}
+      locked={locked}
       onSubmit={async (memo) => {
-        const ok = await submit(memo);
-        if (ok) onClosed();
-        return ok;
+        const outcome = await submit(memo);
+        if (outcome.kind === 'confirmed') onClosed();
+        if (outcome.kind === 'unknown') onUnknown(outcome);
+        return outcome.kind;
       }}
     />
   );
@@ -165,7 +181,8 @@ interface CustomerFaultClosurePanelProps {
   submitting: boolean;
   error: string | null;
   onClearError: () => void;
-  onSubmit: (memo: string) => Promise<boolean>;
+  locked?: boolean;
+  onSubmit: (memo: string) => Promise<OrderCommandOutcome['kind']>;
 }
 
 /** 판정에 따라 안내 또는 종결 버튼·확인 창을 보여 준다. */
@@ -174,6 +191,7 @@ export function CustomerFaultClosurePanel({
   submitting,
   error,
   onClearError,
+  locked = false,
   onSubmit,
 }: CustomerFaultClosurePanelProps) {
   const [opened, setOpened] = useState(false);
@@ -183,8 +201,7 @@ export function CustomerFaultClosurePanel({
   const close = useCallback(() => {
     setOpened(false);
     setMemo('');
-    onClearError();
-  }, [onClearError]);
+  }, []);
 
   if (!eligibility.eligible) {
     const message = customerFaultClosureBlockedMessage(eligibility);
@@ -201,11 +218,8 @@ export function CustomerFaultClosurePanel({
 
   async function confirm() {
     if (!canSubmitCustomerFaultClosure(memo)) return;
-    const ok = await onSubmit(memo);
-    if (ok) {
-      setOpened(false);
-      setMemo('');
-    }
+    // 거절되면 창에 이유를 보인다. 결과를 모르면 창을 닫고 화면이 알린다.
+    if ((await onSubmit(memo)) !== 'rejected') close();
   }
 
   return (
@@ -218,21 +232,30 @@ export function CustomerFaultClosurePanel({
           {describeCustomerFaultClosureEligible(eligibility)}
         </p>
         <Button
-          onClick={() => setOpened(true)}
+          onClick={() => {
+            onClearError();
+            setOpened(true);
+          }}
+          disabled={locked}
           size="md"
           variant="outline-destructive"
           className="w-full"
         >
           {CUSTOMER_FAULT_CLOSURE_BUTTON_LABEL}
         </Button>
+        {/* 창을 닫은 뒤에도 마지막 실패는 남긴다. 창을 새로 열면 지운다. */}
+        {error && !opened && (
+          <p
+            className={`${TEXT} text-center`}
+            role="alert"
+            style={{ ...smallText, color: 'var(--color-danger)' }}
+          >
+            {error}
+          </p>
+        )}
       </div>
 
-      <Dialog
-        open={opened}
-        onOpenChange={(open) => {
-          if (!open) close();
-        }}
-      >
+      <Dialog open={opened} onOpenChange={closeWhenIdle(submitting, close)}>
         <DialogContent align="top" className="break-keep [overflow-wrap:anywhere]">
           <DialogHeader>
             <DialogTitle className="leading-[1.55] font-bold">
@@ -270,7 +293,12 @@ export function CustomerFaultClosurePanel({
                 >
                   {submitting ? '처리 중...' : '종결 확정'}
                 </Button>
-                <Button onClick={close} variant="outline-gray" className="flex-1">
+                <Button
+                  onClick={close}
+                  disabled={submitting}
+                  variant="outline-gray"
+                  className="flex-1"
+                >
                   닫기
                 </Button>
               </div>
