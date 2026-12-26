@@ -98,6 +98,7 @@ import {
   buildPortonePayMethodRequest,
   readPortonePaymentConfiguration,
 } from '@/lib/portone-config';
+import { randomUuid } from '@/lib/random-uuid';
 import { formatRoundTime } from '@/lib/round-schedule-label';
 import {
   ALREADY_PAID_ITEM_DETAIL,
@@ -511,7 +512,7 @@ function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
         item.deliveryMethod,
         item.requestedDeliveryDate ?? '',
       ].join(':');
-      const clientOrderRequestId = paymentAttemptIds.current.get(itemKey) ?? crypto.randomUUID();
+      const clientOrderRequestId = paymentAttemptIds.current.get(itemKey) ?? randomUuid();
       paymentAttemptIds.current.set(itemKey, clientOrderRequestId);
       transition('creating');
       const res = await fetch(`${API_URL}/stores/${item.storeId}/orders`, {
