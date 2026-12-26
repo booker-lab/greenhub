@@ -29,7 +29,7 @@ import { detachDeliveryPhotosOnHold, hasCurrentCycleDeliveryPhoto } from './deli
 import { deliveryTransitionViolation } from './orders.helpers';
 import {
   isAllowedRedeliveryFee,
-  MAX_REDELIVERY_FEE_KRW,
+  REDELIVERY_FEE_RANGE_MESSAGE,
   type OrderStatus,
   type UpdateStatusDto,
 } from './dto/update-status.dto';
@@ -748,9 +748,7 @@ export class RoundOrderLifecycleService {
       }
       assertDeliveryHoldPolicy(hold);
       if (!isAllowedRedeliveryFee(hold['redeliveryFee'])) {
-        throw new BadRequestException(
-          `재배송비는 0원 이상 ${MAX_REDELIVERY_FEE_KRW.toLocaleString('ko-KR')}원 이하의 정수여야 합니다.`,
-        );
+        throw new BadRequestException(REDELIVERY_FEE_RANGE_MESSAGE);
       }
       update['deliveryHold'] = {
         ...hold,

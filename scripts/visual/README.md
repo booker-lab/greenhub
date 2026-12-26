@@ -42,7 +42,7 @@ node scripts/visual/start.mjs driver --prod      # 운영 빌드(next build && n
 3. 앱을 로컬 Firebase 계약(project `greenhub-local`, 127.0.0.1:8080·9099)으로 띄운다.
 4. 가짜 API `/auth/firebase-token`이 Auth 에뮬레이터용 커스텀 토큰(서명 없음, 클레임은 fixture `firebaseClaims`)을 돌려준다. 그러면 앱이 실제처럼 Firebase에 로그인해 구독한다.
 
-- 필요: Firebase CLI, Java 11 이상(`dev:local`과 같다).
+- 필요: Java 11 이상(`dev:local`과 같다). Firebase CLI는 `pnpm install`이 받는 `scripts`의 `firebase-tools`를 쓰므로 따로 설치하지 않는다.
 - 에뮬레이터 포트(8080·9099)가 `dev:local`과 같아서 둘을 동시에 띄울 수 없다. 포트가 쓰이고 있으면 시작하지 않는다.
 - 에뮬레이터 주소가 127.0.0.1로 고정이라 `--phone`에서는 에뮬레이터를 쓰지 않는다(상품·준비는 빈 화면).
 - 기록: `%TEMP%\greenhub-visual\seller\firebase-emulator.log`

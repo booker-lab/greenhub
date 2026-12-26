@@ -13,12 +13,13 @@ import {
   type StagedOperationIssue,
 } from '../operations/operation-issue-writer.service';
 import { redeliveryFailurePatch, stageRedeliveryFailure } from './_lib/redelivery-failure';
-import { isAllowedRedeliveryFee } from './dto/update-status.dto';
+import { isPayableStoredRedeliveryFee } from './dto/update-status.dto';
 import { isOrderCancellationInProgress } from './order-cancellation-state';
 import {
   CHARGE_PAYMENT_REQUESTED_FIELD,
   isChargeForCurrentHold,
   isCurrentRedeliveryPaymentRequired,
+  readChargeRevision,
 } from './redelivery-resume-gate';
 import { textField } from '../common/text-field';
 
@@ -37,7 +38,6 @@ export class OrderChargesService {
     requesterId: string;
     idempotencyKey: string;
   }) {
-    const chargeId = this.chargeId(input);
     const orderRef = this.firestore.doc(`orders/${input.orderId}`);
     let result: Record<string, unknown> | null = null;
     let failureIssue: StagedOperationIssue | null = null;
@@ -111,6 +111,7 @@ export class OrderChargesService {
         return;
       }
 
+      const chargeId = this.chargeId(input, readChargeRevision(order));
       const chargeRef = this.firestore.doc(`orderCharges/${chargeId}`);
       const existing = await tx.get(chargeRef);
       if (existing.exists) {
@@ -126,8 +127,8 @@ export class OrderChargesService {
         });
         return;
       }
-      const amount = Number(hold['redeliveryFee'] ?? 0);
-      if (!Number.isFinite(amount) || amount <= 0 || !isAllowedRedeliveryFee(amount)) {
+      const amount: unknown = hold['redeliveryFee'];
+      if (!isPayableStoredRedeliveryFee(amount)) {
         throw new BadRequestException('재배송비 금액이 올바르지 않습니다.');
       }
       const now = this.firestore.Timestamp.now();
@@ -181,14 +182,18 @@ export class OrderChargesService {
     return { ...charge, ...reopened };
   }
 
-  private chargeId(input: {
-    storeId: string;
-    orderId: string;
-    requesterId: string;
-    idempotencyKey: string;
-  }) {
+  private chargeId(
+    input: {
+      storeId: string;
+      orderId: string;
+      requesterId: string;
+      idempotencyKey: string;
+    },
+    revision: number,
+  ) {
+    const base = `${input.storeId}:${input.orderId}:${input.requesterId}:${input.idempotencyKey}`;
     return createHash('sha256')
-      .update(`${input.storeId}:${input.orderId}:${input.requesterId}:${input.idempotencyKey}`)
+      .update(revision > 0 ? `${base}:revision-${revision}` : base)
       .digest('hex')
       .slice(0, 32);
   }

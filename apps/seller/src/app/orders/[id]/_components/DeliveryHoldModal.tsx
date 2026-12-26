@@ -26,6 +26,7 @@ import {
   redeliveryFeeAfterResponsibilityChange,
   SELLER_HOLD_REASON_OPTIONS,
 } from '../delivery-hold-form';
+import { FeeInput } from './FeeInput';
 
 interface DeliveryHoldModalProps {
   opened: boolean;
@@ -46,6 +47,8 @@ const TEXT = 'm-0 p-0 text-base font-normal';
 const RADIO_ROW =
   'items-center [&>div:first-child]:shrink-0 [&>div:last-child]:flex-1 [&_label]:flex [&_label]:min-h-11 [&_label]:items-center';
 const GROUP_LABEL = 'inline-block cursor-default text-sm/[1.55] font-bold break-words text-ui-ink';
+// Mantine Input 글자 줄 높이 = 입력칸 높이 - 2px(34px). 날짜·시각 칸은 안쪽 칸이 줄 높이로 세로 위치를 정한다.
+const INPUT_LINE = 'leading-[34px]';
 const REQUIRED = (
   <span className="text-ui-red" aria-hidden>
     {' *'}
@@ -90,99 +93,6 @@ function HoldCheckbox({
         >
           {label}
         </label>
-      </div>
-    </div>
-  );
-}
-
-function Chevron({ up }: { up?: boolean }) {
-  return (
-    <svg
-      viewBox="0 0 15 15"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden
-      style={{ width: 14, height: 14, transform: up ? 'rotate(180deg)' : undefined }}
-    >
-      <path
-        d="M3.13523 6.15803C3.3241 5.95657 3.64052 5.94637 3.84197 6.13523L7.5 9.56464L11.158 6.13523C11.3595 5.94637 11.6759 5.95657 11.8648 6.15803C12.0536 6.35949 12.0434 6.67591 11.842 6.86477L7.84197 10.6148C7.64964 10.7951 7.35036 10.7951 7.15803 10.6148L3.15803 6.86477C2.95657 6.67591 2.94637 6.35949 3.13523 6.15803Z"
-        fill="currentColor"
-        fillRule="evenodd"
-        clipRule="evenodd"
-      />
-    </svg>
-  );
-}
-
-// Mantine Input 글자 줄 높이 = 입력칸 높이 - 2px(34px). 날짜·시각 칸은 안쪽 칸이 줄 높이로 세로 위치를 정한다.
-const INPUT_LINE = 'leading-[34px]';
-
-const FEE_STEP = 1000;
-const CONTROL =
-  'flex h-[17px] w-full flex-[0_0_50%] cursor-pointer appearance-none items-center justify-center border-0 border-s border-solid border-s-input bg-transparent p-0 text-ui-ink hover:bg-ui-gray-0 disabled:cursor-not-allowed disabled:bg-transparent disabled:text-ui-gray-5 disabled:opacity-60';
-
-/** Mantine NumberInput(min 0, step 1000, 천 단위 ',', 끝에 '원', 위·아래 버튼). */
-function FeeInput({
-  id,
-  value,
-  disabled,
-  onChange,
-}: {
-  id: string;
-  value: string | number;
-  disabled: boolean;
-  onChange: (value: string | number) => void;
-}) {
-  const current = typeof value === 'number' ? value : value === '' ? null : Number(value);
-  const display =
-    current === null || Number.isNaN(current) ? '' : `${current.toLocaleString('en-US')}원`;
-  const step = (direction: 1 | -1) => {
-    const next = Math.max(0, (current ?? 0) + direction * FEE_STEP);
-    onChange(next);
-  };
-  return (
-    <div className="relative">
-      <Input
-        id={id}
-        type="text"
-        inputMode="decimal"
-        value={display}
-        disabled={disabled}
-        onChange={(event) => {
-          const digits = event.currentTarget.value.replace(/[^0-9]/g, '');
-          onChange(digits === '' ? '' : Number(digits));
-        }}
-        className={`pe-6 ${INPUT_LINE}`}
-      />
-      <div
-        className="absolute end-px top-px bottom-px z-[1] flex w-6 items-center justify-center rounded-e-lg text-ui-gray-6"
-        style={{ pointerEvents: disabled ? 'none' : undefined }}
-      >
-        <div className="ms-auto flex h-[34px] w-full max-w-[23.8px] flex-col">
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-hidden
-            disabled={disabled}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => step(1)}
-            className={`${CONTROL} rounded-none rounded-se-[15px]`}
-          >
-            <Chevron up />
-          </button>
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-hidden
-            // Mantine은 값이 숫자이고 최소값(0) 이하일 때만 아래 버튼을 끈다(빈 칸이면 켜 둔다).
-            disabled={disabled || (current !== null && current <= 0)}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => step(-1)}
-            className={`${CONTROL} rounded-none rounded-ee-[15px]`}
-          >
-            <Chevron />
-          </button>
-        </div>
       </div>
     </div>
   );
