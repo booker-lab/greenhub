@@ -20,7 +20,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import ProductPhoto from '@/components/ProductPhoto';
 import { Button } from '@/components/Button';
 import GiftFields, { type GiftState } from '@/components/benchmark/GiftFields';
 import PackageLabelFields, {
@@ -34,6 +33,7 @@ import PageFrame, {
   TWO_COLUMNS,
 } from '@/components/PageFrame';
 import PaymentMethodPicker from '@/components/PaymentMethodPicker';
+import ProductPhoto from '@/components/ProductPhoto';
 import { type CartItem, isRoundCartItem } from '@/hooks/useCart';
 import type { PaymentMethod } from '@/hooks/usePayment';
 import {

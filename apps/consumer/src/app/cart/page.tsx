@@ -7,14 +7,20 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { signIn, useSession } from 'next-auth/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import ProductPhoto from '@/components/ProductPhoto';
 import { Button, ButtonLabel, ButtonLink } from '@/components/Button';
 import { CartArrivalLine, CartUpsell, IcheonPrecheck } from '@/components/benchmark/CartExtras';
 import DeadlineStrip from '@/components/DeadlineStrip';
 import EmptyStateIcon from '@/components/EmptyStateIcon';
 import PageFrame, { PURCHASE_BAR, TITLE_STYLE, TWO_COLUMNS } from '@/components/PageFrame';
+import ProductPhoto from '@/components/ProductPhoto';
 import RoundFullNotice from '@/components/RoundFullNotice';
-import { type CartItem, isRoundCartItem, type RoundCartItem, useCart, useCartReady } from '@/hooks/useCart';
+import {
+  type CartItem,
+  isRoundCartItem,
+  type RoundCartItem,
+  useCart,
+  useCartReady,
+} from '@/hooks/useCart';
 import { usePendingRoundOrder } from '@/hooks/usePendingRoundOrder';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { getApiBaseUrl } from '@/lib/api-base-url';
@@ -784,7 +790,10 @@ export default function CartPage() {
                           {!isGuest &&
                             (held ? (
                               <p className="m-0 mt-0.5 flex p-0">
-                                <StatusDot size={13} className="leading-[1.4] font-bold whitespace-normal">
+                                <StatusDot
+                                  size={13}
+                                  className="leading-[1.4] font-bold whitespace-normal"
+                                >
                                   {PENDING_ROUND_ORDER_ITEM_LABEL}
                                 </StatusDot>
                               </p>
@@ -921,11 +930,7 @@ export default function CartPage() {
               {isRoundCart && !isGuest ? '결제할 상품' : '상품'}{' '}
               {isGuest ? items.reduce((sum, item) => sum + item.quantity, 0) : payCount}개
             </p>
-            {isRoundCart && (
-              <p className="m-0">
-                {payAmount.toLocaleString('ko-KR')}원
-              </p>
-            )}
+            {isRoundCart && <p className="m-0">{payAmount.toLocaleString('ko-KR')}원</p>}
           </div>
           {/* 하단 고정 바(2026-11-20 사용자 결정 Q1-A): 총 결제 금액과 결제 버튼이 하단 메뉴 바로 위에 붙어 보인다. */}
           <div
