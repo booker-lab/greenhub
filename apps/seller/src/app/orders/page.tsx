@@ -1,7 +1,7 @@
 'use client';
 
 import type { SaleType } from '@greenhub/shared';
-import { ListFilter, RefreshCcw, Search } from 'lucide-react';
+import { ListFilter, RefreshCcw } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import {
   type ComponentProps,
@@ -9,7 +9,6 @@ import {
   useDeferredValue,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from 'react';
 import { StartChecklistCard } from '@/app/_components/StartChecklistCard';
@@ -25,7 +24,7 @@ import { EmptyState, ErrorState, isUnread, LoadingState } from '@/components/Sta
 import { useGroupConfigs } from '@/hooks/useGroupConfigs';
 import { useIsWide } from '@/hooks/useIsWide';
 import { useOrderArchive } from '@/hooks/useOrderArchive';
-import { useOrderPhoneSearch } from '@/hooks/useOrderPhoneSearch';
+import { useOrderServerSearch } from '@/hooks/useOrderServerSearch';
 import {
   ACTIVE_SELLER_ORDERS_QUERY,
   SELLER_ORDERS_POLL_INTERVAL_MS,
@@ -50,7 +49,7 @@ import {
   type OrderGroup,
   tabOfScope,
 } from './_constants';
-import { isOrderSearch, phoneSearchDigits } from './order-search';
+import { isOrderSearch, serverSearchQuery } from './order-search';
 import { buildOrdersRoundFilterUrl, readOrdersDeepLink } from './orders-deep-link';
 import {
   currentStatusOption,
@@ -101,9 +100,7 @@ export default function OrdersPage() {
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchOpen, setSearchOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
-  const searchRef = useRef<HTMLInputElement>(null);
   // 입력창은 글자마다 바로 바뀌고, 목록 다시 계산·카드 렌더는 입력이 멈출 때 따라온다.
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [roundFilter, setRoundFilter] = useState<string | null>(null);
@@ -131,15 +128,15 @@ export default function OrdersPage() {
   const { loading, refreshing, error } = base;
   // 한 번도 읽지 못했으면 0건이 아니라 모르는 것이라 건수를 쓰지 않는다.
   const unread = isUnread(error, base.hasLoaded);
-  const phoneSearch = useOrderPhoneSearch(storeId, phoneSearchDigits(searchQuery));
-  const { phoneMatchIds, phoneOrders } = phoneSearch;
+  const serverSearch = useOrderServerSearch(storeId, serverSearchQuery(searchQuery));
+  const { matchIds: serverMatchIds, orders: serverOrders } = serverSearch;
   const orders = useMemo(() => {
     const known = roundFilter
       ? base.orders
       : mergeActiveAndArchivedOrders(base.orders, archive.orders);
-    // 전화 검색은 서버가 모든 주문에서 찾아 준다. 아직 받지 않은 끝난 주문도 결과에 넣는다.
-    return phoneOrders ? mergeActiveAndArchivedOrders(known, phoneOrders) : known;
-  }, [roundFilter, base.orders, archive.orders, phoneOrders]);
+    // 전화번호와 주소는 서버가 모든 주문에서 찾아 준다. 아직 받지 않은 끝난 주문도 결과에 넣는다.
+    return serverOrders ? mergeActiveAndArchivedOrders(known, serverOrders) : known;
+  }, [roundFilter, base.orders, archive.orders, serverOrders]);
   // 끝난 주문을 아직 다 받지 않았으면 끝난 주문 건수를 확정하지 않는다(받은 것만 세면 실제보다 적다).
   const archiveCountsIncomplete = !roundFilter && (!archive.loaded || archive.hasMore);
   // 끝난 주문의 첫 페이지를 받기 전에는 빈 목록 대신 불러오는 중으로 보인다.
@@ -201,7 +198,7 @@ export default function OrdersPage() {
         customFrom,
         customTo,
         groupConfigMap,
-        search: { query: deferredSearchQuery, phoneMatchIds },
+        search: { query: deferredSearchQuery, serverMatchIds },
       }),
     [
       fetchInput,
@@ -214,7 +211,7 @@ export default function OrdersPage() {
       customTo,
       groupConfigMap,
       deferredSearchQuery,
-      phoneMatchIds,
+      serverMatchIds,
     ],
   );
   const { priorityCounts, scopedGroupCounts, customInvalid, filteredOrders, groupedOrders } = view;
@@ -318,30 +315,11 @@ export default function OrdersPage() {
   );
   const searchInput = (
     <OrderSearchInput
-      inputRef={searchRef}
       value={searchQuery}
       onChange={setSearchQuery}
-      phoneSearching={phoneSearch.searching}
-      phoneSearchError={phoneSearch.error}
+      serverSearching={serverSearch.searching}
+      serverSearchError={serverSearch.error}
     />
-  );
-  const searchButton = (
-    <IconButton
-      aria-label="검색"
-      aria-expanded={searchOpen || searching}
-      onClick={() => {
-        if (searchOpen || searching) {
-          setSearchOpen(false);
-          setSearchQuery('');
-        } else {
-          setSearchOpen(true);
-          // 입력 칸이 그려진 다음 초점을 옮긴다.
-          requestAnimationFrame(() => searchRef.current?.focus());
-        }
-      }}
-    >
-      <Search className="size-5" aria-hidden />
-    </IconButton>
   );
   const filterButton = (
     <IconButton
@@ -374,7 +352,6 @@ export default function OrdersPage() {
                 aria-hidden
               />
             </IconButton>
-            {!wide && searchButton}
             {!wide && filterButton}
           </div>
         }
@@ -413,7 +390,6 @@ export default function OrdersPage() {
               setStatusFilter(tabStatusFilter(tab));
               // 검색 결과에서 탭을 누르면 그 탭 전체로 돌아간다.
               setSearchQuery('');
-              setSearchOpen(false);
             }}
           />
           {wide && (
@@ -426,7 +402,7 @@ export default function OrdersPage() {
 
         {!wide && (
           <>
-            {(searchOpen || searching) && searchInput}
+            {searchInput}
             <div className="-my-1 flex justify-end">{connectionStatus}</div>
           </>
         )}
@@ -521,7 +497,7 @@ export default function OrdersPage() {
           !blocked &&
           !failedEmpty &&
           !(archiveView && archive.error && !archive.loaded) &&
-          !(searching && phoneSearch.searching) &&
+          !(searching && serverSearch.searching) &&
           filteredOrders.length === 0 && (
             <EmptyState
               text={searching ? '검색어와 맞는 주문이 없습니다' : '현재 해당 주문이 없습니다'}

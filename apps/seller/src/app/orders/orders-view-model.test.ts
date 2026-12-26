@@ -660,7 +660,7 @@ describe('통합 검색', () => {
     const vm = buildOrdersViewModel({
       ...base,
       orders,
-      search: { query: '5678', phoneMatchIds: new Set([phoneHit.id]) },
+      search: { query: '5678', serverMatchIds: new Set([phoneHit.id]) },
     });
     expect(vm.filteredOrders.map((o) => o.id)).toEqual([phoneHit.id]);
   });

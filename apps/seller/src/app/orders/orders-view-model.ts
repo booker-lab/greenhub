@@ -27,7 +27,7 @@ export type InDeliverySubFilter = 'ALL' | 'DELIVERING' | 'HUB_ARRIVED';
 /** 이름·전화·주문번호 통합 검색 — 전화는 서버가 찾아 준 주문 id 집합으로 전달한다 */
 export interface OrdersSearch {
   query: string;
-  phoneMatchIds?: ReadonlySet<string> | null;
+  serverMatchIds?: ReadonlySet<string> | null;
 }
 
 export interface OrdersListFilter {
@@ -286,7 +286,7 @@ export function buildOrdersScopedViewModel(input: OrdersScopedViewInput): Orders
   } = input;
   const dateRange = resolveOrdersDateRange(saleType, datePreset, activeTab, customFrom, customTo);
   const searchedOrders = search
-    ? filterOrdersBySearch(saleTypeOrders, search.query, search.phoneMatchIds)
+    ? filterOrdersBySearch(saleTypeOrders, search.query, search.serverMatchIds)
     : saleTypeOrders;
   const filteredOrders =
     search && isOrderSearch(search.query)
