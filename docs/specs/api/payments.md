@@ -118,6 +118,7 @@ webhook-signature
 - HMAC SHA-256 signature를 timing-safe 비교
 - 검증 실패 시 `401` 계열 실패
 - 검증 실패는 요청마다 audit 문서를 쓰지 않는다. controller가 요청 값(header·body) 없이 60초 구간마다 이유(`missing_credentials`·`timestamp_out_of_range`·`signature_mismatch`)를 담은 경고 한 줄과 직전 구간에 묶인 건수만 로그로 남긴다.
+- 헤더 세 개가 모두 있는데 서명이 맞지 않으면(`signature_mismatch`) 운영 텔레그램으로 1시간에 한 번 알린다. 요청 값은 싣지 않고, 응답을 기다리게 하지 않으며, 알림이 실패해도 응답은 그대로다.
 
 과거 문서의 “웹훅 인증 미적용, IP allowlist 권장만” 설명은 현행 계약이 아니다.
 
