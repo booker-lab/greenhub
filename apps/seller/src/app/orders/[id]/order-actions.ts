@@ -1,4 +1,5 @@
 import { isNonRedeliverableHoldReason, type Order } from '@greenhub/shared';
+import { isCancellationStopped, isCancellationUnfinished } from '../../../lib/order-cancellation';
 import { CANCELLABLE_STATUSES } from './_lib';
 
 // 주문 상세 하단 버튼 — 상태별로 판매자에게 허용된 전이(API orders.helpers.ts SELLER_TRANSITIONS)만 보인다.
@@ -22,9 +23,24 @@ export interface OrderDetailActions {
 export function resolveOrderDetailActions(
   order: Pick<
     Order,
-    'status' | 'deliveryMethod' | 'roundId' | 'redeliveryPayment' | 'deliveryHold'
+    | 'status'
+    | 'deliveryMethod'
+    | 'roundId'
+    | 'redeliveryPayment'
+    | 'deliveryHold'
+    | 'cancellationProgress'
   >,
 ): OrderDetailActions {
+  // 취소가 끝나지 않은 주문은 서버가 다른 전이를 거절한다. 멈춘 취소만 취소를 다시 눌러 이어 갈 수 있다.
+  if (isCancellationUnfinished(order)) {
+    return {
+      prepare: false,
+      shipParcel: false,
+      hold: false,
+      releaseHold: false,
+      cancel: isCancellationStopped(order) && CANCELLABLE_STATUSES.includes(order.status),
+    };
+  }
   // 회차 주문은 회차 ID로 가린다. 판매자 상세 응답(seller-order-read-model)에는 schemaVersion이 없다.
   const isRoundDirect =
     typeof order.roundId === 'string' &&

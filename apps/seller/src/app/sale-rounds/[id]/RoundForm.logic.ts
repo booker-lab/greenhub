@@ -23,6 +23,11 @@ export function parseKstDateTimeInput(value: string): string | null {
   return parsed.toISOString();
 }
 
+/** 서버가 409로 거절한 저장인지. 회차가 그사이 바뀌어 같은 내용을 다시 보내도 되지 않으므로 새로 불러와야 한다. */
+export function isSaveConflict(error: unknown): boolean {
+  return error instanceof Error && (error as Error & { status?: unknown }).status === 409;
+}
+
 const ORDER_OPEN_FORMAT = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',
   month: 'long',

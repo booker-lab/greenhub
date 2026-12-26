@@ -35,7 +35,7 @@ import {
   useOrders,
 } from '@/hooks/useOrders';
 import { useReceivable } from '@/hooks/useReceivable';
-import { useRoundDetails } from '@/hooks/useRoundDetails';
+import { useRoundPurchaseDetails } from '@/hooks/useRoundPurchaseDetails';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { useStartChecklist } from '@/hooks/useStartChecklist';
 import { useStoreOperationIssues } from '@/hooks/useStoreOperationIssues';
@@ -67,6 +67,7 @@ export default function TodayPage() {
     loading,
     refreshing,
     error,
+    hasLoaded: ordersHasLoaded,
     groupCounts,
     refresh: refreshOrders,
   } = useOrders(storeId, ACTIVE_SELLER_ORDERS_QUERY, {
@@ -80,7 +81,10 @@ export default function TodayPage() {
   }
   const archivedCounts = useOrderSummary(storeId, ordersVersion);
   const statusCounts = {
-    ...groupCounts,
+    // 주문을 받기 전이거나 받지 못했으면 0건이 아니라 '—'로 보인다.
+    ACTION_REQUIRED: ordersHasLoaded ? groupCounts.ACTION_REQUIRED : null,
+    WAITING: ordersHasLoaded ? groupCounts.WAITING : null,
+    IN_DELIVERY: ordersHasLoaded ? groupCounts.IN_DELIVERY : null,
     DONE: archivedCounts?.DONE ?? null,
     CANCELLED: archivedCounts?.CANCELLED ?? null,
   };
@@ -91,7 +95,7 @@ export default function TodayPage() {
     retry: retryProducts,
     hasLoaded: productsHasLoaded,
   } = useStoreProducts(storeId);
-  const { openIssues } = useStoreOperationIssues();
+  const operationIssues = useStoreOperationIssues();
   const saleRounds = useSaleRounds({ pollIntervalMs: SELLER_ORDERS_POLL_INTERVAL_MS });
   const startChecklist = useStartChecklist(storeId, session?.user.accessToken, saleRounds);
   const salesMode = useStoreSalesMode(storeId, session?.user.accessToken);
@@ -121,13 +125,14 @@ export default function TodayPage() {
     () => (round ? filterRoundOrders(orders, round.id) : []),
     [orders, round],
   );
-  // 주문이 바뀌면 상품별 수량도 바뀌므로 회차 집계 값이 달라질 때 다시 읽는다.
-  const roundDetails = useRoundDetails(
+  // 1분마다 다시 읽고, 주문이 바뀌면 상품별 수량도 바뀌므로 회차 집계 값이 달라지면 바로 다시 읽는다.
+  const roundDetails = useRoundPurchaseDetails(
     storeId,
     accessToken,
     round ? [round.id] : [],
     round && [round.updatedAt, round.status, round.counters.orderedItemQuantity].join('/'),
   );
+  const roundDetail = roundDetails.details.find((item) => item.round.id === round?.id);
   const prep = useMemo(() => aggregatePrep(orders, products), [orders, products]);
   const receivable = useReceivable(saleRounds, ordersVersion);
 
@@ -184,7 +189,8 @@ export default function TodayPage() {
         <TodayRoundCard
           key={round.id}
           round={round}
-          detail={roundDetails.details.find((item) => item.id === round.id) ?? null}
+          detail={roundDetail?.round ?? null}
+          readAt={roundDetail?.readAt ?? null}
           detailFailed={roundDetails.failed}
           onRetryDetail={roundDetails.retry}
           orders={roundOrders}
@@ -277,11 +283,17 @@ export default function TodayPage() {
             {renderTodo()}
             <TodayTasks
               orders={orders}
-              ordersReady={ordersReady}
+              ordersReady={ordersReady && !error}
               products={products}
               productsError={productsError}
               productsTrustworthy={productsTrustworthy}
-              openIssueCount={openIssues.length}
+              openIssueCount={operationIssues.openIssues.length}
+              unreadableIssueCount={operationIssues.unreadableCount}
+              issuesRead={{
+                hasLoaded: operationIssues.hasLoaded,
+                error: operationIssues.error,
+                onRetry: () => void operationIssues.reload(),
+              }}
               startSetupIncomplete={!startChecklist.allDone}
               cardRoundId={ordersReady ? (round?.id ?? null) : null}
               cancellingRounds={saleRounds.rounds.filter(isRoundCancelling)}

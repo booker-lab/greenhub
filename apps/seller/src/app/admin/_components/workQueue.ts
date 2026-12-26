@@ -16,7 +16,7 @@ import {
 } from '@greenhub/shared';
 import type { ChipTone } from '../../../components/StatusChip';
 import { HOLD_REASON_LABEL } from '../../orders/[id]/delivery-hold-form';
-import { describeIssue, ISSUE_LABELS } from '../../orders/[id]/operation-issues';
+import { describeIssue, ISSUE_LABELS, isKnownIssueType } from '../../orders/[id]/operation-issues';
 import { isRefundable, ORDER_STATUS_TABS } from '../orders/_lib';
 import { transferablePayout } from '../settlements/_lib';
 import { formatAdminDate, formatAdminDateTime } from './adminFormat';
@@ -364,6 +364,8 @@ function issueRow(
   stalledOrderIds: ReadonlySet<string>,
 ): WorkQueueRow {
   const orderNumber = row.orderId ? (orderNumbers.get(row.orderId) ?? null) : null;
+  // 서버가 이 앱보다 먼저 보낸 새 종류도 이름과 할 일을 비우지 않는다.
+  const type = isKnownIssueType(row.type) ? row.type : 'UNKNOWN';
   let actions: WorkQueueAction[];
   if (own) {
     actions = row.orderId ? [sellerOrderAction(row.orderId)] : [];
@@ -385,7 +387,7 @@ function issueRow(
   );
   return {
     key: row.id,
-    title: ISSUE_LABELS[row.type] ?? '운영 기록',
+    title: ISSUE_LABELS[type],
     sub: subParts([
       storeText(row.storeName),
       orderNumber && `주문 ${orderNumber}`,
@@ -396,7 +398,10 @@ function issueRow(
     detail:
       row.type === 'ORDER_CANCELLATION_STALLED'
         ? '결제된 주문의 취소·환불이 중간에 멈췄습니다. 환불을 끝낸 뒤 이 기록을 닫습니다.'
-        : describeIssue(row.type, 'admin'),
+        : // 모르는 종류의 설명은 판매자에게 하는 말이다. 여기서는 아래 note가 할 일을 알린다.
+          type === 'UNKNOWN'
+          ? undefined
+          : describeIssue(type, 'admin'),
     actions,
     note: !resolve
       ? '화면에서 닫을 수 없는 기록입니다. 조치를 마치면 기술 담당자에게 알리세요.'

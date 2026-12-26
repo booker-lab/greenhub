@@ -9,6 +9,7 @@ import {
 } from '@greenhub/ui/components/dialog';
 import { Textarea } from '@greenhub/ui/components/textarea';
 import { Button } from '../../../../components/Button';
+import { closeWhenIdle } from '../../../../components/dialog-close';
 
 interface CancelOrderModalProps {
   opened: boolean;
@@ -39,12 +40,7 @@ export function CancelOrderModal({
   note,
 }: CancelOrderModalProps) {
   return (
-    <Dialog
-      open={opened}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
+    <Dialog open={opened} onOpenChange={closeWhenIdle(actionLoading, onClose)}>
       <DialogContent align="top" className="break-keep [overflow-wrap:anywhere]">
         <DialogHeader>
           <DialogTitle className="leading-[1.55] font-bold">{title}</DialogTitle>
@@ -75,6 +71,7 @@ export function CancelOrderModal({
               onChange={(e) => setCancelReason(e.target.value)}
               placeholder="취소 사유 입력 (최소 5자)"
               rows={3}
+              disabled={actionLoading}
               className="rounded-[8px]"
             />
             {cancelReason.length > 0 && cancelReason.trim().length < 5 && (
@@ -102,7 +99,12 @@ export function CancelOrderModal({
               >
                 {actionLoading ? '처리 중...' : '취소 확정'}
               </Button>
-              <Button onClick={onClose} variant="outline-gray" className="h-11 flex-1">
+              <Button
+                onClick={onClose}
+                disabled={actionLoading}
+                variant="outline-gray"
+                className="h-11 flex-1"
+              >
                 닫기
               </Button>
             </div>

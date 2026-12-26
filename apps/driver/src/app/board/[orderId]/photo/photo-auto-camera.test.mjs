@@ -29,16 +29,19 @@ test('사진이 대기 중이거나, 이미 켰거나 사진을 고르는 중이
 });
 
 test('촬영 화면은 주문 상태와 대기열을 확인한 뒤 한 번만 켠다', () => {
-  const at = source.indexOf('async function openCameraOnArrival(');
+  const at = source.indexOf('if (!isRoundDirect || !queueReady) return;');
   assert.ok(at !== -1);
-  const block = source.slice(at, source.indexOf('\n  }\n', at));
-  assert.ok(block.indexOf('findPendingPhoto(userId, orderId)') < block.indexOf('startCamera()'));
-  assert.match(block, /signal\.aborted/);
-  assert.match(block, /shouldOpenCameraOnArrival\(\{/);
+  const block = source.slice(at, source.indexOf('\n  }, [', at));
+  assert.match(source, /const queueReady = pendingPhotos\.ready;/);
+  assert.match(
+    block,
+    /shouldOpenCameraOnArrival\(\{\s*orderStatus,\s*hasPendingPhoto: showPendingPanel,/,
+  );
+  assert.match(block, /if \(showPendingPanel\) cameraUsedRef\.current = true;/);
+  assert.match(block, /if \(open\) void startCamera\(\);/);
   // 직접 켜기·사진 고르기·자동 켜기 모두 "썼음"으로 남겨 두 번 켜지 않는다.
   const start = source.slice(source.indexOf('async function startCamera()'));
   assert.match(start.slice(0, 200), /cameraUsedRef\.current = true;/);
-  assert.match(source, /cameraUsedRef\.current = true;\s*fileInputRef\.current\?\.click\(\);/);
-  // 회차 직배송만이다. 상태는 화면을 열 때의 기사 주문 조회에서 읽는다.
-  assert.match(source, /void openCameraOnArrival\(loaded\.status, controller\.signal\);/);
+  assert.match(source, /cameraUsedRef\.current = true;\s*cameraAppInputRef\.current\?\.click\(\);/);
+  assert.match(source, /cameraUsedRef\.current = true;\s*albumInputRef\.current\?\.click\(\);/);
 });

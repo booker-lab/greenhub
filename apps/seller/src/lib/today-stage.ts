@@ -1,5 +1,6 @@
-import type { SaleRound } from '@greenhub/shared';
-import type { RoundOrderCounts } from './round-orders';
+import type { Order, SaleRound } from '@greenhub/shared';
+import { isCancellationUnfinished } from './order-cancellation';
+import { countRoundOrders, type RoundOrderCounts } from './round-orders';
 
 // "오늘" 화면의 지금 할 일(ui-redesign-plan.md §5.4). 회차 상태·일정과 그 회차의 진행 중 주문 건수만 본다.
 
@@ -22,6 +23,8 @@ export type TodayStage =
   | 'HELD'
   /** 결제 대기만 남았다 */
   | 'PAYMENT'
+  /** 취소가 끝나지 않은 주문만 남았다 */
+  | 'CANCELLING'
   /** 남은 주문이 없다 — 회차 완료를 누를 차례 */
   | 'FINISHED';
 
@@ -35,6 +38,7 @@ export const TODAY_STAGE_STEP: Record<TodayStage, number> = {
   DELIVERING: 4,
   HELD: 4,
   PAYMENT: 4,
+  CANCELLING: 4,
   FINISHED: 5,
 };
 
@@ -78,11 +82,32 @@ export function orderTodayRounds<T extends TodayRound>(
     .sort((a, b) => rank(a) - rank(b) || due(a) - due(b));
 }
 
+/** 취소가 끝나지 않아 회차를 끝내지 못하게 하는 주문. 배송을 마친 주문의 환불은 회차를 끝내는 데 걸리지 않는다. */
+export function blocksRoundEnd(order: Pick<Order, 'status' | 'cancellationProgress'>): boolean {
+  const { DONE, CANCELLED } = countRoundOrders([order]).byBucket;
+  return isCancellationUnfinished(order) && DONE + CANCELLED === 0;
+}
+
+/**
+ * 할 일을 정할 때 세는 이 회차 주문. 취소가 끝나지 않은 주문은 포장하거나 보낼 것이 아니므로 counts에서 빼고,
+ * 회차를 끝내지 못하게 하는 것만 cancelling으로 따로 센다.
+ */
+export function countTodayOrders(
+  orders: ReadonlyArray<Pick<Order, 'status' | 'cancellationProgress'>>,
+): { counts: RoundOrderCounts; cancelling: number } {
+  return {
+    counts: countRoundOrders(orders.filter((order) => !isCancellationUnfinished(order))),
+    cancelling: orders.filter(blocksRoundEnd).length,
+  };
+}
+
 /** 회차 상태와 진행 중 주문 건수로 지금 단계를 정한다. 진행 중이 아닌 회차는 null. */
 export function resolveTodayStage(
   round: Pick<SaleRound, 'status' | 'schedule'>,
   counts: RoundOrderCounts,
   now: number,
+  /** 취소가 끝나지 않은 주문 수. 서버는 이 주문이 남아 있으면 회차를 끝내지 않는다. */
+  cancelling = 0,
 ): TodayStage | null {
   if (round.status === 'SCHEDULED') return 'SCHEDULED';
   if (round.status === 'OPEN') return 'OPEN';
@@ -93,6 +118,7 @@ export function resolveTodayStage(
   if (PREPARING > 0) return 'READY';
   if (HELD > 0) return 'HELD';
   if (PAYMENT_PENDING > 0) return 'PAYMENT';
+  if (cancelling > 0) return 'CANCELLING';
   return 'FINISHED';
 }
 

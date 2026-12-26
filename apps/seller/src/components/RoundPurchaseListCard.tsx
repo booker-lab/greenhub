@@ -5,7 +5,7 @@ import { useSession } from 'next-auth/react';
 import type { ReactNode } from 'react';
 import { useMarketSummaries } from '@/hooks/useMarketPrices';
 import { estimatePurchase, formatWon, MARKET_PRICE_SOURCE } from '@/lib/market-price';
-import { buildRoundPurchaseList } from '@/lib/round-purchase-list';
+import { buildRoundPurchaseList, formatPurchaseReadAt } from '@/lib/round-purchase-list';
 import { HINT } from './form-parts';
 import { WorkCard } from './WorkCard';
 
@@ -15,11 +15,14 @@ export function RoundPurchaseListCard({
   round,
   title = '구매 목록',
   aside,
+  readAt,
 }: {
   round: Pick<SaleRound, 'name' | 'counters' | 'storeId'> & { items: SaleRoundItem[] };
   title?: string;
   /** 제목 줄 오른쪽(회차 보기 링크 등). */
   aside?: ReactNode;
+  /** 수량을 서버에서 읽은 시각(ms). */
+  readAt: number;
 }) {
   const list = buildRoundPurchaseList(round);
   const { data: session } = useSession();
@@ -36,7 +39,12 @@ export function RoundPurchaseListCard({
 
   return (
     <WorkCard title={title} aside={aside}>
-      <p className={`${HINT} mt-0.5`}>결제가 끝난 주문 기준이에요. 취소·환불되면 바로 빠져요.</p>
+      <p className={`${HINT} mt-0.5`}>
+        <span className="block font-bold text-foreground tabular-nums">
+          {formatPurchaseReadAt(readAt)}
+        </span>
+        결제가 끝난 주문 기준이에요. 취소·환불되면 바로 빠져요.
+      </p>
       <div className="mt-1.5">
         {list.lines.map((line, index) => (
           <div

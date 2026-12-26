@@ -49,7 +49,10 @@ export type AdminAuditAction =
   | 'store.payout_account.updated'
   // 판매자(또는 관리자)가 옵션 재고 품목(직접 출력한 화분 등)을 만들거나 수량·이름을 바꿈.
   | 'store.option_stock.created'
-  | 'store.option_stock.updated';
+  | 'store.option_stock.updated'
+  // 판매자(또는 관리자)가 결제 전 재배송비를 고치거나 받지 않기로 함.
+  | 'store.redelivery_fee.changed'
+  | 'store.redelivery_fee.waived';
 
 export type AdminAuditTargetType =
   | 'store'

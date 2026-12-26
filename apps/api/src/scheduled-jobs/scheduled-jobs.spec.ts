@@ -12,6 +12,7 @@ import { EngagementService } from '../engagement/engagement.service';
 import { MarketPricesService } from '../market-prices/market-prices.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { OpsDigestService } from '../ops-alerts/ops-digest.service';
+import { OpsWatchService } from '../ops-watch/ops-watch.service';
 import { OrderChargePaymentService } from '../payments/order-charge-payment.service';
 import { PaymentsService } from '../payments/payments.service';
 import { RetentionService } from '../retention/retention.service';
@@ -49,6 +50,7 @@ function makeServices() {
     retention: { runScheduledPurge: jest.fn().mockResolvedValue({ skipped: true }) },
     engagement: { runScheduledPartnerInquiryPurge: jest.fn().mockResolvedValue(undefined) },
     opsDigest: { sendDailyDigest: jest.fn().mockResolvedValue(undefined) },
+    opsWatch: { run: jest.fn().mockResolvedValue(undefined) },
     marketPrices: { runScheduledIngest: jest.fn().mockResolvedValue(undefined) },
   };
 }
@@ -69,6 +71,7 @@ async function makeApp(config: Record<string, string>, verify: SchedulerIdTokenV
       { provide: RetentionService, useValue: services.retention },
       { provide: EngagementService, useValue: services.engagement },
       { provide: OpsDigestService, useValue: services.opsDigest },
+      { provide: OpsWatchService, useValue: services.opsWatch },
       { provide: MarketPricesService, useValue: services.marketPrices },
     ],
   }).compile();
@@ -110,7 +113,7 @@ describe('Cloud Scheduler 정기 작업 경로', () => {
     expect(harness.services.notifications.processGroupBuyDeadlines).not.toHaveBeenCalled();
   });
 
-  it('7개 작업이 각 서비스의 정기 작업 메서드로 이어진다', async () => {
+  it('모든 작업이 각 서비스의 정기 작업 메서드로 이어진다', async () => {
     const harness = await makeApp(enabledConfig, verify);
     app = harness.app;
     const { services } = harness;
@@ -124,6 +127,7 @@ describe('Cloud Scheduler 정기 작업 경로', () => {
       'retention-purge': services.retention.runScheduledPurge,
       'partner-inquiry-purge': services.engagement.runScheduledPartnerInquiryPurge,
       'ops-daily-digest': services.opsDigest.sendDailyDigest,
+      'ops-watch': services.opsWatch.run,
       'market-prices-ingest': services.marketPrices.runScheduledIngest,
     };
     expect(app.get(ScheduledJobsService).jobNames().sort()).toEqual(Object.keys(expected).sort());

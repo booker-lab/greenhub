@@ -216,3 +216,15 @@ describe('AdminBanner unrelated useAdmin blocks unchanged', () => {
     expect(beforeBannerBlock).not.toContain('배너 저장 중 오류 발생');
   });
 });
+
+describe('배너에서 쓰던 글 지키기', () => {
+  it('토큰 문자열만 바뀌면 배너를 다시 읽지 않는다', () => {
+    expect(bannerBlock).toContain('[hasToken, tokenRef]');
+    expect(bannerBlock).not.toContain('[token]');
+  });
+
+  it('저장하지 않은 내용이 있거나 사진을 올리는 중이면 떠나기 전에 묻는다', () => {
+    expect(clientSource).toContain('useLeaveGuard(hasBannerEdits(form, savedForm) || uploading)');
+    expect(clientSource).toContain('{guard.dialog}');
+  });
+});

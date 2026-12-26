@@ -94,6 +94,19 @@ export function isDriverOrderCommandAllowed(args: {
 }
 
 /**
+ * 문 앞 사진 촬영을 열어도 되는가. 촬영은 상태를 바로 바꾸지 않고 사진을 휴대폰에 저장한 뒤 보내며, 서버가
+ * 그때의 상태·보류를 다시 확인한다. 그래서 신호가 없어 최신 조회만 실패한 때(FETCH_ERROR)에도 연다.
+ * 로그인·권한을 잃었거나 방금 보낸 상태 변경(보류 등)이 처리됐는지 모르면 열지 않는다.
+ */
+export function isDriverPhotoEntryAllowed(args: {
+  readErrorKind: DriverOrderReadErrorKind | null;
+  hasReadbackWarning: boolean;
+}): boolean {
+  if (args.hasReadbackWarning) return false;
+  return args.readErrorKind === null || args.readErrorKind === 'FETCH_ERROR';
+}
+
+/**
  * command semantic ACK: 서버가 반환한 orderId와 status가
  * 요청한 값과 정확히 일치해야 성공이다.
  */

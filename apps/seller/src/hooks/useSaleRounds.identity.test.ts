@@ -399,3 +399,27 @@ describe('useSaleRounds — "오늘"을 켜 두면 회차를 스스로 다시 �
     expect(apiJson).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('useSaleRounds — 상세를 조용히 다시 읽기', () => {
+  beforeEach(() => {
+    harness.state.reset();
+    apiJson.mockReset();
+  });
+
+  it('진행 표시를 켜지 않고, 실패해도 화면 오류로 남기지 않는다', async () => {
+    const hook = render(authenticated('store-a', 'token-1'));
+    apiJson.mockRejectedValueOnce(new Error('연결 끊김'));
+    const reading = hook.refreshRound('round-a');
+    expect(render(authenticated('store-a', 'token-1')).operationLoading).toBe(false);
+    await expect(reading).rejects.toThrow('연결 끊김');
+    expect(render(authenticated('store-a', 'token-1')).operationError).toBeNull();
+  });
+
+  it('회차를 바꾸는 중에는 읽지 않는다', async () => {
+    const hook = render(authenticated('store-a', 'token-1'));
+    apiJson.mockReturnValue(new Promise(() => {}));
+    void hook.changeStatus('round-a', 'CLOSED');
+    await expect(hook.refreshRound('round-a')).resolves.toBeNull();
+    expect(apiJson).toHaveBeenCalledTimes(1);
+  });
+});

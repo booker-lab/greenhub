@@ -76,6 +76,8 @@ export default function ProductForm(props: ProductFormProps) {
               set={f.set}
               setAvailableStemTypes={f.setAvailableStemTypes}
               showPhotos={isNew}
+              photosUploading={f.photosUploading}
+              setPhotosUploading={f.setPhotosUploading}
             />
             <TouchSelector
               value={f.form.selection}
@@ -106,8 +108,18 @@ export default function ProductForm(props: ProductFormProps) {
             {f.error}
           </p>
         )}
-        <Button onClick={f.handleSubmit} disabled={f.submitting} className={MAIN_BUTTON}>
-          {f.submitting ? '처리 중...' : mode === 'create' ? '등록하기' : '저장하기'}
+        <Button
+          onClick={f.handleSubmit}
+          disabled={f.submitting || f.photosUploading}
+          className={MAIN_BUTTON}
+        >
+          {f.photosUploading
+            ? '사진 올리는 중'
+            : f.submitting
+              ? '처리 중...'
+              : mode === 'create'
+                ? '등록하기'
+                : '저장하기'}
         </Button>
       </FooterBar>
       {guard.dialog}

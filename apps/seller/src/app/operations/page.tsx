@@ -3,12 +3,17 @@
 import { ChevronRight, RefreshCcw, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
-import { describeIssue, ISSUE_LABELS } from '@/app/orders/[id]/operation-issues';
+import {
+  issueDescription,
+  issueOrderText,
+  issueTitle,
+  unreadableIssuesMessage,
+} from '@/app/orders/[id]/operation-issues';
 import { HINT, INNER_BOX } from '@/components/form-parts';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { PillTabs } from '@/components/PillTabs';
-import { EmptyState, ErrorState, LoadingState } from '@/components/StateViews';
+import { EmptyState, ErrorState, LoadingState, ProblemBox } from '@/components/StateViews';
 import { StatusChip } from '@/components/StatusChip';
 import { WorkCard } from '@/components/WorkCard';
 import { useStoreOperationIssues } from '@/hooks/useStoreOperationIssues';
@@ -67,9 +72,12 @@ function IssueRow({
       <p
         className={`m-0 mt-2 text-[17px] leading-[1.4] font-bold ${open && issue.severity === 'critical' ? 'text-(--color-danger)' : ''}`}
       >
-        {ISSUE_LABELS[issue.type]}
+        {issueTitle(issue)}
       </p>
-      <p className={`${HINT} mt-1`}>{describeIssue(issue.type, role)}</p>
+      <p className={`${HINT} mt-1`}>{issueDescription(issue, role)}</p>
+      {issue.type === 'UNKNOWN' && (
+        <p className={`${HINT} mt-1 tabular-nums`}>{issueOrderText(issue)}</p>
+      )}
       {resolution && (
         <div className={`${INNER_BOX} mt-3`}>
           <p className={HINT}>
@@ -80,10 +88,12 @@ function IssueRow({
         </div>
       )}
       <div className="mt-auto -mb-2 flex flex-wrap items-center justify-between gap-x-5 pt-1">
-        <Link href={`/orders/${encodeURIComponent(issue.orderId)}`} className={ROW_ACTION}>
-          주문 보기
-          <ChevronRight className="size-4" aria-hidden />
-        </Link>
+        {issue.orderId && (
+          <Link href={`/orders/${encodeURIComponent(issue.orderId)}`} className={ROW_ACTION}>
+            주문 보기
+            <ChevronRight className="size-4" aria-hidden />
+          </Link>
+        )}
         {canResolve && (
           <button type="button" className={ROW_ACTION} onClick={() => onResolve(issue)}>
             해결로 닫기
@@ -97,8 +107,17 @@ function IssueRow({
 type IssueTab = 'OPEN' | 'ALL';
 
 export default function OperationsPage() {
-  const { issues, openIssues, loading, error, hasLoaded, reload, resolveIssue, role } =
-    useStoreOperationIssues();
+  const {
+    issues,
+    openIssues,
+    unreadableCount,
+    loading,
+    error,
+    hasLoaded,
+    reload,
+    resolveIssue,
+    role,
+  } = useStoreOperationIssues();
   const [tab, setTab] = useState<IssueTab>('OPEN');
   const [resolving, setResolving] = useState<StoreOperationIssue | null>(null);
   const visible = tab === 'OPEN' ? openIssues : issues;
@@ -152,7 +171,12 @@ export default function OperationsPage() {
             />
           )}
           {loading && !hasLoaded && <LoadingState />}
-          {hasLoaded && visible.length === 0 && (
+          {unreadableCount > 0 && (
+            <div role="alert">
+              <ProblemBox>{unreadableIssuesMessage(unreadableCount)}</ProblemBox>
+            </div>
+          )}
+          {hasLoaded && visible.length === 0 && unreadableCount === 0 && (
             <EmptyState
               icon={<ShieldCheck size={48} strokeWidth={1.5} />}
               text={tab === 'OPEN' ? '확인할 운영 기록이 없어요' : '운영 기록이 없어요'}

@@ -2,9 +2,10 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import type { DeliveryHoldReasonCode } from '@greenhub/shared';
 import { FirestoreService } from '../firestore/firestore.service';
 import { customerOrderLabel } from '../notifications/customer-order-label';
-import { orderAlertLink } from '../ops-alerts/ops-alert-links';
+import { OPS_ALERT_LINKS, orderAlertLink } from '../ops-alerts/ops-alert-links';
 import { OpsAlertService } from '../ops-alerts/ops-alert.service';
 import { orderAlertItemLines } from '../ops-alerts/order-alert-items';
+import { isCapacityFull, type SaleRoundRecord } from '../sale-rounds/sale-round-state.contract';
 import { transitionHoldCycle } from './order-transition-notice';
 
 type OrderRecord = Record<string, any>;
@@ -91,6 +92,46 @@ export class OrderOpsAlertsService {
       });
     } catch (error) {
       this.warn('배송 보류', orderId, error);
+    }
+  }
+
+  /**
+   * 새 주문으로 회차 한도가 찼는데 결제 전 예약이 섞여 있으면 알린다. 결제하지 않으면 15분 뒤 다시 열리므로
+   * 운영자가 진짜 마감인지 보게 한다. 주문이 커밋된 뒤 회차를 다시 읽어 판단하고, 같은 회차는 30분에 한 번만 보낸다.
+   */
+  async roundFilledWithUnpaidHolds(roundId: string): Promise<void> {
+    if (!this.opsAlerts?.enabled) return;
+    try {
+      const round = (await this.firestore.doc(`saleRounds/${roundId}`).get()).data() as
+        | SaleRoundRecord
+        | undefined;
+      if (!round || !isCapacityFull(round)) return;
+      const count = (value: unknown) => (typeof value === 'number' ? value : 0);
+      const unpaid = count(round.counters?.reservedDeliveryAddresses);
+      if (unpaid <= 0) return;
+      const paid = count(round.counters?.orderedDeliveryAddresses);
+      const seatsLeft = count(round.limits?.maxDeliveryAddresses) - paid - unpaid;
+      const itemsLeft =
+        count(round.limits?.maxItemQuantity) -
+        count(round.counters?.orderedItemQuantity) -
+        count(round.counters?.reservedItemQuantity);
+      await this.opsAlerts.send({
+        level: 'warning',
+        title: '결제 전 예약이 섞인 회차 마감',
+        lines: [
+          ...(typeof round['name'] === 'string' ? [`회차: ${round['name']}`] : []),
+          `결제 완료: ${paid}건`,
+          `결제 전 예약: ${unpaid}건`,
+          `남은 자리: 배송지 ${Math.max(0, seatsLeft)}곳, 상품 ${Math.max(0, itemsLeft)}개`,
+          '결제하지 않은 예약은 15분 뒤 풀리고 주문이 다시 열려요.',
+        ],
+        links: [OPS_ALERT_LINKS.orders],
+        dedupeKey: `round-filled-unpaid:${roundId}`,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `[OrderOpsAlert] 회차 마감 알림 준비 실패 (roundId=${roundId}, error=${error instanceof Error ? error.name : 'unknown'})`,
+      );
     }
   }
 

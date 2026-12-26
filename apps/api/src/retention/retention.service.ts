@@ -1,5 +1,6 @@
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
+import { AlertOnJobFailure } from '../common/job-failure-alert';
 import { acquireJobLease, completeJobLease, seoulDailySlotKey } from '../common/job-lease';
 import { FirestoreService } from '../firestore/firestore.service';
 import { StorageService } from '../firestore/storage.service';
@@ -534,6 +535,7 @@ export class RetentionService {
   // 인스턴스가 여럿 떠 있어도(배포 겹침·복제본) 하루 한 번만 돌도록 회차 lease를 잡는다.
   // lease를 잡지 못하면(이미 끝남·다른 실행 중·저장소 장애) 로그만 남기고 건너뛴다.
   @Cron('0 3 * * *', { timeZone: 'Asia/Seoul' })
+  @AlertOnJobFailure('보관 기한 파기')
   async runScheduledPurge(): Promise<RetentionMetadata> {
     const now = new Date();
     const acquired = await acquireJobLease(this.firestore, {

@@ -319,6 +319,16 @@ describe('갈 곳', () => {
   });
 });
 
+describe('이 앱이 모르는 종류의 기록', () => {
+  it('이름과 할 일을 비우지 않고, 닫기는 주지 않는다', () => {
+    const type = 'NEW_SERVER_TYPE' as ReturnType<typeof issue>['type'];
+    const [row] = section(queueOf({ openIssues: ok([issue({ type })]) }), 'criticalIssues').rows;
+    expect(row.title).toBe('확인이 필요한 기록');
+    expect(row.note).toContain('기술 담당자에게 알리세요');
+    expect(row.resolve).toBeUndefined();
+  });
+});
+
 describe('다시 읽는 때', () => {
   it('탭이 보일 때만, 돌아오면 1분·켜 두면 5분 뒤에 읽는다', () => {
     const at = (visible: boolean, sinceLastReadMs: number) => ({ visible, sinceLastReadMs });

@@ -5,7 +5,7 @@ import * as form from './delivery-hold-form.ts';
 
 const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
 const modalSource = await read('../[orderId]/_components/DeliveryHoldModal.tsx');
-const detailSource = await read('../[orderId]/page.tsx');
+const detailSource = await read('../[orderId]/order-detail.tsx');
 const noticeSource = await read('../../../../../consumer/src/lib/order-delivery-hold-notice.ts');
 
 const next = (current, reasonCode) => form.holdMessageAfterReasonChange({ current, reasonCode });
@@ -75,7 +75,10 @@ test('저장되지 않았거나 확인하지 못했으면 적은 내용을 남�
 test('남긴 내용은 보류로 바뀐 것을 확인하면 창이 닫혀 있어도 비운다', () => {
   const at = modalSource.indexOf('}, [opened, orderStatus]);');
   const block = modalSource.slice(modalSource.lastIndexOf('useEffect(', at), at);
-  assert.match(block, /if \(isHoldCommandAllowedStatus\(orderStatus\)\) return;\s*resetHoldFormFields\(\);/);
+  assert.match(
+    block,
+    /if \(isHoldCommandAllowedStatus\(orderStatus\)\) return;\s*resetHoldFormFields\(\);/,
+  );
 });
 
 test('보류되지 않은 것을 확인하면 적은 내용이 남아 있다고 알린다', () => {

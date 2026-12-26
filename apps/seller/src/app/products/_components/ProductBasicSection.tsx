@@ -18,6 +18,8 @@ interface ProductBasicSectionProps {
   setAvailableStemTypes: (v: string[] | undefined) => void;
   /** 수정 화면은 false다. 사진은 상세페이지 화면에서만 고친다. */
   showPhotos: boolean;
+  photosUploading: boolean;
+  setPhotosUploading: (uploading: boolean) => void;
 }
 
 /** 상품 등록·수정 한 화면의 기본 구역(사진·상품명·카테고리·품종). */
@@ -28,6 +30,8 @@ export function ProductBasicSection({
   set,
   setAvailableStemTypes,
   showPhotos,
+  photosUploading,
+  setPhotosUploading,
 }: ProductBasicSectionProps) {
   const nameId = useId();
   return (
@@ -39,6 +43,8 @@ export function ProductBasicSection({
           onChange={(images) => set('images', images)}
           photoByKind={form.photoByKind}
           onPhotoByKindChange={(photoByKind) => set('photoByKind', photoByKind)}
+          uploading={photosUploading}
+          onUploadingChange={setPhotosUploading}
         />
       )}
       <WorkCard title="기본 정보">

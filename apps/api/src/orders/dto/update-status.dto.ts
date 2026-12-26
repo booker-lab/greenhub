@@ -1,3 +1,4 @@
+import { MAX_REDELIVERY_FEE_KRW } from '@greenhub/shared';
 import { Type } from 'class-transformer';
 import {
   IsBoolean,
@@ -44,13 +45,25 @@ export const DELIVERY_HOLD_REASONS = [
   'OTHER',
 ] as const;
 
-/**
- * 고객 책임 재배송비 상한(원). 매장 기본 직배송비(3,000원)의 여러 배를 넘는 금액은
- * 입력 실수로 보고 받지 않는다. KRW 결제 금액이므로 정수만 허용한다.
- */
-export const MAX_REDELIVERY_FEE_KRW = 50_000;
+/** 상한(10,000원)을 정하기 전에 저장될 수 있었던 가장 큰 재배송비. 저장된 보류의 결제에만 쓴다. */
+const MAX_STORED_REDELIVERY_FEE_KRW = 50_000;
 
-/** 재배송비 값이 없거나(null) 0 이상 상한 이하의 정수인지 확인한다. */
+export const REDELIVERY_FEE_RANGE_MESSAGE = `재배송비는 0원 이상 ${MAX_REDELIVERY_FEE_KRW.toLocaleString('ko-KR')}원 이하의 정수여야 합니다.`;
+
+/** 이미 저장된 보류의 재배송비로 결제를 만들 수 있는지. 상한을 내리기 전 금액도 받는다. */
+export function isPayableStoredRedeliveryFee(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isSafeInteger(value) &&
+    value > 0 &&
+    value <= MAX_STORED_REDELIVERY_FEE_KRW
+  );
+}
+
+/**
+ * 새 보류에 매길 수 있는 재배송비인지: 값이 없거나(null) 0 이상 상한 이하의 정수.
+ * KRW 결제 금액이므로 정수만 허용한다.
+ */
 export function isAllowedRedeliveryFee(value: unknown): boolean {
   if (value === null || value === undefined) return true;
   return (
@@ -74,7 +87,7 @@ export class DeliveryHoldDto {
   @IsOptional()
   @IsInt()
   @Min(0)
-  @Max(MAX_REDELIVERY_FEE_KRW)
+  @Max(MAX_REDELIVERY_FEE_KRW, { message: REDELIVERY_FEE_RANGE_MESSAGE })
   redeliveryFee?: number | null;
 
   @IsOptional()

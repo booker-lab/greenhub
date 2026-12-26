@@ -3,6 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { FirestoreService } from './firestore/firestore.service';
+import { ORDER_NOTICE_SHUTDOWN_WAIT_MS } from './orders/order-notice-dispatcher';
 
 describe('AppController', () => {
   let appController: AppController;
@@ -24,6 +25,33 @@ describe('AppController', () => {
   describe('root', () => {
     it('should return "Hello World!"', () => {
       expect(appController.getHello()).toBe('Hello World!');
+    });
+  });
+
+  describe('health/live', () => {
+    it('Firestore를 읽지 못해도 200으로 답하고 읽지도 않는다', () => {
+      firestoreMock.doc.mockClear();
+      healthGet.mockRejectedValue(new Error('14 UNAVAILABLE'));
+      expect(appController.live()).toEqual({ status: 'ok' });
+      expect(firestoreMock.doc).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Railway 배포 설정', () => {
+    const { readFileSync } = require('node:fs') as typeof import('node:fs');
+    const { join } = require('node:path') as typeof import('node:path');
+    const toml = readFileSync(join(__dirname, '../railway.toml'), 'utf8');
+    const value = (key: string) => new RegExp(`^${key} = (.+)$`, 'm').exec(toml)?.[1];
+
+    it('헬스체크는 프로세스만 보는 경로를 쓰고, 멈추면 횟수와 상관없이 다시 켠다', () => {
+      expect(value('healthcheckPath')).toBe('"/health/live"');
+      expect(value('restartPolicyType')).toBe('"ALWAYS"');
+      expect(value('restartPolicyMaxRetries')).toBeUndefined();
+    });
+
+    it('종료 대기는 남은 고객 알림을 기다리는 시간보다 길다', () => {
+      const drainingMs = Number(value('drainingSeconds')) * 1000;
+      expect(drainingMs).toBeGreaterThanOrEqual(ORDER_NOTICE_SHUTDOWN_WAIT_MS + 15_000);
     });
   });
 

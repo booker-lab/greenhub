@@ -143,6 +143,30 @@ describe('홈 오늘 할 일', () => {
     expect(tasks.find((task) => task.key === 'delayed')?.label).toBe('발송 지연 1건 확인');
   });
 
+  it('취소가 끝나지 않은 주문은 준비·배송 줄에서 빼고, 멈춘 취소만 따로 알린다', () => {
+    const inProgress = { cancellationProgress: 'in_progress' } as const;
+    const stopped = { cancellationProgress: 'stopped' } as const;
+    const tasks = buildTodayTasks({
+      orders: [
+        order('ACCEPTED', { ...inProgress, requestedDeliveryDate: '2026-11-01' }),
+        round('ACCEPTED', inProgress),
+        round('PREPARING', { ...stopped, id: 'stuck' }),
+      ],
+      today: '2026-11-10',
+    });
+    expect(tasks).toEqual([
+      {
+        key: 'cancel-stopped',
+        dot: 'var(--color-danger)',
+        label: '취소가 멈춘 주문 1건 확인',
+        href: '/orders/stuck',
+      },
+    ]);
+    expect(
+      buildTodayTasks({ orders: [round('PREPARING', stopped), round('ACCEPTED', stopped)] })[0],
+    ).toMatchObject({ label: '취소가 멈춘 주문 2건 확인', href: '/orders?tab=WAITING' });
+  });
+
   it('운영 확인·비활성 상품 줄은 넘겨받은 건수로 만든다', () => {
     expect(
       labels(
@@ -157,7 +181,7 @@ describe('상품을 확인하는 동안의 할 일 카드', () => {
 
   it('판매자에게 뜻 없는 점검 문구를 보이지 않고, 확인이 끝날 때까지 다 했다고 말하지 않는다', () => {
     expect(source).not.toMatch(/상품 상태 확인 중|건너뜁니다/);
-    expect(source).toMatch(/nothingLeft && ordersReady && !checkingProducts/);
+    expect(source).toMatch(/nothingLeft && readsKnown && !checkingProducts/);
     // 불러오지 못한 것은 숨기지 않는다.
     expect(source).toContain('판매를 멈춘 상품이 있는지 확인하지 못했어요.');
   });

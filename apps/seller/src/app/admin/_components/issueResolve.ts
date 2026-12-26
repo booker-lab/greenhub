@@ -9,7 +9,7 @@ import {
   isValidManualResolveMemo,
   normalizeManualResolveMemo,
 } from '../../operations/manual-resolve';
-import { ISSUE_LABELS } from '../../orders/[id]/operation-issues';
+import { ISSUE_LABELS, isKnownIssueType } from '../../orders/[id]/operation-issues';
 import { formatAdminDateTime } from './adminFormat';
 
 export interface IssueResolveTarget {
@@ -33,7 +33,7 @@ export function readIssueResolveTarget(
   orderNumber: string | null,
   refundStillStalled: boolean,
 ): IssueResolveTarget | null {
-  if (!row.storeId || !Object.hasOwn(ISSUE_LABELS, row.type)) return null;
+  if (!row.storeId || !isKnownIssueType(row.type)) return null;
   return {
     id: row.id,
     storeId: row.storeId,

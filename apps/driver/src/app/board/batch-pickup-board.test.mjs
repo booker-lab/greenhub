@@ -9,7 +9,10 @@ const cardSource = await readFile(
   new URL('../../components/OrderCard.tsx', import.meta.url),
   'utf8',
 );
-const detailSource = await readFile(new URL('./[orderId]/page.tsx', import.meta.url), 'utf8');
+const detailSource = await readFile(
+  new URL('./[orderId]/order-detail.tsx', import.meta.url),
+  'utf8',
+);
 const dialogSource = await readFile(
   new URL('./_components/BatchPickupConfirmDialog.tsx', import.meta.url),
   'utf8',
@@ -41,7 +44,7 @@ test('고를 수 있는 주문은 순수 판정(isBatchPickupSelectable)으로�
 test('고르기는 오늘 배송 주문을 미리 고르고 배송일마다 묶어 모든 행을 보인다', () => {
   assert.match(
     boardSource,
-    /setSelectedIds\(\n\s*defaultBatchPickupSelection\(preparing, new Date\(\), \{ pendingPhotoOrderIds \}\),\n\s*\);\n\s*setBatchMode\(true\);/,
+    /setSelectedIds\(\n\s*defaultBatchPickupSelection\(preparing, new Date\(\), \{\s*pendingPhotoOrderIds,?\s*\}\),\n\s*\);\n\s*setBatchMode\(true\);/,
   );
   // 미리 고른 주문이 "남은 n곳 더 보기" 뒤에 가려지면 모르고 시작할 수 있다.
   const batchListAt = boardSource.indexOf('  if (batch) {\n    return groupBatchPickupByDay(');

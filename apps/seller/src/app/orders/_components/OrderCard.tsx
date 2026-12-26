@@ -6,15 +6,22 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { memo } from 'react';
 import { StatusChip } from '@/components/StatusChip';
-import { DELIVERY_LABEL, formatRelativeTime, STATUS_CHIP, STATUS_LABEL } from '../_constants';
+import { DELIVERY_LABEL, formatRelativeTime } from '../_constants';
 import { displayBuyerName, summarizeOrderProducts } from '../[id]/_lib';
-import { orderHref, orderNumberText, orderQuantityText, orderRowAction } from '../order-row';
+import {
+  orderHref,
+  orderNumberText,
+  orderQuantityText,
+  orderRowAction,
+  orderStatusChip,
+} from '../order-row';
 
 // 검색·필터로 목록이 다시 계산돼도 같은 주문 객체의 카드는 다시 그리지 않는다.
 export const OrderCard = memo(function OrderCard({ order }: { order: Order }) {
   const router = useRouter();
   const detailHref = orderHref(order);
   const action = orderRowAction(order);
+  const status = orderStatusChip(order);
   // 주문자 · 배송 수단 · 배송일("9월 29일"). 값이 없는 조각은 빼서 빈 구분자를 남기지 않는다.
   const metaLine = [
     displayBuyerName(order),
@@ -33,7 +40,7 @@ export const OrderCard = memo(function OrderCard({ order }: { order: Order }) {
       onClick={() => router.push(detailHref)}
     >
       <div className="flex items-center justify-between gap-3">
-        <StatusChip tone={STATUS_CHIP[order.status]}>{STATUS_LABEL[order.status]}</StatusChip>
+        <StatusChip tone={status.tone}>{status.label}</StatusChip>
         <span className="text-[17px] font-bold whitespace-nowrap tabular-nums">
           {order.totalAmount.toLocaleString()}원
         </span>

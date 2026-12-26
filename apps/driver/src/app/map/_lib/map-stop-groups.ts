@@ -6,6 +6,7 @@ import { groupPreparingOrders } from '../../../lib/preparing-groups';
  * 배송 중은 화면이 배송 목록과 같은 순서로 놓아 넘긴다(lib/delivery-order.ts).
  * 수거 대기는 배송 목록처럼 assignedToMe로 "내 수거"와 "맡을 수 있는 주문"을 나눈다.
  * 배정 여부를 모르는 주문이 하나라도 있으면(이전 API 응답) 나누지 않고 한 묶음이다.
+ * 이미 찍어 사진이 올라가기를 기다리는 배송 중 주문은 "사진 올리는 중"으로 따로 묶는다(배송 목록과 같은 규칙).
  * 보류(DELIVERY_HELD) 주문은 지도 목록에 올리지 않고 수만 센다.
  */
 
@@ -18,15 +19,19 @@ export function isMapStop(order: { status?: string }): boolean {
   return order.status === 'DELIVERING' || order.status === 'PREPARING';
 }
 
-/** 배송 중 → 수거 대기(내 수거 → 맡을 수 있는 주문) 순서로, 주문이 있는 묶음만 돌려준다. */
-export function groupMapStops<T extends { status?: string; assignedToMe?: unknown }>(
+/** 배송 중 → 사진 올리는 중 → 수거 대기(내 수거 → 맡을 수 있는 주문) 순서로, 주문이 있는 묶음만 돌려준다. */
+export function groupMapStops<T extends { id: string; status?: string; assignedToMe?: unknown }>(
   route: readonly T[],
+  uploadingIds?: ReadonlySet<string>,
 ): MapStopGroup<T>[] {
-  const delivering = route.filter((order) => order.status === 'DELIVERING');
+  const active = route.filter((order) => order.status === 'DELIVERING');
+  const delivering = active.filter((order) => !uploadingIds?.has(order.id));
+  const uploading = active.filter((order) => uploadingIds?.has(order.id));
   const preparing = route.filter((order) => order.status === 'PREPARING');
   const split = groupPreparingOrders(preparing);
   const groups: MapStopGroup<T>[] = [
     { status: 'DELIVERING', label: '배송 중', orders: delivering },
+    { status: 'DELIVERING', label: '사진 올리는 중', orders: uploading },
     ...(split
       ? [
           { status: 'PREPARING' as const, label: '내 수거', orders: split.mine },

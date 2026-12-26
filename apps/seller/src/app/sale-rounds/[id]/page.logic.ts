@@ -38,6 +38,23 @@ export function isRoundEditable(round: Pick<SaleRound, 'status' | 'cancellation'
 }
 
 /**
+ * 조용히 다시 읽은 회차를 화면에 반영한다. 편집 화면은 회차가 바뀌면 입력을 처음부터 다시 채우므로,
+ * 고칠 수 있는 회차가 그대로면 이전 값을 유지해 저장 안내 등이 사라지지 않게 한다.
+ * 주문을 받는 회차는 수량이 늘 바뀔 수 있어 새 값으로 바꾼다.
+ */
+export function applyQuietRefresh(
+  current: SellerSaleRound | null,
+  latest: SellerSaleRound,
+): SellerSaleRound {
+  const unchanged =
+    current !== null &&
+    isRoundEditable(current) &&
+    current.status === latest.status &&
+    current.updatedAt === latest.updatedAt;
+  return unchanged ? current : latest;
+}
+
+/**
  * 예약·취소를 보내기 전에 저장하지 않은 입력이 있는지 본다. 상태가 바뀌면 updatedAt도 바뀌어 고치던 입력이 버려지고,
  * 예약은 저장된 예전 가격·수량으로 된다. 편집할 수 없는 회차(판매 중 등)는 버릴 입력이 없다.
  */
@@ -102,6 +119,23 @@ export function resolveRoundCancellationProgress(
   if (cancellation.status === 'LOCAL_FAILED') return 'STUCK';
   const leaseExpiresAt = Date.parse(cancellation.leaseExpiresAt ?? '');
   return Number.isFinite(leaseExpiresAt) && leaseExpiresAt > nowMs ? 'RUNNING' : 'STUCK';
+}
+
+/** 회차 목록 카드의 문제 상자에 쓸 말. 회차 취소가 멈췄으면 그 말이 제목이고, 배송 보류는 있을 때만 아래 줄에 쓴다. */
+export function describeRoundAttention(
+  round: Pick<SaleRound, 'status' | 'cancellation' | 'counters'>,
+  nowMs: number,
+): { title: string; detail: string | null; cancellationStuck: boolean } {
+  const heldOrderCount = round.counters.heldOrderCount;
+  const heldOrders = `배송 보류 ${heldOrderCount.toLocaleString()}건`;
+  if (resolveRoundCancellationProgress(round, nowMs) !== 'STUCK') {
+    return { title: heldOrders, detail: null, cancellationStuck: false };
+  }
+  return {
+    title: '회차 취소가 끝나지 않았어요',
+    detail: heldOrderCount > 0 ? heldOrders : null,
+    cancellationStuck: true,
+  };
 }
 
 /** 회차 취소 버튼 — 관리자 계정만 본다(사용자 결정). 멈춘 취소는 "다시 진행"으로 보인다. */

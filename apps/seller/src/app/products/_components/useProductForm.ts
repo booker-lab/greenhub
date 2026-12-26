@@ -31,11 +31,11 @@ import {
 import { coreProductPayload, editProductPayload } from './productPayload';
 import { selectionFromProduct } from './TouchSelector';
 
-/** 상품정보제공고시의 빈 칸만 기본값(생산자=매장명, 상담 전화=사업자 프로필 연락처)으로 채운다. */
+/** 상품정보제공고시의 빈 칸만 기본값(원산지=분류별 기본값, 생산자=매장명, 상담 전화=사업자 프로필 연락처)으로 채운다. */
 function withNoticeDefaults(form: ProductFormData, defaults: NoticeStoreDefaults): ProductFormData {
   return {
     ...form,
-    extras: { ...form.extras, notice: fillNoticeDefaults(form.extras.notice, defaults) },
+    extras: { ...form.extras, notice: fillNoticeDefaults(form.extras.notice, { ...defaults, category: form.category }) },
   };
 }
 
@@ -60,6 +60,8 @@ export function useProductForm({
   );
   const [availableStemTypes, setAvailableStemTypes] = useState<string[] | undefined>(undefined);
   const [submitting, setSubmitting] = useState(false);
+  // 고른 사진이 다 올라가기 전에 저장하면 그 사진이 빠지므로, 올리는 동안 저장을 막는다.
+  const [photosUploading, setPhotosUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draftSaved, setDraftSaved] = useState(false);
   const [draftResetCount, setDraftResetCount] = useState(0);
@@ -197,6 +199,7 @@ export function useProductForm({
   }
 
   async function handleSubmit() {
+    if (photosUploading) return;
     const err = validateSubmit();
     if (err) {
       setError(err);
@@ -285,8 +288,9 @@ export function useProductForm({
     availableStemTypes,
     setAvailableStemTypes,
     submitting,
+    photosUploading,
+    setPhotosUploading,
     error,
-    setError,
     draftSaved,
     draftResetCount,
     handleDraftSave,

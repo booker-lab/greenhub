@@ -1,4 +1,5 @@
 import type { Order, SaleType } from '@greenhub/shared';
+import { isCancellationStopped } from '../../lib/order-cancellation';
 import {
   type DateGroup,
   type DateRangePreset,
@@ -219,14 +220,15 @@ export function groupFilteredOrdersByDate(
 }
 
 /**
- * 배송 보류를 날짜 묶음에서 꺼내 맨 위에 둘 목록으로 나눈다. 남은 주문의 순서와 묶음은 그대로다.
+ * 배송 보류와 멈춘 취소를 날짜 묶음에서 꺼내 맨 위에 둘 목록으로 나눈다. 남은 주문의 순서와 묶음은 그대로다.
  * 두 결과를 합치면 받은 주문과 같다(빠지거나 두 번 나오는 주문이 없다).
  */
 export function splitProblemOrders(groups: readonly DateGroup[]): {
   problems: Order[];
   groups: DateGroup[];
 } {
-  const isProblem = (order: Order) => order.status === 'DELIVERY_HELD';
+  const isProblem = (order: Order) =>
+    order.status === 'DELIVERY_HELD' || isCancellationStopped(order);
   return {
     problems: groups.flatMap((group) => group.orders.filter(isProblem)),
     groups: groups

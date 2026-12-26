@@ -18,15 +18,15 @@ test('배송 중 탭의 목록과 "다음 배송지"는 정한 순서를 따르�
     boardSource,
     /const deliveringInOrder = arrangeDeliveries\(delivering, savedOrder\);/,
   );
-  assert.match(
-    boardSource,
-    /const orders = tab === 'preparing' \? preparing : deliveringInOrder;/,
-  );
+  assert.match(boardSource, /const orders = tab === 'preparing' \? preparing : deliveringInOrder;/);
 });
 
 test('지도 탭의 배송 중 목록과 "다음 배송지"도 같은 순서를 따른다', () => {
-  assert.match(mapSource, /arrangeDeliveries\(\s*stops\.filter\(\(order\) => order\.status === 'DELIVERING'\),\s*savedOrder,?\s*\)/);
-  assert.match(mapSource, /const nextStop = pickNextDeliveryStop\(sorted\)/);
+  assert.match(
+    mapSource,
+    /arrangeDeliveries\(\s*stops\.filter\(\(order\) => order\.status === 'DELIVERING'\),\s*savedOrder,?\s*\)/,
+  );
+  assert.match(mapSource, /const nextStop = pickNextDeliveryStop\(sorted, uploadingIds\)/);
   // 이전 목록을 보이는 중이거나 다시 읽는 중이면 순서에서 아무것도 지우지 않는다.
   assert.match(
     mapSource,

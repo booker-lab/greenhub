@@ -33,6 +33,9 @@ interface ImageUploadProps {
   onChange: (images: string[]) => void;
   photoByKind: PhotoByKind;
   onPhotoByKindChange: (photoByKind: PhotoByKind) => void;
+  /** 사진을 올리는 중인지. 폼이 이 동안 저장을 막는다. */
+  uploading: boolean;
+  onUploadingChange: (uploading: boolean) => void;
 }
 
 export default function ImageUpload({
@@ -41,10 +44,11 @@ export default function ImageUpload({
   onChange,
   photoByKind,
   onPhotoByKindChange,
+  uploading,
+  onUploadingChange,
 }: ImageUploadProps) {
   // Storage 업로드는 Firebase 로그인이 필요하다. 이 화면에 들어오면 Firebase를 불러와 로그인해 둔다(PERF-5).
   useFirebaseReady();
-  const [uploading, setUploading] = useState(false);
   const [result, setResult] = useState<ImageBatchResult | null>(null);
   const imagesRef = useRef(images);
   imagesRef.current = images;
@@ -54,7 +58,7 @@ export default function ImageUpload({
     // 칸을 비우면 FileList도 비므로 먼저 옮겨 담는다.
     const picked = Array.from(files ?? []);
     if (picked.length === 0) return;
-    setUploading(true);
+    onUploadingChange(true);
     setResult(null);
     try {
       const next = await uploadImageBatch(
@@ -66,7 +70,7 @@ export default function ImageUpload({
       if (next.urls.length > 0) onChange([...imagesRef.current, ...next.urls]);
       setResult(next);
     } finally {
-      setUploading(false);
+      onUploadingChange(false);
     }
   }
 

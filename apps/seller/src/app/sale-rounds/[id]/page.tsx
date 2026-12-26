@@ -19,20 +19,22 @@ import { EmptyState, ErrorState, LoadingState, ProblemBox } from '@/components/S
 import { StatusChip } from '@/components/StatusChip';
 import { TodoButton, TodoCard } from '@/components/TodoCard';
 import { WorkCard } from '@/components/WorkCard';
-import { useOrders } from '@/hooks/useOrders';
+import { SELLER_ORDERS_POLL_INTERVAL_MS, useOrders } from '@/hooks/useOrders';
 import {
   type CreateSaleRoundInput,
   type SellerSaleRound,
   useSaleRounds,
 } from '@/hooks/useSaleRounds';
 import { useStoreProducts } from '@/hooks/useStoreProducts';
-import { countRoundOrders, filterRoundOrders, showsRoundOrders } from '@/lib/round-orders';
+import { useVisibleRefresh } from '@/hooks/useVisibleRefresh';
+import { filterRoundOrders, showsRoundOrders } from '@/lib/round-orders';
 import { isPurchaseListRound } from '@/lib/round-purchase-list';
-import { isRoundCancelling, resolveTodayStage } from '@/lib/today-stage';
+import { countTodayOrders, isRoundCancelling, resolveTodayStage } from '@/lib/today-stage';
 import { Button, ButtonLink } from '../../../components/Button';
 import { RoundSalesModeNotice } from '../RoundSalesModeNotice';
 import { CLOSE_REASON_LABEL, formatRoundTime, ROUND_STATUS } from '../round-status';
 import {
+  applyQuietRefresh,
   buildRoundPageData,
   findPastSchedule,
   getRoundAction,
@@ -253,6 +255,7 @@ function RoundEditor({
         readOnly={!isRoundEditable(round)}
         onUnsavedChange={onUnsavedChange}
         saveRequest={saveRequest}
+        onReload={onRetry}
       />
     </div>
   );
@@ -261,6 +264,7 @@ function RoundEditor({
 /** 주문이 들어온 회차의 지금 할 일과 주문 현황. 할 일 카드는 오늘 화면과 같은 부품·같은 요청이다. */
 function RoundProgress({
   round,
+  readAt,
   storeId,
   completing,
   operationLoading,
@@ -269,6 +273,8 @@ function RoundProgress({
   messages,
 }: {
   round: SellerSaleRound;
+  /** 회차 수량을 서버에서 읽은 시각(ms). */
+  readAt: number;
   storeId: string | null;
   completing: boolean;
   operationLoading: boolean;
@@ -277,7 +283,12 @@ function RoundProgress({
   messages: ReactNode;
 }) {
   // 이 회차의 주문만 받는다(가게 전체 주문 이력을 받지 않는다).
-  const { orders, loading, error, refresh } = useOrders(storeId, { roundId: round.id });
+  const { orders, loading, error, refresh } = useOrders(
+    storeId,
+    { roundId: round.id },
+    // 회차 상세와 같은 간격이다. 주문 건수와 살 개수가 서로 다른 때의 값이 되지 않게 한다.
+    { pollIntervalMs: SELLER_ORDERS_POLL_INTERVAL_MS },
+  );
   const roundOrders: Order[] = useMemo(
     () => filterRoundOrders(orders, round.id),
     [orders, round.id],
@@ -285,10 +296,11 @@ function RoundProgress({
   // 주문을 모르면 단계도 모른다. 받을 때까지 할 일을 정하지 않는다.
   const waiting = loading && orders.length === 0;
   const unknown = waiting || (error !== null && orders.length === 0);
+  const { counts, cancelling } = countTodayOrders(roundOrders);
   const stage =
     unknown || isRoundCancelling(round)
       ? null
-      : resolveTodayStage(round, countRoundOrders(roundOrders), Date.now());
+      : resolveTodayStage(round, counts, Date.now(), cancelling);
   // 남은 주문이 없으면 회차 완료는 할 일 카드에 있다. 버튼이 옮겨 다니지 않게 주문을 받는 동안에는 그리지 않는다.
   const buttonInTodo = round.status === 'CLOSED' && (waiting || stage === 'FINISHED');
 
@@ -302,6 +314,7 @@ function RoundProgress({
           round={round}
           // 주문받는 동안의 품목은 아래 구매 목록에 있다. 마감하면 카드에서 산 꽃을 적는다.
           detail={round.status === 'CLOSED' ? round : null}
+          readAt={readAt}
           orders={roundOrders}
           completing={completing}
           completeDisabled={operationLoading}
@@ -324,6 +337,7 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
     pendingOperation,
     operationLoading,
     getRound,
+    refreshRound,
     saveRound,
     changeStatus,
     completeRound,
@@ -333,6 +347,8 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
   const role = session?.user.role ?? null;
   const storeId = session?.user.storeId ?? null;
   const [round, setRound] = useState<SellerSaleRound | null>(null);
+  // 화면의 회차를 서버에서 읽은 시각. 구매 목록에 "몇 시 기준"으로 보인다.
+  const [readAt, setReadAt] = useState(() => Date.now());
   const [detailLoading, setDetailLoading] = useState(true);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [action, setAction] = useState<RoundAction | null>(null);
@@ -358,7 +374,9 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
     setDetailError(null);
     void getRound(roundId)
       .then((loadedRound) => {
-        if (requestId.current === currentRequestId) setRound(loadedRound);
+        if (requestId.current !== currentRequestId) return;
+        setRound(loadedRound);
+        setReadAt(Date.now());
       })
       .catch((loadError) => {
         if (requestId.current === currentRequestId) {
@@ -374,6 +392,20 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
     };
   }, [getRound, roundId]);
 
+  // 켜 둔 화면을 조용히 다시 읽는다. 고치는 중인 입력이나 열린 확인창이 있으면 화면을 바꾸지 않는다.
+  const canRefreshRef = useRef<() => boolean>(() => false);
+  useVisibleRefresh(async () => {
+    if (!canRefreshRef.current()) return;
+    try {
+      const latest = await refreshRound(roundId);
+      if (!latest || !canRefreshRef.current()) return;
+      setRound((current) => applyQuietRefresh(current, latest));
+      setReadAt(Date.now());
+    } catch {
+      // 읽지 못하면 이전 값과 읽은 시각을 그대로 둔다.
+    }
+  });
+
   const handleSave = async (input: CreateSaleRoundInput) => {
     clearOperationError();
     setActionError(null);
@@ -381,8 +413,9 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
     // 이미 예약한 회차에 지난 시각을 저장하면 서버가 바로 주문을 열거나 마감한다.
     const past = round?.status === 'SCHEDULED' && findPastSchedule(input.schedule, Date.now());
     if (past) throw new Error(past);
-    const savedRound = await saveRound(roundId, input);
+    const savedRound = await saveRound(roundId, { ...input, expectedUpdatedAt: round?.updatedAt });
     setRound(savedRound);
+    setReadAt(Date.now());
   };
 
   const hasUnsavedEdits = () =>
@@ -393,6 +426,9 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
       readStored: readStoredDraft,
       now: new Date(),
     });
+
+  canRefreshRef.current = () =>
+    round !== null && action === null && !cancelOpen && !hasUnsavedEdits();
 
   // 저장하지 않은 입력이 있으면 상태를 바꾸지 않고 저장부터 하게 한다. 막았으면 true.
   const blockUnsavedEdits = () => {
@@ -466,6 +502,7 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
       // 실패해도 서버의 취소 진행 상태가 바뀌었을 수 있어 다시 읽는다(멈춤이면 "다시 진행"이 보인다).
       try {
         setRound(await getRound(roundId));
+        setReadAt(Date.now());
       } catch {
         // 다시 읽기 실패는 위 오류 안내로 충분하다.
       }
@@ -567,6 +604,7 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
           {showsRoundOrders(round.status) ? (
             <RoundProgress
               round={round}
+              readAt={readAt}
               storeId={storeId}
               completing={pendingOperation === 'complete'}
               operationLoading={operationLoading}
@@ -594,7 +632,7 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
               )}
             </>
           )}
-          {isPurchaseListRound(round) && <RoundPurchaseListCard round={round} />}
+          {isPurchaseListRound(round) && <RoundPurchaseListCard round={round} readAt={readAt} />}
           {isPurchaseListRound(round) && <RoundPackageLabelsButton round={round} />}
         </div>
 

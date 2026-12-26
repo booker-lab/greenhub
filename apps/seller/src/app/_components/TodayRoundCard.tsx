@@ -4,6 +4,7 @@ import type { Order, SaleRound } from '@greenhub/shared';
 import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
 import Link from 'next/link';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { STATUS_GROUP_MAP } from '@/app/orders/_constants';
 import { buildOrdersHref } from '@/app/orders/orders-deep-link';
 import { ROUND_COMPLETE_CONFIRM } from '@/app/sale-rounds/[id]/page.logic';
 import { ConfirmModal } from '@/components/ConfirmModal';
@@ -18,10 +19,16 @@ import { useRoundWork } from '@/hooks/useRoundWork';
 import type { SellerSaleRound } from '@/hooks/useSaleRounds';
 import { buildPurchaseProgress } from '@/lib/purchase-progress';
 import { deadlineTarget, formatCountdown } from '@/lib/round-deadline';
-import { countRoundOrders } from '@/lib/round-orders';
 import { packingHref, shortageHref } from '@/lib/round-packing';
 import { buildRoundPurchaseList } from '@/lib/round-purchase-list';
-import { formatDayTime, resolveTodayStage, TODAY_STAGE_STEP, TODAY_STEPS } from '@/lib/today-stage';
+import {
+  blocksRoundEnd,
+  countTodayOrders,
+  formatDayTime,
+  resolveTodayStage,
+  TODAY_STAGE_STEP,
+  TODAY_STEPS,
+} from '@/lib/today-stage';
 import { PurchaseCard } from './PurchaseCard';
 
 const n = (value: number) => value.toLocaleString();
@@ -60,6 +67,7 @@ function useMinuteNow() {
 export function TodayRoundCard({
   round,
   detail,
+  readAt = null,
   detailFailed = false,
   onRetryDetail = () => {},
   orders,
@@ -70,6 +78,8 @@ export function TodayRoundCard({
   round: SaleRound;
   /** 상품별 수량. 아직 받지 못했으면 null이고 품목 줄만 비운다. */
   detail: SellerSaleRound | null;
+  /** 상품별 수량을 서버에서 읽은 시각(ms). */
+  readAt?: number | null;
   /** 상품별 수량을 받지 못했다. */
   detailFailed?: boolean;
   onRetryDetail?: () => void;
@@ -80,15 +90,17 @@ export function TodayRoundCard({
   onComplete: () => Promise<void>;
 }) {
   const now = useMinuteNow();
-  const counts = useMemo(() => countRoundOrders(orders), [orders]);
+  const { counts, cancelling } = useMemo(() => countTodayOrders(orders), [orders]);
   const work = useRoundWork(round.id);
   const [confirmingComplete, setConfirmingComplete] = useState(false);
   const [completeError, setCompleteError] = useState<string | null>(null);
 
-  const stage = resolveTodayStage(round, counts, now);
+  const stage = resolveTodayStage(round, counts, now, cancelling);
   if (!stage) return null;
 
   const { byBucket } = counts;
+  // 취소가 끝나지 않은 주문은 원래 상태의 탭에 있다.
+  const cancellingTab = STATUS_GROUP_MAP[orders.find(blocksRoundEnd)?.status ?? 'ACCEPTED'];
   const purchase = detail ? buildRoundPurchaseList(detail) : null;
   const items: TodoCardItem[] =
     purchase && detail
@@ -129,6 +141,7 @@ export function TodayRoundCard({
         deliveryStartAt={round.schedule.deliveryStartAt}
         beforeAuction={stage === 'AUCTION'}
         progress={progress}
+        readAt={readAt}
         images={Object.fromEntries(
           (detail?.items ?? []).map((item) => [item.productId, item.productImageUrlSnapshot]),
         )}
@@ -215,6 +228,12 @@ export function TodayRoundCard({
           title: `결제를 기다리는 주문 ${n(byBucket.PAYMENT_PENDING)}건`,
           body: '결제가 끝나거나 취소되면 회차를 끝낼 수 있어요.',
           action: link(buildOrdersHref({ tab: 'ACTION_REQUIRED', roundId: round.id }), '주문 보기'),
+        };
+      case 'CANCELLING':
+        return {
+          title: `취소가 끝나지 않은 주문 ${n(cancelling)}건만 남았어요`,
+          body: '취소가 끝나야 회차를 끝낼 수 있어요.',
+          action: link(buildOrdersHref({ tab: cancellingTab, roundId: round.id }), '주문 보기'),
         };
       case 'FINISHED':
         return {

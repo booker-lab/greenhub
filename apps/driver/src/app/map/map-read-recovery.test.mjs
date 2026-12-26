@@ -64,10 +64,10 @@ test('Map successful results render filtered route list', () => {
   assert.match(mapSource, /setHasSuccessfulRead\(true\)/);
   assert.match(mapSource, /hasSuccessfulReadRef\.current = true/);
   // 목록은 상태 묶음(배송 중 → 수거 대기)으로 그린다(D-20).
-  assert.match(mapSource, /const groups = groupMapStops\(sorted\);/);
+  assert.match(mapSource, /const groups = groupMapStops\(sorted, uploadingIds\);/);
   assert.match(mapSource, /groups\.map\(\(group\)/);
   // 다음 배송지는 경로의 첫 주문이 아니라 첫 배송 중 주문이다.
-  assert.match(mapSource, /const nextStop = pickNextDeliveryStop\(sorted\)/);
+  assert.match(mapSource, /const nextStop = pickNextDeliveryStop\(sorted, uploadingIds\)/);
   assert.match(mapSource, /nextStop \? buildOrderMapLink\(nextStop\) : null/);
   assert.doesNotMatch(mapSource, /buildOrderMapLink\(sorted\[0\]\)/);
 });
@@ -399,4 +399,20 @@ test('Map auth state offers only re-login, not same-token retry', () => {
   assert.match(authBranch, /signOut\(\{ redirectTo: '\/login' \}\)/);
   assert.match(authBranch, /다시 로그인/);
   assert.doesNotMatch(authBranch, /다시 시도|setReloadKey/);
+});
+
+test('사진이 올라가 대기열에서 빠진 집은 목록을 다시 읽을 때까지 다음 배송지로 되돌리지 않는다', () => {
+  assert.match(mapSource, /const left = ordersLeftPendingQueue\(queuedIdsRef\.current, queued\);/);
+  assert.match(
+    mapSource,
+    /setFinishedIds\(\(ids\) => new Set\(\[\.\.\.ids, \.\.\.left\]\)\);\s*setReloadKey\(\(key\) => key \+ 1\);/,
+  );
+  assert.match(
+    mapSource,
+    /const uploadingIds = new Set\(\[\.\.\.pendingPhotoUploadingOrderIds\(queued\), \.\.\.finishedIds\]\);/,
+  );
+  // 새로 읽은 목록이 그 뒤를 정한다. 읽지 못하면 그대로 둔다.
+  assert.equal((mapSource.match(/setFinishedIds\(new Set\(\)\)/g) ?? []).length, 1);
+  const success = mapSource.slice(mapSource.indexOf('.then((driverOrders) => {'), mapSource.indexOf('.catch((cause'));
+  assert.match(success, /if \(!isCurrent\(\)\) return;[\s\S]*setFinishedIds\(new Set\(\)\)/);
 });

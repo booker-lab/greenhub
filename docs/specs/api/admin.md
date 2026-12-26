@@ -78,7 +78,7 @@ GET /admin/work-queue
 | `stalledRounds` | 회차 취소가 `LOCAL_FAILED`이거나, `CANCELLING`인데 소유 기한(5분, 진행 중이면 연장)이 지난 회차. 원인 주문 `failedOrderId`·`failedOrderNumber` 포함 | 오래 멈춘 순 |
 | `openIssues` | 모든 가게의 열린 운영 확인 기록. 판매자 목록과 같은 안전한 필드(`OperationsService.toSafeResponse`)에서 고른다 | 긴급 → 주의 → 참고, 같으면 최근 갱신 순 |
 | `payouts` | `payable`은 `GET /admin/settlements/summary`의 지급 대기와 같은 값(지급 보류 포함), `held`는 그중 결제사 취소·분쟁이나 취소·환불 진행 중으로 막힌 금액(둘 다 summary와 같은 함수, 정산 목록의 `payoutState: held`와 같은 판정). 지금 이체할 돈은 `payable - held`(가리지 못하는 두 경우는 `settlements.md` §6) | - |
-| `heldOrders` | `DELIVERY_HELD` 주문의 보류 시각·사유 코드·다음 배송 예정 | 오래 보류한 순 |
+| `heldOrders` | `DELIVERY_HELD` 주문과, 재배송비 결제를 기다리며 `PREPARING`으로 돌아온 주문의 보류 시각·사유 코드·다음 배송 예정 | 오래 보류한 순 |
 | `pendingDrivers` | 승인 대기 기사 건수(기사 목록 `pending`과 같은 판정) | - |
 
 목록 묶음은 `count`와 최대 20줄(`items`), 더 있으면 `more: true`다. 한 번에 읽는 상한(묶음 조회마다 500건, 정산은 합계와 같은 20,000건)에 닿으면 `capped: true`이고 실제 건수는 `count`보다 많을 수 있다. 묶음 하나를 읽지 못하면 그 묶음만 `{ status: 'unavailable' }`이고 나머지는 준다. 0건(`status: 'ok'`, `count: 0`)과 다르게 보여야 한다.
@@ -86,7 +86,7 @@ GET /admin/work-queue
 멈춘 취소의 기준:
 
 - `cancellation.status`가 `REFUND_FAILED`·`LOCAL_FAILED`면 바로 넣는다.
-- `REFUNDING`은 10분 작업의 멈춘 취소 알림과 같은 판정이다(`payments.md` §8 `멈춘 취소 알림`): `refundClaim.expiresAt` + 10분, 없으면 `cancellation.updatedAt` + 30분.
+- 아래까지 모두 10분 작업의 멈춘 취소 알림과 같은 판정이다(`isStoppedCancellation()`, `payments.md` §8 `멈춘 취소 알림`). `REFUNDING`은 `refundClaim.expiresAt` + 10분, 없으면 `cancellation.updatedAt` + 30분.
 - `LOCAL_PENDING`은 환불 뒤 같은 요청 안에서 끝나는 단계라 소유 기한이 없다. `cancellation.updatedAt` + 30분으로 본다.
 - 배송 후 환불은 같은 `cancellation.status`에 기록되므로 함께 찾고 `kind: 'post_delivery_refund'`로 구분한다.
 - 재배송비 환불은 주문이 아니라 `orderCharges.refundClaim`에 남는다. 10분 작업이 사람에게 넘겼거나(`expiresAt` 비움) 기한 뒤 10분이 지나도 `PAID`면 `kind: 'redelivery_charge_refund'`로 넣는다. 주문 취소도 멈춘 주문이면 줄은 하나다(주문 취소를 다시 누르면 재배송비도 환불한다).
@@ -464,7 +464,7 @@ banners/main_hero
 }
 ```
 
-admin upsert는 client가 되돌려 보낸 `updatedAt/createdAt`을 제거하고 서버 `updatedAt`을 기록한다.
+admin upsert는 client가 되돌려 보낸 `updatedAt/createdAt`을 제거하고 서버 `updatedAt`을 기록한다. 배너 화면은 저장하지 않은 내용이 있으면 떠나기 전에 묻고, 로그인 토큰 갱신만으로 다시 읽어 고치던 글을 덮지 않는다.
 
 입력 제약(#578, `apps/api/src/admin/dto/admin.dto.ts`): `imageUrl`은 빈 문자열 또는 https 주소, CTA `href`는 빈 문자열·`/`로 시작하는 사이트 안 경로(`//`·역슬래시 금지)·https 주소만 받는다. 길이 상한은 URL 2048, `tagText` 50, `headline` 100, `subText` 300, CTA `label` 30자다. 위반은 400이다.
 
@@ -500,11 +500,12 @@ POST   /admin/reviews/:reviewId/unhide
 | `admin.settlement.paid` | settlement | `status` | - |
 | `admin.banner.updated` | banner `main_hero` | 바꾼 칸만 | - |
 | `store.payout_account.updated` | store | `bankName`·`accountNumberLast4`(예금주·전체 번호 없음) | - |
+| `store.redelivery_fee.changed` / `store.redelivery_fee.waived` | order | `redeliveryFee`(받지 않으면 0)·`heldAt` | - |
 
 문서 필드: `id`, `action`, `actorId`, `targetType`, `targetId`, `before`, `after`, `reason`, `createdAt`.
 
 - 고객 이름·전화·주소는 넣지 않는다. 대상은 ID로만 가리킨다.
-- 정산 지급과 정산 계좌 저장(판매자도 남긴다)만 같은 transaction에 기록한다. 나머지는 작업이 성공한 뒤 기록하고, 기록이 실패하면 error 로그만 남긴다(이미 끝난 작업을 되돌리지 않는다).
+- 정산 지급, 정산 계좌 저장, 재배송비 변경(뒤의 둘은 판매자도 남긴다)만 같은 transaction에 기록한다. 나머지는 작업이 성공한 뒤 기록하고, 기록이 실패하면 error 로그만 남긴다(이미 끝난 작업을 되돌리지 않는다).
 - 실패한 작업(없는 대상, 환불 실패 등)은 기록하지 않는다.
 - 초대 발급·취소(`createdBy`·`revokedBy`), 후기 복구(`moderationLog`), legal hold(`legalHoldUpdatedBy`)는 각 문서에 이미 처리자를 남기므로 이 기록 대상이 아니다.
 - 조회: `GET /admin/audit-logs`는 `createdAt` 내림차순 최근 100건을 돌려준다. 단일 필드 정렬이라 복합 인덱스가 필요 없다. seller 앱 `/admin/audit`("기록" 탭)이 읽기 전용으로 보여 준다.

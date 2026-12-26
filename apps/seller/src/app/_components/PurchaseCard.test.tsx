@@ -16,6 +16,7 @@ const render = (
     lines = LINES as typeof LINES | null,
     unsaved = false,
     failed = false,
+    readAt = null as number | null,
   } = {},
 ) =>
   renderToStaticMarkup(
@@ -24,6 +25,7 @@ const render = (
       deliveryStartAt="2026-10-02T11:00:00.000Z"
       beforeAuction={auctionInHours > 0}
       progress={lines && buildPurchaseProgress(lines, bought)}
+      readAt={readAt}
       images={{ 'product-1': null, 'product-2': null }}
       unsaved={unsaved}
       failed={failed}
@@ -73,6 +75,13 @@ describe('오늘 카드 — 산 꽃 적기', () => {
 
   it('필요한 것보다 많이 샀으면 남는 개수를 알린다', () => {
     expect(render({ 'product-1': 6, 'product-2': 2 })).toContain('2개 남아요');
+  });
+
+  it('개수를 언제 읽은 것인지 보인다', () => {
+    expect(render({}, { readAt: Date.parse('2026-10-01T02:05:00.000Z') })).toContain(
+      '주문 10월 1일 11:05 기준',
+    );
+    expect(render({})).not.toContain('기준');
   });
 
   it('이 기기에 저장하지 못하면 그렇다고 알린다', () => {

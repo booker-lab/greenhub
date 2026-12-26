@@ -61,7 +61,25 @@ function sellerOrder(id, orderNumber, extra) {
 // 상세 주소로만 여는 주문(목록·회차 건수에는 넣지 않는다). 배송 보류 모달처럼 특정 상태가 필요한 화면용.
 const DETAIL_ONLY_ORDERS = [
   roundOrder('order-round-preparing', '20261001-000009', 'PREPARING', [['빅립', 43000, 1]]),
+  // 환불이 끝나지 않은 취소: 처리 중과 멈춤.
+  roundOrder('order-cancel-progress', '20261001-000010', 'ACCEPTED', [['빅립', 30000, 1]], {
+    cancellationProgress: 'in_progress',
+  }),
+  roundOrder('order-cancel-stopped', '20261001-000011', 'ACCEPTED', [['만천홍', 25000, 2]], {
+    cancellationProgress: 'stopped',
+  }),
 ];
+/** API가 상세에만 싣는 칸. 결제 전 재배송비 보류는 금액 고치기·받지 않기·결제 다시 요청을 할 수 있다. */
+const DETAIL_EXTRAS = {
+  'order-round-held': {
+    redeliveryFeeActions: {
+      canChangeAmount: true,
+      canWaive: true,
+      canRequestPayment: true,
+      requestsLeftToday: 3,
+    },
+  },
+};
 const SELLER_ORDERS = [
   sellerOrder('order-with-contact', '20260928-000101', {
     buyerName: '김그린',
@@ -1336,7 +1354,9 @@ export const routes = [
         ...ARCHIVED_ORDERS,
         ...ARCHIVED_ORDERS_MORE,
       ].find((x) => x.id === id);
-      return o ? { body: o } : { status: 404, body: { message: '주문 없음' } };
+      return o
+        ? { body: { ...o, ...DETAIL_EXTRAS[id] } }
+        : { status: 404, body: { message: '주문 없음' } };
     },
   ],
   // 고객 사유 종결 판정(주문 상세). 보류 주문(order-round-held)은 고객 책임·재배송비 5,000원 미결제이고
@@ -1880,6 +1900,8 @@ export const screens = [
     ['ready', '기사 수거 대기'],
     ['delivering', '배송 중'],
     ['finished', '배송 끝남'],
+    ['cancelling', '취소 처리 중·멈춤'],
+    ['cancel-left', '취소가 멈춘 주문만 남음'],
     ['no-round', '회차 없음'],
     ['setup', '가게 준비 덜 됨'],
     ['order-error', '주문 조회 오류'],
@@ -1892,6 +1914,13 @@ export const screens = [
     firestore: true,
     ...(stage === 'order-error' ? { expectedErrors: ['status of 500'] } : {}),
   })),
+  {
+    id: 'orders-cancelling',
+    group: '판매자 · 주문 목록',
+    title: '주문 목록 · 취소 처리 중·멈춤',
+    path: '/orders',
+    scenario: 'today-cancelling',
+  },
   {
     id: 'orders-empty',
     group: '판매자 · 주문 목록',
@@ -2257,6 +2286,26 @@ export const screens = [
     group: '판매자 · 주문 상세',
     title: '주문 상세 · 배송 보류(보류 운영·운영 기록)',
     path: '/orders/order-round-held',
+  },
+  {
+    id: 'order-cancel-progress',
+    group: '판매자 · 주문 상세',
+    title: '주문 상세 · 취소 처리 중',
+    path: '/orders/order-cancel-progress',
+  },
+  {
+    id: 'order-cancel-stopped',
+    group: '판매자 · 주문 상세',
+    title: '주문 상세 · 취소가 멈춤',
+    path: '/orders/order-cancel-stopped',
+  },
+  {
+    id: 'modal-redelivery-fee',
+    group: '판매자 · 주문 상세',
+    title: '재배송비 고치기 창(결제 전)',
+    path: '/orders/order-round-held',
+    steps: [{ press: '금액 고치기' }],
+    viewport: true,
   },
   {
     id: 'order-preparing',
@@ -3029,7 +3078,8 @@ const STAGE_HOLD = {
   nextDeliveryAt: null,
   resolvedAt: null,
 };
-function stageRoutes(round, statuses) {
+/** progress: 주문 순서대로 끝나지 않은 취소(cancellationProgress). 없으면 취소가 없는 주문이다. */
+function stageRoutes(round, statuses, progress = []) {
   const orders = statuses.map((status, i) => {
     const [buyerName, address, items] = STAGE_ORDERS[i];
     return roundOrder(`order-stage-${i + 1}`, `20261001-00010${i + 1}`, status, items, {
@@ -3038,6 +3088,7 @@ function stageRoutes(round, statuses) {
       deliveryAddress: { address, addressDetail: '', zipCode: '17379' },
       requestedDeliveryDate: round.schedule.deliveryEndAt.slice(0, 10),
       ...(status === 'DELIVERY_HELD' ? { deliveryHold: STAGE_HOLD } : {}),
+      ...(progress[i] ? { cancellationProgress: progress[i] } : {}),
     });
   });
   const detail = round && {
@@ -3327,6 +3378,18 @@ export const scenarioRoutes = {
   'today-finished': stageRoutes(
     stageRound('CLOSED', [-120, -35, -28, -11, -2], true),
     Array(6).fill('DELIVERED'),
+  ),
+  // 결제 완료 주문 셋 중 하나는 취소가 멈췄고 하나는 처리 중이다.
+  'today-cancelling': stageRoutes(
+    stageRound('CLOSED', [-97, -11, -4, 13, 22], true),
+    [...Array(3).fill('ACCEPTED'), ...Array(3).fill('PREPARING')],
+    ['stopped', 'in_progress'],
+  ),
+  // 배송은 모두 끝났고 취소가 멈춘 주문 하나 때문에 회차를 끝낼 수 없다.
+  'today-cancel-left': stageRoutes(
+    stageRound('CLOSED', [-120, -35, -28, -11, -2], true),
+    ['PREPARING', ...Array(5).fill('DELIVERED')],
+    ['stopped'],
   ),
   packing: packingRoutes(),
   // 가장 늦은 주문의 취소·환불이 끝난 뒤.

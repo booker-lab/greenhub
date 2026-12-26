@@ -180,4 +180,38 @@ describe('PortOne E2E 대역 계약', () => {
       type: 'E2E_PAYMENT_OUT_OF_SCOPE',
     });
   });
+
+  it.each(['requested', 'failed'])(
+    '취소 응답 상태가 %s면 실제 PortOne과 같은 오류로 끝나고 결제는 그대로다',
+    async (refundResult) => {
+      const portone = client({
+        ROUND_DIRECT_E2E_PORTONE_FIXTURES_JSON: JSON.stringify({
+          [paymentId]: { amount: 12000, status: 'PAID', refundResult },
+        }),
+      });
+
+      await expect(portone.refund(paymentId, 12000, '테스트 환불')).rejects.toMatchObject({
+        type: 'PORTONE_CANCELLATION_NOT_CONFIRMED',
+      });
+      await expect(portone.getPayment(paymentId)).resolves.toMatchObject({ status: 'PAID' });
+    },
+  );
+
+  it('같은 멱등 키의 재요청에는 3시간 동안 앞선 응답을 그대로 돌려준다', async () => {
+    const portone = client({
+      ROUND_DIRECT_E2E_PORTONE_FIXTURES_JSON: JSON.stringify({
+        [paymentId]: { amount: 12000, status: 'PAID', refundResults: ['failed', 'success'] },
+      }),
+    });
+    const refund = () => portone.refund(paymentId, 12000, '테스트 환불', 'refund-key-0000001');
+    const startedAt = Date.now();
+    const now = jest.spyOn(Date, 'now').mockReturnValue(startedAt);
+
+    await expect(refund()).rejects.toMatchObject({ type: 'PORTONE_CANCELLATION_NOT_CONFIRMED' });
+    await expect(refund()).rejects.toMatchObject({ type: 'PORTONE_CANCELLATION_NOT_CONFIRMED' });
+    now.mockReturnValue(startedAt + 3 * 60 * 60 * 1000);
+    await expect(refund()).resolves.toBeUndefined();
+    await expect(portone.getPayment(paymentId)).resolves.toMatchObject({ status: 'CANCELLED' });
+    now.mockRestore();
+  });
 });

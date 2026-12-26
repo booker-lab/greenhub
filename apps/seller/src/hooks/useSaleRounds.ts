@@ -42,7 +42,10 @@ export interface CreateSaleRoundInput {
   carrotLandingUrl?: string;
 }
 
-export type UpdateSaleRoundInput = Partial<CreateSaleRoundInput>;
+export type UpdateSaleRoundInput = Partial<CreateSaleRoundInput> & {
+  /** 편집을 시작한 회차의 updatedAt. 그 뒤 다른 곳에서 바뀌었으면 서버가 409로 거절한다. */
+  expectedUpdatedAt?: string;
+};
 
 export interface CopySaleRoundInput {
   sourceRoundId: string;
@@ -63,6 +66,8 @@ export interface UseSaleRoundsResult {
   operationError: string | null;
   refetch: () => Promise<void>;
   getRound: (roundId: string) => Promise<SellerSaleRound>;
+  /** 진행 표시·버튼 잠금 없이 상세를 다시 읽는다. 그사이 다른 회차 작업이 있었으면 null이다. */
+  refreshRound: (roundId: string) => Promise<SellerSaleRound | null>;
   createRound: (input: CreateSaleRoundInput) => Promise<SellerSaleRound>;
   saveRound: (roundId: string, input: UpdateSaleRoundInput) => Promise<SellerSaleRound>;
   copyRound: (input: CopySaleRoundInput) => Promise<SellerSaleRound>;
@@ -414,6 +419,22 @@ export function useSaleRounds({
     [runOperation],
   );
 
+  const refreshRound = useCallback(
+    async (roundId: string) => {
+      if (operationRef.current !== null) return null;
+      const owner = operationOwnerRef.current;
+      const context = getApiContext();
+      const payload = await apiJson(
+        `${context.basePath}/${requireIdentifier(roundId, '회차 ID')}`,
+        context.accessToken,
+      );
+      const round = readRoundDetail(payload, context.storeId, roundId);
+      // 읽는 사이에 저장·상태 변경이 시작됐으면 그 결과보다 옛 값일 수 있어 버린다.
+      return operationOwnerRef.current === owner ? round : null;
+    },
+    [getApiContext],
+  );
+
   const createRound = useCallback(
     (input: CreateSaleRoundInput) =>
       runOperation(
@@ -513,6 +534,7 @@ export function useSaleRounds({
     operationError,
     refetch: loadRounds,
     getRound,
+    refreshRound,
     createRound,
     saveRound,
     copyRound,

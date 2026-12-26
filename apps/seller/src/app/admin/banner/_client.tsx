@@ -4,6 +4,7 @@ import { Switch } from '@greenhub/ui/components/switch';
 import { useSession } from 'next-auth/react';
 import { useEffect, useRef, useState } from 'react';
 import { useFirebaseReady } from '@/app/providers';
+import { useLeaveGuard } from '@/components/useLeaveGuard';
 import { type AdminBanner, useAdminBanner } from '@/hooks/useAdmin';
 import { useResettableTimeout } from '@/hooks/useResettableTimeout';
 import { Button } from '../../../components/Button';
@@ -20,21 +21,26 @@ import { AdminListNotice, AdminPageHeader } from '../_components/adminList';
 import { BannerCtaSection } from './_components/BannerCtaSection';
 import { BannerImageSection } from './_components/BannerImageSection';
 import { BannerTextSection } from './_components/BannerTextSection';
+import { hasBannerEdits } from './_lib';
+
+const EMPTY_BANNER: AdminBanner = {
+  imageUrl: '',
+  tagText: '',
+  headline: '',
+  subText: '',
+  cta1: { label: '', href: '' },
+  cta2: { label: '', href: '' },
+  isActive: true,
+};
 
 export default function AdminBannerClient() {
   const { data: session } = useSession();
   // read failure는 error/reload로 소비한다 — banner null만으로 unset을 단정하지 않는다.
   const { banner, loading, saving, error, saveError, save, reload } = useAdminBanner();
 
-  const [form, setForm] = useState<AdminBanner>({
-    imageUrl: '',
-    tagText: '',
-    headline: '',
-    subText: '',
-    cta1: { label: '', href: '' },
-    cta2: { label: '', href: '' },
-    isActive: true,
-  });
+  const [form, setForm] = useState<AdminBanner>(EMPTY_BANNER);
+  // 저장된 내용. 쓰던 글이 남았는지 비교한다.
+  const [savedForm, setSavedForm] = useState<AdminBanner>(EMPTY_BANNER);
   // Storage 업로드는 Firebase 로그인이 필요하다. 이 화면에 들어오면 Firebase를 불러와 로그인해 둔다(PERF-5).
   useFirebaseReady();
   const [uploading, setUploading] = useState(false);
@@ -51,8 +57,11 @@ export default function AdminBannerClient() {
     if (banner && hydratedRef.current !== banner) {
       hydratedRef.current = banner;
       setForm((prev) => ({ ...prev, ...banner }));
+      setSavedForm((prev) => ({ ...prev, ...banner }));
     }
   }, [banner]);
+
+  const guard = useLeaveGuard(hasBannerEdits(form, savedForm) || uploading);
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -99,6 +108,7 @@ export default function AdminBannerClient() {
     setSaved(false);
     const ok = await save(form);
     if (ok) {
+      setSavedForm(form);
       setSaved(true);
       savedResetTimer.schedule(() => setSaved(false), 2000);
     }
@@ -204,6 +214,7 @@ export default function AdminBannerClient() {
           </Button>
         </div>
       </div>
+      {guard.dialog}
     </div>
   );
 }

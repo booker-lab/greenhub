@@ -304,7 +304,8 @@ test.describe('드라이버 회차 직배송 화면 계약', () => {
     await expect(heldOrder.getByText('배송 보류')).toBeVisible();
     await heldOrder.click();
 
-    await expect(page).toHaveURL(new RegExp(`/board/${orderId}$`));
+    // 목록에서 누른 주문은 서버 이동 없이 목록 주소에 해시만 더해 연다.
+    await expect(page).toHaveURL(new RegExp(`/board\\?tab=delivering#order=${orderId}$`));
     await expect(page.getByRole('button', { name: '배송 재개' })).toBeVisible();
     await expect(page.getByText('재배송비 결제 완료')).toBeVisible();
     await page.getByRole('button', { name: '배송 재개' }).click();
@@ -330,7 +331,7 @@ test.describe('드라이버 회차 직배송 화면 계약', () => {
     await expect(page.getByRole('button', { name: '배송 완료' })).toHaveCount(0);
     await page.getByRole('button', { name: '도착 사진 찍고 완료' }).click();
 
-    await expect(page).toHaveURL(new RegExp(`/board/${orderId}/photo/round-direct(?:\\?|$)`));
+    await expect(page).toHaveURL(new RegExp(`/board/${orderId}#photo=1$`));
     await expect(page.getByRole('heading', { name: '배송 완료 사진' })).toBeVisible();
     const completeButton = page.getByRole('button', { name: '사진을 등록하고 배송 완료' });
     await expect(completeButton).toBeDisabled();

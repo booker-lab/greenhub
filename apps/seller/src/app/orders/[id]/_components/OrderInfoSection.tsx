@@ -1,11 +1,14 @@
 'use client';
 
 import type { GroupProductConfig, Order } from '@greenhub/shared';
+import { SUB_BUTTON } from '@/components/form-parts';
 import { ProblemBox } from '@/components/StateViews';
 import { StatusChip } from '@/components/StatusChip';
 import { WorkCard } from '@/components/WorkCard';
-import { DELIVERY_LABEL, STATUS_CHIP, STATUS_LABEL } from '../../_constants';
-import { orderNumberText } from '../../order-row';
+import { Button } from '../../../../components/Button';
+import { cancellationGuide } from '../../../../lib/order-cancellation';
+import { DELIVERY_LABEL } from '../../_constants';
+import { orderNumberText, orderStatusChip } from '../../order-row';
 import { formatDeadlineCountdown, resolveOrderItemLines, toDate } from '../_lib';
 import { Row } from './OrderRow';
 
@@ -20,15 +23,20 @@ const DATE_TIME = {
 export function OrderSummaryCard({
   order,
   groupConfig,
+  cancelRetry,
 }: {
   order: Order;
   groupConfig: GroupProductConfig | null;
+  /** 멈춘 취소를 다시 시도하는 버튼. 다시 시도할 수 없는 주문이면 없다. */
+  cancelRetry?: { onClick: () => void; disabled: boolean };
 }) {
   const recruiting = order.status === 'RECRUITING' && groupConfig;
+  const status = orderStatusChip(order);
+  const cancelGuide = cancellationGuide(order);
   return (
     <WorkCard>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <StatusChip tone={STATUS_CHIP[order.status]}>{STATUS_LABEL[order.status]}</StatusChip>
+        <StatusChip tone={status.tone}>{status.label}</StatusChip>
         <span
           className={`text-sm tabular-nums ${recruiting ? 'font-bold text-(--color-status-warning-text)' : 'text-muted-foreground'}`}
         >
@@ -44,6 +52,25 @@ export function OrderSummaryCard({
       <p className="m-0 text-sm text-muted-foreground">
         {order.saleType === 'group' ? '공동구매' : '일반 판매'}
       </p>
+      {cancelGuide && (
+        <div className="mt-3">
+          <ProblemBox>
+            <p className="m-0" role="status">
+              {cancelGuide}
+            </p>
+            {cancelRetry && (
+              <Button
+                variant="outline-gray"
+                className={`${SUB_BUTTON} mt-2.5 w-full`}
+                onClick={cancelRetry.onClick}
+                disabled={cancelRetry.disabled}
+              >
+                취소 다시 시도
+              </Button>
+            )}
+          </ProblemBox>
+        </div>
+      )}
       {order.status === 'CANCELLED' && order.cancelReason && (
         <div className="mt-3">
           <ProblemBox>

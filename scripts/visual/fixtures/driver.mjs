@@ -46,6 +46,12 @@ function driverOrder(id, extra) {
     lat: null,
     lng: null,
     redeliveryPayment: NO_REDELIVERY,
+    // 내게 배정된 오늘 회차(기준 시각에 배송 시작) 주문. 오늘이라 목록 행에 배송일을 쓰지 않는다.
+    // 배정·배송일·가게가 있어야 앱이 신호 없이도 목록에서 받아 둔 값으로 주문을 연다.
+    assignedToMe: true,
+    deliveryDate: hoursFromNow(0),
+    // 가장 최근 보류의 표시(상세에만). 보류한 적이 없으면 null이다.
+    deliveryHoldAt: null,
     ...extra,
   };
 }
@@ -86,6 +92,7 @@ const ORDERS = [
     productName: '동양란 빅립',
     preparedAt: '2026-10-05T20:40:00.000Z',
     buyerPhone: '010-9876-5432',
+    deliveryHoldAt: '2026-10-06T00:30:00.000Z',
     deliveryHold: {
       reasonCode: 'CUSTOMER_UNREACHABLE',
       reasonMessage: '두 번 전화했지만 받지 않음',
@@ -110,11 +117,11 @@ const ORDERS = [
  *  기본 주소(deliveryAddress.address)는 API처럼 전체 주소가 있는 행에 싣는다(driver-order-read-model.ts). */
 function listView(order) {
   const {
-    storeId: _s,
     schemaVersion: _v,
     roundId: _r,
     requestNote: _n,
     deliveryHold: _h,
+    deliveryHoldAt: _ha,
     sellerPhone: _sp,
     buyerPhone: _bp,
     ...rest
@@ -204,16 +211,15 @@ const progressRoutes = (orders, completedToday) => [
   ],
 ];
 
-// 배정 여부·수거 장소가 있는 수거 대기(내 수거 2 + 맡을 수 있는 1). API 목록 투영(driver-order-read-model.ts)처럼
-// 수거 대기 주문에 assignedToMe·pickupStoreName·pickupAddress를, 회차 직배송 주문에 deliveryDate(회차 배송 시작)와
-// storeId를 싣는다. 한 번에 수거(여러 주문 한 번에 배송 시작)는 내 수거 중 회차 직배송이고 storeId가 있는 주문만 고른다.
+// 수거 장소와 배정 전 주문이 있는 수거 대기(내 수거 2 + 맡을 수 있는 1). API 목록 투영(driver-order-read-model.ts)처럼
+// 수거 대기 주문에 pickupStoreName·pickupAddress를 싣는다. 한 번에 수거(여러 주문 한 번에 배송 시작)는 회차 직배송이고 storeId가 있는 주문만 고른다.
 const PICKUP_STORE = {
   pickupStoreName: '그린러브 이천점',
   pickupAddress: '경기도 이천시 신둔면 도자예술로 5',
 };
 const PICKUP_ORDERS = [
   ...ORDERS.map((o) =>
-    o.status === 'PREPARING' ? { ...o, assignedToMe: true, ...PICKUP_STORE } : o,
+    o.status === 'PREPARING' ? { ...o, ...PICKUP_STORE } : o,
   ),
   // 맡을 수 있는(배정 전) 주문은 API처럼 받는 분 이름·기본 주소 없이 동 단위 지역만 싣는다(2026-12-02 사용자 결정).
   driverOrder('order-prep-3', {
@@ -231,11 +237,6 @@ const PICKUP_ORDERS = [
     ...PICKUP_STORE,
   }),
 ];
-// 오늘 회차(기준 시각 1시간 전 배송 시작)라 목록 행에 배송일을 쓰지 않는다.
-const pickupListView = (order) =>
-  order.status === 'PREPARING'
-    ? { ...listView(order), storeId: order.storeId, deliveryDate: hoursFromNow(-1) }
-    : listView(order);
 
 // 오늘 완료 내역(GET /driver/completed-today). 배송 완료·구매확정(사진 없음)·환불됨 한 건씩.
 const COMPLETED_TODAY = {
@@ -300,7 +301,7 @@ export const scenarioRoutes = {
   ],
   // 수거 대기 탭 두 묶음·수거 장소·한 번에 수거(목록과 수거 대기 상세가 같은 주문을 본다).
   'pickup-groups': [
-    ['GET', /^\/driver\/orders$/, () => ({ body: PICKUP_ORDERS.map(pickupListView) })],
+    ['GET', /^\/driver\/orders$/, () => ({ body: PICKUP_ORDERS.map(listView) })],
     [
       'GET',
       /^\/driver\/orders\/(order-prep-[0-9])$/,
@@ -470,11 +471,8 @@ export const screens = [
     title: '배송판 · 여러 주문 한 번에 배송 시작 · 고르기',
     path: '/board?tab=preparing',
     scenario: 'pickup-groups',
-    steps: [
-      { click: '여러 주문 한 번에 배송 시작' },
-      { clickSelector: 'section[aria-label="내 수거"] li:nth-child(1) input' },
-      { clickSelector: 'section[aria-label="내 수거"] li:nth-child(2) input' },
-    ],
+    // 고르기를 켜면 오늘 배송할 주문이 모두 골라져 있다.
+    steps: [{ click: '여러 주문 한 번에 배송 시작' }],
     viewport: true,
   },
   {
@@ -483,12 +481,7 @@ export const screens = [
     title: '여러 주문 한 번에 배송 시작 확인 창',
     path: '/board?tab=preparing',
     scenario: 'pickup-groups',
-    steps: [
-      { click: '여러 주문 한 번에 배송 시작' },
-      { clickSelector: 'section[aria-label="내 수거"] li:nth-child(1) input' },
-      { clickSelector: 'section[aria-label="내 수거"] li:nth-child(2) input' },
-      { click: '2곳 배송 시작' },
-    ],
+    steps: [{ click: '여러 주문 한 번에 배송 시작' }, { click: '3곳 배송 시작' }],
     viewport: true,
   },
   {

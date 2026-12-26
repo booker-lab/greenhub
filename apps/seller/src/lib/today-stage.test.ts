@@ -1,7 +1,8 @@
-import type { OrderStatus, SaleRoundCancellation, SaleRoundStatus } from '@greenhub/shared';
+import type { Order, OrderStatus, SaleRoundCancellation, SaleRoundStatus } from '@greenhub/shared';
 import { describe, expect, it } from 'vitest';
 import { countRoundOrders } from './round-orders';
 import {
+  countTodayOrders,
   formatDayTime,
   formatWeekday,
   orderTodayRounds,
@@ -56,6 +57,22 @@ describe('오늘 할 일 단계', () => {
     ['주문이 하나도 없음', BEFORE_AUCTION, counts(), 'FINISHED'],
   ] as const)('마감 회차: %s', (_name, now, orderCounts, stage) => {
     expect(resolveTodayStage(round('a', 'CLOSED'), orderCounts, now)).toBe(stage);
+  });
+
+  it('취소가 끝나지 않은 주문은 살 꽃·포장·배송에 세지 않고, 그 주문만 남으면 취소를 끝낼 차례다', () => {
+    const order = (status: OrderStatus, cancellationProgress?: Order['cancellationProgress']) => ({
+      status,
+      cancellationProgress,
+    });
+    const stage = (orders: ReturnType<typeof order>[]) => {
+      const { counts: left, cancelling } = countTodayOrders(orders);
+      return resolveTodayStage(round('a', 'CLOSED'), left, AUCTION, cancelling);
+    };
+    expect(stage([order('ACCEPTED', 'in_progress'), order('PREPARING')])).toBe('READY');
+    expect(stage([order('ACCEPTED', 'stopped'), order('DELIVERED')])).toBe('CANCELLING');
+    expect(stage([order('DELIVERY_HELD', 'in_progress')])).toBe('CANCELLING');
+    // 배송을 마친 주문의 환불은 회차를 끝내는 데 걸리지 않는다.
+    expect(stage([order('DELIVERED', 'stopped')])).toBe('FINISHED');
   });
 
   it('단계 번호는 막대 칸 수를 넘지 않는다', () => {

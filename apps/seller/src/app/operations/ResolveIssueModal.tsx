@@ -9,7 +9,7 @@ import {
 } from '@greenhub/ui/components/dialog';
 import { Textarea } from '@greenhub/ui/components/textarea';
 import { useEffect, useState } from 'react';
-import { ISSUE_LABELS } from '@/app/orders/[id]/operation-issues';
+import { issueTitle } from '@/app/orders/[id]/operation-issues';
 import { DIALOG, ERROR_TEXT, HINT, SUB_BUTTON } from '@/components/form-parts';
 import { Button, LoadingButton } from '../../components/Button';
 import {
@@ -67,9 +67,7 @@ export function ResolveIssueModal({ issue, onClose, onConfirm }: ResolveIssueMod
         </DialogHeader>
         <DialogBody>
           <div className="flex flex-col gap-3">
-            {issue && (
-              <p className="m-0 text-base font-bold break-keep">{ISSUE_LABELS[issue.type]}</p>
-            )}
+            {issue && <p className="m-0 text-base font-bold break-keep">{issueTitle(issue)}</p>}
             <p className={HINT}>
               어떻게 처리했는지 메모로 남겨 주세요. 닫으면 홈 "운영 확인"과 아침 요약에서 빠지고,
               누가 언제 닫았는지 함께 남아요. 같은 문제가 다시 생기면 자동으로 다시 열려요.

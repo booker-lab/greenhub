@@ -6,9 +6,15 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type DataColumn, type DataGroup, DataTable } from '@/components/DataTable';
 import { StatusChip } from '@/components/StatusChip';
-import { DELIVERY_LABEL, formatRelativeTime, STATUS_CHIP, STATUS_LABEL } from '../_constants';
+import { DELIVERY_LABEL, formatRelativeTime } from '../_constants';
 import { displayBuyerName, summarizeOrderProducts } from '../[id]/_lib';
-import { orderHref, orderNumberText, orderQuantityText, orderRowAction } from '../order-row';
+import {
+  orderHref,
+  orderNumberText,
+  orderQuantityText,
+  orderRowAction,
+  orderStatusChip,
+} from '../order-row';
 import { OrderCard } from './OrderCard';
 
 const COLUMNS: ReadonlyArray<DataColumn<Order> & { compact?: boolean }> = [
@@ -16,9 +22,10 @@ const COLUMNS: ReadonlyArray<DataColumn<Order> & { compact?: boolean }> = [
     key: 'status',
     label: '상태',
     compact: true,
-    cell: (order) => (
-      <StatusChip tone={STATUS_CHIP[order.status]}>{STATUS_LABEL[order.status]}</StatusChip>
-    ),
+    cell: (order) => {
+      const status = orderStatusChip(order);
+      return <StatusChip tone={status.tone}>{status.label}</StatusChip>;
+    },
   },
   {
     key: 'product',
@@ -104,7 +111,12 @@ const COLUMNS: ReadonlyArray<DataColumn<Order> & { compact?: boolean }> = [
   },
 ];
 
-const COMPACT_COLUMNS = COLUMNS.filter((column) => column.compact);
+/** 좁은 칸의 표는 상품 칸을 더 줄여, 긴 상태 이름("취소가 멈췄어요")이 있어도 카드 밖으로 나가지 않게 한다. */
+const COMPACT_COLUMNS = COLUMNS.filter((column) => column.compact).map((column) =>
+  column.key === 'product'
+    ? { ...column, className: 'min-w-[88px] break-keep [overflow-wrap:anywhere]' }
+    : column,
+);
 
 /** 넓은 표는 상품 이름 아래에 주문번호와 주문한 때를 함께 적는다. */
 const FULL_COLUMNS = COLUMNS.map((column) =>

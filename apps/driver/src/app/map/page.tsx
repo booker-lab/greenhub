@@ -2,10 +2,11 @@
 
 import { cn } from '@greenhub/ui/lib/utils';
 import { signOut, useSession } from 'next-auth/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppButton } from '@/components/app-button';
 import { actionBar, card, screenTitle, sectionTitle, text } from '@/components/look';
 import { useDeliveryOrder } from '@/hooks/useDeliveryOrder';
+import { useRevalidateOnReturn } from '@/hooks/useRevalidateOnReturn';
 import { isPreAssignmentOrder, preAssignmentNote } from '@/lib/address-parts';
 import { apiRead } from '@/lib/api';
 import { arrangeDeliveries } from '@/lib/delivery-order';
@@ -15,6 +16,11 @@ import {
   toDriverListReadError,
   toDriverListReadErrorKind,
 } from '@/lib/driver-list-read';
+import { usePendingPhotos } from '../board/[orderId]/photo/pending-photo-client';
+import {
+  ordersLeftPendingQueue,
+  pendingPhotoUploadingOrderIds,
+} from '../board/[orderId]/photo/pending-photo-policy';
 import { buildOrderMapLink, pickNextDeliveryStop } from './_lib/map-navigation-link';
 import {
   countHeldOrders,
@@ -90,6 +96,22 @@ export default function MapPage() {
   // user identity + role + access token scope가 바뀌면 이전 scope의
   // protected route를 새 fetch 완료 전에 동기적으로 제거한다.
   const listScopeRef = useRef<string | null>(null);
+
+  // 카카오맵에 다녀오면 다시 읽는다. 그 사이 보류되거나 끝난 곳이 다음 배송지로 남지 않게 한다.
+  useRevalidateOnReturn(() => setReloadKey((key) => key + 1));
+
+  // 사진이 올라가 대기열에서 빠진 집은 끝난 곳인데 이 목록에는 아직 배송 중이다. 다시 읽을 때까지 기억해 다음 배송지로
+  // 되돌리지 않는다(다른 탭이 올린 사진도 같다). 화면에 그리기 전에 정한다.
+  const queued = usePendingPhotos(session?.user.id).entries;
+  const queuedIdsRef = useRef<ReadonlySet<string>>(new Set());
+  const [finishedIds, setFinishedIds] = useState<ReadonlySet<string>>(new Set());
+  useLayoutEffect(() => {
+    const left = ordersLeftPendingQueue(queuedIdsRef.current, queued);
+    queuedIdsRef.current = pendingPhotoUploadingOrderIds(queued);
+    if (left.length === 0) return;
+    setFinishedIds((ids) => new Set([...ids, ...left]));
+    setReloadKey((key) => key + 1);
+  }, [queued]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reloadKey is an intentional manual-refresh trigger for the error-state retry button
   useEffect(() => {
@@ -167,6 +189,7 @@ export default function MapPage() {
               order.status === 'DELIVERY_HELD',
           ),
         );
+        setFinishedIds(new Set());
         hasSuccessfulReadRef.current = true;
         setHasSuccessfulRead(true);
         setError(null);
@@ -228,12 +251,15 @@ export default function MapPage() {
     ],
     [stops, savedOrder],
   );
-  // 상태로 묶어 보인다(배송 중 → 수거 대기).
-  const groups = groupMapStops(sorted);
+  // 이미 찍어 사진이 올라가기를 기다리는 곳은 배송 목록과 같이 다음 배송지에서 빼고 따로 묶는다. 방금 올라간 곳도
+  // 목록을 다시 읽을 때까지 그대로 둔다.
+  const uploadingIds = new Set([...pendingPhotoUploadingOrderIds(queued), ...finishedIds]);
+  // 상태로 묶어 보인다(배송 중 → 사진 올리는 중 → 수거 대기).
+  const groups = groupMapStops(sorted, uploadingIds);
   // 주문에는 배송지 좌표가 없으므로 여러 곳 경유 길안내 대신
   // 다음 배송지 1곳만 연다. 유효 좌표가 없으면 주소 검색 링크로 연다.
   // 다음 배송지는 이미 수거해 배송 중인 내 주문에서만 고른다.
-  const nextStop = pickNextDeliveryStop(sorted);
+  const nextStop = pickNextDeliveryStop(sorted, uploadingIds);
   const nextStopLink = nextStop ? buildOrderMapLink(nextStop) : null;
 
   return (
@@ -460,7 +486,9 @@ export default function MapPage() {
                     wordBreak: 'keep-all',
                   }}
                 >
-                  아직 배송 중인 주문이 없어요. 수거하고 배송을 시작하면 열 수 있어요.
+                  {stops.some((order) => uploadingIds.has(order.id))
+                    ? '남은 배송지가 없어요. 찍은 사진을 올리고 있어요.'
+                    : '아직 배송 중인 주문이 없어요. 수거하고 배송을 시작하면 열 수 있어요.'}
                 </p>
               )}
             </div>

@@ -55,6 +55,8 @@ export interface UseOrderDetailResult {
   view: OrderDetailViewState;
   refresh: () => void;
   reconcile: () => void;
+  /** 다시 읽고 끝날 때까지 기다린다(실패해도 끝난다 — 실패는 isStale로 보인다). */
+  reload: () => Promise<void>;
 }
 
 /**
@@ -87,6 +89,17 @@ export function useOrderDetail(orderId: string): UseOrderDetailResult {
     setTick((t) => t + 1);
   }, []);
 
+  // 다음에 시작할 조회를 기다리는 호출. 조회가 다른 조회로 바뀌면 바뀐 조회가 이어받는다.
+  const waitersRef = useRef<Array<() => void>>([]);
+  const reload = useCallback(
+    () =>
+      new Promise<void>((resolve) => {
+        waitersRef.current.push(resolve);
+        refresh();
+      }),
+    [refresh],
+  );
+
   // Post-mutation reconciliation은 동일한 authoritative GET 경로를 재사용한다.
   const reconcile = refresh;
 
@@ -115,6 +128,7 @@ export function useOrderDetail(orderId: string): UseOrderDetailResult {
       setError(SELLER_ORDER_DETAIL_AUTH_ERROR);
       setLoading(false);
       setRefreshing(false);
+      for (const done of waitersRef.current.splice(0)) done();
       return;
     }
 
@@ -150,6 +164,7 @@ export function useOrderDetail(orderId: string): UseOrderDetailResult {
     const myId = requestIdRef.current + 1;
     requestIdRef.current = myId;
     let active = true;
+    let waiters = waitersRef.current.splice(0);
     apiJson<Order>(buildOrderDetailPath(storeId as string, orderId), token as string)
       .then((payload) => {
         if (shouldIgnoreOrderDetailResponse(active, requestIdRef.current, myId)) return;
@@ -200,10 +215,14 @@ export function useOrderDetail(orderId: string): UseOrderDetailResult {
         if (shouldIgnoreOrderDetailResponse(active, requestIdRef.current, myId)) return;
         setLoading(false);
         setRefreshing(false);
+        for (const done of waiters) done();
+        waiters = [];
       });
 
     return () => {
       active = false;
+      waitersRef.current.unshift(...waiters);
+      waiters = [];
     };
   }, [orderId, sessionStatus, storeId, token, tick]);
 
@@ -339,5 +358,5 @@ export function useOrderDetail(orderId: string): UseOrderDetailResult {
   });
   const isStale = view === 'READY' && error !== null;
 
-  return { order, productName, groupConfig, loading, refreshing, error, notFound, authFailed, isStale, view, refresh, reconcile };
+  return { order, productName, groupConfig, loading, refreshing, error, notFound, authFailed, isStale, view, refresh, reconcile, reload };
 }

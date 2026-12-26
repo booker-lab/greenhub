@@ -1,26 +1,29 @@
 'use client';
 
 import { apiPathSegment, isSafeApiPathSegment, readRouteParam } from '@greenhub/shared';
-import { toast } from '@greenhub/ui/components/toast';
 import { cn } from '@greenhub/ui/lib/utils';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { type ChangeEvent, useEffect, useRef, useState } from 'react';
+import { type ChangeEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { AppButton } from '@/components/app-button';
 import { text } from '@/components/look';
 import { Spinner } from '@/components/spinner';
+import { useRevalidateOnReturn } from '@/hooks/useRevalidateOnReturn';
 import { apiFetch, apiRead } from '@/lib/api';
 import {
   readDriverDetailBackContext,
   resolveDriverDetailBackAction,
+  resolveDriverOrderNotFoundScreen,
 } from '../../_lib/driver-order-detail';
-import { rememberCompletedOrder } from '../../_lib/recent-completion';
+import { closeInPlace, useGoToList } from '../../_lib/in-place-navigation';
+import { closePhotoHref } from '../../_lib/in-place-path';
+import { wasOrderRecentlyCompleted } from '../../_lib/recent-completion';
 import { uploadLegacyHubPhoto } from './legacy-hub-photo';
 import {
   dismissPendingPhoto,
   enqueuePendingPhoto,
-  findPendingPhoto,
+  isPendingPhotoMemoryOnly,
   runPendingPhotoNow,
   subscribePendingPhotoCompleted,
   usePendingPhotos,
@@ -28,11 +31,9 @@ import {
 import {
   createPendingPhotoEntry,
   PENDING_PHOTO_MESSAGES,
-  type PendingPhotoEnqueueInput,
   type PendingPhotoSummary,
   pendingPhotoBadgeKind,
   pendingPhotoStatusMessage,
-  shouldEnqueuePendingPhoto,
 } from './pending-photo-policy';
 import {
   type DecodedPhoto,
@@ -41,29 +42,37 @@ import {
   PhotoEncodeError,
 } from './photo-encode';
 import {
-  deliveryCompletedMessage,
   type PhotoOrderSummary,
   photoOrderSummaryLine,
   readPhotoOrderSummary,
 } from './photo-order-summary';
 import {
-  decideIdempotencyKey,
-  type PhotoUploadFailureKind,
+  holdKnownAtCapture,
+  type KnownHold,
+  photoBlockedMessage,
   photoEncodeFailureMessage,
-  photoUploadFailureMessage,
+  photoFileCapturedAt,
   readDriverOrderHoldAt,
   readDriverOrderStatus,
   readDriverOrderStoreId,
-  resolvePhotoUploadFailure,
   shouldOpenCameraOnArrival,
 } from './photo-upload-policy';
-import { sendRoundDirectPhoto } from './round-direct-send';
 
 type PhotoMode = 'legacy' | 'round-direct';
 
 type PhotoCaptureProps = {
   orderId: string;
   mode: PhotoMode;
+};
+
+type PhotoCaptureScreenProps = PhotoCaptureProps & {
+  /**
+   * 주문 상세 안에서 열었을 때 상세가 읽은 주문. 이 화면은 주문을 따로 조회하지 않는다. 상세가 다시 읽는
+   * 중이면 null이다. 주소로 바로 연 화면이면 undefined이고 스스로 한 번 조회한다.
+   */
+  order?: unknown;
+  /** 상세 조회가 "없는 주문"(404: 끝났거나 다른 기사가 맡음)으로 끝났는가. */
+  orderMissing?: boolean;
 };
 
 // 다크 모드(D5): 촬영 화면은 두 구성 모두 검정 바탕(#000)이므로 그 위 글자·셔터 면은 흰색으로 고정한다(--color-bg는 어둠에서 어두워진다).
@@ -76,18 +85,11 @@ const INVALID_ORDER_ADDRESS_MESSAGE =
 // 명령을 보내기 전에 실패하므로 같은 사진으로 다시 시도해도 안전하다.
 const ORDER_STORE_UNKNOWN_MESSAGE =
   '주문 정보를 확인하지 못해 사진을 올리지 않았어요. 잠시 뒤 다시 시도하거나 주문 화면에서 확인해 주세요.';
+// 휴대폰 저장소도 앱 메모리도 쓰지 못한 드문 경우다. 사진은 화면에 남아 있어 다시 누를 수 있다.
+const PHOTO_QUEUE_FAILED_MESSAGE = '사진을 저장하지 못했어요. 다시 눌러 주세요.';
 // 받는 형식은 JPEG 그대로다(2026-11-08 결정). 형식 이름 대신 바로 할 일을 안내한다.
 const NON_JPEG_PHOTO_MESSAGE =
   "이 사진 형식은 올릴 수 없어요. '카메라 촬영'이나 '카메라 앱으로 찍기'로 새로 찍어 주세요.";
-
-/**
- * 판매자 ID 확인 결과. absent는 주문이 보이지 않음(404·403), unknown은 네트워크·5xx·형식 오류.
- * holdAt은 같은 응답의 가장 최근 보류 표시(모르면 undefined).
- */
-type OrderStoreIdRead =
-  | { kind: 'ok'; storeId: string; holdAt: string | null | undefined }
-  | { kind: 'absent' }
-  | { kind: 'unknown' };
 
 function encodeErrorMessage(cause: unknown): string {
   return photoEncodeFailureMessage(
@@ -101,27 +103,39 @@ function stopMediaStream(mediaStream: MediaStream | null) {
   });
 }
 
-// 촬영 화면 안내 줄용 주소·받는 분과 그때의 상태·보류 표시. 읽지 못하면 null이고 화면은 안내 줄을 숨기고 카메라를 바로 켜지 않는다.
-async function readPhotoOrder(
+/** 사진 하나에 묶는 촬영 때 정보. */
+type CaptureMark = { capturedAt: number; holdAt: string | null | undefined };
+
+type LoadedPhotoOrder = {
+  /** 안내 줄용 주소·받는 분. */
+  summary: PhotoOrderSummary | null;
+  /** 그때의 보류 표시. 모르면 undefined. */
+  holdAt: string | null | undefined;
+  storeId: string | null;
+  status: string | null;
+};
+
+function toLoadedPhotoOrder(payload: unknown, orderId: string): LoadedPhotoOrder {
+  return {
+    summary: readPhotoOrderSummary(payload, orderId),
+    holdAt: readDriverOrderHoldAt(payload, orderId),
+    storeId: readDriverOrderStoreId(payload, orderId),
+    status: readDriverOrderStatus(payload, orderId),
+  };
+}
+
+// 주소로 바로 연 촬영 화면이 읽는 주문. 없는 주문(404)이면 'missing', 읽지 못하면 null이고 화면은 안내 줄만 숨긴다.
+async function fetchPhotoOrder(
   orderId: string,
   token: string,
   signal: AbortSignal,
-): Promise<{
-  summary: PhotoOrderSummary | null;
-  holdAt: string | null | undefined;
-  status: string | null;
-} | null> {
+): Promise<LoadedPhotoOrder | 'missing' | null> {
   try {
     const response = await apiRead(`/driver/orders/${encodeURIComponent(orderId)}`, token, {
       signal,
     });
-    if (!response.ok) return null;
-    const payload: unknown = await response.json();
-    return {
-      summary: readPhotoOrderSummary(payload, orderId),
-      status: readDriverOrderStatus(payload, orderId),
-      holdAt: readDriverOrderHoldAt(payload, orderId),
-    };
+    if (response.status === 404) return 'missing';
+    return response.ok ? toLoadedPhotoOrder(await response.json(), orderId) : null;
   } catch {
     return null;
   }
@@ -157,10 +171,16 @@ export default function PhotoCapture({ orderId: rawOrderId, mode }: PhotoCapture
       </div>
     );
   }
-  return <PhotoCaptureScreen orderId={orderId} mode={mode} />;
+  return <PhotoCaptureScreen key={orderId} orderId={orderId} mode={mode} />;
 }
 
-function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
+export function PhotoCaptureScreen({
+  orderId,
+  mode,
+  order,
+  orderMissing = false,
+}: PhotoCaptureScreenProps) {
+  const insideDetail = order !== undefined;
   const isRoundDirect = mode === 'round-direct';
   const { data: session } = useSession();
   // 새로고침·직접 진입 등으로 세션을 다시 받는 동안에는 완료 버튼을 막는다
@@ -168,8 +188,10 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
   const sessionReady = Boolean(session?.user?.accessToken);
   const accessToken = session?.user?.accessToken;
   const router = useRouter();
+  const goToList = useGoToList();
   const videoRef = useRef<HTMLVideoElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraAppInputRef = useRef<HTMLInputElement>(null);
+  const albumInputRef = useRef<HTMLInputElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const cameraRequestRef = useRef(0);
   // 이 화면에서 카메라를 켰거나 사진을 고르기 시작했는가. 자동으로는 한 번만 켠다.
@@ -182,19 +204,13 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
   const [preparing, setPreparing] = useState(false);
   const [error, setError] = useState('');
   const preparingRef = useRef(false);
-  // 멱등 키는 "이 사진으로 보낸 요청" 단위다. 재촬영·확정 거절이면 새로 만들고,
-  // 응답이 불확실한 재시도는 같은 키·같은 사진을 유지한다 (photo-upload-policy).
-  const requestIdRef = useRef<string | null>(null);
-  const requestPhotoRef = useRef<Blob | null>(null);
-  const lastFailureRef = useRef<PhotoUploadFailureKind | null>(null);
-  // 결과가 불확실했던 요청의 판매자 ID. 같은 키 재전송은 이 값을 그대로 쓴다: 서버가 이미 완료했으면
-  // 기사 주문 조회가 404라 다시 읽을 수 없다(조회는 완료 여부의 근거가 아니다).
-  const uncertainStoreIdRef = useRef<string | null>(null);
-  // 촬영 때 본 주문 보류 표시(deliveryHoldAt). 화면을 열 때 읽은 값이고, 모르면 undefined다.
-  // 서버는 사진 요청의 이 값과 지금 보류 표시가 다르면(촬영 뒤 보류 → 다시 배송 중) 예전 사진을 거절한다.
-  const loadedHoldAtRef = useRef<string | null | undefined>(undefined);
-  // 지금 멱등 키로 보내는 요청의 보류 표시. 같은 키 재전송·대기열 항목은 이 값을 그대로 쓴다.
-  const requestHoldAtRef = useRef<string | null | undefined>(undefined);
+  // 화면을 열 때 읽은 판매자 ID와 주문 보류 표시(deliveryHoldAt). 읽지 못했으면 null·undefined이고,
+  // 대기열 실행기가 보내기 전에 확인한다.
+  const loadedStoreIdRef = useRef<string | null>(null);
+  const knownHoldRef = useRef<KnownHold>({ holdAt: undefined, readAt: 0 });
+  // 이 사진을 찍은 때와 그때 알던 보류 표시. 서버는 이 표시와 지금 보류 표시가 다르면(촬영 뒤 보류 → 다시 배송 중)
+  // 예전 사진을 거절하고, 표시를 몰랐으면 대기열 실행기가 찍은 때로 가린다.
+  const captureMarkRef = useRef<CaptureMark>({ capturedAt: 0, holdAt: undefined });
   const uploadInFlightRef = useRef(false);
   // 사진 업로드 대기열(회차 직배송만). 이 주문의 항목이 있으면 재촬영을 막고 상태와 "지금 올리기"를 보인다.
   const userId = session?.user?.id ?? null;
@@ -207,27 +223,63 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
   const showPendingPanel = isRoundDirect && (pendingEntry !== null || queuedNow);
   // 촬영 화면 제목 아래 "어느 집" 안내(회차 직배송만). 읽지 못하면 null이고 안내 줄만 숨긴다.
   const [orderSummary, setOrderSummary] = useState<PhotoOrderSummary | null>(null);
-  // 안내 줄을 읽어 온 주문 ID. 다른 주문으로 바뀌면 이전 주문의 주소를 남기지 않고 다시 읽는다.
-  const orderSummaryLoadedForRef = useRef<string | null>(null);
+  const [orderStatus, setOrderStatus] = useState<string | null>(null);
+  const [loadedMissing, setLoadedMissing] = useState(false);
+  const [readKey, setReadKey] = useState(0);
 
-  // 화면을 열 때 기사 주문 조회로 주소·받는 분을 한 번 읽는다. 업로드 때 판매자 ID는 여기 값을 쓰지 않고
-  // 매번 조회 응답에서 다시 확인한다(readOrderStoreId). 배송 중인 것이 확인되면 카메라를 바로 켠다(Q64).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: openCameraOnArrival은 ref와 상태 setter만 쓰므로 매 렌더 새 함수여도 동작이 같다
+  // 읽지 못한 값은 앞서 읽은 값을 지우지 않는다. 판매자 ID·보류 표시를 끝내 모르면 대기열 실행기가 보내기 전에 읽는다.
+  const applyLoadedOrder = useCallback((loaded: LoadedPhotoOrder) => {
+    if (loaded.storeId !== null) loadedStoreIdRef.current = loaded.storeId;
+    if (loaded.holdAt !== undefined && loaded.holdAt !== knownHoldRef.current.holdAt) {
+      knownHoldRef.current = { holdAt: loaded.holdAt, readAt: Date.now() };
+    }
+    if (loaded.summary) setOrderSummary(loaded.summary);
+    if (loaded.status !== null) setOrderStatus(loaded.status);
+  }, []);
+
+  // 주문 상세 안에서 열었으면 상세가 읽은 주문을 쓴다(상세가 새로 읽을 때마다 다시 받는다).
   useEffect(() => {
-    if (!isRoundDirect || !accessToken || orderSummaryLoadedForRef.current === orderId) return;
-    setOrderSummary(null);
+    if (order !== undefined && order !== null) applyLoadedOrder(toLoadedPhotoOrder(order, orderId));
+  }, [order, orderId, applyLoadedOrder]);
+
+  // 주소로 바로 열었으면 기사 주문 조회로 주소·받는 분·상태를 읽고, 다른 앱에 다녀오면 다시 읽는다.
+  // 상세 안에서는 상세가 같은 때 다시 읽는다.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: readKey는 돌아왔을 때 다시 읽게 하는 신호다
+  useEffect(() => {
+    if (insideDetail || !isRoundDirect || !accessToken) return;
     const controller = new AbortController();
-    void readPhotoOrder(orderId, accessToken, controller.signal).then((loaded) => {
-      // 읽지 못하면 안내 줄만 숨긴다. 보류 표시는 업로드 때 판매자 ID 조회 응답에서 대신 읽는다.
+    void fetchPhotoOrder(orderId, accessToken, controller.signal).then((loaded) => {
       if (controller.signal.aborted || !loaded) return;
-      if (loaded.holdAt !== undefined) loadedHoldAtRef.current = loaded.holdAt;
-      void openCameraOnArrival(loaded.status, controller.signal);
-      if (!loaded.summary) return;
-      orderSummaryLoadedForRef.current = orderId;
-      setOrderSummary(loaded.summary);
+      setLoadedMissing(loaded === 'missing');
+      if (loaded !== 'missing') applyLoadedOrder(loaded);
     });
     return () => controller.abort();
-  }, [isRoundDirect, accessToken, orderId]);
+  }, [insideDetail, isRoundDirect, accessToken, orderId, applyLoadedOrder, readKey]);
+  useRevalidateOnReturn(() => setReadKey((key) => key + 1));
+
+  // 촬영 뒤 보류로 거절된 사진이면 그때 알던 보류 표시도 옛것이다. 잊고 주문을 다시 읽어, 이 화면에서 바로 다시 찍은
+  // 사진이 같은 까닭으로 또 거절되지 않게 한다. 다시 읽지 못했으면 대기열 실행기가 보내기 전에 확인한다.
+  const rejectedByHold = pendingEntry?.lastFailure === 'STALE_HOLD';
+  const rejectedHoldAt = pendingEntry?.expectedHoldAt;
+  useEffect(() => {
+    if (!rejectedByHold) return;
+    if (knownHoldRef.current.holdAt === rejectedHoldAt) {
+      knownHoldRef.current = { holdAt: undefined, readAt: 0 };
+    }
+    setReadKey((key) => key + 1);
+  }, [rejectedByHold, rejectedHoldAt]);
+
+  // 배송 중이 아니면(판매자가 보류함 등) 문 앞에 두고 찍기 전에 까닭을 보인다. 찍어 둔 사진은 그대로 둔다.
+  let blockedMessage: string | null = null;
+  if (isRoundDirect && !showPendingPanel) {
+    blockedMessage =
+      orderMissing || loadedMissing
+        ? resolveDriverOrderNotFoundScreen({
+            recentlyCompleted: wasOrderRecentlyCompleted({ orderId, userId }),
+          }).message
+        : photoBlockedMessage(orderStatus);
+  }
+  const cameraClosed = showPendingPanel || blockedMessage !== null;
 
   useEffect(() => {
     if (!stream) {
@@ -304,15 +356,15 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
   useEffect(() => {
     if (!isRoundDirect) return;
     return subscribePendingPhotoCompleted((completedOrderId) => {
-      if (completedOrderId === orderId) router.replace('/board?tab=delivering');
+      if (completedOrderId === orderId) goToList('/board?tab=delivering');
     });
-  }, [isRoundDirect, orderId, router]);
+  }, [isRoundDirect, orderId, goToList]);
 
-  // 대기열 안내를 보이는 동안 카메라는 끈다(재촬영으로 새 키를 만들지 않는다).
+  // 대기열 안내나 찍을 수 없는 까닭을 보이는 동안 카메라는 끈다(재촬영으로 새 키를 만들지 않는다).
   // biome-ignore lint/correctness/useExhaustiveDependencies: stopStream은 ref와 상태 setter만 쓰므로 매 렌더 새 함수여도 동작이 같다
   useEffect(() => {
-    if (showPendingPanel && streamRef.current) stopStream();
-  }, [showPendingPanel]);
+    if (cameraClosed && stream) stopStream();
+  }, [cameraClosed, stream]);
 
   // 보이던 항목이 저장소에서 사라지면(완료·삭제) "방금 넣음" 표시를 내린다.
   // 넣은 직후 저장소를 다시 읽기 전(아직 항목이 안 보이는 때)에는 내리지 않는다.
@@ -329,18 +381,22 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
     }
   }, [hasPendingEntry]);
 
-  async function openCameraOnArrival(orderStatus: string | null, signal: AbortSignal) {
-    // 화면 상태보다 먼저 저장소를 직접 본다(대기열 안내가 그려지기 전일 수 있다).
-    const pending = userId ? await findPendingPhoto(userId, orderId) : null;
-    if (signal.aborted) return;
+  // 배송 중으로 읽은 주문이고 대기열을 읽어 이 주문의 사진이 없으면 카메라를 한 번 바로 켠다(Q64). 상세 안에서 열면
+  // 상세가 읽어 둔 상태를 쓰므로 신호가 없어도 켜진다. 그 사이 보류됐으면 다시 읽은 뒤 위에서 끈다.
+  const queueReady = pendingPhotos.ready;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: startCamera는 ref와 상태 setter만 쓰므로 매 렌더 새 함수여도 동작이 같다
+  useEffect(() => {
+    if (!isRoundDirect || !queueReady) return;
     const open = shouldOpenCameraOnArrival({
       orderStatus,
-      hasPendingPhoto: pending !== null,
+      hasPendingPhoto: showPendingPanel,
       alreadyUsed: cameraUsedRef.current,
       hidden: document.visibilityState === 'hidden',
     });
-    if (open) await startCamera();
-  }
+    // 대기 중인 사진이 있던 화면은 그 사진이 빠져도 저절로 켜지 않는다.
+    if (showPendingPanel) cameraUsedRef.current = true;
+    if (open) void startCamera();
+  }, [isRoundDirect, queueReady, orderStatus, showPendingPanel]);
 
   async function startCamera() {
     cameraUsedRef.current = true;
@@ -348,7 +404,7 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
     if (!navigator.mediaDevices?.getUserMedia) {
       setError(
         isRoundDirect
-          ? '카메라를 사용할 수 없어요. 카메라 앱으로 찍거나 사진을 선택해 계속해 주세요.'
+          ? '카메라를 사용할 수 없어요. 카메라 앱으로 찍거나 앨범에서 골라 주세요.'
           : '카메라를 사용할 수 없어요.',
       );
       return;
@@ -374,7 +430,7 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
       if (cameraRequestRef.current !== requestId) return;
       setError(
         isRoundDirect
-          ? '카메라 접근 권한이 필요해요. 카메라 앱으로 찍거나 사진을 선택해 계속해 주세요.'
+          ? '카메라 접근 권한이 필요해요. 카메라 앱으로 찍거나 앨범에서 골라 주세요.'
           : '카메라 접근 권한이 필요해요.',
       );
     }
@@ -404,10 +460,11 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
     if (preparingRef.current) return;
     preparingRef.current = true;
     setPreparing(true);
+    const mark = markCapture(Date.now());
     try {
       // 카메라 프레임도 파일 선택과 같은 축소·재인코딩 경로를 탄다.
       const nextBlob = await encodeDeliveryJpeg(video, video.videoWidth, video.videoHeight);
-      showPhoto(nextBlob);
+      showPhoto(nextBlob, mark);
       stopStream();
     } catch (cause) {
       setError(encodeErrorMessage(cause));
@@ -417,8 +474,14 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
     }
   }
 
-  function showPhoto(nextBlob: Blob) {
+  /** 사진을 만들기 전에 부른다. 만드는 동안 화면이 다시 읽은 값이 섞이지 않는다. */
+  function markCapture(capturedAt: number): CaptureMark {
+    return { capturedAt, holdAt: holdKnownAtCapture({ capturedAt, known: knownHoldRef.current }) };
+  }
+
+  function showPhoto(nextBlob: Blob, mark: CaptureMark) {
     setError('');
+    captureMarkRef.current = mark;
     setBlob(nextBlob);
     setCaptured(URL.createObjectURL(nextBlob));
   }
@@ -440,12 +503,13 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
     preparingRef.current = true;
     setPreparing(true);
     setError('');
+    const mark = markCapture(photoFileCapturedAt(file.lastModified, Date.now()));
     let decoded: DecodedPhoto | null = null;
     try {
       // 원본 카메라 사진은 서버 한도(5MB)를 넘기 쉬워 항상 축소해서 올린다.
       decoded = await loadImageSource(file);
       const nextBlob = await encodeDeliveryJpeg(decoded.source, decoded.width, decoded.height);
-      showPhoto(nextBlob);
+      showPhoto(nextBlob, mark);
     } catch (cause) {
       setError(encodeErrorMessage(cause));
     } finally {
@@ -461,193 +525,45 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
     startCamera();
   }
 
-  // 명령 경로의 판매자 ID는 주소창 쿼리가 아니라 기사 주문 조회 응답에서 읽는다.
-  // 같은 주문의 응답이 아니거나 형식이 맞지 않으면 ok가 아니고, 그때는 명령을 보내지 않는다.
-  async function readOrderStoreId(token: string): Promise<OrderStoreIdRead> {
-    try {
-      const response = await apiRead(`/driver/orders/${encodeURIComponent(orderId)}`, token);
-      if (response.status === 404 || response.status === 403) return { kind: 'absent' };
-      if (!response.ok) return { kind: 'unknown' };
-      const payload: unknown = await response.json();
-      const storeId = readDriverOrderStoreId(payload, orderId);
-      return isSafeApiPathSegment(storeId)
-        ? { kind: 'ok', storeId, holdAt: readDriverOrderHoldAt(payload, orderId) }
-        : { kind: 'unknown' };
-    } catch {
-      return { kind: 'unknown' };
-    }
-  }
-
-  async function readOrderStatus(token: string): Promise<string | null> {
+  // 거점 하차 명령 경로의 판매자 ID는 주소창 쿼리가 아니라 기사 주문 조회 응답에서 읽는다.
+  // 같은 주문의 응답이 아니거나 형식이 맞지 않으면 null이고, 그때는 명령을 보내지 않는다.
+  async function readOrderStoreId(token: string): Promise<string | null> {
     try {
       const response = await apiRead(`/driver/orders/${encodeURIComponent(orderId)}`, token);
       if (!response.ok) return null;
-      return readDriverOrderStatus(await response.json(), orderId);
+      const storeId = readDriverOrderStoreId(await response.json(), orderId);
+      return isSafeApiPathSegment(storeId) ? storeId : null;
     } catch {
       return null;
     }
   }
 
-  // 사진은 연결됐는데 DELIVERED 전이만 빠진 경우의 서버 마무리 경로.
-  // 서버는 사진이 연결된 DELIVERING 주문에서만 이 전이를 허용한다.
-  async function finishDelivery(token: string, storeId: string): Promise<boolean> {
-    try {
-      const response = await apiFetch(
-        `/stores/${apiPathSegment(storeId)}/orders/${apiPathSegment(orderId)}/status`,
-        token,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({ status: 'DELIVERED' }),
-        },
-      );
-      if (!response.ok) return false;
-      const ack = (await response.json()) as { orderId?: unknown; status?: unknown };
-      return ack.orderId === orderId && ack.status === 'DELIVERED';
-    } catch {
-      return false;
+  // 회차 직배송 완료. 여기서 보내지 않고 휴대폰 대기열에 먼저 저장한다. 보내기·재시도·로그인 만료 처리는
+  // 대기열 실행기 하나가 맡고(PendingPhotoUploader), 이 화면은 대기열 안내로 바뀐다. 기사는 결과를 기다리지
+  // 않고 떠날 수 있다. 완료 알림·최근 완료 기억·목록 이동도 실행기가 완료를 확인한 뒤에만 한다.
+  async function queueRoundDirectPhoto(photo: Blob): Promise<void> {
+    if (!userId) {
+      setError(PHOTO_QUEUE_FAILED_MESSAGE);
+      return;
     }
-  }
-
-  // 실패 뒤 주문 상태를 다시 읽어, 서버가 이미 완료했으면 성공으로 수렴한다.
-  async function recoverAfterUploadFailure(
-    token: string,
-    failure: PhotoUploadFailureKind,
-    storeId: string,
-  ): Promise<boolean> {
-    let resolution = resolvePhotoUploadFailure({
-      failure,
-      orderStatus: await readOrderStatus(token),
-      finishAttempted: false,
-    });
-    if (resolution.action === 'finish-delivery') {
-      if (await finishDelivery(token, storeId)) return true;
-      resolution = resolvePhotoUploadFailure({
-        failure,
-        orderStatus: await readOrderStatus(token),
-        finishAttempted: true,
-      });
-    }
-    if (resolution.action === 'complete') return true;
-    if (resolution.action === 'show') setError(resolution.message);
-    if (failure === 'STALE_HOLD') {
-      // 촬영 뒤 보류가 있었다: 이 사진은 다시 보내지 않는다. 새로 찍으면 그때의 보류 표시를 다시 읽는다.
-      loadedHoldAtRef.current = undefined;
-      setCaptured(null);
-      setBlob(null);
-    }
-    return false;
-  }
-
-  // 보내기 전 실패·불확실한 결과를 사진 업로드 대기열에 넣는다. 넣었으면 안내를 바꾸고, 저장소를 쓸 수 없으면
-  // 대기열 없이 예전 안내로 남는다(같은 키·같은 사진 재시도는 그대로 가능하다).
-  async function queueOrExplain(
-    input: PendingPhotoEnqueueInput,
-    storeId: string | null,
-    idempotencyKey: string,
-    photo: Blob,
-  ): Promise<false> {
-    let queued = false;
-    if (userId && shouldEnqueuePendingPhoto(input)) {
-      try {
-        // 보낸(또는 보내려던) 인코딩 결과 그대로 저장한다. 다시 인코딩하지 않는다(인코딩은 결정적이지 않다).
-        const entry = createPendingPhotoEntry({
-          userId,
-          orderId,
-          storeId,
-          idempotencyKey,
-          bytes: await photo.arrayBuffer(),
-          now: Date.now(),
-          random: Math.random(),
-          input,
-          expectedHoldAt: requestHoldAtRef.current,
-        });
-        queued = entry ? await enqueuePendingPhoto(entry) : false;
-      } catch {
-        queued = false;
-      }
-    }
-    if (queued) {
-      setQueuedNow(true);
-      return false;
-    }
-    setError(
-      input.phase === 'pre-send'
-        ? ORDER_STORE_UNKNOWN_MESSAGE
-        : photoUploadFailureMessage(input.failure),
-    );
-    return false;
-  }
-
-  // 회차 직배송 업로드. 완료(같은 키 재전송 ACK 포함)면 true, 안내를 띄웠거나 대기열에 넣었으면 false.
-  async function uploadRoundDirect(token: string, blob: Blob): Promise<boolean> {
-    // 이 주문의 사진이 이미 대기열에 있으면 새 키로 보내지 않는다(대기열 안내가 "지금 올리기"를 맡는다).
-    if (userId && (await findPendingPhoto(userId, orderId))) {
-      setQueuedNow(true);
-      return false;
-    }
-    const keyDecision = decideIdempotencyKey({
-      hasKey: requestIdRef.current !== null,
-      photoChanged: requestPhotoRef.current !== blob,
-      lastFailure: lastFailureRef.current,
-    });
-    const requestId =
-      keyDecision === 'renew' || requestIdRef.current === null
-        ? globalThis.crypto.randomUUID()
-        : requestIdRef.current;
-    if (requestId !== requestIdRef.current) {
-      uncertainStoreIdRef.current = null;
-      // 새 요청은 화면을 열 때 본 보류 표시로 시작한다(모르면 아래 판매자 ID 조회 응답에서 읽는다).
-      requestHoldAtRef.current = loadedHoldAtRef.current;
-    }
-    requestIdRef.current = requestId;
-    requestPhotoRef.current = blob;
-
-    // 같은 키 재전송이면 그 요청 때 확인한 판매자 ID를 쓴다(완료된 주문은 조회가 404다).
-    let storeId = uncertainStoreIdRef.current;
-    if (storeId === null) {
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        return queueOrExplain({ phase: 'pre-send', reason: 'OFFLINE' }, null, requestId, blob);
-      }
-      const read = await readOrderStoreId(token);
-      if (read.kind === 'absent') {
-        setError(ORDER_STORE_UNKNOWN_MESSAGE);
-        return false;
-      }
-      if (read.kind === 'unknown') {
-        return queueOrExplain(
-          { phase: 'pre-send', reason: 'ORDER_UNKNOWN' },
-          null,
-          requestId,
-          blob,
-        );
-      }
-      storeId = read.storeId;
-      if (requestHoldAtRef.current === undefined) requestHoldAtRef.current = read.holdAt;
-    }
-
-    const result = await sendRoundDirectPhoto({
-      post: apiFetch,
-      token,
-      storeId,
+    // 멱등 키는 저장한 사진 하나에 하나다. 다시 보낼 때도 이 키와 이 바이트를 그대로 쓴다(인코딩은 결정적이지 않다).
+    const entry = createPendingPhotoEntry({
+      userId,
       orderId,
-      idempotencyKey: requestId,
-      photo: blob,
-      expectedHoldAt: requestHoldAtRef.current,
+      storeId: loadedStoreIdRef.current,
+      idempotencyKey: globalThis.crypto.randomUUID(),
+      bytes: await photo.arrayBuffer(),
+      now: Date.now(),
+      capturedAt: captureMarkRef.current.capturedAt,
+      expectedHoldAt: captureMarkRef.current.holdAt,
     });
-    if (result.kind === 'ack') {
-      lastFailureRef.current = null;
-      uncertainStoreIdRef.current = null;
-      return true;
+    // 이 주문의 사진이 이미 있으면(다른 탭) 그 사진을 덮지 않고 그 사진의 안내로 바꾼다.
+    const saved = entry ? await enqueuePendingPhoto(entry, orderSummary) : 'failed';
+    if (saved === 'failed') {
+      setError(PHOTO_QUEUE_FAILED_MESSAGE);
+      return;
     }
-    const failure = result.failure;
-    lastFailureRef.current = failure;
-    if (shouldEnqueuePendingPhoto({ phase: 'sent', failure })) {
-      // 결과 불확실: 상세 조회(완료 주문은 404)에 기대지 않고 같은 키·같은 사진 재전송으로만 수렴한다.
-      uncertainStoreIdRef.current = storeId;
-      return queueOrExplain({ phase: 'sent', failure }, storeId, requestId, blob);
-    }
-    uncertainStoreIdRef.current = null;
-    return recoverAfterUploadFailure(token, failure, storeId);
+    setQueuedNow(true);
   }
 
   // 대기열 안내의 "지금 올리기". 자동 실행과 같은 함수·같은 잠금을 쓴다(새 키·새 사진을 만들지 않는다).
@@ -670,45 +586,37 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
     setUploading(true);
     setError('');
     const token = session.user.accessToken;
-    // 완료로 목록에 옮겨 가는 중이면 잠금을 풀지 않는다(옮겨 가기 전 버튼이 다시 켜져 같은 요청·완료 알림이 두 번 나가지 않게).
+    // 완료로 목록에 옮겨 가는 중이면 잠금을 풀지 않는다(옮겨 가기 전 버튼이 다시 켜져 같은 요청이 두 번 나가지 않게).
     let leaving = false;
     try {
       if (isRoundDirect) {
-        // 판매자 ID 확인·보내기·불확실 결과의 대기열 저장은 uploadRoundDirect가 맡는다.
-        if (!(await uploadRoundDirect(token, blob))) return;
-        // 완료로 수렴했을 때만(정상 ACK·서버가 이미 완료) 알린다. 불확실·실패는 위에서 안내하고 머문다.
-        // 알림은 루트 AppToaster가 그리므로 목록으로 옮긴 뒤에도 남는다.
-        toast.add({ description: deliveryCompletedMessage(orderSummary) });
-        // 완료 직후 휴대폰 뒤로가기로 이 주문 상세가 다시 열리면 "배송을 마친 주문이에요"로 안내한다(R-01).
-        // 손님 배송이 끝난 회차 직배송만 기록한다(거점 도착은 배송 완료가 아니다). 저장소가 막혀도 예외 없이 넘어간다.
-        rememberCompletedOrder({ orderId, userId: session.user.id });
-      } else {
-        // 사진·명령을 보내기 전에 주문 응답에서 판매자 ID를 확인한다. 실패하면 아무 명령도 보내지 않는다.
-        const storeRead = await readOrderStoreId(token);
-        if (storeRead.kind !== 'ok') {
-          setError(ORDER_STORE_UNKNOWN_MESSAGE);
-          return;
-        }
-        const storeId = storeRead.storeId;
-        const photoUrl = await uploadLegacyHubPhoto(orderId, blob);
-        const response = await apiFetch(
-          `/stores/${apiPathSegment(storeId)}/orders/${apiPathSegment(orderId)}/status`,
-          token,
-          {
-            method: 'PATCH',
-            body: JSON.stringify({ status: 'HUB_ARRIVED', photoUrl }),
-          },
-        );
-        if (!response.ok) throw new Error('거점 도착 전환 실패');
-        let ack: { orderId?: unknown; status?: unknown };
-        try {
-          ack = (await response.json()) as { orderId?: unknown; status?: unknown };
-        } catch {
-          throw new Error('결과를 확인할 수 없어요. 주문 상태를 다시 확인해 주세요.');
-        }
-        if (ack.orderId !== orderId || ack.status !== 'HUB_ARRIVED') {
-          throw new Error('결과를 확인할 수 없어요. 주문 상태를 다시 확인해 주세요.');
-        }
+        await queueRoundDirectPhoto(blob);
+        return;
+      }
+      // 사진·명령을 보내기 전에 주문 응답에서 판매자 ID를 확인한다. 실패하면 아무 명령도 보내지 않는다.
+      const storeId = await readOrderStoreId(token);
+      if (storeId === null) {
+        setError(ORDER_STORE_UNKNOWN_MESSAGE);
+        return;
+      }
+      const photoUrl = await uploadLegacyHubPhoto(orderId, blob);
+      const response = await apiFetch(
+        `/stores/${apiPathSegment(storeId)}/orders/${apiPathSegment(orderId)}/status`,
+        token,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ status: 'HUB_ARRIVED', photoUrl }),
+        },
+      );
+      if (!response.ok) throw new Error('거점 도착 전환 실패');
+      let ack: { orderId?: unknown; status?: unknown };
+      try {
+        ack = (await response.json()) as { orderId?: unknown; status?: unknown };
+      } catch {
+        throw new Error('결과를 확인할 수 없어요. 주문 상태를 다시 확인해 주세요.');
+      }
+      if (ack.orderId !== orderId || ack.status !== 'HUB_ARRIVED') {
+        throw new Error('결과를 확인할 수 없어요. 주문 상태를 다시 확인해 주세요.');
       }
 
       leaving = true;
@@ -728,6 +636,55 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
         setUploading(false);
       }
     }
+  }
+
+  // 앱 안 이전 기록이 있을 때만 브라우저 뒤로, 없으면(새 탭·앱 재시작 뒤 복원) 그 주문 상세로 바꿔 보낸다(R-03).
+  function goToOrder() {
+    if (insideDetail) {
+      closeInPlace(closePhotoHref(window.location.href));
+      return;
+    }
+    if (resolveDriverDetailBackAction(readDriverDetailBackContext(window)) === 'back') {
+      router.back();
+      return;
+    }
+    router.replace(`/board/${encodeURIComponent(orderId)}`);
+  }
+
+  if (blockedMessage !== null) {
+    return (
+      <div
+        role="status"
+        style={{
+          position: 'fixed',
+          inset: 0,
+          zIndex: 200,
+          backgroundColor: '#000',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 16,
+          padding: 24,
+        }}
+      >
+        <p
+          className={cn(text, 'text-center')}
+          style={{
+            color: CAMERA_ON,
+            fontSize: 'var(--font-size-md)',
+            fontWeight: 'var(--fw-bold)',
+            wordBreak: 'keep-all',
+            overflowWrap: 'anywhere',
+          }}
+        >
+          {blockedMessage}
+        </p>
+        <AppButton onClick={goToOrder} tone="camera" size="xl" fullWidth>
+          주문 화면으로
+        </AppButton>
+      </div>
+    );
   }
 
   return (
@@ -761,12 +718,7 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
           aria-label="뒤로가기"
           onClick={() => {
             stopStream();
-            // 앱 안 이전 기록이 있을 때만 브라우저 뒤로, 없으면(새 탭·앱 재시작 뒤 복원) 그 주문 상세로 바꿔 보낸다(R-03).
-            if (resolveDriverDetailBackAction(readDriverDetailBackContext(window)) === 'back') {
-              router.back();
-              return;
-            }
-            router.replace(`/board/${encodeURIComponent(orderId)}`);
+            goToOrder();
           }}
           className="-ml-2.5 flex size-11 shrink-0 cursor-pointer appearance-none items-center justify-center border-0 bg-transparent p-0"
           style={{ color: CAMERA_ON }}
@@ -820,34 +772,42 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
           <PendingPhotoPanel
             entry={pendingEntry}
             justQueued={queuedNow}
+            memoryOnly={userId !== null && isPendingPhotoMemoryOnly(userId, orderId)}
             note={pendingNote}
             running={pendingRunning}
             onUploadNow={() => void uploadPendingNow()}
             onDismiss={() => {
               // 멈춘 사진을 확인하면 그 키·사진은 버리고 새로 찍게 한다.
-              if (userId) void dismissPendingPhoto(userId, orderId);
+              if (pendingEntry) void dismissPendingPhoto(pendingEntry);
               setQueuedNow(false);
-              requestIdRef.current = null;
-              requestPhotoRef.current = null;
-              lastFailureRef.current = null;
-              uncertainStoreIdRef.current = null;
               setCaptured(null);
               setBlob(null);
               setError('');
             }}
-            onList={() => router.replace('/board?tab=delivering')}
+            onList={() => goToList('/board?tab=delivering')}
           />
         )}
         {!showPendingPanel && isRoundDirect && (
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/jpeg"
-            capture="environment"
-            onChange={selectPhoto}
-            aria-label="카메라 앱으로 찍기·사진 선택"
-            style={{ display: 'none' }}
-          />
+          <>
+            <input
+              ref={cameraAppInputRef}
+              type="file"
+              accept="image/jpeg"
+              capture="environment"
+              onChange={selectPhoto}
+              aria-label="카메라 앱으로 찍기"
+              style={{ display: 'none' }}
+            />
+            {/* capture가 있으면 휴대폰이 앨범 대신 카메라만 연다. 앨범 쪽에는 두지 않는다. */}
+            <input
+              ref={albumInputRef}
+              type="file"
+              accept="image/jpeg"
+              onChange={selectPhoto}
+              aria-label="앨범에서 고르기"
+              style={{ display: 'none' }}
+            />
+          </>
         )}
         {!showPendingPanel && !stream && !captured && (
           <div
@@ -877,19 +837,33 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
               {isRoundDirect ? '카메라 촬영' : '사진 촬영'}
             </AppButton>
             {isRoundDirect && (
-              <AppButton
-                onClick={() => {
-                  cameraUsedRef.current = true;
-                  fileInputRef.current?.click();
-                }}
-                loading={preparing}
-                disabled={preparing}
-                tone="dark-gray"
-                size="md"
-                className="-mt-3 w-full max-w-[calc(100%-28px)]"
-              >
-                카메라 앱으로 찍기·사진 선택
-              </AppButton>
+              <>
+                <AppButton
+                  onClick={() => {
+                    cameraUsedRef.current = true;
+                    cameraAppInputRef.current?.click();
+                  }}
+                  loading={preparing}
+                  disabled={preparing}
+                  tone="dark-gray"
+                  size="md"
+                  className="-mt-3 w-full max-w-[calc(100%-28px)]"
+                >
+                  카메라 앱으로 찍기
+                </AppButton>
+                <AppButton
+                  onClick={() => {
+                    cameraUsedRef.current = true;
+                    albumInputRef.current?.click();
+                  }}
+                  disabled={preparing}
+                  tone="dark-gray"
+                  size="md"
+                  className="-mt-3 w-full max-w-[calc(100%-28px)]"
+                >
+                  앨범에서 고르기
+                </AppButton>
+              </>
             )}
             {error && (
               <p
@@ -1039,6 +1013,7 @@ function PhotoCaptureScreen({ orderId, mode }: PhotoCaptureProps) {
 function PendingPhotoPanel({
   entry,
   justQueued,
+  memoryOnly,
   note,
   running,
   onUploadNow,
@@ -1047,6 +1022,7 @@ function PendingPhotoPanel({
 }: {
   entry: PendingPhotoSummary | null;
   justQueued: boolean;
+  memoryOnly: boolean;
   note: string;
   running: boolean;
   onUploadNow: () => void;
@@ -1055,10 +1031,12 @@ function PendingPhotoPanel({
 }) {
   const now = Date.now();
   const kind = entry ? pendingPhotoBadgeKind(entry, now) : 'waiting';
-  const message =
-    entry && (kind !== 'waiting' || !justQueued)
-      ? pendingPhotoStatusMessage(entry, now)
-      : PENDING_PHOTO_MESSAGES.ENQUEUED;
+  let message: string = PENDING_PHOTO_MESSAGES.ENQUEUED;
+  if (memoryOnly && kind !== 'failed') message = PENDING_PHOTO_MESSAGES.MEMORY_ONLY;
+  else if (kind === 'sending') message = PENDING_PHOTO_MESSAGES.SENDING_LEAVE;
+  else if (entry && (kind === 'failed' || !justQueued || entry.lastFailure === 'SESSION')) {
+    message = pendingPhotoStatusMessage(entry, now);
+  }
   return (
     <div
       role="status"

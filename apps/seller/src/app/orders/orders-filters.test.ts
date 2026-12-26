@@ -74,6 +74,14 @@ describe('주문 탭 세 개', () => {
 });
 
 describe('문제 주문을 맨 위로', () => {
+  it('취소가 멈춘 주문도 꺼내고, 처리 중인 취소는 제자리에 둔다', () => {
+    const stopped = { ...order('ACCEPTED', 'a'), cancellationProgress: 'stopped' as const };
+    const running = { ...order('ACCEPTED', 'b'), cancellationProgress: 'in_progress' as const };
+    const result = splitProblemOrders([{ dateKey: 'undated', orders: [stopped, running] }]);
+    expect(result.problems.map(({ id }) => id)).toEqual(['a']);
+    expect(result.groups[0].orders.map(({ id }) => id)).toEqual(['b']);
+  });
+
   it('배송 보류만 꺼내고 나머지 순서와 묶음은 그대로 둔다', () => {
     const groups: DateGroup[] = [
       { dateKey: 'overdue', orders: [order('ACCEPTED', 'a'), order('DELIVERY_HELD', 'b')] },

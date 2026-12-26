@@ -12,26 +12,28 @@ import { PageShell } from '@/components/PageShell';
 import { RoundPurchaseListCard } from '@/components/RoundPurchaseListCard';
 import { EmptyState, ErrorState, LoadingState } from '@/components/StateViews';
 import { CardLink } from '@/components/WorkCard';
-import { ACTIVE_SELLER_ORDERS_QUERY, useOrders } from '@/hooks/useOrders';
-import { useRoundDetails } from '@/hooks/useRoundDetails';
+import {
+  ACTIVE_SELLER_ORDERS_QUERY,
+  SELLER_ORDERS_POLL_INTERVAL_MS,
+  useOrders,
+} from '@/hooks/useOrders';
+import { useRoundPurchaseDetails } from '@/hooks/useRoundPurchaseDetails';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { useStoreProducts } from '@/hooks/useStoreProducts';
 import { resolveStoreProductsView } from '@/hooks/useStoreProducts.recovery';
 import { aggregatePrep } from '@/lib/prep';
 import { isPurchaseListRound } from '@/lib/round-purchase-list';
 
-/** 판매 중·주문 마감 회차의 구매 목록(예상 매입액·결제 중 수량 포함). */
+/** 판매 중·주문 마감 회차의 구매 목록(예상 매입액·결제 중 수량 포함). 켜 둔 동안 1분마다, 돌아오면 바로 다시 읽는다. */
 function RoundPurchaseSection({ rounds, loading }: { rounds: SaleRound[]; loading: boolean }) {
   const { data: session } = useSession();
+  const storeId = session?.user.storeId ?? null;
+  const token = session?.user.accessToken ?? null;
   const activeIds = useMemo(
     () => rounds.filter(isPurchaseListRound).map((round) => round.id),
     [rounds],
   );
-  const { details, failed } = useRoundDetails(
-    session?.user.storeId ?? null,
-    session?.user.accessToken ?? null,
-    activeIds,
-  );
+  const { details, failed } = useRoundPurchaseDetails(storeId, token, activeIds);
 
   if (loading || (activeIds.length === 0 && !failed)) return null;
 
@@ -44,11 +46,12 @@ function RoundPurchaseSection({ rounds, loading }: { rounds: SaleRound[]; loadin
         </Alert>
       )}
       <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2 lg:gap-5">
-        {details.map((round) => (
+        {details.map(({ round, readAt }) => (
           <RoundPurchaseListCard
             key={round.id}
             round={round}
             title={`${round.name} 구매 목록`}
+            readAt={readAt}
             aside={<CardLink href={`/sale-rounds/${round.id}`}>회차 보기</CardLink>}
           />
         ))}
@@ -62,7 +65,9 @@ export default function PrepPage() {
   const storeId = session?.user.storeId ?? null;
   const firebaseReady = useFirebaseReady();
   // 준비 물량은 미발송(진행 중) 주문만 본다.
-  const { orders, loading, error } = useOrders(storeId, ACTIVE_SELLER_ORDERS_QUERY);
+  const { orders, loading, error } = useOrders(storeId, ACTIVE_SELLER_ORDERS_QUERY, {
+    pollIntervalMs: SELLER_ORDERS_POLL_INTERVAL_MS,
+  });
   const {
     products,
     loading: productsLoading,
@@ -70,7 +75,9 @@ export default function PrepPage() {
     retry: retryProducts,
     hasLoaded: productsHasLoaded,
   } = useStoreProducts(storeId);
-  const { rounds, loading: roundsLoading } = useSaleRounds();
+  const { rounds, loading: roundsLoading } = useSaleRounds({
+    pollIntervalMs: SELLER_ORDERS_POLL_INTERVAL_MS,
+  });
   // 회차 구매 목록이 보이면 아래 빈 안내가 회차 물량까지 없다는 뜻으로 읽히지 않게 고쳐 쓴다.
   const showsRoundPurchaseList = rounds.some(isPurchaseListRound);
 

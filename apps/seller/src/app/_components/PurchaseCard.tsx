@@ -10,6 +10,7 @@ import {
   type PurchaseProgressLine,
   readBoughtInput,
 } from '../../lib/purchase-progress';
+import { formatPurchaseReadAt } from '../../lib/round-purchase-list';
 import { MAX_BOUGHT } from '../../lib/round-work';
 import { formatDayTime, formatWeekday, TODAY_STAGE_STEP, TODAY_STEPS } from '../../lib/today-stage';
 
@@ -96,6 +97,7 @@ export function PurchaseCard({
   deliveryStartAt,
   beforeAuction,
   progress,
+  readAt,
   images,
   unsaved,
   failed,
@@ -110,6 +112,8 @@ export function PurchaseCard({
   beforeAuction: boolean;
   /** 품목별 산 꽃. 상품별 수량을 아직 받지 못했으면 null. */
   progress: PurchaseProgress | null;
+  /** 주문 개수를 서버에서 읽은 시각(ms). 사기 직전에 옛 값인지 볼 수 있게 적는다. */
+  readAt: number | null;
   /** 상품 ID → 사진 주소. */
   images: Readonly<Record<string, string | null>>;
   /** 이 기기에 저장하지 못했다. */
@@ -127,6 +131,9 @@ export function PurchaseCard({
 }) {
   const [entering, setEntering] = useState(false);
   const common = { steps: TODAY_STEPS };
+  const readAtText = readAt !== null && (
+    <span className="block tabular-nums">주문 {formatPurchaseReadAt(readAt)}</span>
+  );
 
   if (!progress) {
     return (
@@ -169,7 +176,8 @@ export function PurchaseCard({
           </div>
         }
       >
-        {formatDayTime(deliveryStartAt)}부터 배송해요
+        <span className="block">{formatDayTime(deliveryStartAt)}부터 배송해요</span>
+        {readAtText}
       </TodoCard>
     );
   }
@@ -187,7 +195,9 @@ export function PurchaseCard({
             {otherAction}
           </div>
         }
-      />
+      >
+        {readAtText}
+      </TodoCard>
     );
   }
 
@@ -234,6 +244,8 @@ export function PurchaseCard({
           {!done && otherAction}
         </div>
       }
-    />
+    >
+      {readAtText}
+    </TodoCard>
   );
 }

@@ -32,6 +32,7 @@ import { useIsWide } from '@/hooks/useIsWide';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { Button, ButtonLink, LoadingButton } from '../../components/Button';
 import { Field, FieldLabel } from '../../components/Field';
+import { describeRoundAttention } from './[id]/page.logic';
 import {
   buildCopiedSchedule,
   type CopyFormState,
@@ -69,25 +70,33 @@ function CopyButton({ round, onCopy }: { round: SaleRound; onCopy: (round: SaleR
   );
 }
 
-/** 배송 보류와 멈춘 취소. 아이콘과 글자로 함께 알리고 처리할 주문으로 보낸다. */
+const PROBLEM_LINK =
+  'inline-flex min-h-11 items-center gap-0.5 font-bold whitespace-nowrap text-(--color-danger) no-underline';
+
+/** 배송 보류와 멈춘 회차 취소. 아이콘과 글자로 함께 알리고, 보류는 주문으로 취소는 회차로 보낸다. */
 function RoundProblem({ round }: { round: SaleRound }) {
-  const held = round.counters.heldOrderCount;
-  const cancelStuck = round.cancellation?.status === 'LOCAL_FAILED';
-  if (held === 0 && !cancelStuck) return null;
+  const hasHeldOrders = round.counters.heldOrderCount > 0;
+  const { title, detail, cancellationStuck } = describeRoundAttention(round, Date.now());
+  if (!hasHeldOrders && !cancellationStuck) return null;
   return (
     <div className="mt-3 flex flex-wrap items-center gap-x-3 rounded-[16px] bg-(--problem-box) px-3.5 py-1 text-sm text-(--problem-box-on)">
       <TriangleAlert className="size-5 shrink-0 text-(--color-danger)" aria-hidden />
       <div className="min-w-0 flex-1 py-2 break-keep">
-        <p className="m-0 font-bold">배송 보류 {held.toLocaleString()}건</p>
-        {cancelStuck && <p className="m-0">회차 취소 처리를 확인해 주세요</p>}
+        <p className="m-0 font-bold">{title}</p>
+        {detail && <p className="m-0">{detail}</p>}
       </div>
-      <Link
-        href="/orders?tab=ACTION_REQUIRED"
-        className="inline-flex min-h-11 items-center gap-0.5 font-bold whitespace-nowrap text-(--color-danger) no-underline"
-      >
-        확인 필요 주문
-        <ChevronRight className="size-4" aria-hidden />
-      </Link>
+      {hasHeldOrders && (
+        <Link href="/orders?tab=ACTION_REQUIRED" className={PROBLEM_LINK}>
+          확인 필요 주문
+          <ChevronRight className="size-4" aria-hidden />
+        </Link>
+      )}
+      {cancellationStuck && (
+        <Link href={roundHref(round)} className={PROBLEM_LINK}>
+          회차에서 확인
+          <ChevronRight className="size-4" aria-hidden />
+        </Link>
+      )}
     </div>
   );
 }
@@ -207,9 +216,9 @@ function roundColumns(onCopy: (round: SaleRound) => void): DataColumn<SaleRound>
           <span className="-mt-2 block pb-1.5 text-xs text-muted-foreground">
             {regionText(round)}
           </span>
-          {round.cancellation?.status === 'LOCAL_FAILED' && (
+          {describeRoundAttention(round, Date.now()).cancellationStuck && (
             <span className="block pb-1 font-bold text-(--color-danger)">
-              회차 취소 처리를 확인해 주세요
+              회차 취소가 끝나지 않았어요
             </span>
           )}
         </>
@@ -261,7 +270,7 @@ function roundColumns(onCopy: (round: SaleRound) => void): DataColumn<SaleRound>
       align: 'right',
       className: 'whitespace-nowrap',
       cell: (round) =>
-        round.counters.heldOrderCount > 0 || round.cancellation?.status === 'LOCAL_FAILED' ? (
+        round.counters.heldOrderCount > 0 ? (
           <Link
             href="/orders?tab=ACTION_REQUIRED"
             aria-label={`${round.name} 배송 보류 ${round.counters.heldOrderCount.toLocaleString()}건, 확인 필요 주문`}

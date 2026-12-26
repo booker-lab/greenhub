@@ -5,7 +5,7 @@ import { cn } from '@greenhub/ui/lib/utils';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { signOut, useSession } from 'next-auth/react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AppButton } from '@/components/app-button';
 import { actionBar, card, screenTitle, sectionTitle, text } from '@/components/look';
 import OrderCard, { type DriverListOrder, type OrderRowSelection } from '@/components/OrderCard';
@@ -40,7 +40,16 @@ import {
   runBatchPickup,
   summarizeBatchPickup,
 } from './_lib/batch-pickup';
+import {
+  InsideListProvider,
+  OpenOrderProvider,
+  pushInPlace,
+  useInPlaceParams,
+  useOpenOrderClick,
+} from './_lib/in-place-navigation';
+import { openOrderHref, readOpenOrderId } from './_lib/in-place-path';
 import { type BoardTab, landingBoardTab } from './_lib/landing-tab';
+import { OrderDetail } from './[orderId]/order-detail';
 import {
   dismissPendingPhoto,
   failStalePendingPhoto,
@@ -56,6 +65,7 @@ import {
   pendingPhotoBannerTitle,
   pendingPhotoStaleOrderIds,
   pendingPhotoStatusMessage,
+  pendingPhotoUploadingOrderIds,
 } from './[orderId]/photo/pending-photo-policy';
 
 /** 한 번에 수거 고르기 행 상태. null이면 고르기 모드가 아니다. */
@@ -82,6 +92,8 @@ export default function BoardClient() {
   // 주소에 탭이 없으면 처음 읽은 목록으로 한 번 정한다. 다시 읽어 주문이 바뀌어도 보던 탭을 옮기지 않는다.
   const [landingTab, setLandingTab] = useState<BoardTab | null>(null);
   const tab = requestedTab ?? landingTab ?? 'preparing';
+  // 앱 안에서 연 주문 상세·촬영 화면(주소로 안다). 이 화면은 떠 있는 채로 목록 대신 상세를 그린다.
+  const openOrderId = readOpenOrderId(useInPlaceParams());
 
   const [preparing, setPreparing] = useState<DriverListOrder[]>([]);
   const [delivering, setDelivering] = useState<DriverListOrder[]>([]);
@@ -171,6 +183,25 @@ export default function BoardClient() {
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, []);
+
+  // 목록에서 주문을 연다. 목록과 받아 둔 주문은 그대로 두므로 신호가 없어도 열리고 돌아온다.
+  const listScrollRef = useRef(0);
+  const openOrder = (orderId: string) => {
+    listScrollRef.current = window.scrollY;
+    pushInPlace(openOrderHref(window.location.href, orderId));
+  };
+  // 열면 상세 맨 위부터, 닫으면 보던 자리에서 목록을 다시 읽는다(실패하면 받아 둔 목록이 남는다).
+  const wasOrderOpenRef = useRef(false);
+  useLayoutEffect(() => {
+    if (openOrderId !== null) {
+      wasOrderOpenRef.current = true;
+      window.scrollTo(0, 0);
+    } else if (wasOrderOpenRef.current) {
+      wasOrderOpenRef.current = false;
+      window.scrollTo(0, listScrollRef.current);
+      setReloadKey((key) => key + 1);
+    }
+  }, [openOrderId]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reloadKey is an intentional manual-refresh trigger for the error-state retry button
   useEffect(() => {
@@ -321,12 +352,15 @@ export default function BoardClient() {
       pendingUnlisted.push(entry);
     }
   }
+  // 이미 찍어 사진이 올라가기를 기다리는 주문은 다녀온 곳이라 "다음 배송지"에서 빼고 따로 묶는다(지도 탭도 같다).
+  const uploadingIds = pendingPhotoUploadingOrderIds(pendingPhotos.entries);
   const pendingBannerVisible = !loading && !authRequired && pendingUnlisted.length > 0;
 
   // 대기열이 사진을 올려 완료로 수렴하면 목록을 다시 읽는다(그 주문은 배송 중에서 빠진다).
   useEffect(() => subscribePendingPhotoCompleted(() => setReloadKey((key) => key + 1)), []);
 
-  // 최신 목록이 대기 사진의 주문을 보류·수거 대기로 보이면 그 예전 사진을 멈춘다(사진 바이트 삭제).
+  // 목록이 대기 사진의 주문을 보류·수거 대기로 보이면 실행기가 그 주문을 서버에서 다시 읽어, 정말 그러면 예전 사진을
+  // 멈춘다(사진 바이트 삭제). 상세를 앱 안에서 연 동안 뒤에 남은 목록은 사진을 찍기 전에 읽은 것일 수 있다.
   // 다시 배송 중이 되어도 그 사진이 새 배송을 완료하지 않게 한다. 보내는 중이면 실행기가 건드리지 않는다.
   const staleListSettled =
     hasSuccessfulRead && !authRequired && error === null && !loading && !refreshing;
@@ -357,6 +391,10 @@ export default function BoardClient() {
   const savedOrder = useDeliveryOrder(session?.user.id, batchListFresh ? [...deliveringIds] : null);
   const deliveringInOrder = arrangeDeliveries(delivering, savedOrder);
   const orders = tab === 'preparing' ? preparing : deliveringInOrder;
+  // 사진이 올라가기를 기다리는 곳은 이미 다녀와서 순서를 바꿀 것이 없다.
+  const reorderStops = deliveringInOrder.filter(
+    (order) => order.status === 'DELIVERING' && !uploadingIds.has(order.id),
+  );
   const reorderVisible =
     reordering &&
     tab === 'delivering' &&
@@ -364,7 +402,7 @@ export default function BoardClient() {
     !authRequired &&
     !loading &&
     !batchRunning &&
-    deliveringIds.size >= 2;
+    reorderStops.length >= 2;
   if (reordering && !reorderVisible) setReordering(false);
   const reorder = {
     customized: savedOrder !== null,
@@ -470,6 +508,18 @@ export default function BoardClient() {
     }
   }
 
+  if (openOrderId !== null) {
+    return (
+      <InsideListProvider value={true}>
+        <OrderDetail
+          key={openOrderId}
+          orderId={openOrderId}
+          listOrder={[...preparing, ...delivering].find((order) => order.id === openOrderId)}
+        />
+      </InsideListProvider>
+    );
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100dvh' }}>
       {/* 머리: 제목 → 남은 곳과 진행 막대(ui-redesign-plan.md §5.5). 목록은 날짜·회차와 관계없이 기사에게 보이는 주문을
@@ -480,6 +530,7 @@ export default function BoardClient() {
           <DeliveryProgress
             preparing={preparing}
             delivering={delivering}
+            uploadingIds={uploadingIds}
             completedToday={completedToday}
           />
         )}
@@ -512,73 +563,111 @@ export default function BoardClient() {
       {/* 주문 목록 */}
       {reorderVisible && session?.user.id && (
         <DeliveryReorder
-          stops={deliveringInOrder.filter((order) => order.status === 'DELIVERING')}
+          stops={reorderStops}
           customized={savedOrder !== null}
           onChange={(orderIds) => saveDeliveryOrder(session.user.id, orderIds)}
           onReset={clearDeliveryOrder}
           onDone={() => setReordering(false)}
         />
       )}
-      <PendingPhotoBadgeProvider value={pendingBadges}>
-        <main className="flex-1 px-3.5 pb-6" hidden={reorderVisible}>
-          {pendingBannerVisible && session?.user.id && (
-            <PendingPhotoBanner
-              entries={pendingUnlisted}
-              userId={session.user.id}
-              now={pendingNow}
-            />
-          )}
-          {batchReport && !authRequired && (
-            <BatchSummaryPanel report={batchReport} onClose={() => setBatchReport(null)} />
-          )}
-          {/* 고르기 모드 안내와 취소는 목록 상태(이전 목록 표시 중·빈 목록 포함)와 관계없이 늘 보여 모드에 갇히지 않게 한다. */}
-          {batchBarVisible && (
-            <div className="mb-3 flex items-center justify-between gap-3 px-1 [word-break:keep-all]">
-              <p className={text} style={{ color: 'var(--color-text)' }}>
-                배송을 시작할 주문을 골라 주세요.
-                {hasOtherDayCandidate && ' 오늘 배송이 아닌 주문은 골라 두지 않았어요.'}
-              </p>
-              <TextButton
-                disabled={batchRunning}
-                onClick={() => {
-                  setBatchMode(false);
-                  setSelectedIds(new Set());
-                  setBatchConfirmOpen(false);
-                }}
-              >
-                고르기 취소
-              </TextButton>
-            </div>
-          )}
-          {loading ? (
-            <BoardMessage>주문을 불러오고 있어요</BoardMessage>
-          ) : authRequired ? (
-            <BoardMessage tone="danger" message="로그인이 끝났어요. 다시 로그인해 주세요.">
-              {/* 인증 오류는 같은 토큰으로 재조회해도 반복되므로 재조회 버튼 없이 세션을 정리하고 로그인으로 보낸다. */}
-              <AppButton onClick={() => void signOut({ redirectTo: '/login' })}>
-                다시 로그인
-              </AppButton>
-            </BoardMessage>
-          ) : error && !hasSuccessfulRead ? (
-            <BoardMessage tone="danger" message={error}>
-              <AppButton tone="soft" onClick={retry}>
-                다시 시도
-              </AppButton>
-            </BoardMessage>
-          ) : error && hasSuccessfulRead ? (
-            orders.length === 0 ? (
+      <OpenOrderProvider value={openOrder}>
+        <PendingPhotoBadgeProvider value={pendingBadges}>
+          <main className="flex-1 px-3.5 pb-6" hidden={reorderVisible}>
+            {pendingBannerVisible && session?.user.id && (
+              <PendingPhotoBanner entries={pendingUnlisted} now={pendingNow} />
+            )}
+            {batchReport && !authRequired && (
+              <BatchSummaryPanel report={batchReport} onClose={() => setBatchReport(null)} />
+            )}
+            {/* 고르기 모드 안내와 취소는 목록 상태(이전 목록 표시 중·빈 목록 포함)와 관계없이 늘 보여 모드에 갇히지 않게 한다. */}
+            {batchBarVisible && (
+              <div className="mb-3 flex items-center justify-between gap-3 px-1 [word-break:keep-all]">
+                <p className={text} style={{ color: 'var(--color-text)' }}>
+                  배송을 시작할 주문을 골라 주세요.
+                  {hasOtherDayCandidate && ' 오늘 배송이 아닌 주문은 골라 두지 않았어요.'}
+                </p>
+                <TextButton
+                  disabled={batchRunning}
+                  onClick={() => {
+                    setBatchMode(false);
+                    setSelectedIds(new Set());
+                    setBatchConfirmOpen(false);
+                  }}
+                >
+                  고르기 취소
+                </TextButton>
+              </div>
+            )}
+            {loading ? (
+              <BoardMessage>주문을 불러오고 있어요</BoardMessage>
+            ) : authRequired ? (
+              <BoardMessage tone="danger" message="로그인이 끝났어요. 다시 로그인해 주세요.">
+                {/* 인증 오류는 같은 토큰으로 재조회해도 반복되므로 재조회 버튼 없이 세션을 정리하고 로그인으로 보낸다. */}
+                <AppButton onClick={() => void signOut({ redirectTo: '/login' })}>
+                  다시 로그인
+                </AppButton>
+              </BoardMessage>
+            ) : error && !hasSuccessfulRead ? (
+              <BoardMessage tone="danger" message={error}>
+                <AppButton tone="soft" onClick={retry}>
+                  다시 시도
+                </AppButton>
+              </BoardMessage>
+            ) : error && hasSuccessfulRead ? (
+              orders.length === 0 ? (
+                <div className={messageCard}>
+                  <p className={text} style={dangerStyle}>
+                    {error}
+                  </p>
+                  <p className={text} style={messageStyle}>
+                    {tab === 'preparing'
+                      ? '마지막 확인 당시 수거할 주문이 없었어요.'
+                      : '마지막 확인 당시 배송 중인 주문이 없었어요.'}
+                  </p>
+                  <AppButton tone="soft" onClick={() => setReloadKey((key) => key + 1)}>
+                    다시 시도
+                  </AppButton>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {refreshing && (
+                    <p className={text} style={messageStyle}>
+                      최신 정보를 확인하고 있어요…
+                    </p>
+                  )}
+                  <StaleNotice error={error} onRetry={retry} />
+                  <OrderList
+                    key={tab}
+                    orders={orders}
+                    tab={tab}
+                    batch={batchSelection}
+                    initiallyExpanded={showAllDelivering}
+                    reorder={reorder}
+                    uploadingIds={uploadingIds}
+                  />
+                </div>
+              )
+            ) : refreshing && hasSuccessfulRead && orders.length === 0 ? (
               <div className={messageCard}>
-                <p className={text} style={dangerStyle}>
-                  {error}
+                <p className={text} style={messageStyle}>
+                  최신 정보를 확인하고 있어요…
                 </p>
                 <p className={text} style={messageStyle}>
                   {tab === 'preparing'
                     ? '마지막 확인 당시 수거할 주문이 없었어요.'
                     : '마지막 확인 당시 배송 중인 주문이 없었어요.'}
                 </p>
-                <AppButton tone="soft" onClick={() => setReloadKey((key) => key + 1)}>
-                  다시 시도
-                </AppButton>
+              </div>
+            ) : orders.length === 0 ? (
+              <div className={messageCard}>
+                <p className={text} style={messageStyle}>
+                  {tab === 'preparing' ? '수거할 주문이 없어요' : '배송 중인 주문이 없어요'}
+                </p>
+                {tab === 'preparing' && (
+                  <AppButton tone="soft" onClick={() => router.push('/map')}>
+                    배송지 지도 보기
+                  </AppButton>
+                )}
               </div>
             ) : (
               <div className="flex flex-col gap-3">
@@ -587,7 +676,25 @@ export default function BoardClient() {
                     최신 정보를 확인하고 있어요…
                   </p>
                 )}
-                <StaleNotice error={error} onRetry={retry} />
+                {error && <StaleNotice error={error} onRetry={retry} />}
+                {batchEntryVisible && (
+                  <AppButton
+                    tone="card"
+                    size="md"
+                    fullWidth
+                    onClick={() => {
+                      setBatchReport(null);
+                      setSelectedIds(
+                        defaultBatchPickupSelection(preparing, new Date(), {
+                          pendingPhotoOrderIds,
+                        }),
+                      );
+                      setBatchMode(true);
+                    }}
+                  >
+                    여러 주문 한 번에 배송 시작
+                  </AppButton>
+                )}
                 <OrderList
                   key={tab}
                   orders={orders}
@@ -595,67 +702,13 @@ export default function BoardClient() {
                   batch={batchSelection}
                   initiallyExpanded={showAllDelivering}
                   reorder={reorder}
+                  uploadingIds={uploadingIds}
                 />
               </div>
-            )
-          ) : refreshing && hasSuccessfulRead && orders.length === 0 ? (
-            <div className={messageCard}>
-              <p className={text} style={messageStyle}>
-                최신 정보를 확인하고 있어요…
-              </p>
-              <p className={text} style={messageStyle}>
-                {tab === 'preparing'
-                  ? '마지막 확인 당시 수거할 주문이 없었어요.'
-                  : '마지막 확인 당시 배송 중인 주문이 없었어요.'}
-              </p>
-            </div>
-          ) : orders.length === 0 ? (
-            <div className={messageCard}>
-              <p className={text} style={messageStyle}>
-                {tab === 'preparing' ? '수거할 주문이 없어요' : '배송 중인 주문이 없어요'}
-              </p>
-              {tab === 'preparing' && (
-                <AppButton tone="soft" onClick={() => router.push('/map')}>
-                  배송지 지도 보기
-                </AppButton>
-              )}
-            </div>
-          ) : (
-            <div className="flex flex-col gap-3">
-              {refreshing && (
-                <p className={text} style={messageStyle}>
-                  최신 정보를 확인하고 있어요…
-                </p>
-              )}
-              {error && <StaleNotice error={error} onRetry={retry} />}
-              {batchEntryVisible && (
-                <AppButton
-                  tone="card"
-                  size="md"
-                  fullWidth
-                  onClick={() => {
-                    setBatchReport(null);
-                    setSelectedIds(
-                      defaultBatchPickupSelection(preparing, new Date(), { pendingPhotoOrderIds }),
-                    );
-                    setBatchMode(true);
-                  }}
-                >
-                  여러 주문 한 번에 배송 시작
-                </AppButton>
-              )}
-              <OrderList
-                key={tab}
-                orders={orders}
-                tab={tab}
-                batch={batchSelection}
-                initiallyExpanded={showAllDelivering}
-                reorder={reorder}
-              />
-            </div>
-          )}
-        </main>
-      </PendingPhotoBadgeProvider>
+            )}
+          </main>
+        </PendingPhotoBadgeProvider>
+      </OpenOrderProvider>
 
       {/* 한 번에 수거: 고른 주문 수를 이름에 쓴 주요 버튼 하나를 하단 바 위에 고정한다(상세 주요 버튼과 같은 자리·크기). */}
       {batchBarVisible && (
@@ -809,16 +862,9 @@ function StaleNotice({ error, onRetry }: { error: string; onRetry: () => void })
  * 목록에 배송 중으로 보이지 않는 주문의 대기열 사진 안내(Y3). 기다리는 사진은 "지금 올리기"로 모두 올리고,
  * 멈춘 사진은 원인·주문 보기·확인(지우기)을 보인다.
  */
-function PendingPhotoBanner({
-  entries,
-  userId,
-  now,
-}: {
-  entries: PendingPhotoSummary[];
-  userId: string;
-  now: number;
-}) {
+function PendingPhotoBanner({ entries, now }: { entries: PendingPhotoSummary[]; now: number }) {
   const [running, setRunning] = useState(false);
+  const openOrder = useOpenOrderClick();
   const waiting = entries.filter((entry) => entry.state !== 'failed');
   const failed = entries.filter((entry) => entry.state === 'failed');
   return (
@@ -864,6 +910,7 @@ function PendingPhotoBanner({
             <Link
               href={`/board/${encodeURIComponent(entry.orderId)}`}
               prefetch={false}
+              onClick={(event) => openOrder(event, entry.orderId)}
               className="inline-flex min-h-11 items-center underline underline-offset-4"
               style={{
                 fontSize: 'var(--font-size-md)',
@@ -873,9 +920,7 @@ function PendingPhotoBanner({
             >
               주문 보기
             </Link>
-            <TextButton onClick={() => void dismissPendingPhoto(userId, entry.orderId)}>
-              확인했어요
-            </TextButton>
+            <TextButton onClick={() => void dismissPendingPhoto(entry)}>확인했어요</TextButton>
           </div>
         </div>
       ))}
@@ -919,6 +964,7 @@ function OrderList({
   batch = null,
   initiallyExpanded = false,
   reorder,
+  uploadingIds,
 }: {
   orders: DriverListOrder[];
   tab: string;
@@ -928,6 +974,8 @@ function OrderList({
   initiallyExpanded?: boolean;
   /** 배송 중 탭의 순서 안내와 바꾸기. */
   reorder: { customized: boolean; onStart: () => void };
+  /** 문 앞 사진이 올라가기를 기다리는 주문 ID. */
+  uploadingIds: ReadonlySet<string>;
 }) {
   const [expanded, setExpanded] = useState(initiallyExpanded);
   // 고르기 모드는 배송일마다 묶고 모든 행을 보인다. 미리 고른 주문이 "더 보기" 뒤에 가려지지 않게 한다.
@@ -972,8 +1020,8 @@ function OrderList({
   }
 
   // 배송 중 탭에서는 보류가 아닌 첫 배송지를 "다음 배송지"로 크게 보인다. 순서는 정한 순서, 없으면 주소순이다.
-  // 보류 주문이 있으면 "배송할 주문"과 "보류" 묶음으로 나누고, 보류 묶음은 첫 화면 행 수를 따로 센다.
-  const delivering = tab === 'delivering' ? groupDeliveringOrders(orders) : null;
+  // 사진이 올라가기를 기다리거나 보류된 주문이 있으면 "배송할 주문"·"사진 올리는 중"·"보류"로 나누고, 뒤 두 묶음은 첫 화면 행 수를 따로 센다.
+  const delivering = tab === 'delivering' ? groupDeliveringOrders(orders, uploadingIds) : null;
   if (delivering) {
     const shown = expanded
       ? { ...delivering, hidden: 0 }
@@ -992,10 +1040,11 @@ function OrderList({
       </>
     );
     const toDeliverTotal = delivering.rest.length + (delivering.next ? 1 : 0);
-    if (delivering.held.length > 0) {
+    if (delivering.held.length > 0 || delivering.uploading.length > 0) {
       // 더 보기는 가려진 행이 있는 묶음 끝에 그 묶음의 가려진 수로 둔다. 보류 묶음 밑에 두면 누른 뒤
       // 위쪽 "배송할 주문"에 행이 늘어 어디가 펼쳐졌는지 찾아야 한다.
       const restHidden = delivering.rest.length - shown.rest.length;
+      const uploadingHidden = delivering.uploading.length - shown.uploading.length;
       const heldHidden = delivering.held.length - shown.held.length;
       return (
         <>
@@ -1009,13 +1058,25 @@ function OrderList({
               footer={<ShowMoreButton hidden={restHidden} onClick={() => setExpanded(true)} />}
             />
           )}
-          <OrderGroup
-            title="보류"
-            total={delivering.held.length}
-            orders={shown.held}
-            tab={tab}
-            footer={<ShowMoreButton hidden={heldHidden} onClick={() => setExpanded(true)} />}
-          />
+          {delivering.uploading.length > 0 && (
+            <OrderGroup
+              title="사진 올리는 중"
+              hint="이미 다녀온 곳이에요. 사진이 올라가면 배송이 끝나요."
+              total={delivering.uploading.length}
+              orders={shown.uploading}
+              tab={tab}
+              footer={<ShowMoreButton hidden={uploadingHidden} onClick={() => setExpanded(true)} />}
+            />
+          )}
+          {delivering.held.length > 0 && (
+            <OrderGroup
+              title="보류"
+              total={delivering.held.length}
+              orders={shown.held}
+              tab={tab}
+              footer={<ShowMoreButton hidden={heldHidden} onClick={() => setExpanded(true)} />}
+            />
+          )}
         </>
       );
     }
@@ -1153,13 +1214,13 @@ function ShowMoreButton({ hidden, onClick }: { hidden: number; onClick: () => vo
   );
 }
 
-/** 진행 막대를 한 곳에 한 칸으로 그리는 최대 칸 수. 넘으면 칸이 점처럼 작아져 완료·보류·남음 세 덩어리로 그린다. */
+/** 진행 막대를 한 곳에 한 칸으로 그리는 최대 칸 수. 넘으면 칸이 점처럼 작아져 상태마다 한 덩어리로 그린다. */
 const PROGRESS_CELL_LIMIT = 12;
 
 /**
- * 남은 곳과 진행 막대(완료·보류·남음). 목록 API가 주는 값(배송 중·보류·수거 대기 주문)과 기사 요약만으로 그린다.
+ * 남은 곳과 진행 막대(완료·사진 올리는 중·보류·남음). 목록 API가 주는 값(배송 중·보류·수거 대기 주문)과 기사 요약만으로 그린다.
  * 숫자 기준: 막대와 글은 "내 주문"을 세고, 아무도 맡지 않은 주문은 "맡을 수 있는 n곳"으로만 센다.
- * 막대는 오늘 완료·보류·배송 중만 칸으로 그린다(수거 대기는 아직 배송할 곳이 아니라 글로만 쓴다).
+ * 막대는 오늘 완료·사진 올리는 중·보류·배송 중만 칸으로 그린다(수거 대기는 아직 배송할 곳이 아니라 글로만 쓴다).
  * 탭 숫자는 탭의 전체 행 수(내 수거 + 맡을 수 있는 주문)다.
  * "오늘 완료 n곳"은 목록이 아니라 기사 요약(GET /driver/summary)의 값이고, 읽지 못하면 그 부분만 숨긴다.
  * 1곳 이상이면 오늘 완료 내역(/board/completed)으로 가는 링크다.
@@ -1168,20 +1229,32 @@ const PROGRESS_CELL_LIMIT = 12;
 function DeliveryProgress({
   preparing,
   delivering,
+  uploadingIds,
   completedToday,
 }: {
   preparing: DriverListOrder[];
   delivering: DriverListOrder[];
+  /** 문 앞 사진이 올라가기를 기다리는 주문 ID. 남은 배송에서 빼고 따로 센다. */
+  uploadingIds: ReadonlySet<string>;
   completedToday: number | null;
 }) {
   const held = delivering.filter((order) => order.status === 'DELIVERY_HELD').length;
-  const toDeliver = delivering.length - held;
+  const uploading = delivering.filter(
+    (order) => order.status === 'DELIVERING' && uploadingIds.has(order.id),
+  ).length;
+  const toDeliver = delivering.length - held - uploading;
   // 배정 여부를 알면 수거는 내 주문만 세고, 아무도 맡지 않은 주문은 따로 센다.
   const preparingGroups = groupPreparingOrders(preparing);
   // 배정 여부를 모르는 이전 응답이면 예전처럼 수거 대기 전체를 센다.
   const myPreparing = preparingGroups ? preparingGroups.mine : preparing;
   const segments = [
     { key: 'done', count: completedToday ?? 0, color: 'var(--driver-progress-done)' },
+    // 찍은 사진이 올라가면 완료가 되는 곳은 완료 색을 옅게 쓴다.
+    {
+      key: 'uploading',
+      count: uploading,
+      color: 'color-mix(in srgb, var(--driver-progress-done) 50%, transparent)',
+    },
     { key: 'held', count: held, color: 'var(--driver-progress-held)' },
     { key: 'left', count: toDeliver, color: 'var(--driver-progress-left)' },
   ].filter(({ count }) => count > 0);
@@ -1227,6 +1300,12 @@ function DeliveryProgress({
       )}
       {/* 항목이 늘어 두 줄이 되면 항목 사이(" · ")에서만 줄을 바꾼다. */}
       <p className={cn(text, 'tabular-nums')} style={messageStyle}>
+        {uploading > 0 && (
+          <>
+            <span className="whitespace-nowrap">사진 올리는 중 {uploading}곳</span>
+            {' · '}
+          </>
+        )}
         {held > 0 && (
           <>
             <span

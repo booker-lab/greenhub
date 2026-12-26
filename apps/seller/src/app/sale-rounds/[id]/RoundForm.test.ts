@@ -5,6 +5,7 @@ import type { CreateSaleRoundInput } from '@/hooks/useSaleRounds';
 import {
   buildSaleRoundItemInputs,
   countEmptyDetailSlots,
+  isSaveConflict,
   parseKstDateTimeInput,
   roundEditLockNotice,
   toKstDateTimeInput,
@@ -146,9 +147,7 @@ describe('RoundForm 검증', () => {
         ...VALID_INPUT,
         items: [{ ...VALID_INPUT.items[0], roundNote: tooLong }],
       }),
-    ).toContain(
-      `이번 회차 한마디는 ${SALE_ROUND_ITEM_NOTE_MAX_LENGTH}자까지 쓸 수 있어요.`,
-    );
+    ).toContain(`이번 회차 한마디는 ${SALE_ROUND_ITEM_NOTE_MAX_LENGTH}자까지 쓸 수 있어요.`);
   });
 });
 
@@ -185,9 +184,7 @@ describe('buildSaleRoundItemInputs', () => {
         ...VALID_INPUT,
         items: [{ ...VALID_INPUT.items[0], roundNote: over }],
       }),
-    ).toContain(
-      `이번 회차 한마디는 ${SALE_ROUND_ITEM_NOTE_MAX_LENGTH}자까지 쓸 수 있어요.`,
-    );
+    ).toContain(`이번 회차 한마디는 ${SALE_ROUND_ITEM_NOTE_MAX_LENGTH}자까지 쓸 수 있어요.`);
   });
 
   it('이번 회차 한마디는 공백을 걷어 싣고 비면 넣지 않는다', () => {
@@ -295,5 +292,16 @@ describe('countEmptyDetailSlots', () => {
     expect([
       ...countEmptyDetailSlots([full, oldProduct], selected, { loading: true, byId: null }).keys(),
     ]).toEqual(['old']);
+  });
+});
+
+describe('저장 거절(409) 구분', () => {
+  it('서버가 409로 거절한 저장만 새로 불러오기를 권한다', () => {
+    expect(
+      isSaveConflict(Object.assign(new Error('다른 곳에서 바뀌었어요.'), { status: 409 })),
+    ).toBe(true);
+    expect(isSaveConflict(Object.assign(new Error('입력 오류'), { status: 400 }))).toBe(false);
+    expect(isSaveConflict(new TypeError('Failed to fetch'))).toBe(false);
+    expect(isSaveConflict(undefined)).toBe(false);
   });
 });

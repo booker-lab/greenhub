@@ -5,7 +5,7 @@ import {
   ADMIN_ONLY_MANUAL_RESOLVE_TYPES,
   MANUAL_RESOLVE_MEMO_MAX_LENGTH,
 } from '../../operations/manual-resolve';
-import { ISSUE_LABELS } from '../../orders/[id]/operation-issues';
+import { ISSUE_LABELS, isKnownIssueType } from '../../orders/[id]/operation-issues';
 import {
   buildIssueResolveRequest,
   describeIssueResolve,
@@ -14,13 +14,13 @@ import {
   readIssueResolveTarget,
   wasClosedByOther,
 } from './issueResolve';
-import { issue, OTHER, OWN, ok, queueOf, cancellation } from './workQueue.fixture';
 import { buildWorkQueueSections } from './workQueue';
+import { cancellation, issue, OTHER, OWN, ok, queueOf } from './workQueue.fixture';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const serverDto = read('../../../../../api/src/operations/dto/resolve-operation-issue.dto.ts');
 const serverController = read('../../../../../api/src/operations/operations.controller.ts');
-const ALL_TYPES = Object.keys(ISSUE_LABELS) as OperationIssueType[];
+const ALL_TYPES: OperationIssueType[] = Object.keys(ISSUE_LABELS).filter(isKnownIssueType);
 const target = (extra: Partial<IssueResolveTarget> = {}): IssueResolveTarget => ({
   id: 'issue-1',
   storeId: OTHER,
@@ -72,8 +72,10 @@ describe('닫을 수 있는 기록', () => {
   it('서버가 찾을 수 없거나 이 화면이 모르는 기록에는 닫기를 주지 않는다', () => {
     // 가게가 비면 가게 범위 주소를 만들 수 없어 서버가 404로 거절한다(BACKLOG CHARGE-REFUND-ISSUE-ROUTING).
     expect(readIssueResolveTarget(issue({ storeId: '' }), null, false)).toBeNull();
-    const unknown = 'NEW_SERVER_TYPE' as OperationIssueType;
-    expect(readIssueResolveTarget(issue({ type: unknown }), null, false)).toBeNull();
+    for (const type of ['NEW_SERVER_TYPE', 'UNKNOWN'] as string[]) {
+      const row = issue({ type: type as OperationIssueType });
+      expect(readIssueResolveTarget(row, null, false)).toBeNull();
+    }
   });
 });
 
@@ -81,7 +83,7 @@ describe('확인창 내용', () => {
   it.each([...ADMIN_ONLY_MANUAL_RESOLVE_TYPES])(
     '%s: 돈이 걸린 기록은 확인할 것과 확인 체크, 닫으면 안 되는 경우를 적는다',
     (type) => {
-      const view = describeIssueResolve(target({ type }));
+      const view = describeIssueResolve(target({ type: type as OperationIssueType }));
       expect(view.checks.length).toBeGreaterThan(0);
       expect(view.checkLabel).not.toBeNull();
       expect(view.stop).toContain('닫지 마세요');

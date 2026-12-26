@@ -19,6 +19,7 @@ import {
   type RefundNoticeKind,
   refundNoticeIdempotencyKey,
 } from '../notifications/refund-notice-reasons';
+import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
 import { FINALIZATION_REFUND_OWNER } from '../payments/_lib/refund-ownership';
 import { PaymentsService } from '../payments/payments.service';
 import { isSettlementCancellationFinished } from '../settlements/_lib/settlement-cancellation';
@@ -28,18 +29,27 @@ import { detachDeliveryPhotosOnHold, hasCurrentCycleDeliveryPhoto } from './deli
 import { deliveryTransitionViolation } from './orders.helpers';
 import {
   isAllowedRedeliveryFee,
-  MAX_REDELIVERY_FEE_KRW,
+  REDELIVERY_FEE_RANGE_MESSAGE,
   type OrderStatus,
   type UpdateStatusDto,
 } from './dto/update-status.dto';
 import {
+  isPaidRedeliveryFailed,
+  redeliveryFailurePatch,
+  stageRedeliveryFailure,
+} from './_lib/redelivery-failure';
+import {
   findUnrefundedPaymentInTransaction,
   hasUnrefundedPaymentInTransaction,
 } from './_lib/unrefunded-payment';
+import { OrderNoticeDispatcher } from './order-notice-dispatcher';
 import { OrderCapacityService } from './order-capacity.service';
 import { DriverOrderScopeService } from './driver-order-scope.service';
+import { RoundWriteQueueService } from './round-write-queue.service';
 import {
-  CANCELLABLE_ORDER_STATUSES,
+  CANCELLED_BEFORE_PAYMENT_FIELD,
+  isBeforeRoundOrderClose,
+  isCancellableOrderStatus,
   isOrderCancellationInProgress,
 } from './order-cancellation-state';
 import { readDeliveryHoldCount } from './order-transition-notice';
@@ -59,6 +69,7 @@ type OrderRecord = Record<string, any>;
 @Injectable()
 export class RoundOrderLifecycleService {
   private readonly driverScope: DriverOrderScopeService;
+  private readonly issueWriter: OperationIssueWriterService;
 
   constructor(
     private readonly firestore: FirestoreService,
@@ -67,8 +78,12 @@ export class RoundOrderLifecycleService {
     private readonly capacity: OrderCapacityService,
     driverScope?: DriverOrderScopeService,
     @Optional() private readonly notifications?: NotificationsService,
+    @Optional() private readonly notices: OrderNoticeDispatcher = new OrderNoticeDispatcher(),
+    @Optional() issueWriter?: OperationIssueWriterService,
+    @Optional() private readonly queue: RoundWriteQueueService = new RoundWriteQueueService(),
   ) {
     this.driverScope = driverScope ?? new DriverOrderScopeService(firestore);
+    this.issueWriter = issueWriter ?? new OperationIssueWriterService(firestore);
   }
 
   async updateStatus(input: {
@@ -88,7 +103,7 @@ export class RoundOrderLifecycleService {
     }
 
     const now = this.firestore.Timestamp.now();
-    await this.firestore.runTransaction(async (tx) => {
+    const failureIssue = await this.firestore.runTransaction(async (tx) => {
       const orderRef = this.firestore.doc(`orders/${input.orderId}`);
       const orderSnap = await tx.get(orderRef);
       if (!orderSnap.exists || orderSnap.data()?.['storeId'] !== input.storeId) {
@@ -186,6 +201,17 @@ export class RoundOrderLifecycleService {
       }
 
       const update = this.buildStatusUpdate(order, input.dto, input.requesterId, now);
+      // 재배송비를 낸 재배송이 또 보류되면 손님은 다시 결제할 수 없다. 보류와 함께 운영 기록을 남긴다.
+      const held = { ...order, ...update };
+      const heldAt = String(held['deliveryHold']?.['heldAt'] ?? '');
+      const redeliveryFailure =
+        input.dto.status === 'DELIVERY_HELD' && isPaidRedeliveryFailed(held)
+          ? await stageRedeliveryFailure(this.issueWriter, tx, {
+              order: held,
+              orderId: input.orderId,
+              heldAt,
+            })
+          : null;
       const currentPaymentRequired = isCurrentRedeliveryPaymentRequired(order);
       const heldOrderDelta =
         input.dto.status === 'DELIVERY_HELD'
@@ -206,8 +232,14 @@ export class RoundOrderLifecycleService {
           driverOrder: input.requesterRole === 'driver',
         });
       }
-      tx.update(orderRef, update);
+      redeliveryFailure?.write();
+      tx.update(orderRef, {
+        ...update,
+        ...(redeliveryFailure ? redeliveryFailurePatch(redeliveryFailure, heldAt) : {}),
+      });
+      return redeliveryFailure;
     });
+    if (failureIssue) this.issueWriter.alertIfOpened(failureIssue);
     return { orderId: input.orderId, status: input.dto.status };
   }
 
@@ -273,9 +305,11 @@ export class RoundOrderLifecycleService {
     orderId: string,
     kind: RefundNoticeKind,
   ) {
-    if (!this.notifications || typeof order['userId'] !== 'string') return;
-    try {
-      await this.notifications.sendToUser(
+    const { notifications } = this;
+    if (!notifications || typeof order['userId'] !== 'string') return;
+    // 안내 실패가 이미 끝난 환불·취소를 되돌리지 않는다. 예외는 디스패처가 다시 시도하고 운영 알림으로 남긴다.
+    await this.notices.dispatch(orderId, `${kind} 환불 안내`, () =>
+      notifications.sendToUser(
         order['userId'],
         'ORDER_CANCELLED',
         {
@@ -284,10 +318,8 @@ export class RoundOrderLifecycleService {
         },
         orderId,
         refundNoticeIdempotencyKey(kind, orderId),
-      );
-    } catch {
-      // 안내 실패가 이미 끝난 환불·취소를 되돌리지 않는다. 발송 실패는 알림 서비스가 운영 이슈로 남긴다.
-    }
+      ),
+    );
   }
 
   private async cancel(input: {
@@ -348,7 +380,7 @@ export class RoundOrderLifecycleService {
     // attempt's return value only. An outer `let result` mutated inside the
     // callback would leak an aborted attempt's done/needsRefund decision into
     // the committed retry.
-    return this.firestore.runTransaction<{ done: boolean; needsRefund: boolean }>(
+    const claim = () => this.firestore.runTransaction<{ done: boolean; needsRefund: boolean }>(
       async (tx) => {
         const orderRef = this.firestore.doc(`orders/${input.orderId}`);
         const paymentRef = this.firestore.doc(`payments/${input.orderId}`);
@@ -376,7 +408,7 @@ export class RoundOrderLifecycleService {
           return { done: false, needsRefund: true };
         }
         if (!['LOCAL_PENDING', 'LOCAL_FAILED'].includes(cancellationStatus ?? '')) {
-          if (!CANCELLABLE_ORDER_STATUSES.includes(order['status'])) {
+          if (!isCancellableOrderStatus(order)) {
             throw new ForbiddenException('취소할 수 없는 주문 상태입니다.');
           }
           if (input.requireOpenRound) await this.assertRoundOpen(tx, order, input.storeId);
@@ -397,6 +429,8 @@ export class RoundOrderLifecycleService {
         return { done: false, needsRefund: false };
       },
     );
+    // 503이 되면 아직 아무것도 쓰지 않았다. 다시 누르면 처음부터 한다.
+    return this.queue.run(claim);
   }
 
   private async applyLocalCancellation(
@@ -412,7 +446,7 @@ export class RoundOrderLifecycleService {
     // Retry purity: same committed-callback-return-only principle as
     // claimCancellation. Every non-throw path returns its decision; no outer
     // mutable result may carry an aborted attempt's values into the caller.
-    return this.firestore.runTransaction<{ completed: boolean; needsRefund: boolean }>(
+    const apply = () => this.firestore.runTransaction<{ completed: boolean; needsRefund: boolean }>(
       async (tx) => {
         const orderRef = this.firestore.doc(`orders/${input.orderId}`);
         const orderSnap = await tx.get(orderRef);
@@ -436,7 +470,12 @@ export class RoundOrderLifecycleService {
             return { completed: false, needsRefund: true };
           }
           if (order['cancellation']?.['status'] !== 'COMPLETED') {
+            // 시간 초과·결제 실패로 먼저 닫힌 주문의 취소도 결제 기록이 없으면 결제 전에 취소한 것이다.
+            const paymentSnap = await tx.get(this.firestore.doc(`payments/${input.orderId}`));
+            const cancelledBeforePayment =
+              !paymentSnap.exists && !order[CANCELLED_BEFORE_PAYMENT_FIELD];
             tx.update(orderRef, {
+              ...(cancelledBeforePayment ? { [CANCELLED_BEFORE_PAYMENT_FIELD]: now } : {}),
               cancellation: {
                 status: 'COMPLETED',
                 reason: input.reason,
@@ -471,7 +510,7 @@ export class RoundOrderLifecycleService {
         // Re-read guard: the cancellation was claimed from a cancellable status.
         // If the order has since moved elsewhere (e.g. delivery progressed), do
         // not blindly overwrite it to CANCELLED; the caller records LOCAL_FAILED.
-        if (!CANCELLABLE_ORDER_STATUSES.includes(order['status'])) {
+        if (!isCancellableOrderStatus(order)) {
           throw new ConflictException(
             '주문 상태가 취소 가능한 상태가 아니어서 주문 취소를 완료하지 못했습니다.',
           );
@@ -506,6 +545,8 @@ export class RoundOrderLifecycleService {
             updatedAt: this.toIso(now),
           },
           updatedAt: now,
+          // 결제 전에 취소했다는 표시. 뒤늦게 결제되면 10분 작업이 이 표시로 찾아 환불하고 손님에게 알린다.
+          ...(order['status'] === 'PENDING' ? { [CANCELLED_BEFORE_PAYMENT_FIELD]: now } : {}),
         };
         // Close any open delivery hold so a cancelled order no longer asks for
         // a redelivery fee payment.
@@ -519,6 +560,8 @@ export class RoundOrderLifecycleService {
         return { completed: true, needsRefund: false };
       },
     );
+    // 시작한 취소를 끝내는 일이다. 환불한 뒤 여기서 멈추면 사람이 다시 눌러야 하므로 오래 기다렸어도 끝낸다.
+    return this.queue.run(apply, { first: true, startWhenLate: true });
   }
 
   private async processCancellationRefund(input: {
@@ -673,8 +716,7 @@ export class RoundOrderLifecycleService {
     if (!roundSnap.exists || roundSnap.data()?.['storeId'] !== storeId) {
       throw new NotFoundException('회차를 찾을 수 없습니다.');
     }
-    const closeAt = new Date(roundSnap.data()?.['schedule']?.['orderCloseAt'] ?? 0).getTime();
-    if (!Number.isFinite(closeAt) || closeAt <= Date.now()) {
+    if (!isBeforeRoundOrderClose(roundSnap.data() as OrderRecord, Date.now())) {
       throw new ForbiddenException('주문 마감 후에는 직접 취소할 수 없습니다.');
     }
   }
@@ -706,9 +748,7 @@ export class RoundOrderLifecycleService {
       }
       assertDeliveryHoldPolicy(hold);
       if (!isAllowedRedeliveryFee(hold['redeliveryFee'])) {
-        throw new BadRequestException(
-          `재배송비는 0원 이상 ${MAX_REDELIVERY_FEE_KRW.toLocaleString('ko-KR')}원 이하의 정수여야 합니다.`,
-        );
+        throw new BadRequestException(REDELIVERY_FEE_RANGE_MESSAGE);
       }
       update['deliveryHold'] = {
         ...hold,
