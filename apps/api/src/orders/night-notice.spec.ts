@@ -157,6 +157,45 @@ describe('새벽 배송의 완료 알림은 아침 7시부터 한 번만 나간�
     expect(h.aligo.sendAlimtalk.mock.calls[0][2]).toEqual({ orderId: '20270117-000001' });
   });
 
+  it('보냈는지 모르는 안내가 나오면 나머지는 다음 실행이 한 건씩 이어서 보낸다', async () => {
+    const h = setup();
+    const deliveredAt = at('2027-01-26T03:00:00');
+    const base = h.memory.read('orders/order-1');
+    for (const id of ['order-1', 'order-2', 'order-3']) {
+      await h.memory.firestore.doc(`orders/${id}`).set({
+        ...base,
+        id,
+        orderNumber: id,
+        status: 'DELIVERED',
+        deliveredAt,
+        updatedAt: deliveredAt,
+      });
+    }
+    let sending = 0;
+    let together = 0;
+    h.aligo.sendAlimtalk.mockImplementation(async () => {
+      sending += 1;
+      together = Math.max(together, sending);
+      await new Promise((resolve) => setImmediate(resolve));
+      sending -= 1;
+      const unknown = h.aligo.sendAlimtalk.mock.calls.length === 2;
+      return (
+        unknown
+          ? { success: false, outcome: 'UNKNOWN', channel: null, needsVerify: true }
+          : { success: true, outcome: 'ACCEPTED', channel: 'alimtalk', providerReceipt: '1' }
+      ) as never;
+    });
+    const sentOrders = () =>
+      h.aligo.sendAlimtalk.mock.calls.map((call) => (call[2] as { orderId: string }).orderId);
+
+    await h.morning('2027-01-26T07:00:00');
+    expect(sentOrders()).toEqual(['order-1', 'order-2']);
+    await h.morning('2027-01-26T07:10:00');
+    await h.morning('2027-01-26T07:20:00');
+    expect(sentOrders()).toEqual(['order-1', 'order-2', 'order-3']);
+    expect(together).toBe(1);
+  });
+
   it('새벽 배송 시작은 나중에도 보내지 않고, 보류는 바로 보낸다', async () => {
     const h = setup();
     await h.memory.firestore.doc('orders/order-1').update({ status: 'PREPARING' });

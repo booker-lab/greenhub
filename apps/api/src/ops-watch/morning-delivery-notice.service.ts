@@ -39,21 +39,26 @@ export class MorningDeliveryNoticeService {
       if (await this.alreadyHandled(doc.id)) continue;
       count += 1;
       const userId = order['userId'];
+      const noticeKey = orderTransitionNoticeKey(doc.id, 'DELIVERING', 'DELIVERED', 0);
       await this.dispatcher.dispatch(doc.id, 'DELIVERED(아침)', () =>
         this.notifications.sendToUser(
           userId,
           'ORDER_DELIVERED',
           { orderId: customerOrderLabel(order, doc.id) },
           doc.id,
-          orderTransitionNoticeKey(doc.id, 'DELIVERING', 'DELIVERED', 0),
+          noticeKey,
         ),
       );
-    }
-    // 외부 예약 호출로 돌 때는 응답 뒤에 처리가 멈출 수 있어 끝까지 기다린다.
-    if (count > 0) {
+      // 한 건씩 끝을 기다린다. 보냈는지 모르는 안내가 나오면 나머지도 그렇게 될 수 있어 다음 10분 실행에 맡긴다.
       await this.dispatcher.drain();
-      this.logger.log(`밤사이 끝난 배송의 완료 알림 ${count}건을 처리했습니다.`);
+      if (await this.notifications.isDeliveryUnverified(noticeKey)) {
+        this.logger.warn(
+          `완료 알림을 보냈는지 확인할 수 없어 나머지는 다음 실행에서 보냅니다 (orderId=${doc.id})`,
+        );
+        break;
+      }
     }
+    if (count > 0) this.logger.log(`밤사이 끝난 배송의 완료 알림 ${count}건을 처리했습니다.`);
   }
 
   // 실패했거나 확인이 필요한 기록도 사람에게 넘어간 것이므로 다시 보내지 않는다.

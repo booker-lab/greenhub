@@ -1,5 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { forwardRef, Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  ConflictException,
+  forwardRef,
+  Inject,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { AlertOnJobFailure } from '../common/job-failure-alert';
 import { toFirestoreData } from '../common/firestore/firestore-data';
@@ -73,6 +80,9 @@ const ALIGO_ACCOUNT_FAILURE_GUIDE: Record<string, { title: string; action: strin
     action: 'ALIGO_SENDER_PHONE이 알리고에 승인된 발신번호인지 확인하세요.',
   },
 };
+
+const RESEND_UNAVAILABLE_MESSAGE =
+  '보낸 기록이 없어 문자로 다시 보낼 수 없어요. 전화로 알려 주세요.';
 
 @Injectable()
 export class NotificationsService {
@@ -296,21 +306,30 @@ export class NotificationsService {
 
   /** 이 멱등 키로 발송을 시도한 기록이 있는지(결과와 상관없이). */
   async hasDeliveryRecord(idempotencyKey: string): Promise<boolean> {
-    const snap = await this.firestore
+    return (await this.readDelivery(idempotencyKey)).exists;
+  }
+
+  /** 이 멱등 키로 시도했지만 보냈는지 아직 모르는지. */
+  async isDeliveryUnverified(idempotencyKey: string): Promise<boolean> {
+    const status = (await this.readDelivery(idempotencyKey)).data()?.['status'];
+    return status === 'NEEDS_VERIFY' || status === 'PROCESSING';
+  }
+
+  private readDelivery(idempotencyKey: string) {
+    return this.firestore
       .doc(`notificationDeliveries/${this.notificationDeliveryId(idempotencyKey)}`)
       .get();
-    return snap.exists;
   }
 
   async resendSms(issue: Record<string, unknown>) {
     const snapshot = (issue['latestSnapshot'] as Record<string, unknown> | undefined) ?? {};
     const notificationId = snapshot['notificationId'];
     if (typeof notificationId !== 'string') {
-      throw new Error('재발송할 알림 기록을 찾을 수 없습니다.');
+      throw new ConflictException(RESEND_UNAVAILABLE_MESSAGE);
     }
     const notificationSnap = await this.firestore.doc(`notifications/${notificationId}`).get();
     if (!notificationSnap.exists) {
-      throw new Error('재발송할 알림 기록을 찾을 수 없습니다.');
+      throw new ConflictException(RESEND_UNAVAILABLE_MESSAGE);
     }
     const notification = notificationSnap.data()!;
     const phone = notification['phone'];
@@ -322,7 +341,7 @@ export class NotificationsService {
       !variables ||
       typeof variables !== 'object'
     ) {
-      throw new Error('재발송할 알림 정보가 올바르지 않습니다.');
+      throw new ConflictException(RESEND_UNAVAILABLE_MESSAGE);
     }
 
     const raw = (await this.aligo.sendSms(
@@ -981,7 +1000,9 @@ export class NotificationsService {
       status: 'OPEN',
       severity: 'warning',
       title: '고객 안내 최종 실패',
-      message: '알림톡 재시도와 문자 대체가 모두 실패하여 운영 확인이 필요합니다.',
+      message: notificationId
+        ? '알림톡과 문자가 모두 실패했어요. 문자로 다시 보내거나 전화로 알려 주세요.'
+        : '안내를 받을 휴대폰 번호가 없어 보내지 못했어요. 주문과 고객 정보를 확인해 주세요.',
       idempotencyKey: `customer-notice-failed:${orderId}:${templateCode}`,
       latestSnapshot: {
         orderStatus: order['status'] ?? null,
@@ -1013,8 +1034,9 @@ export class NotificationsService {
           status: 'OPEN',
           severity: 'warning',
           title: '고객 안내 확인 필요',
-          message:
-            '고객 알림을 보냈는지 확인할 수 없어요. 알리고 전송 내역을 보고, 안 갔으면 다시 알려 주세요.',
+          message: notificationId
+            ? '고객 알림을 보냈는지 확인할 수 없어요. 알리고 전송 내역을 보고, 안 갔으면 문자로 다시 보내거나 전화로 알려 주세요.'
+            : '고객 알림을 보냈는지 확인할 수 없어요. 알리고 전송 내역을 보고, 안 갔으면 전화로 알려 주세요.',
           idempotencyKey: `customer-notice-failed:${orderId}:${templateCode}`,
           latestSnapshot: {
             orderStatus: order['status'] ?? null,

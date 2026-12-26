@@ -283,6 +283,50 @@ describe('운영 예외 통합과 조치 계약', () => {
     expect(notifications.resendSms).not.toHaveBeenCalled();
   });
 
+  describe('끝난 주문의 문자 재발송', () => {
+    const setup = (status: string, templateCode: string | null) =>
+      makeService({
+        'operationIssues/issue-1': {
+          ...baseIssue,
+          id: 'issue-1',
+          type: 'CUSTOMER_NOTICE_FAILED',
+          status: 'OPEN',
+          actions: [],
+          latestSnapshot: { templateCode, notificationId: 'notification-1' },
+        },
+        'orders/order-1': { id: 'order-1', status },
+      });
+    const resend = { issueId: 'issue-1', actorId: 'seller-1', actionType: 'RESEND_SMS' };
+
+    it.each([
+      ['DELIVERED', 'ORDER_DELIVERED'],
+      ['DELIVERED', 'GROUP_DELIVERED'],
+      ['CANCELLED', 'ORDER_CANCELLED'],
+      ['CANCELLED', 'GROUP_CANCELLED_LACK'],
+      ['CANCELLED', 'GROUP_CANCELLED_SELF'],
+    ])('%s 주문의 %s 안내는 보내고 기록을 닫는다', async (status, templateCode) => {
+      const { service, notifications } = setup(status, templateCode);
+      await expect(service.executeAction(resend)).resolves.toMatchObject({ status: 'RESOLVED' });
+      expect(notifications.resendSms).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['DELIVERED', 'ORDER_DELIVERING'],
+      ['CANCELLED', 'ORDER_DELIVERED'],
+      ['CLOSED_UNDELIVERED', 'ORDER_DELIVERY_HELD'],
+      ['DELIVERED', null],
+    ])('%s 주문의 %s 안내는 보내지 않고 까닭을 답한다', async (status, templateCode) => {
+      const { service, notifications, records } = setup(status, templateCode);
+      const failure = await service.executeAction(resend).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(ConflictException);
+      expect((failure as Error).message).toBe(
+        '배송이 끝났거나 취소된 주문이라 지난 안내는 보내지 않아요. 필요하면 전화로 알려 주세요.',
+      );
+      expect(notifications.resendSms).not.toHaveBeenCalled();
+      expect(records.get('operationIssues/issue-1')).toMatchObject({ status: 'OPEN', actions: [] });
+    });
+  });
+
   it.each([
     ['PAYMENT_LOOKUP_FAILED', 'RETRY_REFUND'],
     ['AUTO_REFUND_FAILED', 'RESEND_SMS'],
@@ -342,9 +386,11 @@ describe('운영 예외 통합과 조치 계약', () => {
       actorId: 'seller-2',
       actionType: 'RETRY_REFUND',
     });
-    await new Promise((resolve) => setImmediate(resolve));
+    await expect(second).rejects.toThrow(
+      new ConflictException('진행 중인 운영 조치가 있습니다. 잠시 후 다시 시도하세요.'),
+    );
     release();
-    await Promise.all([first, second]);
+    await first;
 
     expect(payments.processRefundByOrderId).toHaveBeenCalledTimes(1);
   });

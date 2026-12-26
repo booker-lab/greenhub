@@ -81,7 +81,7 @@ API 내부 registry는 판매자용 legacy 코드도 추가로 지원한다.
 
 외부 API 응답에서는 `TimestampInterceptor`에 의해 timestamp가 ISO 문자열로 변환될 수 있다. 클라이언트는 Firestore 내부 객체 형태를 공개 API 계약으로 가정하지 않는다.
 
-보관: 알림 기록은 `createdAt` 기준 90일이 지나면 매일 03:00(KST) 정기 파기(`RetentionService.runScheduledPurge`)에서 지운다. 한 번에 450건씩 최대 20번(9,000건)까지 지우고 남은 것은 다음 날 이어서 지운다. 지운 기록은 운영 이슈의 SMS 재발송(`resendSms`)에서 "재발송할 알림 기록을 찾을 수 없습니다"로 거절된다. 발송 중복 방지 기록(`notificationDeliveries`)은 전화·본문이 없어 지우지 않는다.
+보관: 알림 기록은 `createdAt` 기준 90일이 지나면 매일 03:00(KST) 정기 파기(`RetentionService.runScheduledPurge`)에서 지운다. 한 번에 450건씩 최대 20번(9,000건)까지 지우고 남은 것은 다음 날 이어서 지운다. 지운 기록은 운영 이슈의 SMS 재발송(`resendSms`)에서 `409`("보낸 기록이 없어 문자로 다시 보낼 수 없어요. 전화로 알려 주세요.")로 거절된다. 발송 중복 방지 기록(`notificationDeliveries`)은 전화·본문이 없어 지우지 않는다.
 
 ## 4. 본문 registry와 변수 검증
 
@@ -303,12 +303,15 @@ provider 응답은 `classifyAlimtalkProviderError()`/`classifySmsProviderError()
 | 배송 완료(`ORDER_DELIVERED`) | 아침 7시부터 보낸다 |
 | 배송 보류(`ORDER_DELIVERY_HELD`)와 그 밖의 알림 | 바로 보낸다 |
 
-- 아침 발송은 예약을 메모리에 두지 않는다. 10분 감시 작업의 `MorningDeliveryNoticeService`가 07:00~21:00에 "지난밤에 완료됐고 완료 알림 기록(`notificationDeliveries`)이 없는 주문"을 찾아 평소와 같은 멱등 키 `order-transition:{orderId}:DELIVERING:DELIVERED`로 보낸다. 서버가 다시 켜져도 빠지거나 겹치지 않는다. 실패했거나 확인이 필요한 기록이 있으면 다시 보내지 않는다(운영 기록이 맡는다).
+- 아침 발송은 예약을 메모리에 두지 않는다. 10분 감시 작업의 `MorningDeliveryNoticeService`가 07:00~21:00에 "지난밤에 완료됐고 완료 알림 기록(`notificationDeliveries`)이 없는 주문"을 찾아 평소와 같은 멱등 키 `order-transition:{orderId}:DELIVERING:DELIVERED`로 보낸다. 서버가 다시 켜져도 빠지거나 겹치지 않는다. 실패했거나 확인이 필요한 기록이 있으면 다시 보내지 않는다(운영 기록이 맡는다). 한 건씩 차례로 보내고, 보냈는지 알 수 없는 안내가 나오면 그 실행은 멈춘다. 나머지는 다음 10분 실행이 이어서 보낸다.
 - 그사이 취소·환불되었거나 고객이 후기를 남긴 주문에는 보내지 않는다.
 - 공동구매 묶음 알림과 거점 수령 주문에는 적용하지 않는다.
 - 직접 근거: `apps/api/src/orders/night-notice.spec.ts`.
 
 운영 이슈에서 명시적으로 SMS 재발송하는 경로는 기존 실패 알림 기록의 전화번호·template code·variables를 사용해 `AligoClient.sendSms()`를 호출한다.
+
+- 끝난 주문에는 그 끝을 알리는 안내만 다시 보낸다: 배송 완료(`DELIVERED`)는 `ORDER_DELIVERED`·`GROUP_DELIVERED`, 취소(`CANCELLED`)는 `ORDER_CANCELLED`·`GROUP_CANCELLED_LACK`·`GROUP_CANCELLED_SELF`. 고객 사유 종결은 다시 보낼 안내가 없다.
+- 보낼 수 없으면 `409`와 까닭을 준다: 끝난 주문의 지난 안내, 다시 보낼 알림 기록이 없음(휴대폰 번호가 없었거나 보관 기간이 지남), 다른 조치가 진행 중. 이미 닫힌 기록은 닫힌 그대로 돌려준다.
 
 ## 9. 사용자 API와 선택 마케팅 동의
 

@@ -87,6 +87,15 @@ type ManualResolution = {
   resolvedAt: unknown;
 };
 
+const ACTION_IN_PROGRESS_MESSAGE = '진행 중인 운영 조치가 있습니다. 잠시 후 다시 시도하세요.';
+
+// 끝난 주문의 지금 상태를 알리는 안내. 고객 사유 종결은 따로 보내는 안내가 없다.
+const FINISHED_ORDER_NOTICES: Record<string, readonly string[] | undefined> = {
+  DELIVERED: ['ORDER_DELIVERED', 'GROUP_DELIVERED'],
+  CANCELLED: ['ORDER_CANCELLED', 'GROUP_CANCELLED_LACK', 'GROUP_CANCELLED_SELF'],
+  CLOSED_UNDELIVERED: [],
+};
+
 @Injectable()
 export class OperationsService {
   constructor(
@@ -288,7 +297,7 @@ export class OperationsService {
       if (fresh.status !== 'OPEN') return fresh;
       const claim = fresh['actionClaim'] as { expiresAt?: unknown } | null | undefined;
       if (typeof claim?.expiresAt === 'number' && claim.expiresAt > Date.now()) {
-        throw new ConflictException('진행 중인 운영 조치가 있습니다. 잠시 후 다시 시도하세요.');
+        throw new ConflictException(ACTION_IN_PROGRESS_MESSAGE);
       }
       const resolvedAt = this.firestore.Timestamp.now();
       const resolution: ManualResolution = {
@@ -339,13 +348,17 @@ export class OperationsService {
         return this.recordSuccess(issueRef, issue, input, true);
       }
       const claim = await this.claimAction(input);
-      if (!claim) return issue;
+      if (!claim) return this.readLatestIssue(issueRef, issue);
       return this.runAction(issueRef, issue, input, () => this.retryRefund(issue, payment), claim);
     }
 
-    if (this.noLongerNeedsNotice(order)) return issue;
+    if (this.isOutdatedNotice(issue, order)) {
+      throw new ConflictException(
+        '배송이 끝났거나 취소된 주문이라 지난 안내는 보내지 않아요. 필요하면 전화로 알려 주세요.',
+      );
+    }
     const claim = await this.claimAction(input);
-    if (!claim) return issue;
+    if (!claim) return this.readLatestIssue(issueRef, issue);
     return this.runAction(
       issueRef,
       issue,
@@ -546,7 +559,7 @@ export class OperationsService {
     claimToken: string,
   ) {
     const confirmed = await this.confirmActionClaim(issueRef, claimToken);
-    if (!confirmed) return issue;
+    if (!confirmed) throw new ConflictException(ACTION_IN_PROGRESS_MESSAGE);
     let failure: ActionFailure;
     try {
       const outcome = await action();
@@ -824,13 +837,21 @@ export class OperationsService {
     return payment?.['status'] === 'REFUNDED' || payment?.['status'] === 'CANCELLED';
   }
 
-  private noLongerNeedsNotice(order: Record<string, unknown> | null) {
-    return (
-      order?.['status'] === 'DELIVERED' ||
-      order?.['status'] === 'CANCELLED' ||
-      // 고객 사유 종결은 더 배송하지 않는 끝난 주문이라 지난 배송 안내를 다시 보내지 않는다.
-      order?.['status'] === 'CLOSED_UNDELIVERED'
-    );
+  /** 끝난 주문에는 그 끝을 알리는 안내만 다시 보낸다. 배송 시작·보류 같은 지난 안내는 보내지 않는다. */
+  private isOutdatedNotice(issue: OperationIssue, order: Record<string, unknown> | null): boolean {
+    const current = FINISHED_ORDER_NOTICES[String(order?.['status'])];
+    if (!current) return false;
+    const snapshot = issue['latestSnapshot'] as Record<string, unknown> | null | undefined;
+    return !current.includes(String(snapshot?.['templateCode']));
+  }
+
+  /** 조치를 맡으려는 사이 기록이 닫혔으면 닫힌 기록을 돌려준다. */
+  private async readLatestIssue(
+    issueRef: ReturnType<FirestoreService['doc']>,
+    issue: OperationIssue,
+  ): Promise<OperationIssue> {
+    const snap = await issueRef.get();
+    return snap.exists ? (snap.data() as OperationIssue) : issue;
   }
 
   private safeFailureReason(error: unknown) {
@@ -873,7 +894,10 @@ export class OperationsService {
       if (!snap.exists) return null;
       const fresh = snap.data() as OperationIssue;
       const current = fresh['actionClaim'] as { expiresAt?: number } | null | undefined;
-      if (fresh.status !== 'OPEN' || (current?.expiresAt ?? 0) > Date.now()) return null;
+      if (fresh.status !== 'OPEN') return null;
+      if ((current?.expiresAt ?? 0) > Date.now()) {
+        throw new ConflictException(ACTION_IN_PROGRESS_MESSAGE);
+      }
       tx.update(issueRef, {
         actionClaim: { token, actionType: input.actionType, expiresAt: Date.now() + 300_000 },
         updatedAt: this.firestore.Timestamp.now(),
