@@ -320,6 +320,9 @@ export type NotificationDeliveryResult = {
 /** 알림톡 대체문자의 제목(긴 문자로 갈 때만 보인다). */
 export const ALIMTALK_FAILOVER_SUBJECT = '그린러브 주문 안내';
 
+/** 문자는 모르는 번호로 가므로 어느 가게인지 앞에 적는다. 알림톡 본문은 승인된 템플릿과 같아야 해 붙이지 않는다. */
+const SMS_SENDER_PREFIX = '[그린러브] ';
+
 /** 접수된 알림톡의 실제 전송 결과. 수신번호·본문은 담지 않는다. */
 export type AlimtalkResult =
   | { state: 'DELIVERED'; reason?: undefined }
@@ -827,11 +830,11 @@ export class AligoClient {
         receiver_1: phone,
         subject_1: '알림',
         message_1: message,
-        // 접수된 뒤 카카오 전달이 실패하면 알리고가 같은 본문을 문자로 보낸다. 접수가 거절되면 대체문자도
+        // 접수된 뒤 카카오 전달이 실패하면 알리고가 같은 내용을 문자로 보낸다. 접수가 거절되면 대체문자도
         // 없으므로 그때만 sendAlimtalk이 문자를 따로 보낸다(두 문자가 겹치지 않는다).
         failover: 'Y',
         fsubject_1: ALIMTALK_FAILOVER_SUBJECT,
-        fmessage_1: message,
+        fmessage_1: `${SMS_SENDER_PREFIX}${message}`,
       });
 
       const res = await this.requireAligoFetch()('https://kakaoapi.aligo.in/akv10/alimtalk/send/', {
@@ -924,7 +927,7 @@ export class AligoClient {
         user_id: this.userId,
         sender: this.senderPhone,
         receiver: phone,
-        msg: message,
+        msg: `${SMS_SENDER_PREFIX}${message}`,
       });
 
       const res = await this.requireAligoFetch()('https://apis.aligo.in/send/', {

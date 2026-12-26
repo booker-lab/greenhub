@@ -103,7 +103,8 @@ describe('회차 직배송 알림 전달 계약', () => {
     expect(global.fetch).toHaveBeenCalledTimes(4);
     expect(String((global.fetch as jest.Mock).mock.calls[3][0])).toContain('apis.aligo.in/send');
     expect(requestBody(3).get('receiver')).toBe(phone);
-    expect(requestBody(3).get('msg')).toBe(requestBody(0).get('message_1'));
+    expect(requestBody(3).get('msg')).toBe(`[그린러브] ${requestBody(0).get('message_1')}`);
+    expect(requestBody(0).get('message_1')).not.toContain('그린러브');
   });
 
   it('알림톡 설정 키가 누락되면 발송 성공으로 처리하지 않는다', async () => {
@@ -167,7 +168,7 @@ describe('회차 직배송 알림 전달 계약', () => {
     });
     expect(global.fetch).toHaveBeenCalledTimes(1);
     expect(requestBody(0).get('tpl_code')).toBeNull();
-    expect(requestBody(0).get('msg')).toContain('배송이 보류되었습니다');
+    expect(requestBody(0).get('msg')).toMatch(/^\[그린러브\] .*배송이 보류되었습니다/);
   });
 
   describe('최종 실패 운영 예외', () => {

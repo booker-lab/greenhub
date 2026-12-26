@@ -172,7 +172,7 @@ ALIGO는 등록된 송신 IP의 호출만 허용한다(`code=-99 인증되지 �
 
 ALIGO의 `code=0`은 접수일 뿐이고 카카오 전달은 그 뒤에 실패할 수 있다([공식 문서](https://smartsms.aligo.in/alimapi.html)).
 
-- 알림톡 요청에 대체문자(`failover=Y`, `fsubject_1`, 알림톡과 같은 본문의 `fmessage_1`)를 싣는다. 접수된 뒤 전달이 실패하면 ALIGO가 문자를 보낸다(실패한 건만 문자 요금). 접수가 거절되면 대체문자도 없으므로 그때만 위 5의 SMS를 코드가 보낸다. 두 문자는 겹치지 않는다.
+- 알림톡 요청에 대체문자(`failover=Y`, `fsubject_1`, 알림톡 본문 앞에 `[그린러브] `를 붙인 `fmessage_1`)를 싣는다. 직접 보내는 SMS도 본문 앞에 같은 말을 붙인다. 알림톡 본문과 템플릿, 알림 기록의 본문은 그대로다. 접수된 뒤 전달이 실패하면 ALIGO가 문자를 보낸다(실패한 건만 문자 요금). 접수가 거절되면 대체문자도 없으므로 그때만 위 5의 SMS를 코드가 보낸다. 두 문자는 겹치지 않는다.
 - 접수된 알림톡은 `notifications.resultCheck`에 `PENDING`으로 남기고, 10분 감시 작업(`NoticeWatchService.checkAlimtalkResults`)이 10분·1시간·6시간·26시간 뒤 최대 네 번 `/akv10/history/detail/`로 결과를 묻는다. 끝난 상태는 `DELIVERED`, `SMS_FALLBACK`(대체문자 번호 `smid`가 있음), `FAILED`, `UNCONFIRMED`다.
 - `FAILED`면 운영 기록(`CUSTOMER_NOTICE_FAILED`, `failureStage=alimtalk_result`)을 연다. `SMS_FALLBACK`은 사유만 6시간에 한 번 텔레그램으로 알린다. 26시간이 지나도 결과가 없어 `UNCONFIRMED`로 닫으면 건수만 묶어 텔레그램으로 알린다. 조회가 한 건도 되지 않은 실행이 두 번 이어지면 "알림톡 결과를 조회하지 못하고 있어요"로 알린다(실행 수는 `jobLeases/ops-watch-alimtalk-lookup`). 조회 실패는 정기 작업 실패로 보지 않는다. 두 알림 모두 09:00~21:00에 하루 한 번만 보낸다.
 - 공식 문서가 성공일 때의 `rslt` 값을 밝히지 않아 결과를 셋으로 나눈다. `0`이거나 성공 문구면 전달, 대체문자 번호(`smid`)가 있거나 `rslt_message`가 분명한 실패 문구(실패·않음·차단·불가·없음·오류·초과·거부·만료. "오류 없음" 같은 문구는 뺀다)면 실패, 나머지는 모르는 값이다.

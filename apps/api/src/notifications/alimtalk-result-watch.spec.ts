@@ -47,7 +47,7 @@ describe('알림톡 대체문자와 결과 조회 요청', () => {
     const { body } = calls[0];
     expect(body.get('failover')).toBe('Y');
     expect(body.get('fsubject_1')).toBe('그린러브 주문 안내');
-    expect(body.get('fmessage_1')).toBe(body.get('message_1'));
+    expect(body.get('fmessage_1')).toBe(`[그린러브] ${body.get('message_1')}`);
   });
 
   it('바로 거절되면 접수되지 않아 대체문자도 없으므로 코드가 문자를 한 번만 보낸다', async () => {
