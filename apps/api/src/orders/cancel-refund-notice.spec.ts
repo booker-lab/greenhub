@@ -252,6 +252,22 @@ describe('취소 뒤 환불 안내', () => {
       expect(await world.sent()).toEqual([fixed('LATE_PAYMENT')]);
     });
 
+    it('환불을 저장한 답을 잃고 다시 돌아도 안내가 빠지지 않고 같은 키로 간다', async () => {
+      const world = setup({ order: { status: 'CANCELLED', cancelReason: 'payment_failed' } });
+      await world.memory.firestore.doc('orders/order-1').update({
+        cancellation: { owner: 'payment-finalization', status: 'REFUND_FAILED' },
+      });
+      const run = world.memory.firestore.runTransaction;
+      jest
+        .spyOn(world.memory.firestore, 'runTransaction')
+        .mockImplementationOnce(async (callback: any) => {
+          await run(callback);
+          return run(callback);
+        });
+      await world.finalization.retryCancelledOrderRefund('order-1');
+      expect(await world.sent()).toEqual([fixed('LATE_PAYMENT')]);
+    });
+
     it('취소가 환불을 먼저 끝내면 그 안내가 가고 늦은 결제 안내는 가지 않는다', async () => {
       const world = setup({ order: late });
       await world.actors.by('ADMIN_REFUND');
