@@ -314,6 +314,20 @@ test('workflow: 순서 입력은 auto가 기본이고 계획에 그대로 넘긴
   assert.match(stepOf('배포 순서 정하기'), /--target-dir=target/);
 });
 
+test('workflow: rebuild는 기본이 꺼짐이고, 켜면 앱 배포 단계 둘 다 반드시 새로 빌드한다', () => {
+  const input = /\n {6}rebuild:\n(?: {8}.*\n)+/.exec(source)[0];
+  assert.match(input, /type: boolean/);
+  assert.match(input, /default: false/);
+  assert.match(source, /REBUILD: \$\{\{ inputs\.rebuild \}\}/);
+  for (const name of ['앱 먼저 배포(되돌리기, Vercel production)', '앱 배포(Vercel production)']) {
+    const step = stepOf(name);
+    assert.match(step, /"\$REBUILD" == 'true' \]\]; then rebuild=\(--require-build=true\)/, name);
+    assert.match(step, /production-deploy\.mjs vercel .*"\$\{rebuild\[@\]\}"/, name);
+  }
+  // 앱이 없는 범위에서는 조용히 지나가지 않고 배포 전에 멈춘다.
+  assert.match(stepOf('배포 순서 정하기'), /"\$REBUILD" == 'true'[\s\S]*exit 1/);
+});
+
 test('workflow: smoke에 범위를 넘기고, 범위 밖 실패는 배포를 막지 않고 알린다', () => {
   assert.match(stepOf('배포 뒤 확인(post-deploy-smoke)'), /--scope="\$SCOPE"/);
   const notice = stepOf('범위 밖 검사 실패 알림');
