@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
+import { useLeaveGuard } from '@/components/useLeaveGuard';
 import { useStoreSalesMode } from '@/hooks/useStoreSalesMode';
 import { Button } from '../../../components/Button';
 import { ProductBasicSection } from './ProductBasicSection';
@@ -23,36 +24,39 @@ export default function ProductForm(props: ProductFormProps) {
   const { mode, storeId, token } = props;
   const router = useRouter();
   const f = useProductForm(props);
+  const guard = useLeaveGuard(f.unsaved);
   const salesMode = useStoreSalesMode(storeId, token);
 
   return (
     <PageShell>
       <PageHeader
         title={mode === 'create' ? '상품 등록' : '상품 수정'}
-        onBack={() => router.back()}
+        onBack={() => guard.leave(() => router.back())}
         right={
-          <div className="flex flex-row flex-wrap items-center justify-start gap-2.5">
-            <button
-              type="button"
-              onClick={f.handleDraftReset}
-              className={UNSTYLED_BUTTON}
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-            >
-              초기화
-            </button>
-            <button
-              type="button"
-              onClick={f.handleDraftSave}
-              className={UNSTYLED_BUTTON}
-              style={{
-                fontSize: 'var(--font-size-sm)',
-                fontWeight: 'var(--fw-bold)',
-                color: f.draftSaved ? 'var(--color-primary-dark)' : 'var(--color-text-secondary)',
-              }}
-            >
-              {f.draftSaved ? '저장됨 ✓' : '임시저장'}
-            </button>
-          </div>
+          mode === 'create' && (
+            <div className="flex flex-row flex-wrap items-center justify-start gap-2.5">
+              <button
+                type="button"
+                onClick={f.handleDraftReset}
+                className={UNSTYLED_BUTTON}
+                style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
+              >
+                초기화
+              </button>
+              <button
+                type="button"
+                onClick={f.handleDraftSave}
+                className={UNSTYLED_BUTTON}
+                style={{
+                  fontSize: 'var(--font-size-sm)',
+                  fontWeight: 'var(--fw-bold)',
+                  color: f.draftSaved ? 'var(--color-primary-dark)' : 'var(--color-text-secondary)',
+                }}
+              >
+                {f.draftSaved ? '저장됨 ✓' : '임시저장'}
+              </button>
+            </div>
+          )
         }
       />
 
@@ -108,6 +112,7 @@ export default function ProductForm(props: ProductFormProps) {
           </div>
         </div>
       </div>
+      {guard.dialog}
     </PageShell>
   );
 }
