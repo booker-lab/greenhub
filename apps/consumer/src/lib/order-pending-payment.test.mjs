@@ -18,9 +18,6 @@ new Function('require', 'module', 'exports', compiled)(
 );
 const {
   PENDING_PAYMENT_AUTO_CANCEL_NOTICE,
-  PENDING_PAYMENT_CART_HREF,
-  PENDING_PAYMENT_CART_LABEL,
-  PENDING_PAYMENT_RETRY_HINT,
   PENDING_PAYMENT_TIMELINE_NOTICE,
   isPaymentPendingOrder,
   orderDetailPendingPaymentGuide,
@@ -58,13 +55,12 @@ test('MY 주문 목록은 PENDING 카드에만 자동 취소 설명 한 줄을 �
   }
 });
 
-test('주문 상세는 취소되지 않은 PENDING 주문에만 배송 현황 대신 안내와 장바구니 이동을 준다', () => {
-  assert.deepEqual(orderDetailPendingPaymentGuide('PENDING', { cancelled: false }), {
+test('주문 상세는 취소되지 않은 PENDING 주문에만 배송 현황 대신 안내와 다시 주문하는 길을 준다', () => {
+  const place = { how: '상품을 골라' };
+  assert.deepEqual(orderDetailPendingPaymentGuide('PENDING', { cancelled: false, place }), {
     autoCancelNotice: PENDING_PAYMENT_AUTO_CANCEL_NOTICE,
     timelineNotice: PENDING_PAYMENT_TIMELINE_NOTICE,
-    retryHint: PENDING_PAYMENT_RETRY_HINT,
-    cartLabel: PENDING_PAYMENT_CART_LABEL,
-    cartHref: PENDING_PAYMENT_CART_HREF,
+    retryHint: '다시 주문하려면 상품을 골라 결제해 주세요.',
   });
   // 고객이 취소해 화면이 '주문이 취소됐어요'를 보일 때는 결제 안내를 함께 내지 않는다.
   assert.equal(orderDetailPendingPaymentGuide('PENDING', { cancelled: true }), null);
@@ -79,13 +75,9 @@ test('안내 문구는 고객 기준 해요체이고 확인되지 않은 시간 
     '결제를 마치지 않았다면 잠시 뒤 자동으로 취소돼요.',
   );
   assert.equal(PENDING_PAYMENT_TIMELINE_NOTICE, '결제가 확인되면 배송 현황이 보여요.');
-  assert.equal(PENDING_PAYMENT_RETRY_HINT, '다시 주문하려면 장바구니에서 결제해 주세요.');
-  assert.equal(PENDING_PAYMENT_CART_LABEL, '장바구니로 가기');
-  assert.equal(PENDING_PAYMENT_CART_HREF, '/cart');
   for (const text of [
     PENDING_PAYMENT_AUTO_CANCEL_NOTICE,
     PENDING_PAYMENT_TIMELINE_NOTICE,
-    PENDING_PAYMENT_RETRY_HINT,
   ]) {
     // 자동 취소는 결제사 조회 결과에 따라 늦어질 수 있어 숫자(분·시간)를 쓰지 않는다.
     assert.doesNotMatch(text, /\d/);

@@ -145,7 +145,7 @@ const MAX_IDENTIFIER_LENGTH = 128;
 const UNSAFE_IDENTIFIER_CHARACTERS = '/?#\\';
 // 결제 전 확인에 실패하면 화면에 보일 고객 문구(해요체).
 const ROUND_AMOUNT_UNCHECKED_MESSAGE =
-  '결제 금액을 확인하지 못했어요. 장바구니에서 다시 결제해 주세요.';
+  '결제 금액을 확인하지 못했어요. 상품을 다시 골라 결제해 주세요.';
 const ORDER_RESPONSE_UNCHECKED_MESSAGE =
   '결제 정보를 확인하지 못해 결제를 시작하지 않았어요. 잠시 후 다시 시도해 주세요.';
 
@@ -203,10 +203,10 @@ function prepareRoundOrderRequest(
 ): PreparedOrderRequest {
   const { orderRequest, roundItems, storeId } = options;
   if (roundItems.length === 0) {
-    throw new CheckoutMessageError('결제할 상품이 없어요. 장바구니에서 다시 결제해 주세요.');
+    throw new CheckoutMessageError('결제할 상품이 없어요. 상품을 다시 골라 결제해 주세요.');
   }
   if (!roundItems.every((item) => isValidRoundPaymentItem(item, storeId))) {
-    throw new CheckoutMessageError('상품 정보를 확인하지 못했어요. 장바구니에서 다시 결제해 주세요.');
+    throw new CheckoutMessageError('상품 정보를 확인하지 못했어요. 상품을 다시 골라 결제해 주세요.');
   }
 
   const firstItem = roundItems[0];
@@ -297,7 +297,7 @@ function readOrderPaymentResponse(value: unknown, expectedAmount?: number): Orde
   }
   if (expectedAmount !== undefined && parameters.amount !== expectedAmount) {
     throw new CheckoutMessageError(
-      '결제 금액이 장바구니와 달라 결제를 시작하지 않았어요. 장바구니에서 다시 확인해 주세요.',
+      '결제 금액이 화면과 달라 결제를 시작하지 않았어요. 상품과 금액을 다시 확인해 주세요.',
     );
   }
 

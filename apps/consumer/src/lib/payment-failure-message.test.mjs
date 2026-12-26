@@ -20,8 +20,8 @@ const {
   paymentFailureNotice,
 } = failureModule.exports;
 
-test('결제창 취소는 PG 원문 코드 대신 장바구니가 남아 있다는 고객 문구로 바꾼다', () => {
-  assert.equal(PAYMENT_CANCELED_MESSAGE, '결제를 취소했어요. 장바구니는 그대로 남아 있어요.');
+test('결제창 취소는 PG 원문 코드 대신 다시 결제할 수 있다는 고객 문구로 바꾼다', () => {
+  assert.equal(PAYMENT_CANCELED_MESSAGE, '결제를 취소했어요. 다시 결제할 수 있어요.');
   for (const failure of [
     { code: 'FAILURE_TYPE_PG', message: '[PAY_PROCESS_CANCELED] 사용자가 결제를 취소하였습니다' },
     { code: 'FAILURE_TYPE_PG', message: 'canceled', pgCode: 'PAY_PROCESS_CANCELED' },

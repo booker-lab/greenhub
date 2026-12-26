@@ -25,6 +25,7 @@ import {
   isRoundCartItem,
   parseCartSnapshot,
   type RoundCartItem,
+  useCart,
 } from '@/hooks/useCart';
 import { type PaymentMethod, usePayment } from '@/hooks/usePayment';
 import { usePendingRoundOrder } from '@/hooks/usePendingRoundOrder';
@@ -36,6 +37,7 @@ import {
 } from '@/hooks/useSaleRounds';
 import { getAcquisitionSnapshot } from '@/lib/acquisition';
 import { getApiBaseUrl } from '@/lib/api-base-url';
+import { buyAgainPlace } from '@/lib/buy-again-place';
 import { getCartValidationError } from '@/lib/cartValidation';
 import { hasDeliveryAddress } from '@/lib/checkout-address';
 import {
@@ -245,6 +247,8 @@ const ROUND_STALE_PAY_MESSAGE =
   '최신 회차 정보를 불러오지 못해 지금은 결제할 수 없어요. 다시 시도한 뒤 결제해 주세요.';
 const ROUND_CHANGED_PAY_MESSAGE =
   '상품·가격·회차 정보가 바뀌어 결제할 수 없어요. 장바구니에서 바뀐 내용을 다시 확인해 주세요.';
+const ROUND_CHANGED_BUY_NOW_MESSAGE =
+  '상품·가격·회차 정보가 바뀌어 결제할 수 없어요. 상품을 다시 골라 주세요.';
 
 /**
  * 회차 결제 버튼 옆에 보일 회차 확인 안내. 같은 뜻을 괄호로 덧붙이지 않고 한 문장으로만 안내한다.
@@ -256,11 +260,12 @@ function resolveRoundScheduleError(
   status: SaleRoundsRequestStatus,
   error: string | null,
   hasSchedule: boolean,
+  inCart = true,
 ): string | null {
   if (status === 'error') return error;
   if (status === 'stale') return ROUND_STALE_PAY_MESSAGE;
   if ((status === 'success' || status === 'empty' || status === 'refreshing') && !hasSchedule) {
-    return ROUND_CHANGED_PAY_MESSAGE;
+    return inCart ? ROUND_CHANGED_PAY_MESSAGE : ROUND_CHANGED_BUY_NOW_MESSAGE;
   }
   return null;
 }
@@ -603,7 +608,16 @@ function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
  * 회차 주문이 마감됐을 때 결제 버튼 바로 위에 보이는 안내(C-13). 결제 버튼은 꺼지고 돌아갈 길만 준다.
  * 다음 회차 알림은 발송 기능이 없어 넣지 않는다.
  */
-function RoundClosedNotice({ onCart, onHome }: { onCart: () => void; onHome: () => void }) {
+function RoundClosedNotice({
+  placeLabel,
+  onPlace,
+  onHome,
+}: {
+  /** 다시 살 곳(lib/buy-again-place)으로 가는 버튼 이름. */
+  placeLabel: string;
+  onPlace: () => void;
+  onHome: () => void;
+}) {
   return (
     <div
       className="mb-3 p-3"
@@ -614,8 +628,8 @@ function RoundClosedNotice({ onCart, onHome }: { onCart: () => void; onHome: () 
         {ROUND_ORDER_CLOSED_MESSAGE}
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button className="flex-auto" onClick={onCart}>
-          장바구니로 가기
+        <Button className="flex-auto" onClick={onPlace}>
+          {placeLabel}
         </Button>
         <Button variant="ghost" onClick={onHome}>
           홈으로
@@ -628,13 +642,16 @@ function RoundClosedNotice({ onCart, onHome }: { onCart: () => void; onHome: () 
 /** 내 결제 대기 주문이 자리나 1인 상한을 잡고 있을 때, 마감·거절 안내 대신 그 주문을 이어서 결제하게 한다. */
 function PendingOrderNotice({
   canReorder,
+  placeLabel,
   onResume,
-  onCart,
+  onPlace,
 }: {
   /** 그 주문을 취소하면 고친 내용으로 다시 주문할 수 있는지. */
   canReorder: boolean;
+  /** 다시 살 곳(lib/buy-again-place)으로 가는 버튼 이름. */
+  placeLabel: string;
   onResume: () => void;
-  onCart: () => void;
+  onPlace: () => void;
 }) {
   return (
     <div
@@ -656,8 +673,8 @@ function PendingOrderNotice({
         <Button className="flex-auto" onClick={onResume}>
           {RESUME_PAYMENT_LABEL}
         </Button>
-        <Button variant="ghost" onClick={onCart}>
-          장바구니로 가기
+        <Button variant="ghost" onClick={onPlace}>
+          {placeLabel}
         </Button>
       </div>
     </div>
@@ -856,7 +873,14 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
     closedByOrderResponse: roundOrderClosed,
     paymentInFlight: isLoading || state === 'done',
   });
-  const scheduleError = resolveRoundScheduleError(saleRounds.status, saleRounds.error, !!schedule);
+  const { items: savedCart } = useCart();
+  const buyAgainAt = buyAgainPlace(savedCart, cartItems);
+  const scheduleError = resolveRoundScheduleError(
+    saleRounds.status,
+    saleRounds.error,
+    !!schedule,
+    buyAgainAt.inCart,
+  );
   const staleDetail = staleRoundsDetail(saleRounds.error);
   // 내 결제 대기 주문이 마지막 자리나 1인 상한을 잡고 있어 막힌 것일 수 있다. 그러면 그 주문을 이어서 결제하게 한다.
   const pendingOrder = usePendingRoundOrder({
@@ -955,14 +979,19 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
           <PendingOrderNotice
             canReorder={canReorderAfterCancel(schedule?.round ?? null, Date.now())}
             onResume={() => router.push(pendingRoundOrderPath(resumeOrder))}
-            onCart={() => router.push('/cart')}
+            placeLabel={buyAgainAt.label}
+            onPlace={() => router.push(buyAgainAt.href)}
           />
         ) : roundClosed && pendingOrder.checking ? (
           <p className="m-0 mb-3 text-center text-sm text-muted-foreground" role="status">
             구매 가능 여부 확인 중
           </p>
         ) : roundClosed ? (
-          <RoundClosedNotice onCart={() => router.push('/cart')} onHome={() => router.push('/')} />
+          <RoundClosedNotice
+            placeLabel={buyAgainAt.label}
+            onPlace={() => router.push(buyAgainAt.href)}
+            onHome={() => router.push('/')}
+          />
         ) : undefined
       }
       roundDeliveryEndAt={schedule?.round.schedule.deliveryEndAt ?? null}
@@ -1002,6 +1031,7 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
 
 function CartCheckoutContent() {
   const router = useRouter();
+  const { items: savedCart } = useCart();
   const [cart, setCart] = useState<LoadedCheckoutCart>({ kind: 'loading', items: [] });
 
   useEffect(() => {
@@ -1031,24 +1061,28 @@ function CartCheckoutContent() {
   }
   if (cart.kind === 'invalid') {
     // 새 탭·주소 직접 열기처럼 탭 저장소에 결제할 상품이 없으면 막다른 화면 대신 돌아갈 길을 준다.
+    const place = buyAgainPlace(savedCart, []);
     return (
       <PageFrame title="결제">
         <div className="mx-auto flex min-h-[50vh] max-w-[400px] flex-col justify-center gap-2 text-center">
-          <p className="m-0 mb-4">결제할 상품 정보가 없어요. 장바구니에서 다시 결제해 주세요.</p>
+          <p className="m-0 mb-4">결제할 상품 정보가 없어요. {place.how} 다시 결제해 주세요.</p>
           <Button
             className="min-h-14 w-full text-[17px] pc:mx-auto pc:w-[240px]"
-            onClick={() => router.push('/cart')}
+            onClick={() => router.push(place.href)}
           >
-            장바구니로 가기
+            {place.label}
           </Button>
-          <Button
-            variant="ghost"
-            size="md"
-            className="w-full pc:mx-auto pc:w-[240px]"
-            onClick={() => router.push('/')}
-          >
-            홈으로
-          </Button>
+          {/* 장바구니가 비었으면 위 버튼이 이미 홈으로 간다. */}
+          {place.inCart && (
+            <Button
+              variant="ghost"
+              size="md"
+              className="w-full pc:mx-auto pc:w-[240px]"
+              onClick={() => router.push('/')}
+            >
+              홈으로
+            </Button>
+          )}
         </div>
       </PageFrame>
     );

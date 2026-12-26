@@ -16,6 +16,7 @@ import PageFrame, { SECTION_TITLE, TITLE_STYLE, TWO_COLUMNS } from '@/components
 import PaymentMethodPicker from '@/components/PaymentMethodPicker';
 import ResilientImage from '@/components/ResilientImage';
 import SiteHeader from '@/components/SiteHeader';
+import { useCart } from '@/hooks/useCart';
 import {
   isDeliveryWatchStatus,
   ORDER_STATUS_POLL_INTERVAL_MS,
@@ -25,6 +26,7 @@ import {
 import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { useScreenGone } from '@/hooks/useScreenGone';
 import { getApiBaseUrl } from '@/lib/api-base-url';
+import { buyAgainPlaceOfOrder } from '@/lib/buy-again-place';
 import {
   CHECKOUT_ALREADY_PAID_MESSAGE,
   isCheckoutAttemptEndedRejection,
@@ -54,11 +56,11 @@ import {
 } from '@/lib/order-delivery-date';
 import { orderDeliveryWatchNote } from '@/lib/order-delivery-watch';
 import {
-  RESUME_PAYMENT_ENDED_MESSAGE,
   RESUME_PAYMENT_HINT,
   RESUME_PAYMENT_LABEL,
   RESUME_PAYMENT_NOT_STARTED_MESSAGE,
   readResumePaymentResponse,
+  resumePaymentEndedMessage,
 } from '@/lib/order-payment-resume';
 import {
   ORDER_DETAIL_STALE_MESSAGE,
@@ -385,6 +387,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const [resumeBusy, setResumeBusy] = useState(false);
   const [resumeMessage, setResumeMessage] = useState<string | null>(null);
   const screenGone = useScreenGone();
+  const { items: cartItems } = useCart();
+  const buyAgain = buyAgainPlaceOfOrder(cartItems, order);
   // 결제창을 연 결제(이어서 결제·재배송비). 휴대폰은 같은 탭으로 결제사에 가므로, 뒤로 와 이 화면이 메모리에서 그대로
   // 복원되면 결제 전 상태로 되돌리고 그사이 결제됐는지 바로 다시 읽는다(결제 화면의 usePayment와 같은 규칙).
   const paymentPhase = useRef<PaymentPagePhase>('idle');
@@ -670,7 +674,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
           alreadyPaid
             ? CHECKOUT_ALREADY_PAID_MESSAGE
             : isCheckoutAttemptEndedRejection(response.status, body)
-              ? RESUME_PAYMENT_ENDED_MESSAGE
+              ? resumePaymentEndedMessage(buyAgain.how)
               : RESUME_PAYMENT_NOT_STARTED_MESSAGE,
         );
         // 끝난 주문이면 최신 상태(자동 취소 등)를 다시 읽어 안내를 바꾼다. 이미 결제한 주문이면 새로 읽은 주문이 결제를
@@ -1176,6 +1180,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   // 결제 확인 중(PENDING)은 결제를 끝내지 않은 시도일 수도 있어 배송 현황 단계 대신 안내와 다음 행동을 보인다.
   const pendingPaymentGuide = orderDetailPendingPaymentGuide(displayStatus, {
     cancelled: isCancelled,
+    place: buyAgain,
   });
   const cancelReasonText = formatCancelReason(detail.cancelReason);
   // 제목 아래 굵은 도착일 줄. MY 주문 카드와 같은 규칙을 쓴다:
@@ -1431,9 +1436,9 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                   <ButtonLink
                     className={`mt-2 ${SECONDARY_ACTION} ${WIDE_COLUMN_ACTION}`}
                     variant="secondary"
-                    render={<Link href={pendingPaymentGuide.cartHref} />}
+                    render={<Link href={buyAgain.href} />}
                   >
-                    {pendingPaymentGuide.cartLabel}
+                    {buyAgain.label}
                   </ButtonLink>
                 </div>
               )}

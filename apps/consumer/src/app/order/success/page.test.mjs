@@ -136,6 +136,7 @@ const requireForTest = (specifier) => {
   if (specifier === '@/lib/paid-checkout-cleanup') return {};
   // 벤치마킹 비교 기능 모듈: 이 테스트에서는 꺼진 상태로 둔다.
   if (specifier === '@/components/benchmark/OrderSuccessGuide') return { default: () => null };
+  if (specifier === '@/hooks/useCart' || specifier === '@/lib/buy-again-place') return {};
   if (specifier === '@/lib/features') return { isFeatureOn: () => false };
   if (specifier === 'react/jsx-runtime') {
     return { Fragment: Symbol('Fragment'), jsx: () => null, jsxs: () => null };
@@ -395,7 +396,7 @@ test('리다이렉트 결제 실패 문구는 PG 원문 코드 대신 고객 문
     ),
   );
   assert.equal(failure.kind, 'failure');
-  assert.equal(paymentFailureMessage(failure), '결제를 취소했어요. 장바구니는 그대로 남아 있어요.');
+  assert.equal(paymentFailureMessage(failure), '결제를 취소했어요. 다시 결제할 수 있어요.');
 });
 
 test('주문 완료 화면은 공용 주문 상태 이름표를 써서 ACCEPTED를 MY·알림과 같은 결제 완료로 부른다', () => {
@@ -660,4 +661,56 @@ test('결제 확인이 늦어지면 다시 확인과 함께 주문 내역으로 
   assert.deepEqual(view.labels(), ['다시 확인', '주문 내역 보기']);
   view.buttons()[1].props.onClick();
   assert.deepEqual(view.pushes, ['/mypage']);
+});
+
+const cartLine = (n) => ({
+  productId: `product-${n}`,
+  name: '호접란',
+  price: 23000,
+  image: '',
+  quantity: 1,
+  saleType: 'normal',
+  deliveryMethod: 'direct',
+  storeId: 'store-1',
+  roundId: 'round-1',
+  roundItemId: `round-item-${n}`,
+  roundPrice: 23000,
+});
+/** 이 기기의 장바구니. 바로 구매로 온 손님은 비어 있다. */
+function keepCart(t, items) {
+  const storage = { getItem: () => null, setItem() {}, removeItem() {} };
+  globalThis.window = {
+    location: { origin: 'https://shop.test', pathname: '/order/success', search: '' },
+    sessionStorage: storage,
+  };
+  globalThis.localStorage = { ...storage, getItem: () => JSON.stringify(items) };
+  t.after(() => {
+    delete globalThis.window;
+    delete globalThis.localStorage;
+  });
+}
+
+test('취소된 결제는 상품이 장바구니에 있을 때만 장바구니로 보내고, 없으면 상품 화면으로 보낸다', async (t) => {
+  const before = process.env.NEXT_PUBLIC_GREENHUB_FEATURES;
+  process.env.NEXT_PUBLIC_GREENHUB_FEATURES = 'payment-fail-stay';
+  t.after(() => {
+    if (before === undefined) delete process.env.NEXT_PUBLIC_GREENHUB_FEATURES;
+    else process.env.NEXT_PUBLIC_GREENHUB_FEATURES = before;
+  });
+  for (const [cart, label, path] of [
+    [[cartLine(1), cartLine(2)], '장바구니에서 다시 결제하기', '/cart'],
+    [[], '상품 다시 보기', '/products/product-1'],
+  ]) {
+    await t.test(label, (t) => {
+      keepCart(t, cart);
+      const view = renderSuccess({
+        search: 'orderId=round-order-1',
+        orderStatus: { order: { ...timedOut, cancelReason: 'payment_failed' } },
+      });
+      assert.deepEqual(view.labels(), [label, '홈으로']);
+      view.buttons()[0].props.onClick();
+      assert.deepEqual(view.pushes, [path]);
+      if (cart.length === 0) assert.ok(!view.has('장바구니'));
+    });
+  }
 });

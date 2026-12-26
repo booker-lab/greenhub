@@ -317,7 +317,11 @@ test('결제 화면: 마감으로 보여도 내 결제 대기 주문이 있으�
   assert.deepEqual(view.pushes, ['/mypage/orders/order-1']);
 });
 
-test('결제 화면: 결제 대기 주문이 없거나 이미 결제한 상품이면 마감 안내를 그대로 보인다', async () => {
+test('결제 화면: 결제 대기 주문이 없거나 이미 결제한 상품이면 마감 안내를 그대로 보인다', async (t) => {
+  globalThis.localStorage = { getItem: () => JSON.stringify([cartItem(1)]) };
+  t.after(() => {
+    delete globalThis.localStorage;
+  });
   for (const orders of [[], [myPendingOrder, { ...myPendingOrder, id: 'paid', status: 'ACCEPTED' }]]) {
     const view = await openCheckout({ orders });
     assert.ok(view.has('이번 회차 주문이 마감됐어요.'));
@@ -430,4 +434,31 @@ test('결제 화면: 로그인이 끝나면 다시 로그인하게 하고, 그 �
   assert.equal(view.form().onLogin, undefined);
   assert.equal(view.form().deliveryPhone, '');
   assert.equal(view.form().requestNote, '');
+});
+
+test('결제 화면: 바로 구매로 와 장바구니가 비어 있으면 장바구니 대신 상품 화면으로 보낸다', async (t) => {
+  let cart = [];
+  globalThis.localStorage = { getItem: () => JSON.stringify(cart), setItem() {}, removeItem() {} };
+  t.after(() => {
+    delete globalThis.localStorage;
+  });
+  const closed = await openCheckout({ orders: [] });
+  assert.deepEqual(closed.buttons(), ['상품 다시 보기', '홈으로']);
+  closed.press('상품 다시 보기');
+  assert.deepEqual(closed.pushes, ['/products/product-1']);
+  const pending = await openCheckout({ orders: [myPendingOrder] });
+  assert.deepEqual(pending.buttons(), ['이어서 결제하기', '상품 다시 보기']);
+
+  const changed = { ...closedRound, status: 'OPEN', closeReason: null, items: [] };
+  const direct = await openCheckout({ orders: [], round: changed });
+  assert.equal(
+    direct.form().error.message,
+    '상품·가격·회차 정보가 바뀌어 결제할 수 없어요. 상품을 다시 골라 주세요.',
+  );
+  cart = [cartItem(1)];
+  const fromCart = await openCheckout({ orders: [], round: changed });
+  assert.equal(
+    fromCart.form().error.message,
+    '상품·가격·회차 정보가 바뀌어 결제할 수 없어요. 장바구니에서 바뀐 내용을 다시 확인해 주세요.',
+  );
 });

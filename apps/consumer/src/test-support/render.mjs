@@ -31,6 +31,8 @@ export function createRenderer(stubs = {}) {
     useId: () => slot(() => ({ id: `id-${++current.root.ids}` })).id,
     useMemo: (create) => create(),
     useRef: (initial) => slot(() => ({ current: initial })),
+    // 저장소가 바뀌어도 스스로 다시 그리지 않는다. 시험이 update로 다시 그린다.
+    useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
     useState: (initial) => {
       const own = slot(() => ({ value: typeof initial === 'function' ? initial() : initial }));
       const { root } = current;

@@ -10,7 +10,9 @@ import { OrchidDrawing } from '@/components/ProductPhoto';
 import { Button } from '@/components/Button';
 import OrderSuccessGuide from '@/components/benchmark/OrderSuccessGuide';
 import SiteHeader from '@/components/SiteHeader';
+import { useCart } from '@/hooks/useCart';
 import { useOrderStatus } from '@/hooks/useOrderStatus';
+import { buyAgainPlaceOfOrder } from '@/lib/buy-again-place';
 import { isFeatureOn } from '@/lib/features';
 import { formatCancelReason, isPaymentTimeoutCancelled } from '@/lib/order-cancel-reason';
 import { orderCardHeadline } from '@/lib/order-card-line';
@@ -314,6 +316,8 @@ function OrderSuccessContent() {
     checkPendingPayment: true,
     awaitLatePayment: true,
   });
+  const { items: cartItems } = useCart();
+  const buyAgain = buyAgainPlaceOfOrder(cartItems, order);
   const validOrder = orderId ? readOrderRecord(order, orderId) : null;
   const successOrder = !loading && !error && orderId ? readSuccessOrder(order, orderId) : null;
   // 화면 상태는 MY·주문 상세와 같은 함수가 정한다. 취소가 진행 중인 주문은 제목·상태 이름이 취소를 말하고,
@@ -590,11 +594,11 @@ function OrderSuccessContent() {
         />
       )}
 
-      {/* 결제 실패 화면 유지(payment-fail-stay): 홈으로 보내는 대신 장바구니에서 다시 결제할 길을 준다. */}
+      {/* 결제 실패 화면 유지(payment-fail-stay): 홈으로 보내는 대신 다시 결제할 길을 준다. */}
       {isCancelled && !errorMessage && isFeatureOn('payment-fail-stay') && (
         <div className={`mt-8 ${ACTIONS}`}>
-          <Button className={PRIMARY_ACTION} onClick={() => router.push('/cart')}>
-            장바구니에서 다시 결제하기
+          <Button className={PRIMARY_ACTION} onClick={() => router.push(buyAgain.href)}>
+            {buyAgain.payLabel}
           </Button>
           <Button
             variant="ghost"

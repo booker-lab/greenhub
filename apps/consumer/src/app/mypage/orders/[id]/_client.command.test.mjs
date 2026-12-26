@@ -567,3 +567,57 @@ test('재배송비 금액이 바뀌었으면 결제창을 열지 않고 새 금�
   await view.openPayment('재배송비 결제 계속하기');
   assert.equal(view.server.windows.length, 1);
 });
+
+const cartLine = (n) => ({
+  productId: `product-${n}`,
+  name: '호접란',
+  price: 23000,
+  image: '',
+  quantity: 1,
+  saleType: 'normal',
+  deliveryMethod: 'direct',
+  storeId: 'store-1',
+  roundId: 'round-1',
+  roundItemId: `round-item-${n}`,
+  roundPrice: 23000,
+});
+/** 이 기기의 장바구니. 바로 구매로 온 손님은 비어 있다. */
+function keepCart(t, items) {
+  globalThis.localStorage = { getItem: () => JSON.stringify(items), setItem() {}, removeItem() {} };
+  t.after(() => {
+    delete globalThis.localStorage;
+  });
+}
+
+test('결제를 마치지 않은 주문은 상품이 장바구니에 있을 때만 장바구니로 보내고, 없으면 상품 화면으로 보낸다', async (t) => {
+  const pending = { ...order, status: 'PENDING', canCancel: true };
+  const guide = (view) =>
+    view.redraw().find((node) => node.props['data-testid'] === 'order-pending-payment');
+  const ended = { ok: false, status: 409, json: async () => ({ code: 'CHECKOUT_ATTEMPT_ENDED' }) };
+
+  for (const [cart, href, label, message] of [
+    [
+      [cartLine(1)],
+      '/cart',
+      '장바구니로 가기',
+      '결제할 수 있는 시간이 지났어요. 장바구니에서 다시 주문해 주세요.',
+    ],
+    [
+      [],
+      '/products/product-1',
+      '상품 다시 보기',
+      '결제할 수 있는 시간이 지났어요. 상품을 골라 다시 주문해 주세요.',
+    ],
+  ]) {
+    await t.test(label, async (t) => {
+      keepCart(t, cart);
+      const view = openOrder(pending);
+      const link = view.find('a', label);
+      assert.equal(link.props.render.props.href, href);
+      globalThis.fetch = async () => ended;
+      await view.press('이어서 결제하기');
+      assert.ok(view.has(message));
+      if (cart.length === 0) assert.doesNotMatch(guide(view).text, /장바구니/);
+    });
+  }
+});

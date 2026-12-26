@@ -1011,7 +1011,7 @@ test('이전 데이터가 있는 refresh 실패는 stale을 유지하고 재시�
     hookSource,
     /setTimeout\(\(\) => void fetchOrder\(\), ORDER_STATUS_POLL_INTERVAL_MS\)/,
   );
-  assert.match(hookSource, /shouldPollOrderStatus\(lastStatus, Date\.now\(\) - pollStartedAt\)/);
+  assert.match(hookSource, /shouldPollOrderStatus\(pollStatus, Date\.now\(\) - pollStartedAt\)/);
   assert.doesNotMatch(hookSource, /setInterval/);
 });
 
@@ -1455,7 +1455,7 @@ test('재배송비 결제의 예상하지 못한 예외는 결제창을 열기 �
   assert.doesNotMatch(recheck, /redeliveryOutcome\.kind === 'rejected'/);
 });
 
-test('결제 확인 중 주문은 배송 현황 단계 대신 결제 안내와 장바구니로 가기를 보이고 취소는 그대로 둔다', () => {
+test('결제 확인 중 주문은 배송 현황 단계 대신 결제 안내와 다시 살 곳을 보이고 취소는 그대로 둔다', () => {
   assert.match(
     source,
     /import \{ isPaymentPendingOrder, orderDetailPendingPaymentGuide \} from '@\/lib\/order-pending-payment'/,
@@ -1464,16 +1464,16 @@ test('결제 확인 중 주문은 배송 현황 단계 대신 결제 안내와 �
   // 고객이 취소한 뒤에는 결제 안내를 내지 않도록 화면의 취소 판단(isCancelled)을 함께 넘긴다.
   assert.match(
     source,
-    /const pendingPaymentGuide = orderDetailPendingPaymentGuide\(displayStatus, \{\s+cancelled: isCancelled,\s+\}\);/,
+    /const pendingPaymentGuide = orderDetailPendingPaymentGuide\(displayStatus, \{\s+cancelled: isCancelled,\s+place: buyAgain,\s+\}\);/,
   );
   const guideStart = source.indexOf('data-testid="order-pending-payment"');
   assert.ok(guideStart > 0);
   const guide = source.slice(guideStart, source.indexOf('</ButtonLink>', guideStart));
   assert.match(guide, /\{pendingPaymentGuide\.autoCancelNotice\}/);
-  // 회차 주문은 이어서 결제 안내, 그 밖은 장바구니 재주문 안내를 보인다(빠진 기능 2순위).
+  // 회차 주문은 이어서 결제 안내, 그 밖은 재주문 안내를 보인다(빠진 기능 2순위).
   assert.match(guide, /\{detail\.isRoundOrder \? RESUME_PAYMENT_HINT : pendingPaymentGuide\.retryHint\}/);
-  assert.match(guide, /render=\{<Link href=\{pendingPaymentGuide\.cartHref\} \/>\}/);
-  assert.match(guide, /\{pendingPaymentGuide\.cartLabel\}/);
+  assert.match(guide, /render=\{<Link href=\{buyAgain\.href\} \/>\}/);
+  assert.match(guide, /\{buyAgain\.label\}/);
   // 안내는 주문 상품보다 먼저 보인다.
   const itemsStart = source.search(/>\s*주문 상품\s*</);
   assert.ok(itemsStart > 0 && guideStart < itemsStart);
@@ -1500,8 +1500,8 @@ test('결제 대기 회차 주문은 주문 상세에서 결제 수단을 골라
   assert.match(guide, /data-testid="order-resume-payment"/);
   assert.match(guide, /aria-label="이어서 결제할 결제 수단"/);
   assert.match(guide, /onClick=\{handleResumePayment\}[\s\S]*\{RESUME_PAYMENT_LABEL\}/);
-  // 장바구니로 가기는 보조 행동으로 남긴다.
-  assert.ok(guide.indexOf('{RESUME_PAYMENT_LABEL}') < guide.indexOf('{pendingPaymentGuide.cartLabel}'));
+  // 다시 살 곳으로 가기는 보조 행동으로 남긴다.
+  assert.ok(guide.indexOf('{RESUME_PAYMENT_LABEL}') < guide.indexOf('{buyAgain.label}'));
 
   const handler = source.slice(
     source.indexOf('async function handleResumePayment'),
@@ -1511,7 +1511,7 @@ test('결제 대기 회차 주문은 주문 상세에서 결제 수단을 골라
   assert.match(handler, /\/orders\/\$\{detail\.id\}\/payment-resume/);
   assert.ok(handler.indexOf('payment-resume') < handler.indexOf('PortOne.requestPayment'));
   // 끝난 주문 거절은 기간 지남 안내로, 금액·주문이 다르면 결제창을 열지 않는다.
-  assert.match(handler, /isCheckoutAttemptEndedRejection\(response\.status, body\)[\s\S]*RESUME_PAYMENT_ENDED_MESSAGE/);
+  assert.match(handler, /isCheckoutAttemptEndedRejection\(response\.status, body\)[\s\S]*resumePaymentEndedMessage\(buyAgain\.how\)/);
   assert.match(handler, /readResumePaymentResponse\(body, \{\s*orderId: detail\.id,\s*amount: detail\.totalAmount,?\s*\}\)/);
   // 모바일은 결제 완료 화면으로 돌아와 그 화면이 장바구니를 정리하고, PC 성공은 여기서 정리한 뒤 완료 화면으로 간다.
   assert.match(handler, /buildPaymentRedirectUrl\(browser\.origin, ORDER_PAYMENT_REDIRECT_PATH\)/);

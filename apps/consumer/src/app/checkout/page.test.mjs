@@ -101,6 +101,7 @@ const requireForTest = (specifier) => {
   }
   if (specifier === '@/lib/checkout-messages') return loadSource(specifier);
   if (specifier === '@/lib/session-login') return loadSource(specifier);
+  if (specifier === '@/lib/buy-again-place') return loadSource(specifier);
   if (specifier === '@/lib/checkout-prefill') {
     return { pickCheckoutPrefill: () => ({}), prefillAddress: (c) => c, prefillPhone: (c) => c };
   }
@@ -121,7 +122,7 @@ const requireForTest = (specifier) => {
       isPaymentWindowFailure: (response) => response != null && response.code != null,
       paymentFailureNotice: () => ({
         kind: 'canceled',
-        message: '결제를 취소했어요. 장바구니는 그대로 남아 있어요.',
+        message: '결제를 취소했어요. 다시 결제할 수 있어요.',
       }),
     };
   }
@@ -627,7 +628,7 @@ test('legacy checkout 결제창 실패는 PG 원문 대신 고객 문구로 보�
 });
 
 /** 장바구니 checkout을 저장소에 결제 상품이 없는(invalid) 상태로 그려 화면 요소와 이동을 기록한다. */
-function renderInvalidCartCheckout() {
+function renderInvalidCartCheckout(cart) {
   const elements = [];
   const pushes = [];
   const ButtonStub = () => null;
@@ -658,6 +659,9 @@ function renderInvalidCartCheckout() {
       };
     }
     if (specifier === '@/components/Button') return { Button: ButtonStub };
+    if (specifier === '@/hooks/useCart') {
+      return { ...cartModule.exports, useCart: () => ({ items: cart }) };
+    }
     return requireForTest(specifier);
   };
   const renderModule = { exports: {} };
@@ -671,11 +675,11 @@ function renderInvalidCartCheckout() {
 }
 
 test('결제할 장바구니 정보가 없으면 장바구니·홈으로 돌아갈 버튼을 보인다', () => {
-  const { elements, pushes, buttons } = renderInvalidCartCheckout();
+  const { elements, pushes, buttons } = renderInvalidCartCheckout([{ productId: 'product-1' }]);
 
   assert.ok(
     elements.some((element) =>
-      element.text.includes('결제할 상품 정보가 없어요. 장바구니에서 다시 결제해 주세요.'),
+      element.props?.children?.join?.('').includes('결제할 상품 정보가 없어요. 장바구니에서 다시 결제해 주세요.'),
     ),
   );
   assert.deepEqual(
@@ -687,6 +691,15 @@ test('결제할 장바구니 정보가 없으면 장바구니·홈으로 돌아�
   assert.equal(buttons[1].props.variant, 'ghost');
   for (const button of buttons) button.props.onClick();
   assert.deepEqual(pushes, ['/cart', '/']);
+
+  // 장바구니도 비어 있으면 장바구니를 말하지 않고 홈으로 가는 버튼 하나만 둔다.
+  const empty = renderInvalidCartCheckout([]);
+  assert.deepEqual(
+    empty.buttons.map((button) => button.props.children),
+    ['상품 보러 가기'],
+  );
+  empty.buttons[0].props.onClick();
+  assert.deepEqual(empty.pushes, ['/']);
   assert.doesNotMatch(source, /결제할 장바구니 정보를 확인할 수 없습니다/);
 });
 
@@ -824,7 +837,8 @@ function renderNotice(name, props) {
 test('회차 마감 안내는 마감 문구와 장바구니·홈으로 버튼을 보인다(C-13)', () => {
   const pushes = [];
   const { elements, buttons } = renderNotice('RoundClosedNotice', {
-    onCart: () => pushes.push('/cart'),
+    placeLabel: '장바구니로 가기',
+    onPlace: () => pushes.push('/cart'),
     onHome: () => pushes.push('/'),
   });
 
@@ -901,7 +915,7 @@ test('회차 checkout은 마감 거절 응답·지나간 마감 시각에 결제
   );
   assert.match(roundCheckoutSource, /error=\{formError\}/);
   assert.match(roundCheckoutSource, /closedNotice=\{[\s\S]*?\) : roundClosed \? \(\s*<RoundClosedNotice/);
-  assert.match(roundCheckoutSource, /onCart=\{\(\) => router\.push\('\/cart'\)\}/);
+  assert.match(roundCheckoutSource, /onPlace=\{\(\) => router\.push\(buyAgainAt\.href\)\}/);
   assert.match(roundCheckoutSource, /onHome=\{\(\) => router\.push\('\/'\)\}/);
 });
 

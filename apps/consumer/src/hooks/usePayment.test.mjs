@@ -484,7 +484,7 @@ test('회차 결제창 취소·실패(code 응답) 뒤 같은 내용으로 다�
   await result.requestPayment();
   assert.equal(stateChanges.at(-1), 'error');
   // PG 원문 메시지 대신 고객 문구를 오류로 남긴다.
-  assert.ok(noticeMessages(stateChanges).includes('결제를 취소했어요. 장바구니는 그대로 남아 있어요.'));
+  assert.ok(noticeMessages(stateChanges).includes('결제를 취소했어요. 다시 결제할 수 있어요.'));
   assert.ok(!noticeMessages(stateChanges).includes('사용자가 결제를 취소했습니다.'));
   // 고객이 결제창을 닫은 안내는 종류가 canceled다(화면이 중립 면으로 그린다).
   assert.equal(lastNoticeKind(stateChanges), 'canceled');
@@ -1594,7 +1594,7 @@ test('결제 설정·연결 실패·주문 응답 손상은 원문 대신 해요
   await rejected.result.requestPayment();
   assert.ok(noticeMessages(rejected.stateChanges).includes('주문을 만들지 못했어요. 잠시 후 다시 시도해 주세요.'));
 
-  // 결제 금액이 장바구니와 다르면 서버 같은 내부 말 없이 장바구니 확인을 안내한다.
+  // 결제 금액이 화면과 다르면 서버 같은 내부 말 없이 상품·금액 확인을 안내한다.
   globalThis.fetch = async () =>
     jsonResponse({
       ...successfulRoundResponse,
@@ -1605,7 +1605,7 @@ test('결제 설정·연결 실패·주문 응답 손상은 원문 대신 해요
   assert.equal(mismatch.paymentCalls.length, 0);
   assert.ok(
     noticeMessages(mismatch.stateChanges).includes(
-      '결제 금액이 장바구니와 달라 결제를 시작하지 않았어요. 장바구니에서 다시 확인해 주세요.',
+      '결제 금액이 화면과 달라 결제를 시작하지 않았어요. 상품과 금액을 다시 확인해 주세요.',
     ),
   );
 });

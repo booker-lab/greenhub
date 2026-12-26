@@ -75,8 +75,8 @@ test('연결 실패 원문은 연결 안내로, 정해 둔 문구가 아닌 오�
   }
   // 이미 고객 문구로 만든 오류는 그대로 쓴다.
   assert.equal(
-    checkoutPaymentErrorMessage(new CheckoutMessageError('결제를 취소했어요. 장바구니는 그대로 남아 있어요.')),
-    '결제를 취소했어요. 장바구니는 그대로 남아 있어요.',
+    checkoutPaymentErrorMessage(new CheckoutMessageError('결제를 취소했어요. 다시 결제할 수 있어요.')),
+    '결제를 취소했어요. 다시 결제할 수 있어요.',
   );
 });
 
