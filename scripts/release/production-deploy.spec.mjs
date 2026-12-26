@@ -374,6 +374,33 @@ test('vercel: 바뀐 내용이 있는데 취소됐으면 실패하고, Promote�
   await assert.rejects(canceled({ domain: [null] }, () => true).result, /HTTP 403/);
 });
 
+test('vercel: 새 빌드가 운영 도메인에 연결되지 않으면 그 배포를 Promote하라고 안내한다', async () => {
+  const run = (app, requireBuild) =>
+    deployVercel({
+      app,
+      sha: SHA,
+      token: 't',
+      requireBuild,
+      fetchImpl: vercelFetch(['READY'], { domain: ['dpl_old'] }).impl,
+      sleep: noSleep,
+      domainTimeoutMs: -1,
+    });
+  const promote = /dpl_abc을\(를\) Promote to Production한 뒤 같은 범위를 다시 실행하세요/;
+  const builtNow = /방금 새로 빌드돼 지금 결제 키가 들어 있습니다/;
+  for (const requireBuild of [false, true]) {
+    await assert.rejects(run('consumer', requireBuild), (error) => {
+      assert.match(error.message, promote);
+      assert.match(error.message, builtNow);
+      return true;
+    });
+  }
+  await assert.rejects(run('driver', false), (error) => {
+    assert.match(error.message, promote);
+    assert.doesNotMatch(error.message, builtNow);
+    return true;
+  });
+});
+
 test('compareAppContent: Vercel 빌드 생략 규칙과 같은 판정을 쓴다', async () => {
   const repo = mkdtempSync(path.join(tmpdir(), 'greenhub-same-content-'));
   try {
