@@ -82,8 +82,12 @@ export function evaluate({ orders, stores, users, products }, { buckets }) {
     })
     .map((order) => order.id);
 
+  // 관리자 겸 판매자 계정(role=admin에 storeId가 있음, CL-52)도 그 매장의 정상 소유자다.
   const storeOwnerNotSeller = stores
-    .filter((store) => usersById.get(store.data?.ownerId)?.role !== 'seller')
+    .filter((store) => {
+      const owner = usersById.get(store.data?.ownerId);
+      return owner?.role !== 'seller' && !(owner?.role === 'admin' && owner.storeId === store.id);
+    })
     .map((store) => store.id);
 
   const storesByOwner = new Map();
@@ -97,7 +101,7 @@ export function evaluate({ orders, stores, users, products }, { buckets }) {
     .map(([owner]) => owner);
 
   const sellerStoreOwnerMismatch = users
-    .filter((user) => user.data?.role === 'seller' && user.data?.storeId)
+    .filter((user) => ['seller', 'admin'].includes(user.data?.role) && user.data?.storeId)
     .filter((user) => storesById.get(user.data.storeId)?.ownerId !== user.id)
     .map((user) => user.id);
 
@@ -144,6 +148,7 @@ function mayAcceptOrders(round, nowMs) {
 export function evaluatePayments({ orders, charges, rounds }, { nowMs }) {
   const ordersById = new Map(orders.map((order) => [order.id, order.data]));
   const pick = (docs, match) => docs.filter(({ data }) => match(data ?? {})).map(({ id }) => id);
+  const awaitingRedelivery = (order) => REDELIVERY_WAITING_STATUSES.includes(order?.status);
   const recent = (value) => nowMs - toMillis(value) <= LATE_PAYMENT_LOOKBACK_MS;
   const held = (data) => data.paymentContextHold?.status === PAYMENT_HELD_STATUS;
   const paidCharge = (match) => (data) => data.status === 'PAID' && match(data);
@@ -156,8 +161,8 @@ export function evaluatePayments({ orders, charges, rounds }, { nowMs }) {
       orders,
       (data) =>
         data.status === 'CANCELLED' &&
-        SYSTEM_CLOSE_REASONS.includes(data.cancelReason) &&
-        recent(data.updatedAt),
+        ((SYSTEM_CLOSE_REASONS.includes(data.cancelReason) && recent(data.updatedAt)) ||
+          recent(data.cancelledBeforePaymentAt)),
     ),
     recentlyFailedCharges: pick(
       charges,
@@ -171,7 +176,11 @@ export function evaluatePayments({ orders, charges, rounds }, { nowMs }) {
     ),
     providerCancelledPaidCharges: pick(
       charges,
-      paidCharge((data) => Boolean(data.providerCancelledAt)),
+      // 재배송이 이미 출발했거나 끝난 주문은 서버 버전이 바뀌어도 달라질 것이 없다. 주문을 찾지 못하면 센다.
+      paidCharge((data) => {
+        const order = ordersById.get(data.orderId);
+        return Boolean(data.providerCancelledAt) && (!order || awaitingRedelivery(order));
+      }),
     ),
     unfinishedContextRefunds: pick(
       orders,
@@ -184,7 +193,7 @@ export function evaluatePayments({ orders, charges, rounds }, { nowMs }) {
         return false;
       }
       return (
-        REDELIVERY_WAITING_STATUSES.includes(data.status) &&
+        awaitingRedelivery(data) &&
         charges.every(
           ({ id, data: charge }) => id !== data.redeliveryChargeId || charge?.status !== 'PAID',
         )
@@ -192,9 +201,7 @@ export function evaluatePayments({ orders, charges, rounds }, { nowMs }) {
     }),
     paidChargesAwaitingRedelivery: pick(
       charges,
-      paidCharge((data) =>
-        REDELIVERY_WAITING_STATUSES.includes(ordersById.get(data.orderId)?.status),
-      ),
+      paidCharge((data) => awaitingRedelivery(ordersById.get(data.orderId))),
     ),
   };
 }
@@ -240,8 +247,8 @@ export const CHECKS = Object.freeze({
   },
   providerCancelledPaidCharges: {
     when: BEFORE_ROLLBACK,
-    label: '결제사에서 취소된 결제됨(PAID) 재배송비',
-    find: 'Firestore orderCharges에서 providerCancelledAt != null, 그중 status가 PAID',
+    label: '재배송을 기다리는데 결제사에서 취소된 결제됨(PAID) 재배송비',
+    find: 'Firestore orderCharges에서 providerCancelledAt != null, 그중 status가 PAID이고 orderId 주문이 DELIVERY_HELD·PREPARING이거나 없는 것',
   },
   unfinishedContextRefunds: {
     when: BEFORE_ROLLBACK,
@@ -265,8 +272,8 @@ export const CHECKS = Object.freeze({
   },
   storeOwnerNotSeller: {
     when: BEFORE_DEPLOY,
-    label: '소유자가 판매자 계정이 아닌 매장',
-    find: 'Firestore stores의 ownerId와 같은 users 문서에서 role이 seller가 아닌 것',
+    label: '소유자 계정이 없거나, 판매자도 그 매장의 관리자 겸 판매자도 아닌 매장',
+    find: 'Firestore stores의 ownerId로 users 문서를 찾아, 문서가 없거나 role이 seller도 아니고 그 매장을 storeId로 가진 admin도 아닌 것. 역할은 그대로 두고 연결을 바로잡는다',
   },
   ownerWithMultipleStores: {
     when: BEFORE_DEPLOY,
@@ -275,8 +282,8 @@ export const CHECKS = Object.freeze({
   },
   sellerStoreOwnerMismatch: {
     when: BEFORE_DEPLOY,
-    label: '판매자 계정의 storeId 매장 ownerId가 본인이 아님(상품 이미지 업로드 막힘)',
-    find: 'Firestore users에서 role == seller, 그중 storeId 매장의 ownerId가 그 계정이 아닌 것',
+    label: '판매자·관리자 겸 판매자 계정의 storeId 매장 ownerId가 본인이 아님',
+    find: 'Firestore users에서 role이 seller 또는 admin이고 storeId가 있는 것, 그중 그 매장의 ownerId가 그 계정이 아닌 것. 역할은 그대로 두고 연결을 바로잡는다',
   },
   productImageNotOwnBucket: {
     when: BEFORE_DEPLOY,
@@ -285,8 +292,9 @@ export const CHECKS = Object.freeze({
   },
   recentlyClosedUnpaidOrders: {
     when: null,
-    label: '최근 72시간에 시간 초과·결제 실패로 닫힌 주문(PortOne에서 결제됨인지 본다)',
-    find: 'Firestore orders에서 cancelReason이 timeout 또는 payment_failed, 그중 updatedAt이 최근 72시간',
+    label:
+      '최근 72시간에 시간 초과·결제 실패·결제 전 취소로 닫힌 주문(PortOne에서 결제됨인지 본다)',
+    find: 'Firestore orders에서 cancelReason이 timeout 또는 payment_failed, 그중 updatedAt이 최근 72시간. 또는 cancelledBeforePaymentAt이 최근 72시간',
   },
   recentlyFailedCharges: {
     when: null,
@@ -367,6 +375,7 @@ export const READ_FIELDS = Object.freeze({
   orders: [
     'status',
     'cancelReason',
+    'cancelledBeforePaymentAt',
     'updatedAt',
     'cancellation.status',
     'deliveryHold.redeliveryFee',

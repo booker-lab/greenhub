@@ -98,6 +98,28 @@ test('각 위험 데이터를 해당 점검에 문서 ID로 잡는다', () => {
   assert.equal(summarize(findings).ok, false);
 });
 
+test('관리자 겸 판매자 계정은 자기 매장의 정상 소유자다', () => {
+  const check = (users, stores) => {
+    const found = evaluate({ orders: [], products: [], users, stores }, { buckets });
+    return [found.storeOwnerNotSeller, found.sellerStoreOwnerMismatch];
+  };
+  const dual = { id: 'dual', data: { role: 'admin', storeId: 's1' } };
+  const store = (id, ownerId) => ({ id, data: { ownerId } });
+  assert.deepEqual(check([dual], [store('s1', 'dual')]), [[], []]);
+  // 매장이 없는 관리자는 판매자 연결을 보지 않는다.
+  assert.deepEqual(check([{ id: 'plain', data: { role: 'admin' } }], []), [[], []]);
+  // 다른 매장에 연결된 겸직 계정이 소유한 매장과, 소유자가 다른 매장에 연결된 겸직 계정은 잡는다.
+  assert.deepEqual(check([dual], [store('s1', 'dual'), store('s2', 'dual')]), [['s2'], []]);
+  assert.deepEqual(
+    check([dual, { id: 'u2', data: { role: 'seller', storeId: 's1' } }], [store('s1', 'u2')]),
+    [[], ['dual']],
+  );
+  assert.deepEqual(
+    check([{ id: 'driver', data: { role: 'driver', storeId: 's1' } }], [store('s1', 'driver')]),
+    [['s1'], []],
+  );
+});
+
 test('요약은 건수와 찾는 곳만 싣는다', () => {
   const ids = Array.from({ length: 25 }, (_, index) => `o${index}`);
   const [check] = summarize({ cancellationInProgress: ids }).checks;
@@ -160,6 +182,18 @@ test('끝나지 않은 결제·재배송비를 항목마다 문서 ID로 잡는�
         id: 'by-customer',
         data: { status: 'CANCELLED', cancelReason: '고객 요청', updatedAt: timestamp(hoursAgo(1)) },
       },
+      {
+        id: 'before-payment',
+        data: {
+          status: 'CANCELLED',
+          cancelReason: 'customer_cancelled',
+          cancelledBeforePaymentAt: timestamp(hoursAgo(71)),
+        },
+      },
+      {
+        id: 'before-payment-old',
+        data: { status: 'CANCELLED', cancelledBeforePaymentAt: timestamp(hoursAgo(73)) },
+      },
       { id: 'waiting', data: { status: 'DELIVERY_HELD' } },
       { id: 'done', data: { status: 'DELIVERED' } },
       {
@@ -201,6 +235,15 @@ test('끝나지 않은 결제·재배송비를 항목마다 문서 ID로 잡는�
         id: 'charge-cancelled',
         data: { status: 'PAID', providerCancelledAt: timestamp(hoursAgo(9)) },
       },
+      // 다시 출발했거나 끝난 재배송의 취소는 서버를 되돌려도 달라질 것이 없다. 주문을 찾지 못하면 센다.
+      {
+        id: 'charge-cancelled-waiting',
+        data: { status: 'PAID', orderId: 'waiting', providerCancelledAt: timestamp(hoursAgo(9)) },
+      },
+      {
+        id: 'charge-cancelled-done',
+        data: { status: 'PAID', orderId: 'done', providerCancelledAt: timestamp(hoursAgo(9)) },
+      },
       { id: 'paid-waiting', data: { status: 'PAID', orderId: 'waiting' } },
       { id: 'paid-done', data: { status: 'PAID', orderId: 'done' } },
     ],
@@ -209,15 +252,15 @@ test('끝나지 않은 결제·재배송비를 항목마다 문서 ID로 잡는�
     acceptingRounds: [],
     pendingOrders: ['pending', 'held'],
     pendingCharges: ['charge-pending', 'charge-held'],
-    recentlyClosedUnpaidOrders: ['late'],
+    recentlyClosedUnpaidOrders: ['late', 'before-payment'],
     recentlyFailedCharges: ['charge-failed'],
     heldOrders: ['held'],
     heldCharges: ['charge-held'],
     mismatchedPaidCharges: ['charge-mismatch'],
-    providerCancelledPaidCharges: ['charge-cancelled'],
+    providerCancelledPaidCharges: ['charge-cancelled', 'charge-cancelled-waiting'],
     unfinishedContextRefunds: ['refunding'],
     unpaidRevisedFees: ['revised-unpaid'],
-    paidChargesAwaitingRedelivery: ['paid-waiting'],
+    paidChargesAwaitingRedelivery: ['charge-cancelled-waiting', 'paid-waiting'],
   });
 });
 
