@@ -116,9 +116,11 @@ test('1인 상한 거절은 결제 대기 수량이 섞였을 때만 내 주문�
     new URL('../../../api/src/orders/order-capacity.service.ts', import.meta.url),
     'utf8',
   );
-  const start = capacitySource.indexOf('function perCustomerItemLimitMessage(');
-  const end = capacitySource.indexOf('\n}\n', start) + 2;
-  assert.ok(start >= 0 && end > start, 'API의 1인 상한 문구 함수');
+  // 문구를 만드는 함수와 그 함수가 부르는 것(길이 상한, 상품명 줄이기, 문장)을 함께 떼어 낸다.
+  const start = capacitySource.indexOf('const CUSTOMER_MESSAGE_MAX_LENGTH');
+  const last = capacitySource.indexOf('function describePerCustomerItemLimit(', start);
+  const end = capacitySource.indexOf('\n}\n', last) + 2;
+  assert.ok(start >= 0 && last > start && end > last, 'API의 1인 상한 문구 함수');
   // API가 실제로 만드는 문장으로 확인한다. API 문구가 바뀌면 이 시험이 깨진다.
   const limitMessage = new Function(
     `${transpile(capacitySource.slice(start, end))}\nreturn perCustomerItemLimitMessage;`,
@@ -135,6 +137,10 @@ test('1인 상한 거절은 결제 대기 수량이 섞였을 때만 내 주문�
   ]) {
     assert.equal(isPendingItemLimitMessage(limitMessage('호접란', 5, owned)), false);
   }
+  // 상품명이 길어 줄어든 문장도 내 주문이 잡은 것으로 알아본다.
+  const long = limitMessage('가'.repeat(120), 5, { held: 3, paid: 0 });
+  assert.ok(long.length <= 160 && long.includes('…'));
+  assert.equal(isPendingItemLimitMessage(long), true);
   assert.equal(isPendingItemLimitMessage(undefined), false);
 });
 
