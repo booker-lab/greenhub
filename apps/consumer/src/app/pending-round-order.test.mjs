@@ -156,7 +156,7 @@ function open(page, { items, round, stubs = {} }) {
     },
     '@/components/benchmark/GiftFields': { EMPTY_GIFT: { enabled: false }, giftPayload: () => null },
     '@/components/benchmark/PackageLabelFields': {
-      EMPTY_PACKAGE_LABEL: {},
+      EMPTY_PACKAGE_LABEL: { enabled: false, text: '' },
       packageLabelPayload: () => null,
     },
     '@/components/DeadlineStrip': {
@@ -394,4 +394,40 @@ test('결제 화면: 앞 주문이 고치기 전 내용이라고 늘 알리고, 
     soldOut: ['item-1'],
   });
   assert.ok(cart.has('결제를 마치지 않은 주문이 있어요.') && !cart.has(KEPT));
+});
+
+test('결제 화면: 로그인이 끝나면 다시 로그인하게 하고, 그 뒤에 적은 내용까지 돌아와도 남는다', async (t) => {
+  const signedIn = { ...session };
+  t.after(() => Object.assign(session, signedIn));
+  const round = { ...closedRound, status: 'OPEN', closeReason: null };
+  const view = await openCheckout({ orders: [], round });
+  Object.assign(globalThis.window.location, { pathname: '/checkout', search: '?from=cart' });
+  assert.equal(view.form().onLogin, undefined);
+  view.form().onDeliveryPhoneChange('010-1234-5678');
+  await view.wait();
+
+  Object.assign(session, { data: undefined, status: 'loading' });
+  await view.wait();
+  assert.equal(view.form().onLogin, undefined, '확인하는 동안에는 끝났다고 하지 않는다');
+
+  Object.assign(session, { data: null, status: 'unauthenticated' });
+  await view.wait();
+  view.form().onRequestNoteChange('문 앞에 놓아 주세요');
+  await view.wait();
+  view.form().onLogin();
+  assert.deepEqual(view.pushes, ['/login?callbackUrl=%2Fcheckout%3Ffrom%3Dcart&reason=expired']);
+  const draft = JSON.parse(view.storage.get('greenhub_checkout_draft'));
+  assert.equal(draft.ownerId, 'user-1');
+  assert.equal(draft.deliveryPhone, '010-1234-5678');
+  assert.equal(draft.requestNote, '문 앞에 놓아 주세요');
+
+  // 다른 계정으로 돌아오면 앞 계정의 입력을 남기지 않는다.
+  Object.assign(session, {
+    data: { user: { id: 'user-2', accessToken: 'token-2', name: '다른 손님' } },
+    status: 'authenticated',
+  });
+  await view.wait();
+  assert.equal(view.form().onLogin, undefined);
+  assert.equal(view.form().deliveryPhone, '');
+  assert.equal(view.form().requestNote, '');
 });

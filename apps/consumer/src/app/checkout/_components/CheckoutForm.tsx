@@ -86,6 +86,8 @@ export interface CheckoutFormProps {
   /** 오류 안내 아래에 둘 다음 행동(예: 결제 예약 한도로 막혔을 때 주문 내역으로 가기, C-02). 오류가 있을 때만 보인다. */
   errorAction?: ReactNode;
   onPay: () => void;
+  /** 화면을 연 채 로그인이 끝났을 때만 넘긴다. 결제 버튼 자리에 까닭과 다시 로그인을 둔다. */
+  onLogin?: () => void;
   singleSummary?: {
     quantity: number;
     deliveryMethod: DeliveryMethod;
@@ -276,6 +278,7 @@ export default function CheckoutForm({
   error,
   errorAction,
   onPay,
+  onLogin,
   singleSummary,
   benchmark,
   roundPayReadiness,
@@ -307,10 +310,17 @@ export default function CheckoutForm({
   const conditionsMet =
     canPay && !detailError && (!isRoundCheckout || (isIcheonAddress && roundDetailsConfirmed));
   const effectiveCanPay = conditionsMet && !paidNotice;
+  // 결제하는 중이거나 마감됐으면 로그인해도 지금 할 일이 바뀌지 않으므로 그대로 둔다.
+  const relogin = isLoading || closedNotice ? undefined : onLogin;
   // 결제 버튼이 꺼져 있으면 버튼 바로 위에 고객이 채워야 할 조건을 보인다(C-03).
   // 마감 안내가 있으면 입력으로 풀 수 있는 조건이 아니므로 빠진 조건 목록을 보이지 않는다.
   const payBlockers =
-    !closedNotice && isRoundCheckout && roundPayReadiness && !conditionsMet && !isLoading
+    !closedNotice &&
+    !relogin &&
+    isRoundCheckout &&
+    roundPayReadiness &&
+    !conditionsMet &&
+    !isLoading
       ? roundPayBlockers({
           hasAddress: hasDeliveryAddress(address),
           isIcheonAddress,
@@ -774,18 +784,34 @@ export default function CheckoutForm({
               </div>
             )}
 
-            <LoadingButton
-              buttonHeight={56}
-              className="min-h-14 w-full text-[17px]"
-              disabled={!effectiveCanPay}
-              loading={isLoading}
-              aria-describedby={blockersId}
-              onClick={() => {
-                if (effectiveCanPay) onPay();
-              }}
-            >
-              {buttonLabel}
-            </LoadingButton>
+            {relogin ? (
+              <>
+                <div role="status" className="mb-2.5">
+                  <p className="m-0" style={{ fontWeight: 'var(--fw-bold)' }}>
+                    로그인이 끝났어요.
+                  </p>
+                  <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                    다시 로그인하면 이 화면으로 돌아와 이어서 결제할 수 있어요.
+                  </p>
+                </div>
+                <Button className="min-h-14 w-full text-[17px]" onClick={relogin}>
+                  다시 로그인
+                </Button>
+              </>
+            ) : (
+              <LoadingButton
+                buttonHeight={56}
+                className="min-h-14 w-full text-[17px]"
+                disabled={!effectiveCanPay}
+                loading={isLoading}
+                aria-describedby={blockersId}
+                onClick={() => {
+                  if (effectiveCanPay) onPay();
+                }}
+              >
+                {buttonLabel}
+              </LoadingButton>
+            )}
           </div>
         </div>
       </div>

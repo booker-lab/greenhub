@@ -100,6 +100,7 @@ const requireForTest = (specifier) => {
     };
   }
   if (specifier === '@/lib/checkout-messages') return loadSource(specifier);
+  if (specifier === '@/lib/session-login') return loadSource(specifier);
   if (specifier === '@/lib/checkout-prefill') {
     return { pickCheckoutPrefill: () => ({}), prefillAddress: (c) => c, prefillPhone: (c) => c };
   }
@@ -726,12 +727,12 @@ test('회차 checkout은 같은 계정·장바구니의 입력값을 복원하�
   );
   assert.match(
     roundCheckoutSource,
-    /\{ address, deliveryPhone, requestNote, packageLabel \},\s+draftCartKey,\s+userId,/,
+    /\{ address, deliveryPhone, requestNote, packageLabel \},\s+draftCartKey,\s+draftOwnerId,/,
   );
-  assert.equal(
-    roundCheckoutSource.match(/if \(!userId \|\| draftOwnerId (?:===|!==) userId\) return;/g)
-      ?.length,
-    2,
+  assert.match(roundCheckoutSource, /if \(!userId \|\| draftOwnerId === userId\) return;/);
+  assert.match(
+    roundCheckoutSource,
+    /if \(!draftOwnerId \|\| \(userId && draftOwnerId !== userId\)\) return;/,
   );
   // 첫 렌더에서 바로 복원하지 않는다(다른 계정의 기록이 계정 확인 전에 보이지 않게).
   assert.doesNotMatch(roundCheckoutSource, /useState\(\(\) =>\s+loadCheckoutDraft/);

@@ -100,6 +100,7 @@ import {
   ALREADY_PAID_ITEM_TITLE,
   CHECKOUT_BUY_AGAIN_LABEL,
 } from '@/lib/same-item-order';
+import { buildSessionExpiredLoginUrl } from '@/lib/session-login';
 import CheckoutForm from './_components/CheckoutForm';
 
 declare global {
@@ -297,8 +298,18 @@ function resolveSingleCheckoutAmount(
   return Number.isSafeInteger(amount) ? amount : 0;
 }
 
+/** 화면을 연 채 로그인이 끝났으면(다른 탭에서 로그아웃 등) 이 화면으로 돌아오는 로그인으로 보낸다. 확인 중이면 undefined. */
+function useRelogin(): (() => void) | undefined {
+  const { status } = useSession();
+  const router = useRouter();
+  if (status !== 'unauthenticated') return undefined;
+  return () =>
+    router.push(buildSessionExpiredLoginUrl(window.location.pathname, window.location.search));
+}
+
 function SingleCheckoutContent() {
   const { data: session } = useSession();
+  const onLogin = useRelogin();
   const params = useSearchParams();
   const router = useRouter();
 
@@ -385,12 +396,14 @@ function SingleCheckoutContent() {
           : null)
       }
       onPay={requestPayment}
+      onLogin={onLogin}
       singleSummary={{ quantity, deliveryMethod, requestedDeliveryDate }}
     />
   );
 }
 function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
   const { data: session } = useSession();
+  const onLogin = useRelogin();
   const router = useRouter();
 
   const [address, setAddress] = useState<DeliveryAddress>({
@@ -582,6 +595,7 @@ function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
       canPay={canPay}
       error={cartValidationError ? failedPaymentNotice(cartValidationError) : error}
       onPay={handlePay}
+      onLogin={onLogin}
     />
   );
 }
@@ -702,6 +716,7 @@ function AlreadyPaidNotice({
 
 function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] }) {
   const { data: session, status: sessionStatus } = useSession();
+  const onLogin = useRelogin();
   const router = useRouter();
   // 결제사 화면에서 뒤로 오거나 "다시 결제하기"로 돌아오면 같은 장바구니에서 쓰던 입력값을 복원한다(C-05).
   // 기록은 계정에 묶여 있어, 로그인한 계정이 확인된 뒤에 그 계정의 기록만 복원한다.
@@ -751,13 +766,14 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
   }, [draftCartKey, draftOwnerId, userId]);
 
   // 입력이 바뀔 때마다 탭 저장소에만 남긴다(개인정보라 탭을 닫으면 사라진다).
+  // 로그인이 끝난 뒤 적은 것도 이 화면을 연 계정의 것으로 남겨, 같은 계정으로 다시 로그인하면 복원한다.
   useEffect(() => {
-    if (!userId || draftOwnerId !== userId) return;
+    if (!draftOwnerId || (userId && draftOwnerId !== userId)) return;
     saveCheckoutDraft(
       readCheckoutDraftStorage(),
       { address, deliveryPhone, requestNote, packageLabel },
       draftCartKey,
-      userId,
+      draftOwnerId,
       Date.now(),
     );
   }, [address, deliveryPhone, draftCartKey, draftOwnerId, packageLabel, requestNote, userId]);
@@ -903,6 +919,7 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
         ) : undefined
       }
       onPay={requestPayment}
+      onLogin={onLogin}
       paidNotice={
         alreadyPaidItemIds && !roundClosed
           ? ({ canPay: canBuyAgain, blockersId }) => (

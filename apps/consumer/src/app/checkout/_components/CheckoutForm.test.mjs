@@ -296,7 +296,7 @@ test('회차 마감 안내는 결제 버튼 바로 위에 두고 빠진 조건 �
   assert.match(formSource, /closedNotice\?: ReactNode;/);
   assert.match(
     formSource,
-    /!closedNotice &&\s+isRoundCheckout &&\s+roundPayReadiness &&\s+!conditionsMet &&\s+!isLoading/,
+    /!closedNotice &&\s+!relogin &&\s+isRoundCheckout &&\s+roundPayReadiness &&\s+!conditionsMet &&\s+!isLoading/,
   );
   const blockers = formSource.indexOf('{!paidNotice && payBlockerList}');
   const notice = formSource.indexOf('{closedNotice}');
@@ -480,4 +480,24 @@ test('하나 더 결제하기는 결제 버튼과 똑같은 조건일 때만 눌
     }),
   );
   same(/휴대폰 번호로[\s\S]*포장 라벨 문구/);
+});
+
+test('로그인이 끝났으면 결제 버튼 자리에 까닭과 다시 로그인을 둔다', () => {
+  const logins = [];
+  const onLogin = () => logins.push('login');
+  const form = mountRoundForm({ canPay: false, onLogin });
+  assert.equal(form.find('LoadingButton'), undefined);
+  assert.ok(form.texts().includes('로그인이 끝났어요.'));
+  // 결제 버튼이 없으므로 그 버튼의 빠진 조건도 보이지 않는다.
+  assert.ok(!form.texts().some((text) => text.includes('결제하려면 아래 내용을')));
+  const button = form.nodes().find((node) => node.text === '다시 로그인' && node.type === 'Button');
+  button.props.onClick();
+  assert.deepEqual(logins, ['login']);
+
+  // 결제하는 중이거나 주문이 마감됐으면 바꾸지 않는다.
+  for (const props of [{ isLoading: true }, { closedNotice: '마감' }]) {
+    const other = mountRoundForm({ canPay: false, onLogin, ...props });
+    assert.ok(other.find('LoadingButton'));
+    assert.ok(!other.texts().includes('로그인이 끝났어요.'));
+  }
 });
