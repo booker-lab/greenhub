@@ -1,5 +1,3 @@
-// 팔도감 벤치마킹 비교용 기능의 공개 계약. 모든 필드는 선택이라 기존 데이터·응답과 호환된다.
-// 기능 토글은 features.ts를 따른다.
 export const LIGHT_LEVELS = ['bright', 'medium', 'low'];
 export const LIGHT_LABELS = {
     bright: '밝은 곳',
@@ -37,14 +35,26 @@ export const PRODUCT_NOTICE_FIELDS = [
     { key: 'certification', label: '인증·허가 사항', maxLength: 100 },
     { key: 'csPhone', label: '소비자 상담 전화', maxLength: 20 },
 ];
-export const PRODUCT_NOTICE_DEFAULT_ORIGIN = '국내산(경기도 이천)';
+/**
+ * 분류마다 다른 원산지 기본값. 식물은 "국내 재배"다. 화분·흙 같은 자재 분류를 더할 때는 빈 문자열로 두고
+ * 판매자가 적게 한다.
+ */
+const NOTICE_DEFAULT_ORIGINS = {
+    cut_flower: '국내 재배',
+    orchid: '국내 재배',
+    foliage: '국내 재배',
+};
+/** 상품 분류에 맞는 원산지 기본값. 분류를 모르면 빈 문자열이다. */
+export function defaultNoticeOrigin(category) {
+    return NOTICE_DEFAULT_ORIGINS[category] ?? '';
+}
 export const PRODUCT_NOTICE_DEFAULT_CERTIFICATION = '해당 없음';
-/** 빈 칸(공백만 있는 칸 포함)을 기본값으로 채운 표시용 고시 값 */
+/** 빈 칸(공백만 있는 칸 포함)을 기본값으로 채운 표시용 고시 값. 기본값이 없는 원산지는 빈 문자열로 남는다. */
 export function resolveProductNotice(notice, fallback) {
     const pick = (value, alt) => value?.trim() || alt;
     return {
         itemName: pick(notice?.itemName, fallback.itemName),
-        origin: pick(notice?.origin, PRODUCT_NOTICE_DEFAULT_ORIGIN),
+        origin: pick(notice?.origin, defaultNoticeOrigin(fallback.category)),
         producer: pick(notice?.producer, fallback.producer),
         certification: pick(notice?.certification, PRODUCT_NOTICE_DEFAULT_CERTIFICATION),
         csPhone: pick(notice?.csPhone, fallback.csPhone),

@@ -96,6 +96,14 @@ interface Selection {
 - 배포 순서: 서버를 판매자 앱보다 먼저 배포한다. 요청 검증이 모르는 칸을 400으로 거절하기 때문이다. 판매자 등록·수정 화면은 종류를 골랐거나 저장된 칸을 지울 때만 이 칸을 보내므로, 순서가 어긋나도 종류를 고른 상품만 거절되고 나머지 등록·수정은 그대로 된다.
 - 직접 증거: `apps/api/src/products/products.service.firestore-write.spec.ts`, `apps/api/src/products/product-visibility.spec.ts`, `packages/shared/src/benchmark.types.test.ts`, 판매자 `photoKind.test.ts`·`productDraft.test.ts`·`productPayload.test.ts`.
 
+## 3.3 상품 정보 고시의 원산지
+
+`notice.origin`은 선택 칸이다. 비었을 때의 값은 분류로 정하며 `packages/shared/src/benchmark.types.ts`의 `defaultNoticeOrigin`이 정본이다(2026-12-25 사용자 결정).
+
+- 식물 분류(`cut_flower`·`orchid`·`foliage`)는 "국내 재배"다. 판매자 등록·수정 화면이 미리 채우고, 손님 상품 정보 표도 빈 칸을 같은 값으로 보여 준다.
+- 식물로 가를 수 없는 분류는 기본값이 없다. 판매자가 적어야 하고, 비어 있으면 손님 표에서 그 줄을 뺀다. 화분·흙 같은 자재 분류를 더할 때 이 규칙을 따른다.
+- 저장된 값은 두 화면 모두 그대로 쓴다. 판매자 브라우저의 임시저장에 남은 예전 자동 채움 값만 지금 기본값으로 바꿔 읽는다.
+
 ## 4. Legacy 공동구매 설정
 
 `groupProductConfig/{productId}`는 `saleType: 'group'` legacy 상품의 추가 설정이다.
