@@ -4,6 +4,11 @@ import { createOccFirestore } from '../../test/helpers/firestore-occ-fake';
 import type { CreateOrderDto } from './dto/create-order.dto';
 import { OrderCapacityService } from './order-capacity.service';
 import { RoundOrderCreateService } from './round-order-create.service';
+import { RoundOrderLifecycleService } from './round-order-lifecycle.service';
+import {
+  ROUND_WRITE_QUEUE_CUSTOMER_LIMIT,
+  RoundWriteQueueService,
+} from './round-write-queue.service';
 
 type Data = Record<string, any>;
 
@@ -108,19 +113,36 @@ function setup({ seats = SEATS, servers = 1, rtt = 0 } = {}) {
   };
   const firestore = { ...occ.firestore, runTransaction: delayed } as never;
   const roundFilledWithUnpaidHolds = jest.fn().mockResolvedValue(undefined);
-  const services = Array.from(
-    { length: servers },
-    () =>
+  const queues = Array.from({ length: servers }, () => new RoundWriteQueueService());
+  const services = queues.map(
+    (queue) =>
       new RoundOrderCreateService(
         firestore,
         new OrderCapacityService(firestore),
         { saveRecord: jest.fn().mockResolvedValue({}) } as never,
         undefined,
-        undefined,
+        queue,
         { roundFilledWithUnpaidHolds } as never,
       ),
   );
-  const create = (user: number) =>
+  const lifecycle = new RoundOrderLifecycleService(
+    firestore,
+    {} as never,
+    { cancelSettlement: jest.fn().mockResolvedValue({}) } as never,
+    new OrderCapacityService(firestore),
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    queues[0],
+  );
+  const cancel = (user: number, orderId: string) =>
+    lifecycle.cancelByConsumer({ storeId: 'store-1', orderId, userId: `user-${user}` });
+  const create = (
+    user: number,
+    attempt = `attempt-${user}`,
+    extra: Data = { acknowledgedOrders: [] },
+  ) =>
     services[user % servers].create('store-1', `user-${user}`, {
       productId: 'product-1',
       quantity: 1,
@@ -130,12 +152,13 @@ function setup({ seats = SEATS, servers = 1, rtt = 0 } = {}) {
       deliveryPhone: '010-1234-5678',
       roundId: 'round-1',
       roundItems: [{ roundItemId: 'round-item-1', quantity: 1, optionChoiceIds: ['white'] }],
-      clientOrderRequestId: `attempt-${user}`,
-      acknowledgedOrders: [],
+      clientOrderRequestId: attempt,
+      ...extra,
     } as unknown as CreateOrderDto);
   return {
     occ,
     create,
+    cancel,
     transactionMs,
     transactionCount: () => transactions,
     roundFilledWithUnpaidHolds,
@@ -247,5 +270,99 @@ describe('회차 주문이 몰릴 때', () => {
       reservedDeliveryAddresses: 3,
     });
     expect(occ.getData('optionStocks/stock-1')?.['reservedQuantity']).toBe(3);
+  });
+
+  // 같은 상품을 다시 사도 확인을 받지 않는 요청(acknowledgedOrders 칸 없음)으로 줄만 본다.
+  describe('한 손님이 요청을 한꺼번에 많이 보낼 때', () => {
+    /** 가짜 시계를 돌려 끝난 때(ms)를 잰다. */
+    async function finishedAt(work: Promise<unknown>, limitMs: number) {
+      const startedAt = Date.now();
+      let endedAt: number | null = null;
+      work.then(
+        () => (endedAt = Date.now()),
+        () => (endedAt = Date.now()),
+      );
+      while (endedAt === null && Date.now() - startedAt < limitMs) {
+        await jest.advanceTimersByTimeAsync(RTT / 2);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      return endedAt === null ? null : endedAt - startedAt;
+    }
+
+    it('줄에는 세 건까지만 서고 나머지는 바로 429를 받아, 뒤에 온 손님의 주문이 몇 초 안에 끝난다', async () => {
+      jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
+      const { create } = setup({ rtt: RTT });
+      const many = Promise.allSettled(
+        Array.from({ length: 60 }, (_, i) => create(1, `many-attempt-${i}`, {})),
+      );
+      await jest.advanceTimersByTimeAsync(5);
+      const other = create(2);
+
+      const took = await finishedAt(other, 20_000);
+      await expect(other).resolves.toMatchObject({ orderId: expect.any(String) });
+      expect(took).toBeLessThan(4_000);
+
+      await finishedAt(many, 20_000);
+      const refused = (await many).filter((result) => result.status === 'rejected');
+      expect(refused).toHaveLength(60 - ROUND_WRITE_QUEUE_CUSTOMER_LIMIT);
+      for (const { reason } of refused as PromiseRejectedResult[]) {
+        expect(reason.getStatus()).toBe(429);
+        expect(reason.message).toBe('요청이 너무 많아요. 잠시 후 다시 시도해 주세요.');
+      }
+    });
+
+    it('429를 받은 결제 시도는 아무것도 남기지 않고, 같은 시도로 다시 누르면 주문된다', async () => {
+      const { create, occ } = setup();
+      const results = await Promise.allSettled(
+        Array.from({ length: 4 }, (_, i) => create(1, `again-attempt-${i}`, {})),
+      );
+      const refused = results.findIndex((result) => result.status === 'rejected');
+      expect(refused).toBeGreaterThanOrEqual(0);
+      const before = occ.listData('orders/').length;
+      expect(before).toBe(ROUND_WRITE_QUEUE_CUSTOMER_LIMIT);
+      // 활성 예약 3건 제한에 걸리지 않게 앞 예약을 비운다.
+      for (const reservation of occ.listData('checkoutReservations/')) {
+        occ.seed(`checkoutReservations/${reservation['id']}`, {
+          ...reservation,
+          status: 'RELEASED',
+        });
+      }
+      await expect(create(1, `again-attempt-${refused}`, {})).resolves.toMatchObject({
+        orderId: expect.any(String),
+      });
+    });
+
+    it('이미 끝난 취소를 여러 번 불러도 줄을 서지 않고 같은 답을 준다', async () => {
+      const { cancel, occ, transactionCount } = setup();
+      occ.seed('orders/done', {
+        id: 'done',
+        storeId: 'store-1',
+        userId: 'user-1',
+        roundId: 'round-1',
+        schemaVersion: 2,
+        status: 'CANCELLED',
+        cancellation: { status: 'COMPLETED' },
+      });
+      const answers = await Promise.all(Array.from({ length: 20 }, () => cancel(1, 'done')));
+      expect(answers).toEqual(Array(20).fill({ orderId: 'done', status: 'CANCELLED' }));
+      expect(transactionCount()).toBe(0);
+      await expect(cancel(2, 'done')).rejects.toMatchObject({ status: 403 });
+    });
+
+    it('끝난 취소라도 환불되지 않은 결제가 있으면 줄을 서서 이어 간다', async () => {
+      const { cancel, occ, transactionCount } = setup();
+      occ.seed('orders/done', {
+        id: 'done',
+        storeId: 'store-1',
+        userId: 'user-1',
+        roundId: 'round-1',
+        schemaVersion: 2,
+        status: 'CANCELLED',
+        cancellation: { status: 'COMPLETED' },
+      });
+      occ.seed('payments/done', { id: 'done', orderId: 'done', status: 'PAID' });
+      await cancel(1, 'done').catch(() => undefined);
+      expect(transactionCount()).toBeGreaterThan(0);
+    });
   });
 });
