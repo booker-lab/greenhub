@@ -173,6 +173,53 @@ describe('손님 주문 응답에 싣는 칸', () => {
     },
   );
 
+  describe('시간이 지나 닫힌 주문의 취소 사유', () => {
+    const REFUNDED = '결제가 늦게 확인돼 주문을 받지 못했고 결제한 금액은 모두 환불했어요';
+    const read = async (stored: Record<string, unknown>) => {
+      const orders = service({ ...storedOrder(), ...stored });
+      const detail = await orders.getOrderById('order-1', consumer);
+      const [listed] = await orders.getMyOrders('consumer-1');
+      return [detail['cancelReason'], listed['cancelReason']];
+    };
+
+    it('늦게 확인된 결제를 환불했으면 상세와 목록에서 환불했다고 알린다', async () => {
+      const stored = { cancelReason: 'timeout', latePaymentRefundedAt: HELD_AT };
+      await expect(read(stored)).resolves.toEqual([REFUNDED, REFUNDED]);
+    });
+
+    it.each([
+      ['환불하지 않은 시간 초과', { cancelReason: 'timeout' }],
+      ['환불 시각이 빈 시간 초과', { cancelReason: 'timeout', latePaymentRefundedAt: null }],
+      ['다른 사유', { cancelReason: '재고 부족', latePaymentRefundedAt: HELD_AT }],
+      ['결제 실패', { cancelReason: 'payment_failed' }],
+    ])('%s는 저장된 사유를 그대로 싣는다', async (_label, stored) => {
+      await expect(read(stored)).resolves.toEqual([stored.cancelReason, stored.cancelReason]);
+    });
+
+    it('판매자·관리자 응답과 저장된 값은 바꾸지 않는다', async () => {
+      const { firestore } = createMemoryFirestore({
+        'orders/order-1': {
+          ...storedOrder(),
+          cancelReason: 'timeout',
+          latePaymentRefundedAt: HELD_AT,
+        },
+        'stores/store-1': { ownerId: 'seller-1' },
+      });
+      const orders = new OrdersQueryService(firestore as never);
+      await orders.getOrderById('order-1', consumer);
+
+      for (const requester of [
+        { sub: 'seller-1', role: 'seller' as const },
+        { sub: 'admin-1', role: 'admin' as const },
+      ]) {
+        const detail = await orders.getOrderById('order-1', requester);
+        expect(detail['cancelReason']).toBe('timeout');
+      }
+      const stored = await firestore.doc('orders/order-1').get();
+      expect(stored.data()).toMatchObject({ cancelReason: 'timeout' });
+    });
+  });
+
   it('관리자 상세는 배송 후 환불 메모와 처리자를 계속 볼 수 있다', async () => {
     const detail = await service().getOrderById('order-1', { sub: 'admin-1', role: 'admin' });
 

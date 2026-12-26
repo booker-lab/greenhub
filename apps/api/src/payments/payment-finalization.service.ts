@@ -270,6 +270,7 @@ export class PaymentFinalizationService {
                 paymentId: orderId,
                 deliveryAddress: freshOrder['deliveryAddress'],
                 items: lateItems,
+                orderCreatedAt: freshOrder['createdAt'],
                 // 주문 스냅샷의 옵션 재고를 다시 잡는다(부족하면 회차 한도처럼 늦은 결제 환불).
                 optionStock: collectOptionStockLines(
                   (freshOrder['orderItems'] as Array<Record<string, any>>).map((item) => ({
