@@ -21,6 +21,7 @@ import {
   maxQuantityFor,
   type OptionAvailabilityMap,
 } from '@/lib/option-availability';
+import { perCustomerItemLimitLabel } from '@/lib/round-item-limit';
 
 // 옵션 시트(option-sheet). 하단 고정 바의 장바구니·바로 구매를 누르면 아래에서 올라온다.
 // 옵션 묶음마다 하나씩 고르고, 고른 조합의 가격과 수량을 보여준 뒤 담거나 바로 산다.
@@ -66,6 +67,7 @@ export default function OptionSheet({
   intent,
   onConfirm,
   availability = null,
+  personLimit = null,
 }: {
   opened: boolean;
   onClose: () => void;
@@ -76,6 +78,8 @@ export default function OptionSheet({
   onConfirm: (selection: OptionSelection, quantity: number, intent: 'cart' | 'buy') => void;
   /** 선택지별 남은 수량. 모르면 null(제한 없이 그리고 서버가 주문 때 막는다). */
   availability?: OptionAvailabilityMap | null;
+  /** 한 분이 살 수 있는 개수. 모르면 null. */
+  personLimit?: number | null;
 }) {
   // 첫 선택지(보통 기본 화분 같은 0원 선택지)를 미리 골라 두어 한 번에 담을 수 있게 한다.
   const [picked, setPicked] = useState<Record<string, string>>({});
@@ -104,7 +108,8 @@ export default function OptionSheet({
   }, [availability, groups, opened]);
 
   const pickedChoiceIds = groups.map((group) => picked[group.id] ?? '');
-  const maxQuantity = maxQuantityFor(availability, pickedChoiceIds);
+  const stockQuantity = maxQuantityFor(availability, pickedChoiceIds);
+  const maxQuantity = Math.min(stockQuantity, personLimit ?? stockQuantity);
   const overStock = quantity > maxQuantity;
   const selection = overStock ? null : describeSelection(groups, picked);
   const unitPrice = basePrice + (selection?.priceDelta ?? 0);
@@ -201,7 +206,14 @@ export default function OptionSheet({
               ))}
 
               <div className="flex flex-row flex-nowrap items-center justify-between gap-4">
-                <p className={`${TEXT_SM} font-extrabold`}>수량</p>
+                <div>
+                  <p className={`${TEXT_SM} font-extrabold`}>수량</p>
+                  {personLimit !== null && (
+                    <p className={TEXT_SM} style={{ color: 'var(--color-text-secondary)' }}>
+                      {perCustomerItemLimitLabel(personLimit)}
+                    </p>
+                  )}
+                </div>
                 <div
                   className="flex flex-row flex-nowrap items-center justify-start gap-1"
                   style={{

@@ -13,6 +13,11 @@ import { startCheckout } from '@/lib/checkout-start';
 import { fetchOptionAvailability } from '@/lib/benchmark-api';
 import { isFeatureOn } from '@/lib/features';
 import { type OptionAvailabilityMap, toAvailabilityMap } from '@/lib/option-availability';
+import {
+  MAX_ITEM_QUANTITY,
+  perCustomerItemLimit,
+  perCustomerItemLimitLabel,
+} from '@/lib/round-item-limit';
 import { roundBuyUnavailableLabel } from '@/lib/round-product-state';
 import { cartAddFailureMessage } from '@/lib/round-quick-add';
 import type { RoundProductActionContext } from './ProductActions';
@@ -31,7 +36,11 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
   const router = useRouter();
   const { data: session } = useSession();
   const { addItem } = useCart();
-  const [quantity, setQuantity] = useState(1);
+  const [chosen, setQuantity] = useState(1);
+  // 한 분이 살 수 있는 개수를 넘겨 고르지 못하게 한다. 회차를 다시 읽어 상한이 줄면 고른 수량도 줄인다.
+  const personLimit = perCustomerItemLimit(roundProduct.item);
+  const maxQuantity = personLimit ?? MAX_ITEM_QUANTITY;
+  const quantity = Math.min(chosen, maxQuantity);
   const [cartError, setCartError] = useState<string | null>(null);
   // 담기·바로 구매는 화면이 바뀔 때까지 한 번만 받는다. 누름은 다시 그리기보다 빨리 이어질 수 있어 잠금은 ref로 판단하고,
   // 버튼에는 같은 값을 상태로 보인다.
@@ -194,15 +203,22 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
         className="mt-5 flex flex-row flex-nowrap items-center justify-between gap-4 py-3"
         style={{ borderTop: 'var(--border)', borderBottom: 'var(--border)' }}
       >
-        <p
-          className="m-0 p-0 leading-[1.55]"
-          style={{
-            fontWeight: 'var(--fw-bold)',
-            color: 'var(--color-text)',
-          }}
-        >
-          수량
-        </p>
+        <div>
+          <p
+            className="m-0 p-0 leading-[1.55]"
+            style={{
+              fontWeight: 'var(--fw-bold)',
+              color: 'var(--color-text)',
+            }}
+          >
+            수량
+          </p>
+          {personLimit !== null && roundProduct.isPurchasable && (
+            <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+              {perCustomerItemLimitLabel(personLimit)}
+            </p>
+          )}
+        </div>
         <div
           className="flex flex-row flex-nowrap items-center justify-start gap-1 px-1"
           style={{ background: 'var(--color-surface-muted)', borderRadius: 'var(--radius)' }}
@@ -231,8 +247,8 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
             type="button"
             className={QUANTITY_BUTTON}
             aria-label="수량 늘리기"
-            disabled={!roundProduct.isPurchasable}
-            onClick={() => setQuantity(Math.min(99, quantity + 1))}
+            disabled={!roundProduct.isPurchasable || quantity >= maxQuantity}
+            onClick={() => setQuantity(Math.min(maxQuantity, quantity + 1))}
           >
             +
           </button>
@@ -317,6 +333,7 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
           groups={optionGroups}
           basePrice={roundProduct.item.roundPrice}
           initialQuantity={quantity}
+          personLimit={personLimit}
           intent={sheetIntent ?? 'cart'}
           availability={optionAvailability}
           onConfirm={(selection, chosenQuantity, intent) => {

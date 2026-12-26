@@ -167,3 +167,27 @@ test('담지 못하면 까닭을 보이고 다시 누를 수 있다', () => {
   assert.equal(view.button('장바구니').props.loading, false);
   assert.deepEqual(view.pushes, []);
 });
+
+test('수량 옆에 한 분당 살 수 있는 개수를 적고 그 위로 올리지 못한다', () => {
+  const view = open({ item: { saleLimitQuantity: 5 } });
+  assert.match(view.text(), /한 분당 3개까지/);
+  for (let i = 0; i < 6; i += 1) view.press('수량 늘리기');
+  assert.equal(view.button('수량 늘리기').props.disabled, true);
+  view.press('장바구니');
+  assert.equal(view.cart()[0].quantity, 3);
+});
+
+test('살 수 있는 개수를 모르거나 지금 살 수 없으면 개수 문구를 두지 않는다', () => {
+  assert.doesNotMatch(open().text(), /한 분당/);
+  const closed = open({ state: 'closed', status: 'CLOSED', item: { saleLimitQuantity: 5 } });
+  assert.doesNotMatch(closed.text(), /한 분당/);
+});
+
+test('옵션 시트에도 같은 상한을 넘긴다', () => {
+  const view = open({
+    item: { saleLimitQuantity: 5 },
+    product: { options: [{ id: 'g', name: '화분', choices: [{ id: 'w', label: '흰', priceDelta: 0 }] }] },
+    features: ['option-sheet'],
+  });
+  assert.equal(view.sheet().props.personLimit, 3);
+});
