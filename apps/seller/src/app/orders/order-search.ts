@@ -6,11 +6,11 @@ const SERVER_SEARCH_MAX_LENGTH = 50;
 
 /**
  * 목록 응답에는 전화번호와 주소가 없어 서버가 견준다. 서버에 보낼 검색어를 돌려주고,
- * 한 글자이거나 너무 길면 null(서버 호출 안 함)이다.
+ * 한 글자이거나(쉼표는 세지 않는다) 너무 길면 null(서버 호출 안 함)이다.
  */
 export function serverSearchQuery(query: string): string | null {
   const trimmed = query.trim();
-  if (compact(trimmed).length < SERVER_SEARCH_MIN_LENGTH) return null;
+  if (compact(trimmed).replace(/,/g, '').length < SERVER_SEARCH_MIN_LENGTH) return null;
   return trimmed.length > SERVER_SEARCH_MAX_LENGTH ? null : trimmed;
 }
 
@@ -46,4 +46,23 @@ export function filterOrdersBySearch<T extends Pick<Order, 'id' | 'buyerName' | 
 ): T[] {
   if (!isOrderSearch(query)) return orders;
   return orders.filter((order) => matchesOrderSearch(order, query, serverMatchIds));
+}
+
+/**
+ * "맞는 주문이 없다"고 말해도 되는지. 아직 읽는 중이거나 하나라도 읽지 못했으면 없는 것이 아니라 모르는 것이다.
+ */
+export function canSayNoOrders({
+  found,
+  loading,
+  readFailed,
+  search,
+}: {
+  found: number;
+  loading: boolean;
+  /** 주문 목록이나 끝난 주문을 읽지 못했다. */
+  readFailed: boolean;
+  /** 검색 중이면 전화번호·주소 검색의 상태. */
+  search: { searching: boolean; error: boolean } | null;
+}): boolean {
+  return found === 0 && !loading && !readFailed && !search?.searching && !search?.error;
 }

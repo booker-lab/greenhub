@@ -11,6 +11,7 @@ describe('판매자 주문 전화번호·주소 검색 요청', () => {
     expect(path).toBe('/stores/store-1/orders/search');
     expect(init.method).toBe('POST');
     expect(JSON.parse(String(init.body))).toEqual({ query });
+    expect(init.timeoutMs).toBe(10_000);
   });
 
   it('매장 id는 경로 조각으로 인코딩한다', () => {

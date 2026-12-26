@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { filterOrdersBySearch, matchesOrderSearch, serverSearchQuery } from './order-search';
+import {
+  canSayNoOrders,
+  filterOrdersBySearch,
+  matchesOrderSearch,
+  serverSearchQuery,
+} from './order-search';
 
 const order = (id: string, buyerName?: string, orderNumber?: string) => ({
   id,
@@ -17,6 +22,7 @@ describe('serverSearchQuery', () => {
   it('한 글자이거나 너무 길면 보내지 않는다', () => {
     expect(serverSearchQuery('')).toBeNull();
     expect(serverSearchQuery(' 3 ')).toBeNull();
+    expect(serverSearchQuery(', 3')).toBeNull();
     expect(serverSearchQuery('가'.repeat(51))).toBeNull();
   });
 });
@@ -52,5 +58,22 @@ describe('filterOrdersBySearch', () => {
     const list = [order('a', '김손님'), order('b', '이손님'), order('c', '김철수')];
     expect(filterOrdersBySearch(list, '')).toBe(list);
     expect(filterOrdersBySearch(list, '김').map((o) => o.id)).toEqual(['a', 'c']);
+  });
+});
+
+describe('맞는 주문이 없다고 말하기', () => {
+  const read = { found: 0, loading: false, readFailed: false, search: null };
+
+  it('모두 읽고도 찾지 못했을 때만 말한다', () => {
+    expect(canSayNoOrders(read)).toBe(true);
+    expect(canSayNoOrders({ ...read, search: { searching: false, error: false } })).toBe(true);
+    expect(canSayNoOrders({ ...read, found: 1 })).toBe(false);
+  });
+
+  it('읽는 중이거나 읽기에 실패했으면 말하지 않는다', () => {
+    expect(canSayNoOrders({ ...read, loading: true })).toBe(false);
+    expect(canSayNoOrders({ ...read, readFailed: true })).toBe(false);
+    expect(canSayNoOrders({ ...read, search: { searching: true, error: false } })).toBe(false);
+    expect(canSayNoOrders({ ...read, search: { searching: false, error: true } })).toBe(false);
   });
 });

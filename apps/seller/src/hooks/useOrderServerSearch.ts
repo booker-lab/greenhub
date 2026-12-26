@@ -3,10 +3,12 @@
 import type { Order } from '@greenhub/shared';
 import { useSession } from 'next-auth/react';
 import { useEffect, useMemo, useState } from 'react';
-import { apiJson } from '@/lib/api';
+import { type ApiRequestOptions, apiJson } from '@/lib/api';
 import { buildSellerOrdersPath } from './useOrders.recovery';
 
 const DEBOUNCE_MS = 300;
+/** 본문으로 보내지만 조회다. 손님과 통화하며 기다릴 수 있는 만큼만 기다린다. */
+const SEARCH_TIMEOUT_MS = 10_000;
 
 /**
  * 전화번호·주소 검색 요청 — 두 값이 URL·접속 로그에 남지 않도록 POST 본문으로만 보낸다.
@@ -15,10 +17,10 @@ const DEBOUNCE_MS = 300;
 export function buildOrderSearchRequest(
   storeId: string,
   query: string,
-): { path: string; init: RequestInit } {
+): { path: string; init: ApiRequestOptions } {
   return {
     path: `${buildSellerOrdersPath(storeId)}/search`,
-    init: { method: 'POST', body: JSON.stringify({ query }) },
+    init: { method: 'POST', body: JSON.stringify({ query }), timeoutMs: SEARCH_TIMEOUT_MS },
   };
 }
 
@@ -35,7 +37,9 @@ interface SearchState {
 export function useOrderServerSearch(storeId: string | null, query: string | null) {
   const { data: session } = useSession();
   const token = session?.user.accessToken;
-  const key = storeId && token && query ? `${storeId}:${query}` : null;
+  // 다시 찾기를 누를 때마다 늘어 같은 검색어도 새 검색이 된다.
+  const [attempt, setAttempt] = useState(0);
+  const key = storeId && token && query ? `${attempt}:${storeId}:${query}` : null;
   const [state, setState] = useState<SearchState>({ key: null, orders: null, error: false });
 
   useEffect(() => {
@@ -71,5 +75,6 @@ export function useOrderServerSearch(storeId: string | null, query: string | nul
     matchIds,
     searching: key !== null && !current,
     error: current && state.error,
+    retry: () => setAttempt((count) => count + 1),
   };
 }

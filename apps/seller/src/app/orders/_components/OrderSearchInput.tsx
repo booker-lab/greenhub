@@ -1,12 +1,15 @@
 'use client';
 
 import { Input } from '@greenhub/ui/components/input';
+import { ErrorState } from '../../../components/StateViews';
 
 interface Props {
   value: string;
   onChange: (next: string) => void;
   serverSearching: boolean;
   serverSearchError: boolean;
+  /** 실패한 전화번호·주소 검색을 다시 한다. */
+  onRetry: () => void;
 }
 
 // 검색 칸의 브라우저 기본 지우기·장식 버튼을 숨긴다.
@@ -14,7 +17,13 @@ const NO_SEARCH_BUTTONS =
   '[&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none [&::-webkit-search-results-button]:appearance-none [&::-webkit-search-results-decoration]:appearance-none';
 
 /** 주문 목록 통합 검색 한 칸 — 손님 이름·전화·주소·주문번호 */
-export function OrderSearchInput({ value, onChange, serverSearching, serverSearchError }: Props) {
+export function OrderSearchInput({
+  value,
+  onChange,
+  serverSearching,
+  serverSearchError,
+  onRetry,
+}: Props) {
   return (
     <div>
       <Input
@@ -31,9 +40,13 @@ export function OrderSearchInput({ value, onChange, serverSearching, serverSearc
         </p>
       )}
       {serverSearchError && (
-        <p className="m-0 mt-1 text-sm text-(--color-danger)">
-          전화번호와 주소로는 찾지 못했어요. 이름과 주문번호가 맞는 주문만 보여요.
-        </p>
+        <div className="mt-2">
+          <ErrorState
+            text="연결이 안 돼 전화번호와 주소로는 아직 못 찾았어요."
+            onRetry={onRetry}
+            retryLabel="다시 찾기"
+          />
+        </div>
       )}
     </div>
   );

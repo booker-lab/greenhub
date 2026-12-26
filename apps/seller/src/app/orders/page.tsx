@@ -49,7 +49,7 @@ import {
   type OrderGroup,
   tabOfScope,
 } from './_constants';
-import { isOrderSearch, serverSearchQuery } from './order-search';
+import { canSayNoOrders, isOrderSearch, serverSearchQuery } from './order-search';
 import { buildOrdersRoundFilterUrl, readOrdersDeepLink } from './orders-deep-link';
 import {
   currentStatusOption,
@@ -319,6 +319,7 @@ export default function OrdersPage() {
       onChange={setSearchQuery}
       serverSearching={serverSearch.searching}
       serverSearchError={serverSearch.error}
+      onRetry={serverSearch.retry}
     />
   );
   const filterButton = (
@@ -493,32 +494,32 @@ export default function OrdersPage() {
             </p>
           )}
 
-        {!listLoading &&
-          !blocked &&
-          !failedEmpty &&
-          !(archiveView && archive.error && !archive.loaded) &&
-          !(searching && serverSearch.searching) &&
-          filteredOrders.length === 0 && (
-            <EmptyState
-              text={searching ? '검색어와 맞는 주문이 없습니다' : '현재 해당 주문이 없습니다'}
-              action={
-                activeFilters.length > 0 || searching ? (
-                  <Button
-                    variant="outline-gray"
-                    className="h-11"
-                    onClick={() => {
-                      setStatusFilter(tabStatusFilter(activeTab));
-                      resetDate();
-                      setSearchQuery('');
-                      if (roundFilter) changeRoundFilter(null);
-                    }}
-                  >
-                    조건 모두 끄기
-                  </Button>
-                ) : undefined
-              }
-            />
-          )}
+        {canSayNoOrders({
+          found: filteredOrders.length,
+          loading: listLoading || blocked,
+          readFailed: error !== null || (archiveView && Boolean(archive.error)),
+          search: searching ? serverSearch : null,
+        }) && (
+          <EmptyState
+            text={searching ? '검색어와 맞는 주문이 없습니다' : '현재 해당 주문이 없습니다'}
+            action={
+              activeFilters.length > 0 || searching ? (
+                <Button
+                  variant="outline-gray"
+                  className="h-11"
+                  onClick={() => {
+                    setStatusFilter(tabStatusFilter(activeTab));
+                    resetDate();
+                    setSearchQuery('');
+                    if (roundFilter) changeRoundFilter(null);
+                  }}
+                >
+                  조건 모두 끄기
+                </Button>
+              ) : undefined
+            }
+          />
+        )}
 
         {!listLoading && !blocked && !failedEmpty && sections.length > 0 && (
           <div className="lg:rounded-card lg:bg-card lg:px-3 lg:pt-1.5 lg:pb-3">
