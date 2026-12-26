@@ -1,4 +1,6 @@
 import 'reflect-metadata';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -138,6 +140,24 @@ describe('Cloud Scheduler 정기 작업 경로', () => {
         .set('Authorization', `Bearer ${VALID_TOKEN}`)
         .expect(204);
       expect(method).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('Cloud Scheduler 문서의 표·만들기·다시 켜기 목록과 개수가 실제 작업과 같다', async () => {
+    const harness = await makeApp(enabledConfig, verify);
+    app = harness.app;
+    const names = app.get(ScheduledJobsService).jobNames().sort();
+    const read = (file: string) =>
+      readFileSync(join(__dirname, '../../../../docs/specs/ops', file), 'utf8');
+    const runbook = read('api-cloud-run-runbook.md');
+    const all = (pattern: RegExp) => [...runbook.matchAll(pattern)].map((match) => match[1]).sort();
+
+    expect(all(/^\| `([a-z-]+)` \| `[^`]*\*[^`]*` \|/gm)).toEqual(names);
+    expect(all(/^job ([a-z-]+) '/gm)).toEqual(names);
+    const resumed = /^for j in (.+); do\n\s*gcloud scheduler jobs resume/m.exec(runbook)?.[1];
+    expect(resumed?.split(' ').sort()).toEqual(names);
+    for (const file of ['railway-outage-failover.md', 'api-hosting-cloud-run-plan.md']) {
+      expect(read(file)).toContain(`Cloud Scheduler 작업 ${names.length}개`);
     }
   });
 

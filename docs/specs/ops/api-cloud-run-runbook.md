@@ -282,7 +282,7 @@ gcloud compute addresses describe greenhub-api-ip --global $P --format="value(ad
 
 Cloud Run은 서버 안 정기 작업(`@Cron`)을 쓰지 않는다. Cloud Scheduler가 정해진 서비스 계정의 OIDC token으로 `POST /internal/scheduled-jobs/<작업>`을 부른다. API는 token의 서명·수신자(`GREENHUB_SCHEDULER_AUDIENCE`)·호출 계정(`GREENHUB_SCHEDULER_INVOKER_EMAIL`)을 확인하고, 작업이 끝난 뒤 204로 답한다. 실패하면 2xx가 아니므로 Cloud Scheduler 기록에 실패로 남는다.
 
-작업 목록. 시각은 서버 안 `@Cron`과 같아야 한다(코드: `apps/api/src/scheduled-jobs/scheduled-jobs.service.ts`).
+작업 목록. 시각은 서버 안 `@Cron`과 같아야 한다(코드: `apps/api/src/scheduled-jobs/scheduled-jobs.service.ts`). 아래 표·만들기·다시 켜기 목록과 다른 문서의 작업 개수는 `scheduled-jobs.spec.ts`가 코드와 대조한다.
 
 | 작업 이름 | 예약(Asia/Seoul) | 원래 `@Cron` |
 |---|---|---|
@@ -335,7 +335,7 @@ job market-prices-ingest '10 21 * * *'
 ```bash
 gcloud run services update greenhub-api $P --region=asia-northeast3 \
   --update-env-vars=GREENHUB_SCHEDULER_INVOKER_EMAIL=$SA,GREENHUB_SCHEDULER_AUDIENCE=$BASE
-for j in payments-cleanup-pending-orders payments-reconcile-pending-charges payments-reconcile-cancelled-orders group-buy-deadlines group-buy-deadline-soon retention-purge partner-inquiry-purge settlements-confirm-due ops-daily-digest market-prices-ingest; do
+for j in payments-cleanup-pending-orders payments-reconcile-pending-charges payments-reconcile-cancelled-orders group-buy-deadlines group-buy-deadline-soon retention-purge partner-inquiry-purge settlements-confirm-due ops-daily-digest ops-watch market-prices-ingest; do
   gcloud scheduler jobs resume "greenhub-$j" --location=asia-northeast3 $P
 done
 ```
