@@ -2866,6 +2866,15 @@ export const benchmarkScreens = [
     features: ['reviews', 'care-guide', 'reorder', 'option-sheet', 'gift'],
   },
   {
+    // 다음 회차가 예정이면 다시 주문 자리가 주문 시작 시각을 알린다.
+    id: 'bm-order-delivered-scheduled',
+    group: 'MY',
+    title: '주문 상세 · 배송 완료(다음 회차 예정)',
+    path: '/mypage/orders/order-round-delivered',
+    scenario: 'round-upcoming',
+    features: ['reorder'],
+  },
+  {
     id: 'bm-store',
     group: '가게·안내',
     title: '판매자 소개',
