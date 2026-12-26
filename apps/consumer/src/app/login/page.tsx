@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { OrchidDrawing } from '@/components/ProductPhoto';
 import SiteHeader from '@/components/SiteHeader';
@@ -5,6 +6,8 @@ import { shouldShowEmailLoginForm } from './_email-login-visibility';
 import { LoginForm } from './_form';
 
 export const dynamic = 'force-dynamic';
+
+export const metadata: Metadata = { title: '로그인 | 그린러브' };
 
 type LoginPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
