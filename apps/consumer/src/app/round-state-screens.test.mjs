@@ -59,7 +59,7 @@ test('홈 첫 구역: 자리가 모두 차면 다시 열릴 수 있다고 하고
       nextRoundNotice: null,
       storeName: null,
     });
-  assert.match(hero(full), /결제하지 않은 자리가 나오면 다시 열려요/);
+  assert.match(hero(full), /자리가 나면 다시 열려요/);
   assert.doesNotMatch(hero(full), /마감됐어요/);
   assert.match(hero(ended), /주문이 마감됐어요/);
   assert.doesNotMatch(hero(ended), /다시 열려요/);

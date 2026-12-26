@@ -166,8 +166,7 @@ export function roundPhase(
 
 /** 자리가 모두 찬 회차의 제목·설명·짧은 표시(버튼과 라벨). */
 export const ROUND_FULL_TITLE = '지금은 자리가 모두 찼어요';
-export const ROUND_FULL_DETAIL =
-  '결제하지 않은 자리가 나오면 다시 열려요. 이 화면이 저절로 바뀌어요.';
+export const ROUND_FULL_DETAIL = '자리가 나면 다시 열려요. 이 화면이 저절로 바뀌어요.';
 export const ROUND_FULL_LABEL = '자리가 찼어요';
 /** 장바구니·결제에서 설명 앞에 붙인다. */
 export const ROUND_FULL_KEPT_NOTICE = '담은 상품은 그대로 남아 있어요.';

@@ -68,7 +68,7 @@ test('자리가 모두 찬 회차는 어느 화면에서도 마감이라고 하�
 
   assert.equal(hero.kind, 'full');
   assert.equal(hero.title.join(' '), label.ROUND_FULL_TITLE);
-  assert.equal(hero.note, '결제하지 않은 자리가 나오면 다시 열려요. 이 화면이 저절로 바뀌어요.');
+  assert.equal(hero.note, '자리가 나면 다시 열려요. 이 화면이 저절로 바뀌어요.');
   assert.equal(hero.steps[1].time, '11월 8일(일) 밤 12시까지');
   assert.deepEqual(deadline, {
     label: '지금은 자리가 모두 찼어요',
