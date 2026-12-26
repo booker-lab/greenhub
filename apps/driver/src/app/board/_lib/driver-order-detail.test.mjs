@@ -78,7 +78,7 @@ test('semantic ACK: status 불일치는 false', () => {
   );
 });
 
-test('detail scope는 orderId·user·role·token을 모두 구분한다', () => {
+test('detail scope는 orderId·user·role과 토큰 유무를 구분하고, 같은 사용자의 토큰 갱신으로는 바뀌지 않는다', () => {
   const base = { orderId: 'o1', userId: 'u1', role: 'driver', token: 't1' };
   assert.equal(buildDriverOrderDetailScope(base), buildDriverOrderDetailScope(base));
   assert.notEqual(
@@ -93,9 +93,18 @@ test('detail scope는 orderId·user·role·token을 모두 구분한다', () => 
     buildDriverOrderDetailScope(base),
     buildDriverOrderDetailScope({ ...base, role: 'admin' }),
   );
-  assert.notEqual(
+  assert.equal(
     buildDriverOrderDetailScope(base),
     buildDriverOrderDetailScope({ ...base, token: 't2' }),
+  );
+  assert.notEqual(
+    buildDriverOrderDetailScope(base),
+    buildDriverOrderDetailScope({ ...base, token: null }),
+  );
+  // 사용자를 모르면 같은 사람인지 알 수 없으므로 토큰이 바뀔 때 다른 범위로 본다.
+  assert.notEqual(
+    buildDriverOrderDetailScope({ ...base, userId: null }),
+    buildDriverOrderDetailScope({ ...base, userId: null, token: 't2' }),
   );
   assert.notEqual(
     buildDriverOrderDetailScope(base),
