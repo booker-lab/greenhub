@@ -52,6 +52,7 @@ const { getPathMatch } = createRequire(import.meta.url)(
 );
 const {
   networkOnlyRuntimeCaching,
+  precacheExclude,
   BASE_CSP_HEADER_SOURCE,
   default: nextConfig,
 } = await loadConfigModule();
@@ -60,6 +61,19 @@ test('연결이 돌아와도 보던 화면을 새로 열지 않는다', async ()
   // next-pwa는 이 값을 화면에 넣는 등록 코드의 __PWA_RELOAD_ON_ONLINE__로 바꾼다. 기본값이 켬이라 꺼 둔 값을 고정한다.
   const source = await readFile(new URL('../next.config.ts', import.meta.url), 'utf8');
   assert.match(source, /\breloadOnOnline: false,/);
+});
+
+test('서비스워커를 설치할 때 앱 코드·스타일·글꼴을 미리 받지 않는다', () => {
+  // workbox는 산출물 이름(static/…)과 이 규칙을 맞춰 본다.
+  const excluded = (name) => precacheExclude.some((pattern) => pattern.test(name));
+  for (const name of [
+    'static/chunks/app/checkout/page-0574b4575e08a7a6.js',
+    'static/css/31f5e3d812f0c8b1.css',
+    'static/media/PretendardVariable.subset.0.1a2b3c4d.woff2',
+    'static/media/Nunito-ExtraBold-latin.cac5ced1.woff2',
+  ]) {
+    assert.ok(excluded(name), name);
+  }
 });
 
 test('보안 헤더와 이미지 최적화 허용 범위를 고정한다', async () => {
