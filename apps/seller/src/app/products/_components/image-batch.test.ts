@@ -4,6 +4,8 @@ import { ImageReencodeError, SOURCE_IMAGE_MAX_BYTES } from './image-reencode';
 
 const photo = (name: string, size = 1000, type = 'image/jpeg') => ({ name, size, type }) as File;
 const TOO_BIG = SOURCE_IMAGE_MAX_BYTES + 1;
+const HEIC_REASON =
+  'HEIC 사진은 올릴 수 없어요. 카메라 설정에서 고효율(HEIC) 저장을 끄고 다시 찍거나, JPG로 바꿔 올려 주세요.';
 
 describe('사진 여러 장 올리기', () => {
   it('요즘 휴대폰 사진(12MP 8MB, 48MP 20MB)은 줄이기 전 크기로 막지 않는다', async () => {
@@ -24,6 +26,9 @@ describe('사진 여러 장 올리기', () => {
         photo('big.jpg', TOO_BIG),
         photo('b.jpg'),
         photo('c.heic', 10, 'image/heic'),
+        // PC 브라우저는 HEIC의 형식을 모르고 빈 값을 준다.
+        photo('IMG_1.HEIC', 10, ''),
+        photo('d.pdf', 10, 'application/pdf'),
       ],
       5,
       upload,
@@ -31,7 +36,9 @@ describe('사진 여러 장 올리기', () => {
     expect(result.urls).toEqual(['url:a.jpg', 'url:b.jpg']);
     expect(result.failures).toEqual([
       { position: 2, name: 'big.jpg', reason: '파일 크기는 30MB 이하만 가능합니다.' },
-      { position: 4, name: 'c.heic', reason: 'JPG, PNG, WebP, GIF 파일만 업로드 가능합니다.' },
+      { position: 4, name: 'c.heic', reason: HEIC_REASON },
+      { position: 5, name: 'IMG_1.HEIC', reason: HEIC_REASON },
+      { position: 6, name: 'd.pdf', reason: 'JPG, PNG, WebP, GIF 파일만 업로드 가능합니다.' },
     ]);
     expect(upload).toHaveBeenCalledTimes(2);
   });
