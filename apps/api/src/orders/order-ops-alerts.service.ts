@@ -16,6 +16,8 @@ type OrderRecord = Record<string, any>;
 
 // 결제 전 예약이 풀리기까지의 시간. OrderCapacityService가 예약에 적는 만료 시간과 같다.
 const PAYMENT_HOLD_MS = 15 * 60_000;
+// 만료된 예약은 매분 도는 정리 작업이 푼다. 풀린 자리로 회차가 다시 열릴 틈까지 남았는지 볼 때 더하는 여유다.
+const HOLD_RELEASE_MARGIN_MS = 2 * 60_000;
 
 // 판매자·기사 앱의 보류 사유 이름과 같다(delivery-hold-form.ts HOLD_REASON_LABEL).
 const HOLD_REASON_LABEL: Record<DeliveryHoldReasonCode, string> = {
@@ -124,7 +126,8 @@ export class OrderOpsAlertsService {
         count(round.counters?.orderedItemQuantity) -
         count(round.counters?.reservedItemQuantity);
       const closesFirst =
-        timestampMillis(round.schedule?.orderCloseAt) - Date.now() <= PAYMENT_HOLD_MS;
+        timestampMillis(round.schedule?.orderCloseAt) - Date.now() <=
+        PAYMENT_HOLD_MS + HOLD_RELEASE_MARGIN_MS;
       await this.opsAlerts.send({
         level: 'warning',
         title: '결제 전 예약이 섞인 회차 마감',
