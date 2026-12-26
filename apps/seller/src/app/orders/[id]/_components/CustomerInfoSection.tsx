@@ -45,7 +45,9 @@ export function CustomerInfoSection({ order }: { order: Order }) {
             전화 걸기
           </ButtonLink>
         )}
-        <Row label="온 곳" value={orderAcquisitionLabel(order)} />
+        <div className="mt-2">
+          <Row label="온 곳" value={orderAcquisitionLabel(order)} />
+        </div>
       </div>
     </WorkCard>
   );

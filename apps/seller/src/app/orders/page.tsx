@@ -533,8 +533,8 @@ export default function OrdersPage() {
         )}
         {searching && archiveView && archive.loaded && archive.hasMore && (
           <p className="m-0 px-1 text-center text-sm break-keep text-muted-foreground">
-            끝난 주문은 최근 {archive.orders.length.toLocaleString()}건에서만 찾았어요. 더 오래된
-            주문은 아래 버튼을 눌러 이어서 찾아 주세요.
+            끝난 주문의 이름과 주문번호는 최근 {archive.orders.length.toLocaleString()}건에서만
+            찾았어요. 더 오래된 주문은 아래 버튼을 눌러 이어서 찾아 주세요.
           </p>
         )}
         {archiveView && archive.loaded && archive.hasMore && (
