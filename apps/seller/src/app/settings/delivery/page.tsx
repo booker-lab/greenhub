@@ -6,8 +6,10 @@ import { useSession } from 'next-auth/react';
 import { useEffect, useState } from 'react';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
+import { LoadingState, ReadFailedState } from '@/components/StateViews';
 import { useResettableTimeout } from '@/hooks/useResettableTimeout';
 import { ApiError, apiJson } from '@/lib/api';
+import { useTokenRef } from '@/lib/use-token-ref';
 import { Button } from '../../../components/Button';
 
 interface DeliveryConfig {
@@ -37,8 +39,8 @@ const DEFAULTS: DeliveryConfig = {
 export default function DeliverySettingsPage() {
   const { data: session } = useSession();
   const router = useRouter();
-  const [config, setConfig] = useState<DeliveryConfig>(DEFAULTS);
-  const [loading, setLoading] = useState(true);
+  const [config, setConfig] = useState<DeliveryConfig | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const savedResetTimer = useResettableTimeout();
@@ -46,27 +48,27 @@ export default function DeliverySettingsPage() {
 
   const storeId = session?.user.storeId;
   const token = session?.user.accessToken;
+  // 토큰 갱신만으로 설정을 다시 읽어 고치던 금액을 덮지 않는다.
+  const { tokenRef, hasToken } = useTokenRef(token);
 
   useEffect(() => {
-    if (!storeId || !token) return;
+    if (!storeId || !hasToken || loadFailed) return;
     // 소유자 확인 경로: 관리자가 가게를 치워 손님 화면에서 숨겨도 판매자 본인은 설정을 본다.
-    apiJson<Partial<DeliveryConfig>>(`/stores/${storeId}/delivery-config/owner`, token)
+    apiJson<Partial<DeliveryConfig>>(`/stores/${storeId}/delivery-config/owner`, tokenRef.current)
       .then((data) => {
         setConfig({ ...DEFAULTS, ...data });
       })
-      .catch(() => {
-        // GET 실패는 silent (DEFAULTS 유지)
-      })
-      .finally(() => setLoading(false));
-  }, [storeId, token]);
+      // 못 읽은 것을 기본값으로 채우면 저장할 때 원래 배송비를 덮는다.
+      .catch(() => setLoadFailed(true));
+  }, [storeId, hasToken, tokenRef, loadFailed]);
 
   function handleNum(field: keyof DeliveryConfig, value: string) {
     const num = parseInt(value, 10);
-    if (!Number.isNaN(num) && num >= 0) setConfig((prev) => ({ ...prev, [field]: num }));
+    if (!Number.isNaN(num) && num >= 0) setConfig((prev) => prev && { ...prev, [field]: num });
   }
 
   async function handleSave() {
-    if (!storeId || !token) return;
+    if (!storeId || !token || !config) return;
     setSaving(true);
     setError('');
     try {
@@ -83,24 +85,22 @@ export default function DeliverySettingsPage() {
     }
   }
 
-  if (loading) {
+  if (!config) {
     return (
-      <main
-        style={{
-          minHeight: '100vh',
-          backgroundColor: 'var(--frame)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <p
-          className={TEXT}
-          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-        >
-          불러오는 중...
-        </p>
-      </main>
+      <PageShell>
+        <PageHeader title="배송비 설정" onBack={() => router.back()} containerSize="xs" />
+        <div className="mx-auto max-w-[540px] px-4 pt-4 pb-8">
+          {loadFailed ? (
+            <ReadFailedState
+              text="배송비 설정을 불러오지 못했어요"
+              onRetry={() => setLoadFailed(false)}
+              retryLabel="다시 불러오기"
+            />
+          ) : (
+            <LoadingState />
+          )}
+        </div>
+      </PageShell>
     );
   }
 
@@ -287,10 +287,7 @@ export default function DeliverySettingsPage() {
                   aria-label="기상 제한 배송"
                   checked={config.weatherRestrictionActive}
                   onCheckedChange={(checked) =>
-                    setConfig((prev) => ({
-                      ...prev,
-                      weatherRestrictionActive: checked,
-                    }))
+                    setConfig((prev) => prev && { ...prev, weatherRestrictionActive: checked })
                   }
                 />
               </label>

@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { notify } from '@/components/AppToaster';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
-import { LoadingState } from '@/components/StateViews';
+import { LoadingState, ReadFailedState } from '@/components/StateViews';
 import { apiJson } from '@/lib/api';
 import { useTokenRef } from '@/lib/use-token-ref';
 import { Button } from '../../../components/Button';
@@ -38,7 +38,7 @@ export default function PayoutAccountSettingsPage() {
   const storeId = session?.user.storeId;
   const token = session?.user.accessToken;
   const [loaded, setLoaded] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saved, setSaved] = useState<MaskedPayoutAccount | null>(null);
   const [form, setForm] = useState<PayoutAccountForm>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
@@ -47,7 +47,7 @@ export default function PayoutAccountSettingsPage() {
   const { tokenRef, hasToken } = useTokenRef(token);
 
   useEffect(() => {
-    if (!storeId || !hasToken) return;
+    if (!storeId || !hasToken || loadFailed) return;
     apiJson(`/stores/${storeId}/payout-account`, tokenRef.current)
       .then((body) => {
         const account = readMaskedPayoutAccount(body);
@@ -59,11 +59,10 @@ export default function PayoutAccountSettingsPage() {
             accountNumber: '',
           });
         }
-        setLoadError(null);
+        setLoaded(true);
       })
-      .catch(() => setLoadError('저장된 계좌를 불러오지 못했어요. 잠시 후 다시 열어 주세요.'))
-      .finally(() => setLoaded(true));
-  }, [storeId, hasToken, tokenRef]);
+      .catch(() => setLoadFailed(true));
+  }, [storeId, hasToken, tokenRef, loadFailed]);
 
   const patch = (next: Partial<PayoutAccountForm>) =>
     setForm((current) => ({ ...current, ...next }));
@@ -97,18 +96,20 @@ export default function PayoutAccountSettingsPage() {
     <PageShell>
       <PageHeader title="정산 계좌" backHref="/settings" />
       <div className="mx-auto max-w-[720px] p-4">
-        {!loaded ? (
+        {loadFailed ? (
+          <ReadFailedState
+            text="저장된 계좌를 불러오지 못했어요"
+            onRetry={() => setLoadFailed(false)}
+            retryLabel="다시 불러오기"
+          />
+        ) : !loaded ? (
           <LoadingState />
         ) : (
           <div className="flex flex-col gap-3">
             <div className={PAPER}>
               <div className="flex flex-col gap-1">
                 <p className={`${TEXT} font-bold`}>저장된 계좌</p>
-                {loadError ? (
-                  <p role="alert" className={TEXT_SM} style={{ color: 'var(--color-danger)' }}>
-                    {loadError}
-                  </p>
-                ) : saved ? (
+                {saved ? (
                   <p className={TEXT_SM}>{describeSavedAccount(saved)}</p>
                 ) : (
                   <p className={TEXT_SM} style={{ color: 'var(--color-text-secondary)' }}>
