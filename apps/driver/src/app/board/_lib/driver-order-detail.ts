@@ -121,9 +121,9 @@ export function isDriverOrderStatusAck(
 /**
  * detail scope identity: order identity + current authenticated principal/scope.
  *
- * list shared owner의 user-id + role + access-token 의미를 detail 최소 형태로
- * 확장한다. token 문자열 하나만을 principal 전체의 암묵적 owner로 사용하지
- * 않는다. 빈 값은 명시적 sentinel로 정규화하여 scope 비교가 항상 문자열
+ * list shared owner(lib/driver-list-read.ts)의 user-id + role 의미를 detail 최소 형태로
+ * 확장한다. 같은 사용자의 token 갱신은 같은 scope이고, token이 없는 것은 다른 scope다.
+ * 사용자를 모르면 같은 사람인지 알 수 없으므로 token으로 구분한다. 빈 값은 명시적 sentinel로 정규화하여 scope 비교가 항상 문자열
  * 동등성으로 동작하도록 한다.
  */
 export function buildDriverOrderDetailScope(args: {
@@ -134,8 +134,9 @@ export function buildDriverOrderDetailScope(args: {
 }): string {
   const userId = args.userId && args.userId.length > 0 ? args.userId : '__no_user__';
   const role = args.role && args.role.length > 0 ? args.role : '__no_role__';
-  const token = args.token && args.token.length > 0 ? args.token : '__no_token__';
-  return `${args.orderId}::${userId}::${role}::${token}`;
+  const base = `${args.orderId}::${userId}::${role}`;
+  if (!args.token) return `${base}::__no_token__`;
+  return userId === '__no_user__' ? `${base}::${args.token}` : base;
 }
 
 /**

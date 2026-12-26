@@ -184,7 +184,7 @@ test('orderId·auth scope 변경은 이전 주문·PII·read 상태를 새 scope
   assert.match(helperSource, /__no_user__/);
   assert.match(helperSource, /__no_role__/);
   assert.match(helperSource, /AUTH_ERROR/);
-  // pure scope identity: orderId + user + role + token을 구분한다.
+  // pure scope identity: orderId + user + role을 구분하고, 같은 사용자의 토큰 갱신은 같은 범위다.
   assert.equal(
     buildDriverOrderDetailScope({ orderId: 'o1', userId: 'u1', role: 'driver', token: 't1' }),
     buildDriverOrderDetailScope({ orderId: 'o1', userId: 'u1', role: 'driver', token: 't1' }),
@@ -197,7 +197,7 @@ test('orderId·auth scope 변경은 이전 주문·PII·read 상태를 새 scope
     buildDriverOrderDetailScope({ orderId: 'o1', userId: 'u1', role: 'driver', token: 't1' }),
     buildDriverOrderDetailScope({ orderId: 'o1', userId: 'u1', role: 'admin', token: 't1' }),
   );
-  assert.notEqual(
+  assert.equal(
     buildDriverOrderDetailScope({ orderId: 'o1', userId: 'u1', role: 'driver', token: 't1' }),
     buildDriverOrderDetailScope({ orderId: 'o1', userId: 'u1', role: 'driver', token: 't2' }),
   );
