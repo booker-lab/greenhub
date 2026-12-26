@@ -985,6 +985,8 @@ const benchmarkRoutes = [
  * 화면별 상황. 캡처 스크립트가 화면을 열기 전에 이 경로들을 기본 경로 앞에 끼운다.
  * - scheduled: 판매 중·지난 회차 없이 다음 회차만 예정된 주(오픈 알림·빈 지난 회차 숨김).
  * - round-closed: 주문이 방금 끝나고 배송은 아직인 회차가 홈에 보이는 때.
+ * - round-full: 마감 시각은 남았지만 자리가 모두 찬 회차(홈·상품·상품 탭·장바구니·결제).
+ * - round-delivered: 배송까지 끝난 회차만 있는 때.
  * - round-upcoming: 주문 시작 시각이 아직 오지 않은 회차가 홈에 보이는 때.
  * - rounds-error: 공개 회차 목록 조회 실패.
  * - rounds-slow: 공개 회차 목록 응답이 오지 않는 동안(불러오는 중).
@@ -1063,6 +1065,20 @@ export const scenarioRoutes = {
       () => ({ status: 409, body: { message: '주문 마감된 회차입니다.' } }),
     ],
   ],
+  'round-full': [
+    ...publicRoundsRoute(() => [
+      { ...ROUND_OPEN, status: 'CLOSED', closeReason: 'CAPACITY' },
+      ...SALE_ROUNDS.filter((round) => round.status === 'CLOSED'),
+    ]),
+    [
+      'POST',
+      /^\/stores\/[^/]+\/orders\/validate-cart$/,
+      () => ({ status: 409, body: { message: '현재 주문 가능한 회차가 아닙니다.' } }),
+    ],
+  ],
+  'round-delivered': publicRoundsRoute(() =>
+    SALE_ROUNDS.filter((round) => round.status === 'CLOSED'),
+  ),
   // 주문 완료 화면 상태: 결제 확인 중(PENDING).
   'order-pending': [
     [
@@ -1609,6 +1625,14 @@ export const screens = [
     scenario: 'round-closed',
   },
   {
+    id: 'product-round-full',
+    group: '둘러보기',
+    title: '상품 상세 · 자리가 모두 참',
+    path: '/products/product-1?round=round-open',
+    auth: false,
+    scenario: 'round-full',
+  },
+  {
     id: 'product-item-closed',
     group: '둘러보기',
     title: '상품 상세 · 판매 종료',
@@ -1755,6 +1779,15 @@ export const screens = [
     expectedErrors: ['status of 409 \\(Conflict\\).*/orders/validate-cart\\)$'],
   },
   {
+    id: 'cart-round-full',
+    group: '구매',
+    title: '장바구니 · 자리가 모두 참',
+    path: '/cart',
+    storage: true,
+    scenario: 'round-full',
+    expectedErrors: ['status of 409 \\(Conflict\\).*/orders/validate-cart\\)$'],
+  },
+  {
     id: 'cart-legacy',
     group: '구매',
     title: '장바구니 · 회차가 아닌 상품',
@@ -1776,6 +1809,14 @@ export const screens = [
     path: '/checkout?from=cart',
     storage: true,
     scenario: 'cart-round-closed',
+  },
+  {
+    id: 'checkout-round-full',
+    group: '구매',
+    title: '결제 · 자리가 모두 참',
+    path: '/checkout?from=cart',
+    storage: true,
+    scenario: 'round-full',
   },
   {
     id: 'checkout-legacy',
@@ -2390,6 +2431,22 @@ export const screens = [
     scenario: 'round-closed',
   },
   {
+    id: 'category-full',
+    group: '찾기',
+    title: '상품 탭 · 자리가 모두 참',
+    path: '/category',
+    auth: false,
+    scenario: 'round-full',
+  },
+  {
+    id: 'category-delivered',
+    group: '찾기',
+    title: '상품 탭 · 배송 끝',
+    path: '/category',
+    auth: false,
+    scenario: 'round-delivered',
+  },
+  {
     id: 'category-upcoming',
     group: '찾기',
     title: '상품 탭 · 판매 예정',
@@ -2532,6 +2589,22 @@ export const screens = [
     path: '/',
     auth: false,
     scenario: 'round-closed',
+  },
+  {
+    id: 'home-full',
+    group: '둘러보기',
+    title: '홈 · 자리가 모두 참',
+    path: '/',
+    auth: false,
+    scenario: 'round-full',
+  },
+  {
+    id: 'home-delivered',
+    group: '둘러보기',
+    title: '홈 · 배송 끝',
+    path: '/',
+    auth: false,
+    scenario: 'round-delivered',
   },
   {
     id: 'home-upcoming',
