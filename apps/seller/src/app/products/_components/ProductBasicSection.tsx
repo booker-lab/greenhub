@@ -14,7 +14,8 @@ interface ProductBasicSectionProps {
   form: ProductFormData;
   set: <K extends keyof ProductFormData>(key: K, value: ProductFormData[K]) => void;
   setAvailableStemTypes: (v: string[] | undefined) => void;
-  setError: (msg: string) => void;
+  photosUploading: boolean;
+  setPhotosUploading: (uploading: boolean) => void;
 }
 
 /** 상품 등록·수정 한 화면의 기본 구역(사진·상품명·카테고리·품종). */
@@ -24,7 +25,8 @@ export function ProductBasicSection({
   form,
   set,
   setAvailableStemTypes,
-  setError,
+  photosUploading,
+  setPhotosUploading,
 }: ProductBasicSectionProps) {
   const nameId = useId();
   return (
@@ -33,7 +35,10 @@ export function ProductBasicSection({
         storeId={storeId}
         images={form.images}
         onChange={(images) => set('images', images)}
-        onError={(msg) => setError(msg)}
+        photoByKind={form.photoByKind}
+        onPhotoByKindChange={(photoByKind) => set('photoByKind', photoByKind)}
+        uploading={photosUploading}
+        onUploadingChange={setPhotosUploading}
       />
       {/* 값이 들어가도 무슨 칸인지 보이게 이름을 둔다(placeholder는 E2E가 찾는 값이라 그대로다). */}
       <Field>

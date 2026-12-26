@@ -107,7 +107,7 @@ API 내부 registry는 판매자용 legacy 코드도 추가로 지원한다.
 
 소비자 직접 취소 알림 정책(2026-09-28 결정): 회차 주문을 소비자가 주문 마감 전에 직접 취소해도 `ORDER_CANCELLED` 거래성 알림을 보낸다. 결제 전(`PENDING`) 주문과 호출 시점에 이미 `CANCELLED`인 주문은 보내지 않으며, 같은 취소의 재호출은 멱등 키 `round-consumer-cancel:<orderId>`로 한 번만 발송한다. 직접 근거: `apps/api/src/orders/legacy-consumer-cancel-convergence.spec.ts` S9~S12.
 
-고객이 요청하지 않은 환불 알림 정책(2026-10-09 결정): 회차 전체 취소, 관리자 강제 환불(회차 주문·일반 주문 모두, 일반 주문은 환불과 주문 정리가 끝까지 확정된 뒤에만), 늦은 결제 자동 환불도 `ORDER_CANCELLED`를 보낸다. 사유는 `apps/api/src/notifications/refund-notice-reasons.ts`의 상황별 고정 문구이며 파일럿 개시 전 최종 확정한다. 결제 전(`PENDING`)·이미 취소가 끝난 주문은 보내지 않고, 실패했던 취소를 다시 처리할 때는 보낸다. 멱등 키는 `refund-notice:<ROUND_CANCELLED|ADMIN_REFUND|LATE_PAYMENT>:<orderId>`. 안내 실패는 환불·취소 결과를 바꾸지 않는다. 직접 근거: `apps/api/src/notifications/refund-notice.spec.ts`, 일반 주문 관리자 환불은 `apps/api/src/admin/admin.service.spec.ts`.
+고객이 요청하지 않은 환불 알림 정책(2026-10-09 결정): 회차 전체 취소, 관리자 강제 환불(회차 주문·일반 주문 모두, 일반 주문은 환불과 주문 정리가 끝까지 확정된 뒤에만), 늦은 결제 자동 환불(결제 전에 취소된 주문에 뒤늦게 확인된 결제 포함)도 `ORDER_CANCELLED`를 보낸다. 사유는 `apps/api/src/notifications/refund-notice-reasons.ts`의 상황별 고정 문구이며 파일럿 개시 전 최종 확정한다. 결제 전(`PENDING`)·이미 취소가 끝난 주문은 취소만으로는 보내지 않고(그 뒤 확인된 결제를 환불하면 `LATE_PAYMENT`를 보낸다), 실패했던 취소를 다시 처리할 때는 보낸다. 멱등 키는 `refund-notice:<ROUND_CANCELLED|ADMIN_REFUND|LATE_PAYMENT>:<orderId>`. 안내 실패는 환불·취소 결과를 바꾸지 않는다. 직접 근거: `apps/api/src/notifications/refund-notice.spec.ts`, 일반 주문 관리자 환불은 `apps/api/src/admin/admin.service.spec.ts`.
 
 고객 알림 본문의 `#{orderId}`에는 고객이 결제 완료·MY 주문 화면에서 보는 주문번호(`orderNumber`, 예: `20261101-000003`)를 넣는다. 주문번호가 없는 옛 주문만 문서 ID를 쓴다. 발송 기록(`notificationDeliveries.orderId`)·멱등 키·운영 이슈 연결은 계속 문서 ID를 쓴다. 직접 근거: `apps/api/src/notifications/customer-order-label.spec.ts`.
 
@@ -168,6 +168,18 @@ ALIGO는 등록된 송신 IP의 호출만 허용한다(`code=-99 인증되지 �
 6. 성공 채널과 시도 횟수를 결과로 반환한다.
 7. 알림톡과 SMS가 모두 실패하면 최종 실패를 반환한다.
 
+### 대체문자와 실제 결과 확인 (2026-12-25 결정)
+
+ALIGO의 `code=0`은 접수일 뿐이고 카카오 전달은 그 뒤에 실패할 수 있다([공식 문서](https://smartsms.aligo.in/alimapi.html)).
+
+- 알림톡 요청에 대체문자(`failover=Y`, `fsubject_1`, 알림톡과 같은 본문의 `fmessage_1`)를 싣는다. 접수된 뒤 전달이 실패하면 ALIGO가 문자를 보낸다(실패한 건만 문자 요금). 접수가 거절되면 대체문자도 없으므로 그때만 위 5의 SMS를 코드가 보낸다. 두 문자는 겹치지 않는다.
+- 접수된 알림톡은 `notifications.resultCheck`에 `PENDING`으로 남기고, 10분 감시 작업(`NoticeWatchService.checkAlimtalkResults`)이 3분·10분·30분·2시간·8시간·26시간 뒤 최대 여섯 번 `/akv10/history/detail/`로 결과를 묻는다. 끝난 상태는 `DELIVERED`, `SMS_FALLBACK`(대체문자 번호 `smid`가 있음), `FAILED`, `UNCONFIRMED`다.
+- `FAILED`면 운영 기록(`CUSTOMER_NOTICE_FAILED`, `failureStage=alimtalk_result`)을 연다. `SMS_FALLBACK`은 사유만 6시간에 한 번 텔레그램으로 알린다. 26시간이 지나도 결과가 없어 `UNCONFIRMED`로 닫으면 건수만 텔레그램으로 알린다. 조회가 모두 실패하면 정기 작업 실패로 드러난다.
+- 공식 문서가 성공일 때의 `rslt` 값을 밝히지 않아 결과를 셋으로 나눈다. `0`이거나 성공 문구면 전달, 대체문자 번호(`smid`)가 있거나 `rslt_message`가 분명한 실패 문구(실패·않음·차단·불가·없음·오류·초과·거부·만료. "오류 없음" 같은 문구는 뺀다)면 실패, 나머지는 모르는 값이다.
+- 모르는 값은 실패로 보지 않는다. 운영 기록을 열지 않고 `UNCONFIRMED`로 닫으며 받은 `rslt`와 사유를 `resultCheck`에 남긴다. 텔레그램은 09:00~21:00에 값·사유별 건수로 묶어 하루 한 번만 보낸다(그날 뒤에 생긴 것은 다음 날 아침에 보낸다). 번호처럼 보이는 숫자는 지우고 본문은 싣지 않는다.
+- 문자 없는 실패와 모르는 값은 대체문자 번호가 늦게 붙을 수 있어 두 번째 조회에서 확정한다. 대체문자 자체의 도착 여부는 확인하지 않는다.
+- 직접 근거: `apps/api/src/notifications/alimtalk-result-watch.spec.ts`.
+
 ### 재시도 backoff와 provider 오류 분류 — `NOTIFICATION_RETRY_BACKOFF_POLICY`
 
 `apps/api/src/notifications/aligo.client.ts`의 `NOTIFICATION_RETRY_BACKOFF_POLICY`가 retry 상한과 지연 범위를 소유한다.
@@ -183,7 +195,8 @@ provider 응답은 `classifyAlimtalkProviderError()`/`classifySmsProviderError()
 - `RATE_LIMITED`: HTTP 429 또는 발송·요청·호출 한도/제한/초과 문구. 같은 채널을 `rateLimitBackoffMs` 이상 쉬게 한 뒤 재시도한다.
 - `RETRYABLE`: 일시/시간 초과/5xx 등 일시 오류. bounded backoff 뒤 같은 채널을 재시도한다.
 - `PERMANENT`: 명시적 요청 오류. 같은 채널 재시도를 멈춘다. 원인별로 SMS fallback 여부가 다르다(`ALIGO_PERMANENT_ERROR_SMS_FALLBACK`): 잔액 부족·송신 IP 미인증·계정 인증 오류·발신번호 미등록처럼 SMS도 같은 원인으로 실패하는 경우는 SMS를 건너뛰고, 템플릿·발신 프로필 오류처럼 알림톡에만 해당하는 경우는 SMS fallback 1회로 넘긴다. ALIGO는 `-99` 하나에 여러 원인을 담으므로 확인된 문구와 `-101`만 영구 사유로 분류하고, 사유를 알 수 없는 `-99`는 기존 재시도를 유지한다. 발송 기록에 `errorClass`·`permanentErrorReason`을 남긴다(#357).
-- `UNKNOWN`: 응답 파싱·transport 불확실. 재시도하지 않고 수동 확인 대상(`needsVerify`)으로 남긴다.
+- `RETRYABLE`(연결 전 실패): 요청이 ALIGO에 닿기 전에 끊긴 것이 확실한 경우(연결 거부, 주소 조회 실패, 연결 시간 초과, 고정 IP 중계 서버의 CONNECT 거절)다. 겹칠 일이 없으므로 다시 보내고 SMS fallback까지 시도한다. 알림톡과 문자가 모두 닿지 못하면 결과에 `providerUnreachable`을 싣고 "알림톡 발송 막힘: 알리고 연결 실패" 긴급 알림을 보낸다(`aligoNotReachedReason()`).
+- `UNKNOWN`: 응답 파싱·transport 불확실, 8초 시간 초과. 닿았는지 모르므로 재시도하지 않고 수동 확인 대상(`needsVerify`)으로 남긴다. 주문 알림이면 운영 기록(`CUSTOMER_NOTICE_FAILED`, "고객 안내 확인 필요", `failureStage=delivery_unknown`)을 열어 텔레그램이 가게 하고, 주문이 없거나 기록을 남기지 못하면 텔레그램으로 바로 알린다.
 
 `UNKNOWN` 결과는 접수 여부가 불확실하므로 SMS fallback을 포함한 blind 재발송을 하지 않는다. 위 4~7의 시도 상한은 유지되지만, `PERMANENT`는 3회를 다 채우지 않을 수 있다.
 
@@ -254,6 +267,7 @@ provider 응답은 `classifyAlimtalkProviderError()`/`classifySmsProviderError()
 - 최종 실패이고 주문이 있으면 `CUSTOMER_NOTICE_FAILED` 계열 운영 이슈를 생성한다.
 - idempotency key가 주어진 알림은 `notificationDeliveries`를 사용해 `PROCESSING`/`SENT` 중복 전달을 차단한다.
 - 실패한 전달은 `FAILED`로 닫히며 후속 운영 처리 대상이 될 수 있다.
+- 서버가 꺼져 `PROCESSING`에 멈춘 전달은 소유 기한(5분)이 지나면 10분 감시 작업이 `NEEDS_VERIFY`로 닫고 "고객 안내 확인 필요" 운영 기록을 연다. 보냈는지 모르므로 다시 보내지 않는다. 접수까지 확인된 것(`lastOutcome=ACCEPTED`)은 `SENT`로 닫는다.
 
 ### 주문 상태 전이 알림은 응답 뒤에 보낸다
 
@@ -263,10 +277,36 @@ provider 응답은 `classifyAlimtalkProviderError()`/`classifySmsProviderError()
 - 알림 작업이 예외로 끝나면(Firestore 일시 오류 등) 1초·4초 뒤 같은 멱등 키로 최대 2번 더 시도한다. `notificationDeliveries`가 `SENT`·`NEEDS_VERIFY`·접수 확인(`lastOutcome=ACCEPTED`) 상태면 다시 보내지 않으므로 재시도로 중복 발송되지 않는다. 알리고 거절·연락처 없음은 예외가 아니라 위 최종 실패 처리(운영 이슈)로 간다.
 - 끝까지 예외면 주문 id·전이·오류 종류만 오류 로그로 남기고 운영 알림(`docs/specs/ops/ops-alerts.md`)을 보낸다. 상태 변경 요청의 결과는 바뀌지 않는다(예전에는 알림 예외가 상태 변경 뒤 500 응답으로 번졌다).
 - 서버 종료 신호(`enableShutdownHooks`)를 받으면 남은 알림을 최대 30초 기다리고, 그 뒤에 끝나는 요청은 알림을 응답 전에 보낸다(Nest는 진행 중 요청을 마무리한 다음 Firestore 연결을 닫는다). 그 사이 프로세스가 강제 종료되면 응답 전 동기 발송 때와 같이 그 알림은 보내지 못할 수 있다(`PROCESSING` 발송 기록이 남는다).
-- 소비자 직접 취소(`cancelOrder`)와 결제·환불 경로의 알림은 이번 변경 대상이 아니며 기존처럼 응답 전에 보낸다.
+- 결제 확정(접수), 늦은 결제 환불, 회차 취소, 관리자 환불, 배송 후 환불, 회차 주문의 소비자 직접 취소 안내도 같은 디스패처로 보낸다(2026-12-25). 접수 안내의 멱등 키는 `payment-confirmed:{orderId}`이고 나머지는 §4의 키 그대로다. 디스패처는 `OrderNoticeModule`의 한 인스턴스를 주문·결제·관리자 모듈이 함께 쓴다. legacy 공동구매 소비자 취소(`GROUP_CANCELLED_SELF`)만 예전처럼 응답 전에 보낸다.
 - 멱등 키(#549, `apps/api/src/orders/order-transition-notice.ts`): 취소는 `order-transition:{orderId}:CANCELLED`(주문당 한 번), 배송 보류 회차에 묶인 전이(보류 진입·보류에서 재개·준비 중에서 배송 시작)는 보류가 있었으면 `order-transition:{orderId}:{from}:{to}:hold-{N}`, 그 밖은 `order-transition:{orderId}:{from}:{to}`다.
 - 보류 회차 상한: 보류 회차 번호가 3(`MAX_NOTIFIED_DELIVERY_HOLDS`)을 넘으면 그 회차의 보류·재배송·재개 알림은 보내지 않는다. 상태 전이는 막지 않고, 배송 완료·취소·거점 도착 알림은 주문당 한 번 보낸다.
 - 직접 근거: `apps/api/src/orders/order-notice-dispatcher.spec.ts`(순서·재시도·운영 알림·종료 대기), `apps/api/src/orders/orders-lifecycle-completion.spec.ts`(응답이 알림을 기다리지 않음, 예외 뒤 같은 키로 재시도). 상태 전이 알림 내용을 단언하는 주문 스펙은 `apps/api/test/helpers/settled-orders-lifecycle.ts`로 명령 뒤 알림 처리 완료를 기다린 다음 단언한다.
+
+### 빠진 접수 안내 찾기
+
+결제 확정 직후 발송 기록을 만들기 전에 서버가 꺼지면 접수 안내가 흔적 없이 빠진다. 10분 감시 작업의 `MissingAcceptedNoticeService`가 최근 24시간 안에 확정된 `ACCEPTED` 회차 주문 가운데 다음을 모두 만족하는 것을 찾아 같은 멱등 키 `payment-confirmed:{orderId}`로 보낸다.
+
+- 확정된 지 10분이 지났다. 확정 시각은 같은 트랜잭션이 만든 `payments/{orderId}.createdAt`으로 본다.
+- `payment-confirmed:{orderId}` 발송 기록이 없다. 실패했거나 확인이 필요한 기록이 있으면 다시 보내지 않는다.
+- 그 주문의 `ORDER_ACCEPTED` 알림 기록이 없다(멱등 키 없이 보내던 때의 주문에 두 번 보내지 않는다).
+- 취소가 진행 중이 아니다.
+
+직접 근거: `apps/api/src/ops-watch/missing-accepted-notice.spec.ts`.
+
+### 밤 시간 고객 알림 (2026-12-25 사용자 결정)
+
+서울 시각 21:00~07:00에는 자는 고객을 깨우지 않게 다음처럼 한다. 07:00~21:00은 바로 보낸다. 코드: `apps/api/src/orders/night-notice.ts`.
+
+| 알림 | 21:00~07:00 |
+|---|---|
+| 배송 시작(`ORDER_DELIVERING`), 보류 뒤 다시 배송 시작(`ORDER_REDELIVERY_SCHEDULED`) | 보내지 않는다. 나중에도 보내지 않는다 |
+| 배송 완료(`ORDER_DELIVERED`) | 아침 7시부터 보낸다 |
+| 배송 보류(`ORDER_DELIVERY_HELD`)와 그 밖의 알림 | 바로 보낸다 |
+
+- 아침 발송은 예약을 메모리에 두지 않는다. 10분 감시 작업의 `MorningDeliveryNoticeService`가 07:00~21:00에 "지난밤에 완료됐고 완료 알림 기록(`notificationDeliveries`)이 없는 주문"을 찾아 평소와 같은 멱등 키 `order-transition:{orderId}:DELIVERING:DELIVERED`로 보낸다. 서버가 다시 켜져도 빠지거나 겹치지 않는다. 실패했거나 확인이 필요한 기록이 있으면 다시 보내지 않는다(운영 기록이 맡는다).
+- 그사이 취소·환불되었거나 고객이 후기를 남긴 주문에는 보내지 않는다.
+- 공동구매 묶음 알림과 거점 수령 주문에는 적용하지 않는다.
+- 직접 근거: `apps/api/src/orders/night-notice.spec.ts`.
 
 운영 이슈에서 명시적으로 SMS 재발송하는 경로는 기존 실패 알림 기록의 전화번호·template code·variables를 사용해 `AligoClient.sendSms()`를 호출한다.
 
@@ -417,6 +457,11 @@ state → withdrawal → retention evidence → sender gating의 lifecycle을 �
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-25 | 읽지 못한 알림톡 결과 값은 실패로 보지 않고 하루 한 번 묶어 알린다. 빠진 접수 안내를 감시 작업이 찾아 보낸다 |
+| 2026-12-25 | 밤 시간(21:00~07:00) 배송 시작 알림 생략, 완료 알림 아침 7시 발송 |
+| 2026-12-25 | 접수·환불·소비자 취소 안내를 `OrderNoticeDispatcher`로 보내고 접수 안내에 멱등 키를 둔다 |
+| 2026-12-25 | 알림톡 대체문자(`failover`)와 실제 결과 확인, 보내다 멈춘 전달 정리 |
+| 2026-12-25 | 연결 전 실패는 다시 보내고, 보냈는지 알 수 없는 결과는 운영 기록과 텔레그램으로 남긴다 |
 | 2026-10-24 | 코드 대조: 판매자 입력 변수의 링크·전화번호 고정 문구 대체와 취소 사유 입력 거부, 상태 전이 알림 멱등 키 형식과 보류 3회차 알림 상한(#549) 반영 |
 | 2026-10-21 | 주문 상태 전이 고객 알림을 응답 뒤 발송(`OrderNoticeDispatcher`: 주문별 순서, 예외 재시도 2회, 최종 예외 운영 알림, 종료 시 30초 대기)으로 변경 |
 | 2026-10-09 | 알림 본문 변수 한 줄 정리·변수별 길이 상한(이름 링크 차단), 수신번호 단일 휴대폰 형식 강제, legacy 공동구매 처리 lease·알림 멱등 키 반영 |

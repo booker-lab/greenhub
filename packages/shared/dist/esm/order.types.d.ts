@@ -1,6 +1,7 @@
 import type { GiftInfo, SelectedProductOption } from './benchmark.types.js';
 import type { CustomerFaultClosureRecord } from './customer-fault-closure.js';
 import type { PostDeliveryRefundRecord } from './post-delivery-refund.js';
+import type { RedeliveryFeeActions } from './redelivery-fee.js';
 import type { ClientOrderRequestId } from './sale-round.types.js';
 export type OrderStatus = 'PENDING' | 'RECRUITING' | 'CONFIRMED' | 'ACCEPTED' | 'PREPARING' | 'DELIVERING' | 'DELIVERY_HELD' | 'HUB_ARRIVED' | 'PICKED_UP' | 'DELIVERED' | 'CANCELLED' | 'REVIEWED'
 /**
@@ -34,8 +35,15 @@ export interface OrderItemSnapshot {
     /** 고른 옵션(옵션 시트 기능). unitPrice에 이미 더해져 있다. */
     selectedOptions?: SelectedProductOption[];
 }
+/**
+ * 손님이 온 곳. 판매자가 복사하는 링크의 `utm_source`에도 이 값을 그대로 쓴다.
+ * 값을 더하면 주문 API가 먼저 나가야 한다. 예전 API는 모르는 값의 주문을 400으로 거절한다.
+ */
+export declare const ORDER_ACQUISITION_SOURCES: readonly ["carrot", "instagram", "kakao", "direct", "unknown"];
+export type OrderAcquisitionSource = (typeof ORDER_ACQUISITION_SOURCES)[number];
+export declare function isOrderAcquisitionSource(value: unknown): value is OrderAcquisitionSource;
 export interface OrderAcquisitionSnapshot {
-    source: 'carrot' | 'direct' | 'unknown';
+    source: OrderAcquisitionSource;
     campaign: string | null;
     content: string | null;
     landingUrl: string | null;
@@ -81,6 +89,8 @@ export interface MarketingConsentInput {
     copyVersion: string;
     agreedAt?: string;
 }
+/** 끝나지 않은 취소·환불. in_progress = 처리 중, stopped = 멈춰서 확인이 필요함 */
+export type OrderCancellationProgress = 'in_progress' | 'stopped';
 export interface Order {
     id: string;
     orderNumber?: string;
@@ -106,9 +116,11 @@ export interface Order {
     roundName?: string | null;
     orderItems?: OrderItemSnapshot[];
     acquisition?: OrderAcquisitionSnapshot | null;
+    acquisitionSource?: OrderAcquisitionSource;
     deliveryHold?: DeliveryHoldSnapshot | null;
     redeliveryPayment?: RedeliveryPaymentActionability;
     paymentOnHold?: boolean;
+    redeliveryFeeActions?: RedeliveryFeeActions;
     deliveryPhone?: string | null;
     requestNote?: string | null;
     deliveryPhotoIds?: string[];
@@ -116,6 +128,7 @@ export interface Order {
     packageLabel?: string | null;
     postDeliveryRefund?: PostDeliveryRefundRecord | null;
     customerFaultClosure?: CustomerFaultClosureRecord | null;
+    cancellationProgress?: OrderCancellationProgress;
     createdAt: string;
     updatedAt: string;
     productName?: string;

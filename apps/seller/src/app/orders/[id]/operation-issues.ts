@@ -5,6 +5,13 @@ import type {
   OperationIssueType,
 } from '@greenhub/shared';
 
+/**
+ * 화면이 다루는 기록 종류. 서버가 이 앱보다 먼저 새 종류를 보낼 수 있으므로, 모르는 종류는 버리지 않고
+ * UNKNOWN으로 읽어 "확인이 필요한 기록"으로 보인다. 조치 종류도 같다.
+ */
+export type ReadableIssueType = OperationIssueType | 'UNKNOWN';
+export type ReadableActionType = OperationIssueActionType | 'UNKNOWN';
+
 const ISSUE_TYPES = new Set<OperationIssueType>([
   'PAYMENT_LOOKUP_FAILED',
   'AUTO_REFUND_FAILED',
@@ -26,7 +33,8 @@ const ISSUE_TYPES = new Set<OperationIssueType>([
   'PAYMENT_CONTEXT_REFUNDED',
 ]);
 
-export const ISSUE_LABELS: Record<OperationIssueType, string> = {
+export const ISSUE_LABELS: Record<ReadableIssueType, string> = {
+  UNKNOWN: '확인이 필요한 기록',
   PAYMENT_LOOKUP_FAILED: '결제 조회 확인',
   AUTO_REFUND_FAILED: '환불 재시도 필요',
   CUSTOMER_NOTICE_FAILED: '고객 연락 실패',
@@ -41,7 +49,9 @@ export const ISSUE_LABELS: Record<OperationIssueType, string> = {
   PAYMENT_CONTEXT_REFUNDED: '받을 수 없는 결제 환불',
 };
 
-export const ISSUE_DESCRIPTIONS: Record<OperationIssueType, string> = {
+export const ISSUE_DESCRIPTIONS: Record<ReadableIssueType, string> = {
+  UNKNOWN:
+    '이 화면이 아직 모르는 종류의 기록이에요. 새로고침해도 이렇게 보이면 관리자에게 알려 주세요.',
   PAYMENT_LOOKUP_FAILED: '결제가 됐는지 확인하는 중인 기록입니다.',
   AUTO_REFUND_FAILED: '자동 환불이 끝나지 않아 다시 시도해야 하는 기록입니다.',
   CUSTOMER_NOTICE_FAILED: '알림톡과 대신 보낸 문자가 모두 실패한 연락 기록입니다.',
@@ -66,7 +76,7 @@ export const ISSUE_DESCRIPTIONS: Record<OperationIssueType, string> = {
  * 판매자에게 보여 줄 문장. 이 기록들은 관리자만 닫고(명세 #510) 판매자는 결제사 콘솔에 들어갈 수 없으므로,
  * 판매자에게는 누가 처리하는지만 알린다. 관리자는 위 ISSUE_DESCRIPTIONS(결제사 확인 안내)를 그대로 본다.
  */
-const SELLER_ISSUE_DESCRIPTIONS: Partial<Record<OperationIssueType, string>> = {
+const SELLER_ISSUE_DESCRIPTIONS: Partial<Record<ReadableIssueType, string>> = {
   FINALIZATION_REFUND_FAILED:
     '결제를 확정하는 중에 환불이 됐는지 확인하지 못했습니다. 결제사 확인이 필요해 관리자가 확인한 뒤 닫습니다.',
   PROVIDER_REVERSAL_DETECTED:
@@ -80,7 +90,7 @@ const SELLER_ISSUE_DESCRIPTIONS: Partial<Record<OperationIssueType, string>> = {
 };
 
 /** 로그인한 역할에 맞는 기록 설명. 관리자는 결제사 확인 안내를, 그 밖의 역할은 판매자 문장을 본다. */
-export function describeIssue(type: OperationIssueType, role: string | null | undefined): string {
+export function describeIssue(type: ReadableIssueType, role: string | null | undefined): string {
   if (role !== 'admin') {
     const sellerDescription = SELLER_ISSUE_DESCRIPTIONS[type];
     if (sellerDescription) return sellerDescription;
@@ -117,7 +127,7 @@ export interface OperationSnapshot extends OperationStateSnapshot {
 
 export interface OrderOperationAction {
   actorId: string;
-  actionType: OperationIssueActionType;
+  actionType: ReadableActionType;
   performedAt: string;
   status: 'SUCCEEDED' | 'FAILED';
   failureReason?: string;
@@ -126,9 +136,16 @@ export interface OrderOperationAction {
 export interface OrderOperationIssue {
   id: string;
   storeId: string;
-  orderId: string;
+  /** 주문과 이어지지 않은 기록은 null. */
+  orderId: string | null;
+  /** 가게 목록의 열린 기록에만 온다(예전 서버·닫힌 기록은 null). */
+  orderNumber: string | null;
   paymentId: string | null;
-  type: OperationIssueType;
+  type: ReadableIssueType;
+  /** 서버가 정한 기록 제목. 모르는 종류와 고객 연락 실패에 쓴다. */
+  title: string | null;
+  /** 서버가 정한 설명. 고객 연락 실패에만 온다(예전 서버는 null). */
+  message: string | null;
   status: OperationIssueStatus;
   severity: OperationIssueSeverity;
   createdAt: string;
@@ -202,7 +219,6 @@ function readAction(value: unknown): OrderOperationAction | null {
   if (
     !actorId ||
     typeof value.actionType !== 'string' ||
-    !ACTION_TYPES.has(value.actionType as OperationIssueActionType) ||
     typeof value.status !== 'string' ||
     !ACTION_STATUSES.has(value.status) ||
     !performedAt
@@ -214,7 +230,9 @@ function readAction(value: unknown): OrderOperationAction | null {
   if (value.status === 'FAILED' && !failureReason) return null;
   return {
     actorId,
-    actionType: value.actionType as OperationIssueActionType,
+    actionType: ACTION_TYPES.has(value.actionType as OperationIssueActionType)
+      ? (value.actionType as OperationIssueActionType)
+      : 'UNKNOWN',
     performedAt,
     status: value.status as 'SUCCEEDED' | 'FAILED',
     ...(failureReason ? { failureReason } : {}),
@@ -225,7 +243,7 @@ export function readOperationIssue(value: unknown): OrderOperationIssue | null {
   if (!isRecord(value)) return null;
   const id = readIdentifier(value.id);
   const storeId = readIdentifier(value.storeId);
-  const orderId = readIdentifier(value.orderId);
+  const orderId = readNullableIdentifier(value.orderId);
   const paymentId = readNullableIdentifier(value.paymentId);
   const createdAt = readTimestamp(value.createdAt);
   const updatedAt = readTimestamp(value.updatedAt);
@@ -233,14 +251,12 @@ export function readOperationIssue(value: unknown): OrderOperationIssue | null {
   if (
     !id ||
     !storeId ||
-    !orderId ||
+    orderId === undefined ||
     paymentId === undefined ||
     typeof value.type !== 'string' ||
-    !ISSUE_TYPES.has(value.type as OperationIssueType) ||
     typeof value.status !== 'string' ||
     !ISSUE_STATUSES.has(value.status as OperationIssueStatus) ||
     typeof value.severity !== 'string' ||
-    !ISSUE_SEVERITIES.has(value.severity as OperationIssueSeverity) ||
     !createdAt ||
     !updatedAt ||
     resolvedAt === undefined ||
@@ -254,10 +270,17 @@ export function readOperationIssue(value: unknown): OrderOperationIssue | null {
     id,
     storeId,
     orderId,
+    orderNumber: readSafeText(value.orderNumber, 40),
     paymentId,
-    type: value.type as OperationIssueType,
+    type: ISSUE_TYPES.has(value.type as OperationIssueType)
+      ? (value.type as OperationIssueType)
+      : 'UNKNOWN',
+    title: readSafeText(value.title, 80),
+    message: readSafeText(value.message, 300),
     status: value.status as OperationIssueStatus,
-    severity: value.severity as OperationIssueSeverity,
+    severity: ISSUE_SEVERITIES.has(value.severity as OperationIssueSeverity)
+      ? (value.severity as OperationIssueSeverity)
+      : 'warning',
     createdAt,
     updatedAt,
     resolvedAt,
@@ -267,6 +290,59 @@ export function readOperationIssue(value: unknown): OrderOperationIssue | null {
       : null,
     actions: actions as OrderOperationAction[],
   };
+}
+
+/**
+ * 형식이 깨져 보일 수 없는 기록 수. 이미 닫힌 기록과 다른 가게·다른 주문의 기록은 세지 않는다.
+ * 목록에서 빠진 기록이 있다는 사실을 화면이 숨기지 않게 한다.
+ */
+export function countUnreadableOperationIssues(
+  value: unknown,
+  expected: { storeId: string; orderId?: string },
+): number {
+  if (!isRecord(value) || !Array.isArray(value.items)) return 0;
+  return value.items.filter((item) => {
+    if (readOperationIssue(item) !== null) return false;
+    if (!isRecord(item)) return true;
+    if (item.status === 'RESOLVED' || item.status === 'DISMISSED') return false;
+    if (typeof item.storeId === 'string' && item.storeId !== expected.storeId) return false;
+    return !(
+      expected.orderId !== undefined &&
+      typeof item.orderId === 'string' &&
+      item.orderId !== expected.orderId
+    );
+  }).length;
+}
+
+export function unreadableIssuesMessage(count: number): string {
+  return `운영 기록 ${count.toLocaleString()}건을 읽지 못했어요. 새로고침해도 그대로면 관리자에게 알려 주세요.`;
+}
+
+/** 기록 이름. 모르는 종류는 서버가 준 제목을 붙이고, 고객 연락 실패는 경우마다 다른 서버 제목을 그대로 쓴다. */
+export function issueTitle(issue: Pick<OrderOperationIssue, 'type' | 'title'>): string {
+  const label = ISSUE_LABELS[issue.type];
+  if (issue.type === 'CUSTOMER_NOTICE_FAILED') return issue.title ?? label;
+  return issue.type === 'UNKNOWN' && issue.title ? `${label}: ${issue.title}` : label;
+}
+
+/** 기록 설명. 고객 연락 실패는 서버가 준 설명을 쓰고, 없으면 종류별 고정 설명을 쓴다. */
+export function issueDescription(
+  issue: Pick<OrderOperationIssue, 'type' | 'message'>,
+  role: string | null | undefined,
+): string {
+  if (issue.type === 'CUSTOMER_NOTICE_FAILED' && issue.message) return issue.message;
+  return describeIssue(issue.type, role);
+}
+
+/** 문자를 다시 보내기 전에 보일 안내. */
+export const RESEND_SMS_CHECK_GUIDE = '누르기 전에 알리고에서 이미 갔는지 봐 주세요.';
+
+/** 모르는 종류의 기록이 가리키는 주문. 주문번호가 없으면 주문 화면과 같은 대체 표기를 쓴다. */
+export function issueOrderText(
+  issue: Pick<OrderOperationIssue, 'orderId' | 'orderNumber'>,
+): string {
+  if (issue.orderNumber) return `주문 ${issue.orderNumber}`;
+  return issue.orderId ? `주문 #${issue.orderId.slice(-8).toUpperCase()}` : '연결된 주문 없음';
 }
 
 export function readOperationIssueList(

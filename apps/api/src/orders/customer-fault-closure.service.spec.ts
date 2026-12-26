@@ -358,7 +358,10 @@ describe('decideCustomerFaultClosure 판정표', () => {
         createdAt: new Date(AFTER_WINDOW_MS - 24 * HOUR_MS),
       },
     ],
-    ['FAILED', { status: 'FAILED' }],
+    [
+      'FAILED 24시간 이상',
+      { status: 'FAILED', createdAt: new Date(AFTER_WINDOW_MS - 24 * HOUR_MS) },
+    ],
   ])('재배송비 %s → 종결 가능', (_label, overrides) => {
     expect(
       decideCustomerFaultClosure(orderData(linkedCharge), charge(overrides), AFTER_WINDOW_MS),
@@ -417,7 +420,11 @@ describe('CustomerFaultClosureService.close', () => {
     // 취소·환불 흔적이 없다.
     expect(order['cancellation']).toBeUndefined();
     expect(order['cancelReason']).toBeUndefined();
-    expect(occ.getData(CHARGE_PATH)).toEqual(chargeBefore);
+    // PortOne에 물은 시각 말고는 청구를 바꾸지 않는다.
+    expect(occ.getData(CHARGE_PATH)).toEqual({
+      ...chargeBefore,
+      paymentCheckRequestedAtMs: AFTER_WINDOW_MS,
+    });
     expect(occ.listData('payments/')).toEqual([]);
     // 회차 수량(주문 수·상품 수)은 그대로, 보류 집계만 1 → 0.
     expect(occ.getData(ROUND_PATH)!['counters']).toEqual({
@@ -647,7 +654,10 @@ describe('CustomerFaultClosureService.close', () => {
   it('GET 판정은 트랜잭션 판정과 같은 결과를 준다', async () => {
     setNow(BEFORE_BOUNDARY_MS);
     const occ = createOccFirestore();
-    seed(occ, { order: linkedCharge, charge: { status: 'FAILED' } });
+    seed(occ, {
+      order: linkedCharge,
+      charge: { status: 'FAILED', createdAt: new Date(Date.parse(HELD_AT)) },
+    });
     const { service } = makeService(occ);
 
     await expect(service.getEligibility('store-1', ORDER_ID)).resolves.toMatchObject({
@@ -660,6 +670,19 @@ describe('CustomerFaultClosureService.close', () => {
       eligible: true,
       reason: 'OK',
     });
+  });
+
+  it('방금 시작한 결제가 실패한 손님도 결제 진행 중인 손님과 같이 24시간 동안 종결하지 않는다', async () => {
+    setNow(AFTER_WINDOW_MS);
+    const occ = createOccFirestore();
+    seed(occ, {
+      order: linkedCharge,
+      charge: { status: 'FAILED', createdAt: new Date(AFTER_WINDOW_MS - HOUR_MS) },
+    });
+    const { service } = makeService(occ);
+
+    await expect(service.close(closeInput)).rejects.toThrow('결제가 진행 중');
+    expect(occ.getData(ORDER_PATH)).toMatchObject({ status: 'DELIVERY_HELD' });
   });
 });
 
@@ -898,17 +921,33 @@ describe('종결 직전 PENDING 재배송비 PortOne 확인', () => {
     expect(occ.getData(ORDER_PATH)).toMatchObject({ status: 'DELIVERY_HELD' });
   });
 
-  it.each([
-    ['FAILED', { status: 'FAILED' }],
-    ['PAID', { status: 'PAID' }],
-  ])('%s 청구는 PortOne에 묻지 않는다', async (_label, charge) => {
+  it('PAID 청구는 PortOne에 묻지 않는다', async () => {
     setNow(AFTER_WINDOW_MS);
     const occ = createOccFirestore();
-    seed(occ, { order: linkedCharge, charge });
+    seed(occ, { order: linkedCharge, charge: { status: 'PAID' } });
     const { service, portone } = makeService(occ);
 
     await service.close(closeInput).catch(() => undefined);
     expect(portone.getPayment).not.toHaveBeenCalled();
+  });
+
+  it('FAILED 청구도 PortOne에 물어, 뒤늦게 결제됐으면 확정하고 종결을 거절한다', async () => {
+    setNow(AFTER_WINDOW_MS);
+    const occ = createOccFirestore();
+    seed(occ, { order: linkedCharge, charge: { status: 'FAILED' } });
+    const portone = makePortone(
+      jest.fn().mockResolvedValue({
+        status: 'PAID',
+        amount: { total: FEE },
+        method: { type: 'CARD' },
+        transactionId: 'tx-1',
+      }),
+    );
+    const { service } = makeService(occ, { portone });
+
+    await expect(service.close(closeInput)).rejects.toThrow('재배송비가 결제된');
+    expect(occ.getData(CHARGE_PATH)).toMatchObject({ status: 'PAID' });
+    expect(occ.getData(ORDER_PATH)).toMatchObject({ status: 'DELIVERY_HELD' });
   });
 
   it('유료 재배송 뒤 새 보류(이전 보류에 연결된 청구)는 PortOne에 묻지 않고 운영 확인으로 막는다', async () => {
@@ -1099,7 +1138,7 @@ describe('종결 뒤 다른 흐름과의 정합성', () => {
 
     const charges = new OrderChargesService(
       occ.firestore as never,
-      { createOrMergeIssue: jest.fn() } as never,
+      { alertIfOpened: jest.fn() } as never,
     );
     await expect(
       charges.createRedeliveryFeeCharge({

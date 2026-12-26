@@ -14,7 +14,7 @@ function loadSource(name) {
     .replace(/^export\s+/gm, '');
 }
 const ProductsService = new Function(
-  `${loadSource('../stores/store-availability.ts')}\n${loadSource('./product-visibility.ts')}\n${loadSource('./products.service.ts')}\nreturn ProductsService;`,
+  `${loadSource('../../../../packages/shared/src/benchmark.types.ts')}\n${loadSource('../stores/store-availability.ts')}\n${loadSource('./product-visibility.ts')}\n${loadSource('./products.service.ts')}\nreturn ProductsService;`,
 )();
 
 function fakeFirestore(products, configs) {

@@ -10,7 +10,7 @@ import { DeliveryPhotosController } from './delivery-photos.controller';
 import { DeliveryPhotosService } from './delivery-photos.service';
 import { OrderCapacityModule } from './order-capacity.module';
 import { OrderChargesService } from './order-charges.service';
-import { OrderNoticeDispatcher } from './order-notice-dispatcher';
+import { OrderNoticeModule } from './order-notice.module';
 import { OrderOpsAlertsService } from './order-ops-alerts.service';
 import { OrdersController, OrdersPublicController } from './orders.controller';
 import { OrdersService } from './orders.service';
@@ -24,6 +24,8 @@ import { RoundOrderDeliveryInfoController } from './round-order-delivery-info.co
 import { RoundOrderDeliveryInfoService } from './round-order-delivery-info.service';
 import { RoundOrderLifecycleService } from './round-order-lifecycle.service';
 import { DriverOrderScopeService } from './driver-order-scope.service';
+import { RedeliveryFeeAdjustmentController } from './redelivery-fee-adjustment.controller';
+import { RedeliveryFeeAdjustmentService } from './redelivery-fee-adjustment.service';
 
 @Module({
   imports: [
@@ -31,6 +33,7 @@ import { DriverOrderScopeService } from './driver-order-scope.service';
     PaymentsModule,
     SettlementsModule,
     OrderCapacityModule,
+    OrderNoticeModule,
     OperationIssuesModule,
     RetentionModule,
   ],
@@ -41,6 +44,7 @@ import { DriverOrderScopeService } from './driver-order-scope.service';
     PostDeliveryRefundController,
     CustomerFaultClosureController,
     RoundOrderDeliveryInfoController,
+    RedeliveryFeeAdjustmentController,
   ],
   providers: [
     OrdersService,
@@ -50,13 +54,13 @@ import { DriverOrderScopeService } from './driver-order-scope.service';
     OrdersLifecycleService,
     RoundOrderLifecycleService,
     DriverOrderScopeService,
-    OrderNoticeDispatcher,
     OrderOpsAlertsService,
     OrderChargesService,
     DeliveryPhotosService,
     PostDeliveryRefundService,
     CustomerFaultClosureService,
     RoundOrderDeliveryInfoService,
+    RedeliveryFeeAdjustmentService,
   ],
   exports: [
     OrdersService,

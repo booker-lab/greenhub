@@ -1,6 +1,8 @@
 import {
   GIFT_MESSAGE_MAX_LENGTH,
+  ORDER_ACQUISITION_SOURCES,
   ORDER_REQUEST_NOTE_MAX_LENGTH,
+  type OrderAcquisitionSource,
   PACKAGE_LABEL_MAX_LENGTH,
   PRODUCT_OPTION_GROUP_MAX,
 } from '@greenhub/shared';
@@ -130,8 +132,8 @@ class MarketingConsentDto {
 }
 
 class AcquisitionDto {
-  @IsEnum(['carrot', 'direct', 'unknown'])
-  source: 'carrot' | 'direct' | 'unknown';
+  @IsIn(ORDER_ACQUISITION_SOURCES)
+  source: OrderAcquisitionSource;
 
   @IsOptional()
   @IsString()

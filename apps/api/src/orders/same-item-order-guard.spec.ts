@@ -97,11 +97,11 @@ function setup(orders: Record<string, Data> = {}) {
   const capacity = new OrderCapacityService(occ.firestore as never);
   const reserve = jest.spyOn(capacity, 'reserveCheckoutInTransaction');
   const saveRecord = jest.fn().mockResolvedValue({});
-  const service = new RoundOrderCreateService(occ.firestore as never, capacity, {
-    saveRecord,
-  } as never);
+  // 요청마다 다른 서버가 받은 것처럼 서비스를 따로 만든다. 한 서버의 줄이 없어도 트랜잭션이 중복을 막아야 한다.
   const create = (requestId: string, overrides: Data = {}) =>
-    service.create('store-1', 'user-1', {
+    new RoundOrderCreateService(occ.firestore as never, capacity, {
+      saveRecord,
+    } as never).create('store-1', 'user-1', {
       productId: 'product-1',
       quantity: 1,
       saleType: 'normal',

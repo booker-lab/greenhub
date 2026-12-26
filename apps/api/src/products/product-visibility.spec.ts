@@ -170,3 +170,32 @@ describe('고르는 기준(pickCriteria) 공개', () => {
     expect(detail).not.toHaveProperty('pickCriteria');
   });
 });
+
+describe('사진 종류(photoByKind) 공개', () => {
+  const product = {
+    id: 'p-1',
+    storeId: 's-1',
+    isActive: true,
+    images: ['a', 'b'],
+    photoByKind: { whole: 'a', closeup: 'b', scale: 'gone' },
+  };
+
+  it('상세는 images에 있는 주소만 담는다', () => {
+    expect(toPublicProductDetail(product)['photoByKind']).toEqual({ whole: 'a', closeup: 'b' });
+  });
+
+  it('목록은 images에 대표 사진만 담으므로 대표 사진의 종류만 담는다', () => {
+    expect(toPublicProductSummary(product)).toMatchObject({
+      images: ['a'],
+      photoByKind: { whole: 'a' },
+    });
+  });
+
+  it.each([[undefined], [null], [{}], [{ scale: 'gone' }]])(
+    '남는 것이 없으면(%j) 칸을 뺀다',
+    (photoByKind) => {
+      expect(toPublicProductDetail({ ...product, photoByKind })).not.toHaveProperty('photoByKind');
+      expect(toPublicProductSummary({ ...product, photoByKind })).not.toHaveProperty('photoByKind');
+    },
+  );
+});

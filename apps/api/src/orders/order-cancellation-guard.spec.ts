@@ -2,13 +2,13 @@
 // 취소 시 배송 보류·재배송비 정리, 재배송비 결제를 기다리는 준비 중 주문의 재보류 거절,
 // 재배송비 금액 경계를 검증한다.
 
-import { DRIVER_ORDER_STATE_CONFLICT } from '@greenhub/shared';
+import { DRIVER_ORDER_STATE_CONFLICT, MAX_REDELIVERY_FEE_KRW } from '@greenhub/shared';
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { createOccFirestore } from '../../test/helpers/firestore-occ-fake';
 import { DriverOrderScopeService } from './driver-order-scope.service';
-import { HoldDeliveryDto, MAX_REDELIVERY_FEE_KRW } from './dto/update-status.dto';
+import { HoldDeliveryDto } from './dto/update-status.dto';
 import { OrderCapacityService } from './order-capacity.service';
 import { resolveRedeliveryPaymentActionability } from './redelivery-resume-gate';
 import { RoundOrderLifecycleService } from './round-order-lifecycle.service';
@@ -541,6 +541,13 @@ describe('재배송비 금액 경계', () => {
     '3000',
   ])('%p는 정수 상한 검증에서 거부한다', async (fee) => {
     expect((await validateFee(fee)).length).toBeGreaterThan(0);
+  });
+
+  it('상한을 넘으면 앱이 그대로 보일 수 있는 한국어 안내로 거절한다', async () => {
+    const [error] = await validateFee(MAX_REDELIVERY_FEE_KRW + 1);
+    expect(error.children?.[0]?.constraints).toEqual({
+      max: '재배송비는 0원 이상 10,000원 이하의 정수여야 합니다.',
+    });
   });
 
   it('DTO를 거치지 않은 보류 요청도 서비스에서 상한을 다시 확인한다', async () => {

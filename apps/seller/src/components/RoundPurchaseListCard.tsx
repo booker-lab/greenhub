@@ -4,7 +4,7 @@ import type { SaleRound, SaleRoundItem } from '@greenhub/shared';
 import { useSession } from 'next-auth/react';
 import { useMarketSummaries } from '@/hooks/useMarketPrices';
 import { estimatePurchase, formatWon, MARKET_PRICE_SOURCE } from '@/lib/market-price';
-import { buildRoundPurchaseList } from '@/lib/round-purchase-list';
+import { buildRoundPurchaseList, formatPurchaseReadAt } from '@/lib/round-purchase-list';
 
 // ② 디자인 방향(D2): 그림자 없이 흰 면만 남긴다. 목록 행 사이 선은 유지한다.
 const TEXT = 'm-0 p-0 text-base font-normal';
@@ -14,9 +14,12 @@ const TEXT = 'm-0 p-0 text-base font-normal';
 export function RoundPurchaseListCard({
   round,
   title = '구매 목록',
+  readAt,
 }: {
   round: Pick<SaleRound, 'name' | 'counters' | 'storeId'> & { items: SaleRoundItem[] };
   title?: string;
+  /** 수량을 서버에서 읽은 시각(ms). */
+  readAt: number;
 }) {
   const list = buildRoundPurchaseList(round);
   const { data: session } = useSession();
@@ -44,6 +47,10 @@ export function RoundPurchaseListCard({
           color: 'var(--color-text-secondary)',
         }}
       >
+        <span className="font-bold text-foreground tabular-nums">
+          {formatPurchaseReadAt(readAt)}
+        </span>
+        <br />
         결제가 끝난 주문 기준이에요. 취소·환불되면 바로 빠져요.
       </p>
       <div className="mt-3">

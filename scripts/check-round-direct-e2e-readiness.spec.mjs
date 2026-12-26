@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import {
+  API_SOURCE_PATHS,
   evaluateReadiness,
   evaluateTargetReadiness,
   inspectFirebaseServiceAccount,
   inspectJpegBuffer,
+  inspectStagingApi,
   LOCAL_TARGET_ORIGINS,
   normalizeReadinessInput,
 } from './check-round-direct-e2e-readiness.mjs';
@@ -37,6 +40,7 @@ function validInput(overrides = {}) {
       seller: SHA,
       driver: SHA,
     },
+    stagingApi: { commit: SHA, changedFiles: [], error: null },
     targetUrls: {
       consumer: 'https://consumer-preview.example.test',
       seller: 'https://seller-preview.example.test',
@@ -159,6 +163,104 @@ describe('회차 직배송 E2E 준비조건 실패 계약', () => {
     const result = evaluateReadiness(validInput({ fixtureProjects: ['chromium'] }));
     assert.equal(result.ready, false);
     assert.ok(result.failureCodes.includes('FIXTURE_PROJECTS_NOT_ISOLATED'));
+  });
+});
+
+describe('스테이징 API 버전 확인', () => {
+  const OTHER = 'b'.repeat(40);
+  const ORIGIN = 'https://greenhub-api-staging.example.test';
+  const health = (body, status = 200) => async () => new Response(JSON.stringify(body), { status });
+  const base = { apiOrigin: ORIGIN, expectedSha: SHA, sleep: async () => {} };
+
+  it('지정 SHA와 같거나 API 소스 차이가 없으면 통과하고, 다르거나 모르면 거부한다', () => {
+    const codes = (stagingApi) => evaluateReadiness(validInput({ stagingApi })).failureCodes;
+    assert.deepEqual(codes({ commit: OTHER, changedFiles: [], error: null }), []);
+    assert.deepEqual(
+      codes({ commit: OTHER, changedFiles: ['apps/api/src/main.ts'], error: null }),
+      ['STAGING_API_SOURCE_MISMATCH'],
+    );
+    assert.deepEqual(codes({ commit: OTHER, changedFiles: null, error: 'bad object' }), [
+      'STAGING_API_REVISION_UNKNOWN',
+    ]);
+    assert.deepEqual(codes({ commit: null, changedFiles: null, error: 'HTTP 503' }), [
+      'STAGING_API_REVISION_UNKNOWN',
+    ]);
+    assert.deepEqual(codes(undefined), ['STAGING_API_REVISION_UNKNOWN']);
+  });
+
+  it('/health의 commit을 읽고, 지정 SHA와 다를 때만 소스 차이를 센다', async () => {
+    const urls = [];
+    const same = await inspectStagingApi({
+      ...base,
+      fetchImpl: async (url) => {
+        urls.push(url);
+        return new Response(JSON.stringify({ status: 'ok', commit: SHA }));
+      },
+      diffFiles: async () => assert.fail('같은 SHA면 비교하지 않는다'),
+    });
+    assert.deepEqual(same, { commit: SHA, changedFiles: [], error: null });
+    assert.deepEqual(urls, [`${ORIGIN}/health`]);
+
+    const calls = [];
+    const differs = await inspectStagingApi({
+      ...base,
+      fetchImpl: health({ status: 'ok', commit: OTHER }),
+      diffFiles: async (...args) => {
+        calls.push(args);
+        return ['pnpm-lock.yaml'];
+      },
+    });
+    assert.deepEqual(differs, { commit: OTHER, changedFiles: ['pnpm-lock.yaml'], error: null });
+    assert.deepEqual(calls, [[OTHER, SHA]]);
+  });
+
+  it('API 이미지를 바꾸는 입력을 모두 비교한다(Dockerfile COPY와 같은 목록)', () => {
+    const root = new URL('../', import.meta.url);
+    const copied = readFileSync(new URL('Dockerfile', root), 'utf8')
+      .replace(/\\\r?\n/g, ' ')
+      .split('\n')
+      .filter((line) => /^\s*(COPY|ADD)\s/.test(line) && !line.includes('--from='))
+      .flatMap((line) =>
+        line
+          .trim()
+          .split(/\s+/)
+          .slice(1, -1)
+          .filter((part) => !part.startsWith('--')),
+      )
+      .map((source) => source.replace(/\/$/, ''));
+    assert.ok(copied.length > 0);
+    const inputs = [...copied, 'Dockerfile', '.dockerignore'];
+    // 저장소에 생기면 설치 결과를 바꾸는 파일.
+    for (const file of ['.npmrc', '.pnpmfile.cjs']) {
+      if (existsSync(new URL(file, root))) inputs.push(file);
+    }
+    assert.deepEqual([...API_SOURCE_PATHS].sort(), inputs.sort());
+  });
+
+  it('응답이 없거나 commit이 없거나 비교하지 못하면 모름으로 남긴다', async () => {
+    let tries = 0;
+    const down = await inspectStagingApi({
+      ...base,
+      fetchImpl: async () => {
+        tries += 1;
+        throw new Error('fetch failed');
+      },
+    });
+    assert.deepEqual(down, { commit: null, changedFiles: null, error: 'fetch failed' });
+    assert.equal(tries, 3);
+
+    const noCommit = await inspectStagingApi({ ...base, fetchImpl: health({ status: 'ok' }) });
+    assert.equal(noCommit.commit, null);
+    assert.match(noCommit.error, /commit/);
+
+    const badDiff = await inspectStagingApi({
+      ...base,
+      fetchImpl: health({ status: 'ok', commit: OTHER }),
+      diffFiles: async () => {
+        throw new Error('bad object');
+      },
+    });
+    assert.deepEqual(badDiff, { commit: OTHER, changedFiles: null, error: 'bad object' });
   });
 });
 

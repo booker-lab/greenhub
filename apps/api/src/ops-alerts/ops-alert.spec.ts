@@ -2,7 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import { createInMemoryFirestore } from '../../test/helpers/in-memory-firestore';
 import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
 import { OPS_ALERT_LINKS, orderAlertLink } from './ops-alert-links';
-import { OpsAlertService } from './ops-alert.service';
+import { OPS_ALERT_RETRY_DELAYS_MS, OpsAlertService } from './ops-alert.service';
 import { OpsDigestService } from './ops-digest.service';
 
 function config(values: Record<string, string>) {
@@ -92,6 +92,8 @@ describe('OpsAlertService', () => {
       jest.fn(async () => {
         throw new Error('network');
       }) as never,
+      Date.now,
+      async () => undefined,
     );
     await expect(failing.send({ level: 'info', title: 't', links: [] })).resolves.toBe(false);
     const rejected = new OpsAlertService(
@@ -99,6 +101,56 @@ describe('OpsAlertService', () => {
       jest.fn(async () => new Response('', { status: 401 })) as never,
     );
     await expect(rejected.send({ level: 'info', title: 't', links: [] })).resolves.toBe(false);
+  });
+
+  it('잠깐 실패하면 짧게 쉬고 다시 보내 한 번만 도착한다', async () => {
+    const sleeps: number[] = [];
+    const fetchImpl = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('network'))
+      .mockResolvedValueOnce(new Response('', { status: 502 }))
+      .mockResolvedValue(new Response('{}', { status: 200 }));
+    const service = new OpsAlertService(
+      config(configured),
+      fetchImpl as never,
+      Date.now,
+      async (ms) => void sleeps.push(ms),
+    );
+    await expect(service.send({ level: 'info', title: 't', links: [] })).resolves.toBe(true);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(sleeps).toEqual([...OPS_ALERT_RETRY_DELAYS_MS]);
+  });
+
+  it('설정 오류(4xx)는 다시 보내지 않는다', async () => {
+    const fetchImpl = jest.fn(async () => new Response('', { status: 400 }));
+    const service = new OpsAlertService(config(configured), fetchImpl as never);
+    await expect(service.send({ level: 'info', title: 't', links: [] })).resolves.toBe(false);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('끝내 실패한 알림은 보낸 것으로 치지 않아 같은 알림이 다음에 나간다', async () => {
+    let up = false;
+    const fetchImpl = jest.fn(async () => new Response('{}', { status: up ? 200 : 503 }));
+    const service = new OpsAlertService(
+      config(configured),
+      fetchImpl as never,
+      () => 1_000_000,
+      async () => undefined,
+    );
+    const alert = { level: 'warning', title: 'a', links: [], dedupeKey: 'k' } as const;
+    await expect(service.send(alert)).resolves.toBe(false);
+    up = true;
+    await expect(service.send(alert)).resolves.toBe(true);
+    await expect(service.send(alert)).resolves.toBe(false);
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+  });
+
+  it('같은 dedupeKey를 보내는 중이면 겹쳐 보내지 않는다', async () => {
+    const fetchImpl = okFetch();
+    const service = new OpsAlertService(config(configured), fetchImpl as never);
+    const alert = { level: 'warning', title: 'a', links: [], dedupeKey: 'k' } as const;
+    await Promise.all([service.send(alert), service.send(alert)]);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -158,7 +210,7 @@ describe('운영 알림의 처리할 화면 링크', () => {
     const { existsSync } = require('node:fs') as typeof import('node:fs');
     const { join } = require('node:path') as typeof import('node:path');
     const app = join(__dirname, '../../../seller/src/app');
-    const paths = [...Object.values(OPS_ALERT_LINKS).map((link) => link.path), '/orders/[id]'];
+    const paths = [...Object.values(OPS_ALERT_LINKS).map((link) => link.path), '/orders/[id]', '/sale-rounds/[id]'];
     for (const path of paths) {
       expect({ path, exists: existsSync(join(app, path, 'page.tsx')) }).toEqual({
         path,
@@ -208,6 +260,29 @@ describe('운영 기록이 열릴 때 알림', () => {
     await writer.createOrMergeIssue(issue);
     await flush();
     expect(alerts.send).toHaveBeenCalledTimes(2);
+  });
+
+  it('호출자 트랜잭션에서 준비한 기록은 커밋 뒤 alertIfOpened로 한 번 알린다', async () => {
+    const { writer, alerts, memory } = setup();
+    const save = () =>
+      memory.firestore.runTransaction(async (tx: any) => {
+        const staged = await writer.stageIssue({ ...issue, idempotencyKey: 'staged-1' }, tx);
+        staged.write();
+        return staged;
+      });
+
+    const first = await save();
+    expect(alerts.send).not.toHaveBeenCalled();
+    writer.alertIfOpened(first);
+    writer.alertIfOpened(await save());
+    writer.alertIfOpened(null);
+    await flush();
+
+    expect(alerts.send).toHaveBeenCalledTimes(1);
+    expect(memory.records.get(`operationIssues/${first.issue.id}`)).toMatchObject({
+      status: 'OPEN',
+      title: issue.title,
+    });
   });
 
   it('info 기록과 호출자 트랜잭션 안의 기록은 알리지 않는다', async () => {
@@ -269,7 +344,7 @@ describe('운영 기록이 열릴 때 알림', () => {
     let calls = 0;
     for (const file of files) {
       const source = readFileSync(file, 'utf8');
-      for (const match of source.matchAll(/createOrMergeIssue\(\s*\{([\s\S]*?)\n\s*\}/g)) {
+      for (const match of source.matchAll(/(?:createOrMergeIssue|stageIssue)\(\s*\{([\s\S]*?)\n\s*\}/g)) {
         calls += 1;
         const body = match[1];
         for (const field of ['title', 'message']) {
@@ -316,6 +391,7 @@ describe('아침 운영 요약', () => {
       openIssues: { critical: 1, warning: 1, info: 0 },
       stalePendingOrders: 1,
       heldOrders: 1,
+      redeliveryPaymentOrders: 0,
       confirmedSettlements: { count: 2, netAmount: 52250 },
       heldSettlements: { count: 0, netAmount: 0 },
     });
@@ -360,11 +436,32 @@ describe('아침 운영 요약', () => {
     ]);
   });
 
+  it('재배송비를 기다리며 준비 중으로 돌아온 주문도 배송 보류로 센다', async () => {
+    const hold = { customerResponsible: true, redeliveryFee: 5000, resolvedAt: null };
+    const memory = createInMemoryFirestore({
+      'orders/waiting': { status: 'PREPARING', deliveryHold: hold },
+      'orders/resolved': {
+        status: 'PREPARING',
+        deliveryHold: { ...hold, resolvedAt: '2027-01-26T01:00:00.000Z' },
+      },
+      'orders/free': { status: 'PREPARING', deliveryHold: { ...hold, redeliveryFee: 0 } },
+      'orders/first': { status: 'PREPARING' },
+      'orders/held': { status: 'DELIVERY_HELD', deliveryHold: hold },
+    });
+    const service = new OpsDigestService(memory.firestore as never, { enabled: true } as never);
+    const digest = await service.collect();
+    expect(digest).toMatchObject({ heldOrders: 2, redeliveryPaymentOrders: 1 });
+    expect(OpsDigestService.format(digest).lines[2]).toBe(
+      '배송 보류 주문 2건 (재배송비 대기 1건 포함)',
+    );
+  });
+
   it('이상이 없으면 info 수준으로 보내고 홈을 잇는다', () => {
     const formatted = OpsDigestService.format({
       openIssues: { critical: 0, warning: 0, info: 0 },
       stalePendingOrders: 0,
       heldOrders: 0,
+      redeliveryPaymentOrders: 0,
       confirmedSettlements: { count: 0, netAmount: 0 },
       heldSettlements: { count: 0, netAmount: 0 },
     });

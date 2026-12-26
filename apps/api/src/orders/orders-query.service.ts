@@ -14,14 +14,17 @@ import {
 } from '../config/runtime-config';
 import { FirestoreService } from '../firestore/firestore.service';
 import { StorageService } from '../firestore/storage.service';
+import { resolveRedeliveryFeeActions } from './_lib/redelivery-fee-actions';
 import {
   STORE_ORDER_ACTIVE_STATUSES,
   STORE_ORDER_ARCHIVED_STATUSES,
   STORE_ORDER_ID_PATTERN,
 } from './dto/query-orders.dto';
+import { projectConsumerOrder } from './consumer-order-read-model';
 import { legacyDeliveryPhotoPathForOrder } from './delivery-photo-url';
 import { projectDriverOrder } from './driver-order-read-model';
 import { DriverOrderScopeService } from './driver-order-scope.service';
+import { canCustomerCancelOrder, needsRoundForCustomerCancel } from './order-cancellation-state';
 import {
   isDeliveryInfoChangeableOrder,
   isRoundOpenForDeliveryInfoChange,
@@ -91,7 +94,11 @@ export class OrdersQueryService {
       const withPayment = await this.withRedeliveryPayment({ id: orderId, ...order });
       return projectSellerOrder(withPayment, 'detail');
     }
-    return this.withReadModel(orderId, order, requester);
+    return this.withAdminActions(
+      orderId,
+      order,
+      await this.withReadModel(orderId, order, requester),
+    );
   }
 
   /**
@@ -324,42 +331,63 @@ export class OrdersQueryService {
       this.config,
       CUSTOMER_FAULT_CLOSURE_ENABLED_ENV,
     );
-    if (requester.role === 'admin') return { ...detail, customerFaultClosureEnabled };
-    // 주문 뒤 배송지 변경(빠진 기능 6순위). 손님 화면은 이 값이 true일 때만 "배송지 변경"을 보인다.
-    const canChangeDeliveryInfo = await this.canChangeDeliveryInfo(order, requester);
+    if (requester.role === 'admin') {
+      return { ...this.withAdminActions(orderId, order, detail), customerFaultClosureEnabled };
+    }
+    const actions = await this.readCustomerActions(order);
     return {
-      ...withoutInternalClosureFields(detail),
+      ...projectConsumerOrder(detail),
       customerFaultClosureEnabled,
-      canChangeDeliveryInfo,
+      ...actions,
     };
   }
 
-  /**
-   * 주문자 본인의 회차 주문을 지금 배송지 변경할 수 있는지(표시용). 변경 요청은 서비스가 트랜잭션에서 다시 판정한다.
-   * 회차를 읽지 못하면 버튼을 숨긴다(주문 상세 조회는 실패시키지 않는다).
-   */
-  private async canChangeDeliveryInfo(
+  /** 관리자 상세에 재배송비로 할 수 있는 일을 싣는다(판매자 상세는 projectSellerOrder가 싣는다). */
+  private withAdminActions(
+    orderId: string,
     order: Record<string, any>,
-    requester: OrderRequester,
-  ): Promise<boolean> {
-    if (order['userId'] !== requester.sub || !isDeliveryInfoChangeableOrder(order)) return false;
-    try {
-      const roundSnap = await this.firestore.doc(`saleRounds/${order['roundId']}`).get();
-      return isRoundOpenForDeliveryInfoChange(
-        roundSnap.exists ? roundSnap.data() : null,
-        order['storeId'],
-        Date.now(),
-      );
-    } catch {
-      return false;
+    detail: Record<string, any>,
+  ): Record<string, any> {
+    const feeActions = resolveRedeliveryFeeActions(
+      { ...order, id: orderId },
+      detail['redeliveryPayment'],
+      Date.now(),
+    );
+    return feeActions ? { ...detail, redeliveryFeeActions: feeActions } : detail;
+  }
+
+  /**
+   * 주문자가 지금 직접 할 수 있는 일(표시용). 실제 요청은 각 서비스가 트랜잭션에서 다시 판정한다.
+   * - canChangeDeliveryInfo: 주문 뒤 배송지 변경. 회차를 읽지 못하면 false다.
+   * - canCancel: 직접 취소. 회차를 읽지 못하면 칸을 싣지 않고, 화면은 이 칸이 없던 때처럼 주문 상태로 정한다.
+   * 회차를 읽지 못해도 주문 상세 조회는 실패시키지 않는다.
+   */
+  private async readCustomerActions(
+    order: Record<string, any>,
+  ): Promise<{ canChangeDeliveryInfo: boolean; canCancel?: boolean }> {
+    const deliveryInfoChangeable = isDeliveryInfoChangeableOrder(order);
+    let round: Record<string, any> | null = null;
+    if (deliveryInfoChangeable || needsRoundForCustomerCancel(order)) {
+      try {
+        const roundSnap = await this.firestore.doc(`saleRounds/${order['roundId']}`).get();
+        round = roundSnap.exists ? (roundSnap.data() ?? null) : null;
+      } catch {
+        return { canChangeDeliveryInfo: false };
+      }
     }
+    const now = Date.now();
+    return {
+      canChangeDeliveryInfo:
+        deliveryInfoChangeable && isRoundOpenForDeliveryInfoChange(round, order['storeId'], now),
+      canCancel: canCustomerCancelOrder(order, round, now),
+    };
   }
 
   async getMyOrders(requesterId: string) {
     const snap = await this.firestore.collection('orders').where('userId', '==', requesterId).get();
     return Promise.all(
       snap.docs.map(async (d: any) =>
-        withoutInternalClosureFields(await this.withRedeliveryPayment({ id: d.id, ...d.data() })),
+        projectConsumerOrder(await this.withRedeliveryPayment({ id: d.id, ...d.data() })),
       ),
     );
   }
@@ -543,15 +571,4 @@ export class OrdersQueryService {
     const url = await this.storage.createLegacyDeliveryPhotoReadUrl(path);
     return { ...normalized, deliveryPhotoUrl: url };
   }
-}
-
-/**
- * 손님 응답에서 고객 사유 종결의 내부 기록(판매자 연락 메모·처리자)을 뺀다.
- * 종결 사유·보류 시각·재배송비·종결 시각만 남긴다.
- */
-function withoutInternalClosureFields<T extends Record<string, any>>(order: T): T {
-  const closure = order['customerFaultClosure'];
-  if (!closure || typeof closure !== 'object') return order;
-  const { memo: _memo, actorId: _actorId, actorRole: _actorRole, ...visible } = closure;
-  return { ...order, customerFaultClosure: visible };
 }

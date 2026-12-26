@@ -103,6 +103,8 @@ export function attachManualResolutions(
 /** 이 화면에서 "해결로 닫기"를 보여 줄지. 최종 판단은 서버가 다시 한다. */
 export function canManuallyResolve(issue: OrderOperationIssue, role: string | null | undefined) {
   if (issue.status !== 'OPEN') return false;
+  // 모르는 종류는 누가 닫아도 되는지 이 화면이 알 수 없다.
+  if (issue.type === 'UNKNOWN') return false;
   if (role === 'admin') return true;
   if (role !== 'seller') return false;
   return !ADMIN_ONLY_MANUAL_RESOLVE_TYPES.has(issue.type);

@@ -9,14 +9,21 @@ import {
 } from '@nestjs/common';
 import type { OrderCharge } from '@greenhub/shared';
 import { FirestoreService } from '../firestore/firestore.service';
-import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
+import {
+  OperationIssueWriterService,
+  type StagedOperationIssue,
+} from '../operations/operation-issue-writer.service';
 import { isPaymentHeld } from '../payments/_lib/payment-context-hold';
 import { paymentOnHoldRejection } from '../payments/_lib/payment-on-hold-rejection';
-import { isAllowedRedeliveryFee } from './dto/update-status.dto';
+import { redeliveryFailurePatch, stageRedeliveryFailure } from './_lib/redelivery-failure';
+import { isPayableStoredRedeliveryFee } from './dto/update-status.dto';
 import { isOrderCancellationInProgress } from './order-cancellation-state';
 import {
+  CHARGE_PAYMENT_REQUESTED_FIELD,
   isChargeForCurrentHold,
   isCurrentRedeliveryPaymentRequired,
+  isUnpayableCancelledCharge,
+  readChargeRevision,
 } from './redelivery-resume-gate';
 import { textField } from '../common/text-field';
 
@@ -35,10 +42,12 @@ export class OrderChargesService {
     requesterId: string;
     idempotencyKey: string;
   }) {
-    const chargeId = this.chargeId(input);
     const orderRef = this.firestore.doc(`orders/${input.orderId}`);
     let result: Record<string, unknown> | null = null;
+    let failureIssue: StagedOperationIssue | null = null;
     await this.firestore.runTransaction(async (tx: any) => {
+      // 재시도되면 앞 시도의 결과를 남기지 않는다.
+      failureIssue = null;
       const orderSnap = await tx.get(orderRef);
       if (!orderSnap.exists || orderSnap.data()?.['storeId'] !== input.storeId) {
         throw new NotFoundException('주문을 찾을 수 없습니다.');
@@ -87,13 +96,27 @@ export class OrderChargesService {
           ) {
             throw new ConflictException('현재 배송 보류와 기존 결제 기록이 일치하지 않습니다.');
           }
-          result = this.withPaymentParams(previousCharge);
+          result = this.withPaymentParams(
+            this.openChargePayment(tx, previousChargeId, previousCharge),
+          );
           return;
         }
-        result = await this.escalateRepeatedFailure(tx, orderRef, order, input, heldAt);
+        // 보류를 저장할 때 이미 남긴 기록이다. 그 기록이 없는 예전 보류만 여기서 새로 남긴다.
+        failureIssue = await stageRedeliveryFailure(this.issueWriter, tx, {
+          order,
+          orderId: input.orderId,
+          heldAt,
+        });
+        failureIssue.write();
+        tx.update(orderRef, {
+          ...redeliveryFailurePatch(failureIssue, heldAt),
+          updatedAt: this.firestore.Timestamp.now(),
+        });
+        result = failureIssue.issue;
         return;
       }
 
+      const chargeId = this.chargeId(input, readChargeRevision(order));
       const chargeRef = this.firestore.doc(`orderCharges/${chargeId}`);
       const existing = await tx.get(chargeRef);
       if (existing.exists) {
@@ -102,7 +125,7 @@ export class OrderChargesService {
         if (!isChargeForCurrentHold({ ...order, id: input.orderId }, existingCharge, chargeId)) {
           throw new ConflictException('기존 결제 기록이 현재 배송 보류와 일치하지 않습니다.');
         }
-        result = this.withPaymentParams(existingCharge);
+        result = this.withPaymentParams(this.openChargePayment(tx, chargeId, existingCharge));
         tx.update(orderRef, {
           redeliveryChargeId: chargeId,
           redeliveryChargeHoldAt: heldAt,
@@ -110,8 +133,8 @@ export class OrderChargesService {
         });
         return;
       }
-      const amount = Number(hold['redeliveryFee'] ?? 0);
-      if (!Number.isFinite(amount) || amount <= 0 || !isAllowedRedeliveryFee(amount)) {
+      const amount: unknown = hold['redeliveryFee'];
+      if (!isPayableStoredRedeliveryFee(amount)) {
         throw new BadRequestException('재배송비 금액이 올바르지 않습니다.');
       }
       const now = this.firestore.Timestamp.now();
@@ -144,58 +167,45 @@ export class OrderChargesService {
         updatedAt: now,
       });
     });
+    this.issueWriter.alertIfOpened(failureIssue);
     return result!;
   }
 
-  private async escalateRepeatedFailure(
-    tx: any,
-    orderRef: any,
-    order: Record<string, unknown>,
+  /**
+   * 손님에게 결제 정보를 다시 줄 때 그 시각을 남긴다. 오래된 청구라도 막 연 결제창이 끝나기 전에 닫거나 종결하지
+   * 않기 위해서다. 실패로 닫힌 청구는 PENDING으로 되돌린다. PENDING이어야 매분 작업과 손님 결제 확인이 웹훅 없이도
+   * 결제를 찾는다. PortOne은 결제가 끝나지 않은 결제 ID로 다시 결제할 수 있어 ID는 그대로 쓴다. 결제사에서 취소된
+   * 결제 ID는 다시 쓸 수 없으므로 거절한다.
+   */
+  private openChargePayment(tx: any, chargeId: string, charge: Record<string, any>) {
+    if (isUnpayableCancelledCharge(charge)) {
+      throw new ConflictException(
+        '취소된 재배송비 결제는 다시 결제할 수 없어요. 고객센터로 문의해 주세요.',
+      );
+    }
+    if (charge['status'] !== 'PENDING' && charge['status'] !== 'FAILED') return charge;
+    const now = this.firestore.Timestamp.now();
+    const reopened =
+      charge['status'] === 'FAILED' ? { status: 'PENDING', failedAt: null, updatedAt: now } : {};
+    tx.update(this.firestore.doc(`orderCharges/${chargeId}`), {
+      ...reopened,
+      [CHARGE_PAYMENT_REQUESTED_FIELD]: now,
+    });
+    return { ...charge, ...reopened };
+  }
+
+  private chargeId(
     input: {
       storeId: string;
       orderId: string;
       requesterId: string;
       idempotencyKey: string;
     },
-    heldAt: string,
+    revision: number,
   ) {
-    const now = this.firestore.Timestamp.now();
-    const issue = await this.issueWriter.createOrMergeIssue(
-      {
-        storeId: input.storeId,
-        orderId: input.orderId,
-        paymentId: null,
-        type: 'REDELIVERY_FAILED',
-        status: 'OPEN',
-        severity: 'warning',
-        title: '고객 사유 재배송 실패',
-        message: '유료 재배송까지 실패하여 운영 확인이 필요합니다.',
-        idempotencyKey: `redelivery-failed:${input.orderId}`,
-        latestSnapshot: {
-          orderStatus: order['status'],
-          redeliveryChargeId: order['redeliveryChargeId'],
-          failureStage: 'paid_redelivery_failed',
-        },
-      },
-      tx,
-    );
-    tx.update(orderRef, {
-      redeliveryFailureIssueId: issue.id,
-      redeliveryFailureHoldAt: heldAt,
-      requiresOperationalReview: true,
-      updatedAt: now,
-    });
-    return issue;
-  }
-
-  private chargeId(input: {
-    storeId: string;
-    orderId: string;
-    requesterId: string;
-    idempotencyKey: string;
-  }) {
+    const base = `${input.storeId}:${input.orderId}:${input.requesterId}:${input.idempotencyKey}`;
     return createHash('sha256')
-      .update(`${input.storeId}:${input.orderId}:${input.requesterId}:${input.idempotencyKey}`)
+      .update(revision > 0 ? `${base}:revision-${revision}` : base)
       .digest('hex')
       .slice(0, 32);
   }

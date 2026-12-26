@@ -8,6 +8,7 @@ import {
   PRODUCT_PICK_CRITERIA_MAX,
   PRODUCT_PICK_CRITERION_MAX_LENGTH,
   type ProductNotice,
+  type ProductPhotoKind,
 } from '@greenhub/shared';
 import { Type } from 'class-transformer';
 import {
@@ -18,15 +19,18 @@ import {
   IsEnum,
   IsInt,
   IsNotEmpty,
+  IsObject,
   IsOptional,
   IsString,
   Matches,
   Max,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { OPTION_STOCK_ID_PATTERN } from '../../option-stocks/option-stock.fields';
+import { IsProductImageUrl } from '../validators/product-image-url';
 
 // 팔도감 벤치마킹 비교용 상품 추가 정보(packages/shared benchmark.types.ts ProductExtras).
 // 모두 선택이며, 없으면 기존 상품과 같다.
@@ -147,6 +151,34 @@ export class ProductNoticeDto {
   csPhone?: string;
 }
 
+/** 보내지 않은 칸만 생략으로 본다. null은 '지우기'가 아니라 잘못된 값으로 거부한다. */
+function IsOmittable(): PropertyDecorator {
+  return ValidateIf((_, value) => value !== undefined);
+}
+
+/** 사진 종류마다 상품 이미지 주소 하나. 목록은 shared의 PRODUCT_PHOTO_KINDS와 같다(모르는 종류는 거부된다). */
+export class ProductPhotoByKindDto implements Partial<Record<ProductPhotoKind, string>> {
+  @IsOmittable()
+  @IsProductImageUrl()
+  whole?: string;
+
+  @IsOmittable()
+  @IsProductImageUrl()
+  closeup?: string;
+
+  @IsOmittable()
+  @IsProductImageUrl()
+  scale?: string;
+
+  @IsOmittable()
+  @IsProductImageUrl()
+  packed?: string;
+
+  @IsOmittable()
+  @IsProductImageUrl()
+  placed?: string;
+}
+
 /** Create/UpdateProductDto가 상속한다. */
 export class ProductExtrasDto {
   @IsOptional()
@@ -201,6 +233,26 @@ export class ProductExtrasDto {
   @Matches(/\S/, { each: true, message: '고르는 기준은 빈칸만 쓸 수 없습니다.' })
   @MaxLength(PRODUCT_PICK_CRITERION_MAX_LENGTH, { each: true })
   pickCriteria?: string[];
+
+  /** 사진 종류. 통째로 바뀌며 빈 객체는 "지정 없음"이다. images와의 관계는 서비스가 확인한다. */
+  @IsOmittable()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ProductPhotoByKindDto)
+  photoByKind?: ProductPhotoByKindDto;
+}
+
+/** 사진 종류가 가리키는 주소가 images 안에 있고 서로 겹치지 않는지 확인한다. 문제가 있으면 메시지를 돌려준다. */
+export function findPhotoByKindConflict(
+  photoByKind: ProductPhotoByKindDto | undefined,
+  images: unknown,
+): string | null {
+  const urls = Object.values(photoByKind ?? {}).filter((url) => url !== undefined);
+  if (urls.some((url) => !Array.isArray(images) || !images.includes(url))) {
+    return '사진 종류는 이 상품에 올린 사진에만 지정할 수 있습니다.';
+  }
+  if (new Set(urls).size !== urls.length) return '사진 한 장에는 종류를 하나만 지정할 수 있습니다.';
+  return null;
 }
 
 /** 옵션 묶음·선택지 id가 상품 안에서 겹치지 않는지 확인한다. 문제가 있으면 메시지를 돌려준다. */

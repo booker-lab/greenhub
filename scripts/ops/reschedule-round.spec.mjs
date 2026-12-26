@@ -235,6 +235,15 @@ test('planReschedule: 밀린 일정·새 이름만 update로 내고 거부 조�
   assert.deepEqual(
     planReschedule({
       round: existingRound(),
+      inputs: inputsOf({ ROUND_SHIFT_DAYS: '7', ROUND_NAME: '11월 10일 배송 회차' }),
+      nowMillis: NOW,
+    }),
+    { schedule: shiftSchedule(CURRENT_SCHEDULE, 7) },
+  );
+  // 이름에 날짜가 없으면 새 이름 없이도 민다
+  assert.deepEqual(
+    planReschedule({
+      round: existingRound({ name: '11월 특별 회차' }),
       inputs: inputsOf({ ROUND_SHIFT_DAYS: '7' }),
       nowMillis: NOW,
     }),
@@ -267,6 +276,23 @@ test('planReschedule: 밀린 일정·새 이름만 update로 내고 거부 조�
   ];
   for (const [round, roundInputs, nowMillis, pattern] of rejects) {
     assert.throws(() => planReschedule({ round, inputs: roundInputs, nowMillis }), pattern);
+  }
+});
+
+test('planReschedule: 이름에 날짜가 있는데 새 이름이 없으면 멈추고 새 이름을 달라고 한다', () => {
+  const inputs = inputsOf({ ROUND_SHIFT_DAYS: '7' });
+  for (const name of ['11월 10일 배송 회차', '11월10일 배송', '배송 11/10']) {
+    assert.throws(
+      () => planReschedule({ round: existingRound({ name }), inputs, nowMillis: NOW }),
+      /ROUND_NAME에 새 이름/,
+      name,
+    );
+  }
+  for (const name of ['11월 특별 회차', '2026 가을 회차', undefined]) {
+    assert.doesNotThrow(
+      () => planReschedule({ round: existingRound({ name }), inputs, nowMillis: NOW }),
+      String(name),
+    );
   }
 });
 
@@ -336,9 +362,20 @@ test('reschedule: 일정 5개를 21일 뒤로 밀고 이름을 바꾸며 updated
   assert.match(h.output(), /after\.deliveryEndAt: 2026-12-01 09:00 KST/);
 });
 
-test('reschedule: 이름 없이 명시 일정만 주면 schedule·updatedAt만 바꾼다', async () => {
+test('reschedule: 이름에 날짜가 있는데 일정만 주면 아무것도 쓰지 않고 exit 1', async () => {
   const h = harness({
     seed: seeded(),
+    env: { ROUND_MODE: 'reschedule', ROUND_SHIFT_DAYS: '21' },
+  });
+  assert.equal(await h.run(), 1);
+  assert.match(h.output(), /ROUND_NAME에 새 이름/);
+  assert.deepEqual(h.fake.writes, []);
+  assert.equal(auditsOf(h).length, 0);
+});
+
+test('reschedule: 날짜가 없는 이름이면 명시 일정만으로 schedule·updatedAt만 바꾼다', async () => {
+  const h = harness({
+    seed: seeded({ name: '11월 특별 회차' }),
     env: {
       ROUND_MODE: 'reschedule',
       ROUND_SCHEDULE:
@@ -347,9 +384,9 @@ test('reschedule: 이름 없이 명시 일정만 주면 schedule·updatedAt만 �
   });
   assert.equal(await h.run(), 0);
   assert.deepEqual(Object.keys(h.fake.writes[0][2]).sort(), ['schedule', 'updatedAt']);
-  assert.equal(h.fake.docs.get(`saleRounds/${ROUND}`).name, '11월 10일 배송 회차');
+  assert.equal(h.fake.docs.get(`saleRounds/${ROUND}`).name, '11월 특별 회차');
   assert.equal(auditsOf(h)[0].detail.shiftDays, null);
-  assert.equal(auditsOf(h)[0].detail.after.name, '11월 10일 배송 회차');
+  assert.equal(auditsOf(h)[0].detail.after.name, '11월 특별 회차');
 });
 
 test('reschedule: 새 이름이 같은 매장의 살아 있는 다른 회차와 같으면 아무것도 바꾸지 않고 exit 1', async () => {

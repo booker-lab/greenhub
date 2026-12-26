@@ -11,19 +11,61 @@ export class ApiError extends Error {
   }
 }
 
-/** Railway API에 인증 헤더를 붙여 fetch. 응답 검사 없이 raw Response 반환. */
+/** 조회(GET)를 기다리는 시간. */
+export const API_READ_TIMEOUT_MS = 30_000;
+/** 저장·처리 요청을 기다리는 시간. 주문이 많은 회차 취소처럼 서버가 오래 일하는 요청이 있어 넉넉히 둔다. */
+export const API_WRITE_TIMEOUT_MS = 120_000;
+
+/** 조회 응답을 받지 못했을 때 보여줄 안내(손님 앱과 같은 문구). */
+export const CONNECTION_UNSTABLE_MESSAGE = '연결이 불안정해요. 잠시 후 다시 시도해 주세요.';
+/** 저장·처리 응답을 받지 못했을 때 보여줄 안내. 서버에서는 처리됐을 수 있다. */
+export const WRITE_RESULT_UNKNOWN_MESSAGE =
+  '처리됐는지 확인하지 못했어요. 다시 누르기 전에 지금 상태를 먼저 확인해 주세요.';
+
+/**
+ * 서버 응답을 받지 못했다(연결 끊김·시간 초과). `status`가 없어 "거절"이 아니라 "결과 모름"으로 다룬다.
+ * `.message`는 화면에 그대로 보여도 되는 한국어 안내.
+ */
+export class ApiConnectionError extends Error {
+  constructor(method: string | undefined, cause: unknown) {
+    super(isRead(method) ? CONNECTION_UNSTABLE_MESSAGE : WRITE_RESULT_UNKNOWN_MESSAGE, { cause });
+    this.name = 'ApiConnectionError';
+  }
+}
+
+function isRead(method = 'GET'): boolean {
+  return method.toUpperCase() === 'GET';
+}
+
+export type ApiRequestOptions = RequestInit & {
+  /** 응답을 기다리는 시간. 빼면 조회·저장 기본값을 쓴다. */
+  timeoutMs?: number;
+};
+
+/**
+ * Railway API에 인증 헤더를 붙여 fetch. 응답 검사 없이 raw Response 반환.
+ * 연결이 끊기거나 시간 안에 응답이 없으면 `ApiConnectionError`를 던진다. 부른 쪽이 signal로 멈춘 요청은
+ * 원래 오류를 그대로 던진다.
+ */
 export async function apiFetch(
   path: string,
   token: string,
-  options: RequestInit = {},
+  { timeoutMs, ...options }: ApiRequestOptions = {},
 ): Promise<Response> {
+  const timeout = AbortSignal.timeout(
+    timeoutMs ?? (isRead(options.method) ? API_READ_TIMEOUT_MS : API_WRITE_TIMEOUT_MS),
+  );
   return fetch(`${getApiBaseUrl()}${path}`, {
     ...options,
+    signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
       ...options.headers,
     },
+  }).catch((error: unknown) => {
+    if (options.signal?.aborted) throw error;
+    throw new ApiConnectionError(options.method, error);
   });
 }
 
@@ -47,23 +89,28 @@ export function apiErrorMessage(status: number, bodyMessage: unknown, method = '
   const message =
     typeof bodyMessage === 'string' || Array.isArray(bodyMessage) ? String(bodyMessage).trim() : '';
   if (message && (status < 500 || HANGUL.test(message))) return message;
-  return method.toUpperCase() === 'GET' ? SERVER_LOAD_FAILED_MESSAGE : SERVER_SAVE_FAILED_MESSAGE;
+  return isRead(method) ? SERVER_LOAD_FAILED_MESSAGE : SERVER_SAVE_FAILED_MESSAGE;
 }
 
 /**
  * apiFetch + 응답 검사 + JSON 파싱을 묶은 헬퍼.
  * 2xx가 아니면 `apiErrorMessage`로 고른 문구와 상태코드를 담아 `ApiError`를 던진다.
  * 본문이 없으면 빈 객체를 반환(상태 변경 PATCH 등 응답 바디 없는 경우 대응).
+ * 조회 본문을 받다가 연결이 끊기면 빈 결과로 속이지 않고 `ApiConnectionError`를 던진다.
  */
 export async function apiJson<T = unknown>(
   path: string,
   token: string,
-  options: RequestInit = {},
+  options: ApiRequestOptions = {},
 ): Promise<T> {
   const res = await apiFetch(path, token, options);
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { message?: unknown } | null;
     throw new ApiError(res.status, apiErrorMessage(res.status, body?.message, options.method));
   }
-  return (await res.json().catch(() => ({}))) as T;
+  return (await res.json().catch((error: unknown) => {
+    // 2xx를 받은 저장 요청은 이미 처리됐으므로 본문을 잃어도 실패로 바꾸지 않는다.
+    if (error instanceof SyntaxError || !isRead(options.method)) return {};
+    throw options.signal?.aborted ? error : new ApiConnectionError(options.method, error);
+  })) as T;
 }

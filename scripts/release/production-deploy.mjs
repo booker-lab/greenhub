@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /**
  * 운영 배포 실행기. `.github/workflows/production-deploy.yml`이 단계마다 부른다.
- * 사람이 채팅·콘솔에서 하던 "검증된 SHA → API → 프런트 3개" 배포를 같은 순서·같은 확인으로 자동화한다.
+ * 사람이 채팅·콘솔에서 하던 "검증된 SHA → API → 앱" 배포를 같은 순서·같은 확인으로 자동화한다.
  *
  *   node scripts/release/production-deploy.mjs verify-e2e --sha=<40자리> --run-id=<E2E run ID>
  *   node scripts/release/production-deploy.mjs railway    --sha=<40자리>
  *   node scripts/release/production-deploy.mjs cloudrun   --sha=<40자리> --api-base=<운영 API 주소>
  *   node scripts/release/production-deploy.mjs health     --sha=<40자리> [--api-base=<운영 API 주소>]
- *   node scripts/release/production-deploy.mjs vercel     --sha=<40자리> --app=consumer|seller|driver [--require-build=true]
+ *   node scripts/release/production-deploy.mjs vercel     --sha=<40자리> --app=consumer|seller|driver [--require-build=true] \
+ *        [--target-dir=<지정 SHA를 checkout한 폴더>]
  *
  * `--require-build=true`는 환경 변수만 바꾸고 같은 SHA로 다시 배포할 때 쓴다. 앱 빌드 생략 규칙을 건너뛰어
  * (`skipIgnoreBuildStep=1`) 반드시 새로 빌드하고, 그래도 생략되면 실패한다. 없으면 생략 규칙을 따른다.
@@ -16,7 +17,7 @@
  * - verify-e2e: GITHUB_TOKEN(actions:read)
  * - railway: RAILWAY_TOKEN(운영 환경 project token), RAILWAY_API_SERVICE_ID
  * - cloudrun: gcloud가 이미 인증돼 있어야 한다(workflow는 Workload Identity Federation, 키 파일 없음).
- * - vercel: VERCEL_PRODUCTION_TOKEN(팀 범위)
+ * - vercel: VERCEL_PRODUCTION_TOKEN(팀 범위). 배포 뒤 운영 도메인이 그 배포를 가리키는지도 읽어 확인한다.
  *
  * 각 명령은 JSON 한 줄을 출력하고, 실패하면 exit 1.
  */
@@ -24,6 +25,11 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
+import {
+  decideForChangedFiles,
+  listChangedFiles,
+  resolveAppSourceDirs,
+} from '../vercel/ignore-build.mjs';
 import { PREVIEW_APPS, VERCEL_API_ORIGIN, VERCEL_TEAM_ID } from '../wait-preview-deploy.mjs';
 import {
   CLOUD_RUN_PRODUCTION,
@@ -46,6 +52,7 @@ const SHA_PATTERN = /^[0-9a-f]{40}$/;
 const POLL_INTERVAL_MS = 10_000;
 const DEPLOY_TIMEOUT_MS = 25 * 60_000;
 const HEALTH_TIMEOUT_MS = 5 * 60_000;
+const DOMAIN_TIMEOUT_MS = 3 * 60_000;
 
 const RAILWAY_PENDING = new Set(['QUEUED', 'WAITING', 'INITIALIZING', 'BUILDING', 'DEPLOYING']);
 const VERCEL_PENDING = new Set(['QUEUED', 'INITIALIZING', 'BUILDING']);
@@ -458,10 +465,189 @@ export function buildVercelProductionBody({ app, sha }) {
   };
 }
 
+async function vercelGet({ path, params = {}, token, fetchImpl, label }) {
+  const query = new URLSearchParams({ teamId: VERCEL_TEAM_ID, ...params });
+  return readJson(
+    await fetchImpl(`${VERCEL_API_ORIGIN}${path}?${query}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+    label,
+  );
+}
+
+/** 앱의 운영 도메인이 지금 가리키는 Vercel 배포 ID. */
+export async function readDomainDeploymentId({ app, token, fetchImpl = fetch }) {
+  const { hostname } = new URL(PRODUCTION_TARGETS[app]);
+  const alias = await vercelGet({
+    path: `/v4/aliases/${hostname}`,
+    token,
+    fetchImpl,
+    label: `Vercel ${app} 운영 도메인 조회`,
+  });
+  return alias.deploymentId ?? alias.deployment?.id ?? null;
+}
+
+async function readDeploymentSha({ app, deploymentId, token, fetchImpl }) {
+  const deployment = await vercelGet({
+    path: `/v13/deployments/${deploymentId}`,
+    token,
+    fetchImpl,
+    label: `Vercel ${app} 배포 조회`,
+  });
+  return assertSha(deployment.meta?.githubCommitSha ?? deployment.gitSource?.sha);
+}
+
+/** 앱의 운영 도메인이 지금 서비스하는 배포와 그 Git SHA. */
+async function readServedDeployment({ app, token, fetchImpl }) {
+  const deploymentId = await readDomainDeploymentId({ app, token, fetchImpl });
+  if (!deploymentId) throw new Error(`Vercel ${app} 운영 도메인에 연결된 배포가 없습니다.`);
+  return { deploymentId, sha: await readDeploymentSha({ app, deploymentId, token, fetchImpl }) };
+}
+
+/** 앱의 운영 도메인이 지금 서비스하는 배포의 Git SHA. */
+export async function readDomainSha({ app, token, fetchImpl = fetch }) {
+  return (await readServedDeployment({ app, token, fetchImpl })).sha;
+}
+
+const TOOL_ROOT = fileURLToPath(new URL('../../', import.meta.url));
+
+/**
+ * 두 SHA에서 이 앱의 빌드 내용이 같은가. Vercel이 빌드를 생략할지 정하는 규칙(`scripts/vercel/ignore-build.mjs`)과
+ * 같은 함수로 판정한다. 비교할 수 없으면 던진다.
+ * repositoryRoot는 두 SHA가 모두 있는 저장소, targetRoot는 `to`를 checkout한 폴더(앱 의존 관계를 읽는다)다.
+ */
+export async function compareAppContent({
+  app,
+  from,
+  to,
+  repositoryRoot = TOOL_ROOT,
+  targetRoot = TOOL_ROOT,
+}) {
+  if (from === to) return true;
+  const changedFiles = listChangedFiles({ repositoryRoot, baseSha: from, headSha: to });
+  const { relevant, complete } = resolveAppSourceDirs({ repositoryRoot: targetRoot, app });
+  if (!complete) throw new Error('앱이 쓰는 패키지 목록을 읽지 못했습니다.');
+  return !decideForChangedFiles({ app, changedFiles, appSourceDirs: relevant }).build;
+}
+
+/**
+ * 운영 도메인이 기대한 배포를 가리킬 때까지 기다린다. READY는 빌드가 끝났다는 뜻일 뿐이고, 대시보드에서
+ * 즉시 되돌리기(Instant Rollback)를 쓴 뒤에는 새 배포가 운영 도메인에 저절로 연결되지 않는다.
+ */
+async function waitDomainDeployment({
+  app,
+  deploymentId,
+  token,
+  fetchImpl,
+  sleep,
+  timeoutMs,
+  intervalMs,
+}) {
+  const { hostname } = new URL(PRODUCTION_TARGETS[app]);
+  const deadline = Date.now() + timeoutMs;
+  let last;
+  for (;;) {
+    try {
+      const current = await readDomainDeploymentId({ app, token, fetchImpl });
+      if (current === deploymentId) return;
+      last = current ?? '연결된 배포 없음';
+    } catch (error) {
+      last = error instanceof Error ? error.message : String(error);
+    }
+    if (Date.now() > deadline) {
+      throw new Error(
+        `Vercel ${app} 운영 도메인 ${hostname}이(가) ${deploymentId}을(를) 가리키는지 확인하지 못했습니다` +
+          `(지금: ${last}). 손님·판매자·기사에게는 아직 이 배포가 보이지 않을 수 있습니다. ` +
+          `이 배포는 지정한 SHA로 빌드됐습니다. Vercel 대시보드의 Deployments에서 ${deploymentId}을(를) Promote to Production한 뒤 같은 범위를 다시 실행하세요.`,
+      );
+    }
+    await sleep(intervalMs);
+  }
+}
+
+/** 마지막으로 빌드가 끝난(READY) 운영 배포. 안내 문구에만 쓴다. */
+async function readLatestProductionDeployment({ app, projectId, token, fetchImpl }) {
+  const { deployments = [] } = await vercelGet({
+    path: '/v7/deployments',
+    params: { projectId, target: 'production', state: 'READY', limit: '1' },
+    token,
+    fetchImpl,
+    label: `Vercel ${app} 운영 배포 목록 조회`,
+  });
+  const deploymentId = deployments[0]?.uid ?? deployments[0]?.id;
+  if (!deploymentId) throw new Error(`Vercel ${app}의 마지막 운영 배포를 찾지 못했습니다.`);
+  return { deploymentId, sha: await readDeploymentSha({ app, deploymentId, token, fetchImpl }) };
+}
+
+/**
+ * 취소(CANCELED)된 배포를 판정한다. 빌드 생략 규칙이 멈춘 것과 사람이 취소한 것은 상태가 같다. Vercel 응답의
+ * `readyStateReason`은 공식 명세에 값의 뜻이 없어 근거로 쓰지 않고, 운영 도메인이 지금 서비스하는 내용이 지정 SHA와
+ * 같은지 직접 비교한다. 같을 때만 생략으로 본다. 다르거나 확인하지 못하면 던진다.
+ */
+async function resolveCanceled({
+  app,
+  sha,
+  projectId,
+  deploymentId,
+  token,
+  fetchImpl,
+  sleep,
+  timeoutMs,
+  intervalMs,
+  isSameContent,
+}) {
+  const { hostname } = new URL(PRODUCTION_TARGETS[app]);
+  const deadline = Date.now() + timeoutMs;
+  let served;
+  for (;;) {
+    try {
+      served = await readServedDeployment({ app, token, fetchImpl });
+      break;
+    } catch (error) {
+      if (Date.now() > deadline) throw error;
+      await sleep(intervalMs);
+    }
+  }
+  const now = `운영 도메인 ${hostname}은(는) ${served.deploymentId}(${served.sha.slice(0, 8)})을(를) 서비스합니다.`;
+  let same;
+  try {
+    same = await isSameContent({ app, from: served.sha, to: sha });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `Vercel ${app} 배포 ${deploymentId}이(가) 취소됐고, 운영에 떠 있는 내용이 지정 SHA와 같은지 확인하지 못했습니다(${reason}). ${now}`,
+    );
+  }
+  if (same) {
+    return {
+      app,
+      status: 'skipped',
+      deploymentId,
+      servedDeploymentId: served.deploymentId,
+      sameContentAs: served.sha,
+      reason: '앱 변경 없음(빌드 생략)',
+    };
+  }
+  let latest = null;
+  try {
+    const candidate = await readLatestProductionDeployment({ app, projectId, token, fetchImpl });
+    if (await isSameContent({ app, from: candidate.sha, to: sha })) latest = candidate;
+  } catch {
+    // 안내를 좁히는 데만 쓰므로 읽지 못해도 아래 일반 안내로 실패한다.
+  }
+  const next = latest
+    ? `${latest.deploymentId}(${latest.sha.slice(0, 8)})의 내용이 지정 SHA와 같습니다. 이 버전을 낼 것이면 ` +
+      `Vercel 대시보드의 Deployments에서 ${latest.deploymentId}을(를) Promote to Production한 뒤 같은 범위를 다시 실행하세요.`
+    : '누가 취소했거나 예전 버전으로 되돌린 상태일 수 있습니다. 어느 버전을 낼지 먼저 정하세요.';
+  throw new Error(
+    `Vercel ${app}에 바뀐 내용이 있는데 빌드가 취소됐습니다(${deploymentId}). ${now} ${next}`,
+  );
+}
+
 /**
  * Vercel 운영 배포를 지정 SHA의 Git 원본으로 만들고 끝날 때까지 기다린다.
- * CANCELED는 앱 빌드 생략 규칙(`scripts/vercel/ignore-build.mjs`)이 "이 앱은 바뀐 것이 없다"고 판단한 경우라
- * 기존 운영 배포가 계속 서비스한다. 결과에 `skipped`로 남긴다.
+ * READY면 운영 도메인이 그 배포를 가리키는지 확인한 뒤에만 성공으로 끝낸다. CANCELED면 운영에 떠 있는 내용이 지정 SHA와
+ * 같을 때만 `skipped`로 남기고(`resolveCanceled`), 아니면 실패다.
  * `requireBuild`면 생성 요청에 `skipIgnoreBuildStep=1`을 붙여 생략 규칙을 건너뛰고 반드시 새로 빌드한다.
  */
 export async function deployVercel({
@@ -472,7 +658,9 @@ export async function deployVercel({
   fetchImpl = fetch,
   sleep = defaultSleep,
   timeoutMs = DEPLOY_TIMEOUT_MS,
+  domainTimeoutMs = DOMAIN_TIMEOUT_MS,
   intervalMs = POLL_INTERVAL_MS,
+  isSameContent = compareAppContent,
 }) {
   const body = buildVercelProductionBody({ app, sha });
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
@@ -513,6 +701,15 @@ export async function deployVercel({
       }
       const gitSha = deployment.meta?.githubCommitSha ?? deployment.gitSource?.sha ?? null;
       if (gitSha !== sha) throw new Error(`Vercel ${app} 배포 SHA 불일치: ${gitSha}`);
+      await waitDomainDeployment({
+        app,
+        deploymentId,
+        token,
+        fetchImpl,
+        sleep,
+        timeoutMs: domainTimeoutMs,
+        intervalMs,
+      });
       return { app, status: 'deployed', deploymentId, url: deployment.url ?? null };
     }
     if (state === 'CANCELED') {
@@ -522,7 +719,18 @@ export async function deployVercel({
           `Vercel ${app} 빌드가 생략됐습니다(${deploymentId}). --require-build는 새 빌드가 필요해 실패로 봅니다.`,
         );
       }
-      return { app, status: 'skipped', deploymentId, reason: '앱 변경 없음(빌드 생략)' };
+      return resolveCanceled({
+        app,
+        sha,
+        projectId: body.project,
+        deploymentId,
+        token,
+        fetchImpl,
+        sleep,
+        timeoutMs: domainTimeoutMs,
+        intervalMs,
+        isSameContent,
+      });
     }
     if (!VERCEL_PENDING.has(state)) {
       throw new Error(
@@ -596,6 +804,8 @@ export async function main(
         sha,
         token: requireEnv(env, 'VERCEL_PRODUCTION_TOKEN'),
         requireBuild: options['require-build'] === 'true',
+        isSameContent: (input) =>
+          compareAppContent({ ...input, targetRoot: options['target-dir'] || TOOL_ROOT }),
         fetchImpl,
         sleep,
       });

@@ -116,16 +116,31 @@ export declare const PRODUCT_NOTICE_FIELDS: readonly [{
     readonly label: "소비자 상담 전화";
     readonly maxLength: 20;
 }];
-export declare const PRODUCT_NOTICE_DEFAULT_ORIGIN = "\uAD6D\uB0B4\uC0B0(\uACBD\uAE30\uB3C4 \uC774\uCC9C)";
+/** 상품 분류에 맞는 원산지 기본값. 분류를 모르면 빈 문자열이다. */
+export declare function defaultNoticeOrigin(category: string | undefined): string;
 export declare const PRODUCT_NOTICE_DEFAULT_CERTIFICATION = "\uD574\uB2F9 \uC5C6\uC74C";
 /** 상품·매장·사업자 정보에서 오는 기본값 */
 export interface ProductNoticeFallback {
     itemName: string;
+    /** 원산지 기본값을 정하는 상품 분류 */
+    category: string | undefined;
     producer: string;
     csPhone: string;
 }
-/** 빈 칸(공백만 있는 칸 포함)을 기본값으로 채운 표시용 고시 값 */
+/** 빈 칸(공백만 있는 칸 포함)을 기본값으로 채운 표시용 고시 값. 기본값이 없는 원산지는 빈 문자열로 남는다. */
 export declare function resolveProductNotice(notice: ProductNotice | undefined, fallback: ProductNoticeFallback): Required<ProductNotice>;
+/**
+ * 상품 사진의 종류. `images`(첫 번째가 대표 사진)는 그대로 두고, 어떤 사진인지만 따로 알려 준다.
+ * 상세페이지 개편 D1(docs/specs/api/products.md "사진 종류").
+ */
+export declare const PRODUCT_PHOTO_KINDS: readonly ["whole", "closeup", "scale", "packed", "placed"];
+export type ProductPhotoKind = (typeof PRODUCT_PHOTO_KINDS)[number];
+export declare const PRODUCT_PHOTO_KIND_LABELS: Record<ProductPhotoKind, string>;
+/**
+ * `photoByKind`에서 지금 `images`에 있는 주소만 남긴다. 옛 화면이 `images`만 고치면 `photoByKind`가 낡을 수 있어
+ * 읽는 쪽은 저장값 대신 이 결과를 쓴다. 저장 문서를 그대로 넣어도 되고, 남는 것이 없으면 빈 객체다.
+ */
+export declare function resolvePhotoByKind(images: unknown, photoByKind: unknown): Partial<Record<ProductPhotoKind, string>>;
 export interface ProductExtras {
     size?: ProductSize;
     light?: LightLevel;
@@ -143,6 +158,8 @@ export interface ProductExtras {
      * 손님 상세페이지 "이렇게 골라 보내드려요"에 그대로 나간다. 기준에 맞는 꽃은 항상 구할 수 있다는 전제다.
      */
     pickCriteria?: string[];
+    /** 사진 종류마다 `images`에 있는 주소 하나. 읽을 때는 `resolvePhotoByKind`를 거친다. */
+    photoByKind?: Partial<Record<ProductPhotoKind, string>>;
 }
 export declare const PRODUCT_PICK_CRITERIA_MAX = 8;
 export declare const PRODUCT_PICK_CRITERION_MAX_LENGTH = 40;

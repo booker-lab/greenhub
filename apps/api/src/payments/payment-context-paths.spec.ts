@@ -135,6 +135,8 @@ function makeWorld(configValues: Record<string, string>, override: Data = {}) {
       retention as never,
       refunds,
       undefined,
+      undefined,
+      undefined,
       config,
     );
     const charges = new OrderChargePaymentService(
@@ -1857,14 +1859,10 @@ describe('결제 확정 경로별 PortOne 상점·통화·채널 확인', () => 
       });
     });
 
-    it('결제된 뒤 취소된 청구는 409, 결제 전 취소로 닫힌 청구는 FAILED로만 답한다', async () => {
-      const paid = makeWorld(PRODUCTION);
-      seedCharge(paid, {}, { status: 'PAID', providerCancelledAt: new Date(START) });
-      await expect(requestRedeliveryPayment(paid)).rejects.toMatchObject({ status: 409 });
-
-      const failed = makeWorld(PRODUCTION);
-      seedCharge(failed, {}, { status: 'FAILED', providerCancelledAt: new Date(START) });
-      await expect(requestRedeliveryPayment(failed)).resolves.toMatchObject({ status: 'FAILED' });
+    it.each(['PAID', 'FAILED'])('결제사에서 취소된 청구는 %s여도 409', async (status) => {
+      const world = makeWorld(PRODUCTION);
+      seedCharge(world, {}, { status, providerCancelledAt: new Date(START) });
+      await expect(requestRedeliveryPayment(world)).rejects.toMatchObject({ status: 409 });
     });
   });
 

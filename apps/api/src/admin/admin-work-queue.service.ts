@@ -16,16 +16,15 @@ import { FirestoreService } from '../firestore/firestore.service';
 import { OperationsService } from '../operations/operations.service';
 import { DELIVERY_HOLD_REASONS } from '../orders/dto/update-status.dto';
 import { CANCELLATION_IN_PROGRESS_STATUSES } from '../orders/order-cancellation-state';
+import { isCurrentRedeliveryPaymentRequired } from '../orders/redelivery-resume-gate';
 import {
-  isStalledRefundingCancellation,
+  isStoppedCancellation,
   STALLED_CANCELLATION_CLAIM_GRACE_MS,
-  STALLED_CANCELLATION_UPDATED_AT_GRACE_MS,
   stalledCancellationPath,
 } from '../payments/_lib/stalled-cancellation';
 import {
   cancellationLeaseExpiryMillis,
   type SaleRoundRecord,
-  timestampMillis,
 } from '../sale-rounds/sale-round-state.contract';
 import { summarizeAdminPayouts } from './_lib/admin-settlements-query';
 import { isoOrNull } from './_lib/iso-or-null';
@@ -41,29 +40,6 @@ export const ADMIN_WORK_QUEUE_ITEM_LIMIT = 20;
 export const ADMIN_WORK_QUEUE_SCAN_LIMIT = 500;
 
 const text = (value: unknown) => (typeof value === 'string' && value !== '' ? value : null);
-
-/**
- * 사람이 봐야 하는 취소인지.
- * - REFUND_FAILED·LOCAL_FAILED: 실패로 멈췄다.
- * - REFUNDING: 10분 작업의 멈춘 취소 알림과 같은 판정(환불 소유 기한 + 10분, 없으면 마지막 기록 + 30분).
- * - LOCAL_PENDING: 환불 뒤 같은 요청 안에서 끝나는 단계라 소유 기한이 없다. 위와 같이 마지막 기록 + 30분으로 본다.
- */
-export function isStoppedCancellation(order: DocRecord, nowMs: number): boolean {
-  const cancellation = order['cancellation'] as DocRecord | null | undefined;
-  switch (cancellation?.['status']) {
-    case 'REFUND_FAILED':
-    case 'LOCAL_FAILED':
-      return true;
-    case 'REFUNDING':
-      return isStalledRefundingCancellation(order, nowMs);
-    case 'LOCAL_PENDING': {
-      const updatedAt = timestampMillis(cancellation['updatedAt']);
-      return !(nowMs < updatedAt + STALLED_CANCELLATION_UPDATED_AT_GRACE_MS);
-    }
-    default:
-      return false;
-  }
-}
 
 /**
  * 재배송비 환불이 멈췄는지. 10분 작업은 기한(refundClaim.expiresAt)이 지난 환불을 이어받고, 더 이어받지 않을 때는
@@ -271,10 +247,16 @@ export class AdminWorkQueueService {
   }
 
   private async readHeldOrders(): Promise<AdminWorkQueueListSection<Unnamed<AdminHeldOrderRow>>> {
-    const { docs, capped } = await this.scan(
-      this.firestore.collection('orders').where('status', '==', 'DELIVERY_HELD'),
+    const [held, preparing] = await Promise.all([
+      this.scan(this.firestore.collection('orders').where('status', '==', 'DELIVERY_HELD')),
+      this.scan(this.firestore.collection('orders').where('status', '==', 'PREPARING')),
+    ]);
+    // 재배송비를 기다리며 준비 중으로 돌아온 주문도 회차 완료를 막는 보류다(회차의 보류 수와 같은 기준).
+    const waitingPayment = preparing.docs.filter((doc) =>
+      isCurrentRedeliveryPaymentRequired(doc.data()),
     );
-    const rows = docs.map((doc) => {
+    const capped = held.capped || preparing.capped;
+    const rows = [...held.docs, ...waitingPayment].map((doc) => {
       const order = doc.data();
       const hold = order['deliveryHold'] as DocRecord | null | undefined;
       const reasonCode = hold?.['reasonCode'];

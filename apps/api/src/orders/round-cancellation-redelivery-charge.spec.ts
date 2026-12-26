@@ -2,6 +2,7 @@
 // 실제 RoundOrderLifecycleService·PaymentsService·환불 서비스를 연결하고 Firestore(OCC fake)와 PortOne만 가짜다.
 
 import { createOccFirestore } from '../../test/helpers/firestore-occ-fake';
+import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
 import { OrderChargePaymentService } from '../payments/order-charge-payment.service';
 import { PaymentRefundService } from '../payments/payment-refund.service';
 import { PaymentsService } from '../payments/payments.service';
@@ -452,7 +453,7 @@ describe('회차 취소와 재배송비 환불', () => {
       const real = new SettlementsService(
         world.occ.firestore as never,
         { get: () => undefined } as never,
-        { createOrMergeIssue: jest.fn().mockResolvedValue({ id: 'issue-1' }) } as never,
+        new OperationIssueWriterService(world.occ.firestore as never),
       );
       const reached = defer();
       const late = defer();

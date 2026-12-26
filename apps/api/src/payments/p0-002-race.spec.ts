@@ -31,6 +31,7 @@ type MockQuery = {
 
 type MockTransaction = {
   get(target: MockDocumentRef | MockQuery): Promise<unknown>;
+  getAll(...refs: MockDocumentRef[]): Promise<unknown[]>;
   set(ref: MockDocumentRef, data: Data): void;
   update(ref: MockDocumentRef, data: Data): void;
 };
@@ -125,6 +126,7 @@ function makeFirestore(initial: Record<string, Data>) {
                 )
               : target.get(),
           ),
+          getAll: (...refs) => Promise.all(refs.map((ref) => tx.get(ref))),
           set: jest.fn((ref: MockDocumentRef, data: Data) => pending.set(ref.path, data)),
           update: jest.fn((ref: MockDocumentRef, data: Data) => {
             const current = pending.get(ref.path) ?? records.get(ref.path) ?? {};

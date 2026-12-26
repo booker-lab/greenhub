@@ -2,7 +2,6 @@
 
 import {
   isNonRedeliverableHoldReason,
-  type OperationIssueActionType,
   type OperationIssueStatus,
   type Order,
 } from '@greenhub/shared';
@@ -11,12 +10,17 @@ import { LoadingButton } from '../../../../components/Button';
 import { STATUS_LABEL } from '../../_constants';
 import { HOLD_REASON_LABEL } from '../delivery-hold-form';
 import {
-  describeIssue,
   getAllowedOperationAction,
-  ISSUE_LABELS,
+  issueDescription,
+  issueTitle,
   type OrderOperationIssue,
+  RESEND_SMS_CHECK_GUIDE,
+  type ReadableActionType,
+  unreadableIssuesMessage,
 } from '../operation-issues';
+import { redeliveryFeeLabel, redeliveryFeePaidLabel } from '../redelivery-fee';
 import { Row } from './OrderRow';
+import { RedeliveryFeeControls, type RedeliveryFeeControlsProps } from './RedeliveryFeeControls';
 
 // ② 디자인 방향(D2·2026-11-01 결정): 카드는 그림자·바깥 테두리 없이 흰 면. 흰 카드 안의 기록 카드는 테두리 대신
 // --frame 면, 그 안 조치 기록은 흰 면이다. 상태는 점 + 글자(StatusDot). 나머지는 ① 값(radius·Group·Stack·Text) 유지.
@@ -37,7 +41,8 @@ const STATUS_LABELS: Record<OperationIssueStatus, string> = {
   RESOLVED: '해결',
   DISMISSED: '종료',
 };
-const ACTION_LABELS: Record<OperationIssueActionType, string> = {
+const ACTION_LABELS: Record<ReadableActionType, string> = {
+  UNKNOWN: '다른 조치',
   RETRY_REFUND: '환불 재시도',
   RESEND_SMS: '문자 재발송',
 };
@@ -73,7 +78,8 @@ function getRedeliveryPaymentPresentation(payment: Order['redeliveryPayment']) {
     };
   }
 
-  if (payment.status === 'PENDING') {
+  // 고객이 결제창을 연 적이 없거나 금액을 고친 뒤에는 결제 기록이 없지만(MISSING) 결제할 수 있다.
+  if (payment.status === 'PENDING' || payment.canPay) {
     return {
       label: '재배송비 결제 대기',
       description: '주문자의 재배송비 결제를 기다리는 중입니다.',
@@ -174,13 +180,13 @@ function IssueCard({
             className={TEXT}
             style={{ fontSize: 'var(--font-size-sm)', fontWeight: 'var(--fw-bold)' }}
           >
-            {ISSUE_LABELS[issue.type]}
+            {issueTitle(issue)}
           </p>
           <p
             className={TEXT}
             style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
           >
-            {describeIssue(issue.type, role)}
+            {issueDescription(issue, role)}
           </p>
         </div>
         <StatusDot tone={TONE[issueColor(issue)]}>{STATUS_LABELS[issue.status]}</StatusDot>
@@ -236,6 +242,14 @@ function IssueCard({
 
       {allowedAction && (
         <>
+          {allowedAction === 'RESEND_SMS' && (
+            <p
+              className={`${TEXT} mt-3 break-keep`}
+              style={{ fontSize: 'var(--font-size-sm)', fontWeight: 'var(--fw-bold)' }}
+            >
+              {RESEND_SMS_CHECK_GUIDE}
+            </p>
+          )}
           <LoadingButton
             measured
             variant={actionVariant}
@@ -261,15 +275,18 @@ function IssueCard({
 export function OrderOperationsSection({
   order,
   issues,
+  unreadableCount = 0,
   loading,
   actionIssueId,
   error,
   onReload,
   onAction,
   role,
+  feeControls,
 }: {
   order: Order;
   issues: OrderOperationIssue[];
+  unreadableCount?: number;
   loading: boolean;
   actionIssueId: string | null;
   error: string | null;
@@ -277,7 +294,9 @@ export function OrderOperationsSection({
   onAction: (issue: OrderOperationIssue) => Promise<void>;
   /** 로그인한 역할. 관리자만 닫는 기록의 설명 문장을 역할에 맞게 고른다. */
   role: string | null;
+  feeControls: Pick<RedeliveryFeeControlsProps, 'busy' | 'locked' | 'onCommand'>;
 }) {
+  const feePaidLabel = redeliveryFeePaidLabel(order.redeliveryPayment);
   return (
     <>
       <RedeliveryPaymentPanel payment={order.redeliveryPayment} />
@@ -319,14 +338,8 @@ export function OrderOperationsSection({
               label="고객 책임"
               value={order.deliveryHold.customerResponsible ? '해당' : '해당 없음'}
             />
-            <Row
-              label="재배송비"
-              value={
-                order.deliveryHold.redeliveryFee === null
-                  ? '아직 정해지지 않음'
-                  : `${order.deliveryHold.redeliveryFee.toLocaleString('ko-KR')}원`
-              }
-            />
+            <Row label="재배송비" value={redeliveryFeeLabel(order.deliveryHold)} highlight />
+            {feePaidLabel && <Row label="재배송비 결제" value={feePaidLabel} highlight />}
             <Row
               label="다음 고객 연락"
               value={
@@ -345,12 +358,11 @@ export function OrderOperationsSection({
               highlight
             />
           </div>
-          <p
-            className={`${TEXT} mt-3`}
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-          >
-            재배송비는 주문자가 결제합니다. 판매자는 정해진 금액과 일정만 확인할 수 있습니다.
-          </p>
+          <RedeliveryFeeControls
+            fee={order.deliveryHold.redeliveryFee}
+            actions={order.redeliveryFeeActions}
+            {...feeControls}
+          />
         </div>
       )}
 
@@ -387,7 +399,16 @@ export function OrderOperationsSection({
             {error}
           </p>
         )}
-        {!loading && issues.length === 0 && (
+        {unreadableCount > 0 && (
+          <p
+            className={`${TEXT} mb-3`}
+            role="alert"
+            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-danger)' }}
+          >
+            {unreadableIssuesMessage(unreadableCount)}
+          </p>
+        )}
+        {!loading && !error && issues.length === 0 && unreadableCount === 0 && (
           <p
             className={TEXT}
             style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}

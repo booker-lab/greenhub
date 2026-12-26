@@ -2,17 +2,13 @@ import { ConflictException } from '@nestjs/common';
 import type { RedeliveryPaymentActionability, RedeliveryPaymentState } from '@greenhub/shared';
 import { isPaymentHeld } from '../payments/_lib/payment-context-hold';
 import { isProviderCancelled } from '../payments/_lib/provider-cancellation';
+import { timestampMillis } from '../sale-rounds/sale-round-state.contract';
 import { throwDriverOrderStateConflict } from './driver-order-error';
 import { isOrderCancellationInProgress } from './order-cancellation-state';
 
 type OrderRecord = Record<string, any>;
 
-const CHARGE_STATUSES = new Set<RedeliveryPaymentState>([
-  'PENDING',
-  'PAID',
-  'FAILED',
-  'REFUNDED',
-]);
+const CHARGE_STATUSES = new Set<RedeliveryPaymentState>(['PENDING', 'PAID', 'REFUNDED']);
 
 export function isCurrentRedeliveryPaymentRequired(order: OrderRecord): boolean {
   const hold = order['deliveryHold'] as OrderRecord | null | undefined;
@@ -49,6 +45,14 @@ function isReversedChargePayment(charge: OrderRecord): boolean {
   return charge['status'] === 'PAID' && isProviderCancelled(charge);
 }
 
+/**
+ * 결제되기 전에 결제사에서 전액 취소돼 닫힌 청구인지. 같은 결제 ID로는 다시 결제할 수 없으므로 손님에게 결제를 열지
+ * 않는다. 판매자가 금액을 정하거나 받지 않기로 하면 이 청구는 물러나고 새 청구는 새 결제 ID를 쓴다.
+ */
+export function isUnpayableCancelledCharge(charge: OrderRecord): boolean {
+  return charge['status'] === 'FAILED' && isProviderCancelled(charge);
+}
+
 export function isChargeForCurrentHold(
   order: OrderRecord,
   charge: OrderRecord,
@@ -71,7 +75,9 @@ export function isChargeForCurrentHold(
     charge['holdAt'] === holdAt &&
     charge['amount'] === fee &&
     typeof charge['portonePaymentId'] === 'string' &&
-    charge['portonePaymentId'].length > 0
+    charge['portonePaymentId'].length > 0 &&
+    // 판매자가 금액을 고치거나 받지 않기로 해 물러난 청구다. 금액이 다시 같아져도 되살리지 않는다.
+    (charge[CHARGE_SUPERSEDED_FIELD] === undefined || charge[CHARGE_SUPERSEDED_FIELD] === null)
   );
 }
 
@@ -172,16 +178,50 @@ export function resolveRedeliveryPaymentActionability(input: {
     return { ...base, status: 'MISMATCHED', canPay: false, paid: false, requiresRecovery: true };
   }
 
-  const status = CHARGE_STATUSES.has(charge['status'])
-    ? (charge['status'] as RedeliveryPaymentState)
-    : 'MISMATCHED';
+  if (isUnpayableCancelledCharge(charge)) {
+    return { ...base, status: 'FAILED', canPay: false, paid: false, requiresRecovery: true };
+  }
+
+  // 실패로 닫힌 청구도 지금 보류에 필요하면 다시 결제할 수 있다. 결제를 요청하면 PENDING으로 돌아가므로 응답도
+  // PENDING으로 답한다(손님 앱은 FAILED와 canPay를 함께 받지 않는다).
+  const stored = charge['status'] === 'FAILED' ? 'PENDING' : charge['status'];
+  const status = CHARGE_STATUSES.has(stored) ? (stored as RedeliveryPaymentState) : 'MISMATCHED';
   return {
     ...base,
     status,
     canPay: status === 'PENDING' && !cancelling && !onHold,
     paid: status === 'PAID',
-    requiresRecovery: status === 'FAILED' || status === 'REFUNDED' || status === 'MISMATCHED',
+    requiresRecovery: status === 'REFUNDED' || status === 'MISMATCHED',
   };
+}
+
+/** 판매자가 재배송비를 고치거나 받지 않기로 해 이 청구가 더는 쓰이지 않게 된 시각. 늦게 결제되면 환불한다. */
+export const CHARGE_SUPERSEDED_FIELD = 'supersededAt';
+
+/**
+ * 주문의 재배송비 청구를 새로 만들게 한 횟수. 손님 앱은 늘 같은 멱등 키를 보내므로 이 번호를 청구 ID에 섞어
+ * 물러난 청구와 결제 ID가 겹치지 않게 한다. 한 번도 고치지 않은 주문에는 없다(0).
+ */
+export const CHARGE_REVISION_FIELD = 'redeliveryChargeRevision';
+
+export function readChargeRevision(order: OrderRecord): number {
+  const revision = order[CHARGE_REVISION_FIELD];
+  return typeof revision === 'number' && Number.isSafeInteger(revision) && revision > 0
+    ? revision
+    : 0;
+}
+
+/** 손님이 이 청구의 결제 정보를 마지막으로 받아 간 시각(Timestamp). 받아 간 적이 만든 때뿐이면 없다. */
+export const CHARGE_PAYMENT_REQUESTED_FIELD = 'paymentRequestedAt';
+
+/**
+ * 손님이 이 청구를 마지막으로 결제하려 한 시각(epoch ms): 만든 때와 결제 정보를 다시 받아 간 때 가운데 늦은 쪽.
+ * 필요 없어진 청구를 닫는 24시간과 환불 없는 종결의 24시간을 여기서부터 센다. 만든 때를 읽을 수 없으면 NaN이다.
+ */
+export function chargePaymentActivityMs(charge: OrderRecord): number {
+  const createdAtMs = timestampMillis(charge['createdAt']);
+  const requestedAtMs = timestampMillis(charge[CHARGE_PAYMENT_REQUESTED_FIELD]);
+  return Number.isFinite(requestedAtMs) ? Math.max(createdAtMs, requestedAtMs) : createdAtMs;
 }
 
 function currentHoldAt(order: OrderRecord): string | null {
