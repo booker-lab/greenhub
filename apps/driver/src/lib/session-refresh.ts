@@ -16,7 +16,8 @@ import {
  *    수렴한다(#379).
  * 2) 앱을 켜 둔 동안 2분마다 세션을 다시 확인해 jwt callback이 토큰을 미리 갱신하게 한다.
  *    화면이 숨어 있는 동안은 건너뛰고 다시 보이면 즉시 한 번 확인한다. 확인이 실패해도 세션을
- *    비로그인으로 바꾸지 않고(약한 전파) 20초 뒤 한 번 더 확인하며, 새 토큰을 받았을 때만 화면 세션을 갱신한다.
+ *    비로그인으로 바꾸지 않고(약한 전파) 15초 간격으로 세 번까지 더 확인하며, 연결이 돌아오면 바로 확인한다.
+ *    새 토큰을 받았을 때만 화면 세션을 갱신한다.
  *    이 부분은 세 앱 공용이다(packages/shared/src/session-keepalive.ts).
  */
 
@@ -24,6 +25,7 @@ export {
   isAccessTokenRefreshOverdue,
   probedAccessToken,
   SESSION_KEEPALIVE_INTERVAL_MS,
+  SESSION_KEEPALIVE_RETRY_MAX,
   SESSION_KEEPALIVE_RETRY_MS,
   shouldSyncSessionAccessToken,
 } from '@greenhub/shared';
@@ -58,7 +60,7 @@ let requestActiveRecheck: (() => void) | null = null;
 
 /**
  * 세션을 직접 받은 곳(사진 대기열)이 쓸 토큰을 얻지 못했을 때(probedAccessToken이 null) 부른다. 켜져 있는 세션 유지가
- * SESSION_KEEPALIVE_RETRY_MS 뒤 한 번 확인한다. 이미 예약했거나 이번 주기에 했으면 더 하지 않는다.
+ * SESSION_KEEPALIVE_RETRY_MS 뒤부터 확인한다. 이미 예약했거나 이번 주기의 횟수를 다 썼으면 더 하지 않는다.
  */
 export function requestSessionRecheck(): void {
   requestActiveRecheck?.();

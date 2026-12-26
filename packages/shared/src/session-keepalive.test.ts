@@ -4,6 +4,7 @@ import {
   isAccessTokenRefreshOverdue,
   probedAccessToken,
   SESSION_KEEPALIVE_INTERVAL_MS,
+  SESSION_KEEPALIVE_RETRY_MAX,
   SESSION_KEEPALIVE_RETRY_MS,
   SESSION_PROBE_TIMEOUT_MS,
   shouldSyncSessionAccessToken,
@@ -49,9 +50,9 @@ describe('세션 유지', () => {
     stop();
   });
 
-  it('확인이 실패하면 화면 세션은 그대로 두고 20초 뒤 한 번만 더 확인한다', async () => {
-    // 확인 기한과 다시 확인할 때까지의 시간을 더해도 서버 회전 유예(60초) 안이다.
-    expect(SESSION_PROBE_TIMEOUT_MS + SESSION_KEEPALIVE_RETRY_MS).toBeLessThan(60_000);
+  it('확인이 실패하면 화면 세션은 그대로 두고 회전 유예 안에 세 번까지 더 확인한다', async () => {
+    // 마지막 재확인도 서버 회전 유예(60초) 안에 시작한다.
+    expect(SESSION_KEEPALIVE_RETRY_MS * SESSION_KEEPALIVE_RETRY_MAX).toBeLessThan(60_000);
     const probe = vi
       .fn<() => Promise<unknown>>()
       .mockRejectedValueOnce(new Error('offline'))
@@ -70,14 +71,95 @@ describe('세션 유지', () => {
     expect(probe).toHaveBeenCalledTimes(2);
     expect(sync).toHaveBeenCalledTimes(1);
 
-    // 다시 한 확인도 실패하면 더 되풀이하지 않고 다음 주기를 기다린다.
+    // 계속 실패하면 세 번까지만 되풀이하고 다음 주기를 기다린다.
     await vi.advanceTimersByTimeAsync(SESSION_KEEPALIVE_INTERVAL_MS - SESSION_KEEPALIVE_RETRY_MS);
     expect(probe).toHaveBeenCalledTimes(3);
-    await vi.advanceTimersByTimeAsync(SESSION_KEEPALIVE_RETRY_MS);
-    expect(probe).toHaveBeenCalledTimes(4);
+    for (let i = 1; i <= SESSION_KEEPALIVE_RETRY_MAX; i += 1) {
+      await vi.advanceTimersByTimeAsync(SESSION_KEEPALIVE_RETRY_MS);
+      expect(probe).toHaveBeenCalledTimes(3 + i);
+    }
     await vi.advanceTimersByTimeAsync(SESSION_KEEPALIVE_RETRY_MS * 3);
-    expect(probe).toHaveBeenCalledTimes(4);
+    expect(probe).toHaveBeenCalledTimes(3 + SESSION_KEEPALIVE_RETRY_MAX);
     stop();
+  });
+
+  it('확인마다 기한을 다 써도 세 번 모두 회전 유예 안에 시작한다', async () => {
+    const startedAt: number[] = [];
+    const { stop } = startSessionKeepAlive({
+      probeAccessToken: () => {
+        startedAt.push(Date.now());
+        return new Promise(() => undefined);
+      },
+      currentAccessToken: () => 'token-old',
+      syncSession: vi.fn(),
+    });
+    await vi.advanceTimersByTimeAsync(SESSION_KEEPALIVE_INTERVAL_MS + 100_000);
+    const [first = 0, ...retries] = startedAt;
+    expect(retries).toHaveLength(SESSION_KEEPALIVE_RETRY_MAX);
+    for (const at of retries) expect(at - first).toBeLessThan(60_000);
+    stop();
+  });
+
+  it('확인이 실패한 동안 연결이 돌아오면 바로 확인하고, 되찾은 뒤에는 연결 알림에 확인하지 않는다', async () => {
+    const listeners = new Set<() => void>();
+    const online = async () => {
+      for (const listener of listeners) listener();
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    let answer: string | null = 'token-old';
+    const probe = vi.fn(async () => answer);
+    const sync = vi.fn();
+    const { stop } = startSessionKeepAlive({
+      probeAccessToken: probe,
+      currentAccessToken: () => 'token-old',
+      syncSession: sync,
+      subscribeOnline: (onOnline) => {
+        listeners.add(onOnline);
+        return () => listeners.delete(onOnline);
+      },
+    });
+    // 정상일 때는 연결 알림이 와도 확인하지 않는다.
+    await online();
+    await vi.advanceTimersByTimeAsync(SESSION_KEEPALIVE_INTERVAL_MS);
+    await online();
+    expect(probe).toHaveBeenCalledTimes(1);
+
+    // 재확인을 다 쓴 뒤에도 실패 중이면 연결이 돌아올 때 바로 확인한다.
+    answer = null;
+    await vi.advanceTimersByTimeAsync(SESSION_KEEPALIVE_INTERVAL_MS);
+    await vi.advanceTimersByTimeAsync(SESSION_KEEPALIVE_RETRY_MS * SESSION_KEEPALIVE_RETRY_MAX);
+    expect(probe).toHaveBeenCalledTimes(2 + SESSION_KEEPALIVE_RETRY_MAX);
+    answer = 'token-new';
+    await online();
+    expect(probe).toHaveBeenCalledTimes(3 + SESSION_KEEPALIVE_RETRY_MAX);
+    expect(sync).toHaveBeenCalledTimes(1);
+    await online();
+    expect(probe).toHaveBeenCalledTimes(3 + SESSION_KEEPALIVE_RETRY_MAX);
+    stop();
+    expect(listeners.size).toBe(0);
+  });
+
+  it('따로 넘기지 않으면 브라우저의 연결 알림을 듣고, 멈추면 푼다', async () => {
+    const target = new EventTarget();
+    vi.stubGlobal('window', target);
+    try {
+      const probe = vi.fn(async () => null);
+      const { stop } = startSessionKeepAlive({
+        probeAccessToken: probe,
+        currentAccessToken: () => 'token-old',
+        syncSession: vi.fn(),
+      });
+      await vi.advanceTimersByTimeAsync(SESSION_KEEPALIVE_INTERVAL_MS);
+      target.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(probe).toHaveBeenCalledTimes(2);
+      stop();
+      target.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(probe).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('끝나지 않은 확인과 겹쳐 보내지 않고, 기한이 지나면 실패로 보고 다시 확인한다', async () => {
@@ -92,9 +174,9 @@ describe('세션 유지', () => {
       syncSession: sync,
     });
     await vi.advanceTimersByTimeAsync(SESSION_KEEPALIVE_INTERVAL_MS);
-    await vi.advanceTimersByTimeAsync(SESSION_PROBE_TIMEOUT_MS + SESSION_KEEPALIVE_RETRY_MS - 1);
+    await vi.advanceTimersByTimeAsync(SESSION_PROBE_TIMEOUT_MS);
     expect(probe).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(1);
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(probe).toHaveBeenCalledTimes(2);
     expect(sync).toHaveBeenCalledTimes(1);
     stop();
@@ -158,7 +240,7 @@ describe('세션 유지', () => {
     stop();
   });
 
-  it('화면을 연 세션이 이미 갱신할 때를 넘겼으면 주기를 기다리지 않고 한 번 확인하고, 멈추면 하지 않는다', async () => {
+  it('화면을 연 세션이 이미 갱신할 때를 넘겼으면 주기를 기다리지 않고 유예 안에 확인하고, 멈추면 하지 않는다', async () => {
     const probe = vi.fn(async () => null);
     const start = (refreshOverdue: boolean) =>
       startSessionKeepAlive({
@@ -170,13 +252,13 @@ describe('세션 유지', () => {
     const { stop } = start(true);
     await vi.advanceTimersByTimeAsync(SESSION_KEEPALIVE_RETRY_MS);
     expect(probe).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(SESSION_KEEPALIVE_RETRY_MS * 3);
-    expect(probe).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(SESSION_KEEPALIVE_RETRY_MS * 4);
+    expect(probe).toHaveBeenCalledTimes(SESSION_KEEPALIVE_RETRY_MAX);
     stop();
     start(true).stop();
     const { stop: stopFresh } = start(false);
     await vi.advanceTimersByTimeAsync(SESSION_KEEPALIVE_RETRY_MS * 3);
-    expect(probe).toHaveBeenCalledTimes(1);
+    expect(probe).toHaveBeenCalledTimes(SESSION_KEEPALIVE_RETRY_MAX);
     stopFresh();
   });
 
@@ -271,7 +353,7 @@ describe('세션 유지', () => {
     expect(probedAccessToken(undefined)).toBeNull();
   });
 
-  it('다른 곳이 청한 재확인은 한 번으로 묶고, 되풀이해 청해도 주기마다 한 번뿐이다', async () => {
+  it('다른 곳이 청한 재확인은 하나로 묶고, 되풀이해 청해도 주기마다 세 번까지다', async () => {
     const probe = vi.fn(async () => null);
     const { stop, requestRecheck } = startSessionKeepAlive({
       probeAccessToken: probe,
@@ -282,9 +364,11 @@ describe('세션 유지', () => {
     requestRecheck();
     await vi.advanceTimersByTimeAsync(SESSION_KEEPALIVE_RETRY_MS);
     expect(probe).toHaveBeenCalledTimes(1);
-    requestRecheck();
-    await vi.advanceTimersByTimeAsync(SESSION_KEEPALIVE_RETRY_MS * 2);
-    expect(probe).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 5; i += 1) {
+      requestRecheck();
+      await vi.advanceTimersByTimeAsync(SESSION_KEEPALIVE_RETRY_MS);
+    }
+    expect(probe).toHaveBeenCalledTimes(SESSION_KEEPALIVE_RETRY_MAX);
     stop();
   });
 });
