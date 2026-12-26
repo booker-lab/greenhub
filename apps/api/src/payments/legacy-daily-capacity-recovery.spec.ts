@@ -40,6 +40,7 @@ function makeFirestore(initial: Record<string, Data>) {
           get: jest.fn(async (ref: Data) =>
             makeSnap(pending.get(ref.path) ?? records.get(ref.path) ?? null, ref),
           ),
+          getAll: (...refs: Data[]): Promise<unknown[]> => Promise.all(refs.map((ref) => tx.get(ref))),
           set: jest.fn((ref: Data, data: Data) => pending.set(ref.path, data)),
           update: jest.fn((ref: Data, data: Data) => {
             const current = pending.get(ref.path) ?? records.get(ref.path) ?? {};

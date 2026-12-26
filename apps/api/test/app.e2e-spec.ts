@@ -14,7 +14,9 @@ import { OpsWatchService } from './../src/ops-watch/ops-watch.service';
 import { OrderNoticeDispatcher } from './../src/orders/order-notice-dispatcher';
 import { OrdersLifecycleService } from './../src/orders/orders-lifecycle.service';
 import { PostDeliveryRefundService } from './../src/orders/post-delivery-refund.service';
+import { RoundOrderCreateService } from './../src/orders/round-order-create.service';
 import { RoundOrderLifecycleService } from './../src/orders/round-order-lifecycle.service';
+import { RoundWriteQueueService } from './../src/orders/round-write-queue.service';
 import { PaymentFinalizationService } from './../src/payments/payment-finalization.service';
 import { PaymentsService } from './../src/payments/payments.service';
 import { SettlementsService } from './../src/settlements/settlements.service';
@@ -57,6 +59,17 @@ describe('AppController (e2e)', () => {
     const alerts = app.get(OpsAlertService, { strict: false });
     for (const type of [PaymentsService, NotificationsService, SettlementsService, OpsWatchService]) {
       expect(noticesOf(type, '__jobFailureOpsAlerts')).toBe(alerts);
+    }
+  });
+
+  it('주문 만들기·결제 확정·취소가 같은 회차 쓰기 줄을 쓴다', () => {
+    const queue = app.get(RoundWriteQueueService, { strict: false });
+    for (const type of [
+      RoundOrderCreateService,
+      PaymentFinalizationService,
+      RoundOrderLifecycleService,
+    ]) {
+      expect(app.get<object, { queue?: unknown }>(type, { strict: false }).queue).toBe(queue);
     }
   });
 

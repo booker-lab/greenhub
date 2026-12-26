@@ -45,6 +45,7 @@ import {
 import { OrderNoticeDispatcher } from './order-notice-dispatcher';
 import { OrderCapacityService } from './order-capacity.service';
 import { DriverOrderScopeService } from './driver-order-scope.service';
+import { RoundWriteQueueService } from './round-write-queue.service';
 import {
   CANCELLED_BEFORE_PAYMENT_FIELD,
   isBeforeRoundOrderClose,
@@ -79,6 +80,7 @@ export class RoundOrderLifecycleService {
     @Optional() private readonly notifications?: NotificationsService,
     @Optional() private readonly notices: OrderNoticeDispatcher = new OrderNoticeDispatcher(),
     @Optional() issueWriter?: OperationIssueWriterService,
+    @Optional() private readonly queue: RoundWriteQueueService = new RoundWriteQueueService(),
   ) {
     this.driverScope = driverScope ?? new DriverOrderScopeService(firestore);
     this.issueWriter = issueWriter ?? new OperationIssueWriterService(firestore);
@@ -378,7 +380,7 @@ export class RoundOrderLifecycleService {
     // attempt's return value only. An outer `let result` mutated inside the
     // callback would leak an aborted attempt's done/needsRefund decision into
     // the committed retry.
-    return this.firestore.runTransaction<{ done: boolean; needsRefund: boolean }>(
+    const claim = () => this.firestore.runTransaction<{ done: boolean; needsRefund: boolean }>(
       async (tx) => {
         const orderRef = this.firestore.doc(`orders/${input.orderId}`);
         const paymentRef = this.firestore.doc(`payments/${input.orderId}`);
@@ -427,6 +429,8 @@ export class RoundOrderLifecycleService {
         return { done: false, needsRefund: false };
       },
     );
+    // 503이 되면 아직 아무것도 쓰지 않았다. 다시 누르면 처음부터 한다.
+    return this.queue.run(claim);
   }
 
   private async applyLocalCancellation(
@@ -442,7 +446,7 @@ export class RoundOrderLifecycleService {
     // Retry purity: same committed-callback-return-only principle as
     // claimCancellation. Every non-throw path returns its decision; no outer
     // mutable result may carry an aborted attempt's values into the caller.
-    return this.firestore.runTransaction<{ completed: boolean; needsRefund: boolean }>(
+    const apply = () => this.firestore.runTransaction<{ completed: boolean; needsRefund: boolean }>(
       async (tx) => {
         const orderRef = this.firestore.doc(`orders/${input.orderId}`);
         const orderSnap = await tx.get(orderRef);
@@ -556,6 +560,8 @@ export class RoundOrderLifecycleService {
         return { completed: true, needsRefund: false };
       },
     );
+    // 시작한 취소를 끝내는 일이다. 환불한 뒤 여기서 멈추면 사람이 다시 눌러야 하므로 오래 기다렸어도 끝낸다.
+    return this.queue.run(apply, { first: true, startWhenLate: true });
   }
 
   private async processCancellationRefund(input: {

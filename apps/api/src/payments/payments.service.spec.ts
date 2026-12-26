@@ -28,6 +28,7 @@ function makeFirestore(initial: Record<string, Data>) {
   });
   const transaction = {
     get: jest.fn((ref: Data) => ref.get()),
+    getAll: (...refs: Data[]) => Promise.all(refs.map((ref) => ref.get())),
     set: jest.fn((ref: Data, data: Data) => ref.set(data)),
     update: jest.fn((ref: Data, data: Data) => ref.update(data)),
   };

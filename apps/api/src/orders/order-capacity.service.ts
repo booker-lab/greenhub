@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { createHash } from 'crypto';
+import { DocumentReads } from '../common/firestore/document-reads';
 import { FirestoreService } from '../firestore/firestore.service';
 import {
   assertOrderWindowOpen,
@@ -544,6 +545,8 @@ export class OrderCapacityService {
       orderId: string;
       paymentId?: string | null;
       allowLapsedHold?: boolean;
+      /** 같은 트랜잭션에서 먼저 읽어 둔 문서. */
+      reads?: DocumentReads;
     },
   ): Promise<ReservationRecord> {
     return this.moveReservationInTransaction(
@@ -551,7 +554,7 @@ export class OrderCapacityService {
       input.reservationId,
       'CONSUMED',
       { orderId: input.orderId, paymentId: input.paymentId ?? null },
-      { allowLapsedHold: input.allowLapsedHold === true },
+      { allowLapsedHold: input.allowLapsedHold === true, reads: input.reads },
     );
   }
 
@@ -801,8 +804,8 @@ export class OrderCapacityService {
    * - orphan HELD (same deterministic id): consume it (reserved->ordered)
    * - capacity full / missing / window / city => LatePaymentCapacityError
    *   (caller converges to late-payment refund policy, no orphan).
-   * - 1인 상한(resolvePerCustomerItemLimit)은 보지 않는다. 결제가 이미 확인된 주문을 1인 상한
-   *   때문에 환불하지 않기 위해서다. 상한은 결제 전 예약(reserveCheckoutInTransaction)에서만 막는다.
+   * - 1인 상한: 같은 고객이 이 회차에서 이미 결제한 수량(CONSUMED)과 합쳐 상한을 넘으면 자리가 없는 때와 같다.
+   *   결제하지 않은 예약(HELD)은 세지 않는다. 결제될지 모르는 예약 때문에 이미 낸 돈을 돌려보내지 않는다.
    */
   async reacquireAndConsumeLatePaymentInTransaction(
     tx: any,
@@ -912,6 +915,18 @@ export class OrderCapacityService {
     } catch {
       throw new LatePaymentCapacityError('결제 만료 후 회차 한도 마감');
     }
+    const customerReservations = (await tx.get(this.customerRoundReservationsQuery(input))).docs;
+    try {
+      this.assertPerCustomerItemLimits(
+        itemRecords,
+        customerReservations.filter((doc: any) => doc.data()?.['status'] === 'CONSUMED'),
+        { storeId: input.storeId, idempotencyKey },
+        reservationId,
+        nowMillis,
+      );
+    } catch {
+      throw new LatePaymentCapacityError('결제 만료 후 1인 상한 초과');
+    }
     itemRecords.forEach((item) => {
       this.assertFiniteCounter(item.data['reservedQuantity'], 'item');
       this.assertFiniteCounter(item.data['orderedQuantity'], 'item');
@@ -1002,10 +1017,11 @@ export class OrderCapacityService {
     reservationId: string,
     nextStatus: Exclude<ReservationStatus, 'HELD'>,
     patch: { orderId?: string | null; paymentId?: string | null },
-    options: { allowLapsedHold?: boolean } = {},
+    options: { allowLapsedHold?: boolean; reads?: DocumentReads } = {},
   ): Promise<ReservationRecord> {
+    const reads = options.reads ?? DocumentReads.inTransaction(tx);
     const reservationRef = this.firestore.doc(`checkoutReservations/${reservationId}`);
-    const reservationSnap = await tx.get(reservationRef);
+    const reservationSnap = await reads.get(reservationRef);
     if (!reservationSnap.exists) throw new NotFoundException('결제 예약을 찾을 수 없습니다.');
 
     const reservation = reservationSnap.data() as ReservationRecord;
@@ -1050,8 +1066,15 @@ export class OrderCapacityService {
     }
 
     // All reads before any writes (Firestore read-before-write rule).
+    // 여러 주문이 함께 고치는 문서는 한 번에 읽어 짧게 잡는다.
     const roundRef = this.firestore.doc(`saleRounds/${reservation.roundId}`);
-    const roundSnap = await tx.get(roundRef);
+    const optionStockLines = this.normalizeOptionStockLines(reservation.optionStock ?? []);
+    await reads.load([
+      roundRef,
+      ...reservation.items.map((item) => this.firestore.doc(`saleRoundItems/${item.roundItemId}`)),
+      ...optionStockLines.map((line) => this.firestore.doc(optionStockPath(line.stockId))),
+    ]);
+    const roundSnap = await reads.get(roundRef);
     if (!roundSnap.exists || roundSnap.data()?.['storeId'] !== reservation.storeId) {
       throw new NotFoundException('회차를 찾을 수 없습니다.');
     }
@@ -1059,7 +1082,7 @@ export class OrderCapacityService {
     const round = roundSnap.data() as Record<string, any>;
     const itemSnaps = await Promise.all(
       reservation.items.map((item) =>
-        tx.get(this.firestore.doc(`saleRoundItems/${item.roundItemId}`)),
+        reads.get(this.firestore.doc(`saleRoundItems/${item.roundItemId}`)),
       ),
     );
     // Explicit missing/corrupt projection guard: never let undefined data()
@@ -1082,9 +1105,9 @@ export class OrderCapacityService {
       return { expected, data };
     });
     const optionStockRecords = await this.readOptionStocks(
-      tx,
+      reads,
       reservation.storeId,
-      this.normalizeOptionStockLines(reservation.optionStock ?? []),
+      optionStockLines,
       () => {
         throw new NotFoundException(OPTION_STOCK_NOT_FOUND_MESSAGE);
       },
