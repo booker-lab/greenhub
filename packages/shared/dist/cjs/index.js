@@ -39,6 +39,7 @@ __exportStar(require("./auth-runtime.js"), exports);
 __exportStar(require("./session-authority.js"), exports);
 __exportStar(require("./session-keepalive.js"), exports);
 __exportStar(require("./session-read.js"), exports);
+__exportStar(require("./night-notice.js"), exports);
 __exportStar(require("./color-scheme.js"), exports);
 __exportStar(require("./content-security-policy.js"), exports);
 __exportStar(require("./csp-report.js"), exports);

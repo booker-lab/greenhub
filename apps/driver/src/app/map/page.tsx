@@ -85,7 +85,7 @@ export default function MapPage() {
   const [hasSuccessfulRead, setHasSuccessfulRead] = useState(false);
   const requestIdRef = useRef(0);
   const hasSuccessfulReadRef = useRef(false);
-  // user identity + role + access token scope가 바뀌면 이전 scope의
+  // user identity + role scope가 바뀌면 이전 scope의
   // protected route를 새 fetch 완료 전에 동기적으로 제거한다.
   const listScopeRef = useRef<string | null>(null);
 
@@ -131,7 +131,7 @@ export default function MapPage() {
       token,
     });
     if (listScopeRef.current !== nextScope) {
-      // user/token scope 변경: 새 fetch 완료를 기다리지 않고 이전 scope의
+      // user/role scope 변경: 새 fetch 완료를 기다리지 않고 이전 scope의
       // protected route·성공 기록·error/freshness를 동기적으로 제거한다.
       // 진행 중이던 이전 scope read는 sequence 무효화로 덮어쓰기를 막는다.
       requestIdRef.current += 1;

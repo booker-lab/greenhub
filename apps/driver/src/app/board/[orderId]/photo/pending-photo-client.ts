@@ -183,7 +183,7 @@ export function getPendingPhotoRunner(): PendingPhotoRunner | null {
       // 실행마다 새로 받는다. 토큰은 저장소에 두지 않는다.
       const session = await getSession({ broadcast: false });
       const user = session?.user;
-      // 갱신 응답을 잃어 옛 토큰을 받았으면 앱의 세션 유지가 유예 안에 한 번 더 확인한다(동시에 청해도 한 번).
+      // 갱신 응답을 잃어 옛 토큰을 받았으면 앱의 세션 유지가 유예 안에 다시 확인한다(동시에 청해도 하나로 묶인다).
       if (probedAccessToken(user) === null) requestSessionRecheck();
       if (!user?.id || !user.accessToken || user.tokenError) return null;
       return { userId: user.id, accessToken: user.accessToken };

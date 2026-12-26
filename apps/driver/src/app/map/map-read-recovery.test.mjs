@@ -252,7 +252,7 @@ test('nearestNeighbor keeps input order fallback for missing coordinates', () =>
 });
 
 // DRIVER-LIST-AUTH-SCOPE-RECOVERY-02 focused regression.
-// Board와 같은 공유 helper로 401·403 authority loss와 user/token scope를 고정한다.
+// Board와 같은 공유 helper로 401·403 authority loss와 user/role scope를 고정한다.
 
 // Map 목록 상태의 최소 시뮬레이터. page.tsx 분기 순서
 // (AUTH clear → helper preserve 판정 → initial clear, scope 변경 시 동기 clear)를
@@ -327,8 +327,8 @@ test('Map same-scope transient failure preserves stale route', () => {
   assert.equal(failed5xx.hasSuccess, true);
 });
 
-// 14. user/token A → B 전환은 새 fetch 완료 전에 A route를 동기 clear한다.
-test('Map user/token scope change synchronously clears previous route', () => {
+// 14. 사용자 A → B 전환은 새 fetch 완료 전에 A route를 동기 clear한다.
+test('Map user/role scope change synchronously clears previous route', () => {
   assert.match(mapSource, /listScopeRef/);
   assert.match(mapSource, /buildDriverListScope\(\{/);
   assert.match(

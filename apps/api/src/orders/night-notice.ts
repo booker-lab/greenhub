@@ -1,18 +1,18 @@
+import {
+  isNightNoticeTime,
+  NIGHT_NOTICE_END_HOUR,
+  NIGHT_NOTICE_START_HOUR,
+} from '@greenhub/shared';
 import { DAY_MS, HOUR_MS, kstDayStartMillis, kstHour } from '../common/kst-clock';
 import type { OrderStatus } from './dto/update-status.dto';
 
 // 밤 시간 고객 알림(2026-12-25 사용자 결정). 서울 21:00~07:00에는 배송 시작 알림을 보내지 않고,
 // 배송 완료 알림은 아침 7시부터 도는 감시 작업이 보낸다. 배송 보류와 그 밖의 알림은 바로 보낸다.
-export const NIGHT_NOTICE_START_HOUR = 21;
-export const NIGHT_NOTICE_END_HOUR = 7;
+// 시간대는 기사 앱의 확인 창과 함께 쓰는 공용 규칙이다(packages/shared/src/night-notice.ts).
+export { isNightNoticeTime };
 
 // 완료 시각은 상태를 저장하기 전에 정해져 알림 판단보다 조금 이르다. 21:00을 막 넘길 때 빠지지 않게 앞을 넓힌다.
 const NIGHT_START_MARGIN_MS = 10 * 60_000;
-
-export function isNightNoticeTime(nowMs: number): boolean {
-  const hour = kstHour(nowMs);
-  return hour >= NIGHT_NOTICE_START_HOUR || hour < NIGHT_NOTICE_END_HOUR;
-}
 
 /** 그 시각이 든 밤, 낮이면 방금 지난 밤의 시작(앞 여유 포함)과 끝(ms). */
 export function recentNight(nowMs: number): { start: number; end: number } {
