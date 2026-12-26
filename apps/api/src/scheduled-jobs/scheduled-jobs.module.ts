@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { EngagementModule } from '../engagement/engagement.module';
 import { MarketPricesModule } from '../market-prices/market-prices.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { OpsWatchModule } from '../ops-watch/ops-watch.module';
 import { PaymentsModule } from '../payments/payments.module';
 import { RetentionModule } from '../retention/retention.module';
 import { SettlementsModule } from '../settlements/settlements.module';
@@ -21,6 +22,7 @@ import {
     RetentionModule,
     EngagementModule,
     MarketPricesModule,
+    OpsWatchModule,
   ],
   controllers: [ScheduledJobsController],
   providers: [

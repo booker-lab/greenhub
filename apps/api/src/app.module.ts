@@ -23,6 +23,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { OperationsModule } from './operations/operations.module';
 import { OptionStocksModule } from './option-stocks/option-stocks.module';
 import { OpsAlertModule } from './ops-alerts/ops-alert.module';
+import { OpsWatchModule } from './ops-watch/ops-watch.module';
 import { OrdersModule } from './orders/orders.module';
 import { PayoutAccountsModule } from './payout-accounts/payout-accounts.module';
 import { PaymentsModule } from './payments/payments.module';
@@ -86,6 +87,7 @@ const scheduleModule = shouldEnableScheduledJobs(process.env)
     AiModule,
     SaleRoundsModule,
     OperationsModule,
+    OpsWatchModule,
     RetentionModule,
     // 팔도감 벤치마킹 비교용(후기·알림 신청·제안·입점 문의)
     EngagementModule,

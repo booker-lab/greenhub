@@ -4,10 +4,14 @@ dockerfilePath = "Dockerfile"
 
 [deploy]
 startCommand = "node apps/api/dist/main"
-healthcheckPath = "/health"
+# 프로세스만 확인한다. Railway는 배포 뒤에도 이 경로를 계속 확인해 실패하면 다시 켜므로 Firestore 상태를 섞지 않는다.
+# Firestore 확인과 배포 commit은 외부 점검용 /health가 맡는다.
+healthcheckPath = "/health/live"
 healthcheckTimeout = 30
-restartPolicyType = "on_failure"
-restartPolicyMaxRetries = 3
+# 횟수 제한 없이 다시 켠다. 장애가 길어도 사람이 켜 주지 않고 돌아오게 한다.
+restartPolicyType = "ALWAYS"
+# 종료 신호 뒤 남은 고객 알림(최대 30초)과 진행 중 요청을 마칠 시간. 없으면 바로 강제 종료된다.
+drainingSeconds = 60
 
 [environments.production]
 PORT = "3000"

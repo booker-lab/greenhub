@@ -16,6 +16,7 @@ import { FirestoreService } from '../firestore/firestore.service';
 import { OperationsService } from '../operations/operations.service';
 import { DELIVERY_HOLD_REASONS } from '../orders/dto/update-status.dto';
 import { CANCELLATION_IN_PROGRESS_STATUSES } from '../orders/order-cancellation-state';
+import { isCurrentRedeliveryPaymentRequired } from '../orders/redelivery-resume-gate';
 import {
   isStoppedCancellation,
   STALLED_CANCELLATION_CLAIM_GRACE_MS,
@@ -246,10 +247,16 @@ export class AdminWorkQueueService {
   }
 
   private async readHeldOrders(): Promise<AdminWorkQueueListSection<Unnamed<AdminHeldOrderRow>>> {
-    const { docs, capped } = await this.scan(
-      this.firestore.collection('orders').where('status', '==', 'DELIVERY_HELD'),
+    const [held, preparing] = await Promise.all([
+      this.scan(this.firestore.collection('orders').where('status', '==', 'DELIVERY_HELD')),
+      this.scan(this.firestore.collection('orders').where('status', '==', 'PREPARING')),
+    ]);
+    // 재배송비를 기다리며 준비 중으로 돌아온 주문도 회차 완료를 막는 보류다(회차의 보류 수와 같은 기준).
+    const waitingPayment = preparing.docs.filter((doc) =>
+      isCurrentRedeliveryPaymentRequired(doc.data()),
     );
-    const rows = docs.map((doc) => {
+    const capped = held.capped || preparing.capped;
+    const rows = [...held.docs, ...waitingPayment].map((doc) => {
       const order = doc.data();
       const hold = order['deliveryHold'] as DocRecord | null | undefined;
       const reasonCode = hold?.['reasonCode'];

@@ -5,6 +5,7 @@ import { OperationIssuesModule } from '../operations/operation-issues.module';
 import { PaymentsModule } from '../payments/payments.module';
 import { AligoClient } from './aligo.client';
 import { E2EAligoClient } from './e2e-aligo.client';
+import { NoticeWatchService } from './notice-watch.service';
 import { NotificationsController } from './notifications.controller';
 import { NotificationsService } from './notifications.service';
 
@@ -20,12 +21,13 @@ export function createAligoProvider(config: ConfigService): AligoClient {
   controllers: [NotificationsController],
   providers: [
     NotificationsService,
+    NoticeWatchService,
     {
       provide: AligoClient,
       inject: [ConfigService],
       useFactory: createAligoProvider,
     },
   ],
-  exports: [NotificationsService],
+  exports: [NotificationsService, NoticeWatchService],
 })
 export class NotificationsModule {}

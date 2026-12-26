@@ -8,6 +8,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
 import { dateRangeKST, todayKST } from '@greenhub/shared';
+import { AlertOnJobFailure } from '../common/job-failure-alert';
 import { FirestoreService } from '../firestore/firestore.service';
 import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
 import {
@@ -229,6 +230,7 @@ export class SettlementsService {
   // 전 정산이 pending 고착 → 어드민 "지급처리" 버튼(confirmed에서만 노출) 영구 미표시였음.
   // payments cleanupPendingOrders(쿼리→개별처리) 패턴 동형. 서버 TZ 미설정이라 KST 보정 필수.
   @Cron(SETTLEMENT_CONFIRM_CRON, { timeZone: SETTLEMENT_CONFIRM_TIME_ZONE })
+  @AlertOnJobFailure('정산 확정')
   async confirmDueSettlements(): Promise<void> {
     const cutoff = confirmCutoff(Date.now(), this.confirmDelayDays);
     const snap = await this.firestore

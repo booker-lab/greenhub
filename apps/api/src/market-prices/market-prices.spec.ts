@@ -414,6 +414,15 @@ describe('경매 시세 수집·판매자 조회', () => {
     expect(lease?.['holderId']).toBeNull();
   });
 
+  it('하나도 받지 못하면 작업 실패로 드러내고 lease는 푼다', async () => {
+    await start({ FLOWER_AUCTION_API_KEY: API_KEY });
+    jest.spyOn(app.get(FlowerAuctionClient), 'fetchDay').mockRejectedValue(new Error('timeout'));
+    await expect(service().runScheduledIngest()).rejects.toThrow('하나도 받지 못했습니다');
+    const lease = memory.read(`${JOB_LEASE_COLLECTION}/${MARKET_PRICES_INGEST_JOB_NAME}`);
+    expect(lease?.['holderId']).toBeNull();
+    expect(lease?.['lastCompletedSlot']).toBeUndefined();
+  });
+
   it('모두 받으면 그날 작업을 완료로 남겨 다시 돌지 않는다', async () => {
     await start({ FLOWER_AUCTION_API_KEY: API_KEY });
     await service().runScheduledIngest();
