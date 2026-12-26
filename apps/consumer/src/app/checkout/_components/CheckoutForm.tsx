@@ -61,6 +61,10 @@ import {
 import { formatRoundDeliveryPromise, formatRoundTime } from '@/lib/round-schedule-label';
 import { TOUCH_CHECKBOX, TOUCH_HEIGHT } from '@/lib/touch-target';
 
+// 빠진 조건이 있어 결제할 수 없는 버튼. 진짜 disabled와 같은 모양(공용 Button의 disabled 색)이다.
+const BLOCKED_PAY_BUTTON =
+  'cursor-not-allowed bg-ui-gray-2 text-ui-gray-5 hover:bg-ui-gray-2 active:not-aria-[haspopup]:translate-y-0';
+
 const DELIVERY_LABELS: Record<DeliveryMethod, string> = {
   direct: '꽃차 직배송',
   hub: '거점 픽업',
@@ -336,8 +340,17 @@ export default function CheckoutForm({
       : [];
   const payBlockersId = useId();
   const blockersId = payBlockers.length > 0 ? payBlockersId : undefined;
+  // 손님이 채우면 풀리는 조건만 남았으면 버튼을 진짜 disabled로 두지 않는다. Tab으로 닿아 빠진 조건을 들을 수 있고,
+  // 누르면 결제 대신 그 목록으로 간다. 그 밖의 까닭(마감·확인 중·이미 결제함)으로 꺼진 버튼은 그대로 disabled다.
+  const blockedByForm = payBlockers.length > 0 && !paidNotice;
+  const payBlockersRef = useRef<HTMLDivElement>(null);
   const payBlockerList = payBlockers.length > 0 && (
-    <div id={payBlockersId} className={paidNotice ? 'mb-3' : 'mb-5'}>
+    <div
+      ref={payBlockersRef}
+      id={payBlockersId}
+      tabIndex={-1}
+      className={paidNotice ? 'mb-3' : 'mb-5'}
+    >
       <p className="m-0 text-sm leading-[1.55]" style={{ fontWeight: 'var(--fw-bold)' }}>
         결제하려면 아래 내용을 확인해 주세요.
       </p>
@@ -812,12 +825,15 @@ export default function CheckoutForm({
             ) : (
               <LoadingButton
                 buttonHeight={56}
-                className="min-h-14 w-full text-[17px]"
-                disabled={!effectiveCanPay}
+                className={cn('min-h-14 w-full text-[17px]', blockedByForm && BLOCKED_PAY_BUTTON)}
+                disabled={!effectiveCanPay && !blockedByForm}
+                // 처리 중인 버튼이 스스로 붙이는 aria-disabled를 undefined로 덮지 않게 필요할 때만 넘긴다.
+                {...(blockedByForm && { 'aria-disabled': true })}
                 loading={isLoading}
                 aria-describedby={blockersId}
                 onClick={() => {
                   if (effectiveCanPay) onPay();
+                  else payBlockersRef.current?.focus();
                 }}
               >
                 {buttonLabel}
