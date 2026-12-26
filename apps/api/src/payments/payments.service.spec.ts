@@ -633,6 +633,8 @@ describe('환불 멱등 claim', () => {
         type: 'AUTO_REFUND_FAILED',
         idempotencyKey: 'auto-refund-failed:order-1:payment-1',
       }),
+      undefined,
+      { precondition: expect.any(Function) },
     );
     expect(JSON.stringify(issueWriter.createOrMergeIssue.mock.calls[0][0])).not.toMatch(
       /token|secret|provider-payment-1/i,

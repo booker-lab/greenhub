@@ -277,6 +277,7 @@ export function OrderOperationsSection({
   issues,
   unreadableCount = 0,
   loading,
+  hasLoaded,
   actionIssueId,
   error,
   onReload,
@@ -288,6 +289,8 @@ export function OrderOperationsSection({
   issues: OrderOperationIssue[];
   unreadableCount?: number;
   loading: boolean;
+  /** 기록을 한 번이라도 읽었는지. 읽은 적이 없으면 없다고 하지 않는다. */
+  hasLoaded: boolean;
   actionIssueId: string | null;
   error: string | null;
   onReload: () => Promise<void>;
@@ -408,7 +411,7 @@ export function OrderOperationsSection({
             {unreadableIssuesMessage(unreadableCount)}
           </p>
         )}
-        {!loading && !error && issues.length === 0 && unreadableCount === 0 && (
+        {hasLoaded && !loading && !error && issues.length === 0 && unreadableCount === 0 && (
           <p
             className={TEXT}
             style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}

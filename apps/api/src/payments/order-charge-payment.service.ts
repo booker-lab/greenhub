@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import { DOCUMENT_ID_PATTERN } from '../common/document-id';
 import { AlertOnJobFailure } from '../common/job-failure-alert';
 import { FirestoreService } from '../firestore/firestore.service';
 import {
@@ -18,6 +19,8 @@ import {
   OperationIssueWriterService,
   type StagedOperationIssue,
 } from '../operations/operation-issue-writer.service';
+import { OpsAlertService } from '../ops-alerts/ops-alert.service';
+import { redeliveryFeePaidAlert } from '../ops-alerts/redelivery-fee-paid-alert';
 import {
   isOrderCancellationInProgress,
   isOrderCancelledOrCancelling,
@@ -99,7 +102,6 @@ const PROVIDER_NO_MONEY_STATUSES = new Set(['READY', 'FAILED']);
 // PortOne 조회 시간 상한(10초)으로 두어 앞선 조회가 끝나기 전에 같은 청구를 또 조회하지 않게 한다.
 export const ORDER_CHARGE_PAYMENT_CHECK_MIN_INTERVAL_MS = 10_000;
 const ORDER_CHARGE_PAYMENT_CHECK_FIELD = 'paymentCheckRequestedAtMs';
-const ORDER_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
 /**
  * 손님 재배송비 결제 확인 결과.
@@ -240,6 +242,8 @@ type ChargeFinalizeDecision = Record<string, unknown> & {
   hold?: PaymentHoldDecision & { issue: CreateOperationIssueInput };
   /** 받을 수 없는 결제로 기록하면서 함께 남긴 운영 기록. 커밋된 뒤 알린다. */
   refundIssue?: StagedOperationIssue | null;
+  /** 재배송비로 받아들인 결제일 때만 있다. 멈추거나 환불하는 결제에는 없다. 커밋된 뒤 알린다. */
+  paidAlert?: ReturnType<typeof redeliveryFeePaidAlert>;
 };
 
 /**
@@ -331,6 +335,7 @@ export class OrderChargePaymentService {
     private readonly firestore: FirestoreService,
     private readonly portone: PortoneClient,
     @Optional() private readonly issueWriter?: OperationIssueWriterService,
+    @Optional() private readonly opsAlert?: OpsAlertService,
     // Nest DI는 전역 ConfigService를 항상 주입한다. 직접 생성하는 테스트만 process.env를 쓴다.
     @Inject(ConfigService) config?: ConfigService,
   ) {
@@ -418,13 +423,13 @@ export class OrderChargePaymentService {
     orderId: string,
     requesterId: string,
   ): Promise<{ status: string; result: OrderChargePaymentCheckResult }> {
-    if (!ORDER_ID_PATTERN.test(orderId)) throw new NotFoundException('주문을 찾을 수 없습니다.');
+    if (!DOCUMENT_ID_PATTERN.test(orderId)) throw new NotFoundException('주문을 찾을 수 없습니다.');
     const orderSnap = await this.firestore.doc(`orders/${orderId}`).get();
     if (!orderSnap.exists) throw new NotFoundException('주문을 찾을 수 없습니다.');
     const order = orderSnap.data() as Record<string, any>;
     if (!requesterId || order['userId'] !== requesterId) throw new ForbiddenException();
     const chargeId = order['redeliveryChargeId'];
-    if (typeof chargeId !== 'string' || !ORDER_ID_PATTERN.test(chargeId)) {
+    if (typeof chargeId !== 'string' || !DOCUMENT_ID_PATTERN.test(chargeId)) {
       return { status: 'NONE', result: 'not_pending' };
     }
     const paymentId = `${PAYMENT_ID_PREFIX}${chargeId}`;
@@ -504,7 +509,7 @@ export class OrderChargePaymentService {
    * 결제사 전액 취소가 아니면 PAID가 아니어도 청구를 FAILED로 닫지 않는다(손님이 같은 결제를 다시 시도할 수 있다). 오류를 밖으로 던지지 않는다.
    */
   async checkPendingChargeBeforeClosure(chargeId: string): Promise<ClosureChargeCheckResult> {
-    if (!ORDER_ID_PATTERN.test(chargeId)) return 'inconclusive';
+    if (!DOCUMENT_ID_PATTERN.test(chargeId)) return 'inconclusive';
     const paymentId = `${PAYMENT_ID_PREFIX}${chargeId}`;
     const chargeRef = this.firestore.doc(`orderCharges/${chargeId}`);
     let claim: ClosureChargeCheckResult | 'claimed' | 'claimed_held';
@@ -578,7 +583,7 @@ export class OrderChargePaymentService {
    * 결과는 확인한 순간의 값이므로 호출자는 트랜잭션에서 청구를 다시 읽어야 한다. 오류를 던지지 않는다.
    */
   async checkChargeBeforeFeeChange(chargeId: string): Promise<FeeChangeChargeCheckResult> {
-    if (!ORDER_ID_PATTERN.test(chargeId)) return 'unknown';
+    if (!DOCUMENT_ID_PATTERN.test(chargeId)) return 'unknown';
     const paymentId = `${PAYMENT_ID_PREFIX}${chargeId}`;
     try {
       const snap = await this.firestore.doc(`orderCharges/${chargeId}`).get();
@@ -1020,9 +1025,9 @@ export class OrderChargePaymentService {
           };
         }
         tx.update(chargeRef, paidUpdate);
-        return { ok: true, status: 'PAID' };
+        return { ok: true, status: 'PAID', paidAlert: redeliveryFeePaidAlert(order, charge) };
       });
-    const { refundReason, refundIssue, hold, ...response } = result;
+    const { refundReason, refundIssue, hold, paidAlert, ...response } = result;
     if (refundIssue) this.issueWriter?.alertIfOpened(refundIssue, REFUNDED_PAYMENT_ALERT_KEY);
     if (hold?.needsRecord && mismatch && this.issueWriter) {
       await recordPaymentHold(
@@ -1034,6 +1039,8 @@ export class OrderChargePaymentService {
         hold.recorded,
       );
     }
+    // 새 주문 알림과 같이 결제 응답을 기다리게 하지 않는다. send는 throw하지 않는다.
+    if (paidAlert) void this.opsAlert?.send(paidAlert);
     if (refundReason) {
       const refund = await this.refundCharge(chargeRef, { reason: refundReason });
       if (refund === 'held') return { ok: false, reason: PAYMENT_ON_HOLD_REASON };

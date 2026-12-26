@@ -11,9 +11,10 @@ import { formatNumberFieldDisplay, readNumberFieldInput } from '@/lib/number-fie
 // 같은 모양의 입력 부품. 값은 Mantine 9.7 기본(입력칸 gray-4 테두리, 비활성 gray-2 바탕·60% 불투명)과
 // theme.ts(입력칸 radius 16)에서 그린 계산값이다. 화면 방향 적용(②)에서 packages/ui 부품으로 옮긴다.
 
+// 입력 글자는 16px 이상으로 둔다. 아이폰은 더 작은 칸을 누르면 화면을 확대한다.
 const SIZE = {
-  // 높이 36·글자 15·좌우 12(높이/3)
-  sm: 'h-9 min-h-9 px-3 text-sm leading-[34px]',
+  // 높이 36·글자 16·좌우 12(높이/3)
+  sm: 'h-9 min-h-9 px-3 text-base leading-[34px]',
   // 높이 42·글자 16·좌우 14(높이/3)
   md: 'h-[42px] min-h-[42px] px-[14px] text-base leading-[40px]',
 } as const;
@@ -206,7 +207,7 @@ export function TextareaField({
           rows={1}
           className={cn(
             inputBase,
-            'm-0 h-auto min-h-[59px] resize-none overflow-hidden px-3 py-[5.5px] text-sm/[1.55] [field-sizing:content]',
+            'm-0 h-auto min-h-[63px] resize-none overflow-hidden px-3 py-[5.5px] text-base/[1.55] [field-sizing:content]',
             className,
           )}
           {...props}

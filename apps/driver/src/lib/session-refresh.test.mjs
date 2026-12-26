@@ -8,6 +8,7 @@ import {
   requestSessionRecheck,
   retryReadOnceOnUnauthorized,
   SESSION_KEEPALIVE_INTERVAL_MS,
+  SESSION_KEEPALIVE_RETRY_MAX,
   SESSION_KEEPALIVE_RETRY_MS,
   SESSION_REFRESH_TIMEOUT_MS,
   shouldSyncSessionAccessToken,
@@ -237,11 +238,11 @@ test('세션 유지: 확인 실패는 무시하고 끝나지 않은 확인과 �
 });
 
 // 토큰을 회전한 응답을 잃어도 서버는 직전 토큰을 60초 동안만 받는다(docs/specs/api/auth.md 회전 유예).
-test('세션 유지: 확인이 실패하면 60초 안에 한 번만 더 확인하고 새 토큰이면 갱신한다', async (t) => {
+test('세션 유지: 확인이 실패하면 60초 안에 세 번까지 더 확인하고 새 토큰이면 갱신한다', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
-  // 응답을 받기까지 걸리는 시간 + 다시 확인할 때까지의 시간이 유예보다 짧다.
-  assert.ok(SESSION_REFRESH_TIMEOUT_MS + SESSION_KEEPALIVE_RETRY_MS < 60_000);
-  const probes = [null, 'token-b', null, new Error('offline')];
+  // 마지막 재확인도 유예 안에 시작한다.
+  assert.ok(SESSION_KEEPALIVE_RETRY_MS * SESSION_KEEPALIVE_RETRY_MAX < 60_000);
+  const probes = [null, 'token-b', null, new Error('offline'), null, null];
   let probeCalls = 0;
   let syncCalls = 0;
   const stop = startSessionKeepAlive({
@@ -265,16 +266,18 @@ test('세션 유지: 확인이 실패하면 60초 안에 한 번만 더 확인�
   assert.equal(probeCalls, 2);
   assert.equal(syncCalls, 1);
 
-  // 다시 한 확인도 실패하면 더 되풀이하지 않고 다음 주기를 기다린다.
+  // 계속 실패하면 세 번까지만 되풀이하고 다음 주기를 기다린다.
   t.mock.timers.tick(SESSION_KEEPALIVE_INTERVAL_MS - SESSION_KEEPALIVE_RETRY_MS);
   await flush();
   assert.equal(probeCalls, 3);
-  t.mock.timers.tick(SESSION_KEEPALIVE_RETRY_MS);
-  await flush();
-  assert.equal(probeCalls, 4);
+  for (let i = 1; i <= SESSION_KEEPALIVE_RETRY_MAX; i += 1) {
+    t.mock.timers.tick(SESSION_KEEPALIVE_RETRY_MS);
+    await flush();
+    assert.equal(probeCalls, 3 + i);
+  }
   t.mock.timers.tick(SESSION_KEEPALIVE_RETRY_MS * 2);
   await flush();
-  assert.equal(probeCalls, 4);
+  assert.equal(probeCalls, 3 + SESSION_KEEPALIVE_RETRY_MAX);
   stop();
 });
 
@@ -340,7 +343,7 @@ test('세션 유지: 갱신할 때가 지난 옛 토큰을 돌려받으면 성�
   stop();
 });
 
-test('세션 유지: 화면을 연 세션이 이미 갱신할 때를 넘겼으면 주기를 기다리지 않고 한 번 확인한다', async (t) => {
+test('세션 유지: 화면을 연 세션이 이미 갱신할 때를 넘겼으면 주기를 기다리지 않고 유예 안에 확인한다', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
   let probeCalls = 0;
   const start = (refreshOverdue) =>
@@ -357,19 +360,21 @@ test('세션 유지: 화면을 연 세션이 이미 갱신할 때를 넘겼으�
   t.mock.timers.tick(SESSION_KEEPALIVE_RETRY_MS);
   await flush();
   assert.equal(probeCalls, 1);
-  // 그것도 실패하면 되풀이하지 않고 다음 주기를 기다린다.
-  t.mock.timers.tick(SESSION_KEEPALIVE_RETRY_MS * 2);
-  await flush();
-  assert.equal(probeCalls, 1);
+  // 계속 실패하면 세 번까지만 확인하고 다음 주기를 기다린다.
+  for (let i = 0; i < 4; i += 1) {
+    t.mock.timers.tick(SESSION_KEEPALIVE_RETRY_MS);
+    await flush();
+  }
+  assert.equal(probeCalls, SESSION_KEEPALIVE_RETRY_MAX);
   stop();
   const stopFresh = start(false);
   t.mock.timers.tick(SESSION_KEEPALIVE_RETRY_MS * 2);
   await flush();
-  assert.equal(probeCalls, 1);
+  assert.equal(probeCalls, SESSION_KEEPALIVE_RETRY_MAX);
   stopFresh();
 });
 
-test('세션 유지: 다른 곳이 청한 재확인은 한 번으로 묶고, 되풀이해 청해도 주기마다 한 번뿐이다', async (t) => {
+test('세션 유지: 다른 곳이 청한 재확인은 하나로 묶고, 되풀이해 청해도 주기마다 세 번까지다', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
   let probeCalls = 0;
   let syncCalls = 0;
@@ -388,7 +393,7 @@ test('세션 유지: 다른 곳이 청한 재확인은 한 번으로 묶고, 되
       syncCalls += 1;
     },
   });
-  // 대기열이 잇달아 청해도 20초 뒤 한 번 확인하고 새 토큰을 화면에 반영한다.
+  // 대기열이 잇달아 청해도 15초 뒤 한 번 확인하고 새 토큰을 화면에 반영한다.
   next = 'token-b';
   requestSessionRecheck();
   requestSessionRecheck();
@@ -396,21 +401,23 @@ test('세션 유지: 다른 곳이 청한 재확인은 한 번으로 묶고, 되
   assert.equal(probeCalls, 1);
   assert.equal(syncCalls, 1);
 
-  // 주기 확인의 재확인과 겹치면 하나만 한다. 그것도 실패했으면 다음 주기까지 더 하지 않는다.
+  // 주기 확인의 재확인과 겹치면 하나만 한다. 세 번 모두 실패했으면 다음 주기까지 더 하지 않는다.
   next = null;
   await tick(SESSION_KEEPALIVE_INTERVAL_MS - SESSION_KEEPALIVE_RETRY_MS);
   assert.equal(probeCalls, 2);
   requestSessionRecheck();
   await tick(SESSION_KEEPALIVE_RETRY_MS);
   assert.equal(probeCalls, 3);
-  requestSessionRecheck();
-  await tick(SESSION_KEEPALIVE_RETRY_MS * 2);
-  assert.equal(probeCalls, 3);
+  for (let i = 0; i < 4; i += 1) {
+    requestSessionRecheck();
+    await tick(SESSION_KEEPALIVE_RETRY_MS);
+  }
+  assert.equal(probeCalls, 2 + SESSION_KEEPALIVE_RETRY_MAX);
 
   stop();
   requestSessionRecheck();
   await tick(SESSION_KEEPALIVE_INTERVAL_MS);
-  assert.equal(probeCalls, 3);
+  assert.equal(probeCalls, 2 + SESSION_KEEPALIVE_RETRY_MAX);
 });
 
 test('세션은 갱신할 때가 지났는지를 서버 시각으로 싣고, 확인은 그것으로 성공을 가린다', () => {
@@ -635,7 +642,7 @@ test('기사 주문 조회는 apiRead를 쓰고 명령은 apiFetch로 한 번만
   for (const source of [boardSource, detailSource, photoCaptureSource, holdModalSource]) {
     const commandCount = (source.match(/method: '(?:PATCH|POST)'/g) ?? []).length;
     const commandCalls = [
-      ...source.matchAll(/(\w+)\(\s*`[^`]*`,\s*token,\s*\{\s*method: '(?:PATCH|POST)'/g),
+      ...source.matchAll(/(\w+)\(\s*`[^`]*`,\s*(?:liveTokenRef\.current \?\? )?token,\s*\{\s*method: '(?:PATCH|POST)'/g),
     ];
     assert.ok(commandCount > 0);
     assert.equal(commandCalls.length, commandCount);

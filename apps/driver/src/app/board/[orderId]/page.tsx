@@ -2,9 +2,9 @@
 
 import { readRouteParam } from '@greenhub/shared';
 import { cn } from '@greenhub/ui/lib/utils';
-import Link from 'next/link';
 import { use } from 'react';
 import { text } from '@/components/look';
+import { AppLink } from '../_lib/in-place-navigation';
 import { OrderDetail } from './order-detail';
 
 // 링크·새로고침으로 바로 연 주문 상세. 배송 목록에서 누르면 목록 화면이 같은 OrderDetail을 앱 안에서 그린다.
@@ -26,14 +26,14 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderId:
           <p className={cn(text, 'text-center')} style={{ color: 'var(--driver-text-muted)' }}>
             주문 주소가 올바르지 않아요. 배송 목록에서 주문을 다시 선택해 주세요.
           </p>
-          <Link
+          <AppLink
             href="/board"
             replace
             className={cn(text, 'cursor-pointer no-underline hover:underline')}
             style={{ color: 'var(--color-primary-dark)', fontSize: 'var(--font-size-sm)' }}
           >
             배송 목록으로
-          </Link>
+          </AppLink>
         </div>
       </div>
     );

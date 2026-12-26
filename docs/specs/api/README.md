@@ -27,6 +27,7 @@
 ## 모든 경로에 적용되는 규칙
 
 - 경로의 ID(`:productId`·`:orderId` 등)는 본문·쿼리 DTO와 같은 문서 ID 형식(`[A-Za-z0-9_-]`, 1~128자. `reviewId`는 257자까지)만 받는다. 형식이 다르거나 Firestore 예약 이름(`__…__`)이면 인증·권한 확인 전에 404로 답한다. 전역 가드 `apps/api/src/common/guards/path-id.guard.ts`가 소유하고, 새 경로에도 저절로 적용된다. ID가 아닌 경로 칸을 만들면 그 가드의 제외 목록에 더한다(지금은 `:date`만, 형식이 틀리면 400).
+- 본문·쿼리로 받는 문서 ID도 같은 규칙(`apps/api/src/common/document-id.ts`의 `DOCUMENT_ID_PATTERN`)으로 확인하고, 예약 이름을 포함해 형식이 다르면 400으로 답한다. 새 DTO도 이 상수를 쓴다(`document-id.spec.ts`).
 
 ## 역사적 구현 계획
 

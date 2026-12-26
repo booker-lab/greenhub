@@ -22,11 +22,10 @@ import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { Button, ButtonLink, LoadingButton } from '../../components/Button';
 import { Field, FieldLabel } from '../../components/Field';
 import { describeRoundAttention } from './[id]/page.logic';
-import { copyFormFieldChange } from './copy-form';
+import { copyFormFieldChange, copyRoundDefaults } from './copy-form';
 import { RoundSalesModeNotice } from './RoundSalesModeNotice';
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
-const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 // ② 상태는 배지 면 대신 점 + 글자(StatusDot, 2026-11-01 결정): 끝났거나 멈춘 상태(작성 중·배송 완료·취소)=회색,
 // 나머지 검정. 이전 Badge의 회색(secondary)·빨강(취소) 면을 주문 상태와 같은 규칙으로 옮겼다.
@@ -92,10 +91,6 @@ function formatKstDate(value: string) {
 
 function toKstDateTimeInput(value: string) {
   return new Date(new Date(value).getTime() + KST_OFFSET_MS).toISOString().slice(0, 16);
-}
-
-function addOneWeek(value: string) {
-  return new Date(new Date(value).getTime() + ONE_WEEK_MS).toISOString();
 }
 
 function parseKstDateTimeInput(value: string) {
@@ -333,11 +328,12 @@ export default function SaleRoundsPage() {
     clearOperationError();
     setCopyValidationError(null);
     setCopySuccess(null);
+    const defaults = copyRoundDefaults(source.schedule, new Date());
     setCopyForm({
       source,
-      name: `${source.name} 복사`,
-      orderOpenAt: toKstDateTimeInput(addOneWeek(source.schedule.orderOpenAt)),
-      orderCloseAt: toKstDateTimeInput(addOneWeek(source.schedule.orderCloseAt)),
+      name: defaults.name,
+      orderOpenAt: toKstDateTimeInput(defaults.orderOpenAt),
+      orderCloseAt: toKstDateTimeInput(defaults.orderCloseAt),
     });
   };
 

@@ -6,8 +6,9 @@ import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmModal } from '@/components/ConfirmModal';
+import { isUnread } from '@/components/StateViews';
 import { requestOrderStatusChange } from '@/hooks/useOrderStatusUpdate';
-import { useOrders } from '@/hooks/useOrders';
+import { SELLER_ORDERS_POLL_INTERVAL_MS, useOrders } from '@/hooks/useOrders';
 import {
   type BulkPrepareOutcome,
   buildRoundOrderStats,
@@ -36,8 +37,12 @@ export function RoundOrdersSection({ round }: { round: Pick<SaleRound, 'id' | 's
   const storeId = session?.user.storeId ?? null;
   const accessToken = session?.user.accessToken ?? null;
   const tokenRef = useRef<string | null>(accessToken);
-  // 이 회차의 주문만 받는다(가게 전체 주문 이력을 받지 않는다).
-  const { orders, loading, error, refresh } = useOrders(storeId, { roundId: round.id });
+  // 이 회차의 주문만 받는다(가게 전체 주문 이력을 받지 않는다). 옆의 구매 목록과 같은 간격으로 다시 읽는다.
+  const { orders, loading, error, hasLoaded, refresh } = useOrders(
+    storeId,
+    { roundId: round.id },
+    { pollIntervalMs: SELLER_ORDERS_POLL_INTERVAL_MS },
+  );
 
   const [confirming, setConfirming] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -112,7 +117,7 @@ export function RoundOrdersSection({ round }: { round: Pick<SaleRound, 'id' | 's
           >
             이 회차 주문
           </p>
-          {!loading && (
+          {!loading && !isUnread(error, hasLoaded) && (
             <p
               className={TEXT}
               style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}

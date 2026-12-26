@@ -124,6 +124,16 @@ export function createRoundPaymentWorld(options: { config?: Record<string, strin
   const issueWriter = new OperationIssueWriterService(firestore, opsAlerts as never);
   const retention = { saveRecord: jest.fn().mockResolvedValue({}) } as never;
   const notifications = { sendToUser: jest.fn().mockResolvedValue(undefined) };
+  // 실제 알림 서비스처럼 이미 보낸 멱등 키로는 다시 보내지 않는다. 시험은 실제로 보낸 것만 본다.
+  const sentKeys = new Set<unknown>();
+  const deliver = {
+    sendToUser: async (...args: unknown[]) => {
+      const key = args[4];
+      if (key && sentKeys.has(key)) return;
+      await notifications.sendToUser(...args);
+      sentKeys.add(key);
+    },
+  };
   // 실제로는 응답 뒤에 보내지만, 시험은 보낸 결과를 바로 보려고 끝날 때까지 기다린다.
   const notices = { dispatch: (_orderId: string, _label: string, task: () => Promise<void>) => task() };
   const capacity = new OrderCapacityService(firestore);
@@ -142,7 +152,7 @@ export function createRoundPaymentWorld(options: { config?: Record<string, strin
     new PaymentFinalizationService(
       firestore,
       portone as never,
-      notifications as never,
+      deliver as never,
       { log: jest.fn() } as never,
       capacity,
       issueWriter,
@@ -168,7 +178,7 @@ export function createRoundPaymentWorld(options: { config?: Record<string, strin
     settlements,
     capacity,
     undefined,
-    notifications as never,
+    deliver as never,
     notices as never,
     issueWriter,
     queue,
@@ -179,12 +189,12 @@ export function createRoundPaymentWorld(options: { config?: Record<string, strin
     firestore,
     payments,
     settlements,
-    notifications as never,
+    deliver as never,
   );
   const operations = new OperationsService(
     firestore,
     payments,
-    notifications as never,
+    deliver as never,
     issueWriter,
     lifecycle,
     postDeliveryRefunds,

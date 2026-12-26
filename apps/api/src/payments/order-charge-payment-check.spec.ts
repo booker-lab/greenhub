@@ -85,14 +85,16 @@ function makeService(
   occ: Occ,
   getPayment: jest.Mock,
   refund: jest.Mock = jest.fn().mockResolvedValue(undefined),
+  opsAlert = { enabled: true, send: jest.fn().mockResolvedValue(true) },
 ) {
   const issueWriter = { createOrMergeIssue: jest.fn().mockResolvedValue({ id: 'issue-1' }) };
   const service = new OrderChargePaymentService(
     occ.firestore as never,
     { getPayment, refund } as never,
     issueWriter as never,
+    opsAlert as never,
   );
-  return { service, getPayment, refund, issueWriter };
+  return { service, getPayment, refund, issueWriter, opsAlert };
 }
 
 describe('주문 상세 화면의 재배송비 결제 확인', () => {
@@ -165,16 +167,43 @@ describe('주문 상세 화면의 재배송비 결제 확인', () => {
       });
     });
 
+    it('재배송비가 결제되면 운영자에게 주문번호와 금액을 한 번 알린다', async () => {
+      const occ = createOccFirestore();
+      seed(occ, {}, { orderNumber: '20270115-000003', buyerName: '김비밀' });
+      const { service, opsAlert } = makeService(
+        occ,
+        jest.fn().mockResolvedValue(paymentData('PAID')),
+      );
+
+      const webhook = await service.handleWebhook('Transaction.Paid', PAYMENT_ID);
+      await service.handleWebhook('Transaction.Paid', PAYMENT_ID);
+      await service.checkOrderChargePayment(ORDER_ID, 'consumer-1');
+
+      expect(webhook).toEqual({ ok: true, status: 'PAID' });
+      expect(opsAlert.send).toHaveBeenCalledTimes(1);
+      expect(opsAlert.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: '재배송비 결제',
+          lines: [
+            '주문번호: 20270115-000003',
+            '재배송비 5,000원이 결제됐어요. 재배송을 시작해 주세요.',
+          ],
+          links: [{ label: '주문 보기', path: `/orders/${ORDER_ID}` }],
+        }),
+      );
+    });
+
     it('주문이 취소된 뒤 PAID면 기존 경로대로 기록 뒤 한 번 환불한다', async () => {
       const occ = createOccFirestore();
       seed(occ, {}, { status: 'CANCELLED' });
-      const { service, refund } = makeService(occ, jest.fn().mockResolvedValue(paymentData('PAID')));
+      const { service, refund, opsAlert } = makeService(occ, jest.fn().mockResolvedValue(paymentData('PAID')));
 
       await expect(service.checkOrderChargePayment(ORDER_ID, 'consumer-1')).resolves.toEqual({
         status: 'REFUNDED',
         result: 'finalized',
       });
       expect(refund).toHaveBeenCalledTimes(1);
+      expect(opsAlert.send).not.toHaveBeenCalled();
     });
 
     it.each([

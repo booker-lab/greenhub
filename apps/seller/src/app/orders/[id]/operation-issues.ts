@@ -337,6 +337,9 @@ export function issueDescription(
 /** 문자를 다시 보내기 전에 보일 안내. */
 export const RESEND_SMS_CHECK_GUIDE = '누르기 전에 알리고에서 이미 갔는지 봐 주세요.';
 
+/** 서버가 문자를 보내지 않고 기록을 그대로 돌려줬을 때의 안내. */
+export const RESEND_SMS_NOT_SENT_MESSAGE = '문자를 보내지 않았어요. 전화로 알려 주세요.';
+
 /** 모르는 종류의 기록이 가리키는 주문. 주문번호가 없으면 주문 화면과 같은 대체 표기를 쓴다. */
 export function issueOrderText(
   issue: Pick<OrderOperationIssue, 'orderId' | 'orderNumber'>,

@@ -567,6 +567,12 @@ export class SaleRoundsService {
       }
       const round = roundSnap.data() as SaleRound;
       this.assertRoundEditable(round);
+      // 주문을 받기 시작한 회차는 첫 주문이 오기 전까지 저장값이 SCHEDULED로 남는다. 상품을 바꾸면 손님이 보고 있는
+      // 회차 상품이 없어지므로 실제 상태로 판정한다.
+      if (dto.items) {
+        const nowMillis = timestampMillis(this.firestore.Timestamp.now());
+        this.assertRoundEditable(this.applyEffectiveState(round, nowMillis));
+      }
       // 화면이 회차를 읽은 뒤 다른 기기나 일정 이동 도구가 바꿨으면 덮어쓰지 않는다. 값이 없는 요청(예전 앱)은 비교하지 않는다.
       if (
         dto.expectedUpdatedAt != null &&

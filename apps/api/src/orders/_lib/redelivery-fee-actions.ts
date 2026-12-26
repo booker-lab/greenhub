@@ -20,6 +20,12 @@ export interface RedeliveryFeeRequestRecord {
   count: number;
 }
 
+/** 판매자가 지금 보류에서 결제를 다시 요청한 적이 있는지. */
+export function isPaymentRequestedForCurrentHold(order: Record<string, any>): boolean {
+  const record = order[REDELIVERY_FEE_REQUEST_FIELD] as RedeliveryFeeRequestRecord | undefined;
+  return Boolean(record?.holdAt) && record?.holdAt === order['deliveryHold']?.['heldAt'];
+}
+
 /** 이 보류에서 오늘 이미 다시 보낸 횟수. */
 export function redeliveryFeeRequestsToday(order: OrderRecord, nowMs: number): number {
   const record = order[REDELIVERY_FEE_REQUEST_FIELD] as RedeliveryFeeRequestRecord | undefined;
