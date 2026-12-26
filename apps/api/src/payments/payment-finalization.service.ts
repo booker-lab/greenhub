@@ -25,7 +25,7 @@ import {
   isOrderCancellationInProgress,
   systemCloseReason,
 } from '../orders/order-cancellation-state';
-import { claimRefundNotice } from '../orders/refund-notice-claim';
+import { claimRefundNotice, REFUND_NOTICE_KIND_FIELD } from '../orders/refund-notice-claim';
 import { RetentionService } from '../retention/retention.service';
 import { createPortoneRefundIdempotencyKey, PortoneClient } from './portone.client';
 import { createReadyRefundClaim, PaymentRefundService } from './payment-refund.service';
@@ -611,9 +611,11 @@ export class PaymentFinalizationService {
         return { notifyLatePayment: false };
       }
       // 결제 전에 취소된 주문은 취소 때 환불 안내가 나가지 않았다. 겹친 취소가 이미 알렸으면 보내지 않는다.
-      const notice = isCancelledBeforePayment(order)
-        ? claimRefundNotice(order, 'LATE_PAYMENT')
-        : { send: false, patch: {} };
+      // 저장한 뒤 답을 잃어 다시 도는 중이면 이미 끝난 취소로 보이므로, 남겨 둔 안내 종류로 이어 간다.
+      const notice =
+        isCancelledBeforePayment(order) || order[REFUND_NOTICE_KIND_FIELD] === 'LATE_PAYMENT'
+          ? claimRefundNotice(order, 'LATE_PAYMENT')
+          : { send: false, patch: {} };
       const result = { notifyLatePayment: notice.send };
       const existing = (order['cancellation'] ?? null) as Record<string, any> | null;
       const now = this.firestore.Timestamp.now();
