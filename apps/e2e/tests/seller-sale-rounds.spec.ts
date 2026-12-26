@@ -80,6 +80,12 @@ test.describe('Seller 회차 운영 화면 계약', () => {
     await expect(page.getByText('작성 중', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: '판매 예정으로 예약' }).click();
     await page.getByRole('button', { name: '예약 확인' }).click();
+    // 시험 회차는 주문 시작 시각이 이미 지났다. 예약하면 바로 열리므로 한 번 더 묻는다.
+    await expect(
+      page.getByText('예약하면 바로 주문이 열리고 더는 고칠 수 없어요.'),
+    ).toBeVisible();
+    await page.waitForTimeout(700);
+    await page.getByRole('button', { name: '예약하고 바로 열기' }).click();
 
     await expect(page.getByRole('button', { name: '판매 예정으로 예약' })).toHaveCount(0);
     await expect(page.getByText('판매 예정', { exact: true })).toBeVisible();
