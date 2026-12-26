@@ -17,7 +17,7 @@ export function useAdminBanner() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   // Read failure는 genuine unset과 구분된다.
-  // 백엔드 계약(AdminService.getBanner): 미설정 문서는 200 + null 반환,
+  // 백엔드 계약(AdminService.getBanner): 미설정 문서는 200 + null 반환(본문은 비어 온다),
   // 조회 실패만 non-2xx throw → error가 null이 아닌 경우만 FETCH_ERROR다.
   // 404 의미를 새로 정의하지 않는다 — null + error null이 unset의 전부다.
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +34,9 @@ export function useAdminBanner() {
         setError(null);
       }
       try {
-        setBanner(await apiJson<AdminBanner | null>('/admin/banner', tokenRef.current));
+        setBanner(
+          await apiJson<AdminBanner | null>('/admin/banner', tokenRef.current, { nullable: true }),
+        );
       } catch {
         // 이전 성공 banner를 null로 덮어쓰지 않는다 — error 존재 자체가 실패의 증거다.
         // 저장 뒤 재조회 실패는 저장 성공을 뒤집지 않는다 — 양식에 저장한 값이 그대로 있으므로

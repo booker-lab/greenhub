@@ -159,6 +159,32 @@ describe('응답을 받지 못한 요청', () => {
     await expect(apiJson('/x', 't', { method: 'PATCH' })).resolves.toEqual({});
   });
 
+  it.each([
+    ['비었으면', ''],
+    ['깨졌으면', '{"caps":['],
+  ])('조회 본문이 %s 읽기 실패로 던지고, 저장 요청은 성공으로 둔다', async (_label, body) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(body)),
+    );
+    expect(await failure(apiJson('/x', 't'))).toMatchObject({
+      name: 'ApiConnectionError',
+      message: CONNECTION_UNSTABLE_MESSAGE,
+    });
+    await expect(apiJson('/x', 't', { method: 'PATCH' })).resolves.toEqual({});
+  });
+
+  it('값이 없으면 빈 본문을 주는 조회는 null로 읽고, 깨진 본문은 그대로 실패다', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response(''));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(apiJson('/x', 't', { nullable: true })).resolves.toBeNull();
+    expect(fetchMock.mock.calls[0]?.[1]).not.toHaveProperty('nullable');
+    fetchMock.mockResolvedValue(new Response('{"a":'));
+    expect(await failure(apiJson('/x', 't', { nullable: true }))).toBeInstanceOf(
+      ApiConnectionError,
+    );
+  });
+
   it('부른 쪽이 멈춘 요청은 원래 오류를 그대로 던진다', async () => {
     const controller = new AbortController();
     controller.abort();
