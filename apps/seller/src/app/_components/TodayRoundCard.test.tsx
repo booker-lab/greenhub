@@ -48,3 +48,40 @@ describe('오늘 카드 — 취소가 끝나지 않은 주문만 남은 회차',
     expect(render([{ id: 'a', status: 'DELIVERED' }])).toContain('회차 완료');
   });
 });
+
+describe('오늘 카드 — 취소가 끝나지 않은 주문의 꽃', () => {
+  it('포장 목록처럼 살 꽃에서 빼고 뺀 개수를 알린다', () => {
+    const item = (id: string, name: string, orderedQuantity: number, displayOrder: number) => ({
+      id: `item-${id}`,
+      productId: id,
+      productNameSnapshot: name,
+      productImageUrlSnapshot: null,
+      orderedQuantity,
+      reservedQuantity: 0,
+      displayOrder,
+    });
+    const html = renderToStaticMarkup(
+      <TodayRoundCard
+        round={round}
+        detail={{ ...round, items: [item('v3', 'V3', 10, 0), item('big', '빅립', 8, 1)] } as never}
+        orders={
+          [
+            { id: 'a', status: 'ACCEPTED' },
+            {
+              id: 'b',
+              status: 'ACCEPTED',
+              cancellationProgress: 'stopped',
+              // 주문 목록 응답의 품목에는 이름과 수량만 있다.
+              orderItems: [{ productName: 'V3', quantity: 2 }],
+            },
+          ] as unknown as Order[]
+        }
+        completing={false}
+        completeDisabled={false}
+        onComplete={async () => {}}
+      />,
+    );
+    expect(html).toContain('경매에서 살 꽃 16개');
+    expect(html).toContain('취소 처리 중 2개는 뺐어요');
+  });
+});

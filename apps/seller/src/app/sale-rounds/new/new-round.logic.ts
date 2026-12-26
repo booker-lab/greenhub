@@ -7,7 +7,7 @@ import type {
   SaleRoundSchedule,
 } from '@greenhub/shared';
 import type { SellerSaleRound } from '@/hooks/useSaleRounds';
-import { isRoundCancelling } from '../../../lib/today-stage';
+import { formatDayTime, isRoundCancelling } from '../../../lib/today-stage';
 
 // 새 회차 기본값은 MVP 회차 직배송 계약을 따른다.
 // - 주문 마감: 일요일 24:00(월요일 00:00) KST, 경매: 월요일 08:00(양재 공판장 난 경매 월·목 08:00), 배송: 화요일 00:00~09:00
@@ -36,6 +36,8 @@ const WEEK_MS = 7 * 24 * HOUR_MS;
 const KST_OFFSET_MS = 9 * HOUR_MS;
 // 주문 시작이 너무 임박하면 검수·예약할 시간이 없으므로 다음 주기로 넘긴다.
 const MIN_LEAD_BEFORE_OPEN_MS = HOUR_MS;
+// 마감(월 00:00) 기준 3일 14시간 전 = 목요일 10:00 KST
+const DEFAULT_OPEN_BEFORE_CLOSE_MS = (3 * 24 + 14) * HOUR_MS;
 
 /** now 이후 첫 주기의 회차 일정을 KST 규칙으로 계산한다. */
 export function nextRoundSchedule(now: Date): SaleRoundSchedule {
@@ -47,14 +49,12 @@ export function nextRoundSchedule(now: Date): SaleRoundSchedule {
     KST_OFFSET_MS;
 
   let closeMs = mondayKstMidnightUtcMs;
-  // 마감(월 00:00) 기준 3일 14시간 전 = 목요일 10:00 KST
-  const openBeforeCloseMs = (3 * 24 + 14) * HOUR_MS;
-  if (closeMs - openBeforeCloseMs <= now.getTime() + MIN_LEAD_BEFORE_OPEN_MS) {
+  if (closeMs - DEFAULT_OPEN_BEFORE_CLOSE_MS <= now.getTime() + MIN_LEAD_BEFORE_OPEN_MS) {
     closeMs += WEEK_MS;
   }
 
   return {
-    orderOpenAt: new Date(closeMs - openBeforeCloseMs).toISOString(),
+    orderOpenAt: new Date(closeMs - DEFAULT_OPEN_BEFORE_CLOSE_MS).toISOString(),
     orderCloseAt: new Date(closeMs).toISOString(),
     auctionAt: new Date(closeMs + 8 * HOUR_MS).toISOString(),
     deliveryStartAt: new Date(closeMs + 24 * HOUR_MS).toISOString(),
@@ -63,22 +63,42 @@ export function nextRoundSchedule(now: Date): SaleRoundSchedule {
   };
 }
 
+/** 주문을 한 주 넘게 받은 회차. 주문 기간까지 그대로 옮기면 매주 열 수 없어 한 주를 건너뛰게 된다. */
+export function hasLongOrderPeriod(
+  schedule: Pick<SaleRoundSchedule, 'orderOpenAt' | 'orderCloseAt'>,
+): boolean {
+  return Date.parse(schedule.orderCloseAt) - Date.parse(schedule.orderOpenAt) > WEEK_MS;
+}
+
 /**
- * 지난 회차 일정을 요일과 시각 그대로 다음 주기로 옮긴다. 한 주씩 옮기고, 주문 시작이 이미 지났거나 임박한
+ * 지난 회차 일정을 요일과 시각 그대로 다음 주기로 옮긴다. 주문을 한 주 넘게 받은 회차는 마감·경매·배송만
+ * 그대로 옮기고 주문 시작은 기본 회차처럼 마감 3일 14시간 전으로 잡는다. 한 주씩 옮기고, 주문 시작이 이미 지났거나 임박한
  * 주기는 건너뛴다. 한국에는 서머타임이 없어 한 주를 더하면 한국 시간의 요일과 시각이 그대로다.
  */
 export function nextCycleSchedule(source: SaleRoundSchedule, now: Date): SaleRoundSchedule {
-  const lateBy = now.getTime() + MIN_LEAD_BEFORE_OPEN_MS - new Date(source.orderOpenAt).getTime();
+  const orderOpenAt = hasLongOrderPeriod(source)
+    ? new Date(Date.parse(source.orderCloseAt) - DEFAULT_OPEN_BEFORE_CLOSE_MS).toISOString()
+    : source.orderOpenAt;
+  const lateBy = now.getTime() + MIN_LEAD_BEFORE_OPEN_MS - Date.parse(orderOpenAt);
   const weeks = Math.max(1, Math.floor(lateBy / WEEK_MS) + 1);
   const move = (value: string) => new Date(Date.parse(value) + weeks * WEEK_MS).toISOString();
   return {
-    orderOpenAt: move(source.orderOpenAt),
+    orderOpenAt: move(orderOpenAt),
     orderCloseAt: move(source.orderCloseAt),
     auctionAt: move(source.auctionAt),
     deliveryStartAt: move(source.deliveryStartAt),
     deliveryEndAt: move(source.deliveryEndAt),
     timezone: 'Asia/Seoul',
   };
+}
+
+/** 주문 시작을 지난 회차와 다르게 잡았을 때 그 까닭과 날짜. 그대로 옮겼으면 null. */
+export function describeShortenedOrderPeriod(
+  source: SaleRoundSchedule,
+  nextOrderOpenAt: string,
+): string | null {
+  if (!hasLongOrderPeriod(source)) return null;
+  return `지난 회차는 주문을 한 주 넘게 받았어요. 이번에는 ${formatDayTime(nextOrderOpenAt)}부터 받게 채웠어요.`;
 }
 
 /** 배송일 기준 회차 이름. 예) "10월 6일 배송 회차" */
