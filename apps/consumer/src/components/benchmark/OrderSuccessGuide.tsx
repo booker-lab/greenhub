@@ -37,6 +37,7 @@ export default function OrderSuccessGuide({
         <ol
           style={{ fontSize: 'var(--font-size-sm)', lineHeight: 1.7, margin: 0, paddingLeft: 18 }}
         >
+          <li>배송 완료 알림을 받으시면 바로 안으로 들여 주세요. 꽃이 추위와 더위에 약해요.</li>
           <li>포장을 풀고 직사광선이 없는 밝은 곳에 두세요.</li>
           <li>바로 물을 주지 말고, 화분 속이 마르면 주세요.</li>
           <li>꽃이나 잎에 문제가 있으면 사진과 함께 고객센터로 알려 주세요.</li>

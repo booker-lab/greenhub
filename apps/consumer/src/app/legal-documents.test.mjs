@@ -15,6 +15,7 @@ import {
   MINOR_CANCEL_NOTICE,
   REDELIVERY_FEE_NOTICE,
   REFUND_DEADLINE_NOTICE,
+  WEATHER_DELAY_NOTICE,
 } from '../lib/purchase-notices.ts';
 
 const appDirectory = dirname(fileURLToPath(import.meta.url));
@@ -217,12 +218,28 @@ test('결제 전 고지는 상품·결제 화면이 같은 글을 쓰고 약관�
   assert.match(MINOR_CANCEL_NOTICE, /미성년자가 법정대리인 동의 없이 산 것은 본인이나 법정대리인이 취소할 수 있어요/);
 
   const checkout = loadSource('app', 'checkout', '_components', 'CheckoutForm.tsx');
-  for (const name of ['REDELIVERY_FEE_NOTICE', 'REFUND_DEADLINE_NOTICE', 'MINOR_CANCEL_NOTICE']) {
+  for (const name of [
+    'WEATHER_DELAY_NOTICE',
+    'REDELIVERY_FEE_NOTICE',
+    'REFUND_DEADLINE_NOTICE',
+    'MINOR_CANCEL_NOTICE',
+  ]) {
     assert.match(checkout, new RegExp(`\\{${name}\\}`), name);
   }
+  const product = loadSource('app', 'products', '[id]', '_components', 'RoundPurchasePanel.tsx');
+  for (const name of ['WEATHER_DELAY_NOTICE', 'REDELIVERY_FEE_NOTICE']) {
+    assert.match(product, new RegExp(`\\{${name}\\}`), name);
+  }
+});
+
+// 겨울 새벽 배송은 꽃이 상할 수 있어 미룰 수 있다(DISCUSS_mvp_sales_focus.md §11). 받은 손님은 바로 안으로 들인다.
+test('추위나 더위로 배송을 미룰 수 있다고 사기 전에 알리고, 받으면 바로 들이라고 알린다', () => {
+  assert.match(WEATHER_DELAY_NOTICE, /추위나 더위로 호접란이 상할 수 있거나/);
+  assert.match(WEATHER_DELAY_NOTICE, /배송이 연기될 수 있습니다/);
+  assert.match(WEATHER_DELAY_NOTICE, /재배송비 없이 새 배송 일정을 안내합니다/);
   assert.match(
-    loadSource('app', 'products', '[id]', '_components', 'RoundPurchasePanel.tsx'),
-    /\{REDELIVERY_FEE_NOTICE\}/,
+    loadSource('components', 'benchmark', 'OrderSuccessGuide.tsx'),
+    /배송 완료 알림을 받으시면 바로 안으로 들여 주세요/,
   );
 });
 

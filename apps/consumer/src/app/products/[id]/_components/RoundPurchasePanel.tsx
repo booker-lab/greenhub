@@ -1,7 +1,7 @@
 import type { SaleRound, SaleRoundItem } from '@greenhub/shared';
 import type { ReactNode } from 'react';
 import HandwrittenNote from '@/components/HandwrittenNote';
-import { REDELIVERY_FEE_NOTICE } from '@/lib/purchase-notices';
+import { REDELIVERY_FEE_NOTICE, WEATHER_DELAY_NOTICE } from '@/lib/purchase-notices';
 import { roundOrderCloseStep } from '@/lib/round-close-step';
 import type { RoundProductState } from '@/lib/round-product-state';
 import {
@@ -260,10 +260,7 @@ export function RoundPurchaseNotices({ deliveryEndAt }: { deliveryEndAt?: string
 
       <div>
         <p style={NOTICE_TITLE}>기상 상황에 따른 배송 연기</p>
-        <p style={NOTICE_TEXT}>
-          안전한 배송이 어려운 기상 상황에는 배송이 연기될 수 있습니다. 판매자 책임으로 재배송비
-          없이 새 배송 일정을 안내합니다.
-        </p>
+        <p style={NOTICE_TEXT}>{WEATHER_DELAY_NOTICE}</p>
       </div>
 
       <div>

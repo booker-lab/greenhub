@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { WEATHER_DELAY_NOTICE } from '../../../../lib/purchase-notices.ts';
 
 const panelSource = await readFile(new URL('./RoundPurchasePanel.tsx', import.meta.url), 'utf8');
 const pageSource = await readFile(new URL('../ProductDetailClient.tsx', import.meta.url), 'utf8');
@@ -41,8 +42,10 @@ test('이천 직접배송과 화요일 배송 및 기상 연기 원칙을 명확
   assert.match(panelSource, /경기도 이천시 직접배송/);
   // 배송 약속은 회차 도착 시각에서 만들고, 읽지 못할 때만 "화요일 오전 9시까지"(round-schedule-label 고정 문구, 2026-11-26).
   assert.match(panelSource, /formatRoundDeliveryPromise\(deliveryEndAt\)/);
-  assert.match(panelSource, /기상 상황/);
-  assert.match(panelSource, /재배송비\s+없이 새 배송 일정/);
+  assert.match(panelSource, /기상 상황에 따른 배송 연기/);
+  // 글은 결제 화면과 함께 쓴다(lib/purchase-notices). 추위·더위로도 미룰 수 있다.
+  assert.match(panelSource, /\{WEATHER_DELAY_NOTICE\}/);
+  assert.match(WEATHER_DELAY_NOTICE, /재배송비 없이 새 배송 일정/);
 });
 
 test('청약철회 제한 조건과 계약 불이행 예외를 함께 고지한다', () => {

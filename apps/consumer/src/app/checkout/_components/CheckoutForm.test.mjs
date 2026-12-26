@@ -160,7 +160,9 @@ test('회차 폼은 배송 연락처와 이천시 배송 가능 주소를 명확
 test('회차 폼은 기상 연기와 청약철회 제한 및 계약 불이행 예외를 필수 고지한다', () => {
   assert.match(formSource, /필수 고지/);
   assert.match(formSource, /경기도 이천시 직접배송/);
-  assert.match(formSource, /재배송비\s+없이 새 배송 일정/);
+  // 기상 연기 글은 상품 화면과 함께 쓴다(lib/purchase-notices).
+  assert.match(formSource, /\{WEATHER_DELAY_NOTICE\}/);
+  assert.match(purchaseNotices.WEATHER_DELAY_NOTICE, /재배송비 없이 새 배송 일정/);
   assert.match(formSource, /상품\s+가치가\s+현저히\s+감소/);
   assert.match(formSource, /표시·광고 또는 계약\s+내용과 다르게 이행된 경우/);
 });

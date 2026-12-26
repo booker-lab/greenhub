@@ -57,6 +57,7 @@ import {
   MINOR_CANCEL_NOTICE,
   REDELIVERY_FEE_NOTICE,
   REFUND_DEADLINE_NOTICE,
+  WEATHER_DELAY_NOTICE,
 } from '@/lib/purchase-notices';
 import { formatRoundDeliveryPromise, formatRoundTime } from '@/lib/round-schedule-label';
 import { TOUCH_CHECKBOX, TOUCH_HEIGHT } from '@/lib/touch-target';
@@ -706,8 +707,7 @@ export default function CheckoutForm({
                     합니다.
                   </p>
                   <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                    안전한 배송이 어려운 기상 상황에는 배송이 연기될 수 있으며, 판매자 책임으로
-                    재배송비 없이 새 배송 일정을 안내합니다.
+                    {WEATHER_DELAY_NOTICE}
                   </p>
                   <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
                     {REDELIVERY_FEE_NOTICE}
