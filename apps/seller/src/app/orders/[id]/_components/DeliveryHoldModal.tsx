@@ -13,6 +13,7 @@ import { RadioGroup, RadioItem } from '@greenhub/ui/components/radio';
 import { Textarea } from '@greenhub/ui/components/textarea';
 import { useEffect, useId, useState } from 'react';
 import { Button } from '../../../../components/Button';
+import { closeWhenIdle } from '../../../../components/dialog-close';
 import { Field, FieldLabel } from '../../../../components/Field';
 import {
   buildDeliveryHoldPayload,
@@ -273,12 +274,7 @@ export function DeliveryHoldModal({
   }
 
   return (
-    <Dialog
-      open={opened}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
+    <Dialog open={opened} onOpenChange={closeWhenIdle(actionLoading, onClose)}>
       {/* Mantine Modal 본문은 열린 뒤에도 transform: translateY(0)·backface-visibility: hidden을 갖는다. 이 창은 내용이
           화면 높이(90dvh)보다 길어 본문이 소수점 위치(약 42.2px)에 놓이는데, will-change: opacity만으로는 입력 뒤 다시 그린
           영역이 1px 어긋나고(폰·태블릿) 끄면 처음 열린 모양이 달라져 Mantine과 같은 값을 준다. */}

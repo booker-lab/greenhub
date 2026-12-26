@@ -52,6 +52,7 @@ export type OccTransaction = {
   get(ref: OccDocumentRef): Promise<OccSnapshot>;
   get(query: { get(): Promise<OccQuerySnapshot> }): Promise<OccQuerySnapshot>;
   get(target: unknown): Promise<OccSnapshot | OccQuerySnapshot>;
+  getAll(...refs: OccDocumentRef[]): Promise<OccSnapshot[]>;
   set(ref: OccDocumentRef, data: OccData, options?: { merge?: boolean }): void;
   update(ref: OccDocumentRef, data: OccData): void;
   delete(ref: OccDocumentRef): void;
@@ -293,6 +294,7 @@ export function createOccFirestore(options: { maxAttempts?: number } = {}) {
             data: () => (data === undefined ? undefined : clone(data)),
           } satisfies OccSnapshot;
         }) as OccTransaction['get'],
+        getAll: (...refs) => Promise.all(refs.map((ref) => transaction.get(ref))),
         set: (ref, data, setOptions) => {
           const base = setOptions?.merge ? (readLive(ref.path) ?? {}) : {};
           staged.set(ref.path, applyPatch(base, clone(data)));

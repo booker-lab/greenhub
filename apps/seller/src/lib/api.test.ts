@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  API_READ_TIMEOUT_MS,
+  ApiConnectionError,
   ApiError,
   apiErrorMessage,
   apiJson,
+  CONNECTION_UNSTABLE_MESSAGE,
   SERVER_LOAD_FAILED_MESSAGE,
   SERVER_SAVE_FAILED_MESSAGE,
+  WRITE_RESULT_UNKNOWN_MESSAGE,
 } from './api';
 
 vi.mock('@/lib/api-base-url', () => ({ getApiBaseUrl: () => 'http://api.test' }));
@@ -94,5 +98,78 @@ describe('apiJson 실패 응답', () => {
     const error = await caught(apiJson('/sale-rounds/r1', 't', { method: 'PATCH', body: '{}' }));
     expect(error.status).toBe(400);
     expect(error.message).toBe('판매 마감 시간이 지났어요.');
+  });
+});
+
+describe('응답을 받지 못한 요청', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  const failure = (promise: Promise<unknown>) =>
+    promise.then(
+      () => {
+        throw new Error('실패하지 않았어요');
+      },
+      (error: unknown) => error,
+    );
+
+  it('연결이 끊기면 브라우저 영어 문구 대신 한국어로 알린다(조회와 처리를 구분)', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    const read = await failure(apiJson('/x', 't'));
+    const write = await failure(apiJson('/x', 't', { method: 'PATCH' }));
+    expect(read).toBeInstanceOf(ApiConnectionError);
+    expect(read).toMatchObject({ message: CONNECTION_UNSTABLE_MESSAGE });
+    expect(write).toMatchObject({ message: WRITE_RESULT_UNKNOWN_MESSAGE });
+    // 상태 코드가 없어야 "거절"이 아니라 "결과 모름"으로 분류된다.
+    expect(write).not.toHaveProperty('status');
+  });
+
+  it('시간 안에 응답이 없으면 멈춘다', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    const fetchMock = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const error = await failure(apiJson('/x', 't', { method: 'POST', timeoutMs: 5 }));
+    expect(error).toMatchObject({ message: WRITE_RESULT_UNKNOWN_MESSAGE });
+    expect(fetchMock.mock.calls[0]?.[1]).not.toHaveProperty('timeoutMs');
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('[]')));
+    await apiJson('/x', 't');
+    expect(timeout.mock.calls).toEqual([[5], [API_READ_TIMEOUT_MS]]);
+  });
+
+  it('조회 본문을 받다 끊기면 빈 결과로 속이지 않고, 처리된 요청은 성공으로 둔다', async () => {
+    const broken = () =>
+      new Response(
+        new ReadableStream({
+          start: (controller) => controller.error(new TypeError('terminated')),
+        }),
+      );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async () => broken()),
+    );
+    expect(await failure(apiJson('/x', 't'))).toBeInstanceOf(ApiConnectionError);
+    await expect(apiJson('/x', 't', { method: 'PATCH' })).resolves.toEqual({});
+  });
+
+  it('부른 쪽이 멈춘 요청은 원래 오류를 그대로 던진다', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        throw init.signal?.reason;
+      }),
+    );
+    expect(await failure(apiJson('/x', 't', { signal: controller.signal }))).toMatchObject({
+      name: 'AbortError',
+    });
   });
 });

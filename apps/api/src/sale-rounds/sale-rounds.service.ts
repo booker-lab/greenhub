@@ -567,6 +567,15 @@ export class SaleRoundsService {
       }
       const round = roundSnap.data() as SaleRound;
       this.assertRoundEditable(round);
+      // 화면이 회차를 읽은 뒤 다른 기기나 일정 이동 도구가 바꿨으면 덮어쓰지 않는다. 값이 없는 요청(예전 앱)은 비교하지 않는다.
+      if (
+        dto.expectedUpdatedAt != null &&
+        dto.expectedUpdatedAt !== this.toIsoOrNull(round.updatedAt)
+      ) {
+        throw new ConflictException(
+          '다른 곳에서 바뀌었어요. 새로 불러온 뒤 다시 저장해 주세요.',
+        );
+      }
       const currentItems = await this.getRoundItemsInTransaction(tx, roundId, storeId);
       const now = this.firestore.Timestamp.now();
       const nextItems = dto.items

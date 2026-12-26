@@ -7,6 +7,7 @@ import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { memo } from 'react';
+import { cancellationLabel } from '../../../lib/order-cancellation';
 import { DELIVERY_LABEL, formatRelativeTime, STATUS_LABEL, STATUS_TONE } from '../_constants';
 import { displayBuyerName, summarizeOrderProducts } from '../[id]/_lib';
 
@@ -19,7 +20,9 @@ const PAPER = 'block rounded-[8px] bg-card';
 export const OrderCard = memo(function OrderCard({ order }: { order: Order }) {
   const router = useRouter();
 
-  const canPrepare = order.status === 'ACCEPTED' || order.status === 'CONFIRMED';
+  // 취소가 끝나지 않은 주문은 원래 상태 이름 대신 취소 진행을 보이고 준비 시작을 권하지 않는다.
+  const cancelLabel = cancellationLabel(order);
+  const canPrepare = !cancelLabel && (order.status === 'ACCEPTED' || order.status === 'CONFIRMED');
   const productSummary = summarizeOrderProducts(order);
   const detailHref = `/orders/${order.id}`;
   // 수량: 주문 전체 수량. 상품이 여러 종이면 "총"을 붙인다. 숫자가 아니면 그리지 않는다.
@@ -47,7 +50,9 @@ export const OrderCard = memo(function OrderCard({ order }: { order: Order }) {
     >
       {/* 상단: 상태(점 + 글자) + 시간 */}
       <div className="mb-2.5 flex flex-row flex-wrap items-center justify-between gap-4">
-        <StatusDot tone={STATUS_TONE[order.status]}>{STATUS_LABEL[order.status]}</StatusDot>
+        <StatusDot tone={cancelLabel ? 'problem' : STATUS_TONE[order.status]}>
+          {cancelLabel ?? STATUS_LABEL[order.status]}
+        </StatusDot>
         <p
           className={TEXT}
           style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}

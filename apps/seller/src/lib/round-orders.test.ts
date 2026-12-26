@@ -101,6 +101,8 @@ describe('모두 준비 시작 대상', () => {
       order('o2', 'PREPARING'),
       order('o4', 'PENDING'),
       order('o5', 'DELIVERY_HELD'),
+      order('o7', 'ACCEPTED', { cancellationProgress: 'in_progress' }),
+      order('o8', 'ACCEPTED', { cancellationProgress: 'stopped' }),
       order('o6', 'ACCEPTED', { orderNumber: undefined, id: 'abcdefgh-order-6' }),
     ]);
     expect(targets).toEqual([

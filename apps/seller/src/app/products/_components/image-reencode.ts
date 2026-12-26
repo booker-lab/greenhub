@@ -34,7 +34,11 @@ export const LOGO_IMAGE_ENCODE: ReencodeOptions = {
   maxBytes: 1.5 * 1024 * 1024,
 };
 
-export type ImageReencodeFailureReason = 'DECODE_FAILED' | 'ENCODE_FAILED' | 'TOO_LARGE';
+export type ImageReencodeFailureReason =
+  | 'DECODE_FAILED'
+  | 'ENCODE_FAILED'
+  | 'TOO_LARGE'
+  | 'TOO_MANY_PIXELS';
 
 export class ImageReencodeError extends Error {
   readonly reason: ImageReencodeFailureReason;
@@ -49,6 +53,9 @@ export class ImageReencodeError extends Error {
 export function imageReencodeFailureMessage(reason: ImageReencodeFailureReason): string {
   if (reason === 'DECODE_FAILED') return '사진을 읽을 수 없습니다. 다른 사진을 선택해주세요.';
   if (reason === 'TOO_LARGE') return '사진 용량을 줄이지 못했습니다. 다른 사진을 선택해주세요.';
+  if (reason === 'TOO_MANY_PIXELS') {
+    return '사진 화소가 너무 많아요. 7,000만 화소까지 올릴 수 있어요. 카메라에서 화소를 낮춰 다시 찍어 주세요.';
+  }
   return '사진을 변환하지 못했습니다. 다시 시도해주세요.';
 }
 
@@ -99,36 +106,66 @@ type DecodedImage = {
   release: () => void;
 };
 
-/** 파일 선택 사진을 그릴 수 있는 형태로 연다. 촬영 방향(EXIF)을 반영한다. */
-async function loadImageSource(file: Blob): Promise<DecodedImage> {
-  if (typeof createImageBitmap === 'function') {
-    try {
-      const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-      return {
-        source: bitmap,
-        width: bitmap.width,
-        height: bitmap.height,
-        release: () => bitmap.close(),
-      };
-    } catch {
-      // 일부 브라우저는 옵션이나 Blob 입력을 지원하지 않는다 → img로 대체.
-    }
-  }
+/**
+ * 원본의 화소 한도. 디코드하면 용량과 상관없이 화소마다 4바이트를 쓴다(4,800만 화소 약 190MB, 7,000만 화소 약 280MB).
+ * 휴대폰 브라우저가 탭을 닫지 않을 만큼으로 잡되, 흔한 4,800만·5,000만·6,400만 화소 사진은 받는다.
+ * 1억 화소 이상 고화소 모드(400MB 이상)는 디코드하기 전에 멈춘다.
+ */
+const SOURCE_IMAGE_MAX_PIXELS = 70_000_000;
 
-  const url = URL.createObjectURL(file);
-  try {
+/** 디코드하지 않고 머리 정보만 읽는다. naturalWidth·naturalHeight는 촬영 방향(EXIF)을 반영한 크기다. */
+function loadImageElement(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
     const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new ImageReencodeError('DECODE_FAILED'));
     image.src = url;
-    await image.decode();
-    return {
-      source: image,
-      width: image.naturalWidth,
-      height: image.naturalHeight,
-      release: () => URL.revokeObjectURL(url),
-    };
-  } catch {
-    URL.revokeObjectURL(url);
-    throw new ImageReencodeError('DECODE_FAILED');
+  });
+}
+
+/**
+ * 파일 선택 사진을 그릴 수 있는 형태로 연다. 촬영 방향(EXIF)을 반영한다.
+ * 긴 변을 maxEdge로 줄인 비트맵을 받아, 인코딩하는 동안 원본 비트맵 전체를 붙들지 않는다.
+ */
+async function loadImageSource(file: Blob, maxEdge: number): Promise<DecodedImage> {
+  const url = URL.createObjectURL(file);
+  let keepUrl = false;
+  try {
+    const image = await loadImageElement(url);
+    const { naturalWidth: width, naturalHeight: height } = image;
+    if (width * height > SOURCE_IMAGE_MAX_PIXELS) throw new ImageReencodeError('TOO_MANY_PIXELS');
+    const target = computeScaledSize(width, height, maxEdge);
+    if (!target) throw new ImageReencodeError('DECODE_FAILED');
+
+    if (typeof createImageBitmap === 'function') {
+      try {
+        const bitmap = await createImageBitmap(file, {
+          imageOrientation: 'from-image',
+          ...(target.width < width || target.height < height
+            ? { resizeWidth: target.width, resizeHeight: target.height, resizeQuality: 'high' }
+            : {}),
+        });
+        // 크기 조절을 모르는 브라우저는 원본 크기를 준다. 그래도 아래에서 받은 크기 기준으로 줄여 그린다.
+        return {
+          source: bitmap,
+          width: bitmap.width,
+          height: bitmap.height,
+          release: () => bitmap.close(),
+        };
+      } catch {
+        // 일부 브라우저는 옵션이나 Blob 입력을 지원하지 않는다 → img로 대체.
+      }
+    }
+
+    try {
+      await image.decode();
+    } catch {
+      throw new ImageReencodeError('DECODE_FAILED');
+    }
+    keepUrl = true;
+    return { source: image, width, height, release: () => URL.revokeObjectURL(url) };
+  } finally {
+    if (!keepUrl) URL.revokeObjectURL(url);
   }
 }
 
@@ -140,7 +177,7 @@ function toJpegBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob | 
 
 /** 사진을 다시 그려 메타데이터 없는 JPEG Blob으로 만든다. */
 export async function reencodeImageToJpeg(file: Blob, options: ReencodeOptions): Promise<Blob> {
-  const decoded = await loadImageSource(file);
+  const decoded = await loadImageSource(file, options.steps[0].maxEdge);
   try {
     for (let stepIndex = 0; stepIndex < options.steps.length; stepIndex += 1) {
       const step = options.steps[stepIndex];
@@ -182,14 +219,22 @@ export const UPLOAD_IMAGE_TYPES: readonly string[] = [
   'image/gif',
 ];
 
-/** 상품 사진·배너 사진 원본 용량 한도(Storage 규칙과 같은 5MB). */
-export const UPLOAD_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+/**
+ * 상품 사진·어드민 배너 원본의 안전 한도. 저장소 규칙의 5MB는 줄인 뒤의 크기(maxBytes)로 지킨다.
+ * 4,800만 화소 JPEG가 10~20MB라 그 1.5배로 둔다. 디코드 메모리는 용량이 아니라 화소 한도(위)가 막는다.
+ */
+export const SOURCE_IMAGE_MAX_BYTES = 30 * 1024 * 1024;
 
 /** 고른 파일을 받을 수 없으면 사람이 읽을 거절 사유, 받을 수 있으면 null. */
-export function imageFileRejection(file: { type: string; size: number }): string | null {
+export function imageFileRejection(
+  file: { type: string; size: number },
+  maxBytes = SOURCE_IMAGE_MAX_BYTES,
+): string | null {
   if (!UPLOAD_IMAGE_TYPES.includes(file.type)) {
     return 'JPG, PNG, WebP, GIF 파일만 업로드 가능합니다.';
   }
-  if (file.size > UPLOAD_IMAGE_MAX_BYTES) return '파일 크기는 5MB 이하만 가능합니다.';
+  if (file.size > maxBytes) {
+    return `파일 크기는 ${maxBytes / (1024 * 1024)}MB 이하만 가능합니다.`;
+  }
   return null;
 }
