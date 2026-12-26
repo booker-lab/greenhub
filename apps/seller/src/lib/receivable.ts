@@ -120,10 +120,13 @@ export interface PayoutLine {
   net: number | null;
 }
 
+/** 정산 계좌가 없으면 날이 되어도 이체할 수 없다. */
+const NEEDS_ACCOUNT = '계좌를 등록하면 ';
+
 /** 확정된 돈에 쓰는 말. 정산 계좌가 없으면 이체할 수 없으므로 "지금"이라고 하지 않는다. */
 const READY_TEXT: Record<PayoutAccountStatus, { line: string; short: string }> = {
   registered: { line: '지금 입금할 수 있어요', short: '지금 가능' },
-  missing: { line: '계좌를 등록하면 입금할 수 있어요', short: '계좌 등록 필요' },
+  missing: { line: `${NEEDS_ACCOUNT}입금할 수 있어요`, short: '계좌 등록 필요' },
   loading: { line: '정산 계좌를 확인하고 있어요', short: '계좌 확인 중' },
   error: { line: '정산 계좌를 확인하지 못했어요', short: '계좌 확인 못 함' },
 };
@@ -142,7 +145,7 @@ export function payoutLines(
   const first = readDay(payout.dates[0]);
   if (first) {
     lines.push({
-      text: `${first.text}(${first.weekday})부터 ${payout.dates.length > 1 ? '차례로 ' : ''}입금할 수 있어요`,
+      text: `${account === 'missing' ? NEEDS_ACCOUNT : ''}${first.text}(${first.weekday})부터 ${payout.dates.length > 1 ? '차례로 ' : ''}입금할 수 있어요`,
       net: payout.dated.net,
     });
   }
@@ -176,7 +179,8 @@ export function payoutText(
   if (payoutState === 'ready') return READY_TEXT[account].short;
   if (payoutState !== 'scheduled') return null;
   const day = readDay(payableDate);
-  return day ? `${day.text}부터` : '날짜 확인 중';
+  if (!day) return '날짜 확인 중';
+  return `${account === 'missing' ? NEEDS_ACCOUNT : ''}${day.text}부터`;
 }
 
 const FINISHED: ReadonlySet<string> = new Set([

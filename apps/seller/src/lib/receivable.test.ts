@@ -131,6 +131,18 @@ describe('입금할 수 있는 날(Q77)', () => {
     expect(said('error')).toEqual(['정산 계좌를 확인하지 못했어요', '계좌 확인 못 함']);
   });
 
+  it('정산 계좌가 없으면 날짜가 정해진 돈도 계좌를 등록해야 한다고 쓴다', () => {
+    const dated = on('a', '2027-02-03');
+    const text = (list: ReceivableSettlement[]) =>
+      payoutLines(summarizeSettlements(list), 'missing').map((line) => line.text);
+    expect(text([dated])).toEqual(['계좌를 등록하면 2월 3일(수)부터 입금할 수 있어요']);
+    expect(text([dated, on('b', '2027-02-10')])).toEqual([
+      '계좌를 등록하면 2월 3일(수)부터 차례로 입금할 수 있어요',
+    ]);
+    expect(payoutText(dated, 'missing')).toBe('계좌를 등록하면 2월 3일부터');
+    expect(payoutText(on('a', null), 'missing')).toBe('날짜 확인 중');
+  });
+
   it('주문별 목록 한 줄에 짧게 쓴다', () => {
     expect(payoutText(on('a', '2027-02-03'), 'registered')).toBe('2월 3일부터');
     expect(payoutText(on('a', null), 'registered')).toBe('날짜 확인 중');
