@@ -61,6 +61,7 @@ import {
   type PortonePaymentMethod,
   readPortonePaymentConfiguration,
 } from '@/lib/portone-config';
+import { randomUuid } from '@/lib/random-uuid';
 import {
   checkPreviousPayment,
   PREVIOUS_PAYMENT_UNCHECKED_MESSAGE,
@@ -469,7 +470,7 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
         firstRequest as unknown as Record<string, unknown>,
       );
       const beginNewAttempt = () => {
-        const id = crypto.randomUUID();
+        const id = randomUuid();
         paymentAttemptId.current = id;
         paymentAttemptFingerprint.current = fingerprint;
         saveCheckoutAttempt(attemptStorage, { id, fingerprint, savedAt: Date.now() });

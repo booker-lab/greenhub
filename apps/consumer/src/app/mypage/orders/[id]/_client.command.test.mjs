@@ -43,9 +43,21 @@ const order = {
 const tag = (name) => (props) => ({ type: name, props, key: undefined });
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-/** latest: 다음에 주문을 읽으면 돌려줄 값(undefined면 읽기 실패). */
-function openOrder(first, { rounds = [], arrivalRound = null } = {}) {
-  const server = { order: first, latest: first, reads: 0, roundStores: [], windows: [], moves: [], token: 'token' };
+/**
+ * latest: 다음에 주문을 읽으면 돌려줄 값(undefined면 읽기 실패).
+ * liveRead: 주문 조회와 계정 전환(AccountBoundary)도 실제 코드로 돌린다.
+ */
+function openOrder(first, { rounds = [], arrivalRound = null, liveRead = false } = {}) {
+  const server = {
+    order: first,
+    latest: first,
+    reads: 0,
+    roundStores: [],
+    windows: [],
+    moves: [],
+    userId: 'user-1',
+    token: 'token',
+  };
   const listeners = new Map();
   const { load, mount } = createRenderer({
     'next/link': { __esModule: true, default: tag('a') },
@@ -56,7 +68,7 @@ function openOrder(first, { rounds = [], arrivalRound = null } = {}) {
     },
     'next-auth/react': {
       useSession: () => ({
-        data: { user: { accessToken: server.token, name: '손님' } },
+        data: { user: { id: server.userId, accessToken: server.token, name: '손님' } },
         status: 'authenticated',
       }),
     },
@@ -93,22 +105,24 @@ function openOrder(first, { rounds = [], arrivalRound = null } = {}) {
         round: storeId ? arrivalRound : null,
       }),
     },
-    '@/hooks/useOrderStatus': {
-      ORDER_STATUS_POLL_INTERVAL_MS: 3000,
-      ORDER_STATUS_POLL_MAX_MS: 120000,
-      isDeliveryWatchStatus: () => false,
-      useOrderStatus: () => ({
-        order: server.order,
-        loading: false,
-        status: 'found',
-        checkedAt: 1,
-        refetch: async () => {
-          server.reads += 1;
-          if (server.latest) server.order = server.latest;
-          return server.latest;
-        },
-      }),
-    },
+    ...(!liveRead && {
+      '@/hooks/useOrderStatus': {
+        ORDER_STATUS_POLL_INTERVAL_MS: 3000,
+        ORDER_STATUS_POLL_MAX_MS: 120000,
+        isDeliveryWatchStatus: () => false,
+        useOrderStatus: () => ({
+          order: server.order,
+          loading: false,
+          status: 'found',
+          checkedAt: 1,
+          refetch: async () => {
+            server.reads += 1;
+            if (server.latest) server.order = server.latest;
+            return server.latest;
+          },
+        }),
+      },
+    }),
     './_delivery-info-edit': { DeliveryInfoEdit: () => null },
     '../../_back-button': { MyPageBackButton: tag('nav') },
     '../../_login': { currentMyPageLoginUrl: () => '/login' },
@@ -120,7 +134,13 @@ function openOrder(first, { rounds = [], arrivalRound = null } = {}) {
     sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
   };
   const Page = load('@/app/mypage/orders/[id]/_client').default;
-  const view = mount(Page, { params: { id: first.id } });
+  const AccountBoundary = load('@/components/AccountBoundary').default;
+  const Screen = (props) => ({
+    type: AccountBoundary,
+    props: { children: { type: Page, props, key: undefined } },
+    key: undefined,
+  });
+  const view = mount(liveRead ? Screen : Page, { params: { id: first.id } });
   const redraw = () => view.update({});
   view.start();
   const find = (type, text) =>
@@ -130,6 +150,8 @@ function openOrder(first, { rounds = [], arrivalRound = null } = {}) {
     find,
     redraw,
     has: (text) => redraw().some((node) => node.text.includes(text)),
+    /** 화면이 스스로 다시 그린 것까지만 본다(시험이 다시 그리지 않는다). */
+    shows: (text) => view.nodes().some((node) => node.text.includes(text)),
     alerts: () =>
       redraw()
         .filter((node) => node.props.role === 'alert')
@@ -174,7 +196,46 @@ test('마감 전이면 취소 버튼을, 마감 뒤면 직접 취소할 수 없�
   assert.ok([...open.server.roundStores, ...closed.server.roundStores].every((id) => id === null));
 });
 
-test('도착 예정에 회차의 도착 시각을, 배송지 아래에 손님이 적은 연락처와 요청사항을 보인다', () => {
+test('같은 휴대폰에서 다른 계정으로 바뀌면 앞 손님의 주문을 바로 빼고, 다시 읽지 못해도 보이지 않는다', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const written = { ...order, deliveryPhone: '010-1234-5678', requestNote: '문 앞에 두고 문자 주세요' };
+  let reply = { ok: true, status: 200, json: async () => written };
+  globalThis.fetch = async () => reply;
+  const view = openOrder(order, { liveRead: true });
+  await settle();
+  const seen = () => ['010-1234-5678', '문 앞에 두고 문자 주세요', '호접란'].filter(view.has);
+  assert.equal(seen().length, 3);
+
+  // 같은 손님의 로그인이 갱신된 것이면 다시 읽지 못해도 그대로 둔다.
+  reply = { ok: false, status: 503, json: async () => ({}) };
+  view.server.token = 'token-2';
+  view.redraw();
+  await settle();
+  assert.equal(seen().length, 3);
+
+  Object.assign(view.server, { userId: 'user-2', token: 'token-3' });
+  assert.deepEqual(seen(), []);
+  await settle();
+  assert.deepEqual(seen(), []);
+});
+
+test('화면을 켜 둔 채 도착 시각이 지나면 "오전 9시까지"를 스스로 지우고 날짜만 남긴다', (t) => {
+  t.mock.timers.enable({
+    apis: ['setTimeout', 'Date'],
+    now: Date.parse('2027-01-25T23:59:00.000Z'),
+  });
+  const arrivalRound = { schedule: { deliveryEndAt: '2027-01-26T00:00:00.000Z' } };
+  const view = openOrder(order, { arrivalRound });
+  assert.ok(view.shows('1월 26일(화) 오전 9시까지 도착 예정'));
+  t.mock.timers.tick(59_000);
+  assert.ok(view.shows('오전 9시까지'));
+  t.mock.timers.tick(1000);
+  assert.ok(!view.shows('오전 9시까지'));
+  assert.ok(view.shows('1월 26일(화) 도착 예정'));
+});
+
+test('도착 예정에 회차의 도착 시각을, 배송지 아래에 손님이 적은 연락처와 요청사항을 보인다', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const arrivalRound = { schedule: { deliveryEndAt: '2999-01-26T00:00:00.000Z' } };
   const withContact = {
     ...order,

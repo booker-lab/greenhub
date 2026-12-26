@@ -23,6 +23,7 @@ import {
   ORDER_STATUS_POLL_MAX_MS,
   useOrderStatus,
 } from '@/hooks/useOrderStatus';
+import { useRedrawAt } from '@/hooks/useRedrawAt';
 import { usePublicSaleRound, useSaleRounds } from '@/hooks/useSaleRounds';
 import { useScreenGone } from '@/hooks/useScreenGone';
 import { getApiBaseUrl } from '@/lib/api-base-url';
@@ -435,6 +436,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       : null,
     readDetail?.roundId ?? null,
   );
+  useRedrawAt(arrivalRound?.schedule.deliveryEndAt);
   const isStaleRead = detail !== null && isStaleOrderRead(status);
   const isAuthoritativelyCancelled = hasAuthoritativeOrderStatus(detail, 'CANCELLED');
   const isAuthoritativelyReviewed = hasAuthoritativeOrderStatus(detail, 'REVIEWED');

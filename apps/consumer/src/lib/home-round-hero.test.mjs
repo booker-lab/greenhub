@@ -59,6 +59,17 @@ test('주문 받는 중: 도착 요일과 때로 제목을 쓰고 지금 단계�
   );
 });
 
+test('경매가 아침이 아니면 단계 이름에서 "아침"을 뺀다', () => {
+  const state = homeRoundHeroState(
+    round('OPEN', { auctionAt: '2026-11-16T05:00:00.000Z' }),
+    CLOSE_MS - 60_000,
+  );
+  assert.deepEqual(
+    state.steps.filter((step) => step.key === 'auction').map((step) => [step.label, step.time]),
+    [['경매', '11월 16일(월) 오후 2시']],
+  );
+});
+
 test('제목의 때는 도착 시각을 따른다', () => {
   for (const [deliveryEndAt, first] of [
     ['2026-11-16T18:00:00.000Z', '화요일 새벽,'], // 03:00 KST

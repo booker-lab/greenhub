@@ -226,7 +226,8 @@ function loadHook({ paymentResponses = [], onPayment, onLoadModule } = {}) {
       specifier === '@/lib/paid-checkout-cleanup' ||
       specifier === '@/lib/checkout-purchase' ||
       specifier === '@/lib/same-item-order' ||
-      specifier === '@/lib/checkout-start'
+      specifier === '@/lib/checkout-start' ||
+      specifier === '@/lib/random-uuid'
     ) {
       return loadSource(specifier);
     }

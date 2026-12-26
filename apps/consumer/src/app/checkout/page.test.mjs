@@ -78,6 +78,7 @@ const requireForTest = (specifier) => {
   }
   if (specifier === '@/hooks/useCart') return cartModule.exports;
   if (specifier === '@/lib/checkout-attempt') return loadSource(specifier);
+  if (specifier === '@/lib/random-uuid') return loadSource(specifier);
   if (specifier === '@/lib/checkout-start') return {};
   if (specifier === '@/lib/same-item-order') return sameItemModule;
   if (specifier === '@/hooks/usePayment') return { usePayment: () => ({}) };

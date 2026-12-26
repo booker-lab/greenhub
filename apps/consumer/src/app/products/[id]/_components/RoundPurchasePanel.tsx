@@ -13,6 +13,7 @@ import {
   ROUND_FULL_DETAIL,
   ROUND_FULL_LABEL,
   ROUND_FULL_TITLE,
+  roundAuctionLabel,
   roundDeliveryStepTime,
   roundPhase,
 } from '@/lib/round-schedule-label';
@@ -185,7 +186,10 @@ export function RoundScheduleSteps({ round, state }: { round: SaleRound; state: 
       : null,
     // 마감 시각이 지난 회차는 홈과 같이 "~까지" 없이 "주문 마감됨"과 시각만 보인다.
     roundOrderCloseStep(round, now),
-    { label: '아침 경매', value: formatRoundTime(round.schedule.auctionAt) ?? '일정 확인 중' },
+    {
+      label: roundAuctionLabel(round.schedule.auctionAt),
+      value: formatRoundTime(round.schedule.auctionAt) ?? '일정 확인 중',
+    },
     {
       label: '문 앞 도착',
       value: roundDeliveryStepTime(round.schedule.deliveryEndAt, phase) ?? '화요일 오전 9시까지',

@@ -9,6 +9,7 @@ import {
   startSessionKeepAlive,
   watchApiAuthorityRejections,
 } from '@greenhub/shared';
+import AccountBoundary from '@/components/AccountBoundary';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 import { buildSessionExpiredLoginUrl } from '@/lib/session-login';
 import {
@@ -157,7 +158,9 @@ export default function Providers({ children }: { children: React.ReactNode }) {
       <SessionRecovery>
         <SessionKeepAlive />
         <SessionAuthorityRecheck />
-        <TokenErrorGuard>{children}</TokenErrorGuard>
+        <TokenErrorGuard>
+          <AccountBoundary>{children}</AccountBoundary>
+        </TokenErrorGuard>
       </SessionRecovery>
     </SessionProvider>
   );

@@ -347,5 +347,18 @@ export function useOrderStatus(
     };
   }, [orderId, accessToken, checkPendingPayment, watchDelivery, awaitLatePayment]);
 
+  // 로그아웃한 첫 그리기에는 아직 읽어 둔 주문을 가지고 있다. 위에서 비우기 전에도 돌려주지 않는다.
+  // 다른 계정으로 바뀐 것은 화면을 새로 띄우는 AccountBoundary가 맡는다.
+  if (orderId !== null && accessToken !== undefined && !accessToken) {
+    return {
+      order: null,
+      loading: false,
+      error: getOrderDetailReadErrorMessage('auth'),
+      status: 'auth',
+      pollingExpired: false,
+      checkedAt: null,
+      refetch,
+    };
+  }
   return { order, loading, error, status, pollingExpired, checkedAt, refetch };
 }

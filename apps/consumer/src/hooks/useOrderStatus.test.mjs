@@ -143,7 +143,14 @@ function mountHook({ orderId = 'order-1', accessToken = 'token-1', fetchImpl, op
     }
   }
 
-  return { get: () => latest, settle, unmount };
+  /** 로그인이 바뀌어 다시 그린다. 상태를 비우기 전의 첫 그리기가 돌려준 값을 준다. */
+  function signIn(nextToken) {
+    accessToken = nextToken;
+    render();
+    return latest;
+  }
+
+  return { get: () => latest, settle, signIn, unmount };
 }
 
 function orderResponse(status) {
@@ -274,6 +281,40 @@ test('일시 실패는 2분 안에서 다시 시도하고 404·권한 오류는 
     assert.equal(server.calls, 1, String(httpStatus));
     stopped.unmount();
   }
+});
+
+test('로그아웃하면 상태를 비우기 전의 첫 그리기부터 읽어 둔 주문을 돌려주지 않는다', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 0 });
+  const server = serverReturning('ACCEPTED');
+  const harness = mountHook({ fetchImpl: server.fetch });
+  await harness.settle();
+  assert.equal(harness.get().order?.status, 'ACCEPTED');
+
+  const first = harness.signIn(null);
+  assert.deepEqual([first.order, first.loading, first.status], [null, false, 'auth']);
+  await harness.settle();
+  assert.deepEqual([harness.get().order, harness.get().status], [null, 'auth']);
+
+  // 다시 로그인하면 새로 읽는다.
+  harness.signIn('token-2');
+  await harness.settle();
+  assert.equal(harness.get().order?.status, 'ACCEPTED');
+  harness.unmount();
+});
+
+test('같은 손님의 로그인이 갱신되거나 확인하는 동안에는 읽어 둔 주문을 그대로 보인다', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 0 });
+  const server = serverReturning('ACCEPTED');
+  const harness = mountHook({ fetchImpl: server.fetch });
+  await harness.settle();
+  server.status = 503;
+  for (const token of ['token-2', undefined, 'token-3']) {
+    assert.equal(harness.signIn(token).order?.status, 'ACCEPTED');
+    await harness.settle();
+    assert.equal(harness.get().order?.status, 'ACCEPTED');
+  }
+  assert.equal(harness.get().status, 'server');
+  harness.unmount();
 });
 
 test('화면을 떠나면 예약된 다시 확인을 취소한다', async (t) => {

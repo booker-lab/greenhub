@@ -12,6 +12,7 @@ const loadSource = createSourceLoader();
 const { CHECKOUT_ALREADY_PAID_MESSAGE, readCheckoutAttemptPaidRejection } =
   loadSource('@/lib/checkout-attempt');
 const { purchaseLinesOfOrder } = loadSource('@/lib/checkout-purchase');
+const { randomUuid } = loadSource('@/lib/random-uuid');
 
 const checkoutSource = await readFile(new URL('../app/checkout/page.tsx', import.meta.url), 'utf8');
 const orderDetailSource = await readFile(
@@ -71,6 +72,7 @@ function paymentScope(overrides, onPayment = () => ({ transactionType: 'PAYMENT'
       paymentGeneration: { current: 0 },
       session: { user: { accessToken: 'token', name: '손님' } },
       API_URL: 'https://api.example.test',
+      randomUuid,
       readPortonePaymentConfiguration: () => ({
         portoneStoreId: 'store',
         channelKey: 'channel',
