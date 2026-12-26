@@ -71,6 +71,7 @@ export function useSettlements(activeTab: SettlementTab): UseSettlementsResult {
   });
   // 새 조회를 시작하면 늦게 도착한 이전 조회·더 보기 응답은 버린다.
   const listRequestRef = useRef(0);
+  const summaryRequestRef = useRef(0);
   const loadingMoreRef = useRef(false);
 
   useEffect(() => {
@@ -84,6 +85,7 @@ export function useSettlements(activeTab: SettlementTab): UseSettlementsResult {
 
   const fetchSummary = useCallback(async () => {
     if (!storeId || !token) return;
+    const requestId = ++summaryRequestRef.current;
     setSummaryLoading(true);
     setSummaryError('');
     try {
@@ -91,11 +93,12 @@ export function useSettlements(activeTab: SettlementTab): UseSettlementsResult {
         `/stores/${storeId}/settlements/summary?date=${selectedDate}`,
         token,
       );
-      setSummary(data);
+      if (requestId === summaryRequestRef.current) setSummary(data);
     } catch (e) {
+      if (requestId !== summaryRequestRef.current) return;
       setSummaryError(e instanceof ApiError ? e.message : `네트워크 오류: ${String(e)}`);
     } finally {
-      setSummaryLoading(false);
+      if (requestId === summaryRequestRef.current) setSummaryLoading(false);
     }
   }, [storeId, token, selectedDate]);
 
