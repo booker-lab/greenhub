@@ -7,6 +7,7 @@ import {
 } from '@greenhub/shared';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
+import { AlertOnJobFailure } from '../common/job-failure-alert';
 import { acquireJobLease, completeJobLease, seoulDailySlotKey } from '../common/job-lease';
 import { assertStoreOwnerOrAdmin } from '../common/store-ownership';
 import { FirestoreService } from '../firestore/firestore.service';
@@ -64,6 +65,7 @@ export class MarketPricesService {
 
   // 경매 결과가 그날 저녁까지 올라오므로 밤에 받는다. 다른 작업과 겹치지 않는 시각.
   @Cron('10 21 * * *', { timeZone: 'Asia/Seoul' })
+  @AlertOnJobFailure('경매 시세 수집')
   async runScheduledIngest(): Promise<void> {
     if (!this.client.configured) {
       this.logger.warn('[MarketPrices] FLOWER_AUCTION_API_KEY가 없어 경매 시세 수집을 건너뜁니다.');
@@ -79,16 +81,26 @@ export class MarketPricesService {
     if (acquired.status !== 'ACQUIRED') return;
     // 일부라도 못 받으면 회차를 완료로 남기지 않아 같은 날 다시 돌 수 있게 한다.
     let succeeded = false;
+    // 저장이 실패했거나 하나도 받지 못했으면 작업 실패로 드러낸다. 일부만 못 받은 것은 다음 날 다시 받는다.
+    let failure: { error: unknown } | null = null;
     try {
       const result = await this.ingest(now);
       this.logger.log(`[MarketPrices] ${JSON.stringify(result)}`);
       succeeded = result.status === 'DONE' && result.failures.length === 0;
+      if (
+        result.status === 'DONE' &&
+        result.failures.length === result.dates.length * FLOWER_MARKET_GUBNS.length
+      ) {
+        failure = { error: new Error('경매 시세를 하나도 받지 못했습니다.') };
+      }
     } catch (error) {
+      failure = { error };
       this.logger.error(
         `[MarketPrices] 경매 시세 저장 실패: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
     await completeJobLease(this.firestore, acquired.lease, { succeeded, logger: this.logger });
+    if (failure) throw failure.error;
   }
 
   /**

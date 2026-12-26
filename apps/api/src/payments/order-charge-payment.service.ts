@@ -9,6 +9,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import { AlertOnJobFailure } from '../common/job-failure-alert';
 import { FirestoreService } from '../firestore/firestore.service';
 import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
 import {
@@ -445,6 +446,7 @@ export class OrderChargePaymentService {
    * 있게 그대로 두고, 주문에 더는 필요 없는 오래된 청구만 기존 markFailed로 닫는다.
    */
   @Cron(CronExpression.EVERY_MINUTE)
+  @AlertOnJobFailure('재배송비 결제 확인')
   async reconcilePendingCharges() {
     if (this.pendingChargeCheckInFlight) {
       this.logger.warn(

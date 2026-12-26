@@ -46,6 +46,7 @@ import {
 } from '../../src/sale-rounds/sale-rounds.controller';
 import { SaleRoundsService } from '../../src/sale-rounds/sale-rounds.service';
 import { SettlementsService } from '../../src/settlements/settlements.service';
+import { DAYTIME_NOTICE_CLOCK } from './settled-orders-lifecycle';
 import { createInMemoryFirestore } from './in-memory-firestore';
 
 type Data = Record<string, any>;
@@ -201,6 +202,7 @@ export async function createMvpSalesRoundFixture() {
     undefined,
     new OrderOpsAlertsService(firestore, opsAlerts),
   );
+  lifecycle.noticeClock = DAYTIME_NOTICE_CLOCK;
   const driverScope = new DriverOrderScopeService(firestore);
   const postDeliveryRefunds = new PostDeliveryRefundService(
     firestore,
