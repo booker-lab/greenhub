@@ -239,6 +239,8 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
     order.saleType === 'normal'
       ? order.requestedDeliveryDate
       : (groupConfig?.groupDeliveryDate?.slice(0, 10) ?? null);
+  // 취소·환불 창 맨 위에 어느 주문인지 적는다.
+  const orderTarget = describeCancelTarget(order, summarizeOrderProducts(order) ?? productName);
   const reconcileOutcome = resolveOrderDetailMutationOutcome(true, isStale && mutationConfirmed);
   const reconcileMessage = getOrderDetailMutationOutcomeMessage(reconcileOutcome);
 
@@ -381,6 +383,7 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
                   storeId={storeId}
                   orderId={orderId}
                   status={order.status}
+                  target={orderTarget}
                   locked={commandLocked}
                   reloadOrder={reloadAll}
                   onUnknown={setActionFailure}
@@ -435,7 +438,7 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
         actionLoading={actionLoading}
         actionError={actionError}
         title={isHeld ? '주문 취소·환불' : undefined}
-        target={describeCancelTarget(order, summarizeOrderProducts(order) ?? productName)}
+        target={orderTarget}
         note={describeSellerCancelRefund(order)}
         onClose={() => {
           setShowCancelModal(false);

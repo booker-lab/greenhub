@@ -41,6 +41,8 @@ interface PostDeliveryRefundSectionProps {
   storeId: string | null;
   orderId: string;
   status: OrderStatus;
+  /** 어느 주문인지(주문번호·주문자·상품). 다른 주문을 환불하는 실수를 막는다. */
+  target: string;
   /** 다른 처리 중이거나 지금 상태를 몰라 새 요청을 막을 때 true. */
   locked: boolean;
   /** 결과를 모를 때 주문을 다시 읽는다. */
@@ -70,6 +72,7 @@ export function PostDeliveryRefundSection({
   storeId,
   orderId,
   status,
+  target,
   locked,
   reloadOrder,
   onUnknown,
@@ -225,6 +228,9 @@ export function PostDeliveryRefundSection({
           </DialogHeader>
           <DialogBody>
             <div className="flex flex-col gap-3">
+              <p className={TEXT} style={{ fontWeight: 'var(--fw-bold)' }}>
+                {target}
+              </p>
               <p className={TEXT} style={{ ...smallText, color: 'var(--color-text-secondary)' }}>
                 고객에게 {amountText} 전액을 돌려주고 주문을 취소합니다. 되돌릴 수 없어요.
                 고객에게는 카카오 알림톡으로 취소 안내가 갑니다.
