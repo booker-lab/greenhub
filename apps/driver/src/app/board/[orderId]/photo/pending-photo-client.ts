@@ -347,19 +347,22 @@ export function usePendingPhotos(userId: string | null | undefined): PendingPhot
   return view;
 }
 
-/** 이 기기 대기열의 사진 수(모든 사용자). 로그아웃 확인 문구에 쓴다. 읽지 못하면 0. */
-export function usePendingPhotoCount(): number {
-  const [count, setCount] = useState(0);
+/** 이 기기 대기열의 사진 수(모든 사용자). 로그아웃 확인 문구에 쓴다. 아직 읽지 못했거나 읽기에 실패하면 null. */
+export function usePendingPhotoCount(): number | null {
+  const [count, setCount] = useState<number | null>(null);
   useEffect(() => {
     const store = getPendingPhotoStore();
     if (!store) return;
     let active = true;
     const load = () => {
-      void store.list().then(({ entries, unread }) => {
-        // 읽지 못했으면 알던 수를 줄이지 않는다.
-        if (active)
-          setCount((known) => (unread ? Math.max(known, entries.length) : entries.length));
-      });
+      store.list().then(
+        ({ entries, unread }) => {
+          if (active) setCount(unread ? null : entries.length);
+        },
+        () => {
+          if (active) setCount(null);
+        },
+      );
     };
     load();
     const unsubscribe = subscribePendingPhotoChanges(load);

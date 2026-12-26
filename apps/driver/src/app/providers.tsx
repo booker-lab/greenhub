@@ -8,6 +8,7 @@ import { PendingPhotoUploader } from '@/app/board/[orderId]/photo/pending-photo-
 import { AppToaster } from '@/components/app-toaster';
 import { useFirebaseAuth } from '@/hooks/useFirebaseAuth';
 import { getApiBaseUrl } from '@/lib/api-base-url';
+import { deleteLeftoverDeliverySheet } from '@/lib/delivery-sheet-cleanup';
 import { buildDriverLoginPath } from '@/lib/login-redirect';
 import { probedAccessToken, startSessionKeepAlive } from '@/lib/session-refresh';
 
@@ -105,6 +106,7 @@ export default function Providers({
   children: React.ReactNode;
   session?: Session;
 }) {
+  useEffect(() => deleteLeftoverDeliverySheet(), []);
   return (
     <AppToaster>
       <SessionProvider session={session} refetchOnWindowFocus={false}>

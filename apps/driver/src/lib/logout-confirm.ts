@@ -18,12 +18,12 @@ export function summarizeActiveDeliveries(payload: unknown): ActiveDeliverySumma
 }
 
 /**
- * 배송 중·보류 주문이나 올리지 못한 사진(이 기기 사진 업로드 대기열)이 있으면 확인 문구, 없거나 셀 수 없으면 null.
- * 로그아웃은 대기열을 지우므로 사진이 있으면 지워진다고 알린다.
+ * 배송 중·보류 주문이나 올리지 못한 사진(이 기기 사진 업로드 대기열)이 있으면 확인 문구, 없으면 null(바로 로그아웃).
+ * 로그아웃은 대기열을 지우므로 사진이 있으면 지워진다고 알린다. 사진이 있는지 모르면(pendingPhotos가 null) 반드시 묻는다.
  */
 export function logoutConfirmMessage(
   summary: ActiveDeliverySummary | null,
-  pendingPhotos = 0,
+  pendingPhotos: number | null = 0,
 ): string | null {
   const parts: string[] = [];
   if (summary) {
@@ -36,7 +36,9 @@ export function logoutConfirmMessage(
       parts.push(`보류 중인 주문 ${held}건이 있어요.`);
     }
   }
-  if (Number.isInteger(pendingPhotos) && pendingPhotos > 0) {
+  if (pendingPhotos === null) {
+    parts.push('올리지 못한 사진이 있는지 확인하지 못했어요. 있으면 지워져요.');
+  } else if (Number.isInteger(pendingPhotos) && pendingPhotos > 0) {
     parts.push(`올리지 못한 사진 ${pendingPhotos}건이 지워져요.`);
   }
   if (parts.length === 0) return null;
