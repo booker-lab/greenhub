@@ -17,6 +17,7 @@ import {
 } from '@/components/TodoCard';
 import { useRoundWork } from '@/hooks/useRoundWork';
 import type { SellerSaleRound } from '@/hooks/useSaleRounds';
+import { DRIVER_APP_URL } from '@/lib/driver-app';
 import { buildPurchaseProgress, countCancellingQuantities } from '@/lib/purchase-progress';
 import { deadlineTarget, formatCountdown } from '@/lib/round-deadline';
 import { packingHref, shortageHref } from '@/lib/round-packing';
@@ -207,6 +208,14 @@ export function TodayRoundCard({
             <div className="flex flex-col gap-2">
               {link(buildOrdersHref({ tab: 'WAITING', roundId: round.id }), '포장한 주문 보기')}
               {packingLink}
+              <a
+                href={DRIVER_APP_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-11 items-center justify-center text-sm font-bold text-(--todo-sub) underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-white"
+              >
+                기사 앱 열기
+              </a>
             </div>
           ),
         };

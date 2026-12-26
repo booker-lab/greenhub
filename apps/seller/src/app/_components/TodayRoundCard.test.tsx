@@ -85,3 +85,17 @@ describe('오늘 카드 — 취소가 끝나지 않은 주문의 꽃', () => {
     expect(html).toContain('취소 처리 중 2개는 뺐어요');
   });
 });
+
+describe('오늘 카드 — 준비를 마친 회차', () => {
+  const LINK = 'href="https://driver.greenlove.co.kr"';
+
+  it('기사 앱을 여는 링크를 보인다', () => {
+    const html = render([{ id: 'a', status: 'PREPARING' }]);
+    expect(html).toContain('기사 앱 열기');
+    expect(html).toContain(LINK);
+  });
+
+  it('준비를 마치기 전에는 보이지 않는다', () => {
+    expect(render([{ id: 'a', status: 'ACCEPTED' }])).not.toContain(LINK);
+  });
+});
