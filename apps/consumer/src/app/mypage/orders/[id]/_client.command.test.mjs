@@ -634,6 +634,10 @@ test('취소한 주문은 사유와 함께 환불을 말하고, 결제하지 않
   assert.deepEqual(refund({ ...cancelled, cancellation: { status: 'COMPLETED' } }), [
     '사유: 고객 요청결제하셨다면 결제한 수단으로 환불돼요. 카드사에 따라 며칠 걸릴 수 있어요.',
   ]);
+  assert.deepEqual(
+    refund({ ...cancelled, cancellation: { status: 'COMPLETED' }, refundedAmount: 50000 }),
+    ['사유: 고객 요청50,000원을 결제한 수단으로 환불했어요. 카드사에 따라 며칠 걸릴 수 있어요.'],
+  );
   assert.deepEqual(refund({ ...order, cancellation: { status: 'REFUNDING' } }), [
     '50,000원을 결제한 수단으로 환불하고 있어요. 카드사에 따라 며칠 걸릴 수 있어요.',
   ]);

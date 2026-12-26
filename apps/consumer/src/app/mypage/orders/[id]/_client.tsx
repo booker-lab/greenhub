@@ -137,7 +137,6 @@ import {
   IDLE_COMMAND_OUTCOME,
   isCommandSettled,
   isDeliveryHoldActive,
-  isNonEmptyString,
   isRecord,
   isSafeIdentifier,
   isStaleOrderRead,

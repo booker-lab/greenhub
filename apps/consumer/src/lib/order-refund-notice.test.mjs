@@ -53,6 +53,32 @@ test('취소가 끝난 주문은 결제했던 것이 확실할 때만 환불했�
   );
 });
 
+test('서버가 환불을 끝낸 금액을 주면 그 금액으로 환불했다고 말한다', () => {
+  for (const order of [
+    cancelled,
+    // 돈은 돌려줬고 주문 정리만 남은 취소
+    { ...cancelled, status: 'ACCEPTED', cancellation: { status: 'LOCAL_PENDING' } },
+    { ...cancelled, cancelReason: 'payment_failed', cancellation: undefined },
+    // 주문 금액과 다르게 결제된 주문은 실제로 돌려준 금액을 말한다. 사유는 환불될 것이라고만 한다.
+    { ...cancelled, totalAmount: 50000, cancelReason: 'amount_mismatch' },
+  ]) {
+    assert.equal(orderRefundNotice({ ...order, refundedAmount: 30000 }), REFUNDED);
+  }
+});
+
+test('환불 금액이 양의 정수가 아니면 칸이 없는 것으로 본다', () => {
+  const unpaid = { ...cancelled, cancelReason: 'timeout', cancellation: undefined };
+  for (const refundedAmount of [undefined, null, 0, -30000, 0.5, NaN, Infinity, '30000', {}]) {
+    assert.equal(orderRefundNotice({ ...cancelled, refundedAmount }), IF_PAID, String(refundedAmount));
+    assert.equal(orderRefundNotice({ ...unpaid, refundedAmount }), null, String(refundedAmount));
+  }
+});
+
+test('사유가 이미 환불했다고 하면 금액을 알아도 되풀이하지 않는다', () => {
+  const cancelReason = '결제가 늦게 확인돼 주문을 받지 못했고 결제한 금액은 모두 환불했어요';
+  assert.equal(orderRefundNotice({ ...cancelled, cancelReason, refundedAmount: 30000 }), null);
+});
+
 test('취소 사유가 이미 환불을 말하면 되풀이하지 않는다', () => {
   for (const cancelReason of [
     '결제가 늦게 확인돼 주문을 받지 못했고 결제한 금액은 모두 환불했어요',
