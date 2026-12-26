@@ -26,7 +26,11 @@ test('배송이 끝난 주문의 "관리법 보기"는 상품 화면이 그려�
     status: 'DELIVERED',
     isRoundOrder: true,
     items: [{ id: 'oi-1', productName: '만천홍' }],
-    extras: { items: [{ id: 'oi-1', productId: 'p-1', quantity: 1 }] },
+    extras: {
+      items: [{ id: 'oi-1', productId: 'p-1', quantity: 1, optionLabel: null }],
+      gift: null,
+      packageLabel: null,
+    },
   });
   const link = order.start().find((node) => node.type === 'a');
   assert.match(link.text, /관리법 보기/);
@@ -56,7 +60,7 @@ test('배송이 끝난 주문의 "관리법 보기"는 상품 화면이 그려�
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 /** 다시 주문하기. 옵션 확인의 답이 오는 때와 누르는 때만 바꾼다. */
-function openReorder(t, { addResult = { ok: true } } = {}) {
+function openReorder(t, { addResult = { ok: true }, ordered = [1, 2] } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const answers = [];
   const cart = [];
@@ -106,15 +110,16 @@ function openReorder(t, { addResult = { ok: true } } = {}) {
     storeId: 's-1',
     status: 'DELIVERED',
     isRoundOrder: true,
-    items: [
-      { id: 'oi-1', productName: '상품 1' },
-      { id: 'oi-2', productName: '상품 2' },
-    ],
+    items: ordered.map((n) => ({ id: `oi-${n}`, productName: `상품 ${n}` })),
     extras: {
-      items: [
-        { id: 'oi-1', productId: 'p-1', quantity: 1 },
-        { id: 'oi-2', productId: 'p-2', quantity: 3 },
-      ],
+      items: ordered.map((n) => ({
+        id: `oi-${n}`,
+        productId: `p-${n}`,
+        quantity: n === 1 ? 1 : 3,
+        optionLabel: null,
+      })),
+      gift: null,
+      packageLabel: null,
     },
   });
   screen.start();
@@ -124,6 +129,11 @@ function openReorder(t, { addResult = { ok: true } } = {}) {
     visits,
     answers,
     button,
+    links: () =>
+      screen
+        .nodes()
+        .filter((node) => node.type === 'a')
+        .map((node) => [node.text.trim(), node.props.href]),
     text: () =>
       screen
         .nodes()
@@ -185,4 +195,75 @@ test('다시 주문하기는 담지 못하면 이유를 알리고, 잠시 뒤 �
   order.press();
   await order.settle('resolve', false);
   assert.deepEqual(order.visits, ['/cart']);
+});
+
+test('다시 주문할 상품이 옵션을 골라야 하는 것 하나뿐이면 바로 그 상품 화면으로 보낸다', async (t) => {
+  const order = openReorder(t, { ordered: [1] });
+  order.press();
+  await order.settle('resolve', true);
+  assert.deepEqual(order.visits, ['/products/p-1?round=round-1']);
+  assert.deepEqual(order.cart, []);
+});
+
+test('다시 주문에서 다 담지 못하면 옵션을 고를 상품과, 담긴 것이 있으면 장바구니로 가는 링크를 둔다', async (t) => {
+  const order = openReorder(t);
+  order.press();
+  const [first, second] = order.answers.splice(0);
+  first.resolve(false);
+  second.resolve(true);
+  await order.settle('resolve');
+  assert.match(order.text(), /1개 상품을 담았어요\. 화분 등 옵션을 골라야 하는 상품 1개/);
+  assert.deepEqual(order.links(), [
+    ['상품 2 옵션 고르기 →', '/products/p-2?round=round-1'],
+    ['장바구니로 가기 →', '/cart'],
+  ]);
+  assert.deepEqual(order.visits, []);
+
+  // 다시 누르면 앞 안내와 링크를 지운다.
+  await order.pass(700);
+  order.press();
+  assert.deepEqual(order.links(), []);
+  await order.settle('resolve', true);
+  assert.deepEqual(
+    order.links().map(([, href]) => href),
+    ['/products/p-1?round=round-1', '/products/p-2?round=round-1'],
+  );
+});
+
+test('이미 산 옵션·선물·포장 라벨은 기능 스위치를 모두 꺼도 주문 상세에 남는다', () => {
+  const { load, mount } = createRenderer({
+    'next/link': { __esModule: true, default: plain('a') },
+    'next/navigation': { useRouter: () => ({ push() {} }) },
+    'next-auth/react': { useSession: () => ({ data: null }) },
+    '@/components/LoadingButton': { LoadingButton: plain('button') },
+    '@/components/PageFrame': { SECTION_TITLE: '', TITLE_STYLE: {} },
+    '@/hooks/useCart': { useCart: () => ({ addItem() {} }) },
+    '@/hooks/useSaleRounds': { useSaleRounds: () => ({ currentRound: null }) },
+    '@/lib/features': { isFeatureOn: () => false },
+    './OrderReviews': { __esModule: true, default: () => null },
+  });
+  const Extras = load('@/components/benchmark/OrderDetailExtras').default;
+  const text = (extras) =>
+    mount(Extras, {
+      orderId: 'o-1',
+      storeId: 's-1',
+      status: 'ACCEPTED',
+      isRoundOrder: true,
+      items: [{ id: 'oi-1', productName: '만천홍' }],
+      extras: {
+        items: [{ id: 'oi-1', productId: 'p-1', quantity: 1, optionLabel: null }],
+        gift: null,
+        packageLabel: null,
+        ...extras,
+      },
+    })
+      .start()
+      .map((node) => node.text)
+      .join(' ');
+  const items = [{ id: 'oi-1', productId: 'p-1', quantity: 1, optionLabel: '화분: 백자' }];
+  assert.match(text({ items, packageLabel: '축하해요' }), /만천홍 · 화분: 백자.*포장 라벨 · 축하해요/);
+  const gift = { recipientName: '이난초', recipientPhone: '', senderName: '김그린', cardMessage: '' };
+  assert.match(text({ gift, packageLabel: '김그린' }), /받는 분 · 이난초.*보내는 분 · 김그린.*포장 라벨로 붙여요/);
+  // 남길 기록이 없으면 빈 상자를 그리지 않는다.
+  assert.equal(text({}).trim(), '');
 });

@@ -11,7 +11,7 @@ import { SECTION_TITLE, TITLE_STYLE } from '@/components/PageFrame';
 import { useCart } from '@/hooks/useCart';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { isFeatureOn } from '@/lib/features';
-import { roundItemCartInput } from '@/lib/round-quick-add';
+import { roundItemCartInput, roundProductHref } from '@/lib/round-quick-add';
 import { fetchNeedsOptionChoice } from '@/lib/round-quick-add-options';
 import OrderReviews from './OrderReviews';
 
@@ -45,17 +45,18 @@ export default function OrderDetailExtras({
   const reorderOn = isFeatureOn('reorder') && isRoundOrder;
   const { currentRound } = useSaleRounds(reorderOn ? storeId : null);
   const [reorderMessage, setReorderMessage] = useState<string | null>(null);
+  // 다 담지 못했을 때 손님이 이어서 갈 곳: 옵션을 고를 상품 화면과, 일부라도 담겼으면 장바구니.
+  const [reorderLinks, setReorderLinks] = useState<Array<[href: string, label: string]>>([]);
   // 누름은 다시 그리기보다 빨리 이어질 수 있어 잠금은 ref로 판단하고, 화면에는 상태로 보인다(hooks/useQuickAdd와 같다).
   const reorderLocked = useRef(false);
   const [reordering, setReordering] = useState(false);
 
   const nameOf = (id: string) => items.find((item) => item.id === id)?.productName ?? '상품';
-  const optionLines = isFeatureOn('option-sheet')
-    ? extras.items.filter((item) => item.optionLabel)
-    : [];
-  const showGift = isFeatureOn('gift') && extras.gift;
+  // 이미 산 옵션·선물·포장 라벨은 주문의 기록이라 기능 스위치를 꺼도 보인다.
+  const optionLines = extras.items.filter((item) => item.optionLabel);
+  const showGift = extras.gift !== null;
   // 포장 라벨: 선물이면 보내는 분 이름과 같으므로 선물 칸에서 함께 알린다.
-  const packageLabel = isFeatureOn('option-sheet') && !showGift ? extras.packageLabel : null;
+  const packageLabel = showGift ? null : extras.packageLabel;
   const reorderable =
     reorderOn && currentRound?.status === 'OPEN'
       ? extras.items
@@ -80,33 +81,48 @@ export default function OrderDetailExtras({
     return null;
   }
 
-  /** 담을 수 있는 상품을 담는다. 모두 담았으면 장바구니로 옮기고 true, 아니면 이유를 알리고 false. */
+  /**
+   * 담을 수 있는 상품을 담는다. 모두 담았으면 장바구니로, 옵션을 고를 상품 하나뿐이면 그 상품 화면으로 옮기고 true,
+   * 아니면 이유와 갈 곳을 알리고 false.
+   */
   async function addReorderItems(): Promise<boolean> {
-    // 옵션(화분 등)을 골라야 하는 상품은 옵션 없이 담지 않는다. 상품 화면에서 골라 담게 안내한다.
+    // 옵션(화분 등)을 골라야 하는 상품은 옵션 없이 담지 않는다. 상품 화면에서 골라 담게 한다.
     const needsOptions = await Promise.all(
       reorderable.map((entry) => fetchNeedsOptionChoice(entry.roundItem!.productId)),
     );
     let added = 0;
-    let skipped = 0;
+    const skipped: typeof reorderable = [];
     let failure: string | null = null;
     reorderable.forEach((entry, index) => {
       if (needsOptions[index]) {
-        skipped += 1;
+        skipped.push(entry);
         return;
       }
       const result = addItem(roundItemCartInput(entry.roundItem!, entry.item.quantity));
       if (result.ok) added += 1;
       else failure = '장바구니에 다른 회차 상품이 있어 담지 못했어요.';
     });
-    if (added > 0 && skipped === 0) {
+    if (added > 0 && skipped.length === 0) {
       router.push('/cart');
       return true;
     }
+    if (reorderable.length === 1 && skipped.length === 1) {
+      router.push(roundProductHref(skipped[0].roundItem!));
+      return true;
+    }
     setReorderMessage(
-      skipped > 0
-        ? `${added > 0 ? `${added}개 상품을 담았어요. ` : ''}화분 등 옵션을 골라야 하는 상품 ${skipped}개는 상품 화면에서 옵션을 골라 담아 주세요.`
+      skipped.length > 0
+        ? `${added > 0 ? `${added}개 상품을 담았어요. ` : ''}화분 등 옵션을 골라야 하는 상품 ${skipped.length}개는 상품 화면에서 옵션을 골라 담아 주세요.`
         : (failure ?? '담을 상품이 없어요.'),
     );
+    const links = new Map(
+      skipped.map(({ item, roundItem }) => [
+        roundProductHref(roundItem!),
+        `${nameOf(item.id)} 옵션 고르기`,
+      ]),
+    );
+    if (added > 0) links.set('/cart', '장바구니로 가기');
+    setReorderLinks([...links]);
     return false;
   }
 
@@ -115,6 +131,7 @@ export default function OrderDetailExtras({
     reorderLocked.current = true;
     setReordering(true);
     setReorderMessage(null);
+    setReorderLinks([]);
     const minimum = new Promise((resolve) => setTimeout(resolve, MIN_LOCK_MS));
     let leaving = false;
     try {
@@ -154,9 +171,7 @@ export default function OrderDetailExtras({
                 )}
                 <p className="m-0 text-sm">
                   보내는 분 · {extras.gift.senderName}
-                  {isFeatureOn('option-sheet') && extras.packageLabel
-                    ? ' (포장 라벨로 붙여요)'
-                    : ''}
+                  {extras.packageLabel ? ' (포장 라벨로 붙여요)' : ''}
                 </p>
                 {extras.gift.cardMessage && (
                   <p className="m-0 text-sm">카드 문구 · "{extras.gift.cardMessage}"</p>
@@ -220,6 +235,20 @@ export default function OrderDetailExtras({
             <p role="alert" className="m-0 mt-1.5 text-sm" style={{ color: 'var(--color-danger)' }}>
               {reorderMessage}
             </p>
+          )}
+          {reorderLinks.length > 0 && (
+            <div className="mt-1 flex flex-col gap-0.5">
+              {reorderLinks.map(([href, label]) => (
+                <Link
+                  key={href}
+                  href={href}
+                  className="inline-flex min-h-11 items-center"
+                  style={{ color: 'var(--color-text)', fontSize: 'var(--font-size-sm)' }}
+                >
+                  {label} →
+                </Link>
+              ))}
+            </div>
           )}
         </div>
       )}
