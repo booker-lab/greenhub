@@ -15,6 +15,7 @@ name: Production deploy
 #   work-apps  판매자·기사 앱만
 #   consumer   손님 앱만
 #   frontends  세 앱
+# 내용이 같은 앱은 빌드를 생략하므로, 결제 키처럼 빌드에 들어가는 값만 바꿨으면 rebuild를 켠다.
 #
 # 1회 준비(저장소 Settings → Environments → production → Environment secrets):
 #   RAILWAY_TOKEN                         Railway 프로젝트 Settings → Tokens에서 production 환경용 project token
@@ -62,6 +63,11 @@ on:
           - auto
           - api-first
           - apps-first
+      rebuild:
+        description: '결제 키 같은 빌드 값만 바꿨을 때 켠다. 같은 SHA라도 이 범위의 앱을 다시 빌드한다'
+        required: true
+        type: boolean
+        default: false
       api_platform:
         description: 'API 배포 대상(전환 전에는 railway, Cloud Run 시험·전환 때 cloudrun)'
         required: true
@@ -185,6 +191,7 @@ jobs:
       SHA: ${{ inputs.sha }}
       SCOPE: ${{ inputs.scope }}
       ORDER: ${{ inputs.order }}
+      REBUILD: ${{ inputs.rebuild }}
       API_PLATFORM: ${{ inputs.api_platform }}
       FIREBASE_PROJECT: green-e4fe3
       # scripts/release/api-hosts.mjs의 CLOUD_RUN_PRODUCTION과 같아야 한다.
@@ -266,6 +273,9 @@ jobs:
           plan="$(node scripts/release/deploy-plan.mjs plan --sha="$SHA" --scope="$SCOPE" --order="$ORDER" --target-dir=target "${api_base[@]}")"
           echo "$plan"
           echo "- 배포 순서: \`$plan\`" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$REBUILD" == 'true' && "$(jq '.apps | length' <<< "$plan")" == '0' ]]; then
+            echo "rebuild는 앱이 든 범위에서만 쓴다(scope: $SCOPE)." >&2; exit 1
+          fi
           jq -r '"apps=\(.apps | join(" "))", "apps_first=\(.order == "apps-first")"' <<< "$plan" >> "$GITHUB_OUTPUT"
 
       # firebase-tools는 npx로 받지 않고 lockfile에 고정된 scripts devDependency만 설치한다.
@@ -327,8 +337,10 @@ jobs:
           APPS: ${{ steps.plan.outputs.apps }}
         run: |
           set -euo pipefail
+          rebuild=()
+          if [[ "$REBUILD" == 'true' ]]; then rebuild=(--require-build=true); fi
           for app in $APPS; do
-            result="$(node scripts/release/production-deploy.mjs vercel --sha="$SHA" --app="$app" --target-dir=target)"
+            result="$(node scripts/release/production-deploy.mjs vercel --sha="$SHA" --app="$app" --target-dir=target "${rebuild[@]}")"
             echo "$result"
             echo "- $app(Vercel): \`$result\`" >> "$GITHUB_STEP_SUMMARY"
             printf 'vercel\t%s\n' "$result" >> "$RUNNER_TEMP/deploy-results.tsv"
@@ -452,8 +464,10 @@ jobs:
           APPS: ${{ steps.plan.outputs.apps }}
         run: |
           set -euo pipefail
+          rebuild=()
+          if [[ "$REBUILD" == 'true' ]]; then rebuild=(--require-build=true); fi
           for app in $APPS; do
-            result="$(node scripts/release/production-deploy.mjs vercel --sha="$SHA" --app="$app" --target-dir=target)"
+            result="$(node scripts/release/production-deploy.mjs vercel --sha="$SHA" --app="$app" --target-dir=target "${rebuild[@]}")"
             echo "$result"
             echo "- $app(Vercel): \`$result\`" >> "$GITHUB_STEP_SUMMARY"
             printf 'vercel\t%s\n' "$result" >> "$RUNNER_TEMP/deploy-results.tsv"
