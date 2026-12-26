@@ -415,6 +415,9 @@ const QUANTITY_BUTTON =
 const QUANTITY_BUTTON_DISABLED =
   'disabled:cursor-default disabled:text-[var(--color-text-disabled)] disabled:active:translate-y-0 [@media(hover:hover)]:disabled:hover:bg-transparent';
 
+/** 자리가 모두 찬 회차라 살 수 없다는 상품별 안내. */
+const ROUND_FULL_REASON = `${ROUND_FULL_LABEL}.`;
+
 /** 자리가 모두 찬 회차의 상품은 마감이 아니라 자리가 찼다고 말한다. */
 function withRoundFullReason(
   validation: RoundCartValidation | undefined,
@@ -423,11 +426,18 @@ function withRoundFullReason(
   return roundFull &&
     validation?.status === 'unavailable' &&
     validation.reason === ROUND_CLOSED_REASON
-    ? { ...validation, reason: `${ROUND_FULL_LABEL}.` }
+    ? { ...validation, reason: ROUND_FULL_REASON }
     : validation;
 }
 
-function RoundValidationNotice({ validation }: { validation: RoundCartValidation | undefined }) {
+function RoundValidationNotice({
+  validation,
+  fullNoticeShown,
+}: {
+  validation: RoundCartValidation | undefined;
+  /** 위에 자리가 모두 찼다는 안내(RoundFullNotice)가 있다. 그 안내가 읽히므로 상품마다 같은 말을 또 알리지 않는다. */
+  fullNoticeShown: boolean;
+}) {
   if (!validation) {
     return (
       <p
@@ -461,8 +471,9 @@ function RoundValidationNotice({ validation }: { validation: RoundCartValidation
       </div>
     );
   }
+  const alreadySaid = fullNoticeShown && validation.reason === ROUND_FULL_REASON;
   return (
-    <div className="mt-0.5 flex flex-col gap-0.5" role="alert">
+    <div className="mt-0.5 flex flex-col gap-0.5" role={alreadySaid ? undefined : 'alert'}>
       <p className="m-0 p-0 text-sm font-normal" style={{ color: 'var(--color-danger)' }}>
         {validation.reason}
       </p>
@@ -827,6 +838,7 @@ export default function CartPage() {
                               </p>
                             ) : (
                               <RoundValidationNotice
+                                fullNoticeShown={showRoundFull}
                                 // 내 결제 대기 주문이 잡은 자리인지 확인하는 동안에는 구매할 수 없다고 단정하지 않는다.
                                 validation={
                                   pendingOrder.checking && itemValidation?.status === 'unavailable'
