@@ -1,6 +1,7 @@
 import type { Order } from '@greenhub/shared';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import type { TaskRound } from './today-tasks';
 import { type HomeReadState, TodayTasksCard } from './TodayTasksCard';
 
 const NOTHING_TO_DO = ['오늘 할 일을 모두 마쳤어요', '주문 할 일은 없습니다.'];
@@ -13,6 +14,8 @@ function render(overrides: Partial<Parameters<typeof TodayTasksCard>[0]> = {}) {
     <TodayTasksCard
       orders={[]}
       ordersRead={ready}
+      rounds={[]}
+      roundsRead={ready}
       issuesRead={ready}
       products={[]}
       productsError={null}
@@ -46,6 +49,31 @@ describe('홈 오늘 할 일 카드', () => {
     expect(html).toContain('다시 시도');
     expect(html).not.toContain('모두 마쳤어요');
     expect(render({ issuesRead: loading })).not.toContain('모두 마쳤어요');
+  });
+
+  it('회차를 읽지 못하면 그 사실을 보이고, 모두 마쳤다고 하지 않는다', () => {
+    const html = render({ roundsRead: failed });
+    expect(html).toContain('회차 목록을 확인하지 못했어요');
+    expect(html).not.toContain('모두 마쳤어요');
+    expect(render({ roundsRead: loading })).not.toContain('모두 마쳤어요');
+  });
+
+  it('배송이 끝난 회차를 완료하라고 하고, 못 하는 까닭을 함께 보인다', () => {
+    const round = {
+      id: 'round-1',
+      name: '1월 26일 배송 회차',
+      status: 'CLOSED',
+      cancellation: null,
+      counters: { heldOrderCount: 1 },
+      schedule: {
+        deliveryStartAt: '2026-01-25T15:00:00.000Z',
+        deliveryEndAt: '2026-01-26T00:00:00.000Z',
+      },
+    } as TaskRound;
+    const html = render({ rounds: [round] });
+    expect(html).toContain('href="/sale-rounds/round-1"');
+    expect(html).toContain('1월 26일 회차 완료하기');
+    expect(html).toContain('보류 1건을 먼저 끝내야 해요');
   });
 
   it('다시 읽다 실패하면 이전에 읽은 할 일은 남기고 알린다', () => {

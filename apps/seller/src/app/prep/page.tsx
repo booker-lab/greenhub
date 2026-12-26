@@ -22,7 +22,7 @@ import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { useStoreProducts } from '@/hooks/useStoreProducts';
 import { resolveStoreProductsView } from '@/hooks/useStoreProducts.recovery';
 import { aggregatePrep, describePrepReadFailure, type PrepLine } from '@/lib/prep';
-import { isPurchaseListRound } from '@/lib/round-purchase-list';
+import { needsPurchase } from '@/lib/round-purchase-list';
 import { Button } from '../../components/Button';
 
 // ① 외형 유지(UI 교체 P4): Mantine Container size sm(최대 720px, 좌우 16px)·Paper(radius lg = 16px; 그림자는 ② D2로 걷음)·
@@ -76,15 +76,14 @@ function PrepRow({ line, index, accent }: { line: PrepLine; index: number; accen
   );
 }
 
-// 판매 중·주문 마감 회차의 구매 목록. 켜 둔 동안 1분마다, 화면에 돌아오면 바로 다시 읽는다.
+// 판매 중·주문 마감 회차 중 배송이 끝나지 않은 회차의 구매 목록. 켜 둔 동안 1분마다, 화면에 돌아오면 바로 다시 읽는다.
 function RoundPurchaseSection({ rounds, loading }: { rounds: SaleRound[]; loading: boolean }) {
   const { data: session } = useSession();
   const storeId = session?.user.storeId ?? null;
   const token = session?.user.accessToken ?? null;
-  const activeIds = useMemo(
-    () => rounds.filter(isPurchaseListRound).map((round) => round.id),
-    [rounds],
-  );
+  // 화면을 켜 둔 동안 배송이 끝날 수 있어 그릴 때마다 지금 시각으로 고른다.
+  const now = Date.now();
+  const activeIds = rounds.filter((round) => needsPurchase(round, now)).map((round) => round.id);
   const { details, failed } = useRoundPurchaseDetails(storeId, token, activeIds);
 
   if (loading || (activeIds.length === 0 && !failed)) return null;
@@ -159,7 +158,7 @@ export default function PrepPage() {
     pollIntervalMs: SELLER_ORDERS_POLL_INTERVAL_MS,
   });
   // 회차 구매 목록이 보이면 아래 빈 안내가 회차 물량까지 없다는 뜻으로 읽히지 않게 고쳐 쓴다.
-  const showsRoundPurchaseList = rounds.some(isPurchaseListRound);
+  const showsRoundPurchaseList = rounds.some((round) => needsPurchase(round, Date.now()));
 
   const { today, delayed } = useMemo(() => aggregatePrep(orders, products), [orders, products]);
 
