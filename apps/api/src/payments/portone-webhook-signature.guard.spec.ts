@@ -1,4 +1,5 @@
 import { type ExecutionContext, Logger, UnauthorizedException } from '@nestjs/common';
+import { OpsAlertService } from '../ops-alerts/ops-alert.service';
 import type { PortoneClient } from './portone.client';
 import {
   PortoneWebhookSignatureGuard,
@@ -111,5 +112,111 @@ describe('PortoneWebhookSignatureGuard', () => {
     expect(warnSpy.mock.calls[1][0]).toBe(
       'webhook rejected: reason=signature_mismatch suppressedSinceLastWarning=2',
     );
+  });
+
+  describe('서명이 맞지 않으면 운영 알림을 보낸다', () => {
+    const HOUR_MS = 60 * 60_000;
+    let now: number;
+    let telegram: jest.Mock;
+    let alertGuard: PortoneWebhookSignatureGuard;
+
+    const mismatch = () => {
+      throw new UnauthorizedException('웹훅 서명이 올바르지 않습니다.');
+    };
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+    const reject = async (req = signedRequest()) => {
+      expect(() => alertGuard.canActivate(contextFor(req))).toThrow(UnauthorizedException);
+      await flush();
+    };
+
+    beforeEach(() => {
+      now = FIXED_NOW_MS;
+      telegram = jest.fn().mockResolvedValue({ ok: true, status: 200 });
+      const values: Record<string, string> = {
+        OPS_TELEGRAM_BOT_TOKEN: 'bot-token',
+        OPS_TELEGRAM_CHAT_ID: 'chat-id',
+      };
+      const alerts = new OpsAlertService(
+        { get: (key: string, fallback?: string) => values[key] ?? fallback } as never,
+        telegram as never,
+        () => now,
+        async () => undefined,
+      );
+      alertGuard = new PortoneWebhookSignatureGuard(
+        { verifyWebhookSignature } as unknown as PortoneClient,
+        alerts,
+      );
+    });
+
+    it('확인할 것만 적고 요청 값은 싣지 않는다', async () => {
+      verifyWebhookSignature.mockImplementation(mismatch);
+      await reject({
+        rawBody: Buffer.from('{"data":{"paymentId":"private-payment"}}'),
+        headers: {
+          'webhook-id': 'private-id',
+          'webhook-timestamp': '1760227200',
+          'webhook-signature': 'v1,private-signature',
+          'x-forwarded-for': '203.0.113.7',
+        },
+      });
+
+      expect(telegram).toHaveBeenCalledTimes(1);
+      const { text } = JSON.parse(telegram.mock.calls[0][1].body);
+      expect(text).toMatch(/^🔴 그린러브 · 결제 웹훅 서명이 맞지 않음\n/);
+      expect(text).toContain('PORTONE_WEBHOOK_SECRET');
+      expect(text).toContain('V2 실연동');
+      expect(text).not.toMatch(/private|1760227200|203\.0\.113\.7|whsec_/);
+    });
+
+    it('1시간에 한 번만 보낸다', async () => {
+      verifyWebhookSignature.mockImplementation(mismatch);
+      await reject();
+      now += HOUR_MS - 1;
+      await reject();
+      expect(telegram).toHaveBeenCalledTimes(1);
+      now += 1;
+      await reject();
+      expect(telegram).toHaveBeenCalledTimes(2);
+    });
+
+    it.each(['webhook-id', 'webhook-timestamp', 'webhook-signature'])(
+      '%s가 없는 요청은 알리지 않는다',
+      async (name) => {
+        await reject(signedRequest({ [name]: undefined }));
+        expect(telegram).not.toHaveBeenCalled();
+      },
+    );
+
+    it('timestamp가 허용 범위 밖이거나 서명이 맞으면 알리지 않는다', async () => {
+      verifyWebhookSignature.mockImplementationOnce(() => {
+        throw new UnauthorizedException('웹훅 timestamp가 올바르지 않습니다.');
+      });
+      await reject();
+      expect(alertGuard.canActivate(contextFor(signedRequest()))).toBe(true);
+      await flush();
+      expect(telegram).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        '예외를 바로 던짐',
+        () => {
+          throw new Error('alert down');
+        },
+      ],
+      ['거절됨', () => Promise.reject(new Error('alert down'))],
+      ['끝나지 않음', () => new Promise<boolean>(() => undefined)],
+    ])('알림이 %s이어도 응답은 그대로 401이다', async (_label, send) => {
+      const error = new UnauthorizedException('웹훅 서명이 올바르지 않습니다.');
+      verifyWebhookSignature.mockImplementation(() => {
+        throw error;
+      });
+      const broken = new PortoneWebhookSignatureGuard(
+        { verifyWebhookSignature } as unknown as PortoneClient,
+        { send } as unknown as OpsAlertService,
+      );
+      expect(() => broken.canActivate(contextFor(signedRequest()))).toThrow(error);
+      await flush();
+    });
   });
 });

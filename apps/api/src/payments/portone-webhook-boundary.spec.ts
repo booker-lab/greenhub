@@ -7,6 +7,7 @@ import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { sanitizedValidationPipeOptions } from '../common/validation/sanitized-validation';
+import { OpsAlertService } from '../ops-alerts/ops-alert.service';
 import { PaymentsController } from './payments.controller';
 import { PaymentsService } from './payments.service';
 import { PortoneClient } from './portone.client';
@@ -143,6 +144,7 @@ const missingHeaderCases: Array<['webhook-id' | 'webhook-timestamp' | 'webhook-s
 describe('P2 PAY-02 PortOne 웹훅 서명 경계', () => {
   let app: INestApplication;
   let portoneClient: PortoneClient;
+  const opsAlert = { send: jest.fn(async () => true) };
 
   beforeAll(async () => {
     portoneClient = new PortoneClient(
@@ -154,6 +156,7 @@ describe('P2 PAY-02 PortOne 웹훅 서명 경계', () => {
       providers: [
         { provide: PaymentsService, useValue: paymentsService },
         { provide: PortoneClient, useValue: portoneClient },
+        { provide: OpsAlertService, useValue: opsAlert },
       ],
     }).compile();
 
@@ -235,6 +238,21 @@ describe('P2 PAY-02 PortOne 웹훅 서명 경계', () => {
 
     expect(response.status).toBe(401);
     expectBusinessBoundaryClosed();
+  });
+
+  it('실제 verifier가 서명을 거부한 요청만 운영 알림으로 이어지고 응답은 401이다', async () => {
+    await postWebhook(createSignedWebhook()).expect(200);
+    await postWebhook(createSignedWebhook(), 'webhook-signature').expect(401);
+    await postWebhook(
+      createSignedWebhook({ webhookTimestamp: timestampAtOffset(-301) }),
+    ).expect(401);
+    expect(opsAlert.send).not.toHaveBeenCalled();
+
+    await postWebhook({
+      ...createSignedWebhook(),
+      webhookSignature: invalidHmacHeader(),
+    }).expect(401);
+    expect(opsAlert.send).toHaveBeenCalledTimes(1);
   });
 
   it.each(
