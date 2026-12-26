@@ -360,7 +360,7 @@ test('리다이렉트 실패 복귀는 성공 화면 대신 실패 안내와 재
 });
 
 test('결제 취소 사유는 내부 코드 대신 고객이 읽을 문장으로 보인다', () => {
-  assert.match(source, /import \{ formatCancelReason \} from '@\/lib\/order-cancel-reason'/);
+  assert.match(source, /import \{ formatCancelReason, isPaymentTimeoutCancelled \} from '@\/lib\/order-cancel-reason'/);
   assert.match(
     source,
     /formatCancelReason\(validOrder\.cancelReason\) \?\? '결제를 처리하지 못했어요\.'/,
@@ -379,7 +379,7 @@ test('결제 확인 자동 갱신이 멈추면 늦어진다는 안내와 다시 
 test('결제 완료 화면은 결제 확인 중이 이어지면 서버 결제 확인을 켠 주문 상태 조회를 쓴다', () => {
   assert.match(
     source,
-    /useOrderStatus\(\s*orderId,\s*accessToken,\s*\{\s*checkPendingPayment: true,?\s*\},?\s*\)/,
+    /useOrderStatus\(orderId, accessToken, \{\s*checkPendingPayment: true,\s*awaitLatePayment: true,\s*\}\)/,
   );
 });
 
@@ -460,11 +460,11 @@ test('취소가 진행 중인 주문의 주문 완료 화면은 완료·접수·
     /const displayStatus = validOrder \? orderDisplayStatus\(validOrder\) : null;/,
   );
   // 결제 확인 중(PENDING)·완료(ACCEPTED·RECRUITING)·접수(그 뒤 상태) 세 제목이 모두 같은 값을 쓴다.
-  for (const title of ['결제 확인 중...', '주문이 완료됐어요', '주문이 접수됐어요']) {
+  for (const title of ['결제를 확인하고 있어요', '주문이 완료됐어요', '주문이 접수됐어요']) {
     assert.ok(source.includes(`{cancelling ? ORDER_CANCELLING_TITLE : '${title}'}`), title);
   }
   // 결제가 확인되면 바뀐다는 안내는 취소 중에 내지 않는다. 다시 확인 버튼과 자동 확인은 그대로다.
-  const pendingAt = source.indexOf("'결제 확인 중...'");
+  const pendingAt = source.indexOf("'결제를 확인하고 있어요'");
   const waiting = source.slice(pendingAt, source.indexOf('잠시만 기다려 주세요.', pendingAt));
   assert.match(
     waiting,
@@ -522,8 +522,103 @@ function renderSuccess({ search, orderStatus, session }) {
   view.start();
   const buttons = () => view.nodes().filter((node) => node.type === 'button');
   const title = () => view.nodes().find((node) => node.type === 'h1')?.text;
-  return { pushes, title, buttons, labels: () => buttons().map((node) => node.text) };
+  const announced = () =>
+    view
+      .nodes()
+      .filter((node) => node.props.role === 'status')
+      .map((node) => node.text);
+  const has = (text) => view.nodes().some((node) => node.text.includes(text));
+  return { pushes, title, announced, has, buttons, labels: () => buttons().map((node) => node.text) };
 }
+
+/** 결제사에서 성공으로 돌아온 화면. 주문 조회도 실제 코드로 돌리고 시간만 손으로 넘긴다. */
+async function returnFromPayment(t, first) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.UTC(2027, 0, 17, 1) });
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  const server = { order: first, requests: [] };
+  globalThis.fetch = async (url, init = {}) => {
+    server.requests.push(`${init.method ?? 'GET'} ${new URL(String(url)).pathname}`);
+    return { ok: true, status: 200, json: async () => server.order };
+  };
+  const view = renderSuccess({
+    search: 'paymentId=round-order-1&transactionType=PAYMENT&txId=tx-1',
+    orderStatus: null,
+  });
+  const flush = async () => {
+    for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve));
+    view.title();
+  };
+  await flush();
+  return {
+    ...view,
+    server,
+    async wait(ms) {
+      for (let passed = 0; passed < ms; passed += 3000) {
+        t.mock.timers.tick(3000);
+        await flush();
+      }
+    },
+  };
+}
+const timedOut = { ...roundOrder, status: 'CANCELLED', cancelReason: 'timeout' };
+
+test('성공으로 돌아왔는데 주문이 시간 초과로 닫혀 있으면 결제를 확인하며 기다리고, 되살아나면 완료를 보인다', async (t) => {
+  const view = await returnFromPayment(t, timedOut);
+  assert.equal(view.title(), '결제를 확인하고 있어요');
+  assert.deepEqual(view.labels(), [], '기다리는 동안 다시 결제하게 하지 않는다');
+  await view.wait(6000);
+  assert.equal(view.title(), '결제를 확인하고 있어요');
+  // 닫힌 주문은 손님 결제 확인 대상이 아니므로 주문만 다시 읽는다.
+  assert.deepEqual([...new Set(view.server.requests)], ['GET /orders/round-order-1']);
+  view.server.order = roundOrder;
+  await view.wait(3000);
+  assert.equal(view.title(), '주문이 완료됐어요');
+});
+
+test('2분을 기다려도 닫힌 그대로면 취소를 알리고, 결제했으면 자동으로 확인한다고 덧붙인 뒤 그만 읽는다', async (t) => {
+  const view = await returnFromPayment(t, timedOut);
+  await view.wait(2 * 60_000);
+  assert.equal(view.title(), '결제가 취소됐어요');
+  assert.ok(view.has('결제하셨다면 자동으로 확인해 알려 드려요.'));
+  const reads = view.server.requests.length;
+  await view.wait(30_000);
+  assert.equal(view.server.requests.length, reads);
+});
+
+test('시간 초과가 아닌 취소는 기다리지 않고 바로 알린다', async (t) => {
+  for (const cancelReason of ['payment_failed', '고객 요청', null]) {
+    await t.test(String(cancelReason), async (t) => {
+      const view = await returnFromPayment(t, { ...timedOut, cancelReason });
+      assert.equal(view.title(), '결제가 취소됐어요');
+      assert.ok(!view.has('결제하셨다면'));
+      await view.wait(9000);
+      assert.equal(view.server.requests.length, 1);
+    });
+  }
+});
+
+test('결과 제목은 화면이 바뀌어도 같은 알림 자리 하나에서 바뀌어 읽기 도구가 알린다', () => {
+  // 자리가 상태마다 새로 생기면 바뀐 글을 읽어 주지 않는 읽기 도구가 있다.
+  assert.equal(source.match(/role="status"/g)?.length, 1);
+  const search = 'orderId=round-order-1';
+  for (const input of [
+    { search, orderStatus: { loading: true } },
+    { search, orderStatus: { order: { ...roundOrder, status: 'PENDING' } } },
+    { search, orderStatus: { order: roundOrder } },
+    { search, orderStatus: { order: { ...roundOrder, status: 'DELIVERING' } } },
+    { search, orderStatus: { order: { ...timedOut, cancelReason: '고객 요청' } } },
+    { search, orderStatus: { error: '주문 정보를 불러오지 못했어요.' } },
+    { search: 'paymentId=round-order-1&code=FAIL' },
+  ]) {
+    const view = renderSuccess(input);
+    assert.ok(view.title());
+    assert.equal(view.announced().length, 1, view.title());
+    assert.ok(view.announced()[0].includes(view.title()), view.title());
+  }
+});
 
 test('결제 결과나 주문을 읽지 못하면 주문 내역으로 가는 버튼을 먼저 보인다', () => {
   for (const input of [
@@ -553,7 +648,7 @@ test('로그인이 끝난 채 열면 결제 확인 중에 머물지 않고, 로�
     orderStatus: null,
     session: { data: undefined, status: 'loading' },
   });
-  assert.equal(checking.title(), '결제 확인 중...');
+  assert.equal(checking.title(), '결제를 확인하고 있어요');
   assert.deepEqual(checking.labels(), []);
 });
 

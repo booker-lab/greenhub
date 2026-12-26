@@ -12,7 +12,7 @@ import OrderSuccessGuide from '@/components/benchmark/OrderSuccessGuide';
 import SiteHeader from '@/components/SiteHeader';
 import { useOrderStatus } from '@/hooks/useOrderStatus';
 import { isFeatureOn } from '@/lib/features';
-import { formatCancelReason } from '@/lib/order-cancel-reason';
+import { formatCancelReason, isPaymentTimeoutCancelled } from '@/lib/order-cancel-reason';
 import { orderCardHeadline } from '@/lib/order-card-line';
 import { formatOrderDeliveryDate, formatOrderDeliveryNotice } from '@/lib/order-delivery-date';
 import {
@@ -284,15 +284,7 @@ function OrderResultActions({ onOrders, onHome }: { onOrders: () => void; onHome
   );
 }
 
-function ErrorState({
-  message,
-  onOrders,
-  onHome,
-}: {
-  message: string;
-  onOrders: () => void;
-  onHome: () => void;
-}) {
+function ErrorHeadline({ message }: { message: string }) {
   return (
     <>
       <StatusMark icon="alert" />
@@ -302,7 +294,6 @@ function ErrorState({
       <p className="m-0 mt-2" style={SECONDARY}>
         {message}
       </p>
-      <OrderResultActions onOrders={onOrders} onHome={onHome} />
     </>
   );
 }
@@ -321,6 +312,7 @@ function OrderSuccessContent() {
   // 결제 확인 중(PENDING)이 이어지면 서버가 PortOne에 직접 결제를 확인한다(웹훅 지연·누락 대비).
   const { order, loading, error, pollingExpired, refetch } = useOrderStatus(orderId, accessToken, {
     checkPendingPayment: true,
+    awaitLatePayment: true,
   });
   const validOrder = orderId ? readOrderRecord(order, orderId) : null;
   const successOrder = !loading && !error && orderId ? readSuccessOrder(order, orderId) : null;
@@ -366,16 +358,19 @@ function OrderSuccessContent() {
     setPaymentReturn(resolveOrderPaymentReturn(result, pending));
   }, [redirectSearch]);
 
+  // 결제에 15분을 넘기면 주문이 먼저 닫히고, 승인된 결제는 그 뒤에 확인된다. 다시 읽는 동안은 취소라고 단정하지 않는다.
+  const timedOut = validOrder !== null && isPaymentTimeoutCancelled(validOrder);
+  const isPending = !error && (validOrder?.status === 'PENDING' || (timedOut && !pollingExpired));
+  const isCancelled = !error && validOrder?.status === 'CANCELLED' && !isPending;
+
   useEffect(() => {
-    if (validOrder?.status !== 'CANCELLED') return;
+    if (!isCancelled) return;
     // 결제 실패 화면 유지(payment-fail-stay): 다시 결제하기를 누를 수 있게 자동으로 홈에 보내지 않는다.
     if (isFeatureOn('payment-fail-stay')) return;
     const timer = setTimeout(() => router.replace('/'), 4000);
     return () => clearTimeout(timer);
-  }, [router, validOrder?.status]);
+  }, [router, isCancelled]);
 
-  const isPending = !error && validOrder?.status === 'PENDING';
-  const isCancelled = !error && validOrder?.status === 'CANCELLED';
   const isReceived = !loading && !error && !!validOrder && isReceivedStatus(validOrder.status);
   const responseError =
     !loading &&
@@ -398,68 +393,122 @@ function OrderSuccessContent() {
             ? '주문 정보를 확인하지 못했어요. 주문 내역에서 다시 확인해 주세요.'
             : null);
 
+  // 결과를 말하는 묶음. 아래 알림 자리(role=status) 하나 안에서 바뀌어, 기다리던 손님의 읽기 도구가 바뀐 결과를 알린다.
+  const headline = errorMessage ? (
+    <ErrorHeadline message={errorMessage} />
+  ) : orderId && (loading || isPending) ? (
+    <>
+      <StatusMark icon="waiting" />
+      <h1 className={RESULT_TITLE} style={TITLE_FONT}>
+        {cancelling ? ORDER_CANCELLING_TITLE : '결제를 확인하고 있어요'}
+      </h1>
+      {/* 결제 전 주문이 취소 중이면 결제를 기다리라는 안내 대신 상태 이름을 보인다. */}
+      {cancelling && displayStatus ? (
+        <p className="m-0 mt-3">
+          <StatusDot tone={orderStatusTone(displayStatus)} className="font-bold">
+            {orderStatusLabel(displayStatus)}
+          </StatusDot>
+        </p>
+      ) : (
+        <p className="m-0 mt-2" style={SECONDARY}>
+          {isPending && pollingExpired
+            ? '결제 확인이 늦어지고 있어요. 잠시 후 다시 확인해 주세요.'
+            : '잠시만 기다려 주세요. 결제가 확인되면 화면이 자동으로 바뀌어요.'}
+        </p>
+      )}
+    </>
+  ) : successOrder && displayStatus ? (
+    <>
+      <StatusMark icon="success" />
+      <h1 className={RESULT_TITLE} style={TITLE_FONT}>
+        {cancelling ? ORDER_CANCELLING_TITLE : '주문이 완료됐어요'}
+      </h1>
+      {/* 상태는 초록 글자가 아니라 점 + 글자다(design-standard §5). 문단의 글자는 상태 이름 하나다(회차 E2E 계약). */}
+      <p className="m-0 mt-3">
+        {/* 상태 이름은 MY·주문 상세·알림과 같은 공용 표를 써서 같은 주문을 같은 이름(결제 완료 등)으로 부른다. */}
+        <StatusDot tone={orderStatusTone(displayStatus)} className="font-bold">
+          {orderStatusLabel(displayStatus)}
+        </StatusDot>
+      </p>
+      {!cancelling && validOrder?.status === 'RECRUITING' && (
+        <p className="m-0 mt-2" style={SECONDARY}>
+          공동구매 목표를 달성하면 주문이 확정돼요.
+        </p>
+      )}
+      <p className="m-0 mt-1 text-sm tabular-nums" style={SECONDARY}>
+        {successOrder.isRoundOrder ? '회차 주문번호' : '주문번호'}: {successOrder.orderNumber}
+      </p>
+    </>
+  ) : isReceived && displayStatus ? (
+    <>
+      <StatusMark icon="success" />
+      <h1 className={RESULT_TITLE} style={TITLE_FONT}>
+        {cancelling ? ORDER_CANCELLING_TITLE : '주문이 접수됐어요'}
+      </h1>
+      <p className="m-0 mt-3" style={{ fontWeight: 'var(--fw-bold)' }}>
+        현재 상태: {orderStatusLabel(displayStatus)}
+      </p>
+      {!cancelling && (
+        <p className="m-0 mt-2" style={SECONDARY}>
+          결제가 완료된 주문이에요. 진행 상황은 주문 내역에서 확인해 주세요.
+        </p>
+      )}
+    </>
+  ) : isCancelled && validOrder ? (
+    <>
+      <StatusMark icon="danger" />
+      <h1 className={RESULT_TITLE} style={TITLE_FONT}>
+        결제가 취소됐어요
+      </h1>
+      <p className="m-0 mt-2" style={SECONDARY}>
+        {formatCancelReason(validOrder.cancelReason) ?? '결제를 처리하지 못했어요.'}
+      </p>
+      {timedOut && (
+        <p className="m-0 mt-2" style={SECONDARY}>
+          결제하셨다면 자동으로 확인해 알려 드려요.
+        </p>
+      )}
+      {!isFeatureOn('payment-fail-stay') && (
+        <p className="m-0 mt-2" style={SECONDARY}>
+          잠시 후 홈 화면으로 이동해요.
+        </p>
+      )}
+    </>
+  ) : paymentFailure ? (
+    <>
+      <StatusMark icon="danger" />
+      <h1 className={RESULT_TITLE} style={TITLE_FONT}>
+        결제가 완료되지 않았어요
+      </h1>
+      <p className="m-0 mt-2" style={SECONDARY}>
+        {/* 복귀 쿼리의 code·message는 PG 원문이라 고객 문구로 바꿔 보인다. */}
+        {paymentFailureMessage(paymentFailure)}
+      </p>
+    </>
+  ) : null;
+
   return (
     <ResultFrame>
-      {!!orderId && !errorMessage && (loading || isPending) && (
-        <>
-          <StatusMark icon="waiting" />
-          <h1 className={RESULT_TITLE} style={TITLE_FONT}>
-            {cancelling ? ORDER_CANCELLING_TITLE : '결제 확인 중...'}
-          </h1>
-          {/* 결제 전 주문이 취소 중이면 결제를 기다리라는 안내 대신 상태 이름을 보인다. */}
-          {cancelling && displayStatus ? (
-            <p className="m-0 mt-3">
-              <StatusDot tone={orderStatusTone(displayStatus)} className="font-bold">
-                {orderStatusLabel(displayStatus)}
-              </StatusDot>
-            </p>
-          ) : (
-            <p className="m-0 mt-2" style={SECONDARY}>
-              {isPending && pollingExpired
-                ? '결제 확인이 늦어지고 있어요. 잠시 후 다시 확인해 주세요.'
-                : '잠시만 기다려 주세요. 결제가 확인되면 화면이 자동으로 바뀌어요.'}
-            </p>
-          )}
-          {isPending && pollingExpired && (
-            <div className={`mt-8 ${ACTIONS}`}>
-              <Button className={PRIMARY_ACTION} onClick={() => void refetch()}>
-                다시 확인
-              </Button>
-              <Button
-                variant="ghost"
-                size="md"
-                className={HOME_ACTION}
-                onClick={() => router.push('/mypage')}
-              >
-                주문 내역 보기
-              </Button>
-            </div>
-          )}
-        </>
+      <div role="status">{headline}</div>
+
+      {isPending && pollingExpired && (
+        <div className={`mt-8 ${ACTIONS}`}>
+          <Button className={PRIMARY_ACTION} onClick={() => void refetch()}>
+            다시 확인
+          </Button>
+          <Button
+            variant="ghost"
+            size="md"
+            className={HOME_ACTION}
+            onClick={() => router.push('/mypage')}
+          >
+            주문 내역 보기
+          </Button>
+        </div>
       )}
 
       {successOrder && displayStatus && (
         <>
-          <StatusMark icon="success" />
-          <h1 className={RESULT_TITLE} style={TITLE_FONT}>
-            {cancelling ? ORDER_CANCELLING_TITLE : '주문이 완료됐어요'}
-          </h1>
-          {/* 상태는 초록 글자가 아니라 점 + 글자다(design-standard §5). 문단의 글자는 상태 이름 하나다(회차 E2E 계약). */}
-          <p className="m-0 mt-3">
-            {/* 상태 이름은 MY·주문 상세·알림과 같은 공용 표를 써서 같은 주문을 같은 이름(결제 완료 등)으로 부른다. */}
-            <StatusDot tone={orderStatusTone(displayStatus)} className="font-bold">
-              {orderStatusLabel(displayStatus)}
-            </StatusDot>
-          </p>
-          {!cancelling && validOrder?.status === 'RECRUITING' && (
-            <p className="m-0 mt-2" style={SECONDARY}>
-              공동구매 목표를 달성하면 주문이 확정돼요.
-            </p>
-          )}
-          <p className="m-0 mt-1 text-sm tabular-nums" style={SECONDARY}>
-            {successOrder.isRoundOrder ? '회차 주문번호' : '주문번호'}: {successOrder.orderNumber}
-          </p>
-
           {successOrder.isRoundOrder && (
             <>
               {/* 도착일이 주문 상품보다 먼저 읽히게 주문번호 바로 아래에 둔다(2026-11-20 사용자 결정 Q2-A).
@@ -535,86 +584,46 @@ function OrderSuccessContent() {
       )}
 
       {isReceived && displayStatus && !errorMessage && (
-        <>
-          <StatusMark icon="success" />
-          <h1 className={RESULT_TITLE} style={TITLE_FONT}>
-            {cancelling ? ORDER_CANCELLING_TITLE : '주문이 접수됐어요'}
-          </h1>
-          <p className="m-0 mt-3" style={{ fontWeight: 'var(--fw-bold)' }}>
-            현재 상태: {orderStatusLabel(displayStatus)}
-          </p>
-          {!cancelling && (
-            <p className="m-0 mt-2" style={SECONDARY}>
-              결제가 완료된 주문이에요. 진행 상황은 주문 내역에서 확인해 주세요.
-            </p>
-          )}
-          <OrderResultActions
-            onOrders={() => router.push('/mypage')}
-            onHome={() => router.push('/')}
-          />
-        </>
+        <OrderResultActions
+          onOrders={() => router.push('/mypage')}
+          onHome={() => router.push('/')}
+        />
       )}
 
-      {isCancelled && validOrder && !errorMessage && (
-        <>
-          <StatusMark icon="danger" />
-          <h1 className={RESULT_TITLE} style={TITLE_FONT}>
-            결제가 취소됐어요
-          </h1>
-          <p className="m-0 mt-2" style={SECONDARY}>
-            {formatCancelReason(validOrder.cancelReason) ?? '결제를 처리하지 못했어요.'}
-          </p>
-          {!isFeatureOn('payment-fail-stay') && (
-            <p className="m-0 mt-2" style={SECONDARY}>
-              잠시 후 홈 화면으로 이동해요.
-            </p>
-          )}
-          {/* 결제 실패 화면 유지(payment-fail-stay): 홈으로 보내는 대신 장바구니에서 다시 결제할 길을 준다. */}
-          {isFeatureOn('payment-fail-stay') && (
-            <div className={`mt-8 ${ACTIONS}`}>
-              <Button className={PRIMARY_ACTION} onClick={() => router.push('/cart')}>
-                장바구니에서 다시 결제하기
-              </Button>
-              <Button
-                variant="ghost"
-                size="md"
-                className={HOME_ACTION}
-                onClick={() => router.push('/')}
-              >
-                홈으로
-              </Button>
-            </div>
-          )}
-        </>
+      {/* 결제 실패 화면 유지(payment-fail-stay): 홈으로 보내는 대신 장바구니에서 다시 결제할 길을 준다. */}
+      {isCancelled && !errorMessage && isFeatureOn('payment-fail-stay') && (
+        <div className={`mt-8 ${ACTIONS}`}>
+          <Button className={PRIMARY_ACTION} onClick={() => router.push('/cart')}>
+            장바구니에서 다시 결제하기
+          </Button>
+          <Button
+            variant="ghost"
+            size="md"
+            className={HOME_ACTION}
+            onClick={() => router.push('/')}
+          >
+            홈으로
+          </Button>
+        </div>
       )}
 
       {paymentFailure && (
-        <>
-          <StatusMark icon="danger" />
-          <h1 className={RESULT_TITLE} style={TITLE_FONT}>
-            결제가 완료되지 않았어요
-          </h1>
-          <p className="m-0 mt-2" style={SECONDARY}>
-            {/* 복귀 쿼리의 code·message는 PG 원문이라 고객 문구로 바꿔 보인다. */}
-            {paymentFailureMessage(paymentFailure)}
-          </p>
-          <div className={`${retryPath ? 'mt-8' : 'mt-2'} ${ACTIONS}`}>
-            {retryPath && (
-              <Button className={PRIMARY_ACTION} onClick={() => router.replace(retryPath)}>
-                다시 결제하기
-              </Button>
-            )}
-            <Button
-              variant="ghost"
-              size="md"
-              // 다시 결제하기가 없으면 버튼 글자를 위 안내 글의 왼쪽 선에 맞춘다.
-              className={`${HOME_ACTION} ${retryPath ? '' : 'pc:-ml-5'}`}
-              onClick={() => router.push('/')}
-            >
-              홈으로
+        <div className={`${retryPath ? 'mt-8' : 'mt-2'} ${ACTIONS}`}>
+          {retryPath && (
+            <Button className={PRIMARY_ACTION} onClick={() => router.replace(retryPath)}>
+              다시 결제하기
             </Button>
-          </div>
-        </>
+          )}
+          <Button
+            variant="ghost"
+            size="md"
+            // 다시 결제하기가 없으면 버튼 글자를 위 안내 글의 왼쪽 선에 맞춘다.
+            className={`${HOME_ACTION} ${retryPath ? '' : 'pc:-ml-5'}`}
+            onClick={() => router.push('/')}
+          >
+            홈으로
+          </Button>
+        </div>
       )}
 
       {unpaidItemCount > 0 && !errorMessage && (
@@ -625,8 +634,7 @@ function OrderSuccessContent() {
       )}
 
       {errorMessage && (
-        <ErrorState
-          message={errorMessage}
+        <OrderResultActions
           onOrders={() => router.push('/mypage')}
           onHome={() => router.push('/')}
         />

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
+import { createSourceLoader } from '../test-support/load-source.mjs';
 
 const source = await readFile(new URL('./useOrderStatus.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, {
@@ -44,6 +45,7 @@ function loadModule(react) {
     (specifier) => {
       if (specifier === 'react') return react;
       if (specifier === '@/lib/order-delivery-date') return deliveryDateModule;
+      if (specifier === '@/lib/order-cancel-reason') return createSourceLoader()(specifier);
       if (specifier === '@/lib/api-base-url') {
         return { getApiBaseUrl: () => 'https://api.example.test' };
       }
