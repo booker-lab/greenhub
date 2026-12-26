@@ -12,6 +12,7 @@ import {
   isRoundCancelConfirmationValid,
   isRoundEditable,
   readSafeRoundId,
+  resolveCompleteBelow,
   resolveRoundCancelAction,
   resolveRoundCancellationProgress,
 } from './page.logic';
@@ -428,5 +429,38 @@ describe('회차 목록 카드의 문제 상자', () => {
     expect(list).toMatch(/\{hasHeldOrders && \(\s+<Link href="\/orders/);
     // PC 표에서도 멈춘 취소를 숨기지 않는다.
     expect(list).toMatch(/describeRoundAttention\(round, Date\.now\(\)\)\.cancellationStuck && \(/);
+  });
+});
+
+describe('마감한 회차 아래의 회차 완료', () => {
+  const closed = { ...ROUND, status: 'CLOSED' as const, cancellation: null };
+  const read = { waiting: false, unknown: false, stage: 'DELIVERING' as const };
+  const cancelling = (status: 'IN_PROGRESS' | 'LOCAL_FAILED') =>
+    ({ ...closed, cancellation: { status } }) as unknown as SellerSaleRound;
+
+  it('남은 주문이 있으면 작은 버튼과 안내를 둔다', () => {
+    expect(resolveCompleteBelow(closed, read)).toEqual({ button: true, hint: true });
+  });
+
+  it.each(['IN_PROGRESS', 'LOCAL_FAILED'] as const)(
+    '회차 취소가 끝나지 않았으면(%s) 둘 다 숨긴다',
+    (status) => {
+      const none = { button: false, hint: false };
+      expect(resolveCompleteBelow(cancelling(status), { ...read, stage: null })).toEqual(none);
+    },
+  );
+
+  it('주문을 읽지 못했으면 안내 글만 뺀다', () => {
+    expect(resolveCompleteBelow(closed, { ...read, unknown: true, stage: null })).toEqual({
+      button: true,
+      hint: false,
+    });
+  });
+
+  it('주문받는 중이거나 읽는 중이거나 완료할 차례면 아래에 두지 않는다', () => {
+    const none = { button: false, hint: false };
+    expect(resolveCompleteBelow({ ...closed, status: 'OPEN' }, read)).toEqual(none);
+    expect(resolveCompleteBelow(closed, { ...read, waiting: true, unknown: true })).toEqual(none);
+    expect(resolveCompleteBelow(closed, { ...read, stage: 'FINISHED' })).toEqual(none);
   });
 });

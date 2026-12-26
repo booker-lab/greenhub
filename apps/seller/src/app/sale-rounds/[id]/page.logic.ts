@@ -1,6 +1,6 @@
 import type { Product, SaleRound, SaleRoundSchedule, SaleRoundStatus } from '@greenhub/shared';
 import type { SellerSaleRound } from '@/hooks/useSaleRounds';
-import { formatDayTime } from '../../../lib/today-stage';
+import { formatDayTime, isRoundCancelling, type TodayStage } from '../../../lib/today-stage';
 import type { RoundFormCarrotLinks } from './RoundForm';
 import { hasStoredRoundEdits, roundDraftStorageKey } from './RoundForm.draft';
 
@@ -270,4 +270,20 @@ export function buildRoundPageData(
       productLinks,
     },
   };
+}
+
+/**
+ * 마감한 회차 맨 아래의 작은 "회차 완료"와 그 안내. 완료할 차례(FINISHED)면 할 일 카드에 크게 나오므로 여기에는 없다.
+ * 취소가 끝나지 않은 회차는 완료할 수 없어 둘 다 숨기고, 주문을 읽지 못했으면 남은 주문을 두고 말하지 않는다.
+ */
+export function resolveCompleteBelow(
+  round: Pick<SaleRound, 'status' | 'cancellation'>,
+  orders: { waiting: boolean; unknown: boolean; stage: TodayStage | null },
+): { button: boolean; hint: boolean } {
+  const button =
+    round.status === 'CLOSED' &&
+    !orders.waiting &&
+    !isRoundCancelling(round) &&
+    orders.stage !== 'FINISHED';
+  return { button, hint: button && !orders.unknown };
 }

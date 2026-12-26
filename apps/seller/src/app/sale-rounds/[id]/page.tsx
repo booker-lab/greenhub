@@ -42,12 +42,13 @@ import {
   hasUnsavedRoundEdits,
   isRoundEditable,
   opensOnSchedule,
+  readSafeRoundId,
+  resolveCompleteBelow,
+  resolveRoundCancelAction,
+  resolveRoundCancellationProgress,
   ROUND_COMPLETE_CONFIRM,
   type RoundAction,
   type RoundPageData,
-  readSafeRoundId,
-  resolveRoundCancelAction,
-  resolveRoundCancellationProgress,
   scheduledMessage,
 } from './page.logic';
 import { RoundCancelModal } from './RoundCancelModal';
@@ -302,9 +303,9 @@ function RoundProgress({
       ? null
       : resolveTodayStage(round, counts, Date.now(), cancelling);
   // 회차 완료는 남은 주문이 없을 때 할 일 카드에 크게 나온다. 그 전에는 맨 아래에 작게 둔다(서버가 다시 확인한다).
-  // 버튼이 옮겨 다니지 않게 주문을 받는 동안에는 그리지 않는다.
+  // 버튼이 옮겨 다니지 않게 주문을 받는 동안에는 그리지 않는다. 취소가 끝나지 않은 회차는 완료할 수 없다.
   const closed = round.status === 'CLOSED';
-  const completeBelow = closed && !waiting && stage !== 'FINISHED';
+  const completeBelow = resolveCompleteBelow(round, { waiting, unknown, stage });
 
   return (
     <>
@@ -330,9 +331,11 @@ function RoundProgress({
         error={error}
         onRefresh={refresh}
       />
-      {completeBelow && (
+      {completeBelow.button && (
         <div className="flex flex-col items-center">
-          <p className={HINT}>남은 주문이 모두 끝나면 회차를 완료할 수 있어요.</p>
+          {completeBelow.hint && (
+            <p className={HINT}>남은 주문이 모두 끝나면 회차를 완료할 수 있어요.</p>
+          )}
           {statusButton}
         </div>
       )}
