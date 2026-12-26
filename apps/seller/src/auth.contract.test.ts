@@ -25,6 +25,10 @@ describe('seller auth.ts 계약', () => {
     expect(authSource).toMatch(/reuseVerified: trigger !== 'update'/);
   });
 
+  it('세션에 API 사용자 ID를 넣는다(기기 메모의 주인을 가린다)', () => {
+    expect(authSource).toMatch(/session\.user\.id = token\.sub as string;/);
+  });
+
   it('초대 쿠키는 카카오 로그인에서 한 번 읽어 kakao-login 요청에 싣고 바로 지운다', () => {
     expect(authSource).toMatch(/cookieStore\.get\(SELLER_INVITE_COOKIE\)/);
     expect(authSource).toMatch(/cookieStore\.delete\(SELLER_INVITE_COOKIE\)/);

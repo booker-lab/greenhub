@@ -1,30 +1,31 @@
 'use client';
 
+import { useSession } from 'next-auth/react';
 import { useState } from 'react';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
-import { SegmentedTabs } from '@/components/SegmentedTabs';
-import { DailySummaryTab } from './_components/DailySummaryTab';
+import { PillTabs } from '@/components/PillTabs';
+import { usePayoutAccountStatus } from '@/hooks/usePayoutAccountStatus';
+import { useReceivable } from '@/hooks/useReceivable';
+import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { OrdersTab } from './_components/OrdersTab';
 import { PeriodTab } from './_components/PeriodTab';
+import { SummaryTab } from './_components/SummaryTab';
 import type { SettlementTab } from './_constants';
 import { TABS } from './_constants';
 import { useSettlements } from './_hooks/useSettlements';
 
 export default function SettlementsPage() {
-  const [activeTab, setActiveTab] = useState<SettlementTab>('daily');
+  const [activeTab, setActiveTab] = useState<SettlementTab>('summary');
+  const { data: session } = useSession();
+  const account = usePayoutAccountStatus(session?.user.storeId, session?.user.accessToken);
+  const receivable = useReceivable(useSaleRounds());
   const {
-    selectedDate,
-    setSelectedDate,
-    selectedDateLabel,
     today,
     from,
     setFrom,
     to,
     setTo,
-    summary,
-    summaryLoading,
-    summaryError,
     settlements,
     listQuery,
     listLoading,
@@ -38,28 +39,18 @@ export default function SettlementsPage() {
 
   return (
     <PageShell>
-      <PageHeader title="정산 관리" backHref="/settings" />
+      <PageHeader title="정산 관리" containerSize="lg" />
 
-      <SegmentedTabs<SettlementTab>
-        tabs={TABS}
-        value={activeTab}
-        onChange={setActiveTab}
-        sticky
-        variant="underline"
-      />
+      <div className="mx-auto flex max-w-[1140px] flex-col gap-3 px-3.5 pt-1 pb-6">
+        <PillTabs<SettlementTab>
+          tabs={TABS}
+          value={activeTab}
+          onChange={setActiveTab}
+          ariaLabel="정산 보기"
+        />
 
-      {/* ① 외형 유지(UI 교체 P4): Mantine Container size sm(최대 720px·좌우 md)·py md와 같은 값. */}
-      <div className="mx-auto max-w-[720px] px-4 py-4">
-        {activeTab === 'daily' && (
-          <DailySummaryTab
-            selectedDate={selectedDate}
-            setSelectedDate={setSelectedDate}
-            selectedDateLabel={selectedDateLabel}
-            today={today}
-            summary={summary}
-            summaryLoading={summaryLoading}
-            summaryError={summaryError}
-          />
+        {activeTab === 'summary' && (
+          <SummaryTab receivable={receivable} account={account} today={today} />
         )}
         {activeTab === 'period' && (
           <PeriodTab
@@ -68,6 +59,7 @@ export default function SettlementsPage() {
             to={to}
             setTo={setTo}
             settlements={settlements}
+            account={account}
             listQuery={listQuery}
             listLoading={listLoading}
             listError={listError}
@@ -81,6 +73,7 @@ export default function SettlementsPage() {
         {activeTab === 'orders' && (
           <OrdersTab
             settlements={settlements}
+            account={account}
             listLoading={listLoading}
             listError={listError}
             fetchSettlements={fetchSettlements}

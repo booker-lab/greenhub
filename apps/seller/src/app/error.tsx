@@ -35,7 +35,7 @@ export default function ErrorPage({
   retry: () => void;
 }) {
   return (
-    <div className="mx-auto max-w-[720px] px-4 py-16">
+    <div className="mx-auto max-w-[720px] px-3.5 py-16">
       <title>잠시 문제가 생겼어요</title>
       <div className="flex flex-col items-center justify-start gap-4">
         <div

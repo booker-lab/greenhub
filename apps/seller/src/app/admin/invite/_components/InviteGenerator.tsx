@@ -7,10 +7,6 @@ import { Button } from '../../../../components/Button';
 import { Field, FieldDescription, FieldError, FieldLabel } from '../../../../components/Field';
 import { formatKstDateTime, INVITE_RECIPIENT_EMAIL_MAX_LENGTH } from '../_lib';
 
-// ② 방향(design-direction.md §5 어드민, §8 D7): 쉬는 상자에 그림자·색 면을 쓰지 않고 1px rule 테두리만 둔다.
-// 입력칸·버튼은 ① 외형(Mantine TextInput·Button과 같은 값)을 유지한다.
-const TEXT = 'm-0 p-0 text-base font-normal';
-
 interface RecipientEmailInputProps {
   label: string;
   description: string;
@@ -33,7 +29,7 @@ function RecipientEmailInput({
 }: RecipientEmailInputProps) {
   const id = useId();
   return (
-    <Field data-invalid={error ? true : undefined} className="mb-4">
+    <Field data-invalid={error ? true : undefined} className="mb-4 max-w-[480px]">
       <FieldLabel htmlFor={id}>
         {label}
         {required && (
@@ -91,10 +87,8 @@ export function InviteGenerator({
   const recipientMissing = recipientEmail.trim() === '';
 
   return (
-    <div className="mb-8 block rounded-[8px] border border-rule bg-card p-4 min-[641px]:p-5">
-      <p
-        className={`${TEXT} mb-4 text-[15px] leading-[22px] text-[var(--color-text-secondary)] [word-break:keep-all]`}
-      >
+    <div className="mb-6 block rounded-card bg-card p-[18px]">
+      <p className="m-0 mb-4 text-sm break-keep text-muted-foreground">
         판매자 초대 링크를 만듭니다. 링크는 발급 후 <strong>72시간</strong> 동안 한 번만 쓸 수 있고,
         받는 분이 링크를 열어 카카오로 로그인하면 판매자로 가입돼요.
       </p>
@@ -111,73 +105,41 @@ export function InviteGenerator({
         disabled={generating}
       />
 
-      <Button onClick={onGenerate} disabled={generating || recipientMissing} size="md">
+      <Button
+        onClick={onGenerate}
+        disabled={generating || recipientMissing}
+        size="md"
+        className="disabled:text-ui-gray-7"
+      >
         {generating ? '만드는 중…' : '새 초대 링크 만들기'}
       </Button>
 
       {/* 발급 command 실패는 성공과 구분해 사용자에게 알린다. 성공한 경우에만 lastToken이 갱신되므로 이 블록은 이전 성공 토큰을 덮어쓰지 않는다. */}
       {generateError !== null && (
-        <div className="mt-4 rounded-[8px] border border-rule p-4">
-          <p
-            className={`${TEXT} mb-1`}
-            style={{
-              fontSize: 'var(--font-size-sm)',
-              fontWeight: 'var(--fw-bold)',
-              color: 'var(--color-danger)',
-            }}
-          >
+        <div role="alert" className="mt-4 rounded-[16px] bg-(--problem-box) px-4 py-3">
+          <p className="m-0 mb-1 text-sm font-bold text-(--color-danger)">
             초대 링크 발급에 실패했습니다.
           </p>
-          <p
-            className={TEXT}
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-          >
-            {generateError}
-          </p>
+          <p className="m-0 text-sm text-(--problem-box-on)">{generateError}</p>
         </div>
       )}
 
       {lastToken && (
-        <div className="mt-4 rounded-[8px] border border-rule p-4">
-          <p
-            className={`${TEXT} mb-2.5`}
-            style={{
-              fontSize: 'var(--font-size-sm)',
-              color: 'var(--color-text)',
-              fontWeight: 'var(--fw-bold)',
-            }}
-          >
-            생성된 초대 링크
-          </p>
-          <div className="flex flex-row flex-nowrap items-start justify-start gap-3">
-            <code
-              className={`${TEXT} font-mono`}
-              style={{
-                flex: 1,
-                minWidth: 0,
-                wordBreak: 'break-all',
-                fontSize: 'var(--font-size-sm)',
-                fontWeight: 'var(--fw-bold)',
-                color: 'var(--color-text)',
-              }}
-            >
+        <div className="mt-4 rounded-[14px] bg-frame p-4">
+          <p className="m-0 mb-1 text-sm font-bold">생성된 초대 링크</p>
+          <div className="flex flex-row flex-wrap items-center justify-start gap-3">
+            <code className="min-w-0 flex-1 basis-[200px] font-mono text-sm font-bold break-all">
               {lastLink ?? lastToken.token}
             </code>
-            <Button onClick={onCopy} size="xs" variant="outline" className="rounded-[8px]">
+            <Button onClick={onCopy} variant="plain">
               {copied ? '복사됨!' : '링크 복사'}
             </Button>
           </div>
-          <p
-            className={`${TEXT} mt-2.5`}
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-          >
+          <p className="m-0 mt-2 text-sm text-muted-foreground">
             만료: {formatKstDateTime(lastToken.expiresAt)}
           </p>
           {lastToken.recipientEmail && (
-            <p
-              className={`${TEXT} mt-1`}
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-            >
+            <p className="m-0 mt-1 text-sm break-all text-muted-foreground">
               받는 사람: {lastToken.recipientEmail}
             </p>
           )}

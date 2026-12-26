@@ -324,6 +324,9 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 ### ADMIN-CANCELLED-REFUND-RETRY
 - [x] 서버 강제환불은 이미 취소된 주문도 재시도를 허용한다(일반: `cancellation.status` LOCAL_PENDING·LOCAL_FAILED·REFUND_FAILED·만료 claim·취소 상태 기록 없음, 회차: 결제가 아직 PAID). 어드민 주문 탭은 취소 주문에 버튼이 없다(#318 이후에도 동일). 결과 불명확 환불은 운영 이슈 `AUTO_REFUND_FAILED`→`RETRY_REFUND`로, 취소 전 주문은 기존 버튼으로 복구할 수 있어 급하지 않다. 취소 주문용 "환불 재시도" 버튼을 둘지 사람이 결정한다. 2026-09-28 발견. **2026-10-04 결정: 만들지 않는다.** 기존 복구 경로(운영 이슈 `RETRY_REFUND`, 취소 전 주문 강제환불 버튼)로 충분하고, 버튼 추가는 중복 환불 실수 위험만 늘린다. 파일럿에서 실제로 필요해지면 다시 연다.
 
+### ADMIN-HELD-LIST-REDELIVERY-WAITING
+- [ ] (급하지 않음) 어드민 처리할 일의 "보류 주문 모두 보기"가 여는 목록은 배송 보류 상태만 찾는다. 재배송비를 기다리며 준비 중으로 돌아온 주문은 처리할 일에는 나오지만 이 목록에는 없다. 목록에서도 함께 보이게 한다.
+
 ### SELLER-ORDER-LIST-BUYER-INFO
 - [x] 2026-10-04 사용자 결정으로 해결: 목록 카드에 손님 이름을 보이고 이름·전화 통합 검색을 넣는다. 목록 API `LIST_FIELDS`에는 상세와 같은 `buyerName`만 더하고 전화는 싣지 않는다. 전화 검색은 서버(`?phone=` 숫자 4자리 이상)가 판매자에게 보이는 연락처 숫자만 비교해 자기 매장의 맞는 주문만 돌려준다(`seller-orders-customer-info-plan.md` T1·T4). 이전 기록: 목록 API에 손님 정보가 없어 개인정보 최소화 계약을 넓힐지 결정 대기였다. 상세 화면 표시는 #314. 2026-09-28 발견.
 

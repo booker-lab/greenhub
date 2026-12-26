@@ -122,6 +122,8 @@ export interface Order {
     deliveryPhone?: string | null;
     requestNote?: string | null;
     deliveryPhotoIds?: string[];
+    deliveredAt?: string;
+    deliveryPhotoUrl?: string | null;
     gift?: GiftInfo | null;
     packageLabel?: string | null;
     postDeliveryRefund?: PostDeliveryRefundRecord | null;
@@ -211,6 +213,8 @@ export interface RoundPackingRow {
     recipientName: string | null;
     /** 상세주소(동·호수). 비어 있으면 기본 주소. 둘 다 없으면 null */
     addressLabel: string | null;
+    /** 기본 주소(동·호수 없음). 주소순으로 늘어놓는 데 쓴다. 없으면 null이고, 이 칸이 없던 때의 API는 싣지 않는다 */
+    address?: string | null;
     /** 포장 겉면 라벨 문구. 없으면 null */
     packageLabel: string | null;
     /** 요청사항. 없으면 null */

@@ -183,6 +183,8 @@ export interface Order {
   deliveryPhone?: string | null
   requestNote?: string | null        // 소비자 요청사항 — 회차 주문만, 없으면 null
   deliveryPhotoIds?: string[]
+  deliveredAt?: string               // ISO8601 — 배송 완료 시각. 배송이 끝난 주문만, 없으면 키가 없다
+  deliveryPhotoUrl?: string | null   // 주문 상세에만 — 도착 사진의 15분 서명 URL. null은 사진이 있지만 주소를 만들지 못함(판매자 상세)
   gift?: GiftInfo | null
   packageLabel?: string | null       // 포장 겉면 라벨 문구 — 회차 주문만, 선물이면 보내는 분 이름, 없으면 키가 없다
   postDeliveryRefund?: PostDeliveryRefundRecord | null // 배송 후 환불 기록 — 환불한 주문만 존재
@@ -277,6 +279,8 @@ export interface RoundPackingRow {
   recipientName: string | null
   /** 상세주소(동·호수). 비어 있으면 기본 주소. 둘 다 없으면 null */
   addressLabel: string | null
+  /** 기본 주소(동·호수 없음). 주소순으로 늘어놓는 데 쓴다. 없으면 null이고, 이 칸이 없던 때의 API는 싣지 않는다 */
+  address?: string | null
   /** 포장 겉면 라벨 문구. 없으면 null */
   packageLabel: string | null
   /** 요청사항. 없으면 null */

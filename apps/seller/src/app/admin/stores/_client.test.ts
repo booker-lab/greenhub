@@ -90,9 +90,11 @@ describe('AdminStoresClient read-error recovery wiring', () => {
     // Filters는 error 분기 밖에서 항상 유지된다.
     expect(source).toContain('<StoresFilters');
     expect(source.indexOf('<StoresFilters')).toBeLessThan(source.indexOf('isFetchError ?'));
-    // 상태 탭(SegmentedTabs)도 error 분기 밖에서 항상 유지된다.
-    expect(source).toContain('<SegmentedTabs<StoreStatusFilter>');
-    expect(source.indexOf('<SegmentedTabs')).toBeLessThan(source.indexOf('isFetchError ?'));
+    // 상태 탭(PillTabs)도 error 분기 밖에서 항상 유지된다.
+    expect(source).toContain('<PillTabs<StoreStatusFilter>');
+    expect(source.indexOf('<PillTabs<StoreStatusFilter>')).toBeLessThan(
+      source.indexOf('isFetchError ?'),
+    );
     // 기존 query 동기화 경로를 유지한다.
     expect(source).toContain("searchParams.get('keyword')");
     expect(source).toContain('parseStatusFilter');

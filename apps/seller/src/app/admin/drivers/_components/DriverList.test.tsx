@@ -1,8 +1,16 @@
 import type { ComponentProps, ReactElement, ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminRowMenu, type AdminRowMenuItem } from '../../_components/adminList';
 import { DriverList } from './DriverList';
 import { PendingDrivers } from './PendingDrivers';
+
+// 1024px 이상은 표, 그보다 좁으면 카드 목록 하나만 그린다. 두 폭을 따로 확인한다.
+const wide = vi.hoisted(() => ({ value: true }));
+vi.mock('@/hooks/useIsWide', () => ({ useIsWide: () => wide.value }));
+const WIDTHS = [
+  ['표', true],
+  ['카드', false],
+] as const;
 
 type Props = ComponentProps<typeof DriverList>;
 
@@ -112,7 +120,11 @@ function handlersFor(tree: ReactNode, label: string): Array<() => void> {
   return handlers;
 }
 
-describe('Admin DriverList read state', () => {
+describe.each(WIDTHS)('Admin DriverList read state — %s', (_name, isWide) => {
+  beforeEach(() => {
+    wide.value = isWide;
+  });
+
   it('loading → 로딩 UI를 표시한다', () => {
     const tree = DriverList({ ...baseProps, loading: true });
     expect(textsOf(tree)).toContain('불러오는 중...');
@@ -220,17 +232,21 @@ describe('Admin PendingDrivers 승인 대기 상자', () => {
 });
 
 describe('Admin DriverList 연락처·가입일', () => {
-  it('전화번호와 가입일(KST)을 보여 주고, 전화가 없으면 자리표시자', () => {
-    const tree = DriverList({
-      ...baseProps,
-      drivers: [
-        driver('d1', { phone: '010-1234-5678', createdAt: '2026-09-30T16:00:00.000Z' }),
-        driver('d2', { phone: null }),
-      ],
-    });
-    const texts = textsOf(tree);
-    expect(texts).toContain('010-1234-5678');
-    expect(texts).toContain('2026-10-01');
-    expect(texts).toContain('연락처 미등록');
-  });
+  it.each(WIDTHS)(
+    '%s: 전화번호와 가입일(KST)을 보여 주고, 전화가 없으면 자리표시자',
+    (_name, isWide) => {
+      wide.value = isWide;
+      const tree = DriverList({
+        ...baseProps,
+        drivers: [
+          driver('d1', { phone: '010-1234-5678', createdAt: '2026-09-30T16:00:00.000Z' }),
+          driver('d2', { phone: null }),
+        ],
+      });
+      const texts = textsOf(tree);
+      expect(texts).toContain('010-1234-5678');
+      expect(texts).toContain('2026-10-01');
+      expect(texts).toContain('연락처 미등록');
+    },
+  );
 });

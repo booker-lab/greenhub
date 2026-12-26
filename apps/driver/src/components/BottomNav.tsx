@@ -7,13 +7,13 @@ import { text } from './look';
 const TABS = [
   {
     href: '/board',
-    label: '작업 보드',
+    label: '배송',
     icon: (active: boolean) => (
       <svg
         width="24"
         height="24"
         fill="none"
-        stroke={active ? 'var(--color-text)' : 'var(--driver-text-muted)'}
+        stroke={active ? 'var(--driver-soft-ink)' : 'var(--driver-text-muted)'}
         strokeWidth={active ? 2.4 : 1.8}
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -21,7 +21,7 @@ const TABS = [
         aria-hidden="true"
         focusable="false"
       >
-        <path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+        <path d="M4 6h16M4 12h16M4 18h10" />
       </svg>
     ),
   },
@@ -33,7 +33,7 @@ const TABS = [
         width="24"
         height="24"
         fill="none"
-        stroke={active ? 'var(--color-text)' : 'var(--driver-text-muted)'}
+        stroke={active ? 'var(--driver-soft-ink)' : 'var(--driver-text-muted)'}
         strokeWidth={active ? 2.4 : 1.8}
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -41,7 +41,7 @@ const TABS = [
         aria-hidden="true"
         focusable="false"
       >
-        <path d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
+        <path d="M12 21s7-6.2 7-11.5A7 7 0 005 9.5C5 14.8 12 21 12 21zM14.5 9.5a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0z" />
       </svg>
     ),
   },
@@ -53,7 +53,7 @@ const TABS = [
         width="24"
         height="24"
         fill="none"
-        stroke={active ? 'var(--color-text)' : 'var(--driver-text-muted)'}
+        stroke={active ? 'var(--driver-soft-ink)' : 'var(--driver-text-muted)'}
         strokeWidth={active ? 2.4 : 1.8}
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -80,7 +80,7 @@ export default function BottomNav() {
         left: 0,
         right: 0,
         zIndex: 100,
-        backgroundColor: 'var(--color-bg)',
+        backgroundColor: 'var(--card)',
         boxShadow: 'var(--driver-bar-shadow)',
         height: 'calc(72px + env(safe-area-inset-bottom))',
         paddingBottom: 'env(safe-area-inset-bottom)',
@@ -88,7 +88,7 @@ export default function BottomNav() {
         justifyContent: 'center',
       }}
     >
-      <div style={{ maxWidth: 430, width: '100%', display: 'flex' }}>
+      <div style={{ maxWidth: 480, width: '100%', display: 'flex' }}>
         {TABS.map((tab) => {
           const active = pathname.startsWith(tab.href);
           return (
@@ -103,9 +103,9 @@ export default function BottomNav() {
                 <p
                   className={text}
                   style={{
-                    fontSize: 'var(--font-size-sm)',
+                    fontSize: 'var(--font-size-xs)',
                     fontWeight: active ? 'var(--fw-bold)' : 'var(--fw-regular)',
-                    color: active ? 'var(--color-text)' : 'var(--driver-text-muted)',
+                    color: active ? 'var(--driver-soft-ink)' : 'var(--driver-text-muted)',
                   }}
                 >
                   {tab.label}

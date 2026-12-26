@@ -296,6 +296,7 @@ const authConfig: NextAuthConfig = {
       });
     },
     session({ session, token }) {
+      session.user.id = token.sub as string;
       session.user.accessToken = token.accessToken as string;
       session.user.role = token.role as string;
       session.user.storeId = token.storeId as string | null;

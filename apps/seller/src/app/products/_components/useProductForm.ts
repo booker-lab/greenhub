@@ -1,15 +1,14 @@
 'use client';
 
-import { apiPathSegment, FEATURE_KEYS } from '@greenhub/shared';
+import { apiPathSegment, FEATURE_KEYS, type Product } from '@greenhub/shared';
 import { useEffect, useRef, useState } from 'react';
 import { useResettableTimeout } from '@/hooks/useResettableTimeout';
 import { apiJson } from '@/lib/api';
 import { isFeatureOn } from '@/lib/features';
 import { marketRefBody } from '@/lib/market-price';
 import { useTokenRef } from '@/lib/use-token-ref';
-import { pickCriteriaBody } from './pickCriteria';
 import { photoByKindBody } from './photoKind';
-import { coreProductPayload } from './productPayload';
+import { pickCriteriaBody } from './pickCriteria';
 import {
   DRAFT_AUTOSAVE_DELAY_MS,
   draftAutoSaveAction,
@@ -29,6 +28,8 @@ import {
   type ProductFormData,
   type ProductFormProps,
 } from './productForm.types';
+import { coreProductPayload, editProductPayload } from './productPayload';
+import { selectionFromProduct } from './TouchSelector';
 
 /** 상품정보제공고시의 빈 칸만 기본값(원산지=분류별 기본값, 생산자=매장명, 상담 전화=사업자 프로필 연락처)으로 채운다. */
 function withNoticeDefaults(form: ProductFormData, defaults: NoticeStoreDefaults): ProductFormData {
@@ -45,7 +46,6 @@ export function useProductForm({
   storeId,
   token,
   initialData,
-  hasStoredPhotoByKind = false,
   onSuccess,
 }: ProductFormProps) {
   const draftKey = mode === 'create' ? 'product_draft_new' : `product_draft_${productId}`;
@@ -139,6 +139,14 @@ export function useProductForm({
     };
   }, [storeId, hasToken, tokenRef]);
 
+  // 수정 화면은 임시저장을 되살리지 않으므로, 나가면 고친 값이 사라진다.
+  const unsaved =
+    mode === 'edit' &&
+    JSON.stringify(form) !==
+      JSON.stringify(
+        withNoticeDefaults({ ...defaultForm(), ...initialData }, noticeDefaults.current),
+      );
+
   function set<K extends keyof ProductFormData>(key: K, value: ProductFormData[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
   }
@@ -227,7 +235,7 @@ export function useProductForm({
     // PATCH는 보낸 칸만 바꾸므로 수정 때 기존 저장값이 그대로 남는다.
     const body: Record<string, unknown> = {
       ...coreProductPayload({ ...form, pickCriteria: pickCriteria.criteria }),
-      ...photoByKindBody(form.images, form.photoByKind, hasStoredPhotoByKind),
+      ...photoByKindBody(form.images, form.photoByKind, false),
       notice: notice.body,
     };
     if (marketRef.body || mode === 'edit') body.marketRef = marketRef.body;
@@ -251,13 +259,20 @@ export function useProductForm({
         mode === 'create'
           ? `/stores/${apiPathSegment(storeId)}/products`
           : `/stores/${apiPathSegment(storeId)}/products/${apiPathSegment(productId)}`;
-      await apiJson(url, token, {
+      const payload =
+        mode === 'create'
+          ? body
+          : editProductPayload(
+              body,
+              selectionFromProduct(await apiJson<Partial<Product>>(`${url}/owner`, token)).stemType,
+            );
+      const saved = await apiJson<{ id?: string }>(url, token, {
         method: mode === 'create' ? 'POST' : 'PATCH',
-        body: JSON.stringify(body),
+        body: JSON.stringify(payload),
       });
       draftAutoSaveTimer.clear();
       localStorage.removeItem(draftKey);
-      onSuccess();
+      onSuccess(saved.id);
     } catch (e) {
       setError(e instanceof Error ? e.message : '오류가 발생했습니다.');
     } finally {
@@ -265,26 +280,17 @@ export function useProductForm({
     }
   }
 
-  // 수정 화면은 임시저장이 없어 저장하지 않고 나갈 때 묻는다. 저절로 채운 고시 기본값은 고친 것으로 세지 않는다.
-  const unsaved =
-    mode === 'edit' &&
-    (photosUploading ||
-      draftSnapshot(form) !==
-        draftSnapshot(
-          withNoticeDefaults({ ...defaultForm(), ...initialData }, noticeDefaults.current),
-        ));
-
   return {
     form,
     set,
     setGroupConfig,
+    unsaved,
     availableStemTypes,
     setAvailableStemTypes,
     submitting,
     photosUploading,
     setPhotosUploading,
     error,
-    unsaved,
     draftSaved,
     draftResetCount,
     handleDraftSave,

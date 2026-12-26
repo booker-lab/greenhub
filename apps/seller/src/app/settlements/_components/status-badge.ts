@@ -1,7 +1,14 @@
+import type { ChipTone } from '../../../components/StatusChip';
 import type { SettlementStatus } from '../_constants';
 
-// ② 상태는 배지 면 대신 점 + 글자(StatusDot, 2026-11-01 결정): 끝났거나 멈춘 상태(지급 완료·취소)=회색,
-// 나머지(정산 대기·확정) 검정. 어드민 정산(`settlementStatusTone`)과 같은 규칙이다.
-export function settlementStatusTone(status: SettlementStatus): 'done' | 'default' {
-  return status === 'paid' || status === 'cancelled' ? 'done' : 'default';
+// 정산 상태 칩(ui-redesign-plan.md §5.1): 받을 돈이 남은 상태는 파랑·노랑, 끝난 상태는 회색.
+const TONE: Record<SettlementStatus, ChipTone> = {
+  pending: 'paid',
+  confirmed: 'prep',
+  paid: 'done',
+  cancelled: 'done',
+};
+
+export function settlementStatusTone(status: SettlementStatus): ChipTone {
+  return TONE[status];
 }

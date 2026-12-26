@@ -68,7 +68,7 @@ describe('판매자 앱 CSP 정책', () => {
     expect(production.get('font-src')).toEqual(["'self'", 'data:']);
     expect(production.get('worker-src')).toEqual(["'self'", 'blob:']);
     expect(production.get('manifest-src')).toEqual(["'self'"]);
-    expect(production.get('frame-src')).toEqual(["'none'"]);
+    expect(production.get('frame-src')).toEqual(['https://greenlove.co.kr']);
     expect(production.get('object-src')).toEqual(["'none'"]);
     expect(production.get('base-uri')).toEqual(["'self'"]);
     expect(production.get('frame-ancestors')).toEqual(["'self'"]);
@@ -83,7 +83,7 @@ describe('판매자 앱 CSP 정책', () => {
 
 describe('판매자 앱 CSP 프레임 출처', () => {
   // 운영 주문 화면에서 Firebase Auth 인증 iframe이 frame-src 위반으로 보고됐다(2026-12-05 BACKLOG CSP-ENFORCE).
-  it('Firebase 인증 도메인이 있으면 그 출처의 iframe만 허용한다', () => {
+  it('Firebase 인증 도메인과 손님 앱 미리보기 출처의 iframe만 허용한다', () => {
     const withAuth = directives(
       buildContentSecurityPolicy({
         nonce: 'n',
@@ -92,10 +92,22 @@ describe('판매자 앱 CSP 프레임 출처', () => {
         firebaseAuthDomain: 'green-e4fe3.firebaseapp.com',
       }),
     );
-    expect(withAuth.get('frame-src')).toEqual(['https://green-e4fe3.firebaseapp.com']);
+    expect(withAuth.get('frame-src')).toEqual([
+      'https://green-e4fe3.firebaseapp.com',
+      'https://greenlove.co.kr',
+    ]);
   });
 
-  it('호스트 이름 모양이 아닌 값은 넣지 않고 frame-src none을 유지한다', () => {
+  it('손님 앱 출처는 화면 확인 도구의 로컬 주소로만 바뀐다', () => {
+    const frameSrc = (consumerAppOrigin: string) =>
+      directives(
+        buildContentSecurityPolicy({ nonce: 'n', nodeEnv: 'development', consumerAppOrigin }),
+      ).get('frame-src');
+    expect(frameSrc('http://127.0.0.1:3201')).toEqual(['http://127.0.0.1:3201']);
+    expect(frameSrc('https://evil.test')).toEqual(['https://greenlove.co.kr']);
+  });
+
+  it('호스트 이름 모양이 아닌 값은 넣지 않는다', () => {
     for (const value of [
       undefined,
       '',

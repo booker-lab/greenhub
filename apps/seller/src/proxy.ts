@@ -20,6 +20,7 @@ function continueWithCsp(request: NextRequest, session?: Session): NextResponse 
     nodeEnv: process.env.NODE_ENV,
     apiUrl: process.env.NEXT_PUBLIC_API_URL,
     firebaseAuthDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
+    consumerAppOrigin: process.env.NEXT_PUBLIC_CONSUMER_APP_ORIGIN,
   });
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-nonce', nonce);
@@ -64,7 +65,7 @@ const authGate = auth((request) => {
   // 순수 어드민(store 없음)이 /onboarding 접근 시 /admin으로 이동.
   // 겸직 계정(admin + storeId)은 자기 store 프로필 수정이 필요하므로 제외 (#CL-52)
   if (isAdmin && !session.user.storeId && pathname === '/onboarding') {
-    return NextResponse.redirect(new URL('/admin/stores', request.url));
+    return NextResponse.redirect(new URL(ADMIN_HOME_PATH, request.url));
   }
 
   // storeId 있어도 /onboarding 재접근 허용 — 설정 > 사업자 정보 수정 경로

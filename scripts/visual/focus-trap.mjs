@@ -20,6 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APPS, RUNTIME_FILE } from './apps.mjs';
 import { VISUAL_NOW_ENV } from './clock.mjs';
+import { fulfillPhoto, PHOTO_BUCKET_ENV, PHOTO_DIR_ENV } from './photos.mjs';
 import { runSteps } from './steps.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -72,6 +73,8 @@ if (runtime.prod) {
   process.exit(1);
 }
 process.env[VISUAL_NOW_ENV] = runtime.visualNow;
+process.env[PHOTO_DIR_ENV] = runtime.photoDir ?? '';
+process.env[PHOTO_BUCKET_ENV] = runtime.photoBucket ?? '';
 const viewportNames = option('viewports', Object.keys(VIEWPORTS).join(','))
   .split(',')
   .filter(Boolean);
@@ -114,7 +117,8 @@ async function newContext(browser, viewportName) {
     locale: 'ko-KR',
     timezoneId: 'Asia/Seoul',
   });
-  await context.route('**/*', (route) => {
+  await context.route('**/*', async (route) => {
+    if (await fulfillPhoto(route, apiBase)) return;
     const u = new URL(route.request().url());
     if (['http:', 'https:', 'ws:', 'wss:'].includes(u.protocol) && !allowedHosts.has(u.hostname)) {
       return route.abort();

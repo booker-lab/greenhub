@@ -46,6 +46,12 @@ function driverOrder(id, extra) {
     lat: null,
     lng: null,
     redeliveryPayment: NO_REDELIVERY,
+    // 내게 배정된 오늘 회차(기준 시각에 배송 시작) 주문. 오늘이라 목록 행에 배송일을 쓰지 않는다.
+    // 배정·배송일·가게가 있어야 앱이 신호 없이도 목록에서 받아 둔 값으로 주문을 연다.
+    assignedToMe: true,
+    deliveryDate: hoursFromNow(0),
+    // 가장 최근 보류의 표시(상세에만). 보류한 적이 없으면 null이다.
+    deliveryHoldAt: null,
     ...extra,
   };
 }
@@ -86,6 +92,7 @@ const ORDERS = [
     productName: '동양란 빅립',
     preparedAt: '2026-10-05T20:40:00.000Z',
     buyerPhone: '010-9876-5432',
+    deliveryHoldAt: '2026-10-06T00:30:00.000Z',
     deliveryHold: {
       reasonCode: 'CUSTOMER_UNREACHABLE',
       reasonMessage: '두 번 전화했지만 받지 않음',
@@ -110,11 +117,11 @@ const ORDERS = [
  *  기본 주소(deliveryAddress.address)는 API처럼 전체 주소가 있는 행에 싣는다(driver-order-read-model.ts). */
 function listView(order) {
   const {
-    storeId: _s,
     schemaVersion: _v,
     roundId: _r,
     requestNote: _n,
     deliveryHold: _h,
+    deliveryHoldAt: _ha,
     sellerPhone: _sp,
     buyerPhone: _bp,
     ...rest
@@ -153,16 +160,66 @@ const MANY_DELIVERING = [
   ),
 ];
 
-// 배정 여부·수거 장소가 있는 수거 대기(내 수거 2 + 맡을 수 있는 1). API 목록 투영(driver-order-read-model.ts)처럼
-// 수거 대기 주문에 assignedToMe·pickupStoreName·pickupAddress를, 회차 직배송 주문에 deliveryDate(회차 배송 시작)와
-// storeId를 싣는다. 한 번에 수거(여러 주문 한 번에 배송 시작)는 내 수거 중 회차 직배송이고 storeId가 있는 주문만 고른다.
+// 배송 중인 하루(완료 2·보류 1·남음 4): 동·호수 있는 곳, 상세 주소가 없는 도로명·지번 주소, 아주 긴 주소와 요청사항.
+const NO_UNIT_ORDER = driverOrder('order-deliv-road', {
+  status: 'DELIVERING',
+  buyerName: '이난초',
+  productName: '핑크 줄무늬',
+  items: [{ productName: '핑크 줄무늬', quantity: 1 }],
+  buyerPhone: '010-2222-3333',
+});
+const LONG_ORDER = driverOrder('order-deliv-long', {
+  status: 'DELIVERING',
+  buyerName: '남궁한그린마을주민대표',
+  address:
+    '경기도 이천시 대월면 사동로 123번길 45-67 이천한그린마을힐스테이트센트럴파크2단지아파트 관리사무소 옆 별관 지하 1층 B101-2호(택배 보관실 맞은편)',
+  deliveryAddress: {
+    address: '경기도 이천시 대월면 사동로 123번길 45-67 이천한그린마을힐스테이트센트럴파크2단지아파트',
+  },
+  productName: '순백 호접란 쌍대',
+  quantity: 6,
+  items: [
+    { productName: '순백 호접란 쌍대 특대형 도자기 화분 포함 선물 포장', quantity: 3 },
+    { productName: '만천홍', quantity: 2 },
+    { productName: '분갈이 흙', quantity: 1 },
+  ],
+  buyerPhone: '010-3333-4444',
+  requestNote:
+    '공동현관 비밀번호는 전화로 물어봐 주세요.\n아기가 자고 있어서 초인종은 누르지 말고 문 앞 의자 위에 올려 주세요. 화분이 넘어지지 않게 벽 쪽으로 붙여 주시면 감사하겠습니다.',
+});
+const PROGRESS_ORDERS = [
+  ...ORDERS.filter((o) => o.status === 'DELIVERING'),
+  NO_UNIT_ORDER,
+  driverOrder('order-deliv-lot', {
+    status: 'DELIVERING',
+    buyerName: '김그린',
+    address: '경기도 이천시 증포동 403',
+    deliveryAddress: { address: '경기도 이천시 증포동 403' },
+    productName: '만천홍',
+    buyerPhone: '010-4444-5555',
+  }),
+  LONG_ORDER,
+  ...ORDERS.filter((o) => o.status === 'DELIVERY_HELD'),
+];
+const progressRoutes = (orders, completedToday) => [
+  ['GET', /^\/driver\/orders$/, () => ({ body: orders.map(listView) })],
+  ['GET', /^\/driver\/summary$/, () => ({ body: { completedToday } })],
+  [
+    'GET',
+    /^\/driver\/orders\/(order-deliv-(?:road|lot|long))$/,
+    ({ params: [id] }) => ({ body: PROGRESS_ORDERS.find((o) => o.id === id) }),
+  ],
+];
+
+// 수거 장소와 배정 전 주문이 있는 수거 대기(내 수거 2 + 맡을 수 있는 1). API 목록 투영(driver-order-read-model.ts)처럼
+// 수거 대기 주문에 pickupStoreName·pickupAddress를 싣는다. 한 번에 수거(여러 주문 한 번에 배송 시작)는 회차 직배송이고 storeId가 있는 주문만 고른다.
 const PICKUP_STORE = {
   pickupStoreName: '그린러브 이천점',
   pickupAddress: '경기도 이천시 신둔면 도자예술로 5',
 };
 const PICKUP_ORDERS = [
   ...ORDERS.map((o) =>
-    o.status === 'PREPARING' ? { ...o, assignedToMe: true, ...PICKUP_STORE } : o,
+    o.status === 'PREPARING' ? { ...o, ...PICKUP_STORE } : o,
   ),
   // 맡을 수 있는(배정 전) 주문은 API처럼 받는 분 이름·기본 주소 없이 동 단위 지역만 싣는다(2026-12-02 사용자 결정).
   driverOrder('order-prep-3', {
@@ -180,11 +237,6 @@ const PICKUP_ORDERS = [
     ...PICKUP_STORE,
   }),
 ];
-// 오늘 회차(기준 시각 1시간 전 배송 시작)라 목록 행에 배송일을 쓰지 않는다.
-const pickupListView = (order) =>
-  order.status === 'PREPARING'
-    ? { ...listView(order), storeId: order.storeId, deliveryDate: hoursFromNow(-1) }
-    : listView(order);
 
 // 오늘 완료 내역(GET /driver/completed-today). 배송 완료·구매확정(사진 없음)·환불됨 한 건씩.
 const COMPLETED_TODAY = {
@@ -249,12 +301,20 @@ export const scenarioRoutes = {
   ],
   // 수거 대기 탭 두 묶음·수거 장소·한 번에 수거(목록과 수거 대기 상세가 같은 주문을 본다).
   'pickup-groups': [
-    ['GET', /^\/driver\/orders$/, () => ({ body: PICKUP_ORDERS.map(pickupListView) })],
+    ['GET', /^\/driver\/orders$/, () => ({ body: PICKUP_ORDERS.map(listView) })],
     [
       'GET',
       /^\/driver\/orders\/(order-prep-[0-9])$/,
       ({ params: [id] }) => ({ body: PICKUP_ORDERS.find((o) => o.id === id) }),
     ],
+  ],
+  progress: progressRoutes(PROGRESS_ORDERS, 2),
+  // 상세 주소가 없는 주문이 다음 배송지인 경우.
+  'progress-road': progressRoutes([NO_UNIT_ORDER, LONG_ORDER], 0),
+  empty: progressRoutes([], 0),
+  'all-done': progressRoutes([], 5),
+  'list-error': [
+    ['GET', /^\/driver\/orders$/, () => ({ status: 500, body: { message: '화면 확인용 오류' } })],
   ],
   'completed-today': [['GET', /^\/driver\/completed-today$/, () => ({ body: COMPLETED_TODAY })]],
   'many-delivering': [['GET', /^\/driver\/orders$/, () => ({ body: MANY_DELIVERING.map(listView) })]],
@@ -271,7 +331,7 @@ export const scenarioRoutes = {
 /** 자동 캡처 대상 화면. 지도 화면의 카카오맵은 외부 스크립트라 하네스에서는 그려지지 않는다. */
 export const screens = [
   { id: 'login', group: '기사', title: '로그인', path: '/login', auth: false },
-  { id: 'board', group: '기사', title: '배송판', path: '/board' },
+  { id: 'board', group: '기사', title: '배송판', path: '/board?tab=preparing' },
   {
     id: 'board-preparing',
     group: '기사',
@@ -306,6 +366,58 @@ export const screens = [
     path: '/board?tab=delivering',
     scenario: 'many-delivering',
   },
+  {
+    id: 'board-progress',
+    group: '기사',
+    title: '배송 목록 · 완료·보류·남음',
+    path: '/board?tab=delivering',
+    scenario: 'progress',
+  },
+  {
+    id: 'board-progress-road',
+    group: '기사',
+    title: '배송 목록 · 다음 배송지에 동·호수 없음',
+    path: '/board?tab=delivering',
+    scenario: 'progress-road',
+  },
+  { id: 'board-empty', group: '기사', title: '배송 목록 · 없음', path: '/board?tab=preparing', scenario: 'empty' },
+  {
+    id: 'board-all-done',
+    group: '기사',
+    title: '배송 목록 · 모두 끝남',
+    path: '/board?tab=delivering',
+    scenario: 'all-done',
+  },
+  {
+    id: 'board-error',
+    group: '기사',
+    title: '배송 목록 · 불러오지 못함',
+    path: '/board?tab=preparing',
+    scenario: 'list-error',
+    expectedErrors: ['500'],
+  },
+  {
+    id: 'board-delivering-road',
+    group: '기사',
+    title: '배송지 · 동·호수·요청사항 없음',
+    path: '/board/order-deliv-road',
+    scenario: 'progress',
+  },
+  {
+    id: 'board-delivering-long',
+    group: '기사',
+    title: '배송지 · 긴 주소·긴 요청사항·여러 상품',
+    path: '/board/order-deliv-long',
+    scenario: 'progress',
+  },
+  {
+    id: 'board-order-missing',
+    group: '기사',
+    title: '배송지 · 주문 없음',
+    path: '/board/order-none-1',
+    expectedErrors: ['404'],
+  },
+  { id: 'map-empty', group: '기사', title: '지도 · 없음', path: '/map', scenario: 'empty' },
   // 모달·전체 화면 덮개·알림은 지금 보이는 화면이 중요해 화면 크기 그대로 찍는다(viewport: true).
   {
     id: 'modal-hold',
@@ -322,7 +434,8 @@ export const screens = [
     path: '/board/order-deliv-1/photo/round-direct',
     viewport: true,
   },
-  // 헤드리스 브라우저에는 카메라가 없어 getUserMedia가 거절된다 → 앱이 권한 안내 문구를 띄운다.
+  // 헤드리스 브라우저에는 카메라가 없어 getUserMedia가 거절된다 → 앱이 권한 안내 문구를 띄운다(화면을 열 때 바로 켜 보므로
+  // 위 촬영 화면에도 같은 안내가 보인다).
   {
     id: 'photo-camera-denied',
     group: '기사',
@@ -349,34 +462,26 @@ export const screens = [
     id: 'board-pickup-groups',
     group: '기사',
     title: '배송판 · 수거 대기 탭 · 내 수거·맡을 수 있는 주문',
-    path: '/board',
+    path: '/board?tab=preparing',
     scenario: 'pickup-groups',
   },
   {
     id: 'board-batch-select',
     group: '기사',
     title: '배송판 · 여러 주문 한 번에 배송 시작 · 고르기',
-    path: '/board',
+    path: '/board?tab=preparing',
     scenario: 'pickup-groups',
-    steps: [
-      { click: '여러 주문 한 번에 배송 시작' },
-      { clickSelector: 'section[aria-label="내 수거"] li:nth-child(1) input' },
-      { clickSelector: 'section[aria-label="내 수거"] li:nth-child(2) input' },
-    ],
+    // 고르기를 켜면 오늘 배송할 주문이 모두 골라져 있다.
+    steps: [{ click: '여러 주문 한 번에 배송 시작' }],
     viewport: true,
   },
   {
     id: 'modal-batch-start',
     group: '기사',
     title: '여러 주문 한 번에 배송 시작 확인 창',
-    path: '/board',
+    path: '/board?tab=preparing',
     scenario: 'pickup-groups',
-    steps: [
-      { click: '여러 주문 한 번에 배송 시작' },
-      { clickSelector: 'section[aria-label="내 수거"] li:nth-child(1) input' },
-      { clickSelector: 'section[aria-label="내 수거"] li:nth-child(2) input' },
-      { click: '2곳 배송 시작' },
-    ],
+    steps: [{ click: '여러 주문 한 번에 배송 시작' }, { click: '3곳 배송 시작' }],
     viewport: true,
   },
   {

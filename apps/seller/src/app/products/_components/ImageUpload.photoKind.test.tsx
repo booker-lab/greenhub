@@ -8,6 +8,7 @@ vi.mock('react', async (importOriginal) => ({
   useRef: (current: unknown) => ({ current }),
 }));
 vi.mock('@/app/providers', () => ({ useFirebaseReady: () => true }));
+vi.mock('@/components/WorkCard', () => ({ WorkCard: () => null }));
 
 const { default: ImageUpload } = await import('./ImageUpload');
 
@@ -24,6 +25,12 @@ function collect(node: ReactNode): ReactElement<Props>[] {
   if (!node || typeof node !== 'object' || !('props' in node)) return [];
   const element = node as ReactElement<Props>;
   return [element, ...collect(element.props.children)];
+}
+
+function pick(elements: ReactElement<Props>[], match: (el: ReactElement<Props>) => boolean) {
+  const found = elements.find(match);
+  if (!found) throw new Error('버튼을 찾지 못했습니다.');
+  return found;
 }
 
 function render(images: string[], photoByKind: Record<string, string>) {
@@ -44,9 +51,12 @@ function render(images: string[], photoByKind: Record<string, string>) {
     onChange,
     onPhotoByKindChange,
     selects: elements.filter((el) => el.props['aria-label']?.includes('무엇을 찍은 사진인가요?')),
-    buttons: (text: string) =>
-      elements.filter(
-        (el) => el.type === 'button' && [el.props.children].flat().join('').trim() === text,
+    byLabel: (label: string) => pick(elements, (el) => el.props['aria-label'] === label),
+    // 버튼 안 글자는 배지(span)로 한 번 감싸여 있다.
+    byText: (text: string) =>
+      pick(
+        elements,
+        (el) => el.type === 'button' && collect(el).some((inner) => inner.props.children === text),
       ),
   };
 }
@@ -61,18 +71,18 @@ describe('사진 올리기의 사진 종류', () => {
   });
 
   it('사진을 지우면 그 사진의 종류도 지운다', () => {
-    const { buttons, onChange, onPhotoByKindChange } = render(['a', 'b'], {
+    const { byLabel, onChange, onPhotoByKindChange } = render(['a', 'b'], {
       whole: 'a',
       closeup: 'b',
     });
-    buttons('✕')[0].props.onClick?.();
+    byLabel('1번째 사진 삭제').props.onClick?.();
     expect(onChange).toHaveBeenCalledWith(['b']);
     expect(onPhotoByKindChange).toHaveBeenCalledWith({ closeup: 'b' });
   });
 
   it('대표 사진을 바꿔 순서가 달라져도 종류는 그대로다', () => {
-    const { buttons, onChange, onPhotoByKindChange } = render(['a', 'b'], { closeup: 'b' });
-    buttons('대표 설정')[0].props.onClick?.();
+    const { byText, onChange, onPhotoByKindChange } = render(['a', 'b'], { closeup: 'b' });
+    byText('대표 설정').props.onClick?.();
     expect(onChange).toHaveBeenCalledWith(['b', 'a']);
     expect(onPhotoByKindChange).not.toHaveBeenCalled();
     expect(render(['b', 'a'], { closeup: 'b' }).selects[0].props.value).toBe('closeup');

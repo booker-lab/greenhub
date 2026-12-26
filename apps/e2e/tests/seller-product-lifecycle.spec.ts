@@ -180,8 +180,19 @@ test.describe('셀러 상품 등록·수정·삭제 — 실제 저장', () => {
     expect(productId, '등록 응답에 상품 ID가 있어야 합니다').not.toBe('');
     current.ids.add(productId);
 
-    // 5. 목록에 보임 — 이름·가격으로 이 테스트의 상품 카드만 집는다.
-    await expect(page).toHaveURL(/\/products\/?$/, { timeout: 15_000 });
+    // 5. 등록하면 상세페이지 채우기로 이어진다. 등록할 때 고른 기준이 여기에 보인다.
+    await expect(page).toHaveURL(new RegExp(`/products/${productId}/detail-page$`), {
+      timeout: 15_000,
+    });
+    await expect(page.getByText(/^8칸 중 \d칸을 채웠어요$/)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: pickChip, exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(page.getByText(pickDirect, { exact: true })).toBeVisible();
+
+    // 목록에 보임 — 이름·가격으로 이 테스트의 상품 카드만 집는다.
+    await page.goto(`${BASE}/products`);
     const card = page
       .locator('div')
       .filter({ has: page.getByText(productName, { exact: true }) })
@@ -194,13 +205,6 @@ test.describe('셀러 상품 등록·수정·삭제 — 실제 저장', () => {
     await card.getByRole('link', { name: '수정', exact: true }).click();
     await expect(page.getByPlaceholder('상품명')).toHaveValue(productName, { timeout: 15_000 });
     await expect(page.getByRole('button', { name: '레드', exact: true })).toBeVisible();
-    // 저장한 자주 쓰는 기준 칩과 직접 쓴 기준이 수정 화면에도 다시 보인다.
-    await expect(page.getByRole('button', { name: pickChip, exact: true })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    await expect(page.getByText(pickDirect, { exact: true })).toBeVisible();
-
     const priceInput = page.getByPlaceholder('가격');
     await expect(priceInput).toHaveValue(CREATE_PRICE.toLocaleString('en-US'));
     await priceInput.fill(String(EDIT_PRICE));
@@ -209,6 +213,11 @@ test.describe('셀러 상품 등록·수정·삭제 — 실제 저장', () => {
     );
     await page.getByRole('button', { name: '저장하기', exact: true }).click();
     const updated = await updateResponse;
+    // 상세페이지에서 고치는 칸은 수정 화면이 보내지 않는다.
+    const updateBody = updated.request().postDataJSON() as Record<string, unknown>;
+    for (const field of ['images', 'photoByKind', 'size', 'pickCriteria']) {
+      expect(updateBody).not.toHaveProperty(field);
+    }
     expect(updated.ok(), `상품 수정 응답 HTTP ${updated.status()}`).toBe(true);
 
     await expect(page).toHaveURL(/\/products\/?$/, { timeout: 15_000 });

@@ -11,6 +11,21 @@ export function toDate(v: unknown): Date {
   return new Date(v as string);
 }
 
+const ARRIVAL_TIME = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  month: 'long',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  hour12: true,
+});
+
+/** 배송 완료 시각("1월 26일 오전 6:12"). 시각이 없거나 읽을 수 없으면 null. */
+export function formatArrivalTime(deliveredAt: string | undefined): string | null {
+  const at = Date.parse(deliveredAt ?? '');
+  return Number.isNaN(at) ? null : ARRIVAL_TIME.format(at);
+}
+
 export function formatDeadlineCountdown(deadline: string): string {
   const diff = new Date(deadline).getTime() - Date.now();
   if (diff <= 0) return '마감됨';
@@ -82,6 +97,17 @@ export function displayBuyerPhone(order: Pick<Order, 'deliveryPhone'>): string |
   return order.deliveryPhone?.trim() || null;
 }
 
+/** 받는 곳("기본 주소 동·호수 (우편번호)"). 거점 픽업은 손님 주소로 가지 않으므로 null이다. */
+export function displayDeliveryAddress(
+  order: Pick<Order, 'deliveryMethod' | 'deliveryAddress'>,
+): string | null {
+  if (order.deliveryMethod === 'hub') return null;
+  const { address, addressDetail, zipCode } = order.deliveryAddress ?? {};
+  const place = [address, addressDetail].map((part) => part?.trim()).filter(Boolean);
+  if (place.length === 0) return null;
+  return [...place, zipCode && `(${zipCode})`].filter(Boolean).join(' ');
+}
+
 // 소비자 요청사항(받는 분·선물 문구·배송 요청). 없거나 공백뿐이면 영역을 그리지 않는다.
 export function displayRequestNote(order: Pick<Order, 'requestNote'>): string | null {
   return order.requestNote?.trim() || null;
@@ -142,4 +168,13 @@ export function toTelHref(phone: string): string | null {
   const digits = trimmed.replace(/\D/g, '');
   if (!digits) return null;
   return `tel:${trimmed.startsWith('+') ? '+' : ''}${digits}`;
+}
+
+/** 취소·배송 후 환불 창 맨 위에 어느 주문인지 적는다. 주문 여러 개를 오가다 다른 손님의 주문을 취소하는 실수를 막는다. */
+export function describeCancelTarget(
+  order: Pick<Order, 'id' | 'orderNumber' | 'buyerName'>,
+  productSummary: string | null,
+): string {
+  const number = order.orderNumber ?? `#${order.id.slice(-8).toUpperCase()}`;
+  return [`주문 ${number}`, displayBuyerName(order), productSummary].filter(Boolean).join(' · ');
 }

@@ -29,11 +29,13 @@ export function mergeRoundPurchaseDetails(
 /**
  * 구매 목록을 보일 회차들의 상세를 읽는다. 회차 작업 잠금(useSaleRounds)을 쓰지 않는다.
  * 화면이 보이는 동안 스스로 다시 읽고, 토큰 갱신만으로는 다시 읽지 않는다.
+ * version을 바꾸면 바로 다시 읽는다. 다시 읽는 동안은 이전 값을 그대로 둔다.
  */
 export function useRoundPurchaseDetails(
   storeId: string | null,
   token: string | null,
   roundIds: readonly string[],
+  version = '',
 ) {
   const { tokenRef, hasToken } = useTokenRef(token);
   const idsKey = roundIds.join(',');
@@ -64,12 +66,13 @@ export function useRoundPurchaseDetails(
   }, [storeId, hasToken, idsKey, tokenRef]);
 
   useEffect(() => {
+    void version;
     void load();
     return () => {
       requestId.current += 1;
     };
-  }, [load]);
+  }, [load, version]);
   useVisibleRefresh(load);
 
-  return { details, failed };
+  return { details, failed, retry: load };
 }

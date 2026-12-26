@@ -1,16 +1,11 @@
 import type { PartnerInquiryItem } from '@greenhub/shared';
-import { StatusDot } from '@greenhub/ui/components/status-dot';
-import {
-  ADMIN_SUB,
-  ADMIN_TEXT_ACTION,
-  AdminRowMenu,
-  type AdminRowMenuItem,
-} from '../../_components/adminList';
+import { Button } from '../../../../components/Button';
+import { StatusChip } from '../../../../components/StatusChip';
+import { ADMIN_SUB, AdminRowMenu, type AdminRowMenuItem } from '../../_components/adminList';
 import { contactHref, formatInquiryDate } from '../_lib';
 
-// 입점 문의 한 건(design-direction.md §5 어드민 "모든 목록 화면의 규칙"): 그림자 없는 줄 목록 한 행.
-// 왼쪽은 농가·지역(줄바꿈, 말줄임 없음)·누를 수 있는 연락처·내용, 오른쪽 열은 상태 점 + 글자·받은 날.
-// 처리가 필요한 미연락 행에만 검정 밑줄 "연락함으로 표시"를 두고, 되돌리기·삭제는 행 끝 ⋮에 넣는다.
+// 입점 문의 한 건 — 상태 칩·받은 날, 농가·지역(말줄임 없음), 누를 수 있는 연락처, 내용 순서의 카드.
+// 미연락 카드에만 "연락함으로 표시" 버튼을 두고, 되돌리기·삭제는 오른쪽 위 ⋮에 넣는다.
 export interface PartnerInquiryCardProps {
   item: PartnerInquiryItem;
   busy: boolean;
@@ -40,57 +35,46 @@ export function PartnerInquiryCard({
     { key: 'delete', label: '삭제…', onSelect: guard(onDelete) },
   ];
   return (
-    // 데스크톱·태블릿: [농가·연락처·내용 | 상태·날짜·버튼 | ⋮] 세 칸. 휴대폰(≤640): 내용은 행 전체 폭으로 내린다.
-    <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-x-3 border-b border-rule py-3 [word-break:keep-all]">
-      <div className="col-start-1 row-start-1 min-w-0">
-        <p className="m-0 text-[15px] leading-[22px] font-bold">
-          {item.farmName} · {item.region}
-        </p>
-        {href ? (
-          <a
-            href={href}
-            className="block text-[15px] leading-[22px] text-foreground underline underline-offset-4 [overflow-wrap:anywhere]"
-          >
-            {item.contact}
-          </a>
-        ) : (
-          <p className="m-0 text-[15px] leading-[22px] [overflow-wrap:anywhere]">{item.contact}</p>
-        )}
+    <div className="rounded-card bg-card p-[18px] break-keep">
+      <div className="flex min-h-8 items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusChip tone={contacted ? 'done' : 'paid'}>
+            {contacted ? '연락함' : '미연락'}
+          </StatusChip>
+          {receivedAt && (
+            <span className={`${ADMIN_SUB} whitespace-nowrap tabular-nums`}>{receivedAt}</span>
+          )}
+        </div>
+        <div className="-my-2 -mr-2.5 shrink-0">
+          <AdminRowMenu label={`${item.farmName} 입점 문의`} items={menu} />
+        </div>
       </div>
-      <div className="col-start-1 row-start-2 min-w-0 max-[640px]:col-span-3 max-[640px]:row-start-3">
-        <p className="m-0 mt-1 text-[15px] leading-[22px] whitespace-pre-wrap [overflow-wrap:anywhere]">
-          {item.message}
+      <p className="m-0 mt-1.5 text-[17px] leading-[1.4] font-bold">
+        {item.farmName} · {item.region}
+      </p>
+      {href ? (
+        <a
+          href={href}
+          className="inline-flex min-h-11 items-center text-base font-bold text-(--color-primary-dark) underline underline-offset-4 [overflow-wrap:anywhere]"
+        >
+          {item.contact}
+        </a>
+      ) : (
+        <p className="m-0 mt-1 text-base [overflow-wrap:anywhere]">{item.contact}</p>
+      )}
+      <p className="m-0 text-base whitespace-pre-wrap [overflow-wrap:anywhere]">{item.message}</p>
+      {error && (
+        <p role="alert" className="m-0 mt-1 text-sm text-(--color-danger)">
+          {error}
         </p>
-        {error && (
-          <p
-            role="alert"
-            className="m-0 mt-1 text-[13px] leading-[18px] text-[var(--color-danger)]"
-          >
-            {error}
-          </p>
-        )}
-      </div>
-      <div className="col-start-2 row-span-2 row-start-1 flex flex-col items-end text-right">
-        <StatusDot tone={contacted ? 'done' : 'default'} size={13}>
-          {contacted ? '연락함' : '미연락'}
-        </StatusDot>
-        {receivedAt && (
-          <p className={`${ADMIN_SUB} whitespace-nowrap tabular-nums`}>{receivedAt}</p>
-        )}
-        {!contacted && (
-          <button
-            type="button"
-            onClick={onToggleContacted}
-            disabled={busy}
-            className={ADMIN_TEXT_ACTION}
-          >
+      )}
+      {!contacted && (
+        <div className="mt-3 flex justify-end">
+          <Button variant="light" onClick={onToggleContacted} disabled={busy}>
             연락함으로 표시
-          </button>
-        )}
-      </div>
-      <div className="col-start-3 row-span-2 row-start-1">
-        <AdminRowMenu label={`${item.farmName} 입점 문의`} items={menu} />
-      </div>
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

@@ -8,14 +8,16 @@ import { useLeaveGuard } from '@/components/useLeaveGuard';
 import { type AdminBanner, useAdminBanner } from '@/hooks/useAdmin';
 import { useResettableTimeout } from '@/hooks/useResettableTimeout';
 import { Button } from '../../../components/Button';
+import { ProblemBox } from '../../../components/StateViews';
 import {
   ImageReencodeError,
   imageFileRejection,
   imageReencodeFailureMessage,
   PRODUCT_IMAGE_ENCODE,
   reencodeImageToJpeg,
+  SOURCE_IMAGE_MAX_BYTES,
 } from '../../products/_components/image-reencode';
-import { AdminPageHeader } from '../_components/adminList';
+import { AdminListNotice, AdminPageHeader } from '../_components/adminList';
 import { BannerCtaSection } from './_components/BannerCtaSection';
 import { BannerImageSection } from './_components/BannerImageSection';
 import { BannerTextSection } from './_components/BannerTextSection';
@@ -70,7 +72,7 @@ export default function AdminBannerClient() {
       setUploadError('로그인 정보를 확인하는 중입니다. 잠시 뒤 다시 시도해주세요.');
       return;
     }
-    const rejection = imageFileRejection(file);
+    const rejection = imageFileRejection(file, SOURCE_IMAGE_MAX_BYTES);
     if (rejection) {
       setUploadError(rejection);
       return;
@@ -114,15 +116,12 @@ export default function AdminBannerClient() {
     // "저장 완료" 표시는 ok confirmed success에서만 설정된다.
   };
 
-  // ① 외형 유지(UI 교체 P2b): Mantine Text·Paper·Stack·Switch(label)와 같은 값. 머리는 어드민 공용 AdminPageHeader.
   if (loading) {
     return (
-      <p
-        className="m-0 p-0 py-20 text-center text-base"
-        style={{ color: 'var(--color-text-secondary)' }}
-      >
-        불러오는 중...
-      </p>
+      <div>
+        <AdminPageHeader title="배너" />
+        <AdminListNotice>불러오는 중...</AdminListNotice>
+      </div>
     );
   }
 
@@ -131,27 +130,17 @@ export default function AdminBannerClient() {
     return (
       <div>
         <AdminPageHeader title="배너" />
-        <div
-          className="block rounded-[16px] bg-card shadow-paper-xs"
-          style={{ border: '1px solid var(--color-border)', overflow: 'hidden' }}
-        >
-          <div className="flex flex-col items-center gap-3 px-4 py-16">
-            <p
-              className="m-0 p-0 text-base"
-              style={{ fontWeight: 700, color: 'var(--color-text-secondary)' }}
-            >
-              배너 정보를 불러오지 못했습니다.
-            </p>
-            <p
-              className="m-0 p-0 text-center text-base"
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-            >
-              {error}
-            </p>
-            <Button onClick={reload} variant="outline" className="rounded-[8px]">
-              다시 조회
-            </Button>
-          </div>
+        <div role="alert">
+          <ProblemBox
+            action={
+              <Button onClick={reload} variant="plain">
+                다시 조회
+              </Button>
+            }
+          >
+            <p className="m-0 font-bold">배너 정보를 불러오지 못했습니다.</p>
+            <p className="m-0">{error}</p>
+          </ProblemBox>
         </div>
       </div>
     );
@@ -163,72 +152,50 @@ export default function AdminBannerClient() {
       <AdminPageHeader
         title="배너"
         action={
-          <div className="relative">
-            <div className="flex [-webkit-tap-highlight-color:transparent]">
-              <Switch
-                id="banner-active"
-                checked={form.isActive ?? true}
-                onCheckedChange={(checked) => setForm({ ...form, isActive: checked })}
-              />
-              <div className="order-2 inline-flex flex-col text-sm leading-[20px]">
-                <label htmlFor="banner-active" className="ps-3 text-inherit">
-                  배너 활성화
-                </label>
-              </div>
-            </div>
-          </div>
+          <label
+            htmlFor="banner-active"
+            className="flex min-h-11 cursor-pointer items-center gap-3 text-base font-bold"
+          >
+            배너 활성화
+            <Switch
+              id="banner-active"
+              checked={form.isActive ?? true}
+              onCheckedChange={(checked) => setForm({ ...form, isActive: checked })}
+            />
+          </label>
         }
       />
 
       {banner === null && (
-        <p
-          className="m-0 mb-4 p-0 text-base"
-          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-        >
+        <p className="m-0 mb-3 text-sm break-keep text-muted-foreground">
           현재 설정된 배너가 없습니다. 아래 양식으로 새 배너를 등록하세요.
         </p>
       )}
 
       {saveError !== null && (
-        <div
-          className="mb-4 block rounded-[16px] bg-card p-4 shadow-paper-xs"
-          style={{ border: '1px solid var(--color-danger)' }}
-        >
-          <div className="flex flex-col items-center gap-2.5">
-            <p
-              className="m-0 p-0 text-base"
-              style={{ fontWeight: 700, color: 'var(--color-danger)' }}
-            >
-              배너 저장에 실패했습니다.
-            </p>
-            <p
-              className="m-0 p-0 text-center text-base"
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-            >
+        <div role="alert" className="mb-3">
+          <ProblemBox
+            action={
+              <Button onClick={handleSave} variant="plain" disabled={saving}>
+                다시 저장
+              </Button>
+            }
+          >
+            <p className="m-0 font-bold">배너 저장에 실패했습니다.</p>
+            <p className="m-0">
               {saveError} 입력 내용은 그대로 보존되어 있으니 다시 시도해 주세요.
             </p>
-            <Button
-              onClick={handleSave}
-              variant="outline"
-              className="rounded-[8px]"
-              disabled={saving}
-            >
-              다시 저장
-            </Button>
-          </div>
+          </ProblemBox>
         </div>
       )}
 
       {uploadError !== null && (
-        <p
-          className="m-0 mb-4 p-0 text-center text-base"
-          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-danger)' }}
-        >
-          {uploadError} 기존 이미지는 그대로 유지됩니다.
-        </p>
+        <div role="alert" className="mb-3">
+          <ProblemBox>{uploadError} 기존 이미지는 그대로 유지됩니다.</ProblemBox>
+        </div>
       )}
 
-      <div className="flex flex-col gap-4">
+      <div className="flex max-w-[860px] flex-col gap-3">
         <BannerImageSection
           imageUrl={form.imageUrl}
           uploading={uploading}
@@ -237,12 +204,11 @@ export default function AdminBannerClient() {
         <BannerTextSection form={form} setForm={setForm} />
         <BannerCtaSection form={form} setForm={setForm} />
 
-        {/* 다른 어드민 확정 버튼과 같은 모양: 모서리 8px·글자 폭·오른쪽, 손가락 폭(≤1100) 44px, 휴대폰은 폭 전체(2026-11-20 사용자 결정). */}
         <div className="flex justify-end">
           <Button
             onClick={handleSave}
             disabled={saving}
-            className="h-10 rounded-[8px] px-4 text-[15px] max-[1100px]:h-11 max-sm:w-full"
+            className="h-12 px-6 text-base max-sm:w-full"
           >
             {saving ? '저장 중...' : saved ? '저장 완료!' : '저장하기'}
           </Button>

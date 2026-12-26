@@ -84,10 +84,10 @@ test.describe('판매자 로컬 — 옵션 재고', () => {
     await expect(page.getByText('재고 추가', { exact: true })).toBeVisible({ timeout: 60_000 });
   }
 
-  /** 품목 한 칸: 이름 글자를 가진 카드(입력칸 두 개와 버튼이 함께 들어 있다). */
+  /** 품목 한 칸: 이름 글자를 가진 카드(WorkCard의 section. 입력칸 두 개와 버튼이 함께 들어 있다). */
   const stockCard = (page: Page, name: string): Locator =>
     page
-      .locator('div')
+      .locator('section')
       .filter({ has: page.getByText(name, { exact: true }) })
       .filter({ has: page.getByRole('button', { name: '더하기' }) })
       .last();

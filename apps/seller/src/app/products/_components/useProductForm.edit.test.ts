@@ -55,11 +55,6 @@ describe('상품 수정의 저장하지 않은 내용', () => {
     expect(draw('edit').unsaved).toBe(false);
   });
 
-  it('사진을 올리는 중에도 묻는다', () => {
-    draw('edit').setPhotosUploading(true);
-    expect(draw('edit').unsaved).toBe(true);
-  });
-
   it('상품 등록은 자동으로 임시저장하므로 묻지 않는다', () => {
     draw('create').set('name', '새 상품');
     expect(draw('create').unsaved).toBe(false);
@@ -69,8 +64,8 @@ describe('상품 수정의 저장하지 않은 내용', () => {
 // 폼은 '@/' alias와 여러 훅을 써서 직접 그리지 않고 배선만 고정한다.
 it('수정 화면에는 초기화·임시저장을 두지 않고, 나갈 때 묻는다', () => {
   const form = readFileSync(new URL('./ProductForm.tsx', import.meta.url), 'utf8');
-  expect(form).toMatch(/mode === 'create' && \(\s*<div[\s\S]*초기화[\s\S]*임시저장/);
-  expect(form).toContain('useLeaveGuard(f.unsaved)');
-  expect(form).toContain('onBack={() => guard.leave(() => router.back())}');
+  expect(form).toMatch(/isNew && \(\s*<div[\s\S]*초기화[\s\S]*임시저장/);
+  expect(form).toContain('useLeaveGuard(f.unsaved && !f.submitting)');
+  expect(form).toContain('beforeBack={guard.leave}');
   expect(form).toContain('{guard.dialog}');
 });

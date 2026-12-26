@@ -85,11 +85,11 @@ describe('useTokenRef', () => {
 describe('입력 화면 조회 effect 배선', () => {
   const root = join(__dirname, '..');
   const screens = [
-    'app/products/[id]/edit/page.tsx',
+    // 상품 수정과 상세페이지 채우기가 함께 쓴다.
+    'app/products/[id]/useOwnerProduct.ts',
     'app/products/_components/useProductForm.ts',
-    'app/settings/payout-account/page.tsx',
-    'app/settings/store-profile/page.tsx',
-    'app/onboarding/page.tsx',
+    // 정산 계좌·가게 소개·배송비·사업자 프로필은 이 hook으로 읽는다(화면 동작은 app/read-failed.test.tsx).
+    'lib/use-store-draft.ts',
   ];
 
   it.each(screens)('%s는 useTokenRef를 쓰고 effect 의존성에 토큰 문자열을 넣지 않는다', (file) => {

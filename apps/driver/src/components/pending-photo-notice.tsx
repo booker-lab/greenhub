@@ -16,7 +16,7 @@ import {
 import { AppButton } from './app-button';
 import { text } from './look';
 
-// 사진 업로드 대기열(Y3) 표시: 목록 행 배지와 상세 안내. 틀은 흰 바탕·검정 글자이고 실패만 빨강이다.
+// 사진 업로드 대기열(Y3) 표시: 목록 행 배지와 상세 안내. 실패만 문제 색이고 나머지는 놓인 카드의 글자색을 따른다.
 
 /** 목록 행 배지: 배송 중 주문 ID → 대기열 표시 상태. 목록 화면(BoardClient)이 채운다. */
 const PendingPhotoBadgeContext = createContext<ReadonlyMap<string, PendingPhotoBadgeKind>>(
@@ -38,13 +38,13 @@ export function PendingPhotoBadge({ kind }: { kind: PendingPhotoBadgeKind }) {
       style={{
         fontSize: 'var(--font-size-sm)',
         fontWeight: 'var(--fw-bold)',
-        color: failed ? 'var(--color-danger)' : 'var(--color-text)',
+        color: failed ? 'var(--color-danger)' : 'inherit',
       }}
     >
       <span
         aria-hidden="true"
         className="inline-block size-2 rounded-full"
-        style={{ backgroundColor: failed ? 'var(--color-danger)' : 'var(--color-text)' }}
+        style={{ backgroundColor: 'currentColor' }}
       />
       {PENDING_PHOTO_BADGE_LABEL[kind]}
     </span>
@@ -64,30 +64,28 @@ export function PendingPhotoNotice({ entry }: { entry: PendingPhotoSummary }) {
   return (
     <section
       aria-label="배송 완료 사진"
-      className="flex flex-col gap-2 rounded-[var(--radius)] p-4"
+      className="flex flex-col gap-2 rounded-[var(--radius)] p-[18px]"
       style={{
-        backgroundColor: failed ? 'var(--color-danger-surface)' : 'var(--color-surface-muted)',
+        backgroundColor: failed ? 'var(--color-danger-surface)' : 'var(--card)',
+        color: failed ? 'var(--driver-danger-ink)' : 'var(--color-text)',
       }}
     >
       <PendingPhotoBadge kind={kind} />
-      <p className={text} style={{ color: 'var(--color-text)', wordBreak: 'keep-all' }}>
+      <p className={text} style={{ wordBreak: 'keep-all' }}>
         {pendingPhotoStatusMessage(entry, now)}
       </p>
       {note && (
-        <p
-          className={text}
-          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--driver-text-muted)' }}
-        >
+        <p className={text} style={{ fontSize: 'var(--font-size-sm)', wordBreak: 'keep-all' }}>
           {note}
         </p>
       )}
       {failed ? (
-        <AppButton tone="brand-outline" onClick={() => void dismissPendingPhoto(entry)}>
+        <AppButton tone="soft" onClick={() => void dismissPendingPhoto(entry)}>
           확인했어요
         </AppButton>
       ) : (
         <AppButton
-          tone="brand-outline"
+          tone="soft"
           loading={running || kind === 'sending'}
           disabled={running || kind === 'sending'}
           onClick={() => {

@@ -8,18 +8,25 @@ import { signOut, useSession } from 'next-auth/react';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { AppButton } from '@/components/app-button';
 import { TOAST_WARNING } from '@/components/app-toaster';
-import { text } from '@/components/look';
+import { actionBar, backButton, card, chip, chipTone, sectionTitle, text } from '@/components/look';
 import type { DriverListOrder } from '@/components/OrderCard';
 import { PendingPhotoNotice } from '@/components/pending-photo-notice';
 import { Spinner } from '@/components/spinner';
 import { useRevalidateOnReturn } from '@/hooks/useRevalidateOnReturn';
-import { isPreAssignmentOrder, preAssignmentNote, splitDeliveryAddress } from '@/lib/address-parts';
+import {
+  addressHeadline,
+  headlineFontSize,
+  isPreAssignmentOrder,
+  preAssignmentNote,
+  splitDeliveryAddress,
+} from '@/lib/address-parts';
 import { apiFetch, apiRead } from '@/lib/api';
 import { isApiTimeoutError } from '@/lib/api-timeout';
 import { DRIVER_OPS_CONTACT } from '@/lib/ops-contact';
 import { type DriverOrderItem, orderItemLines, orderItemsLabel } from '@/lib/order-quantity';
 import { readPickupPlace } from '@/lib/pickup-place';
 import { buildOrderMapLink } from '../../map/_lib/map-navigation-link';
+import { HOLD_NOT_SAVED_MESSAGE } from '../_lib/delivery-hold-form';
 import {
   buildDriverOrderDetailScope,
   buildDriverStatusConfirmContent,
@@ -43,6 +50,7 @@ import {
   resolveDriverCommandSuccessMessage,
   resolveDriverDetailBackAction,
   resolveDriverOrderNotFoundScreen,
+  resolveDriverStatusCommandReadback,
   resolveDriverStatusReadbackNotice,
   shouldPreserveDriverOrderOnReadError,
   toDriverOrderNetworkError,
@@ -171,9 +179,7 @@ export function OrderDetail({
   const pendingPhotos = usePendingPhotos(session?.user.id);
   const pendingPhoto = pendingPhotos.entries.find((entry) => entry.orderId === orderId) ?? null;
   const pendingPhotoNotice =
-    pendingPhoto && session?.user.id ? (
-      <PendingPhotoNotice entry={pendingPhoto} />
-    ) : null;
+    pendingPhoto && session?.user.id ? <PendingPhotoNotice entry={pendingPhoto} /> : null;
   // 대기열이 이 주문을 완료로 수렴하면 다시 조회한다(완료 주문은 "배송을 마친 주문이에요"로 바뀐다).
   useEffect(
     () =>
@@ -675,7 +681,10 @@ export function OrderDetail({
         }}
       >
         <div className="flex flex-col items-center gap-3 px-4">
-          <p className={cn(text, 'text-center')} style={{ color: 'var(--driver-text-muted)' }}>
+          <p
+            className={cn(text, 'text-center')}
+            style={{ color: 'var(--driver-text-muted)', ...keepWords }}
+          >
             {message}
           </p>
           {/* 완료 사진이 아직 대기열에 있으면 여기서도 보인다(서버가 이미 완료해 조회가 404일 수 있다). */}
@@ -683,18 +692,18 @@ export function OrderDetail({
           {isNotFound && (
             // 다른 기사가 맡았거나 끝난 주문은 다시 열어도 같으므로 목록으로 바꿔 보낸다(D-17).
             // 방금 완료한 주문이면 배송 중 탭으로 보낸다(R-01).
-            <AppButton tone="brand-outline" onClick={() => goToList(notFoundScreen.listHref)}>
+            <AppButton tone="soft" onClick={() => goToList(notFoundScreen.listHref)}>
               배송 목록으로
             </AppButton>
           )}
           {readError?.kind === 'FETCH_ERROR' && (
-            <AppButton tone="brand-outline" onClick={() => setReadKey((key) => key + 1)}>
+            <AppButton tone="soft" onClick={() => setReadKey((key) => key + 1)}>
               다시 시도
             </AppButton>
           )}
           {readError?.kind === 'AUTH_ERROR' && (
             // 같은 토큰으로 재조회해도 401/403이 반복되므로 세션을 정리하고 로그인으로 보낸다.
-            <AppButton tone="brand-outline" onClick={() => void signOut({ redirectTo: '/login' })}>
+            <AppButton tone="soft" onClick={() => void signOut({ redirectTo: '/login' })}>
               다시 로그인
             </AppButton>
           )}
@@ -742,6 +751,12 @@ export function OrderDetail({
   });
   // 문 앞에서 가장 중요한 동·호수를 크게 쓴다. 거점은 거점 이름이 제목이고 주소가 보조다.
   const addressParts = readAddressParts(order);
+  const headline = isHub
+    ? {
+        title: addressParts.detail ?? addressParts.base,
+        context: addressParts.detail ? addressParts.base : null,
+      }
+    : addressHeadline(addressParts);
   // 단계마다 보이는 전화는 하나다(판매자: 수거 대기·거점 배송 중, 받는 분: 직배송 배송 중·보류). 노출 규칙은 API가 정한다.
   // 손님 쪽 이름은 같은 화면의 "받는 분 OOO"과 같게 "받는 분"으로 쓴다(2026-11-19 사용자 결정).
   const contact =
@@ -793,23 +808,12 @@ export function OrderDetail({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100dvh' }}>
-      {/* 머리: 뒤로 + 배송 방식·상태 글자. 틀은 흰 바탕·검정 글자, 문제 상태만 빨강(design-direction.md §6). */}
-      <header
-        style={{
-          position: 'sticky',
-          top: 0,
-          zIndex: 10,
-          backgroundColor: 'var(--color-bg)',
-          padding: '4px 16px',
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-        }}
-      >
+      {/* 머리: 뒤로 + 상태 칩 + 배송 방식. */}
+      <header className="sticky top-0 z-10 flex items-center gap-2 bg-(--color-bg) px-4 py-1.5">
         <button
           type="button"
           onClick={goBack}
-          className="-ml-2.5 flex size-11 cursor-pointer appearance-none items-center justify-center border-0 bg-transparent p-0 no-underline"
+          className={backButton}
           style={{ color: 'var(--color-text)' }}
           aria-label="뒤로가기"
         >
@@ -831,62 +835,23 @@ export function OrderDetail({
           </svg>
         </button>
         <div className="flex flex-wrap items-center gap-2">
+          {isPreparing && <p className={cn(chip, chipTone.preparing, 'm-0')}>수거 대기</p>}
+          {isDelivering && <p className={cn(chip, chipTone.delivering, 'm-0')}>배송 중</p>}
+          {isHeld && <p className={cn(chip, chipTone.held, 'm-0')}>배송 보류</p>}
           <p className={text} style={mutedText}>
             {METHOD_LABEL[order.deliveryMethod] ?? order.deliveryMethod}
           </p>
           {isPreparing && (
-            <>
-              {/* 상태 글자는 "배송 중"·"배송 보류"와 같은 자리·굵기로 쓴다. */}
-              <p
-                className={text}
-                style={{
-                  fontSize: 'var(--font-size-sm)',
-                  fontWeight: 'var(--fw-bold)',
-                  color: 'var(--color-text)',
-                }}
-              >
-                수거 대기
-              </p>
-              <p className={text} style={mutedText}>
-                · 수거 {preparedAtStr}
-              </p>
-            </>
-          )}
-          {isDelivering && (
-            <p
-              className={text}
-              style={{
-                fontSize: 'var(--font-size-sm)',
-                fontWeight: 'var(--fw-bold)',
-                color: 'var(--color-text)',
-              }}
-            >
-              배송 중
-            </p>
-          )}
-          {isHeld && (
-            <p
-              className={cn(text, 'flex items-center gap-1.5')}
-              style={{
-                fontSize: 'var(--font-size-sm)',
-                fontWeight: 'var(--fw-bold)',
-                color: 'var(--color-danger)',
-              }}
-            >
-              <span
-                aria-hidden="true"
-                className="block size-2 rounded-full"
-                style={{ backgroundColor: 'var(--color-danger)' }}
-              />
-              배송 보류
+            <p className={text} style={mutedText}>
+              · 수거 {preparedAtStr}
             </p>
           )}
         </div>
       </header>
 
       {/* 본문 */}
-      <main style={{ flex: 1, padding: '8px 16px 24px' }}>
-        <div className="flex flex-col gap-5">
+      <main className="flex-1 px-3.5 pt-1.5 pb-6">
+        <div className="flex flex-col gap-3">
           {readRefreshing && (
             <p className={text} style={mutedText}>
               최신 정보를 확인하고 있어요…
@@ -900,7 +865,7 @@ export function OrderDetail({
                 {readbackWarning}
               </p>
               <AppButton
-                tone="brand-outline"
+                tone="soft"
                 loading={rechecking}
                 disabled={rechecking}
                 onClick={() => void recheckUncertainStatus()}
@@ -917,7 +882,7 @@ export function OrderDetail({
                     : `${readError.message} (이전 정보 표시 중)`}
                 </p>
                 {readError.kind === 'FETCH_ERROR' && (
-                  <AppButton tone="brand-outline" onClick={() => setReadKey((key) => key + 1)}>
+                  <AppButton tone="soft" onClick={() => setReadKey((key) => key + 1)}>
                     다시 확인
                   </AppButton>
                 )}
@@ -929,10 +894,7 @@ export function OrderDetail({
 
           {/* 수거 대기에서는 먼저 들를 수거 장소를 배송지보다 위에 둔다. */}
           {pickup && (
-            <div
-              // 상자 면을 두지 않는다. 연회색 상자 안에 같은 회색 계열 버튼 면을 두면 어둠에서 버튼 경계가 사라진다.
-              className="flex flex-col gap-2"
-            >
+            <div className={cn(card, 'flex flex-col gap-3 p-[18px]')}>
               {/* "수거: 가게 이름 · 주소" 한 줄은 목록 행과 같은 글자이고 회차 E2E가 이 글자로 찾는 계약이다. */}
               <p
                 className={text}
@@ -961,67 +923,32 @@ export function OrderDetail({
             </div>
           )}
 
-          {/* 동·호수가 주인공: 위 15px 기본 주소, 아래 28px 동·호수(거점은 거점 이름). */}
-          <div className="flex flex-col gap-1">
-            <p className={text} style={mutedText}>
-              {addressParts.detail ? addressParts.base : isHub ? '거점' : '배송지'}
-            </p>
-            <h1
-              className="m-0"
-              style={{
-                fontSize: addressParts.detail ? 28 : 'var(--font-size-xl)',
-                fontWeight: 'var(--fw-extrabold)',
-                lineHeight: 1.3,
-                color: 'var(--color-text)',
-                wordBreak: 'keep-all',
-                overflowWrap: 'anywhere',
-              }}
-            >
-              {addressParts.detail ?? addressParts.base}
-            </h1>
-          </div>
-
-          {/* 건넬 상품을 크게 + 받는 분 */}
-          <div className="flex flex-col gap-1">
-            {itemLines ? (
-              <ItemLines lines={itemLines} />
-            ) : (
-              <ItemLines lines={[orderItemsLabel(order.productName, order.quantity)]} />
-            )}
-            {/* 배정 전 주문은 API가 받는 분 이름·상세 주소를 싣지 않고 동 단위 지역만 준다(2026-12-02 사용자 결정). */}
-            <p className={text} style={mutedText}>
-              {isPreAssignmentOrder(order)
-                ? preAssignmentNote(order)
-                : `받는 분 ${order.buyerName ?? '-'}`}
-            </p>
-          </div>
-
-          {order.requestNote?.trim() && (
-            <div
-              className="flex flex-col gap-0.5 rounded-[var(--radius)] p-4"
-              style={{ backgroundColor: 'var(--color-surface-muted)' }}
-            >
-              <p className={text} style={mutedText}>
-                요청사항
+          {/* 배송지 카드: 동·호수(없으면 도로명·번지)가 화면에서 가장 크고, 바로 아래에 전화·지도 버튼을 둔다. */}
+          <div className={cn(card, 'flex flex-col gap-3.5 p-[18px]')}>
+            <div className="flex flex-col gap-1">
+              <p className={text} style={{ ...mutedText, ...keepWords }}>
+                {headline.context ?? (isHub ? '거점' : '배송지')}
               </p>
-              <p
-                className={text}
-                style={{
-                  color: 'var(--color-text)',
-                  fontWeight: 'var(--fw-bold)',
-                  whiteSpace: 'pre-wrap',
-                  wordBreak: 'break-word',
-                }}
+              <h1
+                className="m-0 leading-[1.2] font-extrabold tracking-[-0.03em] text-(--color-text) tabular-nums"
+                style={{ fontSize: headlineFontSize(headline.title), ...keepWords }}
               >
-                {order.requestNote.trim()}
+                {headline.title}
+              </h1>
+              {/* 배정 전 주문은 API가 받는 분 이름·상세 주소를 싣지 않고 동 단위 지역만 준다(2026-12-02 사용자 결정). */}
+              <p className={text} style={{ ...mutedText, ...keepWords }}>
+                {isPreAssignmentOrder(order)
+                  ? preAssignmentNote(order)
+                  : `받는 분 ${order.buyerName ?? '-'}`}
               </p>
+              {contact && (
+                <p className={text} style={{ ...mutedText, fontVariantNumeric: 'tabular-nums' }}>
+                  {contact.label} {contact.phone}
+                </p>
+              )}
             </div>
-          )}
-
-          {/* 전화·길 찾기: 연회색 면 + 검정 글자(초록 주요 버튼만 칠한 면이 되게). */}
-          {(contact || mapLink) && (
-            <div className="flex flex-col gap-2">
-              <div className="flex gap-2">
+            {(contact || mapLink) && (
+              <div className="flex gap-2.5">
                 {contact && (
                   <a
                     href={`tel:${contact.phone}`}
@@ -1029,7 +956,7 @@ export function OrderDetail({
                     style={actionButtonStyle}
                   >
                     <PhoneIcon />
-                    {contact.label}에게 전화
+                    <span className="[text-wrap:balance]">{contact.label}에게 전화</span>
                   </a>
                 )}
                 {mapLink && (
@@ -1040,52 +967,59 @@ export function OrderDetail({
                     className={actionButton}
                     style={actionButtonStyle}
                   >
-                    카카오맵에서 {mapLink.kind === 'route' ? '길찾기' : '주소 보기'}
+                    <span className="[text-wrap:balance]">
+                      카카오맵에서 {mapLink.kind === 'route' ? '길찾기' : '주소 보기'}
+                    </span>
                   </a>
                 )}
               </div>
-              {contact && (
-                <p className={text} style={{ ...mutedText, fontVariantNumeric: 'tabular-nums' }}>
-                  {contact.label} {contact.phone}
-                </p>
-              )}
-            </div>
-          )}
+            )}
+          </div>
 
-          {/* 배송 보류 같은 드문 작업은 주요 버튼에서 떨어진 글자 버튼에서 확인 창과 함께 연다. */}
-          {holdEntryVisible && (
-            <button
-              type="button"
-              className="m-0 min-h-11 cursor-pointer appearance-none self-start border-0 bg-transparent p-0 underline underline-offset-4 disabled:cursor-not-allowed disabled:opacity-50"
-              style={{
-                fontSize: 'var(--font-size-md)',
-                fontWeight: 'var(--fw-bold)',
-                color: 'var(--color-text)',
-              }}
-              // 이 주문의 완료 사진이 대기열에 있으면 보류하지 않는다. 서버에서 이미 완료됐을 수 있고,
-              // 보류하면 대기 중인 사진이 상태 충돌로 멈춘다. 멈춘 항목은 "확인했어요"로 지운 뒤 보류할 수 있다.
-              disabled={loading || !commandsAllowed || pendingPhoto !== null}
-              onClick={() => setHoldOpened(true)}
-            >
-              배송 못 함 · 보류하기
-            </button>
+          {/* 건넬 상품과 개수 */}
+          <div className={cn(card, 'flex flex-col gap-1 p-[18px]')}>
+            <p className={text} style={mutedText}>
+              건넬 상품
+            </p>
+            {itemLines ? (
+              <ItemLines lines={itemLines} />
+            ) : (
+              <ItemLines lines={[orderItemsLabel(order.productName, order.quantity)]} />
+            )}
+          </div>
+
+          {order.requestNote?.trim() && (
+            <div className="flex flex-col gap-1 rounded-[var(--radius)] bg-(--driver-note) p-[18px] text-(--driver-note-ink)">
+              <p className={text} style={{ fontSize: 'var(--font-size-sm)' }}>
+                요청사항
+              </p>
+              <p
+                className={text}
+                style={{
+                  fontWeight: 'var(--fw-bold)',
+                  whiteSpace: 'pre-wrap',
+                  ...keepWords,
+                }}
+              >
+                {order.requestNote.trim()}
+              </p>
+            </div>
           )}
 
           {isHeld && order.deliveryHold && <DeliveryHoldCard hold={order.deliveryHold} />}
 
           {paymentPresentation && (
             <div
-              className="flex flex-col gap-1 rounded-[var(--radius)] p-4"
-              style={{
-                backgroundColor:
-                  paymentPresentation.color === 'red'
-                    ? 'var(--color-danger-surface)'
-                    : 'var(--color-surface-muted)',
-              }}
+              className={cn(
+                'flex flex-col gap-1 rounded-[var(--radius)] p-[18px]',
+                paymentPresentation.color === 'red'
+                  ? 'bg-(--color-danger-surface) text-(--driver-danger-ink)'
+                  : 'bg-card text-(--color-text)',
+              )}
             >
               <p
                 className={cn(text, 'flex items-center gap-1.5')}
-                style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-text)' }}
+                style={{ fontWeight: 'var(--fw-bold)' }}
               >
                 <span
                   aria-hidden="true"
@@ -1099,7 +1033,7 @@ export function OrderDetail({
                 />
                 {paymentPresentation.label}
               </p>
-              <p className={text} style={{ ...mutedText, color: 'var(--color-text)' }}>
+              <p className={text} style={{ fontSize: 'var(--font-size-sm)', ...keepWords }}>
                 {/* 제목이 이미 "재배송비 …"이면 같은 말을 되풀이하지 않는다. "운영 확인 필요"처럼 제목에 없을 때만 붙인다. */}
                 {paymentPresentation.label.startsWith('재배송비')
                   ? paymentPresentation.description
@@ -1118,23 +1052,29 @@ export function OrderDetail({
               )}
             </div>
           )}
+
+          {/* 배송 보류 같은 드문 작업은 고정된 주요 버튼에서 떨어진 본문 끝 글자 버튼에서 확인 창과 함께 연다. */}
+          {holdEntryVisible && (
+            <button
+              type="button"
+              className="mt-1 mb-2 min-h-11 cursor-pointer appearance-none self-center border-0 bg-transparent px-3 py-0 text-base font-bold text-(--color-text) underline underline-offset-4 disabled:cursor-not-allowed disabled:text-(--driver-text-muted)"
+              // 이 주문의 완료 사진이 대기열에 있으면 보류하지 않는다. 서버에서 이미 완료됐을 수 있고,
+              // 보류하면 대기 중인 사진이 상태 충돌로 멈춘다. 멈춘 항목은 "확인했어요"로 지운 뒤 보류할 수 있다.
+              disabled={loading || !commandsAllowed || pendingPhoto !== null}
+              onClick={() => setHoldOpened(true)}
+            >
+              배송 못 함 · 보류하기
+            </button>
+          )}
         </div>
       </main>
 
-      {/* 주요 행동 하나만 엄지 영역에 고정: 높이 56px·화면 폭 전체, 위쪽은 고정 바 그림자. */}
+      {/* 주요 행동 하나만 엄지 영역에 고정: 높이 64px·화면 폭 전체, 위쪽은 가는 선. */}
       {(isHeld && isRoundDirect) ||
       ((isPreparing || isDelivering) && isRoundDirect) ||
       (isPreparing && !isRoundDirect) ||
       (isDelivering && !isRoundDirect) ? (
-        <div
-          style={{
-            position: 'sticky',
-            bottom: 'calc(72px + env(safe-area-inset-bottom))',
-            padding: '12px 16px',
-            backgroundColor: 'var(--color-bg)',
-            boxShadow: 'var(--driver-bar-shadow)',
-          }}
-        >
+        <div className={actionBar}>
           {/* 상품 파손 보류는 다시 배송하지 않는다. 재개 버튼 대신 가게로 돌려줄 것을 안내한다. */}
           {isHeld && isRoundDirect && !isDriverHoldResumable(order.deliveryHold) && (
             <p
@@ -1189,6 +1129,7 @@ export function OrderDetail({
               fullWidth
               size="xl"
               loading={loading}
+              leftSection={<CameraIcon />}
               // 이 주문의 사진이 대기열에 있으면 새로 찍지 않는다(같은 키·같은 사진만 다시 보낸다).
               disabled={!photoAllowed || pendingPhoto !== null}
               onClick={() => pushInPlace(openPhotoHref(window.location.href))}
@@ -1284,10 +1225,20 @@ export function OrderDetail({
             // HOLD ACK-uncertain: 같은 HOLD를 자동 재전송하지 않고 parent authoritative GET으로
             // 수렴한다. fresh GET 성공이 warning을 해소하기 전에는 fail-closed로 같은 HOLD와
             // 다른 위험 command를 차단하고, manual recovery는 GET(상태 다시 확인)이다.
+            // 보류되지 않은 것이 확인되면 적은 내용이 남아 있다고 알려 다시 열어 저장하게 한다.
             uncertainStatusRef.current = 'DELIVERY_HELD';
             setReadbackWarning(HOLD_UNCERTAIN_READBACK_WARNING);
             const token = session?.user.accessToken;
-            if (token) void readDetail(token);
+            if (!token) return;
+            void readDetail(token).then((readback) => {
+              const result = resolveDriverStatusCommandReadback({
+                requestedStatus: 'DELIVERY_HELD',
+                readback,
+              });
+              if (result === 'NOT_APPLIED') {
+                toast.add({ type: TOAST_WARNING, description: HOLD_NOT_SAVED_MESSAGE });
+              }
+            });
           }}
           onAuthorityLoss={() => {
             // HOLD 401 / 403 + AUTHORITY_DENIED: modal 내부 표시에 그치지 않고
@@ -1347,9 +1298,7 @@ function DeliveryHoldCard({ hold }: { hold: DeliveryHold }) {
       : '없음';
   return (
     <ProblemPanel>
-      <p className={text} style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-text)' }}>
-        배송 보류 내용
-      </p>
+      <p className={cn(sectionTitle, 'text-inherit')}>배송 보류 내용</p>
       <InfoRow label="보류 유형" value={HOLD_REASON_LABEL[hold.reasonCode]} />
       <InfoRow label="손님에게 보인 사유" value={hold.reasonMessage} />
       <InfoRow label="책임" value={hold.customerResponsible ? '고객 책임' : '판매자 책임'} />
@@ -1378,18 +1327,18 @@ function formatSchedule(value: string) {
 
 // 한국어 글이 낱말 중간에서 줄을 바꾸지 않게 한다(R-09). 긴 주소·낱말만 아무 데서나 끊는다.
 const keepWords = { wordBreak: 'keep-all', overflowWrap: 'anywhere' } as const;
-// 기사 ② 글자 값(design-direction.md §6): 보조 글자도 15px·거의 검정, 문제 글자는 빨강.
 const mutedText = { fontSize: 'var(--font-size-sm)', color: 'var(--driver-text-muted)' } as const;
 const problemText = {
   fontSize: 'var(--font-size-sm)',
   fontWeight: 'var(--fw-bold)',
-  color: 'var(--color-text)',
+  color: 'inherit',
+  ...keepWords,
 } as const;
 const actionButton =
-  'flex min-h-12 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 text-center no-underline';
+  'flex min-h-[54px] min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[16px] px-3 py-1.5 text-center no-underline';
 const actionButtonStyle = {
-  backgroundColor: 'var(--driver-action-surface)',
-  color: 'var(--color-text)',
+  backgroundColor: 'var(--driver-soft)',
+  color: 'var(--driver-soft-ink)',
   fontSize: 'var(--font-size-md)',
   fontWeight: 'var(--fw-bold)',
   lineHeight: 1.3,
@@ -1397,13 +1346,10 @@ const actionButtonStyle = {
   wordBreak: 'keep-all',
 } as const;
 
-/** 문제 상태 면: 테두리 없이 빨강 연한 면, 글자는 검정(빨강 글자는 이 면 위 대비가 4.1:1이라 쓰지 않는다). */
+/** 문제 상태 면: 연한 빨강 면 + 진한 글자. */
 function ProblemPanel({ children }: { children: ReactNode }) {
   return (
-    <div
-      className="flex flex-col gap-2.5 rounded-[var(--radius)] p-4"
-      style={{ backgroundColor: 'var(--color-danger-surface)' }}
-    >
+    <div className="flex flex-col items-stretch gap-2.5 rounded-[var(--radius)] bg-(--color-danger-surface) p-[18px] text-(--driver-danger-ink)">
       {children}
     </div>
   );
@@ -1412,14 +1358,13 @@ function ProblemPanel({ children }: { children: ReactNode }) {
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex flex-wrap items-start justify-between gap-4">
-      <p className={text} style={{ ...mutedText, ...keepWords }}>
+      <p className={text} style={{ fontSize: 'var(--font-size-sm)', ...keepWords }}>
         {label}
       </p>{' '}
       {/* 손님에게 보인 사유처럼 긴 값이 낱말 중간에서 줄을 바꾸지 않게 한다(R-09). */}
       <p
         className={cn(text, 'text-right')}
         style={{
-          color: 'var(--color-text)',
           fontWeight: 'var(--fw-bold)',
           maxWidth: '60%',
           ...keepWords,
@@ -1446,6 +1391,7 @@ function ItemLines({ lines }: { lines: string[] }) {
             lineHeight: 1.4,
             color: 'var(--color-text)',
             fontVariantNumeric: 'tabular-nums',
+            ...keepWords,
           }}
         >
           {line}
@@ -1473,6 +1419,27 @@ function PhoneIcon() {
         strokeWidth={2}
         d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"
       />
+    </svg>
+  );
+}
+
+function CameraIcon() {
+  return (
+    <svg
+      width="24"
+      height="24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+      className="size-6 shrink-0"
+    >
+      <path d="M4 8h3l2-3h6l2 3h3a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V9a1 1 0 011-1z" />
+      <circle cx="12" cy="13.5" r="3.5" />
     </svg>
   );
 }

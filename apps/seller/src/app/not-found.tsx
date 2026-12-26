@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 // Title order 1(줄 높이 1.3·800), Text(m-0 p-0)와 같은 값.
 export default function NotFound() {
   return (
-    <div className="mx-auto max-w-[720px] px-4 py-16">
+    <div className="mx-auto max-w-[720px] px-3.5 py-16">
       <div className="flex flex-col items-center justify-start gap-4">
         <div
           aria-hidden

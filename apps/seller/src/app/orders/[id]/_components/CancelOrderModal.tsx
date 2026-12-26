@@ -20,6 +20,8 @@ interface CancelOrderModalProps {
   onClose: () => void;
   onConfirm: () => void;
   title?: string;
+  /** 어느 주문인지(주문번호·주문자·상품). 다른 주문을 취소하는 실수를 막는다. */
+  target?: string;
   /** 사유 안내 아래에 덧붙일 설명(환불 금액·범위와 되돌릴 수 없음) */
   note?: string;
 }
@@ -37,6 +39,7 @@ export function CancelOrderModal({
   onClose,
   onConfirm,
   title = '주문 취소',
+  target,
   note,
 }: CancelOrderModalProps) {
   return (
@@ -47,6 +50,11 @@ export function CancelOrderModal({
         </DialogHeader>
         <DialogBody>
           <div className="flex flex-col gap-3">
+            {target && (
+              <p className={TEXT} style={{ fontWeight: 'var(--fw-bold)' }}>
+                {target}
+              </p>
+            )}
             <p
               className={TEXT}
               style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
@@ -94,7 +102,7 @@ export function CancelOrderModal({
               <Button
                 onClick={onConfirm}
                 disabled={actionLoading || cancelReason.trim().length < 5}
-                className="flex-1"
+                className="h-11 flex-1"
                 style={{ fontWeight: 'var(--fw-bold)' }}
               >
                 {actionLoading ? '처리 중...' : '취소 확정'}
@@ -103,7 +111,7 @@ export function CancelOrderModal({
                 onClick={onClose}
                 disabled={actionLoading}
                 variant="outline-gray"
-                className="flex-1"
+                className="h-11 flex-1"
               >
                 닫기
               </Button>

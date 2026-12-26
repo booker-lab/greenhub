@@ -3,29 +3,30 @@ import { cn } from '@greenhub/ui/lib/utils';
 import type * as React from 'react';
 import { Spinner } from './spinner';
 
-// ① 외형 유지(ui-stack-migration-plan.md §7): packages/ui Button에 Mantine Button(theme.ts의 radius xl)과
-// 같은 크기·색·글자 위치를 입힌다. Mantine은 글자 칸을 대문자 높이로 잘라(text-box-trim) 세로 가운데를
-// 맞추므로 같은 규칙을 둔다. 화면 방향 적용(②)에서 packages/ui variant로 옮긴다.
+// packages/ui Button에 기사 앱의 크기·색(ui-redesign-plan.md §5.3)을 입힌다. 글자 칸은 대문자 높이로 잘라
+// (text-box-trim) 세로 가운데를 맞춘다. 가장 작은 버튼도 누르는 높이가 44px이다.
 
 const SIZE = {
-  xs: { root: 'h-[30px] px-[14px] text-xs', withLeft: 'ps-[calc(14px/1.5)]', loader: 30 / 1.8 },
-  sm: { root: 'h-9 px-[18px] text-sm', withLeft: 'ps-[12px]', loader: 36 / 1.8 },
-  md: { root: 'h-[42px] px-[22px] text-base', withLeft: 'ps-[calc(22px/1.5)]', loader: 42 / 1.8 },
-  lg: { root: 'h-[50px] px-[26px] text-lg', withLeft: 'ps-[calc(26px/1.5)]', loader: 50 / 1.8 },
-  /** 기사 ② 주요 행동 버튼(design-direction.md §6): 높이 56px·굵은 18px. */
-  xl: { root: 'h-14 px-7 text-lg font-bold', withLeft: 'ps-[calc(28px/1.5)]', loader: 56 / 1.8 },
+  sm: { root: 'h-11 rounded-[14px] px-[18px] text-sm', withLeft: 'ps-[14px]', loader: 20 },
+  md: { root: 'h-[54px] rounded-[16px] px-5 text-base', withLeft: 'ps-4', loader: 24 },
+  /** 화면의 주요 행동 하나(도착 사진 찍고 완료 등): 높이 64px·모서리 18px. */
+  xl: { root: 'h-16 rounded-[18px] px-6 text-lg font-bold', withLeft: 'ps-5', loader: 28 },
 } as const;
 
 const TONE = {
-  brand: 'bg-primary text-white hover:bg-ui-primary-hover',
-  'brand-outline': 'border-primary bg-transparent text-brand-ink hover:bg-primary/5',
-  'brand-light': 'bg-ui-brand-light text-ui-brand-light-text hover:bg-ui-brand-light-hover',
+  brand: 'bg-primary text-primary-foreground hover:bg-ui-primary-hover',
+  /** 두 번째 행동(다시 시도·확인했어요). 카드·바탕·문제 면 어디에 놓아도 보이는 연초록 면이다. */
+  soft: 'bg-(--driver-soft) text-(--driver-soft-ink) hover:bg-(--driver-soft)',
   red: 'bg-ui-red-filled text-white hover:bg-ui-red-filled-hover',
-  'red-outline': 'border-ui-red bg-transparent text-ui-red hover:bg-ui-red/5',
   gray: 'bg-ui-gray-6 text-background hover:bg-ui-gray-7',
-  default: 'border-input bg-background text-ui-ink hover:bg-ui-gray-0',
-  white: 'bg-white text-[#00a65a] hover:bg-white',
-  'white-outline': 'border-white bg-transparent text-white hover:bg-[rgba(255,255,255,0.05)]',
+  /** 취소처럼 물러나는 행동. */
+  default: 'bg-(--driver-action-surface) text-ui-ink hover:bg-(--driver-action-surface)',
+  /** 바탕 위에 바로 놓는 흰 카드 버튼(로그아웃). */
+  card: 'bg-card text-ui-ink hover:bg-card',
+  // 아래 셋은 화면 모드와 관계없이 늘 검은 사진 화면에서만 쓴다.
+  camera: 'bg-(--driver-now-action) text-(--driver-now-action-ink) hover:bg-(--driver-now-action)',
+  white: 'bg-white text-[#14201a] hover:bg-white',
+  'dark-gray': 'bg-[#2b3630] text-white hover:bg-[#2b3630]',
 } as const;
 
 export type AppButtonTone = keyof typeof TONE;
@@ -67,16 +68,16 @@ function rootClassName({
 }: CommonProps & { disabled?: boolean }) {
   const s = SIZE[size];
   return cn(
-    'relative inline-block w-auto cursor-pointer overflow-hidden rounded-full border border-solid border-transparent bg-clip-border py-0 text-center align-middle font-bold no-underline transition-none select-none disabled:opacity-100',
+    'relative inline-block w-auto cursor-pointer overflow-hidden border-0 py-0 text-center align-middle font-bold no-underline transition-none select-none disabled:opacity-100',
     s.root,
-    // 글자 크기 유틸리티가 줄 높이도 정하므로 크기 뒤에 둔다(Mantine 버튼 줄 높이 1).
+    // 글자 크기 유틸리티가 줄 높이도 정하므로 크기 뒤에 둔다.
     'leading-none',
     TONE[tone],
     leftSection ? s.withLeft : null,
     fullWidth ? 'block w-full' : null,
-    // Mantine은 로딩 중인 버튼을 막되 색은 그대로 두고, 위에 흐린 흰 막을 덮는다.
+    // 꺼진 버튼은 까닭(재배송비 결제 대기 등)을 글자로 알리므로 읽히는 대비로 둔다.
     disabled && !loading
-      ? 'cursor-not-allowed border-transparent bg-ui-gray-2 text-ui-gray-5 hover:bg-ui-gray-2'
+      ? 'cursor-not-allowed bg-ui-gray-2 text-ui-gray-5 hover:bg-ui-gray-2'
       : null,
     // packages/ui Button은 disabled일 때 회색 면을 칠하므로, 로딩 중에는 같은 색을 disabled에도 다시 준다.
     loading
@@ -124,7 +125,7 @@ function Inner({ size = 'sm', loading, leftSection, children }: CommonProps) {
   );
 }
 
-/** Mantine Button과 같은 모양의 버튼. href가 있으면 링크로 그린다. */
+/** 기사 앱 버튼. href가 있으면 링크로 그린다. */
 export function AppButton(props: ButtonProps | AnchorProps) {
   if (props.href !== undefined) {
     const { href, target, rel, style, 'aria-label': ariaLabel } = props;

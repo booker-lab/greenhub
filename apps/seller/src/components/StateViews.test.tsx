@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { isUnread, ReadFailedState } from './StateViews';
+import { ErrorState, isUnread } from './StateViews';
 
 describe('읽지 못한 목록', () => {
   it('받은 적이 없는데 오류가 있으면 읽지 못한 것이다', () => {
@@ -14,7 +14,7 @@ describe('읽지 못한 목록', () => {
 
   it('불러오지 못했다는 글과 다시 시도 버튼을 보인다', () => {
     const html = renderToStaticMarkup(
-      <ReadFailedState text="주문을 불러오지 못했어요" onRetry={() => {}} />,
+      <ErrorState text="주문을 불러오지 못했어요" onRetry={() => {}} />,
     );
     expect(html).toContain('role="alert"');
     expect(html).toContain('주문을 불러오지 못했어요');
@@ -29,20 +29,26 @@ describe('읽지 못한 목록을 없음이나 0으로 보이지 않는 화면',
   it('준비 물량은 회차와 주문을 모두 읽었을 때만 없다고 한다', () => {
     const page = read('prep/page.tsx');
     expect(page).toContain('isUnread(roundsError, rounds.length > 0)');
-    expect(page).toContain('isUnread(error, hasLoaded)');
-    expect(page).toMatch(/!isConnecting &&\s+!roundsLoading &&\s+!readFailure &&\s+today\.length === 0/);
+    expect(page).toContain('isUnread(error, hasLoaded && today.length + delayed.length > 0)');
+    expect(page).toMatch(
+      /!isConnecting &&\s+!roundsLoading &&\s+!readFailure &&\s+today\.length === 0/,
+    );
   });
 
-  it('주문 목록은 읽지 못했으면 건수를 쓰지 않는다', () => {
+  it('주문 목록은 읽거나 찾지 못했으면 건수를 쓰지 않는다', () => {
     const page = read('orders/page.tsx');
     expect(page).toContain('const unread = isUnread(error, base.hasLoaded)');
-    expect(page).toContain('{!loading && !unread && (');
-    expect(page).toMatch(/count:\s+unread \|\| /);
+    expect(page).toContain('const countUnknown = unread || (searching && serverSearch.error)');
+    expect(page).toMatch(/const groupCount = [^;]*countUnknown \|\| [^;]*\? undefined/);
+    expect(page).toMatch(/countUnknown\s+\? undefined\s+: priorityCounts\.deliveryHeld/);
   });
 
   it('회차 상세의 주문 건수는 주문과 같은 간격으로 다시 읽고, 읽지 못했으면 쓰지 않는다', () => {
-    const section = read('sale-rounds/[id]/RoundOrdersSection.tsx');
-    expect(section).toMatch(/\{ roundId: round\.id \},\s+\{ pollIntervalMs: SELLER_ORDERS_POLL_INTERVAL_MS \}/);
-    expect(section).toContain('{!loading && !isUnread(error, hasLoaded) && (');
+    expect(read('sale-rounds/[id]/page.tsx')).toMatch(
+      /\{ roundId: round\.id \},[\s\S]*?\{ pollIntervalMs: SELLER_ORDERS_POLL_INTERVAL_MS \}/,
+    );
+    expect(read('sale-rounds/[id]/RoundOrdersSection.tsx')).toMatch(
+      /!waiting &&\s+!isUnread\(error, roundOrders\.length > 0\) && \(/,
+    );
   });
 });

@@ -3,8 +3,8 @@
 import {
   VARIETY_CARE_TEXT_MAX_LENGTH,
   VARIETY_INTRO_MAX_LENGTH,
-  VARIETY_OCCASIONS,
   VARIETY_OCCASION_LABELS,
+  VARIETY_OCCASIONS,
   type Variety,
   type VarietyOccasion,
 } from '@greenhub/shared';
@@ -52,12 +52,11 @@ const CARE_FIELDS: {
   },
 ];
 
-const COUNTER = 'm-0 text-right text-[13px] leading-[18px] text-[var(--color-text-secondary)] tabular-nums';
+const COUNTER = 'm-0 text-right text-xs text-muted-foreground tabular-nums';
 const CHIP_BASE =
-  'min-h-11 cursor-pointer rounded-full px-4 text-[15px] leading-[22px] transition-colors';
-const CHIP_SELECTED = 'border border-foreground bg-card font-bold text-foreground';
-const CHIP_UNSELECTED =
-  'border border-rule bg-frame font-normal text-[var(--color-text-secondary)]';
+  'min-h-11 cursor-pointer rounded-[14px] border-0 px-4 text-sm font-bold outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
+const CHIP_SELECTED = 'bg-(--tab-on) text-(--tab-on-text)';
+const CHIP_UNSELECTED = 'bg-(--color-surface-muted) text-muted-foreground';
 
 // 품종 하나의 도감 편집 칸 — 소개, 키우는 법 3칸, 이럴 때 좋아요(목록에서 여러 개 고르기).
 // 상한값은 @greenhub/shared 상수를 그대로 쓴다.
@@ -75,18 +74,16 @@ export function VarietyEditor({
   return (
     <section aria-label={`${variety.name} 품종 도감 편집`} className="flex flex-col gap-4">
       <div className="min-w-0">
-        <h2 className="m-0 text-[18px] leading-[26px] font-extrabold text-foreground [word-break:keep-all]">
+        <h2 className="m-0 text-[20px] leading-[1.35] font-extrabold tracking-[-0.03em] break-keep">
           {variety.name}
         </h2>
-        <p className="m-0 mt-0.5 text-[13px] leading-[18px] text-[var(--color-text-secondary)]">
-          {formatVarietyMeta(variety)}
-        </p>
+        <p className="m-0 mt-0.5 text-xs text-muted-foreground">{formatVarietyMeta(variety)}</p>
       </div>
 
       {error !== null && (
         <p
           role="alert"
-          className="m-0 rounded-[8px] bg-[var(--color-danger-surface)] px-4 py-3 text-[15px] leading-[22px] text-foreground [word-break:keep-all]"
+          className="m-0 rounded-[16px] bg-(--problem-box) px-4 py-3 text-sm break-keep text-(--problem-box-on)"
         >
           {error} 입력 내용은 그대로 있으니 다시 시도해 주세요.
         </p>
@@ -111,10 +108,10 @@ export function VarietyEditor({
       </Field>
 
       <fieldset className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
-        <legend className="m-0 mb-1 p-0 text-[16px] leading-[24px] font-extrabold text-foreground">
+        <legend className="m-0 mb-1 p-0 text-[17px] leading-[1.5] font-bold text-foreground">
           키우는 법
         </legend>
-        <p className="m-0 text-[13px] leading-[18px] text-[var(--color-text-secondary)] [word-break:keep-all]">
+        <p className="m-0 text-xs break-keep text-muted-foreground">
           비운 칸은 고객 상세페이지에서 빠집니다.
         </p>
         {CARE_FIELDS.map(({ field, id, label, placeholder }) => (
@@ -134,10 +131,10 @@ export function VarietyEditor({
       </fieldset>
 
       <fieldset className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
-        <legend className="m-0 p-0 text-[16px] leading-[24px] font-extrabold text-foreground">
+        <legend className="m-0 p-0 text-[17px] leading-[1.5] font-bold text-foreground">
           이럴 때 좋아요
         </legend>
-        <p className="m-0 text-[13px] leading-[18px] text-[var(--color-text-secondary)] [word-break:keep-all]">
+        <p className="m-0 text-xs break-keep text-muted-foreground">
           해당하는 상황을 모두 고르세요. 아무것도 고르지 않으면 이 구역이 빠집니다.
         </p>
         <div className="flex flex-wrap gap-2">
@@ -159,11 +156,7 @@ export function VarietyEditor({
       </fieldset>
 
       <div className="flex justify-end">
-        <Button
-          onClick={onSave}
-          disabled={saving}
-          className="h-10 rounded-[8px] px-4 text-[15px] max-[1100px]:h-11 max-sm:w-full"
-        >
+        <Button onClick={onSave} disabled={saving} className="h-12 px-6 text-base max-sm:w-full">
           {saving ? '저장 중...' : '저장하기'}
         </Button>
       </div>

@@ -23,7 +23,15 @@ import {
   TextareaField,
   TextField,
 } from '@/components/fields';
-import { text } from '@/components/look';
+import {
+  dialogActions,
+  dialogBody,
+  dialogClose,
+  dialogHeader,
+  dialogPopup,
+  dialogTitle,
+  text,
+} from '@/components/look';
 import { apiFetch } from '@/lib/api';
 import {
   CUSTOMER_FEE_PAYMENT_NOTICE,
@@ -32,6 +40,7 @@ import {
   deliveryHoldResponsibilityFeeHint,
   deliveryHoldSubmitError,
   driverHoldReasonOptions,
+  holdMessageAfterReasonChange,
   holdResponsibilityAfterReasonChange,
   isCustomerResponsibleOnlyReason,
   isNonRedeliverableDriverHoldReason,
@@ -166,16 +175,15 @@ export function DeliveryHoldModal({
     setNextDeliveryAt('');
   }
 
-  // modal open 이후 order authority가 command 허용 범위를 벗어나면 stale form을
-  // 남기지 않는다. parent가 이미 fresh authority를 들고 있으므로 별도 reread 없이
+  // order authority가 command 허용 범위를 벗어나면(보류됨 등) stale form을 남기지 않는다. 저장이 불확실해 닫힌
+  // 창에 남겨 둔 내용도 여기서 비운다. parent가 이미 fresh authority를 들고 있으므로 별도 reread 없이
   // reset 후 닫는다. submit 경로의 stale 가드와 403/409 수렴이 실제 dispatch를 막는다.
   // biome-ignore lint/correctness/useExhaustiveDependencies: opened·orderStatus만의 의도적 stale 감시이며 onClose는 parent setter다
   useEffect(() => {
-    if (opened && !isHoldCommandAllowedStatus(orderStatus)) {
-      resetHoldFormFields();
-      setError('');
-      onClose();
-    }
+    if (isHoldCommandAllowedStatus(orderStatus)) return;
+    resetHoldFormFields();
+    setError('');
+    if (opened) onClose();
   }, [opened, orderStatus]);
 
   // 창을 새로 열면 지난번(닫기 직전 불확실 안내·유형 미선택 등) 오류 문구를 남기지 않는다.
@@ -188,6 +196,7 @@ export function DeliveryHoldModal({
     const next = value as HoldReason;
     setError('');
     setReasonCode(next);
+    setReasonMessage(holdMessageAfterReasonChange({ current: reasonMessage, reasonCode: next }));
     const fields = holdResponsibilityAfterReasonChange({
       reasonCode: next,
       customerResponsible,
@@ -283,9 +292,9 @@ export function DeliveryHoldModal({
           return;
         }
         // 403/409 + STATE_CONFLICT: authority loss로 오분류하지 않는다.
-        // 같은 hold를 자동 재전송하지 않고 convergence path로 보낸다.
+        // 같은 hold를 자동 재전송하지 않고 convergence path로 보낸다. 적은 내용은 남기고,
+        // 다시 읽어 보류할 수 없는 상태로 확인되면 위 effect가 비우고 닫는다.
         if (recovery === 'STATE_CONFLICT') {
-          resetHoldFormFields();
           setError(HOLD_STALE_CONVERGENCE_MESSAGE);
           onConvergence?.();
           return;
@@ -301,8 +310,7 @@ export function DeliveryHoldModal({
         }
         // F/G: 403/409 STATE·AUTHORITY·NOT_FOUND 이외 4xx·5xx ACK-uncertain.
         // 같은 HOLD를 자동 재전송하지 않고 modal을 닫아 immediate resubmit을
-        // 차단한 뒤 parent authoritative GET으로 수렴한다.
-        resetHoldFormFields();
+        // 차단한 뒤 parent authoritative GET으로 수렴한다. 적은 내용은 남긴다(보류로 확인되면 비운다).
         setError(HOLD_UNCERTAIN_CONVERGENCE_MESSAGE);
         onUncertainConvergence?.();
         onClose();
@@ -313,7 +321,6 @@ export function DeliveryHoldModal({
       try {
         result = (await response.json()) as { orderId?: unknown; status?: unknown };
       } catch {
-        resetHoldFormFields();
         setError(HOLD_UNCERTAIN_CONVERGENCE_MESSAGE);
         onUncertainConvergence?.();
         onClose();
@@ -321,7 +328,6 @@ export function DeliveryHoldModal({
       }
       // C: 2xx이지만 ACK orderId/status mismatch. 자동 resend 없이 GET 수렴한다.
       if (result.orderId !== orderId || result.status !== 'DELIVERY_HELD') {
-        resetHoldFormFields();
         setError(HOLD_UNCERTAIN_CONVERGENCE_MESSAGE);
         onUncertainConvergence?.();
         onClose();
@@ -335,7 +341,6 @@ export function DeliveryHoldModal({
     } catch {
       // H: network/transport error ACK-uncertain. 같은 HOLD를 자동 재전송하지 않고
       // modal을 닫아 immediate resubmit을 차단한 뒤 parent authoritative GET으로 수렴한다.
-      resetHoldFormFields();
       setError(HOLD_UNCERTAIN_CONVERGENCE_MESSAGE);
       onUncertainConvergence?.();
       onClose();
@@ -353,26 +358,21 @@ export function DeliveryHoldModal({
       }}
     >
       <DialogPortal>
-        {/* 머리·닫기·본문은 packages/ui Dialog(Mantine Modal 구조)를 쓴다. 하단 탭(z 100) 위를 덮도록 Mantine과 같은
-            z 200을 써야 하는데 DialogContent는 오버레이·뷰포트 z가 50으로 고정이라 풀어서 둔다. 가운데 정렬은 flex
-            뷰포트 대신 m-auto로 한다(flex로 두면 Mantine 화면과 라디오 원 가장자리 안티앨리어싱이 1~4 다르게 그려진다).
+        {/* 하단 메뉴(z 100) 위를 덮도록 z 200을 써야 하는데 DialogContent는 오버레이·뷰포트 z가 50으로 고정이라 풀어서 둔다.
             창 본체는 DialogContent와 같은 DialogPopup이라 Tab 순회가 창 안에서만 돌고 aria-modal이 붙는다. */}
         <DialogOverlay className="z-[200]" />
         <DialogPopup
           data-slot="dialog-content"
-          className="fixed inset-0 z-[200] m-auto flex h-fit max-h-[90dvh] w-[min(440px,90vw)] flex-col overflow-y-auto rounded-lg bg-background text-ui-ink shadow-[0_1px_3px_rgba(0,0,0,0.05),rgba(0,0,0,0.05)_0_36px_28px_-7px,rgba(0,0,0,0.04)_0_17px_17px_-7px] outline-none"
+          className={cn('fixed inset-0 z-[200]', dialogPopup)}
         >
-          <DialogHeader>
-            <DialogTitle className="m-0 p-0 text-ui-ink">배송 보류</DialogTitle>
+          <DialogHeader className={dialogHeader}>
+            <DialogTitle className={dialogTitle}>배송 보류</DialogTitle>
           </DialogHeader>
           {/* preflight 없이 연결한 앱이라 버튼 기본 테두리·여백을 지운다. */}
-          <DialogClose
-            aria-label="닫기"
-            className={cn(closeButtonClassName, 'appearance-none border-0 p-0')}
-          >
+          <DialogClose aria-label="닫기" className={cn(closeButtonClassName, dialogClose)}>
             <CloseIcon />
           </DialogClose>
-          <DialogBody>
+          <DialogBody className={dialogBody}>
             <div className="flex flex-col gap-4">
               <RadioGroupField
                 label="보류 유형"
@@ -392,6 +392,7 @@ export function DeliveryHoldModal({
                 {/* 이 글은 손님 주문 화면에 그대로 보이고 저장하면 보류 알림이 간다(D-08). 내부 메모처럼 쓰지 않게 알린다. */}
                 <TextareaField
                   label="손님에게 보일 사유"
+                  className="[word-break:keep-all]"
                   value={reasonMessage}
                   onChange={(event) => {
                     setError('');
@@ -460,14 +461,13 @@ export function DeliveryHoldModal({
                 }}
               />
               {error && <p className={`${text} text-ui-red`}>{error}</p>}
-              <div className="flex flex-wrap items-center justify-end gap-4">
-                <AppButton tone="default" size="md" className="h-11" onClick={onClose} disabled={loading}>
+              <div className={dialogActions}>
+                <AppButton tone="default" size="md" onClick={onClose} disabled={loading}>
                   취소
                 </AppButton>
                 <AppButton
                   tone="red"
                   size="md"
-                  className="h-11"
                   onClick={submit}
                   loading={loading}
                   disabled={loading || responsibilityFeeHint !== null}

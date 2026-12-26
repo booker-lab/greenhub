@@ -157,6 +157,10 @@ function readFormDraft(value: unknown): FormDraft | null {
     if (!item) return null;
     items.push(item);
   }
+  // 노출 순서를 숫자로 적던 때 남은 초안도 적은 순서대로 놓는다. 비워 둔 상품은 뒤에 둔다.
+  const order = (item: ItemDraft) =>
+    item.displayOrder === '' ? Number.MAX_SAFE_INTEGER : Number(item.displayOrder);
+  items.sort((left, right) => order(left) - order(right));
   return {
     name: value.name as string,
     orderOpenAt: value.orderOpenAt as string,

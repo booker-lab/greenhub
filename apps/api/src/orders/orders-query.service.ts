@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
@@ -24,6 +25,7 @@ import {
 import { projectConsumerOrder } from './consumer-order-read-model';
 import { legacyDeliveryPhotoPathForOrder } from './delivery-photo-url';
 import { projectDriverOrder } from './driver-order-read-model';
+import { isDeliveryPhotoRetentionEnded } from './delivery-photo-retention';
 import { DriverOrderScopeService } from './driver-order-scope.service';
 import { canCustomerCancelOrder, needsRoundForCustomerCancel } from './order-cancellation-state';
 import {
@@ -46,6 +48,11 @@ import {
   projectSellerOrder,
   SELLER_PHONE_SEARCH_MIN_DIGITS,
 } from './seller-order-read-model';
+import {
+  SELLER_ORDER_SEARCH_MAX_LENGTH,
+  SELLER_ORDER_SEARCH_MIN_LENGTH,
+  sellerOrderSearchMatcher,
+} from './seller-order-search';
 
 type OrderRequester = Pick<JwtPayload, 'sub' | 'role'>;
 type OrderRequesterInput = OrderRequester | string;
@@ -55,6 +62,8 @@ export interface StoreOrdersQuery {
   status?: string;
   saleType?: string;
   phone?: string;
+  /** 전화번호나 배송 주소로 찾기(목록 응답에 두 값을 싣지 않고 서버에서만 견준다). */
+  search?: string;
   scope?: string;
   roundId?: string;
   limit?: unknown;
@@ -74,6 +83,8 @@ export type ArchivedOrderStatus = (typeof STORE_ORDER_ARCHIVED_STATUSES)[number]
 
 @Injectable()
 export class OrdersQueryService {
+  private readonly logger = new Logger(OrdersQueryService.name);
+
   constructor(
     private readonly firestore: FirestoreService,
     private readonly storage?: StorageService,
@@ -90,10 +101,7 @@ export class OrdersQueryService {
       throw new NotFoundException('주문을 찾을 수 없습니다.');
     }
     const order = snap.data()!;
-    if (requester.role === 'seller') {
-      const withPayment = await this.withRedeliveryPayment({ id: orderId, ...order });
-      return projectSellerOrder(withPayment, 'detail');
-    }
+    if (requester.role === 'seller') return this.readSellerOrderDetail(orderId, order, requester);
     return this.withAdminActions(
       orderId,
       order,
@@ -187,6 +195,14 @@ export class OrdersQueryService {
       );
     }
 
+    const matchesSearch =
+      query.search === undefined ? null : sellerOrderSearchMatcher(query.search);
+    if (query.search !== undefined && matchesSearch === null) {
+      throw new BadRequestException(
+        `검색어는 ${SELLER_ORDER_SEARCH_MIN_LENGTH}~${SELLER_ORDER_SEARCH_MAX_LENGTH}자여야 합니다.`,
+      );
+    }
+
     let ref = this.firestore.collection('orders').where('storeId', '==', storeId) as any;
 
     if (query.userId) {
@@ -210,9 +226,11 @@ export class OrdersQueryService {
     }
 
     const snap = await ref.get();
-    const docs = phoneDigits
-      ? snap.docs.filter((d: any) => matchesSellerPhoneSearch(d.data(), phoneDigits))
-      : snap.docs;
+    const docs = snap.docs.filter(
+      (d: any) =>
+        (phoneDigits === null || matchesSellerPhoneSearch(d.data(), phoneDigits)) &&
+        (matchesSearch === null || matchesSearch(d.data())),
+    );
     return this.projectOrderList(docs, requester);
   }
 
@@ -277,7 +295,8 @@ export class OrdersQueryService {
 
   private assertOrderListQuery(query: StoreOrdersQuery) {
     const narrowed = query.scope !== undefined || query.roundId !== undefined;
-    if (narrowed && (query.userId || query.status || query.saleType || query.phone !== undefined)) {
+    const filtered = [query.userId, query.status, query.saleType].some(Boolean);
+    if (narrowed && (filtered || query.phone !== undefined || query.search !== undefined)) {
       throw new BadRequestException('scope·roundId는 다른 조회 조건과 함께 쓸 수 없습니다.');
     }
     if (query.scope !== undefined && query.roundId !== undefined) {
@@ -316,10 +335,7 @@ export class OrdersQueryService {
     const order = snap.data()!;
 
     await this.assertOrderReadAccess(order['storeId'], order, requester);
-    if (requester.role === 'seller') {
-      const withPayment = await this.withRedeliveryPayment({ id: orderId, ...order });
-      return projectSellerOrder(withPayment, 'detail');
-    }
+    if (requester.role === 'seller') return this.readSellerOrderDetail(orderId, order, requester);
     if (requester.role === 'driver') {
       // Same stage-based contact masking as the driver endpoints.
       const withPayment = await this.withRedeliveryPayment({ id: orderId, ...order });
@@ -409,6 +425,36 @@ export class OrdersQueryService {
         projectConsumerOrder(await this.withRedeliveryPayment({ id: d.id, ...d.data() })),
       ),
     );
+  }
+
+  /**
+   * 판매자 주문 상세. 배송이 끝난 주문은 도착 사진의 서명 URL을 함께 싣는다. 사진은 있는데 주소를 만들지 못하면
+   * `deliveryPhotoUrl: null`로 알리고 주문 상세 조회는 실패시키지 않는다. 사진이 없으면 칸을 싣지 않는다.
+   * 보관 기간이 지났으면 `deliveryPhotoRetentionEnded: true`를 더한다. 분쟁 등으로 남겨 둔 사진은 그 뒤에도 읽히므로
+   * 주소는 그대로 만들고, 화면이 사진을 읽지 못했을 때 까닭을 말하는 데 쓴다.
+   */
+  private async readSellerOrderDetail(
+    orderId: string,
+    order: Record<string, any>,
+    requester: OrderRequester,
+  ): Promise<Record<string, any>> {
+    const withPayment = await this.withRedeliveryPayment({ id: orderId, ...order });
+    const detail = projectSellerOrder(withPayment, 'detail');
+    const retention = isDeliveryPhotoRetentionEnded(order, Date.now())
+      ? { deliveryPhotoRetentionEnded: true }
+      : {};
+    try {
+      const { deliveryPhotoUrl } = await this.withDeliveryPhotoUrl(
+        orderId,
+        order,
+        requester,
+        order['deliveryPhotoUrl'],
+      );
+      return deliveryPhotoUrl ? { ...detail, deliveryPhotoUrl, ...retention } : detail;
+    } catch {
+      this.logger.warn(`판매자 주문 상세의 도착 사진 주소를 만들지 못함: ${orderId}`);
+      return { ...detail, deliveryPhotoUrl: null, ...retention };
+    }
   }
 
   private async withReadModel(

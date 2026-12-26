@@ -1,9 +1,7 @@
 'use client';
 
-import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { notify } from '@/components/AppToaster';
-import { SegmentedTabs } from '@/components/SegmentedTabs';
 import {
   type AdminSettlement,
   describeAdminCommandOutcome,
@@ -11,7 +9,11 @@ import {
   useAdminStores,
 } from '@/hooks/useAdmin';
 import { Button } from '../../../components/Button';
+import { PillTabs } from '../../../components/PillTabs';
+import { ProblemBox } from '../../../components/StateViews';
 import { AdminPageHeader } from '../_components/adminList';
+import { RefreshButton } from '../_components/RefreshButton';
+import { useAdminUrlFilters } from '../_components/useAdminUrlFilters';
 import { LoadMoreButton } from './_components/LoadMoreButton';
 import { PayConfirmDialog } from './_components/PayConfirmDialog';
 import { SettlementFilters } from './_components/SettlementFilters';
@@ -20,16 +22,15 @@ import { SummaryCards } from './_components/SummaryCards';
 import {
   ADMIN_SETTLEMENT_FILTER_TABS,
   type AdminSettlementFilterKey,
+  readSettlementFilters,
   toStoreOptions,
 } from './_lib';
 
 export default function AdminSettlementsClient() {
-  const [statusFilter, setStatusFilter] = useState<AdminSettlementFilterKey>('all');
-  // 판매자 화면 ⋮ "정산 보기"는 ?store=<가게 id>로 그 가게를 골라 연다.
-  const initialStore = useSearchParams().get('store') ?? '';
-  const [storeFilter, setStoreFilter] = useState(initialStore);
-  const [fromFilter, setFromFilter] = useState('');
-  const [toFilter, setToFilter] = useState('');
+  // 상태·가게·기간은 주소에 남겨 새로고침하거나 돌아와도 그대로다.
+  // 판매자 화면 ⋮ "정산 보기"(?store=<가게 id>)와 처리할 일의 "정산 열기"(?status=confirmed)도 이 주소로 연다.
+  const [filters, setFilters] = useAdminUrlFilters(readSettlementFilters);
+  const { status: statusFilter, store: storeFilter, from: fromFilter, to: toFilter } = filters;
   const { stores, loading: storesLoading } = useAdminStores();
   const {
     settlements,
@@ -78,7 +79,6 @@ export default function AdminSettlementsClient() {
 
   return (
     <div>
-      {/* ② 방향(design-direction.md §5 어드민 "정산", §8 D7): 명사 하나의 h1과 지금 기준 한 줄. 기록은 돈을 보내지 않는다. */}
       <AdminPageHeader
         title="정산"
         subline={
@@ -91,16 +91,25 @@ export default function AdminSettlementsClient() {
             지급 완료 기록은 돈을 보내지 않습니다. 은행 앱에서 이체를 마친 뒤 기록하세요.
           </>
         }
+        action={<RefreshButton loading={loading} onClick={reload} />}
       />
 
+      {(error === null || loading) && (
+        <SummaryCards
+          summary={summary}
+          loading={summaryLoading}
+          error={summaryError}
+          loadedRows={settlements}
+          rowsLoading={loading}
+          hasMore={hasMore}
+        />
+      )}
+
       <div className="mb-3">
-        <SegmentedTabs<AdminSettlementFilterKey>
+        <PillTabs<AdminSettlementFilterKey>
           tabs={ADMIN_SETTLEMENT_FILTER_TABS}
           value={statusFilter}
-          onChange={setStatusFilter}
-          layout="scroll"
-          variant="underline"
-          surface="paper"
+          onChange={(status) => setFilters({ status })}
           ariaLabel="정산 상태"
         />
       </div>
@@ -111,30 +120,26 @@ export default function AdminSettlementsClient() {
         storesLoading={storesLoading}
         fromFilter={fromFilter}
         toFilter={toFilter}
-        onStoreChange={setStoreFilter}
-        onFromChange={setFromFilter}
-        onToChange={setToFilter}
+        onStoreChange={(store) => setFilters({ store })}
+        onFromChange={(from) => setFilters({ from })}
+        onToChange={(to) => setFilters({ to })}
       />
 
       {error !== null && !loading ? (
-        <div className="flex flex-col items-center gap-3 rounded-[8px] border border-rule px-4 py-16">
-          <p className="m-0 text-[15px] font-bold text-foreground">
-            정산 목록을 불러오지 못했습니다.
-          </p>
-          <p className="m-0 text-center text-[13px] text-[var(--color-text-secondary)]">{error}</p>
-          <Button onClick={reload} variant="outline" className="rounded-[8px]">
-            다시 조회
-          </Button>
+        <div role="alert">
+          <ProblemBox
+            action={
+              <Button onClick={reload} variant="plain">
+                다시 조회
+              </Button>
+            }
+          >
+            <p className="m-0 font-bold">정산 목록을 불러오지 못했습니다.</p>
+            <p className="m-0">{error}</p>
+          </ProblemBox>
         </div>
       ) : (
         <>
-          <SummaryCards
-            summary={summary}
-            loading={summaryLoading}
-            error={summaryError}
-            loadedRows={settlements}
-          />
-
           <SettlementTable
             settlements={settlements}
             loading={loading}

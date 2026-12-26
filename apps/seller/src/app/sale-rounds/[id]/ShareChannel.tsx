@@ -1,7 +1,7 @@
 'use client';
 
 import type { OrderAcquisitionSource } from '@greenhub/shared';
-import { SegmentedTabs } from '../../../components/SegmentedTabs';
+import { PillTabs } from '../../../components/PillTabs';
 import { ACQUISITION_SOURCE_LABEL } from '../../../lib/acquisition-source';
 
 /** 회차 링크를 올리는 수단. 첫 값이 처음 고른 수단이다. */
@@ -31,13 +31,6 @@ export function ShareChannelTabs({
   onChange: (channel: ShareChannel) => void;
 }) {
   return (
-    <SegmentedTabs
-      tabs={TABS}
-      value={value}
-      onChange={onChange}
-      ariaLabel="링크를 올릴 곳"
-      variant="underline"
-      surface="paper"
-    />
+    <PillTabs tabs={TABS} value={value} onChange={onChange} ariaLabel="링크를 올릴 곳" size="sm" />
   );
 }

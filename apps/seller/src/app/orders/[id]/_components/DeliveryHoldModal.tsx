@@ -317,7 +317,7 @@ export function DeliveryHoldModal({
               <Button
                 onClick={() => void submit()}
                 disabled={actionLoading || responsibilityFeeHint !== null}
-                className="flex-1"
+                className="h-11 flex-1"
                 style={{ fontWeight: 'var(--fw-bold)' }}
               >
                 {actionLoading ? '처리 중...' : '보류 저장'}
@@ -326,7 +326,7 @@ export function DeliveryHoldModal({
                 onClick={onClose}
                 disabled={actionLoading}
                 variant="outline-gray"
-                className="flex-1"
+                className="h-11 flex-1"
               >
                 닫기
               </Button>

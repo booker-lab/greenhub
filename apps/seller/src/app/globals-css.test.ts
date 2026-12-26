@@ -95,6 +95,33 @@ describe('globals.css', () => {
   });
 });
 
+describe('업무 화면 색(ui-redesign-plan.md §5.1)', () => {
+  const values = (body: string) =>
+    [...body.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => `${m[1]}: ${m[2]}`);
+  const device = rules.match(
+    /@media \(prefers-color-scheme: dark\) \{\s*:root:not\(\[data-theme="light"\]\) \{([^}]*)\}/,
+  );
+  const chosen = rules.match(/\n:root\[data-theme="dark"\] \{([^}]*)\}/);
+
+  it('기기 설정 어둠과 직접 고른 어둠의 값이 같다', () => {
+    const fromDevice = values(device?.[1] ?? '');
+    expect(fromDevice.length).toBeGreaterThan(50);
+    expect(values(chosen?.[1] ?? '')).toEqual(fromDevice);
+  });
+
+  it('덮는 어둠 토큰은 모두 밝은 값도 있다', () => {
+    const light = new Set(
+      [...rules.matchAll(/\n:root \{([^}]*)\}/g)]
+        .flatMap((m) => values(m[1]))
+        .map((v) => v.split(':')[0]),
+    );
+    const missing = values(device?.[1] ?? '')
+      .map((v) => v.split(':')[0])
+      .filter((name) => !light.has(name));
+    expect(missing).toEqual([]);
+  });
+});
+
 describe('layout·providers', () => {
   it('Mantine을 쓰지 않는다(CSS·ColorSchemeScript·MantineProvider)', () => {
     for (const name of ['layout.tsx', 'providers.tsx']) {

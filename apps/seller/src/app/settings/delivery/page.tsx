@@ -3,11 +3,15 @@
 import { Switch } from '@greenhub/ui/components/switch';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { CARD_BUTTON, ERROR_TEXT, FIELD_INPUT, HINT } from '@/components/form-parts';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
+import { ErrorState, LoadingState } from '@/components/StateViews';
+import { WorkCard } from '@/components/WorkCard';
 import { useResettableTimeout } from '@/hooks/useResettableTimeout';
 import { ApiError, apiJson } from '@/lib/api';
+import { useStoreDraft } from '@/lib/use-store-draft';
 import { Button } from '../../../components/Button';
 
 interface DeliveryConfig {
@@ -20,10 +24,6 @@ interface DeliveryConfig {
   weatherRestrictionActive: boolean;
 }
 
-// ① 외형 유지(UI 교체 P2b): Mantine Text(p, 여백 0)·Paper(안쪽 20; 그림자는 ② D2로 걷음) 값.
-const TEXT = 'm-0 p-0 text-base';
-const PAPER = 'block rounded-[16px] bg-card p-5';
-
 const DEFAULTS: DeliveryConfig = {
   directFee: 3000,
   hubFee: 1000,
@@ -34,11 +34,71 @@ const DEFAULTS: DeliveryConfig = {
   weatherRestrictionActive: false,
 };
 
+/** 조회 응답에는 가게 ID와 만든·고친 시각도 있다. 저장할 때 서버가 받는 칸만 남긴다. */
+function toConfig(data: Partial<DeliveryConfig>): DeliveryConfig {
+  return {
+    directFee: data.directFee ?? DEFAULTS.directFee,
+    hubFee: data.hubFee ?? DEFAULTS.hubFee,
+    parcelFee: data.parcelFee ?? DEFAULTS.parcelFee,
+    freeThresholdDirect: data.freeThresholdDirect ?? DEFAULTS.freeThresholdDirect,
+    freeThresholdHub: data.freeThresholdHub ?? DEFAULTS.freeThresholdHub,
+    freeThresholdParcel: data.freeThresholdParcel ?? DEFAULTS.freeThresholdParcel,
+    weatherRestrictionActive: data.weatherRestrictionActive ?? DEFAULTS.weatherRestrictionActive,
+  };
+}
+
+type FeeField = { label: string; field: keyof DeliveryConfig };
+const BASE_FEES: readonly FeeField[] = [
+  { label: '직배송', field: 'directFee' },
+  { label: '거점 픽업', field: 'hubFee' },
+  { label: '택배', field: 'parcelFee' },
+];
+const FREE_THRESHOLDS: readonly FeeField[] = [
+  { label: '직배송', field: 'freeThresholdDirect' },
+  { label: '거점 픽업', field: 'freeThresholdHub' },
+  { label: '택배', field: 'freeThresholdParcel' },
+];
+
+/** 배송 방법별 금액 세 칸. */
+function FeeCard({
+  title,
+  step,
+  fields,
+  config,
+  onChange,
+}: {
+  title: string;
+  step: number;
+  fields: readonly FeeField[];
+  config: DeliveryConfig;
+  onChange: (field: keyof DeliveryConfig, value: string) => void;
+}) {
+  return (
+    <WorkCard title={title}>
+      <div className="mt-3 flex flex-col gap-3">
+        {fields.map(({ label, field }) => (
+          <div key={field} className="flex items-center gap-3">
+            <span className="w-[76px] shrink-0 text-sm font-bold">{label}</span>
+            <input
+              type="number"
+              min="0"
+              step={step}
+              aria-label={`${label} ${title}`}
+              value={config[field] as number}
+              onChange={(e) => onChange(field, e.target.value)}
+              className={`${FIELD_INPUT} min-w-0 flex-1 border border-solid border-input bg-background text-right text-foreground tabular-nums`}
+            />
+            <span className="shrink-0 text-sm text-muted-foreground">원</span>
+          </div>
+        ))}
+      </div>
+    </WorkCard>
+  );
+}
+
 export default function DeliverySettingsPage() {
   const { data: session } = useSession();
   const router = useRouter();
-  const [config, setConfig] = useState<DeliveryConfig>(DEFAULTS);
-  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const savedResetTimer = useResettableTimeout();
@@ -46,19 +106,13 @@ export default function DeliverySettingsPage() {
 
   const storeId = session?.user.storeId;
   const token = session?.user.accessToken;
-
-  useEffect(() => {
-    if (!storeId || !token) return;
-    // 소유자 확인 경로: 관리자가 가게를 치워 손님 화면에서 숨겨도 판매자 본인은 설정을 본다.
-    apiJson<Partial<DeliveryConfig>>(`/stores/${storeId}/delivery-config/owner`, token)
-      .then((data) => {
-        setConfig({ ...DEFAULTS, ...data });
-      })
-      .catch(() => {
-        // GET 실패는 silent (DEFAULTS 유지)
-      })
-      .finally(() => setLoading(false));
-  }, [storeId, token]);
+  // 소유자 확인 경로: 관리자가 가게를 치워 손님 화면에서 숨겨도 판매자 본인은 설정을 본다.
+  const {
+    draft: config,
+    failed,
+    setDraft: setConfig,
+    reload,
+  } = useStoreDraft(storeId, token, '/delivery-config/owner', toConfig);
 
   function handleNum(field: keyof DeliveryConfig, value: string) {
     const num = parseInt(value, 10);
@@ -66,7 +120,7 @@ export default function DeliverySettingsPage() {
   }
 
   async function handleSave() {
-    if (!storeId || !token) return;
+    if (!storeId || !token || !config) return;
     setSaving(true);
     setError('');
     try {
@@ -83,240 +137,76 @@ export default function DeliverySettingsPage() {
     }
   }
 
-  if (loading) {
+  if (!config) {
     return (
-      <main
-        style={{
-          minHeight: '100vh',
-          backgroundColor: 'var(--frame)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <p
-          className={TEXT}
-          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-        >
-          불러오는 중...
-        </p>
-      </main>
+      <PageShell>
+        <PageHeader title="배송비 설정" onBack={() => router.back()} containerSize="lg" />
+        <div className="mx-auto max-w-[1140px] px-3.5 pt-1 pb-6">
+          {failed ? (
+            <ErrorState
+              text="배송비 설정을 불러오지 못했어요"
+              onRetry={reload}
+              retryLabel="다시 불러오기"
+            />
+          ) : (
+            <LoadingState />
+          )}
+        </div>
+      </PageShell>
     );
   }
 
   return (
     <PageShell>
       {/* 머리는 다른 화면과 같은 부품을 쓴다. 뒤로는 이전 화면이다. */}
-      <PageHeader title="배송비 설정" onBack={() => router.back()} containerSize="xs" />
-      <div className="mx-auto max-w-[540px] px-4 pt-4 pb-8">
-        <div className="flex flex-col gap-4">
-          {/* 배송 방법별 기본 배송비 */}
-          <div className={PAPER}>
-            <p
-              className={`${TEXT} mb-4`}
-              style={{
-                fontSize: 'var(--font-size-sm)',
-                fontWeight: 'var(--fw-bold)',
-                color: 'var(--color-text-secondary)',
-                textTransform: 'uppercase',
-                letterSpacing: '0.05em',
-              }}
-            >
-              기본 배송비
-            </p>
-            <div className="flex flex-col gap-3">
-              {(
-                [
-                  { label: '직배송', field: 'directFee' },
-                  { label: '거점 픽업', field: 'hubFee' },
-                  { label: '택배', field: 'parcelFee' },
-                ] as { label: string; field: keyof DeliveryConfig }[]
-              ).map(({ label, field }) => (
-                <div
-                  key={field}
-                  className="flex flex-row flex-nowrap items-center justify-between gap-4"
-                >
-                  <p
-                    className={TEXT}
-                    style={{
-                      fontSize: 'var(--font-size-sm)',
-                      color: 'var(--color-text-secondary)',
-                      width: 80,
-                      flexShrink: 0,
-                    }}
-                  >
-                    {label}
-                  </p>
-                  <div
-                    className="flex min-w-0 flex-row flex-nowrap items-center justify-start gap-2.5"
-                    style={{ flex: 1 }}
-                  >
-                    <input
-                      type="number"
-                      min="0"
-                      step="500"
-                      aria-label={`${label} 기본 배송비`}
-                      value={config[field] as number}
-                      onChange={(e) => handleNum(field, e.target.value)}
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        minHeight: 44,
-                        padding: '8px 12px',
-                        border: '1px solid var(--color-border)',
-                        borderRadius: 12,
-                        fontSize: 'var(--font-size-sm)',
-                        textAlign: 'right',
-                      }}
-                    />
-                    <p
-                      className={TEXT}
-                      style={{
-                        fontSize: 'var(--font-size-sm)',
-                        color: 'var(--color-text-secondary)',
-                        flexShrink: 0,
-                      }}
-                    >
-                      원
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* 무료 배송 기준 */}
-          <div className={PAPER}>
-            <p
-              className={`${TEXT} mb-4`}
-              style={{
-                fontSize: 'var(--font-size-sm)',
-                fontWeight: 'var(--fw-bold)',
-                color: 'var(--color-text-secondary)',
-                textTransform: 'uppercase',
-                letterSpacing: '0.05em',
-              }}
-            >
-              무료 배송 기준금액
-            </p>
-            <div className="flex flex-col gap-3">
-              {(
-                [
-                  { label: '직배송', field: 'freeThresholdDirect' },
-                  { label: '거점 픽업', field: 'freeThresholdHub' },
-                  { label: '택배', field: 'freeThresholdParcel' },
-                ] as { label: string; field: keyof DeliveryConfig }[]
-              ).map(({ label, field }) => (
-                <div
-                  key={field}
-                  className="flex flex-row flex-nowrap items-center justify-between gap-4"
-                >
-                  <p
-                    className={TEXT}
-                    style={{
-                      fontSize: 'var(--font-size-sm)',
-                      color: 'var(--color-text-secondary)',
-                      width: 80,
-                      flexShrink: 0,
-                    }}
-                  >
-                    {label}
-                  </p>
-                  <div
-                    className="flex min-w-0 flex-row flex-nowrap items-center justify-start gap-2.5"
-                    style={{ flex: 1 }}
-                  >
-                    <input
-                      type="number"
-                      min="0"
-                      step="1000"
-                      aria-label={`${label} 무료 배송 기준금액`}
-                      value={config[field] as number}
-                      onChange={(e) => handleNum(field, e.target.value)}
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        minHeight: 44,
-                        padding: '8px 12px',
-                        border: '1px solid var(--color-border)',
-                        borderRadius: 12,
-                        fontSize: 'var(--font-size-sm)',
-                        textAlign: 'right',
-                      }}
-                    />
-                    <p
-                      className={TEXT}
-                      style={{
-                        fontSize: 'var(--font-size-sm)',
-                        color: 'var(--color-text-secondary)',
-                        flexShrink: 0,
-                      }}
-                    >
-                      원
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+      <PageHeader title="배송비 설정" onBack={() => router.back()} containerSize="lg" />
+      <div className="mx-auto max-w-[1140px] px-3.5 pt-1 pb-6">
+        <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2 lg:gap-5">
+          <FeeCard
+            title="기본 배송비"
+            step={500}
+            fields={BASE_FEES}
+            config={config}
+            onChange={handleNum}
+          />
+          <FeeCard
+            title="무료 배송 기준금액"
+            step={1000}
+            fields={FREE_THRESHOLDS}
+            config={config}
+            onChange={handleNum}
+          />
 
           {/* 기상 제한 토글 */}
-          <div className={PAPER}>
-            <div className="flex flex-row flex-wrap items-center justify-between gap-4">
-              <div className="flex flex-col gap-0.5">
-                <p
-                  className={TEXT}
-                  style={{
-                    fontSize: 'var(--font-size-sm)',
-                    fontWeight: 'var(--fw-bold)',
-                    color: 'var(--color-text)',
-                  }}
-                >
-                  기상 제한 배송
-                </p>
-                <p
-                  className={TEXT}
-                  style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-                >
-                  악천후 시 배송 제한 활성화
-                </p>
+          <WorkCard>
+            <div className="flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <h2 className="m-0 text-[17px] leading-[1.5] font-bold">기상 제한 배송</h2>
+                <p className={HINT}>악천후 시 배송 제한 활성화</p>
               </div>
               {/* biome-ignore lint/a11y/noLabelWithoutControl: Base UI Switch가 감싼 label 안에 숨은 checkbox를 그린다. 이름은 Switch의 aria-label이다. */}
-              <label className="-my-3 inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-end">
+              <label className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-end">
                 <Switch
                   aria-label="기상 제한 배송"
                   checked={config.weatherRestrictionActive}
                   onCheckedChange={(checked) =>
-                    setConfig((prev) => ({
-                      ...prev,
-                      weatherRestrictionActive: checked,
-                    }))
+                    setConfig((prev) => ({ ...prev, weatherRestrictionActive: checked }))
                   }
                 />
               </label>
             </div>
+          </WorkCard>
+
+          <div className="flex flex-col gap-2.5">
+            {error && (
+              <p role="alert" className={ERROR_TEXT}>
+                {error}
+              </p>
+            )}
+            <Button onClick={handleSave} disabled={saving} className={CARD_BUTTON}>
+              {saving ? '저장 중...' : saved ? '저장 완료!' : '저장'}
+            </Button>
           </div>
-
-          {error && (
-            <p
-              className={`${TEXT} text-center`}
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-danger)' }}
-            >
-              {error}
-            </p>
-          )}
-
-          <Button
-            onClick={handleSave}
-            disabled={saving}
-            size="md"
-            className="h-11 w-full"
-            style={{
-              backgroundColor: saved ? 'var(--color-status-info-text)' : 'var(--primary)',
-            }}
-          >
-            {saving ? '저장 중...' : saved ? '저장 완료!' : '저장'}
-          </Button>
         </div>
       </div>
     </PageShell>

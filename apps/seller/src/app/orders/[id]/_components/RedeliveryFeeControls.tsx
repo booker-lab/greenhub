@@ -13,6 +13,7 @@ import { Button } from '../../../../components/Button';
 import { ConfirmModal } from '../../../../components/ConfirmModal';
 import { closeWhenIdle } from '../../../../components/dialog-close';
 import { Field, FieldLabel } from '../../../../components/Field';
+import { DIALOG, SUB_BUTTON } from '../../../../components/form-parts';
 import {
   changeFeeConfirmMessage,
   checkNewRedeliveryFee,
@@ -27,6 +28,8 @@ import { FeeInput } from './FeeInput';
 // CustomerFaultClosureSection·PostDeliveryRefundSection과 같은 글자·버튼·창 모양을 쓴다.
 const TEXT = 'm-0 p-0 text-base font-normal';
 const small = { fontSize: 'var(--font-size-sm)' } as const;
+/** 휴대폰 한 줄에 세 개가 들어간다. */
+const FEE_BUTTON = `${SUB_BUTTON} flex-1 px-2 text-sm`;
 const secondary = { ...small, color: 'var(--color-text-secondary)' } as const;
 
 export interface RedeliveryFeeControlsProps {
@@ -89,9 +92,8 @@ export function RedeliveryFeeControls({
               setDialog('change');
             }}
             disabled={locked}
-            size="sm"
             variant="outline-gray"
-            className="h-11 flex-1"
+            className={FEE_BUTTON}
           >
             금액 고치기
           </Button>
@@ -103,9 +105,8 @@ export function RedeliveryFeeControls({
               setDialog('waive');
             }}
             disabled={locked}
-            size="sm"
             variant="outline-gray"
-            className="h-11 flex-1"
+            className={FEE_BUTTON}
           >
             받지 않기
           </Button>
@@ -114,9 +115,8 @@ export function RedeliveryFeeControls({
           <Button
             onClick={() => void run({ kind: 'request' })}
             disabled={locked || !actions.canRequestPayment}
-            size="sm"
             variant="outline-gray"
-            className="h-11 flex-1"
+            className={FEE_BUTTON}
           >
             결제 다시 요청
           </Button>
@@ -124,11 +124,8 @@ export function RedeliveryFeeControls({
       </div>
       {doneText}
 
-      <Dialog
-        open={dialog === 'change'}
-        onOpenChange={closeWhenIdle(busy, () => setDialog(null))}
-      >
-        <DialogContent className="break-keep [overflow-wrap:anywhere]">
+      <Dialog open={dialog === 'change'} onOpenChange={closeWhenIdle(busy, () => setDialog(null))}>
+        <DialogContent className={`${DIALOG} break-keep [overflow-wrap:anywhere]`}>
           <DialogHeader>
             <DialogTitle className="leading-[1.55] font-bold">재배송비 고치기</DialogTitle>
           </DialogHeader>
@@ -153,7 +150,7 @@ export function RedeliveryFeeControls({
                     if (next.ok) void run({ kind: 'change', amount: next.amount });
                   }}
                   disabled={busy || !next.ok}
-                  className="h-11 flex-1"
+                  className={`${SUB_BUTTON} flex-1`}
                   style={{ fontWeight: 'var(--fw-bold)' }}
                 >
                   {busy ? '처리 중...' : '금액 바꾸기'}
@@ -162,7 +159,7 @@ export function RedeliveryFeeControls({
                   onClick={() => setDialog(null)}
                   disabled={busy}
                   variant="outline-gray"
-                  className="h-11 flex-1"
+                  className={`${SUB_BUTTON} flex-1`}
                 >
                   취소
                 </Button>

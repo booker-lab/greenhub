@@ -29,6 +29,11 @@ const ISSUE_TYPES = new Set<OperationIssueType>([
   'ORDER_CANCELLATION_STALLED',
 ]);
 
+/** 이 앱이 아는 기록 종류인지. 어드민 응답처럼 readOperationIssue를 거치지 않은 값에도 쓴다. */
+export function isKnownIssueType(type: string): type is OperationIssueType {
+  return ISSUE_TYPES.has(type as OperationIssueType);
+}
+
 export const ISSUE_LABELS: Record<ReadableIssueType, string> = {
   UNKNOWN: '확인이 필요한 기록',
   PAYMENT_LOOKUP_FAILED: '결제 조회 확인',

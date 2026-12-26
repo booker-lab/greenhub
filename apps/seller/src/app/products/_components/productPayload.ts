@@ -31,3 +31,20 @@ export function coreProductPayload(
     pickCriteria: form.pickCriteria,
   };
 }
+
+/** 상세페이지 화면(`/products/[id]/detail-page`)만 고치는 칸. 꽃대(`selection.stemType`)도 그 화면이 고친다. */
+const DETAIL_PAGE_FIELDS = ['images', 'photoByKind', 'size', 'pickCriteria'] as const;
+
+/**
+ * 상품 수정 화면의 저장 본문. 상세페이지 화면이 고치는 칸을 빼서 덮어쓰지 않는다.
+ * `selection`은 서버가 통째로 바꾸므로 꽃대만 저장 직전에 읽은 값(savedStemType)으로 채운다.
+ */
+export function editProductPayload(
+  body: Record<string, unknown>,
+  savedStemType: ProductFormData['selection']['stemType'],
+): Record<string, unknown> {
+  const next = { ...body };
+  for (const field of DETAIL_PAGE_FIELDS) delete next[field];
+  next.selection = { ...(body.selection as ProductFormData['selection']), stemType: savedStemType };
+  return next;
+}

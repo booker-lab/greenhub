@@ -2,10 +2,11 @@ import type { ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/components/SegmentedTabs', () => ({ SegmentedTabs: () => null }));
+vi.mock('@/components/PillTabs', () => ({ PillTabs: () => null }));
 vi.mock('@/components/StateViews', () => import('../../../components/StateViews'));
-vi.mock('./SettlementListItem', () => ({
-  SettlementListItem: ({ settlement }: { settlement: { id: string } }) => settlement.id,
+vi.mock('./SettlementTable', () => ({
+  SettlementListHead: () => null,
+  SettlementTable: ({ settlements }: { settlements: { id: string }[] }) => settlements[0].id,
 }));
 
 const { OrdersTab } = await import('./OrdersTab');
@@ -14,6 +15,7 @@ const draw = (over: Partial<ComponentProps<typeof OrdersTab>>) =>
   renderToStaticMarkup(
     <OrdersTab
       settlements={[]}
+      account="registered"
       listLoading={false}
       listError=""
       fetchSettlements={() => {}}

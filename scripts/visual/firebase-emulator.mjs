@@ -3,11 +3,12 @@
 //
 // 앱의 로컬 Firebase 계약(apps/seller/src/lib/firebase.ts)에 맞춰 project greenhub-local,
 // 127.0.0.1:8080(Firestore)·9099(Auth)를 쓴다. 이 포트는 dev:local과 같으므로 둘을 동시에 띄울 수 없다.
+// 휴대폰 미리보기(--phone)는 Tailscale 주소와 다른 포트를 쓴다(phoneEmulator). 그래서 dev:local·자동 촬영과 함께 뜬다.
 // 저장소의 firestore.rules가 그대로 적용된다(운영과 같은 읽기 규칙).
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
+import net from 'node:net';
 import { toFirestoreFields } from '../dev/local/seed-seller-orders.mjs';
 
 export const EMULATOR = {
@@ -16,6 +17,18 @@ export const EMULATOR = {
   firestore: { host: '127.0.0.1', port: 8080 },
   auth: { host: '127.0.0.1', port: 9099 },
 };
+
+/**
+ * 휴대폰 미리보기용 에뮬레이터 자리. 휴대폰 브라우저의 127.0.0.1은 휴대폰 자신이라, 같은 tailnet에서 닿는
+ * 주소에 연다. 앱의 고정 주소는 phone-next.cjs가 이 미리보기에서만 바꿔 읽는다.
+ */
+export function phoneEmulator(host) {
+  return {
+    ...EMULATOR,
+    firestore: { host, port: 8380 },
+    auth: { host, port: 9399 },
+  };
+}
 
 const endpoint = ({ host, port }) => `${host}:${port}`;
 
@@ -32,8 +45,8 @@ export function portInUse(port, host) {
 }
 
 /** Firestore·Auth 에뮬레이터 포트가 비어 있는지 확인한다(dev:local이 떠 있으면 실패). */
-export async function assertEmulatorPortsFree() {
-  for (const target of [EMULATOR.firestore, EMULATOR.auth]) {
+export async function assertEmulatorPortsFree(emulator = EMULATOR) {
+  for (const target of [emulator.firestore, emulator.auth]) {
     if (await portInUse(target.port, target.host)) {
       throw new Error(
         `${endpoint(target)}가 이미 쓰이고 있습니다. dev:local이나 다른 에뮬레이터를 끄고 다시 실행하세요.`,
@@ -42,22 +55,58 @@ export async function assertEmulatorPortsFree() {
   }
 }
 
-/** 전역 설치 없이 lockfile에 고정된 scripts devDependency를 쓴다(scripts/test-rules.mjs와 같다). */
-const FIREBASE_ENTRY = 'scripts/node_modules/firebase-tools/lib/bin/firebase.js';
+/**
+ * firebase CLI를 찾는다. dev:local(scripts/dev/local/launcher.mjs)과 같은 순서다:
+ * GREENHUB_FIREBASE_COMMAND → 저장소 scripts에 설치된 것 → PATH의 firebase.
+ * Windows는 셸로 실행하므로 전체 경로는 공백에서 끊기지 않게 따옴표로 싼다.
+ */
+export function resolveFirebaseCommand({
+  root,
+  env = process.env,
+  platform = process.platform,
+  fileExists = fs.existsSync,
+}) {
+  const windows = platform === 'win32';
+  const bundled = path.join(
+    root,
+    'scripts',
+    'node_modules',
+    '.bin',
+    windows ? 'firebase.CMD' : 'firebase',
+  );
+  const configured = env.GREENHUB_FIREBASE_COMMAND || (fileExists(bundled) ? bundled : null);
+  if (configured) return windows ? `"${configured}"` : configured;
+  return windows ? 'firebase.cmd' : 'firebase';
+}
+
+/**
+ * 저장소 firebase.json과 주소가 다른 에뮬레이터의 설정 폴더를 만든다(저장소 규칙 파일은 그대로 복사해 쓴다).
+ * 반환값은 firebase CLI를 실행할 폴더다.
+ */
+export function writeEmulatorConfig({ root, dir, emulator }) {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.copyFileSync(path.join(root, 'firestore.rules'), path.join(dir, 'firestore.rules'));
+  fs.writeFileSync(
+    path.join(dir, 'firebase.json'),
+    JSON.stringify({
+      firestore: { rules: 'firestore.rules' },
+      emulators: { auth: emulator.auth, firestore: emulator.firestore, ui: { enabled: false } },
+    }),
+  );
+  return dir;
+}
 
 /** firebase CLI로 Auth·Firestore 에뮬레이터를 띄운다. 반환값의 stop()으로 프로세스 트리를 끈다. */
-export function startEmulators({ root, logFile }) {
-  const entry = path.join(root, FIREBASE_ENTRY);
-  if (!fs.existsSync(entry)) {
-    throw new Error('firebase-tools가 없습니다. pnpm install을 먼저 실행하세요.');
-  }
+export function startEmulators({ root, logFile, cwd = root }) {
+  const command = resolveFirebaseCommand({ root });
   const child = spawn(
-    process.execPath,
-    [entry, 'emulators:start', '--only', 'auth,firestore', '--project', EMULATOR.projectId],
+    command,
+    ['emulators:start', '--only', 'auth,firestore', '--project', EMULATOR.projectId],
     {
-      cwd: root,
+      cwd,
       // 하네스의 node-guard(NODE_OPTIONS)는 next dev 전용이라 에뮬레이터에는 넘기지 않는다.
       env: { ...process.env, NODE_OPTIONS: '' },
+      shell: process.platform === 'win32',
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
@@ -78,7 +127,7 @@ export function startEmulators({ root, logFile }) {
 }
 
 /** 두 에뮬레이터가 응답할 때까지 기다린다. */
-export async function waitForEmulators({ child, timeoutMs = 90_000 }) {
+export async function waitForEmulators({ child, emulator = EMULATOR, timeoutMs = 90_000 }) {
   const started = Date.now();
   const ready = async (url) => {
     try {
@@ -91,8 +140,8 @@ export async function waitForEmulators({ child, timeoutMs = 90_000 }) {
     if (child.exitCode !== null)
       throw new Error(`에뮬레이터가 종료됐습니다(code=${child.exitCode}).`);
     if (
-      (await ready(`http://${endpoint(EMULATOR.firestore)}/`)) &&
-      (await ready(`http://${endpoint(EMULATOR.auth)}/`))
+      (await ready(`http://${endpoint(emulator.firestore)}/`)) &&
+      (await ready(`http://${endpoint(emulator.auth)}/`))
     )
       return;
     await new Promise((r) => setTimeout(r, 1000));
@@ -102,10 +151,11 @@ export async function waitForEmulators({ child, timeoutMs = 90_000 }) {
 
 /**
  * fixture의 firestoreSeed({ 컬렉션: { 문서 id: 데이터 } })를 넣는다.
- * 에뮬레이터 전용 owner 토큰으로 rules를 우회한다. 주소가 127.0.0.1:8080/greenhub-local로 고정이라 운영에 닿지 않는다.
+ * 에뮬레이터 전용 owner 토큰으로 rules를 우회한다. 주소가 에뮬레이터 자리(EMULATOR·phoneEmulator)의
+ * greenhub-local로 고정이라 운영에 닿지 않는다.
  */
-export async function seedFirestore(seed) {
-  const base = `http://${endpoint(EMULATOR.firestore)}/v1/projects/${EMULATOR.projectId}/databases/(default)/documents`;
+export async function seedFirestore(seed, emulator = EMULATOR) {
+  const base = `http://${endpoint(emulator.firestore)}/v1/projects/${emulator.projectId}/databases/(default)/documents`;
   let count = 0;
   for (const [collection, docs] of Object.entries(seed)) {
     for (const [id, data] of Object.entries(docs)) {

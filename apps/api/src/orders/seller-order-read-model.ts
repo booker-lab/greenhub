@@ -41,6 +41,8 @@ const DETAIL_FIELDS = [
   'gift',
   // 포장 겉면 라벨 문구(없으면 응답에 키가 없다).
   'packageLabel',
+  // 배송 완료 시각(배송이 끝나지 않은 주문은 응답에 키가 없다). 도착 사진 주소는 조회 서비스가 붙인다.
+  'deliveredAt',
 ] as const;
 
 const DELIVERY_HOLD_FIELDS = [

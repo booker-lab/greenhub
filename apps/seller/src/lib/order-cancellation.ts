@@ -40,6 +40,6 @@ export function cancellationGuide(order: CancellationOrder & Pick<Order, 'status
   if (!isCancellationUnfinished(order)) return null;
   const packing = BEFORE_DELIVERY.has(order.status) ? '준비하거나 포장하지 마세요. ' : '';
   return isCancellationStopped(order)
-    ? `${packing}환불이 끝나지 않았어요. 환불을 다시 시도해도 끝나지 않으면 관리자에게 알려 주세요.`
+    ? `${packing}환불이 끝나지 않았어요. 다시 시도해도 끝나지 않으면 관리자에게 알려 주세요.`
     : `${packing}환불을 처리하고 있어요. 잠시 뒤 새로고침해 주세요.`;
 }

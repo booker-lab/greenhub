@@ -36,7 +36,7 @@ describe('AdminBanner read recovery wiring', () => {
   });
 
   it('read success는 banner에 반영된다', () => {
-    expect(bannerBlock).toContain('setBanner(await apiJson<AdminBanner | null>');
+    expect(bannerBlock).toMatch(/setBanner\(\s*await apiJson<AdminBanner \| null>/);
     expect(clientSource).toContain('hydratedRef');
     expect(clientSource).toContain('hydratedRef.current !== banner');
     expect(clientSource).toContain('setForm((prev) => ({ ...prev, ...banner }))');
@@ -165,7 +165,8 @@ describe('AdminBanner save recovery wiring', () => {
       clientSource.indexOf('const handleImageUpload'),
       clientSource.indexOf('const handleSave'),
     );
-    expect(uploadSrc).toContain('imageFileRejection(file)');
+    // 원본은 상품 사진과 같은 안전 한도로 보고, 저장소 5MB는 줄인 뒤 크기(PRODUCT_IMAGE_ENCODE)로 지킨다.
+    expect(uploadSrc).toContain('imageFileRejection(file, SOURCE_IMAGE_MAX_BYTES)');
     expect(uploadSrc).toContain('reencodeImageToJpeg(file, PRODUCT_IMAGE_ENCODE)');
     expect(uploadSrc).toContain("uploadBytes(r, jpeg, { contentType: 'image/jpeg' })");
     expect(uploadSrc).not.toMatch(/uploadBytes\(r, file/);
@@ -180,6 +181,17 @@ describe('AdminBanner save recovery wiring', () => {
     expect(clientSource).toContain('<BannerCtaSection');
     expect(clientSource).toContain('배너 활성화');
     expect(clientSource).toContain("saving ? '저장 중...'");
+  });
+});
+
+describe('배너 사진 한도 안내', () => {
+  it('고르기 전에 받을 수 있는 형식과 크기를 한도 상수에서 보여 준다', () => {
+    const section = readFileSync(
+      new URL('./_components/BannerImageSection.tsx', import.meta.url),
+      'utf8',
+    );
+    expect(section).toContain('{SOURCE_IMAGE_MAX_BYTES / (1024 * 1024)}MB까지');
+    expect(section).not.toMatch(/\b5MB/);
   });
 });
 

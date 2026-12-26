@@ -95,22 +95,26 @@ export function apiErrorMessage(status: number, bodyMessage: unknown, method = '
 /**
  * apiFetch + 응답 검사 + JSON 파싱을 묶은 헬퍼.
  * 2xx가 아니면 `apiErrorMessage`로 고른 문구와 상태코드를 담아 `ApiError`를 던진다.
- * 본문이 없으면 빈 객체를 반환(상태 변경 PATCH 등 응답 바디 없는 경우 대응).
- * 조회 본문을 받다가 연결이 끊기면 빈 결과로 속이지 않고 `ApiConnectionError`를 던진다.
+ * 저장·처리 요청은 본문이 없으면 빈 객체를 반환(상태 변경 PATCH 등 응답 바디 없는 경우 대응).
+ * 조회는 본문이 비었거나 깨졌거나 받다가 끊기면 빈 결과로 속이지 않고 `ApiConnectionError`를 던진다.
+ * 값이 없을 때 빈 본문을 주는 조회만 `nullable`을 켠다. 그때 빈 본문은 null이다.
  */
 export async function apiJson<T = unknown>(
   path: string,
   token: string,
-  options: ApiRequestOptions = {},
+  { nullable = false, ...options }: ApiRequestOptions & { nullable?: boolean } = {},
 ): Promise<T> {
   const res = await apiFetch(path, token, options);
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { message?: unknown } | null;
     throw new ApiError(res.status, apiErrorMessage(res.status, body?.message, options.method));
   }
-  return (await res.json().catch((error: unknown) => {
+  try {
+    const text = await res.text();
+    return (nullable && text === '' ? null : JSON.parse(text)) as T;
+  } catch (error) {
     // 2xx를 받은 저장 요청은 이미 처리됐으므로 본문을 잃어도 실패로 바꾸지 않는다.
-    if (error instanceof SyntaxError || !isRead(options.method)) return {};
+    if (!isRead(options.method)) return {} as T;
     throw options.signal?.aborted ? error : new ApiConnectionError(options.method, error);
-  })) as T;
+  }
 }

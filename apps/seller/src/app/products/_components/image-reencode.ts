@@ -220,7 +220,7 @@ export const UPLOAD_IMAGE_TYPES: readonly string[] = [
 ];
 
 /**
- * 상품 사진·어드민 배너 원본의 안전 한도. 저장소 규칙의 5MB는 줄인 뒤의 크기(maxBytes)로 지킨다.
+ * 상품 사진·매장 로고·어드민 배너 원본의 안전 한도. 저장소 규칙의 5MB·2MB는 줄인 뒤의 크기(maxBytes)로 지킨다.
  * 4,800만 화소 JPEG가 10~20MB라 그 1.5배로 둔다. 디코드 메모리는 용량이 아니라 화소 한도(위)가 막는다.
  */
 export const SOURCE_IMAGE_MAX_BYTES = 30 * 1024 * 1024;

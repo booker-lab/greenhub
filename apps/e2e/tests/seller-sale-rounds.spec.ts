@@ -80,16 +80,9 @@ test.describe('Seller 회차 운영 화면 계약', () => {
     await expect(page.getByText('작성 중', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: '판매 예정으로 예약' }).click();
     await page.getByRole('button', { name: '예약 확인' }).click();
-    // 시험 회차는 주문 시작 시각이 이미 지났다. 예약하면 바로 열리므로 한 번 더 묻는다.
-    await expect(
-      page.getByText('예약하면 바로 주문이 열리고 더는 고칠 수 없어요.'),
-    ).toBeVisible();
-    await page.waitForTimeout(700);
-    await page.getByRole('button', { name: '예약하고 바로 열기' }).click();
 
-    // 주문 마감 시각도 이미 지나 있어, 다시 읽은 회차는 바로 마감돼 있다.
-    await expect(page.getByText('주문 마감 시각이 지나 회차가 바로 마감됐습니다.')).toBeVisible();
-    await expect(page.getByText('일정 마감', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '판매 예정으로 예약' })).toHaveCount(0);
+    await expect(page.getByText('판매 예정', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '판매 예정으로 예약' })).toHaveCount(0);
   });
 
@@ -151,7 +144,8 @@ test.describe('Seller 회차 운영 화면 계약', () => {
 
     await expect(page).toHaveURL(/\/orders\?tab=ACTION_REQUIRED$/);
     await expect(page.getByRole('heading', { name: '주문 관리' })).toBeVisible();
-    await expect(page.getByRole('button', { name: /확인 필요 \d+건 확인/ })).toBeVisible();
+    // 링크로 좁힌 조건은 켜진 조건 줄에 보인다.
+    await expect(page.getByRole('button', { name: '확인 필요만 조건 끄기' })).toBeVisible();
   });
 
   test('마감 회차는 주문을 상태별로 세고 결제 완료 주문을 한꺼번에 준비 시작한다', async ({
@@ -171,17 +165,23 @@ test.describe('Seller 회차 운영 화면 계약', () => {
     await expect(page.getByRole('link', { name: '결제 완료 2건 주문 보기' })).toBeVisible();
     // 마감 뒤에도 준비 시작 전인 주문은 기사 화면에 나오지 않는다.
     await expect(page.getByText('기사 화면에 아직 안 보여요')).toBeVisible();
+    // 모두 준비 시작은 포장 목록 끝에 있다(work-app-convenience-plan.md Q66).
+    await page.getByRole('link', { name: '포장 목록 보기' }).click();
+    await expect(page.getByRole('checkbox', { name: /포장했어요$/ })).toHaveCount(2);
     await page.getByRole('button', { name: '결제 완료 2건 모두 준비 시작' }).click();
+    await expect(page.getByText(/되돌릴 수 없어요/)).toBeVisible();
     await page.getByRole('button', { name: '2건 준비 시작', exact: true }).click();
 
     // 준비 시작 PATCH 2건(건마다 알림톡 멱등 기록·발송 포함)이 차례로 끝나야 완료 안내가 뜬다.
     await expect(page.getByText('준비 시작을 마쳤어요')).toBeVisible({
       timeout: orderCommandsSettleTimeout(2),
     });
+    await expect(page.getByRole('button', { name: /모두 준비 시작/ })).toHaveCount(0);
+
+    await page.goto(`${BASE}/sale-rounds/${roundId}`);
     await expect(page.getByRole('link', { name: '준비 중 2건 주문 보기' })).toBeVisible();
     await expect(page.getByRole('link', { name: '결제 완료 0건 주문 보기' })).toBeVisible();
     await expect(page.getByText('기사 화면에 아직 안 보여요')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /모두 준비 시작/ })).toHaveCount(0);
   });
 
   test('기사 배정 전 무료 보류 주문을 재배송 준비로 돌린다', async ({ page, roundDirect }) => {

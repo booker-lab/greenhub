@@ -254,6 +254,8 @@ GET   /orders/:orderId
 POST  /stores/:storeId/orders/validate-cart
 POST  /stores/:storeId/orders
 GET   /stores/:storeId/orders
+POST  /stores/:storeId/orders/search
+POST  /stores/:storeId/orders/phone-search
 GET   /stores/:storeId/orders/summary
 GET   /stores/:storeId/orders/package-labels?roundId=
 GET   /stores/:storeId/orders/packing-list?roundId=
@@ -280,13 +282,18 @@ PATCH /stores/:storeId/orders/:orderId/hub-confirm
 - `?scope=archive&limit=&cursor=`: 끝난 주문(완료·취소)을 최신순 `limit`건씩(기본 50, 최대 100) `{ orders, hasMore, nextCursor }`로 준다. `cursor`는 앞 응답의 `nextCursor`이며 같은 매장 주문만 받는다.
 - `scope`·`roundId`는 다른 조건(`status`·`saleType`·`userId`)이나 서로와 함께 쓸 수 없고, `limit`·`cursor`는 `scope=archive`에서만 받는다(400).
 - 범위 없이 부르면 기존처럼 모든 기간의 주문 배열이다(이전 화면 호환).
+- `POST /stores/:storeId/orders/search`(판매자·관리자, 200): 본문 `{ query }`(공백을 뺀 2자 이상, 50자 이하)로 전화번호나 배송 주소가 맞는 그 가게의 주문을 찾아 목록과 같은 칸의 배열로 준다. 전화번호와 주소는 서버에서만 견주고 응답·URL·접속 로그에 싣지 않는다.
+  - 전화는 숫자·하이픈·공백·괄호·`+`·`.`만 있고 숫자가 4~20자리일 때, 판매자에게 보이는 연락처의 숫자와 견준다.
+  - 주소는 기본 주소와 상세 주소를 이은 글자를 띄어쓰기와 대소문자를 무시하고 견준다. 숫자로 시작하면 다른 숫자의 중간부터는 맞지 않는다("302호"는 "1302호"를 찾지 않는다). 쉼표는 띄어쓰기로 본다. 동·호수는 "101동 302호"·"101-302"·"101 302" 가운데 어떻게 적어도 서로 찾고, 맨 앞의 시·도 이름은 "경기"처럼 줄여 써도 된다.
+  - `phone-search`(본문 `{ phone }`)는 이미 배포된 판매자 앱이 쓰는 전화 전용 검색이다.
 - `GET /stores/:storeId/orders/summary`: 끝난 주문 상태별 건수 `{ archivedStatusCounts: { DELIVERED, PICKED_UP, REVIEWED, CANCELLED } }`. 목록 없이 Firestore 집계(count)로 센다.
 - `GET /stores/:storeId/orders/package-labels?roundId=`(판매자·관리자): 회차 포장 라벨 일괄 출력용 행 배열(`RoundPackageLabelRow`, 주문번호 순). 포장 라벨 문구(`packageLabel`)가 있고 `PENDING`·`CANCELLED`·`CLOSED_UNDELIVERED`·취소 진행 중이 아닌 주문만 담고, 칸은 주문 id·주문번호·주문자 이름·선물 받는 분 이름·라벨 문구·상품(이름·수량·고른 옵션 이름)뿐이다(주소·전화 없음). `roundId`가 없거나 `[A-Za-z0-9_-]{1,128}`이 아니면 400. 판매자 회차 상세(판매 중·마감)의 "포장 라벨 CSV 내려받기"가 쓴다.
 - `GET /stores/:storeId/orders/packing-list?roundId=`(판매자·관리자): 회차 포장 목록 행 배열(`RoundPackingRow`, 주문번호 오름차순, 없으면 id). 권한·`roundId` 검사·제외 상태(`PENDING`·`CANCELLED`·`CLOSED_UNDELIVERED`)는 `package-labels`와 같은 코드를 쓴다.
   - 라벨 문구가 없는 주문과 이미 배송 중이거나 끝난 주문도 준다(화면이 `status`로 가른다). 취소·환불이 진행 중인 주문은 이미 포장했을 수 있어 빼지 않고 `cancelling: true`로 준다. 배송 후 환불도 같은 진행 상태를 쓰므로 환불이 끝나기 전의 도착한 주문도 `true`다.
-  - 판매자가 이미 주문 상세에서 하나씩 보는 값(주문자 이름·선물 받는 분 이름·동·호수·라벨 문구·요청사항·상품·옵션)만 모은다. 새로 공개하는 값은 없다.
+  - 판매자가 이미 주문 상세에서 하나씩 보는 값(주문자 이름·선물 받는 분 이름·기본 주소·동·호수·라벨 문구·요청사항·상품·옵션)만 모은다. 새로 공개하는 값은 없다.
   - 전화번호는 싣지 않는다. 포장에는 쓰지 않는데 한 번에 회차 전체 손님의 연락처가 나가기 때문이다. 필요하면 그 주문의 상세(`GET /stores/:storeId/orders/:orderId`)에서 읽는다. 사용자 id·결제 식별자도 싣지 않는다.
   - `addressLabel`은 `deliveryAddress.addressDetail`(비면 `address`, 둘 다 없으면 null)이다. 선물도 실제 배송지는 주문의 `deliveryAddress`이고 `gift`에는 주소가 없다.
+  - `address`는 `deliveryAddress.address`(비면 null)다(2026-12-27). 응답 순서는 주문번호순 그대로이고, 판매자 앱의 "주소순"이 이 칸과 `addressLabel`로 기사 앱의 배송 순서와 같게 늘어놓는다.
   - `createdAt`은 ISO 문자열이고 읽을 수 없는 값이면 null이다.
 - 모두 기존 `(storeId, status, createdAt DESC)`·`(storeId, status)` 색인과 단일 필드 색인으로 읽는다.
 
@@ -316,6 +323,14 @@ PATCH /stores/:storeId/orders/:orderId/hub-confirm
   시간이 지나 닫힌 뒤 늦게 확인된 결제를 환불한 주문(`cancelReason: timeout`, `latePaymentRefundedAt` 있음)은 손님
   응답의 `cancelReason`만 "결제가 늦게 확인돼 주문을 받지 못했고 결제한 금액은 모두 환불했어요"로 바꿔 싣는다. 저장된
   값과 판매자·관리자 응답은 `timeout` 그대로다. 직접 증거: `consumer-order-read-model.spec.ts`.
+- seller 상세는 배송이 끝난 시각 `deliveredAt`과 도착 사진의 15분 signed URL `deliveryPhotoUrl`을 싣는다(2026-12-27).
+  사진 칸은 손님·관리자 상세와 같은 조건(`DELIVERED`·`REVIEWED`, 첫 연결 사진)으로만 만들고, 읽기 권한은 저장소
+  서비스가 가게 주인인지 다시 확인한다. 사진은 있는데 주소를 만들지 못하면 상세 조회를 실패시키지 않고
+  `deliveryPhotoUrl: null`로 준다(판매자 앱은 "사진 다시 불러오기"를 보인다). 사진이 없으면 칸이 없다.
+  배송 완료 뒤 사진 보관 기간(`DELIVERY_PHOTO_RETENTION_DAYS`, 90일)이 지났으면 사진 칸과 함께
+  `deliveryPhotoRetentionEnded: true`를 싣는다. 판매자 앱은 사진을 읽지 못했을 때 이 칸이 있으면 다시 불러오기 대신
+  보관 기간이 지났다고 알린다. 목록에는 두 칸
+  모두 없고 사진 ID는 어디에도 싣지 않는다. 직접 증거: `orders-query.service.spec.ts`.
 - 취소·환불이 끝나지 않은 주문은 seller 목록·상세에 `cancellationProgress`(`in_progress` 처리 중 / `stopped` 멈춤)
   하나로 싣는다(2026-12-25). 멈춤은 어드민 "처리할 일"과 같은 `isStoppedCancellation`으로 판정한다. 내부 상태 이름·
   오류 문구·요청자는 싣지 않고, 취소가 없거나 끝났으면 칸을 만들지 않는다. 판매자 앱은 이 칸이 있으면 주문 상태
@@ -493,7 +508,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 - 멱등 키는 본문에 있어 아직 모른다. 그래서 상태·보류·완료 뒤 재시도 판정과 최종 판정은 서비스가 다시 한다(2026-12-06, 후기 사진 #907과 같은 구조).
 - 직접 증거: `delivery-photos.controller.spec.ts`의 본문 일부만 보낸 HTTP 시험, `delivery-photos.service.spec.ts`의 `assertCanUpload` 블록.
 
-거점(legacy) 주문 사진은 기사 앱이 Firebase SDK로 `deliveryPhotos/<orderId>_<epochMs>.jpg`에 올리고 `getDownloadURL()` 결과(만료 없는 다운로드 토큰 URL)를 `deliveryPhotoUrl`로 저장한다. 조회 응답은 저장된 `deliveryPhotoUrl`을 어떤 경로(목록·상세)에도 그대로 싣지 않는다. 손님·관리자 상세에서 `DELIVERED`·`REVIEWED`이고 저장된 주소가 그 주문의 거점 사진 경로일 때만 그 경로의 15분 signed URL을 싣는다(2026-12-06, 야간 감사 RULES-2). 이미 내보낸 토큰 URL을 무효화하려면 객체의 다운로드 토큰 메타데이터를 지우는 운영 작업이 따로 필요하다.
+거점(legacy) 주문 사진은 기사 앱이 Firebase SDK로 `deliveryPhotos/<orderId>_<epochMs>.jpg`에 올리고 `getDownloadURL()` 결과(만료 없는 다운로드 토큰 URL)를 `deliveryPhotoUrl`로 저장한다. 조회 응답은 저장된 `deliveryPhotoUrl`을 어떤 경로(목록·상세)에도 그대로 싣지 않는다. 손님·판매자·관리자 상세에서 `DELIVERED`·`REVIEWED`이고 저장된 주소가 그 주문의 거점 사진 경로일 때만 그 경로의 15분 signed URL을 싣는다(2026-12-06, 야간 감사 RULES-2). 이미 내보낸 토큰 URL을 무효화하려면 객체의 다운로드 토큰 메타데이터를 지우는 운영 작업이 따로 필요하다.
 
 ## 10. 결제 연결
 
@@ -651,6 +666,11 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-27 | §6 판매자 주문 검색이 동·호수를 적는 방법, 쉼표, 줄여 쓴 시·도 이름의 차이를 맞춰 찾음 |
+| 2026-12-27 | §6 회차 포장 목록에 기본 주소 `address` 추가 |
+| 2026-12-27 | §6 판매자 주문 검색 `POST /stores/:storeId/orders/search`(전화번호·배송 주소) 추가 |
+| 2026-12-27 | §7 판매자 상세에 사진 보관 기간이 지났다는 `deliveryPhotoRetentionEnded` 추가 |
+| 2026-12-27 | §7 판매자 상세에 배송 완료 시각 `deliveredAt`과 도착 사진 `deliveryPhotoUrl` 추가 |
 | 2026-12-26 | §5 결제하지 않은 주문을 셀 때 결제 문서도 확인함 |
 | 2026-12-26 | §5 "주문 처리 밀림" 알림의 30분은 서버마다 따로임을 적음 |
 | 2026-12-26 | §5 취소한 뒤 결제가 확인돼 환불된 주문은 스스로 취소한 횟수에 넣지 않음 |

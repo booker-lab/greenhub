@@ -1,6 +1,7 @@
 import type { Order, OrderItemSnapshot } from '@greenhub/shared';
 import { describe, expect, it } from 'vitest';
 import {
+  describeCancelTarget,
   describeSellerCancelRefund,
   displayBuyerName,
   displayBuyerPhone,
@@ -153,6 +154,19 @@ describe('describeSellerCancelRefund', () => {
       describeSellerCancelRefund({ status: 'DELIVERY_HELD', totalAmount: 30000, deliveryHold }),
     ).toBe(
       '상품 파손으로 결제 금액 30,000원 전액을 환불해요. 결제된 재배송비가 있으면 함께 환불하고, 되돌릴 수 없어요.',
+    );
+  });
+});
+
+describe('describeCancelTarget', () => {
+  it('취소 창에 주문번호·주문자·상품을 한 줄로 적는다', () => {
+    const order = { id: 'abcdefgh12345678', orderNumber: '20270117-000005', buyerName: '가짜손님' };
+    expect(describeCancelTarget(order, '빅립')).toBe('주문 20270117-000005 · 가짜손님 · 빅립');
+  });
+
+  it('주문번호·이름·상품이 없으면 있는 것만 적는다', () => {
+    expect(describeCancelTarget({ id: 'abcdefgh12345678' }, null)).toBe(
+      '주문 #12345678 · 이름 없음',
     );
   });
 });

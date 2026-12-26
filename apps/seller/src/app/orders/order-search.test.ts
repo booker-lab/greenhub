@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { filterOrdersBySearch, matchesOrderSearch, phoneSearchDigits } from './order-search';
+import {
+  canSayNoOrders,
+  filterOrdersBySearch,
+  matchesOrderSearch,
+  serverSearchQuery,
+} from './order-search';
 
 const order = (id: string, buyerName?: string, orderNumber?: string) => ({
   id,
@@ -7,18 +12,18 @@ const order = (id: string, buyerName?: string, orderNumber?: string) => ({
   orderNumber,
 });
 
-describe('phoneSearchDigits', () => {
-  it('숫자·하이픈·공백만 있고 숫자 4자리 이상이면 숫자만 돌려준다', () => {
-    expect(phoneSearchDigits('5678')).toBe('5678');
-    expect(phoneSearchDigits(' 010-1234-5678 ')).toBe('01012345678');
-    expect(phoneSearchDigits('+82 10 1234 5678')).toBe('821012345678');
+describe('serverSearchQuery', () => {
+  it('두 글자부터 앞뒤 빈칸을 뺀 검색어를 서버에 보낸다', () => {
+    expect(serverSearchQuery(' 302호 ')).toBe('302호');
+    expect(serverSearchQuery('010-1234-5678')).toBe('010-1234-5678');
+    expect(serverSearchQuery('김난')).toBe('김난');
   });
 
-  it('숫자가 4자리 미만이거나 글자가 섞이면 서버 전화 검색을 하지 않는다', () => {
-    expect(phoneSearchDigits('')).toBeNull();
-    expect(phoneSearchDigits('123')).toBeNull();
-    expect(phoneSearchDigits('김1234')).toBeNull();
-    expect(phoneSearchDigits('1'.repeat(21))).toBeNull();
+  it('한 글자이거나 너무 길면 보내지 않는다', () => {
+    expect(serverSearchQuery('')).toBeNull();
+    expect(serverSearchQuery(' 3 ')).toBeNull();
+    expect(serverSearchQuery(', 3')).toBeNull();
+    expect(serverSearchQuery('가'.repeat(51))).toBeNull();
   });
 });
 
@@ -40,7 +45,7 @@ describe('matchesOrderSearch', () => {
     expect(matchesOrderSearch(order('order-abcdef12'), '#abcdef12')).toBe(true);
   });
 
-  it('전화는 서버가 찾아 준 주문 id에 들어 있을 때만 맞다', () => {
+  it('전화번호와 주소는 서버가 찾아 준 주문 id에 들어 있을 때만 맞다', () => {
     const ids = new Set(['b']);
     expect(matchesOrderSearch(order('b', '이손님', '20261004-000001'), '5678', ids)).toBe(true);
     expect(matchesOrderSearch(order('c', '박손님', '20261004-000002'), '5678', ids)).toBe(false);
@@ -53,5 +58,22 @@ describe('filterOrdersBySearch', () => {
     const list = [order('a', '김손님'), order('b', '이손님'), order('c', '김철수')];
     expect(filterOrdersBySearch(list, '')).toBe(list);
     expect(filterOrdersBySearch(list, '김').map((o) => o.id)).toEqual(['a', 'c']);
+  });
+});
+
+describe('맞는 주문이 없다고 말하기', () => {
+  const read = { found: 0, loading: false, readFailed: false, search: null };
+
+  it('모두 읽고도 찾지 못했을 때만 말한다', () => {
+    expect(canSayNoOrders(read)).toBe(true);
+    expect(canSayNoOrders({ ...read, search: { searching: false, error: false } })).toBe(true);
+    expect(canSayNoOrders({ ...read, found: 1 })).toBe(false);
+  });
+
+  it('읽는 중이거나 읽기에 실패했으면 말하지 않는다', () => {
+    expect(canSayNoOrders({ ...read, loading: true })).toBe(false);
+    expect(canSayNoOrders({ ...read, readFailed: true })).toBe(false);
+    expect(canSayNoOrders({ ...read, search: { searching: true, error: false } })).toBe(false);
+    expect(canSayNoOrders({ ...read, search: { searching: false, error: true } })).toBe(false);
   });
 });

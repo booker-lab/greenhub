@@ -22,10 +22,10 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  // 다크 모드(D5, design-direction.md §9.3): 기기 설정을 따르는 정적 메타 두 값. 어둠은 기사 바탕(#121212)이다.
+  // 다크 모드(D5, design-direction.md §9.3): 기기 설정을 따르는 정적 메타 두 값. 두 값 모두 기사 바탕(globals.css --color-bg)이다.
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#00A65A' },
-    { media: '(prefers-color-scheme: dark)', color: '#121212' },
+    { media: '(prefers-color-scheme: light)', color: '#EFF3F0' },
+    { media: '(prefers-color-scheme: dark)', color: '#0D1411' },
   ],
   width: 'device-width',
   initialScale: 1,
@@ -54,7 +54,7 @@ export default async function RootLayout({
         <Providers session={initialSession}>
           <div
             style={{
-              maxWidth: 430,
+              maxWidth: 480,
               margin: '0 auto',
               backgroundColor: 'var(--color-bg)',
               minHeight: '100dvh',

@@ -5,14 +5,18 @@ import { Store } from 'lucide-react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useFirebaseReady } from '@/app/providers';
 import { notify } from '@/components/AppToaster';
+import { CARD_BUTTON, ERROR_TEXT, FIELD_INPUT, HINT, SUB_BUTTON } from '@/components/form-parts';
 import { PageHeader } from '@/components/PageHeader';
+import { ErrorState, LoadingState } from '@/components/StateViews';
+import { WorkCard } from '@/components/WorkCard';
+import { SELLER_HOME_PATH } from '@/lib/admin-landing';
 import { ApiError, apiJson } from '@/lib/api';
 import { logout } from '@/lib/logout';
 import { confirmSessionStore } from '@/lib/onboarding-session';
-import { useTokenRef } from '@/lib/use-token-ref';
+import { useStoreDraft } from '@/lib/use-store-draft';
 import { Button } from '../../components/Button';
 import { Field, FieldLabel } from '../../components/Field';
 import {
@@ -20,14 +24,10 @@ import {
   imageReencodeFailureMessage,
   LOGO_IMAGE_ENCODE,
   reencodeImageToJpeg,
+  SOURCE_IMAGE_MAX_BYTES,
 } from '../products/_components/image-reencode';
 
-// ① 외형 유지(UI 교체 P4): Mantine Container size xs(최대 540px)·Group·Stack·Paper(radius lg·p lg; 그림자는 ② D2로 걷음)·
-// Title order 2(줄 높이 1.35·800)·Text·Divider·TextInput(radius xl, 필수 표시 *)·ActionIcon subtle gray와 같은 값.
-const TEXT = 'm-0 p-0 text-base';
-const DIVIDER = 'm-0 h-0 border-0 border-t border-solid border-ui-gray-3';
-
-/** Mantine TextInput(size sm, radius xl). 필수면 라벨 뒤에 빨간 *를 붙인다(Mantine withAsterisk). */
+/** 라벨 → 입력칸. 필수면 라벨 뒤에 빨간 *를 붙인다. */
 function TextField({
   label,
   required,
@@ -45,9 +45,30 @@ function TextField({
           </span>
         )}
       </FieldLabel>
-      <Input id={id} name={name} required={required} className="h-11 rounded-[32px]" {...props} />
+      <Input id={id} name={name} required={required} className={FIELD_INPUT} {...props} />
     </Field>
   );
+}
+
+const EMPTY_FORM = {
+  name: '',
+  ceoName: '',
+  phone: '',
+  address: '',
+  businessNumber: '',
+  logoUrl: '',
+};
+type ProfileForm = typeof EMPTY_FORM;
+
+function toForm(store: { [K in keyof ProfileForm]?: string | null }): ProfileForm {
+  return {
+    name: store.name ?? '',
+    ceoName: store.ceoName ?? '',
+    phone: store.phone ?? '',
+    address: store.address ?? '',
+    businessNumber: store.businessNumber ?? '',
+    logoUrl: store.logoUrl ?? '',
+  };
 }
 
 export default function OnboardingPage() {
@@ -57,7 +78,6 @@ export default function OnboardingPage() {
   useFirebaseReady();
   const [loading, setLoading] = useState(false);
   const [logoUploading, setLogoUploading] = useState(false);
-  const [logoPreview, setLogoPreview] = useState('');
   const [error, setError] = useState('');
   // 이 화면에서 방금 만든 가게. 세션에 반영되기 전 다시 저장해 가게가 두 번 생기지 않게 막는다.
   const [createdStoreId, setCreatedStoreId] = useState<string | null>(null);
@@ -66,45 +86,16 @@ export default function OnboardingPage() {
   // 방금 만든 가게가 세션에 실려도 판매자 화면으로 넘어가기 전까지는 등록 화면을 유지한다.
   const isEdit = !!session?.user.storeId && !createdStoreId;
 
-  const [form, setForm] = useState({
-    name: '',
-    ceoName: '',
-    phone: '',
-    address: '',
-    businessNumber: '',
-    logoUrl: '',
-  });
-
-  // 토큰 갱신만으로 매장 정보를 다시 읽어 고치는 중인 프로필을 덮지 않는다(매장이 바뀌면 다시 읽는다).
-  const { tokenRef, hasToken } = useTokenRef(session?.user.accessToken);
-
-  useEffect(() => {
-    const storeId = session?.user.storeId;
-    const token = tokenRef.current;
-    if (!storeId || !hasToken) return;
-    apiJson<{
-      name?: string;
-      ceoName?: string;
-      phone?: string;
-      address?: string;
-      businessNumber?: string;
-      logoUrl?: string;
-    }>(`/stores/${storeId}`, token)
-      .then((data) => {
-        setForm({
-          name: data.name ?? '',
-          ceoName: data.ceoName ?? '',
-          phone: data.phone ?? '',
-          address: data.address ?? '',
-          businessNumber: data.businessNumber ?? '',
-          logoUrl: data.logoUrl ?? '',
-        });
-        if (data.logoUrl) setLogoPreview(data.logoUrl);
-      })
-      .catch(() => {
-        // 기존 store GET 실패 시 빈 폼 유지 (silent)
-      });
-  }, [session?.user.storeId, hasToken, tokenRef]);
+  // 가게가 없을 때 쓰는 첫 등록 양식. 가게가 있으면 저장된 정보를 읽어 그 가게의 양식을 쓴다.
+  const [newForm, setNewForm] = useState(EMPTY_FORM);
+  const {
+    draft: savedForm,
+    failed: loadFailed,
+    setDraft: setSavedForm,
+    reload,
+  } = useStoreDraft(session?.user.storeId, session?.user.accessToken, '', toForm);
+  const form = savedForm ?? newForm;
+  const setForm = savedForm ? setSavedForm : setNewForm;
 
   async function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -115,8 +106,9 @@ export default function OnboardingPage() {
       setError('JPG, PNG, WebP 파일만 업로드 가능합니다.');
       return;
     }
-    if (file.size > 2 * 1024 * 1024) {
-      setError('로고 파일 크기는 2MB 이하만 가능합니다.');
+    // 저장소 한도(2MB)는 줄인 뒤의 크기로 지킨다(LOGO_IMAGE_ENCODE). 원본은 안전 한도만 본다.
+    if (file.size > SOURCE_IMAGE_MAX_BYTES) {
+      setError(`로고 파일 크기는 ${SOURCE_IMAGE_MAX_BYTES / (1024 * 1024)}MB 이하만 가능합니다.`);
       return;
     }
 
@@ -133,7 +125,6 @@ export default function OnboardingPage() {
       const jpeg = await reencodeImageToJpeg(file, LOGO_IMAGE_ENCODE);
       await uploadBytes(storageRef, jpeg, { contentType: 'image/jpeg' });
       const url = await getDownloadURL(storageRef);
-      setLogoPreview(url);
       setForm((prev) => ({ ...prev, logoUrl: url }));
     } catch (e) {
       setError(
@@ -165,7 +156,7 @@ export default function OnboardingPage() {
   // update({})는 jwt 콜백이 API로 다시 검증하게 하고 갱신된 세션 쿠키를 받는다(클라이언트 값은 쓰지 않는다).
   async function enterSellerHome(storeId: string): Promise<boolean> {
     const confirmed = await confirmSessionStore({ refresh: () => update({}), storeId });
-    if (confirmed) window.location.assign('/orders');
+    if (confirmed) window.location.assign(SELLER_HOME_PATH);
     return confirmed;
   }
 
@@ -226,102 +217,90 @@ export default function OnboardingPage() {
     setLoading(false);
   }
 
+  // 저장된 정보를 읽기 전에는 고치는 양식을 보이지 않는다. 빈 칸으로 저장하면 원래 정보를 지운다.
+  if (isEdit && !savedForm) {
+    return (
+      <main className="min-h-dvh bg-frame">
+        <PageHeader
+          title="사업자 프로필 수정"
+          onBack={() => router.push('/settings')}
+          containerSize="sm"
+        />
+        <div className="mx-auto max-w-[720px] px-3.5 pt-1 pb-8">
+          {loadFailed ? (
+            <ErrorState
+              text="사업자 정보를 불러오지 못했어요"
+              onRetry={reload}
+              retryLabel="다시 불러오기"
+            />
+          ) : (
+            <LoadingState />
+          )}
+        </div>
+      </main>
+    );
+  }
+
+  const logo = (
+    <div className="flex items-center gap-4">
+      <div className="relative flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-[20px] bg-(--color-surface-muted)">
+        {form.logoUrl ? (
+          <Image
+            fill
+            src={form.logoUrl}
+            alt="로고 미리보기"
+            sizes="80px"
+            className="object-cover"
+          />
+        ) : (
+          <Store size={32} className="text-muted-foreground" aria-hidden="true" />
+        )}
+      </div>
+      <div className="min-w-0">
+        <label className="inline-flex min-h-11 cursor-pointer items-center font-bold text-(--color-primary-dark) has-focus-visible:outline-2 has-focus-visible:outline-primary">
+          {logoUploading ? '업로드 중...' : '로고 사진 선택'}
+          <input
+            type="file"
+            accept="image/*"
+            className="sr-only"
+            onChange={handleLogoUpload}
+            disabled={logoUploading}
+          />
+        </label>
+        <p className={HINT}>선택 사항 · JPG, PNG, WebP 권장</p>
+      </div>
+    </div>
+  );
+
   return (
     // 설정에서 들어온 수정 화면은 다른 화면과 같은 머리 부품을 쓴다. 처음 가입할 때는 가운데 제목 그대로다.
-    <main
-      style={{
-        minHeight: '100vh',
-        backgroundColor: 'var(--frame)',
-        ...(isEdit ? {} : { padding: '32px 16px' }),
-      }}
-    >
+    <main className={`min-h-dvh bg-frame ${isEdit ? '' : 'py-8'}`}>
       {isEdit && (
         <PageHeader
           title="사업자 프로필 수정"
           onBack={() => router.push('/settings')}
-          containerSize="xs"
+          containerSize="sm"
         />
       )}
-      <div
-        className={isEdit ? 'mx-auto max-w-[540px] px-4 pt-4 pb-8' : 'mx-auto max-w-[540px] px-4'}
-      >
+      <div className="mx-auto max-w-[720px] px-3.5 pt-1 pb-8">
         {!isEdit && (
-          <div className="mb-8 flex flex-col items-center justify-start gap-2.5">
-            <h2
-              className="m-0 leading-[1.35] font-extrabold"
-              style={{ fontSize: 'var(--font-size-xl)' }}
-            >
+          <div className="mb-6 flex flex-col items-center gap-1.5 text-center">
+            <h2 className="m-0 text-[26px] leading-[1.3] font-extrabold tracking-[-0.03em]">
               사업자 정보 등록
             </h2>
-            <p
-              className={TEXT}
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-            >
+            <p className="m-0 text-base break-keep text-muted-foreground">
               서비스 시작 전 한 번만 입력합니다
             </p>
           </div>
         )}
 
-        <div className="block rounded-[16px] bg-card p-5">
-          <form onSubmit={handleSubmit}>
-            <div className="flex flex-col items-stretch justify-start gap-4">
-              {/* 로고 업로드 */}
-              <div className="flex flex-col items-center justify-start gap-2.5 pb-2.5">
-                <div
-                  style={{
-                    width: 80,
-                    height: 80,
-                    borderRadius: '50%',
-                    border: '2px dashed var(--color-border)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    overflow: 'hidden',
-                    backgroundColor: 'var(--color-surface-muted)',
-                    position: 'relative',
-                  }}
-                >
-                  {logoPreview ? (
-                    <Image
-                      fill
-                      src={logoPreview}
-                      alt="로고 미리보기"
-                      sizes="80px"
-                      style={{ objectFit: 'cover' }}
-                    />
-                  ) : (
-                    <Store size={32} color="var(--color-text-disabled)" aria-hidden="true" />
-                  )}
-                </div>
-                <label style={{ cursor: 'pointer' }}>
-                  <p
-                    className={TEXT}
-                    style={{
-                      fontSize: 'var(--font-size-sm)',
-                      color: 'var(--color-primary-dark)',
-                      fontWeight: 'var(--fw-bold)',
-                    }}
-                  >
-                    {logoUploading ? '업로드 중...' : '로고 사진 선택'}
-                  </p>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    style={{ display: 'none' }}
-                    onChange={handleLogoUpload}
-                    disabled={logoUploading}
-                  />
-                </label>
-                <p
-                  className={TEXT}
-                  style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-                >
-                  선택 사항 · JPG, PNG, WebP 권장
-                </p>
-              </div>
+        <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+          <WorkCard title="가게 로고">
+            <div className="mt-3">{logo}</div>
+          </WorkCard>
 
-              <hr className={DIVIDER} />
-
+          <WorkCard title="사업자 정보">
+            <div className="mt-3 flex flex-col gap-4">
               <TextField
                 label="상호명"
                 name="name"
@@ -330,7 +309,6 @@ export default function OnboardingPage() {
                 required
                 placeholder="예: 디어 오키드"
               />
-
               <TextField
                 label="대표자명"
                 name="ceoName"
@@ -339,7 +317,6 @@ export default function OnboardingPage() {
                 required
                 placeholder="예: 홍길동"
               />
-
               <TextField
                 label="연락처"
                 name="phone"
@@ -348,7 +325,6 @@ export default function OnboardingPage() {
                 required
                 placeholder="010-0000-0000"
               />
-
               <TextField
                 label="소재지"
                 name="address"
@@ -357,19 +333,10 @@ export default function OnboardingPage() {
                 required
                 placeholder="사업장 주소"
               />
-
-              <hr className={DIVIDER} />
-
               <TextField
                 label={
                   <>
-                    사업자등록번호{' '}
-                    <span
-                      className="m-0 p-0 text-base font-normal"
-                      style={{ color: 'var(--color-text-secondary)', fontWeight: 400 }}
-                    >
-                      (선택)
-                    </span>
+                    사업자등록번호 <span className="font-normal text-muted-foreground">(선택)</span>
                   </>
                 }
                 name="businessNumber"
@@ -377,60 +344,42 @@ export default function OnboardingPage() {
                 onChange={handleChange}
                 placeholder="000-00-00000"
               />
-
-              {error && (
-                <p
-                  className={`${TEXT} text-center`}
-                  style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-danger)' }}
-                >
-                  {error}
-                </p>
-              )}
-
-              {createdStoreId && !loading ? (
-                <>
-                  <p
-                    className={`${TEXT} text-center`}
-                    style={{
-                      fontSize: 'var(--font-size-sm)',
-                      color: 'var(--color-text-secondary)',
-                    }}
-                  >
-                    가게를 등록했어요. 시작하기를 눌러 판매를 시작해주세요.
-                  </p>
-                  <Button
-                    type="button"
-                    onClick={() => void handleStart()}
-                    disabled={entering}
-                    size="md"
-                    className="h-11 w-full"
-                    style={{ backgroundColor: 'var(--primary)' }}
-                  >
-                    {entering ? '확인 중...' : '시작하기'}
-                  </Button>
-                </>
-              ) : (
-                <Button
-                  type="submit"
-                  disabled={loading}
-                  size="md"
-                  className="mt-2.5 h-11 w-full"
-                  style={{ backgroundColor: 'var(--primary)' }}
-                >
-                  {loading ? '저장 중...' : isEdit ? '저장' : '저장 후 시작하기'}
-                </Button>
-              )}
             </div>
-          </form>
-        </div>
+          </WorkCard>
+
+          {error && (
+            <p role="alert" className={`${ERROR_TEXT} text-center`}>
+              {error}
+            </p>
+          )}
+
+          {createdStoreId && !loading ? (
+            <>
+              <p className={`${HINT} text-center`}>
+                가게를 등록했어요. 시작하기를 눌러 판매를 시작해주세요.
+              </p>
+              <Button
+                type="button"
+                onClick={() => void handleStart()}
+                disabled={entering}
+                className={CARD_BUTTON}
+              >
+                {entering ? '확인 중...' : '시작하기'}
+              </Button>
+            </>
+          ) : (
+            <Button type="submit" disabled={loading} className={CARD_BUTTON}>
+              {loading ? '저장 중...' : isEdit ? '저장' : '저장 후 시작하기'}
+            </Button>
+          )}
+        </form>
 
         {/* 가게 없는 계정은 모든 화면이 이곳으로 오므로 다른 계정으로 바꿀 수단을 둔다. */}
         {!isEdit && (
           <Button
             type="button"
             variant="ghost"
-            size="md"
-            className="mt-4 h-11 w-full"
+            className={`${SUB_BUTTON} mt-3 w-full`}
             onClick={() => void logout()}
           >
             다른 계정으로 로그인

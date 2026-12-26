@@ -6,12 +6,13 @@ import {
   applyQuietRefresh,
   buildRoundPageData,
   describeRoundAttention,
+  findPastSchedule,
   getRoundAction,
   hasUnsavedRoundEdits,
   isRoundCancelConfirmationValid,
   isRoundEditable,
-  opensOnSchedule,
   readSafeRoundId,
+  resolveCompleteBelow,
   resolveRoundCancelAction,
   resolveRoundCancellationProgress,
 } from './page.logic';
@@ -168,6 +169,11 @@ describe('판매 회차 상세 라우트 경계', () => {
     ).toThrow('회차 상품 식별자 응답이 올바르지 않습니다.');
   });
 
+  it('가게에 0원 상품이 있어도 회차 편집을 막지 않는다(서버가 0원 상품을 받는다)', () => {
+    const free = { ...PRODUCT, id: 'product-free', price: 0 };
+    expect(buildRoundPageData(ROUND, [PRODUCT, free]).products).toEqual([PRODUCT, free]);
+  });
+
   it('중복되거나 손상된 현재 스토어 상품을 폼 데이터로 승격하지 않는다', () => {
     expect(() => buildRoundPageData(ROUND, [PRODUCT, { ...PRODUCT }])).toThrow(
       '가게 상품 응답이 올바르지 않습니다.',
@@ -311,8 +317,32 @@ describe('회차 상세의 저장 먼저 배선', () => {
   });
 
   it('확인창도 저장하지 않은 입력이 있으면 열지 않는다', () => {
-    expect(source).toMatch(/if \(blockUnsavedEdits\(\)\) return;\s+setAction\(availableAction\);/);
+    expect(source).toMatch(
+      /if \(blockUnsavedEdits\(\)\) return;\s*if \(blockPastSchedule\(\)\) return;\s+setAction\(availableAction\);/,
+    );
     expect(source).toMatch(/if \(blockUnsavedEdits\(\)\) return;\s+setCancelOpen\(true\);/);
+  });
+});
+
+describe('지난 시각으로 예약하지 않는다', () => {
+  const at = (iso: string) => Date.parse(iso);
+
+  it('지난 일정을 모두, 한국 시간으로 알린다', () => {
+    expect(findPastSchedule(ROUND.schedule, at('2026-07-18T14:59:00.000Z'))).toBeNull();
+    expect(findPastSchedule(ROUND.schedule, at('2026-07-18T15:00:00.000Z'))).toBe(
+      '주문 시작(7월 19일 (일) 00:00)이 이미 지났어요. 일정을 고쳐 저장한 뒤 예약해 주세요.',
+    );
+    expect(findPastSchedule(ROUND.schedule, at('2026-07-19T16:00:00.000Z'))).toBe(
+      '주문 시작(7월 19일 (일) 00:00), 주문 마감(7월 20일 (월) 00:00)이 이미 지났어요. 일정을 고쳐 저장한 뒤 예약해 주세요.',
+    );
+  });
+
+  it('예약 확인창을 열 때와 요청을 보내기 직전에 확인하고, 판매 예정 회차를 저장할 때도 확인한다', () => {
+    const source = readFileSync(new URL('./page.tsx', import.meta.url), 'utf8');
+    expect(source.match(/blockPastSchedule\(\)/g)).toHaveLength(2);
+    expect(source).toMatch(
+      /round\?\.status === 'SCHEDULED' && findPastSchedule\(input\.schedule, Date\.now\(\)\)/,
+    );
   });
 });
 
@@ -394,25 +424,43 @@ describe('회차 목록 카드의 문제 상자', () => {
   it('멈춘 취소는 회차 화면으로, 배송 보류는 주문 목록으로 보낸다', () => {
     const list = readFileSync(new URL('../page.tsx', import.meta.url), 'utf8');
     expect(list).toMatch(
-      /\{cancellationStuck && \(\s+<ButtonLink\s+render=\{<Link href=\{`\/sale-rounds\//,
+      /\{cancellationStuck && \(\s+<Link href=\{roundHref\(round\)\} className=\{PROBLEM_LINK\}>/,
     );
-    expect(list).toMatch(/\{hasHeldOrders && \(\s+<ButtonLink\s+render=\{<Link href="\/orders/);
+    expect(list).toMatch(/\{hasHeldOrders && \(\s+<Link href="\/orders/);
+    // PC 표에서도 멈춘 취소를 숨기지 않는다.
+    expect(list).toMatch(/describeRoundAttention\(round, Date\.now\(\)\)\.cancellationStuck && \(/);
   });
 });
 
-describe('주문 시작이 지난 회차의 예약', () => {
-  it('주문 시작 시각이 됐거나 지났으면 예약하자마자 열린다', () => {
-    const openAt = Date.parse(ROUND.schedule.orderOpenAt);
-    expect(opensOnSchedule(ROUND, openAt - 1)).toBe(false);
-    expect(opensOnSchedule(ROUND, openAt)).toBe(true);
-    expect(opensOnSchedule(ROUND, openAt + 1)).toBe(true);
+describe('마감한 회차 아래의 회차 완료', () => {
+  const closed = { ...ROUND, status: 'CLOSED' as const, cancellation: null };
+  const read = { waiting: false, unknown: false, stage: 'DELIVERING' as const };
+  const cancelling = (status: 'IN_PROGRESS' | 'LOCAL_FAILED') =>
+    ({ ...closed, cancellation: { status } }) as unknown as SellerSaleRound;
+
+  it('남은 주문이 있으면 작은 버튼과 안내를 둔다', () => {
+    expect(resolveCompleteBelow(closed, read)).toEqual({ button: true, hint: true });
   });
 
-  it('예약 확인 뒤 상태를 바꾸기 전에 한 번 더 묻는다', () => {
-    const page = readFileSync(new URL('./page.tsx', import.meta.url), 'utf8');
-    const ask = page.indexOf('opensOnSchedule(round, Date.now())');
-    expect(ask).toBeGreaterThan(page.indexOf('const handleAction'));
-    expect(ask).toBeLessThan(page.indexOf("changeStatus(roundId, action === 'schedule'"));
-    expect(page).toContain('예약하면 바로 주문이 열리고 더는 고칠 수 없어요.');
+  it.each(['IN_PROGRESS', 'LOCAL_FAILED'] as const)(
+    '회차 취소가 끝나지 않았으면(%s) 둘 다 숨긴다',
+    (status) => {
+      const none = { button: false, hint: false };
+      expect(resolveCompleteBelow(cancelling(status), { ...read, stage: null })).toEqual(none);
+    },
+  );
+
+  it('주문을 읽지 못했으면 안내 글만 뺀다', () => {
+    expect(resolveCompleteBelow(closed, { ...read, unknown: true, stage: null })).toEqual({
+      button: true,
+      hint: false,
+    });
+  });
+
+  it('주문받는 중이거나 읽는 중이거나 완료할 차례면 아래에 두지 않는다', () => {
+    const none = { button: false, hint: false };
+    expect(resolveCompleteBelow({ ...closed, status: 'OPEN' }, read)).toEqual(none);
+    expect(resolveCompleteBelow(closed, { ...read, waiting: true, unknown: true })).toEqual(none);
+    expect(resolveCompleteBelow(closed, { ...read, stage: 'FINISHED' })).toEqual(none);
   });
 });

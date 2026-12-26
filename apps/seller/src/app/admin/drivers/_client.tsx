@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from 'react';
 import { notify } from '@/components/AppToaster';
-import { SegmentedTabs } from '@/components/SegmentedTabs';
 import { normalizeSuspendReason, SuspendReasonField } from '@/components/SuspendReasonMessage';
 import {
   type AdminCommandOutcome,
@@ -10,10 +9,13 @@ import {
   describeAdminCommandOutcome,
   useAdminDrivers,
 } from '@/hooks/useAdmin';
+import { PillTabs } from '../../../components/PillTabs';
 import { AdminConfirmDialog } from '../_components/AdminConfirmDialog';
 import { AdminPageHeader } from '../_components/adminList';
-import { useAdminTodoCountsValue } from '../_components/adminTodoContext';
+import { useAdminWork } from '../_components/adminWorkContext';
 import { LoadMoreFooter } from '../_components/LoadMoreFooter';
+import { RefreshButton } from '../_components/RefreshButton';
+import { useAdminUrlFilters } from '../_components/useAdminUrlFilters';
 import { ActiveDeliveryNotice } from './_components/ActiveDeliveryNotice';
 import { DriverList } from './_components/DriverList';
 import { PendingDrivers } from './_components/PendingDrivers';
@@ -25,10 +27,13 @@ import {
   describeDriverConfirm,
   filterByTab,
   type PendingAction,
+  readDriverFilters,
 } from './_lib';
 
 export default function DriversClient() {
-  const [tab, setTab] = useState<DriverTableTab>('all');
+  // 탭은 주소에 남겨 새로고침하거나 돌아와도 그대로다.
+  const [{ tab }, setFilters] = useAdminUrlFilters(readDriverFilters);
+  const setTab = (next: DriverTableTab) => setFilters({ tab: next });
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [reason, setReason] = useState('');
@@ -49,7 +54,7 @@ export default function DriversClient() {
 
   const drivers = useMemo(() => filterByTab(allDrivers, tab), [allDrivers, tab]);
   const pendingDrivers = useMemo(() => filterByTab(allDrivers, 'pending'), [allDrivers]);
-  const todo = useAdminTodoCountsValue();
+  const { counts: todo } = useAdminWork();
 
   const runPending = async () => {
     if (!pending) return;
@@ -110,8 +115,7 @@ export default function DriversClient() {
 
   return (
     <div>
-      {/* ② 방향(design-direction.md §5 어드민 "기사", §8 D7): 명사 하나의 h1과 지금 기준 한 줄.
-          회차 배송지 수는 데이터가 없어 활동 중·정지 인원만 쓴다(불러온 기사 기준). */}
+      {/* 회차 배송지 수는 데이터가 없어 활동 중·정지 인원만 쓴다(불러온 기사 기준). */}
       <AdminPageHeader
         title="기사"
         subline={
@@ -122,6 +126,7 @@ export default function DriversClient() {
             </>
           ) : undefined
         }
+        action={<RefreshButton loading={loading} onClick={reload} />}
       />
 
       {ready && (
@@ -140,16 +145,8 @@ export default function DriversClient() {
         />
       )}
 
-      <div className="mb-2">
-        <SegmentedTabs<DriverTableTab>
-          tabs={tabs}
-          value={tab}
-          onChange={setTab}
-          layout="scroll"
-          variant="underline"
-          surface="paper"
-          ariaLabel="기사 상태"
-        />
+      <div className="mb-3">
+        <PillTabs<DriverTableTab> tabs={tabs} value={tab} onChange={setTab} ariaLabel="기사 상태" />
       </div>
 
       <DriverList

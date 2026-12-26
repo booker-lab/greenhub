@@ -5,6 +5,7 @@ import { notify } from '@/components/AppToaster';
 import { describeListCap, type IssuedInvite, useAdminInvite } from '@/hooks/useAdmin';
 import { AdminConfirmDialog } from '../_components/AdminConfirmDialog';
 import { AdminPageHeader } from '../_components/adminList';
+import { RefreshButton } from '../_components/RefreshButton';
 import { InviteGenerator } from './_components/InviteGenerator';
 import { InviteHistoryTable } from './_components/InviteHistoryTable';
 import { ManualCopyModal } from './_components/ManualCopyModal';
@@ -80,10 +81,13 @@ export default function AdminInviteClient() {
     void copy(lastToken.token);
   };
 
-  // ② 방향(design-direction.md §5 어드민, §8 D7): 명사 하나의 h1과 지금 기준 한 줄, 발급 내역은 다른 목록과 같은 표.
   return (
     <div>
-      <AdminPageHeader title="초대" subline="판매자 초대 링크를 만들고 발급한 링크를 확인합니다." />
+      <AdminPageHeader
+        title="초대"
+        subline="판매자 초대 링크를 만들고 발급한 링크를 확인합니다."
+        action={<RefreshButton loading={loading} onClick={reload} />}
+      />
 
       <InviteGenerator
         generating={generating}
@@ -98,7 +102,7 @@ export default function AdminInviteClient() {
         onCopy={handleCopy}
       />
 
-      <h2 className="m-0 mb-1 text-[18px] leading-[26px] font-bold text-foreground">발급 내역</h2>
+      <h2 className="m-0 mb-2 px-1 text-[17px] leading-[1.5] font-bold">발급 내역</h2>
       <InviteHistoryTable
         invites={invites}
         loading={loading}
@@ -110,9 +114,7 @@ export default function AdminInviteClient() {
         onRevoke={setPendingRevoke}
       />
       {cap !== null && !loading && error === null && (
-        <p className="m-0 mt-3 text-[13px] leading-[18px] text-[var(--color-text-secondary)]">
-          {describeListCap(cap)}
-        </p>
+        <p className="m-0 mt-3 px-1 text-xs text-muted-foreground">{describeListCap(cap)}</p>
       )}
       <ManualCopyModal link={manualLink} onClose={closeManual} />
       <AdminConfirmDialog

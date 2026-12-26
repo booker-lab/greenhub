@@ -7,13 +7,12 @@ import { useSession } from 'next-auth/react';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
-import { LoadingState } from '@/components/StateViews';
+import { ErrorState, LoadingState } from '@/components/StateViews';
 import { ApiError, apiJson } from '@/lib/api';
+import { useTokenRef } from '@/lib/use-token-ref';
 import { Button } from '../../../../components/Button';
 import { Field, FieldLabel } from '../../../../components/Field';
 
-// ① 외형 유지(UI 교체 P4): Mantine Container(sm)·Paper(lg·sm·lg)·Stack(md)·TextInput(radius xl)·Text·Button과 같은 값.
-// 라벨은 Mantine처럼 inline-block이다(글자 뒤에 붙인 "(선택)"과 사이가 한 칸). 필수 칸의 빨간 별표는 FieldLabel required가 하나만 붙인다.
 const TEXT = 'm-0 p-0 text-base font-normal';
 
 const INVALID_HUB_ADDRESS_MESSAGE =
@@ -50,9 +49,12 @@ export default function EditHubPage() {
 
   const storeId = session?.user.storeId;
   const token = session?.user.accessToken;
+  // 토큰 갱신만으로 거점을 다시 읽어 고치던 내용을 덮지 않는다.
+  const { tokenRef, hasToken } = useTokenRef(token);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [error, setError] = useState('');
   const [form, setForm] = useState({
     name: '',
@@ -62,13 +64,13 @@ export default function EditHubPage() {
   });
 
   const fetchHub = useCallback(async () => {
-    if (!storeId || !token || !hubId) return;
+    if (!storeId || !hasToken || !hubId) return;
     setLoading(true);
-    setError('');
+    setLoadError('');
     try {
       const hub = await apiJson<Hub>(
         `/stores/${apiPathSegment(storeId)}/hubs/${apiPathSegment(hubId)}`,
-        token,
+        tokenRef.current,
       );
       setForm({
         name: hub.name,
@@ -77,11 +79,11 @@ export default function EditHubPage() {
         operatingHours: hub.operatingHours ?? '',
       });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '거점 정보를 불러올 수 없습니다');
+      setLoadError(err instanceof ApiError ? err.message : '거점 정보를 불러오지 못했어요');
     } finally {
       setLoading(false);
     }
-  }, [storeId, token, hubId]);
+  }, [storeId, hasToken, tokenRef, hubId]);
 
   useEffect(() => {
     fetchHub();
@@ -120,7 +122,7 @@ export default function EditHubPage() {
     <PageShell>
       <PageHeader title="거점 수정" onBack={() => router.back()} />
 
-      <div className="mx-auto max-w-[720px] px-4 py-4">
+      <div className="mx-auto max-w-[720px] px-3.5 py-4">
         {!hubId ? (
           <p
             className={TEXT}
@@ -130,8 +132,10 @@ export default function EditHubPage() {
           </p>
         ) : loading ? (
           <LoadingState />
+        ) : loadError ? (
+          <ErrorState text={loadError} onRetry={fetchHub} retryLabel="다시 불러오기" />
         ) : (
-          <div className="block rounded-[16px] bg-card p-5">
+          <div className="block rounded-card bg-card p-[18px]">
             <form onSubmit={handleSubmit}>
               <div className="flex flex-col items-stretch justify-start gap-4">
                 <Field>
@@ -145,7 +149,7 @@ export default function EditHubPage() {
                     onChange={handleChange}
                     required
                     placeholder="예: 강남 거점"
-                    className="h-11 rounded-xl"
+                    className="h-12 rounded-[14px] px-3.5 text-base"
                   />
                 </Field>
 
@@ -160,7 +164,7 @@ export default function EditHubPage() {
                     onChange={handleChange}
                     required
                     placeholder="거점 주소"
-                    className="h-11 rounded-xl"
+                    className="h-12 rounded-[14px] px-3.5 text-base"
                   />
                 </Field>
 
@@ -174,7 +178,7 @@ export default function EditHubPage() {
                     value={form.addressDetail}
                     onChange={handleChange}
                     placeholder="동/호수, 층 등"
-                    className="h-11 rounded-xl"
+                    className="h-12 rounded-[14px] px-3.5 text-base"
                   />
                 </Field>
 
@@ -188,7 +192,7 @@ export default function EditHubPage() {
                     value={form.operatingHours}
                     onChange={handleChange}
                     placeholder="예: 09:00~18:00"
-                    className="h-11 rounded-xl"
+                    className="h-12 rounded-[14px] px-3.5 text-base"
                   />
                 </Field>
 
@@ -205,8 +209,7 @@ export default function EditHubPage() {
                   type="submit"
                   disabled={saving}
                   size="md"
-                  className="mt-2.5 h-11 w-full"
-                  style={{ backgroundColor: 'var(--primary)' }}
+                  className="mt-2.5 h-[54px] w-full rounded-[16px] text-[17px] font-extrabold"
                 >
                   {saving ? '저장 중...' : '변경 저장'}
                 </Button>

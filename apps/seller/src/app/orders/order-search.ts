@@ -1,50 +1,68 @@
 import type { Order } from '@greenhub/shared';
 
-/** 서버 전화 검색을 부르는 최소 숫자 수 — API `normalizeSellerPhoneSearch`와 같은 값 */
-export const PHONE_SEARCH_MIN_DIGITS = 4;
-const PHONE_SEARCH_MAX_DIGITS = 20;
+/** 서버 검색을 부르는 글자 수(띄어쓰기를 뺀 최소, 전체 최대) — API `seller-order-search.ts`와 같은 값 */
+const SERVER_SEARCH_MIN_LENGTH = 2;
+const SERVER_SEARCH_MAX_LENGTH = 50;
 
 /**
- * 목록 응답에는 전화번호가 없다. 검색어가 숫자·하이픈·공백·괄호·+로만 되어 있고
- * 숫자가 4~20자리면 서버 전화 검색에 보낼 숫자를 돌려준다. 아니면 null(서버 호출 안 함).
+ * 목록 응답에는 전화번호와 주소가 없어 서버가 견준다. 서버에 보낼 검색어를 돌려주고,
+ * 한 글자이거나(쉼표는 세지 않는다) 너무 길면 null(서버 호출 안 함)이다.
  */
-export function phoneSearchDigits(query: string): string | null {
+export function serverSearchQuery(query: string): string | null {
   const trimmed = query.trim();
-  if (!trimmed || !/^[\d\s\-+().]+$/.test(trimmed)) return null;
-  const digits = trimmed.replace(/\D/g, '');
-  if (digits.length < PHONE_SEARCH_MIN_DIGITS || digits.length > PHONE_SEARCH_MAX_DIGITS) {
-    return null;
-  }
-  return digits;
+  if (compact(trimmed).replace(/,/g, '').length < SERVER_SEARCH_MIN_LENGTH) return null;
+  return trimmed.length > SERVER_SEARCH_MAX_LENGTH ? null : trimmed;
 }
 
 function compact(value: string): string {
   return value.replace(/\s+/g, '').toLowerCase();
 }
 
+/** 검색 중인지. 빈칸만 있으면 검색이 아니다. */
+export const isOrderSearch = (query: string): boolean => compact(query) !== '';
+
 /**
  * 통합 검색 한 칸 — 손님 이름·주문번호는 목록 데이터로 바로 비교하고,
- * 전화는 서버가 찾아 준 주문 id(phoneMatchIds)에 들어 있는지로 판단한다.
+ * 전화번호와 주소는 서버가 찾아 준 주문 id(serverMatchIds)에 들어 있는지로 판단한다.
  * 검색어가 비어 있으면 항상 통과한다.
  */
 export function matchesOrderSearch(
   order: Pick<Order, 'id' | 'buyerName' | 'orderNumber'>,
   query: string,
-  phoneMatchIds?: ReadonlySet<string> | null,
+  serverMatchIds?: ReadonlySet<string> | null,
 ): boolean {
   const q = compact(query);
   if (!q) return true;
   if (order.buyerName && compact(order.buyerName).includes(q)) return true;
   const orderNumber = order.orderNumber ?? `#${order.id.slice(-8).toUpperCase()}`;
   if (compact(orderNumber).includes(q)) return true;
-  return phoneMatchIds?.has(order.id) ?? false;
+  return serverMatchIds?.has(order.id) ?? false;
 }
 
 export function filterOrdersBySearch<T extends Pick<Order, 'id' | 'buyerName' | 'orderNumber'>>(
   orders: T[],
   query: string,
-  phoneMatchIds?: ReadonlySet<string> | null,
+  serverMatchIds?: ReadonlySet<string> | null,
 ): T[] {
-  if (!compact(query)) return orders;
-  return orders.filter((order) => matchesOrderSearch(order, query, phoneMatchIds));
+  if (!isOrderSearch(query)) return orders;
+  return orders.filter((order) => matchesOrderSearch(order, query, serverMatchIds));
+}
+
+/**
+ * "맞는 주문이 없다"고 말해도 되는지. 아직 읽는 중이거나 하나라도 읽지 못했으면 없는 것이 아니라 모르는 것이다.
+ */
+export function canSayNoOrders({
+  found,
+  loading,
+  readFailed,
+  search,
+}: {
+  found: number;
+  loading: boolean;
+  /** 주문 목록이나 끝난 주문을 읽지 못했다. */
+  readFailed: boolean;
+  /** 검색 중이면 전화번호·주소 검색의 상태. */
+  search: { searching: boolean; error: boolean } | null;
+}): boolean {
+  return found === 0 && !loading && !readFailed && !search?.searching && !search?.error;
 }

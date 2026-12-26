@@ -1,228 +1,155 @@
 'use client';
 
-import type { Product } from '@greenhub/shared';
-import { ChevronRight, RefreshCcw } from 'lucide-react';
+import type { Product, SaleRound } from '@greenhub/shared';
+import { RefreshCcw } from 'lucide-react';
 import Link from 'next/link';
-import { Fragment } from 'react';
 import type { OrderGroup } from '@/app/orders/_constants';
-import type { Summary } from '@/app/settlements/_constants';
-import { DashboardCard } from '@/components/DashboardCard';
-import type { DashboardSummaryData } from '@/hooks/useDashboardSummary.recovery';
-import {
-  resolveDashboardSummaryAmountText,
-  resolveDashboardSummaryView,
-} from '@/hooks/useDashboardSummary.recovery';
+import { buildOrdersHref } from '@/app/orders/orders-deep-link';
+import { PayoutLines } from '@/app/settlements/_components/PayoutLines';
+import { toKRW } from '@/app/settlements/_lib';
+import { CardLink, StatCard, WorkCard } from '@/components/WorkCard';
+import type { PayoutAccountStatus } from '@/hooks/usePayoutAccountStatus.state';
+import type { UseReceivableResult } from '@/hooks/useReceivable';
 import { Button } from '../../components/Button';
 
-// ① 외형 유지(UI 교체 P4): Mantine Text·Group·Stack·UnstyledButton·Button과 같은 값을 Tailwind로 그린다.
-// Group은 가로 flex(줄바꿈, 가운데 정렬), Stack은 세로 flex(늘임)이고 gap xs는 10px, lg는 20px이다.
-const TEXT = 'm-0 p-0 text-base font-normal';
-const UNSTYLED_BUTTON =
-  'cursor-pointer appearance-none border-0 bg-transparent p-0 text-start text-base text-inherit no-underline [-webkit-tap-highlight-color:transparent] [touch-action:manipulation]';
+const NOTE = 'm-0 mt-2 text-sm break-keep text-muted-foreground';
+
+function RetryButton({ onRetry }: { onRetry?: () => void }) {
+  if (!onRetry) return null;
+  return (
+    <Button variant="outline-gray" onClick={onRetry} className="mt-2.5 h-11">
+      <RefreshCcw className="size-4" data-icon="inline-start" />
+      다시 조회
+    </Button>
+  );
+}
 
 // ─── 주문 처리 현황 카드 ──────────────────────────────────────────
 
-interface PipelineStep {
-  group: OrderGroup;
-  label: string;
-  href: string;
-}
-
-const PIPELINE: PipelineStep[] = [
-  { group: 'ACTION_REQUIRED', label: '처리 필요', href: '/orders?tab=ACTION_REQUIRED' },
-  { group: 'WAITING', label: '대기 중', href: '/orders?tab=WAITING' },
-  { group: 'IN_DELIVERY', label: '배송 중', href: '/orders?tab=IN_DELIVERY' },
-  { group: 'DONE', label: '완료', href: '/orders?tab=DONE' },
+const PIPELINE: ReadonlyArray<{ group: OrderGroup; label: string }> = [
+  { group: 'ACTION_REQUIRED', label: '확인 필요' },
+  { group: 'WAITING', label: '준비 중' },
+  { group: 'IN_DELIVERY', label: '배송 중' },
+  { group: 'DONE', label: '완료' },
+  { group: 'CANCELLED', label: '취소' },
 ];
 
-/** 건수가 null이면 아직 받지 못했거나 받지 못한 것이다 — 0건으로 속이지 않고 '—'로 보인다. */
+/** 가게 전체 주문 건수. null이면 아직 받지 못했거나 받지 못한 것이다 — 0건으로 속이지 않고 '—'로 보인다. */
 export function OrderStatusCard({
   groupCounts,
 }: {
   groupCounts: Record<OrderGroup, number | null>;
 }) {
   return (
-    <DashboardCard title="주문 처리 현황" moreHref="/orders">
-      <div className="flex flex-row flex-nowrap items-start justify-start gap-0.5">
-        {PIPELINE.map((step, i) => {
-          const count = groupCounts[step.group];
-          return (
-            <Fragment key={step.group}>
-              {i > 0 && (
-                <ChevronRight
-                  size={14}
-                  color="var(--color-text-disabled)"
-                  style={{ flexShrink: 0, marginTop: 8 }}
-                />
-              )}
-              <Link href={step.href} className={UNSTYLED_BUTTON} style={{ flex: 1, minWidth: 0 }}>
-                <div className="flex flex-col items-center justify-start gap-0.5">
-                  <p
-                    className={TEXT}
-                    style={{
-                      fontSize: 'var(--font-size-2xl)',
-                      fontWeight: 'var(--fw-bold)',
-                      lineHeight: 1,
-                      color: 'var(--color-text)',
-                    }}
-                  >
-                    {count ?? '—'}
-                  </p>
-                  <p
-                    className={TEXT}
-                    style={{
-                      fontSize: 'var(--font-size-sm)',
-                      color: 'var(--color-text-secondary)',
-                      textAlign: 'center',
-                    }}
-                  >
-                    {step.label}
-                  </p>
-                </div>
-              </Link>
-            </Fragment>
-          );
-        })}
+    <WorkCard title="전체 주문" aside={<CardLink href="/orders">모두 보기</CardLink>}>
+      <div className="mt-2 grid grid-cols-5 gap-1">
+        {PIPELINE.map(({ group, label }) => (
+          <Link
+            key={group}
+            href={buildOrdersHref({ tab: group })}
+            className="flex min-h-11 flex-col items-start justify-center rounded-[14px] px-1 py-2 text-foreground no-underline hover:bg-(--color-surface-muted)"
+          >
+            <span className="text-xs whitespace-nowrap text-muted-foreground">{label}</span>
+            <span
+              className={`text-lg leading-tight font-extrabold tabular-nums ${groupCounts[group] ? '' : 'text-muted-foreground'}`}
+            >
+              {groupCounts[group] ?? '—'}
+            </span>
+          </Link>
+        ))}
       </div>
-      <p
-        className={TEXT}
-        style={{
-          fontSize: 'var(--font-size-sm)',
-          color: 'var(--color-text-secondary)',
-          marginTop: 10,
-        }}
-      >
-        취소 {groupCounts.CANCELLED ?? '—'}건
-      </p>
-    </DashboardCard>
+    </WorkCard>
   );
 }
 
-// ─── 정산 현황 카드 ──────────────────────────────────────────────
-// 정산 조회 실패를 정상 0원으로 표시하지 않는다.
-// 첫 실패는 "—" + 오류 + retry, stale은 이전 금액 + 갱신 실패 표시.
+// ─── 받을 돈 카드 ─────────────────────────────────────────────────
 
-export function SettlementCard({
-  summary,
+/** 정산 화면과 같은 말·같은 기준의 받을 돈. 받지 못한 금액을 0원으로 보이지 않는다. */
+export function ReceivableSummaryCard({
+  receivable,
+  account,
   loading,
   error,
-  hasLoaded,
-  onRetry,
-}: {
-  summary: Summary | null;
-  loading: boolean;
-  error: string | null;
-  hasLoaded?: boolean;
-  onRetry?: () => void;
-}) {
-  const effectiveHasLoaded = hasLoaded ?? summary !== null;
-  const view = resolveDashboardSummaryView({
-    hasLoaded: effectiveHasLoaded,
-    loading,
-    error,
-  });
-  const amountText = resolveDashboardSummaryAmountText({
-    summary: summary as unknown as DashboardSummaryData | null,
-    view,
-  });
-
-  if (view === 'LOADING') {
-    return (
-      <DashboardCard title="정산 현황" moreHref="/settlements">
-        <p
-          className={TEXT}
-          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-        >
-          불러오는 중…
-        </p>
-      </DashboardCard>
-    );
-  }
-
-  if (view === 'READ_FAILED') {
-    return (
-      <DashboardCard title="정산 현황" moreHref="/settlements">
-        <div className="flex flex-col items-stretch justify-start gap-2.5">
-          <div className="flex flex-row flex-wrap items-center justify-between gap-4">
-            <p
-              className={TEXT}
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-            >
-              오늘 정산 예정
-            </p>
-            <p
-              className={TEXT}
-              style={{
-                fontSize: 'var(--font-size-md)',
-                fontWeight: 'var(--fw-bold)',
-                color: 'var(--color-text-secondary)',
-              }}
-            >
-              —
-            </p>
-          </div>
-          <p
-            className={TEXT}
-            role="alert"
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-          >
-            {error ?? '정산 정보를 불러오지 못했습니다.'}
-          </p>
-          {onRetry && (
-            <Button size="xs" variant="light-destructive" onClick={onRetry} className="self-start">
-              <RefreshCcw className="size-3.5" data-icon="inline-start" />
-              다시 조회
-            </Button>
-          )}
-        </div>
-      </DashboardCard>
-    );
-  }
-
-  const isStale = view === 'STALE';
+  retry,
+}: UseReceivableResult & { account: PayoutAccountStatus }) {
+  const round = receivable?.round ?? null;
+  const main = receivable && (round ? receivable.current : receivable.earlier);
   return (
-    <DashboardCard title="정산 현황" moreHref="/settlements">
-      <div className="flex flex-row flex-wrap items-center justify-between gap-4">
-        <p
-          className={TEXT}
-          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-        >
-          오늘 정산 예정
+    <WorkCard
+      title={round || !receivable ? '이번 회차 받을 돈' : '받을 돈'}
+      aside={<CardLink href="/settlements">정산 보기</CardLink>}
+    >
+      {round && <p className="m-0 text-sm break-keep text-muted-foreground">{round.name}</p>}
+      {main ? (
+        <p className="m-0 mt-1 text-[28px] leading-[1.3] font-extrabold tracking-[-0.03em] tabular-nums">
+          {toKRW(main.receivable.net)}
         </p>
-        <p
-          className={TEXT}
-          style={{
-            fontSize: 'var(--font-size-md)',
-            fontWeight: 'var(--fw-bold)',
-            color: 'var(--color-text)',
-          }}
-        >
-          {amountText}
+      ) : (
+        <p className="m-0 mt-1 text-sm text-muted-foreground">
+          {error && !loading ? '받을 돈을 불러오지 못했어요.' : '불러오는 중…'}
         </p>
-      </div>
-      {isStale && (
-        <div className="mt-2.5 flex flex-col items-stretch justify-start gap-2.5">
-          <p
-            className={TEXT}
-            role="alert"
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-          >
-            최신 정보를 확인하지 못했습니다. 이전 정보입니다.
-          </p>
-          {/* ② "이전 정보" 재조회는 노란 면 대신 중립 외곽선(2026-11-01 결정: 노랑은 마감에만). */}
-          {onRetry && (
-            <Button size="xs" variant="outline-gray" onClick={onRetry} className="self-start">
-              <RefreshCcw className="size-3.5" data-icon="inline-start" />
-              다시 조회
-            </Button>
-          )}
-        </div>
       )}
-    </DashboardCard>
+      {main && <PayoutLines totals={main} account={account} className="mt-0.5 text-sm font-bold" />}
+      {!!main?.held.count && (
+        <p className={NOTE}>
+          지급 보류 {main.held.count.toLocaleString()}건 {toKRW(main.held.net)}은 뺐어요.
+        </p>
+      )}
+      {error && !loading && (
+        <>
+          {main && (
+            <p role="alert" className={NOTE}>
+              최신 정산을 확인하지 못했어요. 이전 금액이에요.
+            </p>
+          )}
+          <RetryButton onRetry={retry} />
+        </>
+      )}
+    </WorkCard>
   );
 }
 
-// ─── 상품 현황 카드 ──────────────────────────────────────────────
+// ─── PC 숫자 줄 ──────────────────────────────────────────────────
+
+/** 회차의 배송지·꽃·보류와 받을 돈(PC 전용 한 줄). */
+export function RoundStatRow({
+  round,
+  heldCount,
+  receivable,
+}: {
+  round: SaleRound;
+  /** 이 회차의 배송 보류. 주문을 받지 못했으면 null이고 숫자 대신 '—'로 보인다. */
+  heldCount: number | null;
+  /** 이 회차의 받을 돈 글자. 다른 회차의 돈이거나 받지 못했으면 받을 돈 카드가 보이므로 넣지 않는다(null). */
+  receivable: string | null;
+}) {
+  const { counters, limits } = round;
+  return (
+    <div
+      className={`grid gap-3 ${receivable === null ? 'grid-cols-3' : 'grid-cols-[1fr_1fr_1fr_1.35fr]'}`}
+    >
+      <StatCard
+        label="배송지"
+        value={`${counters.orderedDeliveryAddresses.toLocaleString()} / ${limits.maxDeliveryAddresses.toLocaleString()}`}
+      />
+      <StatCard
+        label="꽃"
+        value={`${counters.orderedItemQuantity.toLocaleString()} / ${limits.maxItemQuantity.toLocaleString()}`}
+      />
+      <StatCard
+        label="보류"
+        value={heldCount === null ? '—' : `${heldCount.toLocaleString()}건`}
+        problem={!!heldCount}
+        href={buildOrdersHref({ tab: 'ACTION_REQUIRED', heldOnly: true, roundId: round.id })}
+      />
+      {receivable !== null && (
+        <StatCard label="이번 회차 받을 돈" value={receivable} href="/settlements" />
+      )}
+    </div>
+  );
+}
+
+// ─── 상품 카드 ───────────────────────────────────────────────────
 // 상품 조회 실패·로딩 중을 정상 0건으로 표시하지 않는다.
 // 첫 실패는 counts 대신 오류 + retry, stale은 이전 수치 + 갱신 실패 표시.
 
@@ -239,101 +166,30 @@ export function ProductStatusCard({
   hasLoaded: boolean;
   onRetry?: () => void;
 }) {
-  if (!hasLoaded && loading) {
-    return (
-      <DashboardCard title="상품 현황" moreHref="/products">
-        <p
-          className={TEXT}
-          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-        >
-          불러오는 중…
-        </p>
-      </DashboardCard>
-    );
-  }
-
-  if (error && !hasLoaded) {
-    return (
-      <DashboardCard title="상품 현황" moreHref="/products">
-        <div className="flex flex-col items-stretch justify-start gap-2.5">
-          <p
-            className={TEXT}
-            role="alert"
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-          >
-            상품 정보를 불러오지 못했습니다.
-          </p>
-          {onRetry && (
-            <Button size="xs" variant="light-destructive" onClick={onRetry} className="self-start">
-              <RefreshCcw className="size-3.5" data-icon="inline-start" />
-              다시 조회
-            </Button>
-          )}
-        </div>
-      </DashboardCard>
-    );
-  }
-
   const activeCount = products.filter((p) => p.isActive).length;
   const inactiveCount = products.length - activeCount;
-  const isStale = hasLoaded && error !== null;
+
   return (
-    <DashboardCard title="상품 현황" moreHref="/products">
-      <div className="flex flex-row flex-wrap items-center justify-start gap-5">
-        <div className="flex flex-row flex-wrap items-center justify-start gap-1.5">
-          <p
-            className={TEXT}
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-          >
-            판매 중
-          </p>
-          <p
-            className={TEXT}
-            style={{ fontSize: 'var(--font-size-md)', fontWeight: 'var(--fw-bold)' }}
-          >
-            {activeCount}
-          </p>
-        </div>
-        <p className={TEXT} style={{ color: 'var(--color-text-secondary)' }}>
-          ·
+    <WorkCard title="상품" aside={<CardLink href="/products">상품 보기</CardLink>}>
+      {hasLoaded ? (
+        <p className="m-0 mt-1 tabular-nums">
+          판매 중 <strong className="font-bold">{activeCount}</strong>
+          <span className="text-muted-foreground"> · </span>
+          비활성 <strong className="font-bold">{inactiveCount}</strong>
         </p>
-        <div className="flex flex-row flex-wrap items-center justify-start gap-1.5">
-          <p
-            className={TEXT}
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-          >
-            비활성
-          </p>
-          <p
-            className={TEXT}
-            style={{
-              fontSize: 'var(--font-size-md)',
-              fontWeight: 'var(--fw-bold)',
-              color: 'var(--color-text)',
-            }}
-          >
-            {inactiveCount}
-          </p>
-        </div>
-      </div>
-      {isStale && (
-        <div className="mt-2.5 flex flex-col items-stretch justify-start gap-2.5">
-          <p
-            className={TEXT}
-            role="alert"
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-          >
-            최신 정보를 확인하지 못했습니다. 이전 수치입니다.
-          </p>
-          {/* ② "이전 정보" 재조회는 노란 면 대신 중립 외곽선(2026-11-01 결정: 노랑은 마감에만). */}
-          {onRetry && (
-            <Button size="xs" variant="outline-gray" onClick={onRetry} className="self-start">
-              <RefreshCcw className="size-3.5" data-icon="inline-start" />
-              다시 조회
-            </Button>
-          )}
-        </div>
+      ) : (
+        !error && loading && <p className={NOTE}>불러오는 중…</p>
       )}
-    </DashboardCard>
+      {error && (
+        <>
+          <p role="alert" className={NOTE}>
+            {hasLoaded
+              ? '최신 정보를 확인하지 못했습니다. 이전 수치입니다.'
+              : '상품 정보를 불러오지 못했습니다.'}
+          </p>
+          <RetryButton onRetry={onRetry} />
+        </>
+      )}
+    </WorkCard>
   );
 }

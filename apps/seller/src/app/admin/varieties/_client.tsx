@@ -7,6 +7,7 @@ import { useLeaveGuard } from '@/components/useLeaveGuard';
 import { useAdminList } from '@/hooks/useAdmin';
 import { ApiError, apiJson } from '@/lib/api';
 import { AdminPageHeader } from '../_components/adminList';
+import { RefreshButton } from '../_components/RefreshButton';
 import { VarietiesTable } from './_components/VarietiesTable';
 import { VarietyEditor } from './_components/VarietyEditor';
 import {
@@ -14,8 +15,8 @@ import {
   describeVarietyDogamValidationError,
   hasVarietyDogamEdits,
   toggleVarietyOccasion,
-  validateVarietyDogam,
   type VarietyDogamForm,
+  validateVarietyDogam,
 } from './_lib';
 
 export default function AdminVarietiesClient() {
@@ -79,14 +80,10 @@ export default function AdminVarietiesClient() {
     setSaveError(null);
     try {
       // 도감 칸만 보낸다(다른 품종 속성은 건드리지 않는다). careGuide는 세 칸을 함께 보내 통째로 바뀐다.
-      const saved = await apiJson<Variety>(
-        `/varieties/${encodeURIComponent(selected.id)}`,
-        token,
-        {
-          method: 'PATCH',
-          body: JSON.stringify(validated.payload),
-        },
-      );
+      const saved = await apiJson<Variety>(`/varieties/${encodeURIComponent(selected.id)}`, token, {
+        method: 'PATCH',
+        body: JSON.stringify(validated.payload),
+      });
       if (selectedIdRef.current === selected.id) fillForm(saved);
       notify({
         color: 'brand',
@@ -110,8 +107,9 @@ export default function AdminVarietiesClient() {
       <AdminPageHeader
         title="품종 도감"
         subline="품종마다 한 번 쓰는 소개·키우는 법·이럴 때 좋아요입니다. 저장한 내용은 같은 품종을 쓰는 상품의 고객 상세페이지에 함께 보입니다."
+        action={<RefreshButton loading={loading} onClick={reload} />}
       />
-      <div className="grid grid-cols-1 gap-4 min-[1101px]:grid-cols-[minmax(240px,320px)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(240px,340px)_minmax(0,1fr)]">
         <section aria-label="품종 목록" className="min-w-0">
           <VarietiesTable
             varieties={varieties}
@@ -122,10 +120,7 @@ export default function AdminVarietiesClient() {
             onRetry={reload}
           />
         </section>
-        <section
-          aria-label="품종 도감 편집"
-          className="min-w-0 border-t border-rule pt-4 min-[1101px]:border-t-0 min-[1101px]:border-l min-[1101px]:pt-0 min-[1101px]:pl-4"
-        >
+        <section aria-label="품종 도감 편집" className="min-w-0 rounded-card bg-card p-[18px]">
           {selected && form ? (
             <VarietyEditor
               variety={selected}
@@ -144,9 +139,7 @@ export default function AdminVarietiesClient() {
               onSave={handleSave}
             />
           ) : (
-            <p className="m-0 text-[15px] leading-[22px] text-[var(--color-text-secondary)]">
-              목록에서 편집할 품종을 고르세요.
-            </p>
+            <p className="m-0 text-base text-muted-foreground">목록에서 편집할 품종을 고르세요.</p>
           )}
         </section>
       </div>
