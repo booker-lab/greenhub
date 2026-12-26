@@ -25,7 +25,10 @@ const FEE_STEP = 1000;
 const CONTROL =
   'flex h-[17px] w-full flex-[0_0_50%] cursor-pointer appearance-none items-center justify-center border-0 border-s border-solid border-s-input bg-transparent p-0 text-ui-ink hover:bg-ui-gray-0 disabled:cursor-not-allowed disabled:bg-transparent disabled:text-ui-gray-5 disabled:opacity-60';
 
-/** Mantine NumberInput(min 0, step 1000, 천 단위 ',', 끝에 '원', 위·아래 버튼). */
+/**
+ * 재배송비 칸(위·아래 버튼 1,000원씩). 손으로 고친 글자를 숫자로 바꾸거나 쉼표를 넣어 다시 쓰지 않는다.
+ * 다시 쓰면 커서가 끝으로 튀고 지우기가 먹지 않는다. 단위(원)는 입력값에 넣지 않고 옆에 보인다.
+ */
 export function FeeInput({
   id,
   value,
@@ -40,9 +43,7 @@ export function FeeInput({
   describedBy?: string;
   onChange: (value: string | number) => void;
 }) {
-  const current = typeof value === 'number' ? value : value === '' ? null : Number(value);
-  const display =
-    current === null || Number.isNaN(current) ? '' : `${current.toLocaleString('en-US')}원`;
+  const current = value === '' ? null : Number(value);
   const step = (direction: 1 | -1) => {
     const next = Math.max(0, (current ?? 0) + direction * FEE_STEP);
     onChange(next);
@@ -52,16 +53,18 @@ export function FeeInput({
       <Input
         id={id}
         type="text"
-        inputMode="decimal"
-        value={display}
+        inputMode="numeric"
+        value={String(value)}
         disabled={disabled}
         aria-describedby={describedBy}
-        onChange={(event) => {
-          const digits = event.currentTarget.value.replace(/[^0-9]/g, '');
-          onChange(digits === '' ? '' : Number(digits));
-        }}
-        className="pe-6 leading-[34px]"
+        onChange={(event) => onChange(event.currentTarget.value.replace(/[^0-9]/g, ''))}
+        className="pe-12 leading-[34px]"
       />
+      <span
+        className={`pointer-events-none absolute end-7 top-px bottom-px flex items-center text-sm ${disabled ? 'text-ui-gray-5' : 'text-ui-ink'}`}
+      >
+        원
+      </span>
       <div
         className="absolute end-px top-px bottom-px z-[1] flex w-6 items-center justify-center rounded-e-lg text-ui-gray-6"
         style={{ pointerEvents: disabled ? 'none' : undefined }}
