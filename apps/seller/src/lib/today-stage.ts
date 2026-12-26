@@ -128,11 +128,12 @@ const DAY_TIME = new Intl.DateTimeFormat('ko-KR', {
   month: 'long',
   day: 'numeric',
   weekday: 'short',
-  hour: 'numeric',
+  hour: '2-digit',
   minute: '2-digit',
+  hour12: false,
 });
 
 /** 예: "목요일" */
 export const formatWeekday = (value: string) => WEEKDAY.format(new Date(value));
-/** 예: "10월 2일 (금) 오전 9:00" */
+/** 예: "10월 2일 (금) 09:00". 회차의 자정 마감이 "오전 12:00"으로 보이지 않게 회차 화면과 같은 24시간 표기를 쓴다. */
 export const formatDayTime = (value: string) => DAY_TIME.format(new Date(value));
