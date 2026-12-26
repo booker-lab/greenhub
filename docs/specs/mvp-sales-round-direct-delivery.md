@@ -25,7 +25,8 @@
 - 수동 `SCHEDULED → OPEN`과 주문 예약은 `orderOpenAt <= now < orderCloseAt`인 authoritative
   schedule window를 함께 확인한다. 저장된 `OPEN` 상태만으로 시작 전 주문을 허용하지 않는다.
 - `DRAFT|SCHEDULED` 회차 편집은 실제 write transaction에서 fresh status를 재확인하고, live
-  reservation·ordered item을 삭제하거나 가격·상품·한도 snapshot을 혼합하지 않는다.
+  reservation·ordered item을 삭제하거나 가격·상품·한도 snapshot을 혼합하지 않는다. 상품을 바꾸는 저장은 자동
+  상태 계산을 거친 실제 상태로 판정한다. 주문 시작 시각이 지났으면 저장값이 `SCHEDULED`여도 `OPEN`과 같은 409다.
 - `DELIVERY_HELD` 또는 그 밖의 미완료 주문이 남아 있으면 `COMPLETED` 전환을 거부한다. 끝난 주문은 `DELIVERED|REVIEWED|CANCELLED|CLOSED_UNDELIVERED`(고객 사유 종결)이며, 회차 취소는 `CLOSED_UNDELIVERED` 주문을 환불하지 않고 건너뛴다.
 - 판매자는 자신이 소유한 스토어 회차만 변경할 수 있고 관리자는 이 소유권 검사에서 예외다.
 - 판매자 회차 목록·상세 조회도 스토어 `ownerId`를 서버에서 확인하며, 역할만으로 다른 스토어 회차를 읽을 수 없다.
