@@ -203,3 +203,11 @@ test('손님 화면의 모서리는 --corner(12px)·--corner-low(8px) 두 값에
   const note = await readFile(new URL('components/HandwrittenNote.tsx', root), 'utf8');
   assert.doesNotMatch(note, /rounded|borderRadius/);
 });
+
+test('입력칸 글자는 layer 밖에서 16px이라 아이폰에서 눌러도 화면이 확대되지 않는다', () => {
+  // 줄 맨 앞에서 시작하는 선택자만 layer 밖 규칙이다(layer 안은 들여쓴다). layer 안이면 부품의 text-sm이 이긴다.
+  assert.match(
+    rules,
+    /^input\[data-slot\],\ntextarea\[data-slot\] \{\n {2}font-size: 16px;\n\}$/m,
+  );
+});

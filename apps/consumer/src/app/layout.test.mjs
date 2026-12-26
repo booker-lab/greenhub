@@ -32,3 +32,7 @@ test('네이버 서치어드바이저 소유 확인 meta를 내보낸다', () =>
     /'naver-site-verification': 'a69f8be2ede55c9efa26e8e75d077f9e9ea8ecbe'/,
   );
 });
+
+test('아이폰이 주문번호 같은 숫자를 전화 링크로 바꾸지 않게 한다', () => {
+  assert.match(layoutSource, /formatDetection: \{ telephone: false \},/);
+});

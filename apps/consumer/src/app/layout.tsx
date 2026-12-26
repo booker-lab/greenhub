@@ -24,6 +24,9 @@ export const metadata: Metadata = {
   },
   manifest: '/manifest.json',
   icons: { icon: '/icons/icon-192x192.png' },
+  // 아이폰 사파리는 글 속 전화번호처럼 생긴 숫자(주문번호·사업자등록번호 등)를 전화 링크로 바꾼다. 숫자가 전화로 눌리고
+  // 서버가 그린 글과도 달라지므로 끈다. 전화는 화면의 tel 링크로만 건다(기사 앱과 같다).
+  formatDetection: { telephone: false },
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
