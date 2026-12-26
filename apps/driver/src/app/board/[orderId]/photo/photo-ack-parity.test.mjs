@@ -323,10 +323,10 @@ function codeOnly(source) {
 
 test('Y3: 회차 직배송 사진은 보내지 않고 먼저 저장하며, 찍은 바이트와 새 키를 그대로 넣는다', () => {
   assert.match(queueFn, /bytes: await photo\.arrayBuffer\(\)/);
-  assert.match(queueFn, /idempotencyKey: globalThis\.crypto\.randomUUID\(\)/);
+  assert.match(queueFn, /idempotencyKey: randomUuid\(\)/);
   assert.doesNotMatch(queueFn, /encodeDeliveryJpeg|apiFetch|apiRead|navigator\.onLine/);
   // 화면이 만드는 키는 이 한 곳뿐이다.
-  assert.equal((photoCaptureSource.match(/randomUUID\(/g) ?? []).length, 1);
+  assert.equal((photoCaptureSource.match(/randomUuid\(/g) ?? []).length, 1);
   // 저장하지 못하면 사진을 화면에 둔 채 알린다.
   assert.match(queueFn, /setError\(PHOTO_QUEUE_FAILED_MESSAGE\)/);
   assert.doesNotMatch(queueFn, /setBlob\(null\)/);
@@ -356,7 +356,7 @@ test('Y3: 대기열은 사진 업로드 POST만 다시 보내고 PATCH DELIVERED
     const source = codeOnly(raw);
     assert.doesNotMatch(source, /method:\s*['"]PATCH['"]/);
     assert.doesNotMatch(source, /\/status`/);
-    assert.doesNotMatch(source, /randomUUID|encodeDeliveryJpeg/);
+    assert.doesNotMatch(source, /randomUuid|randomUUID|encodeDeliveryJpeg/);
   }
   assert.match(sendSource, /\/delivery-photos`/);
   assert.match(pendingRunnerSource, /sendRoundDirectPhoto\(\{/);
