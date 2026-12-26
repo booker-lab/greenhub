@@ -326,7 +326,10 @@ PATCH /stores/:storeId/orders/:orderId/hub-confirm
 - seller 상세는 배송이 끝난 시각 `deliveredAt`과 도착 사진의 15분 signed URL `deliveryPhotoUrl`을 싣는다(2026-12-27).
   사진 칸은 손님·관리자 상세와 같은 조건(`DELIVERED`·`REVIEWED`, 첫 연결 사진)으로만 만들고, 읽기 권한은 저장소
   서비스가 가게 주인인지 다시 확인한다. 사진은 있는데 주소를 만들지 못하면 상세 조회를 실패시키지 않고
-  `deliveryPhotoUrl: null`로 준다(판매자 앱은 "사진 다시 불러오기"를 보인다). 사진이 없으면 칸이 없다. 목록에는 두 칸
+  `deliveryPhotoUrl: null`로 준다(판매자 앱은 "사진 다시 불러오기"를 보인다). 사진이 없으면 칸이 없다.
+  배송 완료 뒤 사진 보관 기간(`DELIVERY_PHOTO_RETENTION_DAYS`, 90일)이 지났으면 사진 칸과 함께
+  `deliveryPhotoRetentionEnded: true`를 싣는다. 판매자 앱은 사진을 읽지 못했을 때 이 칸이 있으면 다시 불러오기 대신
+  보관 기간이 지났다고 알린다. 목록에는 두 칸
   모두 없고 사진 ID는 어디에도 싣지 않는다. 직접 증거: `orders-query.service.spec.ts`.
 - 취소·환불이 끝나지 않은 주문은 seller 목록·상세에 `cancellationProgress`(`in_progress` 처리 중 / `stopped` 멈춤)
   하나로 싣는다(2026-12-25). 멈춤은 어드민 "처리할 일"과 같은 `isStoppedCancellation`으로 판정한다. 내부 상태 이름·
@@ -666,6 +669,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 | 2026-12-27 | §6 판매자 주문 검색이 동·호수를 적는 방법, 쉼표, 줄여 쓴 시·도 이름의 차이를 맞춰 찾음 |
 | 2026-12-27 | §6 회차 포장 목록에 기본 주소 `address` 추가 |
 | 2026-12-27 | §6 판매자 주문 검색 `POST /stores/:storeId/orders/search`(전화번호·배송 주소) 추가 |
+| 2026-12-27 | §7 판매자 상세에 사진 보관 기간이 지났다는 `deliveryPhotoRetentionEnded` 추가 |
 | 2026-12-27 | §7 판매자 상세에 배송 완료 시각 `deliveredAt`과 도착 사진 `deliveryPhotoUrl` 추가 |
 | 2026-12-26 | §5 결제하지 않은 주문을 셀 때 결제 문서도 확인함 |
 | 2026-12-26 | §5 "주문 처리 밀림" 알림의 30분은 서버마다 따로임을 적음 |

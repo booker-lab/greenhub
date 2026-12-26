@@ -25,6 +25,7 @@ import {
 import { projectConsumerOrder } from './consumer-order-read-model';
 import { legacyDeliveryPhotoPathForOrder } from './delivery-photo-url';
 import { projectDriverOrder } from './driver-order-read-model';
+import { isDeliveryPhotoRetentionEnded } from './delivery-photo-retention';
 import { DriverOrderScopeService } from './driver-order-scope.service';
 import { canCustomerCancelOrder, needsRoundForCustomerCancel } from './order-cancellation-state';
 import {
@@ -429,6 +430,8 @@ export class OrdersQueryService {
   /**
    * 판매자 주문 상세. 배송이 끝난 주문은 도착 사진의 서명 URL을 함께 싣는다. 사진은 있는데 주소를 만들지 못하면
    * `deliveryPhotoUrl: null`로 알리고 주문 상세 조회는 실패시키지 않는다. 사진이 없으면 칸을 싣지 않는다.
+   * 보관 기간이 지났으면 `deliveryPhotoRetentionEnded: true`를 더한다. 분쟁 등으로 남겨 둔 사진은 그 뒤에도 읽히므로
+   * 주소는 그대로 만들고, 화면이 사진을 읽지 못했을 때 까닭을 말하는 데 쓴다.
    */
   private async readSellerOrderDetail(
     orderId: string,
@@ -437,6 +440,9 @@ export class OrdersQueryService {
   ): Promise<Record<string, any>> {
     const withPayment = await this.withRedeliveryPayment({ id: orderId, ...order });
     const detail = projectSellerOrder(withPayment, 'detail');
+    const retention = isDeliveryPhotoRetentionEnded(order, Date.now())
+      ? { deliveryPhotoRetentionEnded: true }
+      : {};
     try {
       const { deliveryPhotoUrl } = await this.withDeliveryPhotoUrl(
         orderId,
@@ -444,10 +450,10 @@ export class OrdersQueryService {
         requester,
         order['deliveryPhotoUrl'],
       );
-      return deliveryPhotoUrl ? { ...detail, deliveryPhotoUrl } : detail;
+      return deliveryPhotoUrl ? { ...detail, deliveryPhotoUrl, ...retention } : detail;
     } catch {
       this.logger.warn(`판매자 주문 상세의 도착 사진 주소를 만들지 못함: ${orderId}`);
-      return { ...detail, deliveryPhotoUrl: null };
+      return { ...detail, deliveryPhotoUrl: null, ...retention };
     }
   }
 

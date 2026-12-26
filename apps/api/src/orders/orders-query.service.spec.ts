@@ -822,6 +822,28 @@ describe('OrdersQueryService 조회 권한', () => {
       }
     });
 
+    it('보관 기간이 지난 주문만 지났다고 알리고, 남아 있을 수 있는 사진의 주소는 그대로 준다', async () => {
+      const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+      const read = (order: Record<string, unknown>, createUrl?: jest.Mock) =>
+        setup(order, createUrl).service.getOrder('store-1', 'order-done', seller);
+
+      await expect(read({ ...delivered, deliveredAt: daysAgo(91) })).resolves.toMatchObject({
+        deliveryPhotoUrl: signed.url,
+        deliveryPhotoRetentionEnded: true,
+      });
+      const failing = jest.fn().mockRejectedValue(new Error('storage down'));
+      await expect(
+        read({ ...delivered, deliveredAt: daysAgo(91) }, failing),
+      ).resolves.toMatchObject({ deliveryPhotoUrl: null, deliveryPhotoRetentionEnded: true });
+      for (const order of [
+        { ...delivered, deliveredAt: daysAgo(89) },
+        { ...delivered, deliveredAt: undefined },
+        { ...delivered, deliveredAt: daysAgo(91), deliveryPhotoIds: [] },
+      ]) {
+        await expect(read(order)).resolves.not.toHaveProperty('deliveryPhotoRetentionEnded');
+      }
+    });
+
     it('사진 주소를 만들지 못해도 주문 상세는 주고 사진 칸만 null로 알린다', async () => {
       const { service } = setup(delivered, jest.fn().mockRejectedValue(new Error('storage down')));
       await expect(service.getOrder('store-1', 'order-done', seller)).resolves.toMatchObject({
