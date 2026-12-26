@@ -18,6 +18,7 @@ import { hasActiveSession, isSessionExpiredReason, loginErrorMessage } from '@/l
 import {
   isCheckoutCallback,
   isOrderCallback,
+  paymentReturnState,
   safeCallbackPath,
   signedInRedirectPath,
 } from './_callback-url';
@@ -27,6 +28,10 @@ import { InAppLoginCard, InAppLoginNote } from './_inapp-guide';
 const DIVIDER =
   "flex items-center text-xs/[1.55] whitespace-nowrap text-ui-gray-6 before:me-2.5 before:h-px before:flex-1 before:border-t before:border-ui-gray-3 before:content-[''] after:ms-2.5 after:h-px after:flex-1 after:border-t after:border-ui-gray-3 after:content-['']";
 const FIELD_LABEL = 'cursor-default text-[15px] font-bold';
+const PAYMENT_RETURN_NOTICE = {
+  failed: '결제가 완료되지 않았어요. 로그인하면 주문 내역에서 이어서 결제할 수 있어요.',
+  unknown: '로그인하면 결제 결과를 볼 수 있어요. 다시 결제하지 마세요.',
+} as const;
 const NOTICE_STYLE = {
   background: 'var(--color-surface-muted)',
   borderRadius: 'var(--radius)',
@@ -82,6 +87,9 @@ export function LoginForm({ showCredentials }: { showCredentials: boolean }) {
   const expired = isSessionExpiredReason(searchParams.get('reason'));
   // 카카오 로그인이 거부되거나 실패해 Auth.js가 돌려보낸 경우(auth.ts pages.error): 실패를 알린다. 만료 안내보다 앞선다.
   const loginError = loginErrorMessage(searchParams.get('error'), PUBLIC_BUSINESS_INFO.phone);
+  // 결제하고 돌아왔는데 로그인이 없는 경우(카카오톡 안에서 결제하고 사파리로 돌아온 아이폰 등): 결과를 볼 곳을 알린다.
+  // 다시 결제하지 않게 하는 말이라 만료·주문 안내보다 앞선다.
+  const paymentReturn = paymentReturnState(rawCallbackUrl, origin);
 
   // 앱 안 브라우저에서 크롬으로 옮겨 오면 이 화면이 첫 화면이다. 주소에 실린 온 곳을 저장한다.
   useEffect(() => {
@@ -106,6 +114,10 @@ export function LoginForm({ showCredentials }: { showCredentials: boolean }) {
       {loginError ? (
         <p role="alert" className="m-0 text-center leading-[1.55] break-keep" style={NOTICE_STYLE}>
           {loginError}
+        </p>
+      ) : paymentReturn ? (
+        <p role="status" className="m-0 text-center leading-[1.55] break-keep" style={NOTICE_STYLE}>
+          {PAYMENT_RETURN_NOTICE[paymentReturn]}
         </p>
       ) : expired ? (
         <p role="status" className="m-0 text-center leading-[1.55]" style={NOTICE_STYLE}>

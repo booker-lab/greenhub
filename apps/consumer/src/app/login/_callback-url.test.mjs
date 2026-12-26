@@ -17,7 +17,13 @@ new Function('require', 'module', 'exports', compiled)(
   mod,
   mod.exports,
 );
-const { safeCallbackPath, isCheckoutCallback, isOrderCallback, signedInRedirectPath } = mod.exports;
+const {
+  safeCallbackPath,
+  isCheckoutCallback,
+  isOrderCallback,
+  paymentReturnState,
+  signedInRedirectPath,
+} = mod.exports;
 
 const ORIGIN = 'https://shop.example.test';
 
@@ -151,6 +157,48 @@ test('결제 화면 판정: 결제로 돌아갈 때만 참이다', () => {
   for (const raw of ['/cart', '/checkouts', '/', null, 'https://evil.example/checkout']) {
     assert.equal(isCheckoutCallback(raw, ORIGIN), false, String(raw));
   }
+});
+
+test('결제 복귀 판정: 결제사가 돌려보낸 화면이면 결과를 모르는 것과 실패 표시를 가른다', () => {
+  for (const path of [
+    '/order/success?paymentId=o1',
+    '/order/success?paymentId=o1&transactionType=PAYMENT&txId=t1',
+    '/order/success?orderId=o1',
+    '/mypage/orders/o1?paymentId=charge-1',
+  ]) {
+    assert.equal(paymentReturnState(path), 'unknown', path);
+    assert.equal(paymentReturnState(`${ORIGIN}${path}`, ORIGIN), 'unknown', path);
+  }
+  for (const path of [
+    '/order/success?paymentId=o1&code=FAILURE_TYPE_PG&message=x',
+    '/order/success?code=PAY_PROCESS_CANCELED',
+    '/order/success?paymentId=o1&code=',
+    '/mypage/orders/o1?paymentId=charge-1&code=PAY_PROCESS_CANCELED',
+  ]) {
+    assert.equal(paymentReturnState(path), 'failed', path);
+    assert.equal(paymentReturnState(`${ORIGIN}${path}`, ORIGIN), 'failed', path);
+  }
+});
+
+test('결제 복귀 판정: 결제 표시가 없거나 다른 화면·다른 출처면 결제 복귀로 보지 않는다', () => {
+  for (const raw of [
+    '/order/success',
+    '/mypage/orders/o1',
+    '/mypage/orders/o1?orderId=o1',
+    '/mypage?paymentId=o1',
+    '/order/successful?paymentId=o1',
+    '/products/p1?paymentId=o1&code=x',
+    'https://evil.example/order/success?paymentId=o1',
+    '//evil.example/order/success?paymentId=o1',
+    '/',
+    '',
+    null,
+    undefined,
+  ]) {
+    assert.equal(paymentReturnState(raw, ORIGIN), null, String(raw));
+  }
+  // 출처를 모르는 첫 그리기에서는 절대 주소를 판정하지 않는다.
+  assert.equal(paymentReturnState(`${ORIGIN}/order/success?paymentId=o1`), null);
 });
 
 test('로그인한 손님은 복귀 주소가 로그인 화면 자신이면 홈으로 보낸다', () => {
