@@ -10,7 +10,6 @@ import {
   DialogTitle,
 } from '@greenhub/ui/components/dialog';
 import { cn } from '@greenhub/ui/lib/utils';
-import { useRouter } from 'next/navigation';
 import { signOut, useSession } from 'next-auth/react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { AppButton } from '@/components/app-button';
@@ -33,6 +32,7 @@ import {
   readDriverDetailBackContext,
   resolveDriverDetailBackAction,
 } from '../_lib/driver-order-detail';
+import { useAppRouter } from '../_lib/in-place-navigation';
 import { buildCompletedRowView } from './_lib/completed-row';
 
 /** 복귀 재조회 묶음 간격. focus·visibilitychange가 이 간격 안에 겹치면 한 번만 다시 조회한다(작업 보드와 같다). */
@@ -50,7 +50,7 @@ type PhotoViewer = {
 };
 
 export default function CompletedTodayClient() {
-  const router = useRouter();
+  const router = useAppRouter();
   const { data: session, status: sessionStatus } = useSession();
 
   const [orders, setOrders] = useState<DriverCompletedOrder[]>([]);

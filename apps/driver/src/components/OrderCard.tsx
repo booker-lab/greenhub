@@ -1,7 +1,6 @@
 import type { Order } from '@greenhub/shared';
 import { cn } from '@greenhub/ui/lib/utils';
-import Link from 'next/link';
-import { useOpenOrderClick } from '@/app/board/_lib/in-place-navigation';
+import { AppLink, useOpenOrderClick } from '@/app/board/_lib/in-place-navigation';
 import { getRedeliveryPaymentPresentation } from '@/app/board/_lib/redelivery-payment';
 import { isPreAssignmentOrder, preAssignmentNote, splitDeliveryAddress } from '@/lib/address-parts';
 import { formatDeliveryDayLabel } from '@/lib/delivery-day';
@@ -110,7 +109,7 @@ export default function OrderCard({
 
   if (variant === 'next') {
     return (
-      <Link
+      <AppLink
         href={`/board/${order.id}`}
         // 상세는 화면에서 주문을 다시 조회하므로 카드마다 미리 받아 proxy 인증 확인을 늘리지 않는다.
         prefetch={false}
@@ -162,7 +161,7 @@ export default function OrderCard({
           받는 분 {order.buyerName || '–'}
         </p>
         {paymentLine && <div className="mt-1">{paymentLine}</div>}
-      </Link>
+      </AppLink>
     );
   }
 
@@ -256,7 +255,7 @@ export default function OrderCard({
       </div>
     </label>
   ) : (
-    <Link
+    <AppLink
       href={`/board/${order.id}`}
       prefetch={false}
       onClick={(event) => openOrder(event, order.id)}
@@ -268,7 +267,7 @@ export default function OrderCard({
       style={{ color: 'var(--color-text)' }}
     >
       {rowBody}
-    </Link>
+    </AppLink>
   );
 
   if (!pickup) return row;

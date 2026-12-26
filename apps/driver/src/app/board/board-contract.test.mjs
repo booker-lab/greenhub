@@ -388,7 +388,7 @@ test('배송 목록 → 상세 → 촬영 화면은 서버 이동 없이 주소 
   assert.match(inPlaceSource, /window\.history\.pushState\(\{ greenhubInPlace: true \}, '', href\)/);
   assert.match(
     inPlaceSource,
-    /if \(insideList\) \{\s*replaceInPlace\(href\);\s*\} else if \(navigator\.onLine === false\) \{\s*toast\.add/,
+    /if \(insideList\) replaceInPlace\(href\);\s*else router\.replace\(href\);/,
   );
 });
 

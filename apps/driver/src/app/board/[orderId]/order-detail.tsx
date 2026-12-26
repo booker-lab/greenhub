@@ -4,7 +4,6 @@ import type { RedeliveryPaymentActionability } from '@greenhub/shared';
 import { apiPathSegment } from '@greenhub/shared';
 import { toast } from '@greenhub/ui/components/toast';
 import { cn } from '@greenhub/ui/lib/utils';
-import { useRouter } from 'next/navigation';
 import { signOut, useSession } from 'next-auth/react';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { AppButton } from '@/components/app-button';
@@ -52,6 +51,7 @@ import {
 import {
   closeInPlace,
   pushInPlace,
+  useAppRouter,
   useGoToList,
   useInPlaceParams,
   useInsideList,
@@ -146,7 +146,7 @@ export function OrderDetail({
   listOrder?: DriverListOrder | null;
 }) {
   const { data: session, status: sessionStatus } = useSession();
-  const router = useRouter();
+  const router = useAppRouter();
   const goToList = useGoToList();
   const insideList = useInsideList();
   // 촬영 화면은 이 화면 안에서 연다. 주소만 바뀌고 서버 이동이 없어 신호가 없어도 열린다.
