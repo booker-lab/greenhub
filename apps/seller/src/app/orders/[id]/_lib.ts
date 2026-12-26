@@ -11,6 +11,21 @@ export function toDate(v: unknown): Date {
   return new Date(v as string);
 }
 
+const ARRIVAL_TIME = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  month: 'long',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  hour12: true,
+});
+
+/** 배송 완료 시각("1월 26일 오전 6:12"). 시각이 없거나 읽을 수 없으면 null. */
+export function formatArrivalTime(deliveredAt: string | undefined): string | null {
+  const at = Date.parse(deliveredAt ?? '');
+  return Number.isNaN(at) ? null : ARRIVAL_TIME.format(at);
+}
+
 export function formatDeadlineCountdown(deadline: string): string {
   const diff = new Date(deadline).getTime() - Date.now();
   if (diff <= 0) return '마감됨';

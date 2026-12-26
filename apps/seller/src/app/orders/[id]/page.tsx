@@ -11,6 +11,7 @@ import { ErrorState, LoadingState, ProblemBox } from '@/components/StateViews';
 import { describeOrderCommandFailure } from '@/hooks/useOrderStatusUpdate.outcome';
 import { isCancellationStopped } from '@/lib/order-cancellation';
 import { Button } from '../../../components/Button';
+import { ArrivalPhotoCard } from './_components/ArrivalPhotoCard';
 import { CancelOrderModal } from './_components/CancelOrderModal';
 import { CustomerFaultClosureSection } from './_components/CustomerFaultClosureSection';
 import { CustomerInfoSection } from './_components/CustomerInfoSection';
@@ -316,6 +317,7 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
 
           <div className="flex min-w-0 flex-col gap-3">
             <CustomerInfoSection order={order} />
+            <ArrivalPhotoCard key={order.id} order={order} onReload={reload} />
             <OrderDeliveryCard order={order} />
             <OrderIssuesSection
               issues={issues}
