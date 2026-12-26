@@ -141,8 +141,8 @@ export default function OperationsPage() {
             onChange={setTab}
             ariaLabel="운영 확인 보기"
             tabs={[
-              { key: 'OPEN', label: '확인 필요', count: openIssues.length },
-              { key: 'ALL', label: '전체', count: issues.length },
+              { key: 'OPEN', label: '확인 필요', count: hasLoaded ? openIssues.length : undefined },
+              { key: 'ALL', label: '전체', count: hasLoaded ? issues.length : undefined },
             ]}
           />
           <p className={`${HINT} px-1`}>
@@ -169,7 +169,7 @@ export default function OperationsPage() {
               <ProblemBox>{unreadableIssuesMessage(unreadableCount)}</ProblemBox>
             </div>
           )}
-          {hasLoaded && visible.length === 0 && unreadableCount === 0 && (
+          {hasLoaded && !error && visible.length === 0 && unreadableCount === 0 && (
             <EmptyState
               icon={<ShieldCheck size={48} strokeWidth={1.5} />}
               text={tab === 'OPEN' ? '확인할 운영 기록이 없어요' : '운영 기록이 없어요'}

@@ -7,7 +7,7 @@ import { notify } from '@/components/AppToaster';
 import { ConfirmModal } from '@/components/ConfirmModal';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
-import { EmptyState, LoadingState } from '@/components/StateViews';
+import { EmptyState, ErrorState, LoadingState } from '@/components/StateViews';
 import { StatusChip } from '@/components/StatusChip';
 import { ApiError, apiJson } from '@/lib/api';
 import { ButtonLink } from '../../components/Button';
@@ -34,6 +34,7 @@ export default function HubsPage() {
   const [hubs, setHubs] = useState<Hub[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [loadFailed, setLoadFailed] = useState(false);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -46,8 +47,9 @@ export default function HubsPage() {
     try {
       const data = await apiJson<{ hubs: Hub[] }>(`/stores/${storeId}/hubs`, token);
       setHubs(data.hubs);
+      setLoadFailed(false);
     } catch {
-      // GET 실패는 silent (초기 로딩 노이즈 방지)
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -125,6 +127,12 @@ export default function HubsPage() {
 
         {loading ? (
           <LoadingState />
+        ) : loadFailed && hubs.length === 0 ? (
+          <ErrorState
+            text="거점 목록을 불러오지 못했어요"
+            onRetry={fetchHubs}
+            retryLabel="다시 불러오기"
+          />
         ) : hubs.length === 0 ? (
           <EmptyState
             icon={

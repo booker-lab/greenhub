@@ -105,7 +105,8 @@ export default function PrepPage() {
   const isProductsConnecting = !!storeId && productsView === 'LOADING';
   const isConnecting = loading || isProductsConnecting || !firebaseReady;
   const roundsUnread = isUnread(roundsError, rounds.length > 0);
-  const ordersUnread = isUnread(error, hasLoaded);
+  // 이전에 읽은 물량이 하나도 없으면 다시 읽지 못했을 때도 없는 것이 아니라 모르는 것이다.
+  const ordersUnread = isUnread(error, hasLoaded && today.length + delayed.length > 0);
   const readFailure = describePrepReadFailure({ roundsUnread, ordersUnread });
 
   return (

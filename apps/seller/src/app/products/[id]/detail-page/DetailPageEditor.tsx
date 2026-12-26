@@ -25,7 +25,7 @@ import type { ProductPhotos } from '../../_components/photoSlots';
 import { PhotoSlots } from './PhotoSlots';
 import { PreviewDialog, PreviewPhone, usePreviewDialog } from './ProductPreview';
 import { SizeCard } from './SizeCard';
-import { ownerProductPath } from './useDetailPageProduct';
+import { ownerProductPath } from '../useOwnerProduct';
 import { VarietyCard } from './VarietyCard';
 
 type SaveState = { kind: 'idle' | 'saving' | 'saved' } | { kind: 'error'; message: string };

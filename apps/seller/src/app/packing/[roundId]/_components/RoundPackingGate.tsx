@@ -51,7 +51,9 @@ function RoundPackingContent({
   const { data, error, notFound, refreshing, storeId, accessToken } = packing;
   const refresh = () => void packing.refresh();
   const cancelled = data?.round.status === 'CANCELLED';
-  const view = data && !cancelled ? { ...data, storeId, accessToken, refresh } : null;
+  // 이전 목록이 비어 있는데 다시 읽지 못했으면 주문이 없는 것이 아니라 모르는 것이다.
+  const unread = Boolean(error) && data?.rows.length === 0;
+  const view = data && !cancelled && !unread ? { ...data, storeId, accessToken, refresh } : null;
 
   return (
     <PageShell>
