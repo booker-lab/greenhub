@@ -27,6 +27,7 @@ import {
   CHARGE_REVISION_FIELD,
   CHARGE_SUPERSEDED_FIELD,
   isCurrentRedeliveryPaymentRequired,
+  isUnpayableCancelledCharge,
   readChargeRevision,
   resolveRedeliveryPaymentActionability,
 } from './redelivery-resume-gate';
@@ -80,6 +81,8 @@ type FeeTarget = {
   hold: OrderRecord;
   chargeId: string | null;
   actions: RedeliveryFeeActions;
+  /** 연결된 청구로는 더 결제할 수 없어, 같은 금액이라도 새 청구가 필요한지. */
+  needsNewCharge: boolean;
 };
 
 /**
@@ -108,7 +111,7 @@ export class RedeliveryFeeAdjustmentService {
       const target = await this.readTarget(tx, input, checkedChargeId);
       if (!target.actions.canChangeAmount) throw new ConflictException(FEE_NOT_ADJUSTABLE_MESSAGE);
       // 같은 금액이면 손님의 결제창을 헛되게 만들지 않는다.
-      if (target.hold['redeliveryFee'] === input.amount) return;
+      if (target.hold['redeliveryFee'] === input.amount && !target.needsNewCharge) return;
       const now = this.firestore.Timestamp.now();
       this.supersedeCharge(tx, target, now);
       tx.update(target.orderRef, {
@@ -169,7 +172,9 @@ export class RedeliveryFeeAdjustmentService {
       const { orderRef, order, actions } = await this.readTarget(tx, input, checkedChargeId);
       if (!actions.canRequestPayment) {
         throw new ConflictException(
-          actions.canChangeAmount ? FEE_REQUEST_LIMIT_MESSAGE : FEE_NOT_ADJUSTABLE_MESSAGE,
+          actions.canChangeAmount && actions.requestsLeftToday === 0
+            ? FEE_REQUEST_LIMIT_MESSAGE
+            : FEE_NOT_ADJUSTABLE_MESSAGE,
         );
       }
       const nowMs = Date.now();
@@ -239,7 +244,14 @@ export class RedeliveryFeeAdjustmentService {
     });
     const actions = resolveRedeliveryFeeActions(order, payment, Date.now());
     if (!actions) throw new ConflictException(FEE_ORDER_CHANGED_MESSAGE);
-    return { orderRef, order, hold: order['deliveryHold'] as OrderRecord, chargeId, actions };
+    return {
+      orderRef,
+      order,
+      hold: order['deliveryHold'] as OrderRecord,
+      chargeId,
+      actions,
+      needsNewCharge: charge !== undefined && isUnpayableCancelledCharge(charge),
+    };
   }
 
   /** 이 매장의 주문이고, 판매자가 보던 보류가 아직 결제를 기다리는지 확인한다. */

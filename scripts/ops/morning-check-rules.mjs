@@ -39,6 +39,7 @@ export const NOT_PREPARED_STATUSES = Object.freeze(['ACCEPTED', 'CONFIRMED']);
 
 export const SECURITY_ACTIONS = Object.freeze([
   'payment.amount_tampered',
+  'payment.context_mismatch',
   'payment.webhook.invalid_sig',
   'auth.token.stolen',
 ]);

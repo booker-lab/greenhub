@@ -1,4 +1,5 @@
 import { type PortoneClient, PortoneError } from '../portone.client';
+import { ProviderCancellationNotSettledError } from './provider-cancellation';
 
 type PaymentData = Awaited<ReturnType<PortoneClient['getPayment']>>;
 
@@ -26,16 +27,18 @@ export type ProviderPaymentOutcome =
 
 /**
  * 실패·취소 웹훅 한 통으로 주문이나 재배송비를 닫기 전에 묻는 공용 판단. 앞선 시도의 웹훅이 늦게 오거나 다시
- * 올 수 있어, 웹훅 종류가 아니라 이 결과를 따른다. 조회 오류를 던지지 않는다.
+ * 올 수 있어, 웹훅 종류가 아니라 이 결과를 따른다. 조회 오류를 던지지 않는다. 읽은 취소를 남기지 못한 오류는
+ * 조회 실패가 아니므로 그대로 던진다(웹훅은 다시 받는다).
+ * @param read 서비스마다 있는 공용 조회 함수(readProviderPayment). PortOne을 직접 읽으면 취소가 남지 않는다.
  */
 export async function readProviderPaymentOutcome(
-  portone: PortoneClient,
-  paymentId: string,
+  read: () => Promise<PaymentData>,
 ): Promise<ProviderPaymentOutcome> {
   let payment: PaymentData;
   try {
-    payment = await portone.getPayment(paymentId);
+    payment = await read();
   } catch (error) {
+    if (error instanceof ProviderCancellationNotSettledError) throw error;
     return {
       kind: 'unknown',
       notFound:

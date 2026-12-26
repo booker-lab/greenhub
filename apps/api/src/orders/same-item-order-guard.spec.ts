@@ -94,12 +94,6 @@ function setup(orders: Record<string, Data> = {}) {
   for (const [id, order] of Object.entries(orders)) seed[`orders/${id}`] = { id, ...order };
   for (const [path, data] of Object.entries(seed)) occ.seed(path, data);
 
-  const queried: string[] = [];
-  const collection = occ.firestore.collection;
-  occ.firestore.collection = (path: string) => {
-    queried.push(path);
-    return collection(path);
-  };
   const capacity = new OrderCapacityService(occ.firestore as never);
   const reserve = jest.spyOn(capacity, 'reserveCheckoutInTransaction');
   const saveRecord = jest.fn().mockResolvedValue({});
@@ -124,7 +118,7 @@ function setup(orders: Record<string, Data> = {}) {
       acknowledgedOrders: [],
       ...overrides,
     }) as Promise<{ orderId: string; reservationId: string }>;
-  return { occ, queried, reserve, saveRecord, create };
+  return { occ, reserve, saveRecord, create };
 }
 
 const paid = (orderId: string) => ({ orderId, paymentState: 'paid' });
@@ -269,12 +263,11 @@ describe('같은 회차에서 같은 상품을 다시 주문할 때(SAME_ITEM_OR
     ).resolves.toHaveProperty('orderId');
   });
 
-  it('칸이 없는 요청(옛 앱)은 주문을 조회하지도 막지도 않는다', async () => {
-    const { queried, create } = setup({ 'order-a': existingOrder() });
+  it('칸이 없는 요청(옛 앱)은 확인받지 않는다', async () => {
+    const { create } = setup({ 'order-a': existingOrder() });
     await expect(
       create('attempt-new', { acknowledgedOrders: undefined }),
     ).resolves.toHaveProperty('orderId');
-    expect(queried).not.toContain('orders');
   });
 
   it('같은 결제 시도 ID의 기존 주문이 있으면 지금 규칙이 먼저다', async () => {
@@ -404,12 +397,81 @@ describe('같은 회차에서 같은 상품을 다시 주문할 때(SAME_ITEM_OR
       ]);
     });
 
-    it('칸이 없는 요청(옛 앱)은 조회 없이 지금처럼 기존 주문을 돌려준다', async () => {
-      const { queried, create } = setup({ 'order-a': existingOrder() });
+    it('칸이 없는 요청(옛 앱)은 지금처럼 기존 주문을 돌려준다', async () => {
+      const { create } = setup({ 'order-a': existingOrder() });
       const first = await create('attempt-1', { acknowledgedOrders: undefined });
       await expect(create('attempt-1', { acknowledgedOrders: undefined })).resolves.toEqual(first);
-      expect(queried).not.toContain('orders');
     });
+  });
+
+  describe('같은 상품의 다른 주문이 결제 확인에서 멈췄을 때(PAYMENT_ON_HOLD)', () => {
+    const HELD = { paymentContextHold: { status: 'HELD' } };
+    const expectOnHold = async (promise: Promise<unknown>) =>
+      expect((await rejection(promise)).getResponse()).toMatchObject({
+        statusCode: 409,
+        code: 'PAYMENT_ON_HOLD',
+        message: '결제를 확인하고 있어요. 다시 결제하지 마세요.',
+      });
+
+    it.each([
+      ['결제 대기', { status: 'PENDING' }],
+      ['취소됨', { status: 'CANCELLED', cancellation: { status: 'COMPLETED' } }],
+      ['확정 환불 중', { status: 'CANCELLED', finalizationRefund: { status: 'CLAIMED' } }],
+    ])('%s 주문이라도 확인했거나 옛 앱이어도 새 주문을 만들지 않는다', async (_label, overrides) => {
+      const { occ, reserve, create } = setup({
+        'order-a': existingOrder({ ...overrides, ...HELD }),
+      });
+      const before = occ.listData('');
+
+      await expectOnHold(create('attempt-new'));
+      await expectOnHold(create('attempt-new', { acknowledgedOrders: [paid('order-a')] }));
+      await expectOnHold(create('attempt-new', { acknowledgedOrders: [pending('order-a')] }));
+      await expectOnHold(create('attempt-new', { acknowledgedOrders: undefined }));
+
+      expect(occ.listData('')).toEqual(before);
+      expect(reserve).not.toHaveBeenCalled();
+    });
+
+    it('겹친 주문이 여러 건이면 결제됨보다 먼저 알린다', async () => {
+      const { create } = setup({
+        'order-a': existingOrder(),
+        'order-b': existingOrder({ status: 'PENDING', ...HELD }),
+      });
+      await expectOnHold(create('attempt-new'));
+    });
+
+    it('예전 결제 시도를 이어 쓸 때도 결제 정보를 주지 않는다', async () => {
+      const { occ, create } = setup();
+      await create('attempt-tab-1');
+      occ.seed('orders/order-b', {
+        id: 'order-b',
+        ...existingOrder({ status: 'PENDING', ...HELD }),
+      });
+      await expectOnHold(create('attempt-tab-1'));
+      await expectOnHold(create('attempt-tab-1', { acknowledgedOrders: undefined }));
+    });
+
+    it.each([
+      ['다른 상품', { orderItems: [{ roundItemId: 'round-item-2', quantity: 1 }] }],
+      ['다른 가게', { storeId: 'store-2' }],
+      ['다른 고객', { userId: 'user-2' }],
+      ['멈춤이 풀린', { status: 'CANCELLED', paymentContextHold: { status: 'RELEASED' } }],
+    ])('%s 주문은 막지 않는다', async (_label, overrides) => {
+      const { create } = setup({
+        'order-a': existingOrder({ status: 'PENDING', ...HELD, ...overrides }),
+      });
+      await expect(create('attempt-new')).resolves.toHaveProperty('orderId');
+    });
+
+    it.each(['PENDING', 'ACCEPTED'])(
+      '결제사에서 전액 취소된 %s 주문은 결제한 상품으로 세지 않는다',
+      async (status) => {
+        const { create } = setup({
+          'order-a': existingOrder({ status, providerCancelledAt: '2026-07-15T02:00:00.000Z' }),
+        });
+        await expect(create('attempt-new')).resolves.toHaveProperty('orderId');
+      },
+    );
   });
 
   it('조회와 저장 사이에 다른 시도가 먼저 주문하면 재시도에서 그 주문을 보고 거절한다', async () => {

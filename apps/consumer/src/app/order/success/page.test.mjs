@@ -137,6 +137,8 @@ const requireForTest = (specifier) => {
   }
   if (specifier === '@/lib/payment-redirect') return redirectModule.exports;
   if (specifier === '@/lib/order-cancel-reason') return cancelReasonModule.exports;
+  // 결제 확인 중·멈춤 판단(lib/order-pending-payment.ts, 자체 테스트가 따로 있다).
+  if (specifier === '@/lib/order-pending-payment') return {};
   if (specifier === '@/lib/order-status') return orderStatusModule.exports;
   if (specifier === '@/lib/order-delivery-date') return deliveryDateModule.exports;
   if (specifier === '@/lib/order-card-line') return cardLineModule.exports;
@@ -382,6 +384,16 @@ test('결제 확인 자동 갱신이 멈추면 늦어진다는 안내와 다시 
   assert.match(source, /다시 확인/);
 });
 
+test('결제 확인이 멈춘 주문은 결제 완료 화면에서 다시 결제하지 말라고 안내하고 취소·재결제 화면을 보이지 않는다', () => {
+  assert.match(source, /const onHold = !error && isPaymentOnHold\(validOrder\);/);
+  // 멈춘 동안 취소로 끝난 주문도 "결제가 취소됐어요 · 다시 결제하기" 대신 확인 중 안내를 보인다.
+  assert.match(source, /const isCancelled = !error && !onHold && validOrder\?\.status === 'CANCELLED';/);
+  assert.match(source, /\(loading \|\| isPending \|\| onHold\) && \(/);
+  assert.match(source, /\{onHold\s*\?\s*PAYMENT_ON_HOLD_NOTICE/);
+  // 멈춘 취소 주문을 4초 뒤 홈으로 보내지 않는다.
+  assert.match(source, /if \(validOrder\?\.status !== 'CANCELLED' \|\| validOrder\.paymentOnHold === true\) return;/);
+});
+
 test('결제 완료 화면은 결제 확인 중이 이어지면 서버 결제 확인을 켠 주문 상태 조회를 쓴다', () => {
   assert.match(
     source,
@@ -483,8 +495,10 @@ test('취소가 진행 중인 주문의 주문 완료 화면은 완료·접수·
   const waiting = source.slice(pendingAt, source.indexOf('잠시만 기다려 주세요.', pendingAt));
   assert.match(
     waiting,
-    /\{cancelling && displayStatus \? \([\s\S]*orderStatusLabel\(displayStatus\)[\s\S]*\) : \(/,
+    /\{cancelling && displayStatus && \([\s\S]*orderStatusLabel\(displayStatus\)[\s\S]*\{\(onHold \|\| !cancelling\) && \(/,
   );
+  // 취소 중에 이 문단이 남는 것은 결제 확인이 멈춘 주문뿐이고, 그때는 다시 결제하지 말라는 문장이 먼저 골라진다.
+  assert.match(waiting, /\{onHold\s*\?\s*PAYMENT_ON_HOLD_NOTICE\s*:\s*isPending && pollingExpired/);
   assert.match(source, /isPending && pollingExpired && \(/);
   assert.match(source, /checkPendingPayment: true/);
 });

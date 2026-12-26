@@ -91,7 +91,11 @@ function paymentDataWithStatus(status: string, overrides: Data = {}) {
   return { ...(paymentData as Data), status, ...overrides } as never;
 }
 
-function makeFinalization(overrides: Data = {}) {
+function makeConfig(values: Record<string, string>) {
+  return { get: jest.fn((key: string) => values[key]) } as never;
+}
+
+function makeFinalization(overrides: Data = {}, configValues?: Record<string, string>) {
   const order = {
     id: 'order-1',
     storeId: 'store-1',
@@ -122,7 +126,11 @@ function makeFinalization(overrides: Data = {}) {
       .fn()
       .mockResolvedValue({ id: 'late-reservation-1', status: 'CONSUMED' }),
   };
-  const issueWriter = { createOrMergeIssue: jest.fn().mockResolvedValue({ id: 'issue-1' }) };
+  const issueWriter = {
+    createOrMergeIssue: jest.fn().mockResolvedValue({ id: 'issue-1' }),
+    stageIssue: jest.fn(async (issue: Data) => ({ issue, opened: true, write: jest.fn() })),
+    alertIfOpened: jest.fn(),
+  };
   const retention = { saveRecord: jest.fn().mockResolvedValue({}) };
   const refunds = { refundByOrderId: jest.fn().mockResolvedValue(undefined) };
   const service = new PaymentFinalizationService(
@@ -135,6 +143,9 @@ function makeFinalization(overrides: Data = {}) {
     retention as never,
     refunds as never,
     opsAlert as never,
+    undefined,
+    undefined,
+    configValues ? makeConfig(configValues) : undefined,
   );
   return {
     service,
@@ -142,6 +153,7 @@ function makeFinalization(overrides: Data = {}) {
     records,
     portone,
     notifications,
+    audit,
     opsAlert,
     capacity,
     issueWriter,
@@ -202,6 +214,186 @@ describe('결제 최종화 경쟁 조건', () => {
     );
     expect(fixture.records.get('orders/order-1')?.status).toBe('CANCELLED');
     expect(fixture.records.has('payments/order-1')).toBe(false);
+  });
+
+  describe('PortOne 상점·통화·채널 확인', () => {
+    const productionConfig = {
+      RAILWAY_ENVIRONMENT_NAME: 'production',
+      PORTONE_STORE_ID: 'store-portone-live',
+    };
+    const stagingConfig = {
+      RAILWAY_ENVIRONMENT_NAME: 'staging',
+      PORTONE_STORE_ID: 'store-portone-live',
+    };
+    const livePayment = {
+      storeId: 'store-portone-live',
+      currency: 'KRW',
+      channel: { type: 'LIVE' },
+    };
+
+    it('운영에서 상점·KRW·LIVE 채널이 맞으면 기존처럼 확정한다', async () => {
+      const fixture = makeFinalization({}, productionConfig);
+
+      await expect(
+        fixture.service.finalizePaidOrder('order-1', paymentDataWithStatus('PAID', livePayment)),
+      ).resolves.toEqual({ ok: true, status: 'ACCEPTED' });
+
+      expect(fixture.records.get('orders/order-1')?.status).toBe('ACCEPTED');
+      expect(fixture.records.get('payments/order-1')?.status).toBe('PAID');
+      expect(fixture.portone.refund).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['운영 TEST 채널', { channel: { type: 'TEST' } }, 'channel.type', 'TEST'],
+      ['KRW가 아닌 통화', { currency: 'USD' }, 'currency', 'USD'],
+    ])('%s 결제는 금액 불일치처럼 환불하고 취소한다', async (_name, override, field, actual) => {
+      const fixture = makeFinalization({}, productionConfig);
+      const payment = paymentDataWithStatus('PAID', { ...livePayment, ...override });
+      fixture.portone.getPayment.mockResolvedValue(payment);
+
+      await expect(fixture.service.finalizePaidOrder('order-1', payment)).resolves.toEqual({
+        ok: false,
+        reason: 'payment_context_mismatch',
+      });
+
+      expect(fixture.portone.refund).toHaveBeenCalledWith(
+        'order-1',
+        100000,
+        '결제 상점·통화·채널 불일치',
+        expect.stringMatching(/^ghr-finalization-refund-[0-9a-f-]{36}$/),
+      );
+      expect(fixture.records.get('orders/order-1')).toMatchObject({
+        status: 'CANCELLED',
+        cancelReason: 'payment_context_mismatch',
+        finalizationRefund: expect.objectContaining({
+          reason: 'payment_context_mismatch',
+          status: 'REFUNDED',
+        }),
+      });
+      expect(fixture.records.has('payments/order-1')).toBe(false);
+      expect(fixture.capacity.consumeReservationInTransaction).not.toHaveBeenCalled();
+      expect(fixture.capacity.releaseReservationInTransaction).toHaveBeenCalledWith(
+        expect.anything(),
+        'reservation-1',
+        'RELEASED',
+      );
+      expect(fixture.notifications.sendToUser).not.toHaveBeenCalled();
+      expect(fixture.audit.log).toHaveBeenCalledWith('payment.context_mismatch', {
+        userId: 'user-1',
+        detail: expect.objectContaining({ orderId: 'order-1', field, actual }),
+      });
+      expect(fixture.audit.log).not.toHaveBeenCalledWith(
+        'payment.amount_tampered',
+        expect.anything(),
+      );
+    });
+
+    it('스테이징에서는 TEST 채널 결제를 확정한다', async () => {
+      const fixture = makeFinalization({}, stagingConfig);
+
+      await expect(
+        fixture.service.finalizePaidOrder(
+          'order-1',
+          paymentDataWithStatus('PAID', { ...livePayment, channel: { type: 'TEST' } }),
+        ),
+      ).resolves.toEqual({ ok: true, status: 'ACCEPTED' });
+      expect(fixture.portone.refund).not.toHaveBeenCalled();
+    });
+
+    it('스테이징 E2E stub처럼 상점·통화·채널 필드가 없어도 확정한다', async () => {
+      const fixture = makeFinalization({}, stagingConfig);
+
+      await expect(fixture.service.finalizePaidOrder('order-1', paymentData)).resolves.toEqual({
+        ok: true,
+        status: 'ACCEPTED',
+      });
+      expect(fixture.portone.refund).not.toHaveBeenCalled();
+    });
+
+    it('스테이징에서도 다른 상점 결제는 환불하고 취소한다', async () => {
+      const fixture = makeFinalization({}, stagingConfig);
+
+      await expect(
+        fixture.service.finalizePaidOrder(
+          'order-1',
+          paymentDataWithStatus('PAID', { ...livePayment, storeId: 'store-other' }),
+        ),
+      ).resolves.toEqual({ ok: false, reason: 'payment_context_mismatch' });
+      expect(fixture.records.get('orders/order-1')?.status).toBe('CANCELLED');
+    });
+
+    it('cleanup scheduler도 같은 확인을 거쳐 운영 TEST 채널 결제를 환불한다', async () => {
+      const fixture = makeFinalization({}, productionConfig);
+      fixture.portone.getPayment.mockResolvedValue(
+        paymentDataWithStatus('PAID', { ...livePayment, channel: { type: 'TEST' } }),
+      );
+      const service = new PaymentsService(
+        fixture.firestore as never,
+        fixture.portone as never,
+        fixture.service,
+        fixture.refunds as never,
+        { isOrderChargePaymentId: jest.fn(() => false) } as never,
+        fixture.issueWriter as never,
+      );
+
+      await service.cleanupPendingOrders();
+
+      expect(fixture.portone.refund).toHaveBeenCalledWith(
+        'order-1',
+        100000,
+        '결제 상점·통화·채널 불일치',
+        expect.stringMatching(/^ghr-finalization-refund-[0-9a-f-]{36}$/),
+      );
+      expect(fixture.records.get('orders/order-1')).toMatchObject({
+        status: 'CANCELLED',
+        cancelReason: 'payment_context_mismatch',
+      });
+    });
+
+    it('timeout 뒤 늦은 운영 TEST 채널 결제는 회차 한도를 다시 잡지 않고 환불한다', async () => {
+      const fixture = makeFinalization(
+        { status: 'CANCELLED', cancelReason: 'timeout' },
+        productionConfig,
+      );
+      fixture.portone.getPayment.mockResolvedValue(
+        paymentDataWithStatus('PAID', { ...livePayment, channel: { type: 'TEST' } }),
+      );
+
+      await expect(
+        fixture.service.finalizePaidOrder(
+          'order-1',
+          paymentDataWithStatus('PAID', { ...livePayment, channel: { type: 'TEST' } }),
+        ),
+      ).resolves.toEqual({ ok: false, reason: 'payment_context_mismatch' });
+
+      expect(fixture.capacity.reacquireAndConsumeLatePaymentInTransaction).not.toHaveBeenCalled();
+      expect(fixture.capacity.consumeReservationInTransaction).not.toHaveBeenCalled();
+      expect(fixture.portone.refund).toHaveBeenCalledWith(
+        'order-1',
+        100000,
+        '결제 상점·통화·채널 불일치',
+        expect.stringMatching(/^ghr-finalization-refund-[0-9a-f-]{36}$/),
+      );
+      expect(fixture.records.get('orders/order-1')).toMatchObject({
+        status: 'CANCELLED',
+        cancelReason: 'timeout',
+        finalizationRefund: expect.objectContaining({
+          reason: 'payment_context_mismatch',
+          status: 'REFUNDED',
+        }),
+      });
+      expect(fixture.records.has('payments/order-1')).toBe(false);
+      expect(fixture.notifications.sendToUser).not.toHaveBeenCalled();
+
+      // 같은 결제의 웹훅 재전송은 소유 표시를 보고 다시 환불하지 않는다.
+      await expect(
+        fixture.service.finalizePaidOrder(
+          'order-1',
+          paymentDataWithStatus('PAID', { ...livePayment, channel: { type: 'TEST' } }),
+        ),
+      ).resolves.toEqual({ ok: false, reason: 'payment_context_mismatch' });
+      expect(fixture.portone.refund).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('결제 조회 최종 실패를 허용된 상태 정보만 담아 운영 예외로 기록한다', async () => {
@@ -556,7 +748,7 @@ describe('결제 facade 위임', () => {
 });
 
 describe('재배송비 결제 수명주기', () => {
-  function makeChargePayment() {
+  function makeChargePayment(configValues?: Record<string, string>) {
     const { firestore, records } = makeFirestore({
       'orders/order-1': {
         id: 'order-1',
@@ -597,7 +789,13 @@ describe('재배송비 결제 수명주기', () => {
       }),
       refund: jest.fn().mockResolvedValue(undefined),
     };
-    const service = new OrderChargePaymentService(firestore as never, portone as never);
+    const service = new OrderChargePaymentService(
+      firestore as never,
+      portone as never,
+      undefined,
+      undefined,
+      configValues ? makeConfig(configValues) : undefined,
+    );
     return { service, firestore, records, portone };
   }
 
@@ -678,6 +876,49 @@ describe('재배송비 결제 수명주기', () => {
     expect(fixture.records.get('orderCharges/charge-1')?.status).toBe('PENDING');
   });
 
+  describe('PortOne 상점·통화·채널 확인', () => {
+    const productionConfig = {
+      RAILWAY_ENVIRONMENT_NAME: 'production',
+      PORTONE_STORE_ID: 'store-portone-live',
+    };
+    const stagingConfig = {
+      RAILWAY_ENVIRONMENT_NAME: 'staging',
+      PORTONE_STORE_ID: 'store-portone-live',
+    };
+    const liveChargePayment = {
+      amount: { total: 5000 },
+      status: 'PAID',
+      method: { type: 'CARD' },
+      transactionId: 'charge-tx-1',
+      storeId: 'store-portone-live',
+      currency: 'KRW',
+      channel: { type: 'LIVE' },
+    };
+
+    it('운영에서 상점·KRW·LIVE 채널이 맞으면 재배송비를 PAID로 확정한다', async () => {
+      const fixture = makeChargePayment(productionConfig);
+      fixture.portone.getPayment.mockResolvedValue(liveChargePayment);
+
+      await expect(
+        fixture.service.handleWebhook('Transaction.Paid', 'order-charge-charge-1'),
+      ).resolves.toMatchObject({ ok: true, status: 'PAID' });
+      expect(fixture.records.get('orderCharges/charge-1')?.status).toBe('PAID');
+    });
+
+    it('스테이징에서는 TEST 채널 재배송비 결제를 확정한다', async () => {
+      const fixture = makeChargePayment(stagingConfig);
+      fixture.portone.getPayment.mockResolvedValue({
+        ...liveChargePayment,
+        channel: { type: 'TEST' },
+      });
+
+      await expect(
+        fixture.service.handleWebhook('Transaction.Paid', 'order-charge-charge-1'),
+      ).resolves.toMatchObject({ ok: true, status: 'PAID' });
+      expect(fixture.records.get('orderCharges/charge-1')?.status).toBe('PAID');
+    });
+  });
+
   it('재배송비 환불의 동시 호출과 완료 뒤 재시도는 PortOne을 한 번만 호출한다', async () => {
     const fixture = makeChargePayment();
     fixture.records.set('orderCharges/charge-1', {
@@ -713,22 +954,34 @@ describe('결제 확정 뒤 결제사 되돌림 웹훅', () => {
     const portone = {
       getPayment: getPayment ?? jest.fn().mockResolvedValue(paymentDataWithStatus('CANCELLED')),
     };
-    const finalization = {
-      finalizePaidOrder: jest.fn(),
-      cancelPendingOrder: jest.fn().mockResolvedValue(false),
-      recordPaymentLookupFailure: jest.fn(),
-      resendLatePaymentRefundNotice: jest.fn(),
+    const issueWriter = {
+      createOrMergeIssue: jest.fn().mockResolvedValue({ id: 'issue-1' }),
+      stageIssue: jest.fn(async (issue: Data, _tx: unknown, _options: unknown) => ({
+        issue,
+        opened: true,
+        write: jest.fn(),
+      })),
+      alertIfOpened: jest.fn(),
     };
-    const issueWriter = { createOrMergeIssue: jest.fn().mockResolvedValue({ id: 'issue-1' }) };
+    const finalization = new PaymentFinalizationService(
+      firestore as never,
+      portone as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      issueWriter as never,
+      {} as never,
+      {} as never,
+    );
     const service = new PaymentsService(
       firestore as never,
       portone as never,
-      finalization as never,
+      finalization,
       { refundByOrderId: jest.fn() } as never,
       { isOrderChargePaymentId: jest.fn().mockReturnValue(false) } as never,
       issueWriter as never,
     );
-    return { service, records, portone, finalization, issueWriter };
+    return { service, records, portone, issueWriter };
   }
 
   const acceptedOrder = { id: 'order-1', storeId: 'store-1', status: 'ACCEPTED' };
@@ -751,9 +1004,9 @@ describe('결제 확정 뒤 결제사 되돌림 웹훅', () => {
     });
     await fixture.service.handleWebhook(webhook);
 
-    expect(fixture.issueWriter.createOrMergeIssue).toHaveBeenCalledTimes(2);
-    const [first] = fixture.issueWriter.createOrMergeIssue.mock.calls[0];
-    const [second] = fixture.issueWriter.createOrMergeIssue.mock.calls[1];
+    expect(fixture.issueWriter.stageIssue).toHaveBeenCalledTimes(2);
+    const [first] = fixture.issueWriter.stageIssue.mock.calls[0];
+    const [second] = fixture.issueWriter.stageIssue.mock.calls[1];
     expect(first).toEqual(
       expect.objectContaining({
         storeId: 'store-1',
@@ -773,11 +1026,14 @@ describe('결제 확정 뒤 결제사 되돌림 웹훅', () => {
     );
     expect(second.idempotencyKey).toBe(first.idempotencyKey);
     // 재전송은 관리자가 닫은 기록을 다시 열지 않는다.
-    for (const call of fixture.issueWriter.createOrMergeIssue.mock.calls) {
+    for (const call of fixture.issueWriter.stageIssue.mock.calls) {
       expect(call[2]).toEqual({ keepClosed: true });
     }
-    // 주문·결제·정산 문서는 바꾸지 않는다.
-    expect(fixture.records.get('orders/order-1')).toEqual(acceptedOrder);
+    // 주문에는 취소 사실만 더하고 결제·정산 문서는 바꾸지 않는다.
+    expect(fixture.records.get('orders/order-1')).toEqual({
+      ...acceptedOrder,
+      providerCancelledAt: expect.anything(),
+    });
     expect(fixture.records.get('payments/order-1')).toEqual(paidPayment);
     expect(fixture.records.get('settlements/order-1')).toEqual({
       id: 'order-1',
@@ -786,7 +1042,10 @@ describe('결제 확정 뒤 결제사 되돌림 웹훅', () => {
   });
 
   it('부분 취소마다 다른 기록을 남긴다', async () => {
-    const fixture = makeFacade({ 'orders/order-1': { ...acceptedOrder, status: 'DELIVERED' } });
+    const fixture = makeFacade(
+      { 'orders/order-1': { ...acceptedOrder, status: 'DELIVERED' } },
+      jest.fn().mockResolvedValue(paymentDataWithStatus('PARTIAL_CANCELLED')),
+    );
 
     for (const cancellationId of ['cancel-1', 'cancel-2']) {
       await fixture.service.handleWebhook({
@@ -828,23 +1087,7 @@ describe('결제 확정 뒤 결제사 되돌림 웹훅', () => {
       data: { paymentId: 'order-1', storeId: 'portone-store' },
     });
 
-    expect(fixture.finalization.cancelPendingOrder).not.toHaveBeenCalled();
-    expect(fixture.issueWriter.createOrMergeIssue).not.toHaveBeenCalled();
     expect(fixture.portone.getPayment).not.toHaveBeenCalled();
-  });
-
-  it('결제 대기 주문의 취소 웹훅은 PortOne에서도 취소됐을 때 닫고 되돌림 기록을 남기지 않는다', async () => {
-    const fixture = makeFacade({ 'orders/order-1': { ...acceptedOrder, status: 'PENDING' } });
-
-    await fixture.service.handleWebhook({
-      type: 'Transaction.Cancelled',
-      data: { paymentId: 'order-1', storeId: 'portone-store' },
-    });
-
-    expect(fixture.finalization.cancelPendingOrder).toHaveBeenCalledWith(
-      'order-1',
-      'payment_failed',
-    );
     expect(fixture.issueWriter.createOrMergeIssue).not.toHaveBeenCalled();
   });
 
@@ -966,16 +1209,27 @@ describe('PENDING 정리 cron 동시성', () => {
 
   it('한 건의 처리 오류는 나머지 주문을 막지 않고, 실행이 끝난 뒤 guard를 푼다', async () => {
     const fixture = makeCleanup(3);
-    fixture.finalization.cancelPendingOrder.mockRejectedValueOnce(new Error('tx 실패'));
+    fixture.portone.getPayment.mockRejectedValueOnce(new Error('조회 실패'));
     fixture.finalization.recordPaymentLookupFailure.mockRejectedValueOnce(new Error('기록 실패'));
 
     await expect(fixture.settle(fixture.service.cleanupPendingOrders())).rejects.toThrow(
       '기록 실패',
     );
-    expect(fixture.finalization.cancelPendingOrder).toHaveBeenCalledTimes(3);
+    expect(fixture.finalization.cancelPendingOrder).toHaveBeenCalledTimes(2);
 
     await fixture.settle(fixture.service.cleanupPendingOrders());
     expect(fixture.portone.getPayment).toHaveBeenCalledTimes(6);
+  });
+
+  it('조회 뒤 취소가 실패하면 조회 실패로 기록하지 않고 다음 실행이 다시 취소한다', async () => {
+    const fixture = makeCleanup(2);
+    fixture.finalization.cancelPendingOrder.mockRejectedValueOnce(new Error('tx 실패'));
+
+    await fixture.settle(fixture.service.cleanupPendingOrders());
+    expect(fixture.finalization.recordPaymentLookupFailure).not.toHaveBeenCalled();
+
+    await fixture.settle(fixture.service.cleanupPendingOrders());
+    expect(fixture.finalization.cancelPendingOrder).toHaveBeenCalledTimes(4);
   });
 });
 

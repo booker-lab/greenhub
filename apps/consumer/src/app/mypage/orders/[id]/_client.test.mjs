@@ -1419,7 +1419,7 @@ test('재배송비 결제의 예상하지 못한 예외는 결제창을 열기 �
 test('결제 확인 중 주문은 배송 현황 단계 대신 결제 안내와 장바구니로 가기를 보이고 취소는 그대로 둔다', () => {
   assert.match(
     source,
-    /import \{ isPaymentPendingOrder, orderDetailPendingPaymentGuide \} from '@\/lib\/order-pending-payment'/,
+    /import \{\s+isPaymentPendingOrder,\s+orderDetailPendingPaymentGuide,\s+PAYMENT_ON_HOLD_NOTICE,\s+\} from '@\/lib\/order-pending-payment'/,
   );
   assert.match(source, /import Link from 'next\/link'/);
   // 고객이 취소한 뒤에는 결제 안내를 내지 않도록 화면의 취소 판단(isCancelled)을 함께 넘긴다.
@@ -1470,6 +1470,8 @@ test('결제 대기 회차 주문은 주문 상세에서 결제 수단을 골라
   // 결제창을 열기 전에 payment-resume으로 주문자·결제 대기·예약 유효를 확인한다.
   assert.match(handler, /\/orders\/\$\{detail\.id\}\/payment-resume/);
   assert.ok(handler.indexOf('payment-resume') < handler.indexOf('PortOne.requestPayment'));
+  // 멈춘 주문 거절은 장바구니·재시도 문장 대신 승인된 문장이다.
+  assert.match(handler, /isPaymentOnHoldRejection\(response\.status, body\)\s*\?\s*PAYMENT_ON_HOLD_NOTICE/);
   // 끝난 주문 거절은 기간 지남 안내로, 금액·주문이 다르면 결제창을 열지 않는다.
   assert.match(handler, /isCheckoutAttemptEndedRejection\(response\.status, body\)[\s\S]*RESUME_PAYMENT_ENDED_MESSAGE/);
   assert.match(handler, /readResumePaymentResponse\(body, \{\s*orderId: detail\.id,\s*amount: detail\.totalAmount,?\s*\}\)/);
@@ -1479,6 +1481,78 @@ test('결제 대기 회차 주문은 주문 상세에서 결제 수단을 골라
   assert.match(handler, /removeRoundItems\(roundItemIds\)[\s\S]*router\.replace\(`\/order\/success\?orderId=/);
   // 결제창 취소·실패는 PG 원문 대신 고객 문구다.
   assert.match(handler, /setResumeMessage\(paymentFailureMessage\(result\)\)/);
+});
+
+test('결제 확인이 멈춘 주문은 서버가 true를 줄 때만 알아보고, 다시 결제하는 안내와 버튼 대신 한 문장을 보인다', () => {
+  // 이전 API 응답(필드 없음)과 다른 값은 지금 화면 그대로다.
+  assert.equal(readOrderDetail({ ...activeOrder, paymentOnHold: true }, activeOrder.id)?.paymentOnHold, true);
+  for (const value of [undefined, null, false, 'true', 1]) {
+    assert.equal(
+      readOrderDetail({ ...activeOrder, paymentOnHold: value }, activeOrder.id)?.paymentOnHold,
+      false,
+      String(value),
+    );
+  }
+
+  const start = source.indexOf('data-testid="order-payment-on-hold"');
+  assert.ok(start > 0);
+  const block = source.slice(source.lastIndexOf('{detail.paymentOnHold && (', start), start + 300);
+  assert.match(block, /\{PAYMENT_ON_HOLD_NOTICE\}/);
+  assert.doesNotMatch(block, /Button|href/);
+  // 자동 취소·장바구니 안내와 이어서 결제하기는 멈추지 않은 주문에만 보인다.
+  const guideStart = source.indexOf('data-testid="order-pending-payment"');
+  assert.match(
+    source.slice(guideStart - 200, guideStart),
+    /\{pendingPaymentGuide && !detail\.paymentOnHold && \(/,
+  );
+  // 다시 주문하기, "결제를 마치지 않은 주문"이라는 설명도 쓰지 않는다.
+  assert.match(source, /<OrderDetailExtras[\s\S]*?paymentOnHold=\{detail\.paymentOnHold\}[\s\S]*?\/>/);
+  assert.match(source, /detail\.paymentOnHold\s*\?\s*'필요 없으면 지금 취소할 수 있어요\.'/);
+  assert.match(source, /orderCancelConfirmContent\(\{[\s\S]*?paymentOnHold: detail\.paymentOnHold,/);
+});
+
+test('재배송비 결제 확인이 멈추면 결제 버튼·고객센터 안내 대신 같은 문장을 보이고 결제를 재촉하지 않는다', () => {
+  const held = (payment) =>
+    readOrderDetail(
+      {
+        ...activeOrder,
+        status: 'DELIVERY_HELD',
+        deliveryHold: {
+          heldAt: '2026-10-05T00:00:00.000Z',
+          reasonCode: 'ACCESS_UNAVAILABLE',
+          reasonMessage: '출입 불가',
+          customerResponsible: true,
+          redeliveryFee: 5000,
+          nextContactAt: null,
+          nextDeliveryAt: null,
+          resolvedAt: null,
+        },
+        redeliveryPayment: {
+          required: true,
+          holdAt: '2026-10-05T00:00:00.000Z',
+          chargeId: 'charge-1',
+          status: 'PENDING',
+          canPay: false,
+          paid: false,
+          requiresRecovery: false,
+          ...payment,
+        },
+      },
+      activeOrder.id,
+    )?.redeliveryPayment;
+  assert.equal(held({ onHold: true })?.onHold, true);
+  // 실패 웹훅이 먼저 와 FAILED로 남은 멈춘 결제도 같다.
+  assert.equal(held({ onHold: true, status: 'FAILED', requiresRecovery: true })?.onHold, true);
+  assert.equal(held({ canPay: true })?.onHold, false);
+
+  assert.match(
+    source,
+    /\{redeliveryOnHold && \(\s*<p[^>]*>\s*\{PAYMENT_ON_HOLD_NOTICE\}\s*<\/p>\s*\)\}/,
+  );
+  assert.match(source, /\{!paymentIsDone && !redeliveryOnHold && detail\.redeliveryPayment\.requiresRecovery && \(/);
+  assert.match(source, /!redeliveryOnHold &&\s+!detail\.redeliveryPayment\.requiresRecovery &&\s+detail\.redeliveryPayment\.canPay && \(/);
+  // "결제하지 않으면 종결" 경고도 멈춘 동안에는 뺀다. "결제하면 다시 배송해요"는 isRedeliveryFeePayable이 뺀다.
+  assert.match(source, /customerFaultClosureWarning\(\{[^}]*redeliveryPaid: paymentIsDone \|\| redeliveryOnHold,/);
 });
 
 test('결제를 마치지 않은 주문의 취소 안내는 환불을 약속하지 않는다(UX 감사 C-06)', () => {
@@ -1558,10 +1632,10 @@ test('취소가 진행 중이면 배송 현황·종결 경고·재배송 대기 
   assert.match(source, /watchDelivery: true/);
   // 종결 경고는 화면 상태를 받아 취소 중이면 null이다.
   assert.match(source, /customerFaultClosureWarning\(\{[^}]*status: displayStatus,/);
-  // 재배송비 칸은 취소 중이면 고객센터 확인 안내만 남는다. 결제를 마친 주문의 "기다리고 있어요"는 이 칸 안에 있다.
+  // 재배송비 칸은 취소 중이면 고객센터 확인 안내와 다시 결제하지 말라는 안내(결제 확인 멈춤)만 남는다. 결제를 마친 주문의 "기다리고 있어요"는 이 칸 안에 있다.
   assert.match(
     source,
-    /const showRedeliveryFee =\s*detail\.redeliveryPayment\.required &&\s*\(!cancelling \|\| detail\.redeliveryPayment\.requiresRecovery\);/,
+    /const showRedeliveryFee =\s*detail\.redeliveryPayment\.required &&\s*\(!cancelling \|\| detail\.redeliveryPayment\.requiresRecovery \|\| redeliveryOnHold\);/,
   );
   const feeAt = source.indexOf('{showRedeliveryFee && (');
   assert.ok(feeAt > 0);
@@ -1569,4 +1643,22 @@ test('취소가 진행 중이면 배송 현황·종결 경고·재배송 대기 
   // 보류 사유와 담당자 메모는 취소 중에도 보인다.
   const holdAt = source.indexOf('{detail.deliveryHold && isDeliveryHoldActive(detail) && (');
   assert.ok(holdAt > 0 && source.indexOf('담당자 메모:') > holdAt && source.indexOf('담당자 메모:') < feeAt);
+});
+
+test('결제 확인이 멈춘 주문이 취소 중이면 다시 결제하지 말라는 안내만 남고 결제로 이끄는 것은 없다', () => {
+  // 안전 안내는 서버가 멈춤이라고 하는 동안 화면 상태와 상관없이 보인다.
+  const noticeAt = source.indexOf('{detail.paymentOnHold && (');
+  assert.ok(noticeAt > 0);
+  assert.match(source.slice(noticeAt, noticeAt + 400), /\{PAYMENT_ON_HOLD_NOTICE\}/);
+  // 이어서 결제·장바구니 묶음은 두 규칙이 각각 막는다: 화면 상태로 만든 안내가 null이고, 멈춤이면 그리지 않는다.
+  assert.match(source, /orderDetailPendingPaymentGuide\(displayStatus, \{/);
+  assert.match(source, /\{pendingPaymentGuide && !detail\.paymentOnHold && \(/);
+  // 재배송비 결제 버튼은 멈춤이면 없다. 안내는 칸이 취소 중에도 남아 있어야 보인다.
+  const feeAt = source.indexOf('{showRedeliveryFee && (');
+  assert.ok(source.indexOf('{redeliveryOnHold && (', feeAt) > feeAt);
+  // 상태 이름과 점 색은 화면 상태가 정한다. 멈춤이 이름을 바꾸지 않는다.
+  assert.match(
+    source,
+    /<StatusDot tone=\{orderStatusTone\(displayStatus\)\}[^>]*>\s*\{orderStatusLabel\(displayStatus\)\}/,
+  );
 });

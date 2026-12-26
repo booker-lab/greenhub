@@ -30,6 +30,7 @@ import {
   isDeliveryInfoChangeableOrder,
   isRoundOpenForDeliveryInfoChange,
 } from './round-order-delivery-info.service';
+import { isPaymentHeld } from '../payments/_lib/payment-context-hold';
 import {
   isCurrentRedeliveryPaymentRequired,
   resolveRedeliveryPaymentActionability,
@@ -421,7 +422,8 @@ export class OrdersQueryService {
   }
 
   async withRedeliveryPayment(order: Record<string, any>) {
-    const normalized = this.normalizeOrder(order);
+    // 결제 확정이 멈췄는지만 참·거짓으로 알린다. 불일치 항목·상점 값·사유는 normalizeOrder가 뺀다.
+    const normalized = { ...this.normalizeOrder(order), paymentOnHold: isPaymentHeld(order) };
     if (!isCurrentRedeliveryPaymentRequired(order)) {
       return {
         ...normalized,
@@ -491,9 +493,16 @@ export class OrdersQueryService {
    * 응답용 주문 모양. 저장된 배송 사진 주소(`deliveryPhotoUrl`)는 어떤 응답에도 그대로 싣지 않는다.
    * 거점 주문은 기사 앱이 만든 만료 없는 다운로드 토큰 URL이 저장돼 있어(2026-11-28 야간 감사 RULES-2),
    * 사진은 상세 조회에서만 {@link withDeliveryPhotoUrl}이 서명 URL로 새로 만든다.
+   * 결제 멈춤·결제사 취소·확정 환불 표시는 불일치 항목과 환불 키를 담은 내부 기록이라 싣지 않는다.
    */
   private normalizeOrder(rawOrder: Record<string, any>): Record<string, any> {
-    const { deliveryPhotoUrl: _storedPhotoUrl, ...order } = rawOrder;
+    const {
+      deliveryPhotoUrl: _storedPhotoUrl,
+      paymentContextHold: _paymentContextHold,
+      providerCancelledAt: _providerCancelledAt,
+      finalizationRefund: _finalizationRefund,
+      ...order
+    } = rawOrder;
     if (Array.isArray(order['orderItems']) && order['orderItems'].length > 0) {
       return {
         ...order,

@@ -569,6 +569,32 @@ test('CHECKOUT_ATTEMPT_ENDED 뒤 다시 보낸 주문도 거절되면 더 반복
   assert.equal(stateChanges.at(-1), 'error');
 });
 
+test('결제가 멈춘 이전 시도(PAYMENT_ON_HOLD)는 승인된 문장을 보이고 다시 눌러도 새 주문을 만들지 않는다', async () => {
+  const requestBodies = [];
+  globalThis.fetch = async (_url, init) => {
+    requestBodies.push(JSON.parse(init.body));
+    return jsonResponse(
+      {
+        statusCode: 409,
+        code: 'PAYMENT_ON_HOLD',
+        message: '결제를 확인하고 있어요. 다시 결제하지 마세요.',
+      },
+      false,
+      409,
+    );
+  };
+  const { result, paymentCalls, stateChanges } = createRoundHook();
+
+  await result.requestPayment();
+  await result.requestPayment();
+
+  assert.equal(paymentCalls.length, 0);
+  assert.equal(requestBodies.length, 2);
+  // 새 ID를 만들면 두 번째 누름이 새 주문이 되어 이중 결제가 된다.
+  assert.equal(requestBodies[0].clientOrderRequestId, requestBodies[1].clientOrderRequestId);
+  assert.equal(noticeMessages(stateChanges).at(-1), '결제를 확인하고 있어요. 다시 결제하지 마세요.');
+});
+
 test('이미 결제한 시도라는 409(CHECKOUT_ATTEMPT_PAID)를 받으면 자동으로 다시 주문하지 않고 서버 문구를 보인다', async () => {
   // API가 실제로 주는 코드와 문구를 읽는다.
   const api = await readFile(

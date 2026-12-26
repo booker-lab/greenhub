@@ -18,6 +18,7 @@ const {
   checkoutAttemptFingerprint,
   clearCheckoutAttempt,
   isCheckoutAttemptEndedRejection,
+  isPaymentOnHoldRejection,
   loadCheckoutAttemptId,
   saveCheckoutAttempt,
 } = loaded.exports;
@@ -101,6 +102,18 @@ test('끝난 시도 거절은 409와 CHECKOUT_ATTEMPT_ENDED 코드가 함께일 
   assert.equal(isCheckoutAttemptEndedRejection(400, { code: 'CHECKOUT_ATTEMPT_ENDED' }), false);
   assert.equal(isCheckoutAttemptEndedRejection(409, { message: '이전 결제 시도' }), false);
   assert.equal(isCheckoutAttemptEndedRejection(409, null), false);
+});
+
+test('결제 멈춤 거절은 409와 PAYMENT_ON_HOLD 코드가 함께일 때만이다', async () => {
+  assert.equal(isPaymentOnHoldRejection(409, { code: 'PAYMENT_ON_HOLD' }), true);
+  assert.equal(isPaymentOnHoldRejection(400, { code: 'PAYMENT_ON_HOLD' }), false);
+  assert.equal(isPaymentOnHoldRejection(409, { code: 'CHECKOUT_ATTEMPT_ENDED' }), false);
+  assert.equal(isPaymentOnHoldRejection(409, null), false);
+  const api = await readFile(
+    new URL('../../../api/src/payments/_lib/payment-on-hold-rejection.ts', import.meta.url),
+    'utf8',
+  );
+  assert.match(api, /export const PAYMENT_ON_HOLD_CODE = 'PAYMENT_ON_HOLD';/);
 });
 
 test('앱과 API가 같은 코드 문자열을 쓴다', async () => {

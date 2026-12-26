@@ -139,6 +139,7 @@ export interface RedeliveryPaymentActionability {
   canPay: boolean
   paid: boolean
   requiresRecovery: boolean
+  onHold?: boolean // 손님은 결제했지만 확인이 멈춘 재배송비 — 다시 결제하지 않게 안내한다. 이전 API는 주지 않는다
 }
 
 export interface MarketingConsentInput {
@@ -179,6 +180,7 @@ export interface Order {
   acquisitionSource?: OrderAcquisitionSource // 판매자 주문 상세 응답에만 — 온 곳 값 하나(캠페인·도착 주소·시각 없음), 모르면 키가 없다
   deliveryHold?: DeliveryHoldSnapshot | null
   redeliveryPayment?: RedeliveryPaymentActionability
+  paymentOnHold?: boolean            // 손님은 결제했지만 확정이 멈춘 주문 — 다시 결제하지 않게 안내한다. 이전 API는 주지 않는다
   redeliveryFeeActions?: RedeliveryFeeActions // 판매자 주문 상세에만 — 재배송비 결제가 필요한 보류가 없으면 키가 없다
   deliveryPhone?: string | null
   requestNote?: string | null        // 소비자 요청사항 — 회차 주문만, 없으면 null

@@ -39,7 +39,9 @@ export function customerFaultHold(heldAt: string, overrides: Data = {}): Data {
   };
 }
 
-export function createRoundPaymentWorld() {
+/** @param options.config 결제 상점·채널 판정이 읽는 설정. 없으면 비운영이라 판정하지 않는다. */
+export function createRoundPaymentWorld(options: { config?: Record<string, string> } = {}) {
+  const config = { get: (key: string) => options.config?.[key] } as never;
   const occ = createOccFirestore();
   occ.seed('stores/s', { id: 's', salesMode: 'round_direct', ownerId: 'seller' });
   occ.seed('users/u', { id: 'u', name: '고객' });
@@ -83,6 +85,8 @@ export function createRoundPaymentWorld() {
   // PortOne 쪽 결제 상태. 없으면 404 PAYMENT_NOT_FOUND다.
   const provider = new Map<string, string>();
   const amounts = new Map<string, number>();
+  // 결제 ID별 PortOne 응답의 상점·통화·채널. 정하지 않으면 우리 상점의 LIVE 원화 결제다.
+  const contexts = new Map<string, Data>();
   // 다음 새 취소 요청들의 cancellation.status. 비어 있으면 SUCCEEDED다. 같은 키의 재요청은 새 요청이 아니다.
   const cancellationStatuses: string[] = [];
   const cancellationReplies = new Map<string, { status: string; at: number }>();
@@ -96,6 +100,10 @@ export function createRoundPaymentWorld() {
         amount: { total: amounts.get(id) ?? ROUND_PRICE },
         method: { type: 'CARD' },
         transactionId: `tx-${id}`,
+        storeId: 'portone-store',
+        currency: 'KRW',
+        channel: { type: 'LIVE' },
+        ...contexts.get(id),
       };
     }),
     refund: jest.fn(async (id: string, ...rest: unknown[]) => {
@@ -132,7 +140,13 @@ export function createRoundPaymentWorld() {
   // 실제 앱처럼 주문 만들기·결제 확정·취소가 같은 줄을 쓴다.
   const queue = new RoundWriteQueueService();
   const refunds = new PaymentRefundService(firestore, portone as never, issueWriter, retention);
-  const chargePayments = new OrderChargePaymentService(firestore, portone as never, issueWriter);
+  const chargePayments = new OrderChargePaymentService(
+    firestore,
+    portone as never,
+    issueWriter,
+    opsAlerts as never,
+    config,
+  );
   const payments = new PaymentsService(
     firestore,
     portone as never,
@@ -148,6 +162,7 @@ export function createRoundPaymentWorld() {
       undefined,
       notices as never,
       queue,
+      config,
     ),
     refunds,
     chargePayments,
@@ -263,6 +278,7 @@ export function createRoundPaymentWorld() {
     firestore,
     provider,
     amounts,
+    contexts,
     cancellationStatuses,
     portone,
     payments,

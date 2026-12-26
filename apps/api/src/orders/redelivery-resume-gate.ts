@@ -1,5 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import type { RedeliveryPaymentActionability, RedeliveryPaymentState } from '@greenhub/shared';
+import { isPaymentHeld } from '../payments/_lib/payment-context-hold';
+import { isProviderCancelled } from '../payments/_lib/provider-cancellation';
 import { timestampMillis } from '../sale-rounds/sale-round-state.contract';
 import { throwDriverOrderStateConflict } from './driver-order-error';
 import { isOrderCancellationInProgress } from './order-cancellation-state';
@@ -30,6 +32,27 @@ export function isCurrentRedeliveryChargeLinked(
   );
 }
 
+/**
+ * 운영에서 받을 수 없는 결제(TEST 채널·KRW가 아닌 통화)로 기록돼 환불하는 청구인지. PAID로 남아 있는 동안에도
+ * 재배송비를 낸 것으로 보지 않는다.
+ */
+export function isMismatchedChargePayment(charge: OrderRecord): boolean {
+  return Boolean(charge['paymentContextMismatch']);
+}
+
+/** 결제된 뒤 결제사 쪽에서 전액 취소된 청구인지. PAID로 남아 있어도 재배송비를 낸 것으로 보지 않는다. */
+function isReversedChargePayment(charge: OrderRecord): boolean {
+  return charge['status'] === 'PAID' && isProviderCancelled(charge);
+}
+
+/**
+ * 결제되기 전에 결제사에서 전액 취소돼 닫힌 청구인지. 같은 결제 ID로는 다시 결제할 수 없으므로 손님에게 결제를 열지
+ * 않는다. 판매자가 금액을 정하거나 받지 않기로 하면 이 청구는 물러나고 새 청구는 새 결제 ID를 쓴다.
+ */
+export function isUnpayableCancelledCharge(charge: OrderRecord): boolean {
+  return charge['status'] === 'FAILED' && isProviderCancelled(charge);
+}
+
 export function isChargeForCurrentHold(
   order: OrderRecord,
   charge: OrderRecord,
@@ -40,6 +63,8 @@ export function isChargeForCurrentHold(
   const fee = hold?.['redeliveryFee'];
   return (
     isCurrentRedeliveryPaymentRequired(order) &&
+    !isMismatchedChargePayment(charge) &&
+    !isReversedChargePayment(charge) &&
     typeof holdAt === 'string' &&
     charge['id'] === chargeId &&
     charge['orderId'] === order['id'] &&
@@ -111,7 +136,9 @@ export function resolveRedeliveryPaymentActionability(input: {
   const cancelling = isOrderCancellationInProgress(order);
   const holdAt = currentHoldAt(order);
   const chargeId = typeof order['redeliveryChargeId'] === 'string' ? order['redeliveryChargeId'] : null;
-  const base = { holdAt, chargeId, required: true };
+  // 손님은 결제했지만 우리 결제인지 확인이 멈췄다. 다시 결제하게 하지 않는다. 멈춘 이유는 알리지 않는다.
+  const onHold = Boolean(chargeId && charge && isPaymentHeld(charge));
+  const base = { holdAt, chargeId, required: true, ...(onHold ? { onHold } : {}) };
 
   if (!isCurrentRedeliveryPaymentRequired(order)) {
     return {
@@ -151,6 +178,10 @@ export function resolveRedeliveryPaymentActionability(input: {
     return { ...base, status: 'MISMATCHED', canPay: false, paid: false, requiresRecovery: true };
   }
 
+  if (isUnpayableCancelledCharge(charge)) {
+    return { ...base, status: 'FAILED', canPay: false, paid: false, requiresRecovery: true };
+  }
+
   // 실패로 닫힌 청구도 지금 보류에 필요하면 다시 결제할 수 있다. 결제를 요청하면 PENDING으로 돌아가므로 응답도
   // PENDING으로 답한다(손님 앱은 FAILED와 canPay를 함께 받지 않는다).
   const stored = charge['status'] === 'FAILED' ? 'PENDING' : charge['status'];
@@ -158,7 +189,7 @@ export function resolveRedeliveryPaymentActionability(input: {
   return {
     ...base,
     status,
-    canPay: status === 'PENDING' && !cancelling,
+    canPay: status === 'PENDING' && !cancelling && !onHold,
     paid: status === 'PAID',
     requiresRecovery: status === 'REFUNDED' || status === 'MISMATCHED',
   };

@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import { STORE_ORDER_ACTIVE_STATUSES, STORE_ORDER_ARCHIVED_STATUSES } from './dto/query-orders.dto';
+import { projectDriverOrder } from './driver-order-read-model';
 import {
   OrdersQueryService,
   resolveStoreOrderPageLimit,
@@ -903,6 +904,105 @@ function makePagedFirestore(records: RecordMap) {
     },
   };
 }
+
+// 결제 확정이 멈춘 주문(#829). 손님에게는 멈췄는지만 참·거짓으로 알리고 불일치 항목·상점 값·환불 키는 내보내지 않는다.
+describe('OrdersQueryService 결제 멈춤 표시', () => {
+  const HOLD_AT = '2026-12-20T00:00:00.000Z';
+  const internal = {
+    paymentContextHold: { status: 'HELD', field: 'storeId' },
+    providerCancelledAt: 'internal-cancelled-at',
+    finalizationRefund: { reason: 'payment_context_mismatch', providerKey: 'internal-key' },
+  };
+  const INTERNAL_TEXT =
+    /paymentContext|providerCancelled|finalizationRefund|payment_context|internal-|"storeId":"storeId"|HELD","field/;
+  const order = (overrides: Record<string, unknown> = {}) => ({
+    id: 'order-1',
+    storeId: 'store-1',
+    userId: 'consumer-1',
+    driverId: 'driver-1',
+    status: 'PENDING',
+    totalAmount: 10000,
+    quantity: 1,
+    ...overrides,
+  });
+  const make = (stored: Record<string, unknown>, charge?: Record<string, unknown>) =>
+    new OrdersQueryService(
+      makeFirestore({
+        'stores/store-1': { ownerId: 'seller-1' },
+        'orders/order-1': stored,
+        ...(charge ? { 'orderCharges/charge-1': charge } : {}),
+      }) as never,
+    );
+
+  it.each<[string, Record<string, unknown>, boolean]>([
+    ['멈춘 주문', internal, true],
+    ['멈춤이 끝난 주문', { ...internal, paymentContextHold: { status: 'RELEASED' } }, false],
+    ['멈춘 적 없는 주문', {}, false],
+  ])('%s은 손님 상세·목록에 참·거짓만 싣는다', async (_name, fields, onHold) => {
+    const service = make(order(fields));
+
+    const detail = await service.getOrderById('order-1', requester('consumer-1', 'consumer'));
+    const [listed] = await service.getMyOrders('consumer-1');
+
+    for (const response of [detail, listed]) {
+      expect(response).toMatchObject({ paymentOnHold: onHold });
+      expect(JSON.stringify(response)).not.toMatch(INTERNAL_TEXT);
+    }
+  });
+
+  it('판매자·기사·관리자 응답에도 내부 멈춤 정보가 없다', async () => {
+    const service = make(order(internal));
+    const responses = [
+      await service.getOrderById('order-1', requester('seller-1', 'seller')),
+      await service.getOrder('store-1', 'order-1', requester('seller-1', 'seller')),
+      await service.getOrders('store-1', requester('seller-1', 'seller'), {}),
+      await service.getOrderById('order-1', requester('admin-1', 'admin')),
+      await service.getOrders('store-1', requester('admin-1', 'admin'), {}),
+      projectDriverOrder(await service.withRedeliveryPayment(order(internal)), 'driver-1', 'detail'),
+    ];
+
+    for (const response of responses) {
+      expect(JSON.stringify(response)).not.toMatch(INTERNAL_TEXT);
+    }
+  });
+
+  it('멈춘 재배송비는 결제할 수 없고 멈췄는지만 알린다', async () => {
+    const service = make(
+      order({
+        status: 'DELIVERY_HELD',
+        deliveryHold: {
+          heldAt: HOLD_AT,
+          customerResponsible: true,
+          redeliveryFee: 5000,
+          resolvedAt: null,
+        },
+        redeliveryChargeId: 'charge-1',
+        redeliveryChargeHoldAt: HOLD_AT,
+      }),
+      {
+        id: 'charge-1',
+        orderId: 'order-1',
+        storeId: 'store-1',
+        userId: 'consumer-1',
+        type: 'REDELIVERY_FEE',
+        status: 'PENDING',
+        amount: 5000,
+        customerResponsible: true,
+        holdAt: HOLD_AT,
+        portonePaymentId: 'order-charge-charge-1',
+        ...internal,
+      },
+    );
+
+    const detail = await service.getOrderById('order-1', requester('consumer-1', 'consumer'));
+
+    expect(detail).toMatchObject({
+      paymentOnHold: false,
+      redeliveryPayment: { status: 'PENDING', canPay: false, paid: false, onHold: true },
+    });
+    expect(JSON.stringify(detail)).not.toMatch(INTERNAL_TEXT);
+  });
+});
 
 describe('OrdersQueryService 주문 목록 범위 줄이기', () => {
   const order = (

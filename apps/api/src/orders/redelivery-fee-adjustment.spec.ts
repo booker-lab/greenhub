@@ -282,7 +282,8 @@ describe('결제 전 재배송비를 판매자가 바꿀 때', () => {
       });
       expect(world.redeliveryPayment(orderId)).toMatchObject({ canPay: true });
       const next = await world.requestRedeliveryFee(orderId);
-      expect(next).toMatchObject({ holdAt: laterHeldAt, status: 'PENDING' });
+      expect(next).toMatchObject({ status: 'PENDING' });
+      expect(chargeOf(next)).toMatchObject({ holdAt: laterHeldAt });
       expect(next['id']).not.toBe(charge['id']);
     });
 
@@ -355,7 +356,7 @@ describe('결제 전 재배송비를 판매자가 바꿀 때', () => {
       expect(snapshot(orderId)).toBe(before);
     });
 
-    it.each([null, 'FAILED', 'CANCELLED'])('결제가 끝나지 않았으면(%p) 할 수 있다', async (status) => {
+    it.each([null, 'FAILED'])('결제가 끝나지 않았으면(%p) 할 수 있다', async (status) => {
       const { orderId } = await withOpenedCharge(status);
       await expect(act(orderId)).resolves.toMatchObject({ orderId });
     });

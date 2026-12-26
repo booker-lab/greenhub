@@ -43,6 +43,7 @@ export function redeliveryFeeRequestsToday(order: OrderRecord, nowMs: number): n
 /**
  * 판매자가 지금 이 재배송비로 할 수 있는 일. 결제가 필요한 보류가 없으면 null이다.
  * - 손님이 지금 결제할 수 있으면 금액 고치기·받지 않기·다시 요청을 모두 할 수 있다.
+ * - 결제사에서 결제가 취소돼 손님이 같은 청구로 결제할 수 없으면(`FAILED`) 금액을 다시 정하거나 받지 않을 수 있다.
  * - 재배송비를 낸 재배송이 다시 보류되면 손님은 또 결제할 수 없으므로 받지 않기만 할 수 있다.
  * - 이미 결제했거나 취소가 진행 중이거나 결제 연결을 확인할 수 없으면 아무것도 할 수 없다.
  */
@@ -58,6 +59,7 @@ export function resolveRedeliveryFeeActions(
     ADJUSTABLE_STATUSES.includes(order['status']) &&
     !isOrderCancellationInProgress(order);
   const payable = adjustable && payment.canPay;
+  const replaceable = payable || (adjustable && payment.status === 'FAILED' && !payment.onHold);
   const failedAgain =
     adjustable &&
     typeof order['redeliveryChargeHoldAt'] === 'string' &&
@@ -67,8 +69,8 @@ export function resolveRedeliveryFeeActions(
     REDELIVERY_FEE_REQUEST_DAILY_LIMIT - redeliveryFeeRequestsToday(order, nowMs),
   );
   return {
-    canChangeAmount: payable,
-    canWaive: payable || failedAgain,
+    canChangeAmount: replaceable,
+    canWaive: replaceable || failedAgain,
     canRequestPayment: payable && requestsLeftToday > 0,
     requestsLeftToday,
   };

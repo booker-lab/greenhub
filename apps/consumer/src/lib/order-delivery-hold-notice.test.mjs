@@ -197,6 +197,32 @@ test('재배송비를 지금 결제할 수 있는지는 상태마다 한 함수�
   }
 });
 
+test('결제 확인이 멈춘 재배송비는 결제할 수 있다는 응답이 와도 결제하라고 하지 않는다', () => {
+  for (const [status, overrides] of [
+    ['PENDING', {}],
+    ['PENDING', { canPay: true }],
+    ['FAILED', { requiresRecovery: true }],
+    ['MISMATCHED', { requiresRecovery: true }],
+  ]) {
+    const payment = redeliveryPayment(status, { ...overrides, onHold: true });
+    const name = `${status} ${JSON.stringify(overrides)}`;
+    assert.equal(isRedeliveryFeePayable(payment), false, name);
+    assert.equal(nextDeliveryLabel(payment), null, name);
+    assert.equal(nextDeliveryLabel(payment, 'REFUND_FAILED'), null, name);
+    const { lines } = deliveryHoldNotice({
+      reasonCode: 'CUSTOMER_UNREACHABLE',
+      customerResponsible: true,
+      redeliveryFee: 3000,
+      redeliveryPayable: isRedeliveryFeePayable(payment),
+    });
+    assert.doesNotMatch(lines.join(' '), /결제하면 다시 배송해요|재배송비는 없어요/, name);
+  }
+  assert.equal(
+    isRedeliveryFeePayable(redeliveryPayment('PENDING', { canPay: true, onHold: false })),
+    true,
+  );
+});
+
 test('재배송비를 내지 않았는데 지금 결제할 수 없으면 결제 요청 문장만 빠진다', () => {
   for (const reasonCode of [
     'ACCESS_UNAVAILABLE',
