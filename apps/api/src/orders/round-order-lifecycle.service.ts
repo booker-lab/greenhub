@@ -255,12 +255,26 @@ export class RoundOrderLifecycleService {
     }
     const order = orderSnap.data() as OrderRecord;
     if (order['userId'] !== input.userId) throw new ForbiddenException();
+    // 이미 끝난 취소를 다시 부르면 줄을 서지 않고 같은 답을 준다.
+    if (await this.isCancellationFinished(order, input.orderId)) {
+      return { orderId: input.orderId, status: 'CANCELLED' };
+    }
     return this.cancel({
       storeId: input.storeId,
       orderId: input.orderId,
       reason: input.reason ?? '소비자 취소',
       requireOpenRound: true,
+      customerId: input.userId,
     });
+  }
+
+  /** 취소가 끝났고 환불할 본 결제도 남지 않았는지. claimCancellation이 더 할 일이 없다고 보는 조건과 같다. */
+  private async isCancellationFinished(order: OrderRecord, orderId: string): Promise<boolean> {
+    if (order['status'] !== 'CANCELLED' || order['cancellation']?.['status'] !== 'COMPLETED') {
+      return false;
+    }
+    const payment = (await this.firestore.doc(`payments/${orderId}`).get()).data();
+    return payment?.['status'] !== 'PAID' || Boolean(payment['refundedAt']);
   }
 
   async cancelForRound(input: {
@@ -328,6 +342,8 @@ export class RoundOrderLifecycleService {
     reason: string;
     requireOpenRound?: boolean;
     cancellationClaim?: SaleRoundCancellationClaim;
+    /** 손님이 부른 취소면 그 손님. 줄에서 그 손님의 몫으로 센다. */
+    customerId?: string;
   }) {
     const claimed = await this.claimCancellation(input);
     if (claimed.done) return { orderId: input.orderId, status: 'CANCELLED' };
@@ -375,6 +391,7 @@ export class RoundOrderLifecycleService {
     reason: string;
     requireOpenRound?: boolean;
     cancellationClaim?: SaleRoundCancellationClaim;
+    customerId?: string;
   }) {
     // Retry purity: the post-transaction decision must come from the committed
     // attempt's return value only. An outer `let result` mutated inside the
@@ -429,8 +446,8 @@ export class RoundOrderLifecycleService {
         return { done: false, needsRefund: false };
       },
     );
-    // 503이 되면 아직 아무것도 쓰지 않았다. 다시 누르면 처음부터 한다.
-    return this.queue.run(claim);
+    // 503이나 429가 되면 아직 아무것도 쓰지 않았다. 다시 누르면 처음부터 한다.
+    return this.queue.run(claim, { customerId: input.customerId });
   }
 
   private async applyLocalCancellation(
@@ -439,6 +456,7 @@ export class RoundOrderLifecycleService {
       orderId: string;
       reason: string;
       cancellationClaim?: SaleRoundCancellationClaim;
+      customerId?: string;
     },
     options: { lastAttempt?: boolean } = {},
   ) {
@@ -561,7 +579,11 @@ export class RoundOrderLifecycleService {
       },
     );
     // 시작한 취소를 끝내는 일이다. 환불한 뒤 여기서 멈추면 사람이 다시 눌러야 하므로 오래 기다렸어도 끝낸다.
-    return this.queue.run(apply, { first: true, startWhenLate: true });
+    return this.queue.run(apply, {
+      first: true,
+      startWhenLate: true,
+      customerId: input.customerId,
+    });
   }
 
   private async processCancellationRefund(input: {

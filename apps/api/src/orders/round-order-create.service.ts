@@ -315,7 +315,7 @@ export class RoundOrderCreateService {
 
     // 이미 만든 주문을 돌려주는 요청은 회차 문서를 고치지 않으므로 줄을 서지 않는다.
     if (prechecked.existing) await write();
-    else await this.queue.run(write);
+    else await this.queue.run(write, { customerId: userId });
     // 저장이 끝난 뒤에 알리고 응답은 기다리지 않는다(실패해도 throw하지 않는다).
     if (created) void this.orderOpsAlerts?.roundFilledWithUnpaidHolds(dto.roundId!);
 
