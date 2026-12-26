@@ -233,6 +233,10 @@ const targetNames = (targets) =>
     .map(({ label }) => label)
     .join(', ');
 
+/** 앱을 예전 배포에 다시 연결하면 그때 빌드에 든 설정(결제 키 등)도 함께 돌아간다. 그래서 새로 빌드해 되돌린다. */
+const ROLLBACK_NOTE =
+  '되돌릴 때는 SHA를 골라 Production deploy workflow로 다시 배포한다(회차 런북 §11.2의 표).';
+
 /** 직전 배포 줄. 대상마다 직전 배포가 다르면 대상별로 적는다(되돌릴 때 대상마다 기준이 다르다). */
 function previousLine(previous) {
   const entries = Object.entries(previous ?? {});
@@ -240,14 +244,14 @@ function previousLine(previous) {
   if (tags.size <= 1) {
     const release = entries[0]?.[1];
     return release
-      ? `- 직전 배포: ${releaseLink(release)} — 되돌릴 때는 직전 배포의 배포 ID를 쓴다.`
+      ? `- 직전 배포: ${releaseLink(release)} — ${ROLLBACK_NOTE}`
       : '- 직전 배포: Release 기록 없음. 그 전 이력은 `docs/memory.md` 5절.';
   }
   const parts = labelled(Object.keys(previous), (app) => previous[app]?.tag_name ?? '').map(
     ({ target, label }) =>
       `${label} ${previous[target] ? releaseLink(previous[target]) : 'Release 기록 없음'}`,
   );
-  return `- 직전 배포(대상별): ${parts.join(' · ')} — 되돌릴 때는 대상마다 그 직전 배포의 배포 ID를 쓴다.`;
+  return `- 직전 배포(대상별): ${parts.join(' · ')} — ${ROLLBACK_NOTE}`;
 }
 
 /** 구간별 변경 목록을 본문 텍스트로 만든다. 구간이 하나뿐이면 예전처럼 목록만 둔다. */

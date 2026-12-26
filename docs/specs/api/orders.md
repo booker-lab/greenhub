@@ -84,6 +84,7 @@ type OrderStatus =
 
 직접 취소 가능 여부(2026-12-25):
 
+- 손님의 `GET /orders/:orderId`는 취소된 주문의 본 결제에서 환불이 끝난 금액을 `refundedAmount`(원, 양의 정수)로 준다(2026-12-26). 결제 전에 취소했거나, 환불이 아직 끝나지 않았거나, 결제 기록으로 확인되지 않으면 칸이 없다. 늦게 확인된 결제를 환불한 주문에도 있고, 재배송비 환불은 더하지 않는다. `CANCELLED` 주문일 때만 결제 기록을 읽고, 읽지 못하면 칸만 빠진다. 목록(`GET /orders`)과 판매자·기사·관리자 응답에는 없다. 결제 ID·수단·결제사 정보는 싣지 않는다. 직접 증거: `apps/api/src/orders/consumer-refunded-amount.spec.ts`.
 - 손님의 `GET /orders/:orderId`는 지금 직접 취소할 수 있는지를 `canCancel`(참·거짓)로 준다. 목록(`GET /orders`)에는 없다. 취소 요청(`PATCH /stores/:storeId/orders/:orderId/cancel`)과 같은 조건 함수를 쓴다(`apps/api/src/orders/order-cancellation-state.ts` `canCustomerCancelOrder`).
 - 회차 주문: 취소할 수 있는 상태(`CANCELLABLE_ORDER_STATUSES`)이고 같은 매장 회차의 `orderCloseAt` 전이면 true다. 마감 전이면 `PREPARING`·`DELIVERY_HELD`도 true다. 환불·마무리 단계까지 간 취소(`REFUNDING`·`LOCAL_PENDING`·`LOCAL_FAILED`)는 다시 눌러 이어서 끝낼 수 있어 마감 뒤에도 true다.
 - 옛 일반 주문: 공동구매 모집 중(`RECRUITING`)이고 다른 취소 요청이 처리 중이 아니면 true다.
@@ -154,9 +155,9 @@ FSM 표만 근거로 Firestore 주문 상태를 직접 수정하지 않는다.
 
 현재 알림 매핑:
 
-- `PREPARING|DELIVERING → DELIVERY_HELD` → `ORDER_DELIVERY_HELD`
-- `DELIVERY_HELD → PREPARING` → `ORDER_REDELIVERY_PAYMENT_REQUESTED`(손님이 그 재배송비를 지금 결제할 수 있을 때만. 이미 결제했거나 유료 재배송 뒤 다시 보류한 주문에는 보내지 않는다)
-- `DELIVERY_HELD → DELIVERING` → `ORDER_REDELIVERY_SCHEDULED`
+- `PREPARING|DELIVERING → DELIVERY_HELD` → `ORDER_DELIVERY_HELD`. 손님이 지금 결제할 수 있는 재배송비가 있는 보류면 이어서 `ORDER_REDELIVERY_PAYMENT_REQUESTED`도 보낸다(2026-12-26 사용자 결정). 둘 다 밤에도 바로 보낸다. 재배송비가 없는 보류나 유료 재배송 뒤 다시 보류한 주문에는 결제 안내를 보내지 않는다
+- `DELIVERY_HELD → PREPARING` → `ORDER_REDELIVERY_PAYMENT_REQUESTED`(손님이 그 재배송비를 지금 결제할 수 있을 때만. 이미 결제했거나 유료 재배송 뒤 다시 보류한 주문에는 보내지 않는다). 보류할 때 보낸 결제 안내와 멱등 키(`order-transition:{orderId}:DELIVERY_HELD:PREPARING:hold-n`)가 같고, 판매자가 이 보류에서 결제를 다시 요청한 적이 있어도 보내지 않으므로 한 보류에서 거듭 가지 않는다
+- `DELIVERY_HELD → DELIVERING`, 유료 재배송의 `PREPARING → DELIVERING` → `ORDER_DELIVERING`(2026-12-26 사용자 결정). `ORDER_REDELIVERY_SCHEDULED`는 템플릿만 남아 있고 지금 보내지 않는다
 - 상태 변경 없이 판매자가 다시 요청 → `ORDER_REDELIVERY_PAYMENT_REQUESTED`(위 표)
 
 이 매핑은 현재 코드 사실이다. `RoundOrderLifecycleService`와 `OrdersLifecycleService`는 회차 주문의
@@ -202,15 +203,16 @@ FSM 표만 근거로 Firestore 주문 상태를 직접 수정하지 않는다.
 결제하지 않은 예약의 반복 만료 제한(2026-12-25 사용자 결정):
 
 - 같은 고객이 같은 회차에서 결제 없이 만료된 예약이 3번(`UNPAID_EXPIRY_LIMIT`) 쌓이면 마지막 만료 시각부터 1시간(`UNPAID_EXPIRY_BLOCK_MS`) 동안 새 예약을 409와 "결제하지 않은 주문이 여러 번 만료돼 잠시 주문할 수 없어요. 1시간 뒤에 다시 시도하거나 전화로 문의해 주세요."로 거절한다. 아무것도 쓰지 않는다. 1시간이 지난 뒤 다시 만료되면 그 만료부터 다시 1시간이다.
-- 세는 것은 시간 초과로 닫힌 예약(`EXPIRED`)과 그 주문(`cancelReason: timeout`)이다. 결제 실패(`payment_failed`)와 손님이 스스로 한 취소(`RELEASED`), 닫힌 뒤 결제가 확인된 주문(다시 확정됐거나 `finalizationRefund`·`latePaymentRefundedAt`·`cancellation` 기록이 있음), 다른 회차는 세지 않는다. 만료 시각이 지났지만 아직 정리되지 않은 예약도 세지 않는다.
-- 회차 마감과 활성 예약 3건 안내가 이 안내보다 먼저다. 이미 잡은 살아 있는 예약의 결제는 막지 않는다. 소비자 앱은 문구를 그대로 보여 준다.
+- 세는 것은 시간 초과로 닫힌 예약(`EXPIRED`)과 그 주문(`cancelReason: timeout`)이다. 결제 실패(`payment_failed`), 닫힌 뒤 결제가 확인된 주문(다시 확정됐거나 `finalizationRefund`·`latePaymentRefundedAt` 기록 또는 환불하는 `cancellation` 기록이 있음), 다른 회차는 세지 않는다. 시간 초과로 닫힌 주문은 나중에 취소를 요청해도 시간 초과로 세고, 스스로 취소한 예약으로는 세지 않는다(결제 없이 끝난 취소는 `cancellation`이 `COMPLETED`이고 `cancelledBeforePaymentAt`이 있다). 3번이 찼을 때만 후보 주문의 결제 문서(`payments/{orderId}`)도 읽어, 있으면 세지 않는다. 결제 문서는 결제가 확인됐을 때만 생긴다. 만료 시각이 지났지만 아직 정리되지 않은 예약도 세지 않는다.
+- 결제하지 않은 채 10분(`UNPAID_CANCEL_MIN_HELD_MS`) 넘게 잡았다가 손님이 스스로 취소한 예약은 따로 센다(2026-12-26 사용자 결정). 같은 고객이 같은 회차에서 6번(`UNPAID_CANCEL_LIMIT`) 쌓이면 마지막 취소부터 1시간(`UNPAID_CANCEL_BLOCK_MS`) 동안 그 회차의 새 예약을 409와 "결제하지 않은 주문을 여러 번 취소해 잠시 주문할 수 없어요. 1시간 뒤에 다시 시도하거나 전화로 문의해 주세요."로 거절한다. 10분 안에 한 취소(주소를 고쳐 다시 주문하는 경우 등), 결제한 뒤의 취소, 취소한 뒤 결제가 확인돼 환불된 주문, 결제 실패, 판매자·관리자·회차 취소는 세지 않는다. 취소할 때 예약에 남기는 `cancelledUnpaidByCustomer`와 예약 시각·풀린 시각으로 고르고, 6번이 쌓였을 때만 그 주문과 결제 문서를 읽어 결제 없이 끝난 취소인지(위와 같은 조건) 확인한다. 이 칸이 없는 예전 예약은 세지 않는다.
+- 회차 마감과 활성 예약 3건 안내가 이 안내들보다 먼저다. 이미 잡은 살아 있는 예약의 결제는 막지 않는다. 소비자 앱은 문구를 그대로 보여 준다.
 - 직접 증거: `apps/api/src/orders/unpaid-expiry-limit.spec.ts`.
 
 회차 주문이 몰릴 때(2026-12-25, `RoundOrderCreateService.create`·`RoundWriteQueueService`):
 
 - 주문을 받으면 트랜잭션 없이 같은 판정을 먼저 해 본다(`precheck`). 마감·한도·1인 상한처럼 받을 수 없는 주문은 여기서 같은 오류로 끝나고 회차 문서를 잠그지 않는다. 거절하기 전에 주문 문서를 한 번 더 읽어, 그사이 같은 결제 시도의 앞 요청이 만든 주문이 있으면 거절하지 않고 기존 주문 재요청으로 다룬다.
 - 통과한 주문은 서버 안에서 사전 확인이 끝난 순서대로 한 줄로 선다. 몇백 ms 차이로 온 요청의 도착 순서까지 지키지는 않는다. 15초(`ROUND_WRITE_QUEUE_WAIT_LIMIT_MS`)를 기다려도 차례가 오지 않으면 아무것도 쓰지 않고 503과 "요청이 몰려 잠시 처리하지 못했어요. 잠시 후 다시 시도해 주세요."로 답한다(Firestore 일시 오류와 같은 본문, `retryable: true`). 한 건이 5초(`ROUND_WRITE_QUEUE_HOLD_LIMIT_MS`)를 넘기면 그 건은 계속 두고 다음 건을 시작한다. 이미 만든 주문을 돌려주는 재요청은 줄을 서지 않는다.
-- 트랜잭션은 왕복 세 번이다: 이 주문만 쓰는 문서(주문·가게·사용자·예약·상품, 만료된 예전 주문)를 한꺼번에, 여러 주문이 함께 고치는 문서(주문번호 카운터·회차·회차 상품·옵션 재고)와 내 주문·내 예약을 한꺼번에, 저장. 미리 본 값은 쓰지 않고 한도·1인 상한·같은 시도·같은 상품을 이 안에서 읽은 값으로 다시 판정한다.
+- 트랜잭션은 왕복 세 번이다: 이 주문만 쓰는 문서(주문·가게·사용자·예약·상품, 결제하지 않은 횟수가 한도만큼 쌓였으면 그 주문과 결제)를 한꺼번에, 여러 주문이 함께 고치는 문서(주문번호 카운터·회차·회차 상품·옵션 재고)와 내 주문·내 예약을 한꺼번에, 저장. 미리 본 값은 쓰지 않고 한도·1인 상한·같은 시도·같은 상품을 이 안에서 읽은 값으로 다시 판정한다.
 - 줄은 서버 한 대 안에서만 통한다. 서버가 여러 대이거나 두 건이 겹쳐도 한도와 중복은 트랜잭션이 지킨다.
 - 결제 확정, 결제 대기 주문 닫기(결제 실패·15분 정리), 회차 주문 취소도 같은 줄에 선다. 줄에는 `runTransaction`만 넣고 결제사 호출과 알림은 넣지 않는다. 줄 안에서 다시 줄을 서면 기다리지 않고 바로 오류로 끝난다.
 
@@ -220,8 +222,11 @@ FSM 표만 근거로 Firestore 주문 상태를 직접 수정하지 않는다.
   | 결제 확정(`finalizePaidOrder`) | 기다리는 위 일보다 앞(확정끼리는 온 순서) | 아무것도 쓰지 않고 503. 이어받는 곳은 payments.md §6 |
   | 시작한 취소의 마무리(`applyLocalCancellation`), 환불 뒤 결제 대기 주문의 마무리(`completeCancellationAfterRefund`) | 결제 확정과 같음 | 줄 밖에서 바로 한다. 돈이 이미 돌아가 여기서 멈추면 사람이 이어야 하기 때문이다 |
 
+- 손님마다 줄에 함께 있을 수 있는 일은 세 건까지다(2026-12-26, `ROUND_WRITE_QUEUE_CUSTOMER_LIMIT`, 기다리는 것과 도는 것을 합침). 손님이 부르는 주문 만들기와 취소만 세고, 넘으면 기다리지 않고 아무것도 쓰지 않은 채 429와 "요청이 너무 많아요. 잠시 후 다시 시도해 주세요."로 답한다. 소비자 앱은 문구를 그대로 보여 주고 결제 시도 ID를 지키므로 다시 누르면 같은 시도로 이어진다. 시작한 취소의 마무리는 몫에 세지만 거절하지 않는다. 결제 확정, 결제 대기 주문 닫기, 회차 취소, 판매자·관리자의 취소는 세지 않는다.
+- 이미 끝난 취소(`cancellation.status: COMPLETED`이고 환불되지 않은 본 결제가 없음)를 손님이 다시 부르면 줄을 서지 않고 같은 200을 준다. 그 취소로 알리기로 한 환불 안내는 발송 기록이 아예 없을 때만 다시 맡긴다(notifications.md §4).
+- 15초를 기다리다 503으로 거절한 일이 있으면 운영자 텔레그램에 "주문 처리 밀림"을 서버마다 30분에 한 번 보낸다(보낸 시각을 서버 메모리에만 두므로 서버가 여러 대면 그 수만큼 올 수 있다). 아직 기다리는 요청 수와 주문 목록·운영 확인 링크만 싣는다.
 - 줄을 서지 않는 것: 배송 보류 수(`heldOrderCount`)만 바꾸는 보류·재개·미배송 종결(주문을 받지 않는 배송 단계다), 회차 상태 변경·취소 진행 기록·수정(수량을 바꾸지 않고 판매자가 드물게 한다), 회차 문서를 쓰지 않는 환불 소유 기록과 재배송비.
-- 직접 증거: `apps/api/src/payments/round-write-line.spec.ts`(주문·확정·취소·정리가 겹쳐도 다시 시도하지 않음, 확정이 먼저, 503을 이어받는 곳, 환불 뒤 마무리), `apps/api/src/orders/round-order-burst.spec.ts`(트랜잭션 왕복 세 번, 사전 확인이 끝난 순서대로 자리만큼 성공, 같은 시도가 겹칠 때 기존 주문 반환, 마감 뒤 요청은 트랜잭션 없음, 서버 두 대 한도), `round-write-queue.service.spec.ts`(순서·앞줄·실패·멈춘 건·기다림 상한·줄 안에서 다시 서기).
+- 직접 증거: `apps/api/src/payments/round-write-line.spec.ts`(주문·확정·취소·정리가 겹쳐도 다시 시도하지 않음, 확정이 먼저, 503을 이어받는 곳, 환불 뒤 마무리), `apps/api/src/orders/round-order-burst.spec.ts`(트랜잭션 왕복 세 번, 사전 확인이 끝난 순서대로 자리만큼 성공, 같은 시도가 겹칠 때 기존 주문 반환, 마감 뒤 요청은 트랜잭션 없음, 서버 두 대 한도, 한 손님이 60건을 한꺼번에 보낼 때 다른 손님의 주문, 429 뒤 같은 시도 다시 하기, 끝난 취소의 재호출), `round-write-queue.service.spec.ts`(순서·앞줄·실패·멈춘 건·기다림 상한·줄 안에서 다시 서기·손님마다의 몫·운영 알림).
 
 회차 주문 뒤 배송지·연락처 변경(2026-12-05, 소비자 감사 빠진 기능 6순위):
 
@@ -364,6 +369,7 @@ seller ownership, driver assignment, consumer ownership guard가 구현돼 있�
 - paid 재배송비/추가 charge 환불. 어느 취소 상태에서 다시 시작하든 완료 transaction이 `PAID`로 남은 본 결제·재배송비가 없음을 확인한 뒤에만 `COMPLETED`로 바꾸고, 남아 있으면 환불부터 이어 간다. 환불이 실패했거나 다른 시도가 처리 중이면 완료하지 않는다. 이미 `CANCELLED`인 주문에는 환불 실패 표시를 남기지 않는다. 남은 재배송비와, 취소가 끝났거나 표시가 없는 주문의 본 결제는 10분 작업이 이어받는다(payments.md §8). 취소가 끝나지 않은 `CANCELLED` 주문의 본 결제는 10분 작업이 환불하지 않으므로, 환불하기 전에 `REFUNDING`으로 바꿔 멈추면 멈춘 취소 알림이 찾게 한다(원래 사유 유지). 정산 취소 실패만 `LOCAL_FAILED`로 남긴다(`round-cancellation-redelivery-charge.spec.ts`, `round-cancellation-late-payment.spec.ts`)
 - 취소 시작과 마무리는 회차 쓰기 줄에 선다(§5). 취소 시작이 503이면 아직 환불하지 않았으므로 다시 누르면 된다
 - 같은 주문의 요청이 겹칠 때(회차 취소·관리자 환불·손님 취소): 취소 표시는 요청이 본 결과가 아니라 기록하는 transaction에서 다시 읽은 남은 환불로 정한다. 환불이 모두 끝났으면 늦은 실패가 `REFUND_FAILED`로 되돌리지 않고, 완료 transaction은 진행 중인 취소면 어느 표시에서든 남은 환불이 없을 때 완료한다. 진 요청은 409를 받는다. 실제로 남은 환불의 실패는 `REFUND_FAILED`, 환불 뒤 마무리 실패는 `LOCAL_FAILED`로 남아 다시 누를 수 있다(`round-cancellation-overlap.spec.ts`)
+- 손님 안내는 취소를 끝낼 때의 결제 문서로 정한다. 본 결제가 환불됐으면 주문마다 한 번 보내고, 결제하지 않은 주문이면 보내지 않는다(notifications.md §4, `cancel-refund-notice.spec.ts`)
 - reservation·round/item capacity 반환
 - held counter 정합화
 - 주문 취소
@@ -645,6 +651,15 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-26 | §5 결제하지 않은 주문을 셀 때 결제 문서도 확인함 |
+| 2026-12-26 | §5 "주문 처리 밀림" 알림의 30분은 서버마다 따로임을 적음 |
+| 2026-12-26 | §5 취소한 뒤 결제가 확인돼 환불된 주문은 스스로 취소한 횟수에 넣지 않음 |
+| 2026-12-26 | §5 시간 초과로 닫힌 주문은 나중에 취소를 요청해도 시간 초과로 셈 |
+| 2026-12-26 | §3 손님 주문 상세에 환불이 끝난 금액 `refundedAmount` 추가(취소된 주문만) |
+| 2026-12-26 | §6 `validate-cart`가 1인 상한도 확인함(규칙은 mvp-sales-round-direct-delivery.md) |
+| 2026-12-26 | §5 결제하지 않은 채 10분 넘게 잡았다가 스스로 취소한 예약이 6번 쌓인 고객은 1시간 동안 그 회차의 새 예약을 막음 — 사용자 결정 |
+| 2026-12-26 | §8 회차 주문 취소 안내를 취소가 끝난 뒤의 결제로 정하고 주문마다 하나만 보냄 |
+| 2026-12-26 | §5 회차 쓰기 줄에 한 손님의 주문·취소를 세 건까지만 세움(넘으면 429). 끝난 취소의 재호출은 줄을 서지 않음. 503이 나가면 운영자에게 알림 |
 | 2026-12-25 | §7 손님 응답에서 늦게 확인된 결제를 환불한 시간 초과 주문의 취소 사유를 환불했다는 문장으로 바꿔 실음(저장값·판매자 응답 그대로) |
 | 2026-12-25 | §5 결제 확정·결제 대기 주문 닫기·회차 주문 취소도 주문 만들기와 같은 줄에 세움. 결제 확정이 먼저이고, 환불 뒤 마무리는 오래 기다려도 끝냄 |
 | 2026-12-25 | §4·§6 결제 전 재배송비를 판매자·관리자가 고치거나, 받지 않거나, 다시 요청하는 요청 셋과 판매자 상세 `redeliveryFeeActions` 추가 |

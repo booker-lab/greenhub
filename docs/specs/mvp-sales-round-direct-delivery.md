@@ -25,7 +25,10 @@
 - 수동 `SCHEDULED → OPEN`과 주문 예약은 `orderOpenAt <= now < orderCloseAt`인 authoritative
   schedule window를 함께 확인한다. 저장된 `OPEN` 상태만으로 시작 전 주문을 허용하지 않는다.
 - `DRAFT|SCHEDULED` 회차 편집은 실제 write transaction에서 fresh status를 재확인하고, live
-  reservation·ordered item을 삭제하거나 가격·상품·한도 snapshot을 혼합하지 않는다.
+  reservation·ordered item을 삭제하거나 가격·상품·한도 snapshot을 혼합하지 않는다. 상품을 바꾸는 저장은 자동
+  상태 계산을 거친 실제 상태로 판정한다. 주문 시작 시각이 지났으면 저장값이 `SCHEDULED`여도 `OPEN`과 같은 409다.
+  주문이 한 건도 없던 회차는 시작을 미래로 미룬 뒤 상품을 고칠 수 있다. 결제 대기 예약이나 주문이 한 번이라도
+  생기면 저장값이 `OPEN`이 되어 일정도 고칠 수 없다(취소돼 남은 주문이 없어도 같다).
 - `DELIVERY_HELD` 또는 그 밖의 미완료 주문이 남아 있으면 `COMPLETED` 전환을 거부한다. 끝난 주문은 `DELIVERED|REVIEWED|CANCELLED|CLOSED_UNDELIVERED`(고객 사유 종결)이며, 회차 취소는 `CLOSED_UNDELIVERED` 주문을 환불하지 않고 건너뛴다.
 - 판매자는 자신이 소유한 스토어 회차만 변경할 수 있고 관리자는 이 소유권 검사에서 예외다.
 - 판매자 회차 목록·상세 조회도 스토어 `ownerId`를 서버에서 확인하며, 역할만으로 다른 스토어 회차를 읽을 수 없다.
@@ -62,7 +65,7 @@ proof나 production deployment·activation·first live round를 의미하지 않
 - 같은 `roundItemId`를 한 요청에 두 번 제출하면 합산하지 않고 잘못된 요청으로 거부한다.
 - 같은 고객이 같은 회차에서 동시에 가질 수 있는 만료 전 `HELD` 예약은 3건이다(`MAX_ACTIVE_CHECKOUT_HOLDS_PER_USER_ROUND`, 4번째는 409).
 - 같은 고객이 같은 회차에서 결제 없이 만료된 예약이 3번 쌓이면 마지막 만료부터 1시간 동안 새 예약을 409로 거절한다(2026-12-25 사용자 결정, 세부는 `docs/specs/api/orders.md` §5).
-- 1인 상한(#546): 같은 고객·회차·품목의 만료 전 `HELD`와 `CONSUMED` 예약 수량 합이 상한을 넘으면 409로 거부한다. 상한은 회차 품목 `maxQuantityPerCustomer`(1 이상 정수), 없으면 품목 판매 한도의 절반 올림(최소 1)이다(`apps/api/src/orders/order-capacity.service.ts` `resolvePerCustomerItemLimit`). 결제 재시도 때 이전 `HELD` 예약도 합산되므로 만료(15분) 전에는 재시도가 이 409를 받을 수 있다.
+- 1인 상한(#546): 같은 고객·회차·품목의 만료 전 `HELD`와 `CONSUMED` 예약 수량 합이 상한을 넘으면 409로 거부한다. 상한은 회차 품목 `maxQuantityPerCustomer`(1 이상 정수), 없으면 품목 판매 한도의 절반 올림(최소 1)이다(`apps/api/src/orders/order-capacity.service.ts` `resolvePerCustomerItemLimit`). 결제 재시도 때 이전 `HELD` 예약도 합산되므로 만료(15분) 전에는 재시도가 이 409를 받을 수 있다. 안내는 160자를 넘지 않게 상품명만 줄인다(소비자 앱 장바구니가 더 긴 안내를 일반 문구로 바꾼다).
 - 15분 이후 늦은 결제가 확인되면 서버가 회차 상태와 한도, 이미 결제한 수량과 합친 1인 상한, 그 주문 뒤에 같은 상품을 다시 사서 결제했는지를 재검증하고, 수용 불가 시 포트원 취소 API로 전액 환불한다.
 
 ### `orders`
@@ -91,7 +94,7 @@ proof나 production deployment·activation·first live round를 의미하지 않
 - 결제 재조회 실패, 자동 환불 실패, 알림톡·문자 최종 실패, 유료 재배송 실패 같은 수동 조치 대상을 관리한다.
 - 같은 원인의 예외는 멱등 키로 하나의 열린 항목에 합친다.
 - 해결된 같은 원인이 재발하면 최신 안전 스냅샷을 병합하고 항목을 다시 연다.
-- 예외 유형별 허용 action만 실행하며, 동시 조치는 claim을 획득한 한 요청만 외부 동작을 수행한다.
+- 예외 유형별 허용 action만 실행하며, 동시 조치는 claim을 획득한 한 요청만 외부 동작을 수행한다. 나머지 요청은 `409`를 받는다. 문자 재발송을 할 수 없는 경우의 `409`는 `docs/specs/api/notifications.md` §8이 소유한다.
 - 조치 실행 전 최신 결제·주문 상태를 다시 검증하고, 담당자·시각·결과·실패 사유를 감사 기록으로 남긴다.
 - 목록 응답은 안전한 필드만 싣는다. 기록 제목 `title`(코드가 정한 고정 문구)과, 가게 목록의 열린 기록에는 주문번호 `orderNumber`도 싣는다(2026-12-25). `CUSTOMER_NOTICE_FAILED`는 경우(모두 실패·보냈는지 모름·전달되지 않음)마다 할 일이 달라 고정 본문 `message`도 싣고, 판매자 앱은 이 제목·본문을 고정 설명보다 먼저 쓰며 문자 재발송 앞에 알리고 전송 내역을 먼저 보라고 알린다. 판매자 앱은 모르는 종류의 기록도 버리지 않고 "확인이 필요한 기록"으로 제목·주문번호와 함께 보이며, 조치·닫기 버튼은 아는 종류에만 둔다. 형식이 깨진 열린 기록은 "운영 기록 n건을 읽지 못했어요"로 센다(`apps/seller/src/app/orders/[id]/operation-issues.ts`).
 - 자동으로 닫히지 않는 기록은 사람이 메모와 함께 닫는다(#510). `POST /stores/:storeId/operation-issues/:issueId/resolve`에 `{ memo }`를 보내며, 메모는 공백만이 아닌 1~200자 한 줄(줄바꿈·제어문자 불가)이다. 판매자는 자기 가게 기록만, 관리자는 모든 가게 기록을 닫는다. `PROVIDER_REVERSAL_DETECTED`(정산 보류를 푸는 기록)와 `AUTO_REFUND_FAILED`·`FINALIZATION_REFUND_FAILED`·`ORDER_CANCELLATION_STALLED`(고객 환불 미확정 기록)는 관리자만 닫고 판매자는 403이다. 닫으면 `status: RESOLVED`(`DISMISSED`는 쓰지 않는다)와 `resolution { method: MANUAL, actorId, actorRole, memo, resolvedAt }`을 기록하고 `resolutionHistory`에 덧붙인다. 이미 닫힌 기록은 그대로 돌려주고, 환불 재시도·문자 재발송 claim이 유효하면 409로 거부한다. 같은 원인이 다시 생겨 기록이 열리면 `resolution`은 비우고 `resolutionHistory`는 남긴다(`apps/api/src/operations/operations.service.ts` `resolveIssueForStore`, `operations-manual-resolve.spec.ts`).
@@ -109,7 +112,7 @@ proof나 production deployment·activation·first live round를 의미하지 않
 
 - 현재·지난 회차 조회는 `OPEN`, `SCHEDULED`, `CLOSED`, `COMPLETED` 중 소비자 노출 가능한 회차와 회차 상품을 반환한다.
 - 상품 상세는 `round` 파라미터가 있으면 해당 회차 상품과 구매 가능 상태를 함께 반환한다.
-- 장바구니 검증 API는 회차 상태, 가격, 판매 가능 수량, 이천시 배송 가능 여부를 서버 기준으로 재검증한다.
+- 장바구니 검증 API는 회차 상태, 가격, 판매 가능 수량, 이천시 배송 가능 여부, 1인 상한을 서버 기준으로 재검증한다. 1인 상한은 주문 만들기와 같은 수량(결제 완료 + 결제 대기)과 문구로 판정하고 넘으면 409다(2026-12-26). 확인 요청에는 결제 시도 ID가 없으므로, 같은 상품을 같은 수량으로 잡아 둔 결제 대기 예약이 있으면 그 결제를 이어 가는 것으로 보고 빼고 센다. 이어 가는 것이 아니면 주문 만들기가 거절한다(`round-order-extras.flow.spec.ts`).
 - 주문 생성 API는 같은 회차의 주문 상품 배열, 배송 주소, 배송 연락용 전화번호, 유입 값을 받는다. 손님이 온 곳(`acquisition.source`)은
   `carrot`·`instagram`·`kakao`·`direct`·`unknown`이고 그 밖의 값은 400이다(`docs/specs/api/orders.md` §5). Pilot은
   `MARKETING_NOT_USED_IN_PILOT`이므로 마케팅 동의 field를 이 계약의 사용 범위로 정의하지 않는다.

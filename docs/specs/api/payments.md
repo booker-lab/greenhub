@@ -151,7 +151,7 @@ webhook-signature
   - `PENDING` + `REFUND_FAILED` 주문: 결제 예약(legacy는 일일 한도)을 `decrementHeld: false`로 돌려주고 `CANCELLED`·`cancellation.status = COMPLETED`로 닫는다. 원래 취소 사유를 지킨다.
   - 이미 `CANCELLED`이고 `owner: 'payment-finalization'`인 진행 기록: `COMPLETED`로 닫는다.
   - 그 밖(다른 소유자의 진행 중 취소, 배송 후 주문 등): 정산 정리·재배송비 환불까지 그 소유자가 맡으므로 건드리지 않는다.
-- 손님 안내: 결제 전에 취소된 주문(`PENDING`, 시스템이 `payment_failed`로 닫음, `cancelledBeforePaymentAt`)의 결제를 환불했으면 `LATE_PAYMENT` 사유의 `ORDER_CANCELLED` 안내를 주문당 한 번 보낸다(키 `refund-notice:LATE_PAYMENT:{orderId}`). 결제한 뒤 취소한 주문은 취소 소유자가 안내하므로 보내지 않는다. 환불이 실패하면 보내지 않고, 환불을 끝낸 시도가 보낸다.
+- 손님 안내: 결제 전에 취소된 주문(`PENDING`, 시스템이 `payment_failed`로 닫음, `cancelledBeforePaymentAt`)의 결제를 환불했으면 `LATE_PAYMENT` 사유의 `ORDER_CANCELLED` 안내를 주문당 한 번 보낸다(키 `refund-notice:LATE_PAYMENT:{orderId}`). 결제한 뒤 취소한 주문은 취소 소유자가 안내하므로 보내지 않는다. 겹친 취소가 이미 알렸으면(`orders.refundNoticeKind`) 보내지 않는다. 환불이 실패하면 보내지 않고, 환불을 끝낸 시도가 보낸다. 환불을 끝낸 뒤 같은 결제의 완료·취소 웹훅이나 결제 확인이 다시 오면 그 키의 발송 기록이 없을 때만 다시 맡긴다(`resendLatePaymentRefundNotice()`, 자리가 없어 바로 환불한 늦은 결제 포함).
 - 직접 증거: `p0-002-race.spec.ts`, `cancelled-before-payment.spec.ts`.
 
 ## 6. 결제 성공 최종화
@@ -212,7 +212,7 @@ PortOne payment.amount.total === orders.totalAmount
 | `REFUNDED` | `CANCELLED`로 닫음(금액 불일치면 닫는 쪽과 상관없이 `amount_mismatch`) | 변경 없음 | `already_processed` |
 | 모르는 표시, 기한 지남 | `503`, 주문·표시 그대로. 운영 기록 | `503`, 표시 그대로. 운영 기록 | `already_processed` |
 
-호출자별 처리 중(`503`) 응답: 웹훅은 그대로 `503`, 손님 결제 확인은 오류 없이 현재 주문 상태, 주기 작업은 로그만 남기고 다음 건으로 넘어간다. 늦은 결제 환불 안내는 환불 완료를 커밋한 시도만 보낸다. 그래서 중복되지 않지만, 완료를 커밋한 직후 안내 전에 프로세스가 멈추거나 커밋 응답을 잃으면 안내가 가지 않고 다시 보내지도 않는다.
+호출자별 처리 중(`503`) 응답: 웹훅은 그대로 `503`, 손님 결제 확인은 오류 없이 현재 주문 상태, 주기 작업은 로그만 남기고 다음 건으로 넘어간다. 늦은 결제 환불 안내는 환불 완료를 커밋한 시도가 보낸다. 완료를 커밋한 직후 안내 전에 프로세스가 멈추거나 커밋 응답을 잃으면, 같은 결제의 웹훅이나 결제 확인이 다시 올 때 발송 기록이 없으면 다시 맡긴다(위 "손님 안내"). 다시 오지 않으면 안내가 빠진 채 남는다(`docs/BACKLOG.md`의 `CANCEL-FINISH-STEPS-RESUME`).
 
 중단된 확정 환불은 §8의 10분 작업이 이어서 끝낸다. 직접 증거: `finalization-refund-exclusion.spec.ts`.
 
@@ -697,6 +697,8 @@ export interface Payment {
 - `PROVIDER_REVERSAL_DETECTED`: 확정된 주문에 결제사 쪽 취소·부분 취소·취소 대기·분쟁 웹훅 수신
 - `ORDER_CANCELLATION_STALLED`: 주문 취소가 끝나지 않고 멈춤(환불 중·환불 실패·마무리 전·마무리 실패, §8 "멈춘 취소 알림", 조치 버튼 없음)
 
+`AUTO_REFUND_FAILED`는 그 기록이 가리키는 본 결제나 재배송비가 환불되고 주문 취소와 정산 정리까지 끝나면 서버가 닫는다(2026-12-26, `_lib/finished-refund-issue.ts`). 취소를 다시 시도했든, 환불 재시도를 눌렀든, 정리 작업이 끝냈든 같다. 환불을 끝낸 요청이 바로 닫고, 남은 것은 10분 작업이 닫는다. 닫은 까닭은 `resolution`(`method: AUTO`)과 `resolutionHistory`에 남는다. 본 결제가 이미 환불된 뒤 늦게 도착한 실패는 닫힌 기록을 다시 열지 않는다(기록과 같은 트랜잭션에서 결제를 읽는다). 환불되지 않은 결제가 다시 실패하면 연다. 다른 종류의 기록, 다른 주문의 결제를 가리키는 기록, 운영자가 조치하는 중인 기록은 닫지 않는다. 직접 근거: `finished-refund-issue.spec.ts`.
+
 `AUTO_REFUND_FAILED`의 `RETRY_REFUND` 조치는 환불만 하지 않고 진행 중이던 주문 취소(`isOrderCancellationInProgress()`)까지 끝낸다. 취소를 맡은 경로를 그대로 이어 가므로 처음 사유·환불 키를 쓰고, 이미 환불된 결제는 다시 요청하지 않는다.
 
 | 주문 | 이어 가는 경로 |
@@ -735,6 +737,9 @@ export interface Payment {
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-26 | 환불이 끝난 뒤 도착한 실패는 닫힌 `AUTO_REFUND_FAILED` 기록을 다시 열지 않음 |
+| 2026-12-26 | 늦은 결제 환불 뒤 다시 온 웹훅이 발송 기록이 없는 안내를 다시 맡김(§5) |
+| 2026-12-26 | 환불이 끝난 `AUTO_REFUND_FAILED` 기록을 까닭과 함께 자동으로 닫음. 늦은 결제 안내가 겹친 취소 안내와 두 번 가지 않음(§5·운영 기록) |
 | 2026-12-25 | 닫힌 주문의 결제가 늦게 확인됐을 때 그 뒤에 같은 상품을 다시 사서 결제했으면 되살리지 않고 환불하고 안내함(§8) |
 | 2026-12-25 | 닫힌 주문의 결제를 확인하고도 확정·환불을 끝내지 못하면 `latePaymentUnsettledAt`을 남겨 72시간 뒤에도 10분 작업이 이어받음. 72시간이 넘으면 운영 기록을 한 번 남김(§8) |
 | 2026-12-25 | 결제 확정과 결제 대기 주문 닫기를 주문 만들기와 같은 줄에 세움(확정이 먼저). 확정 transaction의 왕복을 세 번으로 줄임. 15분 정리는 잠시 닫지 못한 주문을 조회 실패로 기록하지 않음(§6·§7) |

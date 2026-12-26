@@ -74,7 +74,7 @@
 - **배포**: GitHub Actions가 Workload Identity Federation으로 인증해(키 파일 없이) 지정 SHA 이미지만 배포한다.
 - **정기 작업**: Cloud Run은 언제나 `GREENHUB_SCHEDULES_ENABLED=false`다(서버 안 `@Cron`을 쓰지 않는다). 예약 호출 경로는 `GREENHUB_SCHEDULER_INVOKER_EMAIL`(호출 서비스 계정)·`GREENHUB_SCHEDULER_AUDIENCE`(run.app 기본 주소)를 넣어야 열리고, 서버 안 정기 작업이 켜져 있으면 기동을 막는다. 두 값이 없으면 경로는 404다(Railway). 전환 전까지는 두 값을 넣지 않아 두 서버가 함께 작업을 돌리지 않게 한다. 작업 목록과 예약 시각은 `api-cloud-run-runbook.md` R12가 소유한다.
 
-비용은 Cloud Run(대기 중에는 요청 처리 시간만, 손님 트래픽을 받는 동안은 CPU 항상 할당), Cloud Scheduler 작업 7개(무료 3개를 넘는 작업당 월 0.1달러), Cloud NAT·고정 IP, Secret Manager·Artifact Registry에서 든다. 정확한 월 금액은 C2에서 GCP 가격 계산기로 확인해 이 문서에 적는다.
+비용은 Cloud Run(대기 중에는 요청 처리 시간만, 손님 트래픽을 받는 동안은 CPU 항상 할당), Cloud Scheduler 작업 11개(무료 3개를 넘는 작업당 월 0.1달러), Cloud NAT·고정 IP, Secret Manager·Artifact Registry에서 든다. 정확한 월 금액은 C2에서 GCP 가격 계산기로 확인해 이 문서에 적는다.
 
 ## 단계
 

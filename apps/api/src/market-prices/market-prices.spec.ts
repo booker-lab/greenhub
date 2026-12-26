@@ -423,6 +423,14 @@ describe('경매 시세 수집·판매자 조회', () => {
     expect(lease?.['lastCompletedSlot']).toBeUndefined();
   });
 
+  it('작업 기록을 읽지 못하면 받지 않고 작업 실패로 드러낸다', async () => {
+    await start({ FLOWER_AUCTION_API_KEY: API_KEY });
+    jest.spyOn(memory.firestore, 'runTransaction').mockRejectedValue(new Error('UNAVAILABLE'));
+    const fetchDay = jest.spyOn(app.get(FlowerAuctionClient), 'fetchDay');
+    await expect(service().runScheduledIngest()).rejects.toThrow('작업 기록을 읽지 못했습니다.');
+    expect(fetchDay).not.toHaveBeenCalled();
+  });
+
   it('모두 받으면 그날 작업을 완료로 남겨 다시 돌지 않는다', async () => {
     await start({ FLOWER_AUCTION_API_KEY: API_KEY });
     await service().runScheduledIngest();
