@@ -123,11 +123,18 @@ function payment(
 }
 
 describe('재배송 준비로 돌리기 확인 문구', () => {
-  it('결제 전 유료 재배송이면 결제 요청 알림톡과 결제 후 배송 재개를 알린다', () => {
+  it('결제 전 유료 재배송이면 결제 안내를 이미 보냈다는 것과 결제 후 배송 재개를 알린다', () => {
     const order = { deliveryHold: hold(), redeliveryPayment: payment({}) };
-    expect(resolveHoldReleaseMode(order)).toBe('PAYMENT_REQUEST');
+    expect(resolveHoldReleaseMode(order)).toBe('PAYMENT_PENDING');
     expect(holdReleaseMessage(order)).toBe(
-      '고객에게 재배송비 3,000원 결제 요청 알림톡이 가요. 결제가 끝나야 기사가 배송을 다시 시작할 수 있어요.',
+      "재배송비 3,000원 결제가 끝나야 기사가 배송을 다시 시작할 수 있어요. 결제 안내는 보류할 때 보냈어요. 다시 보내려면 '결제 다시 요청'을 눌러 주세요.",
+    );
+  });
+
+  it('고객이 지금 결제할 수 없는 재배송비면 결제 안내를 보냈다고 하지 않는다', () => {
+    const order = { deliveryHold: hold(), redeliveryPayment: payment({ canPay: false }) };
+    expect(holdReleaseMessage(order)).toBe(
+      '재배송비 3,000원 결제가 끝나야 기사가 배송을 다시 시작할 수 있어요.',
     );
   });
 
@@ -140,7 +147,7 @@ describe('재배송 준비로 돌리기 확인 문구', () => {
     expect(holdReleaseMessage(order)).toBe(
       '재배송비 3,000원은 이미 결제됐어요. 기사 화면 수거 대기로 돌아가 바로 배송을 다시 시작할 수 있어요.',
     );
-    expect(holdReleaseMessage(order)).not.toContain('알림톡');
+    expect(holdReleaseMessage(order)).not.toMatch(/알림톡|결제 안내/);
   });
 
   it('무료·판매자 책임 보류는 알림톡 없이 수거 대기로 돌아간다', () => {
@@ -157,7 +164,7 @@ describe('재배송 준비로 돌리기 확인 문구', () => {
   });
 
   it('결제 정보가 없으면 보류 내용(고객 책임·재배송비·미해소)으로 판단한다', () => {
-    expect(resolveHoldReleaseMode({ deliveryHold: hold() })).toBe('PAYMENT_REQUEST');
+    expect(resolveHoldReleaseMode({ deliveryHold: hold() })).toBe('PAYMENT_PENDING');
     expect(
       resolveHoldReleaseMode({ deliveryHold: hold({ resolvedAt: '2026-11-10T02:00:00.000Z' }) }),
     ).toBe('FREE');

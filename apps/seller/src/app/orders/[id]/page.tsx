@@ -565,6 +565,7 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
         opened={showHoldModal}
         actionLoading={actionLoading}
         actionError={actionError}
+        feeAlreadyPaid={order.redeliveryPayment?.paid === true}
         onClose={() => {
           setShowHoldModal(false);
         }}
