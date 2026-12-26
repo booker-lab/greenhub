@@ -208,7 +208,7 @@ export function TodayRoundCard({
           items,
           action: (
             <div className="flex flex-col gap-2">
-              {link(buildOrdersHref({ tab: 'WAITING', roundId: round.id }), '포장한 주문 보기')}
+              {link(buildOrdersHref({ tab: 'WAITING', roundId: round.id }), '주문 목록 보기')}
               {packingLink}
             </div>
           ),

@@ -15,6 +15,7 @@ import {
   ReceivableSummaryCard,
   RoundStatRow,
 } from '@/app/_components/StatusCards';
+import { needsOnlyPayoutAccount } from '@/app/_components/start-checklist';
 import { TodayOrdersTable } from '@/app/_components/TodayOrdersTable';
 import { TodayRoundCard } from '@/app/_components/TodayRoundCard';
 import { TodayRoundProgress } from '@/app/_components/TodayRoundProgress';
@@ -154,6 +155,10 @@ export default function TodayPage() {
   const roundsPending = saleRounds.loading && saleRounds.rounds.length === 0;
   const roundsFailed = saleRounds.error !== null && saleRounds.rounds.length === 0;
   const draft = saleRounds.rounds.find((item) => item.status === 'DRAFT');
+  // 팔고 있는 가게에서는 시작 체크리스트가 주문보다 먼저 자리를 차지하지 않게 맨 아래로 내린다.
+  const hasOrders =
+    orders.length > 0 || saleRounds.rounds.some((item) => item.counters.orderedItemQuantity > 0);
+  const soldBefore = saleRounds.rounds.some((item) => item.status === 'COMPLETED');
   const firstSetup = startChecklist.items.find((item) => item.status === 'todo');
 
   // PC는 카드에 나온 회차의 받을 돈을 숫자 줄에 넣는다. 다른 회차의 돈이거나 받지 못했으면 카드로 보인다.
@@ -204,17 +209,19 @@ export default function TodayPage() {
       );
     }
     if (startChecklist.visible && firstSetup) {
+      const payoutOnly = soldBefore && needsOnlyPayoutAccount(startChecklist);
       return (
         <TodoCard
-          title="판매를 시작할 준비를 해요"
+          title={payoutOnly ? '돈을 받을 계좌를 등록해요' : '판매를 시작할 준비를 해요'}
           action={
             <TodoButtonLink render={<Link href={firstSetup.href} />}>
               {firstSetup.label}
             </TodoButtonLink>
           }
         >
-          아직 안 한 일이 {startChecklist.items.filter((item) => item.status === 'todo').length}개
-          있어요
+          {payoutOnly
+            ? '계좌가 있어야 판매한 돈을 보내 드릴 수 있어요'
+            : `아직 안 한 일이 ${startChecklist.items.filter((item) => item.status === 'todo').length}개 있어요`}
         </TodoCard>
       );
     }
@@ -299,7 +306,7 @@ export default function TodayPage() {
               cancellingRounds={saleRounds.rounds.filter(isRoundCancelling)}
             />
             <PrepLines {...prep} />
-            <StartChecklistCard checklist={startChecklist} />
+            {!roundsPending && !hasOrders && <StartChecklistCard checklist={startChecklist} />}
           </div>
           <div className="flex min-w-0 flex-col gap-3">
             {wide && round && (
@@ -333,6 +340,7 @@ export default function TodayPage() {
               hasLoaded={productsHasLoaded}
               onRetry={retryProducts}
             />
+            {hasOrders && <StartChecklistCard checklist={startChecklist} />}
           </div>
         </div>
       </div>
