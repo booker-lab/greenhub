@@ -144,6 +144,7 @@ export function createRoundPaymentWorld(options: { config?: Record<string, strin
     firestore,
     portone as never,
     issueWriter,
+    opsAlerts as never,
     config,
   );
   const payments = new PaymentsService(

@@ -143,6 +143,7 @@ function makeWorld(configValues: Record<string, string>, override: Data = {}) {
       firestore,
       portone as never,
       issueWriter,
+      alerts as never,
       config,
     );
     const payments = new PaymentsService(
@@ -188,6 +189,9 @@ function makeWorld(configValues: Record<string, string>, override: Data = {}) {
       alerts.send.mock.calls.filter(([alert]) =>
         (alert.lines as string[]).includes(`유형 ${type}`),
       ),
+    /** 재배송비를 받았다는 운영 알림의 수. */
+    feePaidAlerts: () =>
+      alerts.send.mock.calls.filter(([alert]) => alert.title === '재배송비 결제').length,
     webhook: (type = 'Transaction.Paid', paymentId = 'order-1') =>
       world.server.payments.handleWebhook({ type, data: { paymentId } } as never),
     cleanup: () => world.server.payments.cleanupPendingOrders(),
@@ -1028,6 +1032,7 @@ describe('결제 확정 경로별 PortOne 상점·통화·채널 확인', () => 
         expect(world.alertsFor('PAYMENT_CONTEXT_REFUNDED')).toEqual([
           [expect.objectContaining({ level: 'critical', dedupeKey: 'payment-context-refunded' })],
         ]);
+        expect(world.feePaidAlerts()).toBe(0);
       });
     });
 
@@ -1204,10 +1209,12 @@ describe('결제 확정 경로별 PortOne 상점·통화·채널 확인', () => 
       seedCharge(world, {}, charge);
       await world.chargeWebhook();
       for (const type of late) await world.chargeWebhook(type);
+      expect(world.feePaidAlerts()).toBe(0);
 
       world.fixSettings();
       nowMs += 2 * HOUR;
       await world.chargeJob();
+      expect(world.feePaidAlerts()).toBe(1);
 
       expect(world.charge()).toMatchObject({
         status: 'PAID',

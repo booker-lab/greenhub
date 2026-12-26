@@ -793,6 +793,7 @@ describe('재배송비 결제 수명주기', () => {
       firestore as never,
       portone as never,
       undefined,
+      undefined,
       configValues ? makeConfig(configValues) : undefined,
     );
     return { service, firestore, records, portone };
