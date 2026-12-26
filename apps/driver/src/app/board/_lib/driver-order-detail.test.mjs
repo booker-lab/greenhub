@@ -578,7 +578,7 @@ test('D-02. 배송 시작 확인 창: 동·호수·상품 수·손님 알림·�
   assert.equal(whole.itemsLine, null);
 });
 
-test('D-02. 배송 재개 확인 창: 재배송 일정 알림, 배정 안내 없음', () => {
+test('D-02. 배송 재개 확인 창: 배송 시작 알림, 배정 안내 없음', () => {
   const content = buildDriverStatusConfirmContent({
     kind: 'RESUME',
     address: { base: '경기도 이천시 테스트로 1', detail: '101동 202호' },
@@ -586,7 +586,7 @@ test('D-02. 배송 재개 확인 창: 재배송 일정 알림, 배정 안내 없
     assignedToMe: false,
   });
   assert.equal(content.title, '배송을 다시 시작할까요?');
-  assert.equal(content.notice, '손님에게 재배송 일정 알림이 가요.');
+  assert.equal(content.notice, '손님에게 배송 시작 알림이 가요.');
   assert.equal(content.assignment, null);
   assert.equal(content.confirmLabel, '배송 재개');
 });
