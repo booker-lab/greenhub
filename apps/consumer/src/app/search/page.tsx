@@ -155,7 +155,7 @@ function SearchView({ urlQuery }: { urlQuery: string }) {
               <div className={EMPTY_STACK}>
                 <EmptyStateIcon icon={Search} />
                 <p className="m-0" style={SECONDARY}>
-                  찾고 싶은 상품을 검색해보세요.
+                  찾고 싶은 상품을 검색해 보세요.
                 </p>
               </div>
             )}

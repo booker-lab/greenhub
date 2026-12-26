@@ -1,4 +1,8 @@
-import { CONNECTION_UNSTABLE_MESSAGE, isConnectionFailure } from '@/lib/load-error-message';
+import {
+  CONNECTION_UNSTABLE_MESSAGE,
+  isConnectionFailure,
+  isCustomerServerMessage,
+} from '@/lib/load-error-message';
 
 // 체크아웃 화면에 보이는 결제 오류 문구. 결제 설정·브라우저 원문 대신 고객이 할 일을 해요체로 알린다.
 
@@ -20,18 +24,14 @@ export class CheckoutMessageError extends Error {
   }
 }
 
-const HANGUL = /[가-힣]/;
-
 /**
  * 주문 생성 거절 응답의 안내 문구. 서버가 한국어 문장으로 준 안내만 그대로 쓰고, 입력 검증 목록(배열)이나
- * 영문 문구는 기본 안내로 바꾼다.
+ * 영문 문구, 내부 말이 든 문장은 기본 안내로 바꾼다.
  */
 export function orderCreateRejectionMessage(body: unknown): string {
   const message =
     typeof body === 'object' && body !== null ? (body as { message?: unknown }).message : null;
-  return typeof message === 'string' && HANGUL.test(message)
-    ? message
-    : ORDER_CREATE_FAILED_MESSAGE;
+  return isCustomerServerMessage(message) ? message : ORDER_CREATE_FAILED_MESSAGE;
 }
 
 /**

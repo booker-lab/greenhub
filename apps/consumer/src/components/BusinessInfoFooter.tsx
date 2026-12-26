@@ -111,7 +111,7 @@ export default function BusinessInfoFooter() {
           {PUBLIC_BUSINESS_INFO.phone}
         </a>
         <p style={{ ...infoTextStyle, margin: '2px 0 0' }}>
-          상담가능시간 {PUBLIC_BUSINESS_INFO.supportHours}
+          상담 시간 {PUBLIC_BUSINESS_INFO.supportHours}
         </p>
         <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
           <a

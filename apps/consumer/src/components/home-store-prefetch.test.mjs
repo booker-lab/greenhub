@@ -17,6 +17,7 @@ const sources = {
   '@/lib/load-error-message': '../lib/load-error-message.ts',
   '@/lib/public-store-profile': '../lib/public-store-profile.ts',
   '@/lib/benchmark-api': '../lib/benchmark-api.ts',
+  '@/lib/request-failure': '../lib/request-failure.ts',
   './home-store-prefetch': './home-store-prefetch.ts',
 };
 const compiled = new Map(

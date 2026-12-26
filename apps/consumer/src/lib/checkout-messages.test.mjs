@@ -88,6 +88,8 @@ test('주문 거절 안내는 한국어 문장만 쓰고 입력 검증 목록·�
   for (const body of [
     { message: ['deliveryAddress.addressDetail must be shorter than or equal to 100 characters'] },
     { message: 'Internal server error' },
+    { message: '유효하지 않은 인증 토큰입니다.' },
+    { message: '같은 결제 시도 ID에 다른 주문 내용이 요청되었습니다.' },
     { message: '' },
     {},
     null,

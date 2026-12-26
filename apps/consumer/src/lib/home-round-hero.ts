@@ -32,7 +32,7 @@ export interface HomeRoundHeroState {
   note: string | null;
   /** 배송 날짜 한 줄. 회차가 없으면 null. */
   delivery: string | null;
-  /** "주문 — 마감 — 새벽 경매 — 문 앞" 순서. 회차가 없으면 빈 배열. */
+  /** "주문 — 마감 — 아침 경매 — 문 앞" 순서. 회차가 없으면 빈 배열. */
   steps: HomeRoundStep[];
 }
 
@@ -103,7 +103,7 @@ export function homeRoundHeroState(
     },
     {
       key: 'auction',
-      label: '새벽 경매',
+      label: '아침 경매',
       time: readTime(schedule.auctionAt) ?? TIME_UNKNOWN,
       current: false,
     },

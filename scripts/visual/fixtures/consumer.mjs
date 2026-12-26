@@ -22,7 +22,7 @@ export const user = {
 const CREATED_AT = '2026-08-01T01:00:00.000Z';
 
 // ── 날짜: 기준 시각이 어느 날·어느 요일이어도 주 1회 회차의 요일 관계가 그대로다 ──
-// 목요일 오전 10시 주문 시작 → 일요일 밤 12시(월요일 0시) 주문 마감 → 월요일 오전 7시 경매
+// 목요일 오전 10시 주문 시작 → 일요일 밤 12시(월요일 0시) 주문 마감 → 월요일 오전 8시 경매
 // → 화요일 0시 배송 시작 → 화요일 오전 9시 도착. 모두 한국 시간이다.
 const HOUR_MS = 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
@@ -71,7 +71,7 @@ function weeklySchedule(orderOpenMs, orderCloseMs) {
   return {
     orderOpenAt: new Date(orderOpenMs).toISOString(),
     orderCloseAt,
-    auctionAt: after(orderCloseAt, 7),
+    auctionAt: after(orderCloseAt, 8),
     deliveryStartAt: after(orderCloseAt, 24),
     deliveryEndAt: after(orderCloseAt, 33),
   };
@@ -361,7 +361,7 @@ const SALE_ROUNDS = [
   saleRound('round-scheduled', 'SCHEDULED', {
     orderOpenAt: hoursFromNow(-14),
     orderCloseAt: hoursFromNow(72),
-    auctionAt: hoursFromNow(79),
+    auctionAt: hoursFromNow(80),
     deliveryStartAt: hoursFromNow(96),
     deliveryEndAt: hoursFromNow(105),
   }),
@@ -2864,6 +2864,15 @@ export const benchmarkScreens = [
     title: '주문 상세 · 배송 완료(옵션 문구·선물)',
     path: '/mypage/orders/order-round-delivered',
     features: ['reviews', 'care-guide', 'reorder', 'option-sheet', 'gift'],
+  },
+  {
+    // 다음 회차가 예정이면 다시 주문 자리가 주문 시작 시각을 알린다.
+    id: 'bm-order-delivered-scheduled',
+    group: 'MY',
+    title: '주문 상세 · 배송 완료(다음 회차 예정)',
+    path: '/mypage/orders/order-round-delivered',
+    scenario: 'round-upcoming',
+    features: ['reorder'],
   },
   {
     id: 'bm-store',

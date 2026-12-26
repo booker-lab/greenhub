@@ -128,11 +128,11 @@ import {
   readPortonePaymentConfiguration,
 } from '@/lib/portone-config';
 import { SESSION_RECHECK_MESSAGE, settleRequestFailure } from '@/lib/request-failure';
+import { formatRoundTime } from '@/lib/round-schedule-label';
 import { DeliveryInfoEdit } from './_delivery-info-edit';
 import {
   type CommandOutcome,
   classifyCommandFailure,
-  formatDateTime,
   hasAuthoritativeOrderStatus,
   IDLE_COMMAND_OUTCOME,
   isCommandSettled,
@@ -1460,12 +1460,12 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                     </p>
                     {!cancelling && detail.deliveryHold.nextContactAt && (
                       <p className="m-0 text-sm">
-                        다음 연락: {formatDateTime(detail.deliveryHold.nextContactAt)}
+                        다음 연락: {formatRoundTime(detail.deliveryHold.nextContactAt)}
                       </p>
                     )}
                     {nextDeliveryLine && detail.deliveryHold.nextDeliveryAt && (
                       <p className="m-0 text-sm">
-                        {nextDeliveryLine}: {formatDateTime(detail.deliveryHold.nextDeliveryAt)}
+                        {nextDeliveryLine}: {formatRoundTime(detail.deliveryHold.nextDeliveryAt)}
                       </p>
                     )}
                     {closureWarning && (

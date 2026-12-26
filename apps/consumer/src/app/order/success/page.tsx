@@ -398,7 +398,7 @@ function OrderSuccessContent() {
     : redirectResult.kind === 'invalid'
       ? '결제 결과를 확인하지 못했어요. 주문 내역에서 결제 상태를 확인해 주세요.'
       : !orderId
-        ? '올바른 주문번호가 필요해요.'
+        ? '주문번호를 확인하지 못했어요. 주문 내역에서 다시 확인해 주세요.'
         : error ||
           (responseError
             ? '주문 정보를 확인하지 못했어요. 주문 내역에서 다시 확인해 주세요.'

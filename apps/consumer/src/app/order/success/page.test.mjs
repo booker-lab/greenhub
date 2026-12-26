@@ -445,7 +445,7 @@ test('주문 완료 화면 문구는 해요체로 통일하고 합니다체·내
   assert.ok(
     strings.includes('결제 결과를 확인하지 못했어요. 주문 내역에서 결제 상태를 확인해 주세요.'),
   );
-  assert.ok(strings.includes('올바른 주문번호가 필요해요.'));
+  assert.ok(strings.includes('주문번호를 확인하지 못했어요. 주문 내역에서 다시 확인해 주세요.'));
   assert.ok(strings.includes('주문 정보를 확인하지 못했어요. 주문 내역에서 다시 확인해 주세요.'));
   assert.deepEqual(
     strings.filter((value) => /니다|니까|십시오|서버/.test(value)),

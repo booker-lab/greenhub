@@ -160,7 +160,7 @@ function ReviewForm({
         hidden: false,
       };
     } catch (e) {
-      setError(errorText(e, '후기를 남기지 못했어요.'));
+      setError(errorText(e, '후기를 남기지 못했어요. 잠시 후 다시 시도해 주세요.'));
       setSending(false);
       return;
     }
@@ -172,7 +172,7 @@ function ReviewForm({
       onDone(await uploadReviewPhotos(created.id, token, await encodeAll(photos)), null);
     } catch (e) {
       // 글은 이미 남았다. 사진은 쓴 후기에서 다시 더할 수 있다.
-      onDone(created, `후기는 남겼어요. 사진은 올리지 못했어요. ${errorText(e, '')}`.trim());
+      onDone(created, `후기는 남겼어요. 사진은 올리지 못했어요. ${errorText(e, '사진을 다시 골라 올려 주세요.')}`);
     }
   };
 
@@ -260,7 +260,7 @@ function WrittenReview({
       onChange(await uploadReviewPhotos(review.id, token, await encodeAll(adding)));
       setAdding([]);
     } catch (e) {
-      setMessage(errorText(e, '사진을 올리지 못했어요.'));
+      setMessage(errorText(e, '사진을 올리지 못했어요. 잠시 후 다시 시도해 주세요.'));
     } finally {
       setBusy(false);
     }
@@ -274,7 +274,7 @@ function WrittenReview({
       await deleteReview(review.id, token);
       onDeleted();
     } catch (e) {
-      setMessage(errorText(e, '후기를 지우지 못했어요.'));
+      setMessage(errorText(e, '후기를 지우지 못했어요. 잠시 후 다시 시도해 주세요.'));
       setBusy(false);
     }
   };

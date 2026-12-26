@@ -1,5 +1,6 @@
 'use client';
 
+import { KAKAO_CHANNEL_NEXT_ROUND_TITLE } from '@/lib/kakao-channel-copy';
 import { orderDeliveryBy } from '@/lib/order-delivery-date';
 import KakaoChannelCta from './KakaoChannelCta';
 
@@ -37,11 +38,11 @@ export default function OrderSuccessGuide({
           style={{ fontSize: 'var(--font-size-sm)', lineHeight: 1.7, margin: 0, paddingLeft: 18 }}
         >
           <li>포장을 풀고 직사광선이 없는 밝은 곳에 두세요.</li>
-          <li>바로 물을 주지 말고, 겉흙이 마르면 주세요.</li>
+          <li>바로 물을 주지 말고, 화분 속이 마르면 주세요.</li>
           <li>꽃이나 잎에 문제가 있으면 사진과 함께 고객센터로 알려 주세요.</li>
         </ol>
       </div>
-      <KakaoChannelCta compact title="배송 소식과 관리 팁을 카카오톡으로 받아요" />
+      <KakaoChannelCta compact title={KAKAO_CHANNEL_NEXT_ROUND_TITLE} />
     </div>
   );
 }

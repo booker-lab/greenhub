@@ -1,5 +1,5 @@
 import type { SaleRound } from '@greenhub/shared';
-import { isRoundFull, isRoundOrderClosed } from '@/lib/round-schedule-label';
+import { isRoundFull, isRoundOrderClosed, ROUND_FULL_TITLE } from '@/lib/round-schedule-label';
 
 // 체크아웃에 머무는 동안 회차 주문이 마감됐는지 판정한다(UX 감사 C-13).
 // 근거는 두 가지다: 결제를 누를 때 받은 주문 생성 거절 응답, 이미 가진 회차 일정·상태.
@@ -21,13 +21,30 @@ const ROUND_ORDER_WINDOW_CLOSED_MESSAGES: ReadonlySet<string> = new Set([
 
 /**
  * 남은 자리가 없어 주문이 거절됐을 때 API가 주는 문구(apps/api/src/orders/order-capacity.service.ts).
- * API는 이 거절도 409와 문구로만 구분한다. 회차는 열려 있지만 이번 상품·배송지의 자리가 없다.
+ * API는 이 거절도 409와 문구로만 구분한다. 회차는 열려 있지만 이번 상품·배송지의 자리가 없다. 값은 손님에게 보일 글이다.
  */
-const ROUND_CAPACITY_MESSAGES: ReadonlySet<string> = new Set([
-  '회차 상품 수량이 마감되었습니다.',
-  '이번 회차 상품 수량 한도가 마감되었습니다.',
-  '이번 회차 배송지 한도가 마감되었습니다.',
+const ROUND_CAPACITY_MESSAGES: ReadonlyMap<string, string> = new Map([
+  [
+    '회차 상품 수량이 마감되었습니다.',
+    '남은 수량이 모자라 주문할 수 없어요. 수량을 줄이거나 다른 상품을 골라 주세요.',
+  ],
+  [
+    '이번 회차 상품 수량 한도가 마감되었습니다.',
+    '이번 회차에 남은 수량이 모자라 주문할 수 없어요. 수량을 줄여 다시 시도해 주세요.',
+  ],
+  [
+    '이번 회차 배송지 한도가 마감되었습니다.',
+    `${ROUND_FULL_TITLE}. 자리가 나면 다시 주문할 수 있어요.`,
+  ],
 ]);
+
+/**
+ * 결제 버튼 위에 보일 글. 자리·수량이 모자란 회차는 아직 마감이 아니므로 서버의 "마감" 문구 대신 할 일을 알린다.
+ * 판정은 서버 문구로 하므로 상태에는 원문을 두고, 그릴 때만 바꾼다. 다른 문구는 그대로다.
+ */
+export function checkoutErrorText(message: string): string {
+  return ROUND_CAPACITY_MESSAGES.get(message.trim()) ?? message;
+}
 
 /** 결제 화면에 보인 주문 거절 문구가 자리가 없다는 것인지. */
 export function isRoundCapacityMessage(message: string | undefined): boolean {

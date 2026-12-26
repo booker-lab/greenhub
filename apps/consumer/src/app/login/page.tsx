@@ -54,7 +54,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
                 letterSpacing: '-0.03em',
               }}
             >
-              월요일 새벽 경매, 화요일 아침 문 앞 도착
+              월요일 아침 경매, 화요일 아침 문 앞 도착
             </p>
           </div>
           <Suspense fallback={<div style={{ height: 240 }} />}>

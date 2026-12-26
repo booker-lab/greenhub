@@ -22,6 +22,7 @@ import { getCartItemValidationIssues, getCartValidationError } from '@/lib/cartV
 import { isSameProductLine, purchaseLines } from '@/lib/checkout-purchase';
 import { startCheckout } from '@/lib/checkout-start';
 import { isFeatureOn } from '@/lib/features';
+import { hasInternalTerm } from '@/lib/load-error-message';
 import { RESUME_PAYMENT_LABEL } from '@/lib/order-payment-resume';
 import {
   PENDING_ROUND_ORDER_DETAIL,
@@ -69,14 +70,11 @@ const HANGUL = /[가-힣]/;
 const MAX_SERVER_REASON_LENGTH = 160;
 // 확인 요청이 실패했거나 응답을 믿을 수 없을 때 보이는 고객 문구. 내부 용어("서버")를 쓰지 않는다.
 const UNVERIFIED_REASON = '구매 가능 여부를 아직 확인하지 못했어요. 잠시 후 다시 시도해 주세요.';
-// 내부 용어가 든 안내는 손님에게 그대로 보이지 않고 일반 문구로 바꾼다.
-const INTERNAL_TERM = /서버/;
-
 // 안내를 문장 단위로 나눠 내부 용어가 든 문장만 뺀다. 남은 문장(해결 방법)은 그대로 이어 붙인다.
 function withoutInternalSentences(text: string) {
   return text
     .split(/(?<=[.!?])\s+/)
-    .filter((sentence) => !INTERNAL_TERM.test(sentence))
+    .filter((sentence) => !hasInternalTerm(sentence))
     .join(' ')
     .trim();
 }
@@ -93,7 +91,7 @@ function unavailableReason(message?: string) {
     return actionable;
   }
   // 해결 방법이 없는데 내부 용어가 든 안내는 일반 문구로 바꾼다.
-  if (INTERNAL_TERM.test(trimmed)) return UNVERIFIED_REASON;
+  if (hasInternalTerm(trimmed)) return UNVERIFIED_REASON;
   if (/수량|한도|품절/.test(trimmed)) return QUANTITY_REASON;
   if (/마감|현재 주문 가능한 회차|구매할 수 없는/.test(trimmed)) return ROUND_CLOSED_REASON;
   if (/찾을 수 없/.test(trimmed)) return '지금 구매할 수 없는 상품이에요.';
