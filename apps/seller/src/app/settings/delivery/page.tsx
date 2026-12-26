@@ -3,13 +3,13 @@
 import { Switch } from '@greenhub/ui/components/switch';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { LoadingState, ReadFailedState } from '@/components/StateViews';
 import { useResettableTimeout } from '@/hooks/useResettableTimeout';
 import { ApiError, apiJson } from '@/lib/api';
-import { useTokenRef } from '@/lib/use-token-ref';
+import { useStoreDraft } from '@/lib/use-store-draft';
 import { Button } from '../../../components/Button';
 
 interface DeliveryConfig {
@@ -36,11 +36,22 @@ const DEFAULTS: DeliveryConfig = {
   weatherRestrictionActive: false,
 };
 
+/** 조회 응답에는 가게 ID와 만든·고친 시각도 있다. 저장할 때 서버가 받는 칸만 남긴다. */
+function toConfig(data: Partial<DeliveryConfig>): DeliveryConfig {
+  return {
+    directFee: data.directFee ?? DEFAULTS.directFee,
+    hubFee: data.hubFee ?? DEFAULTS.hubFee,
+    parcelFee: data.parcelFee ?? DEFAULTS.parcelFee,
+    freeThresholdDirect: data.freeThresholdDirect ?? DEFAULTS.freeThresholdDirect,
+    freeThresholdHub: data.freeThresholdHub ?? DEFAULTS.freeThresholdHub,
+    freeThresholdParcel: data.freeThresholdParcel ?? DEFAULTS.freeThresholdParcel,
+    weatherRestrictionActive: data.weatherRestrictionActive ?? DEFAULTS.weatherRestrictionActive,
+  };
+}
+
 export default function DeliverySettingsPage() {
   const { data: session } = useSession();
   const router = useRouter();
-  const [config, setConfig] = useState<DeliveryConfig | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const savedResetTimer = useResettableTimeout();
@@ -48,23 +59,17 @@ export default function DeliverySettingsPage() {
 
   const storeId = session?.user.storeId;
   const token = session?.user.accessToken;
-  // 토큰 갱신만으로 설정을 다시 읽어 고치던 금액을 덮지 않는다.
-  const { tokenRef, hasToken } = useTokenRef(token);
-
-  useEffect(() => {
-    if (!storeId || !hasToken || loadFailed) return;
-    // 소유자 확인 경로: 관리자가 가게를 치워 손님 화면에서 숨겨도 판매자 본인은 설정을 본다.
-    apiJson<Partial<DeliveryConfig>>(`/stores/${storeId}/delivery-config/owner`, tokenRef.current)
-      .then((data) => {
-        setConfig({ ...DEFAULTS, ...data });
-      })
-      // 못 읽은 것을 기본값으로 채우면 저장할 때 원래 배송비를 덮는다.
-      .catch(() => setLoadFailed(true));
-  }, [storeId, hasToken, tokenRef, loadFailed]);
+  // 소유자 확인 경로: 관리자가 가게를 치워 손님 화면에서 숨겨도 판매자 본인은 설정을 본다.
+  const {
+    draft: config,
+    failed,
+    setDraft: setConfig,
+    reload,
+  } = useStoreDraft(storeId, token, '/delivery-config/owner', toConfig);
 
   function handleNum(field: keyof DeliveryConfig, value: string) {
     const num = parseInt(value, 10);
-    if (!Number.isNaN(num) && num >= 0) setConfig((prev) => prev && { ...prev, [field]: num });
+    if (!Number.isNaN(num) && num >= 0) setConfig((prev) => ({ ...prev, [field]: num }));
   }
 
   async function handleSave() {
@@ -90,10 +95,10 @@ export default function DeliverySettingsPage() {
       <PageShell>
         <PageHeader title="배송비 설정" onBack={() => router.back()} containerSize="xs" />
         <div className="mx-auto max-w-[540px] px-4 pt-4 pb-8">
-          {loadFailed ? (
+          {failed ? (
             <ReadFailedState
               text="배송비 설정을 불러오지 못했어요"
-              onRetry={() => setLoadFailed(false)}
+              onRetry={reload}
               retryLabel="다시 불러오기"
             />
           ) : (
@@ -287,7 +292,7 @@ export default function DeliverySettingsPage() {
                   aria-label="기상 제한 배송"
                   checked={config.weatherRestrictionActive}
                   onCheckedChange={(checked) =>
-                    setConfig((prev) => prev && { ...prev, weatherRestrictionActive: checked })
+                    setConfig((prev) => ({ ...prev, weatherRestrictionActive: checked }))
                   }
                 />
               </label>
