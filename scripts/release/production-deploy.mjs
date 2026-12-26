@@ -545,6 +545,9 @@ async function waitDomainDeployment({
   intervalMs,
 }) {
   const { hostname } = new URL(PRODUCTION_TARGETS[app]);
+  // 손님 앱에서 Promote해도 되는 것은 방금 만든 이 배포뿐이다(회차 런북 §11.2).
+  const builtNow =
+    app === 'consumer' ? '손님 앱의 이 배포는 방금 새로 빌드돼 지금 결제 키가 들어 있습니다. ' : '';
   const deadline = Date.now() + timeoutMs;
   let last;
   for (;;) {
@@ -559,7 +562,7 @@ async function waitDomainDeployment({
       throw new Error(
         `Vercel ${app} 운영 도메인 ${hostname}이(가) ${deploymentId}을(를) 가리키는지 확인하지 못했습니다` +
           `(지금: ${last}). 손님·판매자·기사에게는 아직 이 배포가 보이지 않을 수 있습니다. ` +
-          `이 배포는 지정한 SHA로 빌드됐습니다. Vercel 대시보드의 Deployments에서 ${deploymentId}을(를) Promote to Production한 뒤 같은 범위를 다시 실행하세요.`,
+          `이 배포는 지정한 SHA로 빌드됐습니다. ${builtNow}Vercel 대시보드의 Deployments에서 ${deploymentId}을(를) Promote to Production한 뒤 같은 범위를 다시 실행하세요.`,
       );
     }
     await sleep(intervalMs);
