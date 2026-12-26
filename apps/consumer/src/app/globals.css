@@ -277,6 +277,13 @@ html:has([data-purchase-bar="checkout"] [role="alert"]) {
   }
 }
 
+/* 아이폰 사파리는 글자가 16px보다 작은 입력칸을 누르면 화면을 확대하고, 다 적은 뒤에도 되돌리지 않는다.
+   공용 입력칸의 기본 글자는 15px이라, 손님 화면에서는 부품이 준 크기보다 앞서도록 layer 밖에서 16px로 둔다. */
+input[data-slot],
+textarea[data-slot] {
+  font-size: 16px;
+}
+
 /* Nunito ExtraBold(라틴 글자만) — 로고 "Green Love" 전용 */
 @font-face {
   font-family: "Nunito";
