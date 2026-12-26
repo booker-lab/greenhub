@@ -60,6 +60,8 @@ export function useProductForm({
   );
   const [availableStemTypes, setAvailableStemTypes] = useState<string[] | undefined>(undefined);
   const [submitting, setSubmitting] = useState(false);
+  // 고른 사진이 다 올라가기 전에 저장하면 그 사진이 빠지므로, 올리는 동안 저장을 막는다.
+  const [photosUploading, setPhotosUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draftSaved, setDraftSaved] = useState(false);
   const [draftResetCount, setDraftResetCount] = useState(0);
@@ -189,6 +191,7 @@ export function useProductForm({
   }
 
   async function handleSubmit() {
+    if (photosUploading) return;
     const err = validateSubmit();
     if (err) {
       setError(err);
@@ -269,8 +272,9 @@ export function useProductForm({
     availableStemTypes,
     setAvailableStemTypes,
     submitting,
+    photosUploading,
+    setPhotosUploading,
     error,
-    setError,
     draftSaved,
     draftResetCount,
     handleDraftSave,

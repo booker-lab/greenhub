@@ -464,7 +464,7 @@ banners/main_hero
 }
 ```
 
-admin upsert는 client가 되돌려 보낸 `updatedAt/createdAt`을 제거하고 서버 `updatedAt`을 기록한다.
+admin upsert는 client가 되돌려 보낸 `updatedAt/createdAt`을 제거하고 서버 `updatedAt`을 기록한다. 배너 화면은 저장하지 않은 내용이 있으면 떠나기 전에 묻고, 로그인 토큰 갱신만으로 다시 읽어 고치던 글을 덮지 않는다.
 
 입력 제약(#578, `apps/api/src/admin/dto/admin.dto.ts`): `imageUrl`은 빈 문자열 또는 https 주소, CTA `href`는 빈 문자열·`/`로 시작하는 사이트 안 경로(`//`·역슬래시 금지)·https 주소만 받는다. 길이 상한은 URL 2048, `tagText` 50, `headline` 100, `subText` 300, CTA `label` 30자다. 위반은 400이다.
 

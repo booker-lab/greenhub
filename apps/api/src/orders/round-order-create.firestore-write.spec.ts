@@ -102,6 +102,7 @@ describe('회차 주문 생성 Firestore 값 검증', () => {
           if (wrote) throw new Error('Firestore transactions require all reads before all writes');
           return typeof ref.path === 'string' ? snap(current(ref.path) ?? null) : ref.get();
         },
+        getAll: (...refs: Array<{ path: string; get: () => Promise<unknown> }>) => Promise.all(refs.map((ref) => tx.get(ref))),
         set: (ref: { path: string }, data: Data, options?: { merge?: boolean }) => {
           if (options) db.batch().set(db.doc(ref.path), data, options);
           else db.batch().set(db.doc(ref.path), data);
