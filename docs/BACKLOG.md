@@ -187,7 +187,7 @@ deployment·activation·live round·actual payment/notification을 주장하지 
 - [ ] 파일럿 운영 시작 — 첫 회차 "1월 26일 배송 회차" 주문 2027-01-17(일) 10:00 자동 오픈, 배송 01-26(화). LIVE 결제 채널이 없어 11/1 → 11/22 → 12/6 → 12/20 → 1/3 → 1/17로 미뤘다(마지막은 2026-12-20 사용자 결정). 일정과 이동 이력은 `memory.md` `제품 현재 상태`가 소유한다
 - [ ] **파일럿 전 필수: PortOne 실연동(LIVE) 채널** (`PORTONE-CHANNEL-CHECK`). **현재(2026-12-24 사용자 확인): 토스페이먼츠 카드 계약이 끝났고 LIVE 채널 1개가 있으며, 국내 카드사 9곳의 심사가 모두 승인됐다. 운영 결제 키는 그대로 TEST다. 첫 회차 주문은 2027-01-17(일) 10:00에 열린다. 카카오페이 심사가 끝날 때까지 결제를 LIVE로 바꾸지 않는다(2026-12-24 사용자 결정 Q83). 1/13(수) 18:00 KST까지 심사가 끝나지 않으면 `ops-reschedule-round.yml`로 첫 회차를 다시 미룬다. 근거는 `PORTONE-CHANNEL-CHECK`.** 이전 기록 — **2026-10-28: 첫 회차를 21일 미뤄 "12월 1일 배송 회차"(주문 11/22 10:00~11/30 00:00, 경매 11/30 07:00, 배송 12/1)로 옮김(#671 `ops-reschedule-round.yml`). LIVE 채널이 그 전에 안 나오면 같은 도구로 다시 미룬다.** 2026-10-13 사용자 PortOne 콘솔 확인: 운영 상점에 LIVE 채널이 없고 테스트 채널("카카오페이_테스트")만 있다. 이대로 11/1 첫 회차가 열리면 실제 돈이 오가지 않는 테스트 결제로 주문이 확정된다. PG 심사에 기간이 걸리므로 11/1 기준으로 일찍 신청한다. 순서는 `PORTONE-CHANNEL-CHECK` 참조. **2026-10-15**: 카카오페이 가맹점 심사가 아직 "심사중"(8/31 신청)이라 11/1 전 LIVE 전환이 불확실하다. **결정 필요(제안 기한 10/27)**: 그때까지 LIVE 채널이 없으면 자동 오픈 전에 첫 회차 일정을 옮긴다.
 - [x] **파일럿 전 필수: 디어 오키드 매장 판매자 계정 연결** (`DEAR-ORCHID-STORE-OWNER-LINK`). 2026-10-15 사용자 승인으로 카카오 관리자 겸 판매자 계정에 연결(run `38757569432`).
-- [ ] 파일럿 시작 직후 실제 결제·환불 1건 시험 — 절차는 런북 `docs/specs/ops/mvp-sales-round-runbook.md` §4.3이다. 2026-12-22 사용자 결정으로, 주문이 열린 뒤 1시간 안에 사용자 본인 계정으로 가장 싼 상품 1개를 LIVE 수단으로 결제하고 취소·환불까지 본다. 실제 돈이 오가므로 실행 직전에 다시 확인받는다.
+- [ ] 실제 결제·환불 1건 시험 — 절차는 런북 `docs/specs/ops/mvp-sales-round-runbook.md` §4.3이다. 결제를 LIVE로 바꾼 뒤, 첫 회차를 열기 전에 시험용 회차에서 한다(2026-12-24 사용자 결정 Q75. 주문이 열린 뒤 1시간 안에 하기로 한 2026-12-22 결정을 바꿨다). 사용자 본인 계정으로 가장 싼 상품 1개를 LIVE 수단으로 결제하고 취소·환불까지 본다. 실제 돈이 오가므로 실행 직전에 다시 확인받는다.
 - [x] 첫 실회차 전 비상 신규 주문 중단 준비 확인 — **2026-12-22 사용자 결정: "주문 마감"·"회차 취소"의 실행과 승인을 모두 사용자 본인이 맡는다(런북 §7.2 담당 문단).** 운영 관리자 계정이 사용자의 카카오 겸직 계정 하나뿐이기 때문이다. 이전 기록: 2026-11-10 사용자 결정으로 비상 중단은 `legacy` 전환이 아니라 회차 마감·취소다(PR #844를 다시 올린 #897, 런북 `docs/specs/ops/mvp-sales-round-runbook.md` §7.2). 판매자 앱 "주문 마감"을 누를 셀러 운영자와 "회차 취소"를 실행할 관리자 계정·승인자를 정하고 기록한다. 옛 출시 체크리스트 "최종 출시 판정·rollback dry-run"에서 옮김(`docs/archive/BACKLOG_archive_20261107.md`).
 - [ ] 첫 두 실회차 모니터링·Closeout — 위 `상태 구분`의 first live round가 `NOT DONE`이다. 옛 출시 체크리스트·`docs/plans/PLAN_mvp_round_direct_launch_blockers.md` Phase 4~7 마지막 단계에서 옮김.
 
@@ -364,6 +364,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 - [x] **2026-10-15 사용자 결정: 현재 문구로 확정**(`apps/api/src/notifications/refund-notice-reasons.ts`의 `ROUND_CANCELLED`·`ADMIN_REFUND`·`LATE_PAYMENT`, 코드 변경 없음). 이전 기록: 회차 전체 취소, 관리자 강제 환불, 늦은 결제 자동 환불은 환불만 하고 고객 알림톡을 보내지 않는다. **2026-10-09 결정: 보낸다.** 승인된 `ORDER_CANCELLED`에 상황별 고정 사유를 싣는다. 사유 문구는 파일럿 개시 전에 사용자가 최종 확정한다. 2026-10-09 코드 반영(#420, 운영 반영). 남은 일은 `apps/api/src/notifications/refund-notice-reasons.ts` 문구 확정이다.
 
 ### OPS-ALERTING
+- [ ] **2026-12-25 다시 엶: 외부 가동 확인(사용자 가입).** GitHub 예약 실행은 15분마다가 아니다. 2026-10-10~12-25 기록에서 간격이 보통 5시간 안팎이고 가장 길 때 25시간이었다. 그래서 `uptime.yml`은 예비로만 둔다. GitHub 밖의 가동 확인 서비스에 가입해 1~5분마다 운영 `/health`와 세 앱을 보고 휴대폰으로 알리게 한다. 첫 회차 주문(1/17) 전에 끝내고, 실패 알림을 한 번 실제로 받아 본다. 켜는 방법은 `docs/specs/ops/ops-alerts.md` §2.1이다.
 - [x] **2026-10-24 확인**: `OPS_TELEGRAM_BOT_TOKEN`·`OPS_TELEGRAM_CHAT_ID`를 Railway 운영과 GitHub Actions 비밀값에 넣었고, 2026-10-24 08:30 KST 아침 운영 요약이 사용자 텔레그램 봇에 실제로 도착했다(Railway API 경로 동작 확인). GitHub 가동 확인 실패 알림은 실패가 있을 때만 보내므로 실발송은 아직 보지 못했다. 이전 기록: 운영 이슈 생성·ALIGO 계정 오류(잔액 부족·IP 미허용·발신번호)·PortOne 서명/금액 이상·정기 작업 실패를 사람에게 알리는 채널이 없다. `/operations` 화면과 홈 "운영 확인 N건"(2026-10-09)은 들어와서 봐야 보인다. **2026-10-09 결정: 도입한다.** 휴대폰 푸시 채널과 GitHub 정기 가동 확인(실패 시 소유자 이메일)으로 시작한다. 2026-10-09 코드 반영(#421, 텔레그램 봇과 GitHub 15분 가동 확인, 운영 반영). 남은 일은 `OPS_TELEGRAM_BOT_TOKEN`·`OPS_TELEGRAM_CHAT_ID`를 Railway 운영과 GitHub Actions 비밀값에 넣는 것이다(`docs/specs/ops/ops-alerts.md` §2).
 
 ### FIRESTORE-MANAGED-BACKUP
@@ -371,7 +372,29 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 - [x] **2026-10-15 사용자 콘솔 확인: 켜져 있다.** 운영 `green-e4fe3` `(default)` 재해 복구 화면: PITR 사용 설정, 보관 7일, 가장 이른 버전 2026-10-08 23:46 KST. 예약 백업 일일, 보관 14일(주간 백업 없음). 같은 날 Google Cloud 콘솔 백업 목록 확인: 2026-10-09부터 10-15까지 매일 새벽(약 00:30~01:20 KST) 백업 7개가 생성돼 있고 각각 14일 뒤 만료된다. 남은 일: 비운영 프로젝트(또는 새 데이터베이스)로 복구 연습 1회. 이전 기록: 운영 Firestore 백업은 손으로 돌리는 `scripts/backup-firestore.mjs`(로컬 JSON)뿐이었다. **2026-10-09 결정: 켠다.** PITR과 일일 관리형 백업을 GCP 콘솔에서 사용자가 켠다(이 저장소 작업 환경에는 GCP 권한이 없다). 켠 뒤 비운영 프로젝트 복구 연습을 한 번 한다.
 
 ### ROUND-HOLD-ABUSE-LIMITS
+- [ ] **2026-12-25 보강, 운영 배포 뒤 확인만 남음**: 같은 회차에서 결제하지 않은 예약이 3번 만료된 손님은 마지막 만료부터 1시간 동안 새 주문을 받지 않는다(`docs/specs/api/orders.md` §5). 결제 전 예약이 섞인 채 회차가 한도로 마감되면 운영 텔레그램이 온다. 받은 뒤 할 일은 회차 런북 §6.9다. 첫 회차에서 정상 손님이 이 제한에 걸리지 않는지 본다.
 - [x] **2026-10-10 결정**: 결제 없이 자리를 묶어 두지 못하게 상한을 건다. **2026-10-12 구현 완료(2026-10-13 운영 반영)**: 주문 요청 수량·회차 품목 수 입력 상한(#422), 같은 고객의 같은 회차 활성 결제 예약 최대 3건(#427, `ROUND-PAYMENT-RETRY-DOUBLE-HOLD`의 이전 예약 유지는 그대로, `checkout-hold-per-user.spec.ts`), 운영에서 판매자 초대 가입 외 `POST /auth/register` 403(#474, `auth.service.ts` `register`). **2026-10-18 결정으로 운영은 판매자 초대 가입을 포함한 이메일 가입과 이메일 로그인을 모두 403으로 거부하도록 바뀌었다**(`docs/specs/api/auth.md` §7, 2026-10-20 `71085566` 운영 반영). 운영 외 환경의 register·login은 그대로 열려 있다.
+
+### ROUND-ORDER-QUEUE-FINALIZE
+- [ ] 결제 확정·취소·만료도 회차 주문 만들기와 같은 줄에 세운다. 지금은 주문 만들기만 줄을 서고, 나머지가 같은 회차 문서에서 겹치면 Firestore 트랜잭션 재시도에 기댄다. 한도와 금액은 트랜잭션이 지키므로 겹칠 때의 지연과 실패를 줄이는 일이다.
+
+### ALIMTALK-RESULT-SUCCESS-VALUES
+- [ ] 첫 실제 알림톡이 나간 뒤 그 알림 기록의 `notifications.resultCheck`에서 `status`와 `rslt`를 본다. `UNCONFIRMED`면 알리고가 돌려준 값을 성공 규칙(`parseAlimtalkResult`)이 아직 모르는 것이다. 휴대폰 도착을 확인하고 그 값을 규칙에 더한다.
+
+### SELLER-HOME-OPEN-ISSUES-ONLY
+- [ ] (급하지 않음) 판매자 홈의 운영 기록 조회가 쌓이면 열린 기록만 읽게 한다. 지금은 닫힌 기록도 함께 읽는다.
+
+### DRIVER-APP-OFFLINE-OPEN
+- [ ] 기사 앱을 신호 없이 처음 켜거나 새로고침하면 열리지 않는다. 하단 탭 이동과 "오늘 완료"도 신호가 필요하다. 신호가 없을 때도 마지막에 본 배송 목록을 열 수 있게 할지 첫 회차 배송 뒤 정한다. 그때까지는 출발 전에 목록을 열어 둔다(회차 런북 §5.4).
+
+### REFUND-RETRY-AFTER-PROVIDER-FAILURE
+- [ ] 결제사 취소가 `FAILED`로 분명히 끝난 뒤에는 새 멱등 키로 다시 요청한다. 조건은 셋 다 맞을 때다: 취소 응답이 `FAILED`, 다시 읽은 결제가 `PAID`이고 금액이 같음, 취소 내역이 모두 `FAILED`. 지금은 PortOne이 같은 키에 3시간 동안 앞선 응답을 돌려주므로 자동 재시도가 같은 실패를 받을 수 있다. 그때까지의 운영 방법은 회차 런북 §8.2다.
+
+### CANCEL-REFUND-NOTICE-PER-ORDER
+- [ ] (급하지 않음) 취소·환불 손님 안내를 주문마다 한 번으로 묶는다. 지금은 안내 종류마다 멱등 키가 달라, 운영자의 환불 재시도와 회차 취소가 같은 순간에 겹치면 안내가 두 번 갈 수 있고, 늦은 결제의 환불을 운영자 재시도가 먼저 끝내면 안내가 빠질 수 있다. 환불 실패 주문을 사람이 다시 처리하는 동안 멈춘 취소 알림이 한 번 더 올 수도 있다(기록은 저절로 닫힌다). 관련 PR: 결제·취소·환불을 맞추는 묶음(가지 `fix/payment-closure`).
+
+### LAUNCHER-SPEC-FIXED-PORT
+- [ ] (급하지 않음) `scripts/dev/local/launcher.spec.mjs`의 포트 점유 시험이 3000번을 고정으로 써서 개발 서버가 떠 있으면 실패한다. 빈 포트를 쓰게 바꾼다.
 
 ### OPERATION-ISSUE-MANUAL-RESOLVE
 - [x] **2026-10-13 #510 구현(2026-10-13 `098affbc` 운영 반영)**: 판매자·관리자가 메모와 함께 운영 기록을 `RESOLVED`로 닫는다. 정산 보류·환불 미확정 유형 3종은 관리자만 닫는다(판매자 운영 화면 `ResolveIssueModal`, 계약은 `docs/specs/mvp-sales-round-direct-delivery.md` `operationIssues`). 이전 기록: 환불 재시도·문자 재발송 외의 운영 기록은 닫을 방법이 없어 홈 경고와 아침 텔레그램 요약에 계속 남는다. **2026-10-10 결정**: 판매자·관리자가 메모를 남기고 닫는다. 운영 기록 API를 고치는 병행 PR #436 병합 뒤 구현한다.
@@ -407,8 +430,8 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
     - 토스페이먼츠 신용카드 일반결제가 "계약 완료"이고, 연동 정보의 실연동 탭에 토스페이먼츠 채널 1개(`im_greenl5dnn`)가 있다. 카카오페이는 입점 심사 중이고, 네이버페이 결제형은 PG사 접수 완료 뒤 추가 신청서를 기다린다.
     - 토스페이먼츠 상점관리자의 카드사 심사 결과: 국민·하나·BC·신한·삼성·현대·롯데·농협·우리 9곳 모두 "심사승인". 해외 브랜드(VISA·Mastercard·AMEX·JCB·UnionPay·Diners·Discover)는 "미신청"이다.
     - PortOne V2 실연동 웹훅 주소는 운영 API의 `/payments/webhook/portone`과 같다. Railway `PORTONE_WEBHOOK_SECRET`이 있는 것은 운영 설정 점검(2026-12-05 run `47539424400`)에서 봤지만, 실연동 시크릿과 같은 값인지는 실제 결제 웹훅이 와야 안다.
-    - 운영 공개 API로 본 심사용 "연말 특별 회차"가 2027-01-10 21:00 KST까지 주문을 받는다. 운영 키가 TEST인 동안 이 회차의 주문은 테스트 결제로 확정된다. #829는 주문을 받는 회차가 없을 때만 배포하므로, 배포 전에 이 회차를 닫는다(사용자 승인 필요).
-  - **2026-12-24 사용자 결정(Q75 일정, 추천안대로)**: 1/5(화) 남은 작업 마무리와 최종 점검 → 1/6(수) 운영 배포(1/17 시행 처리방침 포함, 게시 기한 1/10) → 카드사 심사가 끝나면 심사용 회차 닫기, #829 배포, 카드 키 LIVE 교체, 카카오페이 TEST 키 제거 → 곧바로 시험용 회차에서 사용자가 실제 1건 결제·취소·환불 → 1/13(수) 18:00 최종 판단 → 1/17(일) 10:00 첫 회차 주문. 배포, 병합, 회차 닫기, 결제 전환, 실결제는 실행할 때마다 다시 승인받는다. 카드사 심사는 이미 끝났으므로 결제 전환을 1/6보다 앞당길 수 있다.
+    - 운영 공개 API로 본 심사용 "연말 특별 회차"가 2027-01-10 21:00 KST까지 주문을 받는다. 운영 키가 TEST인 동안 이 회차의 주문은 테스트 결제로 확정된다. #829는 주문을 받는 회차가 없을 때만 배포하므로, 배포 전에 이 회차를 닫고 관리자 회차 취소까지 한다(사용자 승인 필요, 런북 §5.5).
+  - **2026-12-24 사용자 결정(Q75 일정, 추천안대로)**: 1/5(화) 남은 작업 마무리와 최종 점검 → 1/6(수) 운영 배포(1/17 시행 처리방침 포함, 게시 기한 1/10) → 카드사 심사가 끝나면 심사용 회차 닫고 관리자 회차 취소, #829 배포, 카드 키 LIVE 교체, 카카오페이 TEST 키 제거 → 곧바로 시험용 회차에서 사용자가 실제 1건 결제·취소·환불 → 1/13(수) 18:00 최종 판단 → 1/17(일) 10:00 첫 회차 주문. 배포, 병합, 회차 닫기, 결제 전환, 실결제는 실행할 때마다 다시 승인받는다. 카드사 심사는 이미 끝났으므로 결제 전환을 1/6보다 앞당길 수 있다.
   - **2026-12-24 카카오페이 심사 유지 조건과 사용자 결정(Q82·Q83). 위 Q75의 결제 전환보다 이 결정이 먼저다.**
     - 카카오페이 메일(2026-11-02): 심사 기간에는 현재 기준 모든 사항이 유지되어야 한다. 메일(2026-12-01): 심사가 밀려 완료까지 최장 45영업일이 걸릴 수 있다. 45영업일은 11/2부터 세면 2027-01-06, 12/1부터 세면 2027-02-04다(주말과 12/25·1/1만 뺀 계산).
     - **Q83 "나": 심사가 끝날 때까지 결제를 LIVE로 바꾸지 않는다.** 심사용 회차를 닫지 않고, 카카오페이·카드 TEST 결제를 숨기지 않으며, #829를 병합·배포하지 않는다. 심사용 계정만 TEST로 두고 일반 손님에게 LIVE를 여는 안은 고르지 않았다. 카카오페이가 바꿔도 된다고 답하면 다시 정한다.
@@ -416,13 +439,15 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
     - "1월 26일 배송 회차"는 1/17 10:00에 자동으로 열린다. 그때까지 LIVE로 바꾸지 못하면 TEST 결제로 주문이 확정되므로, 1/13 판단에서 반드시 미룬다. 날짜는 실행 직전에 승인받는다.
     - 심사용 "연말 특별 회차"는 1/10 21:00에 끝난다. 심사가 남아 있으면 그 전에 `ops-create-review-round.yml`로 이어서 쓸 회차를 만든다(사용자 승인 필요, 1/8까지 묻는다).
     - **Q82 완료:** 심사용 이메일 로그인 계정의 허용 기간을 2026-12-26 22:42에서 2027-02-22 14:30 KST로 늘렸다(`extend` run `51518111978`, 확인 run `51518226232`). 아이디와 비밀번호는 그대로다.
+    - **2026-12-25 보충: 심사용 회차 정리는 "닫기"가 아니라 "닫은 뒤 관리자 회차 취소"다.** 닫기만 하면 시험 주문과 가격이 손님 화면의 지난 회차와 판매자 구매 목록에 남는다. 결제를 LIVE로 바꾸기 전에 끝내고, 11월 심사용 회차가 닫힌 채 남아 있는지도 함께 본다. 절차는 런북 §5.5다. 배포 순서와 날짜는 `memory.md` `다음 작업` 3이 소유한다.
   - **2026-12-24 사용자 결정(Q76, 추천안대로)**: 새 손님 화면(#1000)을 첫 회차부터 쓴다. 단 1/5까지 ① 사용자가 휴대폰과 PC에서 확인하고 ② 결제 화면의 독립 검토를 통과하고 ③ 주문부터 배송까지 원격 회차 E2E를 통과할 때만이다. 하나라도 안 되면 지금 화면으로 열고 1/26 배송 뒤에 바꾼다. 판매자·기사·어드민 새 화면(#1002)은 1/26 배송 뒤다. 개편 결정 Q6·Q18(첫 회차 배송 뒤에 낸다)을 손님 화면에 한해 바꾼 것이다.
   - **위험과 결정 필요(2026-10-28 해소)**: 11/1 10:00 첫 회차 자동 오픈 때 실연동 채널이 없으면 소비자 결제가 TEST 채널로 들어가 실제 돈 없이 주문이 확정된다. LIVE 전환이 늦으면 자동 오픈 전에 회차 일정을 옮긴다(사용자 결정, 제안 기한 10/27).
   1. (사용자) PortOne 콘솔 "전자결제 신청"으로 PG 계약 → 심사 → 실연동 채널 추가. 실연동은 이용료 결제 카드 등록도 필요하다(월 매출 5천만 원 미만 무과금). PG 심사에 기간이 걸리므로 11/1 파일럿 기준으로 일찍 신청한다.
   2. (사용자) Vercel consumer Production의 결제 채널 키 공개 환경 변수를 LIVE가 나온 수단만 LIVE 채널 키로 바꾸고, 아직 LIVE가 없는 수단의 키는 지운다(카드만 LIVE면 `NEXT_PUBLIC_PORTONE_CARD_CHANNEL_KEY`=LIVE 키, `NEXT_PUBLIC_PORTONE_KAKAOPAY_CHANNEL_KEY` 삭제). TEST 키를 남기면 그 수단이 선택지에 보이고, #829 배포 뒤에는 그 결제가 확정되지 않고 환불된다. 공개 변수는 빌드 때 굳으므로 Redeploy에서 "Use project's Ignore Build Step"을 꺼야 새 키로 빌드된다.
   3. ~~운영 설정 점검 재실행~~ **완료**: 사용자가 2026-10-13 Railway에 `PORTONE_STORE_ID`를 넣었고, run `38407326491`(main `1c703a5b`)에서 `portone_store_id_set`·`portone_store_id_matches_consumer`를 포함한 전 항목 PASS(success).
   4. (보안 세션) #426과 결제 정합성 PR 병합 → 배포. 이어서 `payments.service.spec.ts:311` ESLint 1건 수정과 CI eslint 단계 추가(`API-LINT-BASELINE`).
-  5. 파일럿 시작 직후 실제 결제·환불 1건 시험(NEXT 항목).
+     - **#829를 합칠 때 유지할 것(2026-12-25)**: 결제 실패 웹훅을 받으면 PortOne을 다시 읽고 끝난 결제만 닫는 판단, 필요 없어진 재배송비만 닫는 `closeUnneededCharge`, 다른 저장과 함께 운영 기록을 여는 `stageIssue`. #829에서 트랜잭션 안에서 `createOrMergeIssue`를 부르는 곳은 커밋된 뒤 알림을 따로 보내게 고친다.
+  5. 첫 회차를 열기 전에 시험용 회차에서 실제 결제·환불 1건 시험(NEXT 항목, 런북 §4.3).
   이전 기록: 2026-10-13 운영 설정 점검(#503, run `38386740268`)에서 Railway API에 `PORTONE_STORE_ID`가 없었다(FAIL). 그 전 기록: 결제 확정은 PortOne 결제의 상태와 금액만 확인한다. 상점·통화·채널 확인 PR #426은 아직 병합되지 않았다(2026-10-10 기준 열림). 소비자 앱은 `channelKey`를 공개 환경 변수에서 넘기므로, 운영 PortOne 상점에 TEST 채널이 함께 있으면 테스트 결제로 금액만 맞춘 `PAID`가 실제 주문을 확정할 수 있다. 파일럿 전에 PortOne 콘솔에서 운영 상점의 TEST 채널 유무를 확인하고(사용자), #426 병합 여부를 정한다. #426(보안 세션)이 이 항목을 소유한다. 병합 전 조건: 운영 결제 채널 키가 LIVE, API `PORTONE_STORE_ID`와 consumer `NEXT_PUBLIC_PORTONE_STORE_ID` 일치, `RAILWAY_ENVIRONMENT_NAME=production`(아니면 결제가 자동 환불·취소된다).
 
 ### RATE-LIMIT-CLIENT-IP
@@ -433,6 +458,12 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 
 ### FIRESTORE-INDEX-DRIFT-ORDERS-PREPAREDAT
 - [ ] 2026-10-13 운영 설정 점검(run `38407326491`) 인덱스 비교: 운영 composite index 45개, `firestore.indexes.json` 44개. 운영에만 `orders`(COLLECTION) `[status ASC, deliveryMethod ASC, preparedAt ASC]`가 있다(fieldOverrides는 일치). 예전 기사 discovery 쿼리(`orderBy('preparedAt')`)용 잔재로 보이며 현재 `apps/api/src/driver/driver.service.ts`는 `status ==`·`deliveryMethod in`으로 읽고 메모리에서 정렬하므로 쓰지 않는다. 위험이 낮아 LATER: 운영에서 지우거나(운영 변경, 사용자 승인) 그대로 두고 점검의 drift 경고를 감수한다.
+
+### FIRST-ROUND-DECISIONS-20261225
+2026-12-25 사용자 결정이다.
+- [ ] **밤 배송 알림**: 21:00~07:00(KST)에는 손님에게 배송 시작 알림을 보내지 않고, 그 사이 끝난 배송의 완료 알림은 아침 7시에 보낸다. 배송 보류 알림은 바로 보낸다. 계약은 `docs/specs/api/notifications.md`가 소유하고, 그 변경이 운영에 나가면 닫는다.
+- [ ] **원산지 표시**: 상품정보제공고시의 원산지 기본값을 "국내산(경기도 이천)"이 아니라 "국내 재배"로 한다. 화면 기본값을 바꾸고, 이미 저장된 첫 회차 상품의 값도 확인해 고치면 닫는다.
+- [x] **급한 수정 절차**: 운영 버전에서 딴 수정 커밋을 merge commit으로 `main`에 합쳐 낸다. 방법과 한계는 런북 §11.3이다. 아직 연습하지 않았다.
 
 ### STORAGE-CORS-APPLY
 - [ ] #402가 `cors.json`의 허용 메서드를 GET·HEAD로 줄였지만 `firebase deploy`로 반영되지 않고 버킷에 따로 적용해야 한다. 적용 절차 문서와 확인 테스트가 없다. Firebase SDK 업로드는 다른 엔드포인트를 쓰므로 영향이 없을 가능성이 크지만 확인이 필요하다. 적용 여부와 절차를 정해 런북에 적는다. **2026-10-12**: 절차는 `docs/specs/ops/mvp-sales-round-runbook.md` §10에 적었다(적용 전 현재 값 보관 → 적용 → 업로드 확인 → 막히면 되돌리기). 남은 일: 운영 버킷에 적용할지 결정하고 실행(사용자, GCP 권한 필요).
@@ -507,8 +538,8 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 
 ### GITHUB-ENVIRONMENT-PROTECTION
 - [ ] **2026-12-02 사용자 결정(Q5, 추천안대로) — 사용자 작업**. 에이전트 세션은 Environment·branch protection API가 403이라 대신 바꿀 수 없다.
-  1. Settings → Environments → `production`·`round-direct-e2e` → Deployment branches and tags를 "Protected branches only"로 바꾼다. 지금은 브랜치에 올라온 workflow 파일 안의 실행자·ref 검사만 운영 비밀값(Firebase Admin, Railway·Vercel 토큰)을 지킨다(2026-11-28 야간 감사 CI-1). 두 환경을 쓰는 job은 모두 `workflow_dispatch` 전용이라 `main` 실행에는 영향이 없다. 다만 기능 브랜치에서 `probe-auth-runtime`을 dispatch하는 일은 막힌다.
-  2. `production` → Required reviewers에 `booker-lab`을 다시 켠다. 사람이 누르는 유일한 기술적 승인 단계이고, 배포마다 한 번 승인한다(CI-4).
+  1. (`production`은 완료, 2026-12-25 조회) Settings → Environments → `production`·`round-direct-e2e` → Deployment branches and tags를 "Protected branches only"로 바꾼다. 지금은 브랜치에 올라온 workflow 파일 안의 실행자·ref 검사만 운영 비밀값(Firebase Admin, Railway·Vercel 토큰)을 지킨다(2026-11-28 야간 감사 CI-1). 두 환경을 쓰는 job은 모두 `workflow_dispatch` 전용이라 `main` 실행에는 영향이 없다. 다만 기능 브랜치에서 `probe-auth-runtime`을 dispatch하는 일은 막힌다.
+  2. **아직 켜지 않음(2026-12-25 설정 조회: 보호 규칙은 `main` 브랜치 제한뿐이다).** `production` → Required reviewers에 `booker-lab`을 켠다. 사람이 누르는 유일한 기술적 승인 단계이고, 배포마다 한 번 승인한다(CI-4).
   3. 필수 검사를 확인한다(`CI-REQUIRED-CHECK`).
 
 ### KAKAO-APP-ID-REQUIRED
@@ -585,7 +616,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
     - ~~동결 검사가 PR이 바꾼 `freeze-guard.mjs`를 실행한다.~~ **2026-12-06 해결(CI-5)**: `ci.yml` 동결 단계가 base SHA를 worktree로 꺼내 그 쪽 `freeze-guard.mjs`(와 `ignore-build.mjs`)를 실행한다(`freeze-guard.spec.mjs`의 workflow 확인).
     - ops·조회 전용 점검에 운영 Admin 키를 쓴다. **2026-12-06 조사(CI-6), 보류: 에이전트만으로는 못 하고 위험이 낮다.**
       - 쓰는 곳: `ops-*.yml` 5개(운영 Firestore 쓰기, `ops-lock-account`만 Firebase Auth도)와 `prod-config-check.yml`의 인덱스 비교(조회만)가 배포용 `FIREBASE_DEPLOY_SERVICE_ACCOUNT_JSON`을 쓴다.
-      - 지금 막는 것: 모두 `workflow_dispatch` 전용이고 저장소 owner·`main`만 실행하며, production Environment Required reviewers 승인을 거친다. 그래서 키를 쓰려면 사람 승인이 필요하다.
+      - 지금 막는 것: 모두 `workflow_dispatch` 전용이고 저장소 owner·`main`만 실행한다. production Environment의 Required reviewers는 아직 켜지 않아 사람 승인 단계는 없다(2026-12-25 정정, `GITHUB-ENVIRONMENT-PROTECTION` 2번). 켜면 키를 쓸 때마다 사람이 승인한다.
       - 나누려면(사용자 GCP·GitHub 작업): 조회 전용 계정(인덱스 조회 권한만)과 ops 계정(`roles/datastore.user`, lock-account용 `roles/firebaseauth.admin`)을 만들고, 키 파일 대신 Cloud Run 배포처럼 Workload Identity Federation으로 쓴다. ops workflow는 실제 운영 작업 없이는 시험할 수 없어 바꾼 뒤 첫 실행이 곧 검증이다.
       - 다시 볼 때: Cloud Run 전환(runbook R11) 때 WIF를 정리하면서, 또는 ops workflow를 쓰는 사람이 늘 때.
     - ~~Dockerfile syntax 태그와 `packageManager` 해시가 고정돼 있지 않다.~~ **2026-12-06 해결(CI-7)**: `# syntax=docker/dockerfile:1.29@sha256:572ceb…`(당시 `:1`과 같은 다이제스트)로, `packageManager`는 `pnpm@10.32.1+sha512.…`(npm 레지스트리 integrity)로 고정했다. corepack이 맞는 해시는 받고 틀린 해시는 `Mismatch hashes`로 거부하는 것을 확인했다.

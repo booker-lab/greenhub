@@ -34,7 +34,7 @@ on:
         type: string
         default: ''
       name:
-        description: 선택. 새 회차 이름(40자 이하). 이름에 배송 날짜가 들어 있으면 같이 바꾼다
+        description: 새 회차 이름(40자 이하). 지금 이름에 날짜가 있으면 꼭 적는다(비우면 멈춘다). 날짜가 없으면 비워도 된다
         required: false
         type: string
         default: ''
