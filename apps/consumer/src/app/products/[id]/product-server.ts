@@ -10,21 +10,29 @@ export interface ProductLoadHint {
 
 // 링크 미리보기 메타데이터(layout)와 화면(page)이 같은 요청 안에서 상품을 한 번만 읽는다.
 // 10분 캐시 값이라 화면 표시에는 쓰지 않고, 매장·품종 조회를 미리 시작하는 단서로만 쓴다.
-export const fetchCachedProduct = cache(
-  async (id: string): Promise<Record<string, unknown> | null> => {
+// missing은 서버가 없는 상품이라고 답한 것(404)이고, 잠깐 읽지 못한 것과 다르다.
+const lookupProduct = cache(
+  async (id: string): Promise<{ product: Record<string, unknown> | null; missing: boolean }> => {
     try {
       const response = await fetch(`${getApiBaseUrl()}/products/${encodeURIComponent(id)}`, {
         next: { revalidate: 600 },
         signal: AbortSignal.timeout(3000),
       });
-      if (!response.ok) return null;
+      if (!response.ok) return { product: null, missing: response.status === 404 };
       const product = (await response.json()) as Record<string, unknown>;
-      return product.id === id ? product : null;
+      return { product: product.id === id ? product : null, missing: false };
     } catch {
-      return null;
+      return { product: null, missing: false };
     }
   },
 );
+
+export const fetchCachedProduct = cache(async (id: string) => (await lookupProduct(id)).product);
+
+/** 서버가 없는 상품이라고 답했는지. 읽지 못했으면 false다. */
+export async function isMissingProduct(id: string): Promise<boolean> {
+  return (await lookupProduct(id)).missing;
+}
 
 // 구조화 데이터의 가격·판매 상태용. 회차 상태는 시각에 따라 바뀌므로 상품보다 짧게 캐시한다.
 const ROUND_REVALIDATE_SECONDS = 60;
