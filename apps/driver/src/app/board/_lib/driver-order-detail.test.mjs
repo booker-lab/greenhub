@@ -78,7 +78,7 @@ test('semantic ACK: status 불일치는 false', () => {
   );
 });
 
-test('detail scope는 orderId·user·role·token을 모두 구분한다', () => {
+test('detail scope는 orderId·user·role과 토큰 유무를 구분하고, 같은 사용자의 토큰 갱신으로는 바뀌지 않는다', () => {
   const base = { orderId: 'o1', userId: 'u1', role: 'driver', token: 't1' };
   assert.equal(buildDriverOrderDetailScope(base), buildDriverOrderDetailScope(base));
   assert.notEqual(
@@ -93,9 +93,18 @@ test('detail scope는 orderId·user·role·token을 모두 구분한다', () => 
     buildDriverOrderDetailScope(base),
     buildDriverOrderDetailScope({ ...base, role: 'admin' }),
   );
-  assert.notEqual(
+  assert.equal(
     buildDriverOrderDetailScope(base),
     buildDriverOrderDetailScope({ ...base, token: 't2' }),
+  );
+  assert.notEqual(
+    buildDriverOrderDetailScope(base),
+    buildDriverOrderDetailScope({ ...base, token: null }),
+  );
+  // 사용자를 모르면 같은 사람인지 알 수 없으므로 토큰이 바뀔 때 다른 범위로 본다.
+  assert.notEqual(
+    buildDriverOrderDetailScope({ ...base, userId: null }),
+    buildDriverOrderDetailScope({ ...base, userId: null, token: 't2' }),
   );
   assert.notEqual(
     buildDriverOrderDetailScope(base),
@@ -569,7 +578,7 @@ test('D-02. 배송 시작 확인 창: 동·호수·상품 수·손님 알림·�
   assert.equal(whole.itemsLine, null);
 });
 
-test('D-02. 배송 재개 확인 창: 재배송 일정 알림, 배정 안내 없음', () => {
+test('D-02. 배송 재개 확인 창: 배송 시작 알림, 배정 안내 없음', () => {
   const content = buildDriverStatusConfirmContent({
     kind: 'RESUME',
     address: { base: '경기도 이천시 테스트로 1', detail: '101동 202호' },
@@ -577,9 +586,29 @@ test('D-02. 배송 재개 확인 창: 재배송 일정 알림, 배정 안내 없
     assignedToMe: false,
   });
   assert.equal(content.title, '배송을 다시 시작할까요?');
-  assert.equal(content.notice, '손님에게 재배송 일정 알림이 가요.');
+  assert.equal(content.notice, '손님에게 배송 시작 알림이 가요.');
   assert.equal(content.assignment, null);
   assert.equal(content.confirmLabel, '배송 재개');
+});
+
+test('밤에는 배송 시작·재개 확인 창이 시작 알림이 가지 않는다고 알린다', async () => {
+  const base = { address: { base: '경기도 이천시 테스트로 1', detail: null }, itemCount: 1 };
+  for (const kind of ['START', 'RESUME']) {
+    assert.equal(
+      buildDriverStatusConfirmContent({ ...base, kind, nightNotice: true }).notice,
+      '밤에는 손님에게 시작 알림이 가지 않아요.',
+    );
+    assert.doesNotMatch(
+      buildDriverStatusConfirmContent({ ...base, kind, nightNotice: false }).notice,
+      /밤에는/,
+    );
+  }
+  // 서버의 밤 규칙은 거점 수령 주문에 적용되지 않으므로 회차 직배송일 때만 밤 문구를 쓴다.
+  const detailSource = await readFile(
+    new URL('../[orderId]/order-detail.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(detailSource, /nightNotice: isRoundDirect && isNightNoticeTime\(Date\.now\(\)\)/);
 });
 
 test('R-01. 방금 완료한 주문의 주문 없음 화면은 완료 안내와 배송 중 탭으로 보낸다', () => {
