@@ -224,4 +224,4 @@ S1~S3은 운영에 접근하지 않으므로 S0과 나란히 진행할 수 있�
 - 보안 사건 종류: `apps/api/src/common/audit/audit.service.ts:7-14`
 - 기사 승인 대기 판정: `apps/api/src/admin/admin.service.ts:579-585`
 - 초대 상태 판정: `apps/api/src/auth/auth.service.ts:91-112`
-- 기존 스크립트의 Admin 키 대체 경로(점검 프로그램은 따르지 않음): `scripts/list-stores.mjs:12-20`, `scripts/release/pre-deploy-check.mjs:320-328`
+- 기존 스크립트의 Admin 키 대체 경로(점검 프로그램은 따르지 않음): `scripts/list-stores.mjs:12-20`, `scripts/release/pre-deploy-check.mjs:347-354`

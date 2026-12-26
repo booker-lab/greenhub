@@ -8,8 +8,8 @@
  *   node scripts/release/pre-deploy-check.mjs --bucket=green-e4fe3.appspot.com
  *   node scripts/release/pre-deploy-check.mjs --warn-only --expect-project=green-e4fe3   # workflow
  *
- * Firestore 읽기만 하고, 판정에 쓰는 칸만 골라 읽는다(이름·전화·주소는 읽지 않는다). 건수와 문서 ID만 낸다.
- * 계정(users) 문서 ID는 내지 않고 건수만 낸다. 없는 칸(그 기능이 나가기 전)은 0건이 된다.
+ * Firestore 읽기만 하고, 판정에 쓰는 칸만 골라 읽는다(이름·전화·주소는 읽지 않는다). Actions 기록은 공개라 건수만 내고
+ * 문서 ID는 내지 않는다. 대신 항목마다 어디서 찾는지 적는다. 없는 칸(그 기능이 나가기 전)은 0건이 된다.
  * 하나라도 걸리면 exit 1이다. 어떤 항목이 0건이어야 하는지는 하려는 일마다 다르므로 workflow는 `--warn-only`로
  * 경고만 남긴다. 읽지 못하면 언제나 exit 2다. GITHUB_STEP_SUMMARY가 있으면 같은 결과를 표로 덧붙인다.
  */
@@ -205,95 +205,122 @@ const BEFORE_ROLLBACK = '결제 확정 검증(#829)을 되돌리기 전';
 
 /**
  * when: 0건이어야 하는 때(회차 런북 §10·§11.2). null이면 0건을 요구하지 않는 참고 건수다.
- * hideIds: 계정 문서 ID라 건수만 낸다.
+ * find: 0건이 아닐 때 찾는 곳. 화면에서 가려낼 수 있으면 화면을, 없으면 Firestore 콘솔에서 거르는 칸을 적는다.
  */
 export const CHECKS = Object.freeze({
-  acceptingRounds: { when: BEFORE_SERVER_CHANGE, label: '지금 주문을 받는 회차' },
-  pendingOrders: { when: BEFORE_SERVER_CHANGE, label: '결제 대기(PENDING) 주문' },
-  pendingCharges: { when: BEFORE_SERVER_CHANGE, label: '결제 대기(PENDING) 재배송비' },
-  heldOrders: { when: BEFORE_ROLLBACK, label: '결제 확인이 멈춘 주문' },
-  heldCharges: { when: BEFORE_ROLLBACK, label: '결제 확인이 멈춘 재배송비' },
+  acceptingRounds: {
+    when: BEFORE_SERVER_CHANGE,
+    label: '지금 주문을 받는 회차',
+    find: "판매자 앱 회차에서 '판매 중'인 회차, 자리가 차서 '주문 마감'이 된 주문 기간 안의 회차",
+  },
+  pendingOrders: {
+    when: BEFORE_SERVER_CHANGE,
+    label: '결제 대기(PENDING) 주문',
+    find: "관리자 콘솔 주문의 '결제 대기' 탭",
+  },
+  pendingCharges: {
+    when: BEFORE_SERVER_CHANGE,
+    label: '결제 대기(PENDING) 재배송비',
+    find: 'Firestore orderCharges에서 status == PENDING, orderId가 그 주문',
+  },
+  heldOrders: {
+    when: BEFORE_ROLLBACK,
+    label: '결제 확인이 멈춘 주문',
+    find: 'Firestore orders에서 paymentContextHold.status == HELD',
+  },
+  heldCharges: {
+    when: BEFORE_ROLLBACK,
+    label: '결제 확인이 멈춘 재배송비',
+    find: 'Firestore orderCharges에서 paymentContextHold.status == HELD, orderId가 그 주문',
+  },
   mismatchedPaidCharges: {
     when: BEFORE_ROLLBACK,
     label: '받을 수 없어 환불할 결제됨(PAID) 재배송비',
+    find: 'Firestore orderCharges에서 paymentContextMismatch != null, 그중 status가 PAID',
   },
   providerCancelledPaidCharges: {
     when: BEFORE_ROLLBACK,
     label: '결제사에서 취소된 결제됨(PAID) 재배송비',
+    find: 'Firestore orderCharges에서 providerCancelledAt != null, 그중 status가 PAID',
   },
   unfinishedContextRefunds: {
     when: BEFORE_ROLLBACK,
     label: '받을 수 없는 결제의 환불이 끝나지 않은 주문',
+    find: 'Firestore orders에서 finalizationRefund.reason == payment_context_mismatch, 그중 finalizationRefund.status가 REFUNDED가 아닌 것',
   },
   unpaidRevisedFees: {
     when: '재배송비 고치기가 없는 서버로 되돌리기 전',
     label: '재배송비를 고친 뒤 아직 결제되지 않은 주문',
+    find: 'Firestore orders에서 redeliveryChargeRevision > 0, 그중 판매자 앱 주문 상세에 재배송비 결제가 끝나지 않은 것',
   },
   cancellationInProgress: {
     when: BEFORE_DEPLOY,
     label: '취소가 진행 중인 주문(cancellation.status 진행 상태)',
+    find: "관리자 콘솔 주문에서 상태 옆에 '환불 진행 중'·'환불 실패'·'취소 처리 중'·'취소 마무리 실패'가 붙은 주문",
   },
   invalidRedeliveryFee: {
     when: BEFORE_DEPLOY,
     label: `재배송비가 정수가 아니거나 0~${MAX_REDELIVERY_FEE_KRW}원 밖인 보류 주문`,
+    find: 'Firestore orders를 deliveryHold.redeliveryFee로 정렬해 0보다 작거나 50000보다 큰 것, 정수가 아닌 것',
   },
-  storeOwnerNotSeller: { when: BEFORE_DEPLOY, label: '소유자가 판매자 계정이 아닌 매장' },
+  storeOwnerNotSeller: {
+    when: BEFORE_DEPLOY,
+    label: '소유자가 판매자 계정이 아닌 매장',
+    find: 'Firestore stores의 ownerId와 같은 users 문서에서 role이 seller가 아닌 것',
+  },
   ownerWithMultipleStores: {
     when: BEFORE_DEPLOY,
     label: '매장을 2개 이상 가진 계정',
-    hideIds: true,
+    find: 'Firestore stores를 ownerId로 정렬해 같은 값이 둘 이상인 것',
   },
   sellerStoreOwnerMismatch: {
     when: BEFORE_DEPLOY,
     label: '판매자 계정의 storeId 매장 ownerId가 본인이 아님(상품 이미지 업로드 막힘)',
-    hideIds: true,
+    find: 'Firestore users에서 role == seller, 그중 storeId 매장의 ownerId가 그 계정이 아닌 것',
   },
   productImageNotOwnBucket: {
     when: BEFORE_DEPLOY,
     label: '자사 Storage bucket이 아닌 이미지를 가진 상품',
+    find: 'Firestore products의 images에서 주소가 우리 Storage가 아닌 것',
   },
   recentlyClosedUnpaidOrders: {
     when: null,
     label: '최근 72시간에 시간 초과·결제 실패로 닫힌 주문(PortOne에서 결제됨인지 본다)',
+    find: 'Firestore orders에서 cancelReason이 timeout 또는 payment_failed, 그중 updatedAt이 최근 72시간',
   },
   recentlyFailedCharges: {
     when: null,
     label: '최근 72시간에 결제 실패로 닫힌 재배송비(PortOne에서 결제됨인지 본다)',
+    find: 'Firestore orderCharges에서 status == FAILED, 그중 failedAt이 최근 72시간',
   },
-  paidChargesAwaitingRedelivery: { when: null, label: '결제됐고 재배송을 기다리는 재배송비' },
+  paidChargesAwaitingRedelivery: {
+    when: null,
+    label: '결제됐고 재배송을 기다리는 재배송비',
+    find: 'Firestore orderCharges에서 status == PAID, 그중 orderId 주문이 DELIVERY_HELD·PREPARING인 것',
+  },
 });
-const MAX_LISTED_IDS = 20;
 
+/** 건수로 바꾼다. 여기서부터는 문서 ID가 없다. */
 export function summarize(findings) {
   const checks = Object.entries(CHECKS)
     .filter(([key]) => findings[key])
-    .map(([key, { label, when, hideIds = false }]) => {
-      const ids = findings[key];
-      return {
-        key,
-        label,
-        when,
-        count: ids.length,
-        ok: when === null || ids.length === 0,
-        ids: hideIds ? [] : ids.slice(0, MAX_LISTED_IDS),
-      };
+    .map(([key, { label, when, find }]) => {
+      const count = findings[key].length;
+      return { key, label, when, count, ok: when === null || count === 0, find };
     });
   return { ok: checks.every((check) => check.ok), checks };
 }
 
 /** Step summary에 덧붙일 표. */
 export function toMarkdown({ checks }) {
-  const row = ({ label, when, count, ok, ids }) => {
-    const more = ids.length > 0 && count > ids.length ? ` 외 ${count - ids.length}건` : '';
-    const listed = ids.map((id) => `\`${String(id).replace(/[^\w-]/g, '_')}\``).join(' ') + more;
-    return `| ${ok ? '' : '⚠️ '}${label} | ${count} | ${when ?? '참고'} | ${listed || '-'} |`;
-  };
+  const row = ({ label, when, count, ok, find }) =>
+    `| ${ok ? '' : '⚠️ '}${label} | ${count} | ${when ?? '참고'} | ${count > 0 ? find : '-'} |`;
   return [
     '### 운영 데이터 점검',
     '',
     '하려는 일에 해당하는 줄만 0건이면 된다(회차 런북 §10·§11.2).',
     '',
-    '| 항목 | 건수 | 0건이어야 하는 때 | 문서 ID |',
+    '| 항목 | 건수 | 0건이어야 하는 때 | 어디서 찾나 |',
     '| --- | --- | --- | --- |',
     ...checks.map(row),
     '',
