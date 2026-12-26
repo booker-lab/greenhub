@@ -213,7 +213,11 @@ describe('취소 뒤 환불 안내', () => {
 
   it('정산 정리가 실패해도 안내는 빠지지 않고, 이어서 끝낸 요청이 또 알리지 않는다', async () => {
     const world = setup();
-    world.settlements.cancelSettlement.mockRejectedValueOnce(new Error('정산 실패'));
+    const settlement = world.memory.firestore.doc('settlements/order-1');
+    await settlement.set({ id: 'order-1', orderId: 'order-1', status: 'pending' });
+    world.settlements.cancelSettlement
+      .mockRejectedValueOnce(new Error('정산 실패'))
+      .mockImplementationOnce(() => settlement.update({ status: 'cancelled' }));
     await expect(world.actors.consumer()).rejects.toThrow('정산 실패');
     await world.actors.by('ADMIN_REFUND');
     expect(await world.sent()).toEqual([CONSUMER]);
@@ -266,6 +270,13 @@ describe('취소 뒤 환불 안내', () => {
         });
       await world.finalization.retryCancelledOrderRefund('order-1');
       expect(await world.sent()).toEqual([fixed('LATE_PAYMENT')]);
+    });
+
+    expect(world.memory.read('settlements/order-1')).toMatchObject({ status: 'cancelled' });
+    expect(world.memory.read('orders/order-1')).toMatchObject({
+      status: 'CANCELLED',
+      cancellation: { status: 'COMPLETED' },
+      refundNoticeKind: 'CUSTOMER_CANCEL',
     });
 
     it('취소가 환불을 먼저 끝내면 그 안내가 가고 늦은 결제 안내는 가지 않는다', async () => {
