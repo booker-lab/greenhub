@@ -123,6 +123,8 @@ test('본문: 배포 ID·직전 배포·변경 목록을 담는다', () => {
   assert.ok(body.includes(`- 배포 run: ${runUrl('40000000001')}\n`));
   assert.ok(body.includes(`- 원격 회차 E2E run: ${runUrl('39926207118')}\n`));
   assert.match(body, /직전 배포: \[prod-20261023-951044f2\]\(https:\/\/github.test\/r\/prev\)/);
+  // 예전 배포를 다시 연결하지 않고 새로 빌드해 되돌리게 안내한다.
+  assert.match(body, /되돌릴 때는 SHA를 골라 Production deploy workflow로 다시 배포한다/);
   assert.match(body, /\| Firestore 인덱스 \| 모두 READY \|/);
   assert.match(body, /\| API\(Railway\) \| 배포 `faa88380-1` SUCCESS \|/);
   assert.match(
@@ -340,7 +342,7 @@ test('이력: 다음 API·프런트 배포는 대상별 기준·롤백을 따로
   const body = createdBody(calls);
   assert.match(
     body,
-    /- 직전 배포\(대상별\): API \[prod-20261103-68b0ef54\]\(https:\/\/github.test\/r\/68b0\) · 프런트 \[prod-20261105-7a028753\]\(https:\/\/github.test\/r\/7a02\) · 인덱스 \[prod-20261031-263a0a74\]\(https:\/\/github.test\/r\/263a\) · 규칙 \[prod-20261031-263a0a74\]\(https:\/\/github.test\/r\/263a\) — 되돌릴 때는 대상마다/,
+    /- 직전 배포\(대상별\): API \[prod-20261103-68b0ef54\]\(https:\/\/github.test\/r\/68b0\) · 프런트 \[prod-20261105-7a028753\]\(https:\/\/github.test\/r\/7a02\) · 인덱스 \[prod-20261031-263a0a74\]\(https:\/\/github.test\/r\/263a\) · 규칙 \[prod-20261031-263a0a74\]\(https:\/\/github.test\/r\/263a\) — 되돌릴 때는 SHA를 골라 Production deploy workflow로 다시 배포한다/,
   );
   const changes = body.slice(body.indexOf('### 변경'));
   const newest = changes.indexOf(
