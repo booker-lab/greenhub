@@ -250,9 +250,11 @@ PortOne 조회는 최대 4건씩만 동시에 보내고, 같은 프로세스에�
 |---|---|
 | `PAID` | 정상 finalization 시도 |
 | `FAILED`·`CANCELLED`(결제를 시도했지만 실패·취소로 끝남) | `payment_failed` 취소. 실패 웹훅이 오지 않은 경우다 |
-| 그 밖의 비결제 상태(`READY`·`PAY_PENDING` 등) | `timeout` 취소 |
+| `PARTIAL_CANCELLED`(확정 전에 결제사에서 일부만 환불됨) | 남은 금액이 있으므로 닫지 않고 `PROVIDER_REVERSAL_DETECTED` 운영 이슈를 주문당 한 번 기록. 결제사에서 나머지까지 환불하면 다음 실행이 `payment_failed`로 닫는다 |
+| `READY`·`PAY_PENDING`·`VIRTUAL_ACCOUNT_ISSUED`(돈이 잡히지 않음) | `timeout` 취소 |
+| 서버가 모르는 상태 | 결제 없음으로 보지 않고 아래 조회 오류와 같이 둔다 |
 | `404 + PAYMENT_NOT_FOUND` | `timeout` 취소 |
-| 인증/네트워크/기타 조회 오류 | 주문 상태를 추측해 취소하지 않고 `PAYMENT_LOOKUP_FAILED` 운영 이슈 기록 |
+| 인증/네트워크/기타 조회 오류 | 주문 상태를 추측해 취소하지 않고 `PAYMENT_LOOKUP_FAILED` 운영 이슈 기록. 알림은 30분에 한 번만 보낸다. 그 뒤 주문이 확정되거나 시스템이 닫거나 확정 환불이 끝나면(사람이 취소한 주문은 결제가 환불된 기록이 있으면) 10분 작업이 기록을 닫는다 |
 
 주문을 닫는 transaction이 회차 쓰기 줄에서 차례를 얻지 못하거나 Firestore 일시 오류로 끝나면 주문은 `PENDING` 그대로다. 조회 실패가 아니므로 `PAYMENT_LOOKUP_FAILED`나 작업 실패 알림을 남기지 않고, 나머지 주문을 계속 처리한 뒤 다음 실행(1분 뒤)이 다시 닫는다. 결제 실패 웹훅이 닫지 못한 주문도 여기서 닫는다.
 
@@ -312,6 +314,7 @@ legacy 비택배 주문은 취소 시 daily cap을 반환하고, `schemaVersion:
   - 직접 증거: `unsettled-late-payment.spec.ts`.
 - 주문별 조회 간격 하한 30분. 대상 확인과 조회 시각(`orders/{orderId}.latePaymentCheckedAtMs`, epoch ms) 기록을 한 트랜잭션에서 해 여러 서버·겹친 실행에서도 지킨다. `status`·`cancelReason`·`updatedAt`은 바꾸지 않는다.
 - 실행당 최대 50건(조회한 적 없는 주문부터), PortOne 동시 4건, 같은 프로세스에서 이전 실행이 끝나기 전의 다음 실행은 건너뛴다.
+- PortOne이 `PARTIAL_CANCELLED`면 남은 금액이 있으므로 `PROVIDER_REVERSAL_DETECTED` 운영 이슈를 주문당 한 번 기록한다(§7 표와 같은 키). 저절로 환불하지 않는다.
 - PortOne이 `PAID`면 웹훅과 같은 `finalizePaidOrder()`로 넘긴다. 확정 로직을 따로 두지 않는다. 그래서 `timeout`은 위 늦은 결제 처리(한도 재확보 → 확정, 실패 → 환불)를, `payment_failed`는 취소 주문 결제 환불(`cancelled_paid_refunded`)을 그대로 따른다. 웹훅과 겹쳐도 finalize 트랜잭션의 상태 확인으로 한 번만 반영된다.
 - `PAID`가 아니거나 `404`(`PAYMENT_NOT_FOUND`, E2E 가짜 PortOne의 `E2E_PAYMENT_OUT_OF_SCOPE`)면 아무것도 바꾸지 않는다. 그 밖의 조회 오류·시간 초과·확정 오류는 상태를 바꾸지 않고 `[LatePaymentScheduler]` 로그(상태·유형만)를 남긴 뒤 다음 간격에 다시 본다.
 
@@ -697,7 +700,7 @@ export interface Payment {
 - `PAYMENT_LOOKUP_FAILED`: timeout reconciliation 중 원격 결제 상태를 신뢰성 있게 조회하지 못함(재배송비는 `chargeId`·`paymentId: null`로 기록, 조치 버튼 없음). 닫힌 주문의 결제를 확인하고도 72시간 넘게 확정·환불을 끝내지 못한 때에도 쓴다(`failureStage: late_payment_finalization`, §8)
 - `AUTO_REFUND_FAILED`: 자동 환불 provider 호출 결과 불명확(본 결제·재배송비)
 - `FINALIZATION_REFUND_FAILED`: 금액 불일치·늦은 결제 확정 환불의 결과 불명확
-- `PROVIDER_REVERSAL_DETECTED`: 확정된 주문에 결제사 쪽 취소·부분 취소·취소 대기·분쟁 웹훅 수신
+- `PROVIDER_REVERSAL_DETECTED`: 확정된 주문에 결제사 쪽 취소·부분 취소·취소 대기·분쟁 웹훅 수신, 또는 확정 전 결제가 일부만 환불됨(§7 표, §8)
 - `ORDER_CANCELLATION_STALLED`: 주문 취소가 끝나지 않고 멈춤(환불 중·환불 실패·마무리 전·마무리 실패, §8 "멈춘 취소 알림", 조치 버튼 없음)
 
 `AUTO_REFUND_FAILED`는 그 기록이 가리키는 본 결제나 재배송비가 환불되고 주문 취소와 정산 정리까지 끝나면 서버가 닫는다(2026-12-26, `_lib/finished-refund-issue.ts`). 취소를 다시 시도했든, 환불 재시도를 눌렀든, 정리 작업이 끝냈든 같다. 환불을 끝낸 요청이 바로 닫고, 남은 것은 10분 작업이 닫는다. 닫은 까닭은 `resolution`(`method: AUTO`)과 `resolutionHistory`에 남는다. 본 결제가 이미 환불된 뒤 늦게 도착한 실패는 닫힌 기록을 다시 열지 않는다(기록과 같은 트랜잭션에서 결제를 읽는다). 환불되지 않은 결제가 다시 실패하면 연다. 다른 종류의 기록, 다른 주문의 결제를 가리키는 기록, 운영자가 조치하는 중인 기록은 닫지 않는다. 직접 근거: `finished-refund-issue.spec.ts`.

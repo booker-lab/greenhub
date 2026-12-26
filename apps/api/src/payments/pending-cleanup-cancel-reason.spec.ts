@@ -48,6 +48,73 @@ describe('15분 정리가 닫는 사유', () => {
     expect(world.issues()).toEqual([]);
   });
 
+  it('일부만 환불된 결제는 닫지 않고 한 번 알리며, 나머지까지 환불하면 닫는다', async () => {
+    const orderId = await closeByCleanup('PARTIAL_CANCELLED');
+    await world.payments.cleanupPendingOrders();
+
+    expect(world.order(orderId)['status']).toBe('PENDING');
+    expect(world.issues()).toEqual([
+      expect.objectContaining({
+        type: 'PROVIDER_REVERSAL_DETECTED',
+        status: 'OPEN',
+        orderId,
+        severity: 'critical',
+      }),
+    ]);
+
+    world.provider.set(orderId, 'CANCELLED');
+    await world.payments.cleanupPendingOrders();
+    expect(world.order(orderId)).toMatchObject({
+      status: 'CANCELLED',
+      cancelReason: 'payment_failed',
+    });
+    expect(world.issues()).toHaveLength(1);
+  });
+
+  it('서버가 모르는 결제 상태는 결제가 없다고 보지 않고 조회하지 못한 것처럼 둔다', async () => {
+    const orderId = await closeByCleanup('SOMETHING_NEW');
+
+    expect(world.order(orderId)['status']).toBe('PENDING');
+    expect(world.issues()).toEqual([
+      expect.objectContaining({
+        type: 'PAYMENT_LOOKUP_FAILED',
+        status: 'OPEN',
+        latestSnapshot: expect.objectContaining({ providerType: 'UNKNOWN_PAYMENT_STATUS' }),
+      }),
+    ]);
+
+    world.provider.delete(orderId);
+    await world.payments.cleanupPendingOrders();
+    await world.payments.reconcileCancelledOrderPayments();
+    expect(world.order(orderId)).toMatchObject({ status: 'CANCELLED', cancelReason: 'timeout' });
+    expect(world.issues()).toEqual([expect.objectContaining({ status: 'RESOLVED' })]);
+  });
+
+  it.each<[string, () => Promise<string>]>([
+    ['시간이 지나 닫힌', () => closeByCleanup('PAY_PENDING')],
+    [
+      '손님이 결제 전에 취소한',
+      async () => {
+        const orderId = await world.placeOrder();
+        await world.lifecycle.cancelByConsumer({ storeId: 's', orderId, userId: 'u' });
+        return orderId;
+      },
+    ],
+  ])('%s 주문의 결제가 일부만 환불돼 있으면 한 번 알린다', async (_label, close) => {
+    const orderId = await close();
+    expect(world.order(orderId)['status']).toBe('CANCELLED');
+    world.provider.set(orderId, 'PARTIAL_CANCELLED');
+
+    await expect(world.payments.reconcileCancelledOrderPayment(orderId)).resolves.toBe('not_paid');
+    world.patchOrder(orderId, { latePaymentCheckedAtMs: null });
+    await world.payments.reconcileCancelledOrderPayment(orderId);
+
+    expect(world.issues()).toEqual([
+      expect.objectContaining({ type: 'PROVIDER_REVERSAL_DETECTED', status: 'OPEN', orderId }),
+    ]);
+    expect(world.portone.refund).not.toHaveBeenCalled();
+  });
+
   describe.each([
     ['결제 완료 웹훅', (orderId: string) => world.webhook('Transaction.Paid', orderId)],
     ['10분 작업', () => world.payments.reconcileCancelledOrderPayments()],

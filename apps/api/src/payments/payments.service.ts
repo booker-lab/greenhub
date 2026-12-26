@@ -42,7 +42,12 @@ import {
   autoResolvePatch,
   closeFinishedRefundIssue,
 } from './_lib/finished-refund-issue';
-import { isEndedProviderPayment, readProviderPaymentOutcome } from './_lib/provider-payment-outcome';
+import { closeFinishedLookupIssue, PAYMENT_LOOKUP_FAILED_TYPE } from './_lib/finished-lookup-issue';
+import {
+  isEndedProviderPayment,
+  isUnpaidProviderPayment,
+  readProviderPaymentOutcome,
+} from './_lib/provider-payment-outcome';
 import {
   isStoppedCancellation,
   ORDER_CANCELLATION_STALLED_TYPE,
@@ -499,6 +504,17 @@ export class PaymentsService {
         }
         return;
       }
+      // 일부만 환불된 결제에는 돈이 남아 있다. 결제가 없던 주문처럼 닫지 않고 사람에게 알린다.
+      if (paymentData.status === 'PARTIAL_CANCELLED') {
+        await this.reportPartlyCancelledPayment(doc.id);
+        return;
+      }
+      if (!isEndedProviderPayment(paymentData) && !isUnpaidProviderPayment(paymentData)) {
+        const error = new PortoneError(200, 'UNKNOWN_PAYMENT_STATUS', '알 수 없는 결제 상태');
+        await this.finalization.recordPaymentLookupFailure(doc.id, error);
+        this.logCleanupError(doc.id, error);
+        return;
+      }
       try {
         // 결제를 시도했다가 실패한 주문(실패 웹훅이 오지 않은 경우)은 결제하지 않고 시간이 지난 주문과 구분한다.
         await this.closeUnpaidOrder(
@@ -511,6 +527,38 @@ export class PaymentsService {
       }
     });
     this.logger.log(`[PaymentsScheduler] PENDING 타임아웃 확인 ${snap.size}건`);
+  }
+
+  /**
+   * 확정하기 전에 결제사에서 일부만 환불된 결제를 주문당 한 번 알린다. 주문은 바꾸지 않는다. 결제를 기다리던 주문은
+   * 결제사에서 나머지까지 환불하면 다음 정리가 결제 실패로 닫는다.
+   */
+  private async reportPartlyCancelledPayment(orderId: string) {
+    const idempotencyKey = `provider-reversal:${orderId}:before-confirm`;
+    if (await this.operationIssueExists(idempotencyKey)) return;
+    const orderSnap = await this.firestore.doc(`orders/${orderId}`).get();
+    const order = (orderSnap.exists ? orderSnap.data() : {}) as Record<string, any>;
+    await this.issueWriter.createOrMergeIssue(
+      {
+        storeId: String(order['storeId'] ?? ''),
+        orderId,
+        paymentId: orderId,
+        type: PROVIDER_REVERSAL_ISSUE_TYPE,
+        idempotencyKey,
+        severity: 'critical',
+        title: '확정 전 결제가 일부만 환불됨',
+        message:
+          '주문이 확정되기 전에 결제사 쪽에서 결제가 일부만 환불됐습니다. 남은 금액이 있으니 PortOne 콘솔에서 나머지도 환불하세요. 결제를 기다리던 주문은 그 뒤 저절로 닫힙니다.',
+        latestSnapshot: {
+          orderStatus: order['status'] ?? null,
+          paymentStatus: null,
+          providerStatus: 'PARTIAL_CANCELLED',
+          failureStage: 'provider_reversal',
+        },
+      },
+      undefined,
+      { keepClosed: true },
+    );
   }
 
   /** 주문이 몰려 닫지 못했으면 주문은 그대로다. 결제 조회 실패나 작업 실패로 알리지 않고 다음 실행이 다시 닫는다. */
@@ -542,6 +590,7 @@ export class PaymentsService {
         ['멈춘 취소 알림', () => this.runReportStalledCancellations()],
         ['끝난 취소 기록 닫기', () => this.runCloseFinishedStalledCancellations()],
         ['끝난 환불 기록 닫기', () => this.runCloseFinishedRefundIssues()],
+        ['끝난 결제 조회 기록 닫기', () => this.runCloseFinishedLookupIssues()],
         ['늦은 결제 확인', () => this.runReconcileCancelledOrderPayments()],
       ];
       let firstError: { error: unknown } | null = null;
@@ -778,6 +827,25 @@ export class PaymentsService {
     if (closed > 0) this.logger.log(`[LatePaymentScheduler] 끝난 환불의 기록 ${closed}건을 닫음`);
   }
 
+  /** 결제사가 멈춘 동안 열린 조회 실패 기록을 그 뒤 결제사 확인이 끝났으면 닫는다. */
+  private async runCloseFinishedLookupIssues() {
+    const snap = await this.firestore
+      .collection('operationIssues')
+      .where('type', '==', PAYMENT_LOOKUP_FAILED_TYPE)
+      .where('status', '==', 'OPEN')
+      .get();
+    if (snap.empty) return;
+    let closed = 0;
+    await runWithConcurrency(snap.docs, LATE_PAYMENT_CONCURRENCY, async (doc: any) => {
+      try {
+        if (await closeFinishedLookupIssue(this.firestore, String(doc.id))) closed += 1;
+      } catch (error) {
+        this.logLatePaymentError('끝난 조회 기록 닫기', textField(doc.data()['orderId']), error);
+      }
+    });
+    if (closed > 0) this.logger.log(`[LatePaymentScheduler] 끝난 조회의 기록 ${closed}건을 닫음`);
+  }
+
   private async closeFinishedStalledCancellation(issueId: string, orderId: string) {
     return this.firestore.runTransaction(async (tx): Promise<boolean> => {
       const issueRef = this.firestore.doc(`operationIssues/${issueId}`);
@@ -959,6 +1027,13 @@ export class PaymentsService {
       return 'lookup_failed';
     }
     if (paymentData.status !== 'PAID') {
+      if (paymentData.status === 'PARTIAL_CANCELLED') {
+        try {
+          await this.reportPartlyCancelledPayment(orderId);
+        } catch (error) {
+          this.logLatePaymentError('일부만 환불된 결제 기록', orderId, error);
+        }
+      }
       // 그사이 결제가 취소돼 돈이 돌아갔다. 더 할 일이 없다.
       if (unsettled && paymentData.status === 'CANCELLED') {
         await this.clearUnsettledLatePayment(orderId, { settled: true });

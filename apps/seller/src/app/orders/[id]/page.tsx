@@ -27,7 +27,12 @@ import {
 } from './_hooks/useOrderDetail.recovery';
 import { useOrderDetailActions } from './_hooks/useOrderDetailActions';
 import { useOrderOperations } from './_hooks/useOrderOperations';
-import { describeSellerCancelRefund, READONLY_STATUSES } from './_lib';
+import {
+  describeCancelTarget,
+  describeSellerCancelRefund,
+  READONLY_STATUSES,
+  summarizeOrderProducts,
+} from './_lib';
 import { holdReleaseMessage, resolveOrderDetailActions } from './order-actions';
 
 // ① 외형 유지(UI 교체 P4): Mantine Container size sm(최대 720px, 좌우 16px)·Stack·Text(p, 여백 0, 줄 높이 1.55)·
@@ -555,6 +560,7 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
         actionLoading={actionLoading}
         actionError={actionError}
         title={isHeld ? '주문 취소·환불' : undefined}
+        target={describeCancelTarget(order, summarizeOrderProducts(order) ?? productName)}
         note={describeSellerCancelRefund(order)}
         onClose={() => {
           setShowCancelModal(false);

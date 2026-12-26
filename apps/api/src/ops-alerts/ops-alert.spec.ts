@@ -252,6 +252,22 @@ describe('운영 기록이 열릴 때 알림', () => {
     expect(alerts.send).toHaveBeenCalledTimes(1);
   });
 
+  it('함께 쓸 알림 키를 주면 주문이 달라도 같은 키로 알린다', async () => {
+    const { writer, alerts } = setup();
+    for (const orderId of ['order-1', 'order-2']) {
+      await writer.createOrMergeIssue(
+        { ...issue, orderId, idempotencyKey: `payment-lookup-failed:${orderId}` },
+        undefined,
+        { alertDedupeKey: 'PAYMENT_LOOKUP_FAILED' },
+      );
+    }
+    await flush();
+    expect(alerts.send.mock.calls.map(([alert]) => alert.dedupeKey)).toEqual([
+      'PAYMENT_LOOKUP_FAILED',
+      'PAYMENT_LOOKUP_FAILED',
+    ]);
+  });
+
   it('해결된 기록이 다시 열리면 알린다', async () => {
     const { writer, alerts, memory } = setup();
     const created = await writer.createOrMergeIssue(issue);
