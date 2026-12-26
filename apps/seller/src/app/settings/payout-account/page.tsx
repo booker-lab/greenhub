@@ -8,7 +8,7 @@ import { notify } from '@/components/AppToaster';
 import { CARD_BUTTON, ERROR_TEXT, FIELD_INPUT, HINT } from '@/components/form-parts';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
-import { LoadingState } from '@/components/StateViews';
+import { ErrorState, LoadingState } from '@/components/StateViews';
 import { WorkCard } from '@/components/WorkCard';
 import { apiJson } from '@/lib/api';
 import { useTokenRef } from '@/lib/use-token-ref';
@@ -35,7 +35,7 @@ export default function PayoutAccountSettingsPage() {
   const storeId = session?.user.storeId;
   const token = session?.user.accessToken;
   const [loaded, setLoaded] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saved, setSaved] = useState<MaskedPayoutAccount | null>(null);
   const [form, setForm] = useState<PayoutAccountForm>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
@@ -44,7 +44,7 @@ export default function PayoutAccountSettingsPage() {
   const { tokenRef, hasToken } = useTokenRef(token);
 
   useEffect(() => {
-    if (!storeId || !hasToken) return;
+    if (!storeId || !hasToken || loadFailed) return;
     apiJson(`/stores/${storeId}/payout-account`, tokenRef.current)
       .then((body) => {
         const account = readMaskedPayoutAccount(body);
@@ -56,11 +56,10 @@ export default function PayoutAccountSettingsPage() {
             accountNumber: '',
           });
         }
-        setLoadError(null);
+        setLoaded(true);
       })
-      .catch(() => setLoadError('저장된 계좌를 불러오지 못했어요. 잠시 후 다시 열어 주세요.'))
-      .finally(() => setLoaded(true));
-  }, [storeId, hasToken, tokenRef]);
+      .catch(() => setLoadFailed(true));
+  }, [storeId, hasToken, tokenRef, loadFailed]);
 
   const patch = (next: Partial<PayoutAccountForm>) =>
     setForm((current) => ({ ...current, ...next }));
@@ -94,16 +93,18 @@ export default function PayoutAccountSettingsPage() {
     <PageShell>
       <PageHeader title="정산 계좌" backHref="/settings" containerSize="lg" />
       <div className="mx-auto max-w-[1140px] px-3.5 pt-1 pb-6">
-        {!loaded ? (
+        {loadFailed ? (
+          <ErrorState
+            text="저장된 계좌를 불러오지 못했어요"
+            onRetry={() => setLoadFailed(false)}
+            retryLabel="다시 불러오기"
+          />
+        ) : !loaded ? (
           <LoadingState />
         ) : (
           <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2 lg:gap-5">
             <WorkCard title="저장된 계좌">
-              {loadError ? (
-                <p role="alert" className={`${ERROR_TEXT} mt-1`}>
-                  {loadError}
-                </p>
-              ) : saved ? (
+              {saved ? (
                 <p className="m-0 mt-1 text-lg font-bold break-keep [overflow-wrap:anywhere] tabular-nums">
                   {describeSavedAccount(saved)}
                 </p>

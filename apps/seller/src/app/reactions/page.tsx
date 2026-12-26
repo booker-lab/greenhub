@@ -8,10 +8,11 @@ import { HINT } from '@/components/form-parts';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { PillTabs } from '@/components/PillTabs';
-import { EmptyState, LoadingState } from '@/components/StateViews';
+import { EmptyState, ErrorState, LoadingState } from '@/components/StateViews';
 import { WorkCard } from '@/components/WorkCard';
 import { ApiError, apiJson } from '@/lib/api';
 import { isFeatureOn } from '@/lib/features';
+import { useTokenRef } from '@/lib/use-token-ref';
 import { ReviewCard } from './_components/ReviewCard';
 import { buildHideRequest, replaceReview, visibleReviewSummary } from './_lib';
 
@@ -31,38 +32,45 @@ const LIST_ROW =
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
 
+/** 구역 하나의 목록. 그 구역을 처음 열 때 읽는다. 읽지 못하면 failed이고, "없음"(빈 목록)과 다르다. */
+function useReactionList<T>(path: string, active: boolean) {
+  const { data: session } = useSession();
+  const storeId = session?.user.storeId;
+  const { tokenRef, hasToken } = useTokenRef(session?.user.accessToken);
+  const [items, setItems] = useState<T[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (!active || items || failed || !storeId || !hasToken) return;
+    apiJson<T[]>(`/stores/${storeId}/${path}`, tokenRef.current).then(setItems, () =>
+      setFailed(true),
+    );
+  }, [active, items, failed, storeId, hasToken, tokenRef, path]);
+
+  return { items, setItems, failed: failed && !items, retry: () => setFailed(false) };
+}
+
 export default function ReactionsPage() {
   const tabs = TABS.filter((tab) => isFeatureOn(tab.feature));
   if (tabs.length === 0) notFound();
   const { data: session } = useSession();
-  const storeId = session?.user.storeId;
   const token = session?.user.accessToken;
   const [tab, setTab] = useState<Tab>(tabs[0].value);
-  const [reviews, setReviews] = useState<ManagedReview[] | null>(null);
+  const reviewsList = useReactionList<ManagedReview>('reviews', tab === 'reviews');
+  const restockList = useReactionList<RestockSummaryItem>(
+    'restock-subscriptions/summary',
+    tab === 'restock',
+  );
+  const requestsList = useReactionList<ProductRequestItem>('product-requests', tab === 'requests');
+  const { items: reviews, setItems: setReviews, failed: reviewsFailed } = reviewsList;
+  const { items: restock, failed: restockFailed } = restockList;
+  const { items: requests, failed: requestsFailed } = requestsList;
   // 숨기기: 사유를 고르는 후기 하나, 요청 중인 후기 하나, 후기별 오류 문구.
   const [hidingId, setHidingId] = useState<string | null>(null);
   const [reasonCode, setReasonCode] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [restock, setRestock] = useState<RestockSummaryItem[] | null>(null);
-  const [requests, setRequests] = useState<ProductRequestItem[] | null>(null);
-
-  useEffect(() => {
-    if (!storeId || !token) return;
-    const base = `/stores/${storeId}`;
-    if (tab === 'reviews' && !reviews)
-      apiJson<ManagedReview[]>(`${base}/reviews`, token).then(setReviews, () => setReviews([]));
-    if (tab === 'restock' && !restock)
-      apiJson<RestockSummaryItem[]>(`${base}/restock-subscriptions/summary`, token).then(
-        setRestock,
-        () => setRestock([]),
-      );
-    if (tab === 'requests' && !requests)
-      apiJson<ProductRequestItem[]>(`${base}/product-requests`, token).then(setRequests, () =>
-        setRequests([]),
-      );
-  }, [storeId, token, tab, reviews, restock, requests]);
 
   const summary = visibleReviewSummary(reviews ?? []);
 
@@ -110,7 +118,13 @@ export default function ReactionsPage() {
           )}
 
           {tab === 'reviews' &&
-            (reviews === null ? (
+            (reviewsFailed ? (
+              <ErrorState
+                text="후기를 불러오지 못했어요"
+                onRetry={reviewsList.retry}
+                retryLabel="다시 불러오기"
+              />
+            ) : reviews === null ? (
               <LoadingState />
             ) : reviews.length === 0 ? (
               <EmptyState text="아직 후기가 없어요" />
@@ -147,7 +161,13 @@ export default function ReactionsPage() {
             ))}
 
           {tab === 'restock' &&
-            (restock === null ? (
+            (restockFailed ? (
+              <ErrorState
+                text="알림 신청을 불러오지 못했어요"
+                onRetry={restockList.retry}
+                retryLabel="다시 불러오기"
+              />
+            ) : restock === null ? (
               <LoadingState />
             ) : restock.length === 0 ? (
               <EmptyState text="알림 신청이 아직 없어요" />
@@ -172,7 +192,13 @@ export default function ReactionsPage() {
             ))}
 
           {tab === 'requests' &&
-            (requests === null ? (
+            (requestsFailed ? (
+              <ErrorState
+                text="찾는 상품 제안을 불러오지 못했어요"
+                onRetry={requestsList.retry}
+                retryLabel="다시 불러오기"
+              />
+            ) : requests === null ? (
               <LoadingState />
             ) : requests.length === 0 ? (
               <EmptyState text="찾는 상품 제안이 아직 없어요" />

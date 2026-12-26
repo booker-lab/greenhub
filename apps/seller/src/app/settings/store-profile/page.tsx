@@ -11,7 +11,7 @@ import { notify } from '@/components/AppToaster';
 import { CHECK_ROW, ERROR_TEXT, FIELD_INPUT, HINT, MAIN_BUTTON } from '@/components/form-parts';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
-import { LoadingState } from '@/components/StateViews';
+import { ErrorState, LoadingState } from '@/components/StateViews';
 import { WorkCard } from '@/components/WorkCard';
 import { apiJson } from '@/lib/api';
 import { isFeatureOn } from '@/lib/features';
@@ -113,6 +113,7 @@ export default function StoreProfileSettingsPage() {
   const storeId = session?.user.storeId;
   const token = session?.user.accessToken;
   const [form, setForm] = useState<FormState | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -120,11 +121,12 @@ export default function StoreProfileSettingsPage() {
   const { tokenRef, hasToken } = useTokenRef(token);
 
   useEffect(() => {
-    if (!storeId || !hasToken) return;
+    if (!storeId || !hasToken || loadFailed) return;
     apiJson<StoreProfileExtras>(`/stores/${storeId}/public-profile`, tokenRef.current)
       .then((profile) => setForm(toForm(profile)))
-      .catch(() => setForm(toForm({})));
-  }, [storeId, hasToken, tokenRef]);
+      // 못 읽은 것을 빈 소개로 채우면 저장할 때 원래 소개를 지운다.
+      .catch(() => setLoadFailed(true));
+  }, [storeId, hasToken, tokenRef, loadFailed]);
 
   const patch = (next: Partial<FormState>) =>
     setForm((current) => (current ? { ...current, ...next } : current));
@@ -133,7 +135,13 @@ export default function StoreProfileSettingsPage() {
     <PageShell>
       <PageHeader title="가게 소개·품질 보장" containerSize="lg" />
       <div className="mx-auto max-w-[1140px] px-3.5 pt-1 pb-6">
-        {!form ? (
+        {loadFailed ? (
+          <ErrorState
+            text="가게 소개를 불러오지 못했어요"
+            onRetry={() => setLoadFailed(false)}
+            retryLabel="다시 불러오기"
+          />
+        ) : !form ? (
           <LoadingState />
         ) : (
           <div className="flex flex-col gap-3">
