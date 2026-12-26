@@ -124,7 +124,16 @@ function setup() {
     await cancel(orderId, user);
     return orderId;
   };
-  return { memory, create, close, finalization, confirmPaid, lifecycle, cancel, holdThenCancel };
+  /** 환불을 결제 문서에 저장한 직후, 주문에 적기 전에 멈춘다. */
+  const confirmPaidThenStop = async (orderId: string) => {
+    jest
+      .spyOn(finalization as any, 'completeCancellationAfterRefund')
+      .mockRejectedValueOnce(new Error('멈춤'));
+    await expect(confirmPaid(orderId)).rejects.toThrow('멈춤');
+    expect(memory.read(`payments/${orderId}`)).toMatchObject({ status: 'CANCELLED' });
+    expect(memory.read(`orders/${orderId}`)!['refundNoticeKind']).toBeUndefined();
+  };
+  return { memory, create, close, finalization, confirmPaid, confirmPaidThenStop, lifecycle, cancel, holdThenCancel };
 }
 
 describe('결제하지 않은 예약의 반복 만료 제한', () => {
@@ -219,6 +228,17 @@ describe('결제하지 않은 예약의 반복 만료 제한', () => {
     await cancel(orderId);
     memory.records.set(`payments/${orderId}`, { id: orderId, orderId, status: 'CANCELLED' });
     await (finalization as any).completeCancellationAfterRefund(orderId, false);
+    await expect(create()).resolves.toBeDefined();
+  });
+
+  it('시간 초과로 닫혀 취소까지 요청한 주문의 결제를 환불하고 주문에 적기 전에 멈췄어도 세지 않는다', async () => {
+    const { create, close, cancel, confirmPaidThenStop } = setup();
+    await close();
+    await close();
+    const orderId = await close();
+    await cancel(orderId);
+    await expect(create()).rejects.toThrow(UNPAID_EXPIRY_LIMIT_MESSAGE);
+    await confirmPaidThenStop(orderId);
     await expect(create()).resolves.toBeDefined();
   });
 
@@ -360,6 +380,15 @@ describe('결제하지 않고 오래 잡았다가 스스로 취소한 예약의 
     await confirmPaid(orderId);
 
     expect(memory.read(`payments/${orderId}`)).toMatchObject({ status: 'CANCELLED' });
+    await expect(create()).resolves.toBeDefined();
+  });
+
+  it('취소한 뒤 확인된 결제를 환불하고 주문에 적기 전에 멈췄어도 세지 않는다', async () => {
+    const { create, confirmPaidThenStop, holdThenCancel } = setup();
+    for (let i = 0; i < 5; i += 1) await holdThenCancel(LONG);
+    const orderId = await holdThenCancel(LONG);
+    await expect(create()).rejects.toThrow(UNPAID_CANCEL_LIMIT_MESSAGE);
+    await confirmPaidThenStop(orderId);
     await expect(create()).resolves.toBeDefined();
   });
 
