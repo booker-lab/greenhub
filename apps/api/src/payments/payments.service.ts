@@ -43,7 +43,11 @@ import {
   closeFinishedRefundIssue,
 } from './_lib/finished-refund-issue';
 import { closeFinishedLookupIssue, PAYMENT_LOOKUP_FAILED_TYPE } from './_lib/finished-lookup-issue';
-import { isEndedProviderPayment, readProviderPaymentOutcome } from './_lib/provider-payment-outcome';
+import {
+  isEndedProviderPayment,
+  isUnpaidProviderPayment,
+  readProviderPaymentOutcome,
+} from './_lib/provider-payment-outcome';
 import {
   isStoppedCancellation,
   ORDER_CANCELLATION_STALLED_TYPE,
@@ -502,7 +506,13 @@ export class PaymentsService {
       }
       // 일부만 환불된 결제에는 돈이 남아 있다. 결제가 없던 주문처럼 닫지 않고 사람에게 알린다.
       if (paymentData.status === 'PARTIAL_CANCELLED') {
-        await this.reportPartlyCancelledPendingPayment(doc.id, doc.data() as Record<string, any>);
+        await this.reportPartlyCancelledPayment(doc.id);
+        return;
+      }
+      if (!isEndedProviderPayment(paymentData) && !isUnpaidProviderPayment(paymentData)) {
+        const error = new PortoneError(200, 'UNKNOWN_PAYMENT_STATUS', '알 수 없는 결제 상태');
+        await this.finalization.recordPaymentLookupFailure(doc.id, error);
+        this.logCleanupError(doc.id, error);
         return;
       }
       try {
@@ -520,12 +530,14 @@ export class PaymentsService {
   }
 
   /**
-   * 확정하기 전에 결제사에서 일부만 환불된 결제를 한 번 알린다. 주문은 그대로 두고, 결제사에서 나머지까지 환불하면
-   * 다음 정리가 결제 실패로 닫는다.
+   * 확정하기 전에 결제사에서 일부만 환불된 결제를 주문당 한 번 알린다. 주문은 바꾸지 않는다. 결제를 기다리던 주문은
+   * 결제사에서 나머지까지 환불하면 다음 정리가 결제 실패로 닫는다.
    */
-  private async reportPartlyCancelledPendingPayment(orderId: string, order: Record<string, any>) {
-    const idempotencyKey = `provider-reversal:${orderId}:pending-partial`;
+  private async reportPartlyCancelledPayment(orderId: string) {
+    const idempotencyKey = `provider-reversal:${orderId}:before-confirm`;
     if (await this.operationIssueExists(idempotencyKey)) return;
+    const orderSnap = await this.firestore.doc(`orders/${orderId}`).get();
+    const order = (orderSnap.exists ? orderSnap.data() : {}) as Record<string, any>;
     await this.issueWriter.createOrMergeIssue(
       {
         storeId: String(order['storeId'] ?? ''),
@@ -536,7 +548,7 @@ export class PaymentsService {
         severity: 'critical',
         title: '확정 전 결제가 일부만 환불됨',
         message:
-          '주문이 확정되기 전에 결제사 쪽에서 결제가 일부만 환불됐습니다. 남은 금액이 있어 주문을 닫지 않았습니다. PortOne 콘솔에서 나머지를 환불하면 주문이 저절로 닫힙니다.',
+          '주문이 확정되기 전에 결제사 쪽에서 결제가 일부만 환불됐습니다. 남은 금액이 있으니 PortOne 콘솔에서 나머지도 환불하세요. 결제를 기다리던 주문은 그 뒤 저절로 닫힙니다.',
         latestSnapshot: {
           orderStatus: order['status'] ?? null,
           paymentStatus: null,
@@ -1015,6 +1027,13 @@ export class PaymentsService {
       return 'lookup_failed';
     }
     if (paymentData.status !== 'PAID') {
+      if (paymentData.status === 'PARTIAL_CANCELLED') {
+        try {
+          await this.reportPartlyCancelledPayment(orderId);
+        } catch (error) {
+          this.logLatePaymentError('일부만 환불된 결제 기록', orderId, error);
+        }
+      }
       // 그사이 결제가 취소돼 돈이 돌아갔다. 더 할 일이 없다.
       if (unsettled && paymentData.status === 'CANCELLED') {
         await this.clearUnsettledLatePayment(orderId, { settled: true });

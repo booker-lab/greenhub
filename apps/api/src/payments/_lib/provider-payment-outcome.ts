@@ -5,6 +5,14 @@ type PaymentData = Awaited<ReturnType<PortoneClient['getPayment']>>;
 // 다시 결제되지 않는 한 돈이 잡히지 않는 끝난 상태. 이때만 주문이나 청구를 닫을 수 있다.
 const ENDED_PROVIDER_STATUSES = new Set(['FAILED', 'CANCELLED']);
 
+// 결제를 시작했지만 돈이 잡히지 않은 상태. 15분이 지나면 시간 초과로 닫고, 늦게 결제되면 10분 작업이 이어서 본다.
+const UNPAID_PROVIDER_STATUSES = new Set(['READY', 'PAY_PENDING', 'VIRTUAL_ACCOUNT_ISSUED']);
+
+/** 결제를 시작했지만 아직 돈이 잡히지 않았는지. 이 서버가 모르는 상태는 false라 결제가 없다고 보지 않는다. */
+export function isUnpaidProviderPayment(payment: Pick<PaymentData, 'status'>): boolean {
+  return UNPAID_PROVIDER_STATUSES.has(payment.status);
+}
+
 /** 결제 시도가 실패·취소로 끝났는지. 결제를 시도한 적이 없거나 진행 중이면 false다. */
 export function isEndedProviderPayment(payment: Pick<PaymentData, 'status'>): boolean {
   return ENDED_PROVIDER_STATUSES.has(payment.status);
