@@ -84,9 +84,15 @@ export function buildKakaoMapRouteUrl(name: unknown, lat: unknown, lng: unknown)
  * 다음 배송지: 경로 순서에서 처음 나오는 배송 중(DELIVERING) 주문.
  * 수거 대기(PREPARING) 주문은 아직 맡지 않은 주문일 수 있어 고르지 않는다.
  * 기사 목록 API가 주는 배송 중 주문은 모두 요청한 기사에게 배정된 주문이다.
+ * 이미 찍어 사진이 올라가기를 기다리는 주문(uploadingIds)은 다녀온 곳이라 건너뛴다.
  */
-export function pickNextDeliveryStop<T extends { status?: string }>(route: readonly T[]): T | null {
-  return route.find((order) => order.status === 'DELIVERING') ?? null;
+export function pickNextDeliveryStop<T extends { id: string; status?: string }>(
+  route: readonly T[],
+  uploadingIds?: ReadonlySet<string>,
+): T | null {
+  return (
+    route.find((order) => order.status === 'DELIVERING' && !uploadingIds?.has(order.id)) ?? null
+  );
 }
 
 /**
