@@ -17,7 +17,7 @@ import {
 } from '@/components/TodoCard';
 import { useRoundWork } from '@/hooks/useRoundWork';
 import type { SellerSaleRound } from '@/hooks/useSaleRounds';
-import { buildPurchaseProgress } from '@/lib/purchase-progress';
+import { buildPurchaseProgress, countCancellingQuantities } from '@/lib/purchase-progress';
 import { deadlineTarget, formatCountdown } from '@/lib/round-deadline';
 import { packingHref, shortageHref } from '@/lib/round-packing';
 import { buildRoundPurchaseList } from '@/lib/round-purchase-list';
@@ -102,9 +102,18 @@ export function TodayRoundCard({
   // 취소가 끝나지 않은 주문은 원래 상태의 탭에 있다.
   const cancellingTab = STATUS_GROUP_MAP[orders.find(blocksRoundEnd)?.status ?? 'ACCEPTED'];
   const purchase = detail ? buildRoundPurchaseList(detail) : null;
+  // 마감 뒤에는 포장 목록처럼 취소가 끝나지 않은 주문의 꽃을 빼고 센다.
+  const cancellingQuantities = round.status === 'CLOSED' ? countCancellingQuantities(orders) : {};
   const items: TodoCardItem[] =
     purchase && detail
       ? purchase.lines
+          .map((line) => ({
+            ...line,
+            orderedQuantity: Math.max(
+              0,
+              line.orderedQuantity - (cancellingQuantities[line.productId] ?? 0),
+            ),
+          }))
           .filter((line) => line.orderedQuantity > 0)
           .map((line) => ({
             id: line.roundItemId,
@@ -129,7 +138,8 @@ export function TodayRoundCard({
   );
 
   // 마감 뒤 준비 시작 전에는 꽃을 사고 포장한다. 이미 준비 시작했어도 적어 둔 꽃이 모자라면 배송 전까지 이어 적는다.
-  const progress = purchase && buildPurchaseProgress(purchase.lines, work.bought);
+  const progress =
+    purchase && buildPurchaseProgress(purchase.lines, work.bought, cancellingQuantities);
   if (
     stage === 'AUCTION' ||
     stage === 'PREPARE' ||

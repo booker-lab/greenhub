@@ -12,6 +12,8 @@ const BEFORE_DELIVERY: ReadonlySet<OrderStatus> = new Set([
   'PREPARING',
 ]);
 
+export const isBeforeDelivery = (status: OrderStatus) => BEFORE_DELIVERY.has(status);
+
 export function buildPackingListPath(storeId: string, roundId: string): string {
   return `/stores/${encodeURIComponent(storeId)}/orders/packing-list?roundId=${encodeURIComponent(roundId)}`;
 }
@@ -39,7 +41,7 @@ export function groupPackingRows(
 ): PackingGroups {
   const groups: PackingGroups = { cancelling: [], toPack: [], packed: [], shipped: [] };
   for (const row of rows) {
-    if (!BEFORE_DELIVERY.has(row.status)) groups.shipped.push(row);
+    if (!isBeforeDelivery(row.status)) groups.shipped.push(row);
     else if (row.cancelling) groups.cancelling.push(row);
     else if (packed.has(row.orderId)) groups.packed.push(row);
     else groups.toPack.push(row);

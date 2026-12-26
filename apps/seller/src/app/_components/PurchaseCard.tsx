@@ -84,6 +84,11 @@ function BoughtRow({
   );
 }
 
+const cancellingText = (line: PurchaseProgressLine) =>
+  line.cancelling > 0 ? `취소 처리 중 ${n(line.cancelling)}개는 뺐어요` : null;
+/** 비어 있지 않은 말만 잇는다. */
+const notes = (...parts: Array<string | null>) => parts.filter(Boolean).join(' · ') || null;
+
 const surplusText = (line: PurchaseProgressLine) =>
   line.surplus > 0 ? `${n(line.surplus)}개 남아요` : null;
 
@@ -168,7 +173,9 @@ export function PurchaseCard({
         {...common}
         step={TODAY_STAGE_STEP.PREPARE}
         title={`포장할 꽃 ${n(needed)}개`}
-        items={lines.map((line) => item(line, `${n(line.needed)}개`, surplusText(line)))}
+        items={lines.map((line) =>
+          item(line, `${n(line.needed)}개`, notes(surplusText(line), cancellingText(line))),
+        )}
         action={
           <div className="flex flex-col gap-2">
             {packAction}
@@ -188,7 +195,7 @@ export function PurchaseCard({
         {...common}
         step={TODAY_STAGE_STEP.AUCTION}
         title={`${beforeAuction ? `${formatWeekday(auctionAt)} ` : ''}경매에서 살 꽃 ${n(needed)}개`}
-        items={lines.map((line) => item(line, `${n(line.needed)}개`, null))}
+        items={lines.map((line) => item(line, `${n(line.needed)}개`, cancellingText(line)))}
         action={
           <div className="flex flex-col gap-2">
             <TodoButton onClick={() => setEntering(true)}>산 꽃 적기</TodoButton>
@@ -210,7 +217,7 @@ export function PurchaseCard({
         ...item(
           line,
           line.missing > 0 ? `${n(line.missing)}개 더` : (surplusText(line) ?? '다 샀어요'),
-          `주문 ${n(line.needed)}개`,
+          notes(`주문 ${n(line.needed)}개`, cancellingText(line)),
         ),
         control: (
           <>

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { buildPurchaseProgress, readBoughtInput } from './purchase-progress';
+import {
+  buildPurchaseProgress,
+  countCancellingQuantities,
+  readBoughtInput,
+} from './purchase-progress';
 
 const LINES = [
   { productId: 'p1', productName: '빅립', orderedQuantity: 4 },
@@ -57,5 +61,45 @@ describe('산 꽃과 남은 꽃', () => {
     expect(readBoughtInput('')).toBeNull();
     for (const text of ['-1', '1.5', '세 개', '100000'])
       expect(readBoughtInput(text)).toBeUndefined();
+  });
+});
+
+describe('취소가 끝나지 않은 주문의 꽃', () => {
+  type CancellingOrder = Parameters<typeof countCancellingQuantities>[0][number];
+  const order = (
+    status: CancellingOrder['status'],
+    cancellationProgress: CancellingOrder['cancellationProgress'],
+    items: Array<[string, number]>,
+  ) =>
+    ({
+      status,
+      cancellationProgress,
+      productId: items[0][0],
+      quantity: items[0][1],
+      orderItems: items.map(([productId, quantity]) => ({ productId, quantity })),
+    }) as CancellingOrder;
+
+  it('아직 나가지 않은 주문의 몫만 상품별로 센다', () => {
+    const { orderItems: _, ...single } = order('ACCEPTED', 'in_progress', [['p1', 1]]);
+    expect(
+      countCancellingQuantities([
+        order('ACCEPTED', 'stopped', [
+          ['p1', 2],
+          ['p2', 1],
+        ]),
+        single,
+        order('ACCEPTED', undefined, [['p1', 9]]),
+        order('DELIVERED', 'stopped', [['p1', 9]]),
+      ]),
+    ).toEqual({ p1: 3, p2: 1 });
+  });
+
+  it('살 개수에서 빼고, 뺀 개수를 함께 알린다', () => {
+    const line = { productId: 'p1', productName: 'V3', orderedQuantity: 10 };
+    const progress = buildPurchaseProgress([line], { p1: 8 }, { p1: 2 });
+    expect(progress).toMatchObject({ needed: 8, missing: 0, done: true });
+    expect(progress.lines).toMatchObject([{ needed: 8, cancelling: 2, missing: 0, surplus: 0 }]);
+    // 집계가 먼저 줄어든 순간에도 음수가 되지 않는다.
+    expect(buildPurchaseProgress([line], { p1: 1 }, { p1: 12 }).needed).toBe(0);
   });
 });
