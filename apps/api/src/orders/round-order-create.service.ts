@@ -69,12 +69,23 @@ export const SAME_ITEM_ORDER_EXISTS_MESSAGE =
 
 /**
  * 결제하지 않은 예약의 반복 만료 제한(2026-12-25). 같은 고객이 같은 회차에서 결제 없이 만료된 예약이 이 수만큼
- * 쌓이면, 마지막 만료부터 정한 시간 동안 새 예약을 잡지 못한다. 카드 실패와 스스로 한 취소는 세지 않는다.
+ * 쌓이면, 마지막 만료부터 정한 시간 동안 새 예약을 잡지 못한다. 카드 실패와 스스로 한 취소는 여기서 세지 않는다.
  */
 export const UNPAID_EXPIRY_LIMIT = 3;
 export const UNPAID_EXPIRY_BLOCK_MS = 60 * 60_000;
 export const UNPAID_EXPIRY_LIMIT_MESSAGE =
   '결제하지 않은 주문이 여러 번 만료돼 잠시 주문할 수 없어요. 1시간 뒤에 다시 시도하거나 전화로 문의해 주세요.';
+
+/**
+ * 결제하지 않고 오래 잡았다가 스스로 취소한 예약의 반복 제한(2026-12-26). 같은 고객이 같은 회차에서 결제하지 않은 채
+ * 정한 시간을 넘겨 잡았다가 취소한 예약이 이 수만큼 쌓이면, 마지막 취소부터 정한 시간 동안 새 예약을 잡지 못한다.
+ * 만료 제한과 따로 센다.
+ */
+export const UNPAID_CANCEL_LIMIT = 6;
+export const UNPAID_CANCEL_MIN_HELD_MS = 10 * 60_000;
+export const UNPAID_CANCEL_BLOCK_MS = 60 * 60_000;
+export const UNPAID_CANCEL_LIMIT_MESSAGE =
+  '결제하지 않은 주문을 여러 번 취소해 잠시 주문할 수 없어요. 1시간 뒤에 다시 시도하거나 전화로 문의해 주세요.';
 
 /** 결제 시도 키(`checkout:<결제 시도 ID>`)의 앞부분. 늦은 결제가 다시 잡은 예약은 이 모양이 아니다. */
 const CHECKOUT_KEY_PREFIX = 'checkout:';
@@ -233,7 +244,7 @@ export class RoundOrderCreateService {
             reads,
             customerReservations,
             // 마감·한도 안내가 먼저 보이도록 예약 판정 뒤, 쓰기 전에 본다.
-            beforeWrite: () => this.assertUnpaidExpiryLimit(reads, request, customerReservations),
+            beforeWrite: () => this.assertUnpaidHoldLimits(reads, request, customerReservations),
           },
         );
         const roundItems = reservation.items.map((item) => {
@@ -372,7 +383,7 @@ export class RoundOrderCreateService {
       customerReservations,
     );
     // 마감·한도 안내가 먼저 보이도록 예약 판정 뒤에 본다.
-    await this.assertUnpaidExpiryLimit(reads, request, customerReservations);
+    await this.assertUnpaidHoldLimits(reads, request, customerReservations);
     return {
       expiredOrderRefs: this.expiredCheckouts(request, customerReservations).map(
         ({ orderRef }) => orderRef,
@@ -380,6 +391,38 @@ export class RoundOrderCreateService {
       productRefs: optionPricing.productIds.map((id) => this.firestore.doc(`products/${id}`)),
       optionStock,
     };
+  }
+
+  private async assertUnpaidHoldLimits(
+    reads: DocumentReads,
+    request: CheckoutRequest,
+    customerReservations: CustomerReservationDocs,
+  ) {
+    await this.assertUnpaidExpiryLimit(reads, request, customerReservations);
+    this.assertUnpaidCancelLimit(request, customerReservations);
+  }
+
+  /** 결제하지 않고 오래 잡았다가 스스로 취소한 예약이 쌓인 고객의 새 예약을 잠시 막는다. 이미 읽은 예약만 본다. */
+  private assertUnpaidCancelLimit(
+    { storeId }: CheckoutRequest,
+    customerReservations: CustomerReservationDocs,
+  ) {
+    const cancelledAt = customerReservations
+      .map((doc) => doc.data() as Record<string, any>)
+      .filter(
+        (reservation) =>
+          reservation['storeId'] === storeId &&
+          reservation['status'] === 'RELEASED' &&
+          reservation['cancelledUnpaidByCustomer'] === true &&
+          Date.parse(reservation['releasedAt']) - Date.parse(reservation['createdAt']) >
+            UNPAID_CANCEL_MIN_HELD_MS,
+      )
+      .map((reservation) => Date.parse(reservation['releasedAt']));
+    if (cancelledAt.length < UNPAID_CANCEL_LIMIT) return;
+    const now = this.toDate(this.firestore.Timestamp.now()).getTime();
+    if (now < Math.max(...cancelledAt) + UNPAID_CANCEL_BLOCK_MS) {
+      throw new ConflictException(UNPAID_CANCEL_LIMIT_MESSAGE);
+    }
   }
 
   /**

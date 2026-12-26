@@ -2,7 +2,12 @@ import { createInMemoryFirestore } from '../../test/helpers/in-memory-firestore'
 import { PaymentFinalizationService } from '../payments/payment-finalization.service';
 import type { CreateOrderDto } from './dto/create-order.dto';
 import { OrderCapacityService } from './order-capacity.service';
-import { RoundOrderCreateService, UNPAID_EXPIRY_LIMIT_MESSAGE } from './round-order-create.service';
+import {
+  RoundOrderCreateService,
+  UNPAID_CANCEL_LIMIT_MESSAGE,
+  UNPAID_EXPIRY_LIMIT_MESSAGE,
+} from './round-order-create.service';
+import { RoundOrderLifecycleService } from './round-order-lifecycle.service';
 
 // 같은 고객이 같은 회차에서 결제하지 않은 예약을 여러 번 만료시키면 잠시 새 예약을 막는다.
 // 만료·결제 실패는 실제 정리 코드(cancelPendingOrder)로 만든다.
@@ -66,6 +71,18 @@ function setup() {
     unused,
     unused,
   );
+  const lifecycle = new RoundOrderLifecycleService(
+    firestore,
+    {
+      processRefundByOrderId: async (orderId: string) =>
+        memory.firestore.doc(`payments/${orderId}`).update({ status: 'CANCELLED' }),
+      refundOrderChargesByOrderId: async () => ({ unsettledCount: 0 }),
+    } as never,
+    { cancelSettlement: jest.fn().mockResolvedValue({}) } as never,
+    capacity,
+  );
+  const cancel = (orderId: string, user = 'user-1') =>
+    lifecycle.cancelByConsumer({ storeId: 'store-1', orderId, userId: user });
   let attempt = 0;
   const create = (user = 'user-1', roundNumber = 1, requestId = `attempt-${++attempt}`) =>
     orders.create('store-1', user, {
@@ -86,7 +103,14 @@ function setup() {
     await finalization.cancelPendingOrder(orderId, reason);
     return orderId;
   };
-  return { memory, create, close, finalization };
+  /** 주문하고 정한 시간 뒤 손님이 스스로 취소한다. */
+  const holdThenCancel = async (heldMs: number, user?: string, roundNumber?: number) => {
+    const { orderId } = await create(user, roundNumber);
+    jest.setSystemTime(Date.now() + heldMs);
+    await cancel(orderId, user);
+    return orderId;
+  };
+  return { memory, create, close, finalization, lifecycle, cancel, holdThenCancel };
 }
 
 describe('결제하지 않은 예약의 반복 만료 제한', () => {
@@ -197,5 +221,82 @@ describe('결제하지 않은 예약의 반복 만료 제한', () => {
     await expect(create('user-1', 1, 'attempt-live')).resolves.toMatchObject({
       orderId: live.orderId,
     });
+  });
+});
+
+describe('결제하지 않고 오래 잡았다가 스스로 취소한 예약의 반복 제한', () => {
+  const LONG = 10 * MINUTE + 1;
+
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'], now: START });
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it('여섯 번 쌓이면 마지막 취소부터 1시간 동안 그 회차만 409로 막고 아무것도 쓰지 않는다', async () => {
+    const { memory, create, holdThenCancel } = setup();
+    for (let i = 0; i < 6; i += 1) await holdThenCancel(LONG);
+    const lastCancelledAt = Date.now();
+    const before = structuredClone([...memory.records.entries()]);
+
+    await expect(create()).rejects.toMatchObject({
+      status: 409,
+      message: UNPAID_CANCEL_LIMIT_MESSAGE,
+    });
+    jest.setSystemTime(lastCancelledAt + 60 * MINUTE - 1);
+    await expect(create()).rejects.toThrow(UNPAID_CANCEL_LIMIT_MESSAGE);
+    expect([...memory.records.entries()]).toEqual(before);
+    await expect(create('user-2')).resolves.toBeDefined();
+    await expect(create('user-1', 2)).resolves.toBeDefined();
+
+    jest.setSystemTime(lastCancelledAt + 60 * MINUTE);
+    await expect(create()).resolves.toBeDefined();
+  });
+
+  it('10분 안에 취소한 주문은 몇 번이든 세지 않는다', async () => {
+    const { create, holdThenCancel } = setup();
+    for (let i = 0; i < 5; i += 1) await holdThenCancel(LONG);
+    for (let i = 0; i < 7; i += 1) await holdThenCancel(10 * MINUTE);
+    await expect(create()).resolves.toBeDefined();
+  });
+
+  it('결제한 뒤 취소, 카드 실패, 판매자·회차 취소, 이 칸이 없는 예전 예약은 세지 않는다', async () => {
+    const { memory, create, close, cancel, lifecycle, holdThenCancel } = setup();
+    for (let i = 0; i < 5; i += 1) await holdThenCancel(LONG);
+
+    const paid = await create();
+    jest.setSystemTime(Date.now() + LONG);
+    memory.records.set(`payments/${paid.orderId}`, {
+      id: paid.orderId,
+      orderId: paid.orderId,
+      status: 'PAID',
+    });
+    await cancel(paid.orderId);
+
+    await close('payment_failed');
+
+    const byRound = await create();
+    jest.setSystemTime(Date.now() + LONG);
+    await lifecycle.cancelForRound({
+      storeId: 'store-1',
+      orderId: byRound.orderId,
+      expectedStatus: 'PENDING',
+      reason: '운영',
+    });
+
+    const old = [...memory.records.entries()].find(
+      ([, data]) => data['cancelledUnpaidByCustomer'] === true,
+    )!;
+    const { cancelledUnpaidByCustomer: _drop, ...rest } = old[1];
+    memory.records.set('checkoutReservations/old', { ...rest, id: 'old' });
+
+    await expect(create()).resolves.toBeDefined();
+  });
+
+  it('만료와 스스로 취소는 따로 센다', async () => {
+    const { create, close, holdThenCancel } = setup();
+    await close();
+    await close();
+    for (let i = 0; i < 5; i += 1) await holdThenCancel(LONG);
+    await expect(create()).resolves.toBeDefined();
   });
 });

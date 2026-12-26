@@ -155,6 +155,8 @@ type ReservationRecord = {
   expiresAt: string;
   consumedAt: string | null;
   releasedAt: string | null;
+  /** 손님이 결제하지 않은 주문을 스스로 취소해 풀린 예약. 이 칸이 생기기 전의 예약과 다른 까닭으로 풀린 예약에는 없다. */
+  cancelledUnpaidByCustomer?: true;
   createdAt: string;
   updatedAt: string;
 };
@@ -637,6 +639,8 @@ export class OrderCapacityService {
       decrementHeld: boolean;
       now?: unknown;
       driverOrder?: boolean;
+      /** 손님이 결제하지 않은 주문을 스스로 취소했다. */
+      cancelledUnpaidByCustomer?: boolean;
     },
   ): Promise<{ reservation: ReservationRecord | null; counters: CapacityCounters | null }> {
     const nowIso = input.now
@@ -777,6 +781,9 @@ export class OrderCapacityService {
       status: 'RELEASED',
       updatedAt: nowIso,
       releasedAt: nowIso,
+      ...(input.cancelledUnpaidByCustomer && !wasConsumed
+        ? { cancelledUnpaidByCustomer: true as const }
+        : {}),
     };
     tx.update(reservationRef, update);
     tx.update(roundRef, { counters: nextCounters, updatedAt: nowIso });
