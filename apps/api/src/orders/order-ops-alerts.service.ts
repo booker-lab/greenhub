@@ -1,14 +1,21 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
 import type { DeliveryHoldReasonCode } from '@greenhub/shared';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { FirestoreService } from '../firestore/firestore.service';
 import { customerOrderLabel } from '../notifications/customer-order-label';
-import { OPS_ALERT_LINKS, orderAlertLink } from '../ops-alerts/ops-alert-links';
 import { OpsAlertService } from '../ops-alerts/ops-alert.service';
+import { OPS_ALERT_LINKS, orderAlertLink } from '../ops-alerts/ops-alert-links';
 import { orderAlertItemLines } from '../ops-alerts/order-alert-items';
-import { isCapacityFull, type SaleRoundRecord } from '../sale-rounds/sale-round-state.contract';
+import {
+  isCapacityFull,
+  type SaleRoundRecord,
+  timestampMillis,
+} from '../sale-rounds/sale-round-state.contract';
 import { transitionHoldCycle } from './order-transition-notice';
 
 type OrderRecord = Record<string, any>;
+
+// 결제 전 예약이 풀리기까지의 시간. OrderCapacityService가 예약에 적는 만료 시간과 같다.
+const PAYMENT_HOLD_MS = 15 * 60_000;
 
 // 판매자·기사 앱의 보류 사유 이름과 같다(delivery-hold-form.ts HOLD_REASON_LABEL).
 const HOLD_REASON_LABEL: Record<DeliveryHoldReasonCode, string> = {
@@ -97,7 +104,8 @@ export class OrderOpsAlertsService {
 
   /**
    * 새 주문으로 회차 한도가 찼는데 결제 전 예약이 섞여 있으면 알린다. 결제하지 않으면 15분 뒤 다시 열리므로
-   * 운영자가 진짜 마감인지 보게 한다. 주문이 커밋된 뒤 회차를 다시 읽어 판단하고, 같은 회차는 30분에 한 번만 보낸다.
+   * 운영자가 진짜 마감인지 보게 한다. 주문 마감 시각이 지난 뒤 풀린 자리로는 다시 열리지 않으므로 마감이 가까우면
+   * 그렇게 말한다. 주문이 커밋된 뒤 회차를 다시 읽어 판단하고, 같은 회차는 30분에 한 번만 보낸다.
    */
   async roundFilledWithUnpaidHolds(roundId: string): Promise<void> {
     if (!this.opsAlerts?.enabled) return;
@@ -115,6 +123,8 @@ export class OrderOpsAlertsService {
         count(round.limits?.maxItemQuantity) -
         count(round.counters?.orderedItemQuantity) -
         count(round.counters?.reservedItemQuantity);
+      const closesFirst =
+        timestampMillis(round.schedule?.orderCloseAt) - Date.now() <= PAYMENT_HOLD_MS;
       await this.opsAlerts.send({
         level: 'warning',
         title: '결제 전 예약이 섞인 회차 마감',
@@ -123,7 +133,9 @@ export class OrderOpsAlertsService {
           `결제 완료: ${paid}건`,
           `결제 전 예약: ${unpaid}건`,
           `남은 자리: 배송지 ${Math.max(0, seatsLeft)}곳, 상품 ${Math.max(0, itemsLeft)}개`,
-          '결제하지 않은 예약은 15분 뒤 풀리고 주문이 다시 열려요.',
+          closesFirst
+            ? '곧 주문 마감이에요. 마감 뒤에 풀리는 예약 자리는 다시 열리지 않아요.'
+            : '결제하지 않은 예약은 15분 뒤 풀리고 주문이 다시 열려요.',
         ],
         links: [OPS_ALERT_LINKS.orders],
         dedupeKey: `round-filled-unpaid:${roundId}`,

@@ -124,6 +124,24 @@ describe('OrderOpsAlertsService', () => {
     });
 
     it.each([
+      ['15분보다 더 남았으면 다시 열린다고', 20, '15분 뒤 풀리고 주문이 다시 열려요'],
+      [
+        '15분 안이면 마감 뒤에는 다시 열리지 않는다고',
+        10,
+        '마감 뒤에 풀리는 예약 자리는 다시 열리지 않아요',
+      ],
+    ])('주문 마감이 %s 알린다', async (_label, minutes, line) => {
+      const orderCloseAt = new Date(Date.now() + minutes * 60_000).toISOString();
+      const { service, texts } = setup({
+        'saleRounds/round-1': { ...round(MIXED), schedule: { orderCloseAt } },
+      });
+      await service.roundFilledWithUnpaidHolds('round-1');
+      expect(texts()).toHaveLength(1);
+      expect(texts()[0]).toContain(line);
+      expect(texts()[0].match(/다시 열/g)).toHaveLength(1);
+    });
+
+    it.each([
       ['자리가 남았으면', { ...MIXED, reservedDeliveryAddresses: 5 }],
       ['모두 결제했으면', { orderedDeliveryAddresses: 15, orderedItemQuantity: 20 }],
     ])('%s 알리지 않는다', async (_label, counters) => {
