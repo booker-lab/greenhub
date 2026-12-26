@@ -211,3 +211,22 @@ test('입력칸 글자는 layer 밖에서 16px이라 아이폰에서 눌러도 �
     /^input\[data-slot\],\ntextarea\[data-slot\] \{\n {2}font-size: 16px;\n\}$/m,
   );
 });
+
+test('입력칸 테두리는 바탕과 흰 종이 위에서 모두 3:1 이상이고, 초점은 크기를 바꾸지 않고 2px로 보인다', () => {
+  const color = (name) => css.match(new RegExp(`^ {2}${name}: (#[0-9a-f]{6});`, 'm'))[1];
+  const luminance = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((at) => {
+      const value = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+      return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  for (const surface of ['--background', '--card']) {
+    const ratio = (luminance(color(surface)) + 0.05) / (luminance(color('--input')) + 0.05);
+    assert.ok(ratio >= 3, `${surface} ${ratio.toFixed(2)}`);
+  }
+  assert.match(
+    rules,
+    /^input\[data-slot="input"\]:focus,[\s\S]*?\{\n {2}box-shadow: inset 0 0 0 1px var\(--ring\);\n\}$/m,
+  );
+});
