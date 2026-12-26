@@ -81,12 +81,12 @@ interface Selection {
 
 상품 등록·상세페이지 개편(`docs/specs/frontend/product-registration-restructure-plan.md`) T1에서 더한 선택 필드다. 기존 문서·클라이언트와 호환되며, 화면 사용은 T2~T4가 붙인다.
 
-- **품종 도감(`varieties`):** `intro`(300자), `careGuide { watering?, light?, temperature? }`(항목마다 120자, 모르는 항목은 거부), `occasions`(`VARIETY_OCCASIONS` 목록에서 겹치지 않게). 쓰기는 기존처럼 `admin`만 한다(`POST`/`PATCH /varieties`). `PATCH`에서 `careGuide`는 통째로 바뀐다(보낸 객체가 기존 객체를 대신한다). 보낸 빈 문자열은 그대로 저장된다. 그래서 관리자 도감 화면(판매자 앱 `/admin/varieties`, 개편 T2)은 빈 칸을 빈 문자열로 보내 지우고, `careGuide` 세 칸을 늘 함께 보내며, `occasions`는 빈 배열로 보내 지운다. 저장하지 않은 글이 있으면 다른 품종을 고르거나 화면을 떠나기 전에 묻는다. 읽는 쪽은 빈 문자열·공백만 있는 값을 없는 값으로 본다.
+- **품종 도감(`varieties`):** `intro`(300자), `careGuide { watering?, light?, temperature? }`(항목마다 120자, 모르는 항목은 거부), `occasions`(`VARIETY_OCCASIONS` 목록에서 겹치지 않게). 쓰기는 기존처럼 `admin`만 한다(`POST`/`PATCH /varieties`). `PATCH`에서 `careGuide`는 통째로 바뀐다(보낸 객체가 기존 객체를 대신한다). 보낸 빈 문자열은 그대로 저장된다. 그래서 관리자 도감 화면(판매자 앱 `/admin/varieties`, 개편 T2)은 빈 칸을 빈 문자열로 보내 지우고, `careGuide` 세 칸을 늘 함께 보내며, `occasions`는 빈 배열로 보내 지운다. 저장하지 않은 글이 있으면 다른 품종을 고르거나 화면을 떠나기 전에 묻는다. 품종을 고르면 그 편집 칸이 보이는 자리로 화면을 옮긴다. 읽는 쪽은 빈 문자열·공백만 있는 값을 없는 값으로 본다.
 - **고르는 기준(`products.pickCriteria`):** 문자열 배열, 최대 8개, 항목마다 40자, 빈칸·공백만은 거부. 공개 상품 상세·목록 응답에 그대로 담는다(`PUBLIC_PRODUCT_EXTRA_FIELDS`). 기준에 맞는 꽃은 항상 구할 수 있다는 전제라, 기준 미달 처리 필드는 두지 않는다(2026-12-19 사용자 결정).
 
 ## 3.2 사진 종류
 
-판매자 화면의 사진 올리기: 원본 30MB·7,000만 화소까지 받아 줄인 JPEG로 올린다(저장소 규칙의 5MB는 줄인 뒤 크기로 지킨다). 못 올린 사진은 사진마다 이유를 알리고 나머지는 올린다. HEIC 사진은 받지 않고 JPG로 바꾸는 방법을 알린다. 올리는 동안에는 상품 저장을 막는다.
+판매자 화면의 사진 올리기: 원본 30MB·7,000만 화소까지 받아 줄인 JPEG로 올린다(저장소 규칙의 5MB는 줄인 뒤 크기로 지킨다). 못 올린 사진은 사진마다 이유를 알리고 나머지는 올린다. HEIC 사진은 받지 않고 JPG로 바꾸는 방법을 알린다. 저장소는 로그인한 판매자만 받으므로 Firebase 로그인이 끝나기를 기다렸다 올린다(최대 20초). 올리는 동안에는 상품 저장을 막는다.
 
 상세페이지 개편 D1에서 더한 선택 칸 `photoByKind`다. 상품 사진이 무엇을 찍은 것인지 알려 준다. 타입과 이름표는 `packages/shared/src/benchmark.types.ts`가 정본이다.
 
