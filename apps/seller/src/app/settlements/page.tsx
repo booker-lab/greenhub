@@ -1,9 +1,11 @@
 'use client';
 
+import { useSession } from 'next-auth/react';
 import { useState } from 'react';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { PillTabs } from '@/components/PillTabs';
+import { usePayoutAccountStatus } from '@/hooks/usePayoutAccountStatus';
 import { useReceivable } from '@/hooks/useReceivable';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { OrdersTab } from './_components/OrdersTab';
@@ -15,6 +17,8 @@ import { useSettlements } from './_hooks/useSettlements';
 
 export default function SettlementsPage() {
   const [activeTab, setActiveTab] = useState<SettlementTab>('summary');
+  const { data: session } = useSession();
+  const account = usePayoutAccountStatus(session?.user.storeId, session?.user.accessToken);
   const receivable = useReceivable(useSaleRounds());
   const {
     today,
@@ -45,7 +49,9 @@ export default function SettlementsPage() {
           ariaLabel="정산 보기"
         />
 
-        {activeTab === 'summary' && <SummaryTab receivable={receivable} today={today} />}
+        {activeTab === 'summary' && (
+          <SummaryTab receivable={receivable} account={account} today={today} />
+        )}
         {activeTab === 'period' && (
           <PeriodTab
             from={from}
@@ -53,6 +59,7 @@ export default function SettlementsPage() {
             to={to}
             setTo={setTo}
             settlements={settlements}
+            account={account}
             listQuery={listQuery}
             listLoading={listLoading}
             listError={listError}
@@ -66,6 +73,7 @@ export default function SettlementsPage() {
         {activeTab === 'orders' && (
           <OrdersTab
             settlements={settlements}
+            account={account}
             listLoading={listLoading}
             listError={listError}
             fetchSettlements={fetchSettlements}

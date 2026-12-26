@@ -1,7 +1,11 @@
+import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { ButtonLink } from '../../../components/Button';
+import { SUB_BUTTON } from '../../../components/form-parts';
 import { ErrorState, LoadingState } from '../../../components/StateViews';
 import { StatusChip } from '../../../components/StatusChip';
 import { WorkCard } from '../../../components/WorkCard';
+import type { PayoutAccountStatus } from '../../../hooks/usePayoutAccountStatus.state';
 import type { MoneyCount, Receivable } from '../../../lib/receivable';
 import { STATUS_LABEL } from '../_constants';
 import { toKRW } from '../_lib';
@@ -28,12 +32,15 @@ function Row({ label, value, note }: { label: string; value: string; note?: Reac
  */
 export function ReceivableCard({
   receivable,
+  account,
   unfinished,
   loading,
   error,
   onRetry,
 }: {
   receivable: Receivable | null;
+  /** 정산 계좌를 등록했는지. */
+  account: PayoutAccountStatus;
   /** 이번 회차에서 배송이 끝나지 않은 주문 수. 모르면 null, 받지 못했으면 'failed'. */
   unfinished: number | 'failed' | null;
   loading: boolean;
@@ -71,11 +78,20 @@ export function ReceivableCard({
         >
           {toKRW(main.receivable.net)}
         </p>
-        <PayoutLines totals={main} className="mt-1 text-base font-bold" />
+        <PayoutLines totals={main} account={account} className="mt-1 text-base font-bold" />
         {main.payout.dates.length > 1 && main.payout.unknown.count === 0 && (
           <p className="m-0 mt-0.5 text-sm break-keep text-muted-foreground">
             주문마다 입금할 수 있는 날은 ‘주문별 상세’에서 볼 수 있어요.
           </p>
+        )}
+        {account === 'missing' && main.receivable.count + (rest?.receivable.count ?? 0) > 0 && (
+          <ButtonLink
+            render={<Link href="/settings/payout-account" />}
+            variant="light"
+            className={`${SUB_BUTTON} mt-3 w-full`}
+          >
+            정산 계좌 등록
+          </ButtonLink>
         )}
         {states.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1.5">
@@ -124,7 +140,7 @@ export function ReceivableCard({
             <Row
               label="지난 회차에서 받을 돈"
               value={moneyText(rest.receivable)}
-              note={<PayoutLines totals={rest} />}
+              note={<PayoutLines totals={rest} account={account} />}
             />
           )}
           {rest && rest.held.count > 0 && (

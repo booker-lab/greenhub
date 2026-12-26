@@ -4,6 +4,7 @@ import type {
   SettlementPayoutState,
   SettlementStatus,
 } from '@greenhub/shared';
+import type { PayoutAccountStatus } from '../hooks/usePayoutAccountStatus.state';
 
 // 판매자가 받을 돈(work-app-convenience-plan.md Q59). 정산 화면과 "오늘" 화면이 같은 기준을 쓴다.
 // 금액은 서버가 만든 정산(배송 완료 주문마다 1건)의 판매자 지급액을 더하기만 하고, 수수료를 다시 계산하지 않는다.
@@ -119,14 +120,25 @@ export interface PayoutLine {
   net: number | null;
 }
 
+/** 확정된 돈에 쓰는 말. 정산 계좌가 없으면 이체할 수 없으므로 "지금"이라고 하지 않는다. */
+const READY_TEXT: Record<PayoutAccountStatus, { line: string; short: string }> = {
+  registered: { line: '지금 입금할 수 있어요', short: '지금 가능' },
+  missing: { line: '계좌를 등록하면 입금할 수 있어요', short: '계좌 등록 필요' },
+  loading: { line: '정산 계좌를 확인하고 있어요', short: '계좌 확인 중' },
+  error: { line: '정산 계좌를 확인하지 못했어요', short: '계좌 확인 못 함' },
+};
+
 /**
  * 받을 돈을 언제부터 입금할 수 있는지(Q77). 약속한 입금일이 아니라 운영자가 이체할 수 있게 되는 첫날이다.
  * 이전 서버라 상태를 모르는 돈이 있으면 아무 날도 말하지 않는다.
  */
-export function payoutLines({ payout }: Pick<SettlementTotals, 'payout'>): PayoutLine[] {
+export function payoutLines(
+  { payout }: Pick<SettlementTotals, 'payout'>,
+  account: PayoutAccountStatus,
+): PayoutLine[] {
   if (payout.unknown.count > 0) return [];
   const lines: Array<{ text: string; net: number }> = [];
-  if (payout.ready.count > 0) lines.push({ text: '지금 입금할 수 있어요', net: payout.ready.net });
+  if (payout.ready.count > 0) lines.push({ text: READY_TEXT[account].line, net: payout.ready.net });
   const first = readDay(payout.dates[0]);
   if (first) {
     lines.push({
@@ -143,14 +155,17 @@ export function payoutLines({ payout }: Pick<SettlementTotals, 'payout'>): Payou
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
 /** 주문별 목록 한 줄의 입금 상태. 쓸 것이 없으면(취소, 이전 서버, 지급일을 모름) null. */
-export function payoutText({
-  status,
-  payoutState,
-  payableDate,
-  paidAt,
-}: Pick<ReceivableSettlement, 'status' | 'payoutState' | 'payableDate'> & {
-  paidAt?: unknown;
-}): string | null {
+export function payoutText(
+  {
+    status,
+    payoutState,
+    payableDate,
+    paidAt,
+  }: Pick<ReceivableSettlement, 'status' | 'payoutState' | 'payableDate'> & {
+    paidAt?: unknown;
+  },
+  account: PayoutAccountStatus,
+): string | null {
   if (status === 'paid') {
     const paid = typeof paidAt === 'string' ? new Date(paidAt).getTime() : Number.NaN;
     if (Number.isNaN(paid)) return null;
@@ -158,7 +173,7 @@ export function payoutText({
     return day && `${day.text} 지급`;
   }
   if (payoutState === 'held') return '지급 보류';
-  if (payoutState === 'ready') return '지금 가능';
+  if (payoutState === 'ready') return READY_TEXT[account].short;
   if (payoutState !== 'scheduled') return null;
   const day = readDay(payableDate);
   return day ? `${day.text}부터` : '날짜 확인 중';

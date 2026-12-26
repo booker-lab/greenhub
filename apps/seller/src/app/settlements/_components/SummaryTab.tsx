@@ -5,6 +5,7 @@ import { DATE_INPUT, HINT, InfoList } from '@/components/form-parts';
 import { PillTabs } from '@/components/PillTabs';
 import { ErrorState, LoadingState } from '@/components/StateViews';
 import { WorkCard } from '@/components/WorkCard';
+import type { PayoutAccountStatus } from '@/hooks/usePayoutAccountStatus.state';
 import type { UseReceivableResult } from '@/hooks/useReceivable';
 import { summarizeSettlements } from '@/lib/receivable';
 import { usePeriodSettlements } from '../_hooks/usePeriodSettlements';
@@ -27,9 +28,11 @@ function dayText(date: string) {
 /** 정산 첫 화면: 이번 회차 받을 돈 → 기간별 합계. */
 export function SummaryTab({
   receivable,
+  account,
   today,
 }: {
   receivable: UseReceivableResult;
+  account: PayoutAccountStatus;
   today: string;
 }) {
   // 빠른 기간 이름 또는 직접 고른 날짜(YYYY-MM-DD).
@@ -44,6 +47,7 @@ export function SummaryTab({
       <div className="flex min-w-0 flex-col gap-3">
         <ReceivableCard
           receivable={receivable.receivable}
+          account={account}
           unfinished={receivable.unfinished}
           loading={receivable.loading}
           error={receivable.error}

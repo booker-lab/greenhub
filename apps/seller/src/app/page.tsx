@@ -321,7 +321,9 @@ export default function TodayPage() {
               />
             )}
             {wide && ordersReady && <TodayOrdersTable orders={orders} />}
-            {receivableStat === null && <ReceivableSummaryCard {...receivable} />}
+            {receivableStat === null && (
+              <ReceivableSummaryCard {...receivable} account={startChecklist.payoutAccount} />
+            )}
             {round && <TodayRoundProgress round={round} storeId={storeId} />}
             {otherRounds.map((item) => (
               <LinkCard

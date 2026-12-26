@@ -3,6 +3,7 @@
 import { DATE_INPUT, SUB_BUTTON } from '@/components/form-parts';
 import { EmptyState, ErrorState } from '@/components/StateViews';
 import { WorkCard } from '@/components/WorkCard';
+import type { PayoutAccountStatus } from '@/hooks/usePayoutAccountStatus.state';
 import { Button } from '../../../components/Button';
 import type { Settlement, SettlementListQuery } from '../_constants';
 import { downloadCSV, isSameSettlementQuery } from '../_lib';
@@ -15,6 +16,7 @@ interface PeriodTabProps {
   to: string;
   setTo: (v: string) => void;
   settlements: Settlement[];
+  account: PayoutAccountStatus;
   /** 목록·읽는 중·오류가 가리키는 조회 조건. 주문별 탭과 함께 쓴다. */
   listQuery: SettlementListQuery | null;
   listLoading: boolean;
@@ -35,6 +37,7 @@ export function PeriodTab({
   to,
   setTo,
   settlements,
+  account,
   listQuery,
   listLoading,
   listError,
@@ -93,7 +96,7 @@ export function PeriodTab({
             text={`${settlements.length}건 조회됨${hasMore ? ' (더 있음)' : ''}`}
             onDownload={() => downloadCSV(settlements, from, to)}
           />
-          <SettlementTable settlements={settlements} />
+          <SettlementTable settlements={settlements} account={account} />
           {hasMore && (
             <LoadMoreSettlements
               loadedCount={settlements.length}

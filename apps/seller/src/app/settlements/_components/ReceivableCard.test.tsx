@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import type { PayoutAccountStatus } from '../../../hooks/usePayoutAccountStatus.state';
 import { buildReceivable, type ReceivableSettlement } from '../../../lib/receivable';
 import { ReceivableCard } from './ReceivableCard';
 
@@ -31,11 +32,13 @@ const render = (
     error?: string | null;
     empty?: boolean;
     unfinished?: number | 'failed' | null;
+    account?: PayoutAccountStatus;
   } = {},
 ) =>
   renderToStaticMarkup(
     <ReceivableCard
       receivable={props.empty ? null : buildReceivable(rounds, settlements)}
+      account={props.account ?? 'registered'}
       unfinished={props.unfinished ?? null}
       loading={props.loading ?? false}
       error={props.error ?? null}
@@ -64,6 +67,22 @@ describe('이번 회차 받을 돈 카드', () => {
     expect(text).toContain('취소·환불한 주문 1건 · 80,000원');
     expect(text).toContain('이미 받은 돈 1건 · 160,000원');
     expect(text).toContain('지난 회차에서 받을 돈 1건 · 320,000원 지금 입금할 수 있어요');
+  });
+
+  it('정산 계좌가 없으면 지금 입금할 수 있다고 하지 않고 등록할 곳을 보인다', () => {
+    const list = [
+      settlement('b', 'confirmed', 20_000, 'r1'),
+      settlement('e', 'confirmed', 1, null),
+    ];
+    const text = render(list, { account: 'missing' });
+    expect(text).not.toContain('지금 입금할 수 있어요');
+    expect(text).toContain('계좌를 등록하면 입금할 수 있어요');
+    expect(text).toContain('정산 계좌 등록');
+    expect(render(list)).not.toContain('정산 계좌 등록');
+    // 받을 돈이 없으면 재촉하지 않는다.
+    expect(render([settlement('d', 'paid', 1, 'r1')], { account: 'missing' })).not.toContain(
+      '정산 계좌 등록',
+    );
   });
 
   it('날짜가 여럿이면 날짜별 금액을 볼 곳을 알린다', () => {

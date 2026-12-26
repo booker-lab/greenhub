@@ -9,9 +9,18 @@ import {
   type StartChecklist,
 } from '@/app/_components/start-checklist';
 import { usePayoutAccountStatus } from './usePayoutAccountStatus';
+import type { PayoutAccountStatus } from './usePayoutAccountStatus.state';
 import { useStoreProducts } from './useStoreProducts';
 
-const HIDDEN: StartChecklist = { visible: false, allDone: false, items: [] };
+/** 화면이 정산 계좌를 두 번 조회하지 않게 읽은 상태도 함께 준다. */
+export type StartChecklistState = StartChecklist & { payoutAccount: PayoutAccountStatus };
+
+const HIDDEN: StartChecklistState = {
+  visible: false,
+  allDone: false,
+  items: [],
+  payoutAccount: 'loading',
+};
 
 /**
  * 새 가게 시작 체크리스트 상태. 회차 목록은 화면이 이미 부르는 useSaleRounds 결과를 받아
@@ -21,14 +30,14 @@ export function useStartChecklist(
   storeId: string | null | undefined,
   token: string | null | undefined,
   saleRounds: { rounds: ReadonlyArray<unknown>; loading: boolean; error: string | null },
-): StartChecklist {
+): StartChecklistState {
   const products = useStoreProducts(storeId ?? null);
   const payout = usePayoutAccountStatus(storeId, token);
   const roundCount = saleRounds.rounds.length;
 
   return useMemo(() => {
     if (!storeId) return HIDDEN;
-    return buildStartChecklist({
+    const checklist = buildStartChecklist({
       products: readStoreProductsForChecklist({
         hasLoaded: products.hasLoaded,
         loading: products.loading,
@@ -42,6 +51,7 @@ export function useStartChecklist(
       }),
       payout: readPayoutAccountForChecklist(payout),
     });
+    return { ...checklist, payoutAccount: payout };
   }, [
     storeId,
     payout,

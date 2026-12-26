@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { PillTabs } from '@/components/PillTabs';
 import { EmptyState, ErrorState, LoadingState } from '@/components/StateViews';
+import type { PayoutAccountStatus } from '@/hooks/usePayoutAccountStatus.state';
 import type { Settlement, SettlementFilterKey, SettlementStatus } from '../_constants';
 import { SETTLEMENT_FILTER_TABS } from '../_constants';
 import { downloadCSV } from '../_lib';
@@ -11,6 +12,7 @@ import { SettlementListHead, SettlementTable } from './SettlementTable';
 
 interface OrdersTabProps {
   settlements: Settlement[];
+  account: PayoutAccountStatus;
   listLoading: boolean;
   listError: string;
   // status 필터 fetch 배선(T3). 'all' → status 미전달(전체 조회, 기존 동작 유지).
@@ -23,6 +25,7 @@ interface OrdersTabProps {
 
 export function OrdersTab({
   settlements,
+  account,
   listLoading,
   listError,
   fetchSettlements,
@@ -68,7 +71,7 @@ export function OrdersTab({
             text={`${settlements.length}건${hasMore ? ' (더 있음)' : ''}`}
             onDownload={() => downloadCSV(settlements, '', '')}
           />
-          <SettlementTable settlements={settlements} />
+          <SettlementTable settlements={settlements} account={account} />
           {hasMore && (
             <LoadMoreSettlements
               loadedCount={settlements.length}
