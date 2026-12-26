@@ -59,6 +59,9 @@ export function useOrders(): UseOrdersResult {
   // session/user scope: 이전 사용자의 주문이 새 scope 결과로 노출되지 않게 한다.
   // useAddresses의 token scope 격리와 동일한 계약이다.
   const prevScopeRef = useRef<string | null>(null);
+  const userId = session?.user?.id;
+  const token = session?.user?.accessToken;
+  const scopeKey = userId && token ? `${userId}\0${token}` : null;
 
   const refetch = useCallback(() => {
     setTick((t) => t + 1);
@@ -67,9 +70,6 @@ export function useOrders(): UseOrdersResult {
   useEffect(() => {
     // tick은 의도적인 수동 refetch 트리거다: 아래 void 참조로 effect와 명시적으로 연결한다.
     void tick;
-    const userId = session?.user?.id;
-    const token = session?.user?.accessToken;
-    const scopeKey = userId && token ? `${userId}\0${token}` : null;
     if (!userId || !token || !scopeKey) {
       prevScopeRef.current = null;
       setOrders([]);
@@ -116,7 +116,11 @@ export function useOrders(): UseOrdersResult {
     return () => {
       cancelled = true;
     };
-  }, [session?.user?.id, session?.user?.accessToken, tick]);
+  }, [userId, token, scopeKey, tick]);
 
+  // 로그인이 바뀐 첫 그리기에는 아직 앞 손님의 주문을 가지고 있다. 위에서 비우기 전에도 돌려주지 않는다.
+  if (prevScopeRef.current !== scopeKey) {
+    return { orders: [], loading: scopeKey !== null, error: null, refetch };
+  }
   return { orders, loading, error, refetch };
 }

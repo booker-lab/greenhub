@@ -290,6 +290,9 @@ test('5. auth/token loss는 이전 사용자의 protected 목록·readIds·error
   assert.ok(harness.get().readIds.has('notif-a1'));
 
   harness.setSession(null);
+  // 상태를 비우기 전의 첫 그리기에서도 앞 손님의 알림을 주지 않는다.
+  harness.render();
+  assert.deepEqual([harness.get().notifications, harness.get().loading], [[], false]);
   await harness.settle();
 
   assert.deepEqual(harness.get().notifications, []);
@@ -299,6 +302,16 @@ test('5. auth/token loss는 이전 사용자의 protected 목록·readIds·error
 });
 
 // 6. A -> B stale response blocked
+test('6. account A → B 전환의 첫 그리기는 A의 알림 대신 불러오는 중이다', async () => {
+  const harness = mountHook({ session: USER_A, fetchImpl: async () => okItems([notifA1]) });
+  await harness.settle();
+  assert.deepEqual(harness.get().notifications, [notifA1]);
+
+  harness.setSession(USER_B);
+  harness.render();
+  assert.deepEqual([harness.get().notifications, harness.get().loading], [[], true]);
+});
+
 test('6. account A → B 전환에서 늦은 A 응답이 B state를 덮지 않는다', async () => {
   const first = deferred();
   const second = deferred();
@@ -430,7 +443,7 @@ test('hook은 userId+token scope·sequence race guard·tick refetch 계약을 �
   assert.match(hookSource, /requestSequenceRef/);
   assert.match(hookSource, /requestSequenceRef\.current !== requestId/);
   assert.match(hookSource, /void\s+tick/);
-  assert.match(hookSource, /\[\s*session\?\.user\?\.id,\s*session\?\.user\?\.accessToken,\s*tick\s*\]/);
+  assert.match(hookSource, /\[userId, token, scopeKey, tick\]/);
   assert.match(hookSource, /gh_read_notifications/);
   assert.match(hookSource, /readKeyFor\(userId\)/);
   assert.match(hookSource, /LEGACY_READ_KEY/);

@@ -362,13 +362,15 @@ export function useOrderStatus(
     };
   }, [orderId, accessToken, userId, checkPendingPayment, watchDelivery, awaitLatePayment]);
 
-  // 계정이 바뀐 첫 그리기에는 아직 앞 손님의 주문을 가지고 있다. 위에서 비우기 전에도 보이지 않게 불러오는 중으로 본다.
-  if (userId && readerRef.current !== null && readerRef.current !== userId) {
+  // 로그아웃했거나 계정이 바뀐 첫 그리기에는 아직 앞 손님의 주문을 가지고 있다. 위에서 비우기 전에도 돌려주지 않는다.
+  // 로그인을 확인하는 동안(accessToken이 undefined)에는 같은 손님일 수 있어 그대로 둔다.
+  const signedOut = orderId !== null && accessToken !== undefined && !accessToken;
+  if (signedOut || (userId && readerRef.current !== null && readerRef.current !== userId)) {
     return {
       order: null,
-      loading: true,
-      error: null,
-      status: 'loading',
+      loading: !signedOut,
+      error: signedOut ? getOrderDetailReadErrorMessage('auth') : null,
+      status: signedOut ? 'auth' : 'loading',
       pollingExpired: false,
       checkedAt: null,
       refetch,

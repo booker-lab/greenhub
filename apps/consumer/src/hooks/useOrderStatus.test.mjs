@@ -305,7 +305,8 @@ test('다른 계정으로 바뀌면 새로 읽기 전부터 앞 손님의 주문
   harness.signIn('user-a', 'token-a2');
   await harness.settle();
   assert.equal(harness.get().order?.status, 'ACCEPTED');
-  harness.signIn(undefined, null);
+  const signedOut = harness.signIn(undefined, null);
+  assert.deepEqual([signedOut.order, signedOut.loading, signedOut.status], [null, false, 'auth']);
   await harness.settle();
   assert.deepEqual([harness.get().order, harness.get().status], [null, 'auth']);
   server.status = 503;

@@ -285,7 +285,7 @@ test('stale 응답은 더 최신 refetch 결과를 덮지 않는다', async () =
 
 test('refetch trigger가 fetch effect에 연결되어 dead tick이 아니다', () => {
   assert.doesNotMatch(hookSource, /_tick/);
-  assert.match(hookSource, /\[\s*session\?\.user\?\.id,\s*session\?\.user\?\.accessToken,\s*tick\s*\]/);
+  assert.match(hookSource, /\[userId, token, scopeKey, tick\]/);
   // dummy state를 effect와 명시적으로 연결한다: warning 억제(biome-ignore)로 끝내지 않는다.
   assert.match(hookSource, /void\s+tick/);
   assert.doesNotMatch(hookSource, /biome-ignore.*useExhaustiveDependencies/);
@@ -328,6 +328,9 @@ test('user/token scope 변경은 이전 사용자의 주문을 재사용하지 �
   assert.deepEqual(harness.get().orders, [orderA]);
 
   harness.setSession(userB);
+  // 상태를 비우기 전의 첫 그리기에서도 앞 손님의 주문을 주지 않는다.
+  harness.render();
+  assert.deepEqual([harness.get().orders, harness.get().loading], [[], true]);
   await harness.settle();
 
   assert.ok(calls.some((c) => c.url === `${API_BASE_URL}/orders?userId=user-2`));
@@ -367,6 +370,8 @@ test('session 소멸(logout)은 이전 주문 잔재를 비운다', async () => 
   assert.deepEqual(harness.get().orders, [orderA]);
 
   harness.setSession(null);
+  harness.render();
+  assert.deepEqual([harness.get().orders, harness.get().loading], [[], false]);
   await harness.settle();
 
   assert.deepEqual(harness.get().orders, []);
