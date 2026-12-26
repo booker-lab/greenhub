@@ -33,7 +33,12 @@ import {
 } from './_hooks/useOrderDetail.recovery';
 import { useOrderDetailActions } from './_hooks/useOrderDetailActions';
 import { useOrderOperations } from './_hooks/useOrderOperations';
-import { describeSellerCancelRefund, READONLY_STATUSES } from './_lib';
+import {
+  describeCancelTarget,
+  describeSellerCancelRefund,
+  READONLY_STATUSES,
+  summarizeOrderProducts,
+} from './_lib';
 import { wantsCancel } from './cancel-link';
 import { holdReleaseMessage, resolveOrderDetailActions } from './order-actions';
 
@@ -427,6 +432,7 @@ function OrderDetailContent({ orderId }: { orderId: string }) {
         actionLoading={actionLoading}
         actionError={actionError}
         title={isHeld ? '주문 취소·환불' : undefined}
+        target={describeCancelTarget(order, summarizeOrderProducts(order) ?? productName)}
         note={describeSellerCancelRefund(order)}
         onClose={() => {
           setShowCancelModal(false);

@@ -143,3 +143,12 @@ export function toTelHref(phone: string): string | null {
   if (!digits) return null;
   return `tel:${trimmed.startsWith('+') ? '+' : ''}${digits}`;
 }
+
+/** 취소 창 맨 위에 어느 주문인지 적는다. 주문 여러 개를 오가다 다른 손님의 주문을 취소하는 실수를 막는다. */
+export function describeCancelTarget(
+  order: Pick<Order, 'id' | 'orderNumber' | 'buyerName'>,
+  productSummary: string | null,
+): string {
+  const number = order.orderNumber ?? `#${order.id.slice(-8).toUpperCase()}`;
+  return [`주문 ${number}`, displayBuyerName(order), productSummary].filter(Boolean).join(' · ');
+}
