@@ -110,7 +110,7 @@ proof나 production deployment·activation·first live round를 의미하지 않
 
 - 현재·지난 회차 조회는 `OPEN`, `SCHEDULED`, `CLOSED`, `COMPLETED` 중 소비자 노출 가능한 회차와 회차 상품을 반환한다.
 - 상품 상세는 `round` 파라미터가 있으면 해당 회차 상품과 구매 가능 상태를 함께 반환한다.
-- 장바구니 검증 API는 회차 상태, 가격, 판매 가능 수량, 이천시 배송 가능 여부를 서버 기준으로 재검증한다.
+- 장바구니 검증 API는 회차 상태, 가격, 판매 가능 수량, 이천시 배송 가능 여부, 1인 상한을 서버 기준으로 재검증한다. 1인 상한은 주문 만들기와 같은 수량(결제 완료 + 결제 대기)과 문구로 판정하고 넘으면 409다(2026-12-26). 확인 요청에는 결제 시도 ID가 없으므로, 같은 상품을 같은 수량으로 잡아 둔 결제 대기 예약이 있으면 그 결제를 이어 가는 것으로 보고 빼고 센다. 이어 가는 것이 아니면 주문 만들기가 거절한다(`round-order-extras.flow.spec.ts`).
 - 주문 생성 API는 같은 회차의 주문 상품 배열, 배송 주소, 배송 연락용 전화번호, 유입 값을 받는다. 손님이 온 곳(`acquisition.source`)은
   `carrot`·`instagram`·`kakao`·`direct`·`unknown`이고 그 밖의 값은 400이다(`docs/specs/api/orders.md` §5). Pilot은
   `MARKETING_NOT_USED_IN_PILOT`이므로 마케팅 동의 field를 이 계약의 사용 범위로 정의하지 않는다.

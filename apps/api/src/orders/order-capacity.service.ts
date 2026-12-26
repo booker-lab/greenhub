@@ -462,14 +462,59 @@ export class OrderCapacityService {
       nowMillis,
     );
     for (const item of itemRecords) {
-      const limit = resolvePerCustomerItemLimit(item.data);
-      if (limit === null) throw new ConflictException(ITEM_STATE_INVALID_MESSAGE);
-      const alreadyOwned = owned.get(item.input.roundItemId) ?? { held: 0, paid: 0 };
-      if (alreadyOwned.held + alreadyOwned.paid + item.input.quantity > limit) {
-        throw new ConflictException(
-          perCustomerItemLimitMessage(item.data['productNameSnapshot'], limit, alreadyOwned),
+      this.assertWithinCustomerItemLimit(item, owned.get(item.input.roundItemId));
+    }
+  }
+
+  private assertWithinCustomerItemLimit(
+    item: { input: RoundItemInput; data: Record<string, any> },
+    owned: CustomerOwnedQuantity = { held: 0, paid: 0 },
+    resumable = 0,
+  ) {
+    const limit = resolvePerCustomerItemLimit(item.data);
+    if (limit === null) throw new ConflictException(ITEM_STATE_INVALID_MESSAGE);
+    if (owned.held + owned.paid - resumable + item.input.quantity > limit) {
+      throw new ConflictException(
+        perCustomerItemLimitMessage(item.data['productNameSnapshot'], limit, owned),
+      );
+    }
+  }
+
+  /**
+   * 장바구니 확인의 1인 상한. 주문 만들기와 같은 수량·문구로 판정하고 아무것도 쓰지 않는다. 확인 요청에는 결제 시도
+   * ID가 없어 지금 이어 가려는 예약을 가려낼 수 없다. 같은 상품을 같은 수량으로 잡아 둔 결제 대기 예약이 있으면 그
+   * 결제를 이어 가는 것으로 보고 하나를 뺀다. 이어 가는 것이 아니면 주문 만들기가 다시 판정한다. 앱이 묶음과 상품별
+   * 확인의 결과를 맞춰 쓰므로 상품마다 따로 정한다.
+   */
+  async assertCartWithinCustomerLimits(
+    input: { storeId: string; roundId: string; userId: string },
+    items: Array<{ input: RoundItemInput; data: Record<string, any> }>,
+    nowMillis: number,
+  ): Promise<void> {
+    const docs = (await this.customerRoundReservationsQuery(input).get()).docs as Array<{
+      id: string;
+      data(): unknown;
+    }>;
+    const owned = this.customerOwnedItemQuantities(
+      docs,
+      { storeId: input.storeId, idempotencyKey: '' },
+      '',
+      nowMillis,
+    );
+    for (const item of items) {
+      const { roundItemId, quantity } = item.input;
+      const resuming = docs.some((doc) => {
+        const held = doc.data() as Partial<ReservationRecord>;
+        return (
+          held.storeId === input.storeId &&
+          held.status === 'HELD' &&
+          new Date(held.expiresAt ?? '').getTime() > nowMillis &&
+          (held.items ?? []).some(
+            (line) => line.roundItemId === roundItemId && line.quantity === quantity,
+          )
         );
-      }
+      });
+      this.assertWithinCustomerItemLimit(item, owned.get(roundItemId), resuming ? quantity : 0);
     }
   }
 

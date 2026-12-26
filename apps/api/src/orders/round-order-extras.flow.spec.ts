@@ -370,3 +370,93 @@ describe('장바구니 확인도 옵션 필수를 같은 판정으로 막는다'
     ).resolves.toMatchObject({ ok: true });
   });
 });
+
+describe('장바구니 확인의 1인 상한', () => {
+  const NOW = Date.parse('2026-07-15T03:00:00.000+09:00');
+  const line = (quantity: number, roundItemId = 'round-item-1') => ({
+    roundItemId,
+    quantity,
+    optionChoiceIds: ['basic', 'none'],
+  });
+  const dto = (...roundItems: RecordData[]) => request({ roundItems }) as never;
+  const reservation = (status: string, quantity: number, overrides: RecordData = {}) => ({
+    id: 'old',
+    roundId: 'round-1',
+    storeId: 'store-round',
+    userId: 'user-1',
+    status,
+    idempotencyKey: 'checkout:old-attempt',
+    expiresAt: new Date(NOW + 10 * 60_000).toISOString(),
+    items: [{ roundItemId: 'round-item-1', quantity }],
+    ...overrides,
+  });
+
+  /** 판매 한도 10개라 1인 상한은 5개다. */
+  function world(old?: RecordData) {
+    const data = seed(old ? { 'checkoutReservations/old': old } : {}) as Record<string, RecordData>;
+    data['saleRoundItems/round-item-1']['saleLimitQuantity'] = 10;
+    data['saleRoundItems/round-item-2'] = {
+      ...data['saleRoundItems/round-item-1'],
+      id: 'round-item-2',
+      productNameSnapshot: '만천홍',
+    };
+    const { firestore } = makeFirestore(data);
+    const orders = makeService(firestore);
+    const cart = new OrdersCreateService(
+      firestore as never,
+      {} as never,
+      new OrderCapacityService(firestore as never),
+      orders,
+    );
+    const messageOf = (work: Promise<unknown>) =>
+      work.then(
+        () => null,
+        (error: Error & { status?: number }) => [error.status, error.message],
+      );
+    return {
+      check: (...items: RecordData[]) =>
+        messageOf(cart.validateCart('store-round', 'user-1', dto(...items))),
+      order: (...items: RecordData[]) =>
+        messageOf(orders.create('store-round', 'user-1', dto(...items))),
+    };
+  }
+
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'], now: NOW });
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it.each<[string, RecordData | undefined, number]>([
+    ['한 번에 담은 수량', undefined, 6],
+    ['이미 결제한 수량과 합친 수량', reservation('CONSUMED', 5), 1],
+    ['결제 대기 수량과 합친 수량', reservation('HELD', 3), 4],
+  ])('%s이 상한을 넘으면 주문 만들기와 같은 답을 준다', async (_label, old, quantity) => {
+    const { check, order } = world(old);
+    const refused = await check(line(quantity));
+    expect(refused).toEqual([409, expect.stringContaining('한 분당 5개까지 주문할 수 있어요.')]);
+    expect(await order(line(quantity))).toEqual(refused);
+    // 장바구니는 160자까지만 그대로 보여 준다.
+    expect((refused![1] as string).length).toBeLessThanOrEqual(160);
+  });
+
+  it('상한 안이거나 풀린 예약이면 통과한다', async () => {
+    expect(await world().check(line(5))).toBeNull();
+    expect(await world(reservation('CONSUMED', 3)).check(line(2))).toBeNull();
+    expect(await world(reservation('RELEASED', 5)).check(line(5))).toBeNull();
+    const expired = reservation('HELD', 5, { expiresAt: new Date(NOW).toISOString() });
+    expect(await world(expired).check(line(5))).toBeNull();
+    expect(await world(reservation('CONSUMED', 5, { userId: 'user-2' })).check(line(5))).toBeNull();
+  });
+
+  it('결제창을 닫고 같은 수량으로 돌아온 손님은 막지 않아 그 결제를 이어 갈 수 있다', async () => {
+    const { check } = world(reservation('HELD', 3));
+    expect(await check(line(3))).toBeNull();
+    // 다른 상품을 함께 담아도 묶음과 상품별 확인의 결과가 같다.
+    expect(await check(line(3), line(1, 'round-item-2'))).toBeNull();
+    expect(await check(line(1, 'round-item-2'))).toBeNull();
+  });
+
+  it('자리가 없으면 상한보다 마감 안내가 먼저다', async () => {
+    expect(await world().check(line(11))).toEqual([409, '회차 상품 수량이 마감되었습니다.']);
+  });
+});
