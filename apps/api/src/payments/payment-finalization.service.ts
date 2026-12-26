@@ -51,6 +51,7 @@ import {
   readFinalizationRefundMarker,
   RefundInFlightException,
 } from './_lib/refund-ownership';
+import { PAYMENT_LOOKUP_FAILED_TYPE, paymentLookupIssueKey } from './_lib/finished-lookup-issue';
 import { tidyFinishedRefundIssues } from './_lib/finished-refund-issue';
 import { customerOrderLabel } from '../notifications/customer-order-label';
 import {
@@ -144,21 +145,26 @@ export class PaymentFinalizationService {
     if (!orderSnap.exists) return;
     const order = orderSnap.data() as Record<string, unknown>;
     const failure = this.safeLookupFailure(error);
-    await this.issueWriter.createOrMergeIssue({
+    const issue = {
       storeId: textField(order['storeId']),
       orderId,
       paymentId: orderId,
-      type: 'PAYMENT_LOOKUP_FAILED',
+      type: PAYMENT_LOOKUP_FAILED_TYPE,
       severity: 'critical',
       title: '결제 조회 최종 실패',
-      message: '결제 상태를 확인하지 못해 운영 확인이 필요합니다.',
-      idempotencyKey: `payment-lookup-failed:${orderId}`,
+      message:
+        '결제사에 물어보지 못해 결제가 됐는지 아직 몰라요. 1분마다 다시 확인하고, 확인되면 이 기록도 저절로 닫혀요.',
+      idempotencyKey: paymentLookupIssueKey(orderId),
       latestSnapshot: {
         orderStatus: order['status'] ?? null,
         failureStage: 'payment_lookup',
         providerStatus: failure.status,
         providerType: failure.type,
       },
+    };
+    // 결제사가 멈추면 기다리던 주문마다 기록이 한꺼번에 열린다. 알림은 30분에 한 번만 보낸다.
+    await this.issueWriter.createOrMergeIssue(issue, undefined, {
+      alertDedupeKey: PAYMENT_LOOKUP_FAILED_TYPE,
     });
   }
 

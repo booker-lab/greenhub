@@ -42,6 +42,7 @@ import {
   autoResolvePatch,
   closeFinishedRefundIssue,
 } from './_lib/finished-refund-issue';
+import { closeFinishedLookupIssue, PAYMENT_LOOKUP_FAILED_TYPE } from './_lib/finished-lookup-issue';
 import { isEndedProviderPayment, readProviderPaymentOutcome } from './_lib/provider-payment-outcome';
 import {
   isStoppedCancellation,
@@ -542,6 +543,7 @@ export class PaymentsService {
         ['멈춘 취소 알림', () => this.runReportStalledCancellations()],
         ['끝난 취소 기록 닫기', () => this.runCloseFinishedStalledCancellations()],
         ['끝난 환불 기록 닫기', () => this.runCloseFinishedRefundIssues()],
+        ['끝난 결제 조회 기록 닫기', () => this.runCloseFinishedLookupIssues()],
         ['늦은 결제 확인', () => this.runReconcileCancelledOrderPayments()],
       ];
       let firstError: { error: unknown } | null = null;
@@ -776,6 +778,25 @@ export class PaymentsService {
       }
     });
     if (closed > 0) this.logger.log(`[LatePaymentScheduler] 끝난 환불의 기록 ${closed}건을 닫음`);
+  }
+
+  /** 결제사가 멈춘 동안 열린 조회 실패 기록을 그 뒤 결제사 확인이 끝났으면 닫는다. */
+  private async runCloseFinishedLookupIssues() {
+    const snap = await this.firestore
+      .collection('operationIssues')
+      .where('type', '==', PAYMENT_LOOKUP_FAILED_TYPE)
+      .where('status', '==', 'OPEN')
+      .get();
+    if (snap.empty) return;
+    let closed = 0;
+    await runWithConcurrency(snap.docs, LATE_PAYMENT_CONCURRENCY, async (doc: any) => {
+      try {
+        if (await closeFinishedLookupIssue(this.firestore, String(doc.id))) closed += 1;
+      } catch (error) {
+        this.logLatePaymentError('끝난 조회 기록 닫기', textField(doc.data()['orderId']), error);
+      }
+    });
+    if (closed > 0) this.logger.log(`[LatePaymentScheduler] 끝난 조회의 기록 ${closed}건을 닫음`);
   }
 
   private async closeFinishedStalledCancellation(issueId: string, orderId: string) {
