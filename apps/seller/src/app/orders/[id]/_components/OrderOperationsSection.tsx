@@ -2,7 +2,6 @@
 
 import {
   isNonRedeliverableHoldReason,
-  type OperationIssueActionType,
   type OperationIssueStatus,
   type Order,
 } from '@greenhub/shared';
@@ -11,10 +10,13 @@ import { LoadingButton } from '../../../../components/Button';
 import { STATUS_LABEL } from '../../_constants';
 import { HOLD_REASON_LABEL } from '../delivery-hold-form';
 import {
-  describeIssue,
   getAllowedOperationAction,
-  ISSUE_LABELS,
+  issueDescription,
+  issueTitle,
   type OrderOperationIssue,
+  RESEND_SMS_CHECK_GUIDE,
+  type ReadableActionType,
+  unreadableIssuesMessage,
 } from '../operation-issues';
 import { Row } from './OrderRow';
 
@@ -37,7 +39,8 @@ const STATUS_LABELS: Record<OperationIssueStatus, string> = {
   RESOLVED: '해결',
   DISMISSED: '종료',
 };
-const ACTION_LABELS: Record<OperationIssueActionType, string> = {
+const ACTION_LABELS: Record<ReadableActionType, string> = {
+  UNKNOWN: '다른 조치',
   RETRY_REFUND: '환불 재시도',
   RESEND_SMS: '문자 재발송',
 };
@@ -174,13 +177,13 @@ function IssueCard({
             className={TEXT}
             style={{ fontSize: 'var(--font-size-sm)', fontWeight: 'var(--fw-bold)' }}
           >
-            {ISSUE_LABELS[issue.type]}
+            {issueTitle(issue)}
           </p>
           <p
             className={TEXT}
             style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
           >
-            {describeIssue(issue.type, role)}
+            {issueDescription(issue, role)}
           </p>
         </div>
         <StatusDot tone={TONE[issueColor(issue)]}>{STATUS_LABELS[issue.status]}</StatusDot>
@@ -236,6 +239,14 @@ function IssueCard({
 
       {allowedAction && (
         <>
+          {allowedAction === 'RESEND_SMS' && (
+            <p
+              className={`${TEXT} mt-3 break-keep`}
+              style={{ fontSize: 'var(--font-size-sm)', fontWeight: 'var(--fw-bold)' }}
+            >
+              {RESEND_SMS_CHECK_GUIDE}
+            </p>
+          )}
           <LoadingButton
             measured
             variant={actionVariant}
@@ -261,6 +272,7 @@ function IssueCard({
 export function OrderOperationsSection({
   order,
   issues,
+  unreadableCount = 0,
   loading,
   actionIssueId,
   error,
@@ -270,6 +282,7 @@ export function OrderOperationsSection({
 }: {
   order: Order;
   issues: OrderOperationIssue[];
+  unreadableCount?: number;
   loading: boolean;
   actionIssueId: string | null;
   error: string | null;
@@ -387,7 +400,16 @@ export function OrderOperationsSection({
             {error}
           </p>
         )}
-        {!loading && issues.length === 0 && (
+        {unreadableCount > 0 && (
+          <p
+            className={`${TEXT} mb-3`}
+            role="alert"
+            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-danger)' }}
+          >
+            {unreadableIssuesMessage(unreadableCount)}
+          </p>
+        )}
+        {!loading && !error && issues.length === 0 && unreadableCount === 0 && (
           <p
             className={TEXT}
             style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}

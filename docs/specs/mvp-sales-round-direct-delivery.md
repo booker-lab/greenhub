@@ -61,6 +61,7 @@ proof나 production deployment·activation·first live round를 의미하지 않
 - 결제 성공은 `HELD → CONSUMED`로 예약·주문 카운터를 한 번만 이동한다. 실패·시간 초과는 `HELD` 카운터를, 결제 후 취소는 `CONSUMED` 카운터를 각각 한 번만 반환한다.
 - 같은 `roundItemId`를 한 요청에 두 번 제출하면 합산하지 않고 잘못된 요청으로 거부한다.
 - 같은 고객이 같은 회차에서 동시에 가질 수 있는 만료 전 `HELD` 예약은 3건이다(`MAX_ACTIVE_CHECKOUT_HOLDS_PER_USER_ROUND`, 4번째는 409).
+- 같은 고객이 같은 회차에서 결제 없이 만료된 예약이 3번 쌓이면 마지막 만료부터 1시간 동안 새 예약을 409로 거절한다(2026-12-25 사용자 결정, 세부는 `docs/specs/api/orders.md` §5).
 - 1인 상한(#546): 같은 고객·회차·품목의 만료 전 `HELD`와 `CONSUMED` 예약 수량 합이 상한을 넘으면 409로 거부한다. 상한은 회차 품목 `maxQuantityPerCustomer`(1 이상 정수), 없으면 품목 판매 한도의 절반 올림(최소 1)이다(`apps/api/src/orders/order-capacity.service.ts` `resolvePerCustomerItemLimit`). 결제 재시도 때 이전 `HELD` 예약도 합산되므로 만료(15분) 전에는 재시도가 이 409를 받을 수 있다.
 - 15분 이후 늦은 결제가 확인되면 서버가 회차 상태와 한도를 재검증하고, 수용 불가 시 포트원 취소 API로 전액 환불한다.
 
@@ -92,6 +93,7 @@ proof나 production deployment·activation·first live round를 의미하지 않
 - 해결된 같은 원인이 재발하면 최신 안전 스냅샷을 병합하고 항목을 다시 연다.
 - 예외 유형별 허용 action만 실행하며, 동시 조치는 claim을 획득한 한 요청만 외부 동작을 수행한다.
 - 조치 실행 전 최신 결제·주문 상태를 다시 검증하고, 담당자·시각·결과·실패 사유를 감사 기록으로 남긴다.
+- 목록 응답은 안전한 필드만 싣는다. 기록 제목 `title`(코드가 정한 고정 문구)과, 가게 목록의 열린 기록에는 주문번호 `orderNumber`도 싣는다(2026-12-25). `CUSTOMER_NOTICE_FAILED`는 경우(모두 실패·보냈는지 모름·전달되지 않음)마다 할 일이 달라 고정 본문 `message`도 싣고, 판매자 앱은 이 제목·본문을 고정 설명보다 먼저 쓰며 문자 재발송 앞에 알리고 전송 내역을 먼저 보라고 알린다. 판매자 앱은 모르는 종류의 기록도 버리지 않고 "확인이 필요한 기록"으로 제목·주문번호와 함께 보이며, 조치·닫기 버튼은 아는 종류에만 둔다. 형식이 깨진 열린 기록은 "운영 기록 n건을 읽지 못했어요"로 센다(`apps/seller/src/app/orders/[id]/operation-issues.ts`).
 - 자동으로 닫히지 않는 기록은 사람이 메모와 함께 닫는다(#510). `POST /stores/:storeId/operation-issues/:issueId/resolve`에 `{ memo }`를 보내며, 메모는 공백만이 아닌 1~200자 한 줄(줄바꿈·제어문자 불가)이다. 판매자는 자기 가게 기록만, 관리자는 모든 가게 기록을 닫는다. `PROVIDER_REVERSAL_DETECTED`(정산 보류를 푸는 기록)와 `AUTO_REFUND_FAILED`·`FINALIZATION_REFUND_FAILED`·`ORDER_CANCELLATION_STALLED`(고객 환불 미확정 기록)는 관리자만 닫고 판매자는 403이다. 닫으면 `status: RESOLVED`(`DISMISSED`는 쓰지 않는다)와 `resolution { method: MANUAL, actorId, actorRole, memo, resolvedAt }`을 기록하고 `resolutionHistory`에 덧붙인다. 이미 닫힌 기록은 그대로 돌려주고, 환불 재시도·문자 재발송 claim이 유효하면 409로 거부한다. 같은 원인이 다시 생겨 기록이 열리면 `resolution`은 비우고 `resolutionHistory`는 남긴다(`apps/api/src/operations/operations.service.ts` `resolveIssueForStore`, `operations-manual-resolve.spec.ts`).
 - lease 만료 뒤 새 claimant가 생길 수 있는 action은 외부 환불·문자 호출 직전과 성공·실패
   기록에서 fresh owner token을 확인해, stale worker가 외부 side effect·claim clear·최신
@@ -121,6 +123,7 @@ proof나 production deployment·activation·first live round를 의미하지 않
 - 셀러는 회차 목록 조회, 회차 생성·수정, 이전 회차 복사, 상태 전환, 공유 링크 조회를 수행한다.
 - 셀러 회차 목록은 공개 목록과 같은 자동 상태 계산(주문 시작·마감 시각, 한도)을 반영해 보여 주고 저장하지 않는다.
 - 회차 편집은 주문 기간, 경매일, 배송 시간, 활성 배송 지역, 배송지 한도, 상품 수량 한도, 포함 상품과 회차 가격을 한 요청 단위로 검증한다.
+- 회차 수정 요청(`PATCH /stores/:storeId/sale-rounds/:roundId`)은 선택 칸 `expectedUpdatedAt`(편집 화면이 읽은 회차의 `updatedAt`)을 받는다. 지금 저장된 값과 다르면 아무것도 바꾸지 않고 409로 알리고, 칸이 없으면 비교하지 않는다. 판매자 회차 상세는 이 칸을 늘 보내므로 API를 먼저 배포한다.
 - 회차 완료 전환은 배송 보류 주문이 없는지 확인한다.
 - `확인 필요` API는 결제 재조회, 환불 재시도, 문자 재발송, 고객 전화 연결 기록, 수동 해결 처리를 제공한다.
 
@@ -170,7 +173,8 @@ proof나 production deployment·activation·first live round를 의미하지 않
 ## 셀러·드라이버 화면 계약
 
 - 셀러 하단 메뉴에는 주문, 회차, 상품, 준비, 설정을 둔다.
-- 회차 목록은 작성 중, 판매 예정, 판매 중, 주문 마감, 배송 완료 상태와 주문·판매 수량을 보여준다.
+- 회차 목록은 작성 중, 판매 예정, 판매 중, 주문 마감, 배송 완료 상태와 주문·판매 수량을 보여준다. 회차 취소가 멈춘 회차는 카드의 문제 상자 제목이 "회차 취소가 끝나지 않았어요"이고 회차 상세로 보낸다.
+- 회차 상세와 준비 물량은 화면이 보이는 동안 1분마다, 화면에 돌아오면 바로 조용히 다시 읽는다. 회차 상세는 저장하지 않은 입력이나 열린 확인창이 있으면 다시 읽지 않는다. 읽지 못하면 이전 값을 그대로 둔다. 구매 목록에는 수량을 읽은 때를 "1월 25일 07:02 기준"처럼 적는다.
 - 회차 편집 화면은 이전 회차 복사와 공유 링크 복사를 제공한다. 링크를 올릴 곳(당근·인스타그램·카카오톡 채널, 처음은 당근)을 고르면 그 수단의 대표·상품 링크가 나온다. 수단마다 `utm_source`만 다르고, 저장되는 `carrotLandingUrl`은 그대로다(2026-12-25 사용자 결정 Q115).
 - 셀러 주문 상세는 손님이 온 곳을 "온 곳" 한 줄로 보인다. 값이 없거나 모르면 "알 수 없음"이다.
 - 셀러 주문 화면은 배송 보류와 확인 필요 건수를 업무 우선순위로 보여준다.

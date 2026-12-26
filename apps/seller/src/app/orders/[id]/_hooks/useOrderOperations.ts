@@ -5,6 +5,7 @@ import { useSession } from 'next-auth/react';
 import { useCallback, useEffect, useState } from 'react';
 import { apiJson } from '@/lib/api';
 import {
+  countUnreadableOperationIssues,
   getAllowedOperationAction,
   type OrderOperationIssue,
   readOperationIssue,
@@ -13,6 +14,8 @@ import {
 
 interface UseOrderOperationsResult {
   issues: OrderOperationIssue[];
+  /** 형식이 깨져 보일 수 없는 기록 수 */
+  unreadableCount: number;
   loading: boolean;
   actionIssueId: string | null;
   error: string | null;
@@ -43,6 +46,7 @@ export function useOrderOperations(
   const { data: session } = useSession();
   const token = session?.user.accessToken ?? '';
   const [issues, setIssues] = useState<OrderOperationIssue[]>([]);
+  const [unreadableCount, setUnreadableCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [actionIssueId, setActionIssueId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -62,6 +66,7 @@ export function useOrderOperations(
   const reload = useCallback(async () => {
     if (!storeId || !orderId || !token) {
       setIssues([]);
+      setUnreadableCount(0);
       setLoading(false);
       return;
     }
@@ -74,6 +79,7 @@ export function useOrderOperations(
         token,
       );
       setIssues(readOperationIssueList(payload, { storeId, orderId }));
+      setUnreadableCount(countUnreadableOperationIssues(payload, { storeId, orderId }));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : '운영 기록을 불러오지 못했습니다.');
     } finally {
@@ -141,5 +147,5 @@ export function useOrderOperations(
     [orderId, replaceIssue, storeId, token],
   );
 
-  return { issues, loading, actionIssueId, error, reload, executeAction };
+  return { issues, unreadableCount, loading, actionIssueId, error, reload, executeAction };
 }

@@ -32,6 +32,25 @@ describe('상태별 주문 상세 버튼', () => {
     expect(visible(status, method)).toEqual(expected);
   });
 
+  it.each(['ACCEPTED', 'PREPARING', 'DELIVERY_HELD'] as const)(
+    '취소가 끝나지 않은 %s 주문은 다른 버튼을 숨기고, 멈춘 취소만 다시 누를 수 있다',
+    (status) => {
+      const shown = (cancellationProgress: 'in_progress' | 'stopped') =>
+        Object.entries(
+          resolveOrderDetailActions({
+            status,
+            deliveryMethod: 'direct',
+            roundId: 'round-1',
+            cancellationProgress,
+          }),
+        )
+          .filter(([, visibleAction]) => visibleAction)
+          .map(([action]) => action);
+      expect(shown('in_progress')).toEqual([]);
+      expect(shown('stopped')).toEqual(['cancel']);
+    },
+  );
+
   it('판매자 보류는 회차 직배송 주문만 — 예전 주문은 재배송비 결제를 만들 수 없다', () => {
     for (const roundId of [null, undefined, '']) {
       const actions = resolveOrderDetailActions({

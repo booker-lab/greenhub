@@ -47,6 +47,20 @@ export function buildRoundPurchaseList(
   };
 }
 
+const READ_AT_FORMAT = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  month: 'long',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** 수량을 읽은 때(한국 시간). 전날 밤에 읽은 값을 아침에 볼 수 있어 날짜도 함께 쓴다. */
+export function formatPurchaseReadAt(readAt: number): string {
+  return `${READ_AT_FORMAT.format(new Date(readAt))} 기준`;
+}
+
 /** 회차 주문은 회차 구매 목록이 맡는다. 일반 판매 준비 물량 집계에서는 뺀다. */
 export function isRoundOrder(order: { roundId?: string | null }): boolean {
   return typeof order.roundId === 'string' && order.roundId.length > 0;
