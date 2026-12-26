@@ -82,6 +82,8 @@ export interface OrderArrivalSource {
 // 오지 않고 끝난 주문. 재배송 날짜로 바꾸지 않고 주문 당시 날짜를 둔다(줄을 숨길지는 화면이 정한다).
 const ENDED_STATUSES: readonly unknown[] = ['CANCELLED', 'CLOSED_UNDELIVERED'];
 const ARRIVED_STATUSES: readonly unknown[] = ['HUB_ARRIVED', 'PICKED_UP', 'DELIVERED', 'REVIEWED'];
+// 처음 약속한 날에 올 주문(결제 확인 중·결제 완료·준비·배송 중).
+const ON_THE_WAY_STATUSES: readonly unknown[] = ['PENDING', 'ACCEPTED', 'PREPARING', 'DELIVERING'];
 
 /**
  * 취소가 진행 중이고 아직 도착하지 않은 주문인지. 취소를 되돌리는 경로는 없으므로 그 꽃은 오지 않는다(2026-12-24 사용자 결정).
@@ -175,6 +177,34 @@ export function orderDeliveryBy(
       ? formatRoundTime(deliveryEndAt)
       : null;
   return time ? `${time}까지` : `${day}에`;
+}
+
+/**
+ * 아직 오지 않은 주문의 도착 시각을 회차에서 찾을지. 배송 보류가 있었던 주문은 재배송 시각이 회차와 달라 찾지 않는다.
+ */
+export function needsRoundArrivalTime(order: OrderArrivalSource): boolean {
+  const { status, deliveryHold } = order;
+  return (
+    ON_THE_WAY_STATUSES.includes(status) &&
+    (deliveryHold === null || deliveryHold === undefined) &&
+    !isCancellingBeforeArrival(order)
+  );
+}
+
+/**
+ * 주문 상세의 도착 예정에 시각까지 붙인 값. 예: "1월 26일(화) 오전 9시까지".
+ * 시각을 약속할 수 없으면 null이고 화면은 날짜만 보인다: 보류가 있었거나 이미 끝난 주문, 회차를 읽지 못함,
+ * 도착 시각이 배송 예정일과 다른 날, 도착 시각이 지남.
+ */
+export function orderArrivalBy(
+  order: OrderArrivalSource,
+  deliveryEndAt: unknown,
+  now: Date = new Date(),
+): string | null {
+  if (!needsRoundArrivalTime(order) || typeof deliveryEndAt !== 'string') return null;
+  if (!(Date.parse(deliveryEndAt) > now.getTime())) return null;
+  const by = orderDeliveryBy(order.requestedDeliveryDate, deliveryEndAt);
+  return by?.endsWith('까지') ? by : null;
 }
 
 /**

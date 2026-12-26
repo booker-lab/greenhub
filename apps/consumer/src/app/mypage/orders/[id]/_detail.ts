@@ -637,6 +637,18 @@ export function readOrderBenchmarkExtras(value: unknown): OrderBenchmarkExtras {
   };
 }
 
+/** 손님이 주문할 때 적은 배송 연락처와 요청사항. 적지 않았거나 읽을 수 없으면 null이고 그 줄을 보이지 않는다. */
+export function readOrderContact(value: unknown): {
+  deliveryPhone: string | null;
+  requestNote: string | null;
+} {
+  const read = (field: string) => {
+    const text: unknown = isRecord(value) ? value[field] : null;
+    return isNonEmptyString(text) ? text.trim() : null;
+  };
+  return { deliveryPhone: read('deliveryPhone'), requestNote: read('requestNote') };
+}
+
 /** 주문 상세의 큰 사진: 첫 상품의 주문 시점 사진 주소. 없으면 null(난초 선 그림을 보인다). */
 export function readOrderPhotoUrl(value: unknown): string | null {
   const items = isRecord(value) && Array.isArray(value.orderItems) ? value.orderItems : [];

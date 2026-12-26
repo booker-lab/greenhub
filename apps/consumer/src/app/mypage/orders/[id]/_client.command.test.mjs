@@ -44,7 +44,7 @@ const tag = (name) => (props) => ({ type: name, props, key: undefined });
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 /** latest: 다음에 주문을 읽으면 돌려줄 값(undefined면 읽기 실패). */
-function openOrder(first, { rounds = [] } = {}) {
+function openOrder(first, { rounds = [], arrivalRound = null } = {}) {
   const server = { order: first, latest: first, reads: 0, roundStores: [], windows: [], moves: [], token: 'token' };
   const listeners = new Map();
   const { load, mount } = createRenderer({
@@ -89,6 +89,9 @@ function openOrder(first, { rounds = [] } = {}) {
         server.roundStores.push(storeId);
         return { rounds: storeId ? rounds : [] };
       },
+      usePublicSaleRound: (storeId) => ({
+        round: storeId ? arrivalRound : null,
+      }),
     },
     '@/hooks/useOrderStatus': {
       ORDER_STATUS_POLL_INTERVAL_MS: 3000,
@@ -169,6 +172,26 @@ test('마감 전이면 취소 버튼을, 마감 뒤면 직접 취소할 수 없�
   assert.match(closed.find('a', '전화로 문의하기').props.href, /^tel:/);
   // 서버가 알려 주면 회차를 따로 읽지 않는다.
   assert.ok([...open.server.roundStores, ...closed.server.roundStores].every((id) => id === null));
+});
+
+test('도착 예정에 회차의 도착 시각을, 배송지 아래에 손님이 적은 연락처와 요청사항을 보인다', () => {
+  const arrivalRound = { schedule: { deliveryEndAt: '2999-01-26T00:00:00.000Z' } };
+  const withContact = {
+    ...order,
+    requestedDeliveryDate: '2999-01-26',
+    deliveryPhone: '010-1234-5678',
+    requestNote: '공동현관 비밀번호는 전화로\n받는 분은 어머니예요',
+  };
+  const view = openOrder(withContact, { arrivalRound });
+  assert.equal(view.redraw().filter((node) => node.text.includes('오전 9시까지 도착 예정')).length > 0, true);
+  for (const text of ['배송 연락처', '010-1234-5678', '요청사항', '받는 분은 어머니예요']) {
+    assert.ok(view.has(text), text);
+  }
+
+  // 회차를 읽지 못하면 날짜만, 적지 않은 것은 이름표도 보이지 않는다.
+  const plain = openOrder({ ...order, requestedDeliveryDate: '2999-01-26', requestNote: ' ' });
+  assert.ok(plain.has('도착 예정'));
+  for (const text of ['오전 9시까지', '배송 연락처', '요청사항']) assert.ok(!plain.has(text), text);
 });
 
 test('서버가 직접 취소 여부를 알려 주지 않으면 회차의 주문 마감 시각으로 정한다', () => {

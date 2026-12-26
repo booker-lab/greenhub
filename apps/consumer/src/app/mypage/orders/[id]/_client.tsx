@@ -23,7 +23,7 @@ import {
   ORDER_STATUS_POLL_MAX_MS,
   useOrderStatus,
 } from '@/hooks/useOrderStatus';
-import { useSaleRounds } from '@/hooks/useSaleRounds';
+import { usePublicSaleRound, useSaleRounds } from '@/hooks/useSaleRounds';
 import { useScreenGone } from '@/hooks/useScreenGone';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 import { buyAgainPlaceOfOrder } from '@/lib/buy-again-place';
@@ -51,7 +51,9 @@ import { orderCardHeadline, orderCardMethodLine } from '@/lib/order-card-line';
 import {
   formatOrderDeliveryDate,
   isCancellingBeforeArrival,
+  needsRoundArrivalTime,
   type OrderArrivalSource,
+  orderArrivalBy,
   orderScheduledDate,
 } from '@/lib/order-delivery-date';
 import { orderDeliveryWatchNote } from '@/lib/order-delivery-watch';
@@ -145,6 +147,7 @@ import {
   readCommandConfirmation,
   readOrderBenchmarkExtras,
   readOrderDetail,
+  readOrderContact,
   readOrderPhotoUrl,
   readRedeliveryPaymentResponse,
 } from './_detail';
@@ -425,6 +428,13 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     readDetail && closeCheckRound && Date.parse(closeCheckRound.schedule.orderCloseAt) <= Date.now()
       ? { ...readDetail, canRequestCancellation: false, cancelClosed: true }
       : readDetail;
+  // 도착 시각은 그 회차의 것이다(주문 완료 화면과 같다). 회차를 읽지 못하면 날짜만 보인다.
+  const { round: arrivalRound } = usePublicSaleRound(
+    readDetail?.isRoundOrder && needsRoundArrivalTime(order as OrderArrivalSource)
+      ? readDetail.storeId
+      : null,
+    readDetail?.roundId ?? null,
+  );
   const isStaleRead = detail !== null && isStaleOrderRead(status);
   const isAuthoritativelyCancelled = hasAuthoritativeOrderStatus(detail, 'CANCELLED');
   const isAuthoritativelyReviewed = hasAuthoritativeOrderStatus(detail, 'REVIEWED');
@@ -1201,9 +1211,10 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   // 배송 예정일은 '11월 10일(화)'(한국 시간)로 보인다. 형식을 읽지 못한 드문 값만 날짜 부분을 그대로 둔다.
   // 보류가 있었던 주문은 재배송 날짜를 쓰고, 없으면 줄을 숨긴다. 이름이 예정일이므로 실제 완료일은 넣지 않는다.
   const scheduledDate = orderScheduledDate(headlineSource);
-  const deliveryDateText = scheduledDate
-    ? (formatOrderDeliveryDate(scheduledDate) ?? scheduledDate.slice(0, 10))
-    : null;
+  const arrivalBy = orderArrivalBy(headlineSource, arrivalRound?.schedule.deliveryEndAt);
+  const deliveryDateText =
+    arrivalBy ??
+    (scheduledDate ? (formatOrderDeliveryDate(scheduledDate) ?? scheduledDate.slice(0, 10)) : null);
   const cardHeadline = orderCardHeadline(headlineSource);
   // 배송 보류 중에는 그리지 않는다. 그날 배송하지 못해 멈춘 주문에 지난 날짜로 "도착 예정"을 굵게 쓰면 틀린 약속이 된다
   // (재배송 일정은 아래 보류 안내가 말한다).
@@ -1211,8 +1222,11 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     cardHeadline &&
     cardHeadline !== orderCardMethodLine(headlineSource) &&
     detail.status !== 'DELIVERY_HELD'
-      ? cardHeadline
+      ? arrivalBy
+        ? `${arrivalBy} 도착 예정`
+        : cardHeadline
       : null;
+  const { deliveryPhone, requestNote } = readOrderContact(order);
   const showCancelReconcileWarning =
     !isAuthoritativelyCancelled && cancelOutcome.kind === 'reconcile-failed';
   const showCancelCommand =
@@ -1704,6 +1718,25 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                   </p>
                   <p className="m-0 min-w-0 text-right [overflow-wrap:anywhere]">
                     {detail.deliveryAddress.address} {detail.deliveryAddress.addressDetail}
+                  </p>
+                </div>
+              )}
+              {deliveryPhone && (
+                <div className="flex items-baseline justify-between gap-6">
+                  <p className="m-0 shrink-0" style={SECONDARY}>
+                    배송 연락처
+                  </p>
+                  <p className="m-0 text-right tabular-nums">{deliveryPhone}</p>
+                </div>
+              )}
+              {/* 길게 적을 수 있는 글이라 이름표 아래에 왼쪽부터 쓴다. 끝난 지 90일이 지나면 서버가 지워 줄이 사라진다. */}
+              {requestNote && (
+                <div>
+                  <p className="m-0" style={SECONDARY}>
+                    요청사항
+                  </p>
+                  <p className="m-0 mt-1 whitespace-pre-line [overflow-wrap:anywhere]">
+                    {requestNote}
                   </p>
                 </div>
               )}

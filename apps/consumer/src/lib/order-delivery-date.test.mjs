@@ -24,7 +24,9 @@ const {
   formatOrderDeliveryDate,
   formatOrderDeliveryNotice,
   isCancellingBeforeArrival,
+  needsRoundArrivalTime,
   ORDER_DELIVERY_NOTICE_FALLBACK,
+  orderArrivalBy,
   orderArrivalDate,
   orderScheduledDate,
 } = await loadModule('order-delivery-date.ts', (specifier) => {
@@ -270,5 +272,35 @@ test('취소 기록이 없거나 끝났거나 모양이 다르면 취소 진행 
       false,
       status,
     );
+  }
+});
+
+test('주문 상세의 도착 예정에는 처음 약속한 날의 회차 도착 시각까지 붙인다', () => {
+  const now = new Date('2027-01-25T03:00:00.000Z');
+  const endAt = '2027-01-26T00:00:00.000Z'; // 한국 1월 26일 오전 9시
+  const order = { status: 'PREPARING', requestedDeliveryDate: '2027-01-26' };
+  for (const status of ['PENDING', 'ACCEPTED', 'PREPARING', 'DELIVERING']) {
+    assert.equal(orderArrivalBy({ ...order, status }, endAt, now), '1월 26일(화) 오전 9시까지');
+  }
+
+  const withoutTime = [
+    ['회차를 읽지 못함', order, undefined],
+    ['읽을 수 없는 시각', order, '내일 아침'],
+    ['도착 시각이 다른 날', order, '2027-01-27T00:00:00.000Z'],
+    ['도착 시각이 지남', order, endAt, new Date('2027-01-26T00:00:00.000Z')],
+    ['보류가 있었던 주문', { ...order, deliveryHold: { nextDeliveryAt: '2027-01-26' } }, endAt],
+    ['취소 중', { ...order, cancellation: { status: 'REFUNDING' } }, endAt],
+    ['도착함', { ...order, status: 'DELIVERED' }, endAt],
+    ['취소됨', { ...order, status: 'CANCELLED' }, endAt],
+    ['배송 보류', { ...order, status: 'DELIVERY_HELD' }, endAt],
+    ['날짜 없음', { status: 'PREPARING' }, endAt],
+  ];
+  for (const [name, source, deliveryEndAt, at = now] of withoutTime) {
+    assert.equal(orderArrivalBy(source, deliveryEndAt, at), null, name);
+  }
+  // 시각을 쓰지 않을 주문은 회차도 읽지 않는다.
+  assert.equal(needsRoundArrivalTime(order), true);
+  for (const [name, source] of withoutTime.slice(4, 9)) {
+    assert.equal(needsRoundArrivalTime(source), false, name);
   }
 });
