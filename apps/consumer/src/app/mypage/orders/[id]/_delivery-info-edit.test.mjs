@@ -110,13 +110,14 @@ function mountEdit(respond) {
       button('배송지 변경').props.onClick();
       const { ref } = edit.nodes().find((node) => node.type === 'form').props;
       ref.current = {
-        querySelector: (selector) =>
-          target(
-            selector === 'input'
-              ? '첫 칸'
-              : edit.nodes().find((node) => node.props['aria-invalid']).props.id,
-          ),
+        querySelector: () =>
+          target(edit.nodes().find((node) => node.props['aria-invalid']).props.id),
       };
+      const guide = edit
+        .nodes()
+        .find((node) => node.type === 'p' && node.text.startsWith('주문 마감 전까지만'));
+      assert.equal(guide.props.tabIndex, -1);
+      guide.props.ref.current = target('안내 글');
     },
     async save() {
       const original = globalThis.fetch;
@@ -156,7 +157,7 @@ test('틀린 칸이 있으면 저장하지 않고 첫 틀린 칸으로 초점을
   assert.equal(edit.focused.at(-1), edit.input('배송 연락처 (받는 분 휴대폰)').id);
 });
 
-test('열면 주소 칸으로, 취소하거나 저장을 마치면 배송지 변경 버튼으로 초점이 돌아온다', async () => {
+test('열면 자판이 뜨지 않게 안내 글로, 취소하거나 저장을 마치면 배송지 변경 버튼으로 초점이 돌아온다', async () => {
   const canceled = mountEdit(() => assert.fail('요청을 보내지 않는다'));
   canceled.open();
   canceled.button('취소').props.onClick();
@@ -164,7 +165,7 @@ test('열면 주소 칸으로, 취소하거나 저장을 마치면 배송지 변
   assert.equal(canceled.focused.at(-1), '배송지 변경');
   canceled.button('배송지 변경').props.onClick();
   canceled.nodes();
-  assert.equal(canceled.focused.at(-1), '첫 칸');
+  assert.equal(canceled.focused.at(-1), '안내 글');
 
   const sent = {
     orderId: 'o1',

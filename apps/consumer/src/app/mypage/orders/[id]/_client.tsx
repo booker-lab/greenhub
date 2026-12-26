@@ -23,6 +23,7 @@ import {
   ORDER_STATUS_POLL_MAX_MS,
   useOrderStatus,
 } from '@/hooks/useOrderStatus';
+import { useRedrawAt } from '@/hooks/useRedrawAt';
 import { usePublicSaleRound, useSaleRounds } from '@/hooks/useSaleRounds';
 import { useScreenGone } from '@/hooks/useScreenGone';
 import { getApiBaseUrl } from '@/lib/api-base-url';
@@ -372,6 +373,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const { order, loading, status, checkedAt, refetch } = useOrderStatus(orderId, accessToken, {
     checkPendingPayment: true,
     watchDelivery: true,
+    userId: session?.user?.id,
   });
   const [cancelOutcome, setCancelOutcome] = useState<CommandOutcome>(IDLE_COMMAND_OUTCOME);
   // 문의하기의 주문번호 복사 결과 문구(빠진 기능 4순위).
@@ -435,6 +437,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       : null,
     readDetail?.roundId ?? null,
   );
+  useRedrawAt(arrivalRound?.schedule.deliveryEndAt);
   const isStaleRead = detail !== null && isStaleOrderRead(status);
   const isAuthoritativelyCancelled = hasAuthoritativeOrderStatus(detail, 'CANCELLED');
   const isAuthoritativelyReviewed = hasAuthoritativeOrderStatus(detail, 'REVIEWED');

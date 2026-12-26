@@ -76,6 +76,15 @@ export function formatRoundWeekdayPart(value: string): string | null {
   return `${day.weekday}요일 ${part}`;
 }
 
+/**
+ * 회차 경매를 부르는 이름. 경매 시각이 아침이 아니면 "아침"을 빼 옆에 적힌 시각과 어긋나지 않게 한다.
+ * 회차가 없거나 시각을 읽지 못하면 평소 일정대로 "아침 경매"다.
+ */
+export function roundAuctionLabel(auctionAt: string | null | undefined): string {
+  const part = auctionAt ? formatRoundWeekdayPart(auctionAt) : null;
+  return part && !part.endsWith('아침') ? '경매' : '아침 경매';
+}
+
 /** 그 시각을 읽는 한국 날짜. 자정·0시대는 전날로 읽는다(formatRoundTime과 같은 규칙). 잘못된 값이면 null. */
 function roundDayParts(value: string) {
   const date = new Date(value);

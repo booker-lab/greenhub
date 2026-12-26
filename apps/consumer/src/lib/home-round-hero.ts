@@ -4,6 +4,7 @@ import {
   formatRoundWeekdayPart,
   ROUND_FULL_DETAIL,
   type RoundPhase,
+  roundAuctionLabel,
   roundDeliveryLine,
   roundDeliveryStepTime,
   roundPhase,
@@ -103,7 +104,7 @@ export function homeRoundHeroState(
     },
     {
       key: 'auction',
-      label: '아침 경매',
+      label: roundAuctionLabel(schedule.auctionAt),
       time: readTime(schedule.auctionAt) ?? TIME_UNKNOWN,
       current: false,
     },

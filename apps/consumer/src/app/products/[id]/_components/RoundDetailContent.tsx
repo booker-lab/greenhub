@@ -51,7 +51,12 @@ export default function RoundDetailContent({
       summary={summary}
       criteria={
         sections.pickCriteria.length > 0 && (
-          <PickCriteria criteria={sections.pickCriteria} photo={byKind.closeup} name={name} />
+          <PickCriteria
+            criteria={sections.pickCriteria}
+            photo={byKind.closeup}
+            name={name}
+            auctionAt={schedule?.auctionAt}
+          />
         )
       }
       purchase={purchase}

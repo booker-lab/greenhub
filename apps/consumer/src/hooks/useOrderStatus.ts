@@ -115,6 +115,8 @@ interface UseOrderStatusOptions {
   watchDelivery?: boolean;
   /** 결제 시간이 지나 닫힌 주문도 결제를 기다리는 것으로 보고 2분 동안 다시 읽는다(결제 완료 화면). */
   awaitLatePayment?: boolean;
+  /** 로그인한 손님. 다른 계정으로 바뀌면 새로 읽기 전까지 앞 손님의 주문을 돌려주지 않는다. 모르는 동안은 비워 둔다. */
+  userId?: string;
 }
 
 export function useOrderStatus(
@@ -125,6 +127,7 @@ export function useOrderStatus(
   const checkPendingPayment = options.checkPendingPayment === true;
   const watchDelivery = options.watchDelivery === true;
   const awaitLatePayment = options.awaitLatePayment === true;
+  const { userId } = options;
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -133,9 +136,21 @@ export function useOrderStatus(
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
   const fetchOrderRef = useRef<(() => Promise<Order | null | undefined>) | null>(null);
   const refetch = useCallback(() => fetchOrderRef.current?.() ?? Promise.resolve(undefined), []);
+  // 지금 가진 주문을 읽은 손님. 같은 손님의 로그인이 갱신된 것이면 읽어 둔 주문을 그대로 보인다.
+  const readerRef = useRef<string | null>(null);
 
   useEffect(() => {
     setPollingExpired(false);
+    if (userId && readerRef.current !== userId) {
+      if (readerRef.current !== null) {
+        setOrder(null);
+        setLoading(true);
+        setError(null);
+        setStatus('loading');
+        setCheckedAt(null);
+      }
+      readerRef.current = userId;
+    }
     // accessToken이 undefined면 세션 아직 로딩 중 — 대기
     if (!orderId) {
       setLoading(false);
@@ -345,7 +360,19 @@ export function useOrderStatus(
       globalThis.document?.removeEventListener('visibilitychange', handleVisibilityChange);
       stopPolling();
     };
-  }, [orderId, accessToken, checkPendingPayment, watchDelivery, awaitLatePayment]);
+  }, [orderId, accessToken, userId, checkPendingPayment, watchDelivery, awaitLatePayment]);
 
+  // 계정이 바뀐 첫 그리기에는 아직 앞 손님의 주문을 가지고 있다. 위에서 비우기 전에도 보이지 않게 불러오는 중으로 본다.
+  if (userId && readerRef.current !== null && readerRef.current !== userId) {
+    return {
+      order: null,
+      loading: true,
+      error: null,
+      status: 'loading',
+      pollingExpired: false,
+      checkedAt: null,
+      refetch,
+    };
+  }
   return { order, loading, error, status, pollingExpired, checkedAt, refetch };
 }

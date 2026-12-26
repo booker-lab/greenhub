@@ -103,13 +103,15 @@ export function DeliveryInfoEdit({
   // 새 칸이 있고 오류 글도 칸에 이어져 있다.
   const openButtonRef = useRef<HTMLButtonElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const guideRef = useRef<HTMLParagraphElement>(null);
   const noticeRef = useRef<HTMLParagraphElement>(null);
   const nextFocus = useRef<'form' | 'invalid' | 'button' | 'notice' | null>(null);
   useEffect(() => {
     const target = nextFocus.current;
     if (!target) return;
     nextFocus.current = null;
-    if (target === 'form') formRef.current?.querySelector('input')?.focus();
+    // 열 때는 첫 칸이 아니라 안내 글로 간다. 칸으로 보내면 휴대폰 자판이 바로 떠 안내와 칸을 가린다.
+    if (target === 'form') guideRef.current?.focus();
     else if (target === 'invalid')
       formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
     else (target === 'button' ? openButtonRef : noticeRef).current?.focus();
@@ -227,7 +229,12 @@ export function DeliveryInfoEdit({
             void handleSave();
           }}
         >
-          <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+          <p
+            ref={guideRef}
+            tabIndex={-1}
+            className="m-0 text-sm"
+            style={{ color: 'var(--color-text-secondary)' }}
+          >
             주문 마감 전까지만 바꿀 수 있어요. 경기도 이천시 주소만 받아요.
           </p>
           <FieldBlock label="주소" error={errors.address}>

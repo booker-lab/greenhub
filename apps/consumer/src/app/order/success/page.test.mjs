@@ -382,7 +382,7 @@ test('결제 확인 자동 갱신이 멈추면 늦어진다는 안내와 다시 
 test('결제 완료 화면은 결제 확인 중이 이어지면 서버 결제 확인을 켠 주문 상태 조회를 쓴다', () => {
   assert.match(
     source,
-    /useOrderStatus\(orderId, accessToken, \{\s*checkPendingPayment: true,\s*awaitLatePayment: true,\s*\}\)/,
+    /useOrderStatus\(orderId, accessToken, \{\s*checkPendingPayment: true,\s*awaitLatePayment: true,\s*userId: session\?\.user\?\.id,\s*\}\)/,
   );
 });
 

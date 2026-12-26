@@ -17,6 +17,7 @@ const {
   formatRoundDeliveryPromise,
   isRoundOrderClosed,
   ROUND_DELIVERY_PROMISE_FALLBACK,
+  roundAuctionLabel,
   roundSectionTitle,
 } = module.exports;
 
@@ -43,6 +44,22 @@ test('0시대는 "오전 12시 n분"이 아니라 전날 "밤 12시 n분"으로 
   assert.equal(formatRoundTime('2026-11-01T03:44:00.000Z'), '11월 1일(일) 오후 12시 44분');
   // 오전 1시는 그대로 오전이다. 2026-11-09 01:00 KST
   assert.equal(formatRoundTime('2026-11-08T16:00:00.000Z'), '11월 9일(월) 오전 1시');
+});
+
+test('경매는 아침에 열릴 때만 "아침 경매"라 부르고, 시각을 모르면 평소 이름을 쓴다', () => {
+  for (const [auctionAt, label] of [
+    ['2027-01-24T23:00:00.000Z', '아침 경매'], // 08:00 KST
+    ['2027-01-25T01:30:00.000Z', '아침 경매'], // 10:30
+    ['2027-01-25T02:00:00.000Z', '경매'], // 11:00
+    ['2027-01-25T05:00:00.000Z', '경매'], // 14:00
+    ['2027-01-24T18:00:00.000Z', '경매'], // 03:00
+    ['2027-01-24T15:00:00.000Z', '경매'], // 밤 12시
+    ['이상한 값', '아침 경매'],
+    [null, '아침 경매'],
+    [undefined, '아침 경매'],
+  ]) {
+    assert.equal(roundAuctionLabel(auctionAt), label, String(auctionAt));
+  }
 });
 
 test('월말 자정도 전날 날짜로 넘긴다', () => {

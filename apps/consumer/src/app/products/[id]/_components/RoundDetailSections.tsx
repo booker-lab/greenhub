@@ -2,7 +2,7 @@ import type { SaleRound } from '@greenhub/shared';
 import { Check, Droplets, Flower2, Sun, Thermometer } from 'lucide-react';
 import { type ReactNode, useEffect } from 'react';
 import ResilientImage from '@/components/ResilientImage';
-import { formatRoundTime, isRoundDelivered } from '@/lib/round-schedule-label';
+import { formatRoundTime, isRoundDelivered, roundAuctionLabel } from '@/lib/round-schedule-label';
 import { flowerTopicTitle } from '../_lib/flower-topic';
 import type { CareGuideSection, FlowerSection, SizeSection } from '../_lib/product-detail-sections';
 import { CARE_GUIDE_SECTION_ID } from '../_lib/section-ids';
@@ -107,10 +107,13 @@ export function PickCriteria({
   criteria,
   photo,
   name,
+  auctionAt,
 }: {
   criteria: string[];
   photo: string | undefined;
   name: string;
+  /** 회차의 경매 시각. 회차가 없으면 비워 둔다. */
+  auctionAt?: string;
 }) {
   if (criteria.length === 0) return null;
   return (
@@ -135,7 +138,8 @@ export function PickCriteria({
         ))}
       </ul>
       <p className="m-0 pt-3 text-sm" style={{ ...LINE, ...SECONDARY }}>
-        {photo && '사진은 예시예요. '}주문을 마감한 뒤 아침 경매에서 이 기준에 맞는 화분을 골라요.
+        {photo && '사진은 예시예요. '}주문을 마감한 뒤 {roundAuctionLabel(auctionAt)}에서 이 기준에 맞는
+        화분을 골라요.
       </p>
     </DetailSection>
   );
@@ -183,7 +187,7 @@ export function ArrivalSteps({
   const auctionAt = schedule && formatRoundTime(schedule.auctionAt);
   const steps = [
     {
-      title: auctionAt ? `${auctionAt}, 경매` : '아침 경매',
+      title: auctionAt ? `${auctionAt}, 경매` : roundAuctionLabel(null),
       text: '주문받은 수만큼 직접 골라요',
     },
     { title: '같은 날, 포장', text: '포장해서 배송을 준비해요' },
