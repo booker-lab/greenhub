@@ -141,8 +141,10 @@ describe('Seller Firebase local binding (FE-PILOT-L02-S, seller-only)', () => {
     const firebase = await import('./firebase');
 
     firebase.getFirebaseAuth();
-    await firebase.getFirebaseStorage();
+    const storage = await firebase.getFirebaseStorage();
 
+    // 신호가 끊긴 사진 올리기는 1분 안에 실패로 끝나 다시 고를 수 있다(SDK 기본값은 올리기 10분·주소 받기 2분).
+    expect(storage).toMatchObject({ maxUploadRetryTime: 60_000, maxOperationRetryTime: 60_000 });
     expect(firebaseMocks.connectAuthEmulator).not.toHaveBeenCalled();
     expect(firebaseMocks.connectFirestoreEmulator).not.toHaveBeenCalled();
     expect(firebaseMocks.connectStorageEmulator).not.toHaveBeenCalled();

@@ -11,7 +11,7 @@ import { ConnectionStatus } from '@/components/ConnectionStatus';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { RoundPurchaseListCard } from '@/components/RoundPurchaseListCard';
-import { EmptyState, LoadingState } from '@/components/StateViews';
+import { EmptyState, isUnread, LoadingState, ReadFailedState } from '@/components/StateViews';
 import {
   ACTIVE_SELLER_ORDERS_QUERY,
   SELLER_ORDERS_POLL_INTERVAL_MS,
@@ -21,7 +21,7 @@ import { useRoundPurchaseDetails } from '@/hooks/useRoundPurchaseDetails';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { useStoreProducts } from '@/hooks/useStoreProducts';
 import { resolveStoreProductsView } from '@/hooks/useStoreProducts.recovery';
-import { aggregatePrep, type PrepLine } from '@/lib/prep';
+import { aggregatePrep, describePrepReadFailure, type PrepLine } from '@/lib/prep';
 import { isPurchaseListRound } from '@/lib/round-purchase-list';
 import { Button } from '../../components/Button';
 
@@ -134,7 +134,13 @@ export default function PrepPage() {
   const storeId = session?.user.storeId ?? null;
   const firebaseReady = useFirebaseReady();
   // 준비 물량은 미발송(진행 중) 주문만 본다.
-  const { orders, loading, error } = useOrders(storeId, ACTIVE_SELLER_ORDERS_QUERY, {
+  const {
+    orders,
+    loading,
+    error,
+    hasLoaded,
+    refresh: refreshOrders,
+  } = useOrders(storeId, ACTIVE_SELLER_ORDERS_QUERY, {
     pollIntervalMs: SELLER_ORDERS_POLL_INTERVAL_MS,
   });
   const {
@@ -144,7 +150,12 @@ export default function PrepPage() {
     retry: retryProducts,
     hasLoaded: productsHasLoaded,
   } = useStoreProducts(storeId);
-  const { rounds, loading: roundsLoading } = useSaleRounds({
+  const {
+    rounds,
+    loading: roundsLoading,
+    error: roundsError,
+    refetch: refetchRounds,
+  } = useSaleRounds({
     pollIntervalMs: SELLER_ORDERS_POLL_INTERVAL_MS,
   });
   // 회차 구매 목록이 보이면 아래 빈 안내가 회차 물량까지 없다는 뜻으로 읽히지 않게 고쳐 쓴다.
@@ -162,6 +173,9 @@ export default function PrepPage() {
   // 상품 첫 조회가 끝나기 전에는 준비 목록을 확정 0건처럼 표시하지 않는다.
   const isProductsConnecting = !!storeId && productsView === 'LOADING';
   const isConnecting = loading || isProductsConnecting || !firebaseReady;
+  const roundsUnread = isUnread(roundsError, rounds.length > 0);
+  const ordersUnread = isUnread(error, hasLoaded);
+  const readFailure = describePrepReadFailure({ roundsUnread, ordersUnread });
 
   const todayLabel = new Date().toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
   const todayTotal = today.reduce((sum, l) => sum + l.quantity, 0);
@@ -219,9 +233,21 @@ export default function PrepPage() {
 
         <RoundPurchaseSection rounds={rounds} loading={roundsLoading} />
 
-        {isConnecting && <LoadingState />}
+        {(isConnecting || (roundsLoading && rounds.length === 0)) && <LoadingState />}
+
+        {!isConnecting && readFailure && (
+          <ReadFailedState
+            text={readFailure}
+            onRetry={() => {
+              if (roundsUnread) void refetchRounds();
+              if (ordersUnread) refreshOrders();
+            }}
+          />
+        )}
 
         {!isConnecting &&
+          !roundsLoading &&
+          !readFailure &&
           today.length === 0 &&
           delayed.length === 0 &&
           (showsRoundPurchaseList ? (

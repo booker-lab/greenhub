@@ -124,6 +124,18 @@ export function deliveryHoldResponsibilityFeeHint(args: {
   return null;
 }
 
+/** 저장하면 고객에게 재배송비 결제 안내도 가는 보류면 그 안내. 재배송비를 이미 낸 고객에게는 가지 않는다. */
+export function deliveryHoldPaymentNotice(args: {
+  reasonCode: string | null;
+  customerResponsible: boolean;
+  redeliveryFee: string | number;
+  feeAlreadyPaid?: boolean;
+}): string | null {
+  if (args.feeAlreadyPaid || isSellerResponsibleOnlyReason(args.reasonCode)) return null;
+  if (!args.customerResponsible || deliveryHoldResponsibilityFeeHint(args) !== null) return null;
+  return '저장하면 고객에게 결제 안내도 함께 가요.';
+}
+
 export const HOLD_REASON_REQUIRED_MESSAGE = '보류 유형을 골라 주세요.';
 
 export interface DeliveryHoldFormValues {

@@ -39,6 +39,20 @@ export function isDelayed(order: Order, today: string = todayKey()): boolean {
   return key !== null && key < today;
 }
 
+/** 준비 물량 화면이 읽지 못한 것. 모두 읽었으면 null이고, 그때만 "없습니다"라고 할 수 있다. */
+export function describePrepReadFailure({
+  roundsUnread,
+  ordersUnread,
+}: {
+  roundsUnread: boolean;
+  ordersUnread: boolean;
+}): string | null {
+  if (roundsUnread && ordersUnread) return '준비할 물량을 불러오지 못했어요';
+  if (roundsUnread) return '회차 구매 목록을 불러오지 못했어요';
+  if (ordersUnread) return '준비할 주문을 불러오지 못했어요';
+  return null;
+}
+
 // ─── 준비 물량 집계 ──────────────────────────────────────────────
 
 /** productId별 합산된 준비 물량 한 줄. */
