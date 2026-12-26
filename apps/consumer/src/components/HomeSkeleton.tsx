@@ -3,8 +3,10 @@ import {
   HERO_MEDIA,
   HERO_NOTE,
   HERO_PHOTO,
+  HERO_PHOTO_IMAGE,
   HERO_TEXT,
 } from '@/components/HomeRoundHero';
+import ResilientImage from '@/components/ResilientImage';
 import { FULL_TILE_GRID } from '@/components/RoundTile';
 
 const BLOCK = { background: 'var(--color-apricot)', borderRadius: 'var(--radius)' } as const;
@@ -28,7 +30,14 @@ export function TileGridSkeleton() {
 
 // 회차 홈을 불러오는 동안의 자리. 큰 사진·손글씨 카드·제목·마감 띠·상품 타일이 뜰 자리와 크기가 같다.
 // 아래 사업자 정보가 첫 화면에 보였다가 밀려나지 않게 화면 높이만큼은 늘 차지한다.
-export default function HomeSkeleton({ label }: { label: string }) {
+// photo는 서버가 미리 고른 큰 사진이다(app/home-server.ts). 있으면 첫 HTML부터 보여, 코드와 회차를 받는 동안 기다리지 않는다.
+export default function HomeSkeleton({
+  label,
+  photo = null,
+}: {
+  label: string;
+  photo?: string | null;
+}) {
   return (
     <div role="status" aria-label={label} className="min-h-dvh">
       <div className={HERO_FRAME}>
@@ -36,7 +45,9 @@ export default function HomeSkeleton({ label }: { label: string }) {
           <div
             className={`${HERO_PHOTO} aspect-[390/380]`}
             style={{ background: 'var(--color-apricot)' }}
-          />
+          >
+            {photo && <ResilientImage {...HERO_PHOTO_IMAGE} src={photo} alt="" />}
+          </div>
           <div
             className={`${HERO_NOTE} h-[120px] rotate-[-1.4deg]`}
             style={{ background: 'var(--color-surface)' }}

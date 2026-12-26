@@ -151,7 +151,7 @@ test('서버 단서로 상품·매장·품종 조회를 함께 시작하되, 화
   assert.match(layoutSource, /fetchCachedProduct\(id\)/);
   assert.match(
     serverDataSource,
-    /storeId: optionalId\(product\.storeId\), varietyId: optionalId\(product\.varietyId\)/,
+    /storeId: optionalId\(product\.storeId\),\s*varietyId: optionalId\(product\.varietyId\)/,
   );
 
   // 다른 상품의 단서는 쓰지 않는다.

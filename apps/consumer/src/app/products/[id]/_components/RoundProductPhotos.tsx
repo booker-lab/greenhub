@@ -12,6 +12,46 @@ const FRAME = 'relative overflow-hidden pc:aspect-[580/470] pc:rounded-(--photo-
 export const DETAIL_PHOTO_SIZES =
   '(min-width: 1240px) 580px, (min-width: 1024px) calc(100vw - 560px), 430px';
 
+/** 큰 사진 첫 장. 불러오는 자리(RoundDetailSkeleton)가 같은 파일을 받아 그대로 이어지게 함께 쓴다. */
+const FIRST_PHOTO = { preload: true, fetchPriority: 'high' } as const;
+const PHOTO_CROP = { objectFit: 'cover', objectPosition: '50% 30%' } as const;
+
+/** 실제 받는 꽃과 다를 수 있음을 알린다(product-registration-restructure-plan.md §2). */
+function SamplePhotoLabel() {
+  return (
+    <span
+      className="absolute bottom-3 left-4 rounded-sm bg-background px-2 py-0.5 text-[13px] leading-5 text-foreground"
+      style={{ fontWeight: 'var(--fw-bold)' }}
+    >
+      예시 사진
+    </span>
+  );
+}
+
+/** 상품·회차를 불러오는 동안의 큰 사진 자리. 서버가 아는 첫 사진(product-server.ts)이 있으면 첫 HTML부터 보인다. */
+export function DetailPhotoPlaceholder({ photo }: { photo: string | null }) {
+  return (
+    <div
+      className={`${FRAME} aspect-[390/380]`}
+      style={{ background: 'var(--color-apricot)' }}
+    >
+      {photo && (
+        <>
+          <ResilientImage
+            fill
+            src={photo}
+            alt=""
+            sizes={DETAIL_PHOTO_SIZES}
+            style={PHOTO_CROP}
+            {...FIRST_PHOTO}
+          />
+          <SamplePhotoLabel />
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function RoundProductPhotos({
   photos,
   name,
@@ -67,22 +107,14 @@ export default function RoundProductPhotos({
                 fallback={pending}
                 alt={`${name} ${label ?? index + 1}`}
                 sizes={DETAIL_PHOTO_SIZES}
-                preload={index === 0}
-                fetchPriority={index === 0 ? 'high' : undefined}
-                loading={index > 0 ? 'lazy' : undefined}
-                style={{ objectFit: 'cover', objectPosition: '50% 30%' }}
+                style={PHOTO_CROP}
+                {...(index === 0 ? FIRST_PHOTO : { loading: 'lazy' })}
               />
             </div>
           ))}
         </div>
 
-        {/* 실제 받는 꽃과 다를 수 있음을 알린다(product-registration-restructure-plan.md §2). */}
-        <span
-          className="absolute bottom-3 left-4 rounded-sm bg-background px-2 py-0.5 text-[13px] leading-5 text-foreground"
-          style={{ fontWeight: 'var(--fw-bold)' }}
-        >
-          예시 사진
-        </span>
+        <SamplePhotoLabel />
       </div>
 
       {photos.length > 1 && (

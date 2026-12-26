@@ -1,15 +1,19 @@
+import type { Product } from '@greenhub/shared';
 import { cache } from 'react';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 import { type StructuredRound, selectOrderableRound } from '@/lib/structured-data';
+import { resolveDetailPhotos } from './_lib/detail-photos';
 
 export interface ProductLoadHint {
   id: string;
   storeId: string | null;
   varietyId: string | null;
+  /** 큰 사진의 첫 장. 상품·회차를 불러오는 동안의 자리에 먼저 보인다. 사진이 없으면 null. */
+  photo: string | null;
 }
 
 // 링크 미리보기 메타데이터(layout)와 화면(page)이 같은 요청 안에서 상품을 한 번만 읽는다.
-// 10분 캐시 값이라 화면 표시에는 쓰지 않고, 매장·품종 조회를 미리 시작하는 단서로만 쓴다.
+// 10분 캐시 값이라 상품 내용에는 쓰지 않고, 매장·품종 조회를 미리 시작하는 단서와 불러오는 자리의 사진으로만 쓴다.
 // missing은 서버가 없는 상품이라고 답한 것(404)이고, 잠깐 읽지 못한 것과 다르다.
 const lookupProduct = cache(
   async (id: string): Promise<{ product: Record<string, unknown> | null; missing: boolean }> => {
@@ -77,5 +81,11 @@ function optionalId(value: unknown): string | null {
 export async function loadProductHint(id: string): Promise<ProductLoadHint | null> {
   const product = await fetchCachedProduct(id);
   if (!product) return null;
-  return { id, storeId: optionalId(product.storeId), varietyId: optionalId(product.varietyId) };
+  const { slides } = resolveDetailPhotos(product as Partial<Product> as Product);
+  return {
+    id,
+    storeId: optionalId(product.storeId),
+    varietyId: optionalId(product.varietyId),
+    photo: slides[0]?.src ?? null,
+  };
 }
