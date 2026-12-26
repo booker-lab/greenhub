@@ -11,10 +11,10 @@
    브라우저는 화면에 나온 글자 범위의 조각만 받는다(전체 2MB 한 파일 대신). */
 @import "@greenhub/ui/fonts/pretendard.css";
 
-/* 제목·상품 이름(Gowun Batang 700)과 손글씨 카드(Nanum Pen Script). Pretendard처럼 글자 범위별 조각이고
-   font-display: swap이다. 둘 다 SIL OFL 1.1이며 라이선스 전문은 public/fonts/OFL-*.txt에 둔다. */
+/* 제목·상품 이름(Gowun Batang 700). Pretendard처럼 글자 범위별 조각이고 font-display: swap이다. 손글씨 카드의
+   Nanum Pen Script는 카드가 있을 때만 필요해 components/HandwrittenNote.tsx가 따로 받는다.
+   둘 다 SIL OFL 1.1이며 라이선스 전문은 public/fonts/OFL-*.txt에 둔다. */
 @import "@fontsource/gowun-batang/700.css";
-@import "@fontsource/nanum-pen-script/400.css";
 
 /* 공용 변수(--color-* 등)와 터치 규칙. layer 밖 규칙(tokens.css·아래 :root와 body)에
    지도록 base layer에 둔다. */

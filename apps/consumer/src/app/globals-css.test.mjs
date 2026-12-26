@@ -161,7 +161,6 @@ test('소비자 토큰의 글자·면 짝은 대비 4.5:1 이상이고 새 글�
     assert.ok(contrast(text, surface) >= 4.5, `${text} / ${surface}`);
   }
   assert.ok(paths.includes('@fontsource/gowun-batang/700.css'));
-  assert.ok(paths.includes('@fontsource/nanum-pen-script/400.css'));
   assert.doesNotMatch(rules, /https?:\/\//);
 });
 
