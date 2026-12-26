@@ -7,10 +7,12 @@ import { useRef, useState } from 'react';
 import type { OrderBenchmarkExtras } from '@/app/mypage/orders/[id]/_detail';
 import { CARE_GUIDE_SECTION_ID } from '@/app/products/[id]/_lib/section-ids';
 import { LoadingButton } from '@/components/LoadingButton';
+import { LoadFailure } from '@/components/LoadState';
 import { SECTION_TITLE, TITLE_STYLE } from '@/components/PageFrame';
 import { useCart } from '@/hooks/useCart';
-import { useSaleRounds } from '@/hooks/useSaleRounds';
+import { saleRoundsErrorMessage, useSaleRounds } from '@/hooks/useSaleRounds';
 import { isFeatureOn } from '@/lib/features';
+import { REORDER_CHECKING_LABEL, reorderUnavailableLabel } from '@/lib/reorder-notice';
 import { roundItemCartInput, roundProductHref } from '@/lib/round-quick-add';
 import { fetchNeedsOptionChoice } from '@/lib/round-quick-add-options';
 import OrderReviews from './OrderReviews';
@@ -43,7 +45,8 @@ export default function OrderDetailExtras({
   const { addItem } = useCart();
   const reviewsOn = isFeatureOn('reviews') && REVIEWABLE.has(status);
   const reorderOn = isFeatureOn('reorder') && isRoundOrder;
-  const { currentRound } = useSaleRounds(reorderOn ? storeId : null);
+  const saleRounds = useSaleRounds(reorderOn ? storeId : null);
+  const { currentRound } = saleRounds;
   const [reorderMessage, setReorderMessage] = useState<string | null>(null);
   // 다 담지 못했을 때 손님이 이어서 갈 곳: 옵션을 고를 상품 화면과, 일부라도 담겼으면 장바구니.
   const [reorderLinks, setReorderLinks] = useState<Array<[href: string, label: string]>>([]);
@@ -217,7 +220,14 @@ export default function OrderDetailExtras({
         </div>
       )}
 
-      {reorderOn && (
+      {reorderOn && saleRounds.status === 'error' && (
+        <LoadFailure
+          message={saleRounds.error ?? saleRoundsErrorMessage(null)}
+          onRetry={saleRounds.refetch}
+          className="py-4"
+        />
+      )}
+      {reorderOn && saleRounds.status !== 'error' && (
         <div>
           <LoadingButton
             className="w-full leading-[1.25] font-bold"
@@ -229,7 +239,13 @@ export default function OrderDetailExtras({
           >
             {reorderable.length > 0
               ? `이번 회차로 다시 주문하기 (${reorderable.length}개\u00a0상품)`
-              : '이번 회차에는 같은 상품이 없어요'}
+              : saleRounds.status === 'loading'
+                ? REORDER_CHECKING_LABEL
+                : reorderUnavailableLabel(
+                    saleRounds.rounds,
+                    [...new Set(extras.items.map((item) => item.productId))],
+                    Date.now(),
+                  )}
           </LoadingButton>
           {reorderMessage && (
             <p role="alert" className="m-0 mt-1.5 text-sm" style={{ color: 'var(--color-danger)' }}>

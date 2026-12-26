@@ -10,6 +10,7 @@ test('배송이 끝난 주문의 "관리법 보기"는 상품 화면이 그려�
     'next/navigation': { useRouter: () => ({ push() {} }) },
     'next-auth/react': { useSession: () => ({ data: null }) },
     'lucide-react': new Proxy({}, { get: () => () => null }),
+    '@/components/Button': { Button: plain('button') },
     '@/components/LoadingButton': { LoadingButton: plain('button') },
     '@/components/PageFrame': { SECTION_TITLE: '', TITLE_STYLE: {} },
     '@/components/ResilientImage': { __esModule: true, default: () => null },
@@ -60,7 +61,7 @@ test('배송이 끝난 주문의 "관리법 보기"는 상품 화면이 그려�
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 /** 다시 주문하기. 옵션 확인의 답이 오는 때와 누르는 때만 바꾼다. */
-function openReorder(t, { addResult = { ok: true }, ordered = [1, 2] } = {}) {
+function openReorder(t, { addResult = { ok: true }, ordered = [1, 2], rounds } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const answers = [];
   const cart = [];
@@ -78,6 +79,7 @@ function openReorder(t, { addResult = { ok: true }, ordered = [1, 2] } = {}) {
     'next/link': { __esModule: true, default: plain('a') },
     'next/navigation': { useRouter: () => ({ push: (href) => visits.push(href) }) },
     'next-auth/react': { useSession: () => ({ data: null }) },
+    '@/components/Button': { Button: plain('button') },
     '@/components/LoadingButton': {
       LoadingButton: ({ loading, disabled, ...props }) => ({
         type: 'button',
@@ -94,9 +96,12 @@ function openReorder(t, { addResult = { ok: true }, ordered = [1, 2] } = {}) {
       }),
     },
     '@/hooks/useSaleRounds': {
-      useSaleRounds: () => ({
-        currentRound: { id: 'round-1', status: 'OPEN', items: [roundItem(1), roundItem(2)] },
-      }),
+      saleRoundsErrorMessage: () => '판매 회차를 불러오지 못했어요.',
+      useSaleRounds: () =>
+        rounds ?? {
+          status: 'success',
+          currentRound: { id: 'round-1', status: 'OPEN', items: [roundItem(1), roundItem(2)] },
+        },
     },
     '@/lib/features': { isFeatureOn: (key) => key === 'reorder' },
     '@/lib/round-quick-add-options': {
@@ -235,6 +240,7 @@ test('이미 산 옵션·선물·포장 라벨은 기능 스위치를 모두 꺼
     'next/link': { __esModule: true, default: plain('a') },
     'next/navigation': { useRouter: () => ({ push() {} }) },
     'next-auth/react': { useSession: () => ({ data: null }) },
+    '@/components/Button': { Button: plain('button') },
     '@/components/LoadingButton': { LoadingButton: plain('button') },
     '@/components/PageFrame': { SECTION_TITLE: '', TITLE_STYLE: {} },
     '@/hooks/useCart': { useCart: () => ({ addItem() {} }) },
@@ -266,4 +272,40 @@ test('이미 산 옵션·선물·포장 라벨은 기능 스위치를 모두 꺼
   assert.match(text({ gift, packageLabel: '김그린' }), /받는 분 · 이난초.*보내는 분 · 김그린.*포장 라벨로 붙여요/);
   // 남길 기록이 없으면 빈 상자를 그리지 않는다.
   assert.equal(text({}).trim(), '');
+});
+
+test('다시 주문 자리는 회차를 읽은 뒤에만 상품이 없다고 말하고, 예정 회차에 있으면 주문 시작 시각을 알린다', (t) => {
+  const label = (rounds) => {
+    const order = openReorder(t, { rounds });
+    t.mock.timers.reset();
+    return order;
+  };
+  const none = { currentRound: null, rounds: [], error: null };
+  const loading = label({ ...none, status: 'loading' }).button();
+  assert.equal(loading.text, '회차를 확인하고 있어요');
+  assert.equal(loading.props.disabled, true);
+  assert.equal(label({ ...none, status: 'empty' }).button().text, '다음 회차를 준비하고 있어요');
+
+  const next = {
+    status: 'SCHEDULED',
+    schedule: { orderOpenAt: '2099-01-17T01:00:00.000Z' },
+    items: [1, 2].map((n) => ({ productId: `p-${n}`, status: 'ACTIVE' })),
+  };
+  const scheduled = label({ ...none, status: 'success', currentRound: next, rounds: [next] }).button();
+  assert.equal(scheduled.text, '1월 17일(토) 오전 10시부터 다시 주문할 수 있어요');
+  assert.equal(scheduled.props.disabled, true);
+
+  let retried = 0;
+  const failed = label({
+    ...none,
+    status: 'error',
+    error: '연결이 불안정해요. 잠시 후 다시 시도해 주세요.',
+    refetch: () => {
+      retried += 1;
+    },
+  });
+  assert.match(failed.text(), /연결이 불안정해요/);
+  assert.doesNotMatch(failed.text(), /같은 상품이 없어요|준비하고 있어요/);
+  failed.press();
+  assert.equal(retried, 1);
 });
