@@ -1458,6 +1458,7 @@ describe('회차 포장 목록(getRoundPackingList)', () => {
         buyerName: '김손님',
         recipientName: null,
         addressLabel: '101동 1001호',
+        address: '경기도 이천시 중리천로 1',
         packageLabel: '(주)그린',
         requestNote: '문 앞에 놓아 주세요',
         items: [
@@ -1518,6 +1519,7 @@ describe('회차 포장 목록(getRoundPackingList)', () => {
         'buyerName',
         'recipientName',
         'addressLabel',
+        'address',
         'packageLabel',
         'requestNote',
         'items',

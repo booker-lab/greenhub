@@ -57,6 +57,7 @@ export function projectRoundPackingRow({ id, order }: RoundOrderDocument): Round
     addressLabel:
       nonEmptyText(deliveryAddress?.['addressDetail']) ??
       nonEmptyText(deliveryAddress?.['address']),
+    address: nonEmptyText(deliveryAddress?.['address']),
     packageLabel: nonEmptyText(order['packageLabel']),
     requestNote: nonEmptyText(order['requestNote']),
     items: orderItemsOf(order).map((item) => ({

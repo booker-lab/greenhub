@@ -460,6 +460,7 @@ describe('회차 직배송 서버 전체 흐름 통합 계약', () => {
           buyerName: '구매자',
           recipientName: null,
           addressLabel: '101호',
+          address: '경기도 이천시 중리천로 1',
           packageLabel: null,
           requestNote: '문 앞에',
           items: [
