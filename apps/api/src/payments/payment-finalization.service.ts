@@ -46,6 +46,7 @@ import {
   readFinalizationRefundMarker,
   RefundInFlightException,
 } from './_lib/refund-ownership';
+import { tidyFinishedRefundIssues } from './_lib/finished-refund-issue';
 import { customerOrderLabel } from '../notifications/customer-order-label';
 import {
   orderAcceptedVariables,
@@ -475,6 +476,7 @@ export class PaymentFinalizationService {
       order['status'] === 'PENDING',
     );
     if (notifyLatePayment) await this.sendLatePaymentRefundNotice(order, orderId);
+    await tidyFinishedRefundIssues(this.firestore, orderId);
     return { ok: false, reason: 'cancelled_paid_refunded' };
   }
 
