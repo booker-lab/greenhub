@@ -34,8 +34,8 @@ describe('결제를 확인했지만 끝내지 못한 닫힌 주문', () => {
   const webhook = (orderId: string) => world.webhook('Transaction.Paid', orderId);
   const notices = () => world.notifications.sendToUser.mock.calls.map((call) => call[4]);
   /** 주문이 닫힌 시각. 시험 세계의 문서 시각은 실제 시각이라 지금을 0시간으로 본다. */
-  async function placeExpired(attempt?: string) {
-    const orderId = await world.placeOrder(attempt);
+  async function placeExpired(attempt?: string, userId?: string) {
+    const orderId = await world.placeOrder(attempt, { userId });
     world.patchOrder(orderId, { createdAt: new Date(Date.now() - 16 * MINUTE) });
     await world.payments.cleanupPendingOrders();
     expect(world.order(orderId)['cancelReason']).toBe('timeout');
@@ -190,7 +190,10 @@ describe('결제를 확인했지만 끝내지 못한 닫힌 주문', () => {
 
     it('두 번째 저장도 실패하면 나머지 주문을 처리한 뒤 작업 실패로 알린다', async () => {
       const stuck = await placeExpired('attempt-stuck');
-      const others = [await placeExpired('attempt-1'), await placeExpired('attempt-2')];
+      const others = [
+        await placeExpired('attempt-1', 'user-1'),
+        await placeExpired('attempt-2', 'user-2'),
+      ];
       for (const id of [stuck, ...others]) world.provider.set(id, 'PAID');
       failMark(stuck, 2);
       failFinalizeOf(stuck);

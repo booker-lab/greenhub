@@ -806,6 +806,8 @@ export class OrderCapacityService {
    *   (caller converges to late-payment refund policy, no orphan).
    * - 1인 상한: 같은 고객이 이 회차에서 이미 결제한 수량(CONSUMED)과 합쳐 상한을 넘으면 자리가 없는 때와 같다.
    *   결제하지 않은 예약(HELD)은 세지 않는다. 결제될지 모르는 예약 때문에 이미 낸 돈을 돌려보내지 않는다.
+   * - 다시 산 주문: 이 주문을 만든 뒤에 같은 고객이 같은 회차 상품을 다시 주문해 결제했으면 자리가 없는 때와 같다.
+   *   취소됐다고 안내받고 새로 산 것이라, 되살리면 두 번 사게 된다. 먼저 결제해 둔 주문은 상한으로만 본다.
    */
   async reacquireAndConsumeLatePaymentInTransaction(
     tx: any,
@@ -819,6 +821,8 @@ export class OrderCapacityService {
       items: RoundItemInput[];
       /** 주문 스냅샷의 옵션 재고(품목 id별 수량). 부족하면 회차 한도와 같이 늦은 결제 환불로 간다. */
       optionStock?: OptionStockLine[];
+      /** 닫힌 주문을 만든 시각. 읽을 수 없으면 다시 산 주문인지 보지 않는다. */
+      orderCreatedAt?: unknown;
       idempotencyKey?: string;
     },
   ): Promise<ReservationRecord> {
@@ -915,17 +919,22 @@ export class OrderCapacityService {
     } catch {
       throw new LatePaymentCapacityError('결제 만료 후 회차 한도 마감');
     }
-    const customerReservations = (await tx.get(this.customerRoundReservationsQuery(input))).docs;
+    const paidReservations = (
+      (await tx.get(this.customerRoundReservationsQuery(input))).docs as CustomerReservationDocs
+    ).filter((doc) => doc.data()?.['status'] === 'CONSUMED');
     try {
       this.assertPerCustomerItemLimits(
         itemRecords,
-        customerReservations.filter((doc: any) => doc.data()?.['status'] === 'CONSUMED'),
+        paidReservations,
         { storeId: input.storeId, idempotencyKey },
         reservationId,
         nowMillis,
       );
     } catch {
       throw new LatePaymentCapacityError('결제 만료 후 1인 상한 초과');
+    }
+    if (this.wasReordered(paidReservations, input)) {
+      throw new LatePaymentCapacityError('결제 만료 후 같은 상품을 다시 주문함');
     }
     itemRecords.forEach((item) => {
       this.assertFiniteCounter(item.data['reservedQuantity'], 'item');
@@ -996,6 +1005,24 @@ export class OrderCapacityService {
     });
     this.writeOptionStocks(tx, optionStockRecords, nextOptionStockCounters, nowIso);
     return reservation;
+  }
+
+  /** 닫힌 주문보다 뒤에 만든 예약 가운데 같은 회차 상품이 하나라도 있는지. 옵션과 배송지는 보지 않는다. */
+  private wasReordered(
+    paidReservations: CustomerReservationDocs,
+    input: { storeId: string; items: RoundItemInput[]; orderCreatedAt?: unknown },
+  ): boolean {
+    const orderCreatedAt = timestampMillis(input.orderCreatedAt);
+    if (!Number.isFinite(orderCreatedAt)) return false;
+    const roundItemIds = new Set(input.items.map((item) => item.roundItemId));
+    return paidReservations.some((doc) => {
+      const reservation = doc.data() as ReservationRecord;
+      return (
+        reservation.storeId === input.storeId &&
+        timestampMillis(reservation.createdAt) > orderCreatedAt &&
+        reservation.items.some((item) => roundItemIds.has(item.roundItemId))
+      );
+    });
   }
 
   private async moveReservation(
