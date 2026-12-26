@@ -227,6 +227,7 @@ test.describe('드라이버 회차 직배송 화면 계약', () => {
         '손님이 재배송비 10,000원을 결제해야 다시 배송할 수 있어요. 저장한 뒤에는 기사 앱에서 바꿀 수 없어요.',
       ),
     ).toBeVisible();
+    await expect(page.getByText('저장하면 손님에게 결제 안내가 함께 가요.')).toBeVisible();
     await expect(page.getByRole('button', { name: '보류하기', exact: true })).toBeEnabled();
     // 재배송비를 지우면 저장할 수 없다.
     await page.getByLabel('재배송비').fill('');
@@ -310,7 +311,7 @@ test.describe('드라이버 회차 직배송 화면 계약', () => {
     await expect(page.getByText('재배송비 결제 완료')).toBeVisible();
     await page.getByRole('button', { name: '배송 재개' }).click();
     const resumeDialog = page.getByRole('dialog', { name: '배송을 다시 시작할까요?' });
-    await expect(resumeDialog.getByText(/^(손님에게 재배송 일정 알림이 가요|밤에는 손님에게 시작 알림이 가지 않아요)\.$/)).toBeVisible();
+    await expect(resumeDialog.getByText(/^(손님에게 배송 시작 알림이 가요|밤에는 손님에게 시작 알림이 가지 않아요)\.$/)).toBeVisible();
     await resumeDialog.getByRole('button', { name: '배송 재개', exact: true }).click();
 
     // 재개 PATCH(재배송 알림톡 멱등 기록·발송 포함)와 상세 재조회가 끝나야 배송 중으로 바뀐다.

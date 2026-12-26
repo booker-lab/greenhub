@@ -650,7 +650,7 @@ const NIGHT_START_NOTICE = '밤에는 손님에게 시작 알림이 가지 않�
 
 /**
  * 배송 시작·재개 확인 창 문구(D-02). 이 전환은 손님 알림을 보내고(PREPARING → DELIVERING: 배송 시작,
- * DELIVERY_HELD → DELIVERING: 재배송 일정, apps/api/src/orders/orders.helpers.ts NOTIFICATION_MAP)
+ * DELIVERY_HELD → DELIVERING: 배송 시작, apps/api/src/orders/orders.helpers.ts NOTIFICATION_MAP)
  * 기사 화면에서 되돌릴 수 없으므로 확인을 받는다.
  *
  * 배정 안내: 미배정 주문은 배송 시작 때 요청한 기사에게 배정된다. 상세 응답에 배정 여부(`assignedToMe`)가
@@ -674,7 +674,7 @@ export function buildDriverStatusConfirmContent(args: {
       place,
       placeBase,
       itemsLine,
-      notice: args.nightNotice ? NIGHT_START_NOTICE : '손님에게 재배송 일정 알림이 가요.',
+      notice: args.nightNotice ? NIGHT_START_NOTICE : '손님에게 배송 시작 알림이 가요.',
       assignment: null,
       confirmLabel: '배송 재개',
     };
