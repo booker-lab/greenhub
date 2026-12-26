@@ -10,7 +10,6 @@ import {
   DialogTitle,
 } from '@greenhub/ui/components/dialog';
 import { cn } from '@greenhub/ui/lib/utils';
-import { useRouter } from 'next/navigation';
 import { signOut, useSession } from 'next-auth/react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { AppButton } from '@/components/app-button';
@@ -33,6 +32,7 @@ import {
   readDriverDetailBackContext,
   resolveDriverDetailBackAction,
 } from '../_lib/driver-order-detail';
+import { useAppRouter } from '../_lib/in-place-navigation';
 import { buildCompletedRowView } from './_lib/completed-row';
 
 /** 복귀 재조회 묶음 간격. focus·visibilitychange가 이 간격 안에 겹치면 한 번만 다시 조회한다(배송 목록와 같다). */
@@ -50,7 +50,7 @@ type PhotoViewer = {
 };
 
 export default function CompletedTodayClient() {
-  const router = useRouter();
+  const router = useAppRouter();
   const { data: session, status: sessionStatus } = useSession();
 
   const [orders, setOrders] = useState<DriverCompletedOrder[]>([]);
@@ -62,7 +62,7 @@ export default function CompletedTodayClient() {
   const [hasSuccessfulRead, setHasSuccessfulRead] = useState(false);
   const requestIdRef = useRef(0);
   const hasSuccessfulReadRef = useRef(false);
-  // user identity + role + access token scope가 바뀌면 이전 scope의 완료 내역·사진을
+  // user identity + role scope가 바뀌면 이전 scope의 완료 내역·사진을
   // 새 조회 완료 전에 동기적으로 지운다(배송 목록와 같은 scope 판정).
   const listScopeRef = useRef<string | null>(null);
 
@@ -150,7 +150,7 @@ export default function CompletedTodayClient() {
       token,
     });
     if (listScopeRef.current !== nextScope) {
-      // user/role/token scope 변경: 새 조회를 기다리지 않고 이전 scope의 완료 내역·사진·성공 기록을 지운다.
+      // user/role scope 변경: 새 조회를 기다리지 않고 이전 scope의 완료 내역·사진·성공 기록을 지운다.
       // 진행 중이던 이전 scope 조회는 순번 무효화로 덮어쓰기를 막는다.
       requestIdRef.current += 1;
       listScopeRef.current = nextScope;

@@ -465,6 +465,17 @@ describe('한 번에 수거 확인 창·요약 문구', () => {
     });
   });
 
+  it('밤(21:00~07:00)에는 시작 알림이 가지 않는다고 알리고, 되돌릴 수 없다는 말은 남긴다', () => {
+    const notice = (kst: string) =>
+      buildBatchPickupConfirmContent([{ id: 'a', address: 'x' }], new Date(`${kst}+09:00`)).notice;
+    const night = '밤에는 손님에게 시작 알림이 가지 않아요. 시작하면 되돌릴 수 없어요.';
+    expect(notice('2027-01-26T21:00:00')).toBe(night);
+    expect(notice('2027-01-26T06:59:59')).toBe(night);
+    expect(notice('2027-01-26T07:00:00')).toBe(
+      '손님 1명에게 배송 시작 알림이 바로 가고 되돌릴 수 없어요.',
+    );
+  });
+
   it('미배정 주문은 지역만 묶어 보이고 배정 안내를, 다른 날 주문은 날짜와 곳 수를 알린다', () => {
     const order = (id: string, deliveryDate: string) => ({
       id,

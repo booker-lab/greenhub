@@ -185,6 +185,12 @@ export function customerResponsibleFeeNotice(args: {
   return `손님이 재배송비 ${formatKrw(fee)}을 결제해야 다시 배송할 수 있어요. 저장한 뒤에는 기사 앱에서 바꿀 수 없어요.`;
 }
 
+/**
+ * 재배송비가 있는 보류를 저장하면 서버가 보류 안내에 이어 결제 안내도 보낸다(docs/specs/api/orders.md 상태 전이 알림).
+ * customerResponsibleFeeNotice가 있을 때 그 아래에 함께 보인다.
+ */
+export const CUSTOMER_FEE_PAYMENT_NOTICE = '저장하면 손님에게 결제 안내가 함께 가요.';
+
 /** 책임·재배송비가 어긋나거나 재배송비가 상한 이하 정수가 아니면 고칠 방법을 담은 안내, 맞으면 null. */
 export function deliveryHoldResponsibilityFeeHint(args: {
   reasonCode: string | null;

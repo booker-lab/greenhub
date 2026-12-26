@@ -2,8 +2,7 @@
 
 import { apiPathSegment } from '@greenhub/shared';
 import { cn } from '@greenhub/ui/lib/utils';
-import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { signOut, useSession } from 'next-auth/react';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AppButton } from '@/components/app-button';
@@ -41,9 +40,12 @@ import {
   summarizeBatchPickup,
 } from './_lib/batch-pickup';
 import {
+  AppLink,
   InsideListProvider,
   OpenOrderProvider,
   pushInPlace,
+  replaceInPlace,
+  useAppRouter,
   useInPlaceParams,
   useOpenOrderClick,
 } from './_lib/in-place-navigation';
@@ -86,7 +88,7 @@ const REVALIDATE_COALESCE_MS = 1_500;
 
 export default function BoardClient() {
   const searchParams = useSearchParams();
-  const router = useRouter();
+  const router = useAppRouter();
   const { data: session, status: sessionStatus } = useSession();
   const requestedTab = searchParams.get('tab');
   // 주소에 탭이 없으면 처음 읽은 목록으로 한 번 정한다. 다시 읽어 주문이 바뀌어도 보던 탭을 옮기지 않는다.
@@ -112,7 +114,7 @@ export default function BoardClient() {
   const tabDecided = requestedTab !== null || landingTab !== null || !loading;
   const requestIdRef = useRef(0);
   const hasSuccessfulReadRef = useRef(false);
-  // user identity + role + access token scope가 바뀌면 이전 scope의
+  // user identity + role scope가 바뀌면 이전 scope의
   // protected rows를 새 fetch 완료 전에 동기적으로 제거한다.
   const listScopeRef = useRef<string | null>(null);
   // 오늘 완료 수(GET /driver/summary). 조회 실패·필드 없음이면 null이고 진행 줄의 그 부분만 숨긴다.
@@ -141,6 +143,10 @@ export default function BoardClient() {
         token: session.user.accessToken,
       })
     : '__no_token__';
+
+  // 한 번에 수거를 보내는 동안 토큰이 갱신되면 남은 주문은 새 토큰으로 보낸다.
+  const liveTokenRef = useRef<string | null>(null);
+  liveTokenRef.current = session?.user.accessToken ?? null;
 
   // 화면을 떠나면 진행 중인 한 번에 수거의 남은 요청을 보내지 않는다.
   useEffect(() => {
@@ -232,7 +238,7 @@ export default function BoardClient() {
       token,
     });
     if (listScopeRef.current !== nextScope) {
-      // user/token scope 변경: 새 fetch 완료를 기다리지 않고 이전 scope의
+      // user/role scope 변경: 새 fetch 완료를 기다리지 않고 이전 scope의
       // protected rows·성공 기록·error/freshness를 동기적으로 제거한다.
       // 진행 중이던 이전 scope read는 sequence 무효화로 덮어쓰기를 막는다.
       requestIdRef.current += 1;
@@ -466,7 +472,7 @@ export default function BoardClient() {
         send: (order) =>
           apiFetch(
             `/stores/${apiPathSegment(order.storeId)}/orders/${apiPathSegment(order.id)}/status`,
-            token,
+            liveTokenRef.current ?? token,
             { method: 'PATCH', body: JSON.stringify({ status: BATCH_PICKUP_TARGET_STATUS }) },
           ),
         onProgress: (done) => {
@@ -496,7 +502,7 @@ export default function BoardClient() {
       setBatchMode(false);
       setSelectedIds(new Set());
       // 시작한 주문이 있으면 이제 볼 곳은 배송 중 탭이다. 결과 요약은 탭과 관계없이 목록 위에 보인다.
-      if (summary.started > 0) router.replace('/board?tab=delivering');
+      if (summary.started > 0) replaceInPlace('/board?tab=delivering');
       // 결과는 목록을 다시 읽어 확인한다(시작한 주문은 배송 중 탭으로 옮겨 간다).
       retry();
     } finally {
@@ -552,7 +558,8 @@ export default function BoardClient() {
                 ? 'bg-(--driver-tab) font-bold text-(--driver-tab-ink)'
                 : 'bg-card font-normal text-(--driver-text-muted)',
             )}
-            onClick={() => router.replace(`/board?tab=${key}`)}
+            // 두 탭의 목록은 이미 받아 두었으므로 주소만 바꾼다. 신호가 없어도 바뀐다.
+            onClick={() => replaceInPlace(`/board?tab=${key}`)}
           >
             {label}
             {count > 0 && <span className="ml-1.5 tabular-nums">{count}</span>}
@@ -907,7 +914,7 @@ function PendingPhotoBanner({ entries, now }: { entries: PendingPhotoSummary[]; 
             {pendingPhotoStatusMessage(entry, now)}
           </p>
           <div className="flex flex-wrap items-center gap-4">
-            <Link
+            <AppLink
               href={`/board/${encodeURIComponent(entry.orderId)}`}
               prefetch={false}
               onClick={(event) => openOrder(event, entry.orderId)}
@@ -919,7 +926,7 @@ function PendingPhotoBanner({ entries, now }: { entries: PendingPhotoSummary[]; 
               }}
             >
               주문 보기
-            </Link>
+            </AppLink>
             <TextButton onClick={() => void dismissPendingPhoto(entry)}>확인했어요</TextButton>
           </div>
         </div>
@@ -1273,13 +1280,13 @@ function DeliveryProgress({
         </p>
         {completedToday !== null && completedToday > 0 && (
           // 손님 문의에 답할 때 오늘 마친 배송·사진을 다시 보는 화면으로 간다. 0곳이면 볼 것이 없어 글자만 둔다.
-          <Link
+          <AppLink
             href="/board/completed"
             prefetch={false}
             className="inline-flex min-h-11 items-center text-sm font-bold whitespace-nowrap text-(--color-text) tabular-nums underline underline-offset-4"
           >
             오늘 완료 {completedToday}곳
-          </Link>
+          </AppLink>
         )}
         {completedToday === 0 && (
           <span className="text-sm whitespace-nowrap text-(--driver-text-muted)">

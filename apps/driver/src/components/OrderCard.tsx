@@ -1,7 +1,6 @@
 import type { Order } from '@greenhub/shared';
 import { cn } from '@greenhub/ui/lib/utils';
-import Link from 'next/link';
-import { useOpenOrderClick } from '@/app/board/_lib/in-place-navigation';
+import { AppLink, useOpenOrderClick } from '@/app/board/_lib/in-place-navigation';
 import { getRedeliveryPaymentPresentation } from '@/app/board/_lib/redelivery-payment';
 import {
   addressHeadline,
@@ -116,7 +115,7 @@ export default function OrderCard({
   if (variant === 'next') {
     const nowMuted = { fontSize: 'var(--font-size-sm)', color: 'var(--driver-now-muted)' } as const;
     return (
-      <Link
+      <AppLink
         href={`/board/${order.id}`}
         // 상세는 화면에서 주문을 다시 조회하므로 카드마다 미리 받아 proxy 인증 확인을 늘리지 않는다.
         prefetch={false}
@@ -176,7 +175,7 @@ export default function OrderCard({
         <span className="flex h-[54px] items-center justify-center rounded-[16px] bg-(--driver-now-action) text-[17px] font-bold text-(--driver-now-action-ink)">
           배송지 열기
         </span>
-      </Link>
+      </AppLink>
     );
   }
 
@@ -252,7 +251,7 @@ export default function OrderCard({
       </div>
     </label>
   ) : (
-    <Link
+    <AppLink
       href={`/board/${order.id}`}
       prefetch={false}
       onClick={(event) => openOrder(event, order.id)}
@@ -265,7 +264,7 @@ export default function OrderCard({
     >
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">{rowBody}</div>
       <ChevronRight />
-    </Link>
+    </AppLink>
   );
 
   if (!pickup) return row;

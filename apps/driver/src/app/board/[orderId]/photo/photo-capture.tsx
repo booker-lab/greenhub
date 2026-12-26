@@ -3,7 +3,6 @@
 import { apiPathSegment, isSafeApiPathSegment, readRouteParam } from '@greenhub/shared';
 import { cn } from '@greenhub/ui/lib/utils';
 import Image from 'next/image';
-import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { type ChangeEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { AppButton } from '@/components/app-button';
@@ -16,7 +15,7 @@ import {
   resolveDriverDetailBackAction,
   resolveDriverOrderNotFoundScreen,
 } from '../../_lib/driver-order-detail';
-import { closeInPlace, useGoToList } from '../../_lib/in-place-navigation';
+import { closeInPlace, useAppRouter, useGoToList } from '../../_lib/in-place-navigation';
 import { closePhotoHref } from '../../_lib/in-place-path';
 import { wasOrderRecentlyCompleted } from '../../_lib/recent-completion';
 import { uploadLegacyHubPhoto } from './legacy-hub-photo';
@@ -142,7 +141,7 @@ async function fetchPhotoOrder(
 }
 
 export default function PhotoCapture({ orderId: rawOrderId, mode }: PhotoCaptureProps) {
-  const router = useRouter();
+  const router = useAppRouter();
   // 경로 파라미터는 형식을 검사한 원래 ID로 읽는다. 맞지 않으면 촬영·업로드 화면을 열지 않는다.
   const orderId = readRouteParam(rawOrderId);
   if (!orderId) {
@@ -187,7 +186,7 @@ export function PhotoCaptureScreen({
   // (세션 없이 누르면 업로드가 조용히 무시되어 화면에 머문다).
   const sessionReady = Boolean(session?.user?.accessToken);
   const accessToken = session?.user?.accessToken;
-  const router = useRouter();
+  const router = useAppRouter();
   const goToList = useGoToList();
   const videoRef = useRef<HTMLVideoElement>(null);
   const cameraAppInputRef = useRef<HTMLInputElement>(null);
@@ -619,8 +618,7 @@ export function PhotoCaptureScreen({
         throw new Error('결과를 확인할 수 없어요. 주문 상태를 다시 확인해 주세요.');
       }
 
-      leaving = true;
-      router.replace('/board?tab=delivering');
+      leaving = router.replace('/board?tab=delivering');
     } catch (error) {
       if (
         error instanceof Error &&

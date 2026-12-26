@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { MAX_REDELIVERY_FEE_KRW } from '@greenhub/shared';
 import {
+  CUSTOMER_FEE_PAYMENT_NOTICE,
   customerResponsibleFeeNotice,
   DEFAULT_REDELIVERY_FEE_KRW,
   DRIVER_HOLD_REASONS,
@@ -305,6 +306,15 @@ test('R-02. 고객 책임이면 재배송비 칸 아래에 금액·재개 잠금
     customerResponsibleFeeNotice({ reasonCode: null, customerResponsible: true, redeliveryFee: 10000 }) ?? '',
     /10,000원/,
   );
+});
+
+test('재배송비가 있는 보류면 결제 안내가 손님에게 함께 간다고 금액 안내와 같은 조건에서 알린다', () => {
+  assert.equal(CUSTOMER_FEE_PAYMENT_NOTICE, '저장하면 손님에게 결제 안내가 함께 가요.');
+  const blockAt = holdModalSource.indexOf('{customerFeeNotice && (');
+  const block = holdModalSource.slice(blockAt, holdModalSource.indexOf('{responsibilityFeeHint && ('));
+  assert.match(block, /\{customerFeeNotice\}[\s\S]*\{CUSTOMER_FEE_PAYMENT_NOTICE\}/);
+  // 조건 없이 보이는 곳이 따로 없다.
+  assert.equal(holdModalSource.split('{CUSTOMER_FEE_PAYMENT_NOTICE}').length, 2);
 });
 
 test('R-02·R-09. 보류 창은 재배송비 칸 바로 아래에 고객 책임 안내를 두고, 도움말은 낱말 단위로 줄을 바꾼다', () => {
