@@ -55,6 +55,8 @@ test('round_direct 홈은 useSaleRounds 정본과 요구된 안내 순서를 사
     '<DeadlineStrip',
     '<details',
   ]);
+  // 회차 이름 뒤의 상태는 홈이 따로 정하지 않는다(자리 참과 마감을 나누는 함수 하나를 쓴다).
+  assert.match(source, /\{roundNameSuffix\(roundPhase\(currentRound, Date\.now\(\)\)\)\}/);
   // 요일만 적은 고정 문구를 화면에 직접 쓰지 않는다.
   assert.doesNotMatch(roundDirectSource, /화요일/);
   assert.doesNotMatch(heroSource, /화요일/);

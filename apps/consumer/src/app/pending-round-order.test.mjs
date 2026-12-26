@@ -223,6 +223,7 @@ async function openCart(options) {
         isRoundCartItem: (item) => typeof item?.roundItemId === 'string',
         useCart: () => ({ items, updateQuantity() {}, removeItem() {}, clearCart() {} }),
       },
+      '@/lib/features': { isFeatureOn: (key) => options.features?.includes(key) ?? false },
     },
   });
   await view.wait();
@@ -626,6 +627,20 @@ test('장바구니: 화면을 연 채 로그인이 끝나면 다시 로그인하
   const ended = await openLoggedOut(endedRound);
   assert.ok(ended.buttons().includes('주문 마감'));
   assert.ok(!ended.buttons().includes('다시 로그인'));
+});
+
+test('비회원 장바구니: 주문할 수 없는 까닭을 자리 참과 마감으로 나눠 말한다', async (t) => {
+  const signedIn = { ...session };
+  t.after(() => Object.assign(session, signedIn));
+  Object.assign(session, { data: null, status: 'unauthenticated' });
+  const openGuest = (round) =>
+    openCart({ items: [cartItem(1)], orders: [], round, features: ['guest-cart'] });
+  const full = await openGuest(closedRound);
+  assert.ok(full.has('자리가 모두 차서 지금은 주문할 수 없어요.'));
+  assert.ok(!full.has('마감'));
+  const ended = await openGuest(endedRound);
+  assert.ok(ended.has('이번 회차 주문이 마감돼서 지금은 주문할 수 없어요.'));
+  for (const view of [full, ended]) assert.ok(!view.has('로그인이 끝났어요.'));
 });
 
 test('결제 화면: 자리가 모두 찬 회차는 마감과 나눠 안내하고, 자리가 나면 결제 버튼이 다시 켜진다', async (t) => {

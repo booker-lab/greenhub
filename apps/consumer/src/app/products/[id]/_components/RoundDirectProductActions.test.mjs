@@ -21,13 +21,14 @@ function storage() {
   };
 }
 
-function open({ state = 'current', status = 'OPEN', item = {}, product = {}, features = [] } = {}) {
+function open({ state = 'current', status = 'OPEN', item = {}, product = {}, features = [], session = { user: { id: 'u1' } } } = {}) {
   globalThis.localStorage = storage();
   globalThis.sessionStorage = storage();
+  const listeners = new Map();
   globalThis.window = {
     localStorage: globalThis.localStorage,
     sessionStorage: globalThis.sessionStorage,
-    addEventListener() {},
+    addEventListener: (type, listener) => listeners.set(type, listener),
     removeEventListener() {},
     dispatchEvent() {},
     location: { pathname: '/products/p1', search: '' },
@@ -36,8 +37,13 @@ function open({ state = 'current', status = 'OPEN', item = {}, product = {}, fea
   const stubs = {
     'next/navigation': { useRouter: () => ({ push: (path) => pushes.push(path) }) },
     'next-auth/react': {
-      useSession: () => ({ data: { user: { id: 'u1' } }, status: 'authenticated' }),
-      signIn() {},
+      useSession: () => ({
+        data: session,
+        status: session ? 'authenticated' : 'unauthenticated',
+      }),
+      signIn: async () => {
+        throw new Error('로그인 화면을 열지 못함');
+      },
     },
     '@/components/Button': { Button: tag('button') },
     '@/components/LoadingButton': { LoadingButton: tag('button') },
@@ -99,6 +105,8 @@ function open({ state = 'current', status = 'OPEN', item = {}, product = {}, fea
     );
   return {
     pushes,
+    /** 브라우저가 이 화면을 뒤로 가기로 다시 보인 것처럼 알린다. */
+    pageShow: (persisted) => listeners.get('pageshow')({ persisted }),
     nodes,
     button,
     /** 화면이 다시 그려지기 전에 같은 버튼을 잇달아 누른다. */
@@ -166,6 +174,33 @@ test('담지 못하면 까닭을 보이고 다시 누를 수 있다', () => {
   assert.match(view.text(), /장바구니에 담지 못했어요/);
   assert.equal(view.button('장바구니').props.loading, false);
   assert.deepEqual(view.pushes, []);
+});
+
+test('뒤로 와 화면이 그대로 복원되면 다시 누를 수 있다', () => {
+  const view = open();
+  view.press('30,000원 바로 구매');
+  view.pageShow(false);
+  assert.equal(view.button('30,000원 바로 구매').props.loading, true);
+  view.pageShow(true);
+  assert.equal(view.button('30,000원 바로 구매').props.loading, false);
+  view.press('30,000원 바로 구매');
+  assert.equal(view.pushes.length, 2);
+});
+
+test('결제 정보를 저장하지 못하거나 로그인 화면을 열지 못하면 까닭을 보이고 다시 누를 수 있다', async () => {
+  const blocked = open();
+  globalThis.sessionStorage.setItem = () => {
+    throw new Error('저장소가 막힘');
+  };
+  blocked.press('30,000원 바로 구매');
+  assert.match(blocked.text(), /결제 정보를 저장하지 못했어요/);
+  assert.equal(blocked.button('30,000원 바로 구매').props.loading, false);
+
+  const loggedOut = open({ session: null });
+  loggedOut.press('30,000원 바로 구매');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(loggedOut.text(), /로그인 화면을 열지 못했어요/);
+  assert.equal(loggedOut.button('30,000원 바로 구매').props.loading, false);
 });
 
 test('수량 옆에 한 분당 살 수 있는 개수를 적고 그 위로 올리지 못한다', () => {

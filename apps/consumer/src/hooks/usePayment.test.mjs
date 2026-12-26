@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
+import { createRenderer } from '../test-support/render.mjs';
 import { createSourceLoader } from '../test-support/load-source.mjs';
 
 const source = await readFile(new URL('./usePayment.ts', import.meta.url), 'utf8');
@@ -700,6 +701,49 @@ test('회차 주문 마감 409 거절이면 마감을 알리고 결제창을 열
     assert.ok(!noticeMessages(stateChanges).includes(message));
     assert.equal(stateChanges.at(-1), 'error');
   }
+});
+
+test('마감으로 거절된 뒤 다시 누르면 앞선 마감 신호를 지우고 새 응답을 기다린다', async () => {
+  installEventWindow();
+  let release = null;
+  const reply = () =>
+    jsonResponse({ message: '현재 주문 가능한 회차가 아닙니다.' }, false, 409);
+  globalThis.fetch = async () => reply();
+  const { load, mount } = createRenderer({
+    '@/lib/portone-config': portoneConfigModule.exports,
+    '@/hooks/useScreenGone': { useScreenGone: () => ({ current: false }) },
+    '@portone/browser-sdk/v2': { requestPayment: async () => undefined },
+  });
+  const { usePayment } = load('@/hooks/usePayment');
+  let payment;
+  const view = mount(function Probe() {
+    payment = usePayment({
+      storeId: 'store-1',
+      orderRequest: deliveryRequest,
+      roundItems: [firstRoundItem],
+      accessToken: 'access-token',
+      paymentMethod: 'kakaopay',
+    });
+    return null;
+  }, {});
+  view.start();
+  await payment.requestPayment();
+  view.update({});
+  assert.equal(payment.roundOrderClosed, true);
+
+  // 신호가 그대로면 화면은 두 번째 거절을 알아채지 못해 회차를 새로 읽지 않는다.
+  globalThis.fetch = () =>
+    new Promise((resolve) => {
+      release = () => resolve(reply());
+    });
+  const again = payment.requestPayment();
+  view.update({});
+  assert.equal(payment.roundOrderClosed, false);
+  while (!release) await new Promise((resolve) => setImmediate(resolve));
+  release();
+  await again;
+  view.update({});
+  assert.equal(payment.roundOrderClosed, true);
 });
 
 test('회차 마감이 아닌 거절·단일 상품 주문의 409는 마감 신호를 올리지 않는다', async () => {
