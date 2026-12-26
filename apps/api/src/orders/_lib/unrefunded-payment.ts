@@ -40,3 +40,17 @@ export async function readRefundStateInTransaction(
   );
   return { remains: paidCharges.docs.length > 0 ? 'charge' : null, payment };
 }
+
+type PaymentRecord = Record<string, unknown> | null | undefined;
+
+/** 본 결제의 환불이 끝났는지. 환불을 끝낸 트랜잭션이 상태와 환불 시각을 함께 적는다. */
+export function isPaymentRefunded(payment: PaymentRecord): boolean {
+  return payment?.['status'] === 'CANCELLED' || Boolean(payment?.['refundedAt']);
+}
+
+/** 이 주문의 본 결제에서 환불이 끝난 금액(원). 끝나지 않았거나 금액을 확인할 수 없으면 null이다. */
+export function refundedPaymentAmount(payment: PaymentRecord, orderId: string): number | null {
+  if (!payment || payment['orderId'] !== orderId || !isPaymentRefunded(payment)) return null;
+  const amount = payment['refundAmount'];
+  return typeof amount === 'number' && Number.isSafeInteger(amount) && amount > 0 ? amount : null;
+}
