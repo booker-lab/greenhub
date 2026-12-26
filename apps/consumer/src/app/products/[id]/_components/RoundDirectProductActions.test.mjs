@@ -22,7 +22,7 @@ function storage() {
   };
 }
 
-function open({ state = 'current', status = 'OPEN', item = {}, product = {}, features = [], session = { user: { id: 'u1' } } } = {}) {
+function open({ state = 'current', status = 'OPEN', item = {}, product = {}, features = [], session = { user: { id: 'u1' } }, sellingNowHref } = {}) {
   globalThis.localStorage = storage();
   globalThis.sessionStorage = storage();
   const listeners = new Map();
@@ -104,6 +104,7 @@ function open({ state = 'current', status = 'OPEN', item = {}, product = {}, fea
       isPurchasable: state === 'current' && status === 'OPEN',
       round: { status },
     },
+    sellingNowHref,
   });
   view.start();
   const nodes = () => view.update({});
@@ -342,4 +343,15 @@ test('장바구니에 끝난 회차 상품만 있으면 비우고 담은 뒤 장
   assert.deepEqual(unknown.pushes, []);
   assert.match(unknown.text(), /기존 장바구니를 비운 뒤/);
   assert.equal(unknown.button('장바구니').props.loading, false);
+});
+
+test('끝난 회차 상품을 다른 회차에서 팔면 구매 버튼이 그 회차로 보내고, 다음 회차 알림 신청은 두지 않는다', () => {
+  const closed = { state: 'closed', status: 'CLOSED', features: ['restock-alert'] };
+  const view = open({ ...closed, sellingNowHref: '/products/p1?round=r2' });
+  const link = view.nodes().find((node) => node.type === 'a');
+  assert.equal(link.text, '이번 회차에서 보기');
+  assert.equal(link.props.href, '/products/p1?round=r2');
+  assert.equal(view.button('주문 마감'), undefined);
+  assert.equal(view.button('다음 회차에 다시 보고 싶어요'), undefined);
+  assert.equal(open(closed).button('주문 마감').props.disabled, true);
 });

@@ -24,7 +24,7 @@ const quickAddSource = await readFile(
 test('상품 상세은 검증한 회차 구매 계약을 ProductActions에 전달하고 legacy 호출을 보존한다', () => {
   assert.match(
     detailSource,
-    /<ProductActions\s+product=\{product\}\s+roundProduct=\{roundProduct\}\s+\/>/s,
+    /<ProductActions\s+product=\{product\}\s+roundProduct=\{roundProduct\}\s+sellingNowHref=\{sellingNow\?\.href\}\s+\/>/s,
   );
   assert.match(pageSource, /<ProductActions product=\{product\} \/>/);
   assert.doesNotMatch(actionsSource, /useSaleRounds/);

@@ -29,6 +29,7 @@ const load = createSourceLoader({
     __esModule: true,
     default: ({ children, ...props }) => React.createElement('a', props, children),
   },
+  '@/components/Button': { ButtonLink: ({ render, children }) => React.cloneElement(render, {}, children) },
   '@/components/ResilientImage': {
     __esModule: true,
     default: ({ src, alt }) => React.createElement('img', { src, alt }),
@@ -56,6 +57,7 @@ function renderDetail({
   roundItem = {},
   state = 'current',
   isPurchasable = true,
+  sellingNow,
 }) {
   return renderToStaticMarkup(
     React.createElement(RoundProductDetail, {
@@ -84,6 +86,7 @@ function renderDetail({
         state,
         isPurchasable,
       },
+      sellingNow,
     }),
   );
 }
@@ -354,4 +357,24 @@ test('회차 상품은 스위치 없이 늘 새 화면이고 AI 문구(content)�
   for (const source of [clientSource, ...sources]) {
     assert.doesNotMatch(source, /\.content\b/);
   }
+});
+
+test('끝난 회차인데 같은 상품을 파는 회차가 있으면 구매 자리 맨 위에 그 회차로 가는 카드를 둔다', () => {
+  const closed = { product: fullProduct, variety: fullVariety, state: 'closed', isPurchasable: false };
+  const sellingNow = {
+    notice: '지금 2월 2일 배송 회차에서 팔고 있어요',
+    price: 40000,
+    href: '/products/p-1?round=r-2',
+  };
+  assertOrder(renderDetail({ ...closed, sellingNow }), [
+    '12,000원',
+    sellingNow.notice,
+    '40,000원',
+    'href="/products/p-1?round=r-2"',
+    '보러 가기',
+    '주문부터 배송까지',
+    'data-stub="ProductActions"',
+  ]);
+  assert.doesNotMatch(renderDetail({ ...closed, sellingNow: { ...sellingNow, price: null } }), /그 회차 가격/);
+  assert.doesNotMatch(renderDetail(closed), /보러 가기/);
 });

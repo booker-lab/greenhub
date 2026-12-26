@@ -35,13 +35,19 @@ import RoundBuyBar, { type RoundBuyPending } from './RoundBuyBar';
 interface Props {
   product: Product;
   roundProduct: RoundProductActionContext;
+  /** 끝난 회차 상품을 파는 다른 회차의 주소. 있으면 구매 버튼이 그 회차로 보낸다. */
+  sellingNowHref?: string | null;
 }
 
 // 수량 줄이기·늘리기 버튼. 눌리는 영역은 44px이다.
 const QUANTITY_BUTTON =
   'relative m-0 inline-flex size-11 min-h-11 min-w-11 cursor-pointer appearance-none items-center justify-center overflow-hidden rounded-lg border border-solid border-transparent bg-transparent p-0 text-left leading-none text-ui-dark-light-text no-underline select-none [font-family:inherit] [font-size:inherit] [font-weight:inherit] [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid active:translate-y-px enabled:[@media(hover:hover)]:hover:bg-ui-dark-light-hover disabled:cursor-not-allowed disabled:bg-transparent disabled:text-ui-gray-5 disabled:active:translate-y-0';
 
-export default function RoundDirectProductActions({ product, roundProduct }: Props) {
+export default function RoundDirectProductActions({
+  product,
+  roundProduct,
+  sellingNowHref = null,
+}: Props) {
   const router = useRouter();
   const { data: session } = useSession();
   const { items: cartItems, addItem } = useCart();
@@ -111,10 +117,11 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
   const [restockError, setRestockError] = useState<string | null>(null);
   const totalAmount = roundProduct.item.roundPrice * quantity;
   const notOpenYet = roundProduct.state === 'current' && roundProduct.round?.status === 'SCHEDULED';
-  // 다음 회차 알림 신청은 이번 회차에 살 길이 없는 상품(마감·품절)에만 둔다. 시작 전이거나 자리가 나면 살 수 있는 상품에는 두지 않는다.
+  // 다음 회차 알림 신청은 이번 회차에 살 길이 없는 상품(마감·품절)에만 둔다. 시작 전이거나 자리가 나면 살 수 있는 상품, 다른 회차에서 파는 상품에는 두지 않는다.
   const showRestock =
     isFeatureOn('restock-alert') &&
     !notOpenYet &&
+    !sellingNowHref &&
     (roundProduct.state === 'closed' || roundProduct.state === 'sold_out');
 
   async function handleRestock() {
@@ -278,6 +285,7 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
         canBuy={roundProduct.isPurchasable}
         canAddToCart={roundProduct.isPurchasable}
         unavailableLabel={roundBuyUnavailableLabel(roundProduct.state, roundProduct.round?.status)}
+        sellingNowHref={sellingNowHref}
         pending={pending}
         error={cartError}
         onAddToCart={() => handleAddToCart()}

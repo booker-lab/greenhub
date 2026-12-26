@@ -18,8 +18,10 @@ import {
 } from '@/hooks/useSaleRounds';
 import { captureAcquisition } from '@/lib/acquisition';
 import { getApiBaseUrl } from '@/lib/api-base-url';
+import { findSellingRound, isRoundEnded, productSellingNotice } from '@/lib/ended-round';
 import { classifyStoreProfileFailure, fetchPublicStoreProfile } from '@/lib/public-store-profile';
 import { type RoundProductState, resolveRoundProductAvailability } from '@/lib/round-product-state';
+import { roundProductHref } from '@/lib/round-quick-add';
 import ProductActions from './_components/ProductActions';
 import ProductImages from './_components/ProductImages';
 import ProductInfo from './_components/ProductInfo';
@@ -37,6 +39,7 @@ import {
 } from './_components/RoundDetailSections';
 import RoundProductDetail from './_components/RoundProductDetail';
 import RoundProductPhotos from './_components/RoundProductPhotos';
+import type { SellingNow } from './_components/SellingNowCard';
 import { resolveDetailPhotos } from './_lib/detail-photos';
 import { resolveProductDetailSections } from './_lib/product-detail-sections';
 import type { ProductLoadHint } from './product-server';
@@ -230,6 +233,28 @@ function resolveRoundProduct(
 function findCurrentRoundIdForProduct(product: Product, currentRound: PublicSaleRound | null) {
   if (!currentRound) return null;
   return resolveRoundProduct(product, currentRound.id, currentRound, []) ? currentRound.id : null;
+}
+
+/** 끝난 회차의 상품이 지금 열렸거나 열릴 회차에도 있으면 그 회차. 회차가 끝나지 않았거나 그런 회차가 없으면 null. */
+function findSellingNow(
+  product: Product,
+  ended: RoundProduct,
+  rounds: PublicSaleRound[],
+): SellingNow | null {
+  const now = Date.now();
+  if (!isRoundEnded(ended.round, now)) return null;
+  const itemIn = (round: PublicSaleRound) => {
+    const item = resolveRoundProduct(product, round.id, round, [])?.item;
+    return item?.status === 'ACTIVE' ? item : null;
+  };
+  const round = findSellingRound(rounds, ended.round.id, now, (other) => itemIn(other) !== null);
+  const item = round && itemIn(round);
+  if (!round || !item) return null;
+  return {
+    notice: productSellingNotice(round, now),
+    price: item.roundPrice === ended.item.roundPrice ? null : item.roundPrice,
+    href: roundProductHref(item),
+  };
 }
 
 // 회차에 없는 상품(카카오 채널·대표 판매상품 링크 등으로 들어옴)은 막다른 안내 대신 사진·이름·품종 설명을
@@ -459,6 +484,7 @@ function RoundDirectProductDetail({
       product={product}
       variety={variety}
       roundProduct={roundProduct}
+      sellingNow={findSellingNow(product, roundProduct, saleRounds.rounds)}
       notice={notice}
     />
   );

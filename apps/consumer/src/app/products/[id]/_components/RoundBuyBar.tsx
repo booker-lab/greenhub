@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+import { ButtonLink } from '@/components/Button';
 import { LoadingButton } from '@/components/LoadingButton';
 import { trackFixedBarHeight } from '@/lib/fixed-bar-height';
 
@@ -12,6 +14,8 @@ interface Props {
   canAddToCart: boolean;
   /** 살 수 없을 때 주 버튼에 쓰는 이유(품절·주문 시작 전·주문 마감). */
   unavailableLabel: string;
+  /** 끝난 회차 상품을 지금 파는 회차의 주소. 있으면 담기·구매 대신 그 회차로 가는 버튼 하나만 둔다. */
+  sellingNowHref?: string | null;
   pending: RoundBuyPending;
   /** 담기·바로 구매가 실패한 이유. 버튼 바로 위에 보인다. */
   error: string | null;
@@ -27,6 +31,7 @@ export default function RoundBuyBar({
   canBuy,
   canAddToCart,
   unavailableLabel,
+  sellingNowHref = null,
   pending,
   error,
   onAddToCart,
@@ -44,32 +49,41 @@ export default function RoundBuyBar({
             {error}
           </p>
         )}
-        <div className="flex flex-wrap gap-2.5">
-          <LoadingButton
-            variant="outline"
-            className="min-h-14 min-w-[118px] flex-none px-2 text-[17px]"
-            loading={pending === 'cart'}
-            disabled={!canAddToCart || pending === 'buy'}
-            onClick={onAddToCart}
+        {sellingNowHref ? (
+          <ButtonLink
+            render={<Link href={sellingNowHref} />}
+            className="min-h-14 w-full text-[17px]"
           >
-            장바구니
-          </LoadingButton>
-          <LoadingButton
-            className="min-h-14 min-w-min flex-1 px-2 py-1 text-[17px] tabular-nums"
-            loading={pending === 'buy'}
-            disabled={!canBuy || pending === 'cart'}
-            onClick={onBuyNow}
-          >
-            {canBuy ? (
-              <span className="text-center leading-[1.25] whitespace-normal">
-                <span className="whitespace-nowrap">{totalAmount.toLocaleString()}원</span>{' '}
-                <span className="whitespace-nowrap">바로 구매</span>
-              </span>
-            ) : (
-              unavailableLabel
-            )}
-          </LoadingButton>
-        </div>
+            이번 회차에서 보기
+          </ButtonLink>
+        ) : (
+          <div className="flex flex-wrap gap-2.5">
+            <LoadingButton
+              variant="outline"
+              className="min-h-14 min-w-[118px] flex-none px-2 text-[17px]"
+              loading={pending === 'cart'}
+              disabled={!canAddToCart || pending === 'buy'}
+              onClick={onAddToCart}
+            >
+              장바구니
+            </LoadingButton>
+            <LoadingButton
+              className="min-h-14 min-w-min flex-1 px-2 py-1 text-[17px] tabular-nums"
+              loading={pending === 'buy'}
+              disabled={!canBuy || pending === 'cart'}
+              onClick={onBuyNow}
+            >
+              {canBuy ? (
+                <span className="text-center leading-[1.25] whitespace-normal">
+                  <span className="whitespace-nowrap">{totalAmount.toLocaleString()}원</span>{' '}
+                  <span className="whitespace-nowrap">바로 구매</span>
+                </span>
+              ) : (
+                unavailableLabel
+              )}
+            </LoadingButton>
+          </div>
+        )}
       </div>
     </div>
   );
