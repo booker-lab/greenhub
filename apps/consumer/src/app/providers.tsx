@@ -94,7 +94,8 @@ function SessionRecovery({ children }: { children: React.ReactNode }) {
 }
 
 // 로그인한 동안 2분마다, 그리고 화면이 다시 보일 때 세션을 확인해 API 토큰이 만료되기 전에 갱신되게 한다.
-// 실패하면 화면 세션은 그대로 두고 20초 뒤 한 번 더 확인한다(@greenhub/shared session-keepalive).
+// 실패하면 화면 세션은 그대로 두고 15초 간격으로 세 번까지, 연결이 돌아오면 바로 더 확인한다
+// (@greenhub/shared session-keepalive).
 // SessionProvider의 창 복귀 확인(refetchOnWindowFocus)은 이것이 대신한다.
 function SessionKeepAlive() {
   const { data: session, status, update } = useSession();

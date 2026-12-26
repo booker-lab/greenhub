@@ -19,7 +19,9 @@ vi.mock('react', async (original) => ({
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => vi.unstubAllGlobals());
 
+// 고정 id라 여러 번 눌러도 알림 하나만 갱신된다.
 const OFFLINE_TOAST = {
+  id: 'offline-navigation',
   type: 'warning',
   description: '신호가 없어 열지 못했어요. 신호가 잡히면 다시 눌러 주세요.',
 };

@@ -61,7 +61,7 @@ function recheckSession(update: ReturnType<typeof useSession>['update']) {
 // 주문·준비 화면을 켜 둔 동안 2분마다 세션을 다시 확인해 jwt callback이 API 토큰을 만료 전에
 // 갱신하게 한다. SessionProvider의 refetchInterval은 확인이 한 번만 실패해도(약한 전파) 세션을
 // 비로그인으로 바꾸므로 쓰지 않는다. 창 복귀 확인(refetchOnWindowFocus)도 같은 까닭으로 끈다. 실패하면 세션을
-// 그대로 두고 20초 뒤 한 번 더 확인하고, 새 토큰을 받았을 때만 update()로 바꾼다.
+// 그대로 두고 15초 간격으로 세 번까지, 연결이 돌아오면 바로 더 확인하고, 새 토큰을 받았을 때만 update()로 바꾼다.
 // 숨은 탭에서는 주기 확인을 건너뛰고, 다시 보이게 되면 즉시 1회 확인한다. 서버가 정상으로 답했는데 세션이 없으면
 // (다른 탭의 로그아웃 알림을 놓친 경우 등) API가 거절했을 때와 같은 재확인을 거쳐 로그아웃시킨다.
 function SessionKeepAlive() {

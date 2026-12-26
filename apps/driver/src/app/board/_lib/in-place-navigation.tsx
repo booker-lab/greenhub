@@ -116,7 +116,12 @@ export function useInsideList(): boolean {
 /** 신호가 없으면 알리고 true. 서버 화면으로 가는 이동은 이때 하지 않는다. */
 function blockedOffline(): boolean {
   if (navigator.onLine !== false) return false;
-  toast.add({ type: TOAST_WARNING, description: OFFLINE_NAVIGATION_MESSAGE });
+  // 같은 id면 새로 쌓지 않고 떠 있는 알림을 갱신한다. 여러 번 눌러도 하나만 보여 위쪽 탭을 가리지 않는다.
+  toast.add({
+    id: 'offline-navigation',
+    type: TOAST_WARNING,
+    description: OFFLINE_NAVIGATION_MESSAGE,
+  });
   return true;
 }
 
