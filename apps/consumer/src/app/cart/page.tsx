@@ -14,7 +14,7 @@ import DeadlineStrip from '@/components/DeadlineStrip';
 import EmptyStateIcon from '@/components/EmptyStateIcon';
 import PageFrame, { PURCHASE_BAR, TITLE_STYLE, TWO_COLUMNS } from '@/components/PageFrame';
 import RoundFullNotice from '@/components/RoundFullNotice';
-import { type CartItem, isRoundCartItem, type RoundCartItem, useCart } from '@/hooks/useCart';
+import { type CartItem, isRoundCartItem, type RoundCartItem, useCart, useCartReady } from '@/hooks/useCart';
 import { usePendingRoundOrder } from '@/hooks/usePendingRoundOrder';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { getApiBaseUrl } from '@/lib/api-base-url';
@@ -471,6 +471,7 @@ export default function CartPage() {
   const router = useRouter();
   const { data: session, status: sessionStatus } = useSession();
   const { items, updateQuantity, removeItem, clearCart } = useCart();
+  const cartReady = useCartReady();
   // 비회원 장바구니(guest-cart): 로그인 전에는 담은 상품만 보여주고, 주문할 때 로그인한다.
   const isGuest = isFeatureOn('guest-cart') && sessionStatus === 'unauthenticated';
   // 비회원 장바구니가 아닌데 비로그인이면 화면을 연 채 로그인이 끝난 것이다.
@@ -587,6 +588,16 @@ export default function CartPage() {
   const showRoundFull = roundFull && !resumeOrder && !pendingOrder.checking;
   const extrasRound = roundExtrasRound(cartRound, roundOrderClosed);
 
+  // 담은 상품을 읽기 전에는 비었다고 말하지 않고, 아래 사업자 정보가 보였다 밀려나지 않게 화면 높이를 채운다.
+  if (!cartReady) {
+    return (
+      <PageFrame title="장바구니">
+        <p className="m-0 min-h-dvh py-5" role="status">
+          불러오는 중...
+        </p>
+      </PageFrame>
+    );
+  }
   if (items.length === 0) {
     return (
       <PageFrame title="장바구니">

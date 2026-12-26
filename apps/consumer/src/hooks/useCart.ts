@@ -319,6 +319,17 @@ export function subtractStoredPaidLines(paidLines: readonly PurchaseLine[]): voi
   }
 }
 
+const subscribeNothing = () => () => {};
+
+/** 이 기기에 저장된 장바구니를 읽었는지. 서버가 만든 첫 화면은 담은 상품을 알 수 없어 false다. */
+export function useCartReady(): boolean {
+  return useSyncExternalStore(
+    subscribeNothing,
+    () => true,
+    () => false,
+  );
+}
+
 export function useCart() {
   const items = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 

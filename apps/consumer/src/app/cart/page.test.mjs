@@ -46,6 +46,7 @@ const requireForTest = (specifier) => {
         typeof item?.roundItemId === 'string' &&
         item.roundPrice === item.price,
       useCart: () => ({ items: [] }),
+      useCartReady: () => true,
     };
   }
   if (specifier === '@/hooks/usePendingRoundOrder') {
