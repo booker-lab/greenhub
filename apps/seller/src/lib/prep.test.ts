@@ -29,6 +29,7 @@ describe('aggregatePrep', () => {
         order({ id: 'c', productId: 'p2', quantity: 4, requestedDeliveryDate: '2026-11-09' }),
         order({ id: 'd', productId: 'p2', quantity: 9, requestedDeliveryDate: '2026-11-11' }),
         order({ id: 'e', productId: 'p2', quantity: 9, status: 'DELIVERED' }),
+        order({ id: 'f', productId: 'p1', quantity: 9, cancellationProgress: 'stopped' }),
       ],
       products,
       '2026-11-10',

@@ -113,6 +113,44 @@ describe('OrdersQueryService 조회 권한', () => {
     );
   });
 
+  it.each([
+    ['처리 중', { status: 'REFUNDING', refundClaim: { expiresAt: Date.now() } }, 'in_progress'],
+    ['실패로 멈춤', { status: 'REFUND_FAILED' }, 'stopped'],
+    ['마무리 실패로 멈춤', { status: 'LOCAL_FAILED' }, 'stopped'],
+    ['기한이 지나도록 처리 중', { status: 'REFUNDING', refundClaim: { expiresAt: 0 } }, 'stopped'],
+    ['끝난 취소', { status: 'COMPLETED' }, undefined],
+    ['취소 없음', null, undefined],
+  ])('판매자 목록·상세에 취소 진행 상태만 싣는다: %s', async (_name, cancellation, expected) => {
+    const order = {
+      storeId: 'store-1',
+      status: 'ACCEPTED',
+      totalAmount: 1000,
+      quantity: 1,
+      cancellation: cancellation && {
+        ...cancellation,
+        lastError: 'hidden-error',
+        requestedBy: 'hidden-user',
+      },
+    };
+    const service = new OrdersQueryService(
+      makeFirestore({
+        'stores/store-1': { ownerId: 'seller-1' },
+        'orders/order-1': order,
+      }) as never,
+    );
+    const seller = requester('seller-1', 'seller');
+
+    const [listed] = await service.getOrders('store-1', seller, {});
+    const detail = await service.getOrder('store-1', 'order-1', seller);
+
+    for (const view of [listed, detail]) {
+      expect(view.cancellationProgress).toBe(expected);
+      if (expected === undefined) expect(view).not.toHaveProperty('cancellationProgress');
+      expect(view).not.toHaveProperty('cancellation');
+      expect(JSON.stringify(view)).not.toContain('hidden-');
+    }
+  });
+
   it('판매자 자기 매장 주문만 목록·상세에서 운영 필드 투영으로 조회한다', async () => {
     const sellerOrder = {
       id: 'seller-order',
