@@ -17,6 +17,7 @@ import {
   type ReactNode,
   useEffect,
   useId,
+  useRef,
   useState,
 } from 'react';
 import ProductPhoto from '@/components/ProductPhoto';
@@ -48,6 +49,7 @@ import {
   readPostcodeConstructor,
 } from '@/lib/checkout-address';
 import { checkoutErrorText } from '@/lib/checkout-round-closed';
+import { trackFixedBarHeight } from '@/lib/fixed-bar-height';
 import type { PaymentFailureNotice } from '@/lib/payment-failure-message';
 import { paymentButtonLabel } from '@/lib/payment-method-options';
 import { roundPayBlockers } from '@/lib/payment-readiness';
@@ -357,6 +359,12 @@ export default function CheckoutForm({
     if (confirmationKey) setRoundDetailsConfirmed(false);
   }, [confirmationKey]);
 
+  // 누른 "직접 입력하기"가 사라지고 적을 칸은 그 위에 있으므로, 직접 입력으로 바뀌면 주소 칸으로 초점을 옮긴다.
+  const addressRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (manualAddress) addressRef.current?.focus();
+  }, [manualAddress]);
+
   function startManualAddress(notice: string | null) {
     setManualAddress(true);
     setAddressSearchNotice(notice);
@@ -501,6 +509,7 @@ export default function CheckoutForm({
           <CheckoutSection id="checkout-address-title" title="어디로 보낼까요" first>
             <div className="flex flex-wrap items-end justify-start gap-2.5">
               <TextInput
+                ref={addressRef}
                 style={{ flex: '1 1 10em' }}
                 label={isRoundCheckout ? '이천시 배송 가능 주소' : undefined}
                 aria-label={isRoundCheckout ? undefined : '주소'}
@@ -736,6 +745,7 @@ export default function CheckoutForm({
           붙어 결제 금액과 결제 버튼이 늘 보이고, 폼 끝에서는 제자리(사업자 정보 위)에 놓인다. 결제 오류와 마감 안내는
           어디서 눌러도 보이게 바 안에 둔다. 빠진 조건 목록은 바 바로 앞 본문에 두고 버튼이 가리킨다. */}
           <div
+            ref={trackFixedBarHeight}
             data-purchase-bar="checkout"
             className={cn(PURCHASE_BAR, 'bottom-0 pb-[calc(16px+env(safe-area-inset-bottom))]')}
           >

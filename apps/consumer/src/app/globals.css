@@ -166,16 +166,13 @@ body:has([data-buy-bar="round"]) {
 html {
   scroll-padding-bottom: calc(76px + env(safe-area-inset-bottom));
 }
-/* 장바구니·결제의 고정 바는 더 높다. 장바구니 바는 하단 메뉴(64px) 위에 있고, 결제 바는
-   마감·오류 안내가 뜨면 높아진다. PC 넓은 배치에는 고정 바가 없다. */
+/* 장바구니·결제의 고정 바는 더 높다. 글자를 크게 쓰거나 안내가 뜨면 바가 더 높아지므로 실제 높이를 쓴다
+   (lib/fixed-bar-height.ts). 장바구니 바는 하단 메뉴(64px) 위에 있다. PC 넓은 배치에는 고정 바가 없다. */
 html:has([data-purchase-bar="cart"]) {
-  scroll-padding-bottom: calc(210px + env(safe-area-inset-bottom));
+  scroll-padding-bottom: calc(var(--fixed-bar-height, 130px) + 80px + env(safe-area-inset-bottom));
 }
 html:has([data-purchase-bar="checkout"]) {
-  scroll-padding-bottom: calc(146px + env(safe-area-inset-bottom));
-}
-html:has([data-purchase-bar="checkout"] [role="alert"]) {
-  scroll-padding-bottom: calc(280px + env(safe-area-inset-bottom));
+  scroll-padding-bottom: calc(var(--fixed-bar-height, 130px) + 16px);
 }
 @media (min-width: 1024px) {
   html:has([data-pc-layout="wide"]) {
@@ -186,7 +183,7 @@ html:has([data-purchase-bar="checkout"] [role="alert"]) {
 /* 키보드로 옮긴 초점이 고정 구매 바 뒤에 숨지 않게 한다. */
 @media (max-width: 1023.98px) {
   html:has([data-buy-bar="round"]) {
-    scroll-padding-bottom: calc(98px + env(safe-area-inset-bottom));
+    scroll-padding-bottom: calc(var(--fixed-bar-height, 90px) + 8px);
   }
 }
 

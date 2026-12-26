@@ -88,6 +88,7 @@ const requireForTest = (specifier) => {
   if (specifier === 'react/jsx-runtime') {
     return { Fragment: Symbol('Fragment'), jsx: () => null, jsxs: () => null };
   }
+  if (specifier === '@/lib/fixed-bar-height') return {};
   if (specifier === '@/hooks/useCart') {
     return {
       isRoundCartItem: (item) =>
@@ -500,5 +501,32 @@ test('로그인이 끝났으면 결제 버튼 자리에 까닭과 다시 로그�
     const other = mountRoundForm({ canPay: false, onLogin, ...props });
     assert.ok(other.find('LoadingButton'));
     assert.ok(!other.texts().includes('로그인이 끝났어요.'));
+  }
+});
+
+test('주소를 직접 적게 열면 초점이 주소 칸으로 가고, 처음 열 때는 옮기지 않는다', () => {
+  globalThis.window = {};
+  try {
+    const form = mountRoundForm();
+    const addressInput = () => form.find('Input').props;
+    let focused = 0;
+    addressInput().ref.current = { focus: () => (focused += 1) };
+    assert.equal(focused, 0);
+    const manual = form
+      .nodes()
+      .find((node) => node.type === 'button' && node.text.includes('직접 입력하기'));
+    manual.props.onClick();
+    assert.equal(addressInput().readOnly, false);
+    assert.equal(focused, 1);
+
+    // 주소 검색을 쓸 수 없어 저절로 직접 입력으로 바뀔 때도 같다.
+    const other = mountRoundForm();
+    let moved = 0;
+    other.find('Input').props.ref.current = { focus: () => (moved += 1) };
+    other.nodes().find((node) => node.type === 'Button' && node.text.trim() === '주소 검색').props.onClick();
+    other.nodes();
+    assert.equal(moved, 1);
+  } finally {
+    delete globalThis.window;
   }
 });

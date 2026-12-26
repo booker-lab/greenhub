@@ -25,10 +25,11 @@ export const TWO_COLUMNS = 'pc:grid pc:grid-cols-[minmax(0,1fr)_400px] pc:items-
 /**
  * 아래 고정 바. 휴대폰은 화면 아래에 붙고(붙는 높이는 화면이 bottom으로 준다), PC는 오른쪽 단 안에 그대로 놓인다.
  * 큰 글자로 안내까지 뜨면 바가 화면보다 길어져 내용을 다 가린다. 화면의 70%까지만 쓰고 나머지는 바 안에서 넘긴다.
+ * 이때 안의 안내가 눌려 글자가 잘리지 않게 높이를 줄이지 않는다(shrink-0).
  * 바를 감싸는 상자가 본문 전체여야 스크롤 내내 붙어 있으므로, 휴대폰에서 중간 상자는 contents로 둔다.
  */
 export const PURCHASE_BAR =
-  'sticky z-10 -mx-5 flex max-h-[70dvh] flex-col overflow-y-auto bg-[var(--color-bar)] px-5 pt-3.5 [box-shadow:var(--bar-shadow)] pc:static pc:mx-0 pc:max-h-none pc:overflow-visible pc:bg-transparent pc:p-0 pc:[box-shadow:none]';
+  'sticky z-10 -mx-5 flex max-h-[70dvh] flex-col overflow-y-auto [&>*]:shrink-0 bg-[var(--color-bar)] px-5 pt-3.5 [box-shadow:var(--bar-shadow)] pc:static pc:mx-0 pc:max-h-none pc:overflow-visible pc:bg-transparent pc:p-0 pc:[box-shadow:none]';
 
 /** 제목 줄의 뒤로 버튼(44px 화살표). inline이면 PC에서도 화살표와 "뒤로" 글자로 남는다. */
 export function BackButton({
