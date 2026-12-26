@@ -392,9 +392,10 @@ describe('장바구니 확인의 1인 상한', () => {
   });
 
   /** 판매 한도 10개라 1인 상한은 5개다. */
-  function world(old?: RecordData) {
+  function world(old?: RecordData, productName?: string) {
     const data = seed(old ? { 'checkoutReservations/old': old } : {}) as Record<string, RecordData>;
     data['saleRoundItems/round-item-1']['saleLimitQuantity'] = 10;
+    if (productName) data['saleRoundItems/round-item-1']['productNameSnapshot'] = productName;
     data['saleRoundItems/round-item-2'] = {
       ...data['saleRoundItems/round-item-1'],
       id: 'round-item-2',
@@ -437,6 +438,21 @@ describe('장바구니 확인의 1인 상한', () => {
     expect(await order(line(quantity))).toEqual(refused);
     // 장바구니는 160자까지만 그대로 보여 준다.
     expect((refused![1] as string).length).toBeLessThanOrEqual(160);
+  });
+
+  it.each([
+    ['한글', '가'.repeat(50)],
+    ['두 자리로 세는 글자', '🌸'.repeat(50)],
+    ['아주 긴', '호접란 '.repeat(60)],
+  ])('상품명이 길면(%s) 이름만 줄여 160자 안에 수량과 15분 안내를 남긴다', async (_label, name) => {
+    const refused = await world(reservation('HELD', 3), name).check(line(4));
+    const message = refused![1] as string;
+    expect(message.length).toBeLessThanOrEqual(160);
+    expect(message).toMatch(/^'.{10,}…' 상품은 이번 회차에 한 분당 5개까지 주문할 수 있어요\. /u);
+    expect(message).toContain('이미 주문한 수량(3개)이 있어 2개까지만 더 주문할 수 있어요.');
+    expect(message).toContain('이전 결제 시도는 15분 안에 자동으로 풀려요.');
+    // 두 자리 글자를 가운데서 자르지 않는다.
+    expect(() => encodeURIComponent(message)).not.toThrow();
   });
 
   it('상한 안이거나 풀린 예약이면 통과한다', async () => {
