@@ -648,7 +648,8 @@ node scripts/enable-dear-orchid-round-direct.mjs --dry-run --target-mode=legacy
 | `api` / `indexes` / `rules` | 그 대상만 |
 
 - 나눠 내면 대상마다 운영 SHA가 다르다. Latest Release는 마지막 `all` 배포일 뿐이므로, 대상별 현재 SHA는 그 대상이 든 가장 최근 `prod-` Release나 `Production config check` 요약의 "세 앱 운영 버전"으로 본다.
-- 앱 배포는 운영 도메인이 새 배포를 가리키는 것까지 확인한다. 실패 메시지가 배포 ID를 주며 Promote to Production하라고 하면(그 배포의 내용이 지정 SHA와 같다고 확인된 때만 나온다) Vercel 대시보드에서 Promote한 뒤 같은 범위를 다시 실행한다. 운영 도메인이 가리키는 배포만 알려 주면 누가 취소했거나 되돌린 상태일 수 있으니, 어느 버전을 낼지 먼저 정한다.
+- 앱 배포는 운영 도메인이 새 배포를 가리키는 것까지 확인한다. 실패 메시지가 배포 ID를 주며 Promote to Production하라고 하면(판매자·기사 앱에서, 그 배포의 내용이 지정 SHA와 같다고 확인된 때만 나온다) Vercel 대시보드에서 Promote한 뒤 같은 범위를 다시 실행한다. 손님 앱은 Promote 대신 `rebuild`를 켜고 다시 실행하라고 나온다. 운영 도메인이 가리키는 배포만 알려 주면 누가 취소했거나 되돌린 상태일 수 있으니, 어느 버전을 낼지 먼저 정한다.
+- 내용이 같은 앱은 빌드를 생략하고 `skipped`로 끝난다. 결제 키처럼 빌드에 들어가는 값만 바꿨으면 `rebuild`를 켠다. 그 범위의 앱을 모두 새로 빌드하고, 빌드가 생략되면 실패로 끝난다. 앱이 없는 범위(`api`·`indexes`·`rules`)에서는 켤 수 없다.
 - 배포 뒤 확인은 이번 범위의 검사가 실패할 때만 배포 실패다. 범위 밖 앱의 실패는 run 요약과 텔레그램에 경고로 온다. 배포가 초록이어도 경고가 오면 운영을 본다.
 - 중간에 실패하면 끝난 것이 확인된 대상만 "부분 배포" Release로 남는다(Latest 아님). API는 `/health`가 지정 SHA를 답한 뒤에만 끝난 것으로 센다.
 
