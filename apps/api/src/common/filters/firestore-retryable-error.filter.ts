@@ -49,6 +49,13 @@ export function retryableFirestoreCode(error: unknown): number | null {
   return code;
 }
 
+/** 아무것도 쓰지 않고 끝나 다시 하면 되는 실패인지: Firestore 일시 오류이거나 회차 쓰기 줄의 기다림 상한. */
+export function isRetryableUnavailable(error: unknown): boolean {
+  if (retryableFirestoreCode(error) !== null) return true;
+  if (!(error instanceof HttpException)) return false;
+  return (error.getResponse() as { retryable?: unknown } | null)?.retryable === true;
+}
+
 /**
  * 기본 처리가 돌려줄 HTTP 상태. HttpException이 아니어도 body-parser 오류처럼
  * statusCode를 가진 오류는 그 상태(400·413 등)로 응답되므로 그대로 따른다.

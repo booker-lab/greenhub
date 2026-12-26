@@ -7,6 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import { isRetryableUnavailable } from '../common/filters/firestore-retryable-error.filter';
 import { AlertOnJobFailure } from '../common/job-failure-alert';
 import { FirestoreService } from '../firestore/firestore.service';
 import {
@@ -24,6 +25,7 @@ import {
   CANCELLED_BEFORE_PAYMENT_FIELD,
   isOrderCancellationInProgress,
   SYSTEM_CLOSE_REASONS,
+  type SystemCloseReason,
   systemCloseReason,
 } from '../orders/order-cancellation-state';
 import { isSettlementCancellationFinished } from '../settlements/_lib/settlement-cancellation';
@@ -98,6 +100,8 @@ const LATE_PAYMENT_CONCURRENCY = 4;
 // 멈춘 확정 환불과 본 결제 환불을 이어받는 10분 작업의 한 실행 상한(각각).
 const REFUND_RESUME_BATCH_LIMIT = 50;
 const LATE_PAYMENT_CHECK_FIELD = 'latePaymentCheckedAtMs';
+// 닫힌 주문의 결제를 확인했지만 확정이나 환불을 끝내지 못한 첫 시각. 있으면 위 72시간과 상관없이 다시 본다.
+const LATE_PAYMENT_UNSETTLED_FIELD = 'latePaymentUnsettledAt';
 // 결제 건이 없다는 PortOne 404. E2E 가짜 PortOne은 실행 범위 밖 결제에 E2E_PAYMENT_OUT_OF_SCOPE를 준다.
 const PAYMENT_ABSENT_404_TYPES = new Set(['PAYMENT_NOT_FOUND', 'E2E_PAYMENT_OUT_OF_SCOPE']);
 
@@ -108,13 +112,15 @@ const PAYMENT_ABSENT_404_TYPES = new Set(['PAYMENT_NOT_FOUND', 'E2E_PAYMENT_OUT_
  * - lookup_failed: PortOne 조회가 실패·시간 초과돼 아무것도 바꾸지 않았다.
  * - finalized: PortOne이 PAID라 기존 결제 확정 경로(확정 또는 환불)를 거쳤다.
  * - finalize_failed: 확정 경로가 오류를 냈다(다음 간격에 다시 본다).
+ * - finalize_failed_unmarked: 확정이 실패했고 다시 볼 표시도 남기지 못했다. 조회 기한이 지나면 아무도 보지 않을 수 있다.
  */
 export type CancelledOrderPaymentCheckResult =
   | 'skipped'
   | 'not_paid'
   | 'lookup_failed'
   | 'finalized'
-  | 'finalize_failed';
+  | 'finalize_failed'
+  | 'finalize_failed_unmarked';
 
 /**
  * 손님 결제 확인 요청 결과.
@@ -176,7 +182,10 @@ export class PaymentsService {
     if (order['status'] === 'CANCELLED' && paymentData.status !== 'PAID') {
       return { ok: true, reason: 'payment_not_paid' };
     }
-    return this.finalization.finalizePaidOrder(orderId, paymentData);
+    const finalize = () => this.finalization.finalizePaidOrder(orderId, paymentData);
+    return order['status'] === 'CANCELLED'
+      ? this.finalizeClosedOrder(orderId, finalize)
+      : finalize();
   }
 
   /**
@@ -463,7 +472,7 @@ export class PaymentsService {
           error.status === 404 &&
           error.type === 'PAYMENT_NOT_FOUND'
         ) {
-          await this.finalization.cancelPendingOrder(doc.id, 'timeout');
+          await this.closeUnpaidOrder(doc.id, 'timeout');
           return;
         }
         await this.finalization.recordPaymentLookupFailure(doc.id, error);
@@ -482,7 +491,7 @@ export class PaymentsService {
       }
       try {
         // 결제를 시도했다가 실패한 주문(실패 웹훅이 오지 않은 경우)은 결제하지 않고 시간이 지난 주문과 구분한다.
-        await this.finalization.cancelPendingOrder(
+        await this.closeUnpaidOrder(
           doc.id,
           isEndedProviderPayment(paymentData) ? 'payment_failed' : 'timeout',
         );
@@ -492,6 +501,16 @@ export class PaymentsService {
       }
     });
     this.logger.log(`[PaymentsScheduler] PENDING 타임아웃 확인 ${snap.size}건`);
+  }
+
+  /** 주문이 몰려 닫지 못했으면 주문은 그대로다. 결제 조회 실패나 작업 실패로 알리지 않고 다음 실행이 다시 닫는다. */
+  private async closeUnpaidOrder(orderId: string, reason: SystemCloseReason) {
+    try {
+      await this.finalization.cancelPendingOrder(orderId, reason);
+    } catch (error) {
+      if (!isRetryableUnavailable(error)) throw error;
+      this.logger.warn(`[PaymentsScheduler] 주문 닫기 미룸 orderId=${orderId}`);
+    }
   }
 
   @Cron(CronExpression.EVERY_10_MINUTES)
@@ -815,17 +834,20 @@ export class PaymentsService {
     const since = new Date(nowMs - LATE_PAYMENT_LOOKBACK_MS);
     const orders = this.firestore.collection('orders');
     const sinceTimestamp = this.firestore.Timestamp.fromDate(since);
-    const [expired, cancelledBeforePayment] = await Promise.all([
+    const [expired, cancelledBeforePayment, unsettled] = await Promise.all([
       orders
         .where('status', '==', 'CANCELLED')
         .where('cancelReason', 'in', [...SYSTEM_CLOSE_REASONS])
         .where('updatedAt', '>=', sinceTimestamp)
         .get(),
       orders.where(CANCELLED_BEFORE_PAYMENT_FIELD, '>=', sinceTimestamp).get(),
+      orders
+        .where(LATE_PAYMENT_UNSETTLED_FIELD, '>', this.firestore.Timestamp.fromDate(new Date(0)))
+        .get(),
     ]);
     const docs = [
       ...new Map(
-        [...expired.docs, ...cancelledBeforePayment.docs].map((doc) => [doc.id, doc]),
+        [...expired.docs, ...cancelledBeforePayment.docs, ...unsettled.docs].map((doc) => [doc.id, doc]),
       ).values(),
     ];
     if (docs.length === 0) return;
@@ -833,7 +855,7 @@ export class PaymentsService {
     // 조회한 적 없는 주문부터, 그다음 오래전에 조회한 주문 순으로 상한만큼만 본다.
     const due = docs
       .map((doc: any) => ({ id: String(doc.id), data: doc.data() as Record<string, any> }))
-      .filter(({ data }) => isLatePaymentCheckDue(data, nowMs))
+      .filter(({ data }) => isLatePaymentCheckDue(data, nowMs) || hasStaleUnsettledMark(data))
       .sort((a, b) => latePaymentCheckedAtMs(a.data) - latePaymentCheckedAtMs(b.data))
       .slice(0, LATE_PAYMENT_BATCH_LIMIT);
     if (due.length === 0) return;
@@ -850,6 +872,10 @@ export class PaymentsService {
         .map(([key, value]) => `${key}=${value}`)
         .join(' ')}`,
     );
+    // 나머지 주문을 모두 처리한 뒤 이 실행을 실패로 끝내 작업 실패 알림이 나가게 한다.
+    if (counts['finalize_failed_unmarked']) {
+      throw new Error('확인한 결제를 다시 볼 표시를 남기지 못했습니다.');
+    }
   }
 
   /** 최근 취소 주문 한 건의 늦은 결제를 PortOne 조회로 수렴시킨다. 오류를 밖으로 던지지 않는다. */
@@ -857,15 +883,39 @@ export class PaymentsService {
     const orderRef = this.firestore.doc(`orders/${orderId}`);
     // 대상 확인과 조회 시각 기록을 한 트랜잭션에서 해 겹친 실행·여러 서버가 같은 주문을 간격 안에
     // 다시 조회하지 않게 한다. status·cancelReason·updatedAt은 건드리지 않는다(updatedAt은 조회 범위 기준).
-    const claimed: boolean = await this.firestore.runTransaction(async (tx) => {
-      const snap = await tx.get(orderRef);
-      if (!snap.exists) return false;
-      const nowMs = Date.now();
-      if (!isLatePaymentCheckDue(snap.data() as Record<string, any>, nowMs)) return false;
-      tx.update(orderRef, { [LATE_PAYMENT_CHECK_FIELD]: nowMs });
-      return true;
-    });
-    if (!claimed) return 'skipped';
+    const claim = await this.firestore.runTransaction(
+      async (tx): Promise<{ unsettled: boolean } | null> => {
+        const snap = await tx.get(orderRef);
+        if (!snap.exists) return null;
+        const order = snap.data() as Record<string, any>;
+        if (hasStaleUnsettledMark(order)) {
+          tx.update(orderRef, { [LATE_PAYMENT_UNSETTLED_FIELD]: null });
+          return null;
+        }
+        const nowMs = Date.now();
+        if (!isLatePaymentCheckDue(order, nowMs)) return null;
+        tx.update(orderRef, { [LATE_PAYMENT_CHECK_FIELD]: nowMs });
+        return { unsettled: Boolean(order[LATE_PAYMENT_UNSETTLED_FIELD]) };
+      },
+    );
+    if (!claim) return 'skipped';
+
+    const result = await this.settleCancelledOrderPayment(orderId, claim.unsettled);
+    if (result === 'finalize_failed' || (claim.unsettled && result !== 'finalized')) {
+      try {
+        await this.reportUnsettledLatePayment(orderId);
+      } catch (error) {
+        this.logLatePaymentError('끝내지 못한 결제 기록', orderId, error);
+      }
+    }
+    return result;
+  }
+
+  /** @param unsettled 앞선 확인에서 결제된 것을 봤지만 끝내지 못한 주문인지. */
+  private async settleCancelledOrderPayment(
+    orderId: string,
+    unsettled: boolean,
+  ): Promise<Exclude<CancelledOrderPaymentCheckResult, 'skipped'>> {
 
     let paymentData: Awaited<ReturnType<PortoneClient['getPayment']>>;
     try {
@@ -881,12 +931,27 @@ export class PaymentsService {
       this.logLatePaymentError('결제 조회 보류', orderId, error);
       return 'lookup_failed';
     }
-    if (paymentData.status !== 'PAID') return 'not_paid';
+    if (paymentData.status !== 'PAID') {
+      // 그사이 결제가 취소돼 돈이 돌아갔다. 더 할 일이 없다.
+      if (unsettled && paymentData.status === 'CANCELLED') {
+        await this.clearUnsettledLatePayment(orderId, { settled: true });
+      }
+      return 'not_paid';
+    }
 
+    let unmarked = false;
     try {
-      const outcome = await this.finalization.finalizePaidOrder(orderId, paymentData, {
-        autoRetryLimit: AUTO_REFUND_RETRY_LIMIT,
-      });
+      const outcome = await this.finalizeClosedOrder(
+        orderId,
+        () =>
+          this.finalization.finalizePaidOrder(orderId, paymentData, {
+            autoRetryLimit: AUTO_REFUND_RETRY_LIMIT,
+          }),
+        () => {
+          // 앞선 확인이 남긴 표시가 있으면 그 표시로 다시 본다.
+          unmarked = !unsettled;
+        },
+      );
       this.logger.warn(
         `[LatePaymentScheduler] 취소 뒤 결제 확인 orderId=${orderId} reason=${textField(
           (outcome as { reason?: unknown })?.reason ??
@@ -897,8 +962,105 @@ export class PaymentsService {
       return 'finalized';
     } catch (error) {
       this.logLatePaymentError('확정 보류', orderId, error);
-      return 'finalize_failed';
+      return unmarked ? 'finalize_failed_unmarked' : 'finalize_failed';
     }
+  }
+
+  /**
+   * 닫힌 주문에 확인된 결제를 확정하거나 환불한다. 시작하기 전에 표시를 남겨, 실패하거나 도중에 멈추면 10분 작업이
+   * 조회 기한과 상관없이 이어받게 한다. 결과가 나왔거나 환불 경로가 맡았으면 표시를 지운다.
+   * @param onUnmarked 확정이 실패했는데 표시를 두 번 다 남기지 못했을 때 부른다. 확정의 오류는 그대로 던진다.
+   */
+  private async finalizeClosedOrder<T>(
+    orderId: string,
+    finalize: () => Promise<T>,
+    onUnmarked?: () => void,
+  ): Promise<T> {
+    // 표시를 남기지 못해도 확정은 해 본다.
+    const marked = await this.markUnsettledLatePayment(orderId);
+    let settled = false;
+    try {
+      const outcome = await finalize();
+      settled = true;
+      return outcome;
+    } catch (error) {
+      if (!marked && !(await this.markUnsettledLatePayment(orderId))) onUnmarked?.();
+      throw error;
+    } finally {
+      await this.clearUnsettledLatePayment(orderId, { settled });
+    }
+  }
+
+  /** 다른 경로가 맡았거나 끝난 주문에는 남기지 않는다. @returns 저장하지 못했으면 false. */
+  private async markUnsettledLatePayment(orderId: string): Promise<boolean> {
+    const orderRef = this.firestore.doc(`orders/${orderId}`);
+    try {
+      await this.firestore.runTransaction(async (tx) => {
+        const snap = await tx.get(orderRef);
+        const order = snap.exists ? (snap.data() as Record<string, any>) : null;
+        if (!order || order[LATE_PAYMENT_UNSETTLED_FIELD] || !isUnownedClosedOrder(order)) return;
+        tx.update(orderRef, { [LATE_PAYMENT_UNSETTLED_FIELD]: this.firestore.Timestamp.now() });
+      });
+      return true;
+    } catch (error) {
+      this.logLatePaymentError('끝내지 못한 결제 표시', orderId, error);
+      return false;
+    }
+  }
+
+  /** 끝난 주문의 표시를 지운다. 지우지 못해도 결과를 바꾸지 않는다. 10분 작업이 다시 지운다. */
+  private async clearUnsettledLatePayment(orderId: string, { settled }: { settled: boolean }) {
+    const orderRef = this.firestore.doc(`orders/${orderId}`);
+    try {
+      await this.firestore.runTransaction(async (tx) => {
+        const snap = await tx.get(orderRef);
+        const order = snap.exists ? (snap.data() as Record<string, any>) : null;
+        if (!order?.[LATE_PAYMENT_UNSETTLED_FIELD]) return;
+        if (!settled && isUnownedClosedOrder(order)) return;
+        tx.update(orderRef, { [LATE_PAYMENT_UNSETTLED_FIELD]: null });
+      });
+    } catch (error) {
+      this.logLatePaymentError('끝낸 결제 표시 지우기', orderId, error);
+    }
+  }
+
+  /** 닫힌 지 72시간이 넘도록 끝내지 못한 결제를 사람에게 한 번만 알린다. 다시 시도는 계속한다. */
+  private async reportUnsettledLatePayment(orderId: string) {
+    const orderRef = this.firestore.doc(`orders/${orderId}`);
+    const isOverdue = (order: Record<string, any> | null | undefined) =>
+      Boolean(order?.[LATE_PAYMENT_UNSETTLED_FIELD]) &&
+      isUnownedClosedOrder(order!) &&
+      !isWithinLatePaymentLookback(order!, Date.now());
+    const order = (await orderRef.get()).data() as Record<string, any> | undefined;
+    if (!order || !isOverdue(order)) return;
+    const idempotencyKey = `late-payment-unsettled:${orderId}`;
+    if (await this.operationIssueExists(idempotencyKey)) return;
+    await this.issueWriter.createOrMergeIssue(
+      {
+        storeId: textField(order['storeId']),
+        orderId,
+        paymentId: orderId,
+        type: 'PAYMENT_LOOKUP_FAILED',
+        idempotencyKey,
+        severity: 'critical',
+        title: '취소된 주문의 결제를 처리하지 못함',
+        message:
+          '취소된 지 72시간이 넘은 주문에 결제가 확인됐지만 주문 확정이나 환불을 끝내지 못했습니다. 자동으로 계속 다시 시도합니다. PortOne에서 결제 상태를 확인하고, 아직 결제된 상태면 기술 담당자에게 알리세요.',
+        latestSnapshot: {
+          orderStatus: textField(order['status']),
+          failureStage: 'late_payment_finalization',
+          providerStatus: 'PAID',
+        },
+      },
+      undefined,
+      {
+        precondition: async (tx) => {
+          const issueRef = this.firestore.doc(`operationIssues/${operationIssueId(idempotencyKey)}`);
+          if ((await tx.get(issueRef)).exists) return false;
+          return isOverdue((await tx.get(orderRef)).data() as Record<string, any> | undefined);
+        },
+      },
+    );
   }
 
   private logLatePaymentError(stage: string, orderId: string, error: unknown) {
@@ -1053,6 +1215,9 @@ function hasExhaustedAutoRefundRetries(order: Record<string, any>): boolean {
 // 진행 중이지 않고 마지막 조회 뒤 간격 하한이 지난 주문.
 function isLatePaymentCheckDue(order: Record<string, any>, nowMs: number): boolean {
   if (order['status'] !== 'CANCELLED') return false;
+  if (order[LATE_PAYMENT_UNSETTLED_FIELD]) {
+    return isUnownedClosedOrder(order) && isLatePaymentRecheckTime(order, nowMs);
+  }
   const cancelledBeforePaymentAtMs = toMillis(order[CANCELLED_BEFORE_PAYMENT_FIELD]);
   if (cancelledBeforePaymentAtMs === null && systemCloseReason(order) === null) return false;
   // 늦은 결제 환불·확정 환불·취소 환불 재시도는 각자의 경로가 소유한다.
@@ -1064,9 +1229,31 @@ function isLatePaymentCheckDue(order: Record<string, any>, nowMs: number): boole
   ) {
     return false;
   }
-  const cancelledAtMs = cancelledBeforePaymentAtMs ?? toMillis(order['updatedAt']);
-  if (cancelledAtMs === null || nowMs - cancelledAtMs > LATE_PAYMENT_LOOKBACK_MS) return false;
+  return isWithinLatePaymentLookback(order, nowMs) && isLatePaymentRecheckTime(order, nowMs);
+}
+
+function isWithinLatePaymentLookback(order: Record<string, any>, nowMs: number): boolean {
+  const closedAtMs = toMillis(order[CANCELLED_BEFORE_PAYMENT_FIELD]) ?? toMillis(order['updatedAt']);
+  return closedAtMs !== null && nowMs - closedAtMs <= LATE_PAYMENT_LOOKBACK_MS;
+}
+
+function isLatePaymentRecheckTime(order: Record<string, any>, nowMs: number): boolean {
   return nowMs - latePaymentCheckedAtMs(order) >= LATE_PAYMENT_RECHECK_MS;
+}
+
+/** 닫힌 주문이고, 늦은 결제 환불·확정 환불·진행 중인 취소처럼 결제를 끝낼 다른 경로가 아직 맡지 않았는지. */
+function isUnownedClosedOrder(order: Record<string, any>): boolean {
+  return (
+    order['status'] === 'CANCELLED' &&
+    !order['latePaymentRefundedAt'] &&
+    !order['finalizationRefund'] &&
+    !isOrderCancellationInProgress(order)
+  );
+}
+
+/** 표시가 남았지만 주문이 끝났거나 다른 경로가 맡아 지워야 하는지. */
+function hasStaleUnsettledMark(order: Record<string, any>): boolean {
+  return Boolean(order[LATE_PAYMENT_UNSETTLED_FIELD]) && !isUnownedClosedOrder(order);
 }
 
 function latePaymentCheckedAtMs(order: Record<string, any>): number {
