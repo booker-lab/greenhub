@@ -749,7 +749,8 @@ export default function CartPage() {
               return (
                 <div
                   key={cartItemKey(item)}
-                  className="flex items-start gap-4 border-0 border-t border-solid border-border py-[18px]"
+                  // 수량 버튼(44px 둘과 숫자)이 사진 옆에 들어가지 않을 만큼 좁으면(화면 확대 200%) 내용이 사진 아래로 내려간다.
+                  className="flex flex-wrap items-start gap-4 border-0 border-t border-solid border-border py-[18px]"
                 >
                   {/* 사진이 없으면 그림에 이름이 없으므로 링크 이름을 상품 이름으로 고정한다. */}
                   <Link
@@ -766,7 +767,7 @@ export default function CartPage() {
                     />
                   </Link>
                   {/* 첫 줄은 이름과 44px "삭제", 둘째 줄은 가격·상태, 셋째 줄은 수량과 금액이다. 긴 이름은 자르지 않고 줄을 나눈다. */}
-                  <div className="grid min-h-[126px] min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_1fr_auto] gap-x-1 pc:min-h-[145px]">
+                  <div className="grid min-h-[126px] min-w-[calc(7rem+2px)] flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_1fr_auto] gap-x-1 pc:min-h-[145px]">
                     <Link
                       href={productHref}
                       data-cart-item-name=""
