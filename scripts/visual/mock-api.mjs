@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
+import { shiftFixedDates } from './phone-dates.mjs';
 
 /** 휴대폰 미리보기 로그인이 유지되는 시간(초). 서버를 다시 띄우면 비밀값이 바뀌어 그 전에 끝난다. */
 export const LOGIN_MAX_AGE = 7 * 24 * 60 * 60;
@@ -71,7 +72,9 @@ export function startMockApi({
         'Content-Type': 'application/json; charset=utf-8',
         ...corsHeaders(req),
       });
-      res.end(body === undefined ? '' : JSON.stringify(body));
+      const text = body === undefined ? '' : JSON.stringify(body);
+      const base = browserLogin?.fixedDates;
+      res.end(base ? shiftFixedDates(text, base) : text);
     };
     if (delayMs) setTimeout(go, delayMs);
     else go();
@@ -86,7 +89,7 @@ export function startMockApi({
       req.on('end', () => resolve(data));
     });
 
-  const { user, routes, scenarioRoutes = {} } = fixtures;
+  let { user, routes, scenarioRoutes = {} } = fixtures;
   // 화면별 상황(scenario): 캡처 스크립트가 /__scenario로 고르면 그 경로들을 기본 경로 앞에 끼운다.
   let scenario = [];
 
@@ -119,9 +122,19 @@ export function startMockApi({
       return send(req, res, 200, { ok: true, scenario: name || null });
     }
 
+    // 휴대폰 미리보기 첫 목록: 앱과 상황을 골라 연다.
+    if (browserLogin?.startPage && m === 'GET' && p === '/__start') {
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+      });
+      return res.end(browserLogin.startPage());
+    }
+
     // 휴대폰 미리보기 로그인·로그아웃: 세션 쿠키를 심거나 지우고 앱으로 돌려보낸다.
     // 쿠키는 포트를 가리지 않으므로 가짜 API가 심어도 같은 주소의 앱이 읽는다.
-    if (browserLogin && m === 'GET' && (p === '/__login' || p === '/__logout')) {
+    // /__open?id=<화면>은 그 화면의 상황을 고른 뒤 같은 방법으로 들어간다(로그인 화면만 로그아웃하고 연다).
+    if (browserLogin && m === 'GET' && ['/__login', '/__logout', '/__open'].includes(p)) {
       const appHost = new URL(browserLogin.appUrl).hostname;
       const requested = new URL(`http://${req.headers.host}`);
       // 앱과 다른 주소(127.0.0.1 등)로 열었으면 앱 주소로 옮긴 뒤 심는다. 쿠키는 심은 주소에만 남는다.
@@ -129,11 +142,23 @@ export function startMockApi({
         res.writeHead(302, { Location: `http://${appHost}:${port}${p}${url.search}` });
         return res.end();
       }
-      const login = p === '/__login';
+      const screen =
+        p === '/__open'
+          ? browserLogin.screens?.find((item) => item.id === url.searchParams.get('id'))
+          : null;
+      if (p === '/__open' && !screen) return send(req, res, 404, { message: '없는 화면' });
+      // 오래 켜 둔 미리보기도 일정이 지금 기준이 되게 들어올 때마다 자료를 새로 만든다.
+      const fresh = await browserLogin.refreshFixtures?.();
+      if (fresh) ({ user, routes, scenarioRoutes = {} } = fresh);
+      if (p !== '/__logout') {
+        const name = screen ? screen.scenario : browserLogin.defaultScenario;
+        scenario = (name && scenarioRoutes[name]) || [];
+      }
+      const login = screen ? !screen.path.startsWith('/login') : p === '/__login';
       const value = login ? await browserLogin.createCookie() : '';
       record({ kind: 'auth', method: m, path: p });
       res.writeHead(302, {
-        Location: returnUrl(browserLogin.appUrl, url.searchParams.get('next')),
+        Location: returnUrl(browserLogin.appUrl, screen?.path ?? url.searchParams.get('next')),
         'Set-Cookie': `${browserLogin.cookieName}=${value}; Path=/; Max-Age=${login ? LOGIN_MAX_AGE : 0}; HttpOnly; SameSite=Lax`,
         'Cache-Control': 'no-store',
       });
@@ -214,6 +239,18 @@ export function startMockApi({
     if (isWrite) {
       record({ kind: 'write', method: m, path: p, query: url.search, body: body.slice(0, 4000) });
       return send(req, res, 200, {});
+    }
+
+    // 휴대폰 미리보기는 눌러 보며 돌아다닌다. 기본 자료에 없는 조회는 다른 상황에 있는 정상 응답으로 채운다.
+    if (browserLogin?.screens) {
+      for (const [method, pattern, handle] of Object.values(scenarioRoutes).flat()) {
+        const match = method === m && p.match(pattern);
+        if (!match) continue;
+        const out = handle({ url, params: match.slice(1).map(decodeURIComponent), body });
+        if ((out.status ?? 200) >= 400) continue;
+        record({ kind: 'read', method: m, path: p, query: url.search, status: 200 });
+        return send(req, res, 200, out.body);
+      }
     }
 
     record({ kind: 'missing', method: m, path: p, query: url.search, status: 404 });

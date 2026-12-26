@@ -24,7 +24,14 @@ node scripts/visual/start.mjs driver --prod      # 운영 빌드(next build && n
   - 쿠키는 그 실행의 `AUTH_SECRET`으로 만든다(`session-cookie.mjs`, 앱 인증 코드는 그대로). 서버를 다시 띄우면 로그인 주소를 다시 연다.
   - 쿠키는 포트를 가리지 않아 같은 주소의 앱끼리 하나를 나눠 쓴다. 앱 여러 개를 켜 두었으면 볼 앱의 로그인 주소를 다시 연다.
   - 이 주소는 `--phone`에만 있고 127.0.0.1과 Tailscale 주소에서만 열린다.
-- 앱 코드·설정을 바꾸지 않고 `phone-next.cjs`가 Next 설정 두 값만 덧입힌다: 산출물 폴더 `.next/phone`(같은 앱의 next dev 두 개를 동시에 띄우려면 필요하다)과 개발 표시("N") 숨김.
+- **화면 고르기:** `http://<Tailscale IP>:<4301·4302·4303>/__start`는 앱과 상황을 골라 여는 목록이다. 자동 촬영의 fixture `screens`에서 주소만으로 열 수 있는 것을 싣는다. 누르면 그 상황(scenario)으로 바꾸고 로그인까지 해서 연다. 상황은 앱마다 하나라 여러 명이 함께 보면 서로 바뀐다. `/__login`은 처음 상황(셀러는 `packing`)으로 되돌린다.
+- **자료의 날짜:** 로그인하거나 화면을 고를 때마다 fixture를 지금 시각으로 다시 만든다(며칠 켜 두어도 된다). 셀러 fixture에 박힌 날짜는 `phone-dates.mjs`가 주 단위로 오늘 무렵에 맞춰 보인다. `--now`를 주면 기준 시각은 고정된다.
+- **셀러 상품·준비 화면:** 휴대폰이 닿는 Tailscale 주소의 다른 포트(Firestore 8380, Auth 9399)에 에뮬레이터를 띄운다. dev:local·자동 촬영의 에뮬레이터와 함께 뜬다. 앱에 박힌 `127.0.0.1` 주소는 `phone-source-loader.cjs`가 이 미리보기에서만 바꿔 읽는다.
+- **휴대폰 완성본(`--phone --prod`):** `next dev` 대신 운영 빌드로 띄운다. 화면이 바로 열리고 메모리를 훨씬 적게 쓴다(앱마다 첫 빌드 2분쯤). 다시 띄울 때는 `--skip-build`를 더하면 빌드하지 않는다. 화면을 오래 열어 두고 볼 때 쓴다.
+  - 산출물은 `.next/phone-prod`에 둔다. 운영 빌드가 막는 http 가짜 API와 에뮬레이터는 `phone-next.cjs`가 검사 값(`NODE_ENV`)만 바꿔 읽어 연다. 운영 배포 빌드에는 영향이 없다.
+  - 서버 캐시를 끈다(`phone-cache-handler.cjs`). 상황을 바꾸면 손님 홈처럼 서버가 그리는 화면도 바로 바뀐다. 타입 검사는 건너뛴다.
+  - 빌드가 `apps/seller/public/sw.js`를 고치면 되돌린다(커밋하지 않는다).
+- 앱 코드·설정을 바꾸지 않고 `phone-next.cjs`가 Next 설정만 덧입힌다: 산출물 폴더 `.next/phone`(같은 앱의 next dev 두 개를 동시에 띄우려면 필요하다), 개발 표시("N") 숨김, 위의 완성본 값.
 - 같은 앱을 `next build`(`--prod` 포함)하면 `.next/phone`도 지워진다. 빌드한 뒤에는 휴대폰 미리보기를 다시 띄운다.
 
 ### 앱마다 다른 점
@@ -56,7 +63,7 @@ node scripts/visual/start.mjs driver --prod      # 운영 빌드(next build && n
 
 - 필요: Java 11 이상(`dev:local`과 같다). Firebase CLI는 `pnpm install`이 받는 `scripts`의 `firebase-tools`를 쓰므로 따로 설치하지 않는다.
 - 에뮬레이터 포트(8080·9099)가 `dev:local`과 같아서 둘을 동시에 띄울 수 없다. 포트가 쓰이고 있으면 시작하지 않는다.
-- 에뮬레이터 주소가 127.0.0.1로 고정이라 `--phone`에서는 에뮬레이터를 쓰지 않는다(상품·준비는 빈 화면).
+- `--phone`은 Tailscale 주소의 다른 포트에 따로 띄운다("휴대폰 미리보기").
 - 기록: `%TEMP%\greenhub-visual\seller\firebase-emulator.log`
 
 ## 운영 빌드로 찍기(`--prod`)
@@ -203,7 +210,10 @@ node scripts/visual/diff.mjs seller --before before --after after --allow allow.
 | `firebase-emulator.mjs` | Auth·Firestore 에뮬레이터 기동·시드·커스텀 토큰(fixture에 `firestoreSeed`가 있을 때) |
 | `apps.mjs` | 앱별 포트 등 공통 설정 |
 | `session-cookie.mjs` | 가짜 로그인 세션 쿠키(`shots.mjs --prod`·`--phone` 로그인 주소 공용) |
-| `phone-next.cjs` | `--phone`의 next 산출물 폴더 분리·개발 표시 숨김(`phone.spec.mjs`) |
+| `phone-next.cjs` | `--phone`의 next 산출물 폴더 분리·개발 표시 숨김, 완성본 설정(`phone.spec.mjs`) |
+| `phone-source-loader.cjs` | `--phone`에서만 에뮬레이터 주소와 완성본의 검사 값을 바꿔 읽는 webpack 로더 |
+| `phone-cache-handler.cjs` | 휴대폰 완성본의 서버 캐시 끄기 |
+| `phone-start-page.mjs`, `phone-dates.mjs` | 화면 고르기 목록(`/__start`), 박힌 날짜를 오늘 무렵으로 옮기기 |
 | `clock.mjs` | 기준 시각(캡처 시계·fixture 일정) |
 | `shots.mjs` | 화면 자동 캡처(Playwright, `apps/e2e`의 설치본 사용) |
 | `steps.mjs` | 화면 안 동작(steps) 실행기(`shots.mjs`·`focus-trap.mjs` 공용) |
@@ -222,7 +232,7 @@ node scripts/visual/diff.mjs seller --before before --after after --allow allow.
 
 ## 한계
 
-- 에뮬레이터를 쓰지 않는 앱(소비자·기사, `--phone` 셀러)은 Firebase 로그인을 시작하지 않는다(`/auth/firebase-token` → 503). 그래서 개발 표시에 `Issue 1`이 뜨지만 화면에는 영향이 없다. 자동 캡처에서는 개발 표시를 숨긴다.
+- 에뮬레이터를 쓰지 않는 앱(소비자·기사)은 Firebase 로그인을 시작하지 않는다(`/auth/firebase-token` → 503). 그래서 개발 표시에 `Issue 1`이 뜨지만 화면에는 영향이 없다. 자동 캡처에서는 개발 표시를 숨긴다.
 - 소비자 장바구니·결제는 브라우저 저장소 값이 필요하다. 화면 목록에 `storage: true`를 주면 fixture의 `browserStorage`를 넣고 연다.
   - 결제하기 버튼(카카오페이)과 우편번호 검색은 외부 스크립트라 동작하지 않는다.
 - fixture에 없는 조회 경로는 404를 돌려준다. 새 화면을 볼 때는 `fixtures/<app>.mjs`에 경로를 더한다.

@@ -3,22 +3,80 @@
 // - distDir: 같은 앱의 자동 촬영 서버와 동시에 뜨게 한다. next dev는 산출물 폴더마다 하나만 뜬다(<distDir>/dev/lock).
 //   .next 안이라 git과 webpack 파일 감시에서 빠진다.
 // - devIndicators: 화면 구석의 Next 개발 표시("N")를 숨긴다.
+// - webpack: 에뮬레이터를 쓰는 앱(셀러)이 고정해 둔 에뮬레이터 주소(127.0.0.1)를 휴대폰이 닿는 주소로 바꿔 읽는다
+//   (VISUAL_PHONE_EMULATOR가 있을 때만, phone-source-loader.cjs). 앱 파일은 바꾸지 않는다.
+// - 완성본(VISUAL_PHONE_PROD=1): 산출물 폴더·캐시·빌드 메모리 설정과, http 주소를 막는 검사 값을 바꾼다.
 // 산출물 폴더가 바뀌면 Next가 앱 tsconfig.json과 next-env.d.ts를 새 경로로 고치므로 그 두 쓰기도 막는다.
 const fs = require('node:fs');
 const Module = require('node:module');
 const path = require('node:path');
 
 const PHONE_DIST_DIR = '.next/phone';
+/** 완성본(--phone --prod)은 산출물 폴더를 따로 둔다. 개발 서버가 떠 있어도 빌드할 수 있다. */
+const PHONE_PROD_DIST_DIR = '.next/phone-prod';
+
+/**
+ * NODE_ENV를 보고 http 주소나 에뮬레이터를 막는 앱 파일. 완성본은 NODE_ENV가 production이지만 Tailscale 주소의
+ * http 가짜 API와 에뮬레이터를 쓰므로, 이 미리보기에서만 개발 값으로 읽는다.
+ */
+const RUNTIME_CHECK_FILES =
+  /[\\/]apps[\\/][^\\/]+[\\/]src[\\/](?:lib[\\/](?:api-base-url|firebase)|proxy)\.ts$/;
+
+/** 에뮬레이터 주소가 적힌 앱 파일: Firebase 연결과 CSP 허용 주소. */
+const EMULATOR_ADDRESS_FILES =
+  /[\\/]apps[\\/][^\\/]+[\\/]src[\\/]lib[\\/](?:firebase|content-security-policy)\.ts$/;
+
+/** 앱의 webpack 설정 뒤에 에뮬레이터 주소와 실행 환경 값을 바꿔 읽는 규칙을 더한다. */
+function withPhoneSources(webpack, { emulator, prod }) {
+  const loader = path.join(__dirname, 'phone-source-loader.cjs');
+  return (config, context) => {
+    const next = webpack ? webpack(config, context) : config;
+    if (emulator) {
+      next.module.rules.push({
+        test: EMULATOR_ADDRESS_FILES,
+        enforce: 'pre',
+        use: [{ loader, options: { emulator: JSON.parse(emulator) } }],
+      });
+    }
+    if (prod) {
+      next.module.rules.push({
+        test: RUNTIME_CHECK_FILES,
+        enforce: 'pre',
+        use: [{ loader, options: { development: true } }],
+      });
+    }
+    return next;
+  };
+}
+
+/** 완성본 빌드에만 더하는 설정: 상황을 바꾸면 바로 보이게 캐시를 끄고, 다른 작업과 함께 돌아가게 메모리를 아낀다. */
+function phoneProdConfig(config) {
+  return {
+    cacheHandler: path.join(__dirname, 'phone-cache-handler.cjs'),
+    cacheMaxMemorySize: 0,
+    typescript: { ...config.typescript, ignoreBuildErrors: true },
+    experimental: { ...config.experimental, webpackMemoryOptimizations: true, cpus: 2 },
+  };
+}
 
 const OVERRIDES = [
   [
     /next[\\/]dist[\\/]server[\\/]config-shared\.js$/,
     ({ normalizeConfig }) => ({
-      normalizeConfig: async (...args) => ({
-        ...(await normalizeConfig(...args)),
-        distDir: PHONE_DIST_DIR,
-        devIndicators: false,
-      }),
+      normalizeConfig: async (...args) => {
+        const config = await normalizeConfig(...args);
+        const prod = process.env.VISUAL_PHONE_PROD === '1';
+        const emulator = process.env.VISUAL_PHONE_EMULATOR;
+        return {
+          ...config,
+          distDir: prod ? PHONE_PROD_DIST_DIR : PHONE_DIST_DIR,
+          devIndicators: false,
+          ...(emulator || prod
+            ? { webpack: withPhoneSources(config.webpack, { emulator, prod }) }
+            : {}),
+          ...(prod ? phoneProdConfig(config) : {}),
+        };
+      },
     }),
   ],
   [
@@ -67,4 +125,11 @@ Module._load = function phoneLoad(request, parent, isMain) {
   return copies.get(filename);
 };
 
-module.exports = { overrideExports, PHONE_DIST_DIR };
+module.exports = {
+  EMULATOR_ADDRESS_FILES,
+  overrideExports,
+  PHONE_DIST_DIR,
+  PHONE_PROD_DIST_DIR,
+  RUNTIME_CHECK_FILES,
+  withPhoneSources,
+};

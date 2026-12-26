@@ -1,7 +1,7 @@
 // 화면 확인용 dev 실행기 — 가짜 API + next dev(외부 차단)를 한 번에 띄운다.
 // 배포·Vercel·카카오 로그인 없이 작업 직후 화면을 PC 브라우저나 휴대폰(Tailscale)으로 본다.
 //
-//   node scripts/visual/start.mjs [app] [--phone] [--now <ISO>] [--prod]
+//   node scripts/visual/start.mjs [app] [--phone] [--now <ISO>] [--prod] [--skip-build]
 //     app      seller(셀러·어드민, 기본), consumer(소비자), driver(기사)
 //     --phone  Tailscale 주소에 바인딩해 휴대폰에서 접속한다(같은 tailnet 기기만 접근 가능).
 //              포트(+100)와 기록 폴더를 따로 써서 자동 촬영 서버와 동시에 뜨고, 로그인 주소(/__login)를 연다.
@@ -9,6 +9,8 @@
 //     --prod   next dev 대신 운영 빌드(next build && next start)로 띄운다. 운영 빌드는 로컬 로그인이 꺼지므로
 //              shots.mjs가 이 실행기의 AUTH_SECRET으로 Auth.js 세션 쿠키를 직접 만들어 로그인한다.
 //              가짜 API는 https://127.0.0.2(1회용 자체 서명 인증서)로 연다. README "운영 빌드로 찍기".
+//              --phone과 함께 주면 휴대폰에서 보는 완성본이다: 화면이 바로 열리고 메모리를 적게 쓴다(README "휴대폰 완성본").
+//     --skip-build  --phone --prod로 이미 빌드한 결과를 다시 띄운다(로그인은 새로 해야 한다).
 //     --allow-concurrent  다른 앱 하네스가 떠 있어도 판매자를 띄운다(기본은 거부, 아래 "동시 실행").
 //
 // 안전장치: 앱의 .env 파일 값(운영 API·Firebase·비밀값)을 전부 빈 값으로 덮고,
@@ -26,12 +28,15 @@ import {
   assertEmulatorPortsFree,
   EMULATOR,
   emulatorCustomToken,
+  phoneEmulator,
   portInUse,
   seedFirestore,
   startEmulators,
   waitForEmulators,
+  writeEmulatorConfig,
 } from './firebase-emulator.mjs';
 import { LOGIN_MAX_AGE, startMockApi } from './mock-api.mjs';
+import { startPage } from './phone-start-page.mjs';
 import { DEFAULT_PHOTO_BUCKET, listPhotos, PHOTO_BUCKET_ENV, PHOTO_DIR_ENV } from './photos.mjs';
 import { forgeSessionValue, SESSION_COOKIE } from './session-cookie.mjs';
 import { selfSignedCertificate } from './tls-cert.mjs';
@@ -97,13 +102,31 @@ const paymentMethods = paymentMethodsIndex > -1 ? args[paymentMethodsIndex + 1] 
 if (!['default', 'all'].includes(paymentMethods)) {
   fail(`--payment-methods는 all만 받습니다: ${paymentMethods}`);
 }
-if (prod && phone) fail('--prod와 --phone은 함께 쓸 수 없습니다.');
+// 휴대폰 완성본: 운영 빌드를 Tailscale 주소의 http 가짜 API로 띄운다. 막는 검사 값은 phone-next.cjs가 바꿔 읽는다.
+const phoneProd = prod && phone;
+const skipBuild = args.includes('--skip-build');
+if (skipBuild && !phoneProd) fail('--skip-build는 --phone --prod와 함께 씁니다.');
+/** 휴대폰 미리보기에 처음 들어갈 때의 상황. 셀러 기본 자료는 날짜가 고정돼 있어, 오늘 기준으로 만드는 회차를 쓴다. */
+const PHONE_DEFAULT_SCENARIO = { seller: 'packing' };
+/** fixture에 날짜로 박힌 자료의 '오늘'(주문받는 중인 10월 6일 회차의 토요일). 휴대폰 미리보기는 실제 오늘 무렵으로 옮긴다. */
+const PHONE_FIXED_DATES = { seller: '2026-10-03' };
 // 운영 빌드는 API 주소로 HTTPS이면서 'localhost'·'127.0.0.1'이 아닌 주소만 받는다
 // (packages/shared/src/api-base-url.ts). 루프백 대역의 다른 주소를 쓴다.
 const PROD_API_HOST = '127.0.0.2';
+/**
+ * 휴대폰 미리보기의 기준 시각. 셀러의 회차 단계(마감까지 몇 시간 등)는 지금부터의 시간으로 만들어져 지금 시(時)를 쓰고,
+ * 다른 앱은 배송 시각이 맞도록 오늘 0시(기본값)를 쓴다.
+ */
+const phoneNow = () =>
+  appName === 'seller'
+    ? new Date(Math.floor(Date.now() / 3600_000) * 3600_000).toISOString()
+    : resolveVisualNow();
 let visualNowIso;
 try {
-  visualNowIso = resolveVisualNow(nowIndex > -1 ? args[nowIndex + 1] : undefined);
+  visualNowIso =
+    phone && nowIndex === -1
+      ? phoneNow()
+      : resolveVisualNow(nowIndex > -1 ? args[nowIndex + 1] : undefined);
 } catch (error) {
   fail(error.message);
 }
@@ -138,7 +161,7 @@ if (otherHarnesses.length) {
 const appDir = path.join(ROOT, app.dir);
 const { port, apiPort, runDir } = harnessSlot(appName, { phone });
 const appUrl = `http://${host}:${port}`;
-const apiUrl = prod ? `https://${PROD_API_HOST}:${apiPort}` : `http://${host}:${apiPort}`;
+const apiUrl = prod && !phone ? `https://${PROD_API_HOST}:${apiPort}` : `http://${host}:${apiPort}`;
 
 fs.mkdirSync(runDir, { recursive: true });
 const logs = {
@@ -148,13 +171,15 @@ const logs = {
   build: path.join(runDir, 'next-build.log'),
   emulator: path.join(runDir, 'firebase-emulator.log'),
 };
-for (const f of Object.values(logs)) fs.writeFileSync(f, '');
+for (const f of Object.values(logs)) {
+  if (!(skipBuild && f === logs.build)) fs.writeFileSync(f, '');
+}
 
 // fixture가 import될 때 이 버킷으로 상품 사진 주소를 만든다. 앱은 자기 Firebase 프로젝트 버킷의 사진만 받으므로,
 // 에뮬레이터로 띄우는 셀러(아래 useEmulator)는 에뮬레이터 버킷을 쓴다.
 const photoDir = process.env[PHOTO_DIR_ENV] ? path.resolve(process.env[PHOTO_DIR_ENV]) : '';
 const photoBucket =
-  appName === 'seller' && !phone && !prod ? EMULATOR.storageBucket : DEFAULT_PHOTO_BUCKET;
+  appName === 'seller' && (phone || !prod) ? EMULATOR.storageBucket : DEFAULT_PHOTO_BUCKET;
 process.env[PHOTO_BUCKET_ENV] = photoBucket;
 let photos;
 try {
@@ -163,23 +188,44 @@ try {
   fail(error.message);
 }
 
-const { user, routes, scenarioRoutes, firestoreSeed, firebaseClaims } = await import(
+const { user, routes, scenarioRoutes, screens, firestoreSeed, firebaseClaims } = await import(
   `./fixtures/${appName}.mjs`
 );
 
+/** 휴대폰 미리보기는 며칠씩 켜 둔다. 기준 시각이 바뀌었으면 fixture를 그 시각으로 다시 읽어 돌려준다. */
+async function refreshPhoneFixtures() {
+  const now = phoneNow();
+  if (nowIndex > -1 || now === process.env[VISUAL_NOW_ENV]) return null;
+  process.env[VISUAL_NOW_ENV] = now;
+  return import(`./fixtures/${appName}.mjs?now=${encodeURIComponent(now)}`);
+}
+
 // fixture에 firestoreSeed가 있으면(셀러 상품·준비처럼 Firestore를 직접 구독하는 화면) Auth·Firestore 에뮬레이터를
-// 띄우고 데이터를 넣는다. 앱 계약상 에뮬레이터 주소가 127.0.0.1로 고정이라 --phone에서는 쓰지 않는다.
-// 운영 빌드도 쓰지 않는다: 셀러 앱은 NODE_ENV=production에서 로컬 Firebase 런타임을 거절한다
+// 띄우고 데이터를 넣는다. 앱 계약상 에뮬레이터 주소가 127.0.0.1로 고정이라, --phone은 Tailscale 주소의 다른 포트에
+// 띄우고 phone-next.cjs가 앱의 고정 주소만 바꿔 읽는다(앱 코드는 그대로다).
+// 운영 빌드는 쓰지 않는다: 셀러 앱은 NODE_ENV=production에서 로컬 Firebase 런타임을 거절한다
 // (apps/seller/src/lib/firebase.ts assertFirebaseRuntimeConfiguration). 그래서 --prod 셀러 상품·준비는 빈 화면이다.
-const useEmulator = Boolean(firestoreSeed) && !phone && !prod;
+// 휴대폰 완성본(--phone --prod)은 그 검사 값을 바꿔 읽으므로 에뮬레이터를 쓴다.
+const useEmulator = Boolean(firestoreSeed) && (phone || !prod);
+const emulatorSlot = phone ? phoneEmulator(host) : EMULATOR;
 let emulator = null;
 if (useEmulator) {
   try {
-    await assertEmulatorPortsFree();
+    await assertEmulatorPortsFree(emulatorSlot);
     console.log('⏳ Firebase 에뮬레이터(Auth·Firestore) 기동 중…');
-    emulator = startEmulators({ root: ROOT, logFile: logs.emulator });
-    await waitForEmulators({ child: emulator.child });
-    const count = await seedFirestore(firestoreSeed);
+    emulator = startEmulators({
+      root: ROOT,
+      logFile: logs.emulator,
+      cwd: phone
+        ? writeEmulatorConfig({
+            root: ROOT,
+            dir: path.join(runDir, 'firebase'),
+            emulator: emulatorSlot,
+          })
+        : ROOT,
+    });
+    await waitForEmulators({ child: emulator.child, emulator: emulatorSlot });
+    const count = await seedFirestore(firestoreSeed, emulatorSlot);
     console.log(`✅ 에뮬레이터 준비됨 · 시드 문서 ${count}개`);
   } catch (error) {
     emulator?.stop();
@@ -208,7 +254,7 @@ const mock = startMockApi({
   fixtures: { user, routes, scenarioRoutes },
   photos,
   logFile: logs.api,
-  tls: prod ? { host: PROD_API_HOST, ...apiCertificate() } : null,
+  tls: prod && !phone ? { host: PROD_API_HOST, ...apiCertificate() } : null,
   firebaseToken: useEmulator
     ? () =>
         emulatorCustomToken(user.id, firebaseClaims ?? { role: user.role, storeId: user.storeId })
@@ -217,6 +263,11 @@ const mock = startMockApi({
     ? {
         appUrl,
         cookieName: SESSION_COOKIE,
+        screens,
+        defaultScenario: PHONE_DEFAULT_SCENARIO[appName],
+        startPage: () => startPage({ appName, screens, host }),
+        refreshFixtures: refreshPhoneFixtures,
+        fixedDates: PHONE_FIXED_DATES[appName],
         createCookie: () =>
           forgeSessionValue({ appDir, user, secret: authSecret, maxAge: LOGIN_MAX_AGE }),
       }
@@ -250,11 +301,12 @@ Object.assign(env, {
   NODE_OPTIONS: ['node-guard.cjs', phone ? 'phone-next.cjs' : 'server-clock.cjs']
     .map((file) => `--require "${path.join(HERE, file).replaceAll('\\', '/')}"`)
     .join(' '),
+  VISUAL_PHONE_PROD: phoneProd ? '1' : '',
   VISUAL_GUARD_ALLOW: prod ? `${host},${PROD_API_HOST}` : host,
   VISUAL_GUARD_LOG: logs.guard,
   VISUAL_PHOTO_ORIGIN: `http://127.0.0.1:${apiPort}`,
 });
-if (prod) env.NODE_EXTRA_CA_CERTS = apiCaFile;
+if (prod && !phone) env.NODE_EXTRA_CA_CERTS = apiCaFile;
 // 소비자 결제 버튼은 PortOne 공개 설정(상점 ID·채널 키)이 없으면 주문 요청 전에 멈춘다(lib/portone-config.ts).
 // 운영과 무관한 가짜 값을 넣는다. 결제창은 shots.mjs가 화면마다 stub으로 바꾸고(screen.portone),
 // 외부 요청은 브라우저·서버 모두 막혀 있다. 카카오페이 채널만 넣어 결제 수단 목록은 기본(카카오페이)과 같다.
@@ -291,8 +343,9 @@ if (useEmulator) {
     NEXT_PUBLIC_GREENHUB_LOCAL_RUNTIME: 'true',
     NEXT_PUBLIC_FIREBASE_PROJECT_ID: EMULATOR.projectId,
     NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: EMULATOR.storageBucket,
-    NEXT_PUBLIC_FIRESTORE_EMULATOR_HOST: `${EMULATOR.firestore.host}:${EMULATOR.firestore.port}`,
-    NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST: `${EMULATOR.auth.host}:${EMULATOR.auth.port}`,
+    NEXT_PUBLIC_FIRESTORE_EMULATOR_HOST: `${emulatorSlot.firestore.host}:${emulatorSlot.firestore.port}`,
+    NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST: `${emulatorSlot.auth.host}:${emulatorSlot.auth.port}`,
+    VISUAL_PHONE_EMULATOR: phone ? JSON.stringify(emulatorSlot) : '',
   });
 }
 
@@ -345,7 +398,7 @@ function runToLog(command, args, { cwd, env: childEnv, logFile }) {
 }
 
 const nextBin = createRequire(path.join(appDir, 'package.json')).resolve('next/dist/bin/next');
-if (prod) {
+if (prod && !skipBuild) {
   // 앱 package.json의 build와 같은 명령이다. 산출물(.next)·next가 고치는 next-env.d.ts는 커밋하지 않는다.
   // 빌드는 비동기로 돌린다. 같은 프로세스의 가짜 API가 빌드 중에도 응답해야, 빌드 때 미리 그리는 정적 화면
   // (소비자 홈 ○ / 의 배너 /banner 조회 등)이 가짜 데이터로 구워진다. spawnSync로 돌리면 이 프로세스의 이벤트
@@ -404,6 +457,7 @@ const onOutput = (chunk) => {
         '',
         `✅ 화면 확인 서버 준비됨 (${appName}${prod ? ', 운영 빌드' : ''})`,
         `   주소: ${appUrl}${phone ? '/' : '/login'}`,
+        phone ? `   화면 고르기: ${apiUrl}/__start (앱과 상황을 골라 엽니다)` : null,
         phone ? `   로그인: ${apiUrl}/__login (열면 가짜 계정으로 들어갑니다)` : null,
         phone ? `   로그아웃: ${apiUrl}/__logout` : null,
         `   기준 시각: ${visualNowIso} (캡처 시계·fixture 일정)`,
@@ -415,7 +469,7 @@ const onOutput = (chunk) => {
               ? '   로그인: 아무 이메일·비밀번호나 입력 → fixture의 가짜 계정으로 들어갑니다'
               : '   로그인: 브라우저에서는 공개 화면만 볼 수 있어요(로그인 화면은 자동 캡처 shots.mjs에서만 통과)',
         useEmulator
-          ? `   Firestore: 에뮬레이터 ${EMULATOR.firestore.host}:${EMULATOR.firestore.port} (로그: ${logs.emulator})`
+          ? `   Firestore: 에뮬레이터 ${emulatorSlot.firestore.host}:${emulatorSlot.firestore.port} (로그: ${logs.emulator})`
           : null,
         `   요청 기록: ${logs.api}`,
         `   next 로그: ${logs.next}`,
