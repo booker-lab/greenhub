@@ -92,6 +92,19 @@ export function downloadCSV(items: Settlement[], from: string, to: string) {
   URL.revokeObjectURL(url);
 }
 
+/** 두 조회가 같은 조건인지. */
+export function isSameSettlementQuery(
+  left: SettlementListQuery | null,
+  right: SettlementListQuery,
+): boolean {
+  return (
+    left !== null &&
+    left.from === right.from &&
+    left.to === right.to &&
+    left.status === right.status
+  );
+}
+
 /**
  * 정산 목록 요청 경로. limit은 보내지 않고 서버 기본값을 쓴다.
  * 이전 API는 모르는 쿼리를 400으로 거절하므로 cursor도 서버가 nextCursor를 준 뒤에만 붙인다.

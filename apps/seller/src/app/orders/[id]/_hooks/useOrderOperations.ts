@@ -19,6 +19,8 @@ interface UseOrderOperationsResult {
   /** 형식이 깨져 보일 수 없는 기록 수 */
   unreadableCount: number;
   loading: boolean;
+  /** 이 주문의 기록을 한 번이라도 읽었는지. false면 빈 목록은 "없음"이 아니라 모르는 것이다. */
+  hasLoaded: boolean;
   actionIssueId: string | null;
   error: string | null;
   reload: () => Promise<void>;
@@ -57,11 +59,14 @@ export function useOrderOperations(
   const [issues, setIssues] = useState<OrderOperationIssue[]>([]);
   const [unreadableCount, setUnreadableCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [actionIssueId, setActionIssueId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  // 새로 읽거나 조치를 시작·끝낼 때마다 늘린다. 그 전에 시작한 읽기의 늦은 응답은 버린다.
+  // 읽기를 시작한 순서와, 그 가운데 더는 반영하지 않을 마지막 순서. 더 늦게 시작한 읽기를 반영했거나 조치를
+  // 시작·끝냈으면 그 전에 시작한 읽기는 버린다. 실패한 읽기는 앞선 읽기를 무효로 만들지 않는다.
   const readIdRef = useRef(0);
+  const settledReadIdRef = useRef(0);
 
   const replaceIssue = useCallback((next: OrderOperationIssue) => {
     setIssues((current) =>
@@ -79,21 +84,29 @@ export function useOrderOperations(
     if (!storeId || !orderId || !token) return;
     const readId = ++readIdRef.current;
     // 서버에서 이 주문의 기록만 받는다. orderId를 모르는 이전 API는 쿼리를 무시하므로 아래 필터를 유지한다.
-    const payload = await apiJson(
-      `/stores/${encodeURIComponent(storeId)}/operation-issues?orderId=${encodeURIComponent(orderId)}`,
-      token,
-    );
-    const nextIssues = readOperationIssueList(payload, { storeId, orderId });
-    if (readId !== readIdRef.current) return;
-    setIssues(nextIssues);
-    setUnreadableCount(countUnreadableOperationIssues(payload, { storeId, orderId }));
-    setLoadError(null);
+    try {
+      const payload = await apiJson(
+        `/stores/${encodeURIComponent(storeId)}/operation-issues?orderId=${encodeURIComponent(orderId)}`,
+        token,
+      );
+      const nextIssues = readOperationIssueList(payload, { storeId, orderId });
+      if (readId <= settledReadIdRef.current) return;
+      settledReadIdRef.current = readId;
+      setIssues(nextIssues);
+      setUnreadableCount(countUnreadableOperationIssues(payload, { storeId, orderId }));
+      setHasLoaded(true);
+      setLoadError(null);
+    } catch (caught) {
+      // 더 새로운 읽기를 이미 반영했으면 앞선 읽기의 실패는 알릴 것이 없다.
+      if (readId > settledReadIdRef.current) throw caught;
+    }
   }, [orderId, storeId, token]);
 
   const reload = useCallback(async () => {
     if (!storeId || !orderId || !token) {
       setIssues([]);
       setUnreadableCount(0);
+      setHasLoaded(false);
       setLoading(false);
       return;
     }
@@ -122,7 +135,7 @@ export function useOrderOperations(
       const actionType = getAllowedOperationAction(issue);
       if (!actionType) return;
       const basePath = `/stores/${encodeURIComponent(storeId)}/operation-issues/${encodeURIComponent(issue.id)}`;
-      readIdRef.current += 1;
+      settledReadIdRef.current = readIdRef.current;
       setActionIssueId(issue.id);
       setActionError(null);
       try {
@@ -172,7 +185,7 @@ export function useOrderOperations(
           caught instanceof Error ? caught.message : '운영 조치를 실행하지 못했습니다.',
         );
       } finally {
-        readIdRef.current += 1;
+        settledReadIdRef.current = readIdRef.current;
         setActionIssueId(null);
         onActionSettled?.();
       }
@@ -184,6 +197,7 @@ export function useOrderOperations(
     issues,
     unreadableCount,
     loading,
+    hasLoaded,
     actionIssueId,
     error: actionError ?? loadError,
     reload,

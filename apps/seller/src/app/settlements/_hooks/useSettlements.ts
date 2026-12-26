@@ -11,7 +11,12 @@ import type {
   SettlementStatus,
   SettlementTab,
 } from '../_constants';
-import { appendSettlementPage, readSettlementPage, settlementListPath } from '../_lib';
+import {
+  appendSettlementPage,
+  isSameSettlementQuery,
+  readSettlementPage,
+  settlementListPath,
+} from '../_lib';
 
 export interface UseSettlementsResult {
   today: string;
@@ -22,6 +27,8 @@ export interface UseSettlementsResult {
   setTo: (v: string) => void;
 
   settlements: Settlement[];
+  /** settlements·listLoading·listError가 가리키는 조회 조건. 아직 조회하지 않았으면 null. */
+  listQuery: SettlementListQuery | null;
   listLoading: boolean;
   listError: string;
   /** 서버가 같은 조건의 정산이 더 있다고 알려 준 경우만 true. */
@@ -43,6 +50,8 @@ export function useSettlements(activeTab: SettlementTab): UseSettlementsResult {
   const [from, setFrom] = useState(() => `${today.slice(0, 8)}01`);
   const [to, setTo] = useState(today);
   const [settlements, setSettlements] = useState<Settlement[]>([]);
+  const [listQuery, setListQuery] = useState<SettlementListQuery | null>(null);
+  const listQueryRef = useRef<SettlementListQuery | null>(null);
   const [listLoading, setListLoading] = useState(false);
   const [listError, setListError] = useState('');
   const [hasMore, setHasMore] = useState(false);
@@ -62,6 +71,14 @@ export function useSettlements(activeTab: SettlementTab): UseSettlementsResult {
       if (!storeId || !token) return;
       const requestId = ++listRequestRef.current;
       const query: SettlementListQuery = { from: f, to: t, status };
+      // 다른 조건의 목록은 새 결과를 받기 전에 비운다. 실패해도 앞 조건의 금액이 이 조건의 것처럼 남지 않는다.
+      if (!isSameSettlementQuery(listQueryRef.current, query)) {
+        listQueryRef.current = query;
+        pageRef.current = { query, nextCursor: null };
+        setListQuery(query);
+        setSettlements([]);
+        setHasMore(false);
+      }
       setListLoading(true);
       setListError('');
       setLoadMoreError('');
@@ -122,6 +139,7 @@ export function useSettlements(activeTab: SettlementTab): UseSettlementsResult {
     to,
     setTo,
     settlements,
+    listQuery,
     listLoading,
     listError,
     hasMore,

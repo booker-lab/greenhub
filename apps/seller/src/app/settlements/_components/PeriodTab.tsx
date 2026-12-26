@@ -1,12 +1,11 @@
 'use client';
 
-import { useState } from 'react';
 import { DATE_INPUT, SUB_BUTTON } from '@/components/form-parts';
 import { EmptyState, ErrorState } from '@/components/StateViews';
 import { WorkCard } from '@/components/WorkCard';
 import { Button } from '../../../components/Button';
-import type { Settlement } from '../_constants';
-import { downloadCSV } from '../_lib';
+import type { Settlement, SettlementListQuery } from '../_constants';
+import { downloadCSV, isSameSettlementQuery } from '../_lib';
 import { LoadMoreSettlements } from './LoadMoreSettlements';
 import { SettlementListHead, SettlementTable } from './SettlementTable';
 
@@ -16,6 +15,8 @@ interface PeriodTabProps {
   to: string;
   setTo: (v: string) => void;
   settlements: Settlement[];
+  /** 목록·읽는 중·오류가 가리키는 조회 조건. 주문별 탭과 함께 쓴다. */
+  listQuery: SettlementListQuery | null;
   listLoading: boolean;
   listError: string;
   hasMore: boolean;
@@ -34,6 +35,7 @@ export function PeriodTab({
   to,
   setTo,
   settlements,
+  listQuery,
   listLoading,
   listError,
   hasMore,
@@ -42,8 +44,11 @@ export function PeriodTab({
   onSearch,
   onLoadMore,
 }: PeriodTabProps) {
-  // 조회를 누른 뒤에만 "결과 없음"을 알린다(처음 들어온 화면과 0건 조회를 구분한다).
-  const [searched, setSearched] = useState(false);
+  // 지금 고른 기간을 조회한 것만 보인다. 주문별 탭의 목록이나 날짜를 바꾸기 전의 목록은 이 기간의 결과가 아니다.
+  const isThisPeriod = isSameSettlementQuery(listQuery, { from, to });
+  const loading = isThisPeriod && listLoading;
+  const error = isThisPeriod ? listError : '';
+  const readable = isThisPeriod && !listError;
   return (
     <>
       <WorkCard title="조회 기간">
@@ -67,25 +72,22 @@ export function PeriodTab({
             />
           </div>
           <Button
-            onClick={() => {
-              setSearched(true);
-              onSearch(from, to);
-            }}
-            disabled={listLoading}
+            onClick={() => onSearch(from, to)}
+            disabled={loading}
             className={`${SUB_BUTTON} w-full text-base lg:w-[160px]`}
           >
-            {listLoading ? '조회 중...' : '조회'}
+            {loading ? '조회 중...' : '조회'}
           </Button>
         </div>
       </WorkCard>
 
-      {listError && <ErrorState text={listError} />}
+      {error && <ErrorState text={error} />}
 
-      {searched && !listLoading && !listError && settlements.length === 0 && (
+      {readable && !loading && settlements.length === 0 && (
         <EmptyState text="이 기간에 정산 내역이 없습니다" />
       )}
 
-      {settlements.length > 0 && (
+      {readable && settlements.length > 0 && (
         <>
           <SettlementListHead
             text={`${settlements.length}건 조회됨${hasMore ? ' (더 있음)' : ''}`}
