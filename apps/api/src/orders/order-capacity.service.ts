@@ -86,15 +86,40 @@ export function resolvePerCustomerItemLimit(item: Record<string, unknown>): numb
 // 같은 고객이 같은 회차의 한 품목을 이미 가진 수량: 결제 중(만료 전 HELD)과 결제 완료(CONSUMED).
 type CustomerOwnedQuantity = { held: number; paid: number };
 
+/** 소비자 앱 장바구니는 이보다 긴 안내를 그대로 보여 주지 않는다. */
+const CUSTOMER_MESSAGE_MAX_LENGTH = 160;
+
+/** `length`가 상한을 넘으면 글자 단위로 줄이고 끝에 `…`를 붙인다. */
+function shortenToLength(text: string, maxLength: number): string {
+  if (text.length <= maxLength) return text;
+  let shortened = '';
+  for (const character of text) {
+    if (shortened.length + character.length > maxLength - 1) break;
+    shortened += character;
+  }
+  return `${shortened.trimEnd()}…`;
+}
+
+/** 1인 상한 안내. 상품명이 길면 상품명만 줄여 수량과 풀리는 때가 빠지지 않게 한다. */
 function perCustomerItemLimitMessage(
   productName: unknown,
   limit: number,
   owned: CustomerOwnedQuantity,
 ): string {
-  const name =
-    typeof productName === 'string' && productName.trim() !== ''
-      ? `'${productName.trim()}' 상품은`
-      : '이 상품은';
+  const productLabel = typeof productName === 'string' ? productName.trim() : '';
+  if (!productLabel) return describePerCustomerItemLimit('이 상품은', limit, owned);
+  const describe = (label: string) =>
+    describePerCustomerItemLimit(`'${label}' 상품은`, limit, owned);
+  return describe(
+    shortenToLength(productLabel, CUSTOMER_MESSAGE_MAX_LENGTH - describe('').length),
+  );
+}
+
+function describePerCustomerItemLimit(
+  name: string,
+  limit: number,
+  owned: CustomerOwnedQuantity,
+): string {
   const head = `${name} 이번 회차에 한 분당 ${limit}개까지 주문할 수 있어요.`;
   const ownedTotal = owned.held + owned.paid;
   if (ownedTotal <= 0) return `${head} 수량을 줄여 다시 시도해 주세요.`;
