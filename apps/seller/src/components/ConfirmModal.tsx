@@ -9,6 +9,7 @@ import {
 } from '@greenhub/ui/components/dialog';
 import type { ReactNode } from 'react';
 import { Button } from './Button';
+import { closeWhenIdle } from './dialog-close';
 
 interface ConfirmModalProps {
   opened: boolean;
@@ -58,12 +59,7 @@ export function ConfirmModal({
 }: ConfirmModalProps) {
   const confirm = CONFIRM_BUTTON[confirmColor];
   return (
-    <Dialog
-      open={opened}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
+    <Dialog open={opened} onOpenChange={closeWhenIdle(loading, onClose)}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="leading-[1.55] font-bold">{title}</DialogTitle>

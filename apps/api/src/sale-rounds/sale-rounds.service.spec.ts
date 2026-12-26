@@ -496,6 +496,40 @@ describe('SaleRoundsService', () => {
     });
   });
 
+  it('회차 수정은 읽은 뒤 다른 곳에서 바뀐 회차를 덮어쓰지 않고 409로 알린다', async () => {
+    const { service, records } = makeService(
+      {},
+      makeRound({
+        status: 'DRAFT',
+        updatedAt: timestamp('2026-07-10T00:00:00.000Z') as never,
+      }),
+    );
+    const update = (dto: Data) =>
+      (service as any).updateRound('store-1', 'round-1', 'seller-1', 'seller', dto);
+
+    await expect(
+      update({ name: '옛 화면의 이름', expectedUpdatedAt: '2026-07-09T23:59:59.000Z' }),
+    ).rejects.toMatchObject({
+      status: 409,
+      message: '다른 곳에서 바뀌었어요. 새로 불러온 뒤 다시 저장해 주세요.',
+    });
+    expect(records.get('saleRounds/round-1')).toMatchObject({ name: '7월 3주차 호접란' });
+
+    // 상세 응답의 updatedAt을 그대로 돌려보내면 저장되고, 비교용 값은 회차에 남기지 않는다.
+    const read = await (service as any).getRound('store-1', 'round-1', 'seller-1', 'seller');
+    const saved = await update({ name: '새 이름', expectedUpdatedAt: read.updatedAt });
+    expect(saved).toMatchObject({ name: '새 이름' });
+    expect(records.get('saleRounds/round-1')).not.toHaveProperty('expectedUpdatedAt');
+  });
+
+  it('회차 수정은 읽은 때의 updatedAt을 보내지 않는 요청도 지금처럼 받는다', async () => {
+    const { service, records } = makeService();
+    await (service as any).updateRound('store-1', 'round-1', 'seller-1', 'seller', {
+      name: '새 이름',
+    });
+    expect(records.get('saleRounds/round-1')).toMatchObject({ name: '새 이름' });
+  });
+
   it('seller copy는 source round의 foreign-store item을 제외한다', async () => {
     const { service } = makeService(
       {

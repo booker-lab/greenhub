@@ -38,6 +38,10 @@ import {
 import { randomUUID } from 'node:crypto';
 import { nightNoticeDecision } from './night-notice';
 import {
+  isLegacyCancellationClaimed,
+  isLegacyCustomerCancellableStatus,
+} from './order-cancellation-state';
+import {
   exceedsDeliveryHoldNoticeLimit,
   groupTransitionNoticeScope,
   MAX_NOTIFIED_DELIVERY_HOLDS,
@@ -515,7 +519,7 @@ export class OrdersLifecycleService {
 
     // Fast stale guard preserves current 403 contract without side effects.
     // Durable ownership below revalidates fresh state inside transaction before any refund.
-    if (order['status'] !== 'RECRUITING' && order['status'] !== 'CANCELLED') {
+    if (!isLegacyCustomerCancellableStatus(order) && order['status'] !== 'CANCELLED') {
       throw new ForbiddenException('RECRUITING 상태에서만 취소 가능합니다.');
     }
 
@@ -732,25 +736,12 @@ export class OrdersLifecycleService {
 
       let expiredClaim = false;
       if (cancellationStatus === 'REFUNDING') {
-        const refundClaim = cancellation?.['refundClaim'] as
-          | { token?: string; expiresAt?: number }
-          | undefined;
-        if (
-          !refundClaim ||
-          typeof refundClaim.token !== 'string' ||
-          refundClaim.token.length === 0 ||
-          typeof refundClaim.expiresAt !== 'number'
-        ) {
-          return { kind: 'in_progress' };
-        }
-        if (refundClaim.expiresAt > Date.now()) {
-          return { kind: 'in_progress' };
-        }
+        if (isLegacyCancellationClaimed(order, Date.now())) return { kind: 'in_progress' };
         expiredClaim = true;
       }
 
       const retryable = ['LOCAL_FAILED', 'REFUND_FAILED'].includes(cancellationStatus ?? '');
-      const isRecruiting = order['status'] === 'RECRUITING';
+      const isRecruiting = isLegacyCustomerCancellableStatus(order);
       const isCancelledRetry =
         order['status'] === 'CANCELLED' && (retryable || expiredClaim);
       if (!isRecruiting && !isCancelledRetry) {

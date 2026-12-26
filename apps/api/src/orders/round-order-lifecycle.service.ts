@@ -40,7 +40,8 @@ import { OrderNoticeDispatcher } from './order-notice-dispatcher';
 import { OrderCapacityService } from './order-capacity.service';
 import { DriverOrderScopeService } from './driver-order-scope.service';
 import {
-  CANCELLABLE_ORDER_STATUSES,
+  isBeforeRoundOrderClose,
+  isCancellableOrderStatus,
   isOrderCancellationInProgress,
 } from './order-cancellation-state';
 import { readDeliveryHoldCount } from './order-transition-notice';
@@ -378,7 +379,7 @@ export class RoundOrderLifecycleService {
           return { done: false, needsRefund: true };
         }
         if (!['LOCAL_PENDING', 'LOCAL_FAILED'].includes(cancellationStatus ?? '')) {
-          if (!CANCELLABLE_ORDER_STATUSES.includes(order['status'])) {
+          if (!isCancellableOrderStatus(order)) {
             throw new ForbiddenException('취소할 수 없는 주문 상태입니다.');
           }
           if (input.requireOpenRound) await this.assertRoundOpen(tx, order, input.storeId);
@@ -473,7 +474,7 @@ export class RoundOrderLifecycleService {
         // Re-read guard: the cancellation was claimed from a cancellable status.
         // If the order has since moved elsewhere (e.g. delivery progressed), do
         // not blindly overwrite it to CANCELLED; the caller records LOCAL_FAILED.
-        if (!CANCELLABLE_ORDER_STATUSES.includes(order['status'])) {
+        if (!isCancellableOrderStatus(order)) {
           throw new ConflictException(
             '주문 상태가 취소 가능한 상태가 아니어서 주문 취소를 완료하지 못했습니다.',
           );
@@ -675,8 +676,7 @@ export class RoundOrderLifecycleService {
     if (!roundSnap.exists || roundSnap.data()?.['storeId'] !== storeId) {
       throw new NotFoundException('회차를 찾을 수 없습니다.');
     }
-    const closeAt = new Date(roundSnap.data()?.['schedule']?.['orderCloseAt'] ?? 0).getTime();
-    if (!Number.isFinite(closeAt) || closeAt <= Date.now()) {
+    if (!isBeforeRoundOrderClose(roundSnap.data() as OrderRecord, Date.now())) {
       throw new ForbiddenException('주문 마감 후에는 직접 취소할 수 없습니다.');
     }
   }

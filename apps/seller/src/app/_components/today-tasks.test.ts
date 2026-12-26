@@ -120,6 +120,30 @@ describe('홈 오늘 할 일', () => {
     expect(tasks.find((task) => task.key === 'delayed')?.label).toBe('발송 지연 1건 확인');
   });
 
+  it('취소가 끝나지 않은 주문은 준비·배송 줄에서 빼고, 멈춘 취소만 따로 알린다', () => {
+    const inProgress = { cancellationProgress: 'in_progress' } as const;
+    const stopped = { cancellationProgress: 'stopped' } as const;
+    const tasks = buildTodayTasks({
+      orders: [
+        order('ACCEPTED', { ...inProgress, requestedDeliveryDate: '2026-11-01' }),
+        round('ACCEPTED', inProgress),
+        round('PREPARING', { ...stopped, id: 'stuck' }),
+      ],
+      today: '2026-11-10',
+    });
+    expect(tasks).toEqual([
+      {
+        key: 'cancel-stopped',
+        dot: 'var(--color-danger)',
+        label: '취소가 멈춘 주문 1건 확인',
+        href: '/orders/stuck',
+      },
+    ]);
+    expect(
+      buildTodayTasks({ orders: [round('PREPARING', stopped), round('ACCEPTED', stopped)] })[0],
+    ).toMatchObject({ label: '취소가 멈춘 주문 2건 확인', href: '/orders?tab=WAITING' });
+  });
+
   it('운영 확인·비활성 상품 줄은 넘겨받은 건수로 만든다', () => {
     expect(
       labels(
