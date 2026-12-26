@@ -3,11 +3,13 @@
 import { todayKST } from '@greenhub/shared';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { notify } from '@/components/AppToaster';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
+import { ReadFailedState } from '@/components/StateViews';
 import { ApiError, apiJson } from '@/lib/api';
+import { useTokenRef } from '@/lib/use-token-ref';
 import { Button } from '../../../components/Button';
 import { currentMonthKST } from './_lib';
 
@@ -71,48 +73,52 @@ export default function DailyCapsPage() {
   const [year, setYear] = useState(initialMonth.year);
   const [month, setMonth] = useState(initialMonth.month);
 
-  const [caps, setCaps] = useState<Record<string, DailyCap>>({});
-  const [loading, setLoading] = useState(false);
+  // 보고 있는 달의 슬롯. 아직 읽지 못했으면 null이고, 그동안은 날짜를 고를 수 없다.
+  const [caps, setCaps] = useState<Record<string, DailyCap> | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
   const [saving, setSaving] = useState(false);
 
   const storeId = session?.user.storeId;
   const token = session?.user.accessToken;
+  const { tokenRef, hasToken } = useTokenRef(token);
 
-  const fetchCaps = useCallback(async () => {
-    if (!storeId || !token) return;
-    setLoading(true);
+  useEffect(() => {
+    if (!storeId || !hasToken || loadFailed) return;
+    // 달을 빨리 넘기면 늦게 온 앞 달의 응답은 버린다.
+    let current = true;
+    setCaps(null);
+    // 화면에 없는 날짜를 저장하지 않게 고치던 날짜를 닫는다.
+    setEditing(null);
     const mm = String(month + 1).padStart(2, '0');
     const from = `${year}-${mm}-01`;
     const daysInMonth = new Date(year, month + 1, 0).getDate();
     const to = `${year}-${mm}-${String(daysInMonth).padStart(2, '0')}`;
-    try {
-      const data = await apiJson<{ caps: DailyCap[] }>(
-        `/stores/${storeId}/daily-caps?from=${from}&to=${to}`,
-        token,
-      );
-      const map: Record<string, DailyCap> = {};
-      for (const cap of data.caps) map[cap.date] = cap;
-      setCaps(map);
-    } catch {
-      // GET 실패는 silent (초기 로딩 노이즈 방지)
-    } finally {
-      setLoading(false);
-    }
-  }, [storeId, token, year, month]);
-
-  useEffect(() => {
-    fetchCaps();
-  }, [fetchCaps]);
+    apiJson<{ caps: DailyCap[] }>(
+      `/stores/${storeId}/daily-caps?from=${from}&to=${to}`,
+      tokenRef.current,
+    )
+      .then((data) => {
+        if (current) setCaps(Object.fromEntries(data.caps.map((cap) => [cap.date, cap])));
+      })
+      .catch(() => {
+        if (current) setLoadFailed(true);
+      });
+    return () => {
+      current = false;
+    };
+  }, [storeId, hasToken, tokenRef, year, month, loadFailed]);
 
   function prevMonth() {
+    setLoadFailed(false);
     if (month === 0) {
       setYear((y) => y - 1);
       setMonth(11);
     } else setMonth((m) => m - 1);
   }
   function nextMonth() {
+    setLoadFailed(false);
     if (month === 11) {
       setYear((y) => y + 1);
       setMonth(0);
@@ -121,7 +127,7 @@ export default function DailyCapsPage() {
 
   function startEdit(date: string) {
     setEditing(date);
-    setEditValue(String(caps[date]?.totalCap ?? 0));
+    setEditValue(String(caps?.[date]?.totalCap ?? 0));
   }
 
   async function saveCap(date: string) {
@@ -134,8 +140,8 @@ export default function DailyCapsPage() {
         method: 'PATCH',
         body: JSON.stringify({ totalCap }),
       });
-      setCaps((prev) => ({ ...prev, [date]: { ...prev[date], date, totalCap } }));
-      setEditing(null);
+      setCaps((prev) => prev && { ...prev, [date]: { ...prev[date], date, totalCap } });
+      setEditing((current) => (current === date ? null : current));
     } catch (e) {
       notify({
         color: 'red',
@@ -210,7 +216,13 @@ export default function DailyCapsPage() {
           </div>
 
           {/* 날짜 그리드 */}
-          {loading ? (
+          {loadFailed ? (
+            <ReadFailedState
+              text="배송 슬롯을 불러오지 못했어요"
+              onRetry={() => setLoadFailed(false)}
+              retryLabel="다시 불러오기"
+            />
+          ) : !caps ? (
             <div className="py-8" style={{ textAlign: 'center' }}>
               <p
                 className={TEXT}

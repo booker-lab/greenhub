@@ -480,7 +480,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
 
 ### SELLER-LOAD-STATE-CONTRACT
 - [ ] (1/26 배송 뒤) 판매자 앱의 목록 훅이 "읽는 중 / 못 읽음 / 읽음" 중 하나만 돌려주게 해, 화면이 조회 실패를 "없음"으로 보일 수 없게 한다. 정산과 운영 기록부터 바꾼다.
-- [ ] 판매자 앱의 "고객 반응" 화면(`/reactions`, 기능 스위치 `reviews`·`restock-alert`·`product-request`)을 켜기 전에 조회 실패를 "없음"과 나눠 보인다.
+- [x] 판매자 앱의 "고객 반응" 화면(`/reactions`)이 조회 실패를 "없음"과 나눠 보인다. 기능 스위치 `reviews`·`restock-alert`·`product-request`는 운영 판매자 앱에 이미 켜져 있다(2026-12-26 확인). 같은 날 후기·알림 신청·찾는 상품에 불러오지 못했다는 안내와 "다시 불러오기"를 넣고, 설정·수정 화면 여섯 곳(가게 소개·품질 보장, 정산 계좌, 배송비, 배송 슬롯, 거점 수정, 사업자 프로필)은 읽지 못하면 양식 대신 안내를 보인다. 확인은 화면 함수 시험(`apps/seller/src/app/read-failed.test.tsx`)으로 했고 브라우저와 실제 서버로는 하지 않았다. 운영 반영은 다음 판매자 앱 배포다.
 
 ### CONSUMER-KAKAO-ACCOUNT-SWITCH
 - [ ] 손님 로그인 화면에 "다른 카카오 계정으로 로그인"을 두고, 그것을 눌렀을 때만 `prompt=login`을 보낸다. 앱 안 브라우저에서는 숨긴다. 실제 카카오 로그인으로 동작을 먼저 확인한다.

@@ -3,11 +3,13 @@
 import { Switch } from '@greenhub/ui/components/switch';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
+import { LoadingState, ReadFailedState } from '@/components/StateViews';
 import { useResettableTimeout } from '@/hooks/useResettableTimeout';
 import { ApiError, apiJson } from '@/lib/api';
+import { useStoreDraft } from '@/lib/use-store-draft';
 import { Button } from '../../../components/Button';
 
 interface DeliveryConfig {
@@ -34,11 +36,22 @@ const DEFAULTS: DeliveryConfig = {
   weatherRestrictionActive: false,
 };
 
+/** 조회 응답에는 가게 ID와 만든·고친 시각도 있다. 저장할 때 서버가 받는 칸만 남긴다. */
+function toConfig(data: Partial<DeliveryConfig>): DeliveryConfig {
+  return {
+    directFee: data.directFee ?? DEFAULTS.directFee,
+    hubFee: data.hubFee ?? DEFAULTS.hubFee,
+    parcelFee: data.parcelFee ?? DEFAULTS.parcelFee,
+    freeThresholdDirect: data.freeThresholdDirect ?? DEFAULTS.freeThresholdDirect,
+    freeThresholdHub: data.freeThresholdHub ?? DEFAULTS.freeThresholdHub,
+    freeThresholdParcel: data.freeThresholdParcel ?? DEFAULTS.freeThresholdParcel,
+    weatherRestrictionActive: data.weatherRestrictionActive ?? DEFAULTS.weatherRestrictionActive,
+  };
+}
+
 export default function DeliverySettingsPage() {
   const { data: session } = useSession();
   const router = useRouter();
-  const [config, setConfig] = useState<DeliveryConfig>(DEFAULTS);
-  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const savedResetTimer = useResettableTimeout();
@@ -46,19 +59,13 @@ export default function DeliverySettingsPage() {
 
   const storeId = session?.user.storeId;
   const token = session?.user.accessToken;
-
-  useEffect(() => {
-    if (!storeId || !token) return;
-    // 소유자 확인 경로: 관리자가 가게를 치워 손님 화면에서 숨겨도 판매자 본인은 설정을 본다.
-    apiJson<Partial<DeliveryConfig>>(`/stores/${storeId}/delivery-config/owner`, token)
-      .then((data) => {
-        setConfig({ ...DEFAULTS, ...data });
-      })
-      .catch(() => {
-        // GET 실패는 silent (DEFAULTS 유지)
-      })
-      .finally(() => setLoading(false));
-  }, [storeId, token]);
+  // 소유자 확인 경로: 관리자가 가게를 치워 손님 화면에서 숨겨도 판매자 본인은 설정을 본다.
+  const {
+    draft: config,
+    failed,
+    setDraft: setConfig,
+    reload,
+  } = useStoreDraft(storeId, token, '/delivery-config/owner', toConfig);
 
   function handleNum(field: keyof DeliveryConfig, value: string) {
     const num = parseInt(value, 10);
@@ -66,7 +73,7 @@ export default function DeliverySettingsPage() {
   }
 
   async function handleSave() {
-    if (!storeId || !token) return;
+    if (!storeId || !token || !config) return;
     setSaving(true);
     setError('');
     try {
@@ -83,24 +90,22 @@ export default function DeliverySettingsPage() {
     }
   }
 
-  if (loading) {
+  if (!config) {
     return (
-      <main
-        style={{
-          minHeight: '100vh',
-          backgroundColor: 'var(--frame)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <p
-          className={TEXT}
-          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-        >
-          불러오는 중...
-        </p>
-      </main>
+      <PageShell>
+        <PageHeader title="배송비 설정" onBack={() => router.back()} containerSize="xs" />
+        <div className="mx-auto max-w-[540px] px-4 pt-4 pb-8">
+          {failed ? (
+            <ReadFailedState
+              text="배송비 설정을 불러오지 못했어요"
+              onRetry={reload}
+              retryLabel="다시 불러오기"
+            />
+          ) : (
+            <LoadingState />
+          )}
+        </div>
+      </PageShell>
     );
   }
 
@@ -287,10 +292,7 @@ export default function DeliverySettingsPage() {
                   aria-label="기상 제한 배송"
                   checked={config.weatherRestrictionActive}
                   onCheckedChange={(checked) =>
-                    setConfig((prev) => ({
-                      ...prev,
-                      weatherRestrictionActive: checked,
-                    }))
+                    setConfig((prev) => ({ ...prev, weatherRestrictionActive: checked }))
                   }
                 />
               </label>
