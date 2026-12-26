@@ -29,6 +29,12 @@ export type NotificationTemplateCode = ApiNotificationTemplateCode;
 
 export type NotificationDeliveryStatus = 'PROCESSING' | 'SENT' | 'FAILED' | 'NEEDS_VERIFY';
 
+/**
+ * 멱등 키로 본 발송 상태. RETRY는 알리고에 닿지 않은 것이 확실해 다시 보낼 것, UNVERIFIED는 보내는 중이거나
+ * 보냈는지 모르는 것, CLOSED는 보냈거나 실패로 끝나 사람에게 넘어간 것이다.
+ */
+export type NotificationDeliveryState = 'NONE' | 'RETRY' | 'UNVERIFIED' | 'CLOSED';
+
 export { NOTIFICATION_DELIVERY_PROCESSING_LEASE_TTL_MS };
 
 // legacy 공동구매 확정·취소 처리 lease. 같은 상품을 cron 중복 실행·조기 확정 트리거가
@@ -137,12 +143,17 @@ export class NotificationsService {
     return snap.data()!['notificationPreferences'] ?? {};
   }
 
+  /**
+   * @param options.retryUnreached 부른 쪽이 같은 멱등 키로 다시 부를 때만 켠다. 알리고에 닿지 않은 실패를 운영
+   *   기록 없이 `RETRY`로 남긴다(기록을 열면 사람이 보낸 문자와 다음 자동 발송이 겹친다).
+   */
   async sendToUser(
     userId: string,
     templateCode: NotificationTemplateCode,
     variables: Record<string, string>,
     orderId?: string,
     idempotencyKey?: string,
+    options: { retryUnreached?: boolean } = {},
   ) {
     let leaseId: string | null = null;
     if (idempotencyKey) {
@@ -226,6 +237,17 @@ export class NotificationsService {
         });
       }
 
+      if (raw['providerUnreachable'] === true && idempotencyKey && options.retryUnreached) {
+        await this.finishNotificationDelivery(idempotencyKey, 'FAILED', leaseId, {
+          outcome,
+          providerReceipt,
+          attemptId,
+          retryUnreached: true,
+        });
+        await this.alertAccountLevelFailure('PROVIDER_UNREACHABLE', true);
+        return;
+      }
+
       const notificationStatus =
         outcome === 'ACCEPTED' ? 'sent' : outcome === 'UNKNOWN' ? 'pending' : 'failed';
       const notificationId = await this.logNotification({
@@ -304,21 +326,18 @@ export class NotificationsService {
     }
   }
 
-  /** 이 멱등 키로 발송을 시도한 기록이 있는지(결과와 상관없이). */
-  async hasDeliveryRecord(idempotencyKey: string): Promise<boolean> {
-    return (await this.readDelivery(idempotencyKey)).exists;
-  }
-
-  /** 이 멱등 키로 시도했지만 보냈는지 아직 모르는지. */
-  async isDeliveryUnverified(idempotencyKey: string): Promise<boolean> {
-    const status = (await this.readDelivery(idempotencyKey)).data()?.['status'];
-    return status === 'NEEDS_VERIFY' || status === 'PROCESSING';
-  }
-
-  private readDelivery(idempotencyKey: string) {
-    return this.firestore
+  async readDeliveryState(idempotencyKey: string): Promise<NotificationDeliveryState> {
+    const snap = await this.firestore
       .doc(`notificationDeliveries/${this.notificationDeliveryId(idempotencyKey)}`)
       .get();
+    if (!snap.exists) return 'NONE';
+    const delivery = snap.data()!;
+    if (delivery['status'] === 'NEEDS_VERIFY' || delivery['status'] === 'PROCESSING') {
+      return 'UNVERIFIED';
+    }
+    return delivery['status'] === 'FAILED' && delivery['retryUnreached'] === true
+      ? 'RETRY'
+      : 'CLOSED';
   }
 
   async resendSms(issue: Record<string, unknown>) {
@@ -933,6 +952,7 @@ export class NotificationsService {
       outcome?: ProviderOutcome | null;
       providerReceipt?: string | null;
       attemptId?: string | null;
+      retryUnreached?: boolean;
     },
   ): Promise<void> {
     if (!idempotencyKey) return;
@@ -952,6 +972,7 @@ export class NotificationsService {
         updatedAt: now,
         completedAt: status === 'SENT' ? now : null,
         needsVerify: status === 'NEEDS_VERIFY',
+        retryUnreached: detail?.retryUnreached === true,
       };
       if (detail) {
         patch['lastAttemptId'] = detail.attemptId ?? null;
@@ -971,14 +992,18 @@ export class NotificationsService {
   }
 
   // 알리고 계정 문제는 모든 고객 알림을 막으므로 주문 단위 기록과 별도로 바로 알린다.
-  private async alertAccountLevelFailure(reason: string | null | undefined) {
+  private async alertAccountLevelFailure(reason: string | null | undefined, willRetry = false) {
     if (!reason || !this.opsAlerts?.enabled) return;
     const guide = ALIGO_ACCOUNT_FAILURE_GUIDE[reason];
     if (!guide) return;
     await this.opsAlerts.send({
       level: 'critical',
       title: `알림톡 발송 막힘: ${guide.title}`,
-      lines: [guide.action, '고객 알림이 모두 실패하고 있을 수 있습니다.'],
+      lines: [
+        guide.action,
+        '고객 알림이 모두 실패하고 있을 수 있습니다.',
+        ...(willRetry ? ['이 안내는 10분마다 다시 보내요. 계속 안 되면 운영 확인에 올려요.'] : []),
+      ],
       links: [OPS_ALERT_LINKS.operations],
       dedupeKey: `aligo-account:${reason}`,
       dedupeWindowMs: 60 * 60_000,

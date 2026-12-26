@@ -287,11 +287,29 @@ provider 응답은 `classifyAlimtalkProviderError()`/`classifySmsProviderError()
 결제 확정 직후 발송 기록을 만들기 전에 서버가 꺼지면 접수 안내가 흔적 없이 빠진다. 10분 감시 작업의 `MissingAcceptedNoticeService`가 최근 24시간 안에 확정된 `ACCEPTED` 회차 주문 가운데 다음을 모두 만족하는 것을 찾아 같은 멱등 키 `payment-confirmed:{orderId}`로 보낸다.
 
 - 확정된 지 10분이 지났다. 확정 시각은 같은 트랜잭션이 만든 `payments/{orderId}.createdAt`으로 본다.
-- `payment-confirmed:{orderId}` 발송 기록이 없다. 실패했거나 확인이 필요한 기록이 있으면 다시 보내지 않는다.
+- `payment-confirmed:{orderId}` 발송 기록이 없거나, 이 작업이 보내다 알리고에 닿지 않아 다시 보낼 기록(`retryUnreached`)이다. 실패로 끝났거나 확인이 필요한 기록이 있으면 다시 보내지 않는다.
 - 그 주문의 `ORDER_ACCEPTED` 알림 기록이 없다(멱등 키 없이 보내던 때의 주문에 두 번 보내지 않는다).
-- 취소가 진행 중이 아니다.
+- 취소가 진행 중이 아니다. 다시 보내기 전에 준비를 시작한 주문에는 준비 안내가 가므로 보내지 않는다.
 
 직접 근거: `apps/api/src/ops-watch/missing-accepted-notice.spec.ts`.
+
+### 감시 작업이 보내는 안내(아침 완료 안내, 빠진 접수 안내)
+
+두 작업은 `NoticeBatch`(`apps/api/src/ops-watch/notice-batch.ts`)로 한 건씩 차례로 보낸다. 남은 것은 다음 10분 실행이 발송 기록을 보고 이어서 보낸다.
+
+| 한 건의 결과 | 그 건 | 그 실행 |
+|---|---|---|
+| 접수됨 | `SENT` | 다음 건으로 간다 |
+| 알리고가 답으로 거절함(번호·템플릿·잔액 등) | `FAILED`, 운영 기록 | 다음 건으로 간다 |
+| 보냈는지 모름 | `NEEDS_VERIFY`, 운영 기록. 다시 보내지 않는다 | 멈춘다 |
+| 알림톡과 문자가 모두 알리고에 닿지 않음(`providerUnreachable`), 포기 시각 전 | `FAILED`와 `retryUnreached: true`. 다음 실행이 같은 멱등 키로 다시 보낸다 | 멈춘다 |
+| 같은 실패, 포기 시각부터 | `FAILED`, 운영 기록 | 다음 건으로 간다 |
+
+- 포기 시각은 아침 완료 안내가 09:00(서울), 빠진 접수 안내가 결제 확정 2시간 뒤다. 그 뒤에는 자동으로 다시 보내지 않고 사람이 운영 기록에서 문자를 보낸다.
+- 다시 보낼 건은 운영 기록과 `notifications` 기록을 남기지 않는다. 운영 기록을 열면 사람이 보낸 문자와 다음 자동 발송이 겹칠 수 있기 때문이다. 사람은 처음 닿지 않은 때 오는 "알림톡 발송 막힘: 알리고 연결 실패" 긴급 알림(1시간에 한 번)으로 안다.
+- 한 실행은 25초가 지나면 새 건을 시작하지 않는다.
+- 주문 상태를 바꾸거나 결제가 확정될 때 바로 보내는 안내는 이어 보내는 작업이 없으므로, 닿지 않으면 지금처럼 바로 운영 기록을 연다.
+- 직접 근거: `apps/api/src/orders/night-notice.spec.ts`, `apps/api/src/ops-watch/missing-accepted-notice.spec.ts`.
 
 ### 밤 시간 고객 알림 (2026-12-25 사용자 결정)
 
@@ -303,7 +321,7 @@ provider 응답은 `classifyAlimtalkProviderError()`/`classifySmsProviderError()
 | 배송 완료(`ORDER_DELIVERED`) | 아침 7시부터 보낸다 |
 | 배송 보류(`ORDER_DELIVERY_HELD`), 재배송비 결제 안내(`ORDER_REDELIVERY_PAYMENT_REQUESTED`)와 그 밖의 알림 | 바로 보낸다 |
 
-- 아침 발송은 예약을 메모리에 두지 않는다. 10분 감시 작업의 `MorningDeliveryNoticeService`가 07:00~21:00에 "지난밤에 완료됐고 완료 알림 기록(`notificationDeliveries`)이 없는 주문"을 찾아 평소와 같은 멱등 키 `order-transition:{orderId}:DELIVERING:DELIVERED`로 보낸다. 서버가 다시 켜져도 빠지거나 겹치지 않는다. 실패했거나 확인이 필요한 기록이 있으면 다시 보내지 않는다(운영 기록이 맡는다). 한 건씩 차례로 보내고, 보냈는지 알 수 없는 안내가 나오면 그 실행은 멈춘다. 나머지는 다음 10분 실행이 이어서 보낸다.
+- 아침 발송은 예약을 메모리에 두지 않는다. 10분 감시 작업의 `MorningDeliveryNoticeService`가 07:00~21:00에 "지난밤에 완료됐고 완료 알림 기록(`notificationDeliveries`)이 없거나 다시 보낼 것(`retryUnreached`)인 주문"을 찾아 평소와 같은 멱등 키 `order-transition:{orderId}:DELIVERING:DELIVERED`로 보낸다. 서버가 다시 켜져도 빠지거나 겹치지 않는다. 실패로 끝났거나 확인이 필요한 기록이 있으면 다시 보내지 않는다(운영 기록이 맡는다). 멈추고 이어 보내는 규칙은 아래 "감시 작업이 보내는 안내"를 따른다.
 - 그사이 취소·환불되었거나 고객이 후기를 남긴 주문에는 보내지 않는다.
 - 공동구매 묶음 알림과 거점 수령 주문에는 적용하지 않는다.
 - 직접 근거: `apps/api/src/orders/night-notice.spec.ts`.
@@ -460,6 +478,7 @@ state → withdrawal → retention evidence → sender gating의 lifecycle을 �
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-26 | 감시 작업이 보내는 안내는 알리고에 닿지 않으면 멈췄다가 다시 보내고(아침 9시, 확정 2시간 뒤까지) 한 실행을 25초로 제한한다. |
 | 2026-12-25 | 읽지 못한 알림톡 결과 값은 실패로 보지 않고 하루 한 번 묶어 알린다. 빠진 접수 안내를 감시 작업이 찾아 보낸다 |
 | 2026-12-25 | 밤 시간(21:00~07:00) 배송 시작 알림 생략, 완료 알림 아침 7시 발송 |
 | 2026-12-25 | 접수·환불·소비자 취소 안내를 `OrderNoticeDispatcher`로 보내고 접수 안내에 멱등 키를 둔다 |
