@@ -53,7 +53,9 @@ function loosePattern(query: string): string {
     .map((character, index) => {
       if (character === ' ') return '\\s*';
       const next = characters[index + 1];
-      const joined = next === undefined || (/\d/.test(character) && /\d/.test(next));
+      // 띄어쓰기 자리는 글자와 글자 사이에 하나만 둔다.
+      const joined =
+        next === undefined || next === ' ' || (/\d/.test(character) && /\d/.test(next));
       return character.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + (joined ? '' : '\\s*');
     })
     .join('');
