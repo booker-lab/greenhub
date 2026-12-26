@@ -16,6 +16,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { isRoundCancellationStarted } from '../orders/customer-fault-closure.service';
 import { isOrderCancellationInProgress } from '../orders/order-cancellation-state';
 import { PostDeliveryRefundService } from '../orders/post-delivery-refund.service';
+import { readRedeliveryFeeState } from '../orders/redelivery-fee-state';
 import { RoundOrderLifecycleService } from '../orders/round-order-lifecycle.service';
 import { isAutomaticRefundTarget } from '../payments/_lib/refund-ownership';
 import { PaymentsService } from '../payments/payments.service';
@@ -357,6 +358,7 @@ export class OperationsService {
         '배송이 끝났거나 취소된 주문이라 지난 안내는 보내지 않아요. 필요하면 전화로 알려 주세요.',
       );
     }
+    await this.assertRedeliveryFeeAwaited(issue, order);
     const claim = await this.claimAction(input);
     if (!claim) return this.readLatestIssue(issueRef, issue);
     return this.runAction(
@@ -841,8 +843,29 @@ export class OperationsService {
   private isOutdatedNotice(issue: OperationIssue, order: Record<string, unknown> | null): boolean {
     const current = FINISHED_ORDER_NOTICES[String(order?.['status'])];
     if (!current) return false;
+    return !current.includes(this.noticeTemplate(issue));
+  }
+
+  private noticeTemplate(issue: OperationIssue): string {
     const snapshot = issue['latestSnapshot'] as Record<string, unknown> | null | undefined;
-    return !current.includes(String(snapshot?.['templateCode']));
+    return String(snapshot?.['templateCode']);
+  }
+
+  /** 재배송비 결제 안내는 손님의 결제를 아직 기다릴 때만 다시 보낸다. */
+  private async assertRedeliveryFeeAwaited(
+    issue: OperationIssue,
+    order: Record<string, unknown> | null,
+  ): Promise<void> {
+    if (this.noticeTemplate(issue) !== 'ORDER_REDELIVERY_PAYMENT_REQUESTED') return;
+    const state = order
+      ? await readRedeliveryFeeState(this.firestore, String(issue.orderId), order)
+      : null;
+    if (state === 'WAITING') return;
+    throw new ConflictException(
+      state === 'PAID'
+        ? '손님이 재배송비를 이미 결제해서 결제 안내를 보내지 않아요.'
+        : '지금은 받을 재배송비가 없는 주문이라 결제 안내를 보내지 않아요.',
+    );
   }
 
   /** 조치를 맡으려는 사이 기록이 닫혔으면 닫힌 기록을 돌려준다. */
