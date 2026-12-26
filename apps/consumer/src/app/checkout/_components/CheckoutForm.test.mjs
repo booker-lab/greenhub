@@ -183,7 +183,7 @@ test('회차 결제는 상품·가격·회차 변경 확인 전 차단하고 요
   assert.match(formSource, /confirmationKey/);
   assert.match(pageSource, /상품·가격·회차 정보가 바뀌어 결제할 수 없어요/);
   assert.match(formSource, /conditionsMet\s*=\s*canPay\s*&&\s*!detailError\s*&&\s*\(!isRoundCheckout\s*\|\|/);
-  assert.match(formSource, /disabled=\{!effectiveCanPay\}/);
+  assert.match(formSource, /disabled=\{!effectiveCanPay && !blockedByForm\}/);
 });
 
 test('Task 4.14 단일 회차 주문·결제와 완료 후 checkout_cart 삭제 계약을 보존한다', () => {
@@ -446,7 +446,8 @@ test('하나 더 결제하기는 결제 버튼과 똑같은 조건일 때만 눌
   const plain = mountRoundForm();
   const paid = mountRoundForm({ paidNotice });
   const same = (blocked) => {
-    assert.equal(plain.payButton().disabled, blocked !== null);
+    const pay = plain.payButton();
+    assert.equal(pay.disabled || pay['aria-disabled'] === true, blocked !== null);
     if (blocked === null) assert.equal(blockedBy(paid), null);
     else assert.match(blockedBy(paid), blocked);
     // 안내가 보이는 동안 원래 결제 버튼은 늘 꺼져 있어, 고르기 전에는 결제가 이어지지 않는다.
@@ -529,4 +530,46 @@ test('주소를 직접 적게 열면 초점이 주소 칸으로 가고, 처음 �
   } finally {
     delete globalThis.window;
   }
+});
+
+test('빠진 조건으로 꺼진 결제 버튼은 Tab으로 닿고, 누르면 결제 대신 빠진 조건으로 간다', () => {
+  const form = mountRoundForm();
+  let focused = 0;
+  const list = () =>
+    form.nodes().find((node) => node.props.id && node.props.id === form.payButton()['aria-describedby']);
+  list().props.ref.current = { focus: () => (focused += 1) };
+  assert.equal(form.payButton().disabled, false);
+  assert.equal(form.payButton()['aria-disabled'], true);
+  assert.equal(list().props.tabIndex, -1);
+  form.payButton().onClick();
+  form.payButton().onClick();
+  assert.equal(focused, 2);
+  assert.deepEqual(form.pays, []);
+
+  // 조건을 채우면 여느 버튼이다.
+  form.check(true);
+  assert.equal(form.payButton().disabled, false);
+  assert.ok(!('aria-disabled' in form.payButton()));
+  form.payButton().onClick();
+  assert.deepEqual(form.pays, ['pay']);
+  assert.equal(focused, 2);
+});
+
+test('손님이 채울 수 없는 까닭으로 꺼진 결제 버튼은 그대로 누를 수 없다', () => {
+  for (const props of [
+    { closedNotice: '마감' },
+    { isLoading: true },
+    { roundPayReadiness: undefined },
+    { paidNotice: () => null },
+  ]) {
+    const form = mountRoundForm({ canPay: false, ...props });
+    assert.equal(form.payButton().disabled, true, Object.keys(props)[0]);
+    assert.ok(!('aria-disabled' in form.payButton()));
+    form.payButton().onClick();
+    assert.deepEqual(form.pays, []);
+  }
+  // 채울 것은 다 채웠는데 회차를 확인하는 중이면 갈 곳이 없으므로 끈다.
+  const checking = mountRoundForm({ canPay: false });
+  checking.check(true);
+  assert.equal(checking.payButton().disabled, true);
 });

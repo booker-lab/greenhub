@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
+import { createRenderer } from '../test-support/render.mjs';
 
 const source = await readFile(new URL('./BottomNav.tsx', import.meta.url), 'utf8');
 // 배지 수량 판정은 PC 홈 머리와 함께 쓰는 훅에 있다.
@@ -113,7 +114,8 @@ test('인증되지 않았거나 세션을 확인하는 동안에는 장바구니
     countSource,
     /const visibleItemCount =\s+sessionStatus === 'authenticated' \|\| \(isFeatureOn\('guest-cart'\) && sessionStatus !== 'loading'\)\s+\? itemCount\s+: 0;/,
   );
-  assert.match(source, /tab\.showBadge && visibleItemCount > 0/);
+  assert.match(source, /const badgeCount = tab\.showBadge \? visibleItemCount : 0;/);
+  assert.match(source, /\{badgeCount > 0 && \(/);
 });
 
 test('숨기는 경로에서는 상품·매장 조회 하위 컴포넌트를 마운트하지 않는다', () => {
@@ -138,7 +140,7 @@ test('숨기는 경로에서는 상품·매장 조회 하위 컴포넌트를 마
 
 test('인증된 사용자의 장바구니 수량은 배지에 표시한다', () => {
   assert.match(countSource, /visibleItemCount > 99 \? '99\+' : String\(visibleItemCount\)/);
-  assert.match(source, /\{cartBadgeLabel\(visibleItemCount\)\}/);
+  assert.match(source, /\{cartBadgeLabel\(badgeCount\)\}/);
 });
 
 test("홈 탭은 '/'와, 운영에서 홈을 다시 만들 때 넘어오는 '/index'에서 켜진다", () => {
@@ -167,4 +169,34 @@ test('PC 넓은 화면에서만 하단 메뉴를 숨기고, 그때는 공용 머
   const cartLink = await readFile(new URL('./SiteCartLink.tsx', import.meta.url), 'utf8');
   assert.match(cartLink, /useVisibleCartCount\(\)/);
   assert.match(cartLink, /href="\/cart"/);
+});
+
+function navAt(pathname, itemCount) {
+  const { load, mount } = createRenderer({
+    'next/link': { __esModule: true, default: (props) => ({ type: 'a', props }) },
+    'next/navigation': { usePathname: () => pathname },
+    'lucide-react': new Proxy({}, { get: () => () => null }),
+    '@/hooks/useProducts': { useProducts: () => ({ products: [], loading: true, error: null }) },
+    '@/hooks/useVisibleCartCount': {
+      cartBadgeLabel: (count) => (count > 99 ? '99+' : String(count)),
+      useVisibleCartCount: () => itemCount,
+    },
+  });
+  return mount(load('@/components/BottomNav').default, {}).start();
+}
+
+test('하단 메뉴는 이름이 있고, 지금 화면과 담은 수를 글자로도 알린다', () => {
+  const links = (nodes) => nodes.filter((node) => node.type === 'a').map((node) => node.props);
+  const nodes = navAt('/mypage/orders/o-1', 120);
+  assert.equal(nodes.find((node) => node.type === 'nav').props['aria-label'], '하단 메뉴');
+  assert.deepEqual(
+    links(nodes).map((link) => link['aria-current']),
+    [undefined, undefined, undefined, 'page'],
+  );
+  assert.deepEqual(
+    links(nodes).map((link) => link['aria-label']),
+    [undefined, undefined, '장바구니 120개', undefined],
+  );
+  // 담은 것이 없으면 보이는 글자가 이름이다.
+  assert.equal(links(navAt('/', 0))[2]['aria-label'], undefined);
 });

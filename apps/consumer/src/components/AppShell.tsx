@@ -17,7 +17,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
     <Providers>
       {/* 연결 상태는 브라우저에서만 읽는다(요청 헤더를 읽지 않아 정적 렌더링을 유지한다). */}
       <OfflineNotice />
-      <div
+      <main
         style={{
           maxWidth: 'var(--app-frame-width, 430px)',
           margin: '0 auto',
@@ -27,7 +27,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
         }}
       >
         {children}
-      </div>
+      </main>
       <BottomNav />
     </Providers>
   );

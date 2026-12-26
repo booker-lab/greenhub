@@ -228,7 +228,8 @@ function UnavailableRow({
         </span>
         <span className="flex min-w-0 flex-col">
           <span
-            className="truncate"
+            // 큰 글자나 좁은 화면에서 끝의 가격이 잘리지 않게 줄을 나눈다.
+            className="[overflow-wrap:anywhere]"
             style={{
               color: 'var(--color-text-secondary)',
               fontSize: 'var(--font-size-sm)',

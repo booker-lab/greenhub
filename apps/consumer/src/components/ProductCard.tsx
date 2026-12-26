@@ -113,9 +113,10 @@ export default function ProductCard({ product, offer }: ProductCardProps) {
         {(() => {
           const label = dogamLabel(product);
           // 도감 라벨은 두 줄까지 낱말 단위로 보인다(회차 타일과 같다, 2026-11-26 사용자 결정).
+          // 화면을 200% 확대해 아주 좁아지면 두 줄에 거의 담기지 않으므로 끝까지 보인다.
           return label ? (
             <p
-              className="line-clamp-2 [word-break:keep-all]"
+              className="line-clamp-2 [word-break:keep-all] max-[300px]:line-clamp-none"
               style={{
                 fontSize: 'var(--font-size-xs)',
                 fontWeight: 'var(--fw-bold)',
@@ -138,9 +139,7 @@ export default function ProductCard({ product, offer }: ProductCardProps) {
                 color: 'var(--color-text-secondary)',
                 marginTop: 4,
                 marginBottom: 0,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
+                overflowWrap: 'anywhere',
               }}
             >
               {colors.slice(0, 3).join(' · ')}

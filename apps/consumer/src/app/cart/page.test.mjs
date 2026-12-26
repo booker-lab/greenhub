@@ -531,7 +531,8 @@ test('수량 1에서는 줄이기 버튼을 막아 확인 없이 상품이 빠�
   assert.match(minusButton, /disabled=\{item\.quantity <= 1\}/);
   assert.match(minusButton, /updateQuantity\(item\.productId, item\.quantity - 1\)/);
   // 삭제는 "삭제" 버튼(removeItem)으로만 한다.
-  assert.match(source, /onClick=\{\(\) => removeItem\(item\.productId\)\}/);
+  assert.match(source, /onClick=\{\(\) => \{\s*removedAt\.current = index;\s*removeItem\(item\.productId\);/);
+  assert.equal((source.match(/removeItem\(/g) ?? []).length, 1);
 });
 
 test('수량 변경은 마지막 수량만 검증하도록 요청을 잠시 미룬다', () => {

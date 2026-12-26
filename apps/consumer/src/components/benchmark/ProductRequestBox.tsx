@@ -52,7 +52,7 @@ export default function ProductRequestBox({
             placeholder="예) 흰 덴드로비움"
             aria-label="찾는 꽃 이름"
             style={{
-              border: 'var(--border)',
+              border: '1px solid var(--input)',
               borderRadius: 'var(--radius)',
               flex: '1 1 8em',
               fontSize: 'var(--font-size-md)',

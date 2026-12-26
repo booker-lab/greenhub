@@ -522,6 +522,15 @@ test('장바구니: 자리가 모두 찬 회차는 마감이라고 하지 않고
   assert.ok(view.has('지금은 자리가 모두 찼어요'));
   assert.ok(view.has('담은 상품은 그대로 남아 있어요.'));
   assert.ok(view.has('자리가 찼어요.결제 대상에서 빠졌어요.'));
+  // 같은 말은 위 안내가 한 번만 알린다. 상품 옆 글은 보이기만 한다.
+  assert.deepEqual(
+    view
+      .redraw()
+      .filter((node) => ['alert', 'status'].includes(node.props.role))
+      .filter((node) => /자리가/.test(node.text))
+      .map((node) => node.props['data-testid']),
+    ['round-full-notice'],
+  );
   assert.ok(!view.has('마감'));
   assert.ok(view.buttons().includes('자리가 찼어요'));
 

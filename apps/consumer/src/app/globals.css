@@ -75,7 +75,7 @@
   --color-border: #ead9cc;
   --card-border: #ead9cc;
   --rule: #ead9cc;
-  --input: #a08c7e;
+  --input: #998577; /* 바탕(3.2:1)과 흰 종이(3.5:1) 위에서 모두 3:1 이상 */
 
   /* 마감·안내. 노랑은 쓰지 않는다: 띠는 초록 면 + 흰 글자, 약한 안내는 살구 면 + 본문 글자다. */
   --deadline: #1f5b3c;
@@ -279,6 +279,17 @@ html:has([data-purchase-bar="checkout"]) {
 input[data-slot],
 textarea[data-slot] {
   font-size: 16px;
+}
+
+/* 입력칸 초점: 테두리 1px 안쪽에 1px을 더 그어 2px로 보인다. 칸 크기와 글자 자리는 그대로다. */
+input[data-slot="input"]:focus,
+textarea[data-slot="textarea"]:focus,
+[data-slot="password-input"] > :first-child:focus-within {
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+input[data-slot="input"][aria-invalid="true"]:focus,
+textarea[data-slot="textarea"][aria-invalid="true"]:focus {
+  box-shadow: inset 0 0 0 1px var(--ui-red);
 }
 
 /* Nunito ExtraBold(라틴 글자만) — 로고 "Green Love" 전용 */

@@ -19,7 +19,7 @@ function shellAt(pathname) {
 test('모든 화면은 로그인 조회·오프라인 안내·하단 메뉴를 싣는다', () => {
   for (const path of ['/', '/login', '/products/p-1', '/preview/product/x', '/Preview/Product']) {
     const types = shellAt(path).map(({ type }) => type);
-    assert.deepEqual(types, ['providers', 'offline-notice', 'div', 'bottom-nav'], path);
+    assert.deepEqual(types, ['providers', 'offline-notice', 'main', 'bottom-nav'], path);
   }
 });
 

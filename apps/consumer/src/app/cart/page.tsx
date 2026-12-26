@@ -415,6 +415,9 @@ const QUANTITY_BUTTON =
 const QUANTITY_BUTTON_DISABLED =
   'disabled:cursor-default disabled:text-[var(--color-text-disabled)] disabled:active:translate-y-0 [@media(hover:hover)]:disabled:hover:bg-transparent';
 
+/** 자리가 모두 찬 회차라 살 수 없다는 상품별 안내. */
+const ROUND_FULL_REASON = `${ROUND_FULL_LABEL}.`;
+
 /** 자리가 모두 찬 회차의 상품은 마감이 아니라 자리가 찼다고 말한다. */
 function withRoundFullReason(
   validation: RoundCartValidation | undefined,
@@ -423,11 +426,18 @@ function withRoundFullReason(
   return roundFull &&
     validation?.status === 'unavailable' &&
     validation.reason === ROUND_CLOSED_REASON
-    ? { ...validation, reason: `${ROUND_FULL_LABEL}.` }
+    ? { ...validation, reason: ROUND_FULL_REASON }
     : validation;
 }
 
-function RoundValidationNotice({ validation }: { validation: RoundCartValidation | undefined }) {
+function RoundValidationNotice({
+  validation,
+  fullNoticeShown,
+}: {
+  validation: RoundCartValidation | undefined;
+  /** 위에 자리가 모두 찼다는 안내(RoundFullNotice)가 있다. 그 안내가 읽히므로 상품마다 같은 말을 또 알리지 않는다. */
+  fullNoticeShown: boolean;
+}) {
   if (!validation) {
     return (
       <p
@@ -461,8 +471,9 @@ function RoundValidationNotice({ validation }: { validation: RoundCartValidation
       </div>
     );
   }
+  const alreadySaid = fullNoticeShown && validation.reason === ROUND_FULL_REASON;
   return (
-    <div className="mt-0.5 flex flex-col gap-0.5" role="alert">
+    <div className="mt-0.5 flex flex-col gap-0.5" role={alreadySaid ? undefined : 'alert'}>
       <p className="m-0 p-0 text-sm font-normal" style={{ color: 'var(--color-danger)' }}>
         {validation.reason}
       </p>
@@ -593,6 +604,18 @@ export default function CartPage() {
   const showRoundFull = roundFull && !resumeOrder && !pendingOrder.checking;
   const extrasRound = roundExtrasRound(cartRound, roundOrderClosed);
 
+  // 상품을 지우면 누른 버튼도 사라진다. 초점을 그 자리에 온 다음 상품(없으면 앞 상품, 다 지웠으면 빈 장바구니 안내)으로 옮긴다.
+  const listRef = useRef<HTMLDivElement>(null);
+  const emptyRef = useRef<HTMLParagraphElement>(null);
+  const removedAt = useRef<number | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 담은 상품이 바뀌어 새 목록이 그려진 뒤에 옮긴다.
+  useEffect(() => {
+    if (removedAt.current === null) return;
+    const names = listRef.current?.querySelectorAll<HTMLElement>('[data-cart-item-name]') ?? [];
+    (names[Math.min(removedAt.current, names.length - 1)] ?? emptyRef.current)?.focus();
+    removedAt.current = null;
+  }, [items]);
+
   // 담은 상품을 읽기 전에는 비었다고 말하지 않고, 아래 사업자 정보가 보였다 밀려나지 않게 화면 높이를 채운다.
   if (!cartReady) {
     return (
@@ -608,7 +631,12 @@ export default function CartPage() {
       <PageFrame title="장바구니">
         <div className="flex min-h-[50vh] flex-col items-center justify-center gap-4 pb-14 text-center">
           <EmptyStateIcon icon={ShoppingBag} />
-          <p className="m-0" style={{ color: 'var(--color-text-secondary)' }}>
+          <p
+            ref={emptyRef}
+            tabIndex={-1}
+            className="m-0"
+            style={{ color: 'var(--color-text-secondary)' }}
+          >
             장바구니가 비어 있어요.
           </p>
           <ButtonLink render={<Link href="/" />} className="min-h-14 min-w-[200px] text-[17px]">
@@ -627,7 +655,10 @@ export default function CartPage() {
           variant="ghost"
           size="compact-sm"
           className="text-muted-foreground"
-          onClick={clearCart}
+          onClick={() => {
+            removedAt.current = 0;
+            clearCart();
+          }}
         >
           전체 삭제
         </Button>
@@ -703,8 +734,11 @@ export default function CartPage() {
               <IcheonPrecheck />
             </div>
           )}
-          <div className="mb-5 flex flex-col border-0 border-b border-solid border-border">
-            {items.map((item) => {
+          <div
+            ref={listRef}
+            className="mb-5 flex flex-col border-0 border-b border-solid border-border"
+          >
+            {items.map((item, index) => {
               const roundItem = isRoundCartItem(item) ? item : null;
               const itemIssues = roundItem ? [] : getCartItemValidationIssues(item);
               const productHref = roundItem
@@ -726,7 +760,8 @@ export default function CartPage() {
               return (
                 <div
                   key={cartItemKey(item)}
-                  className="flex items-start gap-4 border-0 border-t border-solid border-border py-[18px]"
+                  // 수량 버튼(44px 둘과 숫자)이 사진 옆에 들어가지 않을 만큼 좁으면(화면 확대 200%) 내용이 사진 아래로 내려간다.
+                  className="flex flex-wrap items-start gap-4 border-0 border-t border-solid border-border py-[18px]"
                 >
                   {/* 사진이 없으면 그림에 이름이 없으므로 링크 이름을 상품 이름으로 고정한다. */}
                   <Link
@@ -743,9 +778,10 @@ export default function CartPage() {
                     />
                   </Link>
                   {/* 첫 줄은 이름과 44px "삭제", 둘째 줄은 가격·상태, 셋째 줄은 수량과 금액이다. 긴 이름은 자르지 않고 줄을 나눈다. */}
-                  <div className="grid min-h-[126px] min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_1fr_auto] gap-x-1 pc:min-h-[145px]">
+                  <div className="grid min-h-[126px] min-w-[calc(7rem+2px)] flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_1fr_auto] gap-x-1 pc:min-h-[145px]">
                     <Link
                       href={productHref}
+                      data-cart-item-name=""
                       // 누르는 높이 44px: 글자 줄 위아래로 넓히고 같은 만큼 음수 여백으로 배치는 그대로 둔다. 아래 가격 줄에 덮이지 않게 앞으로 올린다.
                       className="relative z-[1] -my-[9px] block min-w-0 justify-self-start py-[9px] text-[19px] leading-[1.4] no-underline [overflow-wrap:anywhere]"
                       style={TITLE_STYLE}
@@ -758,7 +794,10 @@ export default function CartPage() {
                       // 이름이 여러 줄이어도 첫 줄에 남는다. 오른쪽 음수 여백만큼 칸보다 넓다.
                       className="-mt-[9px] -mr-2 max-w-none self-start text-muted-foreground"
                       aria-label={`${item.name} 삭제`}
-                      onClick={() => removeItem(item.productId)}
+                      onClick={() => {
+                        removedAt.current = index;
+                        removeItem(item.productId);
+                      }}
                     >
                       삭제
                     </Button>
@@ -799,6 +838,7 @@ export default function CartPage() {
                               </p>
                             ) : (
                               <RoundValidationNotice
+                                fullNoticeShown={showRoundFull}
                                 // 내 결제 대기 주문이 잡은 자리인지 확인하는 동안에는 구매할 수 없다고 단정하지 않는다.
                                 validation={
                                   pendingOrder.checking && itemValidation?.status === 'unavailable'
@@ -866,6 +906,7 @@ export default function CartPage() {
                         </button>
                         <p
                           className="m-0 min-w-6 text-center tabular-nums"
+                          aria-live="polite"
                           style={{ fontWeight: 'var(--fw-bold)' }}
                         >
                           {item.quantity}
