@@ -1,6 +1,6 @@
 import type { Order, Product } from '@greenhub/shared';
 import { describe, expect, it } from 'vitest';
-import { aggregatePrep, isDelayed } from './prep';
+import { aggregatePrep, describePrepReadFailure, isDelayed } from './prep';
 
 function order(overrides: Partial<Order>): Order {
   return {
@@ -68,5 +68,20 @@ describe('isDelayed', () => {
 
   it('회차 주문은 회차 화면이 맡으므로 발송 지연으로 세지 않는다(준비 화면 집계와 같은 기준)', () => {
     expect(isDelayed(order({ status: 'PREPARING', roundId: 'round-1' }), '2026-11-11')).toBe(false);
+  });
+});
+
+describe('describePrepReadFailure', () => {
+  it('읽지 못한 것을 알리고, 모두 읽었으면 알릴 것이 없다', () => {
+    expect(describePrepReadFailure({ roundsUnread: true, ordersUnread: true })).toBe(
+      '준비할 물량을 불러오지 못했어요',
+    );
+    expect(describePrepReadFailure({ roundsUnread: true, ordersUnread: false })).toBe(
+      '회차 구매 목록을 불러오지 못했어요',
+    );
+    expect(describePrepReadFailure({ roundsUnread: false, ordersUnread: true })).toBe(
+      '준비할 주문을 불러오지 못했어요',
+    );
+    expect(describePrepReadFailure({ roundsUnread: false, ordersUnread: false })).toBeNull();
   });
 });

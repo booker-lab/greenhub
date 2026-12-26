@@ -2,6 +2,7 @@
 
 import { Loader } from '@greenhub/ui/components/loader';
 import type { ReactNode } from 'react';
+import { Button } from './Button';
 
 // ① 외형 유지(UI 교체 P4): Mantine Loader sm(22px, 주색)·Group(가운데·py 80)·Stack(gap md 16px)·Text와 같은 값.
 
@@ -49,6 +50,27 @@ export function EmptyState({
         {text}
       </p>
       {action}
+    </div>
+  );
+}
+
+/** 목록을 아직 한 번도 받지 못했는데 조회가 실패했는지. 이때 빈 목록은 "없음"이나 0건이 아니라 모르는 것이다. */
+export function isUnread(error: string | null, hasLoaded: boolean): boolean {
+  return Boolean(error) && !hasLoaded;
+}
+
+/** 목록을 읽지 못했을 때의 안내와 다시 시도 버튼. */
+export function ReadFailedState({ text, onRetry }: { text: string; onRetry: () => void }) {
+  return (
+    <div role="alert">
+      <EmptyState
+        text={text}
+        action={
+          <Button className="h-11" variant="outline-gray" onClick={onRetry}>
+            다시 시도
+          </Button>
+        }
+      />
     </div>
   );
 }
