@@ -130,4 +130,51 @@ describe('끝난 환불의 기록 닫기', () => {
       { status: 'RESOLVED', resolution: { method: 'AUTO' } },
     ]);
   });
+
+  it('다른 시도가 환불을 끝낸 뒤 도착한 실패는 닫힌 기록을 다시 열지 않는다', async () => {
+    const world = createRoundPaymentWorld();
+    const orderId = await world.placePaidOrder();
+    const cancel = () => world.lifecycle.cancelByConsumer({ storeId: 's', orderId, userId: 'u' });
+    world.portone.refund.mockRejectedValueOnce(new Error('timeout'));
+    await expect(cancel()).rejects.toThrow('timeout');
+
+    let failLate: (error: Error) => void = () => undefined;
+    const started = new Promise<void>((resolve) => {
+      world.portone.refund.mockImplementationOnce(() => {
+        resolve();
+        return new Promise((_resolve, reject) => {
+          failLate = reject;
+        });
+      });
+    });
+    const late = cancel().catch((error: Error) => error);
+    await started;
+    // 앞 시도의 소유 기한이 지나 다른 요청이 이어받아 끝낸다.
+    const realNow = Date.now.bind(Date);
+    jest.spyOn(Date, 'now').mockImplementation(() => realNow() + 6 * 60_000);
+    await cancel();
+    const closed = world.issues('AUTO_REFUND_FAILED');
+    expect(closed).toMatchObject([{ status: 'RESOLVED', resolution: { method: 'AUTO' } }]);
+    world.opsAlerts.send.mockClear();
+
+    failLate(new Error('late timeout'));
+    await late;
+
+    expect(world.issues('AUTO_REFUND_FAILED')).toEqual(closed);
+    expect(world.opsAlerts.send).not.toHaveBeenCalled();
+  });
+
+  it('닫힌 뒤에도 환불되지 않은 결제가 다시 실패하면 기록을 다시 연다', async () => {
+    const world = createRoundPaymentWorld();
+    const orderId = await world.placePaidOrder();
+    const cancel = () => world.lifecycle.cancelByConsumer({ storeId: 's', orderId, userId: 'u' });
+    world.portone.refund.mockRejectedValueOnce(new Error('timeout'));
+    await expect(cancel()).rejects.toThrow('timeout');
+    const [issue] = world.issues('AUTO_REFUND_FAILED');
+    world.occ.seed(`operationIssues/${issue['id']}`, { ...issue, status: 'RESOLVED' });
+
+    world.portone.refund.mockRejectedValueOnce(new Error('timeout'));
+    await expect(cancel()).rejects.toThrow('timeout');
+    expect(world.issues('AUTO_REFUND_FAILED')).toMatchObject([{ status: 'OPEN' }]);
+  });
 });
