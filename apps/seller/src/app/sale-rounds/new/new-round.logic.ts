@@ -10,7 +10,7 @@ import type { SellerSaleRound } from '@/hooks/useSaleRounds';
 import { isRoundCancelling } from '../../../lib/today-stage';
 
 // 새 회차 기본값은 MVP 회차 직배송 계약을 따른다.
-// - 주문 마감: 일요일 24:00(월요일 00:00) KST, 경매: 월요일 07:00, 배송: 화요일 00:00~09:00
+// - 주문 마감: 일요일 24:00(월요일 00:00) KST, 경매: 월요일 08:00(양재 공판장 난 경매 월·목 08:00), 배송: 화요일 00:00~09:00
 // - 주문 시작: 마감 주 목요일 10:00 KST
 // - 첫 두 회차 한도: 배송지 15곳, 판매 수량 30개 (운영 runbook §10)
 // - 배송 지역: 경기도 이천시 (주문 주소 검증은 deliveryRegion.city 기준)
@@ -56,7 +56,7 @@ export function nextRoundSchedule(now: Date): SaleRoundSchedule {
   return {
     orderOpenAt: new Date(closeMs - openBeforeCloseMs).toISOString(),
     orderCloseAt: new Date(closeMs).toISOString(),
-    auctionAt: new Date(closeMs + 7 * HOUR_MS).toISOString(),
+    auctionAt: new Date(closeMs + 8 * HOUR_MS).toISOString(),
     deliveryStartAt: new Date(closeMs + 24 * HOUR_MS).toISOString(),
     deliveryEndAt: new Date(closeMs + 33 * HOUR_MS).toISOString(),
     timezone: 'Asia/Seoul',
