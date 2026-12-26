@@ -84,6 +84,42 @@ test('다른 출처·프로토콜 상대·역슬래시·스킴·제어 문자는
   }
 });
 
+test('점과 퍼센트 표기를 정리한 경로에도 같은 기준을 댄다', () => {
+  for (const value of [
+    '/.//cart',
+    '/..//cart',
+    '/cart/..//mypage',
+    '/%2e//cart',
+    '/%2E%2E//cart',
+    '/%2Fcart',
+    '/cart%5Cmypage',
+    '/cart%0A',
+    '/%zz',
+  ]) {
+    assert.equal(safeCallbackPath(value, ORIGIN), '/', value);
+    assert.equal(safeCallbackPath(value), '/', `${value} (출처 미지정)`);
+    assert.equal(safeCallbackPath(`${ORIGIN}${value}`, ORIGIN), '/', `${value} (절대 주소)`);
+  }
+  // 정리해도 앱 안의 한 경로로 읽히는 값과, 쿼리에 든 표기는 그대로 둔다.
+  for (const value of [
+    '/products/p1?round=r1',
+    '/cart/../mypage',
+    '/products?q=%2F%2Fcart',
+    '/products?q=100%25#a//b',
+    '/products/%ED%98%B8%EC%A0%91%EB%9E%80',
+  ]) {
+    assert.equal(safeCallbackPath(value, ORIGIN), value, value);
+  }
+});
+
+test('너무 긴 주소는 홈으로 보낸다', () => {
+  const longest = `/products?q=${'a'.repeat(2048 - '/products?q='.length)}`;
+  assert.equal(longest.length, 2048);
+  assert.equal(safeCallbackPath(longest, ORIGIN), longest);
+  assert.equal(safeCallbackPath(`${longest}a`, ORIGIN), '/');
+  assert.equal(safeCallbackPath(`${ORIGIN}${longest}a`, ORIGIN), '/');
+});
+
 test('같은 출처 절대 주소라도 역슬래시나 제어 문자가 섞이면 거부한다', () => {
   assert.equal(safeCallbackPath(`${ORIGIN}/\\evil.com`, ORIGIN), '/');
   assert.equal(safeCallbackPath(`${ORIGIN}/\t/evil.com`, ORIGIN), '/');
