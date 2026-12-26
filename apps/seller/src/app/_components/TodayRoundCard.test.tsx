@@ -71,9 +71,10 @@ describe('오늘 카드 — 취소가 끝나지 않은 주문의 꽃', () => {
               id: 'b',
               status: 'ACCEPTED',
               cancellationProgress: 'stopped',
-              orderItems: [{ productId: 'v3', quantity: 2 }],
+              // 주문 목록 응답의 품목에는 이름과 수량만 있다.
+              orderItems: [{ productName: 'V3', quantity: 2 }],
             },
-          ] as Order[]
+          ] as unknown as Order[]
         }
         completing={false}
         completeDisabled={false}

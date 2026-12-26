@@ -103,7 +103,7 @@ export function TodayRoundCard({
   const cancellingTab = STATUS_GROUP_MAP[orders.find(blocksRoundEnd)?.status ?? 'ACCEPTED'];
   const purchase = detail ? buildRoundPurchaseList(detail) : null;
   // 마감 뒤에는 포장 목록처럼 취소가 끝나지 않은 주문의 꽃을 빼고 센다.
-  const cancellingQuantities = round.status === 'CLOSED' ? countCancellingQuantities(orders) : {};
+  const cancellingQuantities = countCancellingQuantities(round.status === 'CLOSED' ? orders : []);
   const items: TodoCardItem[] =
     purchase && detail
       ? purchase.lines
@@ -111,7 +111,7 @@ export function TodayRoundCard({
             ...line,
             orderedQuantity: Math.max(
               0,
-              line.orderedQuantity - (cancellingQuantities[line.productId] ?? 0),
+              line.orderedQuantity - (cancellingQuantities.get(line.productName) ?? 0),
             ),
           }))
           .filter((line) => line.orderedQuantity > 0)

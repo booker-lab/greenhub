@@ -32,20 +32,24 @@ export interface PurchaseProgress {
 }
 
 /**
- * 취소가 끝나지 않은 주문에 든 상품별 개수. 서버는 취소가 끝나야 회차 상품 집계를 줄이므로, 그대로 두면
+ * 취소가 끝나지 않은 주문에 든 개수(상품 이름별). 서버는 취소가 끝나야 회차 상품 집계를 줄이므로, 그대로 두면
  * 포장 목록에서는 빠진 주문의 꽃을 더 사라고 하게 된다. 이미 나간 주문의 환불은 꽃을 썼으므로 넣지 않는다.
+ *
+ * 주문 목록 응답의 품목에는 이름과 수량만 있다. 회차 주문의 품목 이름은 회차 상품의 productNameSnapshot을 그대로
+ * 옮긴 값이고 주문이 열린 뒤에는 바뀌지 않으므로 이름으로 맞춘다.
  */
 export function countCancellingQuantities(
   orders: ReadonlyArray<
-    Pick<Order, 'status' | 'cancellationProgress' | 'orderItems' | 'productId' | 'quantity'>
+    Pick<Order, 'status' | 'cancellationProgress'> & {
+      orderItems?: ReadonlyArray<{ productName: string; quantity: number }>;
+    }
   >,
-): Record<string, number> {
-  const counts: Record<string, number> = {};
+): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
   for (const order of orders) {
     if (!isCancellationUnfinished(order) || !isBeforeDelivery(order.status)) continue;
-    // 여러 상품을 담을 수 없던 때의 주문에는 orderItems가 없다.
-    for (const { productId, quantity } of order.orderItems ?? [order]) {
-      counts[productId] = (counts[productId] ?? 0) + quantity;
+    for (const { productName, quantity } of order.orderItems ?? []) {
+      counts.set(productName, (counts.get(productName) ?? 0) + quantity);
     }
   }
   return counts;
@@ -54,7 +58,8 @@ export function countCancellingQuantities(
 export function buildPurchaseProgress(
   items: ReadonlyArray<{ productId: string; productName: string; orderedQuantity: number }>,
   bought: Readonly<Record<string, number>>,
-  cancelling: Readonly<Record<string, number>> = {},
+  /** 상품 이름 → 취소가 끝나지 않은 개수(countCancellingQuantities). */
+  cancelling: ReadonlyMap<string, number> = new Map(),
 ): PurchaseProgress {
   const products = new Map<string, { productName: string; needed: number }>();
   for (const { productId, productName, orderedQuantity } of items) {
@@ -67,7 +72,7 @@ export function buildPurchaseProgress(
   const lines = [...products]
     .map(([productId, { productName, needed: ordered }]) => {
       const count = bought[productId] ?? null;
-      const removed = Math.min(ordered, cancelling[productId] ?? 0);
+      const removed = Math.min(ordered, cancelling.get(productName) ?? 0);
       const needed = ordered - removed;
       return {
         productId,

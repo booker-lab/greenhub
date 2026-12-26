@@ -66,40 +66,41 @@ describe('산 꽃과 남은 꽃', () => {
 
 describe('취소가 끝나지 않은 주문의 꽃', () => {
   type CancellingOrder = Parameters<typeof countCancellingQuantities>[0][number];
+  // 주문 목록 응답의 품목에는 이름과 수량만 있다(상품 ID는 상세에만 있다).
   const order = (
     status: CancellingOrder['status'],
     cancellationProgress: CancellingOrder['cancellationProgress'],
     items: Array<[string, number]>,
-  ) =>
-    ({
-      status,
-      cancellationProgress,
-      productId: items[0][0],
-      quantity: items[0][1],
-      orderItems: items.map(([productId, quantity]) => ({ productId, quantity })),
-    }) as CancellingOrder;
+  ): CancellingOrder => ({
+    status,
+    cancellationProgress,
+    orderItems: items.map(([productName, quantity]) => ({ productName, quantity })),
+  });
 
   it('아직 나가지 않은 주문의 몫만 상품별로 센다', () => {
-    const { orderItems: _, ...single } = order('ACCEPTED', 'in_progress', [['p1', 1]]);
-    expect(
-      countCancellingQuantities([
+    expect([
+      ...countCancellingQuantities([
         order('ACCEPTED', 'stopped', [
-          ['p1', 2],
-          ['p2', 1],
+          ['V3', 2],
+          ['빅립', 1],
         ]),
-        single,
-        order('ACCEPTED', undefined, [['p1', 9]]),
-        order('DELIVERED', 'stopped', [['p1', 9]]),
+        order('PREPARING', 'in_progress', [['V3', 1]]),
+        order('ACCEPTED', undefined, [['V3', 9]]),
+        order('DELIVERED', 'stopped', [['V3', 9]]),
+        { status: 'ACCEPTED', cancellationProgress: 'stopped' },
       ]),
-    ).toEqual({ p1: 3, p2: 1 });
+    ]).toEqual([
+      ['V3', 3],
+      ['빅립', 1],
+    ]);
   });
 
   it('살 개수에서 빼고, 뺀 개수를 함께 알린다', () => {
     const line = { productId: 'p1', productName: 'V3', orderedQuantity: 10 };
-    const progress = buildPurchaseProgress([line], { p1: 8 }, { p1: 2 });
+    const progress = buildPurchaseProgress([line], { p1: 8 }, new Map([['V3', 2]]));
     expect(progress).toMatchObject({ needed: 8, missing: 0, done: true });
     expect(progress.lines).toMatchObject([{ needed: 8, cancelling: 2, missing: 0, surplus: 0 }]);
     // 집계가 먼저 줄어든 순간에도 음수가 되지 않는다.
-    expect(buildPurchaseProgress([line], { p1: 1 }, { p1: 12 }).needed).toBe(0);
+    expect(buildPurchaseProgress([line], { p1: 1 }, new Map([['V3', 12]])).needed).toBe(0);
   });
 });
