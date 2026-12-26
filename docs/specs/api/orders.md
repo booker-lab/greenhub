@@ -367,6 +367,7 @@ seller ownership, driver assignment, consumer ownership guard가 구현돼 있�
 - paid 재배송비/추가 charge 환불. 어느 취소 상태에서 다시 시작하든 완료 transaction이 `PAID`로 남은 본 결제·재배송비가 없음을 확인한 뒤에만 `COMPLETED`로 바꾸고, 남아 있으면 환불부터 이어 간다. 환불이 실패했거나 다른 시도가 처리 중이면 완료하지 않는다. 이미 `CANCELLED`인 주문에는 환불 실패 표시를 남기지 않는다. 남은 재배송비와, 취소가 끝났거나 표시가 없는 주문의 본 결제는 10분 작업이 이어받는다(payments.md §8). 취소가 끝나지 않은 `CANCELLED` 주문의 본 결제는 10분 작업이 환불하지 않으므로, 환불하기 전에 `REFUNDING`으로 바꿔 멈추면 멈춘 취소 알림이 찾게 한다(원래 사유 유지). 정산 취소 실패만 `LOCAL_FAILED`로 남긴다(`round-cancellation-redelivery-charge.spec.ts`, `round-cancellation-late-payment.spec.ts`)
 - 취소 시작과 마무리는 회차 쓰기 줄에 선다(§5). 취소 시작이 503이면 아직 환불하지 않았으므로 다시 누르면 된다
 - 같은 주문의 요청이 겹칠 때(회차 취소·관리자 환불·손님 취소): 취소 표시는 요청이 본 결과가 아니라 기록하는 transaction에서 다시 읽은 남은 환불로 정한다. 환불이 모두 끝났으면 늦은 실패가 `REFUND_FAILED`로 되돌리지 않고, 완료 transaction은 진행 중인 취소면 어느 표시에서든 남은 환불이 없을 때 완료한다. 진 요청은 409를 받는다. 실제로 남은 환불의 실패는 `REFUND_FAILED`, 환불 뒤 마무리 실패는 `LOCAL_FAILED`로 남아 다시 누를 수 있다(`round-cancellation-overlap.spec.ts`)
+- 손님 안내는 취소를 끝낼 때의 결제 문서로 정한다. 본 결제가 환불됐으면 주문마다 한 번 보내고, 결제하지 않은 주문이면 보내지 않는다(notifications.md §4, `cancel-refund-notice.spec.ts`)
 - reservation·round/item capacity 반환
 - held counter 정합화
 - 주문 취소
@@ -648,6 +649,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 | 날짜 | 내용 |
 |---|---|
+| 2026-12-26 | §8 회차 주문 취소 안내를 취소가 끝난 뒤의 결제로 정하고 주문마다 하나만 보냄 |
 | 2026-12-26 | §5 회차 쓰기 줄에 한 손님의 주문·취소를 세 건까지만 세움(넘으면 429). 끝난 취소의 재호출은 줄을 서지 않음. 503이 나가면 운영자에게 알림 |
 | 2026-12-25 | §7 손님 응답에서 늦게 확인된 결제를 환불한 시간 초과 주문의 취소 사유를 환불했다는 문장으로 바꿔 실음(저장값·판매자 응답 그대로) |
 | 2026-12-25 | §5 결제 확정·결제 대기 주문 닫기·회차 주문 취소도 주문 만들기와 같은 줄에 세움. 결제 확정이 먼저이고, 환불 뒤 마무리는 오래 기다려도 끝냄 |

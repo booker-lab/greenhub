@@ -25,6 +25,7 @@ import {
   isOrderCancellationInProgress,
   systemCloseReason,
 } from '../orders/order-cancellation-state';
+import { claimRefundNotice } from '../orders/refund-notice-claim';
 import { RetentionService } from '../retention/retention.service';
 import { createPortoneRefundIdempotencyKey, PortoneClient } from './portone.client';
 import { createReadyRefundClaim, PaymentRefundService } from './payment-refund.service';
@@ -469,12 +470,11 @@ export class PaymentFinalizationService {
     if (refund === 'claim_in_flight') throw new RefundInFlightException();
     if (refund === 'auto_retry_stopped') return { ok: true, reason: 'refund_auto_retry_stopped' };
     if (refund === 'not_automatic_target') return { ok: true, reason: 'not_automatic_target' };
-    const { paidAfterCancellation } = await this.completeCancellationAfterRefund(
+    const { notifyLatePayment } = await this.completeCancellationAfterRefund(
       orderId,
       order['status'] === 'PENDING',
     );
-    // 결제 전에 취소된 주문은 취소 때 환불 안내가 나가지 않았다.
-    if (paidAfterCancellation) await this.sendLatePaymentRefundNotice(order, orderId);
+    if (notifyLatePayment) await this.sendLatePaymentRefundNotice(order, orderId);
     return { ok: false, reason: 'cancelled_paid_refunded' };
   }
 
@@ -591,24 +591,28 @@ export class PaymentFinalizationService {
    * 정산 정리·재배송비 환불이 필요한 결제 후 주문(ACCEPTED 등)은 취소 소유자 재시도가 맡는다.
    * @param mayReleaseSeat 환불 전에 읽은 주문이 PENDING이었는지. CANCELLED 주문은 PENDING으로 돌아가지 않으므로 이때만
    *   회차 수량이 바뀔 수 있다.
-   * @returns paidAfterCancellation 결제가 환불됐고, 결제 전에 취소된 주문이다.
+   * @returns notifyLatePayment 결제가 환불됐고 결제 전에 취소된 주문이라, 이 요청이 늦은 결제로 알릴 차례다.
    */
   private async completeCancellationAfterRefund(
     orderId: string,
     mayReleaseSeat: boolean,
-  ): Promise<{ paidAfterCancellation: boolean }> {
+  ): Promise<{ notifyLatePayment: boolean }> {
     const orderRef = this.firestore.doc(`orders/${orderId}`);
     const paymentRef = this.firestore.doc(`payments/${orderId}`);
     const complete = () => this.firestore.runTransaction(async (tx) => {
       const orderSnap = await tx.get(orderRef);
-      if (!orderSnap.exists) return { paidAfterCancellation: false };
+      if (!orderSnap.exists) return { notifyLatePayment: false };
       const order = orderSnap.data() as Record<string, any>;
       const paymentSnap = await tx.get(paymentRef);
       const payment = paymentSnap.exists ? (paymentSnap.data() as Record<string, any>) : null;
       if (!payment || (payment['status'] !== 'CANCELLED' && !payment['refundedAt'])) {
-        return { paidAfterCancellation: false };
+        return { notifyLatePayment: false };
       }
-      const result = { paidAfterCancellation: isCancelledBeforePayment(order) };
+      // 결제 전에 취소된 주문은 취소 때 환불 안내가 나가지 않았다. 겹친 취소가 이미 알렸으면 보내지 않는다.
+      const notice = isCancelledBeforePayment(order)
+        ? claimRefundNotice(order, 'LATE_PAYMENT')
+        : { send: false, patch: {} };
+      const result = { notifyLatePayment: notice.send };
       const existing = (order['cancellation'] ?? null) as Record<string, any> | null;
       const now = this.firestore.Timestamp.now();
       const nowIso = new Date(Date.now()).toISOString();
@@ -631,6 +635,7 @@ export class PaymentFinalizationService {
           await releaseLegacyDailyCapacityInTransaction(this.firestore, tx, orderId, reason);
         }
         tx.update(orderRef, {
+          ...notice.patch,
           status: 'CANCELLED',
           cancelReason: order['cancelReason'] ?? reason,
           cancellation: {
@@ -651,9 +656,12 @@ export class PaymentFinalizationService {
         isOrderCancellationInProgress(order)
       ) {
         tx.update(orderRef, {
+          ...notice.patch,
           cancellation: { ...existing, status: 'COMPLETED', completedAt: nowIso, updatedAt: nowIso },
           updatedAt: now,
         });
+      } else if (Object.keys(notice.patch).length > 0) {
+        tx.update(orderRef, notice.patch);
       }
       return result;
     });

@@ -23,6 +23,12 @@ const ORDER = {
   orderNumber: '20270117-000001',
 };
 
+/** 환불까지 끝낸 취소. 언제 알릴지는 refund-notice.spec.ts와 cancel-refund-notice.spec.ts가 본다. */
+async function cancelledWithRefund(input: any) {
+  await input.notice.send(ORDER);
+  return { orderId: 'order-1', status: 'CANCELLED' };
+}
+
 function setup() {
   const alerts = { enabled: true, send: jest.fn().mockResolvedValue(true) };
   const notices = new InstantDispatcher(alerts as never);
@@ -89,7 +95,7 @@ describe('결제·환불 안내의 재시도', () => {
       h.notifications as never,
       h.notices,
     );
-    jest.spyOn(service as any, 'cancel').mockResolvedValue({ orderId: 'order-1', status: 'CANCELLED' });
+    jest.spyOn(service as any, 'cancel').mockImplementation(cancelledWithRefund);
     await service.cancelForRound({
       storeId: 'store-1',
       orderId: 'order-1',
@@ -131,7 +137,12 @@ describe('결제·환불 안내의 재시도', () => {
       {} as never,
       {} as never,
       {} as never,
-      { cancelByConsumer: jest.fn().mockResolvedValue({ status: 'CANCELLED' }) } as never,
+      {
+        cancelByConsumer: jest.fn(async (input: any) => {
+          await input.onRefunded(ORDER);
+          return { status: 'CANCELLED' };
+        }),
+      } as never,
       undefined,
       h.notices,
     );
@@ -154,7 +165,7 @@ describe('결제·환불 안내의 재시도', () => {
       h.notifications as never,
       h.notices,
     );
-    jest.spyOn(service as any, 'cancel').mockResolvedValue({ orderId: 'order-1', status: 'CANCELLED' });
+    jest.spyOn(service as any, 'cancel').mockImplementation(cancelledWithRefund);
     await expect(
       service.cancelForRound({
         storeId: 'store-1',

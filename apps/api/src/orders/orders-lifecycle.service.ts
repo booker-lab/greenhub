@@ -50,6 +50,7 @@ import {
   readDeliveryHoldCount,
   transitionHoldCycle,
 } from './order-transition-notice';
+import { refundedCancelReason } from './refund-notice-claim';
 import { RoundOrderLifecycleService } from './round-order-lifecycle.service';
 import { timestampMillis } from '../sale-rounds/sale-round-state.contract';
 import { releaseLegacyDailyCapacityInTransaction } from '../payments/_lib/legacy-daily-capacity';
@@ -206,8 +207,19 @@ export class OrdersLifecycleService {
         dto: confirmedCancelReason ? { ...dto, reason: confirmedCancelReason } : dto,
         requesterId,
         requesterRole: role,
+        onRefunded: (cancelled) =>
+          this.notifyTransitionAfterCommit(
+            cancelled,
+            currentStatus,
+            'CANCELLED',
+            orderId,
+            undefined,
+            { reason: refundedCancelReason(confirmedCancelReason ?? '판매자 취소') },
+          ),
       });
       this.alertDriverHold(role, dto, order, orderId);
+      // 취소는 환불을 끝낸 요청이 위에서 알린다.
+      if (nextStatus === 'CANCELLED') return result;
       if (nextStatus === 'DELIVERED') {
         await this.reconcileDeliveryCompletion(storeId, orderId);
       } else {
@@ -452,6 +464,9 @@ export class OrdersLifecycleService {
 
     this.alertDriverHold(role, dto, order, orderId);
     // 알림 발송(응답 뒤)
+    if (sellerCancelClaim && (await this.isPaymentRefunded(orderId))) {
+      notificationVariables['reason'] = refundedCancelReason(sellerCancelClaim.reason);
+    }
     await this.notifyTransitionAfterCommit(
       order,
       currentStatus,
@@ -462,6 +477,16 @@ export class OrdersLifecycleService {
     );
 
     return { orderId, status: nextStatus };
+  }
+
+  /** 취소한 주문의 본 결제가 환불됐는지. 손님 안내 문구에만 쓰므로 읽지 못하면 환불을 말하지 않는다. */
+  private async isPaymentRefunded(orderId: string): Promise<boolean> {
+    try {
+      const payment = (await this.firestore.doc(`payments/${orderId}`).get()).data();
+      return payment?.['status'] === 'CANCELLED' || Boolean(payment?.['refundedAt']);
+    } catch {
+      return false;
+    }
   }
 
   async reconcileDeliveryCompletion(storeId: string, orderId: string) {
@@ -494,24 +519,24 @@ export class OrdersLifecycleService {
 
     if (order['userId'] !== userId) throw new ForbiddenException();
     if (order['schemaVersion'] === 2 && order['roundId']) {
-      const result = await this.roundLifecycle.cancelByConsumer({ storeId, orderId, userId, reason });
+      // 소비자 직접 취소도 환불된 주문이면 ORDER_CANCELLED 거래성 알림을 보낸다(2026-09-28 정책 결정). 사유는 자유
+      // 입력 대신 고정 문구를 쓰고, 같은 취소의 재호출은 멱등 키로 한 번만 발송한다.
+      const result = await this.roundLifecycle.cancelByConsumer({
+        storeId,
+        orderId,
+        userId,
+        reason,
+        onRefunded: (cancelled) =>
+          this.notifyTransitionAfterCommit(
+            cancelled,
+            'ACCEPTED',
+            'CANCELLED',
+            orderId,
+            `round-consumer-cancel:${orderId}`,
+            { reason: refundedCancelReason(ROUND_CONSUMER_CANCEL_NOTIFICATION_REASON) },
+          ),
+      });
       void this.orderAlerts?.customerCancelled(order, orderId);
-      // 소비자 직접 취소도 ORDER_CANCELLED 거래성 알림을 보낸다(2026-09-28 정책 결정).
-      // 결제 전(PENDING) 주문은 접수 알림을 받은 적이 없고, 이미 취소돼 있던 주문은 이전 취소에서
-      // 알림을 보냈으므로 제외한다. 사유는 자유 입력 대신 고정 문구를 쓰고, 같은 취소의 재호출은
-      // 멱등 키로 한 번만 발송한다.
-      const previousStatus = order['status'] as OrderStatus;
-      if (previousStatus !== 'PENDING' && previousStatus !== 'CANCELLED') {
-        // 취소·환불은 끝났으므로 알림 예외가 취소 응답을 실패로 바꾸지 않게 응답 뒤에 보낸다.
-        await this.notifyTransitionAfterCommit(
-          order,
-          previousStatus,
-          'CANCELLED',
-          orderId,
-          `round-consumer-cancel:${orderId}`,
-          { reason: ROUND_CONSUMER_CANCEL_NOTIFICATION_REASON },
-        );
-      }
       return result;
     }
     if (order['schemaVersion'] === 2) {

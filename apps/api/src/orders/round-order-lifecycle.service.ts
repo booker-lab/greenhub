@@ -39,8 +39,8 @@ import {
   stageRedeliveryFailure,
 } from './_lib/redelivery-failure';
 import {
-  findUnrefundedPaymentInTransaction,
   hasUnrefundedPaymentInTransaction,
+  readRefundStateInTransaction,
 } from './_lib/unrefunded-payment';
 import { OrderNoticeDispatcher } from './order-notice-dispatcher';
 import { OrderCapacityService } from './order-capacity.service';
@@ -53,6 +53,7 @@ import {
   isOrderCancellationInProgress,
 } from './order-cancellation-state';
 import { readDeliveryHoldCount } from './order-transition-notice';
+import { type CancelRefundNoticeKind, claimRefundNotice } from './refund-notice-claim';
 import {
   assertPaidRedeliveryResume,
   isCurrentRedeliveryPaymentRequired,
@@ -65,6 +66,16 @@ import {
 import { customerOrderLabel } from '../notifications/customer-order-label';
 
 type OrderRecord = Record<string, any>;
+
+/** 환불된 취소를 손님에게 알린다. 취소를 끝낸 주문을 받으며 예외를 던지지 않는다. */
+type OnRefunded = (order: OrderRecord) => Promise<void>;
+
+type LocalCancellationResult = {
+  completed: boolean;
+  needsRefund: boolean;
+  /** 손님에게 환불을 알릴 차례면 취소를 끝낸 주문. */
+  noticeOrder?: OrderRecord;
+};
 
 @Injectable()
 export class RoundOrderLifecycleService {
@@ -93,12 +104,15 @@ export class RoundOrderLifecycleService {
     dto: UpdateStatusDto;
     requesterId: string;
     requesterRole?: string;
+    /** 취소일 때, 환불된 취소를 이 요청이 손님에게 알릴 차례면 한 번 부른다. */
+    onRefunded?: OnRefunded;
   }) {
     if (input.dto.status === 'CANCELLED') {
       return this.cancel({
         storeId: input.storeId,
         orderId: input.orderId,
         reason: input.dto.reason ?? '판매자 취소',
+        notice: input.onRefunded && { kind: 'SELLER_CANCEL', send: input.onRefunded },
       });
     }
 
@@ -248,6 +262,8 @@ export class RoundOrderLifecycleService {
     orderId: string;
     userId: string;
     reason?: string;
+    /** 환불된 취소를 이 요청이 손님에게 알릴 차례면 한 번 부른다. */
+    onRefunded?: OnRefunded;
   }) {
     const orderSnap = await this.firestore.doc(`orders/${input.orderId}`).get();
     if (!orderSnap.exists || orderSnap.data()?.['storeId'] !== input.storeId) {
@@ -265,6 +281,7 @@ export class RoundOrderLifecycleService {
       reason: input.reason ?? '소비자 취소',
       requireOpenRound: true,
       customerId: input.userId,
+      notice: input.onRefunded && { kind: 'CUSTOMER_CANCEL', send: input.onRefunded },
     });
   }
 
@@ -283,35 +300,20 @@ export class RoundOrderLifecycleService {
     expectedStatus: OrderStatus;
     reason: string;
     cancellationClaim?: SaleRoundCancellationClaim;
-    /** 결제된 주문이면 취소 완료 뒤 고객에게 ORDER_CANCELLED를 보낸다. */
+    /** 결제가 환불된 주문이면 취소 완료 뒤 고객에게 ORDER_CANCELLED를 보낸다. */
     customerNotice?: RefundNoticeKind;
   }) {
-    const before = input.customerNotice
-      ? ((await this.firestore.doc(`orders/${input.orderId}`).get()).data() as
-          | Record<string, any>
-          | undefined)
-      : undefined;
-    const result = await this.cancel({
+    const kind = input.customerNotice;
+    return this.cancel({
       storeId: input.storeId,
       orderId: input.orderId,
       reason: input.reason,
       cancellationClaim: input.cancellationClaim,
+      notice: kind && {
+        kind,
+        send: (order) => this.sendRefundNotice(order, input.orderId, kind),
+      },
     });
-    if (input.customerNotice && before && this.wasPaidBeforeCancellation(before)) {
-      await this.sendRefundNotice(before, input.orderId, input.customerNotice);
-    }
-    return result;
-  }
-
-  // 결제 전(PENDING) 주문과 이미 취소가 끝난 주문은 안내하지 않는다.
-  // 실패한 취소를 다시 처리하는 경우는 안내가 안 갔을 수 있어 보내고, 멱등 키로 중복을 막는다.
-  private wasPaidBeforeCancellation(order: Record<string, any>): boolean {
-    if (order['status'] === 'PENDING') return false;
-    if (order['status'] === 'CANCELLED') {
-      const cancellationStatus = order['cancellation']?.['status'];
-      return cancellationStatus != null && cancellationStatus !== 'COMPLETED';
-    }
-    return true;
   }
 
   private async sendRefundNotice(
@@ -344,6 +346,8 @@ export class RoundOrderLifecycleService {
     cancellationClaim?: SaleRoundCancellationClaim;
     /** 손님이 부른 취소면 그 손님. 줄에서 그 손님의 몫으로 센다. */
     customerId?: string;
+    /** 환불된 취소를 손님에게 알리는 방법. 없으면 알리지 않는다. */
+    notice?: { kind: CancelRefundNoticeKind; send: OnRefunded };
   }) {
     const claimed = await this.claimCancellation(input);
     if (claimed.done) return { orderId: input.orderId, status: 'CANCELLED' };
@@ -352,9 +356,11 @@ export class RoundOrderLifecycleService {
       await this.processCancellationRefund(input);
     }
 
-    let localCancellation: { completed: boolean; needsRefund: boolean };
+    let localCancellation: LocalCancellationResult;
     try {
-      localCancellation = await this.applyLocalCancellation(input);
+      localCancellation = await this.applyLocalCancellation(input, {
+        refundTried: claimed.needsRefund,
+      });
     } catch (error) {
       await this.recordCancellationState(input, 'LOCAL_FAILED');
       throw error;
@@ -362,7 +368,10 @@ export class RoundOrderLifecycleService {
     if (localCancellation.needsRefund) {
       await this.processCancellationRefund(input);
       try {
-        localCancellation = await this.applyLocalCancellation(input, { lastAttempt: true });
+        localCancellation = await this.applyLocalCancellation(input, {
+          refundTried: true,
+          lastAttempt: true,
+        });
       } catch (error) {
         await this.recordCancellationState(input, 'LOCAL_FAILED');
         throw error;
@@ -371,6 +380,8 @@ export class RoundOrderLifecycleService {
     if (!localCancellation.completed) {
       throw new ConflictException('환불 처리 결과를 확인할 수 없어 주문 취소를 완료하지 못했습니다.');
     }
+    // 취소와 환불은 끝났다. 아래 정산이 실패해도 손님 안내는 빠지지 않게 먼저 맡긴다.
+    if (localCancellation.noticeOrder) await input.notice?.send(localCancellation.noticeOrder);
 
     try {
       if (input.cancellationClaim) {
@@ -457,14 +468,15 @@ export class RoundOrderLifecycleService {
       reason: string;
       cancellationClaim?: SaleRoundCancellationClaim;
       customerId?: string;
+      notice?: { kind: CancelRefundNoticeKind };
     },
-    options: { lastAttempt?: boolean } = {},
+    options: { refundTried?: boolean; lastAttempt?: boolean } = {},
   ) {
     const now = this.firestore.Timestamp.now();
     // Retry purity: same committed-callback-return-only principle as
     // claimCancellation. Every non-throw path returns its decision; no outer
     // mutable result may carry an aborted attempt's values into the caller.
-    const apply = () => this.firestore.runTransaction<{ completed: boolean; needsRefund: boolean }>(
+    const apply = () => this.firestore.runTransaction<LocalCancellationResult>(
       async (tx) => {
         const orderRef = this.firestore.doc(`orders/${input.orderId}`);
         const orderSnap = await tx.get(orderRef);
@@ -474,11 +486,12 @@ export class RoundOrderLifecycleService {
         const order = orderSnap.data() as OrderRecord;
         // 완료 판단과 같은 트랜잭션에서 본다. 어느 상태에서 이어 왔든 환불할 본 결제나 재배송비가
         // 남아 있으면 완료하지 않고 환불 단계로 돌아간다.
-        const refundRemains = await findUnrefundedPaymentInTransaction(
+        const { remains: refundRemains, payment } = await readRefundStateInTransaction(
           this.firestore,
           tx,
           input.orderId,
         );
+        const paymentRefunded = payment?.['status'] === 'CANCELLED' || Boolean(payment?.['refundedAt']);
         if (input.cancellationClaim) {
           await this.assertRoundCancellationClaimInTransaction(tx, order, input.cancellationClaim);
         }
@@ -487,12 +500,16 @@ export class RoundOrderLifecycleService {
             if (refundRemains === 'payment') this.markCancelledOrderRefunding(tx, orderRef, order);
             return { completed: false, needsRefund: true };
           }
+          // 다른 요청이 먼저 닫은 주문이다. 취소 기록 없이 닫힌 주문은 이 요청이 환불했을 때만 알린다.
+          const notice =
+            input.notice && paymentRefunded && (order['cancellation'] || options.refundTried)
+              ? claimRefundNotice(order, input.notice.kind)
+              : null;
           if (order['cancellation']?.['status'] !== 'COMPLETED') {
             // 시간 초과·결제 실패로 먼저 닫힌 주문의 취소도 결제 기록이 없으면 결제 전에 취소한 것이다.
-            const paymentSnap = await tx.get(this.firestore.doc(`payments/${input.orderId}`));
-            const cancelledBeforePayment =
-              !paymentSnap.exists && !order[CANCELLED_BEFORE_PAYMENT_FIELD];
+            const cancelledBeforePayment = !payment && !order[CANCELLED_BEFORE_PAYMENT_FIELD];
             tx.update(orderRef, {
+              ...notice?.patch,
               ...(cancelledBeforePayment ? { [CANCELLED_BEFORE_PAYMENT_FIELD]: now } : {}),
               cancellation: {
                 status: 'COMPLETED',
@@ -502,8 +519,14 @@ export class RoundOrderLifecycleService {
               },
               updatedAt: now,
             });
+          } else if (notice && Object.keys(notice.patch).length > 0) {
+            tx.update(orderRef, notice.patch);
           }
-          return { completed: true, needsRefund: false };
+          return {
+            completed: true,
+            needsRefund: false,
+            noticeOrder: notice?.send ? order : undefined,
+          };
         }
         // 시작된 취소면 어느 진행 표시든 받는다. 겹친 요청이나 예전 서버가 표시를 REFUND_FAILED로 덮어썼어도
         // 완료할 수 있는지는 표시가 아니라 위에서 읽은 남은 환불로 정한다.
@@ -553,7 +576,10 @@ export class RoundOrderLifecycleService {
             now,
           });
         }
+        const notice =
+          input.notice && paymentRefunded ? claimRefundNotice(order, input.notice.kind) : null;
         const cancelledUpdate: OrderRecord = {
+          ...notice?.patch,
           status: 'CANCELLED',
           cancelReason: input.reason,
           cancellation: {
@@ -575,7 +601,11 @@ export class RoundOrderLifecycleService {
           };
         }
         tx.update(orderRef, cancelledUpdate);
-        return { completed: true, needsRefund: false };
+        return {
+          completed: true,
+          needsRefund: false,
+          noticeOrder: notice?.send ? order : undefined,
+        };
       },
     );
     // 시작한 취소를 끝내는 일이다. 환불한 뒤 여기서 멈추면 사람이 다시 눌러야 하므로 오래 기다렸어도 끝낸다.
