@@ -83,6 +83,7 @@ import {
   redeliveryPaymentFailureMessage,
   redeliveryPaymentUnexpectedFailure,
 } from '@/lib/order-redelivery-message';
+import { orderRefundNotice } from '@/lib/order-refund-notice';
 import {
   orderDisplayStatus,
   orderStatusLabel,
@@ -1182,7 +1183,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     cancelled: isCancelled,
     place: buyAgain,
   });
-  const cancelReasonText = formatCancelReason(detail.cancelReason);
+  const cancelReasonText = isCancelled ? formatCancelReason(detail.cancelReason) : null;
+  const refundNotice = isCancelled || cancelling ? orderRefundNotice(order) : null;
   // 제목 아래 굵은 도착일 줄. MY 주문 카드와 같은 규칙을 쓴다:
   // 진행 중 "11월 24일(화) 도착 예정", 도착 뒤 "… 도착", 취소(진행 중 포함)·배송 종결은 줄 없음. 도착일 대신 수령 방식이 나오는
   // 주문(택배·거점·공동구매, 날짜 없음)은 아래 "배송 방식" 줄이 이미 말하므로 그리지 않는다.
@@ -1382,10 +1384,13 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                 </DetailAlert>
               )}
 
-              {isCancelled && cancelReasonText && (
+              {(cancelReasonText || refundNotice) && (
                 // 취소는 문제 상태가 아니라 끝난 상태라 빨강 대신 중립 면이다. 취소됐다는 말은 위 제목이 한다.
                 <DetailAlert variant="secondary" className="mt-5">
-                  <p className="m-0">사유: {cancelReasonText}</p>
+                  {cancelReasonText && <p className="m-0">사유: {cancelReasonText}</p>}
+                  {refundNotice && (
+                    <p className={`m-0 ${cancelReasonText ? 'mt-1' : ''}`}>{refundNotice}</p>
+                  )}
                 </DetailAlert>
               )}
 

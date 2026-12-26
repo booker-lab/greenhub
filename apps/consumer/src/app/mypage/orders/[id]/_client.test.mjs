@@ -1033,7 +1033,7 @@ test('모바일 재배송비 결제 복귀는 서버 결제 확인 전까지 주
 
 test('취소 사유는 내부 코드 대신 고객이 읽을 문장으로 보인다', () => {
   assert.match(source, /import \{ formatCancelReason \} from '@\/lib\/order-cancel-reason'/);
-  assert.match(source, /const cancelReasonText = formatCancelReason\(detail\.cancelReason\)/);
+  assert.match(source, /const cancelReasonText = isCancelled \? formatCancelReason\(detail\.cancelReason\) : null/);
   assert.match(source, /사유: \{cancelReasonText\}/);
   assert.doesNotMatch(source, /사유: \{detail\.cancelReason\}/);
 });
@@ -1528,9 +1528,9 @@ test('결제를 마치지 않은 주문의 취소 안내는 환불을 약속하�
 });
 
 test('취소된 주문 안내는 빨강(문제 상태)이 아니라 중립 면이고 가운데 정렬하지 않는다', () => {
-  // 취소됐다는 말은 화면 제목(lib/order-status orderStatusTitle)이 하고, 상자는 사유만 보인다.
+  // 취소됐다는 말은 화면 제목(lib/order-status orderStatusTitle)이 하고, 상자는 사유와 환불만 보인다.
   assert.match(source, /orderStatusTitle\(isCancelled \? 'CANCELLED' : displayStatus/);
-  const start = source.indexOf('{isCancelled && cancelReasonText && (');
+  const start = source.indexOf('{(cancelReasonText || refundNotice) && (');
   assert.notEqual(start, -1);
   const cancelledNotice = source.slice(start, source.indexOf('</DetailAlert>', start));
   assert.match(cancelledNotice, /<DetailAlert variant="secondary" className="mt-5">/);

@@ -248,7 +248,10 @@ test('취소가 진행 중이면 안내를 지우고, 아직 취소 전이면 �
   const running = await loseCancelResponse();
   running.server.latest = { ...order, canCancel: true, cancellation: { status: 'REFUNDING' } };
   await running.press('상태 다시 확인');
-  assert.deepEqual(running.alerts(), []);
+  // 확인하지 못했다는 안내는 사라지고 환불 안내만 남는다.
+  assert.deepEqual(running.alerts(), [
+    '50,000원을 결제한 수단으로 환불하고 있어요. 카드사에 따라 며칠 걸릴 수 있어요.',
+  ]);
   assert.ok(running.find('button', '취소 다시 요청하기'));
 
   const waiting = await loseCancelResponse();
@@ -620,4 +623,24 @@ test('결제를 마치지 않은 주문은 상품이 장바구니에 있을 때�
       if (cart.length === 0) assert.doesNotMatch(guide(view).text, /장바구니/);
     });
   }
+});
+
+test('취소한 주문은 사유와 함께 환불을 말하고, 결제하지 않았거나 도착한 주문에는 말하지 않는다', () => {
+  const refund = (first) =>
+    openOrder(first)
+      .alerts()
+      .filter((text) => text.includes('환불'));
+  const cancelled = { ...order, status: 'CANCELLED', canCancel: false, cancelReason: '고객 요청' };
+  assert.deepEqual(refund({ ...cancelled, cancellation: { status: 'COMPLETED' } }), [
+    '사유: 고객 요청결제하셨다면 결제한 수단으로 환불돼요. 카드사에 따라 며칠 걸릴 수 있어요.',
+  ]);
+  assert.deepEqual(refund({ ...order, cancellation: { status: 'REFUNDING' } }), [
+    '50,000원을 결제한 수단으로 환불하고 있어요. 카드사에 따라 며칠 걸릴 수 있어요.',
+  ]);
+  assert.deepEqual(refund({ ...cancelled, cancelReason: 'timeout' }), []);
+  assert.deepEqual(refund(order), []);
+  assert.deepEqual(
+    refund({ ...order, status: 'DELIVERED', canCancel: false, cancellation: { status: 'REFUNDING' } }),
+    [],
+  );
 });
