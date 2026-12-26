@@ -1,6 +1,9 @@
 'use client';
 
-import { Button } from '@/components/Button';
+import { LoadingButton } from '@/components/LoadingButton';
+
+/** 처리 중인 구매 동작. 누른 버튼에 도는 원을 보이고 다른 버튼은 끈다. */
+export type RoundBuyPending = 'cart' | 'buy' | null;
 
 interface Props {
   totalAmount: number;
@@ -8,6 +11,7 @@ interface Props {
   canAddToCart: boolean;
   /** 살 수 없을 때 주 버튼에 쓰는 이유(품절·주문 시작 전·주문 마감). */
   unavailableLabel: string;
+  pending: RoundBuyPending;
   /** 담기·바로 구매가 실패한 이유. 버튼 바로 위에 보인다. */
   error: string | null;
   onAddToCart: () => void;
@@ -22,6 +26,7 @@ export default function RoundBuyBar({
   canBuy,
   canAddToCart,
   unavailableLabel,
+  pending,
   error,
   onAddToCart,
   onBuyNow,
@@ -38,17 +43,19 @@ export default function RoundBuyBar({
           </p>
         )}
         <div className="flex flex-wrap gap-2.5">
-          <Button
+          <LoadingButton
             variant="outline"
             className="min-h-14 min-w-[118px] flex-none px-2 text-[17px]"
-            disabled={!canAddToCart}
+            loading={pending === 'cart'}
+            disabled={!canAddToCart || pending === 'buy'}
             onClick={onAddToCart}
           >
             장바구니
-          </Button>
-          <Button
+          </LoadingButton>
+          <LoadingButton
             className="min-h-14 min-w-min flex-1 px-2 py-1 text-[17px] tabular-nums"
-            disabled={!canBuy}
+            loading={pending === 'buy'}
+            disabled={!canBuy || pending === 'cart'}
             onClick={onBuyNow}
           >
             {canBuy ? (
@@ -59,7 +66,7 @@ export default function RoundBuyBar({
             ) : (
               unavailableLabel
             )}
-          </Button>
+          </LoadingButton>
         </div>
       </div>
     </div>

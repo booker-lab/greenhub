@@ -135,3 +135,35 @@ test('자리가 모두 찬 회차의 구매 버튼은 꺼진 채 자리가 찼�
   assert.equal(view.button('장바구니').props.disabled, true);
   assert.doesNotMatch(view.text(), /마감/);
 });
+
+test('장바구니를 잇달아 눌러도 한 번만 담고, 화면이 바뀔 때까지 처리 중을 보인다', () => {
+  const view = open();
+  view.press('장바구니', 2);
+  assert.deepEqual(
+    view.cart().map((item) => item.quantity),
+    [1],
+  );
+  assert.deepEqual(view.pushes, ['/cart']);
+  assert.equal(view.button('장바구니').props.loading, true);
+  view.press('장바구니');
+  view.press('30,000원 바로 구매');
+  assert.equal(view.cart()[0].quantity, 1);
+  assert.deepEqual(view.pushes, ['/cart']);
+});
+
+test('바로 구매를 잇달아 눌러도 결제 화면으로 한 번만 가고 장바구니에는 담지 않는다', () => {
+  const view = open();
+  view.press('30,000원 바로 구매', 2);
+  assert.deepEqual(view.pushes, ['/checkout?from=cart']);
+  assert.equal(view.button('30,000원 바로 구매').props.loading, true);
+  assert.equal(view.button('장바구니').props.disabled, true);
+  assert.deepEqual(view.cart(), []);
+});
+
+test('담지 못하면 까닭을 보이고 다시 누를 수 있다', () => {
+  const view = open({ item: { roundPrice: -1 } });
+  view.press('장바구니');
+  assert.match(view.text(), /장바구니에 담지 못했어요/);
+  assert.equal(view.button('장바구니').props.loading, false);
+  assert.deepEqual(view.pushes, []);
+});

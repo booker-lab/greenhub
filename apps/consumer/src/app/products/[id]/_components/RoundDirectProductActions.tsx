@@ -3,7 +3,7 @@
 import type { Product } from '@greenhub/shared';
 import { useRouter } from 'next/navigation';
 import { signIn, useSession } from 'next-auth/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/Button';
 import KakaoChannelCta from '@/components/benchmark/KakaoChannelCta';
 import OptionSheet, { type OptionSelection } from '@/components/benchmark/OptionSheet';
@@ -16,7 +16,7 @@ import { type OptionAvailabilityMap, toAvailabilityMap } from '@/lib/option-avai
 import { roundBuyUnavailableLabel } from '@/lib/round-product-state';
 import { cartAddFailureMessage } from '@/lib/round-quick-add';
 import type { RoundProductActionContext } from './ProductActions';
-import RoundBuyBar from './RoundBuyBar';
+import RoundBuyBar, { type RoundBuyPending } from './RoundBuyBar';
 
 interface Props {
   product: Product;
@@ -33,6 +33,30 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
   const { addItem } = useCart();
   const [quantity, setQuantity] = useState(1);
   const [cartError, setCartError] = useState<string | null>(null);
+  // 담기·바로 구매는 화면이 바뀔 때까지 한 번만 받는다. 누름은 다시 그리기보다 빨리 이어질 수 있어 잠금은 ref로 판단하고,
+  // 버튼에는 같은 값을 상태로 보인다.
+  const locked = useRef(false);
+  const [pending, setPending] = useState<RoundBuyPending>(null);
+  function lock(action: Exclude<RoundBuyPending, null>): boolean {
+    if (locked.current) return false;
+    locked.current = true;
+    setPending(action);
+    return true;
+  }
+  function unlock() {
+    locked.current = false;
+    setPending(null);
+  }
+  // 로그인 화면에 갔다가 뒤로 와 이 화면이 그대로 복원되면 다시 누를 수 있게 한다.
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      locked.current = false;
+      setPending(null);
+    };
+    window.addEventListener('pageshow', handlePageShow);
+    return () => window.removeEventListener('pageshow', handlePageShow);
+  }, []);
   // 옵션 시트(option-sheet): 옵션이 있는 상품은 담기·바로 구매 전에 시트에서 옵션을 고른다.
   const optionGroups = isFeatureOn('option-sheet') ? (product.options ?? []) : [];
   const [sheetIntent, setSheetIntent] = useState<'cart' | 'buy' | null>(null);
@@ -100,6 +124,7 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
       return;
     }
 
+    if (!lock('cart')) return;
     const result = addItem({
       productId: product.id,
       name: product.name,
@@ -114,6 +139,7 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
       ...optionFields(selection),
     });
     if (!result.ok) {
+      unlock();
       setCartError(cartAddFailureMessage(result.reason));
       return;
     }
@@ -128,6 +154,7 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
       return;
     }
 
+    if (!lock('buy')) return;
     const checkoutItem: RoundCartItem = {
       productId: product.id,
       name: product.name,
@@ -144,6 +171,7 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
     try {
       startCheckout([checkoutItem]);
     } catch {
+      unlock();
       setCartError('결제 정보를 저장하지 못했어요. 브라우저 저장소 설정을 확인해 주세요.');
       return;
     }
@@ -151,7 +179,10 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
     setCartError(null);
     const checkoutUrl = '/checkout?from=cart';
     if (!session) {
-      signIn(undefined, { callbackUrl: checkoutUrl });
+      void Promise.resolve(signIn(undefined, { callbackUrl: checkoutUrl })).catch(() => {
+        unlock();
+        setCartError('로그인 화면을 열지 못했어요. 다시 눌러 주세요.');
+      });
       return;
     }
     router.push(checkoutUrl);
@@ -213,6 +244,7 @@ export default function RoundDirectProductActions({ product, roundProduct }: Pro
         canBuy={roundProduct.isPurchasable}
         canAddToCart={roundProduct.isPurchasable}
         unavailableLabel={roundBuyUnavailableLabel(roundProduct.state, roundProduct.round?.status)}
+        pending={pending}
         error={cartError}
         onAddToCart={() => handleAddToCart()}
         onBuyNow={() => handleBuyNow()}

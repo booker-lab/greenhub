@@ -57,14 +57,14 @@ test('round_direct는 isPurchasable이 거짓이면 두 구매 동작을 모두 
     buyBarSource,
     /\{totalAmount\.toLocaleString\(\)\}원<\/span>\{' '\}\s*<span className=\"whitespace-nowrap\">바로 구매<\/span>[\s\S]*?\) : \(\s*unavailableLabel/,
   );
-  assert.match(buyBarSource, />\s*장바구니\s*<\/Button>/);
+  assert.match(buyBarSource, />\s*장바구니\s*<\/LoadingButton>/);
   assert.match(
     roundSource,
     /unavailableLabel=\{roundBuyUnavailableLabel\(roundProduct\.state, roundProduct\.round\?\.status\)\}/,
   );
   for (const bar of [buyBarSource, ctaSource]) {
-    assert.match(bar, /disabled=\{!canAddToCart\}/);
-    assert.match(bar, /disabled=\{!canBuy\}/);
+    assert.match(bar, /disabled=\{!canAddToCart(?: \|\| pending === 'buy')?\}/);
+    assert.match(bar, /disabled=\{!canBuy(?: \|\| pending === 'cart')?\}/);
   }
 });
 
