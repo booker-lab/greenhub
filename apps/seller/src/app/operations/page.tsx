@@ -17,6 +17,7 @@ import { EmptyState, ErrorState, LoadingState, ProblemBox } from '@/components/S
 import { StatusChip } from '@/components/StatusChip';
 import { WorkCard } from '@/components/WorkCard';
 import { useStoreOperationIssues } from '@/hooks/useStoreOperationIssues';
+import { formatDayTime } from '@/lib/today-stage';
 import { LoadingButton } from '../../components/Button';
 import {
   canManuallyResolve,
@@ -36,14 +37,6 @@ const STATUS_LABELS = { OPEN: '확인 필요', RESOLVED: '해결', DISMISSED: '�
 /** 카드 아래 글자 버튼·링크. 누르는 높이는 44px이다. */
 const ROW_ACTION =
   'inline-flex min-h-11 cursor-pointer appearance-none items-center gap-0.5 rounded-[6px] border-0 bg-transparent p-0 text-sm font-bold whitespace-nowrap text-(--color-primary-dark) no-underline outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
-
-function formatDateTime(value: string) {
-  return new Intl.DateTimeFormat('ko-KR', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: 'Asia/Seoul',
-  }).format(new Date(value));
-}
 
 function IssueRow({
   issue,
@@ -66,7 +59,7 @@ function IssueRow({
           {open ? severity.label : STATUS_LABELS[issue.status]}
         </StatusChip>
         <span className="text-sm text-muted-foreground tabular-nums">
-          {formatDateTime(issue.updatedAt)}
+          {formatDayTime(issue.updatedAt)}
         </span>
       </div>
       <p
@@ -82,7 +75,7 @@ function IssueRow({
         <div className={`${INNER_BOX} mt-3`}>
           <p className={HINT}>
             {manualResolverLabel(resolution)}가 직접 닫았어요 ·{' '}
-            {formatDateTime(resolution.resolvedAt)}
+            {formatDayTime(resolution.resolvedAt)}
           </p>
           <p className="m-0 mt-0.5 text-sm">{resolution.memo}</p>
         </div>

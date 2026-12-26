@@ -127,4 +127,5 @@ it('요일과 시각은 한국 시간으로 쓴다', () => {
   expect(formatWeekday('2026-09-30T16:00:00.000Z')).toBe('목요일');
   expect(formatDayTime('2026-09-30T15:00:00.000Z')).toBe('10월 1일 (목) 00:00');
   expect(formatDayTime('2026-10-02T05:30:00.000Z')).toBe('10월 2일 (금) 14:30');
+  expect(formatDayTime('')).toBe('—');
 });

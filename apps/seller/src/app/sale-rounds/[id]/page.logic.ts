@@ -1,6 +1,6 @@
 import type { Product, SaleRound, SaleRoundSchedule, SaleRoundStatus } from '@greenhub/shared';
 import type { SellerSaleRound } from '@/hooks/useSaleRounds';
-import { formatRoundTime } from '../round-status';
+import { formatDayTime } from '../../../lib/today-stage';
 import type { RoundFormCarrotLinks } from './RoundForm';
 import { hasStoredRoundEdits, roundDraftStorageKey } from './RoundForm.draft';
 
@@ -107,7 +107,7 @@ const SCHEDULE_LABEL = [
  */
 export function findPastSchedule(schedule: SaleRoundSchedule, nowMs: number): string | null {
   const past = SCHEDULE_LABEL.filter(([key]) => Date.parse(schedule[key]) <= nowMs).map(
-    ([key, label]) => `${label}(${formatRoundTime(schedule[key])})`,
+    ([key, label]) => `${label}(${formatDayTime(schedule[key])})`,
   );
   return past.length > 0
     ? `${past.join(', ')}이 이미 지났어요. 일정을 고쳐 저장한 뒤 예약해 주세요.`

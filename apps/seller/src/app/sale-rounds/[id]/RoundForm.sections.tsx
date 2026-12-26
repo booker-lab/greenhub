@@ -23,7 +23,7 @@ import { StatusChip } from '../../../components/StatusChip';
 import { WorkCard } from '../../../components/WorkCard';
 import { ACQUISITION_SOURCE_LABEL } from '../../../lib/acquisition-source';
 import { textLength } from '../../../lib/textLength';
-import { formatRoundTime } from '../round-status';
+import { formatDayTime } from '../../../lib/today-stage';
 import { parseKstDateTimeInput } from './RoundForm.logic';
 import { type ShareChannel, ShareChannelTabs, withShareChannel } from './ShareChannel';
 
@@ -512,7 +512,7 @@ export function SavedRoundSections({
               const at = parseKstDateTimeInput(draft[key]);
               return {
                 label: key === 'orderCloseAt' ? '주문 마감 시각' : label,
-                value: (at && formatRoundTime(at)) ?? '—',
+                value: formatDayTime(at ?? ''),
               };
             }),
             {

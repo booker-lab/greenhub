@@ -135,5 +135,11 @@ const DAY_TIME = new Intl.DateTimeFormat('ko-KR', {
 
 /** 예: "목요일" */
 export const formatWeekday = (value: string) => WEEKDAY.format(new Date(value));
-/** 예: "10월 2일 (금) 09:00". 회차의 자정 마감이 "오전 12:00"으로 보이지 않게 회차 화면과 같은 24시간 표기를 쓴다. */
-export const formatDayTime = (value: string) => DAY_TIME.format(new Date(value));
+/**
+ * 판매자 화면이 날짜와 시각을 적는 하나의 방법(한국 시간). 예: "10월 2일 (금) 09:00".
+ * 회차의 자정 마감이 "오전 12:00"으로 보이지 않게 24시간 표기를 쓴다. 읽지 못하는 값은 "—"다.
+ */
+export function formatDayTime(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '—' : DAY_TIME.format(date);
+}

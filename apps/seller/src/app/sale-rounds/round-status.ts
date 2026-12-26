@@ -18,22 +18,6 @@ export const CLOSE_REASON_LABEL = {
   MANUAL: '수동 마감',
 } as const;
 
-const KST_DATE_FORMAT = new Intl.DateTimeFormat('ko-KR', {
-  timeZone: 'Asia/Seoul',
-  month: 'short',
-  day: 'numeric',
-  weekday: 'short',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-});
-
-/** 예: "9월 28일 (월) 00:00"(한국 시간). 읽지 못하는 값이면 null. */
-export function formatRoundTime(value: string): string | null {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : KST_DATE_FORMAT.format(date);
-}
-
 export type RoundListItem = Pick<SaleRound, 'id' | 'status' | 'schedule' | 'cancellation'>;
 
 export interface RoundGroups<T> {
