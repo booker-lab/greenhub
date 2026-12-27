@@ -16,6 +16,7 @@ import ProductPhoto from '@/components/ProductPhoto';
 import RoundFullNotice from '@/components/RoundFullNotice';
 import {
   type CartItem,
+  clearStoredRound,
   isRoundCartItem,
   type RoundCartItem,
   useCart,
@@ -28,11 +29,11 @@ import { getCartItemValidationIssues, getCartValidationError } from '@/lib/cartV
 import { isSameProductLine, purchaseLines } from '@/lib/checkout-purchase';
 import { startCheckout } from '@/lib/checkout-start';
 import {
-  findSellingRound,
   isRoundEnded,
   PAST_ROUND_CART_ACTION,
   PAST_ROUND_CART_TITLE,
   PAST_ROUND_CLEARED_NOTICE,
+  roundAfterPastCart,
   roundSellingNotice,
 } from '@/lib/ended-round';
 import { takePastRoundClearedNotice } from '@/lib/ended-round-cart';
@@ -621,14 +622,15 @@ export default function CartPage() {
   // 끝난 회차에 담아 둔 상품인데 갈 회차(열림·예정·자리 참)가 따로 있으면, 마감이라고 하지 않고 비우고 그 회차로 가게 한다.
   const nextRound =
     isRoundCart && itemsRound && isRoundEnded(itemsRound, Date.now())
-      ? findSellingRound(saleRounds.rounds, itemsRound.id, Date.now())
+      ? roundAfterPastCart(saleRounds.currentRound, itemsRound.id, Date.now())
       : null;
   const pastRoundNotice =
     nextRound && !resumeOrder && !pendingOrder.checking
       ? roundSellingNotice(nextRound, Date.now())
       : null;
   function goToNextRound() {
-    clearCart();
+    // 이 화면을 열어 둔 사이 다른 탭에서 새 회차 상품을 담았을 수 있으므로, 지난 회차라고 말한 그 회차 상품만 비운다.
+    if (itemsRound) clearStoredRound(itemsRound.id);
     router.push('/');
   }
   // 새 회차 상품을 담으면서 지난 회차 상품을 비웠으면 옮겨 온 이 화면에서 한 번 알린다.

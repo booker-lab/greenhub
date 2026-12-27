@@ -376,3 +376,28 @@ test('끝난 회차 상품을 다른 회차에서 팔면 구매 버튼이 그 �
   assert.equal(view.button('다음 회차에 다시 보고 싶어요'), undefined);
   assert.equal(open(closed).button('주문 마감').props.disabled, true);
 });
+
+test('끝난 회차인지 조회하는 사이 다른 탭에서 같은 상품을 다른 옵션으로 담았으면, 합치지 않고 확인받는다', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  const old = testRound('old', 'ended', { storeId: 's1' });
+  const view = openWithWhitePot();
+  const whitePot = globalThis.localStorage.getItem('greenhub_cart');
+  globalThis.localStorage.setItem(
+    'greenhub_cart',
+    JSON.stringify([cartItemOf(old, { storeId: 's1' })]),
+  );
+  serveRounds({ listed: [old] });
+  view.sheet().props.onConfirm(black, 1, 'cart');
+  globalThis.localStorage.setItem('greenhub_cart', whitePot);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+
+  assert.match(view.text(), /담아 둔 옵션을 바꿀까요\?/);
+  assert.equal(globalThis.localStorage.getItem('greenhub_cart'), whitePot);
+  assert.deepEqual(view.pushes, []);
+  view.press('바꿔 담기');
+  assert.deepEqual(view.cart()[0].optionChoiceIds, ['black']);
+  assert.deepEqual(view.pushes, ['/cart']);
+});

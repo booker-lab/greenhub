@@ -10,16 +10,16 @@ import KakaoChannelCta from '@/components/benchmark/KakaoChannelCta';
 import OptionSheet, { type OptionSelection } from '@/components/benchmark/OptionSheet';
 import { useRestockSubscriptions, useRoundWishlist } from '@/hooks/useBenchmark';
 import {
-  type CartAddResult,
   cartItemWithOtherOption,
   type RoundCartItem,
+  readStoredCart,
   useCart,
 } from '@/hooks/useCart';
 import { startCheckout } from '@/lib/checkout-start';
 import { fetchOptionAvailability } from '@/lib/benchmark-api';
 import { KAKAO_CHANNEL_NEXT_ROUND_TITLE } from '@/lib/kakao-channel-copy';
 import { optionReplaceConfirmContent } from '@/lib/confirm-dialog-content';
-import { addAfterEndedRound, leavePastRoundClearedNotice } from '@/lib/ended-round-cart';
+import { clearEndedRoundCart, leavePastRoundClearedNotice } from '@/lib/ended-round-cart';
 import { isFeatureOn } from '@/lib/features';
 import { type OptionAvailabilityMap, toAvailabilityMap } from '@/lib/option-availability';
 import {
@@ -50,7 +50,7 @@ export default function RoundDirectProductActions({
 }: Props) {
   const router = useRouter();
   const { data: session } = useSession();
-  const { items: cartItems, addItem } = useCart();
+  const { addItem } = useCart();
   const [chosen, setQuantity] = useState(1);
   // 한 분이 살 수 있는 개수를 넘겨 고르지 못하게 한다. 회차를 다시 읽어 상한이 줄면 고른 수량도 줄인다.
   const personLimit = perCustomerItemLimit(roundProduct.item);
@@ -168,27 +168,35 @@ export default function RoundDirectProductActions({
 
     if (locked.current) return;
     const next = roundCartItem(selection, chosenQuantity);
-    const current = cartItemWithOtherOption(cartItems, next);
-    if (current) setReplacing({ current, next });
-    else addToCart(next);
+    startAdd(next);
   }
 
-  function addToCart(item: RoundCartItem) {
+  /** 담는 길의 처음. 담아 둔 옵션이 바뀌면 먼저 확인받는다. 다른 탭에서 담은 것도 보게 저장된 장바구니로 판단한다. */
+  function startAdd(next: RoundCartItem, endedRoundChecked = false) {
+    const current = cartItemWithOtherOption(readStoredCart(), next);
+    if (current) setReplacing({ current, next });
+    else addToCart(next, endedRoundChecked);
+  }
+
+  function addToCart(item: RoundCartItem, endedRoundChecked = false) {
     if (!lock('cart')) return;
     const result = addItem(item);
-    if (result.ok || result.reason !== 'different_round') finishAdd(result);
-    // 담긴 회차가 끝났는지 확인하는 동안에는 처리 중으로 둔다.
-    else void addAfterEndedRound(addItem, item, result).then(finishAdd);
-  }
-
-  function finishAdd(result: CartAddResult) {
+    if (!result.ok && result.reason === 'different_round' && !endedRoundChecked) {
+      // 담긴 회차가 끝났는지 확인하는 동안 처리 중으로 두고, 비웠든 아니든 그때의 장바구니로 처음부터 다시 담는다.
+      void clearEndedRoundCart(result.items).then((cleared) => {
+        if (cleared) leavePastRoundClearedNotice();
+        setReplacing(null);
+        unlock();
+        startAdd(item, true);
+      });
+      return;
+    }
     if (!result.ok) {
       unlock();
       setReplacing(null);
       setCartError(cartAddFailureMessage(result.reason));
       return;
     }
-    if (result.clearedEndedRound) leavePastRoundClearedNotice();
     setCartError(null);
     router.push('/cart');
   }

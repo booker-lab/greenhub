@@ -11,7 +11,7 @@ import { LoadFailure } from '@/components/LoadState';
 import { SECTION_TITLE, TITLE_STYLE } from '@/components/PageFrame';
 import { useCart } from '@/hooks/useCart';
 import { saleRoundsErrorMessage, useSaleRounds } from '@/hooks/useSaleRounds';
-import { addAfterEndedRound, leavePastRoundClearedNotice } from '@/lib/ended-round-cart';
+import { addClearingEndedRound, leavePastRoundClearedNotice } from '@/lib/ended-round-cart';
 import { isFeatureOn } from '@/lib/features';
 import { REORDER_CHECKING_LABEL, reorderUnavailableLabel } from '@/lib/reorder-notice';
 import { cartAddFailureMessage, roundItemCartInput, roundProductHref } from '@/lib/round-quick-add';
@@ -103,14 +103,13 @@ export default function OrderDetailExtras({
         continue;
       }
       const input = roundItemCartInput(entry.roundItem!, entry.item.quantity);
-      const first = addItem(input);
-      const result = first.ok ? first : await addAfterEndedRound(addItem, input, first);
+      const { result, cleared } = await addClearingEndedRound(addItem, input);
+      if (cleared) leavePastRoundClearedNotice();
       if (!result.ok) {
         failure = cartAddFailureMessage(result.reason);
         continue;
       }
       added += 1;
-      if (result.clearedEndedRound) leavePastRoundClearedNotice();
     }
     if (added > 0 && skipped.length === 0) {
       router.push('/cart');

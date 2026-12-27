@@ -11,21 +11,37 @@ import {
 
 type RoundSource = Pick<SaleRound, 'id' | 'status' | 'schedule' | 'closeReason'>;
 
-/** 주문이 끝나 다시 살 수 없는 회차인지. 자리가 모두 찬 회차는 자리가 나면 다시 열리므로 끝난 것이 아니다. */
+const KNOWN_STATUSES = new Set<unknown>(['SCHEDULED', 'OPEN', 'CLOSED', 'COMPLETED', 'CANCELLED']);
+
+/**
+ * 주문이 끝나 다시 살 수 없는 회차라고 확신할 수 있는지. 장바구니를 비우는 판정이라 roundPhase보다 엄격하다.
+ * 상태나 마감 시각을 읽을 수 없거나, 마감 시각 전에 닫힌 까닭을 모르면(자리가 찬 것일 수 있다) 끝난 것으로 보지 않는다.
+ */
 export function isRoundEnded(round: Omit<RoundSource, 'id'>, nowMillis: number): boolean {
+  const closeAt: unknown = round.schedule?.orderCloseAt;
+  const closeMillis = typeof closeAt === 'string' ? Date.parse(closeAt) : Number.NaN;
+  if (!KNOWN_STATUSES.has(round.status) || !Number.isFinite(closeMillis)) return false;
+  if (
+    round.status === 'CLOSED' &&
+    closeMillis > nowMillis &&
+    round.closeReason !== 'SCHEDULE_ENDED' &&
+    round.closeReason !== 'MANUAL'
+  ) {
+    return false;
+  }
   const phase = roundPhase(round, nowMillis);
   return phase === 'closed' || phase === 'delivered';
 }
 
 /**
- * 끝난 회차 대신 갈 회차. 주문받는 회차 → 가장 먼저 열릴 회차 → 자리가 모두 찬 회차(자리가 나면 다시 열린다) 순이다. 없으면 null.
- * accepts로 그 상품이 있는 회차만 고를 수 있다.
+ * 끝난 회차의 상품을 파는 회차. 주문받는 회차 → 가장 먼저 열릴 회차 → 자리가 모두 찬 회차(자리가 나면 다시 열린다) 순이다. 없으면 null.
+ * accepts는 그 상품이 있는 회차인지 답한다.
  */
 export function findSellingRound<T extends RoundSource>(
   rounds: readonly T[],
   endedRoundId: string,
   nowMillis: number,
-  accepts: (round: T) => boolean = () => true,
+  accepts: (round: T) => boolean,
 ): T | null {
   const others = rounds.filter((round) => round.id !== endedRoundId && accepts(round));
   const inPhase = (phase: RoundPhase) =>
@@ -37,6 +53,20 @@ export function findSellingRound<T extends RoundSource>(
     inPhase('full')[0] ??
     null
   );
+}
+
+/**
+ * 지난 장바구니를 비우고 갈 회차. 비우면 홈으로 가므로 홈이 보이는 회차(useSaleRounds의 currentRound)만 말한다.
+ * 그 회차가 담긴 회차이거나 이미 끝났으면 null.
+ */
+export function roundAfterPastCart<T extends RoundSource>(
+  homeRound: T | null,
+  endedRoundId: string,
+  nowMillis: number,
+): T | null {
+  if (!homeRound || homeRound.id === endedRoundId) return null;
+  const phase = roundPhase(homeRound, nowMillis);
+  return phase === 'closed' || phase === 'delivered' ? null : homeRound;
 }
 
 /** 줄이 바뀔 때 "1월 28일(목)", "오전 10시", "배송 회차"가 갈라지지 않게 잇는다. */

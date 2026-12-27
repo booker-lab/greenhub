@@ -120,6 +120,35 @@ test('새 회차 자리가 모두 찼어도 이번 회차가 마감됐다고 하
   assert.ok(view.button(CLEAR));
 });
 
+test('화면을 열어 둔 사이 다른 탭에서 새 회차 상품을 담았으면, 비우기를 눌러도 그 상품은 남는다', async () => {
+  const fresh = testRound('new', 'open');
+  const view = await openCart({ listed: [fresh, old] });
+  const { onClick } = view.button(CLEAR).props;
+  globalThis.localStorage.setItem('greenhub_cart', JSON.stringify([cartItemOf(fresh)]));
+  onClick();
+  assert.deepEqual(
+    view.cart().map((item) => item.roundId),
+    ['new'],
+  );
+  assert.deepEqual(view.pushes, ['/']);
+});
+
+test('예정 회차와 자리가 찬 회차가 함께 있으면 옮겨 갈 홈이 보이는 회차를 말한다', async () => {
+  const view = await openCart({
+    listed: [testRound('next', 'scheduled'), testRound('new', 'full'), old],
+  });
+  assert.match(view.text(), /지금 자리가 모두 찼어요/);
+  assert.doesNotMatch(view.text(), /에 열려요/);
+});
+
+test('담긴 회차의 마감 시각이나 상태를 읽을 수 없으면 비우라고 하지 않는다', async () => {
+  const { orderCloseAt: _closeAt, ...schedule } = old.schedule;
+  for (const broken of [{ ...old, schedule }, { ...old, status: undefined }]) {
+    const view = await openCart({ listed: [testRound('new', 'open'), broken] });
+    assert.equal(view.button(CLEAR), undefined);
+  }
+});
+
 test('갈 회차가 없거나, 담긴 회차가 자리 참이거나, 회차를 읽지 못했으면 지금처럼 둔다', async () => {
   const none = await openCart({ listed: [old] });
   assert.match(none.text(), /이번 회차 주문이 마감됐어요/);

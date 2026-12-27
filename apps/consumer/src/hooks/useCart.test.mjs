@@ -157,18 +157,6 @@ test('다른 회차 상품은 기존 장바구니를 덮어쓰거나 혼합하�
   });
 });
 
-test('끝났다고 확인한 회차의 상품만 비우고 담는다', () => {
-  const next = { ...roundItem, roundId: 'round-2', roundItemId: 'round-item-2' };
-  assert.deepEqual(addCartItem([roundItem], next, 'round-1'), {
-    ok: true,
-    items: [next],
-    clearedEndedRound: true,
-  });
-  // 확인하는 사이 다른 탭에서 장바구니의 회차가 바뀌었으면 비우지 않는다.
-  const changed = { ...roundItem, roundId: 'round-3', roundItemId: 'round-item-3' };
-  assert.equal(addCartItem([changed], next, 'round-1').reason, 'different_round');
-});
-
 test('legacy 항목과 회차 항목은 서로 혼합하지 않는다', () => {
   const roundIntoLegacy = addCartItem([legacyItem], roundItem);
   const legacyIntoRound = addCartItem([roundItem], legacyItem);

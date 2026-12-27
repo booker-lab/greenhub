@@ -43,8 +43,7 @@ export type CartItemInput = Omit<CartItem, 'quantity'> & { quantity?: number };
 export type CartAddFailureReason = 'different_round' | 'incompatible_cart' | 'invalid_item';
 
 export type CartAddResult =
-  // clearedEndedRound: 끝난 회차 상품을 비우고 담았다.
-  | { ok: true; items: CartItem[]; clearedEndedRound?: true }
+  | { ok: true; items: CartItem[] }
   | { ok: false; reason: CartAddFailureReason; items: CartItem[] };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -217,14 +216,7 @@ export function cartItemWithOtherOption(
     : null;
 }
 
-/**
- * 상품을 담는다. 다른 회차 상품이 있으면 거절하되, 그 회차가 endedRoundId(끝난 것을 확인한 회차)이면 비우고 담는다.
- */
-export function addCartItem(
-  currentValue: CartItem[],
-  input: CartItemInput,
-  endedRoundId?: string,
-): CartAddResult {
+export function addCartItem(currentValue: CartItem[], input: CartItemInput): CartAddResult {
   const current = normalizeCartArray(currentValue);
   const inputValue = { ...input, quantity: input.quantity ?? 1 };
   const item = normalizeStoredCartItem(inputValue);
@@ -239,9 +231,6 @@ export function addCartItem(
       return { ok: false, reason: 'incompatible_cart', items: current };
     }
     if (currentRoundItems.some((currentItem) => currentItem.roundId !== item.roundId)) {
-      if (currentRoundItems.every((currentItem) => currentItem.roundId === endedRoundId)) {
-        return { ok: true, items: [item], clearedEndedRound: true };
-      }
       return { ok: false, reason: 'different_round', items: current };
     }
   } else if (currentRoundItems.length > 0) {
@@ -330,6 +319,26 @@ export function subtractStoredPaidLines(paidLines: readonly PurchaseLine[]): voi
   }
 }
 
+/** 지금 저장된 장바구니. 화면이 그려진 뒤 다른 탭에서 바뀐 것까지 읽는다. */
+export function readStoredCart(): CartItem[] {
+  return getSnapshot();
+}
+
+/**
+ * 저장된 장바구니를 다시 읽어 그 회차 상품만 비운다. 비웠으면 true.
+ * 그 사이 다른 탭에서 다른 회차 상품으로 바뀌었으면 그대로 두고, 화면만 저장된 내용에 맞춘다.
+ */
+export function clearStoredRound(roundId: string): boolean {
+  const current = getSnapshot();
+  const left = current.filter((item) => item.roundId !== roundId);
+  if (left.length === current.length) {
+    emitChange();
+    return false;
+  }
+  persist(left);
+  return true;
+}
+
 const subscribeNothing = () => () => {};
 
 /** 이 기기에 저장된 장바구니를 읽었는지. 서버가 만든 첫 화면은 담은 상품을 알 수 없어 false다. */
@@ -344,9 +353,9 @@ export function useCartReady(): boolean {
 export function useCart() {
   const items = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
-  const addItem = useCallback((item: CartItemInput, endedRoundId?: string): CartAddResult => {
+  const addItem = useCallback((item: CartItemInput): CartAddResult => {
     const current = getSnapshot();
-    const result = addCartItem(current, item, endedRoundId);
+    const result = addCartItem(current, item);
     if (result.ok) persist(result.items);
     return result;
   }, []);

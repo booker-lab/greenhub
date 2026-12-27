@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createSourceLoader } from '../test-support/load-source.mjs';
 import { plainText, testRound } from '../test-support/rounds.mjs';
 
-const { findSellingRound, isRoundEnded, ...notices } = createSourceLoader()('@/lib/ended-round');
+const { findSellingRound, isRoundEnded, roundAfterPastCart, ...notices } = createSourceLoader()('@/lib/ended-round');
 const productSellingNotice = (...args) => plainText(notices.productSellingNotice(...args));
 const roundSellingNotice = (...args) => plainText(notices.roundSellingNotice(...args));
 
@@ -18,7 +18,37 @@ test('마감·배송이 끝난 회차만 끝난 것이고, 열림·예정·자�
   }
 });
 
-test('갈 회차는 주문받는 회차, 가장 먼저 열릴 회차, 자리가 모두 찬 회차 순이다', () => {
+test('상태나 마감 시각을 모르거나, 마감 전에 닫힌 까닭을 모르면 끝났다고 하지 않는다', () => {
+  const now = Date.now();
+  const ended = testRound('a', 'ended');
+  const { orderCloseAt: _closeAt, ...noCloseAt } = ended.schedule;
+  const { status: _status, ...noStatus } = ended;
+  for (const [name, round] of Object.entries({
+    '마감 시각 없음': { ...ended, schedule: noCloseAt },
+    '마감 시각을 읽을 수 없음': { ...ended, schedule: { ...ended.schedule, orderCloseAt: '곧' } },
+    '일정 없음': { ...ended, schedule: undefined },
+    '상태 없음': noStatus,
+    '모르는 상태': { ...ended, status: 'PAUSED' },
+    '닫힌 까닭 없음': { ...testRound('a', 'full'), closeReason: undefined },
+  })) {
+    assert.equal(isRoundEnded(round, now), false, name);
+  }
+  // 판매자가 일찍 닫았거나, 자리가 찬 채 마감 시각이 지난 회차는 끝났다.
+  assert.equal(isRoundEnded({ ...testRound('a', 'full'), closeReason: 'MANUAL' }, now), true);
+  const past = { orderCloseAt: new Date(now - 1).toISOString() };
+  assert.equal(isRoundEnded(testRound('a', 'full', { schedule: past }), now), true);
+});
+
+test('지난 장바구니에서 갈 회차는 홈이 보이는 회차뿐이다', () => {
+  const now = Date.now();
+  const after = (round) => roundAfterPastCart(round, 'ended', now)?.id ?? null;
+  for (const kind of ['open', 'scheduled', 'full']) assert.equal(after(testRound('new', kind)), 'new');
+  assert.equal(after(testRound('new', 'ended')), null);
+  assert.equal(after(testRound('ended', 'open')), null);
+  assert.equal(after(null), null);
+});
+
+test('같은 상품을 파는 회차는 주문받는 회차, 가장 먼저 열릴 회차, 자리가 모두 찬 회차 순이다', () => {
   const now = Date.now();
   const later = testRound('later', 'scheduled', {
     schedule: { orderOpenAt: new Date(now + 9e8).toISOString(), orderCloseAt: new Date(now + 1e9).toISOString() },
@@ -26,7 +56,7 @@ test('갈 회차는 주문받는 회차, 가장 먼저 열릴 회차, 자리가 
   const soon = testRound('soon', 'scheduled');
   const open = testRound('open', 'open');
   const ended = testRound('ended', 'ended');
-  const pick = (rounds, accepts) => findSellingRound(rounds, 'ended', now, accepts)?.id ?? null;
+  const pick = (rounds, accepts) => findSellingRound(rounds, 'ended', now, accepts ?? (() => true))?.id ?? null;
   assert.equal(pick([later, soon, open, ended]), 'open');
   assert.equal(pick([later, soon, ended]), 'soon');
   const full = testRound('full', 'full');

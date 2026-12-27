@@ -1,4 +1,9 @@
-import type { CartAddResult, CartItem, CartItemInput } from '@/hooks/useCart';
+import {
+  type CartAddResult,
+  type CartItem,
+  type CartItemInput,
+  clearStoredRound,
+} from '@/hooks/useCart';
 import { fetchPublicSaleRound, loadPublicSaleRoundsState } from '@/hooks/useSaleRounds';
 import { isRoundEnded } from '@/lib/ended-round';
 
@@ -18,19 +23,25 @@ async function isCartRoundEnded(storeId: string, roundId: string): Promise<boole
 }
 
 /**
- * 다른 회차 상품이 있어 담기가 거절됐을 때, 담긴 것이 끝난 회차 것이면 비우고 담는다. 살 수 없는 상품이라 잃는 것이 없다.
- * 아직 살 수 있는 회차이거나 회차를 읽지 못했으면 거절 결과를 그대로 돌려준다.
+ * 다른 회차 상품이 있어 담기가 거절됐을 때, 담긴 것(held)이 끝난 회차 것이면 비운다. 살 수 없는 상품이라 잃는 것이 없다.
+ * 아직 살 수 있는 회차이거나 회차를 읽지 못했으면 비우지 않는다. 비웠으면 true.
+ * 조회하는 사이 장바구니가 바뀔 수 있으므로 담지는 않는다. 부른 쪽이 평소 담는 길을 처음부터 다시 탄다.
  */
-export async function addAfterEndedRound(
-  addItem: (item: CartItemInput, endedRoundId?: string) => CartAddResult,
+export async function clearEndedRoundCart(held: readonly CartItem[]): Promise<boolean> {
+  const [item] = held;
+  if (!item?.roundId || !(await isCartRoundEnded(item.storeId, item.roundId))) return false;
+  return clearStoredRound(item.roundId);
+}
+
+/** 담는다. 끝난 회차 상품 때문에 거절되면 비우고 한 번 더 담는다. 옵션이 없는 상품(바로 담기·다시 주문하기)에 쓴다. */
+export async function addClearingEndedRound(
+  addItem: (item: CartItemInput) => CartAddResult,
   item: CartItemInput,
-  refused: Extract<CartAddResult, { ok: false }>,
-): Promise<CartAddResult> {
-  const held: CartItem | undefined = refused.items[0];
-  if (refused.reason !== 'different_round' || !held?.roundId) return refused;
-  return (await isCartRoundEnded(held.storeId, held.roundId))
-    ? addItem(item, held.roundId)
-    : refused;
+): Promise<{ result: CartAddResult; cleared: boolean }> {
+  const first = addItem(item);
+  if (first.ok || first.reason !== 'different_round') return { result: first, cleared: false };
+  const cleared = await clearEndedRoundCart(first.items);
+  return { result: addItem(item), cleared };
 }
 
 // 담은 뒤 장바구니로 옮겨 가는 화면(상품·다시 주문하기)이 장바구니에 남기는 알림. 새로고침하면 사라진다.
