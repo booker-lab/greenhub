@@ -117,7 +117,7 @@ test('담긴 것이 끝난 회차 상품뿐이면 비우고 담았다고 알리�
   });
   const old = testRound('old', 'ended');
   const fresh = testRound('new', 'open');
-  async function addWith(rounds) {
+  async function addWith(rounds, { full = false } = {}) {
     serveRounds(rounds);
     globalThis.window = {};
     globalThis.localStorage = memoryStorage({ greenhub_cart: JSON.stringify([cartItemOf(old)]) });
@@ -126,6 +126,13 @@ test('담긴 것이 끝난 회차 상품뿐이면 비우고 담았다고 알리�
       '@/lib/api-base-url': { getApiBaseUrl: () => 'https://api.test' },
       '@/lib/round-quick-add-options': { fetchNeedsOptionChoice: async () => false },
     });
+    if (full) {
+      const { setItem } = globalThis.localStorage;
+      globalThis.localStorage.setItem = (key, value) => {
+        if (value !== '[]') throw new Error('저장 공간이 모자람');
+        setItem(key, value);
+      };
+    }
     const { useQuickAdd } = load('@/hooks/useQuickAdd');
     let quick;
     const screen = mount(function Screen() {
@@ -147,6 +154,10 @@ test('담긴 것이 끝난 회차 상품뿐이면 비우고 담았다고 알리�
   const unknown = await addWith({ down: true });
   assert.deepEqual(unknown.rounds, ['old']);
   assert.equal(unknown.toast.tone, 'error');
+
+  const unsaved = await addWith({ listed: [fresh, old] }, { full: true });
+  assert.deepEqual(unsaved.rounds, ['old']);
+  assert.equal(unsaved.toast.message, '장바구니에 담지 못했어요. 다시 시도해 주세요.');
 });
 
 test('홈·상품 탭·찜·장바구니 추천이 같은 훅으로 담는다', async () => {

@@ -106,6 +106,8 @@ export default function OrderDetailExtras({
       const { result, cleared } = await addClearingEndedRound(addItem, input);
       if (cleared) leavePastRoundClearedNotice();
       if (!result.ok) {
+        // 저장소에 쓰지 못하면 나머지도 담기지 않는다. 부른 쪽이 다시 누르라고 알린다.
+        if (result.reason === 'storage_failed') throw new Error(result.reason);
         failure = cartAddFailureMessage(result.reason);
         continue;
       }

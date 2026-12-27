@@ -48,6 +48,7 @@ export function cartAddFailureMessage(reason: CartAddFailureReason): string {
   if (reason === 'incompatible_cart') {
     return '기존 판매 상품과 회차 상품은 함께 담을 수 없어요. 기존 장바구니를 비운 뒤 다시 시도해 주세요.';
   }
+  if (reason === 'storage_failed') return '장바구니에 담지 못했어요. 다시 시도해 주세요.';
   return '회차 상품 정보를 확인할 수 없어 장바구니에 담지 못했어요.';
 }
 

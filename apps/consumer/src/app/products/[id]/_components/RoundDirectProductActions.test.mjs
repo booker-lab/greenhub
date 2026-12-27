@@ -401,3 +401,55 @@ test('끝난 회차인지 조회하는 사이 다른 탭에서 같은 상품을 
   assert.deepEqual(view.cart()[0].optionChoiceIds, ['black']);
   assert.deepEqual(view.pushes, ['/cart']);
 });
+
+test('옵션 변경 창을 연 사이 담아 둔 것이 바뀌면 담지 않고 새 내용으로 다시 묻고, 사라졌으면 그냥 담는다', () => {
+  const view = openWithWhitePot();
+  view.sheet().props.onConfirm(black, 1, 'cart');
+  assert.match(view.text(), /76,000원/);
+  const [held] = view.cart();
+  globalThis.localStorage.setItem('greenhub_cart', JSON.stringify([{ ...held, quantity: 2 }]));
+  view.press('바꿔 담기');
+  assert.deepEqual([view.cart()[0].optionChoiceIds, view.cart()[0].quantity], [['white'], 2]);
+  assert.deepEqual(view.pushes, []);
+  assert.match(view.text(), /화분: 흰 화분, 2개/);
+  assert.match(view.text(), /114,000원/);
+  view.press('바꿔 담기');
+  assert.deepEqual([view.cart()[0].optionChoiceIds, view.cart()[0].quantity], [['black'], 3]);
+  assert.deepEqual(view.pushes, ['/cart']);
+
+  const gone = openWithWhitePot();
+  gone.sheet().props.onConfirm(black, 1, 'cart');
+  globalThis.localStorage.setItem('greenhub_cart', '[]');
+  gone.press('바꿔 담기');
+  assert.deepEqual([gone.cart()[0].optionChoiceIds, gone.cart()[0].quantity], [['black'], 1]);
+  assert.deepEqual(gone.pushes, ['/cart']);
+});
+
+test('장바구니를 저장하지 못하면 담긴 것을 그대로 두고, 까닭을 알리고 다시 누를 수 있다', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  const old = testRound('old', 'ended', { storeId: 's1' });
+  for (const held of [[], [cartItemOf(old, { storeId: 's1' })]]) {
+    const view = open();
+    globalThis.localStorage.setItem('greenhub_cart', JSON.stringify(held));
+    // 저장 공간이 모자란 브라우저: 비우기는 되고 담기는 안 된다.
+    const { setItem } = globalThis.localStorage;
+    globalThis.localStorage.setItem = (key, value) => {
+      if (value !== '[]') throw new Error('저장 공간이 모자람');
+      setItem(key, value);
+    };
+    serveRounds({ listed: [old] });
+    view.press('장바구니');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.deepEqual(
+      view.cart().map((item) => item.roundId),
+      held.map((item) => item.roundId),
+    );
+    assert.match(view.text(), /장바구니에 담지 못했어요\. 다시 시도해 주세요\./);
+    assert.equal(view.button('장바구니').props.loading, false);
+    assert.deepEqual(view.pushes, []);
+    assert.equal(view.load('@/lib/ended-round-cart').takePastRoundClearedNotice(), false);
+  }
+});

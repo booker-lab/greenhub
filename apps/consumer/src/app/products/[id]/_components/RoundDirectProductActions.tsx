@@ -10,6 +10,7 @@ import KakaoChannelCta from '@/components/benchmark/KakaoChannelCta';
 import OptionSheet, { type OptionSelection } from '@/components/benchmark/OptionSheet';
 import { useRestockSubscriptions, useRoundWishlist } from '@/hooks/useBenchmark';
 import {
+  type CartAddResult,
   cartItemWithOtherOption,
   type RoundCartItem,
   readStoredCart,
@@ -19,7 +20,7 @@ import { startCheckout } from '@/lib/checkout-start';
 import { fetchOptionAvailability } from '@/lib/benchmark-api';
 import { KAKAO_CHANNEL_NEXT_ROUND_TITLE } from '@/lib/kakao-channel-copy';
 import { optionReplaceConfirmContent } from '@/lib/confirm-dialog-content';
-import { clearEndedRoundCart, leavePastRoundClearedNotice } from '@/lib/ended-round-cart';
+import { leavePastRoundClearedNotice, replaceEndedRoundCart } from '@/lib/ended-round-cart';
 import { isFeatureOn } from '@/lib/features';
 import { type OptionAvailabilityMap, toAvailabilityMap } from '@/lib/option-availability';
 import {
@@ -178,19 +179,39 @@ export default function RoundDirectProductActions({
     else addToCart(next, endedRoundChecked);
   }
 
+  /** 옵션 변경 확인창의 "바꿔 담기". 창을 연 사이 담아 둔 것이 바뀌었으면 담지 않고 처음부터 다시 본다(창이 새 내용으로 바뀐다). */
+  function confirmReplace() {
+    if (!replacing || locked.current) return;
+    const { current: shown, next } = replacing;
+    const stored = cartItemWithOtherOption(readStoredCart(), next);
+    if (stored && JSON.stringify(stored) === JSON.stringify(shown)) {
+      addToCart(next);
+      return;
+    }
+    setReplacing(null);
+    startAdd(next);
+  }
+
   function addToCart(item: RoundCartItem, endedRoundChecked = false) {
     if (!lock('cart')) return;
     const result = addItem(item);
-    if (!result.ok && result.reason === 'different_round' && !endedRoundChecked) {
-      // 담긴 회차가 끝났는지 확인하는 동안 처리 중으로 두고, 비웠든 아니든 그때의 장바구니로 처음부터 다시 담는다.
-      void clearEndedRoundCart(result.items).then((cleared) => {
-        if (cleared) leavePastRoundClearedNotice();
-        setReplacing(null);
-        unlock();
-        startAdd(item, true);
-      });
+    if (result.ok || result.reason !== 'different_round' || endedRoundChecked) {
+      finishAdd(result);
       return;
     }
+    // 담긴 회차가 끝났는지 확인하는 동안 처리 중으로 둔다. 바꾸지 않았으면 그때의 장바구니로 처음부터 다시 담는다.
+    void replaceEndedRoundCart(result.items, item).then((replaced) => {
+      if (replaced) {
+        if (replaced.ok) leavePastRoundClearedNotice();
+        finishAdd(replaced);
+        return;
+      }
+      unlock();
+      startAdd(item, true);
+    });
+  }
+
+  function finishAdd(result: CartAddResult) {
     if (!result.ok) {
       unlock();
       setReplacing(null);
@@ -363,7 +384,7 @@ export default function RoundDirectProductActions({
       <ConfirmDialog
         state={replacing ? (pending === 'cart' ? 'submitting' : 'open') : 'closed'}
         content={replacing && optionReplaceConfirmContent(replacing.current, replacing.next)}
-        onConfirm={() => replacing && addToCart(replacing.next)}
+        onConfirm={confirmReplace}
         onClose={() => setReplacing(null)}
       />
 

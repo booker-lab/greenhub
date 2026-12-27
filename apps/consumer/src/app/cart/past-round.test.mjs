@@ -133,6 +133,16 @@ test('화면을 열어 둔 사이 다른 탭에서 새 회차 상품을 담았�
   assert.deepEqual(view.pushes, ['/']);
 });
 
+test('비우기를 저장하지 못해도 담긴 것을 그대로 두고 새 회차로 간다', async () => {
+  const view = await openCart({ listed: [testRound('new', 'open'), old] });
+  globalThis.localStorage.setItem = () => {
+    throw new Error('저장소가 막힘');
+  };
+  view.button(CLEAR).props.onClick();
+  assert.equal(view.cart().length, 1);
+  assert.deepEqual(view.pushes, ['/']);
+});
+
 test('예정 회차와 자리가 찬 회차가 함께 있으면 옮겨 갈 홈이 보이는 회차를 말한다', async () => {
   const view = await openCart({
     listed: [testRound('next', 'scheduled'), testRound('new', 'full'), old],

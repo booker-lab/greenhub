@@ -40,7 +40,12 @@ export interface RoundCartItem extends CartItem {
 
 export type CartItemInput = Omit<CartItem, 'quantity'> & { quantity?: number };
 
-export type CartAddFailureReason = 'different_round' | 'incompatible_cart' | 'invalid_item';
+export type CartAddFailureReason =
+  | 'different_round'
+  | 'incompatible_cart'
+  | 'invalid_item'
+  /** 브라우저 저장소에 쓰지 못했다. 저장된 장바구니는 그대로다. */
+  | 'storage_failed';
 
 export type CartAddResult =
   | { ok: true; items: CartItem[] }
@@ -324,19 +329,41 @@ export function readStoredCart(): CartItem[] {
   return getSnapshot();
 }
 
+/** 담은 결과를 저장한다. 저장하지 못하면 저장된 장바구니를 그대로 두고 담지 못했다고 답한다. */
+function persistAdded(result: CartAddResult, current: CartItem[]): CartAddResult {
+  if (!result.ok) return result;
+  try {
+    persist(result.items);
+    return result;
+  } catch {
+    return { ok: false, reason: 'storage_failed', items: current };
+  }
+}
+
 /**
- * 저장된 장바구니를 다시 읽어 그 회차 상품만 비운다. 비웠으면 true.
- * 그 사이 다른 탭에서 다른 회차 상품으로 바뀌었으면 그대로 두고, 화면만 저장된 내용에 맞춘다.
+ * 저장된 장바구니를 다시 읽어 그 회차 상품만 비운다. 그 사이 다른 탭에서 다른 회차 상품으로 바뀌었으면 그대로 두고,
+ * 화면만 저장된 내용에 맞춘다. 저장하지 못하면 비우지 않은 채로 둔다(새 회차 상품을 담을 때 다시 비운다).
  */
-export function clearStoredRound(roundId: string): boolean {
+export function clearStoredRound(roundId: string): void {
   const current = getSnapshot();
   const left = current.filter((item) => item.roundId !== roundId);
-  if (left.length === current.length) {
+  try {
+    if (left.length < current.length) persist(left);
+    else emitChange();
+  } catch {}
+}
+
+/**
+ * 저장된 장바구니를 다시 읽어 아직 그 회차 상품뿐이면 새 상품 하나로 바꾼다. 비우기와 담기를 한 번에 저장해,
+ * 저장하지 못해도 빈 장바구니가 남지 않는다. 그 사이 바뀌었으면 건드리지 않고 null이다.
+ */
+export function replaceStoredRound(roundId: string, item: CartItemInput): CartAddResult | null {
+  const current = getSnapshot();
+  if (current.length === 0 || current.some((held) => held.roundId !== roundId)) {
     emitChange();
-    return false;
+    return null;
   }
-  persist(left);
-  return true;
+  return persistAdded(addCartItem([], item), current);
 }
 
 const subscribeNothing = () => () => {};
@@ -355,9 +382,7 @@ export function useCart() {
 
   const addItem = useCallback((item: CartItemInput): CartAddResult => {
     const current = getSnapshot();
-    const result = addCartItem(current, item);
-    if (result.ok) persist(result.items);
-    return result;
+    return persistAdded(addCartItem(current, item), current);
   }, []);
 
   const removeItem = useCallback((productId: string) => {
