@@ -129,6 +129,8 @@ SETTLEMENT_CONFIRM_DELAY_DAYS env
 4. 여전히 `pending`일 때만 `confirmed`
 5. `confirmedAt`, `updatedAt` 기록
 
+한 건이라도 저장에 실패하면 나머지를 끝까지 처리한 뒤 작업 실패로 던져 운영 알림이 온다. 실패한 정산은 `pending`으로 남아 다음 날 다시 처리한다.
+
 배치 도중 다른 경로가 `cancelled`로 바꾸면 transaction 재확인에서 skip해 취소 상태를 덮어쓰지 않는다.
 
 결제사 취소·분쟁 보류: 같은 주문(`orderId`)에 `operationIssues`의 `type == PROVIDER_REVERSAL_DETECTED`, `status == OPEN` 기록이 있으면 자동 확정은 그 정산을 `pending`으로 둔 채 건너뛰고(warn 로그만 남기며 새 운영 기록은 만들지 않음), admin 지급(`markAsPaid`)은 `confirmed`여도 409로 거부한다. 판정은 각 transaction 안에서 동등 조건 조회(`orderId`·`type`·`status`, `limit 1`)로 하므로 복합 인덱스가 필요 없고, `RESOLVED`·`DISMISSED` 기록은 막지 않아 처리 후 다음 배치에서 확정·지급된다. 직접 증거: `settlements-lifecycle.spec.ts`(confirm 보류), `admin-privileged-mutation.spec.ts`(지급 409).

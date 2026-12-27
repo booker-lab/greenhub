@@ -37,6 +37,11 @@ test('공개 회차 정본으로 상품과 스토어 관계를 모두 검증한�
   assert.match(source, /pastRounds/);
   // 목록은 최근 지난 회차만 담으므로, 주소의 회차가 목록에 없으면 그 회차만 따로 읽는다.
   assert.match(source, /usePublicSaleRound\(product\.storeId, unlistedRoundId\)/);
+  // 그 회차를 읽지 못한 것은 없는 상품이 아니므로 다시 시도하게 한다.
+  assert.match(
+    source,
+    /if \(unlistedRound\.status === 'error'\) \{[\s\S]*?<LoadFailureBody\s+message=\{unlistedRound\.error\}\s+onRetry=\{unlistedRound\.refetch\}/,
+  );
   assert.match(source, /round\.storeId !== product\.storeId/);
   assert.match(source, /item\.roundId === round\.id/);
   assert.match(source, /item\.storeId === product\.storeId/);
@@ -45,11 +50,11 @@ test('공개 회차 정본으로 상품과 스토어 관계를 모두 검증한�
 });
 
 test('유효한 회차 상품을 현재와 마감 상태로 구분해 상세 경계에 전달한다', () => {
-  assert.match(source, /state: 'current' \| 'closed'/);
+  assert.match(source, /state: RoundProductState;/);
   // 현재(판매 중·판매 예정)·마감 구분은 공용 판정(lib/round-product-state)이 현재 시각으로 한다.
   assert.match(
     source,
-    /import \{ resolveRoundProductAvailability \} from '@\/lib\/round-product-state';/,
+    /import \{ type RoundProductState, resolveRoundProductAvailability \} from '@\/lib\/round-product-state';/,
   );
   assert.match(source, /resolveRoundProductAvailability\(round, item, Date\.now\(\)\)/);
   assert.match(source, /roundProduct=\{roundProduct\}/);
@@ -91,7 +96,7 @@ test('판매 모드와 회차 확인 전에는 상세 본문을 노출하지 않
   assert.equal(navigations.length, 1);
   assert.match(
     source,
-    /router\.replace\(`\$\{pathname\}\?\$\{query\.toString\(\)\}`, \{ scroll: false \}\)/,
+    /router\.replace\(`\$\{pathname\}\?\$\{query\.toString\(\)\}\$\{window\.location\.hash\}`, \{ scroll: false \}\)/,
   );
 });
 
@@ -125,7 +130,7 @@ test('회차에 없는 상품은 사진·이름·품종 설명을 보이되 원�
   const block = source.slice(start, end);
   assert.match(block, /<RoundProductPhotos /);
   assert.match(block, /\{product\.name\}/);
-  assert.match(block, /<RoundDetailSections sections=\{sections\} \/>/);
+  assert.match(block, /<FlowerIntro flower=\{sections\.flower\}/);
   assert.doesNotMatch(block, /product\.content/);
   assert.match(block, /href="\/"/);
   assert.doesNotMatch(block, /ProductActions/);
@@ -146,7 +151,7 @@ test('서버 단서로 상품·매장·품종 조회를 함께 시작하되, 화
   assert.match(layoutSource, /fetchCachedProduct\(id\)/);
   assert.match(
     serverDataSource,
-    /storeId: optionalId\(product\.storeId\), varietyId: optionalId\(product\.varietyId\)/,
+    /storeId: optionalId\(product\.storeId\),\s*varietyId: optionalId\(product\.varietyId\)/,
   );
 
   // 다른 상품의 단서는 쓰지 않는다.

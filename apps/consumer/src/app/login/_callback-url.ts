@@ -4,6 +4,8 @@
 export const DEFAULT_CALLBACK_PATH = '/';
 
 const PROBE_ORIGIN = 'http://callback-check.invalid';
+// 판매자 앱(`lib/login-callback.ts`)·기사 앱(`lib/login-redirect.ts`)과 같은 길이까지 받는다.
+const MAX_CALLBACK_LENGTH = 2048;
 
 // 브라우저 URL 파서는 탭·줄바꿈 등 제어 문자를 지우고 `\`를 `/`로 바꾼다.
 // 그래서 `/\evil.com`, `/\t/evil.com` 같은 값이 `//evil.com`(다른 출처)으로 바뀔 수 있다.
@@ -12,13 +14,20 @@ const PROBE_ORIGIN = 'http://callback-check.invalid';
 const FORBIDDEN_CHARS = /[\u0000-\u001f\u007f\\]/;
 
 function isSafeRelativePath(path: string): boolean {
+  if (path.length > MAX_CALLBACK_LENGTH) return false;
   if (!path.startsWith('/')) return false;
   if (path.startsWith('//')) return false;
   if (FORBIDDEN_CHARS.test(path)) return false;
 
   try {
     // 임의의 기준 출처로 해석해도 출처가 바뀌지 않아야 같은 출처의 경로다.
-    return new URL(path, PROBE_ORIGIN).origin === PROBE_ORIGIN;
+    const url = new URL(path, PROBE_ORIGIN);
+    if (url.origin !== PROBE_ORIGIN) return false;
+    // `.`·`..`을 정리하고 `%2F` 같은 표기를 푼 경로에도 같은 기준을 댄다(판매자·기사 앱과 같은 규칙).
+    const decoded = decodeURIComponent(url.pathname);
+    return ![url.pathname, decoded].some(
+      (value) => value.startsWith('//') || FORBIDDEN_CHARS.test(value),
+    );
   } catch {
     return false;
   }
@@ -58,6 +67,27 @@ export function safeCallbackPath(raw: string | null | undefined, origin?: string
  */
 export function isOrderCallback(raw: string | null | undefined, origin?: string): boolean {
   return /^\/(cart|checkout)(\/|\?|#|$)/.test(safeCallbackPath(raw, origin));
+}
+
+/** 복귀 주소가 결제 화면인지. 장바구니 없이 "바로 구매"로 온 손님도 고른 상품이 있다. */
+export function isCheckoutCallback(raw: string | null | undefined, origin?: string): boolean {
+  return /^\/checkout(\/|\?|#|$)/.test(safeCallbackPath(raw, origin));
+}
+
+/**
+ * 결제하고 돌아오던 길인지. 결제를 시작한 앱이 아닌 다른 브라우저로 돌아오면 로그인이 없어 로그인 화면부터 본다.
+ * 결제사는 주문 결제를 `/order/success`로, 재배송비를 그 주문 상세로 돌려보낸다(lib/payment-redirect.ts).
+ * PC는 결제창이 닫힌 뒤 주문번호(`orderId`)로 결과 화면을 연다. 실패 표시(`code`)는 가르지 않는다. 같은 주문의 앞선
+ * 시도가 결제됐을 수 있고 주소는 누구나 꾸밀 수 있어, 로그인 화면에서는 결제됐는지를 말할 수 없다.
+ */
+export function isPaymentReturnCallback(raw: string | null | undefined, origin?: string): boolean {
+  const { pathname, searchParams } = new URL(safeCallbackPath(raw, origin), PROBE_ORIGIN);
+  const marks = /^\/order\/success\/?$/.test(pathname)
+    ? ['paymentId', 'code', 'orderId']
+    : /^\/mypage\/orders\/[^/]+\/?$/.test(pathname)
+      ? ['paymentId', 'code']
+      : [];
+  return marks.some((name) => searchParams.has(name));
 }
 
 /**

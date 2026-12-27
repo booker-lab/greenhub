@@ -7,6 +7,7 @@ import SiteHeader from '@/components/SiteHeader';
 import { useCart } from '@/hooks/useCart';
 import { cartBadgeLabel } from '@/hooks/useVisibleCartCount';
 import { readBackNavigationContext, resolveBackAction } from '@/lib/nav-back';
+import { DetailPhotoPlaceholder } from './RoundProductPhotos';
 
 // 회차 상품 상세의 틀(ui-redesign-plan.md §3). 휴대폰은 사진 위에 둥근 버튼을 얹고, PC는 공용 머리와 두 단 배치다.
 // 상품·불러오는 중·조회 실패·회차 밖 상품이 모두 이 틀을 쓴다.
@@ -24,7 +25,7 @@ function TopControls() {
   };
 
   return (
-    <div className="pointer-events-none absolute inset-x-4 top-4 z-10 flex justify-between pc:static pc:mb-2 [&>*]:pointer-events-auto">
+    <div className="pointer-events-none absolute inset-x-4 top-4 z-10 flex justify-between pc:static [&>*]:pointer-events-auto">
       <button
         type="button"
         onClick={goBack}
@@ -87,7 +88,7 @@ export default function RoundDetailFrame({
 
 /**
  * 사진·요약·구매·설명을 놓는 배치. 휴대폰은 한 줄로 쌓고, PC는 왼쪽에 사진과 설명, 오른쪽에 요약과 구매가 따라온다.
- * PC 폭은 1536×730 첫 화면에 사진 전체와 구매 버튼이 함께 들어오게 정했다(왼쪽 580px, 오른쪽 480px).
+ * PC 폭은 1536×730 첫 화면에 큰 사진 전체와 구매 버튼이 함께 들어오게 정했다(왼쪽 580px, 오른쪽 480px).
  * 구매 구역(purchase)은 PC에서 요약과 한 덩어리라 문서 순서는 요약 바로 뒤이고, 휴대폰에서만 고르는 기준 아래로 내린다.
  */
 export function RoundDetailLayout({
@@ -118,18 +119,19 @@ export function RoundDetailLayout({
 
 const BLOCK = { background: 'var(--color-apricot)', borderRadius: 'var(--radius)' } as const;
 
-/** 불러오는 동안의 자리. 사진·이름·가격이 뜰 자리와 크기가 같다. */
-export function RoundDetailSkeleton({ label }: { label: string }) {
+/** 불러오는 동안의 자리. 사진·이름·가격이 뜰 자리와 크기가 같고, 아래 사업자 정보가 보였다 밀려나지 않게 화면 높이를 채운다. */
+export function RoundDetailSkeleton({
+  label,
+  photo = null,
+}: {
+  label: string;
+  photo?: string | null;
+}) {
   return (
     <RoundDetailFrame>
-      <div role="status" aria-label={label}>
+      <div role="status" aria-label={label} className="min-h-dvh">
         <RoundDetailLayout
-          photos={
-            <div
-              className="aspect-[390/400] pc:aspect-square"
-              style={{ background: 'var(--color-apricot)' }}
-            />
-          }
+          photos={<DetailPhotoPlaceholder photo={photo} />}
           summary={
             <>
               <div className="mt-6 h-[43px] w-3/5 pc:mt-0" style={BLOCK} />

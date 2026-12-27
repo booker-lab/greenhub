@@ -1,13 +1,27 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { forwardRef, Inject, Injectable, Optional } from '@nestjs/common';
+import {
+  ConflictException,
+  forwardRef,
+  Inject,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import { AlertOnJobFailure } from '../common/job-failure-alert';
 import { toFirestoreData } from '../common/firestore/firestore-data';
 import { FirestoreService } from '../firestore/firestore.service';
 import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
-import { OPS_ALERT_LINKS } from '../ops-alerts/ops-alert-links';
+import { OPS_ALERT_LINKS, orderAlertLink } from '../ops-alerts/ops-alert-links';
 import { OpsAlertService } from '../ops-alerts/ops-alert.service';
 import { PaymentsService } from '../payments/payments.service';
 import { AligoClient, normalizeAligoRecipientPhone, type ProviderOutcome } from './aligo.client';
+import { newAlimtalkResultCheck } from './alimtalk-result-check';
+import {
+  NOTIFICATION_DELIVERY_PROCESSING_LEASE_TTL_MS,
+  notificationDeliveryLeaseExpiryMillis,
+  notificationTimestampMillis,
+} from './notification-delivery-lease';
 import type { ApiNotificationTemplateCode } from './notification-templates';
 import { textField } from '../common/text-field';
 
@@ -15,7 +29,13 @@ export type NotificationTemplateCode = ApiNotificationTemplateCode;
 
 export type NotificationDeliveryStatus = 'PROCESSING' | 'SENT' | 'FAILED' | 'NEEDS_VERIFY';
 
-export const NOTIFICATION_DELIVERY_PROCESSING_LEASE_TTL_MS = 5 * 60 * 1000;
+/**
+ * 멱등 키로 본 발송 상태. RETRY는 알리고에 닿지 않은 것이 확실해 다시 보낼 것, UNVERIFIED는 보내는 중이거나
+ * 보냈는지 모르는 것, CLOSED는 보냈거나 실패로 끝나 사람에게 넘어간 것이다.
+ */
+export type NotificationDeliveryState = 'NONE' | 'RETRY' | 'UNVERIFIED' | 'CLOSED';
+
+export { NOTIFICATION_DELIVERY_PROCESSING_LEASE_TTL_MS };
 
 // legacy 공동구매 확정·취소 처리 lease. 같은 상품을 cron 중복 실행·조기 확정 트리거가
 // 동시에 처리하지 않도록 처리 전에 트랜잭션으로 잡고, 성공하면 isProcessed로 닫는다.
@@ -49,34 +69,12 @@ function normalizeNullableString(value: unknown): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function notificationTimestampMillis(value: unknown): number {
-  if (value instanceof Date) return value.getTime();
-  if (typeof value === 'number') return value;
-  if (typeof (value as { toMillis?: () => number })?.toMillis === 'function') {
-    return (value as { toMillis: () => number }).toMillis();
-  }
-  if (typeof (value as { toDate?: () => Date })?.toDate === 'function') {
-    return (value as { toDate: () => Date }).toDate().getTime();
-  }
-  if (typeof value === 'string') return new Date(value).getTime();
-  return Number.NaN;
-}
-
-function notificationDeliveryLeaseExpiryMillis(
-  data: Record<string, unknown> | null | undefined,
-): number {
-  if (!data) return Number.NaN;
-  const explicit = notificationTimestampMillis(data['leaseExpiresAt']);
-  if (Number.isFinite(explicit)) return explicit;
-  const updatedAt = notificationTimestampMillis(data['updatedAt']);
-  if (Number.isFinite(updatedAt)) {
-    return updatedAt + NOTIFICATION_DELIVERY_PROCESSING_LEASE_TTL_MS;
-  }
-  return Number.NaN;
-}
-
-// 알리고 계정 수준 오류(모든 발송이 막힘)와 운영자가 할 일.
+// 알리고 계정·연결 수준 오류(모든 발송이 막힘)와 운영자가 할 일.
 const ALIGO_ACCOUNT_FAILURE_GUIDE: Record<string, { title: string; action: string }> = {
+  PROVIDER_UNREACHABLE: {
+    title: '알리고 연결 실패',
+    action: '고정 IP 중계 서버(Fixie)의 상태와 사용량, 알리고 장애를 확인하세요.',
+  },
   INSUFFICIENT_BALANCE: { title: '알리고 잔액 부족', action: '알리고 관리자에서 충전하세요.' },
   UNAUTHORIZED_IP: {
     title: '알리고 허용 IP 아님',
@@ -89,8 +87,13 @@ const ALIGO_ACCOUNT_FAILURE_GUIDE: Record<string, { title: string; action: strin
   },
 };
 
+const RESEND_UNAVAILABLE_MESSAGE =
+  '보낸 기록이 없어 문자로 다시 보낼 수 없어요. 전화로 알려 주세요.';
+
 @Injectable()
 export class NotificationsService {
+  private readonly logger = new Logger(NotificationsService.name);
+
   constructor(
     @Inject(FirestoreService)
     private readonly firestore: FirestoreService,
@@ -140,12 +143,17 @@ export class NotificationsService {
     return snap.data()!['notificationPreferences'] ?? {};
   }
 
+  /**
+   * @param options.retryUnreached 부른 쪽이 같은 멱등 키로 다시 부를 때만 켠다. 알리고에 닿지 않은 실패를 운영
+   *   기록 없이 `RETRY`로 남긴다(기록을 열면 사람이 보낸 문자와 다음 자동 발송이 겹친다).
+   */
   async sendToUser(
     userId: string,
     templateCode: NotificationTemplateCode,
     variables: Record<string, string>,
     orderId?: string,
     idempotencyKey?: string,
+    options: { retryUnreached?: boolean } = {},
   ) {
     let leaseId: string | null = null;
     if (idempotencyKey) {
@@ -163,6 +171,13 @@ export class NotificationsService {
     let observedOutcome: ProviderOutcome | null = null;
     let observedReceipt: string | null = null;
     let observedAttemptId: string | null = null;
+    let unverifiedReported = false;
+    // 보냈는지 알 수 없는 알림은 다시 보내지 않으므로 사람이 확인하게 남긴다. 한 번만 한다.
+    const reportUnverified = async (notificationId: string | null) => {
+      if (unverifiedReported) return;
+      unverifiedReported = true;
+      await this.reportUnverifiedNotice(orderId ?? null, templateCode, notificationId);
+    };
 
     try {
       const orderSnap = orderId ? await this.firestore.doc(`orders/${orderId}`).get() : null;
@@ -222,6 +237,17 @@ export class NotificationsService {
         });
       }
 
+      if (raw['providerUnreachable'] === true && idempotencyKey && options.retryUnreached) {
+        await this.finishNotificationDelivery(idempotencyKey, 'FAILED', leaseId, {
+          outcome,
+          providerReceipt,
+          attemptId,
+          retryUnreached: true,
+        });
+        await this.alertAccountLevelFailure('PROVIDER_UNREACHABLE', true);
+        return;
+      }
+
       const notificationStatus =
         outcome === 'ACCEPTED' ? 'sent' : outcome === 'UNKNOWN' ? 'pending' : 'failed';
       const notificationId = await this.logNotification({
@@ -249,6 +275,7 @@ export class NotificationsService {
           providerReceipt,
           attemptId,
         });
+        await reportUnverified(notificationId);
         return;
       }
 
@@ -261,7 +288,11 @@ export class NotificationsService {
         return;
       }
 
-      await this.alertAccountLevelFailure(classification.permanentErrorReason);
+      await this.alertAccountLevelFailure(
+        raw['providerUnreachable'] === true
+          ? 'PROVIDER_UNREACHABLE'
+          : classification.permanentErrorReason,
+      );
       if (orderId) {
         await this.createCustomerNoticeFailedIssue(orderId, templateCode, notificationId);
       }
@@ -285,6 +316,7 @@ export class NotificationsService {
           providerReceipt: observedReceipt,
           attemptId: observedAttemptId,
         }).catch(() => undefined);
+        await reportUnverified(null);
         throw error;
       }
       await this.finishNotificationDelivery(idempotencyKey, 'FAILED', leaseId).catch(
@@ -294,15 +326,29 @@ export class NotificationsService {
     }
   }
 
+  async readDeliveryState(idempotencyKey: string): Promise<NotificationDeliveryState> {
+    const snap = await this.firestore
+      .doc(`notificationDeliveries/${this.notificationDeliveryId(idempotencyKey)}`)
+      .get();
+    if (!snap.exists) return 'NONE';
+    const delivery = snap.data()!;
+    if (delivery['status'] === 'NEEDS_VERIFY' || delivery['status'] === 'PROCESSING') {
+      return 'UNVERIFIED';
+    }
+    return delivery['status'] === 'FAILED' && delivery['retryUnreached'] === true
+      ? 'RETRY'
+      : 'CLOSED';
+  }
+
   async resendSms(issue: Record<string, unknown>) {
     const snapshot = (issue['latestSnapshot'] as Record<string, unknown> | undefined) ?? {};
     const notificationId = snapshot['notificationId'];
     if (typeof notificationId !== 'string') {
-      throw new Error('재발송할 알림 기록을 찾을 수 없습니다.');
+      throw new ConflictException(RESEND_UNAVAILABLE_MESSAGE);
     }
     const notificationSnap = await this.firestore.doc(`notifications/${notificationId}`).get();
     if (!notificationSnap.exists) {
-      throw new Error('재발송할 알림 기록을 찾을 수 없습니다.');
+      throw new ConflictException(RESEND_UNAVAILABLE_MESSAGE);
     }
     const notification = notificationSnap.data()!;
     const phone = notification['phone'];
@@ -314,7 +360,7 @@ export class NotificationsService {
       !variables ||
       typeof variables !== 'object'
     ) {
-      throw new Error('재발송할 알림 정보가 올바르지 않습니다.');
+      throw new ConflictException(RESEND_UNAVAILABLE_MESSAGE);
     }
 
     const raw = (await this.aligo.sendSms(
@@ -444,6 +490,7 @@ export class NotificationsService {
   // ── 스케줄러: 공동구매 자동 확정·취소 (매 1분) ──
   // isProcessed: true인 항목은 쿼리에서 제외하고, 처리 직전 트랜잭션 lease로 중복 처리를 막는다.
   @Cron(CronExpression.EVERY_MINUTE)
+  @AlertOnJobFailure('공동구매 마감')
   async processGroupBuyDeadlines() {
     const now = new Date();
 
@@ -470,6 +517,7 @@ export class NotificationsService {
 
   // ── 스케줄러: 마감 2시간 전 알림 (매 10분) ──
   @Cron('*/10 * * * *')
+  @AlertOnJobFailure('공동구매 마감 임박 안내')
   async notifyDeadlineSoon() {
     const in2h = new Date(Date.now() + 2 * 60 * 60 * 1000);
     const in2h10 = new Date(Date.now() + 2 * 60 * 60 * 1000 + 10 * 60 * 1000);
@@ -683,15 +731,20 @@ export class NotificationsService {
     const cancelledOrderIds = new Set<string>();
     await Promise.all(
       candidates.map(async (d) => {
-        await this.firestore.runTransaction(async (tx) => {
+        // 충돌로 버려진 시도의 판단은 쓰지 않는다. 커밋된 콜백이 돌려준 값만 따른다.
+        const cancelled = await this.firestore.runTransaction(async (tx): Promise<boolean> => {
           const fresh = await tx.get(d.ref);
-          if (!fresh.exists) return;
+          if (!fresh.exists) return false;
           const freshOrder = fresh.data() as Record<string, unknown>;
-          if (freshOrder['status'] !== 'RECRUITING') return;
-          if (this.isLegacyCancellationOwned(freshOrder)) return;
+          // 취소를 저장한 뒤 답을 잃고 다시 도는 중이면 이미 미달로 취소돼 있다. 다른 서버가 같은 까닭으로 취소했어도
+          // 안내의 멱등 키가 같아 한 번만 간다.
+          if (freshOrder['status'] === 'CANCELLED' && freshOrder['cancelReason'] === reason) return true;
+          if (freshOrder['status'] !== 'RECRUITING') return false;
+          if (this.isLegacyCancellationOwned(freshOrder)) return false;
           tx.update(d.ref, { status: 'CANCELLED', cancelReason: reason, updatedAt: now });
-          cancelledOrderIds.add(d.id);
+          return true;
         });
+        if (cancelled) cancelledOrderIds.add(d.id);
       }),
     );
 
@@ -779,6 +832,13 @@ export class NotificationsService {
       needsVerify: data.needsVerify ?? false,
       idempotencyKey: data.idempotencyKey ?? null,
       resendOfNotificationId: data.resendOfNotificationId ?? null,
+      // 접수는 전달이 아니다. 실제 결과는 NoticeWatchService가 나중에 조회해 여기에 적는다.
+      resultCheck: newAlimtalkResultCheck({
+        accepted: data.providerOutcome === 'ACCEPTED',
+        channel: data.channel,
+        providerReceipt: data.providerReceipt ?? null,
+        nowMs: Date.now(),
+      }),
       fcmToken: null,
       sentAt: data.status === 'sent' ? this.firestore.Timestamp.now() : null,
       createdAt: this.firestore.Timestamp.now(),
@@ -796,32 +856,35 @@ export class NotificationsService {
       `notificationDeliveries/${this.notificationDeliveryId(input.idempotencyKey)}`,
     );
     const leaseId = randomUUID();
-    let acquired: string | null = null;
-    await this.firestore.runTransaction(async (transaction) => {
+    // 다른 서버와 겹쳐 버려진 시도는 소유를 얻지 못했다. 커밋된 콜백이 돌려준 값만 따른다.
+    return this.firestore.runTransaction(async (transaction): Promise<string | null> => {
       const snapshot = await transaction.get(ref);
       const data = snapshot.exists
         ? (snapshot.data() as Record<string, unknown>)
         : null;
       const status = (data?.['status'] as string | null | undefined) ?? null;
       // SENT is provider-accepted terminal (not device DELIVERED). Never re-dispatch.
-      if (status === 'SENT') return;
+      if (status === 'SENT') return null;
       // NEEDS_VERIFY requires manual verification. Lease expiry alone must not
       // trigger blind provider redispatch.
-      if (status === 'NEEDS_VERIFY') return;
-      if (data?.['needsVerify'] === true) return;
+      if (status === 'NEEDS_VERIFY') return null;
+      if (data?.['needsVerify'] === true) return null;
       // ACCEPTED observed but SENT finalize not yet durable (e.g. crash between
       // receipt record and SENT finish). Do not blind-resend; wait for manual
       // verification instead of treating as retryable.
-      if (data?.['lastOutcome'] === 'ACCEPTED') return;
+      if (data?.['lastOutcome'] === 'ACCEPTED') return null;
       const now = this.firestore.Timestamp.now();
       const nowMillis = notificationTimestampMillis(now);
-      if (!Number.isFinite(nowMillis)) return;
+      if (!Number.isFinite(nowMillis)) return null;
       if (status === 'PROCESSING') {
         const expiryMillis = notificationDeliveryLeaseExpiryMillis(data);
         // Active lease blocks reclaim. Expired lease (or legacy doc without a
         // parseable expiry, treated as expired to avoid a permanent lock) may
         // be reclaimed with a fresh lease identity.
-        if (Number.isFinite(expiryMillis) && expiryMillis > nowMillis) return;
+        if (Number.isFinite(expiryMillis) && expiryMillis > nowMillis) {
+          // 저장한 뒤 답을 잃고 다시 도는 중이면 방금 이 호출이 맡은 기록이다.
+          return data?.['leaseId'] === leaseId ? leaseId : null;
+        }
       }
       const leaseExpiresAt = new Date(
         nowMillis + NOTIFICATION_DELIVERY_PROCESSING_LEASE_TTL_MS,
@@ -847,9 +910,8 @@ export class NotificationsService {
         },
         { merge: true },
       );
-      acquired = leaseId;
+      return leaseId;
     });
-    return acquired;
   }
 
   private async recordDeliveryAttempt(
@@ -897,6 +959,7 @@ export class NotificationsService {
       outcome?: ProviderOutcome | null;
       providerReceipt?: string | null;
       attemptId?: string | null;
+      retryUnreached?: boolean;
     },
   ): Promise<void> {
     if (!idempotencyKey) return;
@@ -916,6 +979,7 @@ export class NotificationsService {
         updatedAt: now,
         completedAt: status === 'SENT' ? now : null,
         needsVerify: status === 'NEEDS_VERIFY',
+        retryUnreached: detail?.retryUnreached === true,
       };
       if (detail) {
         patch['lastAttemptId'] = detail.attemptId ?? null;
@@ -935,14 +999,18 @@ export class NotificationsService {
   }
 
   // 알리고 계정 문제는 모든 고객 알림을 막으므로 주문 단위 기록과 별도로 바로 알린다.
-  private async alertAccountLevelFailure(reason: string | null | undefined) {
+  private async alertAccountLevelFailure(reason: string | null | undefined, willRetry = false) {
     if (!reason || !this.opsAlerts?.enabled) return;
     const guide = ALIGO_ACCOUNT_FAILURE_GUIDE[reason];
     if (!guide) return;
     await this.opsAlerts.send({
       level: 'critical',
       title: `알림톡 발송 막힘: ${guide.title}`,
-      lines: [guide.action, '고객 알림이 모두 실패하고 있을 수 있습니다.'],
+      lines: [
+        guide.action,
+        '고객 알림이 모두 실패하고 있을 수 있습니다.',
+        ...(willRetry ? ['이 안내는 10분마다 다시 보내요. 계속 안 되면 운영 확인에 올려요.'] : []),
+      ],
       links: [OPS_ALERT_LINKS.operations],
       dedupeKey: `aligo-account:${reason}`,
       dedupeWindowMs: 60 * 60_000,
@@ -964,7 +1032,9 @@ export class NotificationsService {
       status: 'OPEN',
       severity: 'warning',
       title: '고객 안내 최종 실패',
-      message: '알림톡 재시도와 문자 대체가 모두 실패하여 운영 확인이 필요합니다.',
+      message: notificationId
+        ? '알림톡과 문자가 모두 실패했어요. 문자로 다시 보내거나 전화로 알려 주세요.'
+        : '안내를 받을 휴대폰 번호가 없어 보내지 못했어요. 주문과 고객 정보를 확인해 주세요.',
       idempotencyKey: `customer-notice-failed:${orderId}:${templateCode}`,
       latestSnapshot: {
         orderStatus: order['status'] ?? null,
@@ -972,6 +1042,59 @@ export class NotificationsService {
         notificationId,
         failureStage: 'sms_fallback',
       },
+    });
+  }
+
+  /**
+   * 보냈는지 확인할 수 없는 고객 알림을 운영 기록으로 연다(기록이 열리면 텔레그램이 간다). 주문이 없거나
+   * 기록을 남기지 못하면 텔레그램으로 바로 알린다. 같은 멱등 키로는 다시 시도되지 않으므로 throw하지 않는다.
+   */
+  async reportUnverifiedNotice(
+    orderId: string | null,
+    templateCode: string,
+    notificationId: string | null,
+  ): Promise<void> {
+    if (orderId) {
+      try {
+        const orderSnap = await this.firestore.doc(`orders/${orderId}`).get();
+        const order = orderSnap.exists ? orderSnap.data()! : {};
+        await this.issueWriter.createOrMergeIssue({
+          storeId: (order['storeId'] as string | undefined) ?? '',
+          orderId,
+          paymentId: null,
+          type: 'CUSTOMER_NOTICE_FAILED',
+          status: 'OPEN',
+          severity: 'warning',
+          title: '고객 안내 확인 필요',
+          message: notificationId
+            ? '고객 알림을 보냈는지 확인할 수 없어요. 알리고 전송 내역을 보고, 안 갔으면 문자로 다시 보내거나 전화로 알려 주세요.'
+            : '고객 알림을 보냈는지 확인할 수 없어요. 알리고 전송 내역을 보고, 안 갔으면 전화로 알려 주세요.',
+          idempotencyKey: `customer-notice-failed:${orderId}:${templateCode}`,
+          latestSnapshot: {
+            orderStatus: order['status'] ?? null,
+            templateCode,
+            notificationId,
+            failureStage: 'delivery_unknown',
+          },
+        });
+        return;
+      } catch (error) {
+        this.logger.error(
+          `확인이 필요한 고객 알림을 기록하지 못했습니다 (orderId=${orderId}, ${templateCode}, error=${error instanceof Error ? error.name : 'unknown'})`,
+        );
+      }
+    }
+    if (!this.opsAlerts?.enabled) return;
+    await this.opsAlerts.send({
+      level: 'warning',
+      title: '고객 안내 확인 필요',
+      lines: [
+        '고객 알림을 보냈는지 확인할 수 없어요.',
+        `알림 ${templateCode}`,
+        '알리고 전송 내역을 확인하세요.',
+      ],
+      links: [orderAlertLink(orderId, OPS_ALERT_LINKS.operations)],
+      dedupeKey: `notice-unverified:${orderId ?? '-'}:${templateCode}`,
     });
   }
 

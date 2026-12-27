@@ -16,6 +16,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { SALE_ROUND_ITEM_NOTE_MAX_LENGTH } from '@greenhub/shared';
+import { DOCUMENT_ID_MESSAGE, DOCUMENT_ID_PATTERN } from '../../common/document-id';
 
 const SALE_ROUND_STATUSES = [
   'DRAFT',
@@ -93,6 +94,7 @@ class SaleRoundLimitsDto {
 class SaleRoundItemInputDto {
   @IsString()
   @IsNotEmpty()
+  @Matches(DOCUMENT_ID_PATTERN, { message: DOCUMENT_ID_MESSAGE })
   productId: string;
 
   @IsInt()
@@ -173,11 +175,17 @@ export class UpdateSaleRoundDto {
   @IsOptional()
   @IsUrl({ require_protocol: true })
   carrotLandingUrl?: string;
+
+  /** 편집 화면이 회차를 읽은 때의 `updatedAt`. 지금 저장된 값과 다르면 409. 보내지 않으면 비교하지 않는다. */
+  @IsOptional()
+  @IsISO8601()
+  expectedUpdatedAt?: string;
 }
 
 export class CopySaleRoundDto {
   @IsString()
   @IsNotEmpty()
+  @Matches(DOCUMENT_ID_PATTERN, { message: DOCUMENT_ID_MESSAGE })
   sourceRoundId: string;
 
   @IsString()

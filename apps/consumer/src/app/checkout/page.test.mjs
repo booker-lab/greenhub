@@ -78,11 +78,20 @@ const requireForTest = (specifier) => {
   }
   if (specifier === '@/hooks/useCart') return cartModule.exports;
   if (specifier === '@/lib/checkout-attempt') return loadSource(specifier);
+  if (specifier === '@/lib/random-uuid') return loadSource(specifier);
   if (specifier === '@/lib/checkout-start') return {};
   if (specifier === '@/lib/same-item-order') return sameItemModule;
   if (specifier === '@/hooks/usePayment') return { usePayment: () => ({}) };
   if (specifier === '@/hooks/useScreenGone') return { useScreenGone: () => ({ current: false }) };
   if (specifier === '@/hooks/useSaleRounds') return { useSaleRounds: () => ({}) };
+  if (specifier === '@/hooks/useAutoRetry') return { useAutoRetry: () => false };
+  if (specifier === '@/components/LoadState') return { AUTO_RETRY_NOTE: '' };
+  if (specifier === '@/hooks/usePendingRoundOrder') {
+    return { usePendingRoundOrder: () => ({ checking: false, order: null }) };
+  }
+  if (specifier === '@/lib/pending-round-order' || specifier === '@/lib/order-payment-resume') {
+    return loadSource(specifier);
+  }
   if (specifier === '@/lib/acquisition') return { getAcquisitionSnapshot: () => null };
   if (specifier === '@/lib/cartValidation') return { getCartValidationError: () => null };
   if (specifier === '@/lib/checkout-address') return checkoutAddressModule.exports;
@@ -93,13 +102,9 @@ const requireForTest = (specifier) => {
       CHECKOUT_HOLD_LIMIT_ORDERS_PATH: '/mypage',
     };
   }
-  if (specifier === '@/lib/checkout-messages') {
-    return {
-      CHECKOUT_PAYMENT_UNAVAILABLE_MESSAGE:
-        '지금은 결제를 시작할 수 없어요. 잠시 후 다시 시도해 주세요.',
-      ORDER_CREATE_FAILED_MESSAGE: '주문을 만들지 못했어요. 잠시 후 다시 시도해 주세요.',
-    };
-  }
+  if (specifier === '@/lib/checkout-messages') return loadSource(specifier);
+  if (specifier === '@/lib/session-login') return loadSource(specifier);
+  if (specifier === '@/lib/buy-again-place') return loadSource(specifier);
   if (specifier === '@/lib/checkout-prefill') {
     return { pickCheckoutPrefill: () => ({}), prefillAddress: (c) => c, prefillPhone: (c) => c };
   }
@@ -120,7 +125,7 @@ const requireForTest = (specifier) => {
       isPaymentWindowFailure: (response) => response != null && response.code != null,
       paymentFailureNotice: () => ({
         kind: 'canceled',
-        message: '결제를 취소했어요. 장바구니는 그대로 남아 있어요.',
+        message: '결제를 취소했어요. 다시 결제할 수 있어요.',
       }),
     };
   }
@@ -158,6 +163,7 @@ const requireForTest = (specifier) => {
   if (
     specifier === '@/components/Button' ||
     specifier === '@/components/PageFrame' ||
+    specifier === '@/components/RoundFullNotice' ||
     specifier === 'next/navigation' ||
     specifier === 'next/script' ||
     specifier === 'next-auth/react' ||
@@ -626,7 +632,7 @@ test('legacy checkout 결제창 실패는 PG 원문 대신 고객 문구로 보�
 });
 
 /** 장바구니 checkout을 저장소에 결제 상품이 없는(invalid) 상태로 그려 화면 요소와 이동을 기록한다. */
-function renderInvalidCartCheckout() {
+function renderInvalidCartCheckout(cart) {
   const elements = [];
   const pushes = [];
   const ButtonStub = () => null;
@@ -657,6 +663,9 @@ function renderInvalidCartCheckout() {
       };
     }
     if (specifier === '@/components/Button') return { Button: ButtonStub };
+    if (specifier === '@/hooks/useCart') {
+      return { ...cartModule.exports, useCart: () => ({ items: cart }) };
+    }
     return requireForTest(specifier);
   };
   const renderModule = { exports: {} };
@@ -670,11 +679,11 @@ function renderInvalidCartCheckout() {
 }
 
 test('결제할 장바구니 정보가 없으면 장바구니·홈으로 돌아갈 버튼을 보인다', () => {
-  const { elements, pushes, buttons } = renderInvalidCartCheckout();
+  const { elements, pushes, buttons } = renderInvalidCartCheckout([{ productId: 'product-1' }]);
 
   assert.ok(
     elements.some((element) =>
-      element.text.includes('결제할 상품 정보가 없어요. 장바구니에서 다시 결제해 주세요.'),
+      element.props?.children?.join?.('').includes('결제할 상품 정보가 없어요. 장바구니에서 다시 결제해 주세요.'),
     ),
   );
   assert.deepEqual(
@@ -686,6 +695,15 @@ test('결제할 장바구니 정보가 없으면 장바구니·홈으로 돌아�
   assert.equal(buttons[1].props.variant, 'ghost');
   for (const button of buttons) button.props.onClick();
   assert.deepEqual(pushes, ['/cart', '/']);
+
+  // 장바구니도 비어 있으면 장바구니를 말하지 않고 홈으로 가는 버튼 하나만 둔다.
+  const empty = renderInvalidCartCheckout([]);
+  assert.deepEqual(
+    empty.buttons.map((button) => button.props.children),
+    ['상품 보러 가기'],
+  );
+  empty.buttons[0].props.onClick();
+  assert.deepEqual(empty.pushes, ['/']);
   assert.doesNotMatch(source, /결제할 장바구니 정보를 확인할 수 없습니다/);
 });
 
@@ -726,12 +744,12 @@ test('회차 checkout은 같은 계정·장바구니의 입력값을 복원하�
   );
   assert.match(
     roundCheckoutSource,
-    /\{ address, deliveryPhone, requestNote, packageLabel \},\s+draftCartKey,\s+userId,/,
+    /\{ address, deliveryPhone, requestNote, packageLabel \},\s+draftCartKey,\s+draftOwnerId,/,
   );
-  assert.equal(
-    roundCheckoutSource.match(/if \(!userId \|\| draftOwnerId (?:===|!==) userId\) return;/g)
-      ?.length,
-    2,
+  assert.match(roundCheckoutSource, /if \(!userId \|\| draftOwnerId === userId\) return;/);
+  assert.match(
+    roundCheckoutSource,
+    /if \(!draftOwnerId \|\| \(userId && draftOwnerId !== userId\)\) return;/,
   );
   // 첫 렌더에서 바로 복원하지 않는다(다른 계정의 기록이 계정 확인 전에 보이지 않게).
   assert.doesNotMatch(roundCheckoutSource, /useState\(\(\) =>\s+loadCheckoutDraft/);
@@ -791,6 +809,15 @@ test('회차 확인 안내는 같은 뜻을 괄호로 반복하지 않고 해요
   assert.doesNotMatch(source, /회차 정보가 변경되어 결제할 수 없습니다/);
 });
 
+test('회차를 한 번도 읽지 못한 결제 화면에는 다시 시도 버튼이 있고 저절로 다시 읽는다', () => {
+  assert.match(source, /const roundsUnread = saleRounds\.status === 'error';/);
+  assert.match(source, /useAutoRetry\(roundsUnread \? refetchRounds : null\)/);
+  assert.match(
+    source,
+    /formError && roundsUnread \? \([\s\S]*?onClick=\{refetchRounds\}>\s*다시 시도\s*<\/Button>[\s\S]*?\{autoRetry && \([\s\S]*?\{AUTO_RETRY_NOTE\}/,
+  );
+});
+
 /** 결제 화면의 안내 부품 하나를 그려 화면 요소를 기록한다. */
 function renderNotice(name, props) {
   const elements = [];
@@ -823,7 +850,8 @@ function renderNotice(name, props) {
 test('회차 마감 안내는 마감 문구와 장바구니·홈으로 버튼을 보인다(C-13)', () => {
   const pushes = [];
   const { elements, buttons } = renderNotice('RoundClosedNotice', {
-    onCart: () => pushes.push('/cart'),
+    placeLabel: '장바구니로 가기',
+    onPlace: () => pushes.push('/cart'),
     onHome: () => pushes.push('/'),
   });
 
@@ -887,7 +915,7 @@ test('회차 checkout은 마감 거절 응답·지나간 마감 시각에 결제
   assert.match(roundCheckoutSource, /const \{[^}]*\broundOrderClosed,[^}]*\} = usePayment\(\{/);
   assert.match(
     roundCheckoutSource,
-    /isCheckoutRoundClosed\(\{\s*round: schedule\?\.round \?\? null,\s*nowMillis: Date\.now\(\),\s*closedByOrderResponse: roundOrderClosed,\s*paymentInFlight: isLoading \|\| state === 'done',\s*\}\)/,
+    /checkoutRoundBlock\(\{\s*round: currentRound,\s*nowMillis: Date\.now\(\),\s*closedByOrderResponse: roundOrderClosed,\s*rereadAfterResponse: [^,]+,\s*paymentInFlight: isLoading \|\| state === 'done',\s*\}\)/,
   );
   // 화면을 연 채 마감 시각이 지나면 그 시각에 다시 그린다.
   assert.match(roundCheckoutSource, /msUntilRoundOrderClose\(orderCloseAt, Date\.now\(\)\)/);
@@ -896,11 +924,11 @@ test('회차 checkout은 마감 거절 응답·지나간 마감 시각에 결제
   assert.match(roundCheckoutSource, /const canPay =\s*!roundClosed &&/);
   assert.match(
     roundCheckoutSource,
-    /const formError = roundClosed\s*\? null\s*: scheduleError\s*\? failedPaymentNotice\(scheduleError\)\s*: error;/,
+    /const formError =\s*roundClosed \|\| resumeOrder\s*\? null\s*: scheduleError\s*\? failedPaymentNotice\(scheduleError\)\s*: payError;/,
   );
   assert.match(roundCheckoutSource, /error=\{formError\}/);
-  assert.match(roundCheckoutSource, /closedNotice=\{\s*roundClosed \? \(\s*<RoundClosedNotice/);
-  assert.match(roundCheckoutSource, /onCart=\{\(\) => router\.push\('\/cart'\)\}/);
+  assert.match(roundCheckoutSource, /closedNotice=\{[\s\S]*?\) : roundClosed \? \(\s*<RoundClosedNotice/);
+  assert.match(roundCheckoutSource, /onPlace=\{\(\) => router\.push\(buyAgainAt\.href\)\}/);
   assert.match(roundCheckoutSource, /onHome=\{\(\) => router\.push\('\/'\)\}/);
 });
 
@@ -916,7 +944,7 @@ test('결제 화면 문구는 해요체이고 결제 설정 원문 대신 고객
   assert.doesNotMatch(legacyCheckoutSource, /caught\.message/);
   assert.match(
     legacyCheckoutSource,
-    /setError\(failedPaymentNotice\(body\.message \?\? ORDER_CREATE_FAILED_MESSAGE\)\)/,
+    /setError\(failedPaymentNotice\(orderCreateRejectionMessage\(body\)\)\)/,
   );
   // 화면에 그리는 문자열 상수·안내에 합니다체가 남지 않는다.
   const quoted = [...source.matchAll(/'([^'\n]*[가-힣][^'\n]*)'/g)].map((match) => match[1]);

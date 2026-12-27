@@ -5,19 +5,23 @@ import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/ale
 import { ChevronRight, RefreshCcw } from 'lucide-react';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useFirebaseReady } from '@/app/providers';
 import { ConnectionStatus } from '@/components/ConnectionStatus';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { RoundPurchaseListCard } from '@/components/RoundPurchaseListCard';
-import { EmptyState, LoadingState } from '@/components/StateViews';
-import { ACTIVE_SELLER_ORDERS_QUERY, useOrders } from '@/hooks/useOrders';
-import { readRoundDetail, type SellerSaleRound, useSaleRounds } from '@/hooks/useSaleRounds';
+import { EmptyState, isUnread, LoadingState, ReadFailedState } from '@/components/StateViews';
+import {
+  ACTIVE_SELLER_ORDERS_QUERY,
+  SELLER_ORDERS_POLL_INTERVAL_MS,
+  useOrders,
+} from '@/hooks/useOrders';
+import { useRoundPurchaseDetails } from '@/hooks/useRoundPurchaseDetails';
+import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { useStoreProducts } from '@/hooks/useStoreProducts';
 import { resolveStoreProductsView } from '@/hooks/useStoreProducts.recovery';
-import { apiJson } from '@/lib/api';
-import { aggregatePrep, type PrepLine } from '@/lib/prep';
+import { aggregatePrep, describePrepReadFailure, type PrepLine } from '@/lib/prep';
 import { isPurchaseListRound } from '@/lib/round-purchase-list';
 import { Button } from '../../components/Button';
 
@@ -72,47 +76,16 @@ function PrepRow({ line, index, accent }: { line: PrepLine; index: number; accen
   );
 }
 
-// 판매 중·주문 마감 회차의 구매 목록. 회차 상세를 직접 읽는다(회차 작업 잠금을 쓰지 않아
-// 토큰 갱신으로 다시 읽을 때도 이전 읽기와 부딪히지 않는다).
+// 판매 중·주문 마감 회차의 구매 목록. 켜 둔 동안 1분마다, 화면에 돌아오면 바로 다시 읽는다.
 function RoundPurchaseSection({ rounds, loading }: { rounds: SaleRound[]; loading: boolean }) {
   const { data: session } = useSession();
   const storeId = session?.user.storeId ?? null;
   const token = session?.user.accessToken ?? null;
-  const [details, setDetails] = useState<SellerSaleRound[]>([]);
-  const [failed, setFailed] = useState(false);
   const activeIds = useMemo(
     () => rounds.filter(isPurchaseListRound).map((round) => round.id),
     [rounds],
   );
-  const activeKey = activeIds.join(',');
-
-  useEffect(() => {
-    if (!storeId || !token) return;
-    let cancelled = false;
-    const ids = activeKey ? activeKey.split(',') : [];
-    void (async () => {
-      const results = await Promise.allSettled(
-        ids.map(async (id) =>
-          readRoundDetail(
-            await apiJson(
-              `/stores/${encodeURIComponent(storeId)}/sale-rounds/${encodeURIComponent(id)}`,
-              token,
-            ),
-            storeId,
-            id,
-          ),
-        ),
-      );
-      if (cancelled) return;
-      setDetails(
-        results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : [])),
-      );
-      setFailed(results.some((result) => result.status === 'rejected'));
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [activeKey, storeId, token]);
+  const { details, failed } = useRoundPurchaseDetails(storeId, token, activeIds);
 
   if (loading || (activeIds.length === 0 && !failed)) return null;
 
@@ -124,9 +97,9 @@ function RoundPurchaseSection({ rounds, loading }: { rounds: SaleRound[]; loadin
           <AlertDescription>회차 화면에서 다시 확인해 주세요.</AlertDescription>
         </Alert>
       )}
-      {details.map((round) => (
+      {details.map(({ round, readAt }) => (
         <div key={round.id}>
-          <RoundPurchaseListCard round={round} title={`${round.name} 구매 목록`} />
+          <RoundPurchaseListCard round={round} title={`${round.name} 구매 목록`} readAt={readAt} />
           <div className="mt-1 flex flex-row flex-wrap items-center justify-end gap-4">
             {/* 행 단위 행동은 검정 밑줄 글자 버튼이고 누르는 높이는 44px다(design-direction §5). */}
             <Link
@@ -161,7 +134,15 @@ export default function PrepPage() {
   const storeId = session?.user.storeId ?? null;
   const firebaseReady = useFirebaseReady();
   // 준비 물량은 미발송(진행 중) 주문만 본다.
-  const { orders, loading, error } = useOrders(storeId, ACTIVE_SELLER_ORDERS_QUERY);
+  const {
+    orders,
+    loading,
+    error,
+    hasLoaded,
+    refresh: refreshOrders,
+  } = useOrders(storeId, ACTIVE_SELLER_ORDERS_QUERY, {
+    pollIntervalMs: SELLER_ORDERS_POLL_INTERVAL_MS,
+  });
   const {
     products,
     loading: productsLoading,
@@ -169,7 +150,14 @@ export default function PrepPage() {
     retry: retryProducts,
     hasLoaded: productsHasLoaded,
   } = useStoreProducts(storeId);
-  const { rounds, loading: roundsLoading } = useSaleRounds();
+  const {
+    rounds,
+    loading: roundsLoading,
+    error: roundsError,
+    refetch: refetchRounds,
+  } = useSaleRounds({
+    pollIntervalMs: SELLER_ORDERS_POLL_INTERVAL_MS,
+  });
   // 회차 구매 목록이 보이면 아래 빈 안내가 회차 물량까지 없다는 뜻으로 읽히지 않게 고쳐 쓴다.
   const showsRoundPurchaseList = rounds.some(isPurchaseListRound);
 
@@ -185,6 +173,9 @@ export default function PrepPage() {
   // 상품 첫 조회가 끝나기 전에는 준비 목록을 확정 0건처럼 표시하지 않는다.
   const isProductsConnecting = !!storeId && productsView === 'LOADING';
   const isConnecting = loading || isProductsConnecting || !firebaseReady;
+  const roundsUnread = isUnread(roundsError, rounds.length > 0);
+  const ordersUnread = isUnread(error, hasLoaded);
+  const readFailure = describePrepReadFailure({ roundsUnread, ordersUnread });
 
   const todayLabel = new Date().toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
   const todayTotal = today.reduce((sum, l) => sum + l.quantity, 0);
@@ -242,9 +233,21 @@ export default function PrepPage() {
 
         <RoundPurchaseSection rounds={rounds} loading={roundsLoading} />
 
-        {isConnecting && <LoadingState />}
+        {(isConnecting || (roundsLoading && rounds.length === 0)) && <LoadingState />}
+
+        {!isConnecting && readFailure && (
+          <ReadFailedState
+            text={readFailure}
+            onRetry={() => {
+              if (roundsUnread) void refetchRounds();
+              if (ordersUnread) refreshOrders();
+            }}
+          />
+        )}
 
         {!isConnecting &&
+          !roundsLoading &&
+          !readFailure &&
           today.length === 0 &&
           delayed.length === 0 &&
           (showsRoundPurchaseList ? (

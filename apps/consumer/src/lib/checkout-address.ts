@@ -10,6 +10,8 @@
  */
 
 export const ADDRESS_MAX_LENGTH = 200;
+// 서버 `DeliveryAddressDto`의 상세 주소 상한과 같다.
+export const ADDRESS_DETAIL_MAX_LENGTH = 100;
 export const ZIP_CODE_MAX_LENGTH = 5;
 
 export const ADDRESS_SEARCH_UNAVAILABLE_MESSAGE =
@@ -24,6 +26,13 @@ interface AddressLike {
 /** 결제에 쓸 배송지 주소가 있는지. 우편번호는 직접 입력에서 비어 있을 수 있어 보지 않는다. */
 export function hasDeliveryAddress(address: AddressLike): boolean {
   return address.address.trim().length > 0;
+}
+
+/** 상세 주소가 서버 상한보다 길면 고칠 점을 알리는 문구, 아니면 null. */
+export function addressDetailError(addressDetail: string): string | null {
+  return addressDetail.trim().length > ADDRESS_DETAIL_MAX_LENGTH
+    ? `상세 주소는 ${ADDRESS_DETAIL_MAX_LENGTH}자까지 적을 수 있어요.`
+    : null;
 }
 
 const ICHEON_PREFIXES = ['경기도 이천시', '경기 이천시', '이천시'];

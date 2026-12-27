@@ -33,6 +33,7 @@ import {
 } from './manifest-store.mjs';
 import { waitForExpectedPath } from './navigation.mjs';
 import { fulfillPhoto, PHOTO_BUCKET_ENV, PHOTO_DIR_ENV } from './photos.mjs';
+import { openPreviewParent } from './preview-parent.mjs';
 import { forgeSessionValue, SESSION_COOKIE } from './session-cookie.mjs';
 import { expectedPathOf, shotProblems } from './soundness.mjs';
 import { runSteps } from './steps.mjs';
@@ -345,7 +346,12 @@ async function shootOnce(context, screen, viewportName) {
   await page.clock.setFixedTime(new Date(runtime.visualNow));
   const t0 = Date.now();
   const restartsAtStart = devRestartCount();
-  await page.goto(`${base}${screen.path}`, { waitUntil: 'load', timeout: 180_000 });
+  if (screen.preview) {
+    // preview: 판매자 앱 역할의 시험 페이지가 iframe으로 열고 이 값을 보낸다(preview-parent.mjs).
+    await openPreviewParent(page, { appUrl: base, ...screen.preview });
+  } else {
+    await page.goto(`${base}${screen.path}`, { waitUntil: 'load', timeout: 180_000 });
+  }
   // 데이터 요청이 끝나고 화면이 안정될 때까지 잠시 기다린다.
   // 에뮬레이터 모드는 Firestore 구독이 연결을 계속 열어 두어 networkidle이 오지 않으므로 짧게 기다린다.
   await page

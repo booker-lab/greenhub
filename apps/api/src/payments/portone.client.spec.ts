@@ -373,8 +373,11 @@ describe('PortoneClient V2 진단', () => {
     it('정상 응답 뒤에는 타이머를 남기지 않는다', async () => {
       global.fetch = jest
         .fn()
-        .mockResolvedValue(
+        .mockResolvedValueOnce(
           new Response(JSON.stringify({ id: 'payment-1', status: 'PAID' }), { status: 200 }),
+        )
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ cancellation: { status: 'SUCCEEDED' } }), { status: 200 }),
         );
 
       await makeClient().getPayment('payment-1');

@@ -60,6 +60,14 @@ describe('운영 기록 수동 닫기 화면 계약', () => {
     expect(issues.find((issue) => issue.id === 'open')?.resolution).toBeNull();
   });
 
+  it('모르는 종류의 기록은 판매자·관리자 모두에게 닫기 버튼을 보이지 않는다', () => {
+    const [issue] = parse({ items: [{ ...baseItem, type: 'NEW_TYPE' }] });
+    expect(issue?.type).toBe('UNKNOWN');
+    if (!issue) return;
+    expect(canManuallyResolve(issue, 'seller')).toBe(false);
+    expect(canManuallyResolve(issue, 'admin')).toBe(false);
+  });
+
   it('resolution이 없는 이전 응답과 자동 해결 기록도 그대로 읽는다', () => {
     const { resolution: _drop, ...legacy } = baseItem;
     const issues = parse({

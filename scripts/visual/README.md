@@ -54,7 +54,7 @@ node scripts/visual/start.mjs driver --prod      # 운영 빌드(next build && n
 3. 앱을 로컬 Firebase 계약(project `greenhub-local`, 127.0.0.1:8080·9099)으로 띄운다.
 4. 가짜 API `/auth/firebase-token`이 Auth 에뮬레이터용 커스텀 토큰(서명 없음, 클레임은 fixture `firebaseClaims`)을 돌려준다. 그러면 앱이 실제처럼 Firebase에 로그인해 구독한다.
 
-- 필요: Firebase CLI, Java 11 이상(`dev:local`과 같다).
+- 필요: Java 11 이상(`dev:local`과 같다). Firebase CLI는 `pnpm install`이 받는 `scripts`의 `firebase-tools`를 쓰므로 따로 설치하지 않는다.
 - 에뮬레이터 포트(8080·9099)가 `dev:local`과 같아서 둘을 동시에 띄울 수 없다. 포트가 쓰이고 있으면 시작하지 않는다.
 - 에뮬레이터 주소가 127.0.0.1로 고정이라 `--phone`에서는 에뮬레이터를 쓰지 않는다(상품·준비는 빈 화면).
 - 기록: `%TEMP%\greenhub-visual\seller\firebase-emulator.log`
@@ -101,7 +101,7 @@ node scripts/visual/start.mjs consumer                  # shots.mjs는 서버가
   - 기준 시각이 실제보다 30일 넘게 앞이면 서버가 만든 세션 쿠키가 브라우저에서 이미 만료돼 로그인이 안 된다.
 - fixture의 다가오는 회차 일정은 이 시각 기준 상대값이다(`hoursFromNow`). 날짜가 지나도 "예정" 화면이 그대로 찍힌다.
 - 소비자 fixture(`fixtures/consumer.mjs`)는 판매 중·마감 회차와 주문·알림·후기 날짜, 회차 이름·주문번호·알림 문구 안 날짜도 모두 이 시각에서 만든다. 고정 날짜가 없어 언제 찍어도 홈 마감 띠가 시간을 세고 상품을 살 수 있는 화면이 찍힌다.
-  - 요일 관계는 그대로다(한국 시간): 목요일 오전 10시 주문 시작 → 일요일 밤 12시 주문 마감 → 월요일 오전 7시 경매 → 화요일 오전 9시 도착.
+  - 요일 관계는 그대로다(한국 시간): 목요일 오전 10시 주문 시작 → 일요일 밤 12시 주문 마감 → 월요일 오전 8시 경매 → 화요일 오전 9시 도착.
   - 판매 중 회차의 주문 마감은 기준 시각 뒤 첫 일요일 밤 12시이고, 주문 시작은 기준 시각 10시간 전보다 앞선 마지막 목요일 오전 10시다. 마감된 회차는 주문 시작이 그보다 한 주 앞선 회차다. 주문·알림·후기 시각은 모두 기준 시각보다 앞이다.
   - 기준 시각이 월요일~목요일 오후 8시 전이면 판매 중 회차의 주문 시작이 지난주 목요일이 된다(주문 기간만 한 주 더 길다).
   - 판매자·기사 fixture의 지난 회차·주문 날짜는 고정 날짜 그대로다.
@@ -125,6 +125,7 @@ node scripts/visual/report.mjs consumer@after,seller@baseline --after after --be
 - 불러오는 중 버튼처럼 누른 뒤 응답을 기다리는 상태는 `steps`에 `{ scenario: '<이름>' }`을 넣어 화면을 연 뒤에 가짜 API 상황을 바꾸고(예: 셀러 `slow-writes` = 쓰기 요청 60초 지연) 버튼을 누른다. 찍고 나면 페이지를 닫으므로 기다리던 요청은 취소된다(`ERR_ABORTED`, 정상 판정 제외).
 - 글자가 없는 대상(값이 든 입력칸 등)은 `steps: [{ clickSelector: '<CSS 선택자>' }]`로 실제 마우스 클릭을 한다(예: 상품 폼의 Select 입력칸).
 - 버튼은 `{ press: '<접근성 이름>', nth }`(글자가 기호뿐이거나 같은 이름이 여러 곳인 버튼), 체크박스는 `{ check: '<접근성 이름>' }`, 앱이 스스로 주소를 바꾸는 동작(결제 완료 뒤 이동 등)은 `{ waitPath: '/order/success' }`로 기다린다.
+- **판매자 앱이 여는 미리보기**(`preview: { data, height }`): 손님 앱 `/preview/product`는 판매자 앱의 iframe 안에서만 값을 받는다. `preview-parent.mjs`가 화면 확인용 판매자 앱 출처(`http://127.0.0.1:3202`)의 시험 페이지를 브라우저 안에서 대신 답하고, 준비 신호를 받으면 `data`를 보낸다. `start.mjs consumer`가 `NEXT_PUBLIC_SELLER_APP_ORIGIN`에 그 출처를 넣는다.
 - **결제창 stub**(`portone: 'success' | 'cancel'`): 소비자 결제 화면은 PortOne SDK가 `window.PortOne`이 이미 있으면 CDN 스크립트를 불러오지 않는 점을 이용해 stub을 넣는다(로컬 E2E `installPortOneBrowserStub`과 같은 방식). `success`는 결제 완료, `cancel`은 결제창 취소 응답을 돌려주고, 넘긴 인자를 `manifest.json`의 `portoneCalls`에 남긴다. `start.mjs consumer`는 가짜 PortOne 공개 설정(상점 ID·카카오페이 채널 키)을 넣는다. 외부 요청은 그대로 막혀 있어 실제 결제창·결제는 일어나지 않는다.
 - 화면이 일부러 만든 오류 응답(주문 거절 409 등)에 브라우저가 남기는 리소스 오류 줄은 `expectedErrors: ['<정규식>']`로만 뺀다.
 - 화면마다 `manifest.json`에 쓰기 요청(`writes`, 본문 포함)·브라우저 저장소(`storage`)를, `<id>-<viewport>.aria.yml`에 접근성 트리(Playwright `ariaSnapshot`)를 남긴다. 비교는 아래 "작업 전·후 동작·접근성 비교".

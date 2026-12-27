@@ -7,6 +7,7 @@ import {
 } from './useCustomerFaultClosure';
 
 // vi.mock은 import보다 먼저 적용된다. vitest에는 '@/' 별칭 설정이 없어 lib/api를 대신한다.
+vi.mock('@/lib/api-base-url', () => ({ getApiBaseUrl: () => 'http://api.test' }));
 vi.mock('next-auth/react', () => ({ useSession: () => ({ data: null }) }));
 vi.mock('@/lib/api', () => ({ apiJson: vi.fn() }));
 

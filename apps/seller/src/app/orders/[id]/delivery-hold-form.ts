@@ -6,12 +6,12 @@
  * - 기상 보류는 고객 책임·재배송비를 둘 수 없고(재배송비는 null로 보낸다), 새 배송 예정 시각이 필요하다.
  * - 그 밖의 보류는 고객 책임이면 0원보다 큰 재배송비가 있어야 하고, 고객 책임이 아니면
  *   재배송비를 둘 수 없다. 유료 재배송 결제는 둘이 함께일 때만 열리기 때문이다.
- * - 재배송비는 상한(MAX_REDELIVERY_FEE_KRW) 이하의 정수다(apps/api/src/orders/dto/update-status.dto.ts).
+ * - 재배송비는 상한(@greenhub/shared MAX_REDELIVERY_FEE_KRW) 이하의 정수다.
  * - 수령 거부는 고객 책임(단순 변심과 같음)으로만 남기므로 고객 책임 칸을 켠 채 잠근다.
  * - 상품 파손은 배송 중인 기사만 남긴다. 판매자 보류 창에는 고를 수 없고, 상세에서 사유 이름만 보인다.
  */
 
-import type { DeliveryHoldReasonCode } from '@greenhub/shared';
+import { type DeliveryHoldReasonCode, MAX_REDELIVERY_FEE_KRW } from '@greenhub/shared';
 
 export type HoldReason = DeliveryHoldReasonCode;
 
@@ -45,12 +45,6 @@ export function parseRedeliveryFee(value: string | number): number | null {
   const fee = typeof value === 'number' ? value : Number(value);
   return Number.isFinite(fee) && fee > 0 ? fee : null;
 }
-
-/**
- * 재배송비 상한(원). API의 `MAX_REDELIVERY_FEE_KRW`(apps/api/src/orders/dto/update-status.dto.ts)와
- * 같은 값이다. 앱 간 import 없이 옮긴 값이므로 서버 상한이 바뀌면 함께 바꾼다.
- */
-export const MAX_REDELIVERY_FEE_KRW = 50_000;
 
 /** 재배송비 없음(null)이거나 상한 이하의 정수면 서버가 받는 재배송비다. */
 export function isRedeliveryFeeWithinLimit(fee: number | null): boolean {
@@ -128,6 +122,18 @@ export function deliveryHoldResponsibilityFeeHint(args: {
   if (!args.customerResponsible && hasFee) return HOLD_FEE_NOT_ALLOWED_HINT;
   if (!isRedeliveryFeeWithinLimit(fee)) return HOLD_FEE_RANGE_HINT;
   return null;
+}
+
+/** 저장하면 고객에게 재배송비 결제 안내도 가는 보류면 그 안내. 재배송비를 이미 낸 고객에게는 가지 않는다. */
+export function deliveryHoldPaymentNotice(args: {
+  reasonCode: string | null;
+  customerResponsible: boolean;
+  redeliveryFee: string | number;
+  feeAlreadyPaid?: boolean;
+}): string | null {
+  if (args.feeAlreadyPaid || isSellerResponsibleOnlyReason(args.reasonCode)) return null;
+  if (!args.customerResponsible || deliveryHoldResponsibilityFeeHint(args) !== null) return null;
+  return '저장하면 고객에게 결제 안내도 함께 가요.';
 }
 
 export const HOLD_REASON_REQUIRED_MESSAGE = '보류 유형을 골라 주세요.';

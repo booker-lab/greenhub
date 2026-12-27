@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { FirestoreService } from '../firestore/firestore.service';
-import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
+import {
+  operationIssueId,
+  OperationIssueWriterService,
+} from '../operations/operation-issue-writer.service';
+import { isPaymentRefunded } from '../orders/_lib/unrefunded-payment';
 import { RetentionService } from '../retention/retention.service';
 import { createPortoneRefundIdempotencyKey, PortoneClient } from './portone.client';
 import { textField } from '../common/text-field';
@@ -221,7 +225,7 @@ export class PaymentRefundService {
       return 'handled';
     }
     if (claimResult.outcome === 'conflict') {
-      await this.recordRefundIssue(orderId, claimResult.payload, 'ownership_marker', {
+      await this.recordRefundIssue(paymentRef, orderId, claimResult.payload, 'ownership_marker', {
         keepClosed: true,
       });
       if (options.autoRetryLimit === undefined) throw new RefundOwnershipConflictException();
@@ -236,7 +240,7 @@ export class PaymentRefundService {
       if (await this.isProviderCancelled(payment.portonePaymentId)) {
         return this.completeRefund(paymentRef, orderId, payment, providerReason, claimToken);
       }
-      await this.recordRefundIssue(orderId, payment, 'auto_retry_stopped');
+      await this.recordRefundIssue(paymentRef, orderId, payment, 'auto_retry_stopped');
       await this.stopAutoRetry(paymentRef);
       return 'auto_retry_stopped';
     }
@@ -450,10 +454,15 @@ export class PaymentRefundService {
         updatedAt: now,
       });
     });
-    await this.recordRefundIssue(orderId, payment, failureStage);
+    await this.recordRefundIssue(paymentRef, orderId, payment, failureStage);
   }
 
+  /**
+   * 환불 실패를 운영 기록으로 남긴다. 그사이 다른 시도가 환불을 끝냈으면 늦게 도착한 실패이므로 이미 닫힌 기록을
+   * 다시 열지 않는다.
+   */
   private async recordRefundIssue(
+    paymentRef: any,
     orderId: string,
     payment: RefundPayload,
     failureStage:
@@ -462,7 +471,7 @@ export class PaymentRefundService {
       | 'local_completion'
       | 'ownership_marker'
       | 'auto_retry_stopped',
-    options?: { keepClosed: boolean },
+    options: { keepClosed?: boolean } = {},
   ): Promise<void> {
     const issue = {
       storeId: textField(payment.storeId),
@@ -479,8 +488,16 @@ export class PaymentRefundService {
         failureStage,
       },
     };
-    if (options) await this.issueWriter.createOrMergeIssue(issue, undefined, options);
-    else await this.issueWriter.createOrMergeIssue(issue);
+    const issueRef = this.firestore.doc(`operationIssues/${operationIssueId(issue.idempotencyKey)}`);
+    await this.issueWriter.createOrMergeIssue(issue, undefined, {
+      ...options,
+      precondition: async (tx) => {
+        const recorded = (await tx.get(issueRef)).data() as Record<string, any> | undefined;
+        if (!recorded || recorded['status'] === 'OPEN') return true;
+        const paid = (await tx.get(paymentRef)).data() as Record<string, any> | undefined;
+        return !isPaymentRefunded(paid);
+      },
+    });
   }
 
   /**

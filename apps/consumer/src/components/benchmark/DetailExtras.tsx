@@ -1,26 +1,25 @@
 'use client';
 
 import {
-  LIGHT_LABELS,
-  PLACEMENT_LABELS,
   PRODUCT_NOTICE_FIELDS,
   type Product,
   resolveProductNotice,
   type SaleRoundItem,
+  type StorePublicProfile,
 } from '@greenhub/shared';
 import Link from 'next/link';
 import { type ReactNode, useState } from 'react';
-import { useProductReviews, useStoreProfile } from '@/hooks/useBenchmark';
+import { LoadFailure } from '@/components/LoadState';
+import { useProductReviews } from '@/hooks/useBenchmark';
 import { useProducts } from '@/hooks/useProducts';
 import type { PublicSaleRound } from '@/hooks/useSaleRounds';
-import { sizeRows } from '@/lib/benchmark-format';
 import { isFeatureOn } from '@/lib/features';
 import { PUBLIC_BUSINESS_INFO } from '@/lib/publicBusinessInfo';
 import { ReviewPhotoStrip } from './ReviewPhotos';
 
-// 상품 상세의 벤치마킹 비교 기능 묶음(품질 보장·크기·판매자 소개·후기·비슷한 꽃).
+// 상품 상세의 벤치마킹 비교 기능 묶음(품질 보장·후기·비슷한 꽃). 꽃 소개 뒤에 두고,
 // 각 칸은 기능 토글이 켜져 있고 보여줄 값이 있을 때만 그린다.
-// 상품정보제공고시만은 법정 표시라 토글과 상관없이 항상 그린다.
+// 상품정보제공고시(ProductNoticeSection)는 법정 표시라 토글과 상관없이 상세가 따로 그린다.
 
 const sectionTitle = {
   color: 'var(--color-text)',
@@ -85,82 +84,88 @@ function Stars({ value }: { value: number }) {
   );
 }
 
-export function ReviewsSection({ productId }: { productId: string }) {
-  const reviews = useProductReviews(productId, isFeatureOn('reviews'));
+/** 후기. 하나도 없으면 다른 빈 구역처럼 빼고, 읽지 못했으면 읽지 못했다고 쓴다. */
+function ReviewsSection({ productId }: { productId: string }) {
+  const { reviews, load } = useProductReviews(productId, isFeatureOn('reviews'));
   const [expanded, setExpanded] = useState(false);
-  if (!isFeatureOn('reviews') || !reviews) return null;
+  if (load.error) {
+    return (
+      <Section id="reviews-title" title="후기">
+        <LoadFailure message={load.error} onRetry={load.refetch} className="py-4" />
+      </Section>
+    );
+  }
+  if (!isFeatureOn('reviews') || !reviews || reviews.summary.count === 0) return null;
   const shown = expanded ? reviews.items : reviews.items.slice(0, 3);
   return (
     <Section id="reviews-title" title={`후기 ${reviews.summary.count}`}>
-      {reviews.summary.count === 0 ? (
-        <p className="m-0 p-0 text-sm font-normal" style={{ color: 'var(--color-text-secondary)' }}>
-          아직 후기가 없어요. 배송을 받은 뒤 MY 주문 내역에서 첫 후기를 남겨 주세요.
+      <div className="flex flex-col gap-4">
+        <p className="m-0 p-0 text-lg" style={{ fontWeight: 800 }}>
+          <Stars value={reviews.summary.average} /> {reviews.summary.average.toFixed(1)}
         </p>
-      ) : (
-        <div className="flex flex-col gap-4">
-          <p className="m-0 p-0 text-lg" style={{ fontWeight: 800 }}>
-            <Stars value={reviews.summary.average} /> {reviews.summary.average.toFixed(1)}
-          </p>
-          {shown.map((review) => (
-            <div
-              key={review.id}
-              style={{ borderBottom: '1px solid var(--color-border)', paddingBottom: 12 }}
-            >
-              <p className="m-0 p-0 text-sm" style={{ fontWeight: 700 }}>
-                <Stars value={review.rating} /> {review.authorName}
-                <span
-                  className="m-0 p-0 text-sm"
-                  style={{ fontWeight: 400, color: 'var(--color-text-secondary)' }}
-                >
-                  {' '}
-                  · {review.createdAt.slice(0, 10).replace(/-/g, '.')}
-                </span>
-              </p>
-              <p className="m-0 mt-1 p-0 text-sm font-normal" style={{ whiteSpace: 'pre-line' }}>
-                {review.text}
-              </p>
-              <ReviewPhotoStrip urls={review.photoUrls} label={`${review.authorName} 후기`} />
-            </div>
-          ))}
-          {reviews.items.length > 3 && (
-            <button
-              type="button"
-              onClick={() => setExpanded((v) => !v)}
-              style={{
-                background: 'var(--secondary)',
-                border: 0,
-                borderRadius: 'var(--radius)',
-                color: 'var(--secondary-foreground)',
-                cursor: 'pointer',
-                fontSize: 'var(--font-size-sm)',
-                fontWeight: 700,
-                minHeight: 'var(--touch-target)',
-              }}
-            >
-              {expanded ? '접기' : `후기 ${reviews.items.length - 3}개 더 보기`}
-            </button>
-          )}
-        </div>
-      )}
+        {shown.map((review) => (
+          <div
+            key={review.id}
+            style={{ borderBottom: '1px solid var(--color-border)', paddingBottom: 12 }}
+          >
+            <p className="m-0 p-0 text-sm" style={{ fontWeight: 700 }}>
+              <Stars value={review.rating} /> {review.authorName}
+              <span
+                className="m-0 p-0 text-sm"
+                style={{ fontWeight: 400, color: 'var(--color-text-secondary)' }}
+              >
+                {' '}
+                · {review.createdAt.slice(0, 10).replace(/-/g, '.')}
+              </span>
+            </p>
+            <p className="m-0 mt-1 p-0 text-sm font-normal" style={{ whiteSpace: 'pre-line' }}>
+              {review.text}
+            </p>
+            <ReviewPhotoStrip urls={review.photoUrls} label={`${review.authorName} 후기`} />
+          </div>
+        ))}
+        {reviews.items.length > 3 && (
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            style={{
+              background: 'var(--secondary)',
+              border: 0,
+              borderRadius: 'var(--radius)',
+              color: 'var(--secondary-foreground)',
+              cursor: 'pointer',
+              fontSize: 'var(--font-size-sm)',
+              fontWeight: 700,
+              minHeight: 'var(--touch-target)',
+            }}
+          >
+            {expanded ? '접기' : `후기 ${reviews.items.length - 3}개 더 보기`}
+          </button>
+        )}
+      </div>
     </Section>
   );
 }
 
-/** 상품정보제공고시("기타 재화"). 접힌 채로 그리고, 판매자가 비운 칸은 기본값으로 채운다. */
+/** 상품정보제공고시("기타 재화"). 접힌 채로 그리고, 판매자가 비운 칸은 기본값으로 채운다. 기본값도 없으면 줄을 뺀다. */
 export function ProductNoticeSection({
   product,
   storeName,
 }: {
-  product: Product;
+  product: Pick<Product, 'name' | 'notice'> & Partial<Pick<Product, 'category'>>;
   storeName: string | null;
 }) {
   const notice = resolveProductNotice(product.notice, {
     itemName: product.name,
+    category: product.category,
     producer: storeName?.trim() || PUBLIC_BUSINESS_INFO.businessName,
     csPhone: PUBLIC_BUSINESS_INFO.phone,
   });
   return (
-    <section aria-labelledby="notice-title" style={{ borderTop: 'var(--border)', borderBottom: 'var(--border)' }}>
+    <section
+      aria-labelledby="notice-title"
+      style={{ borderTop: 'var(--border)', borderBottom: 'var(--border)' }}
+    >
       <details>
         <summary className="cursor-pointer py-3.5">
           <h2 id="notice-title" style={{ ...sectionTitle, display: 'inline', fontSize: 18 }}>
@@ -168,7 +173,12 @@ export function ProductNoticeSection({
           </h2>
         </summary>
         <div className="pb-4">
-          <Rows rows={PRODUCT_NOTICE_FIELDS.map((field) => [field.label, notice[field.key]])} />
+          <Rows
+            rows={PRODUCT_NOTICE_FIELDS.filter((field) => notice[field.key]).map((field) => [
+              field.label,
+              notice[field.key],
+            ])}
+          />
         </div>
       </details>
     </section>
@@ -228,35 +238,19 @@ function Recommendations({ product, round }: { product: Product; round: PublicSa
 export default function DetailExtras({
   product,
   round,
+  store,
 }: {
   product: Product;
   round: PublicSaleRound | null;
+  store: StorePublicProfile | null;
 }) {
-  // 고시의 생산자 칸이 비어 있으면 매장명을 쓰려고 토글과 상관없이 매장 소개를 읽는다.
-  const store = useStoreProfile(
-    product.storeId,
-    isFeatureOn('seller-store') ||
-      isFeatureOn('quality-guarantee') ||
-      !product.notice?.producer?.trim(),
-  );
   const guarantee =
     isFeatureOn('quality-guarantee') && product.guaranteed && store?.guarantee?.enabled
       ? store.guarantee
       : null;
-  const size = isFeatureOn('size-info') ? sizeRows(product.size) : [];
-  const placeRows: Array<[string, string]> = [];
-  if (isFeatureOn('size-info') && product.light)
-    placeRows.push(['빛', LIGHT_LABELS[product.light]]);
-  if (isFeatureOn('size-info') && product.placements?.length) {
-    placeRows.push(['어울리는 곳', product.placements.map((p) => PLACEMENT_LABELS[p]).join(', ')]);
-  }
-  const producer =
-    isFeatureOn('seller-store') && store && (store.intro || store.story) ? store : null;
-
-  // 켜진 기능이 하나도 없어도 고시 칸은 항상 그리므로 묶음 전체를 숨기지 않는다.
 
   return (
-    <div className="flex flex-col gap-8 pt-8">
+    <div className="flex flex-col gap-[34px] pt-[34px] empty:hidden">
       {guarantee && (
         <section
           aria-labelledby="guarantee-title"
@@ -286,56 +280,11 @@ export default function DetailExtras({
         </section>
       )}
 
-      {(size.length > 0 || placeRows.length > 0) && (
-        <Section id="size-title" title="크기와 어울리는 곳">
-          <Rows rows={[...size, ...placeRows]} />
-          <p
-            className="m-0 mt-2 p-0 text-sm font-normal"
-            style={{ color: 'var(--color-text-secondary)' }}
-          >
-            경매에서 고른 같은 품종이라 실물 크기는 조금 다를 수 있어요.
-          </p>
-        </Section>
-      )}
-
-      {producer && (
-        <Section id="producer-title" title="누가 골랐나요">
-          <p className="m-0 p-0 text-sm" style={{ fontWeight: 800 }}>
-            {producer.name}
-            {producer.region ? ` · ${producer.region}` : ''}
-            {producer.sinceYear ? ` · ${producer.sinceYear}년부터` : ''}
-          </p>
-          {producer.intro && <p className="m-0 mt-1 p-0 text-sm font-normal">{producer.intro}</p>}
-          {producer.story && (
-            <p
-              className="m-0 mt-2 line-clamp-4 p-0 text-sm font-normal text-ellipsis"
-              style={{ color: 'var(--color-text-secondary)', whiteSpace: 'pre-line' }}
-            >
-              {producer.story}
-            </p>
-          )}
-          <Link
-            href={`/store/${encodeURIComponent(product.storeId)}`}
-            style={{
-              color: 'var(--color-primary-dark)',
-              display: 'inline-block',
-              fontSize: 'var(--font-size-sm)',
-              fontWeight: 700,
-              marginTop: 8,
-            }}
-          >
-            판매자 화면 보기 →
-          </Link>
-        </Section>
-      )}
-
       <ReviewsSection productId={product.id} />
 
       {isFeatureOn('recommendations') && round && (
         <Recommendations product={product} round={round} />
       )}
-
-      <ProductNoticeSection product={product} storeName={store?.name ?? null} />
     </div>
   );
 }

@@ -24,9 +24,48 @@ export function getRoundAction(status: SaleRoundStatus): RoundAction | null {
   return null;
 }
 
+/** 예약하자마자 주문이 열리는 회차인지. 서버는 주문 시작 시각이 지난 판매 예정 회차를 바로 연다. */
+export function opensOnSchedule(round: Pick<SaleRound, 'schedule'>, nowMs: number): boolean {
+  return Date.parse(round.schedule.orderOpenAt) <= nowMs;
+}
+
+/**
+ * 예약한 뒤의 안내. 주문 시작이 지난 회차는 서버가 바로 열거나 마감하므로 다시 읽은 상태로 말한다.
+ * null은 예약은 됐지만 그 뒤 상태를 읽지 못한 것이다.
+ */
+export function scheduledMessage(status: SaleRoundStatus | null): string {
+  switch (status) {
+    case null:
+      return '회차를 예약했습니다. 주문이 열렸는지는 확인하지 못했으니 새로고침해서 확인해 주세요.';
+    case 'OPEN':
+      return '회차 주문을 바로 열었습니다.';
+    case 'CLOSED':
+      return '주문 마감 시각이 지나 회차가 바로 마감됐습니다.';
+    default:
+      return '회차를 판매 예정으로 예약했습니다.';
+  }
+}
+
 /** 서버는 작성 중·판매 예정이고 취소가 걸리지 않은 회차만 수정을 받는다. 그 밖에는 읽기 전용. */
 export function isRoundEditable(round: Pick<SaleRound, 'status' | 'cancellation'>): boolean {
   return (round.status === 'DRAFT' || round.status === 'SCHEDULED') && round.cancellation == null;
+}
+
+/**
+ * 조용히 다시 읽은 회차를 화면에 반영한다. 편집 화면은 회차가 바뀌면 입력을 처음부터 다시 채우므로,
+ * 고칠 수 있는 회차가 그대로면 이전 값을 유지해 저장 안내 등이 사라지지 않게 한다.
+ * 주문을 받는 회차는 수량이 늘 바뀔 수 있어 새 값으로 바꾼다.
+ */
+export function applyQuietRefresh(
+  current: SellerSaleRound | null,
+  latest: SellerSaleRound,
+): SellerSaleRound {
+  const unchanged =
+    current !== null &&
+    isRoundEditable(current) &&
+    current.status === latest.status &&
+    current.updatedAt === latest.updatedAt;
+  return unchanged ? current : latest;
 }
 
 /**
@@ -73,6 +112,23 @@ export function resolveRoundCancellationProgress(
   if (cancellation.status === 'LOCAL_FAILED') return 'STUCK';
   const leaseExpiresAt = Date.parse(cancellation.leaseExpiresAt ?? '');
   return Number.isFinite(leaseExpiresAt) && leaseExpiresAt > nowMs ? 'RUNNING' : 'STUCK';
+}
+
+/** 회차 목록 카드의 문제 상자에 쓸 말. 회차 취소가 멈췄으면 그 말이 제목이고, 배송 보류는 있을 때만 아래 줄에 쓴다. */
+export function describeRoundAttention(
+  round: Pick<SaleRound, 'status' | 'cancellation' | 'counters'>,
+  nowMs: number,
+): { title: string; detail: string | null; cancellationStuck: boolean } {
+  const heldOrderCount = round.counters.heldOrderCount;
+  const heldOrders = `배송 보류 ${heldOrderCount.toLocaleString()}건`;
+  if (resolveRoundCancellationProgress(round, nowMs) !== 'STUCK') {
+    return { title: heldOrders, detail: null, cancellationStuck: false };
+  }
+  return {
+    title: '회차 취소가 끝나지 않았어요',
+    detail: heldOrderCount > 0 ? heldOrders : null,
+    cancellationStuck: true,
+  };
 }
 
 /** 회차 취소 버튼 — 관리자 계정만 본다(사용자 결정). 멈춘 취소는 "다시 진행"으로 보인다. */

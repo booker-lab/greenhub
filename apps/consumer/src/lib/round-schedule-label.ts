@@ -76,6 +76,15 @@ export function formatRoundWeekdayPart(value: string): string | null {
   return `${day.weekday}요일 ${part}`;
 }
 
+/**
+ * 회차 경매를 부르는 이름. 경매 시각이 아침이 아니면 "아침"을 빼 옆에 적힌 시각과 어긋나지 않게 한다.
+ * 회차가 없거나 시각을 읽지 못하면 평소 일정대로 "아침 경매"다.
+ */
+export function roundAuctionLabel(auctionAt: string | null | undefined): string {
+  const part = auctionAt ? formatRoundWeekdayPart(auctionAt) : null;
+  return part && !part.endsWith('아침') ? '경매' : '아침 경매';
+}
+
 /** 그 시각을 읽는 한국 날짜. 자정·0시대는 전날로 읽는다(formatRoundTime과 같은 규칙). 잘못된 값이면 null. */
 function roundDayParts(value: string) {
   const date = new Date(value);
@@ -127,6 +136,66 @@ export function isRoundOrderClosed(
   if (round.status !== 'OPEN' && round.status !== 'SCHEDULED') return true;
   const closeAt = Date.parse(round.schedule.orderCloseAt);
   return Number.isFinite(closeAt) && closeAt <= nowMillis;
+}
+
+/**
+ * 자리가 모두 찼지만 주문 마감 시각은 남은 회차인지. 결제하지 않은 자리가 풀리면 서버가 다시 연다.
+ * 서버는 마감 시각이 지나도 사유를 CAPACITY로 두므로 시각도 함께 본다. 시각을 읽지 못하면 마감으로 본다.
+ */
+export function isRoundFull(
+  round: Pick<SaleRound, 'status' | 'schedule' | 'closeReason'>,
+  nowMillis: number,
+): boolean {
+  if (round.status !== 'CLOSED' || round.closeReason !== 'CAPACITY') return false;
+  return Date.parse(round.schedule.orderCloseAt) > nowMillis;
+}
+
+/** 도착 시각이 지났는지. 값을 읽지 못하면 아직이다. */
+export function isRoundDelivered(deliveryEndAt: string, nowMillis: number): boolean {
+  return Date.parse(deliveryEndAt) <= nowMillis;
+}
+
+/** 손님에게 말하는 회차의 때: 주문 시작 전 · 주문 받는 중 · 자리가 모두 참 · 주문 마감 · 배송 끝. */
+export type RoundPhase = 'scheduled' | 'open' | 'full' | 'closed' | 'delivered';
+
+/**
+ * 회차가 지금 어느 때인지. 홈·상품·상품 탭·장바구니·결제의 회차 안내는 모두 이 값으로 말을 고른다.
+ * 자리가 모두 찬 회차는 아직 마감이 아니다. 배송이 끝난 때는 주문이 끝난 뒤 도착 시각까지 지난 것이다.
+ */
+export function roundPhase(
+  round: Pick<SaleRound, 'status' | 'schedule' | 'closeReason'>,
+  nowMillis: number,
+): RoundPhase {
+  if (isRoundFull(round, nowMillis)) return 'full';
+  if (!isRoundOrderClosed(round, nowMillis)) {
+    return round.status === 'SCHEDULED' ? 'scheduled' : 'open';
+  }
+  return isRoundDelivered(round.schedule.deliveryEndAt, nowMillis) ? 'delivered' : 'closed';
+}
+
+/** 자리가 모두 찬 회차의 제목·설명·짧은 표시(버튼과 라벨). */
+export const ROUND_FULL_TITLE = '지금은 자리가 모두 찼어요';
+export const ROUND_FULL_DETAIL = '자리가 나면 다시 열려요. 이 화면이 저절로 바뀌어요.';
+export const ROUND_FULL_LABEL = '자리가 찼어요';
+/** 장바구니·결제에서 설명 앞에 붙인다. */
+export const ROUND_FULL_KEPT_NOTICE = '담은 상품은 그대로 남아 있어요.';
+
+/** 회차 이름 뒤에 붙이는 상태. 예: " · 주문 마감". 주문을 받는 중이거나 시작 전이면 비운다. */
+export function roundNameSuffix(phase: RoundPhase): string {
+  if (phase === 'full') return ` · ${ROUND_FULL_LABEL}`;
+  return phase === 'closed' || phase === 'delivered' ? ' · 주문 마감' : '';
+}
+
+/** 회차의 배송 줄. 배송이 끝난 회차에는 "~까지 문 앞 배송"처럼 앞으로 올 일로 읽히는 말을 쓰지 않는다. */
+export function roundDeliveryLine(deliveryEndAt: string, phase: RoundPhase): string {
+  const day = phase === 'delivered' ? formatRoundDay(deliveryEndAt) : null;
+  return day ? `배송일 ${day}` : formatRoundDeliveryPromise(deliveryEndAt);
+}
+
+/** 단계별 날짜의 "문 앞" 줄 값. 배송이 끝난 회차에는 "까지"를 붙이지 않는다. 읽지 못하면 null. */
+export function roundDeliveryStepTime(deliveryEndAt: string, phase: RoundPhase): string | null {
+  const time = formatRoundTime(deliveryEndAt);
+  return time && phase !== 'delivered' ? `${time}까지` : time;
 }
 
 /** 주문 시작 전 회차는 "이번 주"가 아니므로 제목을 나눈다. */

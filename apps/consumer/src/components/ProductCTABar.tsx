@@ -70,7 +70,7 @@ export default function ProductCTABar({
           {addToCartLabel}
         </Button>
         <Button
-          className="min-w-0 flex-1"
+          className="min-w-0 flex-1 px-1"
           size="lg"
           disabled={!canBuy}
           onClick={onBuyNow}

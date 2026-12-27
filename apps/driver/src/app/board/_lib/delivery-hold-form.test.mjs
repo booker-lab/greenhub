@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { MAX_REDELIVERY_FEE_KRW } from '@greenhub/shared';
 import {
+  CUSTOMER_FEE_PAYMENT_NOTICE,
   customerResponsibleFeeNotice,
   DEFAULT_REDELIVERY_FEE_KRW,
   DRIVER_HOLD_REASONS,
@@ -18,7 +20,6 @@ import {
   HOLD_WEATHER_DATE_REQUIRED_MESSAGE,
   holdResponsibilityAfterReasonChange,
   isRedeliveryFeeWithinLimit,
-  MAX_REDELIVERY_FEE_KRW,
   PRODUCT_DAMAGED_HOLD_NOTICE,
   parseRedeliveryFee,
   redeliveryFeeAfterResponsibilityChange,
@@ -93,22 +94,22 @@ test('책임과 재배송비가 맞거나 기상 보류면 안내 없이 저장�
   );
 });
 
-test('재배송비는 서버 상한(50,000원) 이하의 정수만 받고, 넘으면 저장을 막고 안내한다', () => {
-  assert.equal(MAX_REDELIVERY_FEE_KRW, 50_000);
-  assert.equal(HOLD_FEE_RANGE_HINT, '재배송비는 50,000원 이하의 정수로 입력해 주세요.');
+test('재배송비는 서버 상한(10,000원) 이하의 정수만 받고, 넘으면 저장을 막고 안내한다', () => {
+  assert.equal(MAX_REDELIVERY_FEE_KRW, 10_000);
+  assert.equal(HOLD_FEE_RANGE_HINT, '재배송비는 10,000원 이하의 정수로 입력해 주세요.');
   assert.equal(isRedeliveryFeeWithinLimit(null), true);
   assert.equal(isRedeliveryFeeWithinLimit(MAX_REDELIVERY_FEE_KRW), true);
   assert.equal(isRedeliveryFeeWithinLimit(MAX_REDELIVERY_FEE_KRW + 1), false);
   assert.equal(isRedeliveryFeeWithinLimit(1500.5), false);
   for (const reasonCode of NON_WEATHER) {
-    for (const redeliveryFee of [1, '3000', MAX_REDELIVERY_FEE_KRW, '50000']) {
+    for (const redeliveryFee of [1, '3000', MAX_REDELIVERY_FEE_KRW, '10000']) {
       assert.equal(
         deliveryHoldResponsibilityFeeHint({ reasonCode, customerResponsible: true, redeliveryFee }),
         null,
         String(redeliveryFee),
       );
     }
-    for (const redeliveryFee of [MAX_REDELIVERY_FEE_KRW + 1, '50001', 1500.5, '3000.5', '1e21']) {
+    for (const redeliveryFee of [MAX_REDELIVERY_FEE_KRW + 1, '10001', 1500.5, '3000.5', '1e21']) {
       assert.equal(
         deliveryHoldResponsibilityFeeHint({ reasonCode, customerResponsible: true, redeliveryFee }),
         HOLD_FEE_RANGE_HINT,
@@ -242,7 +243,7 @@ test('R-02. 금액은 천 단위로 구분해 원을 붙인다', () => {
   assert.equal(formatKrw(10000), '10,000원');
   assert.equal(formatKrw(3000), '3,000원');
   assert.equal(formatKrw(500), '500원');
-  assert.equal(formatKrw(MAX_REDELIVERY_FEE_KRW), '50,000원');
+  assert.equal(formatKrw(MAX_REDELIVERY_FEE_KRW), '10,000원');
 });
 
 test('R-02. 고객 책임이면 재배송비 칸 아래에 금액·재개 잠금·수정 불가를 알린다', () => {
@@ -305,6 +306,15 @@ test('R-02. 고객 책임이면 재배송비 칸 아래에 금액·재개 잠금
     customerResponsibleFeeNotice({ reasonCode: null, customerResponsible: true, redeliveryFee: 10000 }) ?? '',
     /10,000원/,
   );
+});
+
+test('재배송비가 있는 보류면 결제 안내가 손님에게 함께 간다고 금액 안내와 같은 조건에서 알린다', () => {
+  assert.equal(CUSTOMER_FEE_PAYMENT_NOTICE, '저장하면 손님에게 결제 안내가 함께 가요.');
+  const blockAt = holdModalSource.indexOf('{customerFeeNotice && (');
+  const block = holdModalSource.slice(blockAt, holdModalSource.indexOf('{responsibilityFeeHint && ('));
+  assert.match(block, /\{customerFeeNotice\}[\s\S]*\{CUSTOMER_FEE_PAYMENT_NOTICE\}/);
+  // 조건 없이 보이는 곳이 따로 없다.
+  assert.equal(holdModalSource.split('{CUSTOMER_FEE_PAYMENT_NOTICE}').length, 2);
 });
 
 test('R-02·R-09. 보류 창은 재배송비 칸 바로 아래에 고객 책임 안내를 두고, 도움말은 낱말 단위로 줄을 바꾼다', () => {

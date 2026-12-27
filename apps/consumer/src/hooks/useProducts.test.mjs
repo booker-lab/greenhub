@@ -425,15 +425,14 @@ test('refetch trigger가 fetch effect에 연결되어 dead tick이 아니다', (
 });
 
 test('search 화면은 상품 조회 실패에 실제 동작하는 retry를 제공한다', () => {
-  assert.match(sephotoSource, /const\s*\{\s*products,\s*loading,\s*error,\s*refetch\s*\}\s*=\s*useProducts\(\)/);
-  assert.match(sephotoSource, /data-testid="products-retry"/);
-  assert.match(sephotoSource, /onClick=\{refetch\}/);
-  assert.match(sephotoSource, /다시 시도/);
+  // 실패했을 때의 버튼과 다시 읽은 결과는 components/LoadState.test.mjs가 실제로 눌러 확인한다.
+  assert.match(sephotoSource, /combineLoads\(productList, store\.load, saleRoundsLoad\(saleRounds\)\)/);
+  assert.match(sephotoSource, /<LoadState load=\{load\}>/);
 });
 
 test('search 화면은 h1이 있고, 결과 없음은 조회 실패와 겹치지 않으며 다음 행동 버튼을 늘 둔다', () => {
   assert.match(sephotoSource, /<h1 className="sr-only">상품 검색<\/h1>/);
-  assert.match(sephotoSource, /!loading && !error && hasQuery && filtered\.length === 0/);
+  assert.ok(sephotoSource.indexOf('<LoadState load={load}>') < sephotoSource.indexOf('hasQuery && filtered.length === 0'));
   assert.match(sephotoSource, /에 맞는 상품이 없어요\./);
   assert.doesNotMatch(sephotoSource, /검색 결과가 없습니다/);
   // 상품 요청 상자(product-request 토글) 밖에 둔다: 토글이 꺼져도 둘러보기 버튼은 있다.

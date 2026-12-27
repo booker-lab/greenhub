@@ -40,7 +40,12 @@ export interface RoundCartItem extends CartItem {
 
 export type CartItemInput = Omit<CartItem, 'quantity'> & { quantity?: number };
 
-export type CartAddFailureReason = 'different_round' | 'incompatible_cart' | 'invalid_item';
+export type CartAddFailureReason =
+  | 'different_round'
+  | 'incompatible_cart'
+  | 'invalid_item'
+  /** 브라우저 저장소에 쓰지 못했다. 저장된 장바구니는 그대로다. */
+  | 'storage_failed';
 
 export type CartAddResult =
   | { ok: true; items: CartItem[] }
@@ -204,6 +209,18 @@ function isSameCartItem(left: CartItem, right: CartItem) {
   return !isRoundCartItem(left) && !isRoundCartItem(right) && left.productId === right.productId;
 }
 
+/** 이 상품을 담으면 옵션이 바뀌는, 이미 담아 둔 같은 회차 상품. 없으면 null. */
+export function cartItemWithOtherOption(
+  items: readonly CartItem[],
+  input: RoundCartItem,
+): RoundCartItem | null {
+  const optionKey = (item: RoundCartItem) => [...(item.optionChoiceIds ?? [])].sort().join();
+  const existing = items.find((item) => isSameCartItem(item, input));
+  return existing && isRoundCartItem(existing) && optionKey(existing) !== optionKey(input)
+    ? existing
+    : null;
+}
+
 export function addCartItem(currentValue: CartItem[], input: CartItemInput): CartAddResult {
   const current = normalizeCartArray(currentValue);
   const inputValue = { ...input, quantity: input.quantity ?? 1 };
@@ -307,14 +324,65 @@ export function subtractStoredPaidLines(paidLines: readonly PurchaseLine[]): voi
   }
 }
 
+/** 지금 저장된 장바구니. 화면이 그려진 뒤 다른 탭에서 바뀐 것까지 읽는다. */
+export function readStoredCart(): CartItem[] {
+  return getSnapshot();
+}
+
+/** 담은 결과를 저장한다. 저장하지 못하면 저장된 장바구니를 그대로 두고 담지 못했다고 답한다. */
+function persistAdded(result: CartAddResult, current: CartItem[]): CartAddResult {
+  if (!result.ok) return result;
+  try {
+    persist(result.items);
+    return result;
+  } catch {
+    return { ok: false, reason: 'storage_failed', items: current };
+  }
+}
+
+/**
+ * 저장된 장바구니를 다시 읽어 그 회차 상품만 비운다. 그 사이 다른 탭에서 다른 회차 상품으로 바뀌었으면 그대로 두고,
+ * 화면만 저장된 내용에 맞춘다. 저장하지 못하면 비우지 않은 채로 둔다(새 회차 상품을 담을 때 다시 비운다).
+ */
+export function clearStoredRound(roundId: string): void {
+  const current = getSnapshot();
+  const left = current.filter((item) => item.roundId !== roundId);
+  try {
+    if (left.length < current.length) persist(left);
+    else emitChange();
+  } catch {}
+}
+
+/**
+ * 저장된 장바구니를 다시 읽어 아직 그 회차 상품뿐이면 새 상품 하나로 바꾼다. 비우기와 담기를 한 번에 저장해,
+ * 저장하지 못해도 빈 장바구니가 남지 않는다. 그 사이 바뀌었으면 건드리지 않고 null이다.
+ */
+export function replaceStoredRound(roundId: string, item: CartItemInput): CartAddResult | null {
+  const current = getSnapshot();
+  if (current.length === 0 || current.some((held) => held.roundId !== roundId)) {
+    emitChange();
+    return null;
+  }
+  return persistAdded(addCartItem([], item), current);
+}
+
+const subscribeNothing = () => () => {};
+
+/** 이 기기에 저장된 장바구니를 읽었는지. 서버가 만든 첫 화면은 담은 상품을 알 수 없어 false다. */
+export function useCartReady(): boolean {
+  return useSyncExternalStore(
+    subscribeNothing,
+    () => true,
+    () => false,
+  );
+}
+
 export function useCart() {
   const items = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
   const addItem = useCallback((item: CartItemInput): CartAddResult => {
     const current = getSnapshot();
-    const result = addCartItem(current, item);
-    if (result.ok) persist(result.items);
-    return result;
+    return persistAdded(addCartItem(current, item), current);
   }, []);
 
   const removeItem = useCallback((productId: string) => {

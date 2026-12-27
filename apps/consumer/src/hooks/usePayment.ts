@@ -19,8 +19,10 @@ import {
 } from '@/lib/checkout-hold-limit';
 import {
   CHECKOUT_PAYMENT_UNAVAILABLE_MESSAGE,
+  CheckoutMessageError,
   checkoutPaymentErrorMessage,
-  ORDER_CREATE_FAILED_MESSAGE,
+  orderCreateRejectionMessage,
+  PAYMENT_WINDOW_FAILED_MESSAGE,
 } from '@/lib/checkout-messages';
 import { purchaseLines } from '@/lib/checkout-purchase';
 import {
@@ -59,6 +61,7 @@ import {
   type PortonePaymentMethod,
   readPortonePaymentConfiguration,
 } from '@/lib/portone-config';
+import { randomUuid } from '@/lib/random-uuid';
 import {
   checkPreviousPayment,
   PREVIOUS_PAYMENT_UNCHECKED_MESSAGE,
@@ -143,9 +146,14 @@ const MAX_IDENTIFIER_LENGTH = 128;
 const UNSAFE_IDENTIFIER_CHARACTERS = '/?#\\';
 // 결제 전 확인에 실패하면 화면에 보일 고객 문구(해요체).
 const ROUND_AMOUNT_UNCHECKED_MESSAGE =
-  '결제 금액을 확인하지 못했어요. 장바구니에서 다시 결제해 주세요.';
+  '결제 금액을 확인하지 못했어요. 상품을 다시 골라 결제해 주세요.';
 const ORDER_RESPONSE_UNCHECKED_MESSAGE =
   '결제 정보를 확인하지 못해 결제를 시작하지 않았어요. 잠시 후 다시 시도해 주세요.';
+
+/** 결제 모듈을 받는다. 한 번 받으면 다시 내려받지 않고, 실패하면 다음에 부를 때 다시 받는다. */
+function loadPaymentModule() {
+  return import('@portone/browser-sdk/v2');
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -196,31 +204,31 @@ function prepareRoundOrderRequest(
 ): PreparedOrderRequest {
   const { orderRequest, roundItems, storeId } = options;
   if (roundItems.length === 0) {
-    throw new Error('결제할 상품이 없어요. 장바구니에서 다시 결제해 주세요.');
+    throw new CheckoutMessageError('결제할 상품이 없어요. 상품을 다시 골라 결제해 주세요.');
   }
   if (!roundItems.every((item) => isValidRoundPaymentItem(item, storeId))) {
-    throw new Error('상품 정보를 확인하지 못했어요. 장바구니에서 다시 결제해 주세요.');
+    throw new CheckoutMessageError('상품 정보를 확인하지 못했어요. 상품을 다시 골라 결제해 주세요.');
   }
 
   const firstItem = roundItems[0];
   if (!firstItem || roundItems.some((item) => item.roundId !== firstItem.roundId)) {
-    throw new Error('같은 회차 상품만 함께 결제할 수 있어요.');
+    throw new CheckoutMessageError('같은 회차 상품만 함께 결제할 수 있어요.');
   }
   const roundItemIds = roundItems.map((item) => item.roundItemId);
   if (new Set(roundItemIds).size !== roundItemIds.length) {
-    throw new Error('같은 상품이 두 번 담겨 있어요. 장바구니에서 확인해 주세요.');
+    throw new CheckoutMessageError('같은 상품이 두 번 담겨 있어요. 장바구니에서 확인해 주세요.');
   }
 
   const expectedAmount = roundItems.reduce((sum, item) => {
     // 옵션을 고른 상품은 옵션 금액을 더한 price, 아니면 price === roundPrice.
     const subtotal = item.price * item.quantity;
     if (!Number.isSafeInteger(subtotal) || subtotal < 0) {
-      throw new Error(ROUND_AMOUNT_UNCHECKED_MESSAGE);
+      throw new CheckoutMessageError(ROUND_AMOUNT_UNCHECKED_MESSAGE);
     }
     return sum + subtotal;
   }, 0);
   if (!Number.isSafeInteger(expectedAmount) || expectedAmount <= 0) {
-    throw new Error(ROUND_AMOUNT_UNCHECKED_MESSAGE);
+    throw new CheckoutMessageError(ROUND_AMOUNT_UNCHECKED_MESSAGE);
   }
 
   return {
@@ -270,10 +278,10 @@ function prepareOrderRequest(
 
 function readOrderPaymentResponse(value: unknown, expectedAmount?: number): OrderPaymentResponse {
   if (!isRecord(value) || !isSafeIdentifier(value.orderId)) {
-    throw new Error(ORDER_RESPONSE_UNCHECKED_MESSAGE);
+    throw new CheckoutMessageError(ORDER_RESPONSE_UNCHECKED_MESSAGE);
   }
   if ('paymentId' in value && value.paymentId !== value.orderId) {
-    throw new Error(ORDER_RESPONSE_UNCHECKED_MESSAGE);
+    throw new CheckoutMessageError(ORDER_RESPONSE_UNCHECKED_MESSAGE);
   }
 
   const parameters = value.portonePaymentParams;
@@ -283,14 +291,14 @@ function readOrderPaymentResponse(value: unknown, expectedAmount?: number): Orde
     !isMoney(parameters.amount) ||
     parameters.amount <= 0
   ) {
-    throw new Error(ORDER_RESPONSE_UNCHECKED_MESSAGE);
+    throw new CheckoutMessageError(ORDER_RESPONSE_UNCHECKED_MESSAGE);
   }
   if ('paymentId' in parameters && parameters.paymentId !== value.orderId) {
-    throw new Error(ORDER_RESPONSE_UNCHECKED_MESSAGE);
+    throw new CheckoutMessageError(ORDER_RESPONSE_UNCHECKED_MESSAGE);
   }
   if (expectedAmount !== undefined && parameters.amount !== expectedAmount) {
-    throw new Error(
-      '결제 금액이 장바구니와 달라 결제를 시작하지 않았어요. 장바구니에서 다시 확인해 주세요.',
+    throw new CheckoutMessageError(
+      '결제 금액이 화면과 달라 결제를 시작하지 않았어요. 상품과 금액을 다시 확인해 주세요.',
     );
   }
 
@@ -371,6 +379,11 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
   );
   const screenGone = useScreenGone();
 
+  // 결제 모듈은 화면이 열릴 때 미리 받는다. 여기서 실패해도 결제를 누를 때 다시 받으므로 알리지 않는다.
+  useEffect(() => {
+    loadPaymentModule().catch(() => undefined);
+  }, []);
+
   function forgetAttempt() {
     paymentAttemptId.current = null;
     paymentAttemptFingerprint.current = null;
@@ -416,6 +429,7 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
     setCheckoutHoldLimited(false);
     setPreviousPaymentUnchecked(false);
     setAlreadyPaid(null);
+    setRoundOrderClosed(false);
     setError(null);
     const isRoundOrder = options.roundItems !== undefined;
     const attemptStorage = isRoundOrder ? (readBrowserPaymentContext()?.storage ?? null) : null;
@@ -440,14 +454,23 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
         configuration = readPortonePaymentConfiguration(options.paymentMethod);
       } catch {
         // 결제 설정 오류 원문 대신 고객 문구를 보인다.
-        throw new Error(CHECKOUT_PAYMENT_UNAVAILABLE_MESSAGE);
+        throw new CheckoutMessageError(CHECKOUT_PAYMENT_UNAVAILABLE_MESSAGE);
       }
+      const firstRequest = prepareOrderRequest(options, '').body;
+      // 결제 모듈을 받은 뒤에만 주문을 만든다. 주문부터 만들면 결제할 수 없는데 수량과 배송지가 잡힌다.
+      let PortOne: Awaited<ReturnType<typeof loadPaymentModule>>;
+      try {
+        PortOne = await loadPaymentModule();
+      } catch {
+        throw new CheckoutMessageError(PAYMENT_WINDOW_FAILED_MESSAGE);
+      }
+      if (abandoned()) return;
       const fingerprint = checkoutAttemptFingerprint(
         options.storeId,
-        prepareOrderRequest(options, '').body as unknown as Record<string, unknown>,
+        firstRequest as unknown as Record<string, unknown>,
       );
       const beginNewAttempt = () => {
-        const id = crypto.randomUUID();
+        const id = randomUuid();
         paymentAttemptId.current = id;
         paymentAttemptFingerprint.current = fingerprint;
         saveCheckoutAttempt(attemptStorage, { id, fingerprint, savedAt: Date.now() });
@@ -539,7 +562,7 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
         }
         // 앞 결제가 됐는지 모른다. 새로 주문하면 두 번 결제될 수 있어 멈춘다.
         setPreviousPaymentUnchecked(true);
-        throw new Error(PREVIOUS_PAYMENT_UNCHECKED_MESSAGE);
+        throw new CheckoutMessageError(PREVIOUS_PAYMENT_UNCHECKED_MESSAGE);
       }
       if (!res.ok) {
         const paidAttempt = isRoundOrder
@@ -560,22 +583,21 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
         // 회차 주문 창이 닫혀 거절되면(예약·주문을 만들지 않는다) 화면이 마감 안내로 바꿀 수 있게 알린다.
         if (options.roundItems !== undefined && isRoundOrderClosedRejection(res.status, body)) {
           setRoundOrderClosed(true);
-          throw new Error(ROUND_ORDER_CLOSED_MESSAGE);
+          throw new CheckoutMessageError(ROUND_ORDER_CLOSED_MESSAGE);
         }
         // 결제를 마치지 않은 이전 시도가 예약 한도를 채워 거절되면(예약·주문을 만들지 않는다)
         // 언제 다시 결제할 수 있는지와 주문 내역으로 가는 길을 보이도록 알린다(C-02).
         if (options.roundItems !== undefined && isCheckoutHoldLimitRejection(res.status, body)) {
           setCheckoutHoldLimited(true);
-          throw new Error(CHECKOUT_HOLD_LIMIT_MESSAGE);
+          throw new CheckoutMessageError(CHECKOUT_HOLD_LIMIT_MESSAGE);
         }
-        throw new Error(body.message ?? ORDER_CREATE_FAILED_MESSAGE);
+        throw new CheckoutMessageError(orderCreateRejectionMessage(body));
       }
       const payment = readOrderPaymentResponse(await res.json(), prepared.expectedAmount);
       setOrderId(payment.orderId);
       if (checkoutStart.current) attachCheckoutOrder(checkoutStart.current.id, payment.orderId);
 
       transition('paying');
-      const PortOne = await import('@portone/browser-sdk/v2');
       // 결제창을 열기 직전 확인. 여기부터 requestPayment까지는 기다리는 일이 없어야 한다.
       if (abandoned()) return;
       // 모바일은 같은 탭에서 결제사로 이동했다가 redirectUrl로 돌아온다(PC는 그대로 Promise).
@@ -617,7 +639,7 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
         // PG 원문 코드("[PAY_PROCESS_CANCELED] …")는 화면에 쓰지 않고 고객 문구로 바꾼다.
         const notice = paymentFailureNotice(response);
         failureKind = notice.kind;
-        throw new Error(notice.message);
+        throw new CheckoutMessageError(notice.message);
       }
 
       transition('done');

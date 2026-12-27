@@ -1,10 +1,13 @@
 import { ServiceUnavailableException } from '@nestjs/common';
-import { isOrderCancellationInProgress } from '../../orders/order-cancellation-state';
+import {
+  FINALIZATION_REFUND_OWNER,
+  isOrderCancellationInProgress,
+} from '../../orders/order-cancellation-state';
 import { isPortoneIdempotencyKeyShape } from '../portone.client';
 
 type OrderRecord = Record<string, any>;
 
-export const FINALIZATION_REFUND_OWNER = 'payment-finalization';
+export { FINALIZATION_REFUND_OWNER };
 
 export type FinalizationRefundReasonClass =
   | 'amount_mismatch'

@@ -48,13 +48,27 @@ function sortedJson(value: unknown): unknown {
   return value;
 }
 
+/** 글 하나를 64비트 값으로 줄인다(cyrb53의 두 갈래). 같은 글인지 가리는 데만 쓰고 보안에는 쓰지 않는다. */
+function digest(text: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ code, 2654435761);
+    h2 = Math.imul(h2 ^ code, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return [h2, h1].map((half) => (half >>> 0).toString(16).padStart(8, '0')).join('');
+}
+
 /**
  * 주문 요청 본문에서 결제 시도 ID를 뺀 내용의 지문. 서버 중복 판정(payloadHash)보다 엄격하게(원문 그대로)
- * 비교해, 지문이 같으면 서버도 같은 내용으로 본다.
+ * 비교해, 지문이 같으면 서버도 같은 내용으로 본다. 탭 저장소에 남는 값이라 주소·연락처는 담지 않는다.
  */
 export function checkoutAttemptFingerprint(storeId: string, body: Record<string, unknown>): string {
   const { clientOrderRequestId: _omit, ...rest } = body;
-  return JSON.stringify(sortedJson({ storeId, body: rest }));
+  return digest(JSON.stringify(sortedJson({ storeId, body: rest })));
 }
 
 /** 같은 내용으로 이 탭에 남긴 결제 시도 ID. 없거나 내용이 다르거나 오래됐으면 null이다. */

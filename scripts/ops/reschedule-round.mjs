@@ -14,7 +14,8 @@
  *                     요일 구조(예: 일요일 개방·월요일 경매·화요일 배송)를 지키려면 7의 배수를 쓴다.
  *   ROUND_SCHEDULE    reschedule에서 ROUND_SHIFT_DAYS와 둘 중 하나만. 한국 시간 5개를 |로 구분:
  *                     주문시작|주문마감|경매|배송시작|배송종료(각 'YYYY-MM-DD HH:mm'). API와 같은 순서 규칙.
- *   ROUND_NAME        선택. 새 회차 이름(40자 이하). 이름에 배송 날짜가 들어 있을 때 같이 바꾼다.
+ *   ROUND_NAME        새 회차 이름(40자 이하). 지금 이름에 날짜('1월 26일', '1/26')가 있으면 꼭 적는다.
+ *                     그대로 둘 때는 지금 이름을 똑같이 적는다. 날짜가 없는 이름이면 비워도 된다.
  *   GOOGLE_APPLICATION_CREDENTIALS  서비스 계정 키 경로. project_id가 운영(green-e4fe3)이 아니면 거부한다.
  *
  * 인자: --detail  로컬 실행 전용 상세 출력(매장·회차 id 앞 8자). GITHUB_ACTIONS·CI 환경에서는 거부한다.
@@ -27,6 +28,7 @@
  *   - 주문 시작 시각이 이미 지났음(API 자동 상태 계산이 OPEN으로 보는 회차는 미루지 않는다)
  *   - 예약·주문 사용량이 있음(손님이 본 일정을 뒤에서 바꾸지 않는다)
  *   - 새 주문 시작이 지금 이전이거나 기존 주문 시작보다 이르면(미루기 도구이지 앞당기기 도구가 아니다)
+ *   - 지금 이름에 날짜가 있는데 ROUND_NAME이 비어 있음(손님 화면에 옛 날짜가 남는다)
  *   - 새 이름이 같은 매장의 살아 있는 다른 회차 이름과 같음
  * 성공하면 auditLogs에 sale_round.rescheduled_by_owner_maintenance(변경 전·후 일정·이름)를 남긴다.
  */
@@ -66,6 +68,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const EDITABLE_STATUSES = Object.freeze(['DRAFT', 'SCHEDULED']);
 const LIVE_ROUND_STATUSES = Object.freeze(['DRAFT', 'SCHEDULED', 'OPEN', 'CLOSED']);
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** 회차 이름에 든 날짜: '1월 26일', '1/26'. */
+const NAME_DATE_PATTERN = /\d{1,2}\s*월\s*\d{1,2}\s*일|(?<!\d)\d{1,2}\/\d{1,2}(?!\d)/;
 
 export class RescheduleRoundError extends Error {}
 
@@ -215,6 +220,13 @@ export function planReschedule({ round, inputs, nowMillis }) {
   const nextOpen = scheduleMillis(schedule.orderOpenAt);
   if (nextOpen <= currentOpen) {
     throw new RescheduleRoundError('새 주문 시작이 기존보다 늦어야 합니다(미루기만 합니다).');
+  }
+
+  if (!inputs.name && NAME_DATE_PATTERN.test(round.name ?? '')) {
+    throw new RescheduleRoundError(
+      `회차 이름 "${round.name}"에 날짜가 있어 일정만 바꾸지 않습니다. ROUND_NAME에 새 이름을 적으세요` +
+        `(새 배송 시작: ${formatKst(schedule.deliveryStartAt)}). 이름을 그대로 두려면 지금 이름을 똑같이 적으세요.`,
+    );
   }
 
   const update = { schedule };

@@ -3,8 +3,8 @@
 /**
  * 사진 업로드 대기열의 브라우저 연결: IndexedDB 저장소·실행기 하나·화면 갱신 알림·화면용 훅.
  *
- * - 저장소를 쓸 수 없으면(IndexedDB 없음·차단) 모든 함수가 "대기열 없음"으로 조용히 끝난다.
- *   화면은 그때 예전 동작·예전 안내로 남는다.
+ * - 휴대폰 저장소를 쓸 수 없으면(IndexedDB 없음·차단·가득 참) 새 사진은 앱 메모리에만 두고 같은 실행기로
+ *   보낸다. 화면은 앱을 닫지 말라고 알린다(isPendingPhotoMemoryOnly).
  * - Service Worker·Background Sync는 쓰지 않는다(iOS에 SyncManager가 없고, 토큰을 SW·IDB에 두지 않는다).
  *   실행은 앱이 열려 있는 동안 PendingPhotoUploader가 맡고, 토큰은 실행마다 getSession()으로 새로 받는다.
  */
@@ -13,9 +13,14 @@ import { isSafeApiPathSegment } from '@greenhub/shared';
 import { toast } from '@greenhub/ui/components/toast';
 import { getSession } from 'next-auth/react';
 import { useEffect, useState } from 'react';
+import { TOAST_WARNING } from '@/components/app-toaster';
 import { apiFetch, apiRead } from '@/lib/api';
+import { probedAccessToken, requestSessionRecheck } from '@/lib/session-refresh';
 import { rememberCompletedOrder } from '../../_lib/recent-completion';
+import { finishAttachedPhotoDelivery } from './attached-photo-finish';
 import {
+  keepKnownPendingPhotos,
+  PENDING_PHOTO_BACKOFF_MS,
   PENDING_PHOTO_MESSAGES,
   type PendingPhotoEntry,
   type PendingPhotoSummary,
@@ -27,10 +32,25 @@ import {
   type PendingPhotoLockManager,
   type PendingPhotoRunner,
   type PendingPhotoRunResult,
-  type PendingPhotoStoreIdRead,
+  type PendingPhotoOrderRead,
 } from './pending-photo-runner';
-import { createIndexedDbPendingPhotoStore, type PendingPhotoStore } from './pending-photo-store';
-import { readDriverOrderStoreId } from './photo-upload-policy';
+import {
+  createFallbackPendingPhotoStore,
+  createIndexedDbPendingPhotoStore,
+  type FallbackPendingPhotoStore,
+  type PendingPhotoAddResult,
+  pendingPhotoEntryKey,
+} from './pending-photo-store';
+import {
+  deliveryCompletedMessage,
+  deliveryPhotoFailedMessage,
+  type PhotoOrderSummary,
+} from './photo-order-summary';
+import {
+  readDriverOrderHoldAt,
+  readDriverOrderStatus,
+  readDriverOrderStoreId,
+} from './photo-upload-policy';
 
 const CHANNEL_NAME = 'greenhub-driver-pending-photos';
 
@@ -41,9 +61,12 @@ const changeListeners = new Set<Listener>();
 const kickListeners = new Set<Listener>();
 const completedListeners = new Set<CompletedListener>();
 
-let storeSingleton: PendingPhotoStore | null | undefined;
-let runnerSingleton: PendingPhotoRunner | null | undefined;
+let storeSingleton: FallbackPendingPhotoStore | null | undefined;
+let runnerSingleton: PendingPhotoRunner | undefined;
 let channel: BroadcastChannel | null | undefined;
+
+// 알림에 쓸 "어느 집". 주소는 휴대폰에 저장하지 않고 이 탭의 메모리에만 둔다(앱을 다시 켜면 주소 없이 알린다).
+const summaryByOrderId = new Map<string, PhotoOrderSummary>();
 
 function emit(listeners: Set<Listener>) {
   for (const listener of [...listeners]) {
@@ -76,31 +99,39 @@ function notifyChanged() {
   }
 }
 
-/** 브라우저 IndexedDB 저장소. 쓸 수 없으면 null. */
-export function getPendingPhotoStore(): PendingPhotoStore | null {
+/** 이 탭의 대기열 저장소(IndexedDB, 못 쓰면 메모리). 서버 렌더에서는 null. */
+export function getPendingPhotoStore(): FallbackPendingPhotoStore | null {
   if (storeSingleton !== undefined) return storeSingleton;
+  if (typeof window === 'undefined') return null;
+  let factory: IDBFactory | undefined;
   try {
-    const factory = typeof window === 'undefined' ? undefined : window.indexedDB;
-    storeSingleton = factory ? createIndexedDbPendingPhotoStore(factory) : null;
+    factory = window.indexedDB;
   } catch {
     // 접근 자체가 SecurityError를 던지는 환경(저장소 차단).
-    storeSingleton = null;
   }
+  storeSingleton = createFallbackPendingPhotoStore(
+    factory ? createIndexedDbPendingPhotoStore(factory) : null,
+  );
   return storeSingleton;
 }
 
-async function readStoreIdForQueue(
-  orderId: string,
-  token: string,
-): Promise<PendingPhotoStoreIdRead> {
+async function readOrderForQueue(orderId: string, token: string): Promise<PendingPhotoOrderRead> {
   try {
     const response = await apiRead(`/driver/orders/${encodeURIComponent(orderId)}`, token);
     if (response.status === 404) return { kind: 'absent' };
     if (response.status === 403) return { kind: 'authority' };
     if (response.status === 401) return { kind: 'unauthorized' };
     if (!response.ok) return { kind: 'unknown' };
-    const storeId = readDriverOrderStoreId(await response.json(), orderId);
-    return isSafeApiPathSegment(storeId) ? { kind: 'ok', storeId } : { kind: 'unknown' };
+    const payload: unknown = await response.json();
+    const storeId = readDriverOrderStoreId(payload, orderId);
+    return isSafeApiPathSegment(storeId)
+      ? {
+          kind: 'ok',
+          storeId,
+          status: readDriverOrderStatus(payload, orderId),
+          holdAt: readDriverOrderHoldAt(payload, orderId),
+        }
+      : { kind: 'unknown' };
   } catch {
     return { kind: 'unknown' };
   }
@@ -116,7 +147,12 @@ function browserLocks(): PendingPhotoLockManager | null {
 }
 
 function onCompleted(entry: PendingPhotoEntry) {
-  toast.add({ description: PENDING_PHOTO_MESSAGES.COMPLETED });
+  // 기사는 이미 다른 배송지를 보고 있을 수 있으므로 아는 만큼 어느 집인지 함께 알린다.
+  const summary = summaryByOrderId.get(entry.orderId);
+  summaryByOrderId.delete(entry.orderId);
+  toast.add({
+    description: summary ? deliveryCompletedMessage(summary) : PENDING_PHOTO_MESSAGES.COMPLETED,
+  });
   // 완료 직후 상세(404)가 "배송을 마친 주문이에요"로 안내하도록 같은 기억을 남긴다(R-01).
   rememberCompletedOrder({ orderId: entry.orderId, userId: entry.userId });
   for (const listener of [...completedListeners]) {
@@ -128,55 +164,66 @@ function onCompleted(entry: PendingPhotoEntry) {
   }
 }
 
-/** 브라우저 실행기 하나. 저장소를 쓸 수 없으면 null. */
+/** 멈춘 사진은 기사가 다시 찍거나 확인해야 한다. 다른 화면을 보고 있어도 알린다. */
+function onFailed(entry: PendingPhotoEntry) {
+  toast.add({
+    type: TOAST_WARNING,
+    description: deliveryPhotoFailedMessage(summaryByOrderId.get(entry.orderId) ?? null),
+  });
+}
+
+/** 브라우저 실행기 하나. 서버 렌더에서는 null. */
 export function getPendingPhotoRunner(): PendingPhotoRunner | null {
   if (runnerSingleton !== undefined) return runnerSingleton;
   const store = getPendingPhotoStore();
-  if (!store) {
-    runnerSingleton = null;
-    return null;
-  }
+  if (!store) return null;
   runnerSingleton = createPendingPhotoRunner({
     store,
     getSession: async () => {
       // 실행마다 새로 받는다. 토큰은 저장소에 두지 않는다.
       const session = await getSession({ broadcast: false });
       const user = session?.user;
+      // 갱신 응답을 잃어 옛 토큰을 받았으면 앱의 세션 유지가 유예 안에 다시 확인한다(동시에 청해도 하나로 묶인다).
+      if (probedAccessToken(user) === null) requestSessionRecheck();
       if (!user?.id || !user.accessToken || user.tokenError) return null;
       return { userId: user.id, accessToken: user.accessToken };
     },
     post: (path, token, init) => apiFetch(path, token, init),
-    readStoreId: readStoreIdForQueue,
+    readOrder: readOrderForQueue,
+    finishAttached: finishAttachedPhotoDelivery,
     now: () => Date.now(),
     random: () => Math.random(),
     isOnline: () => (typeof navigator === 'undefined' ? true : navigator.onLine !== false),
     locks: browserLocks(),
     onCompleted,
+    onFailed,
     onChanged: notifyChanged,
   });
   return runnerSingleton;
 }
 
-/** 항목을 대기열에 넣는다. 넣었으면 true이고 실행기를 깨운다. 저장소를 쓸 수 없으면 false. */
-export async function enqueuePendingPhoto(entry: PendingPhotoEntry): Promise<boolean> {
+/**
+ * 이 주문의 사진이 대기열에 없을 때만 넣고 실행기를 깨운다. 이미 있으면(다른 탭이 먼저 저장) 그 사진을 그대로 두고
+ * 'exists'. 휴대폰에 저장하지 못하면 앱 메모리에 두고, 넣지 못했으면 'failed'.
+ * summary는 완료·실패 알림에 쓸 "어느 집"이고 저장하지 않는다.
+ */
+export async function enqueuePendingPhoto(
+  entry: PendingPhotoEntry,
+  summary: PhotoOrderSummary | null,
+): Promise<PendingPhotoAddResult> {
   const store = getPendingPhotoStore();
-  if (!store) return false;
-  const saved = await store.put(entry);
-  if (!saved) return false;
+  if (!store) return 'failed';
+  const saved = await store.add(entry);
+  if (saved === 'failed') return 'failed';
+  if (summary) summaryByOrderId.set(entry.orderId, summary);
   notifyChanged();
   emit(kickListeners);
-  return true;
+  return saved;
 }
 
-/** 이 사용자·주문의 대기열 항목(사진 바이트 없이). 없거나 읽지 못하면 null. */
-export async function findPendingPhoto(
-  userId: string,
-  orderId: string,
-): Promise<PendingPhotoSummary | null> {
-  const store = getPendingPhotoStore();
-  if (!store) return null;
-  const entry = await store.get(pendingPhotoKey(userId, orderId));
-  return entry ? toPendingPhotoSummary(entry) : null;
+/** 이 사진이 휴대폰에 저장되지 못하고 앱 메모리에만 있는가. */
+export function isPendingPhotoMemoryOnly(userId: string, orderId: string): boolean {
+  return getPendingPhotoStore()?.isMemoryOnly(pendingPhotoKey(userId, orderId)) ?? false;
 }
 
 /** 이 주문의 사진을 지금 올린다(사진 화면·상세의 "지금 올리기"). 자동 실행과 같은 함수·잠금을 쓴다. */
@@ -190,8 +237,8 @@ export async function runPendingPhotoNow(orderId: string): Promise<PendingPhotoR
 }
 
 /**
- * 주문 조회(상세·목록)가 이 주문을 보류·수거 대기로 보였을 때 대기 중인 예전 사진을 멈춘다.
- * 보내는 중이면(이 탭·다른 탭) 건드리지 않는다. 저장소를 쓸 수 없으면 아무것도 하지 않는다.
+ * 화면의 주문(상세·목록)이 보류·수거 대기로 보일 때 부른다. 실행기가 주문을 서버에서 다시 읽어 정말 그러면
+ * 대기 중인 예전 사진을 멈춘다. 보내는 중이면(이 탭·다른 탭) 건드리지 않는다. 저장소를 쓸 수 없으면 아무것도 하지 않는다.
  */
 export async function failStalePendingPhoto(
   userId: string,
@@ -210,21 +257,18 @@ export async function runAllPendingPhotosNow(): Promise<void> {
   emit(kickListeners);
 }
 
-/** 멈춘(failed) 항목을 기사가 확인해 지운다. 기다리는 항목은 지우지 않는다. */
-export async function dismissPendingPhoto(userId: string, orderId: string): Promise<void> {
+/** 기사가 확인한 멈춘(failed) 사진을 지운다. 화면에 보인 그 사진만 지우고, 그 사이 바뀐 사진은 그대로 둔다. */
+export async function dismissPendingPhoto(photo: PendingPhotoSummary): Promise<void> {
   const store = getPendingPhotoStore();
-  if (!store) return;
-  const key = pendingPhotoKey(userId, orderId);
-  const entry = await store.get(key);
-  if (entry?.state !== 'failed') return;
-  await store.delete(key);
-  notifyChanged();
+  if (!store || photo.state !== 'failed') return;
+  if (await store.delete(pendingPhotoEntryKey(photo), photo.idempotencyKey)) notifyChanged();
 }
 
 /** 로그아웃: 이 기기의 대기열을 모두 지운다. */
 export async function clearPendingPhotoQueue(): Promise<void> {
   const store = getPendingPhotoStore();
   if (!store) return;
+  summaryByOrderId.clear();
   await store.clear();
   notifyChanged();
 }
@@ -267,17 +311,24 @@ export function usePendingPhotos(userId: string | null | undefined): PendingPhot
     }
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // 마지막으로 읽은 휴대폰 저장 항목. 읽기에 실패하면 올라간 것으로 보지 않고 이 상태를 그대로 보인다.
+    let saved: PendingPhotoSummary[] = [];
     const load = () => {
-      void store.list().then((entries) => {
+      void store.list().then(({ entries, unread }) => {
         if (!active) return;
         const mine = entries.filter((entry) => entry.userId === userId).map(toPendingPhotoSummary);
-        setView({ ready: true, entries: mine });
-        // 보내는 중 표시가 끝나면(닫힌 탭의 흔적) "대기"로 다시 그린다.
+        if (!unread) {
+          saved = mine.filter((entry) => !store.isMemoryOnly(pendingPhotoEntryKey(entry)));
+        }
+        const shown = unread ? keepKnownPendingPhotos(saved, mine) : mine;
+        setView((view) => ({ ready: view.ready || !unread, entries: shown }));
+        // 보내는 중 표시가 끝나면(닫힌 탭의 흔적) "대기"로 다시 그린다. 읽지 못했으면 잠시 뒤 다시 읽는다.
         clearTimeout(timer);
-        const leaseEnds = mine
+        const wakeAt = shown
           .filter((entry) => entry.state === 'sending')
           .map((entry) => entry.leaseUntil - Date.now());
-        if (leaseEnds.length > 0) timer = setTimeout(load, Math.max(1_000, Math.min(...leaseEnds)));
+        if (unread) wakeAt.push(PENDING_PHOTO_BACKOFF_MS[0]);
+        if (wakeAt.length > 0) timer = setTimeout(load, Math.max(1_000, Math.min(...wakeAt)));
       });
     };
     load();
@@ -304,8 +355,10 @@ export function usePendingPhotoCount(): number {
     if (!store) return;
     let active = true;
     const load = () => {
-      void store.list().then((entries) => {
-        if (active) setCount(entries.length);
+      void store.list().then(({ entries, unread }) => {
+        // 읽지 못했으면 알던 수를 줄이지 않는다.
+        if (active)
+          setCount((known) => (unread ? Math.max(known, entries.length) : entries.length));
       });
     };
     load();

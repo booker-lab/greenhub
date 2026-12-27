@@ -25,8 +25,8 @@
 - 비운영 readiness 통과
 - E2E 프로젝트 Firestore 인덱스 사전 검사(아래 4절)
 - chromium/mobile fixture seed·verify
-- 회차 직배송 Playwright 66건 실행
-- 66건 통과 뒤 세션 수명주기 Playwright 12건 실행
+- 회차 직배송 Playwright 68건 실행
+- 68건 통과 뒤 세션 수명주기 Playwright 12건 실행
 - 성공/실패와 무관한 fixture cleanup
 
 과거 성공 run은 새 출시 후보 SHA의 통과 증거를 대신하지 않는다.
@@ -39,6 +39,7 @@
 - 브랜치 없는 exact Preview는 Vercel의 **브랜치 미지정 Preview env**를 쓴다. driver 프로젝트의 이 env에는 `ROUND_DIRECT_E2E_ENABLED=true`, GitHub `round-direct-e2e`와 같은 `ROUND_DIRECT_E2E_SHARED_SECRET`, `ROUND_DIRECT_E2E_DRIVER_EMAIL_{CHROMIUM,MOBILE}`과 같은 `ROUND_DIRECT_E2E_DRIVER_EMAILS`가 있어야 한다. fixture는 매 실행 GitHub secret의 이메일로 계정을 만들므로 허용목록과 어긋나면 driver 로그인이 API 호출 전에 거부된다.
 - workflow 입력값은 지정 SHA와 세 deployment ID(`dpl_…`)다. 배포 metadata 확인은 GitHub Environment secret `ROUND_DIRECT_E2E_VERCEL_READ_TOKEN`을 쓰며, 토큰이 만료되면 세 앱 모두 `VERCEL_API_HTTP_403`으로 실행 전에 멈춘다.
 - API는 스테이징(`ROUND_DIRECT_E2E_API_ORIGIN`)이며 `main`에서만 배포된다. API 변경은 병합 뒤 스테이징 배포 성공을 확인한 다음 실행한다.
+- readiness가 스테이징 API `/health`의 commit을 읽는다. 지정 SHA와 같거나, 두 commit 사이에 API 이미지를 바꾸는 입력(`apps/api`·`packages/shared`·lockfile·`Dockerfile` 등, 목록은 `scripts/check-round-direct-e2e-readiness.mjs`의 `API_SOURCE_PATHS`) 차이가 없을 때만 통과한다. 다르거나 확인하지 못하면 `STAGING_API_SOURCE_MISMATCH`·`STAGING_API_REVISION_UNKNOWN`으로 멈춘다. 스크립트는 지정 SHA의 것을 쓰므로 이 확인이 생기기 전 SHA로 돌리면 확인하지 않는다. 그때는 사람이 스테이징 commit을 대조한다.
 
 ## 3. 필수 E2E mode
 
@@ -60,7 +61,8 @@ API/runner에서 다음 의미가 유지돼야 한다.
 - 세 Preview deployment SHA는 `ROUND_DIRECT_E2E_EXPECTED_SHA`와 일치해야 한다.
 - fixture namespace는 실행 ID와 Playwright project(`chromium`/`mobile`)를 포함한다.
 - chromium과 mobile은 계정·store·round·상품·주문·사진 metadata를 공유하지 않는다.
-- fixture가 만든 정확한 문서/Storage 객체만 manifest에 기록하고 cleanup한다.
+- fixture가 만든 정확한 문서/Storage 객체만 manifest에 기록하고 cleanup한다. 소비자 결제 시험이 화면에서 만든 주문은 manifest에 없으므로, cleanup이 이번 실행 fixture 가게의 주문과 그 주문 ID로 남은 기록(결제·자리 예약·알림·법정 기록 등)을 찾아 함께 지운다. 판매자·기사 시험이 시드 주문을 움직여 남긴 알림·발송·정산 기록도 이번 실행의 주문 ID로 찾아 지운다. 날짜별 주문 번호 채번(`orderCounters`)은 공용이라 남긴다.
+- fixture 회차의 배송 시간대는 실행 시각과 관계없이 한국 시각 같은 날 09~18시다.
 - 운영 store·운영 주문·운영 bucket 경로는 seed·cleanup 대상이 아니다.
 
 ### 4.1 E2E 프로젝트 Firestore 인덱스
@@ -100,6 +102,8 @@ E2E provider mode는 `stub`이다.
 - 실제 PortOne 결제 조회·환불을 호출하지 않는다.
 - 실제 ALIGO 알림톡·SMS를 발송하지 않는다.
 - 실제 provider 비밀키를 테스트 결과·artifact·로그에 기록하지 않는다.
+- 소비자 결제 시험은 브라우저 결제창과 PortOne 응답만 대역이고, 주문 만들기·결제 확인·취소·환불은 실제 화면과 API가 처리한다. API 대역은 고정 fixture 결제와, 회차 E2E fixture 가게(`round-direct-e2e-…-store`)에 새로 만든 주문만 주문 금액대로 결제된 것으로 답하고 나머지는 거절한다.
+- 새 주문을 확정하려면 이 대역이 들어 있는 API가 스테이징에 배포돼 있어야 한다.
 - provider mode가 비운영 조건을 충족하지 못하면 API가 안전하게 실패해야 한다.
 
 실제 ALIGO 심사 완료 후 수행할 격리 실제 발송 검증은 이 E2E stub 검증과 별개이며, 사용자 승인과 활성 출시 PLAN을 따른다.
@@ -110,7 +114,7 @@ E2E provider mode는 `stub`이다.
 - MIME은 `image/jpeg`, 최대 5MiB라는 API 계약을 지킨다.
 - 개인정보·위치 metadata가 없는 fixture를 사용한다.
 - Storage 객체는 실행별 허용 prefix 아래에만 생성한다.
-- cleanup은 manifest가 기록한 객체만 삭제한다.
+- Storage cleanup은 manifest가 기록한 객체만 삭제한다.
 
 ## 8. 실행 순서와 판정
 
@@ -118,19 +122,19 @@ E2E provider mode는 `stub`이다.
 
 1. 지정 SHA checkout 및 승인 확인
 2. 세 Preview deployment SHA 확인
-3. readiness 확인
+3. readiness 확인(스테이징 API commit 대조 포함, 2.1절)
 4. E2E 프로젝트 Firestore 인덱스 사전 검사(4.1절)
 5. chromium fixture seed → verify
 6. mobile fixture seed → verify
 7. `consumer-round-direct`, `seller-sale-rounds`, `driver-direct-delivery`를 chromium/mobile로 실행
-8. `expected=66`, `skipped=0`, `unexpected=0`, `flaky=0`, retries 0 확인
+8. `expected=68`, `skipped=0`, `unexpected=0`, `flaky=0`, retries 0 확인
 9. `auth-session-lifecycle`를 chromium/mobile로 실행하고 `expected=12`, `skipped=0`, `unexpected=0`, `flaky=0` 확인
 10. chromium/mobile cleanup
 11. cleanup 결과와 비민감 증거 artifact 확인
 
-최종 통과는 **Playwright 66건 성공만으로는 부족**하다. 양쪽 fixture cleanup까지 성공해야 한다.
+최종 통과는 **Playwright 68건 성공만으로는 부족**하다. 양쪽 fixture cleanup까지 성공해야 한다.
 
-세션 수명주기 12건은 역할별(consumer·seller·driver)로 Credentials 로그인 쿠키 발급과 같은 컨텍스트 유지, Auth.js 로그아웃 후 세션 소멸, 계정 정지(consumer·seller)·기사 승인 철회(driver) 뒤 다음 세션 조회에서의 세션 종료를 검증한다. 로그아웃·정지가 같은 계정의 다른 세션에 영향을 줄 수 있으므로 66건이 끝난 뒤에만 실행한다. 사용자 상태 변경은 `scripts/round-direct-e2e-user-state.mjs`가 비운영 fixture 가드 아래 이번 실행 fixture 사용자의 `suspended`·`driverApproved`에만 적용하고, 성공·실패·예외 모든 경로에서 복원한 뒤 read-back으로 확인한다.
+세션 수명주기 12건은 역할별(consumer·seller·driver)로 Credentials 로그인 쿠키 발급과 같은 컨텍스트 유지, Auth.js 로그아웃 후 세션 소멸, 계정 정지(consumer·seller)·기사 승인 철회(driver) 뒤 다음 세션 조회에서의 세션 종료를 검증한다. 로그아웃·정지가 같은 계정의 다른 세션에 영향을 줄 수 있으므로 68건이 끝난 뒤에만 실행한다. 사용자 상태 변경은 `scripts/round-direct-e2e-user-state.mjs`가 비운영 fixture 가드 아래 이번 실행 fixture 사용자의 `suspended`·`driverApproved`에만 적용하고, 성공·실패·예외 모든 경로에서 복원한 뒤 read-back으로 확인한다.
 
 ## 9. 비밀정보·증거 규칙
 

@@ -4,7 +4,7 @@ import type { Product, SaleRoundItem, SalesMode } from '@greenhub/shared';
 import { getGroupBuyStatus, normalizeSalesMode } from '@greenhub/shared';
 import { Sprout } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import {
   type CSSProperties,
   type ReactNode,
@@ -20,11 +20,13 @@ import DeadlineSection from '@/components/DeadlineSection';
 import EmptyStateIcon from '@/components/EmptyStateIcon';
 import HomeRoundHero from '@/components/HomeRoundHero';
 import HomeSkeleton from '@/components/HomeSkeleton';
+import { AUTO_RETRY_NOTE, LoadFailure } from '@/components/LoadState';
 import ProductCard from '@/components/ProductCard';
-import QuickAddToast, { type QuickAddToastState } from '@/components/QuickAddToast';
+import QuickAddToast from '@/components/QuickAddToast';
 import ResilientImage, { PRODUCT_IMAGE_FALLBACK } from '@/components/ResilientImage';
-import { useCart } from '@/hooks/useCart';
+import { useAutoRetry } from '@/hooks/useAutoRetry';
 import { useProducts } from '@/hooks/useProducts';
+import { useQuickAdd } from '@/hooks/useQuickAdd';
 import {
   type PublicSaleRound,
   saleRoundsErrorMessage,
@@ -38,13 +40,7 @@ import {
   storeProfileFailureMessage,
 } from '@/lib/public-store-profile';
 import { visibleRoundItems } from '@/lib/round-items';
-import {
-  cartAddFailureMessage,
-  roundItemCartInput,
-  roundProductHref,
-} from '@/lib/round-quick-add';
-import { fetchNeedsOptionChoice } from '@/lib/round-quick-add-options';
-import { roundSectionTitle } from '@/lib/round-schedule-label';
+import { roundNameSuffix, roundPhase, roundSectionTitle } from '@/lib/round-schedule-label';
 import { findNextRoundAfterClose, formatNextRoundNotice } from '@/lib/round-next-notice';
 import { homePrefetchStoreId, useHomeStorePrefetch } from './home-store-prefetch';
 import { resolveHomeStoreId } from './home-store-selection';
@@ -62,6 +58,7 @@ interface StoreModeState {
   /** 같은 매장 정보에 들어 있는 가게 이름(홈 손글씨 카드). */
   storeName: string | null;
   status: StoreModeStatus;
+  refetch: () => void;
 }
 
 interface LegacyHomeProductListProps {
@@ -71,16 +68,20 @@ interface LegacyHomeProductListProps {
   refetch: () => void;
   groupProducts: Product[];
   groupLoading: boolean;
+  autoRetry: boolean;
 }
 
 function useStoreMode(storeId: string | null, productsLoading: boolean): StoreModeState {
-  const [state, setState] = useState<StoreModeState>({
+  const [state, setState] = useState<Omit<StoreModeState, 'refetch'>>({
     storeId: null,
     salesMode: 'legacy',
     storeName: null,
     status: 'loading',
   });
+  const [attempt, setAttempt] = useState(0);
+  const refetch = useCallback(() => setAttempt((count) => count + 1), []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt는 다시 읽기 신호다.
   useEffect(() => {
     if (productsLoading) {
       setState({ storeId, salesMode: 'legacy', storeName: null, status: 'loading' });
@@ -117,9 +118,9 @@ function useStoreMode(storeId: string | null, productsLoading: boolean): StoreMo
     return () => {
       active = false;
     };
-  }, [productsLoading, storeId]);
+  }, [productsLoading, storeId, attempt]);
 
-  return state;
+  return { ...state, refetch };
 }
 
 // 블록 안에 놓인 버튼에는 align-middle을 준다(기본값 baseline이면 아래에 빈 줄이 생긴다).
@@ -138,11 +139,13 @@ function RoundItems({
   round,
   isPast = false,
   onQuickAdd,
+  quickAddPendingIds,
   after,
 }: {
   round: PublicSaleRound;
   isPast?: boolean;
   onQuickAdd?: (item: SaleRoundItem) => void;
+  quickAddPendingIds?: ReadonlySet<string>;
   after?: ReactNode;
 }) {
   const items = visibleRoundItems(round);
@@ -166,6 +169,7 @@ function RoundItems({
       isPast={isPast}
       tileLabel={isPast ? (item) => `지난 회차 ${round.name} ${item.productNameSnapshot}` : undefined}
       onQuickAdd={onQuickAdd}
+      quickAddPendingIds={quickAddPendingIds}
       after={after}
     />
   );
@@ -207,47 +211,27 @@ function RoundDirectHome({
   refetch,
   storeName,
   banner,
+  heroPhoto,
+  autoRetry,
 }: ReturnType<typeof useSaleRounds> & {
+  autoRetry: boolean;
   storeName: string | null;
   banner?: ReactNode;
+  heroPhoto: string | null;
 }) {
-  const { addItem } = useCart();
-  const router = useRouter();
-  const [toast, setToast] = useState<QuickAddToastState | null>(null);
-  const closeToast = useCallback(() => setToast(null), []);
-  const handleQuickAdd = useCallback(
-    (item: SaleRoundItem) => {
-      void (async () => {
-        // 옵션(화분 등)을 골라야 하는 상품은 담지 않고 상품 화면의 옵션 시트로 보낸다.
-        if (await fetchNeedsOptionChoice(item.productId)) {
-          router.push(roundProductHref(item));
-          return;
-        }
-        const result = addItem(roundItemCartInput(item));
-        setToast({
-          id: Date.now(),
-          tone: result.ok ? 'success' : 'error',
-          message: result.ok ? '장바구니에 담았어요' : cartAddFailureMessage(result.reason),
-        });
-      })();
-    },
-    [addItem, router],
-  );
+  const { quickAdd, pendingIds, toast, closeToast } = useQuickAdd();
 
-  if (loading) return <HomeSkeleton label="판매 회차 불러오는 중" />;
+  if (loading) return <HomeSkeleton label="판매 회차 불러오는 중" photo={heroPhoto} />;
 
   if (status === 'error') {
     return (
       <div className={GUTTER}>
-        <div className={ALERT_STACK} role="alert">
-          {/* error는 useSaleRounds가 만든 고객 문구다(연결 안내 또는 "판매 회차를 불러오지 못했어요"). */}
-          <p className={TEXT_SM} style={SECONDARY_COLOR}>
-            {error ?? saleRoundsErrorMessage(null)}
-          </p>
-          <Button type="button" variant="light" onClick={refetch}>
-            다시 시도
-          </Button>
-        </div>
+        {/* error는 useSaleRounds가 만든 고객 문구다(연결 안내 또는 "판매 회차를 불러오지 못했어요"). */}
+        <LoadFailure
+          message={error ?? saleRoundsErrorMessage(null)}
+          onRetry={refetch}
+          autoRetry={autoRetry}
+        />
         <RoundBannerSlot banner={banner} />
       </div>
     );
@@ -310,7 +294,7 @@ function RoundDirectHome({
             {currentRound && (
               <p className={TEXT_SM} style={SECONDARY_COLOR}>
                 {currentRound.name}
-                {currentRound.status === 'CLOSED' ? ' · 주문 마감' : ''}
+                {roundNameSuffix(roundPhase(currentRound, Date.now()))}
               </p>
             )}
           </div>
@@ -321,7 +305,12 @@ function RoundDirectHome({
           )}
 
           {currentRound ? (
-            <RoundItems round={currentRound} onQuickAdd={handleQuickAdd} after={bannerSlot} />
+            <RoundItems
+              round={currentRound}
+              onQuickAdd={quickAdd}
+              quickAddPendingIds={pendingIds}
+              after={bannerSlot}
+            />
           ) : (
             <>
               <div className={`${CENTER_STACK} py-10`}>
@@ -378,6 +367,7 @@ function LegacyHomeProductList({
   refetch,
   groupProducts,
   groupLoading,
+  autoRetry,
 }: LegacyHomeProductListProps) {
   const activeGroupProducts = groupProducts.filter(
     (product) => getGroupBuyStatus(product.groupSummary) === 'open',
@@ -489,8 +479,14 @@ function LegacyHomeProductList({
         )}
         {!loading && error && (
           <div className={ALERT_STACK} role="alert">
-            <p className={TEXT_SM} style={DISABLED_COLOR}>
+            <p className={`${TEXT_SM} text-center`} style={DISABLED_COLOR}>
               {error}
+              {autoRetry && (
+                <>
+                  <br />
+                  {AUTO_RETRY_NOTE}
+                </>
+              )}
             </p>
             <Button type="button" variant="light" onClick={refetch} data-testid="products-retry">
               다시 시도
@@ -549,26 +545,36 @@ export function useHomeCardContext(
 
 // 홈은 정적으로 만들어 CDN에 두므로 빌드 때는 주소 쿼리를 알 수 없다. 정적 HTML에는 storeId 없이 그린
 // 첫 화면(불러오는 중 표시)을 두고, 브라우저에서는 주소의 storeId로 다시 그린다.
-export default function HomeProductList({ banner }: { banner?: ReactNode }) {
+// heroPhoto는 storeId 없이 연 홈의 큰 사진이라, 다른 매장을 고른 주소에서는 쓰지 않는다.
+interface HomeProductListProps {
+  banner?: ReactNode;
+  heroPhoto: string | null;
+}
+
+export default function HomeProductList(props: HomeProductListProps) {
   return (
-    <Suspense fallback={<HomeProductListBody banner={banner} requestedStoreId={null} />}>
-      <HomeProductListWithQuery banner={banner} />
+    <Suspense fallback={<HomeProductListBody {...props} requestedStoreId={null} />}>
+      <HomeProductListWithQuery {...props} />
     </Suspense>
   );
 }
 
-function HomeProductListWithQuery({ banner }: { banner?: ReactNode }) {
+function HomeProductListWithQuery({ banner, heroPhoto }: HomeProductListProps) {
   const requestedStoreId = useSearchParams().get('storeId');
-  return <HomeProductListBody banner={banner} requestedStoreId={requestedStoreId} />;
+  return (
+    <HomeProductListBody
+      banner={banner}
+      heroPhoto={requestedStoreId ? null : heroPhoto}
+      requestedStoreId={requestedStoreId}
+    />
+  );
 }
 
 function HomeProductListBody({
   banner,
+  heroPhoto,
   requestedStoreId,
-}: {
-  banner?: ReactNode;
-  requestedStoreId: string | null;
-}) {
+}: HomeProductListProps & { requestedStoreId: string | null }) {
   const { products, loading, error, refetch } = useProducts();
   const { products: groupProducts, loading: groupLoading } = useProducts(
     undefined,
@@ -592,6 +598,12 @@ function HomeProductListBody({
     storeMode.salesMode === 'round_direct' ? storeMode.storeId : null,
   );
   const isRoundDirect = storeMode.status === 'ready' && storeMode.salesMode === 'round_direct';
+  // 서버나 신호가 잠깐 끊긴 사이에 연 홈이 저절로 돌아오게, 실패한 조회 하나를 다시 부른다.
+  let failedRead: (() => void) | null = null;
+  if (error && !loading) failedRead = refetch;
+  else if (storeMode.status === 'error') failedRead = storeMode.refetch;
+  else if (saleRounds.status === 'error') failedRead = saleRounds.refetch;
+  const autoRetry = useAutoRetry(failedRead);
   const card = useHomeCardContext(
     isRoundDirect ? storeMode.storeId : null,
     products,
@@ -600,19 +612,25 @@ function HomeProductListBody({
 
   let content: ReactNode;
   if (storeMode.status === 'loading') {
-    content = <HomeSkeleton label="판매 정보 불러오는 중" />;
+    content = <HomeSkeleton label="판매 정보 불러오는 중" photo={heroPhoto} />;
   } else if (storeMode.status !== 'ready') {
     content = (
-      <div className={`${CENTER_STACK} py-12`} role="alert">
-        <p className={TEXT_SM} style={SECONDARY_COLOR}>
-          {storeProfileFailureMessage(storeMode.status)}
-        </p>
-      </div>
+      <LoadFailure
+        message={storeProfileFailureMessage(storeMode.status)}
+        onRetry={storeMode.status === 'error' ? storeMode.refetch : undefined}
+        autoRetry={autoRetry}
+      />
     );
   } else if (storeMode.salesMode === 'round_direct') {
     content = (
       <BenchmarkCardProvider value={card}>
-        <RoundDirectHome {...saleRounds} storeName={storeMode.storeName} banner={banner} />
+        <RoundDirectHome
+          {...saleRounds}
+          storeName={storeMode.storeName}
+          banner={banner}
+          heroPhoto={heroPhoto}
+          autoRetry={autoRetry}
+        />
       </BenchmarkCardProvider>
     );
   } else {
@@ -624,6 +642,7 @@ function HomeProductListBody({
         refetch={refetch}
         groupProducts={groupProducts}
         groupLoading={groupLoading}
+        autoRetry={autoRetry}
       />
     );
   }

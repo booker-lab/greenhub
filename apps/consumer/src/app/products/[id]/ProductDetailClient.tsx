@@ -4,9 +4,11 @@ import type { Product, SaleRoundItem, SalesMode, Variety } from '@greenhub/share
 import { normalizeSalesMode } from '@greenhub/shared';
 import Link from 'next/link';
 import { notFound, usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { Button, ButtonLink } from '@/components/Button';
+import { LoadFailureBody } from '@/components/LoadState';
 import ProductTopBar from '@/components/ProductTopBar';
+import { useAutoRetry } from '@/hooks/useAutoRetry';
 import {
   loadPublicSaleRoundsState,
   type PublicSaleRound,
@@ -16,8 +18,10 @@ import {
 } from '@/hooks/useSaleRounds';
 import { captureAcquisition } from '@/lib/acquisition';
 import { getApiBaseUrl } from '@/lib/api-base-url';
+import { findSellingRound, isRoundEnded, productSellingNotice } from '@/lib/ended-round';
 import { classifyStoreProfileFailure, fetchPublicStoreProfile } from '@/lib/public-store-profile';
-import { resolveRoundProductAvailability } from '@/lib/round-product-state';
+import { type RoundProductState, resolveRoundProductAvailability } from '@/lib/round-product-state';
+import { roundProductHref } from '@/lib/round-quick-add';
 import ProductActions from './_components/ProductActions';
 import ProductImages from './_components/ProductImages';
 import ProductInfo from './_components/ProductInfo';
@@ -26,9 +30,17 @@ import RoundDetailFrame, {
   RoundDetailNotice,
   RoundDetailSkeleton,
 } from './_components/RoundDetailFrame';
-import { PickCriteria, RoundDetailSections } from './_components/RoundDetailSections';
+import {
+  CareGuide,
+  FlowerIntro,
+  PickCriteria,
+  SizeDetail,
+  SizeFacts,
+} from './_components/RoundDetailSections';
 import RoundProductDetail from './_components/RoundProductDetail';
 import RoundProductPhotos from './_components/RoundProductPhotos';
+import type { SellingNow } from './_components/SellingNowCard';
+import { resolveDetailPhotos } from './_lib/detail-photos';
 import { resolveProductDetailSections } from './_lib/product-detail-sections';
 import type { ProductLoadHint } from './product-server';
 
@@ -50,7 +62,7 @@ type StoreModeState =
 interface RoundProduct {
   round: PublicSaleRound;
   item: SaleRoundItem;
-  state: 'current' | 'closed' | 'sold_out';
+  state: RoundProductState;
   isPurchasable: boolean;
 }
 
@@ -101,9 +113,15 @@ async function fetchVariety(varietyId: string, signal: AbortSignal): Promise<Var
   }
 }
 
-function useProductDetail(id: string, hintVarietyId: string | null): DetailState {
+function useProductDetail(
+  id: string,
+  hintVarietyId: string | null,
+): { detail: DetailState; refetch: () => void } {
   const [detail, setDetail] = useState<DetailState>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+  const refetch = useCallback(() => setAttempt((count) => count + 1), []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt는 다시 읽기 신호다.
   useEffect(() => {
     const controller = new AbortController();
     setDetail({ status: 'loading' });
@@ -131,18 +149,21 @@ function useProductDetail(id: string, hintVarietyId: string | null): DetailState
       });
 
     return () => controller.abort();
-  }, [id, hintVarietyId]);
+  }, [id, hintVarietyId, attempt]);
 
-  return detail;
+  return { detail, refetch };
 }
 
-function useStoreMode(storeId: string | null): StoreModeState {
+function useStoreMode(storeId: string | null): StoreModeState & { refetch: () => void } {
   const [storeMode, setStoreMode] = useState<StoreModeState>({
     status: 'loading',
     storeId: null,
     salesMode: 'legacy',
   });
+  const [attempt, setAttempt] = useState(0);
+  const refetch = useCallback(() => setAttempt((count) => count + 1), []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt는 다시 읽기 신호다.
   useEffect(() => {
     if (!storeId) {
       setStoreMode({ status: 'loading', storeId: null, salesMode: 'legacy' });
@@ -173,9 +194,9 @@ function useStoreMode(storeId: string | null): StoreModeState {
     return () => {
       active = false;
     };
-  }, [storeId]);
+  }, [storeId, attempt]);
 
-  return storeMode;
+  return { ...storeMode, refetch };
 }
 
 function resolveRoundProduct(
@@ -214,6 +235,28 @@ function findCurrentRoundIdForProduct(product: Product, currentRound: PublicSale
   return resolveRoundProduct(product, currentRound.id, currentRound, []) ? currentRound.id : null;
 }
 
+/** 끝난 회차의 상품이 지금 열렸거나 열리거나 자리가 나면 다시 열릴 회차에도 있으면 그 회차. 회차가 끝나지 않았거나 그런 회차가 없으면 null. */
+function findSellingNow(
+  product: Product,
+  ended: RoundProduct,
+  rounds: PublicSaleRound[],
+): SellingNow | null {
+  const now = Date.now();
+  if (!isRoundEnded(ended.round, now)) return null;
+  const itemIn = (round: PublicSaleRound) => {
+    const found = resolveRoundProduct(product, round.id, round, []);
+    return found?.state === 'current' || found?.state === 'full' ? found.item : null;
+  };
+  const round = findSellingRound(rounds, ended.round.id, now, (other) => itemIn(other) !== null);
+  const item = round && itemIn(round);
+  if (!round || !item) return null;
+  return {
+    notice: productSellingNotice(round, now),
+    price: item.roundPrice === ended.item.roundPrice ? null : item.roundPrice,
+    href: roundProductHref(item),
+  };
+}
+
 // 회차에 없는 상품(카카오 채널·대표 판매상품 링크 등으로 들어옴)은 막다른 안내 대신 사진·이름·품종 설명을
 // 보여 주고, 가격·구매 버튼 자리에 이번 주 상품으로 가는 안내를 둔다(회차 가격과 헷갈리지 않게).
 function RoundUnavailableProductDetail({
@@ -228,14 +271,15 @@ function RoundUnavailableProductDetail({
   message: string;
 }) {
   const sections = resolveProductDetailSections({ product, variety, roundItem: null });
+  const { slides, byKind } = sections.photos;
   return (
     <RoundDetailFrame data-sales-mode="round_direct" data-round-state="unavailable">
       <RoundDetailLayout
-        photos={<RoundProductPhotos images={product.images ?? []} name={product.name} />}
+        photos={<RoundProductPhotos photos={slides} name={product.name} />}
         summary={
           <>
             <h1
-              className="m-0 mt-6 text-[34px] leading-[1.26] pc:mt-0 pc:text-[40px]"
+              className="m-0 mt-5 text-[34px] leading-[1.26] pc:mt-0"
               style={{
                 color: 'var(--color-text)',
                 fontFamily: 'var(--font-title)',
@@ -245,6 +289,7 @@ function RoundUnavailableProductDetail({
             >
               {product.name}
             </h1>
+            <SizeFacts facts={sections.size.facts} />
             <div className="mt-4 rounded-lg bg-card p-4" role="status" aria-label={label}>
               <p
                 className="m-0"
@@ -262,10 +307,18 @@ function RoundUnavailableProductDetail({
           </>
         }
         criteria={
-          sections.pickCriteria.length > 0 && <PickCriteria criteria={sections.pickCriteria} />
+          sections.pickCriteria.length > 0 && (
+            <PickCriteria
+              criteria={sections.pickCriteria}
+              photo={byKind.closeup}
+              name={product.name}
+            />
+          )
         }
       >
-        <RoundDetailSections sections={sections} />
+        <SizeDetail drawing={sections.size.drawing} photo={byKind.scale} name={product.name} />
+        <FlowerIntro flower={sections.flower} photo={byKind.placed} name={product.name} />
+        <CareGuide guide={sections.careGuide} />
       </RoundDetailLayout>
     </RoundDetailFrame>
   );
@@ -291,9 +344,11 @@ function LegacyProductDetail({ product, variety }: { product: Product; variety: 
 function RoundDirectProductDetail({
   product,
   variety,
+  photo,
 }: {
   product: Product;
   variety: Variety | null;
+  photo: string | null;
 }) {
   // 상품 화면은 정적으로 만들어지므로 회차 쿼리는 서버가 아니라 브라우저 주소에서 읽는다.
   // 이 화면은 상품·판매 방식 조회가 끝난 뒤에만 그려져 정적 렌더 중에는 쿼리를 읽지 않는다.
@@ -316,26 +371,43 @@ function RoundDirectProductDetail({
       ? roundId
       : null;
   const unlistedRound = usePublicSaleRound(product.storeId, unlistedRoundId);
+  let failedRead: (() => void) | null = null;
+  if (saleRounds.status === 'error') failedRead = saleRounds.refetch;
+  else if (unlistedRound.status === 'error') failedRead = unlistedRound.refetch;
+  const autoRetry = useAutoRetry(failedRead);
 
-  // 연결한 회차를 주소에도 남겨 공유·새로고침 때 같은 회차가 열리게 한다(당근 유입 값 등 다른 쿼리는 보존).
+  // 연결한 회차를 주소에도 남겨 공유·새로고침 때 같은 회차가 열리게 한다(당근 유입 값 등 다른 쿼리와 #자리는 보존).
   useEffect(() => {
     if (!linkedRoundId) return;
     const query = new URLSearchParams(window.location.search);
     query.set('round', linkedRoundId);
-    router.replace(`${pathname}?${query.toString()}`, { scroll: false });
+    router.replace(`${pathname}?${query.toString()}${window.location.hash}`, { scroll: false });
   }, [linkedRoundId, pathname, router]);
 
   if (saleRounds.status === 'loading' || unlistedRound.status === 'loading') {
-    return <RoundDetailSkeleton label="판매 회차 불러오는 중" />;
+    return <RoundDetailSkeleton label="판매 회차 불러오는 중" photo={photo} />;
   }
   if (saleRounds.status === 'error') {
     return (
       <RoundDetailNotice label="판매 회차 조회 실패">
         {/* error는 useSaleRounds가 만든 고객 문구다(연결 안내 또는 "판매 회차를 불러오지 못했어요"). */}
-        <p className="m-0">{saleRounds.error ?? saleRoundsErrorMessage(null)}</p>
-        <Button variant="light" onClick={saleRounds.refetch}>
-          다시 시도
-        </Button>
+        <LoadFailureBody
+          message={saleRounds.error ?? saleRoundsErrorMessage(null)}
+          onRetry={saleRounds.refetch}
+          autoRetry={autoRetry}
+        />
+      </RoundDetailNotice>
+    );
+  }
+
+  if (unlistedRound.status === 'error') {
+    return (
+      <RoundDetailNotice label="판매 회차 조회 실패">
+        <LoadFailureBody
+          message={unlistedRound.error}
+          onRetry={unlistedRound.refetch}
+          autoRetry={autoRetry}
+        />
       </RoundDetailNotice>
     );
   }
@@ -412,6 +484,7 @@ function RoundDirectProductDetail({
       product={product}
       variety={variety}
       roundProduct={roundProduct}
+      sellingNow={findSellingNow(product, roundProduct, saleRounds.rounds)}
       notice={notice}
     />
   );
@@ -419,11 +492,21 @@ function RoundDirectProductDetail({
 
 export default function ProductDetailClient({ id, hint }: ProductDetailClientProps) {
   const validHint = hint?.id === id ? hint : null;
-  const detail = useProductDetail(id, validHint?.varietyId ?? null);
+  const { detail, refetch: refetchDetail } = useProductDetail(id, validHint?.varietyId ?? null);
   const readyProduct = detail.status === 'ready' ? detail.product : null;
   // 매장 판매 방식도 서버 단서로 상품 조회와 함께 읽는다. 아래에서 최신 상품의 매장과 같은지 다시 확인한다.
   const storeMode = useStoreMode(readyProduct?.storeId ?? validHint?.storeId ?? null);
   const hintStoreId = validHint?.storeId ?? null;
+  // 불러오는 자리의 사진도 최신 상품이 오면 그 상품의 첫 사진으로 맞춘다.
+  const photo = readyProduct
+    ? (resolveDetailPhotos(readyProduct).slides[0]?.src ?? null)
+    : (validHint?.photo ?? null);
+
+  // 서버나 신호가 잠깐 끊긴 사이에 연 상품 화면이 저절로 돌아오게, 실패한 조회 하나를 다시 부른다.
+  let failedRead: (() => void) | null = null;
+  if (detail.status === 'error') failedRead = refetchDetail;
+  else if (storeMode.status === 'error') failedRead = storeMode.refetch;
+  const autoRetry = useAutoRetry(failedRead);
 
   useEffect(() => {
     captureAcquisition();
@@ -439,19 +522,26 @@ export default function ProductDetailClient({ id, hint }: ProductDetailClientPro
   if (detail.status === 'error') {
     return (
       <RoundDetailNotice label="상품 조회 실패">
-        <p className="m-0">상품 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</p>
+        <LoadFailureBody
+          message="상품 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
+          onRetry={refetchDetail}
+          autoRetry={autoRetry}
+        />
       </RoundDetailNotice>
     );
   }
   if (detail.status !== 'ready' || detail.product.id !== id) {
-    return <RoundDetailSkeleton label="상품 정보 불러오는 중" />;
+    return <RoundDetailSkeleton label="상품 정보 불러오는 중" photo={photo} />;
   }
 
   const { product, variety } = detail;
   if (!product.storeId) {
     return (
       <RoundDetailNotice label="판매 정보 조회 실패">
-        <p className="m-0">판매 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</p>
+        <LoadFailureBody
+          message="판매 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
+          onRetry={refetchDetail}
+        />
       </RoundDetailNotice>
     );
   }
@@ -461,16 +551,27 @@ export default function ProductDetailClient({ id, hint }: ProductDetailClientPro
     if (storeMode.status === 'error') {
       return (
         <RoundDetailNotice label="판매 정보 조회 실패">
-          <p className="m-0">판매 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</p>
+          <LoadFailureBody
+            message="판매 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
+            onRetry={storeMode.refetch}
+            autoRetry={autoRetry}
+          />
         </RoundDetailNotice>
       );
     }
-    return <RoundDetailSkeleton label="판매 정보 불러오는 중" />;
+    return <RoundDetailSkeleton label="판매 정보 불러오는 중" photo={photo} />;
   }
 
   if (storeMode.salesMode !== 'round_direct') {
     return <LegacyProductDetail product={product} variety={variety} />;
   }
 
-  return <RoundDirectProductDetail key={storeMode.storeId} product={product} variety={variety} />;
+  return (
+    <RoundDirectProductDetail
+      key={storeMode.storeId}
+      product={product}
+      variety={variety}
+      photo={photo}
+    />
+  );
 }

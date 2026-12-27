@@ -4,6 +4,7 @@
 // 화면을 추가할 때 경로를 여기에 더한다.
 import { hoursFromNow, visualNow } from '../clock.mjs';
 import { photoUrls } from '../photos.mjs';
+import { PREVIEW_PARENT_PATH } from '../preview-parent.mjs';
 
 const STORE_ID = 'store-visual-0001';
 const STORE_NAME = '디어 오키드';
@@ -21,7 +22,7 @@ export const user = {
 const CREATED_AT = '2026-08-01T01:00:00.000Z';
 
 // ── 날짜: 기준 시각이 어느 날·어느 요일이어도 주 1회 회차의 요일 관계가 그대로다 ──
-// 목요일 오전 10시 주문 시작 → 일요일 밤 12시(월요일 0시) 주문 마감 → 월요일 오전 7시 경매
+// 목요일 오전 10시 주문 시작 → 일요일 밤 12시(월요일 0시) 주문 마감 → 월요일 오전 8시 경매
 // → 화요일 0시 배송 시작 → 화요일 오전 9시 도착. 모두 한국 시간이다.
 const HOUR_MS = 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
@@ -70,7 +71,7 @@ function weeklySchedule(orderOpenMs, orderCloseMs) {
   return {
     orderOpenAt: new Date(orderOpenMs).toISOString(),
     orderCloseAt,
-    auctionAt: after(orderCloseAt, 7),
+    auctionAt: after(orderCloseAt, 8),
     deliveryStartAt: after(orderCloseAt, 24),
     deliveryEndAt: after(orderCloseAt, 33),
   };
@@ -241,6 +242,51 @@ const PRODUCTS = PRODUCT_SPECS.map((spec, i) => ({
   ...(spec.extras ?? {}),
 }));
 
+// 상세만 보는 상품(scenario 'detail-products'에서 판매 중 회차에 든다). 목록에는 없어 홈·상품 탭 촬영을 바꾸지 않는다.
+// - product-full: 사진 다섯 종류와 모든 칸을 채운 상품. 예시 사진이 세 장뿐이라 주소에 순번을 붙여 다섯 장으로 만든다.
+// - product-bare: 운영 상품처럼 사진 한 장뿐이고 고르는 기준·크기·한마디·품종 글이 없는 상품.
+//   꽃대 수만 알 수 있어 크기 한 줄이 한 칸이다. AI 문구(content)는 있지만 화면에 나오면 안 된다.
+const FULL_PHOTOS = [0, 1, 2, 3, 4].map((slot) => `${photoUrls(slot)[0]}&slot=${slot}`);
+const DETAIL_PRODUCTS = [
+  {
+    ...PRODUCTS[0],
+    id: 'product-full',
+    name: 'K9',
+    images: FULL_PHOTOS,
+    photoByKind: {
+      whole: FULL_PHOTOS[0],
+      closeup: FULL_PHOTOS[1],
+      scale: FULL_PHOTOS[2],
+      packed: FULL_PHOTOS[3],
+      placed: FULL_PHOTOS[4],
+    },
+    selection: { ...PRODUCTS[0].selection, stemType: '쌍대', fragrance: 'none' },
+    size: { heightCm: 60, potDiameterCm: 12, bloomCount: 14 },
+  },
+  {
+    id: 'product-bare',
+    storeId: STORE_ID,
+    name: 'V3',
+    images: photoUrls(2),
+    price: 30000,
+    category: 'orchid',
+    saleType: 'normal',
+    deliverySize: 'medium',
+    isActive: true,
+    createdAt: '2026-08-05T01:00:00.000Z',
+    updatedAt: '2026-09-28T01:00:00.000Z',
+    selection: {
+      colors: ['화이트'],
+      stemType: '쌍대',
+      fragrance: 'none',
+      bloomCondition: 'half',
+      bundleUnit: '1분',
+      careLevel: 'normal',
+    },
+    content: { headline: 'AI 헤드라인', description: 'AI 설명', isEditedByUser: false },
+  },
+];
+
 const PUBLIC_PROFILE = {
   id: STORE_ID,
   name: STORE_NAME,
@@ -315,7 +361,7 @@ const SALE_ROUNDS = [
   saleRound('round-scheduled', 'SCHEDULED', {
     orderOpenAt: hoursFromNow(-14),
     orderCloseAt: hoursFromNow(72),
-    auctionAt: hoursFromNow(79),
+    auctionAt: hoursFromNow(80),
     deliveryStartAt: hoursFromNow(96),
     deliveryEndAt: hoursFromNow(105),
   }),
@@ -338,9 +384,12 @@ const ROUND_ORDERED = [4, 10, 2];
 // 빅립은 3,000원 내린 문구가 보이고, 만천홍은 같은 값이라 아무것도 보이지 않으며, v3는 근거가 없다.
 const PREVIOUS_ROUND_PRICES = { 'product-1': 33000, 'product-2': 25000 };
 // 이번 회차 한마디. 나머지 상품은 비워 한마디가 없는 모양을 본다(API는 빈 한마디의 키를 만들지 않는다).
-const ROUND_NOTES = { 'product-1': '꽃대가 두 줄기 이상 곧게 올라온 아이들만 골라 올게요.' };
-function roundItems(round) {
-  return PRODUCTS.map((product, i) => ({
+const ROUND_NOTES = {
+  'product-1': '꽃대가 두 줄기 이상 곧게 올라온 아이들만 골라 올게요.',
+  'product-full': '꽃대 두 줄기가 곧은 아이들로 골라 올게요.',
+};
+function roundItems(round, products = PRODUCTS) {
+  return products.map((product, i) => ({
     id: `${round.id}-item-${i + 1}`,
     roundId: round.id,
     storeId: STORE_ID,
@@ -350,7 +399,7 @@ function roundItems(round) {
     roundPrice: product.price,
     saleLimitQuantity: 10,
     reservedQuantity: 0,
-    orderedQuantity: round.status === 'OPEN' ? ROUND_ORDERED[i] : 0,
+    orderedQuantity: round.status === 'OPEN' ? (ROUND_ORDERED[i] ?? 0) : 0,
     displayOrder: i,
     status: round.status === 'OPEN' && ROUND_ORDERED[i] >= 10 ? 'SOLD_OUT' : 'ACTIVE',
     ...(ROUND_NOTES[product.id] ? { roundNote: ROUND_NOTES[product.id] } : {}),
@@ -936,6 +985,8 @@ const benchmarkRoutes = [
  * 화면별 상황. 캡처 스크립트가 화면을 열기 전에 이 경로들을 기본 경로 앞에 끼운다.
  * - scheduled: 판매 중·지난 회차 없이 다음 회차만 예정된 주(오픈 알림·빈 지난 회차 숨김).
  * - round-closed: 주문이 방금 끝나고 배송은 아직인 회차가 홈에 보이는 때.
+ * - round-full: 마감 시각은 남았지만 자리가 모두 찬 회차(홈·상품·상품 탭·장바구니·결제).
+ * - round-delivered: 배송까지 끝난 회차만 있는 때.
  * - round-upcoming: 주문 시작 시각이 아직 오지 않은 회차가 홈에 보이는 때.
  * - rounds-error: 공개 회차 목록 조회 실패.
  * - rounds-slow: 공개 회차 목록 응답이 오지 않는 동안(불러오는 중).
@@ -1014,6 +1065,20 @@ export const scenarioRoutes = {
       () => ({ status: 409, body: { message: '주문 마감된 회차입니다.' } }),
     ],
   ],
+  'round-full': [
+    ...publicRoundsRoute(() => [
+      { ...ROUND_OPEN, status: 'CLOSED', closeReason: 'CAPACITY' },
+      ...SALE_ROUNDS.filter((round) => round.status === 'CLOSED'),
+    ]),
+    [
+      'POST',
+      /^\/stores\/[^/]+\/orders\/validate-cart$/,
+      () => ({ status: 409, body: { message: '현재 주문 가능한 회차가 아닙니다.' } }),
+    ],
+  ],
+  'round-delivered': publicRoundsRoute(() =>
+    SALE_ROUNDS.filter((round) => round.status === 'CLOSED'),
+  ),
   // 주문 완료 화면 상태: 결제 확인 중(PENDING).
   'order-pending': [
     [
@@ -1207,6 +1272,20 @@ export const scenarioRoutes = {
       'GET',
       /^\/stores\/[^/]+\/public-profile$/,
       () => ({ body: { ...PUBLIC_PROFILE, salesMode: 'legacy' } }),
+    ],
+  ],
+  // 상세만 보는 상품(DETAIL_PRODUCTS)을 판매 중 회차에 넣는다.
+  'detail-products': [
+    [
+      'GET',
+      /^\/stores\/[^/]+\/sale-rounds\/public$/,
+      () => ({
+        body: {
+          items: [
+            { ...ROUND_OPEN, items: roundItems(ROUND_OPEN, [...PRODUCTS, ...DETAIL_PRODUCTS]) },
+          ],
+        },
+      }),
     ],
   ],
   scheduled: [
@@ -1412,7 +1491,7 @@ export const routes = [
     'GET',
     /^\/products\/([^/]+)$/,
     ({ params: [id] }) => {
-      const product = PRODUCTS.find((p) => p.id === id);
+      const product = [...PRODUCTS, ...DETAIL_PRODUCTS].find((p) => p.id === id);
       return product ? { body: product } : notFound('상품 없음');
     },
   ],
@@ -1460,9 +1539,25 @@ export const routes = [
 // (apps/consumer/src/app/checkout/_components/CheckoutForm.tsx의 Checkbox label).
 const CHECKOUT_CONFIRM = '주문 상품·수량·회차 가격을 확인했어요(필수)';
 
+// ── 판매자 앱이 여는 상품 상세 미리보기: 저장 전 값(packages/shared/src/product-preview.ts) ──
+export const PREVIEW_FULL = {
+  product: DETAIL_PRODUCTS[0],
+  variety: VARIETY,
+  roundNote: null,
+  storeName: STORE_NAME,
+};
+// 막 등록하기 시작한 상품: 사진 한 장뿐이고 이름과 가격이 비었다.
+export const PREVIEW_BARE = {
+  product: { name: '', price: 0, images: DETAIL_PRODUCTS[1].images },
+  variety: null,
+  roundNote: null,
+  storeName: STORE_NAME,
+};
+
 /**
  * 자동 캡처 대상 화면. id는 파일 이름, group은 보고서 묶음이다.
  * auth: false면 로그인 없이 연다.
+ * preview: 판매자 앱 역할의 시험 페이지가 상품 상세 미리보기를 iframe으로 열고 보낼 값(preview-parent.mjs).
  * devLogin: true는 하네스 전용 이메일 로그인 칸(E2E_TEST)을 쓰는 화면이다. 운영 빌드(--prod)에는 그 칸이 없어
  * 정상 판정에서 빠진다(셀러 firestore: true 화면과 같은 처리). dev 촬영으로 비교한다.
  */
@@ -1489,6 +1584,22 @@ export const screens = [
     path: '/products/product-3?round=round-closed',
     auth: false,
   },
+  {
+    id: 'product-full',
+    group: '둘러보기',
+    title: '상품 상세 · 사진 다섯 종류와 모든 칸을 채움',
+    path: '/products/product-full?round=round-open',
+    auth: false,
+    scenario: 'detail-products',
+  },
+  {
+    id: 'product-bare',
+    group: '둘러보기',
+    title: '상품 상세 · 사진 한 장뿐이고 글이 없음',
+    path: '/products/product-bare?round=round-open',
+    auth: false,
+    scenario: 'detail-products',
+  },
   // 상품 상세의 나머지 모양: 사진 없음, 판매 예정, 방금 마감, 판매 종료, 회차 밖 상품, 조회 실패, 불러오는 중, legacy.
   {
     id: 'product-no-photo',
@@ -1512,6 +1623,14 @@ export const screens = [
     path: '/products/product-1?round=round-just-closed',
     auth: false,
     scenario: 'round-closed',
+  },
+  {
+    id: 'product-round-full',
+    group: '둘러보기',
+    title: '상품 상세 · 자리가 모두 참',
+    path: '/products/product-1?round=round-open',
+    auth: false,
+    scenario: 'round-full',
   },
   {
     id: 'product-item-closed',
@@ -1563,6 +1682,29 @@ export const screens = [
     path: '/products/product-1',
     auth: false,
     scenario: 'legacy-store',
+  },
+  {
+    id: 'preview-full',
+    group: '둘러보기',
+    title: '상품 상세 미리보기 · 모든 칸을 채움',
+    path: PREVIEW_PARENT_PATH,
+    auth: false,
+    preview: { data: PREVIEW_FULL, height: 4480 },
+  },
+  {
+    id: 'preview-bare',
+    group: '둘러보기',
+    title: '상품 상세 미리보기 · 사진 한 장, 이름과 가격 없음',
+    path: PREVIEW_PARENT_PATH,
+    auth: false,
+    preview: { data: PREVIEW_BARE, height: 1780 },
+  },
+  {
+    id: 'preview-direct',
+    group: '둘러보기',
+    title: '상품 상세 미리보기 · 판매자 앱 밖에서 직접 엶',
+    path: '/preview/product',
+    auth: false,
   },
   {
     id: 'login',
@@ -1637,6 +1779,15 @@ export const screens = [
     expectedErrors: ['status of 409 \\(Conflict\\).*/orders/validate-cart\\)$'],
   },
   {
+    id: 'cart-round-full',
+    group: '구매',
+    title: '장바구니 · 자리가 모두 참',
+    path: '/cart',
+    storage: true,
+    scenario: 'round-full',
+    expectedErrors: ['status of 409 \\(Conflict\\).*/orders/validate-cart\\)$'],
+  },
+  {
     id: 'cart-legacy',
     group: '구매',
     title: '장바구니 · 회차가 아닌 상품',
@@ -1658,6 +1809,14 @@ export const screens = [
     path: '/checkout?from=cart',
     storage: true,
     scenario: 'cart-round-closed',
+  },
+  {
+    id: 'checkout-round-full',
+    group: '구매',
+    title: '결제 · 자리가 모두 참',
+    path: '/checkout?from=cart',
+    storage: true,
+    scenario: 'round-full',
   },
   {
     id: 'checkout-legacy',
@@ -2272,6 +2431,22 @@ export const screens = [
     scenario: 'round-closed',
   },
   {
+    id: 'category-full',
+    group: '찾기',
+    title: '상품 탭 · 자리가 모두 참',
+    path: '/category',
+    auth: false,
+    scenario: 'round-full',
+  },
+  {
+    id: 'category-delivered',
+    group: '찾기',
+    title: '상품 탭 · 배송 끝',
+    path: '/category',
+    auth: false,
+    scenario: 'round-delivered',
+  },
+  {
     id: 'category-upcoming',
     group: '찾기',
     title: '상품 탭 · 판매 예정',
@@ -2414,6 +2589,22 @@ export const screens = [
     path: '/',
     auth: false,
     scenario: 'round-closed',
+  },
+  {
+    id: 'home-full',
+    group: '둘러보기',
+    title: '홈 · 자리가 모두 참',
+    path: '/',
+    auth: false,
+    scenario: 'round-full',
+  },
+  {
+    id: 'home-delivered',
+    group: '둘러보기',
+    title: '홈 · 배송 끝',
+    path: '/',
+    auth: false,
+    scenario: 'round-delivered',
   },
   {
     id: 'home-upcoming',
@@ -2673,6 +2864,15 @@ export const benchmarkScreens = [
     title: '주문 상세 · 배송 완료(옵션 문구·선물)',
     path: '/mypage/orders/order-round-delivered',
     features: ['reviews', 'care-guide', 'reorder', 'option-sheet', 'gift'],
+  },
+  {
+    // 다음 회차가 예정이면 다시 주문 자리가 주문 시작 시각을 알린다.
+    id: 'bm-order-delivered-scheduled',
+    group: 'MY',
+    title: '주문 상세 · 배송 완료(다음 회차 예정)',
+    path: '/mypage/orders/order-round-delivered',
+    scenario: 'round-upcoming',
+    features: ['reorder'],
   },
   {
     id: 'bm-store',

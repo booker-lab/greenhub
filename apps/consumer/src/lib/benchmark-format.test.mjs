@@ -12,7 +12,6 @@ new Function('module', 'exports', compiled)(module, module.exports);
 const {
   priceDropFromPreviousRound,
   previousRoundDropLabel,
-  sizeRows,
   expandPlantQuery,
   matchesPlantQuery,
   hiddenReviewNotice,
@@ -30,13 +29,6 @@ test('내린 금액 문구는 천 단위 콤마를 넣는다', () => {
   assert.equal(previousRoundDropLabel(3000), '지난 회차보다 3,000원 내렸어요');
   assert.equal(previousRoundDropLabel(500), '지난 회차보다 500원 내렸어요');
   assert.equal(previousRoundDropLabel(1234567), '지난 회차보다 1,234,567원 내렸어요');
-});
-
-test('크기 요약은 있는 값만 이어 붙인다', () => {
-  assert.deepEqual(sizeRows({ heightCm: 60, bloomCount: 18 }), [
-    ['높이', '60cm'],
-    ['꽃 송이', '약 18송이'],
-  ]);
 });
 
 test('식물 검색은 별칭·학명으로도 찾고, 상관없는 이름은 찾지 않는다', () => {

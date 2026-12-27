@@ -28,6 +28,7 @@ const ORDER_STATUSES = new Set<OrderStatus>([
 // (round-order-lifecycle.service `assertRoundOpen`). 회차 주문은 saleType 'normal'이라
 // RECRUITING·CONFIRMED가 없고, PREPARING·DELIVERY_HELD는 마감 뒤 준비·배송 단계에서만
 // 생기므로 버튼을 노출하면 항상 거절된다. 마감 전에 존재하는 상태만 남긴다.
+// 서버가 직접 취소할 수 있는지(`canCancel`)를 주면 그 값이 먼저다.
 const ROUND_CANCELLABLE_STATUSES = new Set<OrderStatus>(['PENDING', 'ACCEPTED']);
 const DELIVERY_HOLD_REASONS = new Set<string>([
   'WEATHER',
@@ -94,11 +95,19 @@ export interface OrderDetailView {
   /** 서버 취소 기록의 진행 상태(`cancellation.status`). 기록이 없거나 모양이 다르면 null. */
   cancellationStatus: string | null;
   isRoundOrder: boolean;
+  roundId: string | null;
   items: DetailItem[];
   deliveryHold: DeliveryHoldView | null;
   deliveryPhotoUrl: string | null;
   redeliveryPayment: RedeliveryPaymentActionability;
   canRequestCancellation: boolean;
+  /**
+   * 회차 주문이 취소할 수 있는 단계인데 주문이 마감돼 손님이 직접 취소할 수 없는지. 화면은 취소 버튼 대신
+   * 전화 문의를 보인다. 취소가 이미 진행 중이면 false다.
+   */
+  cancelClosed: boolean;
+  /** 서버가 `canCancel`을 주지 않아(예전 API·회차 읽기 실패) 회차 마감 시각으로 한 번 더 볼 주문인지. */
+  cancelNeedsRoundClose: boolean;
   /** 고객 사유 종결(CLOSED_UNDELIVERED) 주문만 있다. 기록이 없거나 모양이 다르면 null. */
   customerFaultClosure: CustomerFaultClosureView | null;
   /**
@@ -325,6 +334,26 @@ function readCustomerFaultClosure(value: unknown): CustomerFaultClosureView | nu
   return { reasonCode: value.reasonCode, closedAt: closedAt ?? null };
 }
 
+/**
+ * 손님이 직접 취소할 수 있는지. 서버의 `canCancel`을 그대로 따르고, 없으면 주문 상태로 정하되 마감 전에만 참인
+ * `canChangeDeliveryInfo`가 false인 결제 완료 주문은 마감된 것으로 본다. 취소가 진행 중인 주문은 다시 요청할 수
+ * 있어야 하므로 그 값으로 막지 않는다.
+ */
+function readRoundCancellation(value: Record<string, unknown>, status: OrderStatus) {
+  const cancelling = isRecord(value.cancellation) && typeof value.cancellation.status === 'string';
+  const stage = ROUND_CANCELLABLE_STATUSES.has(status);
+  const answered = typeof value.canCancel === 'boolean';
+  const canRequestCancellation = answered
+    ? value.canCancel === true
+    : stage && !(status === 'ACCEPTED' && !cancelling && value.canChangeDeliveryInfo === false);
+  return {
+    canRequestCancellation,
+    cancelClosed: stage && !cancelling && !canRequestCancellation,
+    cancelNeedsRoundClose:
+      !answered && canRequestCancellation && !cancelling && value.canChangeDeliveryInfo !== true,
+  };
+}
+
 function readAddress(value: unknown) {
   if (!isRecord(value) || !isNonEmptyString(value.address)) return null;
   if (value.addressDetail !== undefined && typeof value.addressDetail !== 'string') return null;
@@ -404,22 +433,29 @@ export function readOrderDetail(value: unknown, requestedOrderId: string): Order
         ? value.cancellation.status
         : null,
     isRoundOrder,
+    roundId: isRoundOrder ? (value.roundId as string) : null,
     items: items ?? [],
     deliveryHold,
     deliveryPhotoUrl: rawPhotoUrl,
     redeliveryPayment,
-    canRequestCancellation: isRoundOrder
-      ? ROUND_CANCELLABLE_STATUSES.has(status)
-      : status === 'RECRUITING',
+    ...(isRoundOrder
+      ? readRoundCancellation(value, status)
+      : {
+          canRequestCancellation:
+            typeof value.canCancel === 'boolean' ? value.canCancel : status === 'RECRUITING',
+          cancelClosed: false,
+          cancelNeedsRoundClose: false,
+        }),
     customerFaultClosure:
       status === 'CLOSED_UNDELIVERED' ? readCustomerFaultClosure(value.customerFaultClosure) : null,
     customerFaultClosureEnabled: value.customerFaultClosureEnabled === true,
   };
 }
 
+/** 금액은 서버가 정한 값이다. 화면에 보인 금액과 같은지는 결제창을 열기 전에 부른 쪽이 견준다. */
 export function readRedeliveryPaymentResponse(
   value: unknown,
-  expected: { orderId: string; storeId: string; amount: number },
+  expected: { orderId: string; storeId: string },
 ): RedeliveryPayment {
   if (
     !isRecord(value) ||
@@ -430,7 +466,6 @@ export function readRedeliveryPaymentResponse(
     !REDELIVERY_PAYMENT_RESPONSE_STATES.has(value.status as RedeliveryPaymentState) ||
     value.customerResponsible !== true ||
     !isMoney(value.amount) ||
-    value.amount !== expected.amount ||
     !isNonEmptyString(value.portonePaymentId) ||
     value.portonePaymentId !== `order-charge-${value.id}` ||
     !isRecord(value.portonePaymentParams)
@@ -440,25 +475,17 @@ export function readRedeliveryPaymentResponse(
   const params = value.portonePaymentParams;
   if (
     params.paymentId !== value.portonePaymentId ||
-    params.amount !== expected.amount ||
+    params.amount !== value.amount ||
     !isNonEmptyString(params.name)
   ) {
     throw new Error('재배송비 결제 정보가 주문과 일치하지 않습니다.');
   }
   return {
     paymentId: params.paymentId,
-    amount: expected.amount,
+    amount: value.amount,
     name: params.name.trim(),
     status: value.status as Exclude<RedeliveryPaymentState, 'NOT_REQUIRED' | 'MISMATCHED'>,
   };
-}
-
-export function formatDateTime(value: string) {
-  return new Intl.DateTimeFormat('ko-KR', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: 'Asia/Seoul',
-  }).format(new Date(value));
 }
 
 // ---------------------------------------------------------------------------
@@ -522,6 +549,45 @@ export function hasAuthoritativeOrderStatus(
   return detail !== null && detail.status === expected;
 }
 
+export const CANCEL_NOT_DONE_MESSAGE = '아직 취소되지 않았어요.';
+export const REVIEW_NOT_DONE_MESSAGE = '아직 구매 확정이 되지 않았어요. 다시 눌러 주세요.';
+export const REDELIVERY_NOT_PAID_MESSAGE =
+  '재배송비 결제가 아직 확인되지 않았어요. 결제하셨다면 잠시 뒤 다시 확인해 주세요.';
+
+type OrderCommand = 'cancel' | 'review' | 'redelivery';
+type SettledOrderView = Pick<OrderDetailView, 'status' | 'redeliveryPayment'>;
+
+/** 새로 읽은 주문에서 이 요청이 끝난 것을 확인했는지. */
+export function isCommandSettled(command: OrderCommand, latest: SettledOrderView): boolean {
+  if (command === 'cancel') return latest.status === 'CANCELLED';
+  if (command === 'review') return latest.status === 'REVIEWED';
+  return latest.redeliveryPayment.paid;
+}
+
+/**
+ * 결과를 모르던 요청이 '상태 다시 확인'으로 새로 읽은 주문에서 어떻게 됐는지. 바꿀 것이 없으면 null이다.
+ * - 끝났으면 done. 취소가 진행 중이면 화면 제목이 그렇게 말하므로 안내만 지운다(idle).
+ * - 아직이면 아직이라고 말한다. 취소·구매 확정은 다시 눌러도 되므로 rejected로 두고, 재배송비는 이미 결제했을 수
+ *   있어 '상태 다시 확인'을 남긴다(uncertain).
+ * - 서버가 접수했다고 답한 요청(reconcile-failed)은 아직 안 보여도 접수 안내를 그대로 둔다.
+ */
+export function outcomeAfterRecheck(
+  command: OrderCommand,
+  outcome: CommandOutcome,
+  latest: SettledOrderView,
+  options: { cancelling: boolean },
+): CommandOutcome | null {
+  if (outcome.kind !== 'uncertain' && outcome.kind !== 'reconcile-failed') return null;
+  if (isCommandSettled(command, latest)) return { kind: 'done' };
+  if (command === 'cancel' && options.cancelling) return IDLE_COMMAND_OUTCOME;
+  if (outcome.kind === 'reconcile-failed') return null;
+  if (command === 'redelivery') return { kind: 'uncertain', message: REDELIVERY_NOT_PAID_MESSAGE };
+  return {
+    kind: 'rejected',
+    message: command === 'cancel' ? CANCEL_NOT_DONE_MESSAGE : REVIEW_NOT_DONE_MESSAGE,
+  };
+}
+
 /** 벤치마킹 비교 기능(후기·다시 주문·옵션·선물)이 주문 상세에서 읽는 값. 기존 상세 계약과 따로 둔다. */
 export interface OrderBenchmarkExtras {
   items: Array<{ id: string; productId: string; roundItemId: string | null; quantity: number; optionLabel: string | null }>;
@@ -569,6 +635,18 @@ export function readOrderBenchmarkExtras(value: unknown): OrderBenchmarkExtras {
         : null,
     packageLabel: typeof order.packageLabel === 'string' && order.packageLabel ? order.packageLabel : null,
   };
+}
+
+/** 손님이 주문할 때 적은 배송 연락처와 요청사항. 적지 않았거나 읽을 수 없으면 null이고 그 줄을 보이지 않는다. */
+export function readOrderContact(value: unknown): {
+  deliveryPhone: string | null;
+  requestNote: string | null;
+} {
+  const read = (field: string) => {
+    const text: unknown = isRecord(value) ? value[field] : null;
+    return isNonEmptyString(text) ? text.trim() : null;
+  };
+  return { deliveryPhone: read('deliveryPhone'), requestNote: read('requestNote') };
 }
 
 /** 주문 상세의 큰 사진: 첫 상품의 주문 시점 사진 주소. 없으면 null(난초 선 그림을 보인다). */

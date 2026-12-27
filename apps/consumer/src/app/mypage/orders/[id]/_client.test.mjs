@@ -247,6 +247,37 @@ test('회차 주문 직접 취소는 주문 마감 전에만 존재하는 PENDIN
   });
 });
 
+test('서버가 직접 취소할 수 있는지 알려 주면 그 값을 따르고, 없으면 주문 상태와 배송지 변경 가능 여부로 정한다', () => {
+  const read = (extra) => {
+    const detail = readOrderDetail({ ...activeOrder, ...extra }, activeOrder.id);
+    return [detail.canRequestCancellation, detail.cancelClosed, detail.cancelNeedsRoundClose];
+  };
+  assert.deepEqual(read({ canCancel: true, canChangeDeliveryInfo: true }), [true, false, false]);
+  assert.deepEqual(read({ canCancel: false, canChangeDeliveryInfo: false }), [false, true, false]);
+  assert.deepEqual(read({ status: 'PENDING', canCancel: false }), [false, true, false]);
+  assert.deepEqual(read({ status: 'PREPARING', canCancel: false }), [false, false, false]);
+  assert.deepEqual(read({ status: 'PREPARING', canCancel: true }), [true, false, false]);
+  // 취소가 진행 중이면 서버가 다시 요청할 수 있다고 할 때만 버튼을 두고, 마감 안내는 하지 않는다.
+  const cancellation = { status: 'REFUNDING' };
+  assert.deepEqual(read({ cancellation, canCancel: true }), [true, false, false]);
+  assert.deepEqual(read({ cancellation, canCancel: false }), [false, false, false]);
+  // 예전 API: canCancel이 없다.
+  assert.deepEqual(read({}), [true, false, true]);
+  assert.deepEqual(read({ canChangeDeliveryInfo: true }), [true, false, false]);
+  assert.deepEqual(read({ canChangeDeliveryInfo: false }), [false, true, false]);
+  assert.deepEqual(read({ status: 'PENDING', canChangeDeliveryInfo: false }), [true, false, true]);
+  assert.deepEqual(read({ cancellation, canChangeDeliveryInfo: false }), [true, false, false]);
+  // 옛 공동구매 주문도 서버 값을 따르고, 없으면 모집 중일 때만 취소할 수 있다.
+  const group = {
+    schemaVersion: undefined,
+    roundId: undefined,
+    saleType: 'group',
+    status: 'RECRUITING',
+  };
+  assert.deepEqual(read(group), [true, false, false]);
+  assert.deepEqual(read({ ...group, canCancel: false }), [false, false, false]);
+});
+
 test('해제된 배송 보류는 경고로 남기지 않고 결제 후 배송 재개 대기 보류는 유지한다', () => {
   const baseHold = {
     heldAt: '2026-07-21T01:00:00.000Z',
@@ -717,7 +748,6 @@ test('재배송비 결제 응답은 서버 스냅샷 금액과 PortOne 식별자
       {
         orderId: 'round-order-held',
         storeId: 'store-1',
-        amount: 5000,
       },
     ),
     {
@@ -744,7 +774,7 @@ test('재배송비 결제 응답은 서버 스냅샷 금액과 PortOne 식별자
         name: '고객 사유 재배송비',
       },
     },
-    { orderId: 'round-order-held', storeId: 'store-1', amount: 5000 },
+    { orderId: 'round-order-held', storeId: 'store-1' },
   );
   assert.equal(paid.status, 'PAID');
 
@@ -783,7 +813,6 @@ test('재배송비 결제 응답은 서버 스냅샷 금액과 PortOne 식별자
       readRedeliveryPaymentResponse(response, {
         orderId: 'round-order-held',
         storeId: 'store-1',
-        amount: 5000,
       }),
     );
   }
@@ -972,7 +1001,7 @@ test('주문 상세 화면은 not-found와 일시 실패를 같은 의미로 수
 });
 
 test('이전 데이터가 있는 refresh 실패는 stale을 유지하고 재시도를 노출한다', () => {
-  assert.match(source, /const detail = orderId \? readOrderDetail\(order, orderId\) : null/);
+  assert.match(source, /const readDetail = orderId \? readOrderDetail\(order, orderId\) : null/);
   assert.match(source, /최신 정보를 불러오지 못했어요/);
   assert.match(source, /보이는 정보가 최신이 아닐 수 있어요/);
   assert.match(source, /\(status === 'network' \|\| status === 'server'\)/);
@@ -982,7 +1011,7 @@ test('이전 데이터가 있는 refresh 실패는 stale을 유지하고 재시�
     hookSource,
     /setTimeout\(\(\) => void fetchOrder\(\), ORDER_STATUS_POLL_INTERVAL_MS\)/,
   );
-  assert.match(hookSource, /shouldPollOrderStatus\(lastStatus, Date\.now\(\) - pollStartedAt\)/);
+  assert.match(hookSource, /shouldPollOrderStatus\(pollStatus, Date\.now\(\) - pollStartedAt\)/);
   assert.doesNotMatch(hookSource, /setInterval/);
 });
 
@@ -1004,7 +1033,7 @@ test('모바일 재배송비 결제 복귀는 서버 결제 확인 전까지 주
 
 test('취소 사유는 내부 코드 대신 고객이 읽을 문장으로 보인다', () => {
   assert.match(source, /import \{ formatCancelReason \} from '@\/lib\/order-cancel-reason'/);
-  assert.match(source, /const cancelReasonText = formatCancelReason\(detail\.cancelReason\)/);
+  assert.match(source, /const cancelReasonText = isCancelled \? formatCancelReason\(detail\.cancelReason\) : null/);
   assert.match(source, /사유: \{cancelReasonText\}/);
   assert.doesNotMatch(source, /사유: \{detail\.cancelReason\}/);
 });
@@ -1113,9 +1142,9 @@ test('서버 확정 거부는 실패로 표면화된다', () => {
   assert.equal(classifyCommandFailure({ httpStatus: 422, hasResponse: true }), 'rejected');
 
   assert.match(source, /classifyCommandFailure\(\{ httpStatus: response\.status, hasResponse: true \}\)/);
-  assert.match(source, /'주문을 취소할 수 없어요\.'/);
-  assert.match(source, /'구매 확정을 하지 못했어요\.'/);
-  assert.match(source, /'재배송비 결제를 시작할 수 없어요\.'/);
+  // 서버 글은 읽지 않는다. 문구와 다시 읽기는 lib/request-failure가 함께 정한다.
+  assert.doesNotMatch(source, /body\.message/);
+  assert.equal(source.match(/httpStatus: response\.status,\n\s*message: \w+_REJECTED_MESSAGE,\n\s*reread: refetch/g)?.length, 3);
   assert.match(source, /kind: 'rejected'/);
 });
 
@@ -1263,9 +1292,18 @@ test('주문 상세 하단에 주문번호와 함께 고객센터 전화 문의�
   assert.match(support, />\s*문의하기\s*</);
   assert.match(support, /주문번호 \{detail\.orderNumber\}/);
   assert.match(support, /<ButtonLink[^>]*href=\{PUBLIC_BUSINESS_INFO\.phoneHref\}/);
-  assert.match(support, /전화로 문의하기 \{PUBLIC_BUSINESS_INFO\.phone\}/);
+  assert.match(support, /\{PHONE_ACTION_LABEL\}/);
+  assert.match(source, /전화로 문의하기 <span className="whitespace-nowrap">\{PUBLIC_BUSINESS_INFO\.phone\}<\/span>/);
   // 번호를 화면 코드에 직접 적지 않는다.
   assert.doesNotMatch(source, /tel:\d|010-\d{4}-\d{4}/);
+});
+
+test('확인창의 두 줄 제목이 아래 상자와 겹치지 않게 머리를 줄이지 않는다', async () => {
+  const dialog = await readFile(
+    new URL('../../../../components/ConfirmDialog.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(dialog, /<DialogHeader className="shrink-0 [^"]*">/);
 });
 
 test('문의하기에 카카오톡 채널 상담과 주문번호 복사를 둔다(빠진 기능 4순위)', () => {
@@ -1277,7 +1315,7 @@ test('문의하기에 카카오톡 채널 상담과 주문번호 복사를 둔�
   assert.match(support, />\s*주문번호 복사\s*</);
   assert.match(support, /copyOrderNumber\([\s\S]*detail\.orderNumber/);
   // 카카오톡 상담이 전화보다 먼저 보인다.
-  assert.ok(support.indexOf('카카오톡으로 문의하기') < support.indexOf('전화로 문의하기'));
+  assert.ok(support.indexOf('카카오톡으로 문의하기') < support.indexOf('{PHONE_ACTION_LABEL}'));
   // 채널 주소를 화면 코드에 직접 적지 않는다.
   assert.doesNotMatch(source, /pf\.kakao\.com/);
 });
@@ -1417,7 +1455,7 @@ test('재배송비 결제의 예상하지 못한 예외는 결제창을 열기 �
   assert.doesNotMatch(recheck, /redeliveryOutcome\.kind === 'rejected'/);
 });
 
-test('결제 확인 중 주문은 배송 현황 단계 대신 결제 안내와 장바구니로 가기를 보이고 취소는 그대로 둔다', () => {
+test('결제 확인 중 주문은 배송 현황 단계 대신 결제 안내와 다시 살 곳을 보이고 취소는 그대로 둔다', () => {
   assert.match(
     source,
     /import \{ isPaymentPendingOrder, orderDetailPendingPaymentGuide \} from '@\/lib\/order-pending-payment'/,
@@ -1426,16 +1464,16 @@ test('결제 확인 중 주문은 배송 현황 단계 대신 결제 안내와 �
   // 고객이 취소한 뒤에는 결제 안내를 내지 않도록 화면의 취소 판단(isCancelled)을 함께 넘긴다.
   assert.match(
     source,
-    /const pendingPaymentGuide = orderDetailPendingPaymentGuide\(displayStatus, \{\s+cancelled: isCancelled,\s+\}\);/,
+    /const pendingPaymentGuide = orderDetailPendingPaymentGuide\(displayStatus, \{\s+cancelled: isCancelled,\s+place: buyAgain,\s+\}\);/,
   );
   const guideStart = source.indexOf('data-testid="order-pending-payment"');
   assert.ok(guideStart > 0);
   const guide = source.slice(guideStart, source.indexOf('</ButtonLink>', guideStart));
   assert.match(guide, /\{pendingPaymentGuide\.autoCancelNotice\}/);
-  // 회차 주문은 이어서 결제 안내, 그 밖은 장바구니 재주문 안내를 보인다(빠진 기능 2순위).
+  // 회차 주문은 이어서 결제 안내, 그 밖은 재주문 안내를 보인다(빠진 기능 2순위).
   assert.match(guide, /\{detail\.isRoundOrder \? RESUME_PAYMENT_HINT : pendingPaymentGuide\.retryHint\}/);
-  assert.match(guide, /render=\{<Link href=\{pendingPaymentGuide\.cartHref\} \/>\}/);
-  assert.match(guide, /\{pendingPaymentGuide\.cartLabel\}/);
+  assert.match(guide, /render=\{<Link href=\{buyAgain\.href\} \/>\}/);
+  assert.match(guide, /\{buyAgain\.label\}/);
   // 안내는 주문 상품보다 먼저 보인다.
   const itemsStart = source.search(/>\s*주문 상품\s*</);
   assert.ok(itemsStart > 0 && guideStart < itemsStart);
@@ -1462,8 +1500,8 @@ test('결제 대기 회차 주문은 주문 상세에서 결제 수단을 골라
   assert.match(guide, /data-testid="order-resume-payment"/);
   assert.match(guide, /aria-label="이어서 결제할 결제 수단"/);
   assert.match(guide, /onClick=\{handleResumePayment\}[\s\S]*\{RESUME_PAYMENT_LABEL\}/);
-  // 장바구니로 가기는 보조 행동으로 남긴다.
-  assert.ok(guide.indexOf('{RESUME_PAYMENT_LABEL}') < guide.indexOf('{pendingPaymentGuide.cartLabel}'));
+  // 다시 살 곳으로 가기는 보조 행동으로 남긴다.
+  assert.ok(guide.indexOf('{RESUME_PAYMENT_LABEL}') < guide.indexOf('{buyAgain.label}'));
 
   const handler = source.slice(
     source.indexOf('async function handleResumePayment'),
@@ -1473,13 +1511,13 @@ test('결제 대기 회차 주문은 주문 상세에서 결제 수단을 골라
   assert.match(handler, /\/orders\/\$\{detail\.id\}\/payment-resume/);
   assert.ok(handler.indexOf('payment-resume') < handler.indexOf('PortOne.requestPayment'));
   // 끝난 주문 거절은 기간 지남 안내로, 금액·주문이 다르면 결제창을 열지 않는다.
-  assert.match(handler, /isCheckoutAttemptEndedRejection\(response\.status, body\)[\s\S]*RESUME_PAYMENT_ENDED_MESSAGE/);
+  assert.match(handler, /isCheckoutAttemptEndedRejection\(response\.status, body\)[\s\S]*resumePaymentEndedMessage\(buyAgain\.how\)/);
   assert.match(handler, /readResumePaymentResponse\(body, \{\s*orderId: detail\.id,\s*amount: detail\.totalAmount,?\s*\}\)/);
   // 모바일은 결제 완료 화면으로 돌아와 그 화면이 장바구니를 정리하고, PC 성공은 여기서 정리한 뒤 완료 화면으로 간다.
   assert.match(handler, /buildPaymentRedirectUrl\(browser\.origin, ORDER_PAYMENT_REDIRECT_PATH\)/);
   assert.match(handler, /createPendingOrderPayment\(\{[\s\S]*lines: purchase\.lines,/);
   assert.match(handler, /if \(isPaymentWindowSuccess\(result\)\) settlePaidPurchase\(purchase, recorded\);/);
-  assert.match(handler, /settlePaidPurchase\(purchase, recorded\);[\s\S]*if \(!screenGone\.current\) \{\s*router\.replace\(`\/order\/success\?orderId=/);
+  assert.match(handler, /settlePaidPurchase\(purchase, recorded\);[\s\S]*if \(!screenGone\.current && generation === paymentGeneration\.current\) \{\s*router\.replace\(`\/order\/success\?orderId=/);
   // 결제창 취소·실패는 PG 원문 대신 고객 문구다.
   assert.match(handler, /setResumeMessage\(paymentFailureMessage\(result\)\)/);
 });
@@ -1490,9 +1528,9 @@ test('결제를 마치지 않은 주문의 취소 안내는 환불을 약속하�
 });
 
 test('취소된 주문 안내는 빨강(문제 상태)이 아니라 중립 면이고 가운데 정렬하지 않는다', () => {
-  // 취소됐다는 말은 화면 제목(lib/order-status orderStatusTitle)이 하고, 상자는 사유만 보인다.
+  // 취소됐다는 말은 화면 제목(lib/order-status orderStatusTitle)이 하고, 상자는 사유와 환불만 보인다.
   assert.match(source, /orderStatusTitle\(isCancelled \? 'CANCELLED' : displayStatus/);
-  const start = source.indexOf('{isCancelled && cancelReasonText && (');
+  const start = source.indexOf('{(cancelReasonText || refundNotice) && (');
   assert.notEqual(start, -1);
   const cancelledNotice = source.slice(start, source.indexOf('</DetailAlert>', start));
   assert.match(cancelledNotice, /<DetailAlert variant="secondary" className="mt-5">/);

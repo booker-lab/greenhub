@@ -57,7 +57,7 @@
 | 운영 API 주소 | `https://api-production-13e7.up.railway.app` (Railway 기본 주소) |
 | 시험(staging) API | Railway staging. `main`에서 자동 배포. 회차 E2E·Preview가 사용 |
 | 헬스 확인 | `GET /health`. Firestore 문서 1건을 읽어 실패하면 503. 배포 커밋은 `GREENHUB_COMMIT_SHA`, 없으면 `RAILWAY_GIT_COMMIT_SHA` |
-| 가동 확인 | `.github/workflows/uptime.yml`이 15분마다 운영 `/health`를 확인 |
+| 가동 확인 | 외부 가동 확인 서비스(사용자가 가입, 아직 없음)가 주 장치다. `.github/workflows/uptime.yml`은 GitHub 예약이 몇 시간씩 늦을 수 있어 예비다(`ops-alerts.md` §2.1) |
 | 운영 배포 | `production-deploy.yml` → `scripts/release/production-deploy.mjs railway` |
 
 ### 알림톡·문자 고정 IP
@@ -101,7 +101,7 @@
   - 대피 때는 생략 규칙을 건너뛰고 다시 배포한다. P5(2026-10-29)에서 확인한 방법은 둘이다.
     - **Vercel 화면**: 배포 상세 `…` → Redeploy → "Use project's Ignore Build Step" 체크를 끈다(기본은 켜져 있다). 켠 채로 누르면 2초 만에 CANCELED된다. 누를 때 Vercel이 **이메일 코드 재인증**을 요구할 수 있다(P5에서 약 1분).
     - **API**: 화면이 보내는 요청과 같다. `POST /v13/deployments?forceNew=1&skipIgnoreBuildStep=1`에 본문 `{"deploymentId":"<기존 배포 ID>","name":"<프로젝트>","meta":{"action":"redeploy"}}`. 기존 배포 대신 `gitSource`(브랜치·SHA)로 새로 만들 때도 같은 쿼리로 생략이 꺼진다. 빌드 로그에 "Ignore Build Step was explicitly skipped for this deployment."가 찍힌다.
-  - `production-deploy.mjs vercel --require-build=true`는 `gitSource` 생성 요청에 이 쿼리를 붙여 생략 규칙을 건너뛰고, 그래도 생략되면 실패로 멈춘다. `--require-build` 없는 평소 배포는 생략 규칙을 그대로 따른다. 이 도구 경로는 운영에서 아직 실행해 보지 않았다(쿼리 동작은 P5 Preview에서 API로 확인).
+  - `production-deploy.mjs vercel --require-build=true`는 `gitSource` 생성 요청에 이 쿼리를 붙여 생략 규칙을 건너뛰고, 그래도 생략되면 실패로 멈춘다. `--require-build` 없는 평소 배포는 생략 규칙을 그대로 따른다. `Production deploy` workflow에서는 `rebuild` 입력을 켜면 같은 옵션을 넘긴다. 이 도구 경로는 운영에서 아직 실행해 보지 않았다(쿼리 동작은 P5 Preview에서 API로 확인).
   - 세 앱 빌드는 한 번에 하나씩 돈다. P5에서 세 앱이 모두 READY 되기까지 약 6분(캐시 없이 앱당 1분 30초~2분 45초).
 - API의 CORS는 세 앱 주소(`greenlove.co.kr`, `seller.`, `driver.`)를 허용한다. API 주소가 바뀌어도 CORS 값은 그대로다.
 
@@ -109,7 +109,7 @@
 
 - PortOne 콘솔의 결제 웹훅 주소(`…/payments/webhook/portone`)
 - 운영 API 호스트 차단 목록(E2E·점검 도구가 운영을 건드리지 않게 막는 목록). Cloud Run 운영 주소 추가는 C4 범위다.
-- `docs/URLS.md`, `uptime.yml`, `post-deploy-smoke`
+- `docs/URLS.md`, `uptime.yml`, 외부 가동 확인 서비스, `post-deploy-smoke`
 
 ---
 
@@ -133,6 +133,7 @@ ALIGO 고정 IP는 Fixie로 어디서든 해결되므로 선택을 가르지 않
 1. 손님이 주문·결제를 못 한다. 다음 중 하나로 확인한다.
    - 운영 `/health`가 응답 없음·5xx
    - 손님 앱 로그인·장바구니·결제 화면 오류
+   - 외부 가동 확인을 켜기 전에는 멈춘 것을 늦게 알 수 있다. 알게 된 때가 아니라 실제로 멈춘 때부터 센다(Railway 로그·상태 페이지로 확인).
 2. 그 상태가 **30분 넘게** 이어지고, Railway 상태 페이지(status.railway.com)에 복구 시각이 없다.
 
 **옮기지 않는다**
@@ -153,7 +154,7 @@ ALIGO 고정 IP는 Fixie로 어디서든 해결되므로 선택을 가르지 않
 | ~5분 | 예비 서버를 **정기 작업 끈 채로**(`GREENHUB_SCHEDULES_ENABLED=false`) 손님 트래픽을 받을 설정으로 올린다: `gcloud run services update greenhub-api --project=green-e4fe3 --region=asia-northeast3 --min-instances=1 --no-cpu-throttling`. **CPU 항상 할당이 필요하다**: 주문 상태 알림톡(`OrderNoticeDispatcher`)과 새 주문 운영 알림은 응답을 보낸 뒤에 보내므로, CPU를 요청 때만 쓰면 밀리거나 멈춘다 | Claude(명령)·사용자(GCP 승인) | 예비 서버 `/health` 200, `commit`이 마지막 운영 SHA, `describe`의 최소 1대·CPU 항상 할당 |
 | ~8분 | 예비 서버 CORS preflight를 세 앱 주소로 확인 | Claude | 세 주소 모두 허용 헤더 |
 | ~10분 | 세 앱 Vercel production `NEXT_PUBLIC_API_URL`을 예비 서버 주소로 바꾼다 | 사용자(또는 승인 뒤 Claude) | Vercel 화면에서 값 확인 |
-| ~20분 | 세 앱을 같은 SHA로 **빌드 생략 없이** 다시 배포한다(위 "함정"). `production-deploy.mjs vercel --require-build=true`(앱마다 한 번, `skipIgnoreBuildStep=1`을 보낸다)로 하거나, Vercel 화면 Redeploy에서 "Use project's Ignore Build Step"을 끄거나, API에 `skipIgnoreBuildStep=1`을 붙인다. 세 앱 빌드에 약 6분 | 사용자(또는 승인 뒤 Claude) | 세 배포 모두 READY, 빌드 로그에 "Ignore Build Step was explicitly skipped". CANCELED·skipped면 실패로 본다 |
+| ~20분 | 세 앱을 각자 지금 운영 SHA로(범위를 나눠 배포했으면 앱마다 다르다, 회차 런북 §11.1) **빌드 생략 없이** 다시 배포한다(위 "함정"). `production-deploy.mjs vercel --require-build=true`(앱마다 한 번, `skipIgnoreBuildStep=1`을 보낸다)로 하거나, Vercel 화면 Redeploy에서 "Use project's Ignore Build Step"을 끄거나, API에 `skipIgnoreBuildStep=1`을 붙인다. 세 앱 빌드에 약 6분 | 사용자(또는 승인 뒤 Claude) | 세 배포 모두 READY, 빌드 로그에 "Ignore Build Step was explicitly skipped". CANCELED·skipped면 실패로 본다 |
 | ~22분 | PortOne 콘솔 결제 웹훅 주소를 예비 서버 주소로 바꾼다 | 사용자 | 콘솔 저장 화면 |
 | ~25분 | 운영 확인: `post-deploy-smoke`를 예비 서버 대상으로, 세 앱 로그인·상품·장바구니 화면, 비인증 API 401 | Claude | 전부 통과 |
 | ~30분 | 텔레그램·채팅으로 "대피 완료, 정기 작업은 꺼짐" 기록 | Claude | `docs/memory.md` 기록은 장애 종료 뒤 |
@@ -214,7 +215,7 @@ ALIGO 고정 IP는 Fixie로 어디서든 해결되므로 선택을 가르지 않
 | P5 | **리허설 1회**(시험 환경): 시험용 Cloud Run 대상으로 Preview 세 앱 주소를 바꿔 다시 배포하고 로그인·주문 화면 확인. Vercel "Ignored Build Step 끄고 Redeploy"가 실제로 빌드하는지 함께 확인 | 이전 계획 C3에 묶어서 | 완료(2026-10-29, 아래 "P5 리허설 결과"). 로그인 완료와 주문은 Preview가 Kakao 로그인 완료를 지원하지 않아 인증 화면 진입까지만 봤다 |
 | P6 | 장애 때 쓸 열쇠가 Railway 밖에 있는지 확인: Vercel 운영 토큰, PortOne 콘솔 로그인, GCP 배포 권한(WIF) | 사용자 | 확인 필요 |
 | P7 | 결제 안 된 주문 정리(매분)를 두 서버가 함께 돌려도 안전한지 확인. 안전하면 "정기 작업 켜기" 조건을 풀 수 있다 | 별도 작업(이전 계획 "여러 대 자동 확장"과 같은 확인) | 미착수 |
-| P8 | "정기 작업 켜기" A를 쓸 수 있게 Cloud Scheduler 작업 7개를 미리 만들어 멈춰 둔다(`api-cloud-run-runbook.md` R12 1단계) | 사용자 승인(GCP) | 미착수. 그 전까지는 B로 켠다 |
+| P8 | "정기 작업 켜기" A를 쓸 수 있게 Cloud Scheduler 작업 11개를 미리 만들어 멈춰 둔다(`api-cloud-run-runbook.md` R12 1단계) | 사용자 승인(GCP) | 미착수. 그 전까지는 B로 켠다 |
 
 DNS(가비아)는 이 순서에서 바꾸지 않는다. CORS도 바꿀 것이 없다.
 

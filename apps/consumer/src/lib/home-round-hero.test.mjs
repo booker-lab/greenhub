@@ -27,11 +27,11 @@ const { homeRoundHeroState } = await load('./home-round-hero.ts', {
   '@/lib/round-schedule-label': label,
 });
 
-// 주문 11월 9일(월) 오전 10시 ~ 11월 15일(일) 밤 12시, 경매 11월 16일(월) 오전 5시, 도착 11월 17일(화) 오전 9시(KST)
+// 주문 11월 9일(월) 오전 10시 ~ 11월 15일(일) 밤 12시, 경매 11월 16일(월) 오전 8시, 도착 11월 17일(화) 오전 9시(KST)
 const schedule = {
   orderOpenAt: '2026-11-09T01:00:00.000Z',
   orderCloseAt: '2026-11-15T15:00:00.000Z',
-  auctionAt: '2026-11-15T20:00:00.000Z',
+  auctionAt: '2026-11-15T23:00:00.000Z',
   deliveryStartAt: '2026-11-16T21:00:00.000Z',
   deliveryEndAt: '2026-11-17T00:00:00.000Z',
   timezone: 'Asia/Seoul',
@@ -53,9 +53,20 @@ test('주문 받는 중: 도착 요일과 때로 제목을 쓰고 지금 단계�
     [
       ['주문', '11월 9일(월) 오전 10시부터'],
       ['마감', '11월 15일(일) 밤 12시까지'],
-      ['새벽 경매', '11월 16일(월) 오전 5시'],
+      ['아침 경매', '11월 16일(월) 오전 8시'],
       ['문 앞', '11월 17일(화) 오전 9시까지'],
     ],
+  );
+});
+
+test('경매가 아침이 아니면 단계 이름에서 "아침"을 뺀다', () => {
+  const state = homeRoundHeroState(
+    round('OPEN', { auctionAt: '2026-11-16T05:00:00.000Z' }),
+    CLOSE_MS - 60_000,
+  );
+  assert.deepEqual(
+    state.steps.filter((step) => step.key === 'auction').map((step) => [step.label, step.time]),
+    [['경매', '11월 16일(월) 오후 2시']],
   );
 });
 
@@ -123,6 +134,7 @@ test('회차가 없거나 완료·취소·초안이면 주문받는 회차가 �
       kind: 'none',
       title: ['지금은 주문받는', '회차가 없어요'],
       delivery: null,
+      note: null,
       steps: [],
     });
   }

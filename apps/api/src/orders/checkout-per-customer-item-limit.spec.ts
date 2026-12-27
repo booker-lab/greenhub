@@ -123,7 +123,9 @@ function setupOcc() {
   const firestore = occ.firestore as never;
   const capacity = new OrderCapacityService(firestore);
   const reserve = jest.spyOn(capacity, 'reserveCheckoutInTransaction');
-  return { occ, reserve, create: creator(firestore, capacity) };
+  // 요청마다 다른 서버가 받은 것처럼 서비스를 따로 만든다. 한 서버의 줄이 없어도 트랜잭션이 상한을 지켜야 한다.
+  const create: ReturnType<typeof creator> = (...args) => creator(firestore, capacity)(...args);
+  return { occ, reserve, create };
 }
 
 function snapshotAll(memory: Memory) {

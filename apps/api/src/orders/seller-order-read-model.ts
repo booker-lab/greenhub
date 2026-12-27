@@ -1,4 +1,7 @@
-import { isOrderAcquisitionSource } from '@greenhub/shared';
+import { isOrderAcquisitionSource, type OrderCancellationProgress } from '@greenhub/shared';
+import { isStoppedCancellation } from '../payments/_lib/stalled-cancellation';
+import { resolveRedeliveryFeeActions } from './_lib/redelivery-fee-actions';
+import { isOrderCancellationInProgress } from './order-cancellation-state';
 
 export type SellerOrderReadView = 'list' | 'detail';
 
@@ -85,13 +88,32 @@ const ORDER_ITEM_DETAIL_FIELDS = [
 // 목록 카드의 "첫 상품 외 N종" 표시용 — 상품 이름과 수량만 싣는다. 가격·사진은 상세에서만 준다.
 const ORDER_ITEM_LIST_FIELDS = ['productName', 'quantity'] as const;
 
-export function projectSellerOrder(order: OrderRecord, view: SellerOrderReadView) {
+/**
+ * 끝나지 않은 취소가 처리 중인지, 멈춰서 사람이 봐야 하는지. 취소가 없거나 끝났으면 undefined.
+ * 멈춤은 어드민 "처리할 일"과 같은 판정을 쓴다. 내부 상태 이름·오류 문구·요청자는 싣지 않는다.
+ */
+function sellerCancellationProgress(
+  order: OrderRecord,
+  nowMs: number,
+): OrderCancellationProgress | undefined {
+  if (!isOrderCancellationInProgress(order)) return undefined;
+  return isStoppedCancellation(order, nowMs) ? 'stopped' : 'in_progress';
+}
+
+export function projectSellerOrder(
+  order: OrderRecord,
+  view: SellerOrderReadView,
+  nowMs: number = Date.now(),
+) {
   const projected: OrderRecord = {};
   const fields = view === 'list' ? LIST_FIELDS : DETAIL_FIELDS;
 
   for (const field of fields) {
     if (order[field] !== undefined) projected[field] = order[field];
   }
+
+  const cancellationProgress = sellerCancellationProgress(order, nowMs);
+  if (cancellationProgress) projected['cancellationProgress'] = cancellationProgress;
 
   const firstItem = Array.isArray(order['orderItems']) ? order['orderItems'][0] : undefined;
   if (projected['productName'] === undefined && typeof firstItem?.['productName'] === 'string') {
@@ -121,6 +143,12 @@ export function projectSellerOrder(order: OrderRecord, view: SellerOrderReadView
 
     const payment = projectFields(order['redeliveryPayment'], PAYMENT_FIELDS);
     if (payment) projected['redeliveryPayment'] = payment;
+
+    // 결제가 필요한 보류가 있을 때만 싣는다. 판매자 앱은 이 칸으로 재배송비 버튼을 보인다.
+    const feeActions = order['redeliveryPayment']
+      ? resolveRedeliveryFeeActions(order, order['redeliveryPayment'], nowMs)
+      : null;
+    if (feeActions) projected['redeliveryFeeActions'] = feeActions;
 
     const deliveryPhone = sellerVisiblePhone(order);
     if (deliveryPhone !== undefined) projected['deliveryPhone'] = deliveryPhone;

@@ -50,6 +50,8 @@ interface UseOrdersResult {
   loading: boolean;
   refreshing: boolean;
   error: string | null;
+  /** 이 범위의 목록을 한 번이라도 받았는지. false면 빈 목록은 0건이 아니라 아직 모르는 것이다. */
+  hasLoaded: boolean;
   groupCounts: Record<OrderGroup, number>;
   refresh: () => void;
 }
@@ -71,6 +73,7 @@ export function useOrders(
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [tick, setTick] = useState(0);
   const [scope, setScope] = useState(scopeKey);
   const scopeRef = useRef(scopeKey);
@@ -95,6 +98,7 @@ export function useOrders(
     requestIdRef.current += 1;
     setScope(scopeKey);
     setOrders([]);
+    setHasLoaded(false);
     setError(null);
     setLoading(true);
     setRefreshing(false);
@@ -122,6 +126,7 @@ export function useOrders(
       actionRequiredIdsRef.current = null;
       scopeRef.current = scopeKey;
       setOrders([]);
+      setHasLoaded(false);
       setError(SELLER_ORDERS_AUTH_ERROR);
       setLoading(false);
       setRefreshing(false);
@@ -135,8 +140,9 @@ export function useOrders(
       setRefreshing(true);
     } else {
       setLoading(true);
+      // 다시 읽는 동안에는 앞선 실패 표시를 지우지 않는다. 읽기에 성공했을 때만 지운다.
+      setError(null);
     }
-    setError(null);
     const myId = requestIdRef.current + 1;
     requestIdRef.current = myId;
     inFlightRef.current = true;
@@ -154,6 +160,8 @@ export function useOrders(
         );
         actionRequiredIdsRef.current = nextActionRequiredIds;
         setOrders(payload);
+        setHasLoaded(true);
+        setError(null);
         if (added > 0) onNewActionRequiredRef.current?.(added);
       })
       .catch((err: unknown) => {
@@ -227,5 +235,5 @@ export function useOrders(
     return result;
   }, [orders]);
 
-  return { orders, loading, refreshing, error, groupCounts, refresh };
+  return { orders, loading, refreshing, error, hasLoaded, groupCounts, refresh };
 }

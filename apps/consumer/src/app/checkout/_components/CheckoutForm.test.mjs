@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
+import * as purchaseNotices from '../../../lib/purchase-notices.ts';
 import { createRenderer } from '../../../test-support/render.mjs';
 
 const formSource = await readFile(new URL('./CheckoutForm.tsx', import.meta.url), 'utf8');
@@ -87,6 +88,7 @@ const requireForTest = (specifier) => {
   if (specifier === 'react/jsx-runtime') {
     return { Fragment: Symbol('Fragment'), jsx: () => null, jsxs: () => null };
   }
+  if (specifier === '@/lib/fixed-bar-height') return {};
   if (specifier === '@/hooks/useCart') {
     return {
       isRoundCartItem: (item) =>
@@ -119,6 +121,8 @@ const requireForTest = (specifier) => {
   if (specifier === '@/lib/payment-method-options') return loadPaymentMethodOptions({});
   if (specifier === '@/lib/payment-readiness') return readinessModule.exports;
   if (specifier === '@/lib/checkout-address') return checkoutAddressModule.exports;
+  if (specifier === '@/lib/checkout-round-closed') return { checkoutErrorText: (text) => text };
+  if (specifier === '@/lib/purchase-notices') return purchaseNotices;
   // 필수 고지의 배송 약속(회차 도착 시각). 값이 없으면 실제 모듈처럼 고정 문구를 돌려준다.
   if (specifier === '@/lib/round-schedule-label') {
     return {
@@ -156,7 +160,9 @@ test('회차 폼은 배송 연락처와 이천시 배송 가능 주소를 명확
 test('회차 폼은 기상 연기와 청약철회 제한 및 계약 불이행 예외를 필수 고지한다', () => {
   assert.match(formSource, /필수 고지/);
   assert.match(formSource, /경기도 이천시 직접배송/);
-  assert.match(formSource, /재배송비\s+없이 새 배송 일정/);
+  // 기상 연기 글은 상품 화면과 함께 쓴다(lib/purchase-notices).
+  assert.match(formSource, /\{WEATHER_DELAY_NOTICE\}/);
+  assert.match(purchaseNotices.WEATHER_DELAY_NOTICE, /재배송비 없이 새 배송 일정/);
   assert.match(formSource, /상품\s+가치가\s+현저히\s+감소/);
   assert.match(formSource, /표시·광고 또는 계약\s+내용과 다르게 이행된 경우/);
 });
@@ -178,8 +184,8 @@ test('회차 결제는 상품·가격·회차 변경 확인 전 차단하고 요
   assert.match(formSource, /setRoundDetailsConfirmed\(false\)/);
   assert.match(formSource, /confirmationKey/);
   assert.match(pageSource, /상품·가격·회차 정보가 바뀌어 결제할 수 없어요/);
-  assert.match(formSource, /conditionsMet\s*=\s*canPay\s*&&\s*\(!isRoundCheckout\s*\|\|/);
-  assert.match(formSource, /disabled=\{!effectiveCanPay\}/);
+  assert.match(formSource, /conditionsMet\s*=\s*canPay\s*&&\s*!detailError\s*&&\s*\(!isRoundCheckout\s*\|\|/);
+  assert.match(formSource, /disabled=\{!effectiveCanPay && !blockedByForm\}/);
 });
 
 test('Task 4.14 단일 회차 주문·결제와 완료 후 checkout_cart 삭제 계약을 보존한다', () => {
@@ -294,12 +300,19 @@ test('회차 마감 안내는 결제 버튼 바로 위에 두고 빠진 조건 �
   assert.match(formSource, /closedNotice\?: ReactNode;/);
   assert.match(
     formSource,
-    /!closedNotice &&\s+isRoundCheckout &&\s+roundPayReadiness &&\s+!conditionsMet &&\s+!isLoading/,
+    /!closedNotice &&\s+!relogin &&\s+isRoundCheckout &&\s+roundPayReadiness &&\s+!conditionsMet &&\s+!isLoading/,
   );
   const blockers = formSource.indexOf('{!paidNotice && payBlockerList}');
   const notice = formSource.indexOf('{closedNotice}');
   const button = formSource.indexOf('<LoadingButton');
   assert.ok(blockers >= 0 && blockers < notice && notice < button);
+});
+
+test('상세 주소 칸은 서버와 같은 길이까지만 받고, 넘친 값은 칸 아래에서 알린다', () => {
+  assert.match(
+    formSource,
+    /aria-label="상세 주소"\s+placeholder="상세 주소"\s+value=\{address\.addressDetail\}\s+maxLength=\{ADDRESS_DETAIL_MAX_LENGTH\}\s+error=\{detailError\}/,
+  );
 });
 
 test('이천시 밖 주소 오류는 해요체로 보인다', () => {
@@ -311,7 +324,7 @@ test('오류 안내 아래 다음 행동은 오류 상자 안에서 문구 뒤�
   assert.match(formSource, /errorAction\?: ReactNode;/);
   assert.match(
     formSource,
-    /\{error && \([\s\S]*?<Alert\s+variant=\{error\.kind === 'canceled' \? 'secondary' : 'destructive'\}\s+role="alert"[\s\S]*?\{error\.message\}\s*<\/p>\s*\{errorAction\}\s*<\/AlertDescription>/,
+    /\{error && \([\s\S]*?<Alert\s+variant=\{error\.kind === 'canceled' \? 'secondary' : 'destructive'\}\s+role="alert"[\s\S]*?\{checkoutErrorText\(error\.message\)\}\s*<\/p>\s*\{errorAction\}\s*<\/AlertDescription>/,
   );
 });
 
@@ -435,7 +448,8 @@ test('하나 더 결제하기는 결제 버튼과 똑같은 조건일 때만 눌
   const plain = mountRoundForm();
   const paid = mountRoundForm({ paidNotice });
   const same = (blocked) => {
-    assert.equal(plain.payButton().disabled, blocked !== null);
+    const pay = plain.payButton();
+    assert.equal(pay.disabled || pay['aria-disabled'] === true, blocked !== null);
     if (blocked === null) assert.equal(blockedBy(paid), null);
     else assert.match(blockedBy(paid), blocked);
     // 안내가 보이는 동안 원래 결제 버튼은 늘 꺼져 있어, 고르기 전에는 결제가 이어지지 않는다.
@@ -471,4 +485,93 @@ test('하나 더 결제하기는 결제 버튼과 똑같은 조건일 때만 눌
     }),
   );
   same(/휴대폰 번호로[\s\S]*포장 라벨 문구/);
+});
+
+test('로그인이 끝났으면 결제 버튼 자리에 까닭과 다시 로그인을 둔다', () => {
+  const logins = [];
+  const onLogin = () => logins.push('login');
+  const form = mountRoundForm({ canPay: false, onLogin });
+  assert.equal(form.find('LoadingButton'), undefined);
+  assert.ok(form.texts().includes('로그인이 끝났어요.'));
+  // 결제 버튼이 없으므로 그 버튼의 빠진 조건도 보이지 않는다.
+  assert.ok(!form.texts().some((text) => text.includes('결제하려면 아래 내용을')));
+  const button = form.nodes().find((node) => node.text === '다시 로그인' && node.type === 'Button');
+  button.props.onClick();
+  assert.deepEqual(logins, ['login']);
+
+  // 결제하는 중이거나 주문이 마감됐으면 바꾸지 않는다.
+  for (const props of [{ isLoading: true }, { closedNotice: '마감' }]) {
+    const other = mountRoundForm({ canPay: false, onLogin, ...props });
+    assert.ok(other.find('LoadingButton'));
+    assert.ok(!other.texts().includes('로그인이 끝났어요.'));
+  }
+});
+
+test('주소를 직접 적게 열면 초점이 주소 칸으로 가고, 처음 열 때는 옮기지 않는다', () => {
+  globalThis.window = {};
+  try {
+    const form = mountRoundForm();
+    const addressInput = () => form.find('Input').props;
+    let focused = 0;
+    addressInput().ref.current = { focus: () => (focused += 1) };
+    assert.equal(focused, 0);
+    const manual = form
+      .nodes()
+      .find((node) => node.type === 'button' && node.text.includes('직접 입력하기'));
+    manual.props.onClick();
+    assert.equal(addressInput().readOnly, false);
+    assert.equal(focused, 1);
+
+    // 주소 검색을 쓸 수 없어 저절로 직접 입력으로 바뀔 때도 같다.
+    const other = mountRoundForm();
+    let moved = 0;
+    other.find('Input').props.ref.current = { focus: () => (moved += 1) };
+    other.nodes().find((node) => node.type === 'Button' && node.text.trim() === '주소 검색').props.onClick();
+    other.nodes();
+    assert.equal(moved, 1);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test('빠진 조건으로 꺼진 결제 버튼은 Tab으로 닿고, 누르면 결제 대신 빠진 조건으로 간다', () => {
+  const form = mountRoundForm();
+  let focused = 0;
+  const list = () =>
+    form.nodes().find((node) => node.props.id && node.props.id === form.payButton()['aria-describedby']);
+  list().props.ref.current = { focus: () => (focused += 1) };
+  assert.equal(form.payButton().disabled, false);
+  assert.equal(form.payButton()['aria-disabled'], true);
+  assert.equal(list().props.tabIndex, -1);
+  form.payButton().onClick();
+  form.payButton().onClick();
+  assert.equal(focused, 2);
+  assert.deepEqual(form.pays, []);
+
+  // 조건을 채우면 여느 버튼이다.
+  form.check(true);
+  assert.equal(form.payButton().disabled, false);
+  assert.ok(!('aria-disabled' in form.payButton()));
+  form.payButton().onClick();
+  assert.deepEqual(form.pays, ['pay']);
+  assert.equal(focused, 2);
+});
+
+test('손님이 채울 수 없는 까닭으로 꺼진 결제 버튼은 그대로 누를 수 없다', () => {
+  for (const props of [
+    { closedNotice: '마감' },
+    { isLoading: true },
+    { roundPayReadiness: undefined },
+    { paidNotice: () => null },
+  ]) {
+    const form = mountRoundForm({ canPay: false, ...props });
+    assert.equal(form.payButton().disabled, true, Object.keys(props)[0]);
+    assert.ok(!('aria-disabled' in form.payButton()));
+    form.payButton().onClick();
+    assert.deepEqual(form.pays, []);
+  }
+  // 채울 것은 다 채웠는데 회차를 확인하는 중이면 갈 곳이 없으므로 끈다.
+  const checking = mountRoundForm({ canPay: false });
+  checking.check(true);
+  assert.equal(checking.payButton().disabled, true);
 });

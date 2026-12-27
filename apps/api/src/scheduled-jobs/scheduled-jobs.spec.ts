@@ -1,4 +1,6 @@
 import 'reflect-metadata';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -12,6 +14,7 @@ import { EngagementService } from '../engagement/engagement.service';
 import { MarketPricesService } from '../market-prices/market-prices.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { OpsDigestService } from '../ops-alerts/ops-digest.service';
+import { OpsWatchService } from '../ops-watch/ops-watch.service';
 import { OrderChargePaymentService } from '../payments/order-charge-payment.service';
 import { PaymentsService } from '../payments/payments.service';
 import { RetentionService } from '../retention/retention.service';
@@ -49,6 +52,7 @@ function makeServices() {
     retention: { runScheduledPurge: jest.fn().mockResolvedValue({ skipped: true }) },
     engagement: { runScheduledPartnerInquiryPurge: jest.fn().mockResolvedValue(undefined) },
     opsDigest: { sendDailyDigest: jest.fn().mockResolvedValue(undefined) },
+    opsWatch: { run: jest.fn().mockResolvedValue(undefined) },
     marketPrices: { runScheduledIngest: jest.fn().mockResolvedValue(undefined) },
   };
 }
@@ -69,6 +73,7 @@ async function makeApp(config: Record<string, string>, verify: SchedulerIdTokenV
       { provide: RetentionService, useValue: services.retention },
       { provide: EngagementService, useValue: services.engagement },
       { provide: OpsDigestService, useValue: services.opsDigest },
+      { provide: OpsWatchService, useValue: services.opsWatch },
       { provide: MarketPricesService, useValue: services.marketPrices },
     ],
   }).compile();
@@ -110,7 +115,7 @@ describe('Cloud Scheduler 정기 작업 경로', () => {
     expect(harness.services.notifications.processGroupBuyDeadlines).not.toHaveBeenCalled();
   });
 
-  it('7개 작업이 각 서비스의 정기 작업 메서드로 이어진다', async () => {
+  it('모든 작업이 각 서비스의 정기 작업 메서드로 이어진다', async () => {
     const harness = await makeApp(enabledConfig, verify);
     app = harness.app;
     const { services } = harness;
@@ -124,6 +129,7 @@ describe('Cloud Scheduler 정기 작업 경로', () => {
       'retention-purge': services.retention.runScheduledPurge,
       'partner-inquiry-purge': services.engagement.runScheduledPartnerInquiryPurge,
       'ops-daily-digest': services.opsDigest.sendDailyDigest,
+      'ops-watch': services.opsWatch.run,
       'market-prices-ingest': services.marketPrices.runScheduledIngest,
     };
     expect(app.get(ScheduledJobsService).jobNames().sort()).toEqual(Object.keys(expected).sort());
@@ -134,6 +140,24 @@ describe('Cloud Scheduler 정기 작업 경로', () => {
         .set('Authorization', `Bearer ${VALID_TOKEN}`)
         .expect(204);
       expect(method).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('Cloud Scheduler 문서의 표·만들기·다시 켜기 목록과 개수가 실제 작업과 같다', async () => {
+    const harness = await makeApp(enabledConfig, verify);
+    app = harness.app;
+    const names = app.get(ScheduledJobsService).jobNames().sort();
+    const read = (file: string) =>
+      readFileSync(join(__dirname, '../../../../docs/specs/ops', file), 'utf8');
+    const runbook = read('api-cloud-run-runbook.md');
+    const all = (pattern: RegExp) => [...runbook.matchAll(pattern)].map((match) => match[1]).sort();
+
+    expect(all(/^\| `([a-z-]+)` \| `[^`]*\*[^`]*` \|/gm)).toEqual(names);
+    expect(all(/^job ([a-z-]+) '/gm)).toEqual(names);
+    const resumed = /^for j in (.+); do\n\s*gcloud scheduler jobs resume/m.exec(runbook)?.[1];
+    expect(resumed?.split(' ').sort()).toEqual(names);
+    for (const file of ['railway-outage-failover.md', 'api-hosting-cloud-run-plan.md']) {
+      expect(read(file)).toContain(`Cloud Scheduler 작업 ${names.length}개`);
     }
   });
 

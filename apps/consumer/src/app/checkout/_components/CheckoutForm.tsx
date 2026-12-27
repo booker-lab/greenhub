@@ -17,9 +17,9 @@ import {
   type ReactNode,
   useEffect,
   useId,
+  useRef,
   useState,
 } from 'react';
-import ProductPhoto from '@/components/ProductPhoto';
 import { Button } from '@/components/Button';
 import GiftFields, { type GiftState } from '@/components/benchmark/GiftFields';
 import PackageLabelFields, {
@@ -33,11 +33,14 @@ import PageFrame, {
   TWO_COLUMNS,
 } from '@/components/PageFrame';
 import PaymentMethodPicker from '@/components/PaymentMethodPicker';
+import ProductPhoto from '@/components/ProductPhoto';
 import { type CartItem, isRoundCartItem } from '@/hooks/useCart';
 import type { PaymentMethod } from '@/hooks/usePayment';
 import {
+  ADDRESS_DETAIL_MAX_LENGTH,
   ADDRESS_MAX_LENGTH,
   ADDRESS_SEARCH_UNAVAILABLE_MESSAGE,
+  addressDetailError,
   hasDeliveryAddress,
   isIcheonAddressPrefix,
   MANUAL_ADDRESS_PLACEHOLDER,
@@ -45,11 +48,23 @@ import {
   normalizeManualZipCode,
   readPostcodeConstructor,
 } from '@/lib/checkout-address';
+import { checkoutErrorText } from '@/lib/checkout-round-closed';
+import { trackFixedBarHeight } from '@/lib/fixed-bar-height';
 import type { PaymentFailureNotice } from '@/lib/payment-failure-message';
 import { paymentButtonLabel } from '@/lib/payment-method-options';
 import { roundPayBlockers } from '@/lib/payment-readiness';
+import {
+  MINOR_CANCEL_NOTICE,
+  REDELIVERY_FEE_NOTICE,
+  REFUND_DEADLINE_NOTICE,
+  WEATHER_DELAY_NOTICE,
+} from '@/lib/purchase-notices';
 import { formatRoundDeliveryPromise, formatRoundTime } from '@/lib/round-schedule-label';
 import { TOUCH_CHECKBOX, TOUCH_HEIGHT } from '@/lib/touch-target';
+
+// 빠진 조건이 있어 결제할 수 없는 버튼. 진짜 disabled와 같은 모양(공용 Button의 disabled 색)이다.
+const BLOCKED_PAY_BUTTON =
+  'cursor-not-allowed bg-ui-gray-2 text-ui-gray-5 hover:bg-ui-gray-2 active:not-aria-[haspopup]:translate-y-0';
 
 const DELIVERY_LABELS: Record<DeliveryMethod, string> = {
   direct: '꽃차 직배송',
@@ -74,11 +89,13 @@ export interface CheckoutFormProps {
   onPaymentMethodChange: (m: PaymentMethod) => void;
   isLoading: boolean;
   canPay: boolean;
-  /** 결제 버튼 위 안내. kind가 canceled(고객이 결제창을 닫음)면 중립 면, failed면 빨강 면으로 그린다. */
+  /** 결제 버튼 위 안내. kind가 canceled(고객이 결제창을 닫음, 회차가 다시 열림)면 중립 면, failed면 빨강 면으로 그린다. */
   error: PaymentFailureNotice | null;
   /** 오류 안내 아래에 둘 다음 행동(예: 결제 예약 한도로 막혔을 때 주문 내역으로 가기, C-02). 오류가 있을 때만 보인다. */
   errorAction?: ReactNode;
   onPay: () => void;
+  /** 화면을 연 채 로그인이 끝났을 때만 넘긴다. 결제 버튼 자리에 까닭과 다시 로그인을 둔다. */
+  onLogin?: () => void;
   singleSummary?: {
     quantity: number;
     deliveryMethod: DeliveryMethod;
@@ -269,6 +286,7 @@ export default function CheckoutForm({
   error,
   errorAction,
   onPay,
+  onLogin,
   singleSummary,
   benchmark,
   roundPayReadiness,
@@ -286,6 +304,8 @@ export default function CheckoutForm({
   // 선물하기(gift)를 켜면 배송 연락처(받는 분 휴대폰)를 선물 칸의 "받는 분" 묶음으로 옮긴다.
   const giftOn = isRoundCheckout && Boolean(benchmark?.gift?.value.enabled);
   const isIcheonAddress = isIcheonDeliveryAddress(address.address);
+  // 저장된 배송지·복원한 입력값은 입력칸의 글자 수 제한을 거치지 않으므로 길이를 따로 본다.
+  const detailError = addressDetailError(address.addressDetail);
   const confirmationKey = isRoundCheckout
     ? items
         .map(
@@ -295,12 +315,20 @@ export default function CheckoutForm({
         .join('|')
     : '';
   // 결제 버튼과 "하나 더 결제하기"가 함께 쓰는 조건.
-  const conditionsMet = canPay && (!isRoundCheckout || (isIcheonAddress && roundDetailsConfirmed));
+  const conditionsMet =
+    canPay && !detailError && (!isRoundCheckout || (isIcheonAddress && roundDetailsConfirmed));
   const effectiveCanPay = conditionsMet && !paidNotice;
+  // 결제하는 중이거나 마감됐으면 로그인해도 지금 할 일이 바뀌지 않으므로 그대로 둔다.
+  const relogin = isLoading || closedNotice ? undefined : onLogin;
   // 결제 버튼이 꺼져 있으면 버튼 바로 위에 고객이 채워야 할 조건을 보인다(C-03).
   // 마감 안내가 있으면 입력으로 풀 수 있는 조건이 아니므로 빠진 조건 목록을 보이지 않는다.
   const payBlockers =
-    !closedNotice && isRoundCheckout && roundPayReadiness && !conditionsMet && !isLoading
+    !closedNotice &&
+    !relogin &&
+    isRoundCheckout &&
+    roundPayReadiness &&
+    !conditionsMet &&
+    !isLoading
       ? roundPayBlockers({
           hasAddress: hasDeliveryAddress(address),
           isIcheonAddress,
@@ -308,12 +336,22 @@ export default function CheckoutForm({
           giftReady: roundPayReadiness.giftReady,
           packageLabelReady: roundPayReadiness.packageLabelReady,
           detailsConfirmed: roundDetailsConfirmed,
+          addressDetailError: detailError,
         })
       : [];
   const payBlockersId = useId();
   const blockersId = payBlockers.length > 0 ? payBlockersId : undefined;
+  // 손님이 채우면 풀리는 조건만 남았으면 버튼을 진짜 disabled로 두지 않는다. Tab으로 닿아 빠진 조건을 들을 수 있고,
+  // 누르면 결제 대신 그 목록으로 간다. 그 밖의 까닭(마감·확인 중·이미 결제함)으로 꺼진 버튼은 그대로 disabled다.
+  const blockedByForm = payBlockers.length > 0 && !paidNotice;
+  const payBlockersRef = useRef<HTMLDivElement>(null);
   const payBlockerList = payBlockers.length > 0 && (
-    <div id={payBlockersId} className={paidNotice ? 'mb-3' : 'mb-5'}>
+    <div
+      ref={payBlockersRef}
+      id={payBlockersId}
+      tabIndex={-1}
+      className={paidNotice ? 'mb-3' : 'mb-5'}
+    >
       <p className="m-0 text-sm leading-[1.55]" style={{ fontWeight: 'var(--fw-bold)' }}>
         결제하려면 아래 내용을 확인해 주세요.
       </p>
@@ -334,6 +372,12 @@ export default function CheckoutForm({
   useEffect(() => {
     if (confirmationKey) setRoundDetailsConfirmed(false);
   }, [confirmationKey]);
+
+  // 누른 "직접 입력하기"가 사라지고 적을 칸은 그 위에 있으므로, 직접 입력으로 바뀌면 주소 칸으로 초점을 옮긴다.
+  const addressRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (manualAddress) addressRef.current?.focus();
+  }, [manualAddress]);
 
   function startManualAddress(notice: string | null) {
     setManualAddress(true);
@@ -479,7 +523,8 @@ export default function CheckoutForm({
           <CheckoutSection id="checkout-address-title" title="어디로 보낼까요" first>
             <div className="flex flex-wrap items-end justify-start gap-2.5">
               <TextInput
-                style={{ flex: 1 }}
+                ref={addressRef}
+                style={{ flex: '1 1 10em' }}
                 label={isRoundCheckout ? '이천시 배송 가능 주소' : undefined}
                 aria-label={isRoundCheckout ? undefined : '주소'}
                 placeholder={
@@ -508,7 +553,7 @@ export default function CheckoutForm({
               />
               <Button
                 variant="secondary"
-                className="h-[52px] px-4 text-base"
+                className="min-h-[52px] px-4 text-base"
                 onClick={openAddressSearch}
               >
                 주소 검색
@@ -524,7 +569,7 @@ export default function CheckoutForm({
                 type="button"
                 className={cn(
                   // 눌리는 높이 44px(design-standard §4). 글자 크기와 밑줄은 그대로다.
-                  'm-0 inline-flex items-center self-start border-0 bg-transparent p-0 text-sm underline',
+                  'm-0 inline-flex items-center self-start border-0 bg-transparent p-0 text-start text-sm underline',
                   TOUCH_HEIGHT,
                 )}
                 style={{ color: 'var(--color-text-secondary)' }}
@@ -537,6 +582,8 @@ export default function CheckoutForm({
               aria-label="상세 주소"
               placeholder="상세 주소"
               value={address.addressDetail}
+              maxLength={ADDRESS_DETAIL_MAX_LENGTH}
+              error={detailError}
               onChange={(e) => onAddressChange({ ...address, addressDetail: e.target.value })}
             />
             <TextInput
@@ -660,8 +707,10 @@ export default function CheckoutForm({
                     합니다.
                   </p>
                   <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                    안전한 배송이 어려운 기상 상황에는 배송이 연기될 수 있으며, 판매자 책임으로
-                    재배송비 없이 새 배송 일정을 안내합니다.
+                    {WEATHER_DELAY_NOTICE}
+                  </p>
+                  <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                    {REDELIVERY_FEE_NOTICE}
                   </p>
                   <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
                     호접란은 경매 직후 가장 신선한 상태로 보내 드리는 살아 있는 꽃이라 받으신 뒤
@@ -670,6 +719,12 @@ export default function CheckoutForm({
                     매입해 배송을 준비합니다. 상품 불량·오배송·배송 중 파손처럼 표시·광고 또는 계약
                     내용과 다르게 이행된 경우는 받은 날부터 3개월(그 사실을 안 날부터 30일) 이내에
                     판매자 부담으로 교환·반품할 수 있습니다.
+                  </p>
+                  <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                    {REFUND_DEADLINE_NOTICE}
+                  </p>
+                  <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                    {MINOR_CANCEL_NOTICE}
                   </p>
                 </div>
               </div>
@@ -703,6 +758,7 @@ export default function CheckoutForm({
           붙어 결제 금액과 결제 버튼이 늘 보이고, 폼 끝에서는 제자리(사업자 정보 위)에 놓인다. 결제 오류와 마감 안내는
           어디서 눌러도 보이게 바 안에 둔다. 빠진 조건 목록은 바 바로 앞 본문에 두고 버튼이 가리킨다. */}
           <div
+            ref={trackFixedBarHeight}
             data-purchase-bar="checkout"
             className={cn(PURCHASE_BAR, 'bottom-0 pb-[calc(16px+env(safe-area-inset-bottom))]')}
           >
@@ -716,7 +772,7 @@ export default function CheckoutForm({
               >
                 <AlertDescription>
                   <p className="m-0 leading-[1.55]" style={{ fontSize: 'var(--font-size-sm)' }}>
-                    {error.message}
+                    {checkoutErrorText(error.message)}
                   </p>
                   {errorAction}
                 </AlertDescription>
@@ -752,18 +808,37 @@ export default function CheckoutForm({
               </div>
             )}
 
-            <LoadingButton
-              buttonHeight={56}
-              className="h-14 w-full text-[17px]"
-              disabled={!effectiveCanPay}
-              loading={isLoading}
-              aria-describedby={blockersId}
-              onClick={() => {
-                if (effectiveCanPay) onPay();
-              }}
-            >
-              {buttonLabel}
-            </LoadingButton>
+            {relogin ? (
+              <>
+                <div role="status" className="mb-2.5">
+                  <p className="m-0" style={{ fontWeight: 'var(--fw-bold)' }}>
+                    로그인이 끝났어요.
+                  </p>
+                  <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                    다시 로그인하면 이 화면으로 돌아와 이어서 결제할 수 있어요.
+                  </p>
+                </div>
+                <Button className="min-h-14 w-full text-[17px]" onClick={relogin}>
+                  다시 로그인
+                </Button>
+              </>
+            ) : (
+              <LoadingButton
+                buttonHeight={56}
+                className={cn('min-h-14 w-full text-[17px]', blockedByForm && BLOCKED_PAY_BUTTON)}
+                disabled={!effectiveCanPay && !blockedByForm}
+                // 처리 중인 버튼이 스스로 붙이는 aria-disabled를 undefined로 덮지 않게 필요할 때만 넘긴다.
+                {...(blockedByForm && { 'aria-disabled': true })}
+                loading={isLoading}
+                aria-describedby={blockersId}
+                onClick={() => {
+                  if (effectiveCanPay) onPay();
+                  else payBlockersRef.current?.focus();
+                }}
+              >
+                {buttonLabel}
+              </LoadingButton>
+            )}
           </div>
         </div>
       </div>

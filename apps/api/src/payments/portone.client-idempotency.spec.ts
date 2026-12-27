@@ -32,10 +32,13 @@ describe('PortoneClient refund idempotency transport 28B (I11)', () => {
     } as unknown as ConfigService);
 
   const okCancel = () =>
-    new Response(null, { status: 200, headers: { 'Content-Type': 'application/json' } });
+    new Response(JSON.stringify({ cancellation: { id: 'cancellation-1', status: 'SUCCEEDED' } }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
 
   it('I11. cancel POST carries the exact Idempotency-Key header', async () => {
-    const fetchMock = jest.fn().mockResolvedValue(okCancel());
+    const fetchMock = jest.fn().mockImplementation(async () => okCancel());
     global.fetch = fetchMock;
 
     const key = createPortoneRefundIdempotencyKey('payment-refund');
@@ -55,7 +58,7 @@ describe('PortoneClient refund idempotency transport 28B (I11)', () => {
   });
 
   it('I11. retry with the same key sends the same header value twice (single provider operation)', async () => {
-    const fetchMock = jest.fn().mockResolvedValue(okCancel());
+    const fetchMock = jest.fn().mockImplementation(async () => okCancel());
     global.fetch = fetchMock;
 
     const key = createPortoneRefundIdempotencyKey('order-charge-refund');
@@ -69,7 +72,7 @@ describe('PortoneClient refund idempotency transport 28B (I11)', () => {
   });
 
   it('omitted key keeps the legacy unkeyed POST shape (non-28B callers unchanged)', async () => {
-    const fetchMock = jest.fn().mockResolvedValue(okCancel());
+    const fetchMock = jest.fn().mockImplementation(async () => okCancel());
     global.fetch = fetchMock;
 
     await makeClient().refund('payment-1', 100, '사유');

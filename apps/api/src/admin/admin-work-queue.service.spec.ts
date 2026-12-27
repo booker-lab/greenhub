@@ -5,9 +5,9 @@ import { OperationsService } from '../operations/operations.service';
 import { summarizeAdminSettlements } from './_lib/admin-settlements-query';
 import {
   AdminWorkQueueService,
-  isStoppedCancellation,
   isStoppedChargeRefund,
 } from './admin-work-queue.service';
+import { isStoppedCancellation } from '../payments/_lib/stalled-cancellation';
 
 type Row = Record<string, any>;
 
@@ -330,6 +330,7 @@ describe('AdminWorkQueueService', () => {
         heldAt: ago(100),
         reasonCode: null,
         nextDeliveryAt: null,
+        redeliveryFeeState: null,
       },
       expect.objectContaining({ orderId: 'new', reasonCode: 'WEATHER', nextDeliveryAt: ago(-600) }),
     ]);
@@ -346,6 +347,68 @@ describe('AdminWorkQueueService', () => {
     });
 
     expect(ok(await read(), 'pendingDrivers')).toEqual({ status: 'ok', count: 2, capped: false });
+  });
+
+  it('재배송비를 기다리며 준비 중으로 돌아온 주문도 배송 보류에 넣는다', async () => {
+    const hold = {
+      heldAt: ago(50),
+      reasonCode: 'CUSTOMER_UNREACHABLE',
+      customerResponsible: true,
+      redeliveryFee: 5000,
+      resolvedAt: null,
+    };
+    const { read } = setup({
+      'orders/waiting': order({ status: 'PREPARING', deliveryHold: hold }),
+      'orders/resolved': order({
+        status: 'PREPARING',
+        deliveryHold: { ...hold, resolvedAt: ago(1) },
+      }),
+      'orders/first': order({ status: 'PREPARING', deliveryHold: null }),
+    });
+    const section = ok(await read(), 'heldOrders');
+    expect(section.count).toBe(1);
+    expect(section.items[0]).toMatchObject({
+      orderId: 'waiting',
+      reasonCode: 'CUSTOMER_UNREACHABLE',
+      redeliveryFeeState: 'WAITING',
+    });
+  });
+
+  it('재배송비가 결제된 보류는 결제됨으로 구분한다', async () => {
+    const heldAt = ago(50);
+    const { read } = setup({
+      'orders/paid': order({
+        userId: 'user-1',
+        status: 'DELIVERY_HELD',
+        deliveryHold: {
+          heldAt,
+          reasonCode: 'CUSTOMER_UNREACHABLE',
+          customerResponsible: true,
+          redeliveryFee: 5000,
+          resolvedAt: null,
+        },
+        redeliveryChargeId: 'charge-1',
+        redeliveryChargeHoldAt: heldAt,
+      }),
+      'orderCharges/charge-1': {
+        id: 'charge-1',
+        orderId: 'paid',
+        storeId: 'store-1',
+        userId: 'user-1',
+        type: 'REDELIVERY_FEE',
+        customerResponsible: true,
+        holdAt: heldAt,
+        amount: 5000,
+        portonePaymentId: 'order-charge-charge-1',
+        status: 'PAID',
+      },
+    });
+
+    const section = ok(await read(), 'heldOrders');
+
+    expect(section.items).toEqual([
+      expect.objectContaining({ orderId: 'paid', redeliveryFeeState: 'PAID' }),
+    ]);
   });
 
   it('20줄을 넘으면 건수는 그대로 두고 more로 알린다', async () => {
@@ -442,7 +505,7 @@ describe('AdminWorkQueueService', () => {
 
     await read();
 
-    expect(documentReads()).toBe(7);
+    expect(documentReads()).toBe(8);
     // 정렬이 붙은 조회는 이미 배포된 색인(settlements status+settledAt, users role+createdAt)만 쓴다.
     expect(
       queries

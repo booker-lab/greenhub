@@ -9,7 +9,7 @@ const cardSource = await readFile(
   new URL('../../components/OrderCard.tsx', import.meta.url),
   'utf8',
 );
-const detailSource = await readFile(new URL('./[orderId]/page.tsx', import.meta.url), 'utf8');
+const detailSource = await readFile(new URL('./[orderId]/order-detail.tsx', import.meta.url), 'utf8');
 const dialogSource = await readFile(
   new URL('./_components/BatchPickupConfirmDialog.tsx', import.meta.url),
   'utf8',
@@ -54,7 +54,7 @@ test('고르기는 오늘 배송 주문을 미리 고르고 배송일마다 묶�
 test('시작한 주문이 있으면 배송 중 탭으로 가서 모든 주소를 보이고, 보내는 동안 화면을 떠나지 말라고 안내한다', () => {
   assert.match(
     startBlock,
-    /if \(summary\.started > 0\) router\.replace\('\/board\?tab=delivering'\);/,
+    /if \(summary\.started > 0\) replaceInPlace\('\/board\?tab=delivering'\);/,
   );
   assert.match(boardSource, /initiallyExpanded=\{showAllDelivering\}/);
   assert.match(boardSource, /다른 화면으로 가면 남은 주문은 시작되지 않아요/);
@@ -130,7 +130,7 @@ test('수거 장소는 행·상세 모두 readPickupPlace로 그리고 상세에
   const addressAt = detailSource.indexOf('{addressParts.detail ?? addressParts.base}');
   assert.ok(pickupAt !== -1 && addressAt !== -1 && pickupAt < addressAt);
   // 행의 지도 링크는 상세 링크 밖에 둔다(링크 안 링크 금지).
-  const linkEnd = cardSource.indexOf('</Link>\n  );\n\n  if (!pickup) return row;');
+  const linkEnd = cardSource.indexOf('</AppLink>\n  );\n\n  if (!pickup) return row;');
   assert.ok(linkEnd !== -1);
   assert.ok(cardSource.indexOf('<PickupLine', linkEnd) > linkEnd);
 });

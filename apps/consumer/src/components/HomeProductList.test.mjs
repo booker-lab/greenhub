@@ -41,7 +41,8 @@ test('round_direct 홈은 useSaleRounds 정본과 요구된 안내 순서를 사
     '<HomeRoundHero',
     '이번 주 판매',
     // 배너는 타일·품절 목록 다음 자리(after)로 넘긴다. PC에서 타일이 적으면 오른쪽 빈 칸에 놓인다(RoundTileGrid).
-    '<RoundItems round={currentRound} onQuickAdd={handleQuickAdd} after={bannerSlot} />',
+    '<RoundItems\n              round={currentRound}\n              onQuickAdd={quickAdd}',
+    'after={bannerSlot}',
     '지난 회차',
   ]);
   // 첫 구역: 큰 사진 → 손글씨 카드 → 제목 → 배송 날짜 → 배송 지역 → 마감 띠 → 단계별 날짜.
@@ -54,6 +55,8 @@ test('round_direct 홈은 useSaleRounds 정본과 요구된 안내 순서를 사
     '<DeadlineStrip',
     '<details',
   ]);
+  // 회차 이름 뒤의 상태는 홈이 따로 정하지 않는다(자리 참과 마감을 나누는 함수 하나를 쓴다).
+  assert.match(source, /\{roundNameSuffix\(roundPhase\(currentRound, Date\.now\(\)\)\)\}/);
   // 요일만 적은 고정 문구를 화면에 직접 쓰지 않는다.
   assert.doesNotMatch(roundDirectSource, /화요일/);
   assert.doesNotMatch(heroSource, /화요일/);
@@ -76,8 +79,10 @@ test('손글씨 카드는 대표 상품의 한마디가 있을 때만 그리고,
 });
 
 test('불러오는 중 자리는 두 단계(판매 방식·회차) 모두 회차 홈과 같은 틀을 쓴다', () => {
-  assert.match(source, /<HomeSkeleton label="판매 정보 불러오는 중" \/>/);
-  assert.match(source, /<HomeSkeleton label="판매 회차 불러오는 중" \/>/);
+  assert.match(source, /<HomeSkeleton label="판매 정보 불러오는 중" photo=\{heroPhoto\} \/>/);
+  assert.match(source, /<HomeSkeleton label="판매 회차 불러오는 중" photo=\{heroPhoto\} \/>/);
+  // 서버가 고른 사진은 storeId 없이 연 홈의 것이라, 다른 매장을 고른 주소에서는 쓰지 않는다.
+  assert.match(source, /heroPhoto=\{requestedStoreId \? null : heroPhoto\}/);
 });
 
 test('예전 판매 홈으로 확인됐을 때만 PC 배치를 끈다', () => {

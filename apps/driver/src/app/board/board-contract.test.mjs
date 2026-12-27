@@ -5,11 +5,19 @@ import test from 'node:test';
 const boardSource = await readFile(new URL('./_client.tsx', import.meta.url), 'utf8');
 const boardPageSource = await readFile(new URL('./page.tsx', import.meta.url), 'utf8');
 const proxySource = await readFile(new URL('../../proxy.ts', import.meta.url), 'utf8');
+const revalidateSource = await readFile(
+  new URL('../../hooks/useRevalidateOnReturn.ts', import.meta.url),
+  'utf8',
+);
+const inPlaceSource = await readFile(
+  new URL('./_lib/in-place-navigation.tsx', import.meta.url),
+  'utf8',
+);
 const cardSource = await readFile(
   new URL('../../components/OrderCard.tsx', import.meta.url),
   'utf8',
 );
-const detailSource = await readFile(new URL('./[orderId]/page.tsx', import.meta.url), 'utf8');
+const detailSource = await readFile(new URL('./[orderId]/order-detail.tsx', import.meta.url), 'utf8');
 const mapSource = await readFile(new URL('../map/page.tsx', import.meta.url), 'utf8');
 const paymentSource = await readFile(
   new URL('./_lib/redelivery-payment.ts', import.meta.url),
@@ -292,7 +300,6 @@ test('사진 화면은 heading과 촬영·최종 완료 버튼의 접근 가능�
 });
 
 test('직배송 사진 링크는 정확한 Pilot 경로로 분리하고 legacy 링크를 보존한다', () => {
-  assert.match(detailSource, /\/photo\/round-direct`\)/);
   assert.doesNotMatch(detailSource, /flow=round-direct/);
   assert.match(detailSource, /\/photo`\)/);
   // 사진 화면은 판매자 ID를 주문 조회 응답에서 읽으므로 링크 쿼리에 싣지 않는다.
@@ -304,22 +311,19 @@ test('직배송 사진 링크는 정확한 Pilot 경로로 분리하고 legacy �
 
 test('사진 화면은 명령 경로의 판매자 ID를 주소창이 아니라 주문 조회 응답에서 읽는다', () => {
   assert.doesNotMatch(photoCaptureSource, /useSearchParams|searchParams/);
-  assert.match(photoCaptureSource, /const storeId = readDriverOrderStoreId\(payload, orderId\);/);
-  // 사진·명령을 보내기 전에 판매자 ID를 확인한다. 확인하지 못하면 아무 명령도 보내지 않는다.
-  // 거점: upload()가 먼저 읽는다.
+  // 거점: 사진·명령을 보내기 전에 판매자 ID를 확인한다. 확인하지 못하면 아무 명령도 보내지 않는다.
+  assert.match(
+    photoCaptureSource,
+    /const storeId = readDriverOrderStoreId\(await response\.json\(\), orderId\);/,
+  );
   const uploadAt = photoCaptureSource.indexOf('async function upload()');
   const readAt = photoCaptureSource.indexOf('await readOrderStoreId(token)', uploadAt);
   const legacyAt = photoCaptureSource.indexOf('uploadLegacyHubPhoto(orderId', uploadAt);
   assert.ok(uploadAt !== -1 && readAt > uploadAt, 'upload()가 판매자 ID를 먼저 읽어야 한다');
   assert.ok(readAt < legacyAt, '판매자 ID 확인이 거점 업로드보다 앞서야 한다');
-  // 회차 직배송: uploadRoundDirect가 보내기 전에 읽는다. 같은 키 재전송만 그 요청 때 확인한 값을 다시 쓴다.
-  const roundStart = photoCaptureSource.indexOf('async function uploadRoundDirect(');
-  const roundEnd = photoCaptureSource.indexOf('async function uploadPendingNow(', roundStart);
-  const round = photoCaptureSource.slice(roundStart, roundEnd);
-  const roundReadAt = round.indexOf('await readOrderStoreId(token)');
-  const sendAt = round.indexOf('sendRoundDirectPhoto(');
-  assert.ok(roundStart !== -1 && roundReadAt !== -1 && roundReadAt < sendAt);
-  assert.match(round, /let storeId = uncertainStoreIdRef\.current;/);
+  // 회차 직배송: 주문 조회에서 읽은 값을 대기열에 넣고, 모르면 실행기가 보내기 전에 확인한다.
+  assert.match(photoCaptureSource, /storeId: readDriverOrderStoreId\(payload, orderId\)/);
+  assert.match(photoCaptureSource, /storeId: loadedStoreIdRef\.current/);
 });
 
 test('기사 명령 경로의 ID 조각은 apiPathSegment로 검사·인코딩한다', () => {
@@ -343,12 +347,58 @@ test('Driver Permissions-Policy는 앱 전체에서 카메라만 자기 출처�
   assert.doesNotMatch(driverConfigSource, /source:\s*['"]\/board\/:orderId\/photo/);
 });
 
-test('직배송 촬영 화면은 앱 안 이동으로 열어 세션·화면 준비를 유지한다', () => {
+test('상세·지도·촬영 화면은 다른 앱에 다녀오면 다시 읽고, 상태 변경을 보내는 중에는 건너뛴다', () => {
   assert.match(
     detailSource,
-    /router\.push\(`\/board\/\$\{encodeURIComponent\(orderId\)\}\/photo\/round-direct`\)/,
+    /useRevalidateOnReturn\(\(\) => \{\s*if \(inFlightRef\.current \|\| recheckingRef\.current\) return;\s*setReadKey/,
   );
+  assert.match(mapSource, /useRevalidateOnReturn\(\(\) => setReloadKey\(\(key\) => key \+ 1\)\)/);
+  assert.match(
+    photoCaptureSource,
+    /useRevalidateOnReturn\(\(\) => setReadKey\(\(key\) => key \+ 1\)\)/,
+  );
+  // focus·visibilitychange가 겹쳐 와도 한 번만 읽고, 화면을 떠나면 듣지 않는다.
+  assert.match(revalidateSource, /if \(now - lastAt < COALESCE_MS\) return;/);
+  for (const event of ['focus', 'visibilitychange']) {
+    assert.match(revalidateSource, new RegExp(`addEventListener\\('${event}'`));
+    assert.match(revalidateSource, new RegExp(`removeEventListener\\('${event}'`));
+  }
+});
+
+// 서버에서 화면을 받는 이동은 신호가 없으면 Next가 전체 이동으로 바꿔 브라우저 오류 화면이 남는다.
+test('배송 목록 → 상세 → 촬영 화면은 서버 이동 없이 주소 기록만 더해 열고, 같은 방법으로 목록에 돌아간다', () => {
+  // 목록: 카드 링크는 앱 안에서 열고, 상세를 목록 화면 안에서 그린다.
+  assert.equal(
+    (cardSource.match(/onClick=\{\(event\) => openOrder\(event, order\.id\)\}/g) ?? []).length,
+    2,
+  );
+  assert.match(boardSource, /pushInPlace\(openOrderHref\(window\.location\.href, orderId\)\)/);
+  assert.match(boardSource, /<OrderDetail\s+key=\{openOrderId\}/);
+  // 상세: 촬영 화면을 상세 안에서 그린다. 상세를 다시 읽는 중(로딩)에도 찍은 사진을 잃지 않게 로딩보다 먼저 본다.
+  assert.match(detailSource, /pushInPlace\(openPhotoHref\(window\.location\.href\)\)/);
+  const photoAt = detailSource.indexOf('if (photoOpen)');
+  assert.ok(photoAt !== -1 && photoAt < detailSource.indexOf('if (readLoading) {\n    return'));
   assert.doesNotMatch(detailSource, /window\.location\.assign/);
+  // 여닫힘은 Next의 쿼리가 아니라 해시로 읽는다. 쿼리는 Next가 화면 구조로 기억해, 새로고침한 뒤 뒤로 가면 서버에
+  // 화면을 다시 청한다.
+  assert.match(boardSource, /readOpenOrderId\(useInPlaceParams\(\)\)/);
+  assert.match(detailSource, /isPhotoOpen\(useInPlaceParams\(\)\)/);
+  assert.doesNotMatch(detailSource, /useSearchParams/);
+  // 목록으로 돌아가기: 목록 안이면 주소만 바꾸고, 바로 연 화면이면 신호가 없을 때 이동하지 않는다.
+  assert.match(inPlaceSource, /window\.history\.pushState\(\{ greenhubInPlace: true \}, '', href\)/);
+  assert.match(
+    inPlaceSource,
+    /if \(insideList\) replaceInPlace\(href\);\s*else router\.replace\(href\);/,
+  );
+});
+
+test('목록에서 받아 둔 주문은 휴대폰에 저장하지 않고, 상세 조회 전에는 상태 변경을 막는다', () => {
+  assert.match(detailSource, /toListPreviewOrder\(listOrder\)/);
+  assert.match(detailSource, /hasOrder: order !== null && !order\.listPreview/);
+  assert.match(detailSource, /hasOrder: !order\.listPreview/);
+  for (const source of [boardSource, detailSource, inPlaceSource]) {
+    assert.doesNotMatch(source, /localStorage|sessionStorage|indexedDB/);
+  }
 });
 
 test('Driver 서비스워커는 API·인증 요청을 캐시하지 않고 온라인 복구 자동 새로고침을 끈다', () => {
@@ -433,14 +483,13 @@ test('Pilot 사진 화면은 JPEG 파일 대체 경로와 기존 업로드 계�
   assert.match(photoEncodeSource, /canvas\.toBlob/);
   assert.match(photoCaptureSource, /encodeDeliveryJpeg\(/);
   assert.match(photoCaptureSource, /type="file"/);
-  assert.match(photoCaptureSource, /isRoundDirect\s*&&\s*\(\s*<input/);
+  assert.match(photoCaptureSource, /isRoundDirect\s*&&\s*\(\s*<>\s*<input/);
   assert.match(photoCaptureSource, /accept="image\/jpeg"/);
   assert.match(photoCaptureSource, /capture="environment"/);
   assert.match(photoCaptureSource, /file\.type\s*!==\s*['"]image\/jpeg['"]/);
   assert.match(photoCaptureSource, /loadImageSource\(file\)/);
   assert.match(photoCaptureSource, /URL\.createObjectURL\(nextBlob\)/);
   assert.match(photoCaptureSource, /URL\.revokeObjectURL\(captured\)/);
-  assert.match(photoCaptureSource, /sendRoundDirectPhoto\(\{/);
   assert.match(roundDirectSendSource, /form\.append\(['"]photo['"],\s*args\.photo/);
   assert.match(roundDirectSendSource, /form\.append\(['"]idempotencyKey['"]/);
   assert.match(roundDirectSendSource, /isDeliveryPhotoAck\(result,\s*orderId\)/);
@@ -459,15 +508,24 @@ test('밤 촬영: 카메라는 후면·FHD를 청하고, 파일 입력은 플래
   );
   // 최소 해상도를 강제하지 않는다(지원하지 않는 기기에서 카메라가 아예 안 열리면 안 된다).
   assert.doesNotMatch(photoCaptureSource, /(min|exact):\s*\d/);
-  assert.match(photoCaptureSource, /aria-label="카메라 앱으로 찍기·사진 선택"/);
-  assert.match(photoCaptureSource, />\s*카메라 앱으로 찍기·사진 선택\s*</);
+  for (const label of ['카메라 앱으로 찍기', '앨범에서 고르기']) {
+    assert.match(photoCaptureSource, new RegExp(`aria-label="${label}"`));
+    assert.match(photoCaptureSource, new RegExp(`>\\s*${label}\\s*<`));
+  }
+  // capture가 있으면 휴대폰이 앨범을 열지 않는다. 카메라 앱 쪽에만 둔다.
+  const inputs = photoCaptureSource.match(/<input[\s\S]*?\/>/g) ?? [];
+  assert.equal(inputs.length, 2);
+  for (const input of inputs) {
+    assert.match(input, /accept="image\/jpeg"/);
+    assert.equal(input.includes('capture="environment"'), input.includes('카메라 앱으로 찍기'));
+  }
   assert.doesNotMatch(photoCaptureSource, /사진 파일 선택/);
 });
 
 test('배송을 마치면 남은 배송을 보도록 배송 중 탭으로 돌아간다', () => {
-  assert.match(photoCaptureSource, /router\.replace\('\/board\?tab=delivering'\)/);
+  assert.match(photoCaptureSource, /goToList\('\/board\?tab=delivering'\)/);
   assert.equal(
-    (detailSource.match(/router\.replace\('\/board\?tab=delivering'\)/g) ?? []).length,
+    (detailSource.match(/goToList\('\/board\?tab=delivering'\)/g) ?? []).length,
     3,
   );
   for (const source of [detailSource, photoCaptureSource]) {
@@ -835,14 +893,14 @@ test('12. AUTH_ERROR는 성공 기록이 있어도 절대 stale 유지하지 않
   assert.equal(shouldPreserveDriverListOnReadError('FETCH_ERROR', false), false);
 });
 
-test('13. 목록 scope는 user identity + role + access token이다 (runtime)', () => {
+test('13. 목록 scope는 user identity + role이고 같은 사용자의 토큰 갱신으로는 바뀌지 않는다 (runtime)', () => {
   const scopeA = buildDriverListScope({ userId: 'user-a', role: 'driver', token: 'token-a' });
   assert.equal(scopeA, buildDriverListScope({ userId: 'user-a', role: 'driver', token: 'token-a' }));
   assert.notEqual(scopeA, buildDriverListScope({ userId: 'user-b', role: 'driver', token: 'token-a' }));
-  assert.notEqual(scopeA, buildDriverListScope({ userId: 'user-a', role: 'driver', token: 'token-b' }));
+  assert.equal(scopeA, buildDriverListScope({ userId: 'user-a', role: 'driver', token: 'token-b' }));
   assert.notEqual(scopeA, buildDriverListScope({ userId: 'user-a', role: 'admin', token: 'token-a' }));
-  // user/role 누락 시에도 token이 scope에 남는다.
-  assert.match(buildDriverListScope({ token: 'token-a' }), /token-a/);
+  // 사용자를 모르면 같은 사람인지 알 수 없으므로 토큰이 바뀔 때 다른 범위로 본다.
+  assert.notEqual(buildDriverListScope({ token: 'token-a' }), buildDriverListScope({ token: 'token-b' }));
 });
 
 test('14. success → 401이면 Board protected rows를 즉시 clear하고 auth 상태로 전환한다', () => {
@@ -933,6 +991,19 @@ test('17. user/token A → B 전환은 새 fetch 완료 전에 A 데이터를 �
   assert.deepEqual(sim.orders, []);
   assert.equal(sim.hasSuccess, false);
   assert.equal(sim.authRequired, false);
+});
+
+test('같은 사용자의 토큰만 바뀌면 목록을 두고 뒤에서 다시 읽으며, 실패해도 남긴다', () => {
+  const before = buildDriverListScope({ userId: 'user-a', role: 'driver', token: 'token-a' });
+  const after = buildDriverListScope({ userId: 'user-a', role: 'driver', token: 'token-b' });
+  const sim = applyListSuccess(createListSim(), [{ id: 'a-order' }]);
+  applyListScopeChange(sim, before, after);
+  applyListFailure(sim, { network: true });
+  assert.deepEqual(sim.orders, [{ id: 'a-order' }]);
+  assert.equal(sim.error, 'stale');
+  applyListFailure(sim, { status: 401 });
+  assert.deepEqual(sim.orders, []);
+  assert.equal(sim.authRequired, true);
 });
 
 test('18. scope B read 실패는 A 데이터를 재노출하지 않는다', () => {

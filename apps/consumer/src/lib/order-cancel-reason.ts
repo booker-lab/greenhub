@@ -10,6 +10,11 @@ const CANCEL_REASON_LABELS = new Map<string, string>([
   ],
 ]);
 
+/** 결제 시간이 지나 서버가 닫은 주문인지. 그 뒤 결제가 확인되면 서버가 주문을 되살리거나 환불한다. */
+export function isPaymentTimeoutCancelled(order: { status?: unknown; cancelReason?: unknown }): boolean {
+  return order.status === 'CANCELLED' && order.cancelReason === 'timeout';
+}
+
 /** 고객에게 보일 취소 사유. 사유가 없거나 문자열이 아니면 null. */
 export function formatCancelReason(reason: unknown): string | null {
   if (typeof reason !== 'string') return null;

@@ -4,19 +4,19 @@ import type { Product, SaleRound, SaleRoundItem, Variety } from '@greenhub/share
 import type { ReactNode } from 'react';
 import DetailExtras from '@/components/benchmark/DetailExtras';
 import PanelExtras from '@/components/benchmark/PanelExtras';
-import { useStore } from '@/hooks/useProducts';
+import { useStoreProfile } from '@/hooks/useBenchmark';
+import type { RoundProductState } from '@/lib/round-product-state';
 import { resolveProductDetailSections } from '../_lib/product-detail-sections';
 import ProductActions from './ProductActions';
-import RoundDetailFrame, { RoundDetailLayout } from './RoundDetailFrame';
-import { PickCriteria, RoundArrivalSection, RoundDetailSections } from './RoundDetailSections';
-import RoundProductPhotos from './RoundProductPhotos';
+import RoundDetailContent from './RoundDetailContent';
+import RoundDetailFrame from './RoundDetailFrame';
 import RoundPurchasePanel, { RoundScheduleSteps } from './RoundPurchasePanel';
-import RoundSellerInfo from './RoundSellerInfo';
+import SellingNowCard, { type SellingNow } from './SellingNowCard';
 
 interface RoundProduct {
   round: SaleRound & { items: SaleRoundItem[] };
   item: SaleRoundItem;
-  state: 'current' | 'closed' | 'sold_out';
+  state: RoundProductState;
   isPurchasable: boolean;
 }
 
@@ -24,22 +24,33 @@ interface Props {
   product: Product;
   variety: Variety | null;
   roundProduct: RoundProduct;
+  /** 끝난 회차인데 같은 상품을 파는 회차가 따로 있으면 그 회차. */
+  sellingNow?: SellingNow | null;
   /** 이전 회차 정보를 보이거나 다시 확인하는 중일 때의 안내. */
   notice?: ReactNode;
 }
 
-// 회차 상품 상세(ui-redesign-plan.md §3): 사진 → 이름 → 가격·도착일 → 손글씨 한마디 → 이렇게 골라 보내드려요 →
-// 일정·수량·구매 → 이 꽃의 모습 → 품종 도감 → 키우는 법 → 배송·환불 고지. 값이 없는 구역은 뺀다.
+// 손님이 보는 회차 상품 상세. 구역의 순서와 모양은 RoundDetailContent가 정하고, 여기서는 조회와 구매를 잇는다.
 // AI 문구는 보여 주지 않는다.
-export default function RoundProductDetail({ product, variety, roundProduct, notice }: Props) {
+export default function RoundProductDetail({
+  product,
+  variety,
+  roundProduct,
+  sellingNow = null,
+  notice,
+}: Props) {
   const { round, item, state, isPurchasable } = roundProduct;
-  const { store } = useStore(product.storeId ?? null);
+  const store = useStoreProfile(product.storeId ?? null);
   const sections = resolveProductDetailSections({ product, variety, roundItem: item });
 
   return (
     <RoundDetailFrame data-sales-mode="round_direct" data-round-state={state}>
-      <RoundDetailLayout
-        photos={<RoundProductPhotos images={product.images ?? []} name={product.name} />}
+      <RoundDetailContent
+        name={item.productNameSnapshot}
+        product={product}
+        sections={sections}
+        store={store}
+        schedule={round.schedule}
         summary={
           <>
             {notice}
@@ -48,27 +59,26 @@ export default function RoundProductDetail({ product, variety, roundProduct, not
               item={item}
               state={state}
               isPurchasable={isPurchasable}
+              sizeFacts={sections.size.facts}
               note={sections.roundNote}
               storeName={store?.name ?? null}
             />
             <PanelExtras product={product} item={item} />
           </>
         }
-        criteria={
-          sections.pickCriteria.length > 0 && <PickCriteria criteria={sections.pickCriteria} />
-        }
         purchase={
           <>
+            {sellingNow && <SellingNowCard sellingNow={sellingNow} />}
             <RoundScheduleSteps round={round} state={state} />
-            <ProductActions product={product} roundProduct={roundProduct} />
+            <ProductActions
+              product={product}
+              roundProduct={roundProduct}
+              sellingNowHref={sellingNow?.href}
+            />
           </>
         }
-      >
-        <RoundDetailSections sections={sections} />
-        <RoundArrivalSection deliveryEndAt={round.schedule.deliveryEndAt} />
-        <DetailExtras product={product} round={round} />
-        <RoundSellerInfo storeName={store?.name ?? null} />
-      </RoundDetailLayout>
+        extras={<DetailExtras product={product} round={round} store={store} />}
+      />
     </RoundDetailFrame>
   );
 }

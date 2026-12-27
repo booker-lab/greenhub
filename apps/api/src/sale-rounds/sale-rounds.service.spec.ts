@@ -72,6 +72,15 @@ describe('SaleRoundsService', () => {
     };
   }
 
+  /** 아직 주문을 받기 전인 회차. 시험 시각은 2026-07-14 00:30이다. */
+  function beforeOpen(overrides: Partial<SaleRound> = {}) {
+    const round = makeRound(overrides);
+    return {
+      ...round,
+      schedule: { ...round.schedule, orderOpenAt: '2026-07-14T10:00:00.000+09:00' },
+    };
+  }
+
   function timestamp(iso: string) {
     return { _seconds: new Date(iso).getTime() / 1000, toDate: () => new Date(iso) };
   }
@@ -440,11 +449,14 @@ describe('SaleRoundsService', () => {
   });
 
   it('seller update는 foreign-store item을 보존하고 matching item만 교체한다', async () => {
-    const { service, records } = makeService({
-      'products/product-1': { storeId: 'store-1', name: '공개 상품', images: [] },
-      'saleRoundItems/item-1': makeItem(),
-      'saleRoundItems/item-foreign': makeItem({ id: 'item-foreign', storeId: 'store-2' }),
-    });
+    const { service, records } = makeService(
+      {
+        'products/product-1': { storeId: 'store-1', name: '공개 상품', images: [] },
+        'saleRoundItems/item-1': makeItem(),
+        'saleRoundItems/item-foreign': makeItem({ id: 'item-foreign', storeId: 'store-2' }),
+      },
+      beforeOpen(),
+    );
 
     await (service as any).updateRound('store-1', 'round-1', 'seller-1', 'seller', {
       items: [{ productId: 'product-1', roundPrice: 12000, saleLimitQuantity: 2, displayOrder: 0 }],
@@ -455,10 +467,13 @@ describe('SaleRoundsService', () => {
   });
 
   it('회차 상품 사용량이 transaction 안에서 확인되면 상품과 한도 변경을 함께 거부한다', async () => {
-    const { service, records } = makeService({
-      'products/product-1': { storeId: 'store-1', name: '공개 상품', images: [] },
-      'saleRoundItems/item-1': makeItem({ reservedQuantity: 1 }),
-    });
+    const { service, records } = makeService(
+      {
+        'products/product-1': { storeId: 'store-1', name: '공개 상품', images: [] },
+        'saleRoundItems/item-1': makeItem({ reservedQuantity: 1 }),
+      },
+      beforeOpen(),
+    );
 
     await expect(
       (service as any).updateRound('store-1', 'round-1', 'seller-1', 'seller', {
@@ -494,6 +509,79 @@ describe('SaleRoundsService', () => {
       status: 'OPEN',
       name: '7월 3주차 호접란',
     });
+  });
+
+  it.each([
+    ['주문을 받는 중', '2026-07-14T00:30:00.000+09:00'],
+    ['주문이 끝난 뒤', '2026-07-20T00:00:00.000+09:00'],
+  ])('저장된 상태가 판매 예정이어도 %s이면 상품을 바꾸는 저장을 거절한다', async (_label, at) => {
+    jest.setSystemTime(new Date(at));
+    const { service, records } = makeService({
+      'products/product-1': { storeId: 'store-1', name: '공개 상품', images: [] },
+      'saleRoundItems/item-1': makeItem(),
+    });
+    await expect(
+      (service as any).updateRound('store-1', 'round-1', 'seller-1', 'seller', {
+        items: [
+          { productId: 'product-1', roundPrice: 12000, saleLimitQuantity: 2, displayOrder: 0 },
+        ],
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      message: '작성 중 또는 판매 예정인 미사용 회차만 수정할 수 있습니다.',
+    });
+    expect(records.get('saleRoundItems/item-1')).toMatchObject({ roundPrice: 10000 });
+  });
+
+  it('작성 중인 회차는 적어 둔 주문 시작 시각이 지났어도 상품을 바꿀 수 있다', async () => {
+    const { service } = makeService(
+      {
+        'products/product-1': { storeId: 'store-1', name: '공개 상품', images: [] },
+        'saleRoundItems/item-1': makeItem(),
+      },
+      makeRound({ status: 'DRAFT' }),
+    );
+    await expect(
+      (service as any).updateRound('store-1', 'round-1', 'seller-1', 'seller', {
+        items: [
+          { productId: 'product-1', roundPrice: 12000, saleLimitQuantity: 2, displayOrder: 0 },
+        ],
+      }),
+    ).resolves.toMatchObject({ items: [{ roundPrice: 12000 }] });
+  });
+
+  it('회차 수정은 읽은 뒤 다른 곳에서 바뀐 회차를 덮어쓰지 않고 409로 알린다', async () => {
+    const { service, records } = makeService(
+      {},
+      makeRound({
+        status: 'DRAFT',
+        updatedAt: timestamp('2026-07-10T00:00:00.000Z') as never,
+      }),
+    );
+    const update = (dto: Data) =>
+      (service as any).updateRound('store-1', 'round-1', 'seller-1', 'seller', dto);
+
+    await expect(
+      update({ name: '옛 화면의 이름', expectedUpdatedAt: '2026-07-09T23:59:59.000Z' }),
+    ).rejects.toMatchObject({
+      status: 409,
+      message: '다른 곳에서 바뀌었어요. 새로 불러온 뒤 다시 저장해 주세요.',
+    });
+    expect(records.get('saleRounds/round-1')).toMatchObject({ name: '7월 3주차 호접란' });
+
+    // 상세 응답의 updatedAt을 그대로 돌려보내면 저장되고, 비교용 값은 회차에 남기지 않는다.
+    const read = await (service as any).getRound('store-1', 'round-1', 'seller-1', 'seller');
+    const saved = await update({ name: '새 이름', expectedUpdatedAt: read.updatedAt });
+    expect(saved).toMatchObject({ name: '새 이름' });
+    expect(records.get('saleRounds/round-1')).not.toHaveProperty('expectedUpdatedAt');
+  });
+
+  it('회차 수정은 읽은 때의 updatedAt을 보내지 않는 요청도 지금처럼 받는다', async () => {
+    const { service, records } = makeService();
+    await (service as any).updateRound('store-1', 'round-1', 'seller-1', 'seller', {
+      name: '새 이름',
+    });
+    expect(records.get('saleRounds/round-1')).toMatchObject({ name: '새 이름' });
   });
 
   it('seller copy는 source round의 foreign-store item을 제외한다', async () => {
@@ -589,7 +677,13 @@ describe('SaleRoundsService', () => {
       deliveryRegion: makeRound().deliveryRegion,
       limits: makeRound().limits,
       items: [
-        { productId: 'product-1', roundPrice: 12000, saleLimitQuantity: 2, displayOrder: 0, roundNote },
+        {
+          productId: 'product-1',
+          roundPrice: 12000,
+          saleLimitQuantity: 2,
+          displayOrder: 0,
+          roundNote,
+        },
       ],
     });
     const product = { 'products/product-1': { storeId: 'store-1', name: '공개 상품', images: [] } };
@@ -614,19 +708,22 @@ describe('SaleRoundsService', () => {
       ['보내지 않은', undefined],
       ['빈', ''],
       ['공백만 있는', '   '],
-    ])('%s 한마디는 키를 만들지 않는다(Firestore undefined 거부 포함)', async (_label, roundNote) => {
-      const { service, records } = makeService(product);
+    ])(
+      '%s 한마디는 키를 만들지 않는다(Firestore undefined 거부 포함)',
+      async (_label, roundNote) => {
+        const { service, records } = makeService(product);
 
-      const created = await (service as any).createRound(
-        'store-1',
-        'seller-1',
-        'seller',
-        noteInput(roundNote),
-      );
+        const created = await (service as any).createRound(
+          'store-1',
+          'seller-1',
+          'seller',
+          noteInput(roundNote),
+        );
 
-      const stored = records.get(`saleRoundItems/${created.items[0].id}`)!;
-      expect(Object.prototype.hasOwnProperty.call(stored, 'roundNote')).toBe(false);
-    });
+        const stored = records.get(`saleRoundItems/${created.items[0].id}`)!;
+        expect(Object.prototype.hasOwnProperty.call(stored, 'roundNote')).toBe(false);
+      },
+    );
 
     it('회차 복사는 지난 회차 한마디를 옮기지 않는다', async () => {
       const { service } = makeService(
@@ -696,10 +793,13 @@ describe('SaleRoundsService', () => {
     });
 
     it('회차 수정은 images가 빈 배열인 상품으로 항목을 바꿔도 스냅샷을 null로 저장한다', async () => {
-      const { service, records } = makeService({
-        ...noImageProducts,
-        'saleRoundItems/item-1': makeItem(),
-      });
+      const { service, records } = makeService(
+        {
+          ...noImageProducts,
+          'saleRoundItems/item-1': makeItem(),
+        },
+        beforeOpen(),
+      );
 
       const updated = await (service as any).updateRound(
         'store-1',
@@ -2087,14 +2187,17 @@ describe('SaleRoundsService', () => {
 
       const feed = await service.listPublicRoundsWithItems('store-1', PUBLIC_PAST_ROUND_MAX_LIMIT);
       expect(feed.items.filter((round) => round.id.startsWith('old-')).map((r) => r.id)).toEqual(
-        Array.from({ length: PUBLIC_PAST_ROUND_MAX_LIMIT }, (_, i) =>
-          `old-${String(i + 1).padStart(2, '0')}`,
+        Array.from(
+          { length: PUBLIC_PAST_ROUND_MAX_LIMIT },
+          (_, i) => `old-${String(i + 1).padStart(2, '0')}`,
         ),
       );
       const pastReads = collectionCalls.filter(
         ({ name, filters }) =>
           name === 'saleRounds' &&
-          filters.some(([field, , value]) => field === 'status' && JSON.stringify(value).includes('CLOSED')),
+          filters.some(
+            ([field, , value]) => field === 'status' && JSON.stringify(value).includes('CLOSED'),
+          ),
       );
       expect(pastReads.length).toBeGreaterThan(0);
     });

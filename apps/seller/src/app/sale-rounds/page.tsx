@@ -21,11 +21,11 @@ import { EmptyState, LoadingState } from '@/components/StateViews';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { Button, ButtonLink, LoadingButton } from '../../components/Button';
 import { Field, FieldLabel } from '../../components/Field';
-import { copyFormFieldChange } from './copy-form';
+import { describeRoundAttention } from './[id]/page.logic';
+import { copyFormFieldChange, copyRoundDefaults } from './copy-form';
 import { RoundSalesModeNotice } from './RoundSalesModeNotice';
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
-const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 // ② 상태는 배지 면 대신 점 + 글자(StatusDot, 2026-11-01 결정): 끝났거나 멈춘 상태(작성 중·배송 완료·취소)=회색,
 // 나머지 검정. 이전 Badge의 회색(secondary)·빨강(취소) 면을 주문 상태와 같은 규칙으로 옮겼다.
@@ -91,10 +91,6 @@ function formatKstDate(value: string) {
 
 function toKstDateTimeInput(value: string) {
   return new Date(new Date(value).getTime() + KST_OFFSET_MS).toISOString().slice(0, 16);
-}
-
-function addOneWeek(value: string) {
-  return new Date(new Date(value).getTime() + ONE_WEEK_MS).toISOString();
 }
 
 function parseKstDateTimeInput(value: string) {
@@ -187,8 +183,8 @@ function Metric({
 function RoundCard({ round, onCopy }: { round: SaleRound; onCopy: (round: SaleRound) => void }) {
   const status = STATUS_META[round.status];
   const hasHeldOrders = round.counters.heldOrderCount > 0;
-  const cancellationNeedsAttention = round.cancellation?.status === 'LOCAL_FAILED';
-  const requiresAttention = hasHeldOrders || cancellationNeedsAttention;
+  const { title, detail, cancellationStuck } = describeRoundAttention(round, Date.now());
+  const requiresAttention = hasHeldOrders || cancellationStuck;
 
   return (
     <div data-testid={`sale-round-${round.id}`} className={`${PAPER} p-4`}>
@@ -269,9 +265,9 @@ function RoundCard({ round, onCopy }: { round: SaleRound; onCopy: (round: SaleRo
                 color: requiresAttention ? 'var(--color-danger)' : 'var(--color-text-secondary)',
               }}
             >
-              배송 보류 {round.counters.heldOrderCount.toLocaleString()}건
+              {title}
             </p>
-            {cancellationNeedsAttention && (
+            {detail && (
               <p
                 className={TEXT}
                 style={{
@@ -280,18 +276,31 @@ function RoundCard({ round, onCopy }: { round: SaleRound; onCopy: (round: SaleRo
                   color: 'var(--color-danger)',
                 }}
               >
-                회차 취소 처리를 확인해 주세요
+                {detail}
               </p>
             )}
           </div>
           {requiresAttention && (
-            <ButtonLink
-              render={<Link href="/orders?tab=ACTION_REQUIRED" />}
-              size="xs"
-              variant="subtle-destructive"
-            >
-              확인 필요 주문
-            </ButtonLink>
+            <div className={`${ROW} gap-2.5`}>
+              {hasHeldOrders && (
+                <ButtonLink
+                  render={<Link href="/orders?tab=ACTION_REQUIRED" />}
+                  size="xs"
+                  variant="subtle-destructive"
+                >
+                  확인 필요 주문
+                </ButtonLink>
+              )}
+              {cancellationStuck && (
+                <ButtonLink
+                  render={<Link href={`/sale-rounds/${encodeURIComponent(round.id)}`} />}
+                  size="xs"
+                  variant="subtle-destructive"
+                >
+                  회차에서 확인
+                </ButtonLink>
+              )}
+            </div>
           )}
         </div>
       </div>
@@ -319,11 +328,12 @@ export default function SaleRoundsPage() {
     clearOperationError();
     setCopyValidationError(null);
     setCopySuccess(null);
+    const defaults = copyRoundDefaults(source.schedule, new Date());
     setCopyForm({
       source,
-      name: `${source.name} 복사`,
-      orderOpenAt: toKstDateTimeInput(addOneWeek(source.schedule.orderOpenAt)),
-      orderCloseAt: toKstDateTimeInput(addOneWeek(source.schedule.orderCloseAt)),
+      name: defaults.name,
+      orderOpenAt: toKstDateTimeInput(defaults.orderOpenAt),
+      orderCloseAt: toKstDateTimeInput(defaults.orderCloseAt),
     });
   };
 

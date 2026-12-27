@@ -202,7 +202,7 @@ function AddressFormModal({
 
                   <LoadingButton
                     type="submit"
-                    className="mt-2 h-14 w-full text-[17px]"
+                    className="mt-2 min-h-14 w-full text-[17px]"
                     buttonHeight={56}
                     loading={saving}
                   >
@@ -339,7 +339,8 @@ export default function AddressesClient() {
               </AlertDescription>
             </UiAlert>
           )}
-          {actionError && (
+          {/* 연결이 끊기면 저장 실패와 다시 읽기 실패가 같은 말이라 한 번만 보인다. */}
+          {actionError && actionError !== error && (
             <UiAlert role="alert" variant="destructive">
               <AlertDescription>
                 <p className="m-0 break-keep">{actionError}</p>
@@ -384,7 +385,7 @@ export default function AddressesClient() {
 
       <UiButton
         type="button"
-        className={`h-14 w-full text-[17px] pc:w-[240px] ${addresses.length === 0 ? 'pc:mx-auto pc:flex' : ''}`}
+        className={`min-h-14 w-full text-[17px] pc:w-[240px] ${addresses.length === 0 ? 'pc:mx-auto pc:flex' : ''}`}
         onClick={() => openModal({ mode: 'add' })}
       >
         + 배송지 추가

@@ -1,6 +1,7 @@
 // 주문 상세의 배송 예정일 표시. 주문 완료 안내(OrderSuccessGuide)와 같은 '11월 10일(화)' 형식으로 보인다.
 // 저장값은 보통 'YYYY-MM-DD'(달력 날짜 그대로)이고, 시각이 붙은 ISO 값은 한국 시간(Asia/Seoul) 날짜로 읽는다.
 import { CANCELLATION_IN_PROGRESS_STATUSES } from '@/lib/order-delivery-hold-notice';
+import { formatRoundTime } from '@/lib/round-schedule-label';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
@@ -10,6 +11,13 @@ const KST_DATE_PARTS = new Intl.DateTimeFormat('en-US', {
   month: 'numeric',
   day: 'numeric',
 });
+
+/** 시각을 기기 시간대가 아니라 한국 날짜로 읽는다. 예: "11월 6일". 읽을 수 있는 시각에만 쓴다. */
+export function formatKstMonthDay(date: Date): string {
+  const parts = KST_DATE_PARTS.formatToParts(date);
+  const read = (type: 'month' | 'day') => parts.find((part) => part.type === type)?.value;
+  return `${read('month')}월 ${read('day')}일`;
+}
 
 interface CalendarDay {
   year: number;
@@ -74,6 +82,8 @@ export interface OrderArrivalSource {
 // 오지 않고 끝난 주문. 재배송 날짜로 바꾸지 않고 주문 당시 날짜를 둔다(줄을 숨길지는 화면이 정한다).
 const ENDED_STATUSES: readonly unknown[] = ['CANCELLED', 'CLOSED_UNDELIVERED'];
 const ARRIVED_STATUSES: readonly unknown[] = ['HUB_ARRIVED', 'PICKED_UP', 'DELIVERED', 'REVIEWED'];
+// 처음 약속한 날에 올 주문(결제 확인 중·결제 완료·준비·배송 중).
+const ON_THE_WAY_STATUSES: readonly unknown[] = ['PENDING', 'ACCEPTED', 'PREPARING', 'DELIVERING'];
 
 /**
  * 취소가 진행 중이고 아직 도착하지 않은 주문인지. 취소를 되돌리는 경로는 없으므로 그 꽃은 오지 않는다(2026-12-24 사용자 결정).
@@ -152,13 +162,61 @@ export const ORDER_DELIVERY_NOTICE_FALLBACK =
   '화요일 오전 9시까지 문 앞에 배송해요. 경기도 이천시 직접배송 주문이에요.';
 
 /**
- * 주문 완료 화면의 배송 안내 본문. 날짜는 주문의 배송 예정일에서 읽는다.
- * 예: "11월 10일(화) 오전 9시까지 문 앞에 배송해요. 경기도 이천시 직접배송 주문이에요."
- * 읽을 수 없으면 고정 문구.
+ * 언제까지 배송하는지. 날짜는 주문의 배송 예정일, 시각은 그 회차의 도착 시각(schedule.deliveryEndAt)이다.
+ * 예: "11월 10일(화) 오전 9시까지". 회차를 읽지 못했거나 도착 시각이 주문의 날짜와 다른 날이면 시각을 약속하지 않고
+ * "11월 10일(화)에"로 쓴다. 배송 예정일을 읽을 수 없으면 null.
  */
-export function formatOrderDeliveryNotice(requestedDeliveryDate: unknown): string {
+export function orderDeliveryBy(
+  requestedDeliveryDate: unknown,
+  deliveryEndAt?: unknown,
+): string | null {
   const day = formatOrderDeliveryDate(requestedDeliveryDate);
-  return day
-    ? `${day} 오전 9시까지 문 앞에 배송해요. 경기도 이천시 직접배송 주문이에요.`
+  if (!day) return null;
+  const time =
+    typeof deliveryEndAt === 'string' && formatOrderDeliveryDate(deliveryEndAt) === day
+      ? formatRoundTime(deliveryEndAt)
+      : null;
+  return time ? `${time}까지` : `${day}에`;
+}
+
+/**
+ * 아직 오지 않은 주문의 도착 시각을 회차에서 찾을지. 배송 보류가 있었던 주문은 재배송 시각이 회차와 달라 찾지 않는다.
+ */
+export function needsRoundArrivalTime(order: OrderArrivalSource): boolean {
+  const { status, deliveryHold } = order;
+  return (
+    ON_THE_WAY_STATUSES.includes(status) &&
+    (deliveryHold === null || deliveryHold === undefined) &&
+    !isCancellingBeforeArrival(order)
+  );
+}
+
+/**
+ * 주문 상세의 도착 예정에 시각까지 붙인 값. 예: "1월 26일(화) 오전 9시까지".
+ * 시각을 약속할 수 없으면 null이고 화면은 날짜만 보인다: 보류가 있었거나 이미 끝난 주문, 회차를 읽지 못함,
+ * 도착 시각이 배송 예정일과 다른 날, 도착 시각이 지남.
+ */
+export function orderArrivalBy(
+  order: OrderArrivalSource,
+  deliveryEndAt: unknown,
+  now: Date = new Date(),
+): string | null {
+  if (!needsRoundArrivalTime(order) || typeof deliveryEndAt !== 'string') return null;
+  if (!(Date.parse(deliveryEndAt) > now.getTime())) return null;
+  const by = orderDeliveryBy(order.requestedDeliveryDate, deliveryEndAt);
+  return by?.endsWith('까지') ? by : null;
+}
+
+/**
+ * 주문 완료 화면의 배송 안내 본문. 배송 예정일을 읽을 수 없으면 고정 문구.
+ * 예: "11월 10일(화) 오전 9시까지 문 앞에 배송해요. 경기도 이천시 직접배송 주문이에요."
+ */
+export function formatOrderDeliveryNotice(
+  requestedDeliveryDate: unknown,
+  deliveryEndAt?: unknown,
+): string {
+  const by = orderDeliveryBy(requestedDeliveryDate, deliveryEndAt);
+  return by
+    ? `${by} 문 앞에 배송해요. 경기도 이천시 직접배송 주문이에요.`
     : ORDER_DELIVERY_NOTICE_FALLBACK;
 }

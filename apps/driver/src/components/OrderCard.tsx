@@ -1,6 +1,6 @@
 import type { Order } from '@greenhub/shared';
 import { cn } from '@greenhub/ui/lib/utils';
-import Link from 'next/link';
+import { AppLink, useOpenOrderClick } from '@/app/board/_lib/in-place-navigation';
 import { getRedeliveryPaymentPresentation } from '@/app/board/_lib/redelivery-payment';
 import { isPreAssignmentOrder, preAssignmentNote, splitDeliveryAddress } from '@/lib/address-parts';
 import { formatDeliveryDayLabel } from '@/lib/delivery-day';
@@ -68,6 +68,7 @@ export default function OrderCard({
   variant?: 'next' | 'row';
   selection?: OrderRowSelection;
 }) {
+  const openOrder = useOpenOrderClick();
   const payment = getRedeliveryPaymentPresentation(order.redeliveryPayment);
   // 배송 중 주문의 완료 사진이 이 기기 대기열에 있으면 행에 상태 배지를 붙인다(Y3).
   const pendingPhotoKind = usePendingPhotoBadge(order.id);
@@ -108,10 +109,12 @@ export default function OrderCard({
 
   if (variant === 'next') {
     return (
-      <Link
+      <AppLink
         href={`/board/${order.id}`}
         // 상세는 화면에서 주문을 다시 조회하므로 카드마다 미리 받아 proxy 인증 확인을 늘리지 않는다.
         prefetch={false}
+        // 목록 화면은 서버 이동 없이 앱 안에서 연다(신호가 없어도 앱을 떠나지 않는다).
+        onClick={(event) => openOrder(event, order.id)}
         data-testid={`driver-order-${order.id}`}
         className="block rounded-[var(--radius)] p-4 text-inherit no-underline"
         style={{ backgroundColor: 'var(--color-surface-muted)', color: 'var(--color-text)' }}
@@ -158,7 +161,7 @@ export default function OrderCard({
           받는 분 {order.buyerName || '–'}
         </p>
         {paymentLine && <div className="mt-1">{paymentLine}</div>}
-      </Link>
+      </AppLink>
     );
   }
 
@@ -252,9 +255,10 @@ export default function OrderCard({
       </div>
     </label>
   ) : (
-    <Link
+    <AppLink
       href={`/board/${order.id}`}
       prefetch={false}
+      onClick={(event) => openOrder(event, order.id)}
       data-testid={`driver-order-${order.id}`}
       className={cn(
         'flex min-h-16 flex-col justify-center gap-0.5 text-inherit no-underline',
@@ -263,7 +267,7 @@ export default function OrderCard({
       style={{ color: 'var(--color-text)' }}
     >
       {rowBody}
-    </Link>
+    </AppLink>
   );
 
   if (!pickup) return row;

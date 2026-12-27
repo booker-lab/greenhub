@@ -4,6 +4,7 @@ import { createSourceLoader } from './load-source.mjs';
 // 문자열 이름의 요소를 순서대로 모은다. 배치와 색은 보지 않는다(그것은 브라우저 확인이 맡는다).
 
 const Fragment = Symbol('Fragment');
+const passThrough = ({ children }) => children;
 
 export function createRenderer(stubs = {}) {
   let current = null;
@@ -14,19 +15,27 @@ export function createRenderer(stubs = {}) {
     return slots[index];
   };
   const effect = (run, deps) => {
-    const own = slot(() => ({ deps: null }));
+    const own = slot(() => ({ deps: null, cleanup: null }));
     if (own.deps && deps && deps.every((dep, i) => Object.is(dep, own.deps[i]))) return;
     own.deps = deps ?? null;
-    current.root.effects.push(run);
+    current.root.effects.push(() => {
+      own.cleanup?.();
+      own.cleanup = run();
+    });
   };
   const react = {
     Fragment,
+    Suspense: passThrough,
+    // 이미 풀린 값만 받는다(화면의 params).
+    use: (value) => value,
     useCallback: (callback) => callback,
     useEffect: effect,
     useLayoutEffect: effect,
     useId: () => slot(() => ({ id: `id-${++current.root.ids}` })).id,
     useMemo: (create) => create(),
     useRef: (initial) => slot(() => ({ current: initial })),
+    // 저장소가 바뀌어도 스스로 다시 그리지 않는다. 시험이 update로 다시 그린다.
+    useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
     useState: (initial) => {
       const own = slot(() => ({ value: typeof initial === 'function' ? initial() : initial }));
       const { root } = current;
@@ -65,7 +74,10 @@ export function createRenderer(stubs = {}) {
         current = outer;
         return walk(output, id);
       }
-      if (node.type === Fragment) return walk(node.props.children, path);
+      if (node.type === Fragment) {
+        // key가 바뀐 묶음은 새로 뜬 것이라 안의 상태를 잇지 않는다.
+        return walk(node.props.children, node.key === undefined ? path : `${path}#${node.key}`);
+      }
       const entry = { type: node.type, props: node.props, text: '' };
       nodes.push(entry);
       entry.text = walk(node.props.children, `${path}<${node.type}`);

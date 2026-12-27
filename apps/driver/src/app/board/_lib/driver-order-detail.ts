@@ -3,7 +3,7 @@
  *
  * Server authority를 유지하기 위한 최소 분류만 둔다.
  * - detail HTTP status classification (404 / 401·403 / 그 외·network)
- * - detail scope identity (orderId + user identity + role + access token)
+ * - detail scope identity (orderId + user identity + role)
  * - command 401·403 authority-loss classification (legacy fail-closed fallback)
  * - command status + stable error-code recovery classification
  *   (AUTHORITY_LOSS / STATE_CONFLICT / NOT_FOUND / UNCERTAIN)
@@ -94,6 +94,19 @@ export function isDriverOrderCommandAllowed(args: {
 }
 
 /**
+ * 문 앞 사진 촬영을 열어도 되는가. 촬영은 상태를 바로 바꾸지 않고 사진을 휴대폰에 저장한 뒤 보내며, 서버가
+ * 그때의 상태·보류를 다시 확인한다. 그래서 신호가 없어 최신 조회만 실패한 때(FETCH_ERROR)에도 연다.
+ * 로그인·권한을 잃었거나 방금 보낸 상태 변경(보류 등)이 처리됐는지 모르면 열지 않는다.
+ */
+export function isDriverPhotoEntryAllowed(args: {
+  readErrorKind: DriverOrderReadErrorKind | null;
+  hasReadbackWarning: boolean;
+}): boolean {
+  if (args.hasReadbackWarning) return false;
+  return args.readErrorKind === null || args.readErrorKind === 'FETCH_ERROR';
+}
+
+/**
  * command semantic ACK: 서버가 반환한 orderId와 status가
  * 요청한 값과 정확히 일치해야 성공이다.
  */
@@ -108,9 +121,9 @@ export function isDriverOrderStatusAck(
 /**
  * detail scope identity: order identity + current authenticated principal/scope.
  *
- * list shared owner의 user-id + role + access-token 의미를 detail 최소 형태로
- * 확장한다. token 문자열 하나만을 principal 전체의 암묵적 owner로 사용하지
- * 않는다. 빈 값은 명시적 sentinel로 정규화하여 scope 비교가 항상 문자열
+ * list shared owner(lib/driver-list-read.ts)의 user-id + role 의미를 detail 최소 형태로
+ * 확장한다. 같은 사용자의 token 갱신은 같은 scope이고, token이 없는 것은 다른 scope다.
+ * 사용자를 모르면 같은 사람인지 알 수 없으므로 token으로 구분한다. 빈 값은 명시적 sentinel로 정규화하여 scope 비교가 항상 문자열
  * 동등성으로 동작하도록 한다.
  */
 export function buildDriverOrderDetailScope(args: {
@@ -121,8 +134,9 @@ export function buildDriverOrderDetailScope(args: {
 }): string {
   const userId = args.userId && args.userId.length > 0 ? args.userId : '__no_user__';
   const role = args.role && args.role.length > 0 ? args.role : '__no_role__';
-  const token = args.token && args.token.length > 0 ? args.token : '__no_token__';
-  return `${args.orderId}::${userId}::${role}::${token}`;
+  const base = `${args.orderId}::${userId}::${role}`;
+  if (!args.token) return `${base}::__no_token__`;
+  return userId === '__no_user__' ? `${base}::${args.token}` : base;
 }
 
 /**
@@ -625,16 +639,18 @@ export interface DriverStatusConfirmContent {
   placeBase: string | null;
   /** "상품 총 N개". 수량을 모르면 null. */
   itemsLine: string | null;
-  /** 손님에게 가는 알림. */
+  /** 손님에게 가는 알림. 밤에는 가지 않는다고 알린다. */
   notice: string;
   /** 처음 맡는 주문의 배정 안내. 이미 내 주문이면 null. */
   assignment: string | null;
   confirmLabel: string;
 }
 
+const NIGHT_START_NOTICE = '밤에는 손님에게 시작 알림이 가지 않아요.';
+
 /**
  * 배송 시작·재개 확인 창 문구(D-02). 이 전환은 손님 알림을 보내고(PREPARING → DELIVERING: 배송 시작,
- * DELIVERY_HELD → DELIVERING: 재배송 일정, apps/api/src/orders/orders.helpers.ts NOTIFICATION_MAP)
+ * DELIVERY_HELD → DELIVERING: 배송 시작, apps/api/src/orders/orders.helpers.ts NOTIFICATION_MAP)
  * 기사 화면에서 되돌릴 수 없으므로 확인을 받는다.
  *
  * 배정 안내: 미배정 주문은 배송 시작 때 요청한 기사에게 배정된다. 상세 응답에 배정 여부(`assignedToMe`)가
@@ -645,6 +661,8 @@ export function buildDriverStatusConfirmContent(args: {
   address: { base: string; detail: string | null };
   itemCount: number | null;
   assignedToMe?: boolean | null;
+  /** 서버가 밤 시간이라 이 전환의 손님 알림을 보내지 않는가(notifications.md "밤 시간 고객 알림"). */
+  nightNotice?: boolean;
 }): DriverStatusConfirmContent {
   const { kind, address, itemCount } = args;
   const place = address.detail ?? address.base;
@@ -656,7 +674,7 @@ export function buildDriverStatusConfirmContent(args: {
       place,
       placeBase,
       itemsLine,
-      notice: '손님에게 재배송 일정 알림이 가요.',
+      notice: args.nightNotice ? NIGHT_START_NOTICE : '손님에게 배송 시작 알림이 가요.',
       assignment: null,
       confirmLabel: '배송 재개',
     };
@@ -672,7 +690,7 @@ export function buildDriverStatusConfirmContent(args: {
     place,
     placeBase,
     itemsLine,
-    notice: '손님에게 배송 시작 알림이 가요.',
+    notice: args.nightNotice ? NIGHT_START_NOTICE : '손님에게 배송 시작 알림이 가요.',
     assignment,
     confirmLabel: '배송 시작',
   };

@@ -10,6 +10,8 @@ export interface RoundPayReadinessInput {
   /** 배송지 주소가 채워졌는지(주소 검색 또는 직접 입력). */
   hasAddress: boolean;
   isIcheonAddress: boolean;
+  /** 상세 주소에서 고칠 점. 없으면 null. */
+  addressDetailError?: string | null;
   /** 배송 연락처가 휴대폰 번호 형식인지. */
   phoneValid: boolean;
   /** 선물하기를 켰다면 받는 분·보내는 분 이름이 모두 있는지(끄면 true). */
@@ -34,6 +36,7 @@ export function roundPayBlockers(input: RoundPayReadinessInput): string[] {
   const blockers: string[] = [];
   if (!input.hasAddress) blockers.push(PAY_BLOCKER_MESSAGES.address);
   else if (!input.isIcheonAddress) blockers.push(PAY_BLOCKER_MESSAGES.icheon);
+  if (input.addressDetailError) blockers.push(input.addressDetailError);
   if (!input.phoneValid) blockers.push(PAY_BLOCKER_MESSAGES.phone);
   if (!input.giftReady) blockers.push(PAY_BLOCKER_MESSAGES.gift);
   if (!input.packageLabelReady) blockers.push(PAY_BLOCKER_MESSAGES.packageLabel);

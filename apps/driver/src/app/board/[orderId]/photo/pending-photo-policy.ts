@@ -1,20 +1,21 @@
 /**
  * 배송 완료 사진 업로드 대기열(Y3)의 순수 판단 모음 (DOM·IndexedDB·네트워크 없음, node:test로 검증).
  *
- * 전파가 약한 곳에서 회차 직배송 완료 사진 업로드가 실패하거나 결과가 불확실하면, 기사는 화면을 떠나고
- * 앱이 열려 있는 동안 같은 사진을 나중에 자동으로 다시 보낸다. 주문은 DELIVERED로 한 번만 수렴해야 한다.
+ * 회차 직배송 완료 사진은 "사진을 등록하고 배송 완료"를 누르면 먼저 휴대폰에 저장하고, 보내기는 대기열
+ * 실행기 하나가 맡는다. 기사는 바로 화면을 떠날 수 있고, 앱이 꺼지거나 로그인이 만료돼도 사진이 남는다.
+ * 앱이 열려 있는 동안 같은 사진을 자동으로 보내고 다시 보낸다. 주문은 DELIVERED로 한 번만 수렴해야 한다.
  *
  * 서버 계약 (apps/api/src/orders/delivery-photos.service.ts):
  * - photoId = sha256(orderId:idempotencyKey). 같은 키·같은 바이트 재전송은 멱등 ACK다
  *   (Storage ifGenerationMatch:0 + SHA 비교, 이미 연결·완료면 새 전이 없이 재조정).
  * - 그래서 대기열은 인코딩된 JPEG 바이트와 그때 쓴 멱등 키를 그대로 저장한다.
  *   encodeDeliveryJpeg는 결정적이지 않으므로 다시 인코딩하거나 키를 새로 만들지 않는다.
- * - 대기열은 사진 업로드 POST만 다시 보낸다. 별도 PATCH DELIVERED는 보내지 않는다.
+ * - 대기열은 사진 업로드 POST만 다시 보낸다. 다른 키의 사진이 이미 연결돼 충돌이 확정됐을 때만
+ *   사진 연결을 전제로 하는 완료 요청을 한 번 보낸다(attached-photo-finish.ts).
  * - 기사 상세 GET은 DELIVERED 주문을 404로 숨기므로 완료 여부의 근거가 아니다. 근거는 같은 키 재전송 응답뿐이다.
  */
 
 // 형식만 가져온다(실행 의존 없음): node:test가 이 파일을 그대로 불러온다.
-// 불확실 판정·안내 문구가 photo-upload-policy와 같은지는 pending-photo-policy.test.mjs가 확인한다.
 import type { PhotoUploadFailureKind } from './photo-upload-policy';
 
 export const PENDING_PHOTO_DB_NAME = 'greenhub-driver-pending-photos';
@@ -54,7 +55,7 @@ const MAX_USER_ID_LENGTH = 256;
 /** 서버 expectedHoldAt 형식 상한(ISO 시각). */
 const MAX_HOLD_AT_LENGTH = 40;
 
-/** 결과가 불확실한 실패(photo-upload-policy isUncertainPhotoUploadFailure와 같다). */
+/** 결과가 불확실한 실패: 서버가 처리했을 수 있어 같은 키·같은 사진으로만 다시 보낸다. */
 export function isUncertainPendingSendFailure(kind: PhotoUploadFailureKind): boolean {
   return kind === 'NETWORK' || kind === 'SERVER' || kind === 'ACK_UNCONFIRMED';
 }
@@ -63,7 +64,7 @@ export type PendingPhotoState = 'waiting' | 'sending' | 'failed';
 
 /** 항목의 마지막 실패. 앞 묶음은 다시 시도하고, 뒤 묶음은 멈춘(failed) 항목이다. */
 export type PendingPhotoFailure =
-  // 보내기 전 실패: 서버는 이 사진을 받지 않았다.
+  // 보내기 전 실패: 서버는 이 사진을 받지 않았다(OFFLINE은 이전 앱이 저장한 항목에만 있다).
   | 'OFFLINE'
   | 'ORDER_UNKNOWN'
   // 보낸 뒤 불확실: 서버가 처리했을 수 있다. 같은 키·같은 바이트로만 다시 보낸다.
@@ -125,10 +126,12 @@ export interface PendingPhotoEntry {
   leaseUntil: number;
   /**
    * 촬영 때 본 주문 보류 표시(기사 상세 deliveryHoldAt). 문자열은 그 heldAt, null은 보류 이력 없음.
-   * 없으면(이 값을 모르던 항목·이전 항목) 사진 요청에 싣지 않는다(서버가 확인하지 않는 이전 동작).
+   * 없으면(찍을 때 몰랐음·이전 항목) 보내기 전에 서버에서 읽어 확인한다(comparePhotoToHold).
    * 항목 형식 버전(v)은 그대로다: 이 필드가 없는 이전 항목도 그대로 읽는다.
    */
   expectedHoldAt?: string | null;
+  /** 사진을 찍은 때(기기 시각). 저장한 때(createdAt)보다 이를 수 있다. 이전 항목에는 없다. */
+  capturedAt?: number;
 }
 
 /** 화면 표시용 요약. 사진 바이트를 들고 다니지 않는다. */
@@ -212,7 +215,8 @@ export function readPendingPhotoEntry(
     return null;
   }
   if (storageKey !== undefined && storageKey !== pendingPhotoKey(userId, orderId)) return null;
-  const { expectedHoldAt } = entry;
+  const { expectedHoldAt, capturedAt } = entry;
+  if (capturedAt !== undefined && !isFiniteNonNegative(capturedAt)) return null;
   if (
     expectedHoldAt !== undefined &&
     expectedHoldAt !== null &&
@@ -237,24 +241,8 @@ export function readPendingPhotoEntry(
     nextAttemptAt,
     leaseUntil,
     ...(expectedHoldAt === undefined ? {} : { expectedHoldAt }),
+    ...(capturedAt === undefined ? {} : { capturedAt }),
   };
-}
-
-/** 보내기 전 실패 원인. 서버는 이 사진을 받지 않았다. */
-export type PendingPhotoPreSendReason = 'OFFLINE' | 'ORDER_UNKNOWN';
-
-export type PendingPhotoEnqueueInput =
-  | { phase: 'pre-send'; reason: PendingPhotoPreSendReason }
-  | { phase: 'sent'; failure: PhotoUploadFailureKind };
-
-/**
- * 이 실패를 대기열에 넣을지. 보내기 전 실패(오프라인·판매자 ID 확인 실패)와 보낸 뒤 불확실한 결과
- * (네트워크·시간 초과·5xx/408/429·응답 미확인)만 넣는다. 확정 거절(용량·거절·없음·권한·상태 충돌)은
- * 지금처럼 화면에서 안내한다.
- */
-export function shouldEnqueuePendingPhoto(input: PendingPhotoEnqueueInput): boolean {
-  if (input.phase === 'pre-send') return true;
-  return isUncertainPendingSendFailure(input.failure);
 }
 
 function toPendingFailure(kind: PhotoUploadFailureKind): PendingPhotoFailure {
@@ -276,27 +264,20 @@ export function pendingPhotoBackoffMs(step: number, random: number): number {
   return Math.round(base * (1 + PENDING_PHOTO_JITTER_RATIO * jitter));
 }
 
-/** 대기열에 넣을 새 항목. 보낸 뒤 불확실이면 첫 재시도는 30초 뒤보다 이르지 않다. */
+/** 대기열에 넣을 새 항목. 아직 보낸 적이 없고 바로 보낼 차례다. 형식이 맞지 않으면 null. */
 export function createPendingPhotoEntry(args: {
   userId: string;
   orderId: string;
+  /** 주문 조회 응답에서 읽은 판매자 ID. 모르면 null이고 보내기 전에 실행기가 확인한다. */
   storeId: string | null;
   idempotencyKey: string;
   bytes: ArrayBuffer;
   now: number;
-  random: number;
-  input: PendingPhotoEnqueueInput;
-  /** 촬영 때 본 보류 표시. 모르면 undefined(싣지 않는다). */
+  /** 사진을 찍은 때. */
+  capturedAt: number;
+  /** 촬영 때 본 보류 표시. 모르면 undefined이고 보내기 전에 실행기가 확인한다. */
   expectedHoldAt?: string | null;
 }): PendingPhotoEntry | null {
-  if (!shouldEnqueuePendingPhoto(args.input)) return null;
-  const sent = args.input.phase === 'sent';
-  const lastFailure: PendingPhotoFailure =
-    args.input.phase === 'sent' ? toPendingFailure(args.input.failure) : args.input.reason;
-  const nextAttemptAt =
-    sent || lastFailure === 'ORDER_UNKNOWN'
-      ? args.now + pendingPhotoBackoffMs(0, args.random)
-      : args.now;
   return readPendingPhotoEntry({
     v: PENDING_PHOTO_ENTRY_VERSION,
     userId: args.userId,
@@ -305,14 +286,41 @@ export function createPendingPhotoEntry(args: {
     idempotencyKey: args.idempotencyKey,
     bytes: args.bytes,
     createdAt: args.now,
-    attempts: sent ? 1 : 0,
-    lastAttemptAt: sent ? args.now : 0,
-    lastFailure,
+    attempts: 0,
+    lastAttemptAt: 0,
+    lastFailure: null,
     state: 'waiting',
-    nextAttemptAt,
+    nextAttemptAt: args.now,
     leaseUntil: 0,
+    capturedAt: args.capturedAt,
     ...(args.expectedHoldAt === undefined ? {} : { expectedHoldAt: args.expectedHoldAt }),
   });
+}
+
+/**
+ * 보내기 전에 주문을 다시 확인해야 하는가. 판매자 ID나 촬영 때 보류 표시를 모르는 항목(신호 없이 연 주문·앨범의
+ * 예전 사진·이전 항목)이다. 보류 표시 없이 보내면 서버가 보류 전 사진인지 가리지 못한다.
+ */
+export function needsPendingPhotoOrderRead(entry: PendingPhotoSummary): boolean {
+  return entry.storeId === null || entry.expectedHoldAt === undefined;
+}
+
+/**
+ * 서버에서 읽은 가장 최근 보류(holdAt)와 사진을 찍은 때를 견준다.
+ * - usable: 보류가 없었거나 보류 뒤에 찍었다.
+ * - before-hold: 보류 전에 찍었거나, 찍은 때를 모르는 이전 항목인데 보류 이력이 있다(저장한 때로 대신하면 보류 전
+ *   사진을 가리지 못한다). 다시 배송 중이어도 이 사진으로 완료하지 않는다.
+ * - unknown: 보류 이력을 읽지 못했다. 보내지도 지우지도 않는다.
+ */
+export function comparePhotoToHold(
+  entry: PendingPhotoSummary,
+  holdAt: string | null | undefined,
+): 'usable' | 'before-hold' | 'unknown' {
+  if (holdAt === null) return 'usable';
+  const heldAt = holdAt === undefined ? Number.NaN : Date.parse(holdAt);
+  if (Number.isNaN(heldAt)) return 'unknown';
+  if (entry.capturedAt === undefined) return 'before-hold';
+  return heldAt >= entry.capturedAt ? 'before-hold' : 'usable';
 }
 
 export function isPendingPhotoExpired(entry: PendingPhotoSummary, now: number): boolean {
@@ -386,10 +394,10 @@ export function failPendingPhoto(
   return { ...entry, state: 'failed', bytes: null, lastFailure: failure, leaseUntil: 0 };
 }
 
-/** 보내기 전에 다시 기다리게 한다(판매자 ID 확인 실패·오프라인·세션 확인 실패). 보낸 횟수는 늘리지 않는다. */
+/** 보내기 전에 다시 기다리게 한다(주문 확인 실패·세션 확인 실패). 보낸 횟수는 늘리지 않는다. */
 export function deferPendingPhoto(
   entry: PendingPhotoEntry,
-  failure: 'OFFLINE' | 'ORDER_UNKNOWN' | 'SESSION',
+  failure: 'ORDER_UNKNOWN' | 'SESSION',
   now: number,
   random: number,
 ): PendingPhotoEntry {
@@ -520,6 +528,34 @@ export function pendingPhotoStaleOrderIds(
     .map((entry) => entry.orderId);
 }
 
+/**
+ * 문 앞 사진을 찍었고 올라가기를 기다리는 주문. 기사가 이미 다녀온 곳이므로 "다음 배송지"에서 빼고
+ * "사진 올리는 중"으로 묶는다(배송 목록·지도 공용). 멈춘 항목은 다시 찍어야 하므로 넣지 않는다.
+ */
+export function pendingPhotoUploadingOrderIds(
+  entries: readonly PendingPhotoSummary[],
+): Set<string> {
+  return new Set(entries.filter((entry) => entry.state !== 'failed').map((entry) => entry.orderId));
+}
+
+/** 휴대폰 저장소를 읽지 못했을 때 보일 항목: 이번에 읽은 항목(앱 메모리)에 마지막으로 알던 저장 항목을 더한다. */
+export function keepKnownPendingPhotos(
+  saved: readonly PendingPhotoSummary[],
+  entries: readonly PendingPhotoSummary[],
+): PendingPhotoSummary[] {
+  const read = new Set(entries.map((entry) => entry.orderId));
+  return [...entries, ...saved.filter((entry) => !read.has(entry.orderId))];
+}
+
+/** 전에 올라가기를 기다리다가 지금은 대기열에 항목이 없는 주문(올라가 완료됨). 멈춘 항목은 남아 있으므로 넣지 않는다. */
+export function ordersLeftPendingQueue(
+  before: ReadonlySet<string>,
+  entries: readonly PendingPhotoSummary[],
+): string[] {
+  const queued = new Set(entries.map((entry) => entry.orderId));
+  return [...before].filter((orderId) => !queued.has(orderId));
+}
+
 /** 로그인한 사용자 항목과 다른 사용자 항목으로 나눈다. 실행은 내 항목만 하고 다른 사용자 항목은 지운다. */
 export function partitionPendingPhotosByUser<T extends { userId: string }>(
   entries: readonly T[],
@@ -563,21 +599,26 @@ export function pendingPhotoBadgeKind(
   return isPendingPhotoLeaseActive(entry, now) ? 'sending' : 'waiting';
 }
 
+// 앱이 열려 있을 때만 올라간다. 닫은 채 두면 12시간 뒤 지워지므로 오늘 안에 다시 열게 한다.
+const SAVED_ON_PHONE =
+  '사진을 휴대폰에 저장했어요. 앱을 열어 둔 동안 올라가요. 오늘 안에 앱을 다시 열어 확인해 주세요.';
+
 export const PENDING_PHOTO_MESSAGES = {
-  ENQUEUED:
-    '사진을 휴대폰에 저장했어요. 신호가 잡히면 앱이 자동으로 올려요. 앱을 열어 두면 더 빨리 올라가요.',
-  WAITING: '사진을 휴대폰에 저장했어요. 신호가 잡히면 앱이 자동으로 올려요.',
+  ENQUEUED: SAVED_ON_PHONE,
+  WAITING: SAVED_ON_PHONE,
   SENDING: '사진을 올리고 있어요.',
+  // 사진 화면에서 올리는 중일 때. 결과를 기다리지 않고 다음 배송지로 가도 된다.
+  SENDING_LEAVE: '사진을 올리고 있어요. 목록으로 가도 계속 올려요.',
+  // 휴대폰 저장소를 쓸 수 없어 앱 메모리에만 있는 사진.
+  MEMORY_ONLY: '사진을 휴대폰에 저장하지 못했어요. 다 올라갈 때까지 앱을 닫지 마세요.',
   SESSION: '로그인을 다시 확인하면 이어서 올려요.',
   COMPLETED: '배송 완료 사진을 올렸어요',
   SOON: '조금 전에 보낸 사진의 결과를 기다리고 있어요. 잠시 뒤 다시 올려요.',
-  // 아래 셋은 사진 화면 안내(photo-upload-policy PHOTO_UPLOAD_MESSAGES)와 같은 문구다.
   NOT_FOUND: '주문을 찾을 수 없어요. 판매자 또는 운영팀에 연락해 주세요.',
   TOO_LARGE: '사진 용량이 너무 커요. 다시 촬영하거나 다른 사진을 선택해 주세요.',
   REJECTED: '사진을 등록하지 못했어요. 다시 촬영해 주세요.',
   AUTHORITY: '처리 권한이 없어요',
   STATE_CONFLICT: '주문 상태가 바뀌었어요. 목록에서 확인해 주세요',
-  // 사진 화면 안내(photo-upload-policy PHOTO_UPLOAD_MESSAGES.STALE_HOLD)와 같은 문구다.
   STALE_HOLD: '보류 뒤 다시 배송 중이라 예전 사진은 쓸 수 없어요. 사진을 다시 찍어 주세요.',
   EXPIRED: '올리지 못한 채 12시간이 지났어요. 주문 화면에서 확인해 주세요',
 } as const;
