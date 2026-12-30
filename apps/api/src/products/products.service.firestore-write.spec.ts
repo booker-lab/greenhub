@@ -1,4 +1,5 @@
-import { ValidationPipe } from '@nestjs/common';
+import { PRODUCT_PHOTO_KINDS } from '@greenhub/shared';
+import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import * as admin from 'firebase-admin';
 import { sanitizedValidationPipeOptions } from '../common/validation/sanitized-validation';
@@ -222,6 +223,148 @@ describe('상품 쓰기 경로 Firestore 값 검증(감사 S-01/S-02)', () => {
       storeId: 'store-1',
       directFee: 3500,
       hubFee: 1000,
+    });
+  });
+
+  describe('사진 종류(photoByKind)', () => {
+    const image = (name: string) =>
+      `https://storage.googleapis.com/demo-photo.appspot.com/products/store-1/${name}.jpg`;
+    const [A, B, C] = ['a', 'b', 'c'].map(image);
+    let previousProject: string | undefined;
+
+    beforeAll(() => {
+      previousProject = process.env.FIREBASE_PROJECT_ID;
+      process.env.FIREBASE_PROJECT_ID = 'demo-photo';
+    });
+
+    afterAll(() => {
+      if (previousProject === undefined) delete process.env.FIREBASE_PROJECT_ID;
+      else process.env.FIREBASE_PROJECT_ID = previousProject;
+    });
+
+    const existing = (overrides: Data = {}) => ({
+      id: 'p-1',
+      storeId: 'store-1',
+      name: '이전 이름',
+      isActive: true,
+      images: [A, B],
+      ...overrides,
+    });
+
+    async function update(stored: Data, body: Data) {
+      const { service, records } = makeFirestore({ ...ownedStore, 'products/p-1': stored });
+      const dto = await viaGlobalPipe<UpdateProductDto>(UpdateProductDto, body);
+      const result = service.updateProduct('store-1', 'p-1', 'seller-1', dto);
+      return { service, records, result };
+    }
+
+    it('등록은 고른 종류만 저장하고 판매자·공개 조회로 돌려준다', async () => {
+      const { service, records } = makeFirestore(ownedStore);
+      const dto = await viaGlobalPipe<CreateProductDto>(CreateProductDto, {
+        ...SCREEN_CREATE_BODY,
+        images: [A, B],
+        photoByKind: { closeup: A, whole: B },
+      });
+
+      const owner = await service.createProduct('store-1', 'seller-1', dto);
+
+      const stored = storedProduct(records);
+      expect(stored['images']).toEqual([A, B]);
+      expect(stored['photoByKind']).toEqual({ closeup: A, whole: B });
+      expect(owner['photoByKind']).toEqual({ closeup: A, whole: B });
+      const detail = await service.getProduct('store-1', String(stored['id']));
+      expect(detail['photoByKind']).toEqual({ closeup: A, whole: B });
+    });
+
+    it('칸이 없는 등록은 지금처럼 칸 없이 저장한다', async () => {
+      const { service, records } = makeFirestore(ownedStore);
+      const dto = await viaGlobalPipe<CreateProductDto>(CreateProductDto, SCREEN_CREATE_BODY);
+      await service.createProduct('store-1', 'seller-1', dto);
+      expect(storedProduct(records)).not.toHaveProperty('photoByKind');
+    });
+
+    it.each([
+      ['올리지 않은 주소', { whole: C }],
+      ['한 주소를 두 종류에', { whole: A, closeup: A }],
+    ])('등록에서 %s 쓰면 400이고 저장하지 않는다', async (_label, photoByKind) => {
+      const { service, records } = makeFirestore(ownedStore);
+      const dto = await viaGlobalPipe<CreateProductDto>(CreateProductDto, {
+        ...SCREEN_CREATE_BODY,
+        images: [A, B],
+        photoByKind,
+      });
+      await expect(service.createProduct('store-1', 'seller-1', dto)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect([...records.keys()]).toEqual(['stores/store-1']);
+    });
+
+    it('종류만 고치면 저장된 images와 비교하고 통째로 바꾼다', async () => {
+      const stored = existing({ photoByKind: { whole: A } });
+      const ok = await update(stored, { photoByKind: { closeup: B } });
+      await ok.result;
+      expect(ok.records.get('products/p-1')).toMatchObject({ images: [A, B] });
+      expect(ok.records.get('products/p-1')!['photoByKind']).toEqual({ closeup: B });
+
+      const bad = await update(stored, { photoByKind: { closeup: C } });
+      await expect(bad.result).rejects.toBeInstanceOf(BadRequestException);
+      expect(bad.records.get('products/p-1')).toEqual(stored);
+    });
+
+    it('images를 함께 보내면 저장된 것이 아니라 보낸 images와 비교한다', async () => {
+      const ok = await update(existing(), { images: [C], photoByKind: { whole: C } });
+      await ok.result;
+      expect(ok.records.get('products/p-1')!['photoByKind']).toEqual({ whole: C });
+
+      const bad = await update(existing(), { images: [C], photoByKind: { whole: A } });
+      await expect(bad.result).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('빈 객체는 지정 없음으로 저장하고 공개 응답에서는 칸을 뺀다', async () => {
+      const { service, records, result } = await update(existing({ photoByKind: { whole: A } }), {
+        photoByKind: {},
+      });
+      await result;
+      expect(records.get('products/p-1')!['photoByKind']).toEqual({});
+      await expect(service.getProduct('store-1', 'p-1')).resolves.not.toHaveProperty('photoByKind');
+    });
+
+    it('옛 화면이 images만 고치면 저장값은 두고 공개 응답에서 없는 주소를 버린다', async () => {
+      const { service, records, result } = await update(
+        existing({ photoByKind: { whole: A, closeup: B } }),
+        { images: [B, C] },
+      );
+      await result;
+      expect(records.get('products/p-1')!['photoByKind']).toEqual({ whole: A, closeup: B });
+      const detail = await service.getProduct('store-1', 'p-1');
+      expect(detail['photoByKind']).toEqual({ closeup: B });
+    });
+
+    it.each([
+      ['null', null],
+      ['배열', [A]],
+      ['문자열', A],
+      ['모르는 종류', { back: A }],
+      ['종류 값 null', { whole: null }],
+      ['종류 값 배열', { whole: [A] }],
+      ['빈 주소', { whole: '' }],
+      ['외부 주소', { whole: 'https://example.com/a.jpg' }],
+    ])('요청 검증에서 %s은(는) 400이다', async (_label, photoByKind) => {
+      for (const [metatype, body] of [
+        [CreateProductDto, { ...SCREEN_CREATE_BODY, images: [A], photoByKind }],
+        [UpdateProductDto, { photoByKind }],
+      ] as const) {
+        await expect(viaGlobalPipe(metatype, body)).rejects.toBeInstanceOf(BadRequestException);
+      }
+    });
+
+    it('shared의 다섯 종류를 모두 받는다', async () => {
+      for (const kind of PRODUCT_PHOTO_KINDS) {
+        const dto = await viaGlobalPipe<UpdateProductDto>(UpdateProductDto, {
+          photoByKind: { [kind]: A },
+        });
+        expect(dto.photoByKind).toMatchObject({ [kind]: A });
+      }
     });
   });
 });

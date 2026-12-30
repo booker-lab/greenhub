@@ -7,6 +7,7 @@ import {
   CustomerFaultClosureSection,
 } from './CustomerFaultClosureSection';
 
+vi.mock('@/lib/api-base-url', () => ({ getApiBaseUrl: () => 'http://api.test' }));
 vi.mock('next-auth/react', () => ({ useSession: () => ({ data: null }) }));
 vi.mock('@/lib/api', () => ({ apiJson: vi.fn() }));
 
@@ -19,14 +20,14 @@ const eligible: CustomerFaultClosureEligibility = {
   redeliveryFee: 5000,
 };
 
-const panel = (eligibility: CustomerFaultClosureEligibility) =>
+const panel = (eligibility: CustomerFaultClosureEligibility, error: string | null = null) =>
   renderToStaticMarkup(
     <CustomerFaultClosurePanel
       eligibility={eligibility}
       submitting={false}
-      error={null}
+      error={error}
       onClearError={() => {}}
-      onSubmit={async () => true}
+      onSubmit={async () => 'confirmed' as const}
     />,
   );
 
@@ -35,6 +36,10 @@ describe('CustomerFaultClosurePanel', () => {
     const html = panel(eligible);
     expect(html).toContain('환불 없이 주문 종결');
     expect(html).toContain('11월 16일까지 재배송비를 결제하지 않았어요');
+  });
+
+  it('창이 닫혀 있어도 마지막 실패 이유를 남긴다', () => {
+    expect(panel(eligible, '주문 상태가 변경되었습니다.')).toContain('주문 상태가 변경되었습니다.');
   });
 
   it('결제 기한 안이면 버튼 대신 종결 가능 시각을 보인다', () => {
@@ -121,6 +126,9 @@ describe('CustomerFaultClosureSection', () => {
         storeId="store-1"
         orderId="order-1"
         order={order}
+        locked={false}
+        reloadOrder={async () => {}}
+        onUnknown={() => {}}
         onClosed={() => {}}
       />,
     );
@@ -135,6 +143,9 @@ describe('CustomerFaultClosureSection', () => {
         storeId="store-1"
         orderId="order-1"
         order={{ ...order, status: 'DELIVERING' }}
+        locked={false}
+        reloadOrder={async () => {}}
+        onUnknown={() => {}}
         onClosed={() => {}}
       />,
     );

@@ -64,10 +64,10 @@ test('Map successful results render filtered route list', () => {
   assert.match(mapSource, /setHasSuccessfulRead\(true\)/);
   assert.match(mapSource, /hasSuccessfulReadRef\.current = true/);
   // 목록은 상태 묶음(배송 중 → 수거 대기)으로 그린다(D-20).
-  assert.match(mapSource, /const groups = groupMapStops\(sorted\);/);
+  assert.match(mapSource, /const groups = groupMapStops\(sorted, uploadingIds\);/);
   assert.match(mapSource, /groups\.map\(\(group\)/);
   // 다음 배송지는 경로의 첫 주문이 아니라 첫 배송 중 주문이다.
-  assert.match(mapSource, /const nextStop = pickNextDeliveryStop\(sorted\)/);
+  assert.match(mapSource, /const nextStop = pickNextDeliveryStop\(sorted, uploadingIds\)/);
   assert.match(mapSource, /nextStop \? buildOrderMapLink\(nextStop\) : null/);
   assert.doesNotMatch(mapSource, /buildOrderMapLink\(sorted\[0\]\)/);
 });
@@ -252,7 +252,7 @@ test('nearestNeighbor keeps input order fallback for missing coordinates', () =>
 });
 
 // DRIVER-LIST-AUTH-SCOPE-RECOVERY-02 focused regression.
-// Board와 같은 공유 helper로 401·403 authority loss와 user/token scope를 고정한다.
+// Board와 같은 공유 helper로 401·403 authority loss와 user/role scope를 고정한다.
 
 // Map 목록 상태의 최소 시뮬레이터. page.tsx 분기 순서
 // (AUTH clear → helper preserve 판정 → initial clear, scope 변경 시 동기 clear)를
@@ -327,8 +327,8 @@ test('Map same-scope transient failure preserves stale route', () => {
   assert.equal(failed5xx.hasSuccess, true);
 });
 
-// 14. user/token A → B 전환은 새 fetch 완료 전에 A route를 동기 clear한다.
-test('Map user/token scope change synchronously clears previous route', () => {
+// 14. 사용자 A → B 전환은 새 fetch 완료 전에 A route를 동기 clear한다.
+test('Map user/role scope change synchronously clears previous route', () => {
   assert.match(mapSource, /listScopeRef/);
   assert.match(mapSource, /buildDriverListScope\(\{/);
   assert.match(
@@ -395,4 +395,20 @@ test('Map auth state offers only re-login, not same-token retry', () => {
   assert.match(authBranch, /signOut\(\{ redirectTo: '\/login' \}\)/);
   assert.match(authBranch, /다시 로그인/);
   assert.doesNotMatch(authBranch, /다시 시도|setReloadKey/);
+});
+
+test('사진이 올라가 대기열에서 빠진 집은 목록을 다시 읽을 때까지 다음 배송지로 되돌리지 않는다', () => {
+  assert.match(mapSource, /const left = ordersLeftPendingQueue\(queuedIdsRef\.current, queued\);/);
+  assert.match(
+    mapSource,
+    /setFinishedIds\(\(ids\) => new Set\(\[\.\.\.ids, \.\.\.left\]\)\);\s*setReloadKey\(\(key\) => key \+ 1\);/,
+  );
+  assert.match(
+    mapSource,
+    /const uploadingIds = new Set\(\[\.\.\.pendingPhotoUploadingOrderIds\(queued\), \.\.\.finishedIds\]\);/,
+  );
+  // 새로 읽은 목록이 그 뒤를 정한다. 읽지 못하면 그대로 둔다.
+  assert.equal((mapSource.match(/setFinishedIds\(new Set\(\)\)/g) ?? []).length, 1);
+  const success = mapSource.slice(mapSource.indexOf('.then((driverOrders) => {'), mapSource.indexOf('.catch((cause'));
+  assert.match(success, /if \(!isCurrent\(\)\) return;[\s\S]*setFinishedIds\(new Set\(\)\)/);
 });

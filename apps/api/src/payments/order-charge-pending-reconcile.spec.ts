@@ -1,6 +1,6 @@
 // 웹훅 밖 재배송비 확인(OrderChargePaymentService.reconcilePendingCharges) 계약.
 // 웹훅이 빠져도 오래된 PENDING 재배송비를 PortOne에 직접 물어 PAID면 기존 finalizePaid로만 확정하고,
-// PAID가 아니면 손님 재시도를 막지 않도록 그대로 둔다(주문에 필요 없어진 오래된 청구만 기존 markFailed로 닫는다).
+// PAID가 아니면 손님 재시도를 막지 않도록 그대로 둔다(주문에 필요 없어진 오래된 청구만 closeUnneededCharge로 닫는다).
 // canonical OCC harness로 웹훅과의 동시 실행을 실제 트랜잭션 충돌·재시도로 확인한다. 실제 PortOne 호출 없음.
 
 import { ConfigService } from '@nestjs/config';
@@ -221,7 +221,7 @@ describe('웹훅 밖 재배송비 확인(reconcilePendingCharges)', () => {
     ['FAILED', () => Promise.resolve(paymentData('FAILED'))],
     ['404 PAYMENT_NOT_FOUND', () => Promise.reject(notFound())],
   ])(
-    '필요 없어진 지 오래된 청구는 원격 %s면 기존 markFailed로 FAILED가 된다',
+    '필요 없어진 지 오래된 청구는 원격 %s면 closeUnneededCharge로 FAILED가 된다',
     async (_label, lookup) => {
       const occ = createOccFirestore();
       seedLinked(

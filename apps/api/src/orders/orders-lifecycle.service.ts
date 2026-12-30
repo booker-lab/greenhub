@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { FirestoreService } from '../firestore/firestore.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { sendIfUnrecorded } from '../notifications/unrecorded-notice';
 import { PaymentsService } from '../payments/payments.service';
 import { SettlementsService } from '../settlements/settlements.service';
 import { assertDeliveryHoldOrigin, assertDeliveryHoldPolicy } from './delivery-hold-policy';
@@ -26,6 +27,7 @@ import {
   getAllowedTransitions,
   NOTIFICATION_MAP,
 } from './orders.helpers';
+import { isPaymentRequestedForCurrentHold } from './_lib/redelivery-fee-actions';
 import {
   assertPaidRedeliveryResume,
   isCurrentRedeliveryPaymentRequired,
@@ -36,6 +38,11 @@ import {
   throwDriverOrderStateConflict,
 } from './driver-order-error';
 import { randomUUID } from 'node:crypto';
+import { nightNoticeDecision } from './night-notice';
+import {
+  isLegacyCancellationClaimed,
+  isLegacyCustomerCancellableStatus,
+} from './order-cancellation-state';
 import {
   exceedsDeliveryHoldNoticeLimit,
   groupTransitionNoticeScope,
@@ -44,7 +51,10 @@ import {
   readDeliveryHoldCount,
   transitionHoldCycle,
 } from './order-transition-notice';
+import { refundedCancelReason } from './refund-notice-claim';
+import { isPaymentRefunded } from './_lib/unrefunded-payment';
 import { RoundOrderLifecycleService } from './round-order-lifecycle.service';
+import { timestampMillis } from '../sale-rounds/sale-round-state.contract';
 import { releaseLegacyDailyCapacityInTransaction } from '../payments/_lib/legacy-daily-capacity';
 import { releaseLegacyGroupQuantityInTransaction } from './_lib/legacy-group-quantity';
 import { customerOrderLabel } from '../notifications/customer-order-label';
@@ -86,6 +96,8 @@ export class OrdersLifecycleService {
   private readonly logger = new Logger(OrdersLifecycleService.name);
   private readonly driverScope: DriverOrderScopeService;
   private readonly noticeDispatcher: OrderNoticeDispatcher;
+  /** 밤 시간 알림 판단에 쓰는 시계. 시험이 실행 시각에 좌우되지 않게 바꿔 낄 수 있다. */
+  noticeClock: () => number = () => Date.now();
 
   constructor(
     private readonly firestore: FirestoreService,
@@ -197,8 +209,19 @@ export class OrdersLifecycleService {
         dto: confirmedCancelReason ? { ...dto, reason: confirmedCancelReason } : dto,
         requesterId,
         requesterRole: role,
+        onRefunded: (cancelled) =>
+          this.notifyTransitionAfterCommit(
+            cancelled,
+            currentStatus,
+            'CANCELLED',
+            orderId,
+            undefined,
+            { reason: refundedCancelReason(confirmedCancelReason ?? '판매자 취소') },
+          ),
       });
       this.alertDriverHold(role, dto, order, orderId);
+      // 취소는 환불을 끝낸 요청이 위에서 알린다.
+      if (nextStatus === 'CANCELLED') return result;
       if (nextStatus === 'DELIVERED') {
         await this.reconcileDeliveryCompletion(storeId, orderId);
       } else {
@@ -443,6 +466,9 @@ export class OrdersLifecycleService {
 
     this.alertDriverHold(role, dto, order, orderId);
     // 알림 발송(응답 뒤)
+    if (sellerCancelClaim && (await this.isOrderPaymentRefunded(orderId))) {
+      notificationVariables['reason'] = refundedCancelReason(sellerCancelClaim.reason);
+    }
     await this.notifyTransitionAfterCommit(
       order,
       currentStatus,
@@ -453,6 +479,15 @@ export class OrdersLifecycleService {
     );
 
     return { orderId, status: nextStatus };
+  }
+
+  /** 취소한 주문의 본 결제가 환불됐는지. 손님 안내 문구에만 쓰므로 읽지 못하면 환불을 말하지 않는다. */
+  private async isOrderPaymentRefunded(orderId: string): Promise<boolean> {
+    try {
+      return isPaymentRefunded((await this.firestore.doc(`payments/${orderId}`).get()).data());
+    } catch {
+      return false;
+    }
   }
 
   async reconcileDeliveryCompletion(storeId: string, orderId: string) {
@@ -485,23 +520,31 @@ export class OrdersLifecycleService {
 
     if (order['userId'] !== userId) throw new ForbiddenException();
     if (order['schemaVersion'] === 2 && order['roundId']) {
-      const result = await this.roundLifecycle.cancelByConsumer({ storeId, orderId, userId, reason });
+      // 소비자 직접 취소도 환불된 주문이면 ORDER_CANCELLED 거래성 알림을 보낸다(2026-09-28 정책 결정). 사유는 자유
+      // 입력 대신 고정 문구를 쓰고, 같은 취소의 재호출은 이 키의 발송 기록이 없을 때만 발송한다.
+      const noticeKey = `round-consumer-cancel:${orderId}`;
+      const result = await this.roundLifecycle.cancelByConsumer({
+        storeId,
+        orderId,
+        userId,
+        reason,
+        onRefunded: (cancelled) =>
+          this.noticeDispatcher.dispatch(
+            orderId,
+            'ACCEPTED→CANCELLED',
+            sendIfUnrecorded(this.firestore, noticeKey, () =>
+              this.sendTransitionNotification(
+                cancelled,
+                'ACCEPTED',
+                'CANCELLED',
+                orderId,
+                noticeKey,
+                { reason: refundedCancelReason(ROUND_CONSUMER_CANCEL_NOTIFICATION_REASON) },
+              ),
+            ),
+          ),
+      });
       void this.orderAlerts?.customerCancelled(order, orderId);
-      // 소비자 직접 취소도 ORDER_CANCELLED 거래성 알림을 보낸다(2026-09-28 정책 결정).
-      // 결제 전(PENDING) 주문은 접수 알림을 받은 적이 없고, 이미 취소돼 있던 주문은 이전 취소에서
-      // 알림을 보냈으므로 제외한다. 사유는 자유 입력 대신 고정 문구를 쓰고, 같은 취소의 재호출은
-      // 멱등 키로 한 번만 발송한다.
-      const previousStatus = order['status'] as OrderStatus;
-      if (previousStatus !== 'PENDING' && previousStatus !== 'CANCELLED') {
-        await this.sendTransitionNotification(
-          order,
-          previousStatus,
-          'CANCELLED',
-          orderId,
-          `round-consumer-cancel:${orderId}`,
-          { reason: ROUND_CONSUMER_CANCEL_NOTIFICATION_REASON },
-        );
-      }
       return result;
     }
     if (order['schemaVersion'] === 2) {
@@ -510,7 +553,7 @@ export class OrdersLifecycleService {
 
     // Fast stale guard preserves current 403 contract without side effects.
     // Durable ownership below revalidates fresh state inside transaction before any refund.
-    if (order['status'] !== 'RECRUITING' && order['status'] !== 'CANCELLED') {
+    if (!isLegacyCustomerCancellableStatus(order) && order['status'] !== 'CANCELLED') {
       throw new ForbiddenException('RECRUITING 상태에서만 취소 가능합니다.');
     }
 
@@ -727,25 +770,12 @@ export class OrdersLifecycleService {
 
       let expiredClaim = false;
       if (cancellationStatus === 'REFUNDING') {
-        const refundClaim = cancellation?.['refundClaim'] as
-          | { token?: string; expiresAt?: number }
-          | undefined;
-        if (
-          !refundClaim ||
-          typeof refundClaim.token !== 'string' ||
-          refundClaim.token.length === 0 ||
-          typeof refundClaim.expiresAt !== 'number'
-        ) {
-          return { kind: 'in_progress' };
-        }
-        if (refundClaim.expiresAt > Date.now()) {
-          return { kind: 'in_progress' };
-        }
+        if (isLegacyCancellationClaimed(order, Date.now())) return { kind: 'in_progress' };
         expiredClaim = true;
       }
 
       const retryable = ['LOCAL_FAILED', 'REFUND_FAILED'].includes(cancellationStatus ?? '');
-      const isRecruiting = order['status'] === 'RECRUITING';
+      const isRecruiting = isLegacyCustomerCancellableStatus(order);
       const isCancelledRetry =
         order['status'] === 'CANCELLED' && (retryable || expiredClaim);
       if (!isRecruiting && !isCancelledRetry) {
@@ -1245,7 +1275,7 @@ export class OrdersLifecycleService {
   // 상태 변경이 커밋된 뒤 고객 알림을 응답과 분리해 보낸다. 같은 주문은 순서대로, 예외는 짧게 다시
   // 시도한 뒤 운영 알림으로 남긴다(OrderNoticeDispatcher). 알림은 멱등 키로 한 번만 나간다.
   // 서버 종료 중에만 알림이 끝날 때까지 기다린다. 알림 예외로 reject하지 않는다.
-  private notifyTransitionAfterCommit(
+  private async notifyTransitionAfterCommit(
     order: Record<string, unknown>,
     from: OrderStatus,
     to: OrderStatus,
@@ -1253,9 +1283,24 @@ export class OrdersLifecycleService {
     idempotencyKey?: string,
     extraVariables: Record<string, string> = {},
   ): Promise<void> {
-    return this.noticeDispatcher.dispatch(orderId, `${from}→${to}`, () =>
+    // 밤 시간에는 배송 시작 알림을 보내지 않고 배송 완료 알림은 아침 감시 작업에 맡긴다(night-notice.ts).
+    const night = nightNoticeDecision(order, to, timestampMillis(order['deliveredAt']), this.noticeClock());
+    if (night !== 'send') {
+      this.logger.log(
+        `밤 시간이라 고객 알림을 지금 보내지 않습니다 (orderId=${orderId}, ${from}→${to}, ${night})`,
+      );
+      return;
+    }
+    await this.noticeDispatcher.dispatch(orderId, `${from}→${to}`, () =>
       this.sendTransitionNotification(order, from, to, orderId, idempotencyKey, extraVariables),
     );
+    if (to !== 'DELIVERY_HELD') return;
+    // 재배송비가 있는 보류는 결제 안내를 이어서 보낸다. 재배송 준비로 돌릴 때와 같은 안내·멱등 키라 한 보류에 한 번만 간다.
+    await this.noticeDispatcher.dispatch(orderId, '보류 뒤 재배송비 결제 안내', async () => {
+      const held = (await this.firestore.doc(`orders/${orderId}`).get()).data();
+      if (held?.['status'] !== 'DELIVERY_HELD' && held?.['status'] !== 'PREPARING') return;
+      await this.sendTransitionNotification(held, 'DELIVERY_HELD', 'PREPARING', orderId);
+    });
   }
 
   private async sendTransitionNotification(
@@ -1279,15 +1324,16 @@ export class OrdersLifecycleService {
     if (
       from === 'DELIVERY_HELD' &&
       to === 'PREPARING' &&
-      !isCurrentRedeliveryPaymentRequired(order)
+      (!isCurrentRedeliveryPaymentRequired(order) || isPaymentRequestedForCurrentHold(order))
     ) {
       return;
     }
-    // 고객이 주문 상세에서 현재 보류의 재배송비를 미리 결제했으면 결제 요청 알림톡을 보내지 않는다.
+    // 고객이 현재 보류의 재배송비를 미리 결제했거나 결제할 수 없으면(유료 재배송 뒤 다시 보류한 주문 등)
+    // 결제 요청 알림톡을 보내지 않는다.
     if (
       from === 'DELIVERY_HELD' &&
       to === 'PREPARING' &&
-      (await this.isCurrentRedeliveryChargePaid(order, orderId))
+      !(await this.canPayCurrentRedeliveryFee(order, orderId))
     ) {
       return;
     }
@@ -1298,7 +1344,7 @@ export class OrdersLifecycleService {
         (from === 'PREPARING' && isCurrentRedeliveryPaymentRequired(order)));
     const templateCode: string | null =
       isRedeliveryResume
-        ? 'ORDER_REDELIVERY_SCHEDULED'
+        ? 'ORDER_DELIVERING'
         : (isGroup ? GROUP_TEMPLATE_OVERRIDES[from]?.[to] : null) ??
           NOTIFICATION_MAP[from]?.[to] ??
           (to === 'CANCELLED' ? 'ORDER_CANCELLED' : null);
@@ -1352,23 +1398,22 @@ export class OrdersLifecycleService {
     }
   }
 
-  // 현재 보류에 연결된 재배송비 charge가 PAID인지 본다. 판정은 주문 조회 응답의
-  // redeliveryPayment.paid와 같은 resolveRedeliveryPaymentActionability(배송 재개 게이트
-  // assertPaidRedeliveryResume와 같은 연결·상태 조건)를 쓴다. 알림은 best effort라 charge를
-  // 읽지 못하면 결제 요청 알림을 기존대로 보낸다.
-  private async isCurrentRedeliveryChargePaid(
+  // 손님이 현재 보류의 재배송비를 지금 결제할 수 있는지 본다. 판정은 손님 화면의 결제 버튼과 같은
+  // resolveRedeliveryPaymentActionability().canPay를 쓴다. 알림은 best effort라 charge를 읽지 못하면
+  // 결제 요청 알림을 기존대로 보낸다.
+  private async canPayCurrentRedeliveryFee(
     order: Record<string, unknown>,
     orderId: string,
   ): Promise<boolean> {
     const chargeId = order['redeliveryChargeId'];
-    if (typeof chargeId !== 'string' || chargeId.length === 0) return false;
+    if (typeof chargeId !== 'string' || chargeId.length === 0) return true;
     try {
       const chargeSnap = await this.firestore.doc(`orderCharges/${chargeId}`).get();
       return resolveRedeliveryPaymentActionability({
         order: { ...order, id: orderId },
         chargeExists: chargeSnap.exists,
         charge: chargeSnap.exists ? chargeSnap.data() : undefined,
-      }).paid;
+      }).canPay;
     } catch (error) {
       // 주문 id와 오류 코드만 남긴다(고객 정보·charge 본문은 로그에 남기지 않는다).
       const code = (error as { code?: unknown } | null)?.code;
@@ -1376,7 +1421,7 @@ export class OrdersLifecycleService {
       this.logger.warn(
         `재배송비 결제 상태를 읽지 못해 결제 요청 알림을 그대로 보냅니다 (orderId=${orderId}, error=${reason})`,
       );
-      return false;
+      return true;
     }
   }
 

@@ -3,11 +3,14 @@ import type { Product } from '@greenhub/shared';
 import { describe, expect, it } from 'vitest';
 import type { SellerSaleRound } from '@/hooks/useSaleRounds';
 import {
+  applyQuietRefresh,
   buildRoundPageData,
+  describeRoundAttention,
   getRoundAction,
   hasUnsavedRoundEdits,
   isRoundCancelConfirmationValid,
   isRoundEditable,
+  opensOnSchedule,
   readSafeRoundId,
   resolveRoundCancelAction,
   resolveRoundCancellationProgress,
@@ -310,5 +313,106 @@ describe('회차 상세의 저장 먼저 배선', () => {
   it('확인창도 저장하지 않은 입력이 있으면 열지 않는다', () => {
     expect(source).toMatch(/if \(blockUnsavedEdits\(\)\) return;\s+setAction\(availableAction\);/);
     expect(source).toMatch(/if \(blockUnsavedEdits\(\)\) return;\s+setCancelOpen\(true\);/);
+  });
+});
+
+describe('회차 저장은 읽은 뒤 바뀐 회차를 덮어쓰지 않는다', () => {
+  const page = readFileSync(new URL('./page.tsx', import.meta.url), 'utf8');
+  const form = readFileSync(new URL('./RoundForm.tsx', import.meta.url), 'utf8');
+
+  it('편집을 시작한 회차의 updatedAt을 함께 보내고, 거절되면 새로 불러올 수 있다', () => {
+    expect(page).toContain('saveRound(roundId, { ...input, expectedUpdatedAt: round?.updatedAt })');
+    expect(page).toContain('onReload={onRetry}');
+    expect(form).toContain('conflict: isSaveConflict(error)');
+  });
+});
+
+describe('회차 상세를 켜 두면 조용히 다시 읽는다', () => {
+  it('주문을 받는 회차는 새로 읽은 수량으로 바꾼다', () => {
+    const open: SellerSaleRound = { ...ROUND, status: 'OPEN' };
+    const latest = { ...open, items: [{ ...open.items[0], orderedQuantity: 7 }] };
+    expect(applyQuietRefresh(open, latest)).toBe(latest);
+  });
+
+  it('고칠 수 있는 회차는 서버에서 바뀌었을 때만 바꾼다', () => {
+    expect(applyQuietRefresh(ROUND, { ...ROUND })).toBe(ROUND);
+    const moved = { ...ROUND, updatedAt: '2026-07-18T02:00:00.000Z' };
+    expect(applyQuietRefresh(ROUND, moved)).toBe(moved);
+    const opened: SellerSaleRound = { ...ROUND, status: 'OPEN' };
+    expect(applyQuietRefresh(ROUND, opened)).toBe(opened);
+  });
+
+  it('고치는 중인 입력이나 열린 확인창이 있으면 읽기 전과 뒤 모두 건너뛴다', () => {
+    const page = readFileSync(new URL('./page.tsx', import.meta.url), 'utf8');
+    expect(page).toContain(
+      'round !== null && action === null && !cancelOpen && !hasUnsavedEdits()',
+    );
+    const refresh = page.slice(
+      page.indexOf('useVisibleRefresh(async'),
+      page.indexOf('const handleSave'),
+    );
+    expect(refresh.match(/!canRefreshRef\.current\(\)/g)).toHaveLength(2);
+    expect(refresh).not.toContain('setDetailLoading');
+  });
+});
+
+describe('회차 목록 카드의 문제 상자', () => {
+  const NOW = Date.parse('2026-11-09T01:00:00.000Z');
+  const stuck: SellerSaleRound = {
+    ...ROUND,
+    status: 'CLOSED',
+    cancellation: {
+      status: 'LOCAL_FAILED',
+      reason: '판매 회차 취소',
+      failedOrderId: null,
+      updatedAt: '2026-11-09T00:59:00.000Z',
+      completedAt: null,
+    },
+  };
+  const held = (round: SellerSaleRound) => ({
+    ...round,
+    counters: { ...round.counters, heldOrderCount: 2 },
+  });
+
+  it('회차 취소가 멈췄으면 그 말을 제목으로 쓰고 0건인 배송 보류는 쓰지 않는다', () => {
+    expect(describeRoundAttention(stuck, NOW)).toEqual({
+      title: '회차 취소가 끝나지 않았어요',
+      detail: null,
+      cancellationStuck: true,
+    });
+    expect(describeRoundAttention(held(stuck), NOW).detail).toBe('배송 보류 2건');
+  });
+
+  it('취소가 멈추지 않았으면 배송 보류 건수가 제목이다', () => {
+    expect(describeRoundAttention(held(ROUND), NOW)).toEqual({
+      title: '배송 보류 2건',
+      detail: null,
+      cancellationStuck: false,
+    });
+  });
+
+  it('멈춘 취소는 회차 화면으로, 배송 보류는 주문 목록으로 보낸다', () => {
+    const list = readFileSync(new URL('../page.tsx', import.meta.url), 'utf8');
+    expect(list).toMatch(
+      /\{cancellationStuck && \(\s+<ButtonLink\s+render=\{<Link href=\{`\/sale-rounds\//,
+    );
+    expect(list).toMatch(/\{hasHeldOrders && \(\s+<ButtonLink\s+render=\{<Link href="\/orders/);
+  });
+});
+
+describe('주문 시작이 지난 회차의 예약', () => {
+  it('주문 시작 시각이 됐거나 지났으면 예약하자마자 열린다', () => {
+    const openAt = Date.parse(ROUND.schedule.orderOpenAt);
+    expect(opensOnSchedule(ROUND, openAt - 1)).toBe(false);
+    expect(opensOnSchedule(ROUND, openAt)).toBe(true);
+    expect(opensOnSchedule(ROUND, openAt + 1)).toBe(true);
+  });
+
+  it('예약 확인 뒤 상태를 바꾸기 전에 한 번 더 묻는다', () => {
+    const page = readFileSync(new URL('./page.tsx', import.meta.url), 'utf8');
+    const ask = page.indexOf('opensOnSchedule(round, Date.now())');
+    expect(ask).toBeGreaterThan(page.indexOf('const handleAction'));
+    expect(ask).toBeLessThan(page.indexOf("changeStatus(roundId, action === 'schedule'"));
+    expect(page).toContain('예약하면 바로 주문이 열리고 더는 고칠 수 없어요.');
   });
 });

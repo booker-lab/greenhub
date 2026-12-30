@@ -479,15 +479,12 @@ describe('보관 기간과 파기 계약', () => {
     }
   });
 
-  it('회차 lease 저장소를 읽지 못하면 throw하지 않고 파기를 건너뛴다', async () => {
+  it('회차 lease 저장소를 읽지 못하면 파기하지 않고 작업 실패로 드러낸다', async () => {
     const { firestore, service } = makeService();
     firestore.runTransaction.mockRejectedValueOnce(new Error('UNAVAILABLE'));
     const purge = jest.spyOn(service, 'purgeExpiredRecords');
 
-    await expect(service.runScheduledPurge()).resolves.toEqual({
-      skipped: true,
-      reason: 'UNAVAILABLE',
-    });
+    await expect(service.runScheduledPurge()).rejects.toThrow('작업 기록을 읽지 못했습니다.');
     expect(purge).not.toHaveBeenCalled();
   });
 

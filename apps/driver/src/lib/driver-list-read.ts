@@ -6,7 +6,7 @@
  * (`board/_lib/driver-order-detail.ts`)를 건드리지 않고 목록 범위에만 적용한다.
  *
  * - 목록 GET의 HTTP status 분류 (401·403 / 그 외·network)
- * - user identity + role + access token scope identity
+ * - user identity + role scope identity
  * - 실패 때 이전 protected rows를 유지해도 되는지에 대한 단일 판정
  *
  * Server mutation policy를 재정의하지 않으며 raw Firestore read나
@@ -80,10 +80,11 @@ export function shouldPreserveDriverListOnReadError(
 }
 
 /**
- * 목록 read의 최소 scope identity: user identity + role + access token.
+ * 목록 read의 최소 scope identity: user identity + role.
  * role은 driver app의 scope authority(proxy gate)라 포함한다.
- * token이 회전해도 같은 user의 이전 scope 잔여물이 새 scope에 남지 않도록
- * token 원문을 포함한다.
+ * 같은 사용자의 token 갱신은 같은 scope다. 화면 자료를 두고 뒤에서 다시 읽으며,
+ * 권한을 잃었는지는 그 조회의 401·403이 정한다.
+ * 사용자를 모르면 같은 사람인지 알 수 없으므로 token으로 구분한다.
  */
 export function buildDriverListScope(args: {
   userId?: string | null;
@@ -92,5 +93,6 @@ export function buildDriverListScope(args: {
 }): string {
   const userId = args.userId && args.userId.length > 0 ? args.userId : '__no_user__';
   const role = args.role && args.role.length > 0 ? args.role : '__no_role__';
-  return `${userId}::${role}::${args.token}`;
+  if (userId === '__no_user__') return `${userId}::${role}::${args.token}`;
+  return `${userId}::${role}`;
 }

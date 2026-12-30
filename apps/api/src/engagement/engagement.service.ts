@@ -2,6 +2,7 @@ import type { PartnerInquiryItem, ProductRequestItem, RestockSummaryItem } from 
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { randomUUID } from 'node:crypto';
+import { AlertOnJobFailure } from '../common/job-failure-alert';
 import { AuditService } from '../common/audit/audit.service';
 import { acquireJobLease, completeJobLease, seoulDailySlotKey } from '../common/job-lease';
 import { assertStoreOwnerOrAdmin } from '../common/store-ownership';
@@ -245,6 +246,7 @@ export class EngagementService {
 
   // 여러 인스턴스가 떠 있어도 하루 한 번만 돌도록 lease를 잡는다(보관 기한 삭제와 같은 방식).
   @Cron('20 3 * * *', { timeZone: 'Asia/Seoul' })
+  @AlertOnJobFailure('입점 문의 파기')
   async runScheduledPartnerInquiryPurge(): Promise<void> {
     const now = new Date();
     const acquired = await acquireJobLease(this.firestore, {
@@ -253,6 +255,7 @@ export class EngagementService {
       ttlMs: PARTNER_INQUIRY_PURGE_LEASE_TTL_MS,
       logger: this.logger,
     });
+    if (acquired.status === 'UNAVAILABLE') throw new Error('작업 기록을 읽지 못했습니다.');
     if (acquired.status !== 'ACQUIRED') return;
     try {
       const result = await this.purgeExpiredPartnerInquiries(now);
@@ -264,6 +267,7 @@ export class EngagementService {
         `[PartnerInquiryPurge] 입점 문의 파기 실패: ${error instanceof Error ? error.message : String(error)}`,
       );
       await completeJobLease(this.firestore, acquired.lease, { succeeded: false, logger: this.logger });
+      throw error;
     }
   }
 

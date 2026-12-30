@@ -201,6 +201,7 @@ describe('운영 예외 컨트롤러 계약', () => {
       'operationIssues/issue-1': {
         ...safeIssue,
         type: actionType === 'RETRY_REFUND' ? 'AUTO_REFUND_FAILED' : 'CUSTOMER_NOTICE_FAILED',
+        latestSnapshot: { ...safeIssue.latestSnapshot, templateCode: 'ORDER_CANCELLED' },
       },
       'orders/order-1': { status: 'CANCELLED' },
       'payments/payment-1': {

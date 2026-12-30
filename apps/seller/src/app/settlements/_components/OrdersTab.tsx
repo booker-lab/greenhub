@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { SegmentedTabs } from '@/components/SegmentedTabs';
+import { ReadFailedState } from '@/components/StateViews';
 import type { Settlement, SettlementFilterKey, SettlementStatus } from '../_constants';
 import { SETTLEMENT_FILTER_TABS } from '../_constants';
 import { downloadCSV } from '../_lib';
@@ -11,6 +12,7 @@ import { SettlementListItem } from './SettlementListItem';
 interface OrdersTabProps {
   settlements: Settlement[];
   listLoading: boolean;
+  listError: string;
   // status 필터 fetch 배선(T3). 'all' → status 미전달(전체 조회, 기존 동작 유지).
   fetchSettlements: (f?: string, t?: string, status?: SettlementStatus) => void;
   hasMore: boolean;
@@ -27,6 +29,7 @@ const UNSTYLED_BUTTON =
 export function OrdersTab({
   settlements,
   listLoading,
+  listError,
   fetchSettlements,
   hasMore,
   loadingMore,
@@ -35,9 +38,11 @@ export function OrdersTab({
 }: OrdersTabProps) {
   const [activeStatus, setActiveStatus] = useState<SettlementFilterKey>('all');
 
+  const fetchStatus = (key: SettlementFilterKey) =>
+    fetchSettlements(undefined, undefined, key === 'all' ? undefined : key);
   const handleChange = (key: SettlementFilterKey) => {
     setActiveStatus(key);
-    fetchSettlements(undefined, undefined, key === 'all' ? undefined : key);
+    fetchStatus(key);
   };
 
   return (
@@ -57,6 +62,12 @@ export function OrdersTab({
         >
           불러오는 중...
         </p>
+      ) : listError ? (
+        // 앞서 받은 목록은 다른 상태의 것일 수 있어 함께 보이지 않는다.
+        <ReadFailedState
+          text="정산 내역을 불러오지 못했어요"
+          onRetry={() => fetchStatus(activeStatus)}
+        />
       ) : settlements.length === 0 ? (
         <div
           className="py-20"

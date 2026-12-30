@@ -3,6 +3,12 @@
 import { apiPathSegment, type CustomerFaultClosureEligibility } from '@greenhub/shared';
 import { useSession } from 'next-auth/react';
 import { useCallback, useEffect, useState } from 'react';
+import {
+  describeOrderCommandFailure,
+  ORDER_COMMAND_TIMEOUT_MS,
+  type OrderCommandOutcome,
+  settleOrderCommand,
+} from '../../../../hooks/useOrderStatusUpdate.outcome';
 import { apiJson } from '@/lib/api';
 import {
   parseCustomerFaultClosureEligibility,
@@ -44,20 +50,22 @@ export interface UseCustomerFaultClosureResult {
   submitting: boolean;
   error: string | null;
   clearError: () => void;
-  /** 종결을 보내고 성공하면 true. 실패 문구는 error에 남긴다. */
-  submit: (memo: string) => Promise<boolean>;
+  /** 종결을 보내고 결과를 돌려준다. 거절된 이유는 error에 남긴다. */
+  submit: (memo: string) => Promise<OrderCommandOutcome>;
   /** 종결한 주문의 정산을 다시 맞춘다. 성공하면 판정을 다시 읽고 true. */
   reconcileSettlement: () => Promise<boolean>;
 }
 
 /**
  * 고객 사유 종결 판정 조회와 종결 요청. enabled가 false면 묻지 않는다.
+ * 결과를 모르면 reloadOrder로 주문을 다시 읽고 판정도 다시 묻는다.
  * 성공 뒤 주문 상세 재조회는 호출부(onClosed)가 맡는다.
  */
 export function useCustomerFaultClosure(
   storeId: string | null,
   orderId: string,
   enabled: boolean,
+  reloadOrder: () => Promise<unknown>,
 ): UseCustomerFaultClosureResult {
   const { data: session } = useSession();
   const token = session?.user.accessToken ?? '';
@@ -82,32 +90,38 @@ export function useCustomerFaultClosure(
   }, [enabled, path, token, reloadKey]);
 
   const send = useCallback(
-    async (init: RequestInit, fallbackError: string) => {
-      if (!path || !token) return false;
+    async (init: RequestInit): Promise<OrderCommandOutcome> => {
+      if (!path || !token) {
+        return {
+          kind: 'rejected',
+          message: '로그인 정보를 확인할 수 없어요. 다시 로그인해 주세요.',
+        };
+      }
       setSubmitting(true);
       setError(null);
-      try {
-        await apiJson(path, token, init);
-        return true;
-      } catch (e) {
-        setError(e instanceof Error ? e.message : fallbackError);
-        return false;
-      } finally {
-        setSubmitting(false);
-      }
+      const outcome = await settleOrderCommand(
+        () => apiJson(path, token, { ...init, timeoutMs: ORDER_COMMAND_TIMEOUT_MS }),
+        reloadOrder,
+      );
+      setSubmitting(false);
+      if (outcome.kind === 'rejected') setError(outcome.message);
+      if (outcome.kind === 'unknown') setReloadKey((key) => key + 1);
+      return outcome;
     },
-    [path, token],
+    [path, token, reloadOrder],
   );
 
   const submit = useCallback(
-    (memo: string) => send(buildCustomerFaultClosureRequest(memo), '주문을 종결하지 못했어요'),
+    (memo: string) => send(buildCustomerFaultClosureRequest(memo)),
     [send],
   );
 
   const reconcileSettlement = useCallback(async () => {
-    const ok = await send(buildSettlementReconcileRequest(), '정산을 맞추지 못했어요');
-    if (ok) setReloadKey((key) => key + 1);
-    return ok;
+    const outcome = await send(buildSettlementReconcileRequest());
+    if (outcome.kind === 'confirmed') setReloadKey((key) => key + 1);
+    // 이 버튼은 창이 없으므로 결과를 모르는 것도 버튼 옆에 알린다.
+    if (outcome.kind === 'unknown') setError(describeOrderCommandFailure(outcome, false));
+    return outcome.kind === 'confirmed';
   }, [send]);
 
   const clearError = useCallback(() => setError(null), []);

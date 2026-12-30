@@ -1,75 +1,78 @@
 'use client';
 
+import {
+  PRODUCT_PHOTO_KIND_LABELS,
+  PRODUCT_PHOTO_KINDS,
+  type ProductPhotoKind,
+} from '@greenhub/shared';
+import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
 import { Loader } from '@greenhub/ui/components/loader';
+import { NativeSelect } from '@greenhub/ui/components/native-select';
 import Image from 'next/image';
 import { useRef, useState } from 'react';
 import { useFirebaseReady } from '@/app/providers';
-import {
-  ImageReencodeError,
-  imageFileRejection,
-  imageReencodeFailureMessage,
-  PRODUCT_IMAGE_ENCODE,
-  reencodeImageToJpeg,
-} from './image-reencode';
+import { type ImageBatchResult, PRODUCT_IMAGE_MAX, uploadImageBatch } from './image-batch';
+import { assignPhotoKind, type PhotoByKind, photoKindOf } from './photoKind';
+import { createProductPhotoUpload } from './product-photo-upload';
 
 // ① 외형 유지(UI 교체 P2b): Mantine Paper(흰 바탕·모서리 16·그림자 xs·안쪽 16)·Text(p, 여백 0)·Group(간격 10) 값.
 const TEXT = 'm-0 p-0 text-base font-normal';
+
+const PHOTO_KIND_QUESTION = '무엇을 찍은 사진인가요?';
+const PHOTO_KIND_OPTIONS = [
+  { value: '', label: '고르지 않음' },
+  ...PRODUCT_PHOTO_KINDS.map((kind) => ({ value: kind, label: PRODUCT_PHOTO_KIND_LABELS[kind] })),
+];
 
 interface ImageUploadProps {
   storeId: string;
   images: string[];
   onChange: (images: string[]) => void;
-  onError: (msg: string) => void;
+  photoByKind: PhotoByKind;
+  onPhotoByKindChange: (photoByKind: PhotoByKind) => void;
+  /** 사진을 올리는 중인지. 폼이 이 동안 저장을 막는다. */
+  uploading: boolean;
+  onUploadingChange: (uploading: boolean) => void;
 }
 
-export default function ImageUpload({ storeId, images, onChange, onError }: ImageUploadProps) {
+export default function ImageUpload({
+  storeId,
+  images,
+  onChange,
+  photoByKind,
+  onPhotoByKindChange,
+  uploading,
+  onUploadingChange,
+}: ImageUploadProps) {
   // Storage 업로드는 Firebase 로그인이 필요하다. 이 화면에 들어오면 Firebase를 불러와 로그인해 둔다(PERF-5).
   useFirebaseReady();
-  const [uploading, setUploading] = useState(false);
+  const [result, setResult] = useState<ImageBatchResult | null>(null);
+  const imagesRef = useRef(images);
+  imagesRef.current = images;
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   async function handleFiles(files: FileList | null) {
-    if (!files || images.length >= 5) return;
-    const toUpload = Array.from(files).slice(0, 5 - images.length);
-
-    for (const file of toUpload) {
-      const rejection = imageFileRejection(file);
-      if (rejection) {
-        onError(rejection);
-        return;
-      }
-    }
-
-    setUploading(true);
+    // 칸을 비우면 FileList도 비므로 먼저 옮겨 담는다.
+    const picked = Array.from(files ?? []);
+    if (picked.length === 0) return;
+    onUploadingChange(true);
+    setResult(null);
     try {
-      const batchId = Date.now();
-      // Storage SDK는 올릴 때만 불러온다.
-      const [{ getDownloadURL, ref: storageRef, uploadBytes }, storage] = await Promise.all([
-        import('firebase/storage'),
-        import('@/lib/firebase').then((m) => m.getFirebaseStorage()),
-      ]);
-      // 사진을 한 장씩 처리한다. 동시에 디코드하면 휴대폰에서 원본 비트맵이 한꺼번에 메모리에 올라간다.
-      const urls: string[] = [];
-      for (const [index, file] of toUpload.entries()) {
-        // canvas로 다시 그려 EXIF(촬영 위치 등)를 지운 JPEG만 올린다. 원본 파일명도 쓰지 않는다.
-        const jpeg = await reencodeImageToJpeg(file, PRODUCT_IMAGE_ENCODE);
-        const r = storageRef(storage, `products/${storeId}/${batchId}_${index}.jpg`);
-        await uploadBytes(r, jpeg, { contentType: 'image/jpeg' });
-        urls.push(await getDownloadURL(r));
-      }
-      onChange([...images, ...urls]);
-    } catch (e) {
-      onError(
-        e instanceof ImageReencodeError
-          ? imageReencodeFailureMessage(e.reason)
-          : '이미지 업로드에 실패했습니다.',
+      const next = await uploadImageBatch(
+        picked,
+        PRODUCT_IMAGE_MAX - images.length,
+        createProductPhotoUpload(storeId),
       );
+      // 올리는 동안 지우거나 순서를 바꾼 사진을 되돌리지 않는다.
+      if (next.urls.length > 0) onChange([...imagesRef.current, ...next.urls]);
+      setResult(next);
     } finally {
-      setUploading(false);
+      onUploadingChange(false);
     }
   }
 
   function remove(idx: number) {
+    onPhotoByKindChange(assignPhotoKind(photoByKind, images[idx], ''));
     onChange(images.filter((_, i) => i !== idx));
   }
 
@@ -91,7 +94,7 @@ export default function ImageUpload({ storeId, images, onChange, onError }: Imag
       >
         사진{' '}
         <span className={TEXT} style={{ color: 'var(--color-text-secondary)' }}>
-          ({images.length}/5 · 첫 번째가 대표 사진)
+          ({images.length}/{PRODUCT_IMAGE_MAX} · 첫 번째가 대표 사진)
         </span>
       </p>
       <div
@@ -193,7 +196,7 @@ export default function ImageUpload({ storeId, images, onChange, onError }: Imag
             </button>
           </div>
         ))}
-        {images.length < 5 && (
+        {images.length < PRODUCT_IMAGE_MAX && (
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
@@ -237,6 +240,57 @@ export default function ImageUpload({ storeId, images, onChange, onError }: Imag
           </button>
         )}
       </div>
+      {result && result.failures.length > 0 && (
+        <Alert variant="destructive" role="alert" className="mt-2.5">
+          <AlertTitle>
+            {result.urls.length > 0
+              ? `${result.urls.length}장은 올렸고, ${result.failures.length}장은 올리지 못했어요`
+              : `사진 ${result.failures.length}장을 올리지 못했어요`}
+          </AlertTitle>
+          <AlertDescription>
+            <ul className="m-0 pl-4 [overflow-wrap:anywhere]">
+              {result.failures.map(({ position, name, reason }) => (
+                <li key={position}>
+                  {position}번째 사진({name}): {reason}
+                </li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
+      {images.length > 0 && (
+        <div className="mt-2.5 flex flex-col gap-2">
+          <p
+            className={TEXT}
+            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
+          >
+            {PHOTO_KIND_QUESTION}
+          </p>
+          {images.map((url, idx) => (
+            <div key={url} className="flex items-center gap-2.5">
+              <span className="shrink-0" style={{ fontSize: 'var(--font-size-sm)' }}>
+                {idx + 1}번 사진
+              </span>
+              <NativeSelect
+                aria-label={`${idx + 1}번 사진: ${PHOTO_KIND_QUESTION}`}
+                data={PHOTO_KIND_OPTIONS}
+                value={photoKindOf(photoByKind, url)}
+                onChange={(event) =>
+                  onPhotoByKindChange(
+                    assignPhotoKind(
+                      photoByKind,
+                      url,
+                      event.currentTarget.value as ProductPhotoKind | '',
+                    ),
+                  )
+                }
+                size="md"
+                className="rounded-xl"
+              />
+            </div>
+          ))}
+        </div>
+      )}
       <input
         ref={fileInputRef}
         type="file"

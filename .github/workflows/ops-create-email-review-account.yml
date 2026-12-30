@@ -1,10 +1,11 @@
 name: Ops create email review account
 
-# 결제사(카카오페이) 연동 심사용 이메일 로그인 계정 1개를 운영에 만들거나(create) 상태를 본다(check). 저장소 owner가 main에서
+# 결제사(카카오페이) 연동 심사용 이메일 로그인 계정 1개를 운영에 만들거나(create) 허용 기간을 늘리거나(extend) 상태를 본다(check). 저장소 owner가 main에서
 # 수동 실행할 때만 production Environment의 Firebase 서비스 계정 키를 쓴다. 스크립트: scripts/ops/create-email-review-account.mjs
 # 운영 API는 이 스크립트가 심은 심사 허용 만료 시각(`emailLoginAllowedUntil`)이 남은 계정만 이메일 로그인을 받는다
 # (docs/specs/api/auth.md §3, 2026-10-27 결정). 회수는 만료를 기다리거나 ops-lock-account.yml(lock, consumer)로 잠근다.
 # 저장소가 공개라 Actions 로그도 공개다. 이 workflow는 스크립트 기본 출력(모드·결과·role·허용 일수·만료 시각)만 남긴다.
+# extend·check는 email을 비울 수 있다. 비우면 허용 기간이 남은 계정을 대상으로 하고, extend는 그 계정이 정확히 하나일 때만 바꾼다.
 # 비밀번호는 평문을 받지 않는다. 로컬에서 만든 bcrypt 해시만 받고, 이메일과 해시는 로그에서 가린다.
 #   로컬 해시 생성 예: node -e "require('bcrypt').hash(process.argv[1], 12).then(console.log)" '<비밀번호>'  (scripts 워크스페이스)
 
@@ -12,16 +13,18 @@ on:
   workflow_dispatch:
     inputs:
       email:
-        description: 계정 이메일(로그인 ID, 소문자로 저장)
-        required: true
+        description: 계정 이메일(로그인 ID, 소문자로 저장). create 필수. check·extend는 비우면 허용 기간이 남은 계정이 대상
+        required: false
         type: string
+        default: ''
       mode:
-        description: check(조회만) 또는 create(생성)
+        description: check(조회만), create(생성), extend(지금부터 allowed_days일 뒤로 허용 기간 연장)
         required: true
         type: choice
         options:
           - check
           - create
+          - extend
         default: check
       password_hash:
         description: create 필수. 로컬에서 만든 bcrypt 해시($2b$12$…). 평문 비밀번호를 넣지 않는다
@@ -29,12 +32,12 @@ on:
         type: string
         default: ''
       allowed_days:
-        description: 심사 허용 기간(일, 1~90). 지나면 운영 API가 자동으로 거부한다
+        description: 심사 허용 기간(지금부터 며칠, 1~90). 지나면 운영 API가 자동으로 거부한다
         required: false
         type: string
         default: '30'
       name:
-        description: 표시 이름(20자 이하)
+        description: create 때 쓸 표시 이름(20자 이하)
         required: false
         type: string
         default: '결제 심사 담당자'
@@ -75,7 +78,7 @@ jobs:
           fi
 
   create-email-review-account:
-    name: 심사용 계정 확인·생성
+    name: 심사용 계정 확인·생성·연장
     needs: gate
     # 실행자 검사를 job 수준에도 건다. 실패한 job만 다시 실행하면 앞선 검사 job은 다시 돌지 않으므로(CI-3),
     # 조건 밖에서는 비밀값을 읽는 이 job을 시작하지 않는다.
@@ -95,12 +98,15 @@ jobs:
         run: |
           set -euo pipefail
           email="$(jq -r '.inputs.email // empty' "$GITHUB_EVENT_PATH")"
-          if [[ -z "$email" ]]; then
+          mode="$(jq -r '.inputs.mode // empty' "$GITHUB_EVENT_PATH")"
+          if [[ -z "$email" && "$mode" == 'create' ]]; then
             echo '입력 email이 비었습니다.' >&2; exit 1
           fi
-          echo "::add-mask::$email"
-          lower="$(printf '%s' "$email" | tr '[:upper:]' '[:lower:]')"
-          echo "::add-mask::$lower"
+          if [[ -n "$email" ]]; then
+            echo "::add-mask::$email"
+            lower="$(printf '%s' "$email" | tr '[:upper:]' '[:lower:]')"
+            echo "::add-mask::$lower"
+          fi
           hash="$(jq -r '.inputs.password_hash // empty' "$GITHUB_EVENT_PATH")"
           if [[ -n "$hash" ]]; then
             echo "::add-mask::$hash"
@@ -140,7 +146,7 @@ jobs:
           fi
           echo "GOOGLE_APPLICATION_CREDENTIALS=$key" >> "$GITHUB_ENV"
 
-      - name: 계정 확인·생성 실행
+      - name: 계정 확인·생성·연장 실행
         shell: bash
         env:
           REVIEW_MODE: ${{ inputs.mode }}

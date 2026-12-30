@@ -239,7 +239,7 @@ describe('회차 직배송 실제 서비스 정합성', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
     await expect(
       fixture.queries.getOrderById('order-1', { sub: 'consumer-1', role: 'consumer' }),
-    ).resolves.toMatchObject({ id: 'order-1', userId: 'consumer-1' });
+    ).resolves.toMatchObject({ id: 'order-1', storeId: 'store-1' });
   });
 
   it('용량 마감 회차는 한도 반환 뒤 마감 전이면 다시 열린다', async () => {

@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  defaultNoticeOrigin,
   LIGHT_LABELS,
   LIGHT_LEVELS,
   type OptionStock,
@@ -9,6 +10,7 @@ import {
   PRODUCT_NOTICE_FIELDS,
   PRODUCT_OPTION_CHOICE_MAX,
   PRODUCT_OPTION_GROUP_MAX,
+  type ProductNotice,
 } from '@greenhub/shared';
 import { Checkbox } from '@greenhub/ui/components/checkbox';
 import { Chip } from '@greenhub/ui/components/chip';
@@ -62,13 +64,24 @@ function numberInput(
   );
 }
 
+/** 고시 칸을 비웠을 때의 안내 */
+function noticePlaceholder(key: keyof ProductNotice, category: string): string | undefined {
+  if (key === 'itemName') return '비우면 상품 이름을 보여줘요';
+  if (key !== 'origin') return undefined;
+  const origin = defaultNoticeOrigin(category);
+  return origin ? `비우면 "${origin}"로 보여줘요` : '원산지를 적어 주세요';
+}
+
 export function ProductExtrasSection({
   extras,
+  category,
   onChange,
   optionStocks = [],
   optionStocksError = null,
 }: {
   extras: ProductExtrasForm;
+  /** 상품 분류. 원산지 칸의 안내를 정한다. */
+  category: string;
   onChange: (next: ProductExtrasForm) => void;
   /** 선택지에 연결할 매장 옵션 재고(직접 출력한 화분 등) */
   optionStocks?: readonly OptionStock[];
@@ -330,7 +343,7 @@ export function ProductExtrasSection({
             <LabeledInput
               key={field.key}
               label={field.label}
-              placeholder={field.key === 'itemName' ? '비우면 상품 이름을 보여줘요' : undefined}
+              placeholder={noticePlaceholder(field.key, category)}
               maxLength={field.maxLength}
               value={extras.notice[field.key]}
               onChange={(event) =>

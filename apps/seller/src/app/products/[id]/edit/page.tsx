@@ -1,6 +1,6 @@
 'use client';
 
-import { apiPathSegment, readRouteParam } from '@greenhub/shared';
+import { apiPathSegment, readRouteParam, resolvePhotoByKind } from '@greenhub/shared';
 import { useParams, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useEffect, useState } from 'react';
@@ -49,6 +49,7 @@ export default function EditProductPage() {
   const token = session?.user.accessToken ?? '';
 
   const [initialData, setInitialData] = useState<Partial<ProductFormData> | undefined>();
+  const [hasStoredPhotoByKind, setHasStoredPhotoByKind] = useState(false);
   const [notFound, setNotFound] = useState(false);
   // 토큰 갱신만으로 상품을 다시 읽어 수정 중인 폼을 덮지 않는다.
   const { tokenRef, hasToken } = useTokenRef(token);
@@ -78,6 +79,7 @@ export default function EditProductPage() {
           price: String(data.price ?? ''),
           saleType: data.saleType ?? 'normal',
           images: data.images ?? [],
+          photoByKind: resolvePhotoByKind(data.images, data.photoByKind),
           varietyId: data.varietyId ?? '',
           selection: selectionFromProduct(data),
           pickCriteria: pickCriteriaFromProduct(data),
@@ -94,6 +96,8 @@ export default function EditProductPage() {
             groupDeliveryMethod: data.groupConfig.groupDeliveryMethod ?? 'direct',
           };
         }
+        // 사진을 지워 낡은 값만 남았어도 저장된 칸이 있으면 지울 수 있게 원래 값으로 본다.
+        setHasStoredPhotoByKind(data.photoByKind != null);
         setInitialData(mapped);
       })
       .catch(() => setNotFound(true));
@@ -146,6 +150,7 @@ export default function EditProductPage() {
       storeId={storeId}
       token={token}
       initialData={initialData}
+      hasStoredPhotoByKind={hasStoredPhotoByKind}
       onSuccess={() => router.push('/products')}
     />
   );

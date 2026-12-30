@@ -13,10 +13,12 @@ import { RadioGroup, RadioItem } from '@greenhub/ui/components/radio';
 import { Textarea } from '@greenhub/ui/components/textarea';
 import { useEffect, useId, useState } from 'react';
 import { Button } from '../../../../components/Button';
+import { closeWhenIdle } from '../../../../components/dialog-close';
 import { Field, FieldLabel } from '../../../../components/Field';
 import {
   buildDeliveryHoldPayload,
   type DeliveryHoldPayload,
+  deliveryHoldPaymentNotice,
   deliveryHoldResponsibilityFeeHint,
   HOLD_REASON_LABEL,
   type HoldReason,
@@ -25,12 +27,15 @@ import {
   redeliveryFeeAfterResponsibilityChange,
   SELLER_HOLD_REASON_OPTIONS,
 } from '../delivery-hold-form';
+import { FeeInput } from './FeeInput';
 
 interface DeliveryHoldModalProps {
   opened: boolean;
   actionLoading: boolean;
   /** 서버가 거절한 이유(상태 변경·검증 실패) */
   actionError: string | null;
+  /** 앞선 보류의 재배송비를 이미 낸 주문. 재배송비는 한 번만 받으므로 결제 안내가 가지 않는다. */
+  feeAlreadyPaid: boolean;
   onClose: () => void;
   /** 성공하면 true — 부모가 창을 닫고 주문을 다시 읽는다. */
   onSubmit: (deliveryHold: DeliveryHoldPayload) => Promise<boolean>;
@@ -45,6 +50,8 @@ const TEXT = 'm-0 p-0 text-base font-normal';
 const RADIO_ROW =
   'items-center [&>div:first-child]:shrink-0 [&>div:last-child]:flex-1 [&_label]:flex [&_label]:min-h-11 [&_label]:items-center';
 const GROUP_LABEL = 'inline-block cursor-default text-sm/[1.55] font-bold break-words text-ui-ink';
+// Mantine Input 글자 줄 높이 = 입력칸 높이 - 2px(34px). 날짜·시각 칸은 안쪽 칸이 줄 높이로 세로 위치를 정한다.
+const INPUT_LINE = 'leading-[34px]';
 const REQUIRED = (
   <span className="text-ui-red" aria-hidden>
     {' *'}
@@ -94,99 +101,6 @@ function HoldCheckbox({
   );
 }
 
-function Chevron({ up }: { up?: boolean }) {
-  return (
-    <svg
-      viewBox="0 0 15 15"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden
-      style={{ width: 14, height: 14, transform: up ? 'rotate(180deg)' : undefined }}
-    >
-      <path
-        d="M3.13523 6.15803C3.3241 5.95657 3.64052 5.94637 3.84197 6.13523L7.5 9.56464L11.158 6.13523C11.3595 5.94637 11.6759 5.95657 11.8648 6.15803C12.0536 6.35949 12.0434 6.67591 11.842 6.86477L7.84197 10.6148C7.64964 10.7951 7.35036 10.7951 7.15803 10.6148L3.15803 6.86477C2.95657 6.67591 2.94637 6.35949 3.13523 6.15803Z"
-        fill="currentColor"
-        fillRule="evenodd"
-        clipRule="evenodd"
-      />
-    </svg>
-  );
-}
-
-// Mantine Input 글자 줄 높이 = 입력칸 높이 - 2px(34px). 날짜·시각 칸은 안쪽 칸이 줄 높이로 세로 위치를 정한다.
-const INPUT_LINE = 'leading-[34px]';
-
-const FEE_STEP = 1000;
-const CONTROL =
-  'flex h-[17px] w-full flex-[0_0_50%] cursor-pointer appearance-none items-center justify-center border-0 border-s border-solid border-s-input bg-transparent p-0 text-ui-ink hover:bg-ui-gray-0 disabled:cursor-not-allowed disabled:bg-transparent disabled:text-ui-gray-5 disabled:opacity-60';
-
-/** Mantine NumberInput(min 0, step 1000, 천 단위 ',', 끝에 '원', 위·아래 버튼). */
-function FeeInput({
-  id,
-  value,
-  disabled,
-  onChange,
-}: {
-  id: string;
-  value: string | number;
-  disabled: boolean;
-  onChange: (value: string | number) => void;
-}) {
-  const current = typeof value === 'number' ? value : value === '' ? null : Number(value);
-  const display =
-    current === null || Number.isNaN(current) ? '' : `${current.toLocaleString('en-US')}원`;
-  const step = (direction: 1 | -1) => {
-    const next = Math.max(0, (current ?? 0) + direction * FEE_STEP);
-    onChange(next);
-  };
-  return (
-    <div className="relative">
-      <Input
-        id={id}
-        type="text"
-        inputMode="decimal"
-        value={display}
-        disabled={disabled}
-        onChange={(event) => {
-          const digits = event.currentTarget.value.replace(/[^0-9]/g, '');
-          onChange(digits === '' ? '' : Number(digits));
-        }}
-        className={`pe-6 ${INPUT_LINE}`}
-      />
-      <div
-        className="absolute end-px top-px bottom-px z-[1] flex w-6 items-center justify-center rounded-e-lg text-ui-gray-6"
-        style={{ pointerEvents: disabled ? 'none' : undefined }}
-      >
-        <div className="ms-auto flex h-[34px] w-full max-w-[23.8px] flex-col">
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-hidden
-            disabled={disabled}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => step(1)}
-            className={`${CONTROL} rounded-none rounded-se-[15px]`}
-          >
-            <Chevron up />
-          </button>
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-hidden
-            // Mantine은 값이 숫자이고 최소값(0) 이하일 때만 아래 버튼을 끈다(빈 칸이면 켜 둔다).
-            disabled={disabled || (current !== null && current <= 0)}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => step(-1)}
-            className={`${CONTROL} rounded-none rounded-ee-[15px]`}
-          >
-            <Chevron />
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // 판매자 보류: 기사가 가져가기 전 준비 중 주문을 한 건씩 멈춘다(일괄 보류 없음).
 // 규칙은 기사 앱 보류 창과 같다 — 기상 보류는 고객 책임·재배송비 없이 새 배송 시각 필수,
 // 그 밖에는 고객 책임 ⇔ 재배송비(0원 초과).
@@ -194,6 +108,7 @@ export function DeliveryHoldModal({
   opened,
   actionLoading,
   actionError,
+  feeAlreadyPaid,
   onClose,
   onSubmit,
 }: DeliveryHoldModalProps) {
@@ -216,6 +131,12 @@ export function DeliveryHoldModal({
     reasonCode,
     customerResponsible,
     redeliveryFee,
+  });
+  const paymentNotice = deliveryHoldPaymentNotice({
+    reasonCode,
+    customerResponsible,
+    redeliveryFee,
+    feeAlreadyPaid,
   });
 
   // 창을 새로 열 때마다 빈 입력에서 시작한다.
@@ -273,12 +194,7 @@ export function DeliveryHoldModal({
   }
 
   return (
-    <Dialog
-      open={opened}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
+    <Dialog open={opened} onOpenChange={closeWhenIdle(actionLoading, onClose)}>
       {/* Mantine Modal 본문은 열린 뒤에도 transform: translateY(0)·backface-visibility: hidden을 갖는다. 이 창은 내용이
           화면 높이(90dvh)보다 길어 본문이 소수점 위치(약 42.2px)에 놓이는데, will-change: opacity만으로는 입력 뒤 다시 그린
           영역이 1px 어긋나고(폰·태블릿) 끄면 처음 열린 모양이 달라져 Mantine과 같은 값을 준다. */}
@@ -356,6 +272,14 @@ export function DeliveryHoldModal({
                 style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-danger)' }}
               >
                 {responsibilityFeeHint}
+              </p>
+            )}
+            {paymentNotice && (
+              <p
+                className={TEXT}
+                style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
+              >
+                {paymentNotice}
               </p>
             )}
             <Field>

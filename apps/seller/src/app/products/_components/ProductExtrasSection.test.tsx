@@ -10,6 +10,7 @@ type Props = {
   children?: ReactNode;
   label?: string;
   value?: string;
+  placeholder?: string;
   onChange?: (event: { currentTarget: { value: string } }) => void;
 };
 
@@ -31,7 +32,7 @@ function collect(node: ReactNode): ReactElement<Props>[] {
 
 describe('ProductExtrasSection 상품 정보 고시', () => {
   it('기능 토글이 모두 꺼져도 고시 다섯 항목을 그린다', () => {
-    const tree = ProductExtrasSection({ extras: defaultExtras(), onChange: () => {} });
+    const tree = ProductExtrasSection({ extras: defaultExtras(), category: 'orchid', onChange: () => {} });
     const labels = collect(tree)
       .map((element) => element.props.label)
       .filter(Boolean);
@@ -47,17 +48,26 @@ describe('ProductExtrasSection 상품 정보 고시', () => {
 
   it('미리 채운 기본값을 보여주고, 고친 값은 그 칸에만 반영한다', () => {
     const onChange = vi.fn();
-    const extras = defaultExtras();
-    const inputs = collect(ProductExtrasSection({ extras, onChange })).filter(
+    const extras = defaultExtras('orchid');
+    const inputs = collect(ProductExtrasSection({ extras, category: 'orchid', onChange })).filter(
       (element) => element.props.onChange,
     );
     const origin = inputs.find((element) => element.props.label === '원산지');
-    expect(origin?.props.value).toBe('국내산(경기도 이천)');
+    expect(origin?.props.value).toBe('국내 재배');
 
     origin?.props.onChange?.({ currentTarget: { value: '국내산(경기도 여주)' } });
     expect(onChange).toHaveBeenCalledWith({
       ...extras,
       notice: { ...extras.notice, origin: '국내산(경기도 여주)' },
     });
+  });
+
+  it('원산지를 비우면 식물은 보일 값을, 그 밖의 분류는 적어 달라는 말을 알려 준다', () => {
+    const placeholder = (category: string) =>
+      collect(ProductExtrasSection({ extras: defaultExtras(), category, onChange: () => {} })).find(
+        (element) => element.props.label === '원산지',
+      )?.props.placeholder;
+    expect(placeholder('orchid')).toBe('비우면 "국내 재배"로 보여줘요');
+    expect(placeholder('supplies')).toBe('원산지를 적어 주세요');
   });
 });

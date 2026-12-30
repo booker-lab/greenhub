@@ -91,11 +91,11 @@ describe('Operations action claim fencing (lease expiry)', () => {
     const { service, payments } = makeService(occ);
     armTakeoverBeforeExternalCall(occ, 'operationIssues/issue-1', 'RETRY_REFUND');
 
-    const result = await service.executeAction({
+    await expect(service.executeAction({
       issueId: 'issue-1',
       actorId: 'seller-A',
       actionType: 'RETRY_REFUND',
-    });
+    })).rejects.toThrow('진행 중인 운영 조치가 있습니다. 잠시 후 다시 시도하세요.');
 
     // Stale owner A must not reach the provider after losing the lease.
     expect(payments.processRefundByOrderId).not.toHaveBeenCalled();
@@ -106,7 +106,6 @@ describe('Operations action claim fencing (lease expiry)', () => {
     });
     // No status/audit write and no claim clear by the stale owner.
     expect(final['actions']).toEqual([]);
-    expect(result).toMatchObject({ status: 'OPEN' });
   });
 
   it('CASE B — lease expiry takeover: RESEND_SMS performs no SMS side effect', async () => {
@@ -115,11 +114,11 @@ describe('Operations action claim fencing (lease expiry)', () => {
     const { service, notifications } = makeService(occ);
     armTakeoverBeforeExternalCall(occ, 'operationIssues/issue-sms', 'RESEND_SMS');
 
-    const result = await service.executeAction({
+    await expect(service.executeAction({
       issueId: 'issue-sms',
       actorId: 'seller-A',
       actionType: 'RESEND_SMS',
-    });
+    })).rejects.toThrow('진행 중인 운영 조치가 있습니다. 잠시 후 다시 시도하세요.');
 
     expect(notifications.resendSms).not.toHaveBeenCalled();
     const final = occ.getData('operationIssues/issue-sms') as Record<string, unknown>;
@@ -128,7 +127,6 @@ describe('Operations action claim fencing (lease expiry)', () => {
       actionClaim: { token: 'tokenB' },
     });
     expect(final['actions']).toEqual([]);
-    expect(result).toMatchObject({ status: 'OPEN' });
   });
 
   it('CASE C — stale success after takeover preserves B claim, status, and audit', async () => {

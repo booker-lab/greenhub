@@ -397,6 +397,11 @@ describe('legacy consumer cancel refund-race convergence', () => {
     const context = makeContext({
       order: { schemaVersion: 2, roundId: 'round-1', saleType: 'normal', status: 'ACCEPTED' },
     });
+    // 환불한 주문이면 회차 취소가 알릴 차례를 알려 준다.
+    context.roundLifecycle.cancelByConsumer.mockImplementationOnce(async (input: any) => {
+      await input.onRefunded(context.memory.read('orders/order-1'));
+      return { orderId: 'order-1', status: 'CANCELLED' };
+    });
 
     await expect(
       context.lifecycle.cancelOrder('store-1', 'order-1', 'consumer-1', '변심'),
@@ -407,6 +412,7 @@ describe('legacy consumer cancel refund-race convergence', () => {
       orderId: 'order-1',
       userId: 'consumer-1',
       reason: '변심',
+      onRefunded: expect.any(Function),
     });
     expect(context.payments.processRefundByOrderId).not.toHaveBeenCalled();
     expect(context.memory.read('groupProductConfig/product-1')).toMatchObject({
@@ -417,37 +423,28 @@ describe('legacy consumer cancel refund-race convergence', () => {
     expect(context.notifications.sendToUser).toHaveBeenCalledWith(
       'consumer-1',
       'ORDER_CANCELLED',
-      { orderId: 'order-1', reason: '고객 요청' },
+      { orderId: 'order-1', reason: '고객 요청 (전액 환불했습니다)' },
       'order-1',
       'round-consumer-cancel:order-1',
     );
     expect(context.notifications.sendToGroupParticipants).not.toHaveBeenCalled();
   });
 
-  it('S10: round consumer cancel does not notify an unpaid PENDING order', async () => {
-    const context = makeContext({
-      order: { schemaVersion: 2, roundId: 'round-1', saleType: 'normal', status: 'PENDING' },
-    });
+  it.each(['PENDING', 'ACCEPTED', 'CANCELLED'])(
+    'S10: round consumer cancel does not notify by itself (order read as %s)',
+    async (status) => {
+      const context = makeContext({
+        order: { schemaVersion: 2, roundId: 'round-1', saleType: 'normal', status },
+      });
 
-    await expect(
-      context.lifecycle.cancelOrder('store-1', 'order-1', 'consumer-1'),
-    ).resolves.toEqual({ orderId: 'order-1', status: 'CANCELLED' });
+      await expect(
+        context.lifecycle.cancelOrder('store-1', 'order-1', 'consumer-1'),
+      ).resolves.toEqual({ orderId: 'order-1', status: 'CANCELLED' });
 
-    expect(context.roundLifecycle.cancelByConsumer).toHaveBeenCalledTimes(1);
-    expect(context.notifications.sendToUser).not.toHaveBeenCalled();
-  });
-
-  it('S11: round consumer cancel does not re-notify an order that was already CANCELLED', async () => {
-    const context = makeContext({
-      order: { schemaVersion: 2, roundId: 'round-1', saleType: 'normal', status: 'CANCELLED' },
-    });
-
-    await expect(
-      context.lifecycle.cancelOrder('store-1', 'order-1', 'consumer-1'),
-    ).resolves.toEqual({ orderId: 'order-1', status: 'CANCELLED' });
-
-    expect(context.notifications.sendToUser).not.toHaveBeenCalled();
-  });
+      expect(context.roundLifecycle.cancelByConsumer).toHaveBeenCalledTimes(1);
+      expect(context.notifications.sendToUser).not.toHaveBeenCalled();
+    },
+  );
 
   it('S12: round consumer cancel failure propagates without notifying', async () => {
     const context = makeContext({

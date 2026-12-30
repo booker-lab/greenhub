@@ -31,7 +31,13 @@ function makeFirestore(docs: Docs, collections: Record<string, Record<string, un
     set,
     collection: jest.fn((name: string) => query(name)),
     runTransaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
-      fn({ get: async (ref: { path: string }) => snapshot(ref.path), set, update: set }),
+      fn({
+        get: async (ref: { path?: string; get: () => Promise<unknown> }) =>
+          typeof ref.path === 'string' ? snapshot(ref.path) : ref.get(),
+        getAll: async (...refs: Array<{ path: string }>) => refs.map((ref) => snapshot(ref.path)),
+        set,
+        update: set,
+      }),
     ),
     Timestamp: { now: () => 'now' },
   };
@@ -199,8 +205,21 @@ describe('치운 가게는 새 주문을 받지 않는다', () => {
   });
 
   it('회차 주문 트랜잭션 안에서 가게를 다시 확인해 막는다', async () => {
-    const firestore = makeFirestore({ 'stores/s-1': ARCHIVED, 'users/u-1': { name: '손님' } });
-    const capacity = { reserveCheckoutInTransaction: jest.fn() };
+    const docs: Docs = {
+      'stores/s-1': { ...ARCHIVED, status: 'active' },
+      'users/u-1': { name: '손님' },
+      'saleRoundItems/ri-1': { storeId: 's-1', roundId: 'r-1', productId: 'p-1' },
+    };
+    const firestore = makeFirestore(docs);
+    const capacity = {
+      checkoutDocumentRefs: () => ({ own: [], shared: [] }),
+      customerRoundReservationsQuery: () => firestore.collection('checkoutReservations'),
+      // 미리 확인한 뒤, 트랜잭션을 시작하기 전에 가게가 치워진다.
+      assertCheckoutReservable: jest.fn(async () => {
+        docs['stores/s-1'] = ARCHIVED;
+      }),
+      reserveCheckoutInTransaction: jest.fn(),
+    };
     const service = new RoundOrderCreateService(
       firestore as never,
       capacity as never,
@@ -217,6 +236,7 @@ describe('치운 가게는 새 주문을 받지 않는다', () => {
         roundItems: [{ roundItemId: 'ri-1', quantity: 1 }],
       } as never),
     ).rejects.toMatchObject({ status: 409, message: STORE_CLOSED_FOR_ORDERS_MESSAGE });
+    expect(firestore.runTransaction).toHaveBeenCalledTimes(1);
     expect(capacity.reserveCheckoutInTransaction).not.toHaveBeenCalled();
     expect(firestore.set).not.toHaveBeenCalled();
   });

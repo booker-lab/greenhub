@@ -14,7 +14,7 @@ import {
 
 // R-01: 이 기기에서 방금 완료로 수렴한 주문을 잠깐 기억해, 완료 직후 뒤로가기로 연 상세(404)가
 // "배송을 마친 주문이에요."를 보이게 한다. 기억은 문구 선택에만 쓰고 서버 상태를 대신하지 않는다.
-const detailSource = await readFile(new URL('../[orderId]/page.tsx', import.meta.url), 'utf8');
+const detailSource = await readFile(new URL('../[orderId]/order-detail.tsx', import.meta.url), 'utf8');
 
 const NOW = Date.UTC(2026, 10, 10, 3, 0, 0);
 
@@ -141,7 +141,7 @@ test('R-01. 상세는 주문 없음일 때만 기억을 읽어 완료 안내·�
   );
   assert.match(block, /resolveDriverOrderNotFoundScreen\(\{/);
   assert.match(block, /: notFoundScreen\.message;/);
-  assert.match(block, /onClick=\{\(\) => router\.replace\(notFoundScreen\.listHref\)\}/);
+  assert.match(block, /onClick=\{\(\) => goToList\(notFoundScreen\.listHref\)\}/);
   // 인증 오류·조회 실패 문구와 버튼은 그대로다.
   assert.match(block, /'로그인 정보를 다시 확인해 주세요\.'/);
   assert.match(block, /'주문 정보를 불러오지 못했어요'/);

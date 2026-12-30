@@ -42,6 +42,8 @@ export const ACTION_LABEL: Record<string, string> = {
   'store.payout_account.updated': '정산 계좌 변경',
   'store.option_stock.created': '옵션 재고 추가',
   'store.option_stock.updated': '옵션 재고 변경',
+  'store.redelivery_fee.changed': '재배송비 변경',
+  'store.redelivery_fee.waived': '재배송비 받지 않음',
 };
 
 const TARGET_LABEL: Record<string, string> = {
@@ -100,6 +102,7 @@ const FIELD_LABEL: Record<string, string> = {
   driverApproved: '승인',
   recoveryRequired: '판매자 회수',
   recoveryAmount: '회수할 금액',
+  redeliveryFee: '재배송비',
   reasonCode: '환불 사유',
   contacted: '연락',
   bankName: '은행',
@@ -117,7 +120,7 @@ const FIELD_LABEL: Record<string, string> = {
 };
 
 // 사람이 읽을 뜻이 없는 키(내부 식별 값)는 바뀐 내용에서 뺀다.
-const HIDDEN_FIELDS = new Set(['stockId']);
+const HIDDEN_FIELDS = new Set(['stockId', 'heldAt']);
 
 /** 참·거짓 칸의 뜻 — [거짓, 참]. 정하지 않은 칸은 예·아니오. */
 const BOOLEAN_LABEL: Record<string, [string, string]> = {
@@ -146,7 +149,7 @@ function formatValue(key: string, value: unknown, targetType?: string): string {
   if (key === 'commissionRate' && typeof value === 'number') {
     return `${Math.round(value * 1000) / 10}%`;
   }
-  if (key === 'recoveryAmount' && typeof value === 'number') {
+  if ((key === 'recoveryAmount' || key === 'redeliveryFee') && typeof value === 'number') {
     return `${value.toLocaleString('ko-KR')}원`;
   }
   if (key === 'status' && typeof value === 'string') return statusLabel(targetType, value);

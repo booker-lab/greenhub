@@ -12,11 +12,13 @@ import { NumberInput } from '@greenhub/ui/components/number-input';
 import { StatusDot } from '@greenhub/ui/components/status-dot';
 import { Switch } from '@greenhub/ui/components/switch';
 import { Copy, Link2, PackagePlus, Trash2 } from 'lucide-react';
-import { type ReactNode, useId } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { checkRoundPrice, MARKET_PRICE_SOURCE, roundPriceCheckText } from '@/lib/market-price';
+import { ACQUISITION_SOURCE_LABEL } from '../../../lib/acquisition-source';
 import { textLength } from '../../../lib/textLength';
 import { Button } from '../../../components/Button';
 import { Field, FieldLabel } from '../../../components/Field';
+import { type ShareChannel, ShareChannelTabs, withShareChannel } from './ShareChannel';
 
 export type NumericValue = number | string;
 
@@ -526,20 +528,28 @@ export function CarrotLinksSection({
   getProductLink: (productId: string) => string | null;
   onCopy: (url: string, label: string) => Promise<void>;
 }) {
+  const [channel, setChannel] = useState<ShareChannel>('carrot');
+  const channelLabel = ACQUISITION_SOURCE_LABEL[channel];
   return (
     <FormSection
-      title="당근 공유 링크"
-      description="당근 게시글에 붙여 넣을 회차·상품 링크입니다. 복사해서 쓰세요."
+      title="공유 링크"
+      description="링크를 올릴 곳을 고르고 복사해서 쓰세요. 손님이 어디서 왔는지 주문 상세에 남습니다."
     >
+      <ShareChannelTabs value={channel} onChange={setChannel} />
       <div className={`${COLUMN} gap-3`}>
-        <LinkRow label="당근 대표 링크" url={representativeUrl} disabled={busy} onCopy={onCopy} />
+        <LinkRow
+          label={`${channelLabel} 대표 링크`}
+          url={withShareChannel(representativeUrl, channel)}
+          disabled={busy}
+          onCopy={onCopy}
+        />
         {items.map((item) => (
           <LinkRow
             key={`link:${item.key}`}
             label={`${item.name} 상품 링크`}
-            url={getProductLink(item.productId)}
+            url={withShareChannel(getProductLink(item.productId), channel)}
             disabled={busy}
-            onCopy={onCopy}
+            onCopy={(url, label) => onCopy(url, `${channelLabel} ${label}`)}
           />
         ))}
       </div>

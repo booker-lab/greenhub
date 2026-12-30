@@ -1,8 +1,14 @@
 import { BadRequestException } from '@nestjs/common';
-import { dateRangeKST } from '@greenhub/shared';
+import { type AdminSettlementsSummary, dateRangeKST } from '@greenhub/shared';
 import type { FirestoreService } from '../../firestore/firestore.service';
 import { type PayoutAccount, readPayoutAccounts } from '../../payout-accounts/payout-account.fields';
-import { PROVIDER_REVERSAL_ISSUE_TYPE } from '../../settlements/_lib/provider-reversal-hold';
+import {
+  describePayout,
+  isPayoutHeld,
+  isUnpaidSettlement,
+  readPayoutHolds,
+  settlementOrderId,
+} from '../../settlements/_lib/payout-state';
 import { aggregateSettlements } from '../../settlements/_lib/settlement-aggregator';
 import { SETTLEMENT_CURSOR_PATTERN } from '../../settlements/dto/query-settlements.dto';
 import type { AdminSettlementFilterDto, QueryAdminSettlementsDto } from '../dto/admin.dto';
@@ -15,8 +21,6 @@ export const ADMIN_SETTLEMENT_LIST_DEFAULT_LIMIT = 100;
 export const ADMIN_SETTLEMENT_LIST_MAX_LIMIT = 500;
 /** 합계 계산 때 한 번에 읽는 최대 건수. 넘으면 truncated로 알린다(파일럿 규모에서는 닿지 않는다). */
 export const ADMIN_SETTLEMENT_SUMMARY_SCAN_LIMIT = 20_000;
-/** 지급 보류 사유를 찾을 때 읽는 열린 결제사 취소·분쟁 기록 상한. */
-const OPEN_REVERSAL_SCAN_LIMIT = 1_000;
 
 export type SettlementHoldReason = 'PROVIDER_REVERSAL';
 
@@ -79,28 +83,10 @@ async function readOrderNumbers(firestore: Firestore, orderIds: string[]) {
   return numbers;
 }
 
-/** 열린 결제사 취소·분쟁 기록이 있는 주문 — 확정·지급이 막힌 이유(provider-reversal-hold와 같은 조건). */
-async function readOpenReversalOrderIds(firestore: Firestore) {
-  const snap = await (
-    firestore
-      .collection('operationIssues')
-      .where('type', '==', PROVIDER_REVERSAL_ISSUE_TYPE)
-      .where('status', '==', 'OPEN')
-      .limit(OPEN_REVERSAL_SCAN_LIMIT) as any
-  ).get();
-  return new Set<string>(
-    snap.docs.map((doc: any) => doc.data()?.['orderId']).filter((id: unknown) => asString(id)),
-  );
-}
-
 /** 확정·지급 전(pending·confirmed) 정산이 결제사 취소·분쟁 확인으로 막혀 있는지. */
 function isHeldByReversal(row: Row, reversalOrderIds: ReadonlySet<string>): boolean {
-  const orderId = asString(row['orderId']) ?? asString(row['id']);
-  return (
-    (row['status'] === 'pending' || row['status'] === 'confirmed') &&
-    orderId !== null &&
-    reversalOrderIds.has(orderId)
-  );
+  const orderId = settlementOrderId(row);
+  return isUnpaidSettlement(row) && orderId !== null && reversalOrderIds.has(orderId);
 }
 
 const unique = (values: Array<string | null>) =>
@@ -111,33 +97,34 @@ const unique = (values: Array<string | null>) =>
  * - storeName: 가게 이름(없으면 null)
  * - orderNumber: 정산에 없으면 주문 문서에서
  * - holdReason: 확정·지급 전(pending·confirmed) 정산이 결제사 취소·분쟁으로 막혀 있으면 'PROVIDER_REVERSAL'
+ * - payoutState·payableDate: 판매자 목록과 같은 함수로 정한 이체 가능 상태와 첫날(settlements.md §6)
  * - payoutAccount: 지급 대상(confirmed) 행에만 가게 정산 계좌(없으면 null)
  */
-async function enrichRows(firestore: Firestore, rows: Row[]) {
+async function enrichRows(firestore: Firestore, rows: Row[], confirmDelayDays: number) {
   const storeIds = unique(rows.map((row) => asString(row['storeId'])));
   const missingOrderNumberIds = unique(
     rows
       .filter((row) => !asString(row['orderNumber']))
       .map((row) => asString(row['orderId'])),
   );
-  const holdable = rows.filter((row) => row['status'] === 'pending' || row['status'] === 'confirmed');
   const payableStoreIds = unique(
     rows.filter((row) => row['status'] === 'confirmed').map((row) => asString(row['storeId'])),
   );
 
-  const [storeNames, orderNumbers, reversalOrderIds, accounts] = await Promise.all([
+  const [storeNames, orderNumbers, holds, accounts] = await Promise.all([
     readStoreNames(firestore, storeIds),
     readOrderNumbers(firestore, missingOrderNumberIds),
-    holdable.length > 0 ? readOpenReversalOrderIds(firestore) : Promise.resolve(new Set<string>()),
+    readPayoutHolds(firestore, rows),
     readPayoutAccounts(firestore, payableStoreIds),
   ]);
+  const nowMs = Date.now();
 
   return rows.map((row) => {
     const storeId = asString(row['storeId']);
-    const orderId = asString(row['orderId']) ?? asString(row['id']);
+    const orderId = settlementOrderId(row);
     const orderNumber =
       asString(row['orderNumber']) ?? (orderId ? (orderNumbers.get(orderId) ?? null) : null);
-    const held = isHeldByReversal(row, reversalOrderIds);
+    const held = isHeldByReversal(row, holds.reversalOrderIds);
     const payoutAccount: PayoutAccount | null =
       row['status'] === 'confirmed' && storeId ? (accounts.get(storeId) ?? null) : null;
     return {
@@ -147,12 +134,17 @@ async function enrichRows(firestore: Firestore, rows: Row[]) {
       recoveryRequired: row['recoveryRequired'] === true,
       recoveryAmount: typeof row['recoveryAmount'] === 'number' ? row['recoveryAmount'] : null,
       holdReason: held ? ('PROVIDER_REVERSAL' satisfies SettlementHoldReason) : null,
+      ...describePayout(row, holds, confirmDelayDays, nowMs),
       payoutAccount,
     };
   });
 }
 
-export async function listAdminSettlements(firestore: Firestore, dto: QueryAdminSettlementsDto) {
+export async function listAdminSettlements(
+  firestore: Firestore,
+  dto: QueryAdminSettlementsDto,
+  confirmDelayDays: number,
+) {
   let query = filteredQuery(firestore, dto);
   if (dto.cursor !== undefined) {
     // 이어받기: 앞 응답의 마지막 정산 문서 다음부터(문서 스냅샷 기준이라 settledAt이 같아도 겹치지 않는다).
@@ -164,6 +156,7 @@ export async function listAdminSettlements(firestore: Firestore, dto: QueryAdmin
   const settlements = await enrichRows(
     firestore,
     docs.map((doc: any) => doc.data() as Row),
+    confirmDelayDays,
   );
   const hasMore = snap.docs.length > limit;
   return {
@@ -188,47 +181,47 @@ async function readSummaryRows(firestore: Firestore, filter: AdminSettlementFilt
 /**
  * 같은 조건의 정산 전체 합계. 지급 대기 = confirmed, 지급 완료 = paid, 수수료 = confirmed+paid
  * (pending·cancelled는 아직·더는 지급 대상이 아니다). 회수 필요는 paid 중 지급 뒤 환불된 건.
+ * held는 지급 대기 중 정산 목록의 payoutState가 held인 행만 더한 값이다(취소·환불 진행 중 포함). payable에서
+ * 빼지 않으며, 지금 이체할 돈은 payable - held다.
+ * truncated면 held도 payable과 같은 범위(읽은 행)만 더한 값이다.
  */
 export async function summarizeAdminSettlements(
   firestore: Firestore,
   filter: AdminSettlementFilterDto,
-) {
+): Promise<AdminSettlementsSummary> {
   const { rows, truncated } = await readSummaryRows(firestore, filter);
-  return summarizeRows(rows, truncated);
-}
+  const payableRows = rows.filter((row) => row['status'] === 'confirmed');
+  const holds = await readPayoutHolds(firestore, payableRows);
+  const heldRows = payableRows.filter((row) => isPayoutHeld(row, holds));
 
-/**
- * 어드민 "처리할 일"의 지급 대기. payable은 합계 엔드포인트의 지급 대기와 같은 값(지급 보류 포함)이고,
- * held는 그중 정산 목록이 holdReason을 붙이는 행만 같은 함수로 더한 값이다.
- */
-export async function summarizeAdminPayouts(firestore: Firestore) {
-  const { rows, truncated } = await readSummaryRows(firestore, { status: 'confirmed' });
-  const reversalOrderIds =
-    rows.length > 0 ? await readOpenReversalOrderIds(firestore) : new Set<string>();
-  const heldRows = rows.filter((row) => isHeldByReversal(row, reversalOrderIds));
-  return {
-    payable: summarizeRows(rows, truncated).payable,
-    held: summarizeRows(heldRows, truncated).payable,
-    truncated,
-  };
-}
-
-function summarizeRows(rows: Row[], truncated: boolean) {
   const agg = aggregateSettlements(rows);
-  let recoveryCount = 0;
-  let recoveryAmount = 0;
-  for (const row of rows) {
-    if (row['recoveryRequired'] !== true) continue;
-    recoveryCount += 1;
-    recoveryAmount += typeof row['recoveryAmount'] === 'number' ? row['recoveryAmount'] : 0;
-  }
+  const recoveryRows = rows.filter((row) => row['recoveryRequired'] === true);
   return {
     count: agg.count,
     byStatus: agg.byStatus,
     payable: { count: agg.byStatus.confirmed, netAmount: agg.netByStatus.confirmed },
+    held: {
+      count: heldRows.length,
+      netAmount: aggregateSettlements(heldRows).totalNetAmount,
+    },
     paid: { count: agg.byStatus.paid, netAmount: agg.netByStatus.paid },
     platformFee: agg.feeByStatus.confirmed + agg.feeByStatus.paid,
-    recovery: { count: recoveryCount, amount: recoveryAmount },
+    recovery: {
+      count: recoveryRows.length,
+      amount: recoveryRows.reduce(
+        (sum, row) =>
+          sum + (typeof row['recoveryAmount'] === 'number' ? row['recoveryAmount'] : 0),
+        0,
+      ),
+    },
     truncated,
   };
+}
+
+/** 어드민 "처리할 일"의 지급 대기. 합계 엔드포인트와 같은 함수로 계산한다. */
+export async function summarizeAdminPayouts(firestore: Firestore) {
+  const { payable, held, truncated } = await summarizeAdminSettlements(firestore, {
+    status: 'confirmed',
+  });
+  return { payable, held, truncated };
 }

@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import type { NotificationChannel } from '@greenhub/shared';
 import { randomUUID } from 'node:crypto';
 import { resolveE2EProviderMode } from '../common/e2e-provider-mode';
-import type { NotificationDeliveryResult } from './aligo.client';
+import type { AlimtalkResult, NotificationDeliveryResult } from './aligo.client';
 import {
   type ApiNotificationTemplateCode,
   renderNotificationMessage,
@@ -120,6 +120,10 @@ export class E2EAligoClient {
     };
     this.record('sendSms', templateCode, scenario, result.channel);
     return result;
+  }
+
+  async fetchAlimtalkResult(_mid: string): Promise<AlimtalkResult> {
+    return { state: 'DELIVERED' };
   }
 
   getCallEvidence(): readonly CallEvidence[] {

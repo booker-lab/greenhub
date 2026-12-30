@@ -29,6 +29,7 @@ import {
   REFUND_NOTICE_REASONS,
   refundNoticeIdempotencyKey,
 } from '../notifications/refund-notice-reasons';
+import { OrderNoticeDispatcher } from '../orders/order-notice-dispatcher';
 import { RoundOrderLifecycleService } from '../orders/round-order-lifecycle.service';
 import type { OrderStatus } from '../orders/dto/update-status.dto';
 import { getAllowedTransitions } from '../orders/orders.helpers';
@@ -137,6 +138,7 @@ export class AdminService {
     private readonly roundLifecycle: RoundOrderLifecycleService,
     private readonly audit: AuditService,
     @Optional() private readonly notifications?: NotificationsService,
+    @Optional() private readonly notices: OrderNoticeDispatcher = new OrderNoticeDispatcher(),
   ) {}
 
   // 작업이 끝난 뒤 기록한다. 기록 실패로 이미 끝난 작업을 되돌리지 않으므로 오류 로그만 남긴다.
@@ -560,9 +562,11 @@ export class AdminService {
   }
 
   private async sendAdminRefundNotice(order: Record<string, any>, orderId: string) {
-    if (!this.notifications || typeof order['userId'] !== 'string') return;
-    try {
-      await this.notifications.sendToUser(
+    const { notifications } = this;
+    if (!notifications || typeof order['userId'] !== 'string') return;
+    // 안내 실패가 이미 끝난 환불을 되돌리지 않는다. 예외는 디스패처가 다시 시도하고 운영 알림으로 남긴다.
+    await this.notices.dispatch(orderId, 'ADMIN_REFUND 환불 안내', () =>
+      notifications.sendToUser(
         order['userId'],
         'ORDER_CANCELLED',
         {
@@ -571,10 +575,8 @@ export class AdminService {
         },
         orderId,
         refundNoticeIdempotencyKey('ADMIN_REFUND', orderId),
-      );
-    } catch {
-      // 안내 실패가 이미 끝난 환불을 되돌리지 않는다. 발송 실패는 알림 서비스가 운영 이슈로 남긴다.
-    }
+      ),
+    );
   }
 
   private async claimLegacyRefund(
@@ -754,7 +756,7 @@ export class AdminService {
   // 목록은 "더 보기"로 이어 받고(hasMore·nextCursor), 행에 가게 이름·주문번호·보류 사유·회수 필드,
   // 지급 대상(confirmed) 행에는 정산 계좌를 붙인다. 합계는 getSettlementsSummary가 같은 조건 전체로 계산한다.
   getSettlements(dto: QueryAdminSettlementsDto) {
-    return listAdminSettlements(this.firestore, dto);
+    return listAdminSettlements(this.firestore, dto, this.settlements.confirmDelayDays);
   }
 
   getSettlementsSummary(dto: AdminSettlementFilterDto) {

@@ -3,6 +3,7 @@ import { EngagementService } from '../engagement/engagement.service';
 import { MarketPricesService } from '../market-prices/market-prices.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { OpsDigestService } from '../ops-alerts/ops-digest.service';
+import { OpsWatchService } from '../ops-watch/ops-watch.service';
 import { OrderChargePaymentService } from '../payments/order-charge-payment.service';
 import { PaymentsService } from '../payments/payments.service';
 import { RetentionService } from '../retention/retention.service';
@@ -26,6 +27,7 @@ export class ScheduledJobsService {
     opsDigest: OpsDigestService,
     marketPrices: MarketPricesService,
     orderChargePayments: OrderChargePaymentService,
+    opsWatch: OpsWatchService,
   ) {
     this.jobs = {
       'payments-cleanup-pending-orders': () => payments.cleanupPendingOrders(),
@@ -37,6 +39,7 @@ export class ScheduledJobsService {
       'retention-purge': () => retention.runScheduledPurge(),
       'partner-inquiry-purge': () => engagement.runScheduledPartnerInquiryPurge(),
       'ops-daily-digest': () => opsDigest.sendDailyDigest(),
+      'ops-watch': () => opsWatch.run(),
       'market-prices-ingest': () => marketPrices.runScheduledIngest(),
     };
   }

@@ -9,7 +9,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import { FirestoreService } from '../firestore/firestore.service';
 import { CreateProductDto } from './dto/create-product.dto';
-import { findProductOptionIdConflict } from './dto/product-extras.dto';
+import { findPhotoByKindConflict, findProductOptionIdConflict } from './dto/product-extras.dto';
 import { ProductQueryDto } from './dto/product-query.dto';
 import { UpdateDeliveryConfigDto } from './dto/update-delivery-config.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
@@ -27,6 +27,11 @@ import { optionStockPath } from '../option-stocks/option-stock.fields';
 
 function assertProductOptionIds(options: CreateProductDto['options']): void {
   const conflict = findProductOptionIdConflict(options);
+  if (conflict) throw new BadRequestException(conflict);
+}
+
+function assertPhotoByKind(photoByKind: CreateProductDto['photoByKind'], images: unknown): void {
+  const conflict = findPhotoByKindConflict(photoByKind, images);
   if (conflict) throw new BadRequestException(conflict);
 }
 
@@ -193,6 +198,7 @@ export class ProductsService {
   async createProduct(storeId: string, sellerId: string, dto: CreateProductDto, role?: string) {
     await this.assertSellerOwnsStore(storeId, sellerId, role);
     assertProductOptionIds(dto.options);
+    assertPhotoByKind(dto.photoByKind, dto.images);
     await assertOptionStocksBelongToStore(this.firestore, storeId, dto.options);
 
     const productId = randomUUID();
@@ -238,6 +244,10 @@ export class ProductsService {
     if (!snap.exists || snap.data()!['storeId'] !== storeId) {
       throw new NotFoundException();
     }
+    assertPhotoByKind(
+      dto.photoByKind,
+      dto.images === undefined ? snap.data()!['images'] : dto.images,
+    );
 
     const { groupConfig, content, ...fields } = dto;
     const contentUpdate = content ? { content: toFirestoreData(content) } : {};

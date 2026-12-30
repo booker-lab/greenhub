@@ -1,10 +1,10 @@
 "use strict";
-// 팔도감 벤치마킹 비교용 기능의 공개 계약. 모든 필드는 선택이라 기존 데이터·응답과 호환된다.
-// 기능 토글은 features.ts를 따른다.
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.PRODUCT_REQUEST_MAX_LENGTH = exports.GIFT_MESSAGE_MAX_LENGTH = exports.REVIEW_HIDE_REASON_LABELS = exports.REVIEW_HIDE_REASONS = exports.REVIEW_HIDE_REASON_MAX_LENGTH = exports.REVIEW_PHOTO_CONTENT_TYPES = exports.REVIEW_PHOTO_MAX_BYTES = exports.REVIEW_PHOTO_MAX_COUNT = exports.REVIEW_TEXT_MAX_LENGTH = exports.PRODUCT_PICK_CRITERION_MAX_LENGTH = exports.PRODUCT_PICK_CRITERIA_MAX = exports.PRODUCT_NOTICE_DEFAULT_CERTIFICATION = exports.PRODUCT_NOTICE_DEFAULT_ORIGIN = exports.PRODUCT_NOTICE_FIELDS = exports.OPTION_STOCK_QUANTITY_MAX = exports.OPTION_STOCK_NAME_MAX_LENGTH = exports.PACKAGE_LABEL_MAX_LENGTH = exports.PRODUCT_OPTION_PRICE_DELTA_MAX = exports.PRODUCT_OPTION_CHOICE_MAX = exports.PRODUCT_OPTION_GROUP_MAX = exports.PLACEMENT_LABELS = exports.PLACEMENTS = exports.LIGHT_LABELS = exports.LIGHT_LEVELS = void 0;
+exports.PRODUCT_REQUEST_MAX_LENGTH = exports.GIFT_MESSAGE_MAX_LENGTH = exports.REVIEW_HIDE_REASON_LABELS = exports.REVIEW_HIDE_REASONS = exports.REVIEW_HIDE_REASON_MAX_LENGTH = exports.REVIEW_PHOTO_CONTENT_TYPES = exports.REVIEW_PHOTO_MAX_BYTES = exports.REVIEW_PHOTO_MAX_COUNT = exports.REVIEW_TEXT_MAX_LENGTH = exports.PRODUCT_PICK_CRITERION_MAX_LENGTH = exports.PRODUCT_PICK_CRITERIA_MAX = exports.PRODUCT_PHOTO_KIND_LABELS = exports.PRODUCT_PHOTO_KINDS = exports.PRODUCT_NOTICE_DEFAULT_CERTIFICATION = exports.PRODUCT_NOTICE_FIELDS = exports.OPTION_STOCK_QUANTITY_MAX = exports.OPTION_STOCK_NAME_MAX_LENGTH = exports.PACKAGE_LABEL_MAX_LENGTH = exports.PRODUCT_OPTION_PRICE_DELTA_MAX = exports.PRODUCT_OPTION_CHOICE_MAX = exports.PRODUCT_OPTION_GROUP_MAX = exports.PLACEMENT_LABELS = exports.PLACEMENTS = exports.LIGHT_LABELS = exports.LIGHT_LEVELS = void 0;
 exports.optionStockRemaining = optionStockRemaining;
+exports.defaultNoticeOrigin = defaultNoticeOrigin;
 exports.resolveProductNotice = resolveProductNotice;
+exports.resolvePhotoByKind = resolvePhotoByKind;
 exports.LIGHT_LEVELS = ['bright', 'medium', 'low'];
 exports.LIGHT_LABELS = {
     bright: '밝은 곳',
@@ -42,18 +42,57 @@ exports.PRODUCT_NOTICE_FIELDS = [
     { key: 'certification', label: '인증·허가 사항', maxLength: 100 },
     { key: 'csPhone', label: '소비자 상담 전화', maxLength: 20 },
 ];
-exports.PRODUCT_NOTICE_DEFAULT_ORIGIN = '국내산(경기도 이천)';
+/**
+ * 분류마다 다른 원산지 기본값. 식물은 "국내 재배"다. 화분·흙 같은 자재 분류를 더할 때는 빈 문자열로 두고
+ * 판매자가 적게 한다.
+ */
+const NOTICE_DEFAULT_ORIGINS = {
+    cut_flower: '국내 재배',
+    orchid: '국내 재배',
+    foliage: '국내 재배',
+};
+/** 상품 분류에 맞는 원산지 기본값. 분류를 모르면 빈 문자열이다. */
+function defaultNoticeOrigin(category) {
+    return NOTICE_DEFAULT_ORIGINS[category] ?? '';
+}
 exports.PRODUCT_NOTICE_DEFAULT_CERTIFICATION = '해당 없음';
-/** 빈 칸(공백만 있는 칸 포함)을 기본값으로 채운 표시용 고시 값 */
+/** 빈 칸(공백만 있는 칸 포함)을 기본값으로 채운 표시용 고시 값. 기본값이 없는 원산지는 빈 문자열로 남는다. */
 function resolveProductNotice(notice, fallback) {
     const pick = (value, alt) => value?.trim() || alt;
     return {
         itemName: pick(notice?.itemName, fallback.itemName),
-        origin: pick(notice?.origin, exports.PRODUCT_NOTICE_DEFAULT_ORIGIN),
+        origin: pick(notice?.origin, defaultNoticeOrigin(fallback.category)),
         producer: pick(notice?.producer, fallback.producer),
         certification: pick(notice?.certification, exports.PRODUCT_NOTICE_DEFAULT_CERTIFICATION),
         csPhone: pick(notice?.csPhone, fallback.csPhone),
     };
+}
+/**
+ * 상품 사진의 종류. `images`(첫 번째가 대표 사진)는 그대로 두고, 어떤 사진인지만 따로 알려 준다.
+ * 상세페이지 개편 D1(docs/specs/api/products.md "사진 종류").
+ */
+exports.PRODUCT_PHOTO_KINDS = ['whole', 'closeup', 'scale', 'packed', 'placed'];
+exports.PRODUCT_PHOTO_KIND_LABELS = {
+    whole: '전체',
+    closeup: '꽃 가까이',
+    scale: '크기 비교',
+    packed: '포장한 모습',
+    placed: '집에 둔 모습',
+};
+/**
+ * `photoByKind`에서 지금 `images`에 있는 주소만 남긴다. 옛 화면이 `images`만 고치면 `photoByKind`가 낡을 수 있어
+ * 읽는 쪽은 저장값 대신 이 결과를 쓴다. 저장 문서를 그대로 넣어도 되고, 남는 것이 없으면 빈 객체다.
+ */
+function resolvePhotoByKind(images, photoByKind) {
+    const resolved = {};
+    if (!Array.isArray(images) || typeof photoByKind !== 'object' || photoByKind === null)
+        return resolved;
+    for (const kind of exports.PRODUCT_PHOTO_KINDS) {
+        const url = photoByKind[kind];
+        if (typeof url === 'string' && images.includes(url))
+            resolved[kind] = url;
+    }
+    return resolved;
 }
 exports.PRODUCT_PICK_CRITERIA_MAX = 8;
 exports.PRODUCT_PICK_CRITERION_MAX_LENGTH = 40;

@@ -5,6 +5,7 @@ import HeroBanner from '@/components/HeroBanner';
 import HomeHeader from '@/components/HomeHeader';
 import HomeProductList from '@/components/HomeProductList';
 import { HomeStorePrefetch } from '@/components/home-store-prefetch';
+import InAppBrowserBar from '@/components/InAppBrowserBar';
 import { PUBLIC_BUSINESS_INFO } from '@/lib/publicBusinessInfo';
 import { SITE_URL } from '@/lib/share-metadata';
 import { buildSiteJsonLd, serializeJsonLd } from '@/lib/structured-data';
@@ -32,6 +33,7 @@ export default function HomePage() {
         // biome-ignore lint/security/noDangerouslySetInnerHtml: serializeJsonLd가 `<`를 이스케이프해 태그를 닫을 수 없다
         dangerouslySetInnerHTML={{ __html: siteJsonLd }}
       />
+      <InAppBrowserBar />
       <HomeHeader />
       <Suspense fallback={null}>
         <HomeStoreHint />

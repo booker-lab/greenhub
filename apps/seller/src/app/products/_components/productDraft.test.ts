@@ -20,6 +20,7 @@ function baseForm(): ProductFormData {
       groupDeliveryMethod: 'direct',
     },
     images: [],
+    photoByKind: {},
     varietyId: '',
     selection: {
       colors: [],
@@ -106,6 +107,13 @@ describe('restoreProductDraft', () => {
     expect(restoreProductDraft(draftSnapshot(form), baseForm())).toEqual(form);
   });
 
+  it('사진 종류를 사진과 함께 복원하고, 사진에 없는 주소와 모르는 종류는 버린다', () => {
+    const form = { ...baseForm(), images: ['a', 'b'], photoByKind: { whole: 'b' } };
+    expect(restoreProductDraft(draftSnapshot(form), baseForm())).toEqual(form);
+    const broken = JSON.stringify({ ...form, photoByKind: { whole: 'gone', back: 'a', scale: 'a' } });
+    expect(restoreProductDraft(broken, baseForm())?.photoByKind).toEqual({ scale: 'a' });
+  });
+
   it('예전 5단계 마법사 임시저장을 읽어도 깨지지 않고 모르는 칸은 버린다', () => {
     const legacy = JSON.stringify({
       name: '예전 장미',
@@ -136,9 +144,10 @@ describe('restoreProductDraft', () => {
       name: '예전 장미',
       price: '23000',
       images: ['https://example.com/a.jpg'],
+      photoByKind: {},
       varietyId: 'var-1',
       pickCriteria: [],
-      extras: { heightCm: '60', notice: { origin: '국내산(경기도 이천)' } },
+      extras: { heightCm: '60', notice: { origin: '국내 재배' } },
       marketRef: { flowerGubn: '1', pumName: '장미', unitsPerItem: '1' },
     });
     expect(restored?.selection.colors).toEqual(['레드']);
@@ -149,6 +158,16 @@ describe('restoreProductDraft', () => {
     expect(restored).not.toHaveProperty('unknownTopLevel');
     expect(restored?.extras).not.toHaveProperty('careGuide');
     expect(restored?.extras).not.toHaveProperty('removedField');
+  });
+
+  it('임시저장의 원산지는 예전 자동 채움만 지금 기본값으로 바꾸고 직접 쓴 값은 그대로 둔다', () => {
+    const restoredOrigin = (origin: string) =>
+      restoreProductDraft(
+        JSON.stringify({ name: '장미', category: 'orchid', extras: { notice: { origin } } }),
+        baseForm(),
+      )?.extras.notice.origin;
+    expect(restoredOrigin('국내산(경기도 이천)')).toBe('국내 재배');
+    expect(restoredOrigin('국내산(경기도 여주)')).toBe('국내산(경기도 여주)');
   });
 
   it('임시저장의 고르는 기준은 공백을 걷고 상한 밖 값은 버린다', () => {

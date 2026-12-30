@@ -1,6 +1,6 @@
 import type { Order, OrderStatus } from '@greenhub/shared';
 import { describe, expect, it } from 'vitest';
-import { buildTodayTasks } from './today-tasks';
+import { buildTodayTasks, type TaskRound } from './today-tasks';
 
 let seq = 0;
 
@@ -118,6 +118,83 @@ describe('홈 오늘 할 일', () => {
       today: '2026-11-11',
     });
     expect(tasks.find((task) => task.key === 'delayed')?.label).toBe('발송 지연 1건 확인');
+  });
+
+  it('취소가 끝나지 않은 주문은 준비·배송 줄에서 빼고, 멈춘 취소만 따로 알린다', () => {
+    const inProgress = { cancellationProgress: 'in_progress' } as const;
+    const stopped = { cancellationProgress: 'stopped' } as const;
+    const tasks = buildTodayTasks({
+      orders: [
+        order('ACCEPTED', { ...inProgress, requestedDeliveryDate: '2026-11-01' }),
+        round('ACCEPTED', inProgress),
+        round('PREPARING', { ...stopped, id: 'stuck' }),
+      ],
+      today: '2026-11-10',
+    });
+    expect(tasks).toEqual([
+      {
+        key: 'cancel-stopped',
+        dot: 'var(--color-danger)',
+        label: '취소가 멈춘 주문 1건 확인',
+        href: '/orders/stuck',
+      },
+    ]);
+    expect(
+      buildTodayTasks({ orders: [round('PREPARING', stopped), round('ACCEPTED', stopped)] })[0],
+    ).toMatchObject({ label: '취소가 멈춘 주문 2건 확인', href: '/orders?tab=WAITING' });
+  });
+
+  describe('회차 완료하기', () => {
+    const END = Date.parse('2027-01-26T00:00:00.000Z');
+    const saleRound = (overrides: Partial<TaskRound> = {}, held = 0) =>
+      ({
+        id: 'round-1',
+        name: '1월 26일 배송 회차',
+        status: 'CLOSED',
+        cancellation: null,
+        counters: { heldOrderCount: held },
+        schedule: {
+          deliveryStartAt: '2027-01-25T15:00:00.000Z',
+          deliveryEndAt: '2027-01-26T00:00:00.000Z',
+        },
+        ...overrides,
+      }) as TaskRound;
+    const complete = (rounds: TaskRound[], orders: Order[] = [], nowMs = END) =>
+      buildTodayTasks({ orders, rounds, today: '2027-01-26', nowMs }).filter((task) =>
+        task.key.startsWith('round-complete'),
+      );
+
+    it('배송 종료 시각이 지나고 완료하지 않은 회차만 보이고 그 회차로 간다', () => {
+      expect(complete([saleRound()])).toEqual([
+        {
+          key: 'round-complete-round-1',
+          dot: 'var(--color-text)',
+          label: '1월 26일 회차 완료하기',
+          detail: undefined,
+          href: '/sale-rounds/round-1',
+        },
+      ]);
+      expect(complete([saleRound()], [], END - 1)).toEqual([]);
+      for (const status of ['DRAFT', 'SCHEDULED', 'COMPLETED', 'CANCELLED'] as const) {
+        expect(complete([saleRound({ status })])).toEqual([]);
+      }
+    });
+
+    it('보류하거나 남은 주문이 있으면 완료할 수 없는 까닭을 쓴다(다른 회차 주문은 세지 않는다)', () => {
+      const orders = [round('DELIVERY_HELD'), round('PREPARING', { roundId: 'round-2' })];
+      expect(complete([saleRound({}, 1)], orders)[0].detail).toBe('보류 1건을 먼저 끝내야 해요');
+      expect(complete([saleRound()], [round('DELIVERING')])[0].detail).toBe(
+        '남은 주문 1건을 먼저 끝내야 해요',
+      );
+      expect(complete([saleRound({}, 1)], [...orders, round('DELIVERING')])[0].detail).toBe(
+        '보류 1건과 남은 주문 1건을 먼저 끝내야 해요',
+      );
+    });
+
+    it('취소하는 중인 회차는 완료하라고 하지 않는다', () => {
+      const cancellation = { status: 'LOCAL_FAILED' } as TaskRound['cancellation'];
+      expect(complete([saleRound({ cancellation })])).toEqual([]);
+    });
   });
 
   it('운영 확인·비활성 상품 줄은 넘겨받은 건수로 만든다', () => {

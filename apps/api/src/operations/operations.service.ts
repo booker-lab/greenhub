@@ -9,10 +9,18 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import type { OperationIssueType } from '@greenhub/shared';
+import type { OperationIssueType, OrderStatus, PostDeliveryRefundRecord } from '@greenhub/shared';
+import { textField } from '../common/text-field';
 import { FirestoreService } from '../firestore/firestore.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { isRoundCancellationStarted } from '../orders/customer-fault-closure.service';
+import { isOrderCancellationInProgress } from '../orders/order-cancellation-state';
+import { PostDeliveryRefundService } from '../orders/post-delivery-refund.service';
+import { readRedeliveryFeeState } from '../orders/redelivery-fee-state';
+import { RoundOrderLifecycleService } from '../orders/round-order-lifecycle.service';
+import { isAutomaticRefundTarget } from '../payments/_lib/refund-ownership';
 import { PaymentsService } from '../payments/payments.service';
+import { isSettlementCancellationFinished } from '../settlements/_lib/settlement-cancellation';
 import {
   OPERATION_ISSUE_LIST_DEFAULT_LIMIT,
   OPERATION_ISSUE_LIST_MAX_LIMIT,
@@ -80,6 +88,15 @@ type ManualResolution = {
   resolvedAt: unknown;
 };
 
+const ACTION_IN_PROGRESS_MESSAGE = '진행 중인 운영 조치가 있습니다. 잠시 후 다시 시도하세요.';
+
+// 끝난 주문의 지금 상태를 알리는 안내. 고객 사유 종결은 따로 보내는 안내가 없다.
+const FINISHED_ORDER_NOTICES: Record<string, readonly string[] | undefined> = {
+  DELIVERED: ['ORDER_DELIVERED', 'GROUP_DELIVERED'],
+  CANCELLED: ['ORDER_CANCELLED', 'GROUP_CANCELLED_LACK', 'GROUP_CANCELLED_SELF'],
+  CLOSED_UNDELIVERED: [],
+};
+
 @Injectable()
 export class OperationsService {
   constructor(
@@ -91,6 +108,13 @@ export class OperationsService {
     private readonly notifications: NotificationsService,
     @Optional()
     private readonly issueWriter?: OperationIssueWriterService,
+    // 멈춘 취소를 그 취소를 시작한 경로로 끝낸다. 없으면(직접 만든 시험 등) 취소를 끝내지 못한 것으로 본다.
+    @Optional()
+    @Inject(RoundOrderLifecycleService)
+    private readonly roundLifecycle?: RoundOrderLifecycleService,
+    @Optional()
+    @Inject(PostDeliveryRefundService)
+    private readonly postDeliveryRefunds?: PostDeliveryRefundService,
   ) {}
 
   async createOrMergeIssue(
@@ -127,10 +151,37 @@ export class OperationsService {
       byId.set(doc.id, doc.data() as OperationIssue);
     }
     const sorted = [...byId.values()].sort((left, right) => this.compareIssues(left, right));
+    const listed = sorted.slice(0, limit);
+    const orderNumbers = await this.readOpenIssueOrderNumbers(storeId, listed);
     return {
-      items: sorted.slice(0, limit).map((issue) => this.toSafeResponse(issue)),
+      items: listed.map((issue) => {
+        const orderNumber = issue.status === 'OPEN' && orderNumbers.get(issue.orderId ?? '');
+        return { ...this.toSafeResponse(issue), ...(orderNumber ? { orderNumber } : {}) };
+      }),
       hasMore: sorted.length > limit,
     };
+  }
+
+  /**
+   * 열린 기록의 주문번호. 판매자 앱이 모르는 종류의 기록도 어느 주문인지 보이게 한다.
+   * 읽지 못한 주문은 빼고, 기록 목록은 그대로 돌려준다.
+   */
+  private async readOpenIssueOrderNumbers(storeId: string, issues: OperationIssue[]) {
+    const orderIds = [
+      ...new Set(
+        issues.flatMap((issue) => (issue.status === 'OPEN' && issue.orderId ? [issue.orderId] : [])),
+      ),
+    ];
+    const orders = await Promise.allSettled(
+      orderIds.map((orderId) => this.readRelatedDocument('orders', orderId)),
+    );
+    const numbers = new Map<string, string>();
+    orders.forEach((result, index) => {
+      const order = result.status === 'fulfilled' ? result.value : null;
+      const orderNumber = order?.['storeId'] === storeId ? order['orderNumber'] : null;
+      if (typeof orderNumber === 'string' && orderNumber) numbers.set(orderIds[index], orderNumber);
+    });
+    return numbers;
   }
 
   /**
@@ -247,7 +298,7 @@ export class OperationsService {
       if (fresh.status !== 'OPEN') return fresh;
       const claim = fresh['actionClaim'] as { expiresAt?: unknown } | null | undefined;
       if (typeof claim?.expiresAt === 'number' && claim.expiresAt > Date.now()) {
-        throw new ConflictException('진행 중인 운영 조치가 있습니다. 잠시 후 다시 시도하세요.');
+        throw new ConflictException(ACTION_IN_PROGRESS_MESSAGE);
       }
       const resolvedAt = this.firestore.Timestamp.now();
       const resolution: ManualResolution = {
@@ -290,17 +341,26 @@ export class OperationsService {
 
     if (input.actionType === 'RETRY_REFUND') {
       const payment = await this.readRefundTarget(issue);
-      if (!this.refundTargetFailure(issue, payment) && this.isRefunded(payment)) {
+      if (
+        !this.refundTargetFailure(issue, payment) &&
+        this.isRefunded(payment) &&
+        !(await this.isOrderLeftOpen(issue, order))
+      ) {
         return this.recordSuccess(issueRef, issue, input, true);
       }
       const claim = await this.claimAction(input);
-      if (!claim) return issue;
+      if (!claim) return this.readLatestIssue(issueRef, issue);
       return this.runAction(issueRef, issue, input, () => this.retryRefund(issue, payment), claim);
     }
 
-    if (this.noLongerNeedsNotice(order)) return issue;
+    if (this.isOutdatedNotice(issue, order)) {
+      throw new ConflictException(
+        '배송이 끝났거나 취소된 주문이라 지난 안내는 보내지 않아요. 필요하면 전화로 알려 주세요.',
+      );
+    }
+    await this.assertRedeliveryFeeAwaited(issue, order);
     const claim = await this.claimAction(input);
-    if (!claim) return issue;
+    if (!claim) return this.readLatestIssue(issueRef, issue);
     return this.runAction(
       issueRef,
       issue,
@@ -320,6 +380,7 @@ export class OperationsService {
    * 기존 환불 경로를 부른 뒤 결제 문서를 다시 읽어 환불 완료를 확인한다.
    * 환불 경로는 아무 일도 하지 않고 정상 종료할 수 있다(결제 없음, 다른 시도가 처리 중,
    * PAID가 아닌 상태 등). 그래서 호출 성공만으로는 해결로 보지 않는다.
+   * 주문 취소가 진행 중이면 그 취소까지 끝내고, 환불됐어도 주문이 끝나지 않았으면 해결로 보지 않는다.
    */
   private async retryRefund(
     issue: OperationIssue,
@@ -349,13 +410,26 @@ export class OperationsService {
             '이 재배송비에 남은 환불 표시를 읽을 수 없어 환불하지 않았습니다. 이미 요청했을 수 있으니 결제사 결제를 확인하고 기술 담당자에게 알리세요.',
         };
       }
-    } else {
+    } else if (
+      !this.canFinishCancellation(await this.readRelatedDocument('orders', issue.orderId))
+    ) {
       await this.payments.processRefundByOrderId(String(issue.orderId), REFUND_RETRY_REASON);
     }
+    await this.finishStoppedCancellation(String(issue.orderId));
+
     const fresh = await this.readRefundTarget(issue);
     const freshTargetFailure = this.refundTargetFailure(issue, fresh);
     if (freshTargetFailure) return freshTargetFailure;
-    if (this.isRefunded(fresh)) return { resolved: true };
+    if (this.isRefunded(fresh)) {
+      const order = await this.readRelatedDocument('orders', issue.orderId);
+      if (!(await this.isOrderLeftOpen(issue, order))) return { resolved: true };
+      return {
+        resolved: false,
+        failureCode: 'ORDER_CANCELLATION_INCOMPLETE',
+        failureReason:
+          '환불은 끝났지만 주문 취소가 끝나지 않았습니다. 주문 화면에서 취소·환불을 한 번 더 누르세요.',
+      };
+    }
     if (fresh?.['refundClaim']) {
       return {
         resolved: false,
@@ -368,6 +442,94 @@ export class OperationsService {
       failureCode: 'REFUND_NOT_CONFIRMED',
       failureReason: `환불 완료를 확인하지 못했습니다(결제 상태 ${this.safeStatus(fresh?.['status']) ?? '알 수 없음'}).`,
     };
+  }
+
+  /**
+   * finishStoppedCancellation이 환불까지 맡아 끝낼 수 있는, 취소가 진행 중인 주문인지. 회차가 없는 예전 방식 주문의
+   * 취소는 끝내지 못하므로 환불만 따로 한다.
+   */
+  private canFinishCancellation(order: Record<string, unknown> | null): boolean {
+    if (!order || !isOrderCancellationInProgress(order)) return false;
+    return (
+      isAutomaticRefundTarget(order) ||
+      Boolean(order['postDeliveryRefund']) ||
+      (order['schemaVersion'] === 2 && Boolean(order['roundId']))
+    );
+  }
+
+  /** 배송 후 환불에서 돈과 주문은 끝났지만 정산 취소와 손님 안내가 남았는지. */
+  private async isPostDeliverySettlementLeft(order: Record<string, unknown>): Promise<boolean> {
+    if (!order['postDeliveryRefund'] || order['status'] !== 'CANCELLED') return false;
+    return !isSettlementCancellationFinished(
+      await this.readRelatedDocument('settlements', textField(order['id'])),
+    );
+  }
+
+  /**
+   * 멈춘 주문 취소를 그 취소를 맡은 경로로 이어서 끝낸다(환불 포함, 이미 환불된 결제는 다시 요청하지 않는다).
+   * 배송 후 환불은 정산 취소만 남았어도 이어 간다. 그 밖에 진행 중인 취소가 없거나 이 경로로 끝낼 수 없는 예전 방식
+   * 주문이면 아무것도 하지 않는다.
+   */
+  private async finishStoppedCancellation(orderId: string): Promise<void> {
+    let order = await this.readRelatedDocument('orders', orderId);
+    if (!order) return;
+    order = { ...order, id: orderId };
+    if (!isOrderCancellationInProgress(order) && !(await this.isPostDeliverySettlementLeft(order))) {
+      return;
+    }
+    if (!order['postDeliveryRefund'] && isAutomaticRefundTarget(order)) {
+      // 결제 전에 취소된 주문에 뒤늦게 확인된 결제다. 결제 확정 경로가 환불·마무리·안내를 맡는다.
+      await this.payments.retryCancelledOrderRefund(orderId);
+      order = await this.readRelatedDocument('orders', orderId);
+      if (!order || !isOrderCancellationInProgress(order)) return;
+    }
+
+    const storeId = textField(order['storeId']);
+    const started = order['postDeliveryRefund'] as PostDeliveryRefundRecord | null | undefined;
+    if (started) {
+      // 처음 기록한 사유·처리자로 이어서 끝낸다.
+      await this.postDeliveryRefunds?.refund({
+        storeId,
+        orderId,
+        reasonCode: started.reasonCode,
+        memo: started.memo,
+        actorRole: started.actorRole,
+        actorId: started.actorId,
+      });
+      return;
+    }
+    if (order['schemaVersion'] !== 2 || !order['roundId']) return;
+    const cancellation = order['cancellation'] as { reason?: unknown };
+    await this.roundLifecycle?.cancelForRound({
+      storeId,
+      orderId,
+      expectedStatus: order['status'] as OrderStatus,
+      reason:
+        typeof cancellation.reason === 'string' && cancellation.reason
+          ? cancellation.reason
+          : REFUND_RETRY_REASON,
+      // 회차 취소가 시작한(또는 곧 이어서 처리할) 취소면 그 안내와 같은 종류·키를 써서 한 번만 가게 한다.
+      customerNotice: isRoundCancellationStarted(
+        (await this.readRelatedDocument('saleRounds', textField(order['roundId']))) ?? undefined,
+      )
+        ? 'ROUND_CANCELLED'
+        : 'ADMIN_REFUND',
+    });
+  }
+
+  /**
+   * 환불됐어도 기록을 닫으면 안 되는 주문인지. 취소가 진행 중이거나, 배송 후 환불의 정산 취소가 남았거나, 본 결제를
+   * 돌려줬는데 주문이 취소되지 않았다.
+   * 필요 없어진 재배송비의 환불은 주문을 취소하지 않으므로 진행 중인 취소만 본다.
+   */
+  private async isOrderLeftOpen(
+    issue: OperationIssue,
+    order: Record<string, unknown> | null,
+  ): Promise<boolean> {
+    if (!order) return false;
+    if (isOrderCancellationInProgress(order)) return true;
+    if (await this.isPostDeliverySettlementLeft({ ...order, id: issue.orderId })) return true;
+    return !this.isChargeIssue(issue) && order['status'] !== 'CANCELLED';
   }
 
   private refundTargetFailure(
@@ -399,7 +561,7 @@ export class OperationsService {
     claimToken: string,
   ) {
     const confirmed = await this.confirmActionClaim(issueRef, claimToken);
-    if (!confirmed) return issue;
+    if (!confirmed) throw new ConflictException(ACTION_IN_PROGRESS_MESSAGE);
     let failure: ActionFailure;
     try {
       const outcome = await action();
@@ -552,6 +714,12 @@ export class OperationsService {
       orderId: issue.orderId ?? null,
       paymentId: issue.paymentId ?? null,
       type: issue['type'],
+      // 코드가 정한 고정 문구다. 앱이 모르는 종류일 때 무슨 기록인지 알려 준다.
+      title: typeof issue['title'] === 'string' ? issue['title'] : null,
+      // 고객 안내 실패는 경우마다 할 일이 달라 고정 본문을 함께 싣는다. 다른 종류의 본문은 싣지 않는다.
+      ...(issue['type'] === 'CUSTOMER_NOTICE_FAILED' && typeof issue['message'] === 'string'
+        ? { message: issue['message'] }
+        : {}),
       severity: issue['severity'],
       status: issue.status,
       createdAt: issue['createdAt'],
@@ -671,13 +839,42 @@ export class OperationsService {
     return payment?.['status'] === 'REFUNDED' || payment?.['status'] === 'CANCELLED';
   }
 
-  private noLongerNeedsNotice(order: Record<string, unknown> | null) {
-    return (
-      order?.['status'] === 'DELIVERED' ||
-      order?.['status'] === 'CANCELLED' ||
-      // 고객 사유 종결은 더 배송하지 않는 끝난 주문이라 지난 배송 안내를 다시 보내지 않는다.
-      order?.['status'] === 'CLOSED_UNDELIVERED'
+  /** 끝난 주문에는 그 끝을 알리는 안내만 다시 보낸다. 배송 시작·보류 같은 지난 안내는 보내지 않는다. */
+  private isOutdatedNotice(issue: OperationIssue, order: Record<string, unknown> | null): boolean {
+    const current = FINISHED_ORDER_NOTICES[String(order?.['status'])];
+    if (!current) return false;
+    return !current.includes(this.noticeTemplate(issue));
+  }
+
+  private noticeTemplate(issue: OperationIssue): string {
+    const snapshot = issue['latestSnapshot'] as Record<string, unknown> | null | undefined;
+    return String(snapshot?.['templateCode']);
+  }
+
+  /** 재배송비 결제 안내는 손님의 결제를 아직 기다릴 때만 다시 보낸다. */
+  private async assertRedeliveryFeeAwaited(
+    issue: OperationIssue,
+    order: Record<string, unknown> | null,
+  ): Promise<void> {
+    if (this.noticeTemplate(issue) !== 'ORDER_REDELIVERY_PAYMENT_REQUESTED') return;
+    const state = order
+      ? await readRedeliveryFeeState(this.firestore, String(issue.orderId), order)
+      : null;
+    if (state === 'WAITING') return;
+    throw new ConflictException(
+      state === 'PAID'
+        ? '손님이 재배송비를 이미 결제해서 결제 안내를 보내지 않아요.'
+        : '지금은 받을 재배송비가 없는 주문이라 결제 안내를 보내지 않아요.',
     );
+  }
+
+  /** 조치를 맡으려는 사이 기록이 닫혔으면 닫힌 기록을 돌려준다. */
+  private async readLatestIssue(
+    issueRef: ReturnType<FirestoreService['doc']>,
+    issue: OperationIssue,
+  ): Promise<OperationIssue> {
+    const snap = await issueRef.get();
+    return snap.exists ? (snap.data() as OperationIssue) : issue;
   }
 
   private safeFailureReason(error: unknown) {
@@ -720,7 +917,10 @@ export class OperationsService {
       if (!snap.exists) return null;
       const fresh = snap.data() as OperationIssue;
       const current = fresh['actionClaim'] as { expiresAt?: number } | null | undefined;
-      if (fresh.status !== 'OPEN' || (current?.expiresAt ?? 0) > Date.now()) return null;
+      if (fresh.status !== 'OPEN') return null;
+      if ((current?.expiresAt ?? 0) > Date.now()) {
+        throw new ConflictException(ACTION_IN_PROGRESS_MESSAGE);
+      }
       tx.update(issueRef, {
         actionClaim: { token, actionType: input.actionType, expiresAt: Date.now() + 300_000 },
         updatedAt: this.firestore.Timestamp.now(),

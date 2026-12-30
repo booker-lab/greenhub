@@ -26,6 +26,7 @@ import {
 import { text } from '@/components/look';
 import { apiFetch } from '@/lib/api';
 import {
+  CUSTOMER_FEE_PAYMENT_NOTICE,
   customerResponsibleFeeNotice,
   type DriverHoldReason,
   deliveryHoldResponsibilityFeeHint,
@@ -427,9 +428,14 @@ export function DeliveryHoldModal({
                 }}
               />
               {customerFeeNotice && (
-                <p className={`${text} text-sm/[1.45] text-ui-ink`} style={keepWords}>
-                  {customerFeeNotice}
-                </p>
+                <div className="flex flex-col gap-1">
+                  <p className={`${text} text-sm/[1.45] text-ui-ink`} style={keepWords}>
+                    {customerFeeNotice}
+                  </p>
+                  <p className={`${text} text-sm/[1.45] text-ui-ink`} style={keepWords}>
+                    {CUSTOMER_FEE_PAYMENT_NOTICE}
+                  </p>
+                </div>
               )}
               {responsibilityFeeHint && (
                 <p className={`${text} text-sm/[1.45] text-ui-red`}>{responsibilityFeeHint}</p>

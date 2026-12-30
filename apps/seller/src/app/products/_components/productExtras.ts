@@ -1,10 +1,10 @@
 import {
+  defaultNoticeOrigin,
   LIGHT_LEVELS,
   type LightLevel,
   type OptionStock,
   PLACEMENTS,
   PRODUCT_NOTICE_DEFAULT_CERTIFICATION,
-  PRODUCT_NOTICE_DEFAULT_ORIGIN,
   PRODUCT_NOTICE_FIELDS,
   PRODUCT_OPTION_CHOICE_MAX,
   PRODUCT_OPTION_GROUP_MAX,
@@ -57,7 +57,8 @@ export interface NoticeStoreDefaults {
   csPhone: string;
 }
 
-export function defaultExtras(): ProductExtrasForm {
+/** 처음 입력 상태. 원산지는 분류를 알 때만 미리 채운다. */
+export function defaultExtras(category?: string): ProductExtrasForm {
   return {
     heightCm: '',
     widthCm: '',
@@ -70,7 +71,7 @@ export function defaultExtras(): ProductExtrasForm {
     aliases: '',
     notice: {
       itemName: '',
-      origin: PRODUCT_NOTICE_DEFAULT_ORIGIN,
+      origin: defaultNoticeOrigin(category),
       producer: '',
       certification: PRODUCT_NOTICE_DEFAULT_CERTIFICATION,
       csPhone: '',
@@ -84,22 +85,25 @@ export function defaultExtras(): ProductExtrasForm {
  */
 export function fillNoticeDefaults(
   notice: Required<ProductNotice>,
-  store: NoticeStoreDefaults,
+  defaults: NoticeStoreDefaults & { category: string | undefined },
 ): Required<ProductNotice> {
   const fill = (value: string, fallback: string) => (value.trim() ? value : fallback);
   return {
     ...notice,
-    origin: fill(notice.origin, PRODUCT_NOTICE_DEFAULT_ORIGIN),
-    producer: fill(notice.producer, store.producer),
+    origin: fill(notice.origin, defaultNoticeOrigin(defaults.category)),
+    producer: fill(notice.producer, defaults.producer),
     certification: fill(notice.certification, PRODUCT_NOTICE_DEFAULT_CERTIFICATION),
-    csPhone: fill(notice.csPhone, store.csPhone),
+    csPhone: fill(notice.csPhone, defaults.csPhone),
   };
 }
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
-/** 저장된 고시 값 → 입력 상태. 저장된 칸은 그대로, 빈 칸은 고정 기본값으로 둔다. */
-function noticeFromProduct(notice: ProductNotice | undefined): Required<ProductNotice> {
+/** 저장된 고시 값 → 입력 상태. 저장된 칸은 그대로, 빈 칸은 기본값으로 둔다. */
+function noticeFromProduct(
+  notice: ProductNotice | undefined,
+  category: string | undefined,
+): Required<ProductNotice> {
   return fillNoticeDefaults(
     {
       itemName: text(notice?.itemName),
@@ -108,7 +112,7 @@ function noticeFromProduct(notice: ProductNotice | undefined): Required<ProductN
       certification: text(notice?.certification),
       csPhone: text(notice?.csPhone),
     },
-    { producer: '', csPhone: '' },
+    { category, producer: '', csPhone: '' },
   );
 }
 
@@ -120,7 +124,9 @@ function pick<T extends string>(values: readonly T[], input: unknown): T[] {
 }
 
 /** API 상품 응답 → 입력 상태. 알 수 없는 값은 버린다. */
-export function extrasFromProduct(data: Partial<ProductExtras> | null | undefined): ProductExtrasForm {
+export function extrasFromProduct(
+  data: (Partial<ProductExtras> & { category?: string }) | null | undefined,
+): ProductExtrasForm {
   const base = defaultExtras();
   if (!data) return base;
   const options = Array.isArray(data.options) ? data.options : [];
@@ -143,7 +149,7 @@ export function extrasFromProduct(data: Partial<ProductExtras> | null | undefine
     })),
     guaranteed: data.guaranteed === true,
     aliases: Array.isArray(data.aliases) ? data.aliases.join(', ') : '',
-    notice: noticeFromProduct(data.notice),
+    notice: noticeFromProduct(data.notice, data.category),
   };
 }
 

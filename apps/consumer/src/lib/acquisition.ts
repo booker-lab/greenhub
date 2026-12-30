@@ -1,11 +1,21 @@
-import type { OrderAcquisitionSnapshot } from '@greenhub/shared';
+import {
+  isOrderAcquisitionSource,
+  type OrderAcquisitionSnapshot,
+  type OrderAcquisitionSource,
+} from '@greenhub/shared';
 
 export const ACQUISITION_STORAGE_KEY = 'greenhub_acquisition';
 
 const MAX_TAG_LENGTH = 128;
 const SAFE_TAG_PATTERN = /^[\p{L}\p{N}._~-]+$/u;
 const SAFE_LANDING_QUERY_KEYS = ['round'] as const;
-const CARROT_SOURCE_VALUES = new Set(['carrot', 'daangn', '당근']);
+// 판매자 링크는 온 곳 값을 utm_source로 그대로 쓴다. 여기에는 그 밖에 흔한 다른 표기만 둔다.
+const SOURCE_ALIASES: ReadonlyMap<string, OrderAcquisitionSource> = new Map([
+  ['daangn', 'carrot'],
+  ['당근', 'carrot'],
+  ['ig', 'instagram'],
+  ['kakaotalk', 'kakao'],
+]);
 
 export interface AcquisitionStorage {
   getItem(key: string): string | null;
@@ -39,6 +49,13 @@ function readTag(value: string | null): string | null {
     return null;
   }
   return normalized;
+}
+
+function readSource(value: string | null): OrderAcquisitionSource | null {
+  const normalized = value?.trim().toLowerCase();
+  if (!normalized) return null;
+  if (isOrderAcquisitionSource(normalized)) return normalized;
+  return SOURCE_ALIASES.get(normalized) ?? null;
 }
 
 function sanitizeLandingUrl(value: string): string | null {
@@ -83,7 +100,7 @@ function parseStoredSnapshot(value: unknown): OrderAcquisitionSnapshot | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
 
   const stored = value as Record<string, unknown>;
-  if (stored.source !== 'carrot' || !isCapturedAt(stored.capturedAt)) return null;
+  if (!isOrderAcquisitionSource(stored.source) || !isCapturedAt(stored.capturedAt)) return null;
 
   const campaign = readNullableStoredTag(stored.campaign);
   const content = readNullableStoredTag(stored.content);
@@ -97,7 +114,7 @@ function parseStoredSnapshot(value: unknown): OrderAcquisitionSnapshot | null {
   }
 
   return {
-    source: 'carrot',
+    source: stored.source,
     campaign,
     content,
     landingUrl,
@@ -119,14 +136,14 @@ export function captureAcquisition(
     return null;
   }
 
-  const source = url.searchParams.get('utm_source')?.trim().toLowerCase();
-  if (!source || !CARROT_SOURCE_VALUES.has(source)) return null;
+  const source = readSource(url.searchParams.get('utm_source'));
+  if (!source) return null;
 
   const landingUrl = sanitizeLandingUrl(url.toString());
   if (!landingUrl) return null;
 
   const snapshot: OrderAcquisitionSnapshot = {
-    source: 'carrot',
+    source,
     campaign: readTag(url.searchParams.get('utm_campaign')),
     content: readTag(url.searchParams.get('utm_content')),
     landingUrl,

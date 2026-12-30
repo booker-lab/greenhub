@@ -19,6 +19,7 @@ import {
 } from '@/app/login/login-notice';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 import { classifyKakaoLoginRejection } from '@/lib/login-redirect';
+import { isAccessTokenRefreshOverdue } from '@/lib/session-refresh';
 
 const API = getApiBaseUrl();
 const ACCESS_TOKEN_TTL = 55 * 60 * 1000;
@@ -488,6 +489,10 @@ const authConfig: NextAuthConfig = {
       const rawName = token.name as string | undefined;
       session.user.name =
         rawName && rawName !== '???' ? rawName : (session.user.email?.split('@')[0] ?? '드라이버');
+      // 갱신할 때가 지난 토큰이 그대로면 갱신 응답을 잃었을 수 있다. 화면이 유예 안에 한 번 더 확인한다.
+      if (isAccessTokenRefreshOverdue(token.accessTokenExpires, Date.now())) {
+        session.user.refreshOverdue = true;
+      }
       if (token.error) {
         session.user.accessToken = '';
         session.user.tokenError = true;

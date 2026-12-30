@@ -127,6 +127,13 @@ function makeHarness() {
     return query;
   }
 
+  // 지급 보류를 찾는 조회(열린 결제사 취소·분쟁 기록, 취소 진행 중 주문). 여기서는 막힌 주문이 없다.
+  function makeHoldQuery(collection: string) {
+    expect(['operationIssues', 'orders']).toContain(collection);
+    const query = { where: () => query, limit: () => query, get: async () => ({ docs: [] }) };
+    return query;
+  }
+
   const firestore = {
     doc: jest.fn((path: string) => ({
       get: jest.fn(async () => {
@@ -136,7 +143,9 @@ function makeHarness() {
         return snapshot(id, sources[collection]?.get(id));
       }),
     })),
-    collection: jest.fn((name: string) => makeQuery(name)),
+    collection: jest.fn((name: string) =>
+      name === 'settlements' ? makeQuery(name) : makeHoldQuery(name),
+    ),
     Timestamp: { fromDate: (date: Date) => date, now: () => new Date() },
   };
 

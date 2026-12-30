@@ -46,6 +46,7 @@ function makeFirestore(initial: Record<string, RecordData>) {
             ? snap(pending.get(ref.path) ?? records.get(ref.path) ?? null)
             : ref.get();
         },
+        getAll: (...refs: any[]) => Promise.all(refs.map((ref) => tx.get(ref))),
         set: (ref: { path: string }, data: RecordData, options?: { merge?: boolean }) => {
           wrote = true;
           const current = pending.get(ref.path) ?? records.get(ref.path) ?? {};

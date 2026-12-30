@@ -76,17 +76,16 @@ describe('Operations action claim fencing (OCC retry)', () => {
     };
     arm();
 
-    await service.executeAction({
+    await expect(service.executeAction({
       issueId: 'issue-1',
       actorId: 'seller-A',
       actionType: 'RETRY_REFUND',
-    });
+    })).rejects.toThrow('진행 중인 운영 조치가 있습니다. 잠시 후 다시 시도하세요.');
     occ.clearHooks();
 
-    // Attempt-1 staged own claim (1 write, aborted), retry observed tokenB (0 writes).
-    expect(commits).toHaveLength(2);
+    // Attempt-1 staged own claim (1 write, aborted), retry observed tokenB and refused before commit.
+    expect(commits).toHaveLength(1);
     expect(commits[0].writeCount).toBe(1);
-    expect(commits[1].writeCount).toBe(0);
     // Aborted attempt must not authorize provider/action execution.
     expect(payments.processRefundByOrderId).not.toHaveBeenCalled();
     expect(occ.getData('operationIssues/issue-1')).toMatchObject({
@@ -211,11 +210,13 @@ describe('Operations action claim fencing (OCC retry)', () => {
     });
     const { service, payments } = makeService(occ);
 
-    await service.executeAction({
+    await expect(service.executeAction({
       issueId: 'issue-1',
       actorId: 'seller-A',
       actionType: 'RETRY_REFUND',
-    });
+    })).rejects.toThrow(
+      '진행 중인 운영 조치가 있습니다. 잠시 후 다시 시도하세요.',
+    );
 
     expect(payments.processRefundByOrderId).not.toHaveBeenCalled();
     expect(occ.getData('operationIssues/issue-1')).toMatchObject({
@@ -246,11 +247,13 @@ describe('Operations action claim fencing (OCC retry)', () => {
     occ.seed('orders/order-1', { id: 'order-1', status: 'ORDER_DELIVERING' });
     const { service, notifications } = makeService(occ);
 
-    await service.executeAction({
+    await expect(service.executeAction({
       issueId: 'issue-sms',
       actorId: 'seller-A',
       actionType: 'RESEND_SMS',
-    });
+    })).rejects.toThrow(
+      '진행 중인 운영 조치가 있습니다. 잠시 후 다시 시도하세요.',
+    );
 
     expect(notifications.resendSms).not.toHaveBeenCalled();
     expect(occ.getData('operationIssues/issue-sms')).toMatchObject({

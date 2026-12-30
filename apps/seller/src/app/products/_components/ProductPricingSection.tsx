@@ -117,6 +117,7 @@ export function ProductPricingSection({
       />
       <ProductExtrasSection
         extras={form.extras}
+        category={form.category}
         onChange={(next) => set('extras', next)}
         optionStocks={optionStocks.stocks}
         optionStocksError={optionStocks.error}

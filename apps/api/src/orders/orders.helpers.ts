@@ -46,7 +46,7 @@ export const NOTIFICATION_MAP: Partial<Record<OrderStatus, Partial<Record<OrderS
     },
     DELIVERY_HELD: {
       PREPARING: 'ORDER_REDELIVERY_PAYMENT_REQUESTED',
-      DELIVERING: 'ORDER_REDELIVERY_SCHEDULED',
+      DELIVERING: 'ORDER_DELIVERING',
     },
   };
 

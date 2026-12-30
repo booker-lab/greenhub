@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // 회차 상세(app/sale-rounds/[id]/page.tsx)는 `[getRound, roundId]`가 바뀔 때마다 상세를 다시 받고,
 // 그동안 폼을 내렸다가 새 회차로 편집 초안을 초기화한다. 그래서 토큰만 갱신됐을 때 getRound가
@@ -287,5 +287,139 @@ describe('useSaleRounds — 진행 중인 작업과 상세 조회', () => {
 
     first.reject(new Error('응답 형식 확인 생략'));
     await expect(detail).rejects.toThrow('응답 형식 확인 생략');
+  });
+});
+
+describe('useSaleRounds — "오늘"을 켜 두면 회차를 스스로 다시 읽는다', () => {
+  const MINUTE = 60_000;
+  const session = authenticated('store-a', 'token-1');
+  const poll = () => {
+    harness.state.session = session;
+    harness.state.beginRender();
+    return useSaleRounds({ pollIntervalMs: MINUTE });
+  };
+  const round = (status: string) => ({
+    id: 'round-a',
+    storeId: 'store-a',
+    name: '12월 29일 배송 회차',
+    status,
+    closeReason: null,
+    schedule: {
+      orderOpenAt: '2026-12-24T01:00:00.000Z',
+      orderCloseAt: '2026-12-27T15:00:00.000Z',
+      auctionAt: '2026-12-27T22:00:00.000Z',
+      deliveryStartAt: '2026-12-28T15:00:00.000Z',
+      deliveryEndAt: '2026-12-29T00:00:00.000Z',
+      timezone: 'Asia/Seoul',
+    },
+    deliveryRegion: { id: 'i', label: 'l', province: 'p', city: 'c', enabled: true },
+    limits: { maxDeliveryAddresses: 1, maxItemQuantity: 1 },
+    counters: {
+      reservedDeliveryAddresses: 0,
+      reservedItemQuantity: 0,
+      orderedDeliveryAddresses: 0,
+      orderedItemQuantity: 0,
+      heldOrderCount: 0,
+    },
+    carrotLandingUrl: null,
+    cancellation: null,
+    cancelledAt: null,
+    completedAt: null,
+    createdAt: '2026-12-20T00:00:00.000Z',
+    updatedAt: '2026-12-20T00:00:00.000Z',
+  });
+  const page = { visibilityState: 'visible' };
+  const listeners = new Map<string, () => void>();
+  const target = {
+    addEventListener: (name: string, listener: () => void) => listeners.set(name, listener),
+    removeEventListener: (name: string) => listeners.delete(name),
+  };
+
+  beforeEach(() => {
+    harness.state.reset();
+    harness.state.runEffects = true;
+    apiJson.mockReset();
+    apiJson.mockResolvedValue({ items: [round('OPEN')] });
+    page.visibilityState = 'visible';
+    listeners.clear();
+    vi.useFakeTimers();
+    vi.stubGlobal('document', Object.assign(page, target));
+    vi.stubGlobal('window', target);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('1분마다 다시 읽어 바뀐 단계를 보이고, 그동안 불러오는 중으로 되돌리지 않는다', async () => {
+    poll();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(poll().rounds.map((item) => item.status)).toEqual(['OPEN']);
+
+    apiJson.mockResolvedValue({ items: [round('CLOSED')] });
+    vi.advanceTimersByTime(MINUTE);
+    expect(apiJson).toHaveBeenCalledTimes(2);
+    expect(poll().loading).toBe(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(poll().rounds.map((item) => item.status)).toEqual(['CLOSED']);
+  });
+
+  it('숨은 탭이면 읽지 않고, 돌아오면 한 번만 바로 읽는다', async () => {
+    poll();
+    await vi.advanceTimersByTimeAsync(0);
+    page.visibilityState = 'hidden';
+    await vi.advanceTimersByTimeAsync(MINUTE * 5);
+    expect(apiJson).toHaveBeenCalledTimes(1);
+
+    page.visibilityState = 'visible';
+    listeners.get('visibilitychange')?.();
+    listeners.get('focus')?.();
+    expect(apiJson).toHaveBeenCalledTimes(2);
+  });
+
+  it('다시 읽기에 실패하면 이전 회차를 그대로 두고, 회차를 바꾸는 중에는 읽지 않는다', async () => {
+    poll();
+    await vi.advanceTimersByTimeAsync(0);
+    apiJson.mockRejectedValueOnce(new Error('연결 끊김'));
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    const after = poll();
+    expect(after.rounds).toHaveLength(1);
+    expect(after.error).toBeNull();
+
+    apiJson.mockClear();
+    apiJson.mockReturnValue(new Promise(() => {}));
+    void after.completeRound('round-a');
+    await vi.advanceTimersByTimeAsync(MINUTE * 3);
+    expect(apiJson).toHaveBeenCalledTimes(1);
+  });
+
+  it('간격을 넘기지 않은 화면은 스스로 다시 읽지 않는다', async () => {
+    render(session);
+    await vi.advanceTimersByTimeAsync(MINUTE * 3);
+    expect(apiJson).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useSaleRounds — 상세를 조용히 다시 읽기', () => {
+  beforeEach(() => {
+    harness.state.reset();
+    apiJson.mockReset();
+  });
+
+  it('진행 표시를 켜지 않고, 실패해도 화면 오류로 남기지 않는다', async () => {
+    const hook = render(authenticated('store-a', 'token-1'));
+    apiJson.mockRejectedValueOnce(new Error('연결 끊김'));
+    const reading = hook.refreshRound('round-a');
+    expect(render(authenticated('store-a', 'token-1')).operationLoading).toBe(false);
+    await expect(reading).rejects.toThrow('연결 끊김');
+    expect(render(authenticated('store-a', 'token-1')).operationError).toBeNull();
+  });
+
+  it('회차를 바꾸는 중에는 읽지 않는다', async () => {
+    const hook = render(authenticated('store-a', 'token-1'));
+    apiJson.mockReturnValue(new Promise(() => {}));
+    void hook.changeStatus('round-a', 'CLOSED');
+    await expect(hook.refreshRound('round-a')).resolves.toBeNull();
+    expect(apiJson).toHaveBeenCalledTimes(1);
   });
 });
