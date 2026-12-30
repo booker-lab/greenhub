@@ -22,14 +22,18 @@ import { AppButton } from '@/components/app-button';
 import { card, text } from '@/components/look';
 import { confirmSheetOwner, useDeliverySheet } from '@/lib/delivery-sheet/client';
 import { isSheetStopFinished, toSheetOrder } from '@/lib/delivery-sheet/policy';
+import { reloadNotice } from './reload-notice';
 
 const RECHECK_MS = 20_000;
 /** 로그인을 이만큼 물어도 답이 없으면 신호가 없는 것으로 보고 배송표를 연다. */
 const OWNER_TIMEOUT_MS = 3_000;
 
-/** 배송 목록을 서버에서 새로 받는다. 신호가 없으면 서비스 워커가 이 화면을 다시 보인다. */
-function reloadBoard() {
-  replaceInPlace(openSheetHref(new URL('/board?tab=delivering', window.location.href).href));
+const LIST_PATH = '/board?tab=delivering';
+
+/** 보던 배송표나 배송 목록을 서버에서 새로 받는다. 신호가 없으면 서비스 워커가 이 화면을 다시 보인다. */
+function reloadBoard(withSheet: boolean) {
+  const list = new URL(LIST_PATH, window.location.href).href;
+  replaceInPlace(withSheet ? openSheetHref(list) : LIST_PATH);
   window.location.reload();
 }
 
@@ -113,17 +117,15 @@ export function OfflineSheet() {
     );
   }
 
+  const hasSheet = Boolean(sheet);
+  const { message, button } = reloadNotice({ hasSheet, connected, offline });
   const reload = (
     <div className={cn(card, 'flex flex-col gap-3 p-[18px] [word-break:keep-all]')}>
       <p role="status" className={text}>
-        {connected
-          ? '배송 목록을 다시 열어 볼 수 있어요.'
-          : offline
-            ? '신호가 없어 배송 목록을 열지 못했어요. 신호가 잡히면 다시 열어 주세요.'
-            : '배송 목록을 열지 못했어요. 잠시 뒤 다시 열어 주세요.'}
+        {message}
       </p>
-      <AppButton tone={connected ? 'brand' : 'soft'} onClick={reloadBoard}>
-        배송 목록 열기
+      <AppButton tone={connected ? 'brand' : 'soft'} onClick={() => reloadBoard(hasSheet)}>
+        {button}
       </AppButton>
     </div>
   );
