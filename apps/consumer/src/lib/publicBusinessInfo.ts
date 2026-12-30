@@ -29,8 +29,8 @@ export const PUBLIC_BUSINESS_INFO = {
   },
   featuredProducts: [
     {
-      name: '오렌지 글로우',
-      url: 'https://greenlove.co.kr/products/49b0a370-e0ab-4f19-b8e6-2de0e9b2e867',
+      name: 'V3',
+      url: 'https://greenlove.co.kr/products/c76aff60-abbf-4f66-b3f7-65ba04f8d7b0',
     },
     {
       name: '빅립',
