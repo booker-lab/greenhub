@@ -23,6 +23,8 @@ export type CreateOperationIssueOptions = {
    * 기본값(false)은 지금처럼 다시 연다(같은 원인이 다시 생긴 경우).
    */
   keepClosed?: boolean;
+  /** 원인이 같아 기록이 잇따라 열릴 수 있으면 함께 쓸 알림 키. 같은 키는 30분에 한 번만 보낸다. */
+  alertDedupeKey?: string;
   /** 확인 조건을 쓰는 호출은 `ConditionalOperationIssueOptions`로 받는다(결과가 null일 수 있다). */
   precondition?: never;
 };
@@ -94,7 +96,7 @@ export class OperationIssueWriterService {
     if (!saved) throw new Error('운영 예외 저장 결과를 확인할 수 없습니다.');
     // 호출자 트랜잭션 안의 기록은 커밋 여부를 여기서 알 수 없어 보내지 않는다. 그런 호출은 stageIssue를 쓰고
     // 커밋 뒤에 alertIfOpened를 부른다.
-    if (!transaction) this.alertIfOpened(saved);
+    if (!transaction) this.alertIfOpened(saved, options.alertDedupeKey);
     return saved.issue;
   }
 
@@ -161,12 +163,16 @@ export class OperationIssueWriterService {
   /**
    * 새로 열린(또는 해결 뒤 다시 열린) 기록만 알린다. 같은 기록이 매분 합쳐질 때는 보내지 않는다.
    * 커밋된 뒤에만 부른다. 전송을 기다리지 않는다.
+   * @param dedupeKey 원인이 같아 기록이 잇따라 열릴 수 있으면 함께 쓸 키를 준다. 같은 키는 30분에 한 번만 보낸다.
    */
-  alertIfOpened(staged: Pick<StagedOperationIssue, 'issue' | 'opened'> | null | undefined): void {
-    if (staged?.opened) void this.alertOpened(staged.issue);
+  alertIfOpened(
+    staged: Pick<StagedOperationIssue, 'issue' | 'opened'> | null | undefined,
+    dedupeKey?: string,
+  ): void {
+    if (staged?.opened) void this.alertOpened(staged.issue, dedupeKey ?? `issue:${staged.issue.id}`);
   }
 
-  private async alertOpened(issue: OperationIssueRecord) {
+  private async alertOpened(issue: OperationIssueRecord, dedupeKey: string) {
     if (!this.opsAlerts?.enabled) return;
     const severity = issue['severity'];
     if (severity !== 'critical' && severity !== 'warning') return;
@@ -181,7 +187,7 @@ export class OperationIssueWriterService {
         `유형 ${textField(issue['type'], '-')}`,
         '판매자 앱 > 홈 "운영 확인"에서 보고 주문 화면에서 처리하세요.',
       ],
-      dedupeKey: `issue:${issue.id}`,
+      dedupeKey,
     });
   }
 
