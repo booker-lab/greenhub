@@ -701,7 +701,7 @@ export default function CheckoutForm({
                     className="m-0 text-sm"
                     style={{ fontWeight: 'var(--fw-bold)', color: 'var(--color-text)' }}
                   >
-                    {/* 고지는 손님에게 하는 약속이라 회차의 실제 도착 시각을 쓴다(2026-11-26 사용자 결정). 읽지 못하면 시각 없이 "화요일 오전"(2026-12-27 사용자 결정). */}
+                    {/* 고지는 손님에게 하는 약속이라 회차의 실제 도착 시각을 쓴다(2026-11-26 사용자 결정). 읽지 못하면 시각 없이 "화요일 오전"(2026-12-30 사용자 결정). */}
                     경기도 이천시 직접배송만 제공하며{' '}
                     {formatRoundDeliveryPromise(roundDeliveryEndAt)}
                     합니다.
