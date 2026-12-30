@@ -185,6 +185,7 @@ export function ArrivalSteps({
   name: string;
 }) {
   const auctionAt = schedule && formatRoundTime(schedule.auctionAt);
+  const arrival = schedule && formatRoundTime(schedule.deliveryEndAt);
   const steps = [
     {
       title: auctionAt ? `${auctionAt}, 경매` : roundAuctionLabel(null),
@@ -193,7 +194,7 @@ export function ArrivalSteps({
     { title: '같은 날, 포장', text: '포장해서 배송을 준비해요' },
     {
       title: schedule
-        ? `${formatRoundTime(schedule.deliveryEndAt) ?? '화요일 오전 9시'}${isRoundDelivered(schedule.deliveryEndAt, Date.now()) ? '' : '까지'}, 문 앞`
+        ? `${arrival ? `${arrival}${isRoundDelivered(schedule.deliveryEndAt, Date.now()) ? '' : '까지'}` : '화요일 오전'}, 문 앞`
         : '문 앞 도착',
       text: '도착하면 문 앞 사진을 볼 수 있어요',
     },

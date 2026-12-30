@@ -159,7 +159,7 @@ export function orderArrivalDate(order: OrderArrivalSource, now: Date = new Date
 
 /** 배송 예정일을 읽지 못할 때 주문 완료 화면에 쓰는 고정 문구. */
 export const ORDER_DELIVERY_NOTICE_FALLBACK =
-  '화요일 오전 9시까지 문 앞에 배송해요. 경기도 이천시 직접배송 주문이에요.';
+  '화요일 오전에 문 앞에 배송해요. 경기도 이천시 직접배송 주문이에요.';
 
 /**
  * 언제까지 배송하는지. 날짜는 주문의 배송 예정일, 시각은 그 회차의 도착 시각(schedule.deliveryEndAt)이다.

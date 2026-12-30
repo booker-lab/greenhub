@@ -129,7 +129,7 @@ const requireForTest = (specifier) => {
       formatRoundDeliveryPromise: (value) =>
         typeof value === 'string'
           ? `${value} 도착까지 문 앞 배송`
-          : '화요일 오전 9시까지 문 앞 배송',
+          : '화요일 오전 문 앞 배송',
     };
   }
   throw new Error(`예상하지 못한 결제 폼 모듈 요청: ${specifier}`);

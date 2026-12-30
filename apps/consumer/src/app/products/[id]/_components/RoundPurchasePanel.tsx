@@ -33,7 +33,7 @@ interface RoundPurchasePanelProps {
 /** 도착일 글자. 예: "12월 29일(화) 아침 도착", 도착 시각이 지났으면 "배송일 12월 22일(화)". */
 function arrivalLabel(deliveryEndAt: string, nowMillis: number): string {
   const day = formatRoundDay(deliveryEndAt);
-  if (!day) return '화요일 오전 9시까지 문 앞 도착';
+  if (!day) return '화요일 오전 문 앞 도착';
   if (isRoundDelivered(deliveryEndAt, nowMillis)) return `배송일 ${day}`;
   const part = formatRoundWeekdayPart(deliveryEndAt)?.split(' ')[1];
   return `${day}${part ? ` ${part}` : ''} 도착`;
@@ -192,7 +192,7 @@ export function RoundScheduleSteps({ round, state }: { round: SaleRound; state: 
     },
     {
       label: '문 앞 도착',
-      value: roundDeliveryStepTime(round.schedule.deliveryEndAt, phase) ?? '화요일 오전 9시까지',
+      value: roundDeliveryStepTime(round.schedule.deliveryEndAt, phase) ?? '화요일 오전',
     },
   ].filter((step): step is { label: string; value: string } => step !== null);
 
@@ -239,7 +239,7 @@ const NOTICE_TEXT = { color: 'var(--color-text-secondary)' } as const;
 
 /**
  * 회차 상품의 필수 고지(배송 지역·기상 연기·재배송비·청약철회). 상품 설명 아래에 둔다.
- * 배송이 끝난 회차에는 배송 약속을 쓰지 않는다. 배송 약속은 그 회차의 문 앞 도착 시각(deliveryEndAt)으로 쓰고, 읽지 못할 때만 "화요일 오전 9시까지"(2026-11-26 사용자 결정).
+ * 배송이 끝난 회차에는 배송 약속을 쓰지 않는다. 배송 약속은 그 회차의 문 앞 도착 시각(deliveryEndAt)으로 쓰고, 읽지 못하면 시각 없이 "화요일 오전"으로 쓴다(2026-12-27 사용자 결정).
  */
 export function RoundPurchaseNotices({ deliveryEndAt }: { deliveryEndAt?: string | null }) {
   return (
@@ -274,7 +274,8 @@ export function RoundPurchaseNotices({ deliveryEndAt }: { deliveryEndAt?: string
           호접란은 경매 직후 가장 신선한 상태로 바로 보내 드리는 살아 있는 꽃입니다. 받으신 뒤에는
           시간이 지날수록 신선도와 상품 가치가 현저히 감소해 다시 판매할 수 없으므로, 단순 변심에
           의한 교환·반품(청약철회)은 할 수 없습니다. 주문 마감 전에는 마이페이지에서 주문을 취소할
-          수 있고, 주문 마감 후에는 주문하신 수량대로 경매에서 매입해 바로 배송을 준비합니다.
+          수 있고, 주문 마감 후에는 주문하신 수량대로 경매에서 매입해 바로 배송을 준비합니다. 배송을
+          시작하기 전이면 마감 후에도 고객센터에 전화해 취소할 수 있습니다.
         </p>
         <p style={NOTICE_TEXT}>
           상품 불량·오배송·배송 중 파손처럼 표시·광고 또는 계약 내용과 다르게 이행된 경우는
