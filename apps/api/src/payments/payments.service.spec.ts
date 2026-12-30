@@ -222,6 +222,9 @@ describe('결제 최종화 경쟁 조건', () => {
           providerType: 'TEMPORARY_ERROR',
         }),
       }),
+      undefined,
+      // 결제사가 멈추면 주문마다 기록이 열리므로 알림은 하나로 묶는다.
+      { alertDedupeKey: 'PAYMENT_LOOKUP_FAILED' },
     );
     expect(JSON.stringify(fixture.issueWriter.createOrMergeIssue.mock.calls[0][0])).not.toMatch(
       /authorization|민감값/i,
