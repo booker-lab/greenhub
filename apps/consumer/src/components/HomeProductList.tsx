@@ -240,6 +240,8 @@ function RoundDirectHome({
   // 보이는 회차의 주문이 끝났으면 이미 받아 둔 회차 목록에서 주문 시작 전 다음 회차를 찾는다(없으면 안내하지 않는다).
   const nextRound = findNextRoundAfterClose(rounds, currentRound, Date.now());
   const nextRoundNotice = nextRound ? formatNextRoundNotice(nextRound) : null;
+  // 지금 주문할 수 없으면(시작 전, 자리가 참, 마감, 회차 없음) 다음 소식을 볼 곳을 둔다. 주문을 받는 중에는 두지 않는다.
+  const canOrderNow = currentRound !== null && roundPhase(currentRound, Date.now()) === 'open';
 
   const bannerSlot = <RoundBannerSlot banner={banner} className="mt-9 pc:mt-14" />;
 
@@ -298,7 +300,7 @@ function RoundDirectHome({
               </p>
             )}
           </div>
-          {isFeatureOn('open-alert') && (currentRound?.status === 'SCHEDULED' || nextRoundNotice) && (
+          {isFeatureOn('open-alert') && !canOrderNow && (
             <div className="mb-4">
               <KakaoChannelCta />
             </div>

@@ -178,10 +178,15 @@ test('주문이 끝난 회차 아래에 받아 둔 회차 목록의 다음 회�
     '{nextRoundNotice}',
     '<details',
   ]);
-  // 카카오 채널 추가는 기존 컴포넌트를 open-alert 토글 아래에서만 다시 쓴다.
+  // 카카오 채널 추가는 기존 컴포넌트를 open-alert 토글 아래에서만 다시 쓴다. 주문을 받는 중이 아니면 늘 보인다
+  // (시작 전·자리가 참·마감·회차 없음). 자리가 차서 못 산 손님이 다음 소식을 볼 곳이 없던 것을 막는다.
   assert.match(
     roundDirectSource,
-    /isFeatureOn\('open-alert'\) && \(currentRound\?\.status === 'SCHEDULED' \|\| nextRoundNotice\) && \(\s*<div className="mb-4">\s*<KakaoChannelCta \/>/,
+    /const canOrderNow = currentRound !== null && roundPhase\(currentRound, Date\.now\(\)\) === 'open';/,
+  );
+  assert.match(
+    roundDirectSource,
+    /isFeatureOn\('open-alert'\) && !canOrderNow && \(\s*<div className="mb-4">\s*<KakaoChannelCta \/>/,
   );
 });
 

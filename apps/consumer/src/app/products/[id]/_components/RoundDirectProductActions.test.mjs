@@ -148,6 +148,13 @@ test('다음 회차 알림 신청은 마감·품절 상품에만 보인다', () 
   }
 });
 
+test('자리가 찬 상품에는 다음 회차 소식을 볼 채널 안내를 두고, 살 수 있는 상품에는 찜이 있을 때만 둔다', () => {
+  const news = /다음 회차 소식은 카카오톡 채널에 올려요/;
+  assert.match(open({ state: 'full', status: 'CLOSED', features: ['open-alert'] }).text(), news);
+  assert.doesNotMatch(open({ state: 'full', status: 'CLOSED' }).text(), news);
+  assert.doesNotMatch(open({ features: ['open-alert'] }).text(), news);
+});
+
 test('자리가 모두 찬 회차의 구매 버튼은 꺼진 채 자리가 찼다고 말한다', () => {
   const view = open({ state: 'full', status: 'CLOSED' });
   assert.equal(view.button('자리가 찼어요').props.disabled, true);

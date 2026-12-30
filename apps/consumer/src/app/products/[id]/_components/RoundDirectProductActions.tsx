@@ -125,6 +125,9 @@ export default function RoundDirectProductActions({
     !sellingNowHref &&
     (roundProduct.state === 'closed' || roundProduct.state === 'sold_out');
 
+  // 자리가 찬 상품은 찜도 알림 신청도 없으므로, 다음 소식을 볼 곳만 둔다.
+  const showFullNews = isFeatureOn('open-alert') && roundProduct.state === 'full';
+
   async function handleRestock() {
     const subscribed = restock.ids.has(product.id);
     setRestockError(null);
@@ -374,8 +377,8 @@ export default function RoundDirectProductActions({
           <KakaoChannelCta />
         </div>
       )}
-      {!notOpenYet && (showWish || showRestock) && (
-        // 다음 회차 소식은 카카오톡 채널에서 본다(찜·알림 신청은 회차가 바뀌면 이어지지 않는다).
+      {!notOpenYet && (showWish || showRestock || showFullNews) && (
+        // 다음 회차 소식은 카카오톡 채널에서 본다(찜·알림 신청은 회차가 바뀌면 이어지지 않는다). 자리가 찬 상품에도 둔다.
         <div className="mt-3">
           <KakaoChannelCta compact title={KAKAO_CHANNEL_NEXT_ROUND_TITLE} />
         </div>
