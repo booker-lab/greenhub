@@ -5,7 +5,7 @@ import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { Button } from '../../components/Button';
 import { DashboardCard } from '../../components/DashboardCard';
-import { buildTodayTasks } from './today-tasks';
+import { buildTodayTasks, type TaskRound } from './today-tasks';
 
 // ① 외형 유지(UI 교체 P4): Mantine Text·Stack·UnstyledButton과 같은 값을 Tailwind로 그린다.
 const TEXT = 'm-0 p-0 text-base font-normal';
@@ -57,7 +57,7 @@ function ReadStateLine({ name, read }: { name: string; read: HomeReadState }) {
 /**
  * 홈 최상단 "오늘 할 일" 체크리스트.
  * 각 줄은 건수 > 0일 때만 렌더, 전부 0이면 완료 메시지(줄 계산은 today-tasks.ts).
- * 주문이나 운영 기록을 읽지 못했거나 읽는 중이면 그 사실을 보이고 "할 일 없음"이라고 말하지 않는다.
+ * 주문이나 회차, 운영 기록을 읽지 못했거나 읽는 중이면 그 사실을 보이고 "할 일 없음"이라고 말하지 않는다.
  * 시작 체크리스트를 모두 마쳤다고 확인하기 전에는 새 가게에 완료 메시지를 보이지 않는다.
  * 모든 항목은 홈이 이미 로드하는 데이터로 계산 — 신규 API 없음.
  * 상품 집계는 신뢰 가능할 때만 사용한다. 상품 조회 실패·로딩 중에는
@@ -66,6 +66,8 @@ function ReadStateLine({ name, read }: { name: string; read: HomeReadState }) {
 export function TodayTasksCard({
   orders,
   ordersRead,
+  rounds,
+  roundsRead,
   issuesRead,
   products,
   productsError,
@@ -76,6 +78,8 @@ export function TodayTasksCard({
 }: {
   orders: Order[];
   ordersRead: HomeReadState;
+  rounds: readonly TaskRound[];
+  roundsRead: HomeReadState;
   issuesRead: HomeReadState;
   products: Product[];
   productsError: string | null;
@@ -90,16 +94,18 @@ export function TodayTasksCard({
   const inactiveCount = productsTrustworthy ? products.filter((p) => !p.isActive).length : 0;
   const tasks = buildTodayTasks({
     orders,
+    rounds,
     openIssueCount,
     unreadableIssueCount,
     inactiveCount,
   });
   const ordersKnown = ordersRead.hasLoaded && ordersRead.error === null;
   const issuesKnown = issuesRead.hasLoaded && issuesRead.error === null;
+  const roundsKnown = roundsRead.hasLoaded && roundsRead.error === null;
   let emptyMessage: string | null = null;
   if (ordersKnown) {
     emptyMessage =
-      issuesKnown && productsTrustworthy && !startSetupIncomplete
+      roundsKnown && issuesKnown && productsTrustworthy && !startSetupIncomplete
         ? '오늘 할 일을 모두 마쳤어요'
         : '주문 할 일은 없습니다.';
   }
@@ -109,6 +115,7 @@ export function TodayTasksCard({
   return (
     <DashboardCard title="오늘 할 일">
       <ReadStateLine name="주문" read={ordersRead} />
+      <ReadStateLine name="회차 목록" read={roundsRead} />
       <ReadStateLine name="운영 기록" read={issuesRead} />
       {showProductWarning && (
         <p
@@ -169,6 +176,14 @@ export function TodayTasksCard({
                 }}
               >
                 {t.label}
+                {t.detail && (
+                  <span
+                    className="block break-keep"
+                    style={{ color: 'var(--color-text-secondary)' }}
+                  >
+                    {t.detail}
+                  </span>
+                )}
               </p>
               <ChevronRight size={16} color="var(--color-text-disabled)" />
             </Link>

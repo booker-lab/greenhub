@@ -35,6 +35,8 @@ export interface UseOrderArchiveResult {
   loading: boolean;
   error: string | null;
   loadMore: () => void;
+  /** 실패한 요청을 그대로 다시 보낸다. */
+  retry: () => void;
   /** 첫 페이지부터 다시 받는다. */
   refresh: () => void;
 }
@@ -42,17 +44,27 @@ export interface UseOrderArchiveResult {
 /**
  * 끝난 주문(완료·취소)을 최신순으로 50건씩 받는다. 주문이 쌓여도 한 번에 받는 양이 늘지 않게,
  * 완료·취소 탭을 처음 열 때(enabled) 첫 페이지만 받고 나머지는 '더 보기'로 이어 받는다.
+ * 주문을 찾는 동안(loadAll)에는 첫 페이지부터 새로 받아 남은 페이지까지 이어 받는다. 실패하면 멈추고 다시 시도를 기다린다.
  * 매장·로그인이 바뀌면 이전 목록을 버리고, 늦게 도착한 이전 응답은 무시한다.
  */
-export function useOrderArchive(storeId: string | null, enabled: boolean): UseOrderArchiveResult {
+export function useOrderArchive(
+  storeId: string | null,
+  enabled: boolean,
+  loadAll = false,
+): UseOrderArchiveResult {
   const { data: session } = useSession();
   const token = session?.user.accessToken ?? null;
   const scopeKey = buildSellerOrdersScopeKey(storeId, token, 'archive');
   const [state, setState] = useState<ArchiveState>(() => emptyArchive(scopeKey));
   const [loading, setLoading] = useState(false);
-  const [failure, setFailure] = useState<{ scope: string; message: string } | null>(null);
+  const [failure, setFailure] = useState<{
+    scope: string;
+    message: string;
+    cursor: string | null;
+  } | null>(null);
   const requestIdRef = useRef(0);
   const requestedScopeRef = useRef<string | null>(null);
+  const loadAllScopeRef = useRef<string | null>(null);
 
   useEffect(
     () => () => {
@@ -85,6 +97,7 @@ export function useOrderArchive(storeId: string | null, enabled: boolean): UseOr
         if (requestIdRef.current !== myId) return;
         setFailure({
           scope: scopeKey,
+          cursor,
           message: err instanceof Error ? err.message : '끝난 주문을 불러오지 못했습니다.',
         });
       } finally {
@@ -94,6 +107,25 @@ export function useOrderArchive(storeId: string | null, enabled: boolean): UseOr
     [storeId, token, scopeKey],
   );
 
+  const current = state.scope === scopeKey ? state : emptyArchive(scopeKey);
+  const error = failure?.scope === scopeKey ? failure.message : null;
+
+  // 찾기를 시작하면 새로 받는다. 탭을 열 때 받아 둔 목록에는 그 뒤에 끝난 주문이 없다.
+  useEffect(() => {
+    if (!loadAll) {
+      loadAllScopeRef.current = null;
+      return;
+    }
+    if (!storeId || !token) return;
+    if (loadAllScopeRef.current !== scopeKey) {
+      loadAllScopeRef.current = scopeKey;
+      requestedScopeRef.current = scopeKey;
+      void load(null);
+      return;
+    }
+    if (!loading && error === null && current.nextCursor) void load(current.nextCursor);
+  }, [loadAll, storeId, token, scopeKey, load, loading, error, current.nextCursor]);
+
   // 처음 필요해질 때 한 번만 첫 페이지를 받는다(실패해도 자동으로 되풀이하지 않고 다시 시도를 기다린다).
   useEffect(() => {
     if (!enabled || !storeId || !token || requestedScopeRef.current === scopeKey) return;
@@ -101,12 +133,13 @@ export function useOrderArchive(storeId: string | null, enabled: boolean): UseOr
     void load(null);
   }, [enabled, storeId, token, scopeKey, load]);
 
-  const current = state.scope === scopeKey ? state : emptyArchive(scopeKey);
-
   const loadMore = useCallback(() => {
     if (loading || !current.nextCursor) return;
     void load(current.nextCursor);
   }, [loading, current.nextCursor, load]);
+
+  const failedCursor = failure?.cursor ?? null;
+  const retry = useCallback(() => void load(failedCursor), [load, failedCursor]);
 
   const refresh = useCallback(() => {
     requestedScopeRef.current = scopeKey;
@@ -118,8 +151,9 @@ export function useOrderArchive(storeId: string | null, enabled: boolean): UseOr
     loaded: current.loaded,
     hasMore: current.hasMore,
     loading,
-    error: failure?.scope === scopeKey ? failure.message : null,
+    error,
     loadMore,
+    retry,
     refresh,
   };
 }

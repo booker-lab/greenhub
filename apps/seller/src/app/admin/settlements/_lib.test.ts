@@ -89,7 +89,7 @@ describe('groupSettlementsByStore (가게별 이체 합계)', () => {
     });
   });
 
-  it('회차 마감 전·지급 완료·취소 행은 이체 합계에도 보류에도 넣지 않고, 보류는 가게마다 따로 센다', () => {
+  it('확정 전·지급 완료·취소 행은 이체 합계에도 보류에도 넣지 않고, 보류는 가게마다 따로 센다', () => {
     const groups = groupSettlementsByStore([
       row('a', 10_000, { status: 'pending', holdReason: 'PROVIDER_REVERSAL' }),
       row('b', 20_000, { status: 'paid' }),
