@@ -25,6 +25,8 @@ export type CreateOperationIssueOptions = {
   keepClosed?: boolean;
   /** 자동 알림을 끈다. 알림이 나갔는지까지 확인해야 하는 호출자가 `alertIssue`로 직접 보낸다. */
   skipAlert?: boolean;
+  /** 원인이 같아 기록이 잇따라 열릴 수 있으면 함께 쓸 알림 키. 같은 키는 30분에 한 번만 보낸다. */
+  alertDedupeKey?: string;
   /** 확인 조건을 쓰는 호출은 `ConditionalOperationIssueOptions`로 받는다(결과가 null일 수 있다). */
   precondition?: never;
 };
@@ -96,7 +98,7 @@ export class OperationIssueWriterService {
     if (!saved) throw new Error('운영 예외 저장 결과를 확인할 수 없습니다.');
     // 호출자 트랜잭션 안의 기록은 커밋 여부를 여기서 알 수 없어 보내지 않는다. 그런 호출은 stageIssue를 쓰고
     // 커밋 뒤에 alertIfOpened를 부른다.
-    if (!transaction && !options.skipAlert) this.alertIfOpened(saved);
+    if (!transaction && !options.skipAlert) this.alertIfOpened(saved, options.alertDedupeKey);
     return saved.issue;
   }
 

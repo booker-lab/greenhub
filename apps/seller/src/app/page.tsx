@@ -65,7 +65,8 @@ export default function Home() {
   } = useDashboardSummary();
   const operationIssues = useStoreOperationIssues();
   // 새 가게 시작 체크리스트(상품·회차·정산 계좌). 주문 관리 화면과 같은 카드를 맨 위에 둔다.
-  const saleRounds = useSaleRounds();
+  // 오늘 할 일의 "회차 완료하기"도 이 목록을 쓰므로 주문과 같은 간격으로 다시 읽는다.
+  const saleRounds = useSaleRounds({ pollIntervalMs: SELLER_ORDERS_POLL_INTERVAL_MS });
   const startChecklist = useStartChecklist(storeId, session?.user.accessToken, saleRounds);
   const productsTrustworthy = areStoreProductCountsTrustworthy({
     hasLoaded: productsHasLoaded,
@@ -106,6 +107,13 @@ export default function Home() {
           <TodayTasksCard
             orders={orders}
             ordersRead={{ hasLoaded: ordersHasLoaded, error, onRetry: refreshOrders }}
+            rounds={saleRounds.rounds}
+            roundsRead={{
+              hasLoaded:
+                saleRounds.rounds.length > 0 || (!saleRounds.loading && saleRounds.error === null),
+              error: saleRounds.error,
+              onRetry: () => void saleRounds.refetch(),
+            }}
             products={products}
             productsError={productsError}
             productsTrustworthy={productsTrustworthy}

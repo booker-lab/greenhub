@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { filterOrdersBySearch, matchesOrderSearch, phoneSearchDigits } from './order-search';
+import {
+  describeEmptySearch,
+  filterOrdersBySearch,
+  matchesOrderSearch,
+  phoneSearchDigits,
+  readArchiveSearch,
+} from './order-search';
 
 const order = (id: string, buyerName?: string, orderNumber?: string) => ({
   id,
@@ -53,5 +59,41 @@ describe('filterOrdersBySearch', () => {
     const list = [order('a', '김손님'), order('b', '이손님'), order('c', '김철수')];
     expect(filterOrdersBySearch(list, '')).toBe(list);
     expect(filterOrdersBySearch(list, '김').map((o) => o.id)).toEqual(['a', 'c']);
+  });
+});
+
+describe('끝난 주문까지 찾기', () => {
+  const read = { loaded: true, hasMore: false, loading: false, error: null };
+  const none = { ACTION_REQUIRED: 0, WAITING: 0, IN_DELIVERY: 0, DONE: 0, CANCELLED: 0 };
+
+  it('끝까지 받았을 때만 다 찾았다고 본다', () => {
+    expect(readArchiveSearch(false, read)).toBe('off');
+    expect(readArchiveSearch(true, read)).toBe('done');
+    expect(readArchiveSearch(true, { ...read, loaded: false })).toBe('searching');
+    expect(readArchiveSearch(true, { ...read, hasMore: true })).toBe('searching');
+    expect(readArchiveSearch(true, { ...read, loading: true })).toBe('searching');
+    expect(readArchiveSearch(true, { ...read, error: '서버 오류' })).toBe('failed');
+  });
+
+  it('다 찾아보기 전에는 "없습니다"라고 하지 않는다', () => {
+    expect(describeEmptySearch(none, 'ACTION_REQUIRED', false)).toBeNull();
+    expect(describeEmptySearch(none, 'ACTION_REQUIRED', true)).toBe(
+      '검색어와 맞는 주문이 없습니다',
+    );
+  });
+
+  it('다른 탭에만 있으면 그 탭과 건수를 말한다', () => {
+    const counts = { ...none, DONE: 1, CANCELLED: 2 };
+    for (const settled of [true, false]) {
+      expect(describeEmptySearch(counts, 'ACTION_REQUIRED', settled)).toBe(
+        '다른 탭에서 찾았어요: 완료 1건, 취소 2건',
+      );
+    }
+  });
+
+  it('지금 탭에 있는데 날짜·조건에 가려졌으면 그렇게 말한다', () => {
+    expect(describeEmptySearch({ ...none, DONE: 1 }, 'DONE', true)).toBe(
+      '고른 날짜·조건에는 검색어와 맞는 주문이 없습니다',
+    );
   });
 });

@@ -27,6 +27,22 @@ export function isPurchaseListRound(round: Pick<SaleRound, 'status'>): boolean {
   return PURCHASE_LIST_STATUSES.includes(round.status);
 }
 
+/** 배송 종료 시각이 지난 회차. 시각을 읽지 못하면 끝났다고 보지 않는다. */
+export function isDeliveryOver(
+  round: { schedule: Pick<SaleRound['schedule'], 'deliveryEndAt'> },
+  nowMs: number,
+): boolean {
+  return Date.parse(round.schedule.deliveryEndAt) <= nowMs;
+}
+
+/** 준비 화면에서 살 꽃으로 보일 회차. 완료하지 않았어도 배송이 끝난 회차의 꽃은 다시 사지 않는다. */
+export function needsPurchase(
+  round: Pick<SaleRound, 'status' | 'schedule'>,
+  nowMs: number,
+): boolean {
+  return isPurchaseListRound(round) && !isDeliveryOver(round, nowMs);
+}
+
 export function buildRoundPurchaseList(
   round: Pick<SaleRound, 'counters'> & { items: SaleRoundItem[] },
 ): RoundPurchaseList {

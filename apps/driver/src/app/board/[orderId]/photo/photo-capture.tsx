@@ -10,6 +10,7 @@ import { text } from '@/components/look';
 import { Spinner } from '@/components/spinner';
 import { useRevalidateOnReturn } from '@/hooks/useRevalidateOnReturn';
 import { apiFetch, apiRead } from '@/lib/api';
+import { randomUuid } from '@/lib/random-uuid';
 import {
   readDriverDetailBackContext,
   resolveDriverDetailBackAction,
@@ -534,7 +535,7 @@ export function PhotoCaptureScreen({
       userId,
       orderId,
       storeId: loadedStoreIdRef.current,
-      idempotencyKey: globalThis.crypto.randomUUID(),
+      idempotencyKey: randomUuid(),
       bytes: await photo.arrayBuffer(),
       now: Date.now(),
       capturedAt: captureMarkRef.current.capturedAt,
