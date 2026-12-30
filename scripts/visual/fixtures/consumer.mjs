@@ -23,7 +23,7 @@ const CREATED_AT = '2026-08-01T01:00:00.000Z';
 
 // ── 날짜: 기준 시각이 어느 날·어느 요일이어도 주 1회 회차의 요일 관계가 그대로다 ──
 // 목요일 오전 10시 주문 시작 → 일요일 밤 12시(월요일 0시) 주문 마감 → 월요일 오전 8시 경매
-// → 화요일 0시 배송 시작 → 화요일 오전 9시 도착. 모두 한국 시간이다.
+// → 화요일 오전 7시 배송 시작 → 화요일 오전 11시까지 도착(2026-12-30 결정). 모두 한국 시간이다.
 const HOUR_MS = 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
 const WEEK_MS = 7 * 24 * HOUR_MS;
@@ -60,7 +60,7 @@ function kstDate(iso, separator) {
   const { year, month, day } = kstParts(iso);
   return [year, String(month).padStart(2, '0'), String(day).padStart(2, '0')].join(separator);
 }
-/** 예: '화요일 오전 9시'. 알림 문구에 쓴다. */
+/** 예: '화요일 오전 11시'. 알림 문구에 쓴다. */
 function kstWeekdayHour(iso) {
   const { weekday, hour } = kstParts(iso);
   return `${weekday}요일 ${hour < 12 ? '오전' : '오후'} ${hour % 12 === 0 ? 12 : hour % 12}시`;
@@ -72,8 +72,8 @@ function weeklySchedule(orderOpenMs, orderCloseMs) {
     orderOpenAt: new Date(orderOpenMs).toISOString(),
     orderCloseAt,
     auctionAt: after(orderCloseAt, 8),
-    deliveryStartAt: after(orderCloseAt, 24),
-    deliveryEndAt: after(orderCloseAt, 33),
+    deliveryStartAt: after(orderCloseAt, 31),
+    deliveryEndAt: after(orderCloseAt, 35),
   };
 }
 // 판매 중 회차의 주문·알림은 주문 시작 뒤 EVENT_WINDOW_HOURS시간 안에 생긴 일이다(아래 ORDERS). 그 일들이 기준 시각보다
@@ -87,14 +87,14 @@ const OPEN_SCHEDULE = weeklySchedule(
   OPEN_ORDER_OPEN_MS,
   lastKstWeekdayHour(MONDAY, 0, NOW_MS) + WEEK_MS,
 );
-// 마감된 회차: 판매 중 회차보다 주문 시작이 한 주 앞선 회차. 도착(화요일 오전 9시)까지 모두 기준 시각 전이다.
+// 마감된 회차: 판매 중 회차보다 주문 시작이 한 주 앞선 회차. 도착(화요일 오전 11시)까지 모두 기준 시각 전이다.
 const CLOSED_SCHEDULE = weeklySchedule(
   OPEN_ORDER_OPEN_MS - WEEK_MS,
   OPEN_ORDER_OPEN_MS - WEEK_MS + 86 * HOUR_MS,
 );
 
 // 아래 두 일정은 홈의 다른 상태(scenarioRoutes의 round-closed·round-upcoming)에만 쓴다.
-// 방금 마감된 회차: 기준 시각이 든 날 0시(전날 밤 12시)에 마감했고 도착은 다음 날 오전 9시라 늘 배송 전이다.
+// 방금 마감된 회차: 기준 시각이 든 날 0시(전날 밤 12시)에 마감했고 도착은 다음 날 오전 11시라 늘 배송 전이다.
 const TODAY_START_MS = Math.floor((NOW_MS + KST_OFFSET_MS) / (24 * HOUR_MS)) * 24 * HOUR_MS - KST_OFFSET_MS;
 const JUST_CLOSED_SCHEDULE = weeklySchedule(TODAY_START_MS - 86 * HOUR_MS, TODAY_START_MS);
 // 주문 시작 전 회차: 기준 시각 뒤 첫 목요일 오전 10시에 연다.
