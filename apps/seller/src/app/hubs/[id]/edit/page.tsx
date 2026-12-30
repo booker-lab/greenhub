@@ -7,8 +7,9 @@ import { useSession } from 'next-auth/react';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
-import { LoadingState } from '@/components/StateViews';
+import { LoadingState, ReadFailedState } from '@/components/StateViews';
 import { ApiError, apiJson } from '@/lib/api';
+import { useTokenRef } from '@/lib/use-token-ref';
 import { Button } from '../../../../components/Button';
 import { Field, FieldLabel } from '../../../../components/Field';
 
@@ -50,9 +51,12 @@ export default function EditHubPage() {
 
   const storeId = session?.user.storeId;
   const token = session?.user.accessToken;
+  // 토큰 갱신만으로 거점을 다시 읽어 고치던 내용을 덮지 않는다.
+  const { tokenRef, hasToken } = useTokenRef(token);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [error, setError] = useState('');
   const [form, setForm] = useState({
     name: '',
@@ -62,13 +66,13 @@ export default function EditHubPage() {
   });
 
   const fetchHub = useCallback(async () => {
-    if (!storeId || !token || !hubId) return;
+    if (!storeId || !hasToken || !hubId) return;
     setLoading(true);
-    setError('');
+    setLoadError('');
     try {
       const hub = await apiJson<Hub>(
         `/stores/${apiPathSegment(storeId)}/hubs/${apiPathSegment(hubId)}`,
-        token,
+        tokenRef.current,
       );
       setForm({
         name: hub.name,
@@ -77,11 +81,11 @@ export default function EditHubPage() {
         operatingHours: hub.operatingHours ?? '',
       });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '거점 정보를 불러올 수 없습니다');
+      setLoadError(err instanceof ApiError ? err.message : '거점 정보를 불러오지 못했어요');
     } finally {
       setLoading(false);
     }
-  }, [storeId, token, hubId]);
+  }, [storeId, hasToken, tokenRef, hubId]);
 
   useEffect(() => {
     fetchHub();
@@ -130,6 +134,8 @@ export default function EditHubPage() {
           </p>
         ) : loading ? (
           <LoadingState />
+        ) : loadError ? (
+          <ReadFailedState text={loadError} onRetry={fetchHub} retryLabel="다시 불러오기" />
         ) : (
           <div className="block rounded-[16px] bg-card p-5">
             <form onSubmit={handleSubmit}>

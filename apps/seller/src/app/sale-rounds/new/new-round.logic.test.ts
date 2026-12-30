@@ -28,12 +28,12 @@ function product(overrides: Partial<Product>): Product {
 }
 
 describe('새 회차 기본 일정', () => {
-  it('월요일 오후에는 그 주 목요일 10:00 시작·일요일 24:00 마감·월 07:00 경매·화 00:00~09:00 배송', () => {
+  it('월요일 오후에는 그 주 목요일 10:00 시작·일요일 24:00 마감·월 08:00 경매·화 00:00~09:00 배송', () => {
     const schedule = nextRoundSchedule(kst('2026-09-28T17:00:00'));
 
     expect(toKstLocal(schedule.orderOpenAt)).toBe('2026-10-01T10:00');
     expect(toKstLocal(schedule.orderCloseAt)).toBe('2026-10-05T00:00');
-    expect(toKstLocal(schedule.auctionAt)).toBe('2026-10-05T07:00');
+    expect(toKstLocal(schedule.auctionAt)).toBe('2026-10-05T08:00');
     expect(toKstLocal(schedule.deliveryStartAt)).toBe('2026-10-06T00:00');
     expect(toKstLocal(schedule.deliveryEndAt)).toBe('2026-10-06T09:00');
     expect(schedule.timezone).toBe('Asia/Seoul');

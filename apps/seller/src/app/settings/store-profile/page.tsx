@@ -6,14 +6,14 @@ import { Input } from '@greenhub/ui/components/input';
 import { Textarea } from '@greenhub/ui/components/textarea';
 import { notFound } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { useEffect, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import { notify } from '@/components/AppToaster';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
-import { LoadingState } from '@/components/StateViews';
+import { LoadingState, ReadFailedState } from '@/components/StateViews';
 import { apiJson } from '@/lib/api';
 import { isFeatureOn } from '@/lib/features';
-import { useTokenRef } from '@/lib/use-token-ref';
+import { useStoreDraft } from '@/lib/use-store-draft';
 import { LoadingButton } from '../../../components/Button';
 import { Field, FieldLabel } from '../../../components/Field';
 
@@ -118,28 +118,29 @@ export default function StoreProfileSettingsPage() {
   const { data: session } = useSession();
   const storeId = session?.user.storeId;
   const token = session?.user.accessToken;
-  const [form, setForm] = useState<FormState | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // 토큰 갱신만으로 소개를 다시 읽어 쓰는 중인 내용을 덮지 않는다.
-  const { tokenRef, hasToken } = useTokenRef(token);
+  const {
+    draft: form,
+    failed,
+    setDraft,
+    reload,
+  } = useStoreDraft(storeId, token, '/public-profile', toForm);
 
-  useEffect(() => {
-    if (!storeId || !hasToken) return;
-    apiJson<StoreProfileExtras>(`/stores/${storeId}/public-profile`, tokenRef.current)
-      .then((profile) => setForm(toForm(profile)))
-      .catch(() => setForm(toForm({})));
-  }, [storeId, hasToken, tokenRef]);
-
-  const patch = (next: Partial<FormState>) =>
-    setForm((current) => (current ? { ...current, ...next } : current));
+  const patch = (next: Partial<FormState>) => setDraft((current) => ({ ...current, ...next }));
 
   return (
     <PageShell>
       <PageHeader title="가게 소개·품질 보장" />
       <div className="mx-auto max-w-[720px] px-4 py-4">
-        {!form ? (
+        {failed ? (
+          <ReadFailedState
+            text="가게 소개를 불러오지 못했어요"
+            onRetry={reload}
+            retryLabel="다시 불러오기"
+          />
+        ) : !form ? (
           <LoadingState />
         ) : (
           <div className={STACK}>
