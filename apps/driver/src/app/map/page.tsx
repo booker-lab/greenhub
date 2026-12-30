@@ -4,10 +4,12 @@ import { cn } from '@greenhub/ui/lib/utils';
 import { signOut, useSession } from 'next-auth/react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppButton } from '@/components/app-button';
-import { text, titleH4 } from '@/components/look';
+import { actionBar, card, screenTitle, sectionTitle, text } from '@/components/look';
+import { useDeliveryOrder } from '@/hooks/useDeliveryOrder';
 import { useRevalidateOnReturn } from '@/hooks/useRevalidateOnReturn';
 import { isPreAssignmentOrder, preAssignmentNote } from '@/lib/address-parts';
 import { apiRead } from '@/lib/api';
+import { arrangeDeliveries } from '@/lib/delivery-order';
 import {
   buildDriverListScope,
   shouldPreserveDriverListOnReadError,
@@ -42,6 +44,12 @@ type Order = {
   lat?: number;
   lng?: number;
 };
+
+/** 목록 대신 보이는 안내 카드(배송 목록과 같다). */
+const messageCard = cn(
+  card,
+  'flex min-h-48 flex-col items-center justify-center gap-3 p-[18px] text-center [word-break:keep-all]',
+);
 
 function nearestNeighbor(orders: Order[]): Order[] {
   if (orders.length <= 1) return orders;
@@ -220,15 +228,33 @@ export default function MapPage() {
     };
   }, [session?.user.id, session?.user.role, session?.user.accessToken, sessionStatus, reloadKey]);
 
-  // 보류 주문은 지도 목록에 올리지 않는다(작업 보드에서 다룬다). 머리에 수만 밝힌다.
+  // 보류 주문은 지도 목록에 올리지 않는다(배송 목록에서 다룬다). 머리에 수만 밝힌다.
   const stops = useMemo(() => orders.filter(isMapStop), [orders]);
   const heldCount = countHeldOrders(orders);
+  // 목록이 최신일 때만 빠진 주문을 정한 순서에서 지운다(useDeliveryOrder).
+  const listFresh = hasSuccessfulRead && !authRequired && error === null && !loading && !refreshing;
+  const savedOrder = useDeliveryOrder(
+    session?.user.id,
+    listFresh
+      ? orders.filter((order) => order.status === 'DELIVERING').map((order) => order.id)
+      : null,
+  );
+  // 배송 중은 배송 목록과 같은 순서(기사가 정한 순서, 없으면 주소순)다. 수거 대기만 가까운 곳끼리 잇는다.
   // O(n²) 정렬이라 목록이 바뀔 때만 다시 계산한다.
-  const sorted = useMemo(() => nearestNeighbor(stops), [stops]);
+  const sorted = useMemo(
+    () => [
+      ...arrangeDeliveries(
+        stops.filter((order) => order.status === 'DELIVERING'),
+        savedOrder,
+      ),
+      ...nearestNeighbor(stops.filter((order) => order.status === 'PREPARING')),
+    ],
+    [stops, savedOrder],
+  );
   // 이미 찍어 사진이 올라가기를 기다리는 곳은 배송 목록과 같이 다음 배송지에서 빼고 따로 묶는다. 방금 올라간 곳도
   // 목록을 다시 읽을 때까지 그대로 둔다.
   const uploadingIds = new Set([...pendingPhotoUploadingOrderIds(queued), ...finishedIds]);
-  // 좌표가 없어 정렬 결과는 경로 순서가 아니므로 번호 대신 상태로 묶어 보인다(배송 중 → 수거 대기).
+  // 상태로 묶어 보인다(배송 중 → 사진 올리는 중 → 수거 대기).
   const groups = groupMapStops(sorted, uploadingIds);
   // 주문에는 배송지 좌표가 없으므로 여러 곳 경유 길안내 대신
   // 다음 배송지 1곳만 연다. 유효 좌표가 없으면 주소 검색 링크로 연다.
@@ -238,18 +264,8 @@ export default function MapPage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100dvh' }}>
-      {/* 헤더 */}
-      <header
-        style={{
-          position: 'sticky',
-          top: 0,
-          zIndex: 10,
-          backgroundColor: 'var(--color-bg)',
-          // 머리 아래 선 없이 여백으로 나눈다(작업 보드 머리와 같다, 2026-11-21 사용자 결정).
-          padding: '16px',
-        }}
-      >
-        <h4 className={titleH4}>배송지 지도</h4>
+      <header className="px-[18px] pt-4 pb-3">
+        <h1 className={screenTitle}>배송지 지도</h1>
         <p
           className={cn(text, 'mt-0.5')}
           style={{
@@ -265,31 +281,32 @@ export default function MapPage() {
         {heldCount > 0 && (
           <p
             className={cn(text, 'mt-0.5')}
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-danger)' }}
+            style={{
+              fontSize: 'var(--font-size-sm)',
+              fontWeight: 'var(--fw-bold)',
+              color: 'var(--color-danger)',
+            }}
           >
-            보류 {heldCount}곳은 작업 보드에서 확인해요.
+            보류 {heldCount}곳은 배송 목록에서 확인해요.
           </p>
         )}
+        {/* 지도는 없고 행의 ‘지도’ 링크가 카카오맵에서 주소를 찾는다. 첫 화면에 배송지가 더 보이게 짧게만 안내한다. */}
+        <p
+          className={cn(text, 'mt-2')}
+          style={{
+            fontSize: 'var(--font-size-sm)',
+            color: 'var(--driver-text-muted)',
+            wordBreak: 'keep-all',
+          }}
+        >
+          배송지마다 ‘지도’를 누르면 카카오맵에서 그 주소를 보여 줘요.
+        </p>
       </header>
 
-      {/* 지도는 없고 길안내는 행의 ‘지도’ 링크로 열린다. 첫 화면에 배송지가 더 보이게 한 줄로만 안내한다. */}
-      <p
-        className={cn(text, 'mx-4 mt-3')}
-        style={{
-          fontSize: 'var(--font-size-sm)',
-          color: 'var(--color-text-secondary)',
-          wordBreak: 'keep-all',
-        }}
-      >
-        배송지마다 ‘지도’를 누르면 카카오맵에서 길안내가 열려요.
-      </p>
-
       {/* 배송지 목록(상태 묶음) */}
-      <div style={{ flex: 1, padding: '16px' }}>
+      <main className="flex-1 px-3.5 pb-6">
         {loading ? (
-          <div
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 128 }}
-          >
+          <div className={messageCard}>
             <p
               className={text}
               style={{ fontSize: 'var(--font-size-sm)', color: 'var(--driver-text-muted)' }}
@@ -298,34 +315,32 @@ export default function MapPage() {
             </p>
           </div>
         ) : authRequired ? (
-          <div className="flex h-32 flex-col items-center justify-center gap-2.5">
+          <div className={messageCard}>
             <p
               className={text}
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-danger)' }}
+              style={{ color: 'var(--color-danger)', fontWeight: 'var(--fw-bold)' }}
             >
               로그인이 끝났어요. 다시 로그인해 주세요.
             </p>
-            {/* 같은 토큰으로 다시 조회하면 늘 같은 화면이므로 재조회 버튼 없이 로그인으로 보낸다(작업 보드와 같다). */}
+            {/* 같은 토큰으로 다시 조회하면 늘 같은 화면이므로 재조회 버튼 없이 로그인으로 보낸다(배송 목록와 같다). */}
             <AppButton onClick={() => void signOut({ redirectTo: '/login' })}>
               다시 로그인
             </AppButton>
           </div>
         ) : error && !hasSuccessfulRead ? (
-          <div className="flex h-32 flex-col items-center justify-center gap-2.5">
+          <div className={messageCard}>
             <p
               className={text}
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-danger)' }}
+              style={{ color: 'var(--color-danger)', fontWeight: 'var(--fw-bold)' }}
             >
               {error}
             </p>
-            <AppButton tone="brand-outline" onClick={() => setReloadKey((key) => key + 1)}>
+            <AppButton tone="soft" onClick={() => setReloadKey((key) => key + 1)}>
               다시 시도
             </AppButton>
           </div>
         ) : sorted.length === 0 ? (
-          <div
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 128 }}
-          >
+          <div className={messageCard}>
             <p
               className={text}
               style={{ fontSize: 'var(--font-size-sm)', color: 'var(--driver-text-muted)' }}
@@ -334,7 +349,7 @@ export default function MapPage() {
             </p>
           </div>
         ) : (
-          <div className="flex flex-col gap-2.5">
+          <div className="flex flex-col gap-3">
             {refreshing && (
               <p
                 className={text}
@@ -344,14 +359,14 @@ export default function MapPage() {
               </p>
             )}
             {error && (
-              <div className="flex flex-col items-center justify-center gap-2.5">
+              <div className="flex flex-col items-start gap-3 rounded-[var(--radius)] bg-(--color-danger-surface) p-[18px] text-(--driver-danger-ink) [word-break:keep-all]">
                 <p
                   className={text}
-                  style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-danger)' }}
+                  style={{ fontSize: 'var(--font-size-sm)', fontWeight: 'var(--fw-bold)' }}
                 >
                   {error} (이전 경로 표시 중)
                 </p>
-                <AppButton tone="brand-outline" onClick={() => setReloadKey((key) => key + 1)}>
+                <AppButton tone="soft" onClick={() => setReloadKey((key) => key + 1)}>
                   다시 시도
                 </AppButton>
               </div>
@@ -359,26 +374,16 @@ export default function MapPage() {
             {groups.map((group) => (
               <section
                 key={`${group.status}-${group.label}`}
-                className="flex flex-col gap-2.5"
+                className="flex flex-col gap-3 not-first:mt-2"
                 aria-label={group.label}
               >
-                <h2
-                  className="m-0"
-                  style={{
-                    fontSize: 'var(--font-size-md)',
-                    fontWeight: 'var(--fw-bold)',
-                    color: 'var(--color-text)',
-                    lineHeight: 1.4,
-                  }}
-                >
+                <h2 className={cn(sectionTitle, 'px-1')}>
                   {group.label}
                   <span className="ml-1.5" style={{ fontVariantNumeric: 'tabular-nums' }}>
                     {group.orders.length}
                   </span>
                 </h2>
-                {/* 배송판과 같은 목록: 테두리 상자 없이 행 + 행 사이 선(design-direction.md §6, 2026-11-19 사용자 결정). */}
-                <div>
-                {group.orders.map((order, index) => {
+                {group.orders.map((order) => {
                   // 동·호수(상세 주소)를 앞에 쓴다. 거점은 거점 이름이 앞이다.
                   const addr = mapStopAddressLine(order);
                   // stale(error) 상태에서는 목록 행 지도 링크도 fail-closed로 숨긴다.
@@ -386,13 +391,7 @@ export default function MapPage() {
                   return (
                     <div
                       key={order.id}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 12,
-                        padding: '12px 0',
-                        borderTop: index === 0 ? undefined : 'var(--border)',
-                      }}
+                      className={cn(card, 'flex items-center gap-3 py-4 pr-3.5 pl-[18px]')}
                     >
                       <div style={{ flex: 1, minWidth: 0 }}>
                         {/* 주소는 찾아갈 곳이라 말줄임 없이 낱말 단위로 줄을 바꾼다. */}
@@ -421,17 +420,17 @@ export default function MapPage() {
                         </p>
                       </div>
                       {mapLink && (
-                        // 전화·길 찾기와 같은 회색 면 + 검정 글자, 엄지 44px(초록은 하단 주요 버튼에만).
+                        // 전화·길 찾기와 같은 연초록 면, 누르는 높이 48px.
                         <a
                           href={mapLink.href}
                           target="_blank"
                           rel="noopener noreferrer"
                           aria-label={`${addr} 카카오맵에서 열기`}
-                          className="inline-flex min-h-11 min-w-16 shrink-0 items-center justify-center rounded-full px-4 no-underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                          className="inline-flex min-h-12 min-w-16 shrink-0 items-center justify-center rounded-[14px] px-4 no-underline focus-visible:outline-2 focus-visible:outline-offset-2"
                           style={{
-                            backgroundColor: 'var(--driver-action-surface)',
-                            color: 'var(--color-text)',
-                            fontSize: 'var(--font-size-sm)',
+                            backgroundColor: 'var(--driver-soft)',
+                            color: 'var(--driver-soft-ink)',
+                            fontSize: 'var(--font-size-md)',
                             fontWeight: 'var(--fw-bold)',
                           }}
                         >
@@ -441,22 +440,15 @@ export default function MapPage() {
                     </div>
                   );
                 })}
-                </div>
               </section>
             ))}
           </div>
         )}
-      </div>
+      </main>
 
       {/* 다음 배송지 길안내 버튼: error/stale에서는 fail-closed로 비활성화한다 */}
       {sorted.length > 0 && !loading && !authRequired && !error && hasSuccessfulRead && (
-        <div
-          style={{
-            position: 'sticky',
-            bottom: 'calc(72px + env(safe-area-inset-bottom))',
-            padding: '0 16px 16px',
-          }}
-        >
+        <div className={actionBar}>
           {nextStopLink ? (
             <AppButton
               href={nextStopLink.href}
@@ -479,6 +471,7 @@ export default function MapPage() {
                     fontSize: 'var(--font-size-sm)',
                     color: 'var(--color-danger)',
                     textAlign: 'center',
+                    wordBreak: 'keep-all',
                   }}
                 >
                   다음 배송지 주소가 없어 지도를 열 수 없어요. 목록에서 주소를 확인해 주세요.
@@ -488,8 +481,9 @@ export default function MapPage() {
                   className={text}
                   style={{
                     fontSize: 'var(--font-size-sm)',
-                    color: 'var(--color-text-secondary)',
+                    color: 'var(--driver-text-muted)',
                     textAlign: 'center',
+                    wordBreak: 'keep-all',
                   }}
                 >
                   {stops.some((order) => uploadingIds.has(order.id))
@@ -502,13 +496,7 @@ export default function MapPage() {
         </div>
       )}
       {sorted.length > 0 && error && hasSuccessfulRead && (
-        <div
-          style={{
-            position: 'sticky',
-            bottom: 'calc(72px + env(safe-area-inset-bottom))',
-            padding: '0 16px 16px',
-          }}
-        >
+        <div className={actionBar}>
           <div className="flex flex-col gap-2.5">
             <AppButton fullWidth size="xl" tone="gray" disabled>
               다음 배송지 카카오맵에서 열기
@@ -519,9 +507,10 @@ export default function MapPage() {
                 fontSize: 'var(--font-size-sm)',
                 color: 'var(--color-danger)',
                 textAlign: 'center',
+                wordBreak: 'keep-all',
               }}
             >
-              최신 경로 확인에 실패해 길안내를 열 수 없어요. 다시 시도한 뒤 최신 경로에서 열어
+              최신 배송지를 확인하지 못해 지도를 열 수 없어요. 다시 시도한 뒤 최신 목록에서 열어
               주세요.
             </p>
           </div>

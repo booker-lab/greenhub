@@ -51,6 +51,34 @@ export function isNonRedeliverableDriverHoldReason(reasonCode: string | null): b
 export const PRODUCT_DAMAGED_HOLD_NOTICE =
   '저장하면 이 주문은 다시 배송할 수 없어요. 상품을 가게로 돌려주세요. 판매자가 확인한 뒤 주문을 취소·환불해요.';
 
+/**
+ * 유형을 고르면 "손님에게 보일 사유" 칸에 채우는 문장(Q65). 손님 주문 화면에 "담당자 메모"로 보인다.
+ *
+ * 왜 배송하지 못했는지와 재배송비는 손님 화면의 고정 문구(apps/consumer/src/lib/order-delivery-hold-notice.ts)가
+ * 이미 알린다. 여기에는 그다음 이야기(부탁·사과)만 쓴다. 기사가 했는지 알 수 없는 일(전화했다 등)과 날짜는 쓰지 않는다.
+ */
+export const HOLD_REASON_MESSAGES: Record<DriverHoldReason, string> = {
+  WEATHER: '기다리시게 해 드려 죄송합니다. 날씨를 살펴 안전하게 배송해 드리겠습니다.',
+  ACCESS_UNAVAILABLE: '공동현관으로 들어가는 방법을 고객센터로 알려 주시면 감사하겠습니다.',
+  ADDRESS_ISSUE: '정확한 주소와 동·호수를 고객센터로 알려 주시면 감사하겠습니다.',
+  CUSTOMER_UNREACHABLE: '통화하기 편한 시간이나 다른 연락처를 고객센터로 알려 주시면 감사하겠습니다.',
+  RECEIPT_REFUSED: '상품이나 배송에 불편한 점이 있으셨다면 고객센터로 알려 주세요.',
+  PRODUCT_DAMAGED: '기다리신 상품을 온전히 전해 드리지 못해 진심으로 죄송합니다.',
+};
+
+/** 유형을 바꾼 뒤의 사유 칸. 비었거나 채워 준 문장 그대로면 새 유형의 문장으로 바꾸고, 고친 글은 둔다. */
+export function holdMessageAfterReasonChange(args: {
+  current: string;
+  reasonCode: DriverHoldReason;
+}): string {
+  const current = args.current.trim();
+  const untouched = current === '' || Object.values(HOLD_REASON_MESSAGES).includes(current);
+  return untouched ? HOLD_REASON_MESSAGES[args.reasonCode] : args.current;
+}
+
+/** 저장 응답이 불확실했는데 다시 읽어 보니 보류되지 않았을 때의 안내. */
+export const HOLD_NOT_SAVED_MESSAGE = '아직 보류되지 않았어요. 적은 내용은 그대로 남아 있어요.';
+
 /** 입력칸 값(숫자 또는 문자열)을 재배송비로 읽는다. 0원 이하·숫자 아님은 재배송비 없음(null)이다. */
 export function parseRedeliveryFee(value: string | number): number | null {
   const fee = typeof value === 'number' ? value : Number(value);

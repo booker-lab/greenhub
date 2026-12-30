@@ -184,10 +184,10 @@ test('legacy Storage lifecycle을 건드리지 않는다', () => {
 
 // 새로고침·직접 진입 시 세션을 다시 받는다. 세션 전에 완료를 누르면 upload()가
 // 조용히 반환하므로, 완료 버튼은 세션 준비 전까지 비활성이어야 한다.
-test('완료 버튼은 세션(access token)이 준비되기 전까지 비활성이다', () => {
+test('완료 버튼은 세션(access token)이나 배송표를 받은 기사를 알기 전까지 비활성이다', () => {
   assert.match(
     photoCaptureSource,
-    /const sessionReady = Boolean\(session\?\.user\?\.accessToken\);/,
+    /const sessionReady = Boolean\(session\?\.user\?\.accessToken \|\| savedUserId\);/,
   );
   assert.match(photoCaptureSource, /disabled=\{!captured \|\| uploading \|\| !sessionReady\}/);
 });

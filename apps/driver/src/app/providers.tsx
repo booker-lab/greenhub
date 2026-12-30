@@ -6,9 +6,9 @@ import { getSession, SessionProvider, signOut, useSession } from 'next-auth/reac
 import { useEffect, useRef } from 'react';
 import { PendingPhotoUploader } from '@/app/board/[orderId]/photo/pending-photo-uploader';
 import { AppToaster } from '@/components/app-toaster';
+import { DeliverySheetKeeper } from '@/components/delivery-sheet-keeper';
 import { useFirebaseAuth } from '@/hooks/useFirebaseAuth';
 import { getApiBaseUrl } from '@/lib/api-base-url';
-import { deleteLeftoverDeliverySheet } from '@/lib/delivery-sheet-cleanup';
 import { buildDriverLoginPath } from '@/lib/login-redirect';
 import { probedAccessToken, startSessionKeepAlive } from '@/lib/session-refresh';
 
@@ -106,7 +106,6 @@ export default function Providers({
   children: React.ReactNode;
   session?: Session;
 }) {
-  useEffect(() => deleteLeftoverDeliverySheet(), []);
   return (
     <AppToaster>
       <SessionProvider session={session} refetchOnWindowFocus={false}>
@@ -114,6 +113,8 @@ export default function Providers({
         <SessionAuthorityRecheck />
         {/* 배송 완료 사진 업로드 대기열: 앱이 열려 있는 동안 같은 키·같은 사진으로 다시 올린다(Y3). */}
         <PendingPhotoUploader />
+        {/* 휴대폰에 받아 둔 배송표를 지울 때 지운다(Q149). */}
+        <DeliverySheetKeeper />
         <TokenErrorGuard>{children}</TokenErrorGuard>
       </SessionProvider>
     </AppToaster>

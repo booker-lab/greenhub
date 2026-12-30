@@ -9,6 +9,7 @@
 - 인증은 `docs/specs/api/auth.md`, 주문·결제·상품·정산은 해당 API spec을 함께 본다.
 - 공통 visual token은 `packages/ui`의 현재 구현을 정본으로 본다.
 - 색·글자·모양을 어디에 쓰는지는 `design-standard.md`(2026-10-03 확정 디자인 기준)를 따른다.
+- 판매자·기사·어드민의 일하는 순서와 편의 결정(2026-12-24)은 `work-app-convenience-plan.md`(확정, 구현 중)가 소유한다. 역사 자료가 아니다.
 - 2026-12-23에 시작한 화면 전면 개편은 `ui-redesign-plan.md`(확정, 구현 중)가 소유한다. 이름은 `*-plan.md`지만 역사 자료가 아니다. 새 화면이 `main`에 들어가기 전까지 운영 화면은 `design-standard.md`를 따른다.
 - shadcn/ui 전환용 화면 개편 방향은 `design-direction.md`(부분 확정)이고, 교체 순서·동결·컴포넌트 대응은 `ui-stack-migration-plan.md`(M1~M4 2026-10-30 확정)다. `design-direction.md`에서 확정되지 않은 부분의 시각 계약은 `design-standard.md`다.
 

@@ -5,7 +5,7 @@
  *   로그인 뒤(또는 이미 로그인한 채 `/login`을 열었을 때) 그 경로로 돌려보낸다.
  * - `callbackUrl`은 같은 출처의 앱 경로만 허용한다(열린 리다이렉트 방지). 로그인 화면 자신과
  *   `/api`는 돌아갈 곳이 아니므로 거절한다(`/login?callbackUrl=%2Flogin` 자기 순환 방지).
- *   허용하지 않는 값은 모두 작업 보드(`/board`).
+ *   허용하지 않는 값은 모두 배송 목록(`/board`).
  */
 
 export const DRIVER_DEFAULT_RETURN_PATH = '/board';

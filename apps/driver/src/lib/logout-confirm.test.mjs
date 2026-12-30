@@ -110,15 +110,18 @@ test('올리지 못한 사진이 있는지 모르면(읽는 중·읽기 실패) 
   assert.match(pendingClientSource, /setCount\(unread \? null : entries\.length\)/);
 });
 
-test('명시적 로그아웃은 이 기기의 사진 업로드 대기열을 지우고 제출한다', () => {
+test('명시적 로그아웃은 이 기기의 사진 업로드 대기열과 배송표를 지우고 제출한다', () => {
   assert.match(logoutButtonSource, /usePendingPhotoCount\(\)/);
   // 확인 창: 지운 뒤 제출한다.
   assert.match(
     logoutButtonSource,
-    /void clearPendingPhotoQueue\(\)\.finally\(\(\) =>\s*formRef\.current\?\.requestSubmit\(\),?\s*\);/,
+    /void Promise\.all\(\[clearPendingPhotoQueue\(\), clearDeliverySheet\(\)\]\)\.finally\(\s*\(\) => formRef\.current\?\.requestSubmit\(\),?\s*\);/,
   );
   // 바로 제출(확인 문구 없음·건수를 읽기 전)도 제출과 함께 지운다.
-  assert.match(logoutButtonSource, /onSubmit=\{\(\) => \{\s*void clearPendingPhotoQueue\(\);\s*\}\}/);
+  assert.match(
+    logoutButtonSource,
+    /onSubmit=\{\(\) => \{\s*void clearPendingPhotoQueue\(\);\s*void clearDeliverySheet\(\);/,
+  );
   // 세션 만료로 끝나는 로그아웃(providers)은 대기열을 지우지 않는다(사용자 ID에 묶인 채 멈춤).
   assert.doesNotMatch(providersSource, /clearPendingPhotoQueue/);
 });
