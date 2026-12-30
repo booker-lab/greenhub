@@ -12,6 +12,26 @@ export async function loadFirebaseAuth() {
 }
 
 /**
+ * Firebase 로그인이 끝나기를 기다린다. 화면에 들어오자마자 사진을 고르면 로그인이 아직이라 저장소가 거절한다.
+ * 제한 시간 안에 끝나지 않으면 그냥 돌아가고, 올리기가 실패를 알린다.
+ */
+export async function waitForFirebaseSignIn(timeoutMs = 20_000): Promise<void> {
+  const { auth, onAuthStateChanged } = await loadFirebaseAuth();
+  await new Promise<void>((resolve) => {
+    let unsubscribe: (() => void) | undefined;
+    const done = () => {
+      clearTimeout(timer);
+      unsubscribe?.();
+      resolve();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (user) done();
+    });
+  });
+}
+
+/**
  * 이 탭에 지울 Firebase 로그인 상태가 있을 수 있는지. SDK를 이미 불러왔거나, 탭 세션 저장소
  * (browserSessionPersistence)에 로그인 사용자가 남아 있으면 true다. 없으면 로그아웃 정리를 위해
  * SDK를 불러오지 않는다.

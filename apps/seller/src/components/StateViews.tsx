@@ -60,14 +60,22 @@ export function isUnread(error: string | null, hasLoaded: boolean): boolean {
 }
 
 /** 목록을 읽지 못했을 때의 안내와 다시 시도 버튼. */
-export function ReadFailedState({ text, onRetry }: { text: string; onRetry: () => void }) {
+export function ReadFailedState({
+  text,
+  onRetry,
+  retryLabel = '다시 시도',
+}: {
+  text: string;
+  onRetry: () => void;
+  retryLabel?: string;
+}) {
   return (
     <div role="alert">
       <EmptyState
         text={text}
         action={
           <Button className="h-11" variant="outline-gray" onClick={onRetry}>
-            다시 시도
+            {retryLabel}
           </Button>
         }
       />

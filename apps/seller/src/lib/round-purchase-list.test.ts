@@ -1,10 +1,11 @@
-import type { SaleRoundItem } from '@greenhub/shared';
+import type { SaleRound, SaleRoundItem } from '@greenhub/shared';
 import { describe, expect, it } from 'vitest';
 import {
   buildRoundPurchaseList,
   formatPurchaseReadAt,
   isPurchaseListRound,
   isRoundOrder,
+  needsPurchase,
 } from './round-purchase-list';
 
 function item(
@@ -72,6 +73,26 @@ describe('isPurchaseListRound', () => {
     for (const status of ['DRAFT', 'SCHEDULED', 'COMPLETED', 'CANCELLED'] as const) {
       expect(isPurchaseListRound({ status })).toBe(false);
     }
+  });
+});
+
+describe('needsPurchase', () => {
+  const NOW = Date.parse('2027-01-31T23:10:00.000Z');
+  const round = (deliveryEndAt: string, status: SaleRound['status'] = 'CLOSED') => ({
+    status,
+    schedule: { deliveryEndAt } as SaleRound['schedule'],
+  });
+
+  it('완료하지 않았어도 배송 종료 시각이 지난 회차는 살 꽃에서 뺀다', () => {
+    expect(needsPurchase(round('2027-01-26T00:00:00.000Z'), NOW)).toBe(false);
+    expect(needsPurchase(round('2027-01-31T23:10:00.000Z'), NOW)).toBe(false);
+    expect(needsPurchase(round('2027-02-02T00:00:00.000Z'), NOW)).toBe(true);
+    expect(needsPurchase(round('2027-02-02T00:00:00.000Z', 'COMPLETED'), NOW)).toBe(false);
+  });
+
+  it('배송 종료 시각을 읽지 못하면 빼지 않는다', () => {
+    expect(needsPurchase(round(''), NOW)).toBe(true);
+    expect(needsPurchase(round('모름'), NOW)).toBe(true);
   });
 });
 

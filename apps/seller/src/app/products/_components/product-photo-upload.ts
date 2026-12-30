@@ -9,6 +9,7 @@ export function createProductPhotoUpload(storeId: string) {
   const sdk = Promise.all([
     import('firebase/storage'),
     import('@/lib/firebase').then((m) => m.getFirebaseStorage()),
+    import('@/lib/firebase-lazy').then((m) => m.waitForFirebaseSignIn()),
   ]);
   // 올릴 사진이 하나도 없으면 아무도 기다리지 않는다. 실패는 사진마다 알린다.
   sdk.catch(() => {});
