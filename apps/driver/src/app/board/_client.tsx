@@ -10,10 +10,18 @@ import { actionBar, card, screenTitle, sectionTitle, text } from '@/components/l
 import OrderCard, { type DriverListOrder, type OrderRowSelection } from '@/components/OrderCard';
 import { PendingPhotoBadge, PendingPhotoBadgeProvider } from '@/components/pending-photo-notice';
 import { useDeliveryOrder } from '@/hooks/useDeliveryOrder';
+import { useNightNoticeRefresh } from '@/hooks/useNightNoticeRefresh';
 import { apiFetch, apiRead } from '@/lib/api';
 import { groupDeliveringOrders, takeDeliveringFirstScreen } from '@/lib/delivering-groups';
 import { isSameSeoulDay } from '@/lib/delivery-day';
 import { arrangeDeliveries, clearDeliveryOrder, saveDeliveryOrder } from '@/lib/delivery-order';
+import {
+  beginSheetCopy,
+  useDeliverySheet,
+  useDeliverySheetSync,
+} from '@/lib/delivery-sheet/client';
+import { isSheetStopFinished, toSheetOrder } from '@/lib/delivery-sheet/policy';
+import type { SheetTicket } from '@/lib/delivery-sheet/store';
 import {
   buildDriverListScope,
   shouldPreserveDriverListOnReadError,
@@ -24,6 +32,11 @@ import { readDriverSummaryCompletedToday } from '@/lib/driver-summary';
 import { groupPreparingOrders, takePreparingFirstScreen } from '@/lib/preparing-groups';
 import { BatchPickupConfirmDialog } from './_components/BatchPickupConfirmDialog';
 import { DeliveryReorder } from './_components/DeliveryReorder';
+import {
+  DeliverySheetBoundary,
+  DeliverySheetCard,
+  DeliverySheetScreen,
+} from './_components/DeliverySheet';
 import {
   BATCH_PICKUP_TARGET_STATUS,
   type BatchPickupFailure,
@@ -41,6 +54,7 @@ import {
 } from './_lib/batch-pickup';
 import {
   AppLink,
+  closeInPlace,
   InsideListProvider,
   OpenOrderProvider,
   pushInPlace,
@@ -49,8 +63,15 @@ import {
   useInPlaceParams,
   useOpenOrderClick,
 } from './_lib/in-place-navigation';
-import { openOrderHref, readOpenOrderId } from './_lib/in-place-path';
+import {
+  isSheetOpen,
+  openOrderHref,
+  openSheetHref,
+  openSheetPhotoHref,
+  readOpenOrderId,
+} from './_lib/in-place-path';
 import { type BoardTab, landingBoardTab } from './_lib/landing-tab';
+import { toListPreviewOrder } from './_lib/list-preview-order';
 import { OrderDetail } from './[orderId]/order-detail';
 import {
   dismissPendingPhoto,
@@ -95,7 +116,9 @@ export default function BoardClient() {
   const [landingTab, setLandingTab] = useState<BoardTab | null>(null);
   const tab = requestedTab ?? landingTab ?? 'preparing';
   // 앱 안에서 연 주문 상세·촬영 화면(주소로 안다). 이 화면은 떠 있는 채로 목록 대신 상세를 그린다.
-  const openOrderId = readOpenOrderId(useInPlaceParams());
+  const inPlaceParams = useInPlaceParams();
+  const openOrderId = readOpenOrderId(inPlaceParams);
+  const sheetRequested = isSheetOpen(inPlaceParams);
 
   const [preparing, setPreparing] = useState<DriverListOrder[]>([]);
   const [delivering, setDelivering] = useState<DriverListOrder[]>([]);
@@ -124,6 +147,7 @@ export default function BoardClient() {
   const [batchMode, setBatchMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [batchConfirmOpen, setBatchConfirmOpen] = useState(false);
+  useNightNoticeRefresh(batchConfirmOpen);
   const [batchRunning, setBatchRunning] = useState(false);
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
   const [batchReport, setBatchReport] = useState<BatchReport | null>(null);
@@ -196,6 +220,10 @@ export default function BoardClient() {
     listScrollRef.current = window.scrollY;
     pushInPlace(openOrderHref(window.location.href, orderId));
   };
+  // 배송표(Q149)와 그 안의 촬영 화면도 같은 방법으로 연다.
+  const openSheet = () => pushInPlace(openSheetHref(window.location.href));
+  const openSheetPhoto = (orderId: string) =>
+    pushInPlace(openSheetPhotoHref(window.location.href, orderId));
   // 열면 상세 맨 위부터, 닫으면 보던 자리에서 목록을 다시 읽는다(실패하면 받아 둔 목록이 남는다).
   const wasOrderOpenRef = useRef(false);
   useLayoutEffect(() => {
@@ -204,10 +232,23 @@ export default function BoardClient() {
       window.scrollTo(0, 0);
     } else if (wasOrderOpenRef.current) {
       wasOrderOpenRef.current = false;
-      window.scrollTo(0, listScrollRef.current);
+      // 배송표에서 연 촬영 화면을 닫으면 지금 갈 집이 맨 위에 있다.
+      window.scrollTo(0, sheetRequested ? 0 : listScrollRef.current);
       setReloadKey((key) => key + 1);
     }
-  }, [openOrderId]);
+  }, [openOrderId, sheetRequested]);
+
+  const retry = () => setReloadKey((key) => key + 1);
+
+  // 오늘 배송표(Q149): 읽은 목록을 통째로 휴대폰에 베껴 둔다. 실패해도 이 목록에는 영향이 없다.
+  const { sheet, status: sheetStatus } = useDeliverySheet(session?.user.id ?? null);
+  const sheetSync = useDeliverySheetSync({
+    userId: session?.user.id,
+    token: session?.user.accessToken,
+    reading: loading || refreshing,
+    reload: retry,
+  });
+  const receiveSheet = sheetSync.receive;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reloadKey is an intentional manual-refresh trigger for the error-state retry button
   useEffect(() => {
@@ -272,7 +313,12 @@ export default function BoardClient() {
     setAuthRequired(false);
     setError(null);
 
-    apiRead('/driver/orders', token, { signal: controller.signal })
+    let sheetTicket: SheetTicket | null = null;
+    beginSheetCopy()
+      .then((ticket) => {
+        sheetTicket = ticket;
+        return apiRead('/driver/orders', token, { signal: controller.signal });
+      })
       .then(async (response) => {
         if (!response.ok) throw toDriverListReadError(response.status);
         const payload: unknown = await response.json();
@@ -287,6 +333,7 @@ export default function BoardClient() {
             (order) => order.status === 'DELIVERING' || order.status === 'DELIVERY_HELD',
           ),
         );
+        receiveSheet(sheetTicket, orders);
         hasSuccessfulReadRef.current = true;
         setHasSuccessfulRead(true);
         setError(null);
@@ -339,8 +386,6 @@ export default function BoardClient() {
       controller.abort();
     };
   }, [session?.user.id, session?.user.role, session?.user.accessToken, sessionStatus, reloadKey]);
-
-  const retry = () => setReloadKey((key) => key + 1);
 
   // 사진 업로드 대기열(Y3): 배송 중 행에는 배지, 목록에 배송 중으로 없는 주문의 사진은 위쪽 안내로 보인다.
   // 목록을 읽지 못했으면(오프라인 등) 모든 사진을 안내에 보인다. 읽는 중에는 보이지 않는다.
@@ -515,14 +560,52 @@ export default function BoardClient() {
   }
 
   if (openOrderId !== null) {
+    // 목록을 읽지 못했어도 배송표에서 연 집은 받아 둔 값으로 열어 사진을 찍게 한다.
+    const sheetStop = sheetRequested
+      ? sheet?.stops.find(
+          (stop) => stop.orderId === openOrderId && !isSheetStopFinished(stop.marks),
+        )
+      : null;
     return (
       <InsideListProvider value={true}>
         <OrderDetail
           key={openOrderId}
           orderId={openOrderId}
-          listOrder={[...preparing, ...delivering].find((order) => order.id === openOrderId)}
+          listOrder={
+            [...preparing, ...delivering].find((order) => order.id === openOrderId) ??
+            (sheetStop && (toSheetOrder(sheetStop) as unknown as DriverListOrder))
+          }
         />
       </InsideListProvider>
+    );
+  }
+
+  if (sheetRequested && session?.user.id) {
+    const closeSheet = () => closeInPlace('/board?tab=delivering');
+    return (
+      <DeliverySheetBoundary
+        fallback={
+          <main className="px-3.5 pt-4">
+            <BoardMessage message="배송표를 열지 못했어요.">
+              <AppButton onClick={closeSheet}>배송 목록으로</AppButton>
+            </BoardMessage>
+          </main>
+        }
+      >
+        <DeliverySheetScreen
+          sheet={sheet}
+          status={sheetStatus}
+          userId={session.user.id}
+          photos={pendingPhotos.current}
+          sync={sheetSync}
+          footer={
+            <AppButton tone="card" size="md" fullWidth onClick={closeSheet}>
+              배송 목록으로
+            </AppButton>
+          }
+          onPhoto={openSheetPhoto}
+        />
+      </DeliverySheetBoundary>
     );
   }
 
@@ -605,6 +688,17 @@ export default function BoardClient() {
                 </TextButton>
               </div>
             )}
+            {tab === 'delivering' && hasSuccessfulRead && !authRequired && (
+              <DeliverySheetBoundary>
+                <DeliverySheetCard
+                  sheet={sheet}
+                  status={sheetStatus}
+                  listed={delivering.filter((order) => toListPreviewOrder(order)).length}
+                  sync={sheetSync}
+                  onOpen={openSheet}
+                />
+              </DeliverySheetBoundary>
+            )}
             {loading ? (
               <BoardMessage>주문을 불러오고 있어요</BoardMessage>
             ) : authRequired ? (
@@ -619,6 +713,7 @@ export default function BoardClient() {
                 <AppButton tone="soft" onClick={retry}>
                   다시 시도
                 </AppButton>
+                {sheet && <AppButton onClick={openSheet}>받아 둔 배송표 열기</AppButton>}
               </BoardMessage>
             ) : error && hasSuccessfulRead ? (
               orders.length === 0 ? (

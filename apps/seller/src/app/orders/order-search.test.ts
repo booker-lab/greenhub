@@ -3,6 +3,7 @@ import {
   canSayNoOrders,
   filterOrdersBySearch,
   matchesOrderSearch,
+  readArchiveSearch,
   serverSearchQuery,
 } from './order-search';
 
@@ -62,12 +63,32 @@ describe('filterOrdersBySearch', () => {
 });
 
 describe('맞는 주문이 없다고 말하기', () => {
-  const read = { found: 0, loading: false, readFailed: false, search: null };
+  const read = {
+    found: 0,
+    loading: false,
+    readFailed: false,
+    archiveSearch: 'off',
+    search: null,
+  } as const;
 
   it('모두 읽고도 찾지 못했을 때만 말한다', () => {
     expect(canSayNoOrders(read)).toBe(true);
     expect(canSayNoOrders({ ...read, search: { searching: false, error: false } })).toBe(true);
     expect(canSayNoOrders({ ...read, found: 1 })).toBe(false);
+  });
+
+  it('끝난 주문을 끝까지 받아 찾아본 뒤에만 말한다', () => {
+    expect(canSayNoOrders({ ...read, archiveSearch: 'done' })).toBe(true);
+    expect(canSayNoOrders({ ...read, archiveSearch: 'searching' })).toBe(false);
+    expect(canSayNoOrders({ ...read, archiveSearch: 'failed' })).toBe(false);
+
+    const archive = { loaded: true, hasMore: false, loading: false, error: null };
+    expect(readArchiveSearch(false, archive)).toBe('off');
+    expect(readArchiveSearch(true, archive)).toBe('done');
+    expect(readArchiveSearch(true, { ...archive, loaded: false })).toBe('searching');
+    expect(readArchiveSearch(true, { ...archive, hasMore: true })).toBe('searching');
+    expect(readArchiveSearch(true, { ...archive, loading: true })).toBe('searching');
+    expect(readArchiveSearch(true, { ...archive, error: '서버 오류' })).toBe('failed');
   });
 
   it('읽는 중이거나 읽기에 실패했으면 말하지 않는다', () => {

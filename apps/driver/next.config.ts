@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 import withPWA from "@ducanh2912/next-pwa";
 import bundleAnalyzer from "@next/bundle-analyzer";
+import { DELIVERY_SHEET_ENABLED, OFFLINE_SHEET_PATH } from "./src/lib/delivery-sheet/offline-path";
 
 const withBundleAnalyzer = bundleAnalyzer({
   enabled: process.env.ANALYZE === "true",
@@ -81,7 +82,49 @@ function resolveApiOrigin(): string {
   }
 }
 
+/** 로그인 검사 화면의 문서를 이만큼 기다려도 받지 못하면 신호가 없는 것과 같이 배송표를 대신 보인다. */
+const DOCUMENT_TIMEOUT_SECONDS = 12;
+
 const apiOriginPattern = new RegExp(`^${escapeRegExp(resolveApiOrigin())}/`);
+
+// 로그인 검사 화면(/board·/map·/profile)의 문서.
+// 문서를 받지 못하거나 신호가 약해 오래 오지 않으면 받아 둔 배송표 화면(fallbacks.document)을 대신 보인다.
+// 기다리는 시간을 정할 수 있는 규칙이 NetworkFirst뿐이라 이것을 쓰되, 응답은 저장하지 않고(cacheWillUpdate) 저장된
+// 것을 찾는 자리에서 늘 그 화면을 준다. self.fallback은 next-pwa가 sw.js에 넣는 함수다.
+// 화면 안 이동(RSC)은 아래 규칙대로 기다리는 시간을 정하지 않는다. 끊으면 Next가 보던 화면을 버리고 문서를 새로 연다.
+const documentRule = {
+  urlPattern: ({
+    sameOrigin,
+    url,
+    request,
+  }: {
+    sameOrigin: boolean;
+    url: URL;
+    request: Request;
+  }) =>
+    sameOrigin &&
+    request.mode === 'navigate' &&
+    /^\/(?:board|map|profile)(?:\/|$)/.test(url.pathname),
+  handler: 'NetworkFirst' as const,
+  options: {
+    cacheName: 'driver-protected-documents-never-stored',
+    networkTimeoutSeconds: DOCUMENT_TIMEOUT_SECONDS,
+    plugins: [
+      {
+        // 서버가 오류 화면(5xx)을 주어도 받지 못한 것과 같이 배송표를 보인다. 화면 이동(document)에만 쓰는 규칙이다.
+        fetchDidSucceed: async ({ response }: { response: Response }) => {
+          if (response.status >= 500) throw new Error(`document ${response.status}`);
+          return response;
+        },
+        cacheWillUpdate: async () => null,
+        cachedResponseWillBeUsed: async ({ request }: { request: Request }) =>
+          (self as unknown as { fallback: (request: Request) => Promise<Response> }).fallback(
+            request,
+          ),
+      },
+    ],
+  },
+};
 
 export const networkOnlyRuntimeCaching = [
   // 배송 사진(손님 문 앞 사진)은 15분 서명 URL로 Storage에서 직접 받는다. 이 규칙이 없으면 기본
@@ -120,7 +163,8 @@ export const networkOnlyRuntimeCaching = [
   },
   // 로그인 검사 화면(/board·/map·/profile)의 문서·RSC 응답에는 루트 layout이 넘긴 세션(API 토큰
   // 포함)이 실린다. 기본 "pages"·"pages-rsc" NetworkFirst 규칙이 이를 기기에 남기지 않게 한다.
-  // 이 화면은 API 조회 없이는 쓸 수 없어 오프라인 캐시로 얻는 것이 없다.
+  // 화면 문서는 아래 documentRule이 먼저 받는다.
+  ...(DELIVERY_SHEET_ENABLED ? [documentRule] : []),
   {
     urlPattern: ({ sameOrigin, url }: { sameOrigin: boolean; url: URL }) =>
       sameOrigin && /^\/(?:board|map|profile)(?:\/|$)/.test(url.pathname),
@@ -147,6 +191,10 @@ export default withBundleAnalyzer(withPWA({
   disable: process.env.NODE_ENV === "development",
   // 위 NetworkOnly 규칙을 앞에 두고, 정적 자산 등 나머지 기본 규칙은 그대로 유지한다
   extendDefaultRuntimeCaching: true,
+  // 첫 주소(/)는 /board로 보내기만 한다. 그 응답을 저장하면 신호가 없을 때 배송표 대신 빈 화면이 나온다.
+  cacheStartUrl: false,
+  dynamicStartUrl: false,
+  ...(DELIVERY_SHEET_ENABLED && { fallbacks: { document: OFFLINE_SHEET_PATH } }),
   workboxOptions: {
     exclude: precacheExclude,
     runtimeCaching: networkOnlyRuntimeCaching,

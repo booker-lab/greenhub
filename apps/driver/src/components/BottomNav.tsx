@@ -74,6 +74,7 @@ export default function BottomNav() {
 
   return (
     <nav
+      className="flex justify-center"
       style={{
         position: 'fixed',
         bottom: 0,
@@ -84,8 +85,6 @@ export default function BottomNav() {
         boxShadow: 'var(--driver-bar-shadow)',
         height: 'calc(72px + env(safe-area-inset-bottom))',
         paddingBottom: 'env(safe-area-inset-bottom)',
-        display: 'flex',
-        justifyContent: 'center',
       }}
     >
       <div style={{ maxWidth: 480, width: '100%', display: 'flex' }}>

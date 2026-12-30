@@ -97,7 +97,7 @@ describe('오늘 보일 회차 순서', () => {
       round('cancelled', 'CANCELLED'),
     ];
     const orders = [{ roundId: 'closed-late' }, { roundId: 'closed-soon' }, { roundId: null }];
-    expect(orderTodayRounds(rounds, orders).map(({ id }) => id)).toEqual([
+    expect(orderTodayRounds(rounds, orders, AUCTION).map(({ id }) => id)).toEqual([
       'closed-soon',
       'closed-late',
       'closed-empty',
@@ -105,6 +105,33 @@ describe('오늘 보일 회차 순서', () => {
       'open-late',
       'scheduled',
     ]);
+  });
+
+  describe('보류가 남은 채 배송이 끝난 지난 회차', () => {
+    const now = Date.parse('2027-01-31T23:10:00.000Z');
+    const schedule = (day: string) => ({
+      deliveryStartAt: `${day}T00:00:00+09:00`,
+      deliveryEndAt: `${day}T09:00:00+09:00`,
+    });
+    const past = round('past', 'CLOSED', schedule('2027-01-26'));
+    const next = round('next', 'CLOSED', schedule('2027-02-02'));
+    const orders = [{ roundId: 'past' }, { roundId: 'next' }];
+    const order = (...rounds: TodayRound[]) =>
+      orderTodayRounds(rounds, orders, now).map(({ id }) => id);
+
+    it('살 꽃이 있는 새 회차 뒤로 간다', () => {
+      expect(order(past, next)).toEqual(['next', 'past']);
+    });
+
+    it('마감한 새 회차가 없으면 지금처럼 맨 앞이다', () => {
+      expect(order(past)).toEqual(['past']);
+      expect(order(round('open', 'OPEN'), past)).toEqual(['past', 'open']);
+    });
+
+    it('배송 종료 시각을 읽지 못하면 순서를 바꾸지 않는다', () => {
+      const unknown = { ...past, schedule: { ...past.schedule, deliveryEndAt: '' } };
+      expect(order(next, unknown)).toEqual(['past', 'next']);
+    });
   });
 
   it('취소를 처리하는 중인 회차는 고르지 않는다', () => {
@@ -120,7 +147,7 @@ describe('오늘 보일 회차 순서', () => {
         completedAt: null,
       },
     );
-    expect(orderTodayRounds([cancelling], [{ roundId: 'a' }])).toEqual([]);
+    expect(orderTodayRounds([cancelling], [{ roundId: 'a' }], AUCTION)).toEqual([]);
   });
 });
 

@@ -49,7 +49,12 @@ import {
   type OrderGroup,
   tabOfScope,
 } from './_constants';
-import { canSayNoOrders, isOrderSearch, serverSearchQuery } from './order-search';
+import {
+  canSayNoOrders,
+  isOrderSearch,
+  readArchiveSearch,
+  serverSearchQuery,
+} from './order-search';
 import { buildOrdersRoundFilterUrl, readOrdersDeepLink } from './orders-deep-link';
 import {
   currentStatusOption,
@@ -122,9 +127,11 @@ export default function OrdersPage() {
     },
   );
   const searching = isOrderSearch(deferredSearchQuery);
-  // 검색은 모든 탭에서 찾으므로 끝난 주문도 받는다. 회차 필터가 있으면 이미 그 회차 주문을 다 받았다.
+  // 검색은 모든 탭에서 찾으므로 끝난 주문도 끝까지 받는다. 회차 필터가 있으면 이미 그 회차 주문을 다 받았다.
   const archiveView = !roundFilter && (isArchiveTab(scope) || searching);
-  const archive = useOrderArchive(storeId, archiveView);
+  const searchesArchive = searching && !roundFilter;
+  const archive = useOrderArchive(storeId, archiveView, searchesArchive);
+  const archiveSearch = readArchiveSearch(searchesArchive, archive);
   const { loading, refreshing, error } = base;
   // 한 번도 읽지 못했으면 0건이 아니라 모르는 것이라 건수를 쓰지 않는다.
   const unread = isUnread(error, base.hasLoaded);
@@ -275,10 +282,11 @@ export default function OrdersPage() {
 
   // 전화번호·주소로 찾지 못했으면 검색에 맞는 주문이 몇 건인지 모른다.
   const countUnknown = unread || (searching && serverSearch.error);
+  // 끝난 주문을 덜 받았으면 끝난 주문 건수를 쓰지 않는다. 검색 중에 찾은 건수는 다 받기 전에도 보인다.
+  const hidesCount = (group: OrderGroup) =>
+    archiveCountsIncomplete && isArchiveTab(group) && !(searching && scopedGroupCounts[group] > 0);
   const groupCount = (group: OrderGroup) =>
-    countUnknown || (archiveCountsIncomplete && isArchiveTab(group))
-      ? undefined
-      : scopedGroupCounts[group];
+    countUnknown || hidesCount(group) ? undefined : scopedGroupCounts[group];
   const statusOption = currentStatusOption(activeTab, statusFilter);
   // 검색 중에는 탭·상태·날짜 조건을 쓰지 않으므로 켜진 조건으로도 보이지 않는다.
   const activeFilters = [
@@ -454,13 +462,13 @@ export default function OrdersPage() {
         {archiveView && archive.error && (
           <ErrorState
             text={
-              archive.loaded
-                ? '끝난 주문을 더 불러오지 못했습니다.'
-                : searching
-                  ? '끝난 주문에서는 찾지 못했어요. 할 일과 배송 중 주문에서만 찾은 결과예요.'
+              searching
+                ? '완료·취소한 주문은 아직 다 못 찾았어요.'
+                : archive.loaded
+                  ? '끝난 주문을 더 불러오지 못했습니다.'
                   : '끝난 주문을 불러오지 못했습니다.'
             }
-            onRetry={archive.loaded ? archive.loadMore : archive.refresh}
+            onRetry={archive.retry}
           />
         )}
 
@@ -500,6 +508,7 @@ export default function OrdersPage() {
           found: filteredOrders.length,
           loading: listLoading || blocked,
           readFailed: error !== null || (archiveView && Boolean(archive.error)),
+          archiveSearch,
           search: searching ? serverSearch : null,
         }) && (
           <EmptyState
@@ -529,18 +538,12 @@ export default function OrdersPage() {
           </div>
         )}
 
-        {searching && archivePending && !listLoading && (
+        {archiveSearch === 'searching' && (
           <p aria-live="polite" className="m-0 px-1 text-sm text-muted-foreground">
-            끝난 주문에서도 찾는 중이에요…
+            완료·취소한 주문에서도 찾고 있어요…
           </p>
         )}
-        {searching && archiveView && archive.loaded && archive.hasMore && (
-          <p className="m-0 px-1 text-center text-sm break-keep text-muted-foreground">
-            끝난 주문의 이름과 주문번호는 최근 {archive.orders.length.toLocaleString()}건에서만
-            찾았어요. 더 오래된 주문은 아래 버튼을 눌러 이어서 찾아 주세요.
-          </p>
-        )}
-        {archiveView && archive.loaded && archive.hasMore && (
+        {archiveView && !searching && archive.loaded && archive.hasMore && (
           <Button
             variant="outline-gray"
             className="h-11 self-center"
@@ -548,11 +551,7 @@ export default function OrdersPage() {
             disabled={archive.loading}
             aria-busy={archive.loading}
           >
-            {archive.loading
-              ? '불러오는 중...'
-              : searching
-                ? '더 오래된 주문에서 찾기'
-                : '지난 주문 더 보기'}
+            {archive.loading ? '불러오는 중...' : '지난 주문 더 보기'}
           </Button>
         )}
       </div>

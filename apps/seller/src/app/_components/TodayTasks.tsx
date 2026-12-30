@@ -32,6 +32,7 @@ export interface HomeReadState {
 export function TodayTasks({
   orders,
   ordersReady,
+  rounds,
   products,
   productsError,
   productsTrustworthy,
@@ -45,6 +46,7 @@ export function TodayTasks({
   orders: Order[];
   /** 지금 주문을 아는지. 받기 전이거나 다시 읽지 못했으면 할 일이 없다고 말하지 않는다(안내는 화면이 맡는다). */
   ordersReady: boolean;
+  rounds: readonly SaleRound[];
   products: Product[];
   productsError: string | null;
   productsTrustworthy: boolean;
@@ -62,6 +64,7 @@ export function TodayTasks({
   const inactiveCount = productsTrustworthy ? products.filter((p) => !p.isActive).length : 0;
   const tasks = buildTodayTasks({
     orders,
+    rounds,
     openIssueCount,
     unreadableIssueCount,
     inactiveCount,
@@ -129,7 +132,12 @@ export function TodayTasks({
               href={task.href}
               className="flex min-h-11 items-center justify-between gap-3 border-0 border-solid border-(--color-border) py-2 text-foreground no-underline [&+a]:border-t"
             >
-              <span className="break-keep tabular-nums">{task.label}</span>
+              <span className="break-keep tabular-nums">
+                {task.label}
+                {task.detail && (
+                  <span className="block text-sm text-muted-foreground">{task.detail}</span>
+                )}
+              </span>
               <ChevronRight className="size-5 shrink-0 text-muted-foreground" aria-hidden />
             </Link>
           ))}

@@ -33,6 +33,7 @@ import {
   text,
 } from '@/components/look';
 import { apiFetch } from '@/lib/api';
+import type { SheetHoldStep } from '@/lib/delivery-sheet/store';
 import {
   CUSTOMER_FEE_PAYMENT_NOTICE,
   customerResponsibleFeeNotice,
@@ -82,8 +83,12 @@ interface DeliveryHoldModalProps {
   // modal open 이후 authority 이동을 감지하기 위한 최소 prop. version이 아닌
   // 현재 order status만으로 hold command 허용 범위를 판정한다.
   orderStatus: string;
+  // parent의 최신 상태 조회. 'known'이 아니면(읽는 중·읽지 못함) 적은 내용은 두고 저장만 막는다.
+  statusRead: 'known' | 'reading' | 'failed';
   onClose: () => void;
   onLoading: (loading: boolean) => void;
+  /** 보류를 보냈다·서버가 받았다·분명히 거절했다(4xx). at은 보낸 때다. 결과를 모르면 sent로 끝난다. */
+  onHold?: (step: SheetHoldStep, at: number) => void;
   onSaved?: () => void;
   // stale/403/409 수렴용 authoritative reread 트리거. 같은 hold command를
   // 자동 재전송하지 않고 parent의 fresh GET으로 수렴한다.
@@ -112,6 +117,12 @@ export function isHoldCommandAllowedStatus(status: string): boolean {
 // "실패했으니 다시 제출"이 아니라 상태 재확인을 안내한다.
 export const HOLD_STALE_CONVERGENCE_MESSAGE =
   '이미 상태가 바뀌었을 수 있어요. 최신 상태를 다시 확인할게요.';
+/** 위 확인이 끝났고 아직 보류할 수 있는 상태다. */
+export const HOLD_STATUS_CONFIRMED_MESSAGE =
+  '보류하지 못했어요. 아직 배송 중이에요. 내용을 보고 다시 저장해 주세요.';
+/** 위 확인을 하지 못했다. 상세 화면의 "다시 확인"으로 최신 상태를 읽기 전에는 저장할 수 없다. */
+export const HOLD_STATUS_UNREAD_MESSAGE =
+  "최신 상태를 확인하지 못했어요. 창을 닫고 '다시 확인'을 눌러 주세요. 적은 내용은 남아 있어요.";
 
 // HOLD ACK-uncertain(B/C/F/G/H) convergence contract (NO_RESEND + AUTHORITATIVE_GET).
 // 같은 HOLD를 자동 재전송하지 않고 parent authoritative GET으로 수렴한다.
@@ -127,8 +138,10 @@ export function DeliveryHoldModal({
   orderId,
   storeId,
   orderStatus,
+  statusRead,
   onClose,
   onLoading,
+  onHold,
   onSaved,
   onConvergence,
   onUncertainConvergence,
@@ -191,6 +204,14 @@ export function DeliveryHoldModal({
     if (opened) setError('');
   }, [opened]);
 
+  // 보류가 거절된 뒤 다시 읽은 결과를 알린다.
+  useEffect(() => {
+    if (statusRead !== 'known') return;
+    setError((shown) =>
+      shown === HOLD_STALE_CONVERGENCE_MESSAGE ? HOLD_STATUS_CONFIRMED_MESSAGE : shown,
+    );
+  }, [statusRead]);
+
   // 유형·입력값이 바뀌면 이전 제출 오류는 지금 입력과 맞지 않으므로 지운다(D-15).
   function changeReason(value: string) {
     const next = value as HoldReason;
@@ -219,6 +240,7 @@ export function DeliveryHoldModal({
   async function submit() {
     // C3: 진행 중인 submit이 있으면 두 번째 PATCH를 dispatch하지 않는다.
     if (submittingRef.current) return;
+    if (statusRead !== 'known') return;
     // modal open 이후 authority가 이동했다면 stale form을 그대로 submit하지 않는다.
     // dispatch 0회, form reset, convergence reread 유도 후 닫는다.
     if (!isHoldCommandAllowedStatus(orderStatus)) {
@@ -255,6 +277,8 @@ export function DeliveryHoldModal({
     setError('');
     submittingRef.current = true;
     onLoading(true);
+    const sentAt = Date.now();
+    onHold?.('sent', sentAt);
     try {
       const response = await apiFetch(
         `/stores/${apiPathSegment(storeId)}/orders/${apiPathSegment(orderId)}/delivery-hold`,
@@ -265,6 +289,7 @@ export function DeliveryHoldModal({
         },
       );
       if (!response.ok) {
+        if (response.status < 500) onHold?.('rejected', sentAt);
         // 401은 envelope code와 무관하게 authority loss다. modal 내부 표시로
         // 끝나지 않고 parent clear + AUTH_ERROR + modal reset/close로 수렴한다.
         if (response.status === 401) {
@@ -333,6 +358,7 @@ export function DeliveryHoldModal({
         onClose();
         return;
       }
+      onHold?.('saved', sentAt);
       resetHoldFormFields();
       setError('');
       onClose();
@@ -460,7 +486,11 @@ export function DeliveryHoldModal({
                   setNextDeliveryAt(event.currentTarget.value);
                 }}
               />
-              {error && <p className={`${text} text-ui-red`}>{error}</p>}
+              {(statusRead === 'failed' || error) && (
+                <p role="status" className={`${text} text-ui-red`} style={keepWords}>
+                  {statusRead === 'failed' ? HOLD_STATUS_UNREAD_MESSAGE : error}
+                </p>
+              )}
               <div className={dialogActions}>
                 <AppButton tone="default" size="md" onClick={onClose} disabled={loading}>
                   취소
@@ -470,7 +500,7 @@ export function DeliveryHoldModal({
                   size="md"
                   onClick={submit}
                   loading={loading}
-                  disabled={loading || responsibilityFeeHint !== null}
+                  disabled={loading || statusRead !== 'known' || responsibilityFeeHint !== null}
                 >
                   보류하기
                 </AppButton>

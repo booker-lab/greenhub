@@ -25,6 +25,8 @@ export async function apiFetch(
     `${getApiBaseUrl()}${path}`,
     {
       ...init,
+      // 응답에 손님 주소·전화가 있다. 브라우저가 디스크에 따로 남기지 않게 한다.
+      cache: 'no-store',
       headers: {
         ...(!isFormData ? { 'Content-Type': 'application/json' } : {}),
         Authorization: `Bearer ${token}`,

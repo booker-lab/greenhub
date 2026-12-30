@@ -10,6 +10,7 @@ import { text } from '@/components/look';
 import { Spinner } from '@/components/spinner';
 import { useRevalidateOnReturn } from '@/hooks/useRevalidateOnReturn';
 import { apiFetch, apiRead } from '@/lib/api';
+import { randomUuid } from '@/lib/random-uuid';
 import {
   readDriverDetailBackContext,
   resolveDriverDetailBackAction,
@@ -72,6 +73,11 @@ type PhotoCaptureScreenProps = PhotoCaptureProps & {
   order?: unknown;
   /** 상세 조회가 "없는 주문"(404: 끝났거나 다른 기사가 맡음)으로 끝났는가. */
   orderMissing?: boolean;
+  /**
+   * 신호가 없어 로그인을 확인하지 못한 배송표에서 열었을 때, 배송표를 받은 기사 ID. 찍은 사진을 이 기사의 대기열에
+   * 저장하고, 같은 기사의 로그인이 확인되면 올린다. 로그인이 있으면 쓰지 않는다.
+   */
+  savedUserId?: string;
 };
 
 // 다크 모드(D5): 촬영 화면은 두 구성 모두 검정 바탕(#000)이므로 그 위 글자·셔터 면은 흰색으로 고정한다(--color-bg는 어둠에서 어두워진다).
@@ -178,13 +184,14 @@ export function PhotoCaptureScreen({
   mode,
   order,
   orderMissing = false,
+  savedUserId,
 }: PhotoCaptureScreenProps) {
   const insideDetail = order !== undefined;
   const isRoundDirect = mode === 'round-direct';
   const { data: session } = useSession();
   // 새로고침·직접 진입 등으로 세션을 다시 받는 동안에는 완료 버튼을 막는다
   // (세션 없이 누르면 업로드가 조용히 무시되어 화면에 머문다).
-  const sessionReady = Boolean(session?.user?.accessToken);
+  const sessionReady = Boolean(session?.user?.accessToken || savedUserId);
   const accessToken = session?.user?.accessToken;
   const router = useAppRouter();
   const goToList = useGoToList();
@@ -212,7 +219,7 @@ export function PhotoCaptureScreen({
   const captureMarkRef = useRef<CaptureMark>({ capturedAt: 0, holdAt: undefined });
   const uploadInFlightRef = useRef(false);
   // 사진 업로드 대기열(회차 직배송만). 이 주문의 항목이 있으면 재촬영을 막고 상태와 "지금 올리기"를 보인다.
-  const userId = session?.user?.id ?? null;
+  const userId = session?.user?.id ?? savedUserId ?? null;
   const pendingPhotos = usePendingPhotos(isRoundDirect ? userId : null);
   const pendingEntry = pendingPhotos.entries.find((entry) => entry.orderId === orderId) ?? null;
   // 방금 대기열에 넣었는가: 저장소를 다시 읽기 전에도 안내를 바로 보인다.
@@ -550,7 +557,7 @@ export function PhotoCaptureScreen({
       userId,
       orderId,
       storeId: loadedStoreIdRef.current,
-      idempotencyKey: globalThis.crypto.randomUUID(),
+      idempotencyKey: randomUuid(),
       bytes: await photo.arrayBuffer(),
       now: Date.now(),
       capturedAt: captureMarkRef.current.capturedAt,
@@ -579,12 +586,11 @@ export function PhotoCaptureScreen({
   }
 
   async function upload() {
-    if (!blob || !session) return;
+    if (!blob || !sessionReady) return;
     if (uploadInFlightRef.current) return;
     uploadInFlightRef.current = true;
     setUploading(true);
     setError('');
-    const token = session.user.accessToken;
     // 완료로 목록에 옮겨 가는 중이면 잠금을 풀지 않는다(옮겨 가기 전 버튼이 다시 켜져 같은 요청이 두 번 나가지 않게).
     let leaving = false;
     try {
@@ -592,6 +598,8 @@ export function PhotoCaptureScreen({
         await queueRoundDirectPhoto(blob);
         return;
       }
+      if (!session) return;
+      const token = session.user.accessToken;
       // 사진·명령을 보내기 전에 주문 응답에서 판매자 ID를 확인한다. 실패하면 아무 명령도 보내지 않는다.
       const storeId = await readOrderStoreId(token);
       if (storeId === null) {

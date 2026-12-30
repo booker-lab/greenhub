@@ -119,7 +119,7 @@ export default function TodayPage() {
   const orders = (loading || error) && known ? known.orders : latestOrders;
   const ordersReady = known !== null || (!loading && !error);
   const [round, ...otherRounds] = useMemo(
-    () => orderTodayRounds(saleRounds.rounds, orders),
+    () => orderTodayRounds(saleRounds.rounds, orders, Date.now()),
     [saleRounds.rounds, orders],
   );
   const roundOrders = useMemo(
@@ -291,6 +291,7 @@ export default function TodayPage() {
             <TodayTasks
               orders={orders}
               ordersReady={ordersReady && !error}
+              rounds={saleRounds.rounds}
               products={products}
               productsError={productsError}
               productsTrustworthy={productsTrustworthy}

@@ -94,6 +94,8 @@ function makeHarness(
   const sent: SentRequest[] = [];
   const pending: Array<Promise<void>> = [];
   const completed: PendingPhotoEntry[] = [];
+  /** 올라간 것을 알린 때 대기열에 그 사진이 아직 있었는가. */
+  const uploaded: boolean[] = [];
   const failed: PendingPhotoEntry[] = [];
   const orderReads: string[] = [];
   let now = options.now ?? NOW;
@@ -144,6 +146,8 @@ function makeHarness(
     random: () => 0,
     isOnline: () => options.online ?? true,
     locks: options.locks ?? null,
+    onUploaded: (entry) =>
+      uploaded.push(store.raw.has(pendingPhotoKey(entry.userId, entry.orderId))),
     onCompleted: (entry) => completed.push(entry),
     onFailed: (entry) => failed.push(entry),
   };
@@ -154,6 +158,7 @@ function makeHarness(
     store,
     sent,
     completed,
+    uploaded,
     failed,
     orderReads,
     get sessionCalls() {
@@ -187,6 +192,7 @@ describe('사진 업로드 대기열 실행기', () => {
     expect(request.photo).toEqual(ORIGINAL);
     expect(harness.store.raw.size).toBe(0);
     expect(harness.completed.map((entry) => entry.orderId)).toEqual(['order-1']);
+    expect(harness.uploaded).toEqual([true]);
   });
 
   it('불확실이 이어져도 키·바이트를 다시 만들지 않고, 간격이 지나야 다시 보낸다', async () => {
@@ -930,6 +936,7 @@ describe('저장부터 하고 실행기 하나가 보낸다', () => {
     });
     await expect(stuck.runner.runOrder('order-1')).resolves.toBe('failed');
     expect(stuck.completed).toHaveLength(0);
+    expect(stuck.uploaded).toHaveLength(0);
   });
 
   it('마무리는 상태 충돌이 확정됐을 때만 하고 다른 실패에는 하지 않는다', async () => {

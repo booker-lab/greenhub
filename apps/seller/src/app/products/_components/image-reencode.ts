@@ -227,9 +227,13 @@ export const SOURCE_IMAGE_MAX_BYTES = 30 * 1024 * 1024;
 
 /** 고른 파일을 받을 수 없으면 사람이 읽을 거절 사유, 받을 수 있으면 null. */
 export function imageFileRejection(
-  file: { type: string; size: number },
+  file: { type: string; size: number; name?: string },
   maxBytes = SOURCE_IMAGE_MAX_BYTES,
 ): string | null {
+  // 휴대폰의 고효율 사진. 브라우저 대부분이 열지 못하고, PC에서는 형식이 빈 값으로 와 이름도 본다.
+  if (/^image\/hei[cf]/.test(file.type) || (!file.type && /\.hei[cf]$/i.test(file.name ?? ''))) {
+    return 'HEIC 사진은 올릴 수 없어요. 카메라 설정에서 고효율(HEIC) 저장을 끄고 다시 찍거나, JPG로 바꿔 올려 주세요.';
+  }
   if (!UPLOAD_IMAGE_TYPES.includes(file.type)) {
     return 'JPG, PNG, WebP, GIF 파일만 업로드 가능합니다.';
   }

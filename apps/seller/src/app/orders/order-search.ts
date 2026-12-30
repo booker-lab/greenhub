@@ -55,14 +55,32 @@ export function canSayNoOrders({
   found,
   loading,
   readFailed,
+  archiveSearch,
   search,
 }: {
   found: number;
   loading: boolean;
   /** 주문 목록이나 끝난 주문을 읽지 못했다. */
   readFailed: boolean;
+  /** 검색 중이면 끝난 주문에서 찾는 일의 상태. */
+  archiveSearch: ArchiveSearchState;
   /** 검색 중이면 전화번호·주소 검색의 상태. */
   search: { searching: boolean; error: boolean } | null;
 }): boolean {
-  return found === 0 && !loading && !readFailed && !search?.searching && !search?.error;
+  const archiveKnown = archiveSearch === 'off' || archiveSearch === 'done';
+  return (
+    found === 0 && !loading && !readFailed && archiveKnown && !search?.searching && !search?.error
+  );
+}
+
+/** 완료·취소한 주문에서 찾는 일의 상태. off는 따로 찾을 것이 없는 때(검색하지 않음, 회차를 골라 모두 받음)다. */
+export type ArchiveSearchState = 'off' | 'searching' | 'failed' | 'done';
+
+export function readArchiveSearch(
+  needed: boolean,
+  archive: { loaded: boolean; hasMore: boolean; loading: boolean; error: string | null },
+): ArchiveSearchState {
+  if (!needed) return 'off';
+  if (archive.error !== null) return 'failed';
+  return archive.loaded && !archive.hasMore && !archive.loading ? 'done' : 'searching';
 }

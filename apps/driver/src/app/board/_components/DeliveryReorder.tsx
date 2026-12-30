@@ -6,12 +6,21 @@ import { AppButton } from '@/components/app-button';
 import { actionBar, card, sectionTitle, text } from '@/components/look';
 import type { DriverListOrder } from '@/components/OrderCard';
 import { addressHeadline, splitDeliveryAddress } from '@/lib/address-parts';
-import { type DeliveryMove, isDeliveryOrderUnsaved, moveDelivery } from '@/lib/delivery-order';
+import {
+  type DeliveryMove,
+  type DeliveryStop,
+  isDeliveryOrderUnsaved,
+  moveDelivery,
+} from '@/lib/delivery-order';
 
 // 배송 순서 바꾸기(work-app-convenience-plan.md Q61). 장갑 낀 손으로도 쓰게 끌지 않고, 한 곳을 고른 뒤 화면 아래 고정된
 // 큰 버튼으로 옮긴다. 버튼을 행마다 두면 옮긴 행이 손가락 밑에서 빠져나가 다음 누름이 다른 곳을 되돌린다.
 
-function stopTitle(order: DriverListOrder): { title: string; context: string | null } {
+/** 순서를 정하는 데 쓰는 칸. 배송 목록과 받아 둔 배송표가 함께 쓴다. */
+type ReorderStop = Pick<DriverListOrder, 'id' | 'deliveryMethod' | 'hubName' | 'hubAddress'> &
+  Pick<DeliveryStop, 'address' | 'deliveryAddress'>;
+
+function stopTitle(order: ReorderStop): { title: string; context: string | null } {
   if (order.deliveryMethod === 'hub') {
     return { title: order.hubName ?? '거점', context: order.hubAddress ?? null };
   }
@@ -27,7 +36,7 @@ export function DeliveryReorder({
   onDone,
 }: {
   /** 지금 순서의 배송 중 주문. */
-  stops: DriverListOrder[];
+  stops: ReorderStop[];
   /** 기사가 정한 순서인가. 아니면 주소순이다. */
   customized: boolean;
   onChange: (orderIds: string[]) => void;

@@ -170,7 +170,7 @@ test.describe('어드민 로컬 — 정산', () => {
     await expect(summaryCard(page, '이체할 돈')).toContainText(won(PAY.net));
   });
 
-  test('상태 필터 — 지급 대기·지급 완료·회차 마감 전·전체로 목록과 건수가 바뀐다', async ({
+  test('상태 필터 — 지급 대기·지급 완료·확정 전·전체로 목록과 건수가 바뀐다', async ({
     page,
   }) => {
     await openStoreSettlements(page);
@@ -184,7 +184,7 @@ test.describe('어드민 로컬 — 정산', () => {
     await expect(page.getByText('정산 1건')).toBeVisible();
     await expect(rows(page)).toHaveText(fx.paidOrderNumber);
 
-    await statusTab(page, '회차 마감 전').click();
+    await statusTab(page, '확정 전').click();
     await expect(page.getByText(`정산 ${FILLER_COUNT}건`)).toBeVisible();
     await expect(rows(page)).toHaveCount(FILLER_COUNT);
 

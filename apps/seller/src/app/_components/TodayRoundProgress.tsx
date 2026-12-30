@@ -12,7 +12,7 @@ import {
   filterRoundOrders,
   type RoundOrderBucket,
 } from '@/lib/round-orders';
-import { isPurchaseListRound } from '@/lib/round-purchase-list';
+import { needsPurchase } from '@/lib/round-purchase-list';
 
 // 막대에 쌓는 순서. 결제 대기·취소는 진행이 아니라 막대에 넣지 않고 숫자로만 보인다.
 const METER: ReadonlyArray<{ key: RoundOrderBucket; className: string }> = [
@@ -104,7 +104,7 @@ export function TodayRoundProgress({
               </Link>
             ))}
           </div>
-          {isPurchaseListRound(round) && (
+          {needsPurchase(round, Date.now()) && (
             <div className="mt-2 border-0 border-t border-solid border-(--color-border) pt-3">
               <CardLink href="/prep">구매 목록·예상 매입액 보기</CardLink>
             </div>

@@ -26,6 +26,7 @@ import {
   text,
 } from '@/components/look';
 import { clearDeliveryOrder } from '@/lib/delivery-order';
+import { clearDeliverySheet } from '@/lib/delivery-sheet/browser';
 import { type ActiveDeliverySummary, logoutConfirmMessage } from '@/lib/logout-confirm';
 
 /**
@@ -57,10 +58,12 @@ function LogoutSubmitButton({
 
 /**
  * 내 정보 로그아웃 버튼. 배송 중·보류 주문이나 올리지 못한 사진이 있으면(confirmMessage) 확인 창을 거친 뒤
- * 같은 server action을 제출한다. 확인 문구가 없으면(주문·사진이 없거나 건수를 읽지 못함) 예전처럼 바로 제출한다.
+ * 같은 server action을 제출한다. 사진 대기열을 아직 읽지 못했거나 읽기에 실패해도 묻는다. 확인 문구가 없으면(올리지
+ * 못한 사진이 없고, 주문이 없거나 수를 모름) 바로 제출한다.
  *
- * 로그아웃은 이 기기의 사진 업로드 대기열과 배송 순서를 지운다(세션 만료로 끝난 로그아웃은 지우지 않는다).
- * 확인 창에서는 지운 뒤 제출하고, 바로 제출할 때는 제출과 함께 지운다(건수를 읽기 전에 누른 경우도 덮는다).
+ * 로그아웃은 이 기기의 사진 업로드 대기열·배송표·배송 순서를 지운다(세션 만료로 끝난 로그아웃은 배송표만
+ * 지운다, delivery-sheet-keeper.tsx).
+ * 확인 창에서는 지운 뒤 제출하고, 바로 제출할 때는 제출과 함께 지운다.
  */
 export function LogoutButton({
   action,
@@ -80,6 +83,7 @@ export function LogoutButton({
       action={action}
       onSubmit={() => {
         void clearPendingPhotoQueue();
+        void clearDeliverySheet();
         clearDeliveryOrder();
       }}
     >
@@ -108,9 +112,9 @@ export function LogoutButton({
                       size="md"
                       onClick={() => {
                         setOpened(false);
-                        // 올리지 못한 사진을 먼저 지우고 로그아웃을 제출한다.
-                        void clearPendingPhotoQueue().finally(() =>
-                          formRef.current?.requestSubmit(),
+                        // 올리지 못한 사진과 배송표를 먼저 지우고 로그아웃을 제출한다.
+                        void Promise.all([clearPendingPhotoQueue(), clearDeliverySheet()]).finally(
+                          () => formRef.current?.requestSubmit(),
                         );
                       }}
                     >

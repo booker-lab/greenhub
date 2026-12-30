@@ -1,6 +1,7 @@
 import type { Order, SaleRound } from '@greenhub/shared';
 import { isCancellationUnfinished } from './order-cancellation';
 import { countRoundOrders, type RoundOrderCounts } from './round-orders';
+import { isDeliveryOver } from './round-purchase-list';
 
 // "오늘" 화면의 지금 할 일(ui-redesign-plan.md §5.4). 회차 상태·일정과 그 회차의 진행 중 주문 건수만 본다.
 
@@ -58,15 +59,19 @@ const time = (value: string) => Date.parse(value);
 /**
  * 진행 중인 회차를 오늘 화면에 보일 순서로 놓는다. 첫 번째가 할 일 카드다.
  * 남은 주문이 있는 마감 회차(배송이 이른 것부터) → 끝난 마감 회차 → 주문받는 회차(마감이 이른 것부터) → 주문 시작 전 회차.
+ * 배송 종료 시각이 지난 회차는 다른 마감 회차 뒤에 둔다. 지난 회차의 보류가 새 회차에서 살 꽃을 가리지 않게 한다.
  */
 export function orderTodayRounds<T extends TodayRound>(
   rounds: readonly T[],
   activeOrders: ReadonlyArray<{ roundId?: string | null }>,
+  nowMs: number,
 ): T[] {
   const withOrders = new Set(activeOrders.map((order) => order.roundId));
   const rank = (round: T) => {
-    if (round.status === 'CLOSED') return withOrders.has(round.id) ? 0 : 1;
-    return round.status === 'OPEN' ? 2 : 3;
+    if (round.status === 'CLOSED') {
+      return (isDeliveryOver(round, nowMs) ? 2 : 0) + (withOrders.has(round.id) ? 0 : 1);
+    }
+    return round.status === 'OPEN' ? 4 : 5;
   };
   const due = (round: T) => {
     if (round.status === 'OPEN') return time(round.schedule.orderCloseAt);

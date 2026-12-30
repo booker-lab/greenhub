@@ -1,7 +1,7 @@
 'use client';
 
 import type { Variety } from '@greenhub/shared';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { notify } from '@/components/AppToaster';
 import { useLeaveGuard } from '@/components/useLeaveGuard';
 import { useAdminList } from '@/hooks/useAdmin';
@@ -43,6 +43,15 @@ export default function AdminVarietiesClient() {
   // 저장하는 사이 다른 품종을 골랐는지 본다(늦게 온 저장 결과를 새 품종의 칸에 채우지 않게).
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
+
+  // 휴대폰에서는 편집 칸이 긴 목록 아래에 있고 PC에서도 목록을 내리면 화면 밖이라, 고른 품종의 칸으로 옮겨 보인다.
+  const editorRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!selectedId || !editor) return;
+    const { top } = editor.getBoundingClientRect();
+    if (top < 0 || top > window.innerHeight / 2) editor.scrollIntoView({ block: 'start' });
+  }, [selectedId]);
 
   const guard = useLeaveGuard(hasVarietyDogamEdits(form, savedForm));
 
@@ -120,7 +129,11 @@ export default function AdminVarietiesClient() {
             onRetry={reload}
           />
         </section>
-        <section aria-label="품종 도감 편집" className="min-w-0 rounded-card bg-card p-[18px]">
+        <section
+          ref={editorRef}
+          aria-label="품종 도감 편집"
+          className="min-w-0 scroll-mt-16 rounded-card bg-card p-[18px]"
+        >
           {selected && form ? (
             <VarietyEditor
               variety={selected}

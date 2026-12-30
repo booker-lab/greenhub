@@ -330,6 +330,15 @@
   --driver-bar-shadow: 0 -1px 0 #2b3630;
 }
 
+/* 신호가 없을 때 대신 보이는 배송표(app/offline-sheet). 서버에서 받는 화면으로 가는 하단 메뉴를 숨기고 그 자리를 없앤다. */
+body:has([data-offline-sheet]) {
+  padding-bottom: 0;
+
+  nav {
+    display: none;
+  }
+}
+
 body {
   background-color: var(--color-bg);
   padding-top: env(safe-area-inset-top);

@@ -88,7 +88,8 @@ export default function AdminSettlementsClient() {
                 <span className="tabular-nums">정산 {summary.count}건</span> ·{' '}
               </>
             )}
-            지급 완료 기록은 돈을 보내지 않습니다. 은행 앱에서 이체를 마친 뒤 기록하세요.
+            지급 완료 기록은 돈을 보내지 않습니다. 은행 앱에서 이체를 마친 뒤 기록하세요. 확정 전
+            정산은 배송 완료 뒤 7일이 지나면 확정됩니다.
           </>
         }
         action={<RefreshButton loading={loading} onClick={reload} />}

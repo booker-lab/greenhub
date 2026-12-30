@@ -381,14 +381,15 @@ test('배송 목록 → 상세 → 촬영 화면은 서버 이동 없이 주소 
   assert.doesNotMatch(detailSource, /window\.location\.assign/);
   // 여닫힘은 Next의 쿼리가 아니라 해시로 읽는다. 쿼리는 Next가 화면 구조로 기억해, 새로고침한 뒤 뒤로 가면 서버에
   // 화면을 다시 청한다.
-  assert.match(boardSource, /readOpenOrderId\(useInPlaceParams\(\)\)/);
+  assert.match(boardSource, /const inPlaceParams = useInPlaceParams\(\);/);
+  assert.match(boardSource, /readOpenOrderId\(inPlaceParams\)/);
   assert.match(detailSource, /isPhotoOpen\(useInPlaceParams\(\)\)/);
   assert.doesNotMatch(detailSource, /useSearchParams/);
   // 목록으로 돌아가기: 목록 안이면 주소만 바꾸고, 바로 연 화면이면 신호가 없을 때 이동하지 않는다.
   assert.match(inPlaceSource, /window\.history\.pushState\(\{ greenhubInPlace: true \}, '', href\)/);
   assert.match(
     inPlaceSource,
-    /if \(insideList\) replaceInPlace\(href\);\s*else router\.replace\(href\);/,
+    /if \(insideList\) replaceInPlace\(listHrefFrom\(window\.location\.href, href\)\);\s*else router\.replace\(href\);/,
   );
 });
 

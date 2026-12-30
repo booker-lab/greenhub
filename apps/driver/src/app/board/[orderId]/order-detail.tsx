@@ -12,6 +12,7 @@ import { actionBar, backButton, card, chip, chipTone, sectionTitle, text } from 
 import type { DriverListOrder } from '@/components/OrderCard';
 import { PendingPhotoNotice } from '@/components/pending-photo-notice';
 import { Spinner } from '@/components/spinner';
+import { useNightNoticeRefresh } from '@/hooks/useNightNoticeRefresh';
 import { useRevalidateOnReturn } from '@/hooks/useRevalidateOnReturn';
 import {
   addressHeadline,
@@ -22,6 +23,8 @@ import {
 } from '@/lib/address-parts';
 import { apiFetch, apiRead } from '@/lib/api';
 import { isApiTimeoutError } from '@/lib/api-timeout';
+import { markSheetHold, markSheetResume } from '@/lib/delivery-sheet/browser';
+import type { SheetResumeStep } from '@/lib/delivery-sheet/store';
 import { DRIVER_OPS_CONTACT } from '@/lib/ops-contact';
 import { type DriverOrderItem, orderItemLines, orderItemsLabel } from '@/lib/order-quantity';
 import { readPickupPlace } from '@/lib/pickup-place';
@@ -166,6 +169,7 @@ export function OrderDetail({
   const [holdOpened, setHoldOpened] = useState(false);
   // 배송 시작·재개 확인 창(D-02). 확인 전에는 PATCH를 보내지 않는다.
   const [confirmKind, setConfirmKind] = useState<DriverStatusConfirmKind | null>(null);
+  useNightNoticeRefresh(confirmKind !== null);
   const [readLoading, setReadLoading] = useState(listPreview === null);
   const [readRefreshing, setReadRefreshing] = useState(false);
   const [readError, setReadError] = useState<{
@@ -433,12 +437,20 @@ export function OrderDetail({
     uncertainStatusRef.current = status;
     setLoading(true);
     setReadbackWarning(null);
+    // 보류한 주문을 다시 시작하면 배송표의 보류 표시도 맞춘다.
+    const userId = session?.user.id;
+    const sentAt = Date.now();
+    const noteResume = (step: SheetResumeStep) => {
+      if (status === 'DELIVERING' && userId) markSheetResume(userId, orderId, step, sentAt);
+    };
+    noteResume('sent');
     try {
       const res = await apiFetch(
         `/stores/${apiPathSegment(order.storeId)}/orders/${apiPathSegment(orderId)}/status`,
         token,
         { method: 'PATCH', body: JSON.stringify({ status }) },
       );
+      if (!res.ok && res.status < 500) noteResume('rejected');
       if (!isCommandCurrent()) return;
       // 응답 전에 시작한 조회(보내는 동안 토큰이 갱신됨 등)는 이전 상태를 읽었을 수 있다. 버리고 아래에서 다시 읽는다.
       readSeqRef.current += 1;
@@ -535,6 +547,7 @@ export function OrderDetail({
         return;
       }
       const isTerminal = status === 'DELIVERED' || status === 'HUB_ARRIVED';
+      noteResume('saved');
       // ACK 성공 직후 local 합성 없이 authoritative GET으로 수렴한다. 자동 resend는 하지 않는다.
       try {
         const reread = await apiRead(`/driver/orders/${encodeURIComponent(orderId)}`, token);
@@ -1200,8 +1213,12 @@ export function OrderDetail({
           orderId={orderId}
           storeId={order.storeId}
           orderStatus={order.status}
+          statusRead={readRefreshing ? 'reading' : commandsAllowed ? 'known' : 'failed'}
           onClose={() => setHoldOpened(false)}
           onLoading={setLoading}
+          onHold={(step, at) => {
+            if (session?.user.id) markSheetHold(session.user.id, orderId, step, at);
+          }}
           onSaved={() => {
             const token = session?.user.accessToken;
             if (!token) return;
