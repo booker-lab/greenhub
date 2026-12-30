@@ -12,7 +12,11 @@
  *
  * 쓰는 API(모두 조회):
  * - Railway GraphQL `projectToken { projectId environmentId }` → `variables(projectId, environmentId, serviceId)`
- * - Vercel `GET /v10/projects/{consumer}/env` → production 대상 항목마다 `GET /v1/projects/{consumer}/env/{id}`
+ * - Vercel `GET /v10/projects/{consumer}/env` → production 대상 결제 항목마다 `GET /v1/projects/{consumer}/env/{id}`
+ * - Vercel `GET /v4/aliases/{손님 도메인}` → `GET /v13/deployments/{id}`(지금 손님 화면을 만든 시각)
+ *
+ * 결제 채널 키는 있는지, 모양이 맞는지, 결제수단끼리 겹치지 않는지, 언제 바뀌었는지, 그 뒤에 손님 앱을 배포했는지만 본다.
+ * LIVE 채널인지 TEST 채널인지와 어느 결제사의 키인지는 값만으로 알 수 없어 판정하지 않는다(회차 런북 §4.3).
  *
  * GitHub Actions 안에서는 읽은 비밀값을 다른 출력보다 먼저 `::add-mask::`로 등록한다.
  * GITHUB_STEP_SUMMARY가 있으면 판정 결과(값 없음)만 덧붙인다.
@@ -22,14 +26,28 @@ import { appendFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { PREVIEW_APPS, VERCEL_API_ORIGIN, VERCEL_TEAM_ID } from '../wait-preview-deploy.mjs';
-import { RAILWAY_GRAPHQL_URL } from './production-deploy.mjs';
+import { RAILWAY_GRAPHQL_URL, readDomainDeploymentId } from './production-deploy.mjs';
 
 export const PASS = 'PASS';
 export const FAIL = 'FAIL';
 export const UNKNOWN = 'UNKNOWN';
 
 export const MIN_JWT_SECRET_BYTES = 32;
+// PortOne이 발급하는 웹훅 시크릿은 이보다 길다. 더 짧으면 일부만 붙여 넣은 값이다.
+const MIN_WEBHOOK_KEY_BYTES = 16;
 export const CONSUMER_STORE_ID_KEY = 'NEXT_PUBLIC_PORTONE_STORE_ID';
+/** 결제수단별 채널 키. 이름은 소비자 앱 `apps/consumer/src/lib/portone-config.ts`와 같아야 한다. */
+export const CONSUMER_CHANNEL_KEYS = Object.freeze([
+  { label: '카드', key: 'NEXT_PUBLIC_PORTONE_CARD_CHANNEL_KEY' },
+  { label: '카카오페이', key: 'NEXT_PUBLIC_PORTONE_KAKAOPAY_CHANNEL_KEY' },
+  { label: '네이버페이', key: 'NEXT_PUBLIC_PORTONE_NAVERPAY_CHANNEL_KEY' },
+]);
+const CONSUMER_PAYMENT_KEYS = [
+  CONSUMER_STORE_ID_KEY,
+  ...CONSUMER_CHANNEL_KEYS.map(({ key }) => key),
+];
+const CHANNEL_KEY_PATTERN =
+  /^channel-key-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
  * 운영 Railway API 앞의 프록시는 엣지와 중계 노드 2홉이다(2026-10-18 운영·스테이징 실측).
  * 미설정이면 API가 이 값을 쓴다(`apps/api/src/config/runtime-config.ts`의 `RAILWAY_TRUST_PROXY_HOPS`와 같아야 한다).
@@ -42,6 +60,7 @@ export const RAILWAY_CHECKED_KEYS = Object.freeze([
   'JWT_REFRESH_SECRET',
   'PORTONE_STORE_ID',
   'PORTONE_WEBHOOK_SECRET',
+  'PORTONE_WEBHOOK_SECRET_TEST',
   'KAKAO_APP_ID',
   'GOOGLE_GEMINI_BASE_URL',
   'CORS_ALLOW_VERCEL_PREVIEWS',
@@ -58,6 +77,8 @@ export const CHECK_NAMES = Object.freeze([
   'jwt_refresh_secret_min_32_bytes',
   'portone_store_id_set',
   'portone_webhook_secret_set',
+  'portone_webhook_secret_format',
+  'portone_webhook_secrets_distinct',
   'kakao_app_id_set',
   'google_gemini_base_url_absent',
   'cors_vercel_previews_not_allowed',
@@ -65,6 +86,11 @@ export const CHECK_NAMES = Object.freeze([
   'vercel_consumer_env_read',
   'consumer_portone_store_id_set',
   'portone_store_id_matches_consumer',
+  'consumer_channel_key_set',
+  'consumer_channel_key_format',
+  'consumer_channel_keys_distinct',
+  'consumer_payment_env_names_known',
+  'consumer_payment_env_deployed',
 ]);
 
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -98,6 +124,26 @@ export function trustProxyHopsStatus(value) {
   const raw = value.trim();
   if (raw === '') return PASS;
   return /^\d+$/.test(raw) && Number(raw) === EXPECTED_TRUST_PROXY_HOPS ? PASS : FAIL;
+}
+
+function withoutWebhookPrefix(value) {
+  return value.startsWith('whsec_') ? value.slice('whsec_'.length) : value;
+}
+
+/** API(`portone.client.ts`)가 서명에 쓰는 키. 글자가 달라도 같은 키로 읽힐 수 있어 두 시크릿은 이 값으로 비교한다. */
+function webhookKeyBytes(value) {
+  return Buffer.from(withoutWebhookPrefix(value), 'base64');
+}
+
+/**
+ * API(`portone.client.ts`)가 서명 키로 읽을 수 있는 모양인가. API는 값이 `whsec_`로 시작할 때만 앞머리를 떼므로,
+ * 앞에 공백이나 따옴표가 붙으면 다른 키가 되어 모든 결제 알림을 거절한다. 일부만 붙여 넣은 짧은 값도 FAIL이다.
+ */
+export function webhookSecretFormatStatus(value) {
+  return /^[A-Za-z0-9+/_-]+={0,2}$/.test(withoutWebhookPrefix(value).trimEnd()) &&
+    webhookKeyBytes(value).length >= MIN_WEBHOOK_KEY_BYTES
+    ? PASS
+    : FAIL;
 }
 
 function escapeCommandData(value) {
@@ -209,12 +255,13 @@ function targetsProduction(env) {
 }
 
 /**
- * consumer Vercel 프로젝트의 production `NEXT_PUBLIC_PORTONE_STORE_ID`를 읽는다.
+ * consumer Vercel 프로젝트의 production 결제 변수(상점 ID, 결제수단별 채널 키)를 읽는다.
  * 목록에서 production 대상 항목을 고르고 항목마다 복호화 조회를 한다.
  * sensitive 변수는 값을 돌려주지 않으므로 `sensitive: true`로만 표시한다.
- * 결과: { entries: [{ value?: string, sensitive: boolean }] }
+ * 결과: { variables: { [key]: [{ value?: string, sensitive: boolean, updatedAt: number | null }] }, unknownNames: string[] }
+ * unknownNames는 앱이 읽지 않는 PORTONE 이름이다(이름을 잘못 적은 키를 찾는다).
  */
-export async function readConsumerStoreId({ token, fetchImpl = fetch, mask }) {
+export async function readConsumerPaymentEnv({ token, fetchImpl = fetch, mask }) {
   const headers = { Authorization: `Bearer ${token}` };
   const query = new URLSearchParams({ teamId: VERCEL_TEAM_ID });
   const project = encodeURIComponent(CONSUMER.projectId);
@@ -227,15 +274,12 @@ export async function readConsumerStoreId({ token, fetchImpl = fetch, mask }) {
   const envs = Array.isArray(list) ? list : Array.isArray(list?.envs) ? list.envs : null;
   if (!envs) throw new CheckError('Vercel 환경 변수 목록 형식이 올바르지 않습니다.');
 
-  const candidates = envs.filter(
-    (env) => env?.key === CONSUMER_STORE_ID_KEY && targetsProduction(env) && !env.gitBranch,
+  const production = envs.filter(
+    (env) => typeof env?.key === 'string' && targetsProduction(env) && !env.gitBranch,
   );
-  const entries = [];
-  for (const env of candidates) {
-    if (env.type === 'sensitive') {
-      entries.push({ sensitive: true });
-      continue;
-    }
+  const readEntry = async (env) => {
+    const updatedAt = Number.isFinite(env.updatedAt) ? env.updatedAt : null;
+    if (env.type === 'sensitive') return { sensitive: true, updatedAt };
     if (typeof env.id !== 'string' || env.id === '') {
       throw new CheckError('Vercel 환경 변수 ID가 없습니다.');
     }
@@ -246,27 +290,133 @@ export async function readConsumerStoreId({ token, fetchImpl = fetch, mask }) {
       'Vercel consumer 환경 변수 조회',
     );
     if (detail?.type === 'sensitive' || detail?.decrypted === false) {
-      entries.push({ sensitive: true });
-      continue;
+      return { sensitive: true, updatedAt };
     }
     if (typeof detail?.value !== 'string') {
       throw new CheckError('Vercel 환경 변수 값 형식이 올바르지 않습니다.');
     }
     mask(detail.value);
-    entries.push({ value: detail.value, sensitive: false });
+    return { value: detail.value, sensitive: false, updatedAt };
+  };
+  const variables = {};
+  for (const key of CONSUMER_PAYMENT_KEYS) {
+    variables[key] = [];
+    for (const env of production) {
+      if (env.key === key) variables[key].push(await readEntry(env));
+    }
   }
-  return { entries };
+  const unknownNames = production
+    .map((env) => env.key)
+    .filter((key) => /PORTONE/i.test(key) && !CONSUMER_PAYMENT_KEYS.includes(key));
+  return { variables, unknownNames: [...new Set(unknownNames)].sort() };
+}
+
+/** 지금 손님 도메인이 서비스하는 배포를 만든 시각(ms). 그 뒤에 바뀐 변수는 손님 화면에 아직 없다. */
+export async function readConsumerDeployedAt({ token, fetchImpl = fetch }) {
+  let deploymentId;
+  try {
+    deploymentId = await readDomainDeploymentId({ app: 'consumer', token, fetchImpl });
+  } catch {
+    // 응답 본문이 든 오류라 내용을 옮기지 않는다.
+    throw new CheckError('손님 앱 운영 도메인 조회 실패');
+  }
+  if (!deploymentId) throw new CheckError('손님 앱 운영 도메인에 연결된 배포가 없습니다.');
+  const query = new URLSearchParams({ teamId: VERCEL_TEAM_ID });
+  const deployment = await request(
+    fetchImpl,
+    `${VERCEL_API_ORIGIN}/v13/deployments/${encodeURIComponent(deploymentId)}?${query}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+    '손님 앱 배포 조회',
+  );
+  if (!Number.isFinite(deployment?.createdAt)) {
+    throw new CheckError('손님 앱 배포 시각을 읽지 못했습니다.');
+  }
+  return deployment.createdAt;
 }
 
 function check(status, note) {
   return note ? { status, note } : { status };
 }
 
+/** 앱이 보는 것과 같은 기준: 빈 문자열은 없는 것이고, 공백만 든 값은 있는 것으로 읽혀 결제수단이 보인다. */
+function isPresent(entry) {
+  return entry.sensitive || entry.value !== '';
+}
+
+function kst(ms) {
+  return new Date(ms).toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 16);
+}
+
+function channelEntries(vercel) {
+  return CONSUMER_CHANNEL_KEYS.map(({ label, key }) => ({
+    label,
+    entries: vercel.variables[key].filter(isPresent),
+  }));
+}
+
+function evaluateChannelKeys({ vercel, deployedAt }) {
+  const checks = {};
+  const present = channelEntries(vercel).filter(({ entries }) => entries.length > 0);
+  const labels = (list) => [...new Set(list.map(({ label }) => label))].join(', ');
+  checks.consumer_channel_key_set = present.length > 0 ? check(PASS, labels(present)) : check(FAIL);
+
+  const flat = present.flatMap(({ label, entries }) =>
+    entries.map((entry) => ({ label, ...entry })),
+  );
+  const readable = flat.filter((entry) => !entry.sensitive);
+  const hidden = flat.filter((entry) => entry.sensitive);
+  const malformed = readable.filter(({ value }) => !CHANNEL_KEY_PATTERN.test(value));
+  const shared = readable.filter(({ label, value }) =>
+    readable.some((other) => other.label !== label && other.value === value),
+  );
+  const judge = (bad, enough) => {
+    if (bad.length > 0) return check(FAIL, labels(bad));
+    if (hidden.length > 0) return check(UNKNOWN, `cannot compare (sensitive): ${labels(hidden)}`);
+    return enough ? check(PASS) : check(UNKNOWN, '값 없음');
+  };
+  checks.consumer_channel_key_format = judge(malformed, readable.length > 0);
+  checks.consumer_channel_keys_distinct = judge(shared, readable.length > 0);
+
+  // 이름 칸에 값을 잘못 붙여 넣은 변수도 여기에 올 수 있고 이 기록은 공개된다. 개수만 보인다.
+  checks.consumer_payment_env_names_known =
+    vercel.unknownNames.length > 0
+      ? check(UNKNOWN, `앱이 읽지 않는 이름 ${vercel.unknownNames.length}개(Vercel에서 확인)`)
+      : check(PASS);
+
+  const changed = [
+    { label: '상점 ID', entries: vercel.variables[CONSUMER_STORE_ID_KEY] },
+    ...CONSUMER_CHANNEL_KEYS.map(({ label, key }) => ({ label, entries: vercel.variables[key] })),
+  ].flatMap(({ label, entries }) => entries.map(({ updatedAt }) => ({ label, updatedAt })));
+  if (!Number.isFinite(deployedAt) || changed.some(({ updatedAt }) => updatedAt === null)) {
+    checks.consumer_payment_env_deployed = check(UNKNOWN, '시각을 읽지 못함');
+  } else {
+    const waiting = changed.filter(({ updatedAt }) => updatedAt > deployedAt);
+    checks.consumer_payment_env_deployed =
+      waiting.length > 0
+        ? check(UNKNOWN, `지금 손님 화면을 만든 뒤에 바뀜(배포해야 들어간다): ${labels(waiting)}`)
+        : check(PASS);
+  }
+  return checks;
+}
+
+/** 결제수단마다 키가 있는지와 마지막으로 바뀐 때. 값은 내지 않는다. */
+export function describeChannelKeys(vercel) {
+  if (!vercel) return [];
+  return [
+    '결제수단별 채널 키(LIVE인지 TEST인지는 값만으로 알 수 없다. 바뀐 때를 본다):',
+    ...channelEntries(vercel).map(({ label, entries }) => {
+      if (entries.length === 0) return `  ${label}: 없음`;
+      const times = entries.map(({ updatedAt }) => updatedAt).filter((time) => time !== null);
+      return `  ${label}: 있음, 마지막 변경 ${times.length > 0 ? `${kst(Math.max(...times))} KST` : '모름'}`;
+    }),
+  ];
+}
+
 /**
  * 읽은 값으로 점검 결과를 만든다. 결과에는 값이 들어가지 않는다.
  * railway/vercel이 null이면 해당 조회가 실패한 것이다.
  */
-export function evaluate({ railway, vercel }) {
+export function evaluate({ railway, vercel, deployedAt = null }) {
   const checks = {};
   const railwayOk = railway !== null && railway !== undefined;
   const vercelOk = vercel !== null && vercel !== undefined;
@@ -289,6 +439,24 @@ export function evaluate({ railway, vercel }) {
       : check(UNKNOWN, '값 없음');
     checks.portone_store_id_set = check(isSet(railway.PORTONE_STORE_ID) ? PASS : FAIL);
     checks.portone_webhook_secret_set = check(isSet(railway.PORTONE_WEBHOOK_SECRET) ? PASS : FAIL);
+    const secret = railway.PORTONE_WEBHOOK_SECRET;
+    const testSecret = railway.PORTONE_WEBHOOK_SECRET_TEST;
+    const malformedSecrets = [
+      ['실연동', secret],
+      ['테스트', testSecret],
+    ].filter(([, value]) => isSet(value) && webhookSecretFormatStatus(value) === FAIL);
+    checks.portone_webhook_secret_format =
+      malformedSecrets.length > 0
+        ? check(FAIL, malformedSecrets.map(([label]) => label).join(', '))
+        : isSet(secret)
+          ? check(PASS)
+          : check(UNKNOWN, '값 없음');
+    // 테스트 시크릿은 선택이다. 있으면 실연동 시크릿과 달라야 한다(PortOne은 모드마다 따로 발급한다).
+    checks.portone_webhook_secrets_distinct = !isSet(testSecret)
+      ? check(PASS, '테스트 시크릿 없음')
+      : isSet(secret) && webhookKeyBytes(secret).equals(webhookKeyBytes(testSecret))
+        ? check(FAIL, '실연동과 테스트 시크릿이 같음')
+        : check(PASS, '테스트 시크릿 있음');
     // 운영 API는 KAKAO_APP_ID가 없으면 기동을 거부한다(runtime-config PRODUCTION_REQUIRED_KEYS).
     checks.kakao_app_id_set = check(isSet(railway.KAKAO_APP_ID) ? PASS : FAIL);
     checks.google_gemini_base_url_absent = check(
@@ -307,6 +475,8 @@ export function evaluate({ railway, vercel }) {
       'jwt_refresh_secret_min_32_bytes',
       'portone_store_id_set',
       'portone_webhook_secret_set',
+      'portone_webhook_secret_format',
+      'portone_webhook_secrets_distinct',
       'kakao_app_id_set',
       'google_gemini_base_url_absent',
       'cors_vercel_previews_not_allowed',
@@ -317,7 +487,7 @@ export function evaluate({ railway, vercel }) {
   }
 
   checks.vercel_consumer_env_read = check(vercelOk ? PASS : FAIL);
-  const entries = vercelOk ? vercel.entries : [];
+  const entries = vercelOk ? vercel.variables[CONSUMER_STORE_ID_KEY] : [];
   const consumerSet =
     vercelOk &&
     entries.length > 0 &&
@@ -338,6 +508,20 @@ export function evaluate({ railway, vercel }) {
       entries.every((entry) => entry.value === railwayStoreId) ? PASS : FAIL,
     );
   }
+
+  if (vercelOk) {
+    Object.assign(checks, evaluateChannelKeys({ vercel, deployedAt }));
+  } else {
+    for (const name of [
+      'consumer_channel_key_set',
+      'consumer_channel_key_format',
+      'consumer_channel_keys_distinct',
+      'consumer_payment_env_names_known',
+      'consumer_payment_env_deployed',
+    ]) {
+      checks[name] = check(UNKNOWN, 'Vercel 조회 실패');
+    }
+  }
   return checks;
 }
 
@@ -351,12 +535,13 @@ export function summarize(checks) {
   return { ok, checks: booleans };
 }
 
-export function formatReport(checks, errors = []) {
+export function formatReport(checks, errors = [], details = []) {
   const width = Math.max(...CHECK_NAMES.map((name) => name.length));
   const lines = CHECK_NAMES.map((name) => {
     const { status, note } = checks[name] ?? { status: UNKNOWN };
     return `${`${name}:`.padEnd(width + 1)} ${status}${note ? ` - ${note}` : ''}`;
   });
+  lines.push(...details);
   for (const error of errors) lines.push(`error: ${error}`);
   lines.push(JSON.stringify(summarize(checks)));
   return `${lines.join('\n')}\n`;
@@ -396,19 +581,27 @@ export async function run({
   }
 
   let vercel = null;
+  let deployedAt = null;
   const vercelToken = env.VERCEL_PRODUCTION_TOKEN?.trim();
   if (!vercelToken) {
     errors.push('VERCEL_PRODUCTION_TOKEN이 없습니다.');
   } else {
     try {
-      vercel = await readConsumerStoreId({ token: vercelToken, fetchImpl, mask });
+      vercel = await readConsumerPaymentEnv({ token: vercelToken, fetchImpl, mask });
     } catch (error) {
       errors.push(errorMessage(error));
     }
+    if (vercel) {
+      try {
+        deployedAt = await readConsumerDeployedAt({ token: vercelToken, fetchImpl });
+      } catch (error) {
+        errors.push(errorMessage(error));
+      }
+    }
   }
 
-  const checks = evaluate({ railway, vercel });
-  const report = formatReport(checks, errors);
+  const checks = evaluate({ railway, vercel, deployedAt });
+  const report = formatReport(checks, errors, describeChannelKeys(vercel));
   write(report);
   // Step summary에는 마스킹 명령 없이 판정 결과만 남긴다.
   appendSummary(`## 운영 설정 점검\n\n\`\`\`\n${report}\`\`\`\n`);
