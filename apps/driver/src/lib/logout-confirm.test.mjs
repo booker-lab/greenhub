@@ -9,6 +9,10 @@ const logoutButtonSource = await readFile(
   new URL('../app/profile/logout-button.tsx', import.meta.url),
   'utf8',
 );
+const pendingClientSource = await readFile(
+  new URL('../app/board/[orderId]/photo/pending-photo-client.ts', import.meta.url),
+  'utf8',
+);
 
 test('목록 응답에서 배송 중·보류 주문만 센다', () => {
   assert.deepEqual(
@@ -90,6 +94,20 @@ test('올리지 못한 사진이 있으면 지워진다고 알리고, 주문 안
       '배송 중인 주문 2건이 있어요. 로그아웃할까요?',
     );
   }
+});
+
+test('올리지 못한 사진이 있는지 모르면(읽는 중·읽기 실패) 바로 로그아웃하지 않고 묻는다', () => {
+  const unknown = '올리지 못한 사진이 있는지 확인하지 못했어요. 있으면 지워져요.';
+  for (const summary of [null, { delivering: 0, held: 0 }]) {
+    assert.equal(logoutConfirmMessage(summary, null), `${unknown} 로그아웃할까요?`);
+  }
+  assert.equal(
+    logoutConfirmMessage({ delivering: 2, held: 0 }, null),
+    `배송 중인 주문 2건이 있어요. ${unknown} 로그아웃할까요?`,
+  );
+  // 처음 값과 읽기 실패가 모두 "모름"이다.
+  assert.match(pendingClientSource, /const \[count, setCount\] = useState<number \| null>\(null\);/);
+  assert.match(pendingClientSource, /setCount\(unread \? null : entries\.length\)/);
 });
 
 test('명시적 로그아웃은 이 기기의 사진 업로드 대기열을 지우고 제출한다', () => {
