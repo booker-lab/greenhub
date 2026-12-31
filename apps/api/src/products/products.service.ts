@@ -281,24 +281,22 @@ export class ProductsService {
     await this.assertSellerOwnsStore(storeId, sellerId, role);
     assertProductOptionIds(dto.options);
     await assertOptionStocksBelongToStore(this.firestore, storeId, dto.options);
-    const snap = await this.firestore.doc(`products/${productId}`).get();
-    if (!snap.exists || snap.data()!['storeId'] !== storeId) {
-      throw new NotFoundException();
-    }
-    assertPhotoByKind(
-      dto.photoByKind,
-      dto.images === undefined ? snap.data()!['images'] : dto.images,
-    );
-
-    const options = toStoredOptions(dto.options, snap.data()!['options']);
-
     const { groupConfig, content, ...fields } = dto;
     const contentUpdate = content ? { content: toFirestoreData(content) } : {};
-    // undefined 필드는 '안 바꿈'이라 빼고, null은 '지우기'라 그대로 쓴다.
-    await this.firestore.doc(`products/${productId}`).update({
-      ...toFirestoreData({ ...fields, options }),
-      ...contentUpdate,
-      updatedAt: this.firestore.Timestamp.now(),
+    const productRef = this.firestore.doc(`products/${productId}`);
+    // 저장된 images·options를 보고 정하는 칸이 있어 읽기와 쓰기를 한 트랜잭션에 둔다(동시에 온 저장이 낡은 값을 쓰지 않게).
+    await this.firestore.runTransaction(async (tx) => {
+      const snap = await tx.get(productRef);
+      const stored = snap.data();
+      if (!stored || stored['storeId'] !== storeId) throw new NotFoundException();
+      assertPhotoByKind(dto.photoByKind, dto.images === undefined ? stored['images'] : dto.images);
+      const options = toStoredOptions(dto.options, stored['options']);
+      // undefined 필드는 '안 바꿈'이라 빼고, null은 '지우기'라 그대로 쓴다.
+      tx.update(productRef, {
+        ...toFirestoreData({ ...fields, options }),
+        ...contentUpdate,
+        updatedAt: this.firestore.Timestamp.now(),
+      });
     });
 
     if (groupConfig) {

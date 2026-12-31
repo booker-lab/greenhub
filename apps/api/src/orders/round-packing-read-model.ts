@@ -47,20 +47,32 @@ export function projectRoundPackageLabel({
 
 /**
  * 문구 택 목록. 택은 화분마다 하나라 화분 하나가 한 행이고, 주문 안의 상품 순서와 화분 순서를 지킨다.
+ * 화분 번호는 택이 없는 화분까지 센다. 포장 목록으로 찍는 받는 집 라벨의 번호(2/3)와 같아야 택과 라벨을 맞춰 볼 수 있다.
  * 취소가 진행 중인 주문은 택을 뽑지 않으므로 뺀다. 출력에 필요한 칸만 싣는다(이름·주소·전화 없음).
  */
 export function projectRoundTagTexts({ id, order }: RoundOrderDocument): RoundTagTextRow[] {
   if (isOrderCancellationInProgress(order)) return [];
-  return orderItemsOf(order).flatMap((item) =>
-    readTagTexts(item['tagTexts']).map(({ main, sub }, index, texts) => ({
-      orderId: id,
-      orderNumber: orderNumberOf(order),
+  const pots = orderItemsOf(order).flatMap((item) => {
+    const tagTexts = readTagTexts(item['tagTexts']);
+    return Array.from({ length: Number(item['quantity'] ?? 0) }, (_, index) => ({
       productName: String(item['productName'] ?? ''),
-      potNumber: index + 1,
-      potCount: texts.length,
-      main,
-      sub,
-    })),
+      tagText: tagTexts[index],
+    }));
+  });
+  return pots.flatMap(({ productName, tagText }, index) =>
+    tagText
+      ? [
+          {
+            orderId: id,
+            orderNumber: orderNumberOf(order),
+            productName,
+            potNumber: index + 1,
+            potCount: pots.length,
+            main: tagText.main,
+            sub: tagText.sub,
+          },
+        ]
+      : [],
   );
 }
 

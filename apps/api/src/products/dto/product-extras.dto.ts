@@ -106,7 +106,7 @@ export class ProductOptionChoiceDto {
   stockId?: string;
 
   /** 고르면 화분마다 새길 문구를 받는 선택지인지(문구 택). 켠 값만 저장한다(products.service). */
-  @IsOptional()
+  @IsOmittable()
   @IsBoolean()
   asksTagText?: boolean;
 }

@@ -73,12 +73,19 @@ describe('상품 쓰기 경로 Firestore 값 검증(감사 S-01/S-02)', () => {
     await app.delete();
   });
 
-  /** 저장 전에 실제 SDK로 값을 검증하는 메모리 Firestore. undefined가 있으면 운영처럼 예외가 난다. */
+  /**
+   * 저장 전에 실제 SDK로 값을 검증하는 메모리 Firestore. undefined가 있으면 운영처럼 예외가 난다.
+   * 트랜잭션은 읽은 문서가 그 사이 바뀌었으면 쓰지 않고 처음부터 다시 한다.
+   */
   function makeFirestore(initial: Record<string, Data>) {
     const records = new Map(Object.entries(initial));
     const doc = (path: string) => ({
       path,
-      get: async () => ({ exists: records.has(path), data: () => records.get(path) }),
+      // 읽은 순간의 값을 붙잡는다. 나중에 다른 저장이 바꿔도 스냅샷은 그대로다.
+      get: async () => {
+        const data = records.get(path);
+        return { exists: data !== undefined, data: () => data };
+      },
       set: async (data: Data, options?: { merge?: boolean }) => {
         if (options) db.batch().set(db.doc(path), data, options);
         else db.batch().set(db.doc(path), data);
@@ -89,7 +96,24 @@ describe('상품 쓰기 경로 Firestore 값 검증(감사 S-01/S-02)', () => {
         records.set(path, { ...(records.get(path) ?? {}), ...data });
       },
     });
-    const firestore = { doc, Timestamp: admin.firestore.Timestamp };
+    type Ref = ReturnType<typeof doc>;
+    const runTransaction = async <T>(work: (tx: unknown) => Promise<T>): Promise<T> => {
+      const read = new Map<string, Data | undefined>();
+      const updates: Array<[Ref, Data]> = [];
+      const result = await work({
+        get: (ref: Ref) => {
+          read.set(ref.path, records.get(ref.path));
+          return ref.get();
+        },
+        update: (ref: Ref, data: Data) => {
+          updates.push([ref, data]);
+        },
+      });
+      if ([...read].some(([path, data]) => records.get(path) !== data)) return runTransaction(work);
+      await Promise.all(updates.map(([ref, data]) => ref.update(data)));
+      return result;
+    };
+    const firestore = { doc, runTransaction, Timestamp: admin.firestore.Timestamp };
     return { service: new ProductsService(firestore as never), records };
   }
 
@@ -196,6 +220,25 @@ describe('상품 쓰기 경로 Firestore 값 검증(감사 S-01/S-02)', () => {
 
       const off = await update(stored, [group('tag', choice('none'), choice('tag', false))]);
       expect(off.options).toStrictEqual([group('tag', choice('none'), choice('tag'))]);
+    });
+
+    it('새 화면이 켜는 저장과 칸이 없는 옛 화면의 저장이 겹쳐도 켜진 값이 남는다', async () => {
+      const off = [group('tag', choice('none'), choice('tag'))];
+      const on = [group('tag', choice('none'), choice('tag', true))];
+      for (const bodies of [
+        [on, off],
+        [off, on],
+      ]) {
+        const product = { id: 'p-1', storeId: 'store-1', name: '난', options: off };
+        const { service, records } = makeFirestore({ ...ownedStore, 'products/p-1': product });
+        await Promise.all(
+          bodies.map(async (options) => {
+            const dto = await toDto<UpdateProductDto>(UpdateProductDto, { options });
+            return service.updateProduct('store-1', 'p-1', 'seller-1', dto);
+          }),
+        );
+        expect(records.get('products/p-1')!['options']).toStrictEqual(on);
+      }
     });
 
     it('다른 묶음의 같은 선택지 id와 새 선택지에는 옮기지 않는다', async () => {
