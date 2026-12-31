@@ -27,6 +27,7 @@ overrides:
   postcss-selector-parser@7: ^7.1.6
   ip-address: ^10.7.4
   websocket-driver@<0.8.1: ^0.8.1
+  ws@8: ^8.23.4
 
 importers:
 
@@ -7741,8 +7742,8 @@ packages:
       utf-8-validate:
         optional: true
 
-  ws@8.23.0:
-    resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -9421,7 +9422,7 @@ snapshots:
       google-auth-library: 10.9.1
       p-retry: 4.6.2
       protobufjs: 7.6.6
-      ws: 8.23.0
+      ws: 8.23.4
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -12681,7 +12682,7 @@ snapshots:
       update-notifier-cjs: 5.1.7
       winston: 3.19.0
       winston-transport: 4.9.0
-      ws: 8.23.0
+      ws: 8.23.4
       yaml: 2.9.1
       zod: 4.6.7
     transitivePeerDependencies:
@@ -16393,7 +16394,7 @@ snapshots:
 
   ws@7.5.14: {}
 
-  ws@8.23.0: {}
+  ws@8.23.4: {}
 
   xdg-basedir@4.0.0: {}
 
