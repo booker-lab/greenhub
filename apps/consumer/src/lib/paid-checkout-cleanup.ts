@@ -38,7 +38,8 @@ function claimCartSettlement(orderId: string): boolean {
 
 /**
  * 결제가 끝난 주문의 것만 정리한다: 장바구니에서 결제한 수량, 이 주문을 만든 결제 상품·입력값·결제 시도 기록.
- * 적던 택 문구는 이 주문을 만든 결제의 것이 아니어도 지운다.
+ * 이 탭에서 결제하던 주문이면 적던 택 문구도 지운다. 그사이 새 결제를 시작했으면 배송지 등은 남지만, 앞 주문의 글이 다음
+ * 화분에 새겨지면 안 된다. 지난 주문의 상세를 열어 본 것만으로는 지우지 않는다.
  *
  * 화면의 effect가 아니라 결과를 안 자리에서 바로 부른다. effect에 두면 결제창이 열린 사이 손님이 화면을 떠났을 때
  * 돌지 않아, 결제한 상품이 장바구니에 남는다.
@@ -53,8 +54,6 @@ function settleOrder(orderId: string, attemptId: string | null, lines: PurchaseL
     // 장바구니를 고치지 못해도 아래 정리는 이어 간다.
   }
   clearCheckoutOfOrder(orderId);
-  // 그사이 새 결제를 시작했으면 위에서 입력값을 지우지 않는다. 택 문구만은 다음 화분에 새겨지지 않게 지운다.
-  clearDraftTagTexts(readCheckoutDraftStorage());
   clearOwnCheckoutAttempt(readCheckoutDraftStorage(), attemptId);
 }
 
@@ -65,6 +64,7 @@ function settleOrder(orderId: string, attemptId: string | null, lines: PurchaseL
 export function settlePaidPurchase(purchase: CheckoutPurchase, recorded: boolean): void {
   const taken = takePendingOrderPayment(readCheckoutDraftStorage(), purchase.orderId);
   settleOrder(purchase.orderId, purchase.attemptId, taken || !recorded ? purchase.lines : []);
+  clearDraftTagTexts(readCheckoutDraftStorage());
 }
 
 /**
@@ -78,4 +78,5 @@ export function settleConfirmedOrder(order: unknown): void {
   const taken = takePendingOrderPayment(readCheckoutDraftStorage(), id);
   const lines = taken ? (taken.lines ?? purchaseLinesOfOrder(order)) : [];
   settleOrder(id, taken?.attemptId ?? null, lines);
+  if (taken) clearDraftTagTexts(readCheckoutDraftStorage());
 }

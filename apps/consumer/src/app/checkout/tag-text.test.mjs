@@ -476,26 +476,50 @@ test('같은 문구로 적은 뒤 옵션만 바꿔 택을 다른 꽃에 달면 �
 });
 
 test('앞 주문을 주문 상세에서 이어서 결제했으면 같은 꽃을 또 살 때 앞 글이 채워지지 않는다', async () => {
+  // PC는 결제창이 성공을 답하면, 휴대폰은 돌아온 화면이 결제된 주문을 읽으면 정리한다.
+  const pc = (screen, orderId, lines) =>
+    screen
+      .load('@/lib/paid-checkout-cleanup')
+      .settlePaidPurchase({ orderId, attemptId: null, lines }, true);
+  const phone = (screen, orderId, lines, session) => {
+    const redirect = screen.load('@/lib/payment-redirect');
+    const pending = { paymentId: orderId, lines, retryPath: null, now: Date.now() };
+    redirect.savePendingOrderPayment(session, redirect.createPendingOrderPayment(pending));
+    screen
+      .load('@/lib/paid-checkout-cleanup')
+      .settleConfirmedOrder({ id: orderId, status: 'ACCEPTED', orderItems: [] });
+  };
+  for (const finish of [pc, phone]) {
+    const tab = createTab();
+    const first = await tab.openCheckout([withTag(1, 1)]);
+    first.fillRest();
+    first.pots()[0].main.write('엄마 사랑해');
+    await first.pay();
+    const id = `order-${JSON.parse(tab.posts[0]).clientOrderRequestId}`;
+    // 장바구니의 결제 버튼을 다시 눌러 새 결제로 열었다가 떠난다.
+    first.load('@/lib/checkout-start').startCheckout([withTag(1, 1)]);
+    const second = await tab.openCheckout([withTag(1, 1)]);
+    assert.equal(second.pots()[0].main.value, '엄마 사랑해', finish.name);
+    const { purchaseLines } = second.load('@/lib/checkout-purchase');
+    finish(second, id, purchaseLines([withTag(1, 1)]), tab.session);
+    const third = await tab.openCheckout([withTag(1, 1)]);
+    assert.equal(third.pots()[0].main.value, '', finish.name);
+    // 배송지는 지금 규칙대로 남는다.
+    assert.ok(third.nodes().some((node) => String(node.props.value ?? '').includes('이천시')));
+  }
+});
+
+test('글을 적다가 지난 주문의 상세를 열어 보고 와도 적던 글이 남는다', async () => {
   const tab = createTab();
-  const first = await tab.openCheckout([withTag(1, 1)]);
-  first.fillRest();
-  first.pots()[0].main.write('엄마 사랑해');
-  await first.pay();
-  const id = `order-${JSON.parse(tab.posts[0]).clientOrderRequestId}`;
-  // 장바구니의 결제 버튼을 다시 눌러 새 결제로 열었다가 떠난다.
-  first.load('@/lib/checkout-start').startCheckout([withTag(1, 1)]);
-  const second = await tab.openCheckout([withTag(1, 1)]);
-  assert.equal(second.pots()[0].main.value, '엄마 사랑해');
-  // 주문 상세가 결제된 주문을 읽으면 하는 정리.
-  second.load('@/lib/paid-checkout-cleanup').settleConfirmedOrder({
-    id,
-    status: 'ACCEPTED',
-    orderItems: [{ roundItemId: 'item-1', quantity: 1, selectedOptions: [{ choiceId: 'tag' }] }],
-  });
-  const third = await tab.openCheckout([withTag(1, 1)]);
-  assert.equal(third.pots()[0].main.value, '');
-  // 배송지는 지금 규칙대로 남는다.
-  assert.ok(third.nodes().some((node) => String(node.props.value ?? '').includes('이천시')));
+  const screen = await tab.openCheckout([withTag(1, 1)]);
+  screen.pots()[0].main.write('엄마 사랑해');
+  screen.nodes();
+  // 주문 상세는 결제된 주문을 읽을 때마다 정리를 부른다. 이 탭에서 결제하던 주문이 아니다.
+  screen
+    .load('@/lib/paid-checkout-cleanup')
+    .settleConfirmedOrder({ id: 'order-last-month', status: 'DELIVERED', orderItems: [] });
+  const again = await tab.openCheckout([withTag(1, 1)]);
+  assert.equal(again.pots()[0].main.value, '엄마 사랑해');
 });
 
 test('결제가 끝난 뒤 완료 화면으로 옮겨 가기 전에 로그인이 끝나도 지운 입력값을 다시 남기지 않는다', async () => {
