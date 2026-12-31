@@ -92,33 +92,40 @@ test('같은 문구로 쓰면 첫 화분의 글이 모두에 실리고, 꺼도 �
   );
 });
 
-test('같은 문구로 쓰는 동안의 글은 첫 꽃을 빼거나 순서를 바꿔도 보이는 그대로 나간다', () => {
+test('같은 문구로 쓰는 동안의 글은 순서나 수량이 바뀌어도 보이는 그대로 나간다', () => {
   const items = [line(1, 1), line(2, 1)];
   const own = write(items, [[0, '하나'], [1, '옛 글']]);
-  const same = write(items, [[0, '함께 쓰는 글']], setSameForAll(items, own, true));
+  const same = write(items, [[0, '함께  쓰는 글…']], setSameForAll(items, own, true));
   assert.equal(tagPots(items, same)[0].text.main, '하나');
-  for (const left of [[line(2, 1)], [line(2, 1), line(1, 1)], [line(2, 3)]]) {
-    const input = fitTagTextInput(left, same);
-    const [shown] = shownTagPots(tagPots(left, input), input);
-    assert.equal(shown.text.main, '함께 쓰는 글');
-    const sent = Object.values(tagTextPayload(left, input)).flat();
-    assert.equal(sent.length, tagPots(left, input).length);
-    assert.ok(sent.every((text) => text.main === '함께 쓰는 글'));
+  for (const now of [[line(2, 1), line(1, 1)], [line(1, 3), line(2, 1)]]) {
+    const input = fitTagTextInput(now, same);
+    const [shown] = shownTagPots(tagPots(now, input), input);
+    assert.equal(shown.text.main, '함께 쓰는 글...');
+    const sent = Object.values(tagTextPayload(now, input)).flat();
+    assert.equal(sent.length, tagPots(now, input).length);
+    assert.ok(sent.every((text) => text.main === '함께 쓰는 글...'));
   }
-  // 하나만 남으면 상품 이름으로 보이고, 고치는 글도 그 한 벌이다.
-  const one = [line(2, 1)];
-  const [pot] = shownTagPots(tagPots(one, same), same);
-  assert.equal(pot.label, '만천홍');
-  assert.deepEqual(tagTextPayload(one, writeTagLine(same, pot, 'main', '고친 글')), {
-    'item-2': [{ main: '고친 글', sub: '' }],
+  // 화분이 하나로 줄면 상품 이름으로 보이고, 고치는 글도 그 한 벌이다.
+  const two = [line(1, 2)];
+  const one = [line(1, 1)];
+  const input = fitTagTextInput(one, setSameForAll(two, write(two, [[0, '하나']]), true));
+  const [pot] = shownTagPots(tagPots(one, input), input);
+  assert.equal(pot.label, '빅립');
+  assert.deepEqual(tagTextPayload(one, writeTagLine(input, pot, 'main', '고친 글')), {
+    'item-1': [{ main: '고친 글', sub: '' }],
   });
 });
 
-test('함께 쓰는 글이 따로 없던 옛 기록은 첫 화분의 글로 읽고, 되살린 글은 정리한다', () => {
-  const pots = { 'item-1': [{ main: ' 하나  둘…', sub: '늘\u200b 건강' }, { main: '셋', sub: '' }] };
-  const input = fitTagTextInput([line(1, 2)], { sameForAll: true, pots });
-  assert.deepEqual(input.shared, { main: '하나 둘...', sub: '늘 건강' });
-  assert.deepEqual(input.pots['item-1'][0], input.shared);
+test('같은 문구로 쓰다가 택을 단 상품이 달라지면 숨은 글까지 비우고, 따로 적은 글은 남긴다', () => {
+  const items = [line(1, 1), line(2, 1)];
+  const own = write(items, [[0, '하나'], [1, '둘']]);
+  const same = setSameForAll(items, own, true);
+  for (const now of [[line(1, 1, false), line(2, 1)], [line(2, 1)]]) {
+    assert.deepEqual(fitTagTextInput(now, same), EMPTY_TAG_TEXT_INPUT);
+    assert.equal(tagPots(now, fitTagTextInput(now, own))[0].text.main, '둘');
+  }
+  const { sharedFor: _omit, ...unknown } = same;
+  assert.deepEqual(fitTagTextInput(items, unknown), EMPTY_TAG_TEXT_INPUT);
 });
 
 test('화분 수가 줄면 남은 화분의 글만 남고, 택을 빼면 글도 버린다', () => {

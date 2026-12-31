@@ -14,6 +14,7 @@ const {
   CHECKOUT_DRAFT_STORAGE_KEY,
   checkoutDraftCartKey,
   clearCheckoutDraft,
+  clearDraftTagTexts,
   loadCheckoutDraft,
   readCheckoutDraft,
   saveCheckoutDraft,
@@ -67,6 +68,7 @@ test('택 문구도 함께 남기고, 택이 없는 결제와 칸이 없던 옛 
   const tagTexts = {
     sameForAll: true,
     shared: { main: '함께 쓰는 글', sub: '' },
+    sharedFor: ['round-item-1'],
     pots: { 'round-item-1': [{ main: '생일 축하해', sub: '' }, { main: '', sub: '늘 건강하세요 ❤' }] },
   };
   saveCheckoutDraft(storage, { ...draft, tagTexts }, cartKey, OWNER, NOW);
@@ -100,7 +102,8 @@ test('택 문구만 적었어도 남기고, 읽을 수 없는 택 문구는 그�
     'x',
     { sameForAll: 1, pots: {} },
     { sameForAll: false, pots: { a: 'x' } },
-    { sameForAll: true, shared: { main: 1, sub: '' }, pots: {} },
+    { sameForAll: true, shared: { main: 1, sub: '' }, sharedFor: [], pots: {} },
+    { sameForAll: true, shared: { main: '축', sub: '' }, pots: {} },
     { sameForAll: false, pots: { a: [{ main: 1, sub: '' }] } },
     written('가'.repeat(1001)),
   ]) {
@@ -205,6 +208,19 @@ test('결제가 성공하면 저장값을 지운다', () => {
   assert.equal(loadCheckoutDraft(storage, cartKey, OWNER, NOW), null);
 });
 
+test('택 문구만 지우면 나머지 입력값은 저장한 때까지 그대로다', () => {
+  const storage = createStorage();
+  const cartKey = checkoutDraftCartKey(items);
+  const tagTexts = { sameForAll: false, pots: { 'round-item-1': [{ main: '축', sub: '' }] } };
+  saveCheckoutDraft(storage, draft, cartKey, OWNER, NOW);
+  const without = storage.getItem(CHECKOUT_DRAFT_STORAGE_KEY);
+  saveCheckoutDraft(storage, { ...draft, tagTexts }, cartKey, OWNER, NOW);
+  clearDraftTagTexts(storage);
+  assert.equal(storage.getItem(CHECKOUT_DRAFT_STORAGE_KEY), without);
+  storage.setItem(CHECKOUT_DRAFT_STORAGE_KEY, '{');
+  assert.doesNotThrow(() => clearDraftTagTexts(storage));
+});
+
 test('저장소가 없거나 막혀도 예외 없이 넘어간다', () => {
   const cartKey = checkoutDraftCartKey(items);
   const blocked = {
@@ -221,6 +237,8 @@ test('저장소가 없거나 막혀도 예외 없이 넘어간다', () => {
   assert.doesNotThrow(() => saveCheckoutDraft(blocked, draft, cartKey, OWNER, NOW));
   assert.equal(loadCheckoutDraft(blocked, cartKey, OWNER, NOW), null);
   assert.doesNotThrow(() => clearCheckoutDraft(blocked));
+  assert.doesNotThrow(() => clearDraftTagTexts(blocked));
+  assert.doesNotThrow(() => clearDraftTagTexts(null));
   assert.doesNotThrow(() => saveCheckoutDraft(null, draft, cartKey, OWNER, NOW));
   assert.equal(loadCheckoutDraft(null, cartKey, OWNER, NOW), null);
 });

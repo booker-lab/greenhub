@@ -214,6 +214,7 @@ function createTab() {
     const input = (match) => nodes().find((node) => node.type === 'Input' && match(node.props)).props;
     return {
       nodes,
+      load,
       pots,
       /** 뒤로 와 화면이 메모리에서 그대로 복원됐다. 그사이 결제 상품이 바뀌어 있다. */
       restore(next) {
@@ -452,20 +453,49 @@ test('화면이 그대로 복원된 사이 장바구니가 달라졌으면 택 �
   assert.deepEqual(screen.pots().map((pot) => [pot.label, pot.main.value]), [['만천홍', '']]);
 });
 
-test('같은 장바구니에서 첫 꽃의 택을 빼거나 순서를 바꿔도 함께 쓰던 글이 보이는 그대로 나간다', async () => {
+test('같은 문구로 적은 뒤 옵션만 바꿔 택을 다른 꽃에 달면 그 글이 옮겨 가지 않는다', async () => {
+  const mains = (screen) => screen.pots().map((pot) => [pot.label, pot.main.value]);
+  const lips = [withTag(1, 2), cartItem(2)];
+  const other = [cartItem(1, { quantity: 2 }), withTag(2, 1)];
+  const write = async () => {
+    const tab = createTab();
+    const screen = await tab.openCheckout(lips);
+    screen.check(SAME);
+    screen.pots()[0].main.write('영희');
+    return { tab, screen };
+  };
+  // 다시 열 때도, 화면이 메모리에서 그대로 복원된 때도 같다.
+  const { tab } = await write();
+  assert.deepEqual(mains(await tab.openCheckout([...lips].reverse())), [['화분 2개 모두', '영희']]);
+  assert.deepEqual(mains(await tab.openCheckout(other)), [['만천홍', '']]);
+  const { screen } = await write();
+  screen.restore([...lips].reverse());
+  assert.deepEqual(mains(screen), [['화분 2개 모두', '영희']]);
+  screen.restore(other);
+  assert.deepEqual(mains(screen), [['만천홍', '']]);
+});
+
+test('앞 주문을 주문 상세에서 이어서 결제했으면 같은 꽃을 또 살 때 앞 글이 채워지지 않는다', async () => {
   const tab = createTab();
-  const screen = await tab.openCheckout([withTag(1, 1), withTag(2, 1)]);
-  screen.pots()[0].main.write('하나');
-  screen.pots()[1].main.write('옛 글');
-  screen.check(SAME);
-  screen.pots()[0].main.write('함께 쓰는 글');
-  const swapped = await tab.openCheckout([withTag(2, 1), withTag(1, 1)]);
-  assert.deepEqual(swapped.pots().map((pot) => pot.main.value), ['함께 쓰는 글']);
-  const left = await tab.openCheckout([cartItem(1), withTag(2, 1)]);
-  assert.deepEqual(left.pots().map((pot) => [pot.label, pot.main.value]), [['만천홍', '함께 쓰는 글']]);
-  left.fillRest();
-  await left.pay();
-  assert.deepEqual(JSON.parse(tab.posts[0]).roundItems[1].tagTexts, [{ main: '함께 쓰는 글', sub: '' }]);
+  const first = await tab.openCheckout([withTag(1, 1)]);
+  first.fillRest();
+  first.pots()[0].main.write('엄마 사랑해');
+  await first.pay();
+  const id = `order-${JSON.parse(tab.posts[0]).clientOrderRequestId}`;
+  // 장바구니의 결제 버튼을 다시 눌러 새 결제로 열었다가 떠난다.
+  first.load('@/lib/checkout-start').startCheckout([withTag(1, 1)]);
+  const second = await tab.openCheckout([withTag(1, 1)]);
+  assert.equal(second.pots()[0].main.value, '엄마 사랑해');
+  // 주문 상세가 결제된 주문을 읽으면 하는 정리.
+  second.load('@/lib/paid-checkout-cleanup').settleConfirmedOrder({
+    id,
+    status: 'ACCEPTED',
+    orderItems: [{ roundItemId: 'item-1', quantity: 1, selectedOptions: [{ choiceId: 'tag' }] }],
+  });
+  const third = await tab.openCheckout([withTag(1, 1)]);
+  assert.equal(third.pots()[0].main.value, '');
+  // 배송지는 지금 규칙대로 남는다.
+  assert.ok(third.nodes().some((node) => String(node.props.value ?? '').includes('이천시')));
 });
 
 test('결제가 끝난 뒤 완료 화면으로 옮겨 가기 전에 로그인이 끝나도 지운 입력값을 다시 남기지 않는다', async () => {

@@ -83,12 +83,13 @@ function readTagTexts(value: unknown): TagTextInput | undefined {
     if (!Array.isArray(texts) || !texts.every(isTagText)) return undefined;
     pots.push([roundItemId, texts.map(({ main, sub }) => ({ main, sub }))]);
   }
-  const { sameForAll, shared } = value;
+  const { sameForAll, shared, sharedFor } = value;
   if (shared === undefined) return { sameForAll, pots: Object.fromEntries(pots) };
-  if (!isTagText(shared)) return undefined;
+  if (!isTagText(shared) || !Array.isArray(sharedFor) || !sharedFor.every(isText)) return undefined;
   return {
     sameForAll,
     shared: { main: shared.main, sub: shared.sub },
+    sharedFor: [...sharedFor],
     pots: Object.fromEntries(pots),
   };
 }
@@ -203,6 +204,21 @@ export function loadCheckoutDraft(
     return draft;
   } catch {
     return null;
+  }
+}
+
+/**
+ * 적던 택 문구만 지운다. 결제가 끝난 주문이면 어느 화면에서 끝났든 부른다(lib/paid-checkout-cleanup).
+ * 같은 상품을 또 살 때 앞 주문의 글이 미리 채워져 새겨지지 않게 한다. 배송지 등 나머지는 그대로 둔다.
+ */
+export function clearDraftTagTexts(storage: CheckoutDraftStorage | null): void {
+  try {
+    const value: unknown = JSON.parse(storage?.getItem(CHECKOUT_DRAFT_STORAGE_KEY) ?? 'null');
+    if (!isRecord(value) || !('tagTexts' in value)) return;
+    const { tagTexts: _omit, ...rest } = value;
+    storage?.setItem(CHECKOUT_DRAFT_STORAGE_KEY, JSON.stringify(rest));
+  } catch {
+    // 저장소가 막혀도 결제 완료 처리는 막지 않는다.
   }
 }
 

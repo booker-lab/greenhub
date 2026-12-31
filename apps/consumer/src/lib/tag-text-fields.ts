@@ -19,8 +19,10 @@ const EMPTY_TEXT: TagText = { main: '', sub: '' };
 export interface TagTextInput {
   /** 켜면 shared 한 벌을 모든 화분에 쓴다. 화분마다 적은 글은 pots에 그대로 둔다. */
   sameForAll: boolean;
-  /** 모든 화분에 함께 쓰는 글. 켠 동안에만 있고 어느 화분의 것도 아니라, 첫 화분이 빠지거나 순서가 바뀌어도 그대로다. */
+  /** 모든 화분에 함께 쓰는 글. 켠 동안에만 있고 어느 화분의 것도 아니라, 순서나 수량이 바뀌어도 그대로다. */
   shared?: TagText;
+  /** shared를 켤 때 택을 단 회차 상품. 달라지면 다른 상품에 새겨지지 않게 글을 모두 비운다(fitTagTextInput). */
+  sharedFor?: string[];
   pots: Record<string, TagText[]>;
 }
 
@@ -66,9 +68,16 @@ export function shownTagPots(pots: TagPot[], input: TagTextInput): TagPot[] {
     {
       ...first,
       label: pots.length > 1 ? `화분 ${pots.length}개 모두` : first.label,
-      text: input.shared ?? first.text,
+      text: input.shared ?? EMPTY_TEXT,
     },
   ];
+}
+
+/** 문구 택을 단 회차 상품. 순서와 상관없이 비교하도록 정렬한다. */
+function taggedItemIds(items: readonly TagTextItem[]): string[] {
+  return items
+    .flatMap(({ roundItemId, asksTagText }) => (asksTagText && roundItemId ? [roundItemId] : []))
+    .sort();
 }
 
 function withPotText(input: TagTextInput, pot: TagPot, text: TagText): TagTextInput {
@@ -101,8 +110,11 @@ export function setSameForAll(
 ): TagTextInput {
   const pots = tagPots(items, input);
   const [first] = pots;
-  if (sameForAll) return { ...input, sameForAll, shared: first?.text ?? EMPTY_TEXT };
-  const { shared = first?.text ?? EMPTY_TEXT, pots: own } = input;
+  if (sameForAll) {
+    const shared = first?.text ?? EMPTY_TEXT;
+    return { ...input, sameForAll, shared, sharedFor: taggedItemIds(items) };
+  }
+  const { shared = EMPTY_TEXT, pots: own } = input;
   return pots
     .filter(({ text }, index) => index === 0 || (!text.main && !text.sub))
     .reduce<TagTextInput>((current, pot) => withPotText(current, pot, shared), {
@@ -118,17 +130,21 @@ const cleanText = ({ main, sub }: TagText): TagText => ({
 
 /**
  * 되살린 글을 지금 장바구니에 맞추고 새겨질 글로 정리한다. 화분 수가 줄었으면 남은 화분의 글만 남긴다.
- * 함께 쓰는 글이 따로 없던 옛 기록은 첫 화분의 글로 읽는다.
+ * 함께 쓰는 글은 켤 때와 택을 단 상품이 같을 때만 쓴다. 다르면 숨어 있던 화분마다의 글까지 모두 비운다.
  */
 export function fitTagTextInput(items: readonly TagTextItem[], input: TagTextInput): TagTextInput {
+  const { sameForAll, shared, sharedFor } = input;
+  if (sameForAll && (!shared || sharedFor?.join() !== taggedItemIds(items).join())) {
+    return EMPTY_TAG_TEXT_INPUT;
+  }
   const pots: Record<string, TagText[]> = {};
   for (const { roundItemId, quantity, asksTagText } of items) {
     const texts = roundItemId && asksTagText ? input.pots[roundItemId] : undefined;
     if (roundItemId && texts) pots[roundItemId] = texts.slice(0, quantity).map(cleanText);
   }
-  if (!input.sameForAll) return { sameForAll: false, pots };
-  const shared = input.shared ?? tagPots(items, input)[0]?.text ?? EMPTY_TEXT;
-  return { sameForAll: true, shared: cleanText(shared), pots };
+  return sameForAll && shared
+    ? { sameForAll, shared: cleanText(shared), sharedFor, pots }
+    : { sameForAll: false, pots };
 }
 
 /**

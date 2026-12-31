@@ -803,13 +803,18 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
   }, [cartItems, draftCartKey, draftOwnerId, userId]);
 
   // 뒤로 와 화면이 그대로 복원되면 결제 상품만 새로 읽는다. 그사이 장바구니가 달라졌으면 앞 상품에 적은 택 문구가
-  // 새 상품에 새겨지지 않게 빈 칸으로 시작한다.
-  const tagTextCartKey = useRef(draftCartKey);
+  // 새 상품에 새겨지지 않게 빈 칸으로 시작하고, 같은 장바구니면 되살릴 때와 같은 규칙으로 맞춘다.
+  const tagTextCart = useRef({ cartItems, draftCartKey });
   useEffect(() => {
-    if (tagTextCartKey.current === draftCartKey) return;
-    tagTextCartKey.current = draftCartKey;
-    setTagTextInput(EMPTY_TAG_TEXT_INPUT);
-  }, [draftCartKey]);
+    const before = tagTextCart.current;
+    if (before.cartItems === cartItems) return;
+    tagTextCart.current = { cartItems, draftCartKey };
+    setTagTextInput((current) =>
+      before.draftCartKey === draftCartKey
+        ? fitTagTextInput(cartItems, current)
+        : EMPTY_TAG_TEXT_INPUT,
+    );
+  }, [cartItems, draftCartKey]);
 
   // 계정에 저장된 기본 배송지·전화번호로 빈 칸만 채운다(결제 실패 뒤 다시 들어와도 그대로).
   const accessToken = session?.user?.accessToken;
