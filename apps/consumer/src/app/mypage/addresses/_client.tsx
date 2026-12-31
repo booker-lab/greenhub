@@ -140,7 +140,8 @@ function AddressFormModal({
       }}
     >
       {/* 하단 탭(z 100) 위를 덮도록 z 200을 쓴다. DialogContent는 오버레이·뷰포트 z가 50으로 고정이라, 같은 구조(위에서
-          시작하는 뷰포트, 닫기 버튼을 본문 앞에)로 풀어서 z만 바꾼다(기사 배송 보류 창과 같은 방식).
+          시작하는 뷰포트)로 풀어서 z를 바꾼다(기사 배송 보류 창과 같은 방식).
+          닫기 버튼은 위에 붙는 머리 안에 둬서 자판이 올라와 칸을 내려도 제목과 함께 남는다.
           창 본체는 DialogContent와 같은 DialogPopup이라 Tab 순회가 창 안에서만 돌고 aria-modal이 붙는다. */}
       <DialogPortal>
         <DialogOverlay className="z-[200]" />
@@ -152,17 +153,17 @@ function AddressFormModal({
             data-slot="dialog-content"
             className="pointer-events-auto relative flex max-h-[90dvh] w-[440px] max-w-full flex-col overflow-y-auto rounded-lg bg-popover text-ui-ink shadow-[0_1px_3px_rgba(0,0,0,0.05),rgba(0,0,0,0.05)_0_36px_28px_-7px,rgba(0,0,0,0.04)_0_17px_17px_-7px] outline-none will-change-[opacity] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
           >
-            <DialogClose
-              data-slot="dialog-close"
-              aria-label="닫기"
-              className={cn(closeButtonClassName, DIALOG_CLOSE_TOUCH)}
-            >
-              <CloseIcon style={DIALOG_CLOSE_ICON_STYLE} />
-            </DialogClose>
             <DialogHeader>
               <DialogTitle className="text-[21px] leading-[1.4]" style={TITLE_STYLE}>
                 {initial.label ? '배송지 수정' : '배송지 추가'}
               </DialogTitle>
+              <DialogClose
+                data-slot="dialog-close"
+                aria-label="닫기"
+                className={cn(closeButtonClassName, DIALOG_CLOSE_TOUCH)}
+              >
+                <CloseIcon style={DIALOG_CLOSE_ICON_STYLE} />
+              </DialogClose>
             </DialogHeader>
             <DialogBody>
               <form onSubmit={handleSubmit}>

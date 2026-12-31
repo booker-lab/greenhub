@@ -60,6 +60,14 @@ test('옵션 시트의 수량은 한 분당 살 수 있는 개수를 넘지 못�
   assert.ok(unknown.most() > 3);
 });
 
+test('닫기 버튼은 위에 붙는 머리 안에 있어 내용을 내려도 제목과 함께 남는다', () => {
+  const header = openSheet({})
+    .nodes()
+    .find((node) => node.type === 'SheetHeader');
+  const labels = [header.props.children].flat().map((child) => child.props['aria-label']);
+  assert.ok(labels.includes('닫기'));
+});
+
 test('문구 택을 고르면 그 아래에서만 문구를 어디서 적는지 알리고, 고른 것에 표시를 붙인다', () => {
   const confirmed = [];
   const sheet = openSheet({

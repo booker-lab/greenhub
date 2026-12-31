@@ -131,8 +131,8 @@ export default function OptionSheet({
   // 아래에서 올라오는 시트. 하단 고정 바(ProductCTABar z 100) 위를 덮어야 하는데 SheetContent는 배경·본체 z가 50으로 고정이라
   // 배송지 추가 창처럼 Portal·배경·본체를 풀어서 z 200으로 둔다. 넓은 화면에서는 가운데 560px까지만 넓어진다.
   // 본체는 SheetContent와 같은 DialogPopup이라 Tab·Shift+Tab이 시트 안에서만 돌고 aria-modal="true"가 붙는다.
-  // Esc·바깥 누르기로 닫히면 onClose를 부른다. 첫 초점은 닫기 버튼이다. 닫기 버튼이 본체 끝에 있어
-  // initialFocus로 지정하고 data-autofocus로 표시한다.
+  // Esc·바깥 누르기로 닫히면 onClose를 부른다. 첫 초점은 닫기 버튼이다(initialFocus와 data-autofocus).
+  // 닫기 버튼은 위에 붙는 머리 안에 둔다. 본체에 두면 옵션이 많아 내용을 내렸을 때 버튼만 밀려 올라간다.
   const tagNoteId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
   return (
@@ -152,6 +152,15 @@ export default function OptionSheet({
         >
           <SheetHeader>
             <SheetTitle className="text-lg leading-none font-extrabold">옵션 고르기</SheetTitle>
+            {/* preflight 없이 연결한 앱이라 버튼 기본 테두리·여백을 지운다. */}
+            <SheetClose
+              ref={closeRef}
+              data-autofocus
+              aria-label="닫기"
+              className={cn(closeButtonClassName, 'appearance-none border-0 p-0')}
+            >
+              <CloseIcon />
+            </SheetClose>
           </SheetHeader>
           <SheetBody>
             <div className="flex flex-col items-stretch justify-start gap-5 pb-4">
@@ -302,15 +311,6 @@ export default function OptionSheet({
               </Button>
             </div>
           </SheetBody>
-          {/* preflight 없이 연결한 앱이라 버튼 기본 테두리·여백을 지운다. */}
-          <SheetClose
-            ref={closeRef}
-            data-autofocus
-            aria-label="닫기"
-            className={cn(closeButtonClassName, 'appearance-none border-0 p-0')}
-          >
-            <CloseIcon />
-          </SheetClose>
         </DialogPopup>
       </DialogPortal>
     </Sheet>
