@@ -288,6 +288,7 @@ const DETAIL_PRODUCTS = [
 ];
 
 // 문구 택(asksTagText 선택지)을 파는 상품. scenario 'tag-text'에서만 판매 중 회차의 첫 상품 자리에 들어 다른 화면을 바꾸지 않는다.
+const TAG_PRICE = 5000;
 const TAG_PRODUCT = {
   ...PRODUCTS[0],
   id: 'product-tag',
@@ -299,7 +300,7 @@ const TAG_PRODUCT = {
       name: '문구 택',
       choices: [
         { id: 'tag-none', label: '택 없음', priceDelta: 0 },
-        { id: 'tag-on', label: '문구 택 달기', priceDelta: 3000, asksTagText: true },
+        { id: 'tag-on', label: '문구 택 달기', priceDelta: TAG_PRICE, asksTagText: true },
       ],
     },
   ],
@@ -635,11 +636,11 @@ const TAG_ORDER = roundOrder('order-round-tag', '000060', ROUND_OPEN, 'ACCEPTED'
     {
       ...orderItem(ROUND_OPEN, 0, 3),
       productName: TAG_PRODUCT.name,
-      unitPrice: TAG_PRODUCT.price + 3000,
-      subtotalAmount: (TAG_PRODUCT.price + 3000) * 3,
+      unitPrice: TAG_PRODUCT.price + TAG_PRICE,
+      subtotalAmount: (TAG_PRODUCT.price + TAG_PRICE) * 3,
       selectedOptions: [
         { groupId: 'g1', groupName: '화분', choiceId: 'c1', choiceLabel: '기본 플라스틱 화분', priceDelta: 0 },
-        { groupId: 'g-tag', groupName: '문구 택', choiceId: 'tag-on', choiceLabel: '문구 택 달기', priceDelta: 3000 },
+        { groupId: 'g-tag', groupName: '문구 택', choiceId: 'tag-on', choiceLabel: '문구 택 달기', priceDelta: TAG_PRICE },
       ],
       tagTexts: [
         { main: '엄마 사랑해요', sub: '늘 건강하고 행복하세요' },
@@ -649,7 +650,7 @@ const TAG_ORDER = roundOrder('order-round-tag', '000060', ROUND_OPEN, 'ACCEPTED'
     },
   ],
   productName: TAG_PRODUCT.name,
-  totalAmount: (TAG_PRODUCT.price + 3000) * 3,
+  totalAmount: (TAG_PRODUCT.price + TAG_PRICE) * 3,
   packageLabel: '김그린',
   createdAt: after(OPEN_ORDER_OPEN_AT, 3),
   updatedAt: after(OPEN_ORDER_OPEN_AT, 3, 10),
@@ -983,7 +984,7 @@ function tagCartStorage(quantity) {
     {
       productId: TAG_PRODUCT.id,
       name: TAG_PRODUCT.name,
-      price: TAG_PRODUCT.price + 3000,
+      price: TAG_PRODUCT.price + TAG_PRICE,
       image: TAG_PRODUCT.images[0],
       quantity,
       saleType: 'normal',
@@ -994,7 +995,7 @@ function tagCartStorage(quantity) {
       roundPrice: TAG_PRODUCT.price,
       optionChoiceIds: ['c1', 'tag-on'],
       optionLabel: '화분: 기본 플라스틱 화분 · 문구 택: 문구 택 달기',
-      optionPriceDelta: 3000,
+      optionPriceDelta: TAG_PRICE,
       asksTagText: true,
     },
     CART_ITEMS[1],
