@@ -141,7 +141,7 @@ function AddressFormModal({
     >
       {/* 하단 탭(z 100) 위를 덮도록 z 200을 쓴다. DialogContent는 오버레이·뷰포트 z가 50으로 고정이라, 같은 구조(위에서
           시작하는 뷰포트)로 풀어서 z를 바꾼다(기사 배송 보류 창과 같은 방식).
-          닫기 버튼은 위에 붙는 머리 안에 둬서 자판이 올라와 칸을 내려도 제목과 함께 남는다.
+          닫기 버튼은 위에 붙는 머리 안에 둬서 화면이 낮아 내용을 내려도 제목과 함께 남는다.
           창 본체는 DialogContent와 같은 DialogPopup이라 Tab 순회가 창 안에서만 돌고 aria-modal이 붙는다. */}
       <DialogPortal>
         <DialogOverlay className="z-[200]" />
