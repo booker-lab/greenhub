@@ -99,7 +99,7 @@ function createTab() {
     clearTimeout() {},
     sessionStorage: session,
   };
-  globalThis.fetch = async (url, init = {}) => {
+  globalThis.fetch = async (_url, init = {}) => {
     const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
     if (init.method !== 'POST') return reply({});
     posts.push(init.body);
