@@ -82,3 +82,22 @@ test('예전 장바구니에 남은 상품별 문구(optionText)는 옵션은 �
   assert.deepEqual(restored[0].optionChoiceIds, ['ceramic']);
   assert.equal('optionText' in restored[0], false);
 });
+
+test('문구 택을 고른 줄에만 표시를 남기고, 수량을 더하거나 다시 읽어도 살린다', () => {
+  const withTag = { ...withCeramic, asksTagText: true };
+  const first = addCartItem([], { ...withTag, quantity: 1 });
+  const second = addCartItem(parseCartSnapshot(JSON.stringify(first.items)), { ...withTag, quantity: 2 });
+  const [restored] = parseCartSnapshot(JSON.stringify(second.items));
+  assert.equal(restored.asksTagText, true);
+  assert.equal(restored.quantity, 3);
+  // 택이 없는 옵션으로 바꿔 담으면 표시도 없어진다.
+  const swapped = addCartItem(second.items, { ...withCeramic, quantity: 1 });
+  assert.equal('asksTagText' in swapped.items[0], false);
+});
+
+test('표시가 없는 옛 장바구니와 알 수 없는 표시는 택이 없는 줄로 읽는다', () => {
+  for (const change of [{}, { asksTagText: false }, { asksTagText: 'yes' }]) {
+    const [restored] = parseCartSnapshot(JSON.stringify([{ ...withCeramic, ...change, quantity: 1 }]));
+    assert.equal(JSON.stringify(Object.keys(restored).sort()), JSON.stringify(Object.keys({ ...withCeramic, quantity: 1 }).sort()));
+  }
+});

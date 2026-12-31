@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { useRef, useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 import type { OrderBenchmarkExtras } from '@/app/mypage/orders/[id]/_detail';
 import { CARE_GUIDE_SECTION_ID } from '@/app/products/[id]/_lib/section-ids';
 import { LoadingButton } from '@/components/LoadingButton';
@@ -56,8 +56,8 @@ export default function OrderDetailExtras({
   const [reordering, setReordering] = useState(false);
 
   const nameOf = (id: string) => items.find((item) => item.id === id)?.productName ?? '상품';
-  // 이미 산 옵션·선물·포장 라벨은 주문의 기록이라 기능 스위치를 꺼도 보인다.
-  const optionLines = extras.items.filter((item) => item.optionLabel);
+  // 이미 산 옵션·택 문구·선물·포장 라벨은 주문의 기록이라 기능 스위치를 꺼도 보인다.
+  const optionLines = extras.items.filter((item) => item.optionLabel || item.tagTexts);
   const showGift = extras.gift !== null;
   // 포장 라벨: 선물이면 보내는 분 이름과 같으므로 선물 칸에서 함께 알린다.
   const packageLabel = showGift ? null : extras.packageLabel;
@@ -167,9 +167,21 @@ export default function OrderDetailExtras({
         >
           <div className="flex flex-col gap-1">
             {optionLines.map((item) => (
-              <p key={item.id} className="m-0 text-sm">
-                {nameOf(item.id)} · {item.optionLabel}
-              </p>
+              <Fragment key={item.id}>
+                <p className="m-0 text-sm">
+                  {[nameOf(item.id), item.optionLabel].filter(Boolean).join(' · ')}
+                </p>
+                {item.tagTexts?.map(({ main, sub }, index, pots) => (
+                  <p
+                    // biome-ignore lint/suspicious/noArrayIndexKey: 순서가 곧 몇 번째 화분인지다. 주문한 글은 바뀌지 않는다.
+                    key={index}
+                    className="m-0 text-sm [overflow-wrap:anywhere]"
+                  >
+                    {pots.length > 1 ? `${index + 1}번째 화분 택 문구` : '택 문구'} · {main}
+                    {sub && ` (작은 줄: ${sub})`}
+                  </p>
+                ))}
+              </Fragment>
             ))}
             {packageLabel && <p className="m-0 text-sm">포장 라벨 · {packageLabel}</p>}
             {showGift && extras.gift && (

@@ -108,6 +108,12 @@ import {
   CHECKOUT_BUY_AGAIN_LABEL,
 } from '@/lib/same-item-order';
 import { buildSessionExpiredLoginUrl } from '@/lib/session-login';
+import {
+  EMPTY_TAG_TEXT_INPUT,
+  fitTagTextInput,
+  type TagTextInput,
+  tagTextPayload,
+} from '@/lib/tag-text-fields';
 import CheckoutForm from './_components/CheckoutForm';
 
 declare global {
@@ -758,6 +764,11 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
   const giftInfo = isFeatureOn('gift') ? giftPayload(gift, deliveryPhone) : null;
   // 포장 라벨(무료, 옵션 시트와 함께 켠다). 선물이면 보내는 분 이름이 라벨이라 따로 보내지 않는다.
   const [packageLabel, setPackageLabel] = useState<PackageLabelState>(EMPTY_PACKAGE_LABEL);
+  // 문구 택: 고른 화분마다 새길 글. 택을 고른 상품이 없으면 칸도 요청도 없다.
+  const [tagTextInput, setTagTextInput] = useState<TagTextInput>(EMPTY_TAG_TEXT_INPUT);
+  const asksTagText = cartItems.some((item) => item.asksTagText);
+  const tagTexts = tagTextPayload(cartItems, tagTextInput);
+  const draftTagTexts = asksTagText ? tagTextInput : undefined;
   // 입력값 복원을 마친 계정. 이 값이 현재 계정과 같아진 뒤에만 저장한다.
   const [draftOwnerId, setDraftOwnerId] = useState<string | null>(null);
   const giftOn = isFeatureOn('gift') && gift.enabled;
@@ -784,9 +795,12 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
       setDeliveryPhone(restored?.deliveryPhone ?? '');
       setRequestNote(restored?.requestNote ?? '');
       setPackageLabel(restored?.packageLabel ?? EMPTY_PACKAGE_LABEL);
+      setTagTextInput(
+        restored?.tagTexts ? fitTagTextInput(cartItems, restored.tagTexts) : EMPTY_TAG_TEXT_INPUT,
+      );
     }
     setDraftOwnerId(userId);
-  }, [draftCartKey, draftOwnerId, userId]);
+  }, [cartItems, draftCartKey, draftOwnerId, userId]);
 
   // 입력이 바뀔 때마다 탭 저장소에만 남긴다(개인정보라 탭을 닫으면 사라진다).
   // 로그인이 끝난 뒤 적은 것도 이 화면을 연 계정의 것으로 남겨, 같은 계정으로 다시 로그인하면 복원한다.
@@ -794,12 +808,21 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
     if (!draftOwnerId || (userId && draftOwnerId !== userId)) return;
     saveCheckoutDraft(
       readCheckoutDraftStorage(),
-      { address, deliveryPhone, requestNote, packageLabel },
+      { address, deliveryPhone, requestNote, packageLabel, tagTexts: draftTagTexts },
       draftCartKey,
       draftOwnerId,
       Date.now(),
     );
-  }, [address, deliveryPhone, draftCartKey, draftOwnerId, packageLabel, requestNote, userId]);
+  }, [
+    address,
+    deliveryPhone,
+    draftCartKey,
+    draftOwnerId,
+    draftTagTexts,
+    packageLabel,
+    requestNote,
+    userId,
+  ]);
 
   // 계정에 저장된 기본 배송지·전화번호로 빈 칸만 채운다(결제 실패 뒤 다시 들어와도 그대로).
   const accessToken = session?.user?.accessToken;
@@ -846,6 +869,7 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
       ...(typeof packageLabelValue === 'string' ? { packageLabel: packageLabelValue } : {}),
     },
     roundItems: cartItems,
+    ...(asksTagText && tagTexts ? { tagTexts } : {}),
     accessToken: session?.user?.accessToken ?? '',
     paymentMethod,
     buyer: { name: session?.user?.name, phone: deliveryPhone.trim() },
@@ -960,7 +984,7 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
       paymentMethod={paymentMethod}
       onPaymentMethodChange={setPaymentMethod}
       isLoading={isLoading}
-      canPay={canPay && giftReady && packageLabelReady}
+      canPay={canPay && giftReady && packageLabelReady && tagTexts !== null}
       error={formError}
       errorAction={
         // 결제를 마치지 않은 이전 시도로 막혔거나 앞 결제를 확인하지 못했으면 주문 내역으로 가는 길을 둔다(C-02).
@@ -1017,7 +1041,7 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
                   // 앞 결제를 정리하면서 입력값 기록도 지워졌을 수 있다. 결제사에서 돌아와도 남도록 다시 적는다.
                   saveCheckoutDraft(
                     readCheckoutDraftStorage(),
-                    { address, deliveryPhone, requestNote, packageLabel },
+                    { address, deliveryPhone, requestNote, packageLabel, tagTexts: draftTagTexts },
                     draftCartKey,
                     userId,
                     Date.now(),
@@ -1028,6 +1052,7 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
             )
           : undefined
       }
+      tagTexts={asksTagText ? { value: tagTextInput, onChange: setTagTextInput } : undefined}
       roundPayReadiness={{ phoneValid: deliveryPhoneValid, giftReady, packageLabelReady }}
       closedNotice={
         resumeOrder ? (

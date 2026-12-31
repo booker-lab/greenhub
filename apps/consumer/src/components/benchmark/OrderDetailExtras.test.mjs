@@ -271,6 +271,28 @@ test('이미 산 옵션·선물·포장 라벨은 기능 스위치를 모두 꺼
   assert.match(text({ items, packageLabel: '축하해요' }), /만천홍 · 화분: 백자.*포장 라벨 · 축하해요/);
   const gift = { recipientName: '이난초', recipientPhone: '', senderName: '김그린', cardMessage: '' };
   assert.match(text({ gift, packageLabel: '김그린' }), /받는 분 · 이난초.*보내는 분 · 김그린.*포장 라벨로 붙여요/);
+  // 문구 택은 화분마다 새긴 글을 옵션 아래에 보인다. 서버가 준 주문을 화면이 읽는 그대로 넣는다.
+  const { readOrderBenchmarkExtras } = load('@/app/mypage/orders/[id]/_detail');
+  const ordered = (tagTexts) =>
+    readOrderBenchmarkExtras({
+      orderItems: [
+        {
+          productId: 'p-1',
+          roundItemId: 'oi-1',
+          quantity: 2,
+          selectedOptions: [{ groupName: '문구 택', choiceLabel: '달기' }],
+          tagTexts,
+        },
+      ],
+    });
+  assert.match(
+    text(ordered([{ main: '생일 축하해', sub: '늘 건강하세요' }, { main: '축 개업', sub: '' }])),
+    /만천홍 · 문구 택: 달기 1번째 화분 택 문구 · 생일 축하해 \(작은 줄: 늘 건강하세요\) 2번째 화분 택 문구 · 축 개업(?! \()/,
+  );
+  assert.match(text(ordered([{ main: '축 개업', sub: '' }])), /달기 택 문구 · 축 개업/);
+  for (const none of [undefined, [], [{ main: 1 }]]) {
+    assert.equal('tagTexts' in ordered(none).items[0], false);
+  }
   // 남길 기록이 없으면 빈 상자를 그리지 않는다.
   assert.equal(text({}).trim(), '');
 });

@@ -1,8 +1,10 @@
-import type {
-  CustomerFaultClosureReasonCode,
-  OrderStatus,
-  RedeliveryPaymentActionability,
-  RedeliveryPaymentState,
+import {
+  type CustomerFaultClosureReasonCode,
+  type OrderStatus,
+  type RedeliveryPaymentActionability,
+  type RedeliveryPaymentState,
+  readTagTexts,
+  type TagText,
 } from '@greenhub/shared';
 import type { DeliveryHoldReasonCode } from '@/lib/order-delivery-hold-notice';
 
@@ -590,7 +592,15 @@ export function outcomeAfterRecheck(
 
 /** 벤치마킹 비교 기능(후기·다시 주문·옵션·선물)이 주문 상세에서 읽는 값. 기존 상세 계약과 따로 둔다. */
 export interface OrderBenchmarkExtras {
-  items: Array<{ id: string; productId: string; roundItemId: string | null; quantity: number; optionLabel: string | null }>;
+  items: Array<{
+    id: string;
+    productId: string;
+    roundItemId: string | null;
+    quantity: number;
+    optionLabel: string | null;
+    /** 문구 택에 새길 글(화분 순서). 택을 사지 않았으면 칸이 없다. */
+    tagTexts?: TagText[];
+  }>;
   gift: { recipientName: string; recipientPhone: string; senderName: string; cardMessage: string } | null;
   /** 포장 겉면 라벨 문구(선물이면 보내는 분 이름). 없으면 null */
   packageLabel: string | null;
@@ -614,12 +624,14 @@ export function readOrderBenchmarkExtras(value: unknown): OrderBenchmarkExtras {
               )
           : [];
         const roundItemId = isSafeIdentifier(item.roundItemId) ? item.roundItemId : null;
+        const tagTexts = readTagTexts(item.tagTexts);
         return {
           id: roundItemId ?? (item.productId as string),
           productId: item.productId as string,
           roundItemId,
           quantity: isPositiveQuantity(item.quantity) ? item.quantity : 1,
           optionLabel: options.length > 0 ? options.join(' · ') : null,
+          ...(tagTexts.length > 0 ? { tagTexts } : {}),
         };
       }),
     gift:

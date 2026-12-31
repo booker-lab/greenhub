@@ -287,6 +287,25 @@ const DETAIL_PRODUCTS = [
   },
 ];
 
+// 문구 택(asksTagText 선택지)을 파는 상품. scenario 'tag-text'에서만 판매 중 회차의 첫 상품 자리에 들어 다른 화면을 바꾸지 않는다.
+const TAG_PRODUCT = {
+  ...PRODUCTS[0],
+  id: 'product-tag',
+  name: '빅립',
+  options: [
+    PRODUCTS[0].options[0],
+    {
+      id: 'g-tag',
+      name: '문구 택',
+      choices: [
+        { id: 'tag-none', label: '택 없음', priceDelta: 0 },
+        { id: 'tag-on', label: '문구 택 달기', priceDelta: 3000, asksTagText: true },
+      ],
+    },
+  ],
+};
+const TAG_ROUND_PRODUCTS = [TAG_PRODUCT, ...PRODUCTS.slice(1)];
+
 const PUBLIC_PROFILE = {
   id: STORE_ID,
   name: STORE_NAME,
@@ -610,6 +629,31 @@ const REDELIVERY_ORDERS = [
     { deliveredAt: after(HELD_AT, 45, 50), updatedAt: after(HELD_AT, 45, 50) },
   ),
 ];
+// 문구 택을 산 주문. 주문 목록에는 넣지 않고 주소로만 연다(tagTextScreens).
+const TAG_ORDER = roundOrder('order-round-tag', '000060', ROUND_OPEN, 'ACCEPTED', [[0, 3]], {
+  orderItems: [
+    {
+      ...orderItem(ROUND_OPEN, 0, 3),
+      productName: TAG_PRODUCT.name,
+      unitPrice: TAG_PRODUCT.price + 3000,
+      subtotalAmount: (TAG_PRODUCT.price + 3000) * 3,
+      selectedOptions: [
+        { groupId: 'g1', groupName: '화분', choiceId: 'c1', choiceLabel: '기본 플라스틱 화분', priceDelta: 0 },
+        { groupId: 'g-tag', groupName: '문구 택', choiceId: 'tag-on', choiceLabel: '문구 택 달기', priceDelta: 3000 },
+      ],
+      tagTexts: [
+        { main: '엄마 사랑해요', sub: '늘 건강하고 행복하세요' },
+        { main: '축 개업', sub: '' },
+        { main: '생신 축하드립니다요', sub: '언제나 지금처럼 환하게 웃으세요!' },
+      ],
+    },
+  ],
+  productName: TAG_PRODUCT.name,
+  totalAmount: (TAG_PRODUCT.price + 3000) * 3,
+  packageLabel: '김그린',
+  createdAt: after(OPEN_ORDER_OPEN_AT, 3),
+  updatedAt: after(OPEN_ORDER_OPEN_AT, 3, 10),
+});
 const DETAIL_ONLY_ORDERS = [
   ...REDELIVERY_ORDERS,
   roundOrder('order-round-held', '000040', ROUND_CLOSED, 'DELIVERY_HELD', [[2, 1]], {
@@ -932,6 +976,31 @@ const legacyCartStorage = {
   localStorage: { greenhub_cart: JSON.stringify(LEGACY_CART_ITEMS) },
   sessionStorage: { checkout_cart: JSON.stringify(LEGACY_CART_ITEMS) },
 };
+
+// 문구 택을 고른 상품(수량은 화면마다)과 택이 없는 상품.
+function tagCartStorage(quantity) {
+  const items = JSON.stringify([
+    {
+      productId: TAG_PRODUCT.id,
+      name: TAG_PRODUCT.name,
+      price: TAG_PRODUCT.price + 3000,
+      image: TAG_PRODUCT.images[0],
+      quantity,
+      saleType: 'normal',
+      deliveryMethod: 'direct',
+      storeId: STORE_ID,
+      roundId: 'round-open',
+      roundItemId: 'round-open-item-1',
+      roundPrice: TAG_PRODUCT.price,
+      optionChoiceIds: ['c1', 'tag-on'],
+      optionLabel: '화분: 기본 플라스틱 화분 · 문구 택: 문구 택 달기',
+      optionPriceDelta: 3000,
+      asksTagText: true,
+    },
+    CART_ITEMS[1],
+  ]);
+  return { localStorage: { greenhub_cart: items }, sessionStorage: { checkout_cart: items } };
+}
 
 // ── 팔도감 벤치마킹 비교 기능 응답(기능이 꺼진 화면은 부르지 않는다) ──
 const REVIEW_STATS = {
@@ -1288,6 +1357,21 @@ export const scenarioRoutes = {
       }),
     ],
   ],
+  // 문구 택을 파는 회차. 상품 화면·장바구니·결제 화면이 함께 쓴다.
+  'tag-text': [
+    [
+      'GET',
+      /^\/stores\/[^/]+\/sale-rounds\/public$/,
+      () => ({
+        body: { items: [{ ...ROUND_OPEN, items: roundItems(ROUND_OPEN, TAG_ROUND_PRODUCTS) }] },
+      }),
+    ],
+    [
+      'POST',
+      /^\/stores\/[^/]+\/orders\/validate-cart$/,
+      ({ body }) => createCartValidationResponse(body, TAG_ROUND_PRODUCTS),
+    ],
+  ],
   scheduled: [
     [
       'GET',
@@ -1385,7 +1469,7 @@ function createOrderResponse(body) {
 }
 
 /** 장바구니 검증(POST /orders/validate-cart) 응답. 요청의 회차 상품만 그대로 돌려준다. */
-function createCartValidationResponse(body) {
+function createCartValidationResponse(body, products = PRODUCTS) {
   let request = {};
   try {
     request = JSON.parse(body || '{}');
@@ -1395,7 +1479,7 @@ function createCartValidationResponse(body) {
   const lines = Array.isArray(request.roundItems) ? request.roundItems : [];
   const items = lines.map((line) => {
     const index = Number(String(line.roundItemId).split('-item-')[1]) - 1;
-    const product = PRODUCTS[index];
+    const product = products[index];
     const delta = (product?.options ?? [])
       .flatMap((group) => group.choices)
       .filter((choice) => (line.optionChoiceIds ?? []).includes(choice.id))
@@ -1422,7 +1506,7 @@ function createCartValidationResponse(body) {
 }
 
 function findOrder(id) {
-  return ORDERS.find((o) => o.id === id) ?? DETAIL_ONLY_ORDERS.find((o) => o.id === id);
+  return [...ORDERS, ...DETAIL_ONLY_ORDERS, TAG_ORDER].find((o) => o.id === id);
 }
 
 /** [메서드, 경로 정규식, 처리 함수] — 첫 일치가 응답한다. 처리 함수는 { status?, body, delay? }를 돌려준다. */
@@ -1491,7 +1575,7 @@ export const routes = [
     'GET',
     /^\/products\/([^/]+)$/,
     ({ params: [id] }) => {
-      const product = [...PRODUCTS, ...DETAIL_PRODUCTS].find((p) => p.id === id);
+      const product = [...PRODUCTS, ...DETAIL_PRODUCTS, TAG_PRODUCT].find((p) => p.id === id);
       return product ? { body: product } : notFound('상품 없음');
     },
   ],
@@ -2996,5 +3080,68 @@ export const paymentMethodScreens = [
     group: 'MY',
     title: '주문 상세 · 배송 보류 재배송비 결제(결제 수단 고르기)',
     path: '/mypage/orders/order-round-held',
+  },
+];
+
+/**
+ * 문구 택(2027-01-01 사용자 결정) 화면. 기본 묶음과 섞지 않는다.
+ * `NEXT_PUBLIC_GREENHUB_FEATURES=option-sheet`로 띄운 서버에서 `shots.mjs consumer --set tag-text`로 찍는다.
+ */
+const tagLine = (label, value, nth = 0) => ({ fill: { label, value, nth } });
+const tagCheckout = (id, title, quantity, steps) => ({
+  id: `tag-checkout-${id}`,
+  group: '문구 택',
+  title: `결제 · ${title}`,
+  path: '/checkout?from=cart',
+  storage: tagCartStorage(quantity),
+  scenario: 'tag-text',
+  features: ['option-sheet'],
+  steps,
+});
+export const tagTextScreens = [
+  {
+    id: 'tag-options',
+    group: '문구 택',
+    title: '상품 상세 · 옵션 시트(문구 택 고르기)',
+    path: '/products/product-tag?round=round-open',
+    viewport: true,
+    scenario: 'tag-text',
+    steps: [{ press: '장바구니', nth: -1 }, { click: '문구 택 달기' }],
+    features: ['option-sheet'],
+  },
+  {
+    id: 'tag-cart',
+    group: '문구 택',
+    title: '장바구니 · 문구 택을 고른 상품',
+    path: '/cart',
+    storage: tagCartStorage(3),
+    scenario: 'tag-text',
+    features: ['option-sheet'],
+  },
+  tagCheckout('one', '화분 하나', 1, [
+    tagLine('큰 줄', '엄마 사랑해요'),
+    tagLine('작은 줄', '늘 건강하고 행복하세요'),
+  ]),
+  tagCheckout('three', '화분 셋', 3, [
+    tagLine('큰 줄', '엄마 사랑해요'),
+    tagLine('작은 줄', '늘 건강하고 행복하세요'),
+    tagLine('큰 줄', '축 개업', 1),
+  ]),
+  tagCheckout('same', '모든 화분에 같은 문구로', 3, [
+    tagLine('큰 줄', '축 개업'),
+    { check: '모든 화분에 같은 문구로' },
+  ]),
+  tagCheckout('problems', '고칠 점', 3, [
+    tagLine('큰 줄', '할머니 생신 축하드려요'),
+    tagLine('작은 줄', '늘 건강하세요 ❤'),
+    tagLine('큰 줄', '축', 1),
+    tagLine('큰 줄', '', 1),
+  ]),
+  {
+    id: 'tag-order',
+    group: '문구 택',
+    title: '주문 상세 · 화분마다 새긴 문구',
+    path: '/mypage/orders/order-round-tag',
+    features: ['option-sheet'],
   },
 ];

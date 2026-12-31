@@ -60,6 +60,14 @@ test('빠진 조건은 화면 순서(배송지 → 연락처 → 선물·라벨 
   );
 });
 
+test('택 문구에서 고칠 점은 화면에서 배송지보다 위라 맨 앞에 보인다', () => {
+  assert.deepEqual(
+    roundPayBlockers({ ...ready, hasAddress: false, tagTextProblems: ['택 문구 하나', '택 문구 둘'] }),
+    ['택 문구 하나', '택 문구 둘', PAY_BLOCKER_MESSAGES.address],
+  );
+  assert.deepEqual(roundPayBlockers({ ...ready, tagTextProblems: [] }), []);
+});
+
 test('안내 문구는 해요체 고객 문구이고 내부 표현·영문 코드를 쓰지 않는다', () => {
   for (const message of Object.values(PAY_BLOCKER_MESSAGES)) {
     assert.match(message, /(주세요|있어요)[.)]*$/);

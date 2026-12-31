@@ -1,6 +1,6 @@
 'use client';
 
-import type { CreateOrderRequest } from '@greenhub/shared';
+import type { CreateOrderRequest, TagText } from '@greenhub/shared';
 import { useEffect, useRef, useState } from 'react';
 import { type CartItem, isRoundCartItem, type RoundCartItem } from '@/hooks/useCart';
 import { useScreenGone } from '@/hooks/useScreenGone';
@@ -100,6 +100,8 @@ export type UsePaymentOptions = BasePaymentOptions &
     | {
         orderRequest: RoundPaymentOrderRequest;
         roundItems: RoundCartItem[];
+        /** 문구 택을 고른 회차 상품의 화분마다 새길 글(정리한 글, 화분 순서). */
+        tagTexts?: Readonly<Record<string, TagText[]>>;
       }
   );
 
@@ -202,7 +204,7 @@ function prepareRoundOrderRequest(
   options: Extract<UsePaymentOptions, { roundItems: RoundCartItem[] }>,
   clientOrderRequestId: string,
 ): PreparedOrderRequest {
-  const { orderRequest, roundItems, storeId } = options;
+  const { orderRequest, roundItems, storeId, tagTexts } = options;
   if (roundItems.length === 0) {
     throw new CheckoutMessageError('결제할 상품이 없어요. 상품을 다시 골라 결제해 주세요.');
   }
@@ -251,6 +253,9 @@ function prepareRoundOrderRequest(
         roundItemId: item.roundItemId,
         quantity: item.quantity,
         ...(item.optionChoiceIds?.length ? { optionChoiceIds: item.optionChoiceIds } : {}),
+        ...(item.asksTagText && tagTexts?.[item.roundItemId]
+          ? { tagTexts: tagTexts[item.roundItemId] }
+          : {}),
       })),
       clientOrderRequestId,
     },

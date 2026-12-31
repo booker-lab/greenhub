@@ -119,3 +119,10 @@ test('바뀐 수량은 읽어 준다', () => {
     ['4'],
   );
 });
+
+test('문구 택을 고른 줄에만 문구를 결제 화면에서 적는다고 알린다', () => {
+  const option = { optionChoiceIds: ['tag'], optionLabel: '문구 택: 달기', optionPriceDelta: 0 };
+  const view = openCart([cartItem(1, { ...option, asksTagText: true }), cartItem(2, option)]);
+  const notes = view.nodes().filter((node) => node.text === '문구는 결제 화면에서 적어요');
+  assert.equal(notes.filter((node) => node.type === 'p').length, 1);
+});

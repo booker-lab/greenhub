@@ -1,0 +1,343 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createRenderer } from '../../test-support/render.mjs';
+
+// 문구 택: 결제 화면을 실제 코드로 그려 글을 적고 결제까지 누른다. 서버·결제창·화면 부품만 대역이다.
+
+const environment = {
+  NEXT_PUBLIC_API_URL: 'https://api.example.test',
+  NEXT_PUBLIC_PORTONE_STORE_ID: 'portone-store',
+  NEXT_PUBLIC_PORTONE_KAKAOPAY_CHANNEL_KEY: 'kakao-channel',
+};
+const original = { fetch: globalThis.fetch, env: {} };
+for (const [key, value] of Object.entries(environment)) {
+  original.env[key] = process.env[key];
+  process.env[key] = value;
+}
+test.after(() => {
+  globalThis.fetch = original.fetch;
+  for (const [key, value] of Object.entries(original.env)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  for (const name of ['window', 'localStorage', 'sessionStorage']) delete globalThis[name];
+});
+
+const tag = (name) => (props) => ({ type: name, props, key: undefined });
+const settle = async () => {
+  for (let i = 0; i < 8; i += 1) await new Promise((resolve) => setImmediate(resolve));
+};
+const memoryStorage = () => {
+  const values = new Map();
+  return {
+    values,
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, String(value)),
+    removeItem: (key) => values.delete(key),
+  };
+};
+
+const cartItem = (n, change = {}) => ({
+  productId: `product-${n}`,
+  name: ['', '빅립', '만천홍'][n],
+  price: 10000,
+  image: '',
+  quantity: 1,
+  saleType: 'normal',
+  deliveryMethod: 'direct',
+  storeId: 'store-1',
+  roundId: 'round-1',
+  roundItemId: `item-${n}`,
+  roundPrice: 10000,
+  ...change,
+});
+const withTag = (n, quantity) =>
+  cartItem(n, {
+    quantity,
+    price: 13000,
+    optionChoiceIds: ['tag'],
+    optionLabel: '문구 택: 달기',
+    optionPriceDelta: 3000,
+    asksTagText: true,
+  });
+const round = {
+  id: 'round-1',
+  storeId: 'store-1',
+  status: 'OPEN',
+  closeReason: null,
+  schedule: {
+    orderOpenAt: '2020-01-01T00:00:00.000Z',
+    orderCloseAt: '2999-01-01T00:00:00.000Z',
+    auctionAt: '2999-01-01T07:00:00.000Z',
+    deliveryStartAt: '2999-01-01T15:00:00.000Z',
+    deliveryEndAt: '2999-01-02T00:00:00.000Z',
+    timezone: 'Asia/Seoul',
+  },
+  items: [1, 2].map((n) => ({
+    id: `item-${n}`,
+    roundId: 'round-1',
+    storeId: 'store-1',
+    productId: `product-${n}`,
+    roundPrice: 10000,
+    status: 'ACTIVE',
+  })),
+};
+const CONFIRM = '주문 상품·수량·회차 가격을 확인했어요(필수)';
+const SAME = '모든 화분에 같은 문구로';
+
+/** 브라우저 탭 하나. openCheckout을 다시 부르면 결제사 화면에서 돌아와 새로 그린 것과 같다. */
+function createTab() {
+  const session = memoryStorage();
+  const posts = [];
+  globalThis.localStorage = memoryStorage();
+  globalThis.sessionStorage = session;
+  globalThis.window = {
+    location: { origin: 'https://shop.test', pathname: '/checkout', search: '?from=cart' },
+    addEventListener() {},
+    removeEventListener() {},
+    setTimeout: () => 0,
+    clearTimeout() {},
+    sessionStorage: session,
+  };
+  globalThis.fetch = async (url, init = {}) => {
+    const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
+    if (init.method !== 'POST') return reply({});
+    posts.push(init.body);
+    const { roundItems, clientOrderRequestId } = JSON.parse(init.body);
+    const amount = roundItems.reduce(
+      (sum, line) => sum + (line.optionChoiceIds ? 13000 : 10000) * line.quantity,
+      0,
+    );
+    return reply({
+      orderId: `order-${clientOrderRequestId}`,
+      portonePaymentParams: { name: '꽃', amount },
+    });
+  };
+
+  async function openCheckout(items, userId = 'user-1') {
+    session.setItem('checkout_cart', JSON.stringify(items));
+    const router = { push() {}, replace() {} };
+    const auth = {
+      data: { user: { id: userId, accessToken: 'token', name: '손님' } },
+      status: 'authenticated',
+    };
+    const saleRounds = { rounds: [round], currentRound: round, status: 'success', error: null, refetch() {} };
+    const { load, mount } = createRenderer({
+      'next/link': { __esModule: true, default: tag('a') },
+      'next/script': { __esModule: true, default: () => null },
+      'next/navigation': {
+        useRouter: () => router,
+        useSearchParams: () => new URLSearchParams('from=cart'),
+      },
+      'next-auth/react': { useSession: () => auth, signIn() {} },
+      '@greenhub/ui/components/alert': { Alert: tag('div'), AlertDescription: tag('div') },
+      '@greenhub/ui/components/checkbox': { Checkbox: 'Checkbox' },
+      '@greenhub/ui/components/field': { Field: 'div', FieldDescription: 'p', FieldLabel: 'label' },
+      '@greenhub/ui/components/input': { Input: 'Input' },
+      '@greenhub/ui/components/textarea': { Textarea: 'Textarea' },
+      '@greenhub/ui/lib/utils': { cn: (...names) => names.filter(Boolean).join(' ') },
+      '@portone/browser-sdk/v2': {
+        requestPayment: async () => ({ code: 'FAILURE_TYPE_PG', message: '결제를 취소' }),
+      },
+      '@/components/ProductPhoto': { __esModule: true, default: () => null },
+      '@/components/Button': { Button: tag('button') },
+      '@/components/LoadingButton': { LoadingButton: 'PayButton' },
+      '@/components/PaymentMethodPicker': { __esModule: true, default: () => null },
+      '@/components/RoundFullNotice': { __esModule: true, default: () => null },
+      '@/components/PageFrame': { __esModule: true, default: tag('main'), PURCHASE_BAR: '', SECTION_TITLE: '', TITLE_STYLE: {}, TWO_COLUMNS: '' },
+      '@/components/benchmark/PackageLabelFields': {
+        __esModule: true,
+        default: () => null,
+        EMPTY_PACKAGE_LABEL: { enabled: false, text: '' },
+        packageLabelPayload: () => null,
+      },
+      '@/components/benchmark/GiftFields': {
+        __esModule: true,
+        default: () => null,
+        EMPTY_GIFT: { enabled: false },
+        giftPayload: () => null,
+      },
+      '@/hooks/useSaleRounds': { useSaleRounds: () => saleRounds },
+      '@/lib/features': { isFeatureOn: () => false },
+    });
+    const view = mount(load('@/app/checkout/page').default, {});
+    view.start();
+    await settle();
+    const nodes = () => view.update({});
+    /** 화분 묶음마다 이름과 두 입력칸, 칸 아래 안내. */
+    const pots = () => {
+      const all = nodes();
+      const byId = (id) => all.find((node) => node.props.id === id);
+      return all
+        .filter((node) => node.props.role === 'group')
+        .map((group) => {
+          const at = all.indexOf(group);
+          const next = all.findIndex((node, i) => i > at && node.props.role === 'group');
+          const inside = all.slice(at, next < 0 ? undefined : next);
+          const labelled = (text) => inside.find((node) => node.type === 'label' && node.text === text);
+          const field = (text) => {
+            const { htmlFor } = labelled(text).props;
+            const { props } = inside.find((node) => node.type === 'Input' && node.props.id === htmlFor);
+            const described = props['aria-describedby'].split(' ').map((id) => byId(id).text);
+            return {
+              props,
+              value: props.value,
+              count: described.at(-1),
+              error: props['aria-invalid'] ? described[0] : null,
+              write: (value) => props.onChange({ currentTarget: { value } }),
+            };
+          };
+          return {
+            label: byId(group.props['aria-labelledby']).text,
+            main: field('큰 줄'),
+            sub: field('작은 줄 (선택)'),
+          };
+        });
+    };
+    const checkbox = (label) =>
+      nodes().find((node) => node.type === 'Checkbox' && node.props.label === label);
+    const input = (match) => nodes().find((node) => node.type === 'Input' && match(node.props)).props;
+    return {
+      nodes,
+      pots,
+      checkbox,
+      check: (label, on = true) => checkbox(label).props.onCheckedChange(on),
+      blockers: () => nodes().filter((node) => node.type === 'li' && node.text.startsWith('·')).map((node) => node.text.slice(2)),
+      titles: () => nodes().filter((node) => node.type === 'h2').map((node) => node.text),
+      /** 택 문구 말고 나머지 조건을 채운다. 주소는 직접 적는다. */
+      fillRest() {
+        nodes().find((node) => node.type === 'button' && node.text.includes('직접 입력하기')).props.onClick();
+        input((props) => props.maxLength && props.placeholder !== '상세 주소').onChange({
+          target: { value: '경기도 이천시 중리천로 1' },
+        });
+        input((props) => props.type === 'tel').onChange({ target: { value: '010-1234-5678' } });
+        checkbox(CONFIRM).props.onCheckedChange(true);
+      },
+      async pay() {
+        nodes().find((node) => node.type === 'PayButton').props.onClick();
+        await settle();
+      },
+    };
+  }
+  return { openCheckout, posts, session };
+}
+
+const strip = (body) => body.replace(/"clientOrderRequestId":"[^"]+"/, '"clientOrderRequestId":"ID"');
+const REST_BEFORE =
+  '"saleType":"normal","deliveryMethod":"direct","deliveryAddress":{"address":"경기도 이천시 중리천로 1","addressDetail":"","zipCode":""},"deliveryPhone":"010-1234-5678","requestedDeliveryDate":"2999-01-02"';
+
+test('택이 없는 상품은 문구 칸이 없고 요청이 전과 글자까지 같다', async () => {
+  const tab = createTab();
+  const plainOption = { optionChoiceIds: ['pot'], optionLabel: '화분: 백자', optionPriceDelta: 3000, price: 13000 };
+  const screen = await tab.openCheckout([cartItem(1, { ...plainOption, quantity: 2 }), cartItem(2)]);
+  assert.deepEqual(screen.pots(), []);
+  assert.deepEqual(screen.titles(), ['주문 정보', '어디로 보낼까요', '무엇으로 결제할까요', '주문 전에 꼭 읽어 주세요']);
+  assert.ok(!screen.nodes().some((node) => node.text.includes('새길')));
+  screen.fillRest();
+  assert.ok(!('tagTexts' in JSON.parse(tab.session.getItem('greenhub_checkout_draft'))));
+  await screen.pay();
+  assert.deepEqual(tab.posts.map(strip), [
+    `{"productId":"product-1","quantity":2,${REST_BEFORE},"roundId":"round-1","roundItems":[{"roundItemId":"item-1","quantity":2,"optionChoiceIds":["pot"]},{"roundItemId":"item-2","quantity":1}],"clientOrderRequestId":"ID","acknowledgedOrders":[]}`,
+  ]);
+});
+
+test('화분이 하나면 상품 이름만 쓰고, 처음에는 빨갛지 않다가 적은 뒤나 결제를 누른 뒤에 알린다', async () => {
+  const tab = createTab();
+  const screen = await tab.openCheckout([withTag(1, 1)]);
+  assert.deepEqual(screen.titles().slice(0, 3), ['주문 정보', '택에 새길 문구', '어디로 보낼까요']);
+  const pot = () => screen.pots()[0];
+  assert.equal(screen.pots().length, 1);
+  assert.equal(pot().label, '빅립');
+  assert.equal(screen.checkbox(SAME), undefined);
+  assert.deepEqual([pot().main.error, pot().sub.error, pot().main.count], [null, null, '글자 수 0/10']);
+  // 한글 조합이 끊기지 않게 글자 수로 막지 않는다.
+  assert.equal(pot().main.props.maxLength, undefined);
+
+  await screen.pay();
+  assert.equal(pot().main.error, '택 문구의 큰 줄을 적어 주세요.');
+  assert.equal(pot().sub.error, null);
+  assert.equal(screen.blockers()[0], '택 문구의 큰 줄을 적어 주세요.');
+  assert.match(screen.blockers()[1], /배송지/);
+
+  pot().main.write('가'.repeat(11));
+  assert.deepEqual([pot().main.value.length, pot().main.count], [11, '글자 수 11/10']);
+  assert.equal(pot().main.error, '택 문구의 큰 줄은 10자까지 쓸 수 있어요.');
+  pot().main.write('사랑해💐');
+  assert.match(pot().main.error, /새길 수 없는 글자가 있어요: 💐/);
+  screen.fillRest();
+  assert.equal(screen.blockers().length, 1);
+  await screen.pay();
+  assert.deepEqual(tab.posts, []);
+
+  pot().main.write(' 사랑해 ');
+  assert.deepEqual([pot().main.error, pot().main.count], [null, '글자 수 3/10']);
+  assert.deepEqual(screen.blockers(), []);
+  await screen.pay();
+  assert.deepEqual(JSON.parse(tab.posts[0]).roundItems, [
+    { roundItemId: 'item-1', quantity: 1, optionChoiceIds: ['tag'], tagTexts: [{ main: '사랑해', sub: '' }] },
+  ]);
+});
+
+test('적었다가 지운 큰 줄은 결제를 누르기 전에도 비었다고 알린다', async () => {
+  const screen = await createTab().openCheckout([withTag(1, 2)]);
+  screen.pots()[0].main.write('축');
+  screen.pots()[0].main.write('');
+  assert.deepEqual(
+    screen.pots().map((pot) => pot.main.error),
+    ['택 문구의 큰 줄을 적어 주세요.', null],
+  );
+});
+
+test('문구가 다르면 화분마다, 같은 문구로를 켜면 한 묶음을 모든 화분에 싣는다', async () => {
+  const tab = createTab();
+  const screen = await tab.openCheckout([withTag(1, 2), cartItem(2)]);
+  screen.fillRest();
+  assert.deepEqual(screen.pots().map((pot) => pot.label), ['빅립 1번째 화분', '빅립 2번째 화분']);
+  assert.equal(screen.checkbox(SAME).props.checked, false);
+  screen.pots()[0].main.write('엄마 사랑해');
+  assert.deepEqual(screen.blockers(), ['빅립 2번째 화분: 택 문구의 큰 줄을 적어 주세요.']);
+  screen.pots()[1].main.write('아빠 사랑해');
+  screen.pots()[1].sub.write('늘 건강하세요');
+  await screen.pay();
+  const sent = () => JSON.parse(tab.posts.at(-1)).roundItems;
+  assert.deepEqual(sent()[0].tagTexts, [
+    { main: '엄마 사랑해', sub: '' },
+    { main: '아빠 사랑해', sub: '늘 건강하세요' },
+  ]);
+  assert.equal('tagTexts' in sent()[1], false);
+
+  screen.check(SAME);
+  assert.deepEqual(screen.pots().map((pot) => [pot.label, pot.main.value]), [['화분 2개 모두', '엄마 사랑해']]);
+  await screen.pay();
+  assert.deepEqual(sent()[0].tagTexts.map((text) => text.main), ['엄마 사랑해', '엄마 사랑해']);
+  screen.check(SAME, false);
+  assert.deepEqual(screen.pots().map((pot) => pot.main.value), ['엄마 사랑해', '아빠 사랑해']);
+});
+
+test('같은 글로 다시 누르면 같은 결제 시도, 글을 고치면 다른 주문이다', async () => {
+  const tab = createTab();
+  const screen = await tab.openCheckout([withTag(1, 1)]);
+  screen.fillRest();
+  screen.pots()[0].main.write('축 개업');
+  await screen.pay();
+  await screen.pay();
+  screen.pots()[0].main.write('축 결혼');
+  await screen.pay();
+  const [first, again, edited] = tab.posts.map((body) => JSON.parse(body).clientOrderRequestId);
+  assert.equal(first, again);
+  assert.notEqual(first, edited);
+});
+
+test('결제사 화면에서 돌아오면 글이 남아 있고, 화분 수가 줄면 남은 화분의 글만, 계정이 바뀌면 지운다', async () => {
+  const tab = createTab();
+  const screen = await tab.openCheckout([withTag(1, 3)]);
+  screen.fillRest();
+  for (const [i, text] of ['하나', '둘', '셋'].entries()) screen.pots()[i].main.write(text);
+  await screen.pay();
+  const mains = (view) => view.pots().map((pot) => pot.main.value);
+  assert.deepEqual(mains(await tab.openCheckout([withTag(1, 3)])), ['하나', '둘', '셋']);
+  assert.deepEqual(mains(await tab.openCheckout([withTag(1, 2)])), ['하나', '둘']);
+  assert.deepEqual(mains(await tab.openCheckout([withTag(1, 3)])), ['하나', '둘', '']);
+  assert.deepEqual(mains(await tab.openCheckout([withTag(1, 2)], 'user-2')), ['', '']);
+  assert.deepEqual(mains(await tab.openCheckout([withTag(1, 2)])), ['', '']);
+});

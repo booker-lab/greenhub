@@ -1,6 +1,10 @@
 'use client';
 
-import type { ProductOptionGroup } from '@greenhub/shared';
+import {
+  type ProductOptionGroup,
+  TAG_TEXT_MAIN_MAX_LENGTH,
+  TAG_TEXT_SUB_MAX_LENGTH,
+} from '@greenhub/shared';
 import { Button } from '@greenhub/ui/components/button';
 import { CloseIcon, closeButtonClassName } from '@greenhub/ui/components/close-button';
 import { DialogOverlay, DialogPopup, DialogPortal } from '@greenhub/ui/components/dialog';
@@ -12,7 +16,7 @@ import {
   SheetTitle,
 } from '@greenhub/ui/components/sheet';
 import { cn } from '@greenhub/ui/lib/utils';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import {
   choiceRemaining,
   choiceStockLabel,
@@ -26,6 +30,7 @@ import { perCustomerItemLimitLabel } from '@/lib/round-item-limit';
 // 옵션 시트(option-sheet). 하단 고정 바의 장바구니·바로 구매를 누르면 아래에서 올라온다.
 // 옵션 묶음마다 하나씩 고르고, 고른 조합의 가격과 수량을 보여준 뒤 담거나 바로 산다.
 // 축하 문구는 미리 출력한 토퍼 선택지로 고른다. 자유 문구(포장 라벨)는 결제할 때 주문마다 한 번 받는다.
+// 문구 택(asksTagText)을 고르면 화분마다 문구를 받는다고 알리고, 글은 결제 화면에서 받는다.
 // 직접 출력한 화분처럼 재고에 연결된 선택지는 품절이면 고를 수 없고, 남은 수량보다 많이 담을 수 없다.
 
 // 수량 줄이기·늘리기 버튼(상품 상세와 같다). 눌리는 영역은 44px이다.
@@ -39,6 +44,8 @@ export interface OptionSelection {
   choiceIds: string[];
   label: string;
   priceDelta: number;
+  /** 고른 선택지 가운데 문구 택이 있는지. 없으면 칸을 두지 않는다. */
+  asksTagText?: true;
 }
 
 export function describeSelection(
@@ -48,14 +55,21 @@ export function describeSelection(
   const parts: string[] = [];
   const choiceIds: string[] = [];
   let priceDelta = 0;
+  let asksTagText = false;
   for (const group of groups) {
     const choice = group.choices.find((c) => c.id === picked[group.id]);
     if (!choice) return null;
     parts.push(`${group.name}: ${choice.label}`);
     choiceIds.push(choice.id);
     priceDelta += choice.priceDelta;
+    if (choice.asksTagText) asksTagText = true;
   }
-  return { choiceIds, label: parts.join(' · '), priceDelta };
+  return {
+    choiceIds,
+    label: parts.join(' · '),
+    priceDelta,
+    ...(asksTagText && { asksTagText }),
+  };
 }
 
 export default function OptionSheet({
@@ -119,6 +133,7 @@ export default function OptionSheet({
   // 본체는 SheetContent와 같은 DialogPopup이라 Tab·Shift+Tab이 시트 안에서만 돌고 aria-modal="true"가 붙는다.
   // Esc·바깥 누르기로 닫히면 onClose를 부른다. 첫 초점은 닫기 버튼이다. 닫기 버튼이 본체 끝에 있어
   // initialFocus로 지정하고 data-autofocus로 표시한다.
+  const tagNoteId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
   return (
     <Sheet
@@ -148,57 +163,70 @@ export default function OptionSheet({
                       const selected = picked[group.id] === choice.id;
                       const soldOut = isChoiceSoldOut(availability, choice.id);
                       const stockLabel = choiceStockLabel(choiceRemaining(availability, choice.id));
+                      const showTagNote = selected && choice.asksTagText === true;
                       return (
-                        <button
-                          key={choice.id}
-                          type="button"
-                          aria-pressed={selected}
-                          disabled={soldOut}
-                          onClick={() =>
-                            setPicked((current) => ({ ...current, [group.id]: choice.id }))
-                          }
-                          style={{
-                            alignItems: 'center',
-                            background: selected
-                              ? 'var(--color-primary-surface)'
-                              : 'var(--color-bg)',
-                            border: selected ? '2px solid var(--color-primary)' : 'var(--border)',
-                            borderRadius: 'var(--radius)',
-                            color: soldOut ? 'var(--color-text-disabled)' : 'var(--color-text)',
-                            cursor: soldOut ? 'not-allowed' : 'pointer',
-                            display: 'flex',
-                            fontSize: 'var(--font-size-sm)',
-                            gap: 8,
-                            fontWeight: selected ? 800 : 400,
-                            justifyContent: 'space-between',
-                            minHeight: 'var(--touch-target)',
-                            padding: '0 14px',
-                            textAlign: 'left',
-                          }}
-                        >
-                          <span>
-                            {choice.label}
-                            {stockLabel && (
-                              <span
-                                style={{
-                                  color: soldOut
-                                    ? 'var(--color-text-disabled)'
-                                    : 'var(--color-danger)',
-                                  fontSize: 'var(--font-size-xs)',
-                                  fontWeight: 700,
-                                  marginLeft: 6,
-                                }}
-                              >
-                                {stockLabel}
-                              </span>
-                            )}
-                          </span>
-                          <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-                            {choice.priceDelta > 0
-                              ? `+${choice.priceDelta.toLocaleString()}원`
-                              : '추가 금액 없음'}
-                          </span>
-                        </button>
+                        <Fragment key={choice.id}>
+                          <button
+                            type="button"
+                            aria-pressed={selected}
+                            aria-describedby={showTagNote ? tagNoteId : undefined}
+                            disabled={soldOut}
+                            onClick={() =>
+                              setPicked((current) => ({ ...current, [group.id]: choice.id }))
+                            }
+                            style={{
+                              alignItems: 'center',
+                              background: selected
+                                ? 'var(--color-primary-surface)'
+                                : 'var(--color-bg)',
+                              border: selected ? '2px solid var(--color-primary)' : 'var(--border)',
+                              borderRadius: 'var(--radius)',
+                              color: soldOut ? 'var(--color-text-disabled)' : 'var(--color-text)',
+                              cursor: soldOut ? 'not-allowed' : 'pointer',
+                              display: 'flex',
+                              fontSize: 'var(--font-size-sm)',
+                              gap: 8,
+                              fontWeight: selected ? 800 : 400,
+                              justifyContent: 'space-between',
+                              minHeight: 'var(--touch-target)',
+                              padding: '0 14px',
+                              textAlign: 'left',
+                            }}
+                          >
+                            <span>
+                              {choice.label}
+                              {stockLabel && (
+                                <span
+                                  style={{
+                                    color: soldOut
+                                      ? 'var(--color-text-disabled)'
+                                      : 'var(--color-danger)',
+                                    fontSize: 'var(--font-size-xs)',
+                                    fontWeight: 700,
+                                    marginLeft: 6,
+                                  }}
+                                >
+                                  {stockLabel}
+                                </span>
+                              )}
+                            </span>
+                            <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+                              {choice.priceDelta > 0
+                                ? `+${choice.priceDelta.toLocaleString()}원`
+                                : '추가 금액 없음'}
+                            </span>
+                          </button>
+                          {showTagNote && (
+                            <p
+                              id={tagNoteId}
+                              className={TEXT_SM}
+                              style={{ color: 'var(--color-text-secondary)' }}
+                            >
+                              화분마다 문구를 새겨 달아요. 큰 줄 {TAG_TEXT_MAIN_MAX_LENGTH}자, 작은
+                              줄 {TAG_TEXT_SUB_MAX_LENGTH}자까지이고 문구는 결제 화면에서 적어요.
+                            </p>
+                          )}
+                        </Fragment>
                       );
                     })}
                   </div>

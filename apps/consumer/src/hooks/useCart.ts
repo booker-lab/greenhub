@@ -30,6 +30,8 @@ export interface CartItem {
   optionChoiceIds?: string[];
   optionLabel?: string;
   optionPriceDelta?: number;
+  /** 고른 옵션이 문구 택이라 화분마다 새길 글을 받는 줄. 글은 결제 화면에서 받고 장바구니에는 두지 않는다. */
+  asksTagText?: boolean;
 }
 
 export interface RoundCartItem extends CartItem {
@@ -118,7 +120,10 @@ function hasRoundMetadata(value: Record<string, unknown>) {
  */
 function readCartOptions(
   value: Record<string, unknown>,
-): Pick<CartItem, 'optionChoiceIds' | 'optionLabel' | 'optionPriceDelta'> | null | 'invalid' {
+):
+  | Pick<CartItem, 'optionChoiceIds' | 'optionLabel' | 'optionPriceDelta' | 'asksTagText'>
+  | null
+  | 'invalid' {
   const hasAny =
     'optionChoiceIds' in value || 'optionLabel' in value || 'optionPriceDelta' in value;
   if (!hasAny) return null;
@@ -137,6 +142,7 @@ function readCartOptions(
     optionChoiceIds: ids as string[],
     optionLabel: value.optionLabel,
     optionPriceDelta: value.optionPriceDelta,
+    ...(value.asksTagText === true ? { asksTagText: true } : {}),
   };
 }
 

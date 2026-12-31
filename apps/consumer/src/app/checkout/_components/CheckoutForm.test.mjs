@@ -118,6 +118,8 @@ const requireForTest = (specifier) => {
   // 벤치마킹 비교 기능(선물하기) 칸은 이 테스트에서 그리지 않는다.
   if (specifier === '@/components/benchmark/GiftFields') return { default: () => null };
   if (specifier === '@/components/benchmark/PackageLabelFields') return { default: () => null };
+  if (specifier === '@/components/benchmark/TagTextFields') return { default: () => null };
+  if (specifier === '@/lib/tag-text-fields') return {};
   if (specifier === '@/lib/payment-method-options') return loadPaymentMethodOptions({});
   if (specifier === '@/lib/payment-readiness') return readinessModule.exports;
   if (specifier === '@/lib/checkout-address') return checkoutAddressModule.exports;
@@ -382,6 +384,7 @@ function mountRoundForm(props = {}) {
     '@/components/ProductPhoto': { default: 'photo' },
     '@/components/benchmark/GiftFields': { default: 'gift' },
     '@/components/benchmark/PackageLabelFields': { default: 'label-fields' },
+    '@/components/benchmark/TagTextFields': { default: 'tag-fields' },
   });
   const pays = [];
   const form = mount(load('@/app/checkout/_components/CheckoutForm').default, {

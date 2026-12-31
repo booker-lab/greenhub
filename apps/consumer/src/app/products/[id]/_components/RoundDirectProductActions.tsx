@@ -159,6 +159,7 @@ export default function RoundDirectProductActions({
         optionChoiceIds: selection.choiceIds,
         optionLabel: selection.label,
         optionPriceDelta: selection.priceDelta,
+        ...(selection.asksTagText && { asksTagText: true }),
       }),
     };
   }

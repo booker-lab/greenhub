@@ -25,6 +25,7 @@ import GiftFields, { type GiftState } from '@/components/benchmark/GiftFields';
 import PackageLabelFields, {
   type PackageLabelState,
 } from '@/components/benchmark/PackageLabelFields';
+import TagTextFields from '@/components/benchmark/TagTextFields';
 import { LoadingButton } from '@/components/LoadingButton';
 import PageFrame, {
   PURCHASE_BAR,
@@ -60,6 +61,7 @@ import {
   WEATHER_DELAY_NOTICE,
 } from '@/lib/purchase-notices';
 import { formatRoundDeliveryPromise, formatRoundTime } from '@/lib/round-schedule-label';
+import { shownTagPots, type TagTextInput, tagPots, tagTextBlockers } from '@/lib/tag-text-fields';
 import { TOUCH_CHECKBOX, TOUCH_HEIGHT } from '@/lib/touch-target';
 
 // 빠진 조건이 있어 결제할 수 없는 버튼. 진짜 disabled와 같은 모양(공용 Button의 disabled 색)이다.
@@ -107,6 +109,8 @@ export interface CheckoutFormProps {
     gift?: { value: GiftState; onChange: (next: GiftState) => void };
     packageLabel?: { value: PackageLabelState; onChange: (next: PackageLabelState) => void };
   };
+  /** 문구 택을 고른 상품이 있을 때만 넘긴다. 배송지 위에 화분마다 새길 글을 받는다. */
+  tagTexts?: { value: TagTextInput; onChange: (next: TagTextInput) => void };
   /** 회차 결제에서 결제 버튼이 꺼진 이유를 보이기 위한 조건. 확인 체크·주소는 폼이 직접 판단한다. */
   roundPayReadiness?: { phoneValid: boolean; giftReady: boolean; packageLabelReady: boolean };
   /** 회차 주문이 마감됐을 때 결제 버튼 바로 위에 보일 안내(C-13). 있으면 빠진 조건 목록은 보이지 않는다. */
@@ -289,6 +293,7 @@ export default function CheckoutForm({
   onLogin,
   singleSummary,
   benchmark,
+  tagTexts,
   roundPayReadiness,
   closedNotice,
   paidNotice,
@@ -300,6 +305,8 @@ export default function CheckoutForm({
   // 주소 직접 입력: 우편번호 검색을 쓸 수 없거나 고객이 고르면 주소·우편번호 칸을 직접 적게 연다.
   const [manualAddress, setManualAddress] = useState(false);
   const [addressSearchNotice, setAddressSearchNotice] = useState<string | null>(null);
+  // 결제를 눌러 본 뒤에는 아직 적지 않은 택 문구 칸도 빨갛게 알린다.
+  const [payTried, setPayTried] = useState(false);
   const isRoundCheckout = items.length > 0 && items.every(isRoundCartItem);
   // 선물하기(gift)를 켜면 배송 연락처(받는 분 휴대폰)를 선물 칸의 "받는 분" 묶음으로 옮긴다.
   const giftOn = isRoundCheckout && Boolean(benchmark?.gift?.value.enabled);
@@ -330,6 +337,9 @@ export default function CheckoutForm({
     !conditionsMet &&
     !isLoading
       ? roundPayBlockers({
+          tagTextProblems:
+            tagTexts &&
+            tagTextBlockers(shownTagPots(tagPots(items, tagTexts.value), tagTexts.value)),
           hasAddress: hasDeliveryAddress(address),
           isIcheonAddress,
           phoneValid: roundPayReadiness.phoneValid,
@@ -520,7 +530,17 @@ export default function CheckoutForm({
 
         {/* PC에서 입력칸과 안내를 단 폭(712px)까지 늘리지 않는다. */}
         <div className="pb-8 pc:col-start-1 pc:row-span-2 pc:row-start-1 pc:max-w-[600px] pc:pb-0">
-          <CheckoutSection id="checkout-address-title" title="어디로 보낼까요" first>
+          {tagTexts && (
+            <CheckoutSection id="checkout-tag-title" title="택에 새길 문구" first>
+              <TagTextFields
+                items={items}
+                value={tagTexts.value}
+                onChange={tagTexts.onChange}
+                showProblems={payTried}
+              />
+            </CheckoutSection>
+          )}
+          <CheckoutSection id="checkout-address-title" title="어디로 보낼까요" first={!tagTexts}>
             <div className="flex flex-wrap items-end justify-start gap-2.5">
               <TextInput
                 ref={addressRef}
@@ -833,8 +853,12 @@ export default function CheckoutForm({
                 loading={isLoading}
                 aria-describedby={blockersId}
                 onClick={() => {
-                  if (effectiveCanPay) onPay();
-                  else payBlockersRef.current?.focus();
+                  if (effectiveCanPay) {
+                    onPay();
+                    return;
+                  }
+                  setPayTried(true);
+                  payBlockersRef.current?.focus();
                 }}
               >
                 {buttonLabel}

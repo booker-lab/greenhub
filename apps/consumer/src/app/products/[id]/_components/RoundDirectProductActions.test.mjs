@@ -460,3 +460,21 @@ test('장바구니를 저장하지 못하면 담긴 것을 그대로 두고, 까
     assert.equal(view.load('@/lib/ended-round-cart').takePastRoundClearedNotice(), false);
   }
 });
+
+test('문구 택을 고르면 장바구니와 바로 구매 모두 문구를 받는 줄로 넘긴다', () => {
+  const product = { options: [{ id: 'g', name: '문구 택', choices: [] }] };
+  const selection = { choiceIds: ['tag'], label: '문구 택: 달기', priceDelta: 3000 };
+  const picked = (extra, intent) => {
+    const view = open({ features: ['option-sheet'], product });
+    view.sheet().props.onConfirm({ ...selection, ...extra }, 2, intent);
+    return intent === 'cart'
+      ? view.cart()[0]
+      : JSON.parse(globalThis.sessionStorage.getItem('checkout_cart'))[0];
+  };
+  for (const intent of ['cart', 'buy']) {
+    const line = picked({ asksTagText: true }, intent);
+    assert.equal(line.asksTagText, true);
+    assert.equal(line.quantity, 2);
+    assert.equal('asksTagText' in picked({}, intent), false);
+  }
+});

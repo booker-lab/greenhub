@@ -79,6 +79,7 @@ const requireForTest = (specifier) => {
   if (specifier === '@/hooks/useCart') return cartModule.exports;
   if (specifier === '@/lib/checkout-attempt') return loadSource(specifier);
   if (specifier === '@/lib/random-uuid') return loadSource(specifier);
+  if (specifier === '@/lib/tag-text-fields') return loadSource(specifier);
   if (specifier === '@/lib/checkout-start') return {};
   if (specifier === '@/lib/same-item-order') return sameItemModule;
   if (specifier === '@/hooks/usePayment') return { usePayment: () => ({}) };
@@ -744,7 +745,7 @@ test('회차 checkout은 같은 계정·장바구니의 입력값을 복원하�
   );
   assert.match(
     roundCheckoutSource,
-    /\{ address, deliveryPhone, requestNote, packageLabel \},\s+draftCartKey,\s+draftOwnerId,/,
+    /\{ address, deliveryPhone, requestNote, packageLabel, tagTexts: draftTagTexts \},\s+draftCartKey,\s+draftOwnerId,/,
   );
   assert.match(roundCheckoutSource, /if \(!userId \|\| draftOwnerId === userId\) return;/);
   assert.match(

@@ -3,6 +3,7 @@
 //   node scripts/visual/shots.mjs [app] [--label after] [--only id,id] [--base http://127.0.0.1:3202] [--set benchmark]
 //                                 [--viewports mobile,tablet,desktop] [--resume]
 //     --set benchmark  fixtures의 benchmarkScreens(팔도감 벤치마킹 비교 화면)를 찍는다
+//     --set tag-text  fixtures의 tagTextScreens(문구 택, 기능 option-sheet를 켠 서버)를 찍는다
 //     --set payment-methods  fixtures의 paymentMethodScreens(결제 수단 여러 개, start.mjs --payment-methods all 서버)
 //     --color-scheme dark  브라우저 색 구성(prefers-color-scheme)을 어둡게 해서 찍는다(기본 light). 다크 모드(D5) 촬영용.
 //                      manifest에 남고, 색 구성이 다른 묶음끼리는 이어 찍기·diff·parity를 하지 않는다. label은 따로 둔다.
@@ -128,6 +129,7 @@ const screenSet = option('set', '');
 const SCREEN_SETS = {
   benchmark: 'benchmarkScreens',
   'payment-methods': 'paymentMethodScreens',
+  'tag-text': 'tagTextScreens',
 };
 // 화면 묶음마다 서버를 띄운 결제 수단 설정(start.mjs --payment-methods)이 맞아야 한다.
 // 결제 수단 목록은 빌드 때 정해지므로 다른 설정의 서버로 찍으면 화면이 달라진다.

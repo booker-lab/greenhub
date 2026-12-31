@@ -1,5 +1,5 @@
 /**
- * 회차 체크아웃 입력값(배송지·연락처·요청사항·포장 라벨)을 탭 저장소에 잠시 남긴다.
+ * 회차 체크아웃 입력값(배송지·연락처·요청사항·포장 라벨·택 문구)을 탭 저장소에 잠시 남긴다.
  *
  * 결제사 화면에서 뒤로 오거나 실패 화면의 "다시 결제하기"로 돌아오면 체크아웃이 새로 그려져
  * 고쳐 쓴 연락처·요청사항이 초기화됐다(C-05). 입력이 바뀔 때마다 저장하고 다시 열리면 복원한다.
@@ -10,6 +10,9 @@
  *   로그아웃·세션 만료가 탭 저장소를 비우지 않아도 다른 사람의 배송지·연락처가 보이지 않게 한다.
  * - 결제가 성공하면 지운다. 확인 체크는 결제 직전에 다시 확인해야 하므로 남기지 않는다.
  */
+
+import type { TagText } from '@greenhub/shared';
+import type { TagTextInput } from '@/lib/tag-text-fields';
 
 export const CHECKOUT_DRAFT_STORAGE_KEY = 'greenhub_checkout_draft';
 // 계정을 남기기 전(버전 1) 기록은 누구 것인지 알 수 없어 복원하지 않는다.
@@ -23,6 +26,8 @@ export interface CheckoutDraft {
   deliveryPhone: string;
   requestNote: string;
   packageLabel: { enabled: boolean; text: string };
+  /** 택에 새길 글. 문구 택을 고른 상품이 있을 때만 있다. */
+  tagTexts?: TagTextInput;
 }
 
 interface CheckoutDraftStorage {
@@ -56,8 +61,28 @@ function isEmptyDraft(draft: CheckoutDraft): boolean {
     !draft.deliveryPhone &&
     !draft.requestNote &&
     !draft.packageLabel.enabled &&
-    !draft.packageLabel.text
+    !draft.packageLabel.text &&
+    !Object.values(draft.tagTexts?.pots ?? {}).some((texts) =>
+      texts.some((text) => text.main || text.sub),
+    )
   );
+}
+
+function isTagText(value: unknown): value is TagText {
+  return isRecord(value) && isText(value.main) && isText(value.sub);
+}
+
+/** 택 문구를 읽는다. 칸이 없거나 읽을 수 없으면 undefined이고, 나머지 입력값은 그대로 살린다. */
+function readTagTexts(value: unknown): TagTextInput | undefined {
+  if (!isRecord(value) || typeof value.sameForAll !== 'boolean' || !isRecord(value.pots)) {
+    return undefined;
+  }
+  const pots: Array<[string, TagText[]]> = [];
+  for (const [roundItemId, texts] of Object.entries(value.pots)) {
+    if (!Array.isArray(texts) || !texts.every(isTagText)) return undefined;
+    pots.push([roundItemId, texts.map(({ main, sub }) => ({ main, sub }))]);
+  }
+  return { sameForAll: value.sameForAll, pots: Object.fromEntries(pots) };
 }
 
 function readDraftFields(value: Record<string, unknown>): CheckoutDraft | null {
@@ -75,6 +100,7 @@ function readDraftFields(value: Record<string, unknown>): CheckoutDraft | null {
   ) {
     return null;
   }
+  const tagTexts = readTagTexts(value.tagTexts);
   return {
     address: {
       address: address.address,
@@ -84,6 +110,7 @@ function readDraftFields(value: Record<string, unknown>): CheckoutDraft | null {
     deliveryPhone,
     requestNote,
     packageLabel: { enabled: packageLabel.enabled, text: packageLabel.text },
+    ...(tagTexts ? { tagTexts } : {}),
   };
 }
 

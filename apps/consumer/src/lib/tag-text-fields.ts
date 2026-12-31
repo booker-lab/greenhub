@@ -1,0 +1,155 @@
+import {
+  normalizeTagLine,
+  TAG_LINE_MAX_LENGTHS,
+  type TagLine,
+  type TagText,
+  tagLineProblem,
+  tagLineProblemMessage,
+} from '@greenhub/shared';
+
+/**
+ * 결제 화면의 "택에 새길 문구" 입력값(2027-01-01 사용자 결정). 문구 택을 고른 상품은 화분마다 큰 줄과 작은 줄을 받는다.
+ * 글의 규칙(글자 수, 받을 수 있는 글자)은 @greenhub/shared tag-text가 정하고, 여기서는 어느 화분의 글인지만 다룬다.
+ */
+
+const TAG_LINES: readonly TagLine[] = ['main', 'sub'];
+const EMPTY_TEXT: TagText = { main: '', sub: '' };
+
+/** 적은 그대로의 글(정리하지 않은 글). 회차 상품마다 화분 순서로 둔다. */
+export interface TagTextInput {
+  /** 켜면 첫 화분의 글을 모든 화분에 쓴다. 다른 화분에 적은 글은 지우지 않는다. */
+  sameForAll: boolean;
+  pots: Record<string, TagText[]>;
+}
+
+export const EMPTY_TAG_TEXT_INPUT: TagTextInput = { sameForAll: false, pots: {} };
+
+/** 문구를 받을지 정하는 데 필요한 장바구니 줄의 칸. */
+export interface TagTextItem {
+  roundItemId?: string;
+  name: string;
+  quantity: number;
+  asksTagText?: boolean;
+}
+
+export interface TagPot {
+  key: string;
+  roundItemId: string;
+  /** 이 상품의 몇 번째 화분인지(0부터). */
+  index: number;
+  label: string;
+  text: TagText;
+}
+
+/** 문구를 받을 화분을 장바구니 순서로. 택을 고른 상품이 없으면 비어 있다. */
+export function tagPots(items: readonly TagTextItem[], input: TagTextInput): TagPot[] {
+  return items.flatMap(({ roundItemId, name, quantity, asksTagText }) =>
+    asksTagText && roundItemId
+      ? Array.from({ length: quantity }, (_, index) => ({
+          key: `${roundItemId}:${index}`,
+          roundItemId,
+          index,
+          label: quantity > 1 ? `${name} ${index + 1}번째 화분` : name,
+          text: input.pots[roundItemId]?.[index] ?? EMPTY_TEXT,
+        }))
+      : [],
+  );
+}
+
+/** 화면에 보일 묶음. "모든 화분에 같은 문구로"를 켰으면 첫 화분 하나만 보인다. */
+export function shownTagPots(pots: TagPot[], input: TagTextInput): TagPot[] {
+  return input.sameForAll && pots.length > 1
+    ? [{ ...pots[0], label: `화분 ${pots.length}개 모두` }]
+    : pots;
+}
+
+function withPotText(input: TagTextInput, pot: TagPot, text: TagText): TagTextInput {
+  const saved = input.pots[pot.roundItemId] ?? [];
+  const texts = Array.from({ length: Math.max(saved.length, pot.index + 1) }, (_, index) =>
+    index === pot.index ? text : (saved[index] ?? EMPTY_TEXT),
+  );
+  return { ...input, pots: { ...input.pots, [pot.roundItemId]: texts } };
+}
+
+export function writeTagLine(
+  input: TagTextInput,
+  pot: TagPot,
+  line: TagLine,
+  value: string,
+): TagTextInput {
+  return withPotText(input, pot, { ...pot.text, [line]: value });
+}
+
+/** 같은 문구로 쓰기를 켜고 끈다. 끌 때 아직 아무것도 적지 않은 화분에는 함께 쓰던 글을 남긴다. */
+export function setSameForAll(
+  items: readonly TagTextItem[],
+  input: TagTextInput,
+  sameForAll: boolean,
+): TagTextInput {
+  const [first, ...others] = tagPots(items, input);
+  const next = { ...input, sameForAll };
+  if (sameForAll || !first) return next;
+  return others
+    .filter(({ text }) => !text.main && !text.sub)
+    .reduce((current, pot) => withPotText(current, pot, first.text), next);
+}
+
+/** 되살린 글을 지금 장바구니에 맞춘다. 화분 수가 줄었으면 남은 화분의 글만 남긴다. */
+export function fitTagTextInput(items: readonly TagTextItem[], input: TagTextInput): TagTextInput {
+  const pots: Record<string, TagText[]> = {};
+  for (const { roundItemId, quantity, asksTagText } of items) {
+    const texts = roundItemId && asksTagText ? input.pots[roundItemId] : undefined;
+    if (roundItemId && texts) pots[roundItemId] = texts.slice(0, quantity);
+  }
+  return { sameForAll: input.sameForAll, pots };
+}
+
+/**
+ * 주문에 실을 글: 회차 상품마다 화분 순서로 정리한 글. 고칠 점이 하나라도 있으면 null(결제를 막는다).
+ * 택을 고른 상품이 없으면 빈 객체다.
+ */
+export function tagTextPayload(
+  items: readonly TagTextItem[],
+  input: TagTextInput,
+): Record<string, TagText[]> | null {
+  const pots = tagPots(items, input);
+  const shown = shownTagPots(pots, input);
+  if (shown.some(({ text }) => TAG_LINES.some((line) => tagLineProblem(line, text[line])))) {
+    return null;
+  }
+  const payload: Record<string, TagText[]> = {};
+  for (const pot of pots) {
+    const { main, sub } = shown.length < pots.length ? shown[0].text : pot.text;
+    payload[pot.roundItemId] = [
+      ...(payload[pot.roundItemId] ?? []),
+      { main: normalizeTagLine(main), sub: normalizeTagLine(sub) },
+    ];
+  }
+  return payload;
+}
+
+/** 결제 버튼 위에 보일, 택 문구에서 채우거나 고칠 점. 같은 말은 한 줄로 묶고 어느 화분인지 앞에 적는다. */
+export function tagTextBlockers(shown: readonly TagPot[]): string[] {
+  const labels = new Map<string, string[]>();
+  for (const { label, text } of shown) {
+    for (const line of TAG_LINES) {
+      const problem = tagLineProblem(line, text[line]);
+      if (!problem) continue;
+      const message = tagLineProblemMessage(line, problem);
+      labels.set(message, [...(labels.get(message) ?? []), label]);
+    }
+  }
+  return [...labels].map(([message, [first, ...others]]) => {
+    if (shown.length === 1) return message;
+    return `${first}${others.length > 0 ? ` 외 ${others.length}개` : ''}: ${message}`;
+  });
+}
+
+/** 글자 수 표시와 고칠 점. 글자 수는 서버와 같이 정리한 글로 센다. */
+export function tagLineState(line: TagLine, value: string) {
+  return {
+    length: Array.from(normalizeTagLine(value)).length,
+    maxLength: TAG_LINE_MAX_LENGTHS[line],
+    problem: tagLineProblem(line, value),
+  };
+}

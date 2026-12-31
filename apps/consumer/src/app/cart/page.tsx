@@ -887,6 +887,14 @@ export default function CartPage() {
                                 : ''}
                             </p>
                           )}
+                          {roundItem.asksTagText && (
+                            <p
+                              className="m-0 text-sm"
+                              style={{ color: 'var(--color-text-secondary)' }}
+                            >
+                              문구는 결제 화면에서 적어요
+                            </p>
+                          )}
                           {soldOut && (
                             <span className="ml-1.5 inline-block rounded-sm bg-secondary px-[7px] py-0.5 text-[13px] leading-[1.4] font-bold">
                               품절
