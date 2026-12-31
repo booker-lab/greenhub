@@ -585,6 +585,13 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
         {isPurchaseListRound(round) && <RoundPurchaseListCard round={round} readAt={readAt} />}
         {isPurchaseListRound(round) && (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <ButtonLink
+              render={<Link href={`/sale-rounds/${round.id}/labels`} />}
+              variant="outline-gray"
+              className="h-11 sm:col-span-2"
+            >
+              라벨 인쇄
+            </ButtonLink>
             <RoundPackageLabelsButton round={round} />
             <RoundTagTextsButton round={round} />
           </div>

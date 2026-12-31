@@ -1,6 +1,6 @@
 'use client';
 
-import { type Order, readTagTexts } from '@greenhub/shared';
+import { type Order, type OrderItemSnapshot, readTagTexts } from '@greenhub/shared';
 import { isFeatureOn } from '@/lib/features';
 import { Row } from './OrderRow';
 
@@ -11,6 +11,10 @@ const TEXT = 'm-0 p-0 text-base font-normal';
 // 값이 없는 주문(기존 주문)에서는 아무것도 그리지 않는다.
 // 문구 택과 포장 라벨은 주문서에 값이 있으면 토글과 상관없이 보인다(손님이 넣은 문구를 빠뜨리지 않게).
 // 선물 주문이면 보내는 분 이름이 라벨 문구다.
+// 문구 택의 화분 번호(2/3)는 받는 집 라벨·택 문구 CSV와 같게, 택이 없는 화분까지 주문 전체에서 센다.
+
+const countPots = (items: readonly OrderItemSnapshot[]) =>
+  items.reduce((sum, { quantity }) => sum + quantity, 0);
 
 export function OrderBenchmarkSection({ order }: { order: Order }) {
   const optionLines = isFeatureOn('option-sheet')
@@ -18,8 +22,14 @@ export function OrderBenchmarkSection({ order }: { order: Order }) {
     : [];
   const gift = isFeatureOn('gift') ? order.gift : null;
   const packageLabel = order.packageLabel?.trim() || null;
-  const tagLines = (order.orderItems ?? [])
-    .map((item) => ({ item, tagTexts: readTagTexts(item.tagTexts) }))
+  const items = order.orderItems ?? [];
+  const potCount = countPots(items);
+  const tagLines = items
+    .map((item, index) => ({
+      item,
+      tagTexts: readTagTexts(item.tagTexts),
+      potsBefore: countPots(items.slice(0, index)),
+    }))
     .filter(({ tagTexts }) => tagTexts.length > 0);
   if (optionLines.length === 0 && tagLines.length === 0 && !gift && !packageLabel) return null;
 
@@ -70,7 +80,7 @@ export function OrderBenchmarkSection({ order }: { order: Order }) {
             <p className={`${TEXT} ${optionLines.length > 0 ? 'mt-2.5' : 'mt-0'}`} style={label}>
               문구 택 (화분마다 하나씩 달아 주세요)
             </p>
-            {tagLines.map(({ item, tagTexts }) => (
+            {tagLines.map(({ item, tagTexts, potsBefore }) => (
               <div
                 key={`${item.productId}-${item.roundItemId ?? ''}`}
                 className="flex flex-col gap-0.5"
@@ -78,14 +88,15 @@ export function OrderBenchmarkSection({ order }: { order: Order }) {
                 <p className={TEXT} style={{ fontSize: 'var(--font-size-sm)' }}>
                   {item.productName}
                 </p>
-                {tagTexts.map(({ main, sub }, index) => (
-                  // 화분 순서가 곧 번호다. 같은 글을 두 화분에 쓸 수 있어 글로는 구분하지 못한다.
-                  // biome-ignore lint/suspicious/noArrayIndexKey: 순서가 바뀌지 않는 저장된 목록이다.
-                  <div key={index} className="flex flex-col gap-0.5">
-                    <Row label={`화분 ${index + 1} 큰 줄`} value={main} bold />
-                    {sub && <Row label={`화분 ${index + 1} 작은 줄`} value={sub} highlight />}
-                  </div>
-                ))}
+                {tagTexts.map(({ main, sub }, index) => {
+                  const pot = `화분 ${potsBefore + index + 1}/${potCount}`;
+                  return (
+                    <div key={pot} className="flex flex-col gap-0.5">
+                      <Row label={`${pot} 큰 줄`} value={main} bold />
+                      {sub && <Row label={`${pot} 작은 줄`} value={sub} highlight />}
+                    </div>
+                  );
+                })}
               </div>
             ))}
           </>
