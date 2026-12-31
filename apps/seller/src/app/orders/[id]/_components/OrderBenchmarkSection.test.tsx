@@ -12,25 +12,26 @@ const render = (order: object) =>
 const textOf = (html: string) => html.replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
 
 describe('주문 상세의 문구 택', () => {
-  it('옵션 스위치가 꺼져 있어도 화분마다 문구를 보이고, 없는 작은 줄은 뺀다', () => {
+  it('옵션 스위치가 꺼져 있어도 화분마다 문구를 보이고, 화분 번호는 주문의 화분 전체에서 센다', () => {
     const text = textOf(
       render({
         orderItems: [
+          { ...item, productId: 'product-2', productName: '택 없는 난', quantity: 1 },
           {
             ...item,
+            quantity: 2,
             tagTexts: [
               { main: '축하합니다', sub: '엄마 딸 지은' },
               { main: '사랑해요', sub: '' },
             ],
           },
-          { ...item, productId: 'product-2', productName: '택 없는 난' },
         ],
       }),
     );
     expect(text).toContain('문구 택 (화분마다 하나씩 달아 주세요)|빅립|');
-    expect(text).toContain('|화분 1 큰 줄|축하합니다|화분 1 작은 줄|엄마 딸 지은|');
-    expect(text).toContain('|화분 2 큰 줄|사랑해요|');
-    expect(text).not.toContain('화분 2 작은 줄');
+    expect(text).toContain('|화분 2/3 큰 줄|축하합니다|화분 2/3 작은 줄|엄마 딸 지은|');
+    expect(text).toContain('|화분 3/3 큰 줄|사랑해요|');
+    expect(text).not.toContain('화분 3/3 작은 줄');
     expect(text).not.toContain('택 없는 난');
   });
 
