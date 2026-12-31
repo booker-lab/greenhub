@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  hasTagTextGroupConflict,
   normalizeTagLine,
   readTagTexts,
   TAG_TEXT_MAIN_MAX_LENGTH,
@@ -19,6 +20,12 @@ describe('문구 택 글 정리', () => {
     expect(Array.from(decomposed).length).toBeGreaterThan(5);
     expect(normalizeTagLine(decomposed)).toBe('축하합니다');
     expect(tagLineProblem('main', '가나다라마바사아자차'.normalize('NFD'))).toBeNull();
+  });
+
+  it('나눠진 자모 사이에 보이지 않는 글자가 끼어 있어도 합친다', () => {
+    const decomposed = Array.from('축하'.normalize('NFD')).join('\u200b');
+    expect(normalizeTagLine(decomposed)).toBe('축하');
+    expect(tagLineProblem('main', decomposed)).toBeNull();
   });
 
   it('보이지 않는 글자는 지우고, 뜻이 같은 기호는 새길 수 있는 글자로 바꾼다', () => {
@@ -79,6 +86,18 @@ describe('문구 택 글 검사', () => {
     expect(
       tagLineProblemMessage('main', { kind: 'unsupported', characters: ['♥', '★'] }),
     ).toBe('택에 새길 수 없는 글자가 있어요: ♥ ★ 한글, 영어, 숫자와 기본 기호로 적어 주세요.');
+  });
+});
+
+describe('문구를 받는 선택지의 자리', () => {
+  const group = (...asks: Array<boolean | undefined>) => ({
+    choices: asks.map((asksTagText) => ({ asksTagText })),
+  });
+
+  it('한 묶음 안에는 여러 개여도 되고, 두 묶음에 나뉘면 안 된다', () => {
+    expect(hasTagTextGroupConflict([])).toBe(false);
+    expect(hasTagTextGroupConflict([group(undefined, true, true), group(false, undefined)])).toBe(false);
+    expect(hasTagTextGroupConflict([group(true), group(undefined), group(false, true)])).toBe(true);
   });
 });
 

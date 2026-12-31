@@ -88,6 +88,54 @@ describe('productExtras', () => {
     ]);
   });
 
+  describe('문구 받기를 저장된 값과 맞추기', () => {
+    const load = (...groups: boolean[][]) =>
+      extrasFromProduct({
+        options: groups.map((asks, g) => ({
+          id: `g${g + 1}`,
+          name: `묶음 ${g + 1}`,
+          choices: asks.map((on, c) => ({
+            id: `c${g + 1}${c + 1}`,
+            label: '선택지',
+            priceDelta: 0,
+            ...(on ? { asksTagText: true } : {}),
+          })),
+        })),
+      });
+    const sent = (form: ReturnType<typeof load>) => {
+      const result = extrasBody(form);
+      if (!result.ok) return result.error;
+      return result.body.options?.map((group) => group.choices.map((choice) => choice.asksTagText));
+    };
+
+    it('쓰지 않는 상품은 켰다가 꺼도 칸을 보내지 않는다', () => {
+      const form = load([false, false]);
+      form.options[0].choices[1].asksTagText = true;
+      form.options[0].choices[1].asksTagText = false;
+      expect(JSON.stringify(extrasBody(form))).not.toContain('asksTagText');
+    });
+
+    it('저장된 값이 켜져 있던 선택지를 끄면 거짓을 보낸다', () => {
+      const form = load([false, true]);
+      form.options[0].choices[1].asksTagText = false;
+      expect(sent(form)).toEqual([[undefined, false]]);
+    });
+
+    it('켜져 있던 선택지를 지우고 같은 id로 새로 만든 선택지도 꺼짐을 보낸다', () => {
+      const form = load([false, true]);
+      const [first] = form.options[0].choices;
+      form.options[0].choices = [first, { ...first, id: 'c12', label: '선물 포장' }];
+      expect(sent(form)).toEqual([[undefined, false]]);
+    });
+
+    it('두 묶음에 켜면 저장하지 않고 알리고, 한 묶음 안에서는 여러 개를 켤 수 있다', () => {
+      expect(sent(load([true, true], [false]))).toEqual([[true, true], [undefined]]);
+      expect(sent(load([true], [true]))).toBe(
+        '택 문구를 받는 선택지는 옵션 묶음 하나에만 둘 수 있어요.',
+      );
+    });
+  });
+
   it('저장된 관리법은 관리법 칸이 없어진 뒤에도 불러오기에서 무시하고 제출 본문에 다시 싣지 않는다', () => {
     const form = extrasFromProduct({
       careGuide: { watering: '겉흙이 마르면', light: '', temperature: '', repotting: '' },

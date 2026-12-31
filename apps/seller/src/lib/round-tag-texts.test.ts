@@ -39,6 +39,20 @@ describe('회차 문구 택 CSV', () => {
     );
   });
 
+  it('맨 앞 작은따옴표 하나만 빼면 언제나 원래 글이다', () => {
+    const texts = ['+1', "'+1", "''+1", "'사랑해", "'", '사랑해', "엄마's", '=1', '-1', '@엄마'];
+    const csv = buildTagTextCsv(
+      texts.map((main) => row({ main, sub: main })),
+      DELIVERY_START_AT,
+    );
+    const cells = csv.split('\r\n').slice(1, -1).map((line) => line.split(',').slice(5));
+    expect(cells.map((pair) => pair.map((cell) => cell.replace(/^'/, '')))).toEqual(
+      texts.map((text) => [text, text]),
+    );
+    expect(new Set(cells.map(([main]) => main)).size).toBe(texts.length);
+    expect(cells.some(([main]) => /^[=+\-@]/.test(main))).toBe(false);
+  });
+
   it('파일 이름에 회차 이름을 붙이고 조회 주소를 인코딩한다', () => {
     expect(tagTextCsvFileName('1월 26일 배송/회차')).toBe('택문구_1월 26일 배송회차.csv');
     expect(buildTagTextsPath('store 1', 'round/1')).toBe(

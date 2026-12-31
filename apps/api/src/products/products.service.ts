@@ -1,4 +1,10 @@
-import { optionStockRemaining, type ProductOptionAvailability, todayKST } from '@greenhub/shared';
+import {
+  hasTagTextGroupConflict,
+  optionStockRemaining,
+  type ProductOptionAvailability,
+  TAG_TEXT_GROUP_CONFLICT_MESSAGE,
+  todayKST,
+} from '@greenhub/shared';
 import {
   BadRequestException,
   ConflictException,
@@ -9,7 +15,11 @@ import {
 import { randomUUID } from 'node:crypto';
 import { FirestoreService } from '../firestore/firestore.service';
 import { CreateProductDto } from './dto/create-product.dto';
-import { findPhotoByKindConflict, findProductOptionIdConflict } from './dto/product-extras.dto';
+import {
+  findPhotoByKindConflict,
+  findProductOptionIdConflict,
+  type ProductOptionGroupDto,
+} from './dto/product-extras.dto';
 import { ProductQueryDto } from './dto/product-query.dto';
 import { UpdateDeliveryConfigDto } from './dto/update-delivery-config.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
@@ -30,16 +40,34 @@ function assertProductOptionIds(options: CreateProductDto['options']): void {
   if (conflict) throw new BadRequestException(conflict);
 }
 
-/** 저장할 옵션. 문구 받기(asksTagText)는 켠 선택지에만 남겨, 끈 상품은 칸이 없던 때와 같은 문서로 둔다. */
-function toStoredOptions(options: CreateProductDto['options']): CreateProductDto['options'] {
+/**
+ * 저장할 옵션. 문구 받기(asksTagText)는 켠 선택지에만 남겨, 끈 상품은 칸이 없던 때와 같은 문서로 둔다.
+ * 요청에 이 칸이 아예 없는 선택지는 이 칸을 모르는 화면에서 온 것일 수 있어, 저장된 같은 선택지(묶음·선택지 id)가
+ * 켜져 있으면 그대로 둔다. 끄려면 거짓을 보낸다.
+ */
+function toStoredOptions(
+  options: CreateProductDto['options'],
+  storedOptions?: unknown,
+): CreateProductDto['options'] {
   // undefined는 '안 바꿈', null은 '지우기'라 그대로 넘긴다.
   if (!options) return options;
-  return options.map((group) => ({
+  const stored = Array.isArray(storedOptions) ? (storedOptions as ProductOptionGroupDto[]) : [];
+  const isStoredOn = (groupId: string, choiceId: string) =>
+    stored.some(
+      (group) =>
+        group.id === groupId &&
+        group.choices.some((choice) => choice.id === choiceId && choice.asksTagText === true),
+    );
+  const next: ProductOptionGroupDto[] = options.map((group) => ({
     ...group,
     choices: group.choices.map(({ asksTagText, ...choice }) =>
-      asksTagText ? { ...choice, asksTagText } : choice,
+      (asksTagText === undefined ? isStoredOn(group.id, choice.id) : asksTagText)
+        ? { ...choice, asksTagText: true }
+        : choice,
     ),
   }));
+  if (hasTagTextGroupConflict(next)) throw new BadRequestException(TAG_TEXT_GROUP_CONFLICT_MESSAGE);
+  return next;
 }
 
 function assertPhotoByKind(photoByKind: CreateProductDto['photoByKind'], images: unknown): void {
@@ -211,6 +239,7 @@ export class ProductsService {
     await this.assertSellerOwnsStore(storeId, sellerId, role);
     assertProductOptionIds(dto.options);
     assertPhotoByKind(dto.photoByKind, dto.images);
+    const options = toStoredOptions(dto.options);
     await assertOptionStocksBelongToStore(this.firestore, storeId, dto.options);
 
     const productId = randomUUID();
@@ -219,7 +248,7 @@ export class ProductsService {
 
     // 보내지 않은 선택 필드(undefined)는 Firestore가 받지 않으므로 빼고 쓴다.
     await this.firestore.doc(`products/${productId}`).set({
-      ...toFirestoreData({ ...productFields, options: toStoredOptions(productFields.options) }),
+      ...toFirestoreData({ ...productFields, options }),
       id: productId,
       storeId,
       isActive: dto.isActive ?? true,
@@ -261,11 +290,13 @@ export class ProductsService {
       dto.images === undefined ? snap.data()!['images'] : dto.images,
     );
 
+    const options = toStoredOptions(dto.options, snap.data()!['options']);
+
     const { groupConfig, content, ...fields } = dto;
     const contentUpdate = content ? { content: toFirestoreData(content) } : {};
     // undefined 필드는 '안 바꿈'이라 빼고, null은 '지우기'라 그대로 쓴다.
     await this.firestore.doc(`products/${productId}`).update({
-      ...toFirestoreData({ ...fields, options: toStoredOptions(fields.options) }),
+      ...toFirestoreData({ ...fields, options }),
       ...contentUpdate,
       updatedAt: this.firestore.Timestamp.now(),
     });
