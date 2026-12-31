@@ -62,19 +62,21 @@ describe('받는 집 라벨', () => {
   it('문구 택을 고른 화분에는 그 화분의 택 문구를 적는다', () => {
     const tagTexts = [
       { main: '생신 축하드려요', sub: '사랑하는 딸 지은' },
-      { main: '사랑해요', sub: '' },
+      { main: 'A / B', sub: '' },
+      { main: 'A', sub: 'B' },
     ];
     const { labels } = buildRoundLabels(
-      [row({ items: [item('빅립', 1), { ...item('만천홍', 2, ['택: 문구 택']), tagTexts }] })],
+      [row({ items: [item('빅립', 1), { ...item('만천홍', 3, ['택: 문구 택']), tagTexts }] })],
       'receiver',
     );
-    expect(labels.map((label) => [label.productName, label.tag])).toEqual([
-      ['빅립', ''],
-      ['만천홍', '택 문구: 생신 축하드려요 / 사랑하는 딸 지은'],
-      ['만천홍', '택 문구: 사랑해요'],
+    expect(labels.map((label) => [label.productName, label.potText, label.tag])).toEqual([
+      ['빅립', '1/4', ''],
+      ['만천홍', '2/4', '택 문구: 생신 축하드려요 · 사랑하는 딸 지은'],
+      ['만천홍', '3/4', '택 문구: A / B'],
+      ['만천홍', '4/4', '택 문구: A · B'],
     ]);
     const layout = layoutRoundLabel(labels[2], { width: 100, height: 50 }, true);
-    expect(layout.texts.map((text) => text.text)).toContain('택 문구: 사랑해요');
+    expect(layout.texts.map((text) => text.text)).toContain('택 문구: A / B');
   });
 
   it('선물이면 받는 분, 아니면 주문자 이름을 쓴다', () => {

@@ -146,7 +146,7 @@ describe('받는 집 라벨', () => {
 
   it('택 문구는 어느 크기에서도 넘치지 않고, 자주 쓰는 크기에서는 큰 줄이 남는다', () => {
     const main = '생신을 축하드려요';
-    const tag = `택 문구: ${main} / 사랑하는 딸 지은이와 사위 민호 드림`;
+    const tag = `택 문구: ${main} · 사랑하는 딸 지은이와 사위 민호 드림`;
     for (const size of SIZES) {
       expect(problems(layoutReceiverLabel({ ...longContent, tag }, size), size)).toEqual([]);
     }
