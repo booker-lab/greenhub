@@ -114,7 +114,6 @@ const requireForTest = (specifier) => {
     return {
       checkoutDraftCartKey: () => '',
       loadCheckoutDraft: () => null,
-      loadDraftTagTexts: () => null,
       readCheckoutDraftStorage: () => null,
       saveCheckoutDraft: () => {},
     };

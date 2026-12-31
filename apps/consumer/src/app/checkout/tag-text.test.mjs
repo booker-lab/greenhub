@@ -90,12 +90,13 @@ function createTab() {
   const session = memoryStorage();
   const posts = [];
   const windows = [];
+  const listeners = [];
   let redraw = null;
   globalThis.localStorage = memoryStorage();
   globalThis.sessionStorage = session;
   globalThis.window = {
     location: { origin: 'https://shop.test', pathname: '/checkout', search: '?from=cart' },
-    addEventListener() {},
+    addEventListener: (type, run) => type === 'pageshow' && listeners.push(run),
     removeEventListener() {},
     setTimeout: () => 0,
     clearTimeout() {},
@@ -103,7 +104,12 @@ function createTab() {
   };
   globalThis.fetch = async (_url, init = {}) => {
     const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
-    if (init.method !== 'POST') return reply({});
+    if (init.method !== 'POST') return reply(tab.paidOrder ?? {});
+    if (tab.paidOrder) {
+      posts.push(init.body);
+      const { id } = tab.paidOrder;
+      return reply({ code: 'CHECKOUT_ATTEMPT_PAID', message: '이미 결제', orderId: id }, 409);
+    }
     posts.push(init.body);
     const { roundItems, clientOrderRequestId } = JSON.parse(init.body);
     const amount = roundItems.reduce(
@@ -209,6 +215,18 @@ function createTab() {
     return {
       nodes,
       pots,
+      /** 뒤로 와 화면이 메모리에서 그대로 복원됐다. 그사이 결제 상품이 바뀌어 있다. */
+      restore(next) {
+        nodes();
+        session.setItem('checkout_cart', JSON.stringify(next));
+        for (const run of listeners) run({ persisted: true });
+        nodes();
+      },
+      signOut() {
+        auth.data = null;
+        auth.status = 'unauthenticated';
+        nodes();
+      },
       checkbox,
       /** 입력 칸을 담은 단이 잠겼는지. 택·주소·결제 수단·확인 체크가 모두 그 안에 있어야 한다. */
       locked() {
@@ -236,7 +254,7 @@ function createTab() {
       },
     };
   }
-  const tab = { openCheckout, posts, session, windows, holdWindow: false };
+  const tab = { openCheckout, posts, session, windows, holdWindow: false, paidOrder: null };
   return tab;
 }
 
@@ -401,33 +419,83 @@ test('칸에서 나오면 실제로 새겨질 글을 보이고, 적는 중에는
   assert.equal(restored.pots()[0].main.value, 'A B...');
 });
 
-test('장바구니에서 다른 꽃을 빼도 남은 꽃의 글은 남고, 배송지와 다른 계정의 글은 되살리지 않는다', async () => {
+test('장바구니가 달라지면 같은 꽃의 글도 되살리지 않고 빈 칸으로 시작한다', async () => {
+  const mains = (screen) => screen.pots().map((pot) => pot.main.value);
+  // 빅립 두 개에 같은 문구를 적은 뒤 만천홍만 새로 산다.
   const tab = createTab();
-  const both = [withTag(1, 1), withTag(2, 1)];
-  const first = await tab.openCheckout(both);
-  first.fillRest();
-  first.pots()[0].main.write('빅립 글');
-  first.pots()[1].main.write('만천홍 글');
-  const left = await tab.openCheckout([withTag(2, 1)]);
-  assert.deepEqual(left.pots().map((pot) => [pot.label, pot.main.value]), [['만천홍', '만천홍 글']]);
-  assert.ok(left.nodes().every((node) => !String(node.props.value ?? '').includes('이천시')));
-  // 뺐던 꽃을 다시 담으면 그 꽃의 글은 새로 적는다.
-  const again = await tab.openCheckout(both);
-  assert.deepEqual(again.pots().map((pot) => pot.main.value), ['', '만천홍 글']);
-  const other = await tab.openCheckout([withTag(2, 1)], 'user-2');
-  assert.deepEqual(other.pots().map((pot) => pot.main.value), ['']);
+  const lips = await tab.openCheckout([withTag(1, 2)]);
+  lips.check(SAME);
+  lips.pots()[0].main.write('축 개업');
+  const other = await tab.openCheckout([withTag(2, 1)]);
+  assert.deepEqual(mains(other), ['']);
+  assert.equal(tab.session.getItem('greenhub_checkout_draft'), null);
+
+  // 두 꽃을 주문해 두고 주문 상세에서 이어 결제했다. 그 꽃 하나를 다시 산다.
+  const again = createTab();
+  const both = await again.openCheckout([withTag(1, 1), withTag(2, 1)]);
+  both.fillRest();
+  both.pots()[0].main.write('빅립 글');
+  both.pots()[1].main.write('만천홍 글');
+  await both.pay();
+  assert.equal(again.posts.length, 1);
+  assert.deepEqual(mains(await again.openCheckout([withTag(2, 1)])), ['']);
 });
 
-test('같은 문구로 켠 채 첫 꽃을 빼고 돌아와도 보이는 글이 그대로 나간다', async () => {
+test('화면이 그대로 복원된 사이 장바구니가 달라졌으면 택 문구를 비우고, 같으면 남긴다', async () => {
+  const tab = createTab();
+  const screen = await tab.openCheckout([withTag(1, 2)]);
+  screen.check(SAME);
+  screen.pots()[0].main.write('축 개업');
+  screen.restore([withTag(1, 1)]);
+  assert.deepEqual(screen.pots().map((pot) => pot.main.value), ['축 개업']);
+  screen.restore([withTag(2, 1)]);
+  assert.deepEqual(screen.pots().map((pot) => [pot.label, pot.main.value]), [['만천홍', '']]);
+});
+
+test('같은 장바구니에서 첫 꽃의 택을 빼거나 순서를 바꿔도 함께 쓰던 글이 보이는 그대로 나간다', async () => {
   const tab = createTab();
   const screen = await tab.openCheckout([withTag(1, 1), withTag(2, 1)]);
   screen.pots()[0].main.write('하나');
   screen.pots()[1].main.write('옛 글');
   screen.check(SAME);
   screen.pots()[0].main.write('함께 쓰는 글');
-  const left = await tab.openCheckout([withTag(2, 1)]);
+  const swapped = await tab.openCheckout([withTag(2, 1), withTag(1, 1)]);
+  assert.deepEqual(swapped.pots().map((pot) => pot.main.value), ['함께 쓰는 글']);
+  const left = await tab.openCheckout([cartItem(1), withTag(2, 1)]);
   assert.deepEqual(left.pots().map((pot) => [pot.label, pot.main.value]), [['만천홍', '함께 쓰는 글']]);
   left.fillRest();
   await left.pay();
-  assert.deepEqual(JSON.parse(tab.posts[0]).roundItems[0].tagTexts, [{ main: '함께 쓰는 글', sub: '' }]);
+  assert.deepEqual(JSON.parse(tab.posts[0]).roundItems[1].tagTexts, [{ main: '함께 쓰는 글', sub: '' }]);
+});
+
+test('결제가 끝난 뒤 완료 화면으로 옮겨 가기 전에 로그인이 끝나도 지운 입력값을 다시 남기지 않는다', async () => {
+  const tab = createTab();
+  tab.holdWindow = true;
+  const screen = await tab.openCheckout([withTag(1, 1)]);
+  screen.fillRest();
+  screen.pots()[0].main.write('축 개업');
+  const draft = () => tab.session.getItem('greenhub_checkout_draft');
+  await screen.pay();
+  assert.match(draft(), /축 개업/);
+  tab.windows[0]({ paymentId: 'x', transactionType: 'PAYMENT' });
+  await settle();
+  screen.nodes();
+  assert.equal(draft(), null);
+  screen.signOut();
+  assert.equal(draft(), null);
+});
+
+test('이미 결제한 주문이라고 알게 되면 지운 입력값을 다시 남기지 않는다', async () => {
+  const tab = createTab();
+  const screen = await tab.openCheckout([withTag(1, 1)]);
+  screen.fillRest();
+  screen.pots()[0].main.write('축 개업');
+  await screen.pay();
+  const id = `order-${JSON.parse(tab.posts[0]).clientOrderRequestId}`;
+  tab.paidOrder = { id, status: 'ACCEPTED', orderItems: [] };
+  await screen.pay();
+  screen.nodes();
+  assert.equal(tab.posts.length, 2);
+  assert.ok(screen.nodes().some((node) => node.props['data-testid'] === 'checkout-already-paid'));
+  assert.equal(tab.session.getItem('greenhub_checkout_draft'), null);
 });

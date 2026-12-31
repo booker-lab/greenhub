@@ -15,7 +15,6 @@ const {
   checkoutDraftCartKey,
   clearCheckoutDraft,
   loadCheckoutDraft,
-  loadDraftTagTexts,
   readCheckoutDraft,
   saveCheckoutDraft,
 } = draftModule.exports;
@@ -108,25 +107,6 @@ test('택 문구만 적었어도 남기고, 읽을 수 없는 택 문구는 그�
     const raw = JSON.stringify({ version: 2, ownerId: OWNER, cartKey, savedAt: NOW, ...draft, tagTexts });
     assert.deepEqual(readCheckoutDraft(raw, cartKey, OWNER, NOW), draft);
   }
-});
-
-test('택 문구만은 장바구니가 달라져도 같은 계정이고 2시간 안이면 읽는다', () => {
-  const storage = createStorage();
-  const cartKey = checkoutDraftCartKey(items);
-  const tagTexts = { sameForAll: false, pots: { 'round-item-1': [{ main: '축', sub: '' }] } };
-  const save = () => saveCheckoutDraft(storage, { ...draft, tagTexts }, cartKey, OWNER, NOW);
-  save();
-  assert.deepEqual(loadDraftTagTexts(storage, OWNER, NOW + 2 * HOUR), tagTexts);
-  assert.equal(loadDraftTagTexts(storage, OWNER, NOW + 2 * HOUR + 1), null);
-  assert.equal(loadDraftTagTexts(storage, 'user-b', NOW), null);
-  assert.equal(loadDraftTagTexts(storage, '', NOW), null);
-  assert.equal(loadDraftTagTexts(null, OWNER, NOW), null);
-  // 배송지 등 나머지 입력값의 규칙은 그대로다.
-  assert.equal(loadCheckoutDraft(storage, 'round-1:round-item-1', OWNER, NOW), null);
-  assert.equal(loadDraftTagTexts(storage, OWNER, NOW), null);
-  save();
-  clearCheckoutDraft(storage);
-  assert.equal(loadDraftTagTexts(storage, OWNER, NOW), null);
 });
 
 test('다른 장바구니·만료·미래 시각·손상 기록은 복원하지 않는다', () => {

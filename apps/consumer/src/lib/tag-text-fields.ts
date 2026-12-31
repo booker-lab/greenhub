@@ -19,7 +19,7 @@ const EMPTY_TEXT: TagText = { main: '', sub: '' };
 export interface TagTextInput {
   /** 켜면 shared 한 벌을 모든 화분에 쓴다. 화분마다 적은 글은 pots에 그대로 둔다. */
   sameForAll: boolean;
-  /** 모든 화분에 함께 쓰는 글. 켠 동안에만 있고 어느 화분의 것도 아니라, 장바구니에서 화분이 빠져도 그대로다. */
+  /** 모든 화분에 함께 쓰는 글. 켠 동안에만 있고 어느 화분의 것도 아니라, 첫 화분이 빠지거나 순서가 바뀌어도 그대로다. */
   shared?: TagText;
   pots: Record<string, TagText[]>;
 }

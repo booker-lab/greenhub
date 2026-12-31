@@ -70,7 +70,6 @@ import { RESUME_PAYMENT_LABEL } from '@/lib/order-payment-resume';
 import {
   checkoutDraftCartKey,
   loadCheckoutDraft,
-  loadDraftTagTexts,
   readCheckoutDraftStorage,
   saveCheckoutDraft,
 } from '@/lib/payment-checkout-draft';
@@ -784,8 +783,6 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
   // 아래 자동 채움 effect보다 먼저 두어, 자동 채움이 복원값 위에서 빈 칸만 채우게 한다.
   useEffect(() => {
     if (!userId || draftOwnerId === userId) return;
-    // 택 문구는 회차 상품마다 적은 글이라 장바구니가 달라져도 남은 상품의 것을 되살린다. 기록이 지워지기 전에 먼저 읽는다.
-    const tagTextDraft = loadDraftTagTexts(readCheckoutDraftStorage(), userId, Date.now());
     const restored = loadCheckoutDraft(
       readCheckoutDraftStorage(),
       draftCartKey,
@@ -798,36 +795,21 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
       setDeliveryPhone(restored?.deliveryPhone ?? '');
       setRequestNote(restored?.requestNote ?? '');
       setPackageLabel(restored?.packageLabel ?? EMPTY_PACKAGE_LABEL);
-    }
-    if (tagTextDraft || draftOwnerId !== null) {
       setTagTextInput(
-        tagTextDraft ? fitTagTextInput(cartItems, tagTextDraft) : EMPTY_TAG_TEXT_INPUT,
+        restored?.tagTexts ? fitTagTextInput(cartItems, restored.tagTexts) : EMPTY_TAG_TEXT_INPUT,
       );
     }
     setDraftOwnerId(userId);
   }, [cartItems, draftCartKey, draftOwnerId, userId]);
 
-  // 입력이 바뀔 때마다 탭 저장소에만 남긴다(개인정보라 탭을 닫으면 사라진다).
-  // 로그인이 끝난 뒤 적은 것도 이 화면을 연 계정의 것으로 남겨, 같은 계정으로 다시 로그인하면 복원한다.
+  // 뒤로 와 화면이 그대로 복원되면 결제 상품만 새로 읽는다. 그사이 장바구니가 달라졌으면 앞 상품에 적은 택 문구가
+  // 새 상품에 새겨지지 않게 빈 칸으로 시작한다.
+  const tagTextCartKey = useRef(draftCartKey);
   useEffect(() => {
-    if (!draftOwnerId || (userId && draftOwnerId !== userId)) return;
-    saveCheckoutDraft(
-      readCheckoutDraftStorage(),
-      { address, deliveryPhone, requestNote, packageLabel, tagTexts: draftTagTexts },
-      draftCartKey,
-      draftOwnerId,
-      Date.now(),
-    );
-  }, [
-    address,
-    deliveryPhone,
-    draftCartKey,
-    draftOwnerId,
-    draftTagTexts,
-    packageLabel,
-    requestNote,
-    userId,
-  ]);
+    if (tagTextCartKey.current === draftCartKey) return;
+    tagTextCartKey.current = draftCartKey;
+    setTagTextInput(EMPTY_TAG_TEXT_INPUT);
+  }, [draftCartKey]);
 
   // 계정에 저장된 기본 배송지·전화번호로 빈 칸만 채운다(결제 실패 뒤 다시 들어와도 그대로).
   const accessToken = session?.user?.accessToken;
@@ -879,6 +861,33 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
     paymentMethod,
     buyer: { name: session?.user?.name, phone: deliveryPhone.trim() },
   });
+
+  // 입력이 바뀔 때마다 탭 저장소에만 남긴다(개인정보라 탭을 닫으면 사라진다).
+  // 로그인이 끝난 뒤 적은 것도 이 화면을 연 계정의 것으로 남겨, 같은 계정으로 다시 로그인하면 복원한다.
+  // 결제가 끝나면 usePayment가 기록을 지운다. 완료 화면으로 옮겨 가는 사이 로그인이 끝나도 다시 남기지 않는다.
+  // 결제 단계(state)가 바뀔 때마다 저장하면 이미 결제한 주문을 정리하며 지운 기록이 되살아나므로 끝났는지만 본다.
+  const paid = state === 'done';
+  useEffect(() => {
+    if (paid) return;
+    if (!draftOwnerId || (userId && draftOwnerId !== userId)) return;
+    saveCheckoutDraft(
+      readCheckoutDraftStorage(),
+      { address, deliveryPhone, requestNote, packageLabel, tagTexts: draftTagTexts },
+      draftCartKey,
+      draftOwnerId,
+      Date.now(),
+    );
+  }, [
+    address,
+    deliveryPhone,
+    draftCartKey,
+    draftOwnerId,
+    draftTagTexts,
+    packageLabel,
+    paid,
+    requestNote,
+    userId,
+  ]);
 
   // 장바구니·결제 상품·입력값은 usePayment가 결제 성공 직후 정리했다. 여기서는 완료 화면으로만 옮긴다.
   useEffect(() => {
@@ -990,7 +999,7 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
       onPaymentMethodChange={setPaymentMethod}
       isLoading={isLoading}
       // 결제가 끝나 완료 화면으로 옮겨 가는 동안에도 고칠 수 없다. 고치면 지운 입력값이 다시 저장된다.
-      inputsLocked={isLoading || state === 'done'}
+      inputsLocked={isLoading || paid}
       canPay={canPay && giftReady && packageLabelReady && tagTexts !== null}
       error={formError}
       errorAction={

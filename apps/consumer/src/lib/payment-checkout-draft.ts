@@ -5,8 +5,8 @@
  * 고쳐 쓴 연락처·요청사항이 초기화됐다(C-05). 입력이 바뀔 때마다 저장하고 다시 열리면 복원한다.
  *
  * - 개인정보라 탭 범위인 sessionStorage에만 둔다(기기에 오래 남는 저장소는 쓰지 않는다).
- * - 같은 장바구니(회차·회차 상품)로 다시 열 때만 복원하고, 오래된 기록은 버린다. 택 문구만은 회차 상품마다 적은
- *   글이라, 장바구니에서 다른 상품을 빼거나 더해도 같은 회차 상품의 것을 되살린다.
+ * - 같은 장바구니(회차·회차 상품)로 다시 열 때만 복원하고, 오래된 기록은 버린다.
+ *   택 문구도 같다. 다른 장바구니에 적은 글이 미리 채워져 새겨지는 것이 다시 적는 불편보다 나쁘다.
  * - 기록에 저장한 계정을 남겨, 같은 탭에서 다른 계정으로 바뀌면 복원하지 않고 지운다.
  *   로그아웃·세션 만료가 탭 저장소를 비우지 않아도 다른 사람의 배송지·연락처가 보이지 않게 한다.
  * - 결제가 성공하면 지운다. 확인 체크는 결제 직전에 다시 확인해야 하므로 남기지 않는다.
@@ -122,12 +122,13 @@ function readDraftFields(value: Record<string, unknown>): CheckoutDraft | null {
   };
 }
 
-/** 이 계정이 남긴, 아직 쓸 수 있는 기록. 손상·다른 계정·만료·미래 시각 기록은 null. */
-function readOwnRecord(
+/** 저장된 기록을 읽는다. 손상·다른 계정·다른 장바구니·만료·미래 시각 기록은 null. */
+export function readCheckoutDraft(
   raw: string | null,
+  cartKey: string,
   ownerId: string,
   now: number,
-): Record<string, unknown> | null {
+): CheckoutDraft | null {
   if (!raw || !ownerId) return null;
   let value: unknown;
   try {
@@ -139,6 +140,7 @@ function readOwnRecord(
     !isRecord(value) ||
     value.version !== CHECKOUT_DRAFT_VERSION ||
     value.ownerId !== ownerId ||
+    value.cartKey !== cartKey ||
     typeof value.savedAt !== 'number' ||
     !Number.isSafeInteger(value.savedAt) ||
     value.savedAt > now ||
@@ -146,18 +148,7 @@ function readOwnRecord(
   ) {
     return null;
   }
-  return value;
-}
-
-/** 저장된 기록을 읽는다. 손상·다른 계정·다른 장바구니·만료·미래 시각 기록은 null. */
-export function readCheckoutDraft(
-  raw: string | null,
-  cartKey: string,
-  ownerId: string,
-  now: number,
-): CheckoutDraft | null {
-  const value = readOwnRecord(raw, ownerId, now);
-  return value?.cartKey === cartKey ? readDraftFields(value) : null;
+  return readDraftFields(value);
 }
 
 /**
@@ -190,24 +181,6 @@ export function saveCheckoutDraft(
     );
   } catch {
     // 저장소가 막혀도 입력·결제는 그대로 진행한다. 복귀 뒤 복원만 생략된다.
-  }
-}
-
-/**
- * 이 계정이 적던 택 문구. 장바구니가 달라져도 돌려주므로, 쓰는 쪽이 지금 회차 상품의 글만 고른다(fitTagTextInput).
- * loadCheckoutDraft가 다른 장바구니의 기록을 지우므로 그보다 먼저 부른다.
- */
-export function loadDraftTagTexts(
-  storage: CheckoutDraftStorage | null,
-  ownerId: string,
-  now: number,
-): TagTextInput | null {
-  if (!storage || !ownerId) return null;
-  try {
-    const value = readOwnRecord(storage.getItem(CHECKOUT_DRAFT_STORAGE_KEY), ownerId, now);
-    return readTagTexts(value?.tagTexts) ?? null;
-  } catch {
-    return null;
   }
 }
 
