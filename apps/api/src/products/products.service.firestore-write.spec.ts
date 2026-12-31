@@ -135,6 +135,42 @@ describe('상품 쓰기 경로 Firestore 값 검증(감사 S-01/S-02)', () => {
   );
 
   it.each(DTO_SOURCES)(
+    '%s: 문구 받기를 켠 선택지만 저장하고 판매자·공개 조회로 돌려준다',
+    async (_label, toDto) => {
+      const choice = (id: string, extra: Data = {}) => ({ id, label: id, priceDelta: 0, ...extra });
+      const optionsOf = (...choices: Data[]) => [{ id: 'tag', name: '문구 택', choices }];
+      const dto = await toDto<CreateProductDto>(CreateProductDto, {
+        ...SCREEN_CREATE_BODY,
+        options: optionsOf(
+          choice('none', { asksTagText: false }),
+          choice('tag', { asksTagText: true }),
+        ),
+      });
+      const { service, records } = makeFirestore(ownedStore);
+
+      const owner = await service.createProduct('store-1', 'seller-1', dto);
+
+      const saved = optionsOf(choice('none'), choice('tag', { asksTagText: true }));
+      const productId = String(storedProduct(records)['id']);
+      expect(storedProduct(records)['options']).toEqual(saved);
+      expect(owner['options']).toEqual(saved);
+      expect((await service.getProduct('store-1', productId))['options']).toEqual(saved);
+
+      // 끄면 칸이 없던 때와 같은 문서가 되고, 옵션을 보내지 않은 수정은 저장된 값을 그대로 둔다.
+      const rename = await toDto<UpdateProductDto>(UpdateProductDto, { name: '새 이름' });
+      await service.updateProduct('store-1', productId, 'seller-1', rename);
+      expect(storedProduct(records)['options']).toEqual(saved);
+      const off = await toDto<UpdateProductDto>(UpdateProductDto, {
+        options: optionsOf(choice('none'), choice('tag', { asksTagText: false })),
+      });
+      await service.updateProduct('store-1', productId, 'seller-1', off);
+      expect(storedProduct(records)['options']).toStrictEqual(
+        optionsOf(choice('none'), choice('tag')),
+      );
+    },
+  );
+
+  it.each(DTO_SOURCES)(
     '%s: 공동구매 상품 등록도 모집 설정과 함께 저장된다',
     async (_label, toDto) => {
       const dto = await toDto<CreateProductDto>(CreateProductDto, {

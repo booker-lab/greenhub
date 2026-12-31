@@ -181,6 +181,14 @@ FSM 표만 근거로 Firestore 주문 상태를 직접 수정하지 않는다.
 - 판매자 공유 링크의 `utm_source`는 이 값을 그대로 쓴다. 소비자 앱(`apps/consumer/src/lib/acquisition.ts`)은 흔한 다른 표기(`daangn`·`당근`, `ig`, `kakaotalk`)도 같은 곳으로 읽어 탭 저장소에 두고, 다른 곳의 링크로 다시 들어오면 마지막 값으로 바꾼다.
 - 배포 순서: 값을 더하면 API가 소비자 앱보다 먼저 나간다. 예전 API는 새 값의 주문을 400으로 거절한다. 되돌릴 때는 소비자 앱을 먼저 되돌린다.
 
+문구 택(`roundItems[].tagTexts`, 2027-01-01 사용자 결정):
+
+- 선택 칸 `[{ main, sub? }]`이다. 고른 선택지에 `asksTagText`가 있으면 개수가 `quantity`와 같아야 하고, 없는데 문구가 오면 400이다. 판정·글자 규칙·저장 모양은 `mvp-sales-round-direct-delivery.md` "문구 택"이 소유한다.
+- 요청 모양은 DTO가 본다: 배열 999개, 한 줄 200자(`TAG_LINE_INPUT_MAX_LENGTH`)까지다. 정리하면 줄어드는 글이 있어 넉넉히 두고, 실제 글자 수(10자·20자)는 서비스가 고객이 읽을 말로 알려 준다.
+- 주문 내용 해시에는 문구가 있을 때만 넣는다. 문구가 없거나 빈 배열인 요청의 해시는 이 칸이 생기기 전과 같다. 같은 결제 시도에 문구만 다르면 409다. 같은 결제를 다시 보내면 그사이 상품 옵션이 바뀌어도 처음 저장한 문구 그대로 기존 주문을 돌려준다.
+- 배포 순서: 요청 검증이 모르는 칸을 400으로 거절하므로 API를 소비자·판매자 앱보다 먼저 배포한다. 세 앱이 모두 나간 뒤에 상품에 이 옵션을 등록한다. 칸이 없는 옛 소비자 앱으로 이 옵션을 고르면 400이고, 문구를 적으라는 말과 새로고침 안내가 나간다.
+- 직접 증거: `round-order-extras.spec.ts`·`round-order-extras.flow.spec.ts`(판정, 무변경 거절, 재요청, 해시), `apps/api/test/mvp-sales-round.e2e-spec.ts`(늦은 결제 뒤에도 문구가 남음).
+
 회차 주문 결제 시도 ID(`clientOrderRequestId`) 재요청(2026-12-05, C-02):
 
 - 주문 문서 ID는 가게·고객·결제 시도 ID로 정해진다. 같은 ID 재요청은 주문 내용 해시가 다르면 409로 거절한다(기존 계약).
@@ -256,6 +264,7 @@ POST  /stores/:storeId/orders
 GET   /stores/:storeId/orders
 GET   /stores/:storeId/orders/summary
 GET   /stores/:storeId/orders/package-labels?roundId=
+GET   /stores/:storeId/orders/tag-texts?roundId=
 GET   /stores/:storeId/orders/packing-list?roundId=
 GET   /stores/:storeId/orders/:orderId
 PATCH /stores/:storeId/orders/:orderId/status
@@ -282,9 +291,11 @@ PATCH /stores/:storeId/orders/:orderId/hub-confirm
 - 범위 없이 부르면 기존처럼 모든 기간의 주문 배열이다(이전 화면 호환).
 - `GET /stores/:storeId/orders/summary`: 끝난 주문 상태별 건수 `{ archivedStatusCounts: { DELIVERED, PICKED_UP, REVIEWED, CANCELLED } }`. 목록 없이 Firestore 집계(count)로 센다.
 - `GET /stores/:storeId/orders/package-labels?roundId=`(판매자·관리자): 회차 포장 라벨 일괄 출력용 행 배열(`RoundPackageLabelRow`, 주문번호 순). 포장 라벨 문구(`packageLabel`)가 있고 `PENDING`·`CANCELLED`·`CLOSED_UNDELIVERED`·취소 진행 중이 아닌 주문만 담고, 칸은 주문 id·주문번호·주문자 이름·선물 받는 분 이름·라벨 문구·상품(이름·수량·고른 옵션 이름)뿐이다(주소·전화 없음). `roundId`가 없거나 `[A-Za-z0-9_-]{1,128}`이 아니면 400. 판매자 회차 상세(판매 중·마감)의 "포장 라벨 CSV 내려받기"가 쓴다.
+- `GET /stores/:storeId/orders/tag-texts?roundId=`(판매자·관리자): 회차 문구 택 행 배열(`RoundTagTextRow`). 택은 화분마다 하나라 화분 하나가 한 행이고, 주문번호 → 주문 안의 상품 → 화분 순이다. 권한·`roundId` 검사·빼는 주문(결제 전·취소·미배송 종결·취소 진행 중)은 `package-labels`와 같다. 칸은 주문 id·주문번호·상품 이름·화분 번호(`potNumber`, 1부터)·그 상품의 화분 수(`potCount`)·큰 줄·작은 줄뿐이다(이름·주소·전화 없음).
 - `GET /stores/:storeId/orders/packing-list?roundId=`(판매자·관리자): 회차 포장 목록 행 배열(`RoundPackingRow`, 주문번호 오름차순, 없으면 id). 권한·`roundId` 검사·제외 상태(`PENDING`·`CANCELLED`·`CLOSED_UNDELIVERED`)는 `package-labels`와 같은 코드를 쓴다.
   - 라벨 문구가 없는 주문과 이미 배송 중이거나 끝난 주문도 준다(화면이 `status`로 가른다). 취소·환불이 진행 중인 주문은 이미 포장했을 수 있어 빼지 않고 `cancelling: true`로 준다. 배송 후 환불도 같은 진행 상태를 쓰므로 환불이 끝나기 전의 도착한 주문도 `true`다.
   - 판매자가 이미 주문 상세에서 하나씩 보는 값(주문자 이름·선물 받는 분 이름·동·호수·라벨 문구·요청사항·상품·옵션)만 모은다. 새로 공개하는 값은 없다.
+  - 문구 택을 고른 상품에는 `items[].tagTexts`(화분 순서)를 싣는다. 택이 없으면 칸이 없다(2027-01-01).
   - 전화번호는 싣지 않는다. 포장에는 쓰지 않는데 한 번에 회차 전체 손님의 연락처가 나가기 때문이다. 필요하면 그 주문의 상세(`GET /stores/:storeId/orders/:orderId`)에서 읽는다. 사용자 id·결제 식별자도 싣지 않는다.
   - `addressLabel`은 `deliveryAddress.addressDetail`(비면 `address`, 둘 다 없으면 null)이다. 선물도 실제 배송지는 주문의 `deliveryAddress`이고 `gift`에는 주소가 없다.
   - `createdAt`은 ISO 문자열이고 읽을 수 없는 값이면 null이다.
@@ -316,6 +327,9 @@ PATCH /stores/:storeId/orders/:orderId/hub-confirm
   시간이 지나 닫힌 뒤 늦게 확인된 결제를 환불한 주문(`cancelReason: timeout`, `latePaymentRefundedAt` 있음)은 손님
   응답의 `cancelReason`만 "결제가 늦게 확인돼 주문을 받지 못했고 결제한 금액은 모두 환불했어요"로 바꿔 싣는다. 저장된
   값과 판매자·관리자 응답은 `timeout` 그대로다. 직접 증거: `consumer-order-read-model.spec.ts`.
+- 택 문구(`orderItems[].tagTexts`)에는 사람 이름이 들어갈 수 있다(2027-01-01). 손님 본인의 상세·목록, 판매자·관리자의
+  주문 상세, 포장 목록, 문구 택 목록에만 싣고, 매장 주문 목록·관리자 목록·기사 응답·알림톡·운영 텔레그램에는 싣지
+  않는다. 저장된 모양이 다르면 칸을 만들지 않는다(`readTagTexts`). 직접 증거: `tag-text-exposure.spec.ts`.
 - 취소·환불이 끝나지 않은 주문은 seller 목록·상세에 `cancellationProgress`(`in_progress` 처리 중 / `stopped` 멈춤)
   하나로 싣는다(2026-12-25). 멈춤은 어드민 "처리할 일"과 같은 `isStoppedCancellation`으로 판정한다. 내부 상태 이름·
   오류 문구·요청자는 싣지 않고, 취소가 없거나 끝났으면 칸을 만들지 않는다. 판매자 앱은 이 칸이 있으면 주문 상태
@@ -651,6 +665,7 @@ POST /stores/:storeId/orders/:orderId/customer-fault-closure   # 종결 { memo }
 
 | 날짜 | 내용 |
 |---|---|
+| 2027-01-01 | §5·§6·§7 문구 택: 주문 품목 `tagTexts`, 회차 문구 택 목록 `GET /stores/:storeId/orders/tag-texts?roundId=`, 포장 목록·주문 상세의 `tagTexts` 추가(목록·기사·알림에는 싣지 않음) — 사용자 결정 |
 | 2026-12-26 | §5 결제하지 않은 주문을 셀 때 결제 문서도 확인함 |
 | 2026-12-26 | §5 "주문 처리 밀림" 알림의 30분은 서버마다 따로임을 적음 |
 | 2026-12-26 | §5 취소한 뒤 결제가 확인돼 환불된 주문은 스스로 취소한 횟수에 넣지 않음 |

@@ -1,4 +1,8 @@
-import { isOrderAcquisitionSource, type OrderCancellationProgress } from '@greenhub/shared';
+import {
+  isOrderAcquisitionSource,
+  type OrderCancellationProgress,
+  readTagTexts,
+} from '@greenhub/shared';
 import { isStoppedCancellation } from '../payments/_lib/stalled-cancellation';
 import { resolveRedeliveryFeeActions } from './_lib/redelivery-fee-actions';
 import { isOrderCancellationInProgress } from './order-cancellation-state';
@@ -122,9 +126,12 @@ export function projectSellerOrder(
 
   if (Array.isArray(order['orderItems'])) {
     const itemFields = view === 'list' ? ORDER_ITEM_LIST_FIELDS : ORDER_ITEM_DETAIL_FIELDS;
-    projected['orderItems'] = order['orderItems'].map((item: OrderRecord) =>
-      projectFields(item, itemFields),
-    );
+    projected['orderItems'] = order['orderItems'].map((item: OrderRecord) => {
+      const visible = projectFields(item, itemFields);
+      // 택 문구에는 사람 이름이 들어갈 수 있어 상세에만 싣는다.
+      const tagTexts = view === 'detail' && visible ? readTagTexts(item['tagTexts']) : [];
+      return tagTexts.length > 0 ? { ...visible, tagTexts } : visible;
+    });
   }
 
   if (view === 'detail') {

@@ -104,6 +104,11 @@ export class ProductOptionChoiceDto {
   @IsOptional()
   @Matches(OPTION_STOCK_ID_PATTERN, { message: '옵션 재고 품목 id 형식이 올바르지 않습니다.' })
   stockId?: string;
+
+  /** 고르면 화분마다 새길 문구를 받는 선택지인지(문구 택). 켠 값만 저장한다(products.service). */
+  @IsOptional()
+  @IsBoolean()
+  asksTagText?: boolean;
 }
 
 export class ProductOptionGroupDto {

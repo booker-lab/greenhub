@@ -119,6 +119,22 @@ describe('상품 추가 정보(벤치마킹 비교) 계약', () => {
     expect(errors.map((error) => error.property)).toContain('options');
   });
 
+  it.each([
+    [true, 0],
+    [false, 0],
+    [undefined, 0],
+    ['true', 1],
+    [1, 1],
+  ])('선택지의 문구 받기(asksTagText)는 참·거짓만 받는다(%p)', async (asksTagText, errorCount) => {
+    const errors = await validate(
+      plainToInstance(UpdateProductDto, {
+        options: [{ id: 'tag', name: '문구 택', choices: [{ id: 'a', label: 'A', priceDelta: 0, asksTagText }] }],
+      }),
+      { whitelist: true, forbidNonWhitelisted: true },
+    );
+    expect(errors).toHaveLength(errorCount);
+  });
+
   it('옵션 묶음·선택지 id 중복을 찾는다', () => {
     expect(findProductOptionIdConflict(extras.options)).toBeNull();
     expect(

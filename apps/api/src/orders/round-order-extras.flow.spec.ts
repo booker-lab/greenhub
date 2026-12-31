@@ -1,4 +1,5 @@
-import { BadRequestException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { OrderCapacityService } from './order-capacity.service';
 import { OrdersCreateService } from './orders-create.service';
 import { RoundOrderCreateService } from './round-order-create.service';
@@ -290,6 +291,169 @@ describe('회차 주문 옵션·포장 라벨·선물(벤치마킹 비교 기능
         request({ roundItems: [{ roundItemId: 'round-item-1', quantity: 1, optionChoiceIds: ['gold', 'none'] }] }) as never,
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+});
+
+describe('회차 주문의 문구 택', () => {
+  const TAG_PRODUCT = {
+    id: 'product-1',
+    storeId: 'store-round',
+    name: '호접란',
+    price: 30000,
+    options: [
+      {
+        id: 'tag',
+        name: '문구 택',
+        choices: [
+          { id: 'none', label: '택 없음', priceDelta: 0 },
+          { id: 'tag', label: '문구 택', priceDelta: 5000, stockId: 'stock-tag', asksTagText: true },
+        ],
+      },
+    ],
+  };
+  const TAG_STOCK = {
+    id: 'stock-tag',
+    storeId: 'store-round',
+    name: '택 받침',
+    stockQuantity: 5,
+    reservedQuantity: 0,
+    orderedQuantity: 0,
+  };
+  const TEXTS = [{ main: ' 축하\n합니다 ', sub: '엄마 딸 지은' }, { main: '사랑해요' }];
+  const STORED = [
+    { main: '축하 합니다', sub: '엄마 딸 지은' },
+    { main: '사랑해요', sub: '' },
+  ];
+
+  function world() {
+    const { firestore, records } = makeFirestore(
+      seed({ 'products/product-1': TAG_PRODUCT, 'optionStocks/stock-tag': TAG_STOCK }),
+    );
+    const service = makeService(firestore);
+    const tagRequest = (item: RecordData, overrides: RecordData = {}) =>
+      request({
+        roundItems: [{ roundItemId: 'round-item-1', quantity: 2, optionChoiceIds: ['tag'], ...item }],
+        ...overrides,
+      }) as never;
+    return {
+      firestore,
+      records,
+      tagRequest,
+      create: (item: RecordData, overrides?: RecordData) =>
+        service.create('store-round', 'user-1', tagRequest(item, overrides)) as Promise<any>,
+    };
+  }
+
+  it('화분마다 정리한 글을 주문 품목에 남기고, 금액과 옵션 재고는 다른 유료 옵션과 같게 센다', async () => {
+    const { create, records } = world();
+    const result = await create({ tagTexts: TEXTS });
+    const order = records.get(`orders/${result.orderId}`)!;
+
+    expect(order['orderItems'][0]['tagTexts']).toEqual(STORED);
+    expect(order['orderItems'][0]).toMatchObject({ unitPrice: 35000, subtotalAmount: 70000 });
+    expect(result.portonePaymentParams.amount).toBe(70000);
+    expect(records.get('optionStocks/stock-tag')).toMatchObject({ reservedQuantity: 2 });
+    // 예약 문서에는 수량만 남고 문구는 남지 않는다.
+    const reservation = records.get(`checkoutReservations/${result.reservationId}`)!;
+    expect(reservation['items'][0]['quantity']).toBe(2);
+    expect(JSON.stringify(reservation)).not.toContain('축하');
+  });
+
+  it.each([
+    ['문구를 받지 않는 선택지', {}],
+    ['빈 배열', { tagTexts: [] }],
+  ])('택을 고르지 않은 주문(%s)에는 칸을 만들지 않는다', async (_label, item) => {
+    const { create, records } = world();
+    const result = await create({ optionChoiceIds: ['none'], ...item });
+    const order = records.get(`orders/${result.orderId}`)!;
+    expect(order['orderItems'][0]).not.toHaveProperty('tagTexts');
+    expect(order['totalAmount']).toBe(60000);
+  });
+
+  it.each([
+    ['문구가 없음', {}, '택 문구를 화분 2개에 모두 적어 주세요.'],
+    ['개수가 다름', { tagTexts: TEXTS.slice(0, 1) }, '택 문구를 화분 2개에 모두 적어 주세요.'],
+    ['큰 줄이 빔', { tagTexts: [TEXTS[0], { main: ' ' }] }, '택 문구의 큰 줄을 적어 주세요.'],
+    ['긴 글', { tagTexts: [TEXTS[0], { main: '가'.repeat(11) }] }, '큰 줄은 10자까지'],
+    ['새길 수 없는 글자', { tagTexts: [TEXTS[0], { main: '축하★' }] }, '새길 수 없는 글자가 있어요: ★'],
+    ['택이 아닌 선택지', { optionChoiceIds: ['none'], tagTexts: TEXTS }, '옵션이 바뀌었어요.'],
+  ])('%s이면 400으로 거부하고 아무것도 쓰지 않는다', async (_label, item, message) => {
+    const { create, records } = world();
+    const before = new Map(records);
+    const refused = create(item);
+    await expect(refused).rejects.toBeInstanceOf(BadRequestException);
+    await expect(refused).rejects.toThrow(message);
+    expect(records).toEqual(before);
+  });
+
+  it('같은 결제를 다시 보내면 같은 주문을 돌려주고, 그사이 옵션이 바뀌어도 적은 문구를 지킨다', async () => {
+    const { create, records } = world();
+    const first = await create({ tagTexts: TEXTS });
+    records.set('products/product-1', { ...TAG_PRODUCT, options: [] });
+    const again = await create({ tagTexts: TEXTS });
+
+    expect(again).toEqual(first);
+    expect(records.get(`orders/${first.orderId}`)!['orderItems'][0]['tagTexts']).toEqual(STORED);
+    expect(records.get('optionStocks/stock-tag')).toMatchObject({ reservedQuantity: 2 });
+  });
+
+  it('같은 결제 시도에 문구만 다르면 409다', async () => {
+    const { create } = world();
+    await create({ tagTexts: TEXTS });
+    await expect(create({ tagTexts: [TEXTS[0], { main: '고마워요' }] })).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+  });
+
+  it('같은 상품인지는 문구가 달라도 옵션으로만 본다', async () => {
+    const { create } = world();
+    const first = await create({ tagTexts: TEXTS });
+    await expect(
+      create(
+        { tagTexts: [{ main: '고마워요' }, { main: '고마워요' }] },
+        { clientOrderRequestId: 'payment-attempt-other', acknowledgedOrders: [] },
+      ),
+    ).rejects.toMatchObject({
+      response: { code: 'SAME_ITEM_ORDER_EXISTS', orders: [{ orderId: first.orderId }] },
+    });
+  });
+
+  it.each([
+    ['칸이 없으면', {}],
+    ['빈 배열이면', { tagTexts: [] }],
+  ])('문구 %s 주문 내용 해시는 문구 택이 없던 때와 같다', async (_label, item) => {
+    const { create, records, tagRequest } = world();
+    const result = await create({ optionChoiceIds: ['none'], ...item });
+    const dto = tagRequest({ optionChoiceIds: ['none'] }) as RecordData;
+    const expected = createHash('sha256')
+      .update(
+        JSON.stringify({
+          storeId: 'store-round',
+          userId: 'user-1',
+          roundId: 'round-1',
+          items: [{ roundItemId: 'round-item-1', quantity: 2, optionChoiceIds: ['none'] }],
+          deliveryAddress: dto['deliveryAddress'],
+          deliveryPhone: dto['deliveryPhone'],
+          requestedDeliveryDate: dto['requestedDeliveryDate'],
+          acquisition: null,
+        }),
+      )
+      .digest('hex');
+    expect(records.get(`orders/${result.orderId}`)!['clientOrderPayloadHash']).toBe(expected);
+  });
+
+  it('장바구니 확인은 문구를 요구하지 않는다', async () => {
+    const { firestore, tagRequest } = world();
+    const cart = new OrdersCreateService(
+      firestore as never,
+      {} as never,
+      new OrderCapacityService(firestore as never),
+      makeService(firestore),
+    );
+    await expect(cart.validateCart('store-round', 'user-1', tagRequest({}))).resolves.toMatchObject({
+      ok: true,
+      totalAmount: 70000,
+    });
   });
 });
 

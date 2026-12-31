@@ -30,6 +30,18 @@ function assertProductOptionIds(options: CreateProductDto['options']): void {
   if (conflict) throw new BadRequestException(conflict);
 }
 
+/** 저장할 옵션. 문구 받기(asksTagText)는 켠 선택지에만 남겨, 끈 상품은 칸이 없던 때와 같은 문서로 둔다. */
+function toStoredOptions(options: CreateProductDto['options']): CreateProductDto['options'] {
+  // undefined는 '안 바꿈', null은 '지우기'라 그대로 넘긴다.
+  if (!options) return options;
+  return options.map((group) => ({
+    ...group,
+    choices: group.choices.map(({ asksTagText, ...choice }) =>
+      asksTagText ? { ...choice, asksTagText } : choice,
+    ),
+  }));
+}
+
 function assertPhotoByKind(photoByKind: CreateProductDto['photoByKind'], images: unknown): void {
   const conflict = findPhotoByKindConflict(photoByKind, images);
   if (conflict) throw new BadRequestException(conflict);
@@ -207,7 +219,7 @@ export class ProductsService {
 
     // 보내지 않은 선택 필드(undefined)는 Firestore가 받지 않으므로 빼고 쓴다.
     await this.firestore.doc(`products/${productId}`).set({
-      ...toFirestoreData(productFields),
+      ...toFirestoreData({ ...productFields, options: toStoredOptions(productFields.options) }),
       id: productId,
       storeId,
       isActive: dto.isActive ?? true,
@@ -253,7 +265,7 @@ export class ProductsService {
     const contentUpdate = content ? { content: toFirestoreData(content) } : {};
     // undefined 필드는 '안 바꿈'이라 빼고, null은 '지우기'라 그대로 쓴다.
     await this.firestore.doc(`products/${productId}`).update({
-      ...toFirestoreData(fields),
+      ...toFirestoreData({ ...fields, options: toStoredOptions(fields.options) }),
       ...contentUpdate,
       updatedAt: this.firestore.Timestamp.now(),
     });
