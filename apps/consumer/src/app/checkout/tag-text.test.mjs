@@ -89,6 +89,8 @@ const SAME = '모든 화분에 같은 문구로';
 function createTab() {
   const session = memoryStorage();
   const posts = [];
+  const windows = [];
+  let redraw = null;
   globalThis.localStorage = memoryStorage();
   globalThis.sessionStorage = session;
   globalThis.window = {
@@ -115,6 +117,8 @@ function createTab() {
   };
 
   async function openCheckout(items, userId = 'user-1') {
+    // 앞 화면의 마지막 입력까지 그려 저장하게 한 뒤 떠난다.
+    redraw?.();
     session.setItem('checkout_cart', JSON.stringify(items));
     const router = { push() {}, replace() {} };
     const auth = {
@@ -137,7 +141,10 @@ function createTab() {
       '@greenhub/ui/components/textarea': { Textarea: 'Textarea' },
       '@greenhub/ui/lib/utils': { cn: (...names) => names.filter(Boolean).join(' ') },
       '@portone/browser-sdk/v2': {
-        requestPayment: async () => ({ code: 'FAILURE_TYPE_PG', message: '결제를 취소' }),
+        requestPayment: () => {
+          if (!tab.holdWindow) return { code: 'FAILURE_TYPE_PG', message: '결제를 취소' };
+          return new Promise((resolve) => windows.push(resolve));
+        },
       },
       '@/components/ProductPhoto': { __esModule: true, default: () => null },
       '@/components/Button': { Button: tag('button') },
@@ -164,6 +171,7 @@ function createTab() {
     view.start();
     await settle();
     const nodes = () => view.update({});
+    redraw = nodes;
     /** 화분 묶음마다 이름과 두 입력칸, 칸 아래 안내. */
     const pots = () => {
       const all = nodes();
@@ -185,6 +193,7 @@ function createTab() {
               count: described.at(-1),
               error: props['aria-invalid'] ? described[0] : null,
               write: (value) => props.onChange({ currentTarget: { value } }),
+              leave: () => props.onBlur({ currentTarget: { value: props.value } }),
             };
           };
           return {
@@ -201,6 +210,14 @@ function createTab() {
       nodes,
       pots,
       checkbox,
+      /** 입력 칸을 담은 단이 잠겼는지. 택·주소·결제 수단·확인 체크가 모두 그 안에 있어야 한다. */
+      locked() {
+        const column = nodes().find((node) => 'inert' in node.props);
+        for (const text of ['어디로 보낼까요', '무엇으로 결제할까요', '주문 전에 꼭 읽어 주세요']) {
+          assert.ok(column.text.includes(text), text);
+        }
+        return column.props.inert;
+      },
       check: (label, on = true) => checkbox(label).props.onCheckedChange(on),
       blockers: () => nodes().filter((node) => node.type === 'li' && node.text.startsWith('·')).map((node) => node.text.slice(2)),
       titles: () => nodes().filter((node) => node.type === 'h2').map((node) => node.text),
@@ -219,7 +236,8 @@ function createTab() {
       },
     };
   }
-  return { openCheckout, posts, session };
+  const tab = { openCheckout, posts, session, windows, holdWindow: false };
+  return tab;
 }
 
 const strip = (body) => body.replace(/"clientOrderRequestId":"[^"]+"/, '"clientOrderRequestId":"ID"');
@@ -340,4 +358,76 @@ test('결제사 화면에서 돌아오면 글이 남아 있고, 화분 수가 �
   assert.deepEqual(mains(await tab.openCheckout([withTag(1, 3)])), ['하나', '둘', '']);
   assert.deepEqual(mains(await tab.openCheckout([withTag(1, 2)], 'user-2')), ['', '']);
   assert.deepEqual(mains(await tab.openCheckout([withTag(1, 2)])), ['', '']);
+});
+
+test('결제를 처리하는 동안 입력을 잠그고, 결제창을 닫으면 다시 고칠 수 있다', async () => {
+  const tab = createTab();
+  tab.holdWindow = true;
+  const screen = await tab.openCheckout([withTag(1, 1)]);
+  screen.fillRest();
+  screen.pots()[0].main.write('축 개업');
+  assert.equal(screen.locked(), false);
+  await screen.pay();
+  assert.equal(tab.windows.length, 1);
+  assert.equal(screen.locked(), true);
+  tab.windows[0]({ code: 'FAILURE_TYPE_PG', message: '결제를 취소' });
+  await settle();
+  assert.equal(screen.locked(), false);
+
+  // 결제가 끝나면 완료 화면으로 옮겨 갈 때까지 잠가 두고, 적던 글은 남기지 않는다.
+  await screen.pay();
+  tab.windows[1]({ paymentId: 'x', transactionType: 'PAYMENT' });
+  await settle();
+  assert.equal(screen.locked(), true);
+  assert.equal(tab.session.getItem('greenhub_checkout_draft'), null);
+  const next = await tab.openCheckout([withTag(1, 1), withTag(2, 1)]);
+  assert.deepEqual(next.pots().map((pot) => pot.main.value), ['', '']);
+});
+
+test('칸에서 나오면 실제로 새겨질 글을 보이고, 적는 중에는 바꾸지 않는다', async () => {
+  const tab = createTab();
+  const screen = await tab.openCheckout([withTag(1, 1)]);
+  const main = () => screen.pots()[0].main;
+  main().write('A  B… ');
+  assert.equal(main().value, 'A  B… ');
+  main().leave();
+  assert.equal(main().value, 'A B...');
+  // 넘친 글은 나와도 자르지 않는다.
+  main().write('가'.repeat(12));
+  main().leave();
+  assert.equal(main().value.length, 12);
+  main().write('A  B… ');
+  const restored = await tab.openCheckout([withTag(1, 1)]);
+  assert.equal(restored.pots()[0].main.value, 'A B...');
+});
+
+test('장바구니에서 다른 꽃을 빼도 남은 꽃의 글은 남고, 배송지와 다른 계정의 글은 되살리지 않는다', async () => {
+  const tab = createTab();
+  const both = [withTag(1, 1), withTag(2, 1)];
+  const first = await tab.openCheckout(both);
+  first.fillRest();
+  first.pots()[0].main.write('빅립 글');
+  first.pots()[1].main.write('만천홍 글');
+  const left = await tab.openCheckout([withTag(2, 1)]);
+  assert.deepEqual(left.pots().map((pot) => [pot.label, pot.main.value]), [['만천홍', '만천홍 글']]);
+  assert.ok(left.nodes().every((node) => !String(node.props.value ?? '').includes('이천시')));
+  // 뺐던 꽃을 다시 담으면 그 꽃의 글은 새로 적는다.
+  const again = await tab.openCheckout(both);
+  assert.deepEqual(again.pots().map((pot) => pot.main.value), ['', '만천홍 글']);
+  const other = await tab.openCheckout([withTag(2, 1)], 'user-2');
+  assert.deepEqual(other.pots().map((pot) => pot.main.value), ['']);
+});
+
+test('같은 문구로 켠 채 첫 꽃을 빼고 돌아와도 보이는 글이 그대로 나간다', async () => {
+  const tab = createTab();
+  const screen = await tab.openCheckout([withTag(1, 1), withTag(2, 1)]);
+  screen.pots()[0].main.write('하나');
+  screen.pots()[1].main.write('옛 글');
+  screen.check(SAME);
+  screen.pots()[0].main.write('함께 쓰는 글');
+  const left = await tab.openCheckout([withTag(2, 1)]);
+  assert.deepEqual(left.pots().map((pot) => [pot.label, pot.main.value]), [['만천홍', '함께 쓰는 글']]);
+  left.fillRest();
+  await left.pay();
+  assert.deepEqual(JSON.parse(tab.posts[0]).roundItems[0].tagTexts, [{ main: '함께 쓰는 글', sub: '' }]);
 });

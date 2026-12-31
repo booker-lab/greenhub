@@ -69,7 +69,7 @@ test('문구 택을 고르면 그 아래에서만 문구를 어디서 적는지 
         id: 'tag',
         name: '문구 택',
         choices: [
-          { id: 'none', label: '택 없음', priceDelta: 0 },
+          { id: 'none', label: '택 없음', priceDelta: 0, asksTagText: 'false' },
           { id: 'tag', label: '문구 택 달기', priceDelta: 3000, asksTagText: true },
         ],
       },

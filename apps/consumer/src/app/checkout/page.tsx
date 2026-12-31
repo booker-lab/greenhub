@@ -70,6 +70,7 @@ import { RESUME_PAYMENT_LABEL } from '@/lib/order-payment-resume';
 import {
   checkoutDraftCartKey,
   loadCheckoutDraft,
+  loadDraftTagTexts,
   readCheckoutDraftStorage,
   saveCheckoutDraft,
 } from '@/lib/payment-checkout-draft';
@@ -783,6 +784,8 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
   // 아래 자동 채움 effect보다 먼저 두어, 자동 채움이 복원값 위에서 빈 칸만 채우게 한다.
   useEffect(() => {
     if (!userId || draftOwnerId === userId) return;
+    // 택 문구는 회차 상품마다 적은 글이라 장바구니가 달라져도 남은 상품의 것을 되살린다. 기록이 지워지기 전에 먼저 읽는다.
+    const tagTextDraft = loadDraftTagTexts(readCheckoutDraftStorage(), userId, Date.now());
     const restored = loadCheckoutDraft(
       readCheckoutDraftStorage(),
       draftCartKey,
@@ -795,8 +798,10 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
       setDeliveryPhone(restored?.deliveryPhone ?? '');
       setRequestNote(restored?.requestNote ?? '');
       setPackageLabel(restored?.packageLabel ?? EMPTY_PACKAGE_LABEL);
+    }
+    if (tagTextDraft || draftOwnerId !== null) {
       setTagTextInput(
-        restored?.tagTexts ? fitTagTextInput(cartItems, restored.tagTexts) : EMPTY_TAG_TEXT_INPUT,
+        tagTextDraft ? fitTagTextInput(cartItems, tagTextDraft) : EMPTY_TAG_TEXT_INPUT,
       );
     }
     setDraftOwnerId(userId);
@@ -984,6 +989,8 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
       paymentMethod={paymentMethod}
       onPaymentMethodChange={setPaymentMethod}
       isLoading={isLoading}
+      // 결제가 끝나 완료 화면으로 옮겨 가는 동안에도 고칠 수 없다. 고치면 지운 입력값이 다시 저장된다.
+      inputsLocked={isLoading || state === 'done'}
       canPay={canPay && giftReady && packageLabelReady && tagTexts !== null}
       error={formError}
       errorAction={

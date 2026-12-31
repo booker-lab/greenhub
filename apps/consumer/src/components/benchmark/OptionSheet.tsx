@@ -62,7 +62,7 @@ export function describeSelection(
     parts.push(`${group.name}: ${choice.label}`);
     choiceIds.push(choice.id);
     priceDelta += choice.priceDelta;
-    if (choice.asksTagText) asksTagText = true;
+    if (choice.asksTagText === true) asksTagText = true;
   }
   return {
     choiceIds,

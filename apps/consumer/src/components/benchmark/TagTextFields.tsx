@@ -1,6 +1,6 @@
 'use client';
 
-import { type TagLine, tagLineProblemMessage } from '@greenhub/shared';
+import { normalizeTagLine, type TagLine, tagLineProblemMessage } from '@greenhub/shared';
 import { Checkbox } from '@greenhub/ui/components/checkbox';
 import { FieldLabel } from '@greenhub/ui/components/field';
 import { Input } from '@greenhub/ui/components/input';
@@ -19,6 +19,7 @@ import { TOUCH_CHECKBOX } from '@/lib/touch-target';
 
 // 문구 택(유료 옵션). 고른 화분마다 택에 새길 큰 줄과 작은 줄을 받는다.
 // 넘치거나 새길 수 없는 글자는 자르거나 막지 않고 칸 아래에서 알린다. maxLength로 막으면 한글 조합이 끊긴다.
+// 칸에서 나올 때 실제로 새겨질 글(정리한 글)로 바꿔 보인다. 적는 중에는 바꾸지 않는다.
 
 function TagLineInput({
   line,
@@ -61,6 +62,10 @@ function TagLineInput({
         placeholder={required ? '예) 생일 축하해' : '예) 늘 건강하세요'}
         value={value}
         onChange={(event) => onChange(event.currentTarget.value)}
+        onBlur={(event) => {
+          const engraved = normalizeTagLine(event.currentTarget.value);
+          if (engraved !== value) onChange(engraved);
+        }}
         aria-invalid={shown ? true : undefined}
         aria-describedby={[errorId, `${id}-count`].filter(Boolean).join(' ')}
         className="h-[52px] bg-card text-base"

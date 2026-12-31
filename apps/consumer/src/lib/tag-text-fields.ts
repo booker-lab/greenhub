@@ -17,8 +17,10 @@ const EMPTY_TEXT: TagText = { main: '', sub: '' };
 
 /** 적은 그대로의 글(정리하지 않은 글). 회차 상품마다 화분 순서로 둔다. */
 export interface TagTextInput {
-  /** 켜면 첫 화분의 글을 모든 화분에 쓴다. 다른 화분에 적은 글은 지우지 않는다. */
+  /** 켜면 shared 한 벌을 모든 화분에 쓴다. 화분마다 적은 글은 pots에 그대로 둔다. */
   sameForAll: boolean;
+  /** 모든 화분에 함께 쓰는 글. 켠 동안에만 있고 어느 화분의 것도 아니라, 장바구니에서 화분이 빠져도 그대로다. */
+  shared?: TagText;
   pots: Record<string, TagText[]>;
 }
 
@@ -56,11 +58,17 @@ export function tagPots(items: readonly TagTextItem[], input: TagTextInput): Tag
   );
 }
 
-/** 화면에 보일 묶음. "모든 화분에 같은 문구로"를 켰으면 첫 화분 하나만 보인다. */
+/** 화면에 보일 묶음. "모든 화분에 같은 문구로"를 켰으면 함께 쓰는 글 한 묶음만 보인다. */
 export function shownTagPots(pots: TagPot[], input: TagTextInput): TagPot[] {
-  return input.sameForAll && pots.length > 1
-    ? [{ ...pots[0], label: `화분 ${pots.length}개 모두` }]
-    : pots;
+  const [first] = pots;
+  if (!input.sameForAll || !first) return pots;
+  return [
+    {
+      ...first,
+      label: pots.length > 1 ? `화분 ${pots.length}개 모두` : first.label,
+      text: input.shared ?? first.text,
+    },
+  ];
 }
 
 function withPotText(input: TagTextInput, pot: TagPot, text: TagText): TagTextInput {
@@ -71,37 +79,56 @@ function withPotText(input: TagTextInput, pot: TagPot, text: TagText): TagTextIn
   return { ...input, pots: { ...input.pots, [pot.roundItemId]: texts } };
 }
 
+/** 화면에 보인 묶음의 한 줄을 고친다. 같은 문구로 쓰는 동안에는 함께 쓰는 글을 고친다. */
 export function writeTagLine(
   input: TagTextInput,
   pot: TagPot,
   line: TagLine,
   value: string,
 ): TagTextInput {
-  return withPotText(input, pot, { ...pot.text, [line]: value });
+  const text = { ...pot.text, [line]: value };
+  return input.sameForAll ? { ...input, shared: text } : withPotText(input, pot, text);
 }
 
-/** 같은 문구로 쓰기를 켜고 끈다. 끌 때 아직 아무것도 적지 않은 화분에는 함께 쓰던 글을 남긴다. */
+/**
+ * 같은 문구로 쓰기를 켜고 끈다. 켜면 첫 화분의 글로 시작한다. 끄면 함께 쓰던 글을 첫 화분과 아직 아무것도 적지 않은
+ * 화분에 넣고, 따로 적어 둔 다른 화분의 글은 그대로 둔다.
+ */
 export function setSameForAll(
   items: readonly TagTextItem[],
   input: TagTextInput,
   sameForAll: boolean,
 ): TagTextInput {
-  const [first, ...others] = tagPots(items, input);
-  const next = { ...input, sameForAll };
-  if (sameForAll || !first) return next;
-  return others
-    .filter(({ text }) => !text.main && !text.sub)
-    .reduce((current, pot) => withPotText(current, pot, first.text), next);
+  const pots = tagPots(items, input);
+  const [first] = pots;
+  if (sameForAll) return { ...input, sameForAll, shared: first?.text ?? EMPTY_TEXT };
+  const { shared = first?.text ?? EMPTY_TEXT, pots: own } = input;
+  return pots
+    .filter(({ text }, index) => index === 0 || (!text.main && !text.sub))
+    .reduce<TagTextInput>((current, pot) => withPotText(current, pot, shared), {
+      sameForAll,
+      pots: own,
+    });
 }
 
-/** 되살린 글을 지금 장바구니에 맞춘다. 화분 수가 줄었으면 남은 화분의 글만 남긴다. */
+const cleanText = ({ main, sub }: TagText): TagText => ({
+  main: normalizeTagLine(main),
+  sub: normalizeTagLine(sub),
+});
+
+/**
+ * 되살린 글을 지금 장바구니에 맞추고 새겨질 글로 정리한다. 화분 수가 줄었으면 남은 화분의 글만 남긴다.
+ * 함께 쓰는 글이 따로 없던 옛 기록은 첫 화분의 글로 읽는다.
+ */
 export function fitTagTextInput(items: readonly TagTextItem[], input: TagTextInput): TagTextInput {
   const pots: Record<string, TagText[]> = {};
   for (const { roundItemId, quantity, asksTagText } of items) {
     const texts = roundItemId && asksTagText ? input.pots[roundItemId] : undefined;
-    if (roundItemId && texts) pots[roundItemId] = texts.slice(0, quantity);
+    if (roundItemId && texts) pots[roundItemId] = texts.slice(0, quantity).map(cleanText);
   }
-  return { sameForAll: input.sameForAll, pots };
+  if (!input.sameForAll) return { sameForAll: false, pots };
+  const shared = input.shared ?? tagPots(items, input)[0]?.text ?? EMPTY_TEXT;
+  return { sameForAll: true, shared: cleanText(shared), pots };
 }
 
 /**
@@ -119,11 +146,8 @@ export function tagTextPayload(
   }
   const payload: Record<string, TagText[]> = {};
   for (const pot of pots) {
-    const { main, sub } = shown.length < pots.length ? shown[0].text : pot.text;
-    payload[pot.roundItemId] = [
-      ...(payload[pot.roundItemId] ?? []),
-      { main: normalizeTagLine(main), sub: normalizeTagLine(sub) },
-    ];
+    const text = input.sameForAll ? shown[0].text : pot.text;
+    payload[pot.roundItemId] = [...(payload[pot.roundItemId] ?? []), cleanText(text)];
   }
   return payload;
 }

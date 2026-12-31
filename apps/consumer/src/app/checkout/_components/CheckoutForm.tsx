@@ -90,6 +90,8 @@ export interface CheckoutFormProps {
   paymentMethod: PaymentMethod;
   onPaymentMethodChange: (m: PaymentMethod) => void;
   isLoading: boolean;
+  /** 입력 칸을 고칠 수 없게 할지. 없으면 처리 중(isLoading)에만 잠근다. */
+  inputsLocked?: boolean;
   canPay: boolean;
   /** 결제 버튼 위 안내. kind가 canceled(고객이 결제창을 닫음, 회차가 다시 열림)면 중립 면, failed면 빨강 면으로 그린다. */
   error: PaymentFailureNotice | null;
@@ -286,6 +288,7 @@ export default function CheckoutForm({
   paymentMethod,
   onPaymentMethodChange,
   isLoading,
+  inputsLocked = isLoading,
   canPay,
   error,
   errorAction,
@@ -389,6 +392,10 @@ export default function CheckoutForm({
     if (manualAddress) addressRef.current?.focus();
   }, [manualAddress]);
 
+  // 결제를 누르기 전에 열어 둔 주소 검색 창이 처리 중에 주소를 바꾸지 않게 한다.
+  const lockedRef = useRef(inputsLocked);
+  lockedRef.current = inputsLocked;
+
   function startManualAddress(notice: string | null) {
     setManualAddress(true);
     setAddressSearchNotice(notice);
@@ -403,6 +410,7 @@ export default function CheckoutForm({
     try {
       new Postcode({
         oncomplete(data) {
+          if (lockedRef.current) return;
           setAddressSearchNotice(null);
           onAddressChange({
             ...address,
@@ -529,7 +537,12 @@ export default function CheckoutForm({
         </section>
 
         {/* PC에서 입력칸과 안내를 단 폭(712px)까지 늘리지 않는다. */}
-        <div className="pb-8 pc:col-start-1 pc:row-span-2 pc:row-start-1 pc:max-w-[600px] pc:pb-0">
+        {/* 결제를 처리하는 동안 이 단의 입력을 모두 잠근다. 화면의 내용과 이미 보낸 주문이 달라지지 않게 한다.
+        그때도 눌러야 하는 것(다시 로그인·주문 내역 등)은 모두 아래 결제 단에 있다. */}
+        <div
+          inert={inputsLocked}
+          className="pb-8 pc:col-start-1 pc:row-span-2 pc:row-start-1 pc:max-w-[600px] pc:pb-0"
+        >
           {tagTexts && (
             <CheckoutSection id="checkout-tag-title" title="택에 새길 문구" first>
               <TagTextFields
