@@ -170,6 +170,67 @@ describe('상품 쓰기 경로 Firestore 값 검증(감사 S-01/S-02)', () => {
     },
   );
 
+  describe.each(DTO_SOURCES)('%s: 옵션의 문구 받기', (_label, toDto) => {
+    const choice = (id: string, asksTagText?: boolean) => ({
+      id,
+      label: id,
+      priceDelta: 5000,
+      ...(asksTagText === undefined ? {} : { asksTagText }),
+    });
+    const group = (id: string, ...choices: Data[]) => ({ id, name: id, choices });
+    const CONFLICT = '택 문구를 받는 선택지는 옵션 묶음 하나에만 둘 수 있어요.';
+
+    async function update(stored: Data[], options: Data[]) {
+      const product = { id: 'p-1', storeId: 'store-1', name: '난', options: stored };
+      const { service, records } = makeFirestore({ ...ownedStore, 'products/p-1': product });
+      const dto = await toDto<UpdateProductDto>(UpdateProductDto, { options });
+      const result = service.updateProduct('store-1', 'p-1', 'seller-1', dto);
+      await result.catch(() => undefined);
+      return { result, options: records.get('products/p-1')!['options'] };
+    }
+
+    it('칸이 없는 옛 화면의 저장은 켜진 값을 지키고, 거짓을 보내면 끈다', async () => {
+      const stored = [group('tag', choice('none'), choice('tag', true))];
+      const old = await update(stored, [group('tag', choice('none'), choice('tag'))]);
+      expect(old.options).toStrictEqual(stored);
+
+      const off = await update(stored, [group('tag', choice('none'), choice('tag', false))]);
+      expect(off.options).toStrictEqual([group('tag', choice('none'), choice('tag'))]);
+    });
+
+    it('다른 묶음의 같은 선택지 id와 새 선택지에는 옮기지 않는다', async () => {
+      const next = [group('pot', choice('tag')), group('tag', choice('new'))];
+      const saved = await update([group('tag', choice('tag', true))], next);
+      expect(saved.options).toStrictEqual(next);
+    });
+
+    it('두 묶음에 켜면 등록과 수정을 400으로 막고 저장하지 않는다', async () => {
+      const both = [group('a', choice('x', true)), group('b', choice('y', true))];
+      const { service, records } = makeFirestore(ownedStore);
+      const dto = await toDto<CreateProductDto>(CreateProductDto, {
+        ...SCREEN_CREATE_BODY,
+        options: both,
+      });
+      const created = service.createProduct('store-1', 'seller-1', dto);
+      await expect(created).rejects.toBeInstanceOf(BadRequestException);
+      await expect(created).rejects.toThrow(CONFLICT);
+      expect([...records.keys()]).toEqual(['stores/store-1']);
+
+      // 저장된 값을 지킨 결과가 두 묶음이 되는 경우도 막는다.
+      const stored = [group('a', choice('x', true)), group('b', choice('y'))];
+      for (const next of [both, [group('a', choice('x')), group('b', choice('y', true))]]) {
+        const updated = await update(stored, next);
+        await expect(updated.result).rejects.toThrow(CONFLICT);
+        expect(updated.options).toStrictEqual(stored);
+      }
+    });
+
+    it('한 묶음 안에서는 여러 선택지에 켤 수 있다', async () => {
+      const next = [group('tag', choice('s', true), choice('l', true)), group('pot', choice('p'))];
+      expect((await update([], next)).options).toStrictEqual(next);
+    });
+  });
+
   it.each(DTO_SOURCES)(
     '%s: 공동구매 상품 등록도 모집 설정과 함께 저장된다',
     async (_label, toDto) => {

@@ -1,5 +1,6 @@
 import {
   defaultNoticeOrigin,
+  hasTagTextGroupConflict,
   LIGHT_LEVELS,
   type LightLevel,
   type OptionStock,
@@ -13,6 +14,7 @@ import {
   type ProductExtras,
   type ProductNotice,
   type ProductOptionGroup,
+  TAG_TEXT_GROUP_CONFLICT_MESSAGE,
 } from '@greenhub/shared';
 
 // 상품 등록·수정의 팔도감 벤치마킹 추가 정보(크기·두는 곳·옵션 등).
@@ -47,6 +49,11 @@ export interface ProductExtrasForm {
   light: '' | LightLevel;
   placements: Placement[];
   options: OptionGroupForm[];
+  /**
+   * 불러온 상품에서 문구 받기가 켜져 있던 선택지 id. 서버는 칸이 없으면 저장된 값을 지키므로, 이 선택지를 끄면
+   * 거짓을 보낸다. 지운 선택지의 id를 새 선택지가 다시 쓸 수 있어 선택지가 아니라 폼에 둔다.
+   */
+  savedTagChoiceIds: string[];
   guaranteed: boolean;
   /** 쉼표로 구분 */
   aliases: string;
@@ -69,6 +76,7 @@ export function defaultExtras(category?: string): ProductExtrasForm {
     light: '',
     placements: [],
     options: [],
+    savedTagChoiceIds: [],
     guaranteed: false,
     aliases: '',
     notice: {
@@ -150,6 +158,9 @@ export function extrasFromProduct(
         asksTagText: choice.asksTagText === true,
       })),
     })),
+    savedTagChoiceIds: options.flatMap((group) =>
+      group.choices.filter((choice) => choice.asksTagText === true).map((choice) => choice.id),
+    ),
     guaranteed: data.guaranteed === true,
     aliases: Array.isArray(data.aliases) ? data.aliases.join(', ') : '',
     notice: noticeFromProduct(data.notice, data.category),
@@ -245,9 +256,15 @@ export function extrasBody(form: ProductExtrasForm): ExtrasBodyResult {
           label: choice.label,
           priceDelta: optionalInt(choice.priceDelta, '추가 금액', 0, PRODUCT_OPTION_PRICE_DELTA_MAX) ?? 0,
           ...(choice.stockId ? { stockId: choice.stockId } : {}),
-          ...(choice.asksTagText ? { asksTagText: true } : {}),
+          // 쓰지 않는 상품의 요청은 이 칸이 없던 때와 같게 둔다.
+          ...(choice.asksTagText || form.savedTagChoiceIds.includes(choice.id)
+            ? { asksTagText: choice.asksTagText }
+            : {}),
         })),
       });
+    }
+    if (hasTagTextGroupConflict(options)) {
+      return { ok: false, error: TAG_TEXT_GROUP_CONFLICT_MESSAGE };
     }
 
     const aliases = form.aliases

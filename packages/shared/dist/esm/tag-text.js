@@ -25,13 +25,14 @@ const TAG_CHARACTER_REPLACEMENTS = [
     [/″/g, '"'],
 ];
 /**
- * 한 줄로 정리한 택 글. 나눠진 한글(NFD)을 합치고, 보이지 않는 글자를 지우고, 줄바꿈과 이어진 공백을 한 칸으로 만든다.
+ * 한 줄로 정리한 택 글. 보이지 않는 글자를 지우고, 나눠진 한글(NFD)을 합치고, 줄바꿈과 이어진 공백을 한 칸으로 만든다.
  * 글자 수와 받을 수 있는 글자는 이 결과로 센다.
  */
 export function normalizeTagLine(value) {
     let text = value
-        .normalize('NFC')
+        // 자모 사이에 낀 보이지 않는 글자가 합치기를 막으므로 먼저 지운다.
         .replace(/[\p{Cf}\p{Variation_Selector}]/gu, '')
+        .normalize('NFC')
         .replace(/[\p{Cc}\s]+/gu, ' ')
         // 전각 영문·숫자·기호를 반각으로 바꾼다.
         .replace(/[\uFF01-\uFF5D]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0));
@@ -60,6 +61,15 @@ export function tagLineProblemMessage(line, problem) {
         return `택 문구의 ${TAG_LINE_LABELS[line]}은 ${problem.maxLength}자까지 쓸 수 있어요.`;
     }
     return `택에 새길 수 없는 글자가 있어요: ${problem.characters.join(' ')} 한글, 영어, 숫자와 기본 기호로 적어 주세요.`;
+}
+/** 문구를 받는 선택지가 옵션 묶음 두 개 이상에 있을 때의 안내. 판매자 화면과 API가 같은 말을 쓴다. */
+export const TAG_TEXT_GROUP_CONFLICT_MESSAGE = '택 문구를 받는 선택지는 옵션 묶음 하나에만 둘 수 있어요.';
+/**
+ * 문구를 받는 선택지(asksTagText)가 옵션 묶음 두 개 이상에 있는지. 묶음마다 하나씩 고르므로 두 묶음에 두면
+ * 택 값은 두 번 받고 문구는 한 벌만 받는다. 한 묶음 안에 여러 개는 괜찮다.
+ */
+export function hasTagTextGroupConflict(options) {
+    return options.filter(({ choices }) => choices.some((choice) => choice.asksTagText)).length > 1;
 }
 /** 저장된 값에서 택 글을 읽는다. 모양이 다르면 빈 배열이다. 순서가 화분 순서라 일부만 읽지 않는다. */
 export function readTagTexts(value) {

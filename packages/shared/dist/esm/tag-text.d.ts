@@ -15,7 +15,7 @@ export type TagLine = keyof TagText;
 export declare const TAG_LINE_LABELS: Record<TagLine, string>;
 export declare const TAG_LINE_MAX_LENGTHS: Record<TagLine, number>;
 /**
- * 한 줄로 정리한 택 글. 나눠진 한글(NFD)을 합치고, 보이지 않는 글자를 지우고, 줄바꿈과 이어진 공백을 한 칸으로 만든다.
+ * 한 줄로 정리한 택 글. 보이지 않는 글자를 지우고, 나눠진 한글(NFD)을 합치고, 줄바꿈과 이어진 공백을 한 칸으로 만든다.
  * 글자 수와 받을 수 있는 글자는 이 결과로 센다.
  */
 export declare function normalizeTagLine(value: string): string;
@@ -32,6 +32,17 @@ export type TagLineProblem = {
 export declare function tagLineProblem(line: TagLine, value: string): TagLineProblem | null;
 /** 손님에게 보일 말. 입력 칸과 API 오류가 같은 말을 쓴다. */
 export declare function tagLineProblemMessage(line: TagLine, problem: TagLineProblem): string;
+/** 문구를 받는 선택지가 옵션 묶음 두 개 이상에 있을 때의 안내. 판매자 화면과 API가 같은 말을 쓴다. */
+export declare const TAG_TEXT_GROUP_CONFLICT_MESSAGE = "\uD0DD \uBB38\uAD6C\uB97C \uBC1B\uB294 \uC120\uD0DD\uC9C0\uB294 \uC635\uC158 \uBB36\uC74C \uD558\uB098\uC5D0\uB9CC \uB458 \uC218 \uC788\uC5B4\uC694.";
+/**
+ * 문구를 받는 선택지(asksTagText)가 옵션 묶음 두 개 이상에 있는지. 묶음마다 하나씩 고르므로 두 묶음에 두면
+ * 택 값은 두 번 받고 문구는 한 벌만 받는다. 한 묶음 안에 여러 개는 괜찮다.
+ */
+export declare function hasTagTextGroupConflict(options: ReadonlyArray<{
+    choices: ReadonlyArray<{
+        asksTagText?: boolean;
+    }>;
+}>): boolean;
 /** 저장된 값에서 택 글을 읽는다. 모양이 다르면 빈 배열이다. 순서가 화분 순서라 일부만 읽지 않는다. */
 export declare function readTagTexts(value: unknown): TagText[];
 //# sourceMappingURL=tag-text.d.ts.map
