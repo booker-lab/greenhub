@@ -48,6 +48,8 @@ export interface ProductOptionChoice {
    * 없으면 수량 제한이 없다. 같은 품목을 여러 상품·선택지가 함께 쓸 수 있다.
    */
   stockId?: string
+  /** 고르면 화분마다 새길 문구를 받는 선택지인지(문구 택, tag-text.ts). 문구는 결제 화면에서 받는다. */
+  asksTagText?: boolean
 }
 
 /** 옵션 묶음. 묶음마다 선택지 하나를 고른다. */
