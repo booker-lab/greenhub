@@ -110,8 +110,9 @@ interface Selection {
 
 - 저장(`POST`/`PATCH`): 참·거짓이 아니면 400이다. 켠 값만 저장하고 끈 선택지에는 칸을 두지 않아, 쓰지 않는 상품 문서는 전과 같다. 옵션은 통째로 바뀌므로 이 칸을 모르는 옛 판매자 앱으로 옵션을 다시 저장하면 꺼진다.
 - 읽기: 공개 상품 조회와 판매자 조회의 `options`에 저장된 그대로 나간다.
-- 배포 순서: 서버를 판매자 앱보다 먼저 배포한다. 요청 검증이 모르는 칸을 400으로 거절한다.
-- 직접 증거: `apps/api/src/products/products.service.firestore-write.spec.ts`, `product-extras.dto.spec.ts`.
+- 판매자 등록·수정 화면: 선택지마다 "화분마다 택 문구 받기" 체크가 있고 처음에는 꺼져 있다. 저장된 값과 임시저장 값이 그대로 열리고, 칸이 없던 옛 임시저장은 꺼짐으로 읽는다. 켠 선택지에만 칸을 실어 보낸다.
+- 배포 순서: 서버를 판매자 앱보다 먼저 배포한다. 요청 검증이 모르는 칸을 400으로 거절한다. 켜지 않은 상품의 등록·수정은 순서가 어긋나도 그대로 된다.
+- 직접 증거: `apps/api/src/products/products.service.firestore-write.spec.ts`, `product-extras.dto.spec.ts`, 판매자 `productExtras.test.ts`·`productDraft.test.ts`·`ProductExtrasSection.options.test.tsx`.
 
 ## 4. Legacy 공동구매 설정
 

@@ -109,6 +109,7 @@ function readOptionChoices(value: unknown): OptionChoiceForm[] | null {
       label: raw.label,
       priceDelta: raw.priceDelta,
       stockId: typeof raw.stockId === 'string' ? raw.stockId : '',
+      asksTagText: raw.asksTagText === true,
     });
   }
   return choices;

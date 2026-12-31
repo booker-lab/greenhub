@@ -34,10 +34,10 @@ describe('productExtras', () => {
           id: 'g1',
           name: '화분',
           choices: [
-            { id: 'c1', label: '기본', priceDelta: '', stockId: '' },
-            { id: 'c2', label: '3D 토퍼', priceDelta: '5000', stockId: '' },
-            { id: 'c3', label: ' ', priceDelta: '', stockId: '' },
-            { id: 'c4', label: '출력 화분', priceDelta: '7000', stockId: 'stock-pot' },
+            { id: 'c1', label: '기본', priceDelta: '', stockId: '', asksTagText: false },
+            { id: 'c2', label: '3D 토퍼', priceDelta: '5000', stockId: '', asksTagText: false },
+            { id: 'c3', label: ' ', priceDelta: '', stockId: '', asksTagText: false },
+            { id: 'c4', label: '출력 화분', priceDelta: '7000', stockId: 'stock-pot', asksTagText: false },
           ],
         },
       ],
@@ -63,6 +63,29 @@ describe('productExtras', () => {
         aliases: ['몬스테라', 'Monstera deliciosa'],
       },
     });
+  });
+
+  it('문구 받기는 저장된 값대로 열리고, 켠 선택지에만 실어 보낸다', () => {
+    const choice = { priceDelta: 0 };
+    const form = extrasFromProduct({
+      options: [
+        {
+          id: 'g1',
+          name: '문구 택',
+          choices: [
+            { id: 'c1', label: '택 없음', ...choice },
+            { id: 'c2', label: '문구 택', ...choice, asksTagText: true },
+          ],
+        },
+      ],
+    });
+    expect(form.options[0].choices.map(({ asksTagText }) => asksTagText)).toEqual([false, true]);
+
+    const result = extrasBody(form);
+    expect(result.ok && result.body.options?.[0].choices).toEqual([
+      { id: 'c1', label: '택 없음', priceDelta: 0 },
+      { id: 'c2', label: '문구 택', priceDelta: 0, asksTagText: true },
+    ]);
   });
 
   it('저장된 관리법은 관리법 칸이 없어진 뒤에도 불러오기에서 무시하고 제출 본문에 다시 싣지 않는다', () => {

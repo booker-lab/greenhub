@@ -1,15 +1,15 @@
 'use client';
 
-import type { Order } from '@greenhub/shared';
+import { type Order, readTagTexts } from '@greenhub/shared';
 import { isFeatureOn } from '@/lib/features';
 import { Row } from './OrderRow';
 
 // ① 외형 유지(UI 교체 P4): Mantine Paper(radius lg = 16px, p md; 그림자는 ② D2로 걷음)·Stack·Text(p, 여백 0, 줄 높이 1.55)와 같은 값.
 const TEXT = 'm-0 p-0 text-base font-normal';
 
-// 팔도감 벤치마킹 비교 기능의 주문 정보: 포장할 때 볼 옵션(축하 토퍼 등), 포장 라벨 문구, 선물 카드.
+// 팔도감 벤치마킹 비교 기능의 주문 정보: 포장할 때 볼 옵션(축하 토퍼 등), 문구 택, 포장 라벨 문구, 선물 카드.
 // 값이 없는 주문(기존 주문)에서는 아무것도 그리지 않는다.
-// 포장 라벨은 주문서에 값이 있으면 토글과 상관없이 보인다(손님이 넣은 문구를 빠뜨리지 않게).
+// 문구 택과 포장 라벨은 주문서에 값이 있으면 토글과 상관없이 보인다(손님이 넣은 문구를 빠뜨리지 않게).
 // 선물 주문이면 보내는 분 이름이 라벨 문구다.
 
 export function OrderBenchmarkSection({ order }: { order: Order }) {
@@ -18,7 +18,10 @@ export function OrderBenchmarkSection({ order }: { order: Order }) {
     : [];
   const gift = isFeatureOn('gift') ? order.gift : null;
   const packageLabel = order.packageLabel?.trim() || null;
-  if (optionLines.length === 0 && !gift && !packageLabel) return null;
+  const tagLines = (order.orderItems ?? [])
+    .map((item) => ({ item, tagTexts: readTagTexts(item.tagTexts) }))
+    .filter(({ tagTexts }) => tagTexts.length > 0);
+  if (optionLines.length === 0 && tagLines.length === 0 && !gift && !packageLabel) return null;
 
   const label = {
     fontWeight: 'var(--fw-bold)',
@@ -62,9 +65,37 @@ export function OrderBenchmarkSection({ order }: { order: Order }) {
             ))}
           </>
         )}
-        {packageLabel && (
+        {tagLines.length > 0 && (
           <>
             <p className={`${TEXT} ${optionLines.length > 0 ? 'mt-2.5' : 'mt-0'}`} style={label}>
+              문구 택 (화분마다 하나씩 달아 주세요)
+            </p>
+            {tagLines.map(({ item, tagTexts }) => (
+              <div
+                key={`${item.productId}-${item.roundItemId ?? ''}`}
+                className="flex flex-col gap-0.5"
+              >
+                <p className={TEXT} style={{ fontSize: 'var(--font-size-sm)' }}>
+                  {item.productName}
+                </p>
+                {tagTexts.map(({ main, sub }, index) => (
+                  // 화분 순서가 곧 번호다. 같은 글을 두 화분에 쓸 수 있어 글로는 구분하지 못한다.
+                  // biome-ignore lint/suspicious/noArrayIndexKey: 순서가 바뀌지 않는 저장된 목록이다.
+                  <div key={index} className="flex flex-col gap-0.5">
+                    <Row label={`화분 ${index + 1} 큰 줄`} value={main} bold />
+                    {sub && <Row label={`화분 ${index + 1} 작은 줄`} value={sub} highlight />}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </>
+        )}
+        {packageLabel && (
+          <>
+            <p
+              className={`${TEXT} ${optionLines.length > 0 || tagLines.length > 0 ? 'mt-2.5' : 'mt-0'}`}
+              style={label}
+            >
               포장 라벨 (화분 포장 겉면에 붙여 주세요)
             </p>
             <p
@@ -78,7 +109,7 @@ export function OrderBenchmarkSection({ order }: { order: Order }) {
         {gift && (
           <>
             <p
-              className={`${TEXT} ${optionLines.length > 0 || packageLabel ? 'mt-2.5' : 'mt-0'}`}
+              className={`${TEXT} ${optionLines.length > 0 || tagLines.length > 0 || packageLabel ? 'mt-2.5' : 'mt-0'}`}
               style={label}
             >
               선물 (카드는 포장에 넣어 주세요)

@@ -29,6 +29,8 @@ export interface OptionChoiceForm {
   priceDelta: string;
   /** 연결한 옵션 재고 품목 id(직접 출력한 화분 등). 빈 문자열이면 수량 제한 없음. */
   stockId: string;
+  /** 고르면 화분마다 새길 문구를 받는 선택지인지(문구 택). */
+  asksTagText: boolean;
 }
 
 export interface OptionGroupForm {
@@ -145,6 +147,7 @@ export function extrasFromProduct(
         label: choice.label,
         priceDelta: String(choice.priceDelta),
         stockId: typeof choice.stockId === 'string' ? choice.stockId : '',
+        asksTagText: choice.asksTagText === true,
       })),
     })),
     guaranteed: data.guaranteed === true,
@@ -242,6 +245,7 @@ export function extrasBody(form: ProductExtrasForm): ExtrasBodyResult {
           label: choice.label,
           priceDelta: optionalInt(choice.priceDelta, '추가 금액', 0, PRODUCT_OPTION_PRICE_DELTA_MAX) ?? 0,
           ...(choice.stockId ? { stockId: choice.stockId } : {}),
+          ...(choice.asksTagText ? { asksTagText: true } : {}),
         })),
       });
     }

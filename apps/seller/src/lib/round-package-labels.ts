@@ -24,8 +24,14 @@ export function formatPackageLabelItems(items: RoundPackageLabelRow['items']): s
     .join(' / ');
 }
 
+/** 칸을 모두 escapeCsvCell로 막고 BOM과 CRLF를 붙인 CSV. 문구 택 목록(round-tag-texts.ts)도 쓴다. */
+export function buildCsv(lines: string[][]): string {
+  const text = lines.map((cells) => cells.map(escapeCsvCell).join(','));
+  return `﻿${text.join('\r\n')}\r\n`;
+}
+
 export function buildPackageLabelCsv(rows: RoundPackageLabelRow[]): string {
-  const lines = [
+  return buildCsv([
     PACKAGE_LABEL_CSV_HEADER,
     ...rows.map((row) => [
       row.orderNumber ?? row.orderId,
@@ -34,21 +40,24 @@ export function buildPackageLabelCsv(rows: RoundPackageLabelRow[]): string {
       formatPackageLabelItems(row.items),
       row.packageLabel,
     ]),
-  ].map((cells) => cells.map(escapeCsvCell).join(','));
-  return `﻿${lines.join('\r\n')}\r\n`;
+  ]);
 }
 
 // Windows 파일 이름에 쓸 수 없는 글자. 제어 문자(코드 0x20 미만)도 뺀다.
 const FILE_NAME_FORBIDDEN = new Set(['\\', '/', ':', '*', '?', '"', '<', '>', '|']);
 
 /** 파일 이름에 쓸 수 없는 글자를 빼고 회차 이름을 붙인다(예: 포장라벨_12월 29일 배송 회차.csv). */
-export function packageLabelCsvFileName(roundName: string): string {
+export function roundCsvFileName(kind: string, roundName: string): string {
   const safe = Array.from(roundName)
     .filter((char) => char.charCodeAt(0) >= 0x20 && !FILE_NAME_FORBIDDEN.has(char))
     .join('')
     .trim()
     .slice(0, 60);
-  return `포장라벨_${safe || '회차'}.csv`;
+  return `${kind}_${safe || '회차'}.csv`;
+}
+
+export function packageLabelCsvFileName(roundName: string): string {
+  return roundCsvFileName('포장라벨', roundName);
 }
 
 export function buildPackageLabelsPath(storeId: string, roundId: string): string {
