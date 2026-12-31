@@ -109,6 +109,34 @@ const SELLER_ORDERS = [
     },
     packageLabel: '김그린',
   }),
+  // 문구 택을 고른 화분 두 개 — 화분마다 새길 글을 봐야 한다.
+  roundOrder('order-round-tag', '20261002-000008', 'ACCEPTED', [['빅립', 35000, 2]], {
+    orderItems: [
+      {
+        roundItemId: 'round-open-item-1',
+        productId: 'product-1',
+        productName: '동양란 빅립',
+        productImageUrl: null,
+        unitPrice: 35000,
+        quantity: 2,
+        subtotalAmount: 70000,
+        selectedOptions: [
+          {
+            groupId: 'g3',
+            groupName: '문구 택',
+            choiceId: 'c7',
+            choiceLabel: '문구 택',
+            priceDelta: 5000,
+          },
+        ],
+        tagTexts: [
+          { main: '생신 축하드려요', sub: '사랑하는 딸 지은, 사위 민호' },
+          { main: '사랑해요', sub: '' },
+        ],
+      },
+    ],
+    totalAmount: 70000,
+  }),
   roundOrder('order-round-preparing', '20261001-000003', 'PREPARING', [['빅립', 30000, 2]]),
   // 배송 보류 주문(주문 상세 보류 운영·재배송비 결제 패널, UI 교체 P4).
   roundOrder('order-round-held', '20261001-000004', 'DELIVERY_HELD', [['만천홍', 25000, 1]], {
@@ -862,6 +890,14 @@ export const firestoreSeed = {
             { id: 'c5', label: '祝 生辰', priceDelta: 5000 },
           ],
         },
+        {
+          id: 'g3',
+          name: '문구 택',
+          choices: [
+            { id: 'c6', label: '택 없음', priceDelta: 0 },
+            { id: 'c7', label: '문구 택', priceDelta: 5000, asksTagText: true },
+          ],
+        },
       ],
       guaranteed: true,
       aliases: ['빅립 동양란', 'Big lip'],
@@ -1207,6 +1243,25 @@ export const routes = [
           items: [{ productName: '빅립', quantity: 2, options: ['화분: 백자'] }],
         },
       ],
+    }),
+  ],
+  // 회차 문구 택 CSV(회차 상세 "택 문구 CSV 내려받기"). 주문 상세 경로보다 먼저 둔다.
+  [
+    'GET',
+    /^\/stores\/[^/]+\/orders\/tag-texts$/,
+    () => ({
+      body: [
+        ['생신 축하드려요', '사랑하는 딸 지은, 사위 민호'],
+        ['사랑해요', ''],
+      ].map(([main, sub], index) => ({
+        orderId: 'order-round-tag',
+        orderNumber: '20261002-000008',
+        productName: '동양란 빅립',
+        potNumber: index + 1,
+        potCount: 2,
+        main,
+        sub,
+      })),
     }),
   ],
   // 홈의 끝난 주문 건수(완료·취소 탭). 주문 상세 경로보다 먼저 둔다(summary를 주문 id로 읽지 않게).
@@ -2647,6 +2702,13 @@ export const benchmarkScreens = [
     title: '주문 상세 · 옵션 문구·선물',
     path: '/orders/order-round-gift',
     features: ['option-sheet', 'gift'],
+  },
+  {
+    id: 'bm-seller-order-tag',
+    group: '판매자',
+    title: '주문 상세 · 문구 택 두 개',
+    path: '/orders/order-round-tag',
+    features: ['option-sheet'],
   },
   {
     id: 'bm-admin-partner',
