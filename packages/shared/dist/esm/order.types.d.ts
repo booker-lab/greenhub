@@ -206,9 +206,9 @@ export interface RoundTagTextRow {
     orderId: string;
     orderNumber: string | null;
     productName: string;
-    /** 이 주문의 이 상품 화분 가운데 몇 번째인지(1부터) */
+    /** 이 주문의 화분 전체 가운데 몇 번째인지(1부터, 택 없는 화분도 센다). 받는 집 라벨의 번호와 같다. */
     potNumber: number;
-    /** 이 주문의 이 상품 화분 수 */
+    /** 이 주문의 화분 전체 수 */
     potCount: number;
     main: string;
     /** 작은 줄이 없으면 빈 문자열 */

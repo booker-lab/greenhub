@@ -1249,9 +1249,9 @@ describe('회차 문구 택 목록(getRoundTagTexts)', () => {
 
       const first = { orderId: 'o-first', orderNumber: '20270117-000001' };
       expect(rows).toEqual([
-        { ...first, productName: '빅립', potNumber: 1, potCount: 2, main: '축하합니다', sub: '엄마' },
-        { ...first, productName: '빅립', potNumber: 2, potCount: 2, main: '고마워요', sub: '' },
-        { ...first, productName: '풍란', potNumber: 1, potCount: 1, main: '개업', sub: '' },
+        { ...first, productName: '빅립', potNumber: 1, potCount: 4, main: '축하합니다', sub: '엄마' },
+        { ...first, productName: '빅립', potNumber: 2, potCount: 4, main: '고마워요', sub: '' },
+        { ...first, productName: '풍란', potNumber: 4, potCount: 4, main: '개업', sub: '' },
         {
           orderId: 'o-second',
           orderNumber: '20270117-000002',
@@ -1264,6 +1264,28 @@ describe('회차 문구 택 목록(getRoundTagTexts)', () => {
       ]);
     },
   );
+
+  it('화분 번호는 포장 목록의 화분을 차례로 센 번호(받는 집 라벨의 번호)와 같다', async () => {
+    const seller = requester('seller-1', 'seller');
+    const packing = await service().getRoundPackingList('store-1', 'round-1', seller);
+    const labelled = packing
+      .filter((row) => !row.cancelling)
+      .flatMap(({ orderId, items }) => {
+        const pots = items.flatMap(({ quantity, tagTexts }) =>
+          Array.from({ length: quantity }, (_, index) => tagTexts?.[index]?.main),
+        );
+        return pots.map((main, index) => `${orderId} ${index + 1}/${pots.length} ${main}`);
+      })
+      .filter((line) => !line.endsWith('undefined'));
+
+    const tags = await service().getRoundTagTexts('store-1', 'round-1', seller);
+    expect(
+      tags.map(({ orderId, potNumber, potCount, main }) => {
+        return `${orderId} ${potNumber}/${potCount} ${main}`;
+      }),
+    ).toEqual(labelled);
+    expect(labelled).toHaveLength(4);
+  });
 
   it.each([
     ['다른 가게 판매자', requester('seller-2', 'seller')],

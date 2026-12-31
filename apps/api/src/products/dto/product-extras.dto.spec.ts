@@ -123,6 +123,7 @@ describe('상품 추가 정보(벤치마킹 비교) 계약', () => {
     [true, 0],
     [false, 0],
     [undefined, 0],
+    [null, 1],
     ['true', 1],
     [1, 1],
   ])('선택지의 문구 받기(asksTagText)는 참·거짓만 받는다(%p)', async (asksTagText, errorCount) => {
