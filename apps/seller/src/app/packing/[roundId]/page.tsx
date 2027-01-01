@@ -15,6 +15,7 @@ import {
   BulkPrepareResult,
   bulkPrepareLabel,
 } from '@/components/RoundBulkPrepare';
+import { RoundLabelPrintLink } from '@/components/RoundLabelPrintLink';
 import { RoundPackageLabelsButton } from '@/components/RoundPackageLabelsButton';
 import { EmptyState } from '@/components/StateViews';
 import { StatusChip } from '@/components/StatusChip';
@@ -212,7 +213,10 @@ function PackingList({ view }: { view: RoundPackingView }) {
               />
             )}
           </div>
-          <RoundPackageLabelsButton round={round} />
+          <div className="flex flex-wrap gap-2">
+            <RoundLabelPrintLink roundId={round.id} />
+            <RoundPackageLabelsButton round={round} />
+          </div>
         </div>
         {work.unsaved && (
           <p className="m-0 mt-2 text-sm break-keep text-(--color-danger)">

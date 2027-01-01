@@ -2,7 +2,7 @@
 
 import type { Order, SaleRound } from '@greenhub/shared';
 import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/alert';
-import { CalendarDays, Printer } from 'lucide-react';
+import { CalendarDays } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
@@ -14,6 +14,7 @@ import { FOOTER_SPACE, HINT, SUB_BUTTON } from '@/components/form-parts';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { RoundDeadlineStrip } from '@/components/RoundDeadlineStrip';
+import { RoundLabelPrintLink } from '@/components/RoundLabelPrintLink';
 import { RoundPackageLabelsButton } from '@/components/RoundPackageLabelsButton';
 import { RoundPurchaseListCard } from '@/components/RoundPurchaseListCard';
 import { RoundTagTextsButton } from '@/components/RoundTagTextsButton';
@@ -664,14 +665,7 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
           {isPurchaseListRound(round) && <RoundPurchaseListCard round={round} readAt={readAt} />}
           {isPurchaseListRound(round) && (
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <ButtonLink
-                render={<Link href={`/sale-rounds/${round.id}/labels`} />}
-                variant="outline-gray"
-                className={`${SUB_BUTTON} sm:col-span-2`}
-              >
-                <Printer className="size-4" data-icon="inline-start" />
-                라벨 인쇄
-              </ButtonLink>
+              <RoundLabelPrintLink roundId={round.id} className="sm:col-span-2" />
               <RoundPackageLabelsButton round={round} />
               <RoundTagTextsButton round={round} />
             </div>

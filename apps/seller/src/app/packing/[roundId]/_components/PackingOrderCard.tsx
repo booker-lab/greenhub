@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { INNER_BOX } from '../../../../components/form-parts';
 import { StatusChip } from '../../../../components/StatusChip';
 import { packingRowName } from '../../../../lib/round-packing';
+import { tagPotsByItem } from '../../../../lib/tag-pots';
+import { Row } from '../../../orders/[id]/_components/OrderRow';
 import { STATUS_CHIP, STATUS_LABEL } from '../../../orders/_constants';
 
 export const packButtonId = (orderId: string) => `pack-${orderId}`;
@@ -52,6 +54,30 @@ export function PackingRecipient({ row }: { row: RoundPackingRow }) {
   );
 }
 
+/** 화분마다 달 문구 택의 글. 택이 없는 주문에는 아무것도 그리지 않는다. */
+function PackingTags({ row }: { row: RoundPackingRow }) {
+  const tagged = tagPotsByItem(row.items);
+  if (tagged.length === 0) return null;
+  return (
+    <div className={`${INNER_BOX} mt-3 flex flex-col gap-1.5`}>
+      <p className="m-0 text-sm break-keep text-muted-foreground">
+        문구 택 (화분마다 하나씩 달아 주세요)
+      </p>
+      {tagged.map(({ item, pots }) => (
+        <div key={pots[0].pot} className="flex flex-col gap-0.5">
+          <p className="m-0 text-sm break-keep [overflow-wrap:anywhere]">{item.productName}</p>
+          {pots.map(({ pot, main, sub }) => (
+            <div key={pot} className="flex flex-col gap-0.5">
+              <Row label={`${pot} 큰 줄`} value={main} bold />
+              {sub && <Row label={`${pot} 작은 줄`} value={sub} highlight />}
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** 포장할 주문 한 장(work-app-convenience-plan.md Q56). 체크는 이 기기의 메모이고 주문 상태를 바꾸지 않는다. */
 export function PackingOrderCard({
   row,
@@ -88,6 +114,7 @@ export function PackingOrderCard({
         <PackingItems row={row} />
       </div>
 
+      <PackingTags row={row} />
       {row.packageLabel && (
         <p className={`${INNER_BOX} m-0 mt-3 px-3.5 py-2.5 [overflow-wrap:anywhere]`}>
           <span className="block text-sm text-muted-foreground">라벨</span>

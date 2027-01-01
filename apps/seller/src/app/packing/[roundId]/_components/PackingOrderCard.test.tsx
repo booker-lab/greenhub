@@ -1,6 +1,7 @@
 import type { RoundPackingRow } from '@greenhub/shared';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { buildRoundLabels } from '../../../../lib/round-labels';
 import { PackingOrderCard } from './PackingOrderCard';
 
 const ROW: RoundPackingRow = {
@@ -47,6 +48,32 @@ describe('포장할 주문', () => {
     ]) {
       expect(html).toContain(text);
     }
+  });
+
+  it('문구 택은 화분마다 큰 줄과 작은 줄을 보이고, 화분 번호는 라벨과 같게 주문 전체에서 센다', () => {
+    const items = [
+      ROW.items[1],
+      {
+        ...ROW.items[0],
+        tagTexts: [
+          { main: '축하합니다', sub: '엄마 딸 지은' },
+          { main: '사랑해요', sub: '' },
+        ],
+      },
+    ];
+    const text = render({ items })
+      .replace(/<[^>]+>/g, '|')
+      .replace(/\|+/g, '|');
+    expect(text).toContain('|문구 택 (화분마다 하나씩 달아 주세요)|빅립|');
+    expect(text).toContain('|화분 2/3 큰 줄|축하합니다|화분 2/3 작은 줄|엄마 딸 지은|');
+    expect(text).toContain('|화분 3/3 큰 줄|사랑해요|');
+    expect(text).not.toContain('화분 3/3 작은 줄');
+    const labels = buildRoundLabels([{ ...ROW, items }], 'receiver').labels;
+    expect(labels.filter(({ tag }) => tag).map(({ potText }) => potText)).toEqual(['2/3', '3/3']);
+  });
+
+  it('문구 택이 없는 주문에는 택 칸을 그리지 않는다', () => {
+    expect(render()).not.toContain('문구 택');
   });
 
   it('누르면 포장했다고 체크하고, 이름으로 어느 주문인지 읽힌다', () => {
