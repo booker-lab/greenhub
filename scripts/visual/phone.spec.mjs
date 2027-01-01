@@ -12,6 +12,7 @@ import { EMULATOR, phoneEmulator, writeEmulatorConfig } from './firebase-emulato
 import { startMockApi } from './mock-api.mjs';
 import { shiftFixedDates } from './phone-dates.mjs';
 import { openableScreens, startPage } from './phone-start-page.mjs';
+import { startPhoneStorage } from './phone-storage.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhub-visual-phone-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -142,6 +143,124 @@ describe('휴대폰 미리보기 next 설정', () => {
   });
 });
 
+describe('휴대폰 미리보기 사진 저장소', () => {
+  const ORIGIN = 'http://100.64.0.9:3302';
+  const jpeg = (size, fill = 7) => {
+    const file = Buffer.alloc(size, fill);
+    file.set([0xff, 0xd8, 0xff]);
+    return file;
+  };
+
+  async function withStorage(limits, run) {
+    const port = await freePort();
+    const storage = await startPhoneStorage({
+      host: '127.0.0.1',
+      port,
+      allowedOrigin: ORIGIN,
+      ...limits,
+    });
+    const at = (name, query = '') =>
+      `http://127.0.0.1:${port}/v0/b/bucket/o/${encodeURIComponent(name)}${query}`;
+    /** Firebase SDK의 uploadBytes와 같은 모양으로 보낸다. */
+    const upload = (name, file) =>
+      fetch(`http://127.0.0.1:${port}/v0/b/bucket/o?name=${encodeURIComponent(name)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'multipart/related; boundary=12345' },
+        body: Buffer.concat([
+          Buffer.from(
+            '--12345\r\nContent-Type: application/json; charset=utf-8\r\n\r\n{"name":"x"}\r\n--12345\r\nContent-Type: image/jpeg\r\n\r\n',
+          ),
+          file,
+          Buffer.from('\r\n--12345--'),
+        ]),
+      });
+    const read = (name) => fetch(at(name, '?alt=media&token=visual'));
+    try {
+      await run({ port, at, upload, read });
+    } finally {
+      storage.close();
+    }
+  }
+
+  it('올린 사진을 한 바이트도 바꾸지 않고 돌려준다', async () => {
+    await withStorage({}, async ({ at, upload, read }) => {
+      const name = 'products/store-1/1_0.jpg';
+      // 사진 안에 줄바꿈과 경계 비슷한 글자가 있어도 잘리지 않아야 한다.
+      const file = Buffer.concat([jpeg(300_000), Buffer.from('\r\n--1234\r\n\r\n'), jpeg(10)]);
+      const info = { name, bucket: 'bucket', contentType: 'image/jpeg', downloadTokens: 'visual' };
+      const uploaded = await upload(name, file);
+      assert.equal(uploaded.headers.get('access-control-allow-origin'), ORIGIN);
+      assert.deepEqual(await uploaded.json(), info);
+      assert.deepEqual(await (await fetch(at(name))).json(), info);
+      const shown = await read(name);
+      assert.equal(shown.headers.get('content-type'), 'image/jpeg');
+      assert.deepEqual(Buffer.from(await shown.arrayBuffer()), file);
+      assert.equal((await read('products/store-1/none.jpg')).status, 404);
+    });
+  });
+
+  it('너무 큰 사진은 받지 않고, 총량을 넘으면 오래된 것부터 버린다', async () => {
+    await withStorage({ maxUploadBytes: 1_000, maxTotalBytes: 1_500 }, async ({ upload, read }) => {
+      assert.equal((await upload('big.jpg', jpeg(1_000))).status, 413);
+      assert.equal((await read('big.jpg')).status, 404);
+      for (const name of ['a.jpg', 'b.jpg', 'a.jpg', 'c.jpg']) await upload(name, jpeg(600));
+      const statuses = await Promise.all(
+        ['a.jpg', 'b.jpg', 'c.jpg'].map(async (name) => (await read(name)).status),
+      );
+      // a는 다시 올려 b보다 새것이고, 같은 이름은 한 번만 센다.
+      assert.deepEqual(statuses, [200, 404, 200]);
+    });
+  });
+
+  it('사진이 아닌 것과 허용하지 않은 방법·주소는 거절한다', async () => {
+    await withStorage({}, async ({ port, at, upload, read }) => {
+      assert.equal((await upload('page.jpg', Buffer.from('<html></html>'))).status, 400);
+      assert.equal((await read('page.jpg')).status, 404);
+      await upload('a.jpg', jpeg(10));
+      for (const method of ['DELETE', 'PUT', 'PATCH']) {
+        const refused = await fetch(at('a.jpg'), { method });
+        assert.equal(refused.status, 405);
+        assert.equal(refused.headers.get('allow'), 'GET, POST, OPTIONS');
+      }
+      assert.equal((await read('a.jpg')).status, 200);
+      assert.equal((await fetch(`http://127.0.0.1:${port}/`)).status, 404);
+      assert.equal((await fetch(`http://127.0.0.1:${port}/v0/b/bucket/o/%E0%A4%A`)).status, 400);
+      const preflight = await fetch(at('a.jpg'), {
+        method: 'OPTIONS',
+        headers: { 'Access-Control-Request-Headers': 'authorization,x-goog-upload-protocol' },
+      });
+      assert.equal(preflight.status, 204);
+      assert.equal(preflight.headers.get('access-control-allow-origin'), ORIGIN);
+      assert.match(preflight.headers.get('access-control-allow-headers'), /x-goog-upload-protocol/);
+    });
+  });
+
+  it('앱 설정에 그 주소의 사진만 더하고, 줄인 사진을 디스크에 남기지 않는다', async () => {
+    const require = createRequire(import.meta.url);
+    const { overrideExports } = require('./phone-next.cjs');
+    const appRequire = createRequire(new URL('../../apps/seller/package.json', import.meta.url));
+    const filename = appRequire.resolve('next/dist/server/config-shared');
+    const pattern = { protocol: 'https', hostname: 'photo.example' };
+    const config = async () => ({ images: { qualities: [75], remotePatterns: [pattern] } });
+    process.env.VISUAL_PHONE_STORAGE = JSON.stringify(phoneEmulator('100.64.0.9').storage);
+    try {
+      const { normalizeConfig } = overrideExports(filename, { normalizeConfig: config });
+      const { port } = phoneEmulator('100.64.0.9').storage;
+      assert.deepEqual((await normalizeConfig()).images, {
+        qualities: [75],
+        remotePatterns: [
+          pattern,
+          { protocol: 'http', hostname: '100.64.0.9', port: String(port), pathname: '/v0/b/**' },
+        ],
+        dangerouslyAllowLocalIP: true,
+        maximumDiskCacheSize: 0,
+      });
+    } finally {
+      delete process.env.VISUAL_PHONE_STORAGE;
+    }
+  });
+});
+
 describe('휴대폰 미리보기 화면 고르기', () => {
   const screens = [
     { id: 'login', group: '판매자', title: '로그인', path: '/login', auth: false },
@@ -239,7 +358,8 @@ describe('휴대폰 미리보기 앱 파일 바꿔 읽기', () => {
       assert.match(path.join(root, file), EMULATOR_ADDRESS_FILES);
       const next = rewriteSource(source(file), { emulator });
       assert.ok(!next.includes('127.0.0.1'));
-      assert.ok(!/\b(8080|9099)\b/.test(next));
+      assert.ok(!/\b(8080|9099|9199)\b/.test(next));
+      assert.ok(next.includes(String(emulator.storage.port)));
       assert.match(next, /100\.64\.0\.9/);
     }
     assert.notEqual(emulator.firestore.port, EMULATOR.firestore.port);

@@ -9,6 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import net from 'node:net';
+import { PHONE_PORT_OFFSET } from './apps.mjs';
 import { toFirestoreFields } from '../dev/local/seed-seller-orders.mjs';
 
 export const EMULATOR = {
@@ -25,8 +26,10 @@ export const EMULATOR = {
 export function phoneEmulator(host) {
   return {
     ...EMULATOR,
-    firestore: { host, port: 8380 },
-    auth: { host, port: 9399 },
+    firestore: { host, port: 8280 + PHONE_PORT_OFFSET },
+    auth: { host, port: 9299 + PHONE_PORT_OFFSET },
+    // firebase CLI가 아니라 phone-storage.mjs가 연다.
+    storage: { host, port: 8399 + PHONE_PORT_OFFSET },
   };
 }
 
@@ -46,7 +49,7 @@ export function portInUse(port, host) {
 
 /** Firestore·Auth 에뮬레이터 포트가 비어 있는지 확인한다(dev:local이 떠 있으면 실패). */
 export async function assertEmulatorPortsFree(emulator = EMULATOR) {
-  for (const target of [emulator.firestore, emulator.auth]) {
+  for (const target of [emulator.firestore, emulator.auth, emulator.storage].filter(Boolean)) {
     if (await portInUse(target.port, target.host)) {
       throw new Error(
         `${endpoint(target)}가 이미 쓰이고 있습니다. dev:local이나 다른 에뮬레이터를 끄고 다시 실행하세요.`,

@@ -5,6 +5,8 @@
 // - devIndicators: 화면 구석의 Next 개발 표시("N")를 숨긴다.
 // - webpack: 에뮬레이터를 쓰는 앱(셀러)이 고정해 둔 에뮬레이터 주소(127.0.0.1)를 휴대폰이 닿는 주소로 바꿔 읽는다
 //   (VISUAL_PHONE_EMULATOR가 있을 때만, phone-source-loader.cjs). 앱 파일은 바꾸지 않는다.
+// - images: 올린 사진을 휴대폰 미리보기의 사진 저장소(VISUAL_PHONE_STORAGE, phone-storage.mjs)에서 받아 줄인다.
+//   줄인 사진을 디스크에 남기지 않는다.
 // - 완성본(VISUAL_PHONE_PROD=1): 산출물 폴더·캐시·빌드 메모리 설정과, http 주소를 막는 검사 값을 바꾼다.
 // 산출물 폴더가 바뀌면 Next가 앱 tsconfig.json과 next-env.d.ts를 새 경로로 고치므로 그 두 쓰기도 막는다.
 const fs = require('node:fs');
@@ -51,6 +53,20 @@ function withPhoneSources(webpack, { emulator, prod }) {
   };
 }
 
+/** 올린 사진의 주소를 next/image에 허용한다. 진짜 상품 사진일 수 있어 줄인 결과도 디스크에 두지 않는다. */
+function phoneImages(images, storage) {
+  const { host, port } = JSON.parse(storage);
+  return {
+    ...images,
+    remotePatterns: [
+      ...(images?.remotePatterns ?? []),
+      { protocol: 'http', hostname: host, port: String(port), pathname: '/v0/b/**' },
+    ],
+    dangerouslyAllowLocalIP: true,
+    maximumDiskCacheSize: 0,
+  };
+}
+
 /** 완성본 빌드에만 더하는 설정: 상황을 바꾸면 바로 보이게 캐시를 끄고, 다른 작업과 함께 돌아가게 메모리를 아낀다. */
 function phoneProdConfig(config) {
   return {
@@ -69,6 +85,7 @@ const OVERRIDES = [
         const config = await normalizeConfig(...args);
         const prod = process.env.VISUAL_PHONE_PROD === '1';
         const emulator = process.env.VISUAL_PHONE_EMULATOR;
+        const storage = process.env.VISUAL_PHONE_STORAGE;
         return {
           ...config,
           distDir: prod ? process.env.VISUAL_PHONE_DIST || PHONE_PROD_DIST_DIR : PHONE_DIST_DIR,
@@ -76,6 +93,7 @@ const OVERRIDES = [
           ...(emulator || prod
             ? { webpack: withPhoneSources(config.webpack, { emulator, prod }) }
             : {}),
+          ...(storage ? { images: phoneImages(config.images, storage) } : {}),
           ...(prod ? phoneProdConfig(config) : {}),
         };
       },

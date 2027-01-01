@@ -38,6 +38,7 @@ import {
 } from './firebase-emulator.mjs';
 import { LOGIN_MAX_AGE, startMockApi } from './mock-api.mjs';
 import { startPage } from './phone-start-page.mjs';
+import { startPhoneStorage } from './phone-storage.mjs';
 import { DEFAULT_PHOTO_BUCKET, listPhotos, PHOTO_BUCKET_ENV, PHOTO_DIR_ENV } from './photos.mjs';
 import { forgeSessionValue, SESSION_COOKIE } from './session-cookie.mjs';
 import { selfSignedCertificate } from './tls-cert.mjs';
@@ -226,9 +227,14 @@ async function refreshPhoneFixtures() {
 const useEmulator = Boolean(firestoreSeed) && (phone || !prod);
 const emulatorSlot = phone ? phoneEmulator(host) : EMULATOR;
 let emulator = null;
+let phoneStorage = null;
 if (useEmulator && !buildOnly) {
   try {
     await assertEmulatorPortsFree(emulatorSlot);
+    // 휴대폰에서 올린 사진을 받는 곳. 자동 촬영은 shots.mjs가 요청을 가로채 답하므로 띄우지 않는다.
+    if (phone) {
+      phoneStorage = await startPhoneStorage({ ...emulatorSlot.storage, allowedOrigin: appUrl });
+    }
     console.log('⏳ Firebase 에뮬레이터(Auth·Firestore) 기동 중…');
     emulator = startEmulators({
       root: ROOT,
@@ -325,6 +331,7 @@ Object.assign(env, {
     .map((file) => `--require "${path.join(HERE, file).replaceAll('\\', '/')}"`)
     .join(' '),
   VISUAL_PHONE_PROD: phoneProd ? '1' : '',
+  VISUAL_PHONE_STORAGE: phone ? JSON.stringify(phoneEmulator(host).storage) : '',
   VISUAL_PHONE_DIST: buildOnly ? PHONE_NEXT_DIST_DIR : '',
   VISUAL_GUARD_ALLOW: prod ? `${host},${PROD_API_HOST}` : host,
   VISUAL_GUARD_LOG: logs.guard,
@@ -500,6 +507,9 @@ const onOutput = (chunk) => {
         useEmulator
           ? `   Firestore: 에뮬레이터 ${emulatorSlot.firestore.host}:${emulatorSlot.firestore.port} (로그: ${logs.emulator})`
           : null,
+        phoneStorage
+          ? `   올린 사진: ${emulatorSlot.storage.host}:${emulatorSlot.storage.port} (메모리에만, 끄면 사라집니다)`
+          : null,
         `   요청 기록: ${logs.api}`,
         `   next 로그: ${logs.next}`,
         '   종료: Ctrl+C',
@@ -519,6 +529,7 @@ function stop(code = 0) {
   stopping = true;
   killTree(child);
   emulator?.stop();
+  phoneStorage?.close();
   mock.close();
   nextLog.end();
   process.exit(code);
