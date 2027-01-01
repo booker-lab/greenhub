@@ -6,6 +6,7 @@ import { PageShell } from '@/components/PageShell';
 import { useLeaveGuard } from '@/components/useLeaveGuard';
 import { useStoreSalesMode } from '@/hooks/useStoreSalesMode';
 import { Button } from '../../../components/Button';
+import { DetailPackageCard } from './DetailPackageCard';
 import { ProductBasicSection } from './ProductBasicSection';
 import type { ProductFormProps } from './productForm.types';
 import { ProductPricingSection } from './ProductPricingSection';
@@ -62,6 +63,7 @@ export default function ProductForm(props: ProductFormProps) {
 
       <div className="mx-auto max-w-[720px] px-4 pt-4 pb-24 break-keep [overflow-wrap:anywhere]">
         <div className="flex flex-col gap-3">
+          <DetailPackageCard detailPackage={f.detailPackage} />
           <ProductBasicSection
             storeId={storeId}
             token={token}

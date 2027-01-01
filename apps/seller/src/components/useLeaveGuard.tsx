@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { ConfirmModal } from './ConfirmModal';
 
 /** 누르면 이 탭에서 앱의 다른 화면으로 가는 링크면 그 주소를, 아니면 null을 돌려준다. */
@@ -33,9 +33,20 @@ export function inAppLinkTarget(
 export function useLeaveGuard(unsaved: boolean): {
   leave: (action: () => void) => void;
   dialog: ReactNode;
+  /** 나갈지 묻는 창이 떠 있는지. 늦게 끝난 일이 leave를 불러 창의 할 일을 바꾸지 않게 볼 때 쓴다. */
+  asking: boolean;
 } {
   const router = useRouter();
   const [pending, setPending] = useState<(() => void) | null>(null);
+  // 지금 떠 있는 창이 물은 일. 이미 답한 창의 버튼이 늦게 불려도 그 일을 하지 않는다.
+  const current = useRef(pending);
+  current.current = pending;
+  const answer = (confirmed: boolean) => {
+    if (pending === null || current.current !== pending) return;
+    current.current = null;
+    setPending(null);
+    if (confirmed) pending();
+  };
 
   useEffect(() => {
     if (!unsaved) return;
@@ -60,6 +71,7 @@ export function useLeaveGuard(unsaved: boolean): {
   }, [unsaved, router]);
 
   return {
+    asking: pending !== null,
     leave: (action) => {
       if (unsaved) setPending(() => action);
       else action();
@@ -71,11 +83,8 @@ export function useLeaveGuard(unsaved: boolean): {
         message="바꾼 내용이 아직 저장되지 않았어요. 나가면 사라져요."
         confirmLabel="나가기"
         cancelLabel="계속 고치기"
-        onConfirm={() => {
-          setPending(null);
-          pending?.();
-        }}
-        onClose={() => setPending(null)}
+        onConfirm={() => answer(true)}
+        onClose={() => answer(false)}
       />
     ),
   };

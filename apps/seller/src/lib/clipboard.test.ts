@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { browserClipboardDeps, copyText } from './_clipboard';
+import { browserClipboardDeps, copyText } from './clipboard';
 
 // 보안: 실제 토큰 원문이 아닌 구조 검증용 더미 식별자만 사용한다.
 const TOKEN = 'test-invite-aaa';

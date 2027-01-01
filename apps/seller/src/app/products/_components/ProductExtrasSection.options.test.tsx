@@ -12,6 +12,9 @@ type Props = {
   value?: string;
   data?: Array<{ value: string; label: string }>;
   onChange?: (event: { currentTarget: { value: string } }) => void;
+  checked?: boolean;
+  onCheckedChange?: (checked: boolean) => void;
+  onClick?: () => void;
 };
 
 function collect(node: ReactNode): ReactElement<Props>[] {
@@ -48,8 +51,8 @@ function extrasWithPot(): ProductExtrasForm {
         id: 'g1',
         name: '화분',
         choices: [
-          { id: 'c1', label: '기본 화분', priceDelta: '', stockId: '' },
-          { id: 'c2', label: '출력 화분', priceDelta: '7000', stockId: '' },
+          { id: 'c1', label: '기본 화분', priceDelta: '', stockId: '', asksTagText: false },
+          { id: 'c2', label: '출력 화분', priceDelta: '7000', stockId: '', asksTagText: false },
         ],
       },
     ],
@@ -88,5 +91,45 @@ describe('ProductExtrasSection 옵션 재고 연결', () => {
     });
     const alerts = collect(tree).filter((element) => element.props.children === '옵션 재고를 불러오지 못했어요.');
     expect(alerts).toHaveLength(1);
+  });
+});
+
+describe('ProductExtrasSection 문구 택', () => {
+  const HINT = '고객이 결제할 때 화분마다 큰 줄 10자, 작은 줄 20자를 적어요.';
+  const draw = (extras: ProductExtrasForm, onChange = vi.fn()) => {
+    const elements = collect(ProductExtrasSection({ extras, category: 'orchid', onChange }));
+    return {
+      onChange,
+      elements,
+      boxes: elements.filter((element) => element.props.label === '화분마다 택 문구 받기'),
+      hints: elements.filter((element) => element.props.children === HINT),
+    };
+  };
+
+  it('선택지마다 꺼진 체크를 그리고, 켜면 그 선택지에만 넣고 안내를 보인다', () => {
+    const before = draw(extrasWithPot());
+    expect(before.boxes.map((box) => box.props.checked)).toEqual([false, false]);
+    expect(before.hints).toHaveLength(0);
+
+    before.boxes[1].props.onCheckedChange?.(true);
+    const next = before.onChange.mock.calls[0][0] as ProductExtrasForm;
+    expect(next.options[0].choices.map((choice) => choice.asksTagText)).toEqual([false, true]);
+
+    const after = draw(next);
+    expect(after.boxes.map((box) => box.props.checked)).toEqual([false, true]);
+    expect(after.hints).toHaveLength(1);
+  });
+
+  it('새 선택지와 새 묶음은 꺼진 채로 만든다', () => {
+    const { elements, onChange } = draw(extrasWithPot());
+    const buttons = elements.filter((element) => element.props.onClick);
+    for (const label of ['+ 선택지', '+ 옵션 묶음 추가']) {
+      buttons
+        .find((button) => collect(button).some((child) => child.props.children === label))
+        ?.props.onClick?.();
+    }
+    const [withChoice, withGroup] = onChange.mock.calls.map(([form]) => form as ProductExtrasForm);
+    expect(withChoice.options[0].choices[2].asksTagText).toBe(false);
+    expect(withGroup.options[1].choices[0].asksTagText).toBe(false);
   });
 });

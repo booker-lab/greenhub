@@ -1294,6 +1294,119 @@ describe('회차 포장 라벨 목록(getRoundPackageLabels)', () => {
   );
 });
 
+describe('회차 문구 택 목록(getRoundTagTexts)', () => {
+  const base = { storeId: 'store-1', roundId: 'round-1', status: 'ACCEPTED', buyerName: '김손님' };
+  const tag = (main: string, sub = '') => ({ main, sub });
+  const itemOf = (productName: string, tagTexts?: unknown) => ({
+    productName,
+    quantity: Array.isArray(tagTexts) ? tagTexts.length : 1,
+    ...(tagTexts === undefined ? {} : { tagTexts }),
+  });
+  const tagged = [itemOf('빅립', [tag('빼는 주문')])];
+  const records: RecordMap = {
+    'stores/store-1': { ownerId: 'seller-1' },
+    'stores/store-2': { ownerId: 'seller-2' },
+    'orders/o-second': {
+      ...base,
+      orderNumber: '20270117-000002',
+      status: 'PREPARING',
+      orderItems: [itemOf('만천홍', [{ main: '사랑해요' }])],
+    },
+    'orders/o-first': {
+      ...base,
+      orderNumber: '20270117-000001',
+      deliveryPhone: '01012345678',
+      deliveryAddress: { address: '경기도 이천시 어딘가 1', addressDetail: '101동 1001호' },
+      orderItems: [
+        itemOf('빅립', [tag('축하합니다', '엄마'), tag('고마워요')]),
+        itemOf('택 없는 난'),
+        itemOf('풍란', [tag('개업')]),
+      ],
+    },
+    'orders/o-no-tag': { ...base, orderNumber: '20270117-000003', orderItems: [itemOf('빅립')] },
+    'orders/o-broken': { ...base, orderItems: [itemOf('빅립', [{ sub: '큰 줄 없음' }])] },
+    'orders/o-pending': { ...base, status: 'PENDING', orderItems: tagged },
+    'orders/o-cancelled': { ...base, status: 'CANCELLED', orderItems: tagged },
+    'orders/o-closed': { ...base, status: 'CLOSED_UNDELIVERED', orderItems: tagged },
+    'orders/o-cancelling': {
+      ...base,
+      orderItems: tagged,
+      cancellation: { status: 'REFUNDING' },
+    },
+    'orders/o-other-round': { ...base, roundId: 'round-2', orderItems: tagged },
+    'orders/o-other-store': { ...base, storeId: 'store-2', orderItems: tagged },
+  };
+  const service = () => new OrdersQueryService(makeFirestore(records) as never);
+
+  it.each(['seller', 'admin'] as const)(
+    '%s에게 유효 주문의 택을 주문번호·상품·화분 순으로, 출력에 필요한 칸만 준다',
+    async (role) => {
+      const rows = await service().getRoundTagTexts(
+        'store-1',
+        'round-1',
+        requester(`${role}-1`, role),
+      );
+
+      const first = { orderId: 'o-first', orderNumber: '20270117-000001' };
+      expect(rows).toEqual([
+        { ...first, productName: '빅립', potNumber: 1, potCount: 4, main: '축하합니다', sub: '엄마' },
+        { ...first, productName: '빅립', potNumber: 2, potCount: 4, main: '고마워요', sub: '' },
+        { ...first, productName: '풍란', potNumber: 4, potCount: 4, main: '개업', sub: '' },
+        {
+          orderId: 'o-second',
+          orderNumber: '20270117-000002',
+          productName: '만천홍',
+          potNumber: 1,
+          potCount: 1,
+          main: '사랑해요',
+          sub: '',
+        },
+      ]);
+    },
+  );
+
+  it('화분 번호는 포장 목록의 화분을 차례로 센 번호(받는 집 라벨의 번호)와 같다', async () => {
+    const seller = requester('seller-1', 'seller');
+    const packing = await service().getRoundPackingList('store-1', 'round-1', seller);
+    const labelled = packing
+      .filter((row) => !row.cancelling)
+      .flatMap(({ orderId, items }) => {
+        const pots = items.flatMap(({ quantity, tagTexts }) =>
+          Array.from({ length: quantity }, (_, index) => tagTexts?.[index]?.main),
+        );
+        return pots.map((main, index) => `${orderId} ${index + 1}/${pots.length} ${main}`);
+      })
+      .filter((line) => !line.endsWith('undefined'));
+
+    const tags = await service().getRoundTagTexts('store-1', 'round-1', seller);
+    expect(
+      tags.map(({ orderId, potNumber, potCount, main }) => {
+        return `${orderId} ${potNumber}/${potCount} ${main}`;
+      }),
+    ).toEqual(labelled);
+    expect(labelled).toHaveLength(4);
+  });
+
+  it.each([
+    ['다른 가게 판매자', requester('seller-2', 'seller')],
+    ['기사', requester('driver-1', 'driver')],
+    ['소비자', requester('consumer-1', 'consumer')],
+  ])('%s는 볼 수 없다', async (_label, who) => {
+    await expect(service().getRoundTagTexts('store-1', 'round-1', who)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+  });
+
+  it.each([undefined, '', 'round/../x', ['round-1']])(
+    'roundId %p는 400으로 거절한다',
+    async (roundId) => {
+      await expect(
+        service().getRoundTagTexts('store-1', roundId, requester('seller-1', 'seller')),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    },
+  );
+});
+
 describe('회차 포장 목록(getRoundPackingList)', () => {
   const base = {
     storeId: 'store-1',
@@ -1380,6 +1493,24 @@ describe('회차 포장 목록(getRoundPackingList)', () => {
         ],
       },
     ]);
+  });
+
+  it('택 문구는 고른 상품에만 화분 순서대로 싣는다', async () => {
+    const [row] = await listOf({
+      'orders/o-1': {
+        ...base,
+        orderItems: [
+          { productName: '빅립', quantity: 2, tagTexts: [{ main: '축하', sub: '엄마' }, { main: '감사' }] },
+          { productName: '만천홍', quantity: 1 },
+        ],
+      },
+    });
+
+    expect(row.items[0].tagTexts).toEqual([
+      { main: '축하', sub: '엄마' },
+      { main: '감사', sub: '' },
+    ]);
+    expect(row.items[1]).not.toHaveProperty('tagTexts');
   });
 
   it('선물 주문은 받는 분 이름과 실제 배송지(deliveryAddress)의 동·호수를 준다', async () => {

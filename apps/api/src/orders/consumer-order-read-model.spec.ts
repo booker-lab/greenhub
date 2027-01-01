@@ -146,6 +146,28 @@ describe('손님 주문 응답에 싣는 칸', () => {
     expect(JSON.stringify(detail)).not.toContain(INTERNAL);
   });
 
+  it('택 문구는 상세와 목록에 화분 순서대로 싣고, 모양이 다르면 칸을 만들지 않는다', async () => {
+    const stored = storedOrder();
+    const [item] = stored.orderItems;
+    const read = async (tagTexts: unknown) => {
+      const orders = service({ ...stored, orderItems: [{ ...item, tagTexts }] });
+      const detail = await orders.getOrderById('order-1', consumer);
+      const [listed] = await orders.getMyOrders('consumer-1');
+      return [detail['orderItems'][0], listed['orderItems'][0]];
+    };
+
+    for (const shown of await read([
+      { main: '축하합니다', sub: '엄마', memo: INTERNAL },
+      { main: '사랑해요' },
+    ])) {
+      expect(shown.tagTexts).toEqual([
+        { main: '축하합니다', sub: '엄마' },
+        { main: '사랑해요', sub: '' },
+      ]);
+    }
+    for (const shown of await read([{ main: '' }])) expect(shown).not.toHaveProperty('tagTexts');
+  });
+
   it('배송 후 환불 기록은 사유·금액·시각만 싣고 메모와 처리자는 싣지 않는다', async () => {
     const detail = await service().getOrderById('order-1', consumer);
     const [listed] = await service().getMyOrders('consumer-1');
