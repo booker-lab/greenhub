@@ -372,6 +372,18 @@ describe('휴대폰 미리보기 앱 파일 바꿔 읽기', () => {
     );
   });
 
+  it('손님 앱이 바로 여는 배송 완료 사진은 가짜 API 주소로 바꿔 읽는다', () => {
+    const { withPhoneSources } = require('./phone-next.cjs');
+    const config = { module: { rules: [] } };
+    withPhoneSources(null, { photoOrigin: 'http://100.64.0.9:4301' })(config, {});
+    const [rule] = config.module.rules;
+    const file = 'apps/consumer/src/app/mypage/orders/[id]/_detail.ts';
+    assert.match(path.join(root, file), rule.test);
+    const next = rewriteSource(source(file), JSON.parse(rule.use[0].options));
+    // 앱이 주소를 읽는 줄이 바뀌면 사진이 다시 깨지므로, 바꿔 읽은 자리가 꼭 하나인지 본다.
+    assert.equal(next.split("'http://100.64.0.9:4301'").length, 2);
+  });
+
   it('주소가 바뀌면 빌드 캐시도 새것으로 알게 설정을 글자로 넘긴다', () => {
     const { withPhoneSources } = require('./phone-next.cjs');
     const config = { module: { rules: [] } };

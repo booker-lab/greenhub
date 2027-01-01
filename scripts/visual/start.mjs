@@ -332,6 +332,7 @@ Object.assign(env, {
     .join(' '),
   VISUAL_PHONE_PROD: phoneProd ? '1' : '',
   VISUAL_PHONE_STORAGE: phone ? JSON.stringify(phoneEmulator(host).storage) : '',
+  VISUAL_PHONE_PHOTO_ORIGIN: phone ? `http://${host}:${apiPort}` : '',
   VISUAL_PHONE_DIST: buildOnly ? PHONE_NEXT_DIST_DIR : '',
   VISUAL_GUARD_ALLOW: prod ? `${host},${PROD_API_HOST}` : host,
   VISUAL_GUARD_LOG: logs.guard,

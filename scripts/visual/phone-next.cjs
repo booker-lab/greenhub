@@ -30,8 +30,12 @@ const RUNTIME_CHECK_FILES =
 const EMULATOR_ADDRESS_FILES =
   /[\\/]apps[\\/][^\\/]+[\\/]src[\\/]lib[\\/](?:firebase|content-security-policy)\.ts$/;
 
-/** 앱의 webpack 설정 뒤에 에뮬레이터 주소와 실행 환경 값을 바꿔 읽는 규칙을 더한다. */
-function withPhoneSources(webpack, { emulator, prod }) {
+/** 사진 주소를 읽어 <img>로 바로 여는 앱 파일: 손님 앱의 주문 상세(배송 완료 사진). */
+const DIRECT_PHOTO_FILES =
+  /[\\/]apps[\\/]consumer[\\/]src[\\/]app[\\/]mypage[\\/]orders[\\/]\[id\][\\/]_detail\.ts$/;
+
+/** 앱의 webpack 설정 뒤에 에뮬레이터 주소·실행 환경 값·사진 주소를 바꿔 읽는 규칙을 더한다. */
+function withPhoneSources(webpack, { emulator, prod, photoOrigin }) {
   // 설정은 글자로 넘긴다. 객체로 넘기면 webpack 캐시가 값이 바뀐 것을 몰라 앞서 빌드한 옛 주소를 꺼내 쓴다.
   const use = (options) => [
     { loader: path.join(__dirname, 'phone-source-loader.cjs'), options: JSON.stringify(options) },
@@ -50,6 +54,13 @@ function withPhoneSources(webpack, { emulator, prod }) {
         test: RUNTIME_CHECK_FILES,
         enforce: 'pre',
         use: use({ development: true }),
+      });
+    }
+    if (photoOrigin) {
+      next.module.rules.push({
+        test: DIRECT_PHOTO_FILES,
+        enforce: 'pre',
+        use: use({ photoOrigin }),
       });
     }
     return next;
@@ -89,12 +100,13 @@ const OVERRIDES = [
         const prod = process.env.VISUAL_PHONE_PROD === '1';
         const emulator = process.env.VISUAL_PHONE_EMULATOR;
         const storage = process.env.VISUAL_PHONE_STORAGE;
+        const photoOrigin = process.env.VISUAL_PHONE_PHOTO_ORIGIN;
         return {
           ...config,
           distDir: prod ? process.env.VISUAL_PHONE_DIST || PHONE_PROD_DIST_DIR : PHONE_DIST_DIR,
           devIndicators: false,
-          ...(emulator || prod
-            ? { webpack: withPhoneSources(config.webpack, { emulator, prod }) }
+          ...(emulator || prod || photoOrigin
+            ? { webpack: withPhoneSources(config.webpack, { emulator, prod, photoOrigin }) }
             : {}),
           ...(storage ? { images: phoneImages(config.images, storage) } : {}),
           ...(prod ? phoneProdConfig(config) : {}),
