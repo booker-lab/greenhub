@@ -25,6 +25,7 @@ const state = (value: Partial<DetailPackageImport> = {}): DetailPackageImport =>
   pick: vi.fn(),
   confirm: vi.fn(),
   cancel: vi.fn(),
+  stop: vi.fn(),
   undo: vi.fn(),
   clear: vi.fn(),
   ...value,

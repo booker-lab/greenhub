@@ -20,9 +20,12 @@ const SOF0 = 0xc0;
 const frame = (width: number, height: number, marker = SOF0) =>
   segment(marker, [8, height >> 8, height & 0xff, width >> 8, width & 0xff, 1, 1, 0x11, 0]);
 const toBase64 = (bytes: number[]) => Buffer.from(bytes).toString('base64');
-/** 화소는 없고 표지만 있는 JPEG. before에는 크기 표지 앞에 올 표지를 넣는다. */
+/** 그림 자료의 시작(SOS)과 자료 한 바이트, 끝 표지(EOI) */
+const SCAN = segment(0xda, [1, 1, 0, 0, 63, 0]);
+const EOI = [0xff, 0xd9];
+/** 표지만 갖춘 JPEG. before에는 크기 표지 앞에 올 표지를 넣는다. */
 const jpeg = (width = 1400, height = 858, before: number[] = []) =>
-  toBase64([0xff, 0xd8, ...before, ...frame(width, height), 0xff, 0xd9]);
+  toBase64([0xff, 0xd8, ...before, ...frame(width, height), ...SCAN, 1, ...EOI]);
 const JPEG = jpeg();
 const photo = (kind: string, extra: Json = {}): Json => ({ kind, mime: 'image/jpeg', width: 1400, height: 858, base64: JPEG, ...extra });
 
@@ -48,10 +51,9 @@ const problem = (extra: Json = {}): DetailPackageProblem => {
 
 /** base64로 바꾸기 전 크기가 bytes인 JPEG 모양의 글자 */
 const jpegOf = (bytes: number) => {
-  const padding = (3 - (bytes % 3)) % 3;
-  const length = Math.ceil(bytes / 3) * 4;
-  const head = JPEG.replace(/=+$/, '').slice(0, -(JPEG.replace(/=+$/, '').length % 4) || undefined);
-  return head + 'A'.repeat(length - head.length - padding) + '='.repeat(padding);
+  const head = Buffer.from([0xff, 0xd8, ...frame(1400, 858), ...SCAN]);
+  const body = Buffer.alloc(bytes - head.length - EOI.length, 1);
+  return Buffer.concat([head, body, Buffer.from(EOI)]).toString('base64');
 };
 
 describe('상세페이지 꾸러미 읽기', () => {
@@ -257,8 +259,7 @@ describe('상세페이지 꾸러미 읽기', () => {
       ...[0xc4, 0xc8, 0xcc].map((marker) => [...SOI, ...frame(10, 10, marker), 0xff, 0xd9]),
       [...SOI, 0xff, 0xe0, 0, 0, ...frame(10, 10)],
       [...SOI, 1, ...frame(10, 10)],
-      [...SOI, ...frame(10, 10).slice(0, 8)],
-      [...SOI, ...frame(0, 10)],
+      [...SOI, ...frame(0, 10), ...SCAN, 1, ...EOI],
     ]) {
       expect(problem({ photos: [{ kind: 'whole', base64: toBase64(bytes) }] })).toEqual({
         reason: 'photo-not-jpeg',
@@ -267,12 +268,40 @@ describe('상세페이지 꾸러미 읽기', () => {
     }
   });
 
+  it('크기 표지 도중이나 그 뒤에서 잘린 사진은 JPEG가 아니다', () => {
+    const whole = [0xff, 0xd8, ...frame(10, 10), ...SCAN, 1, 2, 3, ...EOI];
+    const photos = (bytes: number[]) => ({ photos: [{ kind: 'whole', base64: toBase64(bytes) }] });
+    expect(read(photos(whole)).ok).toBe(true);
+    for (let length = 3; length < whole.length; length += 1) {
+      expect(problem(photos(whole.slice(0, length)))).toMatchObject({ reason: 'photo-not-jpeg' });
+    }
+    expect(problem({ photos: [{ kind: 'whole', base64: '/9j/wAALCAABAAE=' }] })).toMatchObject({
+      reason: 'photo-not-jpeg',
+    });
+    // 그림 자료 없이 끝나거나, 크기 표지에 적힌 길이가 성분 수와 맞지 않는 것도 온전하지 않다.
+    expect(read(photos([0xff, 0xd8, ...frame(10, 10), ...EOI])).ok).toBe(false);
+    expect(read(photos([0xff, 0xd8, ...frame(10, 10), ...SCAN, ...EOI])).ok).toBe(false);
+    const short = segment(SOF0, [8, 0, 10, 0, 10, 3, 1, 0x11, 0]);
+    expect(read(photos([0xff, 0xd8, ...short, ...SCAN, 1, ...EOI])).ok).toBe(false);
+  });
+
+  it('끝 표지 뒤에는 0으로 된 채움만 받는다', () => {
+    const whole = [0xff, 0xd8, ...frame(10, 10), ...SCAN, 1, ...EOI];
+    const photos = (bytes: number[]) => ({ photos: [{ kind: 'whole', base64: toBase64(bytes) }] });
+    for (const count of [1, 2, 3, 64]) {
+      expect(read(photos([...whole, ...Array(count).fill(0)])).ok).toBe(true);
+    }
+    expect(problem(photos([...whole, 0, 7]))).toMatchObject({ reason: 'photo-not-jpeg' });
+  });
+
   it('앞에 큰 표지(EXIF)나 채움 바이트가 있거나 점진 방식이어도 실제 크기를 읽는다', () => {
     const exif = segment(0xe1, Array.from({ length: 65_000 }, (_, index) => index % 256));
     const before = [...exif, ...exif, 0xff, 0xff];
     const camera = { kind: 'whole', base64: jpeg(2048, 1365, before) };
     expect(value({ photos: [camera] }).photos[0]).toMatchObject({ width: 2048, height: 1365 });
-    const progressive = toBase64([0xff, 0xd8, ...frame(900, 880, 0xc2), 0xff, 0xd9]);
+    const progressive = toBase64([
+      0xff, 0xd8, ...frame(900, 880, 0xc2), ...segment(0xc4, [0]), ...SCAN, 1, ...SCAN, 1, ...EOI,
+    ]);
     expect(value({ photos: [{ kind: 'whole', base64: progressive }] }).photos[0]).toMatchObject({
       width: 900,
       height: 880,

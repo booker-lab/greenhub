@@ -90,7 +90,13 @@ export function useDetailPackageImport({
 }: Options) {
   const isNew = mode === 'create';
   const [step, setStepState] = useState<'reading' | 'uploading' | null>(null);
-  const [asking, setAsking] = useState<{ job: ImportJob; productName: string; fileName: string } | null>(null);
+  const [asking, setAsking] = useState<{
+    /** 창을 만들 때의 작업 번호. 그 뒤 무효가 됐으면 창의 버튼은 아무것도 하지 않는다. */
+    run: number;
+    job: ImportJob;
+    productName: string;
+    fileName: string;
+  } | null>(null);
   const [failure, setFailure] = useState<DetailPackageFailure | null>(null);
   const [done, setDone] = useState<DetailPackageDone | null>(null);
   const [undone, setUndone] = useState(false);
@@ -144,7 +150,7 @@ export function useDetailPackageImport({
     const fileName = differentFlowerName(productName, job.value);
     if (fileName && productName !== job.confirmedName) {
       setStep(null);
-      setAsking({ job, productName, fileName });
+      setAsking({ run, job, productName, fileName });
       return;
     }
     if (job.urls) {
@@ -262,12 +268,16 @@ export function useDetailPackageImport({
     /** 상품명이 파일의 꽃 이름과 달라 먼저 묻는 중이면 두 이름 */
     asking: asking && { productName: asking.productName, fileName: asking.fileName },
     confirm: () => {
-      if (!asking) return;
-      setAsking(null);
+      if (asking?.run !== runRef.current) return;
+      // 번호를 새로 받아 같은 창의 버튼이 두 번 눌려도 한 번만 잇는다.
+      invalidate();
       void proceed(runRef.current, { ...asking.job, confirmedName: asking.productName });
     },
+    cancel: () => {
+      if (asking?.run === runRef.current) invalidate();
+    },
     /** 진행 중인 불러오기를 그만둔다. 이미 채운 것과 되돌리기는 그대로다. */
-    cancel: invalidate,
+    stop: invalidate,
     undo: () => {
       if (latest.current.busy) return;
       undoRef.current?.();

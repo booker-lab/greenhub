@@ -75,6 +75,7 @@ export default function AdminVarietiesClient() {
     selectedId,
     form,
     busy: saving,
+    asking: guard.asking,
     leave: guard.leave,
     openVariety: (variety) => {
       setSelectedId(variety.id);
@@ -90,11 +91,13 @@ export default function AdminVarietiesClient() {
 
   const handleSelect = (variety: Variety) => {
     if (variety.id === selectedId) return;
+    // 확인 창이 뜨기 전에 멈춰야 읽기를 마친 파일이 창의 할 일을 바꾸지 않는다.
+    const stopped = detailPackage.stop();
     guard.leave(() => {
       setSelectedId(variety.id);
       fillForm(variety);
       setSaveError(null);
-      detailPackage.clear();
+      detailPackage.clear(stopped);
     });
   };
 

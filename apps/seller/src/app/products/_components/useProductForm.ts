@@ -261,7 +261,7 @@ export function useProductForm({
       };
     }
 
-    detailPackage.cancel();
+    detailPackage.stop();
     setSubmitting(true);
     setError(null);
     try {

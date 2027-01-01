@@ -52,7 +52,8 @@ describe('AdminVarietiesClient 배선', () => {
     expect(source).toContain('leave: guard.leave');
     expect(source).toContain('onPick={detailPackage.pick}');
     expect(source).toContain('disabled={loading || error !== null || saving || detailPackage.reading}');
-    expect(source.match(/detailPackage\.clear\(\)/g)).toHaveLength(2);
+    expect(source).toMatch(/if \(selectedIdRef\.current === selected\.id\) fillForm\(saved\);\s+detailPackage\.clear\(\);/);
+    expect(source).toContain('detailPackage.clear(stopped);');
   });
 
   it('페이지는 클라이언트를 동적 로드한다', () => {

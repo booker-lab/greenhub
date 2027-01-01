@@ -279,35 +279,46 @@ function byteAt(base64: string, index: number): number {
   return ((high << (shift + 2)) | (low >> (4 - shift))) & 0xff
 }
 
+/** JPEG가 끝 표지(FF D9)로 끝나는 자리. 뒤에 0으로 된 채움이 붙은 것은 받고, 그렇지 않으면 -1이다. */
+function jpegEnd(base64: string, size: number): number {
+  let end = size
+  while (byteAt(base64, end - 1) === 0) end -= 1
+  return byteAt(base64, end - 2) === 0xff && byteAt(base64, end - 1) === 0xd9 ? end - 2 : -1
+}
+
 /**
- * JPEG의 표지를 차례로 건너뛰어 크기 표지(SOF)에 적힌 가로·세로를 읽는다.
- * 화소가 시작되기 전에 크기 표지가 없거나 표지가 끊겼으면 null이다. 회전 정보(EXIF)는 보지 않는다.
+ * JPEG의 표지를 차례로 건너뛰어 크기 표지(SOF)에 적힌 가로·세로를 읽는다. 회전 정보(EXIF)는 보지 않는다.
+ * 크기 표지, 그림 자료의 시작(SOS), 끝 표지가 차례로 온전히 있어야 한다. 잘렸거나 빠졌으면 null이다.
  */
-function readJpegSize(base64: string): { width: number; height: number } | null {
-  const uint16At = (index: number) => {
-    const high = byteAt(base64, index)
-    const low = byteAt(base64, index + 1)
-    return high < 0 || low < 0 ? -1 : high * 256 + low
-  }
+function readJpegSize(base64: string, bytes: number): { width: number; height: number } | null {
+  const uint16At = (index: number) => byteAt(base64, index) * 256 + byteAt(base64, index + 1)
+  const end = jpegEnd(base64, bytes)
+  let size: { width: number; height: number } | null = null
   let index = 2
-  while (byteAt(base64, index) === 0xff) {
+  while (index + 4 <= end && byteAt(base64, index) === 0xff) {
     const marker = byteAt(base64, index + 1)
     // 표지 앞에는 채움 바이트(FF)가 더 올 수 있다.
     if (marker === 0xff) {
       index += 1
       continue
     }
-    // 화소 시작(SOS)·끝(EOI)이 먼저 나오거나, 이 자리에 올 수 없는 표지다.
-    if (marker < 0xc0 || (marker >= 0xd0 && marker <= 0xda)) return null
+    // 길이가 없는 표지는 그림 자료가 시작되기 전에 올 수 없다.
+    if (marker < 0xc0 || (marker >= 0xd0 && marker <= 0xd9)) return null
     const length = uint16At(index + 2)
-    if (length < 2) return null
+    const next = index + 2 + length
+    if (length < 2 || next > end) return null
+    // 그림 자료가 한 바이트라도 있어야 한다.
+    if (marker === 0xda) return next < end ? size : null
     // C0~CF 가운데 C4(허프만 표)·C8(예약)·CC(산술 부호화 조건)는 크기 표지가 아니다.
     if (marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
       const height = uint16At(index + 5)
       const width = uint16At(index + 7)
-      return length >= 8 && width > 0 && height > 0 ? { width, height } : null
+      // 길이는 색 성분마다 3바이트씩 늘어난다.
+      if (length < 11 || length !== 8 + byteAt(base64, index + 9) * 3) return null
+      if (width === 0 || height === 0) return null
+      size = { width, height }
     }
-    index += 2 + length
+    index = next
   }
   return null
 }
@@ -331,10 +342,11 @@ function readPhoto(value: unknown, index: number, unknown: string[]): DetailPack
   ) {
     fail({ reason: 'photo-not-jpeg', field: path })
   }
-  if ((base64.length / 4) * 3 - padding > DETAIL_PACKAGE_PHOTO_MAX_BYTES) {
+  const bytes = (base64.length / 4) * 3 - padding
+  if (bytes > DETAIL_PACKAGE_PHOTO_MAX_BYTES) {
     fail({ reason: 'photo-too-large', field: path })
   }
-  const size = readJpegSize(base64)
+  const size = readJpegSize(base64, bytes)
   if (!size) fail({ reason: 'photo-not-jpeg', field: path })
   if (Math.max(size.width, size.height) > DETAIL_PACKAGE_PHOTO_MAX_EDGE) {
     fail({ reason: 'photo-too-long-edge', field: path })

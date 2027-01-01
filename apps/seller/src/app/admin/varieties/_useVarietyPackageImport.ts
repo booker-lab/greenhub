@@ -24,9 +24,12 @@ export interface VarietyPackageDone {
   note: string | null;
 }
 
+const STOPPED_MESSAGE = '다른 것을 고르는 동안 불러오기를 멈췄어요. 파일을 다시 골라 주세요.';
+
 /**
  * 상세페이지 파일로 도감 칸을 채운다. 파일의 품종 이름으로 품종을 스스로 고르고, 사진은 쓰지 않는다.
- * 쓰던 글이 있으면 나가기 확인을 거치고, 저장은 사람이 누른다.
+ * 쓰던 글을 두고 다른 품종으로 옮겨 가야 하면 나가기 확인을 거친다. 이미 고른 품종이면 되돌리기가 쓰던 글을
+ * 되살리므로 묻지 않는다. 저장은 사람이 누른다.
  *
  * 파일을 고른 때부터 다 채울 때까지가 한 작업이다. 저장·다른 품종·화면 떠나기·새 파일이 앞 작업을 무효로
  * 만들고, 무효가 된 작업은 늦게 끝나도 아무것도 바꾸지 않는다.
@@ -36,6 +39,7 @@ export function useVarietyPackageImport({
   selectedId,
   form,
   busy,
+  asking,
   leave,
   openVariety,
   setForm,
@@ -47,22 +51,30 @@ export function useVarietyPackageImport({
   form: VarietyDogamForm | null;
   /** 저장하는 중인지. 이 동안에는 불러오지 않는다. */
   busy: boolean;
+  /** 나가기 확인 창이 떠 있는지. 이때 leave를 부르면 창이 할 일이 바뀐다. */
+  asking: boolean;
   /** 쓰던 글이 있으면 먼저 묻는다. */
   leave: (action: () => void) => void;
   /** 품종을 고르고 저장된 값으로 칸을 채운다. */
   openVariety: (variety: Variety) => void;
   setForm: Dispatch<SetStateAction<VarietyDogamForm | null>>;
 }) {
-  const [reading, setReading] = useState(false);
+  const [reading, setReadingState] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [done, setDone] = useState<VarietyPackageDone | null>(null);
   const [undone, setUndone] = useState(false);
   const undoRef = useRef<(() => void) | null>(null);
   // 파일을 읽는 사이 저장하거나 글을 고칠 수 있어, 채울 때는 그 순간의 값을 본다.
-  const latest = useRef({ varieties, selectedId, form, busy, leave, openVariety });
-  latest.current = { varieties, selectedId, form, busy, leave, openVariety };
+  const latest = useRef({ varieties, selectedId, form, busy, asking, leave, openVariety });
+  latest.current = { varieties, selectedId, form, busy, asking, leave, openVariety };
   /** 지금 작업의 번호. 바뀌면 앞 작업은 무효다. */
   const runRef = useRef(0);
+  const readingRef = useRef(false);
+
+  function setReading(next: boolean) {
+    readingRef.current = next;
+    setReadingState(next);
+  }
 
   function cancel() {
     runRef.current += 1;
@@ -82,6 +94,11 @@ export function useVarietyPackageImport({
     const result = await readDetailPackageFile(file);
     if (run !== runRef.current) return;
     setReading(false);
+    if (latest.current.asking) {
+      cancel();
+      setFailure(STOPPED_MESSAGE);
+      return;
+    }
     if (!result.ok) {
       setFailure(result.message);
       return;
@@ -107,7 +124,7 @@ export function useVarietyPackageImport({
       return;
     }
     const { id } = found[0];
-    latest.current.leave(() => {
+    const fill = () => {
       if (run !== runRef.current) return;
       const now = latest.current;
       const variety = now.varieties.find((item) => item.id === id) ?? found[0];
@@ -125,7 +142,9 @@ export function useVarietyPackageImport({
         filled: varietyDogamPatchLabels(patch),
         note: unknownFieldsMessage(value.unknownFields),
       });
-    });
+    };
+    if (latest.current.selectedId === id) fill();
+    else latest.current.leave(fill);
   }
 
   return {
@@ -142,11 +161,18 @@ export function useVarietyPackageImport({
     },
     /** 진행 중인 불러오기를 그만둔다. 이미 채운 것과 되돌리기는 그대로다. */
     cancel,
-    /** 저장을 마치거나 다른 품종을 고르면 되돌릴 것이 없다. */
-    clear: () => {
+    /** 다른 품종을 누르면 읽던 파일을 버리고 알린다. 읽는 중이 아니었으면 null이다. */
+    stop: (): string | null => {
+      const message = readingRef.current ? STOPPED_MESSAGE : null;
+      cancel();
+      if (message) setFailure(message);
+      return message;
+    },
+    /** 저장을 마치거나 다른 품종을 고르면 되돌릴 것이 없다. 남길 안내가 있으면 넘긴다. */
+    clear: (message: string | null = null) => {
       cancel();
       undoRef.current = null;
-      setFailure(null);
+      setFailure(message);
       setDone(null);
       setUndone(false);
     },

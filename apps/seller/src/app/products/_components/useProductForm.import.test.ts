@@ -31,7 +31,7 @@ const { defaultForm } = await import('./productForm.types');
 const { extrasFromProduct } = await import('./productExtras');
 
 // 가로·세로 1px이라고 적힌, 표지만 있는 JPEG
-const JPEG = '/9j/wAALCAABAAEBAREA/9k=';
+const JPEG = '/9j/wAALCAABAAEBAREA/9oACAEBAAA/AAH/2Q==';
 const LISA = {
   format: 'greenlove.detail-package',
   version: 1,
@@ -180,7 +180,7 @@ describe('상품 화면의 상세페이지 파일 불러오기', () => {
       hasVarietyText: true,
     });
     const [file] = mocks.upload.mock.calls[0] as [File];
-    expect([file.type, file.size]).toEqual(['image/jpeg', 17]);
+    expect([file.type, file.size]).toEqual(['image/jpeg', 28]);
   });
 
   it('상품 수정: 파일에 없는 칸과 이미 고른 품종은 그대로 둔다', async () => {
@@ -367,6 +367,35 @@ describe('상품 화면의 상세페이지 파일 불러오기', () => {
       expect(draw().detailPackage.asking !== null).toBe(asks);
       expect(draw().detailPackage.done !== null).toBe(!asks);
     }
+  });
+
+  it('무효가 된 확인 창의 버튼을 늦게 눌러도 앞 작업을 되살리거나 새 작업을 멈추지 않는다', async () => {
+    open('edit', { ...saved(), name: '만천홍' });
+    const old = (await pick({ ...LISA, product: { name: '리사', colors: ['레드'] } })).detailPackage;
+    // 초기화·다른 상품처럼 작업이 무효가 된 뒤
+    draw().detailPackage.clear();
+    old.confirm();
+    await Promise.resolve();
+    expect(draw().detailPackage.step).toBeNull();
+    expect(mocks.upload).not.toHaveBeenCalled();
+    // 새 파일의 확인 창이 떠 있을 때
+    await pick({ ...LISA, product: { name: '장미', colors: ['골드'] } });
+    old.confirm();
+    old.cancel();
+    expect(draw().detailPackage.asking?.fileName).toBe('장미');
+    expect(mocks.upload).not.toHaveBeenCalled();
+    draw().detailPackage.confirm();
+    await vi.waitFor(() => expect(draw().detailPackage.done).not.toBeNull());
+    expect(draw().form.selection.colors).toEqual(['골드']);
+  });
+
+  it('불러오기를 두 번 눌러도 사진을 한 번만 올린다', async () => {
+    open('edit', { ...saved(), name: '만천홍' });
+    const { detailPackage } = await pick(LISA);
+    detailPackage.confirm();
+    detailPackage.confirm();
+    await vi.waitFor(() => expect(draw().detailPackage.done).not.toBeNull());
+    expect(mocks.upload).toHaveBeenCalledTimes(2);
   });
 
   it('품종은 채우는 순간에 비어 있을 때만 고른다', async () => {

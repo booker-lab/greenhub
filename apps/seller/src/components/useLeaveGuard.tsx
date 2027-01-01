@@ -33,6 +33,8 @@ export function inAppLinkTarget(
 export function useLeaveGuard(unsaved: boolean): {
   leave: (action: () => void) => void;
   dialog: ReactNode;
+  /** 나갈지 묻는 창이 떠 있는지. 늦게 끝난 일이 leave를 불러 창의 할 일을 바꾸지 않게 볼 때 쓴다. */
+  asking: boolean;
 } {
   const router = useRouter();
   const [pending, setPending] = useState<(() => void) | null>(null);
@@ -60,6 +62,7 @@ export function useLeaveGuard(unsaved: boolean): {
   }, [unsaved, router]);
 
   return {
+    asking: pending !== null,
     leave: (action) => {
       if (unsaved) setPending(() => action);
       else action();
