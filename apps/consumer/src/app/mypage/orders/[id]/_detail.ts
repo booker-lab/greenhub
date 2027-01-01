@@ -97,7 +97,9 @@ export interface OrderDetailView {
   items: DetailItem[];
   deliveryHold: DeliveryHoldView | null;
   deliveryPhotoUrl: string | null;
-  redeliveryPayment: RedeliveryPaymentActionability;
+  redeliveryPayment: RedeliveryPaymentActionability & { onHold: boolean };
+  /** 결제 확인이 멈췄다. 서버가 true를 줄 때만이고, 이전 API 응답(필드 없음)은 false다. */
+  paymentOnHold: boolean;
   canRequestCancellation: boolean;
   /** 고객 사유 종결(CLOSED_UNDELIVERED) 주문만 있다. 기록이 없거나 모양이 다르면 null. */
   customerFaultClosure: CustomerFaultClosureView | null;
@@ -407,7 +409,11 @@ export function readOrderDetail(value: unknown, requestedOrderId: string): Order
     items: items ?? [],
     deliveryHold,
     deliveryPhotoUrl: rawPhotoUrl,
-    redeliveryPayment,
+    redeliveryPayment: {
+      ...redeliveryPayment,
+      onHold: isRecord(value.redeliveryPayment) && value.redeliveryPayment.onHold === true,
+    },
+    paymentOnHold: value.paymentOnHold === true,
     canRequestCancellation: isRoundOrder
       ? ROUND_CANCELLABLE_STATUSES.has(status)
       : status === 'RECRUITING',

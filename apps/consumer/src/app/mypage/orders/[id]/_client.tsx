@@ -20,7 +20,7 @@ import {
   useOrderStatus,
 } from '@/hooks/useOrderStatus';
 import { getApiBaseUrl } from '@/lib/api-base-url';
-import { isCheckoutAttemptEndedRejection } from '@/lib/checkout-attempt';
+import { isCheckoutAttemptEndedRejection, isPaymentOnHoldRejection } from '@/lib/checkout-attempt';
 import { orderCancelConfirmContent } from '@/lib/confirm-dialog-content';
 import { formatCancelReason } from '@/lib/order-cancel-reason';
 import {
@@ -59,7 +59,11 @@ import {
   orderReceiptFailureMessage,
   readOrderReceiptUrl,
 } from '@/lib/order-receipt';
-import { isPaymentPendingOrder, orderDetailPendingPaymentGuide } from '@/lib/order-pending-payment';
+import {
+  isPaymentPendingOrder,
+  orderDetailPendingPaymentGuide,
+  PAYMENT_ON_HOLD_NOTICE,
+} from '@/lib/order-pending-payment';
 import {
   customerRedeliveryPaymentReturn,
   REDELIVERY_PAYMENT_NEEDS_SUPPORT_MESSAGE,
@@ -543,9 +547,11 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) {
         setResumeMessage(
-          isCheckoutAttemptEndedRejection(response.status, body)
-            ? RESUME_PAYMENT_ENDED_MESSAGE
-            : RESUME_PAYMENT_NOT_STARTED_MESSAGE,
+          isPaymentOnHoldRejection(response.status, body)
+            ? PAYMENT_ON_HOLD_NOTICE
+            : isCheckoutAttemptEndedRejection(response.status, body)
+              ? RESUME_PAYMENT_ENDED_MESSAGE
+              : RESUME_PAYMENT_NOT_STARTED_MESSAGE,
         );
         // 끝난 주문이면 최신 상태(자동 취소 등)를 다시 읽어 안내를 바꾼다.
         if (response.status === 409) void refetch().catch(() => undefined);
@@ -1097,9 +1103,13 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const currentStep =
     detail.status === 'REVIEWED' ? steps.length : Math.max(0, steps.indexOf(detail.status));
   const paymentIsDone = detail.redeliveryPayment.paid;
-  // 재배송비 칸. 취소 중이면 배송이 다시 시작되지 않으므로 고객센터 확인 안내가 필요한 주문에만 보인다.
+  // 재배송비를 결제했지만 확인이 멈췄다. 결제 버튼과 결제를 재촉하는 안내를 모두 뺀다.
+  const redeliveryOnHold = detail.redeliveryPayment.onHold;
+  // 재배송비 칸. 취소 중이면 배송이 다시 시작되지 않으므로 고객센터 확인 안내나 다시 결제하지 말라는 안내가 필요한
+  // 주문에만 보인다.
   const showRedeliveryFee =
-    detail.redeliveryPayment.required && (!cancelling || detail.redeliveryPayment.requiresRecovery);
+    detail.redeliveryPayment.required &&
+    (!cancelling || detail.redeliveryPayment.requiresRecovery || redeliveryOnHold);
   const deliveryWatchNote = orderDeliveryWatchNote({
     watching: isDeliveryWatchStatus(detail.status),
     isStaleRead,
@@ -1121,7 +1131,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     deliveryMethod: detail.deliveryMethod,
     status: displayStatus,
     deliveryHold: detail.deliveryHold,
-    redeliveryPaid: paymentIsDone,
+    redeliveryPaid: paymentIsDone || redeliveryOnHold,
     // 고객 사유 종결 기능이 꺼져 있으면(API customerFaultClosureEnabled가 true가 아님) 알리지 않는다.
     closureEnabled: detail.customerFaultClosureEnabled,
   });
@@ -1185,7 +1195,18 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         </p>
       </div>
 
-      {pendingPaymentGuide && (
+      {detail.paymentOnHold && (
+        <div
+          className="mb-5 rounded-[var(--radius)] bg-[var(--color-surface-muted)] p-4"
+          data-testid="order-payment-on-hold"
+        >
+          <p className="m-0 text-sm" style={{ fontWeight: 'var(--fw-bold)' }}>
+            {PAYMENT_ON_HOLD_NOTICE}
+          </p>
+        </div>
+      )}
+
+      {pendingPaymentGuide && !detail.paymentOnHold && (
         <div
           className="mb-5 rounded-[var(--radius)] bg-[var(--color-surface-muted)] p-4"
           data-testid="order-pending-payment"
@@ -1318,6 +1339,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         storeId={detail.storeId}
         status={detail.status}
         isRoundOrder={detail.isRoundOrder}
+        paymentOnHold={detail.paymentOnHold}
         items={detail.items}
         extras={readOrderBenchmarkExtras(order)}
       />
@@ -1405,12 +1427,18 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                     재배송비 결제가 완료됐어요. 배송이 다시 시작되기를 기다리고 있어요.
                   </p>
                 )}
-                {!paymentIsDone && detail.redeliveryPayment.requiresRecovery && (
+                {redeliveryOnHold && (
+                  <p className="m-0 text-sm" style={{ fontWeight: 'var(--fw-bold)' }}>
+                    {PAYMENT_ON_HOLD_NOTICE}
+                  </p>
+                )}
+                {!paymentIsDone && !redeliveryOnHold && detail.redeliveryPayment.requiresRecovery && (
                   <p className="m-0 text-sm" style={{ color: 'var(--color-danger)' }}>
                     {REDELIVERY_PAYMENT_NEEDS_SUPPORT_MESSAGE}
                   </p>
                 )}
                 {!paymentIsDone &&
+                  !redeliveryOnHold &&
                   !detail.redeliveryPayment.requiresRecovery &&
                   detail.redeliveryPayment.canPay && (
                     <>
@@ -1498,10 +1526,12 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
           <p className="m-0 mb-3 text-sm">
             {!detail.isRoundOrder
               ? '모집 중인 공동구매 참여를 취소할 수 있어요.'
-              : isPaymentPendingOrder(detail.status)
-                ? // 결제를 마치지 않은 시도는 환불할 결제가 없으므로 환불 약속을 하지 않는다(UX 감사 C-06).
-                  '결제를 마치지 않은 주문이에요. 필요 없으면 지금 취소할 수 있어요.'
-                : '주문 마감 전까지 취소할 수 있어요. 결제한 수단으로 환불돼요.'}
+              : detail.paymentOnHold
+                ? '필요 없으면 지금 취소할 수 있어요.'
+                : isPaymentPendingOrder(detail.status)
+                  ? // 결제를 마치지 않은 시도는 환불할 결제가 없으므로 환불 약속을 하지 않는다(UX 감사 C-06).
+                    '결제를 마치지 않은 주문이에요. 필요 없으면 지금 취소할 수 있어요.'
+                  : '주문 마감 전까지 취소할 수 있어요. 결제한 수단으로 환불돼요.'}
           </p>
           {isStaleRead && <p className="m-0 mb-3 text-sm">{ORDER_DETAIL_STALE_MESSAGE}</p>}
           {cancelOutcome.kind === 'reconciling' && (
@@ -1526,6 +1556,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
           orderNumber: detail.orderNumber,
           isRoundOrder: detail.isRoundOrder,
           paymentPending: isPaymentPendingOrder(detail.status),
+          paymentOnHold: detail.paymentOnHold,
           totalAmount: detail.totalAmount,
           productNames: detail.items.map((item) => item.productName),
         })}

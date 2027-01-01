@@ -38,6 +38,8 @@ export interface OrderCancelConfirmInput {
   isRoundOrder: boolean;
   /** 결제를 마치지 않은 주문(결제 확인 중)이면 true. 환불할 결제가 없다. */
   paymentPending: boolean;
+  /** 결제 확인이 멈춘 주문이면 true. 결제 전이라고도, 환불된다고도 하지 않는다. */
+  paymentOnHold?: boolean;
   totalAmount: number;
   productNames: readonly unknown[];
 }
@@ -57,7 +59,9 @@ export function orderCancelConfirmContent(input: OrderCancelConfirmInput): Confi
   const orderNumber = clean(input.orderNumber);
   const products = summarizeProductNames(input.productNames);
   const flow: ConfirmRow[] = [];
-  if (input.paymentPending) {
+  if (input.paymentOnHold) {
+    flow.push({ label: '결제', value: '결제를 확인하고 있어요' });
+  } else if (input.paymentPending) {
     // 결제를 마치지 않은 주문은 환불을 약속하지 않는다.
     flow.push({ label: '결제', value: '결제 전 주문이에요' });
   } else if (Number.isSafeInteger(input.totalAmount) && input.totalAmount >= 0) {

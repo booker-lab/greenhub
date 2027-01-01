@@ -108,3 +108,16 @@ export function isCheckoutAttemptEndedRejection(status: number, body: unknown): 
     (body as { code?: unknown }).code === CHECKOUT_ATTEMPT_ENDED_CODE
   );
 }
+
+// API `PAYMENT_ON_HOLD_CODE`와 같은 문자열이다.
+const PAYMENT_ON_HOLD_CODE = 'PAYMENT_ON_HOLD';
+
+/** 손님은 결제했지만 서버가 확정을 멈춘 주문·재배송비라는 거절인지(409 + 코드). 다시 결제하면 이중 결제가 된다. */
+export function isPaymentOnHoldRejection(status: number, body: unknown): boolean {
+  return (
+    status === 409 &&
+    typeof body === 'object' &&
+    body !== null &&
+    (body as { code?: unknown }).code === PAYMENT_ON_HOLD_CODE
+  );
+}

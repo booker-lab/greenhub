@@ -22,6 +22,7 @@ import {
   isLegalGatedFeatureEnabled,
 } from '../config/runtime-config';
 import { FirestoreService } from '../firestore/firestore.service';
+import { isPaymentHeld } from '../payments/_lib/payment-context-hold';
 import { OrderChargePaymentService } from '../payments/order-charge-payment.service';
 import { timestampMillis } from '../sale-rounds/sale-round-state.contract';
 import { SettlementsService } from '../settlements/settlements.service';
@@ -32,6 +33,7 @@ import {
   isCurrentRedeliveryChargeLinked,
   isCurrentRedeliveryPaymentRequired,
   isDeliveryHoldUnresolved,
+  isUnpayableCancelledCharge,
 } from './redelivery-resume-gate';
 
 type OrderRecord = Record<string, any>;
@@ -165,7 +167,7 @@ export function decideCustomerFaultClosure(
  *   직접 물어 결제되지 않았음을 확인한다. 종결 뒤 결제는 order-charge-payment의 "필요 없어진 결제" 경로가
  *   자동 환불한다).
  * - PAID: 재배송을 해야 하므로 종결 불가.
- * - 연결 손상·청구 없음(링크만 있음)·REFUNDED·MISMATCHED·알 수 없는 값: 운영 확인.
+ * - 결제 확인이 멈춘 청구·연결 손상·청구 없음(링크만 있음)·REFUNDED·MISMATCHED·알 수 없는 값: 운영 확인.
  */
 function classifyCharge(
   order: OrderRecord,
@@ -184,6 +186,10 @@ function classifyCharge(
     return 'NEEDS_REVIEW';
   }
   if (charge.data['refundedAt']) return 'NEEDS_REVIEW';
+  // 멈춘 결제는 손님 돈이 잡혀 있다. 확인이 끝나기 전에 환불 없이 종결하지 않는다.
+  if (isPaymentHeld(charge.data)) return 'NEEDS_REVIEW';
+  // 결제사에서 취소된 청구로는 다시 결제할 수 없으므로 진행 중인 결제가 없다.
+  if (isUnpayableCancelledCharge(charge.data)) return 'ALLOWED';
   switch (charge.data['status']) {
     case 'PAID':
       return 'PAID';

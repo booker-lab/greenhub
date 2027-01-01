@@ -280,7 +280,7 @@ describe('웹훅 밖 재배송비 확인(reconcilePendingCharges)', () => {
     expect(occ.getData('orderCharges/c-young')).toMatchObject({ status: 'PENDING' });
   });
 
-  it.each(['CANCELLED', 'PARTIAL_CANCELLED', 'VIRTUAL_ACCOUNT_ISSUED', 'PAY_PENDING'])(
+  it.each(['PARTIAL_CANCELLED', 'VIRTUAL_ACCOUNT_ISSUED', 'PAY_PENDING'])(
     '돈이 움직였거나 진행 중인 원격 %s는 필요 없는 청구여도 바꾸지 않는다',
     async (status) => {
       const occ = createOccFirestore();
@@ -301,6 +301,22 @@ describe('웹훅 밖 재배송비 확인(reconcilePendingCharges)', () => {
       expect(occ.getData('orderCharges/c-moving')).toMatchObject({ status: 'PENDING' });
     },
   );
+
+  it('결제사에서 전액 취소된 청구는 필요한 보류의 것이어도 취소 사실과 함께 FAILED로 닫는다', async () => {
+    const occ = createOccFirestore();
+    seedLinked(occ, 'c-cancelled', 'order-cancelled');
+    const { service, refund } = makeService(
+      occ,
+      jest.fn().mockResolvedValue(paymentData('CANCELLED')),
+    );
+
+    await expect(service.reconcilePendingCharge('c-cancelled')).resolves.toBe('failed');
+    expect(refund).not.toHaveBeenCalled();
+    expect(occ.getData('orderCharges/c-cancelled')).toMatchObject({
+      status: 'FAILED',
+      providerCancelledAt: expect.any(Date),
+    });
+  });
 
   it('15분이 안 된 PENDING과 확정된 청구·형식이 다른 청구는 조회하지 않는다', async () => {
     const occ = createOccFirestore();

@@ -13,6 +13,8 @@ export const OPERATION_ISSUE_RESOLVE_MEMO_MAX_LENGTH = 200;
  *   돈을 돌려줄 판매자가 스스로 닫지 못하게, 관리자가 회수를 확인한 뒤 닫는다.
  * - ORDER_CANCELLATION_STALLED: 취소가 REFUNDING에 멈춰 환불 여부를 사람이 확인해야 한다.
  *   판매자에게는 관리자가 확인한다는 것만 알리므로 관리자가 확인한 뒤 닫는다.
+ * - PAYMENT_CONTEXT_HELD: 손님 돈이 결제사에 잡힌 채 확정도 환불도 하지 않은 결제다. 처리되면 서버가 닫는다.
+ * - PAYMENT_CONTEXT_REFUNDED: 결제 채널 설정이 잘못됐다는 신호라 설정을 고칠 수 있는 관리자가 닫는다.
  */
 export const ADMIN_ONLY_MANUAL_RESOLVE_TYPES: ReadonlySet<OperationIssueType> =
   new Set<OperationIssueType>([
@@ -21,6 +23,8 @@ export const ADMIN_ONLY_MANUAL_RESOLVE_TYPES: ReadonlySet<OperationIssueType> =
     'FINALIZATION_REFUND_FAILED',
     'SETTLEMENT_RECOVERY_REQUIRED',
     'ORDER_CANCELLATION_STALLED',
+    'PAYMENT_CONTEXT_HELD',
+    'PAYMENT_CONTEXT_REFUNDED',
   ]);
 
 /**

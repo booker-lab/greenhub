@@ -199,6 +199,8 @@ describe('POST /stores/:storeId/operation-issues/:issueId/resolve', () => {
     'FINALIZATION_REFUND_FAILED',
     'SETTLEMENT_RECOVERY_REQUIRED',
     'ORDER_CANCELLATION_STALLED',
+    'PAYMENT_CONTEXT_HELD',
+    'PAYMENT_CONTEXT_REFUNDED',
   ])('%s 기록은 판매자가 닫으면 403이고 관리자는 닫을 수 있다', async (type) => {
     await boot(seed({ type }));
 

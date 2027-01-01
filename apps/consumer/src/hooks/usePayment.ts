@@ -8,6 +8,7 @@ import {
   checkoutAttemptFingerprint,
   clearCheckoutAttempt,
   isCheckoutAttemptEndedRejection,
+  isPaymentOnHoldRejection,
   loadCheckoutAttemptId,
   saveCheckoutAttempt,
 } from '@/lib/checkout-attempt';
@@ -390,8 +391,10 @@ export function usePayment(options: UsePaymentOptions): UsePaymentResult {
         }
       }
       if (!res.ok) {
-        attemptSettled = isSettledRejection(res.status);
         const body = failedBody ?? {};
+        // 결제가 멈춘 이전 시도는 ID를 지우지 않는다. 새 ID로 주문하면 이중 결제가 된다.
+        attemptSettled =
+          isSettledRejection(res.status) && !isPaymentOnHoldRejection(res.status, body);
         // 회차 주문 창이 닫혀 거절되면(예약·주문을 만들지 않는다) 화면이 마감 안내로 바꿀 수 있게 알린다.
         if (options.roundItems !== undefined && isRoundOrderClosedRejection(res.status, body)) {
           setRoundOrderClosed(true);

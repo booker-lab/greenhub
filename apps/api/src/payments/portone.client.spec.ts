@@ -302,6 +302,22 @@ describe('PortoneClient V2 진단', () => {
     });
   });
 
+  it.each([undefined, null, Number.NaN, Number.POSITIVE_INFINITY, 0, -100, 10.5, '30000'])(
+    '환불 금액이 %p이면 PortOne에 요청하지 않는다',
+    async (amount) => {
+      global.fetch = jest.fn();
+      const client = new PortoneClient({
+        get: jest.fn((_key: string, fallback: string) => fallback),
+      } as unknown as ConfigService);
+
+      await expect(client.refund('payment-1', amount as number, '사유')).rejects.toMatchObject({
+        status: 400,
+        type: 'INVALID_REFUND_AMOUNT',
+      });
+      expect(global.fetch).not.toHaveBeenCalled();
+    },
+  );
+
   it('Nest DI에서 ConfigService를 주입받아 생성된다', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [ConfigModule.forRoot({ ignoreEnvFile: true })],

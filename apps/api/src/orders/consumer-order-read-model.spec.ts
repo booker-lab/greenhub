@@ -119,6 +119,7 @@ describe('손님 주문 응답에 싣는 칸', () => {
     ...visible,
     ...visibleNested,
     orderItems: [{ ...visibleItem, selectedOptions: [visibleOption] }],
+    paymentOnHold: false,
     redeliveryPayment: {
       required: false,
       holdAt: null,

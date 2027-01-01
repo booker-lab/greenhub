@@ -17,11 +17,13 @@ new Function('require', 'module', 'exports', compiled)(
   loaded.exports,
 );
 const {
+  PAYMENT_ON_HOLD_NOTICE,
   PENDING_PAYMENT_AUTO_CANCEL_NOTICE,
   PENDING_PAYMENT_CART_HREF,
   PENDING_PAYMENT_CART_LABEL,
   PENDING_PAYMENT_RETRY_HINT,
   PENDING_PAYMENT_TIMELINE_NOTICE,
+  isPaymentOnHold,
   isPaymentPendingOrder,
   orderDetailPendingPaymentGuide,
   orderListPendingPaymentNotice,
@@ -49,6 +51,24 @@ test('결제 확인 중(PENDING) 주문만 결제 미확정으로 본다', () =>
   for (const value of [undefined, null, '', 'pending', 0, {}]) {
     assert.equal(isPaymentPendingOrder(value), false, String(value));
   }
+});
+
+test('결제 확인이 멈춘 주문은 목록에서 다시 결제하지 말라고 안내하고, 필드가 없으면 지금 문장을 쓴다', () => {
+  assert.equal(PAYMENT_ON_HOLD_NOTICE, '결제를 확인하고 있어요. 다시 결제하지 마세요.');
+  assert.equal(orderListPendingPaymentNotice('PENDING', true), PAYMENT_ON_HOLD_NOTICE);
+  // 멈춘 동안 시간 초과·손님 취소로 끝난 주문도 돈은 확인 중이다.
+  assert.equal(orderListPendingPaymentNotice('CANCELLED', true), PAYMENT_ON_HOLD_NOTICE);
+  for (const value of [undefined, null, false, 'true', 1]) {
+    assert.equal(
+      orderListPendingPaymentNotice('PENDING', value),
+      PENDING_PAYMENT_AUTO_CANCEL_NOTICE,
+      String(value),
+    );
+    assert.equal(orderListPendingPaymentNotice('CANCELLED', value), null, String(value));
+    assert.equal(isPaymentOnHold({ paymentOnHold: value }), false, String(value));
+  }
+  assert.equal(isPaymentOnHold({ paymentOnHold: true }), true);
+  for (const order of [null, undefined, {}, 'order']) assert.equal(isPaymentOnHold(order), false);
 });
 
 test('MY 주문 목록은 PENDING 카드에만 자동 취소 설명 한 줄을 붙인다', () => {
