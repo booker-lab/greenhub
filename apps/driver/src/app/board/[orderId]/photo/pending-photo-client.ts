@@ -15,6 +15,7 @@ import { getSession } from 'next-auth/react';
 import { useEffect, useState } from 'react';
 import { TOAST_WARNING } from '@/components/app-toaster';
 import { apiFetch, apiRead } from '@/lib/api';
+import { markSheetPhoto } from '@/lib/delivery-sheet/browser';
 import { probedAccessToken, requestSessionRecheck } from '@/lib/session-refresh';
 import { rememberCompletedOrder } from '../../_lib/recent-completion';
 import { finishAttachedPhotoDelivery } from './attached-photo-finish';
@@ -30,9 +31,9 @@ import {
 import {
   createPendingPhotoRunner,
   type PendingPhotoLockManager,
+  type PendingPhotoOrderRead,
   type PendingPhotoRunner,
   type PendingPhotoRunResult,
-  type PendingPhotoOrderRead,
 } from './pending-photo-runner';
 import {
   createFallbackPendingPhotoStore,
@@ -195,6 +196,7 @@ export function getPendingPhotoRunner(): PendingPhotoRunner | null {
     random: () => Math.random(),
     isOnline: () => (typeof navigator === 'undefined' ? true : navigator.onLine !== false),
     locks: browserLocks(),
+    onUploaded: (entry) => markSheetPhoto(entry, 'uploaded'),
     onCompleted,
     onFailed,
     onChanged: notifyChanged,
@@ -216,6 +218,7 @@ export async function enqueuePendingPhoto(
   const saved = await store.add(entry);
   if (saved === 'failed') return 'failed';
   if (summary) summaryByOrderId.set(entry.orderId, summary);
+  if (saved === 'added') markSheetPhoto(entry, 'taken');
   notifyChanged();
   emit(kickListeners);
   return saved;
@@ -261,6 +264,7 @@ export async function runAllPendingPhotosNow(): Promise<void> {
 export async function dismissPendingPhoto(photo: PendingPhotoSummary): Promise<void> {
   const store = getPendingPhotoStore();
   if (!store || photo.state !== 'failed') return;
+  markSheetPhoto(photo, 'discarded');
   if (await store.delete(pendingPhotoEntryKey(photo), photo.idempotencyKey)) notifyChanged();
 }
 
@@ -294,7 +298,10 @@ export function subscribePendingPhotoCompleted(listener: CompletedListener): () 
 export type PendingPhotosView = {
   /** 저장소를 쓸 수 있고 한 번 이상 읽었는가. false면 대기열 없이 예전 동작이다. */
   ready: boolean;
+  /** 보일 항목. 이번에 읽지 못한 것은 전에 읽은 상태로 채운다. */
   entries: PendingPhotoSummary[];
+  /** 이번에 정말 읽은 항목만. 사진이 아직 대기열에 있다는 근거로 쓴다. */
+  current: PendingPhotoSummary[];
 };
 
 /**
@@ -302,11 +309,11 @@ export type PendingPhotosView = {
  * 항목이 바뀌면(이 탭·다른 탭) 다시 읽는다. 보내는 중 표시가 끝나는 시각에도 다시 그린다.
  */
 export function usePendingPhotos(userId: string | null | undefined): PendingPhotosView {
-  const [view, setView] = useState<PendingPhotosView>({ ready: false, entries: [] });
+  const [view, setView] = useState<PendingPhotosView>({ ready: false, entries: [], current: [] });
   useEffect(() => {
     const store = getPendingPhotoStore();
     if (!store || !userId) {
-      setView({ ready: false, entries: [] });
+      setView({ ready: false, entries: [], current: [] });
       return;
     }
     let active = true;
@@ -321,7 +328,7 @@ export function usePendingPhotos(userId: string | null | undefined): PendingPhot
           saved = mine.filter((entry) => !store.isMemoryOnly(pendingPhotoEntryKey(entry)));
         }
         const shown = unread ? keepKnownPendingPhotos(saved, mine) : mine;
-        setView((view) => ({ ready: view.ready || !unread, entries: shown }));
+        setView((view) => ({ ready: view.ready || !unread, entries: shown, current: mine }));
         // 보내는 중 표시가 끝나면(닫힌 탭의 흔적) "대기"로 다시 그린다. 읽지 못했으면 잠시 뒤 다시 읽는다.
         clearTimeout(timer);
         const wakeAt = shown

@@ -55,6 +55,7 @@ import {
   readDriverOrderHoldAt,
   readDriverOrderStatus,
   readDriverOrderStoreId,
+  shouldOpenCameraOnArrival,
 } from './photo-upload-policy';
 
 type PhotoMode = 'legacy' | 'round-direct';
@@ -72,12 +73,17 @@ type PhotoCaptureScreenProps = PhotoCaptureProps & {
   order?: unknown;
   /** 상세 조회가 "없는 주문"(404: 끝났거나 다른 기사가 맡음)으로 끝났는가. */
   orderMissing?: boolean;
+  /**
+   * 신호가 없어 로그인을 확인하지 못한 배송표에서 열었을 때, 배송표를 받은 기사 ID. 찍은 사진을 이 기사의 대기열에
+   * 저장하고, 같은 기사의 로그인이 확인되면 올린다. 로그인이 있으면 쓰지 않는다.
+   */
+  savedUserId?: string;
 };
 
 // 다크 모드(D5): 촬영 화면은 두 구성 모두 검정 바탕(#000)이므로 그 위 글자·셔터 면은 흰색으로 고정한다(--color-bg는 어둠에서 어두워진다).
 const CAMERA_ON = '#ffffff';
-// 촬영 화면의 흰 버튼(tone white, 두 구성 모두 흰 면) 위 글자. 밝음 --color-text 값으로 고정한다.
-const CAMERA_BUTTON_INK = '#111111';
+// 검정 바탕 위 문제 글자. 밝은 화면의 --color-danger는 검정 위에서 읽히지 않아 어두운 화면 값으로 고정한다.
+const CAMERA_DANGER = '#ff7366';
 
 const INVALID_ORDER_ADDRESS_MESSAGE =
   '주문 주소가 올바르지 않아요. 배송 목록에서 주문을 다시 선택해 주세요.';
@@ -164,12 +170,7 @@ export default function PhotoCapture({ orderId: rawOrderId, mode }: PhotoCapture
         >
           {INVALID_ORDER_ADDRESS_MESSAGE}
         </p>
-        <AppButton
-          onClick={() => router.replace('/board')}
-          tone="white"
-          className="rounded-sm"
-          style={{ color: CAMERA_BUTTON_INK }}
-        >
+        <AppButton onClick={() => router.replace('/board')} tone="white" size="md">
           배송 목록으로
         </AppButton>
       </div>
@@ -183,13 +184,14 @@ export function PhotoCaptureScreen({
   mode,
   order,
   orderMissing = false,
+  savedUserId,
 }: PhotoCaptureScreenProps) {
   const insideDetail = order !== undefined;
   const isRoundDirect = mode === 'round-direct';
   const { data: session } = useSession();
   // 새로고침·직접 진입 등으로 세션을 다시 받는 동안에는 완료 버튼을 막는다
   // (세션 없이 누르면 업로드가 조용히 무시되어 화면에 머문다).
-  const sessionReady = Boolean(session?.user?.accessToken);
+  const sessionReady = Boolean(session?.user?.accessToken || savedUserId);
   const accessToken = session?.user?.accessToken;
   const router = useAppRouter();
   const goToList = useGoToList();
@@ -198,6 +200,8 @@ export function PhotoCaptureScreen({
   const albumInputRef = useRef<HTMLInputElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const cameraRequestRef = useRef(0);
+  // 이 화면에서 카메라를 켰거나 사진을 고르기 시작했는가. 자동으로는 한 번만 켠다.
+  const cameraUsedRef = useRef(false);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [frameReady, setFrameReady] = useState(false);
   const [captured, setCaptured] = useState<string | null>(null);
@@ -215,7 +219,7 @@ export function PhotoCaptureScreen({
   const captureMarkRef = useRef<CaptureMark>({ capturedAt: 0, holdAt: undefined });
   const uploadInFlightRef = useRef(false);
   // 사진 업로드 대기열(회차 직배송만). 이 주문의 항목이 있으면 재촬영을 막고 상태와 "지금 올리기"를 보인다.
-  const userId = session?.user?.id ?? null;
+  const userId = session?.user?.id ?? savedUserId ?? null;
   const pendingPhotos = usePendingPhotos(isRoundDirect ? userId : null);
   const pendingEntry = pendingPhotos.entries.find((entry) => entry.orderId === orderId) ?? null;
   // 방금 대기열에 넣었는가: 저장소를 다시 읽기 전에도 안내를 바로 보인다.
@@ -383,7 +387,25 @@ export function PhotoCaptureScreen({
     }
   }, [hasPendingEntry]);
 
+  // 배송 중으로 읽은 주문이고 대기열을 읽어 이 주문의 사진이 없으면 카메라를 한 번 바로 켠다(Q64). 상세 안에서 열면
+  // 상세가 읽어 둔 상태를 쓰므로 신호가 없어도 켜진다. 그 사이 보류됐으면 다시 읽은 뒤 위에서 끈다.
+  const queueReady = pendingPhotos.ready;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: startCamera는 ref와 상태 setter만 쓰므로 매 렌더 새 함수여도 동작이 같다
+  useEffect(() => {
+    if (!isRoundDirect || !queueReady) return;
+    const open = shouldOpenCameraOnArrival({
+      orderStatus,
+      hasPendingPhoto: showPendingPanel,
+      alreadyUsed: cameraUsedRef.current,
+      hidden: document.visibilityState === 'hidden',
+    });
+    // 대기 중인 사진이 있던 화면은 그 사진이 빠져도 저절로 켜지 않는다.
+    if (showPendingPanel) cameraUsedRef.current = true;
+    if (open) void startCamera();
+  }, [isRoundDirect, queueReady, orderStatus, showPendingPanel]);
+
   async function startCamera() {
+    cameraUsedRef.current = true;
     setError('');
     if (!navigator.mediaDevices?.getUserMedia) {
       setError(
@@ -564,12 +586,11 @@ export function PhotoCaptureScreen({
   }
 
   async function upload() {
-    if (!blob || !session) return;
+    if (!blob || !sessionReady) return;
     if (uploadInFlightRef.current) return;
     uploadInFlightRef.current = true;
     setUploading(true);
     setError('');
-    const token = session.user.accessToken;
     // 완료로 목록에 옮겨 가는 중이면 잠금을 풀지 않는다(옮겨 가기 전 버튼이 다시 켜져 같은 요청이 두 번 나가지 않게).
     let leaving = false;
     try {
@@ -577,6 +598,8 @@ export function PhotoCaptureScreen({
         await queueRoundDirectPhoto(blob);
         return;
       }
+      if (!session) return;
+      const token = session.user.accessToken;
       // 사진·명령을 보내기 전에 주문 응답에서 판매자 ID를 확인한다. 실패하면 아무 명령도 보내지 않는다.
       const storeId = await readOrderStoreId(token);
       if (storeId === null) {
@@ -663,13 +686,7 @@ export function PhotoCaptureScreen({
         >
           {blockedMessage}
         </p>
-        <AppButton
-          onClick={goToOrder}
-          tone="white"
-          size="lg"
-          fullWidth
-          style={{ color: CAMERA_BUTTON_INK }}
-        >
+        <AppButton onClick={goToOrder} tone="camera" size="xl" fullWidth>
           주문 화면으로
         </AppButton>
       </div>
@@ -696,7 +713,7 @@ export function PhotoCaptureScreen({
           zIndex: 20,
           display: 'flex',
           alignItems: 'center',
-          gap: 12,
+          gap: 4,
           // 홈 화면 앱(viewportFit cover·투명 상태 표시줄)에서 제목·주소 줄이 상태 표시줄에 가리지 않게 안전 영역만큼 내린다.
           padding: 'calc(16px + env(safe-area-inset-top)) 16px 16px',
           background: 'linear-gradient(to bottom, rgba(0,0,0,0.6), transparent)',
@@ -709,13 +726,8 @@ export function PhotoCaptureScreen({
             stopStream();
             goToOrder();
           }}
-          style={{
-            color: CAMERA_ON,
-            padding: 4,
-            background: 'none',
-            border: 'none',
-            cursor: 'pointer',
-          }}
+          className="-ml-2.5 flex size-11 shrink-0 cursor-pointer appearance-none items-center justify-center border-0 bg-transparent p-0"
+          style={{ color: CAMERA_ON }}
         >
           <svg
             width="24"
@@ -824,34 +836,36 @@ export function PhotoCaptureScreen({
             <AppButton
               onClick={startCamera}
               disabled={preparing}
-              tone="white"
-              size="md"
-              // 한 손 엄지로 누르는 버튼: 높이 48px·좌우 32px을 뺀 폭(design-direction.md §6).
-              className="h-12 w-full max-w-[calc(100%-64px)]"
-              style={{ color: CAMERA_BUTTON_INK }}
+              tone="camera"
+              size="xl"
+              className="w-full max-w-[calc(100%-28px)]"
             >
               {isRoundDirect ? '카메라 촬영' : '사진 촬영'}
             </AppButton>
             {isRoundDirect && (
               <>
                 <AppButton
-                  onClick={() => cameraAppInputRef.current?.click()}
+                  onClick={() => {
+                    cameraUsedRef.current = true;
+                    cameraAppInputRef.current?.click();
+                  }}
                   loading={preparing}
                   disabled={preparing}
-                  tone="white-outline"
+                  tone="dark-gray"
                   size="md"
-                  className="h-12 w-full max-w-[calc(100%-64px)]"
-                  style={{ color: CAMERA_ON }}
+                  className="-mt-3 w-full max-w-[calc(100%-28px)]"
                 >
                   카메라 앱으로 찍기
                 </AppButton>
                 <AppButton
-                  onClick={() => albumInputRef.current?.click()}
+                  onClick={() => {
+                    cameraUsedRef.current = true;
+                    albumInputRef.current?.click();
+                  }}
                   disabled={preparing}
-                  tone="white-outline"
+                  tone="dark-gray"
                   size="md"
-                  className="h-12 w-full max-w-[calc(100%-64px)]"
-                  style={{ color: CAMERA_ON }}
+                  className="-mt-3 w-full max-w-[calc(100%-28px)]"
                 >
                   앨범에서 고르기
                 </AppButton>
@@ -861,7 +875,7 @@ export function PhotoCaptureScreen({
               <p
                 className={cn(text, 'px-8 text-center')}
                 style={{
-                  color: 'var(--color-danger)',
+                  color: CAMERA_DANGER,
                   fontSize: 'var(--font-size-sm)',
                   wordBreak: 'keep-all',
                   overflowWrap: 'anywhere',
@@ -903,11 +917,11 @@ export function PhotoCaptureScreen({
                 aria-busy={preparing}
                 onClick={capture}
                 style={{
-                  width: 64,
-                  height: 64,
+                  width: 72,
+                  height: 72,
                   borderRadius: '50%',
                   backgroundColor: CAMERA_ON,
-                  border: '4px solid var(--color-primary)',
+                  border: '4px solid var(--driver-now-action)',
                   cursor: 'pointer',
                 }}
                 disabled={!frameReady}
@@ -945,28 +959,25 @@ export function PhotoCaptureScreen({
             // 좁은 폭(360px)에서도 확정 버튼 글자가 잘리지 않게 한 줄 전체 폭으로 두고, 재촬영은 그 위에 쌓는다.
             flexDirection: 'column',
             gap: 12,
-            padding: '16px 16px max(32px, calc(16px + env(safe-area-inset-bottom)))',
+            padding: '16px 14px max(32px, calc(16px + env(safe-area-inset-bottom)))',
             background: 'linear-gradient(to top, rgba(0,0,0,0.7), transparent)',
           }}
         >
           {captured && (
-            <AppButton
-              onClick={retake}
-              disabled={uploading}
-              tone="white-outline"
-              size="lg"
-              fullWidth
-            >
+            <AppButton onClick={retake} disabled={uploading} tone="dark-gray" size="md" fullWidth>
               재촬영
             </AppButton>
           )}
           <AppButton
             onClick={upload}
             disabled={!captured || uploading || !sessionReady}
-            // 배송을 끝내는 주요 버튼은 상세의 "도착 사진 찍고 완료"와 같은 56px(AppButton xl)이다.
+            // 배송을 끝내는 주요 버튼은 상세의 "도착 사진 찍고 완료"와 같은 64px(AppButton xl)이다.
             size="xl"
+            tone="camera"
             fullWidth
-            leftSection={uploading ? <Spinner size={18} className="text-white" /> : null}
+            // 찍기 전 꺼진 버튼이 검은 화면에서 가장 밝아 보이지 않게 어두운 면으로 둔다.
+            className={captured ? undefined : 'disabled:bg-[#1c2420] disabled:text-[#a9b6ae]'}
+            leftSection={uploading ? <Spinner size={18} className="text-current" /> : null}
           >
             {uploading ? '올리는 중…' : isRoundDirect ? '사진을 등록하고 배송 완료' : '업로드'}
           </AppButton>
@@ -979,14 +990,17 @@ export function PhotoCaptureScreen({
             position: 'absolute',
             // 제목 아래 주소 줄이 있으면 머리가 길어지므로 그만큼 내려 가리지 않는다.
             top: `calc(${orderSummary ? 104 : 80}px + env(safe-area-inset-top))`,
-            left: 16,
-            right: 16,
-            backgroundColor: 'var(--color-danger)',
-            color: 'var(--color-bg)',
+            left: 14,
+            right: 14,
+            backgroundColor: 'var(--color-danger-surface)',
+            color: 'var(--driver-danger-ink)',
             fontSize: 'var(--font-size-sm)',
+            fontWeight: 'var(--fw-bold)',
             textAlign: 'center',
-            padding: '8px 16px',
-            borderRadius: 12,
+            wordBreak: 'keep-all',
+            overflowWrap: 'anywhere',
+            padding: '12px 16px',
+            borderRadius: 14,
           }}
         >
           {error}
@@ -1046,7 +1060,7 @@ function PendingPhotoPanel({
       <p
         className={cn(text, 'text-center')}
         style={{
-          color: kind === 'failed' ? 'var(--color-danger)' : CAMERA_ON,
+          color: kind === 'failed' ? CAMERA_DANGER : CAMERA_ON,
           fontSize: 'var(--font-size-md)',
           fontWeight: 'var(--fw-bold)',
           wordBreak: 'keep-all',
@@ -1064,13 +1078,7 @@ function PendingPhotoPanel({
         </p>
       )}
       {kind === 'failed' ? (
-        <AppButton
-          onClick={onDismiss}
-          tone="white"
-          size="lg"
-          fullWidth
-          style={{ color: CAMERA_BUTTON_INK }}
-        >
+        <AppButton onClick={onDismiss} tone="camera" size="xl" fullWidth>
           확인했어요
         </AppButton>
       ) : (
@@ -1078,15 +1086,14 @@ function PendingPhotoPanel({
           onClick={onUploadNow}
           loading={running || kind === 'sending'}
           disabled={running || kind === 'sending' || entry === null}
-          tone="white"
-          size="lg"
+          tone="camera"
+          size="xl"
           fullWidth
-          style={{ color: CAMERA_BUTTON_INK }}
         >
           {kind === 'sending' ? '올리는 중…' : '지금 올리기'}
         </AppButton>
       )}
-      <AppButton onClick={onList} tone="white-outline" size="lg" fullWidth>
+      <AppButton onClick={onList} tone="dark-gray" size="md" fullWidth>
         목록으로
       </AppButton>
     </div>

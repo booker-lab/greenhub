@@ -56,15 +56,17 @@ test.describe('드라이버 디자인 시스템 — 로그인 페이지', () => 
     expect(violation).toHaveLength(0)
   })
 
-  test('로그인 페이지 — Paper border 적용 (shadow 제거)', async ({ page }) => {
+  test('로그인 페이지 — 카드는 테두리·그림자 없이 바탕과 다른 면', async ({ page }) => {
     await page.goto(`${BASE}/login`)
-    // Paper 컨테이너(로고 제목을 감싼, 모서리가 둥근 첫 상자): boxShadow 없고 border 있어야 함.
+    // 카드(로고 제목을 감싼, 모서리가 둥근 첫 상자)는 선·그림자 대신 바탕과 면 색으로 구분한다(ui-redesign-plan.md §5.3).
     // 인라인 style이 아니라 계산된 스타일로 본다(Tailwind 클래스로 옮겨도 같은 판정).
     const paper = await page.getByRole('heading', { name: 'Green Love' }).evaluate((heading) => {
       for (let el = heading.parentElement; el; el = el.parentElement) {
         const s = getComputedStyle(el)
         if (s.borderTopLeftRadius !== '0px') {
           return {
+            face: s.backgroundColor,
+            pageFace: getComputedStyle(document.body).backgroundColor,
             hasBorder: s.borderTopStyle !== 'none' && parseFloat(s.borderTopWidth) > 0,
             hasBoxShadow: s.boxShadow !== 'none',
           }
@@ -73,7 +75,9 @@ test.describe('드라이버 디자인 시스템 — 로그인 페이지', () => 
       return null
     })
     expect(paper).not.toBeNull()
-    expect(paper?.hasBorder).toBe(true)
+    expect(paper?.face).not.toBe('rgba(0, 0, 0, 0)')
+    expect(paper?.face).not.toBe(paper?.pageFace)
+    expect(paper?.hasBorder).toBe(false)
     expect(paper?.hasBoxShadow).toBe(false)
   })
 })

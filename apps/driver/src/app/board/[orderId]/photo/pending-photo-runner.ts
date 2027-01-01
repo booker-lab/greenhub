@@ -83,6 +83,8 @@ export interface PendingPhotoRunnerDeps {
   isOnline: () => boolean;
   locks: PendingPhotoLockManager | null;
   /** 완료(같은 키 재전송 ACK)로 항목을 지운 뒤 한 번 부른다. */
+  /** 이 사진으로 배송이 완료된 것을 봤다. 대기열에서 지우기 전에 부른다. */
+  onUploaded?: (entry: PendingPhotoEntry) => void;
   onCompleted?: (entry: PendingPhotoEntry) => void;
   /** 멈춘 항목(failed)을 쓴 뒤 부른다. */
   onFailed?: (entry: PendingPhotoEntry) => void;
@@ -306,6 +308,7 @@ export function createPendingPhotoRunner(deps: PendingPhotoRunnerDeps): PendingP
         (await deps.finishAttached?.({ orderId, storeId: storeId as string, token })) === true;
       settled = true;
       if (outcome.action === 'done' || finished) {
+        deps.onUploaded?.(counted);
         await deps.store.delete(key, photo);
         changed();
         deps.onCompleted?.(counted);

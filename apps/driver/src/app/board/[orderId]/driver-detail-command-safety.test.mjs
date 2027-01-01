@@ -160,8 +160,53 @@ test('C. HoldModal은 submittingRef guard로 double-submit PATCH를 차단한다
   assert.match(holdModalSource, />\s*보류하기\s*</);
   assert.match(
     holdModalSource,
-    /onClick=\{submit\}\s*loading=\{loading\}\s*disabled=\{loading \|\| responsibilityFeeHint !== null\}/,
+    /onClick=\{submit\}\s*loading=\{loading\}\s*disabled=\{loading \|\| statusRead !== 'known' \|\| responsibilityFeeHint !== null\}/,
   );
+});
+
+test('보류가 거절되면 최신 상태를 읽을 때까지 저장을 막고 적은 내용은 남긴다', () => {
+  // 읽는 중·읽지 못함·미확인 경고 중에는 parent가 known을 주지 않는다.
+  assert.match(
+    detailSource,
+    /statusRead=\{readRefreshing \? 'reading' : commandsAllowed \? 'known' : 'failed'\}/,
+  );
+  const fnAt = holdModalSource.indexOf('async function submit');
+  const guardAt = holdModalSource.indexOf("if (statusRead !== 'known') return;", fnAt);
+  assert.ok(guardAt !== -1 && guardAt < holdModalSource.indexOf("method: 'PATCH'", fnAt));
+  const conflictAt = holdModalSource.indexOf("if (recovery === 'STATE_CONFLICT')", fnAt);
+  const conflictBlock = holdModalSource.slice(
+    conflictAt,
+    holdModalSource.indexOf("if (recovery === 'NOT_FOUND')", conflictAt),
+  );
+  assert.doesNotMatch(conflictBlock, /resetHoldFormFields/);
+});
+
+test('보류는 누른 때 배송표에 표시하고, 분명히 거절되면 떼고, 받아들여지면 결과까지 적는다', () => {
+  const fnAt = holdModalSource.indexOf('async function submit');
+  const at = (text) => {
+    const found = holdModalSource.indexOf(text, fnAt);
+    assert.ok(found > fnAt, text);
+    return found;
+  };
+  // 보내기 전에 표시하고, 4xx는 갈래를 나누기 전에 뗀다. 결과를 모르는 갈래는 표시를 건드리지 않는다.
+  assert.ok(at("onHold?.('sent', sentAt);") < at("method: 'PATCH'"));
+  assert.ok(at("if (response.status < 500) onHold?.('rejected', sentAt);") < at('response.status === 401'));
+  assert.ok(at("result.status !== 'DELIVERY_HELD'") < at("onHold?.('saved', sentAt);"));
+  assert.equal(holdModalSource.match(/onHold\?\.\(/g).length, 3);
+  assert.match(detailSource, /markSheetHold\(session\.user\.id, orderId, step, at\)/);
+});
+
+test('배송 재개는 누른 때 배송표에 적고, 거절되면 되돌리고, 받아들여지면 보류 표시를 뗀다', () => {
+  const fnAt = detailSource.indexOf("noteResume('sent');");
+  const at = (text) => {
+    const found = detailSource.indexOf(text, fnAt);
+    assert.ok(found !== -1, text);
+    return found;
+  };
+  assert.ok(fnAt < at("method: 'PATCH'"));
+  assert.ok(at("if (!res.ok && res.status < 500) noteResume('rejected');") < at('if (!isCommandCurrent()) return;'));
+  assert.ok(at('if (!isDriverOrderStatusAck(result, orderId, status))') < at("noteResume('saved');"));
+  assert.match(detailSource, /if \(status === 'DELIVERING' && userId\) markSheetResume\(userId, orderId, step, sentAt\);/);
 });
 
 // D. modal open 뒤 order status 변경 → stale payload dispatch 0회.

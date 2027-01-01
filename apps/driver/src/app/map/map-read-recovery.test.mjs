@@ -175,7 +175,7 @@ test('Map navigation is fail-closed on error and stale states', () => {
   assert.match(mapSource, /disabled/);
   assert.match(
     mapSource,
-    /최신 경로 확인에 실패해 길안내를 열 수 없어요\. 다시 시도한 뒤 최신 경로에서/,
+    /최신 배송지를 확인하지 못해 지도를 열 수 없어요\. 다시 시도한 뒤 최신 목록에서/,
   );
 });
 
@@ -204,7 +204,11 @@ test('Map nearestNeighbor implementation is preserved', () => {
   assert.match(mapSource, /visited\.has\(o\.id\)/);
   assert.match(mapSource, /if \(!o\.lat \|\| !o\.lng \|\| !current\.lat \|\| !current\.lng\)/);
   // O(n²) 정렬은 렌더마다가 아니라 목록이 바뀔 때만 계산한다.
-  assert.match(mapSource, /const sorted = useMemo\(\(\) => nearestNeighbor\(stops\), \[stops\]\);/);
+  // 배송 중은 기사가 정한 순서를 따르고(delivery-order-board.test.mjs) 수거 대기에만 쓴다.
+  assert.match(
+    mapSource,
+    /\.\.\.nearestNeighbor\(stops\.filter\(\(order\) => order\.status === 'PREPARING'\)\),\s*\],\s*\[stops, savedOrder\],/,
+  );
   // 보류 주문은 정렬·목록에 넣지 않고 수만 센다.
   assert.match(mapSource, /const stops = useMemo\(\(\) => orders\.filter\(isMapStop\), \[orders\]\);/);
 });
@@ -383,7 +387,7 @@ test('Map rows are grouped by status without route-like numbering', () => {
   assert.doesNotMatch(mapSource, /idx \+ 1/);
   assert.doesNotMatch(mapSource, /번 배송지/);
   assert.match(mapSource, /const addr = mapStopAddressLine\(order\);/);
-  assert.match(mapSource, /보류 \{heldCount\}곳은 작업 보드에서 확인해요\./);
+  assert.match(mapSource, /보류 \{heldCount\}곳은 배송 목록에서 확인해요\./);
 });
 
 // 17. D-23: 인증 오류 화면은 같은 토큰 재시도 없이 다시 로그인만 둔다.

@@ -337,7 +337,7 @@ test.describe('드라이버 회차 직배송 화면 계약', () => {
     const completeButton = page.getByRole('button', { name: '사진을 등록하고 배송 완료' });
     await expect(completeButton).toBeDisabled();
 
-    await page.getByRole('button', { name: '카메라 촬영', exact: true }).click();
+    // 배송 중인 주문이면 누르지 않아도 카메라가 바로 켜진다(업무 화면 편의 계획 Q64).
     await expect(page.locator('video')).toBeVisible();
     await page.getByRole('button', { name: '사진 촬영', exact: true }).click();
 

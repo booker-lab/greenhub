@@ -1,19 +1,17 @@
-import { Card } from '@greenhub/ui/components/card';
 import { ColorSchemeSetting } from '@greenhub/ui/components/color-scheme-setting';
 import { cn } from '@greenhub/ui/lib/utils';
 import Image from 'next/image';
 import { redirect } from 'next/navigation';
 import { AppLink } from '@/app/board/_lib/in-place-navigation';
 import { auth, signOut } from '@/auth';
-import { card, text, titleH4 } from '@/components/look';
+import { card, screenTitle, text } from '@/components/look';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 import { type ActiveDeliverySummary, summarizeActiveDeliveries } from '@/lib/logout-confirm';
 import { DRIVER_OPS_CONTACT } from '@/lib/ops-contact';
 import { profileImageSrc } from '@/lib/profile-image';
 import { LogoutButton } from './logout-button';
 
-// 구역은 1px 테두리 상자 대신 연회색 면 한 단계로 나눈다(design-direction.md §3.1, 2026-11-19 사용자 결정).
-const sectionFace = 'rounded-[var(--radius)] border-0 bg-[var(--color-surface-muted)]';
+const divider = 'border-0 border-t border-solid border-(--color-border)';
 
 const LOGOUT_REVOKE_TIMEOUT_MS = 5_000;
 /** 로그아웃 확인용 배송 중·보류 주문 수 조회 시간 제한. 늦으면 확인 없이 기존대로 로그아웃한다. */
@@ -72,15 +70,15 @@ export default async function ProfilePage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100dvh' }}>
-      <header style={{ padding: '24px 16px 16px' }}>
-        <h4 className={titleH4}>내 정보</h4>
+      <header className="px-[18px] pt-4 pb-3">
+        <h1 className={screenTitle}>내 정보</h1>
       </header>
 
-      <main style={{ flex: 1, padding: '0 16px' }}>
-        <div className="flex flex-col gap-4">
+      <main className="flex-1 px-3.5 pb-6">
+        <div className="flex flex-col gap-3">
           {/* 프로필 */}
-          <Card className={cn(card, sectionFace, 'p-5')}>
-            <div className="flex flex-wrap items-center gap-4">
+          <section className={cn(card, 'p-[18px]')}>
+            <div className="flex items-center gap-4">
               {imageSrc ? (
                 // 카카오 CDN 사진은 이미지 최적화 허용 대상이 아니라 브라우저가 바로 받는다.
                 <Image
@@ -97,8 +95,8 @@ export default async function ProfilePage() {
                     width: 60,
                     height: 60,
                     borderRadius: '50%',
+                    flexShrink: 0,
                     // 이름 글자 원은 행동이 아니라 무채색이다(초록은 행동에만, design-direction.md §3.2).
-                    // 카드가 연회색 면이라 원은 바탕색으로 한 단계 띄운다.
                     backgroundColor: 'var(--color-bg)',
                     display: 'flex',
                     alignItems: 'center',
@@ -117,8 +115,8 @@ export default async function ProfilePage() {
                   </p>
                 </div>
               )}
-              <div className="flex flex-col gap-0.5">
-                <p className={text} style={{ fontWeight: 'var(--fw-bold)' }}>
+              <div className="flex min-w-0 flex-col gap-0.5 [overflow-wrap:anywhere]">
+                <p className={text} style={{ fontSize: 18, fontWeight: 'var(--fw-bold)' }}>
                   {user.name ?? '기사'}
                 </p>
                 <p
@@ -129,11 +127,11 @@ export default async function ProfilePage() {
                 </p>
               </div>
             </div>
-          </Card>
+          </section>
 
           {/* 계정 정보 */}
-          <Card className={cn(card, sectionFace, 'p-0')}>
-            <div className="flex flex-wrap items-center justify-between gap-4 p-4">
+          <section className={card}>
+            <div className="flex flex-wrap items-center justify-between gap-4 px-[18px] py-4">
               <p
                 className={text}
                 style={{ fontSize: 'var(--font-size-sm)', color: 'var(--driver-text-muted)' }}
@@ -152,11 +150,11 @@ export default async function ProfilePage() {
                 </p>
               </div>
             </div>
-            <div className="border-t border-ui-gray-3" />
+            <div className={divider} />
             {/* 화면 모드(시스템/밝게/어둡게, design-direction.md §9.3): 밤에 어둡게 맞춘 휴대폰을 낮 야외에서 밝게 쓴다 */}
-            <ColorSchemeSetting className="px-4 py-2" />
-            <div className="border-t border-ui-gray-3" />
-            <div className="flex flex-wrap items-center justify-between gap-4 p-4">
+            <ColorSchemeSetting className="px-[18px] py-2.5 [--color-border:var(--input)]" />
+            <div className={divider} />
+            <div className="flex flex-wrap items-center justify-between gap-4 px-[18px] py-4">
               <p
                 className={text}
                 style={{ fontSize: 'var(--font-size-sm)', color: 'var(--driver-text-muted)' }}
@@ -170,14 +168,14 @@ export default async function ProfilePage() {
                 1.0.0
               </p>
             </div>
-          </Card>
+          </section>
 
           {/* 오늘 완료 내역: 손님 문의에 답할 때 오늘 마친 배송과 완료 사진을 다시 본다. */}
-          <Card className={cn(card, sectionFace, 'p-0')}>
+          <section className={card}>
             <AppLink
               href="/board/completed"
               prefetch={false}
-              className="flex min-h-14 items-center justify-between gap-4 p-4 no-underline"
+              className="flex min-h-14 items-center justify-between gap-4 px-[18px] py-4 no-underline"
               style={{ color: 'var(--color-text)' }}
             >
               <p className={text} style={{ fontWeight: 'var(--fw-bold)' }}>
@@ -200,11 +198,11 @@ export default async function ProfilePage() {
                 />
               </svg>
             </AppLink>
-          </Card>
+          </section>
 
           {/* 운영팀 연락(소비자 고객센터와 같은 번호, ops-contact.ts) */}
-          <Card className={cn(card, sectionFace, 'p-0')}>
-            <div className="flex flex-wrap items-center justify-between gap-4 p-4">
+          <section className={card}>
+            <div className="flex flex-wrap items-center justify-between gap-4 px-[18px] py-4">
               <div className="flex flex-col gap-0.5">
                 <p className={text} style={{ fontWeight: 'var(--fw-bold)' }}>
                   운영팀에 연락
@@ -229,7 +227,7 @@ export default async function ProfilePage() {
                 {DRIVER_OPS_CONTACT.phone}
               </a>
             </div>
-          </Card>
+          </section>
 
           {/* 로그아웃: 배송 중·보류 주문이나 올리지 못한 사진이 있으면 확인 창을 거친다.
               사진 수는 이 기기 저장소에만 있어 확인 문구는 클라이언트 컴포넌트가 만든다. */}
