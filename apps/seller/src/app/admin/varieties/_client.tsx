@@ -15,10 +15,12 @@ import { VarietyPackageNotice } from './_components/VarietyPackageNotice';
 import {
   createVarietyDogamForm,
   describeVarietyDogamValidationError,
-  hasVarietyDogamEdits,
+  hasUnsavedVarietyDogam,
   toggleVarietyOccasion,
   validateVarietyDogam,
+  withSavedVarietyDogam,
   type VarietyDogamForm,
+  type VarietyDogamUndo,
 } from './_lib';
 import { useVarietyPackageImport } from './_useVarietyPackageImport';
 
@@ -40,6 +42,8 @@ export default function AdminVarietiesClient() {
   listedRef.current = listed;
   const savedItems = lastSaved?.list === listed ? lastSaved.items : [];
   const varieties = listed.map((item) => savedItems.find(({ id }) => id === item.id) ?? item);
+  const varietiesRef = useRef(varieties);
+  varietiesRef.current = varieties;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [form, setForm] = useState<VarietyDogamForm | null>(null);
   // 저장된 내용. 쓰던 글이 남았는지 비교한다.
@@ -52,6 +56,10 @@ export default function AdminVarietiesClient() {
   // 저장하는 사이 다른 품종을 골랐는지 본다(늦게 온 저장 결과를 새 품종의 칸에 채우지 않게).
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
+  const savedFormRef = useRef(savedForm);
+  savedFormRef.current = savedForm;
+  /** 편집 칸을 새로 연 횟수 */
+  const openedRef = useRef(0);
 
   // 휴대폰에서는 편집 칸이 긴 목록 아래에 있고 PC에서도 목록을 내리면 화면 밖이라, 고른 품종의 칸으로 옮겨 보인다.
   const editorRef = useRef<HTMLElement>(null);
@@ -62,12 +70,15 @@ export default function AdminVarietiesClient() {
     if (top < 0 || top > window.innerHeight / 2) editor.scrollIntoView({ block: 'start' });
   }, [selectedId]);
 
-  const guard = useLeaveGuard(hasVarietyDogamEdits(form, savedForm));
+  // 불러오기가 덮은 글의 되돌릴 값
+  const [undo, setUndo] = useState<VarietyDogamUndo | null>(null);
+  const guard = useLeaveGuard(hasUnsavedVarietyDogam(form, savedForm, undo));
 
   const fillForm = (variety: Variety) => {
     const next = createVarietyDogamForm(variety);
     setForm(next);
     setSavedForm(next);
+    openedRef.current += 1;
   };
 
   const detailPackage = useVarietyPackageImport({
@@ -83,6 +94,8 @@ export default function AdminVarietiesClient() {
       setSaveError(null);
     },
     setForm,
+    undo,
+    setUndo,
   });
   // 이미 고른 품종에 채우면 위의 이동이 일어나지 않으므로, 채운 칸이 보이게 옮긴다.
   useEffect(() => {
@@ -95,7 +108,8 @@ export default function AdminVarietiesClient() {
     const stopped = detailPackage.stop();
     guard.leave(() => {
       setSelectedId(variety.id);
-      fillForm(variety);
+      // 확인 창이 떠 있는 사이 저장이 끝났을 수 있어, 누른 때가 아니라 지금의 저장된 값으로 연다.
+      fillForm(varietiesRef.current.find(({ id }) => id === variety.id) ?? variety);
       setSaveError(null);
       detailPackage.clear(stopped);
     });
@@ -117,6 +131,7 @@ export default function AdminVarietiesClient() {
       return;
     }
     detailPackage.cancel();
+    const opened = openedRef.current;
     setSaving(true);
     setSaveError(null);
     try {
@@ -137,7 +152,14 @@ export default function AdminVarietiesClient() {
           ...(last?.list === list ? last.items.filter(({ id }) => id !== saved.id) : []),
         ],
       }));
-      if (selectedIdRef.current === selected.id) fillForm(saved);
+      if (selectedIdRef.current === selected.id) {
+        // 저장하는 동안 쓴 글은 지우지 않고 저장하지 않은 글로 남긴다.
+        // 그사이 다른 품종에 다녀왔으면 보낸 글이 아니라 다시 연 때의 글이 기준이다.
+        const next = createVarietyDogamForm(saved);
+        const untouched = openedRef.current === opened ? form : savedFormRef.current;
+        setForm((shown) => shown && withSavedVarietyDogam(shown, untouched ?? next, next));
+        setSavedForm(next);
+      }
       detailPackage.clear();
       notify({
         color: 'brand',

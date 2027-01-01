@@ -77,6 +77,7 @@ export function useProductForm({
     storeId,
     token,
     form,
+    storedName: (mode === 'edit' && initialData?.name?.trim()) || '',
     setForm,
     availableStemTypes,
     setAvailableStemTypes,
@@ -285,13 +286,13 @@ export function useProductForm({
   }
 
   // 수정 화면은 임시저장이 없어 저장하지 않고 나갈 때 묻는다. 저절로 채운 고시 기본값은 고친 것으로 세지 않는다.
+  // 불러오기가 덮은 쓰던 글은 임시저장에도 없고 되돌리기로만 살릴 수 있어, 등록 화면에서도 묻는다.
+  const stored = mode === 'edit' ? { ...defaultForm(), ...initialData } : defaultForm();
   const unsaved =
-    mode === 'edit' &&
-    (photosUploading ||
-      draftSnapshot(form) !==
-        draftSnapshot(
-          withNoticeDefaults({ ...defaultForm(), ...initialData }, noticeDefaults.current),
-        ));
+    detailPackage.holdsUnsaved(stored) ||
+    (mode === 'edit' &&
+      (photosUploading ||
+        draftSnapshot(form) !== draftSnapshot(withNoticeDefaults(stored, noticeDefaults.current))));
 
   return {
     form,

@@ -285,6 +285,20 @@ describe('상세페이지 꾸러미 읽기', () => {
     expect(read(photos([0xff, 0xd8, ...short, ...SCAN, 1, ...EOI])).ok).toBe(false);
   });
 
+  it('그림 자료의 시작(SOS)은 길이가 성분 수와 맞아야 한다', () => {
+    const photos = (scan: number[]) => ({
+      photos: [
+        { kind: 'whole', base64: toBase64([0xff, 0xd8, ...frame(10, 10), ...scan, 1, 2, 3, 4, ...EOI]) },
+      ],
+    });
+    const scan = (count: number) =>
+      segment(0xda, [count, ...Array(count * 2).fill(1), 0, 63, 0]);
+    for (const count of [1, 2, 3, 4]) expect(read(photos(scan(count))).ok).toBe(true);
+    for (const wrong of [segment(0xda, []), segment(0xda, [1, 1, 0]), segment(0xda, [3, 1, 0, 0, 63, 0]), scan(0), scan(5)]) {
+      expect(problem(photos(wrong))).toMatchObject({ reason: 'photo-not-jpeg' });
+    }
+  });
+
   it('끝 표지 뒤에는 0으로 된 채움만 받는다', () => {
     const whole = [0xff, 0xd8, ...frame(10, 10), ...SCAN, 1, ...EOI];
     const photos = (bytes: number[]) => ({ photos: [{ kind: 'whole', base64: toBase64(bytes) }] });

@@ -3,17 +3,21 @@
 import type { Variety } from '@greenhub/shared';
 import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from 'react';
 import {
+  type DetailPackageFileResult,
+  DETAIL_PACKAGE_RETRY,
   detailPackageTitle,
   readDetailPackageFile,
   unknownFieldsMessage,
 } from '../../../lib/detail-package-file';
+import { mergeImportUndo } from '../../../lib/import-undo';
 import {
   createVarietyDogamForm,
   varietiesNamed,
-  varietyDogamBefore,
   type VarietyDogamForm,
+  varietyDogamNow,
   varietyDogamPatch,
   varietyDogamPatchLabels,
+  type VarietyDogamUndo,
   withVarietyDogamPatch,
 } from './_lib';
 
@@ -43,6 +47,8 @@ export function useVarietyPackageImport({
   leave,
   openVariety,
   setForm,
+  undo,
+  setUndo,
 }: {
   /** 마지막으로 저장된 값의 품종 목록 */
   varieties: readonly Variety[];
@@ -58,15 +64,17 @@ export function useVarietyPackageImport({
   /** 품종을 고르고 저장된 값으로 칸을 채운다. */
   openVariety: (variety: Variety) => void;
   setForm: Dispatch<SetStateAction<VarietyDogamForm | null>>;
+  /** 되돌릴 값. 나가기 확인이 먼저 봐야 해서 화면이 갖는다. */
+  undo: VarietyDogamUndo | null;
+  setUndo: (undo: VarietyDogamUndo | null) => void;
 }) {
   const [reading, setReadingState] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [done, setDone] = useState<VarietyPackageDone | null>(null);
   const [undone, setUndone] = useState(false);
-  const undoRef = useRef<(() => void) | null>(null);
   // 파일을 읽는 사이 저장하거나 글을 고칠 수 있어, 채울 때는 그 순간의 값을 본다.
-  const latest = useRef({ varieties, selectedId, form, busy, asking, leave, openVariety });
-  latest.current = { varieties, selectedId, form, busy, asking, leave, openVariety };
+  const latest = useRef({ varieties, selectedId, form, busy, asking, leave, openVariety, undo });
+  latest.current = { varieties, selectedId, form, busy, asking, leave, openVariety, undo };
   /** 지금 작업의 번호. 바뀌면 앞 작업은 무효다. */
   const runRef = useRef(0);
   const readingRef = useRef(false);
@@ -91,8 +99,24 @@ export function useVarietyPackageImport({
     const run = runRef.current;
     setFailure(null);
     setReading(true);
-    const result = await readDetailPackageFile(file);
-    if (run !== runRef.current) return;
+    await guarded(run, async () => {
+      const result = await readDetailPackageFile(file);
+      if (run === runRef.current) place(run, result);
+    });
+  }
+
+  /** 예기치 못한 일로 멈춰도 안내로 끝내고 단추와 저장을 푼다. */
+  async function guarded(run: number, work: () => void | Promise<void>) {
+    try {
+      await work();
+    } catch {
+      if (run !== runRef.current) return;
+      cancel();
+      setFailure(DETAIL_PACKAGE_RETRY);
+    }
+  }
+
+  function place(run: number, result: DetailPackageFileResult) {
     setReading(false);
     if (latest.current.asking) {
       cancel();
@@ -125,26 +149,28 @@ export function useVarietyPackageImport({
     }
     const { id } = found[0];
     const fill = () => {
+      // 한 번만 채운다. 확인 창이 늦게 불러도 무효가 된 불러오기는 아무것도 하지 않는다.
       if (run !== runRef.current) return;
       const now = latest.current;
       const variety = now.varieties.find((item) => item.id === id) ?? found[0];
       // 이미 고른 품종이면 지금 글 위에, 아니면 그 품종의 저장된 글 위에 파일에 있는 칸만 얹는다.
       const isOpen = now.selectedId === id && now.form !== null;
       const base = isOpen && now.form ? now.form : createVarietyDogamForm(variety);
-      const before = varietyDogamBefore(base, patch);
-      if (!isOpen) now.openVariety(variety);
-      setForm((current) => current && withVarietyDogamPatch(current, patch));
-      undoRef.current = () =>
-        setForm((current) => current && withVarietyDogamPatch(current, before));
-      setUndone(false);
-      setDone({
+      const nextUndo = mergeImportUndo(isOpen ? now.undo : null, varietyDogamNow(base, patch), patch);
+      const nextDone = {
         title: detailPackageTitle(value),
         filled: varietyDogamPatchLabels(patch),
         note: unknownFieldsMessage(value.unknownFields),
-      });
+      };
+      cancel();
+      if (!isOpen) now.openVariety(variety);
+      setForm((current) => current && withVarietyDogamPatch(current, patch));
+      setUndo(nextUndo);
+      setUndone(false);
+      setDone(nextDone);
     };
     if (latest.current.selectedId === id) fill();
-    else latest.current.leave(fill);
+    else latest.current.leave(() => void guarded(run, fill));
   }
 
   return {
@@ -154,8 +180,11 @@ export function useVarietyPackageImport({
     undone,
     pick,
     undo: () => {
-      undoRef.current?.();
-      undoRef.current = null;
+      const now = latest.current;
+      if (now.busy || !now.undo) return;
+      const { before } = now.undo;
+      setForm((current) => current && withVarietyDogamPatch(current, before));
+      setUndo(null);
       setDone(null);
       setUndone(true);
     },
@@ -171,7 +200,7 @@ export function useVarietyPackageImport({
     /** 저장을 마치거나 다른 품종을 고르면 되돌릴 것이 없다. 남길 안내가 있으면 넘긴다. */
     clear: (message: string | null = null) => {
       cancel();
-      undoRef.current = null;
+      setUndo(null);
       setFailure(message);
       setDone(null);
       setUndone(false);

@@ -23,6 +23,7 @@ const state = (value: Partial<DetailPackageImport> = {}): DetailPackageImport =>
   undone: false,
   asking: null,
   pick: vi.fn(),
+  holdsUnsaved: () => false,
   confirm: vi.fn(),
   cancel: vi.fn(),
   stop: vi.fn(),

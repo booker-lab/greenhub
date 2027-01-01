@@ -14,6 +14,8 @@ export const DETAIL_PACKAGE_ACCEPT = '.json,application/json,application/octet-s
 export const DETAIL_PACKAGE_FAILED_TITLE = '파일을 불러오지 못했어요';
 /** 실패했을 때 늘 붙인다. 불러오기는 모두 되거나 하나도 바꾸지 않는다. */
 export const DETAIL_PACKAGE_UNCHANGED = '바뀐 칸은 없어요.';
+/** 예기치 못한 일로 멈췄을 때 */
+export const DETAIL_PACKAGE_RETRY = '잠시 뒤 다시 시도해 주세요.';
 
 export type DetailPackageFileResult =
   | { ok: true; value: DetailPackage }
@@ -38,9 +40,9 @@ export async function readDetailPackageFile(
     : { ok: false, message: describeDetailPackageProblem(result.problem) };
 }
 
-/** 꽃 이름이 같은지. 앞뒤 공백과 대소문자는 보지 않는다. */
-export function isSameFlowerName(a: string, b: string): boolean {
-  return a.trim().toLowerCase() === b.trim().toLowerCase();
+/** 꽃 이름이 같은지. 앞뒤 공백과 대소문자는 보지 않는다. 목록의 이름이 글자가 아니면 같은 것이 없다고 본다. */
+export function isSameFlowerName(a: unknown, b: string): boolean {
+  return typeof a === 'string' && a.trim().toLowerCase() === b.trim().toLowerCase();
 }
 
 /** 파일에 적힌 꽃 이름. 상품명이 없으면 품종 이름을 쓴다. */

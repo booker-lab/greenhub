@@ -32,6 +32,7 @@ const { default: AdminVarietiesClient } = await import('./_client');
 const { VarietyEditor } = await import('./_components/VarietyEditor');
 const { VarietiesTable } = await import('./_components/VarietiesTable');
 const { ConfirmModal } = await import('../../../components/ConfirmModal');
+const { VarietyPackageNotice } = await import('./_components/VarietyPackageNotice');
 const { DetailPackageFileButton } = await import('@/components/DetailPackageFileButton');
 
 type Props = Record<string, unknown> & { children?: ReactNode; action?: ReactNode };
@@ -78,6 +79,10 @@ const pickReading = () => {
   };
 };
 let clickListener: ((event: unknown) => void) | undefined;
+const notice = () =>
+  part<{ done: unknown; onUndo: () => void }>(VarietyPackageNotice);
+const packageOf = (variety: Record<string, unknown>) =>
+  file(async () => JSON.stringify({ ...JSON.parse(PACKAGE), variety: { name: '리사', ...variety } }));
 const button = () =>
   part<{ onPick: (file: File) => Promise<void>; disabled: boolean }>(DetailPackageFileButton);
 
@@ -146,6 +151,102 @@ describe('품종 도감의 파일 불러오기와 저장이 겹칠 때', () => {
     expect(editor().form.intro).toBe('');
     await button().onPick(file(async () => PACKAGE));
     expect(editor().form).toMatchObject({ intro: '파일 소개', careGuide: { light: '새 빛' } });
+  });
+
+  it('이어서 불러온 뒤 되돌리면 맨 처음 불러오기 앞의 글이 모두 돌아온다', async () => {
+    select(LISA);
+    editor().onIntroChange('직접 쓴 소개');
+    await button().onPick(packageOf({ intro: '첫 파일 소개' }));
+    await button().onPick(packageOf({ careGuide: { watering: '둘째 파일 물' } }));
+    expect(editor().form).toMatchObject({ intro: '첫 파일 소개', careGuide: { watering: '둘째 파일 물' } });
+    notice().onUndo();
+    expect(editor().form).toMatchObject({
+      intro: '직접 쓴 소개',
+      careGuide: { watering: '', light: '옛 빛' },
+    });
+  });
+
+  it('파일이 쓰던 글을 저장된 값과 같은 글로 바꿨으면 떠나기 전에 묻는다', async () => {
+    select(LISA);
+    editor().onIntroChange('직접 쓴 소개');
+    await button().onPick(packageOf({ intro: '옛 소개' }));
+    select(ROSE);
+    expect(dialog().opened).toBe(true);
+    dialog().onClose();
+    notice().onUndo();
+    expect(editor().form.intro).toBe('직접 쓴 소개');
+  });
+
+  it('다른 품종의 되돌리기가 섞이지 않는다', async () => {
+    select(ROSE);
+    await button().onPick(packageOf({ name: '장미', intro: '장미 파일' }));
+    await button().onPick(packageOf({ careGuide: { watering: '리사 물' } }));
+    dialog().onConfirm();
+    notice().onUndo();
+    expect(editor().form).toMatchObject({ intro: '옛 소개', careGuide: { watering: '', light: '옛 빛' } });
+  });
+
+  it('이름이 없는 품종이 목록에 섞여 있어도 채우고, 예기치 못한 일은 안내로 끝난다', async () => {
+    mocks.list.items = [{ id: 'v-x' }, ROSE, LISA];
+    await button().onPick(file(async () => PACKAGE));
+    expect(editor().form.intro).toBe('파일 소개');
+    const broken = {
+      id: 'v-broken',
+      get name(): string {
+        throw new Error('예기치 못한 일');
+      },
+    };
+    mocks.list.items = [broken, ROSE, LISA];
+    await button().onPick(packageOf({ intro: '둘째 소개' }));
+    expect(alertText()).toContain('잠시 뒤 다시 시도해 주세요.');
+    expect(button().disabled).toBe(false);
+    expect(editor().form.intro).toBe('파일 소개');
+  });
+
+  it('저장하는 동안 쓴 글은 늦게 온 저장 결과가 지우지 않는다', async () => {
+    select(LISA);
+    editor().onIntroChange('저장할 소개');
+    const saving = editor().onSave();
+    editor().onCareChange('light', '저장하는 동안 쓴 빛');
+    editor();
+    await saving;
+    expect(editor().form).toMatchObject({ intro: '저장할 소개', careGuide: { light: '저장하는 동안 쓴 빛' } });
+    select(ROSE);
+    expect(dialog().opened).toBe(true);
+  });
+
+  it('저장하는 동안 다른 품종에 다녀와 고친 칸만 남고, 나머지는 저장된 값이 된다', async () => {
+    let finish: (saved: unknown) => void = () => {};
+    mocks.apiJson.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    select(LISA);
+    editor().onIntroChange('저장할 소개');
+    const saving = editor().onSave();
+    select(ROSE);
+    dialog().onConfirm();
+    select(LISA);
+    editor().onCareChange('light', '다녀와서 쓴 빛');
+    editor();
+    finish({ ...LISA, intro: '저장할 소개' });
+    await saving;
+    expect(editor().form).toMatchObject({ intro: '저장할 소개', careGuide: { light: '다녀와서 쓴 빛' } });
+  });
+
+  it('확인 창이 떠 있는 사이 저장이 끝나면, 나가기로 연 품종은 방금 저장된 글이다', async () => {
+    let finish: (saved: unknown) => void = () => {};
+    mocks.apiJson.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    select(LISA);
+    editor().onIntroChange('저장할 소개');
+    const saving = editor().onSave();
+    select(ROSE);
+    dialog().onConfirm();
+    editor().onIntroChange('쓰던 장미 글');
+    select(LISA);
+    const { onConfirm } = dialog();
+    finish({ ...LISA, intro: '저장할 소개' });
+    await saving;
+    editor();
+    onConfirm();
+    expect(editor().form.intro).toBe('저장할 소개');
   });
 
   it('읽는 중에 다른 품종을 누르면 불러오기를 멈추고, 나가기를 누르면 그 품종으로 간다', async () => {

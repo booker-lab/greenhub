@@ -1,7 +1,12 @@
 import type { Variety } from '@greenhub/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHookHarness } from '../../../testing/hook-harness';
-import { createVarietyDogamForm, hasVarietyDogamEdits, type VarietyDogamForm } from './_lib';
+import {
+  createVarietyDogamForm,
+  hasVarietyDogamEdits,
+  type VarietyDogamForm,
+  type VarietyDogamUndo,
+} from './_lib';
 
 const mocks = vi.hoisted(() => ({ react: {} as Record<string, unknown> }));
 const harness = createHookHarness();
@@ -39,6 +44,7 @@ const withVariety = (variety: Record<string, unknown>) => ({ ...PACKAGE, variety
 // 화면(_client.tsx)이 소유한 상태를 같은 모양으로 둔다.
 let screen: { selected: string | null; form: VarietyDogamForm | null; saved: VarietyDogamForm | null };
 let varieties: Variety[];
+let undo: VarietyDogamUndo | null;
 /** 나가기 확인 창에서 기다리는 일 */
 let pending: (() => void) | null;
 const unsaved = () => hasVarietyDogamEdits(screen.form, screen.saved);
@@ -59,6 +65,10 @@ const draw = () =>
         else action();
       },
       openVariety,
+      undo,
+      setUndo: (next) => {
+        undo = next;
+      },
       setForm: (next) => {
         screen.form = typeof next === 'function' ? next(screen.form) : next;
       },
@@ -74,6 +84,7 @@ describe('품종 도감의 상세페이지 파일 불러오기', () => {
   beforeEach(() => {
     harness.reset();
     varieties = [ROSE, LISA];
+    undo = null;
     screen = { selected: null, form: null, saved: null };
     pending = null;
   });
@@ -171,9 +182,9 @@ describe('품종 도감의 상세페이지 파일 불러오기', () => {
   });
 
   it('되돌리면 파일이 바꾼 칸만 저장된 값으로 돌아간다', async () => {
-    const { undo } = await pick(PACKAGE);
+    await pick(PACKAGE);
     if (screen.form) screen.form = { ...screen.form, careGuide: { ...screen.form.careGuide, light: '새로 쓴 빛' } };
-    undo();
+    draw().undo();
     expect(screen.form).toEqual({
       intro: '저장된 소개',
       careGuide: { watering: '저장된 물', light: '새로 쓴 빛', temperature: '' },

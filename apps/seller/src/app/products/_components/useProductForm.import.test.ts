@@ -398,6 +398,82 @@ describe('상품 화면의 상세페이지 파일 불러오기', () => {
     expect(mocks.upload).toHaveBeenCalledTimes(2);
   });
 
+  it('이어서 불러온 뒤 되돌리면 모든 칸이 맨 처음 불러오기 앞의 값이 된다', async () => {
+    mocks.features.add('size-info');
+    open('edit');
+    draw().set('pickCriteria', ['직접 쓴 기준']);
+    await pick(LISA);
+    await pick({ ...LISA, product: { name: '리사', size: { potDiameterCm: 12 } }, variety: undefined });
+    draw().detailPackage.undo();
+    const { form } = draw();
+    expect(form).toEqual({ ...saved(), pickCriteria: ['직접 쓴 기준'], extras: form.extras });
+    expect(form.extras).toMatchObject({ heightCm: '', bloomCount: '', potDiameterCm: '' });
+  });
+
+  it('불러온 칸을 사람이 고친 뒤 다른 파일이 덮으면, 되돌릴 때 사람이 고친 글이 돌아온다', async () => {
+    open('edit');
+    await pick(LISA);
+    draw().set('pickCriteria', ['파일을 보고 고친 기준']);
+    await pick({ ...LISA, product: { name: '리사', pickCriteria: ['둘째 파일의 기준'] } });
+    draw().detailPackage.undo();
+    expect(draw().form.pickCriteria).toEqual(['파일을 보고 고친 기준']);
+  });
+
+  it('되돌리기로만 살릴 수 있는 쓰던 글이 있으면 저장하지 않은 것으로 센다', async () => {
+    const same = { name: '리사', pickCriteria: ['향이 은은한 것'] };
+    const data = { ...saved(), images: ['new-0', 'new-1'], photoByKind: { whole: 'new-0', closeup: 'new-1' } };
+    open('edit', data);
+    draw().set('pickCriteria', ['직접 쓴 기준']);
+    const result = await pick({ ...LISA, product: same, variety: undefined });
+    expect(result.form.pickCriteria).toEqual(['향이 은은한 것']);
+    expect(result.unsaved).toBe(true);
+    // 쓰던 글이 없었으면 화면이 저장된 값과 같으므로 묻지 않는다.
+    harness.reset();
+    open('edit', data);
+    expect((await pick({ ...LISA, product: same, variety: undefined })).unsaved).toBe(false);
+  });
+
+  it('상품 등록은 불러오기가 쓰던 글을 덮었을 때만 나가기 전에 묻는다', async () => {
+    open('create');
+    expect((await pick(LISA)).unsaved).toBe(false);
+    harness.reset();
+    open('create');
+    draw().set('pickCriteria', ['직접 쓴 기준']);
+    expect(draw().unsaved).toBe(false);
+    expect((await pick(LISA)).unsaved).toBe(true);
+    draw().detailPackage.undo();
+    expect(draw().unsaved).toBe(false);
+  });
+
+  it('이름이나 분류가 없는 품종이 목록에 섞여 있어도 채운다', async () => {
+    mocks.apiJson.mockImplementation(async (path: string) =>
+      path === '/varieties' ? [{ id: 'v-x' }, { id: 'v-y', name: 3 }, null, ...VARIETIES] : {},
+    );
+    open('create');
+    expect((await pick(LISA)).form.varietyId).toBe('v-lisa');
+  });
+
+  it('확인을 누른 뒤에 예기치 못한 일이 생겨도 알리고 단추와 저장을 푼다', async () => {
+    open('edit');
+    const finish = await pickUploading(LISA);
+    draw().set('name', '만천홍');
+    const asked = await finish();
+    const before = asked.form;
+    vi.spyOn(mocks.features, 'has').mockImplementationOnce(() => {
+      throw new Error('예기치 못한 일');
+    });
+    asked.detailPackage.confirm();
+    await vi.waitFor(() => expect(draw().detailPackage.failure).not.toBeNull());
+    expect(draw()).toMatchObject({ photosUploading: false, detailPackage: { busy: false, asking: null, done: null } });
+    expect(draw().form).toEqual(before);
+  });
+
+  it('상품 수정에서 상품명을 비웠으면 저장된 이름과 견준다', async () => {
+    open('edit', { ...saved(), name: '만천홍' });
+    draw().set('name', '');
+    expect((await pick(LISA)).detailPackage.asking).toEqual({ productName: '만천홍', fileName: '리사' });
+  });
+
   it('품종은 채우는 순간에 비어 있을 때만 고른다', async () => {
     open('edit');
     const finish = await pickUploading(LISA);

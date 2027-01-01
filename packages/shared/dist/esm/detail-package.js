@@ -223,9 +223,12 @@ function readJpegSize(base64, bytes) {
         const next = index + 2 + length;
         if (length < 2 || next > end)
             return null;
-        // 그림 자료가 한 바이트라도 있어야 한다.
-        if (marker === 0xda)
-            return next < end ? size : null;
+        // SOS의 길이는 색 성분(1~4개)마다 2바이트씩 늘어난다. 그 뒤에 그림 자료가 한 바이트라도 있어야 한다.
+        if (marker === 0xda) {
+            const components = byteAt(base64, index + 4);
+            const isWhole = components >= 1 && components <= 4 && length === 6 + components * 2;
+            return isWhole && next < end ? size : null;
+        }
         // C0~CF 가운데 C4(허프만 표)·C8(예약)·CC(산술 부호화 조건)는 크기 표지가 아니다.
         if (marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
             const height = uint16At(index + 5);

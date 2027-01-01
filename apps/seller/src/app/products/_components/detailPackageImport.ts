@@ -49,9 +49,12 @@ export function matchingVarieties(
 ): ImportVariety[] {
   return varieties.filter(
     (variety) =>
-      isSameFlowerName(variety.name, name) && (category === null || variety.category === category),
+      isSameFlowerName(variety?.name, name) && (category === null || variety.category === category),
   );
 }
+
+/** 함께 되돌려야 하는 칸. 사진 종류는 사진의 주소를 가리킨다. */
+export const PHOTO_VALUES = ['images', 'photoByKind'] as const;
 
 /** 이름이 같은 품종이 하나가 아니라 고르지 못했다는 안내. */
 export function varietyNotPickedMessage(name: string, count: number, category: string | null): string {
@@ -83,7 +86,7 @@ export function importedValues({
   if (isNew && product.name && !form.name.trim()) values.name = product.name;
   if (variety && !form.varietyId) {
     values.varietyId = variety.id;
-    if (isNew) values.category = variety.category;
+    if (isNew && variety.category) values.category = variety.category;
   }
   if (product.colors) values.colors = product.colors;
   if (product.stemType) values.stemType = product.stemType;
@@ -109,8 +112,8 @@ export function withImported(form: ProductFormData, values: ImportedValues): Pro
   return next;
 }
 
-/** 불러오기가 바꿀 칸의 지금 값. 되돌릴 때 withImported에 그대로 넣는다. */
-export function valuesBefore(form: ProductFormData, values: ImportedValues): ImportedValues {
+/** 같은 칸들의 이 폼에서의 값. 되돌릴 때 withImported에 그대로 넣는다. */
+export function valuesNow(form: ProductFormData, values: ImportedValues): ImportedValues {
   const now: Required<ImportedValues> = { ...form, ...form.selection, ...form.extras };
   return Object.fromEntries(
     Object.keys(values).map((key) => [key, now[key as keyof ImportedValues]]),

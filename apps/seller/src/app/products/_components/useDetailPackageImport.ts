@@ -5,18 +5,22 @@ import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from 
 import { apiJson } from '@/lib/api';
 import { isFeatureOn } from '@/lib/features';
 import {
+  DETAIL_PACKAGE_RETRY,
   detailPackageTitle,
   readDetailPackageFile,
   unknownFieldsMessage,
 } from '../../../lib/detail-package-file';
+import { holdsUnsavedText, type ImportUndo, mergeImportUndo } from '../../../lib/import-undo';
 import {
   differentFlowerName,
   filledLabels,
+  type ImportedValues,
   type ImportVariety,
+  PHOTO_VALUES,
   importedValues,
   matchingVarieties,
   photoFile,
-  valuesBefore,
+  valuesNow,
   varietyNotPickedMessage,
   withImported,
 } from './detailPackageImport';
@@ -45,6 +49,8 @@ interface Options {
   storeId: string;
   token: string;
   form: ProductFormData;
+  /** 수정하는 상품의 저장된 이름. 새 상품이면 빈 글자다. */
+  storedName: string;
   setForm: Dispatch<SetStateAction<ProductFormData>>;
   availableStemTypes: string[] | undefined;
   setAvailableStemTypes: (stemTypes: string[] | undefined) => void;
@@ -82,6 +88,7 @@ export function useDetailPackageImport({
   storeId,
   token,
   form,
+  storedName,
   setForm,
   availableStemTypes,
   setAvailableStemTypes,
@@ -100,10 +107,16 @@ export function useDetailPackageImport({
   const [failure, setFailure] = useState<DetailPackageFailure | null>(null);
   const [done, setDone] = useState<DetailPackageDone | null>(null);
   const [undone, setUndone] = useState(false);
-  const undoRef = useRef<(() => void) | null>(null);
+  const [undo, setUndo] = useState<
+    | (ImportUndo<Required<ImportedValues>> & {
+        /** 불러오기가 품종을 바꾸기 앞의 출하 형태 선택지 */
+        stemTypes: string[] | undefined;
+      })
+    | null
+  >(null);
   // 채우거나 되돌릴 때는 시작할 때의 값이 아니라 그 순간의 폼을 본다.
-  const latest = useRef({ form, availableStemTypes, busy });
-  latest.current = { form, availableStemTypes, busy };
+  const latest = useRef({ form, storedName, availableStemTypes, busy, undo });
+  latest.current = { form, storedName, availableStemTypes, busy, undo };
   /** 지금 작업의 번호. 바뀌면 앞 작업은 무효다. */
   const runRef = useRef(0);
   /** 지금 작업이 읽거나 올리는 중인지. 사진 칸이 올리는 중인 것과 가린다. */
@@ -124,7 +137,7 @@ export function useDetailPackageImport({
 
   function clear() {
     invalidate();
-    undoRef.current = null;
+    setUndo(null);
     setFailure(null);
     setDone(null);
     setUndone(false);
@@ -144,52 +157,65 @@ export function useDetailPackageImport({
     }
   }
 
-  /** 이름 확인 → 사진 올리기 → 이름 다시 확인 → 채우기. 물어야 하면 멈추고, 답하면 여기서 잇는다. */
-  async function proceed(run: number, job: ImportJob) {
-    const productName = latest.current.form.name.trim();
-    const fileName = differentFlowerName(productName, job.value);
-    if (fileName && productName !== job.confirmedName) {
-      setStep(null);
-      setAsking({ run, job, productName, fileName });
-      return;
-    }
-    if (job.urls) {
-      setStep(null);
-      fill(job.value, job.urls, job.varieties ?? null);
-      return;
-    }
-
-    setStep('uploading');
+  /**
+   * 이름 확인 → 사진 올리기 → 이름 다시 확인 → 채우기. 물어야 하면 멈추고, 답하면 여기서 잇는다.
+   * 예기치 못한 일로 멈춰도 안내로 끝내고 단추와 저장을 푼다.
+   */
+  async function proceed(run: number, next: () => Promise<ImportJob | DetailPackageFailure>) {
     try {
-      const [photos, varieties] = await Promise.all([
-        uploadImageBatch(
-          job.value.photos.map(photoFile),
-          PRODUCT_IMAGE_MAX,
-          createProductPhotoUpload(storeId),
-        ),
-        loadVarieties(job.value),
-      ]);
+      const job = await next();
       if (run !== runRef.current) return;
-      if (photos.failures.length > 0) {
+      if ('message' in job) {
         setStep(null);
-        setFailure({
-          message: `사진 ${photos.failures.length}장을 올리지 못했어요.`,
-          details: photos.failures.map(
-            ({ position, name, reason }) => `${position}번째 사진(${name}): ${reason}`,
-          ),
-        });
+        setFailure(job);
         return;
       }
-      await proceed(run, { ...job, urls: photos.urls, varieties });
+      // 수정하면서 상품명을 비웠으면 저장된 이름과 견준다.
+      const productName = latest.current.form.name.trim() || latest.current.storedName;
+      const fileName = differentFlowerName(productName, job.value);
+      if (fileName && productName !== job.confirmedName) {
+        setStep(null);
+        setAsking({ run, job, productName, fileName });
+      } else if (job.urls) {
+        fill(job.value, job.urls, job.varieties ?? null);
+        setStep(null);
+      } else {
+        setStep('uploading');
+        await proceed(run, () => upload(job));
+      }
     } catch {
       if (run !== runRef.current) return;
       setStep(null);
-      setFailure({ message: '잠시 뒤 다시 시도해 주세요.', details: [] });
+      setFailure({ message: DETAIL_PACKAGE_RETRY, details: [] });
     }
   }
 
+  async function read(file: File): Promise<ImportJob | DetailPackageFailure> {
+    const result = await readDetailPackageFile(file);
+    return result.ok ? { value: result.value } : { message: result.message, details: [] };
+  }
+
+  async function upload(job: ImportJob): Promise<ImportJob | DetailPackageFailure> {
+    const [photos, varieties] = await Promise.all([
+      uploadImageBatch(
+        job.value.photos.map(photoFile),
+        PRODUCT_IMAGE_MAX,
+        createProductPhotoUpload(storeId),
+      ),
+      loadVarieties(job.value),
+    ]);
+    if (photos.failures.length === 0) return { ...job, urls: photos.urls, varieties };
+    return {
+      message: `사진 ${photos.failures.length}장을 올리지 못했어요.`,
+      details: photos.failures.map(
+        ({ position, name, reason }) => `${position}번째 사진(${name}): ${reason}`,
+      ),
+    };
+  }
+
+  /** 값을 모두 정한 뒤에 한꺼번에 넣는다. 정하다 멈추면 아무것도 바뀌지 않는다. */
   function fill(value: DetailPackage, urls: string[], varieties: ImportVariety[] | null) {
-    const before = latest.current;
+    const now = latest.current;
     const notes: string[] = [];
     const sizeShown = isFeatureOn('size-info');
     if (!sizeShown && Object.keys(value.product.size ?? {}).length > 0) {
@@ -197,9 +223,9 @@ export function useDetailPackageImport({
     }
     let variety: ImportVariety | null = null;
     const { name, intro, careGuide, occasions } = value.variety;
-    if (name && !before.form.varietyId) {
+    if (name && !now.form.varietyId) {
       if (varieties) {
-        const category = isNew ? null : before.form.category;
+        const category = isNew ? null : now.form.category;
         const matches = matchingVarieties(varieties, name, category);
         if (matches.length === 1) variety = matches[0];
         else notes.push(varietyNotPickedMessage(name, matches.length, category));
@@ -210,52 +236,37 @@ export function useDetailPackageImport({
     const unknown = unknownFieldsMessage(value.unknownFields);
     if (unknown) notes.push(unknown);
 
-    const values = importedValues({ form: before.form, value, urls, isNew, variety, sizeShown });
-    const old = valuesBefore(before.form, values);
-    setForm((current) => withImported(current, values));
-    setAvailableStemTypes(
-      shownStemTypes(
-        variety ? variety.availableStemTypes : before.availableStemTypes,
-        values.stemType ?? before.form.selection.stemType,
-      ),
-    );
-
-    undoRef.current = () => {
-      const now = latest.current;
-      setForm((current) => withImported(current, old));
-      // 불러오기가 품종을 바꾸지 않았으면 지금 품종의 선택지를 그대로 쓴다.
-      setAvailableStemTypes(
-        shownStemTypes(
-          variety ? before.availableStemTypes : now.availableStemTypes,
-          old.stemType ?? now.form.selection.stemType,
-        ),
-      );
+    const values = importedValues({ form: now.form, value, urls, isNew, variety, sizeShown });
+    const nextUndo = {
+      ...mergeImportUndo(now.undo, valuesNow(now.form, values), values, PHOTO_VALUES),
+      stemTypes: variety ? now.availableStemTypes : now.undo?.stemTypes,
     };
-    setDone({
+    const stemTypes = shownStemTypes(
+      variety ? variety.availableStemTypes : now.availableStemTypes,
+      values.stemType ?? now.form.selection.stemType,
+    );
+    const nextDone = {
       title: detailPackageTitle(value),
       filled: filledLabels(values),
       notes,
       roundNote: value.roundNote,
       hasVarietyText: Boolean(intro || occasions || Object.keys(careGuide ?? {}).length > 0),
-    });
+    };
+
+    setForm((current) => withImported(current, values));
+    setAvailableStemTypes(stemTypes);
+    setUndo(nextUndo);
+    setDone(nextDone);
   }
 
   async function pick(file: File) {
     // 저장 중이거나 사진 칸이 올리는 중이면 받지 않는다. 앞 파일을 읽거나 올리는 중이면 새 파일로 바꾼다.
     if (latest.current.busy && !workingRef.current) return;
     invalidate();
-    const run = runRef.current;
     setFailure(null);
     setUndone(false);
     setStep('reading');
-    const result = await readDetailPackageFile(file);
-    if (run !== runRef.current) return;
-    if (!result.ok) {
-      setStep(null);
-      setFailure({ message: result.message, details: [] });
-      return;
-    }
-    await proceed(run, { value: result.value });
+    await proceed(runRef.current, () => read(file));
   }
 
   return {
@@ -265,13 +276,17 @@ export function useDetailPackageImport({
     done,
     undone,
     pick,
+    /** 불러오기가 덮어 되돌리기로만 살릴 수 있는 쓰던 글이 있는지 */
+    holdsUnsaved: (stored: ProductFormData) =>
+      holdsUnsavedText(undo, (before) => valuesNow(stored, before)),
     /** 상품명이 파일의 꽃 이름과 달라 먼저 묻는 중이면 두 이름 */
     asking: asking && { productName: asking.productName, fileName: asking.fileName },
     confirm: () => {
       if (asking?.run !== runRef.current) return;
       // 번호를 새로 받아 같은 창의 버튼이 두 번 눌려도 한 번만 잇는다.
       invalidate();
-      void proceed(runRef.current, { ...asking.job, confirmedName: asking.productName });
+      const job = { ...asking.job, confirmedName: asking.productName };
+      void proceed(runRef.current, async () => job);
     },
     cancel: () => {
       if (asking?.run === runRef.current) invalidate();
@@ -279,9 +294,18 @@ export function useDetailPackageImport({
     /** 진행 중인 불러오기를 그만둔다. 이미 채운 것과 되돌리기는 그대로다. */
     stop: invalidate,
     undo: () => {
-      if (latest.current.busy) return;
-      undoRef.current?.();
-      undoRef.current = null;
+      const now = latest.current;
+      if (now.busy || !now.undo) return;
+      const { before, stemTypes } = now.undo;
+      setForm((current) => withImported(current, before));
+      // 불러오기가 품종을 바꾸지 않았으면 지금 품종의 선택지를 그대로 쓴다.
+      setAvailableStemTypes(
+        shownStemTypes(
+          'varietyId' in before ? stemTypes : now.availableStemTypes,
+          before.stemType ?? now.form.selection.stemType,
+        ),
+      );
+      setUndo(null);
       setDone(null);
       setUndone(true);
     },
