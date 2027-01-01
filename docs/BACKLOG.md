@@ -402,6 +402,10 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
   - 발송사에 닿기 전의 일시 오류는 발송 실패와 구분해 남기고, 서버가 다시 시작해도 10분 작업이 이어서 보낸다.
   - 발송 기록이 없다고 확인한 뒤 맡을 때는, 맡는 트랜잭션 안에서 그사이 생긴 기록인지 다시 확인한다.
 
+### DETAIL-PACKAGE-FOLLOWUPS
+- [ ] (첫 회차 뒤) 화면 전면 개편의 새 상세페이지 화면에도 상세페이지 꾸러미 불러오기 단추를 둔다. 검사는 `readDetailPackage`를 그대로 쓴다(`docs/specs/frontend/detail-package.md`).
+- [ ] (첫 회차 뒤) 상세페이지 꾸러미의 품종이 도감 목록에 없을 때 품종 도감 화면에서 새로 만들 수 있게 한다. 지금은 없다고 알리기만 한다.
+
 ### LAUNCHER-SPEC-FIXED-PORT
 - [ ] (급하지 않음) `scripts/dev/local/launcher.spec.mjs`의 포트 점유 시험이 3000번을 고정으로 써서 개발 서버가 떠 있으면 실패한다. 빈 포트를 쓰게 바꾼다.
 
