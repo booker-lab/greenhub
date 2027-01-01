@@ -372,6 +372,15 @@ describe('휴대폰 미리보기 앱 파일 바꿔 읽기', () => {
     );
   });
 
+  it('주소가 바뀌면 빌드 캐시도 새것으로 알게 설정을 글자로 넘긴다', () => {
+    const { withPhoneSources } = require('./phone-next.cjs');
+    const config = { module: { rules: [] } };
+    const emulator = phoneEmulator('100.64.0.9');
+    withPhoneSources(null, { emulator: JSON.stringify(emulator), prod: true })(config, {});
+    const options = config.module.rules.map((rule) => rule.use[0].options);
+    assert.deepEqual(options, [JSON.stringify({ emulator }), JSON.stringify({ development: true })]);
+  });
+
   it('완성본은 http 주소를 막는 검사만 개발 값으로 읽는다', () => {
     for (const app of Object.keys(APPS)) {
       const file = `apps/${app}/src/lib/api-base-url.ts`;

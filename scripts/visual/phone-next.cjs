@@ -32,21 +32,24 @@ const EMULATOR_ADDRESS_FILES =
 
 /** 앱의 webpack 설정 뒤에 에뮬레이터 주소와 실행 환경 값을 바꿔 읽는 규칙을 더한다. */
 function withPhoneSources(webpack, { emulator, prod }) {
-  const loader = path.join(__dirname, 'phone-source-loader.cjs');
+  // 설정은 글자로 넘긴다. 객체로 넘기면 webpack 캐시가 값이 바뀐 것을 몰라 앞서 빌드한 옛 주소를 꺼내 쓴다.
+  const use = (options) => [
+    { loader: path.join(__dirname, 'phone-source-loader.cjs'), options: JSON.stringify(options) },
+  ];
   return (config, context) => {
     const next = webpack ? webpack(config, context) : config;
     if (emulator) {
       next.module.rules.push({
         test: EMULATOR_ADDRESS_FILES,
         enforce: 'pre',
-        use: [{ loader, options: { emulator: JSON.parse(emulator) } }],
+        use: use({ emulator: JSON.parse(emulator) }),
       });
     }
     if (prod) {
       next.module.rules.push({
         test: RUNTIME_CHECK_FILES,
         enforce: 'pre',
-        use: [{ loader, options: { development: true } }],
+        use: use({ development: true }),
       });
     }
     return next;
