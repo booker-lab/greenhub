@@ -101,12 +101,21 @@ function readInteger(value, field, max) {
         fail({ reason: 'out-of-range', field, max });
     return value;
 }
+/** 달력에 있는 날짜인지. Date는 2월 31일을 3월로 넘겨 읽어 따로 본다. */
+function isCalendarDate(text) {
+    const [year, month, day] = text.slice(0, 10).split('-').map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 function readCreatedAt(value) {
     const field = 'createdAt';
     if (value === undefined)
         fail({ reason: 'missing', field });
-    if (typeof value !== 'string' || !ISO_TIME.test(value) || Number.isNaN(Date.parse(value))) {
+    if (typeof value !== 'string' ||
+        !ISO_TIME.test(value) ||
+        Number.isNaN(Date.parse(value)) ||
+        !isCalendarDate(value)) {
         fail({ reason: 'wrong-type', field });
     }
     return value;
@@ -173,6 +182,51 @@ function readVariety(value, unknown) {
 }
 /** JPEG 머리 세 바이트(FF D8 FF)의 base64 */
 const JPEG_BASE64_HEAD = '/9j/';
+const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+/** base64의 index번째 바이트. 전체를 풀지 않고 그 자리만 읽는다. 끝을 넘으면 -1이다. */
+function byteAt(base64, index) {
+    const start = Math.floor(index / 3) * 4 + (index % 3);
+    const high = BASE64_CHARS.indexOf(base64.charAt(start) || '=');
+    const low = BASE64_CHARS.indexOf(base64.charAt(start + 1) || '=');
+    if (high < 0 || low < 0)
+        return -1;
+    const shift = (index % 3) * 2;
+    return ((high << (shift + 2)) | (low >> (4 - shift))) & 0xff;
+}
+/**
+ * JPEG의 표지를 차례로 건너뛰어 크기 표지(SOF)에 적힌 가로·세로를 읽는다.
+ * 화소가 시작되기 전에 크기 표지가 없거나 표지가 끊겼으면 null이다. 회전 정보(EXIF)는 보지 않는다.
+ */
+function readJpegSize(base64) {
+    const uint16At = (index) => {
+        const high = byteAt(base64, index);
+        const low = byteAt(base64, index + 1);
+        return high < 0 || low < 0 ? -1 : high * 256 + low;
+    };
+    let index = 2;
+    while (byteAt(base64, index) === 0xff) {
+        const marker = byteAt(base64, index + 1);
+        // 표지 앞에는 채움 바이트(FF)가 더 올 수 있다.
+        if (marker === 0xff) {
+            index += 1;
+            continue;
+        }
+        // 화소 시작(SOS)·끝(EOI)이 먼저 나오거나, 이 자리에 올 수 없는 표지다.
+        if (marker < 0xc0 || (marker >= 0xd0 && marker <= 0xda))
+            return null;
+        const length = uint16At(index + 2);
+        if (length < 2)
+            return null;
+        // C0~CF 가운데 C4(허프만 표)·C8(예약)·CC(산술 부호화 조건)는 크기 표지가 아니다.
+        if (marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+            const height = uint16At(index + 5);
+            const width = uint16At(index + 7);
+            return length >= 8 && width > 0 && height > 0 ? { width, height } : null;
+        }
+        index += 2 + length;
+    }
+    return null;
+}
 function readPhoto(value, index, unknown) {
     const path = `photos[${index}]`;
     const fields = readFields(value, path, ['kind', 'mime', 'width', 'height', 'base64'], unknown);
@@ -180,15 +234,7 @@ function readPhoto(value, index, unknown) {
         if (fields[key] === undefined)
             fail({ reason: 'missing', field: `${path}.${key}` });
     }
-    const photo = {
-        kind: readOneOf(fields.kind, `${path}.kind`, PRODUCT_PHOTO_KINDS),
-        base64: '',
-    };
-    for (const key of ['width', 'height']) {
-        if (fields[key] === undefined)
-            continue;
-        photo[key] = readInteger(fields[key], `${path}.${key}`, DETAIL_PACKAGE_PHOTO_MAX_EDGE);
-    }
+    const kind = readOneOf(fields.kind, `${path}.kind`, PRODUCT_PHOTO_KINDS);
     const { base64 } = fields;
     if (typeof base64 !== 'string')
         fail({ reason: 'wrong-type', field: `${path}.base64` });
@@ -203,8 +249,18 @@ function readPhoto(value, index, unknown) {
     if ((base64.length / 4) * 3 - padding > DETAIL_PACKAGE_PHOTO_MAX_BYTES) {
         fail({ reason: 'photo-too-large', field: path });
     }
-    photo.base64 = base64;
-    return photo;
+    const size = readJpegSize(base64);
+    if (!size)
+        fail({ reason: 'photo-not-jpeg', field: path });
+    if (Math.max(size.width, size.height) > DETAIL_PACKAGE_PHOTO_MAX_EDGE) {
+        fail({ reason: 'photo-too-long-edge', field: path });
+    }
+    for (const key of ['width', 'height']) {
+        if (fields[key] !== undefined && fields[key] !== size[key]) {
+            fail({ reason: 'photo-size-mismatch', field: path });
+        }
+    }
+    return { kind, ...size, base64 };
 }
 function readPhotos(value, unknown) {
     if (value === undefined)
@@ -280,8 +336,6 @@ const FIELD_LABELS = {
 };
 const PHOTO_FIELD_LABELS = {
     kind: '종류',
-    width: '가로 크기',
-    height: '세로 크기',
     base64: '내용',
 };
 /** 화면의 칸 이름. 사진은 "2번째 사진"처럼 부른다. */
@@ -330,6 +384,10 @@ export function describeDetailPackageProblem(problem) {
             return `${fieldLabel(problem.field)}이 JPEG 사진이 아니에요.`;
         case 'photo-too-large':
             return `${fieldLabel(problem.field)}이 ${DETAIL_PACKAGE_PHOTO_MAX_BYTES / MB}MB보다 커요.`;
+        case 'photo-too-long-edge':
+            return `${fieldLabel(problem.field)}의 긴 변이 ${DETAIL_PACKAGE_PHOTO_MAX_EDGE}px보다 길어요.`;
+        case 'photo-size-mismatch':
+            return `${fieldLabel(problem.field)}에 적힌 가로·세로가 실제 사진과 달라요.`;
         case 'whole-not-first':
             return `'${PRODUCT_PHOTO_KIND_LABELS.whole}' 사진은 맨 앞에 있어야 해요.`;
     }

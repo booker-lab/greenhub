@@ -37,8 +37,9 @@ export interface DetailPackageVariety {
 }
 export interface DetailPackagePhoto {
     kind: ProductPhotoKind;
-    width?: number;
-    height?: number;
+    /** 사진 파일에 실제로 적힌 크기(px) */
+    width: number;
+    height: number;
     /** JPEG 파일 내용 */
     base64: string;
 }
@@ -77,7 +78,7 @@ export type DetailPackageProblem = {
     field: string;
     max: number;
 } | {
-    reason: 'photo-not-jpeg' | 'photo-too-large';
+    reason: 'photo-not-jpeg' | 'photo-too-large' | 'photo-too-long-edge' | 'photo-size-mismatch';
     field: string;
 } | {
     reason: 'whole-not-first';

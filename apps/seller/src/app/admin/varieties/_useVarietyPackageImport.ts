@@ -1,7 +1,7 @@
 'use client';
 
 import type { Variety } from '@greenhub/shared';
-import { type Dispatch, type SetStateAction, useRef, useState } from 'react';
+import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from 'react';
 import {
   detailPackageTitle,
   readDetailPackageFile,
@@ -27,14 +27,26 @@ export interface VarietyPackageDone {
 /**
  * 상세페이지 파일로 도감 칸을 채운다. 파일의 품종 이름으로 품종을 스스로 고르고, 사진은 쓰지 않는다.
  * 쓰던 글이 있으면 나가기 확인을 거치고, 저장은 사람이 누른다.
+ *
+ * 파일을 고른 때부터 다 채울 때까지가 한 작업이다. 저장·다른 품종·화면 떠나기·새 파일이 앞 작업을 무효로
+ * 만들고, 무효가 된 작업은 늦게 끝나도 아무것도 바꾸지 않는다.
  */
 export function useVarietyPackageImport({
   varieties,
+  selectedId,
+  form,
+  busy,
   leave,
   openVariety,
   setForm,
 }: {
+  /** 마지막으로 저장된 값의 품종 목록 */
   varieties: readonly Variety[];
+  /** 지금 고른 품종과 그 편집 칸의 글 */
+  selectedId: string | null;
+  form: VarietyDogamForm | null;
+  /** 저장하는 중인지. 이 동안에는 불러오지 않는다. */
+  busy: boolean;
   /** 쓰던 글이 있으면 먼저 묻는다. */
   leave: (action: () => void) => void;
   /** 품종을 고르고 저장된 값으로 칸을 채운다. */
@@ -46,14 +58,29 @@ export function useVarietyPackageImport({
   const [done, setDone] = useState<VarietyPackageDone | null>(null);
   const [undone, setUndone] = useState(false);
   const undoRef = useRef<(() => void) | null>(null);
-  // 파일을 읽는 사이 글을 고치면 읽기 전의 확인 함수는 그것을 모른다.
-  const latest = useRef({ varieties, leave, openVariety });
-  latest.current = { varieties, leave, openVariety };
+  // 파일을 읽는 사이 저장하거나 글을 고칠 수 있어, 채울 때는 그 순간의 값을 본다.
+  const latest = useRef({ varieties, selectedId, form, busy, leave, openVariety });
+  latest.current = { varieties, selectedId, form, busy, leave, openVariety };
+  /** 지금 작업의 번호. 바뀌면 앞 작업은 무효다. */
+  const runRef = useRef(0);
+
+  function cancel() {
+    runRef.current += 1;
+    setReading(false);
+  }
+
+  // 화면을 떠나면 읽던 파일을 버린다.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 떠날 때 한 번만 정리한다
+  useEffect(() => cancel, []);
 
   async function pick(file: File) {
+    if (latest.current.busy) return;
+    cancel();
+    const run = runRef.current;
     setFailure(null);
     setReading(true);
     const result = await readDetailPackageFile(file);
+    if (run !== runRef.current) return;
     setReading(false);
     if (!result.ok) {
       setFailure(result.message);
@@ -79,12 +106,19 @@ export function useVarietyPackageImport({
       );
       return;
     }
-    const [variety] = found;
+    const { id } = found[0];
     latest.current.leave(() => {
-      const before = varietyDogamBefore(createVarietyDogamForm(variety), patch);
-      latest.current.openVariety(variety);
-      setForm((form) => form && withVarietyDogamPatch(form, patch));
-      undoRef.current = () => setForm((form) => form && withVarietyDogamPatch(form, before));
+      if (run !== runRef.current) return;
+      const now = latest.current;
+      const variety = now.varieties.find((item) => item.id === id) ?? found[0];
+      // 이미 고른 품종이면 지금 글 위에, 아니면 그 품종의 저장된 글 위에 파일에 있는 칸만 얹는다.
+      const isOpen = now.selectedId === id && now.form !== null;
+      const base = isOpen && now.form ? now.form : createVarietyDogamForm(variety);
+      const before = varietyDogamBefore(base, patch);
+      if (!isOpen) now.openVariety(variety);
+      setForm((current) => current && withVarietyDogamPatch(current, patch));
+      undoRef.current = () =>
+        setForm((current) => current && withVarietyDogamPatch(current, before));
       setUndone(false);
       setDone({
         title: detailPackageTitle(value),
@@ -106,8 +140,11 @@ export function useVarietyPackageImport({
       setDone(null);
       setUndone(true);
     },
-    /** 저장하거나 다른 품종을 고르면 되돌릴 것이 없다. */
+    /** 진행 중인 불러오기를 그만둔다. 이미 채운 것과 되돌리기는 그대로다. */
+    cancel,
+    /** 저장을 마치거나 다른 품종을 고르면 되돌릴 것이 없다. */
     clear: () => {
+      cancel();
       undoRef.current = null;
       setFailure(null);
       setDone(null);

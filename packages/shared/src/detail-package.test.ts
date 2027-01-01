@@ -9,7 +9,21 @@ import {
 
 type Json = Record<string, unknown>;
 
-const JPEG = '/9j/4AAQ';
+const segment = (marker: number, body: number[]) => [
+  0xff,
+  marker,
+  (body.length + 2) >> 8,
+  (body.length + 2) & 0xff,
+  ...body,
+];
+const SOF0 = 0xc0;
+const frame = (width: number, height: number, marker = SOF0) =>
+  segment(marker, [8, height >> 8, height & 0xff, width >> 8, width & 0xff, 1, 1, 0x11, 0]);
+const toBase64 = (bytes: number[]) => Buffer.from(bytes).toString('base64');
+/** 화소는 없고 표지만 있는 JPEG. before에는 크기 표지 앞에 올 표지를 넣는다. */
+const jpeg = (width = 1400, height = 858, before: number[] = []) =>
+  toBase64([0xff, 0xd8, ...before, ...frame(width, height), 0xff, 0xd9]);
+const JPEG = jpeg();
 const photo = (kind: string, extra: Json = {}): Json => ({ kind, mime: 'image/jpeg', width: 1400, height: 858, base64: JPEG, ...extra });
 
 const base = (extra: Json = {}): Json => ({
@@ -36,7 +50,8 @@ const problem = (extra: Json = {}): DetailPackageProblem => {
 const jpegOf = (bytes: number) => {
   const padding = (3 - (bytes % 3)) % 3;
   const length = Math.ceil(bytes / 3) * 4;
-  return JPEG + 'A'.repeat(length - JPEG.length - padding) + '='.repeat(padding);
+  const head = JPEG.replace(/=+$/, '').slice(0, -(JPEG.replace(/=+$/, '').length % 4) || undefined);
+  return head + 'A'.repeat(length - head.length - padding) + '='.repeat(padding);
 };
 
 describe('상세페이지 꾸러미 읽기', () => {
@@ -72,7 +87,7 @@ describe('상세페이지 꾸러미 읽기', () => {
       createdAt: '2027-01-11T15:20:00+09:00',
       product: {},
       variety: {},
-      photos: [{ kind: 'closeup', base64: JPEG }],
+      photos: [{ kind: 'closeup', width: 1400, height: 858, base64: JPEG }],
       unknownFields: [],
     });
   });
@@ -110,8 +125,10 @@ describe('상세페이지 꾸러미 읽기', () => {
 
   it('만든 때는 시간대가 있는 시각이어야 한다', () => {
     expect(value({ createdAt: '2027-01-11T06:20:00Z' }).createdAt).toBe('2027-01-11T06:20:00Z');
+    expect(read({ createdAt: '2028-02-29T00:30:00+09:00' }).ok).toBe(true);
     expect(problem({ createdAt: undefined })).toEqual({ reason: 'missing', field: 'createdAt' });
-    for (const createdAt of ['2027-01-11', '2027-01-11T15:20:00', '2027-99-11T15:20:00Z', 1]) {
+    for (const createdAt of ['2027-01-11', '2027-01-11T15:20:00', '2027-99-11T15:20:00Z', 1,
+      '2027-02-31T00:00:00Z', '2027-02-29T00:00:00+09:00', '2027-04-31T12:00:00Z']) {
       expect(problem({ createdAt })).toEqual({ reason: 'wrong-type', field: 'createdAt' });
     }
   });
@@ -209,9 +226,9 @@ describe('상세페이지 꾸러미 읽기', () => {
   it('사진은 JPEG 머리로 시작하는 온전한 base64다', () => {
     for (const wrong of [
       { base64: 'iVBORw0KGgo=' },
-      { base64: '/9j/4AA' },
-      { base64: '/9j/4A Q' },
-      { base64: '/9j/=AAQ' },
+      { base64: JPEG.slice(0, -1) },
+      { base64: `${JPEG.slice(0, 5)} ${JPEG.slice(6)}` },
+      { base64: `${JPEG.slice(0, 5)}=${JPEG.slice(6)}` },
       { mime: 'image/png' },
     ]) {
       expect(problem({ photos: [photo('whole'), photo('closeup', wrong)] })).toEqual({
@@ -227,12 +244,53 @@ describe('상세페이지 꾸러미 읽기', () => {
       reason: 'photo-too-large',
       field: 'photos[0]',
     });
-    expect(read({ photos: [photo('whole', { width: 2048 })] }).ok).toBe(true);
-    expect(problem({ photos: [photo('whole', { width: 2049 })] })).toEqual({
-      reason: 'out-of-range',
-      field: 'photos[0].width',
-      max: 2048,
+  });
+
+  it('머리만 있고 실제 크기가 적힌 표지가 없으면 JPEG가 아니다', () => {
+    const SOI = [0xff, 0xd8];
+    for (const bytes of [
+      [0xff, 0xd8, 0xff],
+      [...SOI, ...segment(0xe0, [1, 2, 3]), 0xff, 0xd9],
+      // 화소가 시작된 뒤의 표지는 보지 않는다.
+      [...SOI, ...segment(0xda, [1, 2, 3]), ...frame(10, 10)],
+      // 허프만 표(C4)·예약(C8)·산술 부호화 조건(CC)은 크기 표지가 아니다.
+      ...[0xc4, 0xc8, 0xcc].map((marker) => [...SOI, ...frame(10, 10, marker), 0xff, 0xd9]),
+      [...SOI, 0xff, 0xe0, 0, 0, ...frame(10, 10)],
+      [...SOI, 1, ...frame(10, 10)],
+      [...SOI, ...frame(10, 10).slice(0, 8)],
+      [...SOI, ...frame(0, 10)],
+    ]) {
+      expect(problem({ photos: [{ kind: 'whole', base64: toBase64(bytes) }] })).toEqual({
+        reason: 'photo-not-jpeg',
+        field: 'photos[0]',
+      });
+    }
+  });
+
+  it('앞에 큰 표지(EXIF)나 채움 바이트가 있거나 점진 방식이어도 실제 크기를 읽는다', () => {
+    const exif = segment(0xe1, Array.from({ length: 65_000 }, (_, index) => index % 256));
+    const before = [...exif, ...exif, 0xff, 0xff];
+    const camera = { kind: 'whole', base64: jpeg(2048, 1365, before) };
+    expect(value({ photos: [camera] }).photos[0]).toMatchObject({ width: 2048, height: 1365 });
+    const progressive = toBase64([0xff, 0xd8, ...frame(900, 880, 0xc2), 0xff, 0xd9]);
+    expect(value({ photos: [{ kind: 'whole', base64: progressive }] }).photos[0]).toMatchObject({
+      width: 900,
+      height: 880,
     });
+  });
+
+  it('긴 변은 적힌 숫자가 아니라 실제 크기로 재고, 적힌 숫자가 실제와 다르면 물리친다', () => {
+    const sized = (base64: string, extra: Json = {}) => ({ photos: [{ kind: 'whole', base64, ...extra }] });
+    expect(read(sized(jpeg(2048, 100))).ok).toBe(true);
+    for (const base64 of [jpeg(2049, 100), jpeg(100, 2049)]) {
+      expect(problem(sized(base64))).toEqual({ reason: 'photo-too-long-edge', field: 'photos[0]' });
+      expect(problem(sized(base64, { width: 100, height: 100 }))).toMatchObject({
+        reason: 'photo-too-long-edge',
+      });
+    }
+    for (const wrong of [{ width: 1401 }, { height: 857 }, { width: '1400' }, { width: 858, height: 1400 }]) {
+      expect(problem(sized(JPEG, wrong))).toEqual({ reason: 'photo-size-mismatch', field: 'photos[0]' });
+    }
   });
 
   it('파일 전체는 UTF-8로 20MB까지다', () => {
@@ -259,6 +317,12 @@ describe('틀린 이유 문장', () => {
       "'품종 소개' 칸은 300자까지예요. 파일에는 312자가 있어요.",
     );
     expect(say({ reason: 'photo-not-jpeg', field: 'photos[1]' })).toBe('2번째 사진이 JPEG 사진이 아니에요.');
+    expect(say({ reason: 'photo-too-long-edge', field: 'photos[0]' })).toBe(
+      '1번째 사진의 긴 변이 2048px보다 길어요.',
+    );
+    expect(say({ reason: 'photo-size-mismatch', field: 'photos[1]' })).toBe(
+      '2번째 사진에 적힌 가로·세로가 실제 사진과 달라요.',
+    );
     expect(say({ reason: 'missing', field: 'photos[0].base64' })).toBe("파일에 '1번째 사진의 내용' 칸이 없어요.");
     expect(say({ reason: 'duplicate', field: 'variety.occasions', value: 'parents' })).toBe(
       "'이럴 때 좋아요' 칸에 같은 값이 두 번 있어요: 부모님 선물",

@@ -73,6 +73,7 @@ export function useProductForm({
   const draftChangedThisVisit = useRef(false);
   const detailPackage = useDetailPackageImport({
     mode,
+    productId,
     storeId,
     token,
     form,
@@ -96,9 +97,12 @@ export function useProductForm({
   }, [draftKey, initialData]);
 
   // 수정 모드: 비동기로 도착한 initialData 반영
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 불러온 상품이 바뀔 때만 폼을 새로 채운다
   useEffect(() => {
     if (initialData?.name) {
       setForm(withNoticeDefaults({ ...defaultForm(), ...initialData }, noticeDefaults.current));
+      // 폼을 통째로 바꿨으므로 앞의 불러오기를 잇거나 되돌리지 않는다.
+      detailPackage.clear();
     }
   }, [initialData?.name, initialData]);
 
@@ -257,6 +261,7 @@ export function useProductForm({
       };
     }
 
+    detailPackage.cancel();
     setSubmitting(true);
     setError(null);
     try {

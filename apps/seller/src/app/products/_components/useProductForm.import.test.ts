@@ -30,7 +30,8 @@ const { useProductForm } = await import('./useProductForm');
 const { defaultForm } = await import('./productForm.types');
 const { extrasFromProduct } = await import('./productExtras');
 
-const JPEG = '/9j/4AAQ';
+// 가로·세로 1px이라고 적힌, 표지만 있는 JPEG
+const JPEG = '/9j/wAALCAABAAEBAREA/9k=';
 const LISA = {
   format: 'greenlove.detail-package',
   version: 1,
@@ -70,12 +71,13 @@ const saved = (): Partial<ProductFormData> => ({
 
 let initial: Partial<ProductFormData> | undefined;
 let mode: 'create' | 'edit';
+let productId = 'product-1';
 const onSuccess = vi.fn();
 const draw = () =>
   harness.render(() =>
     useProductForm({
       mode,
-      productId: 'product-1',
+      productId,
       storeId: 'store-1',
       token: 'token',
       initialData: initial,
@@ -94,6 +96,39 @@ const pick = async (value: unknown) => {
   await draw().detailPackage.pick(fileOf(value));
   return draw();
 };
+/** 손으로 끝내는 약속 */
+const deferred = <T,>() => {
+  let resolve: (value: T) => void = () => {};
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+};
+/** 첫 사진을 올리는 중에 멈춘 불러오기 */
+const pickUploading = async (value: unknown) => {
+  const upload = deferred<string>();
+  mocks.upload.mockReturnValueOnce(upload.promise);
+  const picking = draw().detailPackage.pick(fileOf(value));
+  await vi.waitFor(() => expect(draw().detailPackage.step).toBe('uploading'));
+  return async () => {
+    draw();
+    upload.resolve('new-0');
+    await picking;
+    return draw();
+  };
+};
+/** 내용을 읽는 중에 멈춘 불러오기 */
+const pickReading = (value: unknown) => {
+  const text = deferred<string>();
+  const picking = draw().detailPackage.pick({ size: 1, text: () => text.promise } as File);
+  expect(draw().detailPackage.step).toBe('reading');
+  return async () => {
+    draw();
+    text.resolve(JSON.stringify(value));
+    await picking;
+    return draw();
+  };
+};
 /** 저장을 눌러 보낸 본문 */
 const savedBody = async () => {
   await draw().handleSubmit();
@@ -104,6 +139,7 @@ const savedBody = async () => {
 describe('상품 화면의 상세페이지 파일 불러오기', () => {
   beforeEach(() => {
     harness.reset();
+    productId = 'product-1';
     onSuccess.mockReset();
     mocks.features.clear();
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
@@ -144,7 +180,7 @@ describe('상품 화면의 상세페이지 파일 불러오기', () => {
       hasVarietyText: true,
     });
     const [file] = mocks.upload.mock.calls[0] as [File];
-    expect([file.type, file.size]).toEqual(['image/jpeg', 6]);
+    expect([file.type, file.size]).toEqual(['image/jpeg', 17]);
   });
 
   it('상품 수정: 파일에 없는 칸과 이미 고른 품종은 그대로 둔다', async () => {
@@ -292,6 +328,143 @@ describe('상품 화면의 상세페이지 파일 불러오기', () => {
     expect(draw().form).toMatchObject({ name: '', images: [] });
     expect(draw().detailPackage.done).toBeNull();
     expect(draw().photosUploading).toBe(false);
+  });
+
+  it('올리는 동안 상품명을 다른 꽃으로 바꾸면 채우기 직전에 묻고, 취소하면 값이 그대로다', async () => {
+    open('edit');
+    const finish = await pickUploading(LISA);
+    draw().set('name', '만천홍');
+    const asked = await finish();
+    expect(asked.detailPackage.asking).toEqual({ productName: '만천홍', fileName: '리사' });
+    expect(asked.form.images).toEqual(['old-1', 'old-2', 'old-3']);
+    asked.detailPackage.cancel();
+    expect(draw().form).toEqual({ ...saved(), name: '만천홍', extras: asked.form.extras });
+    expect(draw()).toMatchObject({ photosUploading: false, detailPackage: { done: null, asking: null } });
+  });
+
+  it('올린 뒤에 물은 창에서 불러오기를 누르면 다시 올리지 않고 채운다', async () => {
+    open('edit');
+    const finish = await pickUploading(LISA);
+    draw().set('name', '만천홍');
+    (await finish()).detailPackage.confirm();
+    await vi.waitFor(() => expect(draw().detailPackage.done).not.toBeNull());
+    expect(draw().form).toMatchObject({ name: '만천홍', images: ['new-0', 'new-1'] });
+    expect(mocks.upload).toHaveBeenCalledTimes(2);
+  });
+
+  it('그래도 불러오기를 누른 이름은 다시 묻지 않고, 또 다른 이름으로 바꾸면 다시 묻는다', async () => {
+    for (const [renamed, asks] of [['만천홍', false], ['장미', true]] as const) {
+      harness.reset();
+      open('edit', { ...saved(), name: '만천홍' });
+      const upload = deferred<string>();
+      mocks.upload.mockReturnValueOnce(upload.promise);
+      (await pick(LISA)).detailPackage.confirm();
+      await vi.waitFor(() => expect(draw().detailPackage.step).toBe('uploading'));
+      draw().set('name', renamed);
+      draw();
+      upload.resolve('new-0');
+      await vi.waitFor(() => expect(draw().detailPackage.step).toBeNull());
+      expect(draw().detailPackage.asking !== null).toBe(asks);
+      expect(draw().detailPackage.done !== null).toBe(!asks);
+    }
+  });
+
+  it('품종은 채우는 순간에 비어 있을 때만 고른다', async () => {
+    open('edit');
+    const finish = await pickUploading(LISA);
+    draw().set('varietyId', 'v-picked');
+    expect((await finish()).form.varietyId).toBe('v-picked');
+    harness.reset();
+    open('edit', { ...saved(), varietyId: 'v-old' });
+    const finishEmptied = await pickUploading(LISA);
+    draw().set('varietyId', '');
+    expect((await finishEmptied()).form.varietyId).toBe('v-lisa');
+  });
+
+  it('파일을 읽는 중에 초기화하면 뒤늦게 채우지 않는다', async () => {
+    open('create');
+    const finish = pickReading(LISA);
+    draw().handleDraftReset();
+    expect(draw()).toMatchObject({ photosUploading: false, detailPackage: { step: null } });
+    const { form, detailPackage } = await finish();
+    expect(form).toMatchObject({ name: '', images: [] });
+    expect(detailPackage).toMatchObject({ done: null, failure: null });
+    expect(mocks.upload).not.toHaveBeenCalled();
+  });
+
+  it('읽거나 올리는 중에 다른 상품으로 바뀌면 그 상품에 채우지 않는다', async () => {
+    for (const start of [async () => pickReading(LISA), () => pickUploading(LISA)]) {
+      harness.reset();
+      productId = 'product-1';
+      open('edit');
+      const finish = await start();
+      productId = 'product-2';
+      initial = { ...saved(), price: '12000', images: ['other'] };
+      draw();
+      const { form, detailPackage, photosUploading } = await finish();
+      expect(form).toMatchObject({ price: '12000', images: ['other'] });
+      expect(detailPackage.done).toBeNull();
+      expect(photosUploading).toBe(false);
+    }
+  });
+
+  it('화면을 떠난 뒤에는 읽기가 끝나도 사진을 올리지 않는다', async () => {
+    open('edit');
+    const text = deferred<string>();
+    const picking = draw().detailPackage.pick({ size: 1, text: () => text.promise } as File);
+    draw();
+    harness.unmount();
+    text.resolve(JSON.stringify(LISA));
+    await picking;
+    expect(mocks.upload).not.toHaveBeenCalled();
+  });
+
+  it('새 파일을 고르면 앞 파일은 늦게 끝나도 채우지 않는다', async () => {
+    open('edit');
+    const finishOld = pickReading({ ...LISA, product: { colors: ['레드'] } });
+    await draw().detailPackage.pick(fileOf({ ...LISA, product: { colors: ['골드'] } }));
+    expect(draw().form.selection.colors).toEqual(['골드']);
+    expect((await finishOld()).form.selection.colors).toEqual(['골드']);
+  });
+
+  it('불러오기가 품종을 바꾸지 않았으면 되돌려도 지금 품종의 출하 형태 선택지를 지킨다', async () => {
+    open('edit', { ...saved(), varietyId: 'v-a' });
+    draw().setAvailableStemTypes(['외대', '쌍대']);
+    await pick(LISA);
+    draw().set('varietyId', 'v-b');
+    draw().setAvailableStemTypes(['외대', '가지']);
+    draw().detailPackage.undo();
+    expect(draw().availableStemTypes).toEqual(['외대', '가지']);
+    expect(draw().form).toMatchObject({ varietyId: 'v-b', selection: { stemType: '외대' } });
+  });
+
+  it('되돌린 출하 형태가 지금 선택지에 없으면 숨지 않게 모두 보인다', async () => {
+    open('edit', { ...saved(), varietyId: 'v-a' });
+    await pick(LISA);
+    draw().set('varietyId', 'v-b');
+    draw().setAvailableStemTypes(['쌍대', '가지']);
+    draw().detailPackage.undo();
+    expect(draw().form.selection.stemType).toBe('외대');
+    expect(draw().availableStemTypes).toBeUndefined();
+  });
+
+  it('품종이 목록에 없거나 둘 이상이라 고르지 못하면 알리고, 이미 골라져 있으면 알리지 않는다', async () => {
+    const note = async (next: 'create' | 'edit', data?: Partial<ProductFormData>) => {
+      harness.reset();
+      open(next, data);
+      return (await pick({ ...LISA, product: { name: '리사' } })).detailPackage.done?.notes;
+    };
+    const list = (varieties: unknown) =>
+      mocks.apiJson.mockImplementation(async (path: string) => (path === '/varieties' ? varieties : {}));
+    list([VARIETIES[1]]);
+    expect(await note('create')).toEqual(["품종 목록에 '리사' 품종이 없어서 고르지 못했어요."]);
+    expect(await note('edit', { ...saved(), varietyId: 'v-old' })).toEqual([]);
+    list([VARIETIES[0], { ...VARIETIES[0], id: 'v-lisa-2' }]);
+    expect(await note('create')).toEqual(["품종 목록에 '리사' 품종이 둘 이상이라 고르지 못했어요."]);
+    list(VARIETIES);
+    expect(await note('edit', { ...saved(), category: 'foliage' })).toEqual([
+      "지금 카테고리에 '리사' 품종이 없어서 고르지 못했어요.",
+    ]);
   });
 
   it('출하 형태가 품종의 목록 밖이면 숨지 않게 모두 보인다', async () => {

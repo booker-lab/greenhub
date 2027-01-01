@@ -32,7 +32,7 @@ const PACKAGE = {
     careGuide: { watering: '일주일에 한 번', temperature: '16도 이상' },
     occasions: ['housewarming', 'interior'],
   },
-  photos: [{ kind: 'whole', base64: '/9j/4AAQ' }],
+  photos: [{ kind: 'whole', base64: '/9j/wAALCAABAAEBAREA/9k=' }],
 };
 const withVariety = (variety: Record<string, unknown>) => ({ ...PACKAGE, variety });
 
@@ -50,6 +50,9 @@ const draw = () =>
   harness.render(() =>
     useVarietyPackageImport({
       varieties,
+      selectedId: screen.selected,
+      form: screen.form,
+      busy: false,
       leave: (action) => {
         if (unsaved()) pending = action;
         else action();
@@ -125,6 +128,44 @@ describe('품종 도감의 상세페이지 파일 불러오기', () => {
     pending?.();
     expect(draw().done).not.toBeNull();
     expect(screen).toMatchObject({ selected: 'v-lisa', form: { intro: '점무늬 호접란이에요.' } });
+  });
+
+  it('이미 고른 품종이면 파일에 없는 칸은 지금 화면의 글 그대로 두고, 되돌리면 그 글로 돌아간다', async () => {
+    openVariety(LISA);
+    screen.form = { ...createVarietyDogamForm(LISA), intro: '쓰던 소개', careGuide: { watering: '저장된 물', light: '쓰던 빛', temperature: '' } };
+    await pick(PACKAGE);
+    pending?.();
+    expect(screen.form).toMatchObject({ intro: '점무늬 호접란이에요.', careGuide: { light: '쓰던 빛' } });
+    draw().undo();
+    expect(screen.form).toMatchObject({ intro: '쓰던 소개', careGuide: { light: '쓰던 빛', temperature: '' } });
+  });
+
+  it('읽는 중에 무효가 되면(저장·품종 바꾸기·화면 떠나기) 늦게 끝나도 바꾸지 않는다', async () => {
+    for (const stop of [() => draw().cancel(), () => draw().clear(), () => harness.unmount()]) {
+      harness.reset();
+      screen = { selected: null, form: null, saved: null };
+      let finish: (text: string) => void = () => {};
+      const text = new Promise<string>((resolve) => {
+        finish = resolve;
+      });
+      const picking = draw().pick({ size: 1, text: () => text } as File);
+      expect(draw().reading).toBe(true);
+      stop();
+      expect(draw().reading).toBe(false);
+      finish(JSON.stringify(PACKAGE));
+      await picking;
+      expect(draw()).toMatchObject({ done: null, failure: null });
+      expect(screen.selected).toBeNull();
+    }
+  });
+
+  it('나가기 확인을 기다리는 사이 무효가 되면 나가기를 눌러도 채우지 않는다', async () => {
+    openVariety(ROSE);
+    screen.form = { ...createVarietyDogamForm(ROSE), intro: '쓰던 글' };
+    await pick(PACKAGE);
+    draw().cancel();
+    pending?.();
+    expect(screen).toMatchObject({ selected: 'v-rose', form: { intro: '쓰던 글' } });
   });
 
   it('되돌리면 파일이 바꾼 칸만 저장된 값으로 돌아간다', async () => {

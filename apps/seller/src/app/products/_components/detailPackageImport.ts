@@ -39,19 +39,24 @@ export function differentFlowerName(formName: string, value: DetailPackage): str
 }
 
 /**
- * 파일의 품종과 이름이 같은 품종. 여럿이면 고르지 않는다.
+ * 파일의 품종과 이름이 같은 품종들. 하나일 때만 스스로 고른다.
  * 수정 화면은 카테고리를 바꾸지 않으므로 지금 카테고리 안에서만 찾는다.
  */
-export function matchVariety(
+export function matchingVarieties(
   varieties: readonly ImportVariety[],
   name: string,
   category: string | null,
-): ImportVariety | null {
-  const matches = varieties.filter(
+): ImportVariety[] {
+  return varieties.filter(
     (variety) =>
       isSameFlowerName(variety.name, name) && (category === null || variety.category === category),
   );
-  return matches.length === 1 ? matches[0] : null;
+}
+
+/** 이름이 같은 품종이 하나가 아니라 고르지 못했다는 안내. */
+export function varietyNotPickedMessage(name: string, count: number, category: string | null): string {
+  const place = category === null ? '품종 목록에' : '지금 카테고리에';
+  return `${place} '${name}' 품종이 ${count === 0 ? '없어서' : '둘 이상이라'} 고르지 못했어요.`;
 }
 
 /** 파일에서 폼에 넣을 값. 파일에 없거나 화면에 없는 칸은 결과에도 없다. */

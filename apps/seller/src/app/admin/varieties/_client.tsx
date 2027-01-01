@@ -24,7 +24,7 @@ import { useVarietyPackageImport } from './_useVarietyPackageImport';
 
 export default function AdminVarietiesClient() {
   const {
-    items: varieties,
+    items: listed,
     loading,
     error,
     reload,
@@ -34,6 +34,12 @@ export default function AdminVarietiesClient() {
     (data) => (Array.isArray(data) ? (data as Variety[]) : []),
     '품종 목록',
   );
+  // 저장한 뒤 목록을 다시 읽기 전이거나 다시 읽지 못했으면, 목록 대신 방금 저장된 값을 쓴다.
+  const [lastSaved, setLastSaved] = useState<{ list: Variety[]; items: Variety[] } | null>(null);
+  const listedRef = useRef(listed);
+  listedRef.current = listed;
+  const savedItems = lastSaved?.list === listed ? lastSaved.items : [];
+  const varieties = listed.map((item) => savedItems.find(({ id }) => id === item.id) ?? item);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [form, setForm] = useState<VarietyDogamForm | null>(null);
   // 저장된 내용. 쓰던 글이 남았는지 비교한다.
@@ -66,6 +72,9 @@ export default function AdminVarietiesClient() {
 
   const detailPackage = useVarietyPackageImport({
     varieties,
+    selectedId,
+    form,
+    busy: saving,
     leave: guard.leave,
     openVariety: (variety) => {
       setSelectedId(variety.id);
@@ -104,6 +113,7 @@ export default function AdminVarietiesClient() {
       setSaveError('로그인 정보를 확인할 수 없어 저장하지 못했습니다. 다시 로그인해 주세요.');
       return;
     }
+    detailPackage.cancel();
     setSaving(true);
     setSaveError(null);
     try {
@@ -116,6 +126,14 @@ export default function AdminVarietiesClient() {
           body: JSON.stringify(validated.payload),
         },
       );
+      const list = listedRef.current;
+      setLastSaved((last) => ({
+        list,
+        items: [
+          saved,
+          ...(last?.list === list ? last.items.filter(({ id }) => id !== saved.id) : []),
+        ],
+      }));
       if (selectedIdRef.current === selected.id) fillForm(saved);
       detailPackage.clear();
       notify({
@@ -183,6 +201,7 @@ export default function AdminVarietiesClient() {
               variety={selected}
               form={form}
               saving={saving}
+              saveDisabled={detailPackage.reading}
               error={saveError}
               onIntroChange={(intro) => setForm((f) => (f ? { ...f, intro } : f))}
               onCareChange={(field, value) =>
