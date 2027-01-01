@@ -3,6 +3,7 @@ import type { CustomerFaultClosureRecord } from './customer-fault-closure.js'
 import type { PostDeliveryRefundRecord } from './post-delivery-refund.js'
 import type { RedeliveryFeeActions } from './redelivery-fee.js'
 import type { ClientOrderRequestId } from './sale-round.types.js'
+import type { TagText } from './tag-text.js'
 
 export type OrderStatus =
   | 'PENDING'
@@ -53,6 +54,8 @@ export interface OrderItemSnapshot {
   subtotalAmount: number
   /** 고른 옵션(옵션 시트 기능). unitPrice에 이미 더해져 있다. */
   selectedOptions?: SelectedProductOption[]
+  /** 문구 택을 고른 상품의 화분마다 새길 글. 화분 순서이고 개수는 quantity와 같다. */
+  tagTexts?: TagText[]
 }
 
 /**
@@ -229,6 +232,8 @@ export interface CreateOrderRequest {
     quantity: number
     /** 옵션 묶음마다 고른 선택지 id */
     optionChoiceIds?: string[]
+    /** 문구 택(asksTagText 선택지)을 골랐을 때 화분마다 새길 글. 개수는 quantity와 같아야 한다. */
+    tagTexts?: TagText[]
   }>
   gift?: GiftInfo
   /** 포장 겉면 라벨 문구(선택, PACKAGE_LABEL_MAX_LENGTH 이하). 선물이면 보내지 않는다(보내는 분 이름이 라벨이 된다). */
@@ -258,6 +263,24 @@ export interface RoundPackageLabelRow {
     /** 고른 옵션 선택지 이름(예: "화분: 백자") */
     options: string[]
   }>
+}
+
+/**
+ * 회차 문구 택 목록의 한 줄(판매자 전용, `GET /stores/:storeId/orders/tag-texts?roundId=`).
+ * 택은 화분마다 하나라 화분 하나가 한 줄이다. 포장 라벨과 같은 유효 주문만 담고, 출력에 필요한 칸만 싣는다
+ * (이름·주소·전화 없음).
+ */
+export interface RoundTagTextRow {
+  orderId: string
+  orderNumber: string | null
+  productName: string
+  /** 이 주문의 화분 전체 가운데 몇 번째인지(1부터, 택 없는 화분도 센다). 받는 집 라벨의 번호와 같다. */
+  potNumber: number
+  /** 이 주문의 화분 전체 수 */
+  potCount: number
+  main: string
+  /** 작은 줄이 없으면 빈 문자열 */
+  sub: string
 }
 
 /**
@@ -292,5 +315,7 @@ export interface RoundPackingRow {
     quantity: number
     /** 고른 옵션 선택지 이름(예: "화분: 백자"). package-labels와 같은 모양 */
     options: string[]
+    /** 문구 택을 고른 상품의 화분마다 새길 글(화분 순서). 택이 없으면 칸이 없다. */
+    tagTexts?: TagText[]
   }>
 }

@@ -1,5 +1,17 @@
-import { describe, expect, it } from 'vitest';
-import { inAppLinkTarget } from './useLeaveGuard';
+import type { ReactElement } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHookHarness } from '../testing/hook-harness';
+
+const mocks = vi.hoisted(() => ({ react: {} as Record<string, unknown> }));
+const harness = createHookHarness();
+Object.assign(mocks.react, harness.react);
+vi.mock('react', async (original) => ({
+  ...(await original<typeof import('react')>()),
+  ...mocks.react,
+}));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+
+const { inAppLinkTarget, useLeaveGuard } = await import('./useLeaveGuard');
 
 const HERE = 'https://seller.test/products/p1/detail-page';
 
@@ -29,5 +41,54 @@ describe('저장하지 않고 나가는 링크 가리기', () => {
     expect(inAppLinkTarget(click('https://other.test/'), HERE)).toBeNull();
     expect(inAppLinkTarget(click('#top'), HERE)).toBeNull();
     expect(inAppLinkTarget(click(null), HERE)).toBeNull();
+  });
+});
+
+describe('나가기 확인 창', () => {
+  const draw = (unsaved = true) => {
+    const guard = harness.render(() => useLeaveGuard(unsaved));
+    const dialog = guard.dialog as ReactElement<{
+      opened: boolean;
+      onConfirm: () => void;
+      onClose: () => void;
+    }>;
+    return { ...guard, ...dialog.props };
+  };
+  beforeEach(() => {
+    harness.reset();
+    const target = { addEventListener: () => {}, removeEventListener: () => {} };
+    vi.stubGlobal('window', target);
+    vi.stubGlobal('document', target);
+  });
+
+  it('쓰던 글이 없으면 바로 하고, 있으면 나가기를 눌러야 한다', () => {
+    const action = vi.fn();
+    draw(false).leave(action);
+    expect(action).toHaveBeenCalledOnce();
+    draw().leave(action);
+    expect(action).toHaveBeenCalledOnce();
+    expect(draw()).toMatchObject({ opened: true, asking: true });
+    draw().onConfirm();
+    expect(action).toHaveBeenCalledTimes(2);
+    expect(draw()).toMatchObject({ opened: false, asking: false });
+  });
+
+  it('이미 답한 창의 버튼이 늦게 눌려도 하지 않는다', () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    draw().leave(first);
+    const old = draw();
+    old.onClose();
+    old.onConfirm();
+    draw().leave(second);
+    draw();
+    old.onConfirm();
+    old.onClose();
+    expect(draw().opened).toBe(true);
+    const { onConfirm } = draw();
+    onConfirm();
+    onConfirm();
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledOnce();
   });
 });

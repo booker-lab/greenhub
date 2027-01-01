@@ -16,7 +16,7 @@ interface ProductBasicSectionProps {
   form: ProductFormData;
   set: <K extends keyof ProductFormData>(key: K, value: ProductFormData[K]) => void;
   setAvailableStemTypes: (v: string[] | undefined) => void;
-  /** 수정 화면은 false다. 사진은 상세페이지 화면에서만 고친다. */
+  /** 사진은 상세페이지 화면이 고친다. 수정 화면은 파일로 채웠을 때만 보인다. */
   showPhotos: boolean;
   photosUploading: boolean;
   setPhotosUploading: (uploading: boolean) => void;

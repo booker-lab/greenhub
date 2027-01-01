@@ -11,6 +11,8 @@ import {
   PRODUCT_OPTION_CHOICE_MAX,
   PRODUCT_OPTION_GROUP_MAX,
   type ProductNotice,
+  TAG_TEXT_MAIN_MAX_LENGTH,
+  TAG_TEXT_SUB_MAX_LENGTH,
 } from '@greenhub/shared';
 import { Checkbox } from '@greenhub/ui/components/checkbox';
 import { Chip } from '@greenhub/ui/components/chip';
@@ -24,6 +26,7 @@ import {
   CHECK_ROW,
   ERROR_TEXT,
   FIELD_INPUT,
+  HINT,
   INNER_BOX,
   SUB_BUTTON,
 } from '../../../components/form-parts';
@@ -94,7 +97,7 @@ export function ProductExtrasSection({
   /** 선택지에 연결할 매장 옵션 재고(직접 출력한 화분 등) */
   optionStocks?: readonly OptionStock[];
   optionStocksError?: string | null;
-  /** 수정 화면은 false다. 크기는 상세페이지 화면에서만 고친다. */
+  /** 크기는 상세페이지 화면이 고친다. 수정 화면은 파일로 채웠을 때만 보인다. */
   showSize?: boolean;
 }) {
   const on = {
@@ -256,6 +259,25 @@ export function ProductExtrasSection({
                         setGroups(next);
                       }}
                     />
+                    {/* 문구 택: 고르면 고객이 결제할 때 화분마다 새길 글을 적는다 */}
+                    <Checkbox
+                      className={CHECK_ROW}
+                      color="var(--brand)"
+                      label="화분마다 택 문구 받기"
+                      checked={choice.asksTagText}
+                      onCheckedChange={(asksTagText) => {
+                        const choices = [...group.choices];
+                        choices[choiceIndex] = { ...choice, asksTagText };
+                        const next = [...extras.options];
+                        next[groupIndex] = { ...group, choices };
+                        setGroups(next);
+                      }}
+                    />
+                    {choice.asksTagText && (
+                      <p className={HINT}>
+                        {`고객이 결제할 때 화분마다 큰 줄 ${TAG_TEXT_MAIN_MAX_LENGTH}자, 작은 줄 ${TAG_TEXT_SUB_MAX_LENGTH}자를 적어요.`}
+                      </p>
+                    )}
                   </div>
                 ))}
                 {group.choices.length < PRODUCT_OPTION_CHOICE_MAX && (
@@ -273,6 +295,7 @@ export function ProductExtrasSection({
                             label: '',
                             priceDelta: '',
                             stockId: '',
+                            asksTagText: false,
                           },
                         ],
                       };
@@ -308,6 +331,7 @@ export function ProductExtrasSection({
                           label: '',
                           priceDelta: '',
                           stockId: '',
+                          asksTagText: false,
                         },
                       ],
                     },

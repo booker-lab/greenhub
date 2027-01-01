@@ -134,6 +134,21 @@ export class OrdersController {
   }
 
   /**
+   * 회차 문구 택 목록. 택은 화분마다 하나라 화분 하나가 한 줄이다. 주문·상품·화분 번호와 새길 글만 준다.
+   * `:orderId`보다 먼저 선언해야 'tag-texts'가 주문 id로 잡히지 않는다.
+   */
+  @Get('tag-texts')
+  @UseGuards(RolesGuard)
+  @Roles('seller', 'admin')
+  getRoundTagTexts(
+    @Param('storeId') storeId: string,
+    @Query('roundId') roundId: unknown,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.ordersService.getRoundTagTexts(storeId, roundId, user);
+  }
+
+  /**
    * 회차 포장 목록. 주문별 상품·옵션·라벨 문구·요청사항·동·호수를 한 번에 준다(전화번호 없음).
    * `:orderId`보다 먼저 선언해야 'packing-list'가 주문 id로 잡히지 않는다.
    */

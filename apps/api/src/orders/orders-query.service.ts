@@ -7,7 +7,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { RoundPackageLabelRow, RoundPackingRow } from '@greenhub/shared';
+import type { RoundPackageLabelRow, RoundPackingRow, RoundTagTextRow } from '@greenhub/shared';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import {
   CUSTOMER_FAULT_CLOSURE_ENABLED_ENV,
@@ -39,6 +39,7 @@ import {
 import {
   projectRoundPackageLabel,
   projectRoundPackingRow,
+  projectRoundTagTexts,
   type RoundOrderDocument,
   selectPackableRoundOrders,
 } from './round-packing-read-model';
@@ -77,6 +78,18 @@ export function resolveStoreOrderPageLimit(raw: unknown): number {
   const value = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : raw;
   if (typeof value !== 'number' || !Number.isFinite(value)) return STORE_ORDER_PAGE_DEFAULT_LIMIT;
   return Math.min(Math.max(Math.floor(value), 1), STORE_ORDER_PAGE_MAX_LIMIT);
+}
+
+/** 매장 주문 목록에서 택 문구를 뺀다. 사람 이름이 들어갈 수 있어 상세와 포장 화면에서만 보인다. */
+function withoutTagTexts(order: Record<string, any>): Record<string, any> {
+  if (!Array.isArray(order['orderItems'])) return order;
+  return {
+    ...order,
+    orderItems: order['orderItems'].map((item: Record<string, any>) => {
+      const { tagTexts: _tagTexts, ...rest } = item;
+      return rest;
+    }),
+  };
 }
 
 export type ArchivedOrderStatus = (typeof STORE_ORDER_ARCHIVED_STATUSES)[number];
@@ -123,6 +136,19 @@ export class OrdersQueryService {
   }
 
   /**
+   * 회차 문구 택 목록(판매자·관리자). 포장 라벨과 같은 유효 주문에서 택 문구만 화분마다 한 줄로 준다.
+   * 주문번호 → 주문 안의 상품 → 화분 순.
+   */
+  async getRoundTagTexts(
+    storeId: string,
+    roundId: unknown,
+    requesterInput: OrderRequesterInput,
+  ): Promise<RoundTagTextRow[]> {
+    const orders = await this.readPackableRoundOrders(storeId, roundId, requesterInput);
+    return orders.flatMap(projectRoundTagTexts);
+  }
+
+  /**
    * 회차 포장 목록(판매자·관리자). 포장 라벨과 같은 주문을 라벨 문구가 없어도 모두 주고, 취소가 진행 중인
    * 주문은 빼지 않고 cancelling으로 알린다. 전화번호는 싣지 않는다(주문 상세에서 읽는다). 주문번호 순.
    */
@@ -135,7 +161,7 @@ export class OrdersQueryService {
     return orders.map(projectRoundPackingRow);
   }
 
-  /** 포장 라벨·포장 목록이 같이 쓰는 회차 주문 읽기: 매장 권한·roundId 확인, 제외 상태, 정렬. */
+  /** 포장 라벨·문구 택·포장 목록이 같이 쓰는 회차 주문 읽기: 매장 권한·roundId 확인, 제외 상태, 정렬. */
   private async readPackableRoundOrders(
     storeId: string,
     roundId: unknown,
@@ -323,7 +349,10 @@ export class OrdersQueryService {
     if (requester.role === 'seller') {
       return docs.map((d: any) => projectSellerOrder({ id: d.id, ...d.data() }, 'list'));
     }
-    return Promise.all(docs.map((d: any) => this.withRedeliveryPayment({ id: d.id, ...d.data() })));
+    const orders: Array<Record<string, any>> = await Promise.all(
+      docs.map((d: any) => this.withRedeliveryPayment({ id: d.id, ...d.data() })),
+    );
+    return orders.map(withoutTagTexts);
   }
 
   // ── Public (storeId-free) ─────────────────────────────────────────────────

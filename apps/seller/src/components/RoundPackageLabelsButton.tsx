@@ -6,6 +6,7 @@ import { useSession } from 'next-auth/react';
 import { useState } from 'react';
 import { notify } from '@/components/AppToaster';
 import { apiJson } from '@/lib/api';
+import { downloadCsv } from '@/lib/download-csv';
 import {
   buildPackageLabelCsv,
   buildPackageLabelsPath,
@@ -37,18 +38,7 @@ export function RoundPackageLabelsButton({
         notify({ color: 'yellow', message: '포장 라벨 문구를 넣은 주문이 아직 없어요.' });
         return;
       }
-      const blob = new Blob([buildPackageLabelCsv(rows)], { type: 'text/csv;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = packageLabelCsvFileName(round.name);
-      document.body.appendChild(link);
-      link.click();
-      // 클릭 처리 전에 임시 주소를 지우면 일부 브라우저에서 내려받기가 실패할 수 있어 조금 뒤에 정리한다.
-      window.setTimeout(() => {
-        link.remove();
-        URL.revokeObjectURL(url);
-      }, 1000);
+      downloadCsv(buildPackageLabelCsv(rows), packageLabelCsvFileName(round.name));
       notify({ message: `포장 라벨 ${rows.length}건을 내려받았어요.` });
     } catch {
       notify({ color: 'red', message: '포장 라벨을 불러오지 못했어요. 잠시 뒤 다시 눌러 주세요.' });

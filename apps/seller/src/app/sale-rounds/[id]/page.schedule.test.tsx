@@ -22,6 +22,7 @@ vi.mock('@/components/PageHeader', () => ({ PageHeader: () => null }));
 vi.mock('@/components/PageShell', () => ({ PageShell: () => null }));
 vi.mock('@/components/RoundDeadlineStrip', () => ({ RoundDeadlineStrip: () => null }));
 vi.mock('@/components/RoundPackageLabelsButton', () => ({ RoundPackageLabelsButton: () => null }));
+vi.mock('@/components/RoundTagTextsButton', () => ({ RoundTagTextsButton: () => null }));
 vi.mock('@/components/RoundPurchaseListCard', () => ({ RoundPurchaseListCard: () => null }));
 vi.mock('@/components/StateViews', () => ({
   EmptyState: () => null,

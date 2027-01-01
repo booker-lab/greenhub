@@ -488,6 +488,84 @@ describe('회차 직배송 서버 전체 흐름 통합 계약', () => {
     ).expect(400);
   });
 
+  it('택 문구는 늦은 결제로 되살아난 주문에도 남고, 택 목록은 결제된 주문만 매장에 주며 알림에는 싣지 않는다', async () => {
+    const product = fixture.read('products/product-1') as Record<string, unknown>;
+    fixture.records.set('products/product-1', {
+      ...product,
+      options: [
+        {
+          id: 'tag',
+          name: '문구 택',
+          choices: [{ id: 'tag', label: '문구 택', priceDelta: 5_000, asksTagText: true }],
+        },
+      ],
+    });
+    const { roundId, roundItemId } = await createOpenRound();
+    const input = orderInput(roundId, roundItemId, 'checkout-tag-text', 2);
+    const created = await asUser(
+      request(app.getHttpServer()).post('/stores/store-1/orders'),
+      'consumer-1',
+      'consumer',
+    )
+      .send({
+        ...input,
+        roundItems: [
+          {
+            ...input.roundItems[0],
+            optionChoiceIds: ['tag'],
+            tagTexts: [{ main: ' 축하합니다 ', sub: '엄마 딸 지은' }, { main: '사랑해요' }],
+          },
+        ],
+      })
+      .expect(201);
+    const orderId = created.body.orderId as string;
+    expect(created.body.portonePaymentParams.amount).toBe(50_000);
+    const tagTexts = () =>
+      request(app.getHttpServer()).get(`/stores/store-1/orders/tag-texts?roundId=${roundId}`);
+
+    const beforePayment = await asUser(tagTexts(), 'seller-1', 'seller').expect(200);
+    expect(beforePayment.body).toEqual([]);
+    await fixture.finalization.cancelPendingOrder(orderId, 'timeout');
+    await paidWebhook(orderId, 'webhook-tag-late-paid');
+
+    const order = fixture.read(`orders/${orderId}`) as Record<string, any>;
+    expect(order.status).toBe('ACCEPTED');
+    expect(order.orderItems[0].tagTexts).toEqual([
+      { main: '축하합니다', sub: '엄마 딸 지은' },
+      { main: '사랑해요', sub: '' },
+    ]);
+    const pot = { orderId, orderNumber: order.orderNumber, productName: '호접란', potCount: 2 };
+    for (const [userId, role] of [
+      ['seller-1', 'seller'],
+      ['admin-1', 'admin'],
+    ]) {
+      const response = await asUser(tagTexts(), userId, role).expect(200);
+      expect(response.body).toEqual([
+        { ...pot, potNumber: 1, main: '축하합니다', sub: '엄마 딸 지은' },
+        { ...pot, potNumber: 2, main: '사랑해요', sub: '' },
+      ]);
+    }
+    await tagTexts().expect(401);
+    await asUser(tagTexts(), 'seller-2', 'seller').expect(403);
+    await asUser(tagTexts(), 'driver-1', 'driver').expect(403);
+    await asUser(tagTexts(), 'consumer-1', 'consumer').expect(403);
+
+    await asUser(
+      request(app.getHttpServer()).patch(`/stores/store-1/orders/${orderId}/cancel`),
+      'consumer-1',
+      'consumer',
+    )
+      .send({})
+      .expect(200);
+    expect(fixture.notifications.sendToUser).toHaveBeenCalled();
+    expect(fixture.telegram).toHaveBeenCalled();
+    expect(
+      JSON.stringify([fixture.notifications.sendToUser.mock.calls, fixture.telegram.mock.calls]),
+    ).not.toMatch(/축하합니다|지은|사랑해요/);
+    const afterCancel = await asUser(tagTexts(), 'seller-1', 'seller').expect(200);
+    expect(afterCancel.body).toEqual([]);
+  });
+
   it('회차 한도 초과와 늦은 결제를 실제 예약 재확보 실패 후 한 번만 환불한다', async () => {
     const { roundId, roundItemId } = await createOpenRound(1, 1);
     await asUser(

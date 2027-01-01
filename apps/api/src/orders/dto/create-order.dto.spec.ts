@@ -10,6 +10,7 @@ import {
   DELIVERY_ZIP_CODE_MAX_LENGTH,
   ORDER_ITEM_MAX_QUANTITY,
   ROUND_ORDER_MAX_ITEMS,
+  TAG_LINE_INPUT_MAX_LENGTH,
 } from './create-order.dto';
 
 const roundOrder = {
@@ -102,6 +103,44 @@ function errorPaths(errors: Awaited<ReturnType<typeof validate>>, prefix = ''): 
     return error.children?.length ? errorPaths(error.children, path) : [path];
   });
 }
+
+describe('문구 택 입력 모양', () => {
+  const tagErrors = async (tagTexts: unknown) => {
+    const dto = plainToInstance(CreateOrderDto, {
+      ...roundOrder,
+      roundItems: [{ roundItemId: 'round-item-1', quantity: 1, tagTexts }],
+    });
+    return errorPaths(await validate(dto, { whitelist: true, forbidNonWhitelisted: true }));
+  };
+
+  it.each([
+    ['칸 없음', undefined],
+    ['빈 배열', []],
+    ['큰 줄만', [{ main: '축하' }]],
+    ['두 줄', [{ main: '축하', sub: '엄마' }]],
+    // 글자 수와 빈 큰 줄은 서비스가 손님이 읽을 말로 알려 준다.
+    ['정리 전 상한까지 긴 글', [{ main: '가'.repeat(TAG_LINE_INPUT_MAX_LENGTH), sub: '' }]],
+    ['빈 큰 줄', [{ main: '' }]],
+  ])('%s은 받는다', async (_label, tagTexts) => {
+    await expect(tagErrors(tagTexts)).resolves.toEqual([]);
+  });
+
+  it.each([
+    ['배열이 아님', { main: '축하' }],
+    ['글자만 보냄', ['축하']],
+    ['비어 있는 화분', [null]],
+    ['큰 줄이 없음', [{ sub: '엄마' }]],
+    ['문자가 아닌 큰 줄', [{ main: 1 }]],
+    ['문자가 아닌 작은 줄', [{ main: '축하', sub: {} }]],
+    ['모르는 칸', [{ main: '축하', font: 'serif' }]],
+    ['정리 전 상한을 넘는 글', [{ main: '가'.repeat(TAG_LINE_INPUT_MAX_LENGTH + 1) }]],
+    ['수량 상한을 넘는 개수', Array(ORDER_ITEM_MAX_QUANTITY + 1).fill({ main: '축하' })],
+  ])('%s은 거부한다', async (_label, tagTexts) => {
+    const paths = await tagErrors(tagTexts);
+    expect(paths.length).toBeGreaterThan(0);
+    expect(paths.every((path) => path.startsWith('roundItems.0.tagTexts'))).toBe(true);
+  });
+});
 
 describe('배송지 묶음 필수', () => {
   it('정상 배송지 객체는 허용한다', async () => {

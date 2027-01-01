@@ -135,6 +135,34 @@ const SELLER_ORDERS = [
     },
     packageLabel: '김그린',
   }),
+  // 문구 택을 고른 화분 두 개 — 화분마다 새길 글을 봐야 한다.
+  roundOrder('order-round-tag', '20261002-000008', 'ACCEPTED', [['빅립', 35000, 2]], {
+    orderItems: [
+      {
+        roundItemId: 'round-open-item-1',
+        productId: 'product-1',
+        productName: '동양란 빅립',
+        productImageUrl: null,
+        unitPrice: 35000,
+        quantity: 2,
+        subtotalAmount: 70000,
+        selectedOptions: [
+          {
+            groupId: 'g3',
+            groupName: '문구 택',
+            choiceId: 'c7',
+            choiceLabel: '문구 택',
+            priceDelta: 5000,
+          },
+        ],
+        tagTexts: [
+          { main: '생신 축하드려요', sub: '사랑하는 딸 지은, 사위 민호' },
+          { main: '사랑해요', sub: '' },
+        ],
+      },
+    ],
+    totalAmount: 70000,
+  }),
   roundOrder('order-round-preparing', '20261001-000003', 'PREPARING', [['빅립', 30000, 2]]),
   // 배송 보류 주문(주문 상세 보류 운영·재배송비 결제 패널, UI 교체 P4).
   roundOrder('order-round-held', '20261001-000004', 'DELIVERY_HELD', [['만천홍', 25000, 1]], {
@@ -242,6 +270,7 @@ function packingRows(orders) {
         options: (item.selectedOptions ?? []).map(
           (option) => `${option.groupName}: ${option.choiceLabel}`,
         ),
+        ...(item.tagTexts ? { tagTexts: item.tagTexts } : {}),
       })),
     }));
 }
@@ -976,6 +1005,14 @@ export const firestoreSeed = {
             { id: 'c5', label: '祝 生辰', priceDelta: 5000 },
           ],
         },
+        {
+          id: 'g3',
+          name: '문구 택',
+          choices: [
+            { id: 'c6', label: '택 없음', priceDelta: 0 },
+            { id: 'c7', label: '문구 택', priceDelta: 5000, asksTagText: true },
+          ],
+        },
       ],
       guaranteed: true,
       aliases: ['빅립 동양란', 'Big lip'],
@@ -1294,6 +1331,52 @@ const benchmarkRoutes = [
   ],
 ];
 
+const packingRow = (seq, addressLabel, buyerName, items, over = {}) => ({
+  orderId: `order-label-${seq}`,
+  orderNumber: `20261001-${String(seq).padStart(6, '0')}`,
+  status: 'PREPARING',
+  cancelling: false,
+  createdAt: '2026-10-01T01:00:00.000Z',
+  buyerName,
+  recipientName: null,
+  addressLabel,
+  packageLabel: null,
+  requestNote: null,
+  items: items.map(([productName, quantity, options = [], tagTexts]) => ({
+    roundItemId: null,
+    productId: null,
+    productName,
+    quantity,
+    options,
+    ...(tagTexts ? { tagTexts } : {}),
+  })),
+  ...over,
+});
+// 회차 라벨 인쇄 화면. 화분 여럿, 문구가 있는 주문, 취소 중·배송이 끝난 주문을 섞었다.
+const ROUND_PACKING_ROWS = [
+  packingRow(11, '101동 1203호', '김민지', [['만천홍', 1]], {
+    recipientName: '박서연',
+    packageLabel: '김민지',
+  }),
+  packingRow(12, '203동 502호', '이준호', [['빅립', 2, ['화분: 백자']]], {
+    packageLabel: '(주)그린로지스 대표이사 이준호',
+  }),
+  packingRow(13, '힐스테이트이천역2단지 1203동 2501호', '최유진', [
+    ['대만에서 온 큰 꽃 호접란 만천홍 두 줄기', 1, ['화분: 손으로 빚은 백자']],
+    [
+      '만천홍',
+      2,
+      ['문구 택: 문구 택'],
+      [
+        { main: '생신 축하드려요', sub: '사랑하는 딸 지은, 사위 민호' },
+        { main: '사랑해요', sub: '' },
+      ],
+    ],
+  ]),
+  packingRow(14, '305동 101호', '정하늘', [['만천홍', 1]], { cancelling: true }),
+  packingRow(15, '102동 804호', '한지우', [['빅립', 1]], { status: 'DELIVERED' }),
+];
+
 export const routes = [
   ...adminWork.routes,
   ...benchmarkRoutes,
@@ -1352,6 +1435,25 @@ export const routes = [
       body: packingRows(
         SELLER_ORDERS.filter((order) => order.roundId === url.searchParams.get('roundId')),
       ),
+    }),
+  ],
+  // 회차 문구 택 CSV(회차 상세 "택 문구 CSV 내려받기"). 주문 상세 경로보다 먼저 둔다.
+  [
+    'GET',
+    /^\/stores\/[^/]+\/orders\/tag-texts$/,
+    () => ({
+      body: [
+        ['생신 축하드려요', '사랑하는 딸 지은, 사위 민호'],
+        ['사랑해요', ''],
+      ].map(([main, sub], index) => ({
+        orderId: 'order-round-tag',
+        orderNumber: '20261002-000008',
+        productName: '동양란 빅립',
+        potNumber: index + 1,
+        potCount: 2,
+        main,
+        sub,
+      })),
     }),
   ],
   // 홈의 끝난 주문 건수(완료·취소 탭). 주문 상세 경로보다 먼저 둔다(summary를 주문 id로 읽지 않게).
@@ -2061,6 +2163,13 @@ export const screens = [
     title: '회차 상세 · 주문 마감',
     path: '/sale-rounds/round-closed',
     firestore: true,
+  },
+  {
+    id: 'sale-round-labels',
+    group: '판매자',
+    title: '회차 라벨 인쇄',
+    path: '/sale-rounds/round-closed/labels',
+    scenario: 'round-labels',
   },
   {
     id: 'sale-round-draft',
@@ -3374,6 +3483,10 @@ const LONG_ROUND = {
 
 /** 화면별 상황(shots.mjs가 화면을 열 때 /__scenario로 고른다). 그 경로를 기본 경로 앞에 끼운다. */
 export const scenarioRoutes = {
+  // 회차 라벨 인쇄. 다른 화면이 쓰는 회차 주문은 그대로 두고 포장 목록만 바꾼다.
+  'round-labels': [
+    ['GET', /^\/stores\/[^/]+\/orders\/packing-list$/, () => ({ body: ROUND_PACKING_ROWS })],
+  ],
   ...adminWork.scenarioRoutes(user),
   'today-scheduled': stageRoutes(stageRound('SCHEDULED', [23, 109, 116, 133, 142], false), []),
   'today-open': stageRoutes(stageRound('OPEN', [-49, 13, 20, 37, 46], true), ALL_ACCEPTED),
@@ -3680,6 +3793,13 @@ export const benchmarkScreens = [
     title: '주문 상세 · 옵션 문구·선물',
     path: '/orders/order-round-gift',
     features: ['option-sheet', 'gift'],
+  },
+  {
+    id: 'bm-seller-order-tag',
+    group: '판매자',
+    title: '주문 상세 · 문구 택 두 개',
+    path: '/orders/order-round-tag',
+    features: ['option-sheet'],
   },
   {
     id: 'bm-admin-partner',

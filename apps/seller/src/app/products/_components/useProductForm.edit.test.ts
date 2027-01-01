@@ -13,6 +13,7 @@ vi.mock('react', async (original) => ({
 vi.mock('@/lib/api', () => ({ apiJson: mocks.apiJson }));
 vi.mock('@/lib/features', () => ({ isFeatureOn: () => false }));
 vi.mock('@/lib/market-price', () => import('../../../lib/market-price'));
+vi.mock('./product-photo-upload', () => ({ createProductPhotoUpload: vi.fn() }));
 vi.mock('@/lib/use-token-ref', () => ({
   useTokenRef: (token: string) => ({ tokenRef: { current: token }, hasToken: Boolean(token) }),
 }));
@@ -68,4 +69,12 @@ it('수정 화면에는 초기화·임시저장을 두지 않고, 나갈 때 묻
   expect(form).toContain('useLeaveGuard(f.unsaved && !f.submitting)');
   expect(form).toContain('beforeBack={guard.leave}');
   expect(form).toContain('{guard.dialog}');
+});
+
+it('상세페이지 칸은 저장 본문에 넣을 칸과 같은 값으로 보이고 숨긴다', () => {
+  const form = readFileSync(new URL('./ProductForm.tsx', import.meta.url), 'utf8');
+  expect(form).toContain('showPhotos={f.detailFields.photos}');
+  expect(form).toContain('showStemType={f.detailFields.stemType}');
+  expect(form).toContain('showPickCriteria={f.detailFields.pickCriteria}');
+  expect(form).toContain('showSize={f.detailFields.size}');
 });

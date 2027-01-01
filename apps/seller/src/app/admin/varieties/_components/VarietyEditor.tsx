@@ -19,6 +19,8 @@ interface VarietyEditorProps {
   variety: Variety;
   form: VarietyDogamForm;
   saving: boolean;
+  /** 저장 중이 아니어도 저장을 막는다(파일을 읽는 동안). */
+  saveDisabled?: boolean;
   error: string | null;
   onIntroChange: (value: string) => void;
   onCareChange: (field: keyof VarietyDogamForm['careGuide'], value: string) => void;
@@ -64,6 +66,7 @@ export function VarietyEditor({
   variety,
   form,
   saving,
+  saveDisabled = false,
   error,
   onIntroChange,
   onCareChange,
@@ -156,7 +159,11 @@ export function VarietyEditor({
       </fieldset>
 
       <div className="flex justify-end">
-        <Button onClick={onSave} disabled={saving} className="h-12 px-6 text-base max-sm:w-full">
+        <Button
+          onClick={onSave}
+          disabled={saving || saveDisabled}
+          className="h-12 px-6 text-base max-sm:w-full"
+        >
           {saving ? '저장 중...' : '저장하기'}
         </Button>
       </div>

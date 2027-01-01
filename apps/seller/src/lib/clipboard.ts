@@ -1,4 +1,4 @@
-// 초대 토큰 복사 — 방금 발급한 토큰(lastToken)과 발급 내역 행별 복사가 공유하는 SSOT.
+// 글자 복사 — 초대 링크, 정산 계좌번호, 상세페이지 파일의 회차 한마디가 함께 쓰는 SSOT.
 // React·Mantine 의존 없는 순수 로직으로 두고, 브라우저 API는 deps로 주입해 테스트한다.
 
 /** 복사 결과: 표준 클립보드 API 성공 / 레거시(execCommand) 폴백 성공 / 둘 다 실패. */
@@ -14,7 +14,7 @@ export interface ClipboardDeps {
 /**
  * 표준 클립보드 API를 먼저 시도하고, 없거나 거부되면(권한 거부·비보안 컨텍스트)
  * execCommand 폴백을 시도한다. 둘 다 실패하면 'failed' — 호출자가 사용자에게 알리고
- * 토큰을 직접 선택·복사할 수 있게 해야 한다. 예외를 밖으로 던지지 않는다.
+ * 글을 직접 선택·복사할 수 있게 해야 한다. 예외를 밖으로 던지지 않는다.
  */
 export async function copyText(
   text: string,
