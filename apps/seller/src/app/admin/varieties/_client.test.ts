@@ -48,6 +48,13 @@ describe('AdminVarietiesClient 배선', () => {
     expect(source).toContain('if (selectedIdRef.current === selected.id) fillForm(saved);');
   });
 
+  it('파일로 채울 때도 나가기 확인을 거치고, 저장하거나 다른 품종을 고르면 되돌리기를 없앤다', () => {
+    expect(source).toContain('leave: guard.leave');
+    expect(source).toContain('onPick={detailPackage.pick}');
+    expect(source).toContain('disabled={loading || error !== null || saving || detailPackage.reading}');
+    expect(source.match(/detailPackage\.clear\(\)/g)).toHaveLength(2);
+  });
+
   it('페이지는 클라이언트를 동적 로드한다', () => {
     expect(pageSource).toContain("import('./_client')");
   });

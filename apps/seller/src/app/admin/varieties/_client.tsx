@@ -3,12 +3,15 @@
 import type { Variety } from '@greenhub/shared';
 import { useEffect, useRef, useState } from 'react';
 import { notify } from '@/components/AppToaster';
+import { DetailPackageFileButton } from '@/components/DetailPackageFileButton';
 import { useLeaveGuard } from '@/components/useLeaveGuard';
 import { useAdminList } from '@/hooks/useAdmin';
 import { ApiError, apiJson } from '@/lib/api';
+import { DETAIL_PACKAGE_FAILED_TITLE, DETAIL_PACKAGE_UNCHANGED } from '@/lib/detail-package-file';
 import { AdminPageHeader } from '../_components/adminList';
 import { VarietiesTable } from './_components/VarietiesTable';
 import { VarietyEditor } from './_components/VarietyEditor';
+import { VarietyPackageNotice } from './_components/VarietyPackageNotice';
 import {
   createVarietyDogamForm,
   describeVarietyDogamValidationError,
@@ -17,6 +20,7 @@ import {
   validateVarietyDogam,
   type VarietyDogamForm,
 } from './_lib';
+import { useVarietyPackageImport } from './_useVarietyPackageImport';
 
 export default function AdminVarietiesClient() {
   const {
@@ -60,12 +64,28 @@ export default function AdminVarietiesClient() {
     setSavedForm(next);
   };
 
+  const detailPackage = useVarietyPackageImport({
+    varieties,
+    leave: guard.leave,
+    openVariety: (variety) => {
+      setSelectedId(variety.id);
+      fillForm(variety);
+      setSaveError(null);
+    },
+    setForm,
+  });
+  // 이미 고른 품종에 채우면 위의 이동이 일어나지 않으므로, 채운 칸이 보이게 옮긴다.
+  useEffect(() => {
+    if (detailPackage.done) editorRef.current?.scrollIntoView({ block: 'start' });
+  }, [detailPackage.done]);
+
   const handleSelect = (variety: Variety) => {
     if (variety.id === selectedId) return;
     guard.leave(() => {
       setSelectedId(variety.id);
       fillForm(variety);
       setSaveError(null);
+      detailPackage.clear();
     });
   };
 
@@ -97,6 +117,7 @@ export default function AdminVarietiesClient() {
         },
       );
       if (selectedIdRef.current === selected.id) fillForm(saved);
+      detailPackage.clear();
       notify({
         color: 'brand',
         title: '품종 도감 저장',
@@ -119,7 +140,22 @@ export default function AdminVarietiesClient() {
       <AdminPageHeader
         title="품종 도감"
         subline="품종마다 한 번 쓰는 소개·키우는 법·이럴 때 좋아요입니다. 저장한 내용은 같은 품종을 쓰는 상품의 고객 상세페이지에 함께 보입니다."
+        action={
+          <DetailPackageFileButton
+            onPick={detailPackage.pick}
+            disabled={loading || error !== null || saving || detailPackage.reading}
+            label={detailPackage.reading ? '파일 읽는 중' : '상세페이지 파일 불러오기'}
+          />
+        }
       />
+      {detailPackage.failure !== null && (
+        <p
+          role="alert"
+          className="m-0 mb-4 rounded-[8px] bg-[var(--color-danger-surface)] px-4 py-3 text-[15px] leading-[22px] text-foreground [overflow-wrap:anywhere] [word-break:keep-all]"
+        >
+          {DETAIL_PACKAGE_FAILED_TITLE}. {detailPackage.failure} {DETAIL_PACKAGE_UNCHANGED}
+        </p>
+      )}
       <div className="grid grid-cols-1 gap-4 min-[1101px]:grid-cols-[minmax(240px,320px)_minmax(0,1fr)]">
         <section aria-label="품종 목록" className="min-w-0">
           <VarietiesTable
@@ -136,6 +172,12 @@ export default function AdminVarietiesClient() {
           aria-label="품종 도감 편집"
           className="min-w-0 scroll-mt-16 border-t border-rule pt-4 min-[1101px]:border-t-0 min-[1101px]:border-l min-[1101px]:pt-0 min-[1101px]:pl-4"
         >
+          <VarietyPackageNotice
+            done={detailPackage.done}
+            undone={detailPackage.undone}
+            disabled={saving}
+            onUndo={detailPackage.undo}
+          />
           {selected && form ? (
             <VarietyEditor
               variety={selected}

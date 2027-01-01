@@ -1,10 +1,12 @@
 import {
+  type DetailPackageVariety,
   VARIETY_CARE_TEXT_MAX_LENGTH,
   VARIETY_INTRO_MAX_LENGTH,
   VARIETY_OCCASIONS,
   type Variety,
   type VarietyOccasion,
 } from '@greenhub/shared';
+import { isSameFlowerName } from '../../../lib/detail-package-file';
 import { textLength } from '../../../lib/textLength';
 
 // 품종 도감 작성 화면(상품 등록·상세페이지 개편 T2) 순수 로직.
@@ -59,6 +61,65 @@ export function createVarietyDogamForm(
     },
     occasions: normalizeVarietyOccasions(variety?.occasions),
   };
+}
+
+/** 상세페이지 파일이 바꾸는 도감 칸. 되돌릴 때도 같은 모양으로 그 앞의 값을 담는다. */
+export type VarietyDogamPatch = Partial<
+  Pick<VarietyDogamForm, 'intro' | 'occasions'> & VarietyDogamForm['careGuide']
+>;
+
+/** 파일에서 도감에 넣을 값. 파일에 없는 칸은 결과에도 없다. */
+export function varietyDogamPatch(variety: DetailPackageVariety): VarietyDogamPatch {
+  const patch: VarietyDogamPatch = { ...variety.careGuide };
+  if (variety.intro !== undefined) patch.intro = variety.intro;
+  if (variety.occasions) patch.occasions = normalizeVarietyOccasions(variety.occasions);
+  return patch;
+}
+
+/** 편집 칸에 값을 넣는다. 값에 없는 칸은 그대로다. */
+export function withVarietyDogamPatch(
+  form: VarietyDogamForm,
+  { intro, occasions, ...care }: VarietyDogamPatch,
+): VarietyDogamForm {
+  return {
+    intro: intro ?? form.intro,
+    careGuide: { ...form.careGuide, ...care },
+    occasions: occasions ?? form.occasions,
+  };
+}
+
+/** 파일이 바꿀 칸의 지금 값. 되돌릴 때 withVarietyDogamPatch에 그대로 넣는다. */
+export function varietyDogamBefore(
+  form: VarietyDogamForm,
+  patch: VarietyDogamPatch,
+): VarietyDogamPatch {
+  const now: Required<VarietyDogamPatch> = {
+    intro: form.intro,
+    ...form.careGuide,
+    occasions: form.occasions,
+  };
+  return Object.fromEntries(
+    Object.keys(patch).map((key) => [key, now[key as keyof VarietyDogamPatch]]),
+  );
+}
+
+/** 채운 칸의 화면 이름. 화면에 보이는 순서다. */
+export function varietyDogamPatchLabels(patch: VarietyDogamPatch): string[] {
+  return [
+    ...(patch.intro !== undefined ? ['품종 소개'] : []),
+    ...CARE_FIELDS.filter((field) => patch[field] !== undefined).map(
+      (field) => CARE_FIELD_LABEL[field],
+    ),
+    ...(patch.occasions !== undefined ? ['이럴 때 좋아요'] : []),
+  ];
+}
+
+/** 파일의 품종과 이름이 같은 품종들. 하나일 때만 스스로 고른다. */
+export function varietiesNamed<T extends Pick<Variety, 'name'>>(
+  varieties: readonly T[],
+  name: string,
+): T[] {
+  return varieties.filter((variety) => isSameFlowerName(variety.name, name));
 }
 
 /** 저장하지 않은 도감 글이 있는지. 두 값 모두 createVarietyDogamForm이 만든 모양이라 그대로 비교한다. */
