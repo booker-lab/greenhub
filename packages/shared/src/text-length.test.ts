@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { textLength } from './textLength';
+import { textLength } from './text-length.js';
 
 describe('textLength', () => {
   it('한글과 ASCII는 글자 수대로 센다', () => {

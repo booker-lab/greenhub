@@ -29,6 +29,7 @@ import {
   type ProductFormData,
   type ProductFormProps,
 } from './productForm.types';
+import { useDetailPackageImport } from './useDetailPackageImport';
 
 /** 상품정보제공고시의 빈 칸만 기본값(원산지=분류별 기본값, 생산자=매장명, 상담 전화=사업자 프로필 연락처)으로 채운다. */
 function withNoticeDefaults(form: ProductFormData, defaults: NoticeStoreDefaults): ProductFormData {
@@ -70,6 +71,19 @@ export function useProductForm({
   const draftAutoSaveTimer = useResettableTimeout();
   // 이번 방문에 임시저장을 예약했거나 실제로 저장했는지. 복원 직후 같은 커밋에서는 false다.
   const draftChangedThisVisit = useRef(false);
+  const detailPackage = useDetailPackageImport({
+    mode,
+    productId,
+    storeId,
+    token,
+    form,
+    storedName: (mode === 'edit' && initialData?.name?.trim()) || '',
+    setForm,
+    availableStemTypes,
+    setAvailableStemTypes,
+    busy: submitting || photosUploading,
+    setPhotosUploading,
+  });
 
   // 신규 등록 시에만 localStorage 임시저장 복원. 예전 5단계 마법사 때 저장한 값도 읽는다.
   useEffect(() => {
@@ -84,9 +98,12 @@ export function useProductForm({
   }, [draftKey, initialData]);
 
   // 수정 모드: 비동기로 도착한 initialData 반영
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 불러온 상품이 바뀔 때만 폼을 새로 채운다
   useEffect(() => {
     if (initialData?.name) {
       setForm(withNoticeDefaults({ ...defaultForm(), ...initialData }, noticeDefaults.current));
+      // 폼을 통째로 바꿨으므로 앞의 불러오기를 잇거나 되돌리지 않는다.
+      detailPackage.clear();
     }
   }, [initialData?.name, initialData]);
 
@@ -162,6 +179,7 @@ export function useProductForm({
       localStorage.removeItem(draftKey);
     } catch {}
     setForm(withNoticeDefaults(defaultForm(), noticeDefaults.current));
+    detailPackage.clear();
     setDraftResetCount((count) => count + 1);
     setError(null);
   }
@@ -244,6 +262,7 @@ export function useProductForm({
       };
     }
 
+    detailPackage.stop();
     setSubmitting(true);
     setError(null);
     try {
@@ -257,6 +276,7 @@ export function useProductForm({
       });
       draftAutoSaveTimer.clear();
       localStorage.removeItem(draftKey);
+      detailPackage.clear();
       onSuccess();
     } catch (e) {
       setError(e instanceof Error ? e.message : '오류가 발생했습니다.');
@@ -266,13 +286,13 @@ export function useProductForm({
   }
 
   // 수정 화면은 임시저장이 없어 저장하지 않고 나갈 때 묻는다. 저절로 채운 고시 기본값은 고친 것으로 세지 않는다.
+  // 불러오기가 덮은 쓰던 글은 임시저장에도 없고 되돌리기로만 살릴 수 있어, 등록 화면에서도 묻는다.
+  const stored = mode === 'edit' ? { ...defaultForm(), ...initialData } : defaultForm();
   const unsaved =
-    mode === 'edit' &&
-    (photosUploading ||
-      draftSnapshot(form) !==
-        draftSnapshot(
-          withNoticeDefaults({ ...defaultForm(), ...initialData }, noticeDefaults.current),
-        ));
+    detailPackage.holdsUnsaved(stored) ||
+    (mode === 'edit' &&
+      (photosUploading ||
+        draftSnapshot(form) !== draftSnapshot(withNoticeDefaults(stored, noticeDefaults.current))));
 
   return {
     form,
@@ -283,6 +303,7 @@ export function useProductForm({
     submitting,
     photosUploading,
     setPhotosUploading,
+    detailPackage,
     error,
     unsaved,
     draftSaved,
