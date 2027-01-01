@@ -583,6 +583,15 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
         {showsRoundOrders(round.status) && <RoundOrdersSection round={round} />}
         {isPurchaseListRound(round) && <RoundPurchaseListCard round={round} readAt={readAt} />}
         {isPurchaseListRound(round) && <RoundPackageLabelsButton round={round} />}
+        {isPurchaseListRound(round) && (
+          <ButtonLink
+            render={<Link href={`/sale-rounds/${round.id}/labels`} />}
+            variant="outline-gray"
+            className="h-11"
+          >
+            라벨 인쇄
+          </ButtonLink>
+        )}
         {actionSuccess && (
           <Alert role="status">
             <AlertTitle>상태 변경 완료</AlertTitle>
