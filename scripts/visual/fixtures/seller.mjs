@@ -2249,25 +2249,25 @@ export const screens = [
     steps: [pickPackage('빅립'), { see: '불러왔어요.' }],
   },
   {
-    id: 'product-edit-package',
+    id: 'product-detail-package',
     group: '판매자',
-    title: '상품 수정 · 상세페이지 파일로 채움',
-    path: '/products/product-1/edit',
-    steps: [pickPackage('동양란 빅립'), { see: '불러왔어요.' }],
+    title: '상세페이지 채우기 · 상세페이지 파일로 채움',
+    path: '/products/product-2/detail-page',
+    steps: [pickPackage('동양란 만천홍'), { see: '불러왔어요.' }],
   },
   {
-    id: 'product-edit-package-failed',
+    id: 'product-detail-package-failed',
     group: '판매자',
-    title: '상품 수정 · 읽을 수 없는 상세페이지 파일',
-    path: '/products/product-1/edit',
+    title: '상세페이지 채우기 · 읽을 수 없는 상세페이지 파일',
+    path: '/products/product-2/detail-page',
     steps: [{ file: { label: '상세페이지 파일', name: '사진.json', text: '{}' } }],
   },
   {
-    id: 'product-edit-package-other',
+    id: 'product-detail-package-other',
     group: '판매자 · 창',
-    title: '상품 수정 · 다른 꽃의 상세페이지 파일',
-    path: '/products/product-1/edit',
-    steps: [pickPackage('만천홍')],
+    title: '상세페이지 채우기 · 다른 꽃의 상세페이지 파일',
+    path: '/products/product-2/detail-page',
+    steps: [pickPackage('빅립')],
     viewport: true,
   },
   // 상세페이지 채우기: 운영처럼 이름 없는 사진 1장뿐인 상품, 모두 채운 상품.
@@ -3351,6 +3351,10 @@ function stageRound(status, [openAt, closeAt, auctionAt, startAt, endAt], ordere
 const ALL_ACCEPTED = Array(6).fill('ACCEPTED');
 
 // ── 산 꽃 적기·모자란 꽃·포장 목록(편의 C2) ── 주문 15건, 품목 3개. 이름·주소·전화는 지어낸 값이다.
+const PACKING_TAGS = [
+  { main: '생신 축하드려요', sub: '사랑하는 딸 지은, 사위 민호' },
+  { main: '사랑해요', sub: '' },
+];
 const PACKING_ORDERS = [
   [
     '김그린',
@@ -3358,7 +3362,16 @@ const PACKING_ORDERS = [
     [['빅립', 30000, 1]],
     { requestNote: '공동현관 비밀번호는 문자로 드릴게요.' },
   ],
-  ['박화분', '102동 504호', [['만천홍', 25000, 2]]],
+  // 문구 택: 택이 없는 화분 뒤에 택이 있는 화분이 둘이다(화분 2/3, 3/3).
+  [
+    '박화분',
+    '102동 504호',
+    [
+      ['빅립', 30000, 1],
+      ['만천홍', 30000, 2],
+    ],
+    { tagTexts: PACKING_TAGS },
+  ],
   ['이난초', '103동 201호', [['v3', 45000, 1]], { packageLabel: '祝 개업 이난초' }],
   [
     '최하늘',
@@ -3429,10 +3442,19 @@ const PACKING_OPTIONS = [
     priceDelta: 0,
   },
 ];
+const TAG_OPTIONS = [
+  {
+    groupId: 'g3',
+    groupName: '문구 택',
+    choiceId: 'c7',
+    choiceLabel: '문구 택',
+    priceDelta: 5000,
+  },
+];
 /** 회차 하나와 그 주문. change(주문, 순서)로 상태를 바꾸고, null을 주면 취소가 끝난 주문이다(회차 수량에서도 빠진다). */
 function packingRoutes(change = () => ({}), roundChange = {}) {
   const round = { ...stageRound('CLOSED', [-97, -11, -1, 13, 22], true), ...roundChange };
-  const orders = PACKING_ORDERS.flatMap(([buyerName, addressDetail, items, extra], i) => {
+  const orders = PACKING_ORDERS.flatMap(([buyerName, addressDetail, items, { tagTexts, ...extra } = {}], i) => {
     const no = String(i + 1).padStart(2, '0');
     const base = roundOrder(`order-pack-${no}`, `20261001-0002${no}`, 'ACCEPTED', items, {
       roundId: round.id,
@@ -3443,6 +3465,7 @@ function packingRoutes(change = () => ({}), roundChange = {}) {
       ...extra,
     });
     if (i % 5 === 0) base.orderItems[0].selectedOptions = PACKING_OPTIONS;
+    if (tagTexts) Object.assign(base.orderItems.at(-1), { selectedOptions: TAG_OPTIONS, tagTexts });
     const patch = change(base, i);
     return patch === null ? [] : [{ ...base, ...patch }];
   });
