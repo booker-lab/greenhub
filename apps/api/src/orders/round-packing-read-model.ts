@@ -1,4 +1,10 @@
-import type { OrderStatus, RoundPackageLabelRow, RoundPackingRow } from '@greenhub/shared';
+import {
+  type OrderStatus,
+  type RoundPackageLabelRow,
+  type RoundPackingRow,
+  type RoundTagTextRow,
+  readTagTexts,
+} from '@greenhub/shared';
 import { textField } from '../common/text-field';
 import { isOrderCancellationInProgress } from './order-cancellation-state';
 
@@ -9,7 +15,7 @@ export interface RoundOrderDocument {
   order: OrderRecord;
 }
 
-// 포장하지 않는 상태: 결제 전, 취소, 미배송 종결. 포장 라벨과 포장 목록이 같이 쓴다.
+// 포장하지 않는 상태: 결제 전, 취소, 미배송 종결. 포장 라벨·문구 택 목록·포장 목록이 같이 쓴다.
 const PACKING_EXCLUDED_STATUSES = new Set(['PENDING', 'CANCELLED', 'CLOSED_UNDELIVERED']);
 
 /** 회차 주문에서 포장하지 않는 상태를 빼고 주문번호(없으면 id) 오름차순으로 늘어놓는다. */
@@ -40,6 +46,37 @@ export function projectRoundPackageLabel({
 }
 
 /**
+ * 문구 택 목록. 택은 화분마다 하나라 화분 하나가 한 행이고, 주문 안의 상품 순서와 화분 순서를 지킨다.
+ * 화분 번호는 택이 없는 화분까지 센다. 포장 목록으로 찍는 받는 집 라벨의 번호(2/3)와 같아야 택과 라벨을 맞춰 볼 수 있다.
+ * 취소가 진행 중인 주문은 택을 뽑지 않으므로 뺀다. 출력에 필요한 칸만 싣는다(이름·주소·전화 없음).
+ */
+export function projectRoundTagTexts({ id, order }: RoundOrderDocument): RoundTagTextRow[] {
+  if (isOrderCancellationInProgress(order)) return [];
+  const pots = orderItemsOf(order).flatMap((item) => {
+    const tagTexts = readTagTexts(item['tagTexts']);
+    return Array.from({ length: Number(item['quantity'] ?? 0) }, (_, index) => ({
+      productName: String(item['productName'] ?? ''),
+      tagText: tagTexts[index],
+    }));
+  });
+  return pots.flatMap(({ productName, tagText }, index) =>
+    tagText
+      ? [
+          {
+            orderId: id,
+            orderNumber: orderNumberOf(order),
+            productName,
+            potNumber: index + 1,
+            potCount: pots.length,
+            main: tagText.main,
+            sub: tagText.sub,
+          },
+        ]
+      : [],
+  );
+}
+
+/**
  * 포장 목록 한 행. 판매자가 주문 상세에서 이미 보는 값만 고른다.
  * 전화번호·사용자 id·결제 식별자는 싣지 않는다(주문 문서를 펼치지 말고 칸을 하나씩 적는다).
  */
@@ -59,11 +96,15 @@ export function projectRoundPackingRow({ id, order }: RoundOrderDocument): Round
       nonEmptyText(deliveryAddress?.['address']),
     packageLabel: nonEmptyText(order['packageLabel']),
     requestNote: nonEmptyText(order['requestNote']),
-    items: orderItemsOf(order).map((item) => ({
-      roundItemId: nonEmptyText(item['roundItemId']),
-      productId: nonEmptyText(item['productId']),
-      ...projectPackedItem(item),
-    })),
+    items: orderItemsOf(order).map((item) => {
+      const tagTexts = readTagTexts(item['tagTexts']);
+      return {
+        roundItemId: nonEmptyText(item['roundItemId']),
+        productId: nonEmptyText(item['productId']),
+        ...projectPackedItem(item),
+        ...(tagTexts.length > 0 ? { tagTexts } : {}),
+      };
+    }),
   };
 }
 

@@ -1,3 +1,5 @@
+import { readTagTexts } from '@greenhub/shared';
+
 type OrderRecord = Record<string, any>;
 
 /**
@@ -111,6 +113,8 @@ export function projectConsumerOrder(order: OrderRecord): OrderRecord {
           .filter(isRecord)
           .map((option) => pickFields(option, SELECTED_OPTION_FIELDS));
       }
+      const tagTexts = readTagTexts(item['tagTexts']);
+      if (tagTexts.length > 0) visible['tagTexts'] = tagTexts;
       return visible;
     });
   }
