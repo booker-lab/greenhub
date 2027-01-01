@@ -2,6 +2,7 @@
 
 import type { GroupProductConfig, Order } from '@greenhub/shared';
 import { StatusDot } from '@greenhub/ui/components/status-dot';
+import { cancellationGuide, cancellationLabel } from '../../../../lib/order-cancellation';
 import { DELIVERY_LABEL, STATUS_LABEL, STATUS_TONE } from '../../_constants';
 import { formatDeadlineCountdown, resolveOrderItemLines, toDate } from '../_lib';
 import { CustomerInfoSection } from './CustomerInfoSection';
@@ -21,12 +22,16 @@ interface OrderInfoSectionProps {
 
 export function OrderInfoSection({ order, productName, groupConfig }: OrderInfoSectionProps) {
   const itemLines = resolveOrderItemLines(order);
+  const cancelLabel = cancellationLabel(order);
+  const cancelGuide = cancellationGuide(order);
 
   return (
     <>
       <div className={`${PAPER} p-4`}>
         <div className="mb-3 flex flex-row flex-wrap items-center justify-between gap-4">
-          <StatusDot tone={STATUS_TONE[order.status]}>{STATUS_LABEL[order.status]}</StatusDot>
+          <StatusDot tone={cancelLabel ? 'problem' : STATUS_TONE[order.status]}>
+            {cancelLabel ?? STATUS_LABEL[order.status]}
+          </StatusDot>
           <p
             className={TEXT}
             style={{
@@ -57,6 +62,20 @@ export function OrderInfoSection({ order, productName, groupConfig }: OrderInfoS
         >
           {order.saleType === 'group' ? '공동구매' : '일반 판매'}
         </p>
+        {cancelGuide && (
+          <p
+            className={`${TEXT} mt-3 rounded-[8px] p-3`}
+            role="status"
+            style={{
+              fontSize: 'var(--font-size-sm)',
+              fontWeight: 'var(--fw-bold)',
+              color: 'var(--color-danger)',
+              backgroundColor: 'var(--color-danger-surface)',
+            }}
+          >
+            {cancelGuide}
+          </p>
+        )}
       </div>
 
       <div className={`${PAPER} p-4`}>

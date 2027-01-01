@@ -11,10 +11,10 @@
    브라우저는 화면에 나온 글자 범위의 조각만 받는다(전체 2MB 한 파일 대신). */
 @import "@greenhub/ui/fonts/pretendard.css";
 
-/* 제목·상품 이름(Gowun Batang 700)과 손글씨 카드(Nanum Pen Script). Pretendard처럼 글자 범위별 조각이고
-   font-display: swap이다. 둘 다 SIL OFL 1.1이며 라이선스 전문은 public/fonts/OFL-*.txt에 둔다. */
+/* 제목·상품 이름(Gowun Batang 700). Pretendard처럼 글자 범위별 조각이고 font-display: swap이다. 손글씨 카드의
+   Nanum Pen Script는 카드가 있을 때만 필요해 components/HandwrittenNote.tsx가 따로 받는다.
+   둘 다 SIL OFL 1.1이며 라이선스 전문은 public/fonts/OFL-*.txt에 둔다. */
 @import "@fontsource/gowun-batang/700.css";
-@import "@fontsource/nanum-pen-script/400.css";
 
 /* 공용 변수(--color-* 등)와 터치 규칙. layer 밖 규칙(tokens.css·아래 :root와 body)에
    지도록 base layer에 둔다. */
@@ -75,7 +75,7 @@
   --color-border: #ead9cc;
   --card-border: #ead9cc;
   --rule: #ead9cc;
-  --input: #a08c7e;
+  --input: #998577; /* 바탕(3.2:1)과 흰 종이(3.5:1) 위에서 모두 3:1 이상 */
 
   /* 마감·안내. 노랑은 쓰지 않는다: 띠는 초록 면 + 흰 글자, 약한 안내는 살구 면 + 본문 글자다. */
   --deadline: #1f5b3c;
@@ -166,16 +166,13 @@ body:has([data-buy-bar="round"]) {
 html {
   scroll-padding-bottom: calc(76px + env(safe-area-inset-bottom));
 }
-/* 장바구니·결제의 고정 바는 더 높다. 장바구니 바는 하단 메뉴(64px) 위에 있고, 결제 바는
-   마감·오류 안내가 뜨면 높아진다. PC 넓은 배치에는 고정 바가 없다. */
+/* 장바구니·결제의 고정 바는 더 높다. 글자를 크게 쓰거나 안내가 뜨면 바가 더 높아지므로 실제 높이를 쓴다
+   (lib/fixed-bar-height.ts). 장바구니 바는 하단 메뉴(64px) 위에 있다. PC 넓은 배치에는 고정 바가 없다. */
 html:has([data-purchase-bar="cart"]) {
-  scroll-padding-bottom: calc(210px + env(safe-area-inset-bottom));
+  scroll-padding-bottom: calc(var(--fixed-bar-height, 130px) + 80px + env(safe-area-inset-bottom));
 }
 html:has([data-purchase-bar="checkout"]) {
-  scroll-padding-bottom: calc(146px + env(safe-area-inset-bottom));
-}
-html:has([data-purchase-bar="checkout"] [role="alert"]) {
-  scroll-padding-bottom: calc(280px + env(safe-area-inset-bottom));
+  scroll-padding-bottom: calc(var(--fixed-bar-height, 130px) + 16px);
 }
 @media (min-width: 1024px) {
   html:has([data-pc-layout="wide"]) {
@@ -186,7 +183,7 @@ html:has([data-purchase-bar="checkout"] [role="alert"]) {
 /* 키보드로 옮긴 초점이 고정 구매 바 뒤에 숨지 않게 한다. */
 @media (max-width: 1023.98px) {
   html:has([data-buy-bar="round"]) {
-    scroll-padding-bottom: calc(98px + env(safe-area-inset-bottom));
+    scroll-padding-bottom: calc(var(--fixed-bar-height, 90px) + 8px);
   }
 }
 
@@ -275,6 +272,24 @@ html:has([data-purchase-bar="checkout"] [role="alert"]) {
     border-radius: 0;
     appearance: none;
   }
+}
+
+/* 아이폰 사파리는 글자가 16px보다 작은 입력칸을 누르면 화면을 확대하고, 다 적은 뒤에도 되돌리지 않는다.
+   공용 입력칸의 기본 글자는 15px이라, 손님 화면에서는 부품이 준 크기보다 앞서도록 layer 밖에서 16px로 둔다. */
+input[data-slot],
+textarea[data-slot] {
+  font-size: 16px;
+}
+
+/* 입력칸 초점: 테두리 1px 안쪽에 1px을 더 그어 2px로 보인다. 칸 크기와 글자 자리는 그대로다. */
+input[data-slot="input"]:focus,
+textarea[data-slot="textarea"]:focus,
+[data-slot="password-input"] > :first-child:focus-within {
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+input[data-slot="input"][aria-invalid="true"]:focus,
+textarea[data-slot="textarea"][aria-invalid="true"]:focus {
+  box-shadow: inset 0 0 0 1px var(--ui-red);
 }
 
 /* Nunito ExtraBold(라틴 글자만) — 로고 "Green Love" 전용 */

@@ -17,6 +17,7 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { type SalesMode, SETTLEMENT_STATUSES, type SettlementStatus } from '@greenhub/shared';
+import { DOCUMENT_ID_MESSAGE, DOCUMENT_ID_PATTERN } from '../../common/document-id';
 import { ORDER_STATUSES, type OrderStatus } from '../../orders/dto/update-status.dto';
 import { SETTLEMENT_CURSOR_PATTERN } from '../../settlements/dto/query-settlements.dto';
 import { ADMIN_LIST_CURSOR_PATTERN } from '../admin-lists';
@@ -128,6 +129,7 @@ class AdminListPageQuery {
 export class QueryAdminOrdersDto extends AdminListPageQuery {
   @IsOptional()
   @IsString()
+  @Matches(DOCUMENT_ID_PATTERN, { message: DOCUMENT_ID_MESSAGE })
   storeId?: string;
 
   @IsOptional()

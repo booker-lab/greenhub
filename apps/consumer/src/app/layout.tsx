@@ -1,7 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import Providers from './providers';
-import BottomNav from '@/components/BottomNav';
-import OfflineNotice from '@/components/OfflineNotice';
+import AppShell from '@/components/AppShell';
 import { enabledFeatureKeys } from '@/lib/features';
 import {
   DEFAULT_SHARE_IMAGE,
@@ -26,6 +24,9 @@ export const metadata: Metadata = {
   },
   manifest: '/manifest.json',
   icons: { icon: '/icons/icon-192x192.png' },
+  // 아이폰 사파리는 글 속 전화번호처럼 생긴 숫자(주문번호·사업자등록번호 등)를 전화 링크로 바꾼다. 숫자가 전화로 눌리고
+  // 서버가 그린 글과도 달라지므로 끈다. 전화는 화면의 tel 링크로만 건다(기사 앱과 같다).
+  formatDetection: { telephone: false },
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
@@ -60,22 +61,7 @@ export default function RootLayout({
         <meta name="greenhub-features" content={enabledFeatureKeys().join(',')} />
       </head>
       <body>
-        <Providers>
-          {/* 연결 상태는 브라우저에서만 읽는다(요청 헤더를 읽지 않아 정적 렌더링을 유지한다). */}
-          <OfflineNotice />
-          <div
-            style={{
-              maxWidth: 'var(--app-frame-width, 430px)',
-              margin: '0 auto',
-              position: 'relative',
-              backgroundColor: 'var(--color-bg)',
-              minHeight: '100dvh',
-            }}
-          >
-            {children}
-          </div>
-          <BottomNav />
-        </Providers>
+        <AppShell>{children}</AppShell>
       </body>
     </html>
   );

@@ -1,7 +1,7 @@
 {
   "name": "Green Love",
   "short_name": "Green Love",
-  "description": "신선한 화훼·농산물 직거래 플랫폼",
+  "description": "그린러브는 디어 오키드가 운영하는 화훼 쇼핑몰입니다.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#FBF3EC",

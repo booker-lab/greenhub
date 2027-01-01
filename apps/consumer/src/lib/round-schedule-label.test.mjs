@@ -11,12 +11,14 @@ const module = { exports: {} };
 new Function('module', 'exports', compiled)(module, module.exports);
 const {
   formatRoundTime,
+  formatRoundWeekdayPart,
   formatRoundDay,
   formatRoundMonthDay,
   formatOrderCloseLabel,
   formatRoundDeliveryPromise,
   isRoundOrderClosed,
   ROUND_DELIVERY_PROMISE_FALLBACK,
+  roundAuctionLabel,
   roundSectionTitle,
 } = module.exports;
 
@@ -43,6 +45,22 @@ test('0시대는 "오전 12시 n분"이 아니라 전날 "밤 12시 n분"으로 
   assert.equal(formatRoundTime('2026-11-01T03:44:00.000Z'), '11월 1일(일) 오후 12시 44분');
   // 오전 1시는 그대로 오전이다. 2026-11-09 01:00 KST
   assert.equal(formatRoundTime('2026-11-08T16:00:00.000Z'), '11월 9일(월) 오전 1시');
+});
+
+test('경매는 아침에 열릴 때만 "아침 경매"라 부르고, 시각을 모르면 평소 이름을 쓴다', () => {
+  for (const [auctionAt, label] of [
+    ['2027-01-24T23:00:00.000Z', '아침 경매'], // 08:00 KST
+    ['2027-01-25T01:30:00.000Z', '아침 경매'], // 10:30
+    ['2027-01-25T02:00:00.000Z', '경매'], // 11:00
+    ['2027-01-25T05:00:00.000Z', '경매'], // 14:00
+    ['2027-01-24T18:00:00.000Z', '경매'], // 03:00
+    ['2027-01-24T15:00:00.000Z', '경매'], // 밤 12시
+    ['이상한 값', '아침 경매'],
+    [null, '아침 경매'],
+    [undefined, '아침 경매'],
+  ]) {
+    assert.equal(roundAuctionLabel(auctionAt), label, String(auctionAt));
+  }
 });
 
 test('월말 자정도 전날 날짜로 넘긴다', () => {
@@ -129,8 +147,15 @@ test('홈 배송 약속은 회차 도착 시각을 그대로 읽어 만든다', 
   );
 });
 
+test('오전 11시까지 오는 배송도 아침으로 읽는다', () => {
+  assert.equal(formatRoundWeekdayPart('2027-01-26T09:00:00+09:00'), '화요일 아침');
+  assert.equal(formatRoundWeekdayPart('2027-01-26T11:00:00+09:00'), '화요일 아침');
+  assert.equal(formatRoundWeekdayPart('2027-01-26T11:01:00+09:00'), '화요일 낮');
+  assert.equal(formatRoundWeekdayPart('2027-01-26T17:00:00+09:00'), '화요일 저녁');
+});
+
 test('홈 배송 약속은 값을 읽지 못하면 고정 문구를 쓰고 null·undefined·NaN 글자를 내지 않는다', () => {
-  assert.equal(ROUND_DELIVERY_PROMISE_FALLBACK, '화요일 오전 9시까지 문 앞 배송');
+  assert.equal(ROUND_DELIVERY_PROMISE_FALLBACK, '화요일 오전 문 앞 배송');
   for (const value of [null, undefined, '', '   ', 'not-a-date', '2026-13-40T00:00:00Z', 0, Number.NaN, {}]) {
     const text = formatRoundDeliveryPromise(value);
     assert.equal(text, ROUND_DELIVERY_PROMISE_FALLBACK, String(value));

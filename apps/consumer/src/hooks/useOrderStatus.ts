@@ -3,6 +3,7 @@
 import type { Order, OrderStatus } from '@greenhub/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getApiBaseUrl } from '@/lib/api-base-url';
+import { isPaymentTimeoutCancelled } from '@/lib/order-cancel-reason';
 import { isCancellingBeforeArrival } from '@/lib/order-delivery-date';
 
 // NOTE: Firebase SDK의 onSnapshot은 PWA Service Worker와 충돌하여 동작 불가.
@@ -10,6 +11,8 @@ import { isCancellingBeforeArrival } from '@/lib/order-delivery-date';
 // 폴링은 결제 확인을 기다리는 PENDING 주문만 3초 간격으로 하고 2분이 지나면 멈춘다(IP당 API 요청 한도 보호).
 // 그 밖의 상태는 한 번 읽고 멈추며(배송 진행 자동 확인을 켠 화면의 상품 준비·배송 중 주문과 취소가 진행 중인 주문은 아래 예외),
 // 화면의 다시 확인(refetch)이 새로 읽고 2분 창을 다시 연다.
+// 결제창에서 막 돌아온 화면(awaitLatePayment)은 결제 시간이 지나 닫힌 주문도 같은 2분 동안 다시 읽는다. 손님이 늦게 승인한
+// 결제를 서버가 확인하면 주문이 되살아나거나 환불된다.
 // 탭이 숨겨져 있으면 다음 확인을 미루고, 다시 보이면 바로 확인한 뒤 같은 2분 창 안에서 이어 간다.
 export const ORDER_STATUS_POLL_INTERVAL_MS = 3000;
 export const ORDER_STATUS_POLL_MAX_MS = 2 * 60 * 1000;
@@ -98,7 +101,7 @@ interface UseOrderStatusResult {
   loading: boolean;
   error: string | null;
   status: OrderDetailReadStatus;
-  /** PENDING 주문을 2분 동안 다시 확인했지만 아직 결제 확인 전이라 자동 확인을 멈췄다. */
+  /** 결제를 기다리는 주문을 2분 동안 다시 확인했지만 아직 결제 확인 전이라 자동 확인을 멈췄다. */
   pollingExpired: boolean;
   /** 마지막으로 주문을 읽은 시각(ms). 아직 못 읽었으면 null이다. */
   checkedAt: number | null;
@@ -110,6 +113,8 @@ interface UseOrderStatusOptions {
   checkPendingPayment?: boolean;
   /** 상품 준비·배송 중이면 탭이 보일 때 1분마다 다시 읽는다(주문 상세 화면). */
   watchDelivery?: boolean;
+  /** 결제 시간이 지나 닫힌 주문도 결제를 기다리는 것으로 보고 2분 동안 다시 읽는다(결제 완료 화면). */
+  awaitLatePayment?: boolean;
 }
 
 export function useOrderStatus(
@@ -119,6 +124,7 @@ export function useOrderStatus(
 ): UseOrderStatusResult {
   const checkPendingPayment = options.checkPendingPayment === true;
   const watchDelivery = options.watchDelivery === true;
+  const awaitLatePayment = options.awaitLatePayment === true;
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -154,6 +160,8 @@ export function useOrderStatus(
     let pollStartedAt = Date.now();
     let watchStartedAt = Date.now();
     let lastStatus: OrderStatus | null = null;
+    // 마지막으로 읽은 주문이 결제 시간이 지나 닫혔지만 늦은 결제를 기다리는지.
+    let awaitingLatePayment = false;
     // 마지막으로 읽은 주문이 취소 진행 중(도착 전)인지. 그동안은 상태별 규칙 대신 1분마다 다시 읽는다.
     let cancelling = false;
     // 숨김 탭이라 다음 확인을 미뤘다. 다시 보이면 바로 확인한다.
@@ -199,7 +207,8 @@ export function useOrderStatus(
     function scheduleNextPoll() {
       stopPolling();
       if (cancelled) return;
-      if (!cancelling && shouldPollOrderStatus(lastStatus, Date.now() - pollStartedAt)) {
+      const pollStatus = awaitingLatePayment ? 'PENDING' : lastStatus;
+      if (!cancelling && shouldPollOrderStatus(pollStatus, Date.now() - pollStartedAt)) {
         if (isDocumentHidden()) {
           pollDeferredWhileHidden = true;
           return;
@@ -220,7 +229,7 @@ export function useOrderStatus(
         pollTimer = setTimeout(() => void fetchOrder(), ORDER_DELIVERY_WATCH_INTERVAL_MS);
         return;
       }
-      if (lastStatus === 'PENDING') setPollingExpired(true);
+      if (pollStatus === 'PENDING') setPollingExpired(true);
     }
 
     async function fetchOrder(): Promise<Order | null | undefined> {
@@ -274,6 +283,7 @@ export function useOrderStatus(
         setStatus('found');
         setCheckedAt(Date.now());
         lastStatus = latestOrder.status;
+        awaitingLatePayment = awaitLatePayment && isPaymentTimeoutCancelled(latestOrder);
         cancelling = isCancellingBeforeArrival(latestOrder);
         scheduleNextPoll();
         return latestOrder;
@@ -335,7 +345,20 @@ export function useOrderStatus(
       globalThis.document?.removeEventListener('visibilitychange', handleVisibilityChange);
       stopPolling();
     };
-  }, [orderId, accessToken, checkPendingPayment, watchDelivery]);
+  }, [orderId, accessToken, checkPendingPayment, watchDelivery, awaitLatePayment]);
 
+  // 로그아웃한 첫 그리기에는 아직 읽어 둔 주문을 가지고 있다. 위에서 비우기 전에도 돌려주지 않는다.
+  // 다른 계정으로 바뀐 것은 화면을 새로 띄우는 AccountBoundary가 맡는다.
+  if (orderId !== null && accessToken !== undefined && !accessToken) {
+    return {
+      order: null,
+      loading: false,
+      error: getOrderDetailReadErrorMessage('auth'),
+      status: 'auth',
+      pollingExpired: false,
+      checkedAt: null,
+      refetch,
+    };
+  }
   return { order, loading, error, status, pollingExpired, checkedAt, refetch };
 }

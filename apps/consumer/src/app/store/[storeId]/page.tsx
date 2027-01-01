@@ -6,11 +6,14 @@ import { useState } from 'react';
 import { Button } from '@/components/Button';
 import { BenchmarkCardProvider, CardDiscount, CardMeta } from '@/components/benchmark/CardExtras';
 import { useHomeCardContext } from '@/components/HomeProductList';
+import LoadState from '@/components/LoadState';
 import { TITLE_STYLE } from '@/components/PageFrame';
 import ProductTopBar from '@/components/ProductTopBar';
+import { useStoreProfileLoad } from '@/hooks/useBenchmark';
 import { useProducts } from '@/hooks/useProducts';
 import { useSaleRounds } from '@/hooks/useSaleRounds';
 import { isFeatureOn } from '@/lib/features';
+import { combineLoads, saleRoundsLoad } from '@/lib/load-state';
 
 const TITLE = 'm-0 text-[22px] leading-[1.3]';
 const TEXT = 'm-0 p-0 leading-[1.55]';
@@ -29,9 +32,13 @@ function StoreContent() {
   const storeId = typeof params.storeId === 'string' ? params.storeId : null;
   const { products } = useProducts();
   const storeProducts = products.filter((p) => p.storeId === storeId);
-  const card = useHomeCardContext(storeId, storeProducts);
-  const profile = card.storeProfile;
-  const { currentRound } = useSaleRounds(storeId);
+  const homeCard = useHomeCardContext(storeId, storeProducts);
+  const store = useStoreProfileLoad(storeId);
+  const profile = store.profile;
+  const card = { ...homeCard, storeProfile: profile };
+  const saleRounds = useSaleRounds(storeId);
+  const { currentRound } = saleRounds;
+  const load = combineLoads(store.load, saleRoundsLoad(saleRounds));
   const [shared, setShared] = useState<string | null>(null);
 
   const reviewValues = Object.values(card.reviewStats);
@@ -103,60 +110,62 @@ function StoreContent() {
           )}
         </div>
 
-        {profile?.story && (
-          <div
-            className="p-4"
-            style={{ background: 'var(--color-surface-muted)', borderRadius: 'var(--radius)' }}
-          >
-            <p className={`${TEXT} mb-1.5`} style={{ ...MEDIUM, fontWeight: 800 }}>
-              어떻게 고르나요
-            </p>
-            <p className={SMALL_TEXT} style={{ ...SMALL, whiteSpace: 'pre-line' }}>
-              {profile.story}
-            </p>
-          </div>
-        )}
-
-        <div>
-          <p className={`${TEXT} mb-3`} style={{ ...MEDIUM, fontWeight: 800 }}>
-            {currentRound ? `${currentRound.name} 상품` : '이번 회차 상품'}
-          </p>
-          {items.length === 0 ? (
-            <p className={SMALL_TEXT} style={{ ...SMALL, color: 'var(--color-text-secondary)' }}>
-              지금 열린 회차 상품이 없어요.
-            </p>
-          ) : (
-            <BenchmarkCardProvider value={card}>
-              <div className="grid grid-cols-2 gap-3">
-                {items.map((item) => (
-                  <Link
-                    key={item.id}
-                    href={`/products/${encodeURIComponent(item.productId)}?round=${encodeURIComponent(item.roundId)}`}
-                    className="p-3"
-                    style={{
-                      border: 'var(--border)',
-                      borderRadius: 'var(--radius)',
-                      color: 'inherit',
-                      textDecoration: 'none',
-                    }}
-                  >
-                    <p
-                      className={`${SMALL_TEXT} line-clamp-2 text-ellipsis`}
-                      style={{ ...SMALL, fontWeight: 700 }}
-                    >
-                      {item.productNameSnapshot}
-                    </p>
-                    <p className={`${TEXT} mt-0.5`} style={{ ...MEDIUM, fontWeight: 800 }}>
-                      {item.roundPrice.toLocaleString()}원
-                      <CardDiscount item={item} />
-                    </p>
-                    <CardMeta item={item} isPast={false} />
-                  </Link>
-                ))}
-              </div>
-            </BenchmarkCardProvider>
+        <LoadState load={load}>
+          {profile?.story && (
+            <div
+              className="p-4"
+              style={{ background: 'var(--color-surface-muted)', borderRadius: 'var(--radius)' }}
+            >
+              <p className={`${TEXT} mb-1.5`} style={{ ...MEDIUM, fontWeight: 800 }}>
+                어떻게 고르나요
+              </p>
+              <p className={SMALL_TEXT} style={{ ...SMALL, whiteSpace: 'pre-line' }}>
+                {profile.story}
+              </p>
+            </div>
           )}
-        </div>
+
+          <div>
+            <p className={`${TEXT} mb-3`} style={{ ...MEDIUM, fontWeight: 800 }}>
+              {currentRound ? `${currentRound.name} 상품` : '이번 회차 상품'}
+            </p>
+            {items.length === 0 ? (
+              <p className={SMALL_TEXT} style={{ ...SMALL, color: 'var(--color-text-secondary)' }}>
+                지금 열린 회차 상품이 없어요.
+              </p>
+            ) : (
+              <BenchmarkCardProvider value={card}>
+                <div className="grid grid-cols-2 gap-3">
+                  {items.map((item) => (
+                    <Link
+                      key={item.id}
+                      href={`/products/${encodeURIComponent(item.productId)}?round=${encodeURIComponent(item.roundId)}`}
+                      className="p-3"
+                      style={{
+                        border: 'var(--border)',
+                        borderRadius: 'var(--radius)',
+                        color: 'inherit',
+                        textDecoration: 'none',
+                      }}
+                    >
+                      <p
+                        className={`${SMALL_TEXT} line-clamp-2 text-ellipsis`}
+                        style={{ ...SMALL, fontWeight: 700 }}
+                      >
+                        {item.productNameSnapshot}
+                      </p>
+                      <p className={`${TEXT} mt-0.5`} style={{ ...MEDIUM, fontWeight: 800 }}>
+                        {item.roundPrice.toLocaleString()}원
+                        <CardDiscount item={item} />
+                      </p>
+                      <CardMeta item={item} isPast={false} />
+                    </Link>
+                  ))}
+                </div>
+              </BenchmarkCardProvider>
+            )}
+          </div>
+        </LoadState>
       </div>
     </div>
   );

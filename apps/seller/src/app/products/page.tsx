@@ -21,6 +21,7 @@ import {
 import { ApiError, apiJson } from '@/lib/api';
 import { Button, ButtonLink } from '../../components/Button';
 import { resolveProductDeleteFailure } from './_deleteResult';
+import { findRoundsSelling, stopSellingNotice } from './_stopSelling';
 
 type ProductFilter = 'all' | 'active' | 'inactive';
 
@@ -195,8 +196,27 @@ function ProductCard({ product, storeId }: { product: Product; storeId: string |
   // 주문·회차에 쓰여 지울 수 없는 상품 — 판매 중지 버튼으로 유도한다.
   const [inUse, setInUse] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  // 판매 예정·판매 중 회차에 든 상품을 판매 중지하기 전에 보이는 안내.
+  const [stopNotice, setStopNotice] = useState<ReturnType<typeof stopSellingNotice>>(null);
 
   async function handleToggleActive() {
+    if (!storeId) return;
+    if (product.isActive) {
+      setToggling(true);
+      const token = session?.user.accessToken ?? '';
+      const notice = stopSellingNotice(
+        await findRoundsSelling((path) => apiJson(path, token), storeId, product.id),
+      );
+      setToggling(false);
+      if (notice) {
+        setStopNotice(notice);
+        return;
+      }
+    }
+    await changeActive();
+  }
+
+  async function changeActive() {
     if (!storeId) return;
     setToggling(true);
     setError(null);
@@ -211,6 +231,7 @@ function ProductCard({ product, storeId }: { product: Product; storeId: string |
       setError(e instanceof ApiError ? e.message : '상품 상태 변경에 실패했습니다');
     } finally {
       setToggling(false);
+      setStopNotice(null);
     }
   }
 
@@ -364,6 +385,18 @@ function ProductCard({ product, storeId }: { product: Product; storeId: string |
         onConfirm={handleDelete}
         onClose={() => {
           if (!deleting) setConfirmOpen(false);
+        }}
+      />
+      <ConfirmModal
+        opened={stopNotice !== null}
+        title={stopNotice?.title ?? ''}
+        message={stopNotice?.message ?? ''}
+        confirmLabel="판매 중지"
+        confirmColor="brand"
+        loading={toggling}
+        onConfirm={changeActive}
+        onClose={() => {
+          if (!toggling) setStopNotice(null);
         }}
       />
     </div>

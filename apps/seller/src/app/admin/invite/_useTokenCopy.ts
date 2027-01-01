@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { notify } from '@/components/AppToaster';
-import { copyText } from './_clipboard';
+import { copyText } from '@/lib/clipboard';
 import { buildInviteLink } from './_lib';
 
 const COPIED_FEEDBACK_MS = 2000;

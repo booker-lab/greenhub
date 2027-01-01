@@ -5,6 +5,8 @@ import {
   type OrderAcquisitionSource,
   PACKAGE_LABEL_MAX_LENGTH,
   PRODUCT_OPTION_GROUP_MAX,
+  TAG_LINE_MAX_LENGTHS,
+  tagLineProblemMessage,
 } from '@greenhub/shared';
 import { Type } from 'class-transformer';
 import {
@@ -27,6 +29,7 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { DOCUMENT_ID_MESSAGE, DOCUMENT_ID_PATTERN } from '../../common/document-id';
 
 // 주문 입력 상한(요청 형태 검증). 실제 판매 한도(품목별 saleLimitQuantity, 회차 maxItemQuantity,
 // 공동구매 maxPerPerson)는 서비스 레이어가 검증한다. 상한은 정상 주문을 막지 않도록 넉넉히 잡는다.
@@ -41,9 +44,9 @@ export const DELIVERY_ZIP_CODE_MAX_LENGTH = 10;
 export const ACQUISITION_TAG_MAX_LENGTH = 128;
 // 손님이 이미 확인한 같은 상품 주문(acknowledgedOrders) 수 상한.
 export const ACKNOWLEDGED_ORDERS_MAX = 100;
-// 문서 ID로 경로를 만드는 식별자. '/'가 들어가면 Firestore 경로가 깨져 500이 나므로 형식으로 막는다.
-const DOCUMENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
-const DOCUMENT_ID_MESSAGE = '식별자 형식이 올바르지 않습니다.';
+// 택 문구 한 줄의 입력 상한. 실제 글자 수(큰 줄 10자, 작은 줄 20자)는 한 줄로 정리한 뒤 서비스가 재고 알려 준다.
+// 정리하면 줄어드는 글(이어진 공백, 나눠진 한글)을 여기서 막지 않도록 넉넉히 둔다.
+export const TAG_LINE_INPUT_MAX_LENGTH = 200;
 // 배송 연락처 형식. 주문 뒤 배송지 변경(update-delivery-info.dto.ts)도 같은 규칙을 쓴다.
 export const DELIVERY_PHONE_PATTERN = /^[0-9+\-\s()]{8,20}$/;
 export const DELIVERY_PHONE_MESSAGE = 'deliveryPhone은 유효한 전화번호 형식이어야 합니다.';
@@ -70,6 +73,27 @@ class GroupBuyConsentDto {
   agreedAt: string;
 }
 
+class TagTextDto {
+  @IsString()
+  @MaxLength(TAG_LINE_INPUT_MAX_LENGTH, {
+    message: tagLineProblemMessage('main', {
+      kind: 'too_long',
+      maxLength: TAG_LINE_MAX_LENGTHS.main,
+    }),
+  })
+  main: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(TAG_LINE_INPUT_MAX_LENGTH, {
+    message: tagLineProblemMessage('sub', {
+      kind: 'too_long',
+      maxLength: TAG_LINE_MAX_LENGTHS.sub,
+    }),
+  })
+  sub?: string;
+}
+
 class RoundOrderItemDto {
   @IsString()
   @Matches(DOCUMENT_ID_PATTERN, { message: DOCUMENT_ID_MESSAGE })
@@ -93,6 +117,15 @@ class RoundOrderItemDto {
   @IsString()
   @MaxLength(40)
   optionText?: string;
+
+  // 문구 택(asksTagText 선택지)을 골랐을 때 화분마다 새길 글. 개수와 글은 서비스(resolveTagTexts)가 확인한다.
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(ORDER_ITEM_MAX_QUANTITY)
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => TagTextDto)
+  tagTexts?: TagTextDto[];
 }
 
 // 선물하기(벤치마킹 비교 기능)

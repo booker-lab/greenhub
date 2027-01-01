@@ -11,7 +11,6 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { createOccFirestore } from '../../test/helpers/firestore-occ-fake';
-import { MAX_REDELIVERY_FEE_KRW } from '../orders/dto/update-status.dto';
 import { OrderChargesService } from '../orders/order-charges.service';
 import { OrderChargePaymentService } from './order-charge-payment.service';
 
@@ -344,7 +343,7 @@ describe('취소 주문의 재배송비 결제 완료 처리', () => {
 
 describe('재배송비 결제 생성 경계', () => {
   function makeChargesService(occ: Occ) {
-    const issueWriter = { createOrMergeIssue: jest.fn() };
+    const issueWriter = { alertIfOpened: jest.fn() };
     return new OrderChargesService(occ.firestore as never, issueWriter as never);
   }
 
@@ -368,8 +367,29 @@ describe('재배송비 결제 생성 경계', () => {
     expect(occ.listData('orderCharges/')).toHaveLength(0);
   });
 
+  it.each([10_001, 50_000])(
+    '상한을 내리기 전에 저장된 재배송비 %p원은 그 금액으로 결제를 만든다',
+    async (fee) => {
+      const occ = createOccFirestore();
+      seedOrder(occ, {
+        deliveryHold: { ...hold, redeliveryFee: fee },
+        redeliveryChargeId: undefined,
+        redeliveryChargeHoldAt: undefined,
+      });
+
+      await expect(
+        makeChargesService(occ).createRedeliveryFeeCharge({
+          storeId: 'store-1',
+          orderId: ORDER_ID,
+          requesterId: 'consumer-1',
+          idempotencyKey: 'key-1',
+        }),
+      ).resolves.toMatchObject({ amount: fee, portonePaymentParams: { amount: fee } });
+    },
+  );
+
   it.each([
-    MAX_REDELIVERY_FEE_KRW + 1,
+    50_001,
     1500.5,
   ])('보류에 저장된 재배송비 %p원은 결제 금액으로 쓰지 않는다', async (fee) => {
     const occ = createOccFirestore();

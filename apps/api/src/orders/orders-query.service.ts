@@ -6,7 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { RoundPackageLabelRow, RoundPackingRow } from '@greenhub/shared';
+import type { RoundPackageLabelRow, RoundPackingRow, RoundTagTextRow } from '@greenhub/shared';
 import type { JwtPayload } from '../auth/types/jwt-payload.type';
 import {
   CUSTOMER_FAULT_CLOSURE_ENABLED_ENV,
@@ -14,14 +14,18 @@ import {
 } from '../config/runtime-config';
 import { FirestoreService } from '../firestore/firestore.service';
 import { StorageService } from '../firestore/storage.service';
+import { resolveRedeliveryFeeActions } from './_lib/redelivery-fee-actions';
+import { refundedPaymentAmount } from './_lib/unrefunded-payment';
 import {
   STORE_ORDER_ACTIVE_STATUSES,
   STORE_ORDER_ARCHIVED_STATUSES,
   STORE_ORDER_ID_PATTERN,
 } from './dto/query-orders.dto';
+import { projectConsumerOrder } from './consumer-order-read-model';
 import { legacyDeliveryPhotoPathForOrder } from './delivery-photo-url';
 import { projectDriverOrder } from './driver-order-read-model';
 import { DriverOrderScopeService } from './driver-order-scope.service';
+import { canCustomerCancelOrder, needsRoundForCustomerCancel } from './order-cancellation-state';
 import {
   isDeliveryInfoChangeableOrder,
   isRoundOpenForDeliveryInfoChange,
@@ -33,6 +37,7 @@ import {
 import {
   projectRoundPackageLabel,
   projectRoundPackingRow,
+  projectRoundTagTexts,
   type RoundOrderDocument,
   selectPackableRoundOrders,
 } from './round-packing-read-model';
@@ -66,6 +71,18 @@ export function resolveStoreOrderPageLimit(raw: unknown): number {
   return Math.min(Math.max(Math.floor(value), 1), STORE_ORDER_PAGE_MAX_LIMIT);
 }
 
+/** 매장 주문 목록에서 택 문구를 뺀다. 사람 이름이 들어갈 수 있어 상세와 포장 화면에서만 보인다. */
+function withoutTagTexts(order: Record<string, any>): Record<string, any> {
+  if (!Array.isArray(order['orderItems'])) return order;
+  return {
+    ...order,
+    orderItems: order['orderItems'].map((item: Record<string, any>) => {
+      const { tagTexts: _tagTexts, ...rest } = item;
+      return rest;
+    }),
+  };
+}
+
 export type ArchivedOrderStatus = (typeof STORE_ORDER_ARCHIVED_STATUSES)[number];
 
 @Injectable()
@@ -90,7 +107,11 @@ export class OrdersQueryService {
       const withPayment = await this.withRedeliveryPayment({ id: orderId, ...order });
       return projectSellerOrder(withPayment, 'detail');
     }
-    return this.withReadModel(orderId, order, requester);
+    return this.withAdminActions(
+      orderId,
+      order,
+      await this.withReadModel(orderId, order, requester),
+    );
   }
 
   /**
@@ -107,6 +128,19 @@ export class OrdersQueryService {
   }
 
   /**
+   * 회차 문구 택 목록(판매자·관리자). 포장 라벨과 같은 유효 주문에서 택 문구만 화분마다 한 줄로 준다.
+   * 주문번호 → 주문 안의 상품 → 화분 순.
+   */
+  async getRoundTagTexts(
+    storeId: string,
+    roundId: unknown,
+    requesterInput: OrderRequesterInput,
+  ): Promise<RoundTagTextRow[]> {
+    const orders = await this.readPackableRoundOrders(storeId, roundId, requesterInput);
+    return orders.flatMap(projectRoundTagTexts);
+  }
+
+  /**
    * 회차 포장 목록(판매자·관리자). 포장 라벨과 같은 주문을 라벨 문구가 없어도 모두 주고, 취소가 진행 중인
    * 주문은 빼지 않고 cancelling으로 알린다. 전화번호는 싣지 않는다(주문 상세에서 읽는다). 주문번호 순.
    */
@@ -119,7 +153,7 @@ export class OrdersQueryService {
     return orders.map(projectRoundPackingRow);
   }
 
-  /** 포장 라벨·포장 목록이 같이 쓰는 회차 주문 읽기: 매장 권한·roundId 확인, 제외 상태, 정렬. */
+  /** 포장 라벨·문구 택·포장 목록이 같이 쓰는 회차 주문 읽기: 매장 권한·roundId 확인, 제외 상태, 정렬. */
   private async readPackableRoundOrders(
     storeId: string,
     roundId: unknown,
@@ -127,7 +161,7 @@ export class OrdersQueryService {
   ): Promise<RoundOrderDocument[]> {
     const requester = this.normalizeRequester(requesterInput);
     await this.assertStoreOrderReadAccess(storeId, requester);
-    if (typeof roundId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(roundId)) {
+    if (typeof roundId !== 'string' || !STORE_ORDER_ID_PATTERN.test(roundId)) {
       throw new BadRequestException('roundId가 올바르지 않습니다.');
     }
     // 회차 주문 목록과 같은 storeId·roundId 같음 조건(기존 색인)만 쓴다.
@@ -296,7 +330,10 @@ export class OrdersQueryService {
     if (requester.role === 'seller') {
       return docs.map((d: any) => projectSellerOrder({ id: d.id, ...d.data() }, 'list'));
     }
-    return Promise.all(docs.map((d: any) => this.withRedeliveryPayment({ id: d.id, ...d.data() })));
+    const orders: Array<Record<string, any>> = await Promise.all(
+      docs.map((d: any) => this.withRedeliveryPayment({ id: d.id, ...d.data() })),
+    );
+    return orders.map(withoutTagTexts);
   }
 
   // ── Public (storeId-free) ─────────────────────────────────────────────────
@@ -323,42 +360,82 @@ export class OrdersQueryService {
       this.config,
       CUSTOMER_FAULT_CLOSURE_ENABLED_ENV,
     );
-    if (requester.role === 'admin') return { ...detail, customerFaultClosureEnabled };
-    // 주문 뒤 배송지 변경(빠진 기능 6순위). 손님 화면은 이 값이 true일 때만 "배송지 변경"을 보인다.
-    const canChangeDeliveryInfo = await this.canChangeDeliveryInfo(order, requester);
+    if (requester.role === 'admin') {
+      return { ...this.withAdminActions(orderId, order, detail), customerFaultClosureEnabled };
+    }
+    const actions = await this.readCustomerActions(order);
+    const refundedAmount = await this.readRefundedAmount(orderId, order);
     return {
-      ...withoutInternalClosureFields(detail),
+      ...projectConsumerOrder(detail),
       customerFaultClosureEnabled,
-      canChangeDeliveryInfo,
+      ...actions,
+      ...(refundedAmount === null ? {} : { refundedAmount }),
     };
   }
 
   /**
-   * 주문자 본인의 회차 주문을 지금 배송지 변경할 수 있는지(표시용). 변경 요청은 서비스가 트랜잭션에서 다시 판정한다.
-   * 회차를 읽지 못하면 버튼을 숨긴다(주문 상세 조회는 실패시키지 않는다).
+   * 취소된 주문의 본 결제에서 환불이 끝난 금액. 결제한 주문이었는지 손님 화면이 알 수 있게 한다. 취소되지 않은 주문은
+   * 결제 기록을 읽지 않고, 읽지 못해도 주문 상세 조회는 실패시키지 않는다.
    */
-  private async canChangeDeliveryInfo(
+  private async readRefundedAmount(
+    orderId: string,
     order: Record<string, any>,
-    requester: OrderRequester,
-  ): Promise<boolean> {
-    if (order['userId'] !== requester.sub || !isDeliveryInfoChangeableOrder(order)) return false;
+  ): Promise<number | null> {
+    if (order['status'] !== 'CANCELLED') return null;
     try {
-      const roundSnap = await this.firestore.doc(`saleRounds/${order['roundId']}`).get();
-      return isRoundOpenForDeliveryInfoChange(
-        roundSnap.exists ? roundSnap.data() : null,
-        order['storeId'],
-        Date.now(),
-      );
+      const snap = await this.firestore.doc(`payments/${orderId}`).get();
+      return refundedPaymentAmount(snap.exists ? snap.data() : null, orderId);
     } catch {
-      return false;
+      return null;
     }
+  }
+
+  /** 관리자 상세에 재배송비로 할 수 있는 일을 싣는다(판매자 상세는 projectSellerOrder가 싣는다). */
+  private withAdminActions(
+    orderId: string,
+    order: Record<string, any>,
+    detail: Record<string, any>,
+  ): Record<string, any> {
+    const feeActions = resolveRedeliveryFeeActions(
+      { ...order, id: orderId },
+      detail['redeliveryPayment'],
+      Date.now(),
+    );
+    return feeActions ? { ...detail, redeliveryFeeActions: feeActions } : detail;
+  }
+
+  /**
+   * 주문자가 지금 직접 할 수 있는 일(표시용). 실제 요청은 각 서비스가 트랜잭션에서 다시 판정한다.
+   * - canChangeDeliveryInfo: 주문 뒤 배송지 변경. 회차를 읽지 못하면 false다.
+   * - canCancel: 직접 취소. 회차를 읽지 못하면 칸을 싣지 않고, 화면은 이 칸이 없던 때처럼 주문 상태로 정한다.
+   * 회차를 읽지 못해도 주문 상세 조회는 실패시키지 않는다.
+   */
+  private async readCustomerActions(
+    order: Record<string, any>,
+  ): Promise<{ canChangeDeliveryInfo: boolean; canCancel?: boolean }> {
+    const deliveryInfoChangeable = isDeliveryInfoChangeableOrder(order);
+    let round: Record<string, any> | null = null;
+    if (deliveryInfoChangeable || needsRoundForCustomerCancel(order)) {
+      try {
+        const roundSnap = await this.firestore.doc(`saleRounds/${order['roundId']}`).get();
+        round = roundSnap.exists ? (roundSnap.data() ?? null) : null;
+      } catch {
+        return { canChangeDeliveryInfo: false };
+      }
+    }
+    const now = Date.now();
+    return {
+      canChangeDeliveryInfo:
+        deliveryInfoChangeable && isRoundOpenForDeliveryInfoChange(round, order['storeId'], now),
+      canCancel: canCustomerCancelOrder(order, round, now),
+    };
   }
 
   async getMyOrders(requesterId: string) {
     const snap = await this.firestore.collection('orders').where('userId', '==', requesterId).get();
     return Promise.all(
       snap.docs.map(async (d: any) =>
-        withoutInternalClosureFields(await this.withRedeliveryPayment({ id: d.id, ...d.data() })),
+        projectConsumerOrder(await this.withRedeliveryPayment({ id: d.id, ...d.data() })),
       ),
     );
   }
@@ -534,15 +611,4 @@ export class OrdersQueryService {
     const url = await this.storage.createLegacyDeliveryPhotoReadUrl(path);
     return { ...normalized, deliveryPhotoUrl: url };
   }
-}
-
-/**
- * 손님 응답에서 고객 사유 종결의 내부 기록(판매자 연락 메모·처리자)을 뺀다.
- * 종결 사유·보류 시각·재배송비·종결 시각만 남긴다.
- */
-function withoutInternalClosureFields<T extends Record<string, any>>(order: T): T {
-  const closure = order['customerFaultClosure'];
-  if (!closure || typeof closure !== 'object') return order;
-  const { memo: _memo, actorId: _actorId, actorRole: _actorRole, ...visible } = closure;
-  return { ...order, customerFaultClosure: visible };
 }

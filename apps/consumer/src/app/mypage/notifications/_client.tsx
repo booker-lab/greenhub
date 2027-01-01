@@ -27,6 +27,7 @@ import { Button } from '@/components/Button';
 import EmptyStateIcon from '@/components/EmptyStateIcon';
 import PageFrame from '@/components/PageFrame';
 import { useNotifications } from '@/hooks/useNotifications';
+import { formatKstMonthDay } from '@/lib/order-delivery-date';
 import { MyPageBackButton } from '../_back-button';
 import { currentMyPageLoginUrl } from '../_login';
 
@@ -89,6 +90,8 @@ const TEMPLATE_ICONS: Record<NotificationTemplateCode, { Icon: LucideIcon; tone:
 const SECONDARY = { color: 'var(--color-text-secondary)' } as const;
 const BOLD = { fontWeight: 'var(--fw-bold)' } as const;
 
+// 앱이 모르는 새 알림 종류. 코드 이름은 화면에 내지 않는다.
+const DEFAULT_LABEL = '새 알림';
 const DEFAULT_ICON = { Icon: Bell, tone: 'neutral' as NoticeTone };
 
 function formatDate(iso: string | null): string {
@@ -100,7 +103,7 @@ function formatDate(iso: string | null): string {
   if (diff < 60_000) return '방금 전';
   if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}분 전`;
   if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}시간 전`;
-  return `${d.getMonth() + 1}월 ${d.getDate()}일`;
+  return formatKstMonthDay(d);
 }
 
 function extractProductName(n: Notification): string | null {
@@ -121,7 +124,7 @@ function NotificationItem({
   isRead: boolean;
   onRead: () => void;
 }) {
-  const label = TEMPLATE_LABELS[notification.templateCode] ?? notification.templateCode;
+  const label = TEMPLATE_LABELS[notification.templateCode] ?? DEFAULT_LABEL;
   const { Icon, tone } = TEMPLATE_ICONS[notification.templateCode] ?? DEFAULT_ICON;
   const productName = extractProductName(notification);
   const date = formatDate(notification.sentAt ?? notification.createdAt);

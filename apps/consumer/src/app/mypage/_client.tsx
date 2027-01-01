@@ -158,7 +158,7 @@ function OrderCard({ order, onClick }: { order: Order; onClick: () => void }) {
               ? `상품 ${summary.productCount}종 · 총 수량 ${summary.totalQuantity}개`
               : `수량 ${order.quantity}개`}
           </p>
-          <p className="m-0 whitespace-nowrap tabular-nums" style={BOLD}>
+          <p className="m-0 max-w-full min-w-0 tabular-nums [overflow-wrap:anywhere]" style={BOLD}>
             {order.totalAmount.toLocaleString('ko-KR')}원
           </p>
         </div>
@@ -248,7 +248,7 @@ export default function MyPageClient() {
               <p className="m-0" style={SECONDARY}>
                 아직 주문한 꽃이 없어요.
               </p>
-              <ButtonLink render={<Link href="/" />} className="h-14 px-8 text-[17px]">
+              <ButtonLink render={<Link href="/" />} className="min-h-14 px-8 text-[17px]">
                 이번 회차 보러 가기
               </ButtonLink>
             </div>
@@ -297,8 +297,8 @@ export default function MyPageClient() {
           <h2 id="mypage-account-title" className={`${SECTION_TITLE} mb-3`} style={TITLE_STYLE}>
             내 정보
           </h2>
-          <div className="flex flex-row items-center justify-between gap-4 pb-3">
-            <div className="min-w-0">
+          <div className="flex flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2 pb-3">
+            <div className="min-w-0 flex-[1_1_8em]">
               <p className="m-0 [overflow-wrap:anywhere]" style={BOLD}>
                 {session.user?.name ?? '사용자'}
               </p>

@@ -331,6 +331,6 @@ test('주문 상세 보류 안내는 이 라벨로 다음 배송 줄을 쓴다',
   // 라벨이 null이면 날짜까지 줄 전체를 그리지 않는다.
   assert.match(
     detailSource,
-    /\{nextDeliveryLine && detail\.deliveryHold\.nextDeliveryAt && \(\s*<p className="m-0 text-sm">\s*\{nextDeliveryLine\}: \{formatDateTime\(detail\.deliveryHold\.nextDeliveryAt\)\}/,
+    /\{nextDeliveryLine && detail\.deliveryHold\.nextDeliveryAt && \(\s*<p className="m-0 text-sm">\s*\{nextDeliveryLine\}: \{formatRoundTime\(detail\.deliveryHold\.nextDeliveryAt\)\}/,
   );
 });

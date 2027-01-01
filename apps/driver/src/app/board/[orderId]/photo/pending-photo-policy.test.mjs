@@ -2,12 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   claimPendingPhotoLease,
+  comparePhotoToHold,
   createPendingPhotoEntry,
   decidePendingPhotoOutcome,
   expirePendingPhoto,
   isPendingPhotoDue,
   isPendingPhotoStaleForOrderStatus,
   isUncertainPendingSendFailure,
+  keepKnownPendingPhotos,
+  needsPendingPhotoOrderRead,
+  ordersLeftPendingQueue,
   nextPendingPhotoWakeAt,
   PENDING_PHOTO_BACKOFF_MS,
   PENDING_PHOTO_LEASE_MS,
@@ -23,12 +27,11 @@ import {
   pendingPhotoManualReadyAt,
   pendingPhotoStaleOrderIds,
   pendingPhotoStatusMessage,
+  pendingPhotoUploadingOrderIds,
   readPendingPhotoEntry,
   recordPendingPhotoSend,
-  shouldEnqueuePendingPhoto,
   toPendingPhotoSummary,
 } from './pending-photo-policy.ts';
-import { isUncertainPhotoUploadFailure, PHOTO_UPLOAD_MESSAGES } from './photo-upload-policy.ts';
 
 const NOW = Date.UTC(2026, 10, 13, 9, 0, 0);
 const KEY = '0f8c2a4e-6d1b-4c3a-9e2f-7a5b8c9d0e1f';
@@ -71,84 +74,72 @@ test('저장 키·잠금 이름은 사용자·주문 단위다', () => {
   assert.equal(pendingPhotoLockName('order-1'), 'pending-photo:order-1');
 });
 
-test('대기열에는 보내기 전 실패와 불확실한 결과만 넣는다(확정 거절은 화면 안내 그대로)', () => {
-  assert.equal(shouldEnqueuePendingPhoto({ phase: 'pre-send', reason: 'OFFLINE' }), true);
-  assert.equal(shouldEnqueuePendingPhoto({ phase: 'pre-send', reason: 'ORDER_UNKNOWN' }), true);
+test('결과가 불확실한 실패는 네트워크·서버·응답 미확인뿐이다', () => {
   for (const kind of ALL_KINDS) {
     assert.equal(
-      shouldEnqueuePendingPhoto({ phase: 'sent', failure: kind }),
+      isUncertainPendingSendFailure(kind),
       ['NETWORK', 'SERVER', 'ACK_UNCONFIRMED'].includes(kind),
       kind,
     );
-    // 불확실 판정은 사진 화면 판정(photo-upload-policy)과 같다.
-    assert.equal(isUncertainPendingSendFailure(kind), isUncertainPhotoUploadFailure(kind), kind);
   }
 });
 
-test('새 항목은 보낸 키·바이트를 그대로 두고 불확실 결과면 30초 이후에 처음 다시 보낸다', () => {
+test('새 항목은 찍은 사진·키를 그대로 두고, 보낸 적이 없으며 바로 보낼 차례다', () => {
   const photo = bytes(32);
-  const sent = createPendingPhotoEntry({
+  const base = {
     userId: 'driver-1',
     orderId: 'order-1',
     storeId: 'store-1',
     idempotencyKey: KEY,
     bytes: photo,
     now: NOW,
-    random: 0,
-    input: { phase: 'sent', failure: 'NETWORK' },
-  });
-  assert.ok(sent);
-  assert.equal(sent.bytes, photo);
-  assert.equal(sent.idempotencyKey, KEY);
-  assert.equal(sent.attempts, 1);
-  assert.equal(sent.lastAttemptAt, NOW);
-  assert.equal(sent.state, 'waiting');
-  assert.equal(sent.nextAttemptAt, NOW + 30_000);
-  assert.equal(sent.leaseUntil, 0);
-
-  const offline = createPendingPhotoEntry({
-    userId: 'driver-1',
-    orderId: 'order-1',
-    storeId: null,
-    idempotencyKey: KEY,
-    bytes: photo,
-    now: NOW,
-    random: 0.5,
-    input: { phase: 'pre-send', reason: 'OFFLINE' },
-  });
-  assert.equal(offline.storeId, null);
-  assert.equal(offline.attempts, 0);
-  assert.equal(offline.lastAttemptAt, 0);
-  assert.equal(offline.nextAttemptAt, NOW);
-
-  // 확정 거절은 항목을 만들지 않는다.
-  assert.equal(
-    createPendingPhotoEntry({
-      userId: 'driver-1',
-      orderId: 'order-1',
-      storeId: 'store-1',
-      idempotencyKey: KEY,
-      bytes: photo,
-      now: NOW,
-      random: 0,
-      input: { phase: 'sent', failure: 'STATE_CONFLICT' },
-    }),
-    null,
-  );
+    capturedAt: NOW - 5_000,
+  };
+  const created = createPendingPhotoEntry(base);
+  assert.ok(created);
+  assert.equal(created.bytes, photo);
+  assert.equal(created.idempotencyKey, KEY);
+  assert.equal(created.createdAt, NOW);
+  assert.equal(created.capturedAt, NOW - 5_000);
+  assert.equal(created.attempts, 0);
+  assert.equal(created.lastAttemptAt, 0);
+  assert.equal(created.lastFailure, null);
+  assert.equal(created.state, 'waiting');
+  assert.equal(created.leaseUntil, 0);
+  assert.equal(isPendingPhotoDue(created, NOW), true);
+  // 신호 없이 연 주문은 판매자 ID를 모른 채 저장한다.
+  assert.equal(createPendingPhotoEntry({ ...base, storeId: null })?.storeId, null);
   // 형식이 맞지 않는 키·주문 ID면 만들지 않는다.
-  assert.equal(
-    createPendingPhotoEntry({
-      userId: 'driver-1',
-      orderId: 'order/1',
-      storeId: 'store-1',
-      idempotencyKey: KEY,
-      bytes: photo,
-      now: NOW,
-      random: 0,
-      input: { phase: 'sent', failure: 'NETWORK' },
-    }),
-    null,
-  );
+  assert.equal(createPendingPhotoEntry({ ...base, orderId: 'order/1' }), null);
+  assert.equal(createPendingPhotoEntry({ ...base, idempotencyKey: 'x' }), null);
+});
+
+test('판매자 ID나 촬영 때 보류 표시를 모르는 항목은 보내기 전에 주문을 확인한다', () => {
+  assert.equal(needsPendingPhotoOrderRead(entry({ storeId: null, expectedHoldAt: null })), true);
+  assert.equal(needsPendingPhotoOrderRead(entry({ attempts: 0 })), true);
+  // 이미 보냈던 항목도 보류 표시를 모르면 서버가 보류를 가리지 못하므로 확인한다.
+  assert.equal(needsPendingPhotoOrderRead(entry({ attempts: 1 })), true);
+  assert.equal(needsPendingPhotoOrderRead(entry({ attempts: 0, expectedHoldAt: null })), false);
+});
+
+test('보류와 견주는 시각은 저장한 때가 아니라 찍은 때다', () => {
+  const iso = (at) => new Date(at).toISOString();
+  // 10분 전에 찍고, 5분 전에 보류됐고, 지금 저장했다.
+  const late = entry({ createdAt: NOW, capturedAt: NOW - 600_000 });
+  assert.equal(comparePhotoToHold(late, iso(NOW - 300_000)), 'before-hold');
+  assert.equal(comparePhotoToHold(late, iso(NOW - 900_000)), 'usable');
+  assert.equal(comparePhotoToHold(late, null), 'usable');
+  // 찍은 때를 모르는 이전 항목은 저장한 때로 대신하지 않는다. 보류 이력이 없을 때만 쓴다.
+  assert.equal(comparePhotoToHold(entry(), iso(NOW - 900_000)), 'before-hold');
+  assert.equal(comparePhotoToHold(entry(), iso(NOW + 1)), 'before-hold');
+  assert.equal(comparePhotoToHold(entry(), null), 'usable');
+  // 확인하지 못하면 쓸 수 있다고 보지 않는다.
+  for (const holdAt of [undefined, 'not-a-date']) {
+    assert.equal(comparePhotoToHold(late, holdAt), 'unknown', String(holdAt));
+  }
+  for (const broken of [-1, Number.NaN, '1']) {
+    assert.equal(readPendingPhotoEntry(entry({ capturedAt: broken })), null, String(broken));
+  }
 });
 
 test('재시도 간격은 30초·1분·2분·5분 상한이고 흔들림은 더하기만 한다', () => {
@@ -233,9 +224,9 @@ test('ACK는 끝, 불확실은 간격을 두고 다시(보낸 횟수 증가), �
 
   const terminal = [
     [{ failure: 'AUTHORITY', status: 403 }, 'AUTHORITY', PENDING_PHOTO_MESSAGES.AUTHORITY],
-    [{ failure: 'NOT_FOUND', status: 404 }, 'NOT_FOUND', PHOTO_UPLOAD_MESSAGES.NOT_FOUND],
-    [{ failure: 'TOO_LARGE', status: 413 }, 'TOO_LARGE', PHOTO_UPLOAD_MESSAGES.TOO_LARGE],
-    [{ failure: 'REJECTED', status: 400 }, 'REJECTED', PHOTO_UPLOAD_MESSAGES.REJECTED],
+    [{ failure: 'NOT_FOUND', status: 404 }, 'NOT_FOUND', PENDING_PHOTO_MESSAGES.NOT_FOUND],
+    [{ failure: 'TOO_LARGE', status: 413 }, 'TOO_LARGE', PENDING_PHOTO_MESSAGES.TOO_LARGE],
+    [{ failure: 'REJECTED', status: 400 }, 'REJECTED', PENDING_PHOTO_MESSAGES.REJECTED],
   ];
   for (const [result, failure, message] of terminal) {
     const outcome = decidePendingPhotoOutcome({
@@ -400,15 +391,12 @@ test('배지·안내 문구', () => {
   );
   assert.equal(
     PENDING_PHOTO_MESSAGES.ENQUEUED,
-    '사진을 휴대폰에 저장했어요. 신호가 잡히면 앱이 자동으로 올려요. 앱을 열어 두면 더 빨리 올라가요.',
+    '사진을 휴대폰에 저장했어요. 앱을 열어 둔 동안 올라가요. 오늘 안에 앱을 다시 열어 확인해 주세요.',
   );
+  assert.equal(PENDING_PHOTO_MESSAGES.WAITING, PENDING_PHOTO_MESSAGES.ENQUEUED);
   assert.equal(PENDING_PHOTO_MESSAGES.COMPLETED, '배송 완료 사진을 올렸어요');
   assert.equal(pendingPhotoBannerTitle(3), '처리 중인 사진 3건');
   assert.equal(pendingPhotoStatusMessage(entry(), NOW), PENDING_PHOTO_MESSAGES.WAITING);
-  // 화면 안내와 같은 문구를 쓴다.
-  assert.equal(PENDING_PHOTO_MESSAGES.NOT_FOUND, PHOTO_UPLOAD_MESSAGES.NOT_FOUND);
-  assert.equal(PENDING_PHOTO_MESSAGES.TOO_LARGE, PHOTO_UPLOAD_MESSAGES.TOO_LARGE);
-  assert.equal(PENDING_PHOTO_MESSAGES.REJECTED, PHOTO_UPLOAD_MESSAGES.REJECTED);
 });
 
 test('촬영 때 본 보류 표시(expectedHoldAt)는 항목에 남고, 없는 이전 항목은 그대로 읽는다(형식 버전 그대로)', () => {
@@ -430,8 +418,6 @@ test('촬영 때 본 보류 표시(expectedHoldAt)는 항목에 남고, 없는 �
     idempotencyKey: KEY,
     bytes: bytes(),
     now: NOW,
-    random: 0,
-    input: { phase: 'sent', failure: 'NETWORK' },
     expectedHoldAt: null,
   });
   assert.equal(created?.expectedHoldAt, null);
@@ -442,8 +428,6 @@ test('촬영 때 본 보류 표시(expectedHoldAt)는 항목에 남고, 없는 �
     idempotencyKey: KEY,
     bytes: bytes(),
     now: NOW,
-    random: 0,
-    input: { phase: 'pre-send', reason: 'OFFLINE' },
   });
   assert.equal(unknown && 'expectedHoldAt' in unknown, false);
 });
@@ -465,7 +449,6 @@ test('촬영 뒤 새 보류로 거절(STALE_HOLD)되면 다시 보내지 않고 
     pendingPhotoStatusMessage(outcome.entry, NOW),
     '보류 뒤 다시 배송 중이라 예전 사진은 쓸 수 없어요. 사진을 다시 찍어 주세요.',
   );
-  assert.equal(PENDING_PHOTO_MESSAGES.STALE_HOLD, PHOTO_UPLOAD_MESSAGES.STALE_HOLD);
 });
 
 test('주문 조회가 보류·수거 대기로 보인 대기 항목만 멈출 대상이다(완료·배송 중·멈춘 항목은 아니다)', () => {
@@ -492,6 +475,43 @@ test('주문 조회가 보류·수거 대기로 보인 대기 항목만 멈출 �
     ]),
     ['held', 'prep'],
   );
+});
+
+test('올라가기를 기다리는 사진의 주문만 "사진 올리는 중"이다(멈춘 사진은 다시 찍어야 하므로 아니다)', () => {
+  const uploading = pendingPhotoUploadingOrderIds([
+    entry({ orderId: 'waiting' }),
+    entry({ orderId: 'sending', state: 'sending', leaseUntil: NOW + 1 }),
+    entry({ orderId: 'failed', state: 'failed', bytes: null, lastFailure: 'TOO_LARGE' }),
+  ]);
+  assert.deepEqual([...uploading], ['waiting', 'sending']);
+});
+
+test('대기열을 읽지 못했으면 마지막으로 알던 사진을 그대로 두고, 새로 읽은 사진은 더한다', () => {
+  const known = [entry({ orderId: 'a' }), entry({ orderId: 'b' })];
+  const memory = [entry({ orderId: 'c' })];
+  assert.deepEqual(keepKnownPendingPhotos(known, []), known);
+  assert.deepEqual(
+    keepKnownPendingPhotos(known, memory).map((item) => item.orderId),
+    ['c', 'a', 'b'],
+  );
+  const newer = entry({ orderId: 'a', attempts: 7 });
+  assert.deepEqual(keepKnownPendingPhotos(known, [newer]), [newer, known[1]]);
+  // 그래서 지도는 읽기 실패를 "모두 올라감"으로 보지 않는다.
+  assert.deepEqual(
+    ordersLeftPendingQueue(new Set(['a', 'b']), keepKnownPendingPhotos(known, [])),
+    [],
+  );
+});
+
+test('대기열에서 빠진 사진의 주문을 찾는다(완료). 멈춘 사진은 다시 찍어야 하므로 아니다', () => {
+  const before = new Set(['done', 'failed', 'waiting']);
+  const now = [
+    entry({ orderId: 'failed', state: 'failed', bytes: null, lastFailure: 'STALE_HOLD' }),
+    entry({ orderId: 'waiting' }),
+    entry({ orderId: 'new' }),
+  ];
+  assert.deepEqual(ordersLeftPendingQueue(before, now), ['done']);
+  assert.deepEqual(ordersLeftPendingQueue(new Set(), now), []);
 });
 
 test('보내기 직전 기록은 보내는 중 항목에만 보낸 횟수·마지막 보낸 시각을 남긴다', () => {

@@ -17,7 +17,7 @@ import { DRIVER_SESSION_ENDED_REASON } from './lib/login-redirect.ts';
 // 4) 기사 앱은 기사(driver) 역할만 받는다(2026-10-04 결정). 관리자 계정은 로그인·기존 세션
 //    모두 거절하고 로그인 화면 안내로 멈춘다.
 const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
-const detailSource = await read('./app/board/[orderId]/page.tsx');
+const detailSource = await read('./app/board/[orderId]/order-detail.tsx');
 const boardSource = await read('./app/board/_client.tsx');
 const loginSource = await read('./app/login/page.tsx');
 const authSource = await read('./auth.ts');

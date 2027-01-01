@@ -34,6 +34,7 @@ const {
 } = await loadModule('order-status.ts', {
   '@/lib/order-delivery-date': await loadModule('order-delivery-date.ts', {
     '@/lib/order-delivery-hold-notice': holdNoticeModule,
+    '@/lib/round-schedule-label': await loadModule('round-schedule-label.ts'),
   }),
 });
 const { orderDetailPendingPaymentGuide, orderListPendingPaymentNotice } = await loadModule(

@@ -101,6 +101,20 @@ test('로그인: 장바구니에 담은 것이 있을 때만 다시 담아야 �
   );
 });
 
+test('로그인: 결제하러 온 손님에게는 장바구니가 비어 있어도 상품을 다시 골라야 한다고 알린다', () => {
+  const props = { forCheckout: true };
+  for (const cart of [[], [{}]]) {
+    assert.match(
+      render(InAppLoginCard, 'android-inapp', { cart, props }),
+      /크롬에서는 상품을 다시 골라야 해요\./,
+    );
+    assert.match(
+      render(InAppLoginNote, 'kakaotalk', { cart, props }),
+      /다른 브라우저에서는 상품을 다시 골라야 해요\./,
+    );
+  }
+});
+
 test('화면에 연결한다: 홈과 상품 상세는 맨 위, 로그인은 카카오 단추 위아래', async () => {
   const home = await read('../app/page.tsx');
   assert.ok(home.indexOf('<InAppBrowserBar />') > -1);
@@ -111,8 +125,8 @@ test('화면에 연결한다: 홈과 상품 상세는 맨 위, 로그인은 카�
 
   const form = await read('../app/login/_form.tsx');
   const kakao = form.indexOf("signIn('kakao'");
-  assert.ok(form.indexOf('<InAppLoginCard />') > -1 && form.indexOf('<InAppLoginCard />') < kakao);
-  assert.ok(form.indexOf('<InAppLoginNote />') > kakao);
+  assert.ok(form.indexOf('<InAppLoginCard ') > -1 && form.indexOf('<InAppLoginCard ') < kakao);
+  assert.ok(form.indexOf('<InAppLoginNote ') > kakao);
 });
 
 test('로그인 화면으로 바로 열려도 온 곳을 저장한다', async () => {

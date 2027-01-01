@@ -55,13 +55,7 @@ export function PendingPhotoBadge({ kind }: { kind: PendingPhotoBadgeKind }) {
  * 주문 상세의 대기열 안내. 기다리는 사진은 "지금 다시 올리기"(자동 실행과 같은 함수·잠금),
  * 멈춘 사진은 원인과 "확인했어요"(항목 지우기)를 보인다.
  */
-export function PendingPhotoNotice({
-  entry,
-  userId,
-}: {
-  entry: PendingPhotoSummary;
-  userId: string;
-}) {
+export function PendingPhotoNotice({ entry }: { entry: PendingPhotoSummary }) {
   const [running, setRunning] = useState(false);
   const [note, setNote] = useState('');
   const now = Date.now();
@@ -88,10 +82,7 @@ export function PendingPhotoNotice({
         </p>
       )}
       {failed ? (
-        <AppButton
-          tone="brand-outline"
-          onClick={() => void dismissPendingPhoto(userId, entry.orderId)}
-        >
+        <AppButton tone="brand-outline" onClick={() => void dismissPendingPhoto(entry)}>
           확인했어요
         </AppButton>
       ) : (

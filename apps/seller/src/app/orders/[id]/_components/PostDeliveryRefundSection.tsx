@@ -19,8 +19,14 @@ import { Input } from '@greenhub/ui/components/input';
 import { RadioGroup, RadioItem } from '@greenhub/ui/components/radio';
 import { useSession } from 'next-auth/react';
 import { useCallback, useEffect, useId, useState } from 'react';
+import {
+  ORDER_COMMAND_TIMEOUT_MS,
+  type OrderCommandFailure,
+  settleOrderCommand,
+} from '@/hooks/useOrderStatusUpdate.outcome';
 import { apiJson } from '@/lib/api';
 import { Button } from '../../../../components/Button';
+import { closeWhenIdle } from '../../../../components/dialog-close';
 import { Field, FieldLabel } from '../../../../components/Field';
 import {
   canSubmitPostDeliveryRefund,
@@ -35,6 +41,12 @@ interface PostDeliveryRefundSectionProps {
   storeId: string | null;
   orderId: string;
   status: OrderStatus;
+  /** 다른 처리 중이거나 지금 상태를 몰라 새 요청을 막을 때 true. */
+  locked: boolean;
+  /** 결과를 모를 때 주문을 다시 읽는다. */
+  reloadOrder: () => Promise<unknown>;
+  /** 결과를 모르는 채 창을 닫았다는 것을 화면에 알린다(이 영역은 주문이 취소되면 사라진다). */
+  onUnknown: (failure: OrderCommandFailure) => void;
   /** 환불이 끝난 뒤 주문 상세를 다시 불러온다. */
   onRefunded: () => void;
 }
@@ -58,6 +70,9 @@ export function PostDeliveryRefundSection({
   storeId,
   orderId,
   status,
+  locked,
+  reloadOrder,
+  onUnknown,
   onRefunded,
 }: PostDeliveryRefundSectionProps) {
   const { data: session } = useSession();
@@ -68,6 +83,8 @@ export function PostDeliveryRefundSection({
   const [memo, setMemo] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 결과를 모르는 채 끝나면 환불 가능 여부를 다시 묻는다(주문 상태는 그대로일 수 있다).
+  const [checkKey, setCheckKey] = useState(0);
   const reasonLabelId = useId();
   const reasonName = useId();
   const memoId = useId();
@@ -77,6 +94,7 @@ export function PostDeliveryRefundSection({
     `/stores/${apiPathSegment(storeId)}/orders/${apiPathSegment(orderId)}/post-delivery-refund`;
   const check = shouldCheckPostDeliveryRefund(status);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: checkKey는 다시 묻기 신호다.
   useEffect(() => {
     if (!check || !basePath || !token) return;
     let cancelled = false;
@@ -91,30 +109,38 @@ export function PostDeliveryRefundSection({
     return () => {
       cancelled = true;
     };
-  }, [check, basePath, token]);
+  }, [check, basePath, token, checkKey]);
 
   const close = useCallback(() => {
     setOpened(false);
     setReasonCode(null);
     setMemo('');
-    setError(null);
   }, []);
 
   async function submit() {
     if (!basePath || !canSubmitPostDeliveryRefund(reasonCode, memo)) return;
     setLoading(true);
     setError(null);
-    try {
-      await apiJson(basePath, token, {
-        method: 'POST',
-        body: JSON.stringify({ reasonCode, memo: memo.trim() }),
-      });
-      close();
+    const outcome = await settleOrderCommand(
+      () =>
+        apiJson(basePath, token, {
+          method: 'POST',
+          timeoutMs: ORDER_COMMAND_TIMEOUT_MS,
+          body: JSON.stringify({ reasonCode, memo: memo.trim() }),
+        }),
+      reloadOrder,
+    );
+    setLoading(false);
+    if (outcome.kind === 'rejected') {
+      setError(outcome.message);
+      return;
+    }
+    close();
+    if (outcome.kind === 'confirmed') {
       onRefunded();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '환불을 처리하지 못했습니다');
-    } finally {
-      setLoading(false);
+    } else {
+      setCheckKey((key) => key + 1);
+      onUnknown(outcome);
     }
   }
 
@@ -153,13 +179,27 @@ export function PostDeliveryRefundSection({
     <>
       <div className="flex flex-col gap-1.5 py-2.5">
         <Button
-          onClick={() => setOpened(true)}
+          onClick={() => {
+            setError(null);
+            setOpened(true);
+          }}
+          disabled={locked}
           size="md"
           variant="outline-destructive"
           className="w-full"
         >
           {retry ? '배송 후 환불 다시 시도' : '배송 후 환불'}
         </Button>
+        {/* 창을 닫은 뒤에도 마지막 실패는 남긴다. 창을 새로 열면 지운다. */}
+        {error && !opened && (
+          <p
+            className={`${TEXT} text-center`}
+            role="alert"
+            style={{ ...smallText, color: 'var(--color-danger)' }}
+          >
+            {error}
+          </p>
+        )}
         {retry && (
           <p
             className={`${TEXT} text-center`}
@@ -178,12 +218,7 @@ export function PostDeliveryRefundSection({
         )}
       </div>
 
-      <Dialog
-        open={opened}
-        onOpenChange={(open) => {
-          if (!open) close();
-        }}
-      >
+      <Dialog open={opened} onOpenChange={closeWhenIdle(loading, close)}>
         <DialogContent align="top" className="break-keep [overflow-wrap:anywhere]">
           <DialogHeader>
             <DialogTitle className="leading-[1.55] font-bold">배송 후 환불</DialogTitle>
@@ -240,7 +275,12 @@ export function PostDeliveryRefundSection({
                 >
                   {loading ? '처리 중...' : '전액 환불 확정'}
                 </Button>
-                <Button onClick={close} variant="outline-gray" className="flex-1">
+                <Button
+                  onClick={close}
+                  disabled={loading}
+                  variant="outline-gray"
+                  className="flex-1"
+                >
                   닫기
                 </Button>
               </div>

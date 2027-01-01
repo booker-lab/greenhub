@@ -369,7 +369,7 @@ describe('delivery outcome reconciliation (NotificationsService)', () => {
     expect(retry).toBeNull();
   });
 
-  it('CASE 3 (service): UNKNOWN은 NEEDS_VERIFY, retry/fallback 0, FAILED 아님', async () => {
+  it('CASE 3 (service): UNKNOWN은 NEEDS_VERIFY, retry/fallback 0, FAILED 아님, 운영 기록 1건', async () => {
     const h = makeServiceHarness({
       aligoImpl: {
         success: false,
@@ -400,7 +400,11 @@ describe('delivery outcome reconciliation (NotificationsService)', () => {
     expect(notifs).toHaveLength(1);
     expect(notifs[0]).toMatchObject({ status: 'pending', providerOutcome: 'UNKNOWN' });
     expect(h.aligo.sendSms).not.toHaveBeenCalled();
-    expect(h.issueWriter.createOrMergeIssue).not.toHaveBeenCalled();
+    // 다시 보내지 않는 대신 사람이 확인하도록 운영 기록을 연다.
+    expect(h.issueWriter.createOrMergeIssue).toHaveBeenCalledTimes(1);
+    expect(h.issueWriter.createOrMergeIssue).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'CUSTOMER_NOTICE_FAILED', title: '고객 안내 확인 필요' }),
+    );
 
     h.advance(NOTIFICATION_DELIVERY_PROCESSING_LEASE_TTL_MS + 1);
     const reclaim = await (h.service as any).claimNotificationDelivery({

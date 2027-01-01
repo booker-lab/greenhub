@@ -1,7 +1,7 @@
 // OrderCharge state retry-purity closure proofs on the canonical OCC harness.
 // Task: PAYMENT-ORDER-CHARGE-STATE-OCC-RETRY-PURITY-CLOSURE-01
 //
-// Owned surface: OrderChargePaymentService.finalizePaid() + markFailed().
+// Owned surface: OrderChargePaymentService.finalizePaid() + closeUnneededCharge().
 // Invariant: post-transaction return decision comes ONLY from the committed
 // attempt's return value (ABORTED_ATTEMPT_DECISION_DOES_NOT_ESCAPE).
 //
@@ -18,6 +18,7 @@ type Occ = ReturnType<typeof createOccFirestore>;
 
 const HOLD_AT = '2026-08-26T00:00:00.000Z';
 const FEE = 5000;
+const OLD_CREATED_AT = new Date('2026-08-26T00:00:00.000Z');
 
 function chargeIdOf(paymentId: string): string {
   return paymentId.slice('order-charge-'.length);
@@ -35,6 +36,10 @@ function paidPaymentData(amountTotal: number, status = 'PAID') {
     method: { type: 'CARD' },
     transactionId: 'tx-1',
   } as never;
+}
+
+function failedPayment() {
+  return jest.fn().mockResolvedValue(paidPaymentData(FEE, 'FAILED'));
 }
 
 function seedLinkedOrder(
@@ -233,7 +238,7 @@ describe('OrderCharge state OCC retry purity', () => {
     });
   });
 
-  describe('markFailed', () => {
+  describe('closeUnneededCharge', () => {
     it('1. charge missing returns charge_not_found', async () => {
       const occ = createOccFirestore();
       const service = makeService(occ, jest.fn());
@@ -271,8 +276,9 @@ describe('OrderCharge state OCC retry purity', () => {
 
     it('4. normal PENDING commits FAILED and returns FAILED', async () => {
       const occ = createOccFirestore();
-      seedCharge(occ, 'c-fail-ok-1', 'order-fail-ok-1');
-      const service = makeService(occ, jest.fn());
+      // 주문이 없어 더는 필요 없고, 만든 지 하루가 지난 청구다.
+      seedCharge(occ, 'c-fail-ok-1', 'order-fail-ok-1', { createdAt: OLD_CREATED_AT });
+      const service = makeService(occ, failedPayment());
 
       await expect(
         service.handleWebhook('Transaction.Failed', 'order-charge-c-fail-ok-1'),
@@ -284,8 +290,8 @@ describe('OrderCharge state OCC retry purity', () => {
     it('5. aborted FAILED attempt must not escape: committed missing wins', async () => {
       const occ = createOccFirestore();
       const chargeId = 'c-fail-retry-1';
-      seedCharge(occ, chargeId, 'order-fail-retry-1');
-      const service = makeService(occ, jest.fn());
+      seedCharge(occ, chargeId, 'order-fail-retry-1', { createdAt: OLD_CREATED_AT });
+      const service = makeService(occ, failedPayment());
 
       const commits: Array<{ writeCount: number }> = [];
       const arm = (): void => {

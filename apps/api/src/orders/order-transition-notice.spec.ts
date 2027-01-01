@@ -188,7 +188,7 @@ describe('보류·재개 반복 시 고객 알림', () => {
     warn.mockRestore();
   });
 
-  it('정상적인 1회 보류와 재개는 배송 시작·보류·재배송 예정 알림이 각각 한 번 나간다', async () => {
+  it('정상적인 1회 보류와 재개는 배송 시작·보류·다시 배송 시작 알림이 각각 한 번 나간다', async () => {
     const memory = createInMemoryFirestore(seed({ 'orders/order-1': roundOrder() }));
     const notifications = mockNotifications();
     const lifecycle = makeLifecycle(memory, notifications);
@@ -200,7 +200,7 @@ describe('보류·재개 반복 시 고객 알림', () => {
     expect(notifications.sendToUser.mock.calls.map((call) => [call[1], call[4]])).toEqual([
       ['ORDER_DELIVERING', 'order-transition:order-1:PREPARING:DELIVERING'],
       ['ORDER_DELIVERY_HELD', 'order-transition:order-1:DELIVERING:DELIVERY_HELD:hold-1'],
-      ['ORDER_REDELIVERY_SCHEDULED', 'order-transition:order-1:DELIVERY_HELD:DELIVERING:hold-1'],
+      ['ORDER_DELIVERING', 'order-transition:order-1:DELIVERY_HELD:DELIVERING:hold-1'],
     ]);
     expect(memory.read('orders/order-1')).toMatchObject({
       status: 'DELIVERING',
@@ -340,11 +340,11 @@ describe('실제 알림 발송 서비스와 함께 본 반복 발송 상한', ()
     expect(aligo.sendAlimtalk.mock.calls.map((call) => call[1])).toEqual([
       'ORDER_DELIVERING',
       'ORDER_DELIVERY_HELD',
-      'ORDER_REDELIVERY_SCHEDULED',
+      'ORDER_DELIVERING',
       'ORDER_DELIVERY_HELD',
-      'ORDER_REDELIVERY_SCHEDULED',
+      'ORDER_DELIVERING',
       'ORDER_DELIVERY_HELD',
-      'ORDER_REDELIVERY_SCHEDULED',
+      'ORDER_DELIVERING',
     ]);
   });
 

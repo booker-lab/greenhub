@@ -139,7 +139,7 @@ export default function LegacyProductActions({ product }: Props) {
 
   function handleAddToCart() {
     if (isGroupUnavailable || isGroupLoading || isGroupReadError) return;
-    addItem({
+    const result = addItem({
       productId: product.id,
       name: product.name,
       price: product.price,
@@ -150,6 +150,8 @@ export default function LegacyProductActions({ product }: Props) {
       quantity,
       ...(needsDeliveryDate && deliveryDate ? { requestedDeliveryDate: deliveryDate } : {}),
     });
+    // 저장하지 못했으면 담기지 않았으므로 옮겨 가지 않는다.
+    if (!result.ok && result.reason === 'storage_failed') return;
     router.push('/cart');
   }
 

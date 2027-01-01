@@ -6,9 +6,9 @@
  * 원문은 어떤 경우인지 가르는 데에만 쓰고 화면에는 쓰지 않는다(`payment-redirect.ts`의 pgMessage 규칙과 같다).
  */
 
-export const PAYMENT_CANCELED_MESSAGE = '결제를 취소했어요. 장바구니는 그대로 남아 있어요.';
-export const PAYMENT_NOT_COMPLETED_MESSAGE =
-  '결제가 완료되지 않았어요. 장바구니는 그대로 남아 있으니 다시 결제해 주세요.';
+// 바로 구매로 온 손님은 장바구니가 비어 있을 수 있어 장바구니를 말하지 않는다(다시 살 곳은 lib/buy-again-place).
+export const PAYMENT_CANCELED_MESSAGE = '결제를 취소했어요. 다시 결제할 수 있어요.';
+export const PAYMENT_NOT_COMPLETED_MESSAGE = '결제가 완료되지 않았어요. 다시 결제해 주세요.';
 
 export interface PaymentFailureInput {
   code?: string | null;

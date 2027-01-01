@@ -6,7 +6,7 @@ import { StatusDot } from '@greenhub/ui/components/status-dot';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { type ReactNode, use, useEffect, useId, useState } from 'react';
+import { type ReactNode, use, useEffect, useId, useRef, useState } from 'react';
 import { PhotoPending } from '@/components/ProductPhoto';
 import { Button, ButtonLink } from '@/components/Button';
 import OrderDetailExtras from '@/components/benchmark/OrderDetailExtras';
@@ -16,14 +16,18 @@ import PageFrame, { SECTION_TITLE, TITLE_STYLE, TWO_COLUMNS } from '@/components
 import PaymentMethodPicker from '@/components/PaymentMethodPicker';
 import ResilientImage from '@/components/ResilientImage';
 import SiteHeader from '@/components/SiteHeader';
+import { useCart } from '@/hooks/useCart';
 import {
   isDeliveryWatchStatus,
   ORDER_STATUS_POLL_INTERVAL_MS,
   ORDER_STATUS_POLL_MAX_MS,
   useOrderStatus,
 } from '@/hooks/useOrderStatus';
+import { useRedrawAt } from '@/hooks/useRedrawAt';
+import { usePublicSaleRound, useSaleRounds } from '@/hooks/useSaleRounds';
 import { useScreenGone } from '@/hooks/useScreenGone';
 import { getApiBaseUrl } from '@/lib/api-base-url';
+import { buyAgainPlaceOfOrder } from '@/lib/buy-again-place';
 import {
   CHECKOUT_ALREADY_PAID_MESSAGE,
   isCheckoutAttemptEndedRejection,
@@ -32,6 +36,7 @@ import {
 import { type CheckoutPurchase, purchaseLinesOfOrder } from '@/lib/checkout-purchase';
 import { ORDER_CANCEL_AGAIN_LABEL, orderCancelConfirmContent } from '@/lib/confirm-dialog-content';
 import { formatCancelReason } from '@/lib/order-cancel-reason';
+import { ORDER_CANCEL_CLOSED_MESSAGE, ORDER_CANCEL_CLOSED_TITLE } from '@/lib/order-cancel-closed';
 import {
   CLOSED_UNDELIVERED_MESSAGE,
   CLOSED_UNDELIVERED_TITLE,
@@ -46,16 +51,19 @@ import {
 import { orderCardHeadline, orderCardMethodLine } from '@/lib/order-card-line';
 import {
   formatOrderDeliveryDate,
+  isCancellingBeforeArrival,
+  needsRoundArrivalTime,
   type OrderArrivalSource,
+  orderArrivalBy,
   orderScheduledDate,
 } from '@/lib/order-delivery-date';
 import { orderDeliveryWatchNote } from '@/lib/order-delivery-watch';
 import {
-  RESUME_PAYMENT_ENDED_MESSAGE,
   RESUME_PAYMENT_HINT,
   RESUME_PAYMENT_LABEL,
   RESUME_PAYMENT_NOT_STARTED_MESSAGE,
   readResumePaymentResponse,
+  resumePaymentEndedMessage,
 } from '@/lib/order-payment-resume';
 import {
   ORDER_DETAIL_STALE_MESSAGE,
@@ -74,9 +82,11 @@ import {
   REDELIVERY_PAYMENT_NEEDS_SUPPORT_MESSAGE,
   REDELIVERY_PAYMENT_UNCERTAIN_MESSAGE,
   type RedeliveryPaymentStage,
+  redeliveryFeeChangedMessage,
   redeliveryPaymentFailureMessage,
   redeliveryPaymentUnexpectedFailure,
 } from '@/lib/order-redelivery-message';
+import { orderRefundNotice } from '@/lib/order-refund-notice';
 import {
   orderDisplayStatus,
   orderStatusLabel,
@@ -97,6 +107,7 @@ import {
   paymentFailureMessage,
 } from '@/lib/payment-failure-message';
 import { DEFAULT_PAYMENT_METHOD, PAYMENT_METHOD_OPTIONS } from '@/lib/payment-method-options';
+import { attachPaymentPageGuard, type PaymentPagePhase } from '@/lib/payment-page-guard';
 import { PUBLIC_BUSINESS_INFO } from '@/lib/publicBusinessInfo';
 import {
   buildPaymentRedirectUrl,
@@ -119,22 +130,25 @@ import {
   type PortonePaymentMethod,
   readPortonePaymentConfiguration,
 } from '@/lib/portone-config';
+import { SESSION_RECHECK_MESSAGE, settleRequestFailure } from '@/lib/request-failure';
+import { formatRoundTime } from '@/lib/round-schedule-label';
 import { DeliveryInfoEdit } from './_delivery-info-edit';
 import {
   type CommandOutcome,
   classifyCommandFailure,
-  formatDateTime,
   hasAuthoritativeOrderStatus,
   IDLE_COMMAND_OUTCOME,
+  isCommandSettled,
   isDeliveryHoldActive,
-  isNonEmptyString,
   isRecord,
   isSafeIdentifier,
   isStaleOrderRead,
   type OrderDetailView,
+  outcomeAfterRecheck,
   readCommandConfirmation,
   readOrderBenchmarkExtras,
   readOrderDetail,
+  readOrderContact,
   readOrderPhotoUrl,
   readRedeliveryPaymentResponse,
 } from './_detail';
@@ -146,6 +160,11 @@ const API_URL = getApiBaseUrl();
 const CANCEL_UNCERTAIN_MESSAGE = '취소가 처리됐는지 아직 확인하지 못했어요.';
 // 구매 확정 요청 뒤 결과를 모를 때 보이는 문구. 취소와 같이 '상태 다시 확인' 안내와 함께 보인다.
 const REVIEW_UNCERTAIN_MESSAGE = '구매 확정이 처리됐는지 아직 확인하지 못했어요.';
+// 서버가 거절했을 때 보이는 문구(lib/request-failure). 다시 읽은 주문이 마감·취소 중 같은 까닭을 말한다.
+const CANCEL_REJECTED_MESSAGE = '지금은 주문을 취소할 수 없어요. 주문 상태를 확인해 주세요.';
+const REVIEW_REJECTED_MESSAGE = '지금은 구매 확정을 할 수 없어요. 주문 상태를 확인해 주세요.';
+const REDELIVERY_REJECTED_MESSAGE =
+  '지금은 재배송비를 결제할 수 없어요. 주문 상태를 확인해 주세요.';
 
 // 서버에 재배송비 결제 확인을 요청한다. 웹훅이 늦거나 빠져도 서버가 PortOne에 직접 물어 확정한다.
 // 청구 상태가 바뀌었다고 답하면 true다. 실패·시간 초과는 손님에게 따로 알리지 않는다(false).
@@ -297,10 +316,17 @@ const SECONDARY = { color: 'var(--color-text-secondary)' } as const;
 const BOLD = { fontWeight: 'var(--fw-bold)' } as const;
 // 구역 사이 선. 휴대폰은 선으로, PC 오른쪽 단의 첫 구역(금액)은 흰 종이로 나눈다.
 const LINE = 'border-0 border-t border-solid border-border';
-const PRIMARY_ACTION = 'h-14 w-full text-[17px]';
-const SECONDARY_ACTION = 'h-[50px] w-full text-base';
+// 글자가 커져도 잘리지 않게 높이는 최소값만 정한다.
+const PRIMARY_ACTION = 'min-h-14 w-full text-[17px] leading-[1.25]';
+const SECONDARY_ACTION = 'min-h-[50px] w-full text-base leading-[1.25]';
 // PC 왼쪽 넓은 단의 버튼은 단 폭만큼 늘리지 않는다.
 const WIDE_COLUMN_ACTION = 'pc:w-[280px]';
+// 자리가 모자라면 전화번호 앞에서 줄을 나누고, 번호는 나누지 않는다.
+const PHONE_ACTION_LABEL = (
+  <span>
+    전화로 문의하기 <span className="whitespace-nowrap">{PUBLIC_BUSINESS_INFO.phone}</span>
+  </span>
+);
 
 /** 불러오는 중·조회 실패·없는 주문. 보여 줄 주문이 없을 때의 틀이다. */
 function OrderNotice({
@@ -365,9 +391,52 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const [resumeBusy, setResumeBusy] = useState(false);
   const [resumeMessage, setResumeMessage] = useState<string | null>(null);
   const screenGone = useScreenGone();
+  const { items: cartItems } = useCart();
+  const buyAgain = buyAgainPlaceOfOrder(cartItems, order);
+  // 결제창을 연 결제(이어서 결제·재배송비). 휴대폰은 같은 탭으로 결제사에 가므로, 뒤로 와 이 화면이 메모리에서 그대로
+  // 복원되면 결제 전 상태로 되돌리고 그사이 결제됐는지 바로 다시 읽는다(결제 화면의 usePayment와 같은 규칙).
+  const paymentPhase = useRef<PaymentPagePhase>('idle');
+  // 되돌릴 때마다 올라간다. 끝나지 않은 앞 결제창의 결과가 늦게 와도 화면과 안내를 바꾸지 않는다.
+  const paymentGeneration = useRef(0);
+  useEffect(
+    () =>
+      attachPaymentPageGuard(window, {
+        getPhase: () => paymentPhase.current,
+        onRestore: () => {
+          paymentGeneration.current += 1;
+          paymentPhase.current = 'idle';
+          setResumeBusy(false);
+          setResumeMessage(null);
+          setRedeliveryOutcome((current) =>
+            current.kind === 'executing' ? IDLE_COMMAND_OUTCOME : current,
+          );
+          void refetch().catch(() => undefined);
+        },
+      }),
+    [refetch],
+  );
   const [retrying, setRetrying] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const detail = orderId ? readOrderDetail(order, orderId) : null;
+  const readDetail = orderId ? readOrderDetail(order, orderId) : null;
+  // 서버가 직접 취소할 수 있는지 알려 주지 않을 때만 공개 회차의 주문 마감 시각으로 판정한다.
+  const closeCheckRounds = useSaleRounds(
+    readDetail?.cancelNeedsRoundClose ? readDetail.storeId : null,
+  );
+  const closeCheckRound = readDetail?.cancelNeedsRoundClose
+    ? closeCheckRounds.rounds.find((round) => round.id === readDetail.roundId)
+    : undefined;
+  const detail =
+    readDetail && closeCheckRound && Date.parse(closeCheckRound.schedule.orderCloseAt) <= Date.now()
+      ? { ...readDetail, canRequestCancellation: false, cancelClosed: true }
+      : readDetail;
+  // 도착 시각은 그 회차의 것이다(주문 완료 화면과 같다). 회차를 읽지 못하면 날짜만 보인다.
+  const { round: arrivalRound } = usePublicSaleRound(
+    readDetail?.isRoundOrder && needsRoundArrivalTime(order as OrderArrivalSource)
+      ? readDetail.storeId
+      : null,
+    readDetail?.roundId ?? null,
+  );
+  useRedrawAt(arrivalRound?.schedule.deliveryEndAt);
   const isStaleRead = detail !== null && isStaleOrderRead(status);
   const isAuthoritativelyCancelled = hasAuthoritativeOrderStatus(detail, 'CANCELLED');
   const isAuthoritativelyReviewed = hasAuthoritativeOrderStatus(detail, 'REVIEWED');
@@ -383,13 +452,63 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     settleConfirmedOrder(order);
   }, [order]);
 
+  // 로그인이 갱신되면 다시 눌러도 되므로 "다시 확인하고 있어요" 안내를 지운다.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: accessToken이 바뀌는 때에만 돈다
+  useEffect(() => {
+    setActionError((current) => (current === SESSION_RECHECK_MESSAGE ? null : current));
+  }, [accessToken]);
+
+  // 다시 누르지 않아도 다시 읽은 주문에서 끝난 것이 확인되면 "확인하지 못했어요"나 거절 안내를 지운다.
+  const unsettled = (outcome: CommandOutcome) =>
+    outcome.kind === 'uncertain' ||
+    outcome.kind === 'reconcile-failed' ||
+    outcome.kind === 'rejected';
+  const settledCommand =
+    !detail || isStaleRead
+      ? null
+      : unsettled(cancelOutcome) && isCommandSettled('cancel', detail)
+        ? 'cancel'
+        : unsettled(reviewOutcome) && isCommandSettled('review', detail)
+          ? 'review'
+          : unsettled(redeliveryOutcome) && isCommandSettled('redelivery', detail)
+            ? 'redelivery'
+            : null;
+  useEffect(() => {
+    if (!settledCommand) return;
+    const done: CommandOutcome = { kind: 'done' };
+    if (settledCommand === 'cancel') setCancelOutcome(done);
+    if (settledCommand === 'review') setReviewOutcome(done);
+    if (settledCommand === 'redelivery') setRedeliveryOutcome(done);
+    setActionError(null);
+  }, [settledCommand]);
+
   async function handleRetry() {
     setRetrying(true);
     try {
-      await refetch();
+      const latest = await refetch();
+      const latestDetail = latest && orderId ? readOrderDetail(latest, orderId) : null;
+      if (latestDetail) applyRecheck(latestDetail, isCancellingBeforeArrival(latest ?? {}));
     } finally {
       setRetrying(false);
     }
+  }
+
+  // 새로 읽은 주문으로, 결과를 모르던 요청의 안내를 지우거나 "아직"으로 바꾼다. 다시 읽는 사이 손님이 새로 요청했으면
+  // 그 요청의 상태와 안내는 건드리지 않는다.
+  function applyRecheck(latest: OrderDetailView, latestCancelling: boolean) {
+    const shownError = actionError;
+    let nextError = shownError === ORDER_DETAIL_STALE_MESSAGE ? null : shownError;
+    for (const [command, outcome, setOutcome] of [
+      ['cancel', cancelOutcome, setCancelOutcome],
+      ['review', reviewOutcome, setReviewOutcome],
+      ['redelivery', redeliveryOutcome, setRedeliveryOutcome],
+    ] as const) {
+      const next = outcomeAfterRecheck(command, outcome, latest, { cancelling: latestCancelling });
+      if (!next) continue;
+      setOutcome((current) => (current === outcome ? next : current));
+      nextError = 'message' in next ? next.message : null;
+    }
+    setActionError((current) => (current === shownError ? nextError : current));
   }
 
   // 취소 버튼: 취소할 수 있는 상태인지 본 뒤 확인창을 연다. 요청은 확인창의 확정(handleCancel)이 보낸다.
@@ -444,12 +563,14 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) {
         const failure = classifyCommandFailure({ httpStatus: response.status, hasResponse: true });
-        const serverMessage =
-          isRecord(body) && isNonEmptyString(body.message) ? body.message : null;
         if (failure === 'rejected') {
           throw {
             kind: 'rejected',
-            message: serverMessage ?? '주문을 취소할 수 없어요.',
+            message: settleRequestFailure({
+              httpStatus: response.status,
+              message: CANCEL_REJECTED_MESSAGE,
+              reread: refetch,
+            }),
           } satisfies Extract<CommandOutcome, { kind: 'rejected' }>;
         }
         throw {
@@ -545,6 +666,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       lines: purchaseLinesOfOrder(order),
     };
     const browser = readBrowserPaymentContext();
+    const generation = paymentGeneration.current;
     try {
       // 결제창을 열기 직전에 API가 주문자·결제 대기·예약 유효를 다시 확인한다.
       let response: Response;
@@ -564,7 +686,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
           alreadyPaid
             ? CHECKOUT_ALREADY_PAID_MESSAGE
             : isCheckoutAttemptEndedRejection(response.status, body)
-              ? RESUME_PAYMENT_ENDED_MESSAGE
+              ? resumePaymentEndedMessage(buyAgain.how)
               : RESUME_PAYMENT_NOT_STARTED_MESSAGE,
         );
         // 끝난 주문이면 최신 상태(자동 취소 등)를 다시 읽어 안내를 바꾼다. 이미 결제한 주문이면 새로 읽은 주문이 결제를
@@ -603,6 +725,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         now: Date.now(),
       });
       const recorded = savePendingOrderPayment(browser?.storage ?? null, pending);
+      paymentPhase.current = 'paying';
       const result = await PortOne.requestPayment({
         storeId: configuration.portoneStoreId,
         paymentId: payment.paymentId,
@@ -616,6 +739,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       // 응답이 없거나 결제창이 오류로 끝나면, 주문이 결제된 것을 확인했을 때 정리하도록 기록을 남긴다.
       if (isPaymentWindowFailure(result)) {
         clearOwnPendingOrderPayment(browser?.storage ?? null, pending);
+        if (generation !== paymentGeneration.current) return;
         // PG 원문 코드·메시지는 쓰지 않고 고객 문구로 바꾼다. 주문은 결제 대기로 남아 다시 이어서 결제할 수 있다.
         setResumeMessage(paymentFailureMessage(result));
         return;
@@ -623,15 +747,19 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       // 결제창이 성공이라고 한 때만 이 회차 상품을 장바구니에서 뺀다. 응답이 없으면 결과 화면이 주문을 다시 확인한다.
       if (isPaymentWindowSuccess(result)) settlePaidPurchase(purchase, recorded);
       // 결제창이 열린 사이 다른 화면으로 떠났으면 그 화면에서 갑자기 옮기지 않는다.
-      if (!screenGone.current) {
+      if (!screenGone.current && generation === paymentGeneration.current) {
         router.replace(`/order/success?orderId=${encodeURIComponent(detail.id)}`);
       }
     } catch {
+      if (generation !== paymentGeneration.current) return;
       // 결제창이 열린 뒤의 예상하지 못한 오류는 결제됐을 수 있으므로 주문 상태를 다시 읽는다.
       setResumeMessage(RESUME_PAYMENT_NOT_STARTED_MESSAGE);
       void refetch().catch(() => undefined);
     } finally {
-      setResumeBusy(false);
+      if (generation === paymentGeneration.current) {
+        paymentPhase.current = 'idle';
+        setResumeBusy(false);
+      }
     }
   }
 
@@ -654,6 +782,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     setActionError(null);
     // 예상하지 못한 예외가 결제창을 열기 전인지 뒤인지 가르기 위해 진행 단계를 적어 둔다.
     let stage: RedeliveryPaymentStage = 'requesting';
+    const generation = paymentGeneration.current;
     try {
       let response: Response;
       try {
@@ -677,12 +806,14 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) {
         const failure = classifyCommandFailure({ httpStatus: response.status, hasResponse: true });
-        const serverMessage =
-          isRecord(body) && isNonEmptyString(body.message) ? body.message : null;
         if (failure === 'rejected') {
           throw {
             kind: 'rejected',
-            message: serverMessage ?? '재배송비 결제를 시작할 수 없어요.',
+            message: settleRequestFailure({
+              httpStatus: response.status,
+              message: REDELIVERY_REJECTED_MESSAGE,
+              reread: refetch,
+            }),
           } satisfies Extract<CommandOutcome, { kind: 'rejected' }>;
         }
         throw {
@@ -693,12 +824,21 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       const payment = readRedeliveryPaymentResponse(body, {
         orderId: detail.id,
         storeId: detail.storeId,
-        amount: fee,
       });
       if (payment.status === 'FAILED' || payment.status === 'REFUNDED') {
         throw {
           kind: 'rejected',
           message: REDELIVERY_PAYMENT_NEEDS_SUPPORT_MESSAGE,
+        } satisfies Extract<CommandOutcome, { kind: 'rejected' }>;
+      }
+      // 화면을 열어 둔 사이 판매자가 금액을 고쳤다. 손님이 본 금액이 아니므로 결제창을 열지 않는다.
+      if (payment.status === 'PENDING' && payment.amount !== fee) {
+        throw {
+          kind: 'rejected',
+          message: settleRequestFailure({
+            message: redeliveryFeeChangedMessage(payment.amount),
+            reread: refetch,
+          }),
         } satisfies Extract<CommandOutcome, { kind: 'rejected' }>;
       }
       if (payment.status === 'PENDING') {
@@ -714,6 +854,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         if (screenGone.current) return;
         // 여기부터는 결제창이 열려 손님이 결제했을 수 있다.
         stage = 'paying';
+        paymentPhase.current = 'paying';
         const result = await PortOne.requestPayment({
           storeId: configuration.portoneStoreId,
           paymentId: payment.paymentId,
@@ -726,6 +867,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
           }),
           ...(redirectUrl ? { redirectUrl } : {}),
         });
+        if (generation !== paymentGeneration.current) return;
+        paymentPhase.current = 'idle';
         if (isPaymentWindowFailure(result)) {
           // PG 원문 코드·메시지는 화면에 쓰지 않고 고객 문구로 바꾼다.
           throw {
@@ -749,6 +892,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       }
       setRedeliveryOutcome({ kind: 'done' });
     } catch (caught) {
+      if (generation !== paymentGeneration.current) return;
+      paymentPhase.current = 'idle';
       if (isRecord(caught) && typeof caught.message === 'string') {
         if (caught.kind === 'rejected') {
           setRedeliveryOutcome({ kind: 'rejected', message: caught.message });
@@ -898,12 +1043,14 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) {
         const failure = classifyCommandFailure({ httpStatus: response.status, hasResponse: true });
-        const serverMessage =
-          isRecord(body) && isNonEmptyString(body.message) ? body.message : null;
         if (failure === 'rejected') {
           throw {
             kind: 'rejected',
-            message: serverMessage ?? '구매 확정을 하지 못했어요.',
+            message: settleRequestFailure({
+              httpStatus: response.status,
+              message: REVIEW_REJECTED_MESSAGE,
+              reread: refetch,
+            }),
           } satisfies Extract<CommandOutcome, { kind: 'rejected' }>;
         }
         throw {
@@ -949,7 +1096,11 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
 
   const backToList = () => router.push('/mypage');
   const backToListButton = (
-    <Button variant="secondary" size="md" onClick={backToList}>
+    <Button
+      variant="secondary"
+      size="md"
+      onClick={backToList}
+    >
       주문 목록으로 돌아가기
     </Button>
   );
@@ -1041,8 +1192,10 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   // 결제 확인 중(PENDING)은 결제를 끝내지 않은 시도일 수도 있어 배송 현황 단계 대신 안내와 다음 행동을 보인다.
   const pendingPaymentGuide = orderDetailPendingPaymentGuide(displayStatus, {
     cancelled: isCancelled,
+    place: buyAgain,
   });
-  const cancelReasonText = formatCancelReason(detail.cancelReason);
+  const cancelReasonText = isCancelled ? formatCancelReason(detail.cancelReason) : null;
+  const refundNotice = isCancelled || cancelling ? orderRefundNotice(order) : null;
   // 제목 아래 굵은 도착일 줄. MY 주문 카드와 같은 규칙을 쓴다:
   // 진행 중 "11월 24일(화) 도착 예정", 도착 뒤 "… 도착", 취소(진행 중 포함)·배송 종결은 줄 없음. 도착일 대신 수령 방식이 나오는
   // 주문(택배·거점·공동구매, 날짜 없음)은 아래 "배송 방식" 줄이 이미 말하므로 그리지 않는다.
@@ -1060,9 +1213,10 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   // 배송 예정일은 '11월 10일(화)'(한국 시간)로 보인다. 형식을 읽지 못한 드문 값만 날짜 부분을 그대로 둔다.
   // 보류가 있었던 주문은 재배송 날짜를 쓰고, 없으면 줄을 숨긴다. 이름이 예정일이므로 실제 완료일은 넣지 않는다.
   const scheduledDate = orderScheduledDate(headlineSource);
-  const deliveryDateText = scheduledDate
-    ? (formatOrderDeliveryDate(scheduledDate) ?? scheduledDate.slice(0, 10))
-    : null;
+  const arrivalBy = orderArrivalBy(headlineSource, arrivalRound?.schedule.deliveryEndAt);
+  const deliveryDateText =
+    arrivalBy ??
+    (scheduledDate ? (formatOrderDeliveryDate(scheduledDate) ?? scheduledDate.slice(0, 10)) : null);
   const cardHeadline = orderCardHeadline(headlineSource);
   // 배송 보류 중에는 그리지 않는다. 그날 배송하지 못해 멈춘 주문에 지난 날짜로 "도착 예정"을 굵게 쓰면 틀린 약속이 된다
   // (재배송 일정은 아래 보류 안내가 말한다).
@@ -1070,12 +1224,21 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     cardHeadline &&
     cardHeadline !== orderCardMethodLine(headlineSource) &&
     detail.status !== 'DELIVERY_HELD'
-      ? cardHeadline
+      ? arrivalBy
+        ? `${arrivalBy} 도착 예정`
+        : cardHeadline
       : null;
+  const { deliveryPhone, requestNote } = readOrderContact(order);
   const showCancelReconcileWarning =
     !isAuthoritativelyCancelled && cancelOutcome.kind === 'reconcile-failed';
   const showCancelCommand =
     detail.canRequestCancellation && !isAuthoritativelyCancelled && cancelOutcome.kind !== 'done';
+  // 결제를 마치지 않은 주문은 위 안내가 곧 저절로 취소된다고 알리므로 전화 문의로 보내지 않는다.
+  const showCancelClosed =
+    detail.cancelClosed &&
+    !isPaymentPendingOrder(detail.status) &&
+    !isCancelled &&
+    !showCancelReconcileWarning;
   const isReviewable =
     !isAuthoritativelyReviewed &&
     (detail.status === 'DELIVERED' || detail.status === 'PICKED_UP') &&
@@ -1236,10 +1399,13 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                 </DetailAlert>
               )}
 
-              {isCancelled && cancelReasonText && (
+              {(cancelReasonText || refundNotice) && (
                 // 취소는 문제 상태가 아니라 끝난 상태라 빨강 대신 중립 면이다. 취소됐다는 말은 위 제목이 한다.
                 <DetailAlert variant="secondary" className="mt-5">
-                  <p className="m-0">사유: {cancelReasonText}</p>
+                  {cancelReasonText && <p className="m-0">사유: {cancelReasonText}</p>}
+                  {refundNotice && (
+                    <p className={`m-0 ${cancelReasonText ? 'mt-1' : ''}`}>{refundNotice}</p>
+                  )}
                 </DetailAlert>
               )}
 
@@ -1290,9 +1456,9 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                   <ButtonLink
                     className={`mt-2 ${SECONDARY_ACTION} ${WIDE_COLUMN_ACTION}`}
                     variant="secondary"
-                    render={<Link href={pendingPaymentGuide.cartHref} />}
+                    render={<Link href={buyAgain.href} />}
                   >
-                    {pendingPaymentGuide.cartLabel}
+                    {buyAgain.label}
                   </ButtonLink>
                 </div>
               )}
@@ -1310,12 +1476,12 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                     </p>
                     {!cancelling && detail.deliveryHold.nextContactAt && (
                       <p className="m-0 text-sm">
-                        다음 연락: {formatDateTime(detail.deliveryHold.nextContactAt)}
+                        다음 연락: {formatRoundTime(detail.deliveryHold.nextContactAt)}
                       </p>
                     )}
                     {nextDeliveryLine && detail.deliveryHold.nextDeliveryAt && (
                       <p className="m-0 text-sm">
-                        {nextDeliveryLine}: {formatDateTime(detail.deliveryHold.nextDeliveryAt)}
+                        {nextDeliveryLine}: {formatRoundTime(detail.deliveryHold.nextDeliveryAt)}
                       </p>
                     )}
                     {closureWarning && (
@@ -1486,7 +1652,10 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                   <p className="m-0 text-[18px]" style={TITLE_STYLE}>
                     결제 금액
                   </p>
-                  <p className="m-0 text-[24px] leading-[1.4]" style={BOLD}>
+                  <p
+                    className="m-0 max-w-full min-w-0 text-end text-[24px] leading-[1.4] [overflow-wrap:anywhere]"
+                    style={BOLD}
+                  >
                     {detail.totalAmount.toLocaleString('ko-KR')}원
                   </p>
                 </div>
@@ -1554,6 +1723,25 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                   </p>
                 </div>
               )}
+              {deliveryPhone && (
+                <div className="flex items-baseline justify-between gap-6">
+                  <p className="m-0 shrink-0" style={SECONDARY}>
+                    배송 연락처
+                  </p>
+                  <p className="m-0 text-right tabular-nums">{deliveryPhone}</p>
+                </div>
+              )}
+              {/* 길게 적을 수 있는 글이라 이름표 아래에 왼쪽부터 쓴다. 끝난 지 90일이 지나면 서버가 지워 줄이 사라진다. */}
+              {requestNote && (
+                <div>
+                  <p className="m-0" style={SECONDARY}>
+                    요청사항
+                  </p>
+                  <p className="m-0 mt-1 whitespace-pre-line [overflow-wrap:anywhere]">
+                    {requestNote}
+                  </p>
+                </div>
+              )}
               {/* 취소된 주문은 오지 않으므로 배송 예정일을 보이지 않는다(MY 주문 카드가 도착일 줄을 숨기는 것과 같다).
                   배송 보류 주문도 원래 날짜가 지난 약속이 되므로 숨긴다(2026-11-22 결정 #881과 같게, 재배송 일정은 보류 안내가 말한다). */}
               {deliveryDateText && !isCancelled && detail.status !== 'DELIVERY_HELD' && (
@@ -1581,6 +1769,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
             {(actionErrorNotice ||
               showReviewSection ||
               showCancelCommand ||
+              showCancelClosed ||
               showCancelReconcileWarning) && (
               <div className="flex flex-col pb-7 [&>*:first-child]:mt-0">
                 {!redeliveryFailed && actionErrorNotice}
@@ -1663,6 +1852,32 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                       </p>
                     )}
                   </div>
+                )}
+
+                {showCancelClosed && (
+                  <section
+                    aria-labelledby="order-cancel-closed-title"
+                    className="mt-5"
+                    data-testid="order-cancel-closed"
+                  >
+                    <h2
+                      id="order-cancel-closed-title"
+                      className="m-0 text-base leading-[1.5]"
+                      style={BOLD}
+                    >
+                      {ORDER_CANCEL_CLOSED_TITLE}
+                    </h2>
+                    <p className="m-0 mt-1 mb-3 text-sm" style={SECONDARY}>
+                      {ORDER_CANCEL_CLOSED_MESSAGE}
+                    </p>
+                    <ButtonLink
+                      className={SECONDARY_ACTION}
+                      variant="secondary"
+                      href={PUBLIC_BUSINESS_INFO.phoneHref}
+                    >
+                      {PHONE_ACTION_LABEL}
+                    </ButtonLink>
+                  </section>
                 )}
 
                 {showCancelCommand && (
@@ -1773,7 +1988,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                 상담 시간 {PUBLIC_BUSINESS_INFO.supportHours}
               </p>
               <a
-                className="mt-4 flex h-[50px] w-full items-center justify-center rounded-lg no-underline"
+                className="mt-4 flex min-h-[50px] w-full items-center justify-center rounded-lg px-4 py-2 text-center leading-[1.25] break-keep no-underline"
                 href={kakaoChannelChatUrl(PUBLIC_BUSINESS_INFO.kakaoChannel.url)}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -1792,7 +2007,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                 variant="secondary"
                 href={PUBLIC_BUSINESS_INFO.phoneHref}
               >
-                전화로 문의하기 {PUBLIC_BUSINESS_INFO.phone}
+                {PHONE_ACTION_LABEL}
               </ButtonLink>
             </section>
           </div>

@@ -3,7 +3,7 @@ import {
   E2EProviderModeError,
   resolveE2EProviderMode,
 } from './e2e-provider-mode';
-import { E2EPortoneClient } from '../payments/e2e-portone.client';
+import { createE2EOrderPaymentReader, E2EPortoneClient } from '../payments/e2e-portone.client';
 
 function config(values: Record<string, string | undefined>) {
   return new ConfigService(values);
@@ -179,5 +179,89 @@ describe('PortOne E2E 대역 계약', () => {
     await expect(portone.getPayment('production-payment')).rejects.toMatchObject({
       type: 'E2E_PAYMENT_OUT_OF_SCOPE',
     });
+  });
+
+  it('화면이 새로 만든 주문은 E2E fixture 가게의 것만 주문 금액대로 결제·환불된 것으로 답한다', async () => {
+    const orderId = 'a'.repeat(32);
+    const orders: Record<string, Record<string, unknown>> = {
+      [`orders/${orderId}`]: {
+        storeId: 'round-direct-e2e-task-6-7-run-002-mobile-store',
+        status: 'PENDING',
+        totalAmount: 18000,
+      },
+      [`orders/${'b'.repeat(32)}`]: { storeId: 'store-1', status: 'PENDING', totalAmount: 18000 },
+    };
+    const reads: string[] = [];
+    const portone = new E2EPortoneClient(
+      config(valid),
+      createE2EOrderPaymentReader({
+        doc: (path) => ({
+          get: async () => {
+            reads.push(path);
+            return { exists: path in orders, data: () => orders[path] };
+          },
+        }),
+      }),
+    );
+
+    await expect(portone.getPayment(orderId)).resolves.toMatchObject({
+      id: orderId,
+      status: 'PAID',
+      amount: { total: 18000 },
+    });
+    await expect(portone.refund(orderId, 18001, '초과')).rejects.toMatchObject({
+      type: 'E2E_INVALID_REFUND_AMOUNT',
+    });
+    await portone.refund(orderId, 18000, '고객 요청');
+    await expect(portone.getPayment(orderId)).resolves.toMatchObject({ status: 'CANCELLED' });
+
+    for (const outside of ['b'.repeat(32), 'c'.repeat(32)]) {
+      await expect(portone.getPayment(outside)).rejects.toMatchObject({
+        type: 'E2E_PAYMENT_OUT_OF_SCOPE',
+      });
+      await expect(portone.refund(outside, 1, '범위 밖')).rejects.toMatchObject({
+        type: 'E2E_PAYMENT_OUT_OF_SCOPE',
+      });
+    }
+    // 주문 ID 모양이 아니면 문서를 읽지 않는다.
+    reads.length = 0;
+    await expect(portone.getPayment('../users/a')).rejects.toMatchObject({
+      type: 'E2E_PAYMENT_OUT_OF_SCOPE',
+    });
+    expect(reads).toEqual([]);
+  });
+
+  it.each(['requested', 'failed'])(
+    '취소 응답 상태가 %s면 실제 PortOne과 같은 오류로 끝나고 결제는 그대로다',
+    async (refundResult) => {
+      const portone = client({
+        ROUND_DIRECT_E2E_PORTONE_FIXTURES_JSON: JSON.stringify({
+          [paymentId]: { amount: 12000, status: 'PAID', refundResult },
+        }),
+      });
+
+      await expect(portone.refund(paymentId, 12000, '테스트 환불')).rejects.toMatchObject({
+        type: 'PORTONE_CANCELLATION_NOT_CONFIRMED',
+      });
+      await expect(portone.getPayment(paymentId)).resolves.toMatchObject({ status: 'PAID' });
+    },
+  );
+
+  it('같은 멱등 키의 재요청에는 3시간 동안 앞선 응답을 그대로 돌려준다', async () => {
+    const portone = client({
+      ROUND_DIRECT_E2E_PORTONE_FIXTURES_JSON: JSON.stringify({
+        [paymentId]: { amount: 12000, status: 'PAID', refundResults: ['failed', 'success'] },
+      }),
+    });
+    const refund = () => portone.refund(paymentId, 12000, '테스트 환불', 'refund-key-0000001');
+    const startedAt = Date.now();
+    const now = jest.spyOn(Date, 'now').mockReturnValue(startedAt);
+
+    await expect(refund()).rejects.toMatchObject({ type: 'PORTONE_CANCELLATION_NOT_CONFIRMED' });
+    await expect(refund()).rejects.toMatchObject({ type: 'PORTONE_CANCELLATION_NOT_CONFIRMED' });
+    now.mockReturnValue(startedAt + 3 * 60 * 60 * 1000);
+    await expect(refund()).resolves.toBeUndefined();
+    await expect(portone.getPayment(paymentId)).resolves.toMatchObject({ status: 'CANCELLED' });
+    now.mockRestore();
   });
 });

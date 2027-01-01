@@ -1,8 +1,10 @@
+import { MAX_REDELIVERY_FEE_KRW } from '@greenhub/shared';
 import { describe, expect, it } from 'vitest';
 import {
   buildDeliveryHoldPayload,
   DEFAULT_REDELIVERY_FEE_KRW,
   type DeliveryHoldFormValues,
+  deliveryHoldPaymentNotice,
   deliveryHoldResponsibilityFeeHint,
   HOLD_FEE_NOT_ALLOWED_HINT,
   HOLD_FEE_RANGE_HINT,
@@ -13,7 +15,6 @@ import {
   holdResponsibilityAfterReasonChange,
   HOLD_REASON_LABEL,
   isRedeliveryFeeWithinLimit,
-  MAX_REDELIVERY_FEE_KRW,
   parseRedeliveryFee,
   redeliveryFeeAfterResponsibilityChange,
   SELLER_HOLD_REASON_OPTIONS,
@@ -57,19 +58,19 @@ describe('재배송비·책임 규칙(기사 앱·서버와 같음)', () => {
     expect(deliveryHoldResponsibilityFeeHint(base)).toBeNull();
   });
 
-  it('재배송비는 서버 상한(50,000원) 이하의 정수만 받는다', () => {
-    expect(MAX_REDELIVERY_FEE_KRW).toBe(50_000);
-    expect(HOLD_FEE_RANGE_HINT).toBe('재배송비는 50,000원 이하의 정수로 입력해 주세요.');
+  it('재배송비는 서버 상한(10,000원) 이하의 정수만 받는다', () => {
+    expect(MAX_REDELIVERY_FEE_KRW).toBe(10_000);
+    expect(HOLD_FEE_RANGE_HINT).toBe('재배송비는 10,000원 이하의 정수로 입력해 주세요.');
     expect(isRedeliveryFeeWithinLimit(null)).toBe(true);
     expect(isRedeliveryFeeWithinLimit(MAX_REDELIVERY_FEE_KRW)).toBe(true);
     expect(isRedeliveryFeeWithinLimit(MAX_REDELIVERY_FEE_KRW + 1)).toBe(false);
     expect(isRedeliveryFeeWithinLimit(1500.5)).toBe(false);
-    for (const redeliveryFee of [1, '3000', MAX_REDELIVERY_FEE_KRW, '50000']) {
+    for (const redeliveryFee of [1, '3000', MAX_REDELIVERY_FEE_KRW, '10000']) {
       expect(
         deliveryHoldResponsibilityFeeHint({ ...base, customerResponsible: true, redeliveryFee }),
       ).toBeNull();
     }
-    for (const redeliveryFee of [MAX_REDELIVERY_FEE_KRW + 1, '50001', 1500.5, '3000.5', '1e21']) {
+    for (const redeliveryFee of [MAX_REDELIVERY_FEE_KRW + 1, '10001', 1500.5, '3000.5', '1e21']) {
       expect(
         deliveryHoldResponsibilityFeeHint({ ...base, customerResponsible: true, redeliveryFee }),
       ).toBe(HOLD_FEE_RANGE_HINT);
@@ -369,5 +370,23 @@ describe('수령 거부·상품 파손', () => {
       ok: false,
       error: HOLD_PRODUCT_DAMAGED_SELLER_ERROR,
     });
+  });
+});
+
+describe('보류할 때 가는 결제 안내', () => {
+  const base = { reasonCode: 'CUSTOMER_UNREACHABLE', customerResponsible: true, redeliveryFee: '5000' };
+
+  it('고객이 낼 재배송비가 있으면 결제 안내가 함께 간다고 알린다', () => {
+    expect(deliveryHoldPaymentNotice(base)).toBe('저장하면 고객에게 결제 안내도 함께 가요.');
+  });
+
+  it('재배송비가 없거나 저장할 수 없는 금액이거나 이미 낸 고객이면 알리지 않는다', () => {
+    expect(deliveryHoldPaymentNotice({ ...base, redeliveryFee: '' })).toBeNull();
+    expect(deliveryHoldPaymentNotice({ ...base, redeliveryFee: '10001' })).toBeNull();
+    expect(
+      deliveryHoldPaymentNotice({ ...base, customerResponsible: false, redeliveryFee: '' }),
+    ).toBeNull();
+    expect(deliveryHoldPaymentNotice({ ...base, reasonCode: 'WEATHER' })).toBeNull();
+    expect(deliveryHoldPaymentNotice({ ...base, feeAlreadyPaid: true })).toBeNull();
   });
 });

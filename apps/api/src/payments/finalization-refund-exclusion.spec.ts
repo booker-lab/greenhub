@@ -78,16 +78,19 @@ function makeWorld(orderOverrides: Data = {}, total = TOTAL) {
     issueWriter as never,
     retention as never,
   );
-  const finalization = new PaymentFinalizationService(
-    occ.firestore as never,
-    portone as never,
-    notifications as never,
-    { log: jest.fn().mockResolvedValue(undefined) } as never,
-    capacity as never,
-    issueWriter as never,
-    retention as never,
-    refunds,
-  );
+  // 서버마다 회차 쓰기 줄이 따로다.
+  const server = () =>
+    new PaymentFinalizationService(
+      occ.firestore as never,
+      portone as never,
+      notifications as never,
+      { log: jest.fn().mockResolvedValue(undefined) } as never,
+      capacity as never,
+      issueWriter as never,
+      retention as never,
+      refunds,
+    );
+  const finalization = server();
   const payments = new PaymentsService(
     occ.firestore as never,
     portone as never,
@@ -106,6 +109,7 @@ function makeWorld(orderOverrides: Data = {}, total = TOTAL) {
     issueWriter,
     refunds,
     finalization,
+    otherServer: server(),
     payments,
     order: () => occ.getData(ORDER) as Data,
     payment: () => occ.getData(PAYMENT),
@@ -250,10 +254,10 @@ describe('확정 환불과 주문 확정의 배타성', () => {
           }),
       );
       const paid = world.paid();
-      // 확정 시도가 커밋하기 직전에 다른 시도가 환불 소유권을 커밋하고 PortOne 응답을 기다린다.
+      // 확정 시도가 커밋하기 직전에 다른 서버의 시도가 환불 소유권을 커밋하고 PortOne 응답을 기다린다.
       world.occ.setBeforeCommit(async () => {
         rejectCapacityOnce(world);
-        refunding = world.finalization.finalizePaidOrder('order-1', paid);
+        refunding = world.otherServer.finalizePaidOrder('order-1', paid);
         await waitFor(() => world.portone.refund.mock.calls.length === 1);
       });
 

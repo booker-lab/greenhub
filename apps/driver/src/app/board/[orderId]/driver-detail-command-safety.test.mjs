@@ -16,7 +16,7 @@ import {
 // ref 기반 in-flight guard, CTA disabled normalization, HoldModal stale guard,
 // 403/409 convergence, readback uncertainty no-resend.
 // photo flow·server·FSM·board refresh 계약은 건드리지 않는다.
-const detailSource = await readFile(new URL('./page.tsx', import.meta.url), 'utf8');
+const detailSource = await readFile(new URL('./order-detail.tsx', import.meta.url), 'utf8');
 const helperSource = await readFile(
   new URL('../_lib/driver-order-detail.ts', import.meta.url),
   'utf8',
@@ -84,18 +84,16 @@ test('B. PATCH dispatch CTA는 loading 중 명시적으로 disabled다', () => {
       'dispatch CTA는 disabled={loading || !commandsAllowed}여야 한다',
     );
   }
-  // 사진 촬영 네비게이션(비-PATCH)은 기존 fail-closed disabled를 유지한다.
-  const navButtons = buttons.filter(
-    (chunk) => chunk.includes('/photo') && chunk.includes('router.push'),
+  // 거점 사진 버튼(비-PATCH)은 기존 fail-closed disabled를 유지한다.
+  const hubPhoto = buttons.find(
+    (chunk) => chunk.includes('/photo`') && chunk.includes('router.push'),
   );
-  assert.ok(navButtons.length >= 2, '사진 네비게이션 버튼이 유지되어야 한다');
-  for (const chunk of navButtons) {
-    // 회차 직배송 사진 버튼은 이 주문 사진이 업로드 대기열에 있어도 꺼진다(Y3).
-    assert.match(chunk, /disabled=\{!commandsAllowed( \|\| pendingPhoto !== null)?\}/);
-  }
-  const roundDirectPhoto = navButtons.find((chunk) => chunk.includes('/photo/round-direct'));
+  assert.ok(hubPhoto, '거점 사진 버튼이 유지되어야 한다');
+  assert.match(hubPhoto, /disabled=\{!commandsAllowed\}/);
+  // 회차 직배송 사진 버튼은 최신 조회만 실패한 때(신호 없음)에도 열고, 이 주문 사진이 대기열에 있으면 끈다.
+  const roundDirectPhoto = buttons.find((chunk) => chunk.includes('openPhotoHref('));
   assert.ok(roundDirectPhoto);
-  assert.match(roundDirectPhoto, /disabled=\{!commandsAllowed \|\| pendingPhoto !== null\}/);
+  assert.match(roundDirectPhoto, /disabled=\{!photoAllowed \|\| pendingPhoto !== null\}/);
 });
 
 // Y3: 이 주문 완료 사진이 대기열에 있으면 보류 버튼도 꺼진다(대기 사진이 상태 충돌로 멈추지 않게).
@@ -286,7 +284,7 @@ test('G. terminal ACK 뒤 readback loss에서도 board navigation 계약이 유�
     /const isTerminal = status === 'DELIVERED' \|\| status === 'HUB_ARRIVED'/,
   );
   assert.match(detailSource, /terminal은 board가 fresh fetch하므로 navigation 계약을 유지한다/);
-  assert.match(detailSource, /router\.replace\('\/board\?tab=delivering'\)/);
+  assert.match(detailSource, /goToList\('\/board\?tab=delivering'\)/);
   // detail에 머물도록 바꾸지 않는다: terminal 분기에 return이 끼어들지 않는다.
   const terminalAt = detailSource.indexOf('} else if (isTerminal) {');
   assert.ok(terminalAt !== -1);
@@ -454,7 +452,7 @@ test('T3. settleUncertainReadback은 재전송 없이 성공·목록 수렴·미
   );
   assert.match(block, /if \(!notice\) return;/);
   assert.match(block, /toast\.add\(readbackNoticeToast\(notice\)\)/);
-  assert.match(block, /if \(notice\.goToList\) router\.replace\('\/board\?tab=delivering'\)/);
+  assert.match(block, /if \(notice\.goToList\) goToList\('\/board\?tab=delivering'\)/);
   // 같은 명령을 자동으로 다시 보내지 않는다.
   assert.doesNotMatch(block, /apiFetch\(/);
   assert.doesNotMatch(block, /updateStatus\(/);
@@ -601,7 +599,7 @@ test('H6. STATUS uncertain keeps fail-closed and manual GET without synthesis', 
     const at = detailSource.indexOf(marker);
     assert.ok(at !== -1);
     const block = detailSource.slice(at, at + 900);
-    assert.doesNotMatch(block, /router\.replace/);
+    assert.doesNotMatch(block, /router\.replace|goToList/);
   }
 });
 

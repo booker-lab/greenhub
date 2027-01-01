@@ -44,3 +44,10 @@ export function photoOrderSummaryLine(summary: PhotoOrderSummary): string {
 export function deliveryCompletedMessage(summary: PhotoOrderSummary | null): string {
   return summary ? `${summary.place} 배송을 완료했어요.` : '배송을 완료했어요.';
 }
+
+/** 사진을 올리지 못하고 멈췄을 때의 알림. 까닭과 다음 할 일은 목록·주문 화면이 보인다. */
+export function deliveryPhotoFailedMessage(summary: PhotoOrderSummary | null): string {
+  return summary
+    ? `${summary.place} 사진을 올리지 못했어요. 목록에서 확인해 주세요.`
+    : '사진을 올리지 못했어요. 목록에서 확인해 주세요.';
+}

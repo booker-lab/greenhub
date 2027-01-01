@@ -36,7 +36,8 @@ function render(images: string[], photoByKind: Record<string, string>) {
       onChange,
       photoByKind,
       onPhotoByKindChange,
-      onError: vi.fn(),
+      uploading: false,
+      onUploadingChange: vi.fn(),
     }),
   );
   return {

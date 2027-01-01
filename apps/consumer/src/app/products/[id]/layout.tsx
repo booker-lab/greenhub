@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import BusinessInfoFooter from '@/components/BusinessInfoFooter';
 import { buildProductShareMetadata } from '@/lib/share-metadata';
-import { fetchCachedProduct } from './product-server';
+import { fetchCachedProduct, isMissingProduct } from './product-server';
 
 // 상품 화면 본문은 클라이언트 컴포넌트라 링크 미리보기 메타데이터를 여기서 서버에서 만든다.
 export async function generateMetadata({
@@ -11,6 +11,9 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { id } = await params;
   const product = await fetchCachedProduct(id);
+  // 없는 상품은 검색에 남기지 않는다. 응답은 200으로 둔다: 404 화면은 CDN에 저장되어, 숨겼던 상품을 다시 열어도
+  // 손님이 한동안 "찾을 수 없어요"를 본다. 지금은 브라우저가 최신 상품을 다시 읽어 판정한다.
+  if (await isMissingProduct(id)) return { robots: { index: false } };
   // 미리보기 실패가 상품 화면 표시를 막지 않도록 사이트 기본값으로 둔다.
   if (!product) return {};
   const metadata = buildProductShareMetadata(product);

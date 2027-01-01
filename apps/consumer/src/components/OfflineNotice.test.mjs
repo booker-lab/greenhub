@@ -5,6 +5,7 @@ import ts from 'typescript';
 
 const source = await readFile(new URL('./OfflineNotice.tsx', import.meta.url), 'utf8');
 const layoutSource = await readFile(new URL('../app/layout.tsx', import.meta.url), 'utf8');
+const shellSource = await readFile(new URL('./AppShell.tsx', import.meta.url), 'utf8');
 const bottomNavSource = await readFile(new URL('./BottomNav.tsx', import.meta.url), 'utf8');
 const ctaBarSource = await readFile(new URL('./ProductCTABar.tsx', import.meta.url), 'utf8');
 
@@ -55,11 +56,12 @@ test('연결이 끊기면 navigator.onLine으로 판정해 안내 띠를 보이�
   assert.doesNotMatch(source, /#[0-9a-fA-F]{3,8}\b/);
 });
 
-test('루트 layout은 Providers 안에서 오프라인 안내를 연결하고 요청 헤더를 읽지 않는다', () => {
-  assert.match(layoutSource, /import OfflineNotice from '@\/components\/OfflineNotice';/);
-  const providers = layoutSource.slice(
-    layoutSource.indexOf('<Providers>'),
-    layoutSource.indexOf('</Providers>'),
+test('모든 화면의 틀은 Providers 안에서 오프라인 안내를 연결하고 요청 헤더를 읽지 않는다', () => {
+  assert.match(layoutSource, /<AppShell>\{children\}<\/AppShell>/);
+  assert.match(shellSource, /import OfflineNotice from '@\/components\/OfflineNotice';/);
+  const providers = shellSource.slice(
+    shellSource.indexOf('<Providers>'),
+    shellSource.indexOf('</Providers>'),
   );
   assert.match(providers, /<OfflineNotice \/>/);
   assert.doesNotMatch(layoutSource, /next\/headers|headers\(\)|cookies\(\)/);

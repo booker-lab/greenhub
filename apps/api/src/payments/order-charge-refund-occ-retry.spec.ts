@@ -11,7 +11,7 @@
 //   6. successful refund -> REFUNDED convergence
 //   7. already REFUNDED/refundedAt -> side effect 0
 //
-// markFailed/finalizePaid semantics are intentionally untouched here.
+// closeUnneededCharge/finalizePaid semantics are intentionally untouched here.
 
 import { createOccFirestore } from '../../test/helpers/firestore-occ-fake';
 import { OrderChargePaymentService } from './order-charge-payment.service';

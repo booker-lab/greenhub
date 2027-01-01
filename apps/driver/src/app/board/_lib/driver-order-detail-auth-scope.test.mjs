@@ -11,7 +11,7 @@ import {
 } from './driver-order-detail.ts';
 
 const detailSource = await readFile(
-  new URL('../[orderId]/page.tsx', import.meta.url),
+  new URL('../[orderId]/order-detail.tsx', import.meta.url),
   'utf8',
 );
 const helperSource = await readFile(new URL('./driver-order-detail.ts', import.meta.url), 'utf8');
@@ -184,7 +184,7 @@ test('orderId·auth scope 변경은 이전 주문·PII·read 상태를 새 scope
   assert.match(helperSource, /__no_user__/);
   assert.match(helperSource, /__no_role__/);
   assert.match(helperSource, /AUTH_ERROR/);
-  // pure scope identity: orderId + user + role + token을 구분한다.
+  // pure scope identity: orderId + user + role을 구분하고, 같은 사용자의 토큰 갱신은 같은 범위다.
   assert.equal(
     buildDriverOrderDetailScope({ orderId: 'o1', userId: 'u1', role: 'driver', token: 't1' }),
     buildDriverOrderDetailScope({ orderId: 'o1', userId: 'u1', role: 'driver', token: 't1' }),
@@ -197,7 +197,7 @@ test('orderId·auth scope 변경은 이전 주문·PII·read 상태를 새 scope
     buildDriverOrderDetailScope({ orderId: 'o1', userId: 'u1', role: 'driver', token: 't1' }),
     buildDriverOrderDetailScope({ orderId: 'o1', userId: 'u1', role: 'admin', token: 't1' }),
   );
-  assert.notEqual(
+  assert.equal(
     buildDriverOrderDetailScope({ orderId: 'o1', userId: 'u1', role: 'driver', token: 't1' }),
     buildDriverOrderDetailScope({ orderId: 'o1', userId: 'u1', role: 'driver', token: 't2' }),
   );
@@ -329,7 +329,7 @@ test('R3. 이전 auth scope command continuation은 새 scope UI를 변경하지
   assert.match(tail, /setOrder\(fresh\)/);
   assert.match(tail, /setReadbackWarning/);
   assert.match(tail, /toast\.add/);
-  assert.match(tail, /router\.replace/);
+  assert.match(tail, /goToList\(/);
   assert.match(tail, /await readDetail\(token\)/);
 });
 
@@ -338,7 +338,7 @@ test('R4. 이전 orderId command 결과는 새 order detail을 덮거나 이동�
   assert.match(detailSource, /const cmdOrderId = orderId/);
   assert.match(detailSource, /cmdOrderId === liveScopeRef/);
   // navigation은 scope/sequence 가드 뒤에만 있다.
-  const navAt = detailSource.indexOf("router.replace('/board?tab=delivering')");
+  const navAt = detailSource.indexOf("goToList('/board?tab=delivering')");
   assert.ok(navAt !== -1, 'terminal navigation이 있어야 한다');
   const navWindow = detailSource.slice(Math.max(0, navAt - 300), navAt);
   assert.match(navWindow, /isCommandCurrent/);

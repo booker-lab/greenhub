@@ -126,7 +126,7 @@ describe('회차 직배송 리뷰 보정 API 통합 계약', () => {
           state.orderStatus = dto.status;
           state.deliveryHold = { ...state.deliveryHold, resolvedAt: currentHoldAt };
           if (state.heldOrderCount > 0) state.heldOrderCount -= 1;
-          state.notifications.push('ORDER_REDELIVERY_SCHEDULED');
+          state.notifications.push('ORDER_DELIVERING');
           return { orderId: 'order-1', status: dto.status };
         }
 
@@ -351,7 +351,7 @@ describe('회차 직배송 리뷰 보정 API 통합 계약', () => {
     });
     expect(state.notifications).toEqual([
       'ORDER_REDELIVERY_PAYMENT_REQUESTED',
-      'ORDER_REDELIVERY_SCHEDULED',
+      'ORDER_DELIVERING',
     ]);
 
     const afterResume = structuredClone(state);

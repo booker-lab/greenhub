@@ -1,10 +1,11 @@
 import {
+  defaultNoticeOrigin,
+  hasTagTextGroupConflict,
   LIGHT_LEVELS,
   type LightLevel,
   type OptionStock,
   PLACEMENTS,
   PRODUCT_NOTICE_DEFAULT_CERTIFICATION,
-  PRODUCT_NOTICE_DEFAULT_ORIGIN,
   PRODUCT_NOTICE_FIELDS,
   PRODUCT_OPTION_CHOICE_MAX,
   PRODUCT_OPTION_GROUP_MAX,
@@ -13,6 +14,7 @@ import {
   type ProductExtras,
   type ProductNotice,
   type ProductOptionGroup,
+  TAG_TEXT_GROUP_CONFLICT_MESSAGE,
 } from '@greenhub/shared';
 
 // 상품 등록·수정의 팔도감 벤치마킹 추가 정보(크기·두는 곳·옵션 등).
@@ -29,6 +31,8 @@ export interface OptionChoiceForm {
   priceDelta: string;
   /** 연결한 옵션 재고 품목 id(직접 출력한 화분 등). 빈 문자열이면 수량 제한 없음. */
   stockId: string;
+  /** 고르면 화분마다 새길 문구를 받는 선택지인지(문구 택). */
+  asksTagText: boolean;
 }
 
 export interface OptionGroupForm {
@@ -45,6 +49,11 @@ export interface ProductExtrasForm {
   light: '' | LightLevel;
   placements: Placement[];
   options: OptionGroupForm[];
+  /**
+   * 불러온 상품에서 문구 받기가 켜져 있던 선택지 id. 서버는 칸이 없으면 저장된 값을 지키므로, 이 선택지를 끄면
+   * 거짓을 보낸다. 지운 선택지의 id를 새 선택지가 다시 쓸 수 있어 선택지가 아니라 폼에 둔다.
+   */
+  savedTagChoiceIds: string[];
   guaranteed: boolean;
   /** 쉼표로 구분 */
   aliases: string;
@@ -57,7 +66,8 @@ export interface NoticeStoreDefaults {
   csPhone: string;
 }
 
-export function defaultExtras(): ProductExtrasForm {
+/** 처음 입력 상태. 원산지는 분류를 알 때만 미리 채운다. */
+export function defaultExtras(category?: string): ProductExtrasForm {
   return {
     heightCm: '',
     widthCm: '',
@@ -66,11 +76,12 @@ export function defaultExtras(): ProductExtrasForm {
     light: '',
     placements: [],
     options: [],
+    savedTagChoiceIds: [],
     guaranteed: false,
     aliases: '',
     notice: {
       itemName: '',
-      origin: PRODUCT_NOTICE_DEFAULT_ORIGIN,
+      origin: defaultNoticeOrigin(category),
       producer: '',
       certification: PRODUCT_NOTICE_DEFAULT_CERTIFICATION,
       csPhone: '',
@@ -84,22 +95,25 @@ export function defaultExtras(): ProductExtrasForm {
  */
 export function fillNoticeDefaults(
   notice: Required<ProductNotice>,
-  store: NoticeStoreDefaults,
+  defaults: NoticeStoreDefaults & { category: string | undefined },
 ): Required<ProductNotice> {
   const fill = (value: string, fallback: string) => (value.trim() ? value : fallback);
   return {
     ...notice,
-    origin: fill(notice.origin, PRODUCT_NOTICE_DEFAULT_ORIGIN),
-    producer: fill(notice.producer, store.producer),
+    origin: fill(notice.origin, defaultNoticeOrigin(defaults.category)),
+    producer: fill(notice.producer, defaults.producer),
     certification: fill(notice.certification, PRODUCT_NOTICE_DEFAULT_CERTIFICATION),
-    csPhone: fill(notice.csPhone, store.csPhone),
+    csPhone: fill(notice.csPhone, defaults.csPhone),
   };
 }
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
-/** 저장된 고시 값 → 입력 상태. 저장된 칸은 그대로, 빈 칸은 고정 기본값으로 둔다. */
-function noticeFromProduct(notice: ProductNotice | undefined): Required<ProductNotice> {
+/** 저장된 고시 값 → 입력 상태. 저장된 칸은 그대로, 빈 칸은 기본값으로 둔다. */
+function noticeFromProduct(
+  notice: ProductNotice | undefined,
+  category: string | undefined,
+): Required<ProductNotice> {
   return fillNoticeDefaults(
     {
       itemName: text(notice?.itemName),
@@ -108,7 +122,7 @@ function noticeFromProduct(notice: ProductNotice | undefined): Required<ProductN
       certification: text(notice?.certification),
       csPhone: text(notice?.csPhone),
     },
-    { producer: '', csPhone: '' },
+    { category, producer: '', csPhone: '' },
   );
 }
 
@@ -120,7 +134,9 @@ function pick<T extends string>(values: readonly T[], input: unknown): T[] {
 }
 
 /** API 상품 응답 → 입력 상태. 알 수 없는 값은 버린다. */
-export function extrasFromProduct(data: Partial<ProductExtras> | null | undefined): ProductExtrasForm {
+export function extrasFromProduct(
+  data: (Partial<ProductExtras> & { category?: string }) | null | undefined,
+): ProductExtrasForm {
   const base = defaultExtras();
   if (!data) return base;
   const options = Array.isArray(data.options) ? data.options : [];
@@ -139,11 +155,15 @@ export function extrasFromProduct(data: Partial<ProductExtras> | null | undefine
         label: choice.label,
         priceDelta: String(choice.priceDelta),
         stockId: typeof choice.stockId === 'string' ? choice.stockId : '',
+        asksTagText: choice.asksTagText === true,
       })),
     })),
+    savedTagChoiceIds: options.flatMap((group) =>
+      group.choices.filter((choice) => choice.asksTagText === true).map((choice) => choice.id),
+    ),
     guaranteed: data.guaranteed === true,
     aliases: Array.isArray(data.aliases) ? data.aliases.join(', ') : '',
-    notice: noticeFromProduct(data.notice),
+    notice: noticeFromProduct(data.notice, data.category),
   };
 }
 
@@ -236,8 +256,15 @@ export function extrasBody(form: ProductExtrasForm): ExtrasBodyResult {
           label: choice.label,
           priceDelta: optionalInt(choice.priceDelta, '추가 금액', 0, PRODUCT_OPTION_PRICE_DELTA_MAX) ?? 0,
           ...(choice.stockId ? { stockId: choice.stockId } : {}),
+          // 쓰지 않는 상품의 요청은 이 칸이 없던 때와 같게 둔다.
+          ...(choice.asksTagText || form.savedTagChoiceIds.includes(choice.id)
+            ? { asksTagText: choice.asksTagText }
+            : {}),
         })),
       });
+    }
+    if (hasTagTextGroupConflict(options)) {
+      return { ok: false, error: TAG_TEXT_GROUP_CONFLICT_MESSAGE };
     }
 
     const aliases = form.aliases

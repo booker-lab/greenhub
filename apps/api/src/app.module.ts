@@ -11,6 +11,7 @@ import { AuthModule } from './auth/auth.module';
 import { AuditModule } from './common/audit/audit.module';
 import { FirestoreRetryableErrorFilter } from './common/filters/firestore-retryable-error.filter';
 import { ClientThrottlerGuard } from './common/guards/client-throttler.guard';
+import { PathIdGuard } from './common/guards/path-id.guard';
 import { THROTTLE_ERROR_MESSAGE } from './common/guards/throttle-message';
 import { shouldEnableScheduledJobs, validateRuntimeConfig, isApiUnitTestEnv } from './config/runtime-config';
 import { DriverModule } from './driver/driver.module';
@@ -22,6 +23,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { OperationsModule } from './operations/operations.module';
 import { OptionStocksModule } from './option-stocks/option-stocks.module';
 import { OpsAlertModule } from './ops-alerts/ops-alert.module';
+import { OpsWatchModule } from './ops-watch/ops-watch.module';
 import { OrdersModule } from './orders/orders.module';
 import { PayoutAccountsModule } from './payout-accounts/payout-accounts.module';
 import { PaymentsModule } from './payments/payments.module';
@@ -47,6 +49,8 @@ const scheduleModule = shouldEnableScheduledJobs(process.env)
   providers: [
     AppService,
     { provide: APP_GUARD, useClass: ClientThrottlerGuard },
+    // 요청 한도를 먼저 세고, 그다음 경로 ID 형식을 본다(전역 가드는 적은 순서대로 돈다).
+    { provide: APP_GUARD, useClass: PathIdGuard },
     { provide: APP_FILTER, useClass: FirestoreRetryableErrorFilter },
   ],
 
@@ -83,6 +87,7 @@ const scheduleModule = shouldEnableScheduledJobs(process.env)
     AiModule,
     SaleRoundsModule,
     OperationsModule,
+    OpsWatchModule,
     RetentionModule,
     // 팔도감 벤치마킹 비교용(후기·알림 신청·제안·입점 문의)
     EngagementModule,

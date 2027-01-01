@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { OperationIssueWriterService } from '../operations/operation-issue-writer.service';
 import { getAllowedTransitions, NOTIFICATION_MAP } from './orders.helpers';
 import { OrdersCreateService } from './orders-create.service';
 import { OrdersQueryService } from './orders-query.service';
@@ -64,6 +65,7 @@ function makeFirestore(initial: Record<string, RecordData>) {
               ? makeSnap(pending.get(ref.path) ?? records.get(ref.path) ?? null)
               : ref.get(),
           ),
+          getAll: jest.fn((...refs: any[]) => Promise.all(refs.map((ref) => tx.get(ref)))),
           set: jest.fn((ref: { path: string }, data: RecordData, options?: { merge?: boolean }) => {
             if ((ref as { failOrderWrite?: boolean }).failOrderWrite) {
               throw new Error('주문 저장 중단');
@@ -554,7 +556,7 @@ describe('MVP 회차 주문 흐름 계약', () => {
     expect(NOTIFICATION_MAP.PREPARING?.DELIVERY_HELD).toBe('ORDER_DELIVERY_HELD');
     expect(NOTIFICATION_MAP.DELIVERING?.DELIVERY_HELD).toBe('ORDER_DELIVERY_HELD');
     expect(NOTIFICATION_MAP.DELIVERY_HELD?.PREPARING).toBe('ORDER_REDELIVERY_PAYMENT_REQUESTED');
-    expect(NOTIFICATION_MAP.DELIVERY_HELD?.DELIVERING).toBe('ORDER_REDELIVERY_SCHEDULED');
+    expect(NOTIFICATION_MAP.DELIVERY_HELD?.DELIVERING).toBe('ORDER_DELIVERING');
   });
 
   function makeLifecycle(firestore: Record<string, unknown>) {
@@ -1179,6 +1181,15 @@ describe('MVP 회차 주문 흐름 계약', () => {
       'reason',
       '공동현관 출입 불가',
     );
+    const paymentRequested = [
+      'user-1',
+      'ORDER_REDELIVERY_PAYMENT_REQUESTED',
+      { orderId: 'order-1' },
+      'order-1',
+      'order-transition:order-1:DELIVERY_HELD:PREPARING:hold-1',
+    ];
+    expect(notifications.sendToUser).toHaveBeenCalledTimes(2);
+    expect(notifications.sendToUser).toHaveBeenLastCalledWith(...paymentRequested);
     await service.updateStatus(
       'store-round',
       'order-1',
@@ -1193,13 +1204,8 @@ describe('MVP 회차 주문 흐름 계약', () => {
       heldAt: expect.any(String),
       resolvedAt: null,
     });
-    expect(notifications.sendToUser).toHaveBeenLastCalledWith(
-      'user-1',
-      'ORDER_REDELIVERY_PAYMENT_REQUESTED',
-      { orderId: 'order-1' },
-      'order-1',
-      'order-transition:order-1:DELIVERY_HELD:PREPARING:hold-1',
-    );
+    // 재배송 준비로 돌릴 때도 같은 멱등 키를 써서, 보류 때 보낸 안내가 다시 나가지 않는다.
+    expect(notifications.sendToUser).toHaveBeenLastCalledWith(...paymentRequested);
   });
 
   it('알 수 없는 배송 보류 사유 코드는 상태 저장 전에 거부한다', async () => {
@@ -1279,6 +1285,7 @@ describe('MVP 회차 주문 흐름 계약', () => {
           createdAt: '2026-07-15T00:00:00.000Z',
           updatedAt: '2026-07-15T00:00:00.000Z',
         },
+        'payments/order-cancel': { id: 'order-cancel', orderId: 'order-cancel', status: 'CANCELLED' },
         'orders/order-cancel': {
           id: 'order-cancel',
           storeId: 'store-round',
@@ -1309,7 +1316,7 @@ describe('MVP 회차 주문 흐름 계약', () => {
     expect(notifications.sendToUser).toHaveBeenCalledWith(
       'user-1',
       'ORDER_CANCELLED',
-      { orderId: 'order-cancel', reason: expected },
+      { orderId: 'order-cancel', reason: `${expected} (전액 환불했습니다)` },
       'order-cancel',
       'order-transition:order-cancel:CANCELLED',
     );
@@ -1363,6 +1370,11 @@ describe('MVP 회차 주문 흐름 계약', () => {
   it('취소 저장 뒤 알림 예외가 나도 요청은 성공하고 상태·사유를 유지하며 알림을 다시 시도한다', async () => {
     const { firestore, records } = makeFirestore(
       seedRoundRecords({
+        'payments/order-notice-failure': {
+          id: 'order-notice-failure',
+          orderId: 'order-notice-failure',
+          status: 'CANCELLED',
+        },
         'orders/order-notice-failure': {
           id: 'order-notice-failure',
           storeId: 'store-round',
@@ -1755,9 +1767,8 @@ describe('MVP 회차 주문 흐름 계약', () => {
         },
       }),
     );
-    const { OperationsService } = require('../operations/operations.service');
-    const operations = new OperationsService(firestore, {}, {});
-    const service = new OrderChargesService(firestore, operations);
+    const issueWriter = new OperationIssueWriterService(firestore as never);
+    const service = new OrderChargesService(firestore, issueWriter);
 
     const first = await service.createRedeliveryFeeCharge({
       storeId: 'store-round',
@@ -1772,7 +1783,12 @@ describe('MVP 회차 주문 흐름 계약', () => {
       idempotencyKey: 'redelivery:order-1:retry',
     });
 
-    const chargeWrites = writes.filter((write) => write.path.startsWith('orderCharges/'));
+    // 다시 받아 간 때는 같은 청구에 그 시각만 남긴다.
+    const chargePaths = writes.map((write) => write.path).filter((p) => p.startsWith('orderCharges/'));
+    expect(new Set(chargePaths).size).toBe(1);
+    const chargeWrites = writes.filter(
+      (write) => write.path.startsWith('orderCharges/') && write.op === 'set',
+    );
     expect(chargeWrites).toHaveLength(1);
     expect(chargeWrites[0].data).toMatchObject({
       type: 'REDELIVERY_FEE',
@@ -1826,8 +1842,7 @@ describe('MVP 회차 주문 흐름 계약', () => {
         },
       }),
     );
-    const { OperationsService } = require('../operations/operations.service');
-    const service = new OrderChargesService(firestore, new OperationsService(firestore, {}, {}));
+    const service = new OrderChargesService(firestore, new OperationIssueWriterService(firestore as never));
 
     await expect(
       service.createRedeliveryFeeCharge({
@@ -1995,9 +2010,8 @@ describe('MVP 회차 주문 흐름 계약', () => {
         },
       }),
     );
-    const { OperationsService } = require('../operations/operations.service');
-    const operations = new OperationsService(firestore, {}, {});
-    const service = new OrderChargesService(firestore, operations);
+    const issueWriter = new OperationIssueWriterService(firestore as never);
+    const service = new OrderChargesService(firestore, issueWriter);
     await service.createRedeliveryFeeCharge({
       storeId: 'store-round',
       orderId: 'order-1',
@@ -2059,9 +2073,8 @@ describe('MVP 회차 주문 흐름 계약', () => {
         },
       }),
     );
-    const { OperationsService } = require('../operations/operations.service');
-    const operations = new OperationsService(firestore, {}, {});
-    const service = new OrderChargesService(firestore, operations);
+    const issueWriter = new OperationIssueWriterService(firestore as never);
+    const service = new OrderChargesService(firestore, issueWriter);
 
     await expect(
       service.createRedeliveryFeeCharge({
@@ -2091,9 +2104,8 @@ describe('MVP 회차 주문 흐름 계약', () => {
         },
       }),
     );
-    const { OperationsService } = require('../operations/operations.service');
-    const operations = new OperationsService(firestore, {}, {});
-    const service = new OrderChargesService(firestore, operations);
+    const issueWriter = new OperationIssueWriterService(firestore as never);
+    const service = new OrderChargesService(firestore, issueWriter);
 
     await expect(
       service.createRedeliveryFeeCharge({

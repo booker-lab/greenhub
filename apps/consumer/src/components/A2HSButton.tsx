@@ -29,7 +29,7 @@ export default function A2HSButton() {
   };
 
   return (
-    <Button type="button" className="flex h-[50px] w-full text-base" onClick={handleInstall}>
+    <Button type="button" className="flex min-h-[50px] w-full text-base" onClick={handleInstall}>
       홈 화면에 추가
     </Button>
   );

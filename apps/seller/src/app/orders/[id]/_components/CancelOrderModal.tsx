@@ -9,6 +9,7 @@ import {
 } from '@greenhub/ui/components/dialog';
 import { Textarea } from '@greenhub/ui/components/textarea';
 import { Button } from '../../../../components/Button';
+import { closeWhenIdle } from '../../../../components/dialog-close';
 
 interface CancelOrderModalProps {
   opened: boolean;
@@ -19,6 +20,8 @@ interface CancelOrderModalProps {
   onClose: () => void;
   onConfirm: () => void;
   title?: string;
+  /** 어느 주문인지(주문번호·주문자·상품). 다른 주문을 취소하는 실수를 막는다. */
+  target?: string;
   /** 사유 안내 아래에 덧붙일 설명(환불 금액·범위와 되돌릴 수 없음) */
   note?: string;
 }
@@ -36,21 +39,22 @@ export function CancelOrderModal({
   onClose,
   onConfirm,
   title = '주문 취소',
+  target,
   note,
 }: CancelOrderModalProps) {
   return (
-    <Dialog
-      open={opened}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
+    <Dialog open={opened} onOpenChange={closeWhenIdle(actionLoading, onClose)}>
       <DialogContent align="top" className="break-keep [overflow-wrap:anywhere]">
         <DialogHeader>
           <DialogTitle className="leading-[1.55] font-bold">{title}</DialogTitle>
         </DialogHeader>
         <DialogBody>
           <div className="flex flex-col gap-3">
+            {target && (
+              <p className={TEXT} style={{ fontWeight: 'var(--fw-bold)' }}>
+                {target}
+              </p>
+            )}
             <p
               className={TEXT}
               style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
@@ -75,6 +79,7 @@ export function CancelOrderModal({
               onChange={(e) => setCancelReason(e.target.value)}
               placeholder="취소 사유 입력 (최소 5자)"
               rows={3}
+              disabled={actionLoading}
               className="rounded-[8px]"
             />
             {cancelReason.length > 0 && cancelReason.trim().length < 5 && (
@@ -102,7 +107,12 @@ export function CancelOrderModal({
               >
                 {actionLoading ? '처리 중...' : '취소 확정'}
               </Button>
-              <Button onClick={onClose} variant="outline-gray" className="flex-1">
+              <Button
+                onClick={onClose}
+                disabled={actionLoading}
+                variant="outline-gray"
+                className="flex-1"
+              >
                 닫기
               </Button>
             </div>

@@ -2,10 +2,9 @@
 
 import { apiPathSegment } from '@greenhub/shared';
 import { cn } from '@greenhub/ui/lib/utils';
-import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { signOut, useSession } from 'next-auth/react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AppButton } from '@/components/app-button';
 import { text } from '@/components/look';
 import OrderCard, { type DriverListOrder, type OrderRowSelection } from '@/components/OrderCard';
@@ -38,6 +37,18 @@ import {
   summarizeBatchPickup,
 } from './_lib/batch-pickup';
 import {
+  AppLink,
+  InsideListProvider,
+  OpenOrderProvider,
+  pushInPlace,
+  replaceInPlace,
+  useAppRouter,
+  useInPlaceParams,
+  useOpenOrderClick,
+} from './_lib/in-place-navigation';
+import { openOrderHref, readOpenOrderId } from './_lib/in-place-path';
+import { OrderDetail } from './[orderId]/order-detail';
+import {
   dismissPendingPhoto,
   failStalePendingPhoto,
   runAllPendingPhotosNow,
@@ -52,6 +63,7 @@ import {
   pendingPhotoBannerTitle,
   pendingPhotoStaleOrderIds,
   pendingPhotoStatusMessage,
+  pendingPhotoUploadingOrderIds,
 } from './[orderId]/photo/pending-photo-policy';
 
 /** 한 번에 수거 고르기 행 상태. null이면 고르기 모드가 아니다. */
@@ -72,9 +84,11 @@ const REVALIDATE_COALESCE_MS = 1_500;
 
 export default function BoardClient() {
   const searchParams = useSearchParams();
-  const router = useRouter();
+  const router = useAppRouter();
   const { data: session, status: sessionStatus } = useSession();
   const tab = searchParams.get('tab') ?? 'preparing';
+  // 앱 안에서 연 주문 상세·촬영 화면(주소로 안다). 이 화면은 떠 있는 채로 목록 대신 상세를 그린다.
+  const openOrderId = readOpenOrderId(useInPlaceParams());
 
   const [preparing, setPreparing] = useState<DriverListOrder[]>([]);
   const [delivering, setDelivering] = useState<DriverListOrder[]>([]);
@@ -86,7 +100,7 @@ export default function BoardClient() {
   const [hasSuccessfulRead, setHasSuccessfulRead] = useState(false);
   const requestIdRef = useRef(0);
   const hasSuccessfulReadRef = useRef(false);
-  // user identity + role + access token scope가 바뀌면 이전 scope의
+  // user identity + role scope가 바뀌면 이전 scope의
   // protected rows를 새 fetch 완료 전에 동기적으로 제거한다.
   const listScopeRef = useRef<string | null>(null);
   // 오늘 완료 수(GET /driver/summary). 조회 실패·필드 없음이면 null이고 진행 줄의 그 부분만 숨긴다.
@@ -113,6 +127,10 @@ export default function BoardClient() {
         token: session.user.accessToken,
       })
     : '__no_token__';
+
+  // 한 번에 수거를 보내는 동안 토큰이 갱신되면 남은 주문은 새 토큰으로 보낸다.
+  const liveTokenRef = useRef<string | null>(null);
+  liveTokenRef.current = session?.user.accessToken ?? null;
 
   // 화면을 떠나면 진행 중인 한 번에 수거의 남은 요청을 보내지 않는다.
   useEffect(() => {
@@ -156,6 +174,25 @@ export default function BoardClient() {
     };
   }, []);
 
+  // 목록에서 주문을 연다. 목록과 받아 둔 주문은 그대로 두므로 신호가 없어도 열리고 돌아온다.
+  const listScrollRef = useRef(0);
+  const openOrder = (orderId: string) => {
+    listScrollRef.current = window.scrollY;
+    pushInPlace(openOrderHref(window.location.href, orderId));
+  };
+  // 열면 상세 맨 위부터, 닫으면 보던 자리에서 목록을 다시 읽는다(실패하면 받아 둔 목록이 남는다).
+  const wasOrderOpenRef = useRef(false);
+  useLayoutEffect(() => {
+    if (openOrderId !== null) {
+      wasOrderOpenRef.current = true;
+      window.scrollTo(0, 0);
+    } else if (wasOrderOpenRef.current) {
+      wasOrderOpenRef.current = false;
+      window.scrollTo(0, listScrollRef.current);
+      setReloadKey((key) => key + 1);
+    }
+  }, [openOrderId]);
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: reloadKey is an intentional manual-refresh trigger for the error-state retry button
   useEffect(() => {
     if (sessionStatus === 'loading') return;
@@ -185,7 +222,7 @@ export default function BoardClient() {
       token,
     });
     if (listScopeRef.current !== nextScope) {
-      // user/token scope 변경: 새 fetch 완료를 기다리지 않고 이전 scope의
+      // user/role scope 변경: 새 fetch 완료를 기다리지 않고 이전 scope의
       // protected rows·성공 기록·error/freshness를 동기적으로 제거한다.
       // 진행 중이던 이전 scope read는 sequence 무효화로 덮어쓰기를 막는다.
       requestIdRef.current += 1;
@@ -306,12 +343,15 @@ export default function BoardClient() {
       pendingUnlisted.push(entry);
     }
   }
+  // 이미 찍어 사진이 올라가기를 기다리는 주문은 다녀온 곳이라 "다음 배송지"에서 빼고 따로 묶는다(지도 탭도 같다).
+  const uploadingIds = pendingPhotoUploadingOrderIds(pendingPhotos.entries);
   const pendingBannerVisible = !loading && !authRequired && pendingUnlisted.length > 0;
 
   // 대기열이 사진을 올려 완료로 수렴하면 목록을 다시 읽는다(그 주문은 배송 중에서 빠진다).
   useEffect(() => subscribePendingPhotoCompleted(() => setReloadKey((key) => key + 1)), []);
 
-  // 최신 목록이 대기 사진의 주문을 보류·수거 대기로 보이면 그 예전 사진을 멈춘다(사진 바이트 삭제).
+  // 목록이 대기 사진의 주문을 보류·수거 대기로 보이면 실행기가 그 주문을 서버에서 다시 읽어, 정말 그러면 예전 사진을
+  // 멈춘다(사진 바이트 삭제). 상세를 앱 안에서 연 동안 뒤에 남은 목록은 사진을 찍기 전에 읽은 것일 수 있다.
   // 다시 배송 중이 되어도 그 사진이 새 배송을 완료하지 않게 한다. 보내는 중이면 실행기가 건드리지 않는다.
   const staleListSettled =
     hasSuccessfulRead && !authRequired && error === null && !loading && !refreshing;
@@ -396,7 +436,7 @@ export default function BoardClient() {
         send: (order) =>
           apiFetch(
             `/stores/${apiPathSegment(order.storeId)}/orders/${apiPathSegment(order.id)}/status`,
-            token,
+            liveTokenRef.current ?? token,
             { method: 'PATCH', body: JSON.stringify({ status: BATCH_PICKUP_TARGET_STATUS }) },
           ),
         onProgress: (done) => {
@@ -426,7 +466,7 @@ export default function BoardClient() {
       setBatchMode(false);
       setSelectedIds(new Set());
       // 시작한 주문이 있으면 이제 볼 곳은 배송 중 탭이다. 결과 요약은 탭과 관계없이 목록 위에 보인다.
-      if (summary.started > 0) router.replace('/board?tab=delivering');
+      if (summary.started > 0) replaceInPlace('/board?tab=delivering');
       // 결과는 목록을 다시 읽어 확인한다(시작한 주문은 배송 중 탭으로 옮겨 간다).
       retry();
     } finally {
@@ -436,6 +476,18 @@ export default function BoardClient() {
         setBatchProgress(null);
       }
     }
+  }
+
+  if (openOrderId !== null) {
+    return (
+      <InsideListProvider value={true}>
+        <OrderDetail
+          key={openOrderId}
+          orderId={openOrderId}
+          listOrder={[...preparing, ...delivering].find((order) => order.id === openOrderId)}
+        />
+      </InsideListProvider>
+    );
   }
 
   return (
@@ -481,6 +533,7 @@ export default function BoardClient() {
           <DeliveryProgress
             preparing={preparing}
             delivering={delivering}
+            uploadingIds={uploadingIds}
             completedToday={completedToday}
           />
         )}
@@ -496,7 +549,8 @@ export default function BoardClient() {
               key={key}
               aria-pressed={tab === key}
               className="flex min-h-12 flex-1 cursor-pointer appearance-none items-center justify-center border-0 bg-transparent p-0 text-inherit no-underline"
-              onClick={() => router.replace(`/board?tab=${key}`)}
+              // 두 탭의 목록은 이미 받아 두었으므로 주소만 바꾼다. 신호가 없어도 바뀐다.
+              onClick={() => replaceInPlace(`/board?tab=${key}`)}
               style={{
                 fontSize: 'var(--font-size-md)',
                 fontWeight: tab === key ? 'var(--fw-bold)' : 'var(--fw-regular)',
@@ -516,14 +570,11 @@ export default function BoardClient() {
       </header>
 
       {/* 주문 목록 */}
+      <OpenOrderProvider value={openOrder}>
       <PendingPhotoBadgeProvider value={pendingBadges}>
         <main style={{ flex: 1, padding: '16px' }}>
           {pendingBannerVisible && session?.user.id && (
-            <PendingPhotoBanner
-              entries={pendingUnlisted}
-              userId={session.user.id}
-              now={pendingNow}
-            />
+            <PendingPhotoBanner entries={pendingUnlisted} now={pendingNow} />
           )}
           {batchReport && !authRequired && (
             <BatchSummaryPanel report={batchReport} onClose={() => setBatchReport(null)} />
@@ -598,6 +649,7 @@ export default function BoardClient() {
                   tab={tab}
                   batch={batchSelection}
                   initiallyExpanded={showAllDelivering}
+                  uploadingIds={uploadingIds}
                 />
               </div>
             )
@@ -668,11 +720,13 @@ export default function BoardClient() {
                 tab={tab}
                 batch={batchSelection}
                 initiallyExpanded={showAllDelivering}
+                uploadingIds={uploadingIds}
               />
             </div>
           )}
         </main>
       </PendingPhotoBadgeProvider>
+      </OpenOrderProvider>
 
       {/* 한 번에 수거: 고른 주문 수를 이름에 쓴 주요 버튼 하나를 하단 바 위에 고정한다(상세 주요 버튼과 같은 자리·크기). */}
       {batchBarVisible && (
@@ -815,14 +869,13 @@ const messageStyle = {
  */
 function PendingPhotoBanner({
   entries,
-  userId,
   now,
 }: {
   entries: PendingPhotoSummary[];
-  userId: string;
   now: number;
 }) {
   const [running, setRunning] = useState(false);
+  const openOrder = useOpenOrderClick();
   const waiting = entries.filter((entry) => entry.state !== 'failed');
   const failed = entries.filter((entry) => entry.state === 'failed');
   return (
@@ -868,9 +921,10 @@ function PendingPhotoBanner({
             {pendingPhotoStatusMessage(entry, now)}
           </p>
           <div className="flex flex-wrap items-center gap-4">
-            <Link
+            <AppLink
               href={`/board/${encodeURIComponent(entry.orderId)}`}
               prefetch={false}
+              onClick={(event) => openOrder(event, entry.orderId)}
               className="inline-flex min-h-11 items-center underline underline-offset-4"
               style={{
                 fontSize: 'var(--font-size-md)',
@@ -879,8 +933,8 @@ function PendingPhotoBanner({
               }}
             >
               주문 보기
-            </Link>
-            <TextButton onClick={() => void dismissPendingPhoto(userId, entry.orderId)}>
+            </AppLink>
+            <TextButton onClick={() => void dismissPendingPhoto(entry)}>
               확인했어요
             </TextButton>
           </div>
@@ -931,6 +985,7 @@ function OrderList({
   tab,
   batch = null,
   initiallyExpanded = false,
+  uploadingIds,
 }: {
   orders: DriverListOrder[];
   tab: string;
@@ -938,6 +993,8 @@ function OrderList({
   batch?: BatchSelection | null;
   /** 처음부터 모든 행을 보인다. */
   initiallyExpanded?: boolean;
+  /** 문 앞 사진이 올라가기를 기다리는 주문 ID. */
+  uploadingIds: ReadonlySet<string>;
 }) {
   const [expanded, setExpanded] = useState(initiallyExpanded);
   // 고르기 모드는 배송일마다 묶고 모든 행을 보인다. 미리 고른 주문이 "더 보기" 뒤에 가려지지 않게 한다.
@@ -987,18 +1044,19 @@ function OrderList({
   }
 
   // 배송 중 탭에서는 보류가 아닌 첫 배송지를 "다음 배송지"로 크게 보인다. 순서는 목록 응답 순서다.
-  // 보류 주문이 있으면 "배송할 주문"과 "보류" 묶음으로 나누고, 보류 묶음은 첫 화면 행 수를 따로 센다.
-  const delivering = tab === 'delivering' ? groupDeliveringOrders(orders) : null;
+  // 사진이 올라가기를 기다리거나 보류된 주문이 있으면 "배송할 주문"·"사진 올리는 중"·"보류"로 나누고, 뒤 두 묶음은 첫 화면 행 수를 따로 센다.
+  const delivering = tab === 'delivering' ? groupDeliveringOrders(orders, uploadingIds) : null;
   if (delivering) {
     const shown = expanded
       ? { ...delivering, hidden: 0 }
       : takeDeliveringFirstScreen(delivering, FIRST_SCREEN_ROWS);
     const nextCard = shown.next && <OrderCard order={shown.next} tab={tab} variant="next" />;
     const toDeliverTotal = delivering.rest.length + (delivering.next ? 1 : 0);
-    if (delivering.held.length > 0) {
+    if (delivering.held.length > 0 || delivering.uploading.length > 0) {
       // 더 보기는 가려진 행이 있는 묶음 끝에 그 묶음의 가려진 수로 둔다. 보류 묶음 밑에 두면 누른 뒤
       // 위쪽 "배송할 주문"에 행이 늘어 어디가 펼쳐졌는지 찾아야 한다.
       const restHidden = delivering.rest.length - shown.rest.length;
+      const uploadingHidden = delivering.uploading.length - shown.uploading.length;
       const heldHidden = delivering.held.length - shown.held.length;
       return (
         <>
@@ -1012,13 +1070,25 @@ function OrderList({
               footer={<ShowMoreButton hidden={restHidden} onClick={() => setExpanded(true)} />}
             />
           )}
-          <OrderGroup
-            title="보류"
-            total={delivering.held.length}
-            orders={shown.held}
-            tab={tab}
-            footer={<ShowMoreButton hidden={heldHidden} onClick={() => setExpanded(true)} />}
-          />
+          {delivering.uploading.length > 0 && (
+            <OrderGroup
+              title="사진 올리는 중"
+              hint="이미 다녀온 곳이에요. 사진이 올라가면 배송이 끝나요."
+              total={delivering.uploading.length}
+              orders={shown.uploading}
+              tab={tab}
+              footer={<ShowMoreButton hidden={uploadingHidden} onClick={() => setExpanded(true)} />}
+            />
+          )}
+          {delivering.held.length > 0 && (
+            <OrderGroup
+              title="보류"
+              total={delivering.held.length}
+              orders={shown.held}
+              tab={tab}
+              footer={<ShowMoreButton hidden={heldHidden} onClick={() => setExpanded(true)} />}
+            />
+          )}
         </>
       );
     }
@@ -1185,14 +1255,20 @@ function ShowMoreButton({ hidden, onClick }: { hidden: number; onClick: () => vo
 function DeliveryProgress({
   preparing,
   delivering,
+  uploadingIds,
   completedToday,
 }: {
   preparing: DriverListOrder[];
   delivering: DriverListOrder[];
+  /** 문 앞 사진이 올라가기를 기다리는 주문 ID. 남은 배송에서 빼고 따로 센다. */
+  uploadingIds: ReadonlySet<string>;
   completedToday: number | null;
 }) {
   const held = delivering.filter((order) => order.status === 'DELIVERY_HELD').length;
-  const toDeliver = delivering.length - held;
+  const uploading = delivering.filter(
+    (order) => order.status === 'DELIVERING' && uploadingIds.has(order.id),
+  ).length;
+  const toDeliver = delivering.length - held - uploading;
   // 배정 여부를 알면 수거는 내 주문만 세고, 아무도 맡지 않은 주문은 따로 센다.
   const preparingGroups = groupPreparingOrders(preparing);
   // 점 띠에는 내 수거만 그린다. 배정 여부를 모르는 이전 응답이면 예전처럼 수거 대기 전체를 그린다.
@@ -1232,6 +1308,12 @@ function DeliveryProgress({
         }}
       >
         <span className="whitespace-nowrap">남은 배송 {toDeliver}곳</span>
+        {uploading > 0 && (
+          <>
+            {' · '}
+            <span className="whitespace-nowrap">사진 올리는 중 {uploading}곳</span>
+          </>
+        )}
         {held > 0 && (
           <>
             {' · '}
@@ -1257,7 +1339,7 @@ function DeliveryProgress({
           <>
             {' · '}
             {/* 손님 문의에 답할 때 오늘 마친 배송·사진을 다시 보는 화면으로 간다. 0곳이면 볼 것이 없어 글자만 둔다. */}
-            <Link
+            <AppLink
               href="/board/completed"
               prefetch={false}
               // 글줄 높이는 그대로 두고 위아래 여백으로 누를 자리만 넓힌다(인라인 요소의 세로 여백은 줄을 밀지 않는다).
@@ -1265,7 +1347,7 @@ function DeliveryProgress({
               style={{ color: 'var(--color-text)', fontWeight: 'var(--fw-bold)' }}
             >
               오늘 완료 {completedToday}곳
-            </Link>
+            </AppLink>
           </>
         )}
         {completedToday === 0 && (

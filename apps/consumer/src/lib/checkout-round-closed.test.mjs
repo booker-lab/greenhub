@@ -32,7 +32,8 @@ new Function(
 );
 const {
   ROUND_ORDER_CLOSED_MESSAGE,
-  isCheckoutRoundClosed,
+  checkoutRoundBlock,
+  isPendingItemLimitMessage,
   isRoundOrderClosedRejection,
   msUntilRoundOrderClose,
 } = closedModule.exports;
@@ -110,6 +111,39 @@ test('마감으로 보는 문구는 API 회차 주문 창 계약에 실제로 �
   }
 });
 
+test('1인 상한 거절은 결제 대기 수량이 섞였을 때만 내 주문이 잡은 것으로 본다(API 문구 그대로)', async () => {
+  const capacitySource = await readFile(
+    new URL('../../../api/src/orders/order-capacity.service.ts', import.meta.url),
+    'utf8',
+  );
+  // 문구를 만드는 함수와 그 함수가 부르는 것(길이 상한, 상품명 줄이기, 문장)을 함께 떼어 낸다.
+  const start = capacitySource.indexOf('const CUSTOMER_MESSAGE_MAX_LENGTH');
+  const last = capacitySource.indexOf('function describePerCustomerItemLimit(', start);
+  const end = capacitySource.indexOf('\n}\n', last) + 2;
+  assert.ok(start >= 0 && last > start && end > last, 'API의 1인 상한 문구 함수');
+  // API가 실제로 만드는 문장으로 확인한다. API 문구가 바뀌면 이 시험이 깨진다.
+  const limitMessage = new Function(
+    `${transpile(capacitySource.slice(start, end))}\nreturn perCustomerItemLimitMessage;`,
+  )();
+  for (const owned of [
+    { held: 3, paid: 0 },
+    { held: 3, paid: 2 },
+  ]) {
+    assert.equal(isPendingItemLimitMessage(limitMessage('호접란', 5, owned)), true);
+  }
+  for (const owned of [
+    { held: 0, paid: 0 },
+    { held: 0, paid: 3 },
+  ]) {
+    assert.equal(isPendingItemLimitMessage(limitMessage('호접란', 5, owned)), false);
+  }
+  // 상품명이 길어 줄어든 문장도 내 주문이 잡은 것으로 알아본다.
+  const long = limitMessage('가'.repeat(120), 5, { held: 3, paid: 0 });
+  assert.ok(long.length <= 160 && long.includes('…'));
+  assert.equal(isPendingItemLimitMessage(long), true);
+  assert.equal(isPendingItemLimitMessage(undefined), false);
+});
+
 test('주문 마감 시각까지 남은 시간을 타이머로 걸 수 있을 때만 돌려준다', () => {
   assert.equal(msUntilRoundOrderClose(CLOSE_AT, CLOSE_AT_MS - 60_000), 60_000);
   assert.equal(msUntilRoundOrderClose(CLOSE_AT, CLOSE_AT_MS - 1), 1);
@@ -125,44 +159,44 @@ test('주문 마감 시각까지 남은 시간을 타이머로 걸 수 있을 �
 test('마감 거절 응답이나 지나간 마감 시각·닫힌 상태면 마감 안내를 보인다', () => {
   const base = { round: openRound, closedByOrderResponse: false, paymentInFlight: false };
 
-  assert.equal(isCheckoutRoundClosed({ ...base, nowMillis: CLOSE_AT_MS - 1 }), false);
-  assert.equal(isCheckoutRoundClosed({ ...base, nowMillis: CLOSE_AT_MS }), true);
+  assert.equal(checkoutRoundBlock({ ...base, nowMillis: CLOSE_AT_MS - 1 }), null);
+  assert.equal(checkoutRoundBlock({ ...base, nowMillis: CLOSE_AT_MS }), 'closed');
   assert.equal(
-    isCheckoutRoundClosed({ ...base, nowMillis: CLOSE_AT_MS - 1, closedByOrderResponse: true }),
-    true,
+    checkoutRoundBlock({ ...base, nowMillis: CLOSE_AT_MS - 1, closedByOrderResponse: true }),
+    'closed',
   );
   for (const status of ['CLOSED', 'COMPLETED', 'CANCELLED']) {
     assert.equal(
-      isCheckoutRoundClosed({
+      checkoutRoundBlock({
         ...base,
         round: { ...openRound, status },
         nowMillis: CLOSE_AT_MS - 1,
       }),
-      true,
+      'closed',
       status,
     );
   }
   // 회차를 아직 모르면 일정으로는 판정하지 않고 거절 응답만 본다.
-  assert.equal(isCheckoutRoundClosed({ ...base, round: null, nowMillis: CLOSE_AT_MS }), false);
+  assert.equal(checkoutRoundBlock({ ...base, round: null, nowMillis: CLOSE_AT_MS }), null);
   assert.equal(
-    isCheckoutRoundClosed({
+    checkoutRoundBlock({
       ...base,
       round: null,
       nowMillis: CLOSE_AT_MS,
       closedByOrderResponse: true,
     }),
-    true,
+    'closed',
   );
 });
 
 test('주문 생성·결제창이 진행 중이면 마감 안내로 바꾸지 않고 결과를 기다린다', () => {
   assert.equal(
-    isCheckoutRoundClosed({
+    checkoutRoundBlock({
       round: openRound,
       nowMillis: CLOSE_AT_MS + 1,
       closedByOrderResponse: true,
       paymentInFlight: true,
     }),
-    false,
+    null,
   );
 });

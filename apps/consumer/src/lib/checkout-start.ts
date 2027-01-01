@@ -1,5 +1,6 @@
 import type { CartItem } from '@/hooks/useCart';
 import { clearCheckoutDraft, readCheckoutDraftStorage } from '@/lib/payment-checkout-draft';
+import { randomUuid } from '@/lib/random-uuid';
 
 /** 손님이 아는 주문과, 그때의 결제 상태. 결제 대기로 확인한 주문이 그 뒤 결제되면 서버가 다시 알려 준다. */
 export interface AcknowledgedOrder {
@@ -27,7 +28,7 @@ export const CHECKOUT_START_STORAGE_KEY = 'greenhub_checkout_start';
 const MAX_ACKNOWLEDGED_ORDERS = 100;
 
 function newStart(acknowledgedOrders: AcknowledgedOrder[] = []): CheckoutStart {
-  return { id: crypto.randomUUID(), acknowledgedOrders, orderId: null };
+  return { id: randomUuid(), acknowledgedOrders, orderId: null };
 }
 
 function isAcknowledgedOrder(value: unknown): value is AcknowledgedOrder {

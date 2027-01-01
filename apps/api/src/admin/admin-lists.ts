@@ -1,11 +1,12 @@
 import { BadRequestException } from '@nestjs/common';
+import { DOCUMENT_ID_PATTERN } from '../common/document-id';
 import type { FirestoreService } from '../firestore/firestore.service';
 
 // 관리자 목록 응답(판매자·주문·기사)의 허용 필드와 이어받기(커서) 규칙.
 // 저장 문서를 통째로 내려주지 않고 화면이 쓰는 필드만 고른다(배송지·세션·정산 계좌 등 제외).
 
 /** 이어받기 위치 = 앞 응답의 마지막 문서 id. 경로 구분자는 받지 않는다. */
-export const ADMIN_LIST_CURSOR_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+export const ADMIN_LIST_CURSOR_PATTERN = DOCUMENT_ID_PATTERN;
 export const ADMIN_LIST_CURSOR_MESSAGE = 'cursor 값이 올바르지 않습니다';
 
 export const ADMIN_ORDER_LIST_DEFAULT_LIMIT = 50;

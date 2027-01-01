@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { CreateSaleRoundInput } from '@/hooks/useSaleRounds';
 import {
   buildSaleRoundItemInputs,
+  isSaveConflict,
   parseKstDateTimeInput,
   roundEditLockNotice,
   toKstDateTimeInput,
@@ -259,5 +260,16 @@ describe('roundEditLockNotice', () => {
     expect(roundEditLockNotice('2026-02-30T09:00')).toBe(
       '주문 시작 이후에는 회차 내용·가격을 고칠 수 없어요.',
     );
+  });
+});
+
+describe('저장 거절(409) 구분', () => {
+  it('서버가 409로 거절한 저장만 새로 불러오기를 권한다', () => {
+    expect(isSaveConflict(Object.assign(new Error('다른 곳에서 바뀌었어요.'), { status: 409 }))).toBe(
+      true,
+    );
+    expect(isSaveConflict(Object.assign(new Error('입력 오류'), { status: 400 }))).toBe(false);
+    expect(isSaveConflict(new TypeError('Failed to fetch'))).toBe(false);
+    expect(isSaveConflict(undefined)).toBe(false);
   });
 });

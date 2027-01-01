@@ -1,7 +1,7 @@
 'use client';
 
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { AppLink } from '@/app/board/_lib/in-place-navigation';
 import { text } from './look';
 
 const TABS = [
@@ -92,7 +92,7 @@ export default function BottomNav() {
         {TABS.map((tab) => {
           const active = pathname.startsWith(tab.href);
           return (
-            <Link
+            <AppLink
               key={tab.href}
               href={tab.href}
               aria-current={active ? 'page' : undefined}
@@ -111,7 +111,7 @@ export default function BottomNav() {
                   {tab.label}
                 </p>
               </div>
-            </Link>
+            </AppLink>
           );
         })}
       </div>

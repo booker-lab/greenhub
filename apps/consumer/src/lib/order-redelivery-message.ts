@@ -24,6 +24,11 @@ export const REDELIVERY_PAYMENT_NOT_STARTED_MESSAGE =
 export const REDELIVERY_PAYMENT_NEEDS_SUPPORT_MESSAGE =
   '재배송비 결제 상태를 확인하지 못했어요. 아래 고객센터로 문의해 주세요.';
 
+/** 화면을 열어 둔 사이 재배송비 금액이 바뀌었을 때. 결제창은 열지 않았다. */
+export function redeliveryFeeChangedMessage(amount: number): string {
+  return `재배송비가 ${amount.toLocaleString('ko-KR')}원으로 바뀌었어요. 금액을 확인하고 다시 눌러 주세요.`;
+}
+
 /** 재배송비 결제창 실패 응답을 고객 문구로 바꾼다. 원문 코드·메시지는 돌려주지 않는다. */
 export function redeliveryPaymentFailureMessage(failure: PaymentFailureInput): string {
   return paymentFailureMessage(failure) === PAYMENT_CANCELED_MESSAGE

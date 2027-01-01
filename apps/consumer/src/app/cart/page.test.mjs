@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import ts from 'typescript';
+import { createSourceLoader } from '../../test-support/load-source.mjs';
 
 const source = await readFile(new URL('./page.tsx', import.meta.url), 'utf8');
 const testableSource = `${source}
@@ -45,7 +46,19 @@ const requireForTest = (specifier) => {
         typeof item?.roundItemId === 'string' &&
         item.roundPrice === item.price,
       useCart: () => ({ items: [] }),
+      useCartReady: () => true,
     };
+  }
+  if (specifier === '@/hooks/usePendingRoundOrder') {
+    return { usePendingRoundOrder: () => ({ checking: false, order: null }) };
+  }
+  if (
+    specifier === '@/lib/checkout-purchase' ||
+    specifier === '@/lib/load-error-message' ||
+    specifier === '@/lib/pending-round-order' ||
+    specifier === '@/lib/order-payment-resume'
+  ) {
+    return createSourceLoader()(specifier);
   }
   if (specifier === '@/lib/cartValidation') {
     return {
@@ -60,6 +73,7 @@ const requireForTest = (specifier) => {
   if (specifier === '@/components/benchmark/CartExtras') {
     return {};
   }
+  if (specifier === '@/lib/fixed-bar-height') return {};
   if (specifier === '@/lib/api-base-url') {
     return { getApiBaseUrl: () => 'http://localhost:3000' };
   }
@@ -75,10 +89,14 @@ const requireForTest = (specifier) => {
     specifier === '@/components/DeadlineStrip' ||
     specifier === '@/components/EmptyStateIcon' ||
     specifier === '@/components/PageFrame' ||
+    specifier === '@/components/RoundFullNotice' ||
     specifier === 'lucide-react' ||
     specifier === '@/hooks/useSaleRounds' ||
     specifier === '@/lib/checkout-start' ||
-    specifier === '@/lib/round-schedule-label'
+    specifier === '@/lib/ended-round' ||
+    specifier === '@/lib/ended-round-cart' ||
+    specifier === '@/lib/round-schedule-label' ||
+    specifier === '@/lib/session-login'
   ) {
     return {};
   }
@@ -256,7 +274,11 @@ test('해결 방법이 든 서버 안내는 그대로, 옵션 미선택은 상�
   ]) {
     assert.equal(reasonOf(message), message);
   }
-  for (const message of ['roundItems.0.quantity must not be greater than 99', '가'.repeat(200)]) {
+  for (const message of [
+    'roundItems.0.quantity must not be greater than 99',
+    '유효하지 않은 인증 토큰입니다.',
+    '가'.repeat(200),
+  ]) {
     assert.equal(reasonOf(message), '구매 가능 여부를 아직 확인하지 못했어요. 잠시 후 다시 시도해 주세요.');
   }
 });
@@ -309,7 +331,7 @@ test('내부 용어("서버")와 해결 방법이 함께 든 안내는 그 문�
   const body = source.slice(source.indexOf('function unavailableReason'));
   assert.ok(
     body.indexOf('ACTIONABLE_SERVER_REASON.test(actionable)') <
-      body.indexOf('INTERNAL_TERM.test(trimmed)'),
+      body.indexOf('hasInternalTerm(trimmed)'),
   );
 });
 
@@ -511,7 +533,8 @@ test('수량 1에서는 줄이기 버튼을 막아 확인 없이 상품이 빠�
   assert.match(minusButton, /disabled=\{item\.quantity <= 1\}/);
   assert.match(minusButton, /updateQuantity\(item\.productId, item\.quantity - 1\)/);
   // 삭제는 "삭제" 버튼(removeItem)으로만 한다.
-  assert.match(source, /onClick=\{\(\) => removeItem\(item\.productId\)\}/);
+  assert.match(source, /onClick=\{\(\) => \{\s*removedAt\.current = index;\s*removeItem\(item\.productId\);/);
+  assert.equal((source.match(/removeItem\(/g) ?? []).length, 1);
 });
 
 test('수량 변경은 마지막 수량만 검증하도록 요청을 잠시 미룬다', () => {
@@ -519,29 +542,33 @@ test('수량 변경은 마지막 수량만 검증하도록 요청을 잠시 미�
   assert.match(source, /clearTimeout\(timer\)/);
 });
 
-test('확인 요청이 실패한 상품이 있을 때만 "다시 확인"을 보이고, 확인하는 동안은 누를 수 없다', () => {
+test('확인에 실패했거나 자리가 풀리면 살 수 있는 상품이 있을 때만 "다시 확인"을 보이고, 확인하는 동안은 누를 수 없다', () => {
   const unverified = {
     status: 'unavailable',
     reason: '구매 가능 여부를 아직 확인하지 못했어요. 잠시 후 다시 시도해 주세요.',
   };
   const key = cartItemKey(roundItem);
-  assert.equal(validationRetryState({ status: 'ready', items: { [key]: unverified } }), 'ready');
+  const stateOf = (item, roundOrderClosed, status = 'ready') =>
+    validationRetryState({ status, items: item ? { [key]: item } : {} }, roundOrderClosed);
+  assert.equal(stateOf(unverified, false), 'ready');
+  assert.equal(stateOf(unverified, true), 'ready');
   // 다시 확인하는 동안은 앞선 실패 안내를 둔 채 버튼만 "확인 중"으로 막는다.
-  assert.equal(
-    validationRetryState({ status: 'loading', items: { [key]: unverified } }),
-    'checking',
-  );
-  // 실패가 아니거나 다시 확인해도 바뀌지 않는 사유(마감·로그인 필요)면 버튼을 두지 않는다.
+  assert.equal(stateOf(unverified, false, 'loading'), 'checking');
+  // 자리나 수량이 모자란 것은 회차가 끝나기 전까지만 다시 확인할 까닭이 있다.
+  for (const reason of ['판매가 마감됐어요.', '요청한 수량을 구매할 수 없어요.']) {
+    assert.equal(stateOf({ status: 'unavailable', reason }, false), 'ready');
+    assert.equal(stateOf({ status: 'unavailable', reason }, true), 'hidden');
+  }
+  // 실패가 아니거나 다시 확인해도 바뀌지 않는 사유면 버튼을 두지 않는다.
   for (const item of [
     { status: 'eligible', currentUnitPrice: 23000 },
     { status: 'price_changed', currentUnitPrice: 25000, reason: '가격이 바뀌어 확인이 필요해요.' },
-    { status: 'unavailable', reason: '판매가 마감됐어요.' },
     { status: 'unavailable', reason: '로그인 후 구매 가능 여부를 확인해 주세요.' },
   ]) {
-    assert.equal(validationRetryState({ status: 'ready', items: { [key]: item } }), 'hidden');
+    assert.equal(stateOf(item, false), 'hidden');
   }
-  assert.equal(validationRetryState({ status: 'loading', items: {} }), 'hidden');
-  assert.equal(validationRetryState({ status: 'idle', items: {} }), 'hidden');
+  assert.equal(stateOf(null, false, 'loading'), 'hidden');
+  assert.equal(stateOf(null, false, 'idle'), 'hidden');
 });
 
 test('"다시 확인"은 같은 확인을 바로 다시 실행하고, 확인 중에는 다시 보내지 않는다', () => {

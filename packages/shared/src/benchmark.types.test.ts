@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   PRODUCT_NOTICE_DEFAULT_CERTIFICATION,
-  PRODUCT_NOTICE_DEFAULT_ORIGIN,
   PRODUCT_NOTICE_FIELDS,
   PRODUCT_PHOTO_KIND_LABELS,
   PRODUCT_PHOTO_KINDS,
+  defaultNoticeOrigin,
   optionStockRemaining,
   resolvePhotoByKind,
   resolveProductNotice,
 } from './benchmark.types.js';
 
-const fallback = { itemName: '호접란 빅립', producer: '디어 오키드', csPhone: '010-0000-0000' };
+const fallback = { itemName: '호접란 빅립', category: 'orchid', producer: '디어 오키드', csPhone: '010-0000-0000' };
 
 describe('상품정보제공고시 공통 계약', () => {
   it('기타 재화 고시 항목 다섯 개를 정해진 순서로 둔다', () => {
@@ -26,12 +26,21 @@ describe('상품정보제공고시 공통 계약', () => {
   it('값이 없으면 상품·매장·사업자 정보와 고정 기본값으로 채운다', () => {
     expect(resolveProductNotice(undefined, fallback)).toEqual({
       itemName: '호접란 빅립',
-      origin: PRODUCT_NOTICE_DEFAULT_ORIGIN,
+      origin: '국내 재배',
       producer: '디어 오키드',
       certification: PRODUCT_NOTICE_DEFAULT_CERTIFICATION,
       csPhone: '010-0000-0000',
     });
-    expect(PRODUCT_NOTICE_DEFAULT_ORIGIN).toBe('국내산(경기도 이천)');
+  });
+
+  it('원산지 기본값은 식물 분류에만 있고, 식물로 가를 수 없으면 비워 둔다', () => {
+    for (const category of ['cut_flower', 'orchid', 'foliage']) {
+      expect(defaultNoticeOrigin(category)).toBe('국내 재배');
+    }
+    expect(defaultNoticeOrigin('supplies')).toBe('');
+    expect(defaultNoticeOrigin(undefined)).toBe('');
+    expect(resolveProductNotice(undefined, { ...fallback, category: 'supplies' }).origin).toBe('');
+    expect(resolveProductNotice({ origin: '중국' }, { ...fallback, category: 'supplies' }).origin).toBe('중국');
   });
 
   it('판매자가 쓴 값은 앞뒤 공백만 걷고 그대로 쓰며, 공백뿐인 칸은 기본값으로 본다', () => {

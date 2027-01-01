@@ -1,15 +1,19 @@
 /**
- * 회차 체크아웃 입력값(배송지·연락처·요청사항·포장 라벨)을 탭 저장소에 잠시 남긴다.
+ * 회차 체크아웃 입력값(배송지·연락처·요청사항·포장 라벨·택 문구)을 탭 저장소에 잠시 남긴다.
  *
  * 결제사 화면에서 뒤로 오거나 실패 화면의 "다시 결제하기"로 돌아오면 체크아웃이 새로 그려져
  * 고쳐 쓴 연락처·요청사항이 초기화됐다(C-05). 입력이 바뀔 때마다 저장하고 다시 열리면 복원한다.
  *
  * - 개인정보라 탭 범위인 sessionStorage에만 둔다(기기에 오래 남는 저장소는 쓰지 않는다).
  * - 같은 장바구니(회차·회차 상품)로 다시 열 때만 복원하고, 오래된 기록은 버린다.
+ *   택 문구도 같다. 다른 장바구니에 적은 글이 미리 채워져 새겨지는 것이 다시 적는 불편보다 나쁘다.
  * - 기록에 저장한 계정을 남겨, 같은 탭에서 다른 계정으로 바뀌면 복원하지 않고 지운다.
  *   로그아웃·세션 만료가 탭 저장소를 비우지 않아도 다른 사람의 배송지·연락처가 보이지 않게 한다.
  * - 결제가 성공하면 지운다. 확인 체크는 결제 직전에 다시 확인해야 하므로 남기지 않는다.
  */
+
+import type { TagText } from '@greenhub/shared';
+import type { TagTextInput } from '@/lib/tag-text-fields';
 
 export const CHECKOUT_DRAFT_STORAGE_KEY = 'greenhub_checkout_draft';
 // 계정을 남기기 전(버전 1) 기록은 누구 것인지 알 수 없어 복원하지 않는다.
@@ -23,6 +27,8 @@ export interface CheckoutDraft {
   deliveryPhone: string;
   requestNote: string;
   packageLabel: { enabled: boolean; text: string };
+  /** 택에 새길 글. 문구 택을 고른 상품이 있을 때만 있다. */
+  tagTexts?: TagTextInput;
 }
 
 interface CheckoutDraftStorage {
@@ -56,8 +62,36 @@ function isEmptyDraft(draft: CheckoutDraft): boolean {
     !draft.deliveryPhone &&
     !draft.requestNote &&
     !draft.packageLabel.enabled &&
-    !draft.packageLabel.text
+    !draft.packageLabel.text &&
+    ![draft.tagTexts?.shared, ...Object.values(draft.tagTexts?.pots ?? {}).flat()].some(
+      (text) => text?.main || text?.sub,
+    )
   );
+}
+
+function isTagText(value: unknown): value is TagText {
+  return isRecord(value) && isText(value.main) && isText(value.sub);
+}
+
+/** 택 문구를 읽는다. 칸이 없거나 읽을 수 없으면 undefined이고, 나머지 입력값은 그대로 살린다. */
+function readTagTexts(value: unknown): TagTextInput | undefined {
+  if (!isRecord(value) || typeof value.sameForAll !== 'boolean' || !isRecord(value.pots)) {
+    return undefined;
+  }
+  const pots: Array<[string, TagText[]]> = [];
+  for (const [roundItemId, texts] of Object.entries(value.pots)) {
+    if (!Array.isArray(texts) || !texts.every(isTagText)) return undefined;
+    pots.push([roundItemId, texts.map(({ main, sub }) => ({ main, sub }))]);
+  }
+  const { sameForAll, shared, sharedFor } = value;
+  if (shared === undefined) return { sameForAll, pots: Object.fromEntries(pots) };
+  if (!isTagText(shared) || !Array.isArray(sharedFor) || !sharedFor.every(isText)) return undefined;
+  return {
+    sameForAll,
+    shared: { main: shared.main, sub: shared.sub },
+    sharedFor: [...sharedFor],
+    pots: Object.fromEntries(pots),
+  };
 }
 
 function readDraftFields(value: Record<string, unknown>): CheckoutDraft | null {
@@ -75,6 +109,7 @@ function readDraftFields(value: Record<string, unknown>): CheckoutDraft | null {
   ) {
     return null;
   }
+  const tagTexts = readTagTexts(value.tagTexts);
   return {
     address: {
       address: address.address,
@@ -84,6 +119,7 @@ function readDraftFields(value: Record<string, unknown>): CheckoutDraft | null {
     deliveryPhone,
     requestNote,
     packageLabel: { enabled: packageLabel.enabled, text: packageLabel.text },
+    ...(tagTexts ? { tagTexts } : {}),
   };
 }
 
@@ -168,6 +204,21 @@ export function loadCheckoutDraft(
     return draft;
   } catch {
     return null;
+  }
+}
+
+/**
+ * 적던 택 문구만 지운다. 결제가 끝난 주문이면 어느 화면에서 끝났든 부른다(lib/paid-checkout-cleanup).
+ * 같은 상품을 또 살 때 앞 주문의 글이 미리 채워져 새겨지지 않게 한다. 배송지 등 나머지는 그대로 둔다.
+ */
+export function clearDraftTagTexts(storage: CheckoutDraftStorage | null): void {
+  try {
+    const value: unknown = JSON.parse(storage?.getItem(CHECKOUT_DRAFT_STORAGE_KEY) ?? 'null');
+    if (!isRecord(value) || !('tagTexts' in value)) return;
+    const { tagTexts: _omit, ...rest } = value;
+    storage?.setItem(CHECKOUT_DRAFT_STORAGE_KEY, JSON.stringify(rest));
+  } catch {
+    // 저장소가 막혀도 결제 완료 처리는 막지 않는다.
   }
 }
 

@@ -6,6 +6,20 @@ export const CONNECTION_UNSTABLE_MESSAGE = '연결이 불안정해요. 잠시 �
 // Firefox "NetworkError when attempting to fetch resource.", Node "fetch failed".
 const NETWORK_FAILURE = /failed to fetch|load failed|networkerror|network ?error|network request failed|fetch failed/i;
 
+const HANGUL = /[가-힣]/;
+// 서버 안쪽 사정을 말하는 낱말. 이런 말이 든 문장은 손님이 읽어도 할 일을 알 수 없다.
+const INTERNAL_TERM = /서버|토큰|세션|식별자|결제 시도 ID/;
+
+/** 서버가 준 글이 손님에게 그대로 보일 수 없는 내부 말인지. */
+export function hasInternalTerm(text: string): boolean {
+  return INTERNAL_TERM.test(text);
+}
+
+/** 서버가 준 안내를 화면에 그대로 보여도 되는지: 한국어 문장이고 내부 말이 없다. */
+export function isCustomerServerMessage(message: unknown): message is string {
+  return typeof message === 'string' && HANGUL.test(message) && !hasInternalTerm(message);
+}
+
 function readMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   return typeof error === 'string' ? error : '';

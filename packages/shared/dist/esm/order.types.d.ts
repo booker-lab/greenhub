@@ -1,7 +1,9 @@
 import type { GiftInfo, SelectedProductOption } from './benchmark.types.js';
 import type { CustomerFaultClosureRecord } from './customer-fault-closure.js';
 import type { PostDeliveryRefundRecord } from './post-delivery-refund.js';
+import type { RedeliveryFeeActions } from './redelivery-fee.js';
 import type { ClientOrderRequestId } from './sale-round.types.js';
+import type { TagText } from './tag-text.js';
 export type OrderStatus = 'PENDING' | 'RECRUITING' | 'CONFIRMED' | 'ACCEPTED' | 'PREPARING' | 'DELIVERING' | 'DELIVERY_HELD' | 'HUB_ARRIVED' | 'PICKED_UP' | 'DELIVERED' | 'CANCELLED' | 'REVIEWED'
 /**
  * 고객 사유 종결(환불 없음). 고객 책임 보류에서 수령 거부·재배송비 미결제로 판매자가 종결한
@@ -33,6 +35,8 @@ export interface OrderItemSnapshot {
     subtotalAmount: number;
     /** 고른 옵션(옵션 시트 기능). unitPrice에 이미 더해져 있다. */
     selectedOptions?: SelectedProductOption[];
+    /** 문구 택을 고른 상품의 화분마다 새길 글. 화분 순서이고 개수는 quantity와 같다. */
+    tagTexts?: TagText[];
 }
 /**
  * 손님이 온 곳. 판매자가 복사하는 링크의 `utm_source`에도 이 값을 그대로 쓴다.
@@ -87,6 +91,8 @@ export interface MarketingConsentInput {
     copyVersion: string;
     agreedAt?: string;
 }
+/** 끝나지 않은 취소·환불. in_progress = 처리 중, stopped = 멈춰서 확인이 필요함 */
+export type OrderCancellationProgress = 'in_progress' | 'stopped';
 export interface Order {
     id: string;
     orderNumber?: string;
@@ -115,6 +121,7 @@ export interface Order {
     acquisitionSource?: OrderAcquisitionSource;
     deliveryHold?: DeliveryHoldSnapshot | null;
     redeliveryPayment?: RedeliveryPaymentActionability;
+    redeliveryFeeActions?: RedeliveryFeeActions;
     deliveryPhone?: string | null;
     requestNote?: string | null;
     deliveryPhotoIds?: string[];
@@ -122,6 +129,7 @@ export interface Order {
     packageLabel?: string | null;
     postDeliveryRefund?: PostDeliveryRefundRecord | null;
     customerFaultClosure?: CustomerFaultClosureRecord | null;
+    cancellationProgress?: OrderCancellationProgress;
     createdAt: string;
     updatedAt: string;
     productName?: string;
@@ -158,6 +166,8 @@ export interface CreateOrderRequest {
         quantity: number;
         /** 옵션 묶음마다 고른 선택지 id */
         optionChoiceIds?: string[];
+        /** 문구 택(asksTagText 선택지)을 골랐을 때 화분마다 새길 글. 개수는 quantity와 같아야 한다. */
+        tagTexts?: TagText[];
     }>;
     gift?: GiftInfo;
     /** 포장 겉면 라벨 문구(선택, PACKAGE_LABEL_MAX_LENGTH 이하). 선물이면 보내지 않는다(보내는 분 이름이 라벨이 된다). */
@@ -186,6 +196,23 @@ export interface RoundPackageLabelRow {
         /** 고른 옵션 선택지 이름(예: "화분: 백자") */
         options: string[];
     }>;
+}
+/**
+ * 회차 문구 택 목록의 한 줄(판매자 전용, `GET /stores/:storeId/orders/tag-texts?roundId=`).
+ * 택은 화분마다 하나라 화분 하나가 한 줄이다. 포장 라벨과 같은 유효 주문만 담고, 출력에 필요한 칸만 싣는다
+ * (이름·주소·전화 없음).
+ */
+export interface RoundTagTextRow {
+    orderId: string;
+    orderNumber: string | null;
+    productName: string;
+    /** 이 주문의 화분 전체 가운데 몇 번째인지(1부터, 택 없는 화분도 센다). 받는 집 라벨의 번호와 같다. */
+    potNumber: number;
+    /** 이 주문의 화분 전체 수 */
+    potCount: number;
+    main: string;
+    /** 작은 줄이 없으면 빈 문자열 */
+    sub: string;
 }
 /**
  * 회차 포장 목록 행(판매자 전용, `GET /stores/:storeId/orders/packing-list?roundId=`).
@@ -217,6 +244,8 @@ export interface RoundPackingRow {
         quantity: number;
         /** 고른 옵션 선택지 이름(예: "화분: 백자"). package-labels와 같은 모양 */
         options: string[];
+        /** 문구 택을 고른 상품의 화분마다 새길 글(화분 순서). 택이 없으면 칸이 없다. */
+        tagTexts?: TagText[];
     }>;
 }
 //# sourceMappingURL=order.types.d.ts.map

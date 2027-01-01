@@ -81,10 +81,14 @@ interface Selection {
 
 상품 등록·상세페이지 개편(`docs/specs/frontend/product-registration-restructure-plan.md`) T1에서 더한 선택 필드다. 기존 문서·클라이언트와 호환되며, 화면 사용은 T2~T4가 붙인다.
 
-- **품종 도감(`varieties`):** `intro`(300자), `careGuide { watering?, light?, temperature? }`(항목마다 120자, 모르는 항목은 거부), `occasions`(`VARIETY_OCCASIONS` 목록에서 겹치지 않게). 쓰기는 기존처럼 `admin`만 한다(`POST`/`PATCH /varieties`). `PATCH`에서 `careGuide`는 통째로 바뀐다(보낸 객체가 기존 객체를 대신한다). 보낸 빈 문자열은 그대로 저장된다. 그래서 관리자 도감 화면(판매자 앱 `/admin/varieties`, 개편 T2)은 빈 칸을 빈 문자열로 보내 지우고, `careGuide` 세 칸을 늘 함께 보내며, `occasions`는 빈 배열로 보내 지운다. 읽는 쪽은 빈 문자열·공백만 있는 값을 없는 값으로 본다.
+- **품종 도감(`varieties`):** `intro`(300자), `careGuide { watering?, light?, temperature? }`(항목마다 120자, 모르는 항목은 거부), `occasions`(`VARIETY_OCCASIONS` 목록에서 겹치지 않게). 쓰기는 기존처럼 `admin`만 한다(`POST`/`PATCH /varieties`). `PATCH`에서 `careGuide`는 통째로 바뀐다(보낸 객체가 기존 객체를 대신한다). 보낸 빈 문자열은 그대로 저장된다. 그래서 관리자 도감 화면(판매자 앱 `/admin/varieties`, 개편 T2)은 빈 칸을 빈 문자열로 보내 지우고, `careGuide` 세 칸을 늘 함께 보내며, `occasions`는 빈 배열로 보내 지운다. 저장하지 않은 글이 있으면 다른 품종을 고르거나 화면을 떠나기 전에 묻는다. 품종을 고르면 그 편집 칸이 보이는 자리로 화면을 옮긴다. 같은 화면의 "상세페이지 파일 불러오기"는 상세페이지 꾸러미(`docs/specs/frontend/detail-package.md`)의 품종 이름으로 품종을 스스로 골라 도감 칸을 채운다. 저장은 사람이 누른다. 읽는 쪽은 빈 문자열·공백만 있는 값을 없는 값으로 본다.
 - **고르는 기준(`products.pickCriteria`):** 문자열 배열, 최대 8개, 항목마다 40자, 빈칸·공백만은 거부. 공개 상품 상세·목록 응답에 그대로 담는다(`PUBLIC_PRODUCT_EXTRA_FIELDS`). 기준에 맞는 꽃은 항상 구할 수 있다는 전제라, 기준 미달 처리 필드는 두지 않는다(2026-12-19 사용자 결정).
 
 ## 3.2 사진 종류
+
+판매자 화면의 사진 올리기: 원본 30MB·7,000만 화소까지 받아 줄인 JPEG로 올린다(저장소 규칙의 5MB는 줄인 뒤 크기로 지킨다). 못 올린 사진은 사진마다 이유를 알리고 나머지는 올린다. HEIC 사진은 받지 않고 JPG로 바꾸는 방법을 알린다. 저장소는 로그인한 판매자만 받으므로 Firebase 로그인이 끝나기를 기다렸다 올린다(최대 20초). 올리는 동안에는 상품 저장을 막는다.
+
+상품 등록·수정 화면 맨 위의 "파일 불러오기"는 상세페이지 꾸러미(`docs/specs/frontend/detail-package.md`) 하나로 사진과 글 칸을 채운다. 파일을 검사하고 사진을 모두 올린 뒤에 한꺼번에 채우며, 파일이 틀렸거나 사진이 한 장이라도 안 올라가면 화면의 값을 하나도 바꾸지 않는다. 저장 요청과 본문은 그대로이고 저장은 사람이 누른다. 채우는 칸과 되돌리기는 그 문서가 정한다.
 
 상세페이지 개편 D1에서 더한 선택 칸 `photoByKind`다. 상품 사진이 무엇을 찍은 것인지 알려 준다. 타입과 이름표는 `packages/shared/src/benchmark.types.ts`가 정본이다.
 
@@ -93,6 +97,26 @@ interface Selection {
 - 읽기: `images`만 고치는 옛 화면 때문에 저장값이 낡을 수 있다. 공개 응답은 `resolvePhotoByKind(images, photoByKind)`로 같은 응답의 `images`에 있는 주소만 싣고, 남는 것이 없으면 칸을 뺀다. 목록은 `images`에 대표 사진만 담으므로 대표 사진의 종류만 나온다. 판매자용 상세(`/owner`)는 저장값을 그대로 준다.
 - 배포 순서: 서버를 판매자 앱보다 먼저 배포한다. 요청 검증이 모르는 칸을 400으로 거절하기 때문이다. 판매자 등록·수정 화면은 종류를 골랐거나 저장된 칸을 지울 때만 이 칸을 보내므로, 순서가 어긋나도 종류를 고른 상품만 거절되고 나머지 등록·수정은 그대로 된다.
 - 직접 증거: `apps/api/src/products/products.service.firestore-write.spec.ts`, `apps/api/src/products/product-visibility.spec.ts`, `packages/shared/src/benchmark.types.test.ts`, 판매자 `photoKind.test.ts`·`productDraft.test.ts`·`productPayload.test.ts`.
+
+## 3.3 상품 정보 고시의 원산지
+
+`notice.origin`은 선택 칸이다. 비었을 때의 값은 분류로 정하며 `packages/shared/src/benchmark.types.ts`의 `defaultNoticeOrigin`이 정본이다(2026-12-25 사용자 결정).
+
+- 식물 분류(`cut_flower`·`orchid`·`foliage`)는 "국내 재배"다. 판매자 등록·수정 화면이 미리 채우고, 손님 상품 정보 표도 빈 칸을 같은 값으로 보여 준다.
+- 식물로 가를 수 없는 분류는 기본값이 없다. 판매자가 적어야 하고, 비어 있으면 손님 표에서 그 줄을 뺀다. 화분·흙 같은 자재 분류를 더할 때 이 규칙을 따른다.
+- 저장된 값은 두 화면 모두 그대로 쓴다. 판매자 브라우저의 임시저장에 남은 예전 자동 채움 값만 지금 기본값으로 바꿔 읽는다.
+- 판매자 화면의 상품 미리보기(`packages/shared/src/product-preview.ts`)는 `category`를 함께 보내야 빈 원산지에 같은 기본값이 보인다. 없으면 그 줄이 빠진다.
+
+## 3.4 옵션 선택지의 문구 받기
+
+옵션 선택지(`options[].choices[]`)의 선택 칸 `asksTagText`(참·거짓)다. 켠 선택지를 고르면 화분마다 새길 문구를 받는다(문구 택, 2027-01-01 사용자 결정). 주문 쪽 규칙은 `docs/specs/mvp-sales-round-direct-delivery.md` "문구 택"이 소유한다.
+
+- 저장(`POST`/`PATCH`): 참·거짓이 아니면(null 포함) 400이다. 켠 값만 저장하고 끈 선택지에는 칸을 두지 않아, 쓰지 않는 상품 문서는 전과 같다. 끄려면 거짓을 보낸다. `PATCH`에서 이 칸이 아예 없는 선택지는, 저장된 상품의 같은 선택지(묶음 id와 선택지 id)가 켜져 있으면 켠 채로 둔다. 열어 둔 옛 화면이 저장해도 값만 남고 문구 받기가 조용히 꺼지지 않게 하려는 것이다. 저장된 값을 읽고 쓰는 것은 한 트랜잭션이라 두 화면이 동시에 저장해도 같다.
+- 문구를 받는 선택지는 옵션 묶음 하나에만 둘 수 있다. 두 묶음에 있으면 400("택 문구를 받는 선택지는 옵션 묶음 하나에만 둘 수 있어요.")이고 판매자 화면도 저장 전에 같은 말을 보인다. 묶음마다 하나씩 고르므로 두 묶음에 두면 택 값은 두 번, 문구는 한 벌만 받기 때문이다. 한 묶음 안에는 여러 개를 둘 수 있다. 판정은 위 규칙으로 저장될 값으로 한다.
+- 읽기: 공개 상품 조회와 판매자 조회의 `options`에 저장된 그대로 나간다.
+- 판매자 등록·수정 화면: 선택지마다 "화분마다 택 문구 받기" 체크가 있고 처음에는 꺼져 있다. 저장된 값과 임시저장 값이 그대로 열리고, 칸이 없던 옛 임시저장은 꺼짐으로 읽는다. 켠 선택지에는 참을, 저장된 값이 켜져 있던 선택지를 끄면 거짓을 보내고, 그 밖에는 칸을 보내지 않는다.
+- 배포 순서: 서버를 판매자 앱보다 먼저 배포한다. 요청 검증이 모르는 칸을 400으로 거절한다. 켜지 않은 상품의 등록·수정은 순서가 어긋나도 그대로 된다. 이 옵션을 등록한 뒤 API를 이 칸이 없는 버전으로 되돌리려면 먼저 상품에서 그 옵션을 뺀다(까닭은 orders.md §5 문구 택).
+- 직접 증거: `apps/api/src/products/products.service.firestore-write.spec.ts`, `product-extras.dto.spec.ts`, 판매자 `productExtras.test.ts`·`productDraft.test.ts`·`ProductExtrasSection.options.test.tsx`.
 
 ## 4. Legacy 공동구매 설정
 
@@ -212,6 +236,8 @@ DELETE /stores/:storeId/products/:productId
 
 `DELETE`는 참조가 없는 product 문서만 물리 삭제한다. `orders.productId` 또는 `saleRoundItems.productId`가 그 상품을 가리키는 문서가 하나라도 있으면(각각 `limit(1)` 쿼리, 단일 필드 자동 인덱스) 지우지 않고 `409 Conflict`를 돌려준다. 여러 상품 회차 주문도 상품마다 `saleRoundItems` 문서를 거치므로 두 컬렉션으로 주문·회차 참조를 모두 덮는다. 판매자 화면은 409를 받으면 "판매 중지"(`PATCH .../active`)로 유도한다. 참조 확인과 삭제는 한 트랜잭션에서 한다.
 
+판매 중지(`isActive: false`)는 공개 상품 화면과 목록에서만 숨긴다. 회차에 든 상품은 홈의 회차에 그대로 나오고 주문도 받는다. 그래서 판매자 화면은 `SCHEDULED`·`OPEN` 회차에 든 상품을 판매 중지할 때 먼저 이 결과를 알리고 확인받는다. 회차를 확인하지 못했으면 그 사실을 알린다.
+
 후기는 주문이 있어야 생기므로 주문 참조로 함께 막힌다. 재입고 구독·장바구니처럼 주문·회차를 거치지 않는 참조는 삭제를 막지 않는다. 운영에서 단순 정리 용도로 임의 삭제하지 않는다.
 
 ## 7. Delivery fee config
@@ -307,6 +333,9 @@ legacy 주문의 기본 계산 helper는 현재 orders domain에 있다.
 
 | 날짜 | 내용 |
 |---|---|
+| 2027-01-01 | §3.2 판매자 상품 화면과 §3.1 품종 도감 화면에서 상세페이지 꾸러미 불러오기 |
+| 2027-01-01 | §3.4 옵션 선택지의 문구 받기(`asksTagText`) 추가 — 켠 값만 저장, 서버 먼저 배포(문구 택) |
+| 2026-12-25 | §3.2 판매자 사진 올리기: 원본 30MB, 못 올린 사진만 제외, 올리는 동안 저장 막기 |
 | 2026-12-24 | §3.2 사진 종류(`photoByKind`) 추가 — 저장 검증, 공개 응답에서 `images`에 없는 주소 버리기, 서버 먼저 배포(상세페이지 개편 D1) |
 | 2026-12-22 | 품종 도감 빈 값을 저장하고 지우는 방식 명시(개편 T2 관리자 도감 화면) |
 | 2026-12-19 | 품종 도감 필드(`intro`·`careGuide`·`occasions`)와 상품 고르는 기준(`pickCriteria`) 추가(개편 T1) |

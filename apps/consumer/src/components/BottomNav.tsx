@@ -125,6 +125,7 @@ function VisibleBottomNav({ pathname }: { pathname: string }) {
   return (
     <nav
       className="pc:hidden"
+      aria-label="하단 메뉴"
       style={{
         position: 'fixed',
         bottom: 0,
@@ -141,9 +142,18 @@ function VisibleBottomNav({ pathname }: { pathname: string }) {
         {tabs.map((tab) => {
           const isActive = isNavTabActive(tab.href, pathname);
           const { Icon } = tab;
+          const badgeCount = tab.showBadge ? visibleItemCount : 0;
 
           return (
-            <Link key={tab.href} href={tab.href} className={TAB_LINK} style={{ flex: 1 }}>
+            <Link
+              key={tab.href}
+              href={tab.href}
+              className={TAB_LINK}
+              style={{ flex: 1 }}
+              aria-current={isActive ? 'page' : undefined}
+              // 배지 숫자가 이름보다 먼저 읽히지 않게 "장바구니 2개"로 읽는다.
+              aria-label={badgeCount > 0 ? `${tab.label} ${badgeCount}개` : undefined}
+            >
               <div
                 className="flex h-full flex-col items-center justify-center gap-0.5"
                 style={{ position: 'relative' }}
@@ -154,7 +164,7 @@ function VisibleBottomNav({ pathname }: { pathname: string }) {
                     strokeWidth={isActive ? 2.2 : 1.8}
                     color={isActive ? 'var(--color-primary)' : 'var(--color-text-secondary)'}
                   />
-                  {tab.showBadge && visibleItemCount > 0 && (
+                  {badgeCount > 0 && (
                     <div
                       style={{
                         position: 'absolute',
@@ -173,7 +183,7 @@ function VisibleBottomNav({ pathname }: { pathname: string }) {
                         padding: '0 4px',
                       }}
                     >
-                      {cartBadgeLabel(visibleItemCount)}
+                      {cartBadgeLabel(badgeCount)}
                     </div>
                   )}
                 </div>

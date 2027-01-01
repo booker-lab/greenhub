@@ -23,6 +23,8 @@ export type CreateOperationIssueOptions = {
    * 기본값(false)은 지금처럼 다시 연다(같은 원인이 다시 생긴 경우).
    */
   keepClosed?: boolean;
+  /** 원인이 같아 기록이 잇따라 열릴 수 있으면 함께 쓸 알림 키. 같은 키는 30분에 한 번만 보낸다. */
+  alertDedupeKey?: string;
   /** 확인 조건을 쓰는 호출은 `ConditionalOperationIssueOptions`로 받는다(결과가 null일 수 있다). */
   precondition?: never;
 };
@@ -38,6 +40,13 @@ export type ConditionalOperationIssueOptions = Omit<CreateOperationIssueOptions,
 export type OperationIssueTransaction = {
   get: (ref: ReturnType<FirestoreService['doc']>) => Promise<{ exists: boolean; data(): unknown }>;
   set: (ref: ReturnType<FirestoreService['doc']>, data: Record<string, unknown>) => void;
+};
+
+export type StagedOperationIssue = {
+  issue: OperationIssueRecord;
+  /** 새로 열렸거나 해결 뒤 다시 열렸다. */
+  opened: boolean;
+  write: () => void;
 };
 
 /** idempotencyKey로 정해지는 운영 기록 문서 ID. 기록 존재 여부를 먼저 볼 때도 같은 값을 쓴다. */
@@ -68,84 +77,102 @@ export class OperationIssueWriterService {
     transaction?: OperationIssueTransaction,
     options: CreateOperationIssueOptions | ConditionalOperationIssueOptions = {},
   ): Promise<OperationIssueRecord | null> {
-    const issueId = operationIssueId(input.idempotencyKey);
-    const issueRef = this.firestore.doc(`operationIssues/${issueId}`);
-    let result: OperationIssueRecord | null = null;
-    let opened = false;
+    let staged: StagedOperationIssue | null = null;
     let skipped = false;
 
     const write = async (tx: OperationIssueTransaction) => {
       // 재시도되면 앞 시도의 결과를 남기지 않는다.
-      result = null;
-      opened = false;
+      staged = null;
       skipped = options.precondition ? !(await options.precondition(tx)) : false;
       if (skipped) return;
-      const existingSnap = await tx.get(issueRef);
-      opened =
-        !existingSnap.exists || (existingSnap.data() as OperationIssueRecord).status !== 'OPEN';
-      const now = this.firestore.Timestamp.now();
-      if (existingSnap.exists) {
-        const existing = existingSnap.data() as OperationIssueRecord;
-        if (options.keepClosed && existing.status !== 'OPEN') {
-          // 닫힌 기록은 다시 열지 않고 알리지도 않는다. 상태·해결 경위는 그대로 둔다.
-          opened = false;
-          const kept = {
-            ...existing,
-            latestSnapshot: {
-              ...this.snapshot(existing.latestSnapshot),
-              ...this.snapshot(input.latestSnapshot),
-            },
-            updatedAt: now,
-          } as OperationIssueRecord;
-          tx.set(issueRef, kept);
-          result = kept;
-          return;
-        }
-        const merged = {
-          ...existing,
-          ...input,
-          id: issueId,
-          status: 'OPEN',
-          latestSnapshot: {
-            ...this.snapshot(existing.latestSnapshot),
-            ...this.snapshot(input.latestSnapshot),
-          },
-          actions: existing.actions ?? [],
-          resolvedAt: null,
-          // 사람이 닫았던 경위는 다시 열린 기록의 것이 아니다. 이력은 resolutionHistory에 남는다.
-          resolution: null,
-          createdAt: existing.createdAt ?? now,
-          updatedAt: now,
-        } as OperationIssueRecord;
-        tx.set(issueRef, merged);
-        result = merged;
-        return;
-      }
-
-      const created = {
-        ...input,
-        id: issueId,
-        status: 'OPEN',
-        actions: [],
-        resolvedAt: null,
-        createdAt: now,
-        updatedAt: now,
-      } as OperationIssueRecord;
-      tx.set(issueRef, created);
-      result = created;
+      staged = await this.stageIssue(input, tx, { keepClosed: options.keepClosed });
+      staged.write();
     };
 
     if (transaction) await write(transaction);
     else await this.firestore.runTransaction(write);
     if (skipped) return null;
-    if (!result) throw new Error('운영 예외 저장 결과를 확인할 수 없습니다.');
-    // 새로 열린(또는 해결 뒤 다시 열린) 기록만 알린다. 같은 기록이 매분 합쳐질 때는 보내지 않는다.
-    // 호출자 트랜잭션 안의 기록은 커밋 여부를 여기서 알 수 없어 보내지 않는다.
-    if (opened && !transaction) void this.alertOpened(result);
-    return result;
+    const saved = staged as StagedOperationIssue | null;
+    if (!saved) throw new Error('운영 예외 저장 결과를 확인할 수 없습니다.');
+    // 호출자 트랜잭션 안의 기록은 커밋 여부를 여기서 알 수 없어 보내지 않는다. 그런 호출은 stageIssue를 쓰고
+    // 커밋 뒤에 alertIfOpened를 부른다.
+    if (!transaction) this.alertIfOpened(saved, options.alertDedupeKey);
+    return saved.issue;
   }
 
-  private async alertOpened(issue: OperationIssueRecord) {
+  /**
+   * 호출자 트랜잭션에서 기록을 읽고 쓸 내용을 정한다. 읽기만 하므로, 호출자는 자기 읽기를 모두 끝낸 뒤 `write()`를
+   * 부르고 커밋된 시도의 결과를 `alertIfOpened`에 넘긴다.
+   */
+  async stageIssue(
+    input: CreateOperationIssueInput,
+    tx: OperationIssueTransaction,
+    options: { keepClosed?: boolean } = {},
+  ): Promise<StagedOperationIssue> {
+    const issueId = operationIssueId(input.idempotencyKey);
+    const issueRef = this.firestore.doc(`operationIssues/${issueId}`);
+    const existingSnap = await tx.get(issueRef);
+    const now = this.firestore.Timestamp.now();
+    const stage = (issue: OperationIssueRecord, opened: boolean): StagedOperationIssue => ({
+      issue,
+      opened,
+      write: () => tx.set(issueRef, issue),
+    });
+    if (!existingSnap.exists) {
+      return stage(
+        {
+          ...input,
+          id: issueId,
+          status: 'OPEN',
+          actions: [],
+          resolvedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        },
+        true,
+      );
+    }
+
+    const existing = existingSnap.data() as OperationIssueRecord;
+    const latestSnapshot = {
+      ...this.snapshot(existing.latestSnapshot),
+      ...this.snapshot(input.latestSnapshot),
+    };
+    if (options.keepClosed && existing.status !== 'OPEN') {
+      // 닫힌 기록은 다시 열지 않고 알리지도 않는다. 상태·해결 경위는 그대로 둔다.
+      return stage({ ...existing, latestSnapshot, updatedAt: now }, false);
+    }
+    return stage(
+      {
+        ...existing,
+        ...input,
+        id: issueId,
+        status: 'OPEN',
+        latestSnapshot,
+        actions: existing.actions ?? [],
+        resolvedAt: null,
+        // 사람이 닫았던 경위는 다시 열린 기록의 것이 아니다. 이력은 resolutionHistory에 남는다.
+        resolution: null,
+        createdAt: existing.createdAt ?? now,
+        updatedAt: now,
+      },
+      existing.status !== 'OPEN',
+    );
+  }
+
+  /**
+   * 새로 열린(또는 해결 뒤 다시 열린) 기록만 알린다. 같은 기록이 매분 합쳐질 때는 보내지 않는다.
+   * 커밋된 뒤에만 부른다. 전송을 기다리지 않는다.
+   * @param dedupeKey 원인이 같아 기록이 잇따라 열릴 수 있으면 함께 쓸 키를 준다. 같은 키는 30분에 한 번만 보낸다.
+   */
+  alertIfOpened(
+    staged: Pick<StagedOperationIssue, 'issue' | 'opened'> | null | undefined,
+    dedupeKey?: string,
+  ): void {
+    if (staged?.opened) void this.alertOpened(staged.issue, dedupeKey ?? `issue:${staged.issue.id}`);
+  }
+
+  private async alertOpened(issue: OperationIssueRecord, dedupeKey: string) {
     if (!this.opsAlerts?.enabled) return;
     const severity = issue['severity'];
     if (severity !== 'critical' && severity !== 'warning') return;
@@ -160,7 +187,7 @@ export class OperationIssueWriterService {
         `유형 ${textField(issue['type'], '-')}`,
         '판매자 앱 > 홈 "운영 확인"에서 보고 주문 화면에서 처리하세요.',
       ],
-      dedupeKey: `issue:${issue.id}`,
+      dedupeKey,
     });
   }
 

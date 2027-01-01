@@ -9,6 +9,7 @@
 import { ORDER_REQUEST_NOTE_MAX_LENGTH } from '@greenhub/shared';
 import {
   ADDRESS_MAX_LENGTH,
+  addressDetailError,
   normalizeManualAddress,
   normalizeManualZipCode,
 } from '@/lib/checkout-address';
@@ -29,9 +30,6 @@ export const DELIVERY_INFO_CHANGE_FAILED_MESSAGE =
 // 요청은 보냈지만 결과를 모를 때(연결 끊김·응답 확인 실패). 주문 정보를 다시 읽어 보여 준다.
 export const DELIVERY_INFO_CHANGE_UNCERTAIN_MESSAGE =
   '배송지가 바뀌었는지 아직 확인하지 못했어요. 주문 정보를 다시 확인해 주세요.';
-
-// 서버 `DeliveryAddressDto`의 상세 주소 상한과 같다.
-export const ADDRESS_DETAIL_MAX_LENGTH = 100;
 
 export interface DeliveryInfoForm {
   address: string;
@@ -93,9 +91,8 @@ export function validateDeliveryInfoForm(form: DeliveryInfoForm): DeliveryInfoFi
   } else if (!isIcheonDeliveryAddress(address)) {
     errors.address = '경기도 이천시 주소만 받을 수 있어요.';
   }
-  if (form.addressDetail.trim().length > ADDRESS_DETAIL_MAX_LENGTH) {
-    errors.addressDetail = `상세 주소는 ${ADDRESS_DETAIL_MAX_LENGTH}자까지 적을 수 있어요.`;
-  }
+  const detailError = addressDetailError(form.addressDetail);
+  if (detailError) errors.addressDetail = detailError;
   if (form.zipCode.trim() && !/^\d{5}$/.test(form.zipCode.trim())) {
     errors.zipCode = '우편번호는 숫자 5자리예요. 모르면 비워 두세요.';
   }

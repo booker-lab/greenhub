@@ -1,5 +1,3 @@
-import type { ProductSize } from '@greenhub/shared';
-
 // 팔도감 벤치마킹 비교 기능의 표시용 계산. 다른 모듈을 불러오지 않아 테스트가 그대로 실행한다.
 
 /**
@@ -20,17 +18,6 @@ export function priceDropFromPreviousRound(
 export function previousRoundDropLabel(drop: number): string {
   const amount = String(Math.trunc(drop)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   return `지난 회차보다 ${amount}원 내렸어요`;
-}
-
-/** 상세 크기 표 행. */
-export function sizeRows(size: ProductSize | undefined): Array<[string, string]> {
-  if (!size) return [];
-  const rows: Array<[string, string]> = [];
-  if (size.heightCm) rows.push(['높이', `${size.heightCm}cm`]);
-  if (size.widthCm) rows.push(['폭', `${size.widthCm}cm`]);
-  if (size.potDiameterCm) rows.push(['화분 지름', `${size.potDiameterCm}cm`]);
-  if (size.bloomCount) rows.push(['꽃 송이', `약 ${size.bloomCount}송이`]);
-  return rows;
 }
 
 // ── 식물 이름 검색(plant-search) ──

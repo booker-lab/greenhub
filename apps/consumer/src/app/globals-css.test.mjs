@@ -109,7 +109,7 @@ test('preflight 대신 채우는 초기화(테두리·여백·모양)는 새 컴
 });
 
 test('layout·providers는 Mantine을 쓰지 않는다(CSS·ColorSchemeScript·MantineProvider)', async () => {
-  for (const name of ['layout.tsx', 'providers.tsx']) {
+  for (const name of ['layout.tsx', 'providers.tsx', '../components/AppShell.tsx']) {
     const source = await read(name);
     assert.ok(!source.includes('@mantine/'), name);
     assert.ok(!source.includes('MantineProvider'), name);
@@ -161,7 +161,6 @@ test('소비자 토큰의 글자·면 짝은 대비 4.5:1 이상이고 새 글�
     assert.ok(contrast(text, surface) >= 4.5, `${text} / ${surface}`);
   }
   assert.ok(paths.includes('@fontsource/gowun-batang/700.css'));
-  assert.ok(paths.includes('@fontsource/nanum-pen-script/400.css'));
   assert.doesNotMatch(rules, /https?:\/\//);
 });
 
@@ -203,4 +202,31 @@ test('손님 화면의 모서리는 --corner(12px)·--corner-low(8px) 두 값에
   // 손글씨 카드는 각진 종이 그대로다.
   const note = await readFile(new URL('components/HandwrittenNote.tsx', root), 'utf8');
   assert.doesNotMatch(note, /rounded|borderRadius/);
+});
+
+test('입력칸 글자는 layer 밖에서 16px이라 아이폰에서 눌러도 화면이 확대되지 않는다', () => {
+  // 줄 맨 앞에서 시작하는 선택자만 layer 밖 규칙이다(layer 안은 들여쓴다). layer 안이면 부품의 text-sm이 이긴다.
+  assert.match(
+    rules,
+    /^input\[data-slot\],\ntextarea\[data-slot\] \{\n {2}font-size: 16px;\n\}$/m,
+  );
+});
+
+test('입력칸 테두리는 바탕과 흰 종이 위에서 모두 3:1 이상이고, 초점은 크기를 바꾸지 않고 2px로 보인다', () => {
+  const color = (name) => css.match(new RegExp(`^ {2}${name}: (#[0-9a-f]{6});`, 'm'))[1];
+  const luminance = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((at) => {
+      const value = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+      return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  for (const surface of ['--background', '--card']) {
+    const ratio = (luminance(color(surface)) + 0.05) / (luminance(color('--input')) + 0.05);
+    assert.ok(ratio >= 3, `${surface} ${ratio.toFixed(2)}`);
+  }
+  assert.match(
+    rules,
+    /^input\[data-slot="input"\]:focus,[\s\S]*?\{\n {2}box-shadow: inset 0 0 0 1px var\(--ring\);\n\}$/m,
+  );
 });

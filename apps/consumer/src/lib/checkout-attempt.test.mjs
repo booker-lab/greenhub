@@ -57,6 +57,16 @@ test('지문은 결제 시도 ID와 키 순서를 무시하고 내용이 바뀌�
   );
 });
 
+test('지문에는 주소·연락처가 담기지 않고, 조금만 달라도 겹치지 않는다', () => {
+  assert.match(checkoutAttemptFingerprint('store-1', body), /^[0-9a-f]{16}$/);
+  const seen = new Set();
+  for (let i = 0; i < 20_000; i += 1) {
+    const deliveryPhone = `010-1234-${String(i).padStart(5, '0')}`;
+    seen.add(checkoutAttemptFingerprint('store-1', { ...body, deliveryPhone }));
+  }
+  assert.equal(seen.size, 20_000);
+});
+
 test('같은 지문·30분 안의 기록만 결제 시도 ID로 돌려주고 지우면 사라진다', () => {
   const storage = memoryStorage();
   const fingerprint = checkoutAttemptFingerprint('store-1', body);

@@ -3,6 +3,7 @@
 //   node scripts/visual/shots.mjs [app] [--label after] [--only id,id] [--base http://127.0.0.1:3202] [--set benchmark]
 //                                 [--viewports mobile,tablet,desktop] [--resume]
 //     --set benchmark  fixtures의 benchmarkScreens(팔도감 벤치마킹 비교 화면)를 찍는다
+//     --set tag-text  fixtures의 tagTextScreens(문구 택, 기능 option-sheet를 켠 서버)를 찍는다
 //     --set payment-methods  fixtures의 paymentMethodScreens(결제 수단 여러 개, start.mjs --payment-methods all 서버)
 //     --color-scheme dark  브라우저 색 구성(prefers-color-scheme)을 어둡게 해서 찍는다(기본 light). 다크 모드(D5) 촬영용.
 //                      manifest에 남고, 색 구성이 다른 묶음끼리는 이어 찍기·diff·parity를 하지 않는다. label은 따로 둔다.
@@ -33,6 +34,7 @@ import {
 } from './manifest-store.mjs';
 import { waitForExpectedPath } from './navigation.mjs';
 import { fulfillPhoto, PHOTO_BUCKET_ENV, PHOTO_DIR_ENV } from './photos.mjs';
+import { openPreviewParent } from './preview-parent.mjs';
 import { forgeSessionValue, SESSION_COOKIE } from './session-cookie.mjs';
 import { expectedPathOf, shotProblems } from './soundness.mjs';
 import { runSteps } from './steps.mjs';
@@ -127,6 +129,7 @@ const screenSet = option('set', '');
 const SCREEN_SETS = {
   benchmark: 'benchmarkScreens',
   'payment-methods': 'paymentMethodScreens',
+  'tag-text': 'tagTextScreens',
 };
 // 화면 묶음마다 서버를 띄운 결제 수단 설정(start.mjs --payment-methods)이 맞아야 한다.
 // 결제 수단 목록은 빌드 때 정해지므로 다른 설정의 서버로 찍으면 화면이 달라진다.
@@ -345,7 +348,12 @@ async function shootOnce(context, screen, viewportName) {
   await page.clock.setFixedTime(new Date(runtime.visualNow));
   const t0 = Date.now();
   const restartsAtStart = devRestartCount();
-  await page.goto(`${base}${screen.path}`, { waitUntil: 'load', timeout: 180_000 });
+  if (screen.preview) {
+    // preview: 판매자 앱 역할의 시험 페이지가 iframe으로 열고 이 값을 보낸다(preview-parent.mjs).
+    await openPreviewParent(page, { appUrl: base, ...screen.preview });
+  } else {
+    await page.goto(`${base}${screen.path}`, { waitUntil: 'load', timeout: 180_000 });
+  }
   // 데이터 요청이 끝나고 화면이 안정될 때까지 잠시 기다린다.
   // 에뮬레이터 모드는 Firestore 구독이 연결을 계속 열어 두어 networkidle이 오지 않으므로 짧게 기다린다.
   await page

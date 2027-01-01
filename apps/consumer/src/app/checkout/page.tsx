@@ -19,22 +19,28 @@ import {
   type PackageLabelState,
   packageLabelPayload,
 } from '@/components/benchmark/PackageLabelFields';
+import { AUTO_RETRY_NOTE } from '@/components/LoadState';
 import PageFrame from '@/components/PageFrame';
+import RoundFullNotice from '@/components/RoundFullNotice';
 import {
   type CartItem,
   isRoundCartItem,
   parseCartSnapshot,
   type RoundCartItem,
+  useCart,
 } from '@/hooks/useCart';
+import { useAutoRetry } from '@/hooks/useAutoRetry';
 import { type PaymentMethod, usePayment } from '@/hooks/usePayment';
-import { useScreenGone } from '@/hooks/useScreenGone';
+import { usePendingRoundOrder } from '@/hooks/usePendingRoundOrder';
 import {
   type PublicSaleRound,
   type SaleRoundsRequestStatus,
   useSaleRounds,
 } from '@/hooks/useSaleRounds';
+import { useScreenGone } from '@/hooks/useScreenGone';
 import { getAcquisitionSnapshot } from '@/lib/acquisition';
 import { getApiBaseUrl } from '@/lib/api-base-url';
+import { buyAgainPlace } from '@/lib/buy-again-place';
 import { getCartValidationError } from '@/lib/cartValidation';
 import { hasDeliveryAddress } from '@/lib/checkout-address';
 import {
@@ -43,18 +49,24 @@ import {
 } from '@/lib/checkout-hold-limit';
 import {
   CHECKOUT_PAYMENT_UNAVAILABLE_MESSAGE,
-  ORDER_CREATE_FAILED_MESSAGE,
+  orderCreateRejectionMessage,
+  PAYMENT_WINDOW_FAILED_MESSAGE,
 } from '@/lib/checkout-messages';
 import { pickCheckoutPrefill, prefillAddress, prefillPhone } from '@/lib/checkout-prefill';
 import {
-  isCheckoutRoundClosed,
+  canReorderAfterCancel,
+  checkoutRoundBlock,
+  isPendingItemLimitMessage,
+  isRoundCapacityMessage,
   msUntilRoundOrderClose,
+  needsItemChange,
   ROUND_ORDER_CLOSED_MESSAGE,
 } from '@/lib/checkout-round-closed';
 import { attachCheckoutOrder, currentCheckoutStart } from '@/lib/checkout-start';
 import { isFeatureOn } from '@/lib/features';
 import { isKoreanMobilePhone, ROUND_DELIVERY_PHONE_ERROR } from '@/lib/korean-mobile-phone';
 import { CONNECTION_UNSTABLE_MESSAGE } from '@/lib/load-error-message';
+import { RESUME_PAYMENT_LABEL } from '@/lib/order-payment-resume';
 import {
   checkoutDraftCartKey,
   loadCheckoutDraft,
@@ -78,15 +90,30 @@ import {
   savePendingOrderPayment,
 } from '@/lib/payment-redirect';
 import {
+  PENDING_ROUND_ORDER_DETAIL,
+  PENDING_ROUND_ORDER_KEPT_NOTICE,
+  PENDING_ROUND_ORDER_REORDER_NOTICE,
+  PENDING_ROUND_ORDER_TITLE,
+  pendingRoundOrderPath,
+} from '@/lib/pending-round-order';
+import {
   buildPortonePayMethodRequest,
   readPortonePaymentConfiguration,
 } from '@/lib/portone-config';
+import { randomUuid } from '@/lib/random-uuid';
 import { formatRoundTime } from '@/lib/round-schedule-label';
 import {
   ALREADY_PAID_ITEM_DETAIL,
   ALREADY_PAID_ITEM_TITLE,
   CHECKOUT_BUY_AGAIN_LABEL,
 } from '@/lib/same-item-order';
+import { buildSessionExpiredLoginUrl } from '@/lib/session-login';
+import {
+  EMPTY_TAG_TEXT_INPUT,
+  fitTagTextInput,
+  type TagTextInput,
+  tagTextPayload,
+} from '@/lib/tag-text-fields';
 import CheckoutForm from './_components/CheckoutForm';
 
 declare global {
@@ -229,8 +256,11 @@ function resolveRoundCheckoutSchedule(
 
 const ROUND_STALE_PAY_MESSAGE =
   '최신 회차 정보를 불러오지 못해 지금은 결제할 수 없어요. 다시 시도한 뒤 결제해 주세요.';
+const ROUND_REOPENED_MESSAGE = '지금은 주문할 수 있어요. 결제 버튼을 한 번 더 눌러 주세요.';
 const ROUND_CHANGED_PAY_MESSAGE =
   '상품·가격·회차 정보가 바뀌어 결제할 수 없어요. 장바구니에서 바뀐 내용을 다시 확인해 주세요.';
+const ROUND_CHANGED_BUY_NOW_MESSAGE =
+  '상품·가격·회차 정보가 바뀌어 결제할 수 없어요. 상품을 다시 골라 주세요.';
 
 /**
  * 회차 결제 버튼 옆에 보일 회차 확인 안내. 같은 뜻을 괄호로 덧붙이지 않고 한 문장으로만 안내한다.
@@ -242,11 +272,12 @@ function resolveRoundScheduleError(
   status: SaleRoundsRequestStatus,
   error: string | null,
   hasSchedule: boolean,
+  inCart = true,
 ): string | null {
   if (status === 'error') return error;
   if (status === 'stale') return ROUND_STALE_PAY_MESSAGE;
   if ((status === 'success' || status === 'empty' || status === 'refreshing') && !hasSchedule) {
-    return ROUND_CHANGED_PAY_MESSAGE;
+    return inCart ? ROUND_CHANGED_PAY_MESSAGE : ROUND_CHANGED_BUY_NOW_MESSAGE;
   }
   return null;
 }
@@ -284,8 +315,18 @@ function resolveSingleCheckoutAmount(
   return Number.isSafeInteger(amount) ? amount : 0;
 }
 
+/** 화면을 연 채 로그인이 끝났으면(다른 탭에서 로그아웃 등) 이 화면으로 돌아오는 로그인으로 보낸다. 확인 중이면 undefined. */
+function useRelogin(): (() => void) | undefined {
+  const { status } = useSession();
+  const router = useRouter();
+  if (status !== 'unauthenticated') return undefined;
+  return () =>
+    router.push(buildSessionExpiredLoginUrl(window.location.pathname, window.location.search));
+}
+
 function SingleCheckoutContent() {
   const { data: session } = useSession();
+  const onLogin = useRelogin();
   const params = useSearchParams();
   const router = useRouter();
 
@@ -372,12 +413,14 @@ function SingleCheckoutContent() {
           : null)
       }
       onPay={requestPayment}
+      onLogin={onLogin}
       singleSummary={{ quantity, deliveryMethod, requestedDeliveryDate }}
     />
   );
 }
 function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
   const { data: session } = useSession();
+  const onLogin = useRelogin();
   const router = useRouter();
 
   const [address, setAddress] = useState<DeliveryAddress>({
@@ -448,7 +491,14 @@ function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
       transition('error');
       return;
     }
-    const PortOne = await import('@portone/browser-sdk/v2');
+    let PortOne: typeof import('@portone/browser-sdk/v2');
+    try {
+      PortOne = await import('@portone/browser-sdk/v2');
+    } catch {
+      setError(failedPaymentNotice(PAYMENT_WINDOW_FAILED_MESSAGE));
+      transition('error');
+      return;
+    }
     // 모바일은 같은 탭 리다이렉트로 결과가 오므로 첫 결제 뒤 이 반복문은 이어지지 않는다.
     // 복귀 화면이 남은 미결제 상품 수를 안내할 수 있게 결제 전 기록에 남긴다.
     const browser = readBrowserPaymentContext();
@@ -470,7 +520,7 @@ function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
         item.deliveryMethod,
         item.requestedDeliveryDate ?? '',
       ].join(':');
-      const clientOrderRequestId = paymentAttemptIds.current.get(itemKey) ?? crypto.randomUUID();
+      const clientOrderRequestId = paymentAttemptIds.current.get(itemKey) ?? randomUuid();
       paymentAttemptIds.current.set(itemKey, clientOrderRequestId);
       transition('creating');
       const res = await fetch(`${API_URL}/stores/${item.storeId}/orders`, {
@@ -494,7 +544,7 @@ function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        setError(failedPaymentNotice(body.message ?? ORDER_CREATE_FAILED_MESSAGE));
+        setError(failedPaymentNotice(orderCreateRejectionMessage(body)));
         transition('error');
         return;
       }
@@ -562,6 +612,7 @@ function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
       canPay={canPay}
       error={cartValidationError ? failedPaymentNotice(cartValidationError) : error}
       onPay={handlePay}
+      onLogin={onLogin}
     />
   );
 }
@@ -569,7 +620,16 @@ function LegacyCartCheckoutContent({ cartItems }: { cartItems: CartItem[] }) {
  * 회차 주문이 마감됐을 때 결제 버튼 바로 위에 보이는 안내(C-13). 결제 버튼은 꺼지고 돌아갈 길만 준다.
  * 다음 회차 알림은 발송 기능이 없어 넣지 않는다.
  */
-function RoundClosedNotice({ onCart, onHome }: { onCart: () => void; onHome: () => void }) {
+function RoundClosedNotice({
+  placeLabel,
+  onPlace,
+  onHome,
+}: {
+  /** 다시 살 곳(lib/buy-again-place)으로 가는 버튼 이름. */
+  placeLabel: string;
+  onPlace: () => void;
+  onHome: () => void;
+}) {
   return (
     <div
       className="mb-3 p-3"
@@ -579,12 +639,54 @@ function RoundClosedNotice({ onCart, onHome }: { onCart: () => void; onHome: () 
       <p className="m-0 text-base leading-[1.55]" style={{ fontWeight: 'var(--fw-bold)' }}>
         {ROUND_ORDER_CLOSED_MESSAGE}
       </p>
-      <div className="mt-3 flex gap-2">
-        <Button className="flex-1" onClick={onCart}>
-          장바구니로 가기
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button className="flex-auto" onClick={onPlace}>
+          {placeLabel}
         </Button>
         <Button variant="ghost" onClick={onHome}>
           홈으로
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** 내 결제 대기 주문이 자리나 1인 상한을 잡고 있을 때, 마감·거절 안내 대신 그 주문을 이어서 결제하게 한다. */
+function PendingOrderNotice({
+  canReorder,
+  placeLabel,
+  onResume,
+  onPlace,
+}: {
+  /** 그 주문을 취소하면 고친 내용으로 다시 주문할 수 있는지. */
+  canReorder: boolean;
+  /** 다시 살 곳(lib/buy-again-place)으로 가는 버튼 이름. */
+  placeLabel: string;
+  onResume: () => void;
+  onPlace: () => void;
+}) {
+  return (
+    <div
+      className="mb-3 p-3"
+      role="alert"
+      data-testid="checkout-pending-order"
+      style={{ background: 'var(--color-apricot)', borderRadius: 'var(--radius)' }}
+    >
+      <p className="m-0 text-base leading-[1.55]" style={{ fontWeight: 'var(--fw-bold)' }}>
+        {PENDING_ROUND_ORDER_TITLE}
+      </p>
+      <p className="m-0 mt-1 text-sm leading-[1.55]">{PENDING_ROUND_ORDER_DETAIL}</p>
+      <p className="m-0 mt-1 text-sm leading-[1.55]">
+        {PENDING_ROUND_ORDER_KEPT_NOTICE}
+        {canReorder && ` ${PENDING_ROUND_ORDER_REORDER_NOTICE}`}
+      </p>
+      {/* 글자를 크게 쓰는 손님은 두 버튼이 한 줄에 들어가지 않는다. 글자가 잘리지 않게 줄을 바꾼다. */}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button className="flex-auto" onClick={onResume}>
+          {RESUME_PAYMENT_LABEL}
+        </Button>
+        <Button variant="ghost" onClick={onPlace}>
+          {placeLabel}
         </Button>
       </div>
     </div>
@@ -625,7 +727,7 @@ function AlreadyPaidNotice({
       )}
       <p className="m-0 mt-1 text-sm leading-[1.55]">{ALREADY_PAID_ITEM_DETAIL}</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button className="flex-1" onClick={onOrders}>
+        <Button className="flex-auto" onClick={onOrders}>
           {CHECKOUT_HOLD_LIMIT_ORDERS_LABEL}
         </Button>
         <Button
@@ -642,7 +744,8 @@ function AlreadyPaidNotice({
 }
 
 function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] }) {
-  const { data: session } = useSession();
+  const { data: session, status: sessionStatus } = useSession();
+  const onLogin = useRelogin();
   const router = useRouter();
   // 결제사 화면에서 뒤로 오거나 "다시 결제하기"로 돌아오면 같은 장바구니에서 쓰던 입력값을 복원한다(C-05).
   // 기록은 계정에 묶여 있어, 로그인한 계정이 확인된 뒤에 그 계정의 기록만 복원한다.
@@ -661,6 +764,11 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
   const giftInfo = isFeatureOn('gift') ? giftPayload(gift, deliveryPhone) : null;
   // 포장 라벨(무료, 옵션 시트와 함께 켠다). 선물이면 보내는 분 이름이 라벨이라 따로 보내지 않는다.
   const [packageLabel, setPackageLabel] = useState<PackageLabelState>(EMPTY_PACKAGE_LABEL);
+  // 문구 택: 고른 화분마다 새길 글. 택을 고른 상품이 없으면 칸도 요청도 없다.
+  const [tagTextInput, setTagTextInput] = useState<TagTextInput>(EMPTY_TAG_TEXT_INPUT);
+  const asksTagText = cartItems.some((item) => item.asksTagText);
+  const tagTexts = tagTextPayload(cartItems, tagTextInput);
+  const draftTagTexts = asksTagText ? tagTextInput : undefined;
   // 입력값 복원을 마친 계정. 이 값이 현재 계정과 같아진 뒤에만 저장한다.
   const [draftOwnerId, setDraftOwnerId] = useState<string | null>(null);
   const giftOn = isFeatureOn('gift') && gift.enabled;
@@ -687,21 +795,26 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
       setDeliveryPhone(restored?.deliveryPhone ?? '');
       setRequestNote(restored?.requestNote ?? '');
       setPackageLabel(restored?.packageLabel ?? EMPTY_PACKAGE_LABEL);
+      setTagTextInput(
+        restored?.tagTexts ? fitTagTextInput(cartItems, restored.tagTexts) : EMPTY_TAG_TEXT_INPUT,
+      );
     }
     setDraftOwnerId(userId);
-  }, [draftCartKey, draftOwnerId, userId]);
+  }, [cartItems, draftCartKey, draftOwnerId, userId]);
 
-  // 입력이 바뀔 때마다 탭 저장소에만 남긴다(개인정보라 탭을 닫으면 사라진다).
+  // 뒤로 와 화면이 그대로 복원되면 결제 상품만 새로 읽는다. 그사이 장바구니가 달라졌으면 앞 상품에 적은 택 문구가
+  // 새 상품에 새겨지지 않게 빈 칸으로 시작하고, 같은 장바구니면 되살릴 때와 같은 규칙으로 맞춘다.
+  const tagTextCart = useRef({ cartItems, draftCartKey });
   useEffect(() => {
-    if (!userId || draftOwnerId !== userId) return;
-    saveCheckoutDraft(
-      readCheckoutDraftStorage(),
-      { address, deliveryPhone, requestNote, packageLabel },
-      draftCartKey,
-      userId,
-      Date.now(),
+    const before = tagTextCart.current;
+    if (before.cartItems === cartItems) return;
+    tagTextCart.current = { cartItems, draftCartKey };
+    setTagTextInput((current) =>
+      before.draftCartKey === draftCartKey
+        ? fitTagTextInput(cartItems, current)
+        : EMPTY_TAG_TEXT_INPUT,
     );
-  }, [address, deliveryPhone, draftCartKey, draftOwnerId, packageLabel, requestNote, userId]);
+  }, [cartItems, draftCartKey]);
 
   // 계정에 저장된 기본 배송지·전화번호로 빈 칸만 채운다(결제 실패 뒤 다시 들어와도 그대로).
   const accessToken = session?.user?.accessToken;
@@ -748,10 +861,38 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
       ...(typeof packageLabelValue === 'string' ? { packageLabel: packageLabelValue } : {}),
     },
     roundItems: cartItems,
+    ...(asksTagText && tagTexts ? { tagTexts } : {}),
     accessToken: session?.user?.accessToken ?? '',
     paymentMethod,
     buyer: { name: session?.user?.name, phone: deliveryPhone.trim() },
   });
+
+  // 입력이 바뀔 때마다 탭 저장소에만 남긴다(개인정보라 탭을 닫으면 사라진다).
+  // 로그인이 끝난 뒤 적은 것도 이 화면을 연 계정의 것으로 남겨, 같은 계정으로 다시 로그인하면 복원한다.
+  // 결제가 끝나면 usePayment가 기록을 지운다. 완료 화면으로 옮겨 가는 사이 로그인이 끝나도 다시 남기지 않는다.
+  // 결제 단계(state)가 바뀔 때마다 저장하면 이미 결제한 주문을 정리하며 지운 기록이 되살아나므로 끝났는지만 본다.
+  const paid = state === 'done';
+  useEffect(() => {
+    if (paid) return;
+    if (!draftOwnerId || (userId && draftOwnerId !== userId)) return;
+    saveCheckoutDraft(
+      readCheckoutDraftStorage(),
+      { address, deliveryPhone, requestNote, packageLabel, tagTexts: draftTagTexts },
+      draftCartKey,
+      draftOwnerId,
+      Date.now(),
+    );
+  }, [
+    address,
+    deliveryPhone,
+    draftCartKey,
+    draftOwnerId,
+    draftTagTexts,
+    packageLabel,
+    paid,
+    requestNote,
+    userId,
+  ]);
 
   // 장바구니·결제 상품·입력값은 usePayment가 결제 성공 직후 정리했다. 여기서는 완료 화면으로만 옮긴다.
   useEffect(() => {
@@ -775,19 +916,68 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
   // 옵션을 고른 상품은 옵션 금액을 더한 price를 쓴다(옵션이 없으면 price === roundPrice).
   const totalAmount = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const isLoading = state === 'creating' || state === 'paying';
-  const roundClosed = isCheckoutRoundClosed({
-    round: schedule?.round ?? null,
+  // 주문이 회차 때문에 거절되면 회차를 새로 읽어 마감인지 자리가 찬 것인지 가린다. 다시 열려 있으면 결제를 막지 않는다.
+  const currentRound = schedule?.round ?? null;
+  const [refusedRound, setRefusedRound] = useState<typeof currentRound>(null);
+  const refetchRounds = saleRounds.refetch;
+  // 회차를 한 번도 읽지 못한 화면은 결제할 길이 없다. 서버나 신호가 돌아오면 저절로 다시 읽는다.
+  const roundsUnread = saleRounds.status === 'error';
+  const autoRetry = useAutoRetry(roundsUnread ? refetchRounds : null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 거절된 그때 화면이 가진 회차만 기억한다.
+  useEffect(() => {
+    if (!roundOrderClosed) return;
+    setRefusedRound(currentRound);
+    refetchRounds();
+  }, [roundOrderClosed]);
+  const roundBlock = checkoutRoundBlock({
+    round: currentRound,
     nowMillis: Date.now(),
     closedByOrderResponse: roundOrderClosed,
+    rereadAfterResponse: refusedRound !== null && refusedRound !== currentRound,
     paymentInFlight: isLoading || state === 'done',
   });
-  const scheduleError = resolveRoundScheduleError(saleRounds.status, saleRounds.error, !!schedule);
+  const roundClosed = roundBlock !== null;
+  const { items: savedCart } = useCart();
+  const buyAgainAt = buyAgainPlace(savedCart, cartItems);
+  const scheduleError = resolveRoundScheduleError(
+    saleRounds.status,
+    saleRounds.error,
+    !!schedule,
+    buyAgainAt.inCart,
+  );
+  const roundItemsChanged =
+    scheduleError === ROUND_CHANGED_PAY_MESSAGE || scheduleError === ROUND_CHANGED_BUY_NOW_MESSAGE;
   const staleDetail = staleRoundsDetail(saleRounds.error);
+  // 내 결제 대기 주문이 마지막 자리나 1인 상한을 잡고 있어 막힌 것일 수 있다. 그러면 그 주문을 이어서 결제하게 한다.
+  const pendingOrder = usePendingRoundOrder({
+    enabled:
+      !isLoading &&
+      state !== 'done' &&
+      (roundClosed ||
+        isRoundCapacityMessage(error?.message) ||
+        isPendingItemLimitMessage(error?.message)),
+    items: cartItems,
+    user: session?.user,
+    sessionLoading: sessionStatus === 'loading',
+  });
+  const resumeOrder = pendingOrder.order;
   // 마감 안내가 보이면 같은 뜻의 오류(API 거절 문구·회차 확인 안내)를 겹쳐 보이지 않는다.
-  const formError = roundClosed ? null : scheduleError ? failedPaymentNotice(scheduleError) : error;
+  // 거절된 뒤 회차를 새로 읽어 보니 주문을 받고 있으면 마감 문구 대신 다시 눌러 달라고 한다.
+  // 실패가 아니라 다시 살 수 있다는 소식이라 빨강 면이 아닌 중립 면에 둔다.
+  const payError: PaymentFailureNotice | null =
+    roundOrderClosed && !roundClosed
+      ? { kind: 'canceled', message: ROUND_REOPENED_MESSAGE }
+      : error;
+  const formError =
+    roundClosed || resumeOrder
+      ? null
+      : scheduleError
+        ? failedPaymentNotice(scheduleError)
+        : payError;
   const deliveryPhoneValid = isKoreanMobilePhone(deliveryPhone.trim());
   const canPay =
     !roundClosed &&
+    !resumeOrder &&
     !isLoading &&
     !!schedule &&
     !saleRounds.isStale &&
@@ -813,7 +1003,9 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
       paymentMethod={paymentMethod}
       onPaymentMethodChange={setPaymentMethod}
       isLoading={isLoading}
-      canPay={canPay && giftReady && packageLabelReady}
+      // 결제가 끝나 완료 화면으로 옮겨 가는 동안에도 고칠 수 없다. 고치면 지운 입력값이 다시 저장된다.
+      inputsLocked={isLoading || paid}
+      canPay={canPay && giftReady && packageLabelReady && tagTexts !== null}
       error={formError}
       errorAction={
         // 결제를 마치지 않은 이전 시도로 막혔거나 앞 결제를 확인하지 못했으면 주문 내역으로 가는 길을 둔다(C-02).
@@ -827,9 +1019,31 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
           >
             {CHECKOUT_HOLD_LIMIT_ORDERS_LABEL}
           </Button>
+        ) : formError && roundsUnread ? (
+          <>
+            <Button variant="outline" size="md" className="mt-3 w-full" onClick={refetchRounds}>
+              다시 시도
+            </Button>
+            {autoRetry && (
+              <p className="m-0 mt-2 text-center text-sm text-muted-foreground">
+                {AUTO_RETRY_NOTE}
+              </p>
+            )}
+          </>
+        ) : formError && (scheduleError ? roundItemsChanged : needsItemChange(formError.message)) ? (
+          // 상품이나 수량을 바꿔야 하는 안내에는 바꾸러 갈 곳을 둔다. 결제 화면에서는 고칠 수 없다.
+          <Button
+            variant="outline"
+            size="md"
+            className="mt-3 w-full"
+            onClick={() => router.push(buyAgainAt.href)}
+          >
+            {buyAgainAt.label}
+          </Button>
         ) : undefined
       }
       onPay={requestPayment}
+      onLogin={onLogin}
       paidNotice={
         alreadyPaidItemIds && !roundClosed
           ? ({ canPay: canBuyAgain, blockersId }) => (
@@ -848,7 +1062,7 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
                   // 앞 결제를 정리하면서 입력값 기록도 지워졌을 수 있다. 결제사에서 돌아와도 남도록 다시 적는다.
                   saveCheckoutDraft(
                     readCheckoutDraftStorage(),
-                    { address, deliveryPhone, requestNote, packageLabel },
+                    { address, deliveryPhone, requestNote, packageLabel, tagTexts: draftTagTexts },
                     draftCartKey,
                     userId,
                     Date.now(),
@@ -859,10 +1073,39 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
             )
           : undefined
       }
+      tagTexts={asksTagText ? { value: tagTextInput, onChange: setTagTextInput } : undefined}
       roundPayReadiness={{ phoneValid: deliveryPhoneValid, giftReady, packageLabelReady }}
       closedNotice={
-        roundClosed ? (
-          <RoundClosedNotice onCart={() => router.push('/cart')} onHome={() => router.push('/')} />
+        resumeOrder ? (
+          <PendingOrderNotice
+            canReorder={canReorderAfterCancel(schedule?.round ?? null, Date.now())}
+            onResume={() => router.push(pendingRoundOrderPath(resumeOrder))}
+            placeLabel={buyAgainAt.label}
+            onPlace={() => router.push(buyAgainAt.href)}
+          />
+        ) : roundClosed &&
+          (pendingOrder.checking || (roundBlock !== 'full' && saleRounds.isRefreshing)) ? (
+          <p className="m-0 mb-3 text-center text-sm text-muted-foreground" role="status">
+            구매 가능 여부 확인 중
+          </p>
+        ) : roundBlock === 'full' ? (
+          <RoundFullNotice
+            className="mb-3"
+            checking={saleRounds.isRefreshing}
+            error={saleRounds.isStale ? saleRounds.error : null}
+            inCart={buyAgainAt.inCart}
+            onRetry={refetchRounds}
+          >
+            <Button type="button" variant="ghost" onClick={() => router.push(buyAgainAt.href)}>
+              {buyAgainAt.label}
+            </Button>
+          </RoundFullNotice>
+        ) : roundClosed ? (
+          <RoundClosedNotice
+            placeLabel={buyAgainAt.label}
+            onPlace={() => router.push(buyAgainAt.href)}
+            onHome={() => router.push('/')}
+          />
         ) : undefined
       }
       roundDeliveryEndAt={schedule?.round.schedule.deliveryEndAt ?? null}
@@ -902,6 +1145,7 @@ function RoundCartCheckoutContent({ cartItems }: { cartItems: RoundCartItem[] })
 
 function CartCheckoutContent() {
   const router = useRouter();
+  const { items: savedCart } = useCart();
   const [cart, setCart] = useState<LoadedCheckoutCart>({ kind: 'loading', items: [] });
 
   useEffect(() => {
@@ -925,30 +1169,34 @@ function CartCheckoutContent() {
   if (cart.kind === 'loading') {
     return (
       <PageFrame title="결제">
-        <p className="m-0 py-5">결제 상품을 확인하는 중...</p>
+        <p className="m-0 min-h-dvh py-5">결제 상품을 확인하는 중...</p>
       </PageFrame>
     );
   }
   if (cart.kind === 'invalid') {
     // 새 탭·주소 직접 열기처럼 탭 저장소에 결제할 상품이 없으면 막다른 화면 대신 돌아갈 길을 준다.
+    const place = buyAgainPlace(savedCart, []);
     return (
       <PageFrame title="결제">
         <div className="mx-auto flex min-h-[50vh] max-w-[400px] flex-col justify-center gap-2 text-center">
-          <p className="m-0 mb-4">결제할 상품 정보가 없어요. 장바구니에서 다시 결제해 주세요.</p>
+          <p className="m-0 mb-4">결제할 상품 정보가 없어요. {place.how} 다시 결제해 주세요.</p>
           <Button
-            className="h-14 w-full text-[17px] pc:mx-auto pc:w-[240px]"
-            onClick={() => router.push('/cart')}
+            className="min-h-14 w-full text-[17px] pc:mx-auto pc:w-[240px]"
+            onClick={() => router.push(place.href)}
           >
-            장바구니로 가기
+            {place.label}
           </Button>
-          <Button
-            variant="ghost"
-            size="md"
-            className="w-full pc:mx-auto pc:w-[240px]"
-            onClick={() => router.push('/')}
-          >
-            홈으로
-          </Button>
+          {/* 장바구니가 비었으면 위 버튼이 이미 홈으로 간다. */}
+          {place.inCart && (
+            <Button
+              variant="ghost"
+              size="md"
+              className="w-full pc:mx-auto pc:w-[240px]"
+              onClick={() => router.push('/')}
+            >
+              홈으로
+            </Button>
+          )}
         </div>
       </PageFrame>
     );
@@ -975,7 +1223,7 @@ export default function CheckoutPage() {
       <Suspense
         fallback={
           <PageFrame title="결제">
-            <p className="m-0 py-5">로딩 중...</p>
+            <p className="m-0 min-h-dvh py-5">로딩 중...</p>
           </PageFrame>
         }
       >

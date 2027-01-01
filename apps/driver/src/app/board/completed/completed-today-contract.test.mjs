@@ -165,8 +165,8 @@ test('머리·빈 화면·오류 문구와 손님 정보 미노출', () => {
 test('작업 보드 진행 줄의 "오늘 완료 n곳"은 1곳 이상일 때만 완료 내역 링크다', () => {
   const at = boardSource.indexOf('{completedToday !== null && completedToday > 0 && (');
   assert.ok(at !== -1, '1곳 이상일 때만 링크를 그려야 한다');
-  const block = boardSource.slice(at, boardSource.indexOf('</Link>', at));
-  assert.match(block, /<Link\s+href="\/board\/completed"/);
+  const block = boardSource.slice(at, boardSource.indexOf('</AppLink>', at));
+  assert.match(block, /<AppLink\s+href="\/board\/completed"/);
   assert.match(block, /오늘 완료 \{completedToday\}곳/);
   // 0곳은 링크 없이 글자만 둔다.
   // 진행 줄은 항목마다 한 덩어리(whitespace-nowrap)로 묶어 항목 사이에서만 줄을 바꾼다.

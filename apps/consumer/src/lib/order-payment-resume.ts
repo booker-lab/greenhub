@@ -9,9 +9,10 @@
 
 export const RESUME_PAYMENT_HINT = '아래에서 바로 이어서 결제할 수 있어요.';
 export const RESUME_PAYMENT_LABEL = '이어서 결제하기';
-// 예약이 만료됐거나 주문이 이미 정리됐을 때. 장바구니 상품은 결제를 마칠 때까지 빠지지 않는다.
-export const RESUME_PAYMENT_ENDED_MESSAGE =
-  '결제할 수 있는 시간이 지났어요. 장바구니에서 다시 주문해 주세요.';
+/** 예약이 만료됐거나 주문이 이미 정리됐을 때. how는 다시 살 곳(lib/buy-again-place)이 정한다. */
+export function resumePaymentEndedMessage(how: string): string {
+  return `결제할 수 있는 시간이 지났어요. ${how} 다시 주문해 주세요.`;
+}
 // 결제창을 열기 전(서버 확인·결제 설정·모듈 불러오기)에 멈췄을 때. 결제는 시작되지 않았다.
 export const RESUME_PAYMENT_NOT_STARTED_MESSAGE =
   '결제를 시작하지 못했어요. 잠시 후 다시 시도해 주세요.';

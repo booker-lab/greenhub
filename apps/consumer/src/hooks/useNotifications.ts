@@ -65,7 +65,7 @@ interface UseNotificationsResult {
 }
 
 export function useNotifications(): UseNotificationsResult {
-  const { data: session } = useSession();
+  const { data: session, status } = useSession();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [readIds, setReadIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
@@ -73,11 +73,13 @@ export function useNotifications(): UseNotificationsResult {
   const [tick, setTick] = useState(0);
   // 최신 요청 식별자: cleanup된 이전 effect의 stale 응답이 최신 결과를 덮지 않게 한다.
   const requestSequenceRef = useRef(0);
-  // session/user scope: 이전 사용자의 protected notifications가 새 scope에 노출되지 않게 한다.
-  // useOrders의 userId+token scope 격리와 동일한 계약이다.
+  // 지금 가진 알림을 읽은 손님. 로그인이 끝나거나 바뀌면 비우고, 같은 손님의 로그인이 갱신된 것이면 두고 다시 읽는다.
   const prevScopeRef = useRef<string | null>(null);
   // 현재 scope에서 마지막으로 성공한 서버 목록의 ID. 아직 성공한 적 없으면 null(저장 시 정리 안 함).
   const serverIdsRef = useRef<Set<string> | null>(null);
+  const userId = session?.user?.id;
+  const token = session?.user?.accessToken;
+  const scopeKey = userId && token ? userId : null;
 
   const refetch = useCallback(() => {
     setTick((t) => t + 1);
@@ -86,9 +88,6 @@ export function useNotifications(): UseNotificationsResult {
   useEffect(() => {
     // tick은 의도적인 수동 refetch 트리거다: 아래 void 참조로 effect와 명시적으로 연결한다.
     void tick;
-    const userId = session?.user?.id;
-    const token = session?.user?.accessToken;
-    const scopeKey = userId && token ? `${userId}\0${token}` : null;
     if (!userId || !token || !scopeKey) {
       prevScopeRef.current = null;
       serverIdsRef.current = null;
@@ -141,7 +140,7 @@ export function useNotifications(): UseNotificationsResult {
     return () => {
       cancelled = true;
     };
-  }, [session?.user?.id, session?.user?.accessToken, tick]);
+  }, [userId, token, scopeKey, tick]);
 
   const markRead = useCallback(
     (id: string) => {
@@ -170,5 +169,26 @@ export function useNotifications(): UseNotificationsResult {
     });
   }, [notifications, session?.user?.id]);
 
-  return { notifications, readIds, loading, error, refetch, markAllRead, markRead };
+  // 로그인이 바뀐 첫 그리기에는 아직 앞 손님의 알림을 가지고 있다. 위에서 비우기 전에도 돌려주지 않는다.
+  if (prevScopeRef.current !== scopeKey) {
+    return {
+      notifications: [],
+      readIds: new Set(),
+      loading: scopeKey !== null,
+      error: null,
+      refetch,
+      markAllRead,
+      markRead,
+    };
+  }
+  return {
+    notifications,
+    readIds,
+    // 로그인을 확인하는 동안에는 알림이 없는 것이 아니라 아직 모르는 것이다.
+    loading: loading || status === 'loading',
+    error,
+    refetch,
+    markAllRead,
+    markRead,
+  };
 }

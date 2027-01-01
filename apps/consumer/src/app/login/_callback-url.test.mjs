@@ -17,7 +17,13 @@ new Function('require', 'module', 'exports', compiled)(
   mod,
   mod.exports,
 );
-const { safeCallbackPath, isOrderCallback, signedInRedirectPath } = mod.exports;
+const {
+  safeCallbackPath,
+  isCheckoutCallback,
+  isOrderCallback,
+  isPaymentReturnCallback,
+  signedInRedirectPath,
+} = mod.exports;
 
 const ORIGIN = 'https://shop.example.test';
 
@@ -84,6 +90,42 @@ test('다른 출처·프로토콜 상대·역슬래시·스킴·제어 문자는
   }
 });
 
+test('점과 퍼센트 표기를 정리한 경로에도 같은 기준을 댄다', () => {
+  for (const value of [
+    '/.//cart',
+    '/..//cart',
+    '/cart/..//mypage',
+    '/%2e//cart',
+    '/%2E%2E//cart',
+    '/%2Fcart',
+    '/cart%5Cmypage',
+    '/cart%0A',
+    '/%zz',
+  ]) {
+    assert.equal(safeCallbackPath(value, ORIGIN), '/', value);
+    assert.equal(safeCallbackPath(value), '/', `${value} (출처 미지정)`);
+    assert.equal(safeCallbackPath(`${ORIGIN}${value}`, ORIGIN), '/', `${value} (절대 주소)`);
+  }
+  // 정리해도 앱 안의 한 경로로 읽히는 값과, 쿼리에 든 표기는 그대로 둔다.
+  for (const value of [
+    '/products/p1?round=r1',
+    '/cart/../mypage',
+    '/products?q=%2F%2Fcart',
+    '/products?q=100%25#a//b',
+    '/products/%ED%98%B8%EC%A0%91%EB%9E%80',
+  ]) {
+    assert.equal(safeCallbackPath(value, ORIGIN), value, value);
+  }
+});
+
+test('너무 긴 주소는 홈으로 보낸다', () => {
+  const longest = `/products?q=${'a'.repeat(2048 - '/products?q='.length)}`;
+  assert.equal(longest.length, 2048);
+  assert.equal(safeCallbackPath(longest, ORIGIN), longest);
+  assert.equal(safeCallbackPath(`${longest}a`, ORIGIN), '/');
+  assert.equal(safeCallbackPath(`${ORIGIN}${longest}a`, ORIGIN), '/');
+});
+
 test('같은 출처 절대 주소라도 역슬래시나 제어 문자가 섞이면 거부한다', () => {
   assert.equal(safeCallbackPath(`${ORIGIN}/\\evil.com`, ORIGIN), '/');
   assert.equal(safeCallbackPath(`${ORIGIN}/\t/evil.com`, ORIGIN), '/');
@@ -106,6 +148,51 @@ test('주문 흐름 판정: 다른 경로·다른 출처·출처 모름은 주�
   assert.equal(isOrderCallback('https://evil.example/cart', ORIGIN), false);
   assert.equal(isOrderCallback(`${ORIGIN}/cart`), false);
   assert.equal(isOrderCallback('//evil.example/cart', ORIGIN), false);
+});
+
+test('결제 화면 판정: 결제로 돌아갈 때만 참이다', () => {
+  for (const raw of ['/checkout', '/checkout?from=cart', `${ORIGIN}/checkout?from=cart`]) {
+    assert.equal(isCheckoutCallback(raw, ORIGIN), true, raw);
+  }
+  for (const raw of ['/cart', '/checkouts', '/', null, 'https://evil.example/checkout']) {
+    assert.equal(isCheckoutCallback(raw, ORIGIN), false, String(raw));
+  }
+});
+
+test('결제 복귀 판정: 결제사가 돌려보낸 화면이면 성공·실패 표시와 상관없이 알아본다', () => {
+  for (const path of [
+    '/order/success?paymentId=o1',
+    '/order/success?paymentId=o1&transactionType=PAYMENT&txId=t1',
+    '/order/success?paymentId=o1&code=PAY_PROCESS_CANCELED&message=x',
+    '/order/success?code=FAILURE_TYPE_PG',
+    '/order/success?orderId=o1',
+    '/mypage/orders/o1?paymentId=charge-1',
+    '/mypage/orders/o1?paymentId=charge-1&code=PAY_PROCESS_CANCELED',
+  ]) {
+    assert.equal(isPaymentReturnCallback(path), true, path);
+    assert.equal(isPaymentReturnCallback(`${ORIGIN}${path}`, ORIGIN), true, path);
+  }
+});
+
+test('결제 복귀 판정: 결제 표시가 없거나 다른 화면·다른 출처면 결제 복귀로 보지 않는다', () => {
+  for (const raw of [
+    '/order/success',
+    '/mypage/orders/o1',
+    '/mypage/orders/o1?orderId=o1',
+    '/mypage?paymentId=o1',
+    '/order/successful?paymentId=o1',
+    '/products/p1?paymentId=o1&code=x',
+    'https://evil.example/order/success?paymentId=o1',
+    '//evil.example/order/success?paymentId=o1',
+    '/',
+    '',
+    null,
+    undefined,
+  ]) {
+    assert.equal(isPaymentReturnCallback(raw, ORIGIN), false, String(raw));
+  }
+  // 출처를 모르는 첫 그리기에서는 절대 주소를 판정하지 않는다.
+  assert.equal(isPaymentReturnCallback(`${ORIGIN}/order/success?paymentId=o1`), false);
 });
 
 test('로그인한 손님은 복귀 주소가 로그인 화면 자신이면 홈으로 보낸다', () => {

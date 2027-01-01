@@ -12,7 +12,7 @@ new Function(
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText,
 )(loaded, loaded.exports);
-const { readResumePaymentResponse, RESUME_PAYMENT_ENDED_MESSAGE, RESUME_PAYMENT_HINT } =
+const { readResumePaymentResponse, RESUME_PAYMENT_HINT, resumePaymentEndedMessage } =
   loaded.exports;
 
 const expected = { orderId: 'order-1', amount: 12000 };
@@ -59,7 +59,7 @@ test('주문 ID·금액이 다르거나 응답이 손상되면 결제창을 열�
 });
 
 test('안내 문구는 해요체이고 내부 용어를 쓰지 않는다', () => {
-  for (const text of [RESUME_PAYMENT_HINT, RESUME_PAYMENT_ENDED_MESSAGE]) {
+  for (const text of [RESUME_PAYMENT_HINT, resumePaymentEndedMessage('장바구니에서')]) {
     assert.doesNotMatch(text, /서버|예약|합니다|PENDING/);
   }
 });

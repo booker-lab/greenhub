@@ -4,12 +4,15 @@ import { ORDER_REQUEST_NOTE_MAX_LENGTH } from '@greenhub/shared';
 import { Field, FieldDescription, FieldLabel } from '@greenhub/ui/components/field';
 import { Input } from '@greenhub/ui/components/input';
 import { Textarea } from '@greenhub/ui/components/textarea';
-import { type ReactNode, useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/Button';
 import { LoadingButton } from '@/components/LoadingButton';
-import { ADDRESS_MAX_LENGTH, MANUAL_ADDRESS_PLACEHOLDER } from '@/lib/checkout-address';
 import {
   ADDRESS_DETAIL_MAX_LENGTH,
+  ADDRESS_MAX_LENGTH,
+  MANUAL_ADDRESS_PLACEHOLDER,
+} from '@/lib/checkout-address';
+import {
   buildDeliveryInfoRequest,
   DELIVERY_INFO_CHANGE_LABEL,
   DELIVERY_INFO_CHANGE_UNCERTAIN_MESSAGE,
@@ -96,8 +99,27 @@ export function DeliveryInfoEdit({
 
   const canOpen = editable !== null && !isStaleRead && Boolean(accessToken);
 
+  // 누른 버튼이 사라지는 때(열기·닫기)와 저장이 막힌 때에 초점을 다음 할 일로 옮긴다. 화면이 바뀐 뒤에 옮겨야
+  // 새 칸이 있고 오류 글도 칸에 이어져 있다.
+  const openButtonRef = useRef<HTMLButtonElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const guideRef = useRef<HTMLParagraphElement>(null);
+  const noticeRef = useRef<HTMLParagraphElement>(null);
+  const nextFocus = useRef<'form' | 'invalid' | 'button' | 'notice' | null>(null);
+  useEffect(() => {
+    const target = nextFocus.current;
+    if (!target) return;
+    nextFocus.current = null;
+    // 열 때는 첫 칸이 아니라 안내 글로 간다. 칸으로 보내면 휴대폰 자판이 바로 떠 안내와 칸을 가린다.
+    if (target === 'form') guideRef.current?.focus();
+    else if (target === 'invalid')
+      formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    else (target === 'button' ? openButtonRef : noticeRef).current?.focus();
+  });
+
   function openForm() {
     if (!editable || !canOpen) return;
+    nextFocus.current = 'form';
     setForm(editable);
     setErrors({});
     setNotice(null);
@@ -119,7 +141,10 @@ export function DeliveryInfoEdit({
     }
     const nextErrors = validateDeliveryInfoForm(form);
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) return;
+    if (Object.keys(nextErrors).length > 0) {
+      nextFocus.current = 'invalid';
+      return;
+    }
     const request = buildDeliveryInfoRequest(form);
     setBusy(true);
     setNotice(null);
@@ -146,7 +171,9 @@ export function DeliveryInfoEdit({
       if (!response.ok) {
         setNotice({ tone: 'error', text: deliveryInfoChangeFailureMessage(response.status, body) });
         // 마감·주문 상태 변경으로 거절되면 최신 주문을 다시 읽어 버튼을 숨긴다.
+        // 버튼이 곧 사라지므로 초점은 거절 안내로 옮긴다.
         if (response.status === 409) {
+          nextFocus.current = 'notice';
           setForm(null);
           void refetch().catch(() => undefined);
         }
@@ -157,6 +184,7 @@ export function DeliveryInfoEdit({
         void refetch().catch(() => undefined);
         return;
       }
+      nextFocus.current = 'button';
       setForm(null);
       await refetch().catch(() => undefined);
       setNotice({ tone: 'done', text: DELIVERY_INFO_CHANGED_MESSAGE });
@@ -169,6 +197,8 @@ export function DeliveryInfoEdit({
     <div className="flex flex-col gap-3">
       {notice && (
         <p
+          ref={noticeRef}
+          tabIndex={-1}
           role={notice.tone === 'error' ? 'alert' : 'status'}
           className="m-0 text-sm"
           style={{
@@ -180,12 +210,18 @@ export function DeliveryInfoEdit({
         </p>
       )}
       {form === null && canOpen && (
-        <Button variant="secondary" className="mt-1 h-[50px] w-full text-base" onClick={openForm}>
+        <Button
+          ref={openButtonRef}
+          variant="secondary"
+          className="mt-1 min-h-[50px] w-full text-base"
+          onClick={openForm}
+        >
           {DELIVERY_INFO_CHANGE_LABEL}
         </Button>
       )}
       {form !== null && (
         <form
+          ref={formRef}
           className="flex flex-col gap-3"
           noValidate
           onSubmit={(event) => {
@@ -193,7 +229,12 @@ export function DeliveryInfoEdit({
             void handleSave();
           }}
         >
-          <p className="m-0 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+          <p
+            ref={guideRef}
+            tabIndex={-1}
+            className="m-0 text-sm"
+            style={{ color: 'var(--color-text-secondary)' }}
+          >
             주문 마감 전까지만 바꿀 수 있어요. 경기도 이천시 주소만 받아요.
           </p>
           <FieldBlock label="주소" error={errors.address}>
@@ -277,10 +318,10 @@ export function DeliveryInfoEdit({
             )}
           </FieldBlock>
           {isStaleRead && <p className="m-0 text-sm">{ORDER_DETAIL_STALE_MESSAGE}</p>}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <LoadingButton
               type="submit"
-              className="h-[50px] flex-1 text-base"
+              className="min-h-[50px] flex-auto text-base"
               buttonHeight={50}
               loading={busy}
               disabled={busy || isStaleRead}
@@ -290,9 +331,10 @@ export function DeliveryInfoEdit({
             <Button
               type="button"
               variant="secondary"
-              className="h-[50px] px-6 text-base"
+              className="min-h-[50px] px-6 text-base"
               disabled={busy}
               onClick={() => {
+                nextFocus.current = 'button';
                 setForm(null);
                 setErrors({});
               }}

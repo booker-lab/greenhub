@@ -35,10 +35,10 @@ export function toDateStr(ts: unknown): string {
   return SETTLED_AT_FORMAT_KST.format(date);
 }
 
-// 어드민 정산 상태 이름(design-direction.md §5 어드민 "정산"): pending은 "지급 대기"와 헷갈리지 않게 "회차 마감 전",
-// 지급할 차례인 confirmed는 "지급 대기"로 쓴다. 판매자 화면 이름(shared STATUS_LABEL)은 바꾸지 않는다.
+// 어드민 정산 상태 이름(design-direction.md §5 어드민 "정산"): pending은 "지급 대기"와 헷갈리지 않게 "확정 전",
+// (회차가 끝나도 배송 완료 뒤 확정 대기일이 지나야 확정된다). 지급할 차례인 confirmed는 "지급 대기"로 쓴다. 판매자 화면 이름(shared STATUS_LABEL)은 바꾸지 않는다.
 export const ADMIN_SETTLEMENT_STATUS_LABEL: Record<SettlementStatus, string> = {
-  pending: '회차 마감 전',
+  pending: '확정 전',
   confirmed: '지급 대기',
   paid: '지급 완료',
   cancelled: '취소',
@@ -91,7 +91,7 @@ export function maskAccountNumber(accountNumber: string): string {
 /**
  * 가게별 묶음 — 불러온 정산 행을 가게 단위로 모은다(첫 등장 순서 유지).
  * 묶음 합계는 이체할 돈만 센다: 그 가게의 불러온 지급 대기(confirmed) 행 중 지급 보류(holdReason)가 아닌 행의 합이다.
- * 지급 완료·취소·회차 마감 전 행은 섞지 않고, 뺀 지급 보류는 held에 따로 센다(지급 완료로 기록할 수도 없는 행이다).
+ * 지급 완료·취소·확정 전 행은 섞지 않고, 뺀 지급 보류는 held에 따로 센다(지급 완료로 기록할 수도 없는 행이다).
  */
 export interface SettlementStoreGroup {
   storeId: string;

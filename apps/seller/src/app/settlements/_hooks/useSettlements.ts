@@ -12,7 +12,12 @@ import type {
   SettlementTab,
   Summary,
 } from '../_constants';
-import { appendSettlementPage, readSettlementPage, settlementListPath } from '../_lib';
+import {
+  appendSettlementPage,
+  isSameSettlementQuery,
+  readSettlementPage,
+  settlementListPath,
+} from '../_lib';
 
 export interface UseSettlementsResult {
   selectedDate: string;
@@ -30,6 +35,8 @@ export interface UseSettlementsResult {
   summaryError: string;
 
   settlements: Settlement[];
+  /** settlements·listLoading·listError가 가리키는 조회 조건. 아직 조회하지 않았으면 null. */
+  listQuery: SettlementListQuery | null;
   listLoading: boolean;
   listError: string;
   /** 서버가 같은 조건의 정산이 더 있다고 알려 준 경우만 true. */
@@ -59,6 +66,8 @@ export function useSettlements(activeTab: SettlementTab): UseSettlementsResult {
   const [from, setFrom] = useState(() => `${today.slice(0, 8)}01`);
   const [to, setTo] = useState(today);
   const [settlements, setSettlements] = useState<Settlement[]>([]);
+  const [listQuery, setListQuery] = useState<SettlementListQuery | null>(null);
+  const listQueryRef = useRef<SettlementListQuery | null>(null);
   const [listLoading, setListLoading] = useState(false);
   const [listError, setListError] = useState('');
   const [hasMore, setHasMore] = useState(false);
@@ -71,6 +80,7 @@ export function useSettlements(activeTab: SettlementTab): UseSettlementsResult {
   });
   // 새 조회를 시작하면 늦게 도착한 이전 조회·더 보기 응답은 버린다.
   const listRequestRef = useRef(0);
+  const summaryRequestRef = useRef(0);
   const loadingMoreRef = useRef(false);
 
   useEffect(() => {
@@ -84,6 +94,7 @@ export function useSettlements(activeTab: SettlementTab): UseSettlementsResult {
 
   const fetchSummary = useCallback(async () => {
     if (!storeId || !token) return;
+    const requestId = ++summaryRequestRef.current;
     setSummaryLoading(true);
     setSummaryError('');
     try {
@@ -91,11 +102,12 @@ export function useSettlements(activeTab: SettlementTab): UseSettlementsResult {
         `/stores/${storeId}/settlements/summary?date=${selectedDate}`,
         token,
       );
-      setSummary(data);
+      if (requestId === summaryRequestRef.current) setSummary(data);
     } catch (e) {
+      if (requestId !== summaryRequestRef.current) return;
       setSummaryError(e instanceof ApiError ? e.message : `네트워크 오류: ${String(e)}`);
     } finally {
-      setSummaryLoading(false);
+      if (requestId === summaryRequestRef.current) setSummaryLoading(false);
     }
   }, [storeId, token, selectedDate]);
 
@@ -104,6 +116,14 @@ export function useSettlements(activeTab: SettlementTab): UseSettlementsResult {
       if (!storeId || !token) return;
       const requestId = ++listRequestRef.current;
       const query: SettlementListQuery = { from: f, to: t, status };
+      // 다른 조건의 목록은 새 결과를 받기 전에 비운다. 실패해도 앞 조건의 금액이 이 조건의 것처럼 남지 않는다.
+      if (!isSameSettlementQuery(listQueryRef.current, query)) {
+        listQueryRef.current = query;
+        pageRef.current = { query, nextCursor: null };
+        setListQuery(query);
+        setSettlements([]);
+        setHasMore(false);
+      }
       setListLoading(true);
       setListError('');
       setLoadMoreError('');
@@ -171,6 +191,7 @@ export function useSettlements(activeTab: SettlementTab): UseSettlementsResult {
     summaryLoading,
     summaryError,
     settlements,
+    listQuery,
     listLoading,
     listError,
     hasMore,

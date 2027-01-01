@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   buildVercelProductionBody,
+  compareAppContent,
   deployCloudRun,
   deployRailway,
   deployVercel,
@@ -220,12 +224,27 @@ test('vercel: 운영 대상·Git 원본 SHA로 배포 본문을 만든다', () =
   assert.throws(() => buildVercelProductionBody({ app: 'api', sha: SHA }), /알 수 없는 앱/);
 });
 
-function vercelFetch(states, { target = 'production', gitSha = SHA } = {}) {
+// domain: 운영 도메인을 조회할 때마다 차례로 돌려줄 배포 ID(마지막 값은 계속). latest: 마지막으로 READY가 된 운영 배포.
+// shas: 이번에 만든 배포(dpl_abc)가 아닌 배포의 Git SHA.
+function vercelFetch(
+  states,
+  { target = 'production', gitSha = SHA, domain = ['dpl_abc'], latest = 'dpl_abc', shas = {} } = {},
+) {
   let poll = 0;
+  let domainReads = 0;
   const calls = [];
   const impl = async (url, init = {}) => {
     calls.push({ url, method: init.method ?? 'GET' });
     if (init.method === 'POST') return json({ id: 'dpl_abc', readyState: 'QUEUED' });
+    if (url.includes('/v4/aliases/')) {
+      const deploymentId = domain[Math.min(domainReads++, domain.length - 1)];
+      return deploymentId ? json({ deploymentId }) : json({ error: { code: 'forbidden' } }, 403);
+    }
+    if (url.includes('/v7/deployments')) {
+      return json({ deployments: latest ? [{ uid: latest }] : [] });
+    }
+    const id = new URL(url).pathname.split('/').at(-1);
+    if (id !== 'dpl_abc') return json({ id, meta: { githubCommitSha: shas[id] } });
     return json({
       id: 'dpl_abc',
       readyState: states[Math.min(poll++, states.length - 1)],
@@ -249,6 +268,175 @@ test('vercel: READY와 SHA·운영 대상을 확인한다', async () => {
   assert.equal(result.status, 'deployed');
   assert.equal(result.deploymentId, 'dpl_abc');
   assert.match(calls[0].url, /teamId=team_/);
+});
+
+test('vercel: 운영 도메인이 새 배포를 가리킬 때까지 기다린 뒤에만 배포됨으로 끝낸다', async () => {
+  const { impl, calls } = vercelFetch(['READY'], { domain: ['dpl_old', null, 'dpl_abc'] });
+  const result = await deployVercel({
+    app: 'seller',
+    sha: SHA,
+    token: 't',
+    fetchImpl: impl,
+    sleep: noSleep,
+  });
+  assert.equal(result.status, 'deployed');
+  const reads = calls.filter((call) => call.url.includes('/v4/aliases/'));
+  assert.equal(reads.length, 3);
+  assert.match(reads[0].url, /\/v4\/aliases\/seller\.greenlove\.co\.kr\?teamId=team_/);
+  assert.ok(reads.every((call) => call.method === 'GET'));
+});
+
+test('vercel: 운영 도메인이 끝내 다른 배포를 가리키면 실패하고 할 일을 알린다', async () => {
+  const deploy = (options) =>
+    deployVercel({
+      app: 'consumer',
+      sha: SHA,
+      token: 't',
+      fetchImpl: vercelFetch(['READY'], options).impl,
+      sleep: noSleep,
+      domainTimeoutMs: -1,
+    });
+  await assert.rejects(
+    deploy({ domain: ['dpl_old'] }),
+    /greenlove\.co\.kr.*dpl_abc.*dpl_old.*Promote to Production/,
+  );
+  // 조회하지 못해도 반영됐다고 보지 않는다.
+  await assert.rejects(deploy({ domain: [null] }), /greenlove\.co\.kr.*HTTP 403/);
+});
+
+const SERVED = 'c'.repeat(40);
+const LATEST = 'd'.repeat(40);
+const canceled = (options, sameContent, app = 'driver') => {
+  const compared = [];
+  const { impl } = vercelFetch(['CANCELED'], {
+    domain: ['dpl_served'],
+    latest: 'dpl_last',
+    shas: { dpl_served: SERVED, dpl_last: LATEST },
+    ...options,
+  });
+  return {
+    compared,
+    result: deployVercel({
+      app,
+      sha: SHA,
+      token: 't',
+      fetchImpl: impl,
+      sleep: noSleep,
+      domainTimeoutMs: -1,
+      isSameContent: async (input) => {
+        compared.push(input);
+        return sameContent(input);
+      },
+    }),
+  };
+};
+
+test('vercel: 취소된 배포는 운영에 떠 있는 내용이 지정 SHA와 같을 때만 생략으로 본다', async () => {
+  const same = canceled({}, () => true);
+  assert.deepEqual(await same.result, {
+    app: 'driver',
+    status: 'skipped',
+    deploymentId: 'dpl_abc',
+    servedDeploymentId: 'dpl_served',
+    sameContentAs: SERVED,
+    reason: '앱 변경 없음(빌드 생략). 빌드 값만 바꿨으면 rebuild를 켜고 다시 실행한다',
+  });
+  assert.deepEqual(same.compared, [{ app: 'driver', from: SERVED, to: SHA }]);
+});
+
+test('vercel: 바뀐 내용이 있는데 취소됐으면 실패하고, Promote는 내용이 같은 배포에만 안내한다', async () => {
+  // 사람이 취소했거나 다른 이유로 멈췄다. 마지막 운영 배포도 지정 SHA와 다르므로 Promote를 권하지 않는다.
+  await assert.rejects(canceled({}, () => false).result, (error) => {
+    assert.match(error.message, /바뀐 내용이 있는데 빌드가 취소됐습니다/);
+    assert.match(error.message, /driver\.greenlove\.co\.kr.*dpl_served.*cccccccc/);
+    assert.match(error.message, /어느 버전을 낼지 먼저 정하세요/);
+    assert.doesNotMatch(error.message, /Promote/);
+    return true;
+  });
+  // 도메인만 예전 배포에 묶여 있고, 마지막 운영 배포가 지정 SHA와 같은 내용이면 그 배포를 Promote하면 된다.
+  await assert.rejects(
+    canceled({}, ({ from }) => from === LATEST).result,
+    /dpl_last을\(를\) Promote to Production/,
+  );
+  // 손님 앱은 결제 키가 빌드에 들어 있어, 내용이 같아도 예전 배포를 다시 연결하지 않고 새로 빌드하게 한다.
+  await assert.rejects(canceled({}, ({ from }) => from === LATEST, 'consumer').result, (error) => {
+    assert.match(error.message, /dpl_last.*rebuild를 켜고 같은 범위를 다시 실행하세요/);
+    assert.doesNotMatch(error.message, /Promote/);
+    return true;
+  });
+  // 비교하지 못하거나 운영 도메인을 읽지 못해도 생략으로 보지 않는다.
+  await assert.rejects(
+    canceled({}, () => {
+      throw new Error('bad object');
+    }).result,
+    /같은지 확인하지 못했습니다.*bad object/,
+  );
+  await assert.rejects(canceled({ domain: [null] }, () => true).result, /HTTP 403/);
+});
+
+test('vercel: 새 빌드가 운영 도메인에 연결되지 않으면 그 배포를 Promote하라고 안내한다', async () => {
+  const run = (app, requireBuild) =>
+    deployVercel({
+      app,
+      sha: SHA,
+      token: 't',
+      requireBuild,
+      fetchImpl: vercelFetch(['READY'], { domain: ['dpl_old'] }).impl,
+      sleep: noSleep,
+      domainTimeoutMs: -1,
+    });
+  const promote = /dpl_abc을\(를\) Promote to Production한 뒤 같은 범위를 다시 실행하세요/;
+  const builtNow = /방금 새로 빌드돼 지금 결제 키가 들어 있습니다/;
+  for (const requireBuild of [false, true]) {
+    await assert.rejects(run('consumer', requireBuild), (error) => {
+      assert.match(error.message, promote);
+      assert.match(error.message, builtNow);
+      return true;
+    });
+  }
+  await assert.rejects(run('driver', false), (error) => {
+    assert.match(error.message, promote);
+    assert.doesNotMatch(error.message, builtNow);
+    return true;
+  });
+});
+
+test('compareAppContent: Vercel 빌드 생략 규칙과 같은 판정을 쓴다', async () => {
+  const repo = mkdtempSync(path.join(tmpdir(), 'greenhub-same-content-'));
+  try {
+    const git = (...args) =>
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.test', ...args], {
+        cwd: repo,
+        encoding: 'utf8',
+      }).trim();
+    const commit = (file, text) => {
+      mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+      writeFileSync(path.join(repo, file), text);
+      git('add', '-A');
+      git('commit', '-qm', file);
+      return git('rev-parse', 'HEAD');
+    };
+    git('init', '-q');
+    writeFileSync(
+      path.join(repo, 'pnpm-workspace.yaml'),
+      "packages:\n  - 'apps/*'\n  - 'packages/*'\n",
+    );
+    commit('packages/shared/package.json', '{"name":"@greenhub/shared"}');
+    const first = commit(
+      'apps/seller/package.json',
+      '{"name":"seller","dependencies":{"@greenhub/shared":"workspace:*"}}',
+    );
+    const api = commit('apps/api/main.ts', '1');
+    const shared = commit('packages/shared/index.ts', '1');
+    const same = (from, to) =>
+      compareAppContent({ app: 'seller', from, to, repositoryRoot: repo, targetRoot: repo });
+    assert.equal(await same(first, first), true);
+    assert.equal(await same(first, api), true);
+    assert.equal(await same(api, shared), false);
+    await assert.rejects(same('e'.repeat(40), shared));
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
 });
 
 test('vercel: --require-build일 때만 생성 요청이 빌드 생략 규칙을 건너뛴다', async () => {
@@ -282,15 +470,7 @@ test('vercel: --require-build일 때만 생성 요청이 빌드 생략 규칙을
   assert.equal(new URL(forced.calls[1].url).searchParams.has('skipIgnoreBuildStep'), false);
 });
 
-test('vercel: 빌드 생략(CANCELED)은 skipped, ERROR·SHA 불일치·비운영은 실패', async () => {
-  const skipped = await deployVercel({
-    app: 'driver',
-    sha: SHA,
-    token: 't',
-    fetchImpl: vercelFetch(['CANCELED']).impl,
-    sleep: noSleep,
-  });
-  assert.equal(skipped.status, 'skipped');
+test('vercel: --require-build인데 생략, ERROR·SHA 불일치·비운영은 실패', async () => {
   // 생략 규칙을 건너뛰라고 요청했는데도 생략되면 새 값이 반영되지 않으므로 실패로 본다.
   await assert.rejects(
     deployVercel({
@@ -538,7 +718,10 @@ test('cloudrun: 되돌리기마저 실패하면 트래픽 설정을 직접 확�
 });
 
 test('cloudrun: 첫 배포에서 트래픽 전환이 실패하면 되돌리지 않고 원래 오류로 실패한다', async () => {
-  const gcloud = fakeGcloud({ before: { revision: null }, failTraffic: ['greenhub-api-00042-new'] });
+  const gcloud = fakeGcloud({
+    before: { revision: null },
+    failTraffic: ['greenhub-api-00042-new'],
+  });
   const fetchImpl = async () => json({ status: 'ok', commit: OTHER });
   await assert.rejects(
     deployCloudRun({ sha: SHA, gcloud: gcloud.impl, fetchImpl, sleep: noSleep }),
@@ -691,12 +874,17 @@ test('workflow: Cloud Run 예비 서버 단계가 실패하면 경고·결과·�
   for (const id of ['cloudrun-auth', 'cloudrun-image', 'cloudrun-deploy']) {
     assert.match(
       source,
-      new RegExp(`id: ${id}\\n\\s+continue-on-error: \\$\\{\\{ inputs\\.api_platform == 'railway' \\}\\}`),
+      new RegExp(
+        `id: ${id}\\n\\s+continue-on-error: \\$\\{\\{ inputs\\.api_platform == 'railway' \\}\\}`,
+      ),
       id,
     );
   }
   const start = source.indexOf('- name: Cloud Run 예비 서버 실패 알림');
-  assert.ok(start > source.indexOf('- name: API 배포(Cloud Run)'), '알림은 Cloud Run 배포 뒤에 있어야 한다');
+  assert.ok(
+    start > source.indexOf('- name: API 배포(Cloud Run)'),
+    '알림은 Cloud Run 배포 뒤에 있어야 한다',
+  );
   const end = source.indexOf('\n      - name:', start + 1);
   const step = source.slice(start, end);
   assert.match(step, /always\(\) && !cancelled\(\) && inputs\.api_platform == 'railway'/);
@@ -708,7 +896,9 @@ test('workflow: Cloud Run 예비 서버 단계가 실패하면 경고·결과·�
   assert.ok(step.includes(`printf 'cloudrun-standby\\t{"ok":false,"stage":"%s"}\\n'`));
   // 텔레그램 비밀값이 없거나 전송이 실패해도 이 단계는 실패하지 않는다.
   assert.ok(step.includes('if [[ -z "${BOT_TOKEN:-}" || -z "${CHAT_ID:-}" ]]; then'));
-  assert.ok(step.includes("|| echo '::warning::텔레그램 알림을 보내지 못했습니다(배포에는 영향 없음).'"));
+  assert.ok(
+    step.includes("|| echo '::warning::텔레그램 알림을 보내지 못했습니다(배포에는 영향 없음).'"),
+  );
   assert.doesNotMatch(step, /\n\s+exit 1\b/);
 });
 

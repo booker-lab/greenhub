@@ -29,6 +29,8 @@ export interface ProductOptionChoice {
      * 없으면 수량 제한이 없다. 같은 품목을 여러 상품·선택지가 함께 쓸 수 있다.
      */
     stockId?: string;
+    /** 고르면 화분마다 새길 문구를 받는 선택지인지(문구 택, tag-text.ts). 문구는 결제 화면에서 받는다. */
+    asksTagText?: boolean;
 }
 /** 옵션 묶음. 묶음마다 선택지 하나를 고른다. */
 export interface ProductOptionGroup {
@@ -116,15 +118,18 @@ export declare const PRODUCT_NOTICE_FIELDS: readonly [{
     readonly label: "소비자 상담 전화";
     readonly maxLength: 20;
 }];
-export declare const PRODUCT_NOTICE_DEFAULT_ORIGIN = "\uAD6D\uB0B4\uC0B0(\uACBD\uAE30\uB3C4 \uC774\uCC9C)";
+/** 상품 분류에 맞는 원산지 기본값. 분류를 모르면 빈 문자열이다. */
+export declare function defaultNoticeOrigin(category: string | undefined): string;
 export declare const PRODUCT_NOTICE_DEFAULT_CERTIFICATION = "\uD574\uB2F9 \uC5C6\uC74C";
 /** 상품·매장·사업자 정보에서 오는 기본값 */
 export interface ProductNoticeFallback {
     itemName: string;
+    /** 원산지 기본값을 정하는 상품 분류 */
+    category: string | undefined;
     producer: string;
     csPhone: string;
 }
-/** 빈 칸(공백만 있는 칸 포함)을 기본값으로 채운 표시용 고시 값 */
+/** 빈 칸(공백만 있는 칸 포함)을 기본값으로 채운 표시용 고시 값. 기본값이 없는 원산지는 빈 문자열로 남는다. */
 export declare function resolveProductNotice(notice: ProductNotice | undefined, fallback: ProductNoticeFallback): Required<ProductNotice>;
 /**
  * 상품 사진의 종류. `images`(첫 번째가 대표 사진)는 그대로 두고, 어떤 사진인지만 따로 알려 준다.

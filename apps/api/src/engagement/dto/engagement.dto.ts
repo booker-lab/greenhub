@@ -19,9 +19,7 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
-
-const DOCUMENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
-const DOCUMENT_ID_MESSAGE = '식별자 형식이 올바르지 않습니다.';
+import { DOCUMENT_ID_MESSAGE, DOCUMENT_ID_PATTERN } from '../../common/document-id';
 
 export class CreateReviewDto {
   @IsString()

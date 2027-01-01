@@ -1,8 +1,12 @@
 import {
   GIFT_MESSAGE_MAX_LENGTH,
   type GiftInfo,
+  normalizeTagLine,
   PACKAGE_LABEL_MAX_LENGTH,
   type SelectedProductOption,
+  type TagText,
+  tagLineProblem,
+  tagLineProblemMessage,
 } from '@greenhub/shared';
 import { BadRequestException } from '@nestjs/common';
 import { toSingleLineText } from '../../notifications/notification-templates';
@@ -20,16 +24,22 @@ import { normalizeKoreanMobilePhone } from './korean-mobile-phone';
 export function resolveSelectedOptions(
   productOptions: unknown,
   choiceIds: readonly string[] | undefined,
-): { selected: SelectedProductOption[]; priceDelta: number } {
+): {
+  selected: SelectedProductOption[];
+  priceDelta: number;
+  /** 고른 선택지 가운데 화분마다 문구를 받는 것(문구 택)이 있는지. 문구는 resolveTagTexts가 확인한다. */
+  asksTagText: boolean;
+} {
   const groups = Array.isArray(productOptions) ? (productOptions as Array<Record<string, any>>) : [];
   const picked = choiceIds ?? [];
   if (groups.length === 0) {
     if (picked.length > 0) throw new BadRequestException('옵션이 없는 상품입니다.');
-    return { selected: [], priceDelta: 0 };
+    return { selected: [], priceDelta: 0, asksTagText: false };
   }
   if (picked.length !== groups.length || new Set(picked).size !== picked.length) {
     throw new BadRequestException('옵션을 묶음마다 하나씩 골라 주세요.');
   }
+  let asksTagText = false;
   const selected: SelectedProductOption[] = groups.map((group) => {
     const choices = Array.isArray(group['choices']) ? (group['choices'] as Array<Record<string, any>>) : [];
     const matches = choices.filter((choice) => picked.includes(choice['id']));
@@ -50,9 +60,47 @@ export function resolveSelectedOptions(
     if (typeof choice['stockId'] === 'string' && choice['stockId'] !== '') {
       snapshot.stockId = choice['stockId'];
     }
+    if (choice['asksTagText'] === true) asksTagText = true;
     return snapshot;
   });
-  return { selected, priceDelta: selected.reduce((sum, option) => sum + option.priceDelta, 0) };
+  return {
+    selected,
+    priceDelta: selected.reduce((sum, option) => sum + option.priceDelta, 0),
+    asksTagText,
+  };
+}
+
+/**
+ * 문구 택을 고른 상품의 화분마다 새길 글. 한 줄로 정리해 화분 순서대로 돌려주고, 택을 고르지 않았으면 빈 배열이다.
+ * 유료로 새기는 글이라 개수가 다르거나 새길 수 없는 글을 줄이거나 버리지 않고 막는다.
+ */
+export function resolveTagTexts(
+  asksTagText: boolean,
+  quantity: number,
+  tagTexts: ReadonlyArray<{ main: string; sub?: string | null }> | null | undefined,
+): TagText[] {
+  const given = tagTexts ?? [];
+  if (!asksTagText) {
+    if (given.length > 0) {
+      throw new BadRequestException('옵션이 바뀌었어요. 상품 화면에서 옵션을 다시 골라 주세요.');
+    }
+    return [];
+  }
+  if (given.length !== quantity) {
+    throw new BadRequestException(
+      `택 문구를 화분 ${quantity}개에 모두 적어 주세요. 적는 칸이 안 보이면 화면을 새로고침해 주세요.`,
+    );
+  }
+  return given.map(({ main, sub }) => ({
+    main: resolveTagLine('main', main),
+    sub: resolveTagLine('sub', sub ?? ''),
+  }));
+}
+
+function resolveTagLine(line: keyof TagText, value: string): string {
+  const problem = tagLineProblem(line, value);
+  if (problem) throw new BadRequestException(tagLineProblemMessage(line, problem));
+  return normalizeTagLine(value);
 }
 
 /** 주문 예약이 잡는 옵션 재고 한 줄: 품목 id와 수량. */

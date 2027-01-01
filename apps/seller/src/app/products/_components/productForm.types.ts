@@ -78,7 +78,7 @@ export function defaultForm(): ProductFormData {
     varietyId: '',
     selection: defaultSelection(),
     pickCriteria: [],
-    extras: defaultExtras(),
+    extras: defaultExtras('cut_flower'),
     marketRef: defaultMarketRefForm(),
   };
 }

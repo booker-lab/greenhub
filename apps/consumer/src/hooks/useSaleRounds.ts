@@ -4,6 +4,7 @@ import type { SaleRound, SaleRoundItem } from '@greenhub/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getApiBaseUrl } from '@/lib/api-base-url';
 import { customerLoadErrorMessage } from '@/lib/load-error-message';
+import { isRoundFull } from '@/lib/round-schedule-label';
 import { sharedRequest } from '@/lib/shared-request';
 
 const API_URL = getApiBaseUrl();
@@ -106,13 +107,19 @@ function sortLatestFirst(rounds: PublicSaleRound[]) {
   return [...rounds].sort((a, b) => dateMillis(b) - dateMillis(a));
 }
 
+/**
+ * 화면의 "지금 회차". 판매 중 → 자리가 모두 찬 이번 회차(자리가 나면 다시 열린다) → 가장 가까운 예정 → 최근 마감 순이다.
+ * 예정인지는 서버 상태로만 정한다. 기기 시계가 빨라 주문 시작을 지났다고 읽어도 서버가 열기 전까지는 예정이다.
+ */
 function selectCurrentRound(rounds: PublicSaleRound[], now: Date) {
-  const openRound = rounds.find((round) => round.status === 'OPEN');
-  if (openRound) return openRound;
-
   const nowMillis = now.getTime();
+  const activeRound =
+    rounds.find((round) => round.status === 'OPEN') ??
+    rounds.find((round) => isRoundFull(round, nowMillis));
+  if (activeRound) return activeRound;
+
   const scheduledRound = rounds
-    .filter((round) => round.status === 'SCHEDULED' && dateMillis(round) > nowMillis)
+    .filter((round) => round.status === 'SCHEDULED')
     .sort((a, b) => dateMillis(a) - dateMillis(b))[0];
   if (scheduledRound) return scheduledRound;
 
@@ -277,24 +284,24 @@ export function loadPublicSaleRoundsState(
   ).catch((error: unknown) => createErrorSaleRoundsState(error));
 }
 
-/** 공개 회차 하나(상품 포함). 없거나 공개되지 않은 회차·읽기 실패는 null. */
+/** 공개 회차 하나(상품 포함). 없거나 공개되지 않은 회차는 null, 연결·서버 문제로 읽지 못하면 던진다. */
 export async function fetchPublicSaleRound(
   storeId: string,
   roundId: string,
   fetcher: FetchPublicSaleRounds = fetch,
 ): Promise<PublicSaleRound | null> {
-  try {
-    const response = await fetcher(`${publicRoundsUrl(storeId)}/${encodeURIComponent(roundId)}`);
-    if (!response.ok) return null;
-    const round = readRoundDetail(await response.json());
-    return round.id === roundId && round.storeId === storeId ? round : null;
-  } catch {
-    return null;
+  const response = await fetcher(`${publicRoundsUrl(storeId)}/${encodeURIComponent(roundId)}`);
+  if (response.status >= 500 || response.status === 408 || response.status === 429) {
+    throw new Error(`판매 회차 조회 오류: ${response.status}`);
   }
+  if (!response.ok) return null;
+  const round = readRoundDetail(await response.json());
+  return round.id === roundId && round.storeId === storeId ? round : null;
 }
 
 export type PublicSaleRoundLookup =
   | { status: 'idle' | 'loading' | 'missing'; round: null }
+  | { status: 'error'; round: null; error: string }
   | { status: 'ready'; round: PublicSaleRound };
 
 /**
@@ -304,33 +311,65 @@ export type PublicSaleRoundLookup =
 export function usePublicSaleRound(
   storeId: string | null,
   roundId: string | null,
-): PublicSaleRoundLookup {
-  const [lookup, setLookup] = useState<{ key: string; round: PublicSaleRound | null } | null>(null);
+): PublicSaleRoundLookup & { refetch: () => void } {
+  const [lookup, setLookup] = useState<{
+    key: string;
+    round: PublicSaleRound | null;
+    error: string | null;
+  } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const refetch = useCallback(() => {
+    setLookup(null);
+    setAttempt((count) => count + 1);
+  }, []);
   const key = storeId && roundId ? `${storeId}/${roundId}` : null;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt는 다시 읽기 신호다.
   useEffect(() => {
     if (!storeId || !roundId || !key) return;
     let active = true;
-    void fetchPublicSaleRound(storeId, roundId).then((round) => {
-      if (active) setLookup({ key, round });
-    });
+    void fetchPublicSaleRound(storeId, roundId).then(
+      (round) => {
+        if (active) setLookup({ key, round, error: null });
+      },
+      (error: unknown) => {
+        if (active) setLookup({ key, round: null, error: saleRoundsErrorMessage(error) });
+      },
+    );
     return () => {
       active = false;
     };
-  }, [storeId, roundId, key]);
+  }, [storeId, roundId, key, attempt]);
 
-  if (!key) return { status: 'idle', round: null };
-  if (lookup?.key !== key) return { status: 'loading', round: null };
+  if (!key) return { status: 'idle', round: null, refetch };
+  if (lookup?.key !== key) return { status: 'loading', round: null, refetch };
+  if (lookup.error !== null) return { status: 'error', round: null, error: lookup.error, refetch };
   return lookup.round
-    ? { status: 'ready', round: lookup.round }
-    : { status: 'missing', round: null };
+    ? { status: 'ready', round: lookup.round, refetch }
+    : { status: 'missing', round: null, refetch };
 }
 
 const ROUND_BOUNDARY_REFETCH_WINDOW_MS = 24 * 60 * 60 * 1000;
 const ROUND_BOUNDARY_GRACE_MS = 1000;
 const ROUND_BOUNDARY_JITTER_MS = 3000;
-const ROUND_BOUNDARY_LATE_RETRY_MS = 5000;
-const ROUND_BOUNDARY_LATE_WINDOW_MS = 60 * 1000;
+/** 경계가 지났는데 서버가 아직 이전 상태일 때의 확인 간격. 경계 뒤 지난 시간이 길수록 늘리고 마지막 값에서 계속한다. */
+const ROUND_BOUNDARY_LATE_RETRIES = [
+  { untilElapsedMs: 4_000, delayMs: 2_000 },
+  { untilElapsedMs: 10_000, delayMs: 4_000 },
+  { untilElapsedMs: 20_000, delayMs: 8_000 },
+];
+const ROUND_BOUNDARY_LATE_RETRY_MAX_MS = 15_000;
+/** 기기 시계가 느려도 열린 것을 알도록 주문 시작 전부터 미리 확인하는 구간과 간격. */
+const ROUND_OPENING_WATCH_WINDOW_MS = 5 * 60 * 1000;
+const ROUND_OPENING_WATCH_INTERVAL_MS = 30_000;
+/** 자리가 나면 다시 열리는 회차(자리 참·상품 품절)를 확인하는 간격. */
+const ROUND_FULL_WATCH_INTERVAL_MS = 60_000;
+/** 화면에 돌아왔을 때 이만큼 지난 정보는 바로 다시 읽는다. */
+const ROUND_RETURN_REFETCH_AFTER_MS = 30_000;
+
+type RoundWatch = Pick<SaleRound, 'status' | 'schedule' | 'closeReason'> & {
+  items?: ReadonlyArray<Pick<SaleRoundItem, 'status'>>;
+};
 
 /** 회차 상태가 시간으로 바뀌는 시각: 판매 예정은 주문 시작, 판매 중은 주문 마감. 없으면 null. */
 function roundBoundaryMillis(round: Pick<SaleRound, 'status' | 'schedule'>): number | null {
@@ -344,37 +383,56 @@ function roundBoundaryMillis(round: Pick<SaleRound, 'status' | 'schedule'>): num
   return Number.isFinite(millis) ? millis : null;
 }
 
+function boundaryWait(
+  round: RoundWatch,
+  nowMillis: number,
+  lastFetchStartedAt: number,
+): number | null {
+  const boundary = roundBoundaryMillis(round);
+  if (boundary === null) return null;
+  const until = boundary - nowMillis;
+  if (until > ROUND_BOUNDARY_REFETCH_WINDOW_MS) return null;
+  if (until > 0) {
+    const atBoundary = until + ROUND_BOUNDARY_GRACE_MS;
+    if (round.status !== 'SCHEDULED') return atBoundary;
+    return until > ROUND_OPENING_WATCH_WINDOW_MS
+      ? until - ROUND_OPENING_WATCH_WINDOW_MS
+      : Math.min(atBoundary, ROUND_OPENING_WATCH_INTERVAL_MS);
+  }
+  if (!(lastFetchStartedAt >= boundary)) return ROUND_BOUNDARY_GRACE_MS;
+  return (
+    ROUND_BOUNDARY_LATE_RETRIES.find((step) => -until < step.untilElapsedMs)?.delayMs ??
+    ROUND_BOUNDARY_LATE_RETRY_MAX_MS
+  );
+}
+
+/** 결제하지 않은 자리가 풀리면 다시 살 수 있는 회차인지: 자리가 모두 찼거나, 판매 중인데 품절 상품이 있다. */
+function canReopen(round: RoundWatch, nowMillis: number): boolean {
+  if (isRoundFull(round, nowMillis)) return true;
+  return round.status === 'OPEN' && (round.items ?? []).some((item) => item.status === 'SOLD_OUT');
+}
+
 /**
- * 주문 시작·마감이 지나면 새로고침 없이 상태가 바뀌도록 다시 조회할 지연(ms). 필요 없으면 null.
- * - 경계 전에 받은 정보: 경계 1초 뒤에 0~3초를 흩뿌려 다시 조회한다(열린 탭이 같은 순간에 몰리지 않게).
+ * 새로고침 없이 상태가 바뀌도록 다시 조회할 지연(ms). 필요 없으면 null. 늘 0~3초를 흩뿌린다(열린 탭이 같은 순간에
+ * 몰리지 않게).
+ * - 주문 시작·마감 전: 경계 1초 뒤. 예정 회차는 시작 5분 전부터 30초마다도 확인한다(느린 기기 시계).
  *   24시간보다 먼 경계는 예약하지 않는다(다시 들어오거나 화면에 돌아올 때 다시 계산).
- * - 경계 뒤에 받았는데 아직 이전 상태(기기 시계가 서버보다 빠름): 경계 뒤 1분 안에서만 5초 간격으로 다시 확인한다.
+ * - 경계 뒤인데 서버가 아직 이전 상태(빠른 기기 시계): 2·4·8·15초로 늘리고 바뀔 때까지 15초마다.
+ * - 자리가 모두 찬 회차, 품절 상품이 있는 판매 중 회차: 1분마다.
  */
 export function roundBoundaryRefetchDelay(
-  rounds: ReadonlyArray<Pick<SaleRound, 'status' | 'schedule'>>,
+  rounds: ReadonlyArray<RoundWatch>,
   nowMillis: number,
   lastFetchStartedAt: number,
   random: () => number = Math.random,
 ): number | null {
   if (!Number.isFinite(nowMillis)) return null;
-  let wait: number | null = null;
-  for (const round of rounds) {
-    const boundary = roundBoundaryMillis(round);
-    if (boundary === null) continue;
-    const untilBoundary = boundary - nowMillis;
-    let candidate: number | null = null;
-    if (untilBoundary > 0) {
-      if (untilBoundary <= ROUND_BOUNDARY_REFETCH_WINDOW_MS) {
-        candidate = untilBoundary + ROUND_BOUNDARY_GRACE_MS;
-      }
-    } else if (!(lastFetchStartedAt >= boundary)) {
-      candidate = ROUND_BOUNDARY_GRACE_MS;
-    } else if (-untilBoundary < ROUND_BOUNDARY_LATE_WINDOW_MS) {
-      candidate = ROUND_BOUNDARY_LATE_RETRY_MS;
-    }
-    if (candidate !== null && (wait === null || candidate < wait)) wait = candidate;
-  }
-  if (wait === null) return null;
+  const waits = rounds.flatMap((round) => [
+    boundaryWait(round, nowMillis, lastFetchStartedAt),
+    canReopen(round, nowMillis) ? ROUND_FULL_WATCH_INTERVAL_MS : null,
+  ]);
+  const wait = Math.min(...waits.filter((value) => value !== null));
+  if (!Number.isFinite(wait)) return null;
   const spread = Math.min(Math.max(random(), 0), 1) * ROUND_BOUNDARY_JITTER_MS;
   return Math.floor(wait + spread);
 }
@@ -413,49 +471,67 @@ export function useSaleRounds(storeId: string | null): UseSaleRoundsResult {
     };
   }, [storeId]);
 
-  const refetch = useCallback(() => {
-    const target = storeId;
-    if (!target) {
-      scopeRef.current = target;
-      ++requestId.current;
-      setState(createEmptySaleRoundsState());
-      return;
-    }
-
-    // 동일 scope refresh는 이전 성공 데이터를 보존한다.
-    // scope가 바뀌는 동안의 호출은 loading으로 리셋해 이전 store 노출을 막는다.
-    const snapshot = stateRef.current;
-    const canRecover =
-      scopeRef.current === target && hasRecoverableSaleRoundsData(snapshot);
-    const currentRequestId = ++requestId.current;
-    setState(
-      canRecover
-        ? createRefreshingSaleRoundsState(snapshot)
-        : createLoadingSaleRoundsState(),
-    );
-    lastFetchStartedAt.current = Date.now();
-    void (async () => {
-      const nextState = await loadPublicSaleRoundsState(target, { fresh: true });
-      if (requestId.current !== currentRequestId || scopeRef.current !== target) return;
-      if (nextState.status === 'error' && canRecover) {
-        setState(createStaleSaleRoundsState(snapshot, nextState.error));
+  const reload = useCallback(
+    (quiet: boolean) => {
+      const target = storeId;
+      if (!target) {
+        scopeRef.current = target;
+        ++requestId.current;
+        setState(createEmptySaleRoundsState());
         return;
       }
-      setState(nextState);
-    })();
-  }, [storeId]);
 
-  // 화면에 돌아오면(탭 전환·앱 복귀) 경계 계산을 다시 한다. 숨어 있는 동안 지난 경계는 바로 다시 조회한다.
+      // 동일 scope refresh는 이전 성공 데이터를 보존한다.
+      // scope가 바뀌는 동안의 호출은 loading으로 리셋해 이전 store 노출을 막는다.
+      const snapshot = stateRef.current;
+      const sameScope = scopeRef.current === target;
+      const canRecover = sameScope && hasRecoverableSaleRoundsData(snapshot);
+      // 저절로 하는 조회는 화면에 알리지 않고, 실패하면 보이던 내용을 그대로 두고 다음 때에 다시 읽는다.
+      const keepsScreen =
+        quiet &&
+        sameScope &&
+        (snapshot.status === 'success' ||
+          snapshot.status === 'empty' ||
+          snapshot.status === 'stale');
+      const currentRequestId = ++requestId.current;
+      if (!keepsScreen) {
+        setState(
+          canRecover ? createRefreshingSaleRoundsState(snapshot) : createLoadingSaleRoundsState(),
+        );
+      }
+      lastFetchStartedAt.current = Date.now();
+      void (async () => {
+        const nextState = await loadPublicSaleRoundsState(target, { fresh: true });
+        if (requestId.current !== currentRequestId || scopeRef.current !== target) return;
+        if (nextState.status === 'error' && keepsScreen) {
+          setState({ ...snapshot });
+          return;
+        }
+        if (nextState.status === 'error' && canRecover) {
+          setState(createStaleSaleRoundsState(snapshot, nextState.error));
+          return;
+        }
+        setState(nextState);
+      })();
+    },
+    [storeId],
+  );
+  const refetch = useCallback(() => reload(false), [reload]);
+
+  // 화면에 돌아오면(탭 전환·앱 복귀) 오래된 정보는 바로 다시 읽고, 방금 읽은 정보면 다음 조회 때만 다시 계산한다.
   useEffect(() => {
-    if (typeof document === 'undefined') return;
+    if (typeof document === 'undefined' || !storeId) return;
     const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') setVisibilityTick((tick) => tick + 1);
+      if (document.visibilityState !== 'visible') return;
+      const age = Date.now() - lastFetchStartedAt.current;
+      if (age >= 0 && age < ROUND_RETURN_REFETCH_AFTER_MS) setVisibilityTick((tick) => tick + 1);
+      else reload(true);
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, []);
+  }, [storeId, reload]);
 
-  // 표시 중인 회차의 주문 시작·마감 직후 다시 조회해 새로고침 없이 판매 상태를 바꾼다.
+  // 표시 중인 회차의 상태가 바뀔 만한 때 다시 조회해 새로고침 없이 판매 상태를 바꾼다.
   useEffect(() => {
     // visibilityTick은 화면 복귀 때 이 계산을 다시 하게 하는 의도적인 트리거다.
     void visibilityTick;
@@ -463,12 +539,16 @@ export function useSaleRounds(storeId: string | null): UseSaleRoundsResult {
     const delay = roundBoundaryRefetchDelay(state.rounds, Date.now(), lastFetchStartedAt.current);
     if (delay === null) return;
     const timer = setTimeout(() => {
-      // 숨은 탭은 경계 순간에 부르지 않고 화면에 돌아올 때 위 복귀 계산으로 다시 조회한다.
+      // 숨은 탭은 부르지 않고 화면에 돌아올 때 위에서 다시 조회한다.
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      refetch();
+      reload(true);
     }, delay);
     return () => clearTimeout(timer);
-  }, [state, visibilityTick, refetch]);
+  }, [state, visibilityTick, reload]);
 
+  // 매장을 막 알게 된(또는 바꾼) 첫 그리기에는 아직 이전 매장의 상태다. 그것을 "회차 없음"으로 보이지 않게 불러오는 중으로 본다.
+  if (storeId && scopeRef.current !== storeId) {
+    return { ...createLoadingSaleRoundsState(), refetch };
+  }
   return { ...state, refetch };
 }

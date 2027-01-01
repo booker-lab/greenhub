@@ -1,7 +1,9 @@
 import type { GiftInfo, SelectedProductOption } from './benchmark.types.js'
 import type { CustomerFaultClosureRecord } from './customer-fault-closure.js'
 import type { PostDeliveryRefundRecord } from './post-delivery-refund.js'
+import type { RedeliveryFeeActions } from './redelivery-fee.js'
 import type { ClientOrderRequestId } from './sale-round.types.js'
+import type { TagText } from './tag-text.js'
 
 export type OrderStatus =
   | 'PENDING'
@@ -52,6 +54,8 @@ export interface OrderItemSnapshot {
   subtotalAmount: number
   /** 고른 옵션(옵션 시트 기능). unitPrice에 이미 더해져 있다. */
   selectedOptions?: SelectedProductOption[]
+  /** 문구 택을 고른 상품의 화분마다 새길 글. 화분 순서이고 개수는 quantity와 같다. */
+  tagTexts?: TagText[]
 }
 
 /**
@@ -147,6 +151,9 @@ export interface MarketingConsentInput {
   agreedAt?: string // ISO8601
 }
 
+/** 끝나지 않은 취소·환불. in_progress = 처리 중, stopped = 멈춰서 확인이 필요함 */
+export type OrderCancellationProgress = 'in_progress' | 'stopped'
+
 export interface Order {
   id: string
   orderNumber?: string               // YYYYMMDD-NNNNNN. 신규 발급분만 존재 — 기존 주문은 undefined (폴백 표시)
@@ -175,6 +182,7 @@ export interface Order {
   acquisitionSource?: OrderAcquisitionSource // 판매자 주문 상세 응답에만 — 온 곳 값 하나(캠페인·도착 주소·시각 없음), 모르면 키가 없다
   deliveryHold?: DeliveryHoldSnapshot | null
   redeliveryPayment?: RedeliveryPaymentActionability
+  redeliveryFeeActions?: RedeliveryFeeActions // 판매자 주문 상세에만 — 재배송비 결제가 필요한 보류가 없으면 키가 없다
   deliveryPhone?: string | null
   requestNote?: string | null        // 소비자 요청사항 — 회차 주문만, 없으면 null
   deliveryPhotoIds?: string[]
@@ -182,6 +190,7 @@ export interface Order {
   packageLabel?: string | null       // 포장 겉면 라벨 문구 — 회차 주문만, 선물이면 보내는 분 이름, 없으면 키가 없다
   postDeliveryRefund?: PostDeliveryRefundRecord | null // 배송 후 환불 기록 — 환불한 주문만 존재
   customerFaultClosure?: CustomerFaultClosureRecord | null // 고객 사유 종결 기록 — 종결한 주문만 존재
+  cancellationProgress?: OrderCancellationProgress // 판매자 주문 응답에만 — 취소·환불이 끝나지 않은 주문만, 없으면 키가 없다
   createdAt: string // ISO8601
   updatedAt: string // ISO8601
   // Denormalized fields — 드라이버 앱 실시간 표시용
@@ -221,6 +230,8 @@ export interface CreateOrderRequest {
     quantity: number
     /** 옵션 묶음마다 고른 선택지 id */
     optionChoiceIds?: string[]
+    /** 문구 택(asksTagText 선택지)을 골랐을 때 화분마다 새길 글. 개수는 quantity와 같아야 한다. */
+    tagTexts?: TagText[]
   }>
   gift?: GiftInfo
   /** 포장 겉면 라벨 문구(선택, PACKAGE_LABEL_MAX_LENGTH 이하). 선물이면 보내지 않는다(보내는 분 이름이 라벨이 된다). */
@@ -253,6 +264,24 @@ export interface RoundPackageLabelRow {
 }
 
 /**
+ * 회차 문구 택 목록의 한 줄(판매자 전용, `GET /stores/:storeId/orders/tag-texts?roundId=`).
+ * 택은 화분마다 하나라 화분 하나가 한 줄이다. 포장 라벨과 같은 유효 주문만 담고, 출력에 필요한 칸만 싣는다
+ * (이름·주소·전화 없음).
+ */
+export interface RoundTagTextRow {
+  orderId: string
+  orderNumber: string | null
+  productName: string
+  /** 이 주문의 화분 전체 가운데 몇 번째인지(1부터, 택 없는 화분도 센다). 받는 집 라벨의 번호와 같다. */
+  potNumber: number
+  /** 이 주문의 화분 전체 수 */
+  potCount: number
+  main: string
+  /** 작은 줄이 없으면 빈 문자열 */
+  sub: string
+}
+
+/**
  * 회차 포장 목록 행(판매자 전용, `GET /stores/:storeId/orders/packing-list?roundId=`).
  * 포장 라벨과 같은 주문에 라벨 문구가 없는 주문과 취소가 진행 중인 주문까지 담는다.
  * 전화번호는 싣지 않는다. 필요하면 그 주문의 상세에서 읽는다.
@@ -282,5 +311,7 @@ export interface RoundPackingRow {
     quantity: number
     /** 고른 옵션 선택지 이름(예: "화분: 백자"). package-labels와 같은 모양 */
     options: string[]
+    /** 문구 택을 고른 상품의 화분마다 새길 글(화분 순서). 택이 없으면 칸이 없다. */
+    tagTexts?: TagText[]
   }>
 }

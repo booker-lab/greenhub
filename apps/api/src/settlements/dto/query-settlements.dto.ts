@@ -1,9 +1,10 @@
 import { Type } from 'class-transformer';
 import { IsDateString, IsIn, IsInt, IsOptional, IsString, Matches, Min } from 'class-validator';
+import { DOCUMENT_ID_PATTERN } from '../../common/document-id';
 import { SETTLEMENT_STATUSES, type SettlementStatus } from '@greenhub/shared';
 
 /** 정산 목록 이어받기 위치 = 앞 응답의 마지막 정산 문서 id(주문 id와 같다). 경로 구분자는 받지 않는다. */
-export const SETTLEMENT_CURSOR_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+export const SETTLEMENT_CURSOR_PATTERN = DOCUMENT_ID_PATTERN;
 
 export class QuerySettlementsDto {
   @IsDateString()

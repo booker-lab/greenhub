@@ -5,6 +5,7 @@ import {
 } from '@greenhub/shared';
 import { describe, expect, it } from 'vitest';
 import {
+  hasVarietyDogamEdits,
   buildVarietyDogamPayload,
   createVarietyDogamForm,
   describeVarietyDogamValidationError,
@@ -226,5 +227,17 @@ describe('목록 표시', () => {
     expect(formatVarietyDogamStatus({ occasions: ['parents'] })).toBe('도감 작성됨');
     expect(formatVarietyDogamStatus({ careGuide: { temperature: '18~25℃' } })).toBe('도감 작성됨');
     expect(formatVarietyDogamStatus({})).toBe('도감 미작성');
+  });
+});
+
+describe('저장하지 않은 도감 글', () => {
+  it('한 칸이라도 저장된 내용과 다르면 알아채고, 되돌리면 없다고 본다', () => {
+    const saved = createVarietyDogamForm({ intro: '소개', occasions: ['gift'] as never });
+    expect(hasVarietyDogamEdits(null, null)).toBe(false);
+    expect(hasVarietyDogamEdits({ ...saved }, saved)).toBe(false);
+    expect(hasVarietyDogamEdits({ ...saved, intro: '소개 고침' }, saved)).toBe(true);
+    expect(
+      hasVarietyDogamEdits({ ...saved, careGuide: { ...saved.careGuide, light: '창가' } }, saved),
+    ).toBe(true);
   });
 });

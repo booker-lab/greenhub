@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import { IsInt, IsOptional, Matches, Max, Min } from 'class-validator';
+import { DOCUMENT_ID_MESSAGE, DOCUMENT_ID_PATTERN } from '../../common/document-id';
 
 export const OPERATION_ISSUE_LIST_DEFAULT_LIMIT = 100;
 export const OPERATION_ISSUE_LIST_MAX_LIMIT = 200;
@@ -18,6 +19,6 @@ export class ListOperationIssuesQueryDto {
   limit?: number;
 
   @IsOptional()
-  @Matches(/^[A-Za-z0-9:_-]{1,160}$/)
+  @Matches(DOCUMENT_ID_PATTERN, { message: DOCUMENT_ID_MESSAGE })
   orderId?: string;
 }

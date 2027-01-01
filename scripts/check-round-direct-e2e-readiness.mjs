@@ -1,6 +1,8 @@
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 import { isProductionApiHost, PRODUCTION_API_HOSTS } from './release/api-hosts.mjs';
 
@@ -11,6 +13,18 @@ export const PROVIDER_HOSTS = ['api.portone.io', 'kakaoapi.aligo.in', 'apis.alig
 const MAX_JPEG_BYTES = 5 * 1024 * 1024;
 const SHA_PATTERN = /^[0-9a-f]{40}$/;
 const RUN_ID_PATTERN = /^[a-z0-9][a-z0-9-]{6,46}[a-z0-9]$/;
+// 배포되는 API를 정하는 소스. 스테이징 API의 commit이 지정 SHA와 달라도 이 경로가 같으면 같은 API로 본다.
+// Dockerfile이 이미지에 넣는 경로와 이미지를 만드는 방법(Dockerfile·.dockerignore)이다. spec이 COPY와 대조한다.
+export const API_SOURCE_PATHS = Object.freeze([
+  'apps/api',
+  'packages/shared',
+  'package.json',
+  'pnpm-lock.yaml',
+  'pnpm-workspace.yaml',
+  'Dockerfile',
+  '.dockerignore',
+]);
+const STAGING_HEALTH_ATTEMPTS = 3;
 const DEPLOYMENT_APPS = ['consumer', 'seller', 'driver'];
 // 로컬 대상 모드: Vercel Preview 대신 같은 SHA를 로컬 `next build && next start`로 띄운 세 앱.
 // ROUND_DIRECT_E2E_TARGET_MODE=local 표식이 있을 때만 아래 앱별 고정 루프백 origin(http)을 허용한다.
@@ -414,6 +428,56 @@ export function normalizeReadinessInput(env = process.env, options = {}) {
   };
 }
 
+/** 두 commit 사이에서 API 소스(API_SOURCE_PATHS)가 바뀐 파일 목록. */
+async function diffApiSource(from, to) {
+  const { stdout } = await promisify(execFile)(
+    'git',
+    ['diff', '--name-only', from, to, '--', ...API_SOURCE_PATHS],
+    {
+      cwd: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'),
+      maxBuffer: 16 * 1024 * 1024,
+    },
+  );
+  return stdout.split('\n').filter(Boolean);
+}
+
+/**
+ * 스테이징 API가 어느 commit으로 떠 있는지 `/health`에서 읽고, 지정 SHA와 다르면 API 소스 차이를 센다.
+ * 읽지 못한 값은 null로 두고 이유를 error에 남긴다(판정은 evaluateReadiness).
+ */
+export async function inspectStagingApi({
+  apiOrigin,
+  expectedSha,
+  fetchImpl = fetch,
+  diffFiles = diffApiSource,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+}) {
+  const message = (error) => (error instanceof Error ? error.message : String(error));
+  let commit = null;
+  let error = null;
+  for (let attempt = 1; attempt <= STAGING_HEALTH_ATTEMPTS && !commit; attempt += 1) {
+    if (attempt > 1) await sleep(5_000);
+    try {
+      const res = await fetchImpl(`${apiOrigin}/health`, { signal: AbortSignal.timeout(15_000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const body = await res.json();
+      if (!SHA_PATTERN.test(String(body?.commit ?? ''))) {
+        throw new Error('/health에 commit이 없습니다.');
+      }
+      commit = body.commit;
+    } catch (caught) {
+      error = message(caught);
+    }
+  }
+  if (!commit) return { commit: null, changedFiles: null, error };
+  if (commit === expectedSha) return { commit, changedFiles: [], error: null };
+  try {
+    return { commit, changedFiles: await diffFiles(commit, expectedSha), error: null };
+  } catch (caught) {
+    return { commit, changedFiles: null, error: message(caught) };
+  }
+}
+
 export function evaluateReadiness(input) {
   const failures = [];
   const runId = String(input.runId ?? '');
@@ -476,6 +540,25 @@ export function evaluateReadiness(input) {
       'DEPLOYMENT_SHA_MISMATCH',
       '세 앱 배포 SHA가 지정 SHA와 모두 일치하지 않습니다.',
     );
+  }
+  // 세 앱만 지정 SHA이고 API는 다른 버전이면 통과해도 그 SHA의 증거가 아니다. 로컬 대상 모드는 화면만 보는
+  // 보조 확인이라 출시 증거로 쓰지 않으므로 강제하지 않는다.
+  if (!localTarget) {
+    const api = input.stagingApi ?? {};
+    if (!api.commit || !Array.isArray(api.changedFiles)) {
+      addFailure(
+        failures,
+        'STAGING_API_REVISION_UNKNOWN',
+        `스테이징 API가 지정 SHA와 같은 버전인지 확인하지 못했습니다(${api.error ?? '확인 결과 없음'}).`,
+      );
+    } else if (api.changedFiles.length > 0) {
+      addFailure(
+        failures,
+        'STAGING_API_SOURCE_MISMATCH',
+        `스테이징 API(${api.commit})가 지정 SHA와 API 소스 ${api.changedFiles.length}개 파일이 다릅니다. ` +
+          '스테이징 배포가 끝났는지 확인한 뒤 다시 실행하세요.',
+      );
+    }
   }
   const targetUrls = input.targetUrls ?? {};
   // local 모드는 Vercel deployment target_url 대신 앱별 고정 루프백 origin과 정확히 같아야 한다.
@@ -573,6 +656,7 @@ export function evaluateReadiness(input) {
     storagePrefix: input.storagePrefix || null,
     fixtureStoreId: input.fixtureStoreId || null,
     deploymentShas,
+    stagingApi: localTarget ? null : (input.stagingApi ?? null),
     targetUrls,
     auth: {
       consumer: {
@@ -638,7 +722,7 @@ function readDotEnv(filePath) {
   return result;
 }
 
-function main() {
+async function main() {
   const args = new Set(process.argv.slice(2));
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const mergedEnv = {
@@ -670,11 +754,22 @@ function main() {
     return;
   }
 
+  // 허용 목록에 있는 비운영 API만 부른다. 아니면 확인하지 않고 아래 판정이 거부한다.
+  if (
+    input.targetMode !== LOCAL_TARGET_MODE &&
+    input.apiOrigin &&
+    input.allowedApiOrigins.includes(input.apiOrigin) &&
+    !isProductionApiOrigin(input.apiOrigin)
+  ) {
+    input.stagingApi = await inspectStagingApi(input);
+  }
   const result = evaluateReadiness(input);
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+  // workflow는 표준 출력을 증거 파일로 돌리므로, 멈춘 이유는 로그(표준 오류)에도 남긴다.
+  for (const { code, message } of result.failures) process.stderr.write(`${code}: ${message}\n`);
   process.exitCode = result.ready ? 0 : 1;
 }
 
 const isDirectRun =
   process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isDirectRun) main();
+if (isDirectRun) await main();

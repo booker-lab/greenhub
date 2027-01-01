@@ -32,7 +32,7 @@ export default function LegalDocumentPage({
       <div className="hidden pc:block">
         <SiteHeader />
       </div>
-      <main
+      <div
         className="mx-auto max-w-[720px] px-5 pt-3 pc:pt-1"
         style={{ paddingBottom: 'calc(48px + env(safe-area-inset-bottom))' }}
       >
@@ -88,7 +88,7 @@ export default function LegalDocumentPage({
             이용약관
           </Link>
         </nav>
-      </main>
+      </div>
     </div>
   );
 }

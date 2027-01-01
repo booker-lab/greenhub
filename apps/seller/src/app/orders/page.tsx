@@ -11,7 +11,7 @@ import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { RoundDeadlineStrip } from '@/components/RoundDeadlineStrip';
 import { SegmentedTabs } from '@/components/SegmentedTabs';
-import { EmptyState, LoadingState } from '@/components/StateViews';
+import { EmptyState, isUnread, LoadingState } from '@/components/StateViews';
 import { useGroupConfigs } from '@/hooks/useGroupConfigs';
 import { useOrderArchive } from '@/hooks/useOrderArchive';
 import { useOrderPhoneSearch } from '@/hooks/useOrderPhoneSearch';
@@ -39,7 +39,7 @@ import {
   isArchiveTab,
   type OrderGroup,
 } from './_constants';
-import { phoneSearchDigits } from './order-search';
+import { describeEmptySearch, phoneSearchDigits, readArchiveSearch } from './order-search';
 import { buildOrdersRoundFilterUrl, readOrdersDeepLink } from './orders-deep-link';
 import {
   buildOrdersScopedViewModel,
@@ -153,6 +153,7 @@ export default function OrdersPage() {
   const [roundFilter, setRoundFilter] = useState<string | null>(null);
   // 모든 기간의 주문을 통째로 받지 않는다. 회차 필터가 있으면 그 회차 주문 전부(완료·취소 포함)를,
   // 없으면 진행 중 주문 전부를 받고, 끝난 주문(완료·취소)은 그 탭을 처음 열 때부터 50건씩 받는다.
+  // 검색하는 동안에는 끝난 주문도 끝까지 받아 함께 찾는다.
   // 화면을 열어 둔 동안 일정 간격으로 다시 읽고, 새로 생긴 처리 필요 주문을 잠깐 알린다(소리·브라우저 알림 없음).
   const notifyNewActionRequired = useCallback((count: number) => {
     notify({
@@ -169,8 +170,13 @@ export default function OrdersPage() {
     },
   );
   const archiveView = !roundFilter && isArchiveTab(activeTab);
-  const archive = useOrderArchive(storeId, archiveView);
+  const searching = searchQuery.trim() !== '';
+  const searchesArchive = searching && !roundFilter;
+  const archive = useOrderArchive(storeId, archiveView, searchesArchive);
+  const archiveSearch = readArchiveSearch(searchesArchive, archive);
   const { loading, refreshing, error } = base;
+  // 한 번도 읽지 못했으면 0건이 아니라 모르는 것이라 건수를 쓰지 않는다.
+  const unread = isUnread(error, base.hasLoaded);
   const orders = useMemo(
     () => (roundFilter ? base.orders : mergeActiveAndArchivedOrders(base.orders, archive.orders)),
     [roundFilter, base.orders, archive.orders],
@@ -255,6 +261,19 @@ export default function OrdersPage() {
     ],
   );
   const { priorityCounts, scopedGroupCounts, customInvalid, filteredOrders, groupedOrders } = view;
+  // 진행 중·끝난 주문과 전화번호까지 지금 검색어로 다 찾아봤을 때만 "없습니다"라고 한다.
+  const searchSettled =
+    !unread &&
+    (archiveSearch === 'off' || archiveSearch === 'done') &&
+    !phoneSearch.searching &&
+    !phoneSearch.error &&
+    searchQuery === deferredSearchQuery;
+  // 끝난 주문을 덜 받았으면 완료·취소 탭 건수를 쓰지 않는다. 검색 중에 찾은 건수는 다 받기 전에도 보인다.
+  const hidesCount = (tab: OrderGroup) =>
+    archiveCountsIncomplete && isArchiveTab(tab) && !(searching && scopedGroupCounts[tab] > 0);
+  const emptyText = deferredSearchQuery.trim()
+    ? describeEmptySearch(scopedGroupCounts, activeTab, searchSettled)
+    : '현재 해당 주문이 없습니다';
 
   const handleSaleTypeChange = (next: SaleType) => {
     setSaleType(next);
@@ -373,7 +392,7 @@ export default function OrdersPage() {
 
       {/* 업무 우선순위 — 첫 주문 행이 화면 높이 60% 안에서 시작하도록 제목·설명 없이 두 칸 한 줄로 둔다
           (design-direction §5 휴대폰, 2026-11-20 화면 검수 2장 Q1-A). 같은 건수는 아래 상태 탭에도 있다. */}
-      {!loading && (
+      {!loading && !unread && (
         <div className={`${CONTAINER} pt-4`}>
           <div className="grid grid-cols-2 gap-2.5">
             <PriorityItem
@@ -401,6 +420,8 @@ export default function OrdersPage() {
         onChange={setSearchQuery}
         phoneSearching={phoneSearch.searching}
         phoneSearchError={phoneSearch.error}
+        archiveSearch={archiveSearch}
+        onRetryArchive={archive.retry}
       />
 
       {/* 회차 선택 — 받은 회차가 있거나 딥링크 회차가 있을 때 노출 */}
@@ -484,10 +505,7 @@ export default function OrdersPage() {
         tabs={GROUP_TABS.map((tab) => ({
           key: tab.key,
           label: tab.label,
-          count:
-            archiveCountsIncomplete && isArchiveTab(tab.key)
-              ? undefined
-              : scopedGroupCounts[tab.key],
+          count: unread || hidesCount(tab.key) ? undefined : scopedGroupCounts[tab.key],
           badgeColor: tab.key === 'ACTION_REQUIRED' ? 'red' : 'gray',
         }))}
         value={activeTab}
@@ -567,7 +585,7 @@ export default function OrdersPage() {
         <div className="flex flex-col gap-5">
           {(listLoading || (saleType === 'group' && !firebaseReady)) && <LoadingState />}
 
-          {archiveView && archive.error && (
+          {archiveView && archive.error && !searching && (
             <div className={`${PAPER} p-4`} role="alert">
               <div className={GROUP_NOWRAP_BETWEEN}>
                 <p
@@ -581,7 +599,7 @@ export default function OrdersPage() {
                 <button
                   type="button"
                   className={UNSTYLED_BUTTON}
-                  onClick={archive.loaded ? archive.loadMore : archive.refresh}
+                  onClick={archive.retry}
                   style={{
                     padding: '6px 14px',
                     fontSize: 'var(--font-size-sm)',
@@ -699,7 +717,8 @@ export default function OrdersPage() {
             !(archiveView && archive.error && !archive.loaded) &&
             (saleType !== 'group' || firebaseReady) &&
             !(error && orders.length === 0) &&
-            filteredOrders.length === 0 && (
+            filteredOrders.length === 0 &&
+            emptyText && (
               <EmptyState
                 icon={
                   <svg
@@ -716,11 +735,7 @@ export default function OrdersPage() {
                     <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
                   </svg>
                 }
-                text={
-                  deferredSearchQuery.trim()
-                    ? '검색어와 맞는 주문이 없습니다'
-                    : '현재 해당 주문이 없습니다'
-                }
+                text={emptyText}
               />
             )}
 

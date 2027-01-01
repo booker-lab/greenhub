@@ -178,7 +178,7 @@ gcloud compute addresses describe greenhub-api-egress --region=asia-northeast3 -
 `greenhub-round-direct-e2e` 프로젝트에 R1~R7과 같은 구성을 만들고(프로젝트·서비스 이름만 바꿈) `greenhub-api-staging`을 띄운다. 이 단계에서 정한다.
 
 - **프록시 홉 수 실측**: 2026-10-18 Railway 실측과 같은 기준(접속자마다 다른 요청 한도 버킷, 클라이언트가 보낸 `X-Forwarded-For` 무시). **부하분산기 경유와 run.app 직접은 홉 수가 다를 수 있다.** 운영은 부하분산기 경유 값을 쓴다.
-- 회차 E2E 1회(회차 66 + 세션 12), 원격 E2E 예산 규칙(`development-authority.md` §4.1)을 따른다.
+- 회차 E2E 1회(회차 68 + 세션 12), 원격 E2E 예산 규칙(`development-authority.md` §4.1)을 따른다.
 - **배포 방법**: 시험 서비스는 수동으로 배포한다. 시험용 배포 workflow나 Workload Identity Federation은 두지 않는다(배포가 드물고, 운영 공급자 R5는 `production-deploy.yml`·`production` Environment 전용이다). 이미지는 운영 저장소에 이미 올라간 것을 digest로 그대로 쓴다. 이를 위해 시험 프로젝트 Cloud Run 서비스 에이전트(`service-1066622638505@serverless-robot-prod.iam.gserviceaccount.com`)에 운영 저장소 `greenhub` 읽기(`artifactregistry.reader`)만 준다(2026-10-24 사용자 승인). 시험이 끝나면 지울 수 있다.
 - **실행 기록(2026-10-23, 이 절차서가 `main`에 오르기 전 다른 세션 안내로 만든 것)**: 시험 프로젝트에 다음이 이미 있다.
   - 켠 API: `run`·`artifactregistry`·`secretmanager`·`compute`·`iamcredentials`·`sts`
@@ -272,7 +272,7 @@ gcloud compute addresses describe greenhub-api-ip --global $P --format="value(ad
    - **주의**: 같은 SHA로 Vercel 운영을 다시 배포하면 빌드 생략 규칙(`scripts/vercel/ignore-build.mjs`)이 "바뀐 것 없음"으로 보고 CANCELED한다. 그러면 바꾼 `NEXT_PUBLIC_API_URL`이 반영되지 않는다. 빌드를 실제로 일으키는 방법은 2026-10-29 Preview 리허설(`railway-outage-failover.md` "P5 리허설 결과")로 확인했다.
      - Vercel 화면: 배포 `…` → Redeploy → "Use project's Ignore Build Step" 체크 해제(기본은 켜짐, 켠 채로는 CANCELED). 이메일 코드 재인증을 요구할 수 있다.
      - API: `POST /v13/deployments?forceNew=1&skipIgnoreBuildStep=1`. 기존 배포를 다시 배포할 때는 본문 `{"deploymentId","name","meta":{"action":"redeploy"}}`, 지정 SHA로 새로 만들 때는 `gitSource`와 같은 쿼리. 빌드 로그에 "Ignore Build Step was explicitly skipped for this deployment."가 찍힌다.
-     - 배포 도구: `production-deploy.mjs vercel --require-build=true`는 `gitSource` 생성 요청에 이 쿼리를 붙여 생략 규칙을 건너뛰고, 그래도 생략되면 실패로 멈춘다. 운영에서는 아직 이 도구 경로로 실행해 보지 않았으니 결과가 READY이고 빌드 로그에 위 문구가 있는지 확인한다.
+     - 배포 도구: `production-deploy.mjs vercel --require-build=true`는 `gitSource` 생성 요청에 이 쿼리를 붙여 생략 규칙을 건너뛰고, 그래도 생략되면 실패로 멈춘다. `Production deploy` workflow에서는 `rebuild` 입력을 켠다. 운영에서는 아직 이 도구 경로로 실행해 보지 않았으니 결과가 READY이고 빌드 로그에 위 문구가 있는지 확인한다.
 2. `production-deploy.yml`의 `api_platform` 기본값을 `cloudrun`으로, `CLOUD_RUN_API_BASE`를 `https://api.greenlove.co.kr`로 바꾼다.
 3. **run.app 직접 접속을 막는다**: `gcloud run services update greenhub-api --ingress=internal-and-cloud-load-balancing --project=green-e4fe3 --region=asia-northeast3`. 열어 두면 run.app으로 들어온 요청이 `X-Forwarded-For`를 꾸며 요청 한도를 피할 수 있다(홉 수를 부하분산기 기준으로 맞췄기 때문).
 
@@ -282,7 +282,7 @@ gcloud compute addresses describe greenhub-api-ip --global $P --format="value(ad
 
 Cloud Run은 서버 안 정기 작업(`@Cron`)을 쓰지 않는다. Cloud Scheduler가 정해진 서비스 계정의 OIDC token으로 `POST /internal/scheduled-jobs/<작업>`을 부른다. API는 token의 서명·수신자(`GREENHUB_SCHEDULER_AUDIENCE`)·호출 계정(`GREENHUB_SCHEDULER_INVOKER_EMAIL`)을 확인하고, 작업이 끝난 뒤 204로 답한다. 실패하면 2xx가 아니므로 Cloud Scheduler 기록에 실패로 남는다.
 
-작업 목록. 시각은 서버 안 `@Cron`과 같아야 한다(코드: `apps/api/src/scheduled-jobs/scheduled-jobs.service.ts`).
+작업 목록. 시각은 서버 안 `@Cron`과 같아야 한다(코드: `apps/api/src/scheduled-jobs/scheduled-jobs.service.ts`). 아래 표·만들기·다시 켜기 목록과 다른 문서의 작업 개수는 `scheduled-jobs.spec.ts`가 코드와 대조한다.
 
 | 작업 이름 | 예약(Asia/Seoul) | 원래 `@Cron` |
 |---|---|---|
@@ -295,6 +295,7 @@ Cloud Run은 서버 안 정기 작업(`@Cron`)을 쓰지 않는다. Cloud Schedu
 | `partner-inquiry-purge` | `20 3 * * *` | `EngagementService.runScheduledPartnerInquiryPurge` |
 | `settlements-confirm-due` | `0 4 * * *` | `SettlementsService.confirmDueSettlements` |
 | `ops-daily-digest` | `30 8 * * *` | `OpsDigestService.sendDailyDigest` |
+| `ops-watch` | `*/10 * * * *` | `OpsWatchService.run` |
 | `market-prices-ingest` | `10 21 * * *` | `MarketPricesService.runScheduledIngest` |
 
 1. **미리 만들어 멈춰 둔다**(전환 전 아무 때나). 이때 Cloud Run에는 두 변수를 넣지 않으므로 호출해도 404다.
@@ -321,6 +322,7 @@ job retention-purge '0 3 * * *'
 job partner-inquiry-purge '20 3 * * *'
 job settlements-confirm-due '0 4 * * *'
 job ops-daily-digest '30 8 * * *'
+job ops-watch '*/10 * * * *'
 job market-prices-ingest '10 21 * * *'
 ```
 
@@ -333,7 +335,7 @@ job market-prices-ingest '10 21 * * *'
 ```bash
 gcloud run services update greenhub-api $P --region=asia-northeast3 \
   --update-env-vars=GREENHUB_SCHEDULER_INVOKER_EMAIL=$SA,GREENHUB_SCHEDULER_AUDIENCE=$BASE
-for j in payments-cleanup-pending-orders payments-reconcile-pending-charges payments-reconcile-cancelled-orders group-buy-deadlines group-buy-deadline-soon retention-purge partner-inquiry-purge settlements-confirm-due ops-daily-digest market-prices-ingest; do
+for j in payments-cleanup-pending-orders payments-reconcile-pending-charges payments-reconcile-cancelled-orders group-buy-deadlines group-buy-deadline-soon retention-purge partner-inquiry-purge settlements-confirm-due ops-daily-digest ops-watch market-prices-ingest; do
   gcloud scheduler jobs resume "greenhub-$j" --location=asia-northeast3 $P
 done
 ```

@@ -5,6 +5,7 @@ import {
   roundDirectFixture,
   type RoundDirectFixture,
 } from './_helpers/round-direct';
+import { orderCommandsSettleTimeout } from './_helpers/order-command-timeout';
 import { resolveE2ETargetUrl } from './_helpers/target-url';
 
 const BASE = resolveE2ETargetUrl('consumer');
@@ -41,7 +42,7 @@ test.describe('Consumer 회차 직배송 공개 화면 계약', () => {
 
     await expect(page.getByRole('heading', { name: /이번 주 판매/ })).toBeVisible();
     await expect(page.getByText(/주문 마감/)).toBeVisible();
-    // 문구는 회차 도착 시각(시드: 실행 시각 + 3일 9시간)에서 만들어지므로 날짜·시각 형식만 본다.
+    // 문구는 회차 도착 시각(시드: 실행일 + 3일 18시)에서 만들어지므로 날짜·시각 형식만 본다.
     await expect(
       page.getByText(
         /\d+월 \d+일\([일월화수목금토]\) (오전|오후|밤) \d+시( \d+분)?까지 문 앞 배송/,
@@ -255,6 +256,48 @@ test.describe('Consumer 회차 직배송 인증 화면 계약', () => {
     await expect(page.getByText('주문이 취소됐어요', { exact: true })).toBeVisible();
     await expect(page.getByText('사유: 결제 시간이 지나 주문이 자동으로 취소됐어요')).toBeVisible();
     await expect(page.getByText(/timeout/)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /주문 취소/ })).toHaveCount(0);
+  });
+
+  test('주문하고 결제하면 완료 화면에서 확정되고 주문 상세에서 취소·환불까지 이어진다', async ({
+    page,
+  }) => {
+    // 결제창과 결제 기관은 대역이고 주문 만들기·결제 확인·취소는 실제 화면과 API가 처리한다.
+    await page.goto(`${BASE}/checkout?from=cart`);
+    await page.getByRole('button', { name: /직접 입력하기/ }).click();
+    await page.getByLabel('이천시 배송 가능 주소').fill('경기도 이천시 중리천로 1');
+    await page.getByPlaceholder('상세 주소').fill('2층');
+    await page.getByLabel(/배송 연락처/).fill('010-0000-0000');
+    await page.getByRole('checkbox', { name: /주문 상품·수량·회차 가격을 확인했어요/ }).check();
+    const payButton = page.getByRole('button', { name: /결제하기$/ });
+    await expect(payButton).toBeEnabled();
+    await payButton.click();
+
+    // 시드에 같은 회차·같은 상품의 결제된 주문이 있어 새로 주문하기 전에 한 번 더 확인한다.
+    const alreadyPaid = page.getByTestId('checkout-already-paid');
+    await expect(alreadyPaid).toBeVisible();
+    await alreadyPaid.getByRole('button', { name: '하나 더 결제하기' }).click();
+
+    await page.waitForURL(/\/order\/success\?/);
+    const orderId = new URL(page.url()).searchParams.get('orderId');
+    expect(orderId).toMatch(/^[0-9a-f]{32}$/);
+
+    // 완료 화면은 결제 확인을 몇 초 뒤에 요청하므로 명령 응답만큼 기다린다.
+    await expect(page.getByRole('heading', { name: '주문이 완료됐어요' })).toBeVisible({
+      timeout: orderCommandsSettleTimeout(),
+    });
+    await expect(page.getByRole('paragraph').filter({ hasText: /^결제 완료$/ })).toBeVisible();
+    await expect(page.getByText('18,000원', { exact: true })).toBeVisible();
+
+    await page.goto(`${BASE}/mypage/orders/${orderId}`);
+    await page.getByRole('button', { name: '주문 취소', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText('18,000원 · 결제한 수단', { exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: '주문 취소하기', exact: true }).click();
+
+    await expect(page.getByText('주문이 취소됐어요', { exact: true })).toBeVisible({
+      timeout: orderCommandsSettleTimeout(),
+    });
     await expect(page.getByRole('button', { name: /주문 취소/ })).toHaveCount(0);
   });
 });

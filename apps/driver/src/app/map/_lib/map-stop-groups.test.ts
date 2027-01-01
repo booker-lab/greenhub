@@ -28,6 +28,24 @@ describe('groupMapStops', () => {
   });
 });
 
+describe('groupMapStops 사진 올리는 중', () => {
+  it('사진이 올라가기를 기다리는 주문은 배송 중에서 빼 따로 묶는다', () => {
+    const groups = groupMapStops(
+      [
+        { id: 'd1', status: 'DELIVERING' },
+        { id: 'p1', status: 'PREPARING' },
+        { id: 'd2', status: 'DELIVERING' },
+      ],
+      new Set(['d1']),
+    );
+    expect(groups.map((group) => [group.label, group.orders.map((order) => order.id)])).toEqual([
+      ['배송 중', ['d2']],
+      ['사진 올리는 중', ['d1']],
+      ['수거 대기', ['p1']],
+    ]);
+  });
+});
+
 describe('groupMapStops 수거 대기 나누기', () => {
   it('assignedToMe를 알면 수거 대기를 내 수거와 맡을 수 있는 주문으로 나눈다', () => {
     const groups = groupMapStops([

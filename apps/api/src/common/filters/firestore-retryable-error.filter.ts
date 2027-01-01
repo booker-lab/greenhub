@@ -25,6 +25,16 @@ const RETRYABLE_FIRESTORE_CODES = new Map<number, string>([
 export const RETRYABLE_FIRESTORE_MESSAGE =
   '요청이 몰려 잠시 처리하지 못했어요. 잠시 후 다시 시도해 주세요.';
 
+/** 다시 시도하면 되는 일시 실패의 503 응답 본문. */
+export function retryableUnavailableBody() {
+  return {
+    statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+    error: 'Service Unavailable',
+    message: RETRYABLE_FIRESTORE_MESSAGE,
+    retryable: true,
+  };
+}
+
 /**
  * gRPC 오류만 골라낸다. gRPC 오류 메시지는 `${code} ${STATUS}: ...` 형식이라
  * 숫자 code가 우연히 같은 다른 오류(HTTP 상태 등)와 구분된다.
@@ -37,6 +47,13 @@ export function retryableFirestoreCode(error: unknown): number | null {
   if (!status) return null;
   if (typeof message !== 'string' || !message.startsWith(`${code} ${status}`)) return null;
   return code;
+}
+
+/** 아무것도 쓰지 않고 끝나 다시 하면 되는 실패인지: Firestore 일시 오류이거나 회차 쓰기 줄의 기다림 상한. */
+export function isRetryableUnavailable(error: unknown): boolean {
+  if (retryableFirestoreCode(error) !== null) return true;
+  if (!(error instanceof HttpException)) return false;
+  return (error.getResponse() as { retryable?: unknown } | null)?.retryable === true;
 }
 
 /**
@@ -93,12 +110,7 @@ export class FirestoreRetryableErrorFilter extends BaseExceptionFilter {
     http
       .getResponse<{ status: (code: number) => { json: (body: unknown) => void } }>()
       .status(HttpStatus.SERVICE_UNAVAILABLE)
-      .json({
-        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
-        error: 'Service Unavailable',
-        message: RETRYABLE_FIRESTORE_MESSAGE,
-        retryable: true,
-      });
+      .json(retryableUnavailableBody());
   }
 
   /**

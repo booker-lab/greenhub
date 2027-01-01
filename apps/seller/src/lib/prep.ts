@@ -1,4 +1,5 @@
 import type { Order, Product } from '@greenhub/shared';
+import { isCancellationUnfinished } from './order-cancellation';
 import { isRoundOrder } from './round-purchase-list';
 
 /** 셀러가 아직 발송 처리하지 않은 주문 상태 — 준비 물량 집계 대상. */
@@ -21,9 +22,9 @@ export function deliveryDateKey(order: Order): string | null {
   return order.requestedDeliveryDate ? order.requestedDeliveryDate.slice(0, 10) : null;
 }
 
-/** 미발송 상태인지. */
+/** 미발송 상태인지. 취소가 끝나지 않은 주문은 준비할 물량이 아니라 뺀다. */
 export function isUnshipped(order: Order): boolean {
-  return UNSHIPPED_STATUSES.includes(order.status);
+  return UNSHIPPED_STATUSES.includes(order.status) && !isCancellationUnfinished(order);
 }
 
 /**
@@ -36,6 +37,20 @@ export function isDelayed(order: Order, today: string = todayKey()): boolean {
   if (!isUnshipped(order)) return false;
   const key = deliveryDateKey(order);
   return key !== null && key < today;
+}
+
+/** 준비 물량 화면이 읽지 못한 것. 모두 읽었으면 null이고, 그때만 "없습니다"라고 할 수 있다. */
+export function describePrepReadFailure({
+  roundsUnread,
+  ordersUnread,
+}: {
+  roundsUnread: boolean;
+  ordersUnread: boolean;
+}): string | null {
+  if (roundsUnread && ordersUnread) return '준비할 물량을 불러오지 못했어요';
+  if (roundsUnread) return '회차 구매 목록을 불러오지 못했어요';
+  if (ordersUnread) return '준비할 주문을 불러오지 못했어요';
+  return null;
 }
 
 // ─── 준비 물량 집계 ──────────────────────────────────────────────

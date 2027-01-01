@@ -87,6 +87,22 @@ test('확정되지 않은 외부 증거는 노출하지 않는다', () => {
   assert.doesNotMatch(source, /naver\.(?:me|com)/i);
 });
 
+test('사업자등록번호 옆에서 공정거래위원회 사업자정보를 확인할 수 있다', () => {
+  const componentSource = loadComponentSource();
+  const businessInfoSource = loadBusinessInfoSource();
+
+  const number = /registrationNumber: '([\d-]+)'/.exec(businessInfoSource)[1].replaceAll('-', '');
+  assert.ok(
+    businessInfoSource.includes(
+      `ftcVerifyUrl: 'https://www.ftc.go.kr/bizCommPop.do?wrkr_no=${number}'`,
+    ),
+  );
+  assert.match(
+    componentSource,
+    /<a\s+href=\{PUBLIC_BUSINESS_INFO\.ftcVerifyUrl\}\s+target="_blank"\s+rel="noopener noreferrer"[\s\S]*?사업자정보 확인\s*<\/a>/,
+  );
+});
+
 test('통신판매업 신고번호는 번호가 있을 때만 그린다', () => {
   const componentSource = loadComponentSource();
   const businessInfoSource = loadBusinessInfoSource();

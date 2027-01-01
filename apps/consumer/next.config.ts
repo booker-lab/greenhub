@@ -4,14 +4,16 @@ import bundleAnalyzer from "@next/bundle-analyzer";
 // worker/service-worker-cache.test.mjs가 이 설정을 Node require로 직접 읽어 .ts 확장자가 있어야 찾는다.
 // @ts-expect-error TS5097: tsconfig에 allowImportingTsExtensions가 없다.
 import { localStorageEmulatorImageConfig } from "./src/lib/local-storage-image.ts";
+// @ts-expect-error TS5097: 위와 같다.
+import { sellerAppOrigin } from "./src/lib/seller-app-origin.ts";
 
 const withBundleAnalyzer = bundleAnalyzer({
   enabled: process.env.ANALYZE === "true",
   openAnalyzer: false,
 });
 
+const frameOptionsHeader = { key: 'X-Frame-Options', value: 'SAMEORIGIN' };
 const securityHeaders = [
-  { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
@@ -24,13 +26,21 @@ const baseCspHeader = {
   key: 'Content-Security-Policy',
   value: "object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
 };
+// 상품 상세 미리보기(src/app/preview/product)만 판매자 앱이 iframe으로 연다. X-Frame-Options는 다른 출처 하나를 허용할 수
+// 없으므로 이 경로에서만 빼고, 대신 frame-ancestors로 판매자 앱 하나만 허용한다. 로그인·결제를 비롯한 나머지 경로는 그대로다.
+const previewCspHeader = {
+  key: 'Content-Security-Policy',
+  value: `object-src 'none'; base-uri 'self'; frame-ancestors ${sellerAppOrigin}`,
+};
 // 위 강제 CSP는 proxy가 nonce를 다는 동적 화면(src/proxy.ts matcher: /login, /cart, /mypage·/checkout·/order 아래)을
 // 뺀 모든 경로에 건다. Vercel은 응답 헤더를 렌더링 함수의 요청 헤더에도 덮어쓰는데, Next는 요청의
 // content-security-policy를 report-only보다 먼저 읽는다. 그래서 동적 화면에 이 헤더(script-src 없음)를 걸면 proxy가
 // 넘긴 nonce 정책이 가려져 스크립트에 nonce가 하나도 붙지 않았다(2026-12-05 운영 /login 21개 중 0개, BACKLOG CSP-ENFORCE).
 // 동적 화면은 nonce 정책을 Report-Only로 관찰한 뒤 강제로 바꾼다(2026-12-05 사용자 결정). 관찰 동안 그 화면의
 // object-src·base-uri는 Report-Only로만 보고, 다른 사이트 안에 넣는 것은 X-Frame-Options가 계속 막는다.
-export const BASE_CSP_HEADER_SOURCE = '/((?!(?:login|cart)$|(?:mypage|checkout|order)(?:/|$)).*)';
+// 미리보기 경로는 위 previewCspHeader를 따로 단다.
+export const BASE_CSP_HEADER_SOURCE = '/((?!(?:login|cart|preview/product)$|(?:mypage|checkout|order)(?:/|$)).*)';
+const FRAME_OPTIONS_HEADER_SOURCE = '/((?!preview/product$).*)';
 
 // 이미지 최적화는 이 환경 Firebase 프로젝트의 Storage 버킷 이미지에만 허용한다.
 // 판매자 앱이 올린 상품 사진 URL은 두 버킷 별칭(appspot.com, firebasestorage.app) 중 하나를 쓴다.
@@ -60,6 +70,8 @@ const nextConfig: NextConfig = {
     return [
       { source: '/(.*)', headers: securityHeaders },
       { source: BASE_CSP_HEADER_SOURCE, headers: [baseCspHeader] },
+      { source: FRAME_OPTIONS_HEADER_SOURCE, headers: [frameOptionsHeader] },
+      { source: '/preview/product', headers: [previewCspHeader] },
     ];
   },
   images: {
@@ -88,6 +100,13 @@ function resolveApiOrigin(): string {
 const apiOriginPattern = new RegExp(`^${escapeRegExp(resolveApiOrigin())}/`);
 
 export const networkOnlyRuntimeCaching = [
+  // 판매자 앱 안에 뜨는 미리보기는 헤더(frame-ancestors)와 화면이 늘 최신이어야 한다
+  {
+    urlPattern: ({ sameOrigin, url }: { sameOrigin: boolean; url: URL }) =>
+      sameOrigin && url.pathname === '/preview/product',
+    handler: 'NetworkOnly' as const,
+    options: { cacheName: 'preview-network-only' },
+  },
   // 소비자 API 도메인 전체(/auth/me, 주소록, 주문, 알림 등)
   {
     urlPattern: apiOriginPattern,
@@ -116,27 +135,24 @@ export const networkOnlyRuntimeCaching = [
   },
 ];
 
-// next-pwa 기본 precache 제외 규칙에 글자 범위로 나눈 글꼴 조각(Pretendard 92개 약 3MB, 제목·손글씨 글꼴)을 더한다.
-// 조각은 화면 글자에 필요한 것만 받으므로 서비스워커 설치 때 전부 미리 받지 않는다.
-const precacheExclude = [
-  /\/_next\/static\/.*(?<!\.p)\.woff2/,
-  /\.map$/,
-  /^manifest.*\.js$/,
-  /PretendardVariable\.subset\.\d+\.[0-9a-f]+\.woff2$/,
-  /(?:gowun-batang|nanum-pen-script)-[^/]*\.woff2?$/,
-];
+// 서비스워커를 설치할 때 앱 코드·스타일·글꼴(/_next/static)을 미리 받지 않는다. 열지 않은 화면의 코드까지 압축해도
+// 약 900KB라, 처음 들어온 손님의 느린 연결에서 상품 사진·글꼴과 자리를 다툰다. 이 파일들은 주소에 내용 해시가 있어
+// 브라우저 캐시에 오래 남고, 화면이 쓴 것은 next-pwa 기본 runtimeCaching이 받은 뒤 보관한다.
+// 규칙은 주소가 아니라 산출물 이름(static/…)과 맞춰 본다.
+export const precacheExclude = [/^static\//, /\.map$/, /^manifest.*\.js$/];
 
 export default withBundleAnalyzer(withPWA({
   dest: "public",
   cacheOnFrontEndNav: false,
   aggressiveFrontEndNavCaching: false,
-  reloadOnOnline: true,
+  // 연결이 돌아와도 화면을 새로 열지 않는다. 쓰던 후기·배송지와 열린 결제창이 사라지지 않게 하고, 연결 상태는 OfflineNotice가 알린다.
+  reloadOnOnline: false,
   disable: process.env.NODE_ENV === "development",
   // 위 NetworkOnly 규칙을 앞에 두고, 정적 자산 등 나머지 기본 규칙은 그대로 유지한다
   extendDefaultRuntimeCaching: true,
   // 공유 미리보기 그림은 카카오톡·검색엔진이 읽는 파일이라 설치 때 받아 둘 필요가 없다.
-  // 글꼴 라이선스 전문도 화면이 읽지 않는다.
-  publicExcludes: ["!noprecache/**/*", "!og-default.png", "!fonts/OFL-*.txt"],
+  // 글꼴은 화면이 /_next/static의 것을 쓰고, 라이선스 전문은 화면이 읽지 않는다.
+  publicExcludes: ["!noprecache/**/*", "!og-default.png", "!fonts/**/*"],
   workboxOptions: {
     exclude: precacheExclude,
     runtimeCaching: networkOnlyRuntimeCaching,

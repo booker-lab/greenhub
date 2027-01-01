@@ -43,7 +43,7 @@ export default function ProductRequestBox({
               setState('error');
             }
           }}
-          style={{ display: 'flex', gap: 8 }}
+          style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}
         >
           <input
             value={text}
@@ -52,9 +52,9 @@ export default function ProductRequestBox({
             placeholder="예) 흰 덴드로비움"
             aria-label="찾는 꽃 이름"
             style={{
-              border: 'var(--border)',
+              border: '1px solid var(--input)',
               borderRadius: 'var(--radius)',
-              flex: 1,
+              flex: '1 1 8em',
               fontSize: 'var(--font-size-md)',
               minHeight: 'var(--touch-target)',
               minWidth: 0,

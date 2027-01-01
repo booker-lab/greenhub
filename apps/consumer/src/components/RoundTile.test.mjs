@@ -49,7 +49,9 @@ test('사진이 없거나 불러오지 못하면 다른 사진 대신 난초 선
 
 test('품절·판매 종료 상품은 타일 아래 한 줄 목록에 모은다', () => {
   assert.match(source, /splitRoundItems\(items, round, isPast\)/);
-  assert.match(source, /다음 회차에 다시 올라와요/);
+  // 품절은 다른 손님이 결제하는 동안 잠깐일 수도 있고, 다음 회차에 올릴지는 정해지지 않았다. 약속하지 않는다.
+  assert.match(source, /label === '품절' \? '지금은 품절이에요' : '이번 회차 판매가 끝났어요'/);
+  assert.doesNotMatch(source, /다시 올라와요/);
 });
 
 test('+ 버튼은 이름이 있는 44px 버튼이고 담을 수 있는 상품에만 붙는다', () => {
@@ -101,6 +103,6 @@ test('사진 모서리는 토큰으로 정한 16px, 폭 64px 이하 작은 사�
   );
   // 휴대폰에서 화면 양 끝에 닿는 큰 사진은 PC에서만 모서리를 둔다.
   for (const path of ['./HomeRoundHero.tsx', '../app/products/[id]/_components/RoundProductPhotos.tsx']) {
-    assert.match(await read(path), /overflow-hidden (?:pc:aspect-\[3\/2\] )?pc:rounded-\(--photo-radius\)'/, path);
+    assert.match(await read(path), /overflow-hidden (?:pc:aspect-\[\d+\/\d+\] )?pc:rounded-\(--photo-radius\)'/, path);
   }
 });

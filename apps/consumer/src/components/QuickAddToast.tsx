@@ -54,6 +54,7 @@ export default function QuickAddToast({
             borderRadius: 'var(--radius)',
             color: 'var(--color-bg)',
             display: 'flex',
+            flexWrap: 'wrap',
             fontSize: 'var(--font-size-sm)',
             fontWeight: 'var(--fw-bold)',
             gap: 12,
@@ -64,7 +65,7 @@ export default function QuickAddToast({
             pointerEvents: 'auto',
           }}
         >
-          <span>{toast.message}</span>
+          <span style={{ flex: '1 1 8em', minWidth: 0 }}>{toast.message}</span>
           {/* 실패(다른 회차·예전 판매 상품과 섞임)도 장바구니에서 비워야 다음으로 갈 수 있다.
               눌리는 줄 높이는 44px이고(design-standard §4), 늘어난 만큼 위아래 여백을 당겨 알림 높이는 그대로 둔다. */}
           <Link

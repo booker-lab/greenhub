@@ -29,6 +29,11 @@ async function firebaseAdapter(environment) {
     async setDoc(docPath, data) {
       await db.doc(docPath).set(data);
     },
+    /** collection에서 field == value인 문서 경로와 내용. 화면 시험이 만든 주문과 딸린 기록을 찾는 데만 쓴다. */
+    async findDocs(collection, field, value) {
+      const snapshot = await db.collection(collection).where(field, '==', value).get();
+      return snapshot.docs.map((doc) => ({ path: doc.ref.path, data: doc.data() }));
+    },
     async setObject(objectName, content) {
       await bucket.file(objectName).save(content, {
         contentType: 'image/jpeg',

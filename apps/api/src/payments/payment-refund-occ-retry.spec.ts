@@ -220,6 +220,8 @@ describe('PaymentRefund OCC retry purity', () => {
         type: 'AUTO_REFUND_FAILED',
         idempotencyKey: 'auto-refund-failed:order-fail-1:pay-fail-1',
       }),
+      undefined,
+      { precondition: expect.any(Function) },
     );
   });
 

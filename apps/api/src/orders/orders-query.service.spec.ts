@@ -113,6 +113,44 @@ describe('OrdersQueryService 조회 권한', () => {
     );
   });
 
+  it.each([
+    ['처리 중', { status: 'REFUNDING', refundClaim: { expiresAt: Date.now() } }, 'in_progress'],
+    ['실패로 멈춤', { status: 'REFUND_FAILED' }, 'stopped'],
+    ['마무리 실패로 멈춤', { status: 'LOCAL_FAILED' }, 'stopped'],
+    ['기한이 지나도록 처리 중', { status: 'REFUNDING', refundClaim: { expiresAt: 0 } }, 'stopped'],
+    ['끝난 취소', { status: 'COMPLETED' }, undefined],
+    ['취소 없음', null, undefined],
+  ])('판매자 목록·상세에 취소 진행 상태만 싣는다: %s', async (_name, cancellation, expected) => {
+    const order = {
+      storeId: 'store-1',
+      status: 'ACCEPTED',
+      totalAmount: 1000,
+      quantity: 1,
+      cancellation: cancellation && {
+        ...cancellation,
+        lastError: 'hidden-error',
+        requestedBy: 'hidden-user',
+      },
+    };
+    const service = new OrdersQueryService(
+      makeFirestore({
+        'stores/store-1': { ownerId: 'seller-1' },
+        'orders/order-1': order,
+      }) as never,
+    );
+    const seller = requester('seller-1', 'seller');
+
+    const [listed] = await service.getOrders('store-1', seller, {});
+    const detail = await service.getOrder('store-1', 'order-1', seller);
+
+    for (const view of [listed, detail]) {
+      expect(view.cancellationProgress).toBe(expected);
+      if (expected === undefined) expect(view).not.toHaveProperty('cancellationProgress');
+      expect(view).not.toHaveProperty('cancellation');
+      expect(JSON.stringify(view)).not.toContain('hidden-');
+    }
+  });
+
   it('판매자 자기 매장 주문만 목록·상세에서 운영 필드 투영으로 조회한다', async () => {
     const sellerOrder = {
       id: 'seller-order',
@@ -304,6 +342,55 @@ describe('OrdersQueryService 조회 권한', () => {
     const mine = await service.getOrderById('order-1', requester('consumer-1', 'consumer'));
 
     expect(mine).not.toHaveProperty('acquisitionSource');
+  });
+
+  it('재배송비로 할 수 있는 일은 판매자·관리자 상세의 두 경로에 같게 싣고 손님·기사에게는 싣지 않는다', async () => {
+    const heldAt = '2027-01-26T00:00:00.000Z';
+    const service = new OrdersQueryService(
+      makeFirestore({
+        'users/driver-1': { id: 'driver-1', role: 'driver', driverApproved: true },
+        'stores/store-1': { ownerId: 'seller-1', salesMode: 'round_direct' },
+        'saleRounds/round-1': { id: 'round-1', storeId: 'store-1' },
+        'orders/order-1': {
+          schemaVersion: 2,
+          roundId: 'round-1',
+          storeId: 'store-1',
+          userId: 'consumer-1',
+          driverId: 'driver-1',
+          deliveryMethod: 'direct',
+          status: 'DELIVERY_HELD',
+          deliveryHold: {
+            heldAt,
+            reasonCode: 'CUSTOMER_UNREACHABLE',
+            reasonMessage: '연락이 닿지 않음',
+            customerResponsible: true,
+            redeliveryFee: 5000,
+            resolvedAt: null,
+          },
+        },
+      }) as never,
+    );
+    const actions = {
+      canChangeAmount: true,
+      canWaive: true,
+      canRequestPayment: true,
+      requestsLeftToday: 3,
+    };
+
+    for (const actor of [requester('seller-1', 'seller'), requester('admin-1', 'admin')]) {
+      const byStore = await service.getOrder('store-1', 'order-1', actor);
+      const byId = await service.getOrderById('order-1', actor);
+      expect(byStore).toMatchObject({ redeliveryFeeActions: actions });
+      expect(byId).toMatchObject({ redeliveryFeeActions: actions });
+    }
+    for (const actor of [
+      requester('consumer-1', 'consumer'),
+      requester('driver-1', 'driver'),
+    ]) {
+      const detail = await service.getOrderById('order-1', actor);
+      expect(detail).toMatchObject({ status: 'DELIVERY_HELD' });
+      expect(detail).not.toHaveProperty('redeliveryFeeActions');
+    }
   });
 
   it('판매자 목록은 상품 줄이 저장되지 않은 예전 주문에 상품 줄을 만들지 않는다', async () => {
@@ -694,8 +781,9 @@ describe('OrdersQueryService 조회 권한', () => {
   it.each([
     ['PENDING', { canPay: true, paid: false, requiresRecovery: false }],
     ['PAID', { canPay: false, paid: true, requiresRecovery: false }],
-    ['FAILED', { canPay: false, paid: false, requiresRecovery: true }],
-  ] as const)('%s current charge의 semantic을 그대로 제공한다', async (chargeStatus, expected) => {
+    // 실패로 닫힌 청구도 다시 결제할 수 있다. 손님 앱이 읽을 수 있게 PENDING으로 답한다.
+    ['FAILED', { status: 'PENDING', canPay: true, paid: false, requiresRecovery: false }],
+  ] as const)('%s current charge의 semantic을 제공한다', async (chargeStatus, expected) => {
     const holdAt = '2026-08-26T00:00:00.000Z';
     const paymentRecords: RecordMap = {
       'orders/payment-order': {
@@ -1106,6 +1194,119 @@ describe('회차 포장 라벨 목록(getRoundPackageLabels)', () => {
   );
 });
 
+describe('회차 문구 택 목록(getRoundTagTexts)', () => {
+  const base = { storeId: 'store-1', roundId: 'round-1', status: 'ACCEPTED', buyerName: '김손님' };
+  const tag = (main: string, sub = '') => ({ main, sub });
+  const itemOf = (productName: string, tagTexts?: unknown) => ({
+    productName,
+    quantity: Array.isArray(tagTexts) ? tagTexts.length : 1,
+    ...(tagTexts === undefined ? {} : { tagTexts }),
+  });
+  const tagged = [itemOf('빅립', [tag('빼는 주문')])];
+  const records: RecordMap = {
+    'stores/store-1': { ownerId: 'seller-1' },
+    'stores/store-2': { ownerId: 'seller-2' },
+    'orders/o-second': {
+      ...base,
+      orderNumber: '20270117-000002',
+      status: 'PREPARING',
+      orderItems: [itemOf('만천홍', [{ main: '사랑해요' }])],
+    },
+    'orders/o-first': {
+      ...base,
+      orderNumber: '20270117-000001',
+      deliveryPhone: '01012345678',
+      deliveryAddress: { address: '경기도 이천시 어딘가 1', addressDetail: '101동 1001호' },
+      orderItems: [
+        itemOf('빅립', [tag('축하합니다', '엄마'), tag('고마워요')]),
+        itemOf('택 없는 난'),
+        itemOf('풍란', [tag('개업')]),
+      ],
+    },
+    'orders/o-no-tag': { ...base, orderNumber: '20270117-000003', orderItems: [itemOf('빅립')] },
+    'orders/o-broken': { ...base, orderItems: [itemOf('빅립', [{ sub: '큰 줄 없음' }])] },
+    'orders/o-pending': { ...base, status: 'PENDING', orderItems: tagged },
+    'orders/o-cancelled': { ...base, status: 'CANCELLED', orderItems: tagged },
+    'orders/o-closed': { ...base, status: 'CLOSED_UNDELIVERED', orderItems: tagged },
+    'orders/o-cancelling': {
+      ...base,
+      orderItems: tagged,
+      cancellation: { status: 'REFUNDING' },
+    },
+    'orders/o-other-round': { ...base, roundId: 'round-2', orderItems: tagged },
+    'orders/o-other-store': { ...base, storeId: 'store-2', orderItems: tagged },
+  };
+  const service = () => new OrdersQueryService(makeFirestore(records) as never);
+
+  it.each(['seller', 'admin'] as const)(
+    '%s에게 유효 주문의 택을 주문번호·상품·화분 순으로, 출력에 필요한 칸만 준다',
+    async (role) => {
+      const rows = await service().getRoundTagTexts(
+        'store-1',
+        'round-1',
+        requester(`${role}-1`, role),
+      );
+
+      const first = { orderId: 'o-first', orderNumber: '20270117-000001' };
+      expect(rows).toEqual([
+        { ...first, productName: '빅립', potNumber: 1, potCount: 4, main: '축하합니다', sub: '엄마' },
+        { ...first, productName: '빅립', potNumber: 2, potCount: 4, main: '고마워요', sub: '' },
+        { ...first, productName: '풍란', potNumber: 4, potCount: 4, main: '개업', sub: '' },
+        {
+          orderId: 'o-second',
+          orderNumber: '20270117-000002',
+          productName: '만천홍',
+          potNumber: 1,
+          potCount: 1,
+          main: '사랑해요',
+          sub: '',
+        },
+      ]);
+    },
+  );
+
+  it('화분 번호는 포장 목록의 화분을 차례로 센 번호(받는 집 라벨의 번호)와 같다', async () => {
+    const seller = requester('seller-1', 'seller');
+    const packing = await service().getRoundPackingList('store-1', 'round-1', seller);
+    const labelled = packing
+      .filter((row) => !row.cancelling)
+      .flatMap(({ orderId, items }) => {
+        const pots = items.flatMap(({ quantity, tagTexts }) =>
+          Array.from({ length: quantity }, (_, index) => tagTexts?.[index]?.main),
+        );
+        return pots.map((main, index) => `${orderId} ${index + 1}/${pots.length} ${main}`);
+      })
+      .filter((line) => !line.endsWith('undefined'));
+
+    const tags = await service().getRoundTagTexts('store-1', 'round-1', seller);
+    expect(
+      tags.map(({ orderId, potNumber, potCount, main }) => {
+        return `${orderId} ${potNumber}/${potCount} ${main}`;
+      }),
+    ).toEqual(labelled);
+    expect(labelled).toHaveLength(4);
+  });
+
+  it.each([
+    ['다른 가게 판매자', requester('seller-2', 'seller')],
+    ['기사', requester('driver-1', 'driver')],
+    ['소비자', requester('consumer-1', 'consumer')],
+  ])('%s는 볼 수 없다', async (_label, who) => {
+    await expect(service().getRoundTagTexts('store-1', 'round-1', who)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+  });
+
+  it.each([undefined, '', 'round/../x', ['round-1']])(
+    'roundId %p는 400으로 거절한다',
+    async (roundId) => {
+      await expect(
+        service().getRoundTagTexts('store-1', roundId, requester('seller-1', 'seller')),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    },
+  );
+});
+
 describe('회차 포장 목록(getRoundPackingList)', () => {
   const base = {
     storeId: 'store-1',
@@ -1192,6 +1393,24 @@ describe('회차 포장 목록(getRoundPackingList)', () => {
         ],
       },
     ]);
+  });
+
+  it('택 문구는 고른 상품에만 화분 순서대로 싣는다', async () => {
+    const [row] = await listOf({
+      'orders/o-1': {
+        ...base,
+        orderItems: [
+          { productName: '빅립', quantity: 2, tagTexts: [{ main: '축하', sub: '엄마' }, { main: '감사' }] },
+          { productName: '만천홍', quantity: 1 },
+        ],
+      },
+    });
+
+    expect(row.items[0].tagTexts).toEqual([
+      { main: '축하', sub: '엄마' },
+      { main: '감사', sub: '' },
+    ]);
+    expect(row.items[1]).not.toHaveProperty('tagTexts');
   });
 
   it('선물 주문은 받는 분 이름과 실제 배송지(deliveryAddress)의 동·호수를 준다', async () => {

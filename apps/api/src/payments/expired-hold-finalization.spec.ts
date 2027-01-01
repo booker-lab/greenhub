@@ -149,6 +149,7 @@ describe('만료된 결제 예약의 PENDING 회차 주문 결제 확정', () =>
       'ORDER_ACCEPTED',
       expect.anything(),
       'order-1',
+      'payment-confirmed:order-1',
     );
     expect(fixture.portone.refund).not.toHaveBeenCalled();
     expect(reservationKeys(fixture.memory)).toHaveLength(1);

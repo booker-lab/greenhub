@@ -299,12 +299,18 @@ export function getFirebaseAuth(): Auth {
   return auth;
 }
 
+// 신호가 끊긴 동안 올리는 중으로 잠긴 화면이 오래 남지 않게 SDK의 재시도 한도를 줄인다(기본 올리기 10분·주소 받기 2분).
+// 한도는 다시 시도하는 시간이라, 느려도 올라가고 있는 요청은 끊지 않는다.
+const STORAGE_RETRY_LIMIT_MS = 60_000;
+
 // Storage SDK는 업로드할 때만 불러온다. 루트 providers가 이 모듈을 읽어도 모든 화면 번들에 실리지 않는다.
 export async function getFirebaseStorage(): Promise<FirebaseStorage> {
   const { connectStorageEmulator, getStorage } = await import('firebase/storage');
   const registry = getServiceRegistry(app);
   if (registry.storage) return registry.storage;
   const storage = getStorage(app);
+  storage.maxUploadRetryTime = STORAGE_RETRY_LIMIT_MS;
+  storage.maxOperationRetryTime = STORAGE_RETRY_LIMIT_MS;
   if (localRuntime) {
     const emulators = registry.emulators ?? {};
     registry.emulators = emulators;

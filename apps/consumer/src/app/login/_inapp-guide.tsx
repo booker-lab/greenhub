@@ -15,13 +15,16 @@ const SMALL_TEXT = {
   fontSize: 'var(--font-size-sm)',
 } as const;
 
-/** 담은 것이 있으면, 장바구니는 브라우저마다 따로라 옮겨지지 않는다고 알린다. */
-function CartNote({ browser }: { browser: string }) {
+/**
+ * 고른 상품은 브라우저마다 따로라 옮겨지지 않는다고 알린다. 결제하러 온 손님은 장바구니가 비어 있어도
+ * "바로 구매"로 고른 상품이 있으므로 늘 알린다.
+ */
+function MoveNote({ browser, forCheckout }: { browser: string; forCheckout: boolean }) {
   const { items } = useCart();
-  if (items.length === 0) return null;
+  if (!forCheckout && items.length === 0) return null;
   return (
     <p className="m-0 leading-[1.55]" style={SMALL_TEXT}>
-      {browser}에서는 장바구니에 다시 담아야 해요.
+      {browser}에서는 {forCheckout ? '상품을 다시 골라야' : '장바구니에 다시 담아야'} 해요.
     </p>
   );
 }
@@ -55,7 +58,7 @@ function CopyAddress() {
 }
 
 /** 안드로이드 앱 안: 카카오 단추 위에 이유와 "크롬에서 열기"를 둔다. 카카오 단추는 그대로라 비밀번호로도 로그인할 수 있다. */
-export function InAppLoginCard() {
+export function InAppLoginCard({ forCheckout = false }: { forCheckout?: boolean }) {
   const kind = useInAppBrowser();
   if (kind !== 'android-inapp') return null;
   return (
@@ -73,7 +76,7 @@ export function InAppLoginCard() {
       <Button type="button" className="w-full" onClick={() => openInOtherBrowser(kind)}>
         크롬에서 열기
       </Button>
-      <CartNote browser="크롬" />
+      <MoveNote browser="크롬" forCheckout={forCheckout} />
       <p className="m-0 leading-[1.55]" style={SMALL_TEXT}>
         열리지 않으면 오른쪽 위 메뉴에서 ‘외부 브라우저로 열기’를 눌러 주세요.
       </p>
@@ -83,7 +86,7 @@ export function InAppLoginCard() {
 }
 
 /** 아이폰 앱 안·카카오톡 안: 카카오 로그인이 될 수 있어 카카오 단추 아래에 작은 안내만 둔다. */
-export function InAppLoginNote() {
+export function InAppLoginNote({ forCheckout = false }: { forCheckout?: boolean }) {
   const kind = useInAppBrowser();
   if (kind !== 'ios-inapp' && kind !== 'kakaotalk') return null;
   return (
@@ -96,7 +99,7 @@ export function InAppLoginNote() {
           ? '로그인이 안 되면 다른 브라우저로 열어 주세요.'
           : '로그인이 안 되면 이 앱의 메뉴에서 ‘Safari에서 열기’나 ‘외부 브라우저로 열기’를 눌러 주세요.'}
       </p>
-      <CartNote browser="다른 브라우저" />
+      <MoveNote browser="다른 브라우저" forCheckout={forCheckout} />
       <div className="flex flex-wrap items-center justify-center">
         {kind === 'kakaotalk' && (
           <Button

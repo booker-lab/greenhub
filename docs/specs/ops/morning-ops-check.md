@@ -71,7 +71,7 @@
 | S3 운영 확인 기록 | 결제 조회 실패, 환불 실패, 환불 중에 멈춘 취소(`ORDER_CANCELLATION_STALLED`)처럼 서버가 사람에게 넘긴 일이다 | 🔴 `operationIssues`에 `status=='OPEN'`이면서 `severity=='critical'`인 기록 · 🟡 `warning`인 기록 | 판매자 앱 "운영 확인"에서 처리할지 |
 | S0 점검 실패 | 점검이 조용히 멈추면 이상이 없다고 착각하게 된다 | 🔴 열쇠 만료, 권한 오류, 읽기 실패, 예상하지 않은 열쇠 사용(§4-2) | 열쇠·PC 상태를 확인할지 |
 
-서버 자체의 오류 기록(예외·500 응답)은 Sentry 같은 수집기가 없어 볼 수 없다. 서비스가 응답하는지는 GitHub `uptime.yml`이 15분마다 따로 본다.
+서버 자체의 오류 기록(예외·500 응답)은 Sentry 같은 수집기가 없어 볼 수 없다. 서비스가 응답하는지는 외부 가동 확인 서비스가 본다(사용자가 가입할 주 장치, 아직 없음). GitHub `uptime.yml`은 몇 시간씩 늦게 돌 수 있어 예비다(`ops-alerts.md` §2.1).
 
 ## 3. 데이터 경로
 
@@ -224,4 +224,4 @@ S1~S3은 운영에 접근하지 않으므로 S0과 나란히 진행할 수 있�
 - 보안 사건 종류: `apps/api/src/common/audit/audit.service.ts:7-14`
 - 기사 승인 대기 판정: `apps/api/src/admin/admin.service.ts:579-585`
 - 초대 상태 판정: `apps/api/src/auth/auth.service.ts:91-112`
-- 기존 스크립트의 Admin 키 대체 경로(점검 프로그램은 따르지 않음): `scripts/list-stores.mjs:12-20`, `scripts/release/pre-deploy-check.mjs:138-147`
+- 기존 스크립트의 Admin 키 대체 경로(점검 프로그램은 따르지 않음): `scripts/list-stores.mjs:12-20`, `scripts/release/pre-deploy-check.mjs:355-362`
