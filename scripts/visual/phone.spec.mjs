@@ -129,7 +129,9 @@ describe('휴대폰 미리보기 next 설정', () => {
     const appRequire = createRequire(new URL('../../apps/consumer/package.json', import.meta.url));
     // 설치된 Next에 그 함수가 있어야 덧입힌다. Next를 올려 이름이 바뀌면 여기서 드러난다.
     const filename = appRequire.resolve('next/dist/server/config-shared');
-    const { normalizeConfig } = overrideExports(filename, { normalizeConfig: async () => ({ a: 1 }) });
+    const { normalizeConfig } = overrideExports(filename, {
+      normalizeConfig: async () => ({ a: 1 }),
+    });
     assert.deepEqual(await normalizeConfig(), {
       a: 1,
       distDir: PHONE_DIST_DIR,
@@ -390,7 +392,10 @@ describe('휴대폰 미리보기 앱 파일 바꿔 읽기', () => {
     const emulator = phoneEmulator('100.64.0.9');
     withPhoneSources(null, { emulator: JSON.stringify(emulator), prod: true })(config, {});
     const options = config.module.rules.map((rule) => rule.use[0].options);
-    assert.deepEqual(options, [JSON.stringify({ emulator }), JSON.stringify({ development: true })]);
+    assert.deepEqual(options, [
+      JSON.stringify({ emulator }),
+      JSON.stringify({ development: true }),
+    ]);
   });
 
   it('완성본은 http 주소를 막는 검사만 개발 값으로 읽는다', () => {
