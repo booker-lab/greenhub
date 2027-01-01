@@ -1,4 +1,9 @@
-import type { OrderStatus, RoundPackingRow } from '@greenhub/shared';
+import {
+  type OrderStatus,
+  type RoundPackingRow,
+  readTagTexts,
+  type TagText,
+} from '@greenhub/shared';
 import {
   type LabelLayout,
   type LabelSize,
@@ -22,6 +27,8 @@ export interface RoundLabel {
   recipient: string;
   productName: string;
   options: string;
+  /** 이 화분에 달 문구 택의 글. 택이 없으면 빈 문자열 */
+  tag: string;
   potText: string;
   orderTail: string;
   phrase: string;
@@ -52,6 +59,11 @@ export function orderTailOf(row: Pick<RoundPackingRow, 'orderId' | 'orderNumber'
   return `주문 ${(row.orderNumber ?? row.orderId).slice(-4).toUpperCase()}`;
 }
 
+/** 큰 줄과 작은 줄 사이의 가운뎃점은 택에 새길 수 없는 글자라, 고객이 적은 글과 섞이지 않는다. */
+function tagLineOf({ main, sub }: TagText): string {
+  return `택 문구: ${[main, sub].filter(Boolean).join(' · ')}`;
+}
+
 function labelsOfOrder(row: RoundPackingRow, kind: LabelKind): RoundLabel[] {
   const address = row.addressLabel ?? '주소 없음';
   const recipientName = row.recipientName ?? row.buyerName;
@@ -66,14 +78,19 @@ function labelsOfOrder(row: RoundPackingRow, kind: LabelKind): RoundLabel[] {
         caption: `${address} · ${recipient} · ${orderTail}`,
         productName: '',
         options: '',
+        tag: '',
         potText: '',
       },
     ];
   }
-  const pots = row.items.flatMap((item) =>
-    Array.from({ length: Math.max(0, Math.floor(item.quantity) || 0) }, () => item),
-  );
-  return pots.map((item, index) => {
+  const pots = row.items.flatMap((item) => {
+    const tagTexts = readTagTexts(item.tagTexts);
+    return Array.from({ length: Math.max(0, Math.floor(item.quantity) || 0) }, (_, potIndex) => ({
+      item,
+      tagText: tagTexts[potIndex],
+    }));
+  });
+  return pots.map(({ item, tagText }, index) => {
     const potText = `${index + 1}/${pots.length}`;
     return {
       ...shared,
@@ -81,6 +98,7 @@ function labelsOfOrder(row: RoundPackingRow, kind: LabelKind): RoundLabel[] {
       caption: `${address} · ${recipient} · ${potText}`,
       productName: item.productName,
       options: item.options.join(', '),
+      tag: tagText ? tagLineOf(tagText) : '',
       potText,
     };
   });

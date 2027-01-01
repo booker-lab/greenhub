@@ -34,10 +34,10 @@ describe('productExtras', () => {
           id: 'g1',
           name: '화분',
           choices: [
-            { id: 'c1', label: '기본', priceDelta: '', stockId: '' },
-            { id: 'c2', label: '3D 토퍼', priceDelta: '5000', stockId: '' },
-            { id: 'c3', label: ' ', priceDelta: '', stockId: '' },
-            { id: 'c4', label: '출력 화분', priceDelta: '7000', stockId: 'stock-pot' },
+            { id: 'c1', label: '기본', priceDelta: '', stockId: '', asksTagText: false },
+            { id: 'c2', label: '3D 토퍼', priceDelta: '5000', stockId: '', asksTagText: false },
+            { id: 'c3', label: ' ', priceDelta: '', stockId: '', asksTagText: false },
+            { id: 'c4', label: '출력 화분', priceDelta: '7000', stockId: 'stock-pot', asksTagText: false },
           ],
         },
       ],
@@ -62,6 +62,77 @@ describe('productExtras', () => {
         ],
         aliases: ['몬스테라', 'Monstera deliciosa'],
       },
+    });
+  });
+
+  it('문구 받기는 저장된 값대로 열리고, 켠 선택지에만 실어 보낸다', () => {
+    const choice = { priceDelta: 0 };
+    const form = extrasFromProduct({
+      options: [
+        {
+          id: 'g1',
+          name: '문구 택',
+          choices: [
+            { id: 'c1', label: '택 없음', ...choice },
+            { id: 'c2', label: '문구 택', ...choice, asksTagText: true },
+          ],
+        },
+      ],
+    });
+    expect(form.options[0].choices.map(({ asksTagText }) => asksTagText)).toEqual([false, true]);
+
+    const result = extrasBody(form);
+    expect(result.ok && result.body.options?.[0].choices).toEqual([
+      { id: 'c1', label: '택 없음', priceDelta: 0 },
+      { id: 'c2', label: '문구 택', priceDelta: 0, asksTagText: true },
+    ]);
+  });
+
+  describe('문구 받기를 저장된 값과 맞추기', () => {
+    const load = (...groups: boolean[][]) =>
+      extrasFromProduct({
+        options: groups.map((asks, g) => ({
+          id: `g${g + 1}`,
+          name: `묶음 ${g + 1}`,
+          choices: asks.map((on, c) => ({
+            id: `c${g + 1}${c + 1}`,
+            label: '선택지',
+            priceDelta: 0,
+            ...(on ? { asksTagText: true } : {}),
+          })),
+        })),
+      });
+    const sent = (form: ReturnType<typeof load>) => {
+      const result = extrasBody(form);
+      if (!result.ok) return result.error;
+      return result.body.options?.map((group) => group.choices.map((choice) => choice.asksTagText));
+    };
+
+    it('쓰지 않는 상품은 켰다가 꺼도 칸을 보내지 않는다', () => {
+      const form = load([false, false]);
+      form.options[0].choices[1].asksTagText = true;
+      form.options[0].choices[1].asksTagText = false;
+      expect(JSON.stringify(extrasBody(form))).not.toContain('asksTagText');
+    });
+
+    it('저장된 값이 켜져 있던 선택지를 끄면 거짓을 보낸다', () => {
+      const form = load([false, true]);
+      form.options[0].choices[1].asksTagText = false;
+      expect(sent(form)).toEqual([[undefined, false]]);
+    });
+
+    it('켜져 있던 선택지를 지우고 같은 id로 새로 만든 선택지도 꺼짐을 보낸다', () => {
+      const form = load([false, true]);
+      const [first] = form.options[0].choices;
+      form.options[0].choices = [first, { ...first, id: 'c12', label: '선물 포장' }];
+      expect(sent(form)).toEqual([[undefined, false]]);
+    });
+
+    it('두 묶음에 켜면 저장하지 않고 알리고, 한 묶음 안에서는 여러 개를 켤 수 있다', () => {
+      expect(sent(load([true, true], [false]))).toEqual([[true, true], [undefined]]);
+      expect(sent(load([true], [true]))).toBe(
+        '택 문구를 받는 선택지는 옵션 묶음 하나에만 둘 수 있어요.',
+      );
     });
   });
 

@@ -20,6 +20,7 @@ const content: ReceiverLabelContent = {
   recipient: '김하늘 님',
   productName: '만천홍 호접란',
   options: '화분: 백자',
+  tag: '',
   potText: '1/2',
   orderTail: '주문 0012',
   notice: RECEIVER_NOTICE,
@@ -140,6 +141,22 @@ describe('받는 집 라벨', () => {
       for (const value of [longContent.address, longContent.productName, longContent.options]) {
         expect(joined(layout)).toContain(value.replace(/\s/g, ''));
       }
+    }
+  });
+
+  it('택 문구는 어느 크기에서도 넘치지 않고, 자주 쓰는 크기에서는 큰 줄이 남는다', () => {
+    const main = '생신을 축하드려요';
+    const tag = `택 문구: ${main} · 사랑하는 딸 지은이와 사위 민호 드림`;
+    for (const size of SIZES) {
+      expect(problems(layoutReceiverLabel({ ...longContent, tag }, size), size)).toEqual([]);
+    }
+    for (const size of LABEL_SIZE_PRESETS) {
+      const normal = layoutReceiverLabel({ ...content, tag }, size);
+      expect(problems(normal, size)).toEqual([]);
+      expect(normal.clipped).toBe(false);
+      expect(joined(normal)).toContain(tag.replace(/\s/g, ''));
+      const long = joined(layoutReceiverLabel({ ...longContent, tag }, size));
+      expect(long).toContain(main.replace(/\s/g, ''));
     }
   });
 
