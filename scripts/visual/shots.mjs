@@ -36,6 +36,7 @@ import { fulfillPhoto, PHOTO_BUCKET_ENV, PHOTO_DIR_ENV } from './photos.mjs';
 import { forgeSessionValue, SESSION_COOKIE } from './session-cookie.mjs';
 import { expectedPathOf, shotProblems } from './soundness.mjs';
 import { runSteps } from './steps.mjs';
+import { fulfillStorage } from './storage-stub.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
@@ -187,6 +188,7 @@ async function newContext(browser, viewportName) {
   // 브라우저에서도 로컬 밖으로 나가는 요청은 막는다. 상품 사진은 가짜 API의 로컬 파일로 답한다.
   await context.route('**/*', async (route) => {
     if (await fulfillPhoto(route, apiBase)) return;
+    if (await fulfillStorage(route)) return;
     const u = new URL(route.request().url());
     if (['http:', 'https:', 'ws:', 'wss:'].includes(u.protocol) && !allowedHosts.has(u.hostname)) {
       return route.abort();

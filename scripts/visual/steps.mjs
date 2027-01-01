@@ -52,6 +52,23 @@ export async function runSteps(page, steps, { apiBase } = {}) {
       const target = page.getByRole('checkbox', { name: step.check, exact: true }).first();
       if (!(await appears(target))) return `체크박스 없음: ${step.check}`;
       await target.check();
+    } else if (step.see) {
+      // 오래 걸리는 일(사진 올리기 등)이 끝나 이 글자가 보일 때까지 기다린다.
+      const seen = await page
+        .getByText(step.see)
+        .first()
+        .waitFor({ state: 'visible', timeout: 30_000 })
+        .then(() => true)
+        .catch(() => false);
+      if (!seen) return `기다린 글자 없음: ${step.see}`;
+    } else if (step.file) {
+      // 숨은 파일 칸에 파일을 넣는다. 칸은 접근성 이름(aria-label)으로 찾는다.
+      const { label, name, text } = step.file;
+      const target = page.getByLabel(label, { exact: true }).and(page.locator('input[type=file]'));
+      if ((await target.count()) === 0) return `파일 칸 없음: ${label}`;
+      await target
+        .first()
+        .setInputFiles({ name, mimeType: 'application/json', buffer: Buffer.from(text) });
     } else if (typeof step.fill === 'string') {
       await page.getByRole('textbox').first().fill(step.fill);
     } else if (step.fill) {

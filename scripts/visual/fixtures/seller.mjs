@@ -1,7 +1,8 @@
 // 셀러 앱(어드민 포함) 화면 확인용 고정 데이터.
 // 2026-09-28 프론트 PR #314~#320 육안 확인에 쓴 데이터를 옮겼다. 화면을 추가할 때 경로를 여기에 더한다.
+import { readFileSync } from 'node:fs';
 import { hoursFromNow } from '../clock.mjs';
-import { photoUrls } from '../photos.mjs';
+import { listPhotos, photoUrls } from '../photos.mjs';
 import { adminWorkFixtures, adminWorkScreens } from './admin-work.mjs';
 
 const STORE_ID = 'store-visual-0001';
@@ -1897,6 +1898,36 @@ function adminSubmitScreens() {
  * firestore: true는 브라우저가 Firestore `products`를 직접 구독하는 화면(useStoreProducts)이다. 에뮬레이터가
  * 없으면(운영 빌드 --prod) 데이터 없이 "연결 중"·로딩으로 찍히므로 shots.mjs가 정상 판정에서 뺀다.
  */
+/** 상세페이지 파일(docs/specs/frontend/detail-package.md)을 고르는 단계. 사진은 예시 사진이다. */
+function pickPackage(name) {
+  const photos = listPhotos().map(({ file }, index) => ({
+    kind: ['whole', 'closeup', 'scale'][index],
+    mime: 'image/jpeg',
+    base64: readFileSync(file).toString('base64'),
+  }));
+  const value = {
+    format: 'greenlove.detail-package',
+    version: 1,
+    createdAt: '2026-10-05T15:20:00+09:00',
+    product: {
+      name,
+      colors: ['핑크', '화이트'],
+      stemType: '쌍대',
+      size: { heightCm: 60, potDiameterCm: 12, bloomCount: 14 },
+      pickCriteria: ['꽃대가 두 줄기인 화분', '봉오리가 절반쯤 열린 것'],
+    },
+    variety: {
+      name: name.replace('동양란 ', ''),
+      intro: '진분홍 꽃잎이 꽃대를 따라 줄지어 피는 호접란이에요.',
+      careGuide: { watering: '겉흙이 마르면 7~10일에 한 번', light: '커튼 너머 밝은 창가' },
+      occasions: ['housewarming', 'interior'],
+    },
+    roundNote: '봉오리가 많은 꽃으로 골라 올게요.',
+    photos,
+  };
+  return { file: { label: '상세페이지 파일', name: `${name}.json`, text: JSON.stringify(value) } };
+}
+
 export const screens = [
   { id: 'login', group: '판매자', title: '로그인', path: '/login', auth: false },
   { id: 'home', group: '판매자', title: '홈', path: '/', firestore: true },
@@ -2209,6 +2240,36 @@ export const screens = [
   { id: 'products', group: '판매자', title: '상품 목록', path: '/products', firestore: true },
   { id: 'product-new', group: '판매자', title: '상품 등록', path: '/products/new' },
   { id: 'product-edit', group: '판매자', title: '상품 수정', path: '/products/product-1/edit' },
+  // 상세페이지 파일 불러오기: 다 채운 뒤, 틀린 파일, 다른 꽃의 파일을 물을 때.
+  {
+    id: 'product-new-package',
+    group: '판매자',
+    title: '상품 등록 · 상세페이지 파일로 채움',
+    path: '/products/new',
+    steps: [pickPackage('빅립'), { see: '불러왔어요.' }],
+  },
+  {
+    id: 'product-edit-package',
+    group: '판매자',
+    title: '상품 수정 · 상세페이지 파일로 채움',
+    path: '/products/product-1/edit',
+    steps: [pickPackage('동양란 빅립'), { see: '불러왔어요.' }],
+  },
+  {
+    id: 'product-edit-package-failed',
+    group: '판매자',
+    title: '상품 수정 · 읽을 수 없는 상세페이지 파일',
+    path: '/products/product-1/edit',
+    steps: [{ file: { label: '상세페이지 파일', name: '사진.json', text: '{}' } }],
+  },
+  {
+    id: 'product-edit-package-other',
+    group: '판매자 · 창',
+    title: '상품 수정 · 다른 꽃의 상세페이지 파일',
+    path: '/products/product-1/edit',
+    steps: [pickPackage('만천홍')],
+    viewport: true,
+  },
   // 상세페이지 채우기: 운영처럼 이름 없는 사진 1장뿐인 상품, 모두 채운 상품.
   {
     id: 'product-detail-page',
@@ -2348,6 +2409,20 @@ export const screens = [
     title: '품종 도감 · 품종 고름',
     path: '/admin/varieties',
     steps: [{ click: '만천홍' }],
+  },
+  {
+    id: 'admin-varieties-package',
+    group: '어드민',
+    title: '품종 도감 · 상세페이지 파일로 채움',
+    path: '/admin/varieties',
+    steps: [pickPackage('만천홍')],
+  },
+  {
+    id: 'admin-varieties-package-failed',
+    group: '어드민',
+    title: '품종 도감 · 읽을 수 없는 상세페이지 파일',
+    path: '/admin/varieties',
+    steps: [{ file: { label: '상세페이지 파일', name: '사진.json', text: '{}' } }],
   },
   ...adminStateScreens(),
   ...adminSubmitScreens(),
