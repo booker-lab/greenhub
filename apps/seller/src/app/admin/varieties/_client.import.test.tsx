@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   list: { items: [] as unknown[], reload: async () => {} },
   apiJson: vi.fn(),
   push: vi.fn(),
+  notify: vi.fn(),
 }));
 const harness = createHookHarness();
 Object.assign(mocks.react, harness.react);
@@ -17,7 +18,7 @@ vi.mock('react', async (original) => ({
   ...(await original<typeof import('react')>()),
   ...mocks.react,
 }));
-vi.mock('@/components/AppToaster', () => ({ notify: vi.fn() }));
+vi.mock('@/components/AppToaster', () => ({ notify: mocks.notify }));
 vi.mock('@/components/DetailPackageFileButton', () => ({ DetailPackageFileButton: () => null }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push }) }));
 // 나가기 확인은 진짜를 쓴다. 창이 할 일이 바뀌는지가 이 시험의 대상이다.
@@ -247,6 +248,21 @@ describe('품종 도감의 파일 불러오기와 저장이 겹칠 때', () => {
     editor();
     onConfirm();
     expect(editor().form.intro).toBe('저장할 소개');
+  });
+
+  it('저장하는 동안 더 쓴 글이 남았을 때만 저장 안내에 덧붙인다', async () => {
+    const message = () => mocks.notify.mock.calls.at(-1)?.[0].message;
+    select(LISA);
+    editor().onIntroChange('저장할 소개 ');
+    await editor().onSave();
+    expect(message()).toBe('리사 도감을 저장했습니다.');
+    const saving = editor().onSave();
+    editor().onCareChange('light', '저장하는 동안 쓴 빛');
+    editor();
+    await saving;
+    expect(message()).toBe(
+      '리사 도감을 저장했습니다. 저장하는 동안 더 쓴 글은 아직 저장되지 않았어요.',
+    );
   });
 
   it('읽는 중에 다른 품종을 누르면 불러오기를 멈추고, 나가기를 누르면 그 품종으로 간다', async () => {

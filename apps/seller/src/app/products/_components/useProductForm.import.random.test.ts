@@ -200,6 +200,12 @@ async function runSequence(seed: number): Promise<string[]> {
         live = null;
       }
     }
+    // 무효가 되지 않은 파일은 읽거나 올리거나 묻는 중이 아니면 이미 채웠어야 한다.
+    const { step: working, asking: question, failure } = screen.detailPackage;
+    if (live && !working && !question) {
+      if (!failure || trail.at(-1) !== '사진 실패') report(`나. '${live.name}' 파일을 채우지 않음`);
+      live = null;
+    }
     if (screen.detailPackage.failure?.message === DETAIL_PACKAGE_RETRY) report('라. 예기치 못한 예외로 멈춤');
     const lost = human.lost(now);
     if (lost.length > 0) {

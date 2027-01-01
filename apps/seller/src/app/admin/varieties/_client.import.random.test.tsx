@@ -202,6 +202,11 @@ async function runSequence(seed: number): Promise<string[]> {
     }
     const lost = human.lost(now);
     if (lost.length > 0 && problems.length === 0) report(`가. 쓴 글이 사라짐: ${lost.join()}`);
+    // 무효가 되지 않은 파일은 읽거나 묻는 중이 아니면 이미 채웠어야 한다.
+    if (live && !screen.button.disabled && !(waiting && waiting !== 'link' && waiting.to === 'import')) {
+      report(`나. '${live.name}' 파일을 채우지 않음`);
+      live = null;
+    }
     if (screen.dialog.opened && !waiting) report('나. 묻지 않은 일의 확인 창이 뜸');
     if (screen.alert.includes(DETAIL_PACKAGE_RETRY)) report('라. 예기치 못한 예외로 멈춤');
     going = null;

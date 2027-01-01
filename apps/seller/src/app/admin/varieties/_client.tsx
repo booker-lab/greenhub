@@ -16,6 +16,7 @@ import {
   createVarietyDogamForm,
   describeVarietyDogamValidationError,
   hasUnsavedVarietyDogam,
+  hasVarietyDogamEdits,
   toggleVarietyOccasion,
   validateVarietyDogam,
   withSavedVarietyDogam,
@@ -58,6 +59,8 @@ export default function AdminVarietiesClient() {
   selectedIdRef.current = selectedId;
   const savedFormRef = useRef(savedForm);
   savedFormRef.current = savedForm;
+  const formRef = useRef(form);
+  formRef.current = form;
   /** 편집 칸을 새로 연 횟수 */
   const openedRef = useRef(0);
 
@@ -152,19 +155,25 @@ export default function AdminVarietiesClient() {
           ...(last?.list === list ? last.items.filter(({ id }) => id !== saved.id) : []),
         ],
       }));
+      let hasMore = false;
       if (selectedIdRef.current === selected.id) {
         // 저장하는 동안 쓴 글은 지우지 않고 저장하지 않은 글로 남긴다.
         // 그사이 다른 품종에 다녀왔으면 보낸 글이 아니라 다시 연 때의 글이 기준이다.
         const next = createVarietyDogamForm(saved);
-        const untouched = openedRef.current === opened ? form : savedFormRef.current;
-        setForm((shown) => shown && withSavedVarietyDogam(shown, untouched ?? next, next));
+        const untouched = (openedRef.current === opened ? form : savedFormRef.current) ?? next;
+        setForm((shown) => shown && withSavedVarietyDogam(shown, untouched, next));
+        hasMore =
+          formRef.current !== null &&
+          hasVarietyDogamEdits(withSavedVarietyDogam(formRef.current, untouched, next), next);
         setSavedForm(next);
       }
       detailPackage.clear();
       notify({
         color: 'brand',
         title: '품종 도감 저장',
-        message: `${saved.name || selected.name} 도감을 저장했습니다.`,
+        message: `${saved.name || selected.name} 도감을 저장했습니다.${
+          hasMore ? ' 저장하는 동안 더 쓴 글은 아직 저장되지 않았어요.' : ''
+        }`,
       });
       await reload();
     } catch (failure) {
