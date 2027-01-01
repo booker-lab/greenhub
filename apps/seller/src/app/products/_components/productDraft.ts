@@ -109,6 +109,7 @@ function readOptionChoices(value: unknown): OptionChoiceForm[] | null {
       label: raw.label,
       priceDelta: raw.priceDelta,
       stockId: typeof raw.stockId === 'string' ? raw.stockId : '',
+      asksTagText: raw.asksTagText === true,
     });
   }
   return choices;
@@ -155,6 +156,8 @@ function readExtras(value: unknown, base: ProductExtrasForm, category: string): 
     light,
     placements,
     options,
+    // 임시저장은 새 상품에만 있어 저장된 값이 없다.
+    savedTagChoiceIds: [],
     guaranteed: typeof value.guaranteed === 'boolean' ? value.guaranteed : base.guaranteed,
     aliases: readString(value, 'aliases', base.aliases),
     notice,

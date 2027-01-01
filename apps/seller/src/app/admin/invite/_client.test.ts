@@ -58,7 +58,7 @@ describe('AdminInviteClient recovery wiring', () => {
 
   it('발급 직후 초대와 행별 복사가 공용 복사 훅(useTokenCopy)을 공유한다', () => {
     expect(source).toContain('useTokenCopy()');
-    // 클립보드 직접 호출 금지 — 폴백 포함 복사 로직은 _clipboard/_useTokenCopy가 소유한다.
+    // 클립보드 직접 호출 금지 — 폴백 포함 복사 로직은 lib/clipboard·_useTokenCopy가 소유한다.
     expect(source).not.toContain('navigator.clipboard');
     expect(source).toContain('void copy(lastToken.token)');
     expect(source).toContain('onCopy={handleCopy}');

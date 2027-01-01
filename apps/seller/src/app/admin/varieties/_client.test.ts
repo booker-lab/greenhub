@@ -34,7 +34,7 @@ describe('AdminVarietiesClient 배선', () => {
   });
 
   it('쓰던 글이 있으면 다른 품종을 고르거나 화면을 떠나기 전에 묻는다', () => {
-    expect(source).toContain('useLeaveGuard(hasVarietyDogamEdits(form, savedForm))');
+    expect(source).toContain('useLeaveGuard(hasUnsavedVarietyDogam(form, savedForm, undo))');
     expect(source).toMatch(/guard\.leave\(\(\) => \{\s+setSelectedId\(variety\.id\)/);
     expect(source).toContain('{guard.dialog}');
   });
@@ -45,7 +45,15 @@ describe('AdminVarietiesClient 배선', () => {
   });
 
   it('저장하는 사이 다른 품종을 골랐으면 늦게 온 결과로 그 칸을 채우지 않는다', () => {
-    expect(source).toContain('if (selectedIdRef.current === selected.id) fillForm(saved);');
+    expect(source).toContain('if (selectedIdRef.current === selected.id) {');
+  });
+
+  it('파일로 채울 때도 나가기 확인을 거치고, 저장하거나 다른 품종을 고르면 되돌리기를 없앤다', () => {
+    expect(source).toContain('leave: guard.leave');
+    expect(source).toContain('onPick={detailPackage.pick}');
+    expect(source).toContain('disabled={loading || error !== null || saving || detailPackage.reading}');
+    expect(source).toContain('detailPackage.clear();');
+    expect(source).toContain('detailPackage.clear(stopped);');
   });
 
   it('페이지는 클라이언트를 동적 로드한다', () => {

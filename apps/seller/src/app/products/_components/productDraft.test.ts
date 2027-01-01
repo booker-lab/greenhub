@@ -107,6 +107,23 @@ describe('restoreProductDraft', () => {
     expect(restoreProductDraft(draftSnapshot(form), baseForm())).toEqual(form);
   });
 
+  it('선택지의 문구 받기를 복원하고, 칸이 없던 옛 임시저장은 꺼짐으로 읽는다', () => {
+    const choice = (id: string, extra: object) => ({ id, label: id, priceDelta: '', ...extra });
+    const restored = (choices: object[]) =>
+      restoreProductDraft(
+        JSON.stringify({ extras: { options: [{ id: 'g1', name: '문구 택', choices }] } }),
+        baseForm(),
+      )?.extras.options[0].choices.map(({ asksTagText }) => asksTagText);
+    expect(
+      restored([
+        choice('c1', { asksTagText: true }),
+        choice('c2', { asksTagText: false }),
+        choice('c3', {}),
+        choice('c4', { asksTagText: 'true' }),
+      ]),
+    ).toEqual([true, false, false, false]);
+  });
+
   it('사진 종류를 사진과 함께 복원하고, 사진에 없는 주소와 모르는 종류는 버린다', () => {
     const form = { ...baseForm(), images: ['a', 'b'], photoByKind: { whole: 'b' } };
     expect(restoreProductDraft(draftSnapshot(form), baseForm())).toEqual(form);
