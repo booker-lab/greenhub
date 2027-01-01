@@ -2,6 +2,7 @@ import type {
   OrderStatus,
   PostDeliveryRefundRecord,
   SalesMode,
+  SettlementPayoutState,
   SettlementStatus,
   StoreStatus,
 } from '@greenhub/shared';
@@ -97,13 +98,18 @@ export interface AdminSettlement {
   recoveryRequired?: boolean;
   recoveryAmount?: number | null;
   holdReason?: AdminSettlementHoldReason | null;
+  /** 이체 가능 상태(Q77). 이 칸을 모르는 이전 API의 응답에는 없고, 그때는 holdReason만 온다. */
+  payoutState?: SettlementPayoutState | null;
   payoutAccount?: AdminPayoutAccount | null;
 }
 
 /** GET /admin/settlements/summary — 같은 조건 전체 합계(서버 계산). */
 export interface AdminSettlementsSummary {
   count: number;
+  /** 지급 대기 전체(지급 보류 포함). */
   payable: { count: number; netAmount: number };
+  /** 그중 지급 보류. 이전 API는 주지 않으므로 null이고, 0원으로 읽지 않는다. */
+  held: { count: number; netAmount: number } | null;
   paid: { count: number; netAmount: number };
   platformFee: number;
   recovery: { count: number; amount: number };

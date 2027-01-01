@@ -24,7 +24,7 @@ test('필드 없음·형식 어긋남은 null(화면은 그 부분만 숨긴다)
   }
 });
 
-test('작업 보드는 목록과 같은 apiRead·scope 가드·재조회 시점으로 요약을 읽고 실패하면 그 부분만 숨긴다', () => {
+test('배송 목록는 목록과 같은 apiRead·scope 가드·재조회 시점으로 요약을 읽고 실패하면 그 부분만 숨긴다', () => {
   assert.match(
     boardSource,
     /apiRead\('\/driver\/summary', token, \{ signal: controller\.signal \}\)/,

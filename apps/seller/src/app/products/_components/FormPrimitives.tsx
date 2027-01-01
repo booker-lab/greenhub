@@ -2,42 +2,47 @@
 
 import type { ReactNode } from 'react';
 import { Button, ButtonLabel } from '../../../components/Button';
+import { WorkCard } from '../../../components/WorkCard';
 
-// ① 외형 유지(UI 교체 P2b): Mantine Paper(흰 바탕·모서리 16·안쪽 16; 그림자는 ② D2로 걷음)·Text(p, 여백 0)·Group(간격 10) 값.
-const PAPER = 'block rounded-[16px] bg-card p-4';
-const TEXT = 'm-0 p-0 text-base font-normal';
+// 상품 등록·수정 화면의 카드와 고르기 버튼(ui-redesign-plan.md §5.3).
 
-const LABEL_STYLE = {
-  fontSize: 'var(--font-size-sm)',
-  fontWeight: 'var(--fw-bold)',
-  color: 'var(--color-text-secondary)',
-} as const;
+/** 고른 항목. 색만으로 알리지 않게 굵은 글자와 aria-pressed(부르는 쪽)를 함께 쓴다. */
+export const SELECTED_CLASS =
+  'border-transparent bg-(--tab-on) font-bold text-(--tab-on-text) hover:bg-(--tab-on)';
+/** 아직 고르지 않은 항목. */
+export const UNSELECTED_CLASS =
+  'border-input bg-transparent font-normal text-foreground hover:bg-(--color-surface-muted)';
 
-// ② 디자인 방향(§3.2): 선택 표시는 초록 면 대신 흰 바탕 + 검정 1px 테두리 + 굵은 검정 글자(주문 선택 칩과 같은 규칙).
-const SELECTED_STYLE = {
-  backgroundColor: 'var(--color-bg)',
-  borderColor: 'var(--color-text)',
-  color: 'var(--color-text)',
-  fontWeight: 'var(--fw-bold)',
-} as const;
+export const choiceClass = (selected: boolean) => (selected ? SELECTED_CLASS : UNSELECTED_CLASS);
 
-/** Paper 카드 + 비활성색 라벨. ProductForm 스텝 본문 전반에서 재사용. */
-export function FieldCard({
+/** 이름 붙은 입력 한 칸. 카드 안에 여러 개를 쌓는다. */
+export function FieldBlock({
   label,
-  labelGap = 'xs',
+  note,
   children,
 }: {
   label: string;
-  labelGap?: 'xs' | 'sm';
+  /** 이름 옆 보조 글자(복수 선택 가능 등). */
+  note?: string;
   children: ReactNode;
 }) {
   return (
-    <div className={PAPER}>
-      <p className={`${TEXT} ${labelGap === 'xs' ? 'mb-2.5' : 'mb-3'}`} style={LABEL_STYLE}>
+    <div>
+      <p className="m-0 mb-1.5 text-sm font-bold">
         {label}
+        {note && <span className="font-normal text-muted-foreground"> {note}</span>}
       </p>
       {children}
     </div>
+  );
+}
+
+/** 제목 붙은 카드. */
+export function FieldCard({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <WorkCard title={label}>
+      <div className="mt-3">{children}</div>
+    </WorkCard>
   );
 }
 
@@ -52,14 +57,15 @@ export function ChoiceRow({
   onChange: (value: string) => void;
 }) {
   return (
-    <div className="flex flex-row flex-wrap items-center justify-start gap-2.5">
+    <div className="flex flex-row flex-wrap items-center justify-start gap-2">
       {options.map(({ value: v, label }) => (
         <Button
           key={v}
+          type="button"
           onClick={() => onChange(v)}
-          className="flex-1"
+          aria-pressed={value === v}
+          className={`h-11 flex-1 rounded-[14px] text-base ${choiceClass(value === v)}`}
           variant="outline-gray"
-          style={value === v ? SELECTED_STYLE : {}}
         >
           <ButtonLabel>{label}</ButtonLabel>
         </Button>

@@ -64,7 +64,6 @@ export default function AdminUsersClient() {
 
   const confirm = pending ? describeUserSuspendConfirm(pending) : null;
 
-  // ② 방향(design-direction.md §5 어드민, §8 D7): 명사 하나의 h1과 지금 기준 한 줄, 다른 목록과 같은 표.
   const ready = !loading && error === null;
   const suspendedCount = users.filter((user) => user.suspended).length;
   const header = (

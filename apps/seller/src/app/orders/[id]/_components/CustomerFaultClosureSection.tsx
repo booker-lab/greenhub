@@ -224,7 +224,7 @@ export function CustomerFaultClosurePanel({
 
   return (
     <>
-      <div className="flex flex-col gap-1.5 py-2.5">
+      <div className="mt-6 flex flex-col gap-1.5">
         <p
           className={`${TEXT} text-center`}
           style={{ ...smallText, color: 'var(--color-text-secondary)' }}
@@ -239,7 +239,7 @@ export function CustomerFaultClosurePanel({
           disabled={locked}
           size="md"
           variant="outline-destructive"
-          className="w-full"
+          className="h-12 w-full rounded-[14px]"
         >
           {CUSTOMER_FAULT_CLOSURE_BUTTON_LABEL}
         </Button>
@@ -289,7 +289,7 @@ export function CustomerFaultClosurePanel({
                 <Button
                   onClick={confirm}
                   disabled={submitting || !canSubmitCustomerFaultClosure(memo)}
-                  className="flex-1"
+                  className="h-11 flex-1"
                 >
                   {submitting ? '처리 중...' : '종결 확정'}
                 </Button>
@@ -297,7 +297,7 @@ export function CustomerFaultClosurePanel({
                   onClick={close}
                   disabled={submitting}
                   variant="outline-gray"
-                  className="flex-1"
+                  className="h-11 flex-1"
                 >
                   닫기
                 </Button>

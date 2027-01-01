@@ -2,7 +2,7 @@
 
 import type { AdminDriver } from '@/hooks/useAdmin';
 import { Button } from '../../../../components/Button';
-import { ADMIN_SUB, formatAdminDate, parseAdminTime } from '../../_components/adminList';
+import { formatAdminDate, parseAdminTime } from '../../_components/adminList';
 import { waitingDays } from '../_lib';
 import { DriverPhone, driverName } from './DriverList';
 
@@ -16,8 +16,7 @@ interface PendingDriversProps {
   onApprove: (userId: string) => void;
 }
 
-// ② 방향(design-direction.md §5 어드민 "기사"): 승인 대기는 표 위 1px 테두리 요약 상자로 뺀다.
-// 이름 · 연락처 · 신청일과 대기 일수, 초록 "승인…" 하나. 거절 API가 없어 "거절…"은 두지 않고(2026-11-01),
+// 승인 대기는 목록 위 카드로 뺀다. 이름 · 연락처 · 신청일과 대기 일수, "승인…" 하나. 거절 API가 없어 "거절…"은 두지 않고(2026-11-01),
 // 대기 중인 사람에게 "정지"를 보이지 않는다. 배송 가능 지역은 데이터가 없어 쓰지 않는다.
 export function PendingDrivers({
   drivers,
@@ -30,12 +29,9 @@ export function PendingDrivers({
   return (
     <section
       aria-labelledby="pending-drivers-title"
-      className="mb-5 rounded-[8px] border border-rule px-4 py-3"
+      className="mb-3 rounded-card bg-card px-[18px] pt-[18px] pb-2.5"
     >
-      <h2
-        id="pending-drivers-title"
-        className="m-0 text-[15px] leading-[22px] font-bold text-foreground"
-      >
+      <h2 id="pending-drivers-title" className="m-0 text-[17px] leading-[1.5] font-bold">
         승인 대기 <span className="tabular-nums">{count}</span>
         {more ? '+' : ''}명
       </h2>
@@ -48,11 +44,11 @@ export function PendingDrivers({
           return (
             <li
               key={driver.id}
-              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-rule py-2.5 last:border-b-0 [word-break:keep-all]"
+              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-0 border-t border-solid border-(--color-border) py-2.5 break-keep first:border-t-0"
             >
               <div className="min-w-0">
-                <p className="m-0 text-[15px] leading-[22px] font-bold">{driverName(driver)}</p>
-                <p className={ADMIN_SUB}>
+                <p className="m-0 text-base font-bold">{driverName(driver)}</p>
+                <p className="m-0 text-sm text-muted-foreground">
                   <DriverPhone phone={driver.phone} />
                   {applied && (
                     <>
@@ -73,7 +69,6 @@ export function PendingDrivers({
               <Button
                 onClick={() => onApprove(driver.id)}
                 disabled={processing}
-                className="rounded-[8px] max-[1100px]:h-11"
                 aria-label={`기사 ${driverName(driver)} 승인`}
               >
                 {processing ? '처리 중…' : '승인…'}

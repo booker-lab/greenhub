@@ -1,8 +1,10 @@
+import { readFileSync } from 'node:fs';
 import type { Order } from '@greenhub/shared';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { OrderInfoSection } from '../[id]/_components/OrderInfoSection';
+import { OrderSummaryCard } from '../[id]/_components/OrderInfoSection';
 import { OrderCard } from './OrderCard';
+import { OrdersTable } from './OrdersTable';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: () => {} }) }));
 vi.mock('@/lib/features', () => ({ isFeatureOn: () => false }));
@@ -25,9 +27,7 @@ const order = {
 const card = (overrides: Partial<Order> = {}) =>
   renderToStaticMarkup(<OrderCard order={{ ...order, ...overrides }} />);
 const info = (overrides: Partial<Order> = {}) =>
-  renderToStaticMarkup(
-    <OrderInfoSection order={{ ...order, ...overrides }} productName={null} groupConfig={null} />,
-  );
+  renderToStaticMarkup(<OrderSummaryCard order={{ ...order, ...overrides }} groupConfig={null} />);
 
 describe('취소가 끝나지 않은 주문의 표시', () => {
   it('취소가 없으면 주문 상태와 준비 시작을 그대로 보인다', () => {
@@ -55,6 +55,47 @@ describe('취소가 끝나지 않은 주문의 표시', () => {
       expect(detail).toContain(guide);
     },
   );
+
+  it('PC 표도 카드와 같은 표시와 버튼을 쓴다', () => {
+    const table = (cancellationProgress: Order['cancellationProgress']) =>
+      renderToStaticMarkup(
+        <OrdersTable
+          caption="주문"
+          groups={[{ key: 'all', label: '', rows: [{ ...order, cancellationProgress }] }]}
+        />,
+      );
+    expect(table(undefined)).toContain('준비 시작');
+    expect(table('in_progress')).toContain('취소 처리 중');
+    expect(table('in_progress')).not.toContain('준비 시작');
+    expect(table('stopped')).toContain('취소가 멈췄어요');
+    expect(table('stopped')).toContain('해결하기');
+    expect(card({ cancellationProgress: 'stopped' })).toContain('해결하기');
+  });
+
+  it('멈춘 취소는 안내 상자 안에서 다시 시도하고, 처리 중에는 누를 수 없다', () => {
+    const box = (disabled: boolean) =>
+      renderToStaticMarkup(
+        <OrderSummaryCard
+          order={{ ...order, cancellationProgress: 'stopped' }}
+          groupConfig={null}
+          cancelRetry={{ onClick: () => {}, disabled }}
+        />,
+      );
+    expect(box(false)).toMatch(
+      /다시 시도해도 끝나지 않으면[\s\S]*<button[^>]*>[\s\S]*취소 다시 시도/,
+    );
+    expect(box(false)).not.toMatch(/<button[^>]* disabled=""/);
+    expect(box(true)).toMatch(/<button[^>]* disabled=""/);
+    expect(info({ cancellationProgress: 'stopped' })).not.toContain('취소 다시 시도');
+  });
+
+  it('주문 상세는 멈춘 취소의 버튼을 상자에만 두고, 확인 창은 다른 취소와 같다', () => {
+    const page = readFileSync(new URL('../[id]/page.tsx', import.meta.url), 'utf8');
+    expect(page).toMatch(/cancelRetry=\{\s*cancelStopped/);
+    expect(page).toContain('const showCancelBelow = canCancel && !cancelStopped;');
+    expect(page.match(/onClick[=:] ?\{?openCancel\b/g)).toHaveLength(2);
+    expect(page).not.toContain('취소 다시 시도');
+  });
 
   it('이미 배송한 주문의 환불에는 포장 안내를 하지 않는다', () => {
     const detail = info({ status: 'DELIVERED', cancellationProgress: 'stopped' });

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { AdminSettlement } from '@/hooks/useAdmin';
-import { groupSettlementsByStore, summarizeLoadedBlocks, toDateStr } from './_lib';
+import {
+  canPay,
+  describePayConfirm,
+  groupSettlementsByStore,
+  holdReasonText,
+  summarizeLoadedBlocks,
+  toDateStr,
+} from './_lib';
 
 // 오전/오후 표기는 ICU 버전에 따라 'AM'·'오전'으로 달라질 수 있으므로
 // 월·일과 시:분 숫자만 검증한다. 포매터가 timeZone을 고정하므로 실행 환경 시간대와 무관하다.
@@ -76,6 +83,24 @@ describe('groupSettlementsByStore (가게별 이체 합계)', () => {
     // 보류 행도 목록에는 남고, 숫자 띠의 보류 금액과 같은 값이다.
     expect(group.rows).toHaveLength(3);
     expect(summarizeLoadedBlocks(rows).held).toEqual(group.held);
+  });
+
+  it('취소·환불이 진행 중인 보류(payoutState만 held)도 합계에서 빼고 기록하지 못하게 한다', () => {
+    const cancelling = row('b', 45_000, { payoutState: 'held' });
+    const [group] = groupSettlementsByStore([
+      row('a', 95_000, { payoutState: 'ready' }),
+      cancelling,
+    ]);
+    expect(group).toMatchObject({ netAmount: 95_000, held: { count: 1, netAmount: 45_000 } });
+    expect(canPay(cancelling)).toBe(false);
+    expect(describePayConfirm(cancelling).blocked).toContain('취소·환불');
+    expect(holdReasonText(cancelling)).toBe('취소·환불 진행 중');
+    const reversal = row('c', 1, { payoutState: 'held', holdReason: 'PROVIDER_REVERSAL' });
+    expect(holdReasonText(reversal)).toBe('결제사 취소·분쟁 확인 중');
+    expect(holdReasonText(row('d', 1, { payoutState: 'ready' }))).toBeNull();
+    // 이전 서버는 payoutState 없이 holdReason만 준다.
+    expect(canPay(row('e', 1, { holdReason: 'PROVIDER_REVERSAL' }))).toBe(false);
+    expect(canPay(row('f', 1))).toBe(true);
   });
 
   it('지급 대기가 모두 보류면 이체할 합계는 0이다', () => {

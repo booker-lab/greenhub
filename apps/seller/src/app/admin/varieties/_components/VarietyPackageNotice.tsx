@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '../../../../components/Button';
+import { INNER_BOX } from '../../../../components/form-parts';
 import type { VarietyPackageDone } from '../_useVarietyPackageImport';
 
 /** 파일로 채운 결과와 되돌리기. 늘 그려 두어야 글이 바뀔 때 스크린리더가 읽는다. */
@@ -20,7 +21,7 @@ export function VarietyPackageNotice({
     <div
       className={
         shown
-          ? 'mb-4 flex flex-col items-start gap-3 rounded-[8px] border border-rule px-4 py-3 text-[15px] leading-[22px] text-foreground [overflow-wrap:anywhere] [word-break:keep-all]'
+          ? `${INNER_BOX} mb-4 flex flex-col items-start gap-3 text-sm break-keep [overflow-wrap:anywhere]`
           : 'sr-only'
       }
     >
@@ -29,10 +30,8 @@ export function VarietyPackageNotice({
           <>
             <p className="m-0 font-bold">{done.title}을 불러왔어요.</p>
             <p className="m-0">채운 칸: {done.filled.join(', ')}</p>
-            {done.note && (
-              <p className="m-0 text-[var(--color-text-secondary)]">{done.note}</p>
-            )}
-            <p className="m-0 text-[var(--color-text-secondary)]">
+            {done.note && <p className="m-0 text-muted-foreground">{done.note}</p>}
+            <p className="m-0 text-muted-foreground">
               아직 저장하지 않았어요. 아래를 확인하고 저장해 주세요.
             </p>
           </>
@@ -42,7 +41,7 @@ export function VarietyPackageNotice({
       {done && (
         <Button
           variant="outline-gray"
-          className="h-11 rounded-[8px]"
+          className="h-11 rounded-[14px]"
           disabled={disabled}
           onClick={onUndo}
         >

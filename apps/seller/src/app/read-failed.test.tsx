@@ -8,6 +8,9 @@ const mocks = vi.hoisted(() => ({
     user: { id: 'seller-1', storeId: 'store-1' as string | null, accessToken: 'token-1' },
   },
   apiJson: vi.fn(),
+  packing: {} as Record<string, unknown>,
+  issues: {} as Record<string, unknown>,
+  orders: {} as Record<string, unknown>,
 }));
 const harness = createHookHarness();
 Object.assign(mocks.react, harness.react);
@@ -28,6 +31,22 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/app/providers', () => ({ useFirebaseReady: () => true }));
 vi.mock('@/lib/features', () => ({ isFeatureOn: () => true }));
 vi.mock('@/lib/api', () => ({ apiJson: mocks.apiJson, ApiError: class extends Error {} }));
+vi.mock('@/hooks/useRoundPacking', () => ({ useRoundPacking: () => mocks.packing }));
+vi.mock('@/hooks/useStoreOperationIssues', () => ({
+  useStoreOperationIssues: () => mocks.issues,
+}));
+vi.mock('@/hooks/useOrders', () => ({
+  ACTIVE_SELLER_ORDERS_QUERY: {},
+  SELLER_ORDERS_POLL_INTERVAL_MS: 60_000,
+  useOrders: () => mocks.orders,
+}));
+vi.mock('@/hooks/useStoreProducts', () => ({
+  useStoreProducts: () => ({ products: [], loading: false, error: null, hasLoaded: true }),
+}));
+vi.mock('@/hooks/useSaleRounds', () => ({
+  useSaleRounds: () => ({ rounds: [], loading: false, error: null, refetch: () => {} }),
+}));
+vi.mock('./products/_components/ProductForm', () => ({ default: () => null }));
 vi.mock('@/lib/logout', () => ({ logout: async () => {} }));
 vi.mock('@/lib/onboarding-session', () => import('../lib/onboarding-session'));
 vi.mock('@/lib/use-store-draft', () => import('../lib/use-store-draft'));
@@ -36,7 +55,10 @@ vi.mock('@/hooks/useResettableTimeout', () => import('../hooks/useResettableTime
 vi.mock('@/components/AppToaster', () => ({ notify: () => {} }));
 vi.mock('@/components/PageHeader', () => ({ PageHeader: () => null }));
 vi.mock('@/components/PageShell', () => ({ PageShell: () => null }));
-vi.mock('@/components/SegmentedTabs', () => ({ SegmentedTabs: () => null }));
+vi.mock('@/components/PillTabs', () => ({ PillTabs: () => null }));
+vi.mock('@/components/WorkCard', () => ({ WorkCard: () => null }));
+vi.mock('@/components/form-parts', () => import('../components/form-parts'));
+vi.mock('@/lib/admin-landing', () => ({ SELLER_HOME_PATH: '/' }));
 vi.mock('@/components/StateViews', () => import('../components/StateViews'));
 
 type Props = {
@@ -49,6 +71,7 @@ type Props = {
   onClick?: () => unknown;
   onSubmit?: (event: { preventDefault: () => void }) => unknown;
   label?: unknown;
+  title?: unknown;
   'aria-label'?: string;
   onValueChange?: (value: string) => void;
   id?: string;
@@ -61,7 +84,12 @@ function elements(node: ReactNode): ReactElement<Props>[] {
   if (Array.isArray(node)) return node.flatMap(elements);
   if (!node || typeof node !== 'object' || !('props' in node)) return [];
   const element = node as ReactElement<Props>;
-  return [element, ...elements(element.props.children)];
+  // 배송비 카드는 화면 파일 안의 작은 부품이라 안의 입력 칸까지 펼친다.
+  const inner =
+    typeof element.type === 'function' && element.type.name === 'FeeCard'
+      ? (element.type as (props: Props) => ReactNode)(element.props)
+      : element.props.children;
+  return [element, ...elements(inner)];
 }
 
 const PAGES = [
@@ -120,7 +148,7 @@ function openPage(page: () => unknown) {
   return { draw };
 }
 const has = (tree: ReactElement<Props>[], label: string | number) =>
-  tree.some((element) => element.props.children === label);
+  tree.some((element) => element.props.children === label || element.props.title === label);
 const byProps = (tree: ReactElement<Props>[], match: (props: Props) => boolean) => {
   const found = tree.find((element) => match(element.props));
   if (!found) throw new Error('찾는 칸이 화면에 없어요');
@@ -472,5 +500,89 @@ describe('고객 반응', () => {
     const loaded = await view.draw();
     expect(failure(loaded, failedText)).toBeUndefined();
     expect(failure(loaded, emptyText)).toBeDefined();
+  });
+});
+
+// 빈 목록 안내(EmptyState)를 쓰는 화면. 읽지 못한 것은 "없음"이 아니라 모르는 것이다.
+describe('읽기 실패일 때는 없다고 말하지 않는다', () => {
+  const offline = new TypeError('Failed to fetch');
+
+  it('거점 관리: 목록 대신 실패를 알리고 다시 읽는다', async () => {
+    const { default: Page } = await import('./hubs/page');
+    mocks.apiJson.mockRejectedValueOnce(offline).mockResolvedValueOnce({ hubs: [] });
+    const view = openPage(Page);
+    const failed = await view.draw();
+    expect(failure(failed, '등록된 거점이 없습니다')).toBeUndefined();
+
+    failure(failed, '거점 목록을 불러오지 못했어요')?.props.onRetry?.();
+    const loaded = await view.draw();
+    expect(failure(loaded, '거점 목록을 불러오지 못했어요')).toBeUndefined();
+    expect(failure(loaded, '등록된 거점이 없습니다')).toBeDefined();
+  });
+
+  it('상품 수정: 서버가 없다고 답했을 때만 찾을 수 없다고 한다', async () => {
+    const { default: Page } = await import('./products/[id]/edit/page');
+    const { ApiError } = await import('@/lib/api');
+    const failedText = '상품을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.';
+    mocks.apiJson.mockRejectedValueOnce(offline);
+    const view = openPage(Page);
+    const failed = await view.draw();
+    expect(failure(failed, '상품을 찾을 수 없습니다')).toBeUndefined();
+
+    mocks.apiJson.mockRejectedValueOnce(Object.assign(new ApiError(404, '없음'), { status: 404 }));
+    failure(failed, failedText)?.props.onRetry?.();
+    const missing = await view.draw();
+    expect(failure(missing, failedText)).toBeUndefined();
+    expect(failure(missing, '상품을 찾을 수 없습니다')).toBeDefined();
+  });
+
+  it('운영 확인: 다시 읽지 못했으면 확인할 기록이 없다고 하지 않는다', async () => {
+    const { default: Page } = await import('./operations/page');
+    const read = { issues: [], openIssues: [], unreadableCount: 0, loading: false, role: 'seller' };
+    const text = '확인할 운영 기록이 없어요';
+    const counts = (tree: ReactElement<Props>[]) =>
+      (byProps(tree, (props) => Boolean(props.tabs)).tabs as Array<{ count?: number }>).map(
+        (tab) => tab.count,
+      );
+
+    mocks.issues = { ...read, error: '연결 실패', hasLoaded: true };
+    expect(failure(await openPage(Page).draw(), text)).toBeUndefined();
+    mocks.issues = { ...read, error: '연결 실패', hasLoaded: false };
+    const unread = await openPage(Page).draw();
+    expect(failure(unread, text)).toBeUndefined();
+    expect(counts(unread)).toEqual([undefined, undefined]);
+    mocks.issues = { ...read, error: null, hasLoaded: true };
+    expect(failure(await openPage(Page).draw(), text)).toBeDefined();
+  });
+
+  it('포장 목록: 다시 읽지 못했고 이전 목록이 비었으면 목록 대신 실패를 알린다', async () => {
+    const { RoundPackingGate } = await import('./packing/[roundId]/_components/RoundPackingGate');
+    const children = vi.fn(() => null);
+    const drawGate = () => {
+      const gate = RoundPackingGate({ roundId: 'round-1', title: '', backHref: '/', children });
+      return (gate.type as (props: unknown) => unknown)(gate.props);
+    };
+    const round = { id: 'round-1', status: 'CLOSED', cancellation: null };
+    const read = { data: { round, rows: [] }, notFound: false, refreshing: false };
+
+    mocks.packing = { ...read, error: '연결 실패' };
+    const failed = await openPage(drawGate).draw();
+    expect(children).not.toHaveBeenCalled();
+    expect(failure(failed, '주문을 불러오지 못했어요. 연결 실패')).toBeDefined();
+    mocks.packing = { ...read, error: null };
+    await openPage(drawGate).draw();
+    expect(children).toHaveBeenCalled();
+  });
+
+  it('준비 물량: 다시 읽지 못했고 이전 물량이 없으면 없다고 하지 않는다', async () => {
+    const { default: Page } = await import('./prep/page');
+    const text = '오늘 준비할 물량이 없습니다';
+    const read = { orders: [], loading: false, hasLoaded: true, refresh: () => {} };
+    mocks.orders = { ...read, error: '연결 실패' };
+    const failed = await openPage(Page).draw();
+    expect(failure(failed, text)).toBeUndefined();
+    expect(failure(failed, '준비할 주문을 불러오지 못했어요')).toBeDefined();
+    mocks.orders = { ...read, error: null };
+    expect(failure(await openPage(Page).draw(), text)).toBeDefined();
   });
 });

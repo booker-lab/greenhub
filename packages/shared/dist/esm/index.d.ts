@@ -18,6 +18,7 @@ export * from './date.js';
 export * from './group-buy.js';
 export * from './features.js';
 export * from './benchmark.types.js';
+export * from './product-preview.js';
 export * from './tag-text.js';
 export * from './market-price.types.js';
 export * from './api-base-url.js';

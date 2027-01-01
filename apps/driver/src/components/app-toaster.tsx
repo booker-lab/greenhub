@@ -38,7 +38,7 @@ function ToastList() {
       }
     >
       <div className="me-2.5 flex-1 overflow-hidden">
-        <ToastPrimitive.Description className="m-0 overflow-hidden text-sm/[1.45] text-ellipsis text-ui-ink" />
+        <ToastPrimitive.Description className="m-0 overflow-hidden text-sm/[1.45] text-ellipsis text-ui-ink [overflow-wrap:anywhere] [word-break:keep-all]" />
       </div>
       {/* Base UI는 알림이 펼쳐지지 않았으면 닫기 버튼을 aria-hidden으로 숨기면서 Tab은 받는다. 읽기 도구에도 보이게 둔다. */}
       <ToastPrimitive.Close

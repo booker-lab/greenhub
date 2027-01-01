@@ -65,6 +65,14 @@ export function buildStartChecklist(
   return { visible, allDone, items };
 }
 
+/** 상품과 회차는 있고 정산 계좌만 없는지. 확인하지 못한 항목이 있으면 아니라고 본다. */
+export function needsOnlyPayoutAccount({ items }: Pick<StartChecklist, 'items'>): boolean {
+  return (
+    items.length > 0 &&
+    items.every((item) => item.status === (item.key === 'payout' ? 'todo' : 'done'))
+  );
+}
+
 /** 가게 상품 조회 상태 → 체크리스트 조회 결과. 성공 snapshot을 받았고 오류·로딩이 없을 때만 확실하다. */
 export function readStoreProductsForChecklist(input: {
   hasLoaded: boolean;

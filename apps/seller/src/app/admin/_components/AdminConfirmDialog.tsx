@@ -9,6 +9,7 @@ import {
 } from '@greenhub/ui/components/dialog';
 import { type ReactNode, useId } from 'react';
 import { Button } from '../../../components/Button';
+import { ADMIN_CONTROLS } from './adminList';
 
 /** 확인창 이름–값 상자의 한 줄. */
 export interface AdminConfirmRow {
@@ -43,6 +44,8 @@ interface AdminConfirmDialogProps {
   /** 확정 버튼 문구. 금액이나 이름을 넣는다. */
   confirmLabel: string;
   confirmDisabled?: boolean;
+  /** 그만두는 버튼 문구. 확정 동작 이름에 "닫기"가 들어가면 바꾼다. */
+  closeLabel?: string;
   /** 확정 버튼이 꺼져 있을 때 버튼 위에 쓰는 켜는 방법. */
   disabledHint?: ReactNode;
   loading?: boolean;
@@ -55,10 +58,10 @@ interface AdminConfirmDialogProps {
   onClose: () => void;
 }
 
-// ② 방향(design-direction.md §5 어드민 "위험 동작 확인창", §8 D7): 강제환불·지급 기록·기사 승인·정지·정리하기가 쓰는 하나의 틀.
+// 어드민 위험 동작 확인창: 강제환불·지급 기록·기사 승인·정지·정리하기가 쓰는 하나의 틀.
 // 제목 = 동작 + 대상 → 한 줄 결과 → 대상 정보 상자 → 돈의 흐름 상자 → 입력 → 빨간 경고 한 줄 → 확인 체크 → 켜는 방법 → 닫기·확정.
 // 창 본체는 packages/ui DialogContent(경계 Tab 순환·aria-modal, DialogBody = 설명)를 그대로 쓴다.
-// 확정 버튼은 위험도와 상관없이 초록 #007A43 한 가지다(빨간 채움 버튼 금지, §5 부딪히는 것 5번). 꺼진 버튼도 글자 대비 4.5:1 이상.
+// 확정 버튼은 위험도와 상관없이 주요 버튼 색 한 가지다(빨간 채움 버튼 금지). 꺼진 버튼도 글자 대비 4.5:1 이상.
 // 닫기 버튼이 따로 있으므로 오른쪽 위 X는 두지 않는다. Esc·바깥 누르기로도 닫힌다.
 export function AdminConfirmDialog({
   open,
@@ -71,6 +74,7 @@ export function AdminConfirmDialog({
   check,
   confirmLabel,
   confirmDisabled = false,
+  closeLabel = '닫기',
   disabledHint,
   loading = false,
   initialFocus = 'close',
@@ -86,21 +90,22 @@ export function AdminConfirmDialog({
         if (!next) onClose();
       }}
     >
-      <DialogContent showCloseButton={false} className="w-[480px] [word-break:keep-all]">
-        <DialogHeader className="pr-4">
-          <DialogTitle className="text-[17px] leading-[24px] font-bold">{title}</DialogTitle>
+      <DialogContent
+        showCloseButton={false}
+        className={`w-[480px] rounded-[22px] [word-break:keep-all] ${ADMIN_CONTROLS}`}
+      >
+        <DialogHeader className="rounded-t-[22px] px-5 pt-5 pb-3">
+          <DialogTitle className="text-[20px] leading-[1.35] font-extrabold tracking-[-0.03em]">
+            {title}
+          </DialogTitle>
         </DialogHeader>
-        <DialogBody>
+        <DialogBody className="px-5 pb-5">
           <div className="flex flex-col gap-3">
-            {lead && <p className="m-0 text-[15px] leading-[22px] text-foreground">{lead}</p>}
+            {lead && <p className="m-0 text-sm text-foreground">{lead}</p>}
             {facts && facts.length > 0 && <ConfirmRows rows={facts} />}
             {flow && flow.length > 0 && <ConfirmRows rows={flow} numeric />}
             {children}
-            {warning && (
-              <p className="m-0 text-[14px] leading-[20px] font-bold text-[var(--color-danger)]">
-                {warning}
-              </p>
-            )}
+            {warning && <p className="m-0 text-sm font-bold text-(--color-danger)">{warning}</p>}
             {check && (
               <label
                 htmlFor={checkId}
@@ -119,7 +124,7 @@ export function AdminConfirmDialog({
               </label>
             )}
             {confirmDisabled && !loading && disabledHint && (
-              <p className="m-0 text-right text-[13px] leading-[18px] text-[var(--color-text-secondary)] max-sm:text-left">
+              <p className="m-0 text-right text-xs text-muted-foreground max-sm:text-left">
                 {disabledHint}
               </p>
             )}
@@ -128,17 +133,17 @@ export function AdminConfirmDialog({
                 variant="plain"
                 onClick={onClose}
                 disabled={loading}
-                className="h-10 rounded-[8px] px-4 text-[15px] focus-visible:outline-ui-ink max-sm:w-full"
+                className="h-12 px-5 text-base max-sm:w-full"
                 data-autofocus={initialFocus === 'close' ? true : undefined}
               >
-                닫기
+                {closeLabel}
               </Button>
               <Button
                 onClick={() => {
                   if (!disabled) onConfirm();
                 }}
                 disabled={disabled}
-                className="h-10 rounded-[8px] bg-primary px-4 text-[15px] text-white hover:bg-ui-primary-hover focus-visible:outline-ui-ink disabled:text-ui-gray-7 max-sm:w-full"
+                className="h-12 px-5 text-base disabled:text-ui-gray-7 max-sm:w-full"
               >
                 {loading ? '처리 중…' : confirmLabel}
               </Button>
@@ -153,13 +158,13 @@ export function AdminConfirmDialog({
 // 이름–값 줄. 줄 구분선은 상자 안쪽 전체 폭에 한 줄로 긋는다.
 function ConfirmRows({ rows, numeric = false }: { rows: AdminConfirmRow[]; numeric?: boolean }) {
   return (
-    <dl className="m-0 divide-y divide-rule rounded-[8px] bg-frame">
+    <dl className="m-0 divide-y divide-rule rounded-[14px] bg-frame">
       {rows.map((row) => (
         <div
           key={row.label}
-          className="flex items-baseline justify-between gap-4 px-3 py-2 text-[14px] leading-[20px]"
+          className="flex items-baseline justify-between gap-4 px-3.5 py-2.5 text-sm"
         >
-          <dt className="shrink-0 text-[var(--color-text-secondary)]">{row.label}</dt>
+          <dt className="shrink-0 text-muted-foreground">{row.label}</dt>
           <dd
             className={`m-0 min-w-0 ${row.longText ? 'text-left font-normal' : 'text-right font-bold'} break-words text-foreground ${numeric ? 'tabular-nums' : ''}`}
           >

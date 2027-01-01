@@ -9,6 +9,7 @@ import { apiJson } from '@/lib/api';
 import { downloadCsv } from '@/lib/download-csv';
 import { buildTagTextCsv, buildTagTextsPath, tagTextCsvFileName } from '@/lib/round-tag-texts';
 import { Button } from './Button';
+import { SUB_BUTTON } from './form-parts';
 
 // 회차 문구 택 CSV 내려받기. 포장 라벨처럼 회차 마감 뒤 한 번에 뽑는다(마감 전에는 고객이 취소할 수 있다).
 export function RoundTagTextsButton({
@@ -47,7 +48,7 @@ export function RoundTagTextsButton({
   return (
     <Button
       variant="outline-gray"
-      className="h-11"
+      className={SUB_BUTTON}
       onClick={() => void download()}
       disabled={!token || loading}
     >

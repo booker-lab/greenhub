@@ -13,7 +13,15 @@ import {
 } from '@greenhub/ui/components/dialog';
 import { cn } from '@greenhub/ui/lib/utils';
 import { AppButton } from '@/components/app-button';
-import { text } from '@/components/look';
+import {
+  dialogActions,
+  dialogBody,
+  dialogClose,
+  dialogHeader,
+  dialogPopup,
+  dialogTitle,
+  text,
+} from '@/components/look';
 import type { DriverStatusConfirmContent } from '../../_lib/driver-order-detail';
 
 interface StatusConfirmDialogProps {
@@ -49,20 +57,17 @@ export function StatusConfirmDialog({
         <DialogOverlay className="z-[200]" />
         <DialogPopup
           data-slot="dialog-content"
-          className="fixed inset-0 z-[200] m-auto flex h-fit max-h-[90dvh] w-[min(440px,90vw)] flex-col overflow-y-auto rounded-lg bg-background text-ui-ink shadow-[0_1px_3px_rgba(0,0,0,0.05),rgba(0,0,0,0.05)_0_36px_28px_-7px,rgba(0,0,0,0.04)_0_17px_17px_-7px] outline-none"
+          className={cn('fixed inset-0 z-[200]', dialogPopup)}
         >
           {content && (
             <>
-              <DialogHeader>
-                <DialogTitle className="m-0 p-0 text-ui-ink">{content.title}</DialogTitle>
+              <DialogHeader className={dialogHeader}>
+                <DialogTitle className={dialogTitle}>{content.title}</DialogTitle>
               </DialogHeader>
-              <DialogClose
-                aria-label="닫기"
-                className={cn(closeButtonClassName, 'appearance-none border-0 p-0')}
-              >
+              <DialogClose aria-label="닫기" className={cn(closeButtonClassName, dialogClose)}>
                 <CloseIcon />
               </DialogClose>
-              <DialogBody>
+              <DialogBody className={dialogBody}>
                 <div className="flex flex-col gap-4">
                   <div className="flex flex-col gap-1">
                     {content.placeBase && (
@@ -105,11 +110,11 @@ export function StatusConfirmDialog({
                       {content.notice}
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center justify-end gap-4">
-                    <AppButton tone="default" size="md" className="h-11" onClick={onClose}>
+                  <div className={dialogActions}>
+                    <AppButton tone="default" size="md" onClick={onClose}>
                       취소
                     </AppButton>
-                    <AppButton size="md" className="h-11" disabled={confirmDisabled} onClick={onConfirm}>
+                    <AppButton size="md" disabled={confirmDisabled} onClick={onConfirm}>
                       {content.confirmLabel}
                     </AppButton>
                   </div>

@@ -2,8 +2,12 @@ import type { ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('./SettlementListItem', () => ({
-  SettlementListItem: ({ settlement }: { settlement: { id: string } }) => settlement.id,
+vi.mock('@/components/form-parts', () => import('../../../components/form-parts'));
+vi.mock('@/components/StateViews', () => import('../../../components/StateViews'));
+vi.mock('@/components/WorkCard', () => import('../../../components/WorkCard'));
+vi.mock('./SettlementTable', () => ({
+  SettlementListHead: ({ text }: { text: string }) => `${text} CSV 다운로드`,
+  SettlementTable: ({ settlements }: { settlements: { id: string }[] }) => settlements[0].id,
 }));
 
 const { PeriodTab } = await import('./PeriodTab');
@@ -19,6 +23,7 @@ const draw = (over: Partial<Props>) =>
       setFrom={() => {}}
       setTo={() => {}}
       settlements={[settlement]}
+      account="registered"
       listQuery={JANUARY}
       listLoading={false}
       listError=""

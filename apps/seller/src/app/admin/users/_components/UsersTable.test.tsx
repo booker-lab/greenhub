@@ -1,7 +1,15 @@
 import type { ComponentProps, ReactElement, ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminRowMenu, type AdminRowMenuItem } from '../../_components/adminList';
 import { UsersTable } from './UsersTable';
+
+// 1024px 이상은 표, 그보다 좁으면 카드 목록 하나만 그린다. 두 폭을 따로 확인한다.
+const wide = vi.hoisted(() => ({ value: true }));
+vi.mock('@/hooks/useIsWide', () => ({ useIsWide: () => wide.value }));
+const WIDTHS = [
+  ['표', true],
+  ['카드', false],
+] as const;
 
 type Props = ComponentProps<typeof UsersTable>;
 type User = Props['users'][number];
@@ -75,8 +83,9 @@ function menuItemsOf(node: ReactNode): AdminRowMenuItem[] {
 
 const render = (users: User[]) => UsersTable({ users, processingId: null, onToggle: () => {} });
 
-describe('Admin UsersTable 가입일·전화 표시 (T1)', () => {
-  it('데스크톱 표는 이름·연락처·상태·가입일 칸을 갖고, 이메일은 이름 아래 보조 줄이다', () => {
+describe('Admin UsersTable 표 머리', () => {
+  it('표는 이름·연락처·상태·가입일 칸을 갖고, 이메일은 이름 아래 보조 줄이다', () => {
+    wide.value = true;
     const texts = textsOf(render([user()]));
     for (const header of ['이름', '연락처', '상태', '가입일']) {
       expect(texts).toContain(header);
@@ -85,19 +94,24 @@ describe('Admin UsersTable 가입일·전화 표시 (T1)', () => {
     // 잘린 계정 id는 보여 주지 않는다.
     expect(texts.some((t) => t.includes('user-abc'))).toBe(false);
   });
+});
 
-  it('휴대폰 행과 데스크톱 표 모두 가린 전화·KST 가입일을 표시한다', () => {
-    const texts = textsOf(render([user()]));
-    expect(texts.filter((t) => t === '010-****-5678')).toHaveLength(2);
-    expect(texts).not.toContain('010-1234-5678');
-    // 휴대폰 행 1번 + 데스크톱 가입일 칸 1번 + 태블릿 보조 줄 1번
-    expect(texts.filter((t) => t === '2026-09-01')).toHaveLength(3);
+describe.each(WIDTHS)('Admin UsersTable 가입일·전화 표시 (T1) — %s', (_name, isWide) => {
+  beforeEach(() => {
+    wide.value = isWide;
   });
 
-  it('전화·가입일이 없으면 두 레이아웃 모두 자리표시자를 표시한다', () => {
+  it('가린 전화·KST 가입일을 표시한다', () => {
+    const texts = textsOf(render([user()]));
+    expect(texts.filter((t) => t === '010-****-5678')).toHaveLength(1);
+    expect(texts).not.toContain('010-1234-5678');
+    expect(texts.filter((t) => t === '2026-09-01')).toHaveLength(1);
+  });
+
+  it('전화·가입일이 없으면 자리표시자를 표시한다', () => {
     const texts = textsOf(render([user({ phone: undefined, createdAt: undefined })]));
-    expect(texts.filter((t) => t === '연락처 미등록')).toHaveLength(2);
-    expect(texts.filter((t) => t === '–')).toHaveLength(3);
+    expect(texts.filter((t) => t === '연락처 미등록')).toHaveLength(1);
+    expect(texts.filter((t) => t === '–')).toHaveLength(1);
   });
 
   it('기존 이름·이메일·상태 렌더와 ⋮ 정지 배선을 보존한다', () => {

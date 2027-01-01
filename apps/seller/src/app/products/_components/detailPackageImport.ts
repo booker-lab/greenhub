@@ -2,6 +2,7 @@ import {
   type DetailPackage,
   type DetailPackagePhoto,
   PRODUCT_PHOTO_KIND_LABELS,
+  type StemType,
   type Variety,
 } from '@greenhub/shared';
 import { detailPackageName, isSameFlowerName } from '../../../lib/detail-package-file';
@@ -10,14 +11,19 @@ import type { ProductFormData } from './productForm.types';
 
 // 상세페이지 파일을 상품 폼에 채우는 순수 로직. 순서와 화면 상태는 useDetailPackageImport가 소유한다.
 
+/** 불러오기가 읽고 쓰는 폼의 칸. 상품 등록 폼은 그대로, 상세페이지 채우기 화면은 이 모양으로 바꿔 넘긴다. */
+export type ImportForm = Pick<
+  ProductFormData,
+  'images' | 'photoByKind' | 'name' | 'category' | 'varietyId' | 'pickCriteria'
+> & {
+  /** 꽃대를 고른 적 없는 예전 상품은 빈 글자다. */
+  selection: { colors: string[]; stemType: StemType | '' };
+  extras: Pick<ProductFormData['extras'], 'heightCm' | 'potDiameterCm' | 'bloomCount'>;
+};
+
 /** 불러오기가 바꾸는 칸. 되돌릴 때도 같은 모양으로 그 앞의 값을 담는다. */
 export type ImportedValues = Partial<
-  Pick<
-    ProductFormData,
-    'images' | 'photoByKind' | 'name' | 'category' | 'varietyId' | 'pickCriteria'
-  > &
-    Pick<ProductFormData['selection'], 'colors' | 'stemType'> &
-    Pick<ProductFormData['extras'], 'heightCm' | 'potDiameterCm' | 'bloomCount'>
+  Omit<ImportForm, 'selection' | 'extras'> & ImportForm['selection'] & ImportForm['extras']
 >;
 
 export type ImportVariety = Pick<Variety, 'id' | 'name' | 'category' | 'availableStemTypes'>;
@@ -70,14 +76,16 @@ export function importedValues({
   isNew,
   variety,
   sizeShown,
+  colorsShown,
 }: {
-  form: ProductFormData;
+  form: ImportForm;
   value: DetailPackage;
   /** 파일의 사진 순서대로 올린 주소 */
   urls: string[];
   isNew: boolean;
   variety: ImportVariety | null;
   sizeShown: boolean;
+  colorsShown: boolean;
 }): ImportedValues {
   const { product } = value;
   const photoByKind: PhotoByKind = {};
@@ -88,7 +96,7 @@ export function importedValues({
     values.varietyId = variety.id;
     if (isNew && variety.category) values.category = variety.category;
   }
-  if (product.colors) values.colors = product.colors;
+  if (colorsShown && product.colors) values.colors = product.colors;
   if (product.stemType) values.stemType = product.stemType;
   if (sizeShown) {
     for (const key of SIZE_KEYS) {
@@ -101,11 +109,11 @@ export function importedValues({
 }
 
 /** 폼에 값을 넣는다. 값에 없는 칸은 그대로다. */
-export function withImported(form: ProductFormData, values: ImportedValues): ProductFormData {
+export function withImported<Form extends ImportForm>(form: Form, values: ImportedValues): Form {
   const { colors, stemType, heightCm, potDiameterCm, bloomCount, ...top } = values;
   const next = { ...form, ...top, selection: { ...form.selection }, extras: { ...form.extras } };
-  if (colors) next.selection.colors = colors;
-  if (stemType) next.selection.stemType = stemType;
+  if (colors !== undefined) next.selection.colors = colors;
+  if (stemType !== undefined) next.selection.stemType = stemType;
   for (const [key, size] of Object.entries({ heightCm, potDiameterCm, bloomCount })) {
     if (size !== undefined) next.extras[key as (typeof SIZE_KEYS)[number]] = size;
   }
@@ -113,7 +121,7 @@ export function withImported(form: ProductFormData, values: ImportedValues): Pro
 }
 
 /** 같은 칸들의 이 폼에서의 값. 되돌릴 때 withImported에 그대로 넣는다. */
-export function valuesNow(form: ProductFormData, values: ImportedValues): ImportedValues {
+export function valuesNow(form: ImportForm, values: ImportedValues): ImportedValues {
   const now: Required<ImportedValues> = { ...form, ...form.selection, ...form.extras };
   return Object.fromEntries(
     Object.keys(values).map((key) => [key, now[key as keyof ImportedValues]]),

@@ -9,6 +9,8 @@ import { getAdminOrdersReadState } from './_lib';
 // READ-ONLY인 OrdersTable/_lib의 동작 자체는 각자의 focused test가 소유한다.
 
 const source = readFileSync(new URL('./_client.tsx', import.meta.url), 'utf8');
+// 확인창·처리 중 잠금·결과 알림은 주문 찾기와 함께 쓰는 useOrderRefunds가 소유한다.
+const refunds = readFileSync(new URL('./_components/useOrderRefunds.tsx', import.meta.url), 'utf8');
 
 const FETCH_ERROR_MESSAGE = '주문 목록 조회 중 오류 발생';
 
@@ -47,27 +49,28 @@ describe('AdminOrdersClient read recovery wiring', () => {
   });
 
   it('강제환불은 브라우저 prompt 대신 대상이 보이는 확인창을 거친다', () => {
-    expect(source).not.toContain('prompt(');
+    expect(source + refunds).not.toContain('prompt(');
+    expect(source).toContain('{dialogs}');
     expect(source).toContain('onRefund={openRefund}');
-    expect(source).toContain('<RefundConfirmModal');
-    expect(source).toContain('target={refundTarget}');
-    expect(source).toContain('onConfirm={runRefund}');
-    expect(source).toContain('forceRefund(order.id, normalizeRefundReason(refundReason))');
+    expect(refunds).toContain('<RefundConfirmModal');
+    expect(refunds).toContain('target={refundTarget}');
+    expect(refunds).toContain('onConfirm={runRefund}');
+    expect(refunds).toContain('forceRefund(order.id, normalizeRefundReason(refundReason))');
   });
 
   it('배송 후 환불은 사유·메모 확인창을 거쳐 같은 처리 중 잠금으로 보낸다', () => {
     expect(source).toContain('onPostDeliveryRefund={openDeliveredRefund}');
-    expect(source).toContain('<PostDeliveryRefundModal');
-    expect(source).toContain('target={deliveredTarget}');
-    expect(source).toContain('onConfirm={runDeliveredRefund}');
-    expect(source).toContain('postDeliveryRefund(order.id, reasonCode, deliveredMemo.trim())');
+    expect(refunds).toContain('<PostDeliveryRefundModal');
+    expect(refunds).toContain('target={deliveredTarget}');
+    expect(refunds).toContain('onConfirm={runDeliveredRefund}');
+    expect(refunds).toContain('postDeliveryRefund(order.id, reasonCode, deliveredMemo.trim())');
   });
 
   it('처리 중 잠금은 주문 id 묶음이라 여러 건을 이어서 처리해도 각자 유지된다', () => {
     expect(source).toContain('processingIds={processingIds}');
-    expect(source).toContain('inFlightRef.current.has(target.id)');
-    expect(source).toContain('inFlightRef.current.delete(target.id)');
-    expect(source).not.toContain('setProcessingId(null)');
+    expect(refunds).toContain('inFlightRef.current.has(target.id)');
+    expect(refunds).toContain('inFlightRef.current.delete(target.id)');
+    expect(refunds).not.toContain('setProcessingId(null)');
   });
 
   it('가게는 선택칸, 상태는 표 위 탭 한 줄로 거른다(D7)', () => {
@@ -78,11 +81,11 @@ describe('AdminOrdersClient read recovery wiring', () => {
     expect(source).toContain('const storeOptions = buildStoreOptions(stores);');
     expect(source).toContain('storeOptions={storeOptions}');
     expect(source).toContain('storeId: storeFilter || undefined');
-    // 상태 탭은 판매자와 같은 밑줄 탭(variant="underline")이고 서버 상태 필터로 보낸다.
+    // 상태 탭은 판매자와 같은 PillTabs이고 서버 상태 필터로 보낸다.
     expect(source).toContain('tabs={ORDER_STATUS_TABS}');
     expect(source).toContain('value={statusFilter}');
     expect(source).toContain('onChange={setStatusFilter}');
-    expect(source).toContain('variant="underline"');
+    expect(source).toContain("<PillTabs<'' | OrderStatus>");
     expect(source).toContain('status: statusFilter || undefined');
   });
 

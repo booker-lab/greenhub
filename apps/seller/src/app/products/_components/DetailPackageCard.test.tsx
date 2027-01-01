@@ -6,6 +6,8 @@ import type { DetailPackageImport } from './useDetailPackageImport';
 
 const session = vi.hoisted(() => ({ role: 'seller' }));
 vi.mock('next-auth/react', () => ({ useSession: () => ({ data: { user: session } }) }));
+const useFirebaseReady = vi.hoisted(() => vi.fn(() => true));
+vi.mock('@/app/providers', () => ({ useFirebaseReady }));
 vi.mock('react', async (importOriginal) => {
   const react = await importOriginal<typeof import('react')>();
   // 버튼 부품은 함수로 직접 불러 요소를 훑으므로 그때만 쓰는 ref를 둔다.
@@ -50,6 +52,12 @@ describe('상세페이지 파일 카드', () => {
     expect(html).toContain('파일 불러오기');
     expect(html).not.toContain('되돌리기');
     expect(html).not.toContain('role="alert"');
+  });
+
+  it('사진 칸에 기대지 않고 올리는 데 필요한 Firebase 로그인을 미리 해 둔다', () => {
+    useFirebaseReady.mockClear();
+    draw();
+    expect(useFirebaseReady).toHaveBeenCalled();
   });
 
   it('올리는 동안에는 버튼을 막고 하는 일을 보인다', () => {

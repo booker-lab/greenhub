@@ -9,8 +9,17 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Button } from '../../../../components/Button';
 import { Field, FieldLabel } from '../../../../components/Field';
-import { SegmentedTabs } from '../../../../components/SegmentedTabs';
+import {
+  CARD_BUTTON,
+  CHECK_ROW,
+  ERROR_TEXT,
+  FIELD_INPUT,
+  HINT,
+  SUB_BUTTON,
+} from '../../../../components/form-parts';
+import { PillTabs } from '../../../../components/PillTabs';
 import { EmptyState } from '../../../../components/StateViews';
+import { WorkCard } from '../../../../components/WorkCard';
 import {
   buildRoundLabels,
   DEFAULT_LABEL_SETTINGS,
@@ -32,9 +41,6 @@ import {
 import { LabelArt } from './LabelArt';
 import { LabelPrintSheet } from './LabelPrintSheet';
 
-const PAPER = 'block rounded-[16px] bg-card p-4';
-const TEXT_SM = 'm-0 p-0 text-sm break-keep';
-const SECONDARY = { color: 'var(--color-text-secondary)' };
 const CUSTOM_SIZE = 'custom';
 
 const sizeValue = ({ width, height }: { width: number; height: number }) => `${width}x${height}`;
@@ -63,7 +69,7 @@ function SizeInput({
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
       <Input
         id={id}
-        className="h-11"
+        className={FIELD_INPUT}
         inputMode="decimal"
         aria-invalid={invalid}
         value={value}
@@ -140,10 +146,9 @@ export function RoundLabelPrinter({ rows }: { rows: readonly RoundPackingRow[] }
   };
 
   return (
-    <>
-      <SegmentedTabs
+    <div className="flex flex-col gap-3">
+      <PillTabs
         ariaLabel="라벨 종류"
-        variant="underline"
         value={kind}
         onChange={setKind}
         tabs={[
@@ -151,120 +156,117 @@ export function RoundLabelPrinter({ rows }: { rows: readonly RoundPackingRow[] }
           { key: 'phrase', label: '문구 라벨', count: all.phrase.labels.length },
         ]}
       />
-      <div className="mx-auto flex max-w-[720px] flex-col gap-4 px-4 py-4">
-        {excluded && (
-          <p role="status" className={TEXT_SM} style={SECONDARY}>
-            {excluded}
-          </p>
-        )}
-        {cards.length === 0 ? (
-          <EmptyState
-            icon={<Printer size={48} strokeWidth={1.5} />}
-            text={
-              kind === 'receiver' ? '인쇄할 라벨이 없어요.' : '포장 라벨 문구를 넣은 주문이 없어요.'
-            }
-          />
-        ) : (
-          <>
-            <div className={PAPER}>
-              <div className="flex flex-col gap-4">
-                <Field>
-                  <FieldLabel htmlFor={sizeId}>라벨 크기 (가로 × 세로)</FieldLabel>
-                  <NativeSelect
-                    id={sizeId}
-                    className="h-11"
-                    data={SIZE_OPTIONS}
-                    value={custom ? CUSTOM_SIZE : sizeValue(size)}
-                    onChange={(event) => changeSize(event.currentTarget.value)}
-                  />
-                </Field>
-                {custom && (
-                  <div>
-                    <div className="flex flex-row gap-2.5">
-                      <SizeInput
-                        label="가로 (mm)"
-                        value={custom.width}
-                        invalid={sizeInvalid}
-                        onChange={(width) => changeCustom({ ...custom, width })}
-                      />
-                      <SizeInput
-                        label="세로 (mm)"
-                        value={custom.height}
-                        invalid={sizeInvalid}
-                        onChange={(height) => changeCustom({ ...custom, height })}
-                      />
-                    </div>
-                    {sizeInvalid && (
-                      <p
-                        role="alert"
-                        className={`${TEXT_SM} mt-2`}
-                        style={{ color: 'var(--color-danger)' }}
-                      >
-                        가로는 {LABEL_WIDTH_RANGE.min}~{LABEL_WIDTH_RANGE.max}, 세로는{' '}
-                        {LABEL_HEIGHT_RANGE.min}~{LABEL_HEIGHT_RANGE.max} 사이로 넣어 주세요.
-                      </p>
-                    )}
+      {excluded && (
+        <p role="status" className={`${HINT} px-1`}>
+          {excluded}
+        </p>
+      )}
+      {cards.length === 0 ? (
+        <EmptyState
+          icon={<Printer size={48} strokeWidth={1.5} />}
+          text={
+            kind === 'receiver' ? '인쇄할 라벨이 없어요.' : '포장 라벨 문구를 넣은 주문이 없어요.'
+          }
+        />
+      ) : (
+        <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-5">
+          <WorkCard>
+            <div className="flex flex-col gap-4">
+              <Field>
+                <FieldLabel htmlFor={sizeId}>라벨 크기 (가로 × 세로)</FieldLabel>
+                <NativeSelect
+                  id={sizeId}
+                  size="md"
+                  className={FIELD_INPUT}
+                  data={SIZE_OPTIONS}
+                  value={custom ? CUSTOM_SIZE : sizeValue(size)}
+                  onChange={(event) => changeSize(event.currentTarget.value)}
+                />
+              </Field>
+              {custom && (
+                <div>
+                  <div className="flex flex-row gap-2.5">
+                    <SizeInput
+                      label="가로 (mm)"
+                      value={custom.width}
+                      invalid={sizeInvalid}
+                      onChange={(width) => changeCustom({ ...custom, width })}
+                    />
+                    <SizeInput
+                      label="세로 (mm)"
+                      value={custom.height}
+                      invalid={sizeInvalid}
+                      onChange={(height) => changeCustom({ ...custom, height })}
+                    />
                   </div>
-                )}
-                {kind === 'receiver' && (
-                  <Checkbox
-                    className="min-h-11 items-center"
-                    checked={notice}
-                    onCheckedChange={(next) => save({ ...settings, notice: next })}
-                    label={`"${RECEIVER_NOTICE}" 넣기`}
-                  />
-                )}
-                {noticeDropped && (
-                  <p role="status" className={TEXT_SM} style={SECONDARY}>
-                    라벨이 작아서 안내 글을 넣지 못한 라벨이 있어요.
-                  </p>
-                )}
-                {clippedCount > 0 && (
-                  <p role="alert" className={TEXT_SM} style={{ color: 'var(--color-danger)' }}>
-                    글자가 다 들어가지 않는 라벨이 {clippedCount}장 있어요. 더 큰 라벨을 골라
-                    주세요.
-                  </p>
-                )}
-                <div className="flex flex-col gap-2.5">
-                  <Button
-                    className="h-11"
-                    disabled={selected.length === 0 || sizeInvalid}
-                    onClick={() => void print(null)}
-                  >
-                    <Printer className="size-4" data-icon="inline-start" />
-                    라벨 {selected.length}장 인쇄
-                  </Button>
-                  <Button
-                    className="h-11"
-                    variant="outline-gray"
-                    disabled={sizeInvalid}
-                    onClick={() => void print(testLabel.key)}
-                  >
-                    첫 장만 시험 인쇄
-                  </Button>
-                  <p className={TEXT_SM} style={SECONDARY}>
-                    인쇄 창에서 라벨 프린터를 고르고, 여백은 없음, 배율은 100%로 해 주세요.
-                  </p>
+                  {sizeInvalid && (
+                    <p role="alert" className={`${ERROR_TEXT} mt-2`}>
+                      가로는 {LABEL_WIDTH_RANGE.min}~{LABEL_WIDTH_RANGE.max}, 세로는{' '}
+                      {LABEL_HEIGHT_RANGE.min}~{LABEL_HEIGHT_RANGE.max} 사이로 넣어 주세요.
+                    </p>
+                  )}
                 </div>
+              )}
+              {kind === 'receiver' && (
+                <Checkbox
+                  className={CHECK_ROW}
+                  color="var(--brand)"
+                  checked={notice}
+                  onCheckedChange={(next) => save({ ...settings, notice: next })}
+                  label={`"${RECEIVER_NOTICE}" 넣기`}
+                />
+              )}
+              {noticeDropped && (
+                <p role="status" className={HINT}>
+                  라벨이 작아서 안내 글을 넣지 못한 라벨이 있어요.
+                </p>
+              )}
+              {clippedCount > 0 && (
+                <p role="alert" className={ERROR_TEXT}>
+                  글자가 다 들어가지 않는 라벨이 {clippedCount}장 있어요. 더 큰 라벨을 골라 주세요.
+                </p>
+              )}
+              <div className="flex flex-col gap-2.5">
+                <Button
+                  className={CARD_BUTTON}
+                  disabled={selected.length === 0 || sizeInvalid}
+                  onClick={() => void print(null)}
+                >
+                  <Printer className="size-5" data-icon="inline-start" />
+                  라벨 {selected.length}장 인쇄
+                </Button>
+                <Button
+                  className={SUB_BUTTON}
+                  variant="outline-gray"
+                  disabled={sizeInvalid}
+                  onClick={() => void print(testLabel.key)}
+                >
+                  첫 장만 시험 인쇄
+                </Button>
+                <p className={HINT}>
+                  인쇄 창에서 라벨 프린터를 고르고, 여백은 없음, 배율은 100%로 해 주세요.
+                </p>
               </div>
             </div>
+          </WorkCard>
+          <WorkCard>
             <div className="flex flex-row gap-2.5">
               <Button
-                className="h-11 flex-1"
+                className={`${SUB_BUTTON} flex-1`}
                 variant="outline-gray"
                 onClick={() => setUnselected(setAllLabels(unselected, labels, true))}
               >
                 모두 고르기
               </Button>
               <Button
-                className="h-11 flex-1"
+                className={`${SUB_BUTTON} flex-1`}
                 variant="outline-gray"
                 onClick={() => setUnselected(setAllLabels(unselected, labels, false))}
               >
                 모두 빼기
               </Button>
             </div>
-            <ul className="m-0 grid list-none grid-cols-2 gap-3 p-0">
+            <ul className="m-0 mt-4 grid list-none grid-cols-2 gap-x-3 gap-y-4 p-0">
               {cards.map((card) => (
                 <li key={card.key} className="min-w-0">
                   <LabelCard
@@ -279,14 +281,14 @@ export function RoundLabelPrinter({ rows }: { rows: readonly RoundPackingRow[] }
                 </li>
               ))}
             </ul>
-            <LabelPrintSheet
-              size={size}
-              labels={printingKey ? cards.filter((card) => card.key === printingKey) : selected}
-            />
-          </>
-        )}
-      </div>
-    </>
+          </WorkCard>
+          <LabelPrintSheet
+            size={size}
+            labels={printingKey ? cards.filter((card) => card.key === printingKey) : selected}
+          />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -317,6 +319,7 @@ function LabelCard({
       </label>
       <Checkbox
         id={id}
+        color="var(--brand)"
         checked={checked}
         onCheckedChange={onCheckedChange}
         label={<span className="break-keep [overflow-wrap:anywhere]">{caption}</span>}

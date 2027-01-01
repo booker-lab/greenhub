@@ -1,4 +1,7 @@
 import { type OrderStatus, POST_DELIVERY_REFUNDABLE_STATUSES } from '@greenhub/shared';
+import type { ChipTone } from '../../../components/StatusChip';
+import { type AdminTodoCount, formatAdminTodoCount } from '../_components/navItems';
+import { readStoreParam } from '../_components/urlFilters';
 
 // 주문 상태 라벨/색 — orders 탭 표현 SSOT(테이블·카드·필터 공용).
 // Record<OrderStatus>라 공유 상태가 늘면 라벨 누락을 컴파일 단계에서 잡는다.
@@ -19,14 +22,22 @@ export const STATUS_LABEL: Record<OrderStatus, string> = {
   CLOSED_UNDELIVERED: '고객 사유 종결',
 };
 
-// 상태 점의 색(design-direction.md §5 어드민 "상태"): 문제(배송 보류)=빨강, 끝남(취소·결제 대기)=회색, 나머지 검정.
-export function getStatusTone(status: OrderStatus): 'problem' | 'done' | 'default' {
-  if (status === 'DELIVERY_HELD') return 'problem';
-  if (status === 'CANCELLED' || status === 'PENDING' || status === 'CLOSED_UNDELIVERED') {
-    return 'done';
-  }
-  return 'default';
-}
+// 상태 칩의 색(ui-redesign-plan.md §5.1). 결제 전(결제 대기)은 아직 할 일이 없어 끝난 상태와 같은 회색이다.
+export const STATUS_CHIP_TONE: Record<OrderStatus, ChipTone> = {
+  PENDING: 'done',
+  RECRUITING: 'paid',
+  ACCEPTED: 'paid',
+  CONFIRMED: 'paid',
+  PREPARING: 'prep',
+  DELIVERING: 'go',
+  DELIVERY_HELD: 'problem',
+  HUB_ARRIVED: 'go',
+  PICKED_UP: 'done',
+  DELIVERED: 'done',
+  REVIEWED: 'done',
+  CANCELLED: 'done',
+  CLOSED_UNDELIVERED: 'done',
+};
 
 // 상태 탭 — 서버 상태 필터는 한 상태만 받는다(GET /admin/orders?status=). 묶음 탭과 상태별 건수는 API가 없어
 // 탭에 숫자를 쓰지 않는다(API 제안: 상태별 건수·묶음 필터). 그 밖 상태는 "전체"에서만 보인다.
@@ -39,6 +50,18 @@ export const ORDER_STATUS_TABS: ReadonlyArray<{ key: '' | OrderStatus; label: st
   { key: 'DELIVERED', label: '배송 완료' },
   { key: 'CANCELLED', label: '취소' },
 ];
+
+/** 주소에 남기는 거르기(`?status=&store=`). 목록에 없는 상태나 이상한 가게 값은 "전체"로 읽는다. */
+export function readOrderFilters(params: URLSearchParams): {
+  store: string;
+  status: '' | OrderStatus;
+} {
+  const status = params.get('status');
+  return {
+    store: readStoreParam(params),
+    status: ORDER_STATUS_TABS.find((tab) => tab.key === status)?.key ?? '',
+  };
+}
 
 // 강제환불 버튼 노출 — 서버(admin.service forceRefund)가 허용하는 상태와 같게 유지한다.
 // 회차 주문(schemaVersion 2 + roundId): round-order-lifecycle.service claimCancellation 허용 상태.
@@ -138,7 +161,7 @@ export function formatOrderedAt(createdAt: unknown): string {
   )}:${pad(kst.getUTCMinutes())}`;
 }
 
-// 취소 진행 상태 — 환불이 진행 중이거나 실패해 사람이 봐야 하는 주문만 상태 옆에 점 + 글자로 더한다.
+// 취소 진행 상태 — 환불이 진행 중이거나 실패해 사람이 봐야 하는 주문만 상태 칩 옆에 칩으로 더한다.
 // COMPLETED(취소 끝)와 값 없음은 그리지 않는다(상태 '취소'로 충분). 실패는 문제(빨강)다.
 const CANCELLATION_STATE: Record<string, { label: string; tone: 'problem' | 'default' }> = {
   REFUNDING: { label: '환불 진행 중', tone: 'default' },
@@ -153,21 +176,25 @@ export function cancellationState(
   return status ? (CANCELLATION_STATE[status] ?? null) : null;
 }
 
-// 확인할 일 줄(2026-11-01 조정 결정): 배송 보류는 사이드바와 같은 서버 건수(GET /admin/orders?status=DELIVERY_HELD),
-// 환불 실패(취소 마무리 실패 포함)는 상태 필터가 없어 불러온 행에서 센다. 배송 보류 건수를 아직 모르거나(조회 중·실패)
-// 둘 다 0이면 그 부분을 쓰지 않고, 쓸 것이 없으면 null(줄을 그리지 않음).
-export function describeOrderAttention(
-  heldCount: { count: number; more: boolean } | null | undefined,
-  orders: ReadonlyArray<{ cancellationStatus?: string | null }>,
-): { held: number | null; heldMore: boolean; refundFailed: number; total: number } | null {
-  let refundFailed = 0;
-  for (const order of orders) {
-    if (cancellationState(order.cancellationStatus)?.tone === 'problem') refundFailed += 1;
-  }
-  const held = heldCount ? heldCount.count : null;
-  const total = (held ?? 0) + refundFailed;
-  if (total === 0) return null;
-  return { held, heldMore: heldCount?.more === true, refundFailed, total };
+// 확인할 일 줄: 첫 화면·메뉴와 같은 조회(처리할 일)의 배송 보류·멈춘 취소·환불 건수를 쓴다. 불러온 행으로 세지 않으므로
+// 거르기나 "더 보기"에 따라 달라지지 않는다. 모르거나 0인 쪽은 쓰지 않고, 쓸 것이 없으면 null(줄을 그리지 않음)이다.
+export function describeOrderAttention(counts: {
+  orders?: AdminTodoCount | null;
+  held?: AdminTodoCount | null;
+  stalled?: AdminTodoCount | null;
+}): { total: string; parts: string[]; hasHeld: boolean } | null {
+  const total = formatAdminTodoCount(counts.orders);
+  if (total === null) return null;
+  const stalled = formatAdminTodoCount(counts.stalled);
+  const held = formatAdminTodoCount(counts.held);
+  return {
+    total,
+    parts: [
+      ...(stalled ? [`멈춘 취소·환불 ${stalled}`] : []),
+      ...(held ? [`배송 보류 ${held}`] : []),
+    ],
+    hasHeld: held !== null,
+  };
 }
 
 // 행 동작(design-direction.md §5 어드민 "행 동작"·"적용 때 정한 것"):

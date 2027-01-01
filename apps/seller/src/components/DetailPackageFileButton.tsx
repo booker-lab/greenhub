@@ -19,8 +19,8 @@ export function DetailPackageFileButton({
   return (
     <>
       <Button
-        variant="outline-gray"
-        className="h-11"
+        variant="plain"
+        className="h-11 rounded-[14px]"
         disabled={disabled}
         onClick={() => inputRef.current?.click()}
       >

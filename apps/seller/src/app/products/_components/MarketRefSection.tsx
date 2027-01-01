@@ -5,6 +5,7 @@ import { Autocomplete } from '@greenhub/ui/components/autocomplete';
 import { Input } from '@greenhub/ui/components/input';
 import { NativeSelect } from '@greenhub/ui/components/native-select';
 import { useId } from 'react';
+import { FIELD_INPUT, HINT } from '@/components/form-parts';
 import { useMarketCatalog, useMarketLookup } from '@/hooks/useMarketPrices';
 import {
   MARKET_PRICE_SOURCE,
@@ -15,14 +16,6 @@ import {
 } from '@/lib/market-price';
 import { Field, FieldDescription, FieldLabel } from '../../../components/Field';
 import { FieldCard } from './FormPrimitives';
-
-// 다른 상품 편집 칸과 같은 글자(Text p, 여백 0)와 입력칸 모양(md, rounded-xl)을 쓴다.
-const TEXT = 'm-0 p-0 text-base font-normal';
-const HINT_STYLE = {
-  fontSize: 'var(--font-size-sm)',
-  color: 'var(--color-text-secondary)',
-} as const;
-const INPUT_CLASS = 'rounded-xl';
 
 const GUBN_OPTIONS = [
   { value: '', label: '연결 안 함' },
@@ -59,8 +52,8 @@ export function MarketRefSection({
 
   return (
     <FieldCard label="경매 시세 연결 (판매자만 보여요)">
-      <div className="flex flex-col gap-2.5">
-        <p className={TEXT} style={HINT_STYLE}>
+      <div className="flex flex-col gap-3">
+        <p className={HINT}>
           연결하면 회차 가격을 정할 때와 구매 목록에서 최근 경락가로 예상 매입가를 보여 줘요.
         </p>
         <NativeSelect
@@ -76,7 +69,7 @@ export function MarketRefSection({
             })
           }
           size="md"
-          className={INPUT_CLASS}
+          className={FIELD_INPUT}
         />
         {value.flowerGubn !== '' && (
           <>
@@ -86,7 +79,7 @@ export function MarketRefSection({
               items={pumNames}
               value={value.pumName}
               onValueChange={(pumName) => set({ pumName, goodName: '', grade: '' })}
-              className={`h-10.5 px-3.5 text-base ${INPUT_CLASS}`}
+              className={FIELD_INPUT}
             />
             <Autocomplete
               aria-label="경매 품종"
@@ -94,7 +87,7 @@ export function MarketRefSection({
               items={goodNames}
               value={value.goodName}
               onValueChange={(goodName) => set({ goodName, grade: '' })}
-              className={`h-10.5 px-3.5 text-base ${INPUT_CLASS}`}
+              className={FIELD_INPUT}
             />
             <Autocomplete
               aria-label="경매 등급"
@@ -102,7 +95,7 @@ export function MarketRefSection({
               items={lookup.summary?.grades ?? []}
               value={value.grade}
               onValueChange={(grade) => set({ grade })}
-              className={`h-10.5 px-3.5 text-base ${INPUT_CLASS}`}
+              className={FIELD_INPUT}
             />
             <Field>
               <FieldLabel
@@ -117,31 +110,19 @@ export function MarketRefSection({
                 value={value.unitsPerItem}
                 onChange={(event) => set({ unitsPerItem: event.currentTarget.value })}
                 size="md"
-                className={INPUT_CLASS}
+                className={FIELD_INPUT}
               />
             </Field>
             {lookup.summary &&
               marketSummaryLines(lookup.summary).map((line) => (
-                <p
-                  key={line}
-                  className={TEXT}
-                  style={{ ...HINT_STYLE, color: 'var(--color-text)' }}
-                >
+                <p key={line} className="m-0 text-sm break-keep tabular-nums">
                   {line}
                 </p>
               ))}
-            {lookup.summary && (
-              <p className={TEXT} style={HINT_STYLE}>
-                {MARKET_PRICE_SOURCE}
-              </p>
-            )}
-            {lookup.error && (
-              <p className={TEXT} style={HINT_STYLE}>
-                {lookup.error}
-              </p>
-            )}
+            {lookup.summary && <p className={HINT}>{MARKET_PRICE_SOURCE}</p>}
+            {lookup.error && <p className={HINT}>{lookup.error}</p>}
             {catalog && catalog.items.length === 0 && (
-              <p className={TEXT} style={HINT_STYLE}>
+              <p className={HINT}>
                 아직 수집된 경매 이름이 없어요. 경매 이름을 그대로 적어 두면 수집 뒤에 시세가
                 보여요.
               </p>

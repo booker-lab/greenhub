@@ -111,10 +111,303 @@
   font-display: swap;
 }
 
+/* ── 업무 화면 색·모서리(ui-redesign-plan.md §5.1·§5.3) ──
+   packages/ui 기본값(tokens.css·base.css·dark.css)은 그대로 두고 판매자 앱(어드민 포함)에서만 덮는다.
+   어둠은 dark.css와 같은 두 선택자를 쓴다: 기기 설정이 어둠이고 '밝게'를 고르지 않았을 때, '어둡게'를 골랐을 때.
+   두 어둠 블록은 값이 같아야 한다(globals-css.test.ts가 확인한다). */
 :root {
-  /* 레이아웃 고정 영역 높이 — sticky 좌표·padding 공유 토큰 */
-  --header-height: 57px;
+  --background: #ffffff;
+  --foreground: #14201a;
+  --card: #ffffff;
+  --card-foreground: #14201a;
+  --card-border: #edf1ee;
+  --popover: #ffffff;
+  --popover-foreground: #14201a;
+  --primary: #0f5a38;
+  --primary-foreground: #ffffff;
+  --secondary: #e8ede9;
+  --secondary-foreground: #14201a;
+  --muted: #e8ede9;
+  --muted-foreground: #5b6a62;
+  --accent: #dff3e7;
+  --accent-foreground: #0f5a38;
+  --destructive: #b3261e;
+  --destructive-surface: #ffe0dc;
+  --input: #7b8880;
+  --ring: #0f5a38;
+  --brand: #0f5a38;
+  --brand-ink: #0f5a38;
+  --brand-surface: #dff3e7;
+  --deadline-surface: #ffefc7;
+  --deadline-foreground: #4a3300;
+  --status-info: #e8ede9;
+  --status-info-foreground: #4f5d56;
+  --status-warning: #ffefc7;
+  --status-warning-foreground: #7a5200;
+  --frame: #eff3f0;
+  --rule: #edf1ee;
+
+  --color-primary: #0f5a38;
+  --color-primary-dark: #0f5a38;
+  --color-primary-surface: #dff3e7;
+  --color-bg: #ffffff;
+  --color-surface: #ffffff;
+  --color-border: #edf1ee;
+  --color-text: #14201a;
+  --color-text-secondary: #5b6a62;
+  --color-danger: #b3261e;
+  --color-danger-surface: #ffe0dc;
+  --color-surface-muted: #e8ede9;
+  --color-status-info-bg: #e8ede9;
+  --color-status-info-text: #4f5d56;
+  --color-status-warning-bg: #ffefc7;
+  --color-status-warning-text: #7a5200;
+  --color-deadline-surface: #ffefc7;
+  --color-deadline-text: #4a3300;
+
+  --ui-ink: #14201a;
+  --ui-gray-6: #5b6a62;
+  --ui-primary-hover: #0b472c;
+  --ui-brand-light: #dff3e7;
+  --ui-brand-light-hover: #c9e9d6;
+  --ui-brand-light-text: #0f5a38;
+  --ui-red: #b3261e;
+  --ui-red-filled: #b3261e;
+  --ui-red-filled-hover: #911e17;
+  --ui-red-light: #ffe0dc;
+  --ui-red-light-hover: #ffcdc7;
+  --ui-red-light-text: #b3261e;
+
+  --radius: 22px;
+
+  /* 지금 할 일 카드. 밝음·어둠이 같다. */
+  --todo: #0f5a38;
+  --todo-on: #ffffff;
+  --todo-sub: #cbe6d7;
+  --todo-accent: #8be3b0;
+  --todo-accent-hover: #a5ebc3;
+  --todo-accent-on: #083420;
+
+  /* 메뉴·탭 */
+  --nav-on: #dff3e7;
+  --nav-on-text: #0f5a38;
+  --tab-on: #14201a;
+  --tab-on-text: #ffffff;
+
+  /* 상태 칩(StatusChip) */
+  --chip-paid: #ddebff;
+  --chip-paid-on: #1650a5;
+  --chip-prep: #ffefc7;
+  --chip-prep-on: #7a5200;
+  --chip-go: #dff3e7;
+  --chip-go-on: #0f5a38;
+  --chip-done: #e8ede9;
+  --chip-done-on: #4f5d56;
+  --chip-problem: #ffe0dc;
+  --chip-problem-on: #b3261e;
+
+  /* 진행 막대의 보류·남은 칸, 문제 안내 상자 */
+  --meter-problem: #d9483b;
+  --meter-rest: #d3dcd6;
+  --problem-box: #fff1ef;
+  --problem-box-on: #5b3a36;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --background: #18211c;
+    --foreground: #eef3f0;
+    --card: #18211c;
+    --card-foreground: #eef3f0;
+    --card-border: #2b3630;
+    --popover: #1f2c25;
+    --popover-foreground: #eef3f0;
+    --primary: #8be3b0;
+    --primary-foreground: #083420;
+    --secondary: #26302a;
+    --secondary-foreground: #eef3f0;
+    --muted: #26302a;
+    --muted-foreground: #a9b6ae;
+    --accent: #1f2c25;
+    --accent-foreground: #8be3b0;
+    --destructive: #ff7366;
+    --destructive-surface: #3a1d1a;
+    --input: #7b8880;
+    --ring: #8be3b0;
+    /* 흰 점·체크를 얹는 면(라디오·체크 상자·스위치)이라 밝은 초록을 쓰지 않는다. */
+    --brand: #00a65a;
+    --brand-ink: #8be3b0;
+    --brand-surface: #143a28;
+    --deadline-surface: #2e2712;
+    --deadline-foreground: #f3d58a;
+    --status-info: #26302a;
+    --status-info-foreground: #a9b6ae;
+    --status-warning: #3a2e0e;
+    --status-warning-foreground: #f3d58a;
+    --frame: #0d1411;
+    --rule: #2b3630;
+
+    --color-primary: #00a65a;
+    --color-primary-dark: #8be3b0;
+    --color-primary-surface: #143a28;
+    --color-bg: #18211c;
+    --color-surface: #18211c;
+    --color-border: #2b3630;
+    --color-text: #eef3f0;
+    --color-text-secondary: #a9b6ae;
+    --color-danger: #ff7366;
+    --color-danger-surface: #3a1d1a;
+    --color-surface-muted: #26302a;
+    --color-status-info-bg: #26302a;
+    --color-status-info-text: #a9b6ae;
+    --color-status-warning-bg: #3a2e0e;
+    --color-status-warning-text: #f3d58a;
+    --color-deadline-surface: #2e2712;
+    --color-deadline-text: #f3d58a;
+
+    --ui-ink: #eef3f0;
+    --ui-primary-hover: #a5ebc3;
+    --ui-brand-light: #143a28;
+    --ui-brand-light-hover: #1c4d36;
+    --ui-brand-light-text: #8be3b0;
+    --ui-red: #ff7366;
+    --ui-red-filled: #d92d20;
+    --ui-red-filled-hover: #b42318;
+    --ui-red-light: #3a1d1a;
+    --ui-red-light-hover: #4d2723;
+    --ui-red-light-text: #ff9a90;
+
+    --nav-on: #1f2c25;
+    --nav-on-text: #8be3b0;
+    --tab-on: #eef3f0;
+    --tab-on-text: #0d1411;
+
+    --chip-paid: #16304f;
+    --chip-paid-on: #a9cbff;
+    --chip-prep: #3a2e0e;
+    --chip-prep-on: #f3d58a;
+    --chip-go: #143a28;
+    --chip-go-on: #8be3b0;
+    --chip-done: #26302a;
+    --chip-done-on: #a9b6ae;
+    --chip-problem: #3a1d1a;
+    --chip-problem-on: #ff9a90;
+
+    --meter-problem: #ff7366;
+    --meter-rest: #2b3630;
+    --problem-box: #3a1d1a;
+    --problem-box-on: #ffd9d4;
+  }
+}
+
+:root[data-theme="dark"] {
+  --background: #18211c;
+  --foreground: #eef3f0;
+  --card: #18211c;
+  --card-foreground: #eef3f0;
+  --card-border: #2b3630;
+  --popover: #1f2c25;
+  --popover-foreground: #eef3f0;
+  --primary: #8be3b0;
+  --primary-foreground: #083420;
+  --secondary: #26302a;
+  --secondary-foreground: #eef3f0;
+  --muted: #26302a;
+  --muted-foreground: #a9b6ae;
+  --accent: #1f2c25;
+  --accent-foreground: #8be3b0;
+  --destructive: #ff7366;
+  --destructive-surface: #3a1d1a;
+  --input: #7b8880;
+  --ring: #8be3b0;
+  /* 흰 점·체크를 얹는 면(라디오·체크 상자·스위치)이라 밝은 초록을 쓰지 않는다. */
+  --brand: #00a65a;
+  --brand-ink: #8be3b0;
+  --brand-surface: #143a28;
+  --deadline-surface: #2e2712;
+  --deadline-foreground: #f3d58a;
+  --status-info: #26302a;
+  --status-info-foreground: #a9b6ae;
+  --status-warning: #3a2e0e;
+  --status-warning-foreground: #f3d58a;
+  --frame: #0d1411;
+  --rule: #2b3630;
+
+  --color-primary: #00a65a;
+  --color-primary-dark: #8be3b0;
+  --color-primary-surface: #143a28;
+  --color-bg: #18211c;
+  --color-surface: #18211c;
+  --color-border: #2b3630;
+  --color-text: #eef3f0;
+  --color-text-secondary: #a9b6ae;
+  --color-danger: #ff7366;
+  --color-danger-surface: #3a1d1a;
+  --color-surface-muted: #26302a;
+  --color-status-info-bg: #26302a;
+  --color-status-info-text: #a9b6ae;
+  --color-status-warning-bg: #3a2e0e;
+  --color-status-warning-text: #f3d58a;
+  --color-deadline-surface: #2e2712;
+  --color-deadline-text: #f3d58a;
+
+  --ui-ink: #eef3f0;
+  --ui-primary-hover: #a5ebc3;
+  --ui-brand-light: #143a28;
+  --ui-brand-light-hover: #1c4d36;
+  --ui-brand-light-text: #8be3b0;
+  --ui-red: #ff7366;
+  --ui-red-filled: #d92d20;
+  --ui-red-filled-hover: #b42318;
+  --ui-red-light: #3a1d1a;
+  --ui-red-light-hover: #4d2723;
+  --ui-red-light-text: #ff9a90;
+
+  --nav-on: #1f2c25;
+  --nav-on-text: #8be3b0;
+  --tab-on: #eef3f0;
+  --tab-on-text: #0d1411;
+
+  --chip-paid: #16304f;
+  --chip-paid-on: #a9cbff;
+  --chip-prep: #3a2e0e;
+  --chip-prep-on: #f3d58a;
+  --chip-go: #143a28;
+  --chip-go-on: #8be3b0;
+  --chip-done: #26302a;
+  --chip-done-on: #a9b6ae;
+  --chip-problem: #3a1d1a;
+  --chip-problem-on: #ff9a90;
+
+  --meter-problem: #ff7366;
+  --meter-rest: #2b3630;
+  --problem-box: #3a1d1a;
+  --problem-box-on: #ffd9d4;
+}
+
+@theme inline {
+  --radius-card: 22px;
+}
+
+/* 고른 항목 글자를 흰색으로 고정한 공용 목록(packages/ui select·searchable-select)은 어둠의 밝은 초록 면 위에서 읽히지 않아
+   버튼과 같은 글자색으로 맞춘다. */
+[data-slot="select-item"]:focus-visible,
+[data-slot="select-item"][data-highlighted] {
+  --color-white: var(--primary-foreground);
+}
+
+:root {
+  /* 레이아웃 고정 영역 크기 — sticky 좌표·padding 공유 토큰 */
+  --header-height: 69px;
   --bottom-nav-height: 64px;
+  --side-nav-width: 216px;
+}
+
+/* PC에서는 하단 메뉴 대신 왼쪽 메뉴를 쓴다. */
+@media (min-width: 1024px) {
+  :root {
+    --bottom-nav-height: 0px;
+  }
 }
 
 body {

@@ -1,30 +1,14 @@
 'use client';
 
-import {
-  PRODUCT_PICK_CRITERIA_MAX,
-  PRODUCT_PICK_CRITERION_MAX_LENGTH,
-} from '@greenhub/shared';
+import { PRODUCT_PICK_CRITERIA_MAX, PRODUCT_PICK_CRITERION_MAX_LENGTH } from '@greenhub/shared';
 import { Input } from '@greenhub/ui/components/input';
 import { useEffect, useId, useState } from 'react';
-import { textLength } from '../../../lib/textLength';
 import { Button, ButtonLabel } from '../../../components/Button';
 import { Field, FieldLabel } from '../../../components/Field';
-import { FieldCard } from './FormPrimitives';
-import {
-  addPickCriterion,
-  FREQUENT_PICK_CRITERIA,
-  togglePickCriterion,
-} from './pickCriteria';
-
-// ② 디자인 방향(§3.2): 선택 표시는 흰 바탕 + 검정 1px 테두리 + 굵은 검정 글자(주문 선택 칩과 같은 규칙).
-const SELECTED_STYLE = {
-  backgroundColor: 'var(--color-bg)',
-  borderColor: 'var(--color-text)',
-  color: 'var(--color-text)',
-  fontWeight: 'var(--fw-bold)',
-} as const;
-
-const TEXT = 'm-0 p-0 text-base font-normal';
+import { FIELD_INPUT, HINT, SUB_BUTTON } from '../../../components/form-parts';
+import { textLength } from '../../../lib/textLength';
+import { choiceClass, FieldCard } from './FormPrimitives';
+import { addPickCriterion, FREQUENT_PICK_CRITERIA, togglePickCriterion } from './pickCriteria';
 
 interface PickCriteriaSectionProps {
   value: string[];
@@ -56,23 +40,17 @@ export function PickCriteriaSection({ value, onChange, resetToken }: PickCriteri
   }
 
   return (
-    <FieldCard label={`고르는 기준 (최대 ${PRODUCT_PICK_CRITERIA_MAX}개, 하나에 ${PRODUCT_PICK_CRITERION_MAX_LENGTH}자까지)`}>
+    <FieldCard
+      label={`고르는 기준 (최대 ${PRODUCT_PICK_CRITERIA_MAX}개, 하나에 ${PRODUCT_PICK_CRITERION_MAX_LENGTH}자까지)`}
+    >
       <div className="flex flex-col gap-3">
-        <p
-          className={TEXT}
-          style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-        >
+        <p className={HINT}>
           경매에서 이 기준에 맞는 꽃만 골라 보내드려요. 고객 상품 상세의 &ldquo;이렇게 골라
           보내드려요&rdquo;에 이대로 보여요.
         </p>
 
         <div className="flex flex-col gap-1.5">
-          <p
-            className={TEXT}
-            style={{ fontSize: 'var(--font-size-sm)', fontWeight: 'var(--fw-bold)' }}
-          >
-            자주 쓰는 기준
-          </p>
+          <p className="m-0 text-sm font-bold">자주 쓰는 기준</p>
           <div className="flex flex-row flex-wrap items-center justify-start gap-2">
             {FREQUENT_PICK_CRITERIA.map((criterion) => {
               const selected = value.includes(criterion);
@@ -81,13 +59,11 @@ export function PickCriteriaSection({ value, onChange, resetToken }: PickCriteri
                 <Button
                   key={criterion}
                   type="button"
-                  size="md"
                   variant="outline-gray"
-                  className="h-auto min-h-11 min-w-fit px-2.5 py-1"
+                  className={`h-11 min-w-fit rounded-[14px] px-3 ${choiceClass(selected)}`}
                   aria-pressed={selected}
                   disabled={disabled}
                   onClick={() => onChange(togglePickCriterion(value, criterion))}
-                  style={selected ? SELECTED_STYLE : {}}
                 >
                   <ButtonLabel>{criterion}</ButtonLabel>
                 </Button>
@@ -110,14 +86,12 @@ export function PickCriteriaSection({ value, onChange, resetToken }: PickCriteri
                 event.preventDefault();
                 addDirect();
               }}
-              size="md"
-              className="flex-1 rounded-xl"
+              className={`${FIELD_INPUT} flex-1`}
             />
             <Button
               type="button"
-              variant="outline-green"
-              size="md"
-              className="shrink-0"
+              variant="light"
+              className={`${SUB_BUTTON} shrink-0`}
               disabled={!canAdd}
               onClick={addDirect}
             >
@@ -126,57 +100,35 @@ export function PickCriteriaSection({ value, onChange, resetToken }: PickCriteri
           </div>
         </Field>
         {full && (
-          <p
-            className={TEXT}
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-          >
+          <p className={HINT}>
             기준은 {PRODUCT_PICK_CRITERIA_MAX}개까지 넣을 수 있어요. 하나를 빼고 넣어 주세요.
           </p>
         )}
-        {!full && duplicate && (
-          <p
-            className={TEXT}
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-          >
-            이미 넣은 기준이에요.
-          </p>
-        )}
+        {!full && duplicate && <p className={HINT}>이미 넣은 기준이에요.</p>}
         {!full && tooLong && (
-          <p
-            className={TEXT}
-            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-          >
+          <p className={HINT}>
             기준은 하나에 {PRODUCT_PICK_CRITERION_MAX_LENGTH}자까지 쓸 수 있어요.
           </p>
         )}
 
         <div className="flex flex-col gap-1.5">
-          <p
-            className={TEXT}
-            style={{ fontSize: 'var(--font-size-sm)', fontWeight: 'var(--fw-bold)' }}
-          >
+          <p className="m-0 text-sm font-bold">
             넣은 기준 {value.length} / {PRODUCT_PICK_CRITERIA_MAX}
           </p>
           {value.length === 0 ? (
-            <p
-              className={TEXT}
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-            >
-              아직 넣은 기준이 없어요.
-            </p>
+            <p className={HINT}>아직 넣은 기준이 없어요.</p>
           ) : (
             <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
               {value.map((criterion) => (
                 <li
                   key={criterion}
-                  className="flex flex-row flex-nowrap items-center justify-between gap-2 rounded-lg px-3 py-2"
-                  style={{ backgroundColor: 'var(--color-surface-muted)' }}
+                  className="flex items-center justify-between gap-2 rounded-[14px] bg-frame py-1 pr-1 pl-3.5"
                 >
-                  <span className={`${TEXT} break-keep`}>{criterion}</span>
+                  <span className="min-w-0 break-keep [overflow-wrap:anywhere]">{criterion}</span>
                   <Button
                     type="button"
                     variant="ghost"
-                    size="xs"
+                    className="h-11 min-w-11 shrink-0 rounded-[12px] px-3"
                     aria-label={`${criterion} 빼기`}
                     onClick={() => onChange(value.filter((item) => item !== criterion))}
                   >

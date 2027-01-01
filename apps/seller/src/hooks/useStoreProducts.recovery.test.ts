@@ -188,6 +188,19 @@ describe('Seller 상품 read recovery — ProductsPage error precedence / filter
     expect(resolveStoreProductsFilteredView(ready, 1)).toBe('list');
   });
 
+  it('최신 목록을 읽지 못했으면 이전 목록에 맞는 상품이 없어도 없다고 하지 않는다', () => {
+    for (const productCount of [0, 2]) {
+      const stale = resolveStoreProductsView({
+        storeId: 'store-a',
+        loading: false,
+        error: 'boom',
+        productCount,
+        hasLoaded: true,
+      });
+      expect(resolveStoreProductsFilteredView(stale, 0)).toBe('stale');
+    }
+  });
+
   it('성공 empty와 filter-empty를 구분한다', () => {
     const empty = resolveStoreProductsView({
       storeId: 'store-a',

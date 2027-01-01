@@ -23,8 +23,17 @@ import {
   TextareaField,
   TextField,
 } from '@/components/fields';
-import { text } from '@/components/look';
+import {
+  dialogActions,
+  dialogBody,
+  dialogClose,
+  dialogHeader,
+  dialogPopup,
+  dialogTitle,
+  text,
+} from '@/components/look';
 import { apiFetch } from '@/lib/api';
+import type { SheetHoldStep } from '@/lib/delivery-sheet/store';
 import {
   CUSTOMER_FEE_PAYMENT_NOTICE,
   customerResponsibleFeeNotice,
@@ -32,6 +41,7 @@ import {
   deliveryHoldResponsibilityFeeHint,
   deliveryHoldSubmitError,
   driverHoldReasonOptions,
+  holdMessageAfterReasonChange,
   holdResponsibilityAfterReasonChange,
   isCustomerResponsibleOnlyReason,
   isNonRedeliverableDriverHoldReason,
@@ -73,8 +83,12 @@ interface DeliveryHoldModalProps {
   // modal open 이후 authority 이동을 감지하기 위한 최소 prop. version이 아닌
   // 현재 order status만으로 hold command 허용 범위를 판정한다.
   orderStatus: string;
+  // parent의 최신 상태 조회. 'known'이 아니면(읽는 중·읽지 못함) 적은 내용은 두고 저장만 막는다.
+  statusRead: 'known' | 'reading' | 'failed';
   onClose: () => void;
   onLoading: (loading: boolean) => void;
+  /** 보류를 보냈다·서버가 받았다·분명히 거절했다(4xx). at은 보낸 때다. 결과를 모르면 sent로 끝난다. */
+  onHold?: (step: SheetHoldStep, at: number) => void;
   onSaved?: () => void;
   // stale/403/409 수렴용 authoritative reread 트리거. 같은 hold command를
   // 자동 재전송하지 않고 parent의 fresh GET으로 수렴한다.
@@ -103,6 +117,12 @@ export function isHoldCommandAllowedStatus(status: string): boolean {
 // "실패했으니 다시 제출"이 아니라 상태 재확인을 안내한다.
 export const HOLD_STALE_CONVERGENCE_MESSAGE =
   '이미 상태가 바뀌었을 수 있어요. 최신 상태를 다시 확인할게요.';
+/** 위 확인이 끝났고 아직 보류할 수 있는 상태다. */
+export const HOLD_STATUS_CONFIRMED_MESSAGE =
+  '보류하지 못했어요. 아직 배송 중이에요. 내용을 보고 다시 저장해 주세요.';
+/** 위 확인을 하지 못했다. 상세 화면의 "다시 확인"으로 최신 상태를 읽기 전에는 저장할 수 없다. */
+export const HOLD_STATUS_UNREAD_MESSAGE =
+  "최신 상태를 확인하지 못했어요. 창을 닫고 '다시 확인'을 눌러 주세요. 적은 내용은 남아 있어요.";
 
 // HOLD ACK-uncertain(B/C/F/G/H) convergence contract (NO_RESEND + AUTHORITATIVE_GET).
 // 같은 HOLD를 자동 재전송하지 않고 parent authoritative GET으로 수렴한다.
@@ -118,8 +138,10 @@ export function DeliveryHoldModal({
   orderId,
   storeId,
   orderStatus,
+  statusRead,
   onClose,
   onLoading,
+  onHold,
   onSaved,
   onConvergence,
   onUncertainConvergence,
@@ -166,16 +188,15 @@ export function DeliveryHoldModal({
     setNextDeliveryAt('');
   }
 
-  // modal open 이후 order authority가 command 허용 범위를 벗어나면 stale form을
-  // 남기지 않는다. parent가 이미 fresh authority를 들고 있으므로 별도 reread 없이
+  // order authority가 command 허용 범위를 벗어나면(보류됨 등) stale form을 남기지 않는다. 저장이 불확실해 닫힌
+  // 창에 남겨 둔 내용도 여기서 비운다. parent가 이미 fresh authority를 들고 있으므로 별도 reread 없이
   // reset 후 닫는다. submit 경로의 stale 가드와 403/409 수렴이 실제 dispatch를 막는다.
   // biome-ignore lint/correctness/useExhaustiveDependencies: opened·orderStatus만의 의도적 stale 감시이며 onClose는 parent setter다
   useEffect(() => {
-    if (opened && !isHoldCommandAllowedStatus(orderStatus)) {
-      resetHoldFormFields();
-      setError('');
-      onClose();
-    }
+    if (isHoldCommandAllowedStatus(orderStatus)) return;
+    resetHoldFormFields();
+    setError('');
+    if (opened) onClose();
   }, [opened, orderStatus]);
 
   // 창을 새로 열면 지난번(닫기 직전 불확실 안내·유형 미선택 등) 오류 문구를 남기지 않는다.
@@ -183,11 +204,20 @@ export function DeliveryHoldModal({
     if (opened) setError('');
   }, [opened]);
 
+  // 보류가 거절된 뒤 다시 읽은 결과를 알린다.
+  useEffect(() => {
+    if (statusRead !== 'known') return;
+    setError((shown) =>
+      shown === HOLD_STALE_CONVERGENCE_MESSAGE ? HOLD_STATUS_CONFIRMED_MESSAGE : shown,
+    );
+  }, [statusRead]);
+
   // 유형·입력값이 바뀌면 이전 제출 오류는 지금 입력과 맞지 않으므로 지운다(D-15).
   function changeReason(value: string) {
     const next = value as HoldReason;
     setError('');
     setReasonCode(next);
+    setReasonMessage(holdMessageAfterReasonChange({ current: reasonMessage, reasonCode: next }));
     const fields = holdResponsibilityAfterReasonChange({
       reasonCode: next,
       customerResponsible,
@@ -210,6 +240,7 @@ export function DeliveryHoldModal({
   async function submit() {
     // C3: 진행 중인 submit이 있으면 두 번째 PATCH를 dispatch하지 않는다.
     if (submittingRef.current) return;
+    if (statusRead !== 'known') return;
     // modal open 이후 authority가 이동했다면 stale form을 그대로 submit하지 않는다.
     // dispatch 0회, form reset, convergence reread 유도 후 닫는다.
     if (!isHoldCommandAllowedStatus(orderStatus)) {
@@ -246,6 +277,8 @@ export function DeliveryHoldModal({
     setError('');
     submittingRef.current = true;
     onLoading(true);
+    const sentAt = Date.now();
+    onHold?.('sent', sentAt);
     try {
       const response = await apiFetch(
         `/stores/${apiPathSegment(storeId)}/orders/${apiPathSegment(orderId)}/delivery-hold`,
@@ -256,6 +289,7 @@ export function DeliveryHoldModal({
         },
       );
       if (!response.ok) {
+        if (response.status < 500) onHold?.('rejected', sentAt);
         // 401은 envelope code와 무관하게 authority loss다. modal 내부 표시로
         // 끝나지 않고 parent clear + AUTH_ERROR + modal reset/close로 수렴한다.
         if (response.status === 401) {
@@ -283,9 +317,9 @@ export function DeliveryHoldModal({
           return;
         }
         // 403/409 + STATE_CONFLICT: authority loss로 오분류하지 않는다.
-        // 같은 hold를 자동 재전송하지 않고 convergence path로 보낸다.
+        // 같은 hold를 자동 재전송하지 않고 convergence path로 보낸다. 적은 내용은 남기고,
+        // 다시 읽어 보류할 수 없는 상태로 확인되면 위 effect가 비우고 닫는다.
         if (recovery === 'STATE_CONFLICT') {
-          resetHoldFormFields();
           setError(HOLD_STALE_CONVERGENCE_MESSAGE);
           onConvergence?.();
           return;
@@ -301,8 +335,7 @@ export function DeliveryHoldModal({
         }
         // F/G: 403/409 STATE·AUTHORITY·NOT_FOUND 이외 4xx·5xx ACK-uncertain.
         // 같은 HOLD를 자동 재전송하지 않고 modal을 닫아 immediate resubmit을
-        // 차단한 뒤 parent authoritative GET으로 수렴한다.
-        resetHoldFormFields();
+        // 차단한 뒤 parent authoritative GET으로 수렴한다. 적은 내용은 남긴다(보류로 확인되면 비운다).
         setError(HOLD_UNCERTAIN_CONVERGENCE_MESSAGE);
         onUncertainConvergence?.();
         onClose();
@@ -313,7 +346,6 @@ export function DeliveryHoldModal({
       try {
         result = (await response.json()) as { orderId?: unknown; status?: unknown };
       } catch {
-        resetHoldFormFields();
         setError(HOLD_UNCERTAIN_CONVERGENCE_MESSAGE);
         onUncertainConvergence?.();
         onClose();
@@ -321,12 +353,12 @@ export function DeliveryHoldModal({
       }
       // C: 2xx이지만 ACK orderId/status mismatch. 자동 resend 없이 GET 수렴한다.
       if (result.orderId !== orderId || result.status !== 'DELIVERY_HELD') {
-        resetHoldFormFields();
         setError(HOLD_UNCERTAIN_CONVERGENCE_MESSAGE);
         onUncertainConvergence?.();
         onClose();
         return;
       }
+      onHold?.('saved', sentAt);
       resetHoldFormFields();
       setError('');
       onClose();
@@ -335,7 +367,6 @@ export function DeliveryHoldModal({
     } catch {
       // H: network/transport error ACK-uncertain. 같은 HOLD를 자동 재전송하지 않고
       // modal을 닫아 immediate resubmit을 차단한 뒤 parent authoritative GET으로 수렴한다.
-      resetHoldFormFields();
       setError(HOLD_UNCERTAIN_CONVERGENCE_MESSAGE);
       onUncertainConvergence?.();
       onClose();
@@ -353,26 +384,21 @@ export function DeliveryHoldModal({
       }}
     >
       <DialogPortal>
-        {/* 머리·닫기·본문은 packages/ui Dialog(Mantine Modal 구조)를 쓴다. 하단 탭(z 100) 위를 덮도록 Mantine과 같은
-            z 200을 써야 하는데 DialogContent는 오버레이·뷰포트 z가 50으로 고정이라 풀어서 둔다. 가운데 정렬은 flex
-            뷰포트 대신 m-auto로 한다(flex로 두면 Mantine 화면과 라디오 원 가장자리 안티앨리어싱이 1~4 다르게 그려진다).
+        {/* 하단 메뉴(z 100) 위를 덮도록 z 200을 써야 하는데 DialogContent는 오버레이·뷰포트 z가 50으로 고정이라 풀어서 둔다.
             창 본체는 DialogContent와 같은 DialogPopup이라 Tab 순회가 창 안에서만 돌고 aria-modal이 붙는다. */}
         <DialogOverlay className="z-[200]" />
         <DialogPopup
           data-slot="dialog-content"
-          className="fixed inset-0 z-[200] m-auto flex h-fit max-h-[90dvh] w-[min(440px,90vw)] flex-col overflow-y-auto rounded-lg bg-background text-ui-ink shadow-[0_1px_3px_rgba(0,0,0,0.05),rgba(0,0,0,0.05)_0_36px_28px_-7px,rgba(0,0,0,0.04)_0_17px_17px_-7px] outline-none"
+          className={cn('fixed inset-0 z-[200]', dialogPopup)}
         >
-          <DialogHeader>
-            <DialogTitle className="m-0 p-0 text-ui-ink">배송 보류</DialogTitle>
+          <DialogHeader className={dialogHeader}>
+            <DialogTitle className={dialogTitle}>배송 보류</DialogTitle>
           </DialogHeader>
           {/* preflight 없이 연결한 앱이라 버튼 기본 테두리·여백을 지운다. */}
-          <DialogClose
-            aria-label="닫기"
-            className={cn(closeButtonClassName, 'appearance-none border-0 p-0')}
-          >
+          <DialogClose aria-label="닫기" className={cn(closeButtonClassName, dialogClose)}>
             <CloseIcon />
           </DialogClose>
-          <DialogBody>
+          <DialogBody className={dialogBody}>
             <div className="flex flex-col gap-4">
               <RadioGroupField
                 label="보류 유형"
@@ -392,6 +418,7 @@ export function DeliveryHoldModal({
                 {/* 이 글은 손님 주문 화면에 그대로 보이고 저장하면 보류 알림이 간다(D-08). 내부 메모처럼 쓰지 않게 알린다. */}
                 <TextareaField
                   label="손님에게 보일 사유"
+                  className="[word-break:keep-all]"
                   value={reasonMessage}
                   onChange={(event) => {
                     setError('');
@@ -459,18 +486,21 @@ export function DeliveryHoldModal({
                   setNextDeliveryAt(event.currentTarget.value);
                 }}
               />
-              {error && <p className={`${text} text-ui-red`}>{error}</p>}
-              <div className="flex flex-wrap items-center justify-end gap-4">
-                <AppButton tone="default" size="md" className="h-11" onClick={onClose} disabled={loading}>
+              {(statusRead === 'failed' || error) && (
+                <p role="status" className={`${text} text-ui-red`} style={keepWords}>
+                  {statusRead === 'failed' ? HOLD_STATUS_UNREAD_MESSAGE : error}
+                </p>
+              )}
+              <div className={dialogActions}>
+                <AppButton tone="default" size="md" onClick={onClose} disabled={loading}>
                   취소
                 </AppButton>
                 <AppButton
                   tone="red"
                   size="md"
-                  className="h-11"
                   onClick={submit}
                   loading={loading}
-                  disabled={loading || responsibilityFeeHint !== null}
+                  disabled={loading || statusRead !== 'known' || responsibilityFeeHint !== null}
                 >
                   보류하기
                 </AppButton>

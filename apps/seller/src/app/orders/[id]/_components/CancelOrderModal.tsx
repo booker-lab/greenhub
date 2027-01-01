@@ -102,7 +102,7 @@ export function CancelOrderModal({
               <Button
                 onClick={onConfirm}
                 disabled={actionLoading || cancelReason.trim().length < 5}
-                className="flex-1"
+                className="h-11 flex-1"
                 style={{ fontWeight: 'var(--fw-bold)' }}
               >
                 {actionLoading ? '처리 중...' : '취소 확정'}
@@ -111,7 +111,7 @@ export function CancelOrderModal({
                 onClick={onClose}
                 disabled={actionLoading}
                 variant="outline-gray"
-                className="flex-1"
+                className="h-11 flex-1"
               >
                 닫기
               </Button>

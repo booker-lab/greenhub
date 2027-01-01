@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useId, useRef, useState } from 'react';
 import { notify } from '@/components/AppToaster';
-import { SegmentedTabs } from '@/components/SegmentedTabs';
 import { normalizeSuspendReason, SuspendReasonField } from '@/components/SuspendReasonMessage';
 import type { AdminStore } from '@/hooks/useAdmin';
 import {
@@ -16,6 +15,7 @@ import {
 import { useDebouncedCallback } from '@/hooks/useDebouncedCallback';
 import { ButtonLink } from '../../../components/Button';
 import { Field, FieldLabel } from '../../../components/Field';
+import { PillTabs } from '../../../components/PillTabs';
 import { AdminConfirmDialog } from '../_components/AdminConfirmDialog';
 import { AdminListError, AdminPageHeader } from '../_components/adminList';
 import { StoresFilters } from './_components/StoresFilters';
@@ -186,7 +186,7 @@ export default function AdminStoresClient() {
     setRateInput('');
   };
 
-  // 정리하기·복구 확인창(design-direction.md §5 어드민 "위험 동작 확인창"). 정리하기는 서버가 412(주문·정산 기록 있음)를
+  // 정리하기·복구 확인창. 정리하기는 서버가 412(주문·정산 기록 있음)를
   // 돌려주면 같은 창이 가게 ID 앞 8자리 입력 단계로 바뀌고, 입력값을 실어 한 번 더 보낸다. 닫으면 아무것도 보내지 않는다.
   const prefixInputId = useId();
   const [storeAction, setStoreAction] = useState<{
@@ -362,17 +362,12 @@ export default function AdminStoresClient() {
 
   return (
     <div>
-      {/* ② 방향(design-direction.md §5 어드민 "판매자", §8 D7): 명사 하나의 h1, 지금 기준 한 줄, 주요 버튼은 초대 링크 만들기. */}
       {/* 가게별 수수료율은 정산을 만들 때 그 가게 요율로 계산한다(결정 ②, BACKLOG STORE-COMMISSION-RATE-UNUSED).
           이미 만든 정산은 다시 계산하지 않는다. */}
       <AdminPageHeader
         title="판매자"
         subline={`수수료율은 다음에 만들어지는 정산부터 적용됩니다. 설정하지 않은 가게는 기본 ${DEFAULT_COMMISSION_PERCENT}%로 정산하며, 이미 만든 정산은 바뀌지 않습니다.`}
-        action={
-          <ButtonLink render={<Link href="/admin/invite" />} className="rounded-[8px]">
-            초대 링크 만들기
-          </ButtonLink>
-        }
+        action={<ButtonLink render={<Link href="/admin/invite" />}>초대 링크 만들기</ButtonLink>}
       />
 
       <StoresFilters
@@ -384,14 +379,11 @@ export default function AdminStoresClient() {
         onReload={reload}
       />
 
-      <div className="mb-2">
-        <SegmentedTabs<StoreStatusFilter>
+      <div className="mb-3">
+        <PillTabs<StoreStatusFilter>
           tabs={statusTabs}
           value={view.status}
           onChange={(status) => updateView({ status })}
-          layout="scroll"
-          variant="underline"
-          surface="paper"
           ariaLabel="판매자 상태"
         />
       </div>
@@ -445,9 +437,7 @@ export default function AdminStoresClient() {
         onClose={closeStoreAction}
       >
         {storeConfirm?.note && (
-          <p className="m-0 text-[13px] leading-[18px] text-[var(--color-text-secondary)]">
-            {storeConfirm.note}
-          </p>
+          <p className="m-0 text-xs text-muted-foreground">{storeConfirm.note}</p>
         )}
         {records && (
           <Field>
@@ -460,7 +450,7 @@ export default function AdminStoresClient() {
               spellCheck={false}
               onChange={(event) => setTypedPrefix(event.currentTarget.value)}
               disabled={storeActionBusy}
-              className="rounded-[8px] font-mono"
+              className="font-mono"
               data-autofocus
             />
           </Field>
@@ -481,9 +471,7 @@ export default function AdminStoresClient() {
         onClose={closeSalesMode}
       >
         {salesModeConfirm?.note && (
-          <p className="m-0 text-[13px] leading-[18px] text-[var(--color-text-secondary)]">
-            {salesModeConfirm.note}
-          </p>
+          <p className="m-0 text-xs text-muted-foreground">{salesModeConfirm.note}</p>
         )}
         <SuspendReasonField reason={salesModeReason} onReasonChange={setSalesModeReason} />
       </AdminConfirmDialog>

@@ -124,7 +124,7 @@ test('보류 모달은 어긋난 책임·재배송비를 저장 버튼에서 막
     holdModalSource,
     /const responsibilityFeeHint = deliveryHoldResponsibilityFeeHint\(\{/,
   );
-  assert.match(holdModalSource, /disabled=\{loading \|\| responsibilityFeeHint !== null\}/);
+  assert.match(holdModalSource, /disabled=\{loading \|\| [^}]*responsibilityFeeHint !== null\}/);
   assert.match(holdModalSource, /\{responsibilityFeeHint && \(/);
   // 보내는 재배송비도 같은 판단으로 읽는다.
   assert.match(

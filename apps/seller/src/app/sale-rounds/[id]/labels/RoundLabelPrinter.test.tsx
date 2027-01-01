@@ -16,7 +16,7 @@ vi.mock('react-dom', async (original) => ({
 }));
 vi.mock('../../../../components/Button', () => ({ Button: () => null }));
 vi.mock('../../../../components/Field', () => ({ Field: () => null, FieldLabel: () => null }));
-vi.mock('../../../../components/SegmentedTabs', () => ({ SegmentedTabs: () => null }));
+vi.mock('../../../../components/PillTabs', () => ({ PillTabs: () => null }));
 vi.mock('../../../../components/StateViews', () => ({ EmptyState: () => null }));
 
 const { RoundLabelPrinter } = await import('./RoundLabelPrinter');

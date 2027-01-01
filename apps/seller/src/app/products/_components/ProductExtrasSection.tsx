@@ -22,6 +22,14 @@ import { useId } from 'react';
 import { isFeatureOn } from '@/lib/features';
 import { Button, ButtonLabel } from '../../../components/Button';
 import { Field, FieldLabel } from '../../../components/Field';
+import {
+  CHECK_ROW,
+  ERROR_TEXT,
+  FIELD_INPUT,
+  HINT,
+  INNER_BOX,
+  SUB_BUTTON,
+} from '../../../components/form-parts';
 import { FieldCard } from './FormPrimitives';
 import {
   nextOptionId,
@@ -32,19 +40,19 @@ import {
 
 // 상품 등록·수정 마지막 단계의 추가 정보. 기능 토글이 꺼진 칸은 그리지 않는다.
 // 상품정보제공고시 칸은 법정 표시라 토글과 상관없이 항상 그린다.
-// ① 외형 유지(UI 교체 P2b): Mantine Text(p, 여백 0)·Group·Stack·SimpleGrid 값. 색 green = Mantine green-6.
-const TEXT = 'm-0 p-0 text-base font-normal';
-const GREEN = '#40c057';
-const GREEN_HOVER = '#37b24d';
-const UNIT_CLASS = `${TEXT} text-sm`;
+const UNIT = 'text-sm text-muted-foreground';
+/** 고르는 칩. 누르는 높이는 44px이고, 색은 이 화면의 다른 고르기 버튼(FormPrimitives choiceClass)과 같다. */
+const CHIP =
+  '[&>label]:h-11 [&>label]:rounded-[14px] [&>label]:border-input [&>label]:bg-transparent [&>label]:px-4 [&>label]:text-foreground [&>label[data-checked]]:border-transparent [&>label[data-checked]]:bg-(--tab-on) [&>label[data-checked]]:font-bold [&>label[data-checked]]:text-(--tab-on-text) [&>label[data-checked]_svg]:text-(--tab-on-text)';
+const CHIP_COLOR = 'var(--tab-on)';
 
-/** Mantine TextInput(label)과 같은 흐름: 라벨 → 입력칸. */
+/** 라벨 → 입력칸. */
 function LabeledInput({ label, ...props }: { label: string } & React.ComponentProps<typeof Input>) {
   const id = useId();
   return (
     <Field>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Input id={id} className="rounded-[8px]" {...props} />
+      <Input id={id} className={FIELD_INPUT} {...props} />
     </Field>
   );
 }
@@ -59,7 +67,7 @@ function numberInput(
     <LabeledInput
       label={label}
       inputMode="numeric"
-      rightSection={<p className={UNIT_CLASS}>{unit}</p>}
+      rightSection={<span className={UNIT}>{unit}</span>}
       value={value}
       onChange={(event) => onChange(event.currentTarget.value.replace(/[^0-9]/g, ''))}
     />
@@ -80,6 +88,7 @@ export function ProductExtrasSection({
   onChange,
   optionStocks = [],
   optionStocksError = null,
+  showSize = true,
 }: {
   extras: ProductExtrasForm;
   /** 상품 분류. 원산지 칸의 안내를 정한다. */
@@ -88,6 +97,8 @@ export function ProductExtrasSection({
   /** 선택지에 연결할 매장 옵션 재고(직접 출력한 화분 등) */
   optionStocks?: readonly OptionStock[];
   optionStocksError?: string | null;
+  /** 수정 화면은 false다. 크기는 상세페이지 화면에서만 고친다. */
+  showSize?: boolean;
 }) {
   const on = {
     size: isFeatureOn('size-info'),
@@ -102,7 +113,7 @@ export function ProductExtrasSection({
 
   return (
     <div className="flex flex-col gap-3">
-      {on.size && (
+      {on.size && showSize && (
         <FieldCard label="크기">
           <div className="grid grid-cols-2 gap-2.5">
             {numberInput(extras.heightCm, (heightCm) => patch({ heightCm }), '높이', 'cm')}
@@ -131,8 +142,8 @@ export function ProductExtrasSection({
                 <Chip
                   key={placement}
                   value={placement}
-                  color={GREEN}
-                  hoverColor={GREEN_HOVER}
+                  className={CHIP}
+                  color={CHIP_COLOR}
                   checked={extras.placements.includes(placement)}
                   onCheckedChange={(checked) => {
                     const next = checked
@@ -152,8 +163,8 @@ export function ProductExtrasSection({
                   type="radio"
                   name="product-extras-light"
                   value={level}
-                  color={GREEN}
-                  hoverColor={GREEN_HOVER}
+                  className={CHIP}
+                  color={CHIP_COLOR}
                   checked={extras.light === level}
                   onCheckedChange={(checked) => checked && patch({ light: level })}
                 >
@@ -171,11 +182,7 @@ export function ProductExtrasSection({
         >
           <div className="flex flex-col gap-3">
             {extras.options.map((group, groupIndex) => (
-              <div
-                key={group.id}
-                className="flex flex-col gap-1.5 p-3"
-                style={{ border: 'var(--border)', borderRadius: 12 }}
-              >
+              <div key={group.id} className={`${INNER_BOX} flex flex-col gap-3`}>
                 <div className="flex flex-row flex-nowrap items-center justify-start gap-2.5">
                   <Input
                     aria-label="옵션 묶음 이름"
@@ -188,10 +195,11 @@ export function ProductExtrasSection({
                       setGroups(next);
                     }}
                     rootClassName="flex-1"
-                    className="flex-1"
+                    className={`${FIELD_INPUT} flex-1`}
                   />
                   <Button
-                    variant="ghost"
+                    variant="subtle-destructive"
+                    className="h-11 shrink-0 rounded-[14px] px-3"
                     onClick={() =>
                       setGroups(extras.options.filter((_, index) => index !== groupIndex))
                     }
@@ -214,14 +222,15 @@ export function ProductExtrasSection({
                           next[groupIndex] = { ...group, choices };
                           setGroups(next);
                         }}
-                        className="flex-1"
+                        className={`${FIELD_INPUT} flex-1`}
                       />
                       <Input
                         aria-label="추가 금액"
                         placeholder="+0"
                         inputMode="numeric"
-                        rightSection={<p className={UNIT_CLASS}>원</p>}
+                        rightSection={<span className={UNIT}>원</span>}
                         rootClassName="w-[110px] shrink-0"
+                        className={`${FIELD_INPUT} pe-9 tabular-nums`}
                         value={choice.priceDelta}
                         onChange={(event) => {
                           const choices = [...group.choices];
@@ -238,7 +247,8 @@ export function ProductExtrasSection({
                     {/* 직접 출력한 화분처럼 개수가 정해진 선택지: 주문마다 재고가 줄고 모자라면 주문을 받지 않는다 */}
                     <NativeSelect
                       label="재고 연결"
-                      size="xs"
+                      size="md"
+                      className={FIELD_INPUT}
                       data={optionStockSelectData(optionStocks, choice.stockId)}
                       value={choice.stockId}
                       onChange={(event) => {
@@ -251,9 +261,8 @@ export function ProductExtrasSection({
                     />
                     {/* 문구 택: 고르면 고객이 결제할 때 화분마다 새길 글을 적는다 */}
                     <Checkbox
-                      size="xs"
-                      color={GREEN}
-                      className="py-1.5"
+                      className={CHECK_ROW}
+                      color="var(--brand)"
                       label="화분마다 택 문구 받기"
                       checked={choice.asksTagText}
                       onCheckedChange={(asksTagText) => {
@@ -265,10 +274,7 @@ export function ProductExtrasSection({
                       }}
                     />
                     {choice.asksTagText && (
-                      <p
-                        className={`${TEXT} text-sm`}
-                        style={{ color: 'var(--color-text-secondary)' }}
-                      >
+                      <p className={HINT}>
                         {`고객이 결제할 때 화분마다 큰 줄 ${TAG_TEXT_MAIN_MAX_LENGTH}자, 작은 줄 ${TAG_TEXT_SUB_MAX_LENGTH}자를 적어요.`}
                       </p>
                     )}
@@ -276,8 +282,8 @@ export function ProductExtrasSection({
                 ))}
                 {group.choices.length < PRODUCT_OPTION_CHOICE_MAX && (
                   <Button
-                    variant="light-green"
-                    size="xs"
+                    variant="light"
+                    className="h-11 self-start rounded-[14px] px-3.5"
                     onClick={() => {
                       const next = [...extras.options];
                       next[groupIndex] = {
@@ -302,17 +308,14 @@ export function ProductExtrasSection({
               </div>
             ))}
             {optionStocksError && (
-              <p
-                role="alert"
-                className={`${TEXT} text-sm`}
-                style={{ color: 'var(--color-danger)' }}
-              >
+              <p role="alert" className={ERROR_TEXT}>
                 {optionStocksError}
               </p>
             )}
             {extras.options.length < PRODUCT_OPTION_GROUP_MAX && (
               <Button
-                variant="outline-green"
+                variant="outline"
+                className={SUB_BUTTON}
                 onClick={() =>
                   setGroups([
                     ...extras.options,
@@ -345,7 +348,8 @@ export function ProductExtrasSection({
       {on.guarantee && (
         <FieldCard label="품질 보장">
           <Checkbox
-            color={GREEN}
+            className={CHECK_ROW}
+            color="var(--brand)"
             label="가게의 품질 보장 대상 상품이에요"
             checked={extras.guaranteed}
             onCheckedChange={(guaranteed) => patch({ guaranteed })}
@@ -359,13 +363,13 @@ export function ProductExtrasSection({
             placeholder="예: 호접란, Phalaenopsis"
             value={extras.aliases}
             onChange={(event) => patch({ aliases: event.currentTarget.value })}
-            className="rounded-[8px]"
+            className={FIELD_INPUT}
           />
         </FieldCard>
       )}
 
       <FieldCard label="상품 정보 고시 (고객 상품 화면에 항상 보여요)">
-        <div className="flex flex-col gap-2.5">
+        <div className="flex flex-col gap-4">
           {PRODUCT_NOTICE_FIELDS.map((field) => (
             <LabeledInput
               key={field.key}

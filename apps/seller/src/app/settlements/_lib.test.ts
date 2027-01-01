@@ -4,11 +4,20 @@ import {
   appendSettlementPage,
   buildSettlementCsv,
   csvCell,
+  feeText,
+  periodRange,
   readSettlementPage,
   settlementListPath,
   toDateStr,
   toKSTISO,
 } from './_lib';
+
+describe('feeText (수수료 표시)', () => {
+  it('빼는 돈에만 빼기 기호를 붙인다', () => {
+    expect(feeText(3300)).toBe('−3,300원');
+    expect(feeText(0)).toBe('0원');
+  });
+});
 
 // 오전/오후 표기는 ICU 버전에 따라 달라질 수 있어 월·일과 시:분 숫자만 검증한다.
 // 포매터가 timeZone을 고정하므로 실행 환경 시간대와 무관하다.
@@ -153,5 +162,31 @@ describe('정산 목록 페이지 나눔', () => {
     expect(
       appendSettlementPage([row('a'), row('b')], [row('b'), row('c')]).map((s) => s.id),
     ).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('빠른 기간(이번 주·이번 달·지난달)', () => {
+  it('이번 주는 월요일부터 오늘까지다', () => {
+    // 2026-12-24는 목요일, 12-27은 일요일, 12-28은 월요일이다.
+    expect(periodRange('thisWeek', '2026-12-24')).toEqual({ from: '2026-12-21', to: '2026-12-24' });
+    expect(periodRange('thisWeek', '2026-12-27')).toEqual({ from: '2026-12-21', to: '2026-12-27' });
+    expect(periodRange('thisWeek', '2026-12-28')).toEqual({ from: '2026-12-28', to: '2026-12-28' });
+    // 해가 바뀌는 주.
+    expect(periodRange('thisWeek', '2027-01-02')).toEqual({ from: '2026-12-28', to: '2027-01-02' });
+  });
+
+  it('이번 달은 1일부터 오늘까지, 지난달은 그달 전체다', () => {
+    expect(periodRange('thisMonth', '2026-12-24')).toEqual({
+      from: '2026-12-01',
+      to: '2026-12-24',
+    });
+    expect(periodRange('lastMonth', '2027-01-05')).toEqual({
+      from: '2026-12-01',
+      to: '2026-12-31',
+    });
+    expect(periodRange('lastMonth', '2028-03-31')).toEqual({
+      from: '2028-02-01',
+      to: '2028-02-29',
+    });
   });
 });

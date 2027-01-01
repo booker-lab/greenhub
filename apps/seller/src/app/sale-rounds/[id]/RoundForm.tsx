@@ -5,13 +5,15 @@ import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/ale
 import { Input } from '@greenhub/ui/components/input';
 import { Save } from 'lucide-react';
 import { useSession } from 'next-auth/react';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { FIELD_INPUT, FooterBar, MAIN_BUTTON, SUB_BUTTON } from '@/components/form-parts';
 import { useMarketSummaries } from '@/hooks/useMarketPrices';
 import type {
   CreateSaleRoundInput,
   SaleRoundItemInput,
   SellerSaleRound,
 } from '@/hooks/useSaleRounds';
+import { useVarieties } from '@/hooks/useVarieties';
 import { Button, LoadingButton } from '../../../components/Button';
 import { Field, FieldLabel } from '../../../components/Field';
 import {
@@ -28,28 +30,27 @@ import {
 } from './RoundForm.draft';
 import {
   buildSaleRoundItemInputs,
+  countEmptyDetailSlots,
   isSaveConflict,
+  moveItem,
   parseKstDateTimeInput,
   readSafeHttpUrl,
   roundEditLockNotice,
   validateRoundFormInput,
+  withDisplayOrder,
 } from './RoundForm.logic';
 import {
   CarrotLinksSection,
+  ConditionsSection,
   type CopyFeedback,
-  DeliveryRegionSection,
   type FormDraft,
   FormSection,
-  LimitsSection,
   type NumericValue,
   ProductsSection,
-  READ_ONLY_INPUT,
+  SavedRoundSections,
   ScheduleSection,
 } from './RoundForm.sections';
 import { SaveFirstNotice } from './SaveFirstNotice';
-
-// ① 외형 유지(UI 교체 P4): Mantine Stack(md 16px)·Alert·TextInput·Button(md, 저장 중 loading)과 같은 값.
-// 저장 중은 LoadingButton measured(글자·아이콘을 숨긴 Mantine Button loading 실측 모양)다.
 
 export interface RoundFormProductLink {
   productId: string;
@@ -71,6 +72,11 @@ export interface RoundFormProps {
   readOnly?: boolean;
   /** 새 회차 화면 — 임시저장 키를 'new'로 쓰고 서버 updatedAt과 비교하지 않는다. */
   isNew?: boolean;
+  /**
+   * 새 회차 값을 어디서 가져왔는지 알리는 자리. 남은 임시저장을 불러왔으면 그 안내가 대신 보인다.
+   * discard는 고친 입력과 임시저장을 버린다(다른 값으로 다시 채우기 전에 부른다).
+   */
+  templateNotice?: (discard: () => void) => ReactNode;
   /** 저장하지 않은 입력이 있는지 알린다. 폼이 사라지면 null이다. */
   onUnsavedChange?: (unsaved: boolean | null) => void;
   /** 저장하지 않은 입력 때문에 상태 변경을 막을 때마다 하나씩 는다(0이면 안내 없음) — 안내를 띄우고 저장 버튼으로 데려간다. */
@@ -97,6 +103,7 @@ export function RoundForm({
   disabled = false,
   readOnly = false,
   isNew = false,
+  templateNotice,
   onUnsavedChange,
   saveRequest = 0,
   onReload,
@@ -116,8 +123,6 @@ export function RoundForm({
   );
   const [copyFeedback, setCopyFeedback] = useState<CopyFeedback | null>(null);
   const busy = disabled || submitting;
-  // 읽기 전용이면 입력을 잠그되 당근 링크 복사는 그대로 쓸 수 있게 둔다.
-  const locked = busy || readOnly;
   // 읽기 전용 회차(판매 시작 뒤)는 임시저장을 쓰지도 복원하지도 않는다.
   const draftEnabled = !readOnly;
   const draftKey = roundDraftStorageKey(round.storeId, isNew ? null : round.id);
@@ -242,10 +247,9 @@ export function RoundForm({
   }, [onUnsavedChange, unsaved]);
   useEffect(() => () => onUnsavedChange?.(null), [onUnsavedChange]);
 
-  // 저장 버튼은 긴 폼의 맨 아래라 화면 가운데로 데려오고 초점도 옮긴다.
+  // 저장 버튼은 화면 아래에 늘 보이므로 스크롤하지 않고 초점만 옮긴다.
   useEffect(() => {
     if (saveRequest === 0) return;
-    saveButtonRef.current?.scrollIntoView({ block: 'center' });
     saveButtonRef.current?.focus({ preventScroll: true });
   }, [saveRequest]);
 
@@ -275,6 +279,15 @@ export function RoundForm({
     () => new Map(products.map((product) => [product.id, product.price])),
     [products],
   );
+  // 상품은 이미 읽은 자료로 세고, 품종 도감만 한 번 읽는다. 도감을 읽지 못하면 그 칸은 빼고 센다.
+  const varieties = useVarieties(
+    !readOnly &&
+      products.some((product) => product.varietyId && selectedProductIds.has(product.id)),
+  );
+  const emptyDetailSlots = useMemo(
+    () => countEmptyDetailSlots(products, selectedProductIds, varieties),
+    [products, selectedProductIds, varieties],
+  );
   const representativeUrl = readSafeHttpUrl(carrotLinks.representativeUrl);
 
   const changeDraft = <K extends keyof FormDraft>(key: K, value: FormDraft[K]) => {
@@ -285,23 +298,26 @@ export function RoundForm({
 
   const addProduct = (product: Product) => {
     if (!product.isActive || selectedProductIds.has(product.id)) return;
-    changeDraft('items', [
-      ...draft.items,
-      {
-        key: `new:${product.id}`,
-        productId: product.id,
-        name: product.name,
-        roundPrice: '',
-        saleLimitQuantity: '',
-        displayOrder: '',
-        roundNote: '',
-      },
-    ]);
+    changeDraft(
+      'items',
+      withDisplayOrder([
+        ...draft.items,
+        {
+          key: `new:${product.id}`,
+          productId: product.id,
+          name: product.name,
+          roundPrice: '',
+          saleLimitQuantity: '',
+          displayOrder: '',
+          roundNote: '',
+        },
+      ]),
+    );
   };
 
   const updateItem = (
     key: string,
-    field: 'roundPrice' | 'saleLimitQuantity' | 'displayOrder' | 'roundNote',
+    field: 'roundPrice' | 'saleLimitQuantity' | 'roundNote',
     value: NumericValue,
   ) => {
     changeDraft(
@@ -410,6 +426,88 @@ export function RoundForm({
     }
   };
 
+  const productsSection = (
+    <ProductsSection
+      items={draft.items}
+      availableProducts={availableProducts}
+      productPrices={productPrices}
+      busy={busy}
+      onAdd={addProduct}
+      onRemove={(key) =>
+        changeDraft('items', withDisplayOrder(draft.items.filter((item) => item.key !== key)))
+      }
+      onMove={(key, step) => changeDraft('items', moveItem(draft.items, key, step))}
+      onUpdate={updateItem}
+      marketSummaries={marketSummaries}
+      emptyDetailSlots={emptyDetailSlots}
+    />
+  );
+  const conditionSections = (
+    <>
+      <FormSection title="회차 기본 정보">
+        <Field>
+          <FieldLabel htmlFor={nameId} required>
+            회차 이름
+          </FieldLabel>
+          <Input
+            id={nameId}
+            value={draft.name}
+            onChange={(event) => changeDraft('name', event.currentTarget.value)}
+            disabled={busy}
+            className={FIELD_INPUT}
+            required
+          />
+        </Field>
+      </FormSection>
+      <ScheduleSection
+        draft={draft}
+        busy={busy}
+        onChange={(key, value) => changeDraft(key, value)}
+      />
+      <ConditionsSection
+        region={round.deliveryRegion}
+        regionEnabled={draft.deliveryRegionEnabled}
+        maxDeliveryAddresses={draft.maxDeliveryAddresses}
+        maxItemQuantity={draft.maxItemQuantity}
+        busy={busy}
+        onRegionChange={(value) => changeDraft('deliveryRegionEnabled', value)}
+        onLimitChange={(key, value) => changeDraft(key, value)}
+      />
+    </>
+  );
+  const linksSection = (
+    <CarrotLinksSection
+      items={draft.items}
+      representativeUrl={representativeUrl}
+      copyFeedback={copyFeedback}
+      busy={busy}
+      getProductLink={getProductLink}
+      onCopy={copyLink}
+    />
+  );
+
+  if (readOnly) {
+    return (
+      <div className="flex flex-col gap-3">
+        <Alert variant="secondary" role="status">
+          <AlertTitle>고칠 수 없는 회차예요</AlertTitle>
+          <AlertDescription className="break-keep">
+            회차 내용은 판매 시작 전에만 고칠 수 있어요. 아래는 저장된 내용이에요.
+          </AlertDescription>
+        </Alert>
+        <SavedRoundSections
+          draft={draft}
+          images={round.items}
+          region={round.deliveryRegion}
+          productPrices={productPrices}
+          marketSummaries={marketSummaries}
+        />
+        {linksSection}
+      </div>
+    );
+  }
+
+  // 아래 고정 바만큼의 빈 자리(FOOTER_SPACE)는 화면이 둔다. 이 폼 아래에 다른 내용(회차 취소)이 올 수 있다.
   return (
     <form
       noValidate
@@ -418,15 +516,8 @@ export function RoundForm({
         void submit();
       }}
     >
-      <div className="flex flex-col items-stretch justify-start gap-4">
-        {readOnly && (
-          <Alert variant="secondary" role="status">
-            <AlertTitle>고칠 수 없는 회차예요</AlertTitle>
-            <AlertDescription className="break-keep">
-              회차 내용은 판매 시작 전에만 고칠 수 있어요. 아래는 저장된 내용이에요.
-            </AlertDescription>
-          </Alert>
-        )}
+      <div className="flex flex-col gap-3">
+        {draftNotice !== 'restored' && templateNotice?.(discardDraft)}
         {draftNotice === 'restored' && (
           <Alert variant="secondary" role="status">
             <AlertTitle>저장하지 않은 입력을 불러왔어요</AlertTitle>
@@ -435,8 +526,8 @@ export function RoundForm({
                 <span>이 기기에 임시로 남아 있던 입력이에요. 회차 저장을 눌러야 반영돼요.</span>
                 <Button
                   type="button"
-                  size="xs"
                   variant="light"
+                  className={SUB_BUTTON}
                   onClick={discardDraft}
                   disabled={busy}
                 >
@@ -454,95 +545,39 @@ export function RoundForm({
             </AlertDescription>
           </Alert>
         )}
-        {saveFeedback && (
-          <Alert
-            variant={saveFeedback.kind === 'success' ? 'default' : 'destructive'}
-            role={saveFeedback.kind === 'success' ? 'status' : 'alert'}
-          >
-            <AlertTitle>{saveFeedback.kind === 'success' ? '저장 완료' : '저장 실패'}</AlertTitle>
-            <AlertDescription>
-              {saveFeedback.message}
-              {saveFeedback.conflict && onReload && (
-                <span className="mt-2.5 flex flex-col items-start gap-2.5 break-keep">
-                  <span>새로 불러오면 지금 고친 내용은 사라져요.</span>
-                  <Button type="button" size="xs" variant="light-destructive" onClick={onReload}>
-                    새로 불러오기
-                  </Button>
-                </span>
-              )}
-            </AlertDescription>
-          </Alert>
-        )}
+        <Alert variant="secondary" role="status">
+          <AlertTitle>주문이 시작되면 고칠 수 없어요</AlertTitle>
+          <AlertDescription className="break-keep">
+            {roundEditLockNotice(draft.orderOpenAt)}
+          </AlertDescription>
+        </Alert>
 
-        <FormSection title="회차 기본 정보">
-          <Field>
-            <FieldLabel htmlFor={nameId} required>
-              회차 이름
-            </FieldLabel>
-            <Input
-              id={nameId}
-              value={draft.name}
-              onChange={(event) => changeDraft('name', event.currentTarget.value)}
-              disabled={locked}
-              className={readOnly ? READ_ONLY_INPUT : undefined}
-              required
-            />
-          </Field>
-        </FormSection>
-        <ScheduleSection
-          draft={draft}
-          busy={locked}
-          readOnly={readOnly}
-          onChange={(key, value) => changeDraft(key, value)}
-        />
-        <DeliveryRegionSection
-          region={round.deliveryRegion}
-          enabled={draft.deliveryRegionEnabled}
-          busy={locked}
-          onChange={(value) => changeDraft('deliveryRegionEnabled', value)}
-        />
-        <LimitsSection
-          maxDeliveryAddresses={draft.maxDeliveryAddresses}
-          maxItemQuantity={draft.maxItemQuantity}
-          busy={locked}
-          readOnly={readOnly}
-          onChange={(key, value) => changeDraft(key, value)}
-        />
-        {!readOnly && (
-          <Alert variant="secondary" role="status">
-            <AlertTitle>주문이 시작되면 고칠 수 없어요</AlertTitle>
-            <AlertDescription className="break-keep">
-              {roundEditLockNotice(draft.orderOpenAt)}
-            </AlertDescription>
-          </Alert>
+        {/* 새 회차는 일정부터 정하고(PC는 두 줄), 만든 회차는 상세를 읽는 순서대로 품목이 먼저다. */}
+        {isNew ? (
+          <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2 lg:gap-5">
+            <div className="flex min-w-0 flex-col gap-3">{conditionSections}</div>
+            <div className="flex min-w-0 flex-col gap-3">
+              {productsSection}
+              {linksSection}
+            </div>
+          </div>
+        ) : (
+          <>
+            {productsSection}
+            {conditionSections}
+            {linksSection}
+          </>
         )}
-        <ProductsSection
-          items={draft.items}
-          availableProducts={availableProducts}
-          productPrices={productPrices}
-          busy={locked}
-          readOnly={readOnly}
-          onAdd={addProduct}
-          onRemove={(key) =>
-            changeDraft(
-              'items',
-              draft.items.filter((item) => item.key !== key),
-            )
-          }
-          onUpdate={updateItem}
-          marketSummaries={marketSummaries}
-        />
-        <CarrotLinksSection
-          items={draft.items}
-          representativeUrl={representativeUrl}
-          copyFeedback={copyFeedback}
-          busy={busy}
-          getProductLink={getProductLink}
-          onCopy={copyLink}
-        />
+      </div>
 
+      {/* 저장 버튼과 저장 결과는 어디까지 내려가 있어도 보이게 아래에 고정한다. */}
+      <FooterBar>
         {validationErrors.length > 0 && (
-          <Alert variant="destructive" role="alert">
+          <Alert
+            variant="destructive"
+            role="alert"
+            className="max-h-[30dvh] overflow-y-auto px-4 py-3"
+          >
             <AlertTitle>입력 내용을 확인해 주세요</AlertTitle>
             <AlertDescription>
               <ul className="m-0 pl-4">
@@ -554,21 +589,44 @@ export function RoundForm({
           </Alert>
         )}
         {saveRequest > 0 && unsaved && <SaveFirstNotice onDiscard={discardDraft} disabled={busy} />}
-        {!readOnly && (
-          <LoadingButton
-            ref={saveButtonRef}
-            measured
-            type="submit"
-            size="md"
-            className="h-11"
-            loading={submitting}
-            disabled={busy}
+        {saveFeedback && (
+          <Alert
+            variant={saveFeedback.kind === 'success' ? 'default' : 'destructive'}
+            role={saveFeedback.kind === 'success' ? 'status' : 'alert'}
+            className="max-h-[30dvh] overflow-y-auto px-4 py-3"
           >
-            <Save className="size-[18px]" data-icon="inline-start" />
-            회차 저장
-          </LoadingButton>
+            <AlertTitle>{saveFeedback.kind === 'success' ? '저장 완료' : '저장 실패'}</AlertTitle>
+            <AlertDescription>
+              {saveFeedback.message}
+              {saveFeedback.conflict && onReload && (
+                <span className="mt-2.5 flex flex-col items-start gap-2.5 break-keep">
+                  <span>새로 불러오면 지금 고친 내용은 사라져요.</span>
+                  <Button
+                    type="button"
+                    variant="light-destructive"
+                    className="h-11"
+                    onClick={onReload}
+                  >
+                    새로 불러오기
+                  </Button>
+                </span>
+              )}
+            </AlertDescription>
+          </Alert>
         )}
-      </div>
+        <LoadingButton
+          ref={saveButtonRef}
+          measured
+          type="submit"
+          className={MAIN_BUTTON}
+          buttonHeight={54}
+          loading={submitting}
+          disabled={busy}
+        >
+          <Save className="size-[18px]" data-icon="inline-start" />
+          회차 저장
+        </LoadingButton>
+      </FooterBar>
     </form>
   );
 }

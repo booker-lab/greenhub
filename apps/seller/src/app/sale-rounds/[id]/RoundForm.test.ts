@@ -1,11 +1,14 @@
-import type { SaleRoundSchedule } from '@greenhub/shared';
+import type { Product, SaleRoundSchedule, Variety } from '@greenhub/shared';
 import { SALE_ROUND_ITEM_NOTE_MAX_LENGTH } from '@greenhub/shared';
 import { describe, expect, it } from 'vitest';
 import type { CreateSaleRoundInput } from '@/hooks/useSaleRounds';
 import {
   buildSaleRoundItemInputs,
+  countEmptyDetailSlots,
   isSaveConflict,
   parseKstDateTimeInput,
+  moveItem,
+  perCustomerLimit,
   roundEditLockNotice,
   toKstDateTimeInput,
   validateRoundFormInput,
@@ -146,9 +149,7 @@ describe('RoundForm 검증', () => {
         ...VALID_INPUT,
         items: [{ ...VALID_INPUT.items[0], roundNote: tooLong }],
       }),
-    ).toContain(
-      `이번 회차 한마디는 ${SALE_ROUND_ITEM_NOTE_MAX_LENGTH}자까지 쓸 수 있어요.`,
-    );
+    ).toContain(`이번 회차 한마디는 ${SALE_ROUND_ITEM_NOTE_MAX_LENGTH}자까지 쓸 수 있어요.`);
   });
 });
 
@@ -185,9 +186,7 @@ describe('buildSaleRoundItemInputs', () => {
         ...VALID_INPUT,
         items: [{ ...VALID_INPUT.items[0], roundNote: over }],
       }),
-    ).toContain(
-      `이번 회차 한마디는 ${SALE_ROUND_ITEM_NOTE_MAX_LENGTH}자까지 쓸 수 있어요.`,
-    );
+    ).toContain(`이번 회차 한마디는 ${SALE_ROUND_ITEM_NOTE_MAX_LENGTH}자까지 쓸 수 있어요.`);
   });
 
   it('이번 회차 한마디는 공백을 걷어 싣고 비면 넣지 않는다', () => {
@@ -231,7 +230,7 @@ describe('buildSaleRoundItemInputs', () => {
     });
   });
 
-  it('정수가 아닌 가격·한도·순서는 오류로 돌려준다', () => {
+  it('정수가 아닌 가격·한도는 오류로 돌려준다', () => {
     expect(
       buildSaleRoundItemInputs([
         {
@@ -244,8 +243,48 @@ describe('buildSaleRoundItemInputs', () => {
           roundNote: '',
         },
       ]),
-    ).toEqual({ ok: false, error: '상품 가격·한도·노출 순서는 정수로 입력해 주세요.' });
+    ).toEqual({ ok: false, error: '상품 가격·한도는 정수로 입력해 주세요.' });
   });
+});
+
+describe('회차 상품의 순서', () => {
+  const items = ['a', 'b', 'c'].map((key, index) => ({
+    key,
+    productId: `product-${key}`,
+    name: key,
+    roundPrice: 1000,
+    saleLimitQuantity: 10,
+    displayOrder: index * 10,
+    roundNote: '',
+  }));
+  const moved = (key: string, step: -1 | 1) =>
+    moveItem(items, key, step)
+      .map((item) => item.key)
+      .join('');
+
+  it('한 칸씩 옮기고 끝에서는 그대로다', () => {
+    expect(moved('c', -1)).toBe('acb');
+    expect(moved('a', 1)).toBe('bac');
+    expect(moved('a', -1)).toBe('abc');
+    expect(moved('c', 1)).toBe('abc');
+    expect(moveItem(items, 'c', -1).map((item) => item.displayOrder)).toEqual([0, 1, 2]);
+  });
+
+  it('놓인 순서로 저장한다. 적지 않은 순서가 있어도 막지 않는다', () => {
+    const result = buildSaleRoundItemInputs([
+      { ...items[1], displayOrder: '' },
+      { ...items[0], displayOrder: 7 },
+    ]);
+    expect(result.ok && result.items.map((item) => [item.productId, item.displayOrder])).toEqual([
+      ['product-b', 0],
+      ['product-a', 1],
+    ]);
+  });
+});
+
+it('한 손님의 한도는 서버처럼 상품별 한도의 절반을 올린 값이다', () => {
+  expect([10, 11, '7', 1].map(perCustomerLimit)).toEqual([5, 6, 4, 1]);
+  expect(['', 0, '1.5', '많이'].map(perCustomerLimit)).toEqual([null, null, null, null]);
 });
 
 describe('roundEditLockNotice', () => {
@@ -263,11 +302,46 @@ describe('roundEditLockNotice', () => {
   });
 });
 
+describe('countEmptyDetailSlots', () => {
+  const full = {
+    id: 'full',
+    varietyId: 'v3',
+    images: ['a', 'b', 'c', 'd', 'e'],
+    photoByKind: { whole: 'a', closeup: 'b', scale: 'c', packed: 'd', placed: 'e' },
+    size: { heightCm: 60, potDiameterCm: 12 },
+    pickCriteria: ['기준'],
+  } as unknown as Product;
+  const oldProduct = { id: 'old', images: ['a'] } as unknown as Product;
+  const selected = new Set(['full', 'old']);
+  const v3 = { id: 'v3', intro: '소개', careGuide: { light: '밝은 곳' } } as Variety;
+
+  it('회차에 넣은 상품만 세고 다 채운 상품은 알리지 않는다', () => {
+    const varieties = { loading: false, byId: new Map([['v3', v3]]) };
+    expect([...countEmptyDetailSlots([full, oldProduct], selected, varieties)]).toEqual([
+      ['old', 8],
+    ]);
+    expect(countEmptyDetailSlots([oldProduct], new Set(), varieties).size).toBe(0);
+  });
+
+  it('도감이 비었으면 한 칸으로 세고, 읽지 못했으면 그 칸을 비었다고 하지 않는다', () => {
+    expect(countEmptyDetailSlots([full], selected, { loading: false, byId: new Map() })).toEqual(
+      new Map([['full', 1]]),
+    );
+    expect(countEmptyDetailSlots([full], selected, { loading: false, byId: null }).size).toBe(0);
+  });
+
+  it('도감을 읽는 동안은 품종이 있는 상품의 수를 미리 보이지 않는다', () => {
+    expect([
+      ...countEmptyDetailSlots([full, oldProduct], selected, { loading: true, byId: null }).keys(),
+    ]).toEqual(['old']);
+  });
+});
+
 describe('저장 거절(409) 구분', () => {
   it('서버가 409로 거절한 저장만 새로 불러오기를 권한다', () => {
-    expect(isSaveConflict(Object.assign(new Error('다른 곳에서 바뀌었어요.'), { status: 409 }))).toBe(
-      true,
-    );
+    expect(
+      isSaveConflict(Object.assign(new Error('다른 곳에서 바뀌었어요.'), { status: 409 })),
+    ).toBe(true);
     expect(isSaveConflict(Object.assign(new Error('입력 오류'), { status: 400 }))).toBe(false);
     expect(isSaveConflict(new TypeError('Failed to fetch'))).toBe(false);
     expect(isSaveConflict(undefined)).toBe(false);

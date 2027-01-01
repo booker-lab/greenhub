@@ -1,7 +1,8 @@
 'use client';
 
-import { type Order, type OrderItemSnapshot, readTagTexts } from '@greenhub/shared';
+import type { Order } from '@greenhub/shared';
 import { isFeatureOn } from '@/lib/features';
+import { tagPotsByItem } from '../../../../lib/tag-pots';
 import { Row } from './OrderRow';
 
 // ① 외형 유지(UI 교체 P4): Mantine Paper(radius lg = 16px, p md; 그림자는 ② D2로 걷음)·Stack·Text(p, 여백 0, 줄 높이 1.55)와 같은 값.
@@ -11,10 +12,6 @@ const TEXT = 'm-0 p-0 text-base font-normal';
 // 값이 없는 주문(기존 주문)에서는 아무것도 그리지 않는다.
 // 문구 택과 포장 라벨은 주문서에 값이 있으면 토글과 상관없이 보인다(손님이 넣은 문구를 빠뜨리지 않게).
 // 선물 주문이면 보내는 분 이름이 라벨 문구다.
-// 문구 택의 화분 번호(2/3)는 받는 집 라벨·택 문구 CSV와 같게, 택이 없는 화분까지 주문 전체에서 센다.
-
-const countPots = (items: readonly OrderItemSnapshot[]) =>
-  items.reduce((sum, { quantity }) => sum + quantity, 0);
 
 export function OrderBenchmarkSection({ order }: { order: Order }) {
   const optionLines = isFeatureOn('option-sheet')
@@ -22,15 +19,7 @@ export function OrderBenchmarkSection({ order }: { order: Order }) {
     : [];
   const gift = isFeatureOn('gift') ? order.gift : null;
   const packageLabel = order.packageLabel?.trim() || null;
-  const items = order.orderItems ?? [];
-  const potCount = countPots(items);
-  const tagLines = items
-    .map((item, index) => ({
-      item,
-      tagTexts: readTagTexts(item.tagTexts),
-      potsBefore: countPots(items.slice(0, index)),
-    }))
-    .filter(({ tagTexts }) => tagTexts.length > 0);
+  const tagLines = tagPotsByItem(order.orderItems ?? []);
   if (optionLines.length === 0 && tagLines.length === 0 && !gift && !packageLabel) return null;
 
   const label = {
@@ -40,7 +29,7 @@ export function OrderBenchmarkSection({ order }: { order: Order }) {
   } as const;
 
   return (
-    <div className="block rounded-[16px] bg-card p-4">
+    <div className="block rounded-card bg-card p-[18px]">
       <div className="flex flex-col gap-1.5">
         {optionLines.length > 0 && (
           <>
@@ -80,7 +69,7 @@ export function OrderBenchmarkSection({ order }: { order: Order }) {
             <p className={`${TEXT} ${optionLines.length > 0 ? 'mt-2.5' : 'mt-0'}`} style={label}>
               문구 택 (화분마다 하나씩 달아 주세요)
             </p>
-            {tagLines.map(({ item, tagTexts, potsBefore }) => (
+            {tagLines.map(({ item, pots }) => (
               <div
                 key={`${item.productId}-${item.roundItemId ?? ''}`}
                 className="flex flex-col gap-0.5"
@@ -88,15 +77,12 @@ export function OrderBenchmarkSection({ order }: { order: Order }) {
                 <p className={TEXT} style={{ fontSize: 'var(--font-size-sm)' }}>
                   {item.productName}
                 </p>
-                {tagTexts.map(({ main, sub }, index) => {
-                  const pot = `화분 ${potsBefore + index + 1}/${potCount}`;
-                  return (
-                    <div key={pot} className="flex flex-col gap-0.5">
-                      <Row label={`${pot} 큰 줄`} value={main} bold />
-                      {sub && <Row label={`${pot} 작은 줄`} value={sub} highlight />}
-                    </div>
-                  );
-                })}
+                {pots.map(({ pot, main, sub }) => (
+                  <div key={pot} className="flex flex-col gap-0.5">
+                    <Row label={`${pot} 큰 줄`} value={main} bold />
+                    {sub && <Row label={`${pot} 작은 줄`} value={sub} highlight />}
+                  </div>
+                ))}
               </div>
             ))}
           </>

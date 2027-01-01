@@ -26,7 +26,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { TOAST_WARNING } from '@/components/app-toaster';
-import { readInPlaceParams } from './in-place-path';
+import { listHrefFrom, readInPlaceParams } from './in-place-path';
 
 const OFFLINE_NAVIGATION_MESSAGE = '신호가 없어 열지 못했어요. 신호가 잡히면 다시 눌러 주세요.';
 
@@ -168,7 +168,7 @@ export function useGoToList(): (href: string) => void {
   const insideList = useContext(InsideListContext);
   return useCallback(
     (href) => {
-      if (insideList) replaceInPlace(href);
+      if (insideList) replaceInPlace(listHrefFrom(window.location.href, href));
       else router.replace(href);
     },
     [insideList, router],

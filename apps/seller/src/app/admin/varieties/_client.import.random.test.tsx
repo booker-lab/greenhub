@@ -49,6 +49,13 @@ function collect(node: ReactNode): ReactElement<Props>[] {
   const element = node as ReactElement<Props>;
   return [element, ...collect(element.props.action), ...collect(element.props.children)];
 }
+/** 요소 안의 글. 안내가 상자 부품 안에 있어도 읽는다. */
+function textOf(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  if (!node || typeof node !== 'object' || !('props' in node)) return '';
+  return textOf((node as ReactElement<Props>).props.children);
+}
 function draw() {
   const elements = collect(harness.render(() => AdminVarietiesClient()));
   const props = <T,>(type: unknown) => elements.find((el) => el.type === type)?.props as T;
@@ -71,7 +78,7 @@ function draw() {
     }>(VarietiesTable),
     notice: props<{ done: unknown; onUndo: () => void; disabled: boolean }>(VarietyPackageNotice),
     dialog: props<{ opened: boolean; onConfirm: () => void; onClose: () => void }>(ConfirmModal),
-    alert: [elements.find((el) => el.props.role === 'alert')?.props.children].flat().join(''),
+    alert: textOf(elements.find((el) => el.props.role === 'alert')?.props.children),
     button: props<{ onPick: (file: File) => Promise<void>; disabled: boolean }>(DetailPackageFileButton),
   };
 }

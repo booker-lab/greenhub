@@ -9,6 +9,7 @@ import {
   DialogPortal,
   DialogTitle,
 } from '@greenhub/ui/components/dialog';
+import { cn } from '@greenhub/ui/lib/utils';
 import { useRef, useState } from 'react';
 import { useFormStatus } from 'react-dom';
 import {
@@ -16,7 +17,16 @@ import {
   usePendingPhotoCount,
 } from '@/app/board/[orderId]/photo/pending-photo-client';
 import { AppButton } from '@/components/app-button';
-import { text } from '@/components/look';
+import {
+  dialogActions,
+  dialogBody,
+  dialogHeader,
+  dialogPopup,
+  dialogTitle,
+  text,
+} from '@/components/look';
+import { clearDeliveryOrder } from '@/lib/delivery-order';
+import { clearDeliverySheet } from '@/lib/delivery-sheet/browser';
 import { type ActiveDeliverySummary, logoutConfirmMessage } from '@/lib/logout-confirm';
 
 /**
@@ -35,7 +45,7 @@ function LogoutSubmitButton({
     <AppButton
       type={confirmMessage ? 'button' : 'submit'}
       fullWidth
-      tone="default"
+      tone="card"
       size="md"
       loading={pending}
       disabled={pending}
@@ -51,7 +61,8 @@ function LogoutSubmitButton({
  * 같은 server action을 제출한다. 사진 대기열을 아직 읽지 못했거나 읽기에 실패해도 묻는다. 확인 문구가 없으면(올리지
  * 못한 사진이 없고, 주문이 없거나 수를 모름) 바로 제출한다.
  *
- * 로그아웃은 이 기기의 사진 업로드 대기열을 지운다(세션 만료로 끝난 로그아웃은 지우지 않는다).
+ * 로그아웃은 이 기기의 사진 업로드 대기열·배송표·배송 순서를 지운다(세션 만료로 끝난 로그아웃은 배송표만
+ * 지운다, delivery-sheet-keeper.tsx).
  * 확인 창에서는 지운 뒤 제출하고, 바로 제출할 때는 제출과 함께 지운다.
  */
 export function LogoutButton({
@@ -72,6 +83,8 @@ export function LogoutButton({
       action={action}
       onSubmit={() => {
         void clearPendingPhotoQueue();
+        void clearDeliverySheet();
+        clearDeliveryOrder();
       }}
     >
       <LogoutSubmitButton confirmMessage={confirmMessage} onOpenConfirm={() => setOpened(true)} />
@@ -82,25 +95,26 @@ export function LogoutButton({
             <DialogOverlay className="z-[200]" />
             <DialogPopup
               data-slot="dialog-content"
-              className="fixed inset-0 z-[200] m-auto flex h-fit w-[min(400px,90vw)] flex-col rounded-lg bg-background text-ui-ink shadow-[0_1px_3px_rgba(0,0,0,0.05),rgba(0,0,0,0.05)_0_36px_28px_-7px,rgba(0,0,0,0.04)_0_17px_17px_-7px] outline-none"
+              className={cn('fixed inset-0 z-[200]', dialogPopup)}
             >
-              <DialogHeader>
-                <DialogTitle className="m-0 p-0 text-ui-ink">로그아웃</DialogTitle>
+              <DialogHeader className={dialogHeader}>
+                <DialogTitle className={dialogTitle}>로그아웃</DialogTitle>
               </DialogHeader>
-              <DialogBody>
+              <DialogBody className={dialogBody}>
                 <div className="flex flex-col gap-4">
-                  <p className={text}>{confirmMessage}</p>
-                  <div className="flex flex-wrap items-center justify-end gap-4">
-                    <AppButton tone="default" onClick={() => setOpened(false)}>
+                  <p className={cn(text, '[word-break:keep-all]')}>{confirmMessage}</p>
+                  <div className={dialogActions}>
+                    <AppButton tone="default" size="md" onClick={() => setOpened(false)}>
                       취소
                     </AppButton>
                     <AppButton
                       tone="red"
+                      size="md"
                       onClick={() => {
                         setOpened(false);
-                        // 올리지 못한 사진을 먼저 지우고 로그아웃을 제출한다.
-                        void clearPendingPhotoQueue().finally(() =>
-                          formRef.current?.requestSubmit(),
+                        // 올리지 못한 사진과 배송표를 먼저 지우고 로그아웃을 제출한다.
+                        void Promise.all([clearPendingPhotoQueue(), clearDeliverySheet()]).finally(
+                          () => formRef.current?.requestSubmit(),
                         );
                       }}
                     >

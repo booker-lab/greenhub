@@ -4,11 +4,13 @@ import type { Variety } from '@greenhub/shared';
 import { useEffect, useRef, useState } from 'react';
 import { notify } from '@/components/AppToaster';
 import { DetailPackageFileButton } from '@/components/DetailPackageFileButton';
+import { ProblemBox } from '@/components/StateViews';
 import { useLeaveGuard } from '@/components/useLeaveGuard';
 import { useAdminList } from '@/hooks/useAdmin';
 import { ApiError, apiJson } from '@/lib/api';
 import { DETAIL_PACKAGE_FAILED_TITLE, DETAIL_PACKAGE_UNCHANGED } from '@/lib/detail-package-file';
 import { AdminPageHeader } from '../_components/adminList';
+import { RefreshButton } from '../_components/RefreshButton';
 import { VarietiesTable } from './_components/VarietiesTable';
 import { VarietyEditor } from './_components/VarietyEditor';
 import { VarietyPackageNotice } from './_components/VarietyPackageNotice';
@@ -18,10 +20,10 @@ import {
   hasUnsavedVarietyDogam,
   hasVarietyDogamEdits,
   toggleVarietyOccasion,
-  validateVarietyDogam,
-  withSavedVarietyDogam,
   type VarietyDogamForm,
   type VarietyDogamUndo,
+  validateVarietyDogam,
+  withSavedVarietyDogam,
 } from './_lib';
 import { useVarietyPackageImport } from './_useVarietyPackageImport';
 
@@ -139,14 +141,10 @@ export default function AdminVarietiesClient() {
     setSaveError(null);
     try {
       // 도감 칸만 보낸다(다른 품종 속성은 건드리지 않는다). careGuide는 세 칸을 함께 보내 통째로 바뀐다.
-      const saved = await apiJson<Variety>(
-        `/varieties/${encodeURIComponent(selected.id)}`,
-        token,
-        {
-          method: 'PATCH',
-          body: JSON.stringify(validated.payload),
-        },
-      );
+      const saved = await apiJson<Variety>(`/varieties/${encodeURIComponent(selected.id)}`, token, {
+        method: 'PATCH',
+        body: JSON.stringify(validated.payload),
+      });
       const list = listedRef.current;
       setLastSaved((last) => ({
         list,
@@ -193,22 +191,24 @@ export default function AdminVarietiesClient() {
         title="품종 도감"
         subline="품종마다 한 번 쓰는 소개·키우는 법·이럴 때 좋아요입니다. 저장한 내용은 같은 품종을 쓰는 상품의 고객 상세페이지에 함께 보입니다."
         action={
-          <DetailPackageFileButton
-            onPick={detailPackage.pick}
-            disabled={loading || error !== null || saving || detailPackage.reading}
-            label={detailPackage.reading ? '파일 읽는 중' : '상세페이지 파일 불러오기'}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <DetailPackageFileButton
+              onPick={detailPackage.pick}
+              disabled={loading || error !== null || saving || detailPackage.reading}
+              label={detailPackage.reading ? '파일 읽는 중' : '상세페이지 파일 불러오기'}
+            />
+            <RefreshButton loading={loading} onClick={reload} />
+          </div>
         }
       />
       {detailPackage.failure !== null && (
-        <p
-          role="alert"
-          className="m-0 mb-4 rounded-[8px] bg-[var(--color-danger-surface)] px-4 py-3 text-[15px] leading-[22px] text-foreground [overflow-wrap:anywhere] [word-break:keep-all]"
-        >
-          {DETAIL_PACKAGE_FAILED_TITLE}. {detailPackage.failure} {DETAIL_PACKAGE_UNCHANGED}
-        </p>
+        <div role="alert" className="mb-3">
+          <ProblemBox>
+            {DETAIL_PACKAGE_FAILED_TITLE}. {detailPackage.failure} {DETAIL_PACKAGE_UNCHANGED}
+          </ProblemBox>
+        </div>
       )}
-      <div className="grid grid-cols-1 gap-4 min-[1101px]:grid-cols-[minmax(240px,320px)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(240px,340px)_minmax(0,1fr)]">
         <section aria-label="품종 목록" className="min-w-0">
           <VarietiesTable
             varieties={varieties}
@@ -222,7 +222,7 @@ export default function AdminVarietiesClient() {
         <section
           ref={editorRef}
           aria-label="품종 도감 편집"
-          className="min-w-0 scroll-mt-16 border-t border-rule pt-4 min-[1101px]:border-t-0 min-[1101px]:border-l min-[1101px]:pt-0 min-[1101px]:pl-4"
+          className="min-w-0 scroll-mt-16 rounded-card bg-card p-[18px]"
         >
           <VarietyPackageNotice
             done={detailPackage.done}
@@ -249,9 +249,7 @@ export default function AdminVarietiesClient() {
               onSave={handleSave}
             />
           ) : (
-            <p className="m-0 text-[15px] leading-[22px] text-[var(--color-text-secondary)]">
-              목록에서 편집할 품종을 고르세요.
-            </p>
+            <p className="m-0 text-base text-muted-foreground">목록에서 편집할 품종을 고르세요.</p>
           )}
         </section>
       </div>

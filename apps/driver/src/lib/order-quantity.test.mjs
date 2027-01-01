@@ -63,7 +63,7 @@ test('목록 카드와 상세는 상품 줄을 우선하고 없으면 기존 표
     assert.match(source, /const itemLines = orderItemLines\(order\.items\)/);
     assert.match(source, /orderItemsLabel\(order\.productName, order\.quantity\)/);
   }
-  assert.match(cardSource, /itemLines\s*\?\s*itemLines\.map\(/);
+  assert.match(cardSource, /\(itemLines \?\? \(itemsText \? \[itemsText\] : \[\]\)\)\.map\(/);
   assert.match(
     detailSource,
     /itemLines \? \(\s*<ItemLines lines=\{itemLines\} \/>/,

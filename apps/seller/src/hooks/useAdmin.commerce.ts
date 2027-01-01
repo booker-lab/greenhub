@@ -9,29 +9,11 @@ import type { AdminOrder } from './useAdmin.types';
 
 // ── Orders ───────────────────────────────────────────────────────
 
-export function useAdminOrders(filters?: { storeId?: string; status?: string }) {
-  const {
-    items: orders,
-    hasMore,
-    loading,
-    loadingMore,
-    error,
-    moreError,
-    reload,
-    loadMore,
-    token,
-  } = useAdminPagedList<AdminOrder>(
-    (cursor) =>
-      withQuery('/admin/orders', {
-        storeId: filters?.storeId,
-        status: filters?.status,
-        cursor: cursor ?? undefined,
-      }),
-    'orders',
-    '주문 목록',
-    [filters?.storeId, filters?.status],
-  );
-
+/** 주문 환불 명령 — 주문 목록과 주문 검색이 함께 쓴다. reload는 명령 뒤 그 화면을 다시 읽는다. */
+export function useAdminOrderCommands(
+  token: string | undefined,
+  reload: () => Promise<string | null>,
+) {
   // 지급 완료 정산의 주문이면 응답의 회수 정보(recovery)를 함께 돌려준다(결정 ④).
   const forceRefund = async (
     orderId: string,
@@ -63,6 +45,34 @@ export function useAdminOrders(filters?: { storeId?: string; status?: string }) 
     );
     return { ...outcome, recovery: readRefundRecovery(body) };
   };
+
+  return { forceRefund, postDeliveryRefund };
+}
+
+export function useAdminOrders(filters?: { storeId?: string; status?: string }) {
+  const {
+    items: orders,
+    hasMore,
+    loading,
+    loadingMore,
+    error,
+    moreError,
+    reload,
+    loadMore,
+    token,
+  } = useAdminPagedList<AdminOrder>(
+    (cursor) =>
+      withQuery('/admin/orders', {
+        storeId: filters?.storeId,
+        status: filters?.status,
+        cursor: cursor ?? undefined,
+      }),
+    'orders',
+    '주문 목록',
+    [filters?.storeId, filters?.status],
+  );
+
+  const { forceRefund, postDeliveryRefund } = useAdminOrderCommands(token, reload);
 
   return {
     orders,

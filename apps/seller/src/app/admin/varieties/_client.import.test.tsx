@@ -43,6 +43,13 @@ function collect(node: ReactNode): ReactElement<Props>[] {
   const element = node as ReactElement<Props>;
   return [element, ...collect(element.props.action), ...collect(element.props.children)];
 }
+/** 요소 안의 글. 안내가 상자 부품 안에 있어도 읽는다. */
+function textOf(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  if (!node || typeof node !== 'object' || !('props' in node)) return '';
+  return textOf((node as ReactElement<Props>).props.children);
+}
 /** 화면을 그리고 그 안의 부품이 받은 값을 돌려준다. */
 const part = <T,>(type: unknown) => {
   const element = collect(harness.render(() => AdminVarietiesClient())).find((el) => el.type === type);
@@ -63,7 +70,7 @@ const dialog = () =>
 /** 화면에 보이는 불러오기 실패 안내 */
 const alertText = () => {
   const alert = collect(harness.render(() => AdminVarietiesClient())).find((el) => el.props.role === 'alert');
-  return [alert?.props.children].flat().join('');
+  return textOf(alert?.props.children);
 };
 const STOPPED = '다른 것을 고르는 동안 불러오기를 멈췄어요. 파일을 다시 골라 주세요.';
 /** 내용을 읽는 중에 멈춘 불러오기 */

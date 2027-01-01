@@ -1,4 +1,5 @@
 import type { GroupProductConfig, Order, OrderStatus } from '@greenhub/shared';
+import type { ChipTone } from '@/components/StatusChip';
 
 /** productId → groupProductConfig 스냅샷 (공동구매 주문 배송일 조인용) */
 export type GroupConfigMap = Record<string, Pick<GroupProductConfig, 'groupDeliveryDate'>>;
@@ -24,13 +25,35 @@ export const STATUS_GROUP_MAP: Record<OrderStatus, OrderGroup> = {
   CANCELLED: 'CANCELLED',
 };
 
-export const GROUP_TABS: { key: OrderGroup; label: string }[] = [
-  { key: 'ACTION_REQUIRED', label: '처리 필요' },
-  { key: 'WAITING', label: '대기 중' },
-  { key: 'IN_DELIVERY', label: '배송 중' },
-  { key: 'DONE', label: '완료' },
-  { key: 'CANCELLED', label: '취소' },
+/** 주문 목록이 보여 줄 범위. 탭(할 일·배송 중·끝난 주문)이거나, 필터·주소로 좁힌 상태 묶음 하나다. */
+export type OrderListTab = 'TODO' | 'IN_DELIVERY' | 'ENDED';
+export type OrderListScope = OrderGroup | OrderListTab;
+
+export const LIST_TABS: { key: OrderListTab; label: string; groups: readonly OrderGroup[] }[] = [
+  { key: 'TODO', label: '할 일', groups: ['ACTION_REQUIRED', 'WAITING'] },
+  { key: 'IN_DELIVERY', label: '배송 중', groups: ['IN_DELIVERY'] },
+  { key: 'ENDED', label: '끝난 주문', groups: ['DONE', 'CANCELLED'] },
 ];
+
+/** 이 범위가 어느 탭에 속하는지. */
+export function tabOfScope(scope: OrderListScope): OrderListTab {
+  const tab = LIST_TABS.find(({ key, groups }) => key === scope || groups.some((g) => g === scope));
+  return tab?.key ?? 'TODO';
+}
+
+export function scopeIncludesGroup(scope: OrderListScope, group: OrderGroup): boolean {
+  if (scope === group) return true;
+  return LIST_TABS.find(({ key }) => key === scope)?.groups.includes(group) ?? false;
+}
+
+/** 필터·켜진 조건·오늘 화면에 쓰는 상태 묶음 이름. */
+export const GROUP_LABEL: Record<OrderGroup, string> = {
+  ACTION_REQUIRED: '확인 필요',
+  WAITING: '준비 중',
+  IN_DELIVERY: '배송 중',
+  DONE: '완료',
+  CANCELLED: '취소',
+};
 
 export const IN_DELIVERY_SUBFILTERS: {
   key: 'ALL' | 'DELIVERING' | 'HUB_ARRIVED';
@@ -57,20 +80,17 @@ export const STATUS_LABEL: Record<OrderStatus, string> = {
   CLOSED_UNDELIVERED: '고객 사유 종결',
 };
 
-/**
- * 주문 상태 점 + 글자 색(2026-11-01 사용자 결정, design-direction §5 "부딪히는 것" 3번).
- * 문제=빨강(배송 보류), 끝남=회색(취소·결제 대기·완료), 나머지 검정. 이전의 상태 배지 면·카드 왼쪽 4px 띠를 대신한다.
- */
-export const STATUS_TONE: Record<OrderStatus, 'default' | 'problem' | 'done'> = {
-  ACCEPTED: 'default',
-  CONFIRMED: 'default',
-  RECRUITING: 'default',
+/** 주문 상태 칩 색(ui-redesign-plan.md §5.1). */
+export const STATUS_CHIP: Record<OrderStatus, ChipTone> = {
+  ACCEPTED: 'paid',
+  CONFIRMED: 'paid',
+  RECRUITING: 'prep',
+  PREPARING: 'prep',
   DELIVERY_HELD: 'problem',
-  PREPARING: 'default',
-  DELIVERING: 'default',
-  HUB_ARRIVED: 'default',
-  CANCELLED: 'done',
+  DELIVERING: 'go',
+  HUB_ARRIVED: 'go',
   PENDING: 'done',
+  CANCELLED: 'done',
   DELIVERED: 'done',
   PICKED_UP: 'done',
   REVIEWED: 'done',
@@ -100,10 +120,10 @@ export const DATE_PRESETS: { key: DateRangePreset; label: string }[] = [
   { key: 'custom', label: '직접 입력' },
 ];
 
-/** 아카이브 탭(완료·취소)은 `createdAt`, 그 외 활성 탭은 `requestedDeliveryDate` 기준 */
-const ARCHIVE_TABS = new Set<OrderGroup>(['DONE', 'CANCELLED']);
+/** 아카이브 범위(끝난 주문·완료·취소)은 `createdAt`, 그 외 활성 탭은 `requestedDeliveryDate` 기준 */
+const ARCHIVE_TABS = new Set<OrderListScope>(['ENDED', 'DONE', 'CANCELLED']);
 
-export function isArchiveTab(tab: OrderGroup): boolean {
+export function isArchiveTab(tab: OrderListScope): boolean {
   return ARCHIVE_TABS.has(tab);
 }
 
@@ -126,7 +146,7 @@ function endOfDay(d: Date): Date {
  */
 export function getOrderDate(
   order: Order,
-  tab: OrderGroup,
+  tab: OrderListScope,
   groupConfigMap?: GroupConfigMap,
 ): Date | null {
   let raw: string | null | undefined;
@@ -148,7 +168,7 @@ export function getOrderDate(
  */
 export function getDateRange(
   preset: DateRangePreset,
-  tab: OrderGroup,
+  tab: OrderListScope,
   customFrom = '',
   customTo = '',
 ): { from: Date; to: Date } | null {
@@ -217,7 +237,7 @@ export interface GroupHeaderMeta {
  */
 export function groupOrdersByDate(
   orders: Order[],
-  tab: OrderGroup,
+  tab: OrderListScope,
   groupConfigMap?: GroupConfigMap,
 ): DateGroup[] {
   const archive = isArchiveTab(tab);

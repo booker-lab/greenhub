@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from '@greenhub/ui/components/dialog';
 import { Button } from '../../../../components/Button';
+import { ADMIN_CONTROLS, ADMIN_DIALOG_CLOSE } from '../../_components/adminList';
 
 interface ActiveDeliveryNoticeProps {
   /** 안내 문구. null이면 닫혀 있다. */
@@ -24,22 +25,15 @@ export function ActiveDeliveryNotice({ message, onClose }: ActiveDeliveryNoticeP
         if (!open) onClose();
       }}
     >
-      <DialogContent>
+      <DialogContent className={`rounded-[22px] ${ADMIN_DIALOG_CLOSE} ${ADMIN_CONTROLS}`}>
         <DialogHeader>
-          <DialogTitle className="leading-[1.55] font-bold">
+          <DialogTitle className="text-[20px] leading-[1.35] font-extrabold tracking-[-0.03em] break-keep">
             배송 중인 주문을 확인해 주세요
           </DialogTitle>
         </DialogHeader>
         <DialogBody>
           <div className="flex flex-col gap-4">
-            <p
-              className="m-0 p-0 text-base"
-              style={{
-                fontSize: 'var(--font-size-sm)',
-                color: 'var(--color-text-secondary)',
-                whiteSpace: 'pre-line',
-              }}
-            >
+            <p className="m-0 text-sm break-keep whitespace-pre-line text-muted-foreground">
               {message}
             </p>
             <Button onClick={onClose} className="w-full">

@@ -36,20 +36,20 @@ test.describe('셀러 정산 관리 — 인증', () => {
     await expect(page.locator('text=정산 관리')).toBeVisible({ timeout: 10_000 });
   });
 
-  test('탭 3개 렌더링 (일별 요약·기간별 조회·주문별 상세)', async ({ page }) => {
+  test('탭 3개 렌더링 (요약·기간별 조회·주문별 상세)', async ({ page }) => {
     await page.goto(`${BASE}/settlements`);
     await expect(page.locator('text=정산 관리')).toBeVisible({ timeout: 10_000 });
-    for (const label of ['일별 요약', '기간별 조회', '주문별 상세']) {
-      await expect(page.locator(`text=${label}`)).toBeVisible();
+    for (const label of ['요약', '기간별 조회', '주문별 상세']) {
+      await expect(page.getByRole('button', { name: label, exact: true })).toBeVisible();
     }
   });
 
   // ── G3: 일별 날짜 선택기 ──────────────────────────────────────────────────
 
-  test('G3 — 일별 요약 탭에 날짜 선택기(date input) 렌더링', async ({ page }) => {
+  test('G3 — 요약 탭에 날짜 선택기(date input) 렌더링', async ({ page }) => {
     await page.goto(`${BASE}/settlements`);
     await expect(page.locator('text=정산 관리')).toBeVisible({ timeout: 10_000 });
-    await page.locator('text=일별 요약').click();
+    await page.getByRole('button', { name: '요약', exact: true }).click();
 
     // date input 존재 확인
     await expect(page.locator('input[type="date"]').first()).toBeVisible({ timeout: 5_000 });
@@ -58,7 +58,7 @@ test.describe('셀러 정산 관리 — 인증', () => {
   test('G3 — 날짜 선택기 max 값이 오늘 이하', async ({ page }) => {
     await page.goto(`${BASE}/settlements`);
     await expect(page.locator('text=정산 관리')).toBeVisible({ timeout: 10_000 });
-    await page.locator('text=일별 요약').click();
+    await page.getByRole('button', { name: '요약', exact: true }).click();
 
     const today = toDateStrKST(new Date());
     const maxAttr = await page.locator('input[type="date"]').first().getAttribute('max');
@@ -71,7 +71,7 @@ test.describe('셀러 정산 관리 — 인증', () => {
 
     await page.goto(`${BASE}/settlements`);
     await expect(page.locator('text=정산 관리')).toBeVisible({ timeout: 10_000 });
-    await page.locator('text=일별 요약').click();
+    await page.getByRole('button', { name: '요약', exact: true }).click();
 
     const yesterday = toDateStrKST(new Date(Date.now() - 86400000));
     await page.locator('input[type="date"]').first().fill(yesterday);
@@ -83,7 +83,7 @@ test.describe('셀러 정산 관리 — 인증', () => {
   test('G3 — 날짜 변경 후 날짜 레이블 갱신', async ({ page }) => {
     await page.goto(`${BASE}/settlements`);
     await expect(page.locator('text=정산 관리')).toBeVisible({ timeout: 10_000 });
-    await page.locator('text=일별 요약').click();
+    await page.getByRole('button', { name: '요약', exact: true }).click();
 
     // 어제 날짜로 변경
     const yesterdayStr = toDateStrKST(new Date(Date.now() - 86400000));
@@ -106,8 +106,8 @@ test.describe('셀러 정산 관리 — 인증', () => {
     await page.goto(`${BASE}/settlements`);
     await expect(page.locator('text=정산 관리')).toBeVisible({ timeout: 10_000 });
 
-    for (const label of ['기간별 조회', '주문별 상세', '일별 요약']) {
-      await page.locator(`text=${label}`).click();
+    for (const label of ['기간별 조회', '주문별 상세', '요약']) {
+      await page.getByRole('button', { name: label, exact: true }).click();
       await page.waitForTimeout(500);
     }
 

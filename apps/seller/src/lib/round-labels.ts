@@ -50,10 +50,6 @@ const DELIVERED_STATUSES: ReadonlySet<OrderStatus> = new Set([
   'REVIEWED',
 ]);
 
-export function buildPackingListPath(storeId: string, roundId: string): string {
-  return `/stores/${encodeURIComponent(storeId)}/orders/packing-list?roundId=${encodeURIComponent(roundId)}`;
-}
-
 /** 주문번호 끝 네 자리. 주문번호가 없는 주문은 id 끝을 쓴다. */
 export function orderTailOf(row: Pick<RoundPackingRow, 'orderId' | 'orderNumber'>): string {
   return `주문 ${(row.orderNumber ?? row.orderId).slice(-4).toUpperCase()}`;

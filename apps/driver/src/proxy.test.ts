@@ -200,6 +200,13 @@ describe('기사 proxy 첫 화면 세션 전달', () => {
     }
   });
 
+  it('신호가 없을 때 대신 보일 배송표 화면에는 로그인한 기사의 세션을 넣지 않는다(휴대폰에 미리 받아 두는 문서다)', async () => {
+    state.session = driverSession;
+    const response = await run('/offline-sheet', { [INITIAL_SESSION_HEADER]: forged });
+    expect(response.status).toBe(200);
+    expect(passedSession(response)).toBeNull();
+  });
+
   it('공개 경로에서는 세션을 넘기지 않고 브라우저가 보낸 같은 이름의 헤더도 지운다', async () => {
     state.session = driverSession;
     const response = await run('/', { [INITIAL_SESSION_HEADER]: forged });

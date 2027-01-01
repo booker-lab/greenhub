@@ -4,12 +4,12 @@ import type { AdminHiddenReview } from '@greenhub/shared';
 import { notFound } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useCallback, useEffect, useState } from 'react';
-import { EmptyState, LoadingState } from '@/components/StateViews';
 import { describeListCap, readCappedList } from '@/hooks/useAdmin';
 import { ApiError, apiJson } from '@/lib/api';
 import { isFeatureOn } from '@/lib/features';
 import { AdminFetchError } from '../_components/AdminFetchError';
-import { AdminPageHeader } from '../_components/adminList';
+import { AdminListNotice, AdminPageHeader } from '../_components/adminList';
+import { RefreshButton } from '../_components/RefreshButton';
 import { HiddenReviewCard } from './_components/HiddenReviewCard';
 import { UnhideConfirmModal } from './_components/UnhideConfirmModal';
 
@@ -77,12 +77,12 @@ export default function AdminReviewsPage() {
     }
   };
 
-  // 머리는 어드민 공용 AdminPageHeader(h1 24px·휴대폰 22px, 아래 15px 설명 줄)로 다른 어드민 화면과 맞춘다(2026-11-20).
   return (
     <div>
       <AdminPageHeader
         title="숨긴 후기"
         subline="숨긴 후기는 고객 화면과 별점에서 빠져 있어요. 사유에 맞지 않게 숨긴 후기는 다시 보이게 해 주세요."
+        action={<RefreshButton loading={items === null && !loadFailed} onClick={load} />}
       />
       <div className="flex flex-col gap-3">
         {loadFailed ? (
@@ -92,18 +92,15 @@ export default function AdminReviewsPage() {
             onRetry={load}
           />
         ) : items === null ? (
-          <LoadingState />
+          <AdminListNotice>불러오는 중...</AdminListNotice>
         ) : items.length === 0 ? (
-          <EmptyState text="숨긴 후기가 없어요" />
+          <AdminListNotice>숨긴 후기가 없어요</AdminListNotice>
         ) : (
           <>
             {cap !== null && (
-              <p className="m-0 p-0 text-xs" style={{ color: 'var(--color-text-secondary)' }}>
-                {describeListCap(cap)}
-              </p>
+              <p className="m-0 px-1 text-xs text-muted-foreground">{describeListCap(cap)}</p>
             )}
-            {/* 행 사이 여백 없이 1px 선으로 나눈 줄 목록(어드민 목록 규칙). */}
-            <div>
+            <div className="flex flex-col gap-3">
               {items.map((review) => (
                 <HiddenReviewCard
                   key={review.id}

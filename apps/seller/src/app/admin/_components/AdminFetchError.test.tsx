@@ -6,6 +6,14 @@ import { AdminFetchError } from './AdminFetchError';
 // 후기·입점문의 화면은 '@/' alias를 써서 vitest에서 직접 import할 수 없다.
 // 실패 화면 자체는 컴포넌트로, 화면 배선은 소스로 고정한다.
 
+/** 함수 컴포넌트는 호출해 그린 결과를 본다(DOM 불필요). 단추(Button)는 onClick을 확인하므로 펼치지 않는다. */
+function expand(element: ReactElement<Node>): ReactNode {
+  if (typeof element.type === 'function' && !element.props.onClick) {
+    return (element.type as (props: Node) => ReactNode)(element.props);
+  }
+  return element.props.children;
+}
+
 interface Node {
   children?: ReactNode;
   onClick?: unknown;
@@ -20,7 +28,7 @@ function textsOf(node: ReactNode): string[] {
   const visit = (current: ReactNode): void => {
     if (typeof current === 'string') out.push(current);
     else if (Array.isArray(current)) for (const child of current) visit(child);
-    else if (isElement(current)) visit(current.props.children);
+    else if (isElement(current)) visit(expand(current));
   };
   visit(node);
   return out;
@@ -33,7 +41,7 @@ function clickHandlers(node: ReactNode): Array<() => void> {
     else if (isElement(current)) {
       if (typeof current.props.onClick === 'function')
         out.push(current.props.onClick as () => void);
-      visit(current.props.children);
+      visit(expand(current));
     }
   };
   visit(node);

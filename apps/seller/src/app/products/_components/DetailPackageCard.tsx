@@ -4,9 +4,11 @@ import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/ale
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import { useState } from 'react';
+import { useFirebaseReady } from '@/app/providers';
 import { Button } from '../../../components/Button';
 import { ConfirmModal } from '../../../components/ConfirmModal';
 import { DetailPackageFileButton } from '../../../components/DetailPackageFileButton';
+import { HINT, INNER_BOX } from '../../../components/form-parts';
 import { copyText } from '../../../lib/clipboard';
 import {
   DETAIL_PACKAGE_FAILED_TITLE,
@@ -15,15 +17,15 @@ import {
 import { FieldCard } from './FormPrimitives';
 import type { DetailPackageImport } from './useDetailPackageImport';
 
-const TEXT = 'm-0 p-0 text-sm [overflow-wrap:anywhere]';
-const SUB = `${TEXT} text-[var(--color-text-secondary)]`;
+const TEXT = 'm-0 text-sm break-keep [overflow-wrap:anywhere]';
+const SUB = `${HINT} [overflow-wrap:anywhere]`;
 const STEP_LABEL = { reading: '파일 읽는 중', uploading: '사진 올리는 중' } as const;
 
 /** 회차 화면에 붙여 넣을 한마디. 상품에는 저장되지 않는다. */
 function RoundNote({ text }: { text: string }) {
   const [result, setResult] = useState<'copied' | 'failed' | null>(null);
   return (
-    <div className="flex flex-col gap-2 rounded-xl bg-[var(--color-surface-muted)] p-3">
+    <div className={`${INNER_BOX} flex w-full flex-col gap-2`}>
       <p className={SUB}>
         이번 회차 한마디는 회차에 들어가요. 복사해서 회차 화면의 이 상품 칸에 붙여 넣어 주세요.
       </p>
@@ -31,7 +33,7 @@ function RoundNote({ text }: { text: string }) {
         <p className={TEXT}>{text}</p>
         <Button
           variant="outline-gray"
-          className="h-11 shrink-0"
+          className="h-11 shrink-0 rounded-[14px]"
           aria-label="이번 회차 한마디 복사"
           onClick={async () =>
             setResult((await copyText(text)) === 'failed' ? 'failed' : 'copied')
@@ -48,8 +50,10 @@ function RoundNote({ text }: { text: string }) {
   );
 }
 
-/** 상품 화면 맨 위의 상세페이지 파일 불러오기. 파일을 고르지 않으면 폼에 아무 영향이 없다. */
+/** 상품 등록과 상세페이지 채우기 화면의 상세페이지 파일 불러오기. 파일을 고르지 않으면 폼에 아무 영향이 없다. */
 export function DetailPackageCard({ detailPackage }: { detailPackage: DetailPackageImport }) {
+  // 사진을 올리는 데 필요한 Firebase 로그인을 미리 해 둔다. 화면에 사진 칸이 있는지에 기대지 않는다.
+  useFirebaseReady();
   const { data: session } = useSession();
   const { step, busy, failure, done, undone, asking } = detailPackage;
   return (
@@ -64,7 +68,7 @@ export function DetailPackageCard({ detailPackage }: { detailPackage: DetailPack
           label={step ? STEP_LABEL[step] : undefined}
         />
         {failure && (
-          <Alert variant="destructive" className="w-full">
+          <Alert variant="destructive" role="alert" className="w-full">
             <AlertTitle>{DETAIL_PACKAGE_FAILED_TITLE}</AlertTitle>
             <AlertDescription>
               <p className={TEXT}>
@@ -100,7 +104,7 @@ export function DetailPackageCard({ detailPackage }: { detailPackage: DetailPack
           <div className="flex w-full flex-col items-start gap-3">
             <Button
               variant="outline-gray"
-              className="h-11"
+              className="h-11 rounded-[14px]"
               disabled={busy}
               onClick={detailPackage.undo}
             >

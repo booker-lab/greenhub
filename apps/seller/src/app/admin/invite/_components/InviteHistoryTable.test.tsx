@@ -1,7 +1,15 @@
 import type { ComponentProps, ReactElement, ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminRowMenu, type AdminRowMenuItem } from '../../_components/adminList';
 import { InviteHistoryTable } from './InviteHistoryTable';
+
+// 1024px 이상은 표, 그보다 좁으면 카드 목록 하나만 그린다. 두 폭을 따로 확인한다.
+const wide = vi.hoisted(() => ({ value: true }));
+vi.mock('@/hooks/useIsWide', () => ({ useIsWide: () => wide.value }));
+const WIDTHS = [
+  ['표', true],
+  ['카드', false],
+] as const;
 
 type Props = ComponentProps<typeof InviteHistoryTable>;
 
@@ -113,7 +121,7 @@ function copyButtonsOf(tree: ReactNode): Array<ReactElement<CopyButtonProps>> {
     if (typeof props.token === 'string' && typeof props.onCopy === 'function') {
       out.push(current as unknown as ReactElement<CopyButtonProps>);
     }
-    visit(props.children);
+    visit(expandNode(current));
   };
   visit(tree);
   return out;
@@ -124,32 +132,34 @@ function expand(el: ReactElement<CopyButtonProps>): ReactNode {
   return (el.type as (p: CopyButtonProps) => ReactNode)(el.props);
 }
 
-describe('InviteHistoryTable 받는 사람 표시', () => {
-  it('받는 사람을 지정한 초대는 휴대폰 행과 데스크톱 행 모두에 이메일을 보여 준다', () => {
+describe.each(WIDTHS)('InviteHistoryTable 받는 사람 표시 — %s', (_name, isWide) => {
+  beforeEach(() => {
+    wide.value = isWide;
+  });
+
+  it('받는 사람을 지정한 초대는 이메일을 보여 준다', () => {
     const tree = InviteHistoryTable({
       ...baseProps,
       invites: [{ ...invite('test-invite-aaa'), recipientEmail: 'seller@example.com' }],
     });
-    expect(textsOf(tree).filter((t) => t.includes('seller@example.com'))).toHaveLength(2);
+    expect(textsOf(tree).filter((t) => t.includes('seller@example.com'))).toHaveLength(1);
   });
 
-  it('받는 사람이 없거나 필드가 없는 기존 초대는 휴대폰 행과 표 모두 미지정 안내를 둔다', () => {
+  it('받는 사람이 없거나 필드가 없는 기존 초대는 미지정 안내를 둔다', () => {
     const tree = InviteHistoryTable({
       ...baseProps,
       invites: [{ ...invite('test-invite-aaa'), recipientEmail: null }, invite('test-invite-bbb')],
     });
     const recipientTexts = textsOf(tree).filter((t) => t.includes('받는 사람'));
-    // 세 폭에서 보이는 정보를 맞춘다(2026-11-19): 휴대폰 행 2건 + 표 2건 모두 "받는 사람 지정 안 함".
-    expect(recipientTexts).toEqual([
-      '받는 사람 지정 안 함',
-      '받는 사람 지정 안 함',
-      '받는 사람 지정 안 함',
-      '받는 사람 지정 안 함',
-    ]);
+    expect(recipientTexts).toEqual(['받는 사람 지정 안 함', '받는 사람 지정 안 함']);
   });
 });
 
-describe('InviteHistoryTable read state', () => {
+describe.each(WIDTHS)('InviteHistoryTable read state — %s', (_name, isWide) => {
+  beforeEach(() => {
+    wide.value = isWide;
+  });
+
   it('loading은 로딩 UI를 표시한다', () => {
     const tree = InviteHistoryTable({ ...baseProps, loading: true });
     expect(textsOf(tree)).toContain('불러오는 중...');
@@ -199,19 +209,20 @@ describe('InviteHistoryTable read state', () => {
   });
 });
 
-describe('InviteHistoryTable 행별 토큰 복사', () => {
-  it('결과 행마다 휴대폰 행·데스크톱 표 양쪽에 복사 버튼을 노출한다', () => {
+describe.each(WIDTHS)('InviteHistoryTable 행별 토큰 복사 — %s', (_name, isWide) => {
+  beforeEach(() => {
+    wide.value = isWide;
+  });
+
+  it('결과 행마다 복사 버튼을 노출한다', () => {
     const tree = InviteHistoryTable({
       ...baseProps,
       invites: [invite('test-invite-aaa'), invite('test-invite-bbb')],
     });
     const buttons = copyButtonsOf(tree);
-    // 2행 × 2레이아웃(휴대폰 행 / 641px 이상 표)
-    expect(buttons).toHaveLength(4);
+    expect(buttons).toHaveLength(2);
     expect(buttons.map((b) => b.props.token).sort()).toEqual([
       'test-invite-aaa',
-      'test-invite-aaa',
-      'test-invite-bbb',
       'test-invite-bbb',
     ]);
   });
@@ -230,8 +241,6 @@ describe('InviteHistoryTable 행별 토큰 복사', () => {
     }
     expect(onCopy.mock.calls.map(([token]) => token).sort()).toEqual([
       'test-invite-aaa',
-      'test-invite-aaa',
-      'test-invite-bbb',
       'test-invite-bbb',
     ]);
   });
@@ -243,7 +252,7 @@ describe('InviteHistoryTable 행별 토큰 복사', () => {
       usedBy: 'seller-test',
     };
     const tree = InviteHistoryTable({ ...baseProps, invites: [used] });
-    expect(copyButtonsOf(tree)).toHaveLength(2);
+    expect(copyButtonsOf(tree)).toHaveLength(1);
   });
 
   it('copiedToken과 일치하는 행만 복사됨! 피드백을 표시한다', () => {
@@ -318,7 +327,11 @@ function revokeMenusOf(tree: ReactNode): RowMenuProps[] {
   return rowMenusOf(tree).filter((menu) => menu.items.some((item) => item.label === '초대 취소…'));
 }
 
-describe('InviteHistoryTable 초대 취소', () => {
+describe.each(WIDTHS)('InviteHistoryTable 초대 취소 — %s', (_name, isWide) => {
+  beforeEach(() => {
+    wide.value = isWide;
+  });
+
   const revoked = {
     ...invite('test-invite-revoked'),
     revokedAt: '2026-09-02T00:00:00.000Z',
@@ -337,18 +350,15 @@ describe('InviteHistoryTable 초대 취소', () => {
     expect(texts).not.toContain('유효');
   });
 
-  it('⋮ 초대 취소…는 유효 행에만 휴대폰·데스크톱 양쪽에 노출한다', () => {
+  it('⋮ 초대 취소…는 유효 행에만 노출한다', () => {
     const tree = InviteHistoryTable({
       ...baseProps,
       invites: [invite('test-invite-aaa'), revoked, used, expired],
     });
-    expect(revokeMenusOf(tree).map((menu) => menu.label)).toEqual([
-      '초대 test-invite-aaa',
-      '초대 test-invite-aaa',
-    ]);
+    expect(revokeMenusOf(tree).map((menu) => menu.label)).toEqual(['초대 test-invite-aaa']);
     // 유효하지 않은 행의 ⋮ 메뉴는 항목이 없다(빈 자리만 둔다).
     const others = rowMenusOf(tree).filter((menu) => menu.label !== '초대 test-invite-aaa');
-    expect(others).toHaveLength(6);
+    expect(others).toHaveLength(3);
     for (const menu of others) expect(menu.items).toHaveLength(0);
   });
 
@@ -360,13 +370,13 @@ describe('InviteHistoryTable 초대 취소', () => {
       invites: [invite('test-invite-aaa')],
     });
     const menus = revokeMenusOf(tree);
-    expect(menus).toHaveLength(2);
+    expect(menus).toHaveLength(1);
     for (const menu of menus) {
       // AdminRowMenu는 label로 "초대 test-invite-aaa 동작 더 보기" 접근 가능한 이름을 만든다.
       expect(menu.label).toBe('초대 test-invite-aaa');
       menu.items.find((item) => item.label === '초대 취소…')?.onSelect();
     }
-    expect(onRevoke.mock.calls).toEqual([['test-invite-aaa'], ['test-invite-aaa']]);
+    expect(onRevoke.mock.calls).toEqual([['test-invite-aaa']]);
   });
 
   it('취소 처리 중에는 모든 초대 취소…를 잠그고 처리 중인 행만 취소 중으로 표시한다', () => {
@@ -376,17 +386,14 @@ describe('InviteHistoryTable 초대 취소', () => {
       invites: [invite('test-invite-aaa'), invite('test-invite-bbb')],
     });
     expect(revokeMenusOf(tree)).toHaveLength(0);
-    // 처리 중인 행은 ⋮ 대신 "취소 중…" 글자(휴대폰·데스크톱 각 1개), 다른 행은 빈 ⋮ 자리.
-    expect(textsOf(tree).filter((t) => t === '취소 중…')).toHaveLength(2);
+    // 처리 중인 행은 ⋮ 대신 "취소 중…" 글자, 다른 행은 빈 ⋮ 자리.
+    expect(textsOf(tree).filter((t) => t === '취소 중…')).toHaveLength(1);
     const menus = rowMenusOf(tree);
-    expect(menus.map((menu) => menu.label)).toEqual([
-      '초대 test-invite-bbb',
-      '초대 test-invite-bbb',
-    ]);
+    expect(menus.map((menu) => menu.label)).toEqual(['초대 test-invite-bbb']);
     for (const menu of menus) expect(menu.items).toHaveLength(0);
   });
 
   it('취소된 토큰에도 복사 버튼은 유지한다', () => {
-    expect(copyButtonsOf(InviteHistoryTable({ ...baseProps, invites: [revoked] }))).toHaveLength(2);
+    expect(copyButtonsOf(InviteHistoryTable({ ...baseProps, invites: [revoked] }))).toHaveLength(1);
   });
 });

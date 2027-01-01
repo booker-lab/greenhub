@@ -1,15 +1,10 @@
 import type { AdminHiddenReview } from '@greenhub/shared';
+import { Button } from '../../../../components/Button';
 import { hiddenReasonLabel, MODERATOR_LABEL } from '../../../reactions/_lib';
 import { formatAdminDate } from '../../_components/adminFormat';
-import { ADMIN_TEXT_ACTION } from '../../_components/adminList';
 
 // 관리자 콘솔 숨긴 후기 한 건: 가게·상품·별점·내용·사유·설명·숨긴 사람/시각과 숨김 해제 버튼.
-
-// 어드민 목록 규칙(design-direction.md §5): 그림자 없는 줄 목록 한 행, 날짜는 어드민 형식(2026-10-03),
-// 이 화면의 단 하나뿐인 동작 "숨김 해제"는 검정 밑줄 글자 버튼. 글자 크기는 Mantine Text 값을 그대로 둔다.
-const TEXT = 'm-0 p-0 text-base';
-const TEXT_SM = 'm-0 p-0 text-sm';
-const SECONDARY = { color: 'var(--color-text-secondary)' };
+// 날짜는 어드민 형식(2026-10-03)이다.
 
 /** 별점을 숫자와 함께 보여 준다(예: ★4/5). 별만 반복하면 1점과 2점을 한눈에 구분하기 어렵다. */
 export const ratingLabel = (rating: number) => `★${rating}/5`;
@@ -37,37 +32,28 @@ export interface HiddenReviewCardProps {
 export function HiddenReviewCard({ review, busy, error, onUnhide }: HiddenReviewCardProps) {
   const reason = hiddenReasonLabel(review) ?? '사유 없음';
   return (
-    <div className="block border-b border-rule py-3 [word-break:keep-all]">
+    <div className="block rounded-card bg-card p-[18px] break-keep">
       <div className="flex flex-row flex-nowrap items-start justify-between gap-4">
-        <div className="flex flex-col gap-0">
-          <p className={`${TEXT} font-bold`}>{review.storeName ?? review.storeId}</p>
-          <p className={TEXT_SM} style={SECONDARY}>
-            {review.productName ?? '삭제된 상품'}
-          </p>
+        <div className="flex min-w-0 flex-col gap-0">
+          <p className="m-0 text-base font-bold">{review.storeName ?? review.storeId}</p>
+          <p className="m-0 text-sm text-muted-foreground">{review.productName ?? '삭제된 상품'}</p>
         </div>
-        <p className={TEXT_SM} style={{ ...SECONDARY, flexShrink: 0 }}>
+        <p className="m-0 shrink-0 text-sm text-muted-foreground">
           {[review.authorName, formatAdminDate(review.createdAt)].filter(Boolean).join(' · ')}
         </p>
       </div>
       {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: Mantine Text(p)에 붙어 있던 별점 읽기 이름을 그대로 둔다. */}
       <p
-        className={`${TEXT} mt-1.5 font-bold`}
-        style={SECONDARY}
+        className="m-0 mt-1.5 text-base font-bold text-muted-foreground"
         aria-label={`별점 5점 중 ${review.rating}점`}
       >
         {ratingLabel(review.rating)}
       </p>
-      <p
-        className={`${TEXT_SM} mt-0.5`}
-        style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
-      >
+      <p className="m-0 mt-0.5 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
         {review.text}
       </p>
       {review.photoUrls && review.photoUrls.length > 0 && (
-        <div
-          className="mt-1.5 flex flex-row flex-nowrap items-center justify-start gap-1.5"
-          style={{ overflowX: 'auto' }}
-        >
+        <div className="mt-1.5 flex flex-row flex-nowrap items-center justify-start gap-1.5 overflow-x-auto">
           {review.photoUrls.map((url, index) => (
             <a key={url} href={url} target="_blank" rel="noopener noreferrer">
               {/* biome-ignore lint/performance/noImgElement: 한 시간짜리 서명 URL이라 next/image 최적화 대상이 아니다. */}
@@ -77,30 +63,26 @@ export function HiddenReviewCard({ review, busy, error, onUnhide }: HiddenReview
                 loading="lazy"
                 width={64}
                 height={64}
-                style={{ borderRadius: 8, height: 64, objectFit: 'cover', width: 64 }}
+                className="size-16 rounded-[14px] object-cover"
               />
             </a>
           ))}
         </div>
       )}
-      <div className="mt-2 flex flex-col gap-0">
-        <p className={`${TEXT_SM} font-bold`}>사유: {reason}</p>
+      <div className="mt-2 flex flex-col gap-0 text-sm">
+        <p className="m-0 font-bold">사유: {reason}</p>
         {review.hiddenNote && (
-          <p className={TEXT_SM} style={SECONDARY}>
-            설명: {review.hiddenNote}
-          </p>
+          <p className="m-0 text-muted-foreground">설명: {review.hiddenNote}</p>
         )}
-        <p className={TEXT_SM} style={SECONDARY}>
-          {adminHiddenSummary(review)}
-        </p>
+        <p className="m-0 text-muted-foreground">{adminHiddenSummary(review)}</p>
       </div>
-      <div className="flex flex-row flex-wrap items-center justify-end gap-4">
-        <button type="button" onClick={onUnhide} disabled={busy} className={ADMIN_TEXT_ACTION}>
+      <div className="mt-3 flex flex-row flex-wrap items-center justify-end gap-4">
+        <Button variant="light" onClick={onUnhide} disabled={busy}>
           {busy ? '처리 중…' : '숨김 해제'}
-        </button>
+        </Button>
       </div>
       {error && (
-        <p role="alert" className={`${TEXT_SM} mt-1.5`} style={{ color: 'var(--color-danger)' }}>
+        <p role="alert" className="m-0 mt-1.5 text-sm text-(--color-danger)">
           {error}
         </p>
       )}

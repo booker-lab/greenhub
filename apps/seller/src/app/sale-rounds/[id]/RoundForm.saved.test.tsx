@@ -13,16 +13,16 @@ vi.mock('react', async (original) => ({
 }));
 vi.mock('next-auth/react', () => ({ useSession: () => ({ data: null }) }));
 vi.mock('@/hooks/useMarketPrices', () => ({ useMarketSummaries: () => ({ summaries: {} }) }));
+vi.mock('@/hooks/useVarieties', () => ({ useVarieties: () => ({ varieties: [] }) }));
 vi.mock('./RoundForm.sections', () => {
   const none = () => null;
   return {
     CarrotLinksSection: none,
-    DeliveryRegionSection: none,
+    ConditionsSection: none,
     FormSection: none,
-    LimitsSection: none,
     ProductsSection: none,
+    SavedRoundSections: none,
     ScheduleSection: none,
-    READ_ONLY_INPUT: '',
   };
 });
 

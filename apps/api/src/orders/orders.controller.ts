@@ -18,7 +18,11 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { CancelOrderDto } from './dto/cancel-order.dto';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { PickupCodeDto } from './dto/pickup-code.dto';
-import { QueryStoreOrdersDto, SearchStoreOrdersByPhoneDto } from './dto/query-orders.dto';
+import {
+  QueryStoreOrdersDto,
+  SearchStoreOrdersByPhoneDto,
+  SearchStoreOrdersDto,
+} from './dto/query-orders.dto';
 import {
   AttachDeliveryPhotoDto,
   CreateRedeliveryFeeDto,
@@ -74,6 +78,20 @@ export class OrdersController {
     @Body() dto: SearchStoreOrdersByPhoneDto,
   ) {
     return this.ordersService.getOrders(storeId, user, { phone: dto.phone });
+  }
+
+  // 판매자 주문 검색(전화번호·배송 주소). 두 값이 URL·접속 로그에 남지 않도록 본문으로 받고, 응답은 주문 목록과 같다.
+  // 위 phone-search는 이미 배포된 판매자 앱이 쓴다.
+  @Post('search')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(RolesGuard)
+  @Roles('seller', 'admin')
+  searchOrders(
+    @Param('storeId') storeId: string,
+    @CurrentUser() user: JwtPayload,
+    @Body() dto: SearchStoreOrdersDto,
+  ) {
+    return this.ordersService.getOrders(storeId, user, { search: dto.query });
   }
 
   @Post()

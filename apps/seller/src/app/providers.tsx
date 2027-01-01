@@ -13,6 +13,7 @@ import { createContext, useContext, useEffect, useMemo, useRef } from 'react';
 import { AppToaster } from '@/components/AppToaster';
 import { useFirebaseAuth } from '@/hooks/useFirebaseAuth';
 import { getApiBaseUrl } from '@/lib/api-base-url';
+import { claimRoundWork } from '@/lib/round-work';
 
 const FirebaseReadyContext = createContext<{ ready: boolean; request: () => void }>({
   ready: false,
@@ -122,6 +123,17 @@ function SessionAuthorityRecheck() {
   return null;
 }
 
+// 다른 계정으로 들어오면 이전 계정이 이 기기에 적어 둔 회차 메모(산 개수·포장 체크)를 지운다.
+// 전파가 약해 세션 확인이 한 번 실패한 것(비로그인으로 보임)만으로는 지우지 않는다.
+function RoundWorkOwner() {
+  const { data: session } = useSession();
+  const userId = session?.user?.id;
+  useEffect(() => {
+    if (userId) claimRoundWork(userId);
+  }, [userId]);
+  return null;
+}
+
 // session은 루트 layout이 넘긴 proxy 확인 세션이다. 있으면 첫 화면에서 /api/auth/session을 다시
 // 조회하지 않는다. 없으면(undefined) 예전처럼 SessionProvider가 직접 조회한다.
 export default function Providers({
@@ -136,6 +148,7 @@ export default function Providers({
       <SessionProvider session={session} refetchOnWindowFocus={false}>
         <SessionKeepAlive />
         <SessionAuthorityRecheck />
+        <RoundWorkOwner />
         <TokenErrorGuard>{children}</TokenErrorGuard>
       </SessionProvider>
     </AppToaster>

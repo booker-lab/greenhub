@@ -1,4 +1,4 @@
-import Image from 'next/image';
+import { AppIcon, CenterCard } from '@/components/CenterCard';
 import { POST_LOGIN_PARAM, shouldContinueAfterLogin } from '@/lib/admin-landing';
 import { safeCallbackPath } from '@/lib/login-callback';
 import { LoginForm } from './_form';
@@ -29,56 +29,21 @@ export default async function LoginPage({
     process.env.E2E_TEST === 'true' ||
     (process.env.GREENHUB_LOCAL_RUNTIME === 'true' && process.env.NODE_ENV !== 'production');
 
-  // ① 외형 유지(UI 교체 P4): Mantine Container size xs(최대 540px)·Paper(radius lg·p xl; 그림자는 ② D2로 걷음)·
-  // Stack(가운데·gap xs·mb xl)·Title order 2(줄 높이 1.35)·Text(m-0 p-0)와 같은 값.
   return (
-    <main
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: 'var(--frame)',
-        padding: '0 16px',
-      }}
-    >
-      <div className="mx-auto w-full max-w-[540px] px-4">
-        <div className="block rounded-[16px] bg-card p-8">
-          <div className="mb-8 flex flex-col items-center justify-start gap-2.5">
-            <Image
-              src="/icons/icon-192x192.png"
-              alt="그린러브 판매자 앱 아이콘"
-              width={64}
-              height={64}
-              style={{ borderRadius: 16, display: 'block' }}
-            />
-            <h2
-              className="m-0 leading-[1.35]"
-              style={{
-                fontFamily: 'var(--font-brand)',
-                fontSize: 30,
-                fontWeight: 800,
-                letterSpacing: '-0.01em',
-                color: 'var(--color-primary-dark)',
-              }}
-            >
-              Green Love
-            </h2>
-            <p
-              className="m-0 p-0 text-base"
-              style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}
-            >
-              판매자 계정으로 로그인하세요
-            </p>
-          </div>
-
-          <LoginForm
-            showCredentials={showCredentials}
-            callbackPath={callbackPath}
-            continueAfterLogin={continueAfterLogin}
-          />
-        </div>
+    <CenterCard>
+      <div className="mb-8 flex flex-col items-center gap-3 text-center">
+        <AppIcon />
+        <h2 className="m-0 font-brand text-[32px] leading-[1.3] font-extrabold text-(--nav-on-text)">
+          Green Love
+        </h2>
+        <p className="m-0 text-base text-muted-foreground">판매자 계정으로 로그인하세요</p>
       </div>
-    </main>
+
+      <LoginForm
+        showCredentials={showCredentials}
+        callbackPath={callbackPath}
+        continueAfterLogin={continueAfterLogin}
+      />
+    </CenterCard>
   );
 }

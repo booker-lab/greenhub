@@ -28,12 +28,21 @@ const useAdminSource = [
 ]
   .map((file) => readFileSync(new URL(`./${file}`, import.meta.url), 'utf8'))
   .join('\n');
-const ordersClient = readFileSync(new URL('../app/admin/orders/_client.tsx', import.meta.url), 'utf8');
+// 환불 결과 알림은 주문 목록과 주문 찾기가 함께 쓰는 useOrderRefunds가 소유한다.
+const ordersClient = [
+  '../app/admin/orders/_client.tsx',
+  '../app/admin/orders/_components/useOrderRefunds.tsx',
+]
+  .map((file) => readFileSync(new URL(file, import.meta.url), 'utf8'))
+  .join('\n');
 const settlementsClient = readFileSync(
   new URL('../app/admin/settlements/_client.tsx', import.meta.url),
   'utf8',
 );
-const usersClient = readFileSync(new URL('../app/admin/users/_client.tsx', import.meta.url), 'utf8');
+const usersClient = readFileSync(
+  new URL('../app/admin/users/_client.tsx', import.meta.url),
+  'utf8',
+);
 const driversClient = readFileSync(
   new URL('../app/admin/drivers/_client.tsx', import.meta.url),
   'utf8',
@@ -206,7 +215,9 @@ describe('8. settlement paid confirmed + reload failure same invariant', () => {
 describe('9. user/driver command consumers preserve reason', () => {
   it('rejected presentation은 서버 reason을 그대로 전달한다', () => {
     const rejected = { kind: 'rejected' as const, status: 400, message: '이미 정지된 계정입니다' };
-    expect(describeAdminCommandOutcome(rejected, '정지').message).toContain('이미 정지된 계정입니다');
+    expect(describeAdminCommandOutcome(rejected, '정지').message).toContain(
+      '이미 정지된 계정입니다',
+    );
     const approveRejected = {
       kind: 'rejected' as const,
       status: 404,
@@ -221,7 +232,9 @@ describe('9. user/driver command consumers preserve reason', () => {
     expect(usersClient).toContain('describeAdminCommandOutcome(outcome,');
     expect(usersClient).toContain('notify(');
     // 기존 ConfirmModal + reload 배선 유지
-    expect(usersClient).toMatch(/await toggleSuspend\(\s*pending\.userId,\s*!pending\.currentlySuspended,/);
+    expect(usersClient).toMatch(
+      /await toggleSuspend\(\s*pending\.userId,\s*!pending\.currentlySuspended,/,
+    );
     expect(usersClient).toContain('onConfirm={runPending}');
   });
 

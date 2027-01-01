@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, Min } from 'class-validator';
 import { DOCUMENT_ID_MESSAGE, DOCUMENT_ID_PATTERN } from '../../common/document-id';
+import { SELLER_ORDER_SEARCH_MAX_LENGTH } from '../seller-order-search';
 
 /** 매장 주문 목록에서 거를 수 있는 주문 상태. 조회 서비스의 허용 목록과 같다. */
 export const STORE_ORDER_QUERY_STATUSES = [
@@ -105,4 +106,12 @@ export class SearchStoreOrdersByPhoneDto {
   @MaxLength(PHONE_SEARCH_MAX_LENGTH)
   @Matches(PHONE_SEARCH_PATTERN)
   phone: string;
+}
+
+/** POST /stores/:storeId/orders/search 본문. 전화번호와 주소를 URL에 싣지 않는다. 400 응답도 적은 값을 되돌려 주지 않는다. */
+export class SearchStoreOrdersDto {
+  @IsString()
+  @MaxLength(SELLER_ORDER_SEARCH_MAX_LENGTH)
+  @Matches(/\S\s*\S/, { message: '검색어는 두 글자 이상이어야 합니다.' })
+  query: string;
 }

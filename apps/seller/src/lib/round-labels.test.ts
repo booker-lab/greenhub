@@ -1,7 +1,6 @@
 import type { RoundPackingRow } from '@greenhub/shared';
 import { describe, expect, it } from 'vitest';
 import {
-  buildPackingListPath,
   buildRoundLabels,
   DEFAULT_LABEL_SETTINGS,
   excludedMessage,
@@ -13,6 +12,7 @@ import {
   toggleLabel,
   writeLabelSettings,
 } from './round-labels';
+import { buildPackingListPath } from './round-packing';
 
 const NOTE = '공동현관 1234 누르고 들어오세요';
 const row = (over: Partial<RoundPackingRow> = {}): RoundPackingRow => ({

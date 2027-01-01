@@ -1,6 +1,11 @@
 import type { SetStateAction } from 'react';
 import { describe, expect, it } from 'vitest';
-import { copyFormFieldChange, copyRoundDefaults } from './copy-form';
+import {
+  buildCopiedSchedule,
+  copiedRoundName,
+  copyFormFieldChange,
+  createCopyForm,
+} from './copy-form';
 
 interface Form {
   name: string;
@@ -10,7 +15,7 @@ interface Form {
 }
 
 const FORM: Form = {
-  name: '10월 13일 배송 회차',
+  name: '10월 6일 배송 회차',
   orderOpenAt: '2026-10-08T10:00',
   orderCloseAt: '2026-10-12T00:00',
   sourceId: 'round-open',
@@ -47,41 +52,45 @@ describe('copyFormFieldChange', () => {
   });
 });
 
-describe('copyRoundDefaults', () => {
-  const kst = (iso: string) => new Date(`${iso}+09:00`);
-  const iso = (value: string) => kst(value).toISOString();
-  // 주문 시작부터 배송까지 7일이 넘는 회차.
+describe('이전 회차 복사 기본값', () => {
   const source = {
-    orderOpenAt: iso('2027-01-17T10:00'),
-    orderCloseAt: iso('2027-01-25T00:00'),
-    auctionAt: iso('2027-01-25T07:00'),
-    deliveryStartAt: iso('2027-01-26T00:00'),
-    deliveryEndAt: iso('2027-01-26T09:00'),
-    timezone: 'Asia/Seoul' as const,
+    schedule: {
+      orderOpenAt: '2026-10-01T01:00:00.000Z',
+      orderCloseAt: '2026-10-04T15:00:00.000Z',
+      auctionAt: '2026-10-04T22:00:00.000Z',
+      deliveryStartAt: '2026-10-05T15:00:00.000Z',
+      deliveryEndAt: '2026-10-06T00:00:00.000Z',
+      timezone: 'Asia/Seoul' as const,
+    },
   };
 
-  it('배송을 마친 뒤 복사하면 아직 오지 않은 다음 주기를 채우고 새 배송일로 이름을 짓는다', () => {
-    expect(copyRoundDefaults(source, kst('2027-01-26T14:00'))).toEqual({
-      name: '2월 2일 배송 회차',
-      orderOpenAt: iso('2027-01-28T10:00'),
-      orderCloseAt: iso('2027-02-01T00:00'),
+  it('이름은 "복사"를 붙이지 않고 새 배송일로 짓는다', () => {
+    const form = createCopyForm(source, new Date('2026-10-06T03:00:00.000Z'));
+    expect(form).toMatchObject({
+      name: null,
+      orderOpenAt: '2026-10-08T10:00',
+      orderCloseAt: '2026-10-12T00:00',
     });
+    expect(copiedRoundName(form)).toBe('10월 13일 배송 회차');
   });
 
-  it('주문을 받는 동안 복사하면 그 회차가 끝난 다음 주기를 채운다', () => {
-    expect(copyRoundDefaults(source, kst('2027-01-20T14:00')).orderCloseAt).toBe(
-      iso('2027-02-01T00:00'),
+  it('오래된 회차를 복사해도 지난 날짜를 채우지 않는다', () => {
+    const form = createCopyForm(source, new Date('2026-12-24T03:00:00.000Z'));
+    expect(form.orderOpenAt).toBe('2026-12-31T10:00');
+    expect(copiedRoundName(form)).toBe('1월 5일 배송 회차');
+  });
+
+  it('마감을 바꾸면 이름도 새 배송일을 따르고, 직접 적은 이름은 그대로 둔다', () => {
+    const form = createCopyForm(source, new Date('2026-10-06T03:00:00.000Z'));
+    expect(copiedRoundName({ ...form, orderCloseAt: '2026-10-19T00:00' })).toBe(
+      '10월 20일 배송 회차',
     );
-  });
-
-  it('오래된 회차를 복사해도 지금 다음 주기를 채운다', () => {
-    expect(copyRoundDefaults(source, kst('2027-03-02T14:00')).orderOpenAt).toBe(
-      iso('2027-03-04T10:00'),
+    expect(copiedRoundName({ ...form, name: '추석 회차', orderCloseAt: '2026-10-19T00:00' })).toBe(
+      '추석 회차',
     );
-  });
-
-  it('이름은 원래 회차의 마감과 배송 사이 간격을 옮긴 배송일로 짓는다', () => {
-    const wednesday = { ...source, deliveryStartAt: iso('2027-01-27T00:00') };
-    expect(copyRoundDefaults(wednesday, kst('2027-01-28T14:00')).name).toBe('2월 10일 배송 회차');
+    // 이름을 다 지우면 지운 대로 두고, 읽을 수 없는 시각이면 이름을 짓지 않는다.
+    expect(copiedRoundName({ ...form, name: '' })).toBe('');
+    expect(copiedRoundName({ ...form, orderCloseAt: '' })).toBe('');
+    expect(buildCopiedSchedule(source.schedule, '2026-10-12T00:00', '2026-10-08T10:00')).toBeNull();
   });
 });

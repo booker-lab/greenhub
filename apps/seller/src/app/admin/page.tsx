@@ -1,5 +1,8 @@
-import { redirect } from 'next/navigation';
+'use client';
+import dynamic from 'next/dynamic';
+
+const AdminWorkClient = dynamic(() => import('./_client'), { ssr: false });
 
 export default function AdminPage() {
-  redirect('/admin/stores');
+  return <AdminWorkClient />;
 }

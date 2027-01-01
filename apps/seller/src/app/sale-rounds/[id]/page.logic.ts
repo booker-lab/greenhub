@@ -1,5 +1,6 @@
-import type { Product, SaleRound, SaleRoundStatus } from '@greenhub/shared';
+import type { Product, SaleRound, SaleRoundSchedule, SaleRoundStatus } from '@greenhub/shared';
 import type { SellerSaleRound } from '@/hooks/useSaleRounds';
+import { formatDayTime, isRoundCancelling, type TodayStage } from '../../../lib/today-stage';
 import type { RoundFormCarrotLinks } from './RoundForm';
 import { hasStoredRoundEdits, roundDraftStorageKey } from './RoundForm.draft';
 
@@ -13,6 +14,13 @@ export interface RoundPageData {
 
 export type RoundAction = 'schedule' | 'close' | 'complete';
 
+/** 회차 완료 확인창 문구. 회차 상세와 오늘 화면이 같은 확인을 거친다. */
+export const ROUND_COMPLETE_CONFIRM = {
+  title: '회차 배송 완료',
+  message: '미완료 또는 배송 보류 주문이 없는지 서버에서 다시 확인한 뒤 회차를 완료합니다.',
+  confirmLabel: '완료 확인',
+} as const;
+
 export function readSafeRoundId(value: unknown): string | null {
   return typeof value === 'string' && SAFE_IDENTIFIER_PATTERN.test(value) ? value : null;
 }
@@ -24,13 +32,13 @@ export function getRoundAction(status: SaleRoundStatus): RoundAction | null {
   return null;
 }
 
-/** 예약하자마자 주문이 열리는 회차인지. 서버는 주문 시작 시각이 지난 판매 예정 회차를 바로 연다. */
+/** 주문 시작 시각이 지났는지. 서버는 주문 시작이 지난 판매 예정 회차를 바로 연다. */
 export function opensOnSchedule(round: Pick<SaleRound, 'schedule'>, nowMs: number): boolean {
   return Date.parse(round.schedule.orderOpenAt) <= nowMs;
 }
 
 /**
- * 예약한 뒤의 안내. 주문 시작이 지난 회차는 서버가 바로 열거나 마감하므로 다시 읽은 상태로 말한다.
+ * 예약한 뒤의 안내. 예약하는 사이 주문 시작이 지난 회차는 서버가 바로 열거나 마감하므로 다시 읽은 상태로 말한다.
  * null은 예약은 됐지만 그 뒤 상태를 읽지 못한 것이다.
  */
 export function scheduledMessage(status: SaleRoundStatus | null): string {
@@ -83,6 +91,27 @@ export function hasUnsavedRoundEdits(input: {
   if (!isRoundEditable(round)) return false;
   if (formUnsaved !== null) return formUnsaved;
   return hasStoredRoundEdits(round, readStored(roundDraftStorageKey(round.storeId, round.id)), now);
+}
+
+const SCHEDULE_LABEL = [
+  ['orderOpenAt', '주문 시작'],
+  ['orderCloseAt', '주문 마감'],
+  ['auctionAt', '경매 시각'],
+  ['deliveryStartAt', '배송 시작'],
+  ['deliveryEndAt', '배송 종료'],
+] as const;
+
+/**
+ * 이미 지난 일정이 있으면 무엇이 지났는지 알리는 문장, 없으면 null.
+ * 서버는 지난 일정의 예약을 받고 바로 주문을 열거나 마감하므로 화면이 보내기 전에 막는다.
+ */
+export function findPastSchedule(schedule: SaleRoundSchedule, nowMs: number): string | null {
+  const past = SCHEDULE_LABEL.filter(([key]) => Date.parse(schedule[key]) <= nowMs).map(
+    ([key, label]) => `${label}(${formatDayTime(schedule[key])})`,
+  );
+  return past.length > 0
+    ? `${past.join(', ')}이 이미 지났어요. 일정을 고쳐 저장한 뒤 예약해 주세요.`
+    : null;
 }
 
 /** 서버가 취소를 받는 회차 상태(sale-round-state.contract assertStatusTransition). */
@@ -191,7 +220,8 @@ function isUsableProduct(product: Product, storeId: string): boolean {
     product.name.trim().length > 0 &&
     !hasControlCharacter(product.name) &&
     Number.isSafeInteger(product.price) &&
-    product.price > 0 &&
+    // 서버는 0원 상품을 받는다. 한 상품 때문에 회차 편집 전체를 막지 않는다(회차 가격은 1원 이상만 저장된다).
+    product.price >= 0 &&
     typeof product.isActive === 'boolean'
   );
 }
@@ -240,4 +270,20 @@ export function buildRoundPageData(
       productLinks,
     },
   };
+}
+
+/**
+ * 마감한 회차 맨 아래의 작은 "회차 완료"와 그 안내. 완료할 차례(FINISHED)면 할 일 카드에 크게 나오므로 여기에는 없다.
+ * 취소가 끝나지 않은 회차는 완료할 수 없어 둘 다 숨기고, 주문을 읽지 못했으면 남은 주문을 두고 말하지 않는다.
+ */
+export function resolveCompleteBelow(
+  round: Pick<SaleRound, 'status' | 'cancellation'>,
+  orders: { waiting: boolean; unknown: boolean; stage: TodayStage | null },
+): { button: boolean; hint: boolean } {
+  const button =
+    round.status === 'CLOSED' &&
+    !orders.waiting &&
+    !isRoundCancelling(round) &&
+    orders.stage !== 'FINISHED';
+  return { button, hint: button && !orders.unknown };
 }

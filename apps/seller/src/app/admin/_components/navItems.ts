@@ -2,7 +2,7 @@
 // 묶음과 할 일 수 규칙은 design-direction.md §5 어드민 "틀"(D7)을 따른다.
 
 /** 메뉴 오른쪽에 처리할 일의 수를 붙이는 메뉴. */
-export type AdminTodoKey = 'orders' | 'settlements' | 'drivers';
+export type AdminTodoKey = 'all' | 'orders' | 'settlements' | 'drivers';
 
 export interface AdminNavItem {
   href: string;
@@ -24,6 +24,8 @@ export function buildAdminNavGroups(features: {
     {
       label: '오늘 할 일',
       items: [
+        { href: '/admin', label: '처리할 일', todo: 'all' },
+        { href: '/admin/search', label: '주문 찾기' },
         { href: '/admin/orders', label: '주문', todo: 'orders' },
         { href: '/admin/settlements', label: '정산', todo: 'settlements' },
         { href: '/admin/drivers', label: '기사', todo: 'drivers' },
@@ -52,9 +54,13 @@ export function buildAdminNavGroups(features: {
   ];
 }
 
-/** 현재 주소가 그 메뉴이거나 그 아래 화면이면 현재 메뉴다(`/admin/orders`와 `/admin/ordersx`는 구분). */
+/**
+ * 현재 주소가 그 메뉴이거나 그 아래 화면이면 현재 메뉴다(`/admin/orders`와 `/admin/ordersx`는 구분).
+ * 첫 화면(`/admin`)은 모든 어드민 주소의 앞부분이라 그 주소일 때만이다.
+ */
 export function isAdminNavActive(pathname: string | null, href: string): boolean {
   if (!pathname) return false;
+  if (href === '/admin') return pathname === href;
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
@@ -69,8 +75,9 @@ export interface AdminTodoCount {
 
 export type AdminTodoCounts = Partial<Record<AdminTodoKey, AdminTodoCount | null>>;
 
-/** 배송 보류처럼 문제 상태를 세는 메뉴는 빨강, 나머지는 검정이다. */
+/** 멈춘 환불·배송 보류처럼 문제 상태를 세는 메뉴는 빨강, 나머지는 검정이다. */
 export const ADMIN_TODO_PROBLEM: Record<AdminTodoKey, boolean> = {
+  all: false,
   orders: true,
   settlements: false,
   drivers: false,

@@ -22,6 +22,12 @@ export const DRIVER_TABLE_TABS: { value: DriverTableTab; label: string }[] = [
   { value: 'suspended', label: '정지' },
 ];
 
+/** 주소에 남기는 탭(`?tab=`). 모르는 값은 "전체"로 읽는다. */
+export function readDriverFilters(params: URLSearchParams): { tab: DriverTableTab } {
+  const tab = params.get('tab');
+  return { tab: DRIVER_TABLE_TABS.find((item) => item.value === tab)?.value ?? 'all' };
+}
+
 /** 승인 대기 — 아직 승인되지 않았고 정지되지 않은 기사. */
 export function isPendingDriver(driver: AdminDriver): boolean {
   return !driver.driverApproved && !driver.suspended;

@@ -68,7 +68,7 @@ export function SegmentedTabs<T extends string>({
 
   return (
     <div style={containerStyle}>
-      <div className={paper ? undefined : 'mx-auto max-w-[720px] px-4'}>
+      <div className={paper ? undefined : 'mx-auto max-w-[720px] px-3.5'}>
         <div
           className="flex flex-row flex-wrap items-center justify-start gap-0"
           style={groupStyle}

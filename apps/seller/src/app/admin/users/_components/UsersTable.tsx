@@ -1,13 +1,11 @@
 'use client';
 
-import { StatusDot } from '@greenhub/ui/components/status-dot';
 import type { AdminUser } from '@/hooks/useAdmin';
+import { StatusChip } from '../../../../components/StatusChip';
+import { AdminCard, AdminTable } from '../../_components/AdminTable';
 import {
   ADMIN_ACTION_PENDING,
-  ADMIN_ACTION_TD,
   ADMIN_SUB,
-  ADMIN_TD,
-  ADMIN_TH,
   AdminListNotice,
   AdminMissing,
   AdminRowMenu,
@@ -21,9 +19,8 @@ interface UsersTableProps {
   onToggle: (user: AdminUser) => void;
 }
 
-// ② 방향(design-direction.md §5 어드민 "모든 목록 화면의 규칙", §8 D7): 카드 목록 대신 다른 목록과 같은 표.
-// 열: 이름(굵게, 아래 회색 이메일) → 연락처 → 상태(점 + 글자, 정지는 빨강) → 가입일 → ⋮(정지… / 정지 풀기…).
-// 잘린 계정 id는 보여 주지 않는다. 태블릿(1100px 이하)은 가입일을 이름 아래 보조 줄로, 휴대폰은 세 줄 행이다.
+// 열: 이름(아래 이메일) → 연락처(가림) → 상태(정지는 빨강) → 가입일 → ⋮(정지… / 정지 풀기…).
+// 잘린 계정 id는 보여 주지 않는다.
 
 function userName(user: AdminUser): string {
   // 타입은 string이지만 옛 문서에 필드가 없을 수 있어 ?.로 방어한다.
@@ -32,17 +29,15 @@ function userName(user: AdminUser): string {
 
 function UserPhone({ phone }: { phone?: string }) {
   const value = phone?.trim();
-  if (!value) return <span className="text-[var(--color-text-secondary)]">연락처 미등록</span>;
+  if (!value) return <span className="text-muted-foreground">연락처 미등록</span>;
   return <span className="whitespace-nowrap tabular-nums">{maskPhone(value)}</span>;
 }
 
-function UserStatus({ user, size }: { user: AdminUser; size: 13 | 15 }) {
+function UserStatus({ user }: { user: AdminUser }) {
   return user.suspended ? (
-    <StatusDot tone="problem" size={size}>
-      정지
-    </StatusDot>
+    <StatusChip tone="problem">정지</StatusChip>
   ) : (
-    <StatusDot size={size}>정상</StatusDot>
+    <StatusChip tone="go">정상</StatusChip>
   );
 }
 
@@ -71,70 +66,54 @@ export function UsersTable({ users, processingId, onToggle }: UsersTableProps) {
     );
 
   return (
-    <>
-      {/* 휴대폰(640px 이하): 세 줄 행 — 1줄 이름, 2줄 연락처와 오른쪽 상태, 3줄 이메일·가입일, 옆에 ⋮ 한 자리. */}
-      <ul className="m-0 list-none p-0 min-[641px]:hidden" aria-label="고객 목록">
-        {users.map((user) => (
-          <li
-            key={user.id}
-            className="flex items-center gap-2 border-b border-rule py-2.5 [word-break:keep-all]"
-          >
-            <div className="min-w-0 flex-1">
-              <p className="m-0 text-[15px] leading-[22px] font-bold">{userName(user)}</p>
-              <div className="flex items-start justify-between gap-2">
-                <p className={`${ADMIN_SUB} min-w-0`}>
-                  <UserPhone phone={user.phone} />
-                </p>
-                <UserStatus user={user} size={13} />
-              </div>
-              <p className={`${ADMIN_SUB} break-all`}>
-                {user.email} · 가입 <UserJoined user={user} />
-              </p>
-            </div>
-            <div className="flex w-11 shrink-0 justify-center">{actionsOf(user)}</div>
-          </li>
-        ))}
-      </ul>
-
-      {/* 태블릿·데스크톱(641px 이상): 표. 1100px 이하는 가입일을 이름 아래 보조 줄로 옮긴다. */}
-      <table className="w-full border-collapse max-[640px]:hidden">
-        <thead>
-          <tr>
-            <th className={ADMIN_TH}>이름</th>
-            <th className={ADMIN_TH}>연락처</th>
-            <th className={ADMIN_TH}>상태</th>
-            <th className={`${ADMIN_TH} max-[1100px]:hidden`}>가입일</th>
-            <th className={`${ADMIN_TH} w-[60px]`}>
-              <span className="sr-only">동작</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {users.map((user) => (
-            <tr key={user.id}>
-              <td className={`${ADMIN_TD} w-[40%] [word-break:keep-all]`}>
-                <p className="m-0 font-bold">{userName(user)}</p>
-                <p className={`${ADMIN_SUB} break-all`}>{user.email}</p>
-                <p className={`${ADMIN_SUB} min-[1101px]:hidden`}>
-                  가입 <UserJoined user={user} />
-                </p>
-              </td>
-              <td className={ADMIN_TD}>
-                <UserPhone phone={user.phone} />
-              </td>
-              <td className={ADMIN_TD}>
-                <UserStatus user={user} size={15} />
-              </td>
-              <td className={`${ADMIN_TD} max-[1100px]:hidden`}>
-                <UserJoined user={user} />
-              </td>
-              <td className={ADMIN_ACTION_TD}>
-                <span className="flex justify-end">{actionsOf(user)}</span>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </>
+    <AdminTable
+      rows={users}
+      rowKey={(user) => user.id}
+      label="고객 목록"
+      columns={[
+        {
+          key: 'name',
+          label: '이름',
+          className: 'break-keep',
+          cell: (user) => (
+            <>
+              <p className="m-0 font-bold">{userName(user)}</p>
+              <p className={`${ADMIN_SUB} break-all`}>{user.email}</p>
+            </>
+          ),
+        },
+        { key: 'phone', label: '연락처', cell: (user) => <UserPhone phone={user.phone} /> },
+        { key: 'status', label: '상태', cell: (user) => <UserStatus user={user} /> },
+        {
+          key: 'joined',
+          label: '가입일',
+          align: 'right',
+          className: 'text-muted-foreground',
+          cell: (user) => <UserJoined user={user} />,
+        },
+        {
+          key: 'actions',
+          label: '동작',
+          srOnly: true,
+          className: 'w-[76px]',
+          cell: (user) => <span className="flex justify-end">{actionsOf(user)}</span>,
+        },
+      ]}
+      renderCard={(user) => (
+        <AdminCard
+          status={<UserStatus user={user} />}
+          menu={actionsOf(user)}
+          title={userName(user)}
+        >
+          <p className="m-0">
+            <UserPhone phone={user.phone} />
+          </p>
+          <p className="m-0 break-all">{user.email}</p>
+          <p className="m-0">
+            가입 <UserJoined user={user} />
+          </p>
+        </AdminCard>
+      )}
+    />
   );
 }

@@ -98,6 +98,8 @@ const RETENTION_BATCH_SIZE = 450;
 const RETENTION_PURGE_JOB_NAME = 'retention-scheduled-purge';
 const RETENTION_PURGE_LEASE_TTL_MS = 2 * 60 * 60 * 1000;
 const STORAGE_DELETE_ATTEMPTS = 3;
+/** 배송 사진 보관 기간. 사진을 주문에 연결한 시각 기준(배송 완료와 거의 같은 때다). */
+export const DELIVERY_PHOTO_RETENTION_DAYS = 90;
 /** 알림 발송 기록(`notifications`, 받는 사람 전화·본문 포함) 보관 기간. 생성 시각 기준. */
 export const NOTIFICATION_RETENTION_DAYS = 90;
 /** 한 번의 정기 파기에서 지우는 알림 기록 상한. 남으면 다음 날 이어서 지운다. */
@@ -115,7 +117,7 @@ const SAFE_ORDER_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const RETENTION_POLICIES: Record<RetentionPurpose, RetentionPolicy> = {
   DELIVERY_PHOTO: {
     collection: 'deliveryPhotoRecords',
-    expiresAt: (basisAt) => addUtcDays(basisAt, 90),
+    expiresAt: (basisAt) => addUtcDays(basisAt, DELIVERY_PHOTO_RETENTION_DAYS),
     allowedMetadata: new Set(['orderId', 'photoId', 'storeId', 'disputeStatus', 'legalHold']),
   },
   MARKETING_CONSENT: {

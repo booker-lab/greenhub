@@ -1,7 +1,26 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { AUTH_STATE_PATH } from './_helpers/auth'
 
 const BASE = process.env['SELLER_BASE'] ?? 'https://seller.greenlove.co.kr'
+
+// 화면 개편 R5(ui-redesign-plan.md §5.4): 탭은 할 일·배송 중·끝난 주문 세 개이고, 예전 다섯 탭·하위 필터·날짜 칩은
+// 필터 버튼으로 여는 상자에 있다. 켜진 조건은 "켜진 조건" 줄에 보인다.
+const LIST_TABS = ['할 일', '배송 중', '끝난 주문']
+
+const listTab = (page: Page, label: string) =>
+  page
+    .getByRole('group', { name: '주문 상태', exact: true })
+    .getByRole('button', { name: new RegExp(`^${label}`) })
+
+const filterPanel = (page: Page) => page.getByRole('region', { name: '주문 필터' })
+
+const filterOption = (page: Page, label: string) =>
+  filterPanel(page).getByRole('button', { name: new RegExp(`^${label}( ?[\\d,]+)?$`) })
+
+async function openFilter(page: Page) {
+  await page.getByRole('button', { name: /^필터/ }).click()
+  await expect(filterPanel(page)).toBeVisible({ timeout: 5_000 })
+}
 
 test.describe('셀러 주문 관리 — 공개', () => {
   test('미인증 접근 시 login 리디렉션', async ({ page }) => {
@@ -29,11 +48,19 @@ test.describe('셀러 주문 관리 — 인증 화면', () => {
 
   // ── 탭 ──────────────────────────────────────────────────────────────
 
-  test('5개 상태 탭 모두 렌더링', async ({ page }) => {
+  test('탭 세 개와 예전 상태 조건을 모두 고를 수 있다', async ({ page }) => {
     await page.goto(`${BASE}/orders`)
     await expect(page.locator('text=주문 관리')).toBeVisible({ timeout: 10_000 })
-    for (const label of ['처리 필요', '대기 중', '배송 중', '완료', '취소']) {
-      await expect(page.locator(`text=${label}`).first()).toBeVisible()
+    for (const label of LIST_TABS) await expect(listTab(page, label)).toBeVisible()
+    await openFilter(page)
+    const conditions: Record<string, string[]> = {
+      '할 일': ['확인 필요', '배송 보류', '준비 중'],
+      '배송 중': ['배송 중', '거점 도착'],
+      '끝난 주문': ['완료', '취소'],
+    }
+    for (const [tab, labels] of Object.entries(conditions)) {
+      await listTab(page, tab).click()
+      for (const label of labels) await expect(filterOption(page, label)).toBeVisible()
     }
   })
 
@@ -44,19 +71,19 @@ test.describe('셀러 주문 관리 — 인증 화면', () => {
     await page.goto(`${BASE}/orders`)
     await expect(page.locator('text=주문 관리')).toBeVisible({ timeout: 10_000 })
 
-    for (const label of ['대기 중', '배송 중', '완료', '취소', '처리 필요']) {
-      await page.locator(`text=${label}`).first().click()
-      await page.waitForTimeout(300)
+    for (const label of ['배송 중', '끝난 주문', '할 일']) {
+      await listTab(page, label).click()
+      await expect(listTab(page, label)).toHaveAttribute('aria-pressed', 'true')
     }
 
     expect(errors).toHaveLength(0)
   })
 
-  test('실시간 연결 상태 텍스트 표시', async ({ page }) => {
+  test('서버 연결 상태 텍스트 표시', async ({ page }) => {
     await page.goto(`${BASE}/orders`)
     await expect(page.locator('text=주문 관리')).toBeVisible({ timeout: 10_000 })
     const statusLocator = page
-      .locator('text=실시간 연결')
+      .locator('text=서버 연결')
       .or(page.locator('text=연결 중'))
       .or(page.locator('text=연결 오류'))
     await expect(statusLocator.first()).toBeVisible({ timeout: 12_000 })
@@ -68,7 +95,7 @@ test.describe('셀러 주문 관리 — 인증 화면', () => {
     // Firestore RTL 연결 완료 대기 — '연결 중' 초기 상태도 매칭 (line 56 테스트와 일관)
     await expect(
       page
-        .locator('text=실시간 연결')
+        .locator('text=서버 연결')
         .or(page.locator('text=연결 중'))
         .or(page.locator('text=연결 오류'))
     ).toBeVisible({ timeout: 15_000 })
@@ -98,73 +125,49 @@ test.describe('셀러 주문 관리 — 인증 화면', () => {
     // RTL 연결 완료 후 groupCounts 확정 → 뱃지 렌더
     await expect(
       page
-        .locator('text=실시간 연결')
+        .locator('text=서버 연결')
         .or(page.locator('text=연결 중'))
         .or(page.locator('text=연결 오류')),
     ).toBeVisible({ timeout: 15_000 })
     // 각 탭 버튼은 '이름' 또는 '이름 + 건수'다. 건수가 붙으면 숫자여야 함
-    const tabs = page.getByRole('group', { name: '주문 상태', exact: true })
-    for (const label of ['처리 필요', '대기 중', '배송 중', '완료', '취소']) {
-      const tab = tabs.getByRole('button').filter({ hasText: new RegExp(`^${label}`) })
+    for (const label of LIST_TABS) {
+      const tab = listTab(page, label)
       await expect(tab).toHaveCount(1)
       const txt = ((await tab.textContent()) ?? '').trim()
-      expect(txt).toMatch(new RegExp(`^${label}\\s*\\d*$`))
+      expect(txt).toMatch(new RegExp(`^${label}\\s*[\\d,]*$`))
     }
   })
 
   // ── SubFilter ────────────────────────────────────────────────────────
 
-  test('배송 중 탭 선택 시 SubFilter(전체·배송 중·거점 도착) 렌더링', async ({ page }) => {
+  test('배송 중 탭의 조건은 전체·배송 중·거점 도착이고, 다른 탭에서는 사라진다', async ({ page }) => {
     await page.goto(`${BASE}/orders`)
     await expect(page.locator('text=주문 관리')).toBeVisible({ timeout: 10_000 })
-    // 탭 행의 '배송 중' 클릭: Summary Bar와 겹치므로 last()로 탭 선택
-    await page.locator('text=배송 중').last().click()
-    await expect(page.locator('text=거점 도착')).toBeVisible({ timeout: 3_000 })
-    // '전체' 텍스트는 SubFilter에만 존재
-    await expect(page.locator('text=전체')).toBeVisible()
+    await openFilter(page)
+    await listTab(page, '배송 중').click()
+    for (const label of ['전체', '배송 중', '거점 도착']) {
+      await expect(filterOption(page, label)).toBeVisible()
+    }
+    await listTab(page, '끝난 주문').click()
+    await expect(filterOption(page, '거점 도착')).toHaveCount(0)
   })
 
-  test('다른 탭 전환 시 SubFilter 사라짐', async ({ page }) => {
-    await page.goto(`${BASE}/orders`)
-    await expect(page.locator('text=주문 관리')).toBeVisible({ timeout: 10_000 })
-    await page.locator('text=배송 중').last().click()
-    await expect(page.locator('text=거점 도착')).toBeVisible({ timeout: 3_000 })
-    // 완료 탭으로 이동 → SubFilter 소멸
-    await page.locator('text=완료').first().click()
-    await expect(page.locator('text=거점 도착')).not.toBeVisible()
-  })
-
-  test('SubFilter 클릭 — JS 에러 없음', async ({ page }) => {
+  test('켠 조건은 화면에 보이고, 탭을 옮기면 전체로 돌아간다', async ({ page }) => {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
 
     await page.goto(`${BASE}/orders`)
     await expect(page.locator('text=주문 관리')).toBeVisible({ timeout: 10_000 })
-    await page.locator('text=배송 중').last().click()
-    await expect(page.locator('text=거점 도착')).toBeVisible({ timeout: 3_000 })
+    await openFilter(page)
+    await listTab(page, '배송 중').click()
+    await filterOption(page, '거점 도착').click()
+    await expect(page.getByRole('button', { name: '거점 도착만 조건 끄기' })).toBeVisible()
 
-    for (const label of ['거점 도착', '배송 중', '전체']) {
-      await page.locator(`text=${label}`).first().click()
-      await page.waitForTimeout(300)
-    }
-
+    await listTab(page, '끝난 주문').click()
+    await listTab(page, '배송 중').click()
+    await expect(filterOption(page, '전체')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('button', { name: /조건 끄기$/ })).toHaveCount(0)
     expect(errors).toHaveLength(0)
-  })
-
-  test('탭 전환 시 SubFilter ALL 리셋 확인', async ({ page }) => {
-    await page.goto(`${BASE}/orders`)
-    await expect(page.locator('text=주문 관리')).toBeVisible({ timeout: 10_000 })
-    // 배송 중 탭 → 거점 도착 SubFilter 선택
-    await page.locator('text=배송 중').last().click()
-    await expect(page.locator('text=거점 도착')).toBeVisible({ timeout: 3_000 })
-    await page.locator('text=거점 도착').first().click()
-    // 다른 탭으로 이동 후 배송 중 탭 재진입
-    await page.locator('text=완료').first().click()
-    await page.locator('text=배송 중').last().click()
-    // SubFilter가 '전체' 상태로 리셋되어야 함 — '전체' 버튼이 active 스타일(배경색)
-    // 구조 검증: '전체' 텍스트가 보임 = SubFilter 정상 렌더링
-    await expect(page.locator('text=전체')).toBeVisible({ timeout: 3_000 })
-    await expect(page.locator('text=거점 도착')).toBeVisible()
   })
 
   // ── 세션51 T6-B: SaleTypeToggle (#CL-35) ─────────────────────────────────
@@ -173,6 +176,7 @@ test.describe('셀러 주문 관리 — 인증 화면', () => {
   test('판매 유형 토글 — 일반/공구 testid 노출 + 기본값 normal', async ({ page }) => {
     await page.goto(`${BASE}/orders`)
     await expect(page.locator('text=주문 관리')).toBeVisible({ timeout: 10_000 })
+    await openFilter(page)
 
     const normal = page.getByTestId('sale-type-toggle-normal')
     const group = page.getByTestId('sale-type-toggle-group')
@@ -186,6 +190,7 @@ test.describe('셀러 주문 관리 — 인증 화면', () => {
   test('공구 토글 전환 시 날짜 필터 칩 미노출', async ({ page }) => {
     await page.goto(`${BASE}/orders`)
     await expect(page.locator('text=주문 관리')).toBeVisible({ timeout: 10_000 })
+    await openFilter(page)
     // normal에서 '이번 주' 칩 노출 확인
     await expect(page.locator('text=이번 주').first()).toBeVisible({ timeout: 5_000 })
 
@@ -217,16 +222,17 @@ test.describe('셀러 주문 관리 — 인증 화면', () => {
     await expect(dateHeader.or(undefinedHeader)).toBeVisible({ timeout: 10_000 })
   })
 
-  test('토글 전환 시 datePreset week 초기화', async ({ page }) => {
+  test('토글 전환 시 날짜 조건 초기화', async ({ page }) => {
     await page.goto(`${BASE}/orders`)
     await expect(page.locator('text=주문 관리')).toBeVisible({ timeout: 10_000 })
+    await openFilter(page)
     // '직접 입력'으로 변경 — custom 분기 진입 (input[type=date] 2개 노출)
     await page.locator('text=직접 입력').first().click()
     // 공구 → 일반 토글 라운드트립
     await page.getByTestId('sale-type-toggle-group').click()
     await expect(page.locator('text=직접 입력').first()).toBeHidden({ timeout: 5_000 })
     await page.getByTestId('sale-type-toggle-normal').click()
-    // 일반 복귀 시 datePreset='week'으로 초기화 — '이번 주' 칩 노출
-    await expect(page.locator('text=이번 주').first()).toBeVisible({ timeout: 5_000 })
+    // 일반 복귀 시 '모든 날짜'로 초기화
+    await expect(filterOption(page, '모든 날짜')).toHaveAttribute('aria-pressed', 'true')
   })
 })

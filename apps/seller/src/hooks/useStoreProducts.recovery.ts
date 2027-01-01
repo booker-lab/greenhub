@@ -74,7 +74,8 @@ export function resolveStoreProductsFilteredView(
 ): 'error' | 'stale' | 'loading' | 'empty' | 'filter-empty' | 'list' {
   if (view === 'LOADING') return 'loading';
   if (view === 'READ_FAILED') return 'error';
-  if (view === 'STALE') return filteredCount === 0 ? 'filter-empty' : 'stale';
+  // 최신 목록을 읽지 못했으면 이전 목록에 없다고 해서 없다고 말하지 않는다.
+  if (view === 'STALE') return 'stale';
   if (view === 'EMPTY') return 'empty';
   if (filteredCount === 0) return 'filter-empty';
   return 'list';

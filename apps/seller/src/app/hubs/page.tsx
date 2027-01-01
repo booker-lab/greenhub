@@ -1,6 +1,5 @@
 'use client';
 
-import { StatusDot } from '@greenhub/ui/components/status-dot';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import { useCallback, useEffect, useState } from 'react';
@@ -8,12 +7,11 @@ import { notify } from '@/components/AppToaster';
 import { ConfirmModal } from '@/components/ConfirmModal';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
-import { EmptyState, LoadingState } from '@/components/StateViews';
+import { EmptyState, ErrorState, LoadingState } from '@/components/StateViews';
+import { StatusChip } from '@/components/StatusChip';
 import { ApiError, apiJson } from '@/lib/api';
 import { ButtonLink } from '../../components/Button';
 
-// ① 외형 유지(UI 교체 P4): Mantine Container(sm)·Stack·Group·Paper·Text·UnstyledButton·Badge·Button과 같은 값을
-// Tailwind와 @greenhub/ui로 그린다. Text = p(16px·줄 높이 1.55·여백 0), Paper = 흰 바탕·모서리 16(그림자는 ② D2로 걷음).
 const TEXT = 'm-0 p-0 text-base font-normal';
 // 행 조작은 면 버튼 대신 글자다(초록은 화면의 주요 버튼 하나, 상품·회차·운영 확인 행과 같은 규칙).
 // 활성화·비활성화는 검정 밑줄 글자, 지우는 동작만 빨강 글자이고 누르는 높이는 44px다.
@@ -36,6 +34,7 @@ export default function HubsPage() {
   const [hubs, setHubs] = useState<Hub[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [loadFailed, setLoadFailed] = useState(false);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -48,8 +47,9 @@ export default function HubsPage() {
     try {
       const data = await apiJson<{ hubs: Hub[] }>(`/stores/${storeId}/hubs`, token);
       setHubs(data.hubs);
+      setLoadFailed(false);
     } catch {
-      // GET 실패는 silent (초기 로딩 노이즈 방지)
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -111,7 +111,7 @@ export default function HubsPage() {
         }
       />
 
-      <div className="mx-auto max-w-[720px] px-4 py-4">
+      <div className="mx-auto max-w-[720px] px-3.5 py-4">
         {error && (
           <p
             className={TEXT}
@@ -127,6 +127,12 @@ export default function HubsPage() {
 
         {loading ? (
           <LoadingState />
+        ) : loadFailed && hubs.length === 0 ? (
+          <ErrorState
+            text="거점 목록을 불러오지 못했어요"
+            onRetry={fetchHubs}
+            retryLabel="다시 불러오기"
+          />
         ) : hubs.length === 0 ? (
           <EmptyState
             icon={
@@ -163,7 +169,7 @@ export default function HubsPage() {
         ) : (
           <div className="flex flex-col items-stretch justify-start gap-3">
             {hubs.map((hub) => (
-              <div key={hub.id} className="block rounded-[16px] bg-card p-4">
+              <div key={hub.id} className="block rounded-card bg-card p-[18px]">
                 <div className="flex flex-col items-stretch justify-start">
                   <Link
                     href={`/hubs/${hub.id}`}
@@ -178,13 +184,9 @@ export default function HubsPage() {
                         {hub.name}
                       </p>
                       {/* ② 상태는 배지 면 대신 점 + 글자(2026-11-01 결정): 비활성=회색, 운영 중=검정. */}
-                      <StatusDot
-                        tone={hub.isActive ? 'default' : 'done'}
-                        size={13}
-                        style={{ flexShrink: 0 }}
-                      >
+                      <StatusChip tone={hub.isActive ? 'go' : 'done'}>
                         {hub.isActive ? '운영 중' : '비활성'}
-                      </StatusDot>
+                      </StatusChip>
                     </div>
                     <p
                       className={`${TEXT} truncate`}

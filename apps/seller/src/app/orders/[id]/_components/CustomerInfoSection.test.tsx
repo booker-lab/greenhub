@@ -22,3 +22,31 @@ describe('주문 상세 고객 정보의 온 곳', () => {
     expect(html).toContain('알 수 없음');
   });
 });
+
+describe('전화를 받았을 때 볼 것', () => {
+  it('이름·연락처·주소·요청사항·전화 걸기를 한 카드에 모은다', () => {
+    const html = render({
+      deliveryPhone: '010-1234-5678',
+      deliveryMethod: 'direct',
+      deliveryAddress: {
+        address: '경기도 이천시 증신로 20',
+        addressDetail: '101동 302호',
+        zipCode: '17379',
+      },
+      requestNote: '문 앞에 놓아 주세요',
+    });
+    const order = ['김손님', '010-1234-5678', '101동 302호', '문 앞에 놓아 주세요', '전화 걸기'];
+    const places = order.map((text) => html.indexOf(text));
+    expect(places).not.toContain(-1);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+    expect(html).toContain('경기도 이천시 증신로 20 101동 302호 (17379)');
+  });
+
+  it('거점 픽업 주문에는 손님 주소를 적지 않는다', () => {
+    const html = render({
+      deliveryMethod: 'hub',
+      deliveryAddress: { address: '경기도 이천시 증신로 20', addressDetail: '', zipCode: '' },
+    });
+    expect(html).not.toContain('증신로');
+  });
+});

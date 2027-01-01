@@ -11,6 +11,9 @@ export function toKRW(n: number) {
   return `${n.toLocaleString('ko-KR')}원`;
 }
 
+/** 빼는 돈(수수료) 표시. 0원에는 빼기 기호를 붙이지 않는다. */
+export const feeText = (fee: number) => (fee === 0 ? toKRW(0) : `−${toKRW(fee)}`);
+
 // 브라우저 시간대와 무관하게 항상 KST(Asia/Seoul)로 표시한다.
 const SETTLED_AT_FORMAT_KST = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',
@@ -138,4 +141,20 @@ export function readSettlementPage(
 export function appendSettlementPage(current: Settlement[], next: Settlement[]): Settlement[] {
   const seen = new Set(current.map((s) => s.id));
   return [...current, ...next.filter((s) => !seen.has(s.id))];
+}
+
+export type PeriodKey = 'thisWeek' | 'thisMonth' | 'lastMonth';
+
+/** 빠른 기간의 시작일과 끝일(YYYY-MM-DD, 한국 날짜). 한 주는 월요일에 시작한다. */
+export function periodRange(key: PeriodKey, today: string): { from: string; to: string } {
+  const [year, month, day] = today.split('-').map(Number);
+  // 날짜만 셈하므로 UTC 자정으로 계산한다. 브라우저 시간대와 무관하다.
+  const date = (y: number, monthIndex: number, d: number) =>
+    new Date(Date.UTC(y, monthIndex, d)).toISOString().slice(0, 10);
+  if (key === 'thisWeek') {
+    const sinceMonday = (new Date(Date.UTC(year, month - 1, day)).getUTCDay() + 6) % 7;
+    return { from: date(year, month - 1, day - sinceMonday), to: today };
+  }
+  if (key === 'thisMonth') return { from: date(year, month - 1, 1), to: today };
+  return { from: date(year, month - 2, 1), to: date(year, month - 1, 0) };
 }

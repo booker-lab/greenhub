@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildStartChecklist,
+  needsOnlyPayoutAccount,
   readPayoutAccountForChecklist,
   readSaleRoundsForChecklist,
   readStoreProductsForChecklist,
@@ -25,6 +26,17 @@ describe('시작 체크리스트 판정', () => {
       ['rounds', 'todo', '/sale-rounds/new'],
       ['payout', 'todo', '/settings/payout-account'],
     ]);
+  });
+
+  it('정산 계좌만 남았는지는 나머지를 확인했을 때만 그렇다고 한다', () => {
+    const only = (products: StartChecklistRead, payout: StartChecklistRead) =>
+      needsOnlyPayoutAccount(buildStartChecklist({ products, rounds: DONE, payout }));
+    expect(only(DONE, TODO)).toBe(true);
+    expect(only(TODO, TODO)).toBe(false);
+    expect(only(ERROR, TODO)).toBe(false);
+    expect(only(DONE, ERROR)).toBe(false);
+    expect(only(DONE, DONE)).toBe(false);
+    expect(needsOnlyPayoutAccount({ items: [] })).toBe(false);
   });
 
   it('셋 다 완료면 보이지 않는다', () => {
