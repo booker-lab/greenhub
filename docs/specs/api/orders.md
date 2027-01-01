@@ -282,7 +282,7 @@ PATCH /stores/:storeId/orders/:orderId/hub-confirm
 - 범위 없이 부르면 기존처럼 모든 기간의 주문 배열이다(이전 화면 호환).
 - `GET /stores/:storeId/orders/summary`: 끝난 주문 상태별 건수 `{ archivedStatusCounts: { DELIVERED, PICKED_UP, REVIEWED, CANCELLED } }`. 목록 없이 Firestore 집계(count)로 센다.
 - `GET /stores/:storeId/orders/package-labels?roundId=`(판매자·관리자): 회차 포장 라벨 일괄 출력용 행 배열(`RoundPackageLabelRow`, 주문번호 순). 포장 라벨 문구(`packageLabel`)가 있고 `PENDING`·`CANCELLED`·`CLOSED_UNDELIVERED`·취소 진행 중이 아닌 주문만 담고, 칸은 주문 id·주문번호·주문자 이름·선물 받는 분 이름·라벨 문구·상품(이름·수량·고른 옵션 이름)뿐이다(주소·전화 없음). `roundId`가 없거나 `[A-Za-z0-9_-]{1,128}`이 아니면 400. 판매자 회차 상세(판매 중·마감)의 "포장 라벨 CSV 내려받기"가 쓴다.
-- `GET /stores/:storeId/orders/packing-list?roundId=`(판매자·관리자): 회차 포장 목록 행 배열(`RoundPackingRow`, 주문번호 오름차순, 없으면 id). 권한·`roundId` 검사·제외 상태(`PENDING`·`CANCELLED`·`CLOSED_UNDELIVERED`)는 `package-labels`와 같은 코드를 쓴다.
+- `GET /stores/:storeId/orders/packing-list?roundId=`(판매자·관리자): 회차 포장 목록 행 배열(`RoundPackingRow`, 주문번호 오름차순, 없으면 id). 권한·`roundId` 검사·제외 상태(`PENDING`·`CANCELLED`·`CLOSED_UNDELIVERED`)는 `package-labels`와 같은 코드를 쓴다. 판매자 회차 상세의 "라벨 인쇄"가 쓴다.
   - 라벨 문구가 없는 주문과 이미 배송 중이거나 끝난 주문도 준다(화면이 `status`로 가른다). 취소·환불이 진행 중인 주문은 이미 포장했을 수 있어 빼지 않고 `cancelling: true`로 준다. 배송 후 환불도 같은 진행 상태를 쓰므로 환불이 끝나기 전의 도착한 주문도 `true`다.
   - 판매자가 이미 주문 상세에서 하나씩 보는 값(주문자 이름·선물 받는 분 이름·동·호수·라벨 문구·요청사항·상품·옵션)만 모은다. 새로 공개하는 값은 없다.
   - 전화번호는 싣지 않는다. 포장에는 쓰지 않는데 한 번에 회차 전체 손님의 연락처가 나가기 때문이다. 필요하면 그 주문의 상세(`GET /stores/:storeId/orders/:orderId`)에서 읽는다. 사용자 id·결제 식별자도 싣지 않는다.
