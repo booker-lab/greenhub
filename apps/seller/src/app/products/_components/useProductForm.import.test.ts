@@ -28,6 +28,7 @@ vi.mock('./product-photo-upload', () => ({ createProductPhotoUpload: () => mocks
 
 const { useProductForm } = await import('./useProductForm');
 const { defaultForm } = await import('./productForm.types');
+const { extrasFromProduct } = await import('./productExtras');
 
 const JPEG = '/9j/4AAQ';
 const LISA = {
@@ -313,6 +314,27 @@ describe('상품 화면의 상세페이지 파일 불러오기', () => {
     });
     expect(onSuccess).toHaveBeenCalledOnce();
     expect(draw().detailPackage.done).toBeNull();
+  });
+
+  it('문구 택 옵션이 있는 상품은 불러온 뒤 저장해도 그 옵션이 본문에 그대로 남는다', async () => {
+    mocks.features.add('option-sheet').add('size-info');
+    const options = [
+      {
+        id: 'g1',
+        name: '택',
+        choices: [
+          { id: 'c1', label: '없음', priceDelta: 0 },
+          { id: 'c2', label: '문구 택', priceDelta: 5000, stockId: 'stock-1', asksTagText: true },
+        ],
+      },
+    ];
+    open('edit', { ...saved(), extras: extrasFromProduct({ category: 'orchid', options }) });
+    await pick(LISA);
+    expect(await savedBody()).toMatchObject({
+      images: ['new-0', 'new-1'],
+      size: { heightCm: 60, bloomCount: 14 },
+      options,
+    });
   });
 
   it('파일을 고르지 않으면 저장 본문이 전과 같다', async () => {
