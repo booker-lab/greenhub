@@ -20,7 +20,10 @@ export const RUNTIME_FILE = 'runtime.json';
 /** start.mjs가 next dev 메모리 재시작 횟수를 적고 shots.mjs가 화면마다 읽는 파일. */
 export const DEV_RESTARTS_FILE = 'dev-restarts.txt';
 
-/** 휴대폰 미리보기를 하나 더 띄울 때만 쓰는 환경 변수(200 이상, 100 단위). 켜 둔 미리보기를 두고 새 빌드를 확인한다. */
+/**
+ * 휴대폰 미리보기를 하나 더 띄울 때만 쓰는 환경 변수. 켜 둔 미리보기를 두고 새 빌드를 확인한다.
+ * 400 이상, 100 단위로 준다. 200·300이면 가짜 API가 firebase 에뮬레이터 내부 포트(4400·4500번대)와 부딪힌다.
+ */
 export const PHONE_PORT_OFFSET_ENV = 'GREENHUB_VISUAL_PHONE_PORT_OFFSET';
 /** 휴대폰 미리보기(start.mjs --phone)는 앱·가짜 API 포트에 이 값을 더해 자동 촬영 서버와 동시에 뜬다. */
 export const PHONE_PORT_OFFSET = Number(process.env[PHONE_PORT_OFFSET_ENV] || 100);
