@@ -32,6 +32,13 @@ export function createHookHarness() {
     reset() {
       slots = [];
     },
+    /** 화면을 떠날 때처럼 남은 effect를 정리한다. */
+    unmount() {
+      for (const state of slots as Array<Effect | undefined>) {
+        if (typeof state?.cleanup === 'function') state.cleanup();
+      }
+      slots = [];
+    },
     /** 한 번 그린 뒤 의존성이 바뀐 effect를 돌린다. 상태를 바꿨으면 다시 불러야 새 값이 보인다. */
     render<T>(fn: () => T): T {
       cursor = 0;

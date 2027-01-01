@@ -13,6 +13,7 @@ vi.mock('react', async (original) => ({
 vi.mock('@/lib/api', () => ({ apiJson: mocks.apiJson }));
 vi.mock('@/lib/features', () => ({ isFeatureOn: () => false }));
 vi.mock('@/lib/market-price', () => import('../../../lib/market-price'));
+vi.mock('./product-photo-upload', () => ({ createProductPhotoUpload: vi.fn() }));
 vi.mock('@/lib/use-token-ref', () => ({
   useTokenRef: (token: string) => ({ tokenRef: { current: token }, hasToken: Boolean(token) }),
 }));

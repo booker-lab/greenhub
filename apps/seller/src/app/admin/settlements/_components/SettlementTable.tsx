@@ -12,7 +12,7 @@ import {
   ADMIN_TEXT_ACTION,
   ADMIN_TH,
 } from '../../_components/adminList';
-import { copyText } from '../../invite/_clipboard';
+import { copyText } from '../../../../lib/clipboard';
 import {
   ADMIN_SETTLEMENT_STATUS_LABEL,
   canPay,
