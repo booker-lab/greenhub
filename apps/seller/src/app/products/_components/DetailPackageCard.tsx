@@ -4,6 +4,7 @@ import { Alert, AlertDescription, AlertTitle } from '@greenhub/ui/components/ale
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import { useState } from 'react';
+import { useFirebaseReady } from '@/app/providers';
 import { Button } from '../../../components/Button';
 import { ConfirmModal } from '../../../components/ConfirmModal';
 import { DetailPackageFileButton } from '../../../components/DetailPackageFileButton';
@@ -51,6 +52,8 @@ function RoundNote({ text }: { text: string }) {
 
 /** 상품 화면 맨 위의 상세페이지 파일 불러오기. 파일을 고르지 않으면 폼에 아무 영향이 없다. */
 export function DetailPackageCard({ detailPackage }: { detailPackage: DetailPackageImport }) {
+  // 수정 화면에는 사진 칸이 없으므로, 사진을 올리는 데 필요한 Firebase 로그인을 이 카드가 미리 해 둔다.
+  useFirebaseReady();
   const { data: session } = useSession();
   const { step, busy, failure, done, undone, asking } = detailPackage;
   return (
