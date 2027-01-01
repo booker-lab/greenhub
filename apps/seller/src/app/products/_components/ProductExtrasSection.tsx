@@ -97,7 +97,7 @@ export function ProductExtrasSection({
   /** 선택지에 연결할 매장 옵션 재고(직접 출력한 화분 등) */
   optionStocks?: readonly OptionStock[];
   optionStocksError?: string | null;
-  /** 크기는 상세페이지 화면이 고친다. 수정 화면은 파일로 채웠을 때만 보인다. */
+  /** 수정 화면은 false다. 크기는 상세페이지 화면에서만 고친다. */
   showSize?: boolean;
 }) {
   const on = {

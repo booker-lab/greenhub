@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProductFormData } from './productForm.types';
-import { coreProductPayload, editProductPayload, filledDetailFields } from './productPayload';
+import { coreProductPayload, editProductPayload } from './productPayload';
 
 const CORE: Pick<
   ProductFormData,
@@ -68,7 +68,6 @@ describe('editProductPayload', () => {
         notice: {},
       },
       '쌍대',
-      filledDetailFields([]),
     );
     expect(Object.keys(body).sort()).toEqual([
       'category',

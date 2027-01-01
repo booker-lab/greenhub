@@ -406,7 +406,7 @@ success/failure는 새 claimant의 claim·status·audit를 덮지 않는다.
   - 발송 기록이 없다고 확인한 뒤 맡을 때는, 맡는 트랜잭션 안에서 그사이 생긴 기록인지 다시 확인한다.
 
 ### DETAIL-PACKAGE-FOLLOWUPS
-- [ ] (첫 회차 뒤) 화면 전면 개편의 새 상세페이지 화면에도 상세페이지 꾸러미 불러오기 단추를 둔다. 검사는 `readDetailPackage`를 그대로 쓴다(`docs/specs/frontend/detail-package.md`).
+- [x] 화면 전면 개편의 새 상세페이지 화면에 상세페이지 꾸러미 불러오기를 둔다. **2027-01-02 구현**(새 화면과 함께 첫 회차 뒤에 나간다): 이미 있는 상품은 상세페이지 채우기에서, 새 상품은 상품 등록에서 불러온다(`docs/specs/frontend/detail-package.md` §3).
 - [ ] (첫 회차 뒤) 상세페이지 꾸러미의 품종이 도감 목록에 없을 때 품종 도감 화면에서 새로 만들 수 있게 한다. 지금은 없다고 알리기만 한다.
 
 ### LAUNCHER-SPEC-FIXED-PORT

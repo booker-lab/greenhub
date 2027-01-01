@@ -26,9 +26,6 @@ export default function ProductDetailPagePage() {
         productId={productId}
         token={token}
         product={loaded.product}
-        variety={loaded.variety}
-        varietyFailed={loaded.varietyFailed}
-        onRetryVariety={loaded.retryVariety}
         storeName={loaded.storeName}
         canEditVariety={session?.user.role === 'admin'}
       />

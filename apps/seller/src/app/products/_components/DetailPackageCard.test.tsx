@@ -25,7 +25,6 @@ const state = (value: Partial<DetailPackageImport> = {}): DetailPackageImport =>
   undone: false,
   asking: null,
   pick: vi.fn(),
-  filledKeys: [],
   holdsUnsaved: () => false,
   confirm: vi.fn(),
   cancel: vi.fn(),
@@ -55,7 +54,7 @@ describe('상세페이지 파일 카드', () => {
     expect(html).not.toContain('role="alert"');
   });
 
-  it('사진 칸이 없는 수정 화면에서도 올릴 수 있게 Firebase 로그인을 미리 해 둔다', () => {
+  it('사진 칸에 기대지 않고 올리는 데 필요한 Firebase 로그인을 미리 해 둔다', () => {
     useFirebaseReady.mockClear();
     draw();
     expect(useFirebaseReady).toHaveBeenCalled();

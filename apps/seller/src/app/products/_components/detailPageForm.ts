@@ -34,6 +34,8 @@ export interface DetailPageForm extends ProductPhotos {
   /** 예전 상품처럼 저장된 값이 없으면 빈 문자열이다(손님 화면에도 꽃대가 보이지 않는다). */
   stemType: StemType | '';
   pickCriteria: string[];
+  /** 고른 품종. 이 화면에서는 비어 있을 때 파일 불러오기만 채운다. */
+  varietyId: string;
 }
 
 const sizeText = (value: unknown) =>
@@ -51,6 +53,7 @@ export function detailFormFromProduct(product: Partial<Product>): DetailPageForm
     },
     stemType: product.selection?.stemType ?? '',
     pickCriteria: pickCriteriaFromProduct(product),
+    varietyId: product.varietyId ?? '',
   };
 }
 
@@ -65,12 +68,19 @@ function detailChanges(form: DetailPageForm, saved: DetailPageForm) {
     size: DETAIL_SIZE_FIELDS.filter(({ key }) => form.size[key] !== saved.size[key]),
     stemType: form.stemType !== saved.stemType,
     pickCriteria: !sameList(form.pickCriteria, saved.pickCriteria),
+    varietyId: form.varietyId !== saved.varietyId,
   };
 }
 
 export function isDetailFormDirty(form: DetailPageForm, saved: DetailPageForm): boolean {
   const changes = detailChanges(form, saved);
-  return changes.photos || changes.size.length > 0 || changes.stemType || changes.pickCriteria;
+  return (
+    changes.photos ||
+    changes.size.length > 0 ||
+    changes.stemType ||
+    changes.pickCriteria ||
+    changes.varietyId
+  );
 }
 
 export type DetailBodyResult =
@@ -113,6 +123,7 @@ export function detailPageBody(
     if (!pickCriteria.ok) return pickCriteria;
     body.pickCriteria = pickCriteria.criteria;
   }
+  if (changes.varietyId && form.varietyId) body.varietyId = form.varietyId;
   return { ok: true, body };
 }
 
@@ -143,7 +154,7 @@ export function detailFillProduct(
     photoByKind: form.photoByKind,
     size: currentSize(form, product),
     pickCriteria: form.pickCriteria,
-    varietyId: product.varietyId,
+    varietyId: form.varietyId,
   };
 }
 

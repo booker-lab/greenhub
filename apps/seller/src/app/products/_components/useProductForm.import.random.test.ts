@@ -2,9 +2,11 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { createHookHarness } from '../../../testing/hook-harness';
 import { createRandom, deferred, HumanText, settle } from '../../../testing/random-steps';
 import { DETAIL_PACKAGE_RETRY } from '../../../lib/detail-package-file';
+import type { Product } from '@greenhub/shared';
 import type { ProductFormData } from './productForm.types';
 
 // 불러오기·고치기·저장이 어떤 순서로 겹쳐도 지켜야 할 것을 무작위 순서로 본다.
+// 새 상품은 상품 등록 폼, 이미 있는 상품은 상세페이지 채우기 화면에서 돌린다.
 const mocks = vi.hoisted(() => ({
   react: {} as Record<string, unknown>,
   apiJson: vi.fn(),
@@ -16,7 +18,7 @@ vi.mock('react', async (original) => ({
   ...(await original<typeof import('react')>()),
   ...mocks.react,
 }));
-vi.mock('@/lib/api', () => ({ apiJson: mocks.apiJson }));
+vi.mock('@/lib/api', () => ({ apiJson: mocks.apiJson, ApiError: class extends Error {} }));
 vi.mock('@/lib/features', () => ({ isFeatureOn: (key: string) => key === 'size-info' }));
 vi.mock('@/lib/market-price', () => import('../../../lib/market-price'));
 vi.mock('@/lib/use-token-ref', () => ({
@@ -28,12 +30,11 @@ vi.mock('@/hooks/useResettableTimeout', () => ({
 vi.mock('./product-photo-upload', () => ({ createProductPhotoUpload: () => mocks.upload }));
 
 const { useProductForm } = await import('./useProductForm');
+const { useDetailPageForm } = await import('../[id]/detail-page/useDetailPageForm');
 const { defaultForm } = await import('./productForm.types');
 
 const SEQUENCES = 1000;
 const STEPS = 24;
-/** 서버에 저장된 출하 형태. 폼의 처음 값과 다르다. */
-const SAVED_STEM = '가지';
 const FIELDS = ['pickCriteria', 'colors', 'stemType', 'heightCm', 'bloomCount'] as const;
 type Field = (typeof FIELDS)[number];
 
@@ -53,16 +54,18 @@ const shownOf = (form: ProductFormData): Record<string, string> => ({
   bloomCount: form.extras.bloomCount,
 });
 
-const stored = (name: string): Partial<ProductFormData> => ({
-  ...defaultForm(),
-  name,
-  category: 'orchid',
-  price: '39000',
-  images: [`${name}-사진`],
-  pickCriteria: [`${name} 기준`],
-  selection: { ...defaultForm().selection, colors: ['레드'] },
-  extras: { ...defaultForm().extras, heightCm: '50', widthCm: '30' },
-});
+/** 이미 있는 상품의 저장된 값 */
+const stored = (name: string) =>
+  ({
+    name,
+    category: 'orchid',
+    price: 39000,
+    images: [`${name}-사진`],
+    photoByKind: { scale: `${name}-사진` },
+    pickCriteria: [`${name} 기준`],
+    selection: { ...defaultForm().selection, colors: ['레드'] },
+    size: { heightCm: 50, widthCm: 30 },
+  }) as unknown as Partial<Product>;
 const PRODUCTS = { 리사: stored('리사'), 만천홍: stored('만천홍') };
 type Name = keyof typeof PRODUCTS;
 const VARIETIES = [
@@ -119,25 +122,72 @@ async function runSequence(seed: number): Promise<string[]> {
   const mode = random.chance(0.35) ? ('create' as const) : ('edit' as const);
   let product: Name = '리사';
   let saved = false;
-  const draw = () =>
+  /** 서버에 저장된 상품들 */
+  const server: Record<Name, Partial<Product>> = { ...PRODUCTS };
+  /** 화면을 연 때의 상품 */
+  let opened = server[product];
+  const drawCreate = () =>
     harness.render(() =>
       useProductForm({
-        mode,
-        productId: mode === 'edit' ? product : undefined,
+        mode: 'create',
+        productId: undefined,
         storeId: 'store-1',
         token: 'token',
-        initialData: mode === 'edit' ? PRODUCTS[product] : undefined,
         onSuccess: () => {
           saved = true;
         },
       }),
     );
+  /** 상세페이지 채우기 화면을 상품 등록 폼과 같은 모양으로 보여 준다. 이 화면에 없는 칸은 저장된 값이다. */
+  const drawEdit = (): ReturnType<typeof drawCreate> => {
+    const page = harness.render(() =>
+      useDetailPageForm({ storeId: 'store-1', productId: product, token: 'token', product: opened }),
+    );
+    const { size, stemType, ...top } = page.form;
+    const base = defaultForm();
+    return {
+      ...({} as ReturnType<typeof drawCreate>),
+      form: {
+        ...base,
+        name: product,
+        category: 'orchid',
+        price: '39000',
+        ...top,
+        selection: { ...base.selection, colors: ['레드'], stemType: stemType || '외대' },
+        extras: { ...base.extras, widthCm: '30', ...size },
+      },
+      set: (key, value) => {
+        if (key === 'pickCriteria') page.change({ pickCriteria: value as string[] });
+        if (key === 'extras') {
+          const { heightCm, potDiameterCm, bloomCount } = value as ProductFormData['extras'];
+          page.change({ size: { heightCm, potDiameterCm, bloomCount } });
+        }
+      },
+      availableStemTypes: undefined,
+      unsaved: page.unsaved,
+      photosUploading: page.uploading,
+      submitting: page.saving,
+      detailPackage: page.detailPackage,
+      handleSubmit: page.submit,
+    };
+  };
+  const draw = mode === 'create' ? drawCreate : drawEdit;
+  /** 이 화면이 채우는 파일의 칸. 상세페이지 채우기에는 색상 칸이 없다. */
+  const fillable = ({ product: fields }: Package) =>
+    Object.entries(fields).filter(([key]) => mode === 'create' || key !== 'colors');
   type Screen = ReturnType<typeof draw>;
 
   let count = 0;
   const texts: Array<{ file: Package; finish: () => void }> = [];
   const uploads: Array<ReturnType<typeof deferred<string>>> = [];
-  const saves: Array<{ done: ReturnType<typeof deferred<unknown>> }> = [];
+  /** 화면을 연 횟수. 다른 상품으로 옮긴 뒤 끝난 저장은 지금 화면과 상관없다. */
+  let visit = 0;
+  const saves: Array<{
+    done: ReturnType<typeof deferred<unknown>>;
+    visit: number;
+    shown: Record<string, string>;
+    store: () => void;
+  }> = [];
   const work: Promise<unknown>[] = [];
   mocks.upload.mockImplementation(() => {
     const upload = deferred<string>();
@@ -146,34 +196,53 @@ async function runSequence(seed: number): Promise<string[]> {
   });
   mocks.apiJson.mockImplementation((path: string, _token: string, options?: { body?: string }) => {
     if (path === '/varieties') return Promise.resolve(VARIETIES);
-    if (!options) {
-      return Promise.resolve(path.endsWith('/owner') ? { selection: { stemType: SAVED_STEM } } : {});
-    }
+    if (!options) return Promise.resolve(path.endsWith('/owner') ? server[product] : {});
     const body = JSON.parse(options.body ?? '{}');
-    const { form: shownForm, detailFields } = draw();
-    const shown = shownOf(shownForm);
-    // 수정 화면에서 보이지 않는 칸은 상세페이지 화면의 것이라, 보내지 않거나 저장된 값 그대로 보낸다.
-    if (!detailFields.photos && ('images' in body || 'photoByKind' in body)) report('마. 숨은 사진을 보냄');
-    if (!detailFields.size && 'size' in body) report('마. 숨은 크기를 보냄');
-    if (!detailFields.pickCriteria && 'pickCriteria' in body) report('마. 숨은 고르는 기준을 보냄');
-    if (!detailFields.stemType && body.selection.stemType !== SAVED_STEM) report('마. 숨은 출하 형태를 바꿈');
-    const sent = {
-      name: body.name,
-      price: String(body.price),
-      colors: body.selection.colors.join(),
-      ...(detailFields.photos && { images: body.images?.join() }),
-      ...(detailFields.pickCriteria && { pickCriteria: body.pickCriteria?.join() }),
-      ...(detailFields.stemType && { stemType: body.selection.stemType }),
-      ...(detailFields.size && {
-        heightCm: String(body.size?.heightCm ?? ''),
-        bloomCount: String(body.size?.bloomCount ?? ''),
-      }),
+    const shown = shownOf(draw().form);
+    const name = product;
+    const before = server[name];
+    const sent: Record<string, string | undefined> = {
+      images: body.images?.join(),
+      pickCriteria: body.pickCriteria?.join(),
+      stemType: body.selection?.stemType,
+      heightCm: body.size && String(body.size.heightCm ?? ''),
+      bloomCount: body.size && String(body.size.bloomCount ?? ''),
     };
+    if (mode === 'create') {
+      Object.assign(sent, {
+        name: body.name,
+        price: String(body.price),
+        colors: body.selection.colors.join(),
+        heightCm: sent.heightCm ?? '',
+        bloomCount: sent.bloomCount ?? '',
+      });
+    } else {
+      // 바꾼 칸은 빠짐없이 보내고, 이 화면에 없는 칸은 보내지 않거나 저장된 값 그대로 보낸다.
+      const kept: Record<string, string> = {
+        images: before.images?.join() ?? '',
+        pickCriteria: before.pickCriteria?.join() ?? '',
+        stemType: before.selection?.stemType ?? '',
+        heightCm: String(before.size?.heightCm ?? ''),
+        bloomCount: String(before.size?.bloomCount ?? ''),
+      };
+      for (const [key, value] of Object.entries(kept)) {
+        if (sent[key] === undefined && shown[key] !== value) report(`마. 바꾼 ${key}를 보내지 않음`);
+      }
+      const extra = ['name', 'price', 'category', 'notice'].filter((key) => key in body);
+      if (extra.length > 0) report(`마. 이 화면에 없는 칸을 보냄: ${extra.join()}`);
+      if (body.selection && body.selection.colors.join() !== '레드') report('마. 색상을 바꿔 보냄');
+      if (body.size && body.size.widthCm !== 30) report('마. 폭을 지움');
+    }
     for (const [key, value] of Object.entries(sent)) {
-      if (shown[key].trim() !== value) report(`마. 저장 본문 ${key}: 화면 '${shown[key]}' 본문 '${value}'`);
+      if (value !== undefined && shown[key].trim() !== value) {
+        report(`마. 저장 본문 ${key}: 화면 '${shown[key]}' 본문 '${value}'`);
+      }
     }
     const done = deferred<unknown>();
-    saves.push({ done });
+    const store = () => {
+      server[name] = { ...server[name], ...body };
+    };
+    saves.push({ done, visit, shown, store });
     return done.promise;
   });
 
@@ -195,19 +264,19 @@ async function runSequence(seed: number): Promise<string[]> {
     if (changed.length > 0) {
       if (!live) report(`나. 무효인데 바뀜: ${changed.join()}`);
       else {
-        const allowed: string[] = ['images', 'photoByKind', ...Object.keys(live.product)];
+        const allowed: string[] = ['images', 'photoByKind', ...fillable(live).map(([key]) => key)];
         if (live.variety && !before.varietyId) allowed.push('varietyId', 'category');
         if (mode === 'create' && !before.name.trim()) allowed.push('name');
         const extra = changed.filter((key) => !allowed.includes(key));
         if (extra.length > 0) report(`나. 파일에 없는 칸이 바뀜: ${extra.join()}`);
-        for (const [key, value] of Object.entries(live.product)) {
+        for (const [key, value] of fillable(live)) {
           if (now[key] !== value) report(`나. ${key}가 파일의 값이 아님`);
         }
         const target = asNamed.trim() || (mode === 'edit' ? product : '');
         if (target && target !== live.name && confirmed !== target) {
           report(`다. '${target}'에 '${live.name}' 파일이 말없이 들어감`);
         }
-        for (const key of Object.keys(live.product)) human.cover(key);
+        for (const [key] of fillable(live)) human.cover(key);
         live = null;
       }
     }
@@ -218,17 +287,6 @@ async function runSequence(seed: number): Promise<string[]> {
       live = null;
     }
     if (screen.detailPackage.failure?.message === DETAIL_PACKAGE_RETRY) report('라. 예기치 못한 예외로 멈춤');
-    // 파일로 채운 칸은 수정 화면에서도 보여 확인하고 고칠 수 있어야 한다.
-    if (changed.includes('images') && !screen.detailFields.photos) report('마. 채운 사진이 보이지 않음');
-    if (changed.includes('pickCriteria') && !screen.detailFields.pickCriteria) {
-      report('마. 채운 고르는 기준이 보이지 않음');
-    }
-    if (changed.includes('stemType') && !screen.detailFields.stemType) {
-      report('마. 채운 출하 형태가 보이지 않음');
-    }
-    if (['heightCm', 'bloomCount'].some((key) => changed.includes(key)) && !screen.detailFields.size) {
-      report('마. 채운 크기가 보이지 않음');
-    }
     const lost = human.lost(now);
     if (lost.length > 0) {
       report(`가. 쓴 글이 사라짐: ${lost.join()}`);
@@ -249,7 +307,8 @@ async function runSequence(seed: number): Promise<string[]> {
 
   const actions: Record<string, () => void | Promise<void>> = {
     쓰기: () => {
-      const field = random.pick(['pickCriteria', 'pickCriteria', 'heightCm', 'bloomCount', 'price'] as const);
+      const fields = ['pickCriteria', 'pickCriteria', 'heightCm', 'bloomCount'] as const;
+      const field = random.pick(mode === 'create' ? ([...fields, 'price'] as const) : fields);
       count += 1;
       const text = field === 'pickCriteria' ? `사람 ${count}` : String(100 + count);
       if (field === 'pickCriteria') screen.set('pickCriteria', [text]);
@@ -308,8 +367,15 @@ async function runSequence(seed: number): Promise<string[]> {
         save.done.reject(new Error('저장 실패'));
         return;
       }
+      save.store();
       save.done.resolve({});
-      human.release();
+      // 저장하는 동안 더 쓴 글은 아직 저장되지 않았다.
+      if (save.visit !== visit) return;
+      for (const [field, text] of [...human.written]) {
+        if (!human.covered.has(field) && save.shown[field] !== text) continue;
+        human.written.delete(field);
+        human.covered.delete(field);
+      }
     },
     초기화: () => {
       if (mode !== 'create' || screen.submitting) return;
@@ -324,7 +390,11 @@ async function runSequence(seed: number): Promise<string[]> {
       // 저장하지 않은 글이 있으면 묻는다. 그만두기도 한다.
       if (screen.unsaved && random.chance(0.5)) return;
       if (screen.unsaved) human.release();
+      // 이 화면은 상품이 바뀌면 새로 연다.
+      harness.unmount();
+      visit += 1;
       product = product === '리사' ? '만천홍' : '리사';
+      opened = server[product];
       live = null;
       screen = draw();
       screen = draw();
@@ -358,7 +428,9 @@ async function runSequence(seed: number): Promise<string[]> {
     // 확인 창이 떠 있으면 창의 버튼만 눌린다. 기다리던 일은 그래도 끝난다.
     const names = asking
       ? ['불러오기로', '취소', '지나간 버튼']
-      : ['쓰기', '쓰기', '이름', '품종', '저장', '다른 상품', '초기화', '지나간 버튼'];
+      : mode === 'create'
+        ? ['쓰기', '쓰기', '이름', '품종', '저장', '초기화', '지나간 버튼']
+        : ['쓰기', '쓰기', '저장', '다른 상품', '지나간 버튼'];
     if (!asking && !busy) names.push('파일', '파일', '파일', '파일');
     if (!asking && done) names.push('되돌리기', '되돌리기');
     if (texts.length > 0) names.push('읽힘', '읽힘', '읽힘', '읽힘');

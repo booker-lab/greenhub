@@ -52,12 +52,15 @@ export function PhotoSlots({
   photos,
   onChange,
   onUploadingChange,
+  disabled = false,
 }: {
   storeId: string;
   photos: ProductPhotos;
   /** 여러 장을 차례로 올리므로 지금 값에서 바꾸는 함수를 넘긴다. */
   onChange: (update: (current: ProductPhotos) => ProductPhotos) => void;
   onUploadingChange: (uploading: boolean) => void;
+  /** 파일을 불러오는 동안에는 고치지 못하게 한다. 다 올라가면 사진을 모두 바꾸기 때문이다. */
+  disabled?: boolean;
 }) {
   // Storage 업로드는 Firebase 로그인이 필요하다. 이 화면에 들어오면 로그인해 둔다.
   useFirebaseReady();
@@ -70,7 +73,7 @@ export function PhotoSlots({
   const uploadingCountRef = useRef(0);
 
   const { images, photoByKind } = photos;
-  const busy = uploading.length > 0;
+  const busy = disabled || uploading.length > 0;
   const unnamed = unnamedPhotos(photos);
   const pending = uploading.filter((kind) => !photoByKind[kind]).length;
   const left = PRODUCT_PHOTO_KINDS.filter((kind) => !photoByKind[kind]).length;
@@ -172,7 +175,7 @@ export function PhotoSlots({
                   type="button"
                   className={`${TILE} cursor-pointer appearance-none border-2 border-dashed border-input bg-transparent`}
                   aria-label={`${label} 사진 올리기`}
-                  disabled={loading}
+                  disabled={disabled || loading}
                   onClick={() => choose(kind)}
                 >
                   {loading ? <Loader size="xs" /> : <Plus className="size-6" aria-hidden />}

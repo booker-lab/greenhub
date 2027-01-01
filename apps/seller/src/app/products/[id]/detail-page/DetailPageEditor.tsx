@@ -1,43 +1,31 @@
 'use client';
 
-import { apiPathSegment, type Product, type Variety } from '@greenhub/shared';
+import type { Product } from '@greenhub/shared';
 import Link from 'next/link';
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { ERROR_TEXT, FOOTER_SPACE, FooterBar, HINT } from '@/components/form-parts';
 import { PageHeader } from '@/components/PageHeader';
 import { PageShell } from '@/components/PageShell';
 import { useLeaveGuard } from '@/components/useLeaveGuard';
 import { CardLink } from '@/components/WorkCard';
 import { useIsWide } from '@/hooks/useIsWide';
-import { apiJson } from '@/lib/api';
 import { Button, ButtonLink, LoadingButton } from '../../../../components/Button';
 import { DETAIL_SLOT_COUNT, detailFill, emptySlotText } from '../../_components/detailFill';
-import {
-  type DetailPageForm,
-  detailFillProduct,
-  detailFormFromProduct,
-  detailPageBody,
-  detailPreviewData,
-  isDetailFormDirty,
-} from '../../_components/detailPageForm';
+import { DetailPackageCard } from '../../_components/DetailPackageCard';
+import { detailFillProduct, detailPreviewData } from '../../_components/detailPageForm';
 import { PickCriteriaSection } from '../../_components/PickCriteriaSection';
-import type { ProductPhotos } from '../../_components/photoSlots';
 import { PhotoSlots } from './PhotoSlots';
 import { PreviewDialog, PreviewPhone, usePreviewDialog } from './ProductPreview';
 import { SizeCard } from './SizeCard';
-import { ownerProductPath } from '../useOwnerProduct';
+import { useDetailPageForm } from './useDetailPageForm';
+import { useVariety } from './useDetailPageProduct';
 import { VarietyCard } from './VarietyCard';
-
-type SaveState = { kind: 'idle' | 'saving' | 'saved' } | { kind: 'error'; message: string };
 
 export function DetailPageEditor({
   storeId,
   productId,
   token,
   product,
-  variety,
-  varietyFailed,
-  onRetryVariety,
   storeName,
   canEditVariety,
 }: {
@@ -45,22 +33,16 @@ export function DetailPageEditor({
   productId: string;
   token: string;
   product: Partial<Product>;
-  variety: Variety | null | undefined;
-  varietyFailed: boolean;
-  onRetryVariety: () => void;
   storeName: string | null;
   canEditVariety: boolean;
 }) {
-  const [saved, setSaved] = useState(() => detailFormFromProduct(product));
-  const [form, setForm] = useState(saved);
-  const [uploading, setUploading] = useState(false);
-  const [save, setSave] = useState<SaveState>({ kind: 'idle' });
+  const f = useDetailPageForm({ storeId, productId, token, product });
+  const { form, change, uploading, save, saving, dirty } = f;
+  const { variety, varietyFailed, retryVariety } = useVariety(form.varietyId, token);
   const isWide = useIsWide();
   const preview = usePreviewDialog();
 
-  const dirty = isDetailFormDirty(form, saved);
-  const saving = save.kind === 'saving';
-  const guard = useLeaveGuard(dirty || uploading);
+  const guard = useLeaveGuard(f.unsaved);
   const fill = detailFill(detailFillProduct(form, product), variety);
   const left = emptySlotText(fill);
   const previewData = useMemo(
@@ -68,43 +50,6 @@ export function DetailPageEditor({
     [form, product, variety, storeName],
   );
   const editHref = `/products/${encodeURIComponent(productId)}/edit`;
-
-  const change = useCallback((next: Partial<DetailPageForm>) => {
-    setForm((current) => ({ ...current, ...next }));
-    setSave({ kind: 'idle' });
-  }, []);
-  const changePhotos = useCallback((update: (current: ProductPhotos) => ProductPhotos) => {
-    setForm((current) => ({ ...current, ...update(current) }));
-    setSave({ kind: 'idle' });
-  }, []);
-
-  async function submit() {
-    setSave({ kind: 'saving' });
-    const submitted = form;
-    try {
-      const latest = await apiJson<Partial<Product>>(ownerProductPath(storeId, productId), token);
-      const result = detailPageBody(submitted, saved, latest);
-      if (!result.ok) {
-        setSave({ kind: 'error', message: result.error });
-        return;
-      }
-      await apiJson(
-        `/stores/${apiPathSegment(storeId)}/products/${apiPathSegment(productId)}`,
-        token,
-        { method: 'PATCH', body: JSON.stringify(result.body) },
-      );
-      setSaved(submitted);
-      setSave({ kind: 'saved' });
-    } catch (error) {
-      setSave({
-        kind: 'error',
-        message:
-          error instanceof Error && error.name === 'ApiError'
-            ? error.message
-            : '저장하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.',
-      });
-    }
-  }
 
   return (
     <PageShell>
@@ -149,11 +94,13 @@ export function DetailPageEditor({
               ))}
             </div>
           </section>
+          <DetailPackageCard detailPackage={f.detailPackage} />
           <PhotoSlots
             storeId={storeId}
             photos={form}
-            onChange={changePhotos}
-            onUploadingChange={setUploading}
+            onChange={f.changePhotos}
+            onUploadingChange={f.setUploading}
+            disabled={f.detailPackage.step !== null}
           />
           <SizeCard
             size={form.size}
@@ -170,10 +117,10 @@ export function DetailPageEditor({
             variety={variety}
             failed={varietyFailed}
             state={fill.variety}
-            hasVariety={Boolean(product.varietyId)}
+            hasVariety={Boolean(form.varietyId)}
             editHref={editHref}
             canEditVariety={canEditVariety}
-            onRetry={onRetryVariety}
+            onRetry={retryVariety}
           />
         </div>
         {isWide && (
@@ -218,7 +165,7 @@ export function DetailPageEditor({
             buttonHeight={54}
             loading={saving}
             disabled={saving || uploading || !dirty}
-            onClick={() => void submit()}
+            onClick={() => void f.submit()}
           >
             {uploading
               ? '사진 올리는 중'

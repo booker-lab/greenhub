@@ -1,9 +1,8 @@
 'use client';
 
 import type { DetailPackage } from '@greenhub/shared';
-import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { apiJson } from '@/lib/api';
-import { isFeatureOn } from '@/lib/features';
 import {
   DETAIL_PACKAGE_RETRY,
   detailPackageTitle,
@@ -15,6 +14,7 @@ import {
   differentFlowerName,
   filledLabels,
   type ImportedValues,
+  type ImportForm,
   type ImportVariety,
   PHOTO_VALUES,
   importedValues,
@@ -25,7 +25,6 @@ import {
   withImported,
 } from './detailPackageImport';
 import { PRODUCT_IMAGE_MAX, uploadImageBatch } from './image-batch';
-import type { ProductFormData } from './productForm.types';
 import { createProductPhotoUpload } from './product-photo-upload';
 
 export interface DetailPackageDone {
@@ -43,20 +42,22 @@ export interface DetailPackageFailure {
   details: string[];
 }
 
-interface Options {
+interface Options<Form extends ImportForm> {
   mode: 'create' | 'edit';
   productId: string | undefined;
   storeId: string;
   token: string;
-  form: ProductFormData;
-  /** 수정하는 상품의 저장된 이름. 새 상품이면 빈 글자다. */
-  storedName: string;
-  setForm: Dispatch<SetStateAction<ProductFormData>>;
+  form: Form;
+  setForm: (update: (current: Form) => Form) => void;
   availableStemTypes: string[] | undefined;
   setAvailableStemTypes: (stemTypes: string[] | undefined) => void;
   /** 저장하거나 사진을 올리는 중인지. 이 동안에는 불러오거나 되돌리지 않는다. */
   busy: boolean;
   setPhotosUploading: (uploading: boolean) => void;
+  /** 화면에 크기 칸이 있는지. 채우는 순간에 본다. */
+  isSizeShown: () => boolean;
+  /** 화면에 색상 칸이 있는지. 없으면 넣지 않고 어디서 고르는지 알린다. */
+  colorsShown?: boolean;
 }
 
 /** 파일 하나를 불러오는 일. 사진은 한 번만 올리고, 이름을 다시 물은 뒤에도 이어서 쓴다. */
@@ -82,19 +83,20 @@ function shownStemTypes(stemTypes: string[] | undefined, stemType: string): stri
  * 파일을 고른 때부터 다 채울 때까지가 한 작업이다. 초기화·저장·다른 상품·화면 떠나기·새 파일이 앞 작업을
  * 무효로 만들고, 무효가 된 작업은 늦게 끝나도 아무것도 바꾸지 않는다.
  */
-export function useDetailPackageImport({
+export function useDetailPackageImport<Form extends ImportForm>({
   mode,
   productId,
   storeId,
   token,
   form,
-  storedName,
   setForm,
   availableStemTypes,
   setAvailableStemTypes,
   busy,
   setPhotosUploading,
-}: Options) {
+  isSizeShown,
+  colorsShown = true,
+}: Options<Form>) {
   const isNew = mode === 'create';
   const [step, setStepState] = useState<'reading' | 'uploading' | null>(null);
   const [asking, setAsking] = useState<{
@@ -115,8 +117,8 @@ export function useDetailPackageImport({
     | null
   >(null);
   // 채우거나 되돌릴 때는 시작할 때의 값이 아니라 그 순간의 폼을 본다.
-  const latest = useRef({ form, storedName, availableStemTypes, busy, undo });
-  latest.current = { form, storedName, availableStemTypes, busy, undo };
+  const latest = useRef({ form, availableStemTypes, busy, undo });
+  latest.current = { form, availableStemTypes, busy, undo };
   /** 지금 작업의 번호. 바뀌면 앞 작업은 무효다. */
   const runRef = useRef(0);
   /** 지금 작업이 읽거나 올리는 중인지. 사진 칸이 올리는 중인 것과 가린다. */
@@ -170,8 +172,7 @@ export function useDetailPackageImport({
         setFailure(job);
         return;
       }
-      // 수정하면서 상품명을 비웠으면 저장된 이름과 견준다.
-      const productName = latest.current.form.name.trim() || latest.current.storedName;
+      const productName = latest.current.form.name.trim();
       const fileName = differentFlowerName(productName, job.value);
       if (fileName && productName !== job.confirmedName) {
         setStep(null);
@@ -217,9 +218,14 @@ export function useDetailPackageImport({
   function fill(value: DetailPackage, urls: string[], varieties: ImportVariety[] | null) {
     const now = latest.current;
     const notes: string[] = [];
-    const sizeShown = isFeatureOn('size-info');
+    const sizeShown = isSizeShown();
     if (!sizeShown && Object.keys(value.product.size ?? {}).length > 0) {
       notes.push('크기는 지금 화면에 칸이 없어서 넣지 않았어요.');
+    }
+    const colors = value.product.colors ?? [];
+    const sameColors = colors.every((color) => now.form.selection.colors.includes(color));
+    if (!colorsShown && !sameColors) {
+      notes.push(`색상(${colors.join(', ')})은 상품 정보·가격에서 골라 주세요.`);
     }
     let variety: ImportVariety | null = null;
     const { name, intro, careGuide, occasions } = value.variety;
@@ -236,7 +242,15 @@ export function useDetailPackageImport({
     const unknown = unknownFieldsMessage(value.unknownFields);
     if (unknown) notes.push(unknown);
 
-    const values = importedValues({ form: now.form, value, urls, isNew, variety, sizeShown });
+    const values = importedValues({
+      form: now.form,
+      value,
+      urls,
+      isNew,
+      variety,
+      sizeShown,
+      colorsShown,
+    });
     const nextUndo = {
       ...mergeImportUndo(now.undo, valuesNow(now.form, values), values, PHOTO_VALUES),
       stemTypes: variety ? now.availableStemTypes : now.undo?.stemTypes,
@@ -276,10 +290,8 @@ export function useDetailPackageImport({
     done,
     undone,
     pick,
-    /** 되돌리기 전까지 불러오기가 바꾼 칸 */
-    filledKeys: Object.keys(undo?.before ?? {}) as (keyof ImportedValues)[],
     /** 불러오기가 덮어 되돌리기로만 살릴 수 있는 쓰던 글이 있는지 */
-    holdsUnsaved: (stored: ProductFormData) =>
+    holdsUnsaved: (stored: ImportForm) =>
       holdsUnsavedText(undo, (before) => valuesNow(stored, before)),
     /** 상품명이 파일의 꽃 이름과 달라 먼저 묻는 중이면 두 이름 */
     asking: asking && { productName: asking.productName, fileName: asking.fileName },

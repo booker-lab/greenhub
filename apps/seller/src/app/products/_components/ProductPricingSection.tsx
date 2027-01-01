@@ -24,9 +24,8 @@ interface ProductPricingSectionProps {
   setGroupConfig: <K extends keyof GroupConfigForm>(key: K, value: GroupConfigForm[K]) => void;
   salesMode: SalesMode | undefined;
   pickCriteriaResetToken?: number;
-  /** 고르는 기준과 크기는 상세페이지 화면이 고친다. 수정 화면은 파일로 채웠을 때만 보인다. */
-  showPickCriteria: boolean;
-  showSize: boolean;
+  /** 상세페이지 화면이 고치는 칸(고르는 기준·크기)을 보일지. 수정 화면은 false다. */
+  showDetailFields: boolean;
 }
 
 /** 상품 등록·수정 한 화면의 가격·배송·판매 방식과 추가 정보 구역. */
@@ -38,8 +37,7 @@ export function ProductPricingSection({
   setGroupConfig,
   salesMode,
   pickCriteriaResetToken,
-  showPickCriteria,
-  showSize,
+  showDetailFields,
 }: ProductPricingSectionProps) {
   const optionStocks = useOptionStocks(storeId, token, isFeatureOn('option-sheet'));
   const priceId = useId();
@@ -97,7 +95,7 @@ export function ProductPricingSection({
           )}
         </div>
       </WorkCard>
-      {showPickCriteria && (
+      {showDetailFields && (
         <PickCriteriaSection
           value={form.pickCriteria}
           onChange={(next) => set('pickCriteria', next)}
@@ -116,7 +114,7 @@ export function ProductPricingSection({
         onChange={(next) => set('extras', next)}
         optionStocks={optionStocks.stocks}
         optionStocksError={optionStocks.error}
-        showSize={showSize}
+        showSize={showDetailFields}
       />
     </div>
   );

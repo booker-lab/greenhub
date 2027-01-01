@@ -71,10 +71,8 @@ it('수정 화면에는 초기화·임시저장을 두지 않고, 나갈 때 묻
   expect(form).toContain('{guard.dialog}');
 });
 
-it('상세페이지 칸은 저장 본문에 넣을 칸과 같은 값으로 보이고 숨긴다', () => {
+it('상세페이지 파일은 새 상품에서만 불러온다', () => {
   const form = readFileSync(new URL('./ProductForm.tsx', import.meta.url), 'utf8');
-  expect(form).toContain('showPhotos={f.detailFields.photos}');
-  expect(form).toContain('showStemType={f.detailFields.stemType}');
-  expect(form).toContain('showPickCriteria={f.detailFields.pickCriteria}');
-  expect(form).toContain('showSize={f.detailFields.size}');
+  expect(form).toContain('{isNew && <DetailPackageCard');
+  expect(form).toContain('title="상세페이지 채우기"');
 });

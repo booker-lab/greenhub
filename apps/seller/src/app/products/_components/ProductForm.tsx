@@ -72,14 +72,14 @@ export default function ProductForm(props: ProductFormProps) {
                 icon={<Images className="size-6" aria-hidden />}
               />
             )}
-            <DetailPackageCard detailPackage={f.detailPackage} />
+            {isNew && <DetailPackageCard detailPackage={f.detailPackage} />}
             <ProductBasicSection
               storeId={storeId}
               token={token}
               form={f.form}
               set={f.set}
               setAvailableStemTypes={f.setAvailableStemTypes}
-              showPhotos={f.detailFields.photos}
+              showPhotos={isNew}
               photosUploading={f.photosUploading}
               setPhotosUploading={f.setPhotosUploading}
             />
@@ -87,7 +87,7 @@ export default function ProductForm(props: ProductFormProps) {
               value={f.form.selection}
               onChange={(s) => f.set('selection', s)}
               availableStemTypes={f.availableStemTypes}
-              showStemType={f.detailFields.stemType}
+              showStemType={isNew}
             />
           </div>
           <div className="min-w-0">
@@ -99,8 +99,7 @@ export default function ProductForm(props: ProductFormProps) {
               setGroupConfig={f.setGroupConfig}
               salesMode={salesMode}
               pickCriteriaResetToken={f.draftResetCount}
-              showPickCriteria={f.detailFields.pickCriteria}
-              showSize={f.detailFields.size}
+              showDetailFields={isNew}
             />
           </div>
         </div>

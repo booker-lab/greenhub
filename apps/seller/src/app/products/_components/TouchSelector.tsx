@@ -71,7 +71,7 @@ interface Props {
   value: SelectionForm;
   onChange: (v: SelectionForm) => void;
   availableStemTypes?: string[];
-  /** 꽃대는 상세페이지 화면이 고친다. 수정 화면은 파일로 채웠을 때만 보인다. */
+  /** 수정 화면은 false다. 꽃대는 상세페이지 화면에서만 고친다. */
   showStemType?: boolean;
 }
 
