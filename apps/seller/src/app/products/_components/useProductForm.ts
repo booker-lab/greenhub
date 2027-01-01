@@ -29,6 +29,7 @@ import {
   type ProductFormData,
   type ProductFormProps,
 } from './productForm.types';
+import { useDetailPackageImport } from './useDetailPackageImport';
 
 /** 상품정보제공고시의 빈 칸만 기본값(원산지=분류별 기본값, 생산자=매장명, 상담 전화=사업자 프로필 연락처)으로 채운다. */
 function withNoticeDefaults(form: ProductFormData, defaults: NoticeStoreDefaults): ProductFormData {
@@ -70,6 +71,17 @@ export function useProductForm({
   const draftAutoSaveTimer = useResettableTimeout();
   // 이번 방문에 임시저장을 예약했거나 실제로 저장했는지. 복원 직후 같은 커밋에서는 false다.
   const draftChangedThisVisit = useRef(false);
+  const detailPackage = useDetailPackageImport({
+    mode,
+    storeId,
+    token,
+    form,
+    setForm,
+    availableStemTypes,
+    setAvailableStemTypes,
+    busy: submitting || photosUploading,
+    setPhotosUploading,
+  });
 
   // 신규 등록 시에만 localStorage 임시저장 복원. 예전 5단계 마법사 때 저장한 값도 읽는다.
   useEffect(() => {
@@ -162,6 +174,7 @@ export function useProductForm({
       localStorage.removeItem(draftKey);
     } catch {}
     setForm(withNoticeDefaults(defaultForm(), noticeDefaults.current));
+    detailPackage.clear();
     setDraftResetCount((count) => count + 1);
     setError(null);
   }
@@ -257,6 +270,7 @@ export function useProductForm({
       });
       draftAutoSaveTimer.clear();
       localStorage.removeItem(draftKey);
+      detailPackage.clear();
       onSuccess();
     } catch (e) {
       setError(e instanceof Error ? e.message : '오류가 발생했습니다.');
@@ -283,6 +297,7 @@ export function useProductForm({
     submitting,
     photosUploading,
     setPhotosUploading,
+    detailPackage,
     error,
     unsaved,
     draftSaved,
