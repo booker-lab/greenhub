@@ -8,7 +8,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { parseFeatureFlags } from '@greenhub/shared';
+import { parseFeatureFlags, type TagText } from '@greenhub/shared';
 import { createHash } from 'crypto';
 import { DocumentReads } from '../common/firestore/document-reads';
 import { toFirestoreData } from '../common/firestore/firestore-data';
@@ -33,6 +33,7 @@ import {
   normalizeGift,
   resolvePackageLabel,
   resolveSelectedOptions,
+  resolveTagTexts,
 } from './_lib/round-order-extras';
 import {
   isFinalizationRefundUnfinished,
@@ -274,6 +275,7 @@ export class RoundOrderCreateService {
             quantity: item.quantity,
             subtotalAmount: unitPrice * item.quantity,
             ...(option && option.selected.length > 0 ? { selectedOptions: option.selected } : {}),
+            ...(option && option.tagTexts.length > 0 ? { tagTexts: option.tagTexts } : {}),
           };
         });
 
@@ -764,9 +766,13 @@ export class RoundOrderCreateService {
   /**
    * 회차 상품마다 상품 문서를 읽어 옵션 금액과 스냅샷을 만든다. 옵션이 있는 상품은 고르지 않았어도
    * 읽어서 묶음마다 하나씩 고르지 않은 주문을 거부한다(화분 옵션 필수, 2026-10-24 결정).
+   * 문구 택을 고른 상품은 화분마다 새길 글도 여기서 확인한다.
    */
   private async readOptionPricing(reads: DocumentReads, storeId: string, dto: CreateOrderDto) {
-    const byRoundItemId = new Map<string, ReturnType<typeof resolveSelectedOptions>>();
+    const byRoundItemId = new Map<
+      string,
+      ReturnType<typeof resolveSelectedOptions> & { tagTexts: TagText[] }
+    >();
     const itemSnaps = await Promise.all(
       dto.roundItems!.map((item) =>
         reads.get(this.firestore.doc(`saleRoundItems/${item.roundItemId}`)),
@@ -790,7 +796,8 @@ export class RoundOrderCreateService {
         productSnap.exists ? productSnap.data()?.['options'] : undefined,
         input.optionChoiceIds,
       );
-      byRoundItemId.set(input.roundItemId, option);
+      const tagTexts = resolveTagTexts(option.asksTagText, input.quantity, input.tagTexts);
+      byRoundItemId.set(input.roundItemId, { ...option, tagTexts });
     });
     return { byRoundItemId, productIds };
   }
@@ -831,7 +838,11 @@ export class RoundOrderCreateService {
           storeId,
           userId,
           roundId: dto.roundId,
-          items: dto.roundItems,
+          // 빈 택 문구는 없는 것과 같아 칸을 빼고, 문구가 없는 요청의 기존 해시를 바꾸지 않는다.
+          items: dto.roundItems?.map((item) => {
+            const { tagTexts, ...rest } = item;
+            return tagTexts?.length ? item : rest;
+          }),
           deliveryAddress: dto.deliveryAddress,
           deliveryPhone: dto.deliveryPhone,
           requestedDeliveryDate: dto.requestedDeliveryDate ?? null,

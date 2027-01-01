@@ -1,5 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
-import { normalizeGift, resolvePackageLabel, resolveSelectedOptions } from './round-order-extras';
+import {
+  normalizeGift,
+  resolvePackageLabel,
+  resolveSelectedOptions,
+  resolveTagTexts,
+} from './round-order-extras';
 
 const OPTIONS = [
   {
@@ -34,7 +39,11 @@ const LEGACY_TOPPER_OPTIONS = [
 
 describe('회차 주문 옵션 계산', () => {
   it('옵션이 없는 상품은 추가 금액 0, 선택지를 받지 않는다', () => {
-    expect(resolveSelectedOptions(undefined, undefined)).toEqual({ selected: [], priceDelta: 0 });
+    expect(resolveSelectedOptions(undefined, undefined)).toEqual({
+      selected: [],
+      priceDelta: 0,
+      asksTagText: false,
+    });
     expect(() => resolveSelectedOptions(undefined, ['basic'])).toThrow(BadRequestException);
   });
 
@@ -64,6 +73,65 @@ describe('축하 토퍼 옵션', () => {
     expect(result.selected).toEqual([
       { groupId: 'topper', groupName: '축하 토퍼', choiceId: 'promotion', choiceLabel: '祝 昇進', priceDelta: 5000 },
     ]);
+  });
+});
+
+describe('문구 택', () => {
+  const TAG_OPTIONS = [
+    {
+      id: 'tag',
+      name: '문구 택',
+      choices: [
+        { id: 'none', label: '택 없음', priceDelta: 0 },
+        { id: 'tag', label: '문구 택', priceDelta: 5000, asksTagText: true },
+      ],
+    },
+  ];
+
+  it('문구를 받는 선택지를 골랐는지 알려 주고, 주문 스냅샷에는 새 칸을 만들지 않는다', () => {
+    const picked = resolveSelectedOptions(TAG_OPTIONS, ['tag']);
+    expect(picked.asksTagText).toBe(true);
+    expect(picked.priceDelta).toBe(5000);
+    expect(picked.selected).toEqual([
+      { groupId: 'tag', groupName: '문구 택', choiceId: 'tag', choiceLabel: '문구 택', priceDelta: 5000 },
+    ]);
+    expect(resolveSelectedOptions(TAG_OPTIONS, ['none']).asksTagText).toBe(false);
+  });
+
+  it('화분마다 한 줄로 정리하고, 작은 줄이 없으면 빈 문자열로 둔다', () => {
+    expect(
+      resolveTagTexts(true, 2, [{ main: ' 축하\n합니다 ', sub: '엄마가…' }, { main: '사랑해요' }]),
+    ).toEqual([
+      { main: '축하 합니다', sub: '엄마가...' },
+      { main: '사랑해요', sub: '' },
+    ]);
+  });
+
+  it.each([
+    ['문구 칸이 없음', undefined, '택 문구를 화분 2개에 모두 적어 주세요.'],
+    ['빈 배열', [], '택 문구를 화분 2개에 모두 적어 주세요.'],
+    ['화분보다 적음', [{ main: '축하' }], '택 문구를 화분 2개에 모두 적어 주세요.'],
+    ['화분보다 많음', Array(3).fill({ main: '축하' }), '택 문구를 화분 2개에 모두 적어 주세요.'],
+    ['둘째 화분의 큰 줄이 빔', [{ main: '축하' }, { main: ' \n ' }], '택 문구의 큰 줄을 적어 주세요.'],
+    ['긴 큰 줄', [{ main: '가'.repeat(11) }, { main: '축하' }], '택 문구의 큰 줄은 10자까지 쓸 수 있어요.'],
+    [
+      '긴 작은 줄',
+      [{ main: '축하' }, { main: '축하', sub: '가'.repeat(21) }],
+      '택 문구의 작은 줄은 20자까지 쓸 수 있어요.',
+    ],
+    ['새길 수 없는 글자', [{ main: '축하♥' }, { main: '축하' }], '택에 새길 수 없는 글자가 있어요: ♥'],
+  ])('%s이면 손님이 읽을 말로 거부한다', (_label, tagTexts, message) => {
+    const resolve = () => resolveTagTexts(true, 2, tagTexts);
+    expect(resolve).toThrow(BadRequestException);
+    expect(resolve).toThrow(message);
+  });
+
+  it('택을 고르지 않았는데 문구가 오면 버리지 않고 거부하고, 빈 배열은 없는 것과 같다', () => {
+    expect(() => resolveTagTexts(false, 1, [{ main: '축하' }])).toThrow(
+      '옵션이 바뀌었어요. 상품 화면에서 옵션을 다시 골라 주세요.',
+    );
+    expect(resolveTagTexts(false, 1, [])).toEqual([]);
+    expect(resolveTagTexts(false, 1, undefined)).toEqual([]);
   });
 });
 

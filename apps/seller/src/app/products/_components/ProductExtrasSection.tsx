@@ -11,6 +11,8 @@ import {
   PRODUCT_OPTION_CHOICE_MAX,
   PRODUCT_OPTION_GROUP_MAX,
   type ProductNotice,
+  TAG_TEXT_MAIN_MAX_LENGTH,
+  TAG_TEXT_SUB_MAX_LENGTH,
 } from '@greenhub/shared';
 import { Checkbox } from '@greenhub/ui/components/checkbox';
 import { Chip } from '@greenhub/ui/components/chip';
@@ -247,6 +249,29 @@ export function ProductExtrasSection({
                         setGroups(next);
                       }}
                     />
+                    {/* 문구 택: 고르면 고객이 결제할 때 화분마다 새길 글을 적는다 */}
+                    <Checkbox
+                      size="xs"
+                      color={GREEN}
+                      className="py-1.5"
+                      label="화분마다 택 문구 받기"
+                      checked={choice.asksTagText}
+                      onCheckedChange={(asksTagText) => {
+                        const choices = [...group.choices];
+                        choices[choiceIndex] = { ...choice, asksTagText };
+                        const next = [...extras.options];
+                        next[groupIndex] = { ...group, choices };
+                        setGroups(next);
+                      }}
+                    />
+                    {choice.asksTagText && (
+                      <p
+                        className={`${TEXT} text-sm`}
+                        style={{ color: 'var(--color-text-secondary)' }}
+                      >
+                        {`고객이 결제할 때 화분마다 큰 줄 ${TAG_TEXT_MAIN_MAX_LENGTH}자, 작은 줄 ${TAG_TEXT_SUB_MAX_LENGTH}자를 적어요.`}
+                      </p>
+                    )}
                   </div>
                 ))}
                 {group.choices.length < PRODUCT_OPTION_CHOICE_MAX && (
@@ -264,6 +289,7 @@ export function ProductExtrasSection({
                             label: '',
                             priceDelta: '',
                             stockId: '',
+                            asksTagText: false,
                           },
                         ],
                       };
@@ -302,6 +328,7 @@ export function ProductExtrasSection({
                           label: '',
                           priceDelta: '',
                           stockId: '',
+                          asksTagText: false,
                         },
                       ],
                     },

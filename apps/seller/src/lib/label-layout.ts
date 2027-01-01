@@ -29,6 +29,8 @@ export interface ReceiverLabelContent {
   recipient: string;
   productName: string;
   options: string;
+  /** 이 화분에 달 문구 택의 글. 없으면 빈 문자열 */
+  tag: string;
   /** 이 주문의 화분 가운데 몇 번째인지(예: 1/2) */
   potText: string;
   orderTail: string;
@@ -193,7 +195,7 @@ function balanceLines(text: string, block: FittedText, width: number): string[] 
 
 const SHRINK_STEPS = 20;
 
-/** 받는 집 라벨: 위에서부터 동·호수(가장 크게), 받는 분, 상품과 옵션, 맨 아래에 안내와 주문번호·몇 번째 화분. */
+/** 받는 집 라벨: 위에서부터 동·호수(가장 크게), 받는 분, 상품과 옵션, 택 문구, 맨 아래에 안내와 주문번호·몇 번째 화분. */
 export function layoutReceiverLabel(content: ReceiverLabelContent, size: LabelSize): LabelLayout {
   const margin = labelMargins(size);
   const width = size.width - margin.x * 2;
@@ -214,6 +216,7 @@ export function layoutReceiverLabel(content: ReceiverLabelContent, size: LabelSi
       fitBlock(content.recipient, 0.12, 2),
       fitBlock(content.productName, 0.1, 3),
       fitBlock(content.options, 0.1, 3),
+      fitBlock(content.tag, 0.1, 2),
       fitBlock(notice ?? '', 0.08, 2),
       fitBlock(footerText(content), 0.09, 1),
     ];
@@ -234,7 +237,7 @@ export function layoutReceiverLabel(content: ReceiverLabelContent, size: LabelSi
   const noticeDropped = !blocks && content.notice !== null;
   if (!blocks && noticeDropped) blocks = shrink(null);
   if (!blocks) {
-    // 가장 작은 글자로도 넘친다. 동·호수와 받는 분을 먼저 넣고 남은 줄만큼 상품을 쓴다.
+    // 가장 작은 글자로도 넘친다. 동·호수와 받는 분을 먼저 넣고 남은 줄만큼 상품, 택 문구, 옵션을 쓴다.
     let left = Math.max(4, Math.floor(height / (LABEL_MIN_FONT_MM * LINE_HEIGHT))) - 1;
     const take = (text: string, maxLines: number): FittedText => {
       const block = clampText(text, width, Math.max(1, maxLines));
@@ -245,12 +248,12 @@ export function layoutReceiverLabel(content: ReceiverLabelContent, size: LabelSi
     const address = take(content.address, Math.min(3, left - 2));
     const recipient = take(content.recipient, 1);
     const product = take(
-      [content.productName, content.options].filter(Boolean).join(' '),
+      [content.productName, content.tag, content.options].filter(Boolean).join(' '),
       Math.max(1, left),
     );
     const none: FittedText = { lines: [], size: LABEL_MIN_FONT_MM };
     const footer: FittedText = { lines: [footerText(content)], size: LABEL_MIN_FONT_MM };
-    blocks = [address, recipient, product, none, none, footer];
+    blocks = [address, recipient, product, none, none, none, footer];
   }
 
   const texts: LabelText[] = [];
@@ -266,9 +269,9 @@ export function layoutReceiverLabel(content: ReceiverLabelContent, size: LabelSi
     });
     return top + linesHeight(block);
   };
-  const [address, recipient, productName, options, notice, footer] = blocks;
+  const [address, recipient, productName, options, tag, notice, footer] = blocks;
   let top = margin.y;
-  for (const block of [address, recipient, productName, options]) top = place(block, top);
+  for (const block of [address, recipient, productName, options, tag]) top = place(block, top);
   const footerTop = size.height - margin.y - linesHeight(footer);
   place(notice, footerTop - linesHeight(notice));
   const footerY = baselineOf(footerTop, footer.size);

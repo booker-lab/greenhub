@@ -14,6 +14,7 @@ import { PageShell } from '@/components/PageShell';
 import { RoundDeadlineStrip } from '@/components/RoundDeadlineStrip';
 import { RoundPackageLabelsButton } from '@/components/RoundPackageLabelsButton';
 import { RoundPurchaseListCard } from '@/components/RoundPurchaseListCard';
+import { RoundTagTextsButton } from '@/components/RoundTagTextsButton';
 import { EmptyState, LoadingState } from '@/components/StateViews';
 import {
   type CreateSaleRoundInput,
@@ -582,15 +583,18 @@ function SaleRoundDetail({ roundId, onRetry }: { roundId: string; onRetry: () =>
         <RoundSummary round={round} />
         {showsRoundOrders(round.status) && <RoundOrdersSection round={round} />}
         {isPurchaseListRound(round) && <RoundPurchaseListCard round={round} readAt={readAt} />}
-        {isPurchaseListRound(round) && <RoundPackageLabelsButton round={round} />}
         {isPurchaseListRound(round) && (
-          <ButtonLink
-            render={<Link href={`/sale-rounds/${round.id}/labels`} />}
-            variant="outline-gray"
-            className="h-11"
-          >
-            라벨 인쇄
-          </ButtonLink>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <ButtonLink
+              render={<Link href={`/sale-rounds/${round.id}/labels`} />}
+              variant="outline-gray"
+              className="h-11 sm:col-span-2"
+            >
+              라벨 인쇄
+            </ButtonLink>
+            <RoundPackageLabelsButton round={round} />
+            <RoundTagTextsButton round={round} />
+          </div>
         )}
         {actionSuccess && (
           <Alert role="status">
